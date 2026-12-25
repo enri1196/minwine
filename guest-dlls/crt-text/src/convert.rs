@@ -375,35 +375,14 @@ pub fn atoflt_in(st: impl Crt, value: u64, s: u64) -> i32 {
     }
 }
 
-/// `d` in the x87 80-bit extended format: the 64-bit significand, then the
-/// sign and 15-bit exponent; exact, since every double is one.
-pub fn extended(d: f64) -> (u64, u16) {
-    let bits = d.to_bits();
-    let sign = ((bits >> 63) as u16) << 15;
-    let exp = ((bits >> 52) & 0x7ff) as i32;
-    let frac = bits & ((1u64 << 52) - 1);
-    let (e, m) = match exp {
-        0 if frac == 0 => (0u16, 0u64),
-        0 => {
-            // A subnormal double: normalize it.
-            let shift = frac.leading_zeros() as i32;
-            (((-1022 - (shift - 11)) + 16383) as u16, frac << shift)
-        }
-        0x7ff => (0x7fff, (1u64 << 63) | (frac << 11)),
-        _ => ((exp - 1023 + 16383) as u16, (1u64 << 63) | (frac << 11)),
-    };
-    (m, sign | e)
-}
-
 pub fn atoldbl_in(st: impl Crt, value: u64, s: u64) -> i32 {
     if value == 0 || s == 0 {
         return invalid::fail_in(st, EINVAL);
     }
-    let (d, range) = parse_value(st, s);
+    let (d, range) = crt::longdouble::parse(at8(s), float_syntax(st));
     // `_LDOUBLE` is ten bytes, so its two parts go in as its bytes.
-    let (m, se) = extended(d);
     let out = GuestPtr::<u8>::new(value);
-    for (i, b) in m.to_le_bytes().into_iter().chain(se.to_le_bytes()).enumerate() {
+    for (i, b) in d.mantissa.to_le_bytes().into_iter().chain(d.exponent.to_le_bytes()).enumerate() {
         out.add(i).write(b);
     }
     if d.is_infinite() && range {

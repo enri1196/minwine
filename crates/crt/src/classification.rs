@@ -182,7 +182,8 @@ mod tests {
     /// for the two of the native run.
     #[test]
     fn classes_of_the_c_runtimes() {
-        const IS: [(u32, fn(&u8) -> bool); 7] = [
+        type Is = fn(&u8) -> bool;
+        const IS: [(u32, Is); 7] = [
             (0x1, u8::is_ascii_uppercase),
             (0x2, u8::is_ascii_lowercase),
             (0x4, u8::is_ascii_digit),

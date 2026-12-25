@@ -173,9 +173,83 @@ pub fn float_in(at: impl Fn(usize) -> u32, syntax: Syntax) -> Float {
         // "0x" without hex digits: the "0" is the number.
         return Float { value: sign(0.0), end: i + 1, range: false };
     }
-    // Decimal: the significant digits (up to KEEP, then one sticky digit)
-    // as an integer, and the power of ten that scales it.
+    let Some(d) = decimal(&at, i, neg, syntax) else { return none };
+    if d.n == 0 {
+        return Float { value: sign(0.0), end: d.end, range: false };
+    }
+    // Room for "e-" and the exponent, which is below 10^10.
     let mut buf = [0u8; KEEP + 32];
+    buf[..d.n].copy_from_slice(d.digits());
+    let mut n = d.n;
+    buf[n] = b'e';
+    n += 1;
+    let mut e = [0u8; 24];
+    let mut k = 0;
+    let mut v = d.exp.unsigned_abs();
+    loop {
+        e[k] = b'0' + (v % 10) as u8;
+        v /= 10;
+        k += 1;
+        if v == 0 {
+            break;
+        }
+    }
+    if d.exp < 0 {
+        buf[n] = b'-';
+        n += 1;
+    }
+    while k > 0 {
+        k -= 1;
+        buf[n] = e[k];
+        n += 1;
+    }
+    let text = core::str::from_utf8(&buf[..n]).unwrap_or("0");
+    let value: f64 = text.parse().unwrap_or(0.0);
+    let range = value.is_infinite() || value == 0.0;
+    Float { value: sign(value), end: d.end, range }
+}
+
+/// A decimal number as it was written: its digits as an integer, times
+/// 10^`exp`.
+#[derive(Clone, Debug)]
+pub struct Decimal {
+    buf: [u8; KEEP + 1],
+    n: usize,
+    pub exp: i64,
+    pub neg: bool,
+    /// Units consumed.
+    pub end: usize,
+}
+
+impl Decimal {
+    /// The significant digits, the first one not 0; none for zero.
+    pub fn digits(&self) -> &[u8] {
+        &self.buf[..self.n]
+    }
+}
+
+/// The decimal number [`float_in`] would read, or `None` if it reads another
+/// kind or nothing.
+pub fn decimal_in(at: &impl Fn(usize) -> u32, syntax: Syntax) -> Option<Decimal> {
+    let mut i = 0;
+    while is_space(at(i)) {
+        i += 1;
+    }
+    let neg = at(i) == u32::from(b'-');
+    if neg || at(i) == u32::from(b'+') {
+        i += 1;
+    }
+    if syntax == Syntax::C99 && at(i) == u32::from(b'0') && lower(at(i + 1)) == u32::from(b'x') {
+        return None;
+    }
+    decimal(at, i, neg, syntax)
+}
+
+/// The decimal number at `i`, after its sign: the significant digits (up to
+/// [`KEEP`], then one sticky digit) as an integer, and the power of ten that
+/// scales it.
+fn decimal(at: &impl Fn(usize) -> u32, mut i: usize, neg: bool, syntax: Syntax) -> Option<Decimal> {
+    let mut buf = [0u8; KEEP + 1];
     let mut n = 0;
     let mut dexp: i64 = 0;
     let mut sticky = false;
@@ -210,9 +284,8 @@ pub fn float_in(at: impl Fn(usize) -> u32, syntax: Syntax) -> Float {
         }
     }
     if !any {
-        return none;
+        return None;
     }
-    let zeros_only = n == 0;
     if sticky {
         // Past the kept digits only "nonzero or not" matters.
         buf[n] = b'1';
@@ -238,36 +311,7 @@ pub fn float_in(at: impl Fn(usize) -> u32, syntax: Syntax) -> Float {
             i = k;
         }
     }
-    if zeros_only {
-        return Float { value: sign(0.0), end: i, range: false };
-    }
-    let exp = exp + dexp;
-    buf[n] = b'e';
-    n += 1;
-    let mut e = [0u8; 24];
-    let mut k = 0;
-    let mut v = exp.unsigned_abs();
-    loop {
-        e[k] = b'0' + (v % 10) as u8;
-        v /= 10;
-        k += 1;
-        if v == 0 {
-            break;
-        }
-    }
-    if exp < 0 {
-        buf[n] = b'-';
-        n += 1;
-    }
-    while k > 0 {
-        k -= 1;
-        buf[n] = e[k];
-        n += 1;
-    }
-    let text = core::str::from_utf8(&buf[..n]).unwrap_or("0");
-    let value: f64 = text.parse().unwrap_or(0.0);
-    let range = value.is_infinite() || (value == 0.0 && !zeros_only);
-    Float { value: sign(value), end: i, range }
+    Some(Decimal { buf, n, exp: exp + dexp, neg, end: i })
 }
 
 /// A hexadecimal float after the "0x" at `i`, or `None` without digits.
