@@ -91,12 +91,6 @@ fn release(o: u64) {
     }
 }
 
-fn read_guid(addr: u64) -> Guid {
-    let mut g = [0u8; 16];
-    g.copy_from_slice(ptr::bytes(addr, 16));
-    g
-}
-
 /// `IMFAttributes::GetGUID`.
 fn get_guid(o: u64, key: &Guid) -> Option<Guid> {
     let (mut k_, mut v) = (*key, [0u8; 16]);
@@ -224,12 +218,8 @@ pub struct Reader {
 /// The program can see the block's size (D688 rule 3).
 const _: () = assert!(size_of::<Reader>() == 944);
 
-fn at(o: u64) -> GuestPtr<Reader> {
-    GuestPtr::new(o)
-}
-
-fn stream_at(o: u64, i: usize) -> GuestPtr<Stream> {
-    GuestPtr::<Stream>::new(field!(at(o), Reader.streams).addr()).add(i)
+fn stream_at(this: GuestPtr<Reader>, i: usize) -> GuestPtr<Stream> {
+    field!(this, Reader.streams).cast::<Stream>().add(i)
 }
 
 static VTBL: AtomicU64 = AtomicU64::new(0);
@@ -258,11 +248,6 @@ fn init() -> bool {
     true
 }
 
-/// Reader `o`'s state, locked until the guard drops.
-fn lock(o: u64) -> GuestMutexGuard<State> {
-    field!(at(o), Reader.state).lock()
-}
-
 /// Stream `i` of a locked state.
 fn state_at(state: &GuestMutexGuard<State>, i: usize) -> LockedPtr<'_, StreamState> {
     locked_field!(state, State.streams).element(i)
@@ -271,13 +256,13 @@ fn state_at(state: &GuestMutexGuard<State>, i: usize) -> LockedPtr<'_, StreamSta
 /// Run a bridge operation to its end, answering each NEED from the byte
 /// stream. `read` is the READ's buffer and capacity, when it is one.
 fn drive(
-    o: u64,
+    this: GuestPtr<Reader>,
     operation: u64,
     args: &[u64],
     read: (u64, u64),
     reply: &mut [u64; bridge::REPLY_SLOTS],
 ) -> Result<u64, NtStatus> {
-    let session = field!(at(o), Reader.session).read();
+    let session = field!(this, Reader.session).read();
     let mut r = bridge_call(operation, args, reply)?;
     let mut chunk: Option<HeapBlock> = None;
     let mut chunk_len = 0u64;
@@ -288,7 +273,7 @@ fn drive(
             chunk_len = len;
         }
         let Some(c) = chunk.as_ref() else { return Err(NtStatus::NO_MEMORY) };
-        let bs = field!(at(o), Reader.byte_stream).read();
+        let bs = field!(this, Reader.byte_stream).read();
         let mut got = 0u32;
         let ok = call_64(method(bs, 7), bs, offset) == hr::S_OK
             && call4(method(bs, 9), bs, c.addr(), len, addr_of(&mut got)) as u32 == hr::S_OK;
@@ -304,13 +289,13 @@ fn drive(
 pub extern "system" fn MFCreateSourceReaderFromByteStream(
     stream: nt_types::Ptr,
     attributes: nt_types::Ptr,
-    out: nt_types::Ptr,
+    out: GuestPtr<Ptr>,
 ) -> u32 {
-    let (stream, attributes, out) = (nt_types::wide(stream), nt_types::wide(attributes), nt_types::wide(out));
-    if stream == 0 || out == 0 {
+    let (stream, attributes) = (nt_types::wide(stream), nt_types::wide(attributes));
+    if stream == 0 || out.is_null() {
         return hr::E_POINTER;
     }
-    ptr::write_ptr(out, 0);
+    out.write(0);
     let mut len = 0u64;
     if call2(method(stream, 4), stream, addr_of(&mut len)) as u32 != hr::S_OK {
         once(1, &[b"mfreadwrite: the byte stream has no length; MF_E_UNSUPPORTED_BYTESTREAM_TYPE (D1005)"]);
@@ -328,28 +313,28 @@ pub extern "system" fn MFCreateSourceReaderFromByteStream(
         let _ = bridge_call(op::CLOSE, &[session], &mut reply);
         return hr::E_OUTOFMEMORY;
     };
-    let o = o.into_raw();
-    ptr::write_ptr(o, VTBL.load(Ordering::Acquire));
-    field!(at(o), Reader.refs).write(1);
-    field!(at(o), Reader.session).write(session);
-    field!(at(o), Reader.byte_stream).write(stream);
+    let this = GuestPtr::<Reader>::new(o.into_raw());
+    ptr::write_ptr(this.addr(), VTBL.load(Ordering::Acquire));
+    field!(this, Reader.refs).write(1);
+    field!(this, Reader.session).write(session);
+    field!(this, Reader.byte_stream).write(stream);
     add_ref(stream);
-    field!(at(o), Reader.state).init();
-    let probed = drive(o, op::PROBE, &[session], (0, 0), &mut reply);
+    field!(this, Reader.state).init();
+    let probed = drive(this, op::PROBE, &[session], (0, 0), &mut reply);
     if probed != Ok(bridge::DONE) {
         once(
             3,
             &[b"mfreadwrite: the host cannot read this stream's container (D1005); MF_E_UNSUPPORTED_BYTESTREAM_TYPE"],
         );
-        reader_release(narrow(o));
+        reader_release(this);
         return hr::MF_E_UNSUPPORTED_BYTESTREAM_TYPE;
     }
     let count = (reply[0] as usize).min(MAX_STREAMS);
-    field!(at(o), Reader.duration).write(reply[1]);
-    field!(at(o), Reader.count).write(count as u32);
+    field!(this, Reader.duration).write(reply[1]);
+    field!(this, Reader.count).write(count as u32);
     let (mut video, mut audio) = (false, false);
     for i in 0..count {
-        if drive(o, op::INFO, &[session, i as u64], (0, 0), &mut reply) != Ok(bridge::DONE) {
+        if drive(this, op::INFO, &[session, i as u64], (0, 0), &mut reply) != Ok(bridge::DONE) {
             continue;
         }
         let kind = reply[0] as u32;
@@ -359,7 +344,7 @@ pub extern "system" fn MFCreateSourceReaderFromByteStream(
             bridge::AUDIO => !core::mem::replace(&mut audio, true),
             _ => false,
         };
-        stream_at(o, i).write(Stream {
+        stream_at(this, i).write(Stream {
             kind,
             codec: reply[1] as u32,
             width: reply[2] as u32,
@@ -370,16 +355,17 @@ pub extern "system" fn MFCreateSourceReaderFromByteStream(
             channels: reply[7] as u32,
             bit_rate: reply[8],
         });
-        locked_field!(state_at(&lock(o), i), StreamState.selected).write(u32::from(first));
+        let state = field!(this, Reader.state).lock();
+        locked_field!(state_at(&state, i), StreamState.selected).write(u32::from(first));
     }
     if attributes != 0 {
         let cb = get_unknown(attributes, &MF_SOURCE_READER_ASYNC_CALLBACK);
         if cb != 0 {
-            field!(at(o), Reader.callback).write(cb);
+            field!(this, Reader.callback).write(cb);
             let ev = k::CreateEventW(0, 0, 0, 0);
-            field!(at(o), Reader.wake).write(ev);
-            reader_add_ref(narrow(o));
-            let t = k::CreateThread(0, 0, guest_common::fn_addr!(worker), o, 0, 0);
+            field!(this, Reader.wake).write(ev);
+            reader_add_ref(this);
+            let t = k::CreateThread(0, 0, guest_common::fn_addr!(worker), this.addr(), 0, 0);
             if t != 0 {
                 k::CloseHandle(t);
             }
@@ -390,66 +376,63 @@ pub extern "system" fn MFCreateSourceReaderFromByteStream(
             if device == 0 {
                 once(4, &[b"mfreadwrite: MF_SOURCE_READER_D3D_MANAGER has no device; samples stay in system memory (D1006)"]);
             }
-            field!(at(o), Reader.device).write(device);
+            field!(this, Reader.device).write(device);
             release(d3d);
         }
     }
-    ptr::write_ptr(out, o);
+    out.write(this.arg());
     hr::S_OK
 }
 
-extern "system" fn query_interface(this: nt_types::Ptr, iid: nt_types::Ptr, out: nt_types::Ptr) -> u32 {
-    let (this, iid, out) = (nt_types::wide(this), nt_types::wide(iid), nt_types::wide(out));
-    if out == 0 {
+extern "system" fn query_interface(this: GuestPtr<Reader>, iid: GuestPtr<Guid>, out: GuestPtr<Ptr>) -> u32 {
+    if out.is_null() {
         return hr::E_POINTER;
     }
-    let want = read_guid(iid);
+    let want = iid.read();
     if want == IID_IUNKNOWN || want == IID_IMFSOURCEREADER {
-        reader_add_ref(narrow(this));
-        ptr::write_ptr(out, this);
+        reader_add_ref(this);
+        out.write(this.arg());
         hr::S_OK
     } else {
-        ptr::write_ptr(out, 0);
+        out.write(0);
         hr::E_NOINTERFACE
     }
 }
 
-extern "system" fn reader_add_ref(this: nt_types::Ptr) -> u32 {
-    let this = nt_types::wide(this);
-    ptr::fetch_add_u32(field!(at(this), Reader.refs).addr(), 1).wrapping_add(1)
+extern "system" fn reader_add_ref(this: GuestPtr<Reader>) -> u32 {
+    ptr::fetch_add_u32(field!(this, Reader.refs).addr(), 1).wrapping_add(1)
 }
 
-extern "system" fn reader_release(this: nt_types::Ptr) -> u32 {
-    let this = nt_types::wide(this);
-    let n = ptr::fetch_add_u32(field!(at(this), Reader.refs).addr(), u32::MAX).wrapping_sub(1);
-    if n == 1 && field!(at(this), Reader.wake).read() != 0 {
+extern "system" fn reader_release(this: GuestPtr<Reader>) -> u32 {
+    let n = ptr::fetch_add_u32(field!(this, Reader.refs).addr(), u32::MAX).wrapping_sub(1);
+    if n == 1 && field!(this, Reader.wake).read() != 0 {
         // Only the worker's reference is left: it ends.
-        k::SetEvent(field!(at(this), Reader.wake).read());
+        k::SetEvent(field!(this, Reader.wake).read());
     }
     if n == 0 {
         let mut reply = [0u64; bridge::REPLY_SLOTS];
-        let _ = bridge_call(op::CLOSE, &[field!(at(this), Reader.session).read()], &mut reply);
-        let state = lock(this);
+        let _ = bridge_call(op::CLOSE, &[field!(this, Reader.session).read()], &mut reply);
+        let state = field!(this, Reader.state).lock();
         for i in 0..MAX_STREAMS {
             release(locked_field!(state_at(&state, i), StreamState.current).read());
         }
         drop(state);
-        release(field!(at(this), Reader.byte_stream).read());
-        release(field!(at(this), Reader.callback).read());
-        release(field!(at(this), Reader.device).read());
-        let ev = field!(at(this), Reader.wake).read();
+        release(field!(this, Reader.byte_stream).read());
+        release(field!(this, Reader.callback).read());
+        release(field!(this, Reader.device).read());
+        let ev = field!(this, Reader.wake).read();
         if ev != 0 {
             k::CloseHandle(ev);
         }
-        field!(at(this), Reader.state).delete();
-        drop(HeapBlock::from_raw(this));
+        field!(this, Reader.state).delete();
+        drop(HeapBlock::from_raw(this.addr()));
     }
     n
 }
 
 /// The stream `index` names, resolving FIRST_VIDEO and FIRST_AUDIO.
-fn resolve(this: u64, index: u32) -> Option<usize> {
-    let count = field!(at(this), Reader.count).read() as usize;
+fn resolve(this: GuestPtr<Reader>, index: u32) -> Option<usize> {
+    let count = field!(this, Reader.count).read() as usize;
     let want = match index {
         FIRST_VIDEO => bridge::VIDEO as u32,
         FIRST_AUDIO => bridge::AUDIO as u32,
@@ -459,29 +442,30 @@ fn resolve(this: u64, index: u32) -> Option<usize> {
     (0..count).find(|&i| field!(stream_at(this, i), Stream.kind).read() == want)
 }
 
-extern "system" fn get_stream_selection(this: nt_types::Ptr, index: u32, out: nt_types::Ptr) -> u32 {
-    let (this, out) = (nt_types::wide(this), nt_types::wide(out));
-    if out == 0 {
+extern "system" fn get_stream_selection(this: GuestPtr<Reader>, index: u32, out: GuestPtr<u32>) -> u32 {
+    if out.is_null() {
         return hr::E_POINTER;
     }
     let Some(i) = resolve(this, index) else { return hr::MF_E_INVALIDSTREAMNUMBER };
-    let selected = locked_field!(state_at(&lock(this), i), StreamState.selected).read();
-    ptr::write_u32(out, selected);
+    let state = field!(this, Reader.state).lock();
+    let selected = locked_field!(state_at(&state, i), StreamState.selected).read();
+    drop(state);
+    out.write(selected);
     hr::S_OK
 }
 
-extern "system" fn set_stream_selection(this: nt_types::Ptr, index: u32, selected: u32) -> u32 {
-    let this = nt_types::wide(this);
+extern "system" fn set_stream_selection(this: GuestPtr<Reader>, index: u32, selected: u32) -> u32 {
     let sel = u32::from(selected != 0);
     if index == ANY_STREAM {
-        let state = lock(this);
-        for i in 0..field!(at(this), Reader.count).read() as usize {
+        let state = field!(this, Reader.state).lock();
+        for i in 0..field!(this, Reader.count).read() as usize {
             locked_field!(state_at(&state, i), StreamState.selected).write(sel);
         }
         return hr::S_OK;
     }
     let Some(i) = resolve(this, index) else { return hr::MF_E_INVALIDSTREAMNUMBER };
-    locked_field!(state_at(&lock(this), i), StreamState.selected).write(sel);
+    let state = field!(this, Reader.state).lock();
+    locked_field!(state_at(&state, i), StreamState.selected).write(sel);
     hr::S_OK
 }
 
@@ -598,9 +582,13 @@ fn format_of(kind: u32, sub: &Guid) -> Option<u64> {
     }
 }
 
-extern "system" fn get_native_media_type(this: nt_types::Ptr, index: u32, type_index: u32, out: nt_types::Ptr) -> u32 {
-    let (this, out) = (nt_types::wide(this), nt_types::wide(out));
-    if out == 0 {
+extern "system" fn get_native_media_type(
+    this: GuestPtr<Reader>,
+    index: u32,
+    type_index: u32,
+    out: GuestPtr<Ptr>,
+) -> u32 {
+    if out.is_null() {
         return hr::E_POINTER;
     }
     let Some(i) = resolve(this, index) else { return hr::MF_E_INVALIDSTREAMNUMBER };
@@ -608,36 +596,30 @@ extern "system" fn get_native_media_type(this: nt_types::Ptr, index: u32, type_i
         return hr::MF_E_NO_MORE_TYPES;
     }
     let t = media_type(&stream_at(this, i).read(), 0);
-    ptr::write_ptr(out, t);
+    out.write(narrow(t));
     if t == 0 { hr::E_OUTOFMEMORY } else { hr::S_OK }
 }
 
-extern "system" fn get_current_media_type(this: nt_types::Ptr, index: u32, out: nt_types::Ptr) -> u32 {
-    let (this, out) = (nt_types::wide(this), nt_types::wide(out));
-    if out == 0 {
+extern "system" fn get_current_media_type(this: GuestPtr<Reader>, index: u32, out: GuestPtr<Ptr>) -> u32 {
+    if out.is_null() {
         return hr::E_POINTER;
     }
     let Some(i) = resolve(this, index) else { return hr::MF_E_INVALIDSTREAMNUMBER };
     let current = {
         // The reference is added under the lock: SetCurrentMediaType on
         // another thread releases the type it replaces.
-        let state = lock(this);
+        let state = field!(this, Reader.state).lock();
         let current = locked_field!(state_at(&state, i), StreamState.current).read();
         add_ref(current);
         current
     };
     let t = if current != 0 { current } else { media_type(&stream_at(this, i).read(), 0) };
-    ptr::write_ptr(out, t);
+    out.write(narrow(t));
     if t == 0 { hr::E_OUTOFMEMORY } else { hr::S_OK }
 }
 
-extern "system" fn set_current_media_type(
-    this: nt_types::Ptr,
-    index: u32,
-    _reserved: nt_types::Ptr,
-    t: nt_types::Ptr,
-) -> u32 {
-    let (this, t) = (nt_types::wide(this), nt_types::wide(t));
+extern "system" fn set_current_media_type(this: GuestPtr<Reader>, index: u32, _reserved: GuestPtr<u32>, t: Ptr) -> u32 {
+    let t = nt_types::wide(t);
     if t == 0 {
         return hr::E_POINTER;
     }
@@ -659,7 +641,7 @@ extern "system" fn set_current_media_type(
     if new == 0 {
         return hr::E_OUTOFMEMORY;
     }
-    let state = lock(this);
+    let state = field!(this, Reader.state).lock();
     let s = state_at(&state, i);
     release(locked_field!(s, StreamState.current).read());
     locked_field!(s, StreamState.current).write(new);
@@ -667,24 +649,27 @@ extern "system" fn set_current_media_type(
     hr::S_OK
 }
 
-extern "system" fn set_current_position(this: nt_types::Ptr, format: nt_types::Ptr, pv: nt_types::Ptr) -> u32 {
-    let (this, format, pv) = (nt_types::wide(this), nt_types::wide(format), nt_types::wide(pv));
-    if pv == 0 {
+extern "system" fn set_current_position(
+    this: GuestPtr<Reader>,
+    format: GuestPtr<Guid>,
+    pv: GuestPtr<PropVariant>,
+) -> u32 {
+    if pv.is_null() {
         return hr::E_POINTER;
     }
-    if format != 0 && read_guid(format) != [0u8; 16] {
+    if !format.is_null() && format.read() != [0u8; 16] {
         return hr::MF_E_UNSUPPORTED_TIME_FORMAT;
     }
     // VT_I8, the time in 100-ns units.
-    if ptr::read_u16(pv) != 20 {
+    if field!(pv, PropVariant.vt).read() != 20 {
         return hr::E_INVALIDARG;
     }
-    let time = field!(GuestPtr::<PropVariant>::new(pv), PropVariant.value).read();
+    let time = field!(pv, PropVariant.value).read();
     let mut reply = [0u64; bridge::REPLY_SLOTS];
-    let state = lock(this);
-    let session = field!(at(this), Reader.session).read();
+    let state = field!(this, Reader.state).lock();
+    let session = field!(this, Reader.session).read();
     let r = drive(this, op::SEEK, &[session, time], (0, 0), &mut reply);
-    for i in 0..field!(at(this), Reader.count).read() as usize {
+    for i in 0..field!(this, Reader.count).read() as usize {
         locked_field!(state_at(&state, i), StreamState.ended).write(0);
         locked_field!(state_at(&state, i), StreamState.last).write(time as i64);
     }
@@ -778,8 +763,8 @@ fn texture_sample(device: u64, format: u64, w: u32, h: u32, data: u64, len: u32)
 
 /// One sample of `index`: (the stream read, its flags, its time, the sample).
 /// The caller keeps `this` locked, as `state`, so one sample is read at a time.
-fn read_one(this: u64, state: &GuestMutexGuard<State>, index: u32) -> Result<(u32, u32, i64, u64), u32> {
-    let count = field!(at(this), Reader.count).read() as usize;
+fn read_one(this: GuestPtr<Reader>, state: &GuestMutexGuard<State>, index: u32) -> Result<(u32, u32, i64, u64), u32> {
+    let count = field!(this, Reader.count).read() as usize;
     let i = if index == ANY_STREAM {
         // The selected stream that is furthest behind.
         (0..count)
@@ -810,7 +795,7 @@ fn read_one(this: u64, state: &GuestMutexGuard<State>, index: u32) -> Result<(u3
     }
     let st = stream_at(this, i).read();
     let mut cap = if st.kind as u64 == bridge::VIDEO { frame_size(format, st.width, st.height) } else { 1 << 16 };
-    let session = field!(at(this), Reader.session).read();
+    let session = field!(this, Reader.session).read();
     let mut reply = [0u64; bridge::REPLY_SLOTS];
     loop {
         let mut buffer = 0u64;
@@ -839,7 +824,7 @@ fn read_one(this: u64, state: &GuestMutexGuard<State>, index: u32) -> Result<(u3
             }
             Ok(bridge::DONE) => {
                 call2(method(buffer, 6), buffer, reply[0]);
-                let device = field!(at(this), Reader.device).read();
+                let device = field!(this, Reader.device).read();
                 let mut sample = 0u64;
                 if device != 0 && st.kind as u64 == bridge::VIDEO {
                     sample = texture_sample(device, format, st.width, st.height, data, reply[0] as u32);
@@ -867,27 +852,20 @@ fn read_one(this: u64, state: &GuestMutexGuard<State>, index: u32) -> Result<(u3
 }
 
 extern "system" fn read_sample(
-    this: nt_types::Ptr,
+    this: GuestPtr<Reader>,
     index: u32,
     _flags: u32,
-    actual: nt_types::Ptr,
-    stream_flags: nt_types::Ptr,
-    timestamp: nt_types::Ptr,
-    sample: nt_types::Ptr,
+    actual: GuestPtr<u32>,
+    stream_flags: GuestPtr<u32>,
+    timestamp: GuestPtr<i64>,
+    sample: GuestPtr<Ptr>,
 ) -> u32 {
-    let (this, actual, stream_flags, timestamp, sample) = (
-        nt_types::wide(this),
-        nt_types::wide(actual),
-        nt_types::wide(stream_flags),
-        nt_types::wide(timestamp),
-        nt_types::wide(sample),
-    );
-    let cb = field!(at(this), Reader.callback).read();
+    let cb = field!(this, Reader.callback).read();
     if cb != 0 {
-        if actual != 0 || stream_flags != 0 || timestamp != 0 || sample != 0 {
+        if !actual.is_null() || !stream_flags.is_null() || !timestamp.is_null() || !sample.is_null() {
             return hr::E_INVALIDARG;
         }
-        let state = lock(this);
+        let state = field!(this, Reader.state).lock();
         let len = locked_field!(state, State.len).read();
         if len == 64 {
             return hr::MF_E_NOTACCEPTING;
@@ -896,29 +874,31 @@ extern "system" fn read_sample(
         locked_field!(state, State.pending).element(slot).write(index);
         locked_field!(state, State.len).write(len + 1);
         drop(state);
-        k::SetEvent(field!(at(this), Reader.wake).read());
+        k::SetEvent(field!(this, Reader.wake).read());
         return hr::S_OK;
     }
-    if sample == 0 {
+    if sample.is_null() {
         return hr::E_POINTER;
     }
-    let r = read_one(this, &lock(this), index);
+    let state = field!(this, Reader.state).lock();
+    let r = read_one(this, &state, index);
+    drop(state);
     match r {
         Ok((i, f, t, s)) => {
-            if timestamp != 0 {
-                ptr::write_u64(timestamp, t as u64);
+            if !timestamp.is_null() {
+                timestamp.write(t);
             }
-            if actual != 0 {
-                ptr::write_u32(actual, i);
+            if !actual.is_null() {
+                actual.write(i);
             }
-            if stream_flags != 0 {
-                ptr::write_u32(stream_flags, f);
+            if !stream_flags.is_null() {
+                stream_flags.write(f);
             }
-            ptr::write_ptr(sample, s);
+            sample.write(narrow(s));
             hr::S_OK
         }
         Err(e) => {
-            ptr::write_ptr(sample, 0);
+            sample.write(0);
             e
         }
     }
@@ -926,16 +906,15 @@ extern "system" fn read_sample(
 
 /// The asynchronous reader's thread: each queued ReadSample, answered
 /// through IMFSourceReaderCallback::OnReadSample in order.
-extern "system" fn worker(this: nt_types::Ptr) -> u32 {
-    let this = nt_types::wide(this);
+extern "system" fn worker(this: GuestPtr<Reader>) -> u32 {
     loop {
-        k::WaitForSingleObject(field!(at(this), Reader.wake).read(), u32::MAX);
+        k::WaitForSingleObject(field!(this, Reader.wake).read(), u32::MAX);
         loop {
-            if field!(at(this), Reader.refs).read() == 1 {
-                reader_release(narrow(this));
+            if field!(this, Reader.refs).read() == 1 {
+                reader_release(this);
                 return 0;
             }
-            let state = lock(this);
+            let state = field!(this, Reader.state).lock();
             let len = locked_field!(state, State.len).read();
             if len == 0 {
                 break;
@@ -947,7 +926,7 @@ extern "system" fn worker(this: nt_types::Ptr) -> u32 {
             let r = read_one(this, &state, index);
             // The program's callback runs without the lock.
             drop(state);
-            let cb = field!(at(this), Reader.callback).read();
+            let cb = field!(this, Reader.callback).read();
             let (status, i, f, t, s) = match r {
                 Ok((i, f, t, s)) => (hr::S_OK, i, f, t, s),
                 Err(e) => (e, index, READERF_ERROR, 0, 0),
@@ -959,10 +938,11 @@ extern "system" fn worker(this: nt_types::Ptr) -> u32 {
     }
 }
 
-extern "system" fn flush(this: nt_types::Ptr, index: u32) -> u32 {
-    let this = nt_types::wide(this);
-    let cb = field!(at(this), Reader.callback).read();
-    locked_field!(lock(this), State.len).write(0);
+extern "system" fn flush(this: GuestPtr<Reader>, index: u32) -> u32 {
+    let cb = field!(this, Reader.callback).read();
+    let state = field!(this, Reader.state).lock();
+    locked_field!(state, State.len).write(0);
+    drop(state);
     if cb != 0 {
         call2(method(cb, 4), cb, u64::from(index));
     }
@@ -970,41 +950,39 @@ extern "system" fn flush(this: nt_types::Ptr, index: u32) -> u32 {
 }
 
 extern "system" fn get_service_for_stream(
-    _this: nt_types::Ptr,
+    _this: GuestPtr<Reader>,
     _index: u32,
-    _service: nt_types::Ptr,
-    _iid: nt_types::Ptr,
-    out: nt_types::Ptr,
+    _service: GuestPtr<Guid>,
+    _iid: GuestPtr<Guid>,
+    out: GuestPtr<Ptr>,
 ) -> u32 {
-    let out = nt_types::wide(out);
-    if out != 0 {
-        ptr::write_ptr(out, 0);
+    if !out.is_null() {
+        out.write(0);
     }
     hr::MF_E_UNSUPPORTED_SERVICE
 }
 
 extern "system" fn get_presentation_attribute(
-    this: nt_types::Ptr,
+    this: GuestPtr<Reader>,
     index: u32,
-    key: nt_types::Ptr,
-    pv: nt_types::Ptr,
+    key: GuestPtr<Guid>,
+    pv: GuestPtr<PropVariant>,
 ) -> u32 {
-    let (this, key, pv) = (nt_types::wide(this), nt_types::wide(key), nt_types::wide(pv));
-    if key == 0 || pv == 0 {
+    if key.is_null() || pv.is_null() {
         return hr::E_POINTER;
     }
-    let k_ = read_guid(key);
+    let k_ = key.read();
     if index == MEDIASOURCE {
-        ptr::fill(pv, PROPVARIANT_SIZE, 0);
+        ptr::fill(pv.addr(), PROPVARIANT_SIZE, 0);
         if k_ == MF_PD_DURATION {
-            ptr::write_u16(pv, 21); // VT_UI8
-            field!(GuestPtr::<PropVariant>::new(pv), PropVariant.value).write(field!(at(this), Reader.duration).read());
+            field!(pv, PropVariant.vt).write(21); // VT_UI8
+            field!(pv, PropVariant.value).write(field!(this, Reader.duration).read());
             return hr::S_OK;
         }
         if k_ == MF_SOURCE_READER_MEDIASOURCE_CHARACTERISTICS {
-            ptr::write_u16(pv, 19); // VT_UI4
+            field!(pv, PropVariant.vt).write(19); // VT_UI4
             // MFMEDIASOURCE_CAN_SEEK | MFMEDIASOURCE_CAN_PAUSE.
-            field!(GuestPtr::<PropVariant>::new(pv), PropVariant.value).write(0x2 | 0x4);
+            field!(pv, PropVariant.value).write(0x2 | 0x4);
             return hr::S_OK;
         }
         return hr::MF_E_ATTRIBUTENOTFOUND;

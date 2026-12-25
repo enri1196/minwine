@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-25
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1332
 - **Superseded by:** —
 
 **Decision.** Inside a guest DLL, a value that is a handle, a callback or a name has a type that says so, instead of `u64`. An export still takes `Ptr` and `SPtr`, as D1127 says; its first lines turn each one into its type, and the functions behind it take only the types. The user asked for this on 2026-12-25, starting with a trial on two files of user32.
