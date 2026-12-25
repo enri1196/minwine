@@ -6,6 +6,7 @@
 // leaves open is minwine's own answer, marked "inferred" here and in D1310,
 // for a native run to settle.
 #include "m11_b_p10_font.h"
+#include <limits.h>
 
 static HGDIOBJ NONE = (HGDIOBJ)(ULONG_PTR)0x7FFF0004;
 
@@ -53,7 +54,7 @@ static void regions(void) {
         RGNDATAHEADER h;
         RECT r[2];
     } d = {{sizeof(RGNDATAHEADER), RDH_RECTANGLES, 2, 0, {0, 0, 20, 20}}, {{0, 0, 4, 4}, {10, 0, 14, 4}}};
-    // Learn: dwCount is the size of the data.
+    // Learn: nCount is "the number of bytes pointed to by lpRgnData".
     FAILS(ExtCreateRegion(NULL, 16, (RGNDATA *)&d), 0, ERROR_INVALID_PARAMETER);
     d.h.nCount = 3;
     FAILS(ExtCreateRegion(NULL, sizeof d, (RGNDATA *)&d), 0, ERROR_INVALID_PARAMETER);
@@ -62,9 +63,22 @@ static void regions(void) {
     BYTE b[256];
     DWORD need = GetRegionData(r, 0, NULL);
     check("GetRegionData says how much", need == sizeof d);
-    // Learn: "the return value is always dwCount".
-    check("GetRegionData gives dwCount back", GetRegionData(r, sizeof b, (RGNDATA *)b) == sizeof b);
-    // Learn: an empty rectangle has no part in the region (inferred).
+    // Learn: "the actual number of bytes used (less than or equal to nCount)".
+    check("GetRegionData gives the bytes used", GetRegionData(r, sizeof b, (RGNDATA *)b) == need &&
+                                                    GetRegionData(r, need, (RGNDATA *)b) == need);
+    FAILS(GetRegionData(r, need - 1, (RGNDATA *)b), 0, ERROR_INVALID_PARAMETER);
+    // Learn: 0 when the region is NULL, here a DC without a clip region; -1
+    // when the function fails. That an unknown index does is inferred.
+    check("GetRandomRgn without a clip region", GetRandomRgn(dc, r, 1) == 0);
+    FAILS(GetRandomRgn(dc, r, 9), -1, ERROR_INVALID_PARAMETER);
+    // A region's coordinates have 27 bits and a sign (Learn, CreateRectRgn);
+    // one that would need a rectangle for each of its rows is refused, with
+    // an error that is inferred.
+    FAILS(CreateRoundRectRgn(INT_MIN, 0, INT_MIN + 1, 9, 3, 3), 0, ERROR_INVALID_PARAMETER);
+    FAILS(CreateEllipticRgn(0, 0, 1 << 28, 9), 0, ERROR_INVALID_PARAMETER);
+    POINT tall[] = {{0, 0}, {1 << 26, 0}, {0, 1 << 26}};
+    FAILS(CreatePolygonRgn(tall, 3, ALTERNATE), 0, ERROR_NOT_ENOUGH_MEMORY);
+    // RectInRegion of an empty rectangle: FALSE is inferred.
     RECT none = {1, 1, 1, 3};
     check("RectInRegion of an empty rectangle", !RectInRegion(r, &none));
     check("OffsetClipRgn without a clip region (inferred)", OffsetClipRgn(dc, 1, 1) == SIMPLEREGION);
@@ -75,7 +89,8 @@ static void curves(void) {
     POINT line[] = {{1, 1}, {5, 1}, {5, 5}};
     BYTE types[] = {PT_MOVETO, PT_LINETO, PT_LINETO | PT_CLOSEFIGURE};
     POINT p;
-    // Learn: a closed figure's line ends the drawing where it started.
+    // Learn: "The current position is set to the ending point of the closing
+    // line"; a native run is to confirm it.
     check("PolyDraw", PolyDraw(dc, line, types, 3) && GetCurrentPositionEx(dc, &p) && p.x == 1 && p.y == 1);
     INT one[] = {1};
     FAILS(PolyPolygon(dc, line, one, 1), 0, ERROR_INVALID_PARAMETER);
@@ -90,6 +105,55 @@ static void curves(void) {
     MoveToEx(dc, 12, 12, NULL);
     check("AngleArc of a negative angle goes clockwise",
           AngleArc(dc, 12, 12, 8, 0, -90) && GetCurrentPositionEx(dc, &p) && p.x == 12 && p.y == 20);
+}
+
+/// Learn, SetGraphicsMode: with GM_ADVANCED GDI "always draws arcs in the
+/// counterclockwise direction in logical space", and they "fully respect the
+/// device context's world-to-device transformation". Wine 11.23 follows the
+/// arc direction there. That MM_LOMETRIC's axis counts as mirrored is
+/// inferred.
+static void advanced(void) {
+    XFORM flip = {1, 0, 0, -1, 0, 24}, turn = {0, 1, -1, 0, 24, 0}, one = {1, 0, 0, 1, 0, 0};
+    SetArcDirection(dc, AD_CLOCKWISE);
+    check("GM_COMPATIBLE follows the arc direction", quarters(4, 4, 20, 20) == (1 | 4 | 8));
+    SetGraphicsMode(dc, GM_ADVANCED);
+    check("GM_ADVANCED draws counterclockwise", quarters(4, 4, 20, 20) == 2);
+    SetWorldTransform(dc, &flip);
+    check("a mirrored arc is mirrored", quarters(4, 4, 20, 20) == 8);
+    SetWorldTransform(dc, &turn);
+    check("a turned arc is turned", quarters(4, 4, 20, 20) == 8);
+    SetWorldTransform(dc, &one);
+    SetViewportOrgEx(dc, 12, 12, NULL);
+    SetMapMode(dc, MM_LOMETRIC);
+    check("MM_LOMETRIC (inferred)", quarters(-20, 20, 20, -20) == (1 | 4 | 8));
+    SetMapMode(dc, MM_TEXT);
+    SetViewportOrgEx(dc, 0, 0, NULL);
+    SetGraphicsMode(dc, GM_COMPATIBLE);
+    SetArcDirection(dc, AD_COUNTERCLOCKWISE);
+}
+
+/// CreateDIBPatternBrushPt with DIB_PAL_COLORS: the colour table's WORDs are
+/// indices into the palette of the DC the brush is drawn on (Learn).
+static void palette_brush(void) {
+    struct {
+        BITMAPINFOHEADER h;
+        WORD index[2];
+        BYTE bits[4];
+    } b = {{sizeof b.h, 1, 1, 1, 8, BI_RGB, 0, 0, 0, 2, 0}, {1, 0}, {0}};
+    struct {
+        WORD version, count;
+        PALETTEENTRY e[2];
+    } p = {0x300, 2, {{1, 2, 3, 0}, {4, 5, 6, 0}}};
+    HPALETTE pal = CreatePalette((LOGPALETTE *)&p);
+    HGDIOBJ was = SelectObject(dc, CreateDIBPatternBrushPt(&b, DIB_PAL_COLORS));
+    HPALETTE old = SelectPalette(dc, pal, FALSE);
+    PatBlt(dc, 0, 0, 1, 1, PATCOPY);
+    check("DIB_PAL_COLORS uses the DC's palette", GetPixel(dc, 0, 0) == RGB(4, 5, 6));
+    SelectPalette(dc, old, FALSE);
+    PatBlt(dc, 0, 0, 1, 1, PATCOPY);
+    check("whichever it is then", GetPixel(dc, 0, 0) == RGB(0x80, 0, 0));
+    DeleteObject(SelectObject(dc, was));
+    DeleteObject(pal);
 }
 
 static void queries(void) {
@@ -144,6 +208,14 @@ static void parallelogram(void) {
     check("PlgBlt through a mask",
           PlgBlt(dc, same, src, 0, 0, 6, 6, mask, 0, 0) && at(2, 2) && !at(2, 3) && at(2, 4) && !at(2, 7));
     DeleteObject(mask);
+    // Learn: a mask smaller than the source is replicated.
+    WORD one[2] = {0x80, 0}; // the first pixel is a byte's highest bit
+    mask = CreateBitmap(2, 2, 1, 1, one);
+    PatBlt(src, 0, 0, 6, 6, BLACKNESS);
+    clear();
+    check("PlgBlt repeats a small mask", PlgBlt(dc, same, src, 0, 0, 6, 6, mask, 0, 0) && dark() == 9 && at(2, 2) &&
+                                             at(6, 6) && !at(3, 2) && !at(2, 3));
+    DeleteObject(mask);
     DeleteDC(src);
     DeleteObject(b);
 }
@@ -170,6 +242,11 @@ static void fonts(void) {
     check("GetFontData of a face of a collection",
           face < size && GetFontData(dc, 0, 0, got, face) == face && !memcmp(got, p + size - face, face));
     check("GetFontData past a table's end (inferred)", GetFontData(dc, TAG('h', 'e', 'a', 'd'), 50, got, 40) == 4);
+    // Learn: an offset "greater than or equal to the size of the table" is an
+    // error.
+    check("GetFontData at a table's end", GetFontData(dc, TAG('h', 'e', 'a', 'd'), 54, got, 40) == GDI_ERROR &&
+                                              GetFontData(dc, TAG('h', 'e', 'a', 'd'), 54, NULL, 0) == GDI_ERROR &&
+                                              GetFontData(dc, 0, face, got, 1) == GDI_ERROR);
     DeleteObject(SelectObject(dc, was));
     check("RemoveFontMemResourceEx", RemoveFontMemResourceEx(h) && !there("Minwine Pair"));
     check("only once", !RemoveFontMemResourceEx(h));
@@ -178,8 +255,6 @@ static void fonts(void) {
           AddFontResourceExA("minwine-test.ttf", FR_PRIVATE, 0) == 1 && there("Minwine Test") &&
               !RemoveFontResourceExA("minwine-test.ttf", 0, 0) &&
               RemoveFontResourceExA("minwine-test.ttf", FR_PRIVATE, 0) && !there("Minwine Test"));
-    HeapFree(GetProcessHeap(), 0, got);
-    HeapFree(GetProcessHeap(), 0, p);
     // Learn names the values; the errors are inferred.
     void *bad = (void *)16;
     WORD g;
@@ -195,11 +270,15 @@ static void fonts(void) {
     FAILS(SetMapperFlags(NULL, 0), GDI_ERROR, ERROR_INVALID_HANDLE);
     FAILS(AddFontMemResourceEx(NULL, 16, NULL, &n), 0, ERROR_INVALID_PARAMETER);
     FAILS(AddFontMemResourceEx(&lf, sizeof lf, NULL, NULL), 0, ERROR_INVALID_PARAMETER);
+    check("AddFontMemResourceEx that cannot say how many adds none",
+          !AddFontMemResourceEx(p, size, NULL, bad) && !there("Minwine Pair"));
     check("AddFontMemResourceEx of no font", !AddFontMemResourceEx(&lf, sizeof lf, NULL, &n));
     check("AddFontMemResourceEx outside memory", !AddFontMemResourceEx(bad, 64, NULL, &n));
     check("GetGlyphIndicesA of a negative count", GetGlyphIndicesA(dc, "A", -1, &g, 0) == GDI_ERROR);
     check("PolyTextOutW on no DC", !PolyTextOutW(NULL, NULL, 0));
     FAILS(PolyTextOutW(dc, NULL, -1), 0, ERROR_INVALID_PARAMETER);
+    HeapFree(GetProcessHeap(), 0, got);
+    HeapFree(GetProcessHeap(), 0, p);
 }
 
 int main(void) {
@@ -207,6 +286,8 @@ int main(void) {
     handles();
     regions();
     curves();
+    advanced();
+    palette_brush();
     queries();
     adjustment();
     objects();

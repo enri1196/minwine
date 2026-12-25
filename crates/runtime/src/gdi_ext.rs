@@ -80,7 +80,8 @@ impl<H: Host> Runtime<H> {
     }
 
     /// GetRegionData (Learn): without a buffer the size; a buffer too small
-    /// is 0; else the data is written and its size is the value.
+    /// is 0 with ERROR_INVALID_PARAMETER; else the data is written and the
+    /// bytes used are the value.
     fn region_data(&self, hrgn: u64, size: u32, at: u64) -> R {
         let data = lock(&self.gdi).region_data(hrgn)?;
         if at != 0 {
@@ -102,6 +103,10 @@ impl<H: Host> Runtime<H> {
         let bytes = u64::from(h.count) * abi::Rect::SIZE as u64;
         if h.size as usize != head || h.kind != 1 || bytes > u64::from(size) - head as u64 {
             return Err(err::INVALID_PARAMETER);
+        }
+        // Before the copy is made.
+        if u64::from(h.count) > MAX_ITEMS {
+            return Err(err::NOT_ENOUGH_MEMORY);
         }
         let b = self.ext_vec(at + head as u64, bytes)?;
         let rects: Vec<Rect> = b.as_chunks::<16>().0.iter().map(Rect::from_bytes).collect();
@@ -309,11 +314,12 @@ impl<H: Host> Runtime<H> {
 
     /// GetFontData: without a buffer the bytes from `offset` to the end;
     /// else those copied, as many as fit. A table the face lacks, or an
-    /// offset past its end, fails.
+    /// offset at or past its end (Learn: "greater than or equal to the size
+    /// of the table"), fails.
     fn font_data(&self, hdc: u64, table: u32, offset: u32, at: u64, size: u32) -> R {
         let f = self.ext_font(hdc)?;
         let part = lock(&self.fonts).font_data(&f, table, |b| {
-            let b = b.get(offset as usize..)?;
+            let b = b.get(offset as usize..).filter(|b| !b.is_empty())?;
             Some(if at == 0 || size == 0 {
                 (b.len(), Vec::new())
             } else {
@@ -389,8 +395,12 @@ impl<H: Host> Runtime<H> {
             t::ADD_MEMORY => {
                 let Some(data) = self.font_file(a[1], u64::from(a[2] as u32))? else { return Err(0) };
                 let (handle, n) = lock(&self.fonts).add_memory(data).ok_or(0u32)?;
-                if a[3] != 0 {
-                    self.ext_write(a[3], &(n as u32).to_le_bytes())?;
+                if a[3] != 0
+                    && let Err(e) = self.ext_write(a[3], &(n as u32).to_le_bytes())
+                {
+                    // Without its handle nobody could remove it.
+                    lock(&self.fonts).remove_memory(handle);
+                    return Err(e);
                 }
                 Ok(u64::from(handle))
             }

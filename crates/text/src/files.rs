@@ -155,12 +155,7 @@ impl Engine {
             chars.dedup_by_key(|c| c.0);
             let mut r = Ranges { bytes: chars.iter().all(|c| c.1 < 256), ..Ranges::default() };
             r.characters = chars.len() as u32;
-            for (c, _) in chars {
-                match r.runs.last_mut() {
-                    Some((first, n)) if u32::from(*first) + u32::from(*n) == u32::from(c) => *n += 1,
-                    _ => r.runs.push((c, 1)),
-                }
-            }
+            r.runs = runs(chars.into_iter().map(|c| c.0));
             Some(r)
         })
     }
@@ -169,6 +164,19 @@ impl Engine {
     pub fn signature(&mut self, f: &Font) -> Option<[u32; 6]> {
         self.system().db().with_face_data(f.id, |data, index| crate::tables(data, index).map(|t| t.signature))?
     }
+}
+
+/// Characters in order as runs (WCRANGEs): the first and how many. A count
+/// is a WORD, so the whole plane is two of them.
+fn runs(chars: impl Iterator<Item = u16>) -> Vec<(u16, u16)> {
+    let mut out: Vec<(u16, u16)> = Vec::new();
+    for c in chars {
+        match out.last_mut() {
+            Some((first, n)) if *n < u16::MAX && u32::from(*first) + u32::from(*n) == u32::from(c) => *n += 1,
+            _ => out.push((c, 1)),
+        }
+    }
+    out
 }
 
 /// Where the face `index` starts in a font file: 0, or its place in a
@@ -216,6 +224,13 @@ mod tests {
         assert!(!named(&mut e, "Minwine Test"));
         assert_eq!(e.add_file("c:\\a.ttf", 0, b"no font".to_vec(), false), 0);
         assert!(!e.remove_file("c:\\a.ttf", 0));
+    }
+
+    #[test]
+    fn runs_hold_at_most_a_word_of_characters() {
+        assert_eq!(runs([3, 4, 5, 9, 10].into_iter()), [(3, 3), (9, 2)]);
+        assert_eq!(runs(0..=u16::MAX), [(0, u16::MAX), (u16::MAX, 1)]);
+        assert_eq!(runs(std::iter::empty()), []);
     }
 
     #[test]

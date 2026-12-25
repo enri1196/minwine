@@ -5,7 +5,7 @@ use super::*;
 use crate::format::{read_row, write_row};
 
 /// A LOGBRUSH's BS_DIBPATTERN, what GetObject reports for a DIB pattern
-/// brush, CreateDIBPatternBrushPt's too (Wine 11.22's answer).
+/// brush, CreateDIBPatternBrushPt's too (Wine 11.23's answer).
 pub const BS_DIBPATTERN: u32 = 5;
 /// The most entries a palette has (LOGPALETTE's count is a WORD, and
 /// ResizePalette's limit is 1024: Learn).
@@ -113,8 +113,8 @@ impl Gdi {
     }
 
     /// CreateDIBPatternBrushPt: a brush of a DIB's pixels, copied. With
-    /// DIB_PAL_COLORS the indices go through the default palette (Learn has
-    /// them go through the DC's when the brush is realized).
+    /// DIB_PAL_COLORS it keeps the colour table's indices, which go through
+    /// the palette of the DC when the brush is drawn (Learn).
     pub fn create_dib_brush(
         &mut self,
         mem: &dyn GuestMemory,
@@ -124,7 +124,11 @@ impl Gdi {
     ) -> Result<Handle, Failed> {
         let at = info;
         let info = Info::read(mem, at).map_err(|_| err::INVALID_PARAMETER)?;
-        let (layout, pixel) = dib::transfer(&info, usage, &DEFAULT_PALETTE).ok_or(err::INVALID_PARAMETER)?;
+        let indices = usage == dib::DIB_PAL_COLORS && info.bpp <= 8;
+        // Through a palette whose entries are their own indices, a pixel's
+        // value is its WORD of the table.
+        let own: Vec<u32> = if indices { (0..=u32::from(u16::MAX)).collect() } else { Vec::new() };
+        let (layout, pixel) = dib::transfer(&info, usage, &own).ok_or(err::INVALID_PARAMETER)?;
         let (w, h) = (layout.width, layout.height);
         if u64::from(w) * u64::from(h) > MAX_PIXELS {
             return Err(err::NOT_ENOUGH_MEMORY);
@@ -142,7 +146,7 @@ impl Gdi {
             let row = read_row(&g, &layout, pixel.bpp(), y, 0, w).map_err(|_| err::NOACCESS)?;
             cells.extend(row.into_iter().map(|v| pixel.decode(v)));
         }
-        let pattern = Arc::new(PatternBits { width: w, height: h, cells, mono: false });
+        let pattern = Arc::new(PatternBits { width: w, height: h, cells, mono: false, indices });
         self.add(Object::Brush(BrushObj {
             style: BS_DIBPATTERN,
             color: 0,
@@ -154,8 +158,11 @@ impl Gdi {
 
     /// PlgBlt (Learn): the source rectangle onto the parallelogram whose
     /// upper left, upper right and lower left corners are given (logical
-    /// units), only where a mask is 1. The mapping takes the nearest pixel
-    /// (as COLORONCOLOR). A source DC that rotates or shears fails.
+    /// units), only where a mask is 1; a mask smaller than the source is
+    /// repeated (Learn: "the function replicates the mask pattern"), from
+    /// its position on in both directions (inferred). The mapping takes the
+    /// nearest pixel (as COLORONCOLOR). A source DC that rotates or shears
+    /// fails.
     #[allow(clippy::too_many_arguments)]
     pub fn plg_blt(
         &mut self,
@@ -185,14 +192,23 @@ impl Gdi {
             0 => None,
             _ => {
                 let m = self.bitmap(mask).filter(|m| m.pixel == Pixel::Mono).ok_or(err::INVALID_HANDLE)?;
-                let used = Rect::sized(w, h).offset(mx, my);
-                if m.layout.bounds().intersect(&used) != used {
-                    return Err(err::INVALID_PARAMETER);
-                }
-                let mut on = Vec::with_capacity((w * h) as usize);
+                let (mw, mh) = (m.layout.width as usize, m.layout.height as usize);
+                let (w, h) = (w as usize, h as usize);
+                let first = |v: i32, n: usize| i64::from(v).rem_euclid(n as i64) as usize;
+                let (x0, y0) = (first(mx, mw), first(my, mh));
+                let mut on: Vec<bool> = Vec::with_capacity(w * h);
                 for y in 0..h {
-                    let row = self.bitmap_row(mem, m, (my + y) as u32, mx as u32, (mx + w) as u32)?;
-                    on.extend(row.into_iter().map(|v| v & 1 != 0));
+                    // Past the mask's height the rows are the ones before.
+                    if y >= mh {
+                        on.extend_from_within((y - mh) * w..(y - mh + 1) * w);
+                        continue;
+                    }
+                    let y = ((y0 + y) % mh) as u32;
+                    // One piece while the mask is wide enough, else whole
+                    // rows of it.
+                    let (from, to) = if x0 + w <= mw { (x0, x0 + w) } else { (0, mw) };
+                    let row = self.bitmap_row(mem, m, y, from as u32, to as u32)?;
+                    on.extend((0..w).map(|x| row[(x0 - from + x) % row.len()] & 1 != 0));
                 }
                 Some(on)
             }

@@ -14,16 +14,18 @@ Decided by the agent that built the package, and flagged for review in the pull 
 
 **Rules.**
 
-- *Regions.* A polygon's region has the pixels Polygon fills. SetRectRgn takes the corners in any order. ExtCreateRegion without a transform is the union of the rectangles; with one, each rectangle's corners are transformed. GetRegionData returns `dwCount` when the buffer is large enough (Learn).
+- *Regions.* A polygon's region has the pixels Polygon fills. SetRectRgn takes the corners in any order. ExtCreateRegion without a transform is the union of the rectangles; with one, each rectangle's corners are transformed. GetRegionData returns the bytes it used (Learn).
+- *The size of a region.* A region a program makes from a shape has at most 2^20 rectangles (16 MiB), and making it looks at no more than 2^26 edges. More is NULL with `ERROR_NOT_ENOUGH_MEMORY`, found while the rows are made, equal rows being one rectangle from the start: a triangle 2^27 units high would else take gigabytes. This holds for CreatePolygonRgn, CreatePolyPolygonRgn, CreateRoundRectRgn, the elliptic regions, ExtCreateRegion, PathToRegion and SelectClipPath. CreateRoundRectRgn and the elliptic regions refuse coordinates outside CreateRectRgn's range with `ERROR_INVALID_PARAMETER`. CombineRgn has no such limit: it takes time in proportion to its result.
 - *Clipping.* SetMetaRgn's region is a second bound beside the clip region; both hold for every drawing function. GetRandomRgn's SYSRGN is in screen coordinates.
-- *Paths.* While a path is open, the line, curve and shape functions add figures to it and draw nothing. FlattenPath cuts curves to within 0.25 of a pixel; WidenPath is the outline of the selected pen's stroke; both sets of points are minwine's own. Text in an open path fails with `ERROR_NOT_SUPPORTED` and the restriction `gdi-text-path`, rather than being drawn or lost.
-- *Curves.* ArcTo and AngleArc draw the line from the current position to their start. PolyDraw leaves the current position at the start of a figure it closes.
-- *PlgBlt* takes the source pixel under each destination pixel's centre, whatever the stretch mode. A mask bit of 1 copies the source (Learn).
+- *Paths.* While a path is open, the line, curve and shape functions add figures to it and draw nothing. FlattenPath cuts curves to within 0.25 of a pixel; WidenPath is the outline of the selected pen's stroke; both sets of points are minwine's own. A path, and what its curves become, has at most 2^22 points (`ERROR_NOT_ENOUGH_MEMORY`). A closed path with nothing in it is no region: PathToRegion is NULL and SelectClipPath fails and leaves the clip as it was *(Wine)*. Text in an open path fails with `ERROR_NOT_SUPPORTED` and the restriction `gdi-text-path`, rather than being drawn or lost.
+- *Curves.* ArcTo and AngleArc draw the line from the current position to their start. PolyDraw leaves the current position at the start of a figure it closes (Learn: "the ending point of the closing line"). With GM_ADVANCED the arc direction has no effect: arcs go counterclockwise in logical space and a transform that mirrors turns them around (Learn, SetGraphicsMode). Wine 11.23 follows the arc direction there.
+- *PlgBlt* takes the source pixel under each destination pixel's centre, whatever the stretch mode. A mask bit of 1 copies the source, and a mask smaller than the source is repeated (Learn).
 - *Palettes* change no pixels, because every surface is true colour (D438). GetSystemPaletteUse is SYSPAL_ERROR.
 - *SetColorAdjustment* keeps and reports its values; HALFTONE stretching does not apply them (restriction `gdi-color-adjustment`).
-- *Brushes.* CreateDIBPatternBrush(Pt) copies the DIB. GetObject reports the style BS_DIBPATTERN *(Wine)*, and CreateBrushIndirect takes BS_DIBPATTERN and BS_DIBPATTERNPT.
+- *Brushes.* CreateDIBPatternBrush(Pt) copies the DIB. With DIB_PAL_COLORS the brush keeps the indices and they go through the palette of the DC each time it draws (Learn). GetObject reports the style BS_DIBPATTERN *(Wine)*, and CreateBrushIndirect takes BS_DIBPATTERN and BS_DIBPATTERNPT.
 - *Added fonts.* A file stays until each AddFontResourceEx of it is undone with the same flags (Learn), found by its full path without regard to case. A font from memory is never enumerated (Learn; Wine enumerates it). A font that is still selected goes at once, and the DC draws in another from then on; Learn keeps it until no DC uses it, so the RemoveFont functions are `partial`.
-- *GetFontData* with the table 0 gives the selected face's own font in a collection, and `ttcf` the whole file (Learn).
+- *AddFontMemResourceEx* that cannot write its count adds nothing.
+- *GetFontData* fails with an offset at or past the table's end (Learn). With the table 0 it gives the selected face's own font in a collection, and with `ttcf` the whole file (Learn).
 - *GetTextFaceA* counts without the NUL when it fills a buffer, and GetTextFaceW with it *(Wine)*.
 - *ANSI text* is converted with the process's ANSI code page. The code page of the DC's font (Learn) needs the table of character sets that master has, and follows with it.
 
@@ -39,6 +41,15 @@ Decided by the agent that built the package, and flagged for review in the pull 
 - An elliptic region has CreateRoundRectRgn's rounding. An empty rectangle is in no region (Wine: TRUE). OffsetClipRgn without a clip region is SIMPLEREGION (Wine: NULLREGION).
 - The order of the points a shape puts in a path *(Wine)*, FlattenPath's tolerance, WidenPath's outlines, and what drawing adds to GetBoundsRect.
 - GetColorAdjustment works on a memory DC (Wine: fails). UpdateColors is TRUE. GetAspectRatioFilterEx is 0, 0 and TRUE. EnumObjects answers 0 without a call, Learn's answer for too many objects. CreateIC's DC can be drawn on.
+- An empty path makes no region: known only from how Wine behaves.
+- PolyDraw's current position after PT_CLOSEFIGURE is Learn's text, not observed.
+- Arcs are cut into equal sweeps of at most a quarter, not at the ellipse's quadrants. GetPath shows it.
+- WidenPath with a pen one pixel wide fails (Learn) with `ERROR_CAN_NOT_COMPLETE`; the code is inferred, as is that code from every path function without a path *(Wine)*.
+- GetRandomRgn is -1 with `ERROR_INVALID_PARAMETER` for an unknown index, and 0 for a DC without a clip region: Learn has 0 for a NULL region and -1 for a failure, and describes only SYSRGN.
+- With GM_ADVANCED, MM_TEXT's axes count as the unmirrored ones, so an arc in MM_LOMETRIC goes clockwise on the screen.
+- The limit on a region's size and its error. Where a repeated PlgBlt mask starts: at `xMask`, `yMask`, wrapping in both directions.
 - GetFontData gives the bytes there are when the request passes a table's end.
+
+**What it costs to draw.** Every draw copies its DC, which now holds more. The open path is shared, not copied, and the accumulated bounds are looked at only when DCB_ENABLE is set. Regions of one rectangle each are intersected directly, and a polygon's equal rows are made once. In the `gdi` crate alone (release build, best of 15 rounds, three interleaved runs) a LineTo of a few pixels takes 186 ns (222 before P10), a 2 by 2 PatBlt 98 (109), a filled triangle 81 µs (169) and an ellipse 27 µs (32).
 
 **Earlier decisions.** D438 left paths out. D439 left RemoveFontResourceEx out and kept every added font for the process; D1139 left RemoveFontResource out. An `fl` without FR_PRIVATE still adds a font to this process only (D439).

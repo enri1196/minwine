@@ -212,20 +212,15 @@ impl Gdi {
     #[allow(clippy::too_many_arguments)]
     pub fn create_round_rgn(&mut self, l: i32, t: i32, r: i32, b: i32, w: i32, h: i32) -> Result<Handle, Failed> {
         let rc = Rect::new(l, t, r, b).normalized();
-        let mut rows = crate::raster::Rows::new();
+        // The range of a region's coordinates, as CreateRectRgn's (D1310).
+        if !ext::fits_rect(&rc) {
+            return Err(err::INVALID_PARAMETER);
+        }
         let limit = Rect::new(rc.left, rc.top, rc.right - 1, rc.bottom - 1);
-        crate::raster::rounded(
-            f64::from(rc.left),
-            f64::from(rc.top),
-            f64::from(rc.right - 2),
-            f64::from(rc.bottom - 2),
-            f64::from(w.unsigned_abs()) / 2.0,
-            f64::from(h.unsigned_abs()) / 2.0,
-            0.5,
-            limit,
-            &mut rows,
-        );
-        self.add(Object::Region(crate::raster::region(&rows)))
+        let size = (f64::from(rc.left), f64::from(rc.top), f64::from(rc.right - 2), f64::from(rc.bottom - 2));
+        let radii = (f64::from(w.unsigned_abs()) / 2.0, f64::from(h.unsigned_abs()) / 2.0);
+        let r = crate::raster::rounded_region(size, radii, 0.5, limit, crate::raster::Work::REGION);
+        self.add(Object::Region(r.ok_or(err::NOT_ENOUGH_MEMORY)?))
     }
 
     /// The whole device area a DC's clip combines with when it has no clip

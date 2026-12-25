@@ -91,6 +91,58 @@ static void figures(void) {
     CALL(GetPath(dc, NULL, NULL, 0));
 }
 
+/// Whether the pixels are those of the cubic through `c`: each within a
+/// pixel of it, and one within a pixel of each of its points.
+static BOOL is_curve(const POINT *c) {
+    static BOOL near_it[H][W];
+    BOOL whole = TRUE;
+    memset(near_it, 0, sizeof near_it);
+    for (int k = 0; k <= 1000; k++) {
+        double t = k / 1000.0, u = 1 - t, a = u * u * u, b = 3 * u * u * t, d = 3 * u * t * t, e = t * t * t;
+        double px = a * c[0].x + b * c[1].x + d * c[2].x + e * c[3].x;
+        double py = a * c[0].y + b * c[1].y + d * c[2].y + e * c[3].y;
+        BOOL drawn = FALSE;
+        for (int y = 0; y < H; y++)
+            for (int x = 0; x < W; x++)
+                if ((x - px) * (x - px) + (y - py) * (y - py) <= 1.0) {
+                    near_it[y][x] = TRUE;
+                    drawn |= at(x, y);
+                }
+        whole &= drawn;
+    }
+    for (int y = 0; y < H; y++)
+        for (int x = 0; x < W; x++)
+            whole &= !at(x, y) || near_it[y][x];
+    return whole;
+}
+
+/// A path between BeginPath and EndPath with nothing in it.
+static void empty(void) {
+    RECT b;
+    IntersectClipRect(dc, 3, 3, 9, 9);
+    BeginPath(dc);
+    EndPath(dc);
+    CALL(PathToRegion(dc) != NULL);
+    CALL(GetPath(dc, NULL, NULL, 0));
+    BeginPath(dc);
+    EndPath(dc);
+    CALL(SelectClipPath(dc, RGN_COPY));
+    CALL(GetPath(dc, NULL, NULL, 0));
+    CALL(GetClipBox(dc, &b));
+    printf("clip box %ld,%ld,%ld,%ld\n", b.left, b.top, b.right, b.bottom);
+    BeginPath(dc);
+    EndPath(dc);
+    CALL(StrokeAndFillPath(dc));
+    SelectClipRgn(dc, NULL);
+}
+
+static void directions(void) {
+    printf("counterclockwise: quarters %d\n", quarters(4, 4, 20, 20));
+    SetArcDirection(dc, AD_CLOCKWISE);
+    printf("clockwise: quarters %d\n", quarters(4, 4, 20, 20));
+    SetArcDirection(dc, AD_COUNTERCLOCKWISE);
+}
+
 static void draw(void) {
     HGDIOBJ brush = SelectObject(dc, GetStockObject(GRAY_BRUSH));
     clear();
@@ -137,7 +189,10 @@ static void draw(void) {
     clear();
     POINT curve[] = {{1, 20}, {1, 2}, {22, 2}, {22, 20}};
     CALL(PolyBezier(dc, curve, 4));
-    printf("a curve goes through 11,6 or 12,6: %d, starts at 1,19: %d\n", at(11, 6) || at(12, 6), at(1, 19));
+    printf("it is the curve: %d\n", is_curve(curve));
+    clear();
+    Polyline(dc, curve, 4);
+    printf("the lines through its control points are: %d\n", is_curve(curve));
     clear();
     MoveToEx(dc, 0, 12, NULL);
     CALL(ArcTo(dc, 4, 4, 20, 20, 0, 12, 12, 0));
@@ -174,6 +229,8 @@ int main(void) {
     errors();
     figures();
     draw();
+    empty();
+    directions();
     state();
     return fails;
 }

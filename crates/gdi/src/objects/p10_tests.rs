@@ -75,8 +75,36 @@ fn regions_are_made_moved_compared_and_read() {
     let far = [Rect::new(0, 0, 1 << 28, 1)];
     assert_eq!(g.ext_create_region(None, &far), Err(err::INVALID_PARAMETER));
     assert_eq!(g.ext_create_region(Some(scale), &far), Err(err::INVALID_PARAMETER));
+    // Overlapping, turned and mirrored: one union.
+    let two = [Rect::new(0, 0, 4, 2), Rect::new(3, 1, 0, 5)];
+    let both = g.ext_create_region(Some(Matrix { m11: 0.0, m12: 1.0, m21: 1.0, m22: 0.0, dx: 0.0, dy: 0.0 }), &two);
+    assert_eq!(rects(&g, both.unwrap()), [Rect::new(0, 0, 5, 3), Rect::new(0, 3, 2, 4)]);
     let none = g.ext_create_region(None, &[]).unwrap();
     assert_eq!(g.region(none).unwrap().kind(), region::NULLREGION);
+}
+
+/// Regions with a rectangle for each of 2^27 rows are refused; the ones
+/// that only are tall are made.
+#[test]
+fn regions_have_a_range_and_a_size() {
+    let mut g = Gdi::new();
+    let (min, max) = (region::MIN_COORD, region::MAX_COORD);
+    let tall = |w: i32| vec![(0, 0), (w, 0), (0, max)];
+    assert_eq!(g.create_poly_rgn(&[tall(max)], 1), Err(err::NOT_ENOUGH_MEMORY));
+    let slim = g.create_poly_rgn(&[tall(4)], 1).unwrap();
+    assert_eq!(rects(&g, slim).len(), 4);
+    assert_eq!(g.create_round_rgn(0, 0, max, max, max, max), Err(err::NOT_ENOUGH_MEMORY));
+    let whole = g.create_round_rgn(min, min, max, max, 0, 0).unwrap();
+    assert_eq!(rects(&g, whole), [Rect::new(min, min, max - 1, max - 1)]);
+    for (l, r) in [(i32::MIN, i32::MIN), (i32::MIN, i32::MIN + 1), (0, max + 1), (min - 1, 0), (i32::MIN, i32::MAX)] {
+        assert_eq!(g.create_round_rgn(l, 0, r, 9, 3, 3), Err(err::INVALID_PARAMETER), "{l} {r}");
+        assert_eq!(g.create_round_rgn(0, l, 9, r, 3, 3), Err(err::INVALID_PARAMETER), "{l} {r}");
+    }
+    let half = Matrix { m11: 0.7, m12: 0.7, m21: -0.7, m22: 0.7, ..Matrix::IDENTITY };
+    let big = [Rect::new(0, 0, 1 << 26, 1 << 26)];
+    assert_eq!(g.ext_create_region(Some(half), &big), Err(err::NOT_ENOUGH_MEMORY));
+    let many = vec![Rect::new(0, 0, 1, 1); (1 << 20) + 1];
+    assert_eq!(g.ext_create_region(None, &many), Err(err::NOT_ENOUGH_MEMORY));
 }
 
 #[test]
@@ -220,6 +248,19 @@ fn shapes_become_figures() {
     let (pts, _) = path(&mut g, Shape::Rectangle);
     assert_eq!(pts, [(20, 10), (0, 10), (0, 0), (20, 0)]);
     g.abort_path(dc).unwrap();
+    // GM_ADVANCED does not ask the arc direction; a mirroring transform
+    // turns the arcs with everything else.
+    let world = |g: &mut Gdi, m| {
+        g.dc_state(dc, dc::state::GRAPHICS_MODE, Some(2), Display::plain(1024, 768, 60)).unwrap();
+        g.set_world(dc, m).unwrap();
+    };
+    world(&mut g, Matrix::IDENTITY);
+    let arc = Shape::Arc(Close::Open, (100, 5), (10, -100));
+    let (pts, _) = path(&mut g, arc);
+    assert_eq!((pts.len(), pts[0].0, pts[3].1), (4, 21, 0), "a quarter, upwards");
+    world(&mut g, Matrix { m22: -1.0, dy: 20.0, ..Matrix::IDENTITY });
+    let (flipped, _) = path(&mut g, arc);
+    assert_eq!(flipped, pts, "the same in logical units");
     // Outside a path the direction turns Arc's sector around.
     let hand = |g: &mut Gdi, dir: u32, a, b| {
         let dc = white(g, &m, 16);
@@ -228,6 +269,52 @@ fn shapes_become_figures() {
         dark(g, &m, dc, 16)
     };
     assert_eq!(hand(&mut g, 1, (99, 8), (8, -99)), hand(&mut g, 2, (8, -99), (99, 8)));
+    let advanced = |g: &mut Gdi, dir: u32| {
+        let dc = white(g, &m, 16);
+        g.dc_state(dc, dc::state::GRAPHICS_MODE, Some(2), Display::plain(1024, 768, 60)).unwrap();
+        g.dc_value(dc, sel::VALUE_ARC_DIRECTION, Some(dir)).unwrap();
+        g.shape(dc, &m, &NoFrames, Rect::new(0, 0, 15, 15), Shape::Arc(Close::Pie, (99, 8), (8, -99))).unwrap();
+        dark(g, &m, dc, 16)
+    };
+    assert_eq!(advanced(&mut g, 1), advanced(&mut g, 2));
+}
+
+/// Curves count for the points they become, and an empty path is no region.
+#[test]
+fn paths_are_bounded_and_may_be_empty() {
+    let mut p = super::path::Path::default();
+    p.move_to((0.0, 0.0));
+    p.curve_to((0.0, 1e6), (1e6, 1e6), (1e6, 0.0));
+    let n = p.figures_within(1 << 20).unwrap()[0].0.len();
+    assert!(n > 100);
+    assert!(p.figures_within(n - 1).is_ok(), "the first point is the path's own");
+    assert_eq!(p.figures_within(n - 2), Err(err::NOT_ENOUGH_MEMORY));
+    p.curve_to((0.0, 1e6), (1e6, 1e6), (1e6, 0.0));
+    assert_eq!(p.figures_within(n + 10), Err(err::NOT_ENOUGH_MEMORY), "over all curves");
+
+    let (mut g, m) = (Gdi::new(), VecMemory::new());
+    let dc = white(&mut g, &m, 16);
+    let empty = |g: &mut Gdi| {
+        g.begin_path(dc).unwrap();
+        g.end_path(dc).unwrap();
+    };
+    empty(&mut g);
+    assert_eq!(g.path_to_region(dc), Err(0));
+    assert_eq!(g.path_to_region(dc), Err(err::CAN_NOT_COMPLETE), "it was used up");
+    g.clip_rect(dc, Rect::new(2, 2, 6, 6), false).unwrap();
+    for mode in dc::RGN_AND..=dc::RGN_COPY {
+        empty(&mut g);
+        assert_eq!(g.select_clip_path(dc, mode), Err(0));
+        assert_eq!(g.dc(dc).unwrap().clip, Some(Region::from_rect(Rect::new(2, 2, 6, 6))));
+    }
+    // A path the DC keeps is one that SaveDC's copy shares until it grows.
+    g.begin_path(dc).unwrap();
+    g.line_to(dc, &m, &NoFrames, 5, 5).unwrap();
+    g.save_dc(dc).unwrap();
+    g.line_to(dc, &m, &NoFrames, 9, 5).unwrap();
+    g.restore_dc(dc, -1).unwrap();
+    g.end_path(dc).unwrap();
+    assert_eq!(g.path_points(dc).unwrap().0, [(0, 0), (5, 5)]);
 }
 
 #[test]
@@ -392,6 +479,26 @@ fn a_dib_brush_and_a_parallelogram() {
     assert_eq!(g.create_dib_brush(&m, 0x1000, None, 7), Err(err::INVALID_PARAMETER));
     assert_eq!(g.create_dib_brush(&m, 0x1000, Some(0x9000_0000), 0), Err(err::NOACCESS));
 
+    // DIB_PAL_COLORS: the table's WORDs 1 and 0 name entries of the palette
+    // of the DC that is drawn on, as it is then.
+    dib.truncate(40);
+    dib.extend([1, 0, 0, 0]);
+    dib.extend([1, 0, 0, 0, 0, 1, 0, 0]);
+    m.write(0x1000, &dib).unwrap();
+    let brush = g.create_dib_brush(&m, 0x1000, None, 1).unwrap();
+    let dc = white(&mut g, &m, 8);
+    g.select(dc, brush).unwrap();
+    g.pat_blt(dc, &m, &NoFrames, 0, 0, 8, 8, rop::PATCOPY).unwrap();
+    // The default palette's: dark red and black.
+    assert_eq!([at(&mut g, dc, 0, 0), at(&mut g, dc, 1, 0)], [0x80, 0]);
+    let pal = g.create_palette(vec![[1, 2, 3, 0], [4, 5, 6, 0]]).unwrap();
+    g.select_palette(dc, pal).unwrap();
+    g.pat_blt(dc, &m, &NoFrames, 0, 0, 8, 8, rop::PATCOPY).unwrap();
+    assert_eq!([at(&mut g, dc, 0, 0), at(&mut g, dc, 1, 0)], [0x06_0504, 0x03_0201]);
+    g.set_palette(pal, 0, &[[9, 9, 9, 0]], false).unwrap();
+    g.pat_blt(dc, &m, &NoFrames, 0, 0, 8, 8, rop::PATCOPY).unwrap();
+    assert_eq!(at(&mut g, dc, 1, 0), 0x09_0909);
+
     // A quarter turn: the source's top row becomes the right column.
     let src = white(&mut g, &m, 8);
     g.pat_blt(src, &m, &NoFrames, 0, 0, 4, 1, rop::BLACKNESS).unwrap();
@@ -405,6 +512,19 @@ fn a_dib_brush_and_a_parallelogram() {
     let mask = g.create_bitmap(8, 8, 1, 1, Some(&[0xC0, 0].repeat(8))).unwrap();
     g.plg_blt(&m, f, to, [(1, 1), (5, 1), (1, 5)], src, (0, 0, 4, 4), mask, (0, 0)).unwrap();
     assert_eq!(dark(&mut g, &m, to, 8)[..3], ["........", ".##.....", "........"]);
+    // A mask smaller than the source is repeated, from its position on.
+    g.pat_blt(src, &m, &NoFrames, 0, 0, 8, 8, rop::BLACKNESS).unwrap();
+    let small = g.create_bitmap(2, 2, 1, 1, Some(&[0x80, 0, 0, 0])).unwrap();
+    let whole = [(0, 0), (5, 0), (0, 5)];
+    for (at, rows) in [
+        ((0, 0), ["#.#.#...", "........", "#.#.#...", "........", "#.#.#..."]),
+        ((1, 0), [".#.#....", "........", ".#.#....", "........", ".#.#...."]),
+        ((-1, 3), ["........", ".#.#....", "........", ".#.#....", "........"]),
+    ] {
+        let to = white(&mut g, &m, 8);
+        g.plg_blt(&m, f, to, whole, src, (0, 0, 5, 5), small, at).unwrap();
+        assert_eq!(dark(&mut g, &m, to, 8)[..5], rows, "{at:?}");
+    }
     let flat = [(0, 0), (4, 0), (8, 0)];
     assert_eq!(g.plg_blt(&m, f, to, flat, src, (0, 0, 4, 4), 0, (0, 0)), Err(err::INVALID_PARAMETER));
     assert_eq!(g.plg_blt(&m, f, to, flat, src, (0, 0, 4, 4), src, (0, 0)), Err(err::INVALID_HANDLE));

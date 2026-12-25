@@ -1,5 +1,5 @@
 # M11, D1310 (tests/guest-progs/m11_b_p10_paths.c): paths and curves on an off-screen DIB, what Learn
-# documents and Wine 11.22 answers alike: GetPath's points, stroking,
+# documents and Wine 11.23 answers alike: GetPath's points, stroking,
 # filling, PathToRegion, SelectClipPath, arcs, and the errors without a
 # path. The order of a rectangle's points and the pixels are Wine's answers.
 exe = m11_b_p10_paths.exe

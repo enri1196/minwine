@@ -3,6 +3,7 @@
 
 use super::path::PathState;
 use super::*;
+use crate::raster::{self, Work};
 use crate::xform::Matrix;
 use nt_types::abi::{ColorAdjustment, RgnDataHeader};
 use nt_types::window::gdi_ext as sel;
@@ -84,20 +85,18 @@ fn fits(v: i32) -> bool {
     (region::MIN_COORD..=region::MAX_COORD).contains(&v)
 }
 
-fn fits_rect(r: &Rect) -> bool {
+pub(super) fn fits_rect(r: &Rect) -> bool {
     fits(r.left) && fits(r.top) && fits(r.right) && fits(r.bottom)
 }
 
-/// The union of rectangles, halves first so many of them stay cheap.
-fn union_of(rects: &[Rect]) -> Region {
-    match rects {
-        [] => Region::new(),
-        [r] => Region::from_rect(*r),
-        _ => {
-            let (a, b) = rects.split_at(rects.len() / 2);
-            union_of(a).union(&union_of(b))
-        }
-    }
+/// The region of the pixels within polygons, inside `limit`; one that takes
+/// more than [`Work::REGION`] is ERROR_NOT_ENOUGH_MEMORY.
+pub(super) fn polygons<'a>(
+    polys: impl Iterator<Item = &'a [(f64, f64)]>,
+    winding: bool,
+    limit: Rect,
+) -> Result<Region, Failed> {
+    raster::polygon_region(polys, winding, limit, Work::REGION).ok_or(err::NOT_ENOUGH_MEMORY)
 }
 
 impl Gdi {
@@ -113,7 +112,8 @@ impl Gdi {
         let bounds = pts().fold(Rect::default(), |a, p| a.union(&Rect::new(p.0, p.1, p.0 + 1, p.1 + 1)));
         let polys: Vec<Vec<(f64, f64)>> =
             polys.iter().map(|p| p.iter().map(|&(x, y)| (f64::from(x), f64::from(y))).collect()).collect();
-        self.add(Object::Region(polygons(&polys, mode == 2, bounds)))
+        let r = polygons(polys.iter().map(Vec::as_slice), mode == 2, bounds)?;
+        self.add(Object::Region(r))
     }
 
     /// SetRectRgn: the corners in any order.
@@ -159,41 +159,36 @@ impl Gdi {
     }
 
     /// ExtCreateRegion: the union of the data's rectangles, each through
-    /// the transform when there is one.
+    /// the transform when there is one. At most [`Work::REGION`]'s
+    /// rectangles, given and made.
     pub fn ext_create_region(&mut self, m: Option<Matrix>, rects: &[Rect]) -> Result<Handle, Failed> {
-        let r = match m.filter(|m| *m != Matrix::IDENTITY) {
-            None => {
-                if !rects.iter().all(fits_rect) {
-                    return Err(err::INVALID_PARAMETER);
-                }
-                union_of(rects)
+        if rects.len() > Work::REGION.rects {
+            return Err(err::NOT_ENOUGH_MEMORY);
+        }
+        let m = m.unwrap_or(Matrix::IDENTITY);
+        let mut parts: Vec<[(f64, f64); 4]> = Vec::with_capacity(rects.len());
+        let mut bounds = Rect::default();
+        for r in rects {
+            // Every part goes the same way round, so the winding rule over
+            // all of them is their union.
+            let r = r.normalized();
+            let c = [(r.left, r.top), (r.right, r.top), (r.right, r.bottom), (r.left, r.bottom)]
+                .map(|(x, y)| m.apply(f64::from(x), f64::from(y)));
+            let i = c.map(|p| (xform::round(p.0), xform::round(p.1)));
+            let of = |v: [i32; 4]| (v.into_iter().min().unwrap_or(0), v.into_iter().max().unwrap_or(0));
+            let ((left, right), (top, bottom)) = (of(i.map(|p| p.0)), of(i.map(|p| p.1)));
+            let b = Rect::new(left, top, right, bottom);
+            if !fits_rect(&b) {
+                return Err(err::INVALID_PARAMETER);
             }
-            Some(m) => {
-                let at = |x: i32, y: i32| m.apply(f64::from(x), f64::from(y));
-                let round = |p: (f64, f64)| (xform::round(p.0), xform::round(p.1));
-                let mut parts = Vec::new();
-                let mut whole = Region::new();
-                for r in rects {
-                    let c = [at(r.left, r.top), at(r.right, r.top), at(r.right, r.bottom), at(r.left, r.bottom)];
-                    let i = c.map(round);
-                    let b = Rect::new(
-                        i.iter().map(|p| p.0).min().unwrap_or(0),
-                        i.iter().map(|p| p.1).min().unwrap_or(0),
-                        i.iter().map(|p| p.0).max().unwrap_or(0),
-                        i.iter().map(|p| p.1).max().unwrap_or(0),
-                    );
-                    if !fits_rect(&b) {
-                        return Err(err::INVALID_PARAMETER);
-                    }
-                    if m.axis_aligned() {
-                        parts.push(b);
-                    } else {
-                        whole = whole.union(&polygons(&[c.to_vec()], false, b));
-                    }
-                }
-                whole.union(&union_of(&parts))
-            }
-        };
+            bounds = bounds.union(&b);
+            parts.push(if m.axis_aligned() {
+                [(left, top), (right, top), (right, bottom), (left, bottom)].map(|(x, y)| (f64::from(x), f64::from(y)))
+            } else {
+                c
+            });
+        }
+        let r = polygons(parts.iter().map(<[_; 4]>::as_slice), true, bounds)?;
         self.add(Object::Region(r))
     }
 
@@ -405,11 +400,4 @@ impl Gdi {
             *b = b.union(&area);
         }
     }
-}
-
-/// The pixels within polygons, inside `limit`.
-pub(super) fn polygons(polys: &[Vec<(f64, f64)>], winding: bool, limit: Rect) -> Region {
-    let mut rows = crate::raster::Rows::new();
-    crate::raster::polygon(polys, winding, limit, &mut rows);
-    crate::raster::region(&rows)
 }

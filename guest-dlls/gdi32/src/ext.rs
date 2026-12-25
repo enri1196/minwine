@@ -68,13 +68,11 @@ pub extern "system" fn RectInRegion(hrgn: SPtr, r: Ptr) -> u32 {
     dc(x::RECT_IN_RGN, &[wide_s(hrgn), s(l), s(t), s(rr), s(b)]) as u32
 }
 
-/// `DWORD GetRegionData(HRGN, DWORD dwCount, LPRGNDATA)`: the size without
-/// a buffer; with one that is large enough `dwCount` (Learn), else 0.
+/// `DWORD GetRegionData(HRGN, DWORD nCount, LPRGNDATA)`: the size without a
+/// buffer; with one that is large enough the bytes used (Learn), else 0.
 #[unsafe(no_mangle)]
 pub extern "system" fn GetRegionData(hrgn: SPtr, count: u32, data: Ptr) -> u32 {
-    let data = wide(data);
-    let n = dc(x::RGN_DATA, &[wide_s(hrgn), u64::from(count), data]) as u32;
-    if n != 0 && data != 0 { count } else { n }
+    dc(x::RGN_DATA, &[wide_s(hrgn), u64::from(count), wide(data)]) as u32
 }
 
 #[unsafe(no_mangle)]
@@ -455,8 +453,8 @@ pub extern "system" fn CreateBitmapIndirect(bitmap: Ptr) -> u64 {
     crate::CreateBitmap(b.width, b.height, u32::from(b.planes), u32::from(b.bits_pixel), b.bits)
 }
 
-/// `HBITMAP CreateDiscardableBitmap(HDC, int, int)`: CreateCompatibleBitmap
-/// (Learn: Windows does not discard bitmaps).
+/// `HBITMAP CreateDiscardableBitmap(HDC, int, int)`: CreateCompatibleBitmap;
+/// no bitmap is discarded here.
 #[unsafe(no_mangle)]
 pub extern "system" fn CreateDiscardableBitmap(hdc: SPtr, w: i32, h: i32) -> u64 {
     crate::CreateCompatibleBitmap(hdc, w, h)

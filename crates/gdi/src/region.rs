@@ -69,6 +69,11 @@ impl Region {
     }
 
     pub fn intersect(&self, o: &Region) -> Region {
+        // One rectangle each: what nearly every draw asks of its clip.
+        if let ([a], [b]) = (&self.rects[..], &o.rects[..]) {
+            let r = Rect::new(a.left.max(b.left), a.top.max(b.top), a.right.min(b.right), a.bottom.min(b.bottom));
+            return if r.left < r.right && r.top < r.bottom { Region { rects: vec![r] } } else { Region::new() };
+        }
         combine(self, o, |a, b| a && b)
     }
 
@@ -84,39 +89,21 @@ impl Region {
     /// A region of pixel rows: row `y` covers the spans `[x0, x1)` given
     /// for it, in any order and overlapping (D438's rasterizer).
     pub fn from_rows(rows: &std::collections::BTreeMap<i32, Vec<(i32, i32)>>) -> Region {
-        let mut out: Vec<Rect> = Vec::new();
-        type Band = (usize, i32, Vec<(i32, i32)>);
-        let mut prev: Option<Band> = None;
+        let (mut out, mut band) = (Bands::default(), Vec::<(i32, i32)>::new());
         // No rectangle holds the last row there is, whose end is past an i32.
         for (&y, spans) in rows.range(..i32::MAX) {
             let mut s: Vec<(i32, i32)> = spans.iter().copied().filter(|&(a, b)| a < b).collect();
             s.sort_unstable();
-            let mut band: Vec<(i32, i32)> = Vec::with_capacity(s.len());
+            band.clear();
             for (a, b) in s {
                 match band.last_mut() {
                     Some(last) if a <= last.1 => last.1 = last.1.max(b),
                     _ => band.push((a, b)),
                 }
             }
-            if band.is_empty() {
-                prev = None;
-                continue;
-            }
-            if let Some((start, bottom, ref pspans)) = prev
-                && bottom == y
-                && *pspans == band
-            {
-                for r in &mut out[start..] {
-                    r.bottom = y + 1;
-                }
-                prev = Some((start, y + 1, band));
-                continue;
-            }
-            let start = out.len();
-            out.extend(band.iter().map(|&(l, r)| Rect::new(l, y, r, y + 1)));
-            prev = Some((start, y + 1, band));
+            out.push(y, y + 1, &band);
         }
-        Region { rects: out }
+        out.region()
     }
 
     pub fn intersect_rect(&self, r: Rect) -> Region {
@@ -128,60 +115,92 @@ impl Region {
     }
 }
 
-/// The spans of `reg` over the band `[y0, y1)` (which no band boundary of
-/// `reg` crosses).
-fn spans(reg: &Region, y0: i32, y1: i32) -> Vec<(i32, i32)> {
-    reg.rects.iter().filter(|r| r.top <= y0 && r.bottom >= y1).map(|r| (r.left, r.right)).collect()
+/// A region gathered band by band from the top: a band that touches the
+/// one before it and has the same spans makes that one longer.
+#[derive(Debug, Default)]
+pub struct Bands {
+    rects: Vec<Rect>,
+    /// Where the last band starts in `rects`.
+    start: usize,
 }
 
-fn inside(spans: &[(i32, i32)], x: i32) -> bool {
-    spans.iter().any(|&(l, r)| x >= l && x < r)
-}
-
-/// The region where `op(in a, in b)` holds, banded.
-fn combine(a: &Region, b: &Region, op: impl Fn(bool, bool) -> bool) -> Region {
-    let mut ys: Vec<i32> = a.rects.iter().chain(&b.rects).flat_map(|r| [r.top, r.bottom]).collect();
-    ys.sort_unstable();
-    ys.dedup();
-    let mut out: Vec<Rect> = Vec::new();
-    // The previous band: its start index in `out`, its bottom, its spans.
-    type Band = (usize, i32, Vec<(i32, i32)>);
-    let mut prev: Option<Band> = None;
-    for w in ys.windows(2) {
-        let (y0, y1) = (w[0], w[1]);
-        let (sa, sb) = (spans(a, y0, y1), spans(b, y0, y1));
-        let mut xs: Vec<i32> = sa.iter().chain(&sb).flat_map(|&(l, r)| [l, r]).collect();
-        xs.sort_unstable();
-        xs.dedup();
-        let mut band: Vec<(i32, i32)> = Vec::new();
-        for x in xs.windows(2) {
-            if op(inside(&sa, x[0]), inside(&sb, x[0])) {
-                match band.last_mut() {
-                    Some(last) if last.1 == x[0] => last.1 = x[1],
-                    _ => band.push((x[0], x[1])),
-                }
-            }
-        }
-        if band.is_empty() {
-            prev = None;
-            continue;
-        }
-        // A band touching the previous one with the same spans extends it.
-        if let Some((start, bottom, ref pspans)) = prev
-            && bottom == y0
-            && *pspans == band
-        {
-            for r in &mut out[start..] {
-                r.bottom = y1;
-            }
-            prev = Some((start, y1, band));
-            continue;
-        }
-        let start = out.len();
-        out.extend(band.iter().map(|&(l, r)| Rect::new(l, y0, r, y1)));
-        prev = Some((start, y1, band));
+impl Bands {
+    /// How many rectangles there are.
+    pub fn count(&self) -> usize {
+        self.rects.len()
     }
-    Region { rects: out }
+
+    /// Rows `y0` to `y1` (left out) cover `spans`: sorted, not empty, not
+    /// touching each other.
+    pub fn push(&mut self, y0: i32, y1: i32, spans: &[(i32, i32)]) {
+        let last = &self.rects[self.start..];
+        if last.first().is_some_and(|r| r.bottom == y0)
+            && last.len() == spans.len()
+            && last.iter().zip(spans).all(|(r, &(a, b))| r.left == a && r.right == b)
+        {
+            self.rects[self.start..].iter_mut().for_each(|r| r.bottom = y1);
+        } else if !spans.is_empty() {
+            self.start = self.rects.len();
+            self.rects.extend(spans.iter().map(|&(l, r)| Rect::new(l, y0, r, y1)));
+        }
+    }
+
+    pub fn region(self) -> Region {
+        Region { rects: self.rects }
+    }
+}
+
+/// The spans where `op(in a, in b)` holds, of two bands' rectangles.
+fn combine_spans(a: &[Rect], b: &[Rect], op: &impl Fn(bool, bool) -> bool, out: &mut Vec<(i32, i32)>) {
+    out.clear();
+    // Edge `i` of a band: its rectangles' left and right sides in turn.
+    let edge = |s: &[Rect], i: usize| s.get(i / 2).map(|r| if i.is_multiple_of(2) { r.left } else { r.right });
+    let (mut i, mut j, mut from) = (0, 0, None);
+    while let Some(x) = [edge(a, i), edge(b, j)].into_iter().flatten().min() {
+        i += usize::from(edge(a, i) == Some(x));
+        j += usize::from(edge(b, j) == Some(x));
+        // Past an odd number of edges is inside.
+        match (op(i % 2 == 1, j % 2 == 1), from) {
+            (true, None) => from = Some(x),
+            (false, Some(l)) => {
+                out.push((l, x));
+                from = None;
+            }
+            _ => {}
+        }
+    }
+}
+
+/// The region where `op(in a, in b)` holds (nowhere outside both), banded:
+/// one pass over both lists, so the time is that of their bands' spans.
+fn combine(a: &Region, b: &Region, op: impl Fn(bool, bool) -> bool) -> Region {
+    // How many rectangles the first band of a list has.
+    let band = |r: &[Rect]| r.iter().take_while(|p| p.top == r[0].top).count();
+    let (mut ra, mut rb) = (&a.rects[..], &b.rects[..]);
+    let (mut na, mut nb) = (band(ra), band(rb));
+    let (mut out, mut spans) = (Bands::default(), Vec::new());
+    let mut y = i32::MIN;
+    while let Some(top) = [ra.first(), rb.first()].into_iter().flatten().map(|r| r.top).min() {
+        y = y.max(top);
+        // A list's part of the rows from `y` on, and where that changes.
+        let part = |r: &[Rect], n: usize| match r.first() {
+            Some(f) if f.top <= y => (n, f.bottom),
+            Some(f) => (0, f.top),
+            None => (0, i32::MAX),
+        };
+        let ((ia, ya), (ib, yb)) = (part(ra, na), part(rb, nb));
+        let end = ya.min(yb);
+        combine_spans(&ra[..ia], &rb[..ib], &op, &mut spans);
+        out.push(y, end, &spans);
+        y = end;
+        for (r, n) in [(&mut ra, &mut na), (&mut rb, &mut nb)] {
+            if r.first().is_some_and(|f| f.bottom <= y) {
+                *r = &r[*n..];
+                *n = band(r);
+            }
+        }
+    }
+    out.region()
 }
 
 #[cfg(test)]
@@ -212,5 +231,42 @@ mod tests {
         let b = Region::from_rect(Rect::new(0, 0, 2, 2)).union_rect(Rect::new(2, 0, 4, 2));
         assert_eq!(b.rects(), &[Rect::new(0, 0, 4, 2)]);
         assert!(l.contains(17, 1) && !l.contains(1, 1));
+    }
+
+    /// Every pixel of regions of many rectangles, one by one.
+    #[test]
+    fn combining_holds_for_every_pixel() {
+        let mut seed = 99u32;
+        let mut next = |n: u32| {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            ((seed >> 8) % n) as i32
+        };
+        for _ in 0..100 {
+            let mut make = || {
+                let mut r = Region::new();
+                for _ in 0..next(9) {
+                    let (x, y) = (next(20), next(20));
+                    r = r.union_rect(Rect::new(x, y, x + 1 + next(8), y + 1 + next(8)));
+                }
+                r
+            };
+            let (a, b) = (make(), make());
+            type Op = fn(bool, bool) -> bool;
+            let ops: [(Region, Op); 4] = [
+                (a.union(&b), |a, b| a || b),
+                (a.intersect(&b), |a, b| a && b),
+                (a.subtract(&b), |a, b| a && !b),
+                (a.xor(&b), |a, b| a != b),
+            ];
+            for (r, op) in ops {
+                let mut rows = std::collections::BTreeMap::<i32, Vec<(i32, i32)>>::new();
+                for (x, y) in (0..30).flat_map(|y| (0..30).map(move |x| (x, y))) {
+                    if op(a.contains(x, y), b.contains(x, y)) {
+                        rows.entry(y).or_default().push((x, x + 1));
+                    }
+                }
+                assert_eq!(r, Region::from_rows(&rows), "{a:?} {b:?}");
+            }
+        }
     }
 }

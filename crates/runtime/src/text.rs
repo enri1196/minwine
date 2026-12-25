@@ -160,13 +160,11 @@ impl<H: Host> Runtime<H> {
         units: &[u16],
         dx: Option<&[i32]>,
     ) -> R {
-        if !lock(&self.gdi).is_dc(hdc) {
-            return Err(INVALID_HANDLE);
-        }
+        let Some(in_path) = lock(&self.gdi).in_path(hdc) else { return Err(INVALID_HANDLE) };
         if options & ETO_GLYPH_INDEX != 0 {
             return Err(NOT_SUPPORTED);
         }
-        if lock(&self.gdi).in_path(hdc) {
+        if in_path {
             self.restriction(
                 "gdi-text-path",
                 "absent",

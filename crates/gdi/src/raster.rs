@@ -16,7 +16,7 @@
 //! shape far larger than the surface costs what its visible part does.
 
 use crate::rect::Rect;
-use crate::region::Region;
+use crate::region::{Bands, Region};
 use std::collections::BTreeMap;
 
 /// Pixel rows: row `y` covers spans `[x0, x1)`.
@@ -86,64 +86,208 @@ fn clamp_i32(v: i64) -> i32 {
     v.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32
 }
 
-/// Fill polygons (each closed implicitly) by the even-odd rule
-/// (ALTERNATE) or the nonzero winding rule (WINDING).
-pub fn polygon(polys: &[Vec<(f64, f64)>], winding: bool, limit: Rect, rows: &mut Rows) {
-    let mut edges: Vec<((f64, f64), (f64, f64))> = Vec::new();
+/// What making a region may take: rectangles in it, and edges looked at over
+/// all its bands. What takes more is refused when it gets there, so neither
+/// the memory nor the time goes further.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Work {
+    pub rects: usize,
+    pub steps: u64,
+}
+
+impl Work {
+    /// Drawing: its `limit` is the surface's, and bounds it.
+    pub const DRAWING: Work = Work { rects: usize::MAX, steps: u64::MAX };
+    /// A region a program makes, whose coordinates are up to 2^28 apart:
+    /// 16 MiB of rectangles.
+    pub const REGION: Work = Work { rects: 1 << 20, steps: 1 << 26 };
+}
+
+/// A side of a polygon, from its upper end.
+struct Edge {
+    at: (f64, f64),
+    dx: f64,
+    dy: f64,
+    /// 1 when it goes down, -1 when it goes up.
+    dir: i32,
+    /// Its first pixel on the current row, up to the row `until`.
+    x: i32,
+    until: i64,
+    /// The rows it crosses, `[from, to)`.
+    from: i64,
+    to: i64,
+}
+
+impl Edge {
+    fn new(a: (f64, f64), b: (f64, f64)) -> Option<Edge> {
+        if a.1 == b.1 || !(a.0.is_finite() && a.1.is_finite() && b.0.is_finite() && b.1.is_finite()) {
+            return None;
+        }
+        let (lo, hi, dir) = if a.1 < b.1 { (a, b, 1) } else { (b, a, -1) };
+        let (from, to) = (lo.1.ceil() as i64, hi.1.ceil() as i64);
+        Some(Edge { at: lo, dx: hi.0 - lo.0, dy: hi.1 - lo.1, dir, x: 0, until: i64::MIN, from, to })
+    }
+
+    /// Its first pixel on row `y`, within `limit`.
+    fn pixel(&self, y: i64, limit: &Rect) -> i32 {
+        let x = self.at.0 + (y as f64 - self.at.1) * self.dx / self.dy;
+        ceil(x).clamp(i64::from(limit.left), i64::from(limit.right)) as i32
+    }
+}
+
+/// What takes the bands of [`sweep`]; `false` ends it.
+type Take<'a> = dyn FnMut(i32, i32, &[(i32, i32)]) -> bool + 'a;
+
+/// Fill polygons (each closed implicitly) by the even-odd rule (ALTERNATE)
+/// or the nonzero winding rule (WINDING), from the top: `band` gets rows
+/// `[y0, y1)` that all cover the same spans, sorted and not touching.
+/// `false` when `band` ended it or it took more than `steps`.
+fn sweep<'a>(
+    polys: impl Iterator<Item = &'a [(f64, f64)]>,
+    winding: bool,
+    limit: Rect,
+    mut steps: u64,
+    band: &mut Take,
+) -> bool {
+    let mut edges: Vec<Edge> = Vec::new();
+    let mut ymax = f64::NEG_INFINITY;
     for p in polys {
         for (i, &a) in p.iter().enumerate() {
             let b = p[(i + 1) % p.len()];
-            if a.1 != b.1 && a.0.is_finite() && a.1.is_finite() && b.0.is_finite() && b.1.is_finite() {
-                edges.push((a, b));
+            if let Some(e) = Edge::new(a, b) {
+                ymax = ymax.max(a.1).max(b.1);
+                edges.push(e);
             }
         }
     }
     if edges.is_empty() || limit.is_empty() {
-        return;
+        return true;
     }
-    let ymin = edges.iter().map(|e| e.0.1.min(e.1.1)).fold(f64::INFINITY, f64::min);
-    let ymax = edges.iter().map(|e| e.0.1.max(e.1.1)).fold(f64::NEG_INFINITY, f64::max);
-    let y0 = ceil(ymin).max(i64::from(limit.top));
-    let y1 = ceil(ymax).min(i64::from(limit.bottom));
-    let mut xs: Vec<(f64, i32)> = Vec::new();
-    for y in y0..y1 {
-        let yf = y as f64;
+    edges.sort_unstable_by_key(|e| e.from);
+    let bottom = ceil(ymax).min(i64::from(limit.bottom));
+    let mut y = i64::from(limit.top);
+    // Those that cross row `y`, and the first that starts below it.
+    let (mut active, mut next) = (Vec::<usize>::new(), 0);
+    let (mut xs, mut spans) = (Vec::<(i32, i32)>::new(), Vec::<(i32, i32)>::new());
+    loop {
+        if active.is_empty() {
+            let Some(e) = edges.get(next) else { return true };
+            y = y.max(e.from);
+        }
+        if y >= bottom {
+            return true;
+        }
+        while edges.get(next).is_some_and(|e| e.from <= y) {
+            if edges[next].to > y {
+                active.push(next);
+            }
+            next += 1;
+        }
+        let Some(left) = steps.checked_sub(active.len() as u64 + 1) else { return false };
+        steps = left;
+        // The rows down to where an edge starts, ends or moves by a pixel
+        // are equal: only the pixels the edges are on count, not their order
+        // within one.
+        let mut end = edges.get(next).map_or(bottom, |e| e.from.min(bottom));
         xs.clear();
-        for &(a, b) in &edges {
-            let (lo, hi, dir) = if a.1 < b.1 { (a, b, 1) } else { (b, a, -1) };
-            if yf >= lo.1 && yf < hi.1 {
-                xs.push((lo.0 + (yf - lo.1) * (hi.0 - lo.0) / (hi.1 - lo.1), dir));
+        for &i in &active {
+            let e = &mut edges[i];
+            if e.until <= y {
+                e.x = e.pixel(y, &limit);
+                e.until = next_change(y, e.to, |y| e.pixel(y, &limit));
             }
+            end = end.min(e.until);
+            xs.push((e.x, e.dir));
         }
-        xs.sort_by(|p, q| p.0.total_cmp(&q.0));
+        xs.sort_unstable();
+        spans.clear();
         let mut count = 0;
-        for k in 0..xs.len() {
-            let before = count;
-            count += xs[k].1;
-            let inside = if winding { before != 0 } else { k % 2 == 1 };
-            if inside && k > 0 {
-                let a = ceil(xs[k - 1].0).max(i64::from(limit.left));
-                let b = ceil(xs[k].0).min(i64::from(limit.right));
-                add_span(rows, y as i32, clamp_i32(a), clamp_i32(b));
+        for (k, w) in xs.windows(2).enumerate() {
+            count += w[0].1;
+            let inside = if winding { count != 0 } else { k % 2 == 0 };
+            let (a, b) = (w[0].0, w[1].0);
+            if inside && a < b {
+                match spans.last_mut() {
+                    Some(last) if last.1 == a => last.1 = b,
+                    _ => spans.push((a, b)),
+                }
             }
         }
+        if !spans.is_empty() && !band(y as i32, end as i32, &spans) {
+            return false;
+        }
+        y = end;
+        active.retain(|&i| edges[i].to > y);
     }
 }
 
-/// A rounded rectangle whose outermost points are `l..=r` by `t..=b`
-/// grown by `e`, with corner radii `rx`, `ry` (grown by `e` too); an
-/// ellipse when the radii are half the size. The pixels on or within it.
-#[allow(clippy::too_many_arguments)]
-pub fn rounded(l: f64, t: f64, r: f64, b: f64, rx: f64, ry: f64, e: f64, limit: Rect, rows: &mut Rows) {
+/// Fill polygons (each closed implicitly) by the even-odd rule
+/// (ALTERNATE) or the nonzero winding rule (WINDING).
+pub fn polygon(polys: &[Vec<(f64, f64)>], winding: bool, limit: Rect, rows: &mut Rows) {
+    sweep(polys.iter().map(Vec::as_slice), winding, limit, u64::MAX, &mut |y0, y1, spans| {
+        for y in y0..y1 {
+            spans.iter().for_each(|&(a, b)| add_span(rows, y, a, b));
+        }
+        true
+    });
+}
+
+/// [`polygon`] as a region, unless it takes more than `work`.
+pub fn polygon_region<'a>(
+    polys: impl Iterator<Item = &'a [(f64, f64)]>,
+    winding: bool,
+    limit: Rect,
+    work: Work,
+) -> Option<Region> {
+    let mut out = Bands::default();
+    let done = sweep(polys, winding, limit, work.steps, &mut |y0, y1, spans| {
+        out.push(y0, y1, spans);
+        out.count() <= work.rects
+    });
+    done.then(|| out.region())
+}
+
+/// The first row after `y` and before `end` where `f` is not what it is at
+/// `y`, else `end`. `f` changes one way only over these rows, so a long run
+/// of equal ones takes few looks.
+fn next_change<T: PartialEq>(y: i64, end: i64, f: impl Fn(i64) -> T) -> i64 {
+    let now = f(y);
+    let (mut same, mut other, mut step) = (y, end, 1);
+    while same + step < end {
+        if f(same + step) != now {
+            other = same + step;
+            break;
+        }
+        same += step;
+        step *= 2;
+    }
+    while other - same > 1 {
+        let mid = same + (other - same) / 2;
+        if f(mid) == now { same = mid } else { other = mid }
+    }
+    other
+}
+
+/// The bands of [`rounded`]: each its rows `[y0, y1)` and its span.
+fn rounded_bands(
+    (l, t, r, b): (f64, f64, f64, f64),
+    (rx, ry): (f64, f64),
+    e: f64,
+    limit: Rect,
+    band: &mut dyn FnMut(i32, i32, (i32, i32)) -> bool,
+) -> bool {
     let (l, t, r, b) = (l - e, t - e, r + e, b + e);
     if r < l || b < t {
-        return;
+        return true;
     }
     let rx = (rx + e).clamp(0.0, (r - l) / 2.0);
     let ry = (ry + e).clamp(0.0, (b - t) / 2.0);
     let y0 = (t - 1e-7).ceil().max(f64::from(limit.top)) as i64;
-    let y1 = (b + 1e-7).floor().min(f64::from(limit.bottom) - 1.0) as i64;
-    for y in y0..=y1 {
+    let y1 = (b + 1e-7).floor().min(f64::from(limit.bottom) - 1.0) as i64 + 1;
+    if y0 >= y1 {
+        return true;
+    }
+    let span = |y: i64| {
         let yf = y as f64;
         let dy = if yf < t + ry {
             t + ry - yf
@@ -155,7 +299,7 @@ pub fn rounded(l: f64, t: f64, r: f64, b: f64, rx: f64, ry: f64, e: f64, limit: 
         let inset = if dy > 0.0 && ry > 0.0 {
             let q = 1.0 - (dy / ry) * (dy / ry);
             if q < 0.0 {
-                continue;
+                return None;
             }
             rx - rx * q.sqrt()
         } else {
@@ -163,10 +307,49 @@ pub fn rounded(l: f64, t: f64, r: f64, b: f64, rx: f64, ry: f64, e: f64, limit: 
         };
         let a = ((l + inset) - 1e-7).ceil().max(f64::from(limit.left));
         let z = ((r - inset) + 1e-7).floor().min(f64::from(limit.right) - 1.0);
-        if a <= z {
-            add_span(rows, y as i32, a as i32, z as i32 + 1);
+        (a <= z).then_some((a as i32, z as i32 + 1))
+    };
+    // The upper corners' rows, the straight sides' and the lower corners':
+    // over each of the three the span only grows or only shrinks.
+    let upper = ((t + ry).ceil() as i64).clamp(y0, y1);
+    let lower = ((b - ry).floor() as i64 + 1).clamp(upper, y1);
+    for (mut y, end) in [(y0, upper), (upper, lower), (lower, y1)] {
+        while y < end {
+            let next = next_change(y, end, span);
+            if span(y).is_some_and(|s| !band(y as i32, next as i32, s)) {
+                return false;
+            }
+            y = next;
         }
     }
+    true
+}
+
+/// A rounded rectangle whose outermost points are `l..=r` by `t..=b`
+/// grown by `e`, with corner radii `rx`, `ry` (grown by `e` too); an
+/// ellipse when the radii are half the size. The pixels on or within it.
+#[allow(clippy::too_many_arguments)]
+pub fn rounded(l: f64, t: f64, r: f64, b: f64, rx: f64, ry: f64, e: f64, limit: Rect, rows: &mut Rows) {
+    rounded_bands((l, t, r, b), (rx, ry), e, limit, &mut |y0, y1, (a, z)| {
+        (y0..y1).for_each(|y| add_span(rows, y, a, z));
+        true
+    });
+}
+
+/// [`rounded`] as a region, unless it takes more than `work`.
+pub fn rounded_region(
+    size: (f64, f64, f64, f64),
+    radii: (f64, f64),
+    e: f64,
+    limit: Rect,
+    work: Work,
+) -> Option<Region> {
+    let mut out = Bands::default();
+    let done = rounded_bands(size, radii, e, limit, &mut |y0, y1, s| {
+        out.push(y0, y1, &[s]);
+        out.count() <= work.rects
+    });
+    done.then(|| out.region())
 }
 
 /// The pixels of `rows` with a 4-neighbour outside: a one-pixel outline
@@ -312,8 +495,9 @@ pub fn stroke(points: &[(f64, f64)], closed: bool, s: &Stroke, limit: Rect, rows
 }
 
 /// The outlines a wide pen makes of `points` (WidenPath): one for an open
-/// line, the two sides of a closed one.
-pub fn widen(points: &[(f64, f64)], closed: bool, s: &Stroke) -> Vec<Vec<(f64, f64)>> {
+/// line, the two sides of a closed one. `None` when they take more than
+/// `room` points.
+pub fn widen(points: &[(f64, f64)], closed: bool, s: &Stroke, room: usize) -> Option<Vec<Vec<(f64, f64)>>> {
     let mut pts: Vec<(f64, f64)> = Vec::with_capacity(points.len());
     for &p in points {
         if pts.last() != Some(&p) {
@@ -325,7 +509,7 @@ pub fn widen(points: &[(f64, f64)], closed: bool, s: &Stroke) -> Vec<Vec<(f64, f
     }
     let h = s.width / 2.0;
     if pts.len() < 2 {
-        let Some(&p) = pts.first() else { return Vec::new() };
+        let Some(&p) = pts.first() else { return Some(Vec::new()) };
         let mut o = Vec::new();
         match s.cap {
             Cap::Round => {
@@ -333,20 +517,22 @@ pub fn widen(points: &[(f64, f64)], closed: bool, s: &Stroke) -> Vec<Vec<(f64, f
                 turn(p, (-h, 0.0), (h, 0.0), &mut o);
             }
             Cap::Square => o.extend([(p.0 - h, p.1 - h), (p.0 + h, p.1 - h), (p.0 + h, p.1 + h), (p.0 - h, p.1 + h)]),
-            Cap::Flat => return Vec::new(),
+            Cap::Flat => return Some(Vec::new()),
         }
-        return vec![o];
+        return (o.len() <= room).then(|| vec![o]);
     }
     let mut back = pts.clone();
     back.reverse();
     if closed {
-        return vec![side(&pts, true, s), side(&back, true, s)];
+        let one = side(&pts, true, s, room)?;
+        let other = side(&back, true, s, room - one.len())?;
+        return Some(vec![one, other]);
     }
-    let mut o = side(&pts, false, s);
+    let mut o = side(&pts, false, s, room)?;
     end_cap(&pts, s, &mut o);
-    o.extend(side(&back, false, s));
+    o.extend(side(&back, false, s, room.checked_sub(o.len())?)?);
     end_cap(&back, s, &mut o);
-    vec![o]
+    (o.len() <= room).then(|| vec![o])
 }
 
 fn unit(a: (f64, f64), b: (f64, f64)) -> (f64, f64) {
@@ -368,13 +554,17 @@ fn turn(c: (f64, f64), a: (f64, f64), b: (f64, f64), out: &mut Vec<(f64, f64)>) 
     }));
 }
 
-/// The left side of a line, half the pen's width away, with its joins.
-fn side(pts: &[(f64, f64)], closed: bool, s: &Stroke) -> Vec<(f64, f64)> {
+/// The left side of a line, half the pen's width away, with its joins;
+/// `None` when it takes more than `room` points.
+fn side(pts: &[(f64, f64)], closed: bool, s: &Stroke, room: usize) -> Option<Vec<(f64, f64)>> {
     let (n, h) = (pts.len(), s.width / 2.0);
     let left = |u: (f64, f64)| (u.1 * h, -u.0 * h);
     let add = |p: (f64, f64), d: (f64, f64)| (p.0 + d.0, p.1 + d.1);
     let mut o = Vec::new();
     for i in 0..n {
+        if o.len() > room {
+            return None;
+        }
         let p = pts[i];
         let (before, after) = (pts[(i + n - 1) % n], pts[(i + 1) % n]);
         if !closed && (i == 0 || i + 1 == n) {
@@ -409,7 +599,7 @@ fn side(pts: &[(f64, f64)], closed: bool, s: &Stroke) -> Vec<(f64, f64)> {
             _ => o.extend([p1, p2]),
         }
     }
-    o
+    (o.len() <= room).then_some(o)
 }
 
 /// The cap after the last point of `pts`, from its left side to its right.
@@ -467,6 +657,90 @@ mod tests {
         polygon(&[sq.clone(), sq], true, ALL, &mut w);
         assert!(region(&a).is_empty());
         assert_eq!(region(&w).rects(), &[Rect::new(0, 0, 4, 4)]);
+    }
+
+    /// One row of polygons by looking at every edge: what `sweep` has to
+    /// give while it jumps over equal rows.
+    fn row(polys: &[Vec<(f64, f64)>], winding: bool, limit: Rect, y: i32, rows: &mut Rows) {
+        let yf = f64::from(y);
+        let mut xs: Vec<(f64, i32)> = Vec::new();
+        for p in polys {
+            for (i, &a) in p.iter().enumerate() {
+                let b = p[(i + 1) % p.len()];
+                let (lo, hi, dir) = if a.1 < b.1 { (a, b, 1) } else { (b, a, -1) };
+                if yf >= lo.1 && yf < hi.1 {
+                    xs.push((lo.0 + (yf - lo.1) * (hi.0 - lo.0) / (hi.1 - lo.1), dir));
+                }
+            }
+        }
+        xs.sort_by(|p, q| p.0.total_cmp(&q.0));
+        let mut count = 0;
+        for (k, w) in xs.windows(2).enumerate() {
+            count += w[0].1;
+            if if winding { count != 0 } else { k % 2 == 0 } {
+                add_span(rows, y, ceil(w[0].0).max(-100) as i32, ceil(w[1].0).min(100) as i32);
+            }
+        }
+        assert_eq!((limit.left, limit.right), (-100, 100));
+    }
+
+    #[test]
+    fn jumping_over_equal_rows_gives_the_same_pixels() {
+        let mut seed = 0x1234_5678u32;
+        let mut next = |n: u32| {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (seed >> 8) % n
+        };
+        for round in 0..400 {
+            // Whole corners, and quarters of a pixel; beyond the limit too.
+            let part = if round % 2 == 0 { 1.0 } else { 4.0 };
+            let polys: Vec<Vec<(f64, f64)>> = (0..1 + next(3))
+                .map(|_| {
+                    (0..2 + next(6))
+                        .map(|_| (f64::from(next(260)) / part - 130.0, f64::from(next(260)) / part - 130.0))
+                        .collect()
+                })
+                .collect();
+            for winding in [false, true] {
+                let (mut slow, mut fast) = (Rows::new(), Rows::new());
+                (-100..100).for_each(|y| row(&polys, winding, ALL, y, &mut slow));
+                polygon(&polys, winding, ALL, &mut fast);
+                assert_eq!(region(&fast), region(&slow), "{polys:?} {winding}");
+                let direct = polygon_region(polys.iter().map(Vec::as_slice), winding, ALL, Work::DRAWING);
+                assert_eq!(direct, Some(region(&slow)), "{polys:?} {winding}");
+            }
+        }
+        for (w, h, rx, ry) in [(1, 1, 0.0, 0.0), (9, 40, 4.5, 20.0), (60, 7, 3.0, 3.5), (33, 33, 5.0, 9.0)] {
+            let size = (0.0, 0.0, f64::from(w), f64::from(h));
+            let mut rows = Rows::new();
+            rounded(size.0, size.1, size.2, size.3, rx, ry, 0.5, ALL, &mut rows);
+            assert_eq!(rounded_region(size, (rx, ry), 0.5, ALL, Work::REGION), Some(region(&rows)));
+        }
+    }
+
+    /// Shapes 2^27 units high: what is refused is refused at once, and what
+    /// has few bands is made.
+    #[test]
+    fn tall_shapes_take_bounded_work() {
+        let far = Rect::new(crate::region::MIN_COORD, crate::region::MIN_COORD, 1 << 26, crate::region::MAX_COORD);
+        let h = f64::from(1 << 27) - 1.0;
+        let make = |p: &[(f64, f64)], work| polygon_region(std::iter::once(p), false, far, work);
+        let little = Work { rects: 100, steps: 1000 };
+        // Four rectangles in 2^27 rows.
+        let slim = make(&[(0.0, 0.0), (4.0, 0.0), (0.0, h)], little).unwrap();
+        assert_eq!(slim.rects().iter().map(|r| r.right).collect::<Vec<_>>(), [4, 3, 2, 1]);
+        // To where the corner is a hair (1e-7) wide.
+        assert!(slim.rects()[0].top == 0 && slim.rects()[3].bottom > h as i32 - 5);
+        // One for every row: past the rectangles, then past the steps.
+        let wide = [(0.0, 0.0), (h / 2.0, 0.0), (0.0, h)];
+        assert_eq!(make(&wide, little), None);
+        assert_eq!(make(&wide, Work { rects: usize::MAX, steps: 1000 }), None);
+        let few = make(&[(0.0, 0.0), (50.0, 0.0), (0.0, 50.0)], little).unwrap();
+        assert_eq!(few.rects().len(), 50);
+        let round = |rx: f64, work| rounded_region((0.0, 0.0, 2.0 * rx, h), (rx, h / 2.0), 0.5, far, work);
+        assert_eq!(round(h / 8.0, little), None);
+        let r = round(5.0, little).unwrap();
+        assert!(r.rects().len() < 20 && r.contains(5, h as i32 / 2) && !r.contains(0, 0));
     }
 
     #[test]

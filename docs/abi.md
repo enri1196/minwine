@@ -7319,7 +7319,7 @@ character widths, kerning and glyph extents, and answer
 | 57 OFFSET_RGN | `[hrgn, x, y]`: the region's type |
 | 58 EQUAL_RGN | `[a, b]` |
 | 59 RECT_IN_RGN | `[hrgn, l, t, r, b]` |
-| 60 RGN_DATA | `[hrgn, size, data*]`: the size |
+| 60 RGN_DATA | `[hrgn, size, data*]`: the size, or the bytes written |
 | 61 EXT_RGN | `[xform*, size, data*]`: the region |
 | 62 OFFSET_CLIP | `[hdc, x, y]`: the clip's type |
 | 63 RANDOM_RGN | `[hdc, hrgn, which]`: OK, 1 or 0 |

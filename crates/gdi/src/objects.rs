@@ -175,13 +175,15 @@ impl BrushObj {
 
 /// A pattern brush's bitmap: RGB values, or for a monochrome bitmap 0 and
 /// 1 (the DC's text and background colours when drawn, Learn,
-/// CreatePatternBrush).
+/// CreatePatternBrush), or for a DIB_PAL_COLORS DIB its indices into the
+/// palette of the DC it is drawn on.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PatternBits {
     pub width: u32,
     pub height: u32,
     pub cells: Vec<u32>,
     pub mono: bool,
+    pub indices: bool,
 }
 
 /// A pen object: CreatePen's (GetObject answers its LOGPEN) or
@@ -1179,9 +1181,16 @@ impl Gdi {
             }
             3 | bits::BS_DIBPATTERN => match &b.pattern {
                 Some(p) => {
-                    let (fg, bg) = (self.rgb_in(dc, dc.text_color), self.rgb_in(dc, dc.bk_color));
-                    let cells =
-                        p.cells.iter().map(|&c| Some(if p.mono { if c == 0 { fg } else { bg } } else { c })).collect();
+                    let cells = if p.indices {
+                        // As for a DIB drawn with DIB_PAL_COLORS: black past
+                        // the palette's end.
+                        let pal = self.palette_rgb(dc.palette).unwrap_or_else(|| DEFAULT_PALETTE.to_vec());
+                        p.cells.iter().map(|&c| Some(pal.get(c as usize).copied().unwrap_or(0))).collect()
+                    } else {
+                        let (fg, bg) = (self.rgb_in(dc, dc.text_color), self.rgb_in(dc, dc.bk_color));
+                        let rgb = |c| if p.mono { if c == 0 { fg } else { bg } } else { c };
+                        p.cells.iter().map(|&c| Some(rgb(c))).collect()
+                    };
                     Brush::Pattern(Arc::new(blit::Pattern { width: p.width, height: p.height, cells }), dc.brush_org)
                 }
                 None => Brush::Null,
@@ -1220,8 +1229,10 @@ impl Gdi {
         src: Option<SourceFn>,
         shape: Option<&Region>,
     ) -> Result<(), Failed> {
-        self.drawn(hdc, area);
         let dc = self.live_dc(hdc).ok_or(err::INVALID_HANDLE)?.clone();
+        if dc.more.bounds_on {
+            self.drawn(hdc, area);
+        }
         let brush = brush.unwrap_or_else(|| self.realize_brush(&dc, &dc.brush_value));
         let within = |c: Region| match shape {
             Some(s) => c.intersect(s).rects().to_vec(),
@@ -1438,6 +1449,10 @@ impl Gdi {
             return Err(0);
         }
         let area = Plan::copy(x, y, w, h, 0, 0).dest;
+        if dc.map.axis_aligned() {
+            let area = Self::device_rect(dc, area);
+            return self.draw(hdc, mem, frames, area, r, None, None);
+        }
         self.draw_logical(hdc, mem, frames, &dc.clone(), area, r, None)
     }
 

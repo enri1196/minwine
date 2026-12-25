@@ -196,7 +196,7 @@ impl Gdi {
             .map_err(|_| err::INVALID_PARAMETER)?;
             cells.extend(raw.into_iter().map(|v| if mono { v & 1 } else { b.pixel.decode(v) }));
         }
-        let pattern = Arc::new(PatternBits { width: w, height: h, cells, mono });
+        let pattern = Arc::new(PatternBits { width: w, height: h, cells, mono, indices: false });
         self.add(Object::Brush(BrushObj { style: 3, color: 0, hatch: hbm, pattern: Some(pattern), dc_brush: false }))
     }
 
@@ -272,7 +272,7 @@ impl Gdi {
         closed: bool,
         fill: bool,
     ) -> Result<(), Failed> {
-        self.draw_figures(hdc, mem, frames, dc, &[(path.to_vec(), closed)], true, fill)
+        self.draw_figures(hdc, mem, frames, dc, &[(path, closed)], true, fill)
     }
 
     pub(super) fn device_path(dc: &Dc, pts: &[(i32, i32)]) -> Vec<(f64, f64)> {
@@ -289,11 +289,12 @@ impl Gdi {
         x: i32,
         y: i32,
     ) -> Result<(), Failed> {
-        let dc = self.live_dc(hdc).ok_or(err::INVALID_HANDLE)?.clone();
-        if dc.more.path.is_open() {
+        let live = self.live_dc(hdc).ok_or(err::INVALID_HANDLE)?;
+        if live.more.path.is_open() {
             return self.polyline_to(hdc, mem, frames, &[(x, y)]);
         }
-        let path = Self::device_path(&dc, &[dc.cur, (x, y)]);
+        let dc = live.clone();
+        let path = [dc.cur, (x, y)].map(|(x, y)| dc.map.to_device_f(f64::from(x), f64::from(y)));
         let r = self.draw_path(hdc, mem, frames, &dc, &path, false, false);
         if let Some(d) = self.dc_mut(hdc) {
             d.cur = (x, y);
@@ -312,13 +313,14 @@ impl Gdi {
         pts: &[(i32, i32)],
         polygon: bool,
     ) -> Result<(), Failed> {
-        let dc = self.live_dc(hdc).ok_or(err::INVALID_HANDLE)?.clone();
+        let live = self.live_dc(hdc).ok_or(err::INVALID_HANDLE)?;
         if pts.len() < 2 {
             return Err(0);
         }
-        if dc.more.path.is_open() {
+        if live.more.path.is_open() {
             return self.poly_poly(hdc, mem, frames, &[pts.to_vec()], polygon);
         }
+        let dc = live.clone();
         let path = Self::device_path(&dc, pts);
         self.draw_path(hdc, mem, frames, &dc, &path, polygon, polygon)
     }
@@ -358,16 +360,17 @@ impl Gdi {
         rect: Rect,
         shape: Shape,
     ) -> Result<(), Failed> {
-        let dc = self.live_dc(hdc).ok_or(err::INVALID_HANDLE)?.clone();
+        let live = self.live_dc(hdc).ok_or(err::INVALID_HANDLE)?;
         let rect = rect.normalized();
-        if dc.more.path.is_open() {
-            let path = self.shape_path(&dc, rect, shape);
+        if live.more.path.is_open() {
+            let path = self.shape_path(live, rect, shape);
             return self.to_path(hdc, &path, false).map(|_| ());
         }
+        let dc = live.clone();
         // The part of the ellipse clockwise between two rays is the one
         // counterclockwise between them exchanged (SetArcDirection).
         let shape = match shape {
-            Shape::Arc(c, from, to) if dc.more.arc_direction == ext::AD_CLOCKWISE => Shape::Arc(c, to, from),
+            Shape::Arc(c, from, to) if path::clockwise(&dc) => Shape::Arc(c, to, from),
             other => other,
         };
         let pen = self.pen_draw(&dc);

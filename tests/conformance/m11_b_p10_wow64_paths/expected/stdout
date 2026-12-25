@@ -73,11 +73,21 @@ SelectClipPath(dc, RGN_COPY) = 1
 GetClipBox(dc, &b) = 2
 clip box 4,4,8,8
 PolyBezier(dc, curve, 4) = 1
-a curve goes through 11,6 or 12,6: 0, starts at 1,19: 1
+it is the curve: 1
+the lines through its control points are: 0
 ArcTo(dc, 4, 4, 20, 20, 0, 12, 12, 0) = 1
 ArcTo ends near 1,1
 AngleArc(dc, 12, 12, 8, 0, 90) = 1
 AngleArc ends at 12,4; arc 1, other side 0
+PathToRegion(dc) != NULL = 0 (no error)
+GetPath(dc, NULL, NULL, 0) = -1 (error 1003)
+SelectClipPath(dc, RGN_COPY) = 0 (no error)
+GetPath(dc, NULL, NULL, 0) = -1 (error 1003)
+GetClipBox(dc, &b) = 2
+clip box 3,3,9,9
+StrokeAndFillPath(dc) = 1
+counterclockwise: quarters 2
+clockwise: quarters 13
 GetArcDirection(dc) = 1
 SetArcDirection(dc, AD_CLOCKWISE) = 1
 GetArcDirection(dc) = 2

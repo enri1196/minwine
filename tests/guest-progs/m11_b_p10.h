@@ -80,6 +80,19 @@ static inline void region(const char *name, HRGN r) {
     printf("\n");
 }
 
+/// Which quarters of the surface an Arc from three o'clock to twelve is in:
+/// 1 upper left, 2 upper right, 4 lower left, 8 lower right.
+static inline int quarters(int l, int t, int r, int b) {
+    int x = (l + r) / 2, y = (t + b) / 2, in = 0;
+    clear();
+    Arc(dc, l, t, r, b, r + 40, y, x, t < b ? t - 40 : t + 40);
+    for (int j = 0; j < H; j++)
+        for (int i = 0; i < W; i++)
+            if (at(i, j) && i != 11 && i != 12 && j != 11 && j != 12)
+                in |= 1 << ((j > 12) * 2 + (i > 12));
+    return in;
+}
+
 static inline void check(const char *name, BOOL ok) {
     printf("%s: %s\n", name, ok ? "ok" : "FAILED");
     fails += !ok;
