@@ -742,11 +742,19 @@ fn special(nr: Sysno, t: &mut Thunk<'_>) -> Result<(), NtStatus> {
             Ok(())
         }
         S::MinwineConsole => {
-            use nt_types::console::{ReadHeader, input_op};
+            use nt_types::console::{InputHeader, ReadHeader, input_op};
             // kernelbase's own block, so the header is marked in place.
             if a[1] as u32 == input_op::READ
                 && a[3] as u32 as usize >= ReadHeader::SIZE
                 && let Some(mut h) = t.read::<ReadHeader>(a[2])
+                && let Ok(p @ 1..) = u32::try_from(h.io_status)
+            {
+                h.io_status = crate::iosb32(p);
+                t.mem.write_pod(GuestPtr::new(a[2]), &h).map_err(|_| NtStatus::ACCESS_VIOLATION)?;
+            }
+            if a[1] as u32 == input_op::READ_INPUT
+                && a[3] as u32 as usize >= InputHeader::SIZE
+                && let Some(mut h) = t.read::<InputHeader>(a[2])
                 && let Ok(p @ 1..) = u32::try_from(h.io_status)
             {
                 h.io_status = crate::iosb32(p);
