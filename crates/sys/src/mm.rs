@@ -874,7 +874,12 @@ impl Backing {
         if fs.f_blocks != 0 && more > fs.f_bavail.saturating_mul(fs.f_frsize) {
             return Err(io::Error::from_raw_os_error(libc::ENOSPC));
         }
-        self.file.set_len(size)
+        // Its last byte is allocated rather than its length set, which would
+        // cut off what another writer appends meanwhile.
+        match rustix::fs::fallocate(&self.file, rustix::fs::FallocateFlags::empty(), size.saturating_sub(1), 1) {
+            Err(Errno::OPNOTSUPP | Errno::NOSYS) => self.file.set_len(size),
+            r => Ok(r?),
+        }
     }
 
     /// The backing's current size, its device and its inode.

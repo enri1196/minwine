@@ -70,8 +70,9 @@ lines, for a native run.
   GPU handles did before. The child bootstrap is version 9.
 - **`PEB.SessionId`** is 1, the session every other answer gives, and so are a
   named pipe's session ids (amends D347, which had 0 for both).
-- **A racing `NtCreateSection`** with `OBJ_OPENIF` opens the winner's section, as
-  a later one does; it failed with `STATUS_OBJECT_NAME_COLLISION` before.
+- **A create that loses a race** for a name to another process, with `OBJ_OPENIF`,
+  opens the winner's section, event, mutant or semaphore, as a later one does.
+  `CreateEvent` and the like failed with `ERROR_ALREADY_EXISTS` before.
 - **`NtExtendSection`** makes a file's section, and the file, larger. What the
   disk has no room for is `STATUS_DISK_FULL`, as for a file made longer. The
   pagefile's is `STATUS_SECTION_NOT_EXTENDED` (inferred). A child that inherited

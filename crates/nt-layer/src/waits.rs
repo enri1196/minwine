@@ -331,8 +331,13 @@ pub(crate) fn create(
         };
         let g = fam.lock();
         if fam.lookup_name(&g, &units, ci).is_some() {
-            // Created by another member since the lookup above.
-            return Err(NtStatus::OBJECT_NAME_COLLISION);
+            // Created by another member since the lookup above: open it, if
+            // that will do (D1300).
+            if attributes & sync::OBJ_OPENIF == 0 {
+                return Err(NtStatus::OBJECT_NAME_COLLISION);
+            }
+            drop(g);
+            return create(b, ctx, kind, handle_out, access, object, params);
         }
         if let Some(state) = state {
             let fid = fam.create_object(&g, state)?;

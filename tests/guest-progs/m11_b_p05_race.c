@@ -102,6 +102,12 @@ static int create(int kind, int i, HANDLE *h) {
         break;
     case 2:
         swprintf(name, 80, LOCAL L"\\p05race event %d", i);
+        if (i % 2) {
+            // Win32's open the one that is there, and so always give a handle.
+            const wchar_t *leaf = wcsrchr(name, L'\\') + 1;
+            *h = i % 4 == 1 ? CreateEventW(NULL, FALSE, FALSE, leaf) : CreateSemaphoreW(NULL, 0, 1, leaf);
+            return !*h ? -1 : GetLastError() != ERROR_ALREADY_EXISTS;
+        }
         s = make_event(h, NULL, name);
         break;
     case 3: {
