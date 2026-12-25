@@ -1,5 +1,5 @@
 // level: kernel32-only
-// link: shell32 dbghelp
+// link: shell32 dbghelp user32
 // cflags: -ffreestanding -fno-builtin
 //
 // M11 (D1202): what BioShock and Batman: Arkham City import from kernel32
@@ -8,7 +8,8 @@
 // builds it for x86.
 //
 // Self-checking against Learn. Where Learn leaves the answer open the line
-// starts with "observe"; a native run can settle those.
+// starts with "observe"; a native run can settle those. So do the lines where
+// native run 51756426351 did not agree with our rule (D1240, D1241).
 
 #define WIN32_LEAN_AND_MEAN
 #include <stddef.h>
@@ -33,21 +34,7 @@ static void check(const char *name, BOOL ok) {
     fails += !ok;
 }
 
-static void observe(const char *name, DWORD v) {
-    char s[16];
-    int i = sizeof s;
-
-    s[--i] = 0;
-    do {
-        s[--i] = (char)('0' + v % 10);
-        v /= 10;
-    } while (v);
-    put("observe ");
-    put(name);
-    put(" ");
-    put(s + i);
-    put("\r\n");
-}
+#include "m11_observe.h"
 
 static BOOL ends(const char *s, const char *tail) {
     int n = lstrlenA(s), m = lstrlenA(tail);
@@ -92,17 +79,21 @@ static void open_file(void) {
     of = seen;
     SetLastError(0);
     check("OF_VERIFY of a changed file", OpenFile(path, &of, OF_VERIFY | OF_READ) == HFILE_ERROR);
-    observe("OF_VERIFY error", GetLastError());
+    check("which sets no error", GetLastError() == 0);
+    of = seen;
+    SetLastError(12345);
+    h = OpenFile(path, &of, OF_VERIFY | OF_READ);
+    OBSERVE("OF_VERIFY, the error before it was 12345, nErrCode", h, GetLastError(), of.nErrCode);
 
     h = OpenFile(path, &of, OF_EXIST);
     check("OF_EXIST", h != HFILE_ERROR);
-    observe("OF_EXIST result is 1", h == 1);
+    OBSERVE("OF_EXIST result is 1", h == 1);
     h = OpenFile(path, &of, OF_PARSE);
     check("OF_PARSE", h != HFILE_ERROR && ends(of.szPathName, "\\m11of.tmp"));
-    observe("OF_PARSE result is 0", h == 0);
+    OBSERVE("OF_PARSE result is 0", h == 0);
     h = OpenFile(path, &of, OF_DELETE);
     check("OF_DELETE", h != HFILE_ERROR && GetFileAttributesA(path) == INVALID_FILE_ATTRIBUTES);
-    observe("OF_DELETE result is 1", h == 1);
+    OBSERVE("OF_DELETE result is 1", h == 1);
 
     SetLastError(0);
     check("a missing file", OpenFile(path, &of, OF_READ) == HFILE_ERROR && GetLastError() == ERROR_FILE_NOT_FOUND &&
@@ -115,7 +106,8 @@ static void open_file(void) {
     longer[i] = 0;
     SetLastError(0);
     check("a path past OFS_MAXPATHNAME", OpenFile(longer, &of, OF_PARSE) == HFILE_ERROR);
-    observe("long path error", GetLastError());
+    check("is ERROR_INVALID_DATA", GetLastError() == ERROR_INVALID_DATA);
+    OBSERVE("its nErrCode", of.nErrCode);
 }
 
 static void symbols(void) {
@@ -147,7 +139,7 @@ static void symbols(void) {
     check("the image's size and date",
           m.ImageSize == ((IMAGE_NT_HEADERS *)((char *)dbg + ((IMAGE_DOS_HEADER *)dbg)->e_lfanew))->OptionalHeader.SizeOfImage &&
               m.TimeDateStamp == ((IMAGE_NT_HEADERS *)((char *)dbg + ((IMAGE_DOS_HEADER *)dbg)->e_lfanew))->FileHeader.TimeDateStamp);
-    observe("SymType", m.SymType);
+    OBSERVE("SymType", m.SymType);
     FillMemory(&m, sizeof m, 0x55);
     m.SizeOfStruct = offsetof(IMAGEHLP_MODULE64, LoadedPdbName) + 4;
     check("an older structure", SymGetModuleInfo64(h, base, &m) && m.BaseOfImage == base &&
@@ -155,7 +147,7 @@ static void symbols(void) {
     m.SizeOfStruct = 8;
     SetLastError(0);
     check("a size too small", !SymGetModuleInfo64(h, base, &m));
-    observe("size error", GetLastError());
+    OBSERVE("size error", GetLastError());
     m.SizeOfStruct = sizeof m;
     check("an address in no module", !SymGetModuleInfo64(h, 0x10, &m) && GetLastError() == ERROR_MOD_NOT_FOUND);
 
@@ -164,51 +156,100 @@ static void symbols(void) {
     u.s.MaxNameLength = 64;
     check("SymGetSymFromAddr64", SymGetSymFromAddr64(h, at + 1, &d, &u.s) && d == 1 && u.s.Address == at &&
                                      !lstrcmpA(u.s.Name, "SymSetSearchPath"));
+    // Learn says both: six characters without the NUL, and with it.
     u.s.MaxNameLength = 6;
-    u.s.Name[6] = '!';
-    check("a short name buffer", SymGetSymFromAddr64(h, at, NULL, &u.s) && u.s.Name[0] == 'S' && u.s.Name[6] == '!' &&
-                                     lstrlenA(u.s.Name) <= 6);
+    FillMemory(u.s.Name, 16, '!');
+    u.s.Name[15] = 0;
+    SetLastError(0);
+    BOOL cut = SymGetSymFromAddr64(h, at, NULL, &u.s);
+    OBSERVE("a short name buffer, the error", cut, GetLastError());
+    OBSERVE("its bytes, 33 is untouched", u.s.Name[0], u.s.Name[1], u.s.Name[2], u.s.Name[3], u.s.Name[4], u.s.Name[5],
+            u.s.Name[6], u.s.Name[7]);
     check("no symbol outside a module", !SymGetSymFromAddr64(h, 0x10, &d, &u.s) && GetLastError() == ERROR_MOD_NOT_FOUND);
     check("SymCleanup", SymCleanup(h));
 
+    // Which modules to load, a value that is no process cannot say.
+    SetLastError(0);
+    BOOL none = SymInitialize(h, NULL, TRUE);
+    DWORD error = GetLastError();
+    check("SymInitialize cannot invade what is no process", !none);
+    SetLastError(0);
+    BOOL path_set = SymSetSearchPath(h, "C:\\");
+    OBSERVE("its error, whether a session is left, the error then", error, path_set, GetLastError());
+    SymCleanup(h);
+
+    h = GetCurrentProcess();
     check("SymInitialize invades", SymInitialize(h, NULL, TRUE));
+    check("a module it found", SymGetModuleInfo64(h, (DWORD64)(ULONG_PTR)k32, &m) && !lstrcmpiA(m.ModuleName, "kernel32"));
     SetLastError(1);
     check("then every module is loaded already",
           SymLoadModule64(h, NULL, "kernel32.dll", NULL, (DWORD64)(ULONG_PTR)k32, 0) == 0 && GetLastError() == ERROR_SUCCESS);
     SymCleanup(h);
 }
 
+// Shell_NotifyIcon's result and error for `message` and each size.
+static void icons(const char *name, DWORD message, HWND owner) {
+    static const DWORD a_sizes[] = {sizeof(NOTIFYICONDATAA), NOTIFYICONDATAA_V1_SIZE, NOTIFYICONDATAA_V2_SIZE,
+                                    NOTIFYICONDATAA_V3_SIZE, 8};
+    static const DWORD w_sizes[] = {sizeof(NOTIFYICONDATAW), NOTIFYICONDATAW_V1_SIZE, NOTIFYICONDATAW_V2_SIZE,
+                                    NOTIFYICONDATAW_V3_SIZE, 8};
+    int v[10], u[10];
+
+    for (int i = 0; i < 5; i++) {
+        NOTIFYICONDATAA a;
+        NOTIFYICONDATAW w;
+
+        ZeroMemory(&a, sizeof a);
+        a.cbSize = a_sizes[i];
+        a.hWnd = owner;
+        a.uID = 1;
+        SetLastError(0);
+        v[2 * i] = Shell_NotifyIconA(message, &a);
+        v[2 * i + 1] = (int)GetLastError();
+        ZeroMemory(&w, sizeof w);
+        w.cbSize = w_sizes[i];
+        w.hWnd = owner;
+        w.uID = 1;
+        SetLastError(0);
+        u[2 * i] = Shell_NotifyIconW(message, &w);
+        u[2 * i + 1] = (int)GetLastError();
+        // An icon that was added does not stay for the next size.
+        if (message == NIM_ADD) {
+            Shell_NotifyIconA(NIM_DELETE, &a);
+            Shell_NotifyIconW(NIM_DELETE, &w);
+        }
+    }
+    put("observe ");
+    put(name);
+    put(", now, 1st, 2nd, 3rd and no size\r\n");
+    observe_values("Shell_NotifyIconA", v, 10, FALSE);
+    observe_values("Shell_NotifyIconW", u, 10, FALSE);
+}
+
 static void refused(void) {
-    NOTIFYICONDATAA a;
     NOTIFYICONDATAW w;
     UINT(WINAPI * report)(EXCEPTION_POINTERS *, DWORD) =
         (void *)GetProcAddress(LoadLibraryA("faultrep.dll"), "ReportFault");
     CONTEXT c;
     EXCEPTION_RECORD r;
     EXCEPTION_POINTERS p = {&r, &c};
+    BOOL taskbar = FindWindowA("Shell_TrayWnd", NULL) != NULL;
+    HWND owner = CreateWindowA("STATIC", "", 0, 0, 0, 0, 0, HWND_MESSAGE, NULL, NULL, NULL);
 
-    // minwine has neither a notification area nor error reporting.
-    ZeroMemory(&a, sizeof a);
-    a.cbSize = sizeof a;
-    SetLastError(0);
-    check("Shell_NotifyIconA is refused", !Shell_NotifyIconA(NIM_ADD, &a) && GetLastError() == ERROR_NOT_SUPPORTED);
-    a.cbSize = NOTIFYICONDATAA_V1_SIZE;
-    check("the first size too", !Shell_NotifyIconA(NIM_DELETE, &a) && GetLastError() == ERROR_NOT_SUPPORTED);
-    a.cbSize = NOTIFYICONDATAA_V2_SIZE;
-    check("the second", !Shell_NotifyIconA(NIM_DELETE, &a) && GetLastError() == ERROR_NOT_SUPPORTED);
-    a.cbSize = NOTIFYICONDATAA_V3_SIZE;
-    check("the third", !Shell_NotifyIconA(NIM_DELETE, &a) && GetLastError() == ERROR_NOT_SUPPORTED);
-    a.cbSize = 8;
-    check("no such size", !Shell_NotifyIconA(NIM_ADD, &a) && GetLastError() == ERROR_INVALID_PARAMETER);
+    // minwine has neither a notification area nor error reporting. Learn:
+    // Shell_NotifyIcon sends a message to the taskbar, so the answers depend
+    // on whether there is one.
+    OBSERVE("a taskbar, a window", taskbar, owner != NULL);
+    icons("NIM_DELETE without a window", NIM_DELETE, NULL);
+    icons("NIM_DELETE", NIM_DELETE, owner);
+    icons("NIM_MODIFY", NIM_MODIFY, owner);
+    icons("NIM_ADD without a window", NIM_ADD, NULL);
+    icons("NIM_ADD", NIM_ADD, owner);
     ZeroMemory(&w, sizeof w);
     w.cbSize = sizeof w;
-    check("Shell_NotifyIconW is refused", !Shell_NotifyIconW(NIM_ADD, &w) && GetLastError() == ERROR_NOT_SUPPORTED);
-    w.cbSize = NOTIFYICONDATAW_V1_SIZE;
-    check("its first size too", !Shell_NotifyIconW(NIM_MODIFY, &w) && GetLastError() == ERROR_NOT_SUPPORTED);
-    w.cbSize = NOTIFYICONDATAW_V2_SIZE;
-    check("its second", !Shell_NotifyIconW(NIM_MODIFY, &w) && GetLastError() == ERROR_NOT_SUPPORTED);
-    w.cbSize = NOTIFYICONDATAW_V3_SIZE;
-    check("its third", !Shell_NotifyIconW(NIM_MODIFY, &w) && GetLastError() == ERROR_NOT_SUPPORTED);
+    w.hWnd = owner;
+    check("without a taskbar no icon is added", taskbar || !Shell_NotifyIconW(NIM_ADD, &w));
+    DestroyWindow(owner);
     ZeroMemory(&r, sizeof r);
     r.ExceptionCode = EXCEPTION_BREAKPOINT;
     ZeroMemory(&c, sizeof c);

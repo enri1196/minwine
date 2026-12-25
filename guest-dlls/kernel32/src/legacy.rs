@@ -151,8 +151,7 @@ const OF_PROMPT: u32 = 0x2000;
 const OF_EXIST: u32 = 0x4000;
 const OF_REOPEN: u32 = 0x8000;
 const ERROR_FILE_NOT_FOUND: u32 = 2;
-const ERROR_FILENAME_EXCED_RANGE: u32 = 206;
-const ERROR_FILE_INVALID: u32 = 1006;
+const ERROR_INVALID_DATA: u32 = 13;
 const DRIVE_FIXED: u32 = 3;
 const INVALID_HANDLE_VALUE: u64 = u64::MAX;
 /// `OFS_MAXPATHNAME`.
@@ -163,8 +162,9 @@ const PATH_NAME: usize = 128;
 /// too. A bare name is searched for as `SearchPath` does (Learn lists the
 /// same directories); with `OF_CREATE` or `OF_PARSE` it is taken in the
 /// current directory (inferred), as any name with a path is. The full path
-/// goes to `szPathName`; one longer than it holds is
-/// ERROR_FILENAME_EXCED_RANGE (inferred).
+/// goes to `szPathName`; one longer than it holds is ERROR_INVALID_DATA, and
+/// a file `OF_VERIFY` finds changed is `HFILE_ERROR` without an error
+/// (observed, native run 51756426351, D1240).
 #[unsafe(no_mangle)]
 pub extern "system" fn OpenFile(name: Ptr, reopen: Ptr, style: u32) -> i32 {
     let (name, reopen) = (nt_types::wide(name), nt_types::wide(reopen));
@@ -189,6 +189,7 @@ pub extern "system" fn OpenFile(name: Ptr, reopen: Ptr, style: u32) -> i32 {
     to.write(of);
     match r {
         Ok(h) => h,
+        Err(0) => HFILE_ERROR,
         Err(e) => {
             fail(e);
             HFILE_ERROR
@@ -197,7 +198,7 @@ pub extern "system" fn OpenFile(name: Ptr, reopen: Ptr, style: u32) -> i32 {
 }
 
 /// `OpenFile`'s work: `of` gets what the structure is to hold, `before` is
-/// what it held.
+/// what it held. An error of 0 is a failure that sets none.
 fn open_file(name: u64, before: &OfStruct, of: &mut OfStruct, style: u32) -> Result<i32, u32> {
     let mode = of_mode(style & 0x7F);
     let path = addr_of(&mut of.path_name);
@@ -214,7 +215,7 @@ fn open_file(name: u64, before: &OfStruct, of: &mut OfStruct, style: u32) -> Res
         };
         if n as usize >= PATH_NAME {
             of.path_name = [0; PATH_NAME];
-            return Err(ERROR_FILENAME_EXCED_RANGE);
+            return Err(ERROR_INVALID_DATA);
         }
         if n == 0 {
             let e = imports::GetLastError();
@@ -253,7 +254,7 @@ fn open_file(name: u64, before: &OfStruct, of: &mut OfStruct, style: u32) -> Res
     }
     if style & OF_VERIFY != 0 && (of.date, of.time) != (before.date, before.time) {
         imports::CloseHandle(h);
-        return Err(ERROR_FILE_INVALID);
+        return Err(0);
     }
     if style & OF_EXIST != 0 {
         imports::CloseHandle(h);

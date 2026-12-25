@@ -17,7 +17,10 @@ use nt_types::SPtr;
 use guest_common::field;
 use guest_common::ptr::{self, GuestPtr, addr_of, set_last_error};
 use guest_common::sync::SpinLock;
-use nt_types::abi::{ImagehlpModule64, ImagehlpSymbol64, LdrDataTableEntry, Peb, PebLdrData, StackFrame64, SymbolInfo};
+use nt_types::abi::{
+    ImagehlpModule64, ImagehlpSymbol64, LdrDataTableEntry, Peb, PebLdrData, ProcessBasicInformation, StackFrame64,
+    SymbolInfo,
+};
 use pe_core::image::{ImageExportDirectory, ImageFileHeader, ImageNtHeaders64, ImageOptionalHeader64};
 
 use crate::{imports, walk};
@@ -85,16 +88,25 @@ pub extern "system" fn SymGetOptions() -> u32 {
     OPTIONS.load(Ordering::Relaxed)
 }
 
+/// Whether `h` is a process: `NtQueryInformationProcess` takes it.
+fn names_process(h: u64) -> bool {
+    let mut info = ProcessBasicInformation::default();
+    let size = size_of::<ProcessBasicInformation>() as u32;
+    imports::NtQueryInformationProcess(h, 0, addr_of(&mut info), size, 0) == 0
+}
+
 /// `BOOL SymInitialize(HANDLE hProcess, PCSTR UserSearchPath, BOOL
 /// fInvadeProcess)`: Learn lets `hProcess` be any unique nonzero value. A
 /// second call with a live handle succeeds again (inferred); NULL is
 /// `ERROR_INVALID_HANDLE` (inferred). The search path is not used: no
 /// symbol file is read. `fInvadeProcess` loads every module (Learn), which
-/// only `SymLoadModule64` can tell here.
+/// only `SymLoadModule64` can tell here; with it a value that names no process
+/// fails (observed, native run 51756426351, D1240). Its error,
+/// `ERROR_INVALID_HANDLE`, and that no session is left are inferred.
 #[unsafe(no_mangle)]
 pub extern "system" fn SymInitialize(h: SPtr, _path: Ptr, invade: u32) -> u32 {
     let h = nt_types::wide_s(h);
-    if h == 0 {
+    if h == 0 || invade != 0 && !names_process(h) {
         return fail(ERROR_INVALID_HANDLE);
     }
     let ok = LIVE.with(|l| {

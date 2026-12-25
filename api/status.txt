@@ -5198,7 +5198,7 @@ msvcp140.dll ?_Throw_C_error@std@@YAXH@Z              implemented    # std::syst
 msvcp140.dll ?_Fiopen@std@@YAPEAU_iobuf@@PEB_WHH@Z    implemented    # the narrow _Fiopen's rules through _wfsopen (D773)
 dbghelp.dll SymSetOptions                             tested   tests=conformance:m10_witcher_imports   # stores and returns the options (D774)
 dbghelp.dll SymGetOptions                             tested   tests=conformance:m10_witcher_imports   # the options; SYMOPT_UNDNAME at first (observed) (D774, D778)
-dbghelp.dll SymInitialize                             partial  tests=conformance:m10_witcher_imports,conformance:m11_wow64_dbghelp   # per caller handle; no symbol file is read, the search path is ignored (D774)
+dbghelp.dll SymInitialize                             partial  tests=conformance:m10_witcher_imports,conformance:m11_wow64_dbghelp,conformance:m11_game_calls,conformance:m11_wow64_game_calls   # per caller handle; no symbol file is read, the search path is ignored; fInvadeProcess needs a process handle (run 51756426351) (D774, D1240)
 dbghelp.dll SymInitializeW                            partial  tests=conformance:m10_witcher_imports   # as SymInitialize (D774)
 dbghelp.dll SymCleanup                                tested   tests=conformance:m10_witcher_imports,conformance:m11_wow64_dbghelp   # ends an initialised handle; another ERROR_INVALID_HANDLE (inferred) (D774)
 dbghelp.dll SymRefreshModuleList                      tested   tests=conformance:m10_witcher_imports   # the module list is read on each call: nothing to refresh (D774)
@@ -7622,7 +7622,7 @@ user32.dll keybd_event                              tested   tests=conformance:m
 user32.dll mouse_event                              tested   tests=conformance:m11_sendinput,conformance:m11_wow64_sendinput   # D1208, as SendInput
 # D1202 (M11, WoW64): what BioShock and Batman: Arkham City import from
 # kernel32, dbghelp, shell32 and faultrep.
-kernel32.dll OpenFile                                 partial  tests=conformance:m11_game_calls,conformance:m11_wow64_game_calls   # Learn's styles; OF_PROMPT shows no box and fails, logged once (D1202)
+kernel32.dll OpenFile                                 partial  tests=conformance:m11_game_calls,conformance:m11_wow64_game_calls   # Learn's styles; OF_PROMPT shows no box and fails, logged once; a changed file sets no error, a path too long is 13 (run 51756426351) (D1202, D1240)
 dbghelp.dll SymGetModuleInfo64                       partial  tests=conformance:m11_game_calls,conformance:m11_wow64_game_calls   # headers and loader list; the symbols are the exports, no PDB is read (D774, D1202)
 dbghelp.dll SymGetSymFromAddr64                      partial  tests=conformance:m11_game_calls,conformance:m11_wow64_game_calls   # exports only, SYMFLAG_EXPORT: no PDB is read (D774, D1202)
 dbghelp.dll SymLoadModule64                          partial  tests=conformance:m11_game_calls,conformance:m11_wow64_game_calls   # modules this process has loaded; another is ERROR_MOD_NOT_FOUND (D1202)
