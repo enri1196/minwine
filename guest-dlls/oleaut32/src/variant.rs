@@ -4,9 +4,9 @@
 use com::hr;
 use com::variant::{self as cv, Val, vt};
 use guest_common::field;
-use guest_common::object::{self, IID_IUNKNOWN};
+use guest_common::object::{self, Answer, Com, IID_IUNKNOWN, OK};
 use guest_common::ptr::{self, GuestPtr, read_ptr};
-use nt_types::abi::{IUnknownVtbl, Variant};
+use nt_types::abi::{IRecordInfoVtbl, Variant};
 
 use crate::bstr::{self, Bstr};
 use crate::convert::{self, How};
@@ -64,56 +64,49 @@ fn set_value(v: u64, x: u64) {
     field!(var(v), Variant.value).write(x)
 }
 
-pub fn add_ref(p: u64) {
-    ptr::call1(nt_types::wide(field!(ptr::vtbl::<IUnknownVtbl>(p), IUnknownVtbl.add_ref).read()), p);
-}
-
-pub fn release(p: u64) {
-    ptr::call1(nt_types::wide(field!(ptr::vtbl::<IUnknownVtbl>(p), IUnknownVtbl.release).read()), p);
-}
-
 /// `void VariantInit(VARIANTARG *pvarg)`: all 24 bytes zero (run r5).
 pub extern "system" fn VariantInit(v: Ptr) {
     let v = nt_types::wide(v);
     var(v).write(Variant::default());
 }
 
-/// Free what a VARIANT of type `t` owns (its value at `v`).
-fn free_value(v: u64, t: u16) {
+/// Free what a VARIANT of type `t` owns (its value at `v`). A record is its
+/// `IRecordInfo`'s to destroy, as `deepen` has it make a copy (inferred; Learn
+/// says that the two methods go together).
+fn free_value(v: u64, t: u16) -> Answer {
     if t & vt::BYREF != 0 {
-        return;
+        return OK;
     }
     if t & vt::ARRAY != 0 {
-        safearray::SafeArrayDestroy(nt_types::narrow(value(v)));
-        return;
+        return object::check(safearray::SafeArrayDestroy(nt_types::narrow(ptr_value(v))));
     }
     match t {
         vt::BSTR => bstr::free(ptr_value(v)),
-        vt::UNKNOWN | vt::DISPATCH => {
-            let p = ptr_value(v);
-            if p != 0 {
-                release(p);
-            }
-        }
+        vt::UNKNOWN | vt::DISPATCH => drop(Com::from_raw(ptr_value(v))),
         vt::RECORD => {
-            let info = record_info(v);
-            if info != 0 {
-                release(info);
+            if let Some(info) = Com::from_raw(record_info(v))
+                && ptr_value(v) != 0
+            {
+                let _ = guest_common::invoke!(info.addr(), IRecordInfoVtbl.record_destroy(ptr_value(v)));
             }
         }
         _ => {}
     }
+    OK
 }
 
 /// `HRESULT VariantClear(VARIANTARG *pvarg)`: only `vt` changes (run r5);
-/// a type it does not know is `DISP_E_BADVARTYPE`.
+/// a type it does not know is `DISP_E_BADVARTYPE`, and a locked array stays
+/// (Learn).
 pub extern "system" fn VariantClear(v: Ptr) -> u32 {
     let v = nt_types::wide(v);
     let t = vt_of(v);
     if !cv::known(t) {
         return hr::DISP_E_BADVARTYPE;
     }
-    free_value(v, t);
+    if let Err(e) = free_value(v, t) {
+        return e;
+    }
     set_vt(v, vt::EMPTY);
     hr::S_OK
 }
@@ -126,7 +119,7 @@ fn deepen(dst: u64) -> u32 {
     }
     if t & vt::ARRAY != 0 {
         let mut copy = 0u64;
-        let r = safearray::SafeArrayCopy(nt_types::narrow(value(dst)), nt_types::narrow(ptr::addr_of(&mut copy)));
+        let r = safearray::SafeArrayCopy(nt_types::narrow(ptr_value(dst)), nt_types::narrow(ptr::addr_of(&mut copy)));
         set_value(dst, copy);
         if r != hr::S_OK {
             set_vt(dst, vt::EMPTY);
@@ -144,15 +137,24 @@ fn deepen(dst: u64) -> u32 {
             }
         }
         vt::UNKNOWN | vt::DISPATCH => {
-            let p = ptr_value(dst);
-            if p != 0 {
-                add_ref(p);
+            if let Some(p) = Com::of(ptr_value(dst)) {
+                p.into_raw();
             }
         }
         vt::RECORD => {
-            let info = record_info(dst);
-            if info != 0 {
-                add_ref(info);
+            let (info, record) = (record_info(dst), ptr_value(dst));
+            if info != 0 && record != 0 {
+                let mut copy: Ptr = 0;
+                let made =
+                    guest_common::invoke!(info, IRecordInfoVtbl.record_create_copy(record, ptr::addr_of(&mut copy)));
+                if let Err(e) = made {
+                    set_vt(dst, vt::EMPTY);
+                    return e;
+                }
+                field!(var(dst), Variant.value).cast::<Ptr>().write(copy);
+            }
+            if let Some(info) = Com::of(info) {
+                info.into_raw();
             }
         }
         _ => {}
@@ -190,6 +192,9 @@ fn deref(src: u64, out: u64) -> u32 {
     }
     if base & vt::ARRAY != 0 || matches!(base, vt::BSTR | vt::UNKNOWN | vt::DISPATCH) {
         set_value(out, read_ptr(p));
+    } else if base == vt::RECORD {
+        // The record itself is what the reference refers to.
+        var(out).write(var(src).read());
     } else if base == vt::DECIMAL {
         ptr::copy(out, p, 16); // a DECIMAL covers the first 16 bytes, `vt` included
     } else if let Some(n) = cv::scalar_size(base) {
@@ -226,7 +231,7 @@ pub extern "system" fn VariantCopyInd(dst: Ptr, src: Ptr) -> u32 {
     if dst != src {
         let c = VariantClear(nt_types::narrow(dst));
         if c != hr::S_OK {
-            free_value(tmp, vt_of(tmp));
+            let _ = free_value(tmp, vt_of(tmp));
             return c;
         }
     }
@@ -301,7 +306,7 @@ impl Held {
 impl Drop for Held {
     fn drop(&mut self) {
         let v = self.addr();
-        free_value(v, vt_of(v));
+        let _ = free_value(v, vt_of(v));
     }
 }
 

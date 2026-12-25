@@ -67,6 +67,21 @@ guest_common::own_entry! {
     VarBstrCat => bstr::VarBstrCat,
     VarBstrCmp => bstr::VarBstrCmp,
     SafeArrayCreateVector => safearray::SafeArrayCreateVector,
+    SafeArrayCreateEx => safearray::SafeArrayCreateEx,
+    SafeArrayCreateVectorEx => safearray::SafeArrayCreateVectorEx,
+    SafeArrayAllocDescriptor => safearray::SafeArrayAllocDescriptor,
+    SafeArrayAllocDescriptorEx => safearray::SafeArrayAllocDescriptorEx,
+    SafeArrayAllocData => safearray::SafeArrayAllocData,
+    SafeArrayDestroyData => safearray::SafeArrayDestroyData,
+    SafeArrayDestroyDescriptor => safearray::SafeArrayDestroyDescriptor,
+    SafeArrayRedim => safearray::SafeArrayRedim,
+    SafeArrayCopyData => safearray::SafeArrayCopyData,
+    SafeArrayGetIID => safearray::SafeArrayGetIID,
+    SafeArraySetIID => safearray::SafeArraySetIID,
+    SafeArrayGetRecordInfo => safearray::SafeArrayGetRecordInfo,
+    SafeArraySetRecordInfo => safearray::SafeArraySetRecordInfo,
+    VectorFromBstr => safearray::VectorFromBstr,
+    BstrFromVector => safearray::BstrFromVector,
 }
 
 /// `HRESULT GetActiveObject(REFCLSID, void *reserved, IUnknown **)`

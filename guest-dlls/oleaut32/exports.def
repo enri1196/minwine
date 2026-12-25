@@ -28,6 +28,14 @@ SafeArrayGetElement @25
 SafeArrayPutElement @26
 SafeArrayCopy @27
 GetActiveObject @35
+SafeArrayAllocDescriptor @36
+SafeArrayAllocData @37
+SafeArrayDestroyDescriptor @38
+SafeArrayDestroyData @39
+SafeArrayRedim @40
+SafeArrayAllocDescriptorEx @41
+SafeArrayCreateEx @42
+SafeArrayCreateVectorEx @43
 VarI4FromStr @64
 SafeArrayGetVartype @77
 VarR8FromStr @84
@@ -45,10 +53,16 @@ CreateErrorInfo = oleaut32_CreateErrorInfo @202
 VarBstrCat @313
 VarBstrCmp @314
 SafeArrayCreateVector @411
+SafeArrayCopyData @412
 ; Windows' ordinals of these are not known (D1320). They have numbers
 ; above all that the run shows, so that an import by one of Windows' own is a
 ; missing import and never another function.
+BstrFromVector @1000
 DosDateTimeToVariantTime @1013
+SafeArrayGetIID @1049
+SafeArrayGetRecordInfo @1050
+SafeArraySetIID @1052
+SafeArraySetRecordInfo @1053
 VarAbs @1059
 VarAdd @1060
 VarAnd @1061
@@ -329,3 +343,4 @@ VarUdateFromDate @1341
 VarWeekdayName @1342
 VarXor @1343
 VariantTimeToDosDateTime @1344
+VectorFromBstr @1346

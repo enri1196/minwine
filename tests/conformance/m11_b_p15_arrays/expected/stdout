@@ -1,0 +1,170 @@
+ok descriptor of 0: size=0 dims=2 features=0x80 locks=0 data=0 vartype=ok,0 bounds=0+0 0+0 
+array of 0: none
+vector of 0: none
+ok descriptor of 1: size=0 dims=2 features=0x80 locks=0 data=0 vartype=ok,1 bounds=0+0 0+0 
+array of 1: none
+vector of 1: none
+ok descriptor of 2: size=2 dims=2 features=0x80 locks=0 data=0 vartype=ok,2 bounds=0+0 0+0 
+array of 2: size=2 dims=2 features=0x80 locks=0 data=1 vartype=ok,2 bounds=-1+2 1+3 
+vector of 2: size=2 dims=1 features=0x2080 locks=0 data=1 vartype=ok,2 bounds=-5+3 
+ok descriptor of 3: size=4 dims=2 features=0x80 locks=0 data=0 vartype=ok,3 bounds=0+0 0+0 
+array of 3: size=4 dims=2 features=0x80 locks=0 data=1 vartype=ok,3 bounds=-1+2 1+3 
+vector of 3: size=4 dims=1 features=0x2080 locks=0 data=1 vartype=ok,3 bounds=-5+3 
+ok descriptor of 4: size=4 dims=2 features=0x80 locks=0 data=0 vartype=ok,4 bounds=0+0 0+0 
+array of 4: size=4 dims=2 features=0x80 locks=0 data=1 vartype=ok,4 bounds=-1+2 1+3 
+vector of 4: size=4 dims=1 features=0x2080 locks=0 data=1 vartype=ok,4 bounds=-5+3 
+ok descriptor of 5: size=8 dims=2 features=0x80 locks=0 data=0 vartype=ok,5 bounds=0+0 0+0 
+array of 5: size=8 dims=2 features=0x80 locks=0 data=1 vartype=ok,5 bounds=-1+2 1+3 
+vector of 5: size=8 dims=1 features=0x2080 locks=0 data=1 vartype=ok,5 bounds=-5+3 
+ok descriptor of 6: size=8 dims=2 features=0x80 locks=0 data=0 vartype=ok,6 bounds=0+0 0+0 
+array of 6: size=8 dims=2 features=0x80 locks=0 data=1 vartype=ok,6 bounds=-1+2 1+3 
+vector of 6: size=8 dims=1 features=0x2080 locks=0 data=1 vartype=ok,6 bounds=-5+3 
+ok descriptor of 7: size=8 dims=2 features=0x80 locks=0 data=0 vartype=ok,7 bounds=0+0 0+0 
+array of 7: size=8 dims=2 features=0x80 locks=0 data=1 vartype=ok,7 bounds=-1+2 1+3 
+vector of 7: size=8 dims=1 features=0x2080 locks=0 data=1 vartype=ok,7 bounds=-5+3 
+array of 8: pointers dims=2 features=0x180 locks=0 data=1 vartype=ok,8 bounds=-1+2 1+3 
+vector of 8: pointers dims=1 features=0x2180 locks=0 data=1 vartype=ok,8 bounds=-5+3 
+array of 9: pointers dims=2 features=0x440 locks=0 data=1 vartype=ok,9 bounds=-1+2 1+3 
+vector of 9: pointers dims=1 features=0x2440 locks=0 data=1 vartype=ok,9 bounds=-5+3 
+ok descriptor of 10: size=4 dims=2 features=0x80 locks=0 data=0 vartype=ok,10 bounds=0+0 0+0 
+array of 10: size=4 dims=2 features=0x80 locks=0 data=1 vartype=ok,10 bounds=-1+2 1+3 
+vector of 10: size=4 dims=1 features=0x2080 locks=0 data=1 vartype=ok,10 bounds=-5+3 
+ok descriptor of 11: size=2 dims=2 features=0x80 locks=0 data=0 vartype=ok,11 bounds=0+0 0+0 
+array of 11: size=2 dims=2 features=0x80 locks=0 data=1 vartype=ok,11 bounds=-1+2 1+3 
+vector of 11: size=2 dims=1 features=0x2080 locks=0 data=1 vartype=ok,11 bounds=-5+3 
+array of 12: variants dims=2 features=0x880 locks=0 data=1 vartype=ok,12 bounds=-1+2 1+3 
+vector of 12: variants dims=1 features=0x2880 locks=0 data=1 vartype=ok,12 bounds=-5+3 
+array of 13: pointers dims=2 features=0x240 locks=0 data=1 vartype=ok,13 bounds=-1+2 1+3 
+vector of 13: pointers dims=1 features=0x2240 locks=0 data=1 vartype=ok,13 bounds=-5+3 
+ok descriptor of 14: size=16 dims=2 features=0x80 locks=0 data=0 vartype=ok,14 bounds=0+0 0+0 
+array of 14: size=16 dims=2 features=0x80 locks=0 data=1 vartype=ok,14 bounds=-1+2 1+3 
+vector of 14: size=16 dims=1 features=0x2080 locks=0 data=1 vartype=ok,14 bounds=-5+3 
+ok descriptor of 15: size=0 dims=2 features=0x80 locks=0 data=0 vartype=ok,15 bounds=0+0 0+0 
+array of 15: none
+vector of 15: none
+ok descriptor of 16: size=1 dims=2 features=0x80 locks=0 data=0 vartype=ok,16 bounds=0+0 0+0 
+array of 16: size=1 dims=2 features=0x80 locks=0 data=1 vartype=ok,16 bounds=-1+2 1+3 
+vector of 16: size=1 dims=1 features=0x2080 locks=0 data=1 vartype=ok,16 bounds=-5+3 
+ok descriptor of 17: size=1 dims=2 features=0x80 locks=0 data=0 vartype=ok,17 bounds=0+0 0+0 
+array of 17: size=1 dims=2 features=0x80 locks=0 data=1 vartype=ok,17 bounds=-1+2 1+3 
+vector of 17: size=1 dims=1 features=0x2080 locks=0 data=1 vartype=ok,17 bounds=-5+3 
+ok descriptor of 18: size=2 dims=2 features=0x80 locks=0 data=0 vartype=ok,18 bounds=0+0 0+0 
+array of 18: size=2 dims=2 features=0x80 locks=0 data=1 vartype=ok,18 bounds=-1+2 1+3 
+vector of 18: size=2 dims=1 features=0x2080 locks=0 data=1 vartype=ok,18 bounds=-5+3 
+ok descriptor of 19: size=4 dims=2 features=0x80 locks=0 data=0 vartype=ok,19 bounds=0+0 0+0 
+array of 19: size=4 dims=2 features=0x80 locks=0 data=1 vartype=ok,19 bounds=-1+2 1+3 
+vector of 19: size=4 dims=1 features=0x2080 locks=0 data=1 vartype=ok,19 bounds=-5+3 
+ok descriptor of 20: size=8 dims=2 features=0x80 locks=0 data=0 vartype=ok,20 bounds=0+0 0+0 
+array of 20: size=8 dims=2 features=0x80 locks=0 data=1 vartype=ok,20 bounds=-1+2 1+3 
+vector of 20: size=8 dims=1 features=0x2080 locks=0 data=1 vartype=ok,20 bounds=-5+3 
+ok descriptor of 21: size=8 dims=2 features=0x80 locks=0 data=0 vartype=ok,21 bounds=0+0 0+0 
+array of 21: size=8 dims=2 features=0x80 locks=0 data=1 vartype=ok,21 bounds=-1+2 1+3 
+vector of 21: size=8 dims=1 features=0x2080 locks=0 data=1 vartype=ok,21 bounds=-5+3 
+ok descriptor of 22: size=4 dims=2 features=0x80 locks=0 data=0 vartype=ok,22 bounds=0+0 0+0 
+array of 22: size=4 dims=2 features=0x80 locks=0 data=1 vartype=ok,22 bounds=-1+2 1+3 
+vector of 22: size=4 dims=1 features=0x2080 locks=0 data=1 vartype=ok,22 bounds=-5+3 
+ok descriptor of 23: size=4 dims=2 features=0x80 locks=0 data=0 vartype=ok,23 bounds=0+0 0+0 
+array of 23: size=4 dims=2 features=0x80 locks=0 data=1 vartype=ok,23 bounds=-1+2 1+3 
+vector of 23: size=4 dims=1 features=0x2080 locks=0 data=1 vartype=ok,23 bounds=-5+3 
+ok descriptor of 24: size=0 dims=2 features=0x80 locks=0 data=0 vartype=ok,24 bounds=0+0 0+0 
+array of 24: none
+vector of 24: none
+ok descriptor of 25: size=0 dims=2 features=0x80 locks=0 data=0 vartype=ok,25 bounds=0+0 0+0 
+array of 25: none
+vector of 25: none
+ok descriptor of 26: size=0 dims=2 features=0x80 locks=0 data=0 vartype=ok,26 bounds=0+0 0+0 
+array of 26: none
+vector of 26: none
+ok descriptor of 27: size=0 dims=2 features=0x80 locks=0 data=0 vartype=ok,27 bounds=0+0 0+0 
+array of 27: none
+vector of 27: none
+ok descriptor of 28: size=0 dims=2 features=0x80 locks=0 data=0 vartype=ok,28 bounds=0+0 0+0 
+array of 28: none
+vector of 28: none
+ok descriptor of 29: size=0 dims=2 features=0x80 locks=0 data=0 vartype=ok,29 bounds=0+0 0+0 
+array of 29: none
+vector of 29: none
+ok descriptor of 30: size=0 dims=2 features=0x80 locks=0 data=0 vartype=ok,30 bounds=0+0 0+0 
+array of 30: none
+vector of 30: none
+ok descriptor of 37: pointers dims=2 features=0x80 locks=0 data=0 vartype=ok,37 bounds=0+0 0+0 
+array of 37: pointers dims=2 features=0x80 locks=0 data=1 vartype=ok,37 bounds=-1+2 1+3 
+vector of 37: pointers dims=1 features=0x2080 locks=0 data=1 vartype=ok,37 bounds=-5+3 
+ok descriptor of 38: pointers dims=2 features=0x80 locks=0 data=0 vartype=ok,38 bounds=0+0 0+0 
+array of 38: pointers dims=2 features=0x80 locks=0 data=1 vartype=ok,38 bounds=-1+2 1+3 
+vector of 38: pointers dims=1 features=0x2080 locks=0 data=1 vartype=ok,38 bounds=-5+3 
+ok descriptor of 64: size=0 dims=2 features=0x80 locks=0 data=0 vartype=ok,64 bounds=0+0 0+0 
+array of 64: none
+vector of 64: none
+ok descriptor of 72: size=0 dims=2 features=0x80 locks=0 data=0 vartype=ok,72 bounds=0+0 0+0 
+array of 72: none
+vector of 72: none
+ok descriptor of 16387: size=0 dims=2 features=0x80 locks=0 data=0 vartype=ok,16387 bounds=0+0 0+0 
+array of 16387: none
+vector of 16387: none
+ok descriptor of 8195: size=0 dims=2 features=0x80 locks=0 data=0 vartype=ok,8195 bounds=0+0 0+0 
+array of 8195: none
+vector of 8195: none
+alloc 0: invalidarg
+alloc 1: ok
+  it: size=0 dims=1 features=0 locks=0 data=0 vartype=invalidarg bounds=0+0 
+  ok
+alloc 2: ok
+  it: size=0 dims=3 features=0 locks=0 data=0 vartype=invalidarg bounds=0+0 0+0 0+0 
+  ok
+data: ok
+zeros: 1
+with data: size=12 dims=1 features=0 locks=0 data=1 vartype=invalidarg bounds=0+4 
+element 3: ok at 36
+lock ok, data locked, descriptor locked, redim locked, unlock ok
+destroy data ok
+without data: size=12 dims=1 features=0 locks=0 data=0 vartype=invalidarg bounds=0+4 
+destroy descriptor ok
+null: invalidarg invalidarg ok invalidarg invalidarg
+more: ok
+  it: size=4 dims=2 features=0x80 locks=0 data=1 vartype=ok,3 bounds=10+4 0+2 
+  holds: 1 2 3 4 5 6 0 0
+less: ok
+  it: size=4 dims=2 features=0x80 locks=0 data=1 vartype=ok,3 bounds=7+1 0+2 
+  holds: 1 2
+none: ok
+  it: size=4 dims=2 features=0x80 locks=0 data=1 vartype=ok,3 bounds=0+0 0+2 
+again: ok
+  it: size=4 dims=2 features=0x80 locks=0 data=1 vartype=ok,3 bounds=10+4 0+2 
+  holds: 0 0 0 0 0 0 0 0
+no bound: invalidarg
+destroy: ok
+a vector: ok
+  it: size=4 dims=1 features=0x2080 locks=0 data=1 vartype=ok,3 bounds=0+5 
+  holds: 100 101 102 0 0
+destroy: ok
+references: 4 1 0, emptied: pointers dims=1 features=0x240 locks=0 data=0 vartype=ok,13 bounds=0+1 
+destroy: ok
+references: 2 copy ok 2
+target: pointers dims=1 features=0x2240 locks=0 data=1 vartype=ok,13 bounds=5+2 
+longer: invalidarg
+no source: invalidarg, no target: invalidarg
+references: 0
+copy without a type: ok
+  it: size=4 dims=1 features=0 locks=0 data=1 vartype=invalidarg bounds=2+3 
+  holds: 100 101 102
+copy without data: ok
+  gives an array
+copy of NULL: ok gives NULL: 1
+iid: ok IStream: 1
+set: ok IStorage: 1
+the copy's IStorage: 1
+no iid given: IDispatch: 1
+of numbers: invalidarg invalidarg record invalidarg invalidarg
+null: invalidarg invalidarg invalidarg invalidarg
+vector of a string: ok
+  it: size=1 dims=1 features=0x80 locks=0 data=1 vartype=ok,17 bounds=0+6 
+ 61 00 62 00 3a 26
+and back: ok 1 3
+three bytes: ok 3 bytes xyz
+of an empty string: ok
+  it: size=1 dims=1 features=0x80 locks=0 data=1 vartype=ok,17 bounds=0+0 
+null: invalidarg
+huge times none: size=4 dims=2 features=0x80 locks=0 data=1 vartype=ok,3 bounds=0+0 0+2147483648 
+no dimensions: none
+no bounds: none

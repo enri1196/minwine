@@ -718,6 +718,7 @@ pod!(
     nt_types::abi::SafeArray,
     nt_types::abi::SafeArrayBound,
     nt_types::abi::SafeArrayPrefix,
+    nt_types::abi::SafeArrayRecordPrefix,
     nt_types::abi::Variant,
     nt_types::abi::IUnknownVtbl,
     // OLE's drag and drop and STGMEDIUM (the step 7 audit's §B unit 2).
@@ -1264,6 +1265,7 @@ pod!(
     nt_types::abi::SafeArray,
     nt_types::abi::SafeArrayBound,
     nt_types::abi::SafeArrayPrefix,
+    nt_types::abi::SafeArrayRecordPrefix,
     nt_types::abi::ScrollBarInfo,
     nt_types::abi::ScrollInfo,
     nt_types::abi::SecurityDescriptorRelative,
