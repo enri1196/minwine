@@ -145,14 +145,13 @@ pub mod text {
     pub const ADD_MEMORY: u64 = 16;
     /// `[handle]`: RemoveFontMemResourceEx.
     pub const REMOVE_MEMORY: u64 = 17;
-    /// `[path*, flags, data*, size]`: AddFontResourceExW's file by its full
-    /// name, for [`REMOVE_FILE`]; the number of faces.
+    /// `[path*, units, flags, data*, size]`: AddFontResourceExW's file by
+    /// its full name of `units` UTF-16 units, for [`REMOVE_FILE`]; the
+    /// number of faces.
     pub const ADD_FILE: u64 = 18;
-    /// `[path*, flags]`: RemoveFontResourceExW.
+    /// `[path*, units, flags]`: RemoveFontResourceExW.
     pub const REMOVE_FILE: u64 = 19;
-    /// `[hdc]`: GetFontLanguageInfo.
-    pub const LANGUAGE_INFO: u64 = 20;
     /// `[hdc, glyphs*, count, max_extent, fit*, dx*, size*]`:
     /// GetTextExtentExPointI.
-    pub const EXTENT_GLYPHS: u64 = 21;
+    pub const EXTENT_GLYPHS: u64 = 20;
 }

@@ -1161,6 +1161,9 @@ pod!(
     nt_types::abi::NewTextMetricExW,
 );
 
+// gdi32's PolyTextOut (P10, D1310).
+pod!(nt_types::abi::PolyText);
+
 // SAFETY: an array of `Pod` values is `Pod`.
 unsafe impl<T: Pod, const N: usize> Pod for [T; N] {}
 

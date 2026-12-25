@@ -1,0 +1,62 @@
+AddFontResourceExA("minwine-test.ttf", FR_PRIVATE, 0) = 1
+AddFontResourceExW(L".\\minwine-test.ttf", FR_PRIVATE, 0) = 1
+there("Minwine Test") = 1
+RemoveFontResourceExA("minwine-pair.ttc", FR_PRIVATE, 0) = 0
+RemoveFontResourceExW(L"minwine-test.ttf", FR_PRIVATE, 0) = 1
+there("Minwine Test") = 1
+RemoveFontResourceExA("minwine-test.ttf", FR_PRIVATE, 0) = 1
+RemoveFontResourceExW(L"minwine-test.ttf", FR_PRIVATE, 0) = 0
+AddFontResourceA("minwine-pair.ttc") = 2
+there("Minwine Pair") = 1
+RemoveFontResourceA("minwine-pair.ttc") != 0 = 1
+AddFontResourceA("no such file.ttf") = 0
+RemoveFontResourceW(L"no such file.ttf") = 0
+AddFontMemResourceEx 1, 2 fonts
+there("Minwine Pair") = 1
+RemoveFontMemResourceEx(h) = 1
+GetFontData(dc, 0, 0, NULL, 0) == size = 1
+GetFontData(dc, 0, 0, got, size + 9) == size && !memcmp(got, p, size) = 1
+GetFontData(dc, 0, 10, got, 20) == 20 && !memcmp(got, p + 10, 20) = 1
+GetFontData(dc, TAG('h', 'e', 'a', 'd'), 0, NULL, 0) = 54
+GetFontData(dc, TAG('h', 'e', 'a', 'd'), 12, got, 4) = 4
+the head table's magic 5f0f3cf5
+(int)GetFontData(dc, TAG('n', 'o', 'n', 'e'), 0, NULL, 0) = -1 (no error)
+(int)GetFontData(dc, TAG('t', 't', 'c', 'f'), 0, NULL, 0) = -1 (no error)
+GetFontUnicodeRanges(dc, NULL) = 28
+GetFontUnicodeRanges(dc, &set.s) = 28
+28 bytes, 5 characters, 3 ranges: 0020+1 0041+3 00a0+1
+GetFontData(dc, TAG('t', 't', 'c', 'f'), 0, NULL, 0) == pair = 1
+GetTextFaceW(dc, 0, NULL) = 13
+GetTextFaceW(dc, 32, w) = 13
+GetTextFaceW(dc, 4, w) = 4
+cut to 77,105,110,0
+GetTextFaceA(dc, 0, NULL) = 13
+GetTextFaceA(dc, 32, a) = 12
+Minwine Test
+GetTextFaceA(dc, 4, a) = 3
+Min
+GetTextFaceA(dc, 1, a) = 0
+GetTextCharset(dc) = 0 (no error)
+GetTextCharsetInfo(dc, &fs, 0) = 0 (no error)
+Latin 1 1, other pages 0 0
+GetGlyphIndicesA(dc, "AZB", 3, g, 0) = 3
+glyphs 2 0 3
+GetGlyphIndicesA(dc, "AZB", 3, g, GGI_MARK_NONEXISTING_GLYPHS) = 3
+glyphs 2 65535 3
+outline(dc, 'A', GGO_METRICS, &m1, 0, NULL, &one) = 1
+m1.gmBlackBoxX > 0 && !memcmp(&m1, &m2, sizeof m1) = 1
+GetTextExtentPointA(dc, "ABC", 3, &s) = 1
+s.cx == w.cx && s.cy == w.cy = 1
+something is drawn: 1
+PolyTextOutA(dc, t, 2) = 1
+!memcmp(want, bits, sizeof want) = 1
+PolyTextOutW(dc, u, 2) = 1
+!memcmp(want, bits, sizeof want) = 1
+PolyTextOutW(dc, u, 0) = 1
+EnumFontsA:
+  Minwine Test weight 400 type 4
+EnumFontFamiliesExA:
+  Minwine Pair weight 400 type 4
+  Minwine Pair weight 700 type 4
+in Greek:
+CreateFontIndirectExW: Minwine Pair

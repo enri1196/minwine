@@ -1,15 +1,17 @@
 //! The rest of gdi32's DC functions behind the window bridge (P10, D1310):
 //! regions and clipping, paths and curves, a DC's further values, palettes,
-//! bitmap bits and dimensions, DIB pattern brushes and parallelogram blits.
+//! bitmap bits and dimensions, DIB pattern brushes, parallelogram blits, and
+//! the fonts a process adds and what their files hold.
 //! The logic is the `gdi` crate's; this reads and writes the guest's
 //! structures.
 
+use crate::text::{FR_NOT_ENUM, MAX_FONT_FILE};
 use crate::{Runtime, dispatch::lock, vm::Host};
 use gdi::objects::err;
 use gdi::rect::Rect;
 use gdi::xform::Matrix;
 use guest_mem::{GuestMemoryExt, GuestPtr, Plain};
-use nt_types::abi::{self, ColorAdjustment, Point, RgnDataHeader, XForm};
+use nt_types::abi::{self, ColorAdjustment, GlyphSetHead, Point, RgnDataHeader, XForm};
 use nt_types::window::{gdi_dc, gdi_ext as sel};
 
 type R = std::result::Result<u64, u32>;
@@ -292,6 +294,119 @@ impl<H: Host> Runtime<H> {
                 let src = (i(a[4]), i(a[5]), i(a[6]), i(a[7]));
                 let mask = (i(a[9]), i(a[10]));
                 lock(&self.gdi).plg_blt(mem, &f, h, [p[0], p[1], p[2]], a[3], src, a[8], mask).map(|()| 1)
+            }
+            _ => Err(err::INVALID_PARAMETER),
+        }
+    }
+
+    /// The DC's realized font; ERROR_INVALID_HANDLE without a DC.
+    fn ext_font(&self, hdc: u64) -> Res<text::Font> {
+        if !lock(&self.gdi).is_dc(hdc) {
+            return Err(err::INVALID_HANDLE);
+        }
+        self.dc_font(hdc)
+    }
+
+    /// GetFontData: without a buffer the bytes from `offset` to the end;
+    /// else those copied, as many as fit. A table the face lacks, or an
+    /// offset past its end, fails.
+    fn font_data(&self, hdc: u64, table: u32, offset: u32, at: u64, size: u32) -> R {
+        let f = self.ext_font(hdc)?;
+        let part = lock(&self.fonts).font_data(&f, table, |b| {
+            let b = b.get(offset as usize..)?;
+            Some(if at == 0 || size == 0 {
+                (b.len(), Vec::new())
+            } else {
+                (0, b[..b.len().min(size as usize)].to_vec())
+            })
+        });
+        let (len, b) = part.flatten().ok_or(0u32)?;
+        self.ext_write(at, &b)?;
+        Ok(OK | len.max(b.len()) as u64)
+    }
+
+    /// GetFontUnicodeRanges: the GLYPHSET's size, and the GLYPHSET.
+    fn unicode_ranges(&self, hdc: u64, at: u64) -> R {
+        let f = self.ext_font(hdc)?;
+        let r = lock(&self.fonts).unicode_ranges(&f).ok_or(0u32)?;
+        let size = GlyphSetHead::SIZE + 4 * r.runs.len();
+        if at != 0 {
+            let head = GlyphSetHead {
+                size: size as u32,
+                // GS_8BIT_INDICES.
+                accel: u32::from(r.bytes),
+                glyphs: r.characters,
+                ranges: r.runs.len() as u32,
+            };
+            let mut b = vec![0u8; GlyphSetHead::SIZE];
+            head.write_to(&mut b);
+            b.extend(r.runs.iter().flat_map(|(first, n)| [first.to_le_bytes(), n.to_le_bytes()]).flatten());
+            self.ext_write(at, &b)?;
+        }
+        Ok(size as u64)
+    }
+
+    /// GetTextFaceW: without a buffer the units there are, the NUL too;
+    /// else those copied, the last of them a NUL.
+    fn text_face(&self, hdc: u64, at: u64, capacity: i32) -> R {
+        let mut name: Vec<u16> = self.ext_font(hdc)?.family.encode_utf16().chain([0]).collect();
+        if at != 0 {
+            if capacity <= 0 {
+                return Err(err::INVALID_PARAMETER);
+            }
+            name.truncate(capacity as usize);
+            *name.last_mut().expect("one unit") = 0;
+            let b: Vec<u8> = name.iter().flat_map(|c| c.to_le_bytes()).collect();
+            self.ext_write(at, &b)?;
+        }
+        Ok(name.len() as u64)
+    }
+
+    fn font_file(&self, at: u64, size: u64) -> Res<Option<Vec<u8>>> {
+        if size == 0 || size > MAX_FONT_FILE {
+            return Ok(None);
+        }
+        self.ext_vec(at, size).map(Some)
+    }
+
+    /// GDI_TEXT's selectors from `CHAR_WIDTHS` on.
+    pub(crate) fn text_ext_op(&self, a: [u64; 12]) -> R {
+        use sel::text as t;
+        let hdc = a[1];
+        match a[0] {
+            t::FONT_DATA => self.font_data(hdc, a[2] as u32, a[3] as u32, a[4], a[5] as u32),
+            t::UNICODE_RANGES => self.unicode_ranges(hdc, a[2]),
+            t::FACE => self.text_face(hdc, a[2], i(a[3])),
+            t::CHARSET => {
+                let f = self.ext_font(hdc)?;
+                if a[2] != 0 {
+                    let s = lock(&self.fonts).signature(&f).ok_or(0u32)?;
+                    let b: Vec<u8> = s.iter().flat_map(|v| v.to_le_bytes()).collect();
+                    self.ext_write(a[2], &b)?;
+                }
+                Ok(OK | u64::from(f.metrics.charset))
+            }
+            t::ADD_MEMORY => {
+                let Some(data) = self.font_file(a[1], u64::from(a[2] as u32))? else { return Err(0) };
+                let (handle, n) = lock(&self.fonts).add_memory(data).ok_or(0u32)?;
+                if a[3] != 0 {
+                    self.ext_write(a[3], &(n as u32).to_le_bytes())?;
+                }
+                Ok(u64::from(handle))
+            }
+            t::REMOVE_MEMORY => {
+                let handle = u32::try_from(a[1]).unwrap_or(0);
+                Ok(u64::from(lock(&self.fonts).remove_memory(handle)))
+            }
+            t::ADD_FILE => {
+                let name = String::from_utf16_lossy(&self.read_units(a[1], a[2])?);
+                let Some(data) = self.font_file(a[4], a[5])? else { return Ok(0) };
+                let hide = a[3] & FR_NOT_ENUM != 0;
+                Ok(lock(&self.fonts).add_file(&name, a[3] as u32, data, hide) as u64)
+            }
+            t::REMOVE_FILE => {
+                let name = String::from_utf16_lossy(&self.read_units(a[1], a[2])?);
+                Ok(u64::from(lock(&self.fonts).remove_file(&name, a[3] as u32)))
             }
             _ => Err(err::INVALID_PARAMETER),
         }

@@ -1,11 +1,11 @@
 // level: crt
 // link: gdi32 user32
 //
-// M11, P10 (D1310), self-checking (D49): where Learn's rules and Wine 11.22
+// M11, P10 (D1310), self-checking (D49): where Learn's rules and Wine 11.23
 // differ, or where Learn gives an error Wine does not report. What Learn
 // leaves open is minwine's own answer, marked "inferred" here and in D1310,
 // for a native run to settle.
-#include "m11_b_p10.h"
+#include "m11_b_p10_font.h"
 
 static HGDIOBJ NONE = (HGDIOBJ)(ULONG_PTR)0x7FFF0004;
 
@@ -148,6 +148,59 @@ static void parallelogram(void) {
     DeleteObject(b);
 }
 
+static int CALLBACK one_family(const LOGFONTA *lf, const TEXTMETRICA *tm, DWORD type, LPARAM data) {
+    calls += !strcmp(lf->lfFaceName, (const char *)data);
+    return 1;
+}
+
+static void fonts(void) {
+    DWORD size, n;
+    BYTE *p = load("minwine-pair.ttc", &size), *got = HeapAlloc(GetProcessHeap(), 0, size);
+    HANDLE h = AddFontMemResourceEx(p, size, NULL, &n);
+    LOGFONTA lf = {0};
+    lf.lfCharSet = DEFAULT_CHARSET;
+    strcpy(lf.lfFaceName, "Minwine Pair");
+    calls = 0;
+    EnumFontFamiliesExA(dc, &lf, one_family, (LPARAM) "Minwine Pair", 0);
+    // Learn: a font from memory is private and not enumerable.
+    check("a font from memory is not enumerated", h && n == 2 && there("Minwine Pair") && !calls);
+    HGDIOBJ was = SelectObject(dc, font("Minwine Pair", 700));
+    // Learn: a table of 0 is the font's own data, `ttcf` the whole file.
+    DWORD face = GetFontData(dc, 0, 0, NULL, 0);
+    check("GetFontData of a face of a collection",
+          face < size && GetFontData(dc, 0, 0, got, face) == face && !memcmp(got, p + size - face, face));
+    check("GetFontData past a table's end (inferred)", GetFontData(dc, TAG('h', 'e', 'a', 'd'), 50, got, 40) == 4);
+    DeleteObject(SelectObject(dc, was));
+    check("RemoveFontMemResourceEx", RemoveFontMemResourceEx(h) && !there("Minwine Pair"));
+    check("only once", !RemoveFontMemResourceEx(h));
+    // Learn: a removed font is gone once no DC uses it.
+    check("RemoveFontResourceEx",
+          AddFontResourceExA("minwine-test.ttf", FR_PRIVATE, 0) == 1 && there("Minwine Test") &&
+              !RemoveFontResourceExA("minwine-test.ttf", 0, 0) &&
+              RemoveFontResourceExA("minwine-test.ttf", FR_PRIVATE, 0) && !there("Minwine Test"));
+    HeapFree(GetProcessHeap(), 0, got);
+    HeapFree(GetProcessHeap(), 0, p);
+    // Learn names the values; the errors are inferred.
+    void *bad = (void *)16;
+    WORD g;
+    FAILS(GetFontData(NULL, 0, 0, NULL, 0), GDI_ERROR, ERROR_INVALID_HANDLE);
+    FAILS(GetFontData(dc, 0, 0, bad, 16), GDI_ERROR, ERROR_NOACCESS);
+    FAILS(GetFontUnicodeRanges(NULL, NULL), 0, ERROR_INVALID_HANDLE);
+    FAILS(GetFontUnicodeRanges(dc, bad), 0, ERROR_NOACCESS);
+    FAILS(GetTextFaceW(NULL, 0, NULL), 0, ERROR_INVALID_HANDLE);
+    FAILS(GetTextFaceW(dc, 0, (WCHAR *)&g), 0, ERROR_INVALID_PARAMETER);
+    FAILS(GetTextFaceA(dc, -1, (char *)&g), 0, ERROR_INVALID_PARAMETER);
+    FAILS(GetTextCharsetInfo(NULL, NULL, 0), DEFAULT_CHARSET, ERROR_INVALID_HANDLE);
+    FAILS(GetTextCharsetInfo(dc, bad, 0), DEFAULT_CHARSET, ERROR_NOACCESS);
+    FAILS(AddFontMemResourceEx(NULL, 16, NULL, &n), 0, ERROR_INVALID_PARAMETER);
+    FAILS(AddFontMemResourceEx(&lf, sizeof lf, NULL, NULL), 0, ERROR_INVALID_PARAMETER);
+    check("AddFontMemResourceEx of no font", !AddFontMemResourceEx(&lf, sizeof lf, NULL, &n));
+    check("AddFontMemResourceEx outside memory", !AddFontMemResourceEx(bad, 64, NULL, &n));
+    check("GetGlyphIndicesA of a negative count", GetGlyphIndicesA(dc, "A", -1, &g, 0) == GDI_ERROR);
+    check("PolyTextOutW on no DC", !PolyTextOutW(NULL, NULL, 0));
+    FAILS(PolyTextOutW(dc, NULL, -1), 0, ERROR_INVALID_PARAMETER);
+}
+
 int main(void) {
     start();
     handles();
@@ -157,5 +210,6 @@ int main(void) {
     adjustment();
     objects();
     parallelogram();
+    fonts();
     return fails;
 }

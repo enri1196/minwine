@@ -1,0 +1,10 @@
+# M11, D1310 (tests/guest-progs/m11_b_p10_fonts.c): fonts added from files
+# and memory and removed, GetFontData, GetFontUnicodeRanges, the DC's face
+# and character set, and ANSI forms, what Learn documents and Wine 11.23
+# answers alike, on the fonts of tools/gdi/make_test_fonts.py.
+exe = m11_b_p10_fonts.exe
+input = minwine-test.ttf minwine-test.ttf
+input = minwine-pair.ttc minwine-pair.ttc
+since = M11
+profiles = no-display
+timeout-seconds = 60

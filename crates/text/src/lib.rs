@@ -15,8 +15,10 @@
 //! A process may add its own fonts (AddFontResourceExW, D439), and
 //! [`glyph`] gives the glyph data of GetGlyphOutlineW and its kin.
 
+mod files;
 mod glyph;
 pub mod shape;
+pub use files::Ranges;
 pub use glyph::{GGO_GLYPH_INDEX, GGO_UNHINTED, Glyph, GlyphFormat, GlyphMetrics, GlyphRequest, Mat2, OTM_SIZE};
 
 use cosmic_text::skrifa::raw::TableProvider;
@@ -418,15 +420,18 @@ pub struct Engine {
     added: Vec<Added>,
     /// Faces added with FR_NOT_ENUM: realized, never enumerated.
     hidden: HashSet<fontdb::ID>,
+    /// The latest AddFontMemResourceEx handle (P10, D1310).
+    next_memory: u32,
     /// usp10's latest shaping results, newest last (D752 §6).
     placed: shape::PlacedMemo,
 }
 
-/// A font file AddFontResourceExW added, and its faces.
+/// A font file the process added, its faces, and each addition of it.
 #[derive(Clone, Debug)]
 struct Added {
     data: std::sync::Arc<Vec<u8>>,
     ids: Vec<fontdb::ID>,
+    additions: Vec<files::Addition>,
 }
 
 /// What a layout depends on: the face, its size and style, and the text.
@@ -457,6 +462,7 @@ impl Default for Engine {
             layouts: std::collections::VecDeque::new(),
             added: Vec::new(),
             hidden: HashSet::new(),
+            next_memory: 0,
             placed: shape::PlacedMemo::new(),
         }
     }
@@ -749,27 +755,7 @@ impl Engine {
     /// LOGFONT is realized afresh afterwards, since its face name may now
     /// name an added face.
     pub fn add_font(&mut self, data: Vec<u8>, not_enum: bool) -> usize {
-        if let Some(a) = self.added.iter().find(|a| *a.data == data) {
-            if !not_enum {
-                for id in &a.ids {
-                    self.hidden.remove(id);
-                }
-            }
-            return a.ids.len();
-        }
-        let data = std::sync::Arc::new(data);
-        let ids: Vec<fontdb::ID> =
-            self.system().db_mut().load_font_source(fontdb::Source::Binary(data.clone())).into_iter().collect();
-        if ids.is_empty() {
-            return 0;
-        }
-        if not_enum {
-            self.hidden.extend(ids.iter().copied());
-        }
-        self.realized.clear();
-        let n = ids.len();
-        self.added.push(Added { data, ids });
-        n
+        self.add_from(data, files::Origin::Process, not_enum)
     }
 
     /// The added face of the family `face`, the slant asked for first, then

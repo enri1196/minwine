@@ -9,7 +9,7 @@ use gdi::objects::text::state;
 use gdi::rect::Rect;
 use guest_mem::{GuestMemoryExt, GuestPtr};
 use nt_types::abi::LogFontW;
-use nt_types::window::gdi_text as sel;
+use nt_types::window::{gdi_ext, gdi_text as sel};
 use text::{LogFont, Mask};
 
 type R = std::result::Result<u64, u32>;
@@ -29,8 +29,8 @@ const TA_VERTICAL: u32 = 24;
 /// The longest string measured or drawn at once.
 const MAX_UNITS: usize = 1 << 16;
 /// The largest font file AddFontResourceExW takes (larger: 0 fonts added).
-const MAX_FONT_FILE: u64 = 256 << 20;
-const FR_NOT_ENUM: u64 = 0x20;
+pub(crate) const MAX_FONT_FILE: u64 = 256 << 20;
+pub(crate) const FR_NOT_ENUM: u64 = 0x20;
 const GGI_MARK_NONEXISTING_GLYPHS: u64 = 1;
 const GDI_ERROR: u64 = 0xFFFF_FFFF;
 
@@ -51,12 +51,12 @@ impl<H: Host> Runtime<H> {
         })
     }
 
-    fn dc_font(&self, hdc: u64) -> std::result::Result<text::Font, u32> {
+    pub(crate) fn dc_font(&self, hdc: u64) -> std::result::Result<text::Font, u32> {
         let lf = lock(&self.gdi).dc_logfont(hdc)?;
         self.realize(&lf)
     }
 
-    fn read_units(&self, at: u64, count: u64) -> std::result::Result<Vec<u16>, u32> {
+    pub(crate) fn read_units(&self, at: u64, count: u64) -> std::result::Result<Vec<u16>, u32> {
         let n = count as usize;
         if n > MAX_UNITS {
             return Err(INVALID_PARAMETER);
@@ -206,6 +206,9 @@ impl<H: Host> Runtime<H> {
 
     pub(crate) fn text_op(&self, a: [u64; 12]) -> R {
         let hdc = a[1];
+        if a[0] >= gdi_ext::text::CHAR_WIDTHS {
+            return self.text_ext_op(a);
+        }
         match a[0] {
             sel::CREATE_FONT => {
                 let lf = self.mem.read_pod(GuestPtr::<LogFontW>::new(a[1])).map_err(|_| BAD_POINTER)?;

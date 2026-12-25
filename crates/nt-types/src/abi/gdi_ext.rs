@@ -90,17 +90,19 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 56, x86 = 40)]
-    /// `POLYTEXTW` and `POLYTEXTA`.
+    #[layout(size = 56, x86 = 40, no_padding, plain)]
+    /// `POLYTEXTW` and `POLYTEXTA`; the holes are zero.
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct PolyText {
         pub x: i32 = 0 | 0,
         pub y: i32 = 4 | 4,
         pub n: u32 = 8 | 8,
+        pub _pad0: [u8; crate::pick(4, 0)] = 12 | 12,
         pub string: crate::Ptr = 16 | 12,
         pub flags: u32 = 24 | 16,
         pub rect: Rect = 28 | 20,
+        pub _pad1: [u8; crate::pick(4, 0)] = 44 | 36,
         pub dx: crate::Ptr = 48 | 36,
     }
 }

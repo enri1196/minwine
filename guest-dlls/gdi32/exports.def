@@ -170,8 +170,11 @@ TextOutA
 TextOutW
 UnrealizeObject
 ; P10 (D1310): the rest of the DC, region, path, curve, palette and bitmap
-; functions (ext.rs).
+; functions (ext.rs) and of the font functions (ext_font.rs).
 AbortPath
+AddFontMemResourceEx
+AddFontResourceA
+AddFontResourceExA
 AngleArc
 AnimatePalette
 ArcTo
@@ -184,11 +187,14 @@ CreateDIBPatternBrushPt
 CreateDiscardableBitmap
 CreateEllipticRgn
 CreateEllipticRgnIndirect
+CreateFontIndirectExW
 CreateICA
 CreateICW
 CreatePolyPolygonRgn
 CreatePolygonRgn
 EndPath
+EnumFontFamiliesExA
+EnumFontsA
 EnumObjects
 EqualRgn
 ExtCreateRegion
@@ -201,6 +207,10 @@ GetBoundsRect
 GetColorAdjustment
 GetDCBrushColor
 GetDCPenColor
+GetFontData
+GetFontUnicodeRanges
+GetGlyphIndicesA
+GetGlyphOutline
 GetGraphicsMode
 GetLayout
 GetMetaRgn
@@ -214,6 +224,11 @@ GetRasterizerCaps
 GetRegionData
 GetStretchBltMode
 GetSystemPaletteUse
+GetTextCharset
+GetTextCharsetInfo
+GetTextExtentPointA
+GetTextFaceA
+GetTextFaceW
 OffsetClipRgn
 OffsetRgn
 PathToRegion
@@ -223,8 +238,15 @@ PolyBezierTo
 PolyDraw
 PolyPolygon
 PolyPolyline
+PolyTextOutA
+PolyTextOutW
 PolylineTo
 RectInRegion
+RemoveFontMemResourceEx
+RemoveFontResourceA
+RemoveFontResourceExA
+RemoveFontResourceExW
+RemoveFontResourceW
 ResizePalette
 SelectClipPath
 SetArcDirection
