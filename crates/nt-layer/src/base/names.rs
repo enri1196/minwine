@@ -28,7 +28,7 @@ use nt_types::sync::{self, OBJ_OPENIF, directory, symbolic_link};
 use nt_types::{Handle, NtStatus};
 
 use super::{BaseObject, check_attributes, reply};
-use crate::family::ObjId;
+use crate::family::{Family, Guard, ObjId};
 use crate::sync::{SyncBackend, SyncObject};
 use crate::waits::Named;
 use crate::{NtLayer, Object, vfs};
@@ -37,6 +37,10 @@ use crate::{NtLayer, Object, vfs};
 const OBJ_PERMANENT: u32 = 0x10;
 /// How many links one name goes through (inferred; Windows ends a loop too).
 const MAX_LINKS: u32 = 32;
+/// How often a create looks again at a name that another process gives to
+/// something of another type meanwhile; then it is a collision. What it can open
+/// it opens under the lock that shows it, so that this does not depend on luck.
+pub(crate) const TRIES: u32 = 64;
 /// The first part of the full name of what has no name of its own: `*` is in
 /// no path a program can walk, because nothing is at its first component.
 const UNNAMED: &str = r"\*";
@@ -94,25 +98,64 @@ fn inside(path: &str, instance: u64) -> String {
 /// The name a program knows an object by, whose full name here is `full`:
 /// without the instances of the directories it is in.
 pub(crate) fn shown(full: &str) -> String {
-    let within = |p: &str| full.starts_with(p) && full[p.len()..].starts_with('\\');
-    let start = SYSTEM.iter().filter(|(p, makes)| *makes && within(p)).map(|(p, _)| p.len()).max();
-    let start = match start {
-        Some(n) => n,
-        None if full.starts_with(UNNAMED) => 0,
-        None => return full.to_string(),
-    };
+    let Some(start) = start_of(full) else { return full.to_string() };
     let names = full[start..].split('\\').skip(1).step_by(2);
     names.fold(full[..start].to_string(), |name, part| name + r"\" + part)
 }
 
-/// An instance no directory of the same name has had: the time, which each
-/// call here moves on. Two processes take turns to make one name, under the
-/// family's lock.
-fn new_instance() -> u64 {
+/// Where in `full` the names programs give start.
+fn start_of(full: &str) -> Option<usize> {
+    let within = |p: &str| full.starts_with(p) && full[p.len()..].starts_with('\\');
+    let start = SYSTEM.iter().filter(|(p, makes)| *makes && within(p)).map(|(p, _)| p.len()).max();
+    start.or(full.starts_with(UNNAMED).then_some(0))
+}
+
+/// The name the family's catalog has for the object whose full name is `full`.
+/// What is in a directory a program made goes by that directory's instance
+/// alone, which no two directories share, so that neither the way there nor the
+/// instance takes room from its own name.
+pub(crate) fn catalog_name(full: &str) -> Vec<u16> {
+    match within_made(full) {
+        Some((instance, leaf)) => units(&format!(r"{UNNAMED}{instance}\{leaf}")),
+        None => units(full),
+    }
+}
+
+/// The instance of the directory a program made that `full` is in, and its name
+/// there.
+fn within_made(full: &str) -> Option<(&str, &str)> {
+    let (way, leaf) = full.rsplit_once('\\')?;
+    let (_, instance) = way.rsplit_once('\\')?;
+    // A name and an instance in turn, then the object's name.
+    (parts(full)? >= 3).then_some((instance, leaf))
+}
+
+/// How many components `full` has after the directory of [`SYSTEM`]'s a
+/// program makes objects in, or in all when it starts at an unnamed one.
+fn parts(full: &str) -> Option<usize> {
+    Some(full[start_of(full)?..].matches('\\').count())
+}
+
+/// The full name of what the catalog has as `name` and was looked up as `path`:
+/// its own name as it was given, which may differ in case.
+pub(crate) fn full_name(path: &str, name: &[u16]) -> String {
+    let name = String::from_utf16_lossy(name);
+    match (path.rsplit_once('\\'), name.rsplit_once('\\')) {
+        (Some((way, _)), Some((_, leaf))) => format!(r"{way}\{leaf}"),
+        _ => name,
+    }
+}
+
+/// An instance no other directory has: the time in microseconds, which each
+/// call here moves on, and the process.
+fn new_instance(b: &NtLayer) -> u64 {
     static LAST: AtomicU64 = AtomicU64::new(LINK);
-    let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_nanos() as u64);
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_micros() as u64);
     let next = |last: u64| Some(now.max(last + 1));
-    LAST.try_update(Ordering::Relaxed, Ordering::Relaxed, next).map_or(now, |last| now.max(last + 1))
+    let time = LAST.try_update(Ordering::Relaxed, Ordering::Relaxed, next).map_or(now, |last| now.max(last + 1));
+    // Process ids are multiples of four, and no two of the 1,024 members of a
+    // family have the same (D272).
+    time << 12 | b.process_id >> 2 & 0xFFF
 }
 
 /// A symbolic link.
@@ -168,12 +211,12 @@ fn look(b: &NtLayer, path: &str, ci: bool) -> Found {
     }
     let Some(f) = b.engine.family() else { return Found::Nothing };
     let g = f.lock();
-    let Some(id) = f.lookup_name(&g, &units(path), ci) else { return Found::Nothing };
+    let Some(id) = f.lookup_name(&g, &catalog_name(path), ci) else { return Found::Nothing };
     let (name, target) = f.name_and_text(&g, id);
     match f.mark(&g, id) {
         0 => Found::Object(None),
         LINK => Found::Link(String::from_utf16_lossy(&target)),
-        instance => Found::Directory(String::from_utf16_lossy(&name), instance),
+        instance => Found::Directory(full_name(path, &name), instance),
     }
 }
 
@@ -278,14 +321,30 @@ pub(crate) enum Known {
     Nothing,
 }
 
+/// What a name is asked for.
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum Use {
+    Create,
+    Open,
+}
+
+/// What an object of another type under the name answers: a create without
+/// `OBJ_OPENIF` collides with whatever is there.
+fn other_type(oa: &ObjectAttributes, to: Use) -> NtStatus {
+    if to == Use::Create && oa.attributes & OBJ_OPENIF == 0 {
+        NtStatus::OBJECT_NAME_COLLISION
+    } else {
+        NtStatus::OBJECT_TYPE_MISMATCH
+    }
+}
+
 /// The full name of a named object that is no directory or link, and what is
-/// there: `None` for no name. The name of a directory is
-/// `STATUS_OBJECT_TYPE_MISMATCH`.
-pub(crate) fn object_at(b: &NtLayer, oa: &ObjectAttributes) -> Result<Option<(String, Known)>, NtStatus> {
+/// there: `None` for no name. A directory is an object of [`other_type`].
+pub(crate) fn object_at(b: &NtLayer, oa: &ObjectAttributes, to: Use) -> Result<Option<(String, Known)>, NtStatus> {
     let Some(place) = walk(b, oa, true)? else { return Ok(None) };
     let path = place.path();
     let known = match place.found {
-        Found::Directory(..) => return Err(NtStatus::OBJECT_TYPE_MISMATCH),
+        Found::Directory(..) => return Err(other_type(oa, to)),
         _ if !makes_objects(&place.parent) => return Err(NtStatus::OBJECT_PATH_NOT_FOUND),
         Found::Object(Some(o)) => Known::Here(o),
         Found::Object(None) => Known::Elsewhere,
@@ -296,9 +355,13 @@ pub(crate) fn object_at(b: &NtLayer, oa: &ObjectAttributes) -> Result<Option<(St
     Ok(Some((path, known)))
 }
 
-/// [`object_at`]'s name.
-pub(crate) fn object_name(b: &NtLayer, oa: &ObjectAttributes) -> Result<Option<String>, NtStatus> {
-    Ok(object_at(b, oa)?.map(|(name, _)| name))
+/// [`object_at`]'s name, for a type whose names stay in their process: what only
+/// the family's catalog has is of another one.
+pub(crate) fn object_name(b: &NtLayer, oa: &ObjectAttributes, to: Use) -> Result<Option<String>, NtStatus> {
+    match object_at(b, oa, to)? {
+        Some((_, Known::Elsewhere)) => Err(other_type(oa, to)),
+        there => Ok(there.map(|(name, _)| name)),
+    }
 }
 
 /// The rights a system directory is opened with: what names an object there
@@ -327,34 +390,56 @@ fn directory_at(b: &mut NtLayer, path: &str, instance: u64) -> Result<Arc<BaseOb
     if let Some(Named::Base(o)) = b.names.find(&inside(path, instance), false) {
         return Ok(o);
     }
-    find_shared(b, path, false)?.ok_or(NtStatus::OBJECT_NAME_NOT_FOUND)
+    let there = find_shared(b, path, false)?.filter(|o| matches!(**o, BaseObject::Directory(_)));
+    there.ok_or(NtStatus::OBJECT_NAME_NOT_FOUND)
 }
 
 /// The directory or link `path` that another process of the family has,
 /// entered in this process's names; or the one this process has of it.
 pub(super) fn find_shared(b: &mut NtLayer, path: &str, ci: bool) -> Result<Option<Arc<BaseObject>>, NtStatus> {
     let Some(fam) = b.engine.family().cloned() else { return Ok(None) };
-    let (id, mark, name, target) = {
+    let there = {
         let g = fam.lock();
-        let Some(id) = fam.lookup_name(&g, &units(path), ci) else { return Ok(None) };
-        let (mark, (name, target)) = (fam.mark(&g, id), fam.name_and_text(&g, id));
-        let name = String::from_utf16_lossy(&name);
-        if mark == 0 {
-            return Ok(None);
-        }
-        let own = b.names.find(&if mark == LINK { name.clone() } else { inside(&name, mark) }, false);
-        if let Some(Named::Base(o)) = own {
-            return Ok(Some(o));
-        }
-        fam.add_ref(&g, id, fam.member());
-        (id, mark, name, target)
+        fam.lookup_name(&g, &catalog_name(path), ci).and_then(|id| shared(b, &fam, &g, id, path))
+    };
+    there.map(|s| opened(b, s)).transpose()
+}
+
+/// A directory or link the family's catalog has.
+enum Shared {
+    /// This process has it already.
+    Own(Arc<BaseObject>),
+    /// Another process's, with a reference for this one.
+    Other { id: ObjId, mark: u64, name: String, target: Vec<u16> },
+}
+
+/// The directory or link `id`, which was looked up as `path`, under the lock `g`
+/// it was found with; [`opened`] is to follow. `None` for another type.
+fn shared(b: &NtLayer, fam: &Family, g: &Guard<'_>, id: ObjId, path: &str) -> Option<Shared> {
+    let (mark, (name, target)) = (fam.mark(g, id), fam.name_and_text(g, id));
+    if mark == 0 {
+        return None;
+    }
+    let name = full_name(path, &name);
+    let own = b.names.find(&if mark == LINK { name.clone() } else { inside(&name, mark) }, false);
+    if let Some(Named::Base(o)) = own {
+        return Some(Shared::Own(o));
+    }
+    fam.add_ref(g, id, fam.member());
+    Some(Shared::Other { id, mark, name, target })
+}
+
+fn opened(b: &mut NtLayer, there: Shared) -> Result<Arc<BaseObject>, NtStatus> {
+    let (id, mark, name, target) = match there {
+        Shared::Own(o) => return Ok(o),
+        Shared::Other { id, mark, name, target } => (id, mark, name, target),
     };
     let marker = Some(b.engine.import(id).map_err(|_| NtStatus::INSUFFICIENT_RESOURCES)?);
     let o = match mark {
         LINK => BaseObject::Link(Link { path: Some(name), target, marker }),
         instance => BaseObject::Directory(Directory { path: name, instance, marker }),
     };
-    known(b, o).map(Some)
+    known(b, o)
 }
 
 /// Enter `o` in this process's names.
@@ -376,7 +461,7 @@ fn known(b: &mut NtLayer, o: BaseObject) -> Result<Arc<BaseObject>, NtStatus> {
 /// instance only.
 pub(crate) fn inherited(b: &mut NtLayer, o: BaseObject, id: Option<ObjId>) -> Result<Arc<BaseObject>, NtStatus> {
     let (Some(id), Some(path)) = (id, o.path()) else { return Ok(Arc::new(o)) };
-    let there = b.engine.family().is_some_and(|f| f.lookup_name(&f.lock(), &units(path), false) == Some(id));
+    let there = b.engine.family().is_some_and(|f| f.lookup_name(&f.lock(), &catalog_name(path), false) == Some(id));
     if there {
         return known(b, o);
     }
@@ -388,31 +473,61 @@ pub(crate) fn inherited(b: &mut NtLayer, o: BaseObject, id: Option<ObjId>) -> Re
     Ok(o)
 }
 
-/// A new directory `path`, entered in the names here and in the family's.
-/// `None`: another process has made something of that name since the caller
-/// looked, so that one of them makes it and the others find it.
-pub(super) fn new_directory(b: &mut NtLayer, path: String, ci: bool) -> Result<Option<Arc<BaseObject>>, NtStatus> {
+/// A new directory `path`; see [`make`].
+pub(super) fn new_directory(b: &mut NtLayer, path: String, ci: bool, open: bool) -> Result<Option<Made>, NtStatus> {
     let marker = Some(b.engine.create_event(true, false).map_err(|_| NtStatus::INSUFFICIENT_RESOURCES)?);
-    let o = BaseObject::Directory(Directory { path, instance: new_instance(), marker });
-    if enter(b, &o, ci)? { known(b, o).map(Some) } else { Ok(None) }
+    let instance = new_instance(b);
+    make(b, BaseObject::Directory(Directory { path, instance, marker }), ci, open)
 }
 
-/// Enter `o` in the family's catalog, if there is one: false when its name is
-/// taken there.
-pub(crate) fn enter(b: &NtLayer, o: &BaseObject, ci: bool) -> Result<bool, NtStatus> {
+/// The directory or link of a create, with `STATUS_SUCCESS` for the new one and
+/// `STATUS_OBJECT_NAME_EXISTS` for another process's.
+pub(super) type Made = (NtStatus, Arc<BaseObject>);
+
+/// Enter `o` in the names here and in the family's. When another process has
+/// made one of its type under the name since the caller looked, that is opened
+/// if `open`; `None` for whatever else is there.
+fn make(b: &mut NtLayer, o: BaseObject, ci: bool, open: bool) -> Result<Option<Made>, NtStatus> {
+    let link = matches!(o, BaseObject::Link(_));
+    let path = o.path().unwrap_or_default();
+    let taken =
+        enter(
+            b,
+            &o,
+            ci,
+            |fam, g, id| {
+                if open && (fam.mark(g, id) == LINK) == link { shared(b, fam, g, id, path) } else { None }
+            },
+        )?;
+    match taken {
+        None => Ok(Some((NtStatus::SUCCESS, known(b, o)?))),
+        Some(Some(theirs)) => Ok(Some((NtStatus::OBJECT_NAME_EXISTS, opened(b, theirs)?))),
+        Some(None) => Ok(None),
+    }
+}
+
+/// Enter `o` in the family's catalog, if there is one. When its name is taken
+/// there, what `taken` says about the object that has it, under the lock.
+pub(crate) fn enter<T>(
+    b: &NtLayer,
+    o: &BaseObject,
+    ci: bool,
+    taken: impl FnOnce(&Family, &Guard<'_>, ObjId) -> T,
+) -> Result<Option<T>, NtStatus> {
     let (path, marker, mark, text) = match o {
         BaseObject::Directory(d) => (&d.path, &d.marker, d.instance, &[][..]),
         BaseObject::Link(Link { path: Some(path), target, marker }) => (path, marker, LINK, target.as_slice()),
-        _ => return Ok(true),
+        _ => return Ok(None),
     };
-    let (Some(fam), Some(marker)) = (b.engine.family(), marker) else { return Ok(true) };
+    let (Some(fam), Some(marker)) = (b.engine.family(), marker) else { return Ok(None) };
     let id = b.engine.promote(marker)?;
+    let name = catalog_name(path);
     let g = fam.lock();
-    if fam.lookup_name(&g, &units(path), ci).is_some_and(|there| there != id) {
-        return Ok(false);
+    if let Some(there) = fam.lookup_name(&g, &name, ci).filter(|there| *there != id) {
+        return Ok(Some(taken(fam, &g, there)));
     }
-    fam.insert_marked(&g, &units(path), id, mark, text)?;
-    Ok(true)
+    fam.insert_marked(&g, &name, id, mark, text)?;
+    Ok(None)
 }
 
 /// A full name for a directory without one: no other process of the prefix
@@ -463,7 +578,8 @@ pub(super) fn create_directory(
         return Err(NtStatus::NOT_IMPLEMENTED);
     }
     let attributes = object.map_or(0, |o| o.attributes);
-    loop {
+    let (ci, open) = (attributes & OBJ_CASE_INSENSITIVE != 0, attributes & OBJ_OPENIF != 0);
+    for _ in 0..TRIES {
         let place = match object {
             Some(oa) => destination(b, oa, false)?,
             None => None,
@@ -472,16 +588,20 @@ pub(super) fn create_directory(
             None => unnamed_path(b),
             Some(Place { found: Found::Directory(path, instance), .. }) => {
                 let granted = granted(&path, access)?;
-                let o = directory_at(b, &path, instance)?;
-                return reply(b, NtStatus::OBJECT_NAME_EXISTS, o, granted, attributes, handle_out);
+                match directory_at(b, &path, instance) {
+                    Ok(o) => return reply(b, NtStatus::OBJECT_NAME_EXISTS, o, granted, attributes, handle_out),
+                    // Closed meanwhile.
+                    Err(NtStatus::OBJECT_NAME_NOT_FOUND) => path,
+                    Err(s) => return Err(s),
+                }
             }
             Some(place) => place.path(),
         };
-        // Taken meanwhile: look again at what is there now.
-        if let Some(o) = new_directory(b, path, attributes & OBJ_CASE_INSENSITIVE != 0)? {
-            return reply(b, NtStatus::SUCCESS, o, directory::MAPPING.map(access), attributes, handle_out);
+        if let Some((status, o)) = new_directory(b, path, ci, open)? {
+            return reply(b, status, o, directory::MAPPING.map(access), attributes, handle_out);
         }
     }
+    Err(NtStatus::OBJECT_NAME_COLLISION)
 }
 
 /// `NtCreateSymbolicLinkObject`. An empty target is
@@ -499,35 +619,40 @@ pub(super) fn create_link(
     }
     let granted = symbolic_link::MAPPING.map(access);
     let attributes = object.map_or(0, |o| o.attributes);
-    let ci = attributes & OBJ_CASE_INSENSITIVE != 0;
-    loop {
+    let (ci, open) = (attributes & OBJ_CASE_INSENSITIVE != 0, attributes & OBJ_OPENIF != 0);
+    for _ in 0..TRIES {
         let place = match object {
             Some(oa) => destination(b, oa, true)?,
             None => None,
         };
         let path = place.as_ref().map(Place::path);
         if let (Some(Place { found: Found::Link(_), .. }), Some(path)) = (&place, &path) {
-            // One of SYSTEM_LINKS is not a program's to change.
-            let o = link_at(b, path, ci)?.ok_or(NtStatus::ACCESS_DENIED)?;
-            return reply(b, NtStatus::OBJECT_NAME_EXISTS, o, granted, attributes, handle_out);
+            if let Some(o) = link_at(b, path, ci)? {
+                return reply(b, NtStatus::OBJECT_NAME_EXISTS, o, granted, attributes, handle_out);
+            }
+            // One of SYSTEM_LINKS is not a program's to change; another one was
+            // closed meanwhile.
+            if SYSTEM_LINKS.iter().any(|(p, _)| p.eq_ignore_ascii_case(path)) {
+                return Err(NtStatus::ACCESS_DENIED);
+            }
         }
         let marker = match &path {
             Some(_) => Some(b.engine.create_event(true, false).map_err(|_| NtStatus::INSUFFICIENT_RESOURCES)?),
             None => None,
         };
         let o = BaseObject::Link(Link { path, target: target.to_vec(), marker });
-        if enter(b, &o, ci)? {
-            let o = known(b, o)?;
-            return reply(b, NtStatus::SUCCESS, o, granted, attributes, handle_out);
+        if let Some((status, o)) = make(b, o, ci, open)? {
+            return reply(b, status, o, granted, attributes, handle_out);
         }
     }
+    Err(NtStatus::OBJECT_NAME_COLLISION)
 }
 
 /// The link `path` a program made, in this process or another.
 fn link_at(b: &mut NtLayer, path: &str, ci: bool) -> Result<Option<Arc<BaseObject>>, NtStatus> {
     match b.names.find(path, ci) {
         Some(Named::Base(o)) => Ok(Some(o)),
-        _ => find_shared(b, path, ci),
+        _ => Ok(find_shared(b, path, ci)?.filter(|o| matches!(**o, BaseObject::Link(_)))),
     }
 }
 

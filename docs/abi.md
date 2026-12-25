@@ -7357,7 +7357,8 @@ Calls 220 to 237. Numbers 206 to 219 are kept for another package.
 - **In the family region** (no layout change) a directory, link or namespace is
   an event whose first state word is not 0: 1 for a link, whose target follows
   its name in the catalog entry with its length in the second word, else the
-  directory's instance number.
+  directory's instance number. What is in such a directory has the catalog name
+  `\*<instance in hex>\<name>`.
 - **`RootDirectory`** in the `OBJECT_ATTRIBUTES` of every named object may be
   a directory's handle, a private namespace's included.
 

@@ -55,19 +55,29 @@ static void atoms(void) {
     check("kernel32's table", GlobalFindAtomW(name) == a);
     AtomInfo info;
     ULONG need = 0;
+    static ULONG list[2100];
     WANT(NtQueryInformationAtom(a, 0, &info, sizeof info, &need), OK);
     check("its name", info.length == bytes && !memcmp(info.name, name, sizeof name) && info.usage == 2);
     observe("basic size", need - bytes);
     observe("flags", info.flags);
     WANT(NtQueryInformationAtom(a, 0, &info, 4, NULL), E_INFO_LENGTH);
-    // Room for eight characters of the name and a NUL: how long it is, not it.
-    memset(&info, 0xCC, sizeof info);
-    need = 0;
-    WANT(NtQueryInformationAtom(a, 0, &info, 6 + 16 + 2, &need), E_SMALL);
-    check("the whole length", info.length == bytes && need == 6 + bytes + 2);
-    observe("the first character", info.name[0]);
+    // Known only from Wine: a name is cut to what fits, and only without room
+    // for any of it is it an error, with the whole length.
+    for (USHORT fit = 0; fit < 9; fit += 4) {
+        memset(&info, 0xCC, sizeof info);
+        need = 0;
+        WANT(NtQueryInformationAtom(a, 0, &info, 6 + 2 * fit + 2, &need), fit ? OK : E_SMALL);
+        check("the length", info.length == (fit ? 2 * fit : bytes));
+        check("the part", !memcmp(info.name, name, 2 * fit) && info.name[fit] == (fit ? 0 : 0xCCCC));
+        observe("the size asked for", need - bytes);
+    }
+    // Addresses whose end is no address.
+    for (LONG_PTR at = -8; at < 0; at++) {
+        WANT(NtQueryInformationAtom(a, 0, (void *)at, 64, NULL), E_AV);
+        WANT(NtQueryInformationAtom(0, 1, (void *)at, 64, &need), E_AV);
+        WANT(NtQueryInformationAtom(0, 1, list, sizeof list, (void *)at), E_AV);
+    }
     WANT(NtQueryInformationAtom(a, 7, &info, sizeof info, NULL), E_INFO_CLASS);
-    static ULONG list[2100];
     WANT(NtQueryInformationAtom(0, 1, list, sizeof list, &need), OK);
     int found = 0;
     for (ULONG i = 0; i < list[0]; i++) found |= ((USHORT *)(list + 1))[i] == a;

@@ -64,24 +64,28 @@ fn basic(atom: u16, info: u64, length: u32, ret: u64) -> Result<(), NtStatus> {
         put(ret, &((BASIC_NAME + 2 * n + 2) as u32).to_le_bytes())?;
     }
     let room = (length as usize).checked_sub(BASIC_NAME + 2).ok_or(NtStatus::INFO_LENGTH_MISMATCH)? / 2;
+    // A longer name is cut and its length is what is left; without room for any
+    // of it, it is the whole length, as an error (both known only from Wine).
+    let cut = if room == 0 { n } else { n.min(room) };
     let mut out = [0u8; BASIC_NAME + 2 * sel::NAME_UNITS];
     let references = u16::try_from(count as u32).unwrap_or(u16::MAX);
-    let head = [references, u16::from(count & sel::PINNED != 0), 2 * n as u16];
-    for (to, v) in out.as_chunks_mut::<2>().0.iter_mut().zip(head.iter().chain(&name[..n])) {
+    let head = [references, u16::from(count & sel::PINNED != 0), 2 * cut as u16];
+    for (to, v) in out.as_chunks_mut::<2>().0.iter_mut().zip(head.iter().chain(&name[..cut])) {
         *to = v.to_le_bytes();
     }
-    if n > room {
-        // How long it is, without it (known only from Wine).
+    if cut > room {
         put(info, &out[..BASIC_NAME])?;
         return Err(NtStatus::BUFFER_TOO_SMALL);
     }
-    put(info, &out[..BASIC_NAME + 2 * n + 2])
+    put(info, &out[..BASIC_NAME + 2 * cut + 2])
 }
 
 fn table(info: u64, length: u32, ret: u64) -> Result<(), NtStatus> {
     let room = (length / 2).saturating_sub(2);
     // The list goes to the caller's buffer at once; its count comes first.
-    let n = operate(sel::LIST, info + 4, if info == 0 { 0 } else { room.into() })? as u32;
+    let room_for = if info == 0 { 0 } else { u64::from(room) };
+    let list = if room_for == 0 { 0 } else { info.checked_add(4).ok_or(NtStatus::ACCESS_VIOLATION)? };
+    let n = operate(sel::LIST, list, room_for)? as u32;
     if ret != 0 {
         put(ret, &(4 + 2 * n).to_le_bytes())?;
     }

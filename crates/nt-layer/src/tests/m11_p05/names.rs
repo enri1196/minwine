@@ -2,6 +2,7 @@
 //! compared (D1300).
 
 use super::*;
+use crate::base::names;
 use nt_types::sync::{directory as dir, symbolic_link as link};
 
 const CI: u32 = 0x40;
@@ -104,6 +105,59 @@ fn objects_live_in_directories_a_program_makes() {
     assert_eq!(t.named_event(Sysno::NtOpenEvent, d, "x", 0).0, NtStatus::OBJECT_NAME_NOT_FOUND);
     let (s, x) = t.named_event(Sysno::NtCreateEvent, d, "x", 0);
     assert_eq!((s, t.nt(Sysno::NtCompareObjects, &[e, x])), (NtStatus::SUCCESS, NtStatus::NOT_SAME_OBJECT));
+}
+
+#[test]
+fn a_directory_takes_the_name_from_every_other_type() {
+    let mut t = T::new("p05-dir-taken");
+    let name = format!(r"{LOCAL}\taken");
+    t.directory(0, &name, 0);
+    for (nr, rest) in [
+        (Sysno::NtCreateEvent, &[0, 0][..]),
+        (Sysno::NtCreateMutant, &[0]),
+        (Sysno::NtCreateKeyedEvent, &[0]),
+        (Sysno::NtCreateIoCompletion, &[0]),
+        (Sysno::NtCreateJobObject, &[]),
+        (Sysno::NtCreateSection, &[LEN, 4, 0x0800_0000, 0]),
+    ] {
+        t.poke(LEN, &0x1000u64.to_le_bytes());
+        for (attributes, want) in [(0, NtStatus::OBJECT_NAME_COLLISION), (OPENIF, NtStatus::OBJECT_TYPE_MISMATCH)] {
+            let oa = t.oa_under(0, &name, attributes);
+            assert_eq!(t.nt(nr, &[&[OUT, 0x001F_0000, oa][..], rest].concat()), want, "{nr:?} {attributes:x}");
+        }
+    }
+    assert_eq!(t.named_event(Sysno::NtOpenEvent, 0, &name, 0).0, NtStatus::OBJECT_TYPE_MISMATCH);
+}
+
+#[test]
+fn a_directory_takes_no_room_from_the_names_in_it() {
+    let mut t = T::new("p05-dir-long");
+    let fam = t.b.family().unwrap();
+    let at = t.boundary("wall", &[(2, &WORLD)]);
+    let (_, n) = t.namespace(Sysno::NtCreatePrivateNamespace, at);
+    let mut d = n;
+    let mut long = "Long".repeat(63);
+    long.push_str("er!");
+    for depth in 0..4 {
+        let (s, e) = t.named_event(Sysno::NtCreateEvent, d, &long, 0);
+        assert_eq!((s, long.len()), (NtStatus::SUCCESS, 255), "{depth}");
+        let (s, o) = t.named_event(Sysno::NtOpenEvent, d, &long.to_uppercase(), CI);
+        assert_eq!((s, t.nt(Sysno::NtCompareObjects, &[e, o])), (NtStatus::SUCCESS, NtStatus::SUCCESS));
+        // By the catalog alone, as another process finds it.
+        let full = format!(r"{}\{long}", names::directory_of(&t.b, Handle(d), 0).unwrap());
+        assert!(fam.lookup_name(&fam.lock(), &names::catalog_name(&full), false).is_some());
+        assert_eq!(
+            names::full_name(&full.to_uppercase(), &names::catalog_name(&full)).rsplit('\\').next(),
+            Some(&*long)
+        );
+        let (s, next) = t.directory(d, &"d".repeat(255), 0);
+        assert_eq!(s, NtStatus::SUCCESS);
+        d = next;
+    }
+    // One of the same name in another directory is another one.
+    let (_, x) = t.named_event(Sysno::NtCreateEvent, d, "x", 0);
+    let (s, y) = t.named_event(Sysno::NtCreateEvent, n, "x", 0);
+    assert_eq!((s, t.nt(Sysno::NtCompareObjects, &[x, y])), (NtStatus::SUCCESS, NtStatus::NOT_SAME_OBJECT));
 }
 
 #[test]

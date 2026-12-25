@@ -56,9 +56,11 @@ lines, for a native run.
   completion packets the same is inferred. With a port that processes share a
   reserve is never in use (`limit reserve-shared-port`). A reserve takes no name:
   `STATUS_OBJECT_NAME_INVALID` (known only from Wine).
-- **`NtQueryInformationAtom`** with a buffer too small for the name is
-  `STATUS_BUFFER_TOO_SMALL`, with the name's whole length in the structure (known
-  only from Wine).
+- **`NtQueryInformationAtom`** cuts a name the buffer has no room for: it
+  succeeds, with the bytes returned as `NameLength`. Only a buffer without room
+  for one character is `STATUS_BUFFER_TOO_SMALL`, with the name's whole length in
+  the structure. Both are known only from Wine; that the return length stays that
+  of the whole name is inferred.
 - **Inherited handles** (amends D274). A child also gets directories, links,
   private namespaces, the `\KnownDlls` objects, sessions, activity references,
   mailslots and tokens; `\Device\Null` and the CNG device keep their identity.
@@ -71,8 +73,11 @@ lines, for a native run.
 - **`PEB.SessionId`** is 1, the session every other answer gives, and so are a
   named pipe's session ids (amends D347, which had 0 for both).
 - **A create that loses a race** for a name to another process, with `OBJ_OPENIF`,
-  opens the winner's section, event, mutant or semaphore, as a later one does.
-  `CreateEvent` and the like failed with `ERROR_ALREADY_EXISTS` before.
+  opens the winner's section, event, mutant, semaphore, directory or link, as a
+  later one does. `CreateEvent` and the like failed with `ERROR_ALREADY_EXISTS`
+  before. It takes its reference under the lock that shows the name is taken, so
+  the winner cannot close it in between; looking again instead, even 64 times,
+  still failed when processes ran in step.
 - **`NtExtendSection`** makes a file's section, and the file, larger. What the
   disk has no room for is `STATUS_DISK_FULL`, as for a file made longer. The
   pagefile's is `STATUS_SECTION_NOT_EXTENDED` (inferred). A child that inherited

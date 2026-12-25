@@ -450,7 +450,10 @@ fn bad_object_names() {
         (r"\Sessions\2\BaseNamedObjects\m6", NtStatus::OBJECT_PATH_NOT_FOUND),
     ] {
         let oa = t.named(name, 0);
-        assert_eq!(t.event(oa, true, false).0, s, "{name}");
+        // A directory is another type to open, and a name taken to create
+        // (D1300).
+        let taken = s == NtStatus::OBJECT_TYPE_MISMATCH;
+        assert_eq!(t.event(oa, true, false).0, if taken { NtStatus::OBJECT_NAME_COLLISION } else { s }, "{name}");
         assert_eq!(t.open_sync(Sysno::NtOpenEvent, event::ALL_ACCESS, oa).0, s, "{name}");
     }
     // No directory objects: a root handle is the wrong type, or no handle.

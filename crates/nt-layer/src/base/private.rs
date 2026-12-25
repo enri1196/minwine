@@ -85,7 +85,7 @@ pub(super) fn open(
         (Some(_), true) => return Err(NtStatus::OBJECT_NAME_COLLISION),
         (None, false) => return Err(NtStatus::OBJECT_NAME_NOT_FOUND),
         (Some(o), false) => o,
-        (None, true) => new_directory(b, path, false)?.ok_or(NtStatus::OBJECT_NAME_COLLISION)?,
+        (None, true) => new_directory(b, path, false, false)?.ok_or(NtStatus::OBJECT_NAME_COLLISION)?.1,
     };
     reply(b, NtStatus::SUCCESS, o, directory::MAPPING.map(access), attributes, handle_out)
 }
@@ -112,7 +112,7 @@ pub(super) fn delete(b: &mut NtLayer, namespace: Handle) -> Result<NtReply, NtSt
         b.names.forget(&path);
     }
     if let Some(fam) = b.engine.family() {
-        fam.remove_marked(&fam.lock(), &path.encode_utf16().collect::<Vec<_>>(), instance);
+        fam.remove_marked(&fam.lock(), &super::names::catalog_name(&path), instance);
     }
     Ok(NtReply::Status(NtStatus::SUCCESS))
 }

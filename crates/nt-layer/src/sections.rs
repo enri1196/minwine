@@ -50,12 +50,14 @@ use nt_types::memory::{
     PAGE_EXECUTE_WRITECOPY, PAGE_NOACCESS, PAGE_READONLY, PAGE_READWRITE, PAGE_WRITECOPY,
 };
 use nt_types::section::{self as s, sec};
+use nt_types::sync::OBJ_OPENIF;
 use nt_types::{Handle, NtStatus};
 use sys::mm::Backing;
 
-use crate::family::{Family, ObjId, SectionInfo, section_file_name};
+use crate::base::names::{Use, catalog_name, object_at};
+use crate::family::{Family, Guard, ObjId, SectionInfo, section_file_name};
 use crate::handles::{Entry, FileObject};
-use crate::waits::{Named, new_entry, object_name};
+use crate::waits::{Named, new_entry};
 use crate::{CallCtx, Handled, NtLayer, Object};
 
 /// What every handle and view of one section shares.
@@ -143,13 +145,21 @@ impl SectionCore {
 
     /// Enter this named pagefile section in `fam`'s catalog as `name`
     /// (D532): its creation in a family member, or its promotion when the
-    /// family is made. False if it has no file or is already entered.
-    pub(crate) fn enter_family(&self, fam: &Arc<Family>, name: &[u16]) -> Result<bool, NtStatus> {
+    /// family is made; nothing to do if it has no file or is already entered.
+    /// When the name is taken, what `taken` says about the object that has it,
+    /// under the lock.
+    pub(crate) fn enter_family<T>(
+        &self,
+        fam: &Arc<Family>,
+        name: &[u16],
+        ci: bool,
+        taken: impl FnOnce(&Guard<'_>, ObjId) -> T,
+    ) -> Result<Option<T>, NtStatus> {
         let mut sh = self.shared();
-        let Some(f) = sh.as_mut().filter(|f| f.family.is_none()) else { return Ok(false) };
+        let Some(f) = sh.as_mut().filter(|f| f.family.is_none()) else { return Ok(None) };
         let g = fam.lock();
-        if fam.lookup_name(&g, name, false).is_some() {
-            return Err(NtStatus::OBJECT_NAME_COLLISION);
+        if let Some(there) = fam.lookup_name(&g, name, ci) {
+            return Ok(Some(taken(&g, there)));
         }
         let info = SectionInfo { file_id: f.id, size: self.size(), protection: self.protection };
         let id = fam.create_section(&g, info)?;
@@ -158,7 +168,7 @@ impl SectionCore {
             return Err(s);
         }
         f.family = Some((fam.clone(), id));
-        Ok(true)
+        Ok(None)
     }
 
     /// The family object of this section, if it is in the catalog.
@@ -318,7 +328,7 @@ fn existing_name(
     handle_out: GuestPtr<Handle>,
 ) -> Option<Result<NtReply, NtStatus>> {
     let existing = b.names.find(name, attributes & OBJ_CASE_INSENSITIVE != 0)?;
-    if attributes & nt_types::sync::OBJ_OPENIF == 0 {
+    if attributes & OBJ_OPENIF == 0 {
         return Some(Err(NtStatus::OBJECT_NAME_COLLISION));
     }
     Some(match existing {
@@ -341,22 +351,21 @@ fn family_section(
     case_insensitive: bool,
 ) -> Result<Option<(Arc<Family>, ObjId, SectionInfo)>, NtStatus> {
     let Some(fam) = b.engine.family().cloned() else { return Ok(None) };
-    let units: Vec<u16> = name.encode_utf16().collect();
-    let g = fam.lock();
-    if fam.lookup_name(&g, &units, case_insensitive).is_none() {
-        return Ok(None);
-    }
-    let Some(id) = fam.find_name(&g, &units, case_insensitive) else { return Ok(None) };
-    match fam.section(&g, id) {
-        Some(info) => {
-            drop(g);
-            Ok(Some((fam, id, info)))
-        }
-        None => {
-            fam.release_with(&g, id);
-            Err(NtStatus::OBJECT_TYPE_MISMATCH)
-        }
-    }
+    let units = catalog_name(name);
+    let info = {
+        let g = fam.lock();
+        let Some(id) = fam.lookup_name(&g, &units, case_insensitive) else { return Ok(None) };
+        referenced(&fam, &g, id)?
+    };
+    Ok(Some((fam, info.0, info.1)))
+}
+
+/// The section `id` of the catalog, with a reference for this member, under the
+/// lock `g` it was found with.
+fn referenced(fam: &Family, g: &Guard<'_>, id: ObjId) -> Result<(ObjId, SectionInfo), NtStatus> {
+    let info = fam.section(g, id).ok_or(NtStatus::OBJECT_TYPE_MISMATCH)?;
+    fam.add_ref(g, id, fam.member());
+    Ok((id, info))
 }
 
 /// Phase 2 for another member's section, which [`family_section`] found (D532).
@@ -403,7 +412,7 @@ pub struct CreateSection<'a> {
 pub(crate) fn create(b: &mut NtLayer, _ctx: &CallCtx, req: CreateSection<'_>) -> Result<Handled, NtStatus> {
     let obj_attributes = req.object.map_or(0, |o| o.attributes);
     let name = match req.object {
-        Some(o) => object_name(b, o)?,
+        Some(o) => object_at(b, o, Use::Create)?.map(|(name, _)| name),
         None => None,
     };
     let a = req.attributes & !1; // SEC_COMMIT|1 was observed to succeed (D173).
@@ -440,12 +449,18 @@ pub(crate) fn create(b: &mut NtLayer, _ctx: &CallCtx, req: CreateSection<'_>) ->
     }
     // Another member's section of that name (D532).
     if let Some(n) = &name
-        && let Some(theirs) = family_section(b, n, obj_attributes & OBJ_CASE_INSENSITIVE != 0)?
-    {
-        if obj_attributes & nt_types::sync::OBJ_OPENIF == 0 {
-            theirs.0.release(theirs.1);
-            return Err(NtStatus::OBJECT_NAME_COLLISION);
+        && let Some(theirs) = match family_section(b, n, obj_attributes & OBJ_CASE_INSENSITIVE != 0) {
+            // Whatever is there, it is taken.
+            Ok(Some((fam, id, _))) if obj_attributes & OBJ_OPENIF == 0 => {
+                fam.release(id);
+                return Err(NtStatus::OBJECT_NAME_COLLISION);
+            }
+            Err(NtStatus::OBJECT_TYPE_MISMATCH) if obj_attributes & OBJ_OPENIF == 0 => {
+                return Err(NtStatus::OBJECT_NAME_COLLISION);
+            }
+            r => r?,
         }
+    {
         let pending = Pending {
             name,
             granted,
@@ -781,25 +796,24 @@ pub(crate) fn finish(b: &mut NtLayer, prepared: Prepared) -> NtReply {
         && p.status == NtStatus::SUCCESS
         && let Some(fam) = b.engine.family().cloned()
     {
-        let units: Vec<u16> = n.encode_utf16().collect();
-        if let Err(s) = core.enter_family(&fam, &units) {
-            // Another member made the name since phase 1: ours is dropped, and
-            // theirs opened if that will do (D1300).
-            drop(core);
-            if s != NtStatus::OBJECT_NAME_COLLISION || p.attributes & nt_types::sync::OBJ_OPENIF == 0 {
-                return NtReply::Status(s);
+        let units = catalog_name(n);
+        let ci = p.attributes & OBJ_CASE_INSENSITIVE != 0;
+        let open = p.attributes & OBJ_OPENIF != 0;
+        // Another member made the name since phase 1: theirs is opened if that
+        // will do (D1300), under the lock that shows it, so that it cannot go
+        // before.
+        let taken =
+            |g: &Guard<'_>, id| if open { referenced(&fam, g, id) } else { Err(NtStatus::OBJECT_NAME_COLLISION) };
+        match core.enter_family(&fam, &units, ci, taken) {
+            Ok(None) => {}
+            Ok(Some(Ok((id, info)))) => {
+                let pending = Pending { status: NtStatus::OBJECT_NAME_EXISTS, ..p };
+                return match opening(b, (fam, id, info), pending).and_then(SectionOp::run) {
+                    Ok(theirs) => finish(b, theirs),
+                    Err(s) => NtReply::Status(s),
+                };
             }
-            let ci = p.attributes & OBJ_CASE_INSENSITIVE != 0;
-            let theirs = match family_section(b, n, ci) {
-                Ok(Some(theirs)) => theirs,
-                Ok(None) => return NtReply::Status(s),
-                Err(s) => return NtReply::Status(s),
-            };
-            let theirs = opening(b, theirs, Pending { status: NtStatus::OBJECT_NAME_EXISTS, ..p });
-            return match theirs.and_then(SectionOp::run) {
-                Ok(theirs) => finish(b, theirs),
-                Err(s) => NtReply::Status(s),
-            };
+            Ok(Some(Err(s))) | Err(s) => return NtReply::Status(s),
         }
     }
     let object = Arc::new(SectionObject { core, name: p.name.clone() });
@@ -838,7 +852,7 @@ pub(crate) fn open(
     if let Some(r) = crate::objdir::resolve(b, object)? {
         return crate::objdir::open_section(b, r, handle_out, access, object.attributes);
     }
-    let name = object_name(b, object)?.ok_or(NtStatus::OBJECT_PATH_SYNTAX_BAD)?;
+    let name = object_at(b, object, Use::Open)?.ok_or(NtStatus::OBJECT_PATH_SYNTAX_BAD)?.0;
     let ci = object.attributes & OBJ_CASE_INSENSITIVE != 0;
     let granted = s::MAPPING.map(access) & s::VALID_ACCESS;
     match b.names.find(&name, ci) {

@@ -21,7 +21,7 @@ use nt_types::sync::{OBJ_OPENIF, io_completion as ioc};
 use nt_types::{Handle, NtStatus};
 
 use crate::sync::{Engine, Packet, RemoveSpec, SyncError, SyncObject, Timeout};
-use crate::waits::{Named, new_entry, object_name};
+use crate::waits::{Named, Use, new_entry, object_name};
 use crate::{CallCtx, NtLayer, Object};
 
 /// A completion port, as handles see it.
@@ -49,7 +49,7 @@ pub(crate) fn create(
 ) -> Result<NtReply, NtStatus> {
     let attributes = object.map_or(0, |o| o.attributes);
     let name = match object {
-        Some(o) => object_name(b, o)?,
+        Some(o) => object_name(b, o, Use::Create)?,
         None => None,
     };
     let granted = ioc::MAPPING.map(access);
@@ -84,7 +84,7 @@ pub(crate) fn open(
     access: u32,
     object: &ObjectAttributes,
 ) -> Result<NtReply, NtStatus> {
-    let name = object_name(b, object)?.ok_or(NtStatus::OBJECT_PATH_SYNTAX_BAD)?;
+    let name = object_name(b, object, Use::Open)?.ok_or(NtStatus::OBJECT_PATH_SYNTAX_BAD)?;
     let found =
         b.names.find(&name, object.attributes & OBJ_CASE_INSENSITIVE != 0).ok_or(NtStatus::OBJECT_NAME_NOT_FOUND)?;
     let Named::Port(p) = found else { return Err(NtStatus::OBJECT_TYPE_MISMATCH) };

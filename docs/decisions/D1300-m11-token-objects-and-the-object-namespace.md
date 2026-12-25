@@ -70,8 +70,15 @@ lines, for a native run.
   `\Sessions\1\BaseNamedObjects` exist, with the links `Global` and `Local` in
   the two of named objects; `\KnownDlls` stays D984's (amended: a program can
   make directories and links now). A program makes objects in the two of named
-  objects and in its own directories. Another top-level directory of Windows
-  stays `STATUS_NOT_IMPLEMENTED`, so that the gap shows.
+  objects and in its own directories. To open another name directly in the root
+  stays `STATUS_NOT_IMPLEMENTED`, so that the gap shows; this holds only there. A
+  name below one of those is `STATUS_OBJECT_PATH_NOT_FOUND`, and one that Windows
+  has in the directories of named objects and minwine does not (`GLOBALROOT`) is
+  `STATUS_OBJECT_NAME_NOT_FOUND`.
+- **A name in use**, by an object of any type in any process of the family, a
+  directory or link included, is `STATUS_OBJECT_NAME_COLLISION` to create without
+  `OBJ_OPENIF`, and `STATUS_OBJECT_TYPE_MISMATCH` with it when the type is
+  another one (*inferred* for a directory).
 - **One name resolver.** Events, mutants, semaphores, timers, sections, jobs,
   completion ports, keyed events and shared GPU objects all find their full
   name through `base::names`, which follows a root handle, directories and
@@ -84,7 +91,9 @@ lines, for a native run.
   objects (`limit directory-listing`).
 - **Instances.** What is in a directory or namespace is kept by the instance,
   not by its path: one that was closed everywhere and is made again is empty,
-  while handles to objects of the old one keep working (*inferred*).
+  while handles to objects of the old one keep working (*inferred*). The
+  family's catalog has them under the instance alone, so neither the
+  directory's path nor its instance takes room from their names.
 - **A root directory's handle** needs no right for an object to be found or made
   under it.
 - **Permanent objects** need SeCreatePermanentPrivilege, which no user has:

@@ -38,7 +38,7 @@ pub(super) fn open(
     let name = crate::vfs::utf16_name(object.name.as_deref().unwrap_or(&[]))?;
     if object.root != Handle::NULL || !name.eq_ignore_ascii_case(NAME) {
         // Another directory's object, or none.
-        return Err(match names::object_name(b, object) {
+        return Err(match names::object_name(b, object, names::Use::Open) {
             Ok(None) => NtStatus::OBJECT_PATH_SYNTAX_BAD,
             Ok(Some(n)) if b.names.find(&n, true).is_some() => NtStatus::OBJECT_TYPE_MISMATCH,
             Err(NtStatus::OBJECT_PATH_NOT_FOUND) if in_directory(&name) => NtStatus::OBJECT_NAME_NOT_FOUND,

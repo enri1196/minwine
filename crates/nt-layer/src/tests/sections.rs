@@ -999,13 +999,21 @@ fn another_members_section_is_opened_by_name_and_outlives_this_members_handles()
     assert!(!path.exists());
     // A name of another type is a type mismatch.
     let units: Vec<u16> = r"\BaseNamedObjects\an-event".encode_utf16().collect();
+    let i = fam.reserve_member(0x2000).unwrap();
+    let other = crate::family::Family::attach(fam.fd().try_clone_to_owned().unwrap(), i).unwrap();
+    fam.release_reservation(i);
     {
-        let g = fam.lock();
-        let id = fam.create_object(&g, crate::family::ObjState::Event { manual: true, signaled: false }).unwrap();
-        fam.insert_name(&g, &units, id).unwrap();
+        let g = other.lock();
+        let id = other.create_object(&g, crate::family::ObjState::Event { manual: true, signaled: false }).unwrap();
+        other.insert_name(&g, &units, id).unwrap();
     }
     let oa = t.sec_name(r"\BaseNamedObjects\an-event", 0);
     assert_eq!(t.open_section(s::MAP_READ, oa).0, NtStatus::OBJECT_TYPE_MISMATCH);
+    // To create, it is a name that is taken (D1300).
+    for (attributes, want) in [(0, NtStatus::OBJECT_NAME_COLLISION), (OBJ_OPENIF, NtStatus::OBJECT_TYPE_MISMATCH)] {
+        let oa = t.sec_name(r"\BaseNamedObjects\an-event", attributes);
+        assert_eq!(t.section(oa, Some(0x1000), PAGE_READWRITE, Handle::NULL).0, want);
+    }
 }
 
 /// D981: an image view's success status. Native runs 50464881772 and

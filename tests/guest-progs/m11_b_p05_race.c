@@ -14,9 +14,11 @@
 #define LOCAL L"\\Sessions\\1\\BaseNamedObjects"
 #define PROCESSES 4
 #define NAMES 40
+#define CLOSED 1000
 
 typedef struct {
     LONG arrived[6][NAMES], made[6][NAMES], taken[6][NAMES], done[6][NAMES], step;
+    LONG start[6];
 } Shared;
 
 static Shared *all;
@@ -149,6 +151,49 @@ static void race(void) {
         }
 }
 
+/// A directory or a link, made or opened (`OBJ_OPENIF`); NULL for a failure, whose
+/// status is the last error.
+static HANDLE either(BOOL link, const wchar_t *leaf) {
+    wchar_t name[80];
+    Named n, t;
+    HANDLE h = NULL;
+    swprintf(name, 80, LOCAL L"\\%ls", leaf);
+    at(&t, NULL, LOCAL), at(&n, NULL, name)->Attributes = 0x80;
+    ST s = link ? NT(ST, NtCreateSymbolicLinkObject, HANDLE *, ACCESS_MASK, OBJECT_ATTRIBUTES *,
+                     UNICODE_STRING *)(&h, 0xF0001, &n.oa, &t.us)
+                : NT(ST, NtCreateDirectoryObject, HANDLE *, ACCESS_MASK, OBJECT_ATTRIBUTES *)(&h, 0xF000F, &n.oa);
+    if (s != OK && s != (ST)0x40000000) h = NULL, SetLastError(s);
+    return h;
+}
+
+/// Create one name and close it, over and over, while the others do the same:
+/// whoever made it may be gone when the next one comes to open it, which then makes it.
+static void create_and_close(void) {
+    static const char *const kinds[6] = {"event", "mutex", "semaphore", "section", "directory", "symbolic link"};
+    for (int kind = 0; kind < 6; kind++) {
+        int none = 0;
+        DWORD e = 0;
+        wchar_t name[40];
+        swprintf(name, 40, L"p05race closed %d", kind);
+        InterlockedIncrement(&all->start[kind]);
+        await(&all->start[kind], PROCESSES);
+        for (int i = 0; i < CLOSED; i++) {
+            HANDLE h = kind == 0   ? CreateEventW(NULL, FALSE, FALSE, name)
+                       : kind == 1 ? CreateMutexW(NULL, FALSE, name)
+                       : kind == 2 ? CreateSemaphoreW(NULL, 0, 1, name)
+                       : kind > 3  ? either(kind == 5, name)
+                                   : CreateFileMappingW(INVALID_HANDLE_VALUE, NULL, PAGE_READWRITE, 0, 4096, name);
+            if (h)
+                CloseHandle(h);
+            else
+                none++, e = GetLastError();
+        }
+        if (none) printf("%s: %d of %d without a handle, error %#lx\n", kinds[kind], none, CLOSED, e);
+        fails += none != 0;
+    }
+    fflush(stdout);
+}
+
 /// The second process of `again`: it keeps what the first destroys.
 static int keeper(void) {
     HANDLE b = boundary(L"p05race again"), e, o;
@@ -158,6 +203,12 @@ static int keeper(void) {
     WANT(open_event(&o, NULL, LOCAL L"\\p05race to\\e"), OK);
     check("keeper: through the link of the other", SetEvent(o));
     CloseHandle(o);
+    // A name of 255 characters, which the directory takes no room from.
+    wchar_t name[300] = L"kept\\";
+    for (int i = 0; i < 255; i++) name[5 + i] = L'n';
+    HANDLE wide = OpenEventW(EVENT_ALL_ACCESS, FALSE, name);
+    check("keeper: a long name", wide != NULL);
+    CloseHandle(wide);
     InterlockedExchange(&all->step, 1);
     await(&all->step, 2);
     // Destroyed and made again: the old handle is the old one's.
@@ -209,10 +260,14 @@ static void again(const char *me) {
     WANT(make_directory(&d, LOCAL L"\\p05race kept"), OK);
     WANT(make_event(&e, d, L"e"), OK);
     WANT(make_link(&l, LOCAL L"\\p05race to", LOCAL L"\\p05race kept"), OK);
+    wchar_t name[300] = L"kept\\";
+    for (int i = 0; i < 255; i++) name[5 + i] = L'n';
+    HANDLE wide = CreateEventW(NULL, FALSE, FALSE, name);
+    check("a long name", wide != NULL);
     HANDLE k = start(me, "keeper");
     await(&all->step, 1);
     check("the link led there", WaitForSingleObject(e, 0) == WAIT_OBJECT_0);
-    CloseHandle(l);
+    CloseHandle(l), CloseHandle(wide);
     WANT(open_event(&o, NULL, LOCAL L"\\p05race to\\e"), E_PATH_NOT_FOUND);
 
     // The keeper still has the namespace, but nobody finds it any more.
@@ -248,7 +303,8 @@ int main(int argc, char **argv) {
     if (argc > 1 && !strcmp(argv[1], "keeper")) return keeper();
     if (argc > 1) {
         race();
-        return 0;
+        create_and_close();
+        return fails != 0;
     }
     char me[260];
     GetModuleFileNameA(NULL, me, sizeof me);
