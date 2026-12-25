@@ -234,6 +234,9 @@ impl PenDraw {
 /// SetGraphicsMode), so one that mirrors turns them around; that MM_TEXT's
 /// axes are the ones not mirrored is inferred.
 pub(super) fn clockwise(dc: &Dc) -> bool {
+    if let Some(d) = dc.more.played_direction {
+        return d == AD_CLOCKWISE;
+    }
     if dc.graphics_mode != xform::GM_ADVANCED {
         return dc.more.arc_direction == AD_CLOCKWISE;
     }

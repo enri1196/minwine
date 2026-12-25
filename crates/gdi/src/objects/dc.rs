@@ -167,6 +167,10 @@ impl Gdi {
             kind::BITMAP => 7,
             kind::REGION => 8,
             kind::EXTPEN => 11,
+            kind::METADC => 4,
+            kind::METAFILE => 9,
+            kind::ENHMETADC => 12,
+            kind::ENHMETAFILE => 13,
             _ => 14,
         })
     }
@@ -181,6 +185,7 @@ impl Gdi {
             5 => dc.palette,
             6 => dc.font,
             7 => dc.bitmap,
+            14 => dc.more.color_space.unwrap_or(self.stock[20]),
             _ => return Err(err::INVALID_PARAMETER),
         })
     }
@@ -347,6 +352,7 @@ impl Gdi {
         match &dc.kind {
             DcKind::Memory => self.dc_bounds(dc),
             DcKind::Screen => screen,
+            DcKind::Meta { .. } => self.limit(dc),
             DcKind::Window(w) => {
                 let target = if w.root != 0 { w.root } else { w.hwnd };
                 let mut b = None;
@@ -600,6 +606,6 @@ impl Gdi {
 
     /// Whether `hdc` is a DC of the display (a screen or window DC).
     pub fn is_display_dc(&self, hdc: Handle) -> bool {
-        self.dc(hdc).is_some_and(|d| d.kind != DcKind::Memory)
+        self.dc(hdc).is_some_and(|d| !matches!(d.kind, DcKind::Memory | DcKind::Meta { .. }))
     }
 }

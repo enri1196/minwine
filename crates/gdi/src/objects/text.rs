@@ -103,7 +103,7 @@ impl Gdi {
     ) -> Result<(), Failed> {
         let dc = self.live_dc(hdc).ok_or(err::INVALID_HANDLE)?.clone();
         match &dc.kind {
-            DcKind::Screen => Err(err::NOT_SUPPORTED),
+            DcKind::Screen | DcKind::Meta { .. } => Err(err::NOT_SUPPORTED),
             DcKind::Memory => {
                 let b = self.bitmap(dc.bitmap).ok_or(err::INVALID_HANDLE)?;
                 let clip = Self::clip_of(&dc, b.layout.bounds())?;
@@ -180,6 +180,12 @@ impl Gdi {
             return Ok(());
         }
         let extra = clip.map(|c| c.normalized());
+        if matches!(self.dc(hdc).map(|d| &d.kind), Some(DcKind::Meta { .. })) {
+            let r =
+                Rect::new(cov.left, cov.top, cov.left.saturating_add(cov.width), cov.top.saturating_add(cov.height));
+            self.cover(hdc, extra.map_or(r, |c| r.intersect(&c)));
+            return Ok(());
+        }
         self.on_surface(hdc, mem, frames, &mut |s, clips, (ox, oy)| {
             let clips: Vec<Rect> = match extra {
                 Some(e) => clips.iter().map(|c| c.intersect(&e.offset(ox, oy))).filter(|c| !c.is_empty()).collect(),

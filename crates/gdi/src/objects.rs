@@ -37,6 +37,12 @@ pub mod kind {
     pub const PEN: u8 = 0x30;
     /// ExtCreatePen's pens (D438).
     pub const EXTPEN: u8 = 0x50;
+    /// A DC that records an enhanced (EMF) or a Windows (WMF) metafile, and
+    /// the two metafiles (P11, D1312).
+    pub const ENHMETADC: u8 = 0x21;
+    pub const METADC: u8 = 0x66;
+    pub const METAFILE: u8 = 0x26;
+    pub const ENHMETAFILE: u8 = 0x46;
 }
 
 /// Win32 errors the subset sets.
@@ -149,6 +155,11 @@ pub enum DcKind {
     /// GetDC(NULL): device caps only; this subset cannot draw on the screen.
     Screen,
     Window(WindowDc),
+    /// A metafile's (P11, D1312): gdi32 records the calls; here it keeps the
+    /// state, the path and what the drawing covers. `wmf`: CreateMetaFile's.
+    Meta {
+        wmf: bool,
+    },
 }
 
 /// A brush object (LOGBRUSH), and what a DC keeps of the selected one: a
@@ -274,10 +285,16 @@ pub enum Object {
     },
     /// PALETTEENTRYs (red, green, blue, flags).
     Palette(Vec<[u8; 4]>),
-    ColorSpace,
+    /// A LOGCOLORSPACEW's bytes (P11).
+    ColorSpace(Box<meta::ColorSpaceBytes>),
     Bitmap(Box<Bitmap>),
     Region(Region),
     Dc(Box<Dc>),
+    /// A metafile: `data` is gdi32's address of its bits (P11).
+    Meta {
+        enh: bool,
+        data: u64,
+    },
 }
 
 impl Object {
@@ -288,10 +305,16 @@ impl Object {
             Object::Pen(_) => kind::PEN,
             Object::Font { .. } => kind::FONT,
             Object::Palette(_) => kind::PALETTE,
-            Object::ColorSpace => kind::COLORSPACE,
+            Object::ColorSpace(_) => kind::COLORSPACE,
             Object::Bitmap(_) => kind::BITMAP,
             Object::Region(_) => kind::REGION,
-            Object::Dc(_) => kind::DC,
+            Object::Dc(d) => match d.kind {
+                DcKind::Meta { wmf: true } => kind::METADC,
+                DcKind::Meta { wmf: false } => kind::ENHMETADC,
+                _ => kind::DC,
+            },
+            Object::Meta { enh: true, .. } => kind::ENHMETAFILE,
+            Object::Meta { enh: false, .. } => kind::METAFILE,
         }
     }
 }
@@ -418,7 +441,7 @@ impl Gdi {
         g.stock[15] = g.add_stock(Object::Palette(default));
         g.stock[18] = g.add_stock(Object::Brush(BrushObj { dc_brush: true, ..BrushObj::solid(0xFFFFFF) }));
         g.stock[19] = g.add_stock(Object::Pen(Box::new(PenObj::from_logpen(&stock::PEN_19, true))));
-        g.stock[20] = g.add_stock(Object::ColorSpace);
+        g.stock[20] = g.add_stock(Object::ColorSpace(Box::new(meta::srgb())));
         let mono = Bitmap {
             layout: Layout { width: 1, height: 1, stride: 2, top_down: true },
             pixel: Pixel::Mono,
@@ -900,6 +923,8 @@ impl Gdi {
             }
             Some(Object::Bitmap(_)) => Ok(self.destroy_bitmap(h)),
             Some(Object::Dc(_)) => self.delete_dc(h),
+            // DeleteMetaFile and DeleteEnhMetaFile delete one (Learn).
+            Some(Object::Meta { .. }) => Err(err::INVALID_HANDLE),
             _ => {
                 self.release(i);
                 Ok(None)
@@ -941,7 +966,7 @@ impl Gdi {
         }
         let Some(dc) = self.live_dc(hdc) else { return Err(0) };
         match &dc.kind {
-            DcKind::Memory => Err(err::DC_NOT_FOUND),
+            DcKind::Memory | DcKind::Meta { .. } => Err(err::DC_NOT_FOUND),
             _ if dc.tid != tid => Err(err::DC_NOT_FOUND),
             DcKind::Window(w) if w.own => {
                 self.drop_owned_rgn(hdc);
@@ -1046,8 +1071,8 @@ impl Gdi {
                 return Ok((n as u32, src[..n].to_vec()));
             }
             Object::Palette(e) => (e.len() as u16).to_le_bytes().to_vec(),
-            Object::ColorSpace => return Err(err::INSUFFICIENT_BUFFER),
-            Object::Region(_) | Object::Dc(_) => return Err(err::INVALID_HANDLE),
+            Object::ColorSpace(_) => return Err(err::INSUFFICIENT_BUFFER),
+            Object::Region(_) | Object::Dc(_) | Object::Meta { .. } => return Err(err::INVALID_HANDLE),
             Object::Bitmap(b) => return Ok(bitmap_object(b, cb)),
         };
         if cb == 0 {
@@ -1062,7 +1087,12 @@ impl Gdi {
     /// GetDeviceCaps, the same for memory, window and screen DCs (run r1:
     /// caps-mem equals caps-screen).
     pub fn caps(&self, hdc: Handle, index: i32, d: Display) -> Result<i32, Failed> {
-        self.dc(hdc).ok_or(err::INVALID_HANDLE)?;
+        let dc = self.dc(hdc).ok_or(err::INVALID_HANDLE)?;
+        // A Windows metafile's DC answers TECHNOLOGY alone (Learn,
+        // CreateMetaFile); that the others are 0 is inferred.
+        if dc.kind == (DcKind::Meta { wmf: true }) {
+            return Ok(if index == 2 { meta::DT_METAFILE } else { 0 });
+        }
         // HORZSIZE/VERTSIZE: millimetres at 96 dpi, rounded (1024 x 768 is
         // 271 x 203).
         let mm = |px: i32| (px * 254 + 480) / 960;
@@ -1238,6 +1268,10 @@ impl Gdi {
         };
         match &dc.kind {
             DcKind::Screen => Err(err::NOT_SUPPORTED),
+            DcKind::Meta { .. } => {
+                self.cover(hdc, area);
+                Ok(())
+            }
             DcKind::Memory => {
                 let b = self.bitmap(dc.bitmap).ok_or(err::INVALID_HANDLE)?;
                 let clip = within(b.layout.bounds())?;
@@ -1395,7 +1429,7 @@ impl Gdi {
     ) -> Result<Gathered, Fault> {
         let dc = self.dc(hdc).ok_or(Fault)?;
         match &dc.kind {
-            DcKind::Screen => Err(Fault),
+            DcKind::Screen | DcKind::Meta { .. } => Err(Fault),
             DcKind::Memory => {
                 let b = self.bitmap(dc.bitmap).ok_or(Fault)?;
                 self.gather_bitmap(b, mem, plan, dst, area)
@@ -1892,6 +1926,7 @@ pub mod areas;
 pub mod bits;
 pub mod dc;
 pub mod ext;
+pub mod meta;
 pub mod path;
 pub mod shapes;
 pub mod text;

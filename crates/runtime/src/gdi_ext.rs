@@ -9,11 +9,12 @@
 use crate::text::{FR_NOT_ENUM, MAX_FONT_FILE};
 use crate::{Runtime, dispatch::lock, vm::Host};
 use gdi::objects::err;
+use gdi::objects::meta::{COLOR_SPACE_SIZE, ColorSpaceBytes};
 use gdi::rect::Rect;
 use gdi::xform::Matrix;
 use guest_mem::{GuestMemoryExt, GuestPtr, Plain};
 use nt_types::abi::{self, Abc, AbcFloat, ColorAdjustment, GlyphSetHead, KerningPair, RgnDataHeader, XForm};
-use nt_types::window::{gdi_dc, gdi_ext as sel};
+use nt_types::window::{PatternHead, gdi_dc, gdi_ext as sel};
 
 type R = std::result::Result<u64, u32>;
 type Res<T> = std::result::Result<T, u32>;
@@ -325,7 +326,71 @@ impl<H: Host> Runtime<H> {
                 let mask = (i(a[9]), i(a[10]));
                 lock(&self.gdi).plg_blt(mem, &f, h, [p[0], p[1], p[2]], a[3], src, a[8], mask).map(|()| 1)
             }
+            sel::META_DC..=sel::DELETE_COLOR_SPACE => self.meta_op(a),
             _ => Err(err::INVALID_PARAMETER),
+        }
+    }
+
+    /// Metafiles' DCs and handles, pattern brushes' pixels and colour spaces
+    /// (P11, D1312).
+    fn meta_op(&self, a: [u64; 12]) -> R {
+        use sel::meta_file as f;
+        let h = a[1];
+        match a[0] {
+            sel::META_DC => lock(&self.gdi).create_meta_dc(a[1] != 0, self.tid()),
+            sel::META_FILE => {
+                let enh = a[2] != 0;
+                let mut g = lock(&self.gdi);
+                match a[1] {
+                    f::CREATE => g.create_metafile(enh, a[3]),
+                    f::GET => g.metafile(a[3], enh),
+                    f::DELETE => g.delete_metafile(a[3], enh),
+                    _ => Err(err::INVALID_PARAMETER),
+                }
+            }
+            sel::META_COVER => {
+                let pts = self.read_points(a[2], a[3])?;
+                let mut g = lock(&self.gdi);
+                g.cover_points(h, &pts)?;
+                if a[4] == 0 {
+                    return Ok(1);
+                }
+                let r = g.covered(h)?;
+                drop(g);
+                self.ext_write(a[4], &r.to_bytes())?;
+                Ok(if r.is_empty() { 2 } else { 1 })
+            }
+            sel::BRUSH_PATTERN => {
+                let p = lock(&self.gdi).brush_pattern(h)?;
+                let size = PatternHead::SIZE + 4 * p.cells.len();
+                if a[3] >= size as u64 {
+                    let head = PatternHead {
+                        width: p.width,
+                        height: p.height,
+                        mono: u32::from(p.mono),
+                        indices: u32::from(p.indices),
+                    };
+                    let mut b = vec![0u8; PatternHead::SIZE];
+                    head.write_to(&mut b);
+                    b.extend(p.cells.iter().flat_map(|c| c.to_le_bytes()));
+                    self.ext_write(a[2], &b)?;
+                }
+                Ok(size as u64)
+            }
+            sel::COLOR_SPACE => {
+                let b = self.ext_vec(h, COLOR_SPACE_SIZE as u64)?;
+                let b: &ColorSpaceBytes = b.as_slice().try_into().map_err(|_| err::INVALID_PARAMETER)?;
+                lock(&self.gdi).create_color_space(b)
+            }
+            sel::SELECT_COLOR_SPACE => lock(&self.gdi).select_color_space(h, a[2]),
+            sel::COLOR_SPACE_DATA => {
+                let b = *lock(&self.gdi).color_space(h)?;
+                if a[2] == 0 || a[3] < COLOR_SPACE_SIZE as u64 {
+                    return Err(err::INVALID_PARAMETER);
+                }
+                self.ext_write(a[2], &b).map(|()| 1)
+            }
+            _ => lock(&self.gdi).delete_color_space(h).map(|()| 1),
         }
     }
 

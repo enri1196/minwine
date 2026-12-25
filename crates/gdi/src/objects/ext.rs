@@ -21,6 +21,9 @@ pub mod dcb {
 pub const AD_COUNTERCLOCKWISE: u32 = 1;
 pub const AD_CLOCKWISE: u32 = 2;
 
+pub const ICM_OFF: u32 = 1;
+pub const ICM_ON: u32 = 2;
+
 /// COLORADJUSTMENT as a new DC has it: no change (Learn: a gamma of 10000
 /// is none, 0 and 10000 are the reference black and white).
 const NO_ADJUSTMENT: ColorAdjustment = ColorAdjustment {
@@ -40,9 +43,6 @@ const NO_ADJUSTMENT: ColorAdjustment = ColorAdjustment {
 
 /// What P10's functions keep in a DC.
 ///
-/// A recording DC (metafiles, P11) has its place beside `path`: every line,
-/// curve and shape function asks [`Gdi::to_path`] first, which hands its
-/// figures to an open path instead of the surface.
 #[derive(Clone, Debug)]
 pub struct Extra {
     pub arc_direction: u32,
@@ -61,6 +61,16 @@ pub struct Extra {
     /// SetMetaRgn's region, which bounds the clip region.
     pub meta: Option<Region>,
     pub path: PathState,
+    /// The arc direction on the device that playing a metafile asks for,
+    /// whatever the graphics mode and the mapping (P11).
+    pub played_direction: Option<u32>,
+    /// What drawing on a metafile's DC covered since it was last asked
+    /// ([`Gdi::covered`]), in device units (P11).
+    pub cover: Rect,
+    /// SetColorSpace's colour space (`None`: the stock one) and SetICMMode's
+    /// mode, ICM_OFF or ICM_ON (P11).
+    pub color_space: Option<Handle>,
+    pub icm_mode: u32,
 }
 
 impl Default for Extra {
@@ -76,6 +86,10 @@ impl Default for Extra {
             bounds: Rect::default(),
             meta: None,
             path: PathState::None,
+            played_direction: None,
+            cover: Rect::default(),
+            color_space: None,
+            icm_mode: ICM_OFF,
         }
     }
 }
@@ -333,6 +347,8 @@ impl Gdi {
         let ok = set.is_none_or(|v| match which {
             sel::VALUE_ARC_DIRECTION => (AD_COUNTERCLOCKWISE..=AD_CLOCKWISE).contains(&v),
             sel::VALUE_MITER => f32::from_bits(v) >= 1.0,
+            sel::VALUE_ICM_MODE => (ICM_OFF..=ICM_ON).contains(&v),
+            sel::VALUE_PLAYED_DIRECTION => v <= AD_CLOCKWISE,
             _ => true,
         });
         if !ok {
@@ -343,6 +359,8 @@ impl Gdi {
             sel::VALUE_MITER => more.miter.to_bits(),
             sel::VALUE_CHAR_EXTRA => more.char_extra as u32,
             sel::VALUE_MAPPER => more.mapper,
+            sel::VALUE_ICM_MODE => more.icm_mode,
+            sel::VALUE_PLAYED_DIRECTION => more.played_direction.unwrap_or(0),
             _ => return Err(err::INVALID_PARAMETER),
         };
         if let Some(v) = set {
@@ -350,6 +368,8 @@ impl Gdi {
                 sel::VALUE_ARC_DIRECTION => more.arc_direction = v,
                 sel::VALUE_MITER => more.miter = f32::from_bits(v),
                 sel::VALUE_CHAR_EXTRA => more.char_extra = v as i32,
+                sel::VALUE_ICM_MODE => more.icm_mode = v,
+                sel::VALUE_PLAYED_DIRECTION => more.played_direction = (v != 0).then_some(v),
                 _ => more.mapper = v,
             }
         }

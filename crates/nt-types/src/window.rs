@@ -773,6 +773,22 @@ crate::abi_struct! {
     }
 }
 
+crate::abi_struct! {
+    #[layout(size = 16, no_padding, plain)]
+    /// What [`gdi_ext::BRUSH_PATTERN`] writes before the pixels (P11, D1312):
+    /// `mono` 1 for pixels of 0 and 1 (the DC's text and background
+    /// colours), `indices` 1 for palette indices; RGB values otherwise.
+    /// Written by runtime `gdi_ext.rs`; read by gdi32 `record.rs`.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct PatternHead {
+        pub width: u32 = 0,
+        pub height: u32 = 4,
+        pub mono: u32 = 8,
+        pub indices: u32 = 12,
+    }
+}
+
 /// [`GAMEPAD`] selectors (M9 Task 29, D453, D454). `index` is the XInput
 /// user index (a DWORD), pointers are the caller's. The value is the
 /// DWORD the XInput function returns, with [`gamepad::LAST_ERROR_ZERO`]
