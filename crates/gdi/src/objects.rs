@@ -47,6 +47,7 @@ pub mod err {
     pub const INVALID_PARAMETER: u32 = 87;
     pub const INSUFFICIENT_BUFFER: u32 = 122;
     pub const NOACCESS: u32 = 998;
+    pub const CAN_NOT_COMPLETE: u32 = 1003;
     pub const DC_NOT_FOUND: u32 = 1425;
 }
 
@@ -110,6 +111,8 @@ pub struct Bitmap {
     /// DeleteObject while selected: it goes when deselected (run r1,
     /// delete-selected-bitmap 1 then the object still answers).
     pub doomed: bool,
+    /// SetBitmapDimensionEx's size, in 0.1 mm (P10).
+    pub dimension: (i32, i32),
 }
 
 /// A window DC's target.
@@ -252,6 +255,8 @@ pub struct Dc {
     pub brush_org: (i32, i32),
     pub map: Mapping,
     pub cur: (i32, i32),
+    /// What P10's functions keep (D1310).
+    pub more: ext::Extra,
     /// SaveDC's saved states, the oldest first.
     pub saved: Vec<Dc>,
 }
@@ -419,6 +424,7 @@ impl Gdi {
             section: None,
             selected: None,
             doomed: false,
+            dimension: (0, 0),
         };
         g.stock[21] = g.add_stock(Object::Bitmap(Box::new(mono)));
         g
@@ -582,6 +588,7 @@ impl Gdi {
             brush_org: (0, 0),
             map: Mapping::default(),
             cur: (0, 0),
+            more: ext::Extra::default(),
             saved: Vec::new(),
         }
     }
@@ -744,6 +751,7 @@ impl Gdi {
             section: None,
             selected: None,
             doomed: false,
+            dimension: (0, 0),
         })))
     }
 
@@ -784,6 +792,7 @@ impl Gdi {
             section: Some(section),
             selected: None,
             doomed: false,
+            dimension: (0, 0),
         })))
     }
 
@@ -1104,7 +1113,7 @@ impl Gdi {
         if let DcKind::Window(WindowDc { place_vis: Some(v), .. }) = &dc.kind {
             r = r.intersect(v);
         }
-        if let Some(c) = &dc.clip {
+        for c in [&dc.clip, &dc.more.meta].into_iter().flatten() {
             r = r.intersect(c);
         }
         r
@@ -1128,7 +1137,7 @@ impl Gdi {
                 r = r.intersect(&v.bounds());
             }
         }
-        if let Some(c) = &dc.clip {
+        for c in [&dc.clip, &dc.more.meta].into_iter().flatten() {
             r = r.intersect(&c.bounds());
         }
         r
@@ -1168,7 +1177,7 @@ impl Gdi {
                 let cells = (0..64).map(|i| if on(i % 8, i / 8) { Some(fg) } else { bg }).collect();
                 Brush::Pattern(Arc::new(blit::Pattern { width: 8, height: 8, cells }), dc.brush_org)
             }
-            3 => match &b.pattern {
+            3 | bits::BS_DIBPATTERN => match &b.pattern {
                 Some(p) => {
                     let (fg, bg) = (self.rgb_in(dc, dc.text_color), self.rgb_in(dc, dc.bk_color));
                     let cells =
@@ -1211,6 +1220,7 @@ impl Gdi {
         src: Option<SourceFn>,
         shape: Option<&Region>,
     ) -> Result<(), Failed> {
+        self.drawn(hdc, area);
         let dc = self.live_dc(hdc).ok_or(err::INVALID_HANDLE)?.clone();
         let brush = brush.unwrap_or_else(|| self.realize_brush(&dc, &dc.brush_value));
         let within = |c: Region| match shape {
@@ -1845,9 +1855,14 @@ fn bitmap_object(b: &Bitmap, cb: u32) -> (u32, Vec<u8>) {
 }
 
 pub mod areas;
+pub mod bits;
 pub mod dc;
+pub mod ext;
+pub mod path;
 pub mod shapes;
 pub mod text;
 
+#[cfg(test)]
+mod p10_tests;
 #[cfg(test)]
 mod tests;

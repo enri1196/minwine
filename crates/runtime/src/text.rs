@@ -166,6 +166,14 @@ impl<H: Host> Runtime<H> {
         if options & ETO_GLYPH_INDEX != 0 {
             return Err(NOT_SUPPORTED);
         }
+        if lock(&self.gdi).in_path(hdc) {
+            self.restriction(
+                "gdi-text-path",
+                "absent",
+                "text drawn between BeginPath and EndPath: its outlines are not recorded and the call fails",
+            );
+            return Err(NOT_SUPPORTED);
+        }
         // The point and the rectangle are logical (D438).
         let (x, y) = lock(&self.gdi).to_device(hdc, x, y)?;
         let rect = match rect {

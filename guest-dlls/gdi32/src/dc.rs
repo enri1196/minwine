@@ -10,10 +10,10 @@ use nt_types::abi::{BitmapCoreHeader, BitmapInfoHeader, LogBrush, LogPen, Rect};
 use nt_types::window::{self as op, gdi_dc as d};
 use nt_types::{Ptr, SPtr};
 
-const CLR_INVALID: u32 = 0xFFFF_FFFF;
-const GDI_ERROR: u32 = 0xFFFF_FFFF;
+pub(crate) const CLR_INVALID: u32 = 0xFFFF_FFFF;
+pub(crate) const GDI_ERROR: u32 = 0xFFFF_FFFF;
 
-fn dc(selector: u64, args: &[u64]) -> u64 {
+pub(crate) fn dc(selector: u64, args: &[u64]) -> u64 {
     let mut a = [0u64; 12];
     a[0] = selector;
     a[1..=args.len()].copy_from_slice(args);
@@ -21,12 +21,12 @@ fn dc(selector: u64, args: &[u64]) -> u64 {
 }
 
 /// A selector whose value carries [`d::OK`]: `None` on failure.
-fn dc_ok(selector: u64, args: &[u64]) -> Option<u32> {
+pub(crate) fn dc_ok(selector: u64, args: &[u64]) -> Option<u32> {
     let v = dc(selector, args);
     (v & d::OK != 0).then_some(v as u32)
 }
 
-fn state(hdc: u64, which: u64, set: Option<u32>) -> Option<u32> {
+pub(crate) fn state(hdc: u64, which: u64, set: Option<u32>) -> Option<u32> {
     dc_ok(d::STATE, &[hdc, which, u64::from(set.is_some()), u64::from(set.unwrap_or(0))])
 }
 
@@ -34,7 +34,7 @@ fn point(hdc: u64, which: u64, x: i32, y: i32, out: u64) -> u32 {
     dc(d::POINT, &[hdc, which, s(x), s(y), out]) as u32
 }
 
-fn rect(at: u64) -> [i32; 4] {
+pub(crate) fn rect(at: u64) -> [i32; 4] {
     let r = GuestPtr::<Rect>::new(at).read();
     [r.left, r.top, r.right, r.bottom]
 }
@@ -303,14 +303,16 @@ pub extern "system" fn CreatePatternBrush(bitmap: SPtr) -> u64 {
 }
 
 /// `HBRUSH CreateBrushIndirect(const LOGBRUSH *plbrush)`: a solid, hatched,
-/// pattern or null brush; the DIB pattern styles are not there (NULL, as for
-/// a style that does not exist).
+/// pattern, DIB pattern or null brush (D1310); another style is NULL. The low
+/// word of a DIB pattern's colour is its DIB_*_COLORS (Learn).
 #[unsafe(no_mangle)]
 pub extern "system" fn CreateBrushIndirect(brush: Ptr) -> u64 {
     const BS_SOLID: u32 = 0;
     const BS_NULL: u32 = 1;
     const BS_HATCHED: u32 = 2;
     const BS_PATTERN: u32 = 3;
+    const BS_DIBPATTERN: u32 = 5;
+    const BS_DIBPATTERNPT: u32 = 6;
     const NULL_BRUSH: i32 = 5;
     let lb = GuestPtr::<LogBrush>::new(nt_types::wide(brush)).read();
     match lb.style {
@@ -318,6 +320,8 @@ pub extern "system" fn CreateBrushIndirect(brush: Ptr) -> u64 {
         BS_NULL => crate::GetStockObject(NULL_BRUSH),
         BS_HATCHED => CreateHatchBrush(lb.hatch as i32, lb.color),
         BS_PATTERN => CreatePatternBrush(lb.hatch as SPtr),
+        BS_DIBPATTERN => crate::ext::CreateDIBPatternBrush(lb.hatch as SPtr, lb.color & 0xFFFF),
+        BS_DIBPATTERNPT => crate::ext::CreateDIBPatternBrushPt(lb.hatch, lb.color & 0xFFFF),
         _ => 0,
     }
 }

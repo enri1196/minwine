@@ -1,0 +1,8 @@
+# M11, D1310 (tests/guest-progs/m11_b_p10_objects.c): getters, GetNearestColor, bounding rectangles, palettes,
+# bitmap bits and dimensions, DIB pattern brushes and PlgBlt, what Learn
+# documents and Wine 11.22 answers alike. DCB_* states and the style of a
+# DIB pattern brush are Wine's answers.
+exe = m11_b_p10_objects.exe
+since = M11
+profiles = no-display
+timeout-seconds = 60

@@ -14,6 +14,7 @@
 #[cfg(not(target_arch = "x86"))]
 mod d3dkmt;
 mod dc;
+mod ext;
 mod font;
 mod imports;
 mod pixel_format;

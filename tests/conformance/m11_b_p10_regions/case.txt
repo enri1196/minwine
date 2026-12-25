@@ -1,0 +1,8 @@
+# M11, D1310 (tests/guest-progs/m11_b_p10_regions.c): region objects and a DC's clip, meta and system
+# regions, what Learn documents and Wine 11.22 answers alike: polygons,
+# ellipses, RGNDATA and transforms, SetMetaRgn and GetRandomRgn. Wine's
+# answers are the only evidence for which pixels a polygon region holds.
+exe = m11_b_p10_regions.exe
+since = M11
+profiles = no-display
+timeout-seconds = 60

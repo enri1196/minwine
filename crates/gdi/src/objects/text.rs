@@ -116,7 +116,7 @@ impl Gdi {
                         f(&mut Surface { layout, pixel: &pixel, bits: &mut g }, &clip, (0, 0))
                     }
                 };
-                result.map(|_| ()).map_err(|_| err::INVALID_PARAMETER)
+                result.map(|changed| self.drawn(hdc, changed)).map_err(|_| err::INVALID_PARAMETER)
             }
             DcKind::Window(w) => {
                 let (ox, oy) = w.origin;
@@ -131,7 +131,10 @@ impl Gdi {
                 match res {
                     None => Err(err::INVALID_HANDLE),
                     Some(Err(_)) => Err(err::INVALID_PARAMETER),
-                    Some(Ok(_)) => Ok(()),
+                    Some(Ok(changed)) => {
+                        self.drawn(hdc, changed.offset(-ox, -oy));
+                        Ok(())
+                    }
                 }
             }
         }

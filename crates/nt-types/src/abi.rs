@@ -235,10 +235,7 @@ pub use gdi::{
     Mat2, NewTextMetricA, NewTextMetricExA, NewTextMetricExW, NewTextMetricW, OutlineTextMetricW, PaletteEntry, Panose,
     PointFx, TextMetricA, TextMetricW, TriVertex, TtPolyCurveHead, TtPolygonHeader, XForm,
 };
-pub use gdi_ext::{
-    AbcFloat, CharsetInfo, ColorAdjustment, GcpResults, GlyphSetHead, KerningPair, OutlineTextMetricA, PolyText,
-    RasterizerStatus, RgnDataHeader,
-};
+pub use gdi_ext::{AbcFloat, ColorAdjustment, GlyphSetHead, KerningPair, PolyText, RasterizerStatus, RgnDataHeader};
 // Not yet ported to i686 (D1127): visible inside nt-types only.
 #[cfg(target_pointer_width = "32")]
 pub(crate) use gdi::{

@@ -1,0 +1,299 @@
+//! The rest of gdi32's DC functions behind the window bridge (P10, D1310):
+//! regions and clipping, paths and curves, a DC's further values, palettes,
+//! bitmap bits and dimensions, DIB pattern brushes and parallelogram blits.
+//! The logic is the `gdi` crate's; this reads and writes the guest's
+//! structures.
+
+use crate::{Runtime, dispatch::lock, vm::Host};
+use gdi::objects::err;
+use gdi::rect::Rect;
+use gdi::xform::Matrix;
+use guest_mem::{GuestMemoryExt, GuestPtr, Plain};
+use nt_types::abi::{self, ColorAdjustment, Point, RgnDataHeader, XForm};
+use nt_types::window::{gdi_dc, gdi_ext as sel};
+
+type R = std::result::Result<u64, u32>;
+type Res<T> = std::result::Result<T, u32>;
+
+const OK: u64 = gdi_dc::OK;
+/// The most polygons, points or rectangles taken at once.
+const MAX_ITEMS: u64 = 1 << 20;
+/// The most bytes SetBitmapBits takes at once.
+const MAX_BITS: u32 = 1 << 30;
+
+fn i(v: u64) -> i32 {
+    v as i32
+}
+
+impl<H: Host> Runtime<H> {
+    fn ext_vec(&self, at: u64, size: u64) -> Res<Vec<u8>> {
+        if size == 0 {
+            return Ok(Vec::new());
+        }
+        self.mem.read_vec(at, size as usize).map_err(|_| err::NOACCESS)
+    }
+
+    fn ext_write(&self, at: u64, b: &[u8]) -> Res<()> {
+        if b.is_empty() {
+            return Ok(());
+        }
+        self.mem.write(at, b).map_err(|_| err::NOACCESS)
+    }
+
+    /// The polygons of `n` counts at `counts`, their points one after
+    /// another at `points`. A count below `least` is
+    /// ERROR_INVALID_PARAMETER.
+    fn read_polygons(&self, points: u64, counts: u64, n: u64, least: i32) -> Res<Vec<Vec<(i32, i32)>>> {
+        let n = u64::from(n as u32);
+        if n == 0 || n > MAX_ITEMS {
+            return Err(err::INVALID_PARAMETER);
+        }
+        let b = self.ext_vec(counts, 4 * n)?;
+        let mut counts = Vec::with_capacity(n as usize);
+        let mut total = 0u64;
+        for c in b.as_chunks::<4>().0 {
+            let c = i32::from_le_bytes(*c);
+            if c < least {
+                return Err(err::INVALID_PARAMETER);
+            }
+            total += c as u64;
+            counts.push(c as usize);
+        }
+        // `read_points` refuses more than it takes at once.
+        let pts = self.read_points(points, total)?;
+        let mut rest = &pts[..];
+        Ok(counts
+            .into_iter()
+            .map(|c| {
+                let (a, b) = rest.split_at(c);
+                rest = b;
+                a.to_vec()
+            })
+            .collect())
+    }
+
+    fn ext_xform(&self, at: u64) -> Res<Matrix> {
+        let x = self.mem.read_pod(GuestPtr::<XForm>::new(at)).map_err(|_| err::NOACCESS)?;
+        Ok(Matrix::from_floats([x.m11, x.m12, x.m21, x.m22, x.dx, x.dy]))
+    }
+
+    /// GetRegionData (Learn): without a buffer the size; a buffer too small
+    /// is 0; else the data is written and its size is the value.
+    fn region_data(&self, hrgn: u64, size: u32, at: u64) -> R {
+        let data = lock(&self.gdi).region_data(hrgn)?;
+        if at != 0 {
+            if (size as usize) < data.len() {
+                return Err(err::INVALID_PARAMETER);
+            }
+            self.ext_write(at, &data)?;
+        }
+        Ok(data.len() as u64)
+    }
+
+    /// ExtCreateRegion: an RGNDATA of rectangles within `size` bytes.
+    fn ext_region(&self, xform: u64, size: u32, at: u64) -> R {
+        let head = RgnDataHeader::SIZE;
+        if at == 0 || (size as usize) < head {
+            return Err(err::INVALID_PARAMETER);
+        }
+        let h = self.mem.read_pod(GuestPtr::<RgnDataHeader>::new(at)).map_err(|_| err::NOACCESS)?;
+        let bytes = u64::from(h.count) * abi::Rect::SIZE as u64;
+        if h.size as usize != head || h.kind != 1 || bytes > u64::from(size) - head as u64 {
+            return Err(err::INVALID_PARAMETER);
+        }
+        let b = self.ext_vec(at + head as u64, bytes)?;
+        let rects: Vec<Rect> = b.as_chunks::<16>().0.iter().map(Rect::from_bytes).collect();
+        let m = if xform == 0 { None } else { Some(self.ext_xform(xform)?) };
+        lock(&self.gdi).ext_create_region(m, &rects)
+    }
+
+    /// GetPath: the points and types; -1 with ERROR_INVALID_PARAMETER when
+    /// they are more than `count`.
+    fn get_path(&self, hdc: u64, points: u64, types: u64, count: i32) -> R {
+        let (pts, kinds) = lock(&self.gdi).path_points(hdc)?;
+        if count != 0 {
+            if count < 0 || (count as usize) < pts.len() {
+                return Err(err::INVALID_PARAMETER);
+            }
+            let mut b = vec![0u8; Point::SIZE * pts.len()];
+            for (c, &(x, y)) in b.as_chunks_mut::<{ Point::SIZE }>().0.iter_mut().zip(&pts) {
+                Point { x, y }.write_to(c);
+            }
+            self.ext_write(points, &b)?;
+            self.ext_write(types, &kinds)?;
+        }
+        Ok(OK | pts.len() as u64)
+    }
+
+    fn path_op(&self, hdc: u64, op: u64, mode: i32) -> R {
+        use sel::path as p;
+        let mem = &*self.mem;
+        let f = self.rt_frames();
+        let mut g = lock(&self.gdi);
+        let done = match op {
+            p::BEGIN => g.begin_path(hdc),
+            p::END => g.end_path(hdc),
+            p::ABORT => g.abort_path(hdc),
+            p::CLOSE_FIGURE => g.close_figure(hdc),
+            p::FLATTEN => g.flatten_path(hdc),
+            p::WIDEN => g.widen_path(hdc),
+            p::STROKE => g.draw_closed_path(hdc, mem, &f, true, false),
+            p::FILL => g.draw_closed_path(hdc, mem, &f, false, true),
+            p::STROKE_AND_FILL => g.draw_closed_path(hdc, mem, &f, true, true),
+            p::TO_REGION => return g.path_to_region(hdc),
+            p::SELECT_CLIP => g.select_clip_path(hdc, mode),
+            _ => Err(err::INVALID_PARAMETER),
+        };
+        done.map(|()| 1)
+    }
+
+    /// GetBoundsRect and SetBoundsRect.
+    fn bounds_op(&self, hdc: u64, set: bool, rect: u64, flags: u32) -> R {
+        if set {
+            let r = match rect {
+                0 => None,
+                at => Some(Rect::from(self.mem.read_pod(GuestPtr::<abi::Rect>::new(at)).map_err(|_| err::NOACCESS)?)),
+            };
+            return lock(&self.gdi).set_bounds(hdc, r, flags).map(u64::from);
+        }
+        let (r, state) = lock(&self.gdi).get_bounds(hdc, flags)?;
+        self.ext_write(rect, &r.to_bytes())?;
+        Ok(u64::from(state))
+    }
+
+    /// SetColorAdjustment keeps the values; stretching in HALFTONE does not
+    /// apply them, which a restriction line says.
+    fn color_adjust_op(&self, hdc: u64, at: u64, set: bool) -> R {
+        if !set {
+            let a = lock(&self.gdi).color_adjustment(hdc, None)?;
+            self.mem.write_pod(GuestPtr::new(at), &a).map_err(|_| err::NOACCESS)?;
+            return Ok(1);
+        }
+        let a = self.mem.read_pod(GuestPtr::<ColorAdjustment>::new(at)).map_err(|_| err::NOACCESS)?;
+        let mut g = lock(&self.gdi);
+        let old = g.color_adjustment(hdc, None)?;
+        g.color_adjustment(hdc, Some(a))?;
+        drop(g);
+        if a != old {
+            self.restriction(
+                "gdi-color-adjustment",
+                "absent",
+                "SetColorAdjustment asked; the values are kept and reported but HALFTONE stretching does not apply them",
+            );
+        }
+        Ok(1)
+    }
+
+    /// The selectors from `LP_TO_DP` on.
+    pub(crate) fn gdi_ext_op(&self, a: [u64; 12]) -> R {
+        let mem = &*self.mem;
+        let h = a[1];
+        let rect = |k: usize| Rect::new(i(a[k]), i(a[k + 1]), i(a[k + 2]), i(a[k + 3]));
+        match a[0] {
+            sel::POLY_RGN => {
+                let polys = self.read_polygons(a[1], a[2], a[3], 0)?;
+                lock(&self.gdi).create_poly_rgn(&polys, i(a[4]))
+            }
+            sel::SET_RECT_RGN => lock(&self.gdi).set_rect_rgn(h, rect(2)).map(|()| 1),
+            sel::OFFSET_RGN => lock(&self.gdi).offset_rgn(h, i(a[2]), i(a[3])).map(|k| k as u64),
+            sel::EQUAL_RGN => {
+                let g = lock(&self.gdi);
+                match (g.region(a[1]), g.region(a[2])) {
+                    (Some(x), Some(y)) => Ok(u64::from(x.rects() == y.rects())),
+                    _ => Err(err::INVALID_HANDLE),
+                }
+            }
+            sel::RECT_IN_RGN => {
+                let g = lock(&self.gdi);
+                let r = g.region(h).ok_or(err::INVALID_HANDLE)?;
+                let want = rect(2).normalized();
+                Ok(u64::from(r.rects().iter().any(|p| !p.intersect(&want).is_empty())))
+            }
+            sel::RGN_DATA => self.region_data(h, a[2] as u32, a[3]),
+            sel::EXT_RGN => self.ext_region(a[1], a[2] as u32, a[3]),
+            sel::OFFSET_CLIP => lock(&self.gdi).offset_clip(h, i(a[2]), i(a[3])).map(|k| k as u64),
+            sel::RANDOM_RGN => {
+                /// GetRandomRgn's SYSRGN.
+                const SYSRGN: i32 = 4;
+                if i(a[3]) == SYSRGN {
+                    let (origin, f, screen) = (self.dc_origin(h)?, self.rt_frames(), self.screen_rect());
+                    return lock(&self.gdi).system_region(h, a[2], origin, &f, screen).map(|()| OK | 1);
+                }
+                lock(&self.gdi).random_region(h, a[2], i(a[3])).map(|some| OK | u64::from(some))
+            }
+            sel::SET_META => lock(&self.gdi).set_meta(h).map(|k| k as u64),
+            sel::NEAREST_COLOR => lock(&self.gdi).nearest_color(h, a[2] as u32).map(|v| OK | u64::from(v)),
+            sel::BOUNDS => self.bounds_op(h, a[2] != 0, a[3], a[4] as u32),
+            sel::COLOR_ADJUST => self.color_adjust_op(h, a[2], a[3] != 0),
+            sel::VALUE => {
+                let set = (a[3] != 0).then_some(a[4] as u32);
+                lock(&self.gdi).dc_value(h, a[2], set).map(|v| OK | u64::from(v))
+            }
+            sel::PATH => self.path_op(h, a[2], i(a[3])),
+            sel::GET_PATH => self.get_path(h, a[2], a[3], i(a[4])),
+            sel::BEZIER => {
+                let pts = self.read_points(a[2], u64::from(a[3] as u32))?;
+                let f = self.rt_frames();
+                lock(&self.gdi).poly_bezier(h, mem, &f, &pts, a[4] != 0).map(|()| 1)
+            }
+            sel::POLYLINE_TO => {
+                let pts = self.read_points(a[2], u64::from(a[3] as u32))?;
+                let f = self.rt_frames();
+                lock(&self.gdi).polyline_to(h, mem, &f, &pts).map(|()| 1)
+            }
+            sel::POLY_DRAW => {
+                let n = u64::from(a[4] as u32);
+                let pts = self.read_points(a[2], n)?;
+                let types = self.ext_vec(a[3], n)?;
+                let f = self.rt_frames();
+                lock(&self.gdi).poly_draw(h, mem, &f, &pts, &types).map(|()| 1)
+            }
+            sel::POLY_POLY => {
+                let polys = self.read_polygons(a[2], a[3], a[4], 2)?;
+                let f = self.rt_frames();
+                lock(&self.gdi).poly_poly(h, mem, &f, &polys, a[5] != 0).map(|()| 1)
+            }
+            sel::ARC_TO => {
+                let f = self.rt_frames();
+                let (from, to) = ((i(a[6]), i(a[7])), (i(a[8]), i(a[9])));
+                lock(&self.gdi).arc_to(h, mem, &f, rect(2), from, to).map(|()| 1)
+            }
+            sel::ANGLE_ARC => {
+                let f = self.rt_frames();
+                let (start, sweep) = (f32::from_bits(a[5] as u32), f32::from_bits(a[6] as u32));
+                lock(&self.gdi).angle_arc(h, mem, &f, (i(a[2]), i(a[3])), a[4] as u32, start, sweep).map(|()| 1)
+            }
+            sel::SET_PALETTE => {
+                let n = u64::from(a[3] as u32).min(u64::from(u16::MAX));
+                let b = self.ext_vec(a[4], 4 * n)?;
+                lock(&self.gdi).set_palette(h, a[2] as u32, b.as_chunks::<4>().0, a[5] != 0).map(u64::from)
+            }
+            sel::RESIZE_PALETTE => lock(&self.gdi).resize_palette(h, a[2] as u32).map(|()| 1),
+            sel::NEAREST_INDEX => lock(&self.gdi).nearest_index(h, a[2] as u32).map(|v| OK | u64::from(v)),
+            sel::SET_BITMAP_BITS => {
+                // Only what the bitmap holds is read.
+                let size = lock(&self.gdi).bitmap_bits(mem, h, None)?.0;
+                let b = self.ext_vec(a[3], u64::from((a[2] as u32).min(size).min(MAX_BITS)))?;
+                lock(&self.gdi).put_bitmap_bits(mem, h, &b).map(u64::from)
+            }
+            sel::BITMAP_DIMENSION => {
+                let set = (a[2] != 0).then_some((i(a[3]), i(a[4])));
+                let old = lock(&self.gdi).bitmap_dimension(h, set)?;
+                self.write_dc_point(a[5], old)?;
+                Ok(1)
+            }
+            sel::DIB_PATTERN => {
+                let bits = (a[2] != 0).then_some(a[2]);
+                lock(&self.gdi).create_dib_brush(mem, a[1], bits, a[3] as u32)
+            }
+            sel::PLG_BLT => {
+                let p = self.read_points(a[2], 3)?;
+                let f = self.rt_frames();
+                let src = (i(a[4]), i(a[5]), i(a[6]), i(a[7]));
+                let mask = (i(a[9]), i(a[10]));
+                lock(&self.gdi).plg_blt(mem, &f, h, [p[0], p[1], p[2]], a[3], src, a[8], mask).map(|()| 1)
+            }
+            _ => Err(err::INVALID_PARAMETER),
+        }
+    }
+}

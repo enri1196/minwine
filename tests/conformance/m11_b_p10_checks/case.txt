@@ -1,0 +1,9 @@
+# M11, D1310 (tests/guest-progs/m11_b_p10_checks.c): gdi32's rules by
+# Learn's pages where Wine 11.22 answers otherwise or reports no error.
+# Self-checking: it must exit 0 (D49). What the program marks inferred is
+# minwine's own answer, for a native run to settle.
+exe = m11_b_p10_checks.exe
+since = M11
+oracle = no
+profiles = no-display
+timeout-seconds = 60

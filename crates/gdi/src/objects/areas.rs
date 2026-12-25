@@ -213,7 +213,14 @@ impl Gdi {
         done
     }
 
-    fn bitmap_row(&self, mem: &dyn GuestMemory, b: &Bitmap, y: u32, x0: u32, x1: u32) -> Result<Vec<u32>, Failed> {
+    pub(super) fn bitmap_row(
+        &self,
+        mem: &dyn GuestMemory,
+        b: &Bitmap,
+        y: u32,
+        x0: u32,
+        x1: u32,
+    ) -> Result<Vec<u32>, Failed> {
         match &b.store {
             Store::Owned(v) => crate::format::read_row(v, &b.layout, b.pixel.bpp(), y, x0, x1),
             Store::Guest { base, len } => {

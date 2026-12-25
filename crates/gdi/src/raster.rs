@@ -311,6 +311,122 @@ pub fn stroke(points: &[(f64, f64)], closed: bool, s: &Stroke, limit: Rect, rows
     }
 }
 
+/// The outlines a wide pen makes of `points` (WidenPath): one for an open
+/// line, the two sides of a closed one.
+pub fn widen(points: &[(f64, f64)], closed: bool, s: &Stroke) -> Vec<Vec<(f64, f64)>> {
+    let mut pts: Vec<(f64, f64)> = Vec::with_capacity(points.len());
+    for &p in points {
+        if pts.last() != Some(&p) {
+            pts.push(p);
+        }
+    }
+    if closed && pts.len() > 1 && pts.first() == pts.last() {
+        pts.pop();
+    }
+    let h = s.width / 2.0;
+    if pts.len() < 2 {
+        let Some(&p) = pts.first() else { return Vec::new() };
+        let mut o = Vec::new();
+        match s.cap {
+            Cap::Round => {
+                turn(p, (h, 0.0), (-h, 0.0), &mut o);
+                turn(p, (-h, 0.0), (h, 0.0), &mut o);
+            }
+            Cap::Square => o.extend([(p.0 - h, p.1 - h), (p.0 + h, p.1 - h), (p.0 + h, p.1 + h), (p.0 - h, p.1 + h)]),
+            Cap::Flat => return Vec::new(),
+        }
+        return vec![o];
+    }
+    let mut back = pts.clone();
+    back.reverse();
+    if closed {
+        return vec![side(&pts, true, s), side(&back, true, s)];
+    }
+    let mut o = side(&pts, false, s);
+    end_cap(&pts, s, &mut o);
+    o.extend(side(&back, false, s));
+    end_cap(&back, s, &mut o);
+    vec![o]
+}
+
+fn unit(a: (f64, f64), b: (f64, f64)) -> (f64, f64) {
+    let len = (b.0 - a.0).hypot(b.1 - a.1);
+    ((b.0 - a.0) / len, (b.1 - a.1) / len)
+}
+
+/// The points of the arc around `c` from `c + a` clockwise (on the screen)
+/// to `c + b`, within a quarter of a unit of it.
+fn turn(c: (f64, f64), a: (f64, f64), b: (f64, f64), out: &mut Vec<(f64, f64)>) {
+    let r = a.0.hypot(a.1);
+    let from = a.1.atan2(a.0);
+    let sweep = (b.1.atan2(b.0) - from).rem_euclid(std::f64::consts::TAU);
+    let step = 2.0 * (1.0 - (0.25 / r).min(1.0)).acos();
+    let n = (sweep / step).ceil().max(1.0) as u32;
+    out.extend((0..=n).map(|k| {
+        let t = from + sweep * f64::from(k) / f64::from(n);
+        (c.0 + r * t.cos(), c.1 + r * t.sin())
+    }));
+}
+
+/// The left side of a line, half the pen's width away, with its joins.
+fn side(pts: &[(f64, f64)], closed: bool, s: &Stroke) -> Vec<(f64, f64)> {
+    let (n, h) = (pts.len(), s.width / 2.0);
+    let left = |u: (f64, f64)| (u.1 * h, -u.0 * h);
+    let add = |p: (f64, f64), d: (f64, f64)| (p.0 + d.0, p.1 + d.1);
+    let mut o = Vec::new();
+    for i in 0..n {
+        let p = pts[i];
+        let (before, after) = (pts[(i + n - 1) % n], pts[(i + 1) % n]);
+        if !closed && (i == 0 || i + 1 == n) {
+            o.push(add(p, left(if i == 0 { unit(p, after) } else { unit(before, p) })));
+            continue;
+        }
+        let (u1, u2) = (unit(before, p), unit(p, after));
+        let (d1, d2) = (left(u1), left(u2));
+        let (p1, p2) = (add(p, d1), add(p, d2));
+        let cross = u1.0 * u2.1 - u1.1 * u2.0;
+        let straight = cross.abs() < 1e-12;
+        if straight && u1.0 * u2.0 + u1.1 * u2.1 > 0.0 {
+            o.push(p1);
+            continue;
+        }
+        // Where the two sides meet: `t` along the first from `p1`.
+        let t = if straight { 0.0 } else { ((p2.0 - p1.0) * u2.1 - (p2.1 - p1.1) * u2.0) / cross };
+        let meet = (p1.0 + t * u1.0, p1.1 + t * u1.1);
+        let far = |a: (f64, f64), b: (f64, f64)| (a.0 - b.0).hypot(a.1 - b.1);
+        if !straight && cross < 0.0 {
+            // The inside of the bend.
+            if -t <= far(before, p) && -t <= far(after, p) {
+                o.push(meet);
+            } else {
+                o.extend([p1, p, p2]);
+            }
+            continue;
+        }
+        match s.join {
+            Join::Round => turn(p, d1, d2, &mut o),
+            Join::Miter if !straight && far(meet, p) <= s.miter * h => o.push(meet),
+            _ => o.extend([p1, p2]),
+        }
+    }
+    o
+}
+
+/// The cap after the last point of `pts`, from its left side to its right.
+fn end_cap(pts: &[(f64, f64)], s: &Stroke, o: &mut Vec<(f64, f64)>) {
+    let (h, n) = (s.width / 2.0, pts.len());
+    let (p, u) = (pts[n - 1], unit(pts[n - 2], pts[n - 1]));
+    let d = (u.1 * h, -u.0 * h);
+    match s.cap {
+        Cap::Round => turn(p, d, (-d.0, -d.1), o),
+        Cap::Square => {
+            let e = (p.0 + u.0 * h, p.1 + u.1 * h);
+            o.extend([(e.0 + d.0, e.1 + d.1), (e.0 - d.0, e.1 - d.1)]);
+        }
+        Cap::Flat => {}
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -18,7 +18,7 @@ const CLR_INVALID: u32 = 0xFFFF_FFFF;
 const GDI_ERROR: u32 = 0xFFFF_FFFF;
 
 /// `count` bytes of ANSI text as UTF-16 units: the buffer and how many.
-fn widen(text: u64, count: i32) -> Option<(HeapBlock, u64)> {
+pub(crate) fn widen(text: u64, count: i32) -> Option<(HeapBlock, u64)> {
     let n = count.max(0) as u64;
     let b = HeapBlock::new(2 * n.max(1))?;
     let mut written = 0u32;
