@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-24
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1256
 - **Superseded by:** —
 
 **Decision.** Every native call the 64-bit side serves is converted for 32-bit code, except the thread contexts of `NtGetContextThread` and `NtSetContextThread` (D1131) and the instrumentation callback of `NtSetInformationProcess`. A class that no caller is served is answered by the handler, with the status 64-bit code gets, and not by the thunk.

@@ -1,4 +1,4 @@
-# M11, D1222, self-checking (tests/guest-progs/m11_wow64_native_calls.c):
+# M11, D1222, D1256, self-checking (tests/guest-progs/m11_wow64_native_calls.c):
 # m11_native_calls built for x86. No goldens: it must exit 0 (D49).
 exe = m11_wow64_native_calls.exe
 since = M11

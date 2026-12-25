@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-24
 - **Milestone:** M11
-- **Amended by:** D1190
+- **Amended by:** D1190, D1256
 - **Superseded by:** —
 
 The project's own test programs, built for i686, say what 32-bit programs

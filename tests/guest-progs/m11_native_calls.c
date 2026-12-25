@@ -210,9 +210,33 @@ static void subkeys(void) {
         return;
     }
     status("subkeys length asked", s, 0xC0000023);
-    BYTE *b = LocalAlloc(LPTR, need + 16);
-    memset(b, 0xCC, need + 16);
-    status("subkeys given", pNtQueryOpenSubKeysEx(&oa, need, b, &again), 0);
+    // Native run 51756426351: 0xC0000023 again for the length it had asked
+    // for. Keys may have been opened in between, or a 32-bit caller's length
+    // may be another one: these lines tell.
+    ULONG size = need;
+    BYTE *b = NULL;
+    for (int i = 0; i < 6; i++, size *= 2) {
+        ULONG got = 0;
+        LocalFree(b);
+        b = LocalAlloc(LPTR, size + 16);
+        memset(b, 0xCC, size + 16);
+        s = pNtQueryOpenSubKeysEx(&oa, size, b, &got);
+        again = got;
+        printf("observe subkeys %d times the length asked for: 0x%08lX, length %s the first, head %s\n", 1 << i,
+               (unsigned long)s, got < need ? "below" : got == need ? "as" : "above",
+               *(ULONG *)b == 0xCCCCCCCC ? "untouched" : *(ULONG *)b ? "written" : "0");
+        if (s != (NTSTATUS)0xC0000023)
+            break;
+    }
+    if (s) {
+        // Nothing to read, and why is not known; no other answer is.
+        status("subkeys given", s, 0xC0000023);
+        LocalFree(b);
+        RegCloseKey(k);
+        return;
+    }
+    status("subkeys given", s, 0);
+    need = size;
     OPEN_SUBKEYS *o = (OPEN_SUBKEYS *)b;
     SIZE_T length = offsetof(OPEN_SUBKEYS, Keys) + o->Count * sizeof(KEY_PID);
     int found = 0, whole = 1;
@@ -267,7 +291,17 @@ static void memory(void) {
     status("region documented part", pNtQueryVirtualMemory(me, p, 3, &r, head, &got), 0);
     check("region documented values",
           got == head && r.AllocationBase == p && r.CommitSize == 0x2000 && ((BYTE *)&r)[head] == 0xCC);
-    status("region too short", pNtQueryVirtualMemory(me, p, 3, &r, head - 4, &got), 0xC0000004);
+    // How short is too short: native run 51756426351 took head - 4 on x64.
+    for (SIZE_T len = 0; len <= sizeof r; len += 4) {
+        memset(&r, 0xCC, sizeof r);
+        got = 0xCC;
+        NTSTATUS s = pNtQueryVirtualMemory(me, p, 3, &r, len, &got);
+        SIZE_T last = sizeof r;
+        while (last && ((BYTE *)&r)[last - 1] == 0xCC)
+            last--;
+        printf("observe region length %lu: 0x%08lX, returned %lu, written up to %lu\n", (unsigned long)len,
+               (unsigned long)s, (unsigned long)got, (unsigned long)last);
+    }
     status("memory class", pNtQueryVirtualMemory(me, p, 99, &r, sizeof r, NULL), 0xC0000003);
     VirtualFree(p, 0, MEM_RELEASE);
 

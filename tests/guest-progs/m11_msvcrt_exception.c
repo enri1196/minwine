@@ -6,8 +6,8 @@
 // `__pioinfo` with `__badioinfo`. m11_wow64_msvcrt_exception builds it for x86.
 //
 // Self-checking against how the compiler uses the class and how programs
-// declare the table (D1230). It finds the size of an `ioinfo` from its block,
-// as such programs do, and prints it.
+// declare the table (D1230). It finds the size of an `ioinfo` from where two
+// descriptors have their handles, and prints it and the fields ("observe").
 
 #define WIN32_LEAN_AND_MEAN
 #include <stddef.h>
@@ -161,6 +161,53 @@ static ioinfo *info(int fd) {
     return (ioinfo *)((char *)table[fd / 32] + (fd % 32) * stride);
 }
 
+// "<name>: <v>", in decimal.
+static void number(const char *name, unsigned v) {
+    char digits[11];
+    int at = 10;
+
+    digits[at] = 0;
+    do
+        digits[--at] = (char)('0' + v % 10);
+    while (v /= 10);
+    put(name);
+    put(": ");
+    put(digits + at);
+    put("\r\n");
+}
+
+// An entry's fields, no address or handle among them.
+static void show(const char *name, const ioinfo *e, intptr_t handle) {
+    put("observe ");
+    put(name);
+    put(e->osfhnd == handle ? ": its handle" : e->osfhnd == -1 ? ": handle -1" : e->osfhnd == -2 ? ": handle -2"
+                                           : e->osfhnd ? ": another handle" : ": handle 0");
+    number(", osfile", (BYTE)e->osfile);
+    number("  pipech", (BYTE)e->pipech);
+    number("  lockinitflag", *(const unsigned *)((const char *)(&e->osfhnd + 1) + 4));
+}
+
+// The size of an entry: the distance at which two descriptors in a row have
+// their handles in the first block. Native run 51756426351 showed that the
+// block's HeapSize does not tell it. 0 if there is none below 512.
+static size_t find_stride(const char *block, int fd, HANDLE one, HANDLE two) {
+    MEMORY_BASIC_INFORMATION m;
+    const char *end;
+
+    if (!block || !VirtualQuery(block, &m, sizeof m) || m.State != MEM_COMMIT)
+        return 0;
+    end = (const char *)m.BaseAddress + m.RegionSize;
+    for (size_t s = sizeof(ioinfo); s < 512; s += sizeof(int))
+        if (block + (fd + 1) * s + sizeof(ioinfo) <= end && *(HANDLE *)(block + fd * s) == one &&
+            *(HANDLE *)(block + (fd + 1) * s) == two)
+            return s;
+    // No table of such entries: does the handle stand anywhere?
+    for (const char *p = block; p + sizeof one <= end && p < block + 0x4000; p += sizeof(int))
+        if (*(HANDLE *)p == one || *(HANDLE *)p == two)
+            number(*(HANDLE *)p == one ? "observe first handle at" : "observe second handle at", (unsigned)(p - block));
+    return 0;
+}
+
 static void descriptors(void) {
     ioinfo **table = proc("__pioinfo"), *bad = proc("__badioinfo");
     GET(int *, _errno, (void));
@@ -168,34 +215,46 @@ static void descriptors(void) {
     GET(intptr_t, _get_osfhandle, (int));
     GET(int, _setmode, (int, int));
     GET(int, _close, (int));
-    HANDLE one = CreateEventW(NULL, FALSE, FALSE, NULL), two = CreateEventW(NULL, FALSE, FALSE, NULL);
-    char line[40];
-    int fd, last, next;
+    HANDLE one = CreateEventW(NULL, FALSE, FALSE, NULL), two = CreateEventW(NULL, FALSE, FALSE, NULL),
+           three = CreateEventW(NULL, FALSE, FALSE, NULL);
+    int fd, second, last, next;
 
-    stride = table[0] ? HeapSize(GetProcessHeap(), 0, table[0]) / 32 : 0;
-    lstrcpyA(line, "size of an ioinfo: 00\r\n");
-    line[19] += stride / 10 % 10;
-    line[20] += stride % 10;
-    put(line);
-    if (!stride || stride == (size_t)-1 / 32) {
-        check("a block of the table", FALSE);
-        return;
-    }
-    check("__badioinfo", bad->osfhnd == -1 && !bad->osfile && bad->pipech == 10);
+    show("__badioinfo", bad, -1);
     fd = _open_osfhandle((intptr_t)one, 0x8000);
-    check("a descriptor's entry", fd > 2 && info(fd)->osfhnd == (intptr_t)one && info(fd)->osfile == 1 &&
-                                      info(fd)->pipech == 10);
-    _setmode(fd, 0x4000);
-    check("its text mode", (info(fd)->osfile & 0xFF) == 0x81);
-    info(fd)->osfhnd = (intptr_t)two;
-    check("a handle a program stores", _get_osfhandle(fd) == (intptr_t)two);
-    check("closed", !_close(fd) && info(fd)->osfhnd == -1 && !(info(fd)->osfile & 1));
-    check("with its handle", !SetEvent(two) && SetEvent(one));
+    second = _open_osfhandle((intptr_t)two, 0x8000);
+    number("observe first descriptor", fd);
+    check("two descriptors in a row", fd > 2 && fd < 31 && second == fd + 1);
+    if (fd < 0 || second != fd + 1)
+        return;
+    number("observe HeapSize of a block", table[0] ? (unsigned)HeapSize(GetProcessHeap(), 0, table[0]) : 0);
+    stride = find_stride((const char *)table[0], fd, one, two);
+    number("size of an ioinfo", (unsigned)stride);
+    check("a block of the table", stride != 0);
+    check("__badioinfo", bad->osfhnd == -1 && !bad->osfile && bad->pipech == 10);
+    if (stride) {
+        show("open descriptor", info(fd), (intptr_t)one);
+        show("free descriptor", info(second + 1), -1);
+        check("a descriptor's entry", info(fd)->osfhnd == (intptr_t)one && info(fd)->osfile == 1 &&
+                                          info(fd)->pipech == 10);
+        _setmode(fd, 0x4000);
+        show("descriptor in text mode", info(fd), (intptr_t)one);
+        check("its text mode", (info(fd)->osfile & 0xFF) == 0x81);
+        info(fd)->osfhnd = (intptr_t)three;
+        check("a handle a program stores", _get_osfhandle(fd) == (intptr_t)three);
+        check("closed", !_close(fd) && info(fd)->osfhnd == -1 && !(info(fd)->osfile & 1));
+        show("closed descriptor", info(fd), -1);
+        check("with its handle", !SetEvent(three) && SetEvent(one));
+    } else {
+        one = three;
+    }
 
     for (last = -1; (next = _open_osfhandle((intptr_t)one, 0x8000)) >= 0; last = next)
         ;
+    number("observe last descriptor", last);
+    number("observe errno then", *_errno());
     check("2048 descriptors", last == 2047 && *_errno() == 24);
-    check("the last one's entry", last == 2047 && table[63] && info(last)->osfhnd == (intptr_t)one);
+    if (stride && last == 2047)
+        check("the last one's entry", table[63] && info(last)->osfhnd == (intptr_t)one);
 }
 
 static void run(void) {

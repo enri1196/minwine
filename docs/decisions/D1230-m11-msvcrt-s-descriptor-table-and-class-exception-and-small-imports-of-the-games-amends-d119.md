@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-25
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1256
 - **Superseded by:** —
 
 msvcrt.dll exports its descriptor table as `__pioinfo` and its class
