@@ -956,7 +956,7 @@ impl<B: Bytes, A: Alloc> File<B, A> {
         let old = chain[i];
         let new = self.append(None)?;
         if keep {
-            self.copy_sector(old, new)?;
+            self.copy_sector(old, new).inspect_err(|_| self.set_link(new, FREE))?;
         }
         self.set_link(new, chain.get(i + 1).copied().unwrap_or(END));
         if i > 0 {

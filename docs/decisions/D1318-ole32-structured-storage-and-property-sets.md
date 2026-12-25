@@ -68,6 +68,13 @@ settle it; the guest programs print the open ones on `observe` lines.
 - **`STGC_DANGEROUSLYCOMMITMERELYTODISKCACHE`** leaves the flushes out.
   `STGC_CONSOLIDATE` moves data down into free sectors in a second commit.
   `STGC_OVERWRITE` only allows what is not done.
+- **Two limits.** A version 4 file (`STGFMT_DOCFILE` with 4096-byte sectors)
+  that was once larger than 2 GB does not get smaller than 2 GB again, not by
+  `STGC_CONSOLIDATE` either: its table then has the range-lock sector, which
+  \[MS-CFB\] places just below 2 GB and which stays marked as used. And a
+  transacted opening that lets others write holds every sector the file uses
+  in memory, so the file's size is limited by the program's address space: a
+  32-bit program cannot open one of 2 GB that way.
 - **What a commit costs.** 1 KB changed in a 50 MB file, on an NVMe disk with
   btrfs: 1.2 ms at best, 3 to 12 ms in the median, where changing the file in
   place took 0.6 to 0.9 ms: two flushes instead of one, and 23 writes instead

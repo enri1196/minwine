@@ -388,52 +388,6 @@ macro_rules! pod {
 pod!(u8, u16, u32, u64, u128, i8, i16, i32, i64, i128, f32, f64);
 // Calendar dates and NLS versions (D1279).
 pod!(nt_types::abi::CalDateTime, nt_types::abi::NlsVersionInfoEx);
-// gdi32's ANSI and character placement functions (D1200).
-pod!(
-    nt_types::abi::CharsetInfo,
-    nt_types::abi::GcpResults,
-    nt_types::abi::OutlineTextMetricA,
-    nt_types::abi::OutlineTextMetricW,
-    nt_types::abi::TextMetricA,
-);
-// dbghelp's records and OpenFile's (D1202).
-pod!(nt_types::abi::ImagehlpModule64, nt_types::abi::ImagehlpSymbol64, nt_types::abi::OfStruct);
-// The shell folder's (D1204).
-pod!(nt_types::abi::IEnumIdListVtbl, nt_types::abi::IShellFolderVtbl, nt_types::abi::StrRetWstr);
-// Automation (D1320).
-pod!(
-    nt_types::abi::ConnectData,
-    nt_types::abi::Decimal,
-    nt_types::abi::DispParams,
-    nt_types::abi::ElemDesc,
-    nt_types::abi::ExcepInfo,
-    nt_types::abi::FontDesc,
-    nt_types::abi::FuncDesc,
-    nt_types::abi::IConnectionPointContainerVtbl,
-    nt_types::abi::IConnectionPointVtbl,
-    nt_types::abi::ICreateTypeInfo2Vtbl,
-    nt_types::abi::ICreateTypeLib2Vtbl,
-    nt_types::abi::IDispatchVtbl,
-    nt_types::abi::IErrorInfoVtbl,
-    nt_types::abi::IFontVtbl,
-    nt_types::abi::IPictureVtbl,
-    nt_types::abi::IPropertyNotifySinkVtbl,
-    nt_types::abi::IRecordInfoVtbl,
-    nt_types::abi::ITypeCompVtbl,
-    nt_types::abi::ITypeInfo2Vtbl,
-    nt_types::abi::ITypeLib2Vtbl,
-    nt_types::abi::InterfaceData,
-    nt_types::abi::MethodData,
-    nt_types::abi::NumParse,
-    nt_types::abi::Udate,
-    nt_types::abi::ParamData,
-    nt_types::abi::ParamDesc,
-    nt_types::abi::PictDesc,
-    nt_types::abi::TlibAttr,
-    nt_types::abi::TypeAttr,
-    nt_types::abi::TypeDesc,
-    nt_types::abi::VarDesc,
-);
 // Structured storage, monikers and OLE documents (D1318).
 pod!(
     nt_types::abi::BindOpts,
@@ -486,6 +440,52 @@ pod!(
     nt_types::abi::StatPropSetStg,
     nt_types::abi::StatPropStg,
     nt_types::abi::StgOptions,
+);
+// gdi32's ANSI and character placement functions (D1200).
+pod!(
+    nt_types::abi::CharsetInfo,
+    nt_types::abi::GcpResults,
+    nt_types::abi::OutlineTextMetricA,
+    nt_types::abi::OutlineTextMetricW,
+    nt_types::abi::TextMetricA,
+);
+// dbghelp's records and OpenFile's (D1202).
+pod!(nt_types::abi::ImagehlpModule64, nt_types::abi::ImagehlpSymbol64, nt_types::abi::OfStruct);
+// The shell folder's (D1204).
+pod!(nt_types::abi::IEnumIdListVtbl, nt_types::abi::IShellFolderVtbl, nt_types::abi::StrRetWstr);
+// Automation (D1320).
+pod!(
+    nt_types::abi::ConnectData,
+    nt_types::abi::Decimal,
+    nt_types::abi::DispParams,
+    nt_types::abi::ElemDesc,
+    nt_types::abi::ExcepInfo,
+    nt_types::abi::FontDesc,
+    nt_types::abi::FuncDesc,
+    nt_types::abi::IConnectionPointContainerVtbl,
+    nt_types::abi::IConnectionPointVtbl,
+    nt_types::abi::ICreateTypeInfo2Vtbl,
+    nt_types::abi::ICreateTypeLib2Vtbl,
+    nt_types::abi::IDispatchVtbl,
+    nt_types::abi::IErrorInfoVtbl,
+    nt_types::abi::IFontVtbl,
+    nt_types::abi::IPictureVtbl,
+    nt_types::abi::IPropertyNotifySinkVtbl,
+    nt_types::abi::IRecordInfoVtbl,
+    nt_types::abi::ITypeCompVtbl,
+    nt_types::abi::ITypeInfo2Vtbl,
+    nt_types::abi::ITypeLib2Vtbl,
+    nt_types::abi::InterfaceData,
+    nt_types::abi::MethodData,
+    nt_types::abi::NumParse,
+    nt_types::abi::Udate,
+    nt_types::abi::ParamData,
+    nt_types::abi::ParamDesc,
+    nt_types::abi::PictDesc,
+    nt_types::abi::TlibAttr,
+    nt_types::abi::TypeAttr,
+    nt_types::abi::TypeDesc,
+    nt_types::abi::VarDesc,
 );
 // RichEdit (D1144).
 pod!(

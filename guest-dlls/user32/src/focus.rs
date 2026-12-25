@@ -444,7 +444,7 @@ fn each(list: &(HeapBlock, GuestSlice<u64>), proc: u64, lparam: u64, mut also: i
         if crate::state::IsWindow(nt_types::narrow(h)) == 0 {
             continue;
         }
-        if ptr::call4(proc, h, lparam, 0, 0) as u32 == 0 {
+        if ptr::call2(proc, h, lparam) as u32 == 0 {
             return false;
         }
         if !also(h) {

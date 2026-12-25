@@ -235,6 +235,8 @@ pub fn thread_detach() {
     if e != 0 {
         base::release(e);
     }
+    // What the program's objects released above may have enabled again.
+    crate::context::thread_ended();
 }
 
 // ------------------------------------------------------------ MTA usage
