@@ -69,6 +69,36 @@ static void read_all(IDataObject *got, const char *who) {
     BITMAP b = {0};
     check(SAY("the bitmap's size"), m.tymed == TYMED_GDI && GetObjectW(m.hBitmap, sizeof b, &b) && b.bmWidth == 7 && b.bmHeight == 5);
     ReleaseStgMedium(&m);
+
+    // "Any structured data is available on any structured or flat medium, and
+    // any flat data is available on any flat medium"; a bitmap only as one.
+    f = etc(cf_block, TYMED_ISTREAM);
+    result(SAY("asked for the block on a stream"), IDataObject_QueryGetData(got, &f), S_OK);
+    result(SAY("the block on a stream"), IDataObject_GetData(got, &f, &m), S_OK);
+    check(SAY("its text there"), m.tymed == TYMED_ISTREAM && stream_is(m.pstm, block_text));
+    ReleaseStgMedium(&m);
+    f = etc(cf_stream, TYMED_HGLOBAL);
+    result(SAY("the stream in a block"), IDataObject_GetData(got, &f, &m), S_OK);
+    check(SAY("its text in the block"), m.tymed == TYMED_HGLOBAL && block_is(m.hGlobal, stream_text));
+    ReleaseStgMedium(&m);
+    f = etc(cf_storage, TYMED_HGLOBAL);
+    result(SAY("asked for the storage in a block"), IDataObject_QueryGetData(got, &f), S_OK);
+    result(SAY("the storage in a block"), IDataObject_GetData(got, &f, &m), S_OK);
+    ILockBytes *bytes = NULL;
+    IStorage *again = NULL;
+    if (m.tymed == TYMED_HGLOBAL)
+        CreateILockBytesOnHGlobal(m.hGlobal, FALSE, &bytes);
+    if (bytes) {
+        StgOpenStorageOnILockBytes(bytes, NULL, STGM_READ | STGM_SHARE_EXCLUSIVE, NULL, 0, &again);
+        ILockBytes_Release(bytes);
+    }
+    check(SAY("which is its file"), storage_is(again, block_text));
+    if (again)
+        IStorage_Release(again);
+    ReleaseStgMedium(&m);
+    f = etc(CF_BITMAP, TYMED_HGLOBAL);
+    result(SAY("the bitmap in a block"), IDataObject_QueryGetData(got, &f), DV_E_TYMED);
+    check(SAY("is refused"), FAILED(IDataObject_GetData(got, &f, &m)));
     f = etc(CF_WAVE, TYMED_HGLOBAL);
     result(SAY("not a format of it"), IDataObject_QueryGetData(got, &f), DV_E_FORMATETC);
     f = etc(cf_block, TYMED_ISTORAGE);
@@ -77,12 +107,13 @@ static void read_all(IDataObject *got, const char *who) {
     IEnumFORMATETC *list = NULL;
     result(SAY("its formats"), IDataObject_EnumFormatEtc(got, DATADIR_GET, &list), S_OK);
     int seen = 0;
+    const DWORD flat = TYMED_HGLOBAL | TYMED_ISTREAM, media[4] = {flat, flat, flat | TYMED_ISTORAGE, TYMED_GDI};
     FORMATETC all[5];
     data_list(all);
     while (list && IEnumFORMATETC_Next(list, 1, &f, NULL) == S_OK)
         for (int i = 0; i < 4; i++)
-            seen |= (all[i].cfFormat == f.cfFormat && all[i].tymed == f.tymed && f.dwAspect == DVASPECT_CONTENT) << i;
-    check(SAY("lists four, each on its medium"), seen == 15);
+            seen |= (all[i].cfFormat == f.cfFormat && f.tymed == media[i] && f.dwAspect == DVASPECT_CONTENT) << i;
+    check(SAY("lists four, each with every medium it can be had on"), seen == 15);
     if (list)
         IEnumFORMATETC_Release(list);
 #undef SAY
@@ -205,6 +236,33 @@ int main(void) {
     ReleaseStgMedium(&m);
     f.dwAspect = DVASPECT_ICON;
     check("not as an icon", FAILED(IDataObject_QueryGetData(got, &f)));
+    IDataObject_Release(got);
+
+    // A compound file that user32's functions put there: nothing says that it
+    // is one, and it can be had as a storage all the same.
+    IStorage *made = NULL;
+    ILockBytes *bytes = NULL;
+    HGLOBAL inside = NULL;
+    CreateILockBytesOnHGlobal(NULL, FALSE, &bytes);
+    StgCreateDocfileOnILockBytes(bytes, STGM_CREATE | STGM_READWRITE | STGM_SHARE_EXCLUSIVE, 0, &made);
+    IStream *in_it = NULL;
+    IStorage_CreateStream(made, L"inside", STGM_CREATE | STGM_WRITE | STGM_SHARE_EXCLUSIVE, 0, 0, &in_it);
+    IStream_Write(in_it, block_text, sizeof block_text, NULL);
+    IStream_Release(in_it);
+    IStorage_Commit(made, STGC_DEFAULT);
+    IStorage_Release(made);
+    GetHGlobalFromILockBytes(bytes, &inside);
+    ILockBytes_Release(bytes);
+    OpenClipboard(w);
+    EmptyClipboard();
+    SetClipboardData(cf_storage, inside);
+    CloseClipboard();
+    result("OleGetClipboard of a raw compound file", OleGetClipboard(&got), S_OK);
+    f = etc(cf_storage, TYMED_ISTORAGE);
+    result("a storage is not said to be there", IDataObject_QueryGetData(got, &f), DV_E_TYMED);
+    result("but it is given", IDataObject_GetData(got, &f, &m), S_OK);
+    check("with what it holds", m.tymed == TYMED_ISTORAGE && storage_is(m.pstg, block_text));
+    ReleaseStgMedium(&m);
     IDataObject_Release(got);
 
     // The clipboard in someone else's hands.

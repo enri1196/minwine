@@ -270,7 +270,7 @@ impl Kind {
                 let (delimiter, name) = wire::read_item(&HEAP, &System, from)?;
                 Kind::Item { delimiter, name }
             }
-            Kind::Anti(_) => Kind::Anti(wire::read_count(from)?),
+            Kind::Anti(_) => Kind::Anti(wire::read_anti(from)?),
             Kind::Pointer(_) => return Err(hr::E_NOTIMPL),
             Kind::Class { .. } => {
                 let (clsid, params) = wire::read_class(&HEAP, from)?;
@@ -373,13 +373,15 @@ impl Kind {
         }
     }
 
+    /// Equal for equal monikers; the numbers are minwine's own (FNV-1a), as
+    /// Microsoft documents none.
     fn hash(&self) -> Result<u32, u32> {
         let bytes = |b: &[u8]| b.iter().fold(0x811C_9DC5, |h: u32, &c| (h ^ u32::from(c)).wrapping_mul(0x0100_0193));
         Ok(match self {
             Kind::File(p) => hash_text(p),
             Kind::Item { delimiter, name } => hash_text(delimiter).rotate_left(7) ^ hash_text(name),
             // Anti-monikers are equal whatever their count.
-            Kind::Anti(_) => 0x8000_0001,
+            Kind::Anti(_) => bytes(&CLSID_ANTIMONIKER),
             Kind::Pointer(None) => 0,
             Kind::Pointer(Some(c)) => {
                 let a = c.query(&IID_IUNKNOWN)?.addr();
@@ -399,27 +401,32 @@ impl Kind {
         })
     }
 
-    /// `IROTData`'s bytes, equal for equal monikers: the class and the name
-    /// in capitals.
+    /// `IROTData`'s bytes, equal for equal monikers and no others: the class
+    /// and the name in capitals. Of two texts or parts in a row the length of
+    /// the first says where it ends.
     fn comparison(&self) -> Result<Vector<u8>, u32> {
         let mut v = copied(&self.clsid())?;
-        let mut units = |s: &[u16]| upper_text(s).try_for_each(|c| append(&mut v, &c.to_le_bytes()));
+        let length = |n: usize| (n as u32).to_le_bytes();
+        let units = |v: &mut _, s: &[u16]| upper_text(s).try_for_each(|c| append(v, &c.to_le_bytes()));
         match self {
-            Kind::File(p) => units(p)?,
+            Kind::File(p) => units(&mut v, p)?,
             Kind::Item { delimiter, name } => {
-                units(delimiter)?;
-                units(name)?;
+                append(&mut v, &length(delimiter.len()))?;
+                units(&mut v, delimiter)?;
+                units(&mut v, name)?;
             }
             Kind::Class { clsid, params } => {
                 append(&mut v, clsid)?;
-                upper_text(params).try_for_each(|c| append(&mut v, &c.to_le_bytes()))?;
+                units(&mut v, params)?;
             }
             Kind::Anti(_) => {}
             Kind::Pointer(_) => return Err(hr::E_NOTIMPL),
             Kind::ObjRef(d) => append(&mut v, d)?,
             Kind::Composite(list) => {
                 for c in list {
-                    append(&mut v, &comparison_of(c)?)?;
+                    let part = comparison_of(c)?;
+                    append(&mut v, &length(part.len()))?;
+                    append(&mut v, &part)?;
                 }
             }
         }
@@ -935,10 +942,11 @@ interface! {
             let mut changed = false;
             let mut all = empty();
             if let Kind::Composite(list) = &**d {
-                for c in list {
-                    // What is to the left of the component, in and out.
+                for (i, c) in list.iter().enumerate() {
+                    // What is to the left of the component, in and out. The
+                    // same moniker may be there more than once.
                     let mut copy = empty();
-                    list.iter().take_while(|o| o.addr() != c.addr()).try_for_each(|o| push(&mut copy, o.clone()))?;
+                    list[..i].iter().try_for_each(|o| push(&mut copy, o.clone()))?;
                     let mut left: Ptr = joined(copy)?.map_or(0, |c| nt_types::narrow(c.into_raw()));
                     let mut new: Ptr = 0;
                     let r = invoke!(c.addr(), IMonikerVtbl.reduce(pbc, how, addr_of(&mut left), addr_of(&mut new)));

@@ -185,6 +185,19 @@ fn handler_of(clsid: &[u8; 16]) -> Result<Com, u32> {
     }
 }
 
+/// [`handler_of`] for a new object: a class nobody registered has none, and
+/// the storage stays as it was. An object that is there already may still be
+/// loaded, by the default handler. Both are known from Wine only.
+fn new_of(clsid: &[u8; 16]) -> Result<Com, u32> {
+    match parse::create(clsid, CLSCTX_INPROC, &IID_IUNKNOWN) {
+        Err(hr::REGDB_E_CLASSNOTREG | hr::CO_E_DLLNOTFOUND) => {
+            classes::key_of(clsid)?;
+            embed::handler(*clsid, 0)
+        }
+        r => r,
+    }
+}
+
 // ------------------------------------------------------------ new objects
 
 /// `HRESULT OleCreateEx(REFCLSID rclsid, REFIID riid, DWORD dwFlags, DWORD
@@ -215,7 +228,7 @@ fn create(clsid: u64, w: &Wanted, out: u64) -> Answer {
         return Err(hr::E_INVALIDARG);
     }
     let clsid = read_guid(clsid);
-    let o = handler_of(&clsid)?;
+    let o = new_of(&clsid)?;
     w.init(&o, &clsid, 0)?;
     w.set_up(&o)?;
     w.finish(o, out)

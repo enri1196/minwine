@@ -241,7 +241,6 @@ extern "system" fn frame_proc(h: SPtr, m: u32, wp: Ptr, lp: SPtr) -> u64 {
 const WM_KEYDOWN: u32 = 0x100;
 const WM_CHAR: u32 = 0x102;
 const WM_SYSKEYDOWN: u32 = 0x104;
-const WM_SYSCHAR: u32 = 0x106;
 const FVIRTKEY: u8 = 1;
 const FSHIFT: u8 = 4;
 const FCONTROL: u8 = 8;
@@ -250,11 +249,12 @@ const MAX_ENTRIES: u32 = 0x7FFF;
 
 /// The command of the first entry of `table` for the message: a key by its
 /// virtual key and the modifiers held, a character by itself, as user32's
-/// TranslateAccelerator takes them (D409).
+/// TranslateAccelerator takes them (D409); no entry is for WM_SYSCHAR
+/// (`ta-syschar-a 0` of D409's native run).
 fn command(table: u64, n: u32, msg: &Msg) -> Option<u16> {
     let virt = match msg.message {
         WM_KEYDOWN | WM_SYSKEYDOWN => true,
-        WM_CHAR | WM_SYSCHAR => false,
+        WM_CHAR => false,
         _ => return None,
     };
     if table == 0 || n == 0 {

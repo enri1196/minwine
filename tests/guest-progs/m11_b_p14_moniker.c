@@ -329,6 +329,99 @@ static void rot_data(void) {
     IMoniker_Release(y);
 }
 
+/// Two items whose delimiter and name make the same text are not the same
+/// moniker, and the table must not take the one for the other.
+static void item_data(void) {
+    BYTE a[128] = {0}, b[128] = {0};
+    ULONG n = 0, m = 0;
+    IMoniker *x = NULL, *y = NULL;
+    IROTData *d;
+    CreateItemMoniker(L"!", L"ab", &x);
+    CreateItemMoniker(L"!a", L"b", &y);
+    IMoniker_QueryInterface(x, &IID_IROTData, (void **)&d);
+    result("item-data", IROTData_GetComparisonData(d, a, sizeof a, &n), S_OK);
+    IROTData_Release(d);
+    IMoniker_QueryInterface(y, &IID_IROTData, (void **)&d);
+    result("item-data-other", IROTData_GetComparisonData(d, b, sizeof b, &m), S_OK);
+    IROTData_Release(d);
+    check("item-data-differs", n != m || memcmp(a, b, n));
+    IMoniker_Release(x);
+    IMoniker_Release(y);
+}
+
+/// An anti-moniker of `count` in a stream.
+static HRESULT load_anti(DWORD count) {
+    IStream *s;
+    IMoniker *m = NULL;
+    LARGE_INTEGER zero = {{0}};
+    CreateStreamOnHGlobal(NULL, TRUE, &s);
+    WriteClassStm(s, &class_anti);
+    IStream_Write(s, &count, sizeof count, NULL);
+    IStream_Seek(s, zero, STREAM_SEEK_SET, NULL);
+    HRESULT r = OleLoadFromStream(s, &IID_IMoniker, (void **)&m);
+    if (m) IMoniker_Release(m);
+    IStream_Release(s);
+    return r;
+}
+
+// A moniker that is no system's: `Reduce` notes the name of what is to its
+// left, and everything else is refused.
+typedef struct {
+    IMoniker m;
+    LONG refs;
+    int asked;
+    WCHAR left[2][80];
+} Noter;
+#define NOTER(p) CONTAINING_RECORD(p, Noter, m)
+static HRESULT WINAPI n_query(IMoniker *p, REFIID iid, void **o) {
+    *o = NULL;
+    if (!IsEqualIID(iid, &IID_IUnknown) && !IsEqualIID(iid, &IID_IMoniker)) return E_NOINTERFACE;
+    NOTER(p)->refs++;
+    return *o = p, S_OK;
+}
+static ULONG WINAPI n_add(IMoniker *p) { return (ULONG)++NOTER(p)->refs; }
+static ULONG WINAPI n_release(IMoniker *p) { return (ULONG)--NOTER(p)->refs; }
+static HRESULT WINAPI n_system(IMoniker *p, DWORD *kind) { return (void)p, *kind = MKSYS_NONE, S_FALSE; }
+static HRESULT WINAPI n_compose(IMoniker *p, IMoniker *r, BOOL only, IMoniker **o) {
+    *o = NULL;
+    return only ? MK_E_NEEDGENERIC : CreateGenericComposite(p, r, o);
+}
+static HRESULT WINAPI n_name(IMoniker *p, IBindCtx *b, IMoniker *left, LPOLESTR *o) {
+    (void)p, (void)b, (void)left;
+    *o = CoTaskMemAlloc(4);
+    return wcscpy(*o, L"~"), S_OK;
+}
+static HRESULT WINAPI n_reduce(IMoniker *p, IBindCtx *b, DWORD how, IMoniker **left, IMoniker **o) {
+    Noter *n = NOTER(p);
+    LPOLESTR s = NULL;
+    (void)how;
+    if (n->asked < 2 && left && *left && IMoniker_GetDisplayName(*left, b, NULL, &s) == S_OK)
+        lstrcpynW(n->left[n->asked], s, 80);
+    CoTaskMemFree(s);
+    n->asked++;
+    n_add(p);
+    return *o = p, MK_S_REDUCED_TO_SELF;
+}
+
+static void reducing(void) {
+    IMonikerVtbl vt;
+    memset(&vt, 0, sizeof vt);
+    vt.QueryInterface = n_query, vt.AddRef = n_add, vt.Release = n_release;
+    vt.Reduce = n_reduce, vt.ComposeWith = n_compose, vt.GetDisplayName = n_name, vt.IsSystemMoniker = n_system;
+    Noter n = {{&vt}, 1, 0, {{0}}};
+    IMoniker *all = NULL, *half = NULL, *r = NULL;
+    n_add(&n.m), n_add(&n.m);
+    half = plus(file(L"c:\\a"), &n.m);
+    half = plus(half, item(L"x"));
+    all = plus(half, &n.m);
+    result("reduce-twice", IMoniker_Reduce(all, ctx, MKRREDUCE_ALL, NULL, &r), MK_S_REDUCED_TO_SELF);
+    check("reduce-left-first", n.asked == 2 && !wcscmp(n.left[0], L"c:\\a"));
+    check("reduce-left-again", !wcscmp(n.left[1], L"c:\\a~!x"));
+    if (r) IMoniker_Release(r);
+    IMoniker_Release(all);
+    check("reduce-released", n.refs == 1);
+}
+
 static void binding(void) {
     IUnknown *u = NULL;
     IMoniker *m, *left;
@@ -401,6 +494,10 @@ int main(void) {
     comparing();
     streams();
     rot_data();
+    item_data();
+    result("anti-most", load_anti(1048576), S_OK);
+    check("anti-too-many", FAILED(load_anti(1048577)) && FAILED(load_anti(0xffffffff)));
+    reducing();
     binding();
     IBindCtx_Release(ctx);
     CoUninitialize();

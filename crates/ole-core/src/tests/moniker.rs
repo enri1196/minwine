@@ -118,3 +118,12 @@ fn file_type_patterns() {
         assert_eq!(parse(bad), None, "{bad}");
     }
 }
+
+/// \[MS-OSHARED\] 2.3.7.4: at most 1048576.
+#[test]
+fn an_anti_moniker_has_a_most() {
+    round(&1_048_576u32.to_le_bytes(), &1_048_576, |i| read_anti(i));
+    for n in [1_048_577, u32::MAX] {
+        assert_eq!(read_anti(&mut input(&n.to_le_bytes(), &mut 0)), Err(crate::wire::CORRUPT));
+    }
+}

@@ -9,9 +9,13 @@
 //! layout of the second is minwine's own.
 //!
 //! What `OleGetClipboard` gives reads the clipboard at each call, or asks
-//! the data object itself on the thread that set it.
+//! the data object itself on the thread that set it. Either way data offered
+//! on a storage can be had on a global block or a stream too, and data on
+//! one of those on the other (Learn, `OleGetClipboard`).
 //!
-//! Not there: the OLE 1 formats (`OwnerLink`, `ObjectLink`, `Native`).
+//! Not there: the OLE 1 formats (`OwnerLink`, `ObjectLink`, `Native`), and
+//! files as a medium. Another process of the prefix has a clipboard of its
+//! own (D368): what a program puts here does not reach it.
 
 use core::sync::atomic::{AtomicU32, Ordering};
 
@@ -109,7 +113,8 @@ fn make_window() -> Result<u64, u32> {
     if w != 0 {
         return Ok(w);
     }
-    // The name Windows' own has: programs look for it.
+    // The name of Windows' own, which programs look for. No page of
+    // Microsoft's has it: it is known from Wine only.
     let mut name = units::<20>("CLIPBRDWNDCLASS");
     let mut class = WndClassExW {
         cb_size: size_of::<WndClassExW>() as u32,
@@ -354,9 +359,9 @@ impl Class for Paste {
     }
 }
 
-/// The formats on the open clipboard: the media `OleSetClipboard` told, else
-/// what a handle of each format can be made into.
-fn clipboard_formats() -> Result<Vector<Format>, u32> {
+/// The formats on the open clipboard: the media `OleSetClipboard` told, and
+/// whether it did; else what a handle of each format can be made into.
+fn clipboard_formats() -> Result<(Vector<Format>, bool), u32> {
     let mut v = Vector::new_in(crate::base::HEAP);
     let private = private_format();
     let of = |cf: u32, aspect: u32, lindex: i32, tymed: u32| {
@@ -378,7 +383,7 @@ fn clipboard_formats() -> Result<Vector<Format>, u32> {
             Ok(true)
         })??;
         if told {
-            return Ok(v);
+            return Ok((v, true));
         }
     }
     let object = data_object_format();
@@ -396,32 +401,70 @@ fn clipboard_formats() -> Result<Vector<Format>, u32> {
             push(&mut v, of(cf, DVASPECT_CONTENT, -1, tymed)?)?;
         }
     }
-    Ok(v)
+    Ok((v, false))
 }
 
-/// Whether one of `v` gives what `etc` asks for: the media both have.
-pub fn offered(v: &[Format], etc: &FormatEtc) -> Result<u32, u32> {
+/// The media on which data offered on `tymed` can be had: "any structured
+/// data is available on any structured or flat medium, and any flat data is
+/// available on any flat medium"; GDI's objects only on their own (Learn).
+fn available(tymed: u32) -> u32 {
+    if tymed & (HGLOBAL | ISTREAM | ISTORAGE) == 0 { tymed } else { tymed | HGLOBAL | ISTREAM }
+}
+
+/// `v` with every medium its data can be had on, for an enumerator.
+fn widened(mut v: Vector<Format>) -> Vector<Format> {
+    v.iter_mut().for_each(|f| f.etc.tymed = available(f.etc.tymed));
+    v
+}
+
+/// Whether one of `v` gives what `etc` asks for: the media both have, those
+/// the data were offered on before the others.
+fn offered(v: &[Format], etc: &FormatEtc) -> Result<u32, u32> {
     let mut e = hr::DV_E_FORMATETC;
     for f in v.iter().filter(|f| f.etc.cf_format == etc.cf_format) {
         if f.etc.aspect != etc.aspect {
             e = hr::DV_E_DVASPECT;
         } else if f.etc.lindex != etc.lindex {
             e = hr::DV_E_LINDEX;
-        } else if f.etc.tymed & etc.tymed == 0 {
-            e = hr::DV_E_TYMED;
         } else {
-            return Ok(f.etc.tymed & etc.tymed);
+            match [f.etc.tymed, available(f.etc.tymed)].map(|t| t & etc.tymed) {
+                [0, 0] => e = hr::DV_E_TYMED,
+                [0, t] | [t, _] => return Ok(t),
+            }
         }
     }
     Err(e)
 }
 
+/// The media to ask a data object for when it does not have `tymed`: each
+/// flat one is made of the other, and of a storage.
+fn others(tymed: u32) -> impl Iterator<Item = u32> {
+    let flat = tymed & (HGLOBAL | ISTREAM) != 0;
+    [HGLOBAL | ISTREAM, ISTORAGE].into_iter().filter(move |_| flat)
+}
+
 impl Paste {
-    /// The clipboard's data for `etc`, on one of its media.
+    /// The data for `etc`, on one of its media: the program's own object's,
+    /// or the clipboard's.
     fn data(&self, etc: &FormatEtc) -> Result<Medium, u32> {
-        let _open = Open::by(0)?;
-        let tymed = offered(&clipboard_formats()?, etc)?;
         let cf = u32::from(etc.cf_format);
+        if let Some(o) = &self.direct {
+            let first = Medium::get(o, etc);
+            let Err(e) = first else { return first };
+            if medium::natural(cf) != HGLOBAL {
+                return Err(e);
+            }
+            let other = others(etc.tymed).find_map(|tymed| Medium::get(o, &FormatEtc { tymed, ..*etc }).ok());
+            return other.ok_or(e)?.on(cf, etc.tymed);
+        }
+        let _open = Open::by(0)?;
+        let (formats, told) = clipboard_formats()?;
+        let tymed = match offered(&formats, etc) {
+            // Learn: a storage is made of any block, though nothing says
+            // that it is one.
+            Err(hr::DV_E_TYMED) if !told && etc.tymed & ISTORAGE != 0 => ISTORAGE,
+            r => r?,
+        };
         match k::GetClipboardData(cf) {
             0 => Err(hr::CLIPBRD_E_BAD_DATA),
             h => Medium::copy_of(h, cf, tymed),
@@ -441,9 +484,6 @@ interface! {
             if out == 0 {
                 return Err(hr::E_INVALIDARG);
             }
-            if let Some(o) = &s.direct {
-                return invoke!(o.addr(), IDataObjectVtbl.get_data(etc, out));
-            }
             GuestPtr::<nt_types::abi::StgMedium>::new(out).write(Default::default());
             s.data(&e)?.give(out);
             OK
@@ -453,25 +493,29 @@ interface! {
             if out == 0 {
                 return Err(hr::E_INVALIDARG);
             }
-            if let Some(o) = &s.direct {
-                return invoke!(o.addr(), IDataObjectVtbl.get_data_here(etc, out));
+            if let Some(o) = &s.direct
+                && let Ok(c) = invoke!(o.addr(), IDataObjectVtbl.get_data_here(etc, out))
+            {
+                return Ok(c);
             }
             let place = GuestPtr::<nt_types::abi::StgMedium>::new(out).read().tymed;
-            let from = if place == ISTORAGE { ISTORAGE } else { HGLOBAL | ISTREAM };
-            let mut m = s.data(&FormatEtc { tymed: from, ..e })?;
-            if m.kind() == ISTREAM {
-                m = Medium::copy_of(m.into_handle(0)?, 0, HGLOBAL)?;
-            }
-            m.fill(out)?;
+            let from = if place == ISTORAGE { ISTORAGE } else { HGLOBAL };
+            s.data(&FormatEtc { tymed: from, ..e })?.fill(out)?;
             OK
         }
         fn query_get_data(s, etc: P) {
             let e = asked(etc)?;
             if let Some(o) = &s.direct {
-                return invoke!(o.addr(), IDataObjectVtbl.query_get_data(etc));
+                let has = |tymed: u32| {
+                    let mut e = FormatEtc { tymed, ..e };
+                    invoke!(o.addr(), IDataObjectVtbl.query_get_data(addr_of(&mut e)))
+                };
+                let first = has(e.tymed);
+                let made = || medium::natural(u32::from(e.cf_format)) == HGLOBAL && others(e.tymed).any(|t| has(t) == OK);
+                return if first != OK && made() { OK } else { first };
             }
             let _open = Open::by(0)?;
-            offered(&clipboard_formats()?, &e)?;
+            offered(&clipboard_formats()?.0, &e)?;
             OK
         }
         fn get_canonical_format_etc(s, etc: P, out: P) {
@@ -493,17 +537,16 @@ interface! {
                 return Err(hr::E_INVALIDARG);
             }
             ptr::write_ptr(out, 0);
-            if let Some(o) = &s.direct {
-                return invoke!(o.addr(), IDataObjectVtbl.enum_format_etc(direction, out));
-            }
-            if direction != DATADIR_GET {
-                return Err(hr::E_NOTIMPL);
-            }
-            let formats = {
-                let _open = Open::by(0)?;
-                clipboard_formats()?
+            let formats = match &s.direct {
+                Some(o) if direction == DATADIR_GET => formats_of(o)?,
+                Some(o) => return invoke!(o.addr(), IDataObjectVtbl.enum_format_etc(direction, out)),
+                None if direction != DATADIR_GET => return Err(hr::E_NOTIMPL),
+                None => {
+                    let _open = Open::by(0)?;
+                    clipboard_formats()?.0
+                }
             };
-            give(enumerate(formats), out)
+            give(enumerate(widened(formats)), out)
         }
         fn d_advise(s, _etc: P, _advf: u32, _sink: P, connection: P) {
             if connection != 0 {

@@ -1,7 +1,11 @@
 //! Bind contexts, and the table of running objects (D1319).
 //!
 //! The table is the process's own: programs of a prefix do not reach each
-//! other's objects, as COM between processes does not exist here.
+//! other's objects, as COM between processes does not exist here. It gives
+//! an object as it was registered, on any thread: Windows gives another
+//! apartment a proxy, and combase has none for the interfaces a bound object
+//! is asked for (D320), so a proxy would refuse what the pointer can do. The
+//! object must bear calls from the threads that look it up.
 
 use com::guid::{IID_IBINDCTX, IID_IENUMMONIKER, IID_IRUNNINGOBJECTTABLE};
 use com::hr;
