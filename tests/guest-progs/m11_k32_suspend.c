@@ -406,6 +406,19 @@ static void sent_away(void) {
     check("ends instead of running the new code (rule)", ok && TerminateThread(t, 27) && ended(t, 27) && !new_code);
     CloseHandle(t);
 
+    // Ended while the change waits for the end of its wait, which no wake-up
+    // ended: its stack is gone, and the next wait here must not look there.
+    t = start_waiting(&w);
+    ok = send_to(t, stay) && ResumeThread(t) == 1;
+    Sleep(30);
+    check("ends in the wait it is sent from", TerminateThread(t, 30) && ended(t, 30) && ok);
+    CloseHandle(t);
+    Sleep(50);
+    SetLastError(0);
+    check("which leaves nothing in the address's list",
+          !WaitOnAddress(&place, &zero, sizeof zero, 50) && GetLastError() == ERROR_TIMEOUT);
+    new_code = 0;
+
     t = start_waiting(&w);
     ok = send_to(t, stay) && ResumeThread(t) == 1;
     place = 1;
@@ -513,14 +526,22 @@ static void odd_contexts(void) {
           GetThreadContext(GetCurrentThread(), &d) && in_module("ntdll", d.Rip) | in_module("kernelbase", d.Rip) |
                                                           in_module("kernel32", d.Rip) | in_module(NULL, d.Rip));
 #else
-    memset(&d, 0, sizeof d);
-    c.ContextFlags = d.ContextFlags = CONTEXT_FULL | CONTEXT_SEGMENTS;
-    GetThreadContext(t, &c);
-    c.SegCs = 0x33;
-    c.SegSs = c.SegFs = c.SegGs = c.SegDs = c.SegEs = 0;
-    int ok = SetThreadContext(t, &c) && GetThreadContext(t, &d);
-    check("the selectors of 32-bit code stay (rule)", ok && d.SegCs == 0x23 && d.SegSs == 0x2B && d.SegDs == 0x2B &&
-                                                          d.SegEs == 0x2B && d.SegFs == 0x53 && d.SegGs == 0x2B);
+    // Of a thread that runs, and of one in a call.
+    work v;
+    HANDLE both[2] = {t, start_waiting(&v)};
+    int ok = SuspendThread(both[1]) == 0;
+    for (int i = 0; i < 2; i++) {
+        memset(&d, 0, sizeof d);
+        c.ContextFlags = d.ContextFlags = CONTEXT_FULL | CONTEXT_SEGMENTS;
+        ok &= GetThreadContext(both[i], &c);
+        c.SegCs = 0x33;
+        c.SegSs = c.SegFs = c.SegGs = c.SegDs = c.SegEs = 0;
+        ok &= SetThreadContext(both[i], &c) && GetThreadContext(both[i], &d) && d.SegCs == 0x23 && d.SegSs == 0x2B &&
+              d.SegDs == 0x2B && d.SegEs == 0x2B && d.SegFs == 0x53 && d.SegGs == 0x2B;
+    }
+    check("the selectors of 32-bit code stay (rule)", ok);
+    TerminateThread(both[1], 46);
+    CloseHandle(both[1]);
 #endif
     check("and the thread ends", TerminateThread(t, 45) && ended(t, 45));
     CloseHandle(t);
