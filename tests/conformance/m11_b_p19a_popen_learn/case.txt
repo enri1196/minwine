@@ -1,0 +1,7 @@
+# M11, D1328: what Learn says of msvcrt's _popen and _pclose where Wine cannot show it
+# (tests/guest-progs/m11_b_p19a_popen_learn.c).
+exe = m11_b_p19a_popen_learn.exe
+since = M11
+timeout-seconds = 60
+profiles = no-display
+oracle = no

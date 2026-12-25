@@ -1,0 +1,7 @@
+_popen r: one\0atwo words\0a eof 1 _pclose 7
+_popen rb: one\0d\0a _pclose 7
+_wpopen rt: wide\0a _pclose 7
+exit 300: 300
+_popen w: 1 _pclose -5 a\0d\0ab\0d\0a, _wpopen wb: 1 -5 a\0ab\0a
+its output: keptkept
+two at a time: -5 1, -5 2
