@@ -59,10 +59,10 @@ impl<S: Crt> Env for GuestEnv<S> {
 
 /// Output to a caller's buffer of `cap` units, counting everything.
 pub struct BufOut {
-    buf: u64,
-    cap: u64,
-    n: u64,
-    unit: u64,
+    pub buf: u64,
+    pub cap: u64,
+    pub n: u64,
+    pub unit: u64,
 }
 
 impl<C: Unit> Out<C> for BufOut {

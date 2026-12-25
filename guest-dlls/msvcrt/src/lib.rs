@@ -20,6 +20,9 @@
 //! - [`string`]: the stateless string and memory functions; `memset` and
 //!   `strlen` are guest-common's assembly, exported by `exports.def`
 //!   aliases;
+//! - [`text`]: the rest of the strings, the character classes, the multibyte
+//!   and number-text functions, over the crate `crt-text` ucrtbase shares
+//!   (D1191);
 //! - `vc6`: what only 32-bit programs import (D1150).
 //!
 //! Every OS call goes through kernelbase or ntdll ([`imports`]); stateless
@@ -43,6 +46,7 @@ mod ptr;
 pub mod startup;
 pub mod stdio;
 pub mod string;
+pub mod text;
 pub mod utility;
 #[cfg(target_arch = "x86")]
 mod vc6;
@@ -89,6 +93,7 @@ extern "system" fn dll_main(_instance: Ptr, reason: u32, reserved: Ptr) -> u32 {
             }
             stdio::init();
             utility::init();
+            text::multibyte::init();
             if !startup::init() {
                 stdio::rollback();
                 lowio::rollback();

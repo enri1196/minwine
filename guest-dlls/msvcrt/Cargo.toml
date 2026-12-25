@@ -16,6 +16,8 @@ bench = false
 nt-types.workspace = true
 guest-common.workspace = true
 crt.workspace = true
+# D1191: the text functions both C runtimes share.
+crt-text.workspace = true
 
 [build-dependencies]
 guest-build.workspace = true

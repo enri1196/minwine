@@ -20,6 +20,25 @@
 
 #![no_std]
 
+/// An export's parameter as its core takes it: a pointer-wide one (`Ptr`)
+/// widened to 64 bits (D1150), with its sign for an `intptr_t` (`SPtr`), any
+/// other unchanged.
+#[macro_export]
+macro_rules! arg {
+    (Ptr, $a:ident) => {
+        $crate::nt_types::wide($a)
+    };
+    (SPtr, $a:ident) => {
+        $crate::nt_types::wide_s($a)
+    };
+    ($t:tt, $a:ident) => {
+        $a
+    };
+}
+
+#[doc(hidden)]
+pub use nt_types;
+
 pub mod convert;
 pub mod errno;
 mod heap;

@@ -2,29 +2,29 @@
 //! entry thunks of its variadic exports (D103, D119). Guest memory itself
 //! goes through `guest_common::ptr`.
 
-/// MXCSR, for the printf engine's configuration.
-pub fn mxcsr() -> u32 {
-    let mut v: u32 = 0;
-    // SAFETY: `stmxcsr` stores the 32-bit MXCSR to the local; it has no
-    // other effect.
-    unsafe { core::arch::asm!("stmxcsr [{}]", in(reg) &mut v as *mut u32, options(nostack, preserves_flags)) };
-    v
-}
+pub use crt_text::ptr::mxcsr;
 
-/// A variadic export with two fixed arguments, `int name(a, b, ...)`.
+/// A variadic export with some fixed arguments, `int name(a, b, ...)`.
 /// Stable Rust cannot define a C-variadic function, so the export is this
 /// thunk (D103): it spills RCX, RDX, R8 and R9 to the caller's home area,
-/// which makes every argument from the third on one contiguous run of
-/// 8-byte slots (the caller already put the fifth and later ones after the
-/// home area, and Win64 passes variadic doubles in the integer registers
-/// too), and calls `target(a, b, va)` with `va` the address of the third
-/// slot: a `va_list`. The stack stays 16-byte aligned at the call, and no
+/// which makes all the arguments one contiguous run of 8-byte slots (the
+/// caller already put the fifth and later ones after the home area, and Win64
+/// passes variadic doubles in the integer registers too), and calls
+/// `target(a, b, va)` with `va` the address of the first slot after the fixed
+/// ones: a `va_list`. The stack stays 16-byte aligned at the call, and no
 /// callee-saved register is touched. rustc exports only Rust items, so the
 /// `.drectve` section exports the thunk (D12).
-macro_rules! variadic2 {
-    ($name:literal, $target:path) => {
-        // cdecl: the arguments are on the stack already, so the third one's
-        // address is the `va_list` (D1150).
+///
+/// The number of fixed arguments n is in the last four parameters: x86's
+/// `va_list` offset and the size of its arguments, both 4 * (n + 1); the
+/// pushes of the fixed arguments, the last one first; and the Win64
+/// instructions that pass `va`, at 48 + 8 * n: 40 bytes of ours, the return
+/// address, then the fixed arguments' slots. [`variadic2`], [`variadic3`] and
+/// [`variadic4`] give them.
+macro_rules! variadic {
+    ($name:literal, $target:path, $size:literal, $pushes:literal, $va:literal) => {
+        // cdecl: the arguments are on the stack already, so the address of the
+        // first variadic one is the `va_list` (D1150).
         #[cfg(all(windows, target_arch = "x86"))]
         core::arch::global_asm!(
             concat!(
@@ -33,12 +33,11 @@ macro_rules! variadic2 {
                 "    .def _", $name, "; .scl 2; .type 32; .endef\n",
                 "    .p2align 4\n",
                 "_", $name, ":\n",
-                "    lea eax, [esp + 12]\n",
+                "    lea eax, [esp + ", $size, "]\n",
                 "    push eax\n",
-                "    push dword ptr [esp + 12]\n",
-                "    push dword ptr [esp + 12]\n",
+                $pushes,
                 "    call {target}\n",
-                "    add esp, 12\n",
+                "    add esp, ", $size, "\n",
                 "    ret\n",
                 "    .section .drectve,\"yni\"\n",
                 "    .ascii \" -export:", $name, "\"\n",
@@ -62,17 +61,53 @@ macro_rules! variadic2 {
                 "    sub rsp, 40\n",
                 "    .seh_stackalloc 40\n",
                 "    .seh_endprologue\n",
-                // The caller's third slot: 40 bytes of ours, the return
-                // address, then two home slots.
-                "    lea r8, [rsp + 64]\n",
+                $va,
                 "    call {target}\n",
                 "    add rsp, 40\n",
                 "    ret\n",
                 "    .seh_endproc\n",
                 "    .section .drectve,\"yni\"\n",
                 "    .ascii \" -export:", $name, "\"\n",
+                "    .text\n",
             ),
             target = sym $target,
+        );
+    };
+}
+
+macro_rules! variadic2 {
+    ($name:literal, $target:path) => {
+        variadic!(
+            $name,
+            $target,
+            "12",
+            "    push dword ptr [esp + 12]\n    push dword ptr [esp + 12]\n",
+            "    lea r8, [rsp + 64]\n"
+        );
+    };
+}
+
+macro_rules! variadic3 {
+    ($name:literal, $target:path) => {
+        variadic!(
+            $name,
+            $target,
+            "16",
+            "    push dword ptr [esp + 16]\n    push dword ptr [esp + 16]\n    push dword ptr [esp + 16]\n",
+            "    lea r9, [rsp + 72]\n"
+        );
+    };
+}
+
+// The `va_list` is the fifth argument, on the stack above the home area.
+macro_rules! variadic4 {
+    ($name:literal, $target:path) => {
+        variadic!(
+            $name,
+            $target,
+            "20",
+            "    push dword ptr [esp + 20]\n    push dword ptr [esp + 20]\n    push dword ptr [esp + 20]\n    push dword ptr [esp + 20]\n",
+            "    lea rax, [rsp + 80]\n    mov [rsp + 32], rax\n"
         );
     };
 }
@@ -80,3 +115,15 @@ macro_rules! variadic2 {
 variadic2!("fprintf", crate::printf::fprintf_va);
 variadic2!("sprintf", crate::printf::sprintf_va);
 variadic2!("sscanf", crate::printf::sscanf_va);
+
+// D1191.
+variadic2!("swprintf", crate::text::format::swprintf_va);
+variadic3!("swprintf_s", crate::text::format::swprintf_s_va);
+variadic4!("_swprintf_s_l", crate::text::format::swprintf_s_l_va);
+variadic3!("_swprintf_c", crate::text::format::swprintf_c_va);
+variadic4!("_swprintf_c_l", crate::text::format::swprintf_c_l_va);
+variadic4!("_swprintf_p_l", crate::text::format::swprintf_p_l_va);
+variadic2!("swscanf", crate::text::format::swscanf_va);
+variadic3!("_swscanf_l", crate::text::format::swscanf_l_va);
+variadic2!("swscanf_s", crate::text::format::swscanf_s_va);
+variadic3!("_swscanf_s_l", crate::text::format::swscanf_s_l_va);

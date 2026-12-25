@@ -15,62 +15,28 @@
 //! prints them; Windows' msvcrt was not observed. A bad format
 //! specification makes the call return -1 with `EINVAL`.
 
-use crt::printf::{
-    self, Config, Env, Error, LEGACY_MSVCRT_COMPATIBILITY, LEGACY_THREE_DIGIT_EXPONENTS, LEGACY_WIDE_SPECIFIERS, Out,
-};
-use crt::scanf::{self, Scan};
-use guest_common::ptr::{self, GuestPtr, VaList};
+use crt::printf::{self, LEGACY_MSVCRT_COMPATIBILITY, LEGACY_THREE_DIGIT_EXPONENTS, LEGACY_WIDE_SPECIFIERS, Out};
+use crt::scanf::{self, Config};
+use crt_text::printf::{BufOut, GuestEnv, to_result};
+use crt_text::scanf::common_vsscanf;
+use guest_common::ptr::GuestPtr;
 use nt_types::Ptr;
 
-use crate::errno::{self, EILSEQ, EINVAL};
+use crate::errno::{self, EINVAL};
 use crate::stdio::{self, Stream};
+use crate::text::Vc;
 
 /// The options word of msvcrt's printf.
 const OPTIONS: u64 = LEGACY_MSVCRT_COMPATIBILITY | LEGACY_THREE_DIGIT_EXPONENTS | LEGACY_WIDE_SPECIFIERS;
 
-fn config() -> Config {
-    Config {
+pub fn config() -> printf::Config {
+    printf::Config {
         options: OPTIONS,
         mxcsr: crate::ptr::mxcsr(),
         count_output: true,
         msvcrt_sizes: true,
         positional: false,
         t_size: false,
-    }
-}
-
-struct GuestEnv {
-    va: VaList,
-}
-
-impl Env for GuestEnv {
-    const X86: bool = cfg!(target_arch = "x86");
-    fn arg(&mut self) -> u64 {
-        self.va.arg()
-    }
-    fn arg64(&mut self) -> u64 {
-        self.va.arg64()
-    }
-    fn byte(&self, addr: u64) -> u8 {
-        ptr::read_u8(addr)
-    }
-    fn unit(&self, addr: u64) -> u16 {
-        ptr::read_u16(addr)
-    }
-    fn store(&mut self, addr: u64, value: u64, size: usize) {
-        match size {
-            1 => ptr::write_u8(addr, value as u8),
-            2 => ptr::write_u16(addr, value as u16),
-            4 => ptr::write_u32(addr, value as u32),
-            _ => ptr::write_u64(addr, value),
-        }
-    }
-    // D177: use msvcrt-owned C/1252/UTF8 state.
-    fn mb_to_wide(&self, bytes: &[u8]) -> Option<([u16; 2], usize, usize)> {
-        crate::locale::mb_to_wide(bytes)
-    }
-    fn wide_to_mb(&self, c: u32) -> Option<([u8; 4], usize)> {
-        crate::locale::wide_to_mb(c)
     }
 }
 
@@ -82,37 +48,6 @@ struct StreamOut {
 impl Out<u8> for StreamOut {
     fn put(&mut self, s: &[u8]) {
         self.s.write(s.as_ptr() as u64, s.len() as u64);
-    }
-}
-
-/// Output to a caller's buffer of `cap` bytes, counting everything.
-struct BufOut {
-    buf: u64,
-    cap: u64,
-    n: u64,
-}
-
-impl Out<u8> for BufOut {
-    fn put(&mut self, s: &[u8]) {
-        let k = (s.len() as u64).min(self.cap.saturating_sub(self.n));
-        if k > 0 {
-            ptr::copy(self.buf + self.n, s.as_ptr() as u64, k);
-        }
-        self.n += s.len() as u64;
-    }
-}
-
-fn to_result(r: Result<usize, Error>) -> i32 {
-    match r {
-        Ok(n) => n.min(i32::MAX as usize) as i32,
-        Err(Error::Invalid) => {
-            errno::set(EINVAL);
-            -1
-        }
-        Err(Error::Encoding) => {
-            errno::set(EILSEQ);
-            -1
-        }
     }
 }
 
@@ -128,9 +63,8 @@ pub extern "C" fn vfprintf(file: Ptr, format: Ptr, va: Ptr) -> i32 {
     }
     stdio::with(file, -1, |s| {
         let failed = s.failed();
-        let r =
-            printf::format::<u8, _, _>(format, &mut GuestEnv { va: VaList::new(va) }, &mut StreamOut { s }, &config());
-        let n = to_result(r);
+        let r = printf::format::<u8, _, _>(format, &mut GuestEnv::new_in(Vc, va), &mut StreamOut { s }, &config());
+        let n = to_result(Vc, r);
         if n >= 0 && s.failed() && !failed { -1 } else { n }
     })
 }
@@ -146,10 +80,10 @@ pub extern "C" fn fprintf_va(file: Ptr, format: Ptr, va: Ptr) -> i32 {
 /// Format into `count` bytes at `buf`: the length of the whole output, or
 /// the error's -1.
 fn format_into(buf: u64, count: u64, format: u64, va: u64) -> Result<u64, i32> {
-    let mut out = BufOut { buf, cap: count, n: 0 };
-    match printf::format::<u8, _, _>(format, &mut GuestEnv { va: VaList::new(va) }, &mut out, &config()) {
+    let mut out = BufOut { buf, cap: count, n: 0, unit: 1 };
+    match printf::format::<u8, _, _>(format, &mut GuestEnv::new_in(Vc, va), &mut out, &config()) {
         Ok(n) => Ok(n as u64),
-        Err(e) => Err(to_result(Err(e))),
+        Err(e) => Err(to_result(Vc, Err(e))),
     }
 }
 
@@ -226,37 +160,6 @@ pub extern "C" fn vsprintf(buf: Ptr, format: Ptr, va: Ptr) -> i32 {
     sprintf_va(nt_types::narrow(buf), nt_types::narrow(format), nt_types::narrow(va))
 }
 
-/// The input string and format of `sscanf` in guest memory, read no
-/// further than their NULs, and its `va_list`.
-struct GuestScan {
-    input: u64,
-    input_len: usize,
-    format: u64,
-    format_len: usize,
-    va: VaList,
-}
-
-impl Scan for GuestScan {
-    const X86: bool = cfg!(target_arch = "x86");
-    fn fmt(&self, i: usize) -> u32 {
-        if i < self.format_len { u32::from(GuestPtr::<u8>::new(self.format).add(i).read()) } else { 0 }
-    }
-    fn input(&self, i: usize) -> Option<u32> {
-        (i < self.input_len).then(|| u32::from(GuestPtr::<u8>::new(self.input).add(i).read()))
-    }
-    fn arg(&mut self) -> u64 {
-        self.va.arg()
-    }
-    fn store(&mut self, addr: u64, value: u64, size: usize) {
-        match size {
-            1 => ptr::write_u8(addr, value as u8),
-            2 => ptr::write_u16(addr, value as u16),
-            4 => ptr::write_u32(addr, value as u32),
-            _ => ptr::write_u64(addr, value),
-        }
-    }
-}
-
 /// `sscanf`'s body: `int sscanf(const char *input, const char *format,
 /// ...)`: the number of fields assigned, or `EOF` if the input ended
 /// before the first conversion.
@@ -268,12 +171,5 @@ pub extern "C" fn sscanf_va(input: Ptr, format: Ptr, va: Ptr) -> i32 {
         errno::set(EINVAL);
         return scanf::EOF;
     }
-    let mut s = GuestScan {
-        input,
-        input_len: ptr::strlen(input),
-        format,
-        format_len: ptr::strlen(format),
-        va: VaList::new(va),
-    };
-    scanf::scan(&mut s)
+    common_vsscanf(Vc, Config::default(), input, u64::MAX, format, va)
 }

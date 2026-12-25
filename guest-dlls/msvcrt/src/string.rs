@@ -7,6 +7,9 @@
 use guest_common::ptr::{self, GuestPtr};
 use nt_types::Ptr;
 
+use crate::text::Vc;
+use crt_text::string::{narrow, strdup_in, stricmp_in, strnicmp_in, strtok_in, tolower_in, toupper_in, wcsnicmp_in};
+
 /// The NUL-terminated string at `addr`, without its terminator.
 fn cstr<'a>(addr: u64) -> &'a [u8] {
     ptr::bytes(addr, ptr::strlen(addr))
@@ -166,18 +169,7 @@ pub extern "C" fn strcoll(a: Ptr, b: Ptr) -> i32 {
 /// `char *_strdup(const char *s)`: NULL gives NULL.
 #[unsafe(no_mangle)]
 pub extern "C" fn _strdup(s: Ptr) -> u64 {
-    let s = nt_types::wide(s);
-    if s == 0 {
-        return 0;
-    }
-    let n = ptr::strlen(s) as u64 + 1;
-    let p = crate::heap::alloc(n, false);
-    if p != 0 {
-        ptr::copy(p, s, n);
-    } else {
-        crate::errno::set(crate::errno::ENOMEM);
-    }
-    p
+    strdup_in(Vc, nt_types::wide(s))
 }
 
 /// `size_t wcslen(const wchar_t *s)`
@@ -265,40 +257,15 @@ pub extern "C" fn perror(prefix: Ptr) {
 
 // ------------------------------------------------------------ character classes
 
-/// The `_ctype` bits of byte `c` (`_UPPER` 0x1, `_LOWER` 0x2, `_DIGIT` 0x4,
-/// `_SPACE` 0x8, `_PUNCT` 0x10, `_CONTROL` 0x20, `_BLANK` 0x40, `_HEX` 0x80,
-/// alphabetic 0x100): ASCII in every locale; bytes above 0x7F only in a
-/// code-page 1252 `LC_CTYPE`, through Unicode's retained CTYPE1 table
-/// (D177, D178).
-fn class(c: i32) -> u32 {
-    match c {
-        0x09..=0x0d => 0x28,
-        0x00..=0x1f | 0x7f => 0x20,
-        0x20 => 0x48,
-        0x30..=0x39 => 0x84,
-        0x41..=0x46 => 0x181,
-        0x47..=0x5a => 0x101,
-        0x61..=0x66 => 0x182,
-        0x67..=0x7a => 0x102,
-        0x21..=0x7e => 0x10,
-        0x80..=0xff if crate::locale::___lc_codepage_func() == 1252 => {
-            let mut wide = 0u16;
-            let mut b = c as u8;
-            if crate::imports::MultiByteToWideChar(1252, 0, ptr::addr_of(&mut b), 1, ptr::addr_of(&mut wide), 1) != 1 {
-                return 0;
-            }
-            u32::from(crt::classification::ctype1(wide).unwrap_or(0) & 0x1ff)
-        }
-        _ => 0,
-    }
-}
-
+// The `_ctype` bits of a byte: ASCII in every locale; bytes above 0x7F only in
+// a code-page 1252 `LC_CTYPE`, through the classes of [`crt_text::string`],
+// which the `_l` forms use too (D1191).
 macro_rules! ctype {
     ($($name:ident = $mask:expr;)*) => {$(
         #[doc = concat!("`int ", stringify!($name), "(int c)`")]
         #[unsafe(no_mangle)]
         pub extern "C" fn $name(c: i32) -> i32 {
-            (class(c) & $mask) as i32
+            narrow(Vc, c, $mask)
         }
     )*};
 }
@@ -317,126 +284,45 @@ ctype! {
     iscntrl = 0x20;
 }
 
-/// `int tolower(int c)`: ASCII letters only. A byte above 0x7F comes back
-/// unchanged, also in a code-page 1252 `LC_CTYPE`, where Windows maps it
-/// (partial, D178).
+/// `int tolower(int c)`: the ASCII letters, and those above 0x7F in a
+/// code-page 1252 `LC_CTYPE` (D1191).
 #[unsafe(no_mangle)]
 pub extern "C" fn tolower(c: i32) -> i32 {
-    if (0x41..=0x5a).contains(&c) { c + 0x20 } else { c }
+    tolower_in(Vc, c)
 }
 
 /// `int toupper(int c)`
 #[unsafe(no_mangle)]
 pub extern "C" fn toupper(c: i32) -> i32 {
-    if (0x61..=0x7a).contains(&c) { c - 0x20 } else { c }
+    toupper_in(Vc, c)
 }
 
 // M9 Task 46 step 2 (D738): busybox's case-insensitive compares and
 // `strtok`, in the "C" locale (ASCII folding), as ucrtbase's. A NULL string
 // sets `EINVAL` and returns `_NLSCMPERROR` (D177: no handler ABI here).
 
-/// `_NLSCMPERROR`.
-const NLSCMPERROR: i32 = i32::MAX;
-
-fn fold(a: &[u8], b: &[u8]) -> i32 {
-    let l = |c: &u8| c.to_ascii_lowercase();
-    a.iter().map(l).cmp(b.iter().map(l)) as i32
-}
-
-fn nls_invalid() -> i32 {
-    crate::errno::set(crate::errno::EINVAL);
-    NLSCMPERROR
-}
-
 /// `int _stricmp(const char *a, const char *b)`: -1, 0 or 1.
 #[unsafe(no_mangle)]
 pub extern "C" fn _stricmp(a: Ptr, b: Ptr) -> i32 {
-    let a = nt_types::wide(a);
-    let b = nt_types::wide(b);
-    if a == 0 || b == 0 {
-        return nls_invalid();
-    }
-    fold(cstr(a), cstr(b))
+    stricmp_in(Vc, nt_types::wide(a), nt_types::wide(b))
 }
 
 /// `int _strnicmp(const char *a, const char *b, size_t n)`
 #[unsafe(no_mangle)]
 pub extern "C" fn _strnicmp(a: Ptr, b: Ptr, n: Ptr) -> i32 {
-    let a = nt_types::wide(a);
-    let b = nt_types::wide(b);
-    let n = nt_types::wide(n);
-    if n == 0 {
-        return 0;
-    }
-    if a == 0 || b == 0 {
-        return nls_invalid();
-    }
-    fold(bounded(a, n), bounded(b, n))
+    strnicmp_in(Vc, nt_types::wide(a), nt_types::wide(b), nt_types::wide(n))
 }
 
 /// `int _wcsnicmp(const wchar_t *a, const wchar_t *b, size_t n)`: A to Z
 /// folded.
 #[unsafe(no_mangle)]
 pub extern "C" fn _wcsnicmp(a: Ptr, b: Ptr, n: Ptr) -> i32 {
-    let a = nt_types::wide(a);
-    let b = nt_types::wide(b);
-    let n = nt_types::wide(n);
-    if n == 0 {
-        return 0;
-    }
-    if a == 0 || b == 0 {
-        return nls_invalid();
-    }
-    let f = |c: u16| if (0x41..=0x5a).contains(&c) { c + 0x20 } else { c };
-    let (a, b) = (GuestPtr::<u16>::new(a), GuestPtr::<u16>::new(b));
-    for i in 0..n as usize {
-        let (x, y) = (f(a.add(i).read()), f(b.add(i).read()));
-        if x != y {
-            return if x < y { -1 } else { 1 };
-        }
-        if x == 0 {
-            return 0;
-        }
-    }
-    0
+    wcsnicmp_in(Vc, nt_types::wide(a), nt_types::wide(b), nt_types::wide(n))
 }
 
 /// `char *strtok(char *s, const char *delim)`: the position is kept per
 /// thread (`Ptd.strtok`). A NULL `delim` sets `EINVAL` and returns NULL.
 #[unsafe(no_mangle)]
 pub extern "C" fn strtok(s: Ptr, delim: Ptr) -> u64 {
-    let s = nt_types::wide(s);
-    let delim = nt_types::wide(delim);
-    if delim == 0 {
-        crate::errno::set(crate::errno::EINVAL);
-        return 0;
-    }
-    let mut set = [false; 256];
-    for &b in cstr(delim) {
-        set[usize::from(b)] = true;
-    }
-    use crate::errno::Ptd;
-    let ctx = guest_common::field!(crate::errno::ptd(), Ptd.strtok);
-    let mut p = if s != 0 { s } else { nt_types::wide(ctx.read()) };
-    if p == 0 {
-        return 0;
-    }
-    let at = |p: u64| GuestPtr::<u8>::new(p).read();
-    while at(p) != 0 && set[usize::from(at(p))] {
-        p += 1;
-    }
-    if at(p) == 0 {
-        ctx.write(0);
-        return 0;
-    }
-    let start = p;
-    while at(p) != 0 && !set[usize::from(at(p))] {
-        p += 1;
-    }
-    if at(p) != 0 {
-        GuestPtr::<u8>::new(p).write(0);
-        p += 1;
-    }
-    ctx.write(nt_types::narrow(p));
-    start
+    strtok_in(Vc, nt_types::wide(s), nt_types::wide(delim))
 }

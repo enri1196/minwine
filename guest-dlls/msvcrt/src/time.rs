@@ -44,7 +44,7 @@ static SET: AtomicBool = AtomicBool::new(false);
 static NAMES: [[core::sync::atomic::AtomicU64; 8]; 2] =
     [const { [const { core::sync::atomic::AtomicU64::new(0) }; 8] }; 2];
 
-fn name_addr(i: usize) -> u64 {
+pub fn name_addr(i: usize) -> u64 {
     NAMES[i].as_ptr() as u64
 }
 
@@ -71,7 +71,7 @@ fn save(z: &Zone) {
     ZONE[4].store(pack(b), Ordering::Relaxed);
 }
 
-fn zone() -> Zone {
+pub fn zone() -> Zone {
     if !SET.load(Ordering::Acquire) {
         _tzset();
     }

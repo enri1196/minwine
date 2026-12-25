@@ -1181,6 +1181,7 @@ name = "msvcrt"
 version = "0.0.1"
 dependencies = [
  "crt",
+ "crt-text",
  "guest-build",
  "guest-common",
  "nt-types",

@@ -27,25 +27,25 @@ macro_rules! mb_l {
         $(#[$m])*
         #[unsafe(no_mangle)]
         pub extern "C" fn $name($($a: $t),*) $(-> $r)? {
-            $core(State::App $(, arg!($t, $a))*, 0)
+            $core(State::App $(, crt_text::arg!($t, $a))*, 0)
         }
 
         #[doc = concat!("`", stringify!($name), "`'s OS-mode twin: the OS CRT state's page and locale (D154, D896).")]
         #[unsafe(no_mangle)]
         pub extern "C" fn $o_name($($a: $t),*) $(-> $r)? {
-            $core(State::Os $(, arg!($t, $a))*, 0)
+            $core(State::Os $(, crt_text::arg!($t, $a))*, 0)
         }
 
         #[doc = concat!("`", stringify!($name), "` in a `_locale_t`'s code page and locale, the calling state's for NULL (D895, D896).")]
         #[unsafe(no_mangle)]
         pub extern "C" fn $name_l($($a: $t,)* locale: Ptr) $(-> $r)? {
-            $core(State::App $(, arg!($t, $a))*, nt_types::wide(locale))
+            $core(State::App $(, crt_text::arg!($t, $a))*, nt_types::wide(locale))
         }
 
         #[doc = concat!("`", stringify!($name_l), "`'s OS-mode twin: the passed locale, else the OS state's (D896).")]
         #[unsafe(no_mangle)]
         pub extern "C" fn $o_name_l($($a: $t,)* locale: Ptr) $(-> $r)? {
-            $core(State::Os $(, arg!($t, $a))*, nt_types::wide(locale))
+            $core(State::Os $(, crt_text::arg!($t, $a))*, nt_types::wide(locale))
         }
     };
 }
@@ -155,21 +155,21 @@ mb_l! {
 }
 
 macro_rules! mbc_range {
-    ($($name:ident, $o_name:ident, $name_l:ident, $o_name_l:ident => $core:ident = $lo:expr, $hi:expr;)*) => {$(
+    ($($name:ident, $o_name:ident, $name_l:ident, $o_name_l:ident => $core:ident;)*) => {$(
         mb_l! {
-            #[doc = concat!("`int ", stringify!($name), "(unsigned int c)` (D896): code page 932's ", stringify!($lo), " to ", stringify!($hi), " (Learn).")]
+            #[doc = concat!("`int ", stringify!($name), "(unsigned int c)` (D896): a range of code page 932.")]
             $name, $o_name, $name_l, $o_name_l => $core(c: u32) -> i32
         }
     )*};
 }
 
 mbc_range! {
-    _ismbchira, _o__ismbchira, _ismbchira_l, _o__ismbchira_l => ismbchira_in = 0x829f, 0x82f1;
-    _ismbckata, _o__ismbckata, _ismbckata_l, _o__ismbckata_l => ismbckata_in = 0x8340, 0x8396;
-    _ismbcsymbol, _o__ismbcsymbol, _ismbcsymbol_l, _o__ismbcsymbol_l => ismbcsymbol_in = 0x8141, 0x81ac;
-    _ismbcl0, _o__ismbcl0, _ismbcl0_l, _o__ismbcl0_l => ismbcl0_in = 0x8140, 0x889e;
-    _ismbcl1, _o__ismbcl1, _ismbcl1_l, _o__ismbcl1_l => ismbcl1_in = 0x889f, 0x9872;
-    _ismbcl2, _o__ismbcl2, _ismbcl2_l, _o__ismbcl2_l => ismbcl2_in = 0x989f, 0xea9e;
+    _ismbchira, _o__ismbchira, _ismbchira_l, _o__ismbchira_l => ismbchira_in;
+    _ismbckata, _o__ismbckata, _ismbckata_l, _o__ismbckata_l => ismbckata_in;
+    _ismbcsymbol, _o__ismbcsymbol, _ismbcsymbol_l, _o__ismbcsymbol_l => ismbcsymbol_in;
+    _ismbcl0, _o__ismbcl0, _ismbcl0_l, _o__ismbcl0_l => ismbcl0_in;
+    _ismbcl1, _o__ismbcl1, _ismbcl1_l, _o__ismbcl1_l => ismbcl1_in;
+    _ismbcl2, _o__ismbcl2, _ismbcl2_l, _o__ismbcl2_l => ismbcl2_in;
 }
 
 mb_l! {
