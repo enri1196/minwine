@@ -46,7 +46,7 @@ use guest_common::field;
 use guest_common::ptr::{self, GuestPtr};
 
 use crate::errno::{self, ENOMEM, Ptd};
-use crate::imports::{GetLocalTime, MultiByteToWideChar};
+use crate::imports::{GetACP, GetLocalTime, MultiByteToWideChar};
 
 /// msvcrt's state, in the locale of the `_locale_t` it holds, or its own for
 /// NULL. msvcrt exports no `_create_locale`; a `_locale_t` a program has is
@@ -99,9 +99,10 @@ impl crt_text::Crt for Msvcrt {
         }
     }
 
-    /// The single-byte page the runtime starts with; there is no `_setmbcp`.
+    /// The page the runtime starts with, the system's ANSI one (Learn,
+    /// "_setmbcp"); ucrtbase starts with none (D890). `_setmbcp` is not there.
     fn mbcp(self) -> u32 {
-        0
+        GetACP()
     }
 
     fn mbctype(self) -> &'static [AtomicU8; 257] {

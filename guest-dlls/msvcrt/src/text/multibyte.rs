@@ -3,8 +3,8 @@
 //!
 //! A plain `_ismbb*`, `_ismbc*`, `_mbb*`, `_mbc*` or `_mbs*` function reads
 //! msvcrt's multibyte code page, its `_l` form that of the `_locale_t`. The
-//! page is a single-byte one: Learn has it start as the system's ANSI code
-//! page, 1252 here (D107), and `_setmbcp` is not there yet.
+//! page is the system's ANSI code page, 1252 here (D107), a single-byte one:
+//! Learn has it start so, and `_setmbcp` is not there yet.
 //!
 //! `_mbscat`, `_mbscpy` and `_mbsdup` read no code page (Learn): they are
 //! `strcat`, `strcpy` and `_strdup`, by `exports.def` aliases.
