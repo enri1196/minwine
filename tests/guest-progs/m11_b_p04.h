@@ -11,7 +11,11 @@
 #define NT(type) __declspec(dllimport) type NTAPI
 // An import the toolchain's i686 library lacks: a variable `IMPORT` fills.
 #define NTP(name, ...) static ULONG(NTAPI *name)(__VA_ARGS__)
-#define IMPORT(name) (*(void **)&name = (void *)GetProcAddress(GetModuleHandleA("ntdll.dll"), #name))
+#define IMPORT(name) ((*(void **)&name = (void *)GetProcAddress(GetModuleHandleA("ntdll.dll"), #name)) || missing(#name))
+static inline int missing(const char *name) {
+    printf("no %s\n", name);
+    return 0;
+}
 #define COUNT(a) (sizeof(a) / sizeof *(a))
 
 typedef struct {

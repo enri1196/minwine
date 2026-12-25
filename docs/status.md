@@ -2346,7 +2346,8 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   parameters from a template; registered waits, work items and the older timer
   calls, which kernelbase's now use, and a pool's base priority; the other event
   writes, classic trace providers and thread activity ids, still without a
-  session.
+  session; the time zone, elapsed and cutover times, and what the system, the
+  session and the calling process and thread are.
 
 ## Open
 

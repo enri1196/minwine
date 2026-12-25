@@ -4,7 +4,7 @@
 
 use nt_types::abi::{BuffPtr, ObjectAttributes, UnicodeString};
 use nt_types::file::OBJ_CASE_INSENSITIVE;
-use nt_types::registry::{access, value_class};
+use nt_types::registry::{access, value_class, value_type};
 use nt_types::{NtStatus, Ptr, SPtr, narrow, wide, wide_s};
 use rtl::regquery::{self, HANDLE, OPTIONAL, Registry, Target, USER, Which};
 
@@ -225,6 +225,42 @@ pub extern "system" fn RtlWriteRegistryValue(
     };
     let mut name = counted(wide(name));
     stubs::NtSetValueKey(narrow(key.handle), narrow(addr_of(&mut name)), 0, kind, data, len)
+}
+
+/// `RTL_REGISTRY_CONTROL`, and its value that marks a portable system (Windows
+/// To Go; the place is inferred).
+const CONTROL: u32 = 2;
+const PORTABLE: &str = "PortableOperatingSystem";
+
+/// `NTSTATUS RtlCheckPortableOperatingSystem(PBOOLEAN IsPortable)`: a DWORD
+/// that is not 0; without one the system is not portable.
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlCheckPortableOperatingSystem(out: Ptr) -> u32 {
+    let key = match place(CONTROL, 0, access::QUERY_VALUE, false) {
+        Ok(k) => k,
+        Err(s) => return s.to_raw(),
+    };
+    let text: [u16; PORTABLE.len()] = core::array::from_fn(|i| PORTABLE.as_bytes()[i].into());
+    let mut name = UnicodeString::counted(BuffPtr::of(&text), text.len());
+    // `KEY_VALUE_PARTIAL_INFORMATION` with a DWORD: its index, type, length
+    // and data.
+    let (mut value, mut need) = ([0u32; 4], 0u32);
+    let (info, size) = (narrow(addr_of(&mut value)), size_of_val(&value) as u32);
+    let name = narrow(addr_of(&mut name));
+    let s =
+        stubs::NtQueryValueKey(narrow(key.handle), name, value_class::PARTIAL, info, size, narrow(addr_of(&mut need)));
+    let dword = s == 0 && value[1] == value_type::DWORD && value[2] == 4;
+    ptr::write_u8(wide(out), (dword && value[3] != 0).into());
+    0
+}
+
+/// `NTSTATUS RtlSetPortableOperatingSystem(BOOLEAN IsPortable)`
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlSetPortableOperatingSystem(portable: u8) -> u32 {
+    let text: [u16; PORTABLE.len() + 1] = core::array::from_fn(|i| PORTABLE.as_bytes().get(i).map_or(0, |&b| b.into()));
+    let mut value = u32::from(portable != 0);
+    let (name, data) = (narrow(BuffPtr::of(&text).addr()), narrow(addr_of(&mut value)));
+    RtlWriteRegistryValue(CONTROL, 0, name, value_type::DWORD, data, 4)
 }
 
 /// `NTSTATUS RtlDeleteRegistryValue(ULONG RelativeTo, PCWSTR Path, PCWSTR

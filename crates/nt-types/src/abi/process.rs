@@ -58,9 +58,12 @@ crate::abi_struct! {
         /// `GetThreadLocale` answers and `SetThreadLocale` sets (D862; phnt's
         /// name and offset, the field's use inferred).
         pub current_locale: u32 = 0x108 | 0xC4,
-        /// `FpSoftwareStatusRegister` to `WorkingOnBehalfTicket`
-        /// (`ActivationStack` at 0x290 among them).
-        pub _r3b: [u8; crate::pick(0x1B4, 0xDC)] = 0x10C | 0xC8,
+        /// `FpSoftwareStatusRegister` to `PlaceholderReserved`.
+        pub _r3b: [u8; crate::pick(0x180, 0xB8)] = 0x10C | 0xC8,
+        /// `ULONG ProxiedProcessId`, `RtlSetProxiedProcessId`'s.
+        pub proxied_process_id: u32 = 0x28C | 0x180,
+        /// `ActivationStack` and `WorkingOnBehalfTicket`.
+        pub _r3c: [u8; crate::pick(0x30, 0x20)] = 0x290 | 0x184,
         /// `NTSTATUS ExceptionCode`: what `KiRaiseUserExceptionDispatcher`
         /// raises (M7).
         pub exception_code: u32 = 0x2C0 | 0x1A4,
@@ -168,7 +171,9 @@ impl Default for Teb {
             last_error_value: 0,
             _r3: [0; crate::pick(0x9C, 0x8C)],
             current_locale: 0,
-            _r3b: [0; crate::pick(0x1B4, 0xDC)],
+            _r3b: [0; crate::pick(0x180, 0xB8)],
+            proxied_process_id: 0,
+            _r3c: [0; crate::pick(0x30, 0x20)],
             exception_code: 0,
             _pad0: [0; crate::pick(4, 0)],
             activation_context_stack_pointer: 0,
@@ -620,8 +625,13 @@ crate::abi_struct! {
         pub active_processor_count: u32 = 0x3C0,
         /// `UCHAR ActiveGroupCount`.
         pub active_group_count: u8 = 0x3C4,
-        /// `Reserved9` to the end.
-        pub _r10: [u8; 0x35B] = 0x3C5,
+        /// `Reserved9`.
+        pub _r10: [u8; 3] = 0x3C5,
+        /// When `TimeZoneBias` began and when it ends: UTC's never does.
+        pub time_zone_bias_effective_start: u64 = 0x3C8,
+        pub time_zone_bias_effective_end: u64 = 0x3D0,
+        /// `XState` to the end.
+        pub _r11: [u8; 0x348] = 0x3D8,
     }
 }
 
@@ -704,7 +714,10 @@ impl Default for KuserSharedData {
             _r9: [0; 0x8C],
             active_processor_count: 0,
             active_group_count: 0,
-            _r10: [0; 0x35B],
+            _r10: [0; 3],
+            time_zone_bias_effective_start: 0,
+            time_zone_bias_effective_end: 0,
+            _r11: [0; 0x348],
         }
     }
 }

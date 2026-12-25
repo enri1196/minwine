@@ -22,6 +22,12 @@ guest_common::imports! {
     fn RtlQueryInformationActivationContext(flags: u32, h: Ptr, sub: Ptr, class: u32, buf: Ptr, len: Ptr, ret: Ptr) -> u32;
     fn RtlReleaseActivationContext(h: Ptr) -> ();
     fn RtlZombifyActivationContext(h: Ptr) -> u32;
+    fn RtlQueryTimeZoneInformation(tz: Ptr) -> u32;
+    fn RtlQueryDynamicTimeZoneInformation(tz: Ptr) -> u32;
+    fn RtlSetTimeZoneInformation(tz: Ptr) -> u32;
+    fn RtlSetDynamicTimeZoneInformation(tz: Ptr) -> u32;
+    fn RtlQueryUnbiasedInterruptTime(t: Ptr) -> u8;
+    fn RtlGetProductInfo(major: u32, minor: u32, sp_major: u32, sp_minor: u32, out: Ptr) -> u8;
     fn LdrFindResource_U(base: Ptr, info: Ptr, level: u32, out: Ptr) -> u32;
     fn LdrEnumResources(base: Ptr, info: Ptr, level: u32, count: Ptr, out: Ptr) -> u32;
 
