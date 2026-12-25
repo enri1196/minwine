@@ -1154,7 +1154,13 @@ pub extern "system" fn RtlRaiseException(record: Ptr) {
     field!(record_at(record), ExceptionRecord.exception_address).write(c.rip);
     let context = addr_of(&mut c);
     if dispatch_exception(record, context) {
-        RtlRestoreContext(context, 0)
+        // A handler that continues execution returns to the caller from here,
+        // which the compiler must not take for a call that never does: ntdll's
+        // own callers would have no code after it.
+        if core::hint::black_box(true) {
+            RtlRestoreContext(context, 0)
+        }
+        return;
     }
     second_chance(record, context)
 }

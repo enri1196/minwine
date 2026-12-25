@@ -42,12 +42,12 @@ const GENERIC: u32 = 0xF000_0000;
 const SE_DACL_PRESENT: u16 = 0x0004;
 const SE_SELF_RELATIVE: u16 = 0x8000;
 /// `INHERIT_ONLY_ACE`.
-const INHERIT_ONLY: u8 = 0x08;
+pub(crate) const INHERIT_ONLY: u8 = 0x08;
 /// `ACCESS_ALLOWED_ACE_TYPE`, `ACCESS_DENIED_ACE_TYPE`.
 const ALLOWED: u8 = 0;
 const DENIED: u8 = 1;
 /// S-1-3-4, `OWNER RIGHTS`.
-const OWNER_RIGHTS: [u8; 12] = [1, 1, 0, 0, 0, 0, 0, 3, 4, 0, 0, 0];
+pub(crate) const OWNER_RIGHTS: [u8; 12] = [1, 1, 0, 0, 0, 0, 0, 3, 4, 0, 0, 0];
 
 /// Why the check itself failed (the call's status, not the verdict).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -22,7 +22,7 @@ use crate::stubs;
 
 /// Where a counted path goes: the caller's own buffer when it fits there,
 /// else a new one for `RtlFreeUnicodeString`.
-struct Output {
+pub(crate) struct Output {
     fixed: GuestPtr<UnicodeString>,
     dynamic: GuestPtr<UnicodeString>,
     /// The string used is stored here.
@@ -35,7 +35,7 @@ struct Output {
 impl Output {
     /// NULL arguments are none; with neither string only `required` is an
     /// answer *(inferred)*.
-    fn new(fixed: Ptr, dynamic: Ptr, used: Ptr, required: Ptr) -> Output {
+    pub(crate) fn new(fixed: Ptr, dynamic: Ptr, used: Ptr, required: Ptr) -> Output {
         let (used, required) = (wide(used), wide(required));
         for at in [used, required].into_iter().filter(|&at| at != 0) {
             write_ptr(at, 0);
@@ -43,7 +43,7 @@ impl Output {
         Output { fixed: GuestPtr::new(wide(fixed)), dynamic: GuestPtr::new(wide(dynamic)), used, required }
     }
 
-    fn put(&self, text: &[u16]) -> Result<(), NtStatus> {
+    pub(crate) fn put(&self, text: &[u16]) -> Result<(), NtStatus> {
         let bytes = 2 * (text.len() + 1);
         let refuse = |s: NtStatus| {
             if self.required != 0 {
@@ -73,7 +73,7 @@ impl Output {
     }
 }
 
-fn raw(r: Result<(), NtStatus>) -> u32 {
+pub(crate) fn raw(r: Result<(), NtStatus>) -> u32 {
     r.err().unwrap_or(NtStatus::SUCCESS).to_raw()
 }
 

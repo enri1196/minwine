@@ -1,0 +1,9 @@
+# M11, D1167 (tests/guest-progs/m11_b_p04_rest_checks.c): isolation redirection, RtlAssert, the loader's failure
+# data, silent exits, a token's object directory, OWNER RIGHTS entries and the
+# calls minwine refuses
+# Self-checking, no goldens: it must exit 0 (D49).
+exe = m11_b_p04_rest_checks.exe
+since = M11
+oracle = no
+profiles = no-display
+timeout-seconds = 60

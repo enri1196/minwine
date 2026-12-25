@@ -86,6 +86,7 @@ pub mod heapextra;
 #[cfg(not(target_arch = "x86"))]
 pub mod icb;
 pub mod image;
+pub mod isolation;
 pub mod math;
 mod mem;
 pub mod message;
@@ -99,6 +100,7 @@ pub mod path;
 pub mod pathextra;
 pub mod pool;
 pub mod process;
+pub mod procextra;
 pub mod procparams;
 mod ptr;
 #[cfg(not(target_arch = "x86"))]

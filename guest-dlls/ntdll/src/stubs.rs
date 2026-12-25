@@ -573,7 +573,11 @@ pub extern "system" fn LdrLoadDll(path: Ptr, characteristics: Ptr, name: Ptr, ha
     let characteristics = nt_types::wide(characteristics);
     let name = nt_types::wide(name);
     let handle = nt_types::wide(handle);
-    crate::dlldir::load(path, characteristics, name, handle)
+    let s = crate::dlldir::load(path, characteristics, name, handle);
+    if s != 0 {
+        crate::procextra::note_failure(s, name);
+    }
+    s
 }
 
 /// `NTSTATUS LdrGetDllHandle(PWSTR DllPath, PULONG DllCharacteristics,

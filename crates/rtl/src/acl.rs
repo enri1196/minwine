@@ -352,6 +352,15 @@ pub fn used(acl: &[u8]) -> Option<usize> {
     entries(acl).try_fold(Acl::SIZE, |_, e| e.ok().map(|(at, ace)| at + ace.len()))
 }
 
+/// `RtlOwnerAcesPresent`: does an entry of the ACL name `OWNER RIGHTS`
+/// (S-1-3-4), which takes the owner's place in an access check? An entry only
+/// for inheritance takes no part in it, so it does not count (inferred, as is
+/// that this is phnt's "owner flag").
+pub fn has_owner_rights(acl: &[u8]) -> bool {
+    use crate::access::{INHERIT_ONLY, OWNER_RIGHTS};
+    entries(acl).flatten().any(|(_, ace)| ace[1] & INHERIT_ONLY == 0 && sid_of(ace) == Some(&OWNER_RIGHTS))
+}
+
 /// `RtlValidAcl` (Learn's `IsValidAcl`: the revision and that the entries
 /// match the count and size). Inferred from the layouts: sizes are
 /// multiples of 4, and an entry of a type `winnt.h` defines holds a whole
@@ -617,6 +626,30 @@ mod tests {
         let mut c = acl_bytes(24, 2);
         assert_eq!(add(&mut c, 2, 1, &WORLD), Err(Error::AllottedSpaceExceeded));
     }
+
+    #[test]
+    fn owner_rights_count_only_where_they_apply() {
+        const OWNER: [u8; 12] = [1, 1, 0, 0, 0, 0, 0, 3, 4, 0, 0, 0];
+        let with = |flags: u8, sid: &[u8]| {
+            let mut b = acl_bytes(64, 2);
+            add(&mut b, 2, 1, &WORLD).unwrap();
+            add(&mut b, 2, 1, sid).unwrap();
+            // The second entry's `AceFlags`.
+            b[8 + 20 + 1] = flags;
+            b
+        };
+        assert!(has_owner_rights(&with(0, &OWNER)));
+        assert!(has_owner_rights(&with(3, &OWNER)));
+        assert!(!has_owner_rights(&with(INHERIT_ONLY_FLAG, &OWNER)));
+        assert!(!has_owner_rights(&with(0, &WORLD)));
+        assert!(!has_owner_rights(&acl_bytes(64, 2)));
+        assert!(!has_owner_rights(&[]));
+        // An entry that is cut off has no SID.
+        assert!(!has_owner_rights(&with(0, &OWNER)[..40]));
+    }
+
+    /// `INHERIT_ONLY_ACE`.
+    const INHERIT_ONLY_FLAG: u8 = 8;
 
     #[test]
     fn the_acl_revision_rises_to_the_entrys() {
