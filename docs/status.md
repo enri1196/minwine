@@ -2344,7 +2344,9 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   blocks and image checksums; NT paths back to DOS ones, counted full paths and
   searches, environment blocks from strings and other code pages, process
   parameters from a template; registered waits, work items and the older timer
-  calls, which kernelbase's now use, and a pool's base priority.
+  calls, which kernelbase's now use, and a pool's base priority; the other event
+  writes, classic trace providers and thread activity ids, still without a
+  session.
 
 ## Open
 

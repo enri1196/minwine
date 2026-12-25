@@ -1391,3 +1391,14 @@ RtlSetTimer
 RtlCancelTimer
 RtlSetThreadPoolStartFunc
 TpSetPoolThreadBasePriority
+EtwEventActivityIdControl
+EtwEventWriteEx
+EtwEventWriteFull
+EtwEventWriteString
+EtwGetTraceEnableFlags
+EtwGetTraceEnableLevel
+EtwGetTraceLoggerHandle
+EtwRegisterTraceGuidsW
+EtwTraceMessage
+EtwTraceMessageVa
+EtwUnregisterTraceGuids
