@@ -2407,3 +2407,7 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   (`SHCreateMemStream`), files and registry values, the `IStream_*` helpers,
   `SHCreateThread` with its flags, thread references, string conversions, and
   shared memory within one process (`SHAllocShared`).
+- shlwapi's file associations (P17, D1324): commands, programs, names, icons, DDE
+  texts and other strings of a file type, scheme, class or program
+  (`AssocQueryString`, `AssocQueryKey`, `IQueryAssociations`), perceived types and
+  `AssocIsDangerous`, from the registry. The user's default programs do not exist.

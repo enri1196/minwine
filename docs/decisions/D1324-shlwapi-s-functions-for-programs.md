@@ -225,6 +225,35 @@ lines ("For a native run" below).
 - *Conversions* return the count written with the terminator, also when they cut
   (Learn; Wine does not), and never cut an ANSI character.
 
+## File types and programs
+
+This replaces D740 item 5, which had `AssocQueryStringW` for
+`ASSOCSTR_COMMAND` alone; its rules for `pszAssoc` and the output stay.
+
+- *Where.* shlwapi's `assoc.rs` over `shell::assoc`. `AssocCreate`'s object and
+  the functions ask the same code. No settings program exists here, so the
+  user's default programs are not read, and the strings that come from them
+  (`ASSOCSTR_APPID`, `_APPPUBLISHER`, `_APPICONREFERENCE`) and
+  `_SUPPORTED_URI_PROTOCOLS`, whose registry form Learn leaves open, are
+  `ERROR_NOT_SUPPORTED`.
+- *Which key.* The class, the extension's key, `BaseClass`, then `*` or `Folder`
+  when a flag asks for them (order inferred). A CLSID stands for its ProgID
+  unless `ASSOCF_INIT_NOREMAPCLSID` is set, and an extension without a class for
+  `Unknown`, if that is registered.
+- *Which verb.* The one asked for, else the class's default, else `open`, else
+  the first (Learn, `ShellExecuteEx`). Nothing found is `ERROR_NO_ASSOCIATION`
+  (inferred; Wine says `ERROR_FILE_NOT_FOUND`).
+- *Programs.* What stands in quotes, or what ends with the first `.exe` or
+  `.dll`. A name without a folder is searched for, and `ASSOCF_VERIFY` answers
+  `ERROR_FILE_NOT_FOUND` when the program is not there (both inferred).
+- *`AssocIsDangerous`* knows the examples of `SaferiIsExecutableFileType`'s page and
+  nine more kinds (`.dll`, `.hta`, `.jse`, `.msi`, `.msp`, `.ps1`, `.reg`, `.scr`,
+  `.wsf`, inferred), the classes of these, and `FTA_AlwaysUnsafe`. Learn says that
+  its list is not complete, so FALSE is no promise that a type is harmless.
+- *`AssocGetPerceivedType`* has a short list of its own, since Microsoft publishes
+  none: the formats that minwine's parts read (inferred). Then
+  comes the registry. No type is `ERROR_FILE_NOT_FOUND` (inferred).
+
 ## For a native run
 
 1. `StrNCat`: whether `cchMax` counts the terminator.
@@ -244,7 +273,11 @@ lines ("For a native run" below).
    without a force flag for a value that is.
 10. The bytes `IStream_WriteStr` and `IStream_WritePidl` write;
    `SHCreateMemStream(NULL, 8)`; `Stat`'s name of a file stream.
-11. The other checks named "inferred" in the `_learn` programs.
+11. `AssocGetPerceivedType` for the extensions of `shell::assoc`'s list and for one
+   that is not registered; `AssocIsDangerous` for the nine inferred extensions;
+   `AssocQueryString` for an unknown extension, a missing verb and
+   `ASSOCF_VERIFY` with a missing program.
+12. The other checks named "inferred" in the `_learn` programs.
 
 ## Left out
 

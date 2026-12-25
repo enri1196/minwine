@@ -332,3 +332,11 @@ SHAllocShared
 SHFreeShared
 SHLockShared
 SHUnlockShared
+AssocCreate
+AssocGetPerceivedType
+AssocIsDangerous
+AssocQueryKeyA
+AssocQueryKeyW
+AssocQueryStringA
+AssocQueryStringByKeyA
+AssocQueryStringByKeyW
