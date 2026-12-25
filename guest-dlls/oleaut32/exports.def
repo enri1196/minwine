@@ -155,6 +155,12 @@ VarDecSub @1165
 VarDiv @1166
 VarEqv @1167
 VarFix @1168
+VarFormat @1169
+VarFormatCurrency @1170
+VarFormatDateTime @1171
+VarFormatFromTokens @1172
+VarFormatNumber @1173
+VarFormatPercent @1174
 VarI1FromBool @1175
 VarI1FromCy @1176
 VarI1FromDate @1177
@@ -217,6 +223,7 @@ VarIdiv @1234
 VarImp @1235
 VarInt @1236
 VarMod @1237
+VarMonthName @1238
 VarMul @1239
 VarNeg @1240
 VarNot @1241
@@ -258,6 +265,7 @@ VarR8Pow @1277
 VarR8Round @1278
 VarRound @1279
 VarSub @1280
+VarTokenizeFormatString @1281
 VarUI1FromBool @1282
 VarUI1FromCy @1283
 VarUI1FromDate @1284
@@ -318,5 +326,6 @@ VarUI8FromUI1 @1338
 VarUI8FromUI2 @1339
 VarUI8FromUI4 @1340
 VarUdateFromDate @1341
+VarWeekdayName @1342
 VarXor @1343
 VariantTimeToDosDateTime @1344

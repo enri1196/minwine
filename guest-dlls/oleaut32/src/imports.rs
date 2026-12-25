@@ -17,6 +17,8 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
     fn CompareStringW(lcid: u32, flags: u32, a: Ptr, an: i32, b: Ptr, bn: i32) -> i32;
     fn GetCalendarInfoW(lcid: u32, calendar: u32, what: u32, buf: Ptr, n: i32, value: Ptr) -> i32;
     fn GetCurrencyFormatW(lcid: u32, flags: u32, value: Ptr, fmt: Ptr, buf: Ptr, n: i32) -> i32;
+    fn GetNumberFormatW(lcid: u32, flags: u32, value: Ptr, fmt: Ptr, buf: Ptr, n: i32) -> i32;
+    fn LCMapStringW(lcid: u32, flags: u32, src: Ptr, sn: i32, dst: Ptr, dn: i32) -> i32;
     fn GetLocalTime(st: Ptr) -> ();
     fn GetLocaleInfoW(lcid: u32, what: u32, buf: Ptr, n: i32) -> i32;
     fn IsValidLocale(lcid: u32, flags: u32) -> u32;

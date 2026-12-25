@@ -4,6 +4,20 @@
 
 /// `LCTYPE` constants (`winnls.h`).
 pub mod lctype {
+    /// None: its text is empty.
+    pub const NONE: u32 = 0;
+    pub const SGROUPING: u32 = 0x10;
+    pub const IDIGITS: u32 = 0x11;
+    pub const ILZERO: u32 = 0x12;
+    pub const SMONGROUPING: u32 = 0x18;
+    pub const ICURRDIGITS: u32 = 0x19;
+    pub const ICURRENCY: u32 = 0x1B;
+    pub const INEGCURR: u32 = 0x1C;
+    pub const INEGNUMBER: u32 = 0x1010;
+    pub const IFIRSTDAYOFWEEK: u32 = 0x100C;
+    pub const IFIRSTWEEKOFYEAR: u32 = 0x100D;
+    pub const SDATE: u32 = 0x1D;
+    pub const STIME: u32 = 0x1E;
     pub const STHOUSAND: u32 = 0x0F;
     pub const SDECIMAL: u32 = 0x0E;
     pub const SCURRENCY: u32 = 0x14;

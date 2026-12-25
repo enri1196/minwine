@@ -2,8 +2,12 @@
 //! `LOCALE_STIMEFORMAT`): what `GetDateFormat` and `GetTimeFormat` write,
 //! but for every year a DATE has. A SYSTEMTIME starts in 1601, a DATE in 100.
 
-use crate::date::Udate;
+use crate::date::{Udate, month_days};
 use crate::locale::{Locale, lctype};
+
+pub fn is_leap(year: u16) -> bool {
+    month_days(year.into(), 2) == 29
+}
 
 /// Write `v` with at least `width` digits.
 pub fn digits(v: u32, width: usize, out: &mut dyn FnMut(u16)) {

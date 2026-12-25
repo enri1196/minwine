@@ -13,6 +13,7 @@ mod arith;
 mod bstr;
 mod convert;
 mod dispatch;
+mod format;
 mod grid;
 mod imports;
 mod locale;

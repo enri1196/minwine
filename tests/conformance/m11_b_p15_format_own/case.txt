@@ -1,0 +1,9 @@
+# M11 (tests/guest-progs/m11_b_p15_format_own.c):
+# VarFormat's rules of Learn that Wine answers otherwise
+# Self-checking: it must exit 0 (D49). Rules that the decision marks inferred are
+# checked as minwine's own answers.
+exe = m11_b_p15_format_own.exe
+since = M11
+oracle = no
+profiles = no-display
+timeout-seconds = 60

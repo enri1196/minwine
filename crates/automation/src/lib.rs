@@ -5,6 +5,8 @@
 //! - [`locale`]: the texts of a locale these functions need, asked for one
 //!   at a time;
 //! - [`arith`]: the operators of two VARIANTs and of one;
+//! - [`digits`] and [`format`]: numbers, dates and texts by the formats of
+//!   Visual Basic;
 //! - [`date`]: the calendar parts of a DATE, and date text in;
 //! - [`picture`]: dates and times by a locale's pictures;
 //! - [`number`]: number text in, as digits and a power of ten, and the
@@ -14,11 +16,15 @@
 
 pub mod arith;
 pub mod date;
+pub mod digits;
+pub mod format;
 pub mod locale;
 pub mod number;
 pub mod picture;
 
 #[cfg(test)]
 mod arith_tests;
+#[cfg(test)]
+mod format_tests;
 #[cfg(test)]
 mod tests;
