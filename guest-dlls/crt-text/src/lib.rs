@@ -49,6 +49,7 @@ pub use nt_types;
 
 pub mod clock;
 pub mod convert;
+pub mod cvt;
 pub mod environ;
 pub mod errno;
 mod heap;

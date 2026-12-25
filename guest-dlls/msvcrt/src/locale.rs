@@ -11,7 +11,10 @@ pub static __mb_cur_max: AtomicI32 = AtomicI32::new(1);
 static GLOBAL: AtomicU32 = AtomicU32::new(0);
 static GENERATION: LconvGeneration = LconvGeneration::initial();
 static UNSIGNED: AtomicBool = AtomicBool::new(false);
-pub fn init() {}
+/// Called from `DLL_PROCESS_ATTACH`: the tables and variables of "C".
+pub fn init() {
+    crate::text::tables::init();
+}
 pub fn state() -> State {
     State(GLOBAL.load(Ordering::Acquire))
 }
@@ -38,6 +41,7 @@ pub extern "C" fn setlocale(category: i32, name: Ptr) -> u64 {
             GENERATION.bump();
         }
         __mb_cur_max.store(state().get(2).mb_max(), Ordering::Release);
+        crate::text::tables::follow(state());
     }
     if name != 0 && matches!(category, 0 | 3 | 4) {
         refresh_lconv(GENERATION.current());
@@ -76,4 +80,25 @@ pub extern "C" fn ___lc_codepage_func() -> u32 {
 #[unsafe(no_mangle)]
 pub extern "C" fn ___mb_cur_max_func() -> i32 {
     state().get(2).mb_max()
+}
+
+/// `wchar_t *_wsetlocale(int category, const wchar_t *locale)`: `setlocale`
+/// with the name and the result in UTF-16.
+#[unsafe(no_mangle)]
+pub extern "C" fn _wsetlocale(category: i32, name: Ptr) -> u64 {
+    let buf = field!(errno::ptd(), Ptd.wlocale).addr();
+    crt_text::locale::wsetlocale(category, nt_types::wide(name), buf, |name| {
+        setlocale(category, nt_types::narrow(name))
+    })
+}
+
+/// `int __crtLCMapStringW(LCID Locale, DWORD dwMapFlags, LPCWSTR lpSrcStr, int
+/// cchSrc, LPWSTR lpDestStr, int cchDest)` (Learn): `LCMapStringW`; a string
+/// that ends before `cchSrc` characters is taken to its end.
+#[unsafe(no_mangle)]
+pub extern "C" fn __crtLCMapStringW(lcid: u32, flags: u32, src: Ptr, n: i32, dst: Ptr, room: i32) -> i32 {
+    let [src, dst] = [src, dst].map(nt_types::wide);
+    let s = ptr::GuestPtr::<u16>::new(src);
+    let n = if n > 0 && !s.is_null() { (0..n).find(|&i| s.add(i as usize).read() == 0).unwrap_or(n) } else { n };
+    crate::imports::LCMapStringW(lcid, flags, src, n, dst, room)
 }

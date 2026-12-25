@@ -1,0 +1,7 @@
+# M11, D1329: msvcrt's locale and class tables, _setmbcp, _ecvt and its kin, wctomb_s, messages and __crtLCMapStringW, each scenario designed from Learn
+# (tests/guest-progs/m11_b_p19_locale.c).
+exe = m11_b_p19_locale.exe
+since = M11
+timeout-seconds = 60
+profiles = no-display
+oracle = no

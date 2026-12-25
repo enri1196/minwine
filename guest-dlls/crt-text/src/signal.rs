@@ -5,16 +5,14 @@
 
 use core::sync::atomic::{AtomicU64, Ordering};
 
+use crt::signals::{SIGFPE, SIGILL, SIGSEGV, fpe_code, signal_of};
 use guest_common::ptr;
 
 use crate::invalid;
 use crate::runtime::Runtime;
 
 pub const SIGINT: i32 = 2;
-pub const SIGILL: i32 = 4;
 pub const SIGABRT_COMPAT: i32 = 6;
-pub const SIGFPE: i32 = 8;
-pub const SIGSEGV: i32 = 11;
 pub const SIGTERM: i32 = 15;
 pub const SIGBREAK: i32 = 21;
 pub const SIGABRT: i32 = 22;
@@ -62,23 +60,6 @@ fn with_fpecode(st: impl Runtime, code: i32, run: impl FnOnce()) {
     slot.write(saved);
 }
 
-/// The `_FPE_*` code (`float.h`) of a floating-point exception, which a
-/// `SIGFPE` handler gets as its second argument (Learn, "signal").
-fn fpe_code(code: u32) -> Option<i32> {
-    Some(match code {
-        0xc000_008d => 0x82, // _FPE_DENORMAL
-        0xc000_008e => 0x83, // _FPE_ZERODIVIDE
-        0xc000_008f => 0x86, // _FPE_INEXACT
-        0xc000_0090 => 0x81, // _FPE_INVALID
-        0xc000_0091 => 0x84, // _FPE_OVERFLOW
-        0xc000_0092 => 0x8a, // _FPE_STACKOVERFLOW
-        0xc000_0093 => 0x85, // _FPE_UNDERFLOW
-        0xc000_02b4 => 0x8e, // _FPE_MULTIPLE_FAULTS
-        0xc000_02b5 => 0x8d, // _FPE_MULTIPLE_TRAPS
-        _ => return None,
-    })
-}
-
 /// `raise` in `st` (D154): `st`'s table, its errors, and its `abort`.
 pub fn raise_in(st: impl Runtime, sig: i32) -> i32 {
     let Some(s) = slot(st, sig) else { return invalid::fail_in(st, -1) };
@@ -121,12 +102,7 @@ const EXCEPTION_CONTINUE_EXECUTION: i32 = -1;
 /// continues; otherwise the search goes on. The twin reads the OS state's
 /// table (D888), whose handlers stay `SIG_DFL`.
 pub fn seh_filter_exe_in(st: impl Runtime, code: u32, info: u64) -> i32 {
-    let sig = match code {
-        0xc000_0005 => SIGSEGV,
-        0xc000_001d | 0xc000_0096 => SIGILL,
-        0xc000_008d..=0xc000_0093 | 0xc000_02b4 | 0xc000_02b5 => SIGFPE,
-        _ => return EXCEPTION_CONTINUE_SEARCH,
-    };
+    let Some(sig) = signal_of(code) else { return EXCEPTION_CONTINUE_SEARCH };
     let s = slot(st, sig).expect("mapped signal");
     match s.load(Ordering::Acquire) {
         SIG_DFL => EXCEPTION_CONTINUE_SEARCH,

@@ -293,12 +293,6 @@ impl State {
         if self == Self::App { field!(p, Ptd.wcserror_buf).addr() } else { field!(p, Ptd.os_wcserror_buf).addr() }
     }
 
-    /// This thread's `_ecvt`/`_fcvt` buffer of the state (352 bytes, D894).
-    pub fn cvt_buf(self) -> u64 {
-        let p = ptd();
-        if self == Self::App { field!(p, Ptd.cvt_buf).addr() } else { field!(p, Ptd.os_cvt_buf).addr() }
-    }
-
     /// This thread's `_wsetlocale` result buffer of the state (512 units,
     /// D894).
     pub fn wlocale(self) -> u64 {
@@ -565,6 +559,11 @@ impl crt_text::runtime::Runtime for State {
 
     fn thread_handle() -> GuestPtr<u64> {
         field!(ptd(), Ptd.thread_handle)
+    }
+
+    fn cvt_buf(self) -> u64 {
+        let p = ptd();
+        if self == Self::App { field!(p, Ptd.cvt_buf).addr() } else { field!(p, Ptd.os_cvt_buf).addr() }
     }
 
     fn fpecode(self) -> GuestPtr<i32> {

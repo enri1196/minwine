@@ -840,8 +840,7 @@ _set_error_mode
 _seterrormode = ucrtbase._seterrormode
 _sleep = ucrtbase._sleep
 raise
-; C++ exceptions and casts; setjmp and unwinding are ntdll's (D80). The x86
-; DLL's __CxxFrameHandler and __CxxFrameHandler2 are in exports32.def.
+; C++ exceptions and casts; setjmp and unwinding are ntdll's (D80).
 _CxxThrowException
 __CxxFrameHandler
 __CxxFrameHandler2
@@ -860,3 +859,42 @@ setjmp = ntdll._setjmp
 ?set_unexpected@@YAP6AXXZP6AXXZ@Z = minwine_set_unexpected
 ?terminate@@YAXXZ = minwine_terminate
 ?unexpected@@YAXXZ = minwine_unexpected
+; Locales, character classes, conversions and messages.
+___lc_collate_cp_func
+___lc_handle_func
+__crtLCMapStringW
+__isascii = ucrtbase.__isascii
+__iscsym
+__iscsymf
+__lc_codepage DATA
+__lc_collate_cp DATA
+__lc_handle DATA
+__pctype_func
+__pwctype_func
+__strncnt = ucrtbase.__strncnt
+__toascii = ucrtbase.__toascii
+__wcserror
+__wcserror_s
+__wcsncnt = ucrtbase.__wcsncnt
+_chvalidator
+_chvalidator_l
+_ctype DATA
+_ecvt
+_ecvt_s
+_fcvt
+_fcvt_s
+_freea
+_gcvt
+_gcvt_s
+_getmbcp
+_pctype DATA
+_pwctype DATA
+_setmbcp
+_sys_errlist DATA
+_sys_nerr DATA
+_wctomb_l
+_wctomb_s_l
+_wctype DATA
+_wsetlocale
+wcrtomb_s
+wctomb_s

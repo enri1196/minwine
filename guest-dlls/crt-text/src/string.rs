@@ -482,6 +482,11 @@ pub fn wcserror_prefixed_in(st: impl Crt, prefix: u64) -> u64 {
     buf
 }
 
+pub fn wcserror_prefixed_s_in(st: impl Crt, buffer: u64, size: u64, prefix: u64) -> i32 {
+    let (text, n) = error_text(prefix, 2, errno::get_in(st), true);
+    error_text_s(st, buffer, size, &text[..n], 2)
+}
+
 pub fn wcserror_s_in(st: impl Crt, buffer: u64, size: u64, errnum: i32) -> i32 {
     let (text, n) = error_text(0, 2, errnum, false);
     error_text_s(st, buffer, size, &text[..n], 2)

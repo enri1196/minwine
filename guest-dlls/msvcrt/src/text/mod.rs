@@ -12,6 +12,7 @@ pub mod format;
 pub mod multibyte;
 pub mod numbers;
 pub mod strings;
+pub mod tables;
 
 use core::sync::atomic::AtomicU8;
 
@@ -22,7 +23,7 @@ use guest_common::field;
 use guest_common::ptr::{self, GuestPtr};
 
 use crate::errno::{self, Ptd};
-use crate::imports::{GetACP, GetLocalTime, MultiByteToWideChar};
+use crate::imports::{GetLocalTime, MultiByteToWideChar};
 
 /// msvcrt's state, in the locale of the `_locale_t` it holds, or its own for
 /// NULL. msvcrt exports no `_create_locale`; a `_locale_t` a program has is
@@ -80,10 +81,10 @@ impl crt_text::Crt for Msvcrt {
         }
     }
 
-    /// The page the runtime starts with, the system's ANSI one (Learn,
-    /// "_setmbcp"); ucrtbase starts with none (D890). `_setmbcp` is not there.
+    /// `_setmbcp`'s. It starts as the system's ANSI one (Learn, "_setmbcp");
+    /// ucrtbase starts with none (D890).
     fn mbcp(self) -> u32 {
-        GetACP()
+        multibyte::page()
     }
 
     fn mbctype(self) -> &'static [AtomicU8; 257] {
@@ -149,6 +150,10 @@ impl crt_text::runtime::Runtime for Msvcrt {
 
     fn wasctime_buf(self) -> u64 {
         field!(errno::ptd(), Ptd.wasctime).addr()
+    }
+
+    fn cvt_buf(self) -> u64 {
+        field!(errno::ptd(), Ptd.cvt_buf).addr()
     }
 
     fn release(self, block: u64) {

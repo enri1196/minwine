@@ -820,45 +820,7 @@ twin! {
 }
 
 fn wsetlocale_in(st: errno::State, category: i32, name: u64) -> u64 {
-    let mut narrow = [0u8; 256];
-    let arg = if name == 0 {
-        0
-    } else {
-        let w = GuestPtr::<u16>::new(name);
-        let mut i = 0;
-        loop {
-            let u = w.add(i).read();
-            if u == 0 {
-                break;
-            }
-            if u >= 0x80 || i == narrow.len() - 1 {
-                // An invalid category reports as `setlocale` reports it.
-                if !(0..=5).contains(&category) {
-                    setlocale_in(st, category, 0);
-                }
-                return 0;
-            }
-            narrow[i] = u as u8;
-            i += 1;
-        }
-        ptr::addr_of(&mut narrow)
-    };
-    let r = setlocale_in(st, category, arg);
-    if r == 0 {
-        return 0;
-    }
-    let out = GuestPtr::<u16>::new(st.wlocale());
-    let mut i = 0;
-    while i < 511 {
-        let b = GuestPtr::<u8>::new(r).add(i).read();
-        if b == 0 {
-            break;
-        }
-        out.add(i).write(u16::from(b));
-        i += 1;
-    }
-    out.add(i).write(0);
-    out.addr()
+    crt_text::locale::wsetlocale(category, name, st.wlocale(), |name| setlocale_in(st, category, name))
 }
 
 twin! {

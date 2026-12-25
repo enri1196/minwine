@@ -116,3 +116,37 @@ pub extern "C" fn _tolower(c: i32) -> i32 {
 pub extern "C" fn _toupper(c: i32) -> i32 {
     c.wrapping_sub(0x20)
 }
+
+/// Learn "iscsym, iscsymf, __iscsym, __iswcsym, __iscsymf, __iswcsymf": a
+/// letter, an underscore or, unless it is the first (`f`), a digit; 1, where
+/// Learn has "a nonzero value".
+fn symbol(c: i32, mask: u32) -> i32 {
+    i32::from(narrow(Vc, c, mask) != 0 || c == i32::from(b'_'))
+}
+
+/// `int __iscsym(int c)`
+#[unsafe(no_mangle)]
+pub extern "C" fn __iscsym(c: i32) -> i32 {
+    symbol(c, ALPHA | DIGIT)
+}
+
+/// `int __iscsymf(int c)`
+#[unsafe(no_mangle)]
+pub extern "C" fn __iscsymf(c: i32) -> i32 {
+    symbol(c, ALPHA)
+}
+
+/// `int _chvalidator(int c, int mask)`: what the class functions of Visual
+/// C++'s debug `<ctype.h>` call, the classes of `mask` that `c` has. The debug
+/// runtime asserts that `c` is EOF or a byte; msvcrt.dll is no debug one.
+#[unsafe(no_mangle)]
+pub extern "C" fn _chvalidator(c: i32, mask: i32) -> i32 {
+    isctype_in(Vc, c, mask)
+}
+
+/// `int _chvalidator_l(_locale_t locale, int c, int mask)`: the locale comes
+/// first.
+#[unsafe(no_mangle)]
+pub extern "C" fn _chvalidator_l(locale: Ptr, c: i32, mask: i32) -> i32 {
+    isctype_l_in(Vc, c, mask, nt_types::wide(locale))
+}

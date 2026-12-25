@@ -36,6 +36,13 @@ pub fn expand_bytes(size: u64) -> Option<u64> {
     (size <= HEAP_MAXREQ).then_some(size.max(1))
 }
 
+/// Whether `count` elements of `size` bytes from the address `base` on lie in an
+/// address space whose last address is `top` (D1329): what a sort or search
+/// over a program's array checks before it computes an element's address.
+pub fn addressable(base: u64, count: u64, size: u64, top: u64) -> bool {
+    count.checked_mul(size).and_then(|n| base.checked_add(n)).is_some_and(|end| end <= top)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -55,6 +62,18 @@ mod tests {
         assert_eq!(expand_bytes(0), Some(1));
         assert_eq!(expand_bytes(100), Some(100));
         assert_eq!(expand_bytes(HEAP_MAXREQ + 1), None);
+    }
+
+    #[test]
+    fn addressable_refuses_what_wraps() {
+        let x86 = u64::from(u32::MAX);
+        assert!(addressable(0x1000, 4, 8, x86));
+        assert!(addressable(0xffff_0000, 0xffff, 1, x86));
+        assert!(!addressable(0xffff_0000, 0x10000, 1, x86));
+        assert!(!addressable(0x1000, 1 << 31, 4, x86));
+        assert!(!addressable(0x1000, 1 << 62, 4, u64::MAX));
+        assert!(!addressable(u64::MAX, 1, 1, u64::MAX));
+        assert!(addressable(0, 0, u64::MAX, x86));
     }
 
     #[test]

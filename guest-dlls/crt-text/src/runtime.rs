@@ -28,6 +28,9 @@ pub trait Runtime: Crt {
     fn asctime_buf(self) -> u64;
     fn wasctime_buf(self) -> u64;
 
+    /// This thread's `_ecvt` and `_fcvt` digits: 352 bytes.
+    fn cvt_buf(self) -> u64;
+
     /// Give a block of [`Crt::alloc`] back; 0 is none.
     fn release(self, block: u64);
     /// Resize one, or allocate for 0; 0, with `errno`, when there is no room.

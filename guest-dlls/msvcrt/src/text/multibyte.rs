@@ -3,19 +3,21 @@
 //!
 //! A plain `_ismbb*`, `_ismbc*`, `_mbb*`, `_mbc*` or `_mbs*` function reads
 //! msvcrt's multibyte code page, its `_l` form that of the `_locale_t`. The
-//! page is the system's ANSI code page, 1252 here (D107), a single-byte one:
-//! Learn has it start so, and `_setmbcp` is not there yet.
+//! page is `_setmbcp`'s (D1329). It starts as the system's ANSI code page, 1252
+//! here (D107), a single-byte one, as Learn has it.
 //!
 //! `_mbscat`, `_mbscpy` and `_mbsdup` read no code page (Learn): they are
 //! `strcat`, `strcpy` and `_strdup`, by `exports.def` aliases.
 
-use core::sync::atomic::AtomicU8;
+use core::sync::atomic::{AtomicU8, AtomicU32, Ordering};
 
 use crt_text::locale::*;
 use crt_text::mbcs::*;
 use nt_types::Ptr;
 
 use super::Vc;
+use crate::errno::{self, EINVAL};
+use crate::imports::{GetACP, GetOEMCP};
 
 /// `unsigned char _mbctype[257]`: entry 0 for EOF, entry `b + 1` byte `b`'s
 /// bits.
@@ -28,9 +30,55 @@ pub static _mbctype: [AtomicU8; 257] = [const { AtomicU8::new(0) }; 257];
 #[unsafe(no_mangle)]
 pub static _mbcasemap: [AtomicU8; 256] = [const { AtomicU8::new(0) }; 256];
 
-/// Called from `DLL_PROCESS_ATTACH`: fill the two tables.
+/// `_setmbcp`'s page, 0 for `_MB_CP_SBCS`.
+static MBCP: AtomicU32 = AtomicU32::new(0);
+
+/// Called from `DLL_PROCESS_ATTACH`: the first page and its two tables.
 pub fn init() {
+    MBCP.store(GetACP(), Ordering::Release);
     refresh(Vc);
+}
+
+/// The multibyte code page.
+pub fn page() -> u32 {
+    MBCP.load(Ordering::Acquire)
+}
+
+/// `_MB_CP_SBCS`, `_MB_CP_OEM`, `_MB_CP_ANSI`, `_MB_CP_LOCALE`.
+const MB_CP_SBCS: i32 = 0;
+const MB_CP_OEM: i32 = -2;
+const MB_CP_ANSI: i32 = -3;
+const MB_CP_LOCALE: i32 = -4;
+
+/// `int _setmbcp(int codepage)` (Learn): one of the constants, or a page whose
+/// lead bytes minwine has, as ucrtbase's; 0. Any other is -1, the page as it
+/// was (`EINVAL`, inferred).
+#[unsafe(no_mangle)]
+pub extern "C" fn _setmbcp(codepage: i32) -> i32 {
+    let page = match codepage {
+        MB_CP_SBCS => 0,
+        MB_CP_OEM => GetOEMCP(),
+        MB_CP_ANSI => GetACP(),
+        MB_CP_LOCALE => crate::locale::state().get(2).codepage(),
+        cp if cp > 3 && crt::classification::dbcs_lead_byte(cp as u32, 0).is_some() => cp as u32,
+        _ => {
+            errno::set(EINVAL);
+            return -1;
+        }
+    };
+    MBCP.store(page, Ordering::Release);
+    refresh(Vc);
+    0
+}
+
+/// `int _getmbcp(void)` (Learn): the page, or 0 for a single-byte one, which
+/// is one without lead bytes; UTF-8 is not one (inferred).
+#[unsafe(no_mangle)]
+pub extern "C" fn _getmbcp() -> i32 {
+    const UTF8: u32 = 65001;
+    let cp = page();
+    let multibyte = cp == UTF8 || (0x80..=0xff).any(|b| crt::classification::mbb_lead(cp, b));
+    if multibyte { cp as i32 } else { 0 }
 }
 
 /// A function and its `_l` form over one core whose last argument is the
@@ -163,12 +211,16 @@ text! {
     _mbtowc_l => mbtowc_l_in(out: Ptr, src: Ptr, max: usize, locale: Ptr) -> i32;
     _wcstombs_l => wcstombs_l_in(out: Ptr, src: Ptr, max: usize, locale: Ptr) -> usize;
     _wcstombs_s_l => wcstombs_s_l_in(ret: Ptr, dst: Ptr, size: Ptr, src: Ptr, count: Ptr, locale: Ptr) -> i32;
+    _wctomb_l => wctomb_l_in(out: Ptr, wc: u16, locale: Ptr) -> i32;
+    _wctomb_s_l => wctomb_s_l_in(ret: Ptr, out: Ptr, size: Ptr, wc: u16, locale: Ptr) -> i32;
     mblen => mblen_in(src: Ptr, max: usize) -> i32;
     mbsrtowcs_s => mbsrtowcs_s_in(ret: Ptr, dst: Ptr, size: Ptr, src: Ptr, count: Ptr, ps: Ptr) -> i32;
     mbstowcs => mbstowcs_in(out: Ptr, src: Ptr, max: usize) -> usize;
     mbstowcs_s => mbstowcs_s_in(ret: Ptr, dst: Ptr, size: Ptr, src: Ptr, count: Ptr) -> i32;
     mbtowc => mbtowc_in(out: Ptr, src: Ptr, max: usize) -> i32;
+    wcrtomb_s => wcrtomb_s_in(ret: Ptr, out: Ptr, size: Ptr, wc: u16, ps: Ptr) -> i32;
     wcsrtombs_s => wcsrtombs_s_in(ret: Ptr, dst: Ptr, size: Ptr, src: Ptr, count: Ptr, ps: Ptr) -> i32;
     wcstombs => wcstombs_in(out: Ptr, src: Ptr, max: usize) -> usize;
     wcstombs_s => wcstombs_s_in(ret: Ptr, dst: Ptr, size: Ptr, src: Ptr, count: Ptr) -> i32;
+    wctomb_s => wctomb_s_in(ret: Ptr, out: Ptr, size: Ptr, wc: u16) -> i32;
 }

@@ -12,7 +12,7 @@ use crt_text::memory::{
     aligned_free, aligned_malloc_in, aligned_offset_malloc_in, aligned_offset_realloc_in, aligned_realloc_in,
     expand_in, heapchk, heapwalk_in, msize_in,
 };
-use guest_common::ptr::cdecl;
+use guest_common::ptr::{GuestPtr, cdecl};
 
 use crate::errno::{self, EINVAL, ENOMEM};
 use crate::imports::{GetProcessHeap, HeapCompact, RtlAllocateHeap, RtlFreeHeap, RtlReAllocateHeap, RtlSizeHeap};
@@ -179,4 +179,24 @@ pub extern "C" fn _heapset(_fill: u32) -> i32 {
 #[unsafe(no_mangle)]
 pub extern "C" fn _heapmin() -> i32 {
     if HeapCompact(heap(), 0) == 0 && heapchk() != crt_text::memory::HEAPOK { -1 } else { 0 }
+}
+
+/// What `_malloca` writes before a block (`<malloc.h>`): the marker of one that
+/// `malloc` gave, and the marker's room.
+const HEAP_MARKER: u32 = 0xdddd;
+const MARKER_SIZE: u64 = 2 * size_of::<Ptr>() as u64;
+
+/// `void _freea(void *memblock)` (Learn, and the inline form in `<malloc.h>`): a
+/// `_malloca` block from the heap is freed, one on the stack goes with its
+/// function. NULL is ignored.
+#[unsafe(no_mangle)]
+pub extern "C" fn _freea(block: Ptr) {
+    let block = nt_types::wide(block);
+    if block == 0 {
+        return;
+    }
+    let start = block.wrapping_sub(MARKER_SIZE);
+    if GuestPtr::<u32>::new(start).read() == HEAP_MARKER {
+        release(start);
+    }
 }

@@ -12,7 +12,7 @@ use crate::invalid;
 /// Whether `number` elements of `width` bytes from `base` on lie in the
 /// address space.
 fn addressable(base: u64, number: u64, width: u64) -> bool {
-    number.checked_mul(width).and_then(|n| base.checked_add(n)).is_some_and(|end| end <= usize::MAX as u64)
+    crt::allocation::addressable(base, number, width, usize::MAX as u64)
 }
 
 /// Exchange the `width`-byte elements at `a` and `b`.

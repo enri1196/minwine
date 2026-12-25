@@ -797,3 +797,49 @@ pub fn wctomb_s_l_in(st: impl Crt, ret: u64, out: u64, size: u64, wc: u16, local
     }
     0
 }
+
+/// `_wsetlocale` over `setlocale` of the calling runtime, which takes a narrow
+/// name or NULL: the result in UTF-16 in the 512 units at `buf`. A name with a
+/// unit above 0x7F, or longer than 255 units, names no locale minwine has:
+/// NULL (inferred).
+pub fn wsetlocale(category: i32, name: u64, buf: u64, setlocale: impl Fn(u64) -> u64) -> u64 {
+    let mut narrow = [0u8; 256];
+    let arg = if name == 0 {
+        0
+    } else {
+        let w = GuestPtr::<u16>::new(name);
+        let mut i = 0;
+        loop {
+            let u = w.add(i).read();
+            if u == 0 {
+                break;
+            }
+            if u >= 0x80 || i == narrow.len() - 1 {
+                // An invalid category reports as `setlocale` reports it.
+                if !(0..=5).contains(&category) {
+                    setlocale(0);
+                }
+                return 0;
+            }
+            narrow[i] = u as u8;
+            i += 1;
+        }
+        ptr::addr_of(&mut narrow)
+    };
+    let r = setlocale(arg);
+    if r == 0 {
+        return 0;
+    }
+    let out = GuestPtr::<u16>::new(buf);
+    let mut i = 0;
+    while i < 511 {
+        let b = GuestPtr::<u8>::new(r).add(i).read();
+        if b == 0 {
+            break;
+        }
+        out.add(i).write(u16::from(b));
+        i += 1;
+    }
+    out.add(i).write(0);
+    out.addr()
+}
