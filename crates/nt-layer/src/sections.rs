@@ -38,7 +38,7 @@
 use std::collections::HashMap;
 use std::os::fd::{AsFd, OwnedFd};
 use std::os::unix::fs::MetadataExt;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 
 use guest_mem::{GuestPtr, to_bytes};
@@ -62,8 +62,8 @@ use crate::{CallCtx, Handled, NtLayer, Object};
 #[derive(Debug)]
 pub struct SectionCore {
     pub backing: Arc<Backing>,
-    /// The exact size in bytes.
-    pub size: u64,
+    /// The exact size in bytes: only `NtExtendSection` changes it (D1301).
+    size: AtomicU64,
     /// The section's `PAGE_*` protection.
     pub protection: u32,
     /// A file section, not a pagefile one.
@@ -130,7 +130,11 @@ pub struct SectionFile {
 
 impl SectionCore {
     pub fn new(backing: Arc<Backing>, size: u64, protection: u32, file: bool) -> SectionCore {
-        SectionCore { backing, size, protection, file, shared: Mutex::new(None), image: None }
+        SectionCore { backing, size: AtomicU64::new(size), protection, file, shared: Mutex::new(None), image: None }
+    }
+
+    pub fn size(&self) -> u64 {
+        self.size.load(Ordering::Acquire)
     }
 
     fn shared(&self) -> std::sync::MutexGuard<'_, Option<SectionFile>> {
@@ -147,7 +151,7 @@ impl SectionCore {
         if fam.lookup_name(&g, name, false).is_some() {
             return Err(NtStatus::OBJECT_NAME_COLLISION);
         }
-        let info = SectionInfo { file_id: f.id, size: self.size, protection: self.protection };
+        let info = SectionInfo { file_id: f.id, size: self.size(), protection: self.protection };
         let id = fam.create_section(&g, info)?;
         if let Err(s) = fam.insert_name(&g, name, id) {
             fam.release_with(&g, id);
@@ -937,7 +941,7 @@ pub(crate) fn view_grant(
     }
     Ok(ViewGrant {
         backing: sec.core.backing.clone(),
-        size: sec.core.size,
+        size: sec.core.size(),
         protection: protect,
         shared: sec.core.image.is_none() && !write_copy(protect),
         image: sec.core.image.clone(),
@@ -987,9 +991,42 @@ pub(crate) fn query(b: &NtLayer, section: Handle, class: u32, length: u64) -> Re
             // No base address: the section is not mapped.
             to_bytes(&SectionBasicInformation {
                 allocation_attributes: attributes,
-                maximum_size: core.size as i64,
+                maximum_size: core.size() as i64,
                 ..Default::default()
             })
         }
     })
+}
+
+/// `NtExtendSection`: make the section behind `h` at least `size` bytes, and
+/// give its size. Only a section of a file grows, and the file with it if the
+/// section writes to it; every other one is `STATUS_SECTION_NOT_EXTENDED`
+/// (inferred). The views there are stay as they are (phnt), and so does what a
+/// child process inherited (`limit extend-section-inherited`).
+pub(crate) fn extend(b: &NtLayer, h: Handle, size: i64) -> Result<i64, NtStatus> {
+    if h.is_pseudo() {
+        return Err(NtStatus::OBJECT_TYPE_MISMATCH);
+    }
+    let e = b.handles.get(h)?;
+    let Object::Section(section) = &e.object else { return Err(NtStatus::OBJECT_TYPE_MISMATCH) };
+    if e.access.0 & s::EXTEND_SIZE == 0 {
+        return Err(NtStatus::ACCESS_DENIED);
+    }
+    let core = &section.core;
+    if core.image.is_some() || !core.file {
+        return Err(NtStatus::SECTION_NOT_EXTENDED);
+    }
+    let now = core.size() as i64;
+    if size <= now {
+        return Ok(now);
+    }
+    let (file, ..) = core.backing.stat().map_err(|e| host_status(&e))?;
+    if size as u64 > file {
+        if !writes_through(core.protection) {
+            return Err(NtStatus::SECTION_NOT_EXTENDED);
+        }
+        core.backing.grow(size as u64).map_err(|e| host_status(&e))?;
+    }
+    core.size.store(size as u64, Ordering::Release);
+    Ok(size)
 }

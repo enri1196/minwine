@@ -5,10 +5,17 @@ use guest_mem::{GuestMemory, GuestMemoryExt, GuestPtr};
 
 use nt_types::{Handle, NtStatus, Sysno};
 
-use crate::{NtRequest, ObjectAttributes, misaligned, out_ptr, read_object_attributes, read_unicode_string};
+use crate::{
+    IoStatusBlock, NtRequest, ObjectAttributes, io_status_ptr, misaligned, out_ptr, read_object_attributes,
+    read_unicode_string,
+};
 
 /// The largest boundary descriptor read (`rtl::boundary`'s, inferred).
 const MAX_BOUNDARY: u32 = 0x7FFF;
+
+/// The longest list of extended attributes read: twice what a file can have,
+/// so one too long for a file is refused by its own count.
+const MAX_EA_LIST: u32 = 0x2_0000;
 
 /// An object call, decoded.
 #[derive(Debug, PartialEq, Eq)]
@@ -75,6 +82,57 @@ pub enum BaseRequest {
         target: Handle,
         action: u32,
     },
+    QueryEa(QueryEa),
+    /// `NtSetEaFile`: the `FILE_FULL_EA_INFORMATION` list, not checked yet.
+    SetEa {
+        file: Handle,
+        io_status: GuestPtr<IoStatusBlock>,
+        list: Vec<u8>,
+    },
+    /// `NtAllocateReserveObject`.
+    CreateReserve {
+        handle_out: GuestPtr<Handle>,
+        object: Option<ObjectAttributes>,
+        kind: u32,
+    },
+    ExtendSection {
+        section: Handle,
+        /// Where the size came from, and the new one goes.
+        size_out: GuestPtr<i64>,
+        size: i64,
+    },
+    OpenSession {
+        handle_out: GuestPtr<Handle>,
+        access: u32,
+        object: ObjectAttributes,
+    },
+    /// `NtNotifyChangeSession`; what it would tell is not read.
+    NotifySession {
+        session: Handle,
+        payload: u32,
+    },
+    /// `NtAcquireProcessActivityReference`.
+    AcquireActivity {
+        handle_out: GuestPtr<Handle>,
+        process: Handle,
+        kind: u32,
+    },
+}
+
+/// `NtQueryEaFile`, decoded.
+#[derive(Debug, PartialEq, Eq)]
+pub struct QueryEa {
+    pub file: Handle,
+    pub io_status: GuestPtr<IoStatusBlock>,
+    pub buffer: GuestPtr<u8>,
+    pub length: u32,
+    pub single: bool,
+    /// The `FILE_GET_EA_INFORMATION` list of the names asked for, not checked
+    /// yet; empty for all.
+    pub names: Vec<u8>,
+    /// The entry to begin at, from 1.
+    pub index: Option<u32>,
+    pub restart: bool,
 }
 
 /// Optional `OBJECT_ATTRIBUTES`.
@@ -96,6 +154,17 @@ fn boundary(mem: &dyn GuestMemory, addr: u64) -> Result<Vec<u8>, NtStatus> {
         return Err(NtStatus::INVALID_PARAMETER);
     }
     Ok(mem.read_vec(addr, total as usize)?)
+}
+
+/// The bytes of a list of extended attributes, or of their names.
+pub(crate) fn ea_list(mem: &dyn GuestMemory, addr: u64, length: u32) -> Result<Vec<u8>, NtStatus> {
+    if misaligned(addr, 4) {
+        return Err(NtStatus::DATATYPE_MISALIGNMENT);
+    }
+    if length > MAX_EA_LIST {
+        return Err(NtStatus::EA_TOO_LARGE);
+    }
+    Ok(mem.read_vec(addr, length as usize)?)
 }
 
 /// Decode the object call `nr`.
@@ -160,6 +229,40 @@ pub(crate) fn decode(nr: Sysno, a: &[u64], mem: &dyn GuestMemory) -> Result<NtRe
                 target: Handle(a[1]),
                 action: a[2] as u32,
             }
+        }
+        Sysno::NtQueryEaFile => BaseRequest::QueryEa(QueryEa {
+            file: Handle(a[0]),
+            io_status: io_status_ptr(a[1])?,
+            buffer: out_ptr(a[2], 4)?,
+            length: a[3] as u32,
+            single: a[4] as u8 != 0,
+            names: if a[5] == 0 { Vec::new() } else { ea_list(mem, a[5], a[6] as u32)? },
+            index: if a[7] == 0 { None } else { Some(mem.read_u32(a[7])?) },
+            restart: a[8] as u8 != 0,
+        }),
+        Sysno::NtSetEaFile => BaseRequest::SetEa {
+            file: Handle(a[0]),
+            io_status: io_status_ptr(a[1])?,
+            list: ea_list(mem, a[2], a[3] as u32)?,
+        },
+        Sysno::NtAllocateReserveObject => BaseRequest::CreateReserve {
+            handle_out: out_ptr(a[0], 8)?,
+            object: opt_attributes(mem, a[1])?,
+            kind: a[2] as u32,
+        },
+        Sysno::NtExtendSection => {
+            // Probed at 4 bytes, as phnt has it.
+            let size_out = out_ptr(a[1], 4)?;
+            BaseRequest::ExtendSection { section: Handle(a[0]), size_out, size: mem.read_u64(a[1])? as i64 }
+        }
+        Sysno::NtOpenSession => BaseRequest::OpenSession {
+            handle_out: out_ptr(a[0], 8)?,
+            access: a[1] as u32,
+            object: read_object_attributes(mem, a[2])?,
+        },
+        Sysno::NtNotifyChangeSession => BaseRequest::NotifySession { session: Handle(a[0]), payload: a[7] as u32 },
+        Sysno::NtAcquireProcessActivityReference => {
+            BaseRequest::AcquireActivity { handle_out: out_ptr(a[0], 8)?, process: Handle(a[1]), kind: a[2] as u32 }
         }
         _ => return Err(NtStatus::NOT_IMPLEMENTED),
     }))

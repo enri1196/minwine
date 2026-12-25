@@ -205,7 +205,7 @@ fn inherited_handles_keep_their_values_access_flags_and_objects() {
     let mut got = [0u8; 15];
     cf.read_exact_at(&mut got, 0x1000).unwrap();
     assert_eq!(&got, b"from the parent");
-    assert_eq!((cs.core.size, cs.core.protection, cs.core.file), (0x2000, PAGE_READWRITE, false));
+    assert_eq!((cs.core.size(), cs.core.protection, cs.core.file), (0x2000, PAGE_READWRITE, false));
 }
 
 /// NT layers that never joined a prefix region (unit tests, embeddings

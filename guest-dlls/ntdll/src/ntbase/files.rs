@@ -1,0 +1,43 @@
+//! The extended attributes of a file (D1301): `ntioapi.h`'s prototypes over
+//! the gate.
+
+use nt_types::{Ptr, SPtr, Sysno, wide, wide_s};
+
+use crate::stubs::call;
+
+/// `NTSTATUS NtQueryEaFile(HANDLE FileHandle, PIO_STATUS_BLOCK IoStatusBlock,
+/// PVOID Buffer, ULONG Length, BOOLEAN ReturnSingleEntry, PVOID EaList, ULONG
+/// EaListLength, PULONG EaIndex, BOOLEAN RestartScan)`
+#[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)]
+pub extern "system" fn NtQueryEaFile(
+    file: SPtr,
+    io_status: Ptr,
+    buffer: Ptr,
+    length: u32,
+    single: u8,
+    names: Ptr,
+    names_length: u32,
+    index: Ptr,
+    restart: u8,
+) -> u32 {
+    let args = [
+        wide_s(file),
+        wide(io_status),
+        wide(buffer),
+        length.into(),
+        single.into(),
+        wide(names),
+        names_length.into(),
+        wide(index),
+        restart.into(),
+    ];
+    call(Sysno::NtQueryEaFile, &args)
+}
+
+/// `NTSTATUS NtSetEaFile(HANDLE FileHandle, PIO_STATUS_BLOCK IoStatusBlock,
+/// PVOID Buffer, ULONG Length)`
+#[unsafe(no_mangle)]
+pub extern "system" fn NtSetEaFile(file: SPtr, io_status: Ptr, buffer: Ptr, length: u32) -> u32 {
+    call(Sysno::NtSetEaFile, &[wide_s(file), wide(io_status), wide(buffer), length.into()])
+}

@@ -75,6 +75,9 @@ pub struct CreateFile {
     pub share_access: u32,
     pub disposition: u32,
     pub options: u32,
+    /// The `FILE_FULL_EA_INFORMATION` list a file it makes gets, not checked
+    /// yet; empty for none.
+    pub ea: Vec<u8>,
 }
 
 /// `NtCreateNamedPipeFile(FileHandle, DesiredAccess, ObjectAttributes,
@@ -2198,7 +2201,14 @@ pub fn decode(call: &RawCall, mem: &dyn GuestMemory, limits: &Limits) -> Result<
         | Sysno::NtCreateProcessStateChange
         | Sysno::NtCreateThreadStateChange
         | Sysno::NtChangeProcessState
-        | Sysno::NtChangeThreadState => base::decode(nr, a, mem),
+        | Sysno::NtChangeThreadState
+        | Sysno::NtQueryEaFile
+        | Sysno::NtSetEaFile
+        | Sysno::NtAllocateReserveObject
+        | Sysno::NtExtendSection
+        | Sysno::NtOpenSession
+        | Sysno::NtNotifyChangeSession
+        | Sysno::NtAcquireProcessActivityReference => base::decode(nr, a, mem),
         _ => Err(NtStatus::NOT_IMPLEMENTED),
     }
 }
@@ -2393,11 +2403,8 @@ fn decode_create_file(a: &[u64], mem: &dyn GuestMemory) -> Result<NtRequest, NtS
         0 => None,
         p => Some(mem.read_u64(p)? as i64),
     };
-    let (ea_buffer, ea_length) = (a[9], a[10] as u32);
-    if ea_buffer != 0 || ea_length != 0 {
-        // Extended attributes are not supported.
-        return Err(NtStatus::NOT_SUPPORTED);
-    }
+    // A list needs both its address and its length (inferred).
+    let ea = if a[9] == 0 { Vec::new() } else { base::ea_list(mem, a[9], a[10] as u32)? };
     Ok(NtRequest::CreateFile(CreateFile {
         handle_out,
         access: a[1] as u32,
@@ -2408,6 +2415,7 @@ fn decode_create_file(a: &[u64], mem: &dyn GuestMemory) -> Result<NtRequest, NtS
         share_access: a[6] as u32,
         disposition: a[7] as u32,
         options: a[8] as u32,
+        ea,
     }))
 }
 
@@ -2427,6 +2435,7 @@ fn decode_open_file(a: &[u64], mem: &dyn GuestMemory) -> Result<NtRequest, NtSta
         share_access: a[4] as u32,
         disposition: nt_types::file::disposition::FILE_OPEN,
         options: a[5] as u32,
+        ea: Vec::new(),
     }))
 }
 

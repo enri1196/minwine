@@ -1428,7 +1428,7 @@ fn alert_resume_and_apc_reserve_follow_runs_r1_r2() {
     assert_eq!(t.m.read_u32(OUT).unwrap(), 0);
     // NtQueueApcThreadEx's reserve handle (r2 qex-*).
     let (h2, _) = t.running_thread();
-    assert_eq!(t.b.check_apc_reserve(&CTX, h2, 0), Ok(()));
+    assert_eq!(t.b.check_apc_reserve(&CTX, h2, 0), Ok(None));
     assert_eq!(t.b.check_apc_reserve(&CTX, h2, 1), Err(NtStatus::NOT_SUPPORTED));
     assert_eq!(t.b.check_apc_reserve(&CTX, h2, e.0), Err(NtStatus::OBJECT_TYPE_MISMATCH));
     assert_eq!(t.b.check_apc_reserve(&CTX, h2, u64::MAX), Err(NtStatus::OBJECT_TYPE_MISMATCH));

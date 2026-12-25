@@ -268,6 +268,13 @@ fn plan(nr: Sysno) -> Plan {
         S::NtSuspendProcess | S::NtResumeProcess => &[V],
         S::NtCreateProcessStateChange | S::NtCreateThreadStateChange => &[H, V, Oa, V, V],
         S::NtChangeProcessState | S::NtChangeThreadState => &[V, V, V, V, V, V],
+        S::NtQueryEaFile => &[V, Io, V, V, V, V, V, V, V],
+        S::NtSetEaFile => &[V, Io, V, V],
+        S::NtAllocateReserveObject => &[H, Oa, V],
+        S::NtExtendSection => &[V, V],
+        S::NtOpenSession => &[H, V, Oa],
+        S::NtNotifyChangeSession => &[V, V, V, V, V, V, V, V],
+        S::NtAcquireProcessActivityReference => &[H, V, V],
         S::NtSetInformationToken
         | S::NtFilterToken
         | S::NtAdjustGroupsToken

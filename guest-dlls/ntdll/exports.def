@@ -1392,3 +1392,17 @@ NtFilterTokenEx
 ZwFilterTokenEx = NtFilterTokenEx
 NtQuerySecurityAttributesToken
 ZwQuerySecurityAttributesToken = NtQuerySecurityAttributesToken
+NtQueryEaFile
+ZwQueryEaFile = NtQueryEaFile
+NtSetEaFile
+ZwSetEaFile = NtSetEaFile
+NtAllocateReserveObject
+ZwAllocateReserveObject = NtAllocateReserveObject
+NtExtendSection
+ZwExtendSection = NtExtendSection
+NtOpenSession
+ZwOpenSession = NtOpenSession
+NtNotifyChangeSession
+ZwNotifyChangeSession = NtNotifyChangeSession
+NtAcquireProcessActivityReference
+ZwAcquireProcessActivityReference = NtAcquireProcessActivityReference

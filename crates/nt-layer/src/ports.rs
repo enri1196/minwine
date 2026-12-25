@@ -110,8 +110,8 @@ pub(crate) fn port_of(b: &NtLayer, h: Handle, needed: u32) -> Result<Arc<PortObj
 pub(crate) fn set(b: &mut NtLayer, port: Handle, reserve: Handle, packet: Packet) -> Result<NtReply, NtStatus> {
     let p = port_of(b, port, ioc::MODIFY_STATE)?;
     if reserve != Handle::NULL {
-        // No reserve objects (NtAllocateReserveObject) exist in minwine.
-        return Err(NtStatus::INVALID_HANDLE);
+        // D1301.
+        return crate::base::reserve::post(b, &p.obj, reserve, packet).map(|()| NtReply::Status(NtStatus::SUCCESS));
     }
     match b.engine.post(&p.obj, packet, true) {
         Ok(()) => Ok(NtReply::Status(NtStatus::SUCCESS)),

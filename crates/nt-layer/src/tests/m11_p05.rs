@@ -3,7 +3,9 @@
 
 use super::*;
 
+mod ea;
 mod names;
+mod objects;
 mod suspend;
 mod tokens;
 

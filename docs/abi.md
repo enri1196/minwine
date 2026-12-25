@@ -278,6 +278,13 @@ a retired number stays as a `reserved (retired <name>)` row.
 | 241 | NtChangeProcessState | Broker | 6 |
 | 242 | NtCreateThreadStateChange | Broker | 5 |
 | 243 | NtChangeThreadState | Broker | 6 |
+| 244 | NtQueryEaFile | Broker | 9 |
+| 245 | NtSetEaFile | Broker | 4 |
+| 247 | NtAllocateReserveObject | Broker | 3 |
+| 248 | NtExtendSection | Broker | 2 |
+| 249 | NtOpenSession | Broker | 3 |
+| 250 | NtNotifyChangeSession | Broker | 8 |
+| 251 | NtAcquireProcessActivityReference | Broker | 3 |
 
 Number 162 (`MinwineSteam`, D787) is retired (D837): it is not in the
 table, decodes as unknown, and is never reused.

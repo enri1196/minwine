@@ -200,6 +200,8 @@ pub struct FileObject {
     /// A file of the `--system32` overlay itself
     /// ([`crate::vfs::Opened::overlay`]).
     pub overlay: bool,
+    /// Where the next `NtQueryEaFile` begins (D1301): the entries it gave.
+    pub ea_scan: std::sync::atomic::AtomicU32,
 }
 
 /// The host descriptor, for an asynchronous executor (D257), which keeps
@@ -235,6 +237,7 @@ impl FileObject {
             hid: None,
             tpm: None,
             overlay: false,
+            ea_scan: std::sync::atomic::AtomicU32::new(0),
         }
     }
 

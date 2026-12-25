@@ -461,7 +461,7 @@ impl NtLayer {
                 Object::Section(s) if s.core.image.is_some() => return Err(unsupported()),
                 Object::Section(s) => Inherited::Section {
                     fd: fds.index(Arc::as_ptr(&s.core) as usize, s.core.backing.descriptor())?,
-                    size: s.core.size,
+                    size: s.core.size(),
                     protection: s.core.protection,
                     file: s.core.file,
                     name: name_units(&s.name),

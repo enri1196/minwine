@@ -249,6 +249,7 @@ fn create_file_copies_object_attributes() {
             share_access: 1,
             disposition: 1,
             options: 0x60,
+            ea: Vec::new(),
         })
     );
     // NtOpenFile is FILE_OPEN with no attributes.
@@ -276,11 +277,21 @@ fn create_file_malicious_arguments() {
     assert_eq!(d(create_call(OUT, u64::MAX - 8, IOSB), &m), Err(NtStatus::ACCESS_VIOLATION));
     // Null IO_STATUS_BLOCK.
     assert_eq!(d(create_call(OUT, OA, 0), &m), Err(NtStatus::ACCESS_VIOLATION));
-    // Extended attributes.
-    let mut c = create_call(OUT, OA, IOSB);
-    c.args[9] = BUF;
-    c.args[10] = 4;
-    assert_eq!(d(c, &m), Err(NtStatus::NOT_SUPPORTED));
+    // Extended attributes (D1301): misaligned, unmapped, and longer than any
+    // list; an address without a length, or a length without one, gives none.
+    let ea = |at: u64, length: u64| {
+        let mut c = create_call(OUT, OA, IOSB);
+        c.args[9] = at;
+        c.args[10] = length;
+        d(c, &m).map(|r| match r {
+            NtRequest::CreateFile(cf) => cf.ea.len(),
+            other => panic!("{other:?}"),
+        })
+    };
+    assert_eq!(ea(BUF + 2, 4), Err(NtStatus::DATATYPE_MISALIGNMENT));
+    assert_eq!(ea(0xdead_0000, 4), Err(NtStatus::ACCESS_VIOLATION));
+    assert_eq!(ea(BUF, u32::MAX.into()), Err(NtStatus::EA_TOO_LARGE));
+    assert_eq!([ea(BUF, 4), ea(BUF, 0), ea(0, 4)], [Ok(4), Ok(0), Ok(0)]);
     // Unmapped allocation size.
     let mut c = create_call(OUT, OA, IOSB);
     c.args[4] = 8;

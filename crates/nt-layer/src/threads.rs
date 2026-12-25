@@ -102,8 +102,9 @@ struct ThreadState {
     /// The handle host thread registration returned, until the thread starts.
     create_handle: Option<Handle>,
     /// User APCs not delivered yet, oldest first (D245), each with its
-    /// source: 0, or the set generation of the timer that queued it
-    /// (D253), so a cancel or a new set can take it back.
+    /// source: 0, the set generation of the timer that queued it (D253), so
+    /// a cancel or a new set can take it back, or a reserve object's
+    /// (D1301).
     apcs: VecDeque<(UserApc, u64)>,
     /// Alerted by `NtAlertThread` and not yet taken (D246).
     alerted: bool,
@@ -397,6 +398,22 @@ fn push_apc(e: &Engine, t: &ThreadObject, apc: UserApc, source: u64) -> Result<(
 pub(crate) fn queue_apc(b: &mut NtLayer, ctx: &CallCtx, h: Handle, apc: UserApc) -> Result<(), NtStatus> {
     let t = thread_of(b, ctx, h, th::SET_CONTEXT)?;
     push_apc(&b.engine, &t, apc, 0)
+}
+
+/// `NtQueueApcThreadEx` with a reserve object (D1301), whose APC is the one of
+/// `source`: `STATUS_INVALID_PARAMETER_2` while a thread has it queued.
+pub(crate) fn queue_reserved_apc(
+    b: &mut NtLayer,
+    ctx: &CallCtx,
+    h: Handle,
+    source: u64,
+    apc: UserApc,
+) -> Result<(), NtStatus> {
+    let t = thread_of(b, ctx, h, th::SET_CONTEXT)?;
+    if b.threads.all().iter().any(|t| t.state().apcs.iter().any(|&(_, s)| s == source)) {
+        return Err(NtStatus::INVALID_PARAMETER_2);
+    }
+    push_apc(&b.engine, &t, apc, source)
 }
 
 /// `NtQueueApcThreadEx`'s thread checks before its reserve handle (D349):

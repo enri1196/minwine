@@ -647,24 +647,34 @@ impl NtLayer {
         threads::queue_apc(self, ctx, thread, apc)
     }
 
+    /// [`Self::queue_user_apc`] with a reserve object, whose APC's source
+    /// [`Self::check_apc_reserve`] gave: one still queued is not queued again.
+    /// `STATUS_INVALID_PARAMETER_2` for that is inferred from what phnt has
+    /// for a completion packet (D1301).
+    pub fn queue_reserved_apc(
+        &mut self,
+        ctx: &CallCtx,
+        thread: Handle,
+        source: u64,
+        apc: threads::UserApc,
+    ) -> Result<(), NtStatus> {
+        threads::queue_reserved_apc(self, ctx, thread, source, apc)
+    }
+
     /// `NtQueueApcThreadEx`'s `UserApcReserveHandle` (D349, apc-ex probe
     /// run r2), after the thread's own checks: NULL queues as
     /// `NtQueueApcThread` does; `QUEUE_USER_APC_FLAGS_SPECIAL_USER_APC` (1)
     /// asks for an APC that interrupts a running thread, which minwine cannot
-    /// do (`STATUS_NOT_SUPPORTED`); anything else must be a reserve object,
-    /// of which minwine makes none: a handle that names nothing is
-    /// `STATUS_INVALID_HANDLE`, any other object or pseudo handle
+    /// do (`STATUS_NOT_SUPPORTED`); anything else must be a reserve object
+    /// for an APC (D1301), whose APC's source is given: a handle that names
+    /// nothing is `STATUS_INVALID_HANDLE`, any other object or pseudo handle
     /// `STATUS_OBJECT_TYPE_MISMATCH`.
-    pub fn check_apc_reserve(&mut self, ctx: &CallCtx, thread: Handle, reserve: u64) -> Result<(), NtStatus> {
+    pub fn check_apc_reserve(&mut self, ctx: &CallCtx, thread: Handle, reserve: u64) -> Result<Option<u64>, NtStatus> {
         threads::check_apc_target(self, ctx, thread)?;
         match reserve {
-            0 => Ok(()),
+            0 => Ok(None),
             1 => Err(NtStatus::NOT_SUPPORTED),
-            r if Handle(r).is_pseudo() => Err(NtStatus::OBJECT_TYPE_MISMATCH),
-            r => {
-                self.handles.get(Handle(r))?;
-                Err(NtStatus::OBJECT_TYPE_MISMATCH)
-            }
+            r => base::reserve::apc_source(self, Handle(r)).map(Some),
         }
     }
 
@@ -2246,6 +2256,18 @@ impl NtLayer {
         if access & acc::MAXIMUM_ALLOWED != 0 {
             access = (access & !acc::MAXIMUM_ALLOWED) | acc::FILE_ALL_ACCESS;
         }
+        // Only a file or directory of the drives keeps extended attributes
+        // (D1301).
+        let ea = if cf.ea.is_empty() { None } else { Some(base::ea::list(&cf.ea).map_err(|(s, _)| s)?) };
+        if ea.is_some() {
+            let object = &cf.object;
+            let pipe = named::absolute_pipe_name(object.name.as_deref().unwrap_or_default()).is_some();
+            let under = object.root == Handle::NULL
+                || matches!(&self.handles.get(object.root)?.object, Object::File(f) if f.is_dir);
+            if pipe || !under {
+                return Err(NtStatus::EAS_NOT_SUPPORTED);
+            }
+        }
         let by_id = if o & opt::FILE_OPEN_BY_FILE_ID != 0 { Some(self.id_target(&cf)?) } else { None };
         // Relative to a pipe end or the pipe root (D282): the client end of
         // an anonymous pipe, or a named pipe (D284).
@@ -2277,6 +2299,7 @@ impl NtLayer {
         };
 
         let (object, information) = match path {
+            path if ea.is_some() && !matches!(path, NtPath::File { .. }) => return Err(NtStatus::EAS_NOT_SUPPORTED),
             NtPath::NullDevice => (Object::NullDevice, nt_types::file::created::FILE_OPENED),
             NtPath::NamedPipeRoot => (Object::NamedPipeRoot, nt_types::file::created::FILE_OPENED),
             // Every disposition opens it; Information is 0 (D575 item 2).
@@ -2317,7 +2340,9 @@ impl NtLayer {
                     non_directory: o & opt::FILE_NON_DIRECTORY_FILE != 0,
                     read: access & (acc::FILE_READ_DATA | acc::FILE_EXECUTE) != 0,
                     write: access & (acc::FILE_WRITE_DATA | acc::FILE_APPEND_DATA) != 0,
-                    keep_name: access & acc::DELETE != 0,
+                    // The file made is deleted again when its extended
+                    // attributes cannot be stored.
+                    keep_name: access & acc::DELETE != 0 || ea.is_some(),
                 };
                 // Every open of a file of the drives is in the prefix's share
                 // catalog, or fails (D293, D294 point 4).
@@ -2410,6 +2435,21 @@ impl NtLayer {
                         let _ = sys::fs::set_sparse(std::os::fd::AsFd::as_fd(&opened.file), false);
                     }
                 }
+                if opened.information == nt_types::file::created::FILE_OPENED {
+                    if o & opt::FILE_NO_EA_KNOWLEDGE != 0 && base::ea::needs_knowledge(&opened.file) {
+                        return Err(NtStatus::ACCESS_DENIED);
+                    }
+                } else if let Err(s) = base::ea::made(&opened.file, opened.information, ea.as_deref()) {
+                    if opened.information == nt_types::file::created::FILE_CREATED
+                        && let Some(path) = opened.host.as_ref().and_then(crate::share::host_path)
+                    {
+                        let path = std::path::PathBuf::from(
+                            <std::ffi::OsString as std::os::unix::ffi::OsStringExt>::from_vec(path),
+                        );
+                        let _ = if opened.is_dir { std::fs::remove_dir(path) } else { std::fs::remove_file(path) };
+                    }
+                    return Err(s);
+                }
                 // A file this call made gets its read-only attribute now;
                 // the handle keeps the access it was opened with, as on
                 // Windows.
@@ -2430,7 +2470,8 @@ impl NtLayer {
                     | opt::FILE_SYNCHRONOUS_IO_NONALERT
                     | opt::FILE_DELETE_ON_CLOSE;
                 let io = self.io_locks.for_key((meta.dev(), meta.ino()));
-                let mut object = FileObject::new(opened.file, path, opened.is_dir, o & kept, opened.host);
+                let host = opened.host.filter(|_| ea.is_none() || access & acc::DELETE != 0);
+                let mut object = FileObject::new(opened.file, path, opened.is_dir, o & kept, host);
                 object.overlay = opened.overlay;
                 object.opened_access = access;
                 object.share_access = cf.share_access;

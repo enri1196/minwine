@@ -277,6 +277,7 @@ impl NtStatus {
     pub const INVALID_EA_NAME: Self = Self(0x8000_0013);
     pub const EA_LIST_INCONSISTENT: Self = Self(0x8000_0014);
     pub const NO_MORE_EAS: Self = Self(0x8000_0012);
+    pub const EAS_NOT_SUPPORTED: Self = Self(0xC000_004F);
     pub const EA_TOO_LARGE: Self = Self(0xC000_0050);
     pub const NONEXISTENT_EA_ENTRY: Self = Self(0xC000_0051);
     pub const NO_EAS_ON_FILE: Self = Self(0xC000_0052);
@@ -493,6 +494,7 @@ impl NtStatus {
             0x8000_0013 => "STATUS_INVALID_EA_NAME",
             0x8000_0014 => "STATUS_EA_LIST_INCONSISTENT",
             0x8000_0012 => "STATUS_NO_MORE_EAS",
+            0xC000_004F => "STATUS_EAS_NOT_SUPPORTED",
             0xC000_0050 => "STATUS_EA_TOO_LARGE",
             0xC000_0051 => "STATUS_NONEXISTENT_EA_ENTRY",
             0xC000_0052 => "STATUS_NO_EAS_ON_FILE",

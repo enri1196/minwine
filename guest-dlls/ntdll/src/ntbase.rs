@@ -79,10 +79,12 @@ fn code(r: Result<(), NtStatus>) -> u32 {
 
 pub mod atom;
 pub mod audit;
+pub mod files;
 pub mod info;
 pub mod keys;
 pub mod memory;
 pub mod names;
+pub mod objects;
 pub mod suspend;
 pub mod token;
 

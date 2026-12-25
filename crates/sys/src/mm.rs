@@ -864,6 +864,11 @@ impl Backing {
         if r != 0 { Err(io::Error::last_os_error()) } else { Ok(()) }
     }
 
+    /// Make the backing `size` bytes long, more than it is (D1301).
+    pub fn grow(&self, size: u64) -> io::Result<()> {
+        self.file.set_len(size)
+    }
+
     /// The backing's current size, its device and its inode.
     pub fn stat(&self) -> io::Result<(u64, u64, u64)> {
         use std::os::unix::fs::MetadataExt;

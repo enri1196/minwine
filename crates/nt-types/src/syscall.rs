@@ -410,6 +410,16 @@ syscalls! {
     241 NtChangeProcessState        Broker  6;
     242 NtCreateThreadStateChange   Broker  5;
     243 NtChangeThreadState         Broker  6;
+    // The extended attributes of a file.
+    244 NtQueryEaFile               Broker  9;
+    245 NtSetEaFile                 Broker  4;
+    // Reserve objects, a section made larger, sessions and activity
+    // references.
+    247 NtAllocateReserveObject     Broker  3;
+    248 NtExtendSection             Broker  2;
+    249 NtOpenSession               Broker  3;
+    250 NtNotifyChangeSession       Broker  8;
+    251 NtAcquireProcessActivityReference Broker 3;
 }
 
 impl Sysno {
