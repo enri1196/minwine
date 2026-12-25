@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-24
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1241
 - **Superseded by:** —
 
 **Decision.** gdi32 exports, in both widths, the 22 functions that BioShock, Batman: Arkham City, DXSETUP and the libraries beside them import and minwine lacked. A device context now has window and viewport extents a program can set, and text is drawn at the size the mapping gives it. Everything here follows Microsoft's documentation; no Windows run was made for it.

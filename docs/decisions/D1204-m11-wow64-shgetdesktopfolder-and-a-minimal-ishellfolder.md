@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-24
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1241
 - **Superseded by:** —
 
 **Decision.** shell32 exports `SHGetDesktopFolder`, in both widths. Its `IShellFolder` covers three kinds of folder: the desktop, This PC, and the directories of the file system. They use the ID lists that D348 already has. Neither BioShock nor Batman: Arkham City imports the function; the import graph of the 32-bit installers does. The rules come from Microsoft's documentation, and no Windows run was made for this entry.

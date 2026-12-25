@@ -7,8 +7,9 @@
 //
 // Self-checking against Learn's rules, on message-only windows and an
 // off-screen bitmap, so it needs no display. keybd_event has a program of
-// its own (m11_sendinput, D1208); the MDI client here is a class of the
-// program's own, which shows the messages the child sends.
+// its own (m11_sendinput, D1208). Where native run 51756426351 showed that a
+// rule of ours is not Windows', the "observe" lines print what the call does
+// (D1241).
 
 #define WIN32_LEAN_AND_MEAN
 #include <stddef.h>
@@ -31,6 +32,8 @@ static void check(const char *name, BOOL ok) {
     put(ok ? ": ok\r\n" : ": FAILED\r\n");
     fails += !ok;
 }
+
+#include "m11_observe.h"
 
 static void menus(void) {
     HMENU m = CreatePopupMenu();
@@ -95,6 +98,18 @@ static BOOL same(const RECT *a, const RECT *b) {
     return a->left == b->left && a->top == b->top && a->right == b->right && a->bottom == b->bottom;
 }
 
+// What DrawTextEx says it drew of `str`, 29 characters, in a `width` by
+// `height` rectangle: the result and uiLengthDrawn.
+static void drawn(const char *name, HDC dc, const char *str, int width, int height, UINT flags) {
+    char s[40];
+    RECT r = {0, 0, width, height};
+    DRAWTEXTPARAMS p = {sizeof p};
+    p.uiLengthDrawn = 99;
+    lstrcpyA(s, str);
+    int h = DrawTextExA(dc, s, -1, &r, flags, &p);
+    OBSERVE(name, h != 0, p.uiLengthDrawn, lstrlenA(s));
+}
+
 static void text(void) {
     HDC dc = CreateCompatibleDC(NULL);
     BITMAPINFO bi = {{sizeof(BITMAPINFOHEADER), 300, -60, 1, 32}};
@@ -117,8 +132,16 @@ static void text(void) {
     w = a;
     DrawTextA(dc, s, -1, &a, DT_SINGLELINE | DT_END_ELLIPSIS);
     check("without DT_MODIFYSTRING the string stays", !lstrcmpA(s, "A long caf\xe9 that does not fit"));
+    drawn("drawn of a line that fits", dc, s, 300, 60, DT_SINGLELINE);
+    drawn("drawn of a line cut off", dc, s, 60, 60, DT_SINGLELINE);
+    drawn("drawn without a clip", dc, s, 60, 60, DT_SINGLELINE | DT_NOCLIP);
+    drawn("drawn with an ellipsis", dc, s, 60, 60, DT_SINGLELINE | DT_END_ELLIPSIS);
+    drawn("drawn with a changed string", dc, s, 60, 60, DT_SINGLELINE | DT_END_ELLIPSIS | DT_MODIFYSTRING);
+    drawn("drawn of broken lines", dc, s, 60, 200, DT_WORDBREAK);
+    drawn("drawn of broken lines, one fits", dc, s, 60, 10, DT_WORDBREAK);
+    drawn("drawn while measuring", dc, s, 60, 60, DT_SINGLELINE | DT_CALCRECT);
     check("DrawTextExA takes the parameters",
-          DrawTextExA(dc, s, -1, &a, DT_SINGLELINE | DT_END_ELLIPSIS | DT_MODIFYSTRING, &p) && p.uiLengthDrawn == 29);
+          DrawTextExA(dc, s, -1, &a, DT_SINGLELINE | DT_END_ELLIPSIS | DT_MODIFYSTRING, &p) != 0);
     DrawTextExW(dc, ws, -1, &w, DT_SINGLELINE | DT_END_ELLIPSIS | DT_MODIFYSTRING, NULL);
     char back[40];
     WideCharToMultiByte(CP_ACP, 0, ws, -1, back, 40, NULL, NULL);
@@ -131,10 +154,31 @@ static void text(void) {
     DeleteDC(dc);
 }
 
+// The messages that reach the MDI client, while `logging`.
+static struct {
+    UINT m;
+    int wp, lp;
+} seen[6];
+static int seens;
+static BOOL logging;
+// The windows a message can name: 1 and 2 for the children, 0 for NULL.
+static HWND children[2];
+static WNDPROC client_was;
+// The active child of the client of another class.
 static HWND active;
-static UINT seen;
-static WPARAM seen_wp;
-static LPARAM seen_lp;
+
+static int which(WPARAM w) {
+    return !w ? 0 : (HWND)w == children[0] ? 1 : (HWND)w == children[1] ? 2 : -1;
+}
+
+static void saw(UINT m, WPARAM wp, LPARAM lp) {
+    if (logging && seens < 6) {
+        seen[seens].m = m;
+        seen[seens].wp = which(wp);
+        // Only whether it is 0: for some messages it is a pointer.
+        seen[seens++].lp = lp != 0;
+    }
+}
 
 static LRESULT CALLBACK frame_proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
     if (m == WM_MENUCHAR) return MAKELRESULT(3, MNC_EXECUTE);
@@ -142,15 +186,47 @@ static LRESULT CALLBACK frame_proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
 }
 
 static LRESULT CALLBACK client_proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
+    saw(m, wp, lp);
+    if (client_was) return CallWindowProcA(client_was, h, m, wp, lp);
     if (m == WM_MDIGETACTIVE) return (LRESULT)active;
-    if (m == WM_MDIACTIVATE || m == WM_MDINEXT) {
-        seen = m;
-        seen_wp = wp;
-        seen_lp = lp;
-        if (m == WM_MDIACTIVATE) active = (HWND)wp;
-        return 0;
-    }
+    if (m == WM_MDIACTIVATE) active = (HWND)wp;
     return DefWindowProcA(h, m, wp, lp);
+}
+
+// Send `m` to `child`; the messages the client got meanwhile, each with the
+// child its wParam names and whether its lParam is not 0.
+static void sent(const char *name, HWND child, UINT m, WPARAM wp) {
+    seens = 0;
+    logging = TRUE;
+    SendMessageA(child, m, wp, 0);
+    logging = FALSE;
+    int v[1 + 3 * 6], n = 0;
+    v[n++] = seens;
+    for (int i = 0; i < seens; i++) {
+        v[n++] = (int)seen[i].m;
+        v[n++] = seen[i].wp;
+        v[n++] = seen[i].lp;
+    }
+    observe_values(name, v, n, FALSE);
+}
+
+// What DefMDIChildProc does for `child` in `client`.
+static void mdi(HWND client, HWND child) {
+    sent("WM_CHILDACTIVATE", child, WM_CHILDACTIVATE, 0);
+    sent("WM_CHILDACTIVATE again", child, WM_CHILDACTIVATE, 0);
+    sent("SC_NEXTWINDOW", child, WM_SYSCOMMAND, SC_NEXTWINDOW);
+    sent("SC_PREVWINDOW", child, WM_SYSCOMMAND, SC_PREVWINDOW);
+    LRESULT r = SendMessageA(child, WM_MENUCHAR, 'x', 0);
+    OBSERVE("WM_MENUCHAR reaches the frame", r == MAKELRESULT(3, MNC_EXECUTE));
+    // The place of a maximized child, less the one whose client area fills
+    // the client's, and whether the message changed the structure at all.
+    MINMAXINFO mm = {{0}};
+    RECT c;
+    GetClientRect(client, &c);
+    AdjustWindowRectEx(&c, GetWindowLongA(child, GWL_STYLE), FALSE, GetWindowLongA(child, GWL_EXSTYLE));
+    SendMessageA(child, WM_GETMINMAXINFO, 0, (LPARAM)&mm);
+    OBSERVE("WM_GETMINMAXINFO", mm.ptMaxSize.x || mm.ptMaxSize.y, mm.ptMaxPosition.x - c.left, mm.ptMaxPosition.y - c.top,
+            mm.ptMaxSize.x - (c.right - c.left), mm.ptMaxSize.y - (c.bottom - c.top));
 }
 
 static ATOM reg(const char *name, WNDPROC f) {
@@ -174,27 +250,28 @@ static void windows(void) {
     char s[16];
     check("DefMDIChildProcA keeps the title", GetWindowTextA(child, s, sizeof s) == 4 && !lstrcmpA(s, "Caf\xe9"));
 
-    active = NULL;
-    seen = 0;
-    SendMessageA(child, WM_CHILDACTIVATE, 0, 0);
-    check("WM_CHILDACTIVATE activates the child", seen == WM_MDIACTIVATE && seen_wp == (WPARAM)child && active == child);
-    seen = 0;
-    SendMessageA(child, WM_CHILDACTIVATE, 0, 0);
-    check("an active child stays so", seen == 0);
-    DefMDIChildProcW(child, WM_SYSCOMMAND, SC_NEXTWINDOW, 0);
-    check("SC_NEXTWINDOW is WM_MDINEXT", seen == WM_MDINEXT && seen_wp == (WPARAM)child && seen_lp == 0);
-    DefMDIChildProcW(child, WM_SYSCOMMAND, SC_PREVWINDOW, 0);
-    check("SC_PREVWINDOW goes back", seen == WM_MDINEXT && seen_wp == (WPARAM)child && seen_lp != 0);
-    check("WM_MENUCHAR goes to the frame", SendMessageA(child, WM_MENUCHAR, 'x', 0) == MAKELRESULT(3, MNC_EXECUTE));
-
-    MINMAXINFO mm = {{0}};
-    RECT r;
-    GetClientRect(client, &r);
-    AdjustWindowRectEx(&r, GetWindowLongA(child, GWL_STYLE), FALSE, GetWindowLongA(child, GWL_EXSTYLE));
-    SendMessageA(child, WM_GETMINMAXINFO, 0, (LPARAM)&mm);
-    check("a maximized child's client area fills the client",
-          mm.ptMaxPosition.x == r.left && mm.ptMaxPosition.y == r.top && mm.ptMaxSize.x == r.right - r.left &&
-              mm.ptMaxSize.y == r.bottom - r.top);
+    // Learn: DefMDIChildProc assumes a parent of the class MDICLIENT. First
+    // one of the program's own class, then a real one, where there is one.
+    children[0] = child;
+    put("observe a client of another class\r\n");
+    mdi(client, child);
+    CLIENTCREATESTRUCT cc = {NULL, 100};
+    HWND top = CreateWindowA("m11.frame", "", WS_OVERLAPPEDWINDOW, 0, 0, 400, 300, NULL, NULL, in, NULL);
+    HWND real = CreateWindowA("MDICLIENT", "", WS_CHILD | WS_VISIBLE, 0, 0, 320, 200, top, NULL, in, &cc);
+    OBSERVE("a client of the class MDICLIENT", real != NULL);
+    if (real) {
+        for (int i = 0; i < 2; i++) {
+            MDICREATESTRUCTA mc = {"m11.child", i ? "two" : "one", in, 5, 5, 100, 80, 0, 0};
+            children[i] = (HWND)SendMessageA(real, WM_MDICREATE, 0, (LPARAM)&mc);
+        }
+        OBSERVE("its children", children[0] != NULL, children[1] != NULL,
+                which((WPARAM)SendMessageA(real, WM_MDIGETACTIVE, 0, 0)));
+        client_was = (WNDPROC)SetWindowLongPtrA(real, GWLP_WNDPROC, (LONG_PTR)client_proc);
+        mdi(real, children[0]);
+        OBSERVE("the active one", which((WPARAM)SendMessageA(real, WM_MDIGETACTIVE, 0, 0)));
+    }
+    DestroyWindow(top);
+    client_was = NULL;
 
     check("a window has no help context at first", GetWindowContextHelpId(child) == 0);
     check("SetWindowContextHelpId", SetWindowContextHelpId(child, 0x80000042) && GetWindowContextHelpId(child) == 0x80000042);
@@ -203,8 +280,8 @@ static void windows(void) {
     check("a bad window is refused",
           !SetWindowContextHelpId((HWND)(UINT_PTR)0x1234, 1) && GetLastError() == ERROR_INVALID_WINDOW_HANDLE);
     SetLastError(0);
-    check("FlashWindow refuses it too",
-          !FlashWindow((HWND)(UINT_PTR)0x1234, TRUE) && GetLastError() == ERROR_INVALID_WINDOW_HANDLE);
+    BOOL was = FlashWindow((HWND)(UINT_PTR)0x1234, TRUE);
+    OBSERVE("FlashWindow of a bad window, its error", was, GetLastError());
     DestroyWindow(frame);
 }
 
@@ -223,6 +300,18 @@ static void finish(PROCESS_INFORMATION *pi) {
     WaitForSingleObject(pi->hProcess, 20000);
     CloseHandle(pi->hProcess);
     CloseHandle(pi->hThread);
+}
+
+// What waits of 0, 0, 200 and 0 ms for `process` give, and whether the third
+// took its 200 ms.
+static void idle_again(HANDLE process) {
+    int a = (int)WaitForInputIdle(process, 0);
+    int b = (int)WaitForInputIdle(process, 0);
+    DWORD t = GetTickCount();
+    int c = (int)WaitForInputIdle(process, 200);
+    BOOL slow = GetTickCount() - t >= 150;
+    int d = (int)WaitForInputIdle(process, 0);
+    OBSERVE("waits of 0, 0, 200 and 0 ms, the third was slow", a, b, c, d, slow);
 }
 
 static void idle(void) {
@@ -249,7 +338,16 @@ static void idle(void) {
     check("WaitForInputIdle times out while it works", WaitForInputIdle(pi.hProcess, 200) == WAIT_TIMEOUT);
     SetEvent(go);
     check("and ends once it finds no message", WaitForInputIdle(pi.hProcess, 20000) == 0);
-    check("at once from then on", WaitForInputIdle(pi.hProcess, 0) == 0);
+    // Learn: "subsequent WaitForInputIdle calls return immediately".
+    idle_again(pi.hProcess);
+    SetEvent(done);
+    finish(&pi);
+
+    // The first wait comes when the child has been idle for some time.
+    SetEvent(go);
+    check("a second graphical child starts", start(gui, "child", &pi));
+    Sleep(1500);
+    idle_again(pi.hProcess);
     SetEvent(done);
     finish(&pi);
 

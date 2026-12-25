@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-24
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1241
 - **Superseded by:** —
 
 **Decision.** BioShock and Batman: Arkham City import eight functions of kernel32, dbghelp, shell32 and faultrep that minwine lacked. Each is exported in both widths and does what Microsoft documents, or fails the documented way where minwine has nothing behind it. No Windows run was made for this entry. The guest program prints the inferred answers as "observe" lines.

@@ -7,14 +7,15 @@
 //
 // Self-checking against Learn's rules on an off-screen 32-bit DIB. The
 // fonts are the host's, so the text checks compare the A form with the W
-// form and one size with another, never a number of pixels.
+// form and one size with another, never a number of pixels. Where native run
+// 51756426351 did not agree with a rule of ours, the "observe" lines print
+// what the calls give (D1241).
 
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 
-#ifndef _WIN64
+// memset, in both widths.
 #include "nocrt32.h"
-#endif
 
 #define W 256
 #define H 128
@@ -34,6 +35,8 @@ static void check(const char *name, BOOL ok) {
     put(ok ? ": ok\r\n" : ": FAILED\r\n");
     fails += !ok;
 }
+
+#include "m11_observe.h"
 
 static BOOL size_is(SIZE s, LONG x, LONG y) {
     return s.cx == x && s.cy == y;
@@ -115,7 +118,16 @@ static void dcs(void) {
     check("no escape is implemented", ExtEscape(screen, QUERYESCSUPPORT, sizeof(ask), (LPCSTR)&ask, 0, NULL) == 0 &&
                                           Escape(screen, QUERYESCSUPPORT, sizeof(ask), (LPCSTR)&ask, NULL) == 0);
     DeleteDC(screen);
-    check("an escape needs a DC", ExtEscape(NULL, 1, 0, NULL, 0, NULL) < 0);
+    // Learn: an error is less than zero.
+    SetLastError(0);
+    int none = ExtEscape(NULL, 1, 0, NULL, 0, NULL);
+    OBSERVE("ExtEscape without a DC, its error", none, GetLastError());
+    SetLastError(0);
+    none = ExtEscape((HDC)(UINT_PTR)0x1234, 1, 0, NULL, 0, NULL);
+    OBSERVE("ExtEscape of a bad DC, its error", none, GetLastError());
+    SetLastError(0);
+    none = Escape(NULL, QUERYESCSUPPORT, sizeof(ask), (LPCSTR)&ask, NULL);
+    OBSERVE("Escape without a DC, its error", none, GetLastError());
     check("CreateDCA of no printer", !CreateDCA("WINSPOOL", "No such printer", NULL, NULL));
 
     check("PtVisible", PtVisible(dc, 0, 0) == 1 && PtVisible(dc, W, 0) == 0 && PtVisible(NULL, 0, 0) == -1);
@@ -150,6 +162,21 @@ static BOOL metrics_agree(const TEXTMETRICA *a, const TEXTMETRICW *w) {
     return a->tmHeight == w->tmHeight && a->tmAscent == w->tmAscent && a->tmAveCharWidth == w->tmAveCharWidth &&
            a->tmMaxCharWidth == w->tmMaxCharWidth && a->tmWeight == w->tmWeight && a->tmItalic == w->tmItalic &&
            a->tmPitchAndFamily == w->tmPitchAndFamily && a->tmCharSet == w->tmCharSet;
+}
+
+// GetOutlineTextMetricsA with room for `room` of `whole` bytes: the result,
+// less `room` and less `whole`, how many bytes it wrote, whether otmSize is
+// `whole`, and the error.
+static void short_buffer(const char *name, UINT room, UINT whole) {
+    static BYTE b[4096];
+    UINT end = sizeof(b);
+    FillMemory(b, sizeof(b), 0xEE);
+    SetLastError(0);
+    UINT v = GetOutlineTextMetricsA(dc, room, (OUTLINETEXTMETRICA *)b);
+    DWORD e = GetLastError();
+    while (end && b[end - 1] == 0xEE)
+        end--;
+    OBSERVE(name, v != 0, v == room, v == whole, end, *(UINT *)b == whole, e);
 }
 
 static void fonts(void) {
@@ -194,9 +221,9 @@ static void fonts(void) {
           ok && metrics_agree(&oa->otmTextMetrics, &ow->otmTextMetrics) && oa->otmEMSquare == ow->otmEMSquare &&
               oa->otmsUnderscorePosition == ow->otmsUnderscorePosition && oa->otmrcFontBox.right == ow->otmrcFontBox.right &&
               name[0] && !lstrcmpW(name, (WCHAR *)((char *)ow + (UINT_PTR)ow->otmpFamilyName)));
-    BYTE few[8] = {0, 0, 0, 0, 0, 0, 0, 0xEE};
-    check("GetOutlineTextMetricsA fills a short buffer", GetOutlineTextMetricsA(dc, 7, (OUTLINETEXTMETRICA *)few) == 7 &&
-                                                             *(UINT *)few == na && few[7] == 0xEE);
+    short_buffer("GetOutlineTextMetricsA into 7 bytes", 7, na);
+    short_buffer("GetOutlineTextMetricsA into the fixed part", sizeof(*oa), na);
+    short_buffer("GetOutlineTextMetricsA into a byte too few", na - 1, na);
     SelectObject(dc, old);
     DeleteObject(a);
     DeleteObject(w);
@@ -218,6 +245,20 @@ static void charsets(void) {
               !TranslateCharsetInfo((DWORD *)(UINT_PTR)12345, &ci, TCI_SRCCODEPAGE));
 }
 
+// All that GetCharacterPlacementA gave: the result's halves, the counts, and
+// the four entries of each array. An array it could not fill is -2.
+static void placed(const char *name, DWORD v, const GCP_RESULTSA *r, const char *copy, const char *class) {
+    int all[4 + 5 * 4] = {LOWORD(v), HIWORD(v), (int)r->nGlyphs, r->nMaxFit};
+    for (int i = 0; i < 4; i++) {
+        all[4 + i] = r->lpDx ? r->lpDx[i] : -2;
+        all[8 + i] = r->lpCaretPos ? r->lpCaretPos[i] : -2;
+        all[12 + i] = r->lpOrder ? (int)r->lpOrder[i] : -2;
+        all[16 + i] = r->lpClass ? class[i] : -2;
+        all[20 + i] = r->lpOutString ? copy[i] : -2;
+    }
+    observe_values(name, all, 24, FALSE);
+}
+
 static void placement(void) {
     char text[] = "Ax1";
     char copy[8] = "-------";
@@ -232,15 +273,25 @@ static void placement(void) {
     GetGlyphIndicesW(dc, L"Ax1", 3, want, 0);
     DWORD v = GetCharacterPlacementA(dc, text, 3, 0, &r, 0);
     check("GetCharacterPlacementA measures as GetTextExtentPoint32A", LOWORD(v) == s.cx && HIWORD(v) == s.cy);
-    check("GetCharacterPlacementA's arrays",
-          r.nGlyphs == 3 && r.nMaxFit == 3 && dx[0] == first.cx && dx[0] + dx[1] + dx[2] == s.cx && dx[3] == -1 &&
-              caret[0] == 0 && caret[1] == dx[0] && caret[2] == dx[0] + dx[1] && order[0] == 0 && order[2] == 2 &&
-              order[3] == 9 && class[0] == GCPCLASS_LATIN && !lstrcmpA(copy, text));
+    placed("GetCharacterPlacementA", v, &r, copy, class);
+    check("nGlyphs", r.nGlyphs == 3);
+    check("nMaxFit", r.nMaxFit == 3);
+    check("lpDx", dx[0] == first.cx && dx[0] + dx[1] + dx[2] == s.cx && dx[3] == -1);
+    check("lpCaretPos", caret[0] == 0 && caret[1] == dx[0] && caret[2] == dx[0] + dx[1]);
+    check("lpOrder", order[0] == 0 && order[1] == 1 && order[2] == 2 && order[3] == 9);
+    check("lpClass", class[0] == GCPCLASS_LATIN);
+    check("lpOutString", !lstrcmpA(copy, text));
     check("GetCharacterPlacementA's glyphs", glyphs[0] == want[0] && glyphs[1] == want[1] && glyphs[2] == want[2]);
     r.nGlyphs = 4;
-    v = GetCharacterPlacementA(dc, text, 3, dx[0] + dx[1], &r, GCP_MAXEXTENT);
-    check("GCP_MAXEXTENT stops the string",
-          r.nMaxFit == 2 && r.nGlyphs == 2 && LOWORD(v) == dx[0] + dx[1] && !lstrcmpA(copy, "Ax"));
+    int two = dx[0] + dx[1];
+    FillMemory(copy, 7, '-');
+    v = GetCharacterPlacementA(dc, text, 3, two, &r, GCP_MAXEXTENT);
+    OBSERVE("the width of two characters", two);
+    placed("GCP_MAXEXTENT", v, &r, copy, class);
+    check("GCP_MAXEXTENT: nMaxFit", r.nMaxFit == 2);
+    check("GCP_MAXEXTENT: nGlyphs", r.nGlyphs == 2);
+    check("GCP_MAXEXTENT: the width", LOWORD(v) == two);
+    check("GCP_MAXEXTENT: lpOutString", copy[0] == 'A' && copy[1] == 'x' && copy[2] != '1');
     WCHAR wide[8];
     GCP_RESULTSW w = {sizeof(w), wide, NULL, NULL, NULL, NULL, NULL, 8, 0};
     v = GetCharacterPlacementW(dc, L"Ax1", 3, 0, &w, 0);
@@ -253,6 +304,37 @@ static void placement(void) {
 
 static BOOL near_to(int a, int b, int by) {
     return a - b <= by && b - a <= by;
+}
+
+static void box(const char *name, RECT r) {
+    OBSERVE(name, r.left, r.top, r.right, r.bottom);
+}
+
+// "HHH" in font `f` at 1:1, 2:2 and 3:1: what is measured, the font that is
+// realized, and the pixels.
+static void scales(const char *name, HGDIOBJ f) {
+    static const int by[3][2] = {{1, 1}, {2, 2}, {3, 1}};
+    HGDIOBJ old = SelectObject(dc, f);
+    put("observe the font ");
+    put(name);
+    put("\r\n");
+    OBSERVE("selected", old != NULL);
+    for (int i = 0; i < 3; i++) {
+        SIZE s = {0};
+        TEXTMETRICA tm = {0};
+        SetMapMode(dc, MM_ANISOTROPIC);
+        SetWindowExtEx(dc, 1, 1, NULL);
+        SetViewportExtEx(dc, by[i][0], by[i][1], NULL);
+        BOOL ok = GetTextExtentPoint32A(dc, "HHH", 3, &s) && GetTextMetricsA(dc, &tm);
+        OBSERVE("extent, height, average width, pitch and family", ok, s.cx, s.cy, tm.tmHeight, tm.tmAveCharWidth,
+                tm.tmPitchAndFamily);
+        clear();
+        ok = TextOutA(dc, 1, 2, "HHH", 3);
+        OBSERVE("TextOutA", ok);
+        box("its pixels", ink());
+    }
+    SetMapMode(dc, MM_TEXT);
+    SelectObject(dc, old);
 }
 
 static void scaled_text(void) {
@@ -280,9 +362,22 @@ static void scaled_text(void) {
     RECT wide = ink();
     check("text is stretched along one axis", near_to(wide.right - wide.left, 3 * (one.right - one.left), 8) &&
                                                   near_to(wide.bottom - wide.top, one.bottom - one.top, 2));
+    box("one", one);
+    box("two", two);
+    box("wide", wide);
+    OBSERVE("the extents", s.cx, s.cy, t.cx, t.cy);
     SetMapMode(dc, MM_TEXT);
     SelectObject(dc, old);
+    scales("Arial", f);
     DeleteObject(f);
+    f = CreateFontA(-20, 0, 0, 0, FW_NORMAL, 0, 0, 0, ANSI_CHARSET, OUT_TT_ONLY_PRECIS, 0, DEFAULT_QUALITY, 0, "Arial");
+    scales("Arial, TrueType only", f);
+    DeleteObject(f);
+    f = CreateFontA(20, 0, 0, 0, FW_NORMAL, 0, 0, 0, ANSI_CHARSET, OUT_TT_ONLY_PRECIS, 0, DEFAULT_QUALITY, 0,
+                    "Times New Roman");
+    scales("Times New Roman, TrueType only", f);
+    DeleteObject(f);
+    scales("System", GetStockObject(SYSTEM_FONT));
 }
 
 void entry(void) {
