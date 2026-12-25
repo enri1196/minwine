@@ -1,4 +1,4 @@
-//! ntdll's intrusive trees (D1165): splay links, AVL and red-black
+//! ntdll's intrusive trees (D1275): splay links, AVL and red-black
 //! balanced nodes, ANSI prefix tables, and the pointer mapping of the
 //! process, over [`rtl::splay`], [`rtl::balanced`] and [`rtl::prefix`].
 

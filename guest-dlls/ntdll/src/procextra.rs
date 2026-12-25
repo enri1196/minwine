@@ -1,5 +1,5 @@
 //! Failed assertions and loads, silent exits, a token's object directory, and
-//! the calls this system can only refuse (D1167).
+//! the calls this system can only refuse (D1277).
 
 use core::sync::atomic::{AtomicU16, AtomicU32, Ordering};
 

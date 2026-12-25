@@ -1,4 +1,4 @@
-# M11, D1167 (tests/guest-progs/m11_b_p04_path_checks.c): paths, environment blocks and process parameters.
+# M11, D1277 (tests/guest-progs/m11_b_p04_path_checks.c): paths, environment blocks and process parameters.
 # Self-checking, no goldens: it must exit 0 (D49).
 exe = m11_b_p04_path_checks.exe
 since = M11

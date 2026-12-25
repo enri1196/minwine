@@ -1,5 +1,5 @@
 //! Text of GUIDs, computer names, 8.3 file names and locales, the Unicode
-//! test and string searches and buffers (D1167) over `rtl` and `com`'s GUID
+//! test and string searches and buffers (D1277) over `rtl` and `com`'s GUID
 //! text.
 
 use com::guid;

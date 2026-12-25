@@ -1,4 +1,4 @@
-//! Applying a block of base relocations (D1167): the types of Learn's PE
+//! Applying a block of base relocations (D1277): the types of Learn's PE
 //! format ("Base relocation types").
 
 use crate::mem::{At, Memory};

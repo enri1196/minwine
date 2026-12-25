@@ -1,4 +1,4 @@
-//! `RtlDosApplyFileIsolationRedirection_Ustr` (D1167): the file a DLL name
+//! `RtlDosApplyFileIsolationRedirection_Ustr` (D1277): the file a DLL name
 //! stands for in the active activation context.
 //!
 //! What each argument is, is phnt's description of it. Inferred, since phnt

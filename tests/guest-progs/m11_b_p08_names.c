@@ -1,7 +1,7 @@
 // level: crt
 // link: advapi32
 //
-// M11, D1175, self-checking (D49, oracle = no): the ANSI forms of advapi32's
+// M11, D1281, self-checking (D49, oracle = no): the ANSI forms of advapi32's
 // SID, descriptor, account and file security functions against their Unicode
 // ones, privilege names, IsTextUnicode, and the ANSI audit functions without
 // SeAuditPrivilege, by Learn's contracts. "observe" lines are inferred rules

@@ -1,4 +1,4 @@
-# M11, D1175: m11_b_p08_security built for x86.
+# M11, D1281: m11_b_p08_security built for x86.
 # Self-checking, no goldens: it must exit 0 (D49).
 exe = m11_b_p08_wow64_security.exe
 since = M11

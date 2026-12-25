@@ -9,7 +9,7 @@ Ready for waves 3 to 7: no. What is missing is in "What is left of wave 2".
 
 | Wave | Packages | State |
 |---|---|---|
-| 0 | tools, baseline, D1160 | done |
+| 0 | tools, baseline, D1270 | done |
 | 1 | P01 (245 of 245), P02 (107 of 108), P03 (157 of 160) | merged |
 | 2 | P06 (46 of 53), P08 (124 of 133) | merged |
 | 2 | P04 (226 of 265) | written, on `wp/P04`; not merged. See "What is left of wave 2" |
@@ -71,7 +71,7 @@ all `m11_wow64_*`, twice: they need a GPU, a display or sound). `cc_tooltip`, `m
 ## Decision numbers
 
 Master uses D1160 to D1269 for other decisions, so all of this work's decisions get new numbers (the user, 2026-12-25).
-Published commit messages keep the old ones. **On this branch the change is still to come; it happens before master is merged.**
+Published commit messages keep the old ones. On this branch the change is made, before master was merged.
 
 | old | new | | old | new | | old | new |
 |---|---|---|---|---|---|---|---|

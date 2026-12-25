@@ -102,7 +102,7 @@ impl NtStatus {
     pub const NOT_SUPPORTED: Self = Self(0xC000_00BB);
     pub const NOT_SAME_DEVICE: Self = Self(0xC000_00D4);
     pub const INVALID_COMPUTER_NAME: Self = Self(0xC000_0122);
-    /// A character without a form in the code page (D1167).
+    /// A character without a form in the code page (D1277).
     pub const UNMAPPABLE_CHARACTER: Self = Self(0xC000_0162);
     pub const IMAGE_CHECKSUM_MISMATCH: Self = Self(0xC000_0221);
     pub const FILE_SYSTEM_LIMITATION: Self = Self(0xC000_0427);
@@ -159,7 +159,7 @@ impl NtStatus {
     /// I/O on a listening instance (`ERROR_PIPE_LISTENING`).
     pub const PIPE_LISTENING: Self = Self(0xC000_00B3);
     /// `ImpersonateNamedPipeClient` before anything was read from the pipe
-    /// (`ERROR_CANNOT_IMPERSONATE`, D1175).
+    /// (`ERROR_CANNOT_IMPERSONATE`, D1281).
     pub const CANNOT_IMPERSONATE: Self = Self(0xC000_010D);
     /// `WaitNamedPipe` timed out (`ERROR_SEM_TIMEOUT`).
     pub const IO_TIMEOUT: Self = Self(0xC000_00B5);
@@ -269,7 +269,7 @@ impl NtStatus {
     pub const CANT_OPEN_ANONYMOUS: Self = Self(0xC000_00A6);
     pub const BAD_TOKEN_TYPE: Self = Self(0xC000_00A8);
     pub const GENERIC_NOT_MAPPED: Self = Self(0xC000_00E6);
-    // Security descriptors and privileges in ntdll (D1163).
+    // Security descriptors and privileges in ntdll (D1273).
     pub const INVALID_PRIMARY_GROUP: Self = Self(0xC000_005B);
     pub const NO_SUCH_PRIVILEGE: Self = Self(0xC000_0060);
     pub const BAD_DESCRIPTOR_FORMAT: Self = Self(0xC000_00E7);

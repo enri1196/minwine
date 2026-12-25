@@ -1,7 +1,7 @@
 // level: crt
 // link: ntdll advapi32
 //
-// M11, D1167: the file a name stands for in the active activation context,
+// M11, D1277: the file a name stands for in the active activation context,
 // RtlAssert and verifier stops, the loader's failure data, silent process exits, a token's object
 // directory, OWNER RIGHTS entries, and the calls minwine refuses. Checked by
 // the program itself (D49): Wine lacks nearly all of them. The checks marked

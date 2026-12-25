@@ -1,4 +1,4 @@
-//! `LdrRegisterDllNotification` (D1167): the program's functions called when
+//! `LdrRegisterDllNotification` (D1277): the program's functions called when
 //! a DLL comes and goes.
 //!
 //! The runtime's loader calls `minwine_dll_notification`: for the DLLs a load

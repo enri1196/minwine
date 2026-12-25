@@ -1,4 +1,4 @@
-//! AVL and red-black balancing (D1165): `RTL_BALANCED_NODE` trees
+//! AVL and red-black balancing (D1275): `RTL_BALANCED_NODE` trees
 //! (`RtlRbInsertNodeEx`, `RtlAvlInsertNodeEx`, ...), and the AVL half that
 //! the generic tables of [`crate::avl_table`] share.
 //!

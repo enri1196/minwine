@@ -43,7 +43,7 @@ pub trait Scan {
     /// The caller is 32-bit code, whose pointers and `size_t` have 4 bytes
     /// (D1150).
     const X86: bool = false;
-    /// The floating-point conversions exist. ntdll's scanf has none (D1161):
+    /// The floating-point conversions exist. ntdll's scanf has none (D1271):
     /// their letters mean nothing there.
     const FLOATS: bool = true;
     /// The format unit at index `i`; 0 ends the format.

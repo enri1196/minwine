@@ -1,4 +1,4 @@
-//! The checksum of an image file (D1167): Learn's PE format has the field,
+//! The checksum of an image file (D1277): Learn's PE format has the field,
 //! `CheckSumMappedFile` the use; the sum is the well-known one, the file's
 //! words added with their carries and its length added to that.
 

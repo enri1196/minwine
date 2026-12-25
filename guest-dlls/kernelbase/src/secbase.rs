@@ -1,7 +1,7 @@
 //! `api-ms-win-security-base`: access control lists, SIDs, security
 //! descriptors, the descriptors of a program's own objects, those of files
-//! and kernel objects, and thread tokens (M11, D1175). advapi32 forwards
-//! these here, as Windows' does. The rules are ntdll's (D1163, D1164) and
+//! and kernel objects, and thread tokens (M11, D1281). advapi32 forwards
+//! these here, as Windows' does. The rules are ntdll's (D1273, D1274) and
 //! `rtl`'s; a function here converts the arguments and turns the NTSTATUS
 //! into the last error. A bad pointer faults, as in ntdll.
 
@@ -292,7 +292,7 @@ pub extern "system" fn SetSecurityDescriptorRMControl(sd: Ptr, byte: Ptr) -> u32
 /// descriptor's own flags protect is the NT layer's to apply. No entries are
 /// inherited anew: Learn sends programs that want that to
 /// `SetNamedSecurityInfo`. A symbolic link is not followed (Learn, "Symbolic
-/// Link Effects on File Systems Functions"; D1176); it can hold no
+/// Link Effects on File Systems Functions"; D1282); it can hold no
 /// descriptor here: `ERROR_NOT_SUPPORTED`.
 #[unsafe(no_mangle)]
 pub extern "system" fn SetFileSecurityW(name: Ptr, info: u32, sd: Ptr) -> u32 {

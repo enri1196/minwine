@@ -1,4 +1,4 @@
-# M11, D1163 (tests/guest-progs/m11_b_p02_sid_checks.c):
+# M11, D1273 (tests/guest-progs/m11_b_p02_sid_checks.c):
 # what Wine lacks of ntdll's SIDs and access control lists, or answers
 # differently, by phnt's and Learn's contracts.
 # Self-checking, no goldens: it must exit 0 (D49).

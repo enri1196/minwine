@@ -116,7 +116,7 @@ fn is_relative(name: u64) -> bool {
 }
 
 /// Try the directories a load of `name` with `search` looks in, which ntdll
-/// knows (D1167).
+/// knows (D1277).
 fn search_dirs(name: u64, search: u32, try_dir: TryDir<'_>) -> Option<u32> {
     let mut dirs = 0u64;
     let s = imports::minwine_dll_directories(name, search, addr_of(&mut dirs));

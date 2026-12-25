@@ -1,4 +1,4 @@
-# M11, D1175 (tests/guest-progs/m11_b_p08_names.c):
+# M11, D1281 (tests/guest-progs/m11_b_p08_names.c):
 # the ANSI forms of advapi32's SID, descriptor, account and file security
 # functions, privilege names, IsTextUnicode and the ANSI audit functions, by
 # Learn's contracts.

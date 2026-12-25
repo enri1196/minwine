@@ -1,7 +1,7 @@
 // level: crt
 // link: ntdll
 //
-// M11, D1167: ntdll's registered waits, work items and the older timer calls,
+// M11, D1277: ntdll's registered waits, work items and the older timer calls,
 // compared with Wine: when the callbacks run and with what, and what
 // deregistering answers with a callback running.
 

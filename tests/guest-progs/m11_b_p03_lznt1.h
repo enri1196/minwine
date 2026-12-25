@@ -1,5 +1,5 @@
 // LZNT1 streams put together element by element from the grammar of
-// [MS-XCA] section 2.5.1 (D1165, D1166), with the data they stand for.
+// [MS-XCA] section 2.5.1 (D1275, D1276), with the data they stand for.
 
 #pragma once
 #include "m11_b_p03.h"

@@ -1,7 +1,7 @@
 // level: crt
 // link: ntdll
 //
-// P03 (D1165): the bitmap functions Wine lacks, or where it differs from
+// P03 (D1275): the bitmap functions Wine lacks, or where it differs from
 // Learn or phnt, self-checking from those two: single bits, ranges, copies,
 // interlocked runs, RTL_BITMAP_EX (64-bit processes only) and RtlUdiv128;
 // and that RtlRandom and RtlUniform keep to the range Learn gives.

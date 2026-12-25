@@ -1,4 +1,4 @@
-//! `RegRenameKey` and `RegEnableReflectionKey` (M11, D1175), which are
+//! `RegRenameKey` and `RegEnableReflectionKey` (M11, D1281), which are
 //! advapi32's own: `api-ms-win-core-registry-l1` has neither.
 
 use guest_common::ptr::{addr_of, wcslen};

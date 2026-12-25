@@ -1,4 +1,4 @@
-//! The calendars of kernel32's CALDATETIME functions (D1171): days, months,
+//! The calendars of kernel32's CALDATETIME functions (D1279): days, months,
 //! eras and leap years of each calendar identifier, without guest memory.
 //!
 //! The rules are those Microsoft Learn publishes on the .NET class of each

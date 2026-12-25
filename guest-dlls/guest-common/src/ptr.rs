@@ -386,7 +386,7 @@ macro_rules! pod {
 }
 
 pod!(u8, u16, u32, u64, u128, i8, i16, i32, i64, i128, f32, f64);
-// Calendar dates and NLS versions (D1171).
+// Calendar dates and NLS versions (D1279).
 pod!(nt_types::abi::CalDateTime, nt_types::abi::NlsVersionInfoEx);
 // RichEdit (D1144).
 pod!(
@@ -442,7 +442,7 @@ pod!(
     // D794: BuildSecurityDescriptorW's arguments and the old descriptor.
     nt_types::abi::Trustee,
     nt_types::abi::ExplicitAccess,
-    // D1175: object trustees and inheritance sources.
+    // D1281: object trustees and inheritance sources.
     nt_types::abi::ObjectsAndSid,
     nt_types::abi::ObjectsAndName,
     nt_types::abi::InheritedFrom,

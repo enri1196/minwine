@@ -16,7 +16,7 @@
 //!   deny entry for a right not yet granted denies; an allow entry grants
 //!   its rights. Generic rights in an entry are mapped with the call's
 //!   mapping (inferred).
-//! - What cannot be worked out never grants ([`effect`], D1176; `limit
+//! - What cannot be worked out never grants ([`effect`], D1282; `limit
 //!   access-check-aces`): the condition of a callback entry is not
 //!   evaluated, which [MS-DTYP] 2.4.4.17.3 calls UNKNOWN: an allow entry
 //!   does not grant then, a deny entry denies. An object entry without an
@@ -178,7 +178,7 @@ fn entries(sd: &[u8], start: usize) -> Result<impl Iterator<Item = Seen<'_>> + C
     for _ in 0..count {
         let s = usize::from(at::<AceHeader>(acl, o).ok_or(Error::InvalidAcl)?.ace_size);
         let ace = acl.get(o..o + s).filter(|a| a.len() >= 8).ok_or(Error::InvalidAcl)?;
-        // An entry that grants or denies to nobody that can be read (D1200).
+        // An entry that grants or denies to nobody that can be read (D1284).
         if effect(ace).is_some() && acl::sid_of(ace).is_none() {
             return Err(Error::InvalidAcl);
         }

@@ -1,6 +1,6 @@
 //! `RtlIsTextUnicode`, which advapi32's `IsTextUnicode` is: is a buffer
 //! likely to be UTF-16 text? The tests are Learn's of `IsTextUnicode`
-//! (D1175). The one Learn leaves open is the statistical one: it only says
+//! (D1281). The one Learn leaves open is the statistical one: it only says
 //! that the low bytes must vary more than the high ones.
 
 pub const ASCII16: u32 = 0x1;
@@ -21,7 +21,7 @@ fn unicode_tests(units: impl Iterator<Item = u16> + Clone) -> u32 {
     let Some(first) = units.clone().next() else { return 0 };
     let mut passed = 0;
     // No NUL is ASCII text, the terminator included (inferred, from what Wine
-    // expects of `IsTextUnicode`; D1167).
+    // expects of `IsTextUnicode`; D1277).
     if units.clone().all(|u| (1..0x80).contains(&u)) {
         passed |= ASCII16;
     }

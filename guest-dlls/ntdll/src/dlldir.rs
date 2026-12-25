@@ -19,7 +19,7 @@
 //! returning the string is inferred, not observed (D908).
 //!
 //! The directories of `AddDllDirectory` and the flags of
-//! `SetDefaultDllDirectories` are kept here too (D1167): phnt has
+//! `SetDefaultDllDirectories` are kept here too (D1277): phnt has
 //! `LdrAddDllDirectory`, `LdrRemoveDllDirectory` and
 //! `LdrSetDefaultDllDirectories` under the Win32 functions, whose rules
 //! (Learn, D179) they have. A bare name is looked for in the added

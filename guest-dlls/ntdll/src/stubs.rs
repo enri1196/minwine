@@ -566,7 +566,7 @@ pub extern "system" fn NtQueryVirtualMemory(
 /// `NTSTATUS LdrLoadDll(PWSTR DllPath, PULONG DllCharacteristics,
 /// PUNICODE_STRING DllName, PVOID *DllHandle)`: a `Local` call into the
 /// runtime's loader (D46), with the search directories of
-/// [`crate::dlldir`] (D908, D1167).
+/// [`crate::dlldir`] (D908, D1277).
 #[unsafe(no_mangle)]
 pub extern "system" fn LdrLoadDll(path: Ptr, characteristics: Ptr, name: Ptr, handle: Ptr) -> u32 {
     let path = nt_types::wide(path);

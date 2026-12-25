@@ -1,16 +1,16 @@
-# D1176. Access entries that are not evaluated deny, and security calls do not follow a tree's links (amends D909, D1175)
+# D1282. Access entries that are not evaluated deny, and security calls do not follow a tree's links (amends D909, D1281)
 
 - **Status:** active
 - **Recorded:** 2026-12-25
 - **Milestone:** M11
-- **Amended by:** D1200
+- **Amended by:** D1284
 - **Superseded by:** —
 
 An access control entry the check cannot evaluate no longer counts for
 nothing: it denies when it is a deny entry, and grants nothing when it is an
 allow entry. `TreeSetNamedSecurityInfo` and `TreeResetNamedSecurityInfo` set
 only objects that stand in the tree, never what a link leads to. The rest of
-this entry corrects and completes D1175 after its review. Decided by the agent
+this entry corrects and completes D1281 after its review. Decided by the agent
 that built the package P08, and flagged for review in the pull request. Where a
 rule says *inferred*, no source states it and a native run should settle it.
 
@@ -31,11 +31,11 @@ what each entry does:
 
 Conditions stay unevaluated: no token carries claims. `AccessCheck`,
 `NtAccessCheck` and `GetEffectiveRightsFromAcl` use the same function.
-D1175 credits the skip to D1163; the decision was D909.
+D1281 credits the skip to D1273; the decision was D909.
 
-## Links in a tree (amends D1175)
+## Links in a tree (amends D1281)
 
-D1175 said that a tree sets reparse points and does not follow them. The code
+D1281 said that a tree sets reparse points and does not follow them. The code
 opened each by its name, and an open follows the link (D833), so the target got
 the descriptor. A host symlink without minwine's mark is worse: it is
 transparent (D97, D833), so no query tells it from a directory, and the walk
@@ -58,7 +58,7 @@ went on into the host's own folders.
 - The root is the object `SetNamedSecurityInfo` sets under that name, so a root
   that is a link is followed (inferred).
 
-## The rest of the tree calls (amends D1175)
+## The rest of the tree calls (amends D1281)
 
 - An initial setting that is not one of `ProgressInvokeNever`, `EveryObject`,
   `OnError` and `PrePostError` is `ERROR_INVALID_PARAMETER` (inferred): the
@@ -68,7 +68,7 @@ went on into the host's own folders.
   success, or before the operation, it changes nothing (inferred).
 - A directory or key whose contents cannot be reached is reported as that
   object's failure, with the error. At the root it is the call's result.
-  D1175's code passed over two such cases with `ERROR_SUCCESS`.
+  D1281's code passed over two such cases with `ERROR_SUCCESS`.
 
 ## Files named to `GetFileSecurity` and `SetFileSecurity`
 
@@ -93,13 +93,13 @@ the reason above, instead of changing the target.
   Learn's `TRUSTEE` page (inferred).
 - `GetInheritanceSource` takes a CREATOR OWNER or CREATOR GROUP entry for the
   source of an entry only when that entry is for the object's owner or group.
-  D1175's comparison let it stand for any trustee.
+  D1281's comparison let it stand for any trustee.
 - `GetWindowsAccountDomainSid`: Learn lists no error at all. Every error it gives
   here is inferred. A NULL buffer said to be large enough is
   `ERROR_INVALID_PARAMETER`; too small a size is `ERROR_INSUFFICIENT_BUFFER` with
   the size, whatever the buffer.
 
-## Changes to existing behaviour that D1175 does not state
+## Changes to existing behaviour that D1281 does not state
 
 - **A 32-bit query with a NULL buffer and length 0** reaches the 64-bit handler
   with length 0, for every information class translated through `out`

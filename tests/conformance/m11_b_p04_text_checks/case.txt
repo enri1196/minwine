@@ -1,4 +1,4 @@
-# M11, D1167 (tests/guest-progs/m11_b_p04_text_checks.c): ntdll's text
+# M11, D1277 (tests/guest-progs/m11_b_p04_text_checks.c): ntdll's text
 # functions where Wine has none or departs from Learn: Ethernet addresses, GUIDs,
 # OEM strings, computer and short names, locale parents, IsTextUnicode's tests.
 # Self-checking, no goldens: it must exit 0 (D49).

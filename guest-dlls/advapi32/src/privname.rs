@@ -1,5 +1,5 @@
 //! `LookupPrivilegeNameA/W` and `LookupPrivilegeDisplayNameA/W` (M11,
-//! D1175), over `rtl::privilege`'s table. The LSA of another computer is
+//! D1281), over `rtl::privilege`'s table. The LSA of another computer is
 //! not reached: a name that is not this computer's is
 //! `RPC_S_SERVER_UNAVAILABLE`, as `LookupPrivilegeValueW`'s (D798).
 

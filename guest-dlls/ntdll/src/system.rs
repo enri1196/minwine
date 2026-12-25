@@ -1,4 +1,4 @@
-//! What a program asks about the system, its session and itself (D1167): the
+//! What a program asks about the system, its session and itself (D1277): the
 //! edition and the device, the session's ids, whether a handle is the caller's
 //! own process or thread, encoded pointers of a process, and what
 //! `RtlSetProcessIsCritical` and the TEB's tags keep.

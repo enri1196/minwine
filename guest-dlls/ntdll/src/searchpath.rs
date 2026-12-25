@@ -1,4 +1,4 @@
-//! Search paths as text (D1167): the ones ntdll makes for `SearchPath`,
+//! Search paths as text (D1277): the ones ntdll makes for `SearchPath`,
 //! `CreateProcess` and the loader, and a search along one.
 //!
 //! The orders are Learn's (SearchPathW, CreateProcessW, "Dynamic-link library

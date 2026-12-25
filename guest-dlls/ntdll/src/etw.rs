@@ -11,7 +11,7 @@
 //! unregistered, is `ERROR_INVALID_HANDLE` (inferred; m10_witcher_imports
 //! prints Windows' answer as an observe line).
 //!
-//! The classic provider's calls (D1167), `EtwRegisterTraceGuidsW` to
+//! The classic provider's calls (D1277), `EtwRegisterTraceGuidsW` to
 //! `EtwTraceMessage`, are the same way without a session: the control callback
 //! is never called, and no handle of a session is one. An activity id is the
 //! thread's own state, and kept.

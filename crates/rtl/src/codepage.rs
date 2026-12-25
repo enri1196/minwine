@@ -1,5 +1,5 @@
 //! Code page tables (`RtlInitCodePageTable`, the `*CustomCP*` functions,
-//! D1167): a `CPTABLEINFO` (phnt, ntifs.h) that points into the words of an
+//! D1277): a `CPTABLEINFO` (phnt, ntifs.h) that points into the words of an
 //! NLS code page file.
 //!
 //! The file's words (a rule seen only by running Wine, whose tables Windows'

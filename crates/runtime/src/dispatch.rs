@@ -155,7 +155,7 @@ pub struct Runtime<H: Host> {
     /// exception it does not handle (D981).
     pub(crate) tls_routine: AtomicU64,
     /// `ntdll!minwine_dll_notification`, minwine's private export that tells
-    /// the functions of `LdrRegisterDllNotification` of a DLL (D1167).
+    /// the functions of `LdrRegisterDllNotification` of a DLL (D1277).
     pub(crate) notification: AtomicU64,
     /// `ntdll!minwine_raw_syscall`, where a guest's raw `syscall` resumes
     /// (D953); 0 when ntdll has none or [`RAW_SYSCALLS_VAR`] turns it off.
@@ -836,7 +836,7 @@ impl<H: Host> Runtime<H> {
     /// resumes: `ntdll!minwine_raw_syscall` (D953), and what a TLS callback
     /// with `DLL_THREAD_ATTACH` is called through:
     /// `ntdll!minwine_call_tls_callback` (D981), and what is told of a DLL
-    /// loaded or unloaded: `ntdll!minwine_dll_notification` (D1167).
+    /// loaded or unloaded: `ntdll!minwine_dll_notification` (D1277).
     pub fn set_thread_start(&self, stack_reserve: u64, stack_commit: u64) -> Option<u64> {
         self.default_stack.store(stack_reserve, Ordering::Relaxed);
         self.default_commit.store(stack_commit, Ordering::Relaxed);
@@ -996,7 +996,7 @@ impl<H: Host> Runtime<H> {
     }
 
     /// Tell the process's DLL notification functions of the modules at
-    /// `bases` (D1167), if ntdll has the export for it.
+    /// `bases` (D1277), if ntdll has the export for it.
     fn notify(&self, bases: impl IntoIterator<Item = u64>, reason: u64) -> Result<(), InitError> {
         let entry = self.notification.load(Ordering::Relaxed);
         if entry != 0 {

@@ -402,7 +402,7 @@ pub extern "system" fn AccessCheck(
 /// `NtQuerySecurityObject` (D844), self-relative. A buffer too short is
 /// `ERROR_INSUFFICIENT_BUFFER` with the size in `*lpnLengthNeeded` (Learn).
 /// A symbolic link's own descriptor is read (Learn, "Symbolic Link Effects
-/// on File Systems Functions"; D1176): the one it inherits, as it can hold
+/// on File Systems Functions"; D1282): the one it inherits, as it can hold
 /// none.
 #[unsafe(no_mangle)]
 pub extern "system" fn GetFileSecurityW(name: Ptr, info: u32, sd: Ptr, length: u32, needed: Ptr) -> u32 {

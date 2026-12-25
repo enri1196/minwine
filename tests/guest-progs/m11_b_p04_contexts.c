@@ -1,7 +1,7 @@
 // level: crt
 // link: ntdll
 //
-// M11, D1167: activation contexts in a program's own frames
+// M11, D1277: activation contexts in a program's own frames
 // (RtlActivateActivationContextUnsafeFast), whether a context is active, and
 // the information about the active one.
 

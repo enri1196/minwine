@@ -1,4 +1,4 @@
-//! Registry helpers (D1167): the `RTL_REGISTRY_*` places and
+//! Registry helpers (D1277): the `RTL_REGISTRY_*` places and
 //! `RtlQueryRegistryValues` over `rtl::regquery`, the current user's key,
 //! values with a fallback, and the image file execution options.
 

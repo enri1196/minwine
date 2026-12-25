@@ -173,7 +173,7 @@ pub extern "system" fn LoadLibraryExW(name: Ptr, file: SPtr, flags: u32) -> u64 
     // LOAD_WITH_ALTERED_SEARCH_PATH with a path: the loader gets the flag,
     // and the DLL's directory takes the application directory's place for
     // its dependencies (D957). Without a path it is the standard order. The
-    // user directories and the default flags are ntdll's (D1167).
+    // user directories and the default flags are ntdll's (D1277).
     let search = match flags & SEARCH_FLAGS {
         0 if flags & ALTERED_SEARCH_PATH != 0 && has_sep => ALTERED_SEARCH_PATH,
         f => f,

@@ -1,4 +1,4 @@
-//! Paths as text (D1167): the length without the last element, an NT path's
+//! Paths as text (D1277): the length without the last element, an NT path's
 //! DOS form, the system directory of a machine. phnt has the functions and
 //! what they are for; what it leaves open is inferred and said so.
 
@@ -21,7 +21,7 @@ pub fn without_trailing_separators(path: &[u16]) -> usize {
 /// a root or a server alone leaves the length of its `\??\`, `\\?\` or
 /// `\??\UNC\`, 0 without one; the one element of `\Device` leaves 0; and
 /// `None`, an error, is the answer for a path from the current directory. The
-/// review of D1167 found these in what Wine expects of the function.
+/// review of D1277 found these in what Wine expects of the function.
 pub fn without_last_element(path: &[u16]) -> Option<usize> {
     let prefix = prefix(path);
     let rooted = prefix == 0 && path_type(path) == PathType::Rooted;

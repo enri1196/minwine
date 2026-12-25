@@ -1,4 +1,4 @@
-//! `TRUSTEE`s (M11, D1175): what a program fills in to say whom an access
+//! `TRUSTEE`s (M11, D1281): what a program fills in to say whom an access
 //! entry is for, and reads back. Learn gives each function's result; none
 //! checks its arguments.
 

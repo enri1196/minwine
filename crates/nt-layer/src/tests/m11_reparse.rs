@@ -230,7 +230,7 @@ fn symlinks_are_reparse_points_read_back_listed_followed_and_deleted() {
 }
 
 /// Only a link's own name says so: every link the host follows leads away,
-/// a loop included, as does System32, which is kept elsewhere (D1176).
+/// a loop included, as does System32, which is kept elsewhere (D1282).
 #[test]
 fn a_name_that_leads_elsewhere_is_told_from_the_file_s_own() {
     let mut t = T::new("m11-own-name");

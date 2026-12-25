@@ -1,14 +1,14 @@
-# D1175. advapi32's security, token, account and privilege functions
+# D1281. advapi32's security, token, account and privilege functions
 
 - **Status:** active
 - **Recorded:** 2026-12-24
 - **Milestone:** M11
-- **Amended by:** D1176
+- **Amended by:** D1282
 - **Superseded by:** —
 
-Package P08 of the broad API work (D1160) adds 124 of its 133 functions as
+Package P08 of the broad API work (D1270) adds 124 of its 133 functions as
 thin forms over what exists: ntdll's exports, the shared rules of
-`crates/rtl` (D1163, D1164), and `SetNamedSecurityInfo`'s code (D844). The
+`crates/rtl` (D1273, D1274), and `SetNamedSecurityInfo`'s code (D844). The
 other 9 need token calls of package P05 and are listed at the end. Decided by
 the agent that built the package, and flagged for review in the pull request.
 
@@ -80,7 +80,7 @@ answers on `observe` lines.
 - **Conditional entries**: `AddConditionalAce` reads the grammar of
   \[MS-DTYP\] 2.5.1.1 and writes the tokens of 2.4.4.17. Learn's page adds the
   rule for `#`. Names and operators ignore case, as ABNF's strings do. The
-  access check still skips conditional entries (D1163), so a condition is kept
+  access check still skips conditional entries (D1273), so a condition is kept
   and not evaluated. A malformed condition is `ERROR_INVALID_PARAMETER`
   (inferred). On success `ReturnLength` is the ACL's size (inferred; Learn
   only says "the size of the ACL"). Parentheses nest to 128 levels, minwine's

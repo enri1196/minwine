@@ -108,7 +108,7 @@ pub enum Part {
     /// `bDaclDefaulted`.
     NoDacl,
     /// `RtlSetSaclSecurityDescriptor`: as [`Part::Dacl`] and
-    /// [`Part::NoDacl`], for the system ACL (D1163).
+    /// [`Part::NoDacl`], for the system ACL (D1273).
     Sacl,
     NoSacl,
 }
@@ -234,7 +234,7 @@ pub fn add_allowed(
 }
 
 /// Where an entry of `size` bytes goes at the end of the ACL, and the ACL's
-/// header once it is there: `add_allowed`'s checks for any entry (D1163).
+/// header once it is there: `add_allowed`'s checks for any entry (D1273).
 pub fn append(acl: &dyn Fn(usize) -> u8, revision: u32, size: usize) -> Result<(usize, Acl), Error> {
     let header = Acl::read_from(&core::array::from_fn::<u8, { Acl::SIZE }, _>(acl)).unwrap_or_default();
     let acl_revision = u32::from(header.acl_revision);
@@ -252,7 +252,7 @@ pub fn append(acl: &dyn Fn(usize) -> u8, revision: u32, size: usize) -> Result<(
 }
 
 // ---------------------------------------------------------------------------
-// ntdll's ACL functions (D1163), over an ACL's bytes: its header's `AclSize`
+// ntdll's ACL functions (D1273), over an ACL's bytes: its header's `AclSize`
 // of them, or fewer when the caller's buffer is shorter.
 
 /// ACE types (`winnt.h`).
@@ -600,7 +600,7 @@ mod tests {
         let a = init_acl(64, 4).unwrap();
         assert_eq!((a.acl_revision, a.acl_size, a.ace_count), (4, 64, 0));
         // The size stored is a multiple of 4, so that the ACL is valid
-        // (phnt's `RtlCreateAcl`; D1164).
+        // (phnt's `RtlCreateAcl`; D1274).
         let a = init_acl(63, 2).unwrap();
         assert_eq!(a.acl_size, 60);
         let mut b = std::vec![0u8; 63];

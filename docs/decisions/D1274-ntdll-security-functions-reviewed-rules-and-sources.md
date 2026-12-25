@@ -1,4 +1,4 @@
-# D1164. ntdll's security functions: reviewed rules and sources
+# D1274. ntdll's security functions: reviewed rules and sources
 
 - **Status:** active
 - **Recorded:** 2026-12-24
@@ -6,9 +6,9 @@
 - **Amended by:** —
 - **Superseded by:** —
 
-Amends D1163 after an independent review of its functions: where the two
+Amends D1273 after an independent review of its functions: where the two
 differ, this entry holds. It corrects rules that contradicted phnt's remarks,
-completes the list of inferred rules, and replaces tables whose source D1163
+completes the list of inferred rules, and replaces tables whose source D1273
 or the code named without its having been read. Decided by the agent that
 built the package, and flagged for review in the pull request.
 
@@ -17,7 +17,7 @@ built the package, and flagged for review in the pull request.
 - **Whether a privilege is enabled** is asked by enabling it through
   `NtAdjustPrivilegesToken` with a previous-state buffer that has no room for
   an entry. The call fails, and changes nothing, exactly when the privilege
-  is held and disabled, so nothing has to be put back. D1163's way switched
+  is held and disabled, so nothing has to be put back. D1273's way switched
   the privilege on for a moment.
 - **That question needs `TOKEN_ADJUST_PRIVILEGES`**, where Windows needs only
   `TOKEN_QUERY`. For a NULL token the token in effect is opened with both. A
@@ -26,7 +26,7 @@ built the package, and flagged for review in the pull request.
   `RtlNewSecurityObject` functions (with a SACL whose privilege is to be
   checked) return `STATUS_NOT_IMPLEMENTED`: "not held" or "access denied"
   would be a false answer. The same holds for an impersonation token, for
-  which D1163 has the latter return `STATUS_PRIVILEGE_NOT_HELD`. Both work
+  which D1273 has the latter return `STATUS_PRIVILEGE_NOT_HELD`. Both work
   once the NT layer has `NtPrivilegeCheck` or answers `TokenPrivileges`
   (package P05).
 - **`RtlAcquirePrivilege` counts the holders of each privilege.** The
@@ -64,7 +64,7 @@ phnt says that `RtlEqualPrefixSid` has a special case for authority 11 with
 
 ## Sources
 
-D1163 says that its table of signers comes from published descriptions, and
+D1273 says that its table of signers comes from published descriptions, and
 the code said the same of the SID hash and named "Windows Internals" for the
 elevated RIDs. None of these was opened: they were written from the general
 knowledge of the model that built the package, which cannot say where it has
@@ -73,7 +73,7 @@ them from. They are replaced by rules with a source that can be read:
 - **`RtlMapSecurityErrorToNtStatus`**: every `SEC_E_X` for which `ntstatus.h`
   has a `STATUS_X`, taken from the SDK's headers by a script, and nine more
   whose name or description on Learn's "SSPI Status Codes" says the same as
-  an NTSTATUS. Ten pairs of D1163's table do not meet that and are gone;
+  an NTSTATUS. Ten pairs of D1273's table do not meet that and are gone;
   those errors are returned as they are.
 - **`RtlTestProtectedAccess`**: a signer dominates itself, and one of Windows'
   own (Windows, WinTcb, WinSystem) also those before it in phnt's
@@ -87,7 +87,7 @@ them from. They are replaced by rules with a source that can be read:
   gives none.
 
 No source or test file of Wine or ReactOS was opened for this package. Wine
-was used as the oracle, for the goldens and the differences D1163 lists, and
+was used as the oracle, for the goldens and the differences D1273 lists, and
 the names its `ntdll.dll` exports were read to know which functions could have
 a golden.
 
@@ -95,7 +95,7 @@ The test of `RtlCreateServiceSid` uses a name of its own, with a SID computed
 by another implementation of SHA-1, in place of `TrustedInstaller`, whose SID
 was cited to Learn without a page.
 
-## Inferred rules D1163 does not list
+## Inferred rules D1273 does not list
 
 - `RtlValidSid` raises for an address that cannot be read.
 - `RtlLengthSecurityDescriptor` of a descriptor that is not valid is the

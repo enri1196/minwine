@@ -1,4 +1,4 @@
-# M11, D1161: m11_b_p01_ucrt_learn in a 32-bit process, over the i686
+# M11, D1271: m11_b_p01_ucrt_learn in a 32-bit process, over the i686
 # ucrtbase.dll (tests/guest-progs/m11_b_p01_wow64_ucrt_learn.c).
 exe = m11_b_p01_wow64_ucrt_learn.exe
 since = M11

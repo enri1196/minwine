@@ -1,4 +1,4 @@
-# M11, D1167 (tests/guest-progs/m11_b_p04_address.c): ntdll's IPv4 and
+# M11, D1277 (tests/guest-progs/m11_b_p04_address.c): ntdll's IPv4 and
 # IPv6 address text.
 exe = m11_b_p04_address.exe
 since = M11

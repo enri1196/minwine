@@ -1,7 +1,7 @@
 //! `NtFsControlFile` on a file that is not a pipe end (M9 Task 17, D302):
 //! the sparse flag, zeroed and allocated ranges in 64 KiB units, symlink
 //! reparse points (D833), the compression query, and minwine's private
-//! range copy and question whether a name is the file's own (D1176).
+//! range copy and question whether a name is the file's own (D1282).
 //!
 //! Each request is checked under the NT-layer lock and runs on the blocking
 //! executor without it (D95, D255): its one terminal completion publishes

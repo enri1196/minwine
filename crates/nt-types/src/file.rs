@@ -330,7 +330,7 @@ pub mod pipe {
     pub const FSCTL_PIPE_LISTEN: u32 = 0x0011_0008;
     pub const FSCTL_PIPE_WAIT: u32 = 0x0011_0018;
     pub const FSCTL_PIPE_TRANSCEIVE: u32 = 0x0011_C017;
-    /// `FSCTL_PIPE_IMPERSONATE` (D1175): no input or output.
+    /// `FSCTL_PIPE_IMPERSONATE` (D1281): no input or output.
     pub const FSCTL_PIPE_IMPERSONATE: u32 = 0x0011_001C;
     /// The attribute requests of `ntifs.h` (D347, D1121): a GET takes an
     /// attribute name, NUL included; a SET the name and then the value.
@@ -383,7 +383,7 @@ pub mod fsctl {
     /// destination offset, length}, `Information` = bytes copied.
     pub const MINWINE_COPY_RANGE: u32 = 0x0009_3400;
     /// minwine's private question whether a file stands in a directory
-    /// (function 0xD01, METHOD_BUFFERED, FILE_ANY_ACCESS; D1176, D1200,
+    /// (function 0xD01, METHOD_BUFFERED, FILE_ANY_ACCESS; D1282, D1284,
     /// `docs/abi.md`): 8 bytes in, a handle to the directory; 4 bytes out, 1
     /// when the last part of the file's name is, in the directory that is
     /// open, the file itself; 0 when it is another file or a link, a symlink

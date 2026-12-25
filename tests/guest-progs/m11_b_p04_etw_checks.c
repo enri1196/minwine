@@ -1,7 +1,7 @@
 // level: crt
 // link: ntdll
 //
-// M11, D1167: ntdll's event tracing calls without a session, and the thread's
+// M11, D1277: ntdll's event tracing calls without a session, and the thread's
 // activity id, checked by the program itself: Wine's do nothing (D49). The
 // rules are Learn's (EventActivityIdControl, EventWriteEx, EventWriteString,
 // RegisterTraceGuidsW, GetTraceLoggerHandle, TraceMessage); the checks marked

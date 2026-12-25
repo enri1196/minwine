@@ -1,4 +1,4 @@
-# D1200. Tree calls set only what stands in a container held open (amends D1176)
+# D1284. Tree calls set only what stands in a container held open (amends D1282)
 
 - **Status:** active
 - **Recorded:** 2026-12-25
@@ -8,14 +8,14 @@
 
 `TreeSetNamedSecurityInfo` and `TreeResetNamedSecurityInfo` hold each container
 open while they set what it holds, and set an object only when it stands in that
-open container. This closes a gap D1176 left. The entry also corrects D1176 in the
+open container. This closes a gap D1282 left. The entry also corrects D1282 in the
 points a second review found. Decided by the agent that built the package P08, and
 flagged for review in the pull request. *Inferred* means that no source states the
 rule.
 
 ## A container replaced during the walk
 
-D1176 asked whether the last part of an object's name is the object itself. It
+D1282 asked whether the last part of an object's name is the object itself. It
 asked by path, so a directory replaced by a link during the walk was followed: its
 children's own names were good, and files outside the tree were set.
 
@@ -53,7 +53,7 @@ The setting that a call before the operation leaves is the one in force after it
 
 ## `FSCTL_MINWINE_OWN_NAME`
 
-A host error is the call's status. D1176's code answered it as "a link". Objects
+A host error is the call's status. D1282's code answered it as "a link". Objects
 that no directory holds, such as HID collections and the TPM, are
 `STATUS_INVALID_DEVICE_REQUEST`.
 
@@ -65,7 +65,7 @@ such an entry matched nobody, so a deny entry denied nobody.
 
 ## `SetFileSecurity` and host symlinks
 
-D1176 says that `SetFileSecurity` does not follow a symbolic link. That is so for
+D1282 says that `SetFileSecurity` does not follow a symbolic link. That is so for
 the links programs can see. A host symlink without minwine's mark is transparent
 (D97, D833): the call follows it and sets its target, as every other open does.
 Only the tree calls stop at one, because they reach files nobody named.

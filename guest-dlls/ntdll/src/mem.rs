@@ -1,4 +1,4 @@
-//! The process's memory as `rtl`'s containers use it (D1165).
+//! The process's memory as `rtl`'s containers use it (D1275).
 
 use core::sync::atomic::AtomicU64;
 

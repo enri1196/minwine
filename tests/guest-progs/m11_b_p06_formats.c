@@ -1,6 +1,6 @@
 // level: crt
 //
-// M11, D1171, D1172, self-checking (D49, oracle = no: Wine's lists of formats and
+// M11, D1279, D1280, self-checking (D49, oracle = no: Wine's lists of formats and
 // its errors are its own): calendar information, the enumerations of
 // calendars, dates and times, and durations, by Learn's pages, for English
 // (United States) and the invariant locale. "observe" lines are inferred

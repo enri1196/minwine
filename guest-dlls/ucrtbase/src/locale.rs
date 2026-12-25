@@ -261,7 +261,7 @@ fn mb_cur_max_in(st: errno::State) -> i32 {
     state_in(st).get(2).mb_max()
 }
 
-/// `int ___mb_cur_max_l_func(_locale_t locale)` (D1161): `MB_CUR_MAX` of the
+/// `int ___mb_cur_max_l_func(_locale_t locale)` (D1271): `MB_CUR_MAX` of the
 /// `_locale_t`'s `LC_CTYPE`, or of the application's for NULL.
 #[unsafe(no_mangle)]
 pub extern "C" fn ___mb_cur_max_l_func(locale: Ptr) -> i32 {
@@ -674,7 +674,7 @@ fn create_locale_in(st: errno::State, category: i32, name: u64) -> u64 {
     locale_object(st, state)
 }
 
-/// `_locale_t _get_current_locale(void)` (D1161, Learn
+/// `_locale_t _get_current_locale(void)` (D1271, Learn
 /// "_get_current_locale"): a new [`LocaleObject`] of the thread's locale,
 /// freed with `_free_locale`.
 #[unsafe(no_mangle)]
@@ -1305,12 +1305,12 @@ twin! {
     mbrtoc32, _o_mbrtoc32 => mbrtoc32_in(out: Ptr, src: Ptr, n: Ptr, ps: Ptr) -> u64
 }
 
-/// `c16rtomb`'s and `c32rtomb`'s internal `mbstate_t` objects (D1161), one
+/// `c16rtomb`'s and `c32rtomb`'s internal `mbstate_t` objects (D1271), one
 /// per function as `mbrtoc16`'s and `mbrtoc32`'s are.
 static C16RTOMB_STATE: AtomicU64 = AtomicU64::new(0);
 static C32RTOMB_STATE: AtomicU64 = AtomicU64::new(0);
 
-/// `size_t c16rtomb(char *mbstr, char16_t c16, mbstate_t *mbstate)` (D1161,
+/// `size_t c16rtomb(char *mbstr, char16_t c16, mbstate_t *mbstate)` (D1271,
 /// Learn "c16rtomb, c32rtomb"): UTF-8 in every locale. A high surrogate is
 /// kept in the state and stores nothing (0); the low one after it stores the
 /// character. Any other surrogate, or anything else after a high one, is -1
@@ -1335,7 +1335,7 @@ pub extern "C" fn c16rtomb(out: Ptr, c: u16, ps: Ptr) -> u64 {
     utf8_out(nt_types::wide(out), ch, ps)
 }
 
-/// `size_t c32rtomb(char *mbstr, char32_t c32, mbstate_t *mbstate)` (D1161):
+/// `size_t c32rtomb(char *mbstr, char32_t c32, mbstate_t *mbstate)` (D1271):
 /// the UTF-8 of `c32`; see [`c16rtomb`].
 #[unsafe(no_mangle)]
 pub extern "C" fn c32rtomb(out: Ptr, c: u32, ps: Ptr) -> u64 {

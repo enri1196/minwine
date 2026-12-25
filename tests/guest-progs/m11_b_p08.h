@@ -1,4 +1,4 @@
-// What P08's programs share (D1175): the checks' counting, and SIDs written
+// What P08's programs share (D1281): the checks' counting, and SIDs written
 // out. Structures and prototypes are the SDK's.
 #ifndef M11_B_P08_H
 #define M11_B_P08_H

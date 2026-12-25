@@ -1,4 +1,4 @@
-//! ntdll's registry helpers (`RtlQueryRegistryValues` and its kin, D1167)
+//! ntdll's registry helpers (`RtlQueryRegistryValues` and its kin, D1277)
 //! over a [`Registry`]: the paths of the `RTL_REGISTRY_*` places, the query
 //! table, and the forms a value takes in a caller's buffer.
 //!

@@ -1,14 +1,14 @@
 //! `TreeSetNamedSecurityInfo` and `TreeResetNamedSecurityInfo` (M11,
-//! D1175): the parts set on a file or key and on everything below it, each
+//! D1281): the parts set on a file or key and on everything below it, each
 //! object through `SetNamedSecurityInfo`'s code, which gives it its parent's
 //! inheritable entries. So a container is done before what it holds.
 //!
 //! A link below the root is not followed: a link key gets the parts itself,
 //! a link to a file or directory cannot hold a descriptor here and is
-//! reported as `ERROR_NOT_SUPPORTED` (D1176). The root is the object
+//! reported as `ERROR_NOT_SUPPORTED` (D1282). The root is the object
 //! `SetNamedSecurityInfo` sets under that name. Each container is held open
 //! while what it holds is set, and only an object that stands in it is: a
-//! container replaced by a link meanwhile leads nowhere (D1200).
+//! container replaced by a link meanwhile leads nowhere (D1284).
 
 use guest_common::ptr::{self, GuestPtr, addr_of, wcslen};
 use nt_types::abi::Win32FindDataW;

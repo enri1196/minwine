@@ -1,4 +1,4 @@
-//! The rest of ntdll's path functions (D1167), over `rtl::pathtext`,
+//! The rest of ntdll's path functions (D1277), over `rtl::pathtext`,
 //! `rtl::strbuf` and [`crate::path`].
 
 use guest_common::field;

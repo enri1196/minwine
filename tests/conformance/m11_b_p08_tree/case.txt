@@ -1,4 +1,4 @@
-# M11, D1175, D1176, D1200 (tests/guest-progs/m11_b_p08_tree.c):
+# M11, D1281, D1282, D1284 (tests/guest-progs/m11_b_p08_tree.c):
 # the source of inherited entries and access lists set over trees of files
 # and keys, by Learn's contracts; what links in a tree lead to stays as it is,
 # also when a link takes a container's place during the call.

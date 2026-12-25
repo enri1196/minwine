@@ -19,7 +19,7 @@
 //!   (`FormatMessage`);
 //! - [`security`]: read-only process tokens (D543);
 //! - [`secbase`]: access control lists, SIDs, security descriptors and
-//!   thread tokens; [`audit`]: the audit messages (M11, D1175);
+//!   thread tokens; [`audit`]: the audit messages (M11, D1281);
 //! - [`symlink`]: symbolic links (M11, D833);
 //! - [`procinfo`], [`residency`]: process and system information, code
 //!   writes, page locks and page advice (M11, D1111, D1112);

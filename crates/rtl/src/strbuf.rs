@@ -1,5 +1,5 @@
 //! Growing Unicode strings (`RtlMultiAppendUnicodeStringBuffer`,
-//! `RtlAppendPathElement`, D1167) over a program's
+//! `RtlAppendPathElement`, D1277) over a program's
 //! `RTL_UNICODE_STRING_BUFFER`: a string whose bytes are the program's
 //! static buffer until they do not fit, then a heap block.
 //!

@@ -262,7 +262,7 @@ crate::abi_struct! {
         /// leaves. Unused elsewhere. At 0x1928 until D1154.
         pub wow64_host_fs: u64 = 0x1938 | 0x1078,
         /// The thread's `errno` in ntdll's C runtime, an `int` that
-        /// `ntdll!_errno` returns the address of (D1162).
+        /// `ntdll!_errno` returns the address of (D1272).
         pub crt_errno: u32 = 0x1940 | 0x1080,
         pub _r1: [u8; crate::pick(0x6BC, 0xF7C)] = 0x1944 | 0x1084,
     }

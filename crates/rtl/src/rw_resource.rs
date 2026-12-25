@@ -1,5 +1,5 @@
 //! Reader/writer resources (`RtlInitializeResource`, ...): the counting of
-//! the `RTL_RESOURCE` that phnt documents (D1165). The caller holds the
+//! the `RTL_RESOURCE` that phnt documents (D1275). The caller holds the
 //! structure's critical section around each function, and waits on or
 //! releases the semaphores as told.
 //!

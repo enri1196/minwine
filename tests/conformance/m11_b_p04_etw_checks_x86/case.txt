@@ -1,4 +1,4 @@
-# M11, D1167: m11_b_p04_etw_checks built for x86.
+# M11, D1277: m11_b_p04_etw_checks built for x86.
 # Self-checking, no goldens: it must exit 0 (D49).
 exe = m11_b_p04_etw_checks_x86.exe
 since = M11

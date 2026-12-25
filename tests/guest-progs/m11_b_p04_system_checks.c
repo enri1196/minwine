@@ -1,7 +1,7 @@
 // level: crt
 // link: ntdll
 //
-// M11, D1167: ntdll's times, time zone and questions about the system, the
+// M11, D1277: ntdll's times, time zone and questions about the system, the
 // session and the caller, checked by the program itself: Wine lacks most of
 // them (D49). The declarations are phnt's; the rules are Learn's
 // (TIME_ZONE_INFORMATION, GetProductInfo, RtlConvertDeviceFamilyInfoToString,

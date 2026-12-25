@@ -2,7 +2,7 @@
 //!
 //! The schema is `api/apiset.txt` (10.0.26100.8037, D18, D603), compiled
 //! into the static table `apiset_table` by `cargo xtask apiset-table`.
-//! Nothing is read at runtime: the loader and ntdll (D1167) share it. The lookup rule is the one in `docs/abi.md`: drop `.dll`
+//! Nothing is read at runtime: the loader and ntdll (D1277) share it. The lookup rule is the one in `docs/abi.md`: drop `.dll`
 //! and the last `-N` component, then compare the rest case-insensitively.
 
 use crate::apiset_table::APISETS;

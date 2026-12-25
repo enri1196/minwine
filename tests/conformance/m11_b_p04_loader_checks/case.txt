@@ -1,4 +1,4 @@
-# M11, D1167 (tests/guest-progs/m11_b_p04_loader_checks.c): the loader's smaller functions: DLL notifications, the loader
+# M11, D1277 (tests/guest-progs/m11_b_p04_loader_checks.c): the loader's smaller functions: DLL notifications, the loader
 # callouts, modules by name and mapping, delay loads, relocation blocks, checksums,
 # data files, API sets.
 # Self-checking, no goldens: it must exit 0 (D49).

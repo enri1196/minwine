@@ -3,7 +3,7 @@
 // link: ntdll
 // cflags: -ffreestanding -fno-builtin
 //
-// M11, D1167: the DLL m11_b_p04_loader_checks loads, unloads and delay-loads,
+// M11, D1277: the DLL m11_b_p04_loader_checks loads, unloads and delay-loads,
 // and m11_b_p04_pool_checks to have its DllMain called when the process ends.
 // Its DllMain says whether it ran, whether RtlIsThreadWithinLoaderCallout
 // knows it does, and calls LdrFastFailInLoaderCallout when asked to.

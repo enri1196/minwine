@@ -1,7 +1,7 @@
 // level: crt
 // link: ntdll
 // ntdll's GUID, OEM, code page and locale name text, computer names and
-// short names (D1167), as far as Wine has them and agrees with Learn
+// short names (D1277), as far as Wine has them and agrees with Learn
 // (ntifs.h, wdm.h) and phnt; m11_b_p04_text_checks has the rest.
 
 #include "m11_b_p04.h"

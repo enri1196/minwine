@@ -1,6 +1,6 @@
 // level: crt
 // link: ntdll advapi32
-// ntdll's registry helpers (D1167) by Learn's pages (wdm.h) and phnt.
+// ntdll's registry helpers (D1277) by Learn's pages (wdm.h) and phnt.
 // Wine's RtlQueryRegistryValues fails the table entries that name a value,
 // so there is no golden. An expectation is Learn's unless its comment says
 // "inferred".

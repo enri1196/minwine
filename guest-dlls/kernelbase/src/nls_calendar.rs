@@ -1,5 +1,5 @@
 //! Calendar information, the enumerations of calendars and formats, and
-//! durations (D1136, D1171), for the locales D107 has: English (United
+//! durations (D1136, D1279), for the locales D107 has: English (United
 //! States) and the invariant one, each with the Gregorian calendar.
 
 use crt::calsys::Calendar;
@@ -378,7 +378,7 @@ pub extern "system" fn SetCalendarInfoW(lcid: u32, calendar: u32, cal_type: u32,
 /// lpDurationStr, int cchDuration)` (Learn). Flags other than
 /// `LOCALE_NOUSEROVERRIDE`, and that one with a format, are
 /// `ERROR_INVALID_PARAMETER`, the one of Learn's two errors that fits
-/// (D1172).
+/// (D1280).
 #[unsafe(no_mangle)]
 pub extern "system" fn GetDurationFormatEx(
     name: Ptr,

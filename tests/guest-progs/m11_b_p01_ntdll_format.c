@@ -1,6 +1,6 @@
 // level: crt
 //
-// M11 (D1161): ntdll's printf and scanf families, against Wine's
+// M11 (D1271): ntdll's printf and scanf families, against Wine's
 // (tests/conformance/m11_b_p01_ntdll_format). What Wine lacks or does
 // otherwise than Microsoft Learn is in m11_b_p01_ntdll_learn.c.
 #define FUNCTIONS \

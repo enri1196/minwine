@@ -1,4 +1,4 @@
-//! `RtlLockModuleSection` and `RtlUnlockModuleSection` (D1167): the pages of
+//! `RtlLockModuleSection` and `RtlUnlockModuleSection` (D1277): the pages of
 //! the section of a loaded image that holds an address, through
 //! `NtLockVirtualMemory` (D1111).
 

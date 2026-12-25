@@ -2,7 +2,7 @@
 // link: ntdll advapi32 m11_b_p04_dll
 // cflags: -Wl,-delayload=m11_b_p04_dll.dll
 //
-// M11, D1167: the loader's smaller functions, checked by the program itself:
+// M11, D1277: the loader's smaller functions, checked by the program itself:
 // Wine has no most of them (D49). The rules are Learn's
 // (LdrRegisterDllNotification, LdrFastFailInLoaderCallout,
 // QueryOptionalDelayLoadedAPI, IsApiSetImplemented, the PE format's

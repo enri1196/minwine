@@ -1112,7 +1112,7 @@ pub(crate) fn blocking_listen(f: &FileObject) -> Result<(NtStatus, u64), NtStatu
 }
 
 /// May the server end `f` impersonate its client (`FSCTL_PIPE_IMPERSONATE`,
-/// D1175)? The documented rules are that only the server end may, and that
+/// D1281)? The documented rules are that only the server end may, and that
 /// something must have been read from the client first
 /// (`ERROR_CANNOT_IMPERSONATE`'s text). The other refusals are inferred:
 /// those of a disconnect, and of I/O on a listening instance.

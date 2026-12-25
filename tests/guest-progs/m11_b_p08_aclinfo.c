@@ -1,7 +1,7 @@
 // level: crt
 // link: advapi32
 //
-// M11, D1175, self-checking (D49, oracle = no): trustees, access lists
+// M11, D1281, self-checking (D49, oracle = no): trustees, access lists
 // described as EXPLICIT_ACCESS entries, the rights and audits they give a
 // trustee, a descriptor's parts, and conditional entries, by Learn's
 // contracts and [MS-DTYP] 2.4.4.17 and 2.5.1.1. "observe" lines are inferred

@@ -1,4 +1,4 @@
-# D1168. The thread pool counts the workers on their way against the queue
+# D1278. The thread pool counts the workers on their way against the queue
 
 - **Status:** active
 - **Recorded:** 2026-12-25

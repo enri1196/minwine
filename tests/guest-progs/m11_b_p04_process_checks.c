@@ -1,7 +1,7 @@
 // level: crt
 // link: ntdll
 //
-// M11, D1167: RtlCreateUserProcess and its Ex form, RtlCreateUserStack, and
+// M11, D1277: RtlCreateUserProcess and its Ex form, RtlCreateUserStack, and
 // an activation context stack of a program's own, checked by the program
 // itself (D49): minwine commits a stack whole, and Wine lacks half of them.
 // The stack sizes are Learn's ("Thread Stack Size"); the checks marked

@@ -1,4 +1,4 @@
-//! `RtlCreateUserStack` and `RtlCreateUserProcess` (D1167): a stack with the
+//! `RtlCreateUserStack` and `RtlCreateUserProcess` (D1277): a stack with the
 //! sizes a thread's has, and a process through `NtCreateUserProcess` (D991).
 
 use guest_common::field;

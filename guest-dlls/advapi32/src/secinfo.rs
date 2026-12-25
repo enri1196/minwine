@@ -221,8 +221,8 @@ pub(crate) struct Within<'a> {
 
 /// [`open_named`] for an object of a tree: the one that stands in the open
 /// container, never what a link leads to, which may be outside the tree
-/// (D1176). Whatever the container's name leads to by now, only an object of
-/// that container is opened (D1200). A link key opens itself. A link to a file or
+/// (D1282). Whatever the container's name leads to by now, only an object of
+/// that container is opened (D1284). A link key opens itself. A link to a file or
 /// directory is `ERROR_NOT_SUPPORTED`: the host keeps no descriptor for a symlink.
 pub(crate) fn open_own(name: u64, within: Within, ty: u32, access: u32) -> Result<Opened, u32> {
     let Within { dir, leaf } = within;
@@ -854,7 +854,7 @@ fn set_entries_in_acl(count: u32, list: u64, old: u64, new_out: u64, wide: bool)
 /// (Learn): the entries merged into a copy of `OldAcl`
 /// (`rtl::secdesc::set_entries`, the merge of `BuildSecurityDescriptorW`),
 /// in canonical order, in `LocalAlloc` memory. Trustees as
-/// `BuildSecurityDescriptorW`'s (D794, D844, D1176); at most 32 entries.
+/// `BuildSecurityDescriptorW`'s (D794, D844, D1282); at most 32 entries.
 #[unsafe(no_mangle)]
 pub extern "system" fn SetEntriesInAclW(count: u32, list: Ptr, old: Ptr, new_acl: Ptr) -> u32 {
     let list = nt_types::wide(list);

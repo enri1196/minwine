@@ -1,7 +1,7 @@
 // level: crt
 // link: ntdll
 //
-// M11, D1167: thread pool functions Wine lacks (D49), checked by the program
+// M11, D1277: thread pool functions Wine lacks (D49), checked by the program
 // itself against phnt: the older timer calls, a program's own routine to start
 // the default pool's workers, and a pool's base priority.
 

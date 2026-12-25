@@ -1,4 +1,4 @@
-# M11, D1167 (tests/guest-progs/m11_b_p04_process_checks.c): RtlCreateUserProcess and its Ex form, user stacks and
+# M11, D1277 (tests/guest-progs/m11_b_p04_process_checks.c): RtlCreateUserProcess and its Ex form, user stacks and
 # activation context stacks
 # Self-checking, no goldens: it must exit 0 (D49).
 exe = m11_b_p04_process_checks.exe

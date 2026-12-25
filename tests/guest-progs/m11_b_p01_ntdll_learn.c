@@ -1,6 +1,6 @@
 // level: crt
 //
-// M11 (D1161): ntdll's C runtime functions where Wine has none or does
+// M11 (D1271): ntdll's C runtime functions where Wine has none or does
 // otherwise than Microsoft Learn and D984 and D987 say, so there is no golden
 // (tests/conformance/m11_b_p01_ntdll_learn, no native run). Each line names a
 // value, what minwine gave and what the contract says; the exit code counts
@@ -17,14 +17,14 @@
 //   num.*   a base or a string that is not one: *end is the string (D987);
 //           a negative number out of an unsigned type's range (Learn)
 //   fmt.*   a precision without the 0 flag's zeros, no %n, no floating
-//           point (D187) but in _snwprintf_s (D984, D1162), counted strings,
+//           point (D187) but in _snwprintf_s (D984, D1272), counted strings,
 //           _TRUNCATE in every size, %#.o of 0 as C has it, %$ (inferred),
 //           I, z and t in each width
 //   cls.*   the wide classes of Latin-1's other letters, its superscript
 //           digits and the soft hyphen, by Unicode's categories and Learn's
-//           iswdigit and iswpunct (D1199); the C1 controls to iswctype; toupper of -1; towupper as
+//           iswdigit and iswpunct (D1283); the C1 controls to iswctype; toupper of -1; towupper as
 //           RtlUpcaseUnicodeChar
-//   tls.*   _errno takes no TLS index: all 1088 are a program's (D1162)
+//   tls.*   _errno takes no TLS index: all 1088 are a program's (D1272)
 //
 // Prints values and comparisons, never an address.
 #define FUNCTIONS \

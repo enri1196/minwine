@@ -1549,7 +1549,7 @@ fn an_elevated_process_has_an_elevated_token() {
     assert_eq!(t.call(q(0xdead_0000, 4)), NtStatus::ACCESS_VIOLATION);
 }
 
-/// D1175: no token has restricting SIDs, an empty `TOKEN_GROUPS`.
+/// D1281: no token has restricting SIDs, an empty `TOKEN_GROUPS`.
 #[test]
 fn a_process_token_has_no_restricting_sids() {
     const INFO: u64 = QBUF;

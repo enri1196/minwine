@@ -2312,12 +2312,12 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   stops before its next guest instruction, never inside a host lock. The Vulkan commands
   that wait for the GPU take the gate again. An exit no longer hangs on a lock whose owner
   was ended or is suspended; it then skips the DLLs' detach.
-- ntdll's security functions (M11, D1163), in both widths: SIDs, access control lists,
+- ntdll's security functions (M11, D1273), in both widths: SIDs, access control lists,
   security descriptors in both forms, the descriptors of a program's own objects
   (`RtlNewSecurityObject` and its kin), boundary descriptors, `RtlAdjustPrivilege` and
   token membership. An impersonation token's privileges cannot be changed, so
   `RtlAcquirePrivilege` enables them for the whole process.
-- kernel32's calendars and locale functions (M11, D1171, D1172), in both widths: dates of the
+- kernel32's calendars and locale functions (M11, D1279, D1280), in both widths: dates of the
   Gregorian, Japanese, Taiwanese, Korean, Thai, Hijri and Hebrew calendars, calendar
   information, the enumerations of date and time formats, durations, the scripts of a string
   and NLS versions. `SetLocaleInfo`, `SetCalendarInfo` and `SetUserGeoID` keep the user's
@@ -2325,7 +2325,7 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   oleaut32's dates as text. The locales are still English (United States) and the invariant one; Um Al Qura is missing.
 - API targets up to M11 are declared (D100). Coverage is in
   [`api-coverage.md`](api-coverage.md) and [`../api/STATUS.md`](../api/STATUS.md).
-- P01 (D1161, D1162): the C runtime names of ntdll and what ucrtbase lacked, in both
+- P01 (D1271, D1272): the C runtime names of ntdll and what ucrtbase lacked, in both
   widths. ntdll exports 158 more: the string, memory, wide-string, `_s`,
   number, character-class, printf, scanf, sorting and path functions, without
   a locale or an invalid parameter handler, and a per-thread `_errno`.
@@ -2335,13 +2335,13 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   vcruntime140 (RTTI, `_is_exception_typeof`, `_set_se_translator`, the
   purecall and unexpected handlers). A failed `dynamic_cast` to a reference
   still ends the process.
-- ntdll's containers and algorithms (P03, D1165): bitmaps, splay, AVL and
+- ntdll's containers and algorithms (P03, D1275): bitmaps, splay, AVL and
   red-black trees, generic tables, prefix tables, dynamic hash tables, private
   atom tables, handle tables, `RTL_RESOURCE` locks, memory zones and block
   lookasides, MD4, SHA-1, CRC-32, and LZNT1, XPRESS and XPRESS_HUFF
   compression, in 64-bit and 32-bit programs. Missing are `RtlCrc32`,
   `RtlCrc64` and `RtlDeleteElementGenericTableAvlEx`.
-- The rest of ntdll's helpers (P04, D1167), in both widths: IPv4, IPv6 and
+- The rest of ntdll's helpers (P04, D1277), in both widths: IPv4, IPv6 and
   Ethernet address text, GUID and OEM strings, custom code pages, 8.3, computer
   and locale names; `RtlQueryRegistryValues` and the other registry helpers, and
   the image file execution options; ntdll's own DLL directories, search paths
@@ -2398,7 +2398,7 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   no order between two waiting requests, one inotify instance per watching
   handle) are listed under "Recorded differences" in
   [`m9-implementation-tasks.md`](m9-implementation-tasks.md).
-- advapi32's security, token, account and privilege functions (P08, D1175, D1176, D1200), in
+- advapi32's security, token, account and privilege functions (P08, D1281, D1282, D1284), in
   both widths: access list and SID editing, descriptors in both forms, private objects'
   descriptors, trustees, explicit entries and effective rights, the source of inherited
   entries, access lists set over a tree of files or keys, conditional entries (stored; the

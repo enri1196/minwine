@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-16
 - **Milestone:** M9
-- **Amended by:** D424, D1168
+- **Amended by:** D424, D1278
 - **Superseded by:** —
 
 **Context.** After D323, `threadpool-work` (one work object submitted

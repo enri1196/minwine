@@ -1,4 +1,4 @@
-# M11, D1163 (tests/guest-progs/m11_b_p02_sd_checks.c):
+# M11, D1273 (tests/guest-progs/m11_b_p02_sd_checks.c):
 # What Wine lacks or answers differently of ntdll's security descriptors,
 # boundary descriptors and the descriptors of private objects, by phnt's and
 # Learn's contracts.

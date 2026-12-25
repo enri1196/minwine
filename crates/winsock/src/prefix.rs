@@ -1,6 +1,6 @@
 //! An address at the start of a text, and where it ends: ntdll's
 //! `RtlIpv4StringToAddress`, `RtlIpv6StringToAddress`,
-//! `RtlEthernetStringToAddress` and their `Ex` forms (D1167), and under them
+//! `RtlEthernetStringToAddress` and their `Ex` forms (D1277), and under them
 //! `inet_pton` ([`crate::text`]).
 //!
 //! Learn (ip2string.h) gives the forms and that the terminator is the

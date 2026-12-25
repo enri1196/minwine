@@ -301,7 +301,7 @@ fn descriptor_of<E: Env + ?Sized>(env: &E, base: u64, name: &[u8]) -> Option<u64
 /// `LdrQueryOptionalDelayLoadedAPI(ParentModuleBase, DllName, ProcedureName,
 /// Flags)`: does the DLL `name`, which the image at `base` delay-loads, have
 /// the function whose name is at `procedure`? The DLL is loaded for it as a
-/// call would (D1167).
+/// call would (D1277).
 pub fn query<E: Env + ?Sized>(env: &mut E, base: u64, name: &[u8], procedure: u64, flags: u32) -> NtStatus {
     if flags != 0 {
         return NtStatus::INVALID_PARAMETER;

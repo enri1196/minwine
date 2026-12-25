@@ -1,4 +1,4 @@
-# M11, D1167 (tests/guest-progs/m11_b_p04_text.c): ntdll's GUID, OEM,
+# M11, D1277 (tests/guest-progs/m11_b_p04_text.c): ntdll's GUID, OEM,
 # code page, short name and locale name text.
 exe = m11_b_p04_text.exe
 since = M11

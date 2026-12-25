@@ -1,4 +1,4 @@
-# M11, D1161 (tests/guest-progs/m11_b_p01_ntdll_format.c): ntdll's printf
+# M11, D1271 (tests/guest-progs/m11_b_p01_ntdll_format.c): ntdll's printf
 # family, its size prefixes, text widths and buffer ends, and sscanf, called
 # by address from ntdll.dll.
 exe = m11_b_p01_ntdll_format.exe

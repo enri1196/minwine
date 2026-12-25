@@ -1,4 +1,4 @@
-//! Access control lists (M11, D1163). The rules are `rtl::acl`'s; this
+//! Access control lists (M11, D1273). The rules are `rtl::acl`'s; this
 //! module reads and writes the program's memory.
 
 use nt_types::abi::{Acl, Plain};
@@ -264,7 +264,7 @@ fn claim(info: u64) -> Result<(HeapBlock, usize), u32> {
     };
     // Learn gives a fully qualified binary name's relative form as the offset
     // of its structure, whose name is an address, and not how the name is
-    // stored; [MS-DTYP] 2.4.10.1 lacks the type. It is not written (D1164).
+    // stored; [MS-DTYP] 2.4.10.1 lacks the type. It is not written (D1274).
     if ty == claims::FQBN {
         return Err(NtStatus::NOT_SUPPORTED.0);
     }

@@ -1,4 +1,4 @@
-// What P06's programs share (D1171): kernel32's functions looked up by name,
+// What P06's programs share (D1279): kernel32's functions looked up by name,
 // so that a missing export is a line of the output, and the checks' counting.
 #ifndef M11_B_P06_H
 #define M11_B_P06_H

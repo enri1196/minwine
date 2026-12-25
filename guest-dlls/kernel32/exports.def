@@ -1151,7 +1151,7 @@ K32InitializeProcessForWsWatch = k32_K32InitializeProcessForWsWatch
 K32QueryWorkingSet = k32_K32QueryWorkingSet
 K32QueryWorkingSetEx = k32_K32QueryWorkingSetEx
 Toolhelp32ReadProcessMemory
-; P06 (D1171): the calendar functions, kernel32's own (calendar.rs).
+; P06 (D1279): the calendar functions, kernel32's own (calendar.rs).
 AdjustCalendarDate
 CompareCalendarDates
 ConvertCalDateTimeToSystemTime

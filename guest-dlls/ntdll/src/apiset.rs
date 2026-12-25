@@ -1,4 +1,4 @@
-//! Which API sets there are (D1167): the loader's schema table, asked by
+//! Which API sets there are (D1277): the loader's schema table, asked by
 //! `ApiSetQueryApiSetPresence` and its kin.
 //!
 //! A contract is present when the schema gives it a host "usable in the

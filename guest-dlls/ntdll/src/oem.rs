@@ -1,5 +1,5 @@
 //! OEM strings (code page 437, as `convert.rs`) and code page tables
-//! (D1167): `convert.rs`'s twins for the OEM code page, whose
+//! (D1277): `convert.rs`'s twins for the OEM code page, whose
 //! `RtlOemToUnicodeN` is there, and `rtl::codepage`.
 //!
 //! Learn (ntifs.h) gives the statuses: a buffer that takes only part of the

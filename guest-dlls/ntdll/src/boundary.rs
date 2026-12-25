@@ -1,4 +1,4 @@
-//! Boundary descriptors (M11, D1163): the process heap blocks a private
+//! Boundary descriptors (M11, D1273): the process heap blocks a private
 //! namespace is described by. The rules are `rtl::boundary`'s.
 
 use nt_types::abi::UnicodeString;

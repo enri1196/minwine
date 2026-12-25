@@ -1,7 +1,7 @@
 // level: crt
 // link: ntdll
 //
-// M11, D1167: the search paths ntdll makes as text (RtlGetSearchPath,
+// M11, D1277: the search paths ntdll makes as text (RtlGetSearchPath,
 // RtlGetExePath, LdrGetDllPath), a search along one (RtlDosSearchPath_U), and
 // the directories of LdrAddDllDirectory. The application's and the Windows
 // directory are printed as APP and WIN; a trailing \ of a directory is not

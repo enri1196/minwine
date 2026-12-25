@@ -1,6 +1,6 @@
 //! `cargo xtask apiset-table [--check]`: compile `api/apiset.txt` into the
 //! static API set table of `rtl`, which the loader and ntdll look names up
-//! in, so neither reads a file at runtime (D21, D1167). The output is committed; `--check` (run by `cargo xtask
+//! in, so neither reads a file at runtime (D21, D1277). The output is committed; `--check` (run by `cargo xtask
 //! ci`) fails when it is stale.
 
 use std::collections::BTreeMap;

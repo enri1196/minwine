@@ -89,13 +89,13 @@ const DISPLAY: [&str; PRIVILEGES.len()] = [
     "Impersonate other users",
 ];
 
-/// The name of the privilege whose LUID is `low` and `high` (D1175).
+/// The name of the privilege whose LUID is `low` and `high` (D1281).
 pub fn name(low: u32, high: i32) -> Option<&'static str> {
     PRIVILEGES.iter().find(|&&(_, luid)| luid == low && high == 0).map(|&(name, _)| name)
 }
 
 /// The display name, in English, of the privilege named by `units`, which is
-/// compared as [`lookup`] does (D1175).
+/// compared as [`lookup`] does (D1281).
 pub fn display(units: impl Iterator<Item = u16> + Clone) -> Option<&'static str> {
     PRIVILEGES.iter().position(|(name, _)| same(name, units.clone())).map(|i| DISPLAY[i])
 }
@@ -125,7 +125,7 @@ pub fn is_enabled(answer: NtStatus) -> Result<bool, NtStatus> {
     }
 }
 
-/// Who holds a privilege enabled by `RtlAcquirePrivilege`, by LUID (D1164):
+/// Who holds a privilege enabled by `RtlAcquirePrivilege`, by LUID (D1274):
 /// the first holder turns it on and the last one off, unless it was on
 /// before the first.
 #[derive(Clone, Debug)]

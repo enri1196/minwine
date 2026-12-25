@@ -1,6 +1,6 @@
-//! Conditional access entries (M11, D1175), over `rtl::condition`. A
+//! Conditional access entries (M11, D1281), over `rtl::condition`. A
 //! condition is stored and read back; the access check does not evaluate it
-//! (`rtl::access`, D909, D1176).
+//! (`rtl::access`, D909, D1282).
 
 use guest_common::ptr::{self, GuestPtr, write_ptr, write_u32};
 use nt_types::{Ptr, wide};

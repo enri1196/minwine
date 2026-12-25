@@ -1,7 +1,7 @@
 // level: crt
 // link: advapi32 ntdll
 //
-// M11, D1175: advapi32's access control lists, SIDs and security
+// M11, D1281: advapi32's access control lists, SIDs and security
 // descriptors, as the oracle knows them: built, read back and converted.
 #include "m11_b_p08.h"
 

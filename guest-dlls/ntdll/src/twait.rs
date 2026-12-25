@@ -1,4 +1,4 @@
-//! Registered waits and work items (D1167): `RtlRegisterWait`,
+//! Registered waits and work items (D1277): `RtlRegisterWait`,
 //! `RtlDeregisterWait(Ex)` and `RtlQueueWorkItem`, over the thread pool
 //! (`pool.rs`), and `RtlSetTimer` and `RtlCancelTimer`, over the timer queues
 //! (`tqueue.rs`). kernelbase's `RegisterWaitForSingleObject`,

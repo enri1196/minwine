@@ -1,7 +1,7 @@
 // level: crt
 // link: ntdll
 //
-// M11, D1167: the rarer heap functions, the secure memory callbacks, copies
+// M11, D1277: the rarer heap functions, the secure memory callbacks, copies
 // past the caches and what critical sections have no more of, checked by the
 // program itself (D49): how full a heap is, its tags and its blocks' user
 // values are minwine's own. The rules are phnt's and Learn's (HeapCompact,

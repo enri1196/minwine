@@ -1,4 +1,4 @@
-//! The ANSI forms of advapi32's security functions (M11, D1175): the names
+//! The ANSI forms of advapi32's security functions (M11, D1281): the names
 //! converted through the ANSI code page (1252, D48), and the W form's
 //! answer converted back.
 

@@ -1,5 +1,5 @@
 //! What a heap holds, for ntdll's `RtlUsageHeap`, `RtlCompactHeap`,
-//! `RtlZeroHeap` and `RtlProtectHeap` (D1167). All of it runs under the
+//! `RtlZeroHeap` and `RtlProtectHeap` (D1277). All of it runs under the
 //! heap's lock.
 
 use super::*;

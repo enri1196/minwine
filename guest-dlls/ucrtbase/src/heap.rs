@@ -337,7 +337,7 @@ struct HeapInfo {
     used: i32,
 }
 
-/// `int _heapwalk(_HEAPINFO *entryinfo)` (D1161, Learn "_heapwalk"): the
+/// `int _heapwalk(_HEAPINFO *entryinfo)` (D1271, Learn "_heapwalk"): the
 /// block after `entryinfo`'s, `_HEAPOK`; `_HEAPEND` after the last. The
 /// walk is `HeapWalk`'s over the CRT's heap, the process heap, its blocks
 /// only: a segment and its uncommitted end are no blocks. A used block that

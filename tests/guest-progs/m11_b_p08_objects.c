@@ -1,7 +1,7 @@
 // level: crt
 // link: advapi32
 //
-// M11, D1175, self-checking (D49, oracle = no): descriptors made absolute in
+// M11, D1281, self-checking (D49, oracle = no): descriptors made absolute in
 // place, the client of a named pipe impersonated, keys renamed and hives
 // unloaded, and the registry's time zones, by Learn's contracts. "observe"
 // lines are inferred rules for a native run.

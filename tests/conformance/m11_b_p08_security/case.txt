@@ -1,4 +1,4 @@
-# M11, D1175, D1176 (tests/guest-progs/m11_b_p08_security.c):
+# M11, D1281, D1282 (tests/guest-progs/m11_b_p08_security.c):
 # the errors of advapi32's security functions, private objects' descriptors,
 # file and kernel object security, thread tokens, access entries that are not
 # evaluated and the audit functions, by Learn's contracts and [MS-DTYP]

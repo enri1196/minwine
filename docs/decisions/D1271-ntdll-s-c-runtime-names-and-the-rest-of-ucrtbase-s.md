@@ -1,9 +1,9 @@
-# D1161. ntdll's C runtime names and the rest of ucrtbase's
+# D1271. ntdll's C runtime names and the rest of ucrtbase's
 
 - **Status:** active
 - **Recorded:** 2026-12-24
 - **Milestone:** M11
-- **Amended by:** D1162
+- **Amended by:** D1272
 - **Superseded by:** —
 
 ntdll exports the 158 C runtime names it lacked (string, memory, wide

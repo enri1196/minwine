@@ -1,4 +1,4 @@
-//! Boundary descriptors (D1163): what a private namespace is known by, the
+//! Boundary descriptors (D1273): what a private namespace is known by, the
 //! `OBJECT_BOUNDARY_DESCRIPTOR` of phnt's `ntobapi.h`. The header is
 //! `{ ULONG Version; ULONG Items; ULONG TotalSize; ULONG Flags; }` in both
 //! widths; each entry `{ ULONG EntryType; ULONG EntrySize; }` and its data,

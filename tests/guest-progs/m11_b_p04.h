@@ -1,4 +1,4 @@
-// What the m11_b_p04_* programs share (D1167): ntdll's prototypes are
+// What the m11_b_p04_* programs share (D1277): ntdll's prototypes are
 // phnt's and the SDK's; `NT` declares one import.
 
 #pragma once

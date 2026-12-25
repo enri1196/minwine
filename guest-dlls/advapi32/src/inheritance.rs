@@ -1,4 +1,4 @@
-//! Where an object's inherited access entries come from (M11, D1175):
+//! Where an object's inherited access entries come from (M11, D1281):
 //! `GetInheritanceSource` reads the DACL of each container above it, the
 //! nearest first, and `rtl::aclinfo::came_from` tells which holds the entry.
 

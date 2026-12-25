@@ -230,7 +230,7 @@ fn connect_disconnect_and_close_follow_the_observed_states() {
     assert_eq!(t.fsctl(r, pipe::FSCTL_PIPE_TRANSCEIVE, b"x", 16), NtStatus::NOT_IMPLEMENTED);
 }
 
-/// D1175.
+/// D1281.
 #[test]
 fn a_server_impersonates_the_client_it_has_read_from() {
     let mut t = T::new("npipe-impersonate");

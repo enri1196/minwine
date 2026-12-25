@@ -1,4 +1,4 @@
-//! ntdll's number conversions (M11, D1161) over `crt::ntcrt` and
+//! ntdll's number conversions (M11, D1271) over `crt::ntcrt` and
 //! `crt::strto`: `atoi`, `strtol`, `_itoa` and their relatives, and
 //! `wcstombs`. A `long` has 32 bits.
 

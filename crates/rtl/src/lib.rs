@@ -47,15 +47,15 @@
 //!   names in IDNA2003 (D1116);
 //! - [`message_table`], the messages of an `RT_MESSAGETABLE` resource
 //!   (D1115).
-//! - P03 (D1165), over the program's own structures through [`mem`]:
+//! - P03 (D1275), over the program's own structures through [`mem`]:
 //!   [`bitmap`], [`crc`], [`md4`] and [`sha1`]; the trees
 //!   [`splay`] and [`balanced`], with [`generic_table`], [`avl_table`] and
 //!   [`prefix`] on them; [`hash_table`], [`atom_table`], [`handle_table`],
 //!   [`rw_resource`] and [`zone`]; and [`compress`].
-//! - P04 (D1167): [`codepage`], code page tables; [`localename`]; 8.3 and
+//! - P04 (D1277): [`codepage`], code page tables; [`localename`]; 8.3 and
 //!   computer names in [`shortname`]; [`strbuf`], growing strings;
 //!   [`regquery`], the registry helpers.
-//! - P08 (D1175): [`aclinfo`], what an ACL says to advapi32;
+//! - P08 (D1281): [`aclinfo`], what an ACL says to advapi32;
 //!   [`condition`], the text and bytes of a conditional entry; [`textuni`],
 //!   `IsTextUnicode`.
 

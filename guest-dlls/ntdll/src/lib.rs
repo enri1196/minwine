@@ -28,11 +28,11 @@
 //!   (D953).
 //!   The C runtime names of `string.h`, `stdlib.h`, `ctype.h` and
 //!   `stdio.h` are in the `crt*` modules over the host-tested `crt` crate
-//!   (D1161).
+//!   (D1271).
 //! - M11: SIDs and access masks ([`sid`]), access control lists ([`acl`]),
 //!   security descriptors ([`secdesc`], [`objsec`]), tokens and privileges
-//!   ([`token`]) and boundary descriptors ([`boundary`]), D1163.
-//! - P03 (D1165): the containers and algorithms programs embed, over the
+//!   ([`token`]) and boundary descriptors ([`boundary`]), D1273.
+//! - P03 (D1275): the containers and algorithms programs embed, over the
 //!   logic of `rtl`: [`bitmap`], [`digest`], [`trees`], [`table`],
 //!   [`atoms`], [`handletable`], [`hashtable`], [`rtlres`], [`zones`] and
 //!   [`compress`].

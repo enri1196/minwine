@@ -1007,7 +1007,7 @@ pub extern "system" fn GetSystemDirectoryA(buffer: Ptr, size: u32) -> u32 {
 
 /// `DWORD SearchPathW(LPCWSTR lpPath, LPCWSTR lpFileName, LPCWSTR lpExtension,
 /// DWORD nBufferLength, LPWSTR lpBuffer, LPWSTR *lpFilePart)`: with no path,
-/// ntdll's `RtlGetSearchPath` (D1167).
+/// ntdll's `RtlGetSearchPath` (D1277).
 #[unsafe(no_mangle)]
 pub extern "system" fn SearchPathW(path: Ptr, name: Ptr, ext: Ptr, size: u32, buffer: Ptr, file_part: Ptr) -> u32 {
     let path = nt_types::wide(path);
@@ -1041,7 +1041,7 @@ pub(crate) fn search_program(name: u64, ext: u64, size: u32, buffer: u64) -> u32
     search(0, name, ext, size, buffer, 0, &SEARCH_PATH_ORDER)
 }
 
-/// `BOOL SetSearchPathMode(DWORD Flags)`: ntdll keeps the mode (D1167).
+/// `BOOL SetSearchPathMode(DWORD Flags)`: ntdll keeps the mode (D1277).
 #[unsafe(no_mangle)]
 pub extern "system" fn SetSearchPathMode(flags: u32) -> u32 {
     bool_of(imports::RtlSetSearchPathMode(flags))

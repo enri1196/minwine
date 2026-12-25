@@ -1,4 +1,4 @@
-//! The loader's smaller questions (D1167): exports with flags, modules by
+//! The loader's smaller questions (D1277): exports with flags, modules by
 //! name or by mapping, known DLLs, the loader lock's callouts, relocation
 //! blocks, checksums, and the table of files loaded as data.
 

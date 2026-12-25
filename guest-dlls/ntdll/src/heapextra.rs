@@ -1,4 +1,4 @@
-//! The rarer heap functions (D1167), over what `heap.rs` keeps: all heaps, and
+//! The rarer heap functions (D1277), over what `heap.rs` keeps: all heaps, and
 //! what a heap holds. `rtl::heap`'s blocks have no user
 //! value or flags and no tags, and take no memory of the program's.
 

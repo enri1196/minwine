@@ -1,4 +1,4 @@
-//! ntdll's dynamic hash tables (D1165), over [`rtl::hash_table`]. The caller
+//! ntdll's dynamic hash tables (D1275), over [`rtl::hash_table`]. The caller
 //! serializes the calls.
 
 use nt_types::{Ptr, wide};

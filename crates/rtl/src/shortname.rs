@@ -1,5 +1,5 @@
 //! MS-DOS 8.3 file names (`RtlIsNameLegalDOS8Dot3`, `RtlGenerate8dot3Name`)
-//! and NetBIOS computer names (`RtlDnsHostNameToComputerName`) (D1167).
+//! and NetBIOS computer names (`RtlDnsHostNameToComputerName`) (D1277).
 //!
 //! The rules are Learn's (ntifs.h, winbase.h `DnsHostnameToComputerName`,
 //! "Naming Files, Paths, and Namespaces"). Marked *(inferred)* below: the

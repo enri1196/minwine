@@ -1,7 +1,7 @@
 // level: crt
 // link: ntdll
 //
-// M11, D1167: paths, environment blocks and process parameters, checked by the
+// M11, D1277: paths, environment blocks and process parameters, checked by the
 // program itself: Wine has almost none of the functions (D49). phnt has the
 // arguments and most rules; the checks marked "inferred" are minwine's.
 

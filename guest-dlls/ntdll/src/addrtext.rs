@@ -1,5 +1,5 @@
 //! IPv4, IPv6 and Ethernet addresses to and from ANSI and wide text (Learn's
-//! ip2string.h, D1167) over `winsock`'s address text, which `ws2_32` shares.
+//! ip2string.h, D1277) over `winsock`'s address text, which `ws2_32` shares.
 //!
 //! A bad pointer faults in the caller; the `Ex` functions refuse a null one
 //! with `STATUS_INVALID_PARAMETER`, as Learn has them. Ports are in network

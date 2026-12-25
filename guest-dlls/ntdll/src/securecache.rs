@@ -1,4 +1,4 @@
-//! The callbacks of `AddSecureMemoryCacheCallback` (D1167). Windows calls them
+//! The callbacks of `AddSecureMemoryCacheCallback` (D1277). Windows calls them
 //! when memory a driver has secured is freed or protected otherwise; nothing
 //! secures memory here, so only `RtlFlushSecureMemoryCache` calls them.
 

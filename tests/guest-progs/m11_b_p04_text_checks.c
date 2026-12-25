@@ -1,6 +1,6 @@
 // level: crt
 // link: ntdll
-// ntdll's text functions (D1167) where Wine has none or departs from
+// ntdll's text functions (D1277) where Wine has none or departs from
 // Learn. Every expectation is Learn's or phnt's unless its comment says
 // "inferred".
 

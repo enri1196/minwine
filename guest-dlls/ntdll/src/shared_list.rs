@@ -1,4 +1,4 @@
-//! A list other threads see, which takes its memory outside its lock (D1167).
+//! A list other threads see, which takes its memory outside its lock (D1277).
 
 use alloc::vec::Vec;
 

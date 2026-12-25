@@ -1,4 +1,4 @@
-//! The security structures P02's modules read and write (M11, D1163), from
+//! The security structures P02's modules read and write (M11, D1273), from
 //! `winnt.h` and phnt, in both widths: used through
 //! [`GuestPtr`](crate::ptr::GuestPtr) and `field!` (D688 rule 13). Padding
 //! the C layout has is spelled as `_pad` fields; their `Pod` impls are in

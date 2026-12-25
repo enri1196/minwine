@@ -1,4 +1,4 @@
-//! `RtlGetUnloadEventTrace` (D1167): the last 64 DLLs the process unloaded,
+//! `RtlGetUnloadEventTrace` (D1277): the last 64 DLLs the process unloaded,
 //! in ntdll's own data, where Learn says another process reads them.
 
 use core::sync::atomic::{AtomicU16, AtomicU32, AtomicUsize, Ordering};

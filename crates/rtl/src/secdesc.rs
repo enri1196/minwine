@@ -24,7 +24,7 @@
 //!   trustee's deny entries alone;
 //! - a NULL old DACL counts as an empty one;
 //! - an entry for object types is an object entry, and merges with the
-//!   trustee's old entries for the same types only (D1176);
+//!   trustee's old entries for the same types only (D1282);
 //! - the parts after the header in the order SACL, DACL, owner, group, as
 //!   [`crate::sddl`] lays them out.
 

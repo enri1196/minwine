@@ -73,7 +73,7 @@ pub const TOKEN_USER: u32 = 1;
 pub const TOKEN_OWNER: u32 = 4;
 pub const TOKEN_PRIMARY_GROUP: u32 = 5;
 pub const TOKEN_DEFAULT_DACL: u32 = 6;
-/// `TokenRestrictedSids` (D1175).
+/// `TokenRestrictedSids` (D1281).
 pub const TOKEN_RESTRICTED_SIDS: u32 = 11;
 /// `TokenElevationType`, and its values `TokenElevationTypeDefault` and
 /// `TokenElevationTypeFull`; `TokenElevation` (D1138).
@@ -428,7 +428,7 @@ pub(crate) fn query(
             pointer_then(TokenDefaultDacl { default_dacl: at }, &default_dacl(&user_sid(b)?))
         }
         // No token here is restricted: a `TOKEN_GROUPS` of none, its count
-        // alone (the size is inferred; D1175).
+        // alone (the size is inferred; D1281).
         TOKEN_RESTRICTED_SIDS => 0u32.to_le_bytes().to_vec(),
         2..MAX_TOKEN_CLASS => return Err(NtStatus::NOT_IMPLEMENTED),
         _ => return Err(NtStatus::INVALID_INFO_CLASS),

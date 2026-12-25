@@ -1,5 +1,5 @@
 //! ntdll's locale names (`RtlLocaleNameToLcid`, `RtlLcidToLocaleName` and
-//! their kin, D1167) over [`uilang`]'s table of [MS-LCID].
+//! their kin, D1277) over [`uilang`]'s table of [MS-LCID].
 //!
 //! phnt gives the flags: each function takes `0x2`, which allows neutral
 //! names ("en"), and `RtlLocaleNameToLcid` also `0x1`. As Wine answers, a

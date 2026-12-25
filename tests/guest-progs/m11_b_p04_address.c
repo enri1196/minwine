@@ -1,6 +1,6 @@
 // level: crt
 // link: ntdll
-// ntdll's address text (D1167): IPv4 and IPv6 addresses to and from
+// ntdll's address text (D1277): IPv4 and IPv6 addresses to and from
 // ANSI and wide text. The forms are Learn's (ip2string.h) and RFC 4291's
 // section 2.2; each parse prints what is left at the terminator.
 

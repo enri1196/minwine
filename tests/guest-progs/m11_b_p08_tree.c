@@ -1,11 +1,11 @@
 // level: crt
 // link: advapi32
 //
-// M11, D1175, self-checking (D49, oracle = no): where inherited entries come
+// M11, D1281, self-checking (D49, oracle = no): where inherited entries come
 // from, and access lists set over a tree of files and of keys, by Learn's
 // contracts of GetInheritanceSource, FreeInheritedFromArray and
 // TreeSet/TreeResetNamedSecurityInfo. "observe" lines are inferred rules for
-// a native run. D1176, D1200: what links in a tree lead to stays as it is,
+// a native run. D1282, D1284: what links in a tree lead to stays as it is,
 // also when a link takes a container's place during the call.
 #include "m11_b_p08.h"
 

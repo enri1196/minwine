@@ -1,4 +1,4 @@
-# D1167. M11: the rest of ntdll's helpers
+# D1277. M11: the rest of ntdll's helpers
 
 - **Status:** active
 - **Recorded:** 2026-12-25
@@ -6,7 +6,7 @@
 - **Amended by:** —
 - **Superseded by:** —
 
-ntdll exports 229 of package P04's 265 functions (D1160): address and OEM text, locale names, registry helpers, the loader's, paths and process parameters, registered waits and timers, event tracing, times and system information, heap extras, activation contexts, user stacks and processes. 143 are `tested`, 60 `partial`, and 26 are `stub`s that refuse with a status, each with its reason in `api/status.txt`. The other 36 are left out.
+ntdll exports 229 of package P04's 265 functions (D1270): address and OEM text, locale names, registry helpers, the loader's, paths and process parameters, registered waits and timers, event tracing, times and system information, heap extras, activation contexts, user stacks and processes. 143 are `tested`, 60 `partial`, and 26 are `stub`s that refuse with a status, each with its reason in `api/status.txt`. The other 36 are left out.
 
 Decided by the agent that built the package, and flagged for review in the pull request.
 
@@ -17,7 +17,7 @@ Decided by the agent that built the package, and flagged for review in the pull 
 - Address text is `winsock`'s, for ws2_32 too. This changes ws2_32: a mapped address with a zero seventh group is hexadecimal, dotted parts take leading zeroes, and ISATAP and translated addresses are written dotted.
 - Registered waits, the user DLL directories and the default search flags (D179, D908) move from kernelbase to ntdll, and kernelbase calls ntdll. So does `HeapCompact`.
 - The API set table moves from `loader` to `rtl`, which both the host and ntdll use (D21, as D682 item 5 asks).
-- `RtlIsTextUnicode` and advapi32's `IsTextUnicode` (D1175) share `rtl::textuni`, which now lets a text end in a NUL.
+- `RtlIsTextUnicode` and advapi32's `IsTextUnicode` (D1281) share `rtl::textuni`, which now lets a text end in a NUL.
 - Two private exports join D687's and D981's: `minwine_dll_notification`, which the runtime calls, and `minwine_dll_directories`, which kernelbase calls.
 
 **Rules.**
