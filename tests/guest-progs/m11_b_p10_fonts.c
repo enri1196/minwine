@@ -2,8 +2,8 @@
 // link: gdi32 user32
 //
 // M11, P10 (D1310): fonts added from files and memory and removed, what a
-// font's file holds, the DC's font, and the ANSI forms, on the two test
-// fonts of the gdi_glyph case (tools/gdi/make_test_fonts.py).
+// font's file holds, the DC's font, widths, kerning, spacing and the ANSI
+// forms, on the test fonts of tools/gdi/make_test_fonts.py.
 #include "m11_b_p10_font.h"
 
 /// A count that comes without an error code (Learn: "No extended error
@@ -152,6 +152,174 @@ static void ansi(void) {
     DeleteObject(SelectObject(dc, f));
     GetTextFaceA(dc, 32, name);
     printf("CreateFontIndirectExW: %s\n", name);
+    ENUMLOGFONTEXDVA dva;
+    memset(&dva, 0, sizeof dva);
+    dva.elfEnumLogfontEx.elfLogFont.lfHeight = -16;
+    strcpy(dva.elfEnumLogfontEx.elfLogFont.lfFaceName, "Minwine Pair");
+    DeleteObject(SelectObject(dc, CreateFontIndirectExA(&dva)));
+    GetTextFaceA(dc, 32, name);
+    printf("CreateFontIndirectExA: %s\n", name);
+    DeleteObject(SelectObject(dc, was));
+}
+
+static void show_ints(const char *name, BOOL ok, const int *v, int n) {
+    printf("%s: %d", name, ok);
+    for (int i = 0; i < n; i++)
+        printf(" %d", v[i]);
+    printf("\n");
+}
+
+static void show_abc(const char *name, BOOL ok, const ABC *v, int n) {
+    printf("%s: %d", name, ok);
+    for (int i = 0; i < n; i++)
+        printf(" %d/%u/%d", v[i].abcA, v[i].abcB, v[i].abcC);
+    printf("\n");
+}
+
+/// The characters from 'A' to 'C'.
+static void widths(const char *name) {
+    int v[3];
+    ABC abc[3];
+    WORD g[3] = {3, 0, 2};
+    printf("%s\n", name);
+    show_ints("GetCharWidth32W", GetCharWidth32W(dc, 'A', 'C', v), v, 3);
+    show_ints("GetCharWidth32A", GetCharWidth32A(dc, 'A', 'C', v), v, 3);
+    show_ints("GetCharWidthW", GetCharWidthW(dc, 'A', 'C', v), v, 3);
+    show_ints("GetCharWidthA", GetCharWidthA(dc, 'A', 'C', v), v, 3);
+
+    show_ints("GetCharWidthI", GetCharWidthI(dc, 1, 3, NULL, v), v, 3);
+    show_ints("GetCharWidthI of an array", GetCharWidthI(dc, 77, 3, g, v), v, 3);
+    show_abc("GetCharABCWidthsW", GetCharABCWidthsW(dc, 'A', 'C', abc), abc, 3);
+    show_abc("GetCharABCWidthsA", GetCharABCWidthsA(dc, 'A', 'C', abc), abc, 3);
+    show_abc("GetCharABCWidthsI", GetCharABCWidthsI(dc, 2, 2, NULL, abc), abc, 2);
+    show_abc("GetCharABCWidthsI of an array", GetCharABCWidthsI(dc, 0, 3, g, abc), abc, 3);
+}
+
+static void all_widths(void) {
+
+    HGDIOBJ was = SelectObject(dc, font("Minwine Test", 400));
+    widths("16 pixels");
+    SetTextCharacterExtra(dc, 5);
+    widths("with character extra");
+    SetTextCharacterExtra(dc, 0);
+    SetMapMode(dc, MM_ANISOTROPIC);
+    SetWindowExtEx(dc, 1, 1, NULL);
+    SetViewportExtEx(dc, 4, 4, NULL);
+    widths("a unit of four pixels");
+    SetMapMode(dc, MM_TEXT);
+
+    DeleteObject(SelectObject(dc, was));
+}
+
+/// Wine 11.23 gives the characters that share a glyph one pair, minwine a
+/// pair each: U+00A0, the space's glyph, is left out.
+static void show_pairs(const KERNINGPAIR *p, DWORD n) {
+    for (DWORD i = 0; i < n; i++)
+        if (p[i].wFirst != 0xA0)
+            printf("  %04x %04x %d\n", p[i].wFirst, p[i].wSecond, p[i].iKernAmount);
+}
+
+static void kerning(void) {
+    KERNINGPAIR p[16];
+    HGDIOBJ was = SelectObject(dc, font("Minwine Kern", 400));
+    DWORD n = GetKerningPairsW(dc, 16, p);
+    printf("as many as asked for: %d\n", n && n == GetKerningPairsW(dc, 0, NULL));
+    show_pairs(p, n);
+
+    // The headers have the name without a letter as a macro.
+    DWORD(WINAPI * plain)(HDC, DWORD, KERNINGPAIR *) =
+        (void *)GetProcAddress(GetModuleHandleA("gdi32"), "GetKerningPairs");
+    n = GetKerningPairsA(dc, 16, p);
+    printf("GetKerningPairsA\n");
+    show_pairs(p, n);
+    printf("GetKerningPairs the same: %d\n", plain(dc, 0, NULL) == n);
+    DeleteObject(SelectObject(dc, font("Minwine Test", 400)));
+    CALL(GetKerningPairsW(dc, 0, NULL));
+    DeleteObject(SelectObject(dc, was));
+}
+
+/// The extent of "A A" and where the ink of its two As starts. (Where the last
+/// character ends is the text's width; Wine 11.23 leaves the character extra
+/// out of the one and not of the other.)
+static void spaced(const char *name) {
+    const WCHAR *text = L"A A";
+    SIZE s = {-1, -1};
+    int dx[3] = {-1, -1, -1}, fit = -1;
+    GetTextExtentExPointW(dc, text, 3, 20, &fit, dx, &s);
+    clear();
+    TextOutW(dc, 0, 0, text, 3);
+    printf("%s: %ld by %ld, ends %d %d, %d within 20, ink at", name, s.cx, s.cy, dx[0], dx[1], fit);
+    BOOL before = FALSE;
+    for (int x = 0; x < W; x++) {
+        BOOL ink = FALSE;
+        for (int y = 0; y < H; y++)
+            ink |= at(x, y);
+        if (ink && !before)
+            printf(" %d", x);
+        before = ink;
+    }
+    printf("\n");
+}
+
+static void spacing(void) {
+    HGDIOBJ was = SelectObject(dc, font("Minwine Test", 400));
+    WORD g[3] = {2, 1, 2};
+    SIZE s = {-1, -1};
+    int dx[3] = {-1, -1, -1}, fit = -1;
+    spaced("no spacing");
+    CALL(GetTextCharacterExtra(dc));
+    CALL(SetTextCharacterExtra(dc, 3));
+    CALL(SetTextCharacterExtra(dc, 2));
+    CALL(GetTextCharacterExtra(dc));
+    spaced("two more after each");
+    CALL(SetTextCharacterExtra(dc, 0));
+    CALL(SetTextJustification(dc, 4, 1));
+    spaced("four more in the space");
+    CALL(SetTextJustification(dc, 0, 0));
+    spaced("none again");
+    printf("no DC: %x %x\n", GetTextCharacterExtra(NULL), SetTextCharacterExtra(NULL, 1));
+    CALL(SetTextJustification(NULL, 1, 1));
+    CALL(GetTextExtentPointI(dc, g, 3, &s));
+    printf("%ld by %ld\n", s.cx, s.cy);
+    CALL(GetTextExtentExPointI(dc, g, 3, 15, &fit, dx, &s));
+    printf("%ld by %ld, ends %d %d %d, %d fit\n", s.cx, s.cy, dx[0], dx[1], dx[2], fit);
+
+    DeleteObject(SelectObject(dc, was));
+}
+
+/// The path of "AA": its points and types.
+static void text_path(void) {
+    POINT p[64];
+    BYTE t[64];
+    HGDIOBJ was = SelectObject(dc, font("Minwine Test", 400));
+    SetBkMode(dc, TRANSPARENT);
+    clear();
+    BeginPath(dc);
+    CALL(TextOutW(dc, 1, 2, L"AA", 2));
+    EndPath(dc);
+    printf("drawn %d:", dark());
+    int n = GetPath(dc, p, t, 64);
+    for (int i = 0; i < n; i++)
+        printf("%s %ld,%ld:%u", i % 8 ? "" : "\n ", p[i].x, p[i].y, t[i]);
+    printf("\n");
+    DeleteObject(SelectObject(dc, was));
+    SetBkMode(dc, OPAQUE);
+}
+
+static void paths(void) {
+    text_path();
+    HGDIOBJ was = SelectObject(dc, font("Minwine Test", 400));
+    SetBkMode(dc, TRANSPARENT);
+    clear();
+    BeginPath(dc);
+    CALL(TextOutW(dc, 0, 0, L"", 0));
+    CALL(TextOutW(dc, 0, 0, L"A", 1));
+    EndPath(dc);
+    HGDIOBJ brush = SelectObject(dc, GetStockObject(BLACK_BRUSH));
+    CALL(FillPath(dc));
+    show("a filled A");
+    SelectObject(dc, brush);
+    SetBkMode(dc, OPAQUE);
     DeleteObject(SelectObject(dc, was));
 }
 
@@ -159,10 +327,15 @@ int main(void) {
     start();
     files();
     memory();
+    AddFontResourceExW(L"minwine-kern.ttf", FR_PRIVATE, 0);
     AddFontResourceExW(L"minwine-test.ttf", FR_PRIVATE, 0);
     AddFontResourceExW(L"minwine-pair.ttc", FR_PRIVATE, 0);
     data();
     face();
     ansi();
+    all_widths();
+    kerning();
+    spacing();
+    paths();
     return fails;
 }

@@ -1,9 +1,9 @@
 // level: crt
 // link: gdi32 user32
 //
-// M11, P10 (D1310): what a DC answers, bounding rectangles, palettes,
-// bitmap bits and dimensions, DIB pattern brushes and PlgBlt on an
-// off-screen DIB.
+// M11, P10 (D1310): a DC's mapping and transforms, what it answers, bounding
+// rectangles, palettes, bitmap bits and dimensions, DIB pattern brushes and
+// PlgBlt on an off-screen DIB.
 #include "m11_b_p10.h"
 
 static HGDIOBJ NONE = (HGDIOBJ)(ULONG_PTR)0x7FFF0005;
@@ -192,8 +192,87 @@ static void parallelogram(void) {
     DeleteObject(b);
 }
 
+static void points(const char *name) {
+    POINT p[4] = {{0, 0}, {10, 20}, {-7, 3}, {1001, -999}};
+    BOOL ok = LPtoDP(dc, p, 4);
+    printf("%s: LPtoDP %d", name, ok);
+    for (int i = 0; i < 4; i++)
+        printf(" %ld,%ld", p[i].x, p[i].y);
+    printf("\n");
+}
+
+static void xform(const char *name, BOOL ok, const XFORM *x) {
+    const float v[] = {x->eM11, x->eM12, x->eM21, x->eM22, x->eDx, x->eDy};
+    printf("%s: %d, in thousandths", name, ok);
+    for (int i = 0; i < 6; i++)
+        printf(" %d", (int)(v[i] * 1000 + (v[i] < 0 ? -0.5f : 0.5f)));
+    printf("\n");
+}
+
+static void world(const char *name) {
+    XFORM x = {9, 9, 9, 9, 9, 9};
+    BOOL ok = GetWorldTransform(dc, &x);
+    xform(name, ok, &x);
+}
+
+/// GetTransform is in no header; the numbers are the program's own names.
+static void transforms(void) {
+    BOOL(WINAPI * get)(HDC, DWORD, XFORM *) = (void *)GetProcAddress(GetModuleHandleA("gdi32"), "GetTransform");
+    static const DWORD which[] = {0x203, 0x304, 0x204, 0x402};
+    for (int i = 0; i < 4; i++) {
+        char name[32];
+        XFORM x = {9, 9, 9, 9, 9, 9};
+        BOOL ok = get(dc, which[i], &x);
+        sprintf(name, "GetTransform %lx", which[i]);
+        xform(name, ok, &x);
+    }
+
+}
+
+static void mapping(void) {
+    const XFORM turn = {0, 1, -1, 0, 5, 7}, twice = {2, 0, 0, 2, 1, -1}, flat = {1, 1, 1, 1, 0, 0};
+    XFORM x = {9, 9, 9, 9, 9, 9};
+    points("MM_TEXT");
+    SetWindowOrgEx(dc, 3, 4, NULL);
+    SetViewportOrgEx(dc, 10, 20, NULL);
+    points("with origins");
+    SetMapMode(dc, MM_ANISOTROPIC);
+    SetWindowExtEx(dc, 10, 4, NULL);
+    SetViewportExtEx(dc, 5, -8, NULL);
+    points("MM_ANISOTROPIC");
+    transforms();
+    CALL(LPtoDP(dc, NULL, 0));
+
+    world("a new DC's world transform");
+    SetGraphicsMode(dc, GM_ADVANCED);
+    CALL(ModifyWorldTransform(dc, &turn, MWT_LEFTMULTIPLY));
+    world("turned");
+    CALL(ModifyWorldTransform(dc, &twice, MWT_LEFTMULTIPLY));
+    world("twice before it");
+    CALL(ModifyWorldTransform(dc, &twice, MWT_RIGHTMULTIPLY));
+    world("twice after it");
+    points("all of it");
+    transforms();
+    CALL(ModifyWorldTransform(NULL, &twice, MWT_LEFTMULTIPLY));
+    world("as it was");
+    CALL(ModifyWorldTransform(dc, NULL, MWT_IDENTITY));
+    world("the identity");
+
+    SetGraphicsMode(dc, GM_COMPATIBLE);
+    SetMapMode(dc, MM_TEXT);
+    SetWindowOrgEx(dc, 0, 0, NULL);
+    SetViewportOrgEx(dc, 0, 0, NULL);
+    xform("CombineTransform", CombineTransform(&x, &turn, &twice), &x);
+    xform("the other way round", CombineTransform(&x, &twice, &turn), &x);
+    x = turn;
+    xform("into its own operand", CombineTransform(&x, &x, &twice), &x);
+    xform("singular", CombineTransform(&x, &flat, &twice), &x);
+
+}
+
 int main(void) {
     start();
+    mapping();
     getters();
     queries();
     bounds();

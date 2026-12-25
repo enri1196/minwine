@@ -51,6 +51,17 @@ impl<H: Host> Runtime<H> {
             .collect())
     }
 
+    pub(crate) fn write_points(&self, at: u64, pts: &[(i32, i32)]) -> std::result::Result<(), u32> {
+        if pts.is_empty() {
+            return Ok(());
+        }
+        let mut b = vec![0u8; Point::SIZE * pts.len()];
+        for (c, &(x, y)) in b.as_chunks_mut::<{ Point::SIZE }>().0.iter_mut().zip(pts) {
+            Point { x, y }.write_to(c);
+        }
+        self.mem.write(at, &b).map_err(|_| BAD_POINTER)
+    }
+
     pub(crate) fn write_dc_point(&self, at: u64, p: (i32, i32)) -> std::result::Result<(), u32> {
         if at == 0 {
             return Ok(());
@@ -195,13 +206,7 @@ impl<H: Host> Runtime<H> {
             sel::DP_TO_LP => {
                 let pts = self.read_points(a[2], a[3])?;
                 let out = lock(&self.gdi).dp_to_lp(hdc, &pts)?;
-                let mut b = vec![0u8; Point::SIZE * out.len()];
-                for (c, &(x, y)) in b.as_chunks_mut::<{ Point::SIZE }>().0.iter_mut().zip(&out) {
-                    Point { x, y }.write_to(c);
-                }
-                if !b.is_empty() {
-                    self.mem.write(a[2], &b).map_err(|_| BAD_POINTER)?;
-                }
+                self.write_points(a[2], &out)?;
                 Ok(1)
             }
             sel::WORLD => {

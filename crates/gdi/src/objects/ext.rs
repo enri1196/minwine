@@ -285,6 +285,44 @@ impl Gdi {
         Ok(colorref_rgb(shown & 0xFF_FFFF))
     }
 
+    // ------------------------------------------------------------ mapping
+
+    /// LPtoDP: each logical point on the device.
+    pub fn lp_to_dp(&self, hdc: Handle, pts: &[(i32, i32)]) -> Result<Vec<(i32, i32)>, Failed> {
+        let dc = self.dc(hdc).ok_or(err::INVALID_HANDLE)?;
+        Ok(pts.iter().map(|&(x, y)| dc.map.to_device(x, y)).collect())
+    }
+
+    /// ModifyWorldTransform (Learn): MWT_IDENTITY (1), `m` before the DC's
+    /// transform (MWT_LEFTMULTIPLY, 2) or after it (MWT_RIGHTMULTIPLY, 3).
+    /// As with [`Gdi::set_world`], only in GM_ADVANCED and only an
+    /// invertible transform.
+    pub fn modify_world(&mut self, hdc: Handle, mode: u32, m: Option<Matrix>) -> Result<(), Failed> {
+        let old = self.dc(hdc).ok_or(err::INVALID_HANDLE)?.map.world;
+        let new = match (mode, m) {
+            (1, _) => Matrix::IDENTITY,
+            (2, Some(m)) => m.then(&old),
+            (3, Some(m)) => old.then(&m),
+            _ => return Err(err::INVALID_PARAMETER),
+        };
+        self.set_world(hdc, new)
+    }
+
+    /// GetWorldTransform and GetTransform: the transform between two of the
+    /// DC's spaces. The selectors of the last three are not documented:
+    /// they are as Wine 11.23 answers, and what Windows does with them is
+    /// not observed.
+    pub fn get_transform(&self, hdc: Handle, which: u64) -> Result<Matrix, Failed> {
+        let map = &self.dc(hdc).ok_or(err::INVALID_HANDLE)?.map;
+        match which {
+            sel::WORLD_TO_PAGE => Ok(map.world),
+            sel::PAGE_TO_DEVICE => Ok(map.page()),
+            sel::WORLD_TO_DEVICE => Ok(map.matrix()),
+            sel::DEVICE_TO_WORLD => map.matrix().invert().ok_or(err::INVALID_PARAMETER),
+            _ => Err(err::INVALID_PARAMETER),
+        }
+    }
+
     // ------------------------------------------------------------ values
 
     /// One of the DC's further values (`gdi_ext::VALUE_*`): get it, or set
@@ -316,6 +354,13 @@ impl Gdi {
             }
         }
         Ok(old)
+    }
+
+    /// SetTextCharacterExtra's value and SetTextJustification's two, in
+    /// logical units.
+    pub fn text_spacing(&self, hdc: Handle) -> Result<(i32, (i32, i32)), Failed> {
+        let more = &self.dc(hdc).ok_or(err::INVALID_HANDLE)?.more;
+        Ok((more.char_extra, more.justify))
     }
 
     /// SetTextJustification: `extra` logical units over `breaks` break

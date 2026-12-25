@@ -1,6 +1,6 @@
 //! More font functions (P10, D1310): fonts a process adds and removes, what
-//! a font's file holds, the DC's font, and the ANSI forms of the text
-//! functions. The ANSI forms convert with the process's ANSI code page.
+//! a font's file holds, the DC's font, widths, kerning and text spacing, and
+//! the ANSI forms of the text functions. The ANSI forms convert with the process's ANSI code page.
 
 use crate::call;
 use crate::dc::{GDI_ERROR, state};
@@ -9,7 +9,7 @@ use crate::imports::{self as k, HeapBlock};
 use crate::ptr::{self, GuestPtr, GuestSlice};
 use crate::text::{self, widen};
 use guest_common::field;
-use nt_types::abi::{LogFontA, PolyText};
+use nt_types::abi::{KerningPair, LogFontA, PolyText};
 use nt_types::window::{self as op, gdi_dc as d, gdi_ext as x, gdi_ext::text as t};
 use nt_types::{Ptr, SPtr, narrow, wide, wide_s};
 
@@ -103,6 +103,11 @@ pub extern "system" fn CreateFontIndirectExW(font: Ptr) -> u64 {
     text::CreateFontIndirectW(font)
 }
 
+#[unsafe(no_mangle)]
+pub extern "system" fn CreateFontIndirectExA(font: Ptr) -> u64 {
+    text::CreateFontIndirectA(font)
+}
+
 // ------------------------------------------------------------ the DC's font
 
 /// `DWORD GetFontData(HDC, DWORD table, DWORD offset, PVOID, DWORD)`.
@@ -170,6 +175,217 @@ pub extern "system" fn GetTextCharset(hdc: SPtr) -> i32 {
 #[unsafe(no_mangle)]
 pub extern "system" fn SetMapperFlags(hdc: SPtr, flags: u32) -> u32 {
     crate::ext::value(hdc, x::VALUE_MAPPER, Some(flags)).unwrap_or(GDI_ERROR)
+}
+
+// ------------------------------------------------------------ widths
+
+/// The widths of `kind` for `count` numbers from `first` on, or for those
+/// at `codes`.
+fn widths(hdc: SPtr, first: u32, count: u32, codes: u64, out: Ptr, kind: u64) -> u32 {
+    call(op::GDI_TEXT, &[t::CHAR_WIDTHS, wide_s(hdc), u64::from(first), u64::from(count), codes, wide(out), kind])
+        as u32
+}
+
+/// For the characters from `first` to `last`, UTF-16 units.
+fn widths_w(hdc: SPtr, first: u32, last: u32, out: Ptr, kind: u64) -> u32 {
+    if first > last || last > 0xFFFF {
+        return fail(ERROR_INVALID_PARAMETER);
+    }
+    widths(hdc, first, last - first + 1, 0, out, kind)
+}
+
+/// For the characters from `first` to `last` of the ANSI code page. One past
+/// 255 would be of two bytes, and there is no such code page here.
+fn widths_a(hdc: SPtr, first: u32, last: u32, out: Ptr, kind: u64) -> u32 {
+    if first > last || last > 0xFF {
+        return fail(ERROR_INVALID_PARAMETER);
+    }
+    let mut units = [0u16; 256];
+    let to = ptr::addr_of(&mut units);
+    for b in first..=last {
+        let (mut b, mut written) = (b as u8, 0u32);
+        let at = to + 2 * u64::from(u32::from(b) - first);
+        k::RtlMultiByteToUnicodeN(at, 2, ptr::addr_of(&mut written), ptr::addr_of(&mut b), 1);
+    }
+    widths(hdc, 0, last - first + 1, to, out, kind)
+}
+
+/// For `count` glyphs: those at `glyphs`, or from `first` on without them.
+fn widths_i(hdc: SPtr, first: u32, count: u32, glyphs: Ptr, out: Ptr, kind: u64) -> u32 {
+    widths(hdc, first, count, wide(glyphs), out, kind | t::WIDTH_GLYPHS)
+}
+
+/// `BOOL GetCharWidth32W(HDC, UINT first, UINT last, LPINT)`.
+#[unsafe(no_mangle)]
+pub extern "system" fn GetCharWidth32W(hdc: SPtr, first: u32, last: u32, out: Ptr) -> u32 {
+    widths_w(hdc, first, last, out, 0)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn GetCharWidth32A(hdc: SPtr, first: u32, last: u32, out: Ptr) -> u32 {
+    widths_a(hdc, first, last, out, 0)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn GetCharWidthW(hdc: SPtr, first: u32, last: u32, out: Ptr) -> u32 {
+    widths_w(hdc, first, last, out, 0)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn GetCharWidthA(hdc: SPtr, first: u32, last: u32, out: Ptr) -> u32 {
+    widths_a(hdc, first, last, out, 0)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn GetCharWidthFloatW(hdc: SPtr, first: u32, last: u32, out: Ptr) -> u32 {
+    widths_w(hdc, first, last, out, t::WIDTH_FLOAT)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn GetCharWidthFloatA(hdc: SPtr, first: u32, last: u32, out: Ptr) -> u32 {
+    widths_a(hdc, first, last, out, t::WIDTH_FLOAT)
+}
+
+/// `BOOL GetCharWidthI(HDC, UINT first, UINT count, LPWORD, LPINT)`.
+#[unsafe(no_mangle)]
+pub extern "system" fn GetCharWidthI(hdc: SPtr, first: u32, count: u32, glyphs: Ptr, out: Ptr) -> u32 {
+    widths_i(hdc, first, count, glyphs, out, 0)
+}
+
+/// `BOOL GetCharABCWidthsW(HDC, UINT first, UINT last, LPABC)`.
+#[unsafe(no_mangle)]
+pub extern "system" fn GetCharABCWidthsW(hdc: SPtr, first: u32, last: u32, out: Ptr) -> u32 {
+    widths_w(hdc, first, last, out, t::WIDTH_ABC)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn GetCharABCWidthsA(hdc: SPtr, first: u32, last: u32, out: Ptr) -> u32 {
+    widths_a(hdc, first, last, out, t::WIDTH_ABC)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn GetCharABCWidthsI(hdc: SPtr, first: u32, count: u32, glyphs: Ptr, out: Ptr) -> u32 {
+    widths_i(hdc, first, count, glyphs, out, t::WIDTH_ABC)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn GetCharABCWidthsFloatW(hdc: SPtr, first: u32, last: u32, out: Ptr) -> u32 {
+    widths_w(hdc, first, last, out, t::WIDTH_ABC | t::WIDTH_FLOAT)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn GetCharABCWidthsFloatA(hdc: SPtr, first: u32, last: u32, out: Ptr) -> u32 {
+    widths_a(hdc, first, last, out, t::WIDTH_ABC | t::WIDTH_FLOAT)
+}
+
+/// `BOOL GetCharABCWidthsFloatI(HDC, UINT first, UINT count, LPWORD,
+/// LPABCFLOAT)`.
+#[unsafe(no_mangle)]
+pub extern "system" fn GetCharABCWidthsFloatI(hdc: SPtr, first: u32, count: u32, glyphs: Ptr, out: Ptr) -> u32 {
+    widths_i(hdc, first, count, glyphs, out, t::WIDTH_ABC | t::WIDTH_FLOAT)
+}
+
+/// `BOOL GetTextExtentExPointI(HDC, LPWORD, int count, int max, LPINT fit,
+/// LPINT dx, LPSIZE)`.
+#[unsafe(no_mangle)]
+pub extern "system" fn GetTextExtentExPointI(
+    hdc: SPtr,
+    glyphs: Ptr,
+    count: i32,
+    max: i32,
+    fit: Ptr,
+    dx: Ptr,
+    size: Ptr,
+) -> u32 {
+    if count < 0 || wide(size) == 0 {
+        return fail(ERROR_INVALID_PARAMETER);
+    }
+    let args = [wide_s(hdc), wide(glyphs), count as u64, crate::s(max), wide(fit), wide(dx), wide(size)];
+    call(op::GDI_TEXT, &[t::EXTENT_GLYPHS, args[0], args[1], args[2], args[3], args[4], args[5], args[6]]) as u32
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn GetTextExtentPointI(hdc: SPtr, glyphs: Ptr, count: i32, size: Ptr) -> u32 {
+    GetTextExtentExPointI(hdc, glyphs, count, 0, 0, 0, size)
+}
+
+// ------------------------------------------------------------ kerning
+
+/// `DWORD GetKerningPairsW(HDC, DWORD, LPKERNINGPAIR)`: how many there are
+/// without a buffer; a buffer for fewer than those is an error (Learn).
+#[unsafe(no_mangle)]
+pub extern "system" fn GetKerningPairsW(hdc: SPtr, count: u32, pairs: Ptr) -> u32 {
+    call(op::GDI_TEXT, &[t::KERNING, wide_s(hdc), u64::from(count), wide(pairs)]) as u32
+}
+
+/// The byte of the ANSI code page that is the UTF-16 unit `c`.
+fn byte_of(c: u16) -> Option<u8> {
+    let (mut c, mut b, mut written) = (c, [0u8; 4], 0u32);
+    k::RtlUnicodeToMultiByteN(ptr::addr_of(&mut b), 4, ptr::addr_of(&mut written), ptr::addr_of(&mut c), 2);
+    let (mut back, mut units) = (0u16, 0u32);
+    k::RtlMultiByteToUnicodeN(ptr::addr_of(&mut back), 2, ptr::addr_of(&mut units), ptr::addr_of(&mut b), written);
+    (written == 1 && units == 2 && back == c).then_some(b[0])
+}
+
+/// GetKerningPairsW's pairs of two characters of the ANSI code page, which
+/// are the numbers of these.
+#[unsafe(no_mangle)]
+pub extern "system" fn GetKerningPairsA(hdc: SPtr, count: u32, pairs: Ptr) -> u32 {
+    let all = GetKerningPairsW(hdc, 0, 0);
+    if all == 0 {
+        return 0;
+    }
+    let Some(w) = HeapBlock::new(size_of::<KerningPair>() as u64 * u64::from(all)) else {
+        return fail(ERROR_NOT_ENOUGH_MEMORY);
+    };
+    let all = GetKerningPairsW(hdc, all, narrow(w.addr())).min(all);
+    let from = GuestSlice::new(GuestPtr::<KerningPair>::new(w.addr()), all as usize);
+    let ansi = || {
+        from.iter().filter_map(|p| {
+            Some(KerningPair { first: byte_of(p.first)?.into(), second: byte_of(p.second)?.into(), ..p })
+        })
+    };
+    let n = ansi().count() as u32;
+    let to = GuestPtr::<KerningPair>::new(wide(pairs));
+    if to.is_null() {
+        return n;
+    }
+    if count < n {
+        return fail(ERROR_INVALID_PARAMETER);
+    }
+    for (i, p) in ansi().enumerate() {
+        to.add(i).write(p);
+    }
+    n
+}
+
+/// GetKerningPairs, the name without a letter: GetKerningPairsA.
+#[unsafe(no_mangle)]
+pub extern "system" fn GetKerningPairs(hdc: SPtr, count: u32, pairs: Ptr) -> u32 {
+    GetKerningPairsA(hdc, count, pairs)
+}
+
+// ------------------------------------------------------------ spacing
+
+/// What the functions for a DC's character spacing give without one (Learn).
+const NO_EXTRA: u32 = 0x8000_0000;
+
+/// `int SetTextCharacterExtra(HDC, int)`: the space before the call.
+#[unsafe(no_mangle)]
+pub extern "system" fn SetTextCharacterExtra(hdc: SPtr, extra: i32) -> i32 {
+    crate::ext::value(hdc, x::VALUE_CHAR_EXTRA, Some(extra as u32)).unwrap_or(NO_EXTRA) as i32
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn GetTextCharacterExtra(hdc: SPtr) -> i32 {
+    crate::ext::value(hdc, x::VALUE_CHAR_EXTRA, None).unwrap_or(NO_EXTRA) as i32
+}
+
+/// `BOOL SetTextJustification(HDC, int extra, int count)`.
+#[unsafe(no_mangle)]
+pub extern "system" fn SetTextJustification(hdc: SPtr, extra: i32, count: i32) -> u32 {
+    let args = [wide_s(hdc), x::VALUE_JUSTIFY, 1, crate::s(extra), crate::s(count)];
+    u32::from(crate::dc::dc_ok(x::VALUE, &args).is_some())
 }
 
 // ------------------------------------------------------------ ANSI forms

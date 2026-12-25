@@ -1,5 +1,5 @@
-//! gdi32's further functions (P10, D1310): regions and clipping, paths and
-//! curves, what a DC answers, palettes, bitmaps and pattern brushes. The
+//! gdi32's further functions (P10, D1310): mapping, regions and clipping,
+//! paths and curves, what a DC answers, palettes, bitmaps and pattern brushes. The
 //! host does the work behind GDI_DC's selectors of `gdi_ext`.
 
 use crate::dc::{CLR_INVALID, GDI_ERROR, dc, dc_ok, rect, state};
@@ -15,6 +15,45 @@ const ERROR_INVALID_PARAMETER: u32 = 87;
 fn fail(error: u32) -> u32 {
     ptr::set_last_error(error);
     0
+}
+
+// ------------------------------------------------------------ mapping
+
+/// `BOOL LPtoDP(HDC, LPPOINT, int)`: in place, as DPtoLP.
+#[unsafe(no_mangle)]
+pub extern "system" fn LPtoDP(hdc: SPtr, points: Ptr, count: i32) -> u32 {
+    if count < 0 {
+        return 0;
+    }
+    dc(x::LP_TO_DP, &[wide_s(hdc), wide(points), count as u64]) as u32
+}
+
+/// `BOOL ModifyWorldTransform(HDC, const XFORM *, DWORD mode)`.
+#[unsafe(no_mangle)]
+pub extern "system" fn ModifyWorldTransform(hdc: SPtr, xform: Ptr, mode: u32) -> u32 {
+    dc(x::MODIFY_WORLD, &[wide_s(hdc), u64::from(mode), wide(xform)]) as u32
+}
+
+/// `BOOL GetTransform(HDC, DWORD, LPXFORM)`: not documented; what the
+/// numbers mean is known from Wine only.
+#[unsafe(no_mangle)]
+pub extern "system" fn GetTransform(hdc: SPtr, which: u32, xform: Ptr) -> u32 {
+    dc(x::GET_TRANSFORM, &[wide_s(hdc), u64::from(which), wide(xform)]) as u32
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn GetWorldTransform(hdc: SPtr, xform: Ptr) -> u32 {
+    GetTransform(hdc, x::WORLD_TO_PAGE as u32, xform)
+}
+
+/// `BOOL CombineTransform(LPXFORM out, const XFORM *a, const XFORM *b)`: `a`
+/// then `b`; `out` may be one of them (Learn).
+#[unsafe(no_mangle)]
+pub extern "system" fn CombineTransform(out: Ptr, a: Ptr, b: Ptr) -> u32 {
+    if wide(out) == 0 || wide(a) == 0 || wide(b) == 0 {
+        return fail(ERROR_INVALID_PARAMETER);
+    }
+    dc(x::COMBINE_XFORM, &[wide(out), wide(a), wide(b)]) as u32
 }
 
 // ------------------------------------------------------------ regions

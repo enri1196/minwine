@@ -3,7 +3,8 @@
 
 use crate::{Added, Engine, Font};
 use cosmic_text::fontdb;
-use cosmic_text::skrifa::{self, MetadataProvider, raw::TableProvider};
+use cosmic_text::skrifa::{self, MetadataProvider, raw::TableProvider, raw::tables::kern::SubtableKind};
+use std::collections::HashMap;
 
 /// GetFontData's `ttcf`: the whole of a TrueType Collection's file.
 const TTCF: u32 = u32::from_le_bytes(*b"ttcf");
@@ -35,6 +36,19 @@ pub struct Ranges {
     pub characters: u32,
     /// Every glyph index fits a byte.
     pub bytes: bool,
+}
+
+/// The most kerning pairs a face gives: several characters may share a
+/// glyph.
+const MAX_PAIRS: usize = 1 << 20;
+
+/// Two characters and how much closer (negative) or further apart they are
+/// drawn, in pixels.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct KernPair {
+    pub first: u16,
+    pub second: u16,
+    pub amount: f64,
 }
 
 impl Engine {
@@ -160,6 +174,44 @@ impl Engine {
         })
     }
 
+    /// GetKerningPairs: the pairs of the face's `kern` table, for every
+    /// character of the Basic Multilingual Plane that has a pair's glyph, in
+    /// the table's order; empty for a face without one. Kerning that a face
+    /// has only in OpenType's `GPOS` is not among them, as GDI does not read
+    /// it (inferred: Learn speaks of the font's kerning pairs).
+    pub fn kerning(&mut self, f: &Font) -> Vec<KernPair> {
+        let size = f64::from(f.size);
+        let pairs = self.with_face(f, |face, _| {
+            let kern = face.kern().ok()?;
+            let scale = size / f64::from(face.head().ok()?.units_per_em().max(1));
+            let mut chars: HashMap<u32, Vec<u16>> = HashMap::new();
+            for (c, g) in face.charmap().mappings() {
+                if let Ok(c) = u16::try_from(c) {
+                    chars.entry(g.to_u32()).or_default().push(c);
+                }
+            }
+            let of = |g: u16| chars.get(&u32::from(g)).map_or(&[][..], Vec::as_slice);
+            let mut out = Vec::new();
+            for t in kern.subtables().filter_map(Result::ok) {
+                if !t.is_horizontal() || t.is_cross_stream() || t.is_variable() {
+                    continue;
+                }
+                let Ok(SubtableKind::Format0(t)) = t.kind() else { continue };
+                for p in t.pairs() {
+                    let amount = f64::from(p.value()) * scale;
+                    for &first in of(p.left().to_u16()) {
+                        if out.len() >= MAX_PAIRS {
+                            return Some(out);
+                        }
+                        out.extend(of(p.right().to_u16()).iter().map(|&second| KernPair { first, second, amount }));
+                    }
+                }
+            }
+            Some(out)
+        });
+        pairs.unwrap_or_default()
+    }
+
     /// The face's FONTSIGNATURE: fsUsb[4], then fsCsb[2].
     pub fn signature(&mut self, f: &Font) -> Option<[u32; 6]> {
         self.system().db().with_face_data(f.id, |data, index| crate::tables(data, index).map(|t| t.signature))?
@@ -224,6 +276,22 @@ mod tests {
         assert!(!named(&mut e, "Minwine Test"));
         assert_eq!(e.add_file("c:\\a.ttf", 0, b"no font".to_vec(), false), 0);
         assert!(!e.remove_file("c:\\a.ttf", 0));
+    }
+
+    /// The pairs of a `kern` table, once for each character of a glyph.
+    #[test]
+    fn kerning_pairs() {
+        const KERN: &[u8] = include_bytes!("../../../tests/conformance/m11_b_p10_fonts/minwine-kern.ttf");
+        let mut e = Engine::default();
+        e.add_font(KERN.to_vec(), false);
+        e.add_font(TEST.to_vec(), false);
+        let f = font(&mut e, "Minwine Kern", 400);
+        let p = |first: char, second: char, amount| KernPair { first: first as u16, second: second as u16, amount };
+        let want =
+            [p(' ', 'A', -1.0), p('\u{a0}', 'A', -1.0), p('A', 'B', -2.0), p('A', '\u{416}', 3.0), p('B', 'A', 1.0)];
+        assert_eq!(e.kerning(&f), want);
+        let f = font(&mut e, "Minwine Test", 400);
+        assert!(e.kerning(&f).is_empty());
     }
 
     #[test]

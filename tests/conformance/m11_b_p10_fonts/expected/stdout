@@ -63,3 +63,82 @@ EnumFontFamiliesExA:
   Minwine Pair weight 700 type 4
 in Greek:
 CreateFontIndirectExW: Minwine Pair
+CreateFontIndirectExA: Minwine Pair
+16 pixels
+GetCharWidth32W: 1 11 10 11
+GetCharWidth32A: 1 11 10 11
+GetCharWidthW: 1 11 10 11
+GetCharWidthA: 1 11 10 11
+GetCharWidthI: 1 4 11 10
+GetCharWidthI of an array: 1 10 8 11
+GetCharABCWidthsW: 1 2/7/2 1/8/1 1/9/1
+GetCharABCWidthsA: 1 2/7/2 1/8/1 1/9/1
+GetCharABCWidthsI: 1 2/7/2 1/8/1
+GetCharABCWidthsI of an array: 1 1/8/1 1/6/1 2/7/2
+with character extra
+GetCharWidth32W: 1 11 10 11
+GetCharWidth32A: 1 11 10 11
+GetCharWidthW: 1 11 10 11
+GetCharWidthA: 1 11 10 11
+GetCharWidthI: 1 4 11 10
+GetCharWidthI of an array: 1 10 8 11
+GetCharABCWidthsW: 1 2/7/2 1/8/1 1/9/1
+GetCharABCWidthsA: 1 2/7/2 1/8/1 1/9/1
+GetCharABCWidthsI: 1 2/7/2 1/8/1
+GetCharABCWidthsI of an array: 1 1/8/1 1/6/1 2/7/2
+a unit of four pixels
+GetCharWidth32W: 1 11 10 11
+GetCharWidth32A: 1 11 10 11
+GetCharWidthW: 1 11 10 11
+GetCharWidthA: 1 11 10 11
+GetCharWidthI: 1 4 11 10
+GetCharWidthI of an array: 1 10 8 11
+GetCharABCWidthsW: 1 2/7/2 1/8/1 1/9/1
+GetCharABCWidthsA: 1 2/7/2 1/8/1 1/9/1
+GetCharABCWidthsI: 1 2/7/2 1/8/1
+GetCharABCWidthsI of an array: 1 1/8/1 1/6/1 2/7/2
+as many as asked for: 1
+  0020 0041 -1
+  0041 0042 -2
+  0041 0416 3
+  0042 0041 1
+GetKerningPairsA
+  0020 0041 -1
+  0041 0042 -2
+  0042 0041 1
+GetKerningPairs the same: 1
+GetKerningPairsW(dc, 0, NULL) = 0 (no error)
+no spacing: 26 by 18, ends 11 15, 2 within 20, ink at 2 17
+GetTextCharacterExtra(dc) = 0 (no error)
+SetTextCharacterExtra(dc, 3) = 0 (no error)
+SetTextCharacterExtra(dc, 2) = 3
+GetTextCharacterExtra(dc) = 2
+two more after each: 32 by 18, ends 13 19, 2 within 20, ink at 2 21
+SetTextCharacterExtra(dc, 0) = 2
+SetTextJustification(dc, 4, 1) = 1
+four more in the space: 30 by 18, ends 11 19, 2 within 20, ink at 2 21
+SetTextJustification(dc, 0, 0) = 1
+none again: 26 by 18, ends 11 15, 2 within 20, ink at 2 17
+no DC: 80000000 80000000
+SetTextJustification(NULL, 1, 1) = 0 (error 6)
+GetTextExtentPointI(dc, g, 3, &s) = 1
+26 by 18
+GetTextExtentExPointI(dc, g, 3, 15, &fit, dx, &s) = 1
+26 by 18, ends 11 15 26, 2 fit
+TextOutW(dc, 1, 2, L"AA", 2) = 1
+drawn 0:
+  3,16:6 3,6:2 10,6:2 10,16:3 14,16:6 14,6:2 21,6:2 21,16:3
+TextOutW(dc, 0, 0, L"", 0) = 1
+TextOutW(dc, 0, 0, L"A", 1) = 1
+FillPath(dc) = 1
+a filled A:
+   4 ..#######...............
+   5 ..#######...............
+   6 ..#######...............
+   7 ..#######...............
+   8 ..#######...............
+   9 ..#######...............
+  10 ..#######...............
+  11 ..#######...............
+  12 ..#######...............
+  13 ..#######...............

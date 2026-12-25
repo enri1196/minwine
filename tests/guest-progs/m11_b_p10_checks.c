@@ -372,8 +372,149 @@ static void fonts(void) {
     HeapFree(GetProcessHeap(), 0, p);
 }
 
+/// A mapping's functions where Learn's conditions are stricter than Wine's.
+static void mapping(void) {
+    const XFORM twice = {2, 0, 0, 2, 1, -1}, flat = {1, 1, 1, 1, 0, 0};
+    BOOL(WINAPI * get)(HDC, DWORD, XFORM *) = (void *)GetProcAddress(GetModuleHandleA("gdi32"), "GetTransform");
+    XFORM x = {9, 9, 9, 9, 9, 9};
+    POINT p = {1, 1};
+    // Learn: only in GM_ADVANCED, only the three modes, and nothing changes.
+    check("ModifyWorldTransform in GM_COMPATIBLE", !ModifyWorldTransform(dc, &twice, MWT_LEFTMULTIPLY));
+    SetGraphicsMode(dc, GM_ADVANCED);
+    FAILS(ModifyWorldTransform(dc, &twice, 4), 0, ERROR_INVALID_PARAMETER);
+    FAILS(ModifyWorldTransform(dc, &twice, 0), 0, ERROR_INVALID_PARAMETER);
+    FAILS(ModifyWorldTransform(dc, NULL, MWT_RIGHTMULTIPLY), 0, ERROR_INVALID_PARAMETER);
+    check("a product that cannot be inverted (inferred)", !ModifyWorldTransform(dc, &flat, MWT_LEFTMULTIPLY));
+    check("the transform is as it was",
+          GetWorldTransform(dc, &x) && x.eM11 == 1 && !x.eM12 && !x.eM21 && x.eM22 == 1 && !x.eDx && !x.eDy);
+    SetGraphicsMode(dc, GM_COMPATIBLE);
+    // The errors: inferred.
+    FAILS(ModifyWorldTransform(NULL, &twice, MWT_IDENTITY), 0, ERROR_INVALID_HANDLE);
+    FAILS(GetWorldTransform(NULL, &x), 0, ERROR_INVALID_HANDLE);
+    FAILS(GetWorldTransform(dc, (XFORM *)16), 0, ERROR_NOACCESS);
+    FAILS(get(dc, 0x999, &x), 0, ERROR_INVALID_PARAMETER);
+    FAILS(LPtoDP(NULL, &p, 1), 0, ERROR_INVALID_HANDLE);
+    FAILS(LPtoDP(dc, (POINT *)16, 1), 0, ERROR_NOACCESS);
+    FAILS(CombineTransform(NULL, &twice, &twice), 0, ERROR_INVALID_PARAMETER);
+    FAILS(CombineTransform(&x, NULL, &twice), 0, ERROR_INVALID_PARAMETER);
+}
+
+static BOOL near_to(float a, float b) {
+    return a - b < 0.01f && b - a < 0.01f;
+}
+
+/// Points of the open path, their types in `t`.
+static int path_of(const WCHAR *text, UINT options, const RECT *r, const INT *dx, POINT *p, BYTE *t) {
+    clear();
+    BeginPath(dc);
+    BOOL ok = ExtTextOutW(dc, 1, 2, options, r, text, (UINT)lstrlenW(text), dx);
+    EndPath(dc);
+    return ok && !dark() ? GetPath(dc, p, t, 64) : -1;
+}
+
+/// Widths, kerning, spacing and text in paths (Minwine Test at 16 pixels: A is
+/// 11 wide with its ink from 2 to 9, B 10, the space 4, no glyph 8).
+static void text(void) {
+    int v[4], fit, dx[3];
+    float f[2] = {0};
+    ABCFLOAT abc[2] = {{0}};
+    KERNINGPAIR pairs[4];
+    WORD g[3] = {2, 1, 2}, past = 999;
+    SIZE s;
+    POINT p[64];
+    BYTE t[64];
+    AddFontResourceExA("minwine-test.ttf", FR_PRIVATE, 0);
+    AddFontResourceExA("minwine-kern.ttf", FR_PRIVATE, 0);
+    HGDIOBJ was = SelectObject(dc, font("Minwine Test", 400));
+    // Learn: a character the font lacks has the default character's width.
+    check("GetCharWidth32W of missing characters", GetCharWidth32W(dc, '@', 'A', v) && v[0] == 8 && v[1] == 11 &&
+                                                       GetCharWidth32W(dc, 0x416, 0x416, v) && v[0] == 8);
+    // Learn: "fractional widths"; 704 and 640 of 1024 units at 16 pixels.
+    check("GetCharWidthFloatW", GetCharWidthFloatW(dc, 'A', 'B', f) && near_to(f[0], 11) && near_to(f[1], 10));
+    check("GetCharWidthFloatA", GetCharWidthFloatA(dc, 'B', 'B', f) && near_to(f[0], 10));
+    check("GetCharABCWidthsFloatW",
+          GetCharABCWidthsFloatW(dc, 'A', 'B', abc) && near_to(abc[0].abcfA, 2) && near_to(abc[0].abcfB, 7) &&
+              near_to(abc[0].abcfC, 2) && near_to(abc[1].abcfA + abc[1].abcfB + abc[1].abcfC, 10));
+    check("GetCharABCWidthsFloatA", GetCharABCWidthsFloatA(dc, 'A', 'A', abc) && near_to(abc[0].abcfB, 7));
+    // In no header: GetCharABCWidthsI's arguments (inferred).
+    BOOL(WINAPI * float_i)(HDC, UINT, UINT, WORD *, ABCFLOAT *) =
+        (void *)GetProcAddress(GetModuleHandleA("gdi32"), "GetCharABCWidthsFloatI");
+    check("GetCharABCWidthsFloatI",
+          float_i(dc, 0, 2, g, abc) && near_to(abc[0].abcfB, 7) && near_to(abc[1].abcfB, 0) &&
+              float_i(dc, 2, 1, NULL, abc) && near_to(abc[0].abcfA, 2));
+    // The errors: inferred.
+    FAILS(GetCharWidth32W(NULL, 'A', 'A', v), 0, ERROR_INVALID_HANDLE);
+    FAILS(GetCharWidth32W(dc, 'B', 'A', v), 0, ERROR_INVALID_PARAMETER);
+    FAILS(GetCharWidth32W(dc, 'A', 0x10000, v), 0, ERROR_INVALID_PARAMETER);
+    FAILS(GetCharWidth32A(dc, 'A', 256, v), 0, ERROR_INVALID_PARAMETER);
+    FAILS(GetCharWidth32W(dc, 'A', 'A', (INT *)16), 0, ERROR_NOACCESS);
+    FAILS(GetCharABCWidthsI(dc, 0xFFFF, 2, NULL, (ABC *)v), 0, ERROR_INVALID_PARAMETER);
+    FAILS(GetTextExtentPointI(NULL, g, 3, &s), 0, ERROR_INVALID_HANDLE);
+    FAILS(GetTextExtentPointI(dc, g, -1, &s), 0, ERROR_INVALID_PARAMETER);
+    FAILS(GetTextExtentPointI(dc, g, 3, NULL), 0, ERROR_INVALID_PARAMETER);
+    check("a glyph past the last is nothing wide (inferred)", GetTextExtentPointI(dc, &past, 1, &s) && !s.cx);
+    FAILS(SetTextCharacterExtra(NULL, 1), (int)0x80000000, ERROR_INVALID_HANDLE);
+    FAILS(SetTextJustification(NULL, 1, 1), 0, ERROR_INVALID_HANDLE);
+    // The last character ends where the text does.
+    SetTextCharacterExtra(dc, 2);
+    check("character extra", GetTextExtentExPointW(dc, L"A A", 3, 31, &fit, dx, &s) && s.cx == 32 && dx[2] == 32 &&
+                                 dx[1] == 19 && fit == 2);
+    check("character extra after glyphs",
+          GetTextExtentExPointI(dc, g, 3, 31, &fit, dx, &s) && s.cx == 32 && dx[2] == 32 && fit == 2);
+    // lpDx says it all (inferred).
+    INT at10[2] = {10, 10};
+    check("lpDx leaves character extra out", path_of(L"AA", 0, NULL, at10, p, t) == 16 && p[8].x == p[0].x + 10 && p[2].x == 1 + 11);
+    SetTextCharacterExtra(dc, 0);
+    // 5 over two breaks: the first gets the odd one (inferred).
+    SetTextJustification(dc, 5, 2);
+    check("SetTextJustification's remainder",
+          GetTextExtentExPointW(dc, L" A ", 3, 0, NULL, dx, &s) && dx[0] == 7 && dx[1] == 18 && dx[2] == 24);
+    check("justified glyphs (inferred)", GetTextExtentPointI(dc, g, 3, &s) && s.cx == 26 + 3);
+    SetTextJustification(dc, 0, 0);
+    // Learn, TextOut: in OPAQUE mode each character's box is in the path too.
+    // Its place before the glyph, its corners' order: inferred.
+    check("a path of text with its box", path_of(L"A", 0, NULL, NULL, p, t) == 8 && p[0].x == 1 && p[0].y == 2 &&
+                                             p[2].x == 12 && p[2].y == 20 && p[4].x == 3 && p[4].y == 16 &&
+                                             t[3] == (PT_LINETO | PT_CLOSEFIGURE));
+    SetBkMode(dc, TRANSPARENT);
+    // A quadratic curve as the cubic one it is.
+    check("a path of a curve",
+          path_of(L"B", 0, NULL, NULL, p, t) == 7 && p[0].x == 2 && p[0].y == 16 && t[1] == PT_BEZIERTO &&
+              p[1].x == 2 && p[1].y == 9 && p[2].x == 3 && p[2].y == 6 && p[3].x == 6 && p[3].y == 6);
+    RECT r = {0, 0, 5, 5};
+    check("a path takes no rectangle and no clip (inferred)",
+          path_of(L"A", ETO_OPAQUE | ETO_CLIPPED, &r, NULL, p, t) == 4 && p[2].x == 10);
+    SetTextAlign(dc, TA_RIGHT | TA_BASELINE);
+    check("a path of aligned text", path_of(L"A", 0, NULL, NULL, p, t) == 4 && p[0].x == 1 - 11 + 2 && p[0].y == 2);
+    SetTextAlign(dc, TA_LEFT | TA_TOP);
+    SetMapMode(dc, MM_ANISOTROPIC);
+    SetWindowExtEx(dc, 1, 1, NULL);
+    SetViewportExtEx(dc, 4, 2, NULL);
+    check("a path in logical units", path_of(L"A", 0, NULL, NULL, p, t) == 4 && p[0].x == 1 + 2 && p[2].x == 1 + 9 &&
+                                         p[0].y == 2 + 14 && p[1].y == 2 + 4);
+    check("widths in logical units", GetCharWidth32W(dc, 'A', 'A', v) && v[0] == 11 &&
+                                         GetCharWidthFloatW(dc, 'A', 'A', f) && near_to(f[0], 11) &&
+                                         GetTextExtentPoint32W(dc, L"AA", 2, &s) && s.cx == 22 && s.cy == 18);
+    SetMapMode(dc, MM_TEXT);
+    SetBkMode(dc, OPAQUE);
+    DeleteObject(SelectObject(dc, font("Minwine Kern", 400)));
+    // Learn: a font with more pairs than the array holds is an error.
+    FAILS(GetKerningPairsW(dc, 3, pairs), 0, ERROR_INVALID_PARAMETER);
+    FAILS(GetKerningPairsA(dc, 2, pairs), 0, ERROR_INVALID_PARAMETER);
+    FAILS(GetKerningPairsW(NULL, 0, NULL), 0, ERROR_INVALID_HANDLE);
+    FAILS(GetKerningPairsW(dc, 9, (KERNINGPAIR *)16), 0, ERROR_NOACCESS);
+    // The space and U+00A0 are one glyph.
+    check("a pair for each character of a glyph (inferred)",
+          GetKerningPairsW(dc, 0, NULL) == 5 && GetKerningPairsA(dc, 0, NULL) == 4);
+    RemoveFontResourceExA("minwine-kern.ttf", FR_PRIVATE, 0);
+    RemoveFontResourceExA("minwine-test.ttf", FR_PRIVATE, 0);
+    DeleteObject(SelectObject(dc, was));
+}
+
 int main(void) {
     start();
+    mapping();
+    text();
     handles();
     regions();
     limits();

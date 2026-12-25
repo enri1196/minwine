@@ -506,6 +506,62 @@ fn a_path_collects_figures_and_is_used_up() {
     assert_eq!(g.end_path(dc), Err(err::CAN_NOT_COMPLETE));
 }
 
+/// LPtoDP, ModifyWorldTransform and GetTransform over one mapping.
+#[test]
+fn transforms_change_and_answer() {
+    let mut g = Gdi::new();
+    let dc = g.create_compatible_dc(0, 7).unwrap();
+    let screen = Display::plain(1024, 768, 60);
+    let twice = Matrix { m11: 2.0, m22: 2.0, dx: 1.0, dy: -1.0, ..Matrix::IDENTITY };
+    let turn = Matrix { m11: 0.0, m12: 1.0, m21: -1.0, m22: 0.0, dx: 5.0, dy: 7.0 };
+    assert_eq!(g.modify_world(dc, 2, Some(twice)), Err(0), "GM_COMPATIBLE");
+    g.dc_state(dc, dc::state::GRAPHICS_MODE, Some(2), screen).unwrap();
+    for bad in [(0, Some(twice)), (4, Some(twice)), (2, None), (3, None)] {
+        assert_eq!(g.modify_world(dc, bad.0, bad.1), Err(err::INVALID_PARAMETER));
+    }
+    assert_eq!(g.modify_world(dc, 2, Some(Matrix { m11: 0.0, ..Matrix::IDENTITY })), Err(0), "singular");
+    let world = |g: &Gdi| g.get_transform(dc, sel::WORLD_TO_PAGE).unwrap();
+    assert_eq!(world(&g), Matrix::IDENTITY);
+    g.modify_world(dc, 2, Some(turn)).unwrap();
+    g.modify_world(dc, 2, Some(twice)).unwrap();
+    assert_eq!(world(&g), twice.then(&turn), "before it");
+    g.modify_world(dc, 1, None).unwrap();
+    g.modify_world(dc, 3, Some(turn)).unwrap();
+    g.modify_world(dc, 3, Some(twice)).unwrap();
+    assert_eq!(world(&g), turn.then(&twice), "after it");
+
+    g.dc_point(dc, dc::point::VIEWPORT_ORG, 10, 20).unwrap();
+    let get = |which| g.get_transform(dc, which);
+    assert_eq!(get(sel::PAGE_TO_DEVICE), Ok(Matrix { dx: 10.0, dy: 20.0, ..Matrix::IDENTITY }));
+    assert_eq!(get(sel::WORLD_TO_DEVICE).unwrap(), world(&g).then(&get(sel::PAGE_TO_DEVICE).unwrap()));
+    let back = get(sel::DEVICE_TO_WORLD).unwrap();
+    // (1, 0) turns to (5, 8), doubles to (11, 15) and moves to (21, 35).
+    assert_eq!(g.lp_to_dp(dc, &[(1, 0), (0, 0)]), Ok(vec![(21, 35), (21, 33)]));
+    assert_eq!(back.apply(21.0, 35.0), (1.0, 0.0));
+    assert_eq!(get(0x999), Err(err::INVALID_PARAMETER));
+
+    assert_eq!(g.lp_to_dp(0x1234, &[]), Err(err::INVALID_HANDLE));
+    assert_eq!(g.modify_world(0x1234, 1, None), Err(err::INVALID_HANDLE));
+    assert_eq!(g.get_transform(0x1234, sel::WORLD_TO_PAGE), Err(err::INVALID_HANDLE));
+}
+
+/// SetTextCharacterExtra and SetTextJustification, which SaveDC keeps.
+#[test]
+fn text_spacing_is_a_dcs() {
+    let mut g = Gdi::new();
+    let dc = g.create_compatible_dc(0, 7).unwrap();
+    assert_eq!(g.dc_value(dc, sel::VALUE_CHAR_EXTRA, Some(-3i32 as u32)), Ok(0));
+    g.set_justification(dc, 70_000, 2).unwrap();
+    g.save_dc(dc).unwrap();
+    assert_eq!(g.dc_value(dc, sel::VALUE_CHAR_EXTRA, Some(5)), Ok(-3i32 as u32));
+    g.set_justification(dc, 0, 0).unwrap();
+    assert_eq!(g.text_spacing(dc), Ok((5, (0, 0))));
+    g.restore_dc(dc, -1).unwrap();
+    assert_eq!(g.text_spacing(dc), Ok((-3, (70_000, 2))));
+    assert_eq!(g.text_spacing(0x1234), Err(err::INVALID_HANDLE));
+    assert_eq!(g.set_justification(0x1234, 1, 1), Err(err::INVALID_HANDLE));
+}
+
 /// A shape's path starts at its right side and goes the arc direction.
 #[test]
 fn shapes_become_figures() {

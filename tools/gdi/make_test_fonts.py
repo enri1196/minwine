@@ -20,12 +20,16 @@ instructions.
   'f_i' ligature (GSUB liga), the acute placed on 'a' and 'e' by GPOS
   mark-to-base one pixel (64 units) above its own anchor, a kern of -64
   units between 'a' and 'e', and GDEF glyph classes. It has no Arabic.
+- minwine-kern.ttf, family "Minwine Kern", Regular (GetKerningPairs, D1310),
+  with a `kern` table over the space, 'A', 'B' and U+0416 CYRILLIC CAPITAL
+  LETTER ZHE, every amount a multiple of 64 units.
 
 Usage: python3 tools/gdi/make_test_fonts.py <out-dir> [<out-dir> ...]
 (the cases' copies: tests/conformance/gdi_glyph and gdi_glyph_selfcheck;
 fontTools 4.68.0 writes them byte for byte the same each run), and
 python3 tools/gdi/make_test_fonts.py --shape <out-dir> for
-minwine-shape.ttf alone (tests/conformance/t46_usp10).
+minwine-shape.ttf alone (tests/conformance/t46_usp10), and --kern for
+minwine-kern.ttf alone (tests/conformance/m11_b_p10_fonts).
 """
 
 import sys
@@ -33,6 +37,8 @@ from pathlib import Path
 
 from fontTools.fontBuilder import FontBuilder
 from fontTools.pens.ttGlyphPen import TTGlyphPen
+from fontTools.ttLib import newTable
+from fontTools.ttLib.tables._k_e_r_n import KernTable_format_0
 from fontTools.ttLib.ttCollection import TTCollection
 
 UPEM = 1024
@@ -240,13 +246,37 @@ def shape_font():
     )
 
 
+def kern_font():
+    font = build(
+        "Minwine Kern",
+        "Regular",
+        400,
+        [
+            (".notdef", notdef, 512),
+            ("space", lambda p: None, 256),
+            ("A", lambda p: rect(p, 128, 0, 576, 640), 704),
+            ("B", arch, 640),
+            ("zhe", frame, 704),
+        ],
+        {0x20: "space", 0xA0: "space", 0x41: "A", 0x42: "B", 0x416: "zhe"},
+        names("Minwine Kern", "Regular", "Minwine Kern Unique 1.000", "Minwine Kern Full"),
+    )
+    pairs = KernTable_format_0()
+    pairs.coverage = 1
+    pairs.kernTable = {("space", "A"): -64, ("A", "B"): -128, ("A", "zhe"): 192, ("B", "A"): 64}
+    font["kern"] = newTable("kern")
+    font["kern"].version = 0
+    font["kern"].kernTables = [pairs]
+    return font
+
+
 def main(dirs):
-    if dirs[0] == "--shape":
-        font = shape_font()
+    if dirs[0] in ("--shape", "--kern"):
+        font = shape_font() if dirs[0] == "--shape" else kern_font()
         for d in dirs[1:]:
             out = Path(d)
             out.mkdir(parents=True, exist_ok=True)
-            font.save(out / "minwine-shape.ttf")
+            font.save(out / f"minwine-{dirs[0][2:]}.ttf")
         return
     test = build(
         "Minwine Test",

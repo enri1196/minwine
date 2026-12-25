@@ -12,12 +12,12 @@ pub const MODIFY_WORLD: u64 = 52;
 /// and GetTransform.
 pub const GET_TRANSFORM: u64 = 53;
 /// GetTransform's `which` values (named by what they answer; not
-/// documented).
+/// documented, and known from Wine only).
 pub const WORLD_TO_PAGE: u64 = 0x203;
 pub const PAGE_TO_DEVICE: u64 = 0x304;
 pub const WORLD_TO_DEVICE: u64 = 0x204;
 pub const DEVICE_TO_WORLD: u64 = 0x402;
-/// `[out*, a*, b*]`: CombineTransform: `a` then `b`.
+/// `[out*, a*, b*]`: CombineTransform: `a` then `b`. A DC is not part of it.
 pub const COMBINE_XFORM: u64 = 54;
 
 /// `[points*, counts*, polygons, mode]`: CreatePolyPolygonRgn.
@@ -59,8 +59,8 @@ pub const VALUE_MITER: u64 = 1;
 pub const VALUE_CHAR_EXTRA: u64 = 2;
 /// SetMapperFlags.
 pub const VALUE_MAPPER: u64 = 3;
-/// SetTextJustification: the extra space in the low half, the breaks in
-/// the high half.
+/// SetTextJustification, which is only set: the extra space is the value,
+/// and the breaks are one more slot after it. The value is 1.
 pub const VALUE_JUSTIFY: u64 = 4;
 
 /// `[hdc, op, a]`: a DC's path ([`path`]).

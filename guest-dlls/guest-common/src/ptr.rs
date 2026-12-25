@@ -1212,8 +1212,9 @@ pod!(
     nt_types::abi::NewTextMetricExW,
 );
 
-// gdi32's PolyTextOut (P10, D1310).
+// gdi32's PolyTextOut and GetKerningPairsA (P10, D1310).
 pod!(nt_types::abi::PolyText);
+pod!(nt_types::abi::KerningPair);
 
 // XAudio2's and X3DAudio's packed structures, ported to i686 (D1185).
 #[cfg(target_pointer_width = "32")]

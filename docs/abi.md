@@ -7468,13 +7468,14 @@ No new NT call. `GDI_DC` (109) and `GDI_TEXT` (101) have more selectors
 (`nt_types::window::gdi_ext`). A coordinate, count or flag is the low half of
 its slot; FLOATs travel as their bits; `XFORM`, `RGNDATA`, `PALETTEENTRY`,
 `POINT` and `COLORADJUSTMENT` in guest memory are Windows' own layouts. "OK"
-marks a value that has `gdi_dc::OK` (bit 32) set on success. Selectors 51 to
-54 of `GDI_DC` and 10, 11 and 20 of `GDI_TEXT` are reserved for transforms,
-character widths, kerning and glyph extents, and answer
-`ERROR_INVALID_PARAMETER`.
+marks a value that has `gdi_dc::OK` (bit 32) set on success.
 
 | `GDI_DC` | arguments |
 |---|---|
+| 51 LP_TO_DP | `[hdc, points*, count]`, in place |
+| 52 MODIFY_WORLD | `[hdc, mode, xform*]` |
+| 53 GET_TRANSFORM | `[hdc, which, xform*]`: `which` is 0x203 world to page, 0x304 page to device, 0x204 world to device, 0x402 device to world |
+| 54 COMBINE_XFORM | `[out*, a*, b*]`: `a`, then `b` |
 | 55 POLY_RGN | `[points*, counts*, polygons, mode]`: the region |
 | 56 SET_RECT_RGN | `[hrgn, l, t, r, b]` |
 | 57 OFFSET_RGN | `[hrgn, x, y]`: the region's type |
@@ -7488,7 +7489,7 @@ character widths, kerning and glyph extents, and answer
 | 65 NEAREST_COLOR | `[hdc, color]`: OK, the colour |
 | 66 BOUNDS | `[hdc, set, rect*, flags]`: the flags |
 | 67 COLOR_ADJUST | `[hdc, adjustment*, set]` |
-| 68 VALUE | `[hdc, which, set, value]`: OK, the value before; `which` is 0 the arc direction, 1 the miter limit, 2 the character extra, 3 the mapper flags |
+| 68 VALUE | `[hdc, which, set, value]`: OK, the value before; `which` is 0 the arc direction, 1 the miter limit, 2 the character extra, 3 the mapper flags; 4 the justification, only set, whose number of breaks is one more argument |
 | 69 PATH | `[hdc, op, mode]`: `op` is 0 begin, 1 end, 2 abort, 3 close the figure, 4 flatten, 5 widen, 6 stroke, 7 fill, 8 both, 9 to a region, 10 to the clip |
 | 70 GET_PATH | `[hdc, points*, types*, count]`: OK, the points |
 | 71 BEZIER | `[hdc, points*, count, to]` |
@@ -7507,6 +7508,8 @@ character widths, kerning and glyph extents, and answer
 
 | `GDI_TEXT` | arguments |
 |---|---|
+| 10 CHAR_WIDTHS | `[hdc, first, count, codes*, out*, kind]`: `count` numbers from `first` on, or at `codes`; `kind` has the bits 1 glyph indices, 2 `ABC` or `ABCFLOAT`, 4 FLOATs |
+| 11 KERNING | `[hdc, count, pairs*]`: the number of pairs |
 | 12 FONT_DATA | `[hdc, table, offset, buffer*, size]`: OK, the bytes |
 | 13 UNICODE_RANGES | `[hdc, set*]`: the size of the GLYPHSET |
 | 14 FACE | `[hdc, buffer*, capacity]`: UTF-16 units with the NUL |
@@ -7515,3 +7518,4 @@ character widths, kerning and glyph extents, and answer
 | 17 REMOVE_MEMORY | `[handle]` |
 | 18 ADD_FILE | `[path*, units, flags, data*, size]`: the faces added |
 | 19 REMOVE_FILE | `[path*, units, flags]` |
+| 20 EXTENT_GLYPHS | `[hdc, glyphs*, count, max_extent, fit*, dx*, size*]` |

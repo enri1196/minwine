@@ -1,7 +1,8 @@
 //! The rest of gdi32's DC functions behind the window bridge (P10, D1310):
-//! regions and clipping, paths and curves, a DC's further values, palettes,
-//! bitmap bits and dimensions, DIB pattern brushes, parallelogram blits, and
-//! the fonts a process adds and what their files hold.
+//! transforms, regions and clipping, paths and curves, a DC's further values,
+//! palettes, bitmap bits and dimensions, DIB pattern brushes, parallelogram
+//! blits, the fonts a process adds and what their files hold, and the widths
+//! and kerning of a DC's font.
 //! The logic is the `gdi` crate's; this reads and writes the guest's
 //! structures.
 
@@ -11,7 +12,7 @@ use gdi::objects::err;
 use gdi::rect::Rect;
 use gdi::xform::Matrix;
 use guest_mem::{GuestMemoryExt, GuestPtr, Plain};
-use nt_types::abi::{self, ColorAdjustment, GlyphSetHead, Point, RgnDataHeader, XForm};
+use nt_types::abi::{self, Abc, AbcFloat, ColorAdjustment, GlyphSetHead, KerningPair, RgnDataHeader, XForm};
 use nt_types::window::{gdi_dc, gdi_ext as sel};
 
 type R = std::result::Result<u64, u32>;
@@ -79,6 +80,11 @@ impl<H: Host> Runtime<H> {
         Ok(Matrix::from_floats([x.m11, x.m12, x.m21, x.m22, x.dx, x.dy]))
     }
 
+    fn write_xform(&self, at: u64, m: &Matrix) -> Res<()> {
+        let [m11, m12, m21, m22, dx, dy] = [m.m11, m.m12, m.m21, m.m22, m.dx, m.dy].map(|v| v as f32);
+        self.mem.write_pod(GuestPtr::new(at), &XForm { m11, m12, m21, m22, dx, dy }).map_err(|_| err::NOACCESS)
+    }
+
     /// GetRegionData (Learn): without a buffer the size; a buffer too small
     /// is 0 with ERROR_INVALID_PARAMETER; else the data is written and the
     /// bytes used are the value.
@@ -122,11 +128,7 @@ impl<H: Host> Runtime<H> {
             if count < 0 || (count as usize) < pts.len() {
                 return Err(err::INVALID_PARAMETER);
             }
-            let mut b = vec![0u8; Point::SIZE * pts.len()];
-            for (c, &(x, y)) in b.as_chunks_mut::<{ Point::SIZE }>().0.iter_mut().zip(&pts) {
-                Point { x, y }.write_to(c);
-            }
-            self.ext_write(points, &b)?;
+            self.write_points(points, &pts)?;
             self.ext_write(types, &kinds)?;
         }
         Ok(OK | pts.len() as u64)
@@ -197,6 +199,26 @@ impl<H: Host> Runtime<H> {
         let h = a[1];
         let rect = |k: usize| Rect::new(i(a[k]), i(a[k + 1]), i(a[k + 2]), i(a[k + 3]));
         match a[0] {
+            sel::LP_TO_DP => {
+                let pts = self.read_points(a[2], a[3])?;
+                let out = lock(&self.gdi).lp_to_dp(h, &pts)?;
+                self.write_points(a[2], &out).map(|()| 1)
+            }
+            sel::MODIFY_WORLD => {
+                /// MWT_IDENTITY, which ignores the XFORM.
+                const IDENTITY: u32 = 1;
+                let mode = a[2] as u32;
+                let m = if mode == IDENTITY || a[3] == 0 { None } else { Some(self.ext_xform(a[3])?) };
+                lock(&self.gdi).modify_world(h, mode, m).map(|()| 1)
+            }
+            sel::GET_TRANSFORM => {
+                let m = lock(&self.gdi).get_transform(h, a[2])?;
+                self.write_xform(a[3], &m).map(|()| 1)
+            }
+            sel::COMBINE_XFORM => {
+                let (x, y) = (self.ext_xform(a[2])?, self.ext_xform(a[3])?);
+                self.write_xform(a[1], &x.then(&y)).map(|()| 1)
+            }
             sel::POLY_RGN => {
                 let polys = self.read_polygons(a[1], a[2], a[3], 0)?;
                 lock(&self.gdi).create_poly_rgn(&polys, i(a[4]))
@@ -232,6 +254,9 @@ impl<H: Host> Runtime<H> {
             sel::NEAREST_COLOR => lock(&self.gdi).nearest_color(h, a[2] as u32).map(|v| OK | u64::from(v)),
             sel::BOUNDS => self.bounds_op(h, a[2] != 0, a[3], a[4] as u32),
             sel::COLOR_ADJUST => self.color_adjust_op(h, a[2], a[3] != 0),
+            sel::VALUE if a[2] == sel::VALUE_JUSTIFY && a[3] != 0 => {
+                lock(&self.gdi).set_justification(h, i(a[4]), i(a[5])).map(|()| OK | 1)
+            }
             sel::VALUE => {
                 let set = (a[3] != 0).then_some(a[4] as u32);
                 lock(&self.gdi).dc_value(h, a[2], set).map(|v| OK | u64::from(v))
@@ -368,6 +393,78 @@ impl<H: Host> Runtime<H> {
         Ok(name.len() as u64)
     }
 
+    /// The character and ABC width functions: `[first, count, codes*, out*,
+    /// kind]`. A character the font lacks is as wide as the default
+    /// character (Learn, GetCharWidth32). The DC's spacing is not part of a
+    /// width, and the ABC widths of a face without outlines fail (Learn:
+    /// only TrueType fonts have them).
+    fn char_widths(&self, hdc: u64, [first, count, codes, out, kind]: [u64; 5]) -> R {
+        use sel::text as t;
+        let units = if codes != 0 {
+            self.read_units(codes, count)?
+        } else {
+            if first + count > 0x1_0000 {
+                return Err(err::INVALID_PARAMETER);
+            }
+            (first..first + count).map(|c| c as u16).collect()
+        };
+        let f = self.device_font(hdc)?;
+        let mut e = lock(&self.fonts);
+        let glyphs = if kind & t::WIDTH_GLYPHS != 0 {
+            units
+        } else {
+            e.glyph_indices(&f.font, &units, false).ok_or(err::NOT_SUPPORTED)?
+        };
+        let m = e.metrics(&f.font, &glyphs).ok_or(err::NOT_SUPPORTED)?;
+        let float = |v: f32| f.logical(f64::from(v)) as f32;
+        let b: Vec<u8> = match (kind & t::WIDTH_ABC != 0, kind & t::WIDTH_FLOAT != 0) {
+            (false, false) => m.iter().flat_map(|m| f.units(m.advance).to_le_bytes()).collect(),
+            (false, true) => m.iter().flat_map(|m| float(m.exact).to_le_bytes()).collect(),
+            (true, float_abc) => {
+                let boxes = e.black_boxes(&f.font, &glyphs).ok_or(err::NOT_SUPPORTED)?;
+                let mut b = Vec::new();
+                for (m, (left, width)) in m.iter().zip(boxes) {
+                    if float_abc {
+                        let (l, r) = m.ink.unwrap_or((0.0, 0.0));
+                        let abc = AbcFloat { a: float(l), b: float(r - l), c: float(m.exact - r) };
+                        let mut one = [0u8; AbcFloat::SIZE];
+                        abc.write_to(&mut one);
+                        b.extend(one);
+                    } else {
+                        let (a, width) = (f.units(left), f.units(width).max(1));
+                        let abc = Abc { a, b: width as u32, c: f.units(m.advance) - a - width };
+                        let mut one = [0u8; Abc::SIZE];
+                        abc.write_to(&mut one);
+                        b.extend(one);
+                    }
+                }
+                b
+            }
+        };
+        drop(e);
+        self.ext_write(out, &b)?;
+        Ok(1)
+    }
+
+    /// GetKerningPairsW: without a buffer how many pairs there are; a buffer
+    /// for fewer is an error (Learn).
+    fn kerning_pairs(&self, hdc: u64, count: u32, at: u64) -> R {
+        let f = self.device_font(hdc)?;
+        let pairs = lock(&self.fonts).kerning(&f.font);
+        if at != 0 {
+            if (count as usize) < pairs.len() {
+                return Err(err::INVALID_PARAMETER);
+            }
+            let mut b = vec![0u8; KerningPair::SIZE * pairs.len()];
+            for (c, p) in b.as_chunks_mut::<{ KerningPair::SIZE }>().0.iter_mut().zip(&pairs) {
+                let amount = gdi::xform::round(f.logical(p.amount));
+                KerningPair { first: p.first, second: p.second, amount }.write_to(c);
+            }
+            self.ext_write(at, &b)?;
+        }
+        Ok(pairs.len() as u64)
+    }
+
     fn font_file(&self, at: u64, size: u64) -> Res<Option<Vec<u8>>> {
         if size == 0 || size > MAX_FONT_FILE {
             return Ok(None);
@@ -380,6 +477,14 @@ impl<H: Host> Runtime<H> {
         use sel::text as t;
         let hdc = a[1];
         match a[0] {
+            t::CHAR_WIDTHS => self.char_widths(hdc, [a[2], a[3], a[4], a[5], a[6]]),
+            t::KERNING => self.kerning_pairs(hdc, a[2] as u32, a[3]),
+            t::EXTENT_GLYPHS => {
+                let glyphs = self.read_units(a[2], a[3])?;
+                let f = self.device_font(hdc)?;
+                let l = lock(&self.fonts).glyph_layout(&f.font, &glyphs).ok_or(err::NOT_SUPPORTED)?;
+                self.write_extents(&f, &l, [a[4], a[5], a[6], a[7]])
+            }
             t::FONT_DATA => self.font_data(hdc, a[2] as u32, a[3] as u32, a[4], a[5] as u32),
             t::UNICODE_RANGES => self.unicode_ranges(hdc, a[2]),
             t::FACE => self.text_face(hdc, a[2], i(a[3])),

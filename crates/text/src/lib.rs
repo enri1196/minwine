@@ -18,8 +18,12 @@
 mod files;
 mod glyph;
 pub mod shape;
+pub use files::KernPair;
 pub use files::Ranges;
-pub use glyph::{GGO_GLYPH_INDEX, GGO_UNHINTED, Glyph, GlyphFormat, GlyphMetrics, GlyphRequest, Mat2, OTM_SIZE};
+pub use glyph::{
+    Curve, Figure, GGO_GLYPH_INDEX, GGO_UNHINTED, Glyph, GlyphFormat, GlyphMetrics, GlyphRequest, Mat2, OTM_SIZE,
+    Outline,
+};
 
 use cosmic_text::skrifa::raw::TableProvider;
 use cosmic_text::{
@@ -211,6 +215,37 @@ impl TextMetrics {
     }
 }
 
+/// What a DC adds to its text (P10, D1310), in pixels.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Spacing {
+    /// SetTextCharacterExtra: after every character.
+    pub extra: i32,
+    /// SetTextJustification: so much more in all, over so many break
+    /// characters (none for a count that is not positive).
+    pub justify: (i32, i32),
+}
+
+impl Spacing {
+    /// What the break character `n` of a string gets: an equal part, and
+    /// one of the pixels left over while there are any (that the first ones
+    /// get them is inferred).
+    fn of_break(&self, n: i32) -> i32 {
+        let (all, breaks) = self.justify;
+        if breaks <= 0 { 0 } else { all.div_euclid(breaks) + i32::from(n < all.rem_euclid(breaks)) }
+    }
+
+    /// What follows `chars` characters, `n` of which are break characters;
+    /// `breaks` counts those so far.
+    fn after(&self, chars: usize, n: usize, breaks: &mut i32) -> i32 {
+        let mut add = self.extra.saturating_mul(chars as i32);
+        for _ in 0..n {
+            add = add.saturating_add(self.of_break(*breaks));
+            *breaks += 1;
+        }
+        add
+    }
+}
+
 /// A LOGFONT realized: the face chosen and its metrics at the size asked.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Font {
@@ -226,6 +261,9 @@ pub struct Font {
     underline: Option<(i32, i32)>,
     /// The strikeout's top above the baseline, and its thickness.
     strikeout: Option<(i32, i32)>,
+    /// What [`Engine::layout`], [`Engine::render`] and [`Engine::outline`]
+    /// add to the text; none in a font just realized.
+    pub spacing: Spacing,
 }
 
 /// One font EnumFontFamiliesW reports: the ENUMLOGFONTW and
@@ -352,9 +390,26 @@ pub struct Mask {
     pub alpha: Vec<u8>,
 }
 
+/// How far text goes from where it starts, the 27 bits of a device
+/// coordinate; and the most pixels a mask has, past which it stays as it is.
+pub const MAX_PEN: i32 = 1 << 27;
+const MAX_MASK: i64 = 1 << 28;
+
 impl Mask {
+    /// Grow to hold the rectangle too; what [`Mask::put`] puts outside is
+    /// dropped.
     fn union(&mut self, left: i32, top: i32, width: i32, height: i32) {
-        if width <= 0 || height <= 0 {
+        let far = |a: i32, b: i32, c: i32, d: i32| i64::from(a.max(b)) - i64::from(c.min(d));
+        let (w, h) = if self.width == 0 || self.height == 0 {
+            (i64::from(width), i64::from(height))
+        } else {
+            let ends = |a: i32, n: i32| a.saturating_add(n);
+            (
+                far(ends(self.left, self.width), ends(left, width), self.left, left),
+                far(ends(self.top, self.height), ends(top, height), self.top, top),
+            )
+        };
+        if width <= 0 || height <= 0 || w > i64::from(i32::MAX) || h > i64::from(i32::MAX) || w * h > MAX_MASK {
             return;
         }
         if self.width == 0 || self.height == 0 {
@@ -472,6 +527,7 @@ struct LayoutKey {
     size: u32,
     weight: u16,
     italic: bool,
+    spacing: Spacing,
     text: Vec<u16>,
 }
 
@@ -767,6 +823,7 @@ impl Engine {
             strikeout: lf.strikeout.then(|| {
                 t.strikeout.map_or((round(em / 3.0), thick(t.upem / 14.0)), |(p, th)| (round(p * s), thick(th)))
             }),
+            spacing: Spacing::default(),
         };
         if font.metrics.ave_char_width <= 0 {
             font.metrics.ave_char_width = self.layout(&font, &[u16::from(b'x')]).width.max(1);
@@ -981,11 +1038,19 @@ impl Engine {
         buffer.shape_until_scroll(fs, false);
         let mut extents = vec![0i32; text.len()];
         let mut pens = Vec::new();
-        let mut pen = 0;
+        let mut pen: i32 = 0;
+        let mut breaks = 0;
         for run in buffer.layout_runs() {
-            for g in run.glyphs {
+            for (i, g) in run.glyphs.iter().enumerate() {
                 pens.push(pen);
-                pen += round(g.w);
+                pen = pen.saturating_add(round(g.w)).min(MAX_PEN);
+                // The DC's spacing follows a cluster's last glyph.
+                if f.spacing != Spacing::default() && run.glyphs.get(i + 1).is_none_or(|n| n.start != g.start) {
+                    let cluster = s.get(g.start..g.end).unwrap_or_default();
+                    let n = cluster.chars().filter(|&c| u32::from(c) == u32::from(f.metrics.break_char)).count();
+                    let add = f.spacing.after(cluster.chars().count(), n, &mut breaks);
+                    pen = pen.saturating_add(add).clamp(-MAX_PEN, MAX_PEN);
+                }
                 let (a, b) = (unit_of[g.start.min(unit_of.len() - 1)], unit_of[g.end.min(unit_of.len() - 1)]);
                 for e in extents.iter_mut().take(b.max(a + 1).min(text.len())).skip(a) {
                     *e = pen;
@@ -1007,8 +1072,14 @@ impl Engine {
     /// The same text in the same font is shaped once while it stays among
     /// the [`LAYOUTS_KEPT`] latest.
     pub fn layout(&mut self, f: &Font, text: &[u16]) -> Layout {
-        let key =
-            LayoutKey { id: f.id, size: f.size.to_bits(), weight: f.weight, italic: f.italic, text: text.to_vec() };
+        let key = LayoutKey {
+            id: f.id,
+            size: f.size.to_bits(),
+            weight: f.weight,
+            italic: f.italic,
+            spacing: f.spacing,
+            text: text.to_vec(),
+        };
         if let Some(i) = self.layouts.iter().position(|(k, _)| *k == key) {
             let hit = self.layouts.remove(i).expect("found");
             let l = hit.1.clone();
@@ -1117,6 +1188,49 @@ mod tests {
         assert_eq!(shifted.alpha, [100, 100]);
         for bad in [0.0, -1.0, f64::NAN] {
             assert_eq!(m.stretch(bad).width, 0);
+        }
+    }
+
+    /// SetTextCharacterExtra's and SetTextJustification's space (D1310).
+    #[test]
+    fn spacing_follows_each_character() {
+        let test = include_bytes!("../../../tests/conformance/gdi_glyph/minwine-test.ttf");
+        let mut e = Engine::default();
+        e.add_font(test.to_vec(), false);
+        let mut f = e.realize(&lf(-16, "Minwine Test")).unwrap();
+        // A is 11 pixels, the space 4.
+        let text = w("A A A");
+        assert_eq!(e.layout(&f, &text).extents, [11, 15, 26, 30, 41]);
+        f.spacing.extra = 2;
+        assert_eq!(e.layout(&f, &text).extents, [13, 19, 32, 38, 51]);
+        // Five pixels over two breaks; the first gets the odd one.
+        f.spacing = Spacing { extra: 0, justify: (5, 2) };
+        let (l, m) = e.render(&f, &text);
+        assert_eq!(l.extents, [11, 18, 29, 35, 46]);
+        // The A's square begins two pixels in.
+        let row = &m.alpha[..m.width as usize];
+        let starts: Vec<usize> = (0..row.len())
+            .filter(|&i| row[i] != 0 && (i == 0 || row[i - 1] == 0))
+            .map(|i| i + m.left as usize)
+            .collect();
+        assert_eq!(starts, [2, 20, 37]);
+        f.spacing.justify = (-3, 2);
+        assert_eq!(e.layout(&f, &text).width, 38);
+        // GetTextExtentExPointI's glyphs: A, the space, A.
+        f.spacing = Spacing { extra: 1, justify: (5, 1) };
+        assert_eq!(e.glyph_layout(&f, &[2, 1, 2]).unwrap(), Layout { extents: vec![12, 22, 34], width: 34 });
+        assert_eq!(e.glyph_layout(&f, &[]).unwrap().width, 0);
+        f.spacing.extra = 0;
+        for none in [(7, 0), (7, -1)] {
+            f.spacing.justify = none;
+            assert_eq!(e.layout(&f, &text).width, 41);
+        }
+        // No spacing makes a mask that cannot be held.
+        for extra in [i32::MAX, i32::MIN] {
+            f.spacing = Spacing { extra, justify: (extra, 1) };
+            let (l, m) = e.render(&f, &text);
+            assert_eq!(l.width.abs(), MAX_PEN);
+            assert!(m.width > 0 && i64::from(m.width) * i64::from(m.height) <= MAX_MASK);
         }
     }
 
