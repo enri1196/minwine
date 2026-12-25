@@ -31,8 +31,9 @@ CA, its timestamp (through the cross-signed Certum Trusted Network CA 2
 in the timestamp's message); Entrust.net Certification Authority (2048),
 the RFC 3161 timestamps of NVIDIA's Streamline DLLs shipped with God of
 War Ragnarok (Entrust Timestamping CA - TS1). Its row lists only the CTL
-usages that its `CERT_DISALLOWED_ENHKEY_USAGE` (1.3.6.1.4.1.311.10.11.127)
-has not disallowed since 2025-04-16 (D1012); DigiCert Assured ID Root CA, what
+usages that its `CERT_NOT_BEFORE_ENHKEY_USAGE` (1.3.6.1.4.1.311.10.11.127)
+does not name; Windows takes the others for certificates issued before
+2025-04-16 (D1012, D1229); DigiCert Assured ID Root CA, what
 Valve and many others signed with until about 2021 (D1207; its bytes are
 those in the signature of Valve's `Steam.dll`, which have the SHA-256 the
 CTL gives); Thawte Timestamping CA, the
