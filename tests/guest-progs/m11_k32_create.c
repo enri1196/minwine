@@ -7,13 +7,16 @@
 // sets an event, "chain" starts a "last" child, which holds a mutex, and
 // waits. Self-checking (D49, oracle = no): Wine refuses or ignores some
 // attributes Windows takes. The error numbers are those of Windows Server
-// 2025 in run 51620172278 (D1157); "observe" lines hold what neither it nor
+// 2025 in run 51620172278 (D1157), and in 32-bit code in run 51756426351
+// (D1260); "observe" lines hold what neither it nor
 // Microsoft says and never fail. No pids are printed.
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <windows.h>
 #include <tlhelp32.h>
+
+#define WOW64 (sizeof(void *) == 4)
 
 static int fails;
 static char exe[MAX_PATH];
@@ -157,6 +160,15 @@ static void attributes(void) {
     check("attr-past-count", REFUSED(UpdateProcThreadAttribute(l, 0, PROC_THREAD_ATTRIBUTE_PREFERRED_NODE, &node, 2, NULL,
                                                                NULL),
                                      ERROR_GEN_FAILURE));
+    // Full comes before the size (run 51756426351).
+    check("attr-past-count-bad-size",
+          REFUSED(UpdateProcThreadAttribute(l, 0, PROC_THREAD_ATTRIBUTE_PARENT_PROCESS, &self, sizeof self / 2, NULL, NULL),
+                  ERROR_GEN_FAILURE));
+    DWORD64 xstate = 0;
+    InitializeProcThreadAttributeList(l, 1, 0, &size);
+    check("attr-xstate", // PROC_THREAD_ATTRIBUTE_ENABLE_OPTIONAL_XSTATE_FEATURES
+          WOW64 ? REFUSED(UpdateProcThreadAttribute(l, 0, 0x3001B, &xstate, 8, NULL, NULL), ERROR_NOT_SUPPORTED)
+                : UpdateProcThreadAttribute(l, 0, 0x3001B, &xstate, 8, NULL, NULL));
     node = 4000;
     refused("attr-node-4000", PROC_THREAD_ATTRIBUTE_PREFERRED_NODE, &node, 2, ERROR_INVALID_PARAMETER);
     group.Group = 99;
@@ -190,7 +202,9 @@ static void parents(void) {
     finish(mid);
     HANDLE self = GetCurrentProcess();
     a.value = &self;
-    check("parent-self", finish(start("exit 9", &a, 1, FALSE)) == 9);
+    // A pseudo handle in 32-bit code is no handle here.
+    check("parent-self", WOW64 ? start("exit 9", &a, 1, FALSE) == NULL && GetLastError() == ERROR_INVALID_HANDLE
+                               : finish(start("exit 9", &a, 1, FALSE)) == 9);
     HANDLE none = NULL;
     a.value = &none;
     check("parent-null", start("exit 7", &a, 1, FALSE) == NULL && GetLastError() == ERROR_INVALID_HANDLE);
@@ -251,6 +265,15 @@ static void jobs(void) {
     check("io-rate-query", REFUSED(pQueryIoRateControlInformationJobObject(job, NULL, &blocks, &count),
                                    ERROR_BAD_LENGTH));
     check("io-rate-set", pSetIoRateControlInformationJobObject(job, zero));
+    // One that is on is taken too, and the job still has none to report.
+    struct {
+        LONG64 MaxIops, MaxBandwidth, ReservationIops;
+        PCWSTR VolumeName;
+        ULONG BaseIoSize, ControlFlags;
+    } control = {1000, 0, 0, NULL, 4096, 1};
+    check("io-rate-enable", pSetIoRateControlInformationJobObject(job, &control));
+    check("io-rate-query-enabled", REFUSED(pQueryIoRateControlInformationJobObject(job, NULL, &blocks, &count),
+                                           ERROR_BAD_LENGTH));
     CloseHandle(job);
     check("job-set-none", REFUSED(pCreateJobSet(0, NULL, 0), ERROR_NOT_SUPPORTED));
     pFreeMemoryJobObject(HeapAlloc(GetProcessHeap(), 0, 8));
@@ -266,8 +289,8 @@ static void mitigations(void) {
     // a 64-bit one; the rest is accepted (run 51620172278).
     DWORD aslr = 0xA, strict = 3, points = 1, fonts = 1, load = 5, flags = 0, dep[2] = {1, 1};
     check("policy-aslr", REFUSED(pSetProcessMitigationPolicy(1, &aslr, 4), ERROR_ACCESS_DENIED));
-    if (sizeof(void *) == 8)
-        check("policy-dep", REFUSED(pSetProcessMitigationPolicy(0, dep, sizeof dep), ERROR_NOT_SUPPORTED));
+    check("policy-dep", REFUSED(pSetProcessMitigationPolicy(0, dep, sizeof dep),
+                                WOW64 ? ERROR_ACCESS_DENIED : ERROR_NOT_SUPPORTED));
     check("policy-strict-handles", pSetProcessMitigationPolicy(3, &strict, 4));
     check("policy-extension-points", pSetProcessMitigationPolicy(6, &points, 4));
     check("policy-fonts", pSetProcessMitigationPolicy(9, &fonts, 4));

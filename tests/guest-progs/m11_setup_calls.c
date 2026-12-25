@@ -84,7 +84,7 @@ static void test_dep(HMODULE k) {
     DWORD flags = 9;
     BOOL permanent = 9;
     // Of a 64-bit process too, against Learn (native run 51620172278, D1157).
-    check("dep process", get(GetCurrentProcess(), &flags, &permanent) && flags == PROCESS_DEP_ENABLE && permanent == 1);
+    check("dep process", get(GetCurrentProcess(), &flags, &permanent) && (flags & PROCESS_DEP_ENABLE) && permanent == 1);
 #ifdef _M_IX86
     check("dep set", !set(PROCESS_DEP_ENABLE) && GetLastError() == ERROR_ACCESS_DENIED);
 #else

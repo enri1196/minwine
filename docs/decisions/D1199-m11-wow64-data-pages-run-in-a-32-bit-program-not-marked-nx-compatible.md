@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-24
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1260
 - **Superseded by:** —
 
 A 32-bit process whose exe lacks `IMAGE_DLLCHARACTERISTICS_NX_COMPAT` runs with data execution prevention off: code runs from every page it can read. A 32-bit exe with the flag, and every 64-bit process, keep it on.

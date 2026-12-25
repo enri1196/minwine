@@ -179,9 +179,9 @@ static SET: [AtomicU32; 17] = [const { AtomicU32::new(0) }; 17];
 /// strict handle checks; for the other policies inferred); DEP is
 /// `ERROR_NOT_SUPPORTED` in a 64-bit process, on or off; a reserved flag is
 /// `ERROR_INVALID_PARAMETER`; a NULL buffer faults. In a 32-bit process DEP is
-/// permanent as the exe has it (D1199): asking for what it is changes
-/// nothing, asking for the other is `ERROR_ACCESS_DENIED` (inferred). Sizes and unknown policies as in
-/// [`GetProcessMitigationPolicy`].
+/// permanent as the exe has it (D1199), and asking for either state is
+/// `ERROR_ACCESS_DENIED` (native run 51756426351, D1260). Sizes and unknown
+/// policies as in [`GetProcessMitigationPolicy`].
 #[unsafe(no_mangle)]
 pub extern "system" fn SetProcessMitigationPolicy(policy: u32, buffer: Ptr, length: Ptr) -> u32 {
     let buffer = nt_types::wide(buffer);
@@ -192,8 +192,7 @@ pub extern "system" fn SetProcessMitigationPolicy(policy: u32, buffer: Ptr, leng
     let flags = read_u32(buffer);
     match policy {
         DEP if cfg!(target_pointer_width = "64") => fail(err::NOT_SUPPORTED),
-        DEP if flags & !DEP_FLAGS == 0 && (flags & 1 != 0) != dep() => fail(err::ACCESS_DENIED),
-        DEP if flags & !DEP_FLAGS == 0 => TRUE,
+        DEP if flags & !DEP_FLAGS == 0 => fail(err::ACCESS_DENIED),
         DEP => fail(err::INVALID_PARAMETER),
         _ => match settable(policy) {
             Err(e) => fail(e),

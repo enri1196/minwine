@@ -3,7 +3,7 @@
 //! counters, the DEP policies, the registry quota, the console session,
 //! `WinExec` and the NUMA functions that are not kernelbase's.
 
-use guest_common::ptr::{GuestPtr, addr_of, write_u32, write_u64};
+use guest_common::ptr::{GuestPtr, addr_of, write_ptr, write_u32, write_u64};
 use nt_types::NtStatus;
 use nt_types::abi::{MemoryStatusEx, ProcessInformation, StartupInfoW};
 use nt_types::procinfo::{IoCounters, PROCESS_IO_COUNTERS, RegistryQuota, SYSTEM_REGISTRY_QUOTA_INFORMATION};
@@ -61,12 +61,15 @@ fn dep_policy(process: u64) -> Option<(u32, u32)> {
 /// fail there with `ERROR_NOT_SUPPORTED`, but it succeeds (native run
 /// 51620172278, `dep-get`, D1157). A 32-bit process has DEP on for good when
 /// its exe is marked compatible with it, else off for good (D1199); another
-/// process is answered as this one.
+/// process is answered as this one. The flags are the policy's two:
+/// `PROCESS_DEP_DISABLE_ATL_THUNK_EMULATION` is given with the first in a
+/// 32-bit process (native run 51756426351, `dep-get-gives 3 1`, D1260), and
+/// so in a 64-bit one (inferred: its policy holds the same flags, D861).
 #[unsafe(no_mangle)]
 pub extern "system" fn GetProcessDEPPolicy(process: SPtr, flags: Ptr, permanent: Ptr) -> u32 {
-    const PROCESS_DEP_ENABLE: u32 = 1;
+    const PROCESS_DEP_FLAGS: u32 = 3;
     let Some((on, fixed)) = dep_policy(nt_types::wide_s(process)) else { return 0 };
-    write_u32(nt_types::wide(flags), on & PROCESS_DEP_ENABLE);
+    write_u32(nt_types::wide(flags), on & PROCESS_DEP_FLAGS);
     write_u32(nt_types::wide(permanent), fixed & 0xFF);
     1
 }
@@ -93,11 +96,19 @@ pub extern "system" fn GetSystemDEPPolicy() -> u32 {
 /// `HRESULT GetProcessesInVirtualizationContext(PCWSTR packageFamilyName, UINT32
 /// *count, HANDLE **processes)`: the processes that share a package's
 /// virtualization. No minwine process belongs to a package:
-/// `HRESULT_FROM_WIN32(APPMODEL_ERROR_NO_PACKAGE)`, as the package functions
-/// answer (the error for this one is inferred).
+/// `S_OK` with no processes and no list for a package that is not there, and
+/// `RPC_X_NULL_REF_POINTER`, the outputs left alone, without a name (native
+/// run 51756426351, `virtualization*`, D1260). That a NULL output gives the
+/// same error is inferred.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetProcessesInVirtualizationContext(_family: Ptr, _count: Ptr, _processes: Ptr) -> u32 {
-    0x8007_3D54
+pub extern "system" fn GetProcessesInVirtualizationContext(family: Ptr, count: Ptr, processes: Ptr) -> u32 {
+    const RPC_X_NULL_REF_POINTER: u32 = 1780;
+    if family == 0 || count == 0 || processes == 0 {
+        return RPC_X_NULL_REF_POINTER;
+    }
+    write_u32(nt_types::wide(count), 0);
+    write_ptr(nt_types::wide(processes), 0);
+    0
 }
 
 /// `BOOL GetSystemRegistryQuota(PDWORD pdwQuotaAllowed, PDWORD

@@ -247,14 +247,14 @@ static void information(void) {
     char text[64];
     ULONG b[32];
     for (int c = 0; c <= 12; c++)
-        for (DWORD n = 4; n <= 40; n += 4) {
+        for (DWORD n = 1; n <= 40; n += n < 4 ? n : 4) { // 1, 2, 4, 8, 12 ...
             memset(b, 0, sizeof b);
             b[0] = 1; // the version of the classes that have one
             SetLastError(0);
             BOOL ok = GetProcessInformation_p(SELF, c, b, n);
             DWORD e = GetLastError();
             // The sizes a class refuses as any other are left out.
-            if (ok || n == 4 || n == 8)
+            if (ok || n == 4 || n == 8 || (n < 4 && e != ERROR_BAD_LENGTH))
                 printf("observe info-get-%d-size-%lu %d %lu\n", c, n, ok, e);
         }
     SHOW("info-get-null", GetProcessInformation_p(SELF, 0, NULL, 4));

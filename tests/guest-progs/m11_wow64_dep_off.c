@@ -100,7 +100,7 @@ void entry(void) {
     get_dep get = (get_dep)(void *)GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "GetProcessDEPPolicy");
     DWORD flags = 9;
     BOOL permanent = 9;
-    check("policy", get(GetCurrentProcess(), &flags, &permanent) && flags == DEP);
+    check("policy", get(GetCurrentProcess(), &flags, &permanent) && (flags & 1) == DEP);
     PROCESS_MITIGATION_DEP_POLICY m = {0};
     typedef BOOL(WINAPI * get_policy)(HANDLE, int, void *, SIZE_T);
     get_policy policy =

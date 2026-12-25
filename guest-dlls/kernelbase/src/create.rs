@@ -253,7 +253,13 @@ fn attributes(list: GuestPtr<AttributeList>, creation: u32, image: u64) -> Resul
                 true
             }
             cp::ATTRIBUTE_PARENT_PROCESS => {
-                found.parent = Some(nt_types::wide_s(GuestPtr::<nt_types::SPtr>::new(value).read()));
+                let parent = nt_types::wide_s(GuestPtr::<nt_types::SPtr>::new(value).read());
+                // 32-bit Windows does not know a pseudo handle here (native
+                // run 51756426351, `attr-parent-self`, D1260).
+                if cfg!(target_pointer_width = "32") && (parent as i64) < 0 {
+                    return Err(err::INVALID_HANDLE);
+                }
+                found.parent = Some(parent);
                 true
             }
             cp::ATTRIBUTE_MACHINE_TYPE => {
@@ -853,6 +859,8 @@ fn attribute_fits(attribute: u64, size: u64) -> Option<bool> {
     Some(match attribute {
         cp::ATTRIBUTE_HANDLE_LIST | cp::ATTRIBUTE_JOB_LIST => size != 0 && size.is_multiple_of(HANDLE),
         cp::ATTRIBUTE_PARENT_PROCESS | cp::ATTRIBUTE_PSEUDOCONSOLE => size == HANDLE,
+        // 32-bit Windows does not know it (native run 51756426351, D1260).
+        cp::ATTRIBUTE_ENABLE_OPTIONAL_XSTATE_FEATURES if cfg!(target_pointer_width = "32") => return None,
         cp::ATTRIBUTE_ENABLE_OPTIONAL_XSTATE_FEATURES | cp::ATTRIBUTE_WIN32K_FILTER => size == 8,
         cp::ATTRIBUTE_ELEVATED => size == 4, // shell32's runas (D1138)
         cp::ATTRIBUTE_GROUP_AFFINITY => size == size_of::<nt_types::abi::GroupAffinity>() as u64,
@@ -880,7 +888,8 @@ const ERROR_GEN_FAILURE: u32 = 31;
 /// checked and the value's address stored (Learn: the value must stay until
 /// the list is deleted); [`attributes`] says what `CreateProcess` does with
 /// it. A full list is `ERROR_GEN_FAILURE`, also for an attribute it holds
-/// (observed, D1157); one it holds with room for more is
+/// (observed, D1157) or of a wrong size (observed, D1260; that an unknown
+/// attribute is still refused as unknown is inferred); one it holds with room for more is
 /// `ERROR_OBJECT_NAME_EXISTS` (inferred).
 #[unsafe(no_mangle)]
 pub extern "system" fn UpdateProcThreadAttribute(
@@ -901,21 +910,22 @@ pub extern "system" fn UpdateProcThreadAttribute(
     if list == 0 || flags != 0 || previous != 0 || return_size != 0 {
         return fail(err::INVALID_PARAMETER);
     }
-    match attribute_fits(attribute, size) {
+    let fits = attribute_fits(attribute, size);
+    let list = GuestPtr::<AttributeList>::new(list);
+    let count = field!(list, AttributeList.count).read();
+    if fits.is_some() && count >= field!(list, AttributeList.capacity).read() {
+        return fail(ERROR_GEN_FAILURE);
+    }
+    match fits {
         None => return fail(err::NOT_SUPPORTED),
         Some(false) if attribute == cp::ATTRIBUTE_SECURITY_CAPABILITIES => return fail(err::INVALID_PARAMETER),
         Some(false) => return fail(ERROR_BAD_LENGTH),
         Some(true) => {}
     }
-    // The entry first, then the count that publishes it, as before.
-    let list = GuestPtr::<AttributeList>::new(list);
-    let count = field!(list, AttributeList.count).read();
-    if count >= field!(list, AttributeList.capacity).read() {
-        return fail(ERROR_GEN_FAILURE);
-    }
     if (0..count).any(|i| field!(entry(list, i), AttributeEntry.attribute).read() == attribute) {
         return fail(ERROR_OBJECT_NAME_EXISTS);
     }
+    // The entry first, then the count that publishes it.
     let e = entry(list, count);
     field!(e, AttributeEntry.attribute).write(attribute);
     field!(e, AttributeEntry.size).write(size);

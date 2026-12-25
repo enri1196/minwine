@@ -44,6 +44,9 @@ const MAX_OVERRIDE_PREFETCH: u32 = 11;
 
 const ERROR_BAD_LENGTH: u32 = 24;
 
+/// This is the 32-bit kernelbase.
+const WOW64: bool = cfg!(target_pointer_width = "32");
+
 /// `IMAGE_FILE_MACHINE_AMD64`, and its `MACHINE_ATTRIBUTES`: `UserEnabled |
 /// KernelEnabled`.
 const MACHINE_AMD64: u16 = 0x8664;
@@ -70,8 +73,12 @@ pub extern "system" fn GetProcessInformation(h: SPtr, class: u32, info: Ptr, siz
     let h = nt_types::wide_s(h);
     let info = nt_types::wide(info);
     let expected = match class {
-        // The right size of ProcessInPrivateInfo is not known.
-        IN_PRIVATE => return fail(if size == 4 { ERROR_BAD_LENGTH } else { err::NOT_SUPPORTED }),
+        // The right size of ProcessInPrivateInfo is not known: 4 is not it
+        // (native run 51620172278), nor 8 (51756426351, D1260).
+        IN_PRIVATE => return fail(if matches!(size, 4 | 8) { ERROR_BAD_LENGTH } else { err::NOT_SUPPORTED }),
+        // 32-bit Windows code takes the size and refuses the class (native
+        // run 51756426351, `info-get-11-size-*`, D1260).
+        MAX_OVERRIDE_PREFETCH if WOW64 && size == 4 => return fail(err::INVALID_PARAMETER),
         MEMORY_PRIORITY | PROTECTION_LEVEL | MAX_OVERRIDE_PREFETCH => 4,
         POWER_THROTTLING => 12,
         LEAP_SECOND | MACHINE_TYPE => 8,
@@ -199,7 +206,9 @@ pub extern "system" fn SetProcessInformation(h: SPtr, class: u32, info: Ptr, siz
             [1, 1] => fail(err::NOT_SUPPORTED),
             _ => fail(err::INVALID_PARAMETER),
         },
-        _ => fail(err::NOT_SUPPORTED),
+        // OVERRIDE_PREFETCH, by width (`info-set-10-size-4` of native runs
+        // 51620172278 and 51756426351, D1260).
+        _ => fail(if WOW64 { err::INVALID_PARAMETER } else { err::NOT_SUPPORTED }),
     }
 }
 
@@ -434,11 +443,13 @@ pub extern "system" fn IsProcessCritical(h: SPtr, critical: Ptr) -> u32 {
 /// `BOOL SetProcessDynamicEHContinuationTargets(HANDLE Process, USHORT
 /// NumberOfTargets, PPROCESS_DYNAMIC_EH_CONTINUATION_TARGET Targets)`: the
 /// targets matter only to user-mode hardware-enforced stack protection
-/// (Learn), which no minwine process has. `ERROR_NOT_SUPPORTED`; Windows'
-/// error for a process without it is not observed.
+/// (Learn), which no minwine process has. In 32-bit code Windows' error is
+/// `ERROR_INVALID_PARAMETER`, with a target or with none (native run
+/// 51756426351, `eh-*`, D1260); a 64-bit process's is not observed and is
+/// `ERROR_NOT_SUPPORTED` here.
 #[unsafe(no_mangle)]
 pub extern "system" fn SetProcessDynamicEHContinuationTargets(_h: SPtr, _count: u16, _targets: Ptr) -> u32 {
-    fail(err::NOT_SUPPORTED)
+    fail(DYNAMIC_RANGES)
 }
 
 /// `BOOL SetProcessDynamicEnforcedCetCompatibleRanges(HANDLE Process, USHORT
@@ -446,8 +457,11 @@ pub extern "system" fn SetProcessDynamicEHContinuationTargets(_h: SPtr, _count: 
 /// [`SetProcessDynamicEHContinuationTargets`].
 #[unsafe(no_mangle)]
 pub extern "system" fn SetProcessDynamicEnforcedCetCompatibleRanges(_h: SPtr, _count: u16, _ranges: Ptr) -> u32 {
-    fail(err::NOT_SUPPORTED)
+    fail(DYNAMIC_RANGES)
 }
+
+/// The answer of the two functions above (`eh-*`, `cet-*`, D1260).
+const DYNAMIC_RANGES: u32 = if WOW64 { err::INVALID_PARAMETER } else { err::NOT_SUPPORTED };
 
 // ------------------------------------------------------------ the system
 
@@ -498,18 +512,25 @@ pub extern "system" fn GetSystemTimes(idle: Ptr, kernel: Ptr, user: Ptr) -> u32 
     TRUE
 }
 
+/// `ERROR_ARITHMETIC_OVERFLOW`.
+const ERROR_ARITHMETIC_OVERFLOW: u32 = 534;
+
 /// `BOOL GetSystemFileCacheSize(PSIZE_T lpMinimumFileCacheSize, PSIZE_T
 /// lpMaximumFileCacheSize, PDWORD lpFlags)`: no limit is enabled, flags 0.
 /// 256 and 2^32 pages, which Windows reports then (native run 51620172278,
-/// `file-cache-pages`).
+/// `file-cache-pages`). The maximum does not fit a 32-bit `SIZE_T`: there
+/// the call fails with `ERROR_ARITHMETIC_OVERFLOW` and writes nothing the
+/// caller can see (native run 51756426351, `file-cache`, D1260).
 #[unsafe(no_mangle)]
 pub extern "system" fn GetSystemFileCacheSize(min: Ptr, max: Ptr, flags: Ptr) -> u32 {
     let min = nt_types::wide(min);
     let max = nt_types::wide(max);
     let flags = nt_types::wide(flags);
+    if WOW64 {
+        return fail(ERROR_ARITHMETIC_OVERFLOW);
+    }
     write_ptr(min, 1 << 20);
-    // The most a SIZE_T holds on x86.
-    write_ptr(max, if size_of::<Ptr>() == 8 { 1 << 44 } else { 0xFFFF_FFFF });
+    write_ptr(max, 1 << 44);
     write_u32(flags, 0);
     TRUE
 }

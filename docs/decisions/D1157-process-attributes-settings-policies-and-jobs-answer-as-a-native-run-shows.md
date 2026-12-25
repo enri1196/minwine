@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-24
 - **Milestone:** M11
-- **Amended by:** D1199
+- **Amended by:** D1199, D1260
 - **Superseded by:** —
 
 **Decision.** The error numbers, sizes and defaults that D1110, D1112 and D1113

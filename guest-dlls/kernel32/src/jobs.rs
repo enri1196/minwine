@@ -274,18 +274,16 @@ pub extern "system" fn QueryIoRateControlInformationJobObject(
 
 /// `BOOL SetIoRateControlInformationJobObject(HANDLE hJob,
 /// JOBOBJECT_IO_RATE_CONTROL_INFORMATION *IoRateControlInfo)`: a structure
-/// that enables no control succeeds (observed for a zeroed one,
-/// `io-rate-set`); one that does is `ERROR_NOT_SUPPORTED` (Windows' answer is
-/// not observed).
+/// succeeds, whether it enables a control or not (native runs 51620172278
+/// `io-rate-set` and 51756426351 `io-rate-enable`). minwine limits nothing,
+/// and [`QueryIoRateControlInformationJobObject`] goes on to say the job has
+/// no limit, as it does in that run right after a control was enabled
+/// (D1260). `info` is read, so that a bad pointer faults (inferred).
 #[unsafe(no_mangle)]
 pub extern "system" fn SetIoRateControlInformationJobObject(_job: SPtr, info: Ptr) -> u32 {
     /// `ControlFlags` as a DWORD of the structure, after three LONG64s, a
     /// pointer and `BaseIoSize`.
     const CONTROL_FLAGS: usize = 7 + size_of::<Ptr>() / 4;
-    const JOB_OBJECT_IO_RATE_CONTROL_ENABLE: u32 = 1;
-    let flags = GuestPtr::<u32>::new(nt_types::wide(info)).add(CONTROL_FLAGS).read();
-    if flags & JOB_OBJECT_IO_RATE_CONTROL_ENABLE != 0 {
-        return fail(ERROR_NOT_SUPPORTED);
-    }
+    GuestPtr::<u32>::new(nt_types::wide(info)).add(CONTROL_FLAGS).read();
     1
 }

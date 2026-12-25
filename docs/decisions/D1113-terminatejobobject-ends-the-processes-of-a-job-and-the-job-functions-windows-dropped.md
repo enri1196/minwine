@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-24
 - **Milestone:** M11
-- **Amended by:** D1157
+- **Amended by:** D1157, D1260
 - **Superseded by:** —
 
 **Decision.** `NtTerminateJobObject` (204) ends every process of the job with the code

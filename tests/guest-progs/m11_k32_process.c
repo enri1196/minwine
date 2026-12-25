@@ -5,7 +5,8 @@
 // the system's times, limits and NUMA memory, each function by its
 // documented contract. Self-checking (D49, oracle = no): Wine lacks several
 // and answers others differently. The error numbers are those of Windows
-// Server 2025 in run 51620172278 (D1157). What neither it nor Microsoft says
+// Server 2025 in run 51620172278 (D1157), and in 32-bit code in run
+// 51756426351 (D1260). What neither it nor Microsoft says
 // is an "observe" line, which never fails. The functions are looked up with
 // GetProcAddress, so a missing export is a FAIL line. Relations only: no
 // pids, times or sizes of this machine.
@@ -37,6 +38,7 @@ static FARPROC proc_of(const char *name) {
     typedef ret(WINAPI *name##_t)(__VA_ARGS__);                                                                        \
     name##_t p##name = (name##_t)(void *)proc_of(#name)
 
+#define WOW64 (sizeof(void *) == 4)
 #define SELF GetCurrentProcess()
 #define BAD ((HANDLE)(ULONG_PTR)0x1230)
 /// A BOOL call that must fail with `code`.
@@ -97,7 +99,13 @@ static void information(void) {
     check("info-size", REFUSED(pGetProcessInformation(SELF, 8, &p, 4), ERROR_BAD_LENGTH));
     check("info-class-6", REFUSED(pGetProcessInformation(SELF, 6, &p, 4), ERROR_INVALID_PARAMETER));
     check("info-set-class-2", REFUSED(pSetProcessInformation(SELF, 2, &p, 4), ERROR_INVALID_PARAMETER));
-    check("info-set-class-10", REFUSED(pSetProcessInformation(SELF, 10, &p, 4), ERROR_NOT_SUPPORTED));
+    check("info-set-class-10",
+          REFUSED(pSetProcessInformation(SELF, 10, &p, 4), WOW64 ? ERROR_INVALID_PARAMETER : ERROR_NOT_SUPPORTED));
+    check("info-class-11", WOW64 ? REFUSED(pGetProcessInformation(SELF, 11, &p, 4), ERROR_INVALID_PARAMETER)
+                                 : pGetProcessInformation(SELF, 11, &p, 4));
+    check("info-class-11-size", REFUSED(pGetProcessInformation(SELF, 11, m, 8), ERROR_BAD_LENGTH));
+    check("info-class-3-sizes", REFUSED(pGetProcessInformation(SELF, 3, &p, 4), ERROR_BAD_LENGTH) &&
+                                    REFUSED(pGetProcessInformation(SELF, 3, m, 8), ERROR_BAD_LENGTH));
     OBSERVE("info-class-99", pGetProcessInformation(SELF, 99, &p, 4));
     HANDLE limited = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, GetCurrentProcessId());
     check("info-limited", limited && pGetProcessInformation(limited, 0, &p, 4));
@@ -192,11 +200,13 @@ static void identity(void) {
 
     DWORD flags;
 #ifdef __i386__ // DEP is on for good in a 32-bit program (D1139).
-    check("dep-get-32-bit", pGetProcessDEPPolicy(SELF, &flags, &b) && flags == PROCESS_DEP_ENABLE && b);
+    check("dep-get-32-bit", pGetProcessDEPPolicy(SELF, &flags, &b) && flags == 3 && b);
     check("dep-set-32-bit", REFUSED(pSetProcessDEPPolicy(1), ERROR_ACCESS_DENIED));
 #else
-    // The run shows success; that it is on for good follows from Learn.
-    check("dep-get-64-bit", pGetProcessDEPPolicy(SELF, &flags, &b) && flags == PROCESS_DEP_ENABLE && b);
+    // The run shows success; that it is on for good follows from Learn, and
+    // that ATL thunk emulation is off (2) from the 32-bit answer.
+    check("dep-get-64-bit", pGetProcessDEPPolicy(SELF, &flags, &b) && (flags & PROCESS_DEP_ENABLE) && b);
+    observe("dep-get-64-bit-flags", flags, 0);
     check("dep-set-64-bit", REFUSED(pSetProcessDEPPolicy(1), ERROR_NOT_SUPPORTED));
 #endif
     int policy = pGetSystemDEPPolicy();
@@ -205,9 +215,18 @@ static void identity(void) {
     UINT32 count = 9;
     HANDLE *list = NULL;
     HRESULT hr = pGetProcessesInVirtualizationContext(L"Minwine.None_8wekyb3d8bbwe", &count, &list);
-    printf("observe virtualization-context: 0x%08lx\n", (unsigned long)hr);
-    OBSERVE("eh-targets-0", pSetProcessDynamicEHContinuationTargets(SELF, 0, NULL));
-    OBSERVE("cet-ranges-0", pSetProcessDynamicEnforcedCetCompatibleRanges(SELF, 0, NULL));
+    check("virtualization-context", hr == S_OK && count == 0 && !list);
+    count = 9;
+    hr = pGetProcessesInVirtualizationContext(NULL, &count, &list);
+    check("virtualization-context-no-name", hr == 1780 && count == 9); // RPC_X_NULL_REF_POINTER
+    if (WOW64) {
+        check("eh-targets-0", REFUSED(pSetProcessDynamicEHContinuationTargets(SELF, 0, NULL), ERROR_INVALID_PARAMETER));
+        check("cet-ranges-0",
+              REFUSED(pSetProcessDynamicEnforcedCetCompatibleRanges(SELF, 0, NULL), ERROR_INVALID_PARAMETER));
+    } else { // Not observed yet.
+        OBSERVE("eh-targets-0", pSetProcessDynamicEHContinuationTargets(SELF, 0, NULL));
+        OBSERVE("cet-ranges-0", pSetProcessDynamicEnforcedCetCompatibleRanges(SELF, 0, NULL));
+    }
 }
 
 static ULONGLONG ft(FILETIME f) { return ((ULONGLONG)f.dwHighDateTime << 32) | f.dwLowDateTime; }
@@ -230,7 +249,9 @@ static void system_wide(void) {
     check("system-times-null", pGetSystemTimes(NULL, NULL, NULL));
     SIZE_T lo = 0, hi = 0;
     DWORD flags = 99;
-    check("file-cache", pGetSystemFileCacheSize(&lo, &hi, &flags) && lo <= hi && (flags & ~5u) == 0);
+    // The maximum does not fit a 32-bit SIZE_T.
+    check("file-cache", WOW64 ? REFUSED(pGetSystemFileCacheSize(&lo, &hi, &flags), ERROR_ARITHMETIC_OVERFLOW)
+                              : pGetSystemFileCacheSize(&lo, &hi, &flags) && lo <= hi && (flags & ~5u) == 0);
     observe("file-cache-flags", flags, 0);
     check("file-cache-set", !pSetSystemFileCacheSize(0, 0, 3));
     check("file-cache-set-without-privilege", REFUSED(pSetSystemFileCacheSize(lo, hi, 0), ERROR_ACCESS_DENIED));
