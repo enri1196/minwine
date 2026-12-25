@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-16
 - **Milestone:** M11
-- **Amended by:** D1169
+- **Amended by:** D1300
 - **Superseded by:** —
 
 minwine implements the second set of Win32 functions Clair Obscur:

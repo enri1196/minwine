@@ -1,4 +1,4 @@
-//! The token calls of D1169 from 32-bit code.
+//! The token calls of D1300 from 32-bit code.
 
 use super::tests::{CTX, OUT, mem, rd, tr};
 use super::*;

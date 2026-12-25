@@ -1,4 +1,4 @@
-# M11, D1165 (tests/guest-progs/m11_b_p03_bitmap.c): RTL_BITMAP, the bit
+# M11, D1275 (tests/guest-progs/m11_b_p03_bitmap.c): RTL_BITMAP, the bit
 # searches, MD4, SHA-1, CRC-32 and RtlUniform.
 exe = m11_b_p03_bitmap.exe
 since = M11

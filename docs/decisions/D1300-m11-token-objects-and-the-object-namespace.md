@@ -1,4 +1,4 @@
-# D1169. Token objects, object directories, symbolic links and private namespaces
+# D1300. Token objects, object directories, symbolic links and private namespaces
 
 - **Status:** active
 - **Recorded:** 2026-12-25
@@ -44,8 +44,8 @@ lines, for a native run.
   higher one is `STATUS_PRIVILEGE_NOT_HELD`, as it needs SeTcbPrivilege, like
   the session. `NtFilterToken` disables SIDs, deletes privileges and adds
   restricting SIDs; access checks then ask twice, once with those.
-- **`NtPrivilegeCheck`** answers for a `TOKEN_QUERY` handle, which D1163 and
-  D1164 lacked: ntdll's private-object functions and `RtlCheckTokenMembership`
+- **`NtPrivilegeCheck`** answers for a `TOKEN_QUERY` handle, which D1273 and
+  D1274 lacked: ntdll's private-object functions and `RtlCheckTokenMembership`
   ask it, and `RtlNewInstanceSecurityObject` compares `TokenStatistics`.
   `CheckTokenMembership` takes impersonation tokens (amends D738 item 12 and
   D794).

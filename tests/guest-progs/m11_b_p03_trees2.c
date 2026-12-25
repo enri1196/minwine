@@ -1,6 +1,6 @@
 // level: crt
 // link: ntdll
-// What Wine lacks of ntdll's trees (D1165, oracle = no): AVL nodes, generic
+// What Wine lacks of ntdll's trees (D1275, oracle = no): AVL nodes, generic
 // tables on AVL trees, the "Full" functions, ANSI prefix tables and the
 // pointer mapping. Self-checking.
 

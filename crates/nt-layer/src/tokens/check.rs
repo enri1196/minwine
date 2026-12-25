@@ -1,4 +1,4 @@
-//! What a token may do (D909, D1169): `NtAccessCheck`, its forms by object
+//! What a token may do (D909, D1300): `NtAccessCheck`, its forms by object
 //! type, and `NtPrivilegeCheck`. `rtl::access` decides.
 
 use guest_mem::GuestPtr;

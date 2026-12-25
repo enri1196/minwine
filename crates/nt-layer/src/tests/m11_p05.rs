@@ -1,4 +1,4 @@
-//! M11 P05 (D1169): the token, object, atom, extended attribute, state change
+//! M11 P05 (D1300): the token, object, atom, extended attribute, state change
 //! and session calls. Calls go through the real decoder over mock memory.
 
 use super::*;

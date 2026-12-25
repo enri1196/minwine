@@ -57,7 +57,7 @@ fn same(name: &str, mut units: impl Iterator<Item = u16>) -> bool {
     name.bytes().all(|b| units.next().map(fold) == Some(fold(u16::from(b)))) && units.next().is_none()
 }
 
-/// Who holds a privilege enabled by `RtlAcquirePrivilege`, by LUID (D1164):
+/// Who holds a privilege enabled by `RtlAcquirePrivilege`, by LUID (D1274):
 /// the first holder turns it on and the last one off, unless it was on
 /// before the first.
 #[derive(Clone, Debug)]

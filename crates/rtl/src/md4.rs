@@ -1,4 +1,4 @@
-//! ntdll's `MD4Init`, `MD4Update` and `MD4Final` (D1165) over the caller's
+//! ntdll's `MD4Init`, `MD4Update` and `MD4Final` (D1275) over the caller's
 //! `MD4_CTX`:
 //!
 //! ```c

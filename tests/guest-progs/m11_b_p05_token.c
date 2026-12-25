@@ -1,7 +1,7 @@
 // level: crt
 // link: advapi32
 //
-// M11, D1169, self-checking (D49, oracle = no: Wine has no SeChangeNotify
+// M11, D1300, self-checking (D49, oracle = no: Wine has no SeChangeNotify
 // default, group list or restricted token as Learn describes): the token calls
 // of ntdll, by Learn's contracts of the Win32 functions over them
 // (DuplicateTokenEx, CreateRestrictedToken, AdjustTokenGroups,

@@ -1,4 +1,4 @@
-//! The token calls of D1169 from 32-bit code: the group lists, the object
+//! The token calls of D1300 from 32-bit code: the group lists, the object
 //! type list and the values set hold pointers. The SIDs, ACLs and GUIDs they
 //! point to are the same in both widths and stay where they are.
 

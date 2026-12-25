@@ -1,4 +1,4 @@
-//! The NT calls of the base API's breadth work (M11 P05, D1169), by family.
+//! The NT calls of the base API's breadth work (M11 P05, D1300), by family.
 //!
 //! A call that is one gate call is a plain stub: a raw `syscall` of its
 //! number goes to the gate by its `Sysno`. One with logic here is written in
@@ -51,7 +51,7 @@ use nt_types::{Handle, NtStatus, Sysno};
 use crate::ptr::addr_of;
 
 /// Copy `bytes` to the caller's `at`, which may be anything: a bad address is
-/// a status, as from the kernel (D1170).
+/// a status, as from the kernel (D1301).
 fn put(at: u64, bytes: &[u8]) -> Result<(), NtStatus> {
     copy(Sysno::NtWriteVirtualMemory, at, bytes.as_ptr() as usize as u64, bytes.len())
 }

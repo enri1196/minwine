@@ -1,4 +1,4 @@
-//! The token calls of D1169, decoded: copying, changing and comparing
+//! The token calls of D1300, decoded: copying, changing and comparing
 //! tokens, and the access checks by object type.
 
 use guest_mem::{GuestMemory, GuestMemoryExt, GuestPtr};

@@ -1,4 +1,4 @@
-# M11, D1165 (tests/guest-progs/m11_b_p03_tables_x86.c): private atom
+# M11, D1275 (tests/guest-progs/m11_b_p03_tables_x86.c): private atom
 # tables, handle tables and RTL_RESOURCE locks, checked against Wine.
 exe = m11_b_p03_tables_x86.exe
 since = M11

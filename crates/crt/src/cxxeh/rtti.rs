@@ -201,7 +201,7 @@ fn complete_object<M: Mem + ?Sized>(m: &M, inptr: u64, col: &RttiCompleteObjectL
 }
 
 /// `dynamic_cast<void *>` of the polymorphic sub-object at `inptr`
-/// (`__RTCastToVoid`, D1161): its complete object. `inptr` is not null.
+/// (`__RTCastToVoid`, D1271): its complete object. `inptr` is not null.
 pub fn cast_to_void<M: Mem + ?Sized>(m: &M, arch: Arch, inptr: u64) -> Result<u64> {
     complete_object(m, inptr, &locator(m, arch, inptr)?.0)
 }

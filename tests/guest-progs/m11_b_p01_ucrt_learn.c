@@ -1,6 +1,6 @@
 // level: crt
 //
-// M11 (D1161): what ucrtbase lacked, where Wine's is a stub, leaves the
+// M11 (D1271): what ucrtbase lacked, where Wine's is a stub, leaves the
 // answer to a file system's state or does otherwise than Microsoft Learn, so
 // there is no golden (tests/conformance/m11_b_p01_ucrt_learn, no native
 // run). Each line names a value, what minwine gave and what the contract
@@ -11,7 +11,7 @@
 //   text.*        __wcserror_s, __wcsncnt, _iswcsym_l, _isblank_l of a tab,
 //                 _strnset's result
 //   temp.*        tmpnam, _wtmpnam, _tempnam, _wtempnam: which directory, and
-//                 none when both named ones are missing (D1162)
+//                 none when both named ones are missing (D1272)
 //   heap.*        _heapwalk finds a block and ends
 //   mode.*        _set_error_mode's bad argument
 //   signal.*      __pxcptinfoptrs while a signal handler runs

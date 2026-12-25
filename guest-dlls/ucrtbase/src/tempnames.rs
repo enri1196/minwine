@@ -1,4 +1,4 @@
-//! `tmpnam`, `_tempnam` and their wide forms (D1161), over the names
+//! `tmpnam`, `_tempnam` and their wide forms (D1271), over the names
 //! [`crate::stdio::next_tmpnam`] makes (D893, D897) and the application's
 //! environment.
 
@@ -85,7 +85,7 @@ pub extern "C" fn _wtempnam(dir: Ptr, prefix: Ptr) -> u64 {
 /// directories that do not exist the call fails (`EINVAL`, inferred).
 /// Otherwise it is "the current working directory", for which the name
 /// starts with a backslash, as `stdio.h`'s `_P_tmpdir` (inferred from Learn's
-/// `\fname21`, D1162). The number counts up from 1 in one sequence for the
+/// `\fname21`, D1272). The number counts up from 1 in one sequence for the
 /// process, the names of files skipped (inferred: Learn says only that it is
 /// sequential).
 fn tempnam_w(dir: u64, prefix: u64) -> u64 {

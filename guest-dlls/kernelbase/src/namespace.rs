@@ -1,4 +1,4 @@
-//! Private namespaces (D1169): boundary descriptors, and the aliases a
+//! Private namespaces (D1300): boundary descriptors, and the aliases a
 //! process knows its namespaces by.
 //!
 //! A namespace is an NT object directory without a name, found by its

@@ -69,7 +69,7 @@ struct ObjectName {
     /// Holds the name `us` points at.
     _block: HeapBlock,
     us: UnicodeString,
-    /// The private namespace it is in (D1169), or 0.
+    /// The private namespace it is in (D1300), or 0.
     root: u64,
 }
 
@@ -81,7 +81,7 @@ fn has_prefix(s: u64, n: usize, prefix: &str) -> bool {
 
 impl ObjectName {
     /// The NT name for the Win32 name at `name` (`Global\x`, `Local\x` or
-    /// `x`, or `alias\x` for a private namespace's alias, D1169); `None` for
+    /// `x`, or `alias\x` for a private namespace's alias, D1300); `None` for
     /// no name. `Err` is a Win32 error.
     fn new(name: u64) -> Result<Option<ObjectName>, u32> {
         if name == 0 {

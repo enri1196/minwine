@@ -1,5 +1,5 @@
 //! Object directories, symbolic links, private namespaces, and handles
-//! compared (D1169).
+//! compared (D1300).
 
 use super::*;
 use nt_types::sync::{directory as dir, symbolic_link as link};

@@ -33,7 +33,7 @@
 //!   [`dosmap`]: the Win32 error to `errno` table (D104, D675 item 7);
 //! - [`cstring`]: the string and memory functions of `string.h` over a
 //!   caller's memory, [`ntcrt`] and [`ntprintf`]: the character classes,
-//!   numbers and formatted output of ntdll's own C runtime (D1161);
+//!   numbers and formatted output of ntdll's own C runtime (D1271);
 //! - [`abi`]: the CRT's public structures (`FILE`, `_stat64`, `lconv`,
 //!   `tm`, ...) as `#[repr(C)]` types (D688 rule 5).
 

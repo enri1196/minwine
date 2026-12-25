@@ -2170,11 +2170,11 @@ pub mod atom {
     /// NUL into a buffer of [`NAME_UNITS`] units; the value is its length.
     pub const NAME: u64 = 3;
     /// `[atom]`: a string atom's references, with [`PINNED`] for one that is
-    /// never removed (D1170).
+    /// never removed (D1301).
     pub const COUNT: u64 = 4;
     pub const PINNED: u64 = 1 << 32;
     /// `[buffer*, room]`: the string atoms in order, as many `u16`s as the
-    /// buffer has room for; the value is how many there are (D1170).
+    /// buffer has room for; the value is how many there are (D1301).
     pub const LIST: u64 = 5;
     /// The units of [`NAME`]'s buffer: the longest name and its NUL.
     pub const NAME_UNITS: usize = 256;

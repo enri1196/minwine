@@ -1,4 +1,4 @@
-# M11, D1169 (tests/guest-progs/m11_b_p05_wow64_names.c): object directories,
+# M11, D1300 (tests/guest-progs/m11_b_p05_wow64_names.c): object directories,
 # symbolic links, NtCompareObjects and private namespaces, in two processes.
 # Self-checking, no goldens: it must exit 0 (D49).
 exe = m11_b_p05_wow64_names.exe

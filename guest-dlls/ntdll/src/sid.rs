@@ -1,4 +1,4 @@
-//! SIDs, LUIDs and access masks (M11, D1163). The rules are `rtl::sid`'s
+//! SIDs, LUIDs and access masks (M11, D1273). The rules are `rtl::sid`'s
 //! and `rtl::sidstr`'s; this module reads and writes the program's memory.
 
 use guest_common::field;

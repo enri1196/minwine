@@ -1,4 +1,4 @@
-//! The object calls of D1169, decoded: object directories, symbolic links,
+//! The object calls of D1300, decoded: object directories, symbolic links,
 //! private namespaces, and whether two handles are one object's.
 
 use guest_mem::{GuestMemory, GuestMemoryExt, GuestPtr};

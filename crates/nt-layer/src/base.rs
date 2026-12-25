@@ -1,4 +1,4 @@
-//! The base API's object calls (M11, D1169): object directories and symbolic
+//! The base API's object calls (M11, D1300): object directories and symbolic
 //! links a program makes ([`names`]), private namespaces ([`private`]), and
 //! whether two handles are one object's.
 
@@ -81,7 +81,7 @@ fn check_attributes(attributes: u32) -> Result<(), NtStatus> {
     if attributes & !OBJ_VALID_ATTRIBUTES != 0 { Err(NtStatus::INVALID_PARAMETER) } else { Ok(()) }
 }
 
-/// The object calls of D1169.
+/// The object calls of D1300.
 pub(crate) fn dispatch(b: &mut NtLayer, ctx: &CallCtx, r: BaseRequest) -> Result<Done, NtStatus> {
     let reply = match r {
         BaseRequest::SuspendProcess { process, resume } => return suspend::process(b, ctx, process, resume),

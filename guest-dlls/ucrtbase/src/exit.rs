@@ -188,7 +188,7 @@ pub extern "C" fn _o_abort() -> ! {
 }
 
 /// `_purecall` in `st` (D892): the application's `_set_purecall_handler`
-/// handler (D1161; the OS state has none), then `st`'s `abort`.
+/// handler (D1271; the OS state has none), then `st`'s `abort`.
 fn purecall_in(st: State) -> i32 {
     if st == State::App {
         crate::cxxstate::run_purecall_handler();

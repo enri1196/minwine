@@ -1458,7 +1458,7 @@ only).
 
 | structure | allocated | notes |
 |---|---|---|
-| TEB | 2 pages | 0x1838 bytes in 10.0.19045; past them, minwine's own: 0x1900 the thread's process-heap cache (D393); 0x1918 the top of the thread's raw-syscall stack (0: none) and 0x1920 the raw-syscall entry's scratch word (D977); 0x1928 and 0x192C how deep the thread is in code where another may not stop it, or not end it, and 0x1930 a stop put off meanwhile (D1106); 0x1938 the host's FS base of a 32-bit program's thread, else 0 (D1154); 0x1940 the thread's `errno` in ntdll (D1162). A TEB32 has the stop words at 0x1068, 0x106C and 0x1070, and that `errno` at 0x1080 |
+| TEB | 2 pages | 0x1838 bytes in 10.0.19045; past them, minwine's own: 0x1900 the thread's process-heap cache (D393); 0x1918 the top of the thread's raw-syscall stack (0: none) and 0x1920 the raw-syscall entry's scratch word (D977); 0x1928 and 0x192C how deep the thread is in code where another may not stop it, or not end it, and 0x1930 a stop put off meanwhile (D1106); 0x1938 the host's FS base of a 32-bit program's thread, else 0 (D1154); 0x1940 the thread's `errno` in ntdll (D1272). A TEB32 has the stop words at 0x1068, 0x106C and 0x1070, and that `errno` at 0x1080 |
 | PEB | 1 page | 0x7C8 bytes in 10.0.19045 (10.0.26100's last nonzero byte is at 0x7BD, D595); `Ldr` points at the runtime's `PEB_LDR_DATA` (M4, D55); `ProcessHeap` set by ntdll (M3) |
 | `PEB_LDR_DATA`, `LDR_DATA_TABLE_ENTRY` | a runtime-owned region | 0x58 and 0x120 bytes; the three module lists, written by the runtime and never read back (D55) |
 | `RTL_USER_PROCESS_PARAMETERS` | 0x440 + strings | normalized; the strings follow the structure (D37) |
@@ -7286,12 +7286,12 @@ image with bit 1 set (`LOAD_LIBRARY_AS_IMAGE_RESOURCE`). ntdll's resource
 functions (`LdrFindResource_U`, `LdrAccessResource`,
 `LdrpResGetMappingSize` ...) take both; no other `Ldr*` function does.
 
-## P01 (D1161, D1162): the thread's `errno` in ntdll
+## P01 (D1271, D1272): the thread's `errno` in ntdll
 
 `TebBlock.crt_errno`, at 0x1940 from the TEB (0x1080 from a TEB32), is the
 thread's `int` that `ntdll!_errno` returns the address of: 0 in a new thread,
 and written by no function of ntdll. It takes no TLS index.
-## M11 the containers of ntdll (P03, D1165)
+## M11 the containers of ntdll (P03, D1275)
 
 No new call. The structures programs embed keep the layouts of `wdm.h`,
 `ntddk.h` and phnt; sizes are for x64 / x86.
@@ -7319,7 +7319,7 @@ No new call. The structures programs embed keep the layouts of `wdm.h`,
 An atom table starts with the signature `Atom`; the rest of it, and all of a
 block lookaside, is private.
 
-## M11 tokens and object names (P05, D1169)
+## M11 tokens and object names (P05, D1300)
 
 Calls 220 to 237. Numbers 206 to 219 are kept for another package.
 

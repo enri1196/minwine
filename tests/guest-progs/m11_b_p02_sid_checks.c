@@ -1,6 +1,6 @@
 // level: crt
 //
-// M11, D1163, self-checking (D49, oracle = no): the SID and ACL functions of
+// M11, D1273, self-checking (D49, oracle = no): the SID and ACL functions of
 // ntdll that Wine lacks or answers differently, by phnt's and Learn's
 // contracts. "observe" lines are inferred rules for a native run.
 #include "m11_b_p02.h"

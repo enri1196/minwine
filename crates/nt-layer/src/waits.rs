@@ -68,7 +68,7 @@ pub(crate) enum Named {
     GpuShared(Arc<crate::gpushare::SharedGpuObject>),
     /// A keyed event (D978).
     KeyedEvent(Arc<crate::keyed::KeyedEvent>),
-    /// An object directory or symbolic link (D1169).
+    /// An object directory or symbolic link (D1300).
     Base(Arc<crate::base::BaseObject>),
 }
 
@@ -229,7 +229,7 @@ pub(crate) fn promote_names(b: &mut NtLayer, fam: &crate::family::Family) -> Res
         })
         .collect();
     let fam = b.engine.family().cloned().ok_or(NtStatus::INTERNAL_ERROR)?;
-    // Object directories, for the names in them (D1169).
+    // Object directories, for the names in them (D1300).
     for (_, n) in b.names.all() {
         if let Named::Base(o) = n
             && let crate::base::BaseObject::Directory(d) = &*o

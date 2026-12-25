@@ -1,4 +1,4 @@
-//! The object calls of D1169, decoded.
+//! The object calls of D1300, decoded.
 
 use super::*;
 use crate::base::BaseRequest;

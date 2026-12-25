@@ -59,7 +59,7 @@ pub enum TokenHead {
     /// `TOKEN_GROUPS`: a count, then that many `SID_AND_ATTRIBUTES`.
     Groups,
     /// `TOKEN_GROUPS_AND_PRIVILEGES`, then its two lists of
-    /// `SID_AND_ATTRIBUTES` (D1169).
+    /// `SID_AND_ATTRIBUTES` (D1300).
     GroupsAndPrivileges,
 }
 

@@ -1,4 +1,4 @@
-//! ntdll's character classes and case mappings, and `_errno` (M11, D1161):
+//! ntdll's character classes and case mappings, and `_errno` (M11, D1271):
 //! `crt::ntcrt`'s classes, ASCII for the byte functions and Latin-1 for
 //! the wide ones.
 
@@ -209,8 +209,8 @@ pub extern "C" fn towupper(c: u16) -> u16 {
 }
 
 /// `int *_errno(void)`: the thread's `errno`, 0 until the program writes
-/// it. No function of ntdll does (D987, D1161). It is in minwine's own part
-/// of the TEB's pages, not in a TLS slot (D1162).
+/// it. No function of ntdll does (D987, D1271). It is in minwine's own part
+/// of the TEB's pages, not in a TLS slot (D1272).
 #[unsafe(no_mangle)]
 pub extern "C" fn _errno() -> u64 {
     field!(GuestPtr::<TebBlock>::new(ptr::teb()), TebBlock.crt_errno).addr()

@@ -1,4 +1,4 @@
-# M11, D1165 and D1166 (tests/guest-progs/m11_b_p03_compress2.c): XPRESS
+# M11, D1275 and D1276 (tests/guest-progs/m11_b_p03_compress2.c): XPRESS
 # and XPRESS_HUFF, and LZNT1 where Wine differs from phnt or from the rules
 # of those decisions: self-checking (D49).
 exe = m11_b_p03_compress2.exe

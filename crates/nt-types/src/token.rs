@@ -1,4 +1,4 @@
-//! Tokens (M11, D1169): the values of `winnt.h` and phnt's `ntseapi.h` that
+//! Tokens (M11, D1300): the values of `winnt.h` and phnt's `ntseapi.h` that
 //! the token calls take and give, and the structures the NT layer answers
 //! with. Both widths, as the 32-bit thunks (D1132) convert them.
 

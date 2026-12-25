@@ -2312,18 +2312,18 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   stops before its next guest instruction, never inside a host lock. The Vulkan commands
   that wait for the GPU take the gate again. An exit no longer hangs on a lock whose owner
   was ended or is suspended; it then skips the DLLs' detach.
-- ntdll's security functions (M11, D1163), in both widths: SIDs, access control lists,
+- ntdll's security functions (M11, D1273), in both widths: SIDs, access control lists,
   security descriptors in both forms, the descriptors of a program's own objects
   (`RtlNewSecurityObject` and its kin), boundary descriptors, `RtlAdjustPrivilege` and
   token membership. An impersonation token's privileges cannot be changed, so
   `RtlAcquirePrivilege` enables them for the whole process.
 - API targets up to M11 are declared (D100). Coverage is in
   [`api-coverage.md`](api-coverage.md) and [`../api/STATUS.md`](../api/STATUS.md).
-- P05 (D1169): token objects and the object namespace, in both widths. A program opens
+- P05 (D1300): token objects and the object namespace, in both widths. A program opens
   its own token with every right, copies, restricts and changes tokens, and runs access
   checks by object type. It makes object directories, symbolic links and private
   namespaces (`CreatePrivateNamespace`), which other processes of the family open too.
-- P01 (D1161, D1162): the C runtime names of ntdll and what ucrtbase lacked, in both
+- P01 (D1271, D1272): the C runtime names of ntdll and what ucrtbase lacked, in both
   widths. ntdll exports 158 more: the string, memory, wide-string, `_s`,
   number, character-class, printf, scanf, sorting and path functions, without
   a locale or an invalid parameter handler, and a per-thread `_errno`.
@@ -2333,7 +2333,7 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   vcruntime140 (RTTI, `_is_exception_typeof`, `_set_se_translator`, the
   purecall and unexpected handlers). A failed `dynamic_cast` to a reference
   still ends the process.
-- ntdll's containers and algorithms (P03, D1165): bitmaps, splay, AVL and
+- ntdll's containers and algorithms (P03, D1275): bitmaps, splay, AVL and
   red-black trees, generic tables, prefix tables, dynamic hash tables, private
   atom tables, handle tables, `RTL_RESOURCE` locks, memory zones and block
   lookasides, MD4, SHA-1, CRC-32, and LZNT1, XPRESS and XPRESS_HUFF

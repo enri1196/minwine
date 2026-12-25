@@ -1,5 +1,5 @@
 //! Object directories, symbolic links, private namespaces and object
-//! comparison (D1169): `ntobapi.h`'s prototypes over the gate.
+//! comparison (D1300): `ntobapi.h`'s prototypes over the gate.
 
 use nt_types::{Ptr, SPtr, Sysno};
 

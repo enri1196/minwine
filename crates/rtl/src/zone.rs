@@ -1,6 +1,6 @@
 //! Memory zones and block lookasides (`RtlCreateMemoryZone`,
 //! `RtlCreateMemoryBlockLookaside`, ...): the `RTL_MEMORY_ZONE` that phnt
-//! documents, and lists of blocks by power-of-two size over one (D1165).
+//! documents, and lists of blocks by power-of-two size over one (D1275).
 //! The caller holds the zone's or the lookaside's SRW lock.
 
 use nt_types::status::NtStatus;

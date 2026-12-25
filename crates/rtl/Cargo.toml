@@ -11,14 +11,14 @@ nt-types.workspace = true
 pe-core.workspace = true
 # The MD5 block function of ntdll's MD5Update (D971).
 md-5.workspace = true
-# The SHA-1 of the service SIDs of RtlCreateServiceSid (D1163), and the block
-# function of ntdll's A_SHAUpdate (D1165).
+# The SHA-1 of the service SIDs of RtlCreateServiceSid (D1273), and the block
+# function of ntdll's A_SHAUpdate (D1275).
 sha1.workspace = true
 
 # D1116: what the generated normalization tables are checked against.
 [dev-dependencies]
 unicode-normalization.workspace = true
-# D1165: what MD4Update's block function is checked against.
+# D1275: what MD4Update's block function is checked against.
 md4.workspace = true
 
 [lints]

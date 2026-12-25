@@ -47,7 +47,7 @@
 //!   names in IDNA2003 (D1116);
 //! - [`message_table`], the messages of an `RT_MESSAGETABLE` resource
 //!   (D1115).
-//! - P03 (D1165), over the program's own structures through [`mem`]:
+//! - P03 (D1275), over the program's own structures through [`mem`]:
 //!   [`bitmap`], [`crc`], [`md4`] and [`sha1`]; the trees
 //!   [`splay`] and [`balanced`], with [`generic_table`], [`avl_table`] and
 //!   [`prefix`] on them; [`hash_table`], [`atom_table`], [`handle_table`],

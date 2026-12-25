@@ -1,4 +1,4 @@
-# M11, D1163 (tests/guest-progs/m11_b_p02_sd.c):
+# M11, D1273 (tests/guest-progs/m11_b_p02_sd.c):
 # ntdll's security descriptors built, read, converted and checked, as the
 # oracle knows them.
 exe = m11_b_p02_sd.exe

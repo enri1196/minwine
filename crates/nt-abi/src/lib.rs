@@ -637,9 +637,9 @@ pub enum NtRequest {
     },
     /// A registry call (M9 Task 19, D305 to D308).
     Key(registry::KeyRequest),
-    /// The token calls of D1169.
+    /// The token calls of D1300.
     Token(token::TokenRequest),
-    /// The object calls of D1169.
+    /// The object calls of D1300.
     Base(base::BaseRequest),
     // M9 Task 15: anonymous pipes (D282).
     /// `NtCreateNamedPipeFile`, decoded.

@@ -1,4 +1,4 @@
-//! The token calls of D1169, decoded.
+//! The token calls of D1300, decoded.
 
 use super::*;
 use crate::token::{CheckByType, TokenRequest, TokenValue};

@@ -1,7 +1,7 @@
 // level: crt
 // link: advapi32
 //
-// M11, D1169, self-checking (D49, oracle = no: Wine makes permanent objects
+// M11, D1300, self-checking (D49, oracle = no: Wine makes permanent objects
 // and links differently): object directories, symbolic links, object
 // comparison, and private namespaces of ntdll and kernel32, by Learn's
 // "Object Namespaces" and its pages of the functions. "observe" lines are

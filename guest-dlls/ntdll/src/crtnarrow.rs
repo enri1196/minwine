@@ -1,4 +1,4 @@
-//! ntdll's byte string functions (M11, D1161): `crt::cstring` over guest
+//! ntdll's byte string functions (M11, D1271): `crt::cstring` over guest
 //! memory. `strlen` is an alias (`exports.def`). See [`crate::crtmem`] for
 //! what ntdll's C runtime lacks.
 
@@ -55,7 +55,7 @@ pub extern "C" fn strncmp(a: Ptr, b: Ptr, count: Ptr) -> i32 {
 
 /// `_stricmp`, `_strcmpi` and `_strnicmp`: A to Z as a to z. The 64-bit
 /// ntdll returns the difference of the bytes, the 32-bit one its sign
-/// (D1161).
+/// (D1271).
 fn compare_fold(a: Ptr, b: Ptr, count: u64) -> i32 {
     let v = cstring::compare::<u8>(&Guest, wide(a), wide(b), count, true);
     if cfg!(target_arch = "x86") { sign(v) } else { v }

@@ -1,4 +1,4 @@
-//! The token calls of D1169: `ntseapi.h`'s prototypes over the gate.
+//! The token calls of D1300: `ntseapi.h`'s prototypes over the gate.
 
 use nt_types::{Ptr, SPtr, Sysno};
 

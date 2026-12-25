@@ -1,4 +1,4 @@
-//! ntdll's UTF-16 string functions (M11, D1161): `crt::cstring` over guest
+//! ntdll's UTF-16 string functions (M11, D1271): `crt::cstring` over guest
 //! memory. `wcsncat` is in [`crate::crtstr`]
 //! (D987). See [`crate::crtmem`] for
 //! what ntdll's C runtime lacks.

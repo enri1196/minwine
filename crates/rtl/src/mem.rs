@@ -1,4 +1,4 @@
-//! Guest memory as the container and compression functions use it (D1165):
+//! Guest memory as the container and compression functions use it (D1275):
 //! the structures of bitmaps, trees, tables, atom tables, handle tables and
 //! memory zones live in the program's memory, often embedded in its own, so
 //! the logic works on addresses through [`Memory`]. ntdll implements it with

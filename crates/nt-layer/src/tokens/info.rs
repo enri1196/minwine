@@ -1,4 +1,4 @@
-//! `NtQueryInformationToken` (D543, D794, D802, D1138, D1169).
+//! `NtQueryInformationToken` (D543, D794, D802, D1138, D1300).
 
 use std::sync::Arc;
 

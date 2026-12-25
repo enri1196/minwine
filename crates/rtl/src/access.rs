@@ -1,4 +1,4 @@
-//! `AccessCheck`'s decision (D909, D1169): the access a security
+//! `AccessCheck`'s decision (D909, D1300): the access a security
 //! descriptor's DACL grants a token, by the rules of Learn's "How DACLs
 //! Control Access to an Object" and "How AccessCheck Works", and for a tree
 //! of object types by [MS-DTYP] 2.5.3.2.

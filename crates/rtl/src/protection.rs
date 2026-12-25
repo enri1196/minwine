@@ -1,4 +1,4 @@
-//! Protected processes' levels (D1163), for `RtlTestProtectedAccess`: a
+//! Protected processes' levels (D1273), for `RtlTestProtectedAccess`: a
 //! `PS_PROTECTION` is a byte of a type (bits 0 to 2), an audit bit and a
 //! signer (bits 4 to 7, `PS_PROTECTED_SIGNER`; phnt).
 
@@ -9,7 +9,7 @@ const WIN_SYSTEM: u8 = 7;
 const APP: u8 = 8;
 
 /// Does the signer `a` dominate `b`? Which do is documented nowhere; this is
-/// minwine's reading of phnt's enumeration (D1164): a signer dominates
+/// minwine's reading of phnt's enumeration (D1274): a signer dominates
 /// itself, and one of Windows' own also every signer listed before it, and
 /// apps'.
 fn dominates(a: u8, b: u8) -> bool {

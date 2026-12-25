@@ -125,10 +125,10 @@ nt_types::abi_struct! {
         /// `__CxxFrameHandler3` caught, its catch-record chain and its
         /// unwinding count (`__uncaught_exception`).
         pub cxx: ThreadExceptionBlock = 4792 | 4648,
-        /// `_set_se_translator`'s function and `_pxcptinfoptrs` (D1161).
+        /// `_set_se_translator`'s function and `_pxcptinfoptrs` (D1271).
         pub se_translator: u64 = 4832 | 4688,
         pub exception_pointers: u64 = 4840 | 4696,
-        /// `tmpnam`'s and `_wtmpnam`'s own buffers (D1161): `L_tmpnam`
+        /// `tmpnam`'s and `_wtmpnam`'s own buffers (D1271): `L_tmpnam`
         /// characters and padding.
         pub tmpnam: [u8; 264] = 4848 | 4704,
         pub wtmpnam: [u16; 260] = 5112 | 4968,

@@ -1,5 +1,5 @@
 //! Handle tables (`RtlInitializeHandleTable`, ...): the `RTL_HANDLE_TABLE`
-//! that phnt documents (D1165). A free entry's first pointer links it; the
+//! that phnt documents (D1275). A free entry's first pointer links it; the
 //! owner of an allocated one sets bit 0 of its first `ULONG`.
 //!
 //! The entries are in pages for the most handles, of which the table takes

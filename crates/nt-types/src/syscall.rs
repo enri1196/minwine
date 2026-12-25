@@ -381,7 +381,7 @@ syscalls! {
     203 NtSetInformationVirtualMemory Local 6;
     204 NtTerminateJobObject        Broker  2;
     205 MinwineAdviseVirtualMemory  Local   3;
-    // D1169: tokens that can be copied, changed and compared, and access
+    // D1300: tokens that can be copied, changed and compared, and access
     // checks by object type (M11, base-API package P05).
     220 NtDuplicateToken            Broker  6;
     221 NtSetInformationToken       Broker  4;
@@ -393,7 +393,7 @@ syscalls! {
     227 NtCompareTokens             Broker  3;
     228 NtImpersonateAnonymousToken Broker  1;
     // Object directories, symbolic links, private namespaces and whether two
-    // handles are one object's (D1169).
+    // handles are one object's (D1300).
     229 NtCreateDirectoryObjectEx   Broker  5;
     230 NtCreateSymbolicLinkObject  Broker  4;
     231 NtMakeTemporaryObject       Broker  1;
@@ -403,7 +403,7 @@ syscalls! {
     235 NtOpenPrivateNamespace      Broker  4;
     236 NtDeletePrivateNamespace    Broker  1;
     237 NtCompareObjects            Broker  2;
-    // D1170: whole processes, and state change objects.
+    // D1301: whole processes, and state change objects.
     238 NtSuspendProcess            Broker  1;
     239 NtResumeProcess             Broker  1;
     240 NtCreateProcessStateChange  Broker  5;
@@ -703,7 +703,7 @@ mod tests {
         assert_eq!(Sysno::NtTerminateJobObject.desc().class, Class::Broker);
         assert_eq!(Sysno::from_raw(205), Some(Sysno::MinwineAdviseVirtualMemory));
         assert_eq!(Sysno::from_raw(206), None);
-        // D1169: from 220.
+        // D1300: from 220.
         assert_eq!(Sysno::from_raw(220), Some(Sysno::NtDuplicateToken));
         assert_eq!(Sysno::from_raw(228), Some(Sysno::NtImpersonateAnonymousToken));
         assert_eq!(Sysno::NtAccessCheckByTypeResultList.desc().argc, 11);

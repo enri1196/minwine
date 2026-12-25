@@ -1,4 +1,4 @@
-# M11, D1163: m11_b_p02_token built for x86.
+# M11, D1273: m11_b_p02_token built for x86.
 # Self-checking, no goldens: it must exit 0 (D49).
 exe = m11_b_p02_wow64_token.exe
 since = M11

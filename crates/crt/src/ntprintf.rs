@@ -1,4 +1,4 @@
-//! The printf engine of ntdll's C runtime (M11, D1161), the one behind
+//! The printf engine of ntdll's C runtime (M11, D1271), the one behind
 //! `_snprintf`, `swprintf` and the rest of ntdll's family.
 //!
 //! It is older and smaller than UCRT's ([`crate::printf`], whose
@@ -11,7 +11,7 @@
 //!   `short`; `ll`, `I64` and `j` make an integer 64 bits wide; `I`, `z` and
 //!   `t` give it a pointer's size; `I32` changes nothing (Learn's sizes).
 //!
-//! Known from Wine's behaviour only, and unverified against Windows (D1162):
+//! Known from Wine's behaviour only, and unverified against Windows (D1272):
 //!
 //! - any character that is no conversion is written like those letters, and
 //!   a specification the string ends in is dropped: nothing is an error;
@@ -559,7 +559,7 @@ mod tests {
     }
 
     /// Learn's size prefixes for an integer, and the bits each selects in
-    /// 64-bit and in 32-bit code. `hh` is a `short` here (D1161).
+    /// 64-bit and in 32-bit code. `hh` is a `short` here (D1271).
     const SIZES: [(&str, u32, u32); 11] = [
         ("", 32, 32),
         ("hh", 16, 16),

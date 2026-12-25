@@ -1,6 +1,6 @@
 // level: crt
 //
-// M11, D1163: ntdll's SIDs, LUIDs and access masks, and its access control
+// M11, D1273: ntdll's SIDs, LUIDs and access masks, and its access control
 // lists, as the oracle knows them. Prints statuses, sizes and strings.
 #include "m11_b_p02.h"
 

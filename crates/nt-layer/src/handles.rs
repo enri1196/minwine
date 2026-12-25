@@ -318,7 +318,7 @@ pub enum Object {
     ChildThread(Arc<crate::process::ChildProcess>),
     /// A registry key (D305).
     Key(Arc<crate::registry::KeyObject>),
-    /// A token (D543, D1169).
+    /// A token (D543, D1300).
     Token(Arc<crate::tokens::TokenObject>),
     /// A job (D798).
     Job(Arc<crate::jobs::Job>),
@@ -329,7 +329,7 @@ pub enum Object {
     KeyedEvent(Arc<crate::keyed::KeyedEvent>),
     /// An object directory or symbolic link of `\KnownDlls` (D984).
     Namespace(crate::objdir::NsObject),
-    /// An object of the base API's calls (D1169).
+    /// An object of the base API's calls (D1300).
     Base(Arc<crate::base::BaseObject>),
 }
 

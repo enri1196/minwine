@@ -15,7 +15,7 @@
 //!   of the process: Windows' known-DLL sections are permanent objects.
 //!   Each open hands out a handle to the same section.
 //! - `\KnownDlls32` is empty: minwine has no 32-bit guests (plan §1).
-//!   Other object directories and links are [`crate::base`]'s (D1169).
+//!   Other object directories and links are [`crate::base`]'s (D1300).
 
 use std::collections::HashMap;
 use std::os::unix::fs::MetadataExt;
@@ -306,7 +306,7 @@ pub(crate) fn open(
 ) -> Result<NtReply, NtStatus> {
     let resolved = match resolve(b, oa)? {
         Some(r) => r,
-        // A directory or link of a program's, or another of Windows' (D1169).
+        // A directory or link of a program's, or another of Windows' (D1300).
         None => return crate::base::names::open(b, link, handle_out, access, oa),
     };
     let object = match (resolved, link) {

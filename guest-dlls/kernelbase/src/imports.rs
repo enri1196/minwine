@@ -250,7 +250,7 @@ guest_common::imports! {
     fn NtLoadKeyEx(target: Ptr, file: Ptr, flags: u32, trust: SPtr, event: SPtr, access: u32, root: Ptr, iosb: Ptr) -> u32;
     fn NtSaveKeyEx(key: SPtr, file: SPtr, format: u32) -> u32;
     fn NtRestoreKey(key: SPtr, file: SPtr, flags: u32) -> u32;
-    // P05 (D1169).
+    // P05 (D1300).
     fn RtlCheckTokenMembershipEx(token: SPtr, sid: Ptr, flags: u32, member: Ptr) -> u32;
     fn NtCreatePrivateNamespace(handle: Ptr, access: u32, oa: Ptr, boundary: Ptr) -> u32;
     fn NtOpenPrivateNamespace(handle: Ptr, access: u32, oa: Ptr, boundary: Ptr) -> u32;

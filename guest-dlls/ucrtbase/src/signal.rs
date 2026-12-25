@@ -137,7 +137,7 @@ fn seh_filter_exe_in(st: State, code: u32, info: u64) -> i32 {
         SIG_DFL => EXCEPTION_CONTINUE_SEARCH,
         SIG_IGN => EXCEPTION_CONTINUE_EXECUTION,
         _ => {
-            // `_pxcptinfoptrs` for the handler (Learn "signal", D1161).
+            // `_pxcptinfoptrs` for the handler (Learn "signal", D1271).
             let pointers = GuestPtr::<u64>::new(crate::cxxstate::__pxcptinfoptrs());
             let saved = pointers.read();
             pointers.write(info);

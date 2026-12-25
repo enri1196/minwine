@@ -1,4 +1,4 @@
-//! Tokens (D543, D798, D909, D1169): a process has one, a thread may
+//! Tokens (D543, D798, D909, D1300): a process has one, a thread may
 //! impersonate with another, and a program can copy, filter and change them.
 //!
 //! - A process's token is made at its first use: the prefix's one user
@@ -323,7 +323,7 @@ fn token_of(b: &NtLayer, h: Handle, needed: u32) -> Result<Arc<TokenObject>, NtS
     if access & needed != needed { Err(NtStatus::ACCESS_DENIED) } else { Ok(t) }
 }
 
-/// The token calls of D1169.
+/// The token calls of D1300.
 pub(crate) fn dispatch(b: &mut NtLayer, ctx: &CallCtx, r: TokenRequest) -> Result<NtReply, NtStatus> {
     match r {
         TokenRequest::Duplicate { token, access, attributes, level, effective_only, token_type, handle_out } => {
@@ -569,7 +569,7 @@ pub(crate) fn domain_sid(user_sid: &[u8], rid: u32) -> Vec<u8> {
 /// 48656215886) was an elevated administrator's, with Administrators in
 /// the user's place and a third ACE, `GENERIC_READ | GENERIC_EXECUTE` for
 /// the logon session's SID (`S-1-5-5-0-…`). minwine leaves that ACE out
-/// (`limit token-logon-sid`): its token has a logon SID since D1169, but every
+/// (`limit token-logon-sid`): its token has a logon SID since D1300, but every
 /// object made without a descriptor would change with it. The standard user's
 /// DACL is inferred from the administrator's.
 fn default_dacl(user_sid: &[u8]) -> Vec<u8> {

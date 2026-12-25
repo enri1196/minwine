@@ -186,7 +186,7 @@ pub mod symbolic_link {
     };
 }
 
-/// Process and thread state change objects (D1170): phnt's
+/// Process and thread state change objects (D1301): phnt's
 /// `PROCESS_STATE_CHANGE_STATE` and `THREAD_STATE_CHANGE_STATE`, one value, and
 /// the two actions. The generic mapping is inferred from the right's name.
 pub mod state_change {

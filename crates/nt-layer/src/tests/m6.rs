@@ -1582,7 +1582,7 @@ fn impersonation_thread_tokens_and_access_checks() {
     let q = RawCall::new(Sysno::NtQueryInformationToken, &[tok.0, 9, INFO, 4, PLEN]);
     assert_eq!(t.call(q), NtStatus::SUCCESS);
     assert_eq!(t.m.read_u32(INFO).unwrap(), 2, "SecurityImpersonation");
-    // Its privileges are its own to adjust (D1169).
+    // Its privileges are its own to adjust (D1300).
     let tok_all = ok(open(&mut t, me, 0x000F_01FF));
     let adj = RawCall::new(Sysno::NtAdjustPrivilegesToken, &[tok_all.0, 1, 0, 0, 0, 0]);
     assert_eq!(t.call(adj), NtStatus::SUCCESS);

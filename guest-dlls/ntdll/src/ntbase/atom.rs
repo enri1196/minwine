@@ -1,4 +1,4 @@
-//! The global atom table's calls (D1170): the table kernel32's
+//! The global atom table's calls (D1301): the table kernel32's
 //! `GlobalAddAtom` and window properties use (D862, D378), kept by the
 //! runtime behind the private window bridge's atom operation.
 

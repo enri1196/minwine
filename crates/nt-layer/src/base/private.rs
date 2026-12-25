@@ -1,4 +1,4 @@
-//! Private namespaces (D1169): a directory known by its boundary descriptor
+//! Private namespaces (D1300): a directory known by its boundary descriptor
 //! (`rtl::boundary`) in place of a name (Learn, "Object namespaces").
 //!
 //! - Two descriptors are one boundary when their name, SIDs and label are

@@ -1,4 +1,4 @@
-//! Tokens copied, filtered and changed (D1169): `NtDuplicateToken`,
+//! Tokens copied, filtered and changed (D1300): `NtDuplicateToken`,
 //! `NtFilterToken`, `NtAdjustGroupsToken` and `NtSetInformationToken`, by
 //! Learn's `DuplicateTokenEx`, `CreateRestrictedToken`, `AdjustTokenGroups`
 //! and `SetTokenInformation`.

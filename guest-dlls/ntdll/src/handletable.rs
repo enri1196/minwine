@@ -1,4 +1,4 @@
-//! ntdll's handle tables (D1165), over [`rtl::handle_table`]. The caller
+//! ntdll's handle tables (D1275), over [`rtl::handle_table`]. The caller
 //! serializes the calls.
 
 use nt_types::status::NtStatus;

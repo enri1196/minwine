@@ -1,4 +1,4 @@
-// What P05's programs share (D1169): m11_b_p02.h's checks and lookups, and
+// What P05's programs share (D1300): m11_b_p02.h's checks and lookups, and
 // more statuses. Prototypes are phnt's.
 #ifndef M11_B_P05_H
 #define M11_B_P05_H

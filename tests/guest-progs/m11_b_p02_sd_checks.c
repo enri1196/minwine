@@ -1,7 +1,7 @@
 // level: crt
 // link: advapi32
 //
-// M11, D1163, self-checking (D49, oracle = no): what Wine lacks of ntdll's
+// M11, D1273, self-checking (D49, oracle = no): what Wine lacks of ntdll's
 // security descriptors or answers differently, boundary descriptors, and the
 // descriptors of a program's own objects (RtlNewSecurityObject and its kin),
 // by phnt's and Learn's contracts. "observe" lines are inferred rules for a

@@ -3045,7 +3045,7 @@ impl Family {
         Ok(())
     }
 
-    /// The object named `name` stays, but no name finds it any more (D1169).
+    /// The object named `name` stays, but no name finds it any more (D1300).
     pub fn remove_name(&self, g: &Guard<'_>, name: &[u16]) {
         let Some(o) = self.lookup_name(g, name, false).and_then(|id| self.valid(id)) else { return };
         let n = self.get(o + O_NAME);

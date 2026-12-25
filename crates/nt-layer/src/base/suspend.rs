@@ -1,5 +1,5 @@
 //! Whole processes suspended and resumed, and the state change objects that
-//! undo it (D1170).
+//! undo it (D1301).
 //!
 //! - Suspending this process suspends each of its threads, the calling one
 //!   last. Another process is reached only while its first thread has not

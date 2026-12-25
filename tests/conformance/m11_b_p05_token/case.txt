@@ -1,4 +1,4 @@
-# M11, D1169 (tests/guest-progs/m11_b_p05_token.c): the token calls of
+# M11, D1300 (tests/guest-progs/m11_b_p05_token.c): the token calls of
 # ntdll, CheckTokenMembership and CheckTokenMembershipEx.
 # Self-checking, no goldens: it must exit 0 (D49).
 exe = m11_b_p05_token.exe

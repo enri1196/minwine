@@ -1,9 +1,9 @@
-# D1163. ntdll's SIDs, ACLs, security descriptors, privileges and token checks
+# D1273. ntdll's SIDs, ACLs, security descriptors, privileges and token checks
 
 - **Status:** active
 - **Recorded:** 2026-12-24
 - **Milestone:** M11
-- **Amended by:** D1164, D1169
+- **Amended by:** D1274, D1300
 - **Superseded by:** —
 
 ntdll exports 107 of the 108 functions of package P02 of the base API plan:

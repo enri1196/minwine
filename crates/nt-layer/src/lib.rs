@@ -443,7 +443,7 @@ pub struct NtLayer {
     serving: Arc<Serving>,
     /// The children this process created, in creation order (D278).
     children: Vec<std::sync::Weak<process::ChildProcess>>,
-    /// The process's token (D798, D1169).
+    /// The process's token (D798, D1300).
     pub(crate) tokens: tokens::Tokens,
     /// The process token is an elevated one (D1138).
     elevated: bool,
@@ -2039,7 +2039,7 @@ impl NtLayer {
             registry::hivefile::closed(self, k);
         }
         // The last handle of a base object may undo what was done with it
-        // (D1170).
+        // (D1301).
         if let Object::Base(o) = &e.object
             && !self.handles.contains_base(o)
         {

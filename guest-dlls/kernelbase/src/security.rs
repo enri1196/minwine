@@ -491,7 +491,7 @@ pub extern "system" fn FreeSid(sid: Ptr) -> u64 {
 }
 
 /// `BOOL CheckTokenMembership(HANDLE TokenHandle, PSID SidToCheck, PBOOL
-/// IsMember)` (D738 item 12, D794, D1169): `CheckTokenMembershipEx` without
+/// IsMember)` (D738 item 12, D794, D1300): `CheckTokenMembershipEx` without
 /// flags.
 #[unsafe(no_mangle)]
 pub extern "system" fn CheckTokenMembership(token: SPtr, sid: Ptr, member: Ptr) -> u32 {
@@ -499,7 +499,7 @@ pub extern "system" fn CheckTokenMembership(token: SPtr, sid: Ptr, member: Ptr) 
 }
 
 /// `BOOL CheckTokenMembershipEx(HANDLE TokenHandle, PSID SidToCheck, DWORD
-/// Flags, PBOOL IsMember)` (D1169): `RtlCheckTokenMembershipEx`. NULL is the
+/// Flags, PBOOL IsMember)` (D1300): `RtlCheckTokenMembershipEx`. NULL is the
 /// token in effect. The SID is a member when it is the token's user (D794) or
 /// a group enabled in it. A token handle must be an impersonation token's
 /// (Learn): `ERROR_NO_IMPERSONATION_TOKEN` for a primary one's (inferred). A

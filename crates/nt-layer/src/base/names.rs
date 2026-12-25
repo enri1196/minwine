@@ -1,4 +1,4 @@
-//! Object directories and symbolic links a program makes (D1169), and what a
+//! Object directories and symbolic links a program makes (D1300), and what a
 //! name leads to through them.
 //!
 //! - The directories every process finds are [`SYSTEM`]'s; `\KnownDlls` stays
