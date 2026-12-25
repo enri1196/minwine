@@ -404,7 +404,9 @@ fn out(t: &mut Thunk<'_>, shape: Shape, fix: Fix, [buf, len, ret]: [usize; 3], r
     // Processor records are counted even when only their length is asked.
     let asks_size = a[buf] == 0 && !matches!(shape, Shape::ProcessorRecords);
     t.call.args[buf] = if asks_size { 0 } else { scratch };
-    t.call.args[len] = u64::from(len64);
+    // No buffer and no length is a question for the length, also of a class
+    // short enough for what `grow` adds.
+    t.call.args[len] = if asks_size && len32 == 0 { 0 } else { u64::from(len64) };
     t.call.args[ret] = ret_scratch;
     t.fixups.push(Fixup::Out(Out {
         shape,
@@ -693,11 +695,11 @@ pub(super) fn token(t: &mut Thunk<'_>) -> Result<(), NtStatus> {
         // TokenOwner, TokenPrimaryGroup, TokenDefaultDacl.
         4..=6 => Shape::Token(TokenHead::Pointer),
         // TokenGroups, TokenRestrictedSids, TokenLogonSid.
-        2 | 13 | 28 => Shape::Token(TokenHead::Groups),
+        2 | 11 | 28 => Shape::Token(TokenHead::Groups),
         // TokenLinkedToken.
         19 => Shape::Ptr,
         // TokenGroupsAndPrivileges, TokenSecurityAttributes.
-        11 | 31 => return Err(NtStatus::NOT_IMPLEMENTED),
+        13 | 31 => return Err(NtStatus::NOT_IMPLEMENTED),
         _ => return Ok(()),
     };
     out(t, shape, Fix::None, [2, 3, 4], false)

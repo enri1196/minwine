@@ -1,0 +1,11 @@
+# M11, D1175 (tests/guest-progs/m11_b_p08_names.c):
+# the ANSI forms of advapi32's SID, descriptor, account and file security
+# functions, privilege names, IsTextUnicode and the ANSI audit functions, by
+# Learn's contracts.
+# "observe" lines are inferred rules, for a native run to settle.
+# Self-checking, no goldens: it must exit 0 (D49).
+exe = m11_b_p08_names.exe
+since = M11
+oracle = no
+profiles = no-display
+timeout-seconds = 60

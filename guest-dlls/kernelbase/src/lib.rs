@@ -18,6 +18,8 @@
 //! - [`time`], [`version`], [`string`], [`console`], [`error`]
 //!   (`FormatMessage`);
 //! - [`security`]: read-only process tokens (D543);
+//! - [`secbase`]: access control lists, SIDs, security descriptors and
+//!   thread tokens; [`audit`]: the audit messages (M11, D1175);
 //! - [`symlink`]: symbolic links (M11, D833);
 //! - [`procinfo`], [`residency`]: process and system information, code
 //!   writes, page locks and page advice (M11, D1111, D1112);
@@ -36,6 +38,7 @@ extern crate alloc;
 
 pub mod actctx;
 pub mod ansi;
+pub mod audit;
 mod base;
 pub mod beep;
 pub mod console;
@@ -74,6 +77,7 @@ pub mod registry;
 pub mod registry_a;
 pub mod residency;
 pub mod resource;
+pub mod secbase;
 pub mod security;
 pub mod shlwapi;
 pub mod string;
@@ -81,6 +85,7 @@ pub mod symlink;
 pub mod sync;
 pub mod thread;
 pub mod time;
+pub mod timezones;
 pub mod tls;
 pub mod uilang;
 pub mod version;

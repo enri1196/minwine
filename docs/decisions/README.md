@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-1143 entries: 1130 active, 13 superseded.
+1146 entries: 1133 active, 13 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -921,7 +921,7 @@ is in `claude.md`, section "Decisions".
 | D906 | M11: Clair Obscur's msvcp140 gaps: wide streams, exception_ptr, locale building and the istream extractors | active | M11 | D911 | — | [D906-m11-clair-obscur-s-msvcp140-gaps-wide-streams-exception-ptr-locale-building-and-istream-extractors.md](D906-m11-clair-obscur-s-msvcp140-gaps-wide-streams-exception-ptr-locale-building-and-istream-extractors.md) |
 | D907 | M11: Clair Obscur's kernel32, setupapi, iphlpapi, ole32, shell32, ws2_32 and vcruntime140 gaps | active | M11 | D1138 | — | [D907-m11-clair-obscur-s-kernel32-setupapi-iphlpapi-ole32-shell32-ws2-32-and-vcruntime140-gaps.md](D907-m11-clair-obscur-s-kernel32-setupapi-iphlpapi-ole32-shell32-ws2-32-and-vcruntime140-gaps.md) |
 | D908 | M11: SetDllDirectory, a DLL directory in ntdll searched after the application directory | active | M11 | D912 | — | [D908-m11-setdlldirectory-a-dll-directory-in-ntdll-searched-after-the-application-directory.md](D908-m11-setdlldirectory-a-dll-directory-in-ntdll-searched-after-the-application-directory.md) |
-| D909 | M11: Clair Obscur's second Win32 gaps: thread tokens and AccessCheck, processor counts, PathMatchSpecA, compartments, setupapi device lists (amends D798) | active | M11 | — | — | [D909-m11-clair-obscur-s-second-win32-gaps.md](D909-m11-clair-obscur-s-second-win32-gaps.md) |
+| D909 | M11: Clair Obscur's second Win32 gaps: thread tokens and AccessCheck, processor counts, PathMatchSpecA, compartments, setupapi device lists (amends D798) | active | M11 | D1176 | — | [D909-m11-clair-obscur-s-second-win32-gaps.md](D909-m11-clair-obscur-s-second-win32-gaps.md) |
 | D910 | M11: crypt32 chains, writable memory stores and ncrypt for msquic (amends D904) | active | M11 | — | — | [D910-m11-crypt32-chains-writable-memory-stores-and-ncrypt-for-msquic.md](D910-m11-crypt32-chains-writable-memory-stores-and-ncrypt-for-msquic.md) |
 | D911 | M11: Clair Obscur's second msvcp140 gaps: the Concurrency task helpers, math helpers and stream members | active | M11 | — | — | [D911-m11-clair-obscur-s-second-msvcp140-gaps-the-concurrency-task-helpers-math-helpers-and-stream-members.md](D911-m11-clair-obscur-s-second-msvcp140-gaps-the-concurrency-task-helpers-math-helpers-and-stream-members.md) |
 | D912 | M11: the current directory in the standard DLL search, and GetDllDirectory's last error, as observed | active | M11 | — | — | [D912-m11-the-current-directory-in-the-standard-dll-search-and-getdlldirectory-s-last-error-observed.md](D912-m11-the-current-directory-in-the-standard-dll-search-and-getdlldirectory-s-last-error-observed.md) |
@@ -1167,6 +1167,9 @@ is in `claude.md`, section "Decisions".
 | D1166 | ntdll's containers and compression: reviewed rules and sources | active | M11 | — | — | [D1166-m11-ntdll-containers-reviewed-rules-and-sources.md](D1166-m11-ntdll-containers-reviewed-rules-and-sources.md) |
 | D1171 | kernel32's calendars, formats, locale changes, scripts and NLS versions | active | M11 | D1172 | — | [D1171-kernel32-calendars-formats-locale-changes-scripts-and-nls-versions.md](D1171-kernel32-calendars-formats-locale-changes-scripts-and-nls-versions.md) |
 | D1172 | The user's locale changes in formats and in oleaut32 | active | M11 | — | — | [D1172-the-users-locale-changes-in-formats-and-in-oleaut32.md](D1172-the-users-locale-changes-in-formats-and-in-oleaut32.md) |
+| D1175 | advapi32's security, token, account and privilege functions | active | M11 | D1176 | — | [D1175-advapi32-security-token-account-and-privilege-functions.md](D1175-advapi32-security-token-account-and-privilege-functions.md) |
+| D1176 | Access entries that are not evaluated deny, and security calls do not follow a tree's links (amends D909, D1175) | active | M11 | D1200 | — | [D1176-access-entries-not-evaluated-and-links-in-security-calls.md](D1176-access-entries-not-evaluated-and-links-in-security-calls.md) |
 | D1199 | ntdll's wide classes come from CTYPE1 and Learn, and what D1162 leaves out | active | M11 | — | — | [D1199-ntdll-s-wide-classes-come-from-ctype1-and-learn-and-what-d1162-leaves-out.md](D1199-ntdll-s-wide-classes-come-from-ctype1-and-learn-and-what-d1162-leaves-out.md) |
+| D1200 | Tree calls set only what stands in a container held open (amends D1176) | active | M11 | — | — | [D1200-tree-calls-set-only-what-stands-in-an-open-container.md](D1200-tree-calls-set-only-what-stands-in-an-open-container.md) |
 
 <!-- index:end -->

@@ -153,6 +153,9 @@ impl NtStatus {
     pub const PIPE_CONNECTED: Self = Self(0xC000_00B2);
     /// I/O on a listening instance (`ERROR_PIPE_LISTENING`).
     pub const PIPE_LISTENING: Self = Self(0xC000_00B3);
+    /// `ImpersonateNamedPipeClient` before anything was read from the pipe
+    /// (`ERROR_CANNOT_IMPERSONATE`, D1175).
+    pub const CANNOT_IMPERSONATE: Self = Self(0xC000_010D);
     /// `WaitNamedPipe` timed out (`ERROR_SEM_TIMEOUT`).
     pub const IO_TIMEOUT: Self = Self(0xC000_00B5);
     // M6: waits, synchronization objects and threads.
@@ -410,6 +413,7 @@ impl NtStatus {
             0xC000_0191 => "STATUS_MUTANT_LIMIT_EXCEEDED",
             0xC000_0120 => "STATUS_CANCELLED",
             0xC000_010A => "STATUS_PROCESS_IS_TERMINATING",
+            0xC000_010D => "STATUS_CANNOT_IMPERSONATE",
             0xC000_013A => "STATUS_CONTROL_C_EXIT",
             0xC000_0264 => "STATUS_RESOURCE_NOT_OWNED",
             0xC000_0129 => "STATUS_TOO_MANY_THREADS",

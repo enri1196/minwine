@@ -15,16 +15,18 @@
 //! pointers point into them.
 
 use guest_common::ptr::{GuestPtr, addr_of, wcslen, write_ptr};
-use nt_types::abi::{ExplicitAccess, SecurityDescriptor, SecurityDescriptorRelative};
+use nt_types::abi::{ExplicitAccess, IoStatusBlock, SecurityDescriptor, SecurityDescriptorRelative};
+use nt_types::file::fsctl;
 use rtl::secdesc::{self, Acl, Child, Entry, Mapping, Sid};
 use rtl::sid;
 
 use crate::imports::{self as k, HeapBlock, LocalBlock};
-use crate::security::{MAX_ENTRIES, read_sid, trustee_sid};
+use crate::security::{MAX_ENTRIES, explicit_entry, read_sid};
 use nt_types::{Ptr, SPtr};
 
 const SUCCESS: u32 = 0;
 const ERROR_NOT_ENOUGH_MEMORY: u32 = 8;
+const ERROR_NOT_SUPPORTED: u32 = 50;
 const ERROR_INVALID_PARAMETER: u32 = 87;
 const ERROR_CALL_NOT_IMPLEMENTED: u32 = 120;
 const ERROR_INSUFFICIENT_BUFFER: u32 = 122;
@@ -40,22 +42,22 @@ const SE_REGISTRY_WOW64_32KEY: u32 = 12;
 const SE_REGISTRY_WOW64_64KEY: u32 = 13;
 
 /// `SECURITY_INFORMATION` bits (`winnt.h`).
-const OWNER: u32 = 0x1;
-const GROUP: u32 = 0x2;
-const DACL: u32 = 0x4;
-const SACL: u32 = 0x8;
+pub(crate) const OWNER: u32 = 0x1;
+pub(crate) const GROUP: u32 = 0x2;
+pub(crate) const DACL: u32 = 0x4;
+pub(crate) const SACL: u32 = 0x8;
 const PROTECTED_DACL: u32 = 0x8000_0000;
 /// `LABEL_SECURITY_INFORMATION`, `PROTECTED_SACL_SECURITY_INFORMATION`.
-const LABEL: u32 = 0x10;
+pub(crate) const LABEL: u32 = 0x10;
 const PROTECTED_SACL: u32 = 0x4000_0000;
 /// `SE_SACL_PRESENT`, `SE_SACL_AUTO_INHERITED`, `SE_SACL_PROTECTED`.
 const SE_SACL_PRESENT: u16 = 0x0010;
 const SE_SACL_AUTO_INHERITED: u16 = 0x0800;
 const SE_SACL_PROTECTED: u16 = 0x2000;
-const UNPROTECTED_DACL: u32 = 0x2000_0000;
+pub(crate) const UNPROTECTED_DACL: u32 = 0x2000_0000;
 
 /// `READ_CONTROL`, `WRITE_DAC`, `WRITE_OWNER`.
-const READ_CONTROL: u32 = 0x0002_0000;
+pub(crate) const READ_CONTROL: u32 = 0x0002_0000;
 const WRITE_DAC: u32 = 0x0004_0000;
 const WRITE_OWNER: u32 = 0x0008_0000;
 /// `KEY_WOW64_64KEY`, `KEY_WOW64_32KEY`.
@@ -72,11 +74,11 @@ const FILE_ATTRIBUTE_DIRECTORY: u32 = 0x10;
 const INVALID_FILE_ATTRIBUTES: u32 = u32::MAX;
 
 /// `SE_DACL_PRESENT`.
-const SE_DACL_PRESENT: u16 = 0x0004;
+pub(crate) const SE_DACL_PRESENT: u16 = 0x0004;
 
 /// The parts of a self-relative descriptor, in `SecurityDescriptorRelative`.
 #[derive(Clone, Copy)]
-enum Part {
+pub(crate) enum Part {
     Owner,
     Group,
     Dacl,
@@ -85,7 +87,7 @@ enum Part {
 
 /// How an object's descriptor is read and written.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Kind {
+pub(crate) enum Kind {
     /// An NT handle: a file or directory (or another kernel object, which
     /// the NT layer answers for files and keys only).
     Nt,
@@ -98,7 +100,7 @@ enum Kind {
 /// the directory service, providers, WMI) are `ERROR_CALL_NOT_IMPLEMENTED`
 /// (`limit security-object-types`); a value outside `SE_OBJECT_TYPE` is
 /// `ERROR_INVALID_PARAMETER` (inferred).
-fn kind_of(ty: u32, named: bool) -> Result<Kind, u32> {
+pub(crate) fn kind_of(ty: u32, named: bool) -> Result<Kind, u32> {
     match ty {
         SE_FILE_OBJECT => Ok(Kind::Nt),
         SE_KERNEL_OBJECT if !named => Ok(Kind::Nt),
@@ -119,10 +121,16 @@ fn wow_of(ty: u32) -> u32 {
 
 /// An object whose descriptor is read or written; the handle is closed on
 /// drop when it was opened here.
-struct Opened {
+pub(crate) struct Opened {
     kind: Kind,
     h: u64,
     close: bool,
+}
+
+impl Opened {
+    pub(crate) fn handle(&self) -> u64 {
+        self.h
+    }
 }
 
 impl Drop for Opened {
@@ -175,10 +183,10 @@ fn key_root(name: u64) -> Option<(u64, u64)> {
     None
 }
 
-/// Open key `sub` below `root` (0: the root) with `sam`.
-fn open_key(root: u64, sub: u64, sam: u32) -> Result<Opened, u32> {
+/// Open key `sub` below `root` (0: the root) with `options` and `sam`.
+fn open_key(root: u64, sub: u64, options: u32, sam: u32) -> Result<Opened, u32> {
     let mut h = 0u64;
-    let e = k::RegOpenKeyExW(root, sub, 0, sam, addr_of(&mut h));
+    let e = k::RegOpenKeyExW(root, sub, options, sam, addr_of(&mut h));
     if e != SUCCESS {
         return Err(e);
     }
@@ -187,7 +195,7 @@ fn open_key(root: u64, sub: u64, sam: u32) -> Result<Opened, u32> {
 }
 
 /// Open the object named `name` of kind `kind` with `access`.
-fn open_named(name: u64, kind: Kind, ty: u32, access: u32) -> Result<Opened, u32> {
+pub(crate) fn open_named(name: u64, kind: Kind, ty: u32, access: u32) -> Result<Opened, u32> {
     match kind {
         Kind::Nt => {
             let h = k::CreateFileW(name, access, SHARE_ALL, 0, OPEN_EXISTING, BACKUP_SEMANTICS, 0);
@@ -198,14 +206,42 @@ fn open_named(name: u64, kind: Kind, ty: u32, access: u32) -> Result<Opened, u32
         }
         Kind::Key => {
             let (root, sub) = key_root(name).ok_or(ERROR_INVALID_PARAMETER)?;
-            open_key(root, sub, access | wow_of(ty))
+            open_key(root, sub, 0, access | wow_of(ty))
         }
+    }
+}
+
+/// Where an object of a tree stands: the container that is held open, and
+/// the address of the object's name in it, the last part of its full name.
+#[derive(Clone, Copy)]
+pub(crate) struct Within<'a> {
+    pub dir: &'a Opened,
+    pub leaf: u64,
+}
+
+/// [`open_named`] for an object of a tree: the one that stands in the open
+/// container, never what a link leads to, which may be outside the tree
+/// (D1176). Whatever the container's name leads to by now, only an object of
+/// that container is opened (D1200). A link key opens itself. A link to a file or
+/// directory is `ERROR_NOT_SUPPORTED`: the host keeps no descriptor for a symlink.
+pub(crate) fn open_own(name: u64, within: Within, ty: u32, access: u32) -> Result<Opened, u32> {
+    let Within { dir, leaf } = within;
+    if dir.kind == Kind::Key {
+        return open_key(dir.h, leaf, nt_types::registry::options::OPEN_LINK, access | wow_of(ty));
+    }
+    let o = open_named(name, Kind::Nt, ty, access)?;
+    let (mut container, mut own, mut iosb) = (dir.h, 0u32, IoStatusBlock::default());
+    let (dir_at, own_at, iosb_at) = (addr_of(&mut container), addr_of(&mut own), addr_of(&mut iosb));
+    match k::NtFsControlFile(o.h, 0, 0, 0, iosb_at, fsctl::MINWINE_OWN_NAME, dir_at, 8, own_at, 4) {
+        0 if own != 0 => Ok(o),
+        0 => Err(ERROR_NOT_SUPPORTED),
+        s => Err(k::RtlNtStatusToDosError(s)),
     }
 }
 
 /// The self-relative descriptor of `o`'s parts `info`, in a `LocalAlloc`
 /// block.
-fn query(o: &Opened, info: u32) -> Result<LocalBlock, u32> {
+pub(crate) fn query(o: &Opened, info: u32) -> Result<LocalBlock, u32> {
     let mut need = 0u32;
     // The size is asked first; a descriptor that grows in between is asked
     // again.
@@ -235,12 +271,12 @@ fn query(o: &Opened, info: u32) -> Result<LocalBlock, u32> {
 }
 
 /// Self-relative descriptor `sd`'s control.
-fn control_of(sd: u64) -> u16 {
+pub(crate) fn control_of(sd: u64) -> u16 {
     GuestPtr::<SecurityDescriptorRelative>::new(sd).read().control
 }
 
 /// The address of part `p` of self-relative descriptor `sd`, 0 for none.
-fn part(sd: u64, p: Part) -> u64 {
+pub(crate) fn part(sd: u64, p: Part) -> u64 {
     let head = GuestPtr::<SecurityDescriptorRelative>::new(sd).read();
     match match p {
         Part::Owner => head.owner,
@@ -396,7 +432,7 @@ pub extern "system" fn GetSecurityInfo(
 // Setting.
 
 /// Where a named object's parent is, for the entries its DACL inherits.
-enum Parent {
+pub(crate) enum Parent {
     /// A file's: the directory's full path, NUL-terminated.
     File(HeapBlock),
     /// A key's: the predefined key and the path below it (`None`: the
@@ -406,7 +442,7 @@ enum Parent {
 
 /// The full path of file `name`'s directory; `None` at a volume's root or
 /// for a name that has no full path.
-fn file_parent(name: u64) -> Option<Parent> {
+pub(crate) fn file_parent(name: u64) -> Option<Parent> {
     let n = k::GetFullPathNameW(name, 0, 0, 0);
     if n == 0 {
         return None;
@@ -455,13 +491,21 @@ fn key_parent(name: u64, ty: u32) -> Option<Parent> {
     Some(Parent::Key(root, Some(path), wow_of(ty)))
 }
 
+/// What an object's DACL inherits from.
+enum Above<'a> {
+    Named(Parent),
+    /// The container a tree call holds open.
+    Held(&'a Opened),
+}
+
 /// The parent's descriptor (its DACL asked for); `None` when it cannot be
 /// read, which leaves nothing to inherit (inferred).
-fn parent_sd(p: &Parent) -> Option<LocalBlock> {
+fn parent_sd(p: &Above) -> Option<LocalBlock> {
     let o = match p {
-        Parent::File(path) => open_named(path.addr(), Kind::Nt, SE_FILE_OBJECT, READ_CONTROL).ok()?,
-        Parent::Key(root, path, wow) => {
-            open_key(*root, path.as_ref().map_or(0, HeapBlock::addr), READ_CONTROL | wow).ok()?
+        Above::Held(o) => return query(o, DACL).ok(),
+        Above::Named(Parent::File(path)) => open_named(path.addr(), Kind::Nt, SE_FILE_OBJECT, READ_CONTROL).ok()?,
+        Above::Named(Parent::Key(root, path, wow)) => {
+            open_key(*root, path.as_ref().map_or(0, HeapBlock::addr), 0, READ_CONTROL | wow).ok()?
         }
     };
     query(&o, DACL).ok()
@@ -504,9 +548,9 @@ fn reinherit(own: u64, parent: Option<&LocalBlock>, child: &Child) -> Result<Hea
 
 /// The object a set acts on: opened, its parent (named objects), whether
 /// it is a container, and its type's generic mapping.
-struct Target {
+struct Target<'a> {
     o: Opened,
-    parent: Option<Parent>,
+    parent: Option<Above<'a>>,
     container: bool,
     mapping: &'static Mapping,
 }
@@ -590,7 +634,7 @@ fn set(t: &Target, info: u32, owner: u64, group: u64, dacl: u64, sacl: u64) -> u
 }
 
 /// Part `p` (the owner or the group) of self-relative descriptor `sd`, if any.
-fn read_sid_part(sd: u64, p: Part) -> Option<Sid> {
+pub(crate) fn read_sid_part(sd: u64, p: Part) -> Option<Sid> {
     match part(sd, p) {
         0 => None,
         p => read_sid(p),
@@ -624,6 +668,21 @@ fn set_access(info: u32) -> u32 {
 /// `SetNamedSecurityInfoW`'s and `SetNamedSecurityInfoA`'s common part,
 /// `name` UTF-16.
 fn set_named(name: u64, ty: u32, info: u32, owner: u64, group: u64, dacl: u64, sacl: u64) -> u32 {
+    set_by_name(name, None, ty, info, owner, group, dacl, sacl)
+}
+
+/// Set the parts of object `name`, or of the object of a tree `within` says.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn set_by_name(
+    name: u64,
+    within: Option<Within>,
+    ty: u32,
+    info: u32,
+    owner: u64,
+    group: u64,
+    dacl: u64,
+    sacl: u64,
+) -> u32 {
     if name == 0 {
         return ERROR_INVALID_PARAMETER;
     }
@@ -634,17 +693,23 @@ fn set_named(name: u64, ty: u32, info: u32, owner: u64, group: u64, dacl: u64, s
     if let Err(e) = set_checks(info, owner, group) {
         return e;
     }
-    let o = match open_named(name, kind, ty, set_access(info)) {
+    let access = set_access(info);
+    let o = match within {
+        Some(w) => open_own(name, w, ty, access),
+        None => open_named(name, kind, ty, access),
+    };
+    let o = match o {
         Ok(o) => o,
         Err(e) => return e,
     };
+    let above = |named: Option<Parent>| within.map(|w| Above::Held(w.dir)).or(named.map(Above::Named));
     let t = match kind {
         Kind::Nt => {
             let attrs = k::GetFileAttributesW(name);
             let container = attrs != INVALID_FILE_ATTRIBUTES && attrs & FILE_ATTRIBUTE_DIRECTORY != 0;
-            Target { o, parent: file_parent(name), container, mapping: &secdesc::FILE_MAPPING }
+            Target { o, parent: above(file_parent(name)), container, mapping: &secdesc::FILE_MAPPING }
         }
-        Kind::Key => Target { o, parent: key_parent(name, ty), container: true, mapping: &secdesc::KEY_MAPPING },
+        Kind::Key => Target { o, parent: above(key_parent(name, ty)), container: true, mapping: &secdesc::KEY_MAPPING },
     };
     set(&t, info, owner, group, dacl, sacl)
 }
@@ -742,7 +807,7 @@ fn set_entries_in_acl(count: u32, list: u64, old: u64, new_out: u64, wide: bool)
         return ERROR_INVALID_PARAMETER;
     }
     let none: Sid = ([0; sid::length(sid::MAX_SUB_AUTHORITIES)], 0);
-    let mut entries = [Entry { mode: 0, mask: 0, inherit: 0, sid: none }; MAX_ENTRIES];
+    let mut entries = [Entry { mode: 0, mask: 0, inherit: 0, objects: None, sid: none }; MAX_ENTRIES];
     let mut n = 0;
     for i in 0..count as usize {
         let e = GuestPtr::<ExplicitAccess>::new(list).add(i).read();
@@ -752,18 +817,12 @@ fn set_entries_in_acl(count: u32, list: u64, old: u64, new_out: u64, wide: bool)
             SET_AUDIT_SUCCESS | SET_AUDIT_FAILURE => return ERROR_CALL_NOT_IMPLEMENTED,
             _ => {}
         }
-        let sid = match trustee_sid(
-            nt_types::wide(e.trustee_multiple_trustee),
-            e.trustee_form,
-            nt_types::wide(e.trustee_name),
-            wide,
-        ) {
-            Ok(s) => s,
+        let entry = match explicit_entry(&e, wide) {
+            Ok(entry) => entry,
             Err(err) => return err,
         };
         let Some(slot) = entries.get_mut(n) else { return ERROR_NOT_ENOUGH_MEMORY };
-        let inherit = u8::try_from(e.inheritance).unwrap_or(u8::MAX);
-        *slot = Entry { mode: e.access_mode, mask: e.access_permissions, inherit, sid };
+        *slot = entry;
         n += 1;
     }
     if n == 0 && old == 0 {
@@ -795,7 +854,7 @@ fn set_entries_in_acl(count: u32, list: u64, old: u64, new_out: u64, wide: bool)
 /// (Learn): the entries merged into a copy of `OldAcl`
 /// (`rtl::secdesc::set_entries`, the merge of `BuildSecurityDescriptorW`),
 /// in canonical order, in `LocalAlloc` memory. Trustees as
-/// `BuildSecurityDescriptorW`'s (D794, D844); at most 32 entries.
+/// `BuildSecurityDescriptorW`'s (D794, D844, D1176); at most 32 entries.
 #[unsafe(no_mangle)]
 pub extern "system" fn SetEntriesInAclW(count: u32, list: Ptr, old: Ptr, new_acl: Ptr) -> u32 {
     let list = nt_types::wide(list);

@@ -1,7 +1,7 @@
 //! `NtFsControlFile` on a file that is not a pipe end (M9 Task 17, D302):
 //! the sparse flag, zeroed and allocated ranges in 64 KiB units, symlink
 //! reparse points (D833), the compression query, and minwine's private
-//! range copy.
+//! range copy and question whether a name is the file's own (D1176).
 //!
 //! Each request is checked under the NT-layer lock and runs on the blocking
 //! executor without it (D95, D255): its one terminal completion publishes
@@ -19,6 +19,7 @@ use nt_types::{Handle, NtStatus};
 
 use crate::files::{Prepared, io_status};
 use crate::handles::{Access, FileObject, Object};
+use crate::vfs::NtPath;
 use crate::{CallCtx, NtLayer, pending};
 
 const UNIT: u64 = fsctl::SPARSE_UNIT;
@@ -42,6 +43,11 @@ pub(crate) fn prepare(b: &mut NtLayer, ctx: &CallCtx, req: NtRequest) -> Result<
     if matches!(code, fsctl::SET_REPARSE_POINT | fsctl::GET_REPARSE_POINT) {
         input = crate::reparse::control(b, &f, access, code, &input, output_length)?;
     }
+    if code == fsctl::MINWINE_OWN_NAME {
+        let dir = <[u8; 8]>::try_from(input.as_slice()).map_err(|_| NtStatus::INVALID_PARAMETER)?;
+        let (dir, _) = crate::files::file_of(b, Handle(u64::from_le_bytes(dir)))?;
+        input = u32::from(own_name(b, &f, &dir)?).to_le_bytes().to_vec();
+    }
     let source = check(b, &f, access, code, &input, output_length)?;
     let event = crate::files::event_of(b, notify)?;
     let mode = crate::files::mode_of(&object);
@@ -61,6 +67,21 @@ pub(crate) fn prepare(b: &mut NtLayer, ctx: &CallCtx, req: NtRequest) -> Result<
     })?;
     let job = b.submit_request(id);
     Ok(Prepared::Block(crate::files::job_op(b, object, access, job)))
+}
+
+/// Does `f` itself, not a link to it, stand in the open directory `dir`
+/// under the last part of its name? Neither a device nor a console is asked.
+fn own_name(b: &NtLayer, f: &FileObject, dir: &FileObject) -> Result<bool, NtStatus> {
+    use std::os::unix::fs::MetadataExt;
+    let path = f.nt_path();
+    if !matches!(&path, NtPath::File { .. }) {
+        return Err(NtStatus::INVALID_DEVICE_REQUEST);
+    }
+    if !dir.is_dir || !matches!(dir.nt_path(), NtPath::File { .. }) {
+        return Err(NtStatus::NOT_A_DIRECTORY);
+    }
+    let m = f.file.metadata().map_err(|e| io_status(&e))?;
+    b.vfs.stands_in(&dir.file, &path, (m.dev(), m.ino()))
 }
 
 /// Everything a control code can refuse before it runs (D302): the file
@@ -123,6 +144,11 @@ fn check(
                 return Err(NtStatus::BUFFER_TOO_SMALL);
             }
         }
+        fsctl::MINWINE_OWN_NAME => {
+            if output_length < 4 {
+                return Err(NtStatus::BUFFER_TOO_SMALL);
+            }
+        }
         fsctl::MINWINE_COPY_RANGE => {
             if f.is_dir {
                 return Err(NtStatus::INVALID_DEVICE_REQUEST);
@@ -178,8 +204,8 @@ pub(crate) fn execute(
         fsctl::GET_COMPRESSION => Ok((NtStatus::SUCCESS, 2, vec![0, 0])),
         // Done under the lock (D833).
         fsctl::SET_REPARSE_POINT => Ok((NtStatus::SUCCESS, 0, vec![])),
-        // The buffer `reparse::control` built, cut to the output.
-        fsctl::GET_REPARSE_POINT => {
+        // What was built under the lock, cut to the output.
+        fsctl::GET_REPARSE_POINT | fsctl::MINWINE_OWN_NAME => {
             let n = input.len().min(length);
             let status = if n < input.len() { NtStatus::BUFFER_OVERFLOW } else { NtStatus::SUCCESS };
             Ok((status, n as u64, input[..n].to_vec()))

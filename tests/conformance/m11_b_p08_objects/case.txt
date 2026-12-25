@@ -1,0 +1,10 @@
+# M11, D1175 (tests/guest-progs/m11_b_p08_objects.c):
+# descriptors made absolute, a pipe's client impersonated, keys renamed and
+# hives unloaded, and the registry's time zones, by Learn's contracts.
+# "observe" lines are inferred rules, for a native run to settle.
+# Self-checking, no goldens: it must exit 0 (D49).
+exe = m11_b_p08_objects.exe
+since = M11
+oracle = no
+profiles = no-display
+timeout-seconds = 60

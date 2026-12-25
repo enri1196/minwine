@@ -37,8 +37,15 @@ impl T {
         (s, Handle(self.m.read_u64(OUT).unwrap()))
     }
 
+    /// A handle to `name` that reads its attributes.
+    pub(super) fn attributes_handle(&mut self, name: &str, options: u32) -> Handle {
+        let (s, h) = self.create(0, name, acc::FILE_READ_ATTRIBUTES | acc::SYNCHRONIZE, disp::FILE_OPEN, options);
+        assert_eq!(s, NtStatus::SUCCESS, "{name}");
+        h
+    }
+
     /// `NtFsControlFile` with `input` at `IN` and `out_len` bytes at `OUTB`.
-    fn reparse_ctl(&mut self, h: Handle, code: u32, input: &[u8], out_len: u64) -> NtStatus {
+    pub(super) fn reparse_ctl(&mut self, h: Handle, code: u32, input: &[u8], out_len: u64) -> NtStatus {
         self.m.write(IN, input).unwrap();
         let input_ptr = if input.is_empty() { 0 } else { IN };
         let out = if out_len == 0 { 0 } else { OUTB };
@@ -222,8 +229,118 @@ fn symlinks_are_reparse_points_read_back_listed_followed_and_deleted() {
     assert!(t._dirs.path("work/tdir").is_dir());
 }
 
-/// `OBJ_DONT_REPARSE` (D1120): no symlink reparse point is followed, at the
-/// end of the name or on the way.
+/// Only a link's own name says so: every link the host follows leads away,
+/// a loop included, as does System32, which is kept elsewhere (D1176).
+#[test]
+fn a_name_that_leads_elsewhere_is_told_from_the_file_s_own() {
+    let mut t = T::new("m11-own-name");
+    let (s, d) = t.create(0, r"\??\C:\work\d", RW, disp::FILE_CREATE, SYNC | opt::FILE_DIRECTORY_FILE);
+    assert_eq!(s, NtStatus::SUCCESS);
+    t.close(d);
+    let (s, h) = t.create(0, r"\??\C:\work\d\f", RW, disp::FILE_CREATE, SYNC);
+    assert_eq!(s, NtStatus::SUCCESS);
+    t.close(h);
+    let link = |to: &str, name: &str| std::os::unix::fs::symlink(to, t._dirs.path(name)).unwrap();
+    link("..", "work/d/loop");
+    link("f", "work/d/file");
+    link("d", "work/away");
+    assert_eq!(
+        t.make_link(r"\??\C:\work\marked", true, &symlink("d", "d", rp::SYMLINK_FLAG_RELATIVE)),
+        NtStatus::SUCCESS
+    );
+    let backup = SYNC | opt::FILE_OPEN_FOR_BACKUP_INTENT;
+    let mut own = |name: &str, dir: &str, options: u32| {
+        let d = t.attributes_handle(dir, backup);
+        let h = t.attributes_handle(name, options);
+        assert_eq!(t.reparse_ctl(h, fsctl::MINWINE_OWN_NAME, &d.0.to_le_bytes(), 3), NtStatus::BUFFER_TOO_SMALL);
+        assert_eq!(t.reparse_ctl(h, fsctl::MINWINE_OWN_NAME, &d.0.to_le_bytes(), 4), NtStatus::SUCCESS, "{name}");
+        assert_eq!(t.info(), 4);
+        let v = t.m.read_u32(OUTB).unwrap();
+        t.close(h);
+        t.close(d);
+        v
+    };
+    let (work, d) = (r"\??\C:\work", r"\??\C:\work\d");
+    // A file reached through a link stands in what the link leads to.
+    for (name, dir) in
+        [(d, work), (r"\??\C:\work\D\F", d), (r"\??\C:\work\away\f", d), (r"\??\C:\work\d\f", r"\??\C:\work\away")]
+    {
+        assert_eq!(own(name, dir, backup), 1, "{name}");
+    }
+    for (name, dir) in [
+        (r"\??\C:\work\d\loop", d),
+        (r"\??\C:\work\d\file", d),
+        (r"\??\C:\work\away", work),
+        (r"\??\C:\work\marked", work),
+        // Another directory, and a root, which stands in none.
+        (r"\??\C:\work\d\f", work),
+        (r"\??\C:\", r"\??\C:\"),
+        (r"\??\C:\Windows\System32", r"\??\C:\Windows"),
+    ] {
+        assert_eq!(own(name, dir, backup), 0, "{name}");
+    }
+    assert_eq!(own(r"\??\C:\work\marked", work, backup | opt::FILE_OPEN_REPARSE_POINT), 1, "opened itself");
+}
+
+#[test]
+fn a_directory_replaced_by_a_link_does_not_lend_it_its_files() {
+    let mut t = T::new("m11-own-name-race");
+    for (dir, file) in [("in", "f"), ("outside", "f")] {
+        std::fs::create_dir(t._dirs.path(&format!("work/{dir}"))).unwrap();
+        std::fs::write(t._dirs.path(&format!("work/{dir}/{file}")), dir).unwrap();
+    }
+    let backup = SYNC | opt::FILE_OPEN_FOR_BACKUP_INTENT;
+    let dir = t.attributes_handle(r"\??\C:\work\in", backup);
+    let first = t.attributes_handle(r"\??\C:\work\in\f", SYNC);
+    std::fs::rename(t._dirs.path("work/in"), t._dirs.path("work/moved")).unwrap();
+    std::os::unix::fs::symlink("outside", t._dirs.path("work/in")).unwrap();
+    let second = t.attributes_handle(r"\??\C:\work\in\f", SYNC);
+    for (h, own) in [(first, 1), (second, 0)] {
+        assert_eq!(t.reparse_ctl(h, fsctl::MINWINE_OWN_NAME, &dir.0.to_le_bytes(), 4), NtStatus::SUCCESS);
+        assert_eq!(t.m.read_u32(OUTB).unwrap(), own);
+    }
+}
+
+#[test]
+fn a_bad_question_about_a_name_gets_a_status() {
+    let mut t = T::new("m11-own-name-bad");
+    let backup = SYNC | opt::FILE_OPEN_FOR_BACKUP_INTENT;
+    let (s, h) = t.create(0, r"\??\C:\work\f", RW, disp::FILE_CREATE, SYNC);
+    assert_eq!(s, NtStatus::SUCCESS);
+    let dir = t.attributes_handle(r"\??\C:\work", backup);
+    let stale = t.attributes_handle(r"\??\C:\work", backup);
+    assert_eq!(t.call(RawCall::new(Sysno::NtCreateEvent, &[OUT, 0x1F_0003, 0, 0, 0])), NtStatus::SUCCESS);
+    let event = Handle(t.m.read_u64(OUT).unwrap());
+    let nul = t.attributes_handle(r"\??\NUL", SYNC);
+    t.close(stale);
+    let mut ask = |h: Handle, dir: Handle| t.reparse_ctl(h, fsctl::MINWINE_OWN_NAME, &dir.0.to_le_bytes(), 4);
+    assert_eq!(ask(h, dir), NtStatus::SUCCESS);
+    for (bad, status) in [
+        (Handle(0x7FFC), NtStatus::INVALID_HANDLE),
+        (stale, NtStatus::INVALID_HANDLE),
+        (Handle::NULL, NtStatus::INVALID_HANDLE),
+        (event, NtStatus::OBJECT_TYPE_MISMATCH),
+    ] {
+        assert_eq!(ask(bad, dir), status, "the file {bad:?}");
+        assert_eq!(ask(h, bad), status, "the directory {bad:?}");
+    }
+    // Not a file, not a directory.
+    assert_eq!(ask(nul, dir), NtStatus::NOT_IMPLEMENTED);
+    assert_eq!(ask(h, h), NtStatus::NOT_A_DIRECTORY);
+    assert_eq!(ask(h, nul), NtStatus::INVALID_DEVICE_REQUEST);
+    // No directory, half a handle.
+    for input in [&[][..], &dir.0.to_le_bytes()[..4]] {
+        assert_eq!(t.reparse_ctl(h, fsctl::MINWINE_OWN_NAME, input, 4), NtStatus::INVALID_PARAMETER);
+    }
+    // A NULL output, one past the mapping, an input past it.
+    t.m.write(IN, &dir.0.to_le_bytes()).unwrap();
+    for (input, out) in [(IN, 0), (IN, 0x7000_0000), (0x7000_0000, OUTB)] {
+        let code = u64::from(fsctl::MINWINE_OWN_NAME);
+        let call = RawCall::new(Sysno::NtFsControlFile, &[h.0, 0, 0, 0, IOSB, code, input, 8, out, 4]);
+        assert_eq!(t.call(call), NtStatus::ACCESS_VIOLATION, "{input:x} {out:x}");
+    }
+}
+
 #[test]
 fn a_name_that_may_not_reparse_stops_at_a_reparse_point() {
     let mut t = T::new("m11-dont-reparse");

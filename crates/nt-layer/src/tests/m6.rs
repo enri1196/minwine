@@ -1549,6 +1549,27 @@ fn an_elevated_process_has_an_elevated_token() {
     assert_eq!(t.call(q(0xdead_0000, 4)), NtStatus::ACCESS_VIOLATION);
 }
 
+/// D1175: no token has restricting SIDs, an empty `TOKEN_GROUPS`.
+#[test]
+fn a_process_token_has_no_restricting_sids() {
+    const INFO: u64 = QBUF;
+    const LEN: u64 = QBUF + 0x40;
+    let mut t = T::new("restricted-sids");
+    let tok = ok(t.handle_out(RawCall::new(Sysno::NtOpenProcessToken, &[u64::MAX, 0x8, OUT])));
+    let q = |tok: Handle, buffer: u64, size: u64| {
+        RawCall::new(Sysno::NtQueryInformationToken, &[tok.0, 11, buffer, size, LEN])
+    };
+    assert_eq!(t.call(q(tok, 0, 0)), NtStatus::BUFFER_TOO_SMALL);
+    assert_eq!(t.m.read_u32(LEN).unwrap(), 4);
+    t.m.write(INFO, &[0xAA; 8]).unwrap();
+    assert_eq!(t.call(q(tok, INFO, 8)), NtStatus::SUCCESS);
+    assert_eq!(t.m.read_vec(INFO, 8).unwrap(), [0, 0, 0, 0, 0xAA, 0xAA, 0xAA, 0xAA]);
+    assert_eq!(t.call(q(tok, 0xdead_0000, 8)), NtStatus::ACCESS_VIOLATION);
+    assert_eq!(t.call(q(Handle(0x7770), INFO, 8)), NtStatus::INVALID_HANDLE);
+    let event = ok(t.event(0, true, false));
+    assert_eq!(t.call(q(event, INFO, 8)), NtStatus::OBJECT_TYPE_MISMATCH);
+}
+
 #[test]
 fn impersonation_thread_tokens_and_access_checks() {
     const SD: u64 = QBUF + 0x100; // a self-relative security descriptor

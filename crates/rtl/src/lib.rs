@@ -52,12 +52,16 @@
 //!   [`splay`] and [`balanced`], with [`generic_table`], [`avl_table`] and
 //!   [`prefix`] on them; [`hash_table`], [`atom_table`], [`handle_table`],
 //!   [`rw_resource`] and [`zone`]; and [`compress`].
+//! - P08 (D1175): [`aclinfo`], what an ACL says to advapi32;
+//!   [`condition`], the text and bytes of a conditional entry; [`textuni`],
+//!   `IsTextUnicode`.
 
 #![no_std]
 
 pub mod access;
 pub mod account;
 pub mod acl;
+pub mod aclinfo;
 pub mod atom;
 pub mod atom_table;
 pub mod avl_table;
@@ -68,6 +72,7 @@ pub mod bytechar;
 pub mod case;
 pub mod claims;
 pub mod compress;
+pub mod condition;
 pub mod console;
 pub mod cp1252;
 pub mod cp437;
@@ -116,6 +121,7 @@ pub mod splay;
 // x64 unwinding and function tables; x86 has its own (D1131).
 #[cfg(not(target_arch = "x86"))]
 pub mod stackwalk;
+pub mod textuni;
 pub mod time;
 pub mod tone;
 pub mod uilang;

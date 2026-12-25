@@ -48,6 +48,58 @@ pub const PRIVILEGES: &[(&str, u32)] = &[
     ("SeDelegateSessionUserImpersonatePrivilege", 36),
 ];
 
+/// What `LookupPrivilegeDisplayName` says of each of [`PRIVILEGES`], in their
+/// order: the "User Right" of Learn's "Privilege Constants", without the full
+/// stop (inferred: that page says these are the strings Windows shows).
+const DISPLAY: [&str; PRIVILEGES.len()] = [
+    "Create a token object",
+    "Replace a process-level token",
+    "Lock pages in memory",
+    "Adjust memory quotas for a process",
+    "Add workstations to domain",
+    "Act as part of the operating system",
+    "Manage auditing and security log",
+    "Take ownership of files or other objects",
+    "Load and unload device drivers",
+    "Profile system performance",
+    "Change the system time",
+    "Profile single process",
+    "Increase scheduling priority",
+    "Create a pagefile",
+    "Create permanent shared objects",
+    "Back up files and directories",
+    "Restore files and directories",
+    "Shut down the system",
+    "Debug programs",
+    "Generate security audits",
+    "Modify firmware environment values",
+    "Bypass traverse checking",
+    "Force shutdown from a remote system",
+    "Remove computer from docking station",
+    "Synchronize directory service data",
+    "Enable computer and user accounts to be trusted for delegation",
+    "Perform volume maintenance tasks",
+    "Impersonate a client after authentication",
+    "Create global objects",
+    "Access Credential Manager as a trusted caller",
+    "Modify an object label",
+    "Increase a process working set",
+    "Change the time zone",
+    "Create symbolic links",
+    "Impersonate other users",
+];
+
+/// The name of the privilege whose LUID is `low` and `high` (D1175).
+pub fn name(low: u32, high: i32) -> Option<&'static str> {
+    PRIVILEGES.iter().find(|&&(_, luid)| luid == low && high == 0).map(|&(name, _)| name)
+}
+
+/// The display name, in English, of the privilege named by `units`, which is
+/// compared as [`lookup`] does (D1175).
+pub fn display(units: impl Iterator<Item = u16> + Clone) -> Option<&'static str> {
+    PRIVILEGES.iter().position(|(name, _)| same(name, units.clone())).map(|i| DISPLAY[i])
+}
+
 /// The LUID of the privilege named by `units` (UTF-16, no NUL), compared
 /// without regard to ASCII case (inferred: Windows' lookup ignores case).
 pub fn lookup(units: impl Iterator<Item = u16> + Clone) -> Option<u32> {
@@ -169,5 +221,17 @@ mod tests {
         // The table is by LUID, one each from 2 to 36.
         assert!(PRIVILEGES.iter().enumerate().all(|(i, &(_, l))| l == i as u32 + 2));
         assert_eq!(PRIVILEGES.len(), 35);
+    }
+
+    #[test]
+    fn names_and_display_names() {
+        assert_eq!(name(20, 0), Some("SeDebugPrivilege"));
+        assert_eq!(name(20, 1), None);
+        assert_eq!((name(0, 0), name(1, 0), name(37, 0)), (None, None, None));
+        let shown = |s: &str| display(s.encode_utf16());
+        assert_eq!(shown("SeRemoteShutdownPrivilege"), Some("Force shutdown from a remote system"));
+        assert_eq!(shown("sedebugprivilege"), Some("Debug programs"));
+        assert_eq!(shown("SeDelegateSessionUserImpersonatePrivilege"), Some("Impersonate other users"));
+        assert_eq!(shown("SeNoSuchPrivilege"), None);
     }
 }
