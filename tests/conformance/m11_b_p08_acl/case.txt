@@ -1,0 +1,7 @@
+# M11, D1175 (tests/guest-progs/m11_b_p08_acl.c):
+# advapi32's access control lists, SIDs and security descriptors built, read
+# and converted, as the oracle knows them.
+exe = m11_b_p08_acl.exe
+since = M11
+profiles = no-display
+timeout-seconds = 60

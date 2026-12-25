@@ -856,6 +856,21 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
+    #[layout(size = 44, x86 = 0x2C, no_padding, plain)]
+    /// `REG_TZI_FORMAT`: a time zone's `TZI` value in the registry (Learn,
+    /// `TIME_ZONE_INFORMATION`). kernelbase `timezones.rs` reads it (D1175).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct RegTziFormat {
+        pub bias: i32 = 0 | 0x0,
+        pub standard_bias: i32 = 4 | 0x4,
+        pub daylight_bias: i32 = 8 | 0x8,
+        pub standard_date: SystemTime = 12 | 0xC,
+        pub daylight_date: SystemTime = 28 | 0x1C,
+    }
+}
+
+crate::abi_struct! {
     #[layout(size = 432, x86 = 0x1B0, no_padding, plain)]
     /// `DYNAMIC_TIME_ZONE_INFORMATION` (`timezoneapi.h`): the members of
     /// `TIME_ZONE_INFORMATION` (here as one, the same 172 bytes), then the

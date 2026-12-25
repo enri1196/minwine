@@ -1,0 +1,7 @@
+# M11, D1175: m11_b_p08_names built for x86.
+# Self-checking, no goldens: it must exit 0 (D49).
+exe = m11_b_p08_wow64_names.exe
+since = M11
+oracle = no
+profiles = no-display
+timeout-seconds = 60

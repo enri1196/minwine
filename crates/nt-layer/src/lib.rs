@@ -1469,6 +1469,11 @@ impl NtLayer {
                     Err(s) => Handled::Reply(NtReply::Status(s)),
                 };
             }
+            NtRequest::FsControlFile {
+                file, io_status, code: nt_types::file::pipe::FSCTL_PIPE_IMPERSONATE, ..
+            } => {
+                return Handled::Reply(pipes::impersonate(self, ctx, file, io_status).unwrap_or_else(NtReply::Status));
+            }
             // The control codes of a file (D302): checked here, run without
             // this lock.
             req @ NtRequest::FsControlFile { file, .. } if fsctl::serves(self, file) => {

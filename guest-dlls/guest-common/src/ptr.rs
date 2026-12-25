@@ -442,6 +442,10 @@ pod!(
     // D794: BuildSecurityDescriptorW's arguments and the old descriptor.
     nt_types::abi::Trustee,
     nt_types::abi::ExplicitAccess,
+    // D1175: object trustees and inheritance sources.
+    nt_types::abi::ObjectsAndSid,
+    nt_types::abi::ObjectsAndName,
+    nt_types::abi::InheritedFrom,
     nt_types::abi::SecurityDescriptor,
     nt_types::abi::SecurityDescriptorRelative,
     nt_types::abi::UrlComponents,
@@ -1062,6 +1066,9 @@ pod!(
     nt_types::abi::DrawTextParams,
     nt_types::abi::EnumLogFontExW,
     nt_types::abi::ExplicitAccess,
+    nt_types::abi::ObjectsAndSid,
+    nt_types::abi::ObjectsAndName,
+    nt_types::abi::InheritedFrom,
     nt_types::abi::FlashWInfo,
     nt_types::abi::HelpInfo,
     nt_types::abi::IClassFactoryVtbl,

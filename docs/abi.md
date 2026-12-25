@@ -2303,6 +2303,17 @@ guests.
   `STATUS_INVALID_DEVICE_REQUEST`, after which kernelbase copies with
   `NtReadFile`/`NtWriteFile`. Neither handle's file position moves. On
   Windows the code is an unused function (`ERROR_INVALID_FUNCTION`).
+- **`FSCTL_MINWINE_OWN_NAME` = 0x93404**
+  (`CTL_CODE(FILE_DEVICE_FILE_SYSTEM, 0xD01, METHOD_BUFFERED, FILE_ANY_ACCESS)`),
+  private to minwine's advapi32 (the tree calls, D1176, D1200): the input is an
+  8-byte handle to a directory, in both widths. The 4-byte output is 1 when the
+  last part of the name the file was opened by is, in that open directory, the
+  file itself. It is 0 when it is another file, a symbolic link, a host symlink
+  that programs cannot see (D833), or a folder of the prefix kept elsewhere
+  (`System32`), and for a root. Another input length is
+  `STATUS_INVALID_PARAMETER`, a handle to no directory `STATUS_NOT_A_DIRECTORY`,
+  a device `STATUS_INVALID_DEVICE_REQUEST`, a shorter output
+  `STATUS_BUFFER_TOO_SMALL`; a host error is the call's status.
 - **`FileValidDataLengthInformation` (39, 8 bytes)** in
   `NtSetInformationFile`: `STATUS_ACCESS_DENIED` without `FILE_WRITE_DATA`,
   else `STATUS_PRIVILEGE_NOT_HELD` (`SetFileValidData`).
@@ -7268,6 +7279,17 @@ image with bit 1 set (`LOAD_LIBRARY_AS_IMAGE_RESOURCE`). ntdll's resource
 functions (`LdrFindResource_U`, `LdrAccessResource`,
 `LdrpResGetMappingSize` ...) take both; no other `Ldr*` function does.
 
+## M11 token and pipe additions (D1175)
+
+No new call. The access check's treatment of entries it cannot evaluate, and
+symbolic links in the security calls, are D1176's.
+
+- **`TokenRestrictedSids`** (`NtQueryInformationToken` class 11):
+  `TOKEN_GROUPS` with no entry, as no token here has restricting SIDs.
+- **`FSCTL_PIPE_IMPERSONATE`** (0x0011001C, `NtFsControlFile`) on the server's
+  end of a pipe: the calling thread impersonates the client with a token of the
+  level `SecurityImpersonation`. Before the server has read from the pipe it is
+  `STATUS_CANNOT_IMPERSONATE` (0xC000010D, Win32 error 1368).
 ## P01 (D1161, D1162): the thread's `errno` in ntdll
 
 `TebBlock.crt_errno`, at 0x1940 from the TEB (0x1080 from a TEB32), is the

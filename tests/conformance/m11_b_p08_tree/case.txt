@@ -1,0 +1,11 @@
+# M11, D1175, D1176, D1200 (tests/guest-progs/m11_b_p08_tree.c):
+# the source of inherited entries and access lists set over trees of files
+# and keys, by Learn's contracts; what links in a tree lead to stays as it is,
+# also when a link takes a container's place during the call.
+# "observe" lines are inferred rules, for a native run to settle.
+# Self-checking, no goldens: it must exit 0 (D49).
+exe = m11_b_p08_tree.exe
+since = M11
+oracle = no
+profiles = no-display
+timeout-seconds = 60

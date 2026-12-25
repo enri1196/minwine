@@ -2379,3 +2379,12 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   no order between two waiting requests, one inotify instance per watching
   handle) are listed under "Recorded differences" in
   [`m9-implementation-tasks.md`](m9-implementation-tasks.md).
+- advapi32's security, token, account and privilege functions (P08, D1175, D1176, D1200), in
+  both widths: access list and SID editing, descriptors in both forms, private objects'
+  descriptors, trustees, explicit entries and effective rights, the source of inherited
+  entries, access lists set over a tree of files or keys, conditional entries (stored; the
+  access check does not evaluate them, so they deny but never grant), privilege and account names in ANSI, impersonation of a
+  named pipe's client, `RegRenameKey` and `RegUnLoadKey`. The audit functions fail with
+  `ERROR_PRIVILEGE_NOT_HELD`. Missing are `DuplicateToken(Ex)`, `SetTokenInformation`,
+  `PrivilegeCheck`, `AdjustTokenGroups`, `CreateRestrictedToken`,
+  `ImpersonateAnonymousToken` and `AccessCheckByType(ResultList)`.
