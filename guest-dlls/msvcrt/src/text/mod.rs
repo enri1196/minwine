@@ -145,3 +145,13 @@ impl crt_text::Crt for Msvcrt {
         MultiByteToWideChar(0, 0, src, n, dst, room)
     }
 }
+
+impl crt_text::runtime::Runtime for Msvcrt {
+    fn user_matherr(self) -> u64 {
+        crate::math::user_matherr()
+    }
+
+    fn doserrno(self) -> GuestPtr<u32> {
+        field!(errno::ptd(), Ptd.doserrno)
+    }
+}

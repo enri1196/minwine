@@ -1,0 +1,7 @@
+# M11, D1329: msvcrt's mathematics and floating-point control, from C99 and Learn; no native run
+# (tests/guest-progs/m11_b_p19_math.c).
+exe = m11_b_p19_math.exe
+since = M11
+timeout-seconds = 60
+profiles = no-display
+oracle = no

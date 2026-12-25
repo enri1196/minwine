@@ -94,22 +94,7 @@ fn run(format: Format, function: Function, args: [u64; 3], exponent: i32, name: 
 }
 
 fn run_in(format: Format, function: Function, args: [u64; 3], exponent: i32, name: &[u8], state: State) -> u64 {
-    let mut out = guest_common::math::evaluate(format, function, args, exponent);
-    // Microsoft documents a domain report for sqrt of a quiet NaN too.
-    if matches!(function, Function::Sqrt | Function::Logb | Function::Log | Function::Log10 | Function::Exp)
-        && format.is_nan(args[0])
-    {
-        out.error = Error::Domain;
-    }
-    if function == Function::Exp && format.magnitude(args[0]) == format.infinity() {
-        out.error = Error::Domain;
-        out.flags |= crt::math::INVALID;
-    }
-    // Microsoft specifies no errno error return for erf, including tiny results.
-    if function == Function::Erf {
-        out.error = Error::None;
-    }
-    finish_outcome_in(format, function, args, exponent, name, out, state)
+    crt_text::math::run(state, format, function, args, exponent, name)
 }
 
 fn finish_outcome_in(
@@ -121,16 +106,7 @@ fn finish_outcome_in(
     out: crt::math::Outcome,
     state: State,
 ) -> u64 {
-    // D829: the second argument is only for a `_matherr` report; no
-    // conversion when there is none.
-    let arg2 = if out.error == Error::None {
-        0.0
-    } else if function.takes_exponent() || function.takes_order() {
-        f64::from(exponent)
-    } else {
-        f64::from_bits(crt::math::convert(format, Format::Binary64, args[1], crt::math::Environment::NEAREST).bits)
-    };
-    finish_outcome_for(format, function, args, name, out, arg2, state)
+    crt_text::math::finish(state, format, function, args, exponent, name, out)
 }
 
 fn finish_outcome_with_arg2(
@@ -149,58 +125,11 @@ fn finish_outcome_for(
     function: Function,
     args: [u64; 3],
     name: &[u8],
-    mut out: crt::math::Outcome,
+    out: crt::math::Outcome,
     arg2: f64,
     state: State,
 ) -> u64 {
-    if out.error != Error::None {
-        let handler = if state == State::App { crate::startup::user_matherr() } else { 0 };
-        let mut handled = false;
-        if handler != 0 && function != Function::Nextafter {
-            let number = |bits| {
-                f64::from_bits(crt::math::convert(format, Format::Binary64, bits, crt::math::Environment::NEAREST).bits)
-            };
-            let mut exception = guest_common::math::Exception {
-                kind: guest_common::math::error_kind(out.error),
-                name: nt_types::narrow(name.as_ptr() as u64),
-                arg1: number(args[0]),
-                arg2,
-                retval: if function.integer_width().is_some() {
-                    f64::from_bits(crt::math::integer_as_double(out.bits))
-                } else {
-                    number(out.bits)
-                },
-            };
-            handled = ptr::cdecl::call1(handler, &mut exception as *mut _ as u64) as i32 != 0;
-            if handled {
-                out.bits = if let Some(width) = function.integer_width() {
-                    let converted = crt::math::integer_from_double(
-                        exception.retval.to_bits(),
-                        width,
-                        crt::math::Environment::from_mxcsr(intrinsics::mxcsr()),
-                    );
-                    out.flags |= converted.flags;
-                    converted.bits
-                } else if format == Format::Binary32 {
-                    let converted = crt::math::convert(
-                        Format::Binary64,
-                        Format::Binary32,
-                        exception.retval.to_bits(),
-                        crt::math::Environment::from_mxcsr(intrinsics::mxcsr()),
-                    );
-                    out.flags |= converted.flags;
-                    converted.bits
-                } else {
-                    exception.retval.to_bits()
-                };
-            }
-        }
-        if !handled {
-            crate::errno::set_in(state, if out.error == Error::Domain { 33 } else { crate::errno::ERANGE });
-        }
-    }
-    intrinsics::publish(out.flags);
-    out.bits
+    crt_text::math::finish_with_arg2(state, format, function, args, name, out, arg2)
 }
 
 #[unsafe(no_mangle)]
@@ -323,16 +252,7 @@ pub extern "C" fn remainderf(x: f32, y: f32) -> f32 {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn frexp(x: f64, output: Ptr) -> f64 {
-    let output = nt_types::wide(output);
-    if output == 0 {
-        crate::invalid::parameter();
-        crate::errno::set(crate::errno::EINVAL);
-        return 0.0;
-    }
-    let out = guest_common::math::evaluate(Format::Binary64, Function::Frexp, [x.to_bits(), 0, 0], 0);
-    ptr::write_u32(output, out.integer as u32);
-    intrinsics::publish(out.flags);
-    f64::from_bits(out.bits)
+    f64::from_bits(crt_text::math::frexp(State::App, x.to_bits(), nt_types::wide(output)))
 }
 
 #[unsafe(no_mangle)]
@@ -342,30 +262,14 @@ pub extern "C" fn ldexp(x: f64, exponent: i32) -> f64 {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn modf(x: f64, output: Ptr) -> f64 {
-    let output = nt_types::wide(output);
-    if output == 0 {
-        crate::invalid::parameter();
-        crate::errno::set(crate::errno::EINVAL);
-        return 0.0;
-    }
-    let out = guest_common::math::evaluate(Format::Binary64, Function::Modf, [x.to_bits(), 0, 0], 0);
-    ptr::write_u64(output, out.extra);
-    intrinsics::publish(out.flags);
-    f64::from_bits(out.bits)
+    f64::from_bits(crt_text::math::modf(State::App, Format::Binary64, x.to_bits(), nt_types::wide(output)))
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn modff(x: f32, output: Ptr) -> f32 {
-    let output = nt_types::wide(output);
-    if output == 0 {
-        crate::invalid::parameter();
-        crate::errno::set(crate::errno::EINVAL);
-        return 0.0;
-    }
-    let out = guest_common::math::evaluate(Format::Binary32, Function::Modf, [u64::from(x.to_bits()), 0, 0], 0);
-    ptr::write_u32(output, out.extra as u32);
-    intrinsics::publish(out.flags);
-    f32::from_bits(out.bits as u32)
+    f32::from_bits(
+        crt_text::math::modf(State::App, Format::Binary32, u64::from(x.to_bits()), nt_types::wide(output)) as u32
+    )
 }
 
 #[unsafe(no_mangle)]

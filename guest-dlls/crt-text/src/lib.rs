@@ -17,6 +17,9 @@
 //! - [`convert`]: numbers and text;
 //! - [`printf`], [`scanf`]: over the caller's strings; [`time`]: `wcsftime`,
 //!   `_strdate` and `_strtime`.
+//!
+//! D1329 added the functions beyond text that both runtimes have, over the
+//! larger trait [`runtime::Runtime`]: [`math`]'s error reports.
 
 #![no_std]
 
@@ -44,9 +47,11 @@ pub mod errno;
 mod heap;
 pub mod invalid;
 pub mod locale;
+pub mod math;
 pub mod mbcs;
 pub mod printf;
 pub mod ptr;
+pub mod runtime;
 pub mod scanf;
 pub mod secure;
 pub mod string;

@@ -487,3 +487,15 @@ impl crt_text::Crt for State {
         crate::imports::MultiByteToWideChar(0, 0, src, n, dst, room)
     }
 }
+
+/// The state as the shared runtime functions see it (D1329).
+impl crt_text::runtime::Runtime for State {
+    /// The OS state has none of its own to call (D154).
+    fn user_matherr(self) -> u64 {
+        if self == State::App { crate::startup::user_matherr() } else { 0 }
+    }
+
+    fn doserrno(self) -> GuestPtr<u32> {
+        State::doserrno(self)
+    }
+}

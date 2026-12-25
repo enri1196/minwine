@@ -2,6 +2,7 @@
 
 use crate::Crt;
 
+pub const EDOM: i32 = 33;
 pub const EINVAL: i32 = 22;
 pub const ERANGE: i32 = 34;
 pub const EILSEQ: i32 = 42;
