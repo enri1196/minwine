@@ -187,6 +187,44 @@ lines ("For a native run" below).
   or subkeys (inferred). `SHDeleteKey` without a subkey empties the key
   (inferred).
 
+## Streams, threads and shared memory
+
+- *Where.* All of it but `IStream_ReadPidl`, `IStream_WritePidl` and the
+  `SHAllocShared` group is in shcore (`stream.rs`, `thread.rs`, `text.rs`), which
+  loads combase, ole32 and user32 at the first call that needs them.
+- *One object* serves memory, files and registry values: a position in a store
+  that clones share under a lock. Learn asks for clones and thread safety of
+  `SHCreateMemStream`; that the other two have them is minwine's. A read that ends
+  early is `S_FALSE` (Learn). A clone of an `SHCreateMemStream` stream sees what
+  the other writes (`IStream::Clone`).
+- *Files.* `STGM_*` becomes `CreateFile`'s arguments by Learn's table;
+  `STGM_TRANSACTED` and `STGM_CONVERT` are `STG_E_INVALIDFLAG`, for minwine keeps
+  no second copy. A stream opened for reading or writing alone refuses the other
+  with `STG_E_ACCESSDENIED`. `Stat`'s name is the path given (inferred).
+- *Registry values* are read whole at the start and written as `REG_BINARY` by
+  `Commit` and the last `Release`, whose failure is logged. Writing makes the
+  subkey, and `STGM_WRITE` starts empty (inferred). `SHOpenRegStream` gives an
+  empty read-only stream where `SHOpenRegStream2` gives NULL, but for a bad key
+  (Learn).
+- *Forms in a stream.* `IStream_WriteStr` writes the count of characters and the
+  characters, `IStream_WritePidl` the size of the list and the list, each count a
+  DWORD. Learn describes neither, so data that Windows wrote may not be readable.
+- *`SHCreateThread`* waits for the callback alone, and also ends when the thread
+  does. Meanwhile it answers sent messages, those of COM too with
+  `CTF_WAIT_ALLOWCOM`, or nothing with `CTF_WAIT_NO_REENTRANCY` (Learn). The DLL
+  of the procedure is kept loaded unless `CTF_NOADDREFLIB` is set.
+  `CTF_PROCESS_REF` has nothing to hold, since `SHSetInstanceExplorer` does not
+  exist here, and `CTF_INHERITWOW64` is ignored. A thread whose COM cannot start
+  runs without it, with a line in the log (inferred).
+- *Thread references.* The slot does not count (inferred); `SHGetThreadRef` does.
+  When the count reaches 0 the thread gets a `WM_NULL`, so that its loop looks
+  again (inferred). `CTF_REF_COUNTED` waits for the count after the procedure.
+- *Shared memory* is a section, whose handle Learn puts into the named process.
+  minwine cannot duplicate a handle into another process, so `SHAllocShared` works
+  for the caller's own and returns NULL with `ERROR_INVALID_HANDLE` for others.
+- *Conversions* return the count written with the terminator, also when they cut
+  (Learn; Wine does not), and never cut an ANSI character.
+
 ## For a native run
 
 1. `StrNCat`: whether `cchMax` counts the terminator.
@@ -204,7 +242,9 @@ lines ("For a native run" below).
    `SHRegGetIntW` of a `REG_DWORD`.
 9. `SHRegWriteUSValue` and `SHRegSetUSValue` for a key that is not there, and
    without a force flag for a value that is.
-10. The other checks named "inferred" in the `_learn` programs.
+10. The bytes `IStream_WriteStr` and `IStream_WritePidl` write;
+   `SHCreateMemStream(NULL, 8)`; `Stat`'s name of a file stream.
+11. The other checks named "inferred" in the `_learn` programs.
 
 ## Left out
 

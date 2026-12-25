@@ -1653,6 +1653,7 @@ dependencies = [
 name = "shcore"
 version = "0.0.1"
 dependencies = [
+ "com",
  "guest-build",
  "guest-common",
  "nt-types",

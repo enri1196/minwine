@@ -13,6 +13,8 @@ guest_common::late! { "gdi32.dll";
 }
 
 guest_common::late! { "shcore.dll";
+    fn IStream_Read(stream: Ptr, to: Ptr, count: u32) -> u32;
+    fn IStream_Write(stream: Ptr, from: Ptr, count: u32) -> u32;
     fn SHDeleteEmptyKeyA(key: SPtr, name: Ptr) -> u32;
     fn SHDeleteEmptyKeyW(key: SPtr, name: Ptr) -> u32;
 }

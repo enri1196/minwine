@@ -299,3 +299,36 @@ SHRegQueryInfoUSKeyW
 SHRegWriteUSValueA
 SHRegWriteUSValueW
 SHRegGetBoolValueFromHKCUHKLM
+IStream_Copy = shcore.IStream_Copy
+IStream_Read = shcore.IStream_Read
+IStream_ReadStr = shcore.IStream_ReadStr
+IStream_Reset = shcore.IStream_Reset
+IStream_Size = shcore.IStream_Size
+IStream_Write = shcore.IStream_Write
+IStream_WriteStr = shcore.IStream_WriteStr
+SHAnsiToAnsi = shcore.SHAnsiToAnsi
+SHAnsiToUnicode = shcore.SHAnsiToUnicode
+SHCreateMemStream = shcore.SHCreateMemStream @12
+SHCreateStreamOnFileA = shcore.SHCreateStreamOnFileA
+SHCreateStreamOnFileEx = shcore.SHCreateStreamOnFileEx
+SHCreateStreamOnFileW = shcore.SHCreateStreamOnFileW
+SHCreateThread = shcore.SHCreateThread
+SHCreateThreadRef = shcore.SHCreateThreadRef
+SHCreateThreadWithHandle = shcore.SHCreateThreadWithHandle @615
+SHGetThreadRef = shcore.SHGetThreadRef
+SHOpenRegStream2A = shcore.SHOpenRegStream2A
+SHOpenRegStream2W = shcore.SHOpenRegStream2W
+SHOpenRegStreamA = shcore.SHOpenRegStreamA
+SHOpenRegStreamW = shcore.SHOpenRegStreamW
+SHReleaseThreadRef = shcore.SHReleaseThreadRef
+SHSetThreadRef = shcore.SHSetThreadRef
+SHStrDupA = shcore.SHStrDupA
+SHStrDupW = shcore.SHStrDupW
+SHUnicodeToAnsi = shcore.SHUnicodeToAnsi
+SHUnicodeToUnicode = shcore.SHUnicodeToUnicode
+IStream_ReadPidl
+IStream_WritePidl
+SHAllocShared
+SHFreeShared
+SHLockShared
+SHUnlockShared

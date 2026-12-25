@@ -19,7 +19,9 @@
 //! - [`lnk`]: shell link files, [MS-SHLLINK] (D748);
 //! - [`url`]: `UrlEscapeW`'s escaping (D962);
 //! - [`urls`]: shlwapi's other URL functions (D1324);
-//! - [`uskey`]: its user-specific registry keys (D1324).
+//! - [`uskey`]: its user-specific registry keys (D1324);
+//! - [`stgm`]: the flags of its streams over files (D1324);
+//! - [`idlist`]: how long an item ID list is (D1324).
 
 #![no_std]
 
@@ -31,6 +33,7 @@ pub mod drop;
 pub mod execute;
 pub mod fileop;
 pub mod hr;
+pub mod idlist;
 pub mod indirect;
 pub mod known;
 pub mod legacy;
@@ -40,6 +43,7 @@ pub mod paths;
 pub mod printf;
 pub mod regsvr;
 pub mod sizes;
+pub mod stgm;
 pub mod strs;
 pub mod text;
 pub mod url;

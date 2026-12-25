@@ -2403,3 +2403,7 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
 - shlwapi's registry functions (P17, D1324), in both widths: values, paths and
   Booleans by key and name, copying and deleting trees, and the user-specific keys
   (`SHRegOpenUSKey` and the rest) that read the user's value before the machine's.
+- shlwapi's streams and threads (P17, D1324): `IStream` over memory
+  (`SHCreateMemStream`), files and registry values, the `IStream_*` helpers,
+  `SHCreateThread` with its flags, thread references, string conversions, and
+  shared memory within one process (`SHAllocShared`).

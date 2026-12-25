@@ -6,6 +6,13 @@
 //! nothing to link, so the wrappers are compiled to a fail-fast there.
 
 guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
+    fn CloseHandle(h: SPtr) -> u32;
+    fn CreateFileMappingW(file: SPtr, sa: Ptr, protect: u32, hi: u32, lo: u32, name: Ptr) -> u64;
+    fn DuplicateHandle(from: SPtr, h: SPtr, to: SPtr, out: Ptr, access: u32, inherit: u32, options: u32) -> u32;
+    fn GetCurrentProcessId() -> u32;
+    fn MapViewOfFile(section: SPtr, access: u32, hi: u32, lo: u32, size: Ptr) -> u64;
+    fn OpenProcess(access: u32, inherit: u32, pid: u32) -> u64;
+    fn UnmapViewOfFile(view: Ptr) -> u32;
     fn GetFileAttributesW(name: Ptr) -> u32;
     fn GetFileAttributesA(name: Ptr) -> u32;
     fn GetLastError() -> u32;

@@ -24,6 +24,7 @@ mod late;
 mod paths;
 mod ptr;
 mod reg;
+mod shared;
 mod strings;
 
 use imports as k;
