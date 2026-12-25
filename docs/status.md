@@ -1773,7 +1773,9 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   to uncompressed video or PCM, or to Direct3D 11 textures with a D3D
   manager. NieR Replicant's attract movie plays. A program may read a
   stream's media type on one thread while another sets it (D1331), and a
-  sample's buffers while another adds and removes them (D1333).
+  sample's buffers while another adds and removes them (D1333). The reader's
+  callback and D3D manager may be any interface of their objects, not only
+  the first.
 - `LoadLibraryExW` with `LOAD_WITH_ALTERED_SEARCH_PATH` (M11, D957): for a
   path, the DLL's static imports are searched in its own directory, in the
   application directory's place, then in System32. God of War Ragnarök's PS

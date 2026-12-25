@@ -13,6 +13,8 @@
 //   audio   the WMAv2 stream as 16-bit PCM: about a second. Samples are
 //           counted, never played
 //   async   the same video through IMFSourceReaderCallback::OnReadSample
+//   second  a callback and a device manager that are not the first interface of
+//           their objects: the reader asks for the interface that it calls
 //   mp4     the H.264 frames as RGB32
 //   threads one thread sets the current media type while another reads it:
 //           each type read is whole, and no reference is lost (D1331)
@@ -26,6 +28,7 @@
 #define COBJMACROS
 #define INITGUID
 #include <windows.h>
+#include <d3d11.h>
 #include <mfapi.h>
 #include <mferror.h>
 #include <mfidl.h>
@@ -411,6 +414,171 @@ static void async(void) {
     CloseHandle(c.wake);
 }
 
+// Two objects of two interfaces each. IUnknown is the first one, whose other
+// methods must not be called; the reader has to ask for the second.
+static int wrong;
+
+typedef struct {
+    IMFSourceReaderCallback unknown;
+    Callback c;
+    int flushed;
+} SecondCallback;
+
+static SecondCallback cb2;
+
+static HRESULT WINAPI cb2_qi(IMFSourceReaderCallback *i, REFIID iid, void **out) {
+    *out = IsEqualGUID(iid, &IID_IUnknown)                  ? (void *)&cb2.unknown
+           : IsEqualGUID(iid, &IID_IMFSourceReaderCallback) ? (void *)&cb2.c.iface
+                                                            : NULL;
+    if (*out)
+        InterlockedIncrement(&cb2.c.refs);
+    return *out ? S_OK : E_NOINTERFACE;
+}
+static ULONG WINAPI cb2_addref(IMFSourceReaderCallback *i) {
+    return InterlockedIncrement(&cb2.c.refs);
+}
+static ULONG WINAPI cb2_release(IMFSourceReaderCallback *i) {
+    return InterlockedDecrement(&cb2.c.refs);
+}
+static HRESULT WINAPI cb2_flush(IMFSourceReaderCallback *i, DWORD index) {
+    cb2.flushed++;
+    return S_OK;
+}
+static HRESULT WINAPI wrong_read(IMFSourceReaderCallback *i, HRESULT h, DWORD index, DWORD flags, LONGLONG time,
+                                 IMFSample *s) {
+    wrong++;
+    SetEvent(cb2.c.wake);
+    return S_OK;
+}
+static HRESULT WINAPI wrong_flush(IMFSourceReaderCallback *i, DWORD index) {
+    wrong++;
+    return S_OK;
+}
+static IMFSourceReaderCallbackVtbl cb2_vtbl = {cb2_qi, cb2_addref, cb2_release, c_read, cb2_flush, c_event};
+static IMFSourceReaderCallbackVtbl cb2_unknown = {cb2_qi, cb2_addref, cb2_release, wrong_read, wrong_flush, c_event};
+
+/// A device manager whose device has only IUnknown's methods: no frame is read.
+typedef struct {
+    IMFDXGIDeviceManager unknown, iface;
+    IUnknown device;
+    LONG refs, device_refs;
+    int opened, closed, asked;
+} SecondManager;
+
+static SecondManager mgr2;
+
+static HRESULT WINAPI mgr2_qi(IMFDXGIDeviceManager *m, REFIID iid, void **out) {
+    *out = IsEqualGUID(iid, &IID_IUnknown)               ? (void *)&mgr2.unknown
+           : IsEqualGUID(iid, &IID_IMFDXGIDeviceManager) ? (void *)&mgr2.iface
+                                                         : NULL;
+    if (*out)
+        InterlockedIncrement(&mgr2.refs);
+    return *out ? S_OK : E_NOINTERFACE;
+}
+static ULONG WINAPI mgr2_addref(IMFDXGIDeviceManager *m) {
+    return InterlockedIncrement(&mgr2.refs);
+}
+static ULONG WINAPI mgr2_release(IMFDXGIDeviceManager *m) {
+    return InterlockedDecrement(&mgr2.refs);
+}
+static HRESULT WINAPI mgr2_close(IMFDXGIDeviceManager *m, HANDLE h) {
+    wrong += m != &mgr2.iface;
+    mgr2.closed += h == (HANDLE)0x101;
+    return S_OK;
+}
+static HRESULT WINAPI mgr2_service(IMFDXGIDeviceManager *m, HANDLE h, REFIID iid, void **out) {
+    wrong += m != &mgr2.iface;
+    mgr2.asked += h == (HANDLE)0x101 && IsEqualGUID(iid, &IID_ID3D11Device);
+    InterlockedIncrement(&mgr2.device_refs);
+    *out = &mgr2.device;
+    return S_OK;
+}
+static HRESULT WINAPI mgr2_lock(IMFDXGIDeviceManager *m, HANDLE h, REFIID iid, void **out, BOOL block) {
+    return E_NOTIMPL;
+}
+static HRESULT WINAPI mgr2_open(IMFDXGIDeviceManager *m, HANDLE *h) {
+    wrong += m != &mgr2.iface;
+    mgr2.opened++;
+    *h = (HANDLE)0x101;
+    return S_OK;
+}
+static HRESULT WINAPI mgr2_reset(IMFDXGIDeviceManager *m, IUnknown *device, UINT token) {
+    return E_NOTIMPL;
+}
+static HRESULT WINAPI mgr2_test(IMFDXGIDeviceManager *m, HANDLE h) {
+    return E_NOTIMPL;
+}
+static HRESULT WINAPI mgr2_unlock(IMFDXGIDeviceManager *m, HANDLE h, BOOL save) {
+    return E_NOTIMPL;
+}
+static IMFDXGIDeviceManagerVtbl mgr2_vtbl = {mgr2_qi,   mgr2_addref, mgr2_release, mgr2_close, mgr2_service,
+                                             mgr2_lock, mgr2_open,   mgr2_reset,   mgr2_test,  mgr2_unlock};
+
+static HRESULT WINAPI dev2_qi(IUnknown *d, REFIID iid, void **out) {
+    *out = NULL;
+    return E_NOINTERFACE;
+}
+static ULONG WINAPI dev2_addref(IUnknown *d) {
+    return InterlockedIncrement(&mgr2.device_refs);
+}
+static ULONG WINAPI dev2_release(IUnknown *d) {
+    return InterlockedDecrement(&mgr2.device_refs);
+}
+static IUnknownVtbl dev2_vtbl = {dev2_qi, dev2_addref, dev2_release};
+
+static void second_callback(void) {
+    Stream s;
+    stream_init(&s, wmv_, sizeof wmv_);
+    cb2.unknown.lpVtbl = &cb2_unknown;
+    cb2.c.iface.lpVtbl = &cb2_vtbl;
+    cb2.c.refs = 1;
+    cb2.c.wake = CreateEventA(NULL, FALSE, FALSE, NULL);
+    IMFAttributes *a = NULL;
+    MFCreateAttributes(&a, 1);
+    IMFAttributes_SetUnknown(a, &MF_SOURCE_READER_ASYNC_CALLBACK, (IUnknown *)&cb2.c.iface);
+    IMFSourceReader *r = NULL;
+    HR("second.callback.create", MFCreateSourceReaderFromByteStream(&s.iface, a, &r), S_OK);
+    IMFAttributes_Release(a);
+    if (!r)
+        return;
+    choose(r, MF_SOURCE_READER_FIRST_VIDEO_STREAM, &MFMediaType_Video, &MFVideoFormat_NV12);
+    HR("second.callback.read",
+       IMFSourceReader_ReadSample(r, MF_SOURCE_READER_FIRST_VIDEO_STREAM, 0, NULL, NULL, NULL, NULL), S_OK);
+    check("second.callback.answered", WaitForSingleObject(cb2.c.wake, 10000), WAIT_OBJECT_0);
+    check("second.callback.frame", cb2.c.bytes, 64 * 48 * 3 / 2);
+    IMFSourceReader_Flush(r, MF_SOURCE_READER_FIRST_VIDEO_STREAM);
+    check("second.callback.flushed", cb2.flushed, 1);
+    check("second.callback.wrong_calls", wrong, 0);
+    IMFSourceReader_Release(r);
+    for (int i = 0; i < 300 && (cb2.c.refs != 1 || s.refs != 1); i++)
+        Sleep(10);
+    check("second.callback.refs", cb2.c.refs, 1);
+    CloseHandle(cb2.c.wake);
+}
+
+static void second_manager(void) {
+    Stream s;
+    stream_init(&s, wmv_, sizeof wmv_);
+    mgr2.unknown.lpVtbl = mgr2.iface.lpVtbl = &mgr2_vtbl;
+    mgr2.device.lpVtbl = &dev2_vtbl;
+    mgr2.refs = mgr2.device_refs = 1;
+    wrong = 0;
+    IMFAttributes *a = NULL;
+    MFCreateAttributes(&a, 1);
+    IMFAttributes_SetUnknown(a, &MF_SOURCE_READER_D3D_MANAGER, (IUnknown *)&mgr2.iface);
+    IMFSourceReader *r = NULL;
+    HR("second.manager.create", MFCreateSourceReaderFromByteStream(&s.iface, a, &r), S_OK);
+    IMFAttributes_Release(a);
+    if (!r)
+        return;
+    check("second.manager.device_asked", mgr2.asked, 1);
+    check("second.manager.handle_closed", mgr2.closed == mgr2.opened, 1);
+    check("second.manager.wrong_calls", wrong, 0);
+    check("second.manager.reader_release", IMFSourceReader_Release(r), 0);
+    check("second.manager.refs", mgr2.refs, 1);
+    check("second.manager.device_refs", mgr2.device_refs, 1);
+}
+
 static void mp4(void) {
     Stream s;
     stream_init(&s, mp4_, sizeof mp4_);
@@ -561,6 +729,8 @@ int main(void) {
     HR("startup", MFStartup(MF_VERSION, 0), S_OK);
     wmv();
     async();
+    second_callback();
+    second_manager();
     mp4();
     threads();
     samples();

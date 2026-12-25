@@ -76,12 +76,21 @@ fn bridge_call(operation: u64, args: &[u64], reply: &mut [u64; bridge::REPLY_SLO
 
 // ------------------------------------------------------------ attributes and types
 
-/// The object under `key`, with a reference; NULL when there is none. It is
-/// asked for its `IUnknown`, which is then taken to be its `T`.
-fn get_unknown<T>(attributes: GuestPtr<IMFAttributes>, key: &Guid) -> GuestPtr<T> {
-    let (mut key, mut iid, mut v) = (*key, IID_IUNKNOWN, GuestPtr::<IUnknown>::null());
-    let r = attributes.get_unknown(GuestPtr::of(&mut key), GuestPtr::of(&mut iid), GuestPtr::of(&mut v));
-    if r == hr::S_OK { v.cast() } else { GuestPtr::null() }
+/// The interface `T`, which `iid` names, of the object under `key`, with a
+/// reference; NULL when there is no object or it has no such interface.
+fn get_unknown<T>(attributes: GuestPtr<IMFAttributes>, key: &Guid, iid: &Guid) -> GuestPtr<T> {
+    let (mut key, mut iid, mut v) = (*key, *iid, GuestPtr::<T>::null());
+    match attributes.get_unknown(GuestPtr::of(&mut key), GuestPtr::of(&mut iid), GuestPtr::of(&mut v).cast()) {
+        hr::S_OK => v,
+        hr::E_NOINTERFACE => {
+            once(
+                16,
+                &[b"mfreadwrite: an object in the reader's attributes lacks the interface it is there for; ignored"],
+            );
+            GuestPtr::null()
+        }
+        _ => GuestPtr::null(),
+    }
 }
 
 fn pair(hi: u32, lo: u32) -> u64 {
@@ -320,7 +329,7 @@ pub extern "system" fn MFCreateSourceReaderFromByteStream(
         locked_field!(state_at(&state, i), StreamState.selected).write(u32::from(first));
     }
     if !attributes.is_null() {
-        let callback = get_unknown(attributes, &MF_SOURCE_READER_ASYNC_CALLBACK);
+        let callback = get_unknown(attributes, &MF_SOURCE_READER_ASYNC_CALLBACK, &IID_IMFSOURCEREADERCALLBACK);
         if !callback.is_null() {
             field!(this, Reader.callback).write(callback);
             let ev = k::CreateEventW(0, 0, 0, 0);
@@ -331,7 +340,7 @@ pub extern "system" fn MFCreateSourceReaderFromByteStream(
                 k::CloseHandle(t);
             }
         }
-        let manager = get_unknown(attributes, &MF_SOURCE_READER_D3D_MANAGER);
+        let manager = get_unknown(attributes, &MF_SOURCE_READER_D3D_MANAGER, &IID_IMFDXGIDEVICEMANAGER);
         if !manager.is_null() {
             let device = manager_device(manager);
             if device.is_null() {
