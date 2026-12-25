@@ -18,7 +18,7 @@ waves 1 and 2. Deleted at close-out with the ledger files and `base-api-tools/`.
 without `--left`: it would rewrite the ledger, which is fixed.
 
 Decision numbers: package *n* has D(1159+2*n*) and D(1160+2*n*). D1199 is used (P01), so P20 does not
-exist and the next free number after the packages is D1200. NT calls: P05 220 to 259, P18 260 to 279,
+exist. D1200 is used (P08), so the next free number after the packages is D1201. NT calls: P05 220 to 259, P18 260 to 279,
 P07 280 to 289. D1155 to D1159 and calls 206 to 219 belong to the 32-bit graphics work.
 
 ## Branches
