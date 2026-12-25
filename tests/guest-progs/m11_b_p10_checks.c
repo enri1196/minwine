@@ -85,6 +85,57 @@ static void regions(void) {
     DeleteObject(r);
 }
 
+/// `n` columns (or rows) two apart, one pixel thick.
+static HRGN lines(int n, BOOL columns) {
+    RGNDATA *d = HeapAlloc(GetProcessHeap(), 0, sizeof(RGNDATAHEADER) + n * sizeof(RECT));
+    RGNDATAHEADER h = {sizeof h, RDH_RECTANGLES, n, 0, {0, 0, 2 * n, 2 * n}};
+    d->rdh = h;
+    for (int i = 0; i < n; i++) {
+        RECT c = {2 * i, 0, 2 * i + 1, 2 * n}, r = {0, 2 * i, 2 * n, 2 * i + 1};
+        ((RECT *)d->Buffer)[i] = columns ? c : r;
+    }
+    HRGN r = ExtCreateRegion(NULL, sizeof(RGNDATAHEADER) + n * sizeof(RECT), d);
+    HeapFree(GetProcessHeap(), 0, d);
+    return r;
+}
+
+/// Small regions that combine to more than 2^20 rectangles. The size of
+/// that limit is minwine's own, and the error inferred (D1310).
+static void limits(void) {
+    HRGN c = lines(1100, TRUE), r = lines(1100, FALSE), out = CreateRectRgn(1, 2, 3, 4);
+    HRGN same = CreateRectRgn(1, 2, 3, 4);
+    for (int mode = RGN_AND; mode <= RGN_DIFF; mode++) {
+        FAILS(CombineRgn(out, c, r, mode), ERROR, ERROR_NOT_ENOUGH_MEMORY);
+        check("the destination stays", EqualRgn(out, same));
+    }
+    HDC mem = CreateCompatibleDC(NULL);
+    HBITMAP b = CreateBitmap(8, 8, 1, 32, NULL);
+    HGDIOBJ was = SelectObject(mem, b);
+    check("a clip of many columns", ExtSelectClipRgn(mem, c, RGN_COPY) == COMPLEXREGION);
+    for (int mode = RGN_AND; mode <= RGN_DIFF; mode++) {
+        FAILS(ExtSelectClipRgn(mem, r, mode), ERROR, ERROR_NOT_ENOUGH_MEMORY);
+    }
+    check("the clip stays", GetClipRgn(mem, out) == 1 && EqualRgn(out, c));
+    SelectObject(mem, was);
+    DeleteObject(b);
+    DeleteDC(mem);
+
+    // A child's DC draws within both windows' regions (GetDC's, of a class
+    // with CS_PARENTDC, only within its parent's).
+    HWND top = CreateWindowExA(0, "STATIC", "", WS_POPUP, 0, 0, 2200, 2200, NULL, NULL, NULL, NULL);
+    HWND child = CreateWindowExA(0, "STATIC", "", WS_CHILD, 0, 0, 2200, 2200, top, NULL, NULL, NULL);
+    check("two windows", top && child && SetWindowRgn(top, c, FALSE) && SetWindowRgn(child, r, FALSE));
+    HDC d = GetDC(top);
+    check("the outer window's DC", d && ReleaseDC(top, d));
+    FAILS(GetDCEx(child, NULL, DCX_CACHE), 0, ERROR_NOT_ENOUGH_MEMORY);
+    PAINTSTRUCT ps;
+    FAILS(BeginPaint(child, &ps), 0, ERROR_NOT_ENOUGH_MEMORY);
+    check("without the outer region", SetWindowRgn(top, NULL, FALSE) && (d = GetDCEx(child, NULL, DCX_CACHE)) && ReleaseDC(child, d));
+    DestroyWindow(top);
+    DeleteObject(out);
+    DeleteObject(same);
+}
+
 static void curves(void) {
     POINT line[] = {{1, 1}, {5, 1}, {5, 5}};
     BYTE types[] = {PT_MOVETO, PT_LINETO, PT_LINETO | PT_CLOSEFIGURE};
@@ -285,6 +336,7 @@ int main(void) {
     start();
     handles();
     regions();
+    limits();
     curves();
     advanced();
     palette_brush();

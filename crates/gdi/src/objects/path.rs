@@ -290,7 +290,7 @@ impl Gdi {
         fill: bool,
     ) -> Result<(), Failed> {
         let p = self.pen_draw(dc);
-        let limit = self.limit(dc);
+        let limit = self.limit_on(dc, frames);
         let r = rop2_to_rop3(dc.rop2);
         let mut outline = Region::new();
         let mut gaps = Region::new();
@@ -313,7 +313,7 @@ impl Gdi {
         if fill {
             let polys = figures.iter().map(|f| f.0.as_ref());
             let area = raster::polygon_region(polys, dc.poly_fill == 2, limit, Work::DRAWING).unwrap_or_default();
-            let area = area.subtract(&outline).subtract(&gaps);
+            let area = area.subtract(&outline)?.subtract(&gaps)?;
             let brush = self.realize_brush(dc, &dc.brush_value);
             self.paint(hdc, mem, frames, &area, r, brush)?;
         }

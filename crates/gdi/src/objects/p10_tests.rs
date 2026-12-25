@@ -107,6 +107,117 @@ fn regions_have_a_range_and_a_size() {
     assert_eq!(g.ext_create_region(None, &many), Err(err::NOT_ENOUGH_MEMORY));
 }
 
+/// `n` columns (or rows) two apart, one pixel thick.
+fn lines(g: &mut Gdi, n: i32, columns: bool) -> Handle {
+    let line = |i: i32| if columns { Rect::new(i, 0, i + 1, 2 * n) } else { Rect::new(0, i, 2 * n, i + 1) };
+    let r: Vec<Rect> = (0..n).map(|i| line(2 * i)).collect();
+    g.ext_create_region(None, &r).unwrap()
+}
+
+/// A frame of `n` by `n` for window DCs.
+struct Square(i32, std::cell::RefCell<Vec<u8>>);
+
+impl Frames for Square {
+    fn frame(&self, _: u64, f: &mut dyn FnMut(&mut Surface) -> Result<Rect, Fault>) -> Option<Result<Rect, Fault>> {
+        let mut bits = self.1.borrow_mut();
+        let n = self.0 as u32;
+        let layout = Layout { width: n, height: n, stride: 4 * n, top_down: true };
+        Some(f(&mut Surface { layout, pixel: &Pixel::Rgb32, bits: &mut *bits }))
+    }
+}
+
+/// Many columns with many rows make more than [`region::MAX_RECTS`]: every
+/// call that combines them fails, and what it was to change stays.
+#[test]
+fn a_combination_past_the_limit_changes_nothing() {
+    const N: i32 = 1100;
+    const FULL: Failed = err::NOT_ENOUGH_MEMORY;
+    let (mut g, m) = (Gdi::new(), VecMemory::new());
+    let (cols, rows) = (lines(&mut g, N, true), lines(&mut g, N, false));
+    let (all_cols, all_rows) = (rects(&g, cols), rects(&g, rows));
+    let out = g.create_rect_rgn(1, 2, 3, 4).unwrap();
+    for mode in [dc::RGN_AND, dc::RGN_OR, dc::RGN_XOR, dc::RGN_DIFF] {
+        assert_eq!(g.combine_rgn(out, cols, rows, mode), Err(FULL), "{mode}");
+        assert_eq!(rects(&g, out), [Rect::new(1, 2, 3, 4)], "{mode}");
+        assert_eq!(g.combine_rgn(cols, cols, rows, mode), Err(FULL), "{mode}");
+    }
+    assert_eq!(rects(&g, cols), all_cols);
+
+    // The clip and the meta region.
+    let dc = white(&mut g, &m, 2 * N);
+    g.select_clip(dc, cols, dc::RGN_COPY).unwrap();
+    for mode in [dc::RGN_AND, dc::RGN_OR, dc::RGN_XOR, dc::RGN_DIFF] {
+        assert_eq!(g.select_clip(dc, rows, mode), Err(FULL), "{mode}");
+    }
+    assert_eq!(g.set_meta(dc), Ok(region::COMPLEXREGION));
+    g.clip_rect(dc, Rect::new(0, 0, 2 * N, 9), false).unwrap();
+    assert_eq!(g.select_clip(dc, rows, dc::RGN_COPY), Err(FULL), "nothing can be drawn within both");
+    assert_eq!(g.random_region(dc, out, 1), Ok(true));
+    assert_eq!(rects(&g, out), [Rect::new(0, 0, 2 * N, 9)], "the clip stays");
+    assert_eq!(g.random_region(dc, out, 2), Ok(true));
+    assert_eq!(rects(&g, out), all_cols, "and the meta region");
+
+    // Drawing through a clip: columns of the clip, rows of the region.
+    let dc = white(&mut g, &m, 2 * N);
+    g.select_clip(dc, cols, dc::RGN_COPY).unwrap();
+    let black = g.create_brush(0).unwrap();
+    let draw = |g: &mut Gdi, rgn| g.region_paint(dc, &m, &NoFrames, areas::paint::FILL, rgn, black, (0, 0));
+    assert_eq!(draw(&mut g, rows), Err(FULL));
+    let mask = g.create_bitmap(2 * N, 2 * N, 1, 1, None).unwrap();
+    let stride = (2 * N as usize).div_ceil(16) * 2;
+    let bits: Vec<u8> = (0..2 * N).flat_map(|y| vec![if y % 2 == 0 { 0xFF } else { 0 }; stride]).collect();
+    g.set_bitmap_bits(mask, &bits);
+    let masked = g.mask_blt(&m, &NoFrames, dc, (0, 0, 2 * N, 2 * N), dc, (0, 0), mask, (0, 0), 0x0042_0042);
+    assert_eq!(masked, Err(FULL));
+    let now = g.bitmap(g.dc(dc).unwrap().bitmap).unwrap();
+    assert!(matches!(&now.store, Store::Owned(v) if v.as_chunks::<4>().0.iter().all(|p| p[..3] == [0xFF; 3])));
+    assert_eq!(g.random_region(dc, out, 1), Ok(true));
+    assert_eq!(rects(&g, out), all_cols);
+    // The same DC still draws what is within the limit.
+    let few = lines(&mut g, 4, false);
+    draw(&mut g, few).unwrap();
+    assert_eq!(g.pixel(dc, &m, &NoFrames, 2, 2, None), Ok(0));
+
+    // A window DC, whose visible region changes under its clip.
+    let frame = Square(2 * N, vec![7; 16 * (N * N) as usize].into());
+    let dc = g.window_dc(0x4d57_0000_0002_0001, None, false, 7).unwrap();
+    g.select_clip(dc, cols, dc::RGN_COPY).unwrap();
+    let visible = g.region(rows).cloned();
+    g.set_vis(dc, visible);
+    let far = Rect::new(0, 0, 2 * N, 2 * N);
+    assert_eq!(g.pat_blt(dc, &m, &frame, 0, 0, 2 * N, 2 * N, rop::BLACKNESS), Err(FULL));
+    assert_eq!(g.on_surface(dc, &m, &frame, &mut |_, _, _| panic!("no clip, no drawing")), Err(FULL));
+    assert_eq!(g.flood_fill(dc, &m, &frame, (0, 0), 0x07_0707, 1), Err(FULL));
+    assert_eq!(g.clip_box(dc, &frame, SCREEN), Err(FULL));
+    assert_eq!(g.rect_visible(dc, far, &frame, SCREEN), Err(FULL));
+    assert_eq!(g.offset_clip(dc, 2, 0), Err(FULL));
+    assert_eq!(g.clip_rect(dc, far, true), Ok(region::NULLREGION), "a smaller clip is possible");
+    assert!(frame.1.borrow().iter().all(|&b| b == 7), "nothing was drawn");
+    assert_eq!(rects(&g, rows), all_rows);
+}
+
+/// Shapes with millions of rows, of which a small window shows a few: they
+/// are made as far as the window goes, not refused.
+#[test]
+fn a_shape_far_larger_than_its_window_draws() {
+    let (mut g, m) = (Gdi::new(), VecMemory::new());
+    let frame = Square(16, vec![0xFF; 16 * 16 * 4].into());
+    let dc = g.window_dc(0x4d57_0000_0002_0001, None, false, 7).unwrap();
+    let red = g.create_brush(0xFF).unwrap();
+    g.select(dc, red).unwrap();
+    let px = |f: &Square, x: usize, y: usize| f.1.borrow()[(y * 16 + x) * 4..][..3].to_vec();
+    let far = 4_000_000;
+    g.shape(dc, &m, &frame, Rect::new(-far, -far, far, far), Shape::Ellipse).unwrap();
+    assert_eq!((px(&frame, 0, 0), px(&frame, 15, 15)), (vec![0, 0, 0xFF], vec![0, 0, 0xFF]));
+    let green = g.create_brush(0xFF00).unwrap();
+    g.select(dc, green).unwrap();
+    g.poly(dc, &m, &frame, &[(-far, -far), (far, -far), (0, far)], true).unwrap();
+    assert_eq!((px(&frame, 0, 0), px(&frame, 15, 15)), (vec![0, 0xFF, 0], vec![0, 0xFF, 0]));
+    // Its edge still shows where it crosses the window.
+    g.shape(dc, &m, &frame, Rect::new(8, -far, far, far), Shape::Ellipse).unwrap();
+    assert_eq!(px(&frame, 7, 0), [0, 0xFF, 0]);
+}
+
 #[test]
 fn a_meta_region_bounds_the_clip() {
     let (mut g, m) = (Gdi::new(), VecMemory::new());

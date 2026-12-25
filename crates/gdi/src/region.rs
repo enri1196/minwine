@@ -19,6 +19,23 @@ pub const COMPLEXREGION: i32 = 3;
 pub const MIN_COORD: i32 = -(1 << 27);
 pub const MAX_COORD: i32 = (1 << 27) - 1;
 
+/// The most rectangles a region is made of by combining others (D1310). A
+/// few columns and rows of small regions combine to their product, so
+/// without it a program could have the host allocate without bound. The
+/// number is minwine's own: Windows' limit has not been observed.
+pub const MAX_RECTS: usize = 1 << 20;
+
+/// A region would have more than [`MAX_RECTS`] rectangles.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TooLarge;
+
+/// `ERROR_NOT_ENOUGH_MEMORY`.
+impl From<TooLarge> for u32 {
+    fn from(_: TooLarge) -> u32 {
+        8
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Region {
     rects: Vec<Rect>,
@@ -64,26 +81,44 @@ impl Region {
         Region { rects: self.rects.iter().map(|r| r.offset(dx, dy)).collect() }
     }
 
-    pub fn union(&self, o: &Region) -> Region {
-        combine(self, o, |a, b| a || b)
+    pub fn union(&self, o: &Region) -> Result<Region, TooLarge> {
+        combine(self, o, |a, b| a || b, MAX_RECTS)
     }
 
-    pub fn intersect(&self, o: &Region) -> Region {
+    pub fn intersect(&self, o: &Region) -> Result<Region, TooLarge> {
+        self.intersect_within(o, MAX_RECTS)
+    }
+
+    fn intersect_within(&self, o: &Region, max: usize) -> Result<Region, TooLarge> {
         // One rectangle each: what nearly every draw asks of its clip.
         if let ([a], [b]) = (&self.rects[..], &o.rects[..]) {
             let r = Rect::new(a.left.max(b.left), a.top.max(b.top), a.right.min(b.right), a.bottom.min(b.bottom));
-            return if r.left < r.right && r.top < r.bottom { Region { rects: vec![r] } } else { Region::new() };
+            return Ok(if r.left < r.right && r.top < r.bottom { Region { rects: vec![r] } } else { Region::new() });
         }
-        combine(self, o, |a, b| a && b)
+        combine(self, o, |a, b| a && b, max)
     }
 
-    pub fn subtract(&self, o: &Region) -> Region {
-        combine(self, o, |a, b| a && !b)
+    pub fn subtract(&self, o: &Region) -> Result<Region, TooLarge> {
+        combine(self, o, |a, b| a && !b, MAX_RECTS)
     }
 
     /// CombineRgn's RGN_XOR.
-    pub fn xor(&self, o: &Region) -> Region {
-        combine(self, o, |a, b| a != b)
+    pub fn xor(&self, o: &Region) -> Result<Region, TooLarge> {
+        combine(self, o, |a, b| a != b, MAX_RECTS)
+    }
+
+    /// The union of the regions `f` gives for `items`: of each half, then of
+    /// the two, so a list of many costs far less than one by one, and only
+    /// one region for each halving is held at a time.
+    pub fn union_of<T>(items: &[T], f: &impl Fn(&T) -> Region) -> Result<Region, TooLarge> {
+        match items {
+            [] => Ok(Region::new()),
+            [one] => Ok(f(one)),
+            _ => {
+                let (a, b) = items.split_at(items.len() / 2);
+                Region::union_of(a, f)?.union(&Region::union_of(b, f)?)
+            }
+        }
     }
 
     /// A region of pixel rows: row `y` covers the spans `[x0, x1)` given
@@ -106,11 +141,13 @@ impl Region {
         out.region()
     }
 
+    /// The part within one rectangle. It has no more rectangles than the
+    /// region itself, so it is never refused.
     pub fn intersect_rect(&self, r: Rect) -> Region {
-        self.intersect(&Region::from_rect(r))
+        self.intersect_within(&Region::from_rect(r), usize::MAX).expect("no limit")
     }
 
-    pub fn union_rect(&self, r: Rect) -> Region {
+    pub fn union_rect(&self, r: Rect) -> Result<Region, TooLarge> {
         self.union(&Region::from_rect(r))
     }
 }
@@ -172,8 +209,10 @@ fn combine_spans(a: &[Rect], b: &[Rect], op: &impl Fn(bool, bool) -> bool, out: 
 }
 
 /// The region where `op(in a, in b)` holds (nowhere outside both), banded:
-/// one pass over both lists, so the time is that of their bands' spans.
-fn combine(a: &Region, b: &Region, op: impl Fn(bool, bool) -> bool) -> Region {
+/// one pass over both lists, so the time is that of their bands' spans. It
+/// stops at the first band that takes it past `max` rectangles; a band has
+/// at most as many as `a` and `b` together.
+fn combine(a: &Region, b: &Region, op: impl Fn(bool, bool) -> bool, max: usize) -> Result<Region, TooLarge> {
     // How many rectangles the first band of a list has.
     let band = |r: &[Rect]| r.iter().take_while(|p| p.top == r[0].top).count();
     let (mut ra, mut rb) = (&a.rects[..], &b.rects[..]);
@@ -192,6 +231,9 @@ fn combine(a: &Region, b: &Region, op: impl Fn(bool, bool) -> bool) -> Region {
         let end = ya.min(yb);
         combine_spans(&ra[..ia], &rb[..ib], &op, &mut spans);
         out.push(y, end, &spans);
+        if out.count() > max {
+            return Err(TooLarge);
+        }
         y = end;
         for (r, n) in [(&mut ra, &mut na), (&mut rb, &mut nb)] {
             if r.first().is_some_and(|f| f.bottom <= y) {
@@ -200,7 +242,7 @@ fn combine(a: &Region, b: &Region, op: impl Fn(bool, bool) -> bool) -> Region {
             }
         }
     }
-    out.region()
+    Ok(out.region())
 }
 
 #[cfg(test)]
@@ -212,23 +254,24 @@ mod tests {
         // Run r1: update-one, update-two, update-validated-one.
         let one = Region::from_rect(Rect::new(2, 3, 6, 7));
         assert_eq!(one.kind(), SIMPLEREGION);
-        let two = one.union_rect(Rect::new(10, 8, 14, 11));
+        let two = one.union_rect(Rect::new(10, 8, 14, 11)).unwrap();
         assert_eq!(two.kind(), COMPLEXREGION);
         assert_eq!(two.bounds(), Rect::new(2, 3, 14, 11));
-        let left = two.subtract(&Region::from_rect(Rect::new(2, 3, 6, 7)));
+        let left = two.subtract(&Region::from_rect(Rect::new(2, 3, 6, 7))).unwrap();
         assert_eq!(left.rects(), &[Rect::new(10, 8, 14, 11)]);
-        assert_eq!(left.subtract(&left).kind(), NULLREGION);
+        assert_eq!(left.subtract(&left).unwrap().kind(), NULLREGION);
     }
 
     #[test]
     fn touching_bands_merge_and_equal_areas_have_equal_lists() {
-        let a = Region::from_rect(Rect::new(0, 0, 4, 2)).union_rect(Rect::new(0, 2, 4, 5));
+        let a = Region::from_rect(Rect::new(0, 0, 4, 2)).union_rect(Rect::new(0, 2, 4, 5)).unwrap();
         assert_eq!(a.rects(), &[Rect::new(0, 0, 4, 5)]);
-        let l = Region::from_rect(Rect::new(0, 0, 22, 16)).subtract(&Region::from_rect(Rect::new(0, 0, 16, 12)));
+        let l =
+            Region::from_rect(Rect::new(0, 0, 22, 16)).subtract(&Region::from_rect(Rect::new(0, 0, 16, 12))).unwrap();
         // A grown window's new area: an L, two bands (run r1, resize-grow-update-plain: rgn 3).
         assert_eq!(l.rects(), &[Rect::new(16, 0, 22, 12), Rect::new(0, 12, 22, 16)]);
         assert_eq!(l.kind(), COMPLEXREGION);
-        let b = Region::from_rect(Rect::new(0, 0, 2, 2)).union_rect(Rect::new(2, 0, 4, 2));
+        let b = Region::from_rect(Rect::new(0, 0, 2, 2)).union_rect(Rect::new(2, 0, 4, 2)).unwrap();
         assert_eq!(b.rects(), &[Rect::new(0, 0, 4, 2)]);
         assert!(l.contains(17, 1) && !l.contains(1, 1));
     }
@@ -246,17 +289,17 @@ mod tests {
                 let mut r = Region::new();
                 for _ in 0..next(9) {
                     let (x, y) = (next(20), next(20));
-                    r = r.union_rect(Rect::new(x, y, x + 1 + next(8), y + 1 + next(8)));
+                    r = r.union_rect(Rect::new(x, y, x + 1 + next(8), y + 1 + next(8))).unwrap();
                 }
                 r
             };
             let (a, b) = (make(), make());
             type Op = fn(bool, bool) -> bool;
             let ops: [(Region, Op); 4] = [
-                (a.union(&b), |a, b| a || b),
-                (a.intersect(&b), |a, b| a && b),
-                (a.subtract(&b), |a, b| a && !b),
-                (a.xor(&b), |a, b| a != b),
+                (a.union(&b).unwrap(), |a, b| a || b),
+                (a.intersect(&b).unwrap(), |a, b| a && b),
+                (a.subtract(&b).unwrap(), |a, b| a && !b),
+                (a.xor(&b).unwrap(), |a, b| a != b),
             ];
             for (r, op) in ops {
                 let mut rows = std::collections::BTreeMap::<i32, Vec<(i32, i32)>>::new();
@@ -268,5 +311,50 @@ mod tests {
                 assert_eq!(r, Region::from_rows(&rows), "{a:?} {b:?}");
             }
         }
+    }
+
+    /// `n` lines two apart, one pixel thick: columns, or rows.
+    fn lines(n: i32, columns: bool) -> Region {
+        let long = 2 * n;
+        let rects = (0..n).map(|i| 2 * i);
+        let rects: Vec<Rect> = if columns {
+            rects.map(|x| Rect::new(x, 0, x + 1, long)).collect()
+        } else {
+            rects.map(|y| Rect::new(0, y, long, y + 1)).collect()
+        };
+        Region::union_of(&rects, &|&r| Region::from_rect(r)).unwrap()
+    }
+
+    #[test]
+    fn combining_stops_at_its_limit() {
+        let (c, r) = (lines(10, true), lines(10, false));
+        assert_eq!((c.rects().len(), r.rects().len()), (10, 10));
+        // A row each and the columns between them; a pixel where they cross.
+        assert_eq!(combine(&c, &r, |a, b| a || b, 110).map(|r| r.rects().len()), Ok(110));
+        assert_eq!(combine(&c, &r, |a, b| a || b, 109), Err(TooLarge));
+        assert_eq!(combine(&c, &r, |a, b| a && b, 100).map(|r| r.rects().len()), Ok(100));
+        assert_eq!(combine(&c, &r, |a, b| a && b, 99), Err(TooLarge));
+        assert_eq!(combine(&c, &r, |a, b| a && !b, 99), Err(TooLarge));
+        assert_eq!(combine(&c, &r, |a, b| a != b, 109), Err(TooLarge));
+        // No more than the inputs is within it, whatever the order.
+        assert_eq!(combine(&c, &c, |a, b| a || b, 10), Ok(c.clone()));
+        assert_eq!(u32::from(TooLarge), 8);
+    }
+
+    /// Many columns with many rows: two small regions, a result past the
+    /// limit however they are combined.
+    #[test]
+    fn many_columns_and_many_rows_are_refused() {
+        let (c, r) = (lines(1500, true), lines(1500, false));
+        assert_eq!((c.rects().len(), r.rects().len()), (1500, 1500));
+        assert_eq!(c.union(&r), Err(TooLarge));
+        assert_eq!(r.union(&c), Err(TooLarge));
+        assert_eq!(c.intersect(&r), Err(TooLarge));
+        assert_eq!(c.subtract(&r), Err(TooLarge));
+        assert_eq!(r.subtract(&c), Err(TooLarge));
+        assert_eq!(c.xor(&r), Err(TooLarge));
+        // One rectangle is always possible, and 1000 of each fit.
+        assert_eq!(c.intersect_rect(Rect::new(0, 0, 3000, 5)).rects().len(), 1500);
+        assert_eq!(lines(1000, true).intersect(&lines(1000, false)).unwrap().rects().len(), 1_000_000);
     }
 }

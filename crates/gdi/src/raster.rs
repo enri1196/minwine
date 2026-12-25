@@ -16,7 +16,7 @@
 //! shape far larger than the surface costs what its visible part does.
 
 use crate::rect::Rect;
-use crate::region::{Bands, Region};
+use crate::region::{Bands, MAX_RECTS, Region, TooLarge};
 use std::collections::BTreeMap;
 
 /// Pixel rows: row `y` covers spans `[x0, x1)`.
@@ -100,7 +100,7 @@ impl Work {
     pub const DRAWING: Work = Work { rects: usize::MAX, steps: u64::MAX };
     /// A region a program makes, whose coordinates are up to 2^28 apart:
     /// 16 MiB of rectangles.
-    pub const REGION: Work = Work { rects: 1 << 20, steps: 1 << 26 };
+    pub const REGION: Work = Work { rects: MAX_RECTS, steps: 1 << 26 };
 }
 
 /// A side of a polygon, from its upper end.
@@ -354,10 +354,12 @@ pub fn rounded_region(
 
 /// The pixels of `rows` with a 4-neighbour outside: a one-pixel outline
 /// of a filled shape.
-pub fn boundary(rows: &Rows) -> Region {
+pub fn boundary(rows: &Rows) -> Result<Region, TooLarge> {
     let r = region(rows);
-    let inner =
-        r.intersect(&r.offset(1, 0)).intersect(&r.offset(-1, 0)).intersect(&r.offset(0, 1)).intersect(&r.offset(0, -1));
+    let mut inner = r.clone();
+    for (dx, dy) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+        inner = inner.intersect(&r.offset(dx, dy))?;
+    }
     r.subtract(&inner)
 }
 
@@ -756,7 +758,7 @@ mod tests {
             }
         }
         assert!(!r.contains(1, 1) && r.contains(5, 4));
-        let b = boundary(&rows);
+        let b = boundary(&rows).unwrap();
         assert!(b.contains(1, 4) && b.contains(10, 4) && !b.contains(5, 4));
     }
 

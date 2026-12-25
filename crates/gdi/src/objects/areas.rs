@@ -21,7 +21,7 @@ const FLOOD_SURFACE: u32 = 1;
 
 /// The points of `reg` closer than `w` and `h` pixels to its outside: the
 /// part of it that its complement, grown by that much, covers.
-fn border(reg: &Region, w: i32, h: i32) -> Region {
+fn border(reg: &Region, w: i32, h: i32) -> Result<Region, TooLarge> {
     let b = reg.bounds();
     let grow = |r: &Rect, w: i32, h: i32| {
         Rect::new(
@@ -33,18 +33,18 @@ fn border(reg: &Region, w: i32, h: i32) -> Region {
     };
     // One pixel of outside on each side is enough to grow from.
     let around = grow(&b, 1, 1);
-    let outside = Region::from_rect(around).subtract(reg);
-    let near = outside.rects().iter().fold(Region::new(), |a, r| a.union_rect(grow(r, w, h)));
+    let outside = Region::from_rect(around).subtract(reg)?;
+    let near = Region::union_of(outside.rects(), &|r| Region::from_rect(grow(r, w, h)))?;
     reg.intersect(&near)
 }
 
 impl Gdi {
     /// A device region made of a logical one: each rectangle's corners
     /// mapped.
-    fn region_to_device(&self, dc: &Dc, reg: &Region) -> Region {
+    fn region_to_device(&self, dc: &Dc, reg: &Region) -> Result<Region, TooLarge> {
         match dc.map.translation() {
-            Some((tx, ty)) => reg.offset(tx, ty),
-            None => reg.rects().iter().fold(Region::new(), |a, &r| a.union(&self.device_area(dc, r))),
+            Some((tx, ty)) => Ok(reg.offset(tx, ty)),
+            None => Region::union_of(reg.rects(), &|&r| self.device_area(dc, r)),
         }
     }
 
@@ -70,13 +70,13 @@ impl Gdi {
                     return Err(0);
                 }
                 let b = self.brush_of(brush).ok_or(err::INVALID_HANDLE)?;
-                (border(&reg, w.saturating_abs(), h.saturating_abs()), b, 0xF0)
+                (border(&reg, w.saturating_abs(), h.saturating_abs())?, b, 0xF0)
             }
             paint::PAINT => (reg, dc.brush_value.clone(), shapes::rop2_to_rop3(dc.rop2)),
             paint::INVERT => (reg, dc.brush_value.clone(), 0x55),
             _ => return Err(err::INVALID_PARAMETER),
         };
-        let area = self.region_to_device(&dc, &reg);
+        let area = self.region_to_device(&dc, &reg)?;
         if area.is_empty() {
             return Ok(());
         }
@@ -102,9 +102,16 @@ impl Gdi {
         let (px, py) = dc.map.to_device(x, y);
         let rgb = self.rgb_in(&dc, color);
         let mut rows = Rows::new();
+        let mut refused = None;
         self.on_surface(hdc, mem, frames, &mut |s, clip, (ox, oy)| {
             let bounds = s.layout.bounds();
-            let clip = clip.iter().fold(Region::new(), |a, &c| a.union_rect(c)).intersect_rect(bounds);
+            let clip = match Region::union_of(clip, &|&c| Region::from_rect(c)) {
+                Ok(c) => c.intersect_rect(bounds),
+                Err(e) => {
+                    refused = Some(e);
+                    return Ok(Rect::default());
+                }
+            };
             let start = (px.saturating_add(ox), py.saturating_add(oy));
             if !clip.contains(start.0, start.1) {
                 return Ok(Rect::default());
@@ -147,6 +154,9 @@ impl Gdi {
             }
             Ok(Rect::default())
         })?;
+        if let Some(e) = refused {
+            return Err(e.into());
+        }
         let area = raster::region(&rows);
         if area.is_empty() {
             return Err(0);
@@ -195,12 +205,14 @@ impl Gdi {
                 }
             }
         }
-        let ones = self.region_to_device(&dc, &raster::region(&rows));
-        let zeros = self.device_area(&dc, Rect::sized(w, h).offset(x, y)).subtract(&ones);
-        // The DC's clip narrowed to each part for its blit.
+        let ones = self.region_to_device(&dc, &raster::region(&rows))?;
+        let zeros = self.device_area(&dc, Rect::sized(w, h).offset(x, y)).subtract(&ones)?;
+        // The DC's clip narrowed to each part for its blit, both parts
+        // before anything is drawn.
+        let within = |part: Region| dc.clip.as_ref().map_or(Ok(part.clone()), |c| part.intersect(c));
+        let (ones, zeros) = (within(ones)?, within(zeros)?);
         let mut done = Ok(());
         for (part, rop) in [(ones, fore), (zeros, (rop4 >> 24) << 16)] {
-            let part = dc.clip.as_ref().map_or(part.clone(), |c| part.intersect(c));
             if part.is_empty() || done.is_err() {
                 continue;
             }

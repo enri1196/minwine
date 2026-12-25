@@ -410,7 +410,7 @@ impl Gdi {
             }
             _ => ((r - l) / 2.0, (b - t) / 2.0),
         };
-        let limit = self.limit(&dc);
+        let limit = self.limit_on(&dc, frames);
         // Grown one pixel so the outline is found at the limit's edges.
         let wide = Rect::new(limit.left - 1, limit.top - 1, limit.right + 1, limit.bottom + 1);
         let rounded = |e: f64| {
@@ -422,23 +422,22 @@ impl Gdi {
             (Region::new(), raster::region(&rounded(0.5)))
         } else if pen.thin {
             let s = rounded(0.5);
-            let o = raster::boundary(&s);
-            let a = raster::region(&s).subtract(&o);
+            let o = raster::boundary(&s)?;
+            let a = raster::region(&s).subtract(&o)?;
             (o, a)
         } else {
             let h = pen.width / 2.0;
             let inner = raster::region(&rounded(-h));
-            (raster::region(&rounded(h)).subtract(&inner), inner)
+            (raster::region(&rounded(h)).subtract(&inner)?, inner)
         };
         let (outline, area) = match shape {
             Shape::Arc(close, from, to) => {
                 let p = Self::device_path(&dc, &[from, to]);
-                self.arc_part(&dc, &pen, (l, t, r, b), close, (p[0], p[1]), wide, outline, area)
+                self.arc_part(&dc, &pen, (l, t, r, b), close, (p[0], p[1]), wide, outline, area)?
             }
             _ => (outline, area),
         };
-        let clip = Region::from_rect(limit);
-        let (outline, area) = (outline.intersect(&clip), area.intersect(&clip));
+        let (outline, area) = (outline.intersect_rect(limit), area.intersect_rect(limit));
         let rop = rop2_to_rop3(dc.rop2);
         let brush = self.realize_brush(&dc, &dc.brush_value);
         self.paint(hdc, mem, frames, &area, rop, brush)?;
@@ -458,10 +457,10 @@ impl Gdi {
         limit: Rect,
         outline: Region,
         area: Region,
-    ) -> (Region, Region) {
+    ) -> Result<(Region, Region), TooLarge> {
         let c = ((l + r) / 2.0, (t + b) / 2.0);
         let Some((sector, a0, a1)) = Self::sector(c, from, to) else {
-            return (outline, if close == Close::Open { Region::new() } else { area });
+            return Ok((outline, if close == Close::Open { Region::new() } else { area }));
         };
         let filled = |p: Vec<(f64, f64)>| {
             let mut rows = Rows::new();
@@ -478,25 +477,25 @@ impl Gdi {
         };
         let (e0, e1) = (edge(a0), edge(a1));
         let sector = filled(sector);
-        let outline = outline.intersect(&sector);
+        let outline = outline.intersect(&sector)?;
         let (area, lines) = match close {
-            Close::Open => return (outline, Region::new()),
-            Close::Pie => (area.intersect(&sector), vec![e0, c, e1]),
+            Close::Open => return Ok((outline, Region::new())),
+            Close::Pie => (area.intersect(&sector)?, vec![e0, c, e1]),
             Close::Chord => {
                 // The arc's side of the chord: the sector less the triangle
                 // to the centre, or with it when the arc is past a half
                 // turn.
                 let triangle = filled(vec![c, e0, e1]);
                 let part = if (a1 - a0).rem_euclid(std::f64::consts::TAU) > std::f64::consts::PI {
-                    sector.union(&triangle)
+                    sector.union(&triangle)?
                 } else {
-                    sector.subtract(&triangle)
+                    sector.subtract(&triangle)?
                 };
-                (area.intersect(&part), vec![e0, e1])
+                (area.intersect(&part)?, vec![e0, e1])
             }
         };
         if pen.null {
-            return (outline, area);
+            return Ok((outline, area));
         }
         let mut rows = Rows::new();
         if pen.thin {
@@ -510,9 +509,9 @@ impl Gdi {
         } else {
             raster::stroke(&lines, false, &pen.stroke(dc), limit, &mut rows);
         }
-        let outline = outline.union(&raster::region(&rows));
-        let area = area.subtract(&outline);
-        (outline, area)
+        let outline = outline.union(&raster::region(&rows))?;
+        let area = area.subtract(&outline)?;
+        Ok((outline, area))
     }
 
     // ------------------------------------------------------------ alpha blending

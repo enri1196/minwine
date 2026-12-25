@@ -503,20 +503,29 @@ impl Window {
         if add.is_empty() {
             return false;
         }
-        self.update = self.update.union(&add);
+        // An update region past the limit (D1310) becomes its bounds: more is
+        // painted again, and nothing is missed.
+        self.update =
+            self.update.union(&add).unwrap_or_else(|_| Region::from_rect(self.update.bounds().union(&add.bounds())));
         self.erase |= erase;
         !before && self.needs_paint()
     }
 
-    /// ValidateRect/RedrawWindow's validation (`None`: everything).
-    pub fn validate(&mut self, area: Option<&Region>) {
-        match area {
-            Some(r) => self.update = self.update.subtract(r),
-            None => self.update = Region::new(),
-        }
+    /// ValidateRect/RedrawWindow's validation of an area. One that would
+    /// leave an update region past the limit is refused, and the region
+    /// stays as it was (D1310).
+    pub fn validate(&mut self, area: &Region) -> std::result::Result<(), gdi::region::TooLarge> {
+        self.update = self.update.subtract(area)?;
         if self.update.is_empty() {
             self.erase = false;
         }
+        Ok(())
+    }
+
+    /// Nothing of the window needs painting.
+    pub fn validate_all(&mut self) {
+        self.update = Region::new();
+        self.erase = false;
     }
 
     /// BeginPaint: the update region (clipped to the client), whether it
@@ -544,8 +553,9 @@ impl Window {
         if whole {
             return self.invalidate(None, true);
         }
-        let gained = Region::from_rect(self.client()).subtract(&Region::from_rect(old));
-        self.invalidate(Some(&gained), true)
+        // Four rectangles at most: this is never refused.
+        let gained = Region::from_rect(self.client()).subtract(&Region::from_rect(old)).ok();
+        self.invalidate(gained.as_ref(), true)
     }
 }
 #[derive(Debug)]
@@ -1624,10 +1634,9 @@ impl Windows {
             return Ok(Region::new());
         }
         let (_, r) = self.rect_in_root(hwnd)?;
-        let area = Region::from_rect(grect(r));
         Ok(match &w.region {
-            Some((rgn, _)) => area.intersect(&rgn.offset(r.left, r.top)),
-            None => area,
+            Some((rgn, _)) => rgn.offset(r.left, r.top).intersect_rect(grect(r)),
+            None => Region::from_rect(grect(r)),
         })
     }
 
@@ -1636,6 +1645,8 @@ impl Windows {
     /// names (`clip.siblings` for `hwnd` itself), less the visible children
     /// under `clip.children`; with `own`, within `hwnd`'s own window
     /// region, and nothing for a layered child that shows nothing (D443).
+    /// ERROR_NOT_ENOUGH_MEMORY when the regions of windows make it more than
+    /// a region may be (D1310).
     fn clipped(&self, hwnd: u64, vis: Region, clip: Clip, own: bool) -> Result<Region> {
         let w = self.get(hwnd)?;
         let mut vis = vis;
@@ -1645,7 +1656,7 @@ impl Windows {
             }
             if let Some((rgn, _)) = &w.region {
                 let (_, r) = self.rect_in_root(hwnd)?;
-                vis = vis.intersect(&rgn.offset(r.left, r.top));
+                vis = vis.intersect(&rgn.offset(r.left, r.top))?;
             }
         }
         let mut node = hwnd;
@@ -1660,7 +1671,7 @@ impl Windows {
             vis = vis.intersect_rect(Rect::new(px, py, px + pc.width(), py + pc.height()));
             if let Some((rgn, _)) = &p.region {
                 let (_, r) = self.rect_in_root(n.parent)?;
-                vis = vis.intersect(&rgn.offset(r.left, r.top));
+                vis = vis.intersect(&rgn.offset(r.left, r.top))?;
             }
             if p.parent != 0 && p.layered_hidden() {
                 return Ok(Region::new());
@@ -1669,7 +1680,7 @@ impl Windows {
             if siblings {
                 for &sib in p.children.iter().take_while(|k| **k != node) {
                     if self.shown(sib) {
-                        vis = vis.subtract(&self.covered(sib)?);
+                        vis = vis.subtract(&self.covered(sib)?)?;
                     }
                 }
             }
@@ -1678,7 +1689,7 @@ impl Windows {
         if clip.children {
             for &k in &w.children {
                 if self.shown(k) {
-                    vis = vis.subtract(&self.covered(k)?);
+                    vis = vis.subtract(&self.covered(k)?)?;
                 }
             }
         }
@@ -1696,14 +1707,14 @@ impl Windows {
         if clip.siblings && w.parent != 0 {
             for &sib in self.get(w.parent)?.children.iter().take_while(|k| **k != hwnd) {
                 if self.shown(sib) {
-                    vis = vis.subtract(&self.covered(sib)?);
+                    vis = vis.subtract(&self.covered(sib)?)?;
                 }
             }
         }
         if clip.children {
             for &k in &w.children {
                 if self.shown(k) {
-                    vis = vis.subtract(&self.covered(k)?);
+                    vis = vis.subtract(&self.covered(k)?)?;
                 }
             }
         }
@@ -1776,10 +1787,10 @@ impl Windows {
                 continue;
             }
             let (dx, dy) = (c.geo.rect.left + c.geo.client.left, c.geo.rect.top + c.geo.client.top);
-            let mine = Region::from_rect(Rect::new(0, 0, c.geo.client.width(), c.geo.client.height()));
+            let mine = Rect::new(0, 0, c.geo.client.width(), c.geo.client.height());
             let a = match area {
-                Some(r) => r.offset(-dx, -dy).intersect(&mine),
-                None => mine,
+                Some(r) => r.offset(-dx, -dy).intersect_rect(mine),
+                None => Region::from_rect(mine),
             };
             if !a.is_empty() {
                 out.push((k, a));
@@ -2444,27 +2455,29 @@ mod paint_tests {
     use super::*;
     use gdi::region::{COMPLEXREGION, SIMPLEREGION};
 
+    fn window_class() -> Class {
+        Class {
+            pid: 1,
+            instance: 1,
+            name: "p".into(),
+            proc: 1,
+            style: 0,
+            class_extra: Vec::new(),
+            window_extra: 0,
+            icon: 0,
+            cursor: 0,
+            brush: 0,
+            menu: 0,
+            small_icon: 0,
+            live: 0,
+            unicode: true,
+            system: false,
+        }
+    }
+
     fn window() -> Window {
         let mut s = Windows::default();
-        let a = s
-            .register(Class {
-                pid: 1,
-                instance: 1,
-                name: "p".into(),
-                proc: 1,
-                style: 0,
-                class_extra: Vec::new(),
-                window_extra: 0,
-                icon: 0,
-                cursor: 0,
-                brush: 0,
-                menu: 0,
-                small_icon: 0,
-                live: 0,
-                unicode: true,
-                system: false,
-            })
-            .unwrap();
+        let a = s.register(window_class()).unwrap();
         let h = s.reserve(a, CallCtx { pid: 1, tid: 2 }, 0, 0, 0, 16, 12).unwrap();
         let mut w = s.get(h).unwrap().clone();
         w.phase = Phase::Live;
@@ -2481,12 +2494,12 @@ mod paint_tests {
         assert!(w.invalidate(Some(&Region::from_rect(Rect::new(2, 3, 6, 7))), true));
         w.invalidate(Some(&Region::from_rect(Rect::new(10, 8, 14, 11))), false);
         assert_eq!((w.update.bounds(), w.update.kind()), (Rect::new(2, 3, 14, 11), COMPLEXREGION));
-        w.validate(Some(&Region::from_rect(Rect::new(2, 3, 6, 7))));
+        w.validate(&Region::from_rect(Rect::new(2, 3, 6, 7))).unwrap();
         assert_eq!((w.update.bounds(), w.update.kind()), (Rect::new(10, 8, 14, 11), SIMPLEREGION));
         // Clipped to the client (update-clipped), outside adds nothing.
         w.invalidate(Some(&Region::from_rect(Rect::new(-5, -5, 3, 3))), false);
         assert_eq!(w.update.bounds(), Rect::new(0, 0, 14, 11));
-        w.validate(None);
+        w.validate_all();
         assert!(!w.invalidate(Some(&Region::from_rect(Rect::new(20, 20, 30, 30))), false));
         assert!(!w.needs_paint());
         // BeginPaint takes the region and the erase.
@@ -2498,18 +2511,65 @@ mod paint_tests {
         assert!(w.needs_paint());
     }
 
+    /// `n` columns (or rows) two apart, one pixel thick.
+    fn lines(n: i32, columns: bool) -> Region {
+        let line = |i: i32| if columns { Rect::new(i, 0, i + 1, 2 * n) } else { Rect::new(0, i, 2 * n, i + 1) };
+        let r: Vec<i32> = (0..n).map(|i| 2 * i).collect();
+        Region::union_of(&r, &|&i| Region::from_rect(line(i))).unwrap()
+    }
+
+    /// D1310: an update region past the limit becomes its bounds, so all of
+    /// it is painted again; a validation past it is refused.
+    #[test]
+    fn an_update_region_past_the_limit_grows() {
+        let mut w = window();
+        w.visible = true;
+        w.resized(3000, 3000, 0);
+        w.validate_all();
+        let (cols, rows) = (lines(1100, true), lines(1100, false));
+        assert!(w.invalidate(Some(&cols), false));
+        assert_eq!(w.validate(&rows), Err(gdi::region::TooLarge));
+        assert_eq!(w.update, cols, "as it was");
+        w.invalidate(Some(&rows), true);
+        assert_eq!(w.update, Region::from_rect(Rect::new(0, 0, 2200, 2200)));
+        assert!(w.erase);
+    }
+
+    /// D1310: a DC whose visible region would be past the limit cannot be
+    /// placed.
+    #[test]
+    fn window_regions_past_the_limit_place_no_dc() {
+        let mut s = Windows::default();
+        let a = s.register(window_class()).unwrap();
+        let ctx = CallCtx { pid: 1, tid: 2 };
+        let top = s.reserve(a, ctx, WS_CLIPCHILDREN, 0, 0, 3000, 3000).unwrap();
+        let child = s.reserve(a, ctx, WS_CHILD, 0, 101, 3000, 3000).unwrap();
+        s.link_child(top, child).unwrap();
+        for h in [top, child] {
+            let w = s.get_mut(h).unwrap();
+            w.geo.rect = display::Rect::sized(0, 0, 3000, 3000);
+            w.geo.client = w.geo.rect;
+            w.visible = true;
+        }
+        s.get_mut(child).unwrap().region = Some((lines(1100, false), 7));
+        assert!(s.dc_place(top).is_ok() && s.dc_place(child).is_ok());
+        s.get_mut(top).unwrap().region = Some((lines(1100, true), 8));
+        assert_eq!(s.dc_place(top).err(), Some(8));
+        assert_eq!(s.dc_place(child).err(), Some(8));
+    }
+
     #[test]
     fn growing_invalidates_the_gain_and_redraw_classes_everything() {
         let mut w = window();
         w.visible = true;
         assert!(w.resized(22, 16, 0));
         assert_eq!((w.update.bounds(), w.update.kind()), (Rect::new(0, 0, 22, 16), COMPLEXREGION));
-        w.validate(None);
+        w.validate_all();
         assert!(!w.resized(12, 10, 0));
         assert!(w.update.is_empty());
         assert!(w.resized(16, 12, 3));
         assert_eq!((w.update.bounds(), w.update.kind()), (Rect::new(0, 0, 16, 12), SIMPLEREGION));
-        w.validate(None);
+        w.validate_all();
         assert!(w.resized(16, 6, 3));
         assert_eq!(w.update.bounds(), Rect::new(0, 0, 16, 6));
     }

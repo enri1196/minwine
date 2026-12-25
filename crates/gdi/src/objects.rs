@@ -13,7 +13,7 @@ use crate::blit::{self, Brush, Gather, Gathered, Plan, Source, Surface};
 use crate::dib::{self, Info, Section};
 use crate::format::{DEFAULT_PALETTE, Fault, GuestBits, Layout, Pixel, VGA_PALETTE, ddb_stride, dib_stride};
 use crate::rect::Rect;
-use crate::region::{self, Region};
+use crate::region::{self, Region, TooLarge};
 use crate::rop;
 use crate::stock;
 use crate::xform::{self, Mapping};
@@ -1107,23 +1107,23 @@ impl Gdi {
     /// The clip of a DC on a surface of `bounds` (both in the DC's
     /// coordinates): the window's visible region and paint region, and the
     /// DC's clip region.
-    pub(crate) fn clip_region(dc: &Dc, bounds: Rect) -> Region {
+    pub(crate) fn clip_region(dc: &Dc, bounds: Rect) -> Result<Region, TooLarge> {
         let mut r = Region::from_rect(bounds);
         if let DcKind::Window(WindowDc { vis: Some(v), .. }) = &dc.kind {
-            r = r.intersect(v);
+            r = r.intersect(v)?;
         }
         if let DcKind::Window(WindowDc { place_vis: Some(v), .. }) = &dc.kind {
-            r = r.intersect(v);
+            r = r.intersect(v)?;
         }
         for c in [&dc.clip, &dc.more.meta].into_iter().flatten() {
-            r = r.intersect(c);
+            r = r.intersect(c)?;
         }
-        r
+        Ok(r)
     }
 
     /// The clip rectangles of a DC on a surface of `bounds`.
-    fn clip_of(dc: &Dc, bounds: Rect) -> Vec<Rect> {
-        Self::clip_region(dc, bounds).rects().to_vec()
+    fn clip_of(dc: &Dc, bounds: Rect) -> Result<Vec<Rect>, TooLarge> {
+        Ok(Self::clip_region(dc, bounds)?.rects().to_vec())
     }
 
     /// Where shapes may draw on `dc`, in its coordinates, at most: what the
@@ -1234,15 +1234,15 @@ impl Gdi {
             self.drawn(hdc, area);
         }
         let brush = brush.unwrap_or_else(|| self.realize_brush(&dc, &dc.brush_value));
-        let within = |c: Region| match shape {
-            Some(s) => c.intersect(s).rects().to_vec(),
-            None => c.rects().to_vec(),
+        let within = |bounds: Rect| match shape {
+            Some(s) => Ok(Self::clip_region(&dc, bounds)?.intersect(s)?.rects().to_vec()),
+            None => Self::clip_of(&dc, bounds),
         };
         match &dc.kind {
             DcKind::Screen => Err(err::NOT_SUPPORTED),
             DcKind::Memory => {
                 let b = self.bitmap(dc.bitmap).ok_or(err::INVALID_HANDLE)?;
-                let clip = within(Self::clip_region(&dc, b.layout.bounds()));
+                let clip = within(b.layout.bounds())?;
                 let source = src.map(|f| f(self, &b.pixel, area)).transpose().map_err(|_| err::INVALID_PARAMETER)?;
                 if let (Some(DrawSource::InGuest(copy)), Store::Guest { base, len }) = (&source, &b.store) {
                     let to = GuestBits { mem, base: *base, len: *len };
@@ -1284,18 +1284,25 @@ impl Gdi {
                     }
                     None => None,
                 };
-                let dcc = dc.clone();
+
                 let target = if w.root != 0 { w.root } else { w.hwnd };
                 let moved = brush.moved(ox, oy);
+                let mut refused = None;
                 let res = frames.frame(target, &mut |s: &mut Surface| {
                     // In the DC's coordinates, then onto the frame.
-                    let clip: Vec<Rect> = within(Self::clip_region(&dcc, s.layout.bounds().offset(-ox, -oy)))
-                        .into_iter()
-                        .map(|c| c.offset(ox, oy))
-                        .collect();
+                    let clip: Vec<Rect> = match within(s.layout.bounds().offset(-ox, -oy)) {
+                        Ok(c) => c.into_iter().map(|c| c.offset(ox, oy)).collect(),
+                        Err(e) => {
+                            refused = Some(e);
+                            return Ok(Rect::default());
+                        }
+                    };
                     put(s, area.offset(ox, oy), &clip, r, &moved, gathered.as_mut())
                 });
                 self.recycle(gathered);
+                if let Some(e) = refused {
+                    return Err(e.into());
+                }
                 match res {
                     None => Err(err::INVALID_HANDLE),
                     Some(Err(_)) => Err(err::INVALID_PARAMETER),

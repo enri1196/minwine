@@ -195,21 +195,20 @@ impl Gdi {
     // ------------------------------------------------------------ clipping
 
     /// The type of what the DC may draw on.
-    fn drawable_kind(&self, hdc: Handle) -> i32 {
-        self.dc(hdc).map_or(region::ERROR, |dc| Self::clip_region(dc, self.dc_bounds(dc)).kind())
+    fn drawable_kind(&self, dc: &Dc) -> Result<i32, Failed> {
+        Ok(Self::clip_region(dc, self.dc_bounds(dc))?.kind())
     }
 
     /// OffsetClipRgn (logical units): the clip's type.
     pub fn offset_clip(&mut self, hdc: Handle, x: i32, y: i32) -> Result<i32, Failed> {
-        let dc = self.dc(hdc).ok_or(err::INVALID_HANDLE)?;
+        let mut dc = self.dc(hdc).ok_or(err::INVALID_HANDLE)?.clone();
         let m = dc.map.matrix();
         let (fx, fy) = (f64::from(x), f64::from(y));
         let (dx, dy) = (xform::round(fx * m.m11 + fy * m.m21), xform::round(fx * m.m12 + fy * m.m22));
-        if let Some(c) = &dc.clip {
-            let c = c.offset(dx, dy);
-            self.dc_mut(hdc).expect("dc").clip = Some(c);
-        }
-        Ok(self.drawable_kind(hdc))
+        dc.clip = dc.clip.map(|c| c.offset(dx, dy));
+        let kind = self.drawable_kind(&dc)?;
+        self.dc_mut(hdc).ok_or(err::INVALID_HANDLE)?.clip = dc.clip;
+        Ok(kind)
     }
 
     /// GetRandomRgn: the clip region (1), the meta region (2) or both
@@ -221,7 +220,7 @@ impl Gdi {
             1 => dc.clip.clone(),
             2 => dc.more.meta.clone(),
             3 => match (&dc.clip, &dc.more.meta) {
-                (Some(a), Some(b)) => Some(a.intersect(b)),
+                (Some(a), Some(b)) => Some(a.intersect(b)?),
                 (a, b) => a.clone().or_else(|| b.clone()),
             },
             _ => return Err(err::INVALID_PARAMETER),
@@ -249,24 +248,28 @@ impl Gdi {
         self.region(hrgn).ok_or(err::INVALID_HANDLE)?;
         dc.clip = None;
         dc.more.meta = None;
-        let r = self.visible(&dc, frames, screen).offset(origin.0, origin.1);
+        let r = self.visible(&dc, frames, screen)?.offset(origin.0, origin.1);
         self.set_region(hrgn, r);
         Ok(())
     }
 
     /// SetMetaRgn: the clip region intersected with the meta region becomes
     /// the meta region, and the clip region goes; the new meta region's
-    /// type (with neither region, that of what the DC can draw on).
+    /// type (with neither region, that of what the DC can draw on). A
+    /// refused intersection leaves both as they were.
     pub fn set_meta(&mut self, hdc: Handle) -> Result<i32, Failed> {
         let dc = self.dc_mut(hdc).ok_or(err::INVALID_HANDLE)?;
-        if let Some(c) = dc.clip.take() {
+        if let Some(c) = &dc.clip {
             dc.more.meta = Some(match &dc.more.meta {
-                Some(m) => m.intersect(&c),
-                None => c,
+                Some(m) => m.intersect(c)?,
+                None => c.clone(),
             });
+            dc.clip = None;
         }
-        let kind = dc.more.meta.as_ref().map(Region::kind);
-        Ok(kind.unwrap_or_else(|| self.drawable_kind(hdc)))
+        match dc.more.meta.as_ref().map(Region::kind) {
+            Some(kind) => Ok(kind),
+            None => self.drawable_kind(self.dc(hdc).ok_or(err::INVALID_HANDLE)?),
+        }
     }
 
     // ------------------------------------------------------------ objects

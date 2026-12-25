@@ -42,14 +42,16 @@ pub const RGN_COPY: i32 = 5;
 /// LAYOUT_RTL.
 pub const LAYOUT_RTL: u32 = 1;
 
-fn combine(a: &Region, b: &Region, mode: i32) -> Option<Region> {
-    Some(match mode {
-        RGN_AND => a.intersect(b),
-        RGN_OR => a.union(b),
-        RGN_XOR => a.xor(b),
-        RGN_DIFF => a.subtract(b),
+/// `a` and `b` by a RGN_* mode, RGN_COPY giving `a`; no error code for
+/// another mode, ERROR_NOT_ENOUGH_MEMORY past [`region::MAX_RECTS`].
+fn combine(a: &Region, b: &Region, mode: i32) -> Result<Region, Failed> {
+    Ok(match mode {
+        RGN_AND => a.intersect(b)?,
+        RGN_OR => a.union(b)?,
+        RGN_XOR => a.xor(b)?,
+        RGN_DIFF => a.subtract(b)?,
         RGN_COPY => a.clone(),
-        _ => return None,
+        _ => return Err(0),
     })
 }
 
@@ -193,7 +195,9 @@ impl Gdi {
 
     /// CombineRgn: the region type of the result; ERROR (0), with no error
     /// code, for a mode or a region that is not one (RGN_COPY reads no
-    /// second region; what Wine 11.22 answers, gdi_draw).
+    /// second region; what Wine 11.22 answers, gdi_draw). A result past
+    /// [`region::MAX_RECTS`] is ERROR_NOT_ENOUGH_MEMORY and leaves the
+    /// destination as it was (D1310).
     pub fn combine_rgn(&mut self, dst: Handle, a: Handle, b: Handle, mode: i32) -> Result<i32, Failed> {
         if !(RGN_AND..=RGN_COPY).contains(&mode) {
             return Err(0);
@@ -201,7 +205,7 @@ impl Gdi {
         self.region(dst).ok_or(0u32)?;
         let ra = self.region(a).ok_or(0u32)?.clone();
         let rb = if mode == RGN_COPY { Region::new() } else { self.region(b).ok_or(0u32)?.clone() };
-        let r = combine(&ra, &rb, mode).expect("mode checked");
+        let r = combine(&ra, &rb, mode)?;
         let kind = r.kind();
         self.set_region(dst, r);
         Ok(kind)
@@ -231,15 +235,26 @@ impl Gdi {
     }
 
     /// The type of `dc`'s clip as drawing sees it.
-    fn clip_kind(&self, dc: &Dc) -> i32 {
-        Self::clip_region(dc, self.dc_bounds(dc)).kind()
+    fn clip_kind(&self, dc: &Dc) -> Result<i32, Failed> {
+        Ok(Self::clip_region(dc, self.dc_bounds(dc))?.kind())
+    }
+
+    /// Give `hdc` the clip `new`: its type. One that cannot be drawn within
+    /// (past [`region::MAX_RECTS`] with the visible region) leaves the clip
+    /// as it was.
+    fn put_clip(&mut self, hdc: Handle, mut dc: Dc, new: Option<Region>) -> Result<i32, Failed> {
+        dc.clip = new;
+        let kind = self.clip_kind(&dc)?;
+        self.dc_mut(hdc).ok_or(err::INVALID_HANDLE)?.clip = dc.clip;
+        Ok(kind)
     }
 
     /// ExtSelectClipRgn (SelectClipRgn is RGN_COPY): the region is copied
     /// (device units); NULL with RGN_COPY removes the clip. The value is
     /// the new clip's type; ERROR (0) with no error code for another mode
     /// with NULL, an unknown mode or a handle that is not a region (Wine
-    /// 11.22, gdi_draw).
+    /// 11.22, gdi_draw). ERROR_NOT_ENOUGH_MEMORY as for CombineRgn, the clip
+    /// staying as it was.
     pub fn select_clip(&mut self, hdc: Handle, hrgn: Handle, mode: i32) -> Result<i32, Failed> {
         let dc = self.dc(hdc).ok_or(err::INVALID_HANDLE)?.clone();
         if !(RGN_AND..=RGN_COPY).contains(&mode) {
@@ -249,25 +264,22 @@ impl Gdi {
             if mode != RGN_COPY {
                 return Err(0);
             }
-            self.dc_mut(hdc).expect("dc").clip = None;
-            return Ok(self.clip_kind(self.dc(hdc).expect("dc")));
+            return self.put_clip(hdc, dc, None);
         }
         let r = self.region(hrgn).ok_or(0u32)?.clone();
         let current = dc.clip.clone().unwrap_or_else(|| self.whole(&dc));
-        let new = if mode == RGN_COPY { r } else { combine(&current, &r, mode).expect("mode checked") };
-        self.dc_mut(hdc).expect("dc").clip = Some(new);
-        Ok(self.clip_kind(self.dc(hdc).expect("dc")))
+        let new = if mode == RGN_COPY { r } else { combine(&current, &r, mode)? };
+        self.put_clip(hdc, dc, Some(new))
     }
 
     /// IntersectClipRect and ExcludeClipRect (logical units): the new
-    /// clip's type.
+    /// clip's type, or [`Gdi::select_clip`]'s failure.
     pub fn clip_rect(&mut self, hdc: Handle, r: Rect, exclude: bool) -> Result<i32, Failed> {
         let dc = self.dc(hdc).ok_or(err::INVALID_HANDLE)?.clone();
         let area = self.device_area(&dc, r.normalized());
         let current = dc.clip.clone().unwrap_or_else(|| self.whole(&dc));
-        let new = if exclude { current.subtract(&area) } else { current.intersect(&area) };
-        self.dc_mut(hdc).expect("dc").clip = Some(new);
-        Ok(self.clip_kind(self.dc(hdc).expect("dc")))
+        let new = if exclude { current.subtract(&area)? } else { current.intersect(&area)? };
+        self.put_clip(hdc, dc, Some(new))
     }
 
     /// The surface a DC draws on, in its coordinates: a memory DC's bitmap,
@@ -288,8 +300,22 @@ impl Gdi {
         }
     }
 
+    /// [`Gdi::limit`], and for a window DC without a visible region, whose
+    /// size is only the frame's, within the frame: a shape far taller than
+    /// the window would otherwise take a rectangle for each of its rows and
+    /// be refused ([`region::MAX_RECTS`]).
+    pub(super) fn limit_on(&self, dc: &Dc, frames: &dyn Frames) -> Rect {
+        let r = self.limit(dc);
+        match &dc.kind {
+            DcKind::Window(w) if w.vis.is_none() && w.place_vis.is_none() => {
+                r.intersect(&self.surface_bounds(dc, frames, r))
+            }
+            _ => r,
+        }
+    }
+
     /// The area drawing on `hdc` reaches, in device units.
-    pub(crate) fn visible(&self, dc: &Dc, frames: &dyn Frames, screen: Rect) -> Region {
+    pub(crate) fn visible(&self, dc: &Dc, frames: &dyn Frames, screen: Rect) -> Result<Region, TooLarge> {
         Self::clip_region(dc, self.surface_bounds(dc, frames, screen))
     }
 
@@ -297,7 +323,7 @@ impl Gdi {
     /// units.
     pub fn clip_box(&self, hdc: Handle, frames: &dyn Frames, screen: Rect) -> Result<(i32, Rect), Failed> {
         let dc = self.dc(hdc).ok_or(err::INVALID_HANDLE)?;
-        let v = self.visible(dc, frames, screen);
+        let v = self.visible(dc, frames, screen)?;
         let b = v.bounds();
         let lp = |x, y| dc.map.to_logical(x, y).unwrap_or((x, y));
         let (a, c) = (lp(b.left, b.top), lp(b.right, b.bottom));
@@ -323,7 +349,7 @@ impl Gdi {
     pub fn rect_visible(&self, hdc: Handle, r: Rect, frames: &dyn Frames, screen: Rect) -> Result<bool, Failed> {
         let dc = self.dc(hdc).ok_or(err::INVALID_HANDLE)?;
         let area = self.device_area(dc, r.normalized());
-        Ok(!self.visible(dc, frames, screen).intersect(&area).is_empty())
+        Ok(!self.visible(dc, frames, screen)?.intersect(&area)?.is_empty())
     }
 
     // ------------------------------------------------------------ palettes

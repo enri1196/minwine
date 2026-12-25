@@ -83,6 +83,10 @@ impl Frames for RtFrames<'_> {
     }
 }
 
+/// Where a window's DC draws: its top-level frame, its origin there and its
+/// visible region (`None`: all of it).
+type Placed = (u64, (i32, i32), Option<Region>);
+
 fn i(v: u64) -> i32 {
     v as i32
 }
@@ -137,10 +141,10 @@ impl<H: Host> Runtime<H> {
     /// (`whole`) starts at its window rectangle: a top-level window's
     /// sees its native rectangle (the menu bar and the client), the rest
     /// of its frame being the compositor's.
-    fn dc_place(&self, hwnd: u64, whole: bool) -> Option<(u64, (i32, i32), Option<Region>)> {
+    fn dc_place(&self, hwnd: u64, whole: bool) -> std::result::Result<Option<Placed>, u32> {
         let clip = {
             let ui = lock(&self.windows);
-            let w = ui.windows.get(hwnd).ok()?;
+            let Ok(w) = ui.windows.get(hwnd) else { return Ok(None) };
             let mut c = Clip::of_style(w.style, whole);
             // A top-level window's window DC draws over its children (D366).
             c.children &= !(whole && w.parent == 0);
@@ -151,8 +155,18 @@ impl<H: Host> Runtime<H> {
 
     /// [`Self::dc_place`] under GetDCEx's clipping choices (M9 Task 46,
     /// D443); `unlocked` is DCX_LOCKWINDOWUPDATE, which draws although
-    /// LockWindowUpdate holds the window.
-    fn dc_place_ex(&self, hwnd: u64, clip: Clip, unlocked: bool) -> Option<(u64, (i32, i32), Option<Region>)> {
+    /// LockWindowUpdate holds the window. `None` for a window that is gone.
+    /// A visible region past the limit is ERROR_NOT_ENOUGH_MEMORY (D1310):
+    /// without it the DC would draw over other windows.
+    fn dc_place_ex(&self, hwnd: u64, clip: Clip, unlocked: bool) -> std::result::Result<Option<Placed>, u32> {
+        match self.place_of(hwnd, clip, unlocked) {
+            Ok(p) => Ok(Some(p)),
+            Err(err::NOT_ENOUGH_MEMORY) => Err(err::NOT_ENOUGH_MEMORY),
+            Err(_) => Ok(None),
+        }
+    }
+
+    fn place_of(&self, hwnd: u64, clip: Clip, unlocked: bool) -> std::result::Result<Placed, u32> {
         let mut ui = lock(&self.windows);
         // LockWindowUpdate (D401): the locked window's DCs and its
         // descendants' draw nothing, and the unlock repaints it.
@@ -163,31 +177,31 @@ impl<H: Host> Runtime<H> {
             && ui.windows.get(locked).is_ok()
         {
             ui.windows.lock_drawn = true;
-            let p = ui.windows.place_ex(hwnd, clip).ok()?;
-            return Some((p.root, p.origin, Some(Region::default())));
+            let p = ui.windows.place_ex(hwnd, clip)?;
+            return Ok((p.root, p.origin, Some(Region::default())));
         }
-        let w = ui.windows.get(hwnd).ok()?;
-        if w.parent != 0 && !ui.windows.visible_tree(hwnd).ok()? {
+        let w = ui.windows.get(hwnd)?;
+        if w.parent != 0 && !ui.windows.visible_tree(hwnd)? {
             // Nothing of a child shows while it or a window above it is
             // hidden, so its DCs draw nothing (D1142): without this they
             // would draw in the top-level frame.
-            let p = ui.windows.place_ex(hwnd, clip).ok()?;
-            return Some((p.root, p.origin, Some(Region::default())));
+            let p = ui.windows.place_ex(hwnd, clip)?;
+            return Ok((p.root, p.origin, Some(Region::default())));
         }
         if clip.window && w.parent == 0 {
             // A top-level window's window DC sees its native rectangle.
-            let p = ui.windows.place_ex(hwnd, clip).ok()?;
+            let p = ui.windows.place_ex(hwnd, clip)?;
             let n = w.geo.native_rect();
             let native = Rect::new(n.left, n.top, n.right, n.bottom);
             let vis = p.vis.map_or_else(|| Region::from_rect(native), |v| v.intersect_rect(native));
-            return Some((p.root, p.origin, Some(vis)));
+            return Ok((p.root, p.origin, Some(vis)));
         }
         if clip == Clip::of_style(w.style, false) {
-            let p = ui.windows.dc_place(hwnd).ok()?;
-            return Some((p.root, p.origin, p.vis));
+            let p = ui.windows.dc_place(hwnd)?;
+            return Ok((p.root, p.origin, p.vis));
         }
-        let p = ui.windows.place_ex(hwnd, clip).ok()?;
-        Some((p.root, p.origin, p.vis))
+        let p = ui.windows.place_ex(hwnd, clip)?;
+        Ok((p.root, p.origin, p.vis))
     }
 
     /// GetDCEx (M9 Task 46, D443), and GetDC and GetWindowDC through it
@@ -234,7 +248,7 @@ impl<H: Host> Runtime<H> {
             let client_off = if window { (c.left, c.top) } else { (0, 0) };
             (own, clip, client_off, origin_screen, w.update.clone())
         };
-        let place = self.dc_place_ex(hwnd, clip, flags & DCX_LOCKWINDOWUPDATE != 0);
+        let place = self.dc_place_ex(hwnd, clip, flags & DCX_LOCKWINDOWUPDATE != 0)?;
         let mut g = lock(&self.gdi);
         // What the flags take from the visible region, in DC coordinates.
         let all =
@@ -242,30 +256,33 @@ impl<H: Host> Runtime<H> {
         let mut extra: Option<Region> = None;
         let mut narrow = |r: Region, exclude: bool| {
             let base = extra.take().unwrap_or_else(|| Region::from_rect(all));
-            extra = Some(if exclude { base.subtract(&r) } else { base.intersect(&r) });
+            extra = Some(if exclude { base.subtract(&r)? } else { base.intersect(&r)? });
+            Ok::<(), u32>(())
         };
         if flags & (DCX_INTERSECTUPDATE | DCX_EXCLUDEUPDATE) != 0 {
             // The update region is in client coordinates.
             let u = update.offset(client_off.0, client_off.1);
-            narrow(u, flags & DCX_INTERSECTUPDATE == 0);
+            narrow(u, flags & DCX_INTERSECTUPDATE == 0)?;
         }
         if flags & (DCX_INTERSECTRGN | DCX_EXCLUDERGN) != 0 {
             // hrgnClip is in screen coordinates (Learn, WM_NCPAINT's
             // example passes its screen region). A NULL or non-region
             // handle intersects to nothing and excludes nothing (memory).
             let r = g.region(hrgn).cloned().unwrap_or_default().offset(-origin_screen.0, -origin_screen.1);
-            narrow(r, flags & DCX_INTERSECTRGN == 0);
+            narrow(r, flags & DCX_INTERSECTRGN == 0)?;
         }
+        let place = match place {
+            Some((root, o, Some(v))) if extra.is_some() => {
+                Some((root, o, Some(v.intersect(&extra.unwrap_or_default())?)))
+            }
+            Some((root, o, v)) => Some((root, o, v.or(extra))),
+            None => None,
+        };
         let h = match g.own_dc(hwnd).filter(|_| own) {
             Some(h) => h,
             None => g.window_dc(hwnd, None, own, tid)?,
         };
         if let Some((root, o, v)) = place {
-            let v = match (v, extra) {
-                (v, None) => v,
-                (None, Some(e)) => Some(e),
-                (Some(v), Some(e)) => Some(v.intersect(&e)),
-            };
             g.set_place(h, root, o, v);
         }
         let owned = if g.region(owned).is_some() { owned } else { 0 };
@@ -313,7 +330,10 @@ impl<H: Host> Runtime<H> {
                 }
             }
         } else if flags & RDW_VALIDATE != 0 {
-            w.validate(area);
+            match area {
+                Some(r) => w.validate(r)?,
+                None => w.validate_all(),
+            }
         } else if flags & RDW_INTERNALPAINT != 0 && w.visible && !w.internal {
             w.internal = true;
             kick = true;
@@ -359,6 +379,9 @@ impl<H: Host> Runtime<H> {
             op::GET_DC => self.get_dc_ex(a[0], a[1] as u32, a[2], a[3] != 0, tid),
             op::RELEASE_DC => lock(&self.gdi).release_dc(a[1], tid).map(|()| 1),
             op::BEGIN_PAINT => (|| {
+                // Before the update region is taken: a paint that fails here
+                // leaves it.
+                let place = self.dc_place(a[0], false)?;
                 let (update, erase, frame, unerased, own) = {
                     let mut ui = lock(&self.windows);
                     let w = ui.windows.get_mut(a[0])?;
@@ -367,7 +390,6 @@ impl<H: Host> Runtime<H> {
                     let own = ui.windows.class(class)?.style & 0x60 != 0;
                     (u, e, f, n, own)
                 };
-                let place = self.dc_place(a[0], false);
                 let hdc = {
                     let mut g = lock(&self.gdi);
                     let h = match g.own_dc(a[0]).filter(|_| own) {
@@ -459,16 +481,24 @@ impl<H: Host> Runtime<H> {
                         (w.update.clone(), erase, std::mem::take(&mut w.frame))
                     }
                 };
-                let hdc = if erase {
-                    let place = self.dc_place(a[0], false);
-                    let mut g = lock(&self.gdi);
-                    let h = g.window_dc(a[0], Some(update), false, tid)?;
-                    if let Some((root, o, v)) = place {
-                        g.set_place(h, root, o, v);
+                let hdc = match erase.then(|| self.dc_place(a[0], false)) {
+                    Some(Ok(place)) => {
+                        let mut g = lock(&self.gdi);
+                        let h = g.window_dc(a[0], Some(update), false, tid)?;
+                        if let Some((root, o, v)) = place {
+                            g.set_place(h, root, o, v);
+                        }
+                        h
                     }
-                    h
-                } else {
-                    0
+                    // No DC can be placed (D1310): the erase stays due, and
+                    // BeginPaint reports the failure.
+                    Some(Err(_)) => {
+                        if let Ok(w) = lock(&self.windows).windows.owned(a[0], ctx) {
+                            w.erase = true;
+                        }
+                        0
+                    }
+                    None => 0,
                 };
                 let r = PaintRecord { ncpaint: u64::from(frame), hdc, ..PaintRecord::default() };
                 self.mem.write_pod(GuestPtr::new(a[1]), &r).map_err(|_| BAD_POINTER)?;
