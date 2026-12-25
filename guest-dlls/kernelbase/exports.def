@@ -1112,3 +1112,4 @@ CreatePrivateNamespaceW
 DeleteBoundaryDescriptor
 OpenPrivateNamespaceA
 OpenPrivateNamespaceW
+AddResourceAttributeAce

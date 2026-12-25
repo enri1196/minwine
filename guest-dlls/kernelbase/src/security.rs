@@ -647,3 +647,21 @@ pub extern "system" fn MapGenericMask(mask: Ptr, mapping: Ptr) {
     let p = GuestPtr::<u32>::new(mask);
     p.write(rtl::secdesc::map_generic(p.read(), &mapping));
 }
+
+/// `BOOL AddResourceAttributeAce(PACL pAcl, DWORD dwAceRevision, DWORD
+/// AceFlags, DWORD AccessMask, PSID pSid,
+/// PCLAIM_SECURITY_ATTRIBUTES_INFORMATION pAttributeInfo, PDWORD
+/// pReturnLength)`: `RtlAddResourceAttributeAce` with a last error (D1301).
+#[unsafe(no_mangle)]
+pub extern "system" fn AddResourceAttributeAce(
+    acl: Ptr,
+    revision: u32,
+    flags: u32,
+    mask: u32,
+    sid: Ptr,
+    info: Ptr,
+    length: Ptr,
+) -> u32 {
+    let [acl, sid, info, length] = [acl, sid, info, length].map(nt_types::wide);
+    bool_of(imports::RtlAddResourceAttributeAce(acl, revision, flags, mask, sid, info, length))
+}

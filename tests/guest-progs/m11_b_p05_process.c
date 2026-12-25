@@ -113,8 +113,8 @@ int main(int argc, char **argv) {
     twins(names, 6);
     FN(ST, NtSuspendProcess, HANDLE);
     FN(ST, NtResumeProcess, HANDLE);
-    typedef ST(NTAPI * create_t)(HANDLE *, ACCESS_MASK, OBJECT_ATTRIBUTES *, HANDLE, ULONG64);
-    typedef ST(NTAPI * change_t)(HANDLE, HANDLE, int, void *, SIZE_T, ULONG64);
+    typedef ST(NTAPI * create_t)(HANDLE *, ACCESS_MASK, OBJECT_ATTRIBUTES *, HANDLE, ULONG);
+    typedef ST(NTAPI * change_t)(HANDLE, HANDLE, int, void *, SIZE_T, ULONG);
     create_t of_process = (create_t)(void *)proc_of("NtCreateProcessStateChange"),
              of_thread = (create_t)(void *)proc_of("NtCreateThreadStateChange");
     change_t process = (change_t)(void *)proc_of("NtChangeProcessState"),

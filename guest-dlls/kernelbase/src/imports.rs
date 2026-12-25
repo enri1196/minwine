@@ -32,6 +32,8 @@ guest_common::imports! {
     fn NtReadFile(file: SPtr, event: SPtr, apc: Ptr, ctx: Ptr, iosb: Ptr, buffer: Ptr, length: u32, offset: Ptr, key: Ptr) -> u32;
     fn NtWriteFile(file: SPtr, event: SPtr, apc: Ptr, ctx: Ptr, iosb: Ptr, buffer: Ptr, length: u32, offset: Ptr, key: Ptr) -> u32;
     fn NtQueryInformationFile(file: SPtr, iosb: Ptr, info: Ptr, length: u32, class: u32) -> u32;
+    fn NtQueryInformationByName(oa: Ptr, iosb: Ptr, info: Ptr, length: u32, class: u32) -> u32;
+    fn RtlAddResourceAttributeAce(acl: Ptr, revision: u32, flags: u32, mask: u32, sid: Ptr, info: Ptr, length: Ptr) -> u32;
     fn NtSetInformationFile(file: SPtr, iosb: Ptr, info: Ptr, length: u32, class: u32) -> u32;
     fn NtQuerySystemInformation(class: u32, info: Ptr, length: u32, ret: Ptr) -> u32;
     fn NtQuerySystemInformationEx(class: u32, input: Ptr, input_length: u32, info: Ptr, length: u32, ret: Ptr) -> u32;

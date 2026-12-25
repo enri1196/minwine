@@ -284,6 +284,11 @@ pub mod info_class {
     pub const FILE_ID_INFORMATION: u32 = 59;
     pub const FILE_DISPOSITION_INFORMATION_EX: u32 = 64;
     pub const FILE_RENAME_INFORMATION_EX: u32 = 65;
+    // What `NtQueryInformationByName` knows (D1301).
+    pub const FILE_STAT_INFORMATION: u32 = 68;
+    pub const FILE_STAT_LX_INFORMATION: u32 = 70;
+    pub const FILE_CASE_SENSITIVE_INFORMATION: u32 = 71;
+    pub const FILE_STAT_BASIC_INFORMATION: u32 = 77;
     /// One past the last class 10.0.26100 takes in `NtQueryInformationFile`
     /// or `NtSetInformationFile`: r1 `classes-file-query` (82 the last
     /// valid one) and `classes-file-set` (76), both

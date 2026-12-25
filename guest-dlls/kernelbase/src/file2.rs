@@ -11,17 +11,16 @@
 //! notes on each function name.
 
 use guest_common::field;
-use guest_common::ptr::{self, GuestPtr, addr_of};
-use nt_types::NtStatus;
+use guest_common::ptr::{GuestPtr, addr_of};
 use nt_types::abi::Createfile2ExtendedParameters;
 use nt_types::file::{
-    OBJ_DONT_REPARSE, access as acc, attribute, disposition as d, fs_class, info_class as ic, options as opt, share,
+    OBJ_DONT_REPARSE, access as acc, attribute, disposition as d, info_class as ic, options as opt, share,
 };
 use nt_types::{Ptr, SPtr};
 
 use crate::base::{
-    self, BuffPtr, FALSE, INVALID_HANDLE_VALUE, IoStatusBlock, NtPath, OBJ_CASE_INSENSITIVE, ObjectAttributes, TRUE,
-    UnicodeString, Wide, bool_of, err, fail,
+    self, BuffPtr, INVALID_HANDLE_VALUE, IoStatusBlock, NtPath, OBJ_CASE_INSENSITIVE, ObjectAttributes, UnicodeString,
+    Wide, bool_of, err, fail,
 };
 use crate::{file, fileops, imports};
 
@@ -242,89 +241,24 @@ pub extern "system" fn OpenFileById(volume: SPtr, id: Ptr, access: u32, share: u
 
 /// `BOOL GetFileInformationByName(PCWSTR FileName, FILE_INFO_BY_NAME_CLASS FileInformationClass,
 /// PVOID FileInfoBuffer, ULONG FileInfoBufferSize)`: the four classes of the
-/// SDK. The file itself is described, not what a link leads to. Inferred:
-/// a short buffer is `ERROR_BAD_LENGTH`; `EffectiveAccess` is every right;
-/// the `Lx*` members are 0 (no WSL metadata); a directory is not case
-/// sensitive, and a file has no such information.
+/// SDK, from `NtQueryInformationByName`, whose notes hold here (D1301).
+/// Inferred: a short buffer is `ERROR_BAD_LENGTH`.
 #[unsafe(no_mangle)]
 pub extern "system" fn GetFileInformationByName(name: Ptr, class: u32, info: Ptr, size: u32) -> u32 {
     let name = nt_types::wide(name);
     let info = nt_types::wide(info);
-    // FileStatByNameInfo, FileStatLxByNameInfo, FileCaseSensitiveByNameInfo
-    // and FileStatBasicByNameInfo.
-    let need = match class {
-        0 => 72,
-        1 => 96,
-        2 => 4,
-        3 => 104,
+    let class = match class {
+        0 => ic::FILE_STAT_INFORMATION,
+        1 => ic::FILE_STAT_LX_INFORMATION,
+        2 => ic::FILE_CASE_SENSITIVE_INFORMATION,
+        3 => ic::FILE_STAT_BASIC_INFORMATION,
         _ => return fail(err::INVALID_PARAMETER),
     };
-    if size < need {
-        return bool_of(NtStatus::INFO_LENGTH_MISMATCH.to_raw());
-    }
-    let h = match open_itself(name, 0, 0, 0) {
-        Ok(h) => h,
+    let mut p = match NtPath::new(name) {
+        Ok(p) => p,
         Err(s) => return bool_of(s),
     };
-    let stat = stat(h, class);
-    base::close(h);
-    match stat {
-        Ok(mut stat) => {
-            ptr::copy(info, addr_of(&mut stat), need as u64);
-            TRUE
-        }
-        Err(s) => {
-            bool_of(s);
-            FALSE
-        }
-    }
-}
-
-/// The information of `class` about the file open as `h`, as the bytes of
-/// `FILE_STAT_INFORMATION` and the like: `FileId`, the creation, access,
-/// write and change times, `AllocationSize`, `EndOfFile`, `FileAttributes`,
-/// `ReparseTag`, `NumberOfLinks`, then what each class has of its own.
-fn stat(h: u64, class: u32) -> Result<[u64; 13], u32> {
-    let query = |nt: u32, out: u64, len: u32| {
-        let mut iosb = IoStatusBlock::default();
-        let s = imports::NtQueryInformationFile(h, addr_of(&mut iosb), out, len, nt);
-        // FileAllInformation's name is cut.
-        if s != 0 && s != NtStatus::BUFFER_OVERFLOW.to_raw() { Err(s) } else { Ok(()) }
-    };
-    let pair = |low: u32, high: u32| low as u64 | (high as u64) << 32;
-    // FILE_ALL_INFORMATION: the four times, the attributes, the allocation,
-    // the size, the links and the file id, 8 bytes apart.
-    let mut all = [0u64; 16];
-    query(ic::FILE_ALL_INFORMATION, addr_of(&mut all), 128)?;
-    let mut tag = [0u32; 2];
-    query(ic::FILE_ATTRIBUTE_TAG_INFORMATION, addr_of(&mut tag), 8)?;
-    let mut out = [0u64; 13];
-    if class == 2 {
-        if tag[0] & attribute::DIRECTORY == 0 {
-            return Err(NtStatus::INVALID_PARAMETER.to_raw());
-        }
-        return Ok(out);
-    }
-    out[0] = all[8];
-    out[1..5].copy_from_slice(&all[..4]);
-    out[5..7].copy_from_slice(&all[5..7]);
-    out[7] = pair(tag[0], tag[1]);
-    let links = all[7] as u32;
-    if class != 3 {
-        out[8] = pair(links, acc::FILE_ALL_ACCESS);
-        return Ok(out);
-    }
-    let mut device = [0u32; 2];
+    let mut oa = ObjectAttributes::new(addr_of(&mut p.us), OBJ_CASE_INSENSITIVE);
     let mut iosb = IoStatusBlock::default();
-    let s = imports::NtQueryVolumeInformationFile(h, addr_of(&mut iosb), addr_of(&mut device), 8, fs_class::DEVICE);
-    if s != 0 {
-        return Err(s);
-    }
-    out[8] = pair(links, device[0]);
-    out[9] = device[1] as u64;
-    // FILE_ID_INFORMATION: the volume's serial number, the 128-bit id.
-    let mut id = [0u64; 3];
-    query(ic::FILE_ID_INFORMATION, addr_of(&mut id), 24)?;
-    out[10..].copy_from_slice(&id);
-    Ok(out)
+    bool_of(imports::NtQueryInformationByName(addr_of(&mut oa), addr_of(&mut iosb), info, size, class))
 }

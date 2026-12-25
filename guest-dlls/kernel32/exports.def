@@ -1162,3 +1162,4 @@ CreatePrivateNamespaceW = kernelbase.CreatePrivateNamespaceW
 DeleteBoundaryDescriptor = kernelbase.DeleteBoundaryDescriptor
 OpenPrivateNamespaceA = kernelbase.OpenPrivateNamespaceA
 OpenPrivateNamespaceW = kernelbase.OpenPrivateNamespaceW
+AddResourceAttributeAce = kernelbase.AddResourceAttributeAce

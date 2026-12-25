@@ -19,35 +19,35 @@ pub extern "system" fn NtResumeProcess(process: SPtr) -> u32 {
 
 /// `NTSTATUS NtCreateProcessStateChange(PHANDLE ProcessStateChangeHandle,
 /// ACCESS_MASK DesiredAccess, POBJECT_ATTRIBUTES ObjectAttributes, HANDLE
-/// ProcessHandle, ULONG64 Reserved)`
+/// ProcessHandle, ULONG Reserved)`
 #[unsafe(no_mangle)]
 pub extern "system" fn NtCreateProcessStateChange(
     handle: Ptr,
     access: u32,
     oa: Ptr,
     process: SPtr,
-    reserved: u64,
+    reserved: u32,
 ) -> u32 {
-    call(Sysno::NtCreateProcessStateChange, &[wide(handle), access.into(), wide(oa), wide_s(process), reserved])
+    call(Sysno::NtCreateProcessStateChange, &[wide(handle), access.into(), wide(oa), wide_s(process), reserved.into()])
 }
 
 /// `NTSTATUS NtCreateThreadStateChange(PHANDLE ThreadStateChangeHandle,
 /// ACCESS_MASK DesiredAccess, POBJECT_ATTRIBUTES ObjectAttributes, HANDLE
-/// ThreadHandle, ULONG64 Reserved)`
+/// ThreadHandle, ULONG Reserved)`
 #[unsafe(no_mangle)]
 pub extern "system" fn NtCreateThreadStateChange(
     handle: Ptr,
     access: u32,
     oa: Ptr,
     thread: SPtr,
-    reserved: u64,
+    reserved: u32,
 ) -> u32 {
-    call(Sysno::NtCreateThreadStateChange, &[wide(handle), access.into(), wide(oa), wide_s(thread), reserved])
+    call(Sysno::NtCreateThreadStateChange, &[wide(handle), access.into(), wide(oa), wide_s(thread), reserved.into()])
 }
 
 /// `NTSTATUS NtChangeProcessState(HANDLE ProcessStateChangeHandle, HANDLE
 /// ProcessHandle, PROCESS_STATE_CHANGE_TYPE StateChangeType, PVOID
-/// ExtendedInformation, SIZE_T ExtendedInformationLength, ULONG64 Reserved)`
+/// ExtendedInformation, SIZE_T ExtendedInformationLength, ULONG Reserved)`
 #[unsafe(no_mangle)]
 pub extern "system" fn NtChangeProcessState(
     change: SPtr,
@@ -55,15 +55,15 @@ pub extern "system" fn NtChangeProcessState(
     action: u32,
     info: Ptr,
     length: Ptr,
-    reserved: u64,
+    reserved: u32,
 ) -> u32 {
-    let args = [wide_s(change), wide_s(process), action.into(), wide(info), wide(length), reserved];
+    let args = [wide_s(change), wide_s(process), action.into(), wide(info), wide(length), reserved.into()];
     call(Sysno::NtChangeProcessState, &args)
 }
 
 /// `NTSTATUS NtChangeThreadState(HANDLE ThreadStateChangeHandle, HANDLE
 /// ThreadHandle, THREAD_STATE_CHANGE_TYPE StateChangeType, PVOID
-/// ExtendedInformation, SIZE_T ExtendedInformationLength, ULONG64 Reserved)`
+/// ExtendedInformation, SIZE_T ExtendedInformationLength, ULONG Reserved)`
 #[unsafe(no_mangle)]
 pub extern "system" fn NtChangeThreadState(
     change: SPtr,
@@ -71,8 +71,8 @@ pub extern "system" fn NtChangeThreadState(
     action: u32,
     info: Ptr,
     length: Ptr,
-    reserved: u64,
+    reserved: u32,
 ) -> u32 {
-    let args = [wide_s(change), wide_s(thread), action.into(), wide(info), wide(length), reserved];
+    let args = [wide_s(change), wide_s(thread), action.into(), wide(info), wide(length), reserved.into()];
     call(Sysno::NtChangeThreadState, &args)
 }

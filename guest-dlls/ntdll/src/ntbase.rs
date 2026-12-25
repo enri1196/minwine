@@ -14,16 +14,19 @@ macro_rules! calls {
         $(
             $(#[$doc])*
             #[unsafe(no_mangle)]
+            #[allow(clippy::too_many_arguments)]
             pub extern "system" fn $nt($($arg: $ty),*) -> u32 {
+                #[allow(clippy::too_many_arguments)]
                 #[inline(always)]
                 fn body($($arg: $ty),*) -> u32 $body
                 body($($arg),*)
             }
 
             #[cfg(not(target_arch = "x86"))]
-            #[allow(non_snake_case, clippy::unnecessary_cast)]
+            #[allow(non_snake_case, clippy::unnecessary_cast, clippy::too_many_arguments)]
             #[inline(never)]
             extern "system" fn $raw($($arg: u64),*) -> u32 {
+                #[allow(clippy::too_many_arguments)]
                 #[inline(always)]
                 fn body($($arg: $ty),*) -> u32 $body
                 // Never folded into the export, whose bytes a program may
@@ -56,6 +59,11 @@ fn put(at: u64, bytes: &[u8]) -> Result<(), NtStatus> {
     copy(Sysno::NtWriteVirtualMemory, at, bytes.as_ptr() as usize as u64, bytes.len())
 }
 
+/// Read `bytes` from the caller's `at`, likewise.
+fn take(at: u64, bytes: &mut [u8]) -> Result<(), NtStatus> {
+    copy(Sysno::NtReadVirtualMemory, at, bytes.as_mut_ptr() as usize as u64, bytes.len())
+}
+
 fn copy(nr: Sysno, theirs: u64, ours: u64, n: usize) -> Result<(), NtStatus> {
     let mut moved = 0u64;
     match crate::stubs::call(nr, &[Handle::CURRENT_PROCESS.0, theirs, ours, n as u64, addr_of(&mut moved)]) {
@@ -70,6 +78,10 @@ fn code(r: Result<(), NtStatus>) -> u32 {
 }
 
 pub mod atom;
+pub mod audit;
+pub mod info;
+pub mod keys;
+pub mod memory;
 pub mod names;
 pub mod suspend;
 pub mod token;
@@ -77,5 +89,7 @@ pub mod token;
 /// The private implementation of the export `name`, if it has one here.
 #[cfg(not(target_arch = "x86"))]
 pub fn private(name: &[u8]) -> Option<u64> {
-    [atom::private, names::private].iter().find_map(|f| f(name))
+    [atom::private, audit::private, info::private, keys::private, memory::private, names::private]
+        .iter()
+        .find_map(|f| f(name))
 }

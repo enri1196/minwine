@@ -138,7 +138,7 @@ pub(crate) fn decode(nr: Sysno, a: &[u64], mem: &dyn GuestMemory) -> Result<NtRe
         }
         Sysno::NtCreateProcessStateChange | Sysno::NtCreateThreadStateChange => {
             // Reserved.
-            if a[4] != 0 {
+            if a[4] as u32 != 0 {
                 return Err(NtStatus::INVALID_PARAMETER);
             }
             BaseRequest::CreateStateChange {
@@ -151,7 +151,7 @@ pub(crate) fn decode(nr: Sysno, a: &[u64], mem: &dyn GuestMemory) -> Result<NtRe
         }
         Sysno::NtChangeProcessState | Sysno::NtChangeThreadState => {
             // No action has extended information; Reserved.
-            if a[3] != 0 || a[4] != 0 || a[5] != 0 {
+            if a[3] != 0 || a[4] != 0 || a[5] as u32 != 0 {
                 return Err(NtStatus::INVALID_PARAMETER);
             }
             BaseRequest::ChangeState {
