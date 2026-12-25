@@ -429,6 +429,18 @@ impl<B: Bytes, A: Alloc> Doc<B, A> {
         Ok(self.is_open(n))
     }
 
+    /// Whether `k` is `i`, or was opened from it (from an element of it).
+    pub fn is_within(&self, k: usize, i: usize) -> bool {
+        let mut up = Some(k);
+        while let Some(k) = up {
+            if k == i {
+                return true;
+            }
+            up = self.open.get(k).and_then(|o| o.as_ref()?.parent);
+        }
+        false
+    }
+
     /// `Commit` of storage or stream `i`. In direct mode only the root's
     /// does something: it writes the tables.
     pub fn commit(&mut self, i: usize, flags: u32) -> Result<()> {

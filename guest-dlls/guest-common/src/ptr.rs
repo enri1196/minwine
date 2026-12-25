@@ -1953,6 +1953,50 @@ pub fn vtbl<V>(obj: u64) -> GuestPtr<V> {
     GuestPtr::new(read_ptr(obj))
 }
 
+/// A vtable of the DLL's own: the addresses of `N` functions, the program's
+/// to call. [`interface!`](crate::interface) makes one and checks its slots.
+#[repr(transparent)]
+#[derive(Debug)]
+pub struct VTable<const N: usize>(pub [*const (); N]);
+
+// SAFETY: the addresses of functions, which nothing writes or reads through.
+unsafe impl<const N: usize> Sync for VTable<N> {}
+
+impl<const N: usize> VTable<N> {
+    /// Its address, as an object's block holds it.
+    pub fn addr(&'static self) -> Ptr {
+        narrow(self as *const Self as u64)
+    }
+}
+
+/// The `T` at `addr`, a block [`object_new`] made. COM's rule is the
+/// contract: whoever calls a method or keeps the address holds a reference,
+/// so the block outlives the borrow; `T` is shared between threads.
+pub fn object_at<'a, T: Sync>(addr: u64) -> &'a T {
+    // SAFETY: `addr` is a live block of a `T` (above), aligned for it by its
+    // allocation, and nothing takes a `&mut` of it before `object_free`.
+    unsafe { &*(addr as *const T) }
+}
+
+/// `v` in a new block of `heap`; its address, `None` without memory.
+pub fn object_new<T, A: core::alloc::Allocator>(v: T, heap: &A) -> Option<u64> {
+    let p = heap.allocate(core::alloc::Layout::new::<T>()).ok()?.cast::<T>();
+    // SAFETY: `p` is a fresh block with `T`'s layout.
+    unsafe { p.write(v) };
+    Some(p.as_ptr() as u64)
+}
+
+/// Drop the `T` at `addr` and free its block, which [`object_new`] made in
+/// `heap`: at the last release, when nobody holds a reference.
+pub fn object_free<T, A: core::alloc::Allocator>(addr: u64, heap: &A) {
+    let Some(p) = core::ptr::NonNull::new(addr as *mut T) else { return };
+    // SAFETY: the value `object_new` wrote, dropped once: the caller is the
+    // last to know the address.
+    unsafe { p.drop_in_place() };
+    // SAFETY: the block and the layout `object_new` got from the allocator.
+    unsafe { heap.deallocate(p.cast(), core::alloc::Layout::new::<T>()) };
+}
+
 /// Call guest code at `f` as `ULONG_PTR (WINAPI *)(ULONG_PTR)`: thread
 /// start routines, callbacks.
 pub fn call1(f: u64, a: u64) -> u64 {

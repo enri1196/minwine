@@ -8,10 +8,40 @@
 guest_common::imports! { "minwine_ntdll", raw_ntdll;
     fn RtlAcquireSRWLockExclusive(lock: Ptr) -> ();
     fn RtlReleaseSRWLockExclusive(lock: Ptr) -> ();
+    fn RtlAllocateHeap(heap: Ptr, flags: u32, size: Ptr) -> u64;
+    fn RtlReAllocateHeap(heap: Ptr, flags: u32, block: Ptr, size: Ptr) -> u64;
+    fn RtlFreeHeap(heap: Ptr, flags: u32, block: Ptr) -> u32;
 }
 
 guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
+    fn GlobalAlloc(flags: u32, size: Ptr) -> u64;
+    fn GlobalReAlloc(h: Ptr, size: Ptr, flags: u32) -> u64;
     fn GlobalFree(h: Ptr) -> u64;
+    fn GlobalLock(h: Ptr) -> u64;
+    fn GlobalUnlock(h: Ptr) -> u32;
+    fn GlobalSize(h: Ptr) -> u64;
+    fn CloseHandle(h: SPtr) -> u32;
+    fn CreateFileW(name: Ptr, access: u32, share: u32, security: Ptr, disposition: u32, attributes: u32, template: SPtr) -> u64;
+    fn FlushFileBuffers(h: SPtr) -> u32;
+    fn GetFileSizeEx(h: SPtr, size: Ptr) -> u32;
+    fn GetFileTime(h: SPtr, created: Ptr, accessed: Ptr, written: Ptr) -> u32;
+    fn GetFullPathNameW(name: Ptr, n: u32, buf: Ptr, part: Ptr) -> u32;
+    fn GetSystemTimeAsFileTime(out: Ptr) -> ();
+    fn GetTempFileNameW(dir: Ptr, prefix: Ptr, unique: u32, out: Ptr) -> u32;
+    fn GetTempPathW(n: u32, buf: Ptr) -> u32;
+    fn ReadFile(h: SPtr, buf: Ptr, n: u32, got: Ptr, overlapped: Ptr) -> u32;
+    fn SetEndOfFile(h: SPtr) -> u32;
+    fn SetFilePointerEx(h: SPtr, to: u64, now: Ptr, method: u32) -> u32;
+    fn SetFileTime(h: SPtr, created: Ptr, accessed: Ptr, written: Ptr) -> u32;
+    fn GetACP() -> u32;
+    fn GetProcAddress(module: Ptr, name: Ptr) -> u64;
+    fn GetUserDefaultLCID() -> u32;
+    fn GetVersion() -> u32;
+    fn RaiseException(code: u32, flags: u32, n: u32, args: Ptr) -> ();
+    fn LoadLibraryExW(name: Ptr, file: Ptr, flags: u32) -> u64;
+    fn MultiByteToWideChar(cp: u32, flags: u32, s: Ptr, n: i32, out: Ptr, room: i32) -> i32;
+    fn WideCharToMultiByte(cp: u32, flags: u32, s: Ptr, n: i32, out: Ptr, room: i32, default: Ptr, used: Ptr) -> i32;
+    fn WriteFile(h: SPtr, buf: Ptr, n: u32, done: Ptr, overlapped: Ptr) -> u32;
     fn DeleteFileW(name: Ptr) -> u32;
     fn TlsAlloc() -> u32;
     fn TlsGetValue(i: u32) -> u64;
@@ -25,11 +55,17 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
 guest_common::imports! { "minwine_combase", raw_combase;
     fn CoInitializeEx(reserved: Ptr, flags: u32) -> u32;
     fn CoUninitialize() -> ();
+    fn CoTaskMemAlloc(n: Ptr) -> u64;
+    fn CoTaskMemRealloc(p: Ptr, n: Ptr) -> u64;
     fn CoTaskMemFree(p: Ptr) -> ();
+    fn PropVariantClear(v: Ptr) -> u32;
+    fn ProgIDFromCLSID(clsid: Ptr, out: Ptr) -> u32;
     fn CoGetApartmentType(ty: Ptr, qualifier: Ptr) -> u32;
 }
 
 guest_common::imports! { "minwine_user32", raw_user32;
+    fn GetClipboardFormatNameW(format: u32, buf: Ptr, n: i32) -> i32;
+    fn RegisterClipboardFormatW(name: Ptr) -> u32;
     fn GetPropW(hwnd: SPtr, name: Ptr) -> u64;
     fn SetPropW(hwnd: SPtr, name: Ptr, value: SPtr) -> u32;
     fn RemovePropW(hwnd: SPtr, name: Ptr) -> u64;
@@ -69,5 +105,6 @@ pub fn GetWindowLongPtrW(hwnd: u64, index: i32) -> u64 {
     u64::from(GetWindowLongW(hwnd, index))
 }
 
-guest_common::global_mem!(free: GlobalFree);
-guest_common::co_task_mem!(free: CoTaskMemFree);
+guest_common::process_heap!(RtlAllocateHeap, RtlReAllocateHeap, RtlFreeHeap);
+guest_common::global_mem!(GlobalAlloc, GlobalReAlloc, GlobalFree);
+guest_common::co_task_mem!(CoTaskMemAlloc, CoTaskMemRealloc, CoTaskMemFree);

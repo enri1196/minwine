@@ -3,6 +3,7 @@
 mod cfb;
 mod doc;
 mod names;
+mod oleds;
 mod path;
 mod propset;
 

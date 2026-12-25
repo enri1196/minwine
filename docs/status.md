@@ -2388,3 +2388,7 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   `ERROR_PRIVILEGE_NOT_HELD`. Missing are `DuplicateToken(Ex)`, `SetTokenInformation`,
   `PrivilegeCheck`, `AdjustTokenGroups`, `CreateRestrictedToken`,
   `ImpersonateAnonymousToken` and `AccessCheckByType(ResultList)`.
+- ole32's structured storage and property sets (P14, D1318), in both widths: compound files on disk,
+  in memory and over a program's `ILockBytes`, with transactions, copies and enumerators; the class,
+  format and conversion stamps of embedded objects; `IPropertySetStorage` and `IPropertyStorage`, simple
+  and with streams, the document summary's two sets, and stand-alone sets in a stream.

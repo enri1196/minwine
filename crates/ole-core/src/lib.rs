@@ -8,6 +8,7 @@
 //! - [`doc`]: the storages and streams a program opens in one, with their
 //!   access modes and transactions;
 //! - [`propset`]: property set streams ([MS-OLEPS]);
+//! - [`oleds`]: the streams of an OLE object's storage ([MS-OLEDS]);
 //! - [`names`]: element names, and the names of property sets;
 //! - [`path`]: what file monikers do with paths;
 //! - [`dosdate`]: MS-DOS dates and times.
@@ -26,9 +27,11 @@ pub mod cfb;
 pub mod doc;
 pub mod dosdate;
 pub mod names;
+pub mod oleds;
 pub mod path;
 pub mod propset;
 mod view;
+mod wire;
 
 #[cfg(test)]
 mod tests;

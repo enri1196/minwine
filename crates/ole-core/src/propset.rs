@@ -10,6 +10,7 @@ use com::hr;
 use nt_types::abi::Plain;
 
 use crate::path::same_text;
+use crate::wire::{CORRUPT, Reader, units};
 use crate::{Alloc, Result, copied, push};
 
 /// The variant types a property set can hold ([MS-OLEPS] 2.15).
@@ -159,48 +160,8 @@ impl<A: Alloc> Value<A> {
     }
 }
 
-const CORRUPT: u32 = hr::STG_E_INVALIDHEADER;
 /// `HRESULT_FROM_WIN32(ERROR_NOT_SUPPORTED)`: a type no property has.
 pub const UNSUPPORTED: u32 = hr::from_win32(50);
-
-/// The bytes of one property set, read forward.
-struct Reader<'a> {
-    b: &'a [u8],
-    at: usize,
-}
-
-impl<'a> Reader<'a> {
-    fn left(&self) -> usize {
-        self.b.len() - self.at
-    }
-    fn take(&mut self, n: usize) -> Result<&'a [u8]> {
-        if n > self.left() {
-            return Err(CORRUPT);
-        }
-        self.at += n;
-        Ok(&self.b[self.at - n..self.at])
-    }
-    fn u32(&mut self) -> Result<u32> {
-        let b = self.take(4)?;
-        Ok(u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
-    }
-    /// To the next multiple of 4; the set's end may cut the padding off.
-    fn align(&mut self) {
-        self.at = self.at.next_multiple_of(4).min(self.b.len());
-    }
-    /// A count of things that take `least` bytes each.
-    fn count(&mut self, least: usize) -> Result<usize> {
-        let n = self.u32()? as usize;
-        if n > self.left() / least.max(1) { Err(CORRUPT) } else { Ok(n) }
-    }
-}
-
-fn units<A: Alloc>(a: &A, b: &[u8]) -> Result<Vec<u16, A>> {
-    let mut v = Vec::new_in(a.clone());
-    v.try_reserve(b.len() / 2).map_err(|_| hr::STG_E_INSUFFICIENTMEMORY)?;
-    v.extend(b.as_chunks().0.iter().map(|c| u16::from_le_bytes(*c)));
-    Ok(v)
-}
 
 /// `v` up to its first NUL.
 fn cut<T: Default + PartialEq, A: Alloc>(mut v: Vec<T, A>) -> Vec<T, A> {
@@ -357,7 +318,7 @@ impl<A: Alloc, T: Text<A>> Codec<'_, A, T> {
         Ok(())
     }
 
-    fn put_u32(&self, out: &mut Vec<u8, A>, v: usize) -> Result<()> {
+    fn append_u32(&self, out: &mut Vec<u8, A>, v: usize) -> Result<()> {
         let v = u32::try_from(v).map_err(|_| hr::STG_E_MEDIUMFULL)?;
         self.put(out, &v.to_le_bytes())
     }
@@ -367,7 +328,7 @@ impl<A: Alloc, T: Text<A>> Codec<'_, A, T> {
         self.put(out, &[0; 4][..n])
     }
 
-    fn put_units(&self, out: &mut Vec<u8, A>, w: &[u16]) -> Result<()> {
+    fn append_units(&self, out: &mut Vec<u8, A>, w: &[u16]) -> Result<()> {
         out.try_reserve(2 * w.len() + 2).map_err(|_| hr::STG_E_INSUFFICIENTMEMORY)?;
         out.extend(w.iter().flat_map(|c| c.to_le_bytes()));
         out.extend_from_slice(&[0, 0]);
@@ -377,11 +338,11 @@ impl<A: Alloc, T: Text<A>> Codec<'_, A, T> {
     /// A string in the set's code page, with its NUL.
     fn put_wide(&self, out: &mut Vec<u8, A>, w: &[u16]) -> Result<()> {
         if self.codepage == CP_UNICODE {
-            self.put_u32(out, 2 * w.len() + 2)?;
-            return self.put_units(out, w);
+            self.append_u32(out, 2 * w.len() + 2)?;
+            return self.append_units(out, w);
         }
         let b = self.text.bytes(self.codepage, w)?;
-        self.put_u32(out, b.len() + 1)?;
+        self.append_u32(out, b.len() + 1)?;
         self.put(out, &b)?;
         self.put(out, &[0])
     }
@@ -395,21 +356,21 @@ impl<A: Alloc, T: Text<A>> Codec<'_, A, T> {
                 self.put_wide(out, &w)?;
             }
             Value::Ansi(b) => {
-                self.put_u32(out, b.len() + 1)?;
+                self.append_u32(out, b.len() + 1)?;
                 self.put(out, b)?;
                 self.put(out, &[0])?;
             }
             Value::Wide(vt::LPWSTR, w) => {
-                self.put_u32(out, w.len() + 1)?;
-                self.put_units(out, w)?;
+                self.append_u32(out, w.len() + 1)?;
+                self.append_units(out, w)?;
             }
             Value::Wide(_, w) => self.put_wide(out, w)?,
             Value::Blob(_, b) => {
-                self.put_u32(out, b.len())?;
+                self.append_u32(out, b.len())?;
                 self.put(out, b)?;
             }
             Value::Clip(tag, b) => {
-                self.put_u32(out, b.len() + 4)?;
+                self.append_u32(out, b.len() + 4)?;
                 self.put(out, &tag.to_le_bytes())?;
                 self.put(out, b)?;
             }
@@ -426,15 +387,15 @@ impl<A: Alloc, T: Text<A>> Codec<'_, A, T> {
 
     /// Append `v` as a `SERIALIZEDPROPERTYVALUE`.
     pub fn write(&self, out: &mut Vec<u8, A>, v: &Value<A>) -> Result<()> {
-        self.put_u32(out, usize::from(v.vt()))?;
+        self.append_u32(out, usize::from(v.vt()))?;
         let (e, elements) = match v {
             Value::Vector(e, v) => {
-                self.put_u32(out, v.len())?;
+                self.append_u32(out, v.len())?;
                 (*e, v)
             }
             Value::Array(e, bounds, v) => {
-                self.put_u32(out, usize::from(*e))?;
-                self.put_u32(out, bounds.len())?;
+                self.append_u32(out, usize::from(*e))?;
+                self.append_u32(out, bounds.len())?;
                 for (n, low) in bounds {
                     self.put(out, &n.to_le_bytes())?;
                     self.put(out, &low.to_le_bytes())?;
@@ -446,7 +407,7 @@ impl<A: Alloc, T: Text<A>> Codec<'_, A, T> {
         let packed = width(e).is_some() || (e == vt::LPSTR && self.codepage != CP_UNICODE && v.vt() & vt::VECTOR != 0);
         for v in elements {
             if e == vt::VARIANT {
-                self.put_u32(out, usize::from(v.vt()))?;
+                self.append_u32(out, usize::from(v.vt()))?;
             }
             self.put_element(out, v, !packed)?;
         }
@@ -476,16 +437,16 @@ impl<A: Alloc, T: Text<A>> Codec<'_, A, T> {
     }
 
     fn write_dictionary(&self, out: &mut Vec<u8, A>, names: &[(u32, Vec<u16, A>)]) -> Result<()> {
-        self.put_u32(out, names.len())?;
+        self.append_u32(out, names.len())?;
         for (id, name) in names {
             self.put(out, &id.to_le_bytes())?;
             if self.codepage == CP_UNICODE {
-                self.put_u32(out, name.len() + 1)?;
-                self.put_units(out, name)?;
+                self.append_u32(out, name.len() + 1)?;
+                self.append_units(out, name)?;
                 self.pad(out)?;
             } else {
                 let b = self.text.bytes(self.codepage, name)?;
-                self.put_u32(out, b.len() + 1)?;
+                self.append_u32(out, b.len() + 1)?;
                 self.put(out, &b)?;
                 self.put(out, &[0])?;
             }
@@ -644,8 +605,8 @@ impl<A: Alloc> Section<A> {
             + usize::from(self.locale.is_some())
             + usize::from(self.behavior != 0)
             + self.properties.len();
-        c.put_u32(out, 0)?;
-        c.put_u32(out, count)?;
+        c.append_u32(out, 0)?;
+        c.append_u32(out, count)?;
         let mut table = out.len();
         for _ in 0..count {
             c.put(out, &[0; 8])?;
@@ -728,7 +689,7 @@ impl<A: Alloc> Set<A> {
         c.put(&mut out, &(version << 16 | 0xFFFE).to_le_bytes())?;
         c.put(&mut out, &self.os_version.to_le_bytes())?;
         c.put(&mut out, &self.clsid)?;
-        c.put_u32(&mut out, self.sections.len())?;
+        c.append_u32(&mut out, self.sections.len())?;
         let table = out.len();
         for s in &self.sections {
             c.put(&mut out, &s.fmtid)?;

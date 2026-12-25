@@ -7,15 +7,27 @@
 #![no_std]
 #![allow(non_snake_case)]
 
+extern crate alloc;
+
+guest_common::explicit_allocators_only!();
+
+mod base;
 mod dragdrop;
 mod imports;
+mod lockbytes;
+mod propset;
+mod ptr;
+mod source;
+mod stamps;
+mod storage;
+mod variant;
 
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
+use crate::ptr::{GuestPtr, addr_of, vtbl};
 use com::guid::IID_IRUNNABLEOBJECT;
 use com::hr;
 use guest_common::field;
-use guest_common::ptr::{self, GuestPtr, addr_of, vtbl};
 use nt_types::abi::{IRunnableObjectVtbl, IUnknownVtbl, StgMedium};
 
 use imports as k;

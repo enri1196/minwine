@@ -14,6 +14,39 @@ RegisterDragDrop
 RevokeDragDrop
 DoDragDrop
 IsEqualGUID
+; Structured storage (P14, D1318).
+CreateILockBytesOnHGlobal
+GetHGlobalFromILockBytes
+StgCreateDocfile
+StgCreateDocfileOnILockBytes
+StgCreateStorageEx
+StgIsStorageFile
+StgIsStorageILockBytes
+StgOpenStorage
+StgOpenStorageEx
+StgOpenStorageOnILockBytes
+StgSetTimes
+; What OLE notes in an object's storage (P14, D1318).
+GetConvertStg
+ReadClassStg
+ReadClassStm
+ReadFmtUserTypeStg
+ReadOleStg
+ReadStringStream
+SetConvertStg
+WriteClassStg
+WriteClassStm
+WriteFmtUserTypeStg
+WriteOleStg
+WriteStringStream
+; Property sets (P14, D1318).
+FmtIdToPropStgName
+FreePropVariantArray
+PropStgNameToFmtId
+StgConvertVariantToProperty
+StgCreatePropSetStg
+StgCreatePropStg
+StgOpenPropStg
 CLSIDFromProgID = combase.CLSIDFromProgID
 CLSIDFromProgIDEx = combase.CLSIDFromProgIDEx
 CLSIDFromString = combase.CLSIDFromString
