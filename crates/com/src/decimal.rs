@@ -270,6 +270,9 @@ impl Dec {
     }
 
     pub fn times(self, other: Dec) -> Result<Dec, u32> {
+        if self.is_zero() || other.is_zero() {
+            return Ok(Dec { neg: false, scale: 0, mant: 0 });
+        }
         fit(self.neg != other.neg, Wide::product(self.mant, other.mant), self.scale + other.scale)
     }
 
@@ -277,6 +280,9 @@ impl Dec {
     pub fn over(self, other: Dec) -> Result<Dec, u32> {
         if other.is_zero() {
             return Err(hr::DISP_E_DIVBYZERO);
+        }
+        if self.is_zero() {
+            return Ok(Dec { neg: false, scale: 0, mant: 0 });
         }
         let neg = self.neg != other.neg;
         // The scale of the integer quotient; the numerator takes what is

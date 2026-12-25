@@ -9,6 +9,7 @@ extern crate alloc;
 
 guest_common::explicit_allocators_only!();
 
+mod arith;
 mod bstr;
 mod convert;
 mod dispatch;

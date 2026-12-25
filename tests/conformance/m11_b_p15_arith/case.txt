@@ -1,0 +1,7 @@
+# M11 (tests/guest-progs/m11_b_p15_arith.c):
+# the operators of two VARIANTs over every pair of scalar types, those of
+# one, and VarCmp (D1320).
+exe = m11_b_p15_arith.exe
+since = M11
+profiles = no-display
+timeout-seconds = 60

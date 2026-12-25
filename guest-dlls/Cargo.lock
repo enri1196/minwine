@@ -1304,6 +1304,7 @@ version = "0.0.1"
 dependencies = [
  "automation",
  "com",
+ "crt",
  "guest-build",
  "guest-common",
  "nt-types",

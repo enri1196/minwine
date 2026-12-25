@@ -1,0 +1,10 @@
+# M11 (tests/guest-progs/m11_b_p15_arith_own.c):
+# The operators of oleaut32 where Wine's answers are not those of Learn or of
+# [MS-VBAL] 5.6.9 (D1320).
+# Self-checking: it must exit 0 (D49). Rules that the decision marks inferred are
+# checked as minwine's own answers.
+exe = m11_b_p15_arith_own.exe
+since = M11
+oracle = no
+profiles = no-display
+timeout-seconds = 60

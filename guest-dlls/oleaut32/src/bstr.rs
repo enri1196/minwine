@@ -78,6 +78,10 @@ impl Bstr {
         (p != 0).then_some(Bstr(p))
     }
 
+    pub fn addr(&self) -> u64 {
+        self.0
+    }
+
     pub fn into_raw(self) -> u64 {
         core::mem::ManuallyDrop::new(self).0
     }
@@ -171,23 +175,28 @@ const S_OK: u32 = 0;
 const E_INVALIDARG: u32 = 0x8007_0057;
 const E_OUTOFMEMORY: u32 = 0x8007_000E;
 
-/// `HRESULT VarBstrCat(BSTR bstrLeft, BSTR bstrRight, LPBSTR pbstrResult)`:
-/// the two strings' bytes in a new BSTR; NULL is the empty string.
+/// The bytes of two BSTRs in a new one; NULL is the empty string.
+pub fn joined(left: u64, right: u64) -> Result<Bstr, u32> {
+    let (l, r) = (u64::from(byte_len(left)), u64::from(byte_len(right)));
+    let b = Bstr::take(make(left, l + r, l)).ok_or(E_OUTOFMEMORY)?;
+    if r > 0 {
+        ptr::copy(b.addr() + l, right, r);
+    }
+    Ok(b)
+}
+
+/// `HRESULT VarBstrCat(BSTR bstrLeft, BSTR bstrRight, LPBSTR pbstrResult)`
 pub extern "system" fn VarBstrCat(left: Ptr, right: Ptr, out: Ptr) -> u32 {
-    let (left, right, out) = (nt_types::wide(left), nt_types::wide(right), nt_types::wide(out));
     if out == 0 {
         return E_INVALIDARG;
     }
-    let (l, r) = (u64::from(byte_len(left)), u64::from(byte_len(right)));
-    let p = make(left, l + r, l);
-    if p == 0 {
-        return E_OUTOFMEMORY;
+    match joined(nt_types::wide(left), nt_types::wide(right)) {
+        Ok(b) => {
+            write_ptr(nt_types::wide(out), b.into_raw());
+            S_OK
+        }
+        Err(e) => e,
     }
-    if r > 0 {
-        ptr::copy(p + l, right, r);
-    }
-    write_ptr(out, p);
-    S_OK
 }
 
 /// `HRESULT VarBstrCmp(BSTR bstrLeft, BSTR bstrRight, LCID lcid, ULONG

@@ -46,6 +46,9 @@ SafeArrayCreateVector @411
 ; Windows' ordinals of these are not known (D1320). They have numbers
 ; above all that the run shows, so that an import by one of Windows' own is a
 ; missing import and never another function.
+VarAbs @1059
+VarAdd @1060
+VarAnd @1061
 VarBoolFromCy @1062
 VarBoolFromDate @1063
 VarBoolFromDec @1064
@@ -74,6 +77,13 @@ VarBstrFromUI1 @1090
 VarBstrFromUI2 @1091
 VarBstrFromUI4 @1092
 VarBstrFromUI8 @1093
+VarCat @1094
+VarCmp @1095
+VarCyAbs @1096
+VarCyAdd @1097
+VarCyCmp @1098
+VarCyCmpR8 @1099
+VarCyFix @1100
 VarCyFromBool @1101
 VarCyFromDate @1102
 VarCyFromDec @1103
@@ -89,6 +99,13 @@ VarCyFromUI1 @1112
 VarCyFromUI2 @1113
 VarCyFromUI4 @1114
 VarCyFromUI8 @1115
+VarCyInt @1116
+VarCyMul @1117
+VarCyMulI4 @1118
+VarCyMulI8 @1119
+VarCyNeg @1120
+VarCyRound @1121
+VarCySub @1122
 VarDateFromBool @1123
 VarDateFromCy @1124
 VarDateFromDec @1125
@@ -104,6 +121,12 @@ VarDateFromUI1 @1134
 VarDateFromUI2 @1135
 VarDateFromUI4 @1136
 VarDateFromUI8 @1137
+VarDecAbs @1140
+VarDecAdd @1141
+VarDecCmp @1142
+VarDecCmpR8 @1143
+VarDecDiv @1144
+VarDecFix @1145
 VarDecFromBool @1146
 VarDecFromCy @1147
 VarDecFromDate @1148
@@ -119,6 +142,14 @@ VarDecFromUI1 @1157
 VarDecFromUI2 @1158
 VarDecFromUI4 @1159
 VarDecFromUI8 @1160
+VarDecInt @1161
+VarDecMul @1162
+VarDecNeg @1163
+VarDecRound @1164
+VarDecSub @1165
+VarDiv @1166
+VarEqv @1167
+VarFix @1168
 VarI1FromBool @1175
 VarI1FromCy @1176
 VarI1FromDate @1177
@@ -177,6 +208,16 @@ VarI8FromUI1 @1230
 VarI8FromUI2 @1231
 VarI8FromUI4 @1232
 VarI8FromUI8 @1233
+VarIdiv @1234
+VarImp @1235
+VarInt @1236
+VarMod @1237
+VarMul @1239
+VarNeg @1240
+VarNot @1241
+VarOr @1243
+VarPow @1245
+VarR4CmpR8 @1246
 VarR4FromBool @1247
 VarR4FromCy @1248
 VarR4FromDate @1249
@@ -206,6 +247,10 @@ VarR8FromUI1 @1273
 VarR8FromUI2 @1274
 VarR8FromUI4 @1275
 VarR8FromUI8 @1276
+VarR8Pow @1277
+VarR8Round @1278
+VarRound @1279
+VarSub @1280
 VarUI1FromBool @1282
 VarUI1FromCy @1283
 VarUI1FromDate @1284
@@ -265,3 +310,4 @@ VarUI8FromStr @1337
 VarUI8FromUI1 @1338
 VarUI8FromUI2 @1339
 VarUI8FromUI4 @1340
+VarXor @1343

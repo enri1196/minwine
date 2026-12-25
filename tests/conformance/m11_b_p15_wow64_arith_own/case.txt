@@ -1,0 +1,8 @@
+# M11: m11_b_p15_arith_own built for x86.
+# Self-checking: it must exit 0 (D49). Rules that the decision marks inferred are
+# checked as minwine's own answers.
+exe = m11_b_p15_wow64_arith_own.exe
+since = M11
+oracle = no
+profiles = no-display
+timeout-seconds = 60

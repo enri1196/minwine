@@ -254,7 +254,7 @@ impl Held {
         h
     }
 
-    fn of_text(b: Bstr) -> Held {
+    pub fn of_text(b: Bstr) -> Held {
         let mut h = Held::new();
         set_vt(h.addr(), vt::BSTR);
         set_value(h.addr(), b.into_raw());
@@ -304,6 +304,39 @@ impl Drop for Held {
         free_value(v, vt_of(v));
     }
 }
+
+/// What the arithmetic functions take: a scalar or a string.
+#[derive(Debug)]
+pub enum Operand {
+    Val(Val),
+    Text(Bstr),
+}
+
+impl Operand {
+    /// The value of the program's VARIANT: what a reference refers to, and an
+    /// object's default property.
+    pub fn read(v: Ptr) -> Result<Operand, u32> {
+        let v = nt_types::wide(v);
+        if v == 0 {
+            return Err(hr::E_INVALIDARG);
+        }
+        let mut held = Held::copy(v)?;
+        for _ in 0..MAX_OBJECTS {
+            match vt_of(held.addr()) {
+                vt::BSTR => return held.into_text().map(Operand::Text).ok_or(hr::E_OUTOFMEMORY),
+                vt::DISPATCH => {
+                    held = Held::copy(dispatch::default_value(ptr_value(held.addr()), USER_LOCALE)?.addr())?;
+                }
+                t if t & vt::ARRAY != 0 || matches!(t, vt::UNKNOWN | vt::RECORD) => break,
+                _ => return held.val().map(Operand::Val),
+            }
+        }
+        Err(hr::DISP_E_TYPEMISMATCH)
+    }
+}
+
+/// `LOCALE_USER_DEFAULT`.
+const USER_LOCALE: u32 = 0x400;
 
 /// The scalar in the VARIANT at `v`.
 fn read(v: u64) -> Result<Val, u32> {
