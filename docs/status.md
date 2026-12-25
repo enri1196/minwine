@@ -2552,3 +2552,12 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   `ERROR_PRIVILEGE_NOT_HELD`. Missing are `DuplicateToken(Ex)`, `SetTokenInformation`,
   `PrivilegeCheck`, `AdjustTokenGroups`, `CreateRestrictedToken`,
   `ImpersonateAnonymousToken` and `AccessCheckByType(ResultList)`.
+- P19 files (D1328): msvcrt exports 270 more names in both widths: the printf and
+  scanf families with their `_l`, `_p`, `_s`, `_c`, wide and console forms, the wide,
+  secure and older stream functions, low-level files with locks and pipes, searches and
+  file status in the 32-bit and 64-bit structures, directories, drives, paths and
+  temporary names, the console, and `_popen`. Streams and descriptors are msvcrt's own;
+  the rest shares ucrtbase's bodies. `_popen` needs a `ComSpec` program, since no command
+  interpreter ships. Unicode text streams (`ccs=`) are refused; `_winput_s` and
+  `_woutput_s` are missing. `ReadConsoleInput` and `PeekConsoleInput` now give 32-bit
+  programs the number of records.

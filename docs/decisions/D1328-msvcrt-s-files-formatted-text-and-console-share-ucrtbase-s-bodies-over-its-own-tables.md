@@ -1,0 +1,122 @@
+# D1328. msvcrt's files, formatted text and console share ucrtbase's bodies over its own tables
+
+- **Status:** active
+- **Recorded:** 2026-12-25
+- **Milestone:** M11
+- **Amended by:** —
+- **Superseded by:** —
+
+msvcrt exports 270 more names in both widths: the printf and scanf families,
+the wide, secure and older stream functions, descriptors, searches, file status,
+directories, paths, temporary names, the console and pipes to a command. What
+decides about text and names is one set of bodies with ucrtbase, in
+`guest-dlls/crt-text`, which this extends (D1322). Streams and descriptors stay msvcrt's own, over
+its own public tables.
+
+It was decided by the agent building package P19, without a native run of its
+own, and is flagged for review in the pull request.
+
+## Which state is whose
+
+Programs look into msvcrt's tables, and in Windows a program that loads both
+runtimes has two sets of them. So ucrtbase's streams and descriptors cannot be
+shared: their `FILE` is opaque and their descriptors are other numbers.
+
+| msvcrt's own | shared with the process |
+|---|---|
+| `_iob` and the `FILE`s of `fopen` (D105) | the current directory and drive |
+| `__pioinfo`, `__badioinfo`: the descriptors (D1230) | the environment |
+| `_fmode`, `_commode`, the mask of `_umask` | the standard handles |
+| the limit of `_setmaxstdio` | the console's input queue and screen |
+| `errno`, `_doserrno`, the locale (D119, D1322) | files, and the names in use |
+| the console handles of the `_c` functions, their lock, and the characters pushed back, narrow apart from wide | |
+| the counters and the buffers of `tmpnam` and `_wtmpnam` | |
+
+- The per-thread block grew by the two `tmpnam` buffers, to 960 bytes on x64 and
+  872 on x86, and a heap stream's block by a word for its owner: a `_popen`
+  child, or the mark of a `tmpfile`. Both layouts are minwine's own.
+- `crt_text::Crt` has a new constant, `LEGACY_NAMES`, for the form of `tmpnam`'s
+  names. ucrtbase's bodies moved into the crate; its behaviour is the same.
+- `TMP`, `ComSpec` and `_searchenv`'s variable are read from the process
+  environment, which `_putenv` keeps in step with msvcrt's table.
+
+## Rules from Microsoft's documentation
+
+- **A bad argument** sets `errno` and calls no handler (D177).
+- **`_snprintf`** ends the text only if there is room; the `_s`, `_c` and `_p`
+  forms follow their pages. After an `_s` scan's `%c`, `%s` and `%[` comes the
+  size; a text that does not fit ends the scan and stores nothing.
+- **Wide functions on a stream** move characters of the locale's code page in
+  text mode and UTF-16 units in binary mode ("Unicode stream I/O in text and
+  binary modes").
+- **`fopen_s`** opens files that are not sharable, as `_SH_SECURE`.
+- **`_write`** to a descriptor not open for writing is `EBADF`. It was the OS
+  error's `EACCES`.
+- **`_O_NOINHERIT`** now has its effect.
+- **`_locking`** tries ten times, a second apart, then `EDEADLOCK`.
+- **`_chsize`** of a read-only descriptor is `EACCES`; **`_getdiskfree`** of a
+  drive that is none is `EINVAL`.
+- **`_setmaxstdio`** takes 20 to 2,048; 512 is the start.
+- **`_tempnam`** fails when `TMP` and `dir` both name directories that are not
+  there (as D1272). With only one of them given it goes to the root, `\`.
+- **`_searchenv_s`** with an undefined variable returns 0 and leaves the buffer.
+
+## The old structures
+
+The names without a number, `_stat`, `_stati64`, `_findfirst`, `_findfirsti64`,
+`_utime` and their kin, have the structures of the SDK's headers (the pinned
+mingw-w64): 64-bit times on x64. On x86 they have 32-bit times, because that is
+what these exports meant before Visual C++ 2005 made the plain names inline
+functions. That the 32-bit DLL kept this meaning is inferred.
+
+## Inferred
+
+- A file size that a structure's 32-bit field cannot hold: `EOVERFLOW`, as
+  ucrtbase's (D892); a time past 2038: -1. A position that does not fit `long` in
+  `_lseek`, `_tell` and `_filelength`: `EINVAL`.
+- `_vswprintf_l` takes the count its header and page give it, and cuts and ends
+  the text as `_vswprintf_c_l`. The pinned Wine's takes no count. If Windows'
+  export takes none either, a program that calls it would break here.
+- A character without a form in the code page, or bytes that are no character,
+  give `EILSEQ`.
+- `freopen_s` shares the file as `freopen`; its NULL path is `EBADF` (D204).
+- `tmpnam`'s names: `\s`, letters from the process id (after a `t` in the wide
+  function), a period, and from the second name on a number to the base 32.
+- The numbers in `_tempnam`'s names; `EINVAL` when it fails.
+- `_commit` of a descriptor that is only open for reading is `EBADF`.
+- The console functions and `_popen` have the rules observed for ucrtbase (D656,
+  D658, D660, D675, D679).
+- Digits past the 17th are exact, as in msvcrt's other printf functions.
+
+## What does not work, and how it fails
+
+- **`_popen` without an interpreter.** minwine ships none (D674), so without a
+  program in `ComSpec` or a `cmd.exe` on `PATH`, NULL with `EBADF`. The child
+  gets the pipe and the standard handles, not the parent's other descriptors.
+- **Unicode text streams.** `ccs=` in a mode, and `_O_U8TEXT`, `_O_U16TEXT` and
+  `_O_WTEXT` in a flag, are `EINVAL` (as D105, D183).
+- **`_beep`** waits without a sound, as ucrtbase's (D656).
+- **`_winput_s` and `_woutput_s`** are not exported. No header declares them and
+  Learn has no page for them, so there is nothing to build them from.
+
+## A 32-bit program's console records
+
+`ReadConsoleInput` and `PeekConsoleInput` gave a 32-bit program its records and a
+count of 0. The WoW64 decoder passed the status block inside
+`READ_INPUT`'s request as a 64-bit one. It is now marked as a 32-bit one (D1135),
+as the other console requests' are. `_getch` needs it.
+
+## Tests
+
+`m11_b_p19a_printf`, `_scanf`, `_streams`, `_lowio`, `_find`, `_names` and
+`_popen` have goldens from the pinned Wine. `_learn`, `_files_learn`,
+`_names_learn`, `_console` and `_popen_learn` check themselves (D49): they hold
+what Wine lacks or does otherwise, and the console, whose input they inject. All
+twelve run in both widths, and one of them calls each of the 274 functions.
+
+## What a native run should settle
+
+`_vswprintf_l`'s arguments first, then the 32-bit structures behind the plain
+names, `EOVERFLOW`, the form of `tmpnam`'s and `_tempnam`'s names, digits past
+the 17th, the arguments of `_winput_s` and `_woutput_s`, and whether msvcrt's
+console functions and `_popen` do what ucrtbase's do.
