@@ -1497,6 +1497,13 @@ The loader doesn't read `api/apiset.txt` at runtime. `cargo xtask
 apiset-table` compiles it into `crates/loader/src/apiset_table.rs`, and CI
 checks that the table is up to date (D21).
 
+## msvcrt's descriptor table (M11, D1230)
+
+`msvcrt.dll!__pioinfo` is 64 pointers to blocks of 32 `ioinfo`, 56 bytes on x64
+and 36 on x86 (inferred): `osfhnd` at 0; `osfile` u8 at 8 (x86 4); `pipech` u8 at 9
+(5), a line feed for none; `lockinitflag` i32 at 12 (8), always 0; a
+CRITICAL_SECTION, never initialized, at 16 (12). `__badioinfo` is a free entry.
+
 ## CRT locale structures (M8b Task 18, D177)
 
 Both UCRT and Windows 7+ msvcrt expose the Windows `struct lconv` with
@@ -3703,6 +3710,16 @@ beside `NtAlertThread`'s (D246): alertable waits take it after the APCs,
     - **RAW_BUFFER** (15) `[RAWINPUT*, size*, cbSizeHeader]`:
       GetRawInputBuffer: the thread's queued records, oldest first, each
       block at the next 8-byte boundary; their WM_INPUT messages go.
+  - **SEND_INPUT** (17) `[InjectedInput*, count]` (D1208) inserts `count` (at most
+    16, `SEND_MAX`) events in order. The value has the number inserted in bits 0
+    to 15, `SEND_HELD` (bit 16) when it stopped after an event a low-level hook
+    has to see first, and the Win32 error that stopped it in the high 32 bits.
+    An `InjectedInput` has 32 bytes in both widths: `extra` u64 at 0, `kind` u32
+    at 8 (0 mouse, 1 key), `flags` u32 at 12, `time` u32 at 16, `data` u32 at 20
+    (mouseData or wVk), `x` i32 at 24 (dx or wScan), `y` i32 at 28 (dy, 0 for a
+    key).
+  - **HELD** (18): 1 while input is held for a low-level hook, else 0. After
+    `SEND_HELD` the caller asks until it is 0, then sends the rest.
   - Another selector is ERROR_INVALID_PARAMETER (87).
 - **WM_INPUT** (0xFF, D431) is an input-list entry (QS_RAWINPUT, 0x400)
   queued before the legacy message of the same SDL event, wParam

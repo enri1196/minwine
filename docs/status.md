@@ -252,7 +252,8 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   The `m9_keyboard` fixture passes against native probe run r4 on Windows
   and under minwine; typing, menus, controls, layouts, Caps Lock and Pinyin
   through fcitx5 were checked on the physical desktop
-  (`docs/m9-evidence/task27-*`). SendInput and hooks are post-M9.
+  (`docs/m9-evidence/task27-*`). Hooks came with M9 Task 46 (D442), SendInput
+  with M11 (D1208).
 - Mouse input, raw input and relative-pointer capture (M9 Task 28, D428
   to D432, D446 to D451):
   - SDL's pointer events become Windows' mouse messages in the physical
@@ -282,7 +283,7 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   `m9_mouse_controls` (`docs/m9-evidence/task28-*`), and
   `m9_mouse_raw_nodisplay` passes without a display; clicks, capture
   drags, the wheel, relative mode, confinement and a warp were checked on
-  the physical desktop. SendInput and mouse_event are post-M9.
+  the physical desktop. SendInput and mouse_event came with M11 (D1208).
 - Gamepads and XInput (M9 Task 29, D452 to D458):
   - SDL's gamepad subsystem on the original main thread, started by a
     process's first XInput call, with no window needed and pad input
@@ -2413,6 +2414,18 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
 - Threads that others end or send elsewhere (M11, D1216, D1218, D1219), in both widths:
   `TlsFree` after `TerminateThread`, a thread sent out of an address wait, and programs
   that set the alignment-check or nested-task flag no longer crash or hang.
+- `SendInput`, `keybd_event` and `mouse_event` (M11, D1208), in both widths: keys,
+  characters and pointer events into the program's own windows, through the low-level
+  hooks, DirectInput and raw input. Input for another program is refused. Cases
+  `m11_sendinput` and `m11_wow64_sendinput`.
+- What the two 32-bit games' files import besides (M11, D1230), in both widths: msvcrt's
+  descriptor table `__pioinfo` and class `exception`, setupapi's
+  `SetupDiGetDeviceInterfaceDetailA`, `CM_Get_Device_IDA` and `CM_Get_Parent`, shlwapi's
+  `PathRemoveBlanksA/W`, and advapi32's `InitiateSystemShutdown*`, which refuse. Cases
+  `m11_msvcrt_exception`, `m11_setup_imports` and their `m11_wow64_` twins.
+- Two 32-bit games from Steam reach their menus at 62 frames per second (M11): BioShock,
+  and Batman: Arkham City GOTY, which needs two things by hand (see "Open").
+  [`m11-evidence/wow64-games/README.md`](m11-evidence/wow64-games/README.md) has each step.
 - API targets up to M11 are declared (D100). Coverage is in
   [`api-coverage.md`](api-coverage.md) and [`../api/STATUS.md`](../api/STATUS.md).
 
@@ -2421,6 +2434,11 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
 - 32-bit programs (WoW64, M11) lack:
   - Direct3D 12 (D1155) and type libraries for i686;
   - MSXML, in both widths, which `VC_redist.x86.exe` 14.52's bootstrapper needs;
+  - Microsoft's DirectX setup, `DXSETUP.exe`, left for later by the user
+    ([`m11-evidence/dxsetup/README.md`](m11-evidence/dxsetup/README.md)): a game that needs
+    D3DX has to find its DLLs in the prefix's `SysWOW64`. Batman: Arkham City needs
+    `d3dx9_43.dll` and `d3dcompiler_43.dll` there, and a `UserEngine.ini` that only its .NET
+    launcher writes;
   - in thread contexts, as 64-bit ones: debug registers other than 0, AVX state, and
     the threads of other processes (D78, D83, D278).
 - The programs and games for the target set are chosen once minwine can run

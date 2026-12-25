@@ -355,8 +355,9 @@ the rest to the agent that wrote the part.
 ## 9. The user's answers (2026-12-24)
 
 1. **Base:** "Yes merge it!!" PR 28 is merged.
-2. **Games:** "We need to find a game!" None is installed yet. Section 10 has the
-   candidates; the user installs them.
+2. **Games:** "We need to find a game!" Section 10 has the candidates; the user
+   installed BioShock and Batman: Arkham City GOTY. Both were started through the
+   user's Steam, with their agreement, and reach their menus (section 11).
 3. **Pushing:** once, to master, at the end, after the full ci passes.
 4. **Windows runs:** up to three of the manual workflow. They build a pushed ref,
    and there is only one push, at the end: see section 10.
@@ -381,3 +382,17 @@ the rest to the agent that wrote the part.
   agent's run opened that window in the user's session for about a minute on
   2026-12-24. Run the profile only inside a private headless sway, and clear
   `DISPLAY` and `WAYLAND_DISPLAY` for programs started by hand.
+
+## 11. Results (2026-12-25)
+
+All parts are done, but for what is listed here.
+
+- **Games.** BioShock reaches its main menu, Batman: Arkham City its title screen, both
+  at 62 frames per second (`docs/m11-evidence/wow64-games/README.md`).
+- **`DXSETUP.exe`** is left for later. The user, 2026-12-25: "Leave it for later". Its
+  needs and a design are in `docs/m11-evidence/dxsetup/README.md`.
+- **Part H, not done:** gameplay past the menus, long sessions, the frame rate next to
+  Proton, and the package on a clean container.
+- **Windows runs:** none yet. The programs are in the list of
+  `.github/workflows/m11-three-games-windows.yml`; what is marked inferred in D1190 to
+  D1230 waits for them.

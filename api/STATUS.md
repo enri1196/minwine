@@ -8,13 +8,13 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 
 | DLL | total | tested | implemented | partial | stub | missing | unplanned | % tested |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| api-ms-win-core-* | 1671 | 574 | 77 | 444 | 8 | 568 | 0 | 34.4% |
+| api-ms-win-core-* | 1671 | 574 | 77 | 447 | 8 | 565 | 0 | 34.4% |
 | api-ms-win-crt-* | 2383 | 920 | 418 | 930 | 2 | 113 | 0 | 38.6% |
 | kernel32.dll | 1709 | 616 | 89 | 385 | 8 | 611 | 0 | 36.0% |
 | ntdll.dll | 2523 | 458 | 30 | 294 | 2 | 1739 | 0 | 18.2% |
 | ucrtbase.dll | 2392 | 924 | 418 | 931 | 2 | 117 | 0 | 38.6% |
 | vcruntime140.dll | 71 | 24 | 6 | 6 | 0 | 35 | 0 | 33.8% |
-| **total** | 10749 | 3516 | 1038 | 2990 | 22 | 3183 | 0 | 32.7% |
+| **total** | 10749 | 3516 | 1038 | 2993 | 22 | 3180 | 0 | 32.7% |
 
 ### Core tier by target milestone
 
@@ -31,15 +31,15 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | M8 | 1678 | 397 | 253 | 1026 | 2 | 0 |
 | M9 | 867 | 309 | 1 | 557 | 0 | 0 |
 | M10 | 120 | 23 | 1 | 96 | 0 | 0 |
-| M11 | 3183 | 1482 | 577 | 1104 | 20 | 0 |
-| later | 2404 | 28 | 18 | 76 | 0 | 2282 |
+| M11 | 3186 | 1482 | 577 | 1107 | 20 | 0 |
+| later | 2401 | 28 | 18 | 76 | 0 | 2279 |
 | wontfix | 928 | 15 | 8 | 4 | 0 | 901 |
 
 ## Later tier
 
 | DLL | total | tested | implemented | partial | stub | missing | unplanned | % tested |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| advapi32.dll | 879 | 15 | 7 | 152 | 0 | 705 | 0 | 1.7% |
+| advapi32.dll | 879 | 15 | 7 | 156 | 0 | 701 | 0 | 1.7% |
 | api-ms-win-appmodel-* | 62 | 0 | 0 | 0 | 0 | 62 | 0 | 0.0% |
 | api-ms-win-devices-* | 77 | 1 | 0 | 4 | 0 | 72 | 0 | 1.3% |
 | api-ms-win-downlevel-* | 595 | 53 | 6 | 117 | 0 | 419 | 0 | 8.9% |
@@ -86,7 +86,7 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | msftedit.dll | 14 | 0 | 0 | 1 | 0 | 13 | 13 | 0.0% |
 | msi.dll | 291 | 0 | 7 | 75 | 0 | 209 | 0 | 0.0% |
 | msimg32.dll | 5 | 0 | 0 | 3 | 0 | 2 | 0 | 0.0% |
-| msvcrt.dll | 1255 | 145 | 8 | 72 | 0 | 1030 | 0 | 11.6% |
+| msvcrt.dll | 1255 | 155 | 8 | 73 | 0 | 1019 | 0 | 12.4% |
 | ncrypt.dll | 150 | 0 | 0 | 2 | 0 | 148 | 0 | 0.0% |
 | normaliz.dll | 5 | 0 | 0 | 0 | 0 | 5 | 0 | 0.0% |
 | ntdsapi.dll | 123 | 2 | 0 | 1 | 0 | 120 | 0 | 1.6% |
@@ -99,14 +99,14 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | rpcrt4.dll | 572 | 26 | 0 | 15 | 0 | 531 | 531 | 4.5% |
 | secur32.dll | 106 | 0 | 0 | 4 | 0 | 102 | 0 | 0.0% |
 | sensapi.dll | 3 | 2 | 0 | 1 | 0 | 0 | 0 | 66.7% |
-| setupapi.dll | 759 | 1 | 0 | 17 | 1 | 740 | 0 | 0.1% |
+| setupapi.dll | 759 | 1 | 0 | 20 | 1 | 737 | 0 | 0.1% |
 | shcore.dll | 97 | 1 | 0 | 5 | 0 | 91 | 0 | 1.0% |
 | shell32.dll | 388 | 13 | 1 | 35 | 0 | 339 | 0 | 3.4% |
 | shfolder.dll | 2 | 1 | 1 | 0 | 0 | 0 | 0 | 50.0% |
-| shlwapi.dll | 457 | 40 | 0 | 17 | 0 | 400 | 0 | 8.8% |
+| shlwapi.dll | 457 | 42 | 0 | 17 | 0 | 398 | 0 | 9.2% |
 | tbs.dll | 22 | 1 | 0 | 4 | 0 | 17 | 0 | 4.5% |
 | uiautomationcore.dll | 99 | 1 | 0 | 3 | 1 | 94 | 0 | 1.0% |
-| user32.dll | 981 | 140 | 87 | 263 | 2 | 489 | 0 | 14.3% |
+| user32.dll | 981 | 143 | 87 | 263 | 0 | 488 | 0 | 14.6% |
 | userenv.dll | 75 | 0 | 0 | 1 | 0 | 74 | 0 | 0.0% |
 | usp10.dll | 44 | 0 | 0 | 7 | 0 | 37 | 0 | 0.0% |
 | uxtheme.dll | 82 | 56 | 1 | 2 | 0 | 23 | 0 | 68.3% |
@@ -128,7 +128,7 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | xinput1_3.dll | 7 | 0 | 0 | 7 | 0 | 0 | 0 | 0.0% |
 | xinput1_4.dll | 7 | 7 | 0 | 0 | 0 | 0 | 0 | 100.0% |
 | xinput9_1_0.dll | 4 | 0 | 0 | 4 | 0 | 0 | 0 | 0.0% |
-| **total** | 14690 | 759 | 161 | 1513 | 28 | 12229 | 666 | 5.2% |
+| **total** | 14690 | 774 | 161 | 1521 | 26 | 12208 | 666 | 5.3% |
 
 ### Later tier by target milestone
 
@@ -137,8 +137,8 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | M8 | 165 | 114 | 7 | 44 | 0 | 0 |
 | M9 | 1337 | 323 | 109 | 905 | 0 | 0 |
 | M10 | 110 | 36 | 1 | 58 | 15 | 0 |
-| M11 | 660 | 249 | 21 | 372 | 13 | 5 |
-| later | 11746 | 37 | 23 | 134 | 0 | 11552 |
+| M11 | 681 | 264 | 21 | 380 | 11 | 5 |
+| later | 11725 | 37 | 23 | 134 | 0 | 11531 |
 | wontfix | 6 | 0 | 0 | 0 | 0 | 6 |
 | unplanned | 666 | 0 | 0 | 0 | 0 | 666 |
 
