@@ -2568,3 +2568,15 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   (`DuplicateToken(Ex)`, `SetTokenInformation`, `PrivilegeCheck`, `AdjustTokenGroups`,
   `CreateRestrictedToken`, `ImpersonateAnonymousToken`, `AccessCheckByType(ResultList)`)
   over P05's token objects (D1301).
+- ole32's structured storage and property sets (P14, D1318), in both widths: compound files on disk,
+  in memory and over a program's `ILockBytes`, with transactions, copies and enumerators; the class,
+  format and conversion stamps of embedded objects; `IPropertySetStorage` and `IPropertyStorage`, simple
+  and with streams, the document summary's two sets, and stand-alone sets in a stream.
+- ole32's monikers, OLE clipboard and embedding (P14, D1319), in both widths: file, item, class,
+  pointer, anti, composite and object reference monikers, `MkParseDisplayName`, bind contexts, the
+  process's running object table; the clipboard with delayed data, shared menus and accelerators;
+  OLE's registry functions; call contexts, cancellation and message filters; advise holders, the
+  data cache, the default handler, links, static bitmaps and `OleCreate*`, `OleLoad` and `OleSave`.
+  Objects of servers in other processes stay unloaded (`REGDB_E_CLASSNOTREG`), OLE data on the
+  clipboard and running objects are seen within their process only, and metafile pictures
+  are kept but not drawn until gdi32 has metafiles.

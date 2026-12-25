@@ -1,0 +1,108 @@
+//! What `IPersistStorage` asks of an object (Learn): which storage is its
+//! own, whether it is newer than that, and which of the interface's modes it
+//! is in (P14, D1319).
+
+use com::hr;
+use guest_common::object::Com;
+
+/// The modes of Learn's `IPersistStorage`. `copy`: the last `Save` was to a
+/// storage that is not the object's own.
+#[derive(Clone, Copy, Debug, Default)]
+enum Mode {
+    /// Before `InitNew` and `Load` too.
+    #[default]
+    Normal,
+    NoScribble {
+        copy: bool,
+    },
+    HandsOff {
+        copy: bool,
+    },
+}
+
+/// An object's storage.
+#[derive(Debug, Default)]
+pub struct Kept {
+    storage: Option<Com>,
+    dirty: bool,
+    /// Changed after the last `Save`.
+    since: bool,
+    mode: Mode,
+}
+
+impl Kept {
+    /// `InitNew` (`dirty`) or `Load`.
+    pub fn begin(&mut self, storage: Com, dirty: bool) {
+        *self = Kept { storage: Some(storage), dirty, ..Kept::default() };
+    }
+
+    pub fn storage(&self) -> Option<Com> {
+        self.storage.clone()
+    }
+
+    pub fn has_storage(&self) -> bool {
+        self.storage.is_some()
+    }
+
+    pub fn touch(&mut self) {
+        (self.dirty, self.since) = (true, true);
+    }
+
+    pub fn is_dirty(&self) -> bool {
+        self.dirty
+    }
+
+    /// The storage the object may write to of its own accord: none after
+    /// `Save` and `HandsOffStorage`, until `SaveCompleted`.
+    pub fn writable(&self) -> Option<Com> {
+        if matches!(self.mode, Mode::Normal) { self.storage() } else { None }
+    }
+
+    /// The object wrote to its own storage all it has.
+    pub fn stored(&mut self) {
+        (self.dirty, self.since) = (false, false);
+    }
+
+    /// `Save` is refused once the storage was taken away (inferred: Learn
+    /// has no such call in that mode).
+    pub fn may_save(&self) -> Result<(), u32> {
+        if matches!(self.mode, Mode::HandsOff { .. }) { Err(hr::E_UNEXPECTED) } else { Ok(()) }
+    }
+
+    /// `Save` succeeded. A copy leaves the object as new as it was.
+    pub fn saved(&mut self, same: bool) {
+        if same {
+            self.dirty = false;
+        }
+        (self.since, self.mode) = (false, Mode::NoScribble { copy: !same });
+    }
+
+    /// `HandsOffStorage`: the storage to release.
+    pub fn hands_off(&mut self) -> Option<Com> {
+        let copy = matches!(self.mode, Mode::NoScribble { copy: true } | Mode::HandsOff { copy: true });
+        self.mode = Mode::HandsOff { copy };
+        self.storage.take()
+    }
+
+    /// `SaveCompleted`, with Learn's errors. Without a new storage the
+    /// object keeps its own, and what was saved elsewhere was a copy. With
+    /// one, that has what was last saved; after `HandsOffStorage` without a
+    /// `Save` it is a copy of the old one, and nothing changes.
+    ///
+    /// Whether the object's own storage is now the one the last `Save`
+    /// wrote as a copy, and the storage that is no longer the object's, for
+    /// the caller to release outside its lock.
+    pub fn completed(&mut self, new: Option<Com>) -> Result<(bool, Option<Com>), u32> {
+        let copy = match self.mode {
+            Mode::Normal => return Err(hr::E_UNEXPECTED),
+            Mode::HandsOff { .. } if new.is_none() => return Err(hr::E_INVALIDARG),
+            Mode::NoScribble { copy } | Mode::HandsOff { copy } => copy,
+        };
+        self.mode = Mode::Normal;
+        let moved = copy && new.is_some();
+        if moved {
+            self.dirty = self.since;
+        }
+        Ok((moved, new.and_then(|n| self.storage.replace(n))))
+    }
+}

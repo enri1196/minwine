@@ -367,7 +367,7 @@ pub fn rewind(s: u64) {
     if ours(s) {
         set_pos(s, 0);
     } else {
-        ptr::call4(nt_types::wide(field!(vtbl::<IStreamVtbl>(s), IStreamVtbl.seek).read()), s, 0, 0, 0);
+        let _moved = guest_common::invoke!(s, IStreamVtbl.seek(ptr::Arg64(0), 0u32, 0u64));
     }
 }
 
