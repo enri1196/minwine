@@ -1,0 +1,49 @@
+p__wmkdir(L"sub"): 0 0
+p__wmkdir(L"sub"): -1 EEXIST
+p__wmkdir(L"none\\sub"): -1 ENOENT
+p__wchdir(L"sub"): 0 0
+_wgetcwd: 1 \005csub, its own \005csub
+_wgetdcwd: 1 \005csub, _getdcwd 1 \005csub, its own \005csub
+_getdrive: 1, _chdrive 0 1, -1
+_wfullpath: 1 \005cx\005cz.txt, its own \005csub\005cq, of "" \005csub
+p__wchdir(L".."): 0 0
+p__wchdir(L"none"): -1 ENOENT
+p__wrmdir(L"sub"): 0 0
+p__wrmdir(L"sub"): -1 ENOENT
+C:\some\dir.x\name.tar.gz: [C:] [\some\dir.x\] [name.tar] [.gz] 0 0 some name.tar 0 .gz
+name: [] [] [name] [] 0 0 some name 0 
+\only\dir\: [] [\only\dir\] [] [] 0 0 some  0 
+d:relative/slash.c: [d:] [relative/] [slash] [.c] 0 0 some slash 0 .c
+.hidden: [] [] [] [.hidden] 0 0 some  0 .hidden
+: [] [] [] [] 0 0 some  0 
+\\server\share\f.x: [] [\\server\share\] [f] [.x] 0 0 some f 0 .x
+C:\dir\name.ext 0 C:\dir\name.ext C:\005cdir\005cname.ext 0 C:\005cdir\005cname.ext
+C:dir\name.ext 0 C:dir\name.ext C:dir\005cname.ext 0 C:dir\005cname.ext
+a/b\n 0 a/b\n a/b\005cn 0 a/b\005cn
+ 0   0 
+d:.x 0 d:.x d:.x 0 d:.x
+_searchenv: \005ctwo\005cfound.txt, wide \005ctwo\005cfound.txt
+the current directory: \005chere.txt, wide \005chere.txt
+_searchenv_s: 0 \005ctwo\005cfound.txt, wide 0 \005ctwo\005cfound.txt
+nothing: 2 ENOENT '', wide 2 ENOENT 0
+p__waccess(L"a", 0): 0 0
+p__waccess(L"a", 6): 0 0
+p__wchmod(L"a", _S_IREAD): 0 0
+p__waccess(L"a", 2): -1 EACCES
+p__waccess(L"a", 4): 0 0
+p__wchmod(L"a", _S_IREAD | _S_IWRITE): 0 0
+p__waccess(L"none", 0): -1 ENOENT
+p__wchmod(L"none", _S_IREAD): -1 ENOENT
+p__wrename(L"a", L"b"): 0 0
+p__wrename(L"a", L"c"): -1 ENOENT
+p__wrename(L"a", L"b"): -1 EEXIST
+p__wunlink(L"a"): 0 0
+p__wunlink(L"a"): -1 ENOENT
+p__wremove(L"b"): 0 0
+p__wremove(L"b"): -1 ENOENT
+p__wunlink(L"d"): -1 EACCES
+p__wrename(L"d", L"e"): 0 0
+p__wrmdir(L"e"): 0 0
+_mktemp: 1 7 ta and 5 digits, the next tb
+_wmktemp: 1 va
+_wtempnam: 1 new 1, not made 1
