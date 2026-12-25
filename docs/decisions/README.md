@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-1231 entries: 1218 active, 13 superseded.
+1232 entries: 1219 active, 13 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -1256,5 +1256,6 @@ is in `claude.md`, section "Decisions".
 | D1268 | M11: a certificate is never returned as its own issuer | active | M11 | — | — | [D1268-m11-a-certificate-is-never-returned-as-its-own-issuer.md](D1268-m11-a-certificate-is-never-returned-as-its-own-issuer.md) |
 | D1269 | M11: DLSS through the host driver's NGX DLLs, on NVIDIA cards only (amends D848, D849, D1080) | active | M11 | — | — | [D1269-m11-dlss-through-the-host-driver-s-ngx-dlls-on-nvidia-cards.md](D1269-m11-dlss-through-the-host-driver-s-ngx-dlls-on-nvidia-cards.md) |
 | D1330 | M11: pointer-sized values inside guest DLLs get types that say what they are (amends D1127) | active | M11 | — | — | [D1330-m11-pointer-sized-values-inside-guest-dlls-get-types-that-say-what-they-are-amends-d1127.md](D1330-m11-pointer-sized-values-inside-guest-dlls-get-types-that-say-what-they-are-amends-d1127.md) |
+| D1331 | M11: a lock in an object the program holds contains the fields it protects | active | M11 | — | — | [D1331-m11-a-lock-in-an-object-the-program-holds-contains-the-fields-it-protects.md](D1331-m11-a-lock-in-an-object-the-program-holds-contains-the-fields-it-protects.md) |
 
 <!-- index:end -->

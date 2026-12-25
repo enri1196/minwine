@@ -3,15 +3,17 @@
 //! through the gate (`NtYieldExecution`) while another thread holds it.
 //! It replaces the DLLs' hand-rolled busy words. Locks that are Windows
 //! objects in guest memory (critical sections, SRW locks) keep their ABI
-//! layout and are not this.
+//! layout and are not this: the lock of an object the program holds, with
+//! the fields it protects, is a [`GuestMutex`] (D1331).
 //!
-//! Hold it only for short work on minwine's memory: never across a call
+//! Hold a spin lock only for short work on minwine's memory: never across a call
 //! into the program, a wait, or a call that may take this lock again. The
 //! thread that holds it is not suspended or ended by another one before it
 //! lets go (D1106).
 
 use core::cell::UnsafeCell;
 use core::fmt;
+use core::marker::PhantomData;
 use core::mem::{offset_of, size_of};
 use core::ops::{Deref, DerefMut};
 use core::sync::atomic::{AtomicU32, Ordering};
@@ -19,7 +21,7 @@ use core::sync::atomic::{AtomicU32, Ordering};
 use nt_types::abi::{RtlCriticalSection, TebBlock};
 use nt_types::{RawCall, Sysno};
 
-use crate::ptr::{teb_read_u32, teb_write_u32};
+use crate::ptr::{GuestPtr, Pod, teb_read_u32, teb_write_u32};
 
 // ------------------------------------------------------------ stops (D1106)
 
@@ -205,6 +207,189 @@ impl Drop for BusyWord {
         crate::ptr::store_u32(self.addr, 0);
         no_stop_leave();
     }
+}
+
+// ------------------------------------------------------------ mutexes in guest objects (D1331)
+
+/// ntdll's critical section functions, as one DLL imports them:
+/// [`guest_mutex!`](crate::guest_mutex) names them. Each takes the section's
+/// address.
+pub trait SectionImports: 'static {
+    fn initialize(section: u64);
+    fn enter(section: u64);
+    fn leave(section: u64);
+    fn delete(section: u64);
+}
+
+/// Room for a critical section: 40 bytes in both widths (a 32-bit one uses
+/// the first 24), so an object's size does not depend on it.
+type SectionRoom = [u64; 5];
+const _: () = assert!(size_of::<RtlCriticalSection>() <= size_of::<SectionRoom>());
+
+/// The fields `T` of an object the program holds that change under a lock,
+/// with that lock, a critical section (D1331). It is a field of the object's
+/// struct. `T` is private here, so [`field!`](crate::field) cannot name it:
+/// the way to it is `lock`, whose [`GuestMutexGuard`]
+/// [`locked_field!`](crate::locked_field) takes.
+///
+/// The object's other fields need no lock, and their comments say why: set
+/// before the program has the object, or changed by one atomic operation.
+#[repr(C)]
+pub struct GuestMutex<T, I> {
+    section: SectionRoom,
+    value: T,
+    imports: PhantomData<I>,
+}
+
+impl<T, I: SectionImports> GuestPtr<GuestMutex<T, I>> {
+    fn section(self) -> u64 {
+        self.project(offset_of!(GuestMutex<T, I>, section), |m| m.section).addr()
+    }
+
+    /// Make the lock, once, before anything locks it. The fields keep the
+    /// bytes they have.
+    pub fn init(self) {
+        I::initialize(self.section());
+    }
+
+    /// Take the lock, waiting while another thread holds it. The thread that
+    /// holds it may take it again; the guards are then of the same fields.
+    pub fn lock(self) -> GuestMutexGuard<T, I> {
+        I::enter(self.section());
+        GuestMutexGuard { mutex: self, thread: PhantomData }
+    }
+
+    /// End the lock, once nothing can take it any more.
+    pub fn delete(self) {
+        I::delete(self.section());
+    }
+}
+
+/// A held [`GuestMutex`]. Dropping it lets go of the lock, on every path;
+/// `let _ = m.lock()` does so at once. It stays on its thread, which owns
+/// the section.
+#[must_use = "the lock is released when the guard drops"]
+pub struct GuestMutexGuard<T, I: SectionImports> {
+    mutex: GuestPtr<GuestMutex<T, I>>,
+    /// Not `Send`.
+    thread: PhantomData<*const ()>,
+}
+
+impl<T, I: SectionImports> GuestMutexGuard<T, I> {
+    /// The locked fields.
+    pub fn fields(&self) -> LockedPtr<'_, T> {
+        let value = self.mutex.project(offset_of!(GuestMutex<T, I>, value), |m| m.value);
+        LockedPtr { ptr: value, guard: PhantomData }
+    }
+
+    /// The field at `offset`: [`locked_field!`](crate::locked_field)'s.
+    pub fn project<F>(&self, offset: usize, field: fn(T) -> F) -> LockedPtr<'_, F> {
+        self.fields().project(offset, field)
+    }
+}
+
+/// A [`GuestPtr`] to locked fields, which borrows the guard: using it after
+/// the lock is released does not compile. It is no reference to `T`, which
+/// the program can write at any time (D688 rule 1), so it reads and writes
+/// copies as `GuestPtr` does.
+pub struct LockedPtr<'a, T> {
+    ptr: GuestPtr<T>,
+    guard: PhantomData<&'a ()>,
+}
+
+impl<T> Clone for LockedPtr<'_, T> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<T> Copy for LockedPtr<'_, T> {}
+
+impl<T> fmt::Debug for LockedPtr<'_, T> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "LockedPtr({:#x})", self.ptr.addr())
+    }
+}
+
+impl<'a, T> LockedPtr<'a, T> {
+    /// The field at `offset`: [`locked_field!`](crate::locked_field)'s.
+    pub fn project<F>(self, offset: usize, field: fn(T) -> F) -> LockedPtr<'a, F> {
+        LockedPtr { ptr: self.ptr.project(offset, field), guard: PhantomData }
+    }
+}
+
+impl<'a, T, const N: usize> LockedPtr<'a, [T; N]> {
+    /// Element `i`; one past the array panics.
+    pub fn element(self, i: usize) -> LockedPtr<'a, T> {
+        assert!(i < N, "guest mutex: element out of range");
+        LockedPtr { ptr: self.ptr.cast::<T>().add(i), guard: PhantomData }
+    }
+}
+
+impl<T: Pod> LockedPtr<'_, T> {
+    pub fn read(self) -> T {
+        self.ptr.read()
+    }
+
+    pub fn write(self, v: T) {
+        self.ptr.write(v);
+    }
+}
+
+/// [`field!`](crate::field) for the fields of a
+/// [`GuestMutex`](crate::sync::GuestMutex): `locked_field!(state, State.len)`,
+/// `state` the guard, or a [`LockedPtr`](crate::sync::LockedPtr) to a struct
+/// inside.
+#[macro_export]
+macro_rules! locked_field {
+    // One expression, no block: a guard made inside it lives to the end of
+    // the caller's statement.
+    ($p:expr, $s:ident . $f:ident) => {
+        $p.project(core::mem::offset_of!($s, $f), |s: $s| s.$f)
+    };
+}
+
+impl<T, I: SectionImports> fmt::Debug for GuestMutexGuard<T, I> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "GuestMutexGuard({:#x})", self.mutex.addr())
+    }
+}
+
+impl<T, I: SectionImports> Drop for GuestMutexGuard<T, I> {
+    fn drop(&mut self) {
+        I::leave(self.mutex.section());
+    }
+}
+
+/// This DLL's [`GuestMutex`](crate::sync::GuestMutex) and its guard, over the
+/// critical section functions its `imports.rs` declares:
+/// `guest_mutex!(RtlInitializeCriticalSection, RtlEnterCriticalSection,
+/// RtlLeaveCriticalSection, RtlDeleteCriticalSection);`
+#[macro_export]
+macro_rules! guest_mutex {
+    ($initialize:path, $enter:path, $leave:path, $delete:path) => {
+        /// This DLL's critical section imports (D1331).
+        #[derive(Clone, Copy, Debug)]
+        pub struct Sections;
+
+        impl $crate::sync::SectionImports for Sections {
+            fn initialize(section: u64) {
+                let _ = $initialize(section);
+            }
+            fn enter(section: u64) {
+                let _ = $enter(section);
+            }
+            fn leave(section: u64) {
+                let _ = $leave(section);
+            }
+            fn delete(section: u64) {
+                let _ = $delete(section);
+            }
+        }
+
+        pub type GuestMutex<T> = $crate::sync::GuestMutex<T, Sections>;
+        pub type GuestMutexGuard<T> = $crate::sync::GuestMutexGuard<T, Sections>;
+    };
 }
 
 /// Room for an `RTL_CRITICAL_SECTION` ([`RtlCriticalSection`]) in a DLL's

@@ -14,6 +14,8 @@
 //           counted, never played
 //   async   the same video through IMFSourceReaderCallback::OnReadSample
 //   mp4     the H.264 frames as RGB32
+//   threads one thread sets the current media type while another reads it:
+//           each type read is whole, and no reference is lost (D1331)
 //   counts  every reference on the byte stream and the callback is released
 //
 // Self-checking: "<check>: ok" or "<check>: FAIL (got, wanted)"; exits with
@@ -421,12 +423,62 @@ static void mp4(void) {
     check("mp4.stream_refs", s.refs, 1);
 }
 
+typedef struct {
+    IMFSourceReader *r;
+    LONG stop, failed;
+} Setter;
+
+static DWORD WINAPI set_types(void *p) {
+    Setter *s = p;
+    for (int i = 0; !InterlockedCompareExchange(&s->stop, 0, 0); i++)
+        if (choose(s->r, MF_SOURCE_READER_FIRST_VIDEO_STREAM, &MFMediaType_Video,
+                   i % 2 ? &MFVideoFormat_NV12 : &MFVideoFormat_RGB32) != S_OK)
+            InterlockedIncrement(&s->failed);
+    return 0;
+}
+
+static void threads(void) {
+    Stream s;
+    stream_init(&s, wmv_, sizeof wmv_);
+    IMFSourceReader *r = NULL;
+    HR("threads.create", MFCreateSourceReaderFromByteStream(&s.iface, NULL, &r), S_OK);
+    if (!r)
+        return;
+    HR("threads.type", choose(r, MF_SOURCE_READER_FIRST_VIDEO_STREAM, &MFMediaType_Video, &MFVideoFormat_NV12), S_OK);
+    Setter set = {r, 0, 0};
+    HANDLE t = CreateThread(NULL, 0, set_types, &set, 0, NULL);
+    check("threads.started", t != NULL, 1);
+    int bad = 0;
+    DWORD start = GetTickCount();
+    for (int i = 0; i < 20000 || GetTickCount() - start < 1000; i++) {
+        IMFMediaType *m = NULL;
+        GUID g;
+        UINT64 size = 0;
+        if (IMFSourceReader_GetCurrentMediaType(r, MF_SOURCE_READER_FIRST_VIDEO_STREAM, &m) != S_OK) {
+            bad++;
+            continue;
+        }
+        bad += IMFMediaType_GetGUID(m, &MF_MT_SUBTYPE, &g) != S_OK ||
+               !(IsEqualGUID(&g, &MFVideoFormat_NV12) || IsEqualGUID(&g, &MFVideoFormat_RGB32)) ||
+               IMFMediaType_GetUINT64(m, &MF_MT_FRAME_SIZE, &size) != S_OK || size != ((UINT64)64 << 32 | 48);
+        IMFMediaType_Release(m);
+    }
+    InterlockedExchange(&set.stop, 1);
+    WaitForSingleObject(t, INFINITE);
+    CloseHandle(t);
+    check("threads.types_read_whole", bad, 0);
+    check("threads.types_set", set.failed, 0);
+    check("threads.reader_release", IMFSourceReader_Release(r), 0);
+    check("threads.stream_refs", s.refs, 1);
+}
+
 int main(void) {
     setvbuf(stdout, NULL, _IONBF, 0);
     HR("startup", MFStartup(MF_VERSION, 0), S_OK);
     wmv();
     async();
     mp4();
+    threads();
     MFShutdown();
     printf("%s\n", failures ? "m11 mf reader: fail" : "m11 mf reader: pass");
     return failures > 255 ? 255 : failures;

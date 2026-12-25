@@ -27,6 +27,12 @@ guest_common::imports! { "minwine_mfplat", raw_mfplat;
 }
 
 guest_common::process_heap!(RtlAllocateHeap, RtlFreeHeap);
+guest_common::guest_mutex!(
+    RtlInitializeCriticalSection,
+    RtlEnterCriticalSection,
+    RtlLeaveCriticalSection,
+    RtlDeleteCriticalSection
+);
 
 // SAFETY: `Stream` is `#[repr(C)]` with only `u32`, `u64` and `i64`
 // fields: every bit pattern of each is valid.
