@@ -492,3 +492,69 @@ BackupEventLogW
 BackupEventLogA
 ClearEventLogW
 ClearEventLogA
+; Event tracing: a provider's functions are ntdll's (D1277, D1308).
+EventActivityIdControl = ntdll.EtwEventActivityIdControl
+EventWriteEx = ntdll.EtwEventWriteEx
+EventWriteString = ntdll.EtwEventWriteString
+GetTraceEnableFlags = ntdll.EtwGetTraceEnableFlags
+GetTraceEnableLevel = ntdll.EtwGetTraceEnableLevel
+GetTraceLoggerHandle = ntdll.EtwGetTraceLoggerHandle
+RegisterTraceGuidsW = ntdll.EtwRegisterTraceGuidsW
+UnregisterTraceGuids = ntdll.EtwUnregisterTraceGuids
+TraceMessageVa = ntdll.EtwTraceMessageVa
+CloseTrace
+ControlTraceA
+ControlTraceW
+CreateTraceInstanceId
+EnableTrace
+EnableTraceEx
+EnableTraceEx2
+EnumerateTraceGuids
+EnumerateTraceGuidsEx
+EventAccessControl
+EventAccessQuery
+EventAccessRemove
+FlushTraceA
+FlushTraceW
+OpenTraceA
+OpenTraceW
+ProcessTrace
+QueryAllTracesA
+QueryAllTracesW
+QueryTraceA
+QueryTraceW
+RegisterTraceGuidsA
+RemoveTraceCallback
+SetTraceCallback
+StartTraceA
+StartTraceW
+StopTraceA
+StopTraceW
+TraceEvent
+TraceEventInstance
+UpdateTraceA
+UpdateTraceW
+; Logons, shutdowns, encrypted files (D1308).
+AbortSystemShutdownA
+AbortSystemShutdownW
+CreateProcessAsUserA
+CreateProcessAsUserW
+CreateProcessWithLogonW
+CreateProcessWithTokenW
+DecryptFileA
+DecryptFileW
+EncryptFileA
+EncryptFileW
+FileEncryptionStatusA
+FileEncryptionStatusW
+GetCurrentHwProfileA
+GetCurrentHwProfileW
+InitiateShutdownA
+InitiateShutdownW
+LogonUserA
+LogonUserExA
+LogonUserExExW
+LogonUserExW
+LogonUserW
+PrivilegedServiceAuditAlarmA
+PrivilegedServiceAuditAlarmW

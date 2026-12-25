@@ -161,6 +161,64 @@ in minwine's log; an event written with a log's own handle has the log for
 its source; reading without a direction goes forwards; no privilege is
 checked.
 
+## Event tracing
+
+No trace session exists (D771, D1277). A provider's functions are ntdll's,
+which advapi32 forwards to. The others:
+
+- `StartTrace` checks its arguments and is refused with
+  `ERROR_NO_SYSTEM_RESOURCES`, what Learn has for a system with no room for
+  another session.
+- `ControlTrace` and its older forms say `ERROR_WMI_INSTANCE_NOT_FOUND`: the
+  session is not running. `QueryAllTraces` succeeds with none.
+- `OpenTrace` gives a handle for a session's name, and `ProcessTrace` says
+  that the session is not running, where Learn has that error.
+- `TraceEvent` and `TraceEventInstance` check the event and say
+  `ERROR_INVALID_HANDLE`.
+
+| limit | what is missing |
+|---|---|
+| `tracing-sessions` | sessions, so nothing enables a provider (`EnableTrace*`) |
+| `tracing-files` | reading `.etl` files, whose format Learn does not document: `ERROR_BAD_PATHNAME` |
+| `tracing-providers` | the computer's providers (`EnumerateTraceGuids*`): `ERROR_NOT_SUPPORTED`, which Learn does not list |
+| `tracing-rights` | rights to a provider or session (`EventAccess*`): nothing would obey them, so none are kept, `ERROR_ACCESS_DENIED` |
+
+Inferred: `EnableTrace*` says `ERROR_INVALID_PARAMETER` for every session id,
+as Learn has it for 0; an unknown control code is `ERROR_INVALID_PARAMETER`;
+`OpenTrace` does not ask whether the session runs.
+
+## Logons, shutdowns, encrypted files
+
+Nothing here acts on the host: no password is checked, nothing shuts down or
+locks the computer, and no file is encrypted.
+
+- `LogonUser*` and `CreateProcessWithLogonW` do not read the password. The
+  prefix's user has none, and Windows' default policy refuses such an account
+  every logon but the console's: `ERROR_ACCOUNT_RESTRICTION`. Any other
+  account is `ERROR_LOGON_FAILURE`. `LOGON32_LOGON_NEW_CREDENTIALS`, which
+  checks nothing on Windows, is refused too: nothing would use the
+  credentials.
+- `CreateProcessAsUser` and `CreateProcessWithTokenW` start a process when the
+  token is a primary one of the prefix's user at the same integrity level, or
+  (the first) NULL, else `ERROR_PRIVILEGE_NOT_HELD`. `limit process-token`:
+  the new process has the usual token, so groups and privileges that were
+  taken from the one given are there again. A handle with `TOKEN_QUERY` is
+  enough: a program gets no other rights to a token yet (D543), so today it
+  can only give its own.
+- `InitiateShutdown` is `ERROR_ACCESS_DENIED`, as `InitiateSystemShutdown`
+  (D1230), and `AbortSystemShutdown` finds no shutdown in progress.
+- The volume's file system has no encryption, as `GetVolumeInformation` says:
+  `FileEncryptionStatus` answers `FILE_SYSTEM_NOT_SUPPORT`, `EncryptFile` is
+  `ERROR_VOLUME_NOT_SUPPORT_EFS`, and `DecryptFile` succeeds, as Learn has it
+  for a file that is not encrypted.
+- `GetCurrentHwProfile` gives one undocked profile, whose GUID is made at
+  random once in a prefix and kept under `Control\IDConfigDB`, where Windows
+  keeps it.
+
+Inferred: the errors of `LogonUser*` and `AbortSystemShutdown`;
+`ERROR_INVALID_LOGON_TYPE` for an unknown type; a read-only file is found
+before the file system is; the profile's name, "Undocked Profile".
+
 ## Left out
 
 `EventWriteStartScenario`, `EventWriteEndScenario`, `CreateServiceEx`,

@@ -1,6 +1,6 @@
-//! advapi32's structures of the CryptoAPI, services and credentials that a
-//! program gives (M11, D1308, D1309): `wincrypt.h`, `winsvc.h`,
-//! `wincred.h`.
+//! advapi32's structures of the CryptoAPI, services, credentials and event
+//! tracing that a program gives (M11, D1308, D1309): `wincrypt.h`,
+//! `winsvc.h`, `wincred.h`, `evntrace.h`.
 
 crate::abi_struct! {
     #[layout(size = 40, x86 = 0x14, no_padding, plain)]
@@ -122,5 +122,47 @@ crate::abi_struct! {
         pub flags: u32 = 56 | 0x1C,
         pub type_count: u32 = 60 | 0x20,
         pub types: crate::Ptr = 64 | 0x24,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 120, x86 = 0x78, no_padding, plain)]
+    /// `EVENT_TRACE_PROPERTIES`, its `WNODE_HEADER` first (`evntrace.h`).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct EventTraceProperties {
+        /// `Wnode.BufferSize`: of the structure and the names after it.
+        pub size: u32 = 0 | 0x0,
+        pub provider: u32 = 4 | 0x4,
+        pub historical_context: u64 = 8 | 0x8,
+        pub time_stamp: u64 = 16 | 0x10,
+        pub guid: [u8; 16] = 24 | 0x18,
+        pub client_context: u32 = 40 | 0x28,
+        pub flags: u32 = 44 | 0x2C,
+        /// `BufferSize`, `MinimumBuffers`, `MaximumBuffers` and
+        /// `MaximumFileSize`.
+        pub buffers: [u32; 4] = 48 | 0x30,
+        pub log_file_mode: u32 = 64 | 0x40,
+        /// `FlushTimer` to `RealTimeBuffersLost`.
+        pub statistics: [u32; 9] = 68 | 0x44,
+        pub logger_thread: crate::Ptr = 104 | 0x68,
+        pub log_file_name: u32 = 112 | 0x6C,
+        pub logger_name: u32 = 116 | 0x70,
+        pub _pad: [u8; crate::pick(0, 4)] = 120 | 0x74,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 32, x86 = 0x18, no_padding, plain)]
+    /// The start of `EVENT_TRACE_LOGFILEW` / `A`, up to its first event.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct EventTraceLogfileStart {
+        pub log_file_name: crate::Ptr = 0 | 0x0,
+        pub logger_name: crate::Ptr = 8 | 0x4,
+        pub current_time: u64 = 16 | 0x8,
+        pub buffers_read: u32 = 24 | 0x10,
+        /// `ProcessTraceMode`.
+        pub mode: u32 = 28 | 0x14,
     }
 }

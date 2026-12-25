@@ -388,7 +388,7 @@ macro_rules! pod {
 pod!(u8, u16, u32, u64, u128, i8, i16, i32, i64, i128, f32, f64);
 // Calendar dates and NLS versions (D1279).
 pod!(nt_types::abi::CalDateTime, nt_types::abi::NlsVersionInfoEx);
-// The CryptoAPI, services and credentials (D1308, D1309).
+// The CryptoAPI, services, credentials and event tracing (D1308, D1309).
 pod!(
     nt_types::abi::HmacInfo,
     nt_types::abi::ServiceFailureActions,
@@ -397,6 +397,8 @@ pod!(
     nt_types::abi::Credential,
     nt_types::abi::CredentialAttribute,
     nt_types::abi::CredentialTargetInformation,
+    nt_types::abi::EventTraceProperties,
+    nt_types::abi::EventTraceLogfileStart,
 );
 // gdi32's ANSI and character placement functions (D1200).
 pod!(

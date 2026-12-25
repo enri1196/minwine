@@ -21,6 +21,7 @@ guest_common::imports! { "minwine_ntdll", raw_ntdll;
     fn NtSetSecurityObject(handle: SPtr, info: u32, sd: Ptr) -> u32;
     fn NtFsControlFile(file: SPtr, event: SPtr, apc: Ptr, ctx: Ptr, iosb: Ptr, code: u32, input: Ptr, input_len: u32, output: Ptr, output_len: u32) -> u32;
     fn NtRenameKey(key: SPtr, name: Ptr) -> u32;
+    fn EtwRegisterTraceGuidsW(request: Ptr, context: Ptr, control: Ptr, count: u32, guids: Ptr, image: Ptr, resource: Ptr, out: Ptr) -> u32;
 }
 
 guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
@@ -60,6 +61,8 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
     fn RegSetKeySecurity(key: SPtr, info: u32, sd: Ptr) -> u32;
     fn CreateFileW(name: Ptr, access: u32, share: u32, sa: Ptr, disposition: u32, flags: u32, template: SPtr) -> u64;
     fn GetFileAttributesW(name: Ptr) -> u32;
+    fn CreateProcessW(app: Ptr, command: Ptr, process: Ptr, thread: Ptr, inherit: u32, flags: u32, env: Ptr, dir: Ptr, startup: Ptr, info: Ptr) -> u32;
+    fn CreateProcessA(app: Ptr, command: Ptr, process: Ptr, thread: Ptr, inherit: u32, flags: u32, env: Ptr, dir: Ptr, startup: Ptr, info: Ptr) -> u32;
     fn GetFullPathNameW(name: Ptr, size: u32, out: Ptr, file_part: Ptr) -> u32;
     fn GetLastError() -> u32;
     fn GetSystemTimeAsFileTime(out: Ptr) -> ();

@@ -379,8 +379,8 @@ pub use rtl::{
     function_table_type,
 };
 pub use service::{
-    Credential, CredentialAttribute, CredentialTargetInformation, HmacInfo, ServiceControlStatusReasonParams,
-    ServiceFailureActions, ServiceNotify,
+    Credential, CredentialAttribute, CredentialTargetInformation, EventTraceLogfileStart, EventTraceProperties,
+    HmacInfo, ServiceControlStatusReasonParams, ServiceFailureActions, ServiceNotify,
 };
 // Not yet ported to i686 (D1127): visible inside nt-types only.
 #[cfg(target_pointer_width = "32")]

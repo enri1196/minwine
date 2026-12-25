@@ -45,6 +45,7 @@ mod eventlog;
 mod imports;
 mod inheritance;
 mod keyset;
+mod logon;
 mod lsa;
 mod objsec;
 mod privname;
