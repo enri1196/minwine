@@ -26,12 +26,13 @@ pub const EINVAL: i32 = 22;
 pub const EMFILE: i32 = 24;
 pub const ENOSPC: i32 = 28;
 pub const ERANGE: i32 = 34;
+pub const EDEADLOCK: i32 = 36;
 pub const EILSEQ: i32 = 42;
 
 nt_types::abi_struct! {
     // Today's offsets (the `field` constants this struct replaces).
-    #[layout(size = 912, x86 = 824, no_padding)]
-    /// The per-thread block, minwine's own layout: a zeroed process-heap block (912 bytes on x64) a heap walk or
+    #[layout(size = 960, x86 = 872, no_padding)]
+    /// The per-thread block, minwine's own layout: a zeroed process-heap block (960 bytes on x64) a heap walk or
     /// `HeapSize` shows (D688 rule 3). The program holds interior pointers into
     /// it (`_errno`, `__doserrno`, `localeconv`, the `tm` conversions,
     /// `setlocale`'s query) and writes through them, so it is reached only
@@ -63,6 +64,9 @@ nt_types::abi_struct! {
         /// `_strerror`'s and `_wcserror`'s texts (D1322).
         pub strerror_buf: [u8; 136] = 504 | 416,
         pub wcserror_buf: [u16; 136] = 640 | 552,
+        /// `_wtmpnam`'s and `tmpnam`'s names (D1328): `L_tmpnam`, 14, fits.
+        pub wtmpnam_buf: [u16; 16] = 912 | 824,
+        pub tmpnam_buf: [u8; 16] = 944 | 856,
     }
 }
 

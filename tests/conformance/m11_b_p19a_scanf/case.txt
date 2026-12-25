@@ -1,0 +1,6 @@
+# M11, D1328: msvcrt's scanf family from strings, streams and stdin
+# (tests/guest-progs/m11_b_p19a_scanf.c).
+exe = m11_b_p19a_scanf.exe
+since = M11
+timeout-seconds = 60
+profiles = no-display

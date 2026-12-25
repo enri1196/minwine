@@ -1,0 +1,6 @@
+# M11, D1328: msvcrt's printf family into strings and to streams
+# (tests/guest-progs/m11_b_p19a_printf.c).
+exe = m11_b_p19a_printf.exe
+since = M11
+timeout-seconds = 60
+profiles = no-display

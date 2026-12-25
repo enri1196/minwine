@@ -32,6 +32,25 @@
 #![no_std]
 #![allow(non_snake_case)]
 
+pub mod console;
+/// A static NUL-terminated UTF-16 string of ASCII `text`.
+#[macro_export]
+macro_rules! wide {
+    ($text:literal) => {{
+        const N: usize = $text.len() + 1;
+        static W: [u16; N] = {
+            let mut w = [0; N];
+            let mut i = 0;
+            while i + 1 < N {
+                w[i] = $text[i] as u16;
+                i += 1;
+            }
+            w
+        };
+        &W
+    }};
+}
+
 pub mod convert;
 pub mod errno;
 pub mod exception;
@@ -45,10 +64,14 @@ pub mod locale;
 pub mod lock;
 pub mod lowio;
 pub mod math;
+pub mod names;
+pub mod popen;
 pub mod printf;
 mod ptr;
+pub mod scanf;
 pub mod startup;
 pub mod stdio;
+pub mod streams;
 pub mod string;
 pub mod text;
 pub mod utility;

@@ -1,0 +1,83 @@
+"%d items at %5.1f%%, %-6s|%6s|": 34 12 items at  99.5%, left  | right|\00
+"[%+08d] [% d] [%#010x] [%-#8o] [%.4u]": 47 [+0000077] [ 77] [0x0000face] [0777    ] [0009]\00
+"%c%c%c %hc %lc": 7 xyz q w\00
+"%s and %ls, %S, %.3s, %*.*s": 35 bytes and units, more, cut,      st\00
+"%I64d %I64u %I32d %hd %ld": 44 -9000000000 18000000000000000000 -32 4464 -8\00
+"%.10e|%G|%g|%f": 49 3.0000000000e-007|6.02E+023|100000|1234567.891000\00
+"nothing to convert": 18 nothing to convert\00
+"": 0 \00
+L"%d items at %5.1f%%, %-6s|%6s|": 34 12 items at  99.5%, left  | right|\0000
+L"[%+08d] [% d] [%#010x] [%-#8o] [%.4u]": 47 [+0000077] [ 77] [0x0000face] [0777    ] [0009]\0000
+L"%c%c %hc %lc %C": 8 x\03b1 q w e\0000
+L"%s and %hs, %S, %.3s, %*.*s": 35 units and bytes, more, cut,      st\0000
+L"%I64d %I64u %I32d %hd %ld": 44 -9000000000 18000000000000000000 -32 4464 -8\0000
+L"%.10e|%G|%g|%f": 49 3.0000000000e-007|6.02E+023|100000|1234567.891000\0000
+L"nothing to convert": 18 nothing to convert\0000
+narrow, mode w: 14 functions, 214 bytes
+_fprintf_l: 14 a0 narrow 0.5\0d\0a
+_vfprintf_l: 14 a1 narrow 0.5\0d\0a
+_fprintf_p: 14 a2 narrow 0.5\0d\0a
+_vfprintf_p: 14 a3 narrow 0.5\0d\0a
+_fprintf_p_l: 14 a4 narrow 0.5\0d\0a
+_vfprintf_p_l: 14 a5 narrow 0.5\0d\0a
+fprintf_s: 14 a6 narrow 0.5\0d\0a
+vfprintf_s: 14 a7 narrow 0.5\0d\0a
+_fprintf_s_l: 14 a8 narrow 0.5\0d\0a
+_vfprintf_s_l: 14 a9 narrow 0.5\0d\0a
+printf_s: 15 a10 narrow 0.5\0d\0a
+vprintf_s: 15 a11 narrow 0.5\0d\0a
+printf: 15 a12 narrow 0.5\0d\0a
+vprintf: 15 a13 narrow 0.5\0d\0a
+narrow, mode wb: 14 functions, 200 bytes
+_fprintf_l: 14 a0 narrow 0.5\0a
+_vfprintf_l: 14 a1 narrow 0.5\0a
+_fprintf_p: 14 a2 narrow 0.5\0a
+_vfprintf_p: 14 a3 narrow 0.5\0a
+_fprintf_p_l: 14 a4 narrow 0.5\0a
+_vfprintf_p_l: 14 a5 narrow 0.5\0a
+fprintf_s: 14 a6 narrow 0.5\0a
+vfprintf_s: 14 a7 narrow 0.5\0a
+_fprintf_s_l: 14 a8 narrow 0.5\0a
+_vfprintf_s_l: 14 a9 narrow 0.5\0a
+printf_s: 15 a10 narrow 0.5\0a
+vprintf_s: 15 a11 narrow 0.5\0a
+printf: 15 a12 narrow 0.5\0a
+vprintf: 15 a13 narrow 0.5\0a
+wide, mode w: 18 functions, 242 bytes
+_fwprintf_l: 12 a0 wide 0.5\0d\0a
+_vfwprintf_l: 12 a1 wide 0.5\0d\0a
+_fwprintf_p: 12 a2 wide 0.5\0d\0a
+_vfwprintf_p: 12 a3 wide 0.5\0d\0a
+_fwprintf_p_l: 12 a4 wide 0.5\0d\0a
+_vfwprintf_p_l: 12 a5 wide 0.5\0d\0a
+fwprintf_s: 12 a6 wide 0.5\0d\0a
+vfwprintf_s: 12 a7 wide 0.5\0d\0a
+_fwprintf_s_l: 12 a8 wide 0.5\0d\0a
+_vfwprintf_s_l: 12 a9 wide 0.5\0d\0a
+fwprintf: 13 a10 wide 0.5\0d\0a
+vfwprintf: 13 a11 wide 0.5\0d\0a
+_wprintf_l: 13 a12 wide 0.5\0d\0a
+_vwprintf_l: 13 a13 wide 0.5\0d\0a
+wprintf_s: 13 a14 wide 0.5\0d\0a
+vwprintf_s: 13 a15 wide 0.5\0d\0a
+wprintf: 13 a16 wide 0.5\0d\0a
+vwprintf: 13 a17 wide 0.5\0d\0a
+wide, mode wb: 18 functions, 448 bytes
+_fwprintf_l: 12 a\000\00 \00w\00i\00d\00e\00 \000\00.\005\00\0a\00
+_vfwprintf_l: 12 a\001\00 \00w\00i\00d\00e\00 \000\00.\005\00\0a\00
+_fwprintf_p: 12 a\002\00 \00w\00i\00d\00e\00 \000\00.\005\00\0a\00
+_vfwprintf_p: 12 a\003\00 \00w\00i\00d\00e\00 \000\00.\005\00\0a\00
+_fwprintf_p_l: 12 a\004\00 \00w\00i\00d\00e\00 \000\00.\005\00\0a\00
+_vfwprintf_p_l: 12 a\005\00 \00w\00i\00d\00e\00 \000\00.\005\00\0a\00
+fwprintf_s: 12 a\006\00 \00w\00i\00d\00e\00 \000\00.\005\00\0a\00
+vfwprintf_s: 12 a\007\00 \00w\00i\00d\00e\00 \000\00.\005\00\0a\00
+_fwprintf_s_l: 12 a\008\00 \00w\00i\00d\00e\00 \000\00.\005\00\0a\00
+_vfwprintf_s_l: 12 a\009\00 \00w\00i\00d\00e\00 \000\00.\005\00\0a\00
+fwprintf: 13 a\001\000\00 \00w\00i\00d\00e\00 \000\00.\005\00\0a\00
+vfwprintf: 13 a\001\001\00 \00w\00i\00d\00e\00 \000\00.\005\00\0a\00
+_wprintf_l: 13 a\001\002\00 \00w\00i\00d\00e\00 \000\00.\005\00\0a\00
+_vwprintf_l: 13 a\001\003\00 \00w\00i\00d\00e\00 \000\00.\005\00\0a\00
+wprintf_s: 13 a\001\004\00 \00w\00i\00d\00e\00 \000\00.\005\00\0a\00
+vwprintf_s: 13 a\001\005\00 \00w\00i\00d\00e\00 \000\00.\005\00\0a\00
+wprintf: 13 a\001\006\00 \00w\00i\00d\00e\00 \000\00.\005\00\0a\00
+vwprintf: 13 a\001\007\00 \00w\00i\00d\00e\00 \000\00.\005\00\0a\00

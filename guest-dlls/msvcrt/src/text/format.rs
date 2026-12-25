@@ -6,7 +6,7 @@
 //! functions here with a `va_list`. `%s` and `%c` take wide arguments, as in
 //! ucrtbase's wide functions by default.
 
-use crt::printf::{Config, STANDARD_SNPRINTF_BEHAVIOR};
+use crt::printf::{Config, STANDARD_SNPRINTF_BEHAVIOR, Unit};
 use crt::scanf;
 use crt_text::printf::{common_vsprintf_s, common_vsprintf_with};
 use crt_text::scanf::common_vsscanf;
@@ -39,18 +39,19 @@ pub extern "C" fn swprintf_s_l_va(buf: Ptr, size: Ptr, format: Ptr, locale: Ptr,
 /// `count - 1`, terminated, and the result negative (C99 7.24.2.3; what is
 /// left in the buffer is inferred).
 pub extern "C" fn swprintf_c_va(buf: Ptr, count: Ptr, format: Ptr, va: Ptr) -> i32 {
-    conforming(Vc, wide(buf), wide(count), wide(format), wide(va))
+    conforming::<u16>(Vc, wide(buf), wide(count), wide(format), wide(va))
 }
 
 /// `int _swprintf_c_l(buffer, count, format, _locale_t locale, ...)`
 pub extern "C" fn swprintf_c_l_va(buf: Ptr, count: Ptr, format: Ptr, locale: Ptr, va: Ptr) -> i32 {
-    conforming(Msvcrt(wide(locale)), wide(buf), wide(count), wide(format), wide(va))
+    conforming::<u16>(Msvcrt(wide(locale)), wide(buf), wide(count), wide(format), wide(va))
 }
 
-fn conforming(st: Msvcrt, buf: u64, count: u64, format: u64, va: u64) -> i32 {
+/// `count` 0 stores nothing.
+pub fn conforming<C: Unit>(st: Msvcrt, buf: u64, count: u64, format: u64, va: u64) -> i32 {
     let mut cfg = config();
     cfg.options |= STANDARD_SNPRINTF_BEHAVIOR;
-    let n = common_vsprintf_with::<u16>(st, &cfg, buf, count, format, va);
+    let n = common_vsprintf_with::<C>(st, &cfg, buf, count, format, va);
     if n >= 0 && n as u64 >= count { -1 } else { n }
 }
 

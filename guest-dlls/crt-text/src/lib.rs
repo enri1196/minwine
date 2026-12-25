@@ -75,6 +75,9 @@ pub trait Crt: Copy {
     /// `strftime`'s conversions as they were before Visual Studio 2015
     /// ([`crt::calendar::Context::legacy`], D1323).
     const LEGACY_DATES: bool = false;
+    /// `tmpnam`'s names as they were before Visual Studio 2015: in the root of
+    /// the current drive, the first without a number (D1328).
+    const LEGACY_NAMES: bool = false;
 
     /// The class bits of the UTF-16 unit `c`.
     fn wide_class(c: u32) -> u32 {

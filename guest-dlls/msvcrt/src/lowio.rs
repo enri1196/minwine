@@ -17,24 +17,28 @@ use core::sync::atomic::{AtomicI32, AtomicU32, AtomicUsize, Ordering};
 use nt_types::{Ptr, SPtr};
 
 use crt::abi::Stat64;
-use crt::fileinfo::{self, stat};
+use crt::fileinfo::{self, oflag, share, stat};
 use guest_common::field;
 use guest_common::ptr::{self, GuestPtr};
 use guest_common::sync::CriticalSectionStorage;
-use nt_types::abi::ByHandleFileInformation;
+use nt_types::abi::{ByHandleFileInformation, SecurityAttributes};
 
-use crate::errno::{self, EBADF, EINVAL, EMFILE, ENOSPC};
+use crate::errno::{self, EACCES, EBADF, EDEADLOCK, EINVAL, EMFILE, ENOSPC};
 use crate::heap;
 use crate::imports::{
-    CloseHandle, CreateFileW, DuplicateHandle, FlushFileBuffers, GetCurrentProcess, GetFileInformationByHandle,
-    GetFileType, GetLastError, GetStdHandle, ReadFile, RtlDeleteCriticalSection, RtlEnterCriticalSection,
-    RtlInitializeCriticalSection, RtlLeaveCriticalSection, SetFilePointerEx, WriteFile,
+    CloseHandle, CreateFileW, CreatePipe, DuplicateHandle, FlushFileBuffers, GetCurrentProcess,
+    GetFileInformationByHandle, GetFileType, GetLastError, GetStdHandle, LockFile, ReadFile, RtlDeleteCriticalSection,
+    RtlEnterCriticalSection, RtlInitializeCriticalSection, RtlLeaveCriticalSection, SetEndOfFile, SetFilePointerEx,
+    Sleep, UnlockFile, WriteFile,
 };
+use crate::stdio::Text;
 
 // Descriptor flags (the `_osfile` bits).
 pub const FOPEN: u32 = 0x01;
 pub const FEOFLAG: u32 = 0x02;
 pub const FPIPE: u32 = 0x08;
+/// A child does not get it (`_O_NOINHERIT`).
+pub const FNOINHERIT: u32 = 0x10;
 pub const FAPPEND: u32 = 0x20;
 pub const FDEV: u32 = 0x40;
 pub const FTEXT: u32 = 0x80;
@@ -47,6 +51,7 @@ pub const O_APPEND: i32 = 0x0008;
 pub const O_RANDOM: i32 = 0x0010;
 pub const O_SEQUENTIAL: i32 = 0x0020;
 pub const O_TEMPORARY: i32 = 0x0040;
+pub const O_NOINHERIT: i32 = 0x0080;
 pub const O_CREAT: i32 = 0x0100;
 pub const O_TRUNC: i32 = 0x0200;
 pub const O_EXCL: i32 = 0x0400;
@@ -100,6 +105,8 @@ const LF: u8 = b'\n';
 /// The entries of a block, and the blocks of the table.
 const BLOCK: u32 = 32;
 const BLOCKS: usize = 64;
+/// The most descriptors there can be.
+pub const MAX_DESCRIPTORS: usize = BLOCK as usize * BLOCKS;
 
 /// `ioinfo *__pioinfo[64]`: the blocks of the descriptor table, NULL for
 /// one not there yet.
@@ -276,6 +283,9 @@ fn new_flags(h: u64, oflag: i32) -> u32 {
     let mut f = type_flags(h);
     if oflag & O_APPEND != 0 {
         f |= FAPPEND;
+    }
+    if oflag & O_NOINHERIT != 0 {
+        f |= FNOINHERIT;
     }
     if oflag & O_BINARY == 0 && (oflag & O_TEXT != 0 || _fmode.load(R) & O_BINARY == 0) {
         f |= FTEXT;
@@ -633,7 +643,7 @@ fn duplicate(h: u64) -> Option<u64> {
 pub extern "C" fn _dup(fd: i32) -> i32 {
     let Some((h, f)) = check(fd) else { return -1 };
     let Some(new) = duplicate(h) else { return -1 };
-    let r = allocate(new, f & !(FOPEN | FEOFLAG));
+    let r = allocate(new, f & !(FOPEN | FEOFLAG | FNOINHERIT));
     if r < 0 {
         CloseHandle(new);
     }
@@ -660,7 +670,7 @@ pub extern "C" fn _dup2(fd1: i32, fd2: i32) -> i32 {
     lock();
     let ok = grow(fd2 as u32 + 1);
     if ok {
-        fill(fd2, new, f & !(FOPEN | FEOFLAG));
+        fill(fd2, new, f & !(FOPEN | FEOFLAG | FNOINHERIT));
     }
     unlock();
     if !ok {
@@ -671,58 +681,30 @@ pub extern "C" fn _dup2(fd1: i32, fd2: i32) -> i32 {
     0
 }
 
-const GENERIC_READ: u32 = 0x8000_0000;
-const GENERIC_WRITE: u32 = 0x4000_0000;
-const DELETE: u32 = 0x0001_0000;
-const SHARE_READ_WRITE: u32 = 0x3;
-const CREATE_NEW: u32 = 1;
-const CREATE_ALWAYS: u32 = 2;
-const OPEN_EXISTING: u32 = 3;
-const OPEN_ALWAYS: u32 = 4;
-const TRUNCATE_EXISTING: u32 = 5;
 const FILE_ATTRIBUTE_READONLY: u32 = 0x1;
-const FILE_ATTRIBUTE_NORMAL: u32 = 0x80;
-const FILE_ATTRIBUTE_TEMPORARY: u32 = 0x100;
-const FILE_FLAG_DELETE_ON_CLOSE: u32 = 0x0400_0000;
-const FILE_FLAG_SEQUENTIAL_SCAN: u32 = 0x0800_0000;
-const FILE_FLAG_RANDOM_ACCESS: u32 = 0x1000_0000;
 
-/// Open the wide path `path` with `_open` flags `oflag` and permission
-/// `pmode` (used with `_O_CREAT`). Returns the descriptor or -1.
+/// [`open_shared`], shared for reading and writing.
 pub fn open_wide(path: u64, oflag: i32, pmode: i32) -> i32 {
-    let mut access = match oflag & 3 {
-        O_RDONLY => GENERIC_READ,
-        O_WRONLY => GENERIC_WRITE,
-        O_RDWR => GENERIC_READ | GENERIC_WRITE,
-        _ => {
-            errno::set(EINVAL);
-            return -1;
-        }
+    open_shared(path, oflag, share::DENYNO, pmode)
+}
+
+/// Open the wide path `path` with `_open` flags `oflag`, share flag `shflag`
+/// (`_SH_*`) and permission `pmode` (used with `_O_CREAT`). Returns the
+/// descriptor or -1. The handle is inheritable without `_O_NOINHERIT`
+/// (Learn, "_open"). There are no Unicode text modes: `EINVAL` (D1328).
+pub fn open_shared(path: u64, oflag: i32, shflag: i32, pmode: i32) -> i32 {
+    let args = fileinfo::create_args(oflag, shflag, pmode & !UMASK.load(R))
+        .filter(|_| oflag & (oflag::WTEXT | oflag::U16TEXT | oflag::U8TEXT) == 0);
+    let Some(args) = args else {
+        errno::set(EINVAL);
+        return -1;
     };
-    let disposition = match oflag & (O_CREAT | O_EXCL | O_TRUNC) {
-        x if (x & (O_CREAT | O_EXCL)) == (O_CREAT | O_EXCL) => CREATE_NEW,
-        x if x == (O_CREAT | O_TRUNC) => CREATE_ALWAYS,
-        O_CREAT => OPEN_ALWAYS,
-        x if x & O_TRUNC != 0 => TRUNCATE_EXISTING,
-        _ => OPEN_EXISTING,
+    let mut sa = SecurityAttributes {
+        length: size_of::<SecurityAttributes>() as u32,
+        inherit_handle: u32::from(args.inherit),
+        ..SecurityAttributes::default()
     };
-    let mut attributes = FILE_ATTRIBUTE_NORMAL;
-    if oflag & O_CREAT != 0 && pmode & !UMASK.load(R) & S_IWRITE == 0 {
-        attributes = FILE_ATTRIBUTE_READONLY;
-    }
-    if oflag & O_SHORT_LIVED != 0 {
-        attributes |= FILE_ATTRIBUTE_TEMPORARY;
-    }
-    if oflag & O_TEMPORARY != 0 {
-        attributes |= FILE_FLAG_DELETE_ON_CLOSE;
-        access |= DELETE;
-    }
-    if oflag & O_SEQUENTIAL != 0 {
-        attributes |= FILE_FLAG_SEQUENTIAL_SCAN;
-    } else if oflag & O_RANDOM != 0 {
-        attributes |= FILE_FLAG_RANDOM_ACCESS;
-    }
-    let h = CreateFileW(path, access, SHARE_READ_WRITE, 0, disposition, attributes, 0);
+    let h = CreateFileW(path, args.access, args.share, ptr::addr_of(&mut sa), args.disposition, args.attributes, 0);
     if h == INVALID_HANDLE {
         errno::set_os_error(GetLastError());
         return -1;
@@ -757,8 +739,8 @@ pub extern "C" fn _creat(path: Ptr, pmode: i32) -> i32 {
     _open(nt_types::narrow(path), O_CREAT | O_TRUNC | O_RDWR, pmode)
 }
 
-/// Flush `fd`'s data to the disk, for streams in commit mode (`_IOCOMMIT`);
-/// `_commit` itself is not in the subset.
+/// Flush `fd`'s data to the disk, for `_commit` and streams in commit mode
+/// (`_IOCOMMIT`).
 pub fn commit(fd: i32) -> bool {
     let Some((h, _)) = check(fd) else { return false };
     if FlushFileBuffers(h) == 0 {
@@ -767,6 +749,220 @@ pub fn commit(fd: i32) -> bool {
         return false;
     }
     true
+}
+
+// ------------------------------------------------- 32-bit offsets, locks (D1328)
+
+/// `int _commit(int fd)`: 0, or -1 with `EBADF`.
+#[unsafe(no_mangle)]
+pub extern "C" fn _commit(fd: i32) -> i32 {
+    if commit(fd) { 0 } else { -1 }
+}
+
+/// `at`, an offset, as a `long`: -1 with `EINVAL` when it does not fit
+/// (inferred: Learn says to use the 64-bit function).
+fn long(at: i64) -> i32 {
+    i32::try_from(at).unwrap_or_else(|_| {
+        errno::set(EINVAL);
+        -1
+    })
+}
+
+/// `long _lseek(int fd, long offset, int origin)`
+#[unsafe(no_mangle)]
+pub extern "C" fn _lseek(fd: i32, offset: i32, origin: i32) -> i32 {
+    long(_lseeki64(fd, i64::from(offset), origin))
+}
+
+/// `long _tell(int fd)`
+#[unsafe(no_mangle)]
+pub extern "C" fn _tell(fd: i32) -> i32 {
+    long(_telli64(fd))
+}
+
+/// `long _filelength(int fd)`
+#[unsafe(no_mangle)]
+pub extern "C" fn _filelength(fd: i32) -> i32 {
+    long(_filelengthi64(fd))
+}
+
+/// The offset of `h` moved by `offset` from `origin`, or `None` after
+/// recording the error. Unlike `_lseeki64` it leaves the descriptor's flags.
+fn seek(h: u64, offset: i64, origin: u32) -> Option<i64> {
+    let mut at = 0i64;
+    if SetFilePointerEx(h, offset, ptr::addr_of(&mut at), origin) == 0 {
+        errno::set_os_error(GetLastError());
+        return None;
+    }
+    Some(at)
+}
+
+/// `int _eof(int fd)`: 1 at the end of the file, 0 before it, or -1.
+#[unsafe(no_mangle)]
+pub extern "C" fn _eof(fd: i32) -> i32 {
+    let Some((h, _)) = check(fd) else { return -1 };
+    let Some(here) = seek(h, 0, 1) else { return -1 };
+    let Some(end) = seek(h, 0, 2) else { return -1 };
+    seek(h, here, 0);
+    i32::from(here == end)
+}
+
+/// `int _chsize(int fd, long size)`: the file grows (with zeros) or is cut;
+/// the position is kept.
+#[unsafe(no_mangle)]
+pub extern "C" fn _chsize(fd: i32, size: i32) -> i32 {
+    let Some((h, _)) = check(fd) else { return -1 };
+    if size < 0 {
+        errno::set(EINVAL);
+        return -1;
+    }
+    let Some(here) = seek(h, 0, 1) else { return -1 };
+    if seek(h, i64::from(size), 0).is_none() {
+        return -1;
+    }
+    let ok = SetEndOfFile(h) != 0;
+    let e = GetLastError();
+    seek(h, here, 0);
+    if !ok {
+        errno::set_os_error(e);
+        return -1;
+    }
+    0
+}
+
+// `_locking`'s modes (`sys/locking.h`).
+const LK_UNLCK: i32 = 0;
+const LK_LOCK: i32 = 1;
+const LK_RLCK: i32 = 3;
+const LK_NBRLCK: i32 = 4;
+
+/// `int _locking(int fd, int mode, long nbytes)`: lock or unlock the `nbytes`
+/// bytes from the position. `_LK_LOCK` and `_LK_RLCK` try ten times, a second
+/// apart, then fail with `EDEADLOCK`; the others fail at once with `EACCES`
+/// (Learn, "_locking").
+#[unsafe(no_mangle)]
+pub extern "C" fn _locking(fd: i32, mode: i32, nbytes: i32) -> i32 {
+    let Some((h, _)) = check(fd) else { return -1 };
+    if nbytes < 0 || !(LK_UNLCK..=LK_NBRLCK).contains(&mode) {
+        errno::set(EINVAL);
+        return -1;
+    }
+    let Some(at) = seek(h, 0, 1) else { return -1 };
+    let (low, high, n) = (at as u32, (at >> 32) as u32, nbytes as u32);
+    if mode == LK_UNLCK {
+        if UnlockFile(h, low, high, n, 0) != 0 {
+            return 0;
+        }
+        errno::set_os_error(GetLastError());
+        errno::set(EACCES);
+        return -1;
+    }
+    let (tries, error) = match mode {
+        LK_LOCK | LK_RLCK => (10, EDEADLOCK),
+        // _LK_NBLCK and _LK_NBRLCK.
+        _ => (1, EACCES),
+    };
+    for i in 1..=tries {
+        if LockFile(h, low, high, n, 0) != 0 {
+            return 0;
+        }
+        if i < tries {
+            Sleep(1000);
+        }
+    }
+    errno::set_os_error(GetLastError());
+    errno::set(error);
+    -1
+}
+
+/// `int _pipe(int *pfds, unsigned size, int textmode)`: the reading and the
+/// writing descriptor of a new pipe. `textmode` is `_O_TEXT` or `_O_BINARY`,
+/// `_fmode` without one, and `_O_NOINHERIT` (Learn, "_pipe").
+#[unsafe(no_mangle)]
+pub extern "C" fn _pipe(pfds: Ptr, size: u32, textmode: i32) -> i32 {
+    let out = GuestPtr::<i32>::new(nt_types::wide(pfds));
+    if out.is_null() || textmode & !(O_NOINHERIT | O_BINARY | O_TEXT) != 0 {
+        errno::set(EINVAL);
+        return -1;
+    }
+    let mut sa = SecurityAttributes {
+        length: size_of::<SecurityAttributes>() as u32,
+        inherit_handle: u32::from(textmode & O_NOINHERIT == 0),
+        ..SecurityAttributes::default()
+    };
+    let (mut read, mut write) = (0u64, 0u64);
+    if CreatePipe(ptr::addr_of(&mut read), ptr::addr_of(&mut write), ptr::addr_of(&mut sa), size) == 0 {
+        errno::set_os_error(GetLastError());
+        return -1;
+    }
+    let r = allocate(read, new_flags(read, textmode));
+    let w = if r < 0 { -1 } else { allocate(write, new_flags(write, textmode)) };
+    if w < 0 {
+        if r >= 0 {
+            release(r);
+        }
+        CloseHandle(read);
+        CloseHandle(write);
+        return -1;
+    }
+    out.write(r);
+    out.add(1).write(w);
+    0
+}
+
+/// `_sopen`, `_wopen` and their kin: open the narrow or wide `path`.
+fn open_text(path: Text, oflag: i32, shflag: i32, pmode: i32) -> i32 {
+    if path.addr == 0 {
+        errno::set(EINVAL);
+        return -1;
+    }
+    if path.wide {
+        return open_shared(path.addr, oflag, shflag, pmode);
+    }
+    let Some(w) = crate::files::widen(path.addr) else { return -1 };
+    let fd = open_shared(w, oflag, shflag, pmode);
+    heap::release(w);
+    fd
+}
+
+/// `int _sopen(const char *path, int oflag, int shflag, ...)`: `pmode` is in
+/// its register or slot either way (D103).
+#[unsafe(no_mangle)]
+pub extern "C" fn _sopen(path: Ptr, oflag: i32, shflag: i32, pmode: i32) -> i32 {
+    open_text(Text::narrow(nt_types::wide(path)), oflag, shflag, pmode)
+}
+
+/// `int _wsopen(const wchar_t *path, int oflag, int shflag, ...)`
+#[unsafe(no_mangle)]
+pub extern "C" fn _wsopen(path: Ptr, oflag: i32, shflag: i32, pmode: i32) -> i32 {
+    open_text(Text::wide(nt_types::wide(path)), oflag, shflag, pmode)
+}
+
+/// `int _wopen(const wchar_t *path, int oflag, ...)`
+#[unsafe(no_mangle)]
+pub extern "C" fn _wopen(path: Ptr, oflag: i32, pmode: i32) -> i32 {
+    open_text(Text::wide(nt_types::wide(path)), oflag, share::DENYNO, pmode)
+}
+
+/// `int _wcreat(const wchar_t *path, int pmode)`: [`_creat`].
+#[unsafe(no_mangle)]
+pub extern "C" fn _wcreat(path: Ptr, pmode: i32) -> i32 {
+    open_text(Text::wide(nt_types::wide(path)), O_CREAT | O_TRUNC | O_RDWR, share::DENYNO, pmode)
+}
+
+/// `errno_t _wsopen_s(int *pfh, const wchar_t *path, int oflag, int shflag,
+/// int pmode)`: the descriptor, or -1, in `*pfh`.
+#[unsafe(no_mangle)]
+pub extern "C" fn _wsopen_s(pfh: Ptr, path: Ptr, oflag: i32, shflag: i32, pmode: i32) -> i32 {
+    let out = GuestPtr::<i32>::new(nt_types::wide(pfh));
+    if out.is_null() {
+        errno::set(EINVAL);
+        return EINVAL;
+    }
+    out.write(-1);
+    let fd = open_text(Text::wide(nt_types::wide(path)), oflag, shflag, pmode);
+    out.write(fd);
+    if fd < 0 { errno::get() } else { 0 }
 }
 
 // ------------------------------------------------------------------ stat
@@ -785,22 +981,27 @@ pub fn file_size(high: u32, low: u32) -> i64 {
 #[unsafe(no_mangle)]
 pub extern "C" fn _fstat64(fd: i32, buffer: Ptr) -> i32 {
     let buffer = nt_types::wide(buffer);
-    let Some((h, f)) = check(fd) else { return -1 };
+    if check(fd).is_none() {
+        return -1;
+    }
     if buffer == 0 {
         errno::set(EINVAL);
         return -1;
     }
-    // Zeroed before the query, so a failed call leaves it zero; then
-    // field by field, as before.
-    let b = GuestPtr::<Stat64>::new(buffer);
-    b.write(Stat64::default());
+    // Zero after a failed call.
+    let mut s = Stat64::default();
+    let r = fstat(fd, &mut s);
+    GuestPtr::<Stat64>::new(buffer).write(s);
+    r
+}
+
+/// What `_fstat` and its forms say of `fd`: 0, or -1 with `s` left alone.
+pub fn fstat(fd: i32, s: &mut Stat64) -> i32 {
+    let Some((h, f)) = check(fd) else { return -1 };
     let rw = spread(stat::S_IREAD | stat::S_IWRITE);
     if f & (FDEV | FPIPE) != 0 {
         let kind = if f & FDEV != 0 { stat::S_IFCHR } else { stat::S_IFIFO };
-        field!(b, Stat64.mode).write(kind | rw);
-        field!(b, Stat64.nlink).write(1);
-        field!(b, Stat64.dev).write(fd as u32);
-        field!(b, Stat64.rdev).write(fd as u32);
+        *s = Stat64 { mode: kind | rw, nlink: 1, dev: fd as u32, rdev: fd as u32, ..Stat64::default() };
         return 0;
     }
     let mut info = ByHandleFileInformation::default();
@@ -810,11 +1011,14 @@ pub extern "C" fn _fstat64(fd: i32, buffer: Ptr) -> i32 {
     }
     let readonly = info.file_attributes & FILE_ATTRIBUTE_READONLY != 0;
     let perm = if readonly { spread(stat::S_IREAD) } else { rw };
-    field!(b, Stat64.mode).write(stat::S_IFREG | perm);
-    field!(b, Stat64.nlink).write(info.number_of_links as i16);
-    field!(b, Stat64.size).write(file_size(info.file_size_high, info.file_size_low));
-    field!(b, Stat64.ctime).write(fileinfo::unix_time(info.creation_time.ticks()));
-    field!(b, Stat64.atime).write(fileinfo::unix_time(info.last_access_time.ticks()));
-    field!(b, Stat64.mtime).write(fileinfo::unix_time(info.last_write_time.ticks()));
+    *s = Stat64 {
+        mode: stat::S_IFREG | perm,
+        nlink: info.number_of_links as i16,
+        size: file_size(info.file_size_high, info.file_size_low),
+        ctime: fileinfo::unix_time(info.creation_time.ticks()),
+        atime: fileinfo::unix_time(info.last_access_time.ticks()),
+        mtime: fileinfo::unix_time(info.last_write_time.ticks()),
+        ..Stat64::default()
+    };
     0
 }

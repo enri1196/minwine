@@ -357,8 +357,18 @@ fn base32(mut n: u32, out: &mut [u16], at: usize) -> usize {
 /// returned by GetTempPathW"), then [`crt::fileinfo::tmpnam_stem`]'s four
 /// characters, a dot and the width's counter in base 32 from 0 (D897, r3
 /// `form=class:a9aa.9`, `counter=0` first); names that exist are skipped.
-fn next_tmpnam(out: &mut [u16; 300], wide: bool) -> Option<usize> {
-    let n = GetTempPathW(260, ptr::addr_of(out)) as usize;
+///
+/// With [`Crt::LEGACY_NAMES`] the directory is the headers' `P_tmpdir`, a `\\`,
+/// and the first name has no number (Learn: "after the first call to tmpnam, a
+/// file extension of sequential numbers"); the four characters are ucrtbase's
+/// (inferred).
+fn next_tmpnam<S: Crt>(out: &mut [u16; 300], wide: bool) -> Option<usize> {
+    let n = if S::LEGACY_NAMES {
+        out[0] = u16::from(b'\\');
+        1
+    } else {
+        GetTempPathW(260, ptr::addr_of(out)) as usize
+    };
     if n == 0 || n >= 260 {
         return None;
     }
@@ -369,7 +379,8 @@ fn next_tmpnam(out: &mut [u16; 300], wide: bool) -> Option<usize> {
     let dot = n + stem.len();
     out[dot] = u16::from(b'.');
     loop {
-        let end = base32(TMPNAM[usize::from(wide)].fetch_add(1, Ordering::Relaxed), out, dot + 1);
+        let k = TMPNAM[usize::from(wide)].fetch_add(1, Ordering::Relaxed);
+        let end = if S::LEGACY_NAMES && k == 0 { dot + 1 } else { base32(k, out, dot + 1) };
         out[end] = 0;
         if GetFileAttributesW(ptr::addr_of(out)) == u32::MAX {
             return Some(end);
@@ -383,12 +394,12 @@ fn next_tmpnam(out: &mut [u16; 300], wide: bool) -> Option<usize> {
 /// (Learn's table names no handler for it; inferred). The narrow name is
 /// in the file code page of `st`'s locale. The twins share the plain
 /// functions' counters (D897).
-pub fn tmpnam_s_at(st: impl Crt, str: u64, size: u64, wide: bool) -> i32 {
+pub fn tmpnam_s_at<S: Crt>(st: S, str: u64, size: u64, wide: bool) -> i32 {
     if str == 0 {
         return invalid::fail_in(st, EINVAL);
     }
     let mut name = [0u16; 300];
-    let Some(len) = next_tmpnam(&mut name, wide) else {
+    let Some(len) = next_tmpnam::<S>(&mut name, wide) else {
         st.os_error(GetLastError());
         return errno::get_in(st);
     };
