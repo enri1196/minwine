@@ -19,8 +19,8 @@ use guest_common::field;
 use nt_types::{NtStatus, Ptr, SPtr, narrow, wide, wide_s};
 
 use crate::heap::ProcessHeap;
-use crate::pool::{TpAllocWait, TpReleaseWait, TpSetWait, TpSimpleTryPost, TpWaitForWait};
-use crate::ptr::{self, GuestPtr, addr_of, call1, call2, load_u64, store_u64, write_ptr};
+use crate::pool::{TpAllocWait, TpReleaseWait, TpSetWait, TpSimpleTryPost, TpWaitForWait, set_wait};
+use crate::ptr::{self, GuestPtr, addr_of, call1, call2, load_u64, read_ptr, store_u64, write_ptr};
 use crate::stubs;
 use crate::tqueue::{RtlCreateTimer, RtlDeleteTimer, TqueueBlock};
 
@@ -61,13 +61,14 @@ fn free(r: WaitPtr) {
     drop(ptr::tqueue_block_from_raw::<RegisteredWait>(r.addr()));
 }
 
-/// Arm the pool wait for the registration's object and timeout.
-fn arm(r: WaitPtr) {
+/// Arm the pool wait for the registration's object and timeout; false without
+/// memory.
+fn arm(r: WaitPtr) -> bool {
     let ms = field!(r, RegisteredWait.ms).read();
     let mut due = -(i64::from(ms) * 10_000);
     let due = if ms == u32::MAX { 0 } else { addr_of(&mut due) };
     let handle = field!(r, RegisteredWait.handle).read();
-    TpSetWait(narrow(field!(r, RegisteredWait.wait).read()), nt_types::narrow(handle), narrow(due));
+    set_wait(field!(r, RegisteredWait.wait).read(), handle, due).1
 }
 
 /// The pool callback of a registration.
@@ -85,6 +86,8 @@ extern "system" fn fire(_instance: Ptr, r: Ptr, _wait: Ptr, result: u32) {
     // once, and is the runner then.
     store_u64(runner, 0);
     if field!(r, RegisteredWait.flags).read() & WT_EXECUTEONLYONCE == 0 && load_u64(deregistered) == 0 {
+        // Its slot was given back just now, so it takes other waits and no
+        // memory for this to fail, and then there is no one to tell.
         arm(r);
     }
 }
@@ -146,8 +149,15 @@ pub extern "system" fn RtlRegisterWait(
         return s;
     }
     field!(r, RegisteredWait.wait).write(wait);
+    // Before the wait is armed: the callback may look for it.
+    let was = read_ptr(wide(out));
     write_ptr(wide(out), r.addr());
-    arm(r);
+    if !arm(r) {
+        write_ptr(wide(out), was);
+        TpReleaseWait(narrow(wait));
+        free(r);
+        return NtStatus::NO_MEMORY.to_raw();
+    }
     NtStatus::SUCCESS.to_raw()
 }
 

@@ -1311,16 +1311,19 @@ pub extern "system" fn TpSetWaitEx(o: Ptr, h: SPtr, timeout: Ptr, _reserved: Ptr
     let h = nt_types::wide_s(h);
     let timeout = nt_types::wide(timeout);
     let _reserved = nt_types::wide(_reserved);
-    if o == 0 {
-        return 0;
-    }
+    if o == 0 { 0 } else { set_wait(o, h, timeout).0 as u32 }
+}
+
+/// `TpSetWaitEx`: whether wait `o` was armed before, and whether it is as the
+/// caller wants it now, which without memory for another wait thread it is not.
+pub(crate) fn set_wait(o: u64, h: u64, timeout: u64) -> (bool, bool) {
     let o = ObjPtr::new(o);
     let was = disarm_wait(o);
     if h == 0 {
-        return was as u32;
+        return (was, true);
     }
     let deadline = if timeout == 0 { NO_DEADLINE } else { due_time(timeout) };
-    let Some((w, i)) = free_slot() else { return was as u32 };
+    let Some((w, i)) = free_slot() else { return (was, false) };
     fetch_add_u64(field!(o, TpObject.refs).addr(), 1);
     field!(o, TpObject.handle).write(h);
     field!(o, TpObject.deadline).write(deadline);
@@ -1329,7 +1332,7 @@ pub extern "system" fn TpSetWaitEx(o: Ptr, h: SPtr, timeout: Ptr, _reserved: Ptr
     slots(w).set(i, o.addr());
     unlock(nt_types::narrow(field!(w, Waiter.lock).addr()));
     stubs::NtSetEvent(nt_types::narrow(field!(w, Waiter.wake).read()), 0);
-    was as u32
+    (was, true)
 }
 
 /// `VOID TpSetWait(PTP_WAIT Wait, HANDLE Handle, PLARGE_INTEGER Timeout)`

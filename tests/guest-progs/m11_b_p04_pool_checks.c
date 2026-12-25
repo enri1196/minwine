@@ -235,6 +235,34 @@ static void exits(void) {
     CloseHandle(pi.hProcess);
 }
 
+#ifndef _WIN64
+// A wait for which there is no memory left is refused. 63 waits share a
+// thread here, so the next one needs a stack, and the address space of a
+// 32-bit program can be used up.
+static void no_room(void) {
+    HANDLE waits[63], last = &last, event = CreateEventW(NULL, TRUE, FALSE, NULL);
+    for (int i = 0; i < 63; i++)
+        CHECK(RegisterWaitForSingleObject(&waits[i], event, until_done, NULL, INFINITE, WT_EXECUTEONLYONCE));
+    static void *taken[4096];
+    int n = 0;
+    for (SIZE_T size = 0x40000000; size >= 0x10000; size /= 2)
+        while (n < (int)COUNT(taken) && (taken[n] = VirtualAlloc(NULL, size, MEM_RESERVE, PAGE_NOACCESS)))
+            n++;
+    SetLastError(0);
+    BOOL registered = RegisterWaitForSingleObject(&last, event, until_done, NULL, INFINITE, WT_EXECUTEONLYONCE);
+    DWORD error = GetLastError();
+    while (n)
+        VirtualFree(taken[--n], 0, MEM_RELEASE);
+    EQUAL(registered, FALSE);
+    EQUAL(error, ERROR_NOT_ENOUGH_MEMORY);
+    CHECK(last == &last); // inferred
+    CHECK(RegisterWaitForSingleObject(&last, event, until_done, NULL, INFINITE, WT_EXECUTEONLYONCE));
+    CHECK(UnregisterWaitEx(last, INVALID_HANDLE_VALUE));
+    for (int i = 0; i < 63; i++)
+        CHECK(UnregisterWaitEx(waits[i], INVALID_HANDLE_VALUE));
+}
+#endif
+
 int main(int argc, char **argv) {
     if (argc > 1 && !strcmp(argv[1], "child"))
         return child();
@@ -249,6 +277,9 @@ int main(int argc, char **argv) {
     repeating();
     late_deletions();
     exits();
+#ifndef _WIN64
+    no_room();
+#endif
 
     HANDLE queue, timer;
     EQUAL(RtlCreateTimerQueue(&queue), 0);
