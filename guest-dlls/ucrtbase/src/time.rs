@@ -56,11 +56,7 @@ pub(crate) const MAX_TIME32: i64 = 2_147_471_999;
 /// The latest `__time64_t`, 23:59:59 December 31, 3000, UTC.
 const MAX_TIME64: i64 = 32_535_215_999;
 
-/// A `time_t` as `__time32_t`: -1 when it does not fit (D892's rule,
-/// inferred: the "no time" value).
-pub(crate) fn time32(t: i64) -> i32 {
-    i32::try_from(t).unwrap_or(-1)
-}
+pub(crate) use crt::fileinfo::time32;
 
 /// The time at `src`: a `__time32_t` (`t32`) or a `__time64_t`.
 fn read_time(src: u64, t32: bool) -> i64 {

@@ -70,6 +70,14 @@ impl crt_text::Crt for Msvcrt {
         field!(errno::ptd(), Ptd.errno)
     }
 
+    fn doserrno(self) -> GuestPtr<u32> {
+        field!(errno::ptd(), Ptd.doserrno)
+    }
+
+    fn os_error(self, os: u32) {
+        errno::set_os_error(os);
+    }
+
     /// There is no handler to call (D177).
     fn invalid_parameter(self) {}
 
@@ -124,6 +132,10 @@ impl crt_text::Crt for Msvcrt {
             errno::set(ENOMEM);
         }
         p
+    }
+
+    fn free(self, block: u64) {
+        crate::heap::release(block);
     }
 
     fn zone(self) -> Zone {

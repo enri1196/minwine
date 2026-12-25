@@ -97,6 +97,7 @@ extern "system" fn dll_main(_instance: Ptr, reason: u32, reserved: Ptr) -> u32 {
             }
             stdio::init();
             utility::init();
+            crt_text::conio::init();
             text::multibyte::init();
             if !startup::init() {
                 stdio::rollback();

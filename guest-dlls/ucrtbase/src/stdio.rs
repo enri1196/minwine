@@ -19,10 +19,11 @@ use nt_types::Ptr;
 use guest_common::ptr::{self, GuestPtr};
 use guest_common::sync::CriticalSectionStorage;
 
+use crt_text::names::{tmpnam_s_at, widen_in};
+
 use crate::errno::{self, EBADF, EINVAL, State};
 use crate::imports::{
-    CreateFileW, GetLastError, MultiByteToWideChar, RtlEnterCriticalSection, RtlInitializeCriticalSection,
-    RtlLeaveCriticalSection,
+    CreateFileW, GetLastError, RtlEnterCriticalSection, RtlInitializeCriticalSection, RtlLeaveCriticalSection,
 };
 use crate::lowio::{self, FDEV, O_BINARY};
 use crate::{heap, invalid};
@@ -1886,22 +1887,6 @@ pub fn widen(path: u64) -> u64 {
     widen_in(State::App, path)
 }
 
-/// [`widen`] in CRT state `st`: the file code page of `st`'s locale, a
-/// failure recorded in `st` (D888, D890).
-pub fn widen_in(st: State, path: u64) -> u64 {
-    let cp = crate::locale::file_codepage_in(st);
-    let n = MultiByteToWideChar(cp, 0, path, -1, 0, 0);
-    if n <= 0 {
-        lowio::set_os_error_in(st, GetLastError());
-        return 0;
-    }
-    let w = heap::alloc_in(st, 2 * n as u64, false);
-    if w != 0 {
-        MultiByteToWideChar(cp, 0, path, -1, w, n);
-    }
-    w
-}
-
 /// The wide mode string at `mode`, parsed with `st`'s `_fmode`.
 fn wide_mode(st: State, mode: u64) -> Option<Mode> {
     parse_mode(st, |i| u32::from(GuestPtr::<u16>::new(mode).add(i).read()))
@@ -2324,92 +2309,6 @@ fn rmtmp_in(st: State) -> i32 {
 twin! {
     /// `int _rmtmp(void)`: see [`rmtmp_in`].
     _rmtmp, _o__rmtmp => rmtmp_in() -> i32
-}
-
-/// `tmpnam_s`'s and `_wtmpnam_s`'s counters, the next suffix each tries:
-/// one per width, each shared by the plain function and its twin (D897,
-/// r3 `tmpnam-*-twin-after-plain continues`, `-plain-after-twin
-/// after-twin`, `tmpnam-wide-first-counter-minus-narrow-last -4`).
-static TMPNAM: [AtomicU32; 2] = [const { AtomicU32::new(0) }; 2];
-
-/// `n` in base 32, digits `0`-`9` and `a`-`v`, into `out` from `at`;
-/// returns the end.
-fn base32(mut n: u32, out: &mut [u16], at: usize) -> usize {
-    let mut d = [0u16; 7];
-    let mut k = 0;
-    loop {
-        let v = (n % 32) as u8;
-        d[k] = u16::from(if v < 10 { b'0' + v } else { b'a' + v - 10 });
-        k += 1;
-        n /= 32;
-        if n == 0 {
-            break;
-        }
-    }
-    for i in 0..k {
-        out[at + i] = d[k - 1 - i];
-    }
-    at + k
-}
-
-/// The next name `tmpnam_s` (`wide` false) or `_wtmpnam_s` gives, in `out`
-/// (NUL-terminated), its length; `None` when the temporary directory cannot
-/// be read. The name is the directory `GetTempPathW` gives (Learn
-/// "tmpnam_s": "unique in the designated Windows temporary directory
-/// returned by GetTempPathW"), then [`crt::fileinfo::tmpnam_stem`]'s four
-/// characters, a dot and the width's counter in base 32 from 0 (D897, r3
-/// `form=class:a9aa.9`, `counter=0` first); names that exist are skipped.
-fn next_tmpnam(out: &mut [u16; 300], wide: bool) -> Option<usize> {
-    let n = crate::imports::GetTempPathW(260, ptr::addr_of(out)) as usize;
-    if n == 0 || n >= 260 {
-        return None;
-    }
-    let stem = crt::fileinfo::tmpnam_stem(crate::imports::GetCurrentProcessId(), wide);
-    for (i, &c) in stem.iter().enumerate() {
-        out[n + i] = u16::from(c);
-    }
-    let dot = n + stem.len();
-    out[dot] = u16::from(b'.');
-    loop {
-        let end = base32(TMPNAM[usize::from(wide)].fetch_add(1, R), out, dot + 1);
-        out[end] = 0;
-        if crate::imports::GetFileAttributesW(ptr::addr_of(out)) == u32::MAX {
-            return Some(end);
-        }
-    }
-}
-
-/// `tmpnam_s` and `_wtmpnam_s` (D893, Learn "tmpnam_s, _wtmpnam_s") in CRT
-/// state `st`: a NULL `str` is an invalid parameter (`EINVAL`); a buffer
-/// too small for the name is `ERANGE`, the buffer unchanged and no handler
-/// (Learn's table names no handler for it; inferred). The narrow name is
-/// in the file code page of `st`'s locale. The twins share the plain
-/// functions' counters (D897).
-pub(crate) fn tmpnam_s_at(st: State, str: u64, size: u64, wide: bool) -> i32 {
-    if str == 0 {
-        return invalid::fail_in(st, EINVAL);
-    }
-    let mut name = [0u16; 300];
-    let Some(len) = next_tmpnam(&mut name, wide) else {
-        lowio::set_os_error_in(st, GetLastError());
-        return errno::get_in(st);
-    };
-    if wide {
-        if len as u64 + 1 > size {
-            errno::set_in(st, errno::ERANGE);
-            return errno::ERANGE;
-        }
-        ptr::copy(str, ptr::addr_of(&mut name), 2 * (len as u64 + 1));
-        return 0;
-    }
-    let cp = crate::locale::file_codepage_in(st);
-    let need = crate::imports::WideCharToMultiByte(cp, 0, ptr::addr_of(&mut name), -1, 0, 0, 0, 0);
-    if need <= 0 || need as u64 > size {
-        errno::set_in(st, errno::ERANGE);
-        return errno::ERANGE;
-    }
-    crate::imports::WideCharToMultiByte(cp, 0, ptr::addr_of(&mut name), -1, str, need, 0, 0);
-    0
 }
 
 fn tmpnam_s_in(st: State, str: u64, size: u64) -> i32 {

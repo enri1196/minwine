@@ -16,7 +16,10 @@
 //! - [`locale`]: conversions in the locale's code page;
 //! - [`convert`]: numbers and text;
 //! - [`printf`], [`scanf`]: over the caller's strings; [`time`]: `wcsftime`,
-//!   `_strdate` and `_strtime`.
+//!   `_strdate` and `_strtime`;
+//! - [`names`], [`search`], [`stat`], [`splitpath`]: files by name;
+//!   [`conio`]: the console (D1328). These call kernelbase, whose import
+//!   library both DLLs list in their `build.rs`.
 
 #![no_std]
 
@@ -39,16 +42,23 @@ macro_rules! arg {
 #[doc(hidden)]
 pub use nt_types;
 
+pub mod conio;
 pub mod convert;
 pub mod errno;
 mod heap;
+#[allow(non_snake_case)]
+mod imports;
 pub mod invalid;
 pub mod locale;
 pub mod mbcs;
+pub mod names;
 pub mod printf;
 pub mod ptr;
 pub mod scanf;
+pub mod search;
 pub mod secure;
+pub mod splitpath;
+pub mod stat;
 pub mod string;
 pub mod time;
 
@@ -73,6 +83,10 @@ pub trait Crt: Copy {
 
     /// This thread's `errno`.
     fn errno(self) -> GuestPtr<i32>;
+    /// Record the OS error `os` in this thread's `_doserrno` and `errno`.
+    fn os_error(self, os: u32);
+    /// This thread's `_doserrno`.
+    fn doserrno(self) -> GuestPtr<u32>;
     /// Report an invalid parameter to the runtime's handler. Returns when it
     /// has none, or the handler returned.
     fn invalid_parameter(self);
@@ -103,6 +117,9 @@ pub trait Crt: Copy {
     /// A block of `size` bytes as `malloc` gives it, zeroed if asked, or 0
     /// with `ENOMEM`.
     fn alloc(self, size: u64, zero: bool) -> u64;
+
+    /// Give back a block of [`Crt::alloc`]; 0 is none.
+    fn free(self, block: u64);
 
     /// The time zone, after `_tzset` if nobody ran it.
     fn zone(self) -> Zone;

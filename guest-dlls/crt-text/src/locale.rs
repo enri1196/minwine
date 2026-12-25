@@ -23,6 +23,12 @@ pub fn locale_of(st: impl Crt, locale: u64) -> State {
     if locale == 0 { st.locale() } else { State(GuestPtr::<crt::abi::LocaleObject>::new(locale).read().state) }
 }
 
+/// The code page `st`'s narrow file names are in: UTF-8 in a UTF-8 locale,
+/// else the ANSI one (D105, D888, D890).
+pub fn file_codepage_in(st: impl Crt) -> u32 {
+    if st.locale().get(2) == Locale::Utf8 { 65001 } else { 0 }
+}
+
 /// The `LC_CTYPE` locale of [`locale_of`].
 pub fn ctype_of(st: impl Crt, locale: u64) -> Locale {
     locale_of(st, locale).get(2)
