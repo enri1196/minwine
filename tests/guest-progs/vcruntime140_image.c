@@ -10,11 +10,11 @@
 //   free, it is mapped there. Its headers: that ImageBase, a relocatable
 //   DLL (DYNAMIC_BASE, relocations not stripped, a base relocation
 //   directory), imports from ntdll.dll and ucrtbase.dll only (D166).
-// - Its export directory names exactly the 35 names of `exports[]` below
+// - Its export directory names exactly the 36 names of `exports[]` below
 //   (D772 added `__RTDynamicCast`, the type_info functions and the wide
 //   string forwarders; D794–D796 the setjmp/longjmp forwarders, the
 //   uncaught-exception counts and the purecall handlers; D904 and D913
-//   `__RTtypeid` and the telemetry triggers),
+//   `__RTtypeid` and the telemetry triggers; D1178 `__AdjustPointer`),
 //   in that order; __C_specific_handler is a forwarder to
 //   "ntdll.__C_specific_handler", strchr and strstr to ucrtbase's, and
 //   GetProcAddress returns those DLLs' exports; the others are code in an
@@ -63,13 +63,14 @@ static IMAGE_SECTION_HEADER *section_of(u8 *base, DWORD rva) {
     return 0;
 }
 
-#define N_EXPORTS 35
+#define N_EXPORTS 36
 
 /// The exports in name order, with each forwarder's target.
 static const struct {
     const char *name, *forward;
 } names[N_EXPORTS] = {
     {"_CxxThrowException", 0},
+    {"__AdjustPointer", 0},
     {"__C_specific_handler", "ntdll.__C_specific_handler"},
     {"__CxxFrameHandler3", 0},
     {"__RTDynamicCast", 0},
@@ -111,7 +112,7 @@ static void exports(u8 *base) {
     IMAGE_DATA_DIRECTORY *dir = &nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_EXPORT];
     expect("an export directory", dir->VirtualAddress != 0 && dir->Size != 0);
     IMAGE_EXPORT_DIRECTORY *e = (IMAGE_EXPORT_DIRECTORY *)(base + dir->VirtualAddress);
-    expect("thirty-five named exports", e->NumberOfNames == N_EXPORTS && e->NumberOfFunctions == N_EXPORTS);
+    expect("thirty-six named exports", e->NumberOfNames == N_EXPORTS && e->NumberOfFunctions == N_EXPORTS);
     expect("the export directory names vcruntime140.dll", same((const char *)(base + e->Name), "vcruntime140.dll"));
     if (e->NumberOfNames != N_EXPORTS)
         return;

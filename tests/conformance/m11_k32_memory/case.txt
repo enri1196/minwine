@@ -2,8 +2,8 @@
 # and VirtualUnlock with their limit and errors, WriteProcessMemory over data
 # and code pages, DiscardVirtualMemory, OfferVirtualMemory,
 # ReclaimVirtualMemory and PrefetchVirtualMemory, and the FromApp and Numa
-# forms of the mapping functions with UnmapViewOfFileEx. What D1111 infers is
-# printed as "observe" lines for a native run. No golden: Wine lacks some and
+# forms of the mapping functions with UnmapViewOfFileEx. The errors, partial
+# counts and what an offered page reports are run 51620172278's (D1156). No golden: Wine lacks some and
 # answers others differently.
 exe = m11_k32_memory.exe
 since = M11

@@ -98,6 +98,45 @@ pub fn from_fields(f: &TimeFields) -> Option<i64> {
     Some(secs * TICKS_PER_SECOND + f.milliseconds as i64 * 10_000)
 }
 
+/// `RtlTimeToElapsedTimeFields`: an interval in days, hours and the rest, each
+/// with its sign; the weekday is `was`'s, which the call leaves.
+pub fn elapsed(t: i64, was: &TimeFields) -> TimeFields {
+    let ms = t / 10_000;
+    let part = |unit: i64, of: i64| (ms / unit % of) as u16;
+    TimeFields {
+        year: 0,
+        month: 0,
+        day: (t / TICKS_PER_DAY) as u16,
+        hour: part(3_600_000, 24),
+        minute: part(60_000, 60),
+        second: part(1000, 60),
+        milliseconds: part(1, 1000),
+        weekday: was.weekday,
+    }
+}
+
+/// `RtlCutoverTimeToSystemTime`: when the cutover `c` of a
+/// `TIME_ZONE_INFORMATION` is, seen from `now`. With a year it is that date,
+/// once, and still that date when it has passed (inferred); without, `day` counts the `weekday`s of the month and 5 is the last
+/// (Learn, `TIME_ZONE_INFORMATION`): `this_year`'s, or the next to come
+/// (inferred from the parameter's description).
+pub fn cutover(c: &TimeFields, now: i64, this_year: bool) -> Option<i64> {
+    if c.year != 0 {
+        return from_fields(c);
+    }
+    if !(1..=5).contains(&c.day) || c.weekday > 6 {
+        return None;
+    }
+    let in_year = |year| {
+        let first = to_fields(from_fields(&TimeFields { year, day: 1, ..*c })?)?.weekday;
+        let day = 1 + (7 + c.weekday - first) % 7 + 7 * (c.day - 1);
+        let day = if day > days_in_month(year, c.month) { day - 7 } else { day };
+        from_fields(&TimeFields { year, day, ..*c })
+    };
+    let year = to_fields(now)?.year;
+    in_year(year).filter(|&t| this_year || t >= now).or_else(|| in_year(year + 1))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -131,5 +170,44 @@ mod tests {
         assert_eq!(from_fields(&f([2020, 1, 1, 24, 0, 0, 0, 0])), None);
         assert_eq!(from_fields(&f([2020, 1, 1, 0, 0, 0, 1000, 0])), None);
         assert!(is_leap(2000) && !is_leap(1900) && is_leap(2024));
+    }
+
+    #[test]
+    fn intervals_have_a_sign() {
+        let was = f([9, 9, 9, 9, 9, 9, 9, 4]);
+        let t = ((((2 * 24 + 3) * 60 + 4) * 60 + 5) * 1000 + 6) * 10_000;
+        assert_eq!(elapsed(t + 9999, &was), f([0, 0, 2, 3, 4, 5, 6, 4]));
+        let minus = |v: u16| v.wrapping_neg();
+        assert_eq!(elapsed(-t, &was), f([0, 0, minus(2), minus(3), minus(4), minus(5), minus(6), 4]));
+        assert_eq!(elapsed(0, &was), f([0, 0, 0, 0, 0, 0, 0, 4]));
+    }
+
+    #[test]
+    fn cutovers() {
+        let at = |v| from_fields(&f(v)).unwrap();
+        // 2026 began on a Thursday: its last Sunday of March is the 29th.
+        let now = at([2026, 12, 25, 9, 0, 0, 0, 0]);
+        let last_sunday = f([0, 3, 5, 1, 0, 0, 0, 0]);
+        assert_eq!(cutover(&last_sunday, now, true), Some(at([2026, 3, 29, 1, 0, 0, 0, 0])));
+        assert_eq!(cutover(&last_sunday, now, false), Some(at([2027, 3, 28, 1, 0, 0, 0, 0])));
+        let first_friday = f([0, 5, 1, 3, 30, 0, 0, 5]);
+        assert_eq!(cutover(&first_friday, now, true), Some(at([2026, 5, 1, 3, 30, 0, 0, 0])));
+        let earlier = at([2026, 1, 1, 0, 0, 0, 0, 0]);
+        assert_eq!(cutover(&first_friday, earlier, false), Some(at([2026, 5, 1, 3, 30, 0, 0, 0])));
+        // With a year, a date.
+        let once = [2020, 2, 29, 4, 0, 0, 0, 0];
+        assert_eq!(cutover(&f(once), now, false), Some(at(once)));
+        for bad in [
+            [2021, 2, 29, 4, 0, 0, 0, 0],
+            [0, 0, 1, 0, 0, 0, 0, 0],
+            [0, 13, 1, 0, 0, 0, 0, 0],
+            [0, 3, 0, 0, 0, 0, 0, 0],
+            [0, 3, 6, 0, 0, 0, 0, 0],
+            [0, 3, 1, 24, 0, 0, 0, 0],
+            [0, 3, 1, 0, 0, 0, 0, 7],
+        ] {
+            assert_eq!(cutover(&f(bad), now, true), None, "{bad:?}");
+        }
+        assert_eq!(cutover(&last_sunday, -1, true), None);
     }
 }

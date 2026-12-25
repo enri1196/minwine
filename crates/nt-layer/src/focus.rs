@@ -11,7 +11,7 @@
 //! another one is being sent ends the older one (its remaining messages
 //! would describe a state that no longer holds).
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 
 use crate::windows::{Phase, ShowState, WS_CHILD, WS_DISABLED, Windows};
 
@@ -189,6 +189,9 @@ pub struct Input {
     /// The keys the process saw go down and not up while it held the
     /// keyboard (GetAsyncKeyState, D406).
     pub async_keys: KeyState,
+    /// The keys that went down since GetAsyncKeyState last asked for them
+    /// (D1263).
+    pub pressed: HashSet<u8>,
     /// The compositor's locks as last reported, in SDL's bits (D419).
     pub locks: u16,
     /// The activation being made is a click's (M9 Task 28, D430):
@@ -216,6 +219,7 @@ impl Default for Input {
             handoff: 0,
             started: false,
             async_keys: KeyState::default(),
+            pressed: HashSet::new(),
             locks: 0,
             click: false,
         }
@@ -911,7 +915,11 @@ impl Input {
         let sid = self.sid(tid);
         let down = matches!(m.message, WM_KEYDOWN | WM_SYSKEYDOWN);
         let vk = m.wparam as u8;
-        keyboard::keystate::apply(&mut self.st(sid).keys.0, vk, m.lparam as u32, down);
+        match m.injected {
+            // An injected key's side is the one it named (D1208).
+            Some(k) => keyboard::keystate::apply_side(&mut self.st(sid).keys.0, k.vk, down),
+            None => keyboard::keystate::apply(&mut self.st(sid).keys.0, vk, m.lparam as u32, down),
+        }
         // A lock key's toggle reaches every thread (D419, r4 `tg-b-stale`,
         // `tg-a-end`).
         if LOCK_KEYS.iter().any(|(k, _)| *k == vk) {

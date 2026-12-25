@@ -443,15 +443,15 @@ pub extern "system" fn GetNumaNodeProcessorMask2(node: u16, masks: Ptr, count: u
 /// `BOOL GetNumaProximityNodeEx(ULONG ProximityId, PUSHORT NodeNumber)`: the
 /// node whose number is the proximity domain's. Windows reads the domains
 /// from the ACPI tables, which the host keeps to itself; that the two
-/// numberings agree is inferred. An unknown domain is
-/// `ERROR_INVALID_PARAMETER` with the node 0xFFFF (inferred from
-/// `GetNumaProximityNode`'s documented 0xFF).
+/// numberings agree is inferred. An unknown domain is `ERROR_NOT_FOUND` with
+/// the node 0 (native run 51620172278, `proximity-ex-12345`, D1157).
 #[unsafe(no_mangle)]
 pub extern "system" fn GetNumaProximityNodeEx(proximity: u32, node: Ptr) -> u32 {
+    const ERROR_NOT_FOUND: u32 = 1168;
     let node = nt_types::wide(node);
     let mut nodes = [NumaNodeRelationship::default(); 64];
     let n = numa_records(&mut nodes);
     let known = nodes[..n].iter().any(|r| r.node_number == proximity);
-    GuestPtr::<u16>::new(node).write(if known { proximity as u16 } else { 0xFFFF });
-    if known { TRUE } else { fail(err::INVALID_PARAMETER) }
+    GuestPtr::<u16>::new(node).write(if known { proximity as u16 } else { 0 });
+    if known { TRUE } else { fail(ERROR_NOT_FOUND) }
 }

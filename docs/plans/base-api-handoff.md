@@ -1,28 +1,57 @@
 # Handoff: broad Windows API support, waves 3 to 7
 
-For the session that continues `base-api-breadth.md`. Written on 2026-12-25 by the session that did
-waves 1 and 2. Deleted at close-out with the ledger files and `base-api-tools/`.
+For the session that continues `base-api-breadth.md`. Written on 2026-12-25 by the session that did most of waves 1 and 2;
+corrected the same day by the one that finished them and goes on with waves 3 to 7. Deleted at close-out with the ledger files and
+`base-api-tools/`.
 
-Ready for waves 3 to 7: no. P04 and P08 are not merged, the decisions are not renumbered, master is not merged.
+Ready for waves 3 to 7: yes.
 
 ## State
 
 | Wave | Packages | State |
 |---|---|---|
-| 0 | tools, baseline, D1160 | done |
+| 0 | tools, baseline, D1270 | done |
 | 1 | P01 (245 of 245), P02 (107 of 108), P03 (157 of 160) | merged |
-| 2 | P06 (46 of 53) | merged |
-| 2 | P08 (124 of 133 written), P04 (265, being written) | not merged; the session that did waves 1 and 2 finishes them |
-| 3 | P05, P10, P16 | started and paused, not merged. See "Work begun" |
+| 2 | P06 (46 of 53), P08 (124 of 133) | merged |
+| 2 | P04 (229 of 265) | merged; two reviews against Wine, their findings fixed |
+| 3 | P05, P10, P16 | written and reviewed, on `wp/P05-wip`, `wp/P10-wip` and `wp/P16-wip`; not merged |
+| 6 | P14, P17 | begun, on `wp/P14-wip` and `wp/P17-wip` |
 | 4 to 7 | the rest | not started |
+
+Master (`fd14da35`) is merged into this branch.
 
 `python3 docs/plans/base-api-ledger.py --left` counts what each package lacks. Do not run the script
 without `--left`: it would rewrite the ledger, which is fixed.
 
+## The merge with master
+
+`fd14da35` was merged after the renumbering. What a later merge should know:
+
+- The thread block: master's `wait_node` is at 0x1940 (0x1080 on x86), `crt_errno` at 0x1948 (0x1088), `_r1` from 0x194C (0x108C).
+- `RegisterWaitForSingleObject` and `SetSearchPathMode` are ntdll's (P04) with master's rules from native runs (D1261, D1158).
+- The DLL search ends with `PATH`, once (D1210).
+- `IsValidSecurityDescriptor` is in `kernelbase/src/secbase.rs`; `__strncnt` is master's (D1265).
+- `ntdll/src/pool.rs` has two race fixes that master lacks: `disarm_wait` looks again under the thread's lock, and
+  `TpReleaseCleanupGroupMembers` takes its reference before it takes the group away.
+
+Checked after the merge: every static check, both guest-clippy targets, 5,350 host tests (one failure,
+`a_kill_that_waits_for_the_guest_drops_a_change`, which master has too) and the whole conformance suite. Of the cases that failed,
+all but these are in `base-fail.txt` or `master-fail.txt`:
+
+- `m11_d3d9_fullscreen`, `m11_wow64_d3d11_present_hidden`, `m11_wow64_gl_contexts`, `m11_wow64_gl_swap_bracket` and
+  `m11_wow64_vulkan_window` also fail on `fd14da35` alone on the same PC. They need a display that presents.
+- `m10_shown_size`, `m10_vulkan_window`, `m11_gdi_vulkan_handover` and `m11_vulkan_shared_window` failed on that PC before this work's
+  second wave too (`f7c31847`).
+- `m11_b_p04_pool_checks` (and `_x86`) waited on a pseudo-handle, which master's rule refuses (D1261); the test was corrected.
+- `m11_wow64_hotkey` failed once in a trial of this merge and passed in every later run. The cause is not known.
+
+`m9_gdi`, `m9_dpi`, `m10_gl_window_lavapipe` and `m10_gl_swap_interval_lavapipe` pass on a display with floating windows; a tiling
+one resizes their windows.
+
 ## Decision numbers
 
 Master uses D1160 to D1269 for other decisions, so all of this work's decisions get new numbers (the user, 2026-12-25).
-Published commit messages keep the old ones. **On this branch the change is still to come; it happens before master is merged.**
+Published commit messages keep the old ones. On this branch the change is made, before master was merged.
 
 | old | new | | old | new | | old | new |
 |---|---|---|---|---|---|---|---|
@@ -33,10 +62,8 @@ Published commit messages keep the old ones. **On this branch the change is stil
 | D1164 (P02) | D1274 | | D1171 (P06) | D1279 | | D1200 (P08) | D1284 |
 
 Waves 3 to 7: package *n* has D(1290+2*n*) and D(1291+2*n*), P05 D1300 and D1301 up to P19 D1328 and D1329. The next free one is
-D1330. In `wp/P05`, D1169 and D1170 become D1300 and D1301; in `wp/P10`, D1179 becomes D1310; in `wp/P16`, D1191 becomes D1322.
-
-`base-api-tools/renumber.py` holds the whole table. Run it once in each `wp/` branch's checkout, with `--apply`, before anything
-else is merged into that branch. It refuses a checkout that already holds master's decisions.
+D1330. The `-wip` branches are renumbered; `wp/P05`, `wp/P10` and `wp/P16` are old copies with the old numbers. `base-api-tools/renumber.py`
+holds the whole table and refuses a checkout that already holds master's decisions.
 
 NT calls do not change: P05 220 to 259, P18 260 to 279, P07 280 to 289. D1155 to D1159 and calls 206 to 219 belong to the
 32-bit graphics work.
@@ -101,48 +128,17 @@ SendMessage resumes them. Have them commit after every family.
 
 ## Work begun
 
-Pushed with the user's yes as `wp/P05`, `wp/P10` and `wp/P16`: neither reviewed nor compared with Wine. Renumber each
-("Decision numbers"), then merge it into the package's new worktree. Each package still goes to the pull request's branch as one squashed commit.
-
-- **P10 (gdi32), 0 of 148 functions.** Only layouts in `crates/nt-types`. What its agent found:
-  - Shapes, clipping and blits map through `gdi::xform::Mapping` (`device_rect`, `device_area`, `device_path`).
-    Ellipse, RoundRect, arcs and blits use the bounds of a rotated rectangle.
-  - Text (`crates/runtime/src/text.rs`) maps only the point and the rectangle in `ext_text_out`. Font size, metrics,
-    extents and `lpDx` are not scaled, and usp10 is the same. Plan: realize the LOGFONT scaled in `dc_font`, scale
-    `lpDx`, divide metrics back, and only when the scale is not 1, so that today's pixels stay.
-  - New DC state goes in one field of `Dc`, built in `new_dc`. Order: mapping, regions, paths and curves, object queries,
-    fonts and metrics, ANSI forms, palettes and bitmaps.
-- **P05 (NT calls), 49 of 176 names written** (D1169): tokens (calls 220 to 228), object directories, links, private
-  namespaces and `NtCompareObjects` (229 to 237), eleven kernel32 functions.
-  - No P05 guest program or case has run yet. Its `tested` lines, and the P02 lines it raised to `tested`, claim more than is
-    shown until these pass: `m11_b_p05_token`, `m11_b_p05_names`, their `wow64` twins, `m11_b_p02_token`,
-    `m11_b_p02_sd_checks`, and every case that opens tokens or named objects. Run them before the review.
-  - Rebuild xtask in the worktree first: an older one reports the new call numbers as unknown.
-  - Atoms, `NtSuspendProcess`, `NtResumeProcess` and state change objects (238 to 243) are begun in the last
-    commit of `wp/P05`: no ntdll stubs, tests, status lines or D1170 yet, and `check-guest-binaries` may fail until then.
-  - Then EA files, mailslots, reserve objects, `NtExtendSection`, sessions and the activity reference (numbers from 244 on), the
-    calls that ntdll can do without a number, and `AddResourceAttributeAce`.
-  - It opens the own token with `TOKEN_ALL_ACCESS` (amends D798), so that limit of P02 and P08 goes with it.
-  - `rtl::access`'s `entries` changed in P08 (D1176, D1200): expect a conflict there.
-- **P16 (msvcrt), all 404 names written, 78 tested** (D1191). ucrtbase's text functions moved to the shared guest crate
-  `guest-dlls/crt-text`; msvcrt's side is in `guest-dlls/msvcrt/src/text/`. 91 existing CRT cases pass.
-  - Still to write, each with a 32-bit twin: cases for classes, numbers, multibyte, conversions, wide formatting, scanning
-    and dates. Start with what only msvcrt has: the ten `swprintf*`/`swscanf*` thunks, the old float grammar, the
-    `_mbctype`/`_mbcasemap` tables. Existing functions that changed without a case: `strtol` and its kin in 32-bit programs, `is*`,
-    `tolower` and `toupper` above 0x7F, `sscanf`.
-  - A self-checking case for what Wine lacks or does otherwise (`_strerror_s`, `_strset_s`, `_strnset`'s result, `errno`).
-  - Double-byte pages go through ucrtbase's `_setmbcp`; msvcrt's own comes with P19, which needs storage behind `Crt::mbcp` and a
-    call to `crt_text::mbcs::refresh`.
-  - `docs/status.md` says "begun".
+The `wp/Pnn-wip` branches hold it, one commit per family; each package's decision says what it left out and why. Each goes to the
+branch of waves 3 to 7 as one squashed commit.
 
 ## Left for later packages and the close-out
 
 - **After P05:** nine functions of P08 wait for it: `DuplicateToken`, `DuplicateTokenEx`, `SetTokenInformation`,
   `PrivilegeCheck`, `AdjustTokenGroups`, `CreateRestrictedToken`, `ImpersonateAnonymousToken`, `AccessCheckByType`,
-  `AccessCheckByTypeResultList`. P02's gaps too: query-only tokens, and `RtlNewInstanceSecurityObject` (D1163, D1164).
+  `AccessCheckByTypeResultList`. P02's gaps too: query-only tokens, and `RtlNewInstanceSecurityObject` (D1273, D1274).
 - **For the user to decide:** the Um Al Qura calendar (P06) needs a month-length table, from ICU or .NET.
 - **For the pull request:** `CLAUDE.md`'s list of generated files should name `crates/rtl/src/script_data.rs`
   (`cargo xtask unicode-tables`).
-- **Native Windows runs,** after wave 3 and after wave 7, each only with the user's yes. Each decision from D1161 on
+- **Native Windows runs,** after wave 3 and after wave 7, each only with the user's yes. Each decision from D1271 on
   lists what is inferred.
 - **Close-out:** `base-api-breadth.md`, section 6.

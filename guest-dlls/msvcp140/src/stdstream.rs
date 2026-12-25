@@ -3,11 +3,12 @@
 //! ucrtbase's `stdin`, `stdout` and `stderr`, which keep no buffer of their
 //! own (synchronized with stdio).
 
-use core::sync::atomic::AtomicU64;
+use core::sync::atomic::{AtomicU64, AtomicUsize};
 
 use guest_common::field;
+use nt_types::wide;
 
-use crate::layout::{BasicIos, Filebuf, IosBase, Istream, Ostream, vbase};
+use crate::layout::{BasicIos, Filebuf, IosBase, Istream, Ostream, Slot, vbase};
 use crate::{imports, ios, istream, ostream, streambuf};
 
 // The objects are built in place in atomic words, writable through the
@@ -43,8 +44,9 @@ static FB_LOG: [AtomicU64; FB] = [const { AtomicU64::new(0) }; FB];
 
 /// `std::_Raise_handler`: the handler `_RAISE` calls when exceptions are
 /// disabled; null until a program sets it.
-#[unsafe(export_name = "?_Raise_handler@std@@3P6AXAEBVexception@stdext@@@ZEA")]
-pub static RAISE_HANDLER: AtomicU64 = AtomicU64::new(0);
+#[cfg_attr(not(target_arch = "x86"), unsafe(export_name = "?_Raise_handler@std@@3P6AXAEBVexception@stdext@@@ZEA"))]
+#[cfg_attr(target_arch = "x86", unsafe(export_name = "?_Raise_handler@std@@3P6AXABVexception@stdext@@@ZA"))]
+pub static RAISE_HANDLER: AtomicUsize = AtomicUsize::new(0);
 
 fn a<const N: usize>(s: &[AtomicU64; N]) -> u64 {
     s.as_ptr() as u64
@@ -59,24 +61,24 @@ pub fn flushed_at_exit() -> [u64; 3] {
 /// Construct the standard streams (process attach, after the locale).
 pub fn attach() {
     let (fin, fout, ferr) = (a(&FB_IN), a(&FB_OUT), a(&FB_ERR));
-    streambuf::filebuf_init(fin, imports::__acrt_iob_func(0));
-    streambuf::filebuf_init(fout, imports::__acrt_iob_func(1));
-    streambuf::filebuf_init(ferr, imports::__acrt_iob_func(2));
+    streambuf::filebuf_init(fin, wide(imports::__acrt_iob_func(0)));
+    streambuf::filebuf_init(fout, wide(imports::__acrt_iob_func(1)));
+    streambuf::filebuf_init(ferr, wide(imports::__acrt_iob_func(2)));
     let (cin, cout, cerr) = (a(&CIN), a(&COUT), a(&CERR));
     istream::ctor(cin, fin, 1, 1);
     ostream::ctor(cout, fout, 1, 1);
     ostream::ctor(cerr, ferr, 1, 1);
     // [narrow.stream.objects]: cin and cerr are tied to cout, and cerr is
     // unit-buffered.
-    field!(ios::bios(vbase(cin)), BasicIos.tiestr).write(cout);
+    field!(ios::bios(vbase(cin)), BasicIos.tiestr).put(cout);
     let e = vbase(cerr);
-    field!(ios::bios(e), BasicIos.tiestr).write(cout);
+    field!(ios::bios(e), BasicIos.tiestr).put(cout);
     let flags = field!(ios::base(e), IosBase.fmtfl);
     flags.write(flags.read() | crt::iostream::flags::UNITBUF);
     // clog (D880): its own filebuf on stderr, neither tied nor
     // unit-buffered ([narrow.stream.objects] asks neither; what MSVC's own
     // clog sets is not observed).
     let flog = a(&FB_LOG);
-    streambuf::filebuf_init(flog, imports::__acrt_iob_func(2));
+    streambuf::filebuf_init(flog, wide(imports::__acrt_iob_func(2)));
     ostream::ctor(a(&CLOG), flog, 1, 1);
 }

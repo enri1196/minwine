@@ -1,0 +1,7 @@
+# M11, D1323 (tests/guest-progs/m11_b_p16_classes.c): msvcrt's character
+# classes and case functions, narrow and wide, with their _l and mask forms,
+# over every byte and Latin-1 character, in "C" and in code page 1252.
+exe = m11_b_p16_classes.exe
+since = M11
+timeout-seconds = 60
+profiles = no-display

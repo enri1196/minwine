@@ -1,0 +1,10 @@
+# M11, D1155, D1170, D1171, self-checking
+# (tests/guest-progs/m11_wow64_d3d_load.c): DXVK's 32-bit DLLs and
+# d3dcompiler_47.dll load from SysWOW64, and there is no 32-bit d3d12.dll.
+# Needs `cargo xtask dxvk-stage`, no Vulkan driver. No goldens: it must exit
+# 0 (D49).
+exe = m11_wow64_d3d_load.exe
+since = M11
+oracle = no
+timeout-seconds = 60
+profiles = no-display

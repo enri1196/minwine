@@ -153,7 +153,9 @@ pub trait Crypto {
     fn hasher(&mut self, alg: HashAlg) -> Option<Self::Hasher>;
     /// Whether `signature` is `key`'s signature of `digest` (made with
     /// `alg`): PKCS #1 v1.5 for RSA, `r || s` (each `field_len`) for ECDSA.
-    fn verify(&mut self, key: &PublicKey<'_>, alg: HashAlg, digest: &[u8], signature: &[u8]) -> bool;
+    /// With `bare` an RSA signature may also hold the digest alone, without
+    /// the `DigestInfo` that names its hash (D1207).
+    fn verify(&mut self, key: &PublicKey<'_>, alg: HashAlg, digest: &[u8], signature: &[u8], bare: bool) -> bool;
 
     /// The digest of `parts`, concatenated.
     fn digest(&mut self, alg: HashAlg, parts: &[&[u8]]) -> Option<Digest> {
@@ -230,11 +232,16 @@ pub fn verify_key(
     let key = key.ok_or(status::NTE_BAD_ALGID)?;
     let d = crypto.digest(hash, data).ok_or(status::NTE_BAD_ALGID)?;
     let ok = match key {
-        PublicKey::Rsa { .. } if rsa => crypto.verify(&key, hash, d.as_bytes(), signature),
+        // A PKCS #7 signer that names only `rsaEncryption` has its hash named
+        // beside it, and some leave it out of the signature: Symantec's time
+        // stamps do (D1207).
+        PublicKey::Rsa { .. } if rsa => {
+            crypto.verify(&key, hash, d.as_bytes(), signature, alg.oid == oid::RSA_ENCRYPTION)
+        }
         PublicKey::Ec { curve, .. } if !rsa => {
             let mut buf = [0u8; 132];
             match ecdsa_raw(signature, curve.field_len(), &mut buf) {
-                Some(raw) => crypto.verify(&key, hash, d.as_bytes(), raw),
+                Some(raw) => crypto.verify(&key, hash, d.as_bytes(), raw, false),
                 None => false,
             }
         }

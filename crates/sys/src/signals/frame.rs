@@ -4,7 +4,7 @@
 
 use core::mem::offset_of;
 
-use nt_types::abi::{Context, Plain, XmmSaveArea32};
+use nt_types::abi::{Context, Context32, Plain, XmmSaveArea32};
 
 use super::{FP_SW_BYTES, FP_XSTATE_MAGIC1, FXSAVE_SIZE, FpxSwBytes, GPR, XStateHead, context_of, reg};
 
@@ -60,15 +60,24 @@ impl SignalFrame {
         Some(unsafe { self.fpstate.cast::<[u8; FXSAVE_SIZE]>().read_unaligned() })
     }
 
-    /// Every register of the interrupted code.
+    /// Was 32-bit code interrupted (D1125)?
+    pub(crate) fn is_32(&self) -> bool {
+        self.general()[reg::CSGSFS] & 0xFFFF == u64::from(Context32::USER_CS)
+    }
+
+    /// Every register of the interrupted code, 32-bit code's as
+    /// [`Context::X86`] has them (D1190).
     pub(crate) fn context(&self) -> Context {
-        context_of(&self.general(), self.fx().as_ref())
+        let c = context_of(&self.general(), self.fx().as_ref());
+        if self.is_32() { c.as_x86() } else { c }
     }
 
     /// The interrupted code goes on with `c`'s general registers, RIP,
-    /// flags, x87 and SSE state. The segment and debug registers stay.
+    /// flags, x87 and SSE state. The segment and debug registers stay, and
+    /// R8 to R15 of 32-bit code, which has none.
     pub(crate) fn set_context(&mut self, c: &Context) {
-        for (n, r) in GPR.into_iter().enumerate() {
+        let count = if self.is_32() { 8 } else { GPR.len() };
+        for (n, r) in GPR.into_iter().enumerate().take(count) {
             self.set(r, c.reg(n));
         }
         self.set(reg::RIP, c.rip);

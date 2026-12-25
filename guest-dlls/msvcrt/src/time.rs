@@ -44,7 +44,7 @@ static SET: AtomicBool = AtomicBool::new(false);
 static NAMES: [[core::sync::atomic::AtomicU64; 8]; 2] =
     [const { [const { core::sync::atomic::AtomicU64::new(0) }; 8] }; 2];
 
-fn name_addr(i: usize) -> u64 {
+pub fn name_addr(i: usize) -> u64 {
     NAMES[i].as_ptr() as u64
 }
 
@@ -71,7 +71,7 @@ fn save(z: &Zone) {
     ZONE[4].store(pack(b), Ordering::Relaxed);
 }
 
-fn zone() -> Zone {
+pub fn zone() -> Zone {
     if !SET.load(Ordering::Acquire) {
         _tzset();
     }
@@ -213,7 +213,7 @@ pub extern "C" fn strftime(buf: Ptr, size: Ptr, format: Ptr, tm: Ptr) -> u64 {
     let z = zone();
     let locale =
         if crate::locale::state().get(5) == crt::locale::Locale::C { TimeLocale::C } else { TimeLocale::EnglishUs };
-    let cx = Context { locale, zone: &z, std_name: cstr(name_addr(0)), dst_name: cstr(name_addr(1)) };
+    let cx = Context { locale, zone: &z, std_name: cstr(name_addr(0)), dst_name: cstr(name_addr(1)), legacy: true };
     let size = size.min(i32::MAX as u64) as usize;
     let mut out = ProgramBuffer { at: GuestPtr::new(buf), len: size - 1 };
     match calendar::strftime(&mut out, cstr(format), &t, &cx) {

@@ -1,0 +1,7 @@
+# M11, self-checking (tests/guest-progs/m11_msvcrt_exception.c): the class
+# exception and the descriptor table of msvcrt.dll (D1230, D1256).
+# No goldens: it must exit 0 (D49).
+exe = m11_msvcrt_exception.exe
+since = M11
+oracle = no
+profiles = no-display

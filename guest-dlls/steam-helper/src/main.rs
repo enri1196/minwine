@@ -22,6 +22,8 @@
 //!    `vguiPopupWindow` titled "Steam" with its own message thread, and
 //!    `HKCU\Software\Valve\Steam\Apps\<SteamAppId>` with `Installed` and
 //!    `Running` 1 and `Updating` 0.
+//!    The oldest games also get the client's folder in front of `PATH`, where
+//!    they look for Valve's `Steam.dll` (D1184).
 //! 4. It starts the rest of its command line as its child, with its own
 //!    environment, current directory and console, waits for it, clears
 //!    `pid` and the app's `Running`, and exits with the game's exit code.
@@ -80,7 +82,12 @@ fn run() -> u32 {
     // Steam, as on Windows.
     let app = if active.is_some() {
         presence();
-        app_running()
+        app_id().and_then(|id| {
+            if helper::has_client_on_path(id) {
+                client_on_path();
+            }
+            app_running(id)
+        })
     } else {
         None
     };
@@ -300,9 +307,8 @@ extern "system" fn window_proc(hwnd: u64, msg: u32, wp: u64, lp: u64) -> u64 {
     imports::DefWindowProcW(hwnd, msg, wp, lp)
 }
 
-/// Step 3, the game's `Apps` key (D900): the open key with `Running` set,
-/// or `None` when `SteamAppId` names no app or the key cannot be made.
-fn app_running() -> Option<u64> {
+/// The game's app id, or `None` when `SteamAppId` names no app.
+fn app_id() -> Option<u32> {
     let mut name = Wide::new(&["SteamAppId"]);
     let mut value = [0u16; 16];
     let n = imports::GetEnvironmentVariableW(name.addr(), ptr::addr_of(&mut value), value.len() as u32) as usize;
@@ -313,7 +319,29 @@ fn app_running() -> Option<u64> {
     for (a, &u) in ascii.iter_mut().zip(&value[..n]) {
         *a = u8::try_from(u).unwrap_or(b'?');
     }
-    let id = steam_abi::parse_app_id(&ascii[..n])?;
+    steam_abi::parse_app_id(&ascii[..n])
+}
+
+/// The client's folder in front of this program's `PATH`, which the game gets
+/// (D1184). Without a `PATH`, or with one too long for that, it stays as it is.
+fn client_on_path() {
+    let mut name = Wide::new(&["PATH"]);
+    let mut value = [0u16; MAX_COMMAND_LINE];
+    let front = Wide::new(&[CLIENT_DIR, ";"]);
+    value[..front.n].copy_from_slice(&front.u[..front.n]);
+    let rest = ptr::addr_of(&mut value) + 2 * front.n as u64;
+    let room = value.len() - front.n;
+    let n = imports::GetEnvironmentVariableW(name.addr(), rest, room as u32) as usize;
+    if n == 0 || n >= room {
+        log::log(&[b"steam.exe: no PATH to put the client's folder in front of (D1184)"]);
+        return;
+    }
+    imports::SetEnvironmentVariableW(name.addr(), ptr::addr_of(&mut value));
+}
+
+/// Step 3, the `Apps` key of game `id` (D900): the open key with `Running` set,
+/// or `None` when the key cannot be made.
+fn app_running(id: u32) -> Option<u64> {
     let mut digits = [0u8; 10];
     let key = create_key(
         HKEY_CURRENT_USER,

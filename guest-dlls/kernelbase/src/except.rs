@@ -5,41 +5,48 @@
 //! The vectored handlers are forwarders to ntdll (`exports.def`), as on
 //! Windows.
 
-#[cfg(not(target_arch = "x86"))]
 use core::mem::offset_of;
 use core::sync::atomic::{AtomicU64, Ordering};
 
 use guest_common::field;
-use guest_common::ptr::{self, GuestPtr, addr_of};
+use guest_common::ptr::{self, GuestPtr, addr_of, read_u32, write_ptr, write_u32, write_u64};
 #[cfg(not(target_arch = "x86"))]
-use guest_common::ptr::{read_u32, write_ptr, write_u32, write_u64};
-use nt_types::abi::{ExceptionRecord, disposition as disp};
-// x64 contexts only: x86 has no xstate yet (D1131).
-#[cfg(not(target_arch = "x86"))]
-use nt_types::abi::{Context, XmmSaveArea32};
+use nt_types::abi::Context;
+#[cfg(target_arch = "x86")]
+use nt_types::abi::Context32 as Context;
+use nt_types::abi::{ExceptionRecord, XmmSaveArea32, disposition as disp};
 use nt_types::{Handle, NtStatus};
 
-#[cfg(not(target_arch = "x86"))]
 use crate::base::{self, FALSE, TRUE, err};
 use crate::imports;
-use nt_types::Ptr;
-#[cfg(not(target_arch = "x86"))]
-use nt_types::SPtr;
+use nt_types::{Ptr, SPtr};
 
-/// Where a `CONTEXT`'s `FltSave` starts, and its `Xmm0` (0x100 and 0x1A0).
+/// Where a `CONTEXT`'s FXSAVE image starts, and its `Xmm0`: `FltSave` (0x100
+/// and 0x1A0), or the x86 `ExtendedRegisters` (0xCC and 0x16C); how many XMM
+/// registers it has, and the flag that selects it (D1192). `ARCH` is
+/// `CONTEXT_AMD64` or `CONTEXT_i386`.
 #[cfg(not(target_arch = "x86"))]
 const FLT_SAVE: usize = offset_of!(Context, flt_save);
-#[cfg(not(target_arch = "x86"))]
+#[cfg(target_arch = "x86")]
+const FLT_SAVE: usize = offset_of!(Context, extended_registers);
 const XMM0: usize = FLT_SAVE + offset_of!(XmmSaveArea32, xmm_registers);
 #[cfg(not(target_arch = "x86"))]
 const _: () = assert!(FLT_SAVE == 0x100 && XMM0 == 0x1A0);
+#[cfg(target_arch = "x86")]
+const _: () = assert!(FLT_SAVE == 0xCC && XMM0 == 0x16C);
+const XMM_COUNT: usize = if cfg!(target_arch = "x86") { 8 } else { 16 };
+#[cfg(not(target_arch = "x86"))]
+const ARCH: u32 = Context::AMD64;
+#[cfg(target_arch = "x86")]
+const ARCH: u32 = Context::I386;
+#[cfg(not(target_arch = "x86"))]
+const FXSAVE_PART: u32 = Context::FLOATING_POINT;
+#[cfg(target_arch = "x86")]
+const FXSAVE_PART: u32 = Context::EXTENDED_REGISTERS;
 
 /// `XSTATE_LEGACY_FLOATING_POINT`, `XSTATE_LEGACY_SSE` and their mask.
-#[cfg(not(target_arch = "x86"))]
 const XSTATE_LEGACY_FLOATING_POINT: u32 = 0;
-#[cfg(not(target_arch = "x86"))]
 const XSTATE_LEGACY_SSE: u32 = 1;
-#[cfg(not(target_arch = "x86"))]
 const XSTATE_MASK_LEGACY: u64 = 3;
 
 // `void DebugBreak(void)` (D798 item 3): a breakpoint exception in the
@@ -156,8 +163,7 @@ pub extern "system" fn RaiseFailFastException(record: Ptr, _context: Ptr, _flags
 // ------------------------------------------------------------ thread contexts
 
 /// `BOOL GetThreadContext(HANDLE hThread, LPCONTEXT lpContext)`: of any
-/// thread of this process (D78, D792, D1106).
-#[cfg(not(target_arch = "x86"))]
+/// thread of this process (D78, D792, D1106, D1190).
 #[unsafe(no_mangle)]
 pub extern "system" fn GetThreadContext(thread: SPtr, context: Ptr) -> u32 {
     let thread = nt_types::wide_s(thread);
@@ -167,7 +173,6 @@ pub extern "system" fn GetThreadContext(thread: SPtr, context: Ptr) -> u32 {
 
 /// `BOOL SetThreadContext(HANDLE hThread, const CONTEXT *lpContext)`: of any
 /// thread of this process, except debug registers.
-#[cfg(not(target_arch = "x86"))]
 #[unsafe(no_mangle)]
 pub extern "system" fn SetThreadContext(thread: SPtr, context: Ptr) -> u32 {
     let thread = nt_types::wide_s(thread);
@@ -175,12 +180,45 @@ pub extern "system" fn SetThreadContext(thread: SPtr, context: Ptr) -> u32 {
     base::bool_of(imports::NtSetContextThread(thread, context))
 }
 
+/// `BOOL Wow64GetThreadContext(HANDLE hThread, PWOW64_CONTEXT lpContext)`: in
+/// a 32-bit program `GetThreadContext` (D1191). A 64-bit program's own
+/// threads have no 32-bit registers, and it cannot reach another process's
+/// (D278): it gets [`no_wow64_context`].
+#[unsafe(no_mangle)]
+pub extern "system" fn Wow64GetThreadContext(thread: SPtr, context: Ptr) -> u32 {
+    #[cfg(target_arch = "x86")]
+    return GetThreadContext(thread, context);
+    #[cfg(not(target_arch = "x86"))]
+    no_wow64_context(thread, context)
+}
+
+/// `BOOL Wow64SetThreadContext(HANDLE hThread, const WOW64_CONTEXT *lpContext)`:
+/// in a 32-bit program `SetThreadContext`, else as [`Wow64GetThreadContext`]
+/// (D1191).
+#[unsafe(no_mangle)]
+pub extern "system" fn Wow64SetThreadContext(thread: SPtr, context: Ptr) -> u32 {
+    #[cfg(target_arch = "x86")]
+    return SetThreadContext(thread, context);
+    #[cfg(not(target_arch = "x86"))]
+    no_wow64_context(thread, context)
+}
+
+/// The error of a 64-bit program's `Wow64GetThreadContext`: what a
+/// `GetThreadContext` of the thread fails with, else
+/// `ERROR_INVALID_PARAMETER` (inferred, D1191).
+#[cfg(not(target_arch = "x86"))]
+fn no_wow64_context(thread: SPtr, _context: Ptr) -> u32 {
+    // No part is selected: the call only looks at the handle.
+    let mut nothing = Context { context_flags: Context::AMD64, ..Context::default() };
+    let s = imports::NtGetContextThread(nt_types::wide_s(thread), addr_of(&mut nothing));
+    if NtStatus(s).is_success() { base::fail(err::INVALID_PARAMETER) } else { base::bool_of(s) }
+}
+
 // ------------------------------------------------------------ extended context
 
 /// `BOOL InitializeContext2(PVOID Buffer, DWORD ContextFlags, PCONTEXT *Context, PDWORD ContextLength,
 /// ULONG64 XStateCompactionMask)`: without a buffer, or with one too small,
 /// `ERROR_INSUFFICIENT_BUFFER` and the length needed.
-#[cfg(not(target_arch = "x86"))]
 #[unsafe(no_mangle)]
 pub extern "system" fn InitializeContext2(buffer: Ptr, flags: u32, context: Ptr, length: Ptr, mask: u64) -> u32 {
     let buffer = nt_types::wide(buffer);
@@ -206,17 +244,12 @@ pub extern "system" fn InitializeContext2(buffer: Ptr, flags: u32, context: Ptr,
 }
 
 /// `BOOL InitializeContext(PVOID Buffer, DWORD ContextFlags, PCONTEXT *Context, PDWORD ContextLength)`
-#[cfg(not(target_arch = "x86"))]
 #[unsafe(no_mangle)]
 pub extern "system" fn InitializeContext(buffer: Ptr, flags: u32, context: Ptr, length: Ptr) -> u32 {
-    let buffer = nt_types::wide(buffer);
-    let context = nt_types::wide(context);
-    let length = nt_types::wide(length);
     InitializeContext2(buffer, flags, context, length, u64::MAX)
 }
 
 /// `BOOL CopyContext(PCONTEXT Destination, DWORD ContextFlags, PCONTEXT Source)`
-#[cfg(not(target_arch = "x86"))]
 #[unsafe(no_mangle)]
 pub extern "system" fn CopyContext(dst: Ptr, flags: u32, src: Ptr) -> u32 {
     let dst = nt_types::wide(dst);
@@ -225,7 +258,6 @@ pub extern "system" fn CopyContext(dst: Ptr, flags: u32, src: Ptr) -> u32 {
 }
 
 /// `DWORD64 GetEnabledXStateFeatures(void)`: x87 and SSE (D83).
-#[cfg(not(target_arch = "x86"))]
 #[unsafe(no_mangle)]
 pub extern "system" fn GetEnabledXStateFeatures() -> u64 {
     imports::RtlGetEnabledExtendedFeatures(u64::MAX)
@@ -233,69 +265,63 @@ pub extern "system" fn GetEnabledXStateFeatures() -> u64 {
 
 /// `DWORD64 GetThreadEnabledXStateFeatures(void)`: every thread has the
 /// process's features.
-#[cfg(not(target_arch = "x86"))]
 #[unsafe(no_mangle)]
 pub extern "system" fn GetThreadEnabledXStateFeatures() -> u64 {
     GetEnabledXStateFeatures()
 }
 
 /// The `ContextFlags` of the program's `CONTEXT` at `context`.
-#[cfg(not(target_arch = "x86"))]
 fn flags_of(context: u64) -> GuestPtr<u32> {
     field!(GuestPtr::<Context>::new(context), Context.context_flags)
 }
 
-#[cfg(not(target_arch = "x86"))]
 fn context_flags(context: u64) -> u32 {
     flags_of(context).read()
 }
 
 /// `BOOL GetXStateFeaturesMask(PCONTEXT Context, PDWORD64 FeatureMask)`: the
 /// legacy features if the context has its floating-point state.
-#[cfg(not(target_arch = "x86"))]
 #[unsafe(no_mangle)]
 pub extern "system" fn GetXStateFeaturesMask(context: Ptr, mask: Ptr) -> u32 {
     let context = nt_types::wide(context);
     let mask = nt_types::wide(mask);
     let flags = context_flags(context);
-    if flags & Context::AMD64 == 0 {
+    if flags & ARCH == 0 {
         return FALSE;
     }
-    write_u64(mask, if flags & Context::FLOATING_POINT == Context::FLOATING_POINT { XSTATE_MASK_LEGACY } else { 0 });
+    write_u64(mask, if flags & FXSAVE_PART == FXSAVE_PART { XSTATE_MASK_LEGACY } else { 0 });
     TRUE
 }
 
 /// `BOOL SetXStateFeaturesMask(PCONTEXT Context, DWORD64 FeatureMask)`: a
 /// legacy feature selects the floating-point state; any other needs AVX
 /// state, which no context has here (D83).
-#[cfg(not(target_arch = "x86"))]
 #[unsafe(no_mangle)]
 pub extern "system" fn SetXStateFeaturesMask(context: Ptr, mask: u64) -> u32 {
     let context = nt_types::wide(context);
     let flags = context_flags(context);
-    if flags & Context::AMD64 == 0 {
+    if flags & ARCH == 0 {
         return FALSE;
     }
     if mask & XSTATE_MASK_LEGACY != 0 {
-        flags_of(context).write(flags | Context::FLOATING_POINT);
+        flags_of(context).write(flags | FXSAVE_PART);
     }
     if mask & !XSTATE_MASK_LEGACY == 0 { TRUE } else { FALSE }
 }
 
 /// `PVOID LocateXStateFeature(PCONTEXT Context, DWORD FeatureId, PDWORD Length)`:
-/// the x87 state is the start of `FltSave`, the SSE state its XMM
+/// the x87 state is the start of the FXSAVE image, the SSE state its XMM
 /// registers; no other feature exists here.
-#[cfg(not(target_arch = "x86"))]
 #[unsafe(no_mangle)]
 pub extern "system" fn LocateXStateFeature(context: Ptr, id: u32, length: Ptr) -> u64 {
     let context = nt_types::wide(context);
     let length = nt_types::wide(length);
-    if context_flags(context) & Context::AMD64 == 0 {
+    if context_flags(context) & ARCH == 0 {
         return 0;
     }
     let (at, len) = match id {
         XSTATE_LEGACY_FLOATING_POINT => (FLT_SAVE, XMM0 - FLT_SAVE),
-        XSTATE_LEGACY_SSE => (XMM0, 16 * 16),
+        XSTATE_LEGACY_SSE => (XMM0, XMM_COUNT * 16),
         _ => return 0,
     };
     if length != 0 {

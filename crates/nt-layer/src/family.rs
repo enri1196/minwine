@@ -285,8 +285,9 @@ nt_types::abi_struct! {
 
 nt_types::abi_struct! {
     #[layout(size = 2056, no_padding)]
-    /// A member's image path (D543), written by the member itself as it
-    /// starts, for `QueryFullProcessImageNameW` from other processes.
+    /// A member's image path (D543), written by its creator (D1220) and by the
+    /// member itself as it starts, for `QueryFullProcessImageNameW` from other
+    /// processes.
     #[repr(C)]
     struct ImageEntry {
         len: u32 = 0,
@@ -548,8 +549,8 @@ const DATA_MAP: usize = offset_of!(Arena, data_map);
 const DATA: usize = offset_of!(Arena, data);
 
 // The members' image paths (D543): one entry per member slot, written by
-// the member itself as it starts, for QueryFullProcessImageNameW from
-// other processes.
+// its creator (D1220) and by the member itself as it starts, for
+// QueryFullProcessImageNameW from other processes.
 /// Most UTF-16 units of a stored path, its NUL not counted.
 pub const IMAGE_UNITS: usize = 1023;
 const IMAGES: usize = offset_of!(Arena, images);
@@ -1053,6 +1054,8 @@ impl Family {
             f.put(m + M_EXIT_SET, 0);
             f.put(m + M_CONSOLE_RECORD, 0);
             f.put(m + M_CONSOLE_TTY, 0);
+            // The slot's last member may have been a 32-bit process.
+            f.put(m + M_WOW64_PEB, 0);
             f.clear_image(i);
             f.w32(m + M_STATE).store(LIVE, Ordering::Release);
             drop(g);
@@ -1373,11 +1376,18 @@ impl Family {
     /// other members' `QueryFullProcessImageNameW`. A path longer than
     /// [`IMAGE_UNITS`] is not stored, only marked as too long.
     pub fn set_image_path(&self, units: &[u16]) {
-        if self.member as usize >= MEMBER_CAP {
+        self.set_member_image_path(self.member, units);
+    }
+
+    /// Record the image path of the reserved member `i` for the child that
+    /// will be it (D1220): its creator, and anyone else, may ask as soon as
+    /// the process exists, before it has recorded its own.
+    pub fn set_member_image_path(&self, i: u32, units: &[u16]) {
+        if i as usize >= MEMBER_CAP {
             return;
         }
         let _g = self.lock();
-        let o = self.image_off(self.member);
+        let o = self.image_off(i);
         if units.len() > IMAGE_UNITS {
             self.put(o + IM_LEN, 0);
             self.put(o + IM_LONG, 1);
@@ -3043,6 +3053,70 @@ impl Family {
         self.put(off + N_STATE, LIVE);
         self.put(o + O_NAME, n + 1);
         Ok(())
+    }
+
+    /// [`insert_name`](Self::insert_name) for the event `id` that stands for
+    /// something else than an event: `mark`, not 0, says for what, and `text`
+    /// is kept with the name, both together at most [`NAME_UNITS`] (D1300).
+    pub fn insert_marked(
+        &self,
+        g: &Guard<'_>,
+        name: &[u16],
+        id: ObjId,
+        mark: u64,
+        text: &[u16],
+    ) -> Result<(), NtStatus> {
+        if name.len() + text.len() > NAME_UNITS {
+            return Err(NtStatus::INSUFFICIENT_RESOURCES);
+        }
+        self.insert_name(g, name, id)?;
+        let o = self.valid(id).ok_or(NtStatus::INVALID_HANDLE)?;
+        self.w64(o + O_X0).store(mark, Ordering::Relaxed);
+        self.w64(o + O_X1).store(text.len() as u64, Ordering::Relaxed);
+        let entry = self.name_off(self.get(o + O_NAME) - 1);
+        for (i, &u) in (name.len()..).zip(text) {
+            let at = entry + N_UNITS + (i & !1) * 2;
+            let (w, u) = (self.get(at), u32::from(u));
+            self.put(at, if i.is_multiple_of(2) { w & 0xFFFF_0000 | u } else { w & 0xFFFF | u << 16 });
+        }
+        Ok(())
+    }
+
+    /// What the event `id` stands for: 0 for itself.
+    pub fn mark(&self, _g: &Guard<'_>, id: ObjId) -> u64 {
+        match self.valid(id) {
+            // A timer is an event too, with a use of its own for the word.
+            Some(o) if self.get(o + O_KIND) == ObjKind::Event as u32 && self.get(o + O_FLAGS) & TF_TIMER == 0 => {
+                self.w64(o + O_X0).load(Ordering::Relaxed)
+            }
+            _ => 0,
+        }
+    }
+
+    /// The name of `id` as it was given, and the text kept with it.
+    pub fn name_and_text(&self, g: &Guard<'_>, id: ObjId) -> (Vec<u16>, Vec<u16>) {
+        let Some(o) = self.valid(id) else { return Default::default() };
+        let n = self.get(o + O_NAME) as usize;
+        if n == 0 || n > NAME_CAP {
+            return Default::default();
+        }
+        let off = self.name_off(n as u32 - 1);
+        let len = (self.get(off + N_LEN) as usize).min(NAME_UNITS);
+        let extra = if self.mark(g, id) == 0 { 0 } else { self.w64(o + O_X1).load(Ordering::Relaxed) as usize };
+        let units = |r: std::ops::Range<usize>| r.map(|i| self.unit(off, i)).collect();
+        (units(0..len), units(len..len.saturating_add(extra).min(NAME_UNITS)))
+    }
+
+    /// The object named `name` with this `mark` stays, but no name finds it
+    /// any more (D1300).
+    pub fn remove_marked(&self, g: &Guard<'_>, name: &[u16], mark: u64) {
+        let there = self.lookup_name(g, name, false).filter(|&id| self.mark(g, id) == mark);
+        let Some(o) = there.and_then(|id| self.valid(id)) else { return };
+        let n = self.get(o + O_NAME);
+        if n != 0 && n as usize <= NAME_CAP {
+            self.put(self.name_off(n - 1) + N_STATE, FREE);
+        }
+        self.put(o + O_NAME, 0);
     }
 }
 

@@ -29,6 +29,7 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
     fn SizeofResource(module: Ptr, res: Ptr) -> u32;
     fn GetModuleFileNameW(module: Ptr, buf: Ptr, len: u32) -> u32;
     fn MultiByteToWideChar(cp: u32, flags: u32, src: Ptr, len: i32, dst: Ptr, dstlen: i32) -> i32;
+    fn GetLocaleInfoW(locale: u32, ty: u32, buf: Ptr, len: i32) -> i32;
     fn lstrcmpiW(a: Ptr, b: Ptr) -> i32;
     fn WideCharToMultiByte(cp: u32, flags: u32, src: Ptr, len: i32, dst: Ptr, dstlen: i32, def: Ptr, used: Ptr) -> i32;
 }
@@ -73,6 +74,7 @@ guest_common::imports! { "minwine_user32", raw_user32;
     fn EnableMenuItem(menu: SPtr, item: u32, flags: u32) -> u32;
     fn InvalidateRect(hwnd: SPtr, rect: Ptr, erase: u32) -> u32;
     fn RegisterClassExW(class: Ptr) -> u16;
+    fn UnregisterClassW(name: Ptr, inst: Ptr) -> u32;
     fn BeginPaint(hwnd: SPtr, ps: Ptr) -> u64;
     fn EndPaint(hwnd: SPtr, ps: Ptr) -> u32;
     fn FillRect(hdc: SPtr, rect: Ptr, brush: SPtr) -> i32;
@@ -114,6 +116,14 @@ guest_common::imports! { "minwine_user32", raw_user32;
     fn LoadCursorW(inst: Ptr, name: Ptr) -> u64;
     fn SetCursor(cursor: SPtr) -> u64;
     fn GetScrollInfo(hwnd: SPtr, bar: i32, info: Ptr) -> u32;
+    fn GetWindow(hwnd: SPtr, cmd: u32) -> u64;
+    fn GetClassNameW(hwnd: SPtr, buf: Ptr, len: i32) -> i32;
+    fn CreateCaret(hwnd: SPtr, bitmap: SPtr, cx: i32, cy: i32) -> u32;
+    fn DestroyCaret() -> u32;
+    fn SetCaretPos(x: i32, y: i32) -> u32;
+    fn ShowCaret(hwnd: SPtr) -> u32;
+    fn GetKeyNameTextW(lparam: i32, buf: Ptr, len: i32) -> i32;
+    fn MapVirtualKeyW(code: u32, ty: u32) -> u32;
     fn SetScrollInfo(hwnd: SPtr, bar: i32, info: Ptr, redraw: u32) -> i32;
 }
 

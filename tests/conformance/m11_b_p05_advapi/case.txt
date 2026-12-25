@@ -1,0 +1,8 @@
+# M11, D1301 (tests/guest-progs/m11_b_p05_advapi.c): advapi32's token
+# functions over D1300's calls, access checks by object type among them.
+# Self-checking, no goldens: it must exit 0 (D49).
+exe = m11_b_p05_advapi.exe
+since = M11
+oracle = no
+profiles = no-display
+timeout-seconds = 60

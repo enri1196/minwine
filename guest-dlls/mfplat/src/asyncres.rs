@@ -17,6 +17,15 @@ use crate::imports::{self as k, HeapBlock};
 use crate::ptr;
 use crate::ptr::GuestPtr;
 use guest_common::field;
+use nt_types::{Ptr, narrow, wide};
+
+/// `OVERLAPPED`: 32 bytes on x64, 20 on x86.
+#[repr(C)]
+pub struct Overlapped {
+    pub internal: [Ptr; 2],
+    pub offset: [u32; 2],
+    pub event: Ptr,
+}
 
 /// The SDK's `MFASYNCRESULT`: the vtable, an `OVERLAPPED`, `pCallback`,
 /// `hrStatusResult`, `dwBytesTransferred`, `hEvent`; then ours. A zeroed
@@ -24,16 +33,15 @@ use guest_common::field;
 /// through `GuestPtr` projections.
 #[repr(C)]
 pub struct Res {
-    pub vtbl: u64,
-    pub overlapped: [u64; 4],
-    pub callback: u64,
+    pub vtbl: Ptr,
+    pub overlapped: Overlapped,
+    pub callback: Ptr,
     pub status: u32,
     pub bytes: u32,
-    pub event: u64,
+    pub event: Ptr,
     pub refs: u32,
-    pub _pad: u32,
-    pub object: u64,
-    pub state: u64,
+    pub object: Ptr,
+    pub state: Ptr,
 }
 
 fn at(o: u64) -> GuestPtr<Res> {
@@ -69,36 +77,39 @@ pub fn create(object: u64, callback: u64, state: u64, out: u64) -> u32 {
         return hr::E_POINTER;
     }
     let Some(o) = HeapBlock::new_zeroed(size_of::<Res>() as u64) else {
-        ptr::write_u64(out, 0);
+        ptr::write_ptr(out, 0);
         return hr::E_OUTOFMEMORY;
     };
     let o = o.into_raw();
-    ptr::write_u64(o, VTBL.load(Ordering::Acquire));
+    ptr::write_ptr(o, VTBL.load(Ordering::Acquire));
     field!(at(o), Res.refs).write(1);
     for p in [callback, object, state] {
         com::add_ref(p);
     }
-    field!(at(o), Res.callback).write(callback);
-    field!(at(o), Res.object).write(object);
-    field!(at(o), Res.state).write(state);
-    ptr::write_u64(out, o);
+    field!(at(o), Res.callback).write(narrow(callback));
+    field!(at(o), Res.object).write(narrow(object));
+    field!(at(o), Res.state).write(narrow(state));
+    ptr::write_ptr(out, o);
     hr::S_OK
 }
 
-extern "system" fn query_interface(this: u64, iid: u64, out: u64) -> u32 {
+extern "system" fn query_interface(this: nt_types::Ptr, iid: nt_types::Ptr, out: nt_types::Ptr) -> u32 {
+    let (this, iid, out) = (nt_types::wide(this), nt_types::wide(iid), nt_types::wide(out));
     com::qi(this, iid, out, &[IID_IUNKNOWN, IID_IMFASYNCRESULT], add_ref)
 }
 
-extern "system" fn add_ref(this: u64) -> u32 {
+extern "system" fn add_ref(this: nt_types::Ptr) -> u32 {
+    let this = nt_types::wide(this);
     ptr::fetch_add_u32(field!(at(this), Res.refs).addr(), 1).wrapping_add(1)
 }
 
-extern "system" fn release(this: u64) -> u32 {
+extern "system" fn release(this: nt_types::Ptr) -> u32 {
+    let this = nt_types::wide(this);
     let n = ptr::fetch_add_u32(field!(at(this), Res.refs).addr(), u32::MAX).wrapping_sub(1);
     if n == 0 {
         let r = at(this);
         for p in [field!(r, Res.callback).read(), field!(r, Res.object).read(), field!(r, Res.state).read()] {
-            com::release(p);
+            com::release(wide(p));
         }
         drop(HeapBlock::from_raw(this));
     }
@@ -111,7 +122,7 @@ fn hand_out(p: u64, out: u64) -> u32 {
     if out == 0 {
         return hr::E_POINTER;
     }
-    ptr::write_u64(out, p);
+    ptr::write_ptr(out, p);
     if p == 0 {
         return hr::E_POINTER;
     }
@@ -119,25 +130,30 @@ fn hand_out(p: u64, out: u64) -> u32 {
     hr::S_OK
 }
 
-extern "system" fn get_state(this: u64, out: u64) -> u32 {
-    hand_out(field!(at(this), Res.state).read(), out)
+extern "system" fn get_state(this: nt_types::Ptr, out: nt_types::Ptr) -> u32 {
+    let (this, out) = (nt_types::wide(this), nt_types::wide(out));
+    hand_out(wide(field!(at(this), Res.state).read()), out)
 }
 
-extern "system" fn get_status(this: u64) -> u32 {
+extern "system" fn get_status(this: nt_types::Ptr) -> u32 {
+    let this = nt_types::wide(this);
     field!(at(this), Res.status).read()
 }
 
-extern "system" fn set_status(this: u64, status: u32) -> u32 {
+extern "system" fn set_status(this: nt_types::Ptr, status: u32) -> u32 {
+    let this = nt_types::wide(this);
     field!(at(this), Res.status).write(status);
     hr::S_OK
 }
 
-extern "system" fn get_object(this: u64, out: u64) -> u32 {
-    hand_out(field!(at(this), Res.object).read(), out)
+extern "system" fn get_object(this: nt_types::Ptr, out: nt_types::Ptr) -> u32 {
+    let (this, out) = (nt_types::wide(this), nt_types::wide(out));
+    hand_out(wide(field!(at(this), Res.object).read()), out)
 }
 
-extern "system" fn get_state_no_add_ref(this: u64) -> u64 {
-    field!(at(this), Res.state).read()
+extern "system" fn get_state_no_add_ref(this: nt_types::Ptr) -> u64 {
+    let this = nt_types::wide(this);
+    wide(field!(at(this), Res.state).read())
 }
 
 /// `HRESULT MFInvokeCallback(IMFAsyncResult *pAsyncResult)`.
@@ -162,10 +178,11 @@ pub fn invoke(result: u64) -> u32 {
 /// The thread MFInvokeCallback starts: IMFAsyncCallback::Invoke. `hEvent`
 /// is not set (D1006: native runs 50536350875 and 50537807182 see it
 /// unsignalled after Invoke). Only our own results carry the MFASYNCRESULT fields we read.
-extern "system" fn worker(result: u64) -> u32 {
-    let ours = ptr::read_u64(result) == VTBL.load(Ordering::Acquire);
+extern "system" fn worker(result: nt_types::Ptr) -> u32 {
+    let result = nt_types::wide(result);
+    let ours = ptr::read_ptr(result) == VTBL.load(Ordering::Acquire);
     if ours {
-        let cb = field!(at(result), Res.callback).read();
+        let cb = wide(field!(at(result), Res.callback).read());
         if cb != 0 {
             ptr::call2(com::method(cb, 4), cb, result);
         }

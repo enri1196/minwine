@@ -4,8 +4,10 @@ mod compat;
 mod fsr;
 mod game_log;
 mod host_roots;
+mod ngx;
 mod prefix;
 mod shared_profile;
+mod valve;
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -429,6 +431,20 @@ fn configure(o: &RunOpts) -> std::io::Result<runtime::RunConfig> {
         Ok(None) => {}
         Err(e) => eprintln!("minwine: fsr4: {e}; the FSR upgrade is off for this run"),
     }
+    // Host NVIDIA driver's NGX libraries (_nvngx.dll, nvngx.dll), linked into
+    // System32 when NVIDIA's kernel driver is loaded and the active System32
+    // provides the NVIDIA stack (hidden on other hosts, D848).
+    let has_nvapi = system32.as_deref().is_some_and(|dir| dir.join("nvapi64.dll").is_file())
+        || prefix.system32().join("nvapi64.dll").is_file();
+    let ngx_dir = has_nvapi
+        .then(|| {
+            platform::gpu::nvidia_version(Path::new("/")).and_then(|_| platform::gpu::nvidia_ngx_dir(Path::new("/")))
+        })
+        .flatten();
+    match ngx::link_into(prefix.system32(), ngx_dir.as_deref()) {
+        Ok(lines) => lines.iter().for_each(|line| eprintln!("minwine: {line}")),
+        Err(e) => eprintln!("minwine: ngx: {e}; DLSS may be unavailable for this run"),
+    }
     // D1130: the 32-bit guest DLLs beside the 64-bit ones (D1129), into the
     // prefix's SysWOW64. Where a set overlays System32, the 32-bit one beside
     // it overlays SysWOW64 instead (D1084, D1140).
@@ -439,20 +455,45 @@ fn configure(o: &RunOpts) -> std::io::Result<runtime::RunConfig> {
     }
     // D787: the Steam client DLL and D837's steam.exe, from the same
     // directory; D790: with the user's own Valve-signed DLL at the client
-    // path when Steam has it.
-    let mut steam_signed_client = false;
+    // path when Steam has it. D1181: the same for the 32-bit client.
+    let mut steam_signed_client = [false; 2];
     if o.steam {
         let source = system32
             .clone()
             .or(beside)
             .ok_or_else(|| std::io::Error::other("--steam: no guest DLL directory beside minwine"))?;
-        let valve = valve_steam_client();
-        steam_signed_client = prefix.install_steam_client(&source, valve.as_deref())?;
-        if !steam_signed_client {
+        let valve = [
+            valve_steam_client(steam_abi::CLIENT_DLL, prefix::is_pe32plus_dll),
+            valve_steam_client(steam_abi::CLIENT_DLL_32, prefix::is_pe32_dll),
+        ];
+        let client = prefix.install_steam_client(&source, valve.each_ref().map(Option::as_deref))?;
+        steam_signed_client = client.signed;
+        // Only a 32-bit program needs the 32-bit bridge (D1183).
+        if let Some(e) = client.no_32_bit {
+            if prefix::is_32_bit(&o.exe) {
+                return Err(e);
+            }
+            eprintln!("minwine: steam: no 32-bit Steam client: {e}; a 32-bit program of this run has none (D1183)");
+        }
+        if !steam_signed_client[0] {
             eprintln!(
                 "minwine: steam: no Valve steamclient64.dll (PE32+) in the Steam root (~/.steam/root); the game gets \
                  minwine's bridge at the client path, which a SteamStub-wrapped game rejects (D790)"
             );
+        }
+        // D1184: Valve's Steam.dll of the oldest 32-bit games, from the same client.
+        let theirs = valve_steam_client(&format!("legacycompat/{}", steam_abi::STEAM_DLL), prefix::is_pe32_dll);
+        match theirs.map(|dll| prefix.install_steam_dll(&dll, valve::signed)) {
+            Some(Ok(true)) => {}
+            Some(Ok(false)) => eprintln!(
+                "minwine: steam: the Steam client's legacycompat/Steam.dll does not have Valve's signature: it is not \
+                 used (D1184)"
+            ),
+            Some(Err(e)) => eprintln!("minwine: steam: Steam.dll: {e} (D1184)"),
+            None => eprintln!(
+                "minwine: steam: no Valve Steam.dll (PE32) in the Steam client's legacycompat folder; a game of its time \
+                 that loads it does not start (D1184)"
+            ),
         }
         // D859: MFC from the Visual C++ redistributable the user's Steam
         // downloaded. Without one, MFC stays missing and the loader says so.
@@ -528,26 +569,28 @@ fn provide(id: u32) -> Option<std::sync::Arc<dyn runtime::extension::Extension>>
 }
 
 /// D837: what `--steam` asks of the runtime: the Steam extension, and with
-/// the user's Valve-signed client DLL (D790) its exports redirected to the
-/// bridge beside it.
-fn steam_host(signed_client: bool) -> runtime::extension::HostSetup {
-    let redirects = if signed_client {
-        vec![runtime::modules::ExportRedirect {
-            module: steam::client_dll_path(),
-            target: steam::client_dir_path(steam_abi::BRIDGE_DLL),
-        }]
-    } else {
-        Vec::new()
-    };
+/// the user's Valve-signed client DLLs (D790, D1181) their exports redirected
+/// to the bridges beside them.
+fn steam_host(signed_client: [bool; 2]) -> runtime::extension::HostSetup {
+    let redirects = steam_abi::CLIENTS
+        .into_iter()
+        .zip(signed_client)
+        .filter(|&(_, signed)| signed)
+        .map(|((client, bridge), _)| runtime::modules::ExportRedirect {
+            module: steam::client_dir_path(client),
+            target: steam::client_dir_path(bridge),
+        })
+        .collect();
     runtime::extension::HostSetup { extensions: vec![steam_abi::EXTENSION_ID], redirects }
 }
 
-/// D790: the bytes of the user's Valve-signed `steamclient64.dll`, in the
-/// Steam root `~/.steam/root`, when it is a PE32+ x64 DLL. Read only.
-fn valve_steam_client() -> Option<Vec<u8>> {
+/// D790: the bytes of the user's Valve-signed client DLL `name`, in the
+/// Steam root `~/.steam/root`, or in a folder of it, when `right` says it is a DLL of its kind.
+/// Read only.
+fn valve_steam_client(name: &str, right: fn(&[u8]) -> bool) -> Option<Vec<u8>> {
     let home = PathBuf::from(std::env::var_os("HOME")?);
-    let bytes = std::fs::read(home.join(".steam/root").join(steam_abi::CLIENT_DLL)).ok()?;
-    prefix::is_pe32plus_dll(&bytes).then_some(bytes)
+    let bytes = std::fs::read(home.join(".steam/root").join(name)).ok()?;
+    right(&bytes).then_some(bytes)
 }
 
 /// `minwine desktop-entry` (D375): the entry on standard output, or in the

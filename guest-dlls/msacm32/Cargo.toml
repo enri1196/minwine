@@ -1,0 +1,20 @@
+[package]
+name = "msacm32"
+description = "Our msacm32.dll (M11, D1189): acmFormatSuggest and the acmStream functions over a PCM converter of its own (crates/msacm), as Windows' msacm32.dll has one built in; no ACM driver, so a compressed format is ACMERR_NOTPOSSIBLE."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+[lib]
+crate-type = ["cdylib"]
+test = false
+doctest = false
+bench = false
+[dependencies]
+nt-types.workspace = true
+guest-common.workspace = true
+msacm.workspace = true
+[build-dependencies]
+guest-build.workspace = true
+[lints]
+workspace = true

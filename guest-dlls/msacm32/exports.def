@@ -1,0 +1,14 @@
+; Exports of our msacm32.dll (M11, D1189): the ACM functions FMOD imports
+; and acmStreamClose and acmStreamReset, which end what they begin. Every
+; other msacm32 name is absent (api/status.txt says missing): a static
+; import of it binds to the loader's fail-closed thunk.
+LIBRARY msacm32.dll
+EXPORTS
+acmFormatSuggest
+acmStreamClose
+acmStreamConvert
+acmStreamOpen
+acmStreamPrepareHeader
+acmStreamReset
+acmStreamSize
+acmStreamUnprepareHeader

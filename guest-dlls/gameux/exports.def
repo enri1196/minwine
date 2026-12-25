@@ -1,0 +1,7 @@
+; Exports of our gameux.dll (M11, D1209): the class object of
+; CLSID_GameExplorer. The names Windows' DLL has for its own shell folder and
+; for registering itself are absent.
+LIBRARY gameux.dll
+EXPORTS
+DllCanUnloadNow
+DllGetClassObject

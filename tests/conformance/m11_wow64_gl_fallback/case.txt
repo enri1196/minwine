@@ -1,0 +1,11 @@
+# m10_gl_fallback in a 32-bit process (D1173, tests/guest-progs/m11_wow64_gl.c):
+# on a host without a Vulkan driver, which VK_DRIVER_FILES makes of any host,
+# OpenGL is llvmpipe, and minwine says so. Needs a Wayland display.
+exe = m11_wow64_gl.exe
+arg = llvmpipe
+since = M11
+oracle = no
+timeout-seconds = 120
+host-env = VK_DRIVER_FILES=/nonexistent/none.json
+stderr-has = minwine: OpenGL: this host has no hardware Vulkan (no
+profiles = nested-wayland physical-desktop

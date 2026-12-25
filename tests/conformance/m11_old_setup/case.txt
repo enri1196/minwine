@@ -1,0 +1,9 @@
+# M11, D1196, self-checking (tests/guest-progs/m11_old_setup.c): what the setup
+# programs and DLLs of 2005 to 2010 import: msvcrt's math, conversions and
+# _snprintf, CharUpperA and its family, QueryDosDevice, VarBstrCat, VarBstrCmp
+# and the SysAnimate32 control. No goldens: it must exit 0 (D49).
+exe = m11_old_setup.exe
+since = M11
+oracle = no
+profiles = nested-wayland physical-desktop
+timeout-seconds = 60

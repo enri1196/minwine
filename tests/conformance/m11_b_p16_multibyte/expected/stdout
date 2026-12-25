@@ -1,0 +1,221 @@
+_mbctype 1:
+_mbctype 2:
+_mbctype 4:
+_mbctype 8:
+_mbctype 10: 42-5b 8b 8d 8f a0 c1-d7 d9-df
+_mbctype 20: 62-7b 84 9b 9d 9f ab b6 bb e0-f7 f9-100
+_mbctype 40:
+_mbctype 80:
+_mbbtype single: 20-7e
+_mbbtype lead:
+_mbbtype trail:
+locale C
+_ismbbkana:
+_ismbblead:
+_ismbbtrail:
+_ismbcalnum: 30-39 41-5a 61-7a
+_ismbcalpha: 41-5a 61-7a
+_ismbcdigit: 30-39
+_ismbcgraph: 21-7e
+_ismbclegal:
+_ismbclower: 61-7a
+_ismbcprint: 20-7e
+_ismbcpunct: 21-2f 3a-40 5b-60 7b-7e
+_ismbcspace: a-d 20
+_ismbcupper: 41-5a
+_ismbchira:
+_ismbckata:
+_ismbcl0:
+_ismbcl1:
+_ismbcl2:
+_mbbtombc:
+_mbctombb:
+_mbctolower: 41>61 42>62 43>63 44>64 45>65 46>66 47>67 48>68 49>69 4a>6a 4b>6b 4c>6c 4d>6d 4e>6e 4f>6f 50>70 51>71 52>72 53>73 54>74 55>75 56>76 57>77 58>78 59>79 5a>7a
+_mbctoupper: 61>41 62>42 63>43 64>44 65>45 66>46 67>47 68>48 69>49 6a>4a 6b>4b 6c>4c 6d>4d 6e>4e 6f>4f 70>50 71>51 72>52 73>53 74>54 75>55 76>56 77>57 78>58 79>59 7a>5a
+_mbctohira:
+_mbctokata:
+_mbcjistojms:
+_mbcjmstojis:
+case lwr: 0 "z\c9\e9\00##########"
+case upr: 0 "Z\c9\e9\00##########"
+ icmp -1
+locale 1252
+_ismbbkana:
+_ismbblead:
+_ismbbtrail:
+_ismbcalnum: 30-39 41-5a 61-7a
+_ismbcalpha: 41-5a 61-7a
+_ismbcdigit: 30-39
+_ismbcgraph: 21-7e
+_ismbclegal:
+_ismbclower: 61-7a
+_ismbcprint: 20-7e
+_ismbcpunct: 21-2f 3a-40 5b-60 7b-7e
+_ismbcspace: a-d 20
+_ismbcupper: 41-5a
+_ismbchira:
+_ismbckata:
+_ismbcl0:
+_ismbcl1:
+_ismbcl2:
+_mbbtombc:
+_mbctombb:
+_mbctolower: 41>61 42>62 43>63 44>64 45>65 46>66 47>67 48>68 49>69 4a>6a 4b>6b 4c>6c 4d>6d 4e>6e 4f>6f 50>70 51>71 52>72 53>73 54>74 55>75 56>76 57>77 58>78 59>79 5a>7a
+_mbctoupper: 61>41 62>42 63>43 64>44 65>45 66>46 67>47 68>48 69>49 6a>4a 6b>4b 6c>4c 6d>4d 6e>4e 6f>4f 70>50 71>51 72>52 73>53 74>54 75>55 76>56 77>57 78>58 79>59 7a>5a
+_mbctohira:
+_mbctokata:
+_mbcjistojms:
+_mbcjmstojis:
+case lwr: 0 "z\e9\e9\00##########"
+case upr: 0 "Z\c9\c9\00##########"
+ icmp 0
+"": len 0 nlen 0 nlen 0 nlen 0 nbcnt 0 nbcnt 0 nccnt 0 nccnt 0 nextc 0 inc 1 dec -1 dec -1 chr -1 chr 0 chr -1 rchr -1 rchr 0 btype 0 ninc 0 0 _mbclen 1 _ismbslead 0 _ismbstrail 0
+  "": spn 0 cspn 0 pbrk -1 spnp -1 str 0  "a": spn 0 cspn 0 pbrk -1 spnp -1 str -1  "ban": spn 0 cspn 0 pbrk -1 spnp -1 str -1  "\e9 ": spn 0 cspn 0 pbrk -1 spnp -1 str -1  "\a0@": spn 0 cspn 0 pbrk -1 spnp -1 str -1  ";,": spn 0 cspn 0 pbrk -1 spnp -1 str -1
+"a": len 1 nlen 1 nlen 1 nlen 1 nbcnt 1 nbcnt 1 nccnt 1 nccnt 1 nextc 97 inc 1 dec -1 dec 0 chr 0 chr 1 chr -1 rchr 0 rchr 1 btype 0 ninc 1 1 _mbclen 1 _ismbslead 0 _ismbstrail 0
+  "": spn 0 cspn 1 pbrk -1 spnp 0 str 0  "a": spn 1 cspn 0 pbrk 0 spnp -1 str 0  "ban": spn 1 cspn 0 pbrk 0 spnp -1 str -1  "\e9 ": spn 0 cspn 1 pbrk -1 spnp 0 str -1  "\a0@": spn 0 cspn 1 pbrk -1 spnp 0 str -1  ";,": spn 0 cspn 1 pbrk -1 spnp 0 str -1
+"banana": len 6 nlen 3 nlen 6 nlen 6 nbcnt 2 nbcnt 6 nccnt 2 nccnt 6 nextc 98 inc 1 dec -1 dec 5 chr 1 chr 6 chr -1 rchr 5 rchr 6 btype 0 btype 0 btype 0 btype 0 ninc 2 6 _mbclen 1 _ismbslead 0 _ismbstrail 0
+  "": spn 0 cspn 6 pbrk -1 spnp 0 str 0  "a": spn 0 cspn 1 pbrk 1 spnp 0 str 1  "ban": spn 6 cspn 0 pbrk 0 spnp -1 str 0  "\e9 ": spn 0 cspn 6 pbrk -1 spnp 0 str -1  "\a0@": spn 0 cspn 6 pbrk -1 spnp 0 str -1  ";,": spn 0 cspn 6 pbrk -1 spnp 0 str -1
+"Caf\e9 \c9t\e9": len 8 nlen 3 nlen 8 nlen 8 nbcnt 2 nbcnt 8 nccnt 2 nccnt 8 nextc 67 inc 1 dec -1 dec 7 chr 1 chr 8 chr 3 rchr 1 rchr 8 btype 0 btype 0 btype 0 btype 0 btype 0 ninc 2 8 _mbclen 1 _ismbslead 0 _ismbstrail 0
+  "": spn 0 cspn 8 pbrk -1 spnp 0 str 0  "a": spn 0 cspn 1 pbrk 1 spnp 0 str 1  "ban": spn 0 cspn 1 pbrk 1 spnp 0 str -1  "\e9 ": spn 0 cspn 3 pbrk 3 spnp 0 str 3  "\a0@": spn 0 cspn 8 pbrk -1 spnp 0 str -1  ";,": spn 0 cspn 8 pbrk -1 spnp 0 str -1
+"\81@\82\a0z": len 5 nlen 3 nlen 5 nlen 5 nbcnt 2 nbcnt 5 nccnt 2 nccnt 5 nextc 129 inc 1 dec -1 dec 4 chr -1 chr 5 chr -1 rchr -1 rchr 5 btype 0 btype 0 btype 0 ninc 2 5 _mbclen 1 _ismbslead 0 _ismbstrail 0
+  "": spn 0 cspn 5 pbrk -1 spnp 0 str 0  "a": spn 0 cspn 5 pbrk -1 spnp 0 str -1  "ban": spn 0 cspn 5 pbrk -1 spnp 0 str -1  "\e9 ": spn 0 cspn 5 pbrk -1 spnp 0 str -1  "\a0@": spn 0 cspn 1 pbrk 1 spnp 0 str -1  ";,": spn 0 cspn 5 pbrk -1 spnp 0 str -1
+"a,b;c": len 5 nlen 3 nlen 5 nlen 5 nbcnt 2 nbcnt 5 nccnt 2 nccnt 5 nextc 97 inc 1 dec -1 dec 4 chr 0 chr 5 chr -1 rchr 0 rchr 5 btype 0 btype 0 btype 0 ninc 2 5 _mbclen 1 _ismbslead 0 _ismbstrail 0
+  "": spn 0 cspn 5 pbrk -1 spnp 0 str 0  "a": spn 1 cspn 0 pbrk 0 spnp 1 str 0  "ban": spn 1 cspn 0 pbrk 0 spnp 1 str -1  "\e9 ": spn 0 cspn 5 pbrk -1 spnp 0 str -1  "\a0@": spn 0 cspn 5 pbrk -1 spnp 0 str -1  ";,": spn 0 cspn 1 pbrk 1 spnp 0 str -1
+"" "": cmp 0 icmp 0 ncmp 0 ncmp 0 nicmp 0 nbcmp 0 nbcmp 0 nbicmp 0 nbicmp 0 ncmp 0 nbicmp 0
+"" "a": cmp -1 icmp -1 ncmp -1 ncmp -1 nicmp -1 nbcmp -1 nbcmp -1 nbicmp -1 nbicmp -1 ncmp 0 nbicmp 0
+"" "A": cmp -1 icmp -1 ncmp -1 ncmp -1 nicmp -1 nbcmp -1 nbcmp -1 nbicmp -1 nbicmp -1 ncmp 0 nbicmp 0
+"" "ab": cmp -1 icmp -1 ncmp -1 ncmp -1 nicmp -1 nbcmp -1 nbcmp -1 nbicmp -1 nbicmp -1 ncmp 0 nbicmp 0
+"" "AB": cmp -1 icmp -1 ncmp -1 ncmp -1 nicmp -1 nbcmp -1 nbcmp -1 nbicmp -1 nbicmp -1 ncmp 0 nbicmp 0
+"" "b": cmp -1 icmp -1 ncmp -1 ncmp -1 nicmp -1 nbcmp -1 nbcmp -1 nbicmp -1 nbicmp -1 ncmp 0 nbicmp 0
+"" "\e9": cmp -1 icmp -1 ncmp -1 ncmp -1 nicmp -1 nbcmp -1 nbcmp -1 nbicmp -1 nbicmp -1 ncmp 0 nbicmp 0
+"" "\c9": cmp -1 icmp -1 ncmp -1 ncmp -1 nicmp -1 nbcmp -1 nbcmp -1 nbicmp -1 nbicmp -1 ncmp 0 nbicmp 0
+"" "\81@": cmp -1 icmp -1 ncmp -1 ncmp -1 nicmp -1 nbcmp -1 nbcmp -1 nbicmp -1 nbicmp -1 ncmp 0 nbicmp 0
+"" "_": cmp -1 icmp -1 ncmp -1 ncmp -1 nicmp -1 nbcmp -1 nbcmp -1 nbicmp -1 nbicmp -1 ncmp 0 nbicmp 0
+"a" "": cmp 1 icmp 1 ncmp 1 ncmp 1 nicmp 1 nbcmp 1 nbcmp 1 nbicmp 1 nbicmp 1 ncmp 0 nbicmp 0
+"a" "a": cmp 0 icmp 0 ncmp 0 ncmp 0 nicmp 0 nbcmp 0 nbcmp 0 nbicmp 0 nbicmp 0 ncmp 0 nbicmp 0
+"a" "A": cmp 1 icmp 0 ncmp 1 ncmp 1 nicmp 0 nbcmp 1 nbcmp 1 nbicmp 0 nbicmp 0 ncmp 0 nbicmp 0
+"a" "ab": cmp -1 icmp -1 ncmp 0 ncmp -1 nicmp 0 nbcmp 0 nbcmp -1 nbicmp 0 nbicmp -1 ncmp 0 nbicmp 0
+"a" "AB": cmp 1 icmp -1 ncmp 1 ncmp 1 nicmp 0 nbcmp 1 nbcmp 1 nbicmp 0 nbicmp -1 ncmp 0 nbicmp 0
+"a" "b": cmp -1 icmp -1 ncmp -1 ncmp -1 nicmp -1 nbcmp -1 nbcmp -1 nbicmp -1 nbicmp -1 ncmp 0 nbicmp 0
+"a" "\e9": cmp -1 icmp -1 ncmp -1 ncmp -1 nicmp -1 nbcmp -1 nbcmp -1 nbicmp -1 nbicmp -1 ncmp 0 nbicmp 0
+"a" "\c9": cmp -1 icmp -1 ncmp -1 ncmp -1 nicmp -1 nbcmp -1 nbcmp -1 nbicmp -1 nbicmp -1 ncmp 0 nbicmp 0
+"a" "\81@": cmp -1 icmp -1 ncmp -1 ncmp -1 nicmp -1 nbcmp -1 nbcmp -1 nbicmp -1 nbicmp -1 ncmp 0 nbicmp 0
+"a" "_": cmp 1 icmp 1 ncmp 1 ncmp 1 nicmp 1 nbcmp 1 nbcmp 1 nbicmp 1 nbicmp 1 ncmp 0 nbicmp 0
+"A" "": cmp 1 icmp 1 ncmp 1 ncmp 1 nicmp 1 nbcmp 1 nbcmp 1 nbicmp 1 nbicmp 1 ncmp 0 nbicmp 0
+"A" "a": cmp -1 icmp 0 ncmp -1 ncmp -1 nicmp 0 nbcmp -1 nbcmp -1 nbicmp 0 nbicmp 0 ncmp 0 nbicmp 0
+"A" "A": cmp 0 icmp 0 ncmp 0 ncmp 0 nicmp 0 nbcmp 0 nbcmp 0 nbicmp 0 nbicmp 0 ncmp 0 nbicmp 0
+"A" "ab": cmp -1 icmp -1 ncmp -1 ncmp -1 nicmp 0 nbcmp -1 nbcmp -1 nbicmp 0 nbicmp -1 ncmp 0 nbicmp 0
+"A" "AB": cmp -1 icmp -1 ncmp 0 ncmp -1 nicmp 0 nbcmp 0 nbcmp -1 nbicmp 0 nbicmp -1 ncmp 0 nbicmp 0
+"A" "b": cmp -1 icmp -1 ncmp -1 ncmp -1 nicmp -1 nbcmp -1 nbcmp -1 nbicmp -1 nbicmp -1 ncmp 0 nbicmp 0
+"A" "\e9": cmp -1 icmp -1 ncmp -1 ncmp -1 nicmp -1 nbcmp -1 nbcmp -1 nbicmp -1 nbicmp -1 ncmp 0 nbicmp 0
+"A" "\c9": cmp -1 icmp -1 ncmp -1 ncmp -1 nicmp -1 nbcmp -1 nbcmp -1 nbicmp -1 nbicmp -1 ncmp 0 nbicmp 0
+"A" "\81@": cmp -1 icmp -1 ncmp -1 ncmp -1 nicmp -1 nbcmp -1 nbcmp -1 nbicmp -1 nbicmp -1 ncmp 0 nbicmp 0
+"A" "_": cmp -1 icmp 1 ncmp -1 ncmp -1 nicmp 1 nbcmp -1 nbcmp -1 nbicmp 1 nbicmp 1 ncmp 0 nbicmp 0
+"ab" "": cmp 1 icmp 1 ncmp 1 ncmp 1 nicmp 1 nbcmp 1 nbcmp 1 nbicmp 1 nbicmp 1 ncmp 0 nbicmp 0
+"ab" "a": cmp 1 icmp 1 ncmp 0 ncmp 1 nicmp 0 nbcmp 0 nbcmp 1 nbicmp 0 nbicmp 1 ncmp 0 nbicmp 0
+"ab" "A": cmp 1 icmp 1 ncmp 1 ncmp 1 nicmp 0 nbcmp 1 nbcmp 1 nbicmp 0 nbicmp 1 ncmp 0 nbicmp 0
+"ab" "ab": cmp 0 icmp 0 ncmp 0 ncmp 0 nicmp 0 nbcmp 0 nbcmp 0 nbicmp 0 nbicmp 0 ncmp 0 nbicmp 0
+"ab" "AB": cmp 1 icmp 0 ncmp 1 ncmp 1 nicmp 0 nbcmp 1 nbcmp 1 nbicmp 0 nbicmp 0 ncmp 0 nbicmp 0
+"ab" "b": cmp -1 icmp -1 ncmp -1 ncmp -1 nicmp -1 nbcmp -1 nbcmp -1 nbicmp -1 nbicmp -1 ncmp 0 nbicmp 0
+"ab" "\e9": cmp -1 icmp -1 ncmp -1 ncmp -1 nicmp -1 nbcmp -1 nbcmp -1 nbicmp -1 nbicmp -1 ncmp 0 nbicmp 0
+"ab" "\c9": cmp -1 icmp -1 ncmp -1 ncmp -1 nicmp -1 nbcmp -1 nbcmp -1 nbicmp -1 nbicmp -1 ncmp 0 nbicmp 0
+"ab" "\81@": cmp -1 icmp -1 ncmp -1 ncmp -1 nicmp -1 nbcmp -1 nbcmp -1 nbicmp -1 nbicmp -1 ncmp 0 nbicmp 0
+"ab" "_": cmp 1 icmp 1 ncmp 1 ncmp 1 nicmp 1 nbcmp 1 nbcmp 1 nbicmp 1 nbicmp 1 ncmp 0 nbicmp 0
+"AB" "": cmp 1 icmp 1 ncmp 1 ncmp 1 nicmp 1 nbcmp 1 nbcmp 1 nbicmp 1 nbicmp 1 ncmp 0 nbicmp 0
+"AB" "a": cmp -1 icmp 1 ncmp -1 ncmp -1 nicmp 0 nbcmp -1 nbcmp -1 nbicmp 0 nbicmp 1 ncmp 0 nbicmp 0
+"AB" "A": cmp 1 icmp 1 ncmp 0 ncmp 1 nicmp 0 nbcmp 0 nbcmp 1 nbicmp 0 nbicmp 1 ncmp 0 nbicmp 0
+"AB" "ab": cmp -1 icmp 0 ncmp -1 ncmp -1 nicmp 0 nbcmp -1 nbcmp -1 nbicmp 0 nbicmp 0 ncmp 0 nbicmp 0
+"AB" "AB": cmp 0 icmp 0 ncmp 0 ncmp 0 nicmp 0 nbcmp 0 nbcmp 0 nbicmp 0 nbicmp 0 ncmp 0 nbicmp 0
+"AB" "b": cmp -1 icmp -1 ncmp -1 ncmp -1 nicmp -1 nbcmp -1 nbcmp -1 nbicmp -1 nbicmp -1 ncmp 0 nbicmp 0
+"AB" "\e9": cmp -1 icmp -1 ncmp -1 ncmp -1 nicmp -1 nbcmp -1 nbcmp -1 nbicmp -1 nbicmp -1 ncmp 0 nbicmp 0
+"AB" "\c9": cmp -1 icmp -1 ncmp -1 ncmp -1 nicmp -1 nbcmp -1 nbcmp -1 nbicmp -1 nbicmp -1 ncmp 0 nbicmp 0
+"AB" "\81@": cmp -1 icmp -1 ncmp -1 ncmp -1 nicmp -1 nbcmp -1 nbcmp -1 nbicmp -1 nbicmp -1 ncmp 0 nbicmp 0
+"AB" "_": cmp -1 icmp 1 ncmp -1 ncmp -1 nicmp 1 nbcmp -1 nbcmp -1 nbicmp 1 nbicmp 1 ncmp 0 nbicmp 0
+"b" "": cmp 1 icmp 1 ncmp 1 ncmp 1 nicmp 1 nbcmp 1 nbcmp 1 nbicmp 1 nbicmp 1 ncmp 0 nbicmp 0
+"b" "a": cmp 1 icmp 1 ncmp 1 ncmp 1 nicmp 1 nbcmp 1 nbcmp 1 nbicmp 1 nbicmp 1 ncmp 0 nbicmp 0
+"b" "A": cmp 1 icmp 1 ncmp 1 ncmp 1 nicmp 1 nbcmp 1 nbcmp 1 nbicmp 1 nbicmp 1 ncmp 0 nbicmp 0
+"b" "ab": cmp 1 icmp 1 ncmp 1 ncmp 1 nicmp 1 nbcmp 1 nbcmp 1 nbicmp 1 nbicmp 1 ncmp 0 nbicmp 0
+"b" "AB": cmp 1 icmp 1 ncmp 1 ncmp 1 nicmp 1 nbcmp 1 nbcmp 1 nbicmp 1 nbicmp 1 ncmp 0 nbicmp 0
+"b" "b": cmp 0 icmp 0 ncmp 0 ncmp 0 nicmp 0 nbcmp 0 nbcmp 0 nbicmp 0 nbicmp 0 ncmp 0 nbicmp 0
+"b" "\e9": cmp -1 icmp -1 ncmp -1 ncmp -1 nicmp -1 nbcmp -1 nbcmp -1 nbicmp -1 nbicmp -1 ncmp 0 nbicmp 0
+"b" "\c9": cmp -1 icmp -1 ncmp -1 ncmp -1 nicmp -1 nbcmp -1 nbcmp -1 nbicmp -1 nbicmp -1 ncmp 0 nbicmp 0
+"b" "\81@": cmp -1 icmp -1 ncmp -1 ncmp -1 nicmp -1 nbcmp -1 nbcmp -1 nbicmp -1 nbicmp -1 ncmp 0 nbicmp 0
+"b" "_": cmp 1 icmp 1 ncmp 1 ncmp 1 nicmp 1 nbcmp 1 nbcmp 1 nbicmp 1 nbicmp 1 ncmp 0 nbicmp 0
+"\e9" "": cmp 1 icmp 1 ncmp 1 ncmp 1 nicmp 1 nbcmp 1 nbcmp 1 nbicmp 1 nbicmp 1 ncmp 0 nbicmp 0
+"\e9" "a": cmp 1 icmp 1 ncmp 1 ncmp 1 nicmp 1 nbcmp 1 nbcmp 1 nbicmp 1 nbicmp 1 ncmp 0 nbicmp 0
+"\e9" "A": cmp 1 icmp 1 ncmp 1 ncmp 1 nicmp 1 nbcmp 1 nbcmp 1 nbicmp 1 nbicmp 1 ncmp 0 nbicmp 0
+"\e9" "ab": cmp 1 icmp 1 ncmp 1 ncmp 1 nicmp 1 nbcmp 1 nbcmp 1 nbicmp 1 nbicmp 1 ncmp 0 nbicmp 0
+"\e9" "AB": cmp 1 icmp 1 ncmp 1 ncmp 1 nicmp 1 nbcmp 1 nbcmp 1 nbicmp 1 nbicmp 1 ncmp 0 nbicmp 0
+"\e9" "b": cmp 1 icmp 1 ncmp 1 ncmp 1 nicmp 1 nbcmp 1 nbcmp 1 nbicmp 1 nbicmp 1 ncmp 0 nbicmp 0
+"\e9" "\e9": cmp 0 icmp 0 ncmp 0 ncmp 0 nicmp 0 nbcmp 0 nbcmp 0 nbicmp 0 nbicmp 0 ncmp 0 nbicmp 0
+"\e9" "\c9": cmp 1 icmp 1 ncmp 1 ncmp 1 nicmp 1 nbcmp 1 nbcmp 1 nbicmp 1 nbicmp 1 ncmp 0 nbicmp 0
+"\e9" "\81@": cmp 1 icmp 1 ncmp 1 ncmp 1 nicmp 1 nbcmp 1 nbcmp 1 nbicmp 1 nbicmp 1 ncmp 0 nbicmp 0
+"\e9" "_": cmp 1 icmp 1 ncmp 1 ncmp 1 nicmp 1 nbcmp 1 nbcmp 1 nbicmp 1 nbicmp 1 ncmp 0 nbicmp 0
+"\c9" "": cmp 1 icmp 1 ncmp 1 ncmp 1 nicmp 1 nbcmp 1 nbcmp 1 nbicmp 1 nbicmp 1 ncmp 0 nbicmp 0
+"\c9" "a": cmp 1 icmp 1 ncmp 1 ncmp 1 nicmp 1 nbcmp 1 nbcmp 1 nbicmp 1 nbicmp 1 ncmp 0 nbicmp 0
+"\c9" "A": cmp 1 icmp 1 ncmp 1 ncmp 1 nicmp 1 nbcmp 1 nbcmp 1 nbicmp 1 nbicmp 1 ncmp 0 nbicmp 0
+"\c9" "ab": cmp 1 icmp 1 ncmp 1 ncmp 1 nicmp 1 nbcmp 1 nbcmp 1 nbicmp 1 nbicmp 1 ncmp 0 nbicmp 0
+"\c9" "AB": cmp 1 icmp 1 ncmp 1 ncmp 1 nicmp 1 nbcmp 1 nbcmp 1 nbicmp 1 nbicmp 1 ncmp 0 nbicmp 0
+"\c9" "b": cmp 1 icmp 1 ncmp 1 ncmp 1 nicmp 1 nbcmp 1 nbcmp 1 nbicmp 1 nbicmp 1 ncmp 0 nbicmp 0
+"\c9" "\e9": cmp -1 icmp -1 ncmp -1 ncmp -1 nicmp -1 nbcmp -1 nbcmp -1 nbicmp -1 nbicmp -1 ncmp 0 nbicmp 0
+"\c9" "\c9": cmp 0 icmp 0 ncmp 0 ncmp 0 nicmp 0 nbcmp 0 nbcmp 0 nbicmp 0 nbicmp 0 ncmp 0 nbicmp 0
+"\c9" "\81@": cmp 1 icmp 1 ncmp 1 ncmp 1 nicmp 1 nbcmp 1 nbcmp 1 nbicmp 1 nbicmp 1 ncmp 0 nbicmp 0
+"\c9" "_": cmp 1 icmp 1 ncmp 1 ncmp 1 nicmp 1 nbcmp 1 nbcmp 1 nbicmp 1 nbicmp 1 ncmp 0 nbicmp 0
+"\81@" "": cmp 1 icmp 1 ncmp 1 ncmp 1 nicmp 1 nbcmp 1 nbcmp 1 nbicmp 1 nbicmp 1 ncmp 0 nbicmp 0
+"\81@" "a": cmp 1 icmp 1 ncmp 1 ncmp 1 nicmp 1 nbcmp 1 nbcmp 1 nbicmp 1 nbicmp 1 ncmp 0 nbicmp 0
+"\81@" "A": cmp 1 icmp 1 ncmp 1 ncmp 1 nicmp 1 nbcmp 1 nbcmp 1 nbicmp 1 nbicmp 1 ncmp 0 nbicmp 0
+"\81@" "ab": cmp 1 icmp 1 ncmp 1 ncmp 1 nicmp 1 nbcmp 1 nbcmp 1 nbicmp 1 nbicmp 1 ncmp 0 nbicmp 0
+"\81@" "AB": cmp 1 icmp 1 ncmp 1 ncmp 1 nicmp 1 nbcmp 1 nbcmp 1 nbicmp 1 nbicmp 1 ncmp 0 nbicmp 0
+"\81@" "b": cmp 1 icmp 1 ncmp 1 ncmp 1 nicmp 1 nbcmp 1 nbcmp 1 nbicmp 1 nbicmp 1 ncmp 0 nbicmp 0
+"\81@" "\e9": cmp -1 icmp -1 ncmp -1 ncmp -1 nicmp -1 nbcmp -1 nbcmp -1 nbicmp -1 nbicmp -1 ncmp 0 nbicmp 0
+"\81@" "\c9": cmp -1 icmp -1 ncmp -1 ncmp -1 nicmp -1 nbcmp -1 nbcmp -1 nbicmp -1 nbicmp -1 ncmp 0 nbicmp 0
+"\81@" "\81@": cmp 0 icmp 0 ncmp 0 ncmp 0 nicmp 0 nbcmp 0 nbcmp 0 nbicmp 0 nbicmp 0 ncmp 0 nbicmp 0
+"\81@" "_": cmp 1 icmp 1 ncmp 1 ncmp 1 nicmp 1 nbcmp 1 nbcmp 1 nbicmp 1 nbicmp 1 ncmp 0 nbicmp 0
+"_" "": cmp 1 icmp 1 ncmp 1 ncmp 1 nicmp 1 nbcmp 1 nbcmp 1 nbicmp 1 nbicmp 1 ncmp 0 nbicmp 0
+"_" "a": cmp -1 icmp -1 ncmp -1 ncmp -1 nicmp -1 nbcmp -1 nbcmp -1 nbicmp -1 nbicmp -1 ncmp 0 nbicmp 0
+"_" "A": cmp 1 icmp -1 ncmp 1 ncmp 1 nicmp -1 nbcmp 1 nbcmp 1 nbicmp -1 nbicmp -1 ncmp 0 nbicmp 0
+"_" "ab": cmp -1 icmp -1 ncmp -1 ncmp -1 nicmp -1 nbcmp -1 nbcmp -1 nbicmp -1 nbicmp -1 ncmp 0 nbicmp 0
+"_" "AB": cmp 1 icmp -1 ncmp 1 ncmp 1 nicmp -1 nbcmp 1 nbcmp 1 nbicmp -1 nbicmp -1 ncmp 0 nbicmp 0
+"_" "b": cmp -1 icmp -1 ncmp -1 ncmp -1 nicmp -1 nbcmp -1 nbcmp -1 nbicmp -1 nbicmp -1 ncmp 0 nbicmp 0
+"_" "\e9": cmp -1 icmp -1 ncmp -1 ncmp -1 nicmp -1 nbcmp -1 nbcmp -1 nbicmp -1 nbicmp -1 ncmp 0 nbicmp 0
+"_" "\c9": cmp -1 icmp -1 ncmp -1 ncmp -1 nicmp -1 nbcmp -1 nbcmp -1 nbicmp -1 nbicmp -1 ncmp 0 nbicmp 0
+"_" "\81@": cmp -1 icmp -1 ncmp -1 ncmp -1 nicmp -1 nbcmp -1 nbcmp -1 nbicmp -1 nbicmp -1 ncmp 0 nbicmp 0
+"_" "_": cmp 0 icmp 0 ncmp 0 ncmp 0 nicmp 0 nbcmp 0 nbcmp 0 nbicmp 0 nbicmp 0 ncmp 0 nbicmp 0
+ coll -1 coll 0 icoll 0 icoll 1 nbcoll 0 nbcoll -1 nbicoll 0 nbicoll -1 nbcoll 0
+case lwr: 0 "abc xyz_\c9\e9\00###"
+case upr: 0 "ABC XYZ_\c9\e9\00###"
+case lwr: 0 "\00#############"
+case lwr_s: 0 "abc\00##########"
+case upr_s: 0 "ABC\00##########"
+case upr_s: 0 "ABC\00##########"
+turned rev: 0 "\00#############"
+turned rev: 0 "a\00############"
+turned rev: 0 "dcba\00#########"
+turned rev: 0 "z@\81\00##########"
+filled set: 0 "xxxx\00#########"
+filled set: 0 "\00#############"
+filled set: 0 "\e9\e9\00###########"
+filled nset: xxcd\00 xxxx\00
+filled nbset: xxcd\00 xxxx\00
+put behind ncat: 0 "abcd\00#########"
+put behind ncat: 0 "abcdef\00#######"
+put behind ncat: 0 "ab\00###########"
+put behind nbcat: 0 "abcd\00#########"
+put behind nbcat: 0 "abcdef\00#######"
+put behind nbcat: 0 "\81\00############"
+put behind cat_s: 0 "abcd\00#########"
+put behind nbcat_s: 0 "abcd\00#########"
+copied ncpy: 0 "cd############"
+copied ncpy: 0 "cd\00\00\00#########"
+copied ncpy: 0 "\00#############"
+copied nbcpy: 0 "cd############"
+copied nbcpy: 0 "cd\00\00\00#########"
+copied nbcpy: 0 "\81#############"
+copied cpy_s: 0 "cd\00###########"
+copied nbcpy_s: 0 "cd\00###########"
+copied cat and cpy: 0 "abcd\00#########"
+_mbsdup "abc\00"
+copied _mbccpy: 0 "\81b\00###########"
+copied _mbccpy_s: 0 "xb\00###########"
+1 1
+tokens: [a] [bc] [\e9] | [a] [bc] [\e9] | [a] [bc] [\e9] | [a] [bc] [\e9]

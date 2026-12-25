@@ -45,7 +45,7 @@
 // code. It needs a Wayland display and a Vulkan driver that presents there.
 //
 // No Vulkan header: the types below are written from the specification
-// (registry 1.3.275), x86-64 only; every handle is a uint64_t.
+// (registry 1.3.275), for both widths.
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -53,7 +53,12 @@
 
 typedef int32_t VkResult;
 typedef uint64_t VkHandle;
-typedef void (*PFN_vkVoidFunction)(void);
+// A dispatchable handle (instance, physical device, device, queue, command
+// buffer) is a pointer, 4 bytes in the 32-bit build (D1165).
+typedef uintptr_t VkDispatchable;
+// The 32-bit DLL's commands are __stdcall; x86-64 has one convention.
+#define VKAPI __stdcall
+typedef void (VKAPI *PFN_vkVoidFunction)(void);
 
 #define VK_SUCCESS 0
 #define VK_SUBOPTIMAL_KHR 1000001003
@@ -257,7 +262,7 @@ typedef struct {
     const VkHandle *pWaitSemaphores;
     const uint32_t *pWaitDstStageMask;
     uint32_t commandBufferCount;
-    const VkHandle *pCommandBuffers;
+    const VkDispatchable *pCommandBuffers;
     uint32_t signalSemaphoreCount;
     const VkHandle *pSignalSemaphores;
 } VkSubmitInfo;
@@ -273,34 +278,35 @@ typedef struct {
     VkResult *pResults;
 } VkPresentInfoKHR;
 
-typedef PFN_vkVoidFunction (*PFN_GetProcAddr)(VkHandle, const char *);
-typedef VkResult (*PFN_EnumerateInstanceExtensionProperties)(const char *, uint32_t *, VkExtensionProperties *);
-typedef VkResult (*PFN_CreateInstance)(const VkInstanceCreateInfo *, const void *, VkHandle *);
-typedef void (*PFN_DestroyHandle)(VkHandle, const void *);
-typedef VkResult (*PFN_Create)(VkHandle, const void *, const void *, VkHandle *);
-typedef void (*PFN_Destroy)(VkHandle, VkHandle, const void *);
-typedef VkResult (*PFN_EnumeratePhysicalDevices)(VkHandle, uint32_t *, VkHandle *);
-typedef void (*PFN_GetQueueFamilies)(VkHandle, uint32_t *, VkQueueFamilyProperties *);
-typedef uint32_t (*PFN_Win32PresentationSupport)(VkHandle, uint32_t);
-typedef VkResult (*PFN_SurfaceSupport)(VkHandle, uint32_t, VkHandle, uint32_t *);
-typedef VkResult (*PFN_SurfaceCapabilities)(VkHandle, VkHandle, VkSurfaceCapabilitiesKHR *);
-typedef VkResult (*PFN_SurfaceList)(VkHandle, VkHandle, uint32_t *, void *);
-typedef VkResult (*PFN_CreateDevice)(VkHandle, const VkDeviceCreateInfo *, const void *, VkHandle *);
-typedef void (*PFN_GetDeviceQueue)(VkHandle, uint32_t, uint32_t, VkHandle *);
-typedef VkResult (*PFN_GetSwapchainImages)(VkHandle, VkHandle, uint32_t *, VkHandle *);
-typedef VkResult (*PFN_AcquireNextImage)(VkHandle, VkHandle, uint64_t, VkHandle, VkHandle, uint32_t *);
-typedef VkResult (*PFN_QueuePresent)(VkHandle, const VkPresentInfoKHR *);
-typedef VkResult (*PFN_AllocateCommandBuffers)(VkHandle, const VkCommandBufferAllocateInfo *, VkHandle *);
-typedef VkResult (*PFN_BeginCommandBuffer)(VkHandle, const VkCommandBufferBeginInfo *);
-typedef VkResult (*PFN_HandleOnly)(VkHandle);
-typedef VkResult (*PFN_ResetCommandBuffer)(VkHandle, uint32_t);
-typedef void (*PFN_CmdPipelineBarrier)(VkHandle, uint32_t, uint32_t, uint32_t, uint32_t, const void *, uint32_t,
-                                       const void *, uint32_t, const VkImageMemoryBarrier *);
-typedef void (*PFN_CmdClearColorImage)(VkHandle, VkHandle, uint32_t, const float *, uint32_t,
-                                       const VkImageSubresourceRange *);
-typedef VkResult (*PFN_QueueSubmit)(VkHandle, uint32_t, const VkSubmitInfo *, VkHandle);
-typedef VkResult (*PFN_WaitForFences)(VkHandle, uint32_t, const VkHandle *, uint32_t, uint64_t);
-typedef VkResult (*PFN_ResetFences)(VkHandle, uint32_t, const VkHandle *);
+typedef PFN_vkVoidFunction (VKAPI *PFN_GetProcAddr)(VkDispatchable, const char *);
+typedef VkResult (VKAPI *PFN_EnumerateInstanceExtensionProperties)(const char *, uint32_t *, VkExtensionProperties *);
+typedef VkResult (VKAPI *PFN_CreateInstance)(const VkInstanceCreateInfo *, const void *, VkDispatchable *);
+typedef void (VKAPI *PFN_DestroyHandle)(VkDispatchable, const void *);
+typedef VkResult (VKAPI *PFN_Create)(VkDispatchable, const void *, const void *, VkHandle *);
+typedef void (VKAPI *PFN_Destroy)(VkDispatchable, VkHandle, const void *);
+typedef VkResult (VKAPI *PFN_EnumeratePhysicalDevices)(VkDispatchable, uint32_t *, VkDispatchable *);
+typedef void (VKAPI *PFN_GetQueueFamilies)(VkDispatchable, uint32_t *, VkQueueFamilyProperties *);
+typedef uint32_t (VKAPI *PFN_Win32PresentationSupport)(VkDispatchable, uint32_t);
+typedef VkResult (VKAPI *PFN_SurfaceSupport)(VkDispatchable, uint32_t, VkHandle, uint32_t *);
+typedef VkResult (VKAPI *PFN_SurfaceCapabilities)(VkDispatchable, VkHandle, VkSurfaceCapabilitiesKHR *);
+typedef VkResult (VKAPI *PFN_SurfaceList)(VkDispatchable, VkHandle, uint32_t *, void *);
+typedef VkResult (VKAPI *PFN_CreateDevice)(VkDispatchable, const VkDeviceCreateInfo *, const void *, VkDispatchable *);
+typedef void (VKAPI *PFN_GetDeviceQueue)(VkDispatchable, uint32_t, uint32_t, VkDispatchable *);
+typedef VkResult (VKAPI *PFN_GetSwapchainImages)(VkDispatchable, VkHandle, uint32_t *, VkHandle *);
+typedef VkResult (VKAPI *PFN_AcquireNextImage)(VkDispatchable, VkHandle, uint64_t, VkHandle, VkHandle, uint32_t *);
+typedef VkResult (VKAPI *PFN_QueuePresent)(VkDispatchable, const VkPresentInfoKHR *);
+typedef VkResult (VKAPI *PFN_AllocateCommandBuffers)(VkDispatchable, const VkCommandBufferAllocateInfo *,
+                                                     VkDispatchable *);
+typedef VkResult (VKAPI *PFN_BeginCommandBuffer)(VkDispatchable, const VkCommandBufferBeginInfo *);
+typedef VkResult (VKAPI *PFN_HandleOnly)(VkDispatchable);
+typedef VkResult (VKAPI *PFN_ResetCommandBuffer)(VkDispatchable, uint32_t);
+typedef void (VKAPI *PFN_CmdPipelineBarrier)(VkDispatchable, uint32_t, uint32_t, uint32_t, uint32_t, const void *,
+                                             uint32_t, const void *, uint32_t, const VkImageMemoryBarrier *);
+typedef void (VKAPI *PFN_CmdClearColorImage)(VkDispatchable, VkHandle, uint32_t, const float *, uint32_t,
+                                             const VkImageSubresourceRange *);
+typedef VkResult (VKAPI *PFN_QueueSubmit)(VkDispatchable, uint32_t, const VkSubmitInfo *, VkHandle);
+typedef VkResult (VKAPI *PFN_WaitForFences)(VkDispatchable, uint32_t, const VkHandle *, uint32_t, uint64_t);
+typedef VkResult (VKAPI *PFN_ResetFences)(VkDispatchable, uint32_t, const VkHandle *);
 
 static int fails;
 
@@ -383,8 +389,8 @@ static PFN_HandleOnly queue_wait_idle;
 
 /// One frame: acquire, clear the image to `rgba`, present. The first
 /// result that is not a success, or VK_SUCCESS.
-static VkResult frame(VkHandle device, VkHandle queue, VkHandle swapchain, const VkHandle *images, VkHandle cb,
-                      VkHandle fence, VkHandle done, const float *rgba, VkResult *present_result) {
+static VkResult frame(VkDispatchable device, VkDispatchable queue, VkHandle swapchain, const VkHandle *images,
+                      VkDispatchable cb, VkHandle fence, VkHandle done, const float *rgba, VkResult *present_result) {
     uint32_t index = 0;
     VkResult r = acquire_next_image(device, swapchain, 2000000000ull, 0, fence, &index);
     if (r != VK_SUCCESS && r != VK_SUBOPTIMAL_KHR) {
@@ -457,7 +463,7 @@ int main(void) {
     VkApplicationInfo app = {ST_APPLICATION_INFO, NULL, "m10_vulkan_window", 1, "minwine", 1,
                              VK_MAKE_API_VERSION(0, 1, 1, 0)};
     VkInstanceCreateInfo instance_info = {ST_INSTANCE_CREATE_INFO, NULL, 0, &app, 0, NULL, 2, instance_extensions};
-    VkHandle instance = 0;
+    VkDispatchable instance = 0;
     VkResult r = create_instance(&instance_info, NULL, &instance);
     expect("W-instance vkCreateInstance", r, VK_SUCCESS);
     if (r != VK_SUCCESS) {
@@ -512,7 +518,7 @@ int main(void) {
     destroy_surface(instance, second_surface, NULL);
 
     // W-support
-    VkHandle physical = 0;
+    VkDispatchable physical = 0;
     uint32_t count = 1;
     r = enumerate_physical_devices(instance, &count, &physical);
     check("W-support a physical device", (r == VK_SUCCESS || r == 5) && physical != 0);
@@ -583,7 +589,7 @@ int main(void) {
     const char *device_extensions[] = {"VK_KHR_swapchain"};
     VkDeviceCreateInfo device_info = {ST_DEVICE_CREATE_INFO, NULL, 0, 1, &queue_info, 0, NULL, 1, device_extensions,
                                       NULL};
-    VkHandle device = 0;
+    VkDispatchable device = 0;
     r = create_device(physical, &device_info, NULL, &device);
     expect("W-swapchain vkCreateDevice with VK_KHR_swapchain", r, VK_SUCCESS);
     if (r != VK_SUCCESS) {
@@ -622,13 +628,13 @@ int main(void) {
     if (fails) {
         return fails;
     }
-    VkHandle queue = 0;
+    VkDispatchable queue = 0;
     get_device_queue(device, family, 0, &queue);
     VkCommandPoolCreateInfo pool_info = {ST_COMMAND_POOL_CREATE_INFO, NULL, 0x2, family};
     VkHandle pool = 0;
     expect("W-swapchain vkCreateCommandPool", create_command_pool(device, &pool_info, NULL, &pool), VK_SUCCESS);
     VkCommandBufferAllocateInfo cb_info = {ST_COMMAND_BUFFER_ALLOCATE_INFO, NULL, pool, 0, 1};
-    VkHandle cb = 0;
+    VkDispatchable cb = 0;
     expect("W-swapchain vkAllocateCommandBuffers", allocate_command_buffers(device, &cb_info, &cb), VK_SUCCESS);
     VkSimpleCreateInfo fence_info = {ST_FENCE_CREATE_INFO, NULL, 0};
     VkHandle fence = 0;

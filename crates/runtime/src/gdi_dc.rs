@@ -2,17 +2,17 @@
 //! and shapes, pixels, colour tables, alpha blending, palettes and the
 //! display DC (D438), transparent blits and gradient fills (D737), and the
 //! getters, arcs, region painting, flood fills and masked blits of D1139,
-//! behind the private window bridge: the logic is the `gdi` crate's; this
+//! and the extents of D1200, behind the private window bridge: the logic is the `gdi` crate's; this
 //! reads and writes the guest's structures.
 
 use crate::{Runtime, dispatch::lock, vm::Host};
-use gdi::objects::dc::state;
+use gdi::objects::dc::{Extent, point, state};
 use gdi::objects::shapes::{Close, Shape};
 use gdi::rect::Rect;
 use gdi::xform::Matrix;
 use guest_mem::{GuestMemoryExt, GuestPtr, Plain, field};
 use nt_types::abi::{GradientRect, GradientTriangle, LogPalette, PaletteEntry, Point, TriVertex, XForm};
-use nt_types::window::{FreeBits, gdi_dc as sel};
+use nt_types::window::{FreeBits, gdi_dc as sel, gdi_ext};
 
 type R = std::result::Result<u64, u32>;
 
@@ -33,7 +33,7 @@ fn i(v: u64) -> i32 {
 }
 
 impl<H: Host> Runtime<H> {
-    fn read_points(&self, at: u64, count: u64) -> std::result::Result<Vec<(i32, i32)>, u32> {
+    pub(crate) fn read_points(&self, at: u64, count: u64) -> std::result::Result<Vec<(i32, i32)>, u32> {
         if count > MAX_POINTS {
             return Err(INVALID_PARAMETER);
         }
@@ -51,7 +51,18 @@ impl<H: Host> Runtime<H> {
             .collect())
     }
 
-    fn write_dc_point(&self, at: u64, p: (i32, i32)) -> std::result::Result<(), u32> {
+    pub(crate) fn write_points(&self, at: u64, pts: &[(i32, i32)]) -> std::result::Result<(), u32> {
+        if pts.is_empty() {
+            return Ok(());
+        }
+        let mut b = vec![0u8; Point::SIZE * pts.len()];
+        for (c, &(x, y)) in b.as_chunks_mut::<{ Point::SIZE }>().0.iter_mut().zip(pts) {
+            Point { x, y }.write_to(c);
+        }
+        self.mem.write(at, &b).map_err(|_| BAD_POINTER)
+    }
+
+    pub(crate) fn write_dc_point(&self, at: u64, p: (i32, i32)) -> std::result::Result<(), u32> {
         if at == 0 {
             return Ok(());
         }
@@ -60,7 +71,7 @@ impl<H: Host> Runtime<H> {
 
     /// The primary monitor's rectangle in the caller's view: the screen
     /// DC's surface.
-    fn screen_rect(&self) -> Rect {
+    pub(crate) fn screen_rect(&self) -> Rect {
         let d = self.caps_display();
         Rect::sized(d.width, d.height)
     }
@@ -163,6 +174,9 @@ impl<H: Host> Runtime<H> {
     pub(crate) fn gdi_dc_op(&self, a: [u64; 12]) -> R {
         let mem = &*self.mem;
         let hdc = a[1];
+        if a[0] >= gdi_ext::LP_TO_DP {
+            return self.gdi_ext_op(a);
+        }
         match a[0] {
             sel::STATE => {
                 let set = (a[3] != 0).then_some(a[4] as u32);
@@ -178,20 +192,21 @@ impl<H: Host> Runtime<H> {
                 Ok(OK | u64::from(v))
             }
             sel::POINT => {
-                let old = lock(&self.gdi).dc_point(hdc, a[2] as u32, i(a[3]), i(a[4]))?;
+                let (which, x, y) = (a[2] as u32, i(a[3]), i(a[4]));
+                let mut g = lock(&self.gdi);
+                // MoveToEx also ends the figure of an open path (D1310).
+                let old = match which {
+                    point::MOVE_TO => g.move_to(hdc, x, y)?,
+                    _ => g.dc_point(hdc, which, x, y)?,
+                };
+                drop(g);
                 self.write_dc_point(a[5], old)?;
                 Ok(1)
             }
             sel::DP_TO_LP => {
                 let pts = self.read_points(a[2], a[3])?;
                 let out = lock(&self.gdi).dp_to_lp(hdc, &pts)?;
-                let mut b = vec![0u8; Point::SIZE * out.len()];
-                for (c, &(x, y)) in b.as_chunks_mut::<{ Point::SIZE }>().0.iter_mut().zip(&out) {
-                    Point { x, y }.write_to(c);
-                }
-                if !b.is_empty() {
-                    self.mem.write(a[2], &b).map_err(|_| BAD_POINTER)?;
-                }
+                self.write_points(a[2], &out)?;
                 Ok(1)
             }
             sel::WORLD => {
@@ -395,13 +410,30 @@ impl<H: Host> Runtime<H> {
                 let (s, m) = ((i(a[6]), i(a[7])), (i(a[9]), i(a[10])));
                 lock(&self.gdi).mask_blt(mem, &f, a[1], d, a[5], s, a[8], m, a[11] as u32).map(|()| 1)
             }
+            sel::EXTENT => {
+                let how = match a[3] {
+                    0 => Extent::Get,
+                    1 => Extent::Set(i(a[4]), i(a[5])),
+                    _ => Extent::Scale((i(a[4]), i(a[5])), (i(a[6]), i(a[7]))),
+                };
+                let old = lock(&self.gdi).dc_extent(hdc, a[2] != 0, how)?;
+                self.write_dc_point(a[8], old)?;
+                Ok(1)
+            }
+            sel::CURRENT_OBJECT => lock(&self.gdi).current_object(hdc, a[2] as u32),
+            sel::OBJECT_TYPE => lock(&self.gdi).object_type(a[1]).map(u64::from),
+            sel::PT_VISIBLE => {
+                let screen = self.screen_rect();
+                let f = self.rt_frames();
+                lock(&self.gdi).point_visible(hdc, i(a[2]), i(a[3]), &f, screen).map(|v| OK | u64::from(v))
+            }
             _ => Err(INVALID_PARAMETER),
         }
     }
 
     /// GetDCOrgEx: where the DC's (0, 0) is on the screen, in the caller's
     /// view; (0, 0) for a memory DC.
-    fn dc_origin(&self, hdc: u64) -> std::result::Result<(i32, i32), u32> {
+    pub(crate) fn dc_origin(&self, hdc: u64) -> std::result::Result<(i32, i32), u32> {
         let (hwnd, (ox, oy)) = lock(&self.gdi).dc_place(hdc)?;
         if hwnd == 0 {
             return Ok((0, 0));

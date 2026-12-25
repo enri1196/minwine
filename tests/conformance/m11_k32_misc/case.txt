@@ -2,7 +2,8 @@
 # timer queue names, RegisterWaitForSingleObjectEx, pipe attributes,
 # GlobalAddAtomEx, SetEnvironmentStringsA, Toolhelp heaps and ANSI modules,
 # ReleasePseudoConsole and Beep's argument errors (no sound). Errors Learn
-# does not name are inferred. No native run yet.
+# does not name are inferred, but the end of a program that waits on a bad
+# handle, which is run 51620172278's (D1158).
 exe = m11_k32_misc.exe
 since = M11
 oracle = no

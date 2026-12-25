@@ -13,8 +13,8 @@ use nt_types::{RawCall, Sysno};
 const SCRATCH: u64 = 0x10_0000;
 const CALL: u64 = 0x2_0000;
 const RESULT: u64 = 0x2_0100;
-const A: u64 = 0x3_0000;
-const B: u64 = 0x3_1000;
+pub(super) const A: u64 = 0x3_0000;
+pub(super) const B: u64 = 0x3_1000;
 
 const CTX: super::super::Ctx = super::super::Ctx {
     scratch: SCRATCH,
@@ -26,7 +26,7 @@ const CTX: super::super::Ctx = super::super::Ctx {
     fs_redirect: true,
 };
 
-fn mem() -> VecMemory {
+pub(super) fn mem() -> VecMemory {
     let m = VecMemory::new();
     m.map(SCRATCH, 0x1_0000);
     m.map(CALL, 0x200);
@@ -34,16 +34,16 @@ fn mem() -> VecMemory {
     m
 }
 
-fn words(m: &VecMemory, at: u64, v: &[u32]) {
+pub(super) fn words(m: &VecMemory, at: u64, v: &[u32]) {
     m.write(at, &v.iter().flat_map(|w| w.to_le_bytes()).collect::<Vec<u8>>()).unwrap();
 }
 
-fn read_words(m: &VecMemory, at: u64, n: usize) -> Vec<u32> {
+pub(super) fn read_words(m: &VecMemory, at: u64, n: usize) -> Vec<u32> {
     (0..n).map(|i| m.read_pod(GuestPtr::<u32>::new(at).add(i)).unwrap()).collect()
 }
 
 /// Translate `operation` with `slots`: the slots the handler sees.
-fn call(m: &VecMemory, operation: u32, slots: &[u64]) -> (Translated, [u64; 12]) {
+pub(super) fn call(m: &VecMemory, operation: u32, slots: &[u64]) -> (Translated, [u64; 12]) {
     let mut args = [0u64; 12];
     args[..slots.len()].copy_from_slice(slots);
     m.write_pod(GuestPtr::new(CALL), &WindowCall { args }).unwrap();
@@ -54,7 +54,7 @@ fn call(m: &VecMemory, operation: u32, slots: &[u64]) -> (Translated, [u64; 12])
 }
 
 /// The handler answered `value` and `error`; the value the caller reads.
-fn answer(m: &VecMemory, t: &Translated, value: u64, error: u32) -> (NtStatus, u64) {
+pub(super) fn answer(m: &VecMemory, t: &Translated, value: u64, error: u32) -> (NtStatus, u64) {
     m.write_pod(GuestPtr::new(RESULT), &WindowResult { value, error, reserved: 0 }).unwrap();
     let s = super::super::finish(&t.fixups, NtStatus::SUCCESS, &CTX, m);
     (s, m.read_u64(RESULT).unwrap())

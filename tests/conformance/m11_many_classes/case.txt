@@ -1,0 +1,5 @@
+# M11, D1226, self-checking (tests/guest-progs/m11_many_classes.c):
+# hundreds of window classes. No goldens: it must exit 0 (D49).
+exe = m11_many_classes.exe
+since = M11
+oracle = no

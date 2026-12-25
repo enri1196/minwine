@@ -4,8 +4,10 @@
 //! 2000 betas, and three ANSI or pipe forms.
 
 use guest_common::ptr::{self, GuestPtr, addr_of};
-use nt_types::abi::IoStatusBlock;
+use nt_types::abi::{FileTime, IoStatusBlock, OfStruct};
 use nt_types::{Ptr, SPtr};
+
+use core::sync::atomic::{AtomicU32, Ordering};
 
 use crate::imports::{self, HeapBlock};
 
@@ -34,36 +36,36 @@ fn handle(h: i32) -> u64 {
     i64::from(h) as u64
 }
 
-/// `HFILE _lopen(LPCSTR lpPathName, int iReadWrite)`: `OF_READ`, `OF_WRITE`
-/// or `OF_READWRITE` with an `OF_SHARE_*` mode (Learn). `OF_SHARE_COMPAT`
-/// shares for reading and writing, and any other bit is
-/// `ERROR_INVALID_PARAMETER` (both inferred).
-#[unsafe(no_mangle)]
-pub extern "system" fn _lopen(name: Ptr, mode: u32) -> i32 {
-    let name = nt_types::wide(name);
-    let access = match mode & 0xF {
+/// The access and share mode of `OF_READ`, `OF_WRITE` or `OF_READWRITE` with
+/// an `OF_SHARE_*` mode. An access mode of 3 and a sharing mode of 0x50 open
+/// the file too (seen with `_lopen`, D1158). Inferred: mode 3 reads and
+/// writes, `OF_SHARE_COMPAT` and the undefined sharing modes share for reading
+/// and writing, and other bits are ignored.
+fn of_mode(mode: u32) -> (u32, u32) {
+    let access = match mode & 3 {
         0 => GENERIC_READ,
         1 => GENERIC_WRITE,
-        2 => GENERIC_READ | GENERIC_WRITE,
-        _ => {
-            fail(ERROR_INVALID_PARAMETER);
-            return HFILE_ERROR;
-        }
+        _ => GENERIC_READ | GENERIC_WRITE,
     };
-    let share = match mode & !0xF {
-        // OF_SHARE_COMPAT, OF_SHARE_DENY_NONE.
-        0 | 0x40 => FILE_SHARE_READ | FILE_SHARE_WRITE,
+    let share = match mode & 0x70 {
         // OF_SHARE_EXCLUSIVE.
         0x10 => 0,
         // OF_SHARE_DENY_WRITE.
         0x20 => FILE_SHARE_READ,
         // OF_SHARE_DENY_READ.
         0x30 => FILE_SHARE_WRITE,
-        _ => {
-            fail(ERROR_INVALID_PARAMETER);
-            return HFILE_ERROR;
-        }
+        // OF_SHARE_COMPAT, OF_SHARE_DENY_NONE.
+        _ => FILE_SHARE_READ | FILE_SHARE_WRITE,
     };
+    (access, share)
+}
+
+/// `HFILE _lopen(LPCSTR lpPathName, int iReadWrite)`: `OF_READ`, `OF_WRITE`
+/// or `OF_READWRITE` with an `OF_SHARE_*` mode (Learn).
+#[unsafe(no_mangle)]
+pub extern "system" fn _lopen(name: Ptr, mode: u32) -> i32 {
+    let name = nt_types::wide(name);
+    let (access, share) = of_mode(mode);
     imports::CreateFileA(name, access, share, 0, OPEN_EXISTING, 0, 0) as i32
 }
 
@@ -140,6 +142,137 @@ pub extern "system" fn _lclose(file: i32) -> i32 {
     if imports::CloseHandle(handle(file)) != 0 { 0 } else { HFILE_ERROR }
 }
 
+/// `OpenFile`'s style bits (Learn) past the access and share modes.
+const OF_PARSE: u32 = 0x100;
+const OF_DELETE: u32 = 0x200;
+const OF_VERIFY: u32 = 0x400;
+const OF_CREATE: u32 = 0x1000;
+const OF_PROMPT: u32 = 0x2000;
+const OF_EXIST: u32 = 0x4000;
+const OF_REOPEN: u32 = 0x8000;
+const ERROR_FILE_NOT_FOUND: u32 = 2;
+const ERROR_INVALID_DATA: u32 = 13;
+const DRIVE_FIXED: u32 = 3;
+const INVALID_HANDLE_VALUE: u64 = u64::MAX;
+/// `OFS_MAXPATHNAME`.
+const PATH_NAME: usize = 128;
+
+/// `HFILE OpenFile(LPCSTR lpFileName, LPOFSTRUCT lpReOpenBuff, UINT uStyle)`
+/// (D1202): the handle, or `HFILE_ERROR` with the last error in `nErrCode`
+/// too. A bare name is searched for as `SearchPath` does (Learn lists the
+/// same directories); with `OF_CREATE` or `OF_PARSE` it is taken in the
+/// current directory (inferred), as any name with a path is. The full path
+/// goes to `szPathName`; one longer than it holds is ERROR_INVALID_DATA, and
+/// a file `OF_VERIFY` finds changed is `HFILE_ERROR` without an error
+/// (observed, native run 51756426351, D1240).
+#[unsafe(no_mangle)]
+pub extern "system" fn OpenFile(name: Ptr, reopen: Ptr, style: u32) -> i32 {
+    let (name, reopen) = (nt_types::wide(name), nt_types::wide(reopen));
+    if reopen == 0 || name == 0 && style & OF_REOPEN == 0 {
+        fail(ERROR_INVALID_PARAMETER);
+        return HFILE_ERROR;
+    }
+    let to = GuestPtr::<OfStruct>::new(reopen);
+    let before = to.read();
+    let mut of = OfStruct {
+        c_bytes: size_of::<OfStruct>() as u8,
+        fixed_disk: 0,
+        err_code: 0,
+        date: 0,
+        time: 0,
+        path_name: [0; PATH_NAME],
+    };
+    let r = open_file(name, &before, &mut of, style);
+    if let Err(e) = r {
+        of.err_code = e as u16;
+    }
+    to.write(of);
+    match r {
+        Ok(h) => h,
+        Err(0) => HFILE_ERROR,
+        Err(e) => {
+            fail(e);
+            HFILE_ERROR
+        }
+    }
+}
+
+/// `OpenFile`'s work: `of` gets what the structure is to hold, `before` is
+/// what it held. An error of 0 is a failure that sets none.
+fn open_file(name: u64, before: &OfStruct, of: &mut OfStruct, style: u32) -> Result<i32, u32> {
+    let mode = of_mode(style & 0x7F);
+    let path = addr_of(&mut of.path_name);
+    if style & OF_REOPEN != 0 {
+        // The name the structure holds (Learn).
+        of.path_name = before.path_name;
+        of.path_name[PATH_NAME - 1] = 0;
+    } else {
+        let bare = !ptr::bytes(name, ptr::strlen(name)).iter().any(|c| matches!(c, b'\\' | b'/' | b':'));
+        let n = if bare && style & (OF_CREATE | OF_PARSE) == 0 {
+            imports::SearchPathA(0, name, 0, PATH_NAME as u32, path, 0)
+        } else {
+            imports::GetFullPathNameA(name, PATH_NAME as u32, path, 0)
+        };
+        if n as usize >= PATH_NAME {
+            of.path_name = [0; PATH_NAME];
+            return Err(ERROR_INVALID_DATA);
+        }
+        if n == 0 {
+            let e = imports::GetLastError();
+            if e == ERROR_FILE_NOT_FOUND {
+                prompt_refused(style);
+            }
+            return Err(e);
+        }
+    }
+    // "X:\\", or the current directory's drive for a path without one.
+    let mut root = [of.path_name[0], of.path_name[1], b'\\', 0];
+    let root = if of.path_name[1] == b':' { addr_of(&mut root) } else { 0 };
+    of.fixed_disk = u8::from(imports::GetDriveTypeA(root) == DRIVE_FIXED);
+    if style & OF_PARSE != 0 {
+        return Ok(0);
+    }
+    if style & OF_DELETE != 0 {
+        return if imports::DeleteFileA(path) != 0 { Ok(1) } else { Err(imports::GetLastError()) };
+    }
+    let (access, share) = mode;
+    let (access, disposition) =
+        if style & OF_CREATE != 0 { (GENERIC_READ | GENERIC_WRITE, CREATE_ALWAYS) } else { (access, OPEN_EXISTING) };
+    let h = imports::CreateFileA(path, access, share, 0, disposition, 0, 0);
+    if h == INVALID_HANDLE_VALUE {
+        let e = imports::GetLastError();
+        if e == ERROR_FILE_NOT_FOUND {
+            prompt_refused(style);
+        }
+        return Err(e);
+    }
+    let (mut written, mut local) = (FileTime::default(), FileTime::default());
+    if imports::GetFileTime(h, 0, 0, addr_of(&mut written)) != 0
+        && imports::FileTimeToLocalFileTime(addr_of(&mut written), addr_of(&mut local)) != 0
+    {
+        imports::FileTimeToDosDateTime(addr_of(&mut local), addr_of(&mut of.date), addr_of(&mut of.time));
+    }
+    if style & OF_VERIFY != 0 && (of.date, of.time) != (before.date, before.time) {
+        imports::CloseHandle(h);
+        return Err(0);
+    }
+    if style & OF_EXIST != 0 {
+        imports::CloseHandle(h);
+        return Ok(1);
+    }
+    Ok(h as i32)
+}
+
+/// `OF_PROMPT` asks the user about a file that is not there. minwine shows
+/// no such box: the call fails as if Cancel was chosen, and a log line says
+/// so once.
+fn prompt_refused(style: u32) {
+    static LOGGED: AtomicU32 = AtomicU32::new(0);
+    if style & OF_PROMPT != 0 && LOGGED.swap(1, Ordering::Relaxed) == 0 {
+        guest_common::log::log(&[b"kernel32: OpenFile's OF_PROMPT box is not implemented; the call fails (D1202)"]);
+    }
+}
+
 // ------------------------------------------------------------ timer queues
 
 /// `WT_EXECUTEINIOTHREAD`.
@@ -187,8 +320,8 @@ pub extern "system" fn CancelTimerQueueTimer(queue: SPtr, timer: SPtr) -> u32 {
 /// AttributeValueLength)` (D1121): one attribute of the pipe (0), the
 /// connection (1) or the handle (2), through the matching
 /// `FSCTL_PIPE_SET_*_ATTRIBUTE`, whose input is the name with its NUL and
-/// then the value (inferred: Learn has no page). minwine keeps no such
-/// attributes, so the host refuses each (partial).
+/// then the value (inferred: Learn has no page). The value is kept with this
+/// end of the pipe (D1261).
 #[unsafe(no_mangle)]
 pub extern "system" fn SetNamedPipeAttribute(h: SPtr, kind: u32, name: Ptr, value: Ptr, length: Ptr) -> u32 {
     let h = nt_types::wide_s(h);

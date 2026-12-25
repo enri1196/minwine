@@ -34,6 +34,9 @@ fn write_i32(at: u64, v: i32) {
     ptr::GuestPtr::<i32>::new(at).write(v)
 }
 
+/// `shutdown`'s `SD_SEND`.
+const SD_SEND: i32 = 1;
+
 /// The socket's family, type, protocol and flags (`op::INFO`):
 /// `WSAENOTSOCK` for anything else.
 pub(crate) fn info(s: u64) -> R<ns::Info> {
@@ -111,7 +114,12 @@ pub extern "system" fn WSASocketA(af: i32, ty: i32, protocol: i32, info: Ptr, gr
 
 pub extern "system" fn closesocket(s: SPtr) -> i32 {
     let s = nt_types::wide_s(s);
-    int(started().and_then(|()| check(gate(s, op::CLOSE, &[], 0, 0, 0))).map(|()| 0))
+    int(started()
+        .and_then(|()| {
+            crate::asynch::forget(s);
+            check(gate(s, op::CLOSE, &[], 0, 0, 0))
+        })
+        .map(|()| 0))
 }
 
 /// The caller's `sockaddr` of `len` bytes.
@@ -211,6 +219,7 @@ fn accept_(s: u64, addr: u64, addrlen: u64) -> R<u64> {
     let mut out = [0u8; 8 + Addr::SIZE];
     check(gate(s, op::ACCEPT, &[], ptr::buf_addr_mut(&mut out), out.len() as u32, 0))?;
     let h = u64::from_le_bytes([out[0], out[1], out[2], out[3], out[4], out[5], out[6], out[7]]);
+    crate::asynch::accepted(s, h);
     if addr != 0
         && let Some(a) = Addr::decode(&out[8..])
     {
@@ -257,6 +266,22 @@ pub extern "system" fn shutdown(s: SPtr, how: i32) -> i32 {
     let s = nt_types::wide_s(s);
     int(started().and_then(|()| {
         let h = proto::shutdown_how(how)?;
+        check(gate(s, op::SHUTDOWN, &h.to_le_bytes(), 0, 0, 0)).map(|()| 0)
+    }))
+}
+
+/// `int WSASendDisconnect(SOCKET s, LPWSABUF lpOutboundDisconnectData)`
+/// (D1203): `shutdown` of the sending side. TCP carries no disconnect data
+/// (Learn): any is `WSAENOPROTOOPT`, the code Learn gives for data the
+/// protocol does not support.
+pub extern "system" fn WSASendDisconnect(s: SPtr, data: Ptr) -> i32 {
+    let s = nt_types::wide_s(s);
+    int(started().and_then(|()| {
+        info(s)?;
+        if nt_types::wide(data) != 0 {
+            return Err(WSAENOPROTOOPT);
+        }
+        let h = proto::shutdown_how(SD_SEND)?;
         check(gate(s, op::SHUTDOWN, &h.to_le_bytes(), 0, 0, 0)).map(|()| 0)
     }))
 }
@@ -419,7 +444,7 @@ pub extern "system" fn getsockopt(s: SPtr, level: i32, name: i32, val: Ptr, lenp
 }
 
 /// One of `op::IOCTL`'s commands: its `u32` answer.
-fn ioctl(s: u64, cmd: u32, arg: u32) -> R<u32> {
+pub(crate) fn ioctl(s: u64, cmd: u32, arg: u32) -> R<u32> {
     let input: [u8; <ns::IoctlRequest as Plain>::SIZE] = ns::encoded(&ns::IoctlRequest { command: cmd, argument: arg });
     let mut out = [0u8; 4];
     check(gate(s, op::IOCTL, &input, ptr::buf_addr_mut(&mut out), 4, 0))?;

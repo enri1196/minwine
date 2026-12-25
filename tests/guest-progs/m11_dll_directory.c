@@ -39,8 +39,15 @@
 //   - after SetDllDirectoryW(NULL), the <dd>-only name fails with
 //     ERROR_MOD_NOT_FOUND and GetDllDirectoryW is 0 again; SetDllDirectoryA
 //     sets it again.
-// The program makes an m11ddc-<pid> directory beside itself with "dd" and
-// "cwd" below it; "cwd" is the current directory while it runs.
+//   - the directories of PATH end the standard order (D1210: Microsoft
+//     documents it, no Windows run has shown it here): a name only one of
+//     them holds loads from it with no DLL directory, with one and after
+//     SetDllDirectoryW(""); the application directory's, the current
+//     directory's and <dd>'s copies win over it; search flags leave it
+//     out; it is the variable of the moment, and without the directory in
+//     it the name is not found.
+// The program makes an m11ddc-<pid> directory beside itself with "dd",
+// "path" and "cwd" below it; "cwd" is the current directory while it runs.
 // The DLLs beside the program: m11_dlldir_tpl.dll (copied under other
 // names), m11_dlldir_user.dll, and m11_dlldir_dep.dll and
 // m11_dlldir_dly.dll, which the program moves into <dd> and back.
@@ -54,6 +61,7 @@ __declspec(dllimport) int dd_dly(void);
 
 static int failures;
 static WCHAR app_[MAX_PATH], root_[MAX_PATH], dd_[MAX_PATH], dd_bare_[MAX_PATH], cwd_[MAX_PATH], start_[MAX_PATH];
+static WCHAR pd_[MAX_PATH], path_[32768], new_path_[32768 + MAX_PATH];
 static WCHAR p1_[MAX_PATH + 64], p2_[MAX_PATH + 64], got_[MAX_PATH + 64];
 static char dd_a_[MAX_PATH];
 
@@ -112,16 +120,20 @@ void entry(void) {
     wput(e, L"\\");
     join_w(dd_, root_, L"dd\\");
     join_w(cwd_, root_, L"cwd\\");
+    join_w(pd_, root_, L"path\\");
     GetCurrentDirectoryW(MAX_PATH, start_);
     wput(dd_bare_, dd_);
     dd_bare_[wlen(dd_bare_) - 1] = 0;
     for (unsigned i = 0; dd_bare_[i]; i++)
         dd_a_[i] = (char)dd_bare_[i];
     unsigned len = wlen(dd_bare_);
-    verify("setup: directories", CreateDirectoryW(root_, 0) && CreateDirectoryW(dd_, 0) && CreateDirectoryW(cwd_, 0));
+    verify("setup: directories", CreateDirectoryW(root_, 0) && CreateDirectoryW(dd_, 0) && CreateDirectoryW(cwd_, 0) &&
+                                     CreateDirectoryW(pd_, 0));
     verify("setup: copies", copy_to(dd_, L"m11ddc-only.dll") && copy_to(dd_, L"m11ddc-both.dll") &&
                                 copy_to(app_, L"m11ddc-both.dll") && copy_to(cwd_, L"m11ddc-cwd.dll") &&
                                 copy_to(cwd_, L"m11ddc-appcwd.dll") && copy_to(app_, L"m11ddc-appcwd.dll"));
+    verify("setup: copies for PATH", copy_to(pd_, L"m11ddc-path.dll") && copy_to(pd_, L"m11ddc-only.dll") &&
+                                         copy_to(pd_, L"m11ddc-both.dll") && copy_to(pd_, L"m11ddc-cwd.dll"));
     verify("setup: current directory", SetCurrentDirectoryW(cwd_));
     verify("setup: moves", move_to(app_, dd_, L"m11_dlldir_dep.dll") && move_to(app_, dd_, L"m11_dlldir_dly.dll"));
 
@@ -206,6 +218,30 @@ void entry(void) {
     load_from("LoadLibraryW after empty: app copy", L"m11ddc-appcwd.dll", 0, app_);
     verify("SetDllDirectoryW NULL again", SetDllDirectoryW(0));
     load_from("LoadLibraryW NULL again: cwd-only from cwd", L"m11ddc-cwd.dll", 0, cwd_);
+
+    DWORD had = GetEnvironmentVariableW(L"PATH", path_, 32768);
+    load_from("PATH without it: not found", L"m11ddc-path.dll", 0, 0);
+    e = wput(new_path_, pd_);
+    if (had) {
+        e = wput(e, L";");
+        wput(e, path_);
+    }
+    verify("PATH set", had < 32768 && SetEnvironmentVariableW(L"PATH", new_path_));
+    load_from("PATH: from it", L"m11ddc-path.dll", 0, pd_);
+    load_from("PATH: app first", L"m11ddc-both.dll", 0, app_);
+    load_from("PATH: cwd first", L"m11ddc-cwd.dll", 0, cwd_);
+    load_from("PATH: not with system32 only", L"m11ddc-path.dll", 0x800, 0);
+    load_from("PATH: not with default dirs", L"m11ddc-path.dll", 0x1000, 0);
+    verify("PATH: SetDllDirectoryW dd", SetDllDirectoryW(dd_bare_));
+    load_from("PATH, dd: from it", L"m11ddc-path.dll", 0, pd_);
+    load_from("PATH, dd: dd first", L"m11ddc-only.dll", 0, dd_);
+    load_from("PATH, dd: no cwd", L"m11ddc-cwd.dll", 0, pd_);
+    verify("PATH: SetDllDirectoryW empty", SetDllDirectoryW(L""));
+    load_from("PATH, empty: from it", L"m11ddc-path.dll", 0, pd_);
+    load_from("PATH, empty: no cwd", L"m11ddc-cwd.dll", 0, pd_);
+    verify("PATH: SetDllDirectoryW NULL", SetDllDirectoryW(0));
+    verify("PATH put back", SetEnvironmentVariableW(L"PATH", had ? path_ : 0));
+    load_from("PATH put back: not found", L"m11ddc-path.dll", 0, 0);
     SetCurrentDirectoryW(start_);
 
     if (dl)
@@ -216,9 +252,14 @@ void entry(void) {
     DeleteFileW(join_w(p1_, app_, L"m11ddc-appcwd.dll"));
     DeleteFileW(join_w(p1_, cwd_, L"m11ddc-appcwd.dll"));
     DeleteFileW(join_w(p1_, cwd_, L"m11ddc-cwd.dll"));
+    DeleteFileW(join_w(p1_, pd_, L"m11ddc-path.dll"));
+    DeleteFileW(join_w(p1_, pd_, L"m11ddc-only.dll"));
+    DeleteFileW(join_w(p1_, pd_, L"m11ddc-both.dll"));
+    DeleteFileW(join_w(p1_, pd_, L"m11ddc-cwd.dll"));
     verify("cleanup: moved back",
            move_to(dd_, app_, L"m11_dlldir_dep.dll") && move_to(dd_, app_, L"m11_dlldir_dly.dll"));
-    verify("cleanup: removed", RemoveDirectoryW(dd_) && RemoveDirectoryW(cwd_) && RemoveDirectoryW(root_));
+    verify("cleanup: removed", RemoveDirectoryW(dd_) && RemoveDirectoryW(cwd_) && RemoveDirectoryW(pd_) &&
+                                    RemoveDirectoryW(root_));
     out(failures ? "m11 dll directory: fail\n" : "m11 dll directory: pass\n");
     ExitProcess(failures > 255 ? 255 : failures);
 }

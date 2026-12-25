@@ -450,7 +450,10 @@ fn bad_object_names() {
         (r"\Sessions\2\BaseNamedObjects\m6", NtStatus::OBJECT_PATH_NOT_FOUND),
     ] {
         let oa = t.named(name, 0);
-        assert_eq!(t.event(oa, true, false).0, s, "{name}");
+        // A directory is another type to open, and a name taken to create
+        // (D1300).
+        let taken = s == NtStatus::OBJECT_TYPE_MISMATCH;
+        assert_eq!(t.event(oa, true, false).0, if taken { NtStatus::OBJECT_NAME_COLLISION } else { s }, "{name}");
         assert_eq!(t.open_sync(Sysno::NtOpenEvent, event::ALL_ACCESS, oa).0, s, "{name}");
     }
     // No directory objects: a root handle is the wrong type, or no handle.
@@ -869,7 +872,6 @@ fn thread_information_is_recorded_not_applied() {
         (th::AFFINITY_MASK, vec![0; 4], NtStatus::INFO_LENGTH_MISMATCH),
         (th::HIDE_FROM_DEBUGGER_CLASS, vec![1], NtStatus::INFO_LENGTH_MISMATCH),
         (th::NAME_INFORMATION, vec![0; 8], NtStatus::INFO_LENGTH_MISMATCH),
-        (th::ZERO_TLS_CELL, vec![0; 4], NtStatus::NOT_IMPLEMENTED),
         (th::MAX_CLASS, vec![0; 4], NtStatus::INVALID_INFO_CLASS),
         (u32::MAX, vec![0; 4], NtStatus::INVALID_INFO_CLASS),
     ] {
@@ -906,6 +908,52 @@ fn thread_information_is_recorded_not_applied() {
     // A thread's handle opened for limited queries cannot set.
     let l = ok(t.open_thread(th::QUERY_LIMITED_INFORMATION, 8, 12));
     assert_eq!(t.set_thread(l, th::PRIORITY, &10u32.to_le_bytes()), NtStatus::ACCESS_DENIED);
+}
+
+/// `ThreadZeroTlsCell` (D1216): the cell goes to the runtime's hook, once the
+/// arguments hold.
+#[test]
+fn zeroing_a_tls_cell_reaches_the_runtime_and_checks_its_arguments() {
+    #[derive(Debug, Default)]
+    struct Cells(std::sync::Mutex<Vec<u32>>);
+    impl crate::threads::TlsCells for Cells {
+        fn zero(&self, cell: u32) -> Result<(), NtStatus> {
+            self.0.lock().unwrap().push(cell);
+            if cell == 9 { Err(NtStatus::ACCESS_VIOLATION) } else { Ok(()) }
+        }
+    }
+    let mut t = T::new("tlscell");
+    let me = Handle::CURRENT_THREAD;
+    let set = |t: &mut T, h, cell: u32| t.set_thread(h, th::ZERO_TLS_CELL, &cell.to_le_bytes());
+    assert_eq!(set(&mut t, me, 3), NtStatus::NOT_IMPLEMENTED, "no runtime: not done, and not claimed");
+    let cells = std::sync::Arc::new(Cells::default());
+    t.b.set_tls_cells(cells.clone());
+    assert_eq!(set(&mut t, me, 0), NtStatus::SUCCESS);
+    assert_eq!(set(&mut t, me, 64 + 1023), NtStatus::SUCCESS);
+    let own = ok(t.open_thread(th::SET_INFORMATION, 8, 12));
+    assert_eq!(set(&mut t, own, 63), NtStatus::SUCCESS, "a real handle to the calling thread");
+    assert_eq!(set(&mut t, me, 9), NtStatus::ACCESS_VIOLATION, "the hook's failure");
+    assert_eq!(std::mem::take(&mut *cells.0.lock().unwrap()), [0, 1087, 63, 9]);
+
+    // Cells nobody has (native run 51756426351, D1252).
+    assert_eq!(set(&mut t, me, 64 + 1024), NtStatus::SUCCESS);
+    assert_eq!(set(&mut t, me, u32::MAX), NtStatus::SUCCESS);
+    for len in [0, 3, 5, 8] {
+        let s = t.set_thread(me, th::ZERO_TLS_CELL, &vec![0; len]);
+        assert_eq!(s, NtStatus::INFO_LENGTH_MISMATCH, "length {len}");
+    }
+    let (other, _) = t.running_thread();
+    assert_eq!(set(&mut t, other, 3), NtStatus::INVALID_PARAMETER, "another thread's handle");
+    assert_eq!(set(&mut t, other, u32::MAX), NtStatus::INVALID_PARAMETER, "whatever the cell");
+    assert_eq!(set(&mut t, Handle::CURRENT_PROCESS, 3), NtStatus::OBJECT_TYPE_MISMATCH);
+    let e = ok(t.event(0, true, false));
+    assert_eq!(set(&mut t, e, 3), NtStatus::OBJECT_TYPE_MISMATCH);
+    assert_eq!(set(&mut t, Handle(0x9998), 3), NtStatus::INVALID_HANDLE);
+    let weak = ok(t.open_thread(th::QUERY_LIMITED_INFORMATION, 8, 12));
+    assert_eq!(set(&mut t, weak, 3), NtStatus::ACCESS_DENIED);
+    let c = RawCall::new(Sysno::NtSetInformationThread, &[me.0, th::ZERO_TLS_CELL as u64, 0, 4]);
+    assert_eq!(t.call(c), NtStatus::ACCESS_VIOLATION);
+    assert!(cells.0.lock().unwrap().is_empty(), "nothing was zeroed");
 }
 
 #[test]
@@ -1428,7 +1476,7 @@ fn alert_resume_and_apc_reserve_follow_runs_r1_r2() {
     assert_eq!(t.m.read_u32(OUT).unwrap(), 0);
     // NtQueueApcThreadEx's reserve handle (r2 qex-*).
     let (h2, _) = t.running_thread();
-    assert_eq!(t.b.check_apc_reserve(&CTX, h2, 0), Ok(()));
+    assert_eq!(t.b.check_apc_reserve(&CTX, h2, 0), Ok(None));
     assert_eq!(t.b.check_apc_reserve(&CTX, h2, 1), Err(NtStatus::NOT_SUPPORTED));
     assert_eq!(t.b.check_apc_reserve(&CTX, h2, e.0), Err(NtStatus::OBJECT_TYPE_MISMATCH));
     assert_eq!(t.b.check_apc_reserve(&CTX, h2, u64::MAX), Err(NtStatus::OBJECT_TYPE_MISMATCH));
@@ -1527,8 +1575,9 @@ fn an_elevated_process_has_an_elevated_token() {
     const INFO: u64 = QBUF;
     const LEN: u64 = QBUF + 0x40;
     let mut t = T::new("elevated-token");
-    let tok = ok(t.handle_out(RawCall::new(Sysno::NtOpenProcessToken, &[u64::MAX, 0x8, OUT])));
+    let open = |t: &mut T| ok(t.handle_out(RawCall::new(Sysno::NtOpenProcessToken, &[u64::MAX, 0x8, OUT])));
     let class = |t: &mut T, class: u64, size: u64, word: usize| {
+        let tok = open(t);
         let q = RawCall::new(Sysno::NtQueryInformationToken, &[tok.0, class, INFO, size, LEN]);
         assert_eq!(t.call(q), NtStatus::SUCCESS, "class {class}");
         assert_eq!(u64::from(t.m.read_u32(LEN).unwrap()), size, "class {class}");
@@ -1543,6 +1592,7 @@ fn an_elevated_process_has_an_elevated_token() {
         );
     }
     // A buffer too small, and a missing one.
+    let tok = open(&mut t);
     let q = |buffer: u64, size: u64| RawCall::new(Sysno::NtQueryInformationToken, &[tok.0, 20, buffer, size, LEN]);
     assert_eq!(t.call(q(INFO, 3)), NtStatus::BUFFER_TOO_SMALL);
     assert_eq!(t.m.read_u32(LEN).unwrap(), 4);
@@ -1601,10 +1651,10 @@ fn impersonation_thread_tokens_and_access_checks() {
     let q = RawCall::new(Sysno::NtQueryInformationToken, &[tok.0, 9, INFO, 4, PLEN]);
     assert_eq!(t.call(q), NtStatus::SUCCESS);
     assert_eq!(t.m.read_u32(INFO).unwrap(), 2, "SecurityImpersonation");
-    // An impersonation token adjusts no privilege here.
+    // Its privileges are its own to adjust (D1300).
     let tok_all = ok(open(&mut t, me, 0x000F_01FF));
     let adj = RawCall::new(Sysno::NtAdjustPrivilegesToken, &[tok_all.0, 1, 0, 0, 0, 0]);
-    assert_eq!(t.call(adj), NtStatus::NOT_IMPLEMENTED);
+    assert_eq!(t.call(adj), NtStatus::SUCCESS);
     // A right that is no token right.
     assert_eq!(open(&mut t, me, 0x0100_0000).0, NtStatus::ACCESS_DENIED);
 

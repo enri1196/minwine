@@ -1,0 +1,6 @@
+# M11, D1277 (tests/guest-progs/m11_b_p04_searchpath.c): the search paths ntdll makes as text, a search along one, and
+# the directories of LdrAddDllDirectory.
+exe = m11_b_p04_searchpath.exe
+since = M11
+profiles = no-display
+timeout-seconds = 60

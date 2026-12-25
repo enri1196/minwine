@@ -4,8 +4,9 @@
 // M11, D1111: locking, writing and advising pages, and the mapping
 // functions' newer forms, each by its documented contract. Self-checking
 // (D49, oracle = no): Wine's offers and discards differ and it lacks some
-// forms. "observe" lines hold what Microsoft does not document and never
-// fail. No addresses are printed.
+// forms. The error numbers and what a refused call leaves are those of
+// Windows Server 2025 in run 51620172278 (D1156). "observe" lines never fail.
+// No addresses are printed.
 #include <stdio.h>
 #include <string.h>
 #include <windows.h>
@@ -65,7 +66,10 @@ static void locks(void) {
     check("lock-unaligned", VirtualLock(p + PAGE - 1, 2) && VirtualUnlock(p, 2 * PAGE));
     check("unlock-partly", VirtualLock(p, PAGE) && REFUSED(VirtualUnlock(p, 2 * PAGE), ERROR_NOT_LOCKED));
     VirtualUnlock(p, PAGE);
-    // The default minimum working set is 50 pages.
+    // The default minimum working set is 50 pages, and 6 of it are not for
+    // locks.
+    check("lock-most", VirtualLock(p, 44 * PAGE) && VirtualUnlock(p, 44 * PAGE));
+    check("lock-most-and-one", REFUSED(VirtualLock(p, 45 * PAGE), ERROR_WORKING_SET_QUOTA));
     check("lock-past-limit", REFUSED(VirtualLock(p, 64 * PAGE), ERROR_WORKING_SET_QUOTA));
     check("lock-raised-limit",
           SetProcessWorkingSetSize(SELF, 200 * PAGE, 400 * PAGE) && VirtualLock(p, 64 * PAGE));
@@ -73,15 +77,21 @@ static void locks(void) {
     // Freeing locked pages needs no unlock.
     check("free-locked", VirtualFree(p, 0, MEM_RELEASE));
     char *r = VirtualAlloc(NULL, PAGE, MEM_RESERVE, PAGE_READWRITE);
-    check("lock-reserved", !VirtualLock(r, PAGE));
-    OBSERVE("lock-reserved-error", VirtualLock(r, PAGE));
+    check("lock-reserved", REFUSED(VirtualLock(r, PAGE), ERROR_NOACCESS));
+    check("unlock-reserved", REFUSED(VirtualUnlock(r, PAGE), ERROR_NOT_LOCKED));
     VirtualFree(r, 0, MEM_RELEASE);
     char *n = pages(1, PAGE_NOACCESS);
-    check("lock-noaccess", !VirtualLock(n, PAGE));
-    OBSERVE("lock-noaccess-error", VirtualLock(n, PAGE));
+    check("lock-noaccess", REFUSED(VirtualLock(n, PAGE), ERROR_NOACCESS));
     VirtualFree(n, 0, MEM_RELEASE);
     char x = 0;
-    OBSERVE("lock-size-0", VirtualLock(&x, 0));
+    check("lock-size-0", REFUSED(VirtualLock(&x, 0), ERROR_INVALID_PARAMETER));
+    // One page of two cannot be locked: neither is.
+    char *t = pages(2, PAGE_READWRITE);
+    DWORD old;
+    VirtualProtect(t + PAGE, PAGE, PAGE_NOACCESS, &old);
+    check("lock-into-noaccess", REFUSED(VirtualLock(t, 2 * PAGE), ERROR_NOACCESS) &&
+                                    REFUSED(VirtualUnlock(t, PAGE), ERROR_NOT_LOCKED));
+    VirtualFree(t, 0, MEM_RELEASE);
 }
 
 typedef int (*answer_t)(void);
@@ -116,15 +126,32 @@ static void writes(void) {
     VirtualQuery(c, &m, sizeof m);
     check("write-code-runs", before == 1 && ((answer_t)(void *)c)() == 2);
     check("write-code-protection-kept", m.Protect == PAGE_EXECUTE_READ);
-    // A range that ends in a page that cannot be written writes nothing.
-    VirtualProtect(p + 2 * PAGE, PAGE, PAGE_READONLY, &old);
-    p[2 * PAGE - 1] = 'k';
-    check("write-into-read-only", !pWriteProcessMemory(SELF, p + 2 * PAGE - 1, "no", 2, &n));
-    observe("write-into-read-only-first-byte-kept", p[2 * PAGE - 1] == 'k', 0);
-    OBSERVE("write-read-only", pWriteProcessMemory(SELF, p + 2 * PAGE, "no", 2, &n));
+    // Of a range that ends in a page that cannot be written, what comes
+    // before that page is, and counted. A write that starts there leaves the
+    // count as it was.
+    static const DWORD CLOSED[] = {PAGE_READONLY, PAGE_NOACCESS, PAGE_EXECUTE_READ, PAGE_EXECUTE};
+    static const char *const INTO[] = {"write-into-read-only", "write-into-no-access", "write-into-execute-read",
+                                       "write-into-execute"};
+    static const char *const ONTO[] = {"write-read-only", "write-no-access", "write-execute-read", "write-execute"};
+    for (int i = 0; i < 4; i++) {
+        VirtualProtect(p + 2 * PAGE, PAGE, CLOSED[i], &old);
+        p[2 * PAGE - 1] = 'k';
+        n = 99;
+        check(INTO[i], REFUSED(pWriteProcessMemory(SELF, p + 2 * PAGE - 1, "no", 2, &n), ERROR_PARTIAL_COPY) && n == 1 &&
+                           p[2 * PAGE - 1] == 'n');
+        n = 99;
+        // A page of code alone is opened for the write.
+        BOOL ok = pWriteProcessMemory(SELF, p + 2 * PAGE, "no", 2, &n);
+        VirtualQuery(p + 2 * PAGE, &m, sizeof m);
+        check(ONTO[i], m.Protect == CLOSED[i] && (i < 2 ? !ok && GetLastError() == ERROR_NOACCESS && n == 99 : ok && n == 2));
+    }
+    check("write-nothing", pWriteProcessMemory(SELF, p, "no", 0, &n) && n == 0);
+    check("write-from-nowhere", REFUSED(pWriteProcessMemory(SELF, p, NULL, 2, &n), ERROR_PARTIAL_COPY));
+    HANDLE writer = OpenProcess(PROCESS_VM_WRITE, FALSE, GetCurrentProcessId());
+    check("write-needs-operation", REFUSED(pWriteProcessMemory(writer, p, "no", 2, &n), ERROR_ACCESS_DENIED));
+    CloseHandle(writer);
     VirtualFree(p, 0, MEM_RELEASE);
-    check("write-freed", !pWriteProcessMemory(SELF, p, "no", 2, &n));
-    OBSERVE("write-freed-error", pWriteProcessMemory(SELF, p, "no", 2, &n));
+    check("write-freed", REFUSED(pWriteProcessMemory(SELF, p, "no", 2, &n), ERROR_NOACCESS));
 }
 
 static void advice(void) {
@@ -145,22 +172,43 @@ static void advice(void) {
     check("reclaim", r == ERROR_SUCCESS || r == ERROR_BUSY);
     check("reclaim-contents", r == ERROR_BUSY || (all(p, 2 * PAGE, 'e') && all(p + 2 * PAGE, 2 * PAGE, 'd')));
     observe("reclaim-result", r, 0);
-    observe("offer-priority-0", pOfferVirtualMemory(p, PAGE, 0), 0);
-    pReclaimVirtualMemory(p, PAGE);
-    observe("offer-unaligned", pOfferVirtualMemory(p + 1, PAGE, 4), 0);
+    check("offer-priority-0", pOfferVirtualMemory(p, PAGE, 0) == ERROR_INVALID_PARAMETER);
+    check("offer-priority-5", pOfferVirtualMemory(p, PAGE, 5) == ERROR_INVALID_PARAMETER);
+    check("offer-unaligned", pOfferVirtualMemory(p + 1, PAGE, 4) == ERROR_INVALID_PARAMETER);
+    check("reclaim-not-offered", pReclaimVirtualMemory(p, PAGE) == ERROR_INVALID_PARAMETER);
+    // An offered page has no access until it is reclaimed.
+    MEMORY_BASIC_INFORMATION m;
+    char c;
+    check("offer-one", pOfferVirtualMemory(p, PAGE, 1) == ERROR_SUCCESS);
+    VirtualQuery(p, &m, sizeof m);
+    check("offered-page", m.State == MEM_COMMIT && m.Protect == PAGE_NOACCESS && m.RegionSize == PAGE);
+    check("offered-read", REFUSED(ReadProcessMemory(SELF, p, &c, 1, NULL), ERROR_PARTIAL_COPY));
+    check("offer-twice", pOfferVirtualMemory(p, PAGE, 1) == ERROR_INVALID_PARAMETER);
+    check("discard-offered", pDiscardVirtualMemory(p, PAGE) == ERROR_INVALID_PARAMETER);
+    check("lock-offered", REFUSED(VirtualLock(p, PAGE), ERROR_NOACCESS));
+    r = pReclaimVirtualMemory(p, PAGE);
+    VirtualQuery(p, &m, sizeof m);
+    check("reclaim-one", (r == ERROR_SUCCESS || r == ERROR_BUSY) && m.Protect == PAGE_READWRITE);
+    memset(p, 'e', PAGE);
+    check("discard-locked", VirtualLock(p + PAGE, PAGE) && pDiscardVirtualMemory(p + PAGE, PAGE) == ERROR_SUCCESS);
+    memset(p + PAGE, 'e', PAGE);
     DWORD old;
     VirtualProtect(p, PAGE, PAGE_READONLY, &old);
-    check("discard-read-only", pDiscardVirtualMemory(p, PAGE) != ERROR_SUCCESS && all(p, PAGE, 'e'));
-    observe("discard-read-only-error", pDiscardVirtualMemory(p, PAGE), 0);
+    check("discard-read-only", pDiscardVirtualMemory(p, PAGE) == ERROR_INVALID_PARAMETER && all(p, PAGE, 'e'));
+    check("offer-read-only", pOfferVirtualMemory(p, PAGE, 4) == ERROR_INVALID_PARAMETER);
     struct {
         void *address;
         SIZE_T size;
     } ranges[2] = {{p, PAGE}, {p + 2 * PAGE, 2 * PAGE}};
     check("prefetch", pPrefetchVirtualMemory(SELF, 2, ranges, 0));
-    check("prefetch-flags", REFUSED(pPrefetchVirtualMemory(SELF, 2, ranges, 1), ERROR_INVALID_PARAMETER));
-    OBSERVE("prefetch-none", pPrefetchVirtualMemory(SELF, 0, ranges, 0));
+    // Learn has the flags reserved and 0; Windows does not look at them.
+    check("prefetch-flags", pPrefetchVirtualMemory(SELF, 2, ranges, 1));
+    check("prefetch-none", REFUSED(pPrefetchVirtualMemory(SELF, 0, ranges, 0), ERROR_INVALID_PARAMETER));
+    check("prefetch-null", REFUSED(pPrefetchVirtualMemory(SELF, 1, NULL, 0), ERROR_NOACCESS));
+    ranges[0].size = 0;
+    check("prefetch-size-0", REFUSED(pPrefetchVirtualMemory(SELF, 1, ranges, 0), ERROR_INVALID_PARAMETER));
     VirtualFree(p, 0, MEM_RELEASE);
-    observe("discard-freed", pDiscardVirtualMemory(p, PAGE), 0);
+    check("discard-freed", pDiscardVirtualMemory(p, PAGE) == ERROR_INVALID_PARAMETER);
 }
 
 static void mappings(void) {
@@ -184,9 +232,15 @@ static void mappings(void) {
     }
     check("unmap-ex-again", !pUnmapViewOfFileEx(a, 0));
     CloseHandle(m);
-    check("from-app-execute", REFUSED(pCreateFileMappingFromApp(INVALID_HANDLE_VALUE, NULL, PAGE_EXECUTE_READWRITE,
-                                                                PAGE, NULL),
-                                      ERROR_INVALID_PARAMETER));
+    // Learn has the function refuse executable sections; for a desktop
+    // program it does not (run 51620172278).
+    m = pCreateFileMappingFromApp(INVALID_HANDLE_VALUE, NULL, PAGE_EXECUTE_READWRITE, PAGE, NULL);
+    check("from-app-execute", m != NULL);
+    CloseHandle(m);
+    m = pCreateFileMappingFromApp(INVALID_HANDLE_VALUE, NULL, PAGE_READWRITE, PAGE, NULL);
+    check("from-app-view-execute",
+          REFUSED(pMapViewOfFileFromApp(m, FILE_MAP_READ | FILE_MAP_EXECUTE, 0, 0), ERROR_ACCESS_DENIED));
+    CloseHandle(m);
     HANDLE w = pCreateFileMappingNumaW(INVALID_HANDLE_VALUE, NULL, PAGE_READWRITE, 0, PAGE, L"Local\\m11-k32-numa",
                                        (DWORD)-1);
     HANDLE n = pCreateFileMappingNumaA(INVALID_HANDLE_VALUE, NULL, PAGE_READWRITE, 0, PAGE, "Local\\m11-k32-numa", 0);
@@ -195,8 +249,11 @@ static void mappings(void) {
     check("numa-view", v != NULL);
     if (v)
         UnmapViewOfFile(v);
-    OBSERVE("numa-node-4000", pMapViewOfFileExNuma(n, FILE_MAP_WRITE, 0, 0, 0, NULL, 4000) != NULL);
-    OBSERVE("unmap-placeholder", pUnmapViewOfFileEx(pMapViewOfFileFromApp(n, FILE_MAP_READ, 0, 0), 2));
+    check("numa-node-4000",
+          REFUSED(pMapViewOfFileExNuma(n, FILE_MAP_WRITE, 0, 0, 0, NULL, 4000), ERROR_INVALID_PARAMETER));
+    v = pMapViewOfFileFromApp(n, FILE_MAP_READ, 0, 0);
+    check("unmap-placeholder", REFUSED(pUnmapViewOfFileEx(v, 2), ERROR_INVALID_ADDRESS));
+    check("unmap-flag-4", REFUSED(pUnmapViewOfFileEx(v, 4), ERROR_INVALID_PARAMETER));
     CloseHandle(w);
     CloseHandle(n);
 }

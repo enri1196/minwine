@@ -106,7 +106,7 @@ impl Gdi {
             DcKind::Screen => Err(err::NOT_SUPPORTED),
             DcKind::Memory => {
                 let b = self.bitmap(dc.bitmap).ok_or(err::INVALID_HANDLE)?;
-                let clip = Self::clip_of(&dc, b.layout.bounds());
+                let clip = Self::clip_of(&dc, b.layout.bounds())?;
                 let b = self.bitmap_mut(dc.bitmap).expect("bitmap");
                 let (layout, pixel) = (b.layout, b.pixel.clone());
                 let result = match &mut b.store {
@@ -116,22 +116,38 @@ impl Gdi {
                         f(&mut Surface { layout, pixel: &pixel, bits: &mut g }, &clip, (0, 0))
                     }
                 };
-                result.map(|_| ()).map_err(|_| err::INVALID_PARAMETER)
+                let changed = result.map_err(|_| err::INVALID_PARAMETER)?;
+                if dc.more.bounds_on {
+                    self.drawn(hdc, changed);
+                }
+                Ok(())
             }
             DcKind::Window(w) => {
                 let (ox, oy) = w.origin;
                 let target = if w.root != 0 { w.root } else { w.hwnd };
+                let mut refused = None;
                 let res = frames.frame(target, &mut |s: &mut Surface| {
-                    let clip: Vec<Rect> = Self::clip_of(&dc, s.layout.bounds().offset(-ox, -oy))
-                        .into_iter()
-                        .map(|c| c.offset(ox, oy))
-                        .collect();
+                    let clip: Vec<Rect> = match Self::clip_of(&dc, s.layout.bounds().offset(-ox, -oy)) {
+                        Ok(c) => c.into_iter().map(|c| c.offset(ox, oy)).collect(),
+                        Err(e) => {
+                            refused = Some(e);
+                            return Ok(Rect::default());
+                        }
+                    };
                     f(s, &clip, (ox, oy))
                 });
+                if let Some(e) = refused {
+                    return Err(e.into());
+                }
                 match res {
                     None => Err(err::INVALID_HANDLE),
                     Some(Err(_)) => Err(err::INVALID_PARAMETER),
-                    Some(Ok(_)) => Ok(()),
+                    Some(Ok(changed)) => {
+                        if dc.more.bounds_on {
+                            self.drawn(hdc, changed.offset(-ox, -oy));
+                        }
+                        Ok(())
+                    }
                 }
             }
         }

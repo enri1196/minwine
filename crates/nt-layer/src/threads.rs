@@ -32,13 +32,14 @@ use std::sync::{Arc, Mutex, MutexGuard, Weak};
 
 use guest_mem::to_bytes;
 use nt_abi::{NtReply, ObjectAttributes, Output};
-use nt_types::abi::{ClientId, KernelUserTimes, Plain, ThreadBasicInformation, UnicodeString};
+use nt_types::abi::{ClientId, KernelUserTimes, Plain, Teb, ThreadBasicInformation, UnicodeString};
 use nt_types::file::{OBJ_INHERIT, OBJ_VALID_ATTRIBUTES};
 use nt_types::sync::thread as th;
 use nt_types::{Handle, NtStatus};
 
 use crate::handles::Entry;
 use crate::sync::{Engine, SyncBackend, SyncObject};
+use crate::tokens::TokenObject;
 use crate::{Access, CallCtx, NtLayer, Object, ThreadRegistration};
 use control::{Done, Wanted};
 
@@ -61,6 +62,19 @@ pub struct UserApc {
     pub argument1: u64,
     pub argument2: u64,
 }
+
+/// How `ThreadZeroTlsCell` reaches the threads' TLS cells (D1216): the
+/// runtime's, which knows every live TEB and may write to guest memory.
+pub trait TlsCells: Send + Sync + std::fmt::Debug {
+    /// Write 0 to TLS cell `cell` (below [`TLS_CELLS`]) of every live
+    /// thread: one of `TlsSlots`, or of its `TlsExpansionSlots` if it has
+    /// them. Called with the NT layer's lock held.
+    fn zero(&self, cell: u32) -> Result<(), NtStatus>;
+}
+
+/// The TLS cells of a thread: `TLS_MINIMUM_AVAILABLE` in its TEB, then
+/// `TLS_EXPANSION_SLOTS`.
+pub const TLS_CELLS: u32 = (Teb::TLS_SLOT_COUNT + Teb::TLS_EXPANSION_SLOT_COUNT) as u32;
 
 /// What the broker knows about a thread.
 #[derive(Debug)]
@@ -101,8 +115,9 @@ struct ThreadState {
     /// The handle host thread registration returned, until the thread starts.
     create_handle: Option<Handle>,
     /// User APCs not delivered yet, oldest first (D245), each with its
-    /// source: 0, or the set generation of the timer that queued it
-    /// (D253), so a cancel or a new set can take it back.
+    /// source: 0, the set generation of the timer that queued it (D253), so
+    /// a cancel or a new set can take it back, or a reserve object's
+    /// (D1301).
     apcs: VecDeque<(UserApc, u64)>,
     /// Alerted by `NtAlertThread` and not yet taken (D246).
     alerted: bool,
@@ -130,10 +145,10 @@ struct ThreadState {
     /// alertable wait or delay takes it after any queued APC; `NtTestAlert`
     /// neither reports nor takes it (Task 07 follow-up apc-ex probe run r2).
     kernel_alerted: bool,
-    /// The impersonation level of its impersonation token, while it has
-    /// one (D909): `ImpersonateSelf`'s `NtImpersonateThread`, or a token
-    /// set through `ThreadImpersonationToken`.
-    impersonation: Option<u32>,
+    /// Its impersonation token, while it has one (D909):
+    /// `ImpersonateSelf`'s `NtImpersonateThread`, or a token set through
+    /// `ThreadImpersonationToken`.
+    impersonation: Option<Arc<TokenObject>>,
 }
 
 impl ThreadState {
@@ -168,7 +183,7 @@ impl ThreadObject {
         self.state().exit_code
     }
 
-    /// The TEB its typed host startup reported (0 before).
+    /// Its TEB, once the runtime or its typed host startup gave it (0 before).
     pub fn teb(&self) -> u64 {
         self.state().teb
     }
@@ -203,6 +218,11 @@ impl Threads {
         self.live.len()
     }
 
+    /// The threads that have not exited, in thread-id order.
+    pub(crate) fn all(&self) -> Vec<Arc<ThreadObject>> {
+        self.live.values().cloned().collect()
+    }
+
     /// Each thread that has not exited, in thread-id order (D832, for
     /// `SystemProcessInformation`): its id, its priority (base and dynamic
     /// are the same, minwine applies no boost) and its start address.
@@ -234,7 +254,7 @@ pub(crate) fn process_affinity(processors: u32) -> u64 {
 }
 
 /// The thread behind `h` (`-2` is the caller), with `needed` access.
-fn thread_of(b: &NtLayer, ctx: &CallCtx, h: Handle, needed: u32) -> Result<Arc<ThreadObject>, NtStatus> {
+pub(crate) fn thread_of(b: &NtLayer, ctx: &CallCtx, h: Handle, needed: u32) -> Result<Arc<ThreadObject>, NtStatus> {
     match h {
         Handle::CURRENT_THREAD => b.threads.current(ctx),
         Handle::CURRENT_PROCESS => Err(NtStatus::OBJECT_TYPE_MISMATCH),
@@ -249,22 +269,27 @@ fn thread_of(b: &NtLayer, ctx: &CallCtx, h: Handle, needed: u32) -> Result<Arc<T
     }
 }
 
-/// The impersonation level of the thread behind `h` (D909), `None` when it
-/// has no impersonation token; the handle needs `needed`.
-pub(crate) fn impersonation(b: &NtLayer, ctx: &CallCtx, h: Handle, needed: u32) -> Result<Option<u32>, NtStatus> {
-    Ok(thread_of(b, ctx, h, needed)?.state().impersonation)
+/// The impersonation token of the thread behind `h`, if it has one (D909);
+/// the handle needs `needed`.
+pub(crate) fn impersonation(
+    b: &NtLayer,
+    ctx: &CallCtx,
+    h: Handle,
+    needed: u32,
+) -> Result<Option<Arc<TokenObject>>, NtStatus> {
+    Ok(thread_of(b, ctx, h, needed)?.state().impersonation.clone())
 }
 
-/// Give the thread behind `h` an impersonation token at `level`, or end
-/// its impersonation (`None`) (D909); the handle needs `needed`.
+/// Give the thread behind `h` an impersonation token, or end its
+/// impersonation (`None`) (D909); the handle needs `needed`.
 pub(crate) fn set_impersonation(
     b: &NtLayer,
     ctx: &CallCtx,
     h: Handle,
     needed: u32,
-    level: Option<u32>,
+    impersonate: Option<Arc<TokenObject>>,
 ) -> Result<(), NtStatus> {
-    thread_of(b, ctx, h, needed)?.state().impersonation = level;
+    thread_of(b, ctx, h, needed)?.state().impersonation = impersonate;
     Ok(())
 }
 
@@ -386,6 +411,22 @@ fn push_apc(e: &Engine, t: &ThreadObject, apc: UserApc, source: u64) -> Result<(
 pub(crate) fn queue_apc(b: &mut NtLayer, ctx: &CallCtx, h: Handle, apc: UserApc) -> Result<(), NtStatus> {
     let t = thread_of(b, ctx, h, th::SET_CONTEXT)?;
     push_apc(&b.engine, &t, apc, 0)
+}
+
+/// `NtQueueApcThreadEx` with a reserve object (D1301), whose APC is the one of
+/// `source`: `STATUS_INVALID_PARAMETER_2` while a thread has it queued.
+pub(crate) fn queue_reserved_apc(
+    b: &mut NtLayer,
+    ctx: &CallCtx,
+    h: Handle,
+    source: u64,
+    apc: UserApc,
+) -> Result<(), NtStatus> {
+    let t = thread_of(b, ctx, h, th::SET_CONTEXT)?;
+    if b.threads.all().iter().any(|t| t.state().apcs.iter().any(|&(_, s)| s == source)) {
+        return Err(NtStatus::INVALID_PARAMETER_2);
+    }
+    push_apc(&b.engine, &t, apc, source)
 }
 
 /// `NtQueueApcThreadEx`'s thread checks before its reserve handle (D349):
@@ -688,31 +729,34 @@ pub(crate) fn take_start_context(b: &NtLayer, tid: u32) -> Option<nt_types::abi:
     st.start_context.take().map(|c| *c)
 }
 
-/// The park state of thread `tid` (D1106), before it starts.
-pub(crate) fn set_park(b: &NtLayer, tid: u32, park: Arc<sys::park::ParkState>) {
+/// The park state (D1106) and the TEB of thread `tid`, before it starts.
+pub(crate) fn set_park(b: &NtLayer, tid: u32, teb: u64, park: Arc<sys::park::ParkState>) {
     if let Some(t) = b.threads.all.get(&tid).and_then(Weak::upgrade) {
-        t.state().park = Some(park);
+        let mut st = t.state();
+        st.park = Some(park);
+        st.teb = teb;
     }
 }
 
 /// The thread behind `h` for `NtGetContextThread`/`NtSetContextThread`, and
 /// its park state if it has passed its start gate (D1106); before that its
 /// context is the one it will start with (D792). One that ended is
-/// `STATUS_UNSUCCESSFUL`: `GetThreadContext` on a thread that exited failed
-/// with `ERROR_GEN_FAILURE` (native run 48656215886, D799; the status is
-/// inferred from that error).
+/// `ended`: `GetThreadContext` on a thread that exited failed with
+/// `ERROR_GEN_FAILURE` (native run 48656215886, D799), which is
+/// `STATUS_UNSUCCESSFUL` (native run 51756426351, D1250).
 #[allow(clippy::type_complexity)]
 fn context_target(
     b: &NtLayer,
     ctx: &CallCtx,
     h: Handle,
     needed: u32,
+    ended: NtStatus,
 ) -> Result<(Arc<ThreadObject>, Option<Arc<sys::park::ParkState>>), NtStatus> {
     let t = thread_of(b, ctx, h, needed)?;
     let park = {
         let st = t.state();
         if st.exit_code.is_some() {
-            return Err(NtStatus::UNSUCCESSFUL);
+            return Err(ended);
         }
         match (st.has_run(), &st.park, &st.start_context) {
             (true, Some(p), _) => Some(p.clone()),
@@ -734,7 +778,7 @@ pub(crate) fn get_context(
     out: guest_mem::GuestPtr<nt_types::abi::Context>,
     given: &nt_types::abi::Context,
 ) -> Result<Done, NtStatus> {
-    let (t, park) = context_target(b, ctx, h, th::GET_CONTEXT)?;
+    let (t, park) = context_target(b, ctx, h, th::GET_CONTEXT, NtStatus::UNSUCCESSFUL)?;
     if let Some(park) = park {
         return Ok(Done::wait(park, Wanted::Context { out, given: Box::new(*given) }));
     }
@@ -756,8 +800,8 @@ pub(crate) fn set_context(
     h: Handle,
     given: &nt_types::abi::Context,
 ) -> Result<Done, NtStatus> {
-    let (t, park) = context_target(b, ctx, h, th::SET_CONTEXT)?;
     let flags = given.context_flags;
+    let (t, park) = context_target(b, ctx, h, th::SET_CONTEXT, control::ended_for_set(flags))?;
     if given.sets_debug_registers(flags) {
         return Err(NtStatus::NOT_SUPPORTED);
     }
@@ -791,31 +835,54 @@ pub(crate) fn suspend_resume(
         NtStatus::ACCESS_DENIED if resume => thread_of(b, ctx, h, th::SUSPEND_RESUME),
         e => Err(e),
     })?;
-    let mut st = t.state();
-    let prev = st.suspend;
-    let reply = match out {
+    let reply = |prev| match out {
         Some(p) => NtReply::Out { status: NtStatus::SUCCESS, outputs: vec![Output::u32(p, prev)] },
         None => NtReply::Status(NtStatus::SUCCESS),
     };
-    // Resuming a thread that ended does nothing (the oracle); suspending
-    // one fails.
+    if resume {
+        return Ok(Done::Reply(reply(resume_one(b, &t))));
+    }
+    Ok(match suspend_one(b, ctx.tid, &t)? {
+        (prev, Some(park)) => Done::wait(park, Wanted::Suspended(reply(prev))),
+        (prev, None) => Done::Reply(reply(prev)),
+    })
+}
+
+/// One suspension of `t` less: the count before. Resuming a thread that ended
+/// does nothing (the oracle).
+pub(crate) fn resume_one(b: &NtLayer, t: &ThreadObject) -> u32 {
+    let mut st = t.state();
+    let prev = st.suspend;
     if st.exit_code.is_some() || st.dying.is_some() {
-        return if resume { Ok(Done::Reply(reply)) } else { Err(NtStatus::THREAD_IS_TERMINATING) };
+        return prev;
+    }
+    if st.suspend > 0 {
+        st.suspend -= 1;
+        if st.suspend == 0 && !st.running {
+            st.running = true;
+            drop(st);
+            let _ = b.engine.set_event(&t.gate);
+        } else if let (0, Some(park)) = (st.suspend, &st.park) {
+            control::resume(&b.engine, t, park);
+        }
+    }
+    prev
+}
+
+/// One suspension of `t` more, by thread `by`: the count before, and the park
+/// state to wait on without the NT-layer lock. Suspending a thread that ended
+/// fails.
+pub(crate) fn suspend_one(
+    b: &NtLayer,
+    by: u32,
+    t: &ThreadObject,
+) -> Result<(u32, Option<Arc<sys::park::ParkState>>), NtStatus> {
+    let mut st = t.state();
+    let prev = st.suspend;
+    if st.exit_code.is_some() || st.dying.is_some() {
+        return Err(NtStatus::THREAD_IS_TERMINATING);
     }
     let ran = st.has_run();
-    if resume {
-        if st.suspend > 0 {
-            st.suspend -= 1;
-            if st.suspend == 0 && !st.running {
-                st.running = true;
-                drop(st);
-                let _ = b.engine.set_event(&t.gate);
-            } else if let (0, Some(park)) = (st.suspend, &st.park) {
-                control::resume(&b.engine, &t, park);
-            }
-        }
-        return Ok(Done::Reply(reply));
-    }
     if ran && st.park.is_none() {
         return Err(NtStatus::NOT_IMPLEMENTED);
     }
@@ -824,17 +891,17 @@ pub(crate) fn suspend_resume(
     }
     st.suspend += 1;
     if let (true, Some(park)) = (ran, st.park.clone()) {
-        let by_itself = t.tid == ctx.tid;
+        let by_itself = t.tid == by;
         if prev == 0 {
-            control::suspend(&b.engine, &t, &park, by_itself);
+            control::suspend(&b.engine, t, &park, by_itself);
         }
         if !by_itself {
-            return Ok(Done::wait(park, Wanted::Suspended(reply)));
+            return Ok((prev, Some(park)));
         }
     } else if std::mem::replace(&mut st.running, false) {
         let _ = b.engine.reset_event(&t.gate);
     }
-    Ok(Done::Reply(reply))
+    Ok((prev, None))
 }
 
 /// `NtOpenThread`, by client id.
@@ -1042,6 +1109,26 @@ fn cpu_ns(ctx: &CallCtx, t: &ThreadObject, st: &ThreadState) -> u64 {
     }
 }
 
+/// `NtSetInformationThread(ThreadZeroTlsCell)`, which `TlsFree` calls: a
+/// `ULONG` cell becomes 0 in every thread of the process. Microsoft documents
+/// only the class's name; the calling thread as the one valid target, success
+/// for a cell nobody has and the statuses are native run 51756426351's (D1216,
+/// D1252).
+fn zero_tls_cell(b: &NtLayer, ctx: &CallCtx, h: Handle, data: &[u8]) -> Result<NtStatus, NtStatus> {
+    if data.len() != 4 {
+        return Err(NtStatus::INFO_LENGTH_MISMATCH);
+    }
+    let cell = u32::read_from(data).unwrap_or(u32::MAX);
+    if thread_of(b, ctx, h, th::SET_INFORMATION)?.tid != ctx.tid {
+        return Err(NtStatus::INVALID_PARAMETER);
+    }
+    if cell >= TLS_CELLS {
+        return Ok(NtStatus::SUCCESS);
+    }
+    b.tls_cells.as_ref().ok_or(NtStatus::NOT_IMPLEMENTED)?.zero(cell)?;
+    Ok(NtStatus::SUCCESS)
+}
+
 /// `NtSetInformationThread`. The status of `ThreadIdealProcessor` is the
 /// previous ideal processor, as on Windows.
 pub(crate) fn set(
@@ -1060,9 +1147,12 @@ pub(crate) fn set(
         }
         let t = thread_of(b, ctx, h, th::SET_THREAD_TOKEN)?;
         let token = Handle(u64::read_from(data).unwrap_or(0));
-        let level = if token.0 == 0 { None } else { Some(crate::tokens::impersonation_level(b, token)?) };
-        t.state().impersonation = level;
+        let token = if token.0 == 0 { None } else { Some(crate::tokens::to_impersonate(b, token)?) };
+        t.state().impersonation = token;
         return Ok(NtStatus::SUCCESS);
+    }
+    if class == th::ZERO_TLS_CELL {
+        return zero_tls_cell(b, ctx, h, data);
     }
     let (size, needed) = match class {
         th::PRIORITY | th::BASE_PRIORITY | th::IDEAL_PROCESSOR | th::PRIORITY_BOOST => (4, th::SET_INFORMATION),
@@ -1071,7 +1161,6 @@ pub(crate) fn set(
         th::NAME_INFORMATION => (16, th::SET_LIMITED_INFORMATION),
         th::SELECTED_CPU_SETS => (8, th::SET_LIMITED_INFORMATION),
         th::PAGE_PRIORITY => (4, th::SET_INFORMATION),
-        // Zeroing a TLS cell in every thread is done in the guest (D75).
         c if c < th::MAX_CLASS => return Err(NtStatus::NOT_IMPLEMENTED),
         _ => return Err(NtStatus::INVALID_INFO_CLASS),
     };

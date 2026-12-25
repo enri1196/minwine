@@ -1,0 +1,8 @@
+# M11, D1171, self-checking (tests/guest-progs/m11_wow64_dxvk_imports.c):
+# m10_dxvk_imports built for x86. Needs no DXVK and no Vulkan. No goldens: it
+# must exit 0 (D49).
+exe = m11_wow64_dxvk_imports.exe
+since = M11
+oracle = no
+timeout-seconds = 60
+profiles = no-display

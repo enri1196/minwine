@@ -20,6 +20,8 @@ use crate::psapi::{PROCESS_QUERY_INFORMATION, PROCESS_VM_READ, granted, own};
 
 const PROCESS_SET_QUOTA: u32 = 0x100;
 const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
+/// `ERROR_GEN_FAILURE`.
+const GEN_FAILURE: u32 = 31;
 /// Room for the longest `UNICODE_STRING` with its text and a NUL.
 const NAME_ROOM: u32 = 16 + 0x1_0000;
 
@@ -55,8 +57,9 @@ pub extern "system" fn K32QueryWorkingSet(h: SPtr, info: Ptr, cb: u32) -> u32 {
 /// `BOOL K32QueryWorkingSetEx(HANDLE hProcess, PVOID pv, DWORD cb)`: the
 /// attributes of the page at each `PSAPI_WORKING_SET_EX_INFORMATION`'s
 /// address; 0 for one not in memory. The handle needs
-/// `PROCESS_QUERY_INFORMATION` (Learn); a `cb` that is no whole number of
-/// entries is `ERROR_BAD_LENGTH` (inferred). `Locked` is set for a page
+/// `PROCESS_QUERY_INFORMATION` (Learn); a `cb` short of one entry is
+/// `ERROR_BAD_LENGTH`, and a part of one after the last is left alone
+/// (D1159). `Locked` is set for a page
 /// `VirtualLock` holds (D1111); `Node` and `LargePage` stay 0.
 #[unsafe(no_mangle)]
 pub extern "system" fn K32QueryWorkingSetEx(h: SPtr, info: Ptr, cb: u32) -> u32 {
@@ -95,20 +98,20 @@ pub extern "system" fn K32InitializeProcessForWsWatch(h: SPtr) -> u32 {
 
 /// `BOOL K32GetWsChanges(HANDLE hProcess, PPSAPI_WS_WATCH_INFORMATION
 /// lpWatchInfo, DWORD cb)`: no monitoring can be on
-/// ([`K32InitializeProcessForWsWatch`]), so there is nothing to give:
-/// `ERROR_NOT_SUPPORTED`.
+/// ([`K32InitializeProcessForWsWatch`]), and Windows' error before it is
+/// `ERROR_GEN_FAILURE` (D1159).
 #[unsafe(no_mangle)]
 pub extern "system" fn K32GetWsChanges(h: SPtr, _info: Ptr, _cb: u32) -> u32 {
     let h = nt_types::wide_s(h);
-    fail(own_with(h, PROCESS_QUERY_INFORMATION).err().unwrap_or(err::NOT_SUPPORTED))
+    fail(own_with(h, PROCESS_QUERY_INFORMATION).err().unwrap_or(GEN_FAILURE))
 }
 
 /// `BOOL K32GetWsChangesEx(HANDLE hProcess, PPSAPI_WS_WATCH_INFORMATION_EX
-/// lpWatchInfoEx, PDWORD cb)`: as [`K32GetWsChanges`].
+/// lpWatchInfoEx, PDWORD cb)`: as [`K32GetWsChanges`] (inferred).
 #[unsafe(no_mangle)]
 pub extern "system" fn K32GetWsChangesEx(h: SPtr, _info: Ptr, _cb: Ptr) -> u32 {
     let h = nt_types::wide_s(h);
-    fail(own_with(h, PROCESS_QUERY_INFORMATION).err().unwrap_or(err::NOT_SUPPORTED))
+    fail(own_with(h, PROCESS_QUERY_INFORMATION).err().unwrap_or(GEN_FAILURE))
 }
 
 /// The `UNICODE_STRING` answer of `query` (buffer, length): a heap block

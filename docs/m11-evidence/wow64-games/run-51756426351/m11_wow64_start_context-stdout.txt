@@ -1,0 +1,27 @@
+-- as it is
+EIP is RtlUserThreadStart: ok
+EAX is the routine, EBX its argument: ok
+the x87 and SSE defaults: ok
+Wow64GetThreadContext gives the same: ok
+ESP is on its stack: ok
+observe stack-base-minus-esp 520
+observe ebp 0 ecx 0 edx 0 esi 0 edi 0
+observe eflags 0x202 flags-after-get 0x1002f
+it starts so: ok
+observe esp-below-start 120
+-- changed
+sets: ok
+reads back: ok
+does not run: ok
+starts with them: FAIL
+below the new ESP: ok
+another routine and argument: ok
+another EIP, entered as it is: ok
+-- refused
+a handle without THREAD_GET_CONTEXT: ok
+a handle without THREAD_SET_CONTEXT: ok
+a bad handle: ok
+ends without having run: ok
+and has no context then: ok
+nothing ran twice: ok
+done: FAIL

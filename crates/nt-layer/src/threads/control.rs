@@ -17,7 +17,7 @@ use nt_abi::{NtReply, Output};
 use nt_types::NtStatus;
 use nt_types::abi::Context;
 use nt_types::layout::GUEST_END;
-use sys::park::{ParkState, StopError};
+use sys::park::ParkState;
 
 use super::{ThreadObject, exit_current};
 use crate::NtLayer;
@@ -35,6 +35,8 @@ pub struct ControlOp {
 pub(super) enum Wanted {
     /// Until the suspension holds; then this reply.
     Suspended(NtReply),
+    /// Until the suspension of this thread and of these holds.
+    AllSuspended(Vec<Arc<ParkState>>),
     /// Until the thread is certain to end.
     Killed,
     /// The parts `given.context_flags` of its registers.
@@ -48,21 +50,28 @@ impl ControlOp {
         let ControlOp { park, wanted } = self;
         // A thread that ended meanwhile, or has no registers now, answers
         // as one that has exited does.
-        let gone = |_: StopError| NtStatus::UNSUCCESSFUL;
         let r = match wanted {
             Wanted::Suspended(reply) => park.sync().map_err(|_| NtStatus::THREAD_IS_TERMINATING).map(|()| reply),
+            Wanted::AllSuspended(rest) => {
+                // One that ended meanwhile does not run either.
+                for p in std::iter::once(&park).chain(&rest) {
+                    let _ = p.sync();
+                }
+                Ok(NtReply::Status(NtStatus::SUCCESS))
+            }
             Wanted::Killed => {
                 let _ = park.sync();
                 Ok(NtReply::Status(NtStatus::SUCCESS))
             }
-            Wanted::Context { out, given } => park.capture().map_err(gone).map(|now| {
+            Wanted::Context { out, given } => park.capture().map_err(|_| NtStatus::UNSUCCESSFUL).map(|now| {
                 let mut c = *given;
                 c.copy_parts(&now, given.context_flags);
                 c.context_flags = reported(given.context_flags, now.context_flags);
                 NtReply::Out { status: NtStatus::SUCCESS, outputs: vec![Output::of(out, &c)] }
             }),
             Wanted::Change { given, flags } => {
-                park.change(&given, flags).map_err(gone).map(|()| NtReply::Status(NtStatus::SUCCESS))
+                let gone = ended_for_set(flags);
+                park.change(&given, flags).map_err(|_| gone).map(|()| NtReply::Status(NtStatus::SUCCESS))
             }
         };
         r.unwrap_or_else(NtReply::Status)
@@ -91,6 +100,14 @@ pub enum Done {
 impl Done {
     pub(super) fn wait(park: Arc<ParkState>, wanted: Wanted) -> Done {
         Done::Block(Box::new(ControlOp { park, wanted }))
+    }
+
+    /// Success once every thread of `parks` has stopped.
+    pub(crate) fn all_suspended(mut parks: Vec<Arc<ParkState>>) -> Done {
+        match parks.pop() {
+            Some(park) => Done::wait(park, Wanted::AllSuspended(parks)),
+            None => Done::Reply(NtReply::Status(NtStatus::SUCCESS)),
+        }
     }
 }
 
@@ -137,6 +154,14 @@ pub(crate) fn finish_killed(b: &mut NtLayer, tid: u32) -> Option<NtReply> {
     let t = b.threads.live.get(&tid).cloned()?;
     let code = t.state().dying?;
     Some(exit_current(b, &t, code))
+}
+
+/// `NtSetContextThread` of the parts `flags` on a thread that has exited:
+/// `STATUS_THREAD_IS_TERMINATING` from 32-bit code (native run 51756426351,
+/// D1250). From 64-bit code it was not asked, and the status is the get's
+/// (inferred).
+pub(super) fn ended_for_set(flags: u32) -> NtStatus {
+    if Context::is_x86(flags) { NtStatus::THREAD_IS_TERMINATING } else { NtStatus::UNSUCCESSFUL }
 }
 
 /// `NtSetContextThread` with registers no thread can go on with: RIP

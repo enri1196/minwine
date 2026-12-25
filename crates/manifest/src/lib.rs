@@ -13,12 +13,14 @@
 //!   writer of the compiled context;
 //! - [`blob`]: reading a compiled context and its section lookups;
 //! - [`policy`]: the version and ANSI code page a context selects;
-//! - [`store`]: the built-in assembly store's manifests (D316).
+//! - [`store`]: the built-in assembly store's manifests (D316);
+//! - [`installed`]: the shared assemblies installers add to it (D1195).
 
 #![no_std]
 
 pub mod blob;
 pub mod compile;
+pub mod installed;
 pub mod policy;
 pub mod schema;
 pub mod store;

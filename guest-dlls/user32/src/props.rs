@@ -158,3 +158,42 @@ pub extern "system" fn EnumPropsA(hwnd: SPtr, f: Ptr) -> i32 {
     let f = nt_types::wide(f);
     enum_props(hwnd, f, 0, false, true)
 }
+
+// ------------------------------------------------------------ the help context (D1201)
+
+/// The property a window's help context identifier is kept in, no
+/// program's own.
+const HELP_ID: [u16; 13] = {
+    let s = b"minwine.help\0";
+    let mut out = [0u16; 13];
+    let mut i = 0;
+    while i < 13 {
+        out[i] = s[i] as u16;
+        i += 1;
+    }
+    out
+};
+
+/// `BOOL SetWindowContextHelpId(HWND, DWORD)`: the identifier WM_HELP gives
+/// for the window; 0 takes it away. A bad window is
+/// ERROR_INVALID_WINDOW_HANDLE.
+#[unsafe(no_mangle)]
+pub extern "system" fn SetWindowContextHelpId(hwnd: SPtr, id: u32) -> u32 {
+    if crate::state::IsWindow(hwnd) == 0 {
+        ptr::set_last_error(1400);
+        return 0;
+    }
+    let (hwnd, name) = (nt_types::wide_s(hwnd), HELP_ID.as_ptr() as u64);
+    if id == 0 {
+        remove(hwnd, name, false);
+        return 1;
+    }
+    set(hwnd, name, u64::from(id), false)
+}
+
+/// `DWORD GetWindowContextHelpId(HWND)`: the window's own identifier, 0
+/// without one.
+#[unsafe(no_mangle)]
+pub extern "system" fn GetWindowContextHelpId(hwnd: SPtr) -> u32 {
+    get(nt_types::wide_s(hwnd), HELP_ID.as_ptr() as u64, false) as u32
+}

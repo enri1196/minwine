@@ -126,6 +126,9 @@ const DEVINFO_DATA_SIZE: u32 = size_of::<DevinfoData>() as u32;
 /// unit of `DevicePath` at 4, padded; 6 on x86, where `setupapi.h` packs
 /// it (`pshpack1.h`).
 const DETAIL_DATA_SIZE: u32 = nt_types::pick(8, 6) as u32;
+/// `sizeof(SP_DEVICE_INTERFACE_DETAIL_DATA_A)`: one byte of the path, packed
+/// likewise.
+const DETAIL_DATA_SIZE_A: u32 = nt_types::pick(8, 5) as u32;
 
 /// `GUID_DEVINTERFACE_MONITOR` and `GUID_DEVCLASS_MONITOR`, as stored.
 const MONITOR_INTERFACE: [u8; 16] = guid(0xe6f0_7b5f, 0xee97, 0x4a90, [0xb0, 0x76, 0x33, 0xf5, 0x7b, 0xf4, 0xea, 0xa7]);
@@ -389,6 +392,18 @@ fn device_path(b: &[u8; md::SIZE]) -> Text {
     t
 }
 
+/// `s` and its NUL at `at`: UTF-16, or for an A function a byte each (every
+/// text here is ASCII).
+fn write_text(at: u64, s: &[u16], wide: bool) {
+    if wide {
+        return write_units(at, s);
+    }
+    let p = GuestPtr::<u8>::new(at);
+    for (i, &u) in s.iter().chain(&[0]).enumerate() {
+        p.add(i).write(u as u8);
+    }
+}
+
 fn write_units(at: u64, s: &[u16]) {
     let p = GuestPtr::<u16>::new(at);
     for (i, &u) in s.iter().enumerate() {
@@ -526,6 +541,25 @@ pub extern "system" fn SetupDiGetDeviceInterfaceDetailW(
     required: Ptr,
     device: Ptr,
 ) -> u32 {
+    interface_detail(set, data, detail, size, required, device, true)
+}
+
+/// `BOOL SetupDiGetDeviceInterfaceDetailA(...)` (D1230): the W form with the
+/// path in bytes.
+#[unsafe(no_mangle)]
+pub extern "system" fn SetupDiGetDeviceInterfaceDetailA(
+    set: Ptr,
+    data: Ptr,
+    detail: Ptr,
+    size: u32,
+    required: Ptr,
+    device: Ptr,
+) -> u32 {
+    interface_detail(set, data, detail, size, required, device, false)
+}
+
+/// `SetupDiGetDeviceInterfaceDetailA/W`'s body; `wide` for W.
+fn interface_detail(set: Ptr, data: Ptr, detail: Ptr, size: u32, required: Ptr, device: Ptr, wide: bool) -> u32 {
     let set = nt_types::wide(set);
     let data = nt_types::wide(data);
     let detail = nt_types::wide(detail);
@@ -542,14 +576,14 @@ pub extern "system" fn SetupDiGetDeviceInterfaceDetailW(
     if detail == 0 && size != 0 {
         return fail(ERROR_INVALID_USER_BUFFER, 0);
     }
-    if detail != 0 && ptr::read_u32(detail) != DETAIL_DATA_SIZE {
+    if detail != 0 && ptr::read_u32(detail) != if wide { DETAIL_DATA_SIZE } else { DETAIL_DATA_SIZE_A } {
         return fail(ERROR_INVALID_USER_BUFFER, 0);
     }
     if device != 0 && ptr::read_u32(device) != DEVINFO_DATA_SIZE {
         return fail(ERROR_INVALID_USER_BUFFER, 0);
     }
     let path = dev.path();
-    let need = 4 + 2 * (path.len as u32 + 1);
+    let need = 4 + if wide { 2 } else { 1 } * (path.len as u32 + 1);
     if required != 0 {
         ptr::write_u32(required, need);
     }
@@ -559,7 +593,7 @@ pub extern "system" fn SetupDiGetDeviceInterfaceDetailW(
     if detail == 0 || size < need {
         return fail(ERROR_INSUFFICIENT_BUFFER, 0);
     }
-    write_units(detail + 4, path.units());
+    write_text(detail + 4, path.units(), wide);
     1
 }
 
@@ -1035,6 +1069,17 @@ const CR_BUFFER_SMALL: u32 = 0x1A;
 /// these (`limit devinst-namespaces`).
 #[unsafe(no_mangle)]
 pub extern "system" fn CM_Get_Device_IDW(inst: u32, buffer: Ptr, len: u32, flags: u32) -> u32 {
+    device_id(inst, buffer, len, flags, true)
+}
+
+/// `CONFIGRET CM_Get_Device_IDA(...)` (D1230): the W form, in bytes.
+#[unsafe(no_mangle)]
+pub extern "system" fn CM_Get_Device_IDA(inst: u32, buffer: Ptr, len: u32, flags: u32) -> u32 {
+    device_id(inst, buffer, len, flags, false)
+}
+
+/// `CM_Get_Device_IDA/W`'s body; `wide` for W.
+fn device_id(inst: u32, buffer: Ptr, len: u32, flags: u32, wide: bool) -> u32 {
     let buffer = nt_types::wide(buffer);
     if buffer == 0 {
         return CR_INVALID_POINTER;
@@ -1056,12 +1101,16 @@ pub extern "system" fn CM_Get_Device_IDW(inst: u32, buffer: Ptr, len: u32, flags
         return CR_BUFFER_SMALL;
     }
     if len as usize == n {
-        let p = GuestPtr::<u16>::new(buffer);
+        // No room for the NUL.
         for (i, &u) in t.units().iter().enumerate() {
-            p.add(i).write(u);
+            if wide {
+                GuestPtr::<u16>::new(buffer).add(i).write(u);
+            } else {
+                GuestPtr::<u8>::new(buffer).add(i).write(u as u8);
+            }
         }
     } else {
-        write_units(buffer, t.units());
+        write_text(buffer, t.units(), wide);
     }
     CR_SUCCESS
 }
@@ -1279,6 +1328,31 @@ pub extern "system" fn CM_Locate_DevNodeW(inst: Ptr, id: Ptr, flags: u32) -> u32
         }
     }
     CR_NO_SUCH_DEVNODE
+}
+
+/// `CONFIGRET CM_Get_Parent(PDEVINST pdnDevInst, DEVINST dnDevInst, ULONG
+/// ulFlags)` (D1230): the root for each device (Windows has the display
+/// adapter or the USB device there, which this tree lacks; `limit
+/// device-parents`), and `CR_NO_SUCH_DEVNODE` for the root, which has no
+/// parent (Learn). The arguments' checks are `CM_Locate_DevNodeW`'s
+/// (inferred).
+#[unsafe(no_mangle)]
+pub extern "system" fn CM_Get_Parent(parent: Ptr, inst: u32, flags: u32) -> u32 {
+    let parent = nt_types::wide(parent);
+    if parent == 0 {
+        return CR_INVALID_POINTER;
+    }
+    if flags != 0 {
+        return CR_INVALID_FLAG;
+    }
+    if inst == ROOT_DEVINST {
+        return CR_NO_SUCH_DEVNODE;
+    }
+    if dev(inst).is_none() {
+        return CR_INVALID_DEVNODE;
+    }
+    ptr::write_u32(parent, ROOT_DEVINST);
+    CR_SUCCESS
 }
 
 /// `ERROR_FILE_NOT_FOUND`.

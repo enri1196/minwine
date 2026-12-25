@@ -426,6 +426,34 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
+    #[layout(size = 56, x86 = 0x1c, no_padding, plain)]
+    /// `IGameExplorerVtbl` (`gameux.h`) (D1209).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct IGameExplorerVtbl {
+        pub unknown: IUnknownVtbl = 0 | 0x0,
+        pub add_game: crate::Ptr = 24 | 0xc,
+        pub remove_game: crate::Ptr = 32 | 0x10,
+        pub update_game: crate::Ptr = 40 | 0x14,
+        pub verify_access: crate::Ptr = 48 | 0x18,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 48, x86 = 0x18, no_padding, plain)]
+    /// `IGameExplorer2Vtbl` (`gameux.h`), which derives from `IUnknown`
+    /// (D1209).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct IGameExplorer2Vtbl {
+        pub unknown: IUnknownVtbl = 0 | 0x0,
+        pub install_game: crate::Ptr = 24 | 0xc,
+        pub uninstall_game: crate::Ptr = 32 | 0x10,
+        pub check_access: crate::Ptr = 40 | 0x14,
+    }
+}
+
+crate::abi_struct! {
     #[layout(size = 112, x86 = 0x38, no_padding, plain)]
     /// `IStreamVtbl` (`objidlbase.h`). Before: combase `stream.rs`
     /// `rewind`'s slot 5 (`Seek`) and `marshal.rs` `dispatch`'s 5, 6, 8 to

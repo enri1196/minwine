@@ -27,21 +27,6 @@
 
 extern crate alloc;
 
-/// An export's parameter as its core takes it: a pointer-wide one (`Ptr`)
-/// widened to 64 bits (D1150), with its sign for an `intptr_t` (`SPtr`), any
-/// other unchanged.
-macro_rules! arg {
-    (Ptr, $a:ident) => {
-        nt_types::wide($a)
-    };
-    (SPtr, $a:ident) => {
-        nt_types::wide_s($a)
-    };
-    ($t:tt, $a:ident) => {
-        $a
-    };
-}
-
 /// A plain export and its OS-mode twin over one core that takes the CRT
 /// state first (D154, D887): the plain name passes `State::App`, the twin
 /// `State::Os`. The core is the only body, so the two cannot drift apart.
@@ -50,13 +35,13 @@ macro_rules! twin {
         $(#[$m])*
         #[unsafe(no_mangle)]
         pub extern "C" fn $name($($a: $t),*) $(-> $r)? {
-            $core($crate::errno::State::App $(, arg!($t, $a))*)
+            $core($crate::errno::State::App $(, crt_text::arg!($t, $a))*)
         }
 
         #[doc = concat!("`", stringify!($name), "`'s OS-mode twin: the OS CRT state (D154, D887).")]
         #[unsafe(no_mangle)]
         pub extern "C" fn $o_name($($a: $t),*) $(-> $r)? {
-            $core($crate::errno::State::Os $(, arg!($t, $a))*)
+            $core($crate::errno::State::Os $(, crt_text::arg!($t, $a))*)
         }
     };
 }
@@ -70,13 +55,13 @@ macro_rules! twin_l {
         $(#[$m])*
         #[unsafe(no_mangle)]
         pub extern "C" fn $name($($a: $t,)* _locale: nt_types::Ptr) $(-> $r)? {
-            $core($crate::errno::State::App $(, arg!($t, $a))*)
+            $core($crate::errno::State::App $(, crt_text::arg!($t, $a))*)
         }
 
         #[doc = concat!("`", stringify!($name), "`'s OS-mode twin: the OS CRT state (D154, D895).")]
         #[unsafe(no_mangle)]
         pub extern "C" fn $o_name($($a: $t,)* _locale: nt_types::Ptr) $(-> $r)? {
-            $core($crate::errno::State::Os $(, arg!($t, $a))*)
+            $core($crate::errno::State::Os $(, crt_text::arg!($t, $a))*)
         }
     };
 }

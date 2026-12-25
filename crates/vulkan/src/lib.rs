@@ -17,7 +17,12 @@
 //! - [`version`]: version numbers clamped to the registry's;
 //! - [`layout`]: the structures the engine reads, for their offsets;
 //! - [`engine`]: one `MinwineVulkan` call, generic over the host loader
-//!   and the guest's memory ([`memory`]).
+//!   and the guest's memory ([`memory`]);
+//! - [`x86`]: a 32-bit caller's structures and handles, converted (D1155);
+//! - [`handles32`]: the values a 32-bit program has for the driver's
+//!   dispatchable handles (D1166);
+//! - [`low_memory`]: device memory mapped where a 32-bit program can address
+//!   it (D1167).
 //!
 //! Rules are labelled in D754 as "doc" (the Vulkan specification) or
 //! "inferred" (minwine's reading).
@@ -27,8 +32,11 @@ pub mod dispatch;
 pub mod engine;
 pub mod extensions;
 pub mod external;
+pub mod handles32;
 pub mod layout;
+pub mod low_memory;
 pub mod memory;
 pub mod surface;
 pub mod version;
 pub mod win32;
+pub mod x86;

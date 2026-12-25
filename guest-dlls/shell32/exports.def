@@ -8,7 +8,7 @@
 ; SHCreateDirectoryExW (D776); ShellExecuteA/W/ExW, which start programs
 ; and shell links (D1138, D1139); the shell link class, ExtractIcon and its
 ; relatives, SHGetMalloc and SHChangeNotify (D1139); SHBrowseForFolderA/W,
-; SHParseDisplayName and ILCreateFromPathA/W (D1145). The rest of the desktop
+; SHParseDisplayName and ILCreateFromPathA/W (D1145); SHGetDesktopFolder (D1204). The rest of the desktop
 ; shell is missing exports.
 LIBRARY shell32.dll
 EXPORTS
@@ -39,6 +39,7 @@ SHCreateDirectoryExW
 SHCreateItemFromParsingName
 SHFileOperationA
 SHFileOperationW
+SHGetDesktopFolder
 SHGetFileInfoA
 SHGetFileInfoW
 SHGetFolderLocation
@@ -59,3 +60,6 @@ SHSetKnownFolderPath
 ShellExecuteA
 ShellExecuteExW
 ShellExecuteW
+; D1202: they fail, there is no notification area.
+Shell_NotifyIconA
+Shell_NotifyIconW

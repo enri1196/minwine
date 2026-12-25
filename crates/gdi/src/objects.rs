@@ -13,7 +13,7 @@ use crate::blit::{self, Brush, Gather, Gathered, Plan, Source, Surface};
 use crate::dib::{self, Info, Section};
 use crate::format::{DEFAULT_PALETTE, Fault, GuestBits, Layout, Pixel, VGA_PALETTE, ddb_stride, dib_stride};
 use crate::rect::Rect;
-use crate::region::{self, Region};
+use crate::region::{self, Region, TooLarge};
 use crate::rop;
 use crate::stock;
 use crate::xform::{self, Mapping};
@@ -47,6 +47,7 @@ pub mod err {
     pub const INVALID_PARAMETER: u32 = 87;
     pub const INSUFFICIENT_BUFFER: u32 = 122;
     pub const NOACCESS: u32 = 998;
+    pub const CAN_NOT_COMPLETE: u32 = 1003;
     pub const DC_NOT_FOUND: u32 = 1425;
 }
 
@@ -110,6 +111,8 @@ pub struct Bitmap {
     /// DeleteObject while selected: it goes when deselected (run r1,
     /// delete-selected-bitmap 1 then the object still answers).
     pub doomed: bool,
+    /// SetBitmapDimensionEx's size, in 0.1 mm (P10).
+    pub dimension: (i32, i32),
 }
 
 /// A window DC's target.
@@ -172,13 +175,15 @@ impl BrushObj {
 
 /// A pattern brush's bitmap: RGB values, or for a monochrome bitmap 0 and
 /// 1 (the DC's text and background colours when drawn, Learn,
-/// CreatePatternBrush).
+/// CreatePatternBrush), or for a DIB_PAL_COLORS DIB its indices into the
+/// palette of the DC it is drawn on.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PatternBits {
     pub width: u32,
     pub height: u32,
     pub cells: Vec<u32>,
     pub mono: bool,
+    pub indices: bool,
 }
 
 /// A pen object: CreatePen's (GetObject answers its LOGPEN) or
@@ -252,6 +257,8 @@ pub struct Dc {
     pub brush_org: (i32, i32),
     pub map: Mapping,
     pub cur: (i32, i32),
+    /// What P10's functions keep (D1310).
+    pub more: ext::Extra,
     /// SaveDC's saved states, the oldest first.
     pub saved: Vec<Dc>,
 }
@@ -419,6 +426,7 @@ impl Gdi {
             section: None,
             selected: None,
             doomed: false,
+            dimension: (0, 0),
         };
         g.stock[21] = g.add_stock(Object::Bitmap(Box::new(mono)));
         g
@@ -582,6 +590,7 @@ impl Gdi {
             brush_org: (0, 0),
             map: Mapping::default(),
             cur: (0, 0),
+            more: ext::Extra::default(),
             saved: Vec::new(),
         }
     }
@@ -744,6 +753,7 @@ impl Gdi {
             section: None,
             selected: None,
             doomed: false,
+            dimension: (0, 0),
         })))
     }
 
@@ -784,6 +794,7 @@ impl Gdi {
             section: Some(section),
             selected: None,
             doomed: false,
+            dimension: (0, 0),
         })))
     }
 
@@ -1095,24 +1106,22 @@ impl Gdi {
 
     /// The clip of a DC on a surface of `bounds` (both in the DC's
     /// coordinates): the window's visible region and paint region, and the
-    /// DC's clip region.
-    pub(crate) fn clip_region(dc: &Dc, bounds: Rect) -> Region {
+    /// DC's clip region. On a surface it is never refused (D1310).
+    pub(crate) fn clip_region(dc: &Dc, bounds: Rect) -> Result<Region, TooLarge> {
+        let (vis, place) = match &dc.kind {
+            DcKind::Window(w) => (&w.vis, &w.place_vis),
+            _ => (&None, &None),
+        };
         let mut r = Region::from_rect(bounds);
-        if let DcKind::Window(WindowDc { vis: Some(v), .. }) = &dc.kind {
-            r = r.intersect(v);
+        for c in [vis, place, &dc.clip, &dc.more.meta].into_iter().flatten() {
+            r = r.intersect_on(c, &r.bounds())?;
         }
-        if let DcKind::Window(WindowDc { place_vis: Some(v), .. }) = &dc.kind {
-            r = r.intersect(v);
-        }
-        if let Some(c) = &dc.clip {
-            r = r.intersect(c);
-        }
-        r
+        Ok(r)
     }
 
     /// The clip rectangles of a DC on a surface of `bounds`.
-    fn clip_of(dc: &Dc, bounds: Rect) -> Vec<Rect> {
-        Self::clip_region(dc, bounds).rects().to_vec()
+    fn clip_of(dc: &Dc, bounds: Rect) -> Result<Vec<Rect>, TooLarge> {
+        Ok(Self::clip_region(dc, bounds)?.rects().to_vec())
     }
 
     /// Where shapes may draw on `dc`, in its coordinates, at most: what the
@@ -1128,7 +1137,7 @@ impl Gdi {
                 r = r.intersect(&v.bounds());
             }
         }
-        if let Some(c) = &dc.clip {
+        for c in [&dc.clip, &dc.more.meta].into_iter().flatten() {
             r = r.intersect(&c.bounds());
         }
         r
@@ -1168,11 +1177,18 @@ impl Gdi {
                 let cells = (0..64).map(|i| if on(i % 8, i / 8) { Some(fg) } else { bg }).collect();
                 Brush::Pattern(Arc::new(blit::Pattern { width: 8, height: 8, cells }), dc.brush_org)
             }
-            3 => match &b.pattern {
+            3 | bits::BS_DIBPATTERN => match &b.pattern {
                 Some(p) => {
-                    let (fg, bg) = (self.rgb_in(dc, dc.text_color), self.rgb_in(dc, dc.bk_color));
-                    let cells =
-                        p.cells.iter().map(|&c| Some(if p.mono { if c == 0 { fg } else { bg } } else { c })).collect();
+                    let cells = if p.indices {
+                        // As for a DIB drawn with DIB_PAL_COLORS: black past
+                        // the palette's end.
+                        let pal = self.palette_rgb(dc.palette).unwrap_or_else(|| DEFAULT_PALETTE.to_vec());
+                        p.cells.iter().map(|&c| Some(pal.get(c as usize).copied().unwrap_or(0))).collect()
+                    } else {
+                        let (fg, bg) = (self.rgb_in(dc, dc.text_color), self.rgb_in(dc, dc.bk_color));
+                        let rgb = |c| if p.mono { if c == 0 { fg } else { bg } } else { c };
+                        p.cells.iter().map(|&c| Some(rgb(c))).collect()
+                    };
                     Brush::Pattern(Arc::new(blit::Pattern { width: p.width, height: p.height, cells }), dc.brush_org)
                 }
                 None => Brush::Null,
@@ -1212,16 +1228,19 @@ impl Gdi {
         shape: Option<&Region>,
     ) -> Result<(), Failed> {
         let dc = self.live_dc(hdc).ok_or(err::INVALID_HANDLE)?.clone();
+        if dc.more.bounds_on {
+            self.drawn(hdc, area);
+        }
         let brush = brush.unwrap_or_else(|| self.realize_brush(&dc, &dc.brush_value));
-        let within = |c: Region| match shape {
-            Some(s) => c.intersect(s).rects().to_vec(),
-            None => c.rects().to_vec(),
+        let within = |bounds: Rect| match shape {
+            Some(s) => Ok(Self::clip_region(&dc, bounds)?.intersect_on(s, &bounds)?.rects().to_vec()),
+            None => Self::clip_of(&dc, bounds),
         };
         match &dc.kind {
             DcKind::Screen => Err(err::NOT_SUPPORTED),
             DcKind::Memory => {
                 let b = self.bitmap(dc.bitmap).ok_or(err::INVALID_HANDLE)?;
-                let clip = within(Self::clip_region(&dc, b.layout.bounds()));
+                let clip = within(b.layout.bounds())?;
                 let source = src.map(|f| f(self, &b.pixel, area)).transpose().map_err(|_| err::INVALID_PARAMETER)?;
                 if let (Some(DrawSource::InGuest(copy)), Store::Guest { base, len }) = (&source, &b.store) {
                     let to = GuestBits { mem, base: *base, len: *len };
@@ -1263,18 +1282,25 @@ impl Gdi {
                     }
                     None => None,
                 };
-                let dcc = dc.clone();
+
                 let target = if w.root != 0 { w.root } else { w.hwnd };
                 let moved = brush.moved(ox, oy);
+                let mut refused = None;
                 let res = frames.frame(target, &mut |s: &mut Surface| {
                     // In the DC's coordinates, then onto the frame.
-                    let clip: Vec<Rect> = within(Self::clip_region(&dcc, s.layout.bounds().offset(-ox, -oy)))
-                        .into_iter()
-                        .map(|c| c.offset(ox, oy))
-                        .collect();
+                    let clip: Vec<Rect> = match within(s.layout.bounds().offset(-ox, -oy)) {
+                        Ok(c) => c.into_iter().map(|c| c.offset(ox, oy)).collect(),
+                        Err(e) => {
+                            refused = Some(e);
+                            return Ok(Rect::default());
+                        }
+                    };
                     put(s, area.offset(ox, oy), &clip, r, &moved, gathered.as_mut())
                 });
                 self.recycle(gathered);
+                if let Some(e) = refused {
+                    return Err(e.into());
+                }
                 match res {
                     None => Err(err::INVALID_HANDLE),
                     Some(Err(_)) => Err(err::INVALID_PARAMETER),
@@ -1428,6 +1454,10 @@ impl Gdi {
             return Err(0);
         }
         let area = Plan::copy(x, y, w, h, 0, 0).dest;
+        if dc.map.axis_aligned() {
+            let area = Self::device_rect(dc, area);
+            return self.draw(hdc, mem, frames, area, r, None, None);
+        }
         self.draw_logical(hdc, mem, frames, &dc.clone(), area, r, None)
     }
 
@@ -1509,9 +1539,30 @@ impl Gdi {
         rop_code: u32,
         stretch: bool,
     ) -> Result<(), Failed> {
+        let r = rop::index(rop_code);
+        let plan = self.blt_plan(dst, (x, y, w, h), src, (sx, sy, sw, sh), r, stretch)?;
+        if plan.dest.is_empty() {
+            return Ok(());
+        }
+        if !rop::uses_source(r) {
+            return self.draw(dst, mem, frames, plan.dest, r, None, None);
+        }
+        let f = |g: &Gdi, pixel: &Pixel, area: Rect| g.gather_dc_source(r, src, mem, frames, &plan, pixel, area);
+        self.draw(dst, mem, frames, plan.dest, r, None, Some(&f))
+    }
+
+    /// Which source pixels a blit with ROP `r` takes, and where to.
+    fn blt_plan(
+        &self,
+        dst: Handle,
+        (x, y, w, h): (i32, i32, i32, i32),
+        src: Handle,
+        (sx, sy, sw, sh): (i32, i32, i32, i32),
+        r: u8,
+        stretch: bool,
+    ) -> Result<Plan, Failed> {
         let dm = self.dc(dst).ok_or(err::INVALID_HANDLE)?;
         let (dmap, mode) = (dm.map, dm.stretch_mode as u8);
-        let r = rop::index(rop_code);
         if rop::uses_source(r) && !self.is_dc(src) {
             return Err(0);
         }
@@ -1540,14 +1591,7 @@ impl Gdi {
             }
         }
         .with_mode(mode);
-        if plan.dest.is_empty() {
-            return Ok(());
-        }
-        if !rop::uses_source(r) {
-            return self.draw(dst, mem, frames, plan.dest, r, None, None);
-        }
-        let f = |g: &Gdi, pixel: &Pixel, area: Rect| g.gather_dc_source(r, src, mem, frames, &plan, pixel, area);
-        self.draw(dst, mem, frames, plan.dest, r, None, Some(&f))
+        Ok(plan)
     }
 
     /// SetDIBitsToDevice: the value is the scan lines in the call (lines
@@ -1845,9 +1889,14 @@ fn bitmap_object(b: &Bitmap, cb: u32) -> (u32, Vec<u8>) {
 }
 
 pub mod areas;
+pub mod bits;
 pub mod dc;
+pub mod ext;
+pub mod path;
 pub mod shapes;
 pub mod text;
 
+#[cfg(test)]
+mod p10_tests;
 #[cfg(test)]
 mod tests;

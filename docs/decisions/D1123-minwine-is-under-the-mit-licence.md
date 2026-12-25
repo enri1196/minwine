@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-24
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1174
 - **Superseded by:** —
 
 **Decision.** minwine's own code is under the MIT licence. The text is the

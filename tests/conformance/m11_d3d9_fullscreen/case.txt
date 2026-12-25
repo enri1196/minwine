@@ -1,0 +1,13 @@
+# M11, D1205, self-checking (tests/guest-progs/m11_d3d9_fullscreen.c): what a
+# program sees in a display mode smaller than the desktop's, with a Direct3D 9
+# fullscreen device (CreateDevice, Reset) and with ChangeDisplaySettings
+# alone: the client, the metrics, the back buffer and the Vulkan surface's
+# currentExtent have the mode's size, and the desktop's mode comes back. Needs
+# `cargo xtask dxvk-stage`, a Wayland display larger than 1366 x 768 whose
+# compositor lets a window keep its size (not a tiling one), and a Vulkan
+# driver that presents there. No goldens: it must exit 0 (D49).
+exe = m11_d3d9_fullscreen.exe
+since = M11
+oracle = no
+timeout-seconds = 120
+profiles = nested-wayland physical-desktop

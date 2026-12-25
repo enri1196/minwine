@@ -16,6 +16,8 @@
 //   check thread data      the 64 bytes placed at the new RSP are intact
 //   check thread stack     the start routine's RSP lies below the new RSP,
 //                          within a page of it
+//   check no wow64 context Wow64GetThreadContext and Wow64SetThreadContext
+//                          fail with ERROR_INVALID_PARAMETER (inferred)
 //   check no get access    a handle without THREAD_GET_CONTEXT is refused
 //                          with ERROR_ACCESS_DENIED
 //
@@ -124,6 +126,13 @@ void entry(void) {
     verify("  no get access", weak && !GetThreadContext(weak, &w) && GetLastError() == ERROR_ACCESS_DENIED);
     if (weak)
         CloseHandle(weak);
+
+    // Inferred (D1191): a 64-bit thread has no 32-bit registers.
+    static WOW64_CONTEXT w32;
+    w32.ContextFlags = WOW64_CONTEXT_CONTROL;
+    SetLastError(0);
+    verify("  no wow64 context", !Wow64GetThreadContext(t, &w32) && GetLastError() == ERROR_INVALID_PARAMETER);
+    verify("  none to set", !Wow64SetThreadContext(t, &w32) && GetLastError() == ERROR_INVALID_PARAMETER);
 
     verify("resume", ResumeThread(t) == 1);
     verify("wait", WaitForSingleObject(t, 10000) == WAIT_OBJECT_0);

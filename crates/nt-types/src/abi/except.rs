@@ -211,8 +211,12 @@ impl Context {
 
     /// Copy the parts `flags` selects from `src`: each `CONTEXT_*` flag's
     /// registers (D78; shared with the broker since D792). `ContextFlags`
-    /// itself is not copied.
+    /// itself is not copied. With [`Context::X86`] in `flags` both hold a
+    /// 32-bit thread's registers and the parts are the x86 ones (D1190).
     pub fn copy_parts(&mut self, src: &Context, flags: u32) {
+        if Self::is_x86(flags) {
+            return self.copy_x86_parts(src, flags);
+        }
         let has = |part: u32| flags & part == part;
         if has(Self::CONTROL) {
             (self.seg_cs, self.seg_ss, self.eflags, self.rsp, self.rip) =
@@ -245,7 +249,7 @@ impl Context {
     /// Does `self` set a debug register the parts `flags` select (what
     /// `NtSetContextThread` refuses with `STATUS_NOT_SUPPORTED`, D78)?
     pub fn sets_debug_registers(&self, flags: u32) -> bool {
-        flags & Self::DEBUG_REGISTERS == Self::DEBUG_REGISTERS
+        (flags & Self::DEBUG_REGISTERS == Self::DEBUG_REGISTERS || Self::is_x86(flags) && flags & 0x10 != 0)
             && [self.dr0, self.dr1, self.dr2, self.dr3, self.dr6, self.dr7].iter().any(|&d| d != 0)
     }
 

@@ -442,6 +442,70 @@ fn is_not_null_reaches_a_nullable_column() {
     assert_eq!(fetch_all(&mut f, id, header.view, 1), [vec![(value_tag::INT, "1".to_owned())]]);
 }
 
+/// `INSERT` with `values` already encoded; the outcome's reason.
+fn insert_row(f: &mut Fixture, id: u64, view: u32, count: u32, values: &[u8]) -> u32 {
+    reason_of(&f.call(id, op::INSERT, &with(ExecuteRequest { view, count }, values), BIG).unwrap())
+}
+
+fn int_value(i: i32) -> Vec<u8> {
+    with(ValueHeader { tag: value_tag::INT, value: i as u32 }, &[])
+}
+
+#[test]
+fn a_temporary_row_is_in_the_table_until_the_package_closes() {
+    let mut f = Fixture::new(&Spec::compressed());
+    let id = f.open();
+    // Holding the table is a view of no columns and no rows.
+    let (hold, columns) = prepare_view(&mut f, id, "ALTER TABLE `Property` HOLD");
+    assert_eq!((columns.len(), execute_view(&mut f, id, hold.view, 0, &[])), (0, 0));
+    assert!(fetch_all(&mut f, id, hold.view, 0).is_empty());
+    assert_eq!(prepare_view(&mut f, id, "alter table Property free").0.count, 0);
+
+    // The view need not have been executed.
+    let (view, _) = prepare_view(&mut f, id, "SELECT * FROM `Property`");
+    let row = [text_value("Added"), int_value(7)].concat();
+    assert_eq!(insert_row(&mut f, id, view.view, 2, &row), reason::OK);
+    // The same key again.
+    assert_eq!(insert_row(&mut f, id, view.view, 2, &row), reason::REFUSED_ROW);
+    let added = vec![(value_tag::STRING, "Added".to_owned()), (value_tag::STRING, "7".to_owned())];
+    assert_eq!(execute_view(&mut f, id, view.view, 0, &[]), 4);
+    assert_eq!(fetch_all(&mut f, id, view.view, 2).last(), Some(&added));
+    // The whole table has it, as the install reads it.
+    let all = with(RowsRequest { first: 0, max: 0 }, &named("Property"));
+    assert_eq!(decode_rows(&f.call(id, op::ROWS, &all, BIG).unwrap().bytes, 2).1.last(), Some(&added));
+    // Another opening of the file does not.
+    let other = f.open();
+    assert_eq!(decode_rows(&f.call(other, op::ROWS, &all, BIG).unwrap().bytes, 2).0.total, 3);
+}
+
+#[test]
+fn a_row_that_does_not_fit_is_refused() {
+    let mut f = Fixture::new(&Spec::compressed());
+    let id = f.open();
+    let null = with(ValueHeader { tag: value_tag::NULL, value: 0 }, &[]);
+    let (media, _) = prepare_view(&mut f, id, "SELECT `DiskId`, `LastSequence` FROM `Media`");
+    let v = media.view;
+    // A string of digits goes into an integer column, other text does not.
+    assert_eq!(insert_row(&mut f, id, v, 2, &[text_value("9"), int_value(1)].concat()), reason::OK);
+    assert_eq!(insert_row(&mut f, id, v, 2, &[text_value("x"), int_value(1)].concat()), reason::REFUSED_ROW);
+    // A null key, a missing value, too many values, an INT16 out of range.
+    assert_eq!(insert_row(&mut f, id, v, 2, &[null, int_value(1)].concat()), reason::REFUSED_ROW);
+    assert_eq!(insert_row(&mut f, id, v, 0, &[]), reason::REFUSED_ROW);
+    let three = [int_value(10), int_value(1), int_value(1)].concat();
+    assert_eq!(insert_row(&mut f, id, v, 3, &three), reason::REFUSED_ROW);
+    assert_eq!(insert_row(&mut f, id, v, 2, &[int_value(70_000), int_value(1)].concat()), reason::REFUSED_ROW);
+    // A view of two tables, and of none.
+    let (join, _) = prepare_view(&mut f, id, "SELECT `File` FROM `File`, `Component` WHERE `Component_` = `Component`");
+    assert_eq!(insert_row(&mut f, id, join.view, 1, &text_value("x")), reason::REFUSED_ROW);
+    let (hold, _) = prepare_view(&mut f, id, "ALTER TABLE `Media` HOLD");
+    assert_eq!(insert_row(&mut f, id, hold.view, 0, &[]), reason::REFUSED_ROW);
+    // Bad input is the call's error.
+    let bad = with(ExecuteRequest { view: v, count: 2 }, &int_value(1));
+    assert_eq!(refused(f.call(id, op::INSERT, &bad, BIG)).status, NtStatus::INVALID_PARAMETER);
+    let gone = with(ExecuteRequest { view: 99, count: 0 }, &[]);
+    assert_eq!(refused(f.call(id, op::INSERT, &gone, BIG)).status, NtStatus::INVALID_HANDLE);
+}
+
 #[test]
 fn bad_queries_answer_their_reason() {
     let mut f = Fixture::new(&Spec::compressed());
@@ -452,6 +516,8 @@ fn bad_queries_answer_their_reason() {
     assert_eq!(outcome_of(&mut f, "SELECT * FROM `Registry`"), Outcome { reason: reason::NO_TABLE, detail: 0 });
     let bad = |detail| Outcome { reason: reason::BAD_QUERY, detail };
     assert_eq!(outcome_of(&mut f, "DELETE FROM `File`"), bad(bad_query::SYNTAX));
+    assert_eq!(outcome_of(&mut f, "ALTER TABLE `File` ADD `New` INT"), bad(bad_query::SYNTAX));
+    assert_eq!(outcome_of(&mut f, "ALTER TABLE `Nope` HOLD"), Outcome { reason: reason::NO_TABLE, detail: 0 });
     assert_eq!(outcome_of(&mut f, "SELECT `Nope` FROM `File`"), bad(bad_query::NO_COLUMN));
     let many = (0..33).map(|i| format!("`FileSize` <> {i}")).collect::<Vec<_>>().join(" OR ");
     assert_eq!(outcome_of(&mut f, &format!("SELECT * FROM `File` WHERE {many}")), bad(bad_query::TOO_MANY_OPERATIONS));

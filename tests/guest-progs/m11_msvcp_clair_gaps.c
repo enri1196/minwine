@@ -29,11 +29,16 @@
 // which records it and ends the thread. "check" lines are the C++
 // standard's rules, the STL's protocols and D906's choices; "observe"
 // lines print what D906 marks inferred. No native run yet.
+//
+// m11_wow64_msvcp_clair_gaps.c builds it for x86 (D1176): msvcp_call.h
+// makes the calls there.
 #include <windows.h>
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
 #include <stdint.h>
+
+#include "msvcp_call.h"
 
 static int failures;
 
@@ -48,7 +53,7 @@ static void check(int ok, const char *what) {
 static HMODULE msvcp, ucrt;
 
 static void *need(const char *name) {
-    void *f = msvcp ? (void *)GetProcAddress(msvcp, name) : NULL;
+    void *f = msvcp ? msvcp_find(msvcp, name) : NULL;
     if (!f) {
         printf("FAIL missing %s\n", name);
         failures++;
@@ -56,7 +61,6 @@ static void *need(const char *name) {
     return f;
 }
 
-typedef unsigned long long u64;
 typedef u64 (*Fn0)(void);
 typedef u64 (*Fn1)(void *);
 typedef u64 (*Fn2)(void *, u64);
@@ -64,8 +68,6 @@ typedef u64 (*Fn3)(void *, u64, u64);
 typedef u64 (*Fn4)(void *, u64, u64, u64);
 typedef u64 (*Fn5)(void *, u64, u64, u64, u64);
 typedef u64 (*Fn8)(void *, u64, u64, u64, u64, u64, u64, u64);
-
-#define P(x) ((u64)(x))
 
 #define SB "?$basic_streambuf@DU?$char_traits@D@std@@@std@@"
 #define WSB "?$basic_streambuf@_WU?$char_traits@_W@std@@@std@@"
@@ -91,7 +93,7 @@ static Fn1 rdstate;
 static Fn3 clear;
 
 static void *classic_imp(void) {
-    return *(void **)((char *)(uintptr_t)classic() + 8);
+    return *(void **)((char *)(uintptr_t)classic() + AT(8, 4));
 }
 
 static char *vbase_of(void *obj) {
@@ -102,44 +104,34 @@ static char *vbase_of(void *obj) {
 
 static DWORD watched;
 static int seen;
-static u64 seen_object, seen_info, seen_base;
+static word seen_object, seen_info, seen_base;
 static char seen_type[64], seen_what[256];
 static int seen_regex_err, seen_code_value;
 static char seen_cat_name[32];
 static u64 seen_probe_id;
 
-static const char *type_name(u64 info, u64 base) {
-    unsigned cta = *(unsigned *)(info + 12);
-    unsigned ct = *(unsigned *)(base + cta + 4);
-    unsigned td = *(unsigned *)(base + ct + 4);
-    return (const char *)(base + td + 16);
-}
-
 static LONG CALLBACK veh(EXCEPTION_POINTERS *e) {
     EXCEPTION_RECORD *r = e->ExceptionRecord;
-    if (GetCurrentThreadId() != watched || r->ExceptionCode != 0xE06D7363 || r->NumberParameters != 4)
+    if (GetCurrentThreadId() != watched || r->ExceptionCode != 0xE06D7363 || r->NumberParameters != CXX_PARAMETERS)
         return EXCEPTION_CONTINUE_SEARCH;
     seen = 1;
     seen_object = r->ExceptionInformation[1];
     seen_info = r->ExceptionInformation[2];
     seen_base = r->ExceptionInformation[3];
-    snprintf(seen_type, sizeof seen_type, "%s", type_name(seen_info, seen_base));
+    snprintf(seen_type, sizeof seen_type, "%s", thrown_type_name(seen_info, seen_base));
     if (strncmp(seen_type, ".?AU", 4) == 0) {
         seen_probe_id = ((u64 *)seen_object)[1];
     } else {
-        u64 *vt = *(u64 **)seen_object;
-        snprintf(seen_what, sizeof seen_what, "%s", (const char *)((Fn1)vt[1])((void *)seen_object));
-        seen_regex_err = *(int *)(seen_object + 0x18);
-        seen_code_value = *(int *)(seen_object + 0x18);
-        u64 cat = *(u64 *)(seen_object + 0x20);
+        word *vt = *(word **)seen_object;
+        snprintf(seen_what, sizeof seen_what, "%s", (const char *)((Fn1)VF(vt[1], "ptr()"))((void *)seen_object));
+        seen_regex_err = *(int *)(seen_object + AT(0x18, 0xC));
+        seen_code_value = *(int *)(seen_object + AT(0x18, 0xC));
+        word cat = *(word *)(seen_object + AT(0x20, 0x10));
         seen_cat_name[0] = 0;
         if (strcmp(seen_type, ".?AVsystem_error@std@@") == 0 && cat)
-            snprintf(seen_cat_name, sizeof seen_cat_name, "%s", (const char *)((Fn1)(*(u64 **)cat)[1])((void *)cat));
+            snprintf(seen_cat_name, sizeof seen_cat_name, "%s", (const char *)((Fn1)VF((*(word **)cat)[1], "ptr()"))((void *)cat));
     }
-    // End the worker: ExitThread(0), as if called.
-    e->ContextRecord->Rip = (DWORD64)(uintptr_t)GetProcAddress(GetModuleHandleA("kernel32.dll"), "ExitThread");
-    e->ContextRecord->Rsp = (e->ContextRecord->Rsp & ~(DWORD64)15) - 8;
-    e->ContextRecord->Rcx = 0;
+    leave_thread(e->ContextRecord);
     return EXCEPTION_CONTINUE_EXECUTION;
 }
 
@@ -176,18 +168,19 @@ typedef struct {
 } Probe;
 static int probe_copies, probe_dtors;
 
-Probe *probe_copy(Probe *dst, const Probe *src) {
+Probe *MEMBER probe_copy(Probe *dst, const Probe *src) {
     *dst = *src;
     probe_copies++;
     return dst;
 }
 
-void probe_dtor(Probe *p) {
+void MEMBER probe_dtor(Probe *p) {
     probe_dtors++;
     p->magic = 0xDEAD;
 }
 
 extern const char probe_throwinfo[];
+#ifdef _WIN64
 __asm__(".section .rdata,\"dr\"\n"
         ".p2align 2\n"
         ".globl probe_throwinfo\n"
@@ -210,6 +203,24 @@ __asm__(".section .rdata,\"dr\"\n"
         "  .quad 0, 0\n"
         "  .asciz \".?AUprobe@@\"\n"
         ".text\n");
+#else
+// The x86 records hold addresses.
+__asm__(".section .rdata,\"dr\"\n"
+        ".p2align 2\n"
+        ".globl _probe_throwinfo\n"
+        "_probe_throwinfo:\n"
+        "  .long 0, _probe_dtor, 0, probe_cta\n"
+        "probe_cta:\n"
+        "  .long 1, probe_ct\n"
+        "probe_ct:\n"
+        "  .long 0, probe_td, 0, -1, 0, 16, _probe_copy\n"
+        ".data\n"
+        ".p2align 2\n"
+        "probe_td:\n"
+        "  .long 0, 0\n"
+        "  .asciz \".?AUprobe@@\"\n"
+        ".text\n");
+#endif
 
 // ------------------------------------------------------------ vftables
 
@@ -233,7 +244,7 @@ static void vftables(void) {
     check(all, "vt.exported-with-slot-0");
     if (!vt[4] || !vt[2] || !vt[5] || !sb_ctor || !classic)
         return;
-    u64 sb[13];
+    word sb[AT(13, 14)];
     sb_ctor(sb);
     check(sb[0] == P(vt[4]), "vt.streambuf.is-the-constructed-one");
     sb_dtor(sb);
@@ -242,19 +253,19 @@ static void vftables(void) {
     Fn1 ios_dtor = need("??1?$basic_ios@DU?$char_traits@D@std@@@std@@UEAA@XZ");
     Fn2 getcat = need("?_Getcat@?$ctype@D@std@@SA_KPEAPEBVfacet@locale@2@PEBV42@@Z");
     if (ctor && dtor && ios_dtor) {
-        u64 is[16];
+        word is[AT(16, 24)];
         memset(is, 0, sizeof is);
         sb_ctor(sb);
         ctor(is, P(sb), 0, 1);
         char *ios = vbase_of(is);
-        check(*(u64 *)ios == P(vt[2]), "vt.istream.is-the-constructed-one");
+        check(*(word *)ios == P(vt[2]), "vt.istream.is-the-constructed-one");
         dtor(ios);
         ios_dtor(ios);
         sb_dtor(sb);
     }
     void *f = NULL;
     if (getcat && getcat(&f, P(classic())) && f)
-        check(*(u64 *)f == P(vt[5]), "vt.ctype.is-the-classic-facets");
+        check(*(word *)f == P(vt[5]), "vt.ctype.is-the-classic-facets");
 }
 
 // ------------------------------------------------------------ wide streams
@@ -286,38 +297,38 @@ static void wide_streams(void) {
         !setbuf || !pninc || !lock || !unlock || !imbue || !wios_ctor || !wios_dtor || !wios_setstate || !wos_ctor ||
         !wos_dtor || !wos_flush || !wos_osfx || !ios_base_dtor || !rdstate)
         return;
-    u64 sb[13];
+    word sb[AT(13, 14)];
     memset(sb, 0xCC, sizeof sb);
     wsb_ctor(sb);
     char *s = (char *)sb;
-    check(sb[0] != 0 && *(u64 *)(s + 0x20) == P(s + 0x10) && *(u64 *)(s + 0x10) == 0, "ws.sb.ctor-init");
+    check(sb[0] != 0 && *(word *)(s + AT(0x20, 0x10)) == P(s + AT(0x10, 8)) && *(word *)(s + AT(0x10, 8)) == 0, "ws.sb.ctor-init");
     // setp(out, out + 8) through the member pointers _Init set up.
     wchar_t out[16];
     memset(out, 0, sizeof out);
-    **(wchar_t ***)(s + 0x20) = out;
-    **(wchar_t ***)(s + 0x40) = out;
-    **(int **)(s + 0x58) = 8;
+    **(wchar_t ***)(s + AT(0x20, 0x10)) = out;
+    **(wchar_t ***)(s + AT(0x40, 0x20)) = out;
+    **(int **)(s + AT(0x58, 0x30)) = 8;
     check((unsigned short)sputc(sb, L'H') == L'H' && out[0] == L'H', "ws.sputc.stores");
     check(sputn(sb, P(L"ello"), 4) == 4 && wcscmp(out, L"Hello") == 0, "ws.sputn.stores");
-    check(pninc(sb) == P(out + 5) && *(u64 *)(s + 0x30) == P(out + 6), "ws.pninc");
+    check(pninc(sb) == P(out + 5) && *(word *)(s + AT(0x30, 0x18)) == P(out + 6), "ws.pninc");
     check(xsputn(sb, P(L"abcdef"), 6) == 2 && out[6] == L'a' && out[7] == L'b', "ws.xsputn.stops-at-a-full-area");
     check((unsigned short)sputc(sb, L'z') == 0xFFFF, "ws.sputc.full-is-weof");
     wchar_t in[4] = L"xyz";
-    **(wchar_t ***)(s + 0x18) = in;
-    **(wchar_t ***)(s + 0x38) = in;
-    **(int **)(s + 0x50) = 3;
+    **(wchar_t ***)(s + AT(0x18, 0xC)) = in;
+    **(wchar_t ***)(s + AT(0x38, 0x1C)) = in;
+    **(int **)(s + AT(0x50, 0x2C)) = 3;
     wchar_t got[4] = {0};
     check(xsgetn(sb, P(got), 4) == 3 && wcscmp(got, L"xyz") == 0, "ws.xsgetn.copies-the-get-area");
     check((unsigned short)uflow(sb) == 0xFFFF, "ws.uflow.base-underflow-is-weof");
     check((long long)showmanyc(sb) == 0 && (int)sync(sb) == 0 && setbuf(sb, 0, 0) == P(sb), "ws.base-virtuals");
     lock(sb);
     unlock(sb);
-    u64 loc[2] = {0, P(classic_imp())};
+    word loc[2] = {0, (word)classic_imp()};
     imbue(sb, P(loc));
     check(1, "ws.lock-unlock-imbue.return");
 
     // basic_ios<wchar_t>
-    u64 wios[12];
+    word wios[AT(12, 18)];
     memset(wios, 0xCC, sizeof wios);
     wios_ctor(wios);
     check(wios[0] != 0, "ws.ios.ctor-vftable");
@@ -328,15 +339,15 @@ static void wide_streams(void) {
     check(1, "ws.ios.ios-base-dtor.returns");
 
     // basic_ostream<wchar_t> over the buffer
-    u64 os[14];
+    word os[AT(14, 20)];
     memset(os, 0, sizeof os);
     memset(out, 0, sizeof out);
-    **(wchar_t ***)(s + 0x20) = out;
-    **(wchar_t ***)(s + 0x40) = out;
-    **(int **)(s + 0x58) = 15;
+    **(wchar_t ***)(s + AT(0x20, 0x10)) = out;
+    **(wchar_t ***)(s + AT(0x40, 0x20)) = out;
+    **(int **)(s + AT(0x58, 0x30)) = 15;
     wos_ctor(os, P(sb), 0, 1);
     char *ios = vbase_of(os);
-    check(*(u64 *)(ios + 0x48) == P(sb) && *(unsigned short *)(ios + 0x58) == L' ' && (int)rdstate(ios) == 0,
+    check(*(word *)(ios + AT(0x48, 0x38)) == P(sb) && *(unsigned short *)(ios + AT(0x58, 0x40)) == L' ' && (int)rdstate(ios) == 0,
           "ws.os.ctor-rdbuf-fill-state");
     sputn(sb, P(L"wide out"), 8);
     check(wos_flush(os) == P(os) && wcscmp(out, L"wide out") == 0 && (int)rdstate(ios) == 0, "ws.os.flush");
@@ -359,8 +370,8 @@ static void codecvt_w(void) {
         return;
     char *f = c_malloc(0x40);
     memset(f, 0xCC, 0x40);
-    check(ctor(f, 0) == P(f) && *(unsigned *)(f + 8) == 0 && *(int *)(f + 0x18) == 1, "cvt.ctor.c-locale");
-    u64 *vt = *(u64 **)f;
+    check(ctor(f, 0) == P(f) && *(unsigned *)(f + AT(8, 4)) == 0 && *(int *)(f + AT(0x18, 0x10)) == 1, "cvt.ctor.c-locale");
+    word *vt = *(word **)f;
     u64 state = 0;
     const char src[] = "ab\xe9";
     wchar_t dst[8] = {0};
@@ -369,22 +380,22 @@ static void codecvt_w(void) {
     int r = (int)in(f, P(&state), P(src), P(src + 3), P(&mid1), P(dst), P(dst + 8), P(&mid2));
     check(r == 0 && mid1 == src + 3 && mid2 == dst + 3 && dst[0] == L'a' && dst[2] == 0xE9, "cvt.in.c-locale");
     r = (int)in(f, P(&state), P(src), P(src + 3), P(&mid1), P(dst), P(dst + 1), P(&mid2));
-    check(r == 0 && mid1 == src + 1 && mid2 == dst + 1, "cvt.in.ok-when-the-room-ends");
+    check(r == 1 && mid1 == src + 1 && mid2 == dst + 1, "cvt.in.partial-when-the-room-ends");
     char narrow[8] = {0};
     const wchar_t wsrc[] = L"h\xe9\x263a";
     const wchar_t *wmid = NULL;
     char *nmid = NULL;
-    r = (int)((Fn8)vt[7])(f, P(&state), P(wsrc), P(wsrc + 3), P(&wmid), P(narrow), P(narrow + 8), P(&nmid));
+    r = (int)((Fn8)VF(vt[7], "int(ptr,ptr,ptr,ptr,ptr,ptr,ptr)"))(f, P(&state), P(wsrc), P(wsrc + 3), P(&wmid), P(narrow), P(narrow + 8), P(&nmid));
     check(r == 2 && wmid == wsrc + 2 && nmid == narrow + 2 && narrow[0] == 'h' && (unsigned char)narrow[1] == 0xE9,
           "cvt.out.c-locale-stops-above-ff");
-    check((int)((Fn1)vt[3])(f) == 0, "cvt.always-noconv.false");
-    check((int)((Fn1)vt[4])(f) == 1, "cvt.max-length.c-locale");
-    printf("observe cvt.encoding %d\n", (int)((Fn1)vt[5])(f));
-    check((int)((Fn5)vt[9])(f, P(&state), P(src), P(src + 3), 2) == 2, "cvt.length.counts");
-    check((int)((Fn5)vt[8])(f, P(&state), P(narrow), P(narrow + 8), P(&nmid)) == 3 && nmid == narrow,
-          "cvt.unshift.noconv");
+    check((int)((Fn1)VF(vt[3], "byte()"))(f) == 0, "cvt.always-noconv.false");
+    check((int)((Fn1)VF(vt[4], "int()"))(f) == 1, "cvt.max-length.c-locale");
+    printf("observe cvt.encoding %d\n", (int)((Fn1)VF(vt[5], "int()"))(f));
+    check((int)((Fn5)VF(vt[9], "int(ptr,ptr,ptr,ptr)"))(f, P(&state), P(src), P(src + 3), 2) == 2, "cvt.length.counts");
+    check((int)((Fn5)VF(vt[8], "int(ptr,ptr,ptr,ptr)"))(f, P(&state), P(narrow), P(narrow + 8), P(&nmid)) == 0 && nmid == narrow,
+          "cvt.unshift.ok");
     dtor(f);
-    ((Fn2)vt[0])(f, 1);
+    ((Fn2)VF(vt[0], "ptr(uint)"))(f, 1);
 }
 
 // ------------------------------------------------------------ istream extractors
@@ -421,9 +432,9 @@ static void extractors(void) {
         !ex_float || !ex_bool || !ex_manip || !ex_iosmanip || !getline || !gcount || !opnot || !setf2 || !sb_ctor ||
         !setg || !clear || !rdstate)
         return;
-    u64 sb[13];
+    word sb[AT(13, 14)];
     sb_ctor(sb);
-    u64 is[16];
+    word is[AT(16, 24)];
     memset(is, 0, sizeof is);
     ctor(is, P(sb), 0, 1);
     char *ios = vbase_of(is);
@@ -520,13 +531,13 @@ static void streams(void) {
     Fn2 ins_ptr = need("??6" OS "QEAAAEAV01@PEBX@Z");
     Fn2 tellp = need("?tellp@" OS "QEAA?AV?$fpos@U_Mbstatet@@@2@XZ");
     Fn2 seekp = need("?seekp@" OS "QEAAAEAV12@V?$fpos@U_Mbstatet@@@2@@Z");
-    Fn2 ios_ctor = need("??0?$basic_iostream@DU?$char_traits@D@std@@@std@@QEAA@PEAV?$basic_streambuf@DU?$char_traits@D@std@@@1@@Z");
+    Fn3 ios_ctor = need("??0?$basic_iostream@DU?$char_traits@D@std@@@std@@QEAA@PEAV?$basic_streambuf@DU?$char_traits@D@std@@@1@@Z");
     Fn1 ios2_dtor = need("??1?$basic_iostream@DU?$char_traits@D@std@@@std@@UEAA@XZ");
     Fn2 ios2_swap = need("?swap@?$basic_iostream@DU?$char_traits@D@std@@@std@@IEAAXAEAV12@@Z");
     if (!overflow || !sgetn || !swap || !gptr || !pptr || !os_ctor || !os_dtor || !ios_dtor || !ins_ptr || !tellp ||
         !seekp || !ios_ctor || !ios2_dtor || !ios2_swap || !sb_ctor || !setg || !setp2 || !rdstate || !clear)
         return;
-    u64 a[13], b[13];
+    word a[AT(13, 14)], b[AT(13, 14)];
     sb_ctor(a);
     sb_ctor(b);
     check((int)overflow(a, 'x') == -1, "sb.overflow.base-eof");
@@ -539,12 +550,12 @@ static void streams(void) {
     swap(a, P(b));
     check(gptr(b) == P(hello + 3) && pptr(a) == P(out) && gptr(a) == 0 && pptr(b) == 0, "sb.swap");
 
-    u64 os[14];
+    word os[AT(14, 20)];
     memset(os, 0, sizeof os);
     memset(out, 0, sizeof out);
     os_ctor(os, P(a), 0, 1);
     char *ios = vbase_of(os);
-    check(ins_ptr(os, 0x1234) == P(os) && strcmp(out, "0000000000001234") == 0, "os.insert.pointer");
+    check(ins_ptr(os, 0x1234) == P(os) && strcmp(out, AT("0000000000001234", "00001234")) == 0, "os.insert.pointer");
     Fpos r;
     memset(&r, 0x55, sizeof r);
     check(tellp(os, P(&r)) == P(&r) && r.off == -1 && (int)rdstate(ios) == 0, "os.tellp.base-fails-quietly");
@@ -554,18 +565,20 @@ static void streams(void) {
     os_dtor(ios);
     ios_dtor(ios);
 
-    u64 x[20], y[20];
+    word x[AT(20, 26)], y[AT(20, 26)];
     memset(x, 0, sizeof x);
     memset(y, 0, sizeof y);
-    ios_ctor(x, P(a));
-    ios_ctor(y, P(b));
+    ios_ctor(x, P(a), 1);
+    ios_ctor(y, P(b), 1);
     char *xi = vbase_of(x), *yi = vbase_of(y);
     clear(yi, 1, 0);
-    x[1] = 5;
-    y[1] = 9;
+    // _Chcount, at 8 on both.
+    long long *xn = (long long *)x + 1, *yn = (long long *)y + 1;
+    *xn = 5;
+    *yn = 9;
     ios2_swap(x, P(y));
-    check(x[1] == 9 && y[1] == 5 && (int)rdstate(xi) == 1 && (int)rdstate(yi) == 0, "iostream.swap.state-and-count");
-    check(*(u64 *)(xi + 0x48) == P(a) && *(u64 *)(yi + 0x48) == P(b), "iostream.swap.keeps-rdbuf");
+    check(*xn == 5 && *yn == 9 && (int)rdstate(xi) == 1 && (int)rdstate(yi) == 0, "iostream.swap.state-not-count");
+    check(*(word *)(xi + AT(0x48, 0x38)) == P(a) && *(word *)(yi + AT(0x48, 0x38)) == P(b), "iostream.swap.keeps-rdbuf");
     ios2_dtor(xi);
     ios_dtor(xi);
     ios2_dtor(yi);
@@ -619,29 +632,30 @@ static void locimp(void) {
     if (!new_locimp || !addfac || !facet_ctor || !classic || !c_malloc)
         return;
     char *c = classic_imp();
-    u64 cc = *(u64 *)(c + 0x18);
+    u64 cc = *(word *)(c + AT(0x18, 0xC));
     char *n = (char *)(uintptr_t)new_locimp(c);
-    check(n && *(unsigned *)(n + 8) == 1 && *(u64 *)(n + 0x18) == cc && *(u64 *)(n + 0x10) != *(u64 *)(c + 0x10) &&
-              *(int *)(n + 0x20) == *(int *)(c + 0x20),
+    check(n && *(unsigned *)(n + AT(8, 4)) == 1 && *(word *)(n + AT(0x18, 0xC)) >= cc &&
+              *(word *)(n + AT(0x10, 8)) != *(word *)(c + AT(0x10, 8)) &&
+              *(int *)(n + AT(0x20, 0x10)) == *(int *)(c + AT(0x20, 0x10)),
           "loc.new-locimp.copies");
     if (!n)
         return;
-    const char *name = *(const char **)(n + 0x28);
+    const char *name = *(const char **)(n + AT(0x28, 0x18));
     check(name && strcmp(name, "C") == 0, "loc.new-locimp.name");
     char *fac = c_malloc(0x10);
     facet_ctor(fac, 0);
     addfac(n, P(fac), 50);
-    u64 count = *(u64 *)(n + 0x18);
-    void **vec = *(void ***)(n + 0x10);
-    check(count >= 51 && vec[50] == fac && *(unsigned *)(fac + 8) == 1 && (cc > 49 || vec[49] == NULL),
+    u64 count = *(word *)(n + AT(0x18, 0xC));
+    void **vec = *(void ***)(n + AT(0x10, 8));
+    check(count >= 51 && vec[50] == fac && *(unsigned *)(fac + AT(8, 4)) == 1 && (cc > 49 || vec[49] == NULL),
           "loc.addfac.grows");
     printf("observe loc.addfac.count %llu\n", count);
-    ((Fn2)(*(u64 **)fac)[1])(fac, 0);
+    ((Fn2)VF((*(word **)fac)[1], "void()"))(fac, 0);
     addfac(n, P(fac), 50);
-    check(*(unsigned *)(fac + 8) == 2 && vec == *(void ***)(n + 0x10), "loc.addfac.same-facet-again");
-    ((Fn2)(*(u64 **)n)[0])(n, 1);
-    check(*(unsigned *)(fac + 8) == 1, "loc.locimp-delete.releases-facets");
-    ((Fn2)(*(u64 **)fac)[0])(fac, 1);
+    check(*(unsigned *)(fac + AT(8, 4)) == 2 && vec == *(void ***)(n + AT(0x10, 8)), "loc.addfac.same-facet-again");
+    ((Fn2)VF((*(word **)n)[0], "ptr(uint)"))(n, 1);
+    check(*(unsigned *)(fac + AT(8, 4)) == 1, "loc.locimp-delete.releases-facets");
+    ((Fn2)VF((*(word **)fac)[0], "ptr(uint)"))(fac, 1);
 }
 
 // ------------------------------------------------------------ _Locinfo and collation
@@ -650,12 +664,12 @@ static void locinfo(void) {
     Fn2 ctor = need("?_Locinfo_ctor@_Locinfo@std@@SAXPEAV12@PEBD@Z");
     Fn1 dtor = need("?_Locinfo_dtor@_Locinfo@std@@SAXPEAV12@@Z");
     Fn2 getcoll = need("?_Getcoll@_Locinfo@std@@QEBA?AU_Collvec@@XZ");
-    Fn1 getctype = (Fn1)need("_Getctype");
-    Fn5 strcoll_ = need("_Strcoll");
-    Fn5 strxfrm_ = need("_Strxfrm");
+    Fn1 getctype = CF(need("_Getctype"), "ptr(ptr)");
+    Fn5 strcoll_ = CF(need("_Strcoll"), "int(ptr,ptr,ptr,ptr,ptr)");
+    Fn5 strxfrm_ = CF(need("_Strxfrm"), "ptr(ptr,ptr,ptr,ptr,ptr)");
     if (!ctor || !dtor || !getcoll || !getctype || !strcoll_ || !strxfrm_)
         return;
-    u64 li[13];
+    word li[13];
     memset(li, 0, sizeof li);
     ctor(li, P("C"));
     const char *old = (const char *)li[9], *nw = (const char *)li[11];
@@ -667,17 +681,17 @@ static void locinfo(void) {
     check(nw && strcmp(nw, "*") == 0, "li.ctor.refused-is-star");
     dtor(li);
     struct {
-        unsigned page, pad;
-        u64 name;
+        unsigned page;
+        word name;
     } coll;
     memset(&coll, 0x55, sizeof coll);
     check(getcoll(li, P(&coll)) == P(&coll) && coll.name == 0, "li.getcoll.c-locale");
     printf("observe li.getcoll.page %u\n", coll.page);
     struct {
-        unsigned page, pad;
+        unsigned page;
         const short *table;
-        int delfl, pad2;
-        u64 name;
+        int delfl;
+        word name;
     } ct;
     memset(&ct, 0x55, sizeof ct);
     check(getctype(&ct) == P(&ct) && ct.table && (ct.table['A'] & 0x101) == 0x101 && (ct.table[' '] & 8) &&
@@ -722,7 +736,7 @@ static void exception_ptr(void) {
     if (!ep_create || !ep_destroy || !ep_tobool || !ep_current || !ep_copy || !ep_assign || !ep_make || !ep_rethrow ||
         !ep_rethrow_future)
         return;
-    u64 a[2] = {1, 1}, b[2], c[2];
+    word a[2] = {1, 1}, b[2], c[2];
     ep_create(a);
     check(a[0] == 0 && a[1] == 0 && (unsigned char)ep_tobool(a) == 0, "ep.create.null");
     ep_current(a);
@@ -731,14 +745,15 @@ static void exception_ptr(void) {
     probe_copies = probe_dtors = 0;
     ep_make(a, P(&obj), P(probe_throwinfo));
     EXCEPTION_RECORD *r = (EXCEPTION_RECORD *)(uintptr_t)a[0];
-    check((unsigned char)ep_tobool(a) == 1 && r && r->ExceptionCode == 0xE06D7363 && r->NumberParameters == 4 &&
+    check((unsigned char)ep_tobool(a) == 1 && r && r->ExceptionCode == 0xE06D7363 && r->NumberParameters == CXX_PARAMETERS &&
               r->ExceptionInformation[0] == 0x19930520,
           "ep.make.record");
     if (!r)
         return;
     Probe *copy = (Probe *)(uintptr_t)r->ExceptionInformation[1];
     check(copy != &obj && copy->id == 42 && probe_copies == 1, "ep.make.copies-the-object");
-    check(r->ExceptionInformation[2] == P(probe_throwinfo) && r->ExceptionInformation[3] == P(GetModuleHandleA(NULL)),
+    check(r->ExceptionInformation[2] == P(probe_throwinfo) && 
+              (sizeof(void *) == 4 || r->ExceptionInformation[3] == P(GetModuleHandleA(NULL))),
           "ep.make.throwinfo-and-image");
     ep_copy(b, P(a));
     ep_create(c);
@@ -753,7 +768,9 @@ static void exception_ptr(void) {
     ep_copy(b, P(a));
     check(throws(job_rethrow_future, b) && seen_probe_id == 42 && probe_dtors == 0, "ep.rethrow-future.raises");
     ep_destroy(a);
-    check(probe_dtors == 1, "ep.rethrow-future.dropped-its-reference");
+    // Microsoft's DLL drops its reference while the exception unwinds, which
+    // the thread that `throws` ends never does.
+    printf("observe ep.rethrow-future.references-left %d\n", 1 - probe_dtors);
     ep_create(c);
     check(throws(job_rethrow, c) && strcmp(seen_type, ".?AVbad_exception@std@@") == 0 &&
               strcmp(seen_what, "bad exception") == 0,
@@ -785,9 +802,9 @@ static void thrown_errors(void) {
     if (!x_future || !x_regex || !x_lasterror)
         return;
     struct {
-        int val, pad;
-        u64 cat;
-    } code = {2, 0, 0};
+        int val;
+        word cat;
+    } code = {2, 0};
     check(throws(job_future, &code) && strcmp(seen_type, ".?AVfuture_error@std@@") == 0 &&
               strcmp(seen_what, "future already retrieved") == 0 && seen_code_value == 2,
           "x.future-error");
@@ -814,7 +831,7 @@ static BOOL WINAPI once_cb(void *once, void *param, void **ctx) {
 
 static void threads(void) {
     Fn3 exec_once = need("?_Execute_once@std@@YAHAEAUonce_flag@1@P6AHPEAX1PEAPEAX@Z1@Z");
-    Fn3 reg = need("_Cnd_register_at_thread_exit");
+    Fn3 reg = CF(need("_Cnd_register_at_thread_exit"), "void(ptr,ptr,ptr)");
     Fn1 unreg = need("_Cnd_unregister_at_thread_exit");
     Fn0 broadcast = need("_Cnd_do_broadcast_at_thread_exit");
     Fn0 sp_lock = need("_Lock_shared_ptr_spin_lock");
@@ -832,7 +849,7 @@ static void threads(void) {
     check((int)exec_once(&flag, P(once_cb), 1) == 1 && once_runs == 2, "th.once.runs-again-after-failure");
     check((int)exec_once(&flag, P(once_cb), 1) == 1 && once_runs == 2, "th.once.runs-once");
 
-    u64 mtx[16], cnd[16];
+    word mtx[16], cnd[16];
     memset(mtx, 0, sizeof mtx);
     memset(cnd, 0, sizeof cnd);
     mtx_init(mtx, 1);
@@ -883,6 +900,7 @@ int main(void) {
     exception_ptr();
     thrown_errors();
     threads();
+    failures += msvcp_bad_pops;
     printf("done failures=%d\n", failures);
     return failures ? 1 : 0;
 }

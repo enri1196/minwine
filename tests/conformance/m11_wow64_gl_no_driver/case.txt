@@ -1,0 +1,11 @@
+# m10_gl_no_driver in a 32-bit process (D1173,
+# tests/guest-progs/m11_wow64_gl_no_driver.c): a program that asks for Zink
+# on a host without a Vulkan driver gets failure values. Needs `cargo xtask
+# mesa-stage` and a Wayland display.
+# No goldens: it must exit 0 (D49).
+exe = m11_wow64_gl_no_driver.exe
+since = M11
+oracle = no
+timeout-seconds = 120
+host-env = VK_DRIVER_FILES=/nonexistent/none.json
+profiles = nested-wayland physical-desktop

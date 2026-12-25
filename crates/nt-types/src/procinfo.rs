@@ -58,15 +58,17 @@ pub const DEFAULT_WORKING_SET_MAX: u64 = 345 << 12;
 /// The smallest limits (Learn): 20 and 13 pages; a smaller value is raised.
 pub const LEAST_WORKING_SET_MIN: u64 = 20 << 12;
 pub const LEAST_WORKING_SET_MAX: u64 = 13 << 12;
-/// Pages of the minimum working set that cannot be locked. Learn says "a
-/// small overhead" without a number; 8 is a choice.
-pub const LOCK_OVERHEAD_PAGES: u64 = 8;
+/// Pages of the minimum working set that cannot be locked, "a small
+/// overhead" (Learn): 6 (native run 51620172278, `lock-most-*`, D1156).
+pub const LOCK_OVERHEAD_PAGES: u64 = 6;
 
 /// `QUOTA_LIMITS_HARDWS_MIN_ENABLE` and its three companions (`winnt.h`).
 pub const HARDWS_MIN_ENABLE: u32 = 1;
 pub const HARDWS_MIN_DISABLE: u32 = 2;
 pub const HARDWS_MAX_ENABLE: u32 = 4;
 pub const HARDWS_MAX_DISABLE: u32 = 8;
+/// `QUOTA_LIMITS_USE_DEFAULT_LIMITS` (`winnt.h`).
+pub const USE_DEFAULT_LIMITS: u32 = 0x10;
 
 /// `PROCESS_POWER_THROTTLING_STATE.Version` and its valid mask bits:
 /// execution speed and ignored timer resolution.
@@ -179,5 +181,19 @@ crate::abi_struct! {
     pub struct MemoryRange {
         pub address: crate::Ptr = 0 | 0,
         pub size: crate::Ptr = 8 | 4,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 16, x86 = 12, no_padding, plain)]
+    /// `PROCESS_INSTRUMENTATION_CALLBACK_INFORMATION` (phnt's name): the long
+    /// form of `ProcessInstrumentationCallback` (D990, D1192).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct InstrumentationCallback {
+        /// 0 for 64-bit code; 32-bit code gives 1 (inferred, D1192).
+        pub version: u32 = 0 | 0,
+        pub reserved: u32 = 4 | 4,
+        pub callback: crate::Ptr = 8 | 8,
     }
 }

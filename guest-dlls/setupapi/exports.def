@@ -28,3 +28,7 @@ SetupDiGetDevicePropertyW
 SetupDiGetDeviceRegistryPropertyA
 SetupDiGetDeviceRegistryPropertyW
 SetupDiOpenDevRegKey
+; D1230: what Batman: Arkham City's paul.dll imports besides.
+CM_Get_Device_IDA
+CM_Get_Parent
+SetupDiGetDeviceInterfaceDetailA

@@ -19,9 +19,15 @@
 //!   [`xmath`]: the `ymath.h` helpers (D911);
 //! - [`ptr`]: the vftables and ThrowInfo graphs in `global_asm!`.
 //!
+//! The functions have the x64 signatures: 64-bit addresses, `this` first, a
+//! class passed by value as the address of the callee's copy. The 32-bit DLL
+//! has the same functions behind entries written at build time (D1175).
+//!
 //! Number conversion is `crt::iostream`, the error texts `crt::syserr`.
 
 #![no_std]
+// `no_mangle` exempts the C names from the lint; on x86 the entries have it.
+#![cfg_attr(target_arch = "x86", allow(non_snake_case))]
 
 pub mod except;
 pub mod exptr;
@@ -51,9 +57,18 @@ pub mod xmath;
 #[cfg(windows)]
 core::arch::global_asm!(include_str!(concat!(env!("OUT_DIR"), "/forwarders.s")));
 
+/// The x86 entries (D1175): each function above under its x86 name, calling
+/// convention and argument sizes, written by guest-build from
+/// `exports.x86.tsv` and `signatures.x86.def`.
+#[cfg(all(windows, target_arch = "x86"))]
+#[allow(non_snake_case, unused_imports, unused_mut, unused_variables, clippy::all)]
+mod x86 {
+    include!(concat!(env!("OUT_DIR"), "/cxx_x86.rs"));
+}
+
 /// `DllMain`: at process attach, the locks, the classic locale, the
 /// category objects and the standard streams, in that order.
-extern "system" fn dll_main(_instance: u64, reason: u32, _reserved: u64) -> u32 {
+extern "system" fn dll_main(_instance: nt_types::Ptr, reason: u32, _reserved: nt_types::Ptr) -> u32 {
     const DLL_PROCESS_ATTACH: u32 = 1;
     if reason == DLL_PROCESS_ATTACH {
         lock::attach();

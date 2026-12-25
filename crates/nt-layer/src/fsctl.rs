@@ -81,7 +81,7 @@ fn own_name(b: &NtLayer, f: &FileObject, dir: &FileObject) -> Result<bool, NtSta
         return Err(NtStatus::NOT_A_DIRECTORY);
     }
     let m = f.file.metadata().map_err(|e| io_status(&e))?;
-    b.vfs.stands_in(&dir.file, &path, (m.dev(), m.ino()))
+    b.vfs.names_the_file(&dir.file, &path, (m.dev(), m.ino()))
 }
 
 /// Everything a control code can refuse before it runs (D302): the file

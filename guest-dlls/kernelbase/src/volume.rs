@@ -429,6 +429,51 @@ pub extern "system" fn GetVolumeNameForVolumeMountPointW(mount: Ptr, out: Ptr, s
     TRUE
 }
 
+/// The answer of `QueryDosDevice` for a name (`None`: NULL), written with
+/// `put(index, byte)`: the characters stored, both closing NULs included, 0
+/// with the last error set.
+fn dos_device(drive: Option<Option<u8>>, out: u64, size: u32, put: impl Fn(usize, u8)) -> u32 {
+    let list: &[u8] = match drive {
+        // Every name in the global directory that minwine has.
+        None => b"C:\0Z:\0",
+        Some(None) => return fail(err::FILE_NOT_FOUND),
+        Some(Some(d)) => rtl::volume::device(d),
+    };
+    // The NUL of the string (a list has its own), then the list's.
+    let n = list.len() + if drive.is_none() { 1 } else { 2 };
+    if out == 0 || (size as usize) < n {
+        return fail(err::INSUFFICIENT_BUFFER);
+    }
+    for i in 0..n {
+        put(i, list.get(i).copied().unwrap_or(0));
+    }
+    n as u32
+}
+
+/// `DWORD QueryDosDeviceW(LPCWSTR lpDeviceName, LPWSTR lpTargetPath, DWORD
+/// ucchMax)`: the device of `C:` or `Z:`, or with no name the drives' names.
+/// Learn: a short buffer is `ERROR_INSUFFICIENT_BUFFER`; an unknown name's
+/// `ERROR_FILE_NOT_FOUND` and the second closing NUL in the count are
+/// inferred. minwine lists no other DOS devices (`NUL`, `COM1`, `PIPE`).
+#[unsafe(no_mangle)]
+pub extern "system" fn QueryDosDeviceW(name: Ptr, out: Ptr, size: u32) -> u32 {
+    let (name, out) = (nt_types::wide(name), nt_types::wide(out));
+    let drive = (name != 0).then(|| rtl::volume::drive_of_device_name(units(name)));
+    dos_device(drive, out, size, |i, c| GuestPtr::<u16>::new(out).add(i).write(u16::from(c)))
+}
+
+/// `DWORD QueryDosDeviceA(LPCSTR lpDeviceName, LPSTR lpTargetPath, DWORD
+/// ucchMax)`: as [`QueryDosDeviceW`]; every name and target is ASCII.
+#[unsafe(no_mangle)]
+pub extern "system" fn QueryDosDeviceA(name: Ptr, out: Ptr, size: u32) -> u32 {
+    let (name, out) = (nt_types::wide(name), nt_types::wide(out));
+    let drive = (name != 0).then(|| {
+        let bytes = ptr::bytes(name, ptr::strlen(name));
+        rtl::volume::drive_of_device_name(bytes.iter().map(|&b| u16::from(b)))
+    });
+    dos_device(drive, out, size, |i, c| GuestPtr::<u8>::new(out).add(i).write(c))
+}
+
 /// `BOOL GetVolumePathNamesForVolumeNameW(LPCWSTR lpszVolumeName, LPWCH lpszVolumePathNames,
 /// DWORD cchBufferLength, PDWORD lpcchReturnLength)` (D882): the C: or Z:
 /// volume's one drive path, `X:\`, as a double-NUL-terminated list of 5

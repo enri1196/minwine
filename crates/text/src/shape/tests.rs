@@ -114,9 +114,9 @@ fn zero_width_joiners_are_hidden_unless_shown() {
 fn metrics_are_whole_pixels_and_ink_extents() {
     let (mut e, f) = engine_and_font();
     let m = e.metrics(&f, &[2, 1, 10, 6]).unwrap();
-    assert_eq!(m[0], Metric { advance: 8, ink: Some((1.0, 7.0)) });
-    assert_eq!(m[1], Metric { advance: 4, ink: None });
-    assert_eq!(m[2], Metric { advance: 0, ink: Some((-3.0, -1.0)) });
+    assert_eq!(m[0], Metric { advance: 8, exact: 8.0, ink: Some((1.0, 7.0)) });
+    assert_eq!(m[1], Metric { advance: 4, exact: 4.0, ink: None });
+    assert_eq!(m[2], Metric { advance: 0, exact: 0.0, ink: Some((-3.0, -1.0)) });
     assert_eq!(m[3].advance, 9);
 }
 

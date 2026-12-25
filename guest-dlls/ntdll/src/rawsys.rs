@@ -212,9 +212,11 @@ minwine_raw_syscall_frame:
     // steps as one instruction, so the step is reported at the address
     // after it, with RAX the status (native run 50469788426). `popfq` sets
     // TF and the next instruction, `iretq` through the machine frame
-    // (resume RIP, CS, the flags, the caller's RSP, SS), traps once it is
+    // (resume RIP, CS, the flags, the caller's RSP, SS), which would fault
+    // with NT (D1219), traps once it is
     // done: at the resume address, before that instruction runs.
     mov [rbp + 24], r11
+    btr r11, 14
     mov rsp, rbp
     pop rbp
     push r11
@@ -404,7 +406,8 @@ fn classify(base: u64, dir: u64, order: &mut [u32], gate: &mut [u32]) {
         nt[..2].copy_from_slice(b"Nt");
         nt[2..2 + rest.len()].copy_from_slice(rest);
         let nt = &nt[..2 + rest.len()];
-        let to = if let Some(&(_, addr)) = own.iter().find(|(n, _)| *n == nt) {
+        let here = own.iter().find(|(n, _)| *n == nt).map(|&(_, addr)| addr);
+        let to = if let Some(addr) = here.or_else(|| crate::ntbase::private(nt)) {
             Some((addr.wrapping_sub(base) as u32, 0))
         } else {
             SYSCALLS.iter().find(|r| r.name.as_bytes() == nt).map(|r| (export, r.nr as u32 + 1))

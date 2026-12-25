@@ -1,0 +1,6 @@
+# D1178: m11_msvcp_imports in a 32-bit process
+# (tests/guest-progs/m11_wow64_msvcp_imports.cpp).
+# Checked by the program itself; no goldens: it must exit 0.
+exe = m11_wow64_msvcp_imports.exe
+since = M11
+oracle = no

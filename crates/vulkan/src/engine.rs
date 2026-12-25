@@ -44,6 +44,11 @@ pub trait Host {
     type Fn: Copy;
     /// False when the host has no Vulkan loader.
     fn available(&self) -> bool;
+    /// Whether the calls come from a 32-bit program, through [`crate::x86`]:
+    /// it is not offered what has no conversion (D1168).
+    fn program32(&self) -> bool {
+        false
+    }
     /// `vkGetInstanceProcAddr(instance, name)`; instance 0 for the global
     /// commands.
     fn instance_proc(&self, instance: u64, name: &str) -> Option<Self::Fn>;
@@ -1540,6 +1545,7 @@ impl<F: Copy> Engine<F> {
         }
         let command = &COMMANDS[usize::from(index)];
         let offered = match extensions::route(command) {
+            _ if host.program32() && !extensions::converted_command(command) => false,
             Route::Hidden => false,
             Route::Win32Surface => self.read().win32_instances.contains(&instance),
             Route::DebugUtils => self.read().debug_instances.contains(&instance),
@@ -1565,6 +1571,7 @@ impl<F: Copy> Engine<F> {
         let command = &COMMANDS[usize::from(index)];
         let offered = command.dispatch.is_device_level()
             && match extensions::route(command) {
+                _ if host.program32() && !extensions::converted_command(command) => false,
                 Route::Host => host.device_proc(instance, device, &name).is_some(),
                 // The host's counterpart, there when its extension is enabled.
                 Route::Win32Handles => {
@@ -1614,7 +1621,9 @@ impl<F: Copy> Engine<F> {
         let host_list =
             host_extensions(scratch, |count, props| host.call(f, &[physical, 0, count, props], &[]) as u32 as i32)?;
         let names: Vec<&str> = host_list.iter().map(|(n, _)| n.as_str()).collect();
-        let offered = offer(&extensions::device_extensions(&names), &host_list);
+        let mut list = extensions::device_extensions(&names);
+        list.retain(|n| !host.program32() || extensions::converted(n));
+        let offered = offer(&list, &host_list);
         self.write().device_extensions.insert(physical, offered.clone());
         Ok(offered)
     }

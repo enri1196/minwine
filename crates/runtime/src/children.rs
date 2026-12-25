@@ -30,8 +30,9 @@ const META_MAGIC: [u8; 8] = *b"MWBOOTMD";
 /// handles; 3 since D651's console section; 4 since D655's headless and
 /// new consoles in it; 5 since D662's console flags in the process
 /// section; 6 since D674's runtime data section; 7 since D837's host
-/// section; 8 since D1138's show command in the process section).
-pub const VERSION: u32 = 8;
+/// section; 8 since D1138's show command in the process section; 9 since
+/// D1301's packed objects and the devices' opens).
+pub const VERSION: u32 = 9;
 const HELLO_SIZE: usize = Hello::SIZE;
 const HEADER_SIZE: usize = MetaHeader::SIZE;
 /// Longest metadata accepted.
@@ -417,7 +418,7 @@ fn encode_record(w: &mut Writer, r: &HandleRecord) {
             p.u32(e.generation);
             p.u32(event.is_some() as u32);
         }
-        Inherited::NullDevice => {}
+        Inherited::NullDevice { file } => p.u64(*file),
         // D749 item 11: descriptor, family, type, protocol, then flags
         // (1 non-blocking, 2 listening).
         Inherited::Socket { fd, family, kind, protocol, nonblocking, listening } => {
@@ -427,7 +428,23 @@ fn encode_record(w: &mut Writer, r: &HandleRecord) {
             p.u32(*protocol);
             p.u32(u32::from(*nonblocking) | (u32::from(*listening) << 1));
         }
-        Inherited::CngDevice { mode } => p.u32(*mode),
+        Inherited::CngDevice { file, mode } => {
+            p.u64(*file);
+            p.u32(*mode);
+        }
+        // D1301: the object's number, its family object (all ones: none), its
+        // descriptors and the bytes nt-layer made of it.
+        Inherited::Packed { object, id, fds, data, .. } => {
+            p.u32(*object);
+            let id = id.unwrap_or(ObjId { slot: u32::MAX, generation: u32::MAX });
+            p.u32(id.slot);
+            p.u32(id.generation);
+            p.u32(fds.len() as u32);
+            for &fd in fds {
+                p.u32(fd);
+            }
+            p.bytes(Some(data));
+        }
         Inherited::StdStream(s) => p.u8(*s as u8),
         // 0 the input buffer, 1 + slot a screen buffer (D653 item 4).
         Inherited::Console { output, screen } => p.u8(if *output { 1 + *screen } else { 0 }),
@@ -736,13 +753,25 @@ fn decode_record(r: &mut Reader<'_>) -> R<HandleRecord> {
                 event,
             }
         }
-        kind::NULL_DEVICE => Inherited::NullDevice,
+        kind::NULL_DEVICE => Inherited::NullDevice { file: p.u64()? },
+        kind::TOKEN..=kind::MAILSLOT => {
+            let object = p.u32()?;
+            let id = ObjId { slot: p.u32()?, generation: p.u32()? };
+            let id = (id != ObjId { slot: u32::MAX, generation: u32::MAX }).then_some(id);
+            let n = p.u32()?;
+            if n > 2 {
+                return Err(bad("too many descriptors of one object"));
+            }
+            let fds = (0..n).map(|_| p.u32()).collect::<R<_>>()?;
+            let data = p.bytes()?.ok_or(bad("an object without its bytes"))?;
+            Inherited::Packed { object, kind: k, id, fds, data }
+        }
         kind::CNG_DEVICE => {
-            let mode = p.u32()?;
+            let (file, mode) = (p.u64()?, p.u32()?);
             if mode & !0x30 != 0 {
                 return Err(bad("unknown CNG device options"));
             }
-            Inherited::CngDevice { mode }
+            Inherited::CngDevice { file, mode }
         }
         kind::CONSOLE => match p.u8()? {
             0 => Inherited::Console { output: false, screen: 0 },
@@ -1203,12 +1232,9 @@ pub fn nt_layer(
     let path = |p: &Option<Vec<u8>>| p.as_ref().map(|v| std::path::PathBuf::from(std::ffi::OsStr::from_bytes(v)));
     let drive_c = path(&b.prefix.drive_c).ok_or(bad)?;
     let (system32, work) = (path(&b.prefix.system32), path(&b.prefix.work));
-    let vfs = nt_layer::Vfs::new(&nt_layer::Roots {
-        drive_c: &drive_c,
-        system32: system32.as_deref(),
-        work: work.as_deref(),
-    })
-    .map_err(|_| nt_types::NtStatus::OBJECT_PATH_NOT_FOUND)?;
+    let vfs =
+        crate::open_vfs(&nt_layer::Roots { drive_c: &drive_c, system32: system32.as_deref(), work: work.as_deref() })
+            .map_err(|_| nt_types::NtStatus::OBJECT_PATH_NOT_FOUND)?;
     let arena = fds.get_mut(b.family_fd as usize).and_then(Option::take).ok_or(bad)?;
     let family = std::sync::Arc::new(nt_layer::family::Family::attach(arena, b.member)?);
     let mut take = |i: u32| fds.get_mut(i as usize).and_then(Option::take).ok_or(bad);

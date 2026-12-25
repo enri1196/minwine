@@ -7,7 +7,9 @@
 //
 // Without an argument it prints what Learn documents and Wine gives alike
 // (case m11_k32_text, a golden). With `selfcheck` it checks itself what Learn,
-// or the RFC it names, has and Wine does not (case m11_k32_text_selfcheck).
+// or the RFC it names, or Windows Server 2025 (run 51620172278, D1159, and the
+// 32-bit run 51756426351, D1262) has and Wine does not (case
+// m11_k32_text_selfcheck).
 #include <stdio.h>
 #include <string.h>
 #include <wchar.h>
@@ -185,7 +187,109 @@ static int finds(DWORD flags, const WCHAR *text, const WCHAR *value, int at, int
            (at >= 0 || GetLastError() == error);
 }
 
+/// The length NormalizeString asks for `n` characters.
+static int room(NORM_FORM form, const WCHAR *s, int n) {
+    return NormalizeString(form, s, n, NULL, 0);
+}
+
+/// NormalizeString finds `s` wrong at `at` in every form.
+static int wrong(const WCHAR *s, int n, int at) {
+    static const int forms[] = {NormalizationC, NormalizationD, NormalizationKC, NormalizationKD};
+    WCHAR w[64];
+    for (int i = 0; i < 4; i++) {
+        SetLastError(12345);
+        if (NormalizeString(forms[i], s, n, w, 64) != -at || GetLastError() != ERROR_NO_UNICODE_TRANSLATION ||
+            IsNormalizedString(forms[i], s, n))
+            return 0;
+    }
+    return 1;
+}
+
+/// The name `s` becomes `want`, whose size is told too; NULL with `error`.
+static int becomes(convert *f, DWORD flags, const WCHAR *s, const WCHAR *want, DWORD error) {
+    WCHAR w[300];
+    SetLastError(12345);
+    int n = f(flags, s, -1, w, 300);
+    DWORD e = GetLastError();
+    if (!want)
+        return n == 0 && e == error;
+    return n == (int)wcslen(want) + 1 && wcscmp(w, want) == 0 && f(flags, s, -1, NULL, 0) == n;
+}
+
+static int folds(DWORD flags, const WCHAR *s, const WCHAR *want) {
+    WCHAR w[64];
+    return FoldStringW(flags, s, -1, w, 64) == (int)wcslen(want) + 1 && wcscmp(w, want) == 0;
+}
+
+static void as_the_run(void) {
+    check("room for a normalized string", room(NormalizationC, L"\u00e9", 1) == 3 &&
+                                              room(NormalizationD, L"e\u0301", 2) == 6 &&
+                                              room(NormalizationKC, L"\ufb01", 1) == 18 &&
+                                              room(NormalizationKD, L"\ufb01\ufb01", 2) == 36 &&
+                                              room(NormalizationKC, L"abcd", 4) == 64 && !room(NormalizationC, L"", 0));
+    static WCHAR letters[1000], accents[22];
+    wmemset(letters, L'a', 1000);
+    wmemset(accents, L'\u00e9', 22);
+    static const int counts[] = {57, 64, 65, 100, 1000}, rooms[] = {64, 72, 73, 112, 1125}, tries[] = {3, 5, 21, 22};
+    static const int again[4][4] = {{5, 12, 66, 69}, {8, 15, 69, 72}, {22, 62, 74, 74}, {42, 74, 74, 74}};
+    static const int forms[] = {NormalizationC, NormalizationD, NormalizationKC, NormalizationKD};
+    int longer = 1, retries = 1;
+    WCHAR small[2];
+    for (int f = 0; f < 4; f++) {
+        for (int i = 0; i < 5; i++)
+            longer &= room(forms[f], letters, counts[i]) == rooms[i];
+        for (int i = 0; i < 4; i++)
+            retries &= NormalizeString(forms[f], accents, tries[i], small, 2) == -again[f][i];
+    }
+    check("room for a longer string", longer);
+    check("the next room to try", retries);
+    check("text that is not Unicode", wrong(L"ab\xfffe", 3, 2) && wrong(L"ab\xffff", 3, 2));
+    check("noncharacters", wrong(L"ab\xfdd0", 3, 2) && wrong(L"ab\xd83f\xdffe", 4, 3));
+    check("surrogates alone", wrong(L"ab\xdc00" L"c", 4, 2) && wrong(L"ab\xd800", 3, 2));
+
+    const WCHAR *address = L"b\u00fccher@b\u00fccher.example";
+    check("an address without its flag", becomes(IdnToAscii, 0, address, L"xn--bcher@bcher-thbg.example", 0));
+    check("an address", becomes(IdnToAscii, IDN_EMAIL_ADDRESS, address, L"xl--bcher-kva@xn--bcher-kva.example", 0));
+    check("a local part with a space", becomes(IdnToAscii, IDN_EMAIL_ADDRESS, L"a b@c", L"a b@c", 0));
+    check("a local part alone",
+          becomes(IdnToAscii, IDN_EMAIL_ADDRESS, L"b\u00fccher.example", L"xl--bcher.example-wob", 0));
+    check("Nameprep of an address", becomes(IdnToNameprepUnicode, IDN_EMAIL_ADDRESS, address, address, 0));
+    check("raw Punycode is IdnToUnicode's",
+          becomes(IdnToAscii, IDN_RAW_PUNYCODE, L"a", NULL, ERROR_INVALID_FLAGS) &&
+              becomes(IdnToNameprepUnicode, IDN_RAW_PUNYCODE, L"a", NULL, ERROR_INVALID_FLAGS) &&
+              becomes(IdnToUnicode, IDN_RAW_PUNYCODE, L"xn--bcher-kva.example", L"b\u00fccher.example", 0));
+    check("IdnToUnicode takes ASCII", becomes(IdnToUnicode, 0, L"b\u00fccher.example", NULL, ERROR_INVALID_NAME));
+    static WCHAR name[260];
+    for (int i = 0; i < 259; i++)
+        name[i] = i % 50 == 49 ? L'.' : L'a';
+    WCHAR w[300];
+    check("a name of 254", IdnToAscii(0, name, 254, w, 300) == 254 && IdnToAscii(0, name, 255, w, 300) == 0);
+    // RFC 3454's table A.1 has U+0221 unassigned, which later versions are
+    // not; Windows takes it.
+    check("assigned since Unicode 3.2", becomes(IdnToAscii, 0, L"\u0221.example", L"xn--6la.example", 0) &&
+                                              becomes(IdnToNameprepUnicode, 0, L"\ua7f8.example", L"\u0127.example", 0));
+
+    check("folding, digits", folds(MAP_FOLDDIGITS, L"\u2460\u2473\u2488\u2776\u3007\u3021", L"1\u2473" L"1101"));
+    check("folding, ligatures", folds(MAP_EXPAND_LIGATURES, L"\u0132\u01c4\u01e3\u0238\ufb03\ufb05\ufdf2",
+                                      L"IJD\u017d\u0101\u0113Dbffi\u017ft\ufdf2"));
+    check("nothing to find", finds(0, L"abc", L"", 0, 0, 0) && finds(FIND_FROMEND, L"abc", L"", 3, 0, 0) &&
+                                 finds(FIND_FROMSTART, L"abc", L"\u00ad", 0, 0, 0) &&
+                                 finds(FIND_ENDSWITH, L"abc", L"\u00ad", 3, 0, 0));
+    check("ignored characters around", finds(0, L"\u00adma", L"m", 1, 1, 0) && finds(0, L"am\u00ad", L"m", 1, 1, 0) &&
+                                           finds(NORM_IGNORESYMBOLS, L"--a--", L"a", 2, 1, 0) &&
+                                           finds(NORM_IGNORENONSPACE, L"xe\u0301\u0301y", L"e", 1, 1, 0));
+    static const LCID locales[][2] = {{0x9, 0x409}, {0x10, 0x410}, {0x4, 0x804},   {0x7c04, 0xc04}, {0x14, 0x414},
+                                      {0x7f, 0x7f}, {0xffff, 0xffff}, {0x1400, 0x1400}, {0x3c, 0x83c}, {0x5f, 0x85f},
+                                      {0x7814, 0x814}, {0x7c1a, 0x241a}};
+    int same = 1;
+    for (int i = 0; i < 12; i++)
+        same &= ConvertDefaultLocale(locales[i][0]) == locales[i][1];
+    check("locales of languages", same && ConvertDefaultLocale(0xc00) == GetUserDefaultLCID() &&
+                                      ConvertDefaultLocale(0x1000) == GetUserDefaultLCID());
+}
+
 static int selfcheck(void) {
+    as_the_run();
     check("ignoring case, the first", finds(NORM_IGNORECASE, L"one Two two", L"two", 4, 3, 0));
     // "The action completed successfully but yielded no results" (Learn).
     check("not found", finds(FIND_STARTSWITH, L"one two", L"two", -1, 99, 0) &&
@@ -209,16 +313,15 @@ static int selfcheck(void) {
     SetLastError(12345);
     check("folding, a small buffer",
           FoldStringW(MAP_FOLDDIGITS, L"abc", -1, w, 2) == 0 && GetLastError() == ERROR_INSUFFICIENT_BUFFER);
-    // Minus the index of what is wrong (Learn).
-    SetLastError(12345);
-    check("a lone surrogate", NormalizeString(NormalizationC, L"ab\xd800z", -1, w, 64) == -2 &&
-                                  GetLastError() == ERROR_NO_UNICODE_TRANSLATION);
+    // Minus the index of what is wrong (Learn): of a high surrogate alone,
+    // the character after it, where that shows (the run).
+    check("a lone surrogate", wrong(L"ab\xd800" L"c", 4, 3));
     SetLastError(12345);
     check("no such form",
           NormalizeString((NORM_FORM)3, L"ab", -1, w, 64) == 0 && GetLastError() == ERROR_INVALID_PARAMETER);
-    // RFC 3454, table A.1: U+0221 is unassigned in Unicode 3.2.
+    // RFC 3454, table A.1: U+0378 is unassigned, and still is.
     SetLastError(12345);
-    check("unassigned", IdnToAscii(0, L"a\u0221b", -1, w, 64) == 0 && GetLastError() == ERROR_INVALID_NAME);
+    check("unassigned", IdnToAscii(0, L"a\u0378b", -1, w, 64) == 0 && GetLastError() == ERROR_INVALID_NAME);
     SetLastError(12345);
     check("a bad flag of a name", IdnToAscii(0x100, L"ab", -1, w, 64) == 0 && GetLastError() == ERROR_INVALID_FLAGS);
     printf("m11 k32 text: %s\n", fails ? "fail" : "pass");

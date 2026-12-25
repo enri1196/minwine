@@ -15,12 +15,13 @@ use guest_mem::{GuestMemory, GuestMemoryExt};
 use nt_types::NtStatus;
 use nt_types::abi::{
     CacheRelationship, FileCompletionInformation, FileRenameInformation, GroupRelationship,
-    JobObjectBasicLimitInformation, JobObjectExtendedLimitInformation, MemoryBasicInformation, NumaNodeRelationship,
-    ObjectTypeInformation, Plain, ProcessBasicInformation, ProcessorRelationship, SectionBasicInformation,
-    SectionBasicInformation32, SectionImageInformation, SidAndAttributes, SidAndAttributes32, SystemBasicInformation,
-    SystemLogicalProcessorInformation, SystemProcessInformation, SystemThreadInformation, ThreadBasicInformation,
-    UnicodeString, UnicodeString32, Wow64Convert, Wow64Struct,
+    JobObjectBasicLimitInformation, JobObjectExtendedLimitInformation, MemoryBasicInformation, MemoryRegionInformation,
+    NumaNodeRelationship, ObjectTypeInformation, Plain, ProcessBasicInformation, ProcessorRelationship,
+    SectionBasicInformation, SectionBasicInformation32, SectionImageInformation, SidAndAttributes, SidAndAttributes32,
+    SystemBasicInformation, SystemLogicalProcessorInformation, SystemProcessInformation, SystemThreadInformation,
+    ThreadBasicInformation, UnicodeString, UnicodeString32, Win32MemoryRegionInformation, Wow64Convert, Wow64Struct,
 };
+use nt_types::token::TokenGroupsAndPrivileges;
 
 use super::{A, Ctx, Fixup, Thunk, handle64, redirect_system32};
 
@@ -57,6 +58,9 @@ pub enum TokenHead {
     Pointer,
     /// `TOKEN_GROUPS`: a count, then that many `SID_AND_ATTRIBUTES`.
     Groups,
+    /// `TOKEN_GROUPS_AND_PRIVILEGES`, then its two lists of
+    /// `SID_AND_ATTRIBUTES` (D1300).
+    GroupsAndPrivileges,
 }
 
 /// A value 32-bit code sees differently from 64-bit code, set in the x64
@@ -311,6 +315,29 @@ impl Out {
                 }
                 (h64, h86, x86)
             }
+            TokenHead::GroupsAndPrivileges => {
+                let mut info = TokenGroupsAndPrivileges::read_from(b).unwrap_or_default();
+                let (at64, at86) = (TokenGroupsAndPrivileges::SIZE, TokenGroupsAndPrivileges::X86_SIZE);
+                let room = b.len().saturating_sub(at64) / SidAndAttributes::SIZE;
+                let n = (info.sid_count as usize).saturating_add(info.restricted_sid_count as usize).min(room);
+                let (h64, h86) = (at64 + n * SidAndAttributes::SIZE, at86 + n * SidAndAttributes32::SIZE);
+                // The lists are the head's end: each entry halves.
+                let list = |p: u64| match p {
+                    0 => 0,
+                    p => {
+                        let entry = (p - self.scratch - at64 as u64) / SidAndAttributes::SIZE as u64;
+                        self.guest + (at86 as u64) + entry * SidAndAttributes32::SIZE as u64
+                    }
+                };
+                (info.sids, info.restricted_sids) = (list(info.sids), list(info.restricted_sids));
+                info.privileges = u64::from(self.rebase(info.privileges, h64, h86));
+                let mut x86 = vec![0u8; at86];
+                TokenGroupsAndPrivileges::convert(false, &guest_mem::to_bytes(&info), &mut x86, &mut |p| p);
+                for i in 0..n {
+                    x86.extend(guest_mem::to_bytes(&sa(self, at64 + i * SidAndAttributes::SIZE, h64, h86)));
+                }
+                (h64, h86, x86)
+            }
         };
         x86.resize(head86, 0);
         x86.extend_from_slice(b.get(head64..).unwrap_or_default());
@@ -394,7 +421,13 @@ pub(super) fn narrow_processes(mem: &dyn GuestMemory, guest: u64, len: u32, ret:
 
 /// Route an output of `shape` through the thunk area: arguments `buf`,
 /// `len` and `ret` are the call's buffer, length and return length.
-fn out(t: &mut Thunk<'_>, shape: Shape, fix: Fix, [buf, len, ret]: [usize; 3], ret_wide: bool) -> Result<(), NtStatus> {
+pub(super) fn out(
+    t: &mut Thunk<'_>,
+    shape: Shape,
+    fix: Fix,
+    [buf, len, ret]: [usize; 3],
+    ret_wide: bool,
+) -> Result<(), NtStatus> {
     let a = t.call.args;
     let len32 = a[len] as u32;
     let ret_scratch = t.put(&[0u8; 8])?;
@@ -464,8 +497,7 @@ pub(super) fn set_process(t: &mut Thunk<'_>) -> Result<(), NtStatus> {
             widen_struct::<p::QuotaLimits>(t, [2, 3])
         }
         p::PROCESS_QUOTA_LIMITS => widen_struct::<p::QuotaLimitsEx>(t, [2, 3]),
-        // A callback the runtime would enter as 64-bit code.
-        nt_types::memory::PROCESS_INSTRUMENTATION_CALLBACK => Err(NtStatus::NOT_IMPLEMENTED),
+        nt_types::memory::PROCESS_INSTRUMENTATION_CALLBACK => super::icb::set(t),
         _ => Ok(()),
     }
 }
@@ -556,7 +588,7 @@ pub(super) fn set_job(t: &mut Thunk<'_>) -> Result<(), NtStatus> {
 
 /// The dual-layout structure arguments `buf` and `len` give, widened; the
 /// x64 size from 32-bit code passes as 0, which the handler refuses.
-fn widen_struct<T: Wow64Struct + Plain>(t: &mut Thunk<'_>, [buf, len]: [usize; 2]) -> Result<(), NtStatus> {
+pub(super) fn widen_struct<T: Wow64Struct + Plain>(t: &mut Thunk<'_>, [buf, len]: [usize; 2]) -> Result<(), NtStatus> {
     let len32 = t.call.args[len] as u32 as usize;
     if len32 != T::X86_SIZE {
         if len32 == T::SIZE {
@@ -596,7 +628,17 @@ pub(super) fn memory(t: &mut Thunk<'_>) -> Result<(), NtStatus> {
             }
             return Ok(());
         }
-        _ => return Err(NtStatus::NOT_IMPLEMENTED),
+        // A buffer too short for all of it gets the documented part (D997).
+        nt_types::memory::MEMORY_REGION_INFORMATION
+            if t.call.args[4] as u32 as usize >= MemoryRegionInformation::X86_SIZE =>
+        {
+            (of::<MemoryRegionInformation>(), Fix::None)
+        }
+        nt_types::memory::MEMORY_REGION_INFORMATION => (of::<Win32MemoryRegionInformation>(), Fix::None),
+        // minwine's own bit is no class of a program's.
+        c if c & nt_types::memory::MEMORY_WORKING_SET_X86 != 0 => return Err(NtStatus::INVALID_INFO_CLASS),
+        // The others are the handler's to refuse.
+        _ => return Ok(()),
     };
     out(t, shape, fix, [3, 4, 5], true)
 }
@@ -662,7 +704,7 @@ pub(super) fn set_thread(t: &mut Thunk<'_>) -> Result<(), NtStatus> {
 }
 
 /// A class's one pointer-sized input value, widened.
-fn widen_ptr(t: &mut Thunk<'_>, [buf, len]: [usize; 2], signed: bool) -> Result<(), NtStatus> {
+pub(super) fn widen_ptr(t: &mut Thunk<'_>, [buf, len]: [usize; 2], signed: bool) -> Result<(), NtStatus> {
     let (p, n) = (t.call.args[buf], t.call.args[len] as u32);
     if n != 4 {
         return Ok(());
@@ -682,24 +724,33 @@ pub(super) fn section(t: &mut Thunk<'_>) -> Result<(), NtStatus> {
         0 => out(t, Shape::SectionBasic, Fix::None, [2, 3, 4], true),
         // SectionImageInformation.
         1 => out(t, of::<SectionImageInformation>(), Fix::None, [2, 3, 4], true),
-        _ => Err(NtStatus::NOT_IMPLEMENTED),
+        // SectionOriginalBaseInformation.
+        3 => out(t, Shape::Ptr, Fix::None, [2, 3, 4], true),
+        // The others are the handler's to refuse.
+        _ => Ok(()),
     }
 }
 
 /// `NtQueryInformationToken` (`TokenHandle, Class, Buffer, Length,
 /// ReturnLength`).
 pub(super) fn token(t: &mut Thunk<'_>) -> Result<(), NtStatus> {
+    use nt_types::token::class as tc;
     let shape = match t.call.args[1] as u32 {
         // TokenUser, TokenIntegrityLevel.
         1 | 25 => Shape::Token(TokenHead::SidAndAttributes),
         // TokenOwner, TokenPrimaryGroup, TokenDefaultDacl.
         4..=6 => Shape::Token(TokenHead::Pointer),
-        // TokenGroups, TokenRestrictedSids, TokenLogonSid.
-        2 | 11 | 28 => Shape::Token(TokenHead::Groups),
-        // TokenLinkedToken.
-        19 => Shape::Ptr,
-        // TokenGroupsAndPrivileges, TokenSecurityAttributes.
-        13 | 31 => return Err(NtStatus::NOT_IMPLEMENTED),
+        tc::APP_CONTAINER_SID => Shape::Token(TokenHead::Pointer),
+        tc::GROUPS
+        | tc::RESTRICTED_SIDS
+        | tc::LOGON_SID
+        | tc::CAPABILITIES
+        | tc::DEVICE_GROUPS
+        | tc::RESTRICTED_DEVICE_GROUPS => Shape::Token(TokenHead::Groups),
+        tc::GROUPS_AND_PRIVILEGES => Shape::Token(TokenHead::GroupsAndPrivileges),
+        tc::LINKED_TOKEN => Shape::Ptr,
+        // TokenAccessInformation, and the claims (attribute lists).
+        22 | 33..=36 | 39 => return Err(NtStatus::NOT_IMPLEMENTED),
         _ => return Ok(()),
     };
     out(t, shape, Fix::None, [2, 3, 4], false)
@@ -737,6 +788,14 @@ pub(super) fn set_file(t: &mut Thunk<'_>) -> Result<(), NtStatus> {
             x64.extend_from_slice(&name);
             t.call.args[3] = x64.len() as u64;
             t.call.args[2] = t.put(&x64)?;
+        }
+        c::FILE_MAILSLOT_SET_INFORMATION => {
+            if len32 < size_of::<u32>() {
+                return Ok(());
+            }
+            let Some(at) = t.read::<[u8; 4]>(p) else { return Ok(()) };
+            t.call.args[3] = size_of::<u64>() as u64;
+            t.call.args[2] = t.put(&u64::from(u32::from_le_bytes(at)).to_le_bytes())?;
         }
         c::FILE_COMPLETION_INFORMATION | 61 => {
             const X86: usize = FileCompletionInformation::X86_SIZE;

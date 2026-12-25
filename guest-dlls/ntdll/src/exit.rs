@@ -42,6 +42,11 @@ pub(crate) fn others_ended(status: u32) {
     ALONE.store(u64::from(status) | 1 << 32, Ordering::Relaxed);
 }
 
+/// Is an exit going on whose thread is the only one left?
+pub(crate) fn alone() -> bool {
+    ALONE.load(Ordering::Relaxed) != 0
+}
+
 /// The caller is about to wait for a lock another thread holds. During an
 /// exit no other thread is left to release it: the process ends. The call
 /// that ends it stays out of line: inside the wait loop of a critical

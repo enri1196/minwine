@@ -46,6 +46,9 @@ pub trait Scan {
     /// The floating-point conversions exist. ntdll's scanf has none (D1271):
     /// their letters mean nothing there.
     const FLOATS: bool = true;
+    /// The floating-point conversions take decimal numbers only, as the C
+    /// runtimes before Visual Studio 2015 do (D1322).
+    const OLD_FLOATS: bool = false;
     /// The format unit at index `i`; 0 ends the format.
     fn fmt(&self, i: usize) -> u32;
     /// The input unit at index `i`, or `None` at the end of the input.
@@ -311,17 +314,22 @@ impl<S: Scan> State<'_, S> {
         if self.s.input(self.i).is_none() {
             return Err(Stop::Input);
         }
-        let r = strto::float(|k| self.at(width, k));
-        if r.end == 0 {
+        let syntax = if S::OLD_FLOATS { strto::Syntax::Old { d_exponent: false } } else { strto::Syntax::C99 };
+        let at = |k| self.at(width, k);
+        let (bits, bytes, end) = if matches!(size, Size::Long | Size::LongLong | Size::LongDouble) {
+            let r = strto::float_in::<f64>(at, syntax);
+            (r.value.to_bits(), 8, r.end)
+        } else {
+            let r = strto::float_in::<f32>(at, syntax);
+            (u64::from(r.value.to_bits()), 4, r.end)
+        };
+        if end == 0 {
             return Err(Stop::Matching);
         }
-        self.i += r.end;
+        self.i += end;
         if !suppress {
             let addr = self.s.arg();
-            match size {
-                Size::Long | Size::LongLong | Size::LongDouble => self.s.store(addr, r.value.to_bits(), 8),
-                _ => self.s.store(addr, u64::from((r.value as f32).to_bits()), 4),
-            }
+            self.s.store(addr, bits, bytes);
         }
         self.done(suppress);
         Ok(())
@@ -558,6 +566,50 @@ mod tests {
             assert!(i >= self.committed, "commit went back");
             self.committed = i;
         }
+    }
+
+    /// [`T`] as a C runtime before Visual Studio 2015 (D1322).
+    struct OldT(T);
+
+    impl Scan for OldT {
+        const OLD_FLOATS: bool = true;
+        fn fmt(&self, i: usize) -> u32 {
+            self.0.fmt(i)
+        }
+        fn input(&self, i: usize) -> Option<u32> {
+            self.0.input(i)
+        }
+        fn arg(&mut self) -> u64 {
+            self.0.arg()
+        }
+        fn store(&mut self, addr: u64, value: u64, size: usize) {
+            self.0.store(addr, value, size);
+        }
+    }
+
+    #[test]
+    fn old_floats_are_decimal() {
+        let old = |input: &str, fmt: &str| {
+            let mut t = OldT(T {
+                fmt: units(fmt),
+                input: units(input),
+                mem: [0xee; 512].to_vec(),
+                next: 0,
+                args: Vec::new(),
+                committed: 0,
+            });
+            (scan(&mut t), t.0)
+        };
+        let (r, t) = old("6.5e1 9", "%lf %d");
+        assert_eq!((r, t.f64(0), t.int(1, 4)), (2, 65.0, 9));
+        // The "0" of a hexadecimal number is all there is to read.
+        let (r, t) = old("0x1p3", "%lfx%d");
+        assert_eq!((r, t.f64(0), t.int(1, 4)), (2, 0.0, 1));
+        assert_eq!(old("inf", "%lf").0, 0);
+        assert_eq!(old("nan", "%f").0, 0);
+        // `d` starts no exponent here, unlike `strtod`'s.
+        let (r, t) = old("7d2", "%lfd%d");
+        assert_eq!((r, t.f64(0), t.int(1, 4)), (2, 7.0, 2));
     }
 
     fn units(s: &str) -> Vec<u32> {

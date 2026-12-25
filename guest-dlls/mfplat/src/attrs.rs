@@ -20,6 +20,7 @@ use crate::ptr;
 use crate::ptr::GuestPtr;
 use crate::store::{Owned, Store};
 use guest_common::field;
+use nt_types::narrow;
 
 /// An attribute store or media type, a zeroed process-heap block whose
 /// address the program holds; reached only through `GuestPtr` projections.
@@ -110,7 +111,8 @@ const WAVE_FORMAT_BYTES: u64 = 40;
 /// `const WAVEFORMATEX *IMFAudioMediaType::GetAudioFormat()`: the type's
 /// audio attributes as a WAVEFORMATEX (PCM, IEEE float or extensible),
 /// kept in the type until the next call; NULL for a type that is not audio.
-extern "system" fn get_audio_format(this: u64) -> u64 {
+extern "system" fn get_audio_format(this: nt_types::Ptr) -> u64 {
+    let this = nt_types::wide(this);
     let get_guid_m = com::method(this, 10);
     let get_u32_m = com::method(this, 7);
     let guid_attr = |key: Guid| {
@@ -178,7 +180,7 @@ pub(crate) fn create_sized(vtbl: u64, size: u64) -> u64 {
         return 0;
     };
     let o = o.into_raw();
-    ptr::write_u64(o, vtbl);
+    ptr::write_ptr(o, vtbl);
     field!(at(o), Obj.refs).write(1);
     field!(at(o), Obj.store).write(store);
     com::cs_init(field!(at(o), Obj.cs).addr());
@@ -200,7 +202,7 @@ fn put_new(out: u64, media_type: bool) -> u32 {
         return hr::E_POINTER;
     }
     let o = create(media_type);
-    ptr::write_u64(out, o);
+    ptr::write_ptr(out, o);
     if o == 0 { hr::E_OUTOFMEMORY } else { hr::S_OK }
 }
 
@@ -213,12 +215,13 @@ fn with<R>(this: u64, f: impl FnOnce(&mut Store) -> R) -> R {
 }
 
 fn is_type(this: u64) -> bool {
-    ptr::read_u64(this) == TYPE_VTBL.load(Ordering::Acquire)
+    ptr::read_ptr(this) == TYPE_VTBL.load(Ordering::Acquire)
 }
 
 // ------------------------------------------------------------ IUnknown
 
-extern "system" fn query_interface(this: u64, iid: u64, out: u64) -> u32 {
+extern "system" fn query_interface(this: nt_types::Ptr, iid: nt_types::Ptr, out: nt_types::Ptr) -> u32 {
+    let (this, iid, out) = (nt_types::wide(this), nt_types::wide(iid), nt_types::wide(out));
     if is_type(this) {
         com::qi(this, iid, out, &[IID_IUNKNOWN, IID_IMFATTRIBUTES, IID_IMFMEDIATYPE, IID_IMFAUDIOMEDIATYPE], add_ref)
     } else {
@@ -226,11 +229,13 @@ extern "system" fn query_interface(this: u64, iid: u64, out: u64) -> u32 {
     }
 }
 
-pub(crate) extern "system" fn add_ref(this: u64) -> u32 {
+pub(crate) extern "system" fn add_ref(this: nt_types::Ptr) -> u32 {
+    let this = nt_types::wide(this);
     ptr::fetch_add_u32(field!(at(this), Obj.refs).addr(), 1).wrapping_add(1)
 }
 
-extern "system" fn release(this: u64) -> u32 {
+extern "system" fn release(this: nt_types::Ptr) -> u32 {
+    let this = nt_types::wide(this);
     let n = ptr::fetch_add_u32(field!(at(this), Obj.refs).addr(), u32::MAX).wrapping_sub(1);
     if n == 0 {
         destroy(this);
@@ -259,11 +264,13 @@ fn answer(r: Result<u32, u32>) -> u32 {
     r.unwrap_or_else(|e| e)
 }
 
-extern "system" fn get_item(this: u64, key: u64, pv: u64) -> u32 {
+extern "system" fn get_item(this: nt_types::Ptr, key: nt_types::Ptr, pv: nt_types::Ptr) -> u32 {
+    let (this, key, pv) = (nt_types::wide(this), nt_types::wide(key), nt_types::wide(pv));
     answer(get(this, key, |v| if pv == 0 { hr::S_OK } else { com::write_pv(pv, v) }))
 }
 
-extern "system" fn get_item_type(this: u64, key: u64, out: u64) -> u32 {
+extern "system" fn get_item_type(this: nt_types::Ptr, key: nt_types::Ptr, out: nt_types::Ptr) -> u32 {
+    let (this, key, out) = (nt_types::wide(this), nt_types::wide(key), nt_types::wide(out));
     if out == 0 {
         return hr::E_POINTER;
     }
@@ -273,7 +280,8 @@ extern "system" fn get_item_type(this: u64, key: u64, out: u64) -> u32 {
     }))
 }
 
-extern "system" fn compare_item(this: u64, key: u64, pv: u64, out: u64) -> u32 {
+extern "system" fn compare_item(this: nt_types::Ptr, key: nt_types::Ptr, pv: nt_types::Ptr, out: nt_types::Ptr) -> u32 {
+    let (this, key, pv, out) = (nt_types::wide(this), nt_types::wide(key), nt_types::wide(pv), nt_types::wide(out));
     if out == 0 {
         return hr::E_POINTER;
     }
@@ -345,7 +353,8 @@ fn common_equal(a: u64, b: u64) -> Result<bool, u32> {
     Ok(true)
 }
 
-extern "system" fn compare(this: u64, theirs: u64, kind: u32, out: u64) -> u32 {
+extern "system" fn compare(this: nt_types::Ptr, theirs: nt_types::Ptr, kind: u32, out: nt_types::Ptr) -> u32 {
+    let (this, theirs, out) = (nt_types::wide(this), nt_types::wide(theirs), nt_types::wide(out));
     if out == 0 || theirs == 0 {
         return hr::E_POINTER;
     }
@@ -384,27 +393,40 @@ fn typed<T>(this: u64, key: u64, out: u64, pick: impl FnOnce(&Owned) -> Option<T
     }
 }
 
-extern "system" fn get_u32(this: u64, key: u64, out: u64) -> u32 {
+extern "system" fn get_u32(this: nt_types::Ptr, key: nt_types::Ptr, out: nt_types::Ptr) -> u32 {
+    let (this, key, out) = (nt_types::wide(this), nt_types::wide(key), nt_types::wide(out));
     typed(this, key, out, |v| if let Owned::U32(x) = v { Some(*x) } else { None }, ptr::write_u32)
 }
 
-extern "system" fn get_u64(this: u64, key: u64, out: u64) -> u32 {
+extern "system" fn get_u64(this: nt_types::Ptr, key: nt_types::Ptr, out: nt_types::Ptr) -> u32 {
+    let (this, key, out) = (nt_types::wide(this), nt_types::wide(key), nt_types::wide(out));
     typed(this, key, out, |v| if let Owned::U64(x) = v { Some(*x) } else { None }, ptr::write_u64)
 }
 
-extern "system" fn get_double(this: u64, key: u64, out: u64) -> u32 {
+extern "system" fn get_double(this: nt_types::Ptr, key: nt_types::Ptr, out: nt_types::Ptr) -> u32 {
+    let (this, key, out) = (nt_types::wide(this), nt_types::wide(key), nt_types::wide(out));
     typed(this, key, out, |v| if let Owned::F64(x) = v { Some(x.to_bits()) } else { None }, ptr::write_u64)
 }
 
-extern "system" fn get_guid(this: u64, key: u64, out: u64) -> u32 {
+extern "system" fn get_guid(this: nt_types::Ptr, key: nt_types::Ptr, out: nt_types::Ptr) -> u32 {
+    let (this, key, out) = (nt_types::wide(this), nt_types::wide(key), nt_types::wide(out));
     typed(this, key, out, |v| if let Owned::Guid(x) = v { Some(*x) } else { None }, |o, g| com::write_guid(o, &g))
 }
 
-extern "system" fn get_string_length(this: u64, key: u64, out: u64) -> u32 {
+extern "system" fn get_string_length(this: nt_types::Ptr, key: nt_types::Ptr, out: nt_types::Ptr) -> u32 {
+    let (this, key, out) = (nt_types::wide(this), nt_types::wide(key), nt_types::wide(out));
     typed(this, key, out, |v| if let Owned::Str(s) = v { Some(s.len() as u32) } else { None }, ptr::write_u32)
 }
 
-extern "system" fn get_string(this: u64, key: u64, buf: u64, cch: u32, len_out: u64) -> u32 {
+extern "system" fn get_string(
+    this: nt_types::Ptr,
+    key: nt_types::Ptr,
+    buf: nt_types::Ptr,
+    cch: u32,
+    len_out: nt_types::Ptr,
+) -> u32 {
+    let (this, key, buf, len_out) =
+        (nt_types::wide(this), nt_types::wide(key), nt_types::wide(buf), nt_types::wide(len_out));
     if buf == 0 {
         return hr::E_POINTER;
     }
@@ -424,7 +446,14 @@ extern "system" fn get_string(this: u64, key: u64, buf: u64, cch: u32, len_out: 
     answer(r)
 }
 
-extern "system" fn get_allocated_string(this: u64, key: u64, out: u64, len_out: u64) -> u32 {
+extern "system" fn get_allocated_string(
+    this: nt_types::Ptr,
+    key: nt_types::Ptr,
+    out: nt_types::Ptr,
+    len_out: nt_types::Ptr,
+) -> u32 {
+    let (this, key, out, len_out) =
+        (nt_types::wide(this), nt_types::wide(key), nt_types::wide(out), nt_types::wide(len_out));
     if out == 0 || len_out == 0 {
         return hr::E_POINTER;
     }
@@ -434,17 +463,25 @@ extern "system" fn get_allocated_string(this: u64, key: u64, out: u64, len_out: 
         if p == 0 {
             return hr::E_OUTOFMEMORY;
         }
-        ptr::write_u64(out, p);
+        ptr::write_ptr(out, p);
         ptr::write_u32(len_out, s.len() as u32);
         hr::S_OK
     }))
 }
 
-extern "system" fn get_blob_size(this: u64, key: u64, out: u64) -> u32 {
+extern "system" fn get_blob_size(this: nt_types::Ptr, key: nt_types::Ptr, out: nt_types::Ptr) -> u32 {
+    let (this, key, out) = (nt_types::wide(this), nt_types::wide(key), nt_types::wide(out));
     typed(this, key, out, |v| if let Owned::Blob(b) = v { Some(b.len() as u32) } else { None }, ptr::write_u32)
 }
 
-extern "system" fn get_blob(this: u64, key: u64, buf: u64, size: u32, got: u64) -> u32 {
+extern "system" fn get_blob(
+    this: nt_types::Ptr,
+    key: nt_types::Ptr,
+    buf: nt_types::Ptr,
+    size: u32,
+    got: nt_types::Ptr,
+) -> u32 {
+    let (this, key, buf, got) = (nt_types::wide(this), nt_types::wide(key), nt_types::wide(buf), nt_types::wide(got));
     if buf == 0 {
         return hr::E_POINTER;
     }
@@ -461,7 +498,14 @@ extern "system" fn get_blob(this: u64, key: u64, buf: u64, size: u32, got: u64) 
     }))
 }
 
-extern "system" fn get_allocated_blob(this: u64, key: u64, out: u64, size_out: u64) -> u32 {
+extern "system" fn get_allocated_blob(
+    this: nt_types::Ptr,
+    key: nt_types::Ptr,
+    out: nt_types::Ptr,
+    size_out: nt_types::Ptr,
+) -> u32 {
+    let (this, key, out, size_out) =
+        (nt_types::wide(this), nt_types::wide(key), nt_types::wide(out), nt_types::wide(size_out));
     if out == 0 || size_out == 0 {
         return hr::E_POINTER;
     }
@@ -471,13 +515,14 @@ extern "system" fn get_allocated_blob(this: u64, key: u64, out: u64, size_out: u
         if p == 0 {
             return hr::E_OUTOFMEMORY;
         }
-        ptr::write_u64(out, p);
+        ptr::write_ptr(out, p);
         ptr::write_u32(size_out, b.len() as u32);
         hr::S_OK
     }))
 }
 
-extern "system" fn get_unknown(this: u64, key: u64, iid: u64, out: u64) -> u32 {
+extern "system" fn get_unknown(this: nt_types::Ptr, key: nt_types::Ptr, iid: nt_types::Ptr, out: nt_types::Ptr) -> u32 {
+    let (this, key, iid, out) = (nt_types::wide(this), nt_types::wide(key), nt_types::wide(iid), nt_types::wide(out));
     if out == 0 {
         return hr::E_POINTER;
     }
@@ -492,7 +537,7 @@ extern "system" fn get_unknown(this: u64, key: u64, iid: u64, out: u64) -> u32 {
     });
     match r {
         Ok(Some(0)) => {
-            ptr::write_u64(out, 0);
+            ptr::write_ptr(out, 0);
             hr::E_NOINTERFACE
         }
         Ok(Some(p)) => {
@@ -526,20 +571,23 @@ fn put(this: u64, key: u64, v: Owned) -> u32 {
     }
 }
 
-extern "system" fn set_item(this: u64, key: u64, pv: u64) -> u32 {
+extern "system" fn set_item(this: nt_types::Ptr, key: nt_types::Ptr, pv: nt_types::Ptr) -> u32 {
+    let (this, key, pv) = (nt_types::wide(this), nt_types::wide(key), nt_types::wide(pv));
     match com::read_pv(pv) {
         Ok(v) => put(this, key, v),
         Err(e) => e,
     }
 }
 
-extern "system" fn delete_item(this: u64, key: u64) -> u32 {
+extern "system" fn delete_item(this: nt_types::Ptr, key: nt_types::Ptr) -> u32 {
+    let (this, key) = (nt_types::wide(this), nt_types::wide(key));
     let k = com::read_guid(key);
     com::release(with(this, |s| s.delete(&k)));
     hr::S_OK
 }
 
-extern "system" fn delete_all_items(this: u64) -> u32 {
+extern "system" fn delete_all_items(this: nt_types::Ptr) -> u32 {
+    let this = nt_types::wide(this);
     let mut held = HeldList::new();
     with(this, |s| s.clear(|p| held.push(p)));
     held.release_all();
@@ -571,28 +619,33 @@ impl HeldList {
     }
 }
 
-extern "system" fn set_u32(this: u64, key: u64, v: u32) -> u32 {
+extern "system" fn set_u32(this: nt_types::Ptr, key: nt_types::Ptr, v: u32) -> u32 {
+    let (this, key) = (nt_types::wide(this), nt_types::wide(key));
     put(this, key, Owned::U32(v))
 }
 
-extern "system" fn set_u64(this: u64, key: u64, v: u64) -> u32 {
+extern "system" fn set_u64(this: nt_types::Ptr, key: nt_types::Ptr, v: u64) -> u32 {
+    let (this, key) = (nt_types::wide(this), nt_types::wide(key));
     put(this, key, Owned::U64(v))
 }
 
 /// The double arrives in XMM2 (the third argument): read through the
 /// integer register would be wrong, so take it as `f64`.
-extern "system" fn set_double(this: u64, key: u64, v: f64) -> u32 {
+extern "system" fn set_double(this: nt_types::Ptr, key: nt_types::Ptr, v: f64) -> u32 {
+    let (this, key) = (nt_types::wide(this), nt_types::wide(key));
     put(this, key, Owned::F64(v))
 }
 
-extern "system" fn set_guid(this: u64, key: u64, g: u64) -> u32 {
+extern "system" fn set_guid(this: nt_types::Ptr, key: nt_types::Ptr, g: nt_types::Ptr) -> u32 {
+    let (this, key, g) = (nt_types::wide(this), nt_types::wide(key), nt_types::wide(g));
     if g == 0 {
         return hr::E_POINTER;
     }
     put(this, key, Owned::Guid(com::read_guid(g)))
 }
 
-extern "system" fn set_string(this: u64, key: u64, s: u64) -> u32 {
+extern "system" fn set_string(this: nt_types::Ptr, key: nt_types::Ptr, s: nt_types::Ptr) -> u32 {
+    let (this, key, s) = (nt_types::wide(this), nt_types::wide(key), nt_types::wide(s));
     if s == 0 {
         return hr::E_POINTER;
     }
@@ -602,7 +655,8 @@ extern "system" fn set_string(this: u64, key: u64, s: u64) -> u32 {
     }
 }
 
-extern "system" fn set_blob(this: u64, key: u64, buf: u64, size: u32) -> u32 {
+extern "system" fn set_blob(this: nt_types::Ptr, key: nt_types::Ptr, buf: nt_types::Ptr, size: u32) -> u32 {
+    let (this, key, buf) = (nt_types::wide(this), nt_types::wide(key), nt_types::wide(buf));
     if buf == 0 && size != 0 {
         return hr::E_POINTER;
     }
@@ -612,21 +666,25 @@ extern "system" fn set_blob(this: u64, key: u64, buf: u64, size: u32) -> u32 {
     }
 }
 
-extern "system" fn set_unknown(this: u64, key: u64, p: u64) -> u32 {
+extern "system" fn set_unknown(this: nt_types::Ptr, key: nt_types::Ptr, p: nt_types::Ptr) -> u32 {
+    let (this, key, p) = (nt_types::wide(this), nt_types::wide(key), nt_types::wide(p));
     put(this, key, Owned::Unknown(p))
 }
 
-extern "system" fn lock_store(this: u64) -> u32 {
+extern "system" fn lock_store(this: nt_types::Ptr) -> u32 {
+    let this = nt_types::wide(this);
     com::cs_enter(field!(at(this), Obj.cs).addr());
     hr::S_OK
 }
 
-extern "system" fn unlock_store(this: u64) -> u32 {
+extern "system" fn unlock_store(this: nt_types::Ptr) -> u32 {
+    let this = nt_types::wide(this);
     com::cs_leave(field!(at(this), Obj.cs).addr());
     hr::S_OK
 }
 
-extern "system" fn get_count(this: u64, out: u64) -> u32 {
+extern "system" fn get_count(this: nt_types::Ptr, out: nt_types::Ptr) -> u32 {
+    let (this, out) = (nt_types::wide(this), nt_types::wide(out));
     if out == 0 {
         return hr::E_POINTER;
     }
@@ -635,7 +693,13 @@ extern "system" fn get_count(this: u64, out: u64) -> u32 {
     hr::S_OK
 }
 
-extern "system" fn get_item_by_index(this: u64, index: u32, key_out: u64, pv: u64) -> u32 {
+extern "system" fn get_item_by_index(
+    this: nt_types::Ptr,
+    index: u32,
+    key_out: nt_types::Ptr,
+    pv: nt_types::Ptr,
+) -> u32 {
+    let (this, key_out, pv) = (nt_types::wide(this), nt_types::wide(key_out), nt_types::wide(pv));
     with(this, |s| match s.items.get(index as usize) {
         Some((key, v)) => {
             if key_out != 0 {
@@ -647,7 +711,8 @@ extern "system" fn get_item_by_index(this: u64, index: u32, key_out: u64, pv: u6
     })
 }
 
-extern "system" fn copy_all_items(this: u64, dest: u64) -> u32 {
+extern "system" fn copy_all_items(this: nt_types::Ptr, dest: nt_types::Ptr) -> u32 {
+    let (this, dest) = (nt_types::wide(this), nt_types::wide(dest));
     if dest == 0 {
         return hr::E_POINTER;
     }
@@ -661,7 +726,12 @@ extern "system" fn copy_all_items(this: u64, dest: u64) -> u32 {
         for i in 0..n {
             let mut key = [0u8; 16];
             let mut pv = [0u64; 3];
-            let r = get_item_by_index(this, i as u32, ptr::addr_of(&mut key), ptr::addr_of(&mut pv));
+            let r = get_item_by_index(
+                narrow(this),
+                i as u32,
+                narrow(ptr::addr_of(&mut key)),
+                narrow(ptr::addr_of(&mut pv)),
+            );
             if r != hr::S_OK {
                 return r;
             }
@@ -679,15 +749,17 @@ extern "system" fn copy_all_items(this: u64, dest: u64) -> u32 {
 
 // ------------------------------------------------------------ IMFMediaType
 
-extern "system" fn get_major_type(this: u64, out: u64) -> u32 {
+extern "system" fn get_major_type(this: nt_types::Ptr, out: nt_types::Ptr) -> u32 {
+    let (this, out) = (nt_types::wide(this), nt_types::wide(out));
     let mut key = MF_MT_MAJOR_TYPE;
-    get_guid(this, ptr::addr_of(&mut key), out)
+    get_guid(narrow(this), narrow(ptr::addr_of(&mut key)), narrow(out))
 }
 
 /// Compressed unless MF_MT_ALL_SAMPLES_INDEPENDENT is set nonzero;
 /// MF_MT_COMPRESSED plays no part (D1006, native run 50537807182). A NULL
 /// `out` ends the process on Windows; here it is E_POINTER.
-extern "system" fn is_compressed(this: u64, out: u64) -> u32 {
+extern "system" fn is_compressed(this: nt_types::Ptr, out: nt_types::Ptr) -> u32 {
+    let (this, out) = (nt_types::wide(this), nt_types::wide(out));
     if out == 0 {
         return hr::E_POINTER;
     }
@@ -725,7 +797,8 @@ fn item_equal(a: u64, b: u64, key: Guid) -> bool {
 
 /// IsEqual: the `MF_MEDIATYPE_EQUAL_*` flags that hold, S_OK when all do.
 /// Format data compares every item but the user data (inferred).
-extern "system" fn is_equal(this: u64, other: u64, out: u64) -> u32 {
+extern "system" fn is_equal(this: nt_types::Ptr, other: nt_types::Ptr, out: nt_types::Ptr) -> u32 {
+    let (this, other, out) = (nt_types::wide(this), nt_types::wide(other), nt_types::wide(out));
     if out == 0 {
         return hr::E_POINTER;
     }
@@ -774,11 +847,44 @@ fn format_data_equal(a: u64, b: u64) -> bool {
     ka.len() == kb.len() && ka.iter().all(|k| item_equal(a, b, *k))
 }
 
-extern "system" fn get_representation(_this: u64, _guid: u64, _out: u64) -> u32 {
+/// `HRESULT GetRepresentation(GUID, LPVOID *)`: the GUID is by value, which
+/// x64 passes by its address and x86 in four stack slots.
+#[cfg(not(target_arch = "x86"))]
+extern "system" fn get_representation(_this: nt_types::Ptr, _guid: nt_types::Ptr, _out: nt_types::Ptr) -> u32 {
+    no_representation()
+}
+
+#[cfg(target_arch = "x86")]
+extern "system" fn get_representation(
+    _this: nt_types::Ptr,
+    _g0: u32,
+    _g1: u32,
+    _g2: u32,
+    _g3: u32,
+    _out: nt_types::Ptr,
+) -> u32 {
+    no_representation()
+}
+
+fn no_representation() -> u32 {
     com::once(2, &[b"mfplat: IMFMediaType::GetRepresentation has no representation yet (D1002)"]);
     hr::MF_E_UNSUPPORTED_REPRESENTATION
 }
 
-extern "system" fn free_representation(_this: u64, _guid: u64, _rep: u64) -> u32 {
+/// `HRESULT FreeRepresentation(GUID, LPVOID)`, as [`get_representation`].
+#[cfg(not(target_arch = "x86"))]
+extern "system" fn free_representation(_this: nt_types::Ptr, _guid: nt_types::Ptr, _rep: nt_types::Ptr) -> u32 {
+    hr::MF_E_UNSUPPORTED_REPRESENTATION
+}
+
+#[cfg(target_arch = "x86")]
+extern "system" fn free_representation(
+    _this: nt_types::Ptr,
+    _g0: u32,
+    _g1: u32,
+    _g2: u32,
+    _g3: u32,
+    _rep: nt_types::Ptr,
+) -> u32 {
     hr::MF_E_UNSUPPORTED_REPRESENTATION
 }
