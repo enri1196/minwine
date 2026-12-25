@@ -490,29 +490,21 @@ fn quota_limits_change_layout_both_ways() {
 }
 
 #[test]
-fn a_32_bit_instrumentation_callback_has_its_own_forms() {
-    use nt_types::procinfo::InstrumentationCallback;
+fn a_32_bit_instrumentation_callback_is_the_first_4_bytes() {
     let m = mem();
     let class = u64::from(nt_types::memory::PROCESS_INSTRUMENTATION_CALLBACK);
-    let set = |at: u64, len: u64| tr(Sysno::NtSetInformationProcess, &[u64::MAX, class, at, len], &m).unwrap().call;
-    for (i, v) in [1u32, 0, 0x8040_1000].into_iter().enumerate() {
-        m.write_pod(GuestPtr::<u32>::new(OUT).add(i), &v).unwrap();
+    let set = |at: u64, len: u64| tr(Sysno::NtSetInformationProcess, &[u64::MAX, class, at, len], &m);
+    // {0, 0x80401000, ...}: at OUT it clears the callback, at OUT + 4 it is
+    // an address, not sign-extended (D1253).
+    m.write(OUT, &[0, 0, 0, 0, 0, 0x10, 0x40, 0x80]).unwrap();
+    for len in [4, 8, 12, 16, 20, 24] {
+        for (at, callback) in [(OUT, 0), (OUT + 4, 0x8040_1000)] {
+            let c = set(at, len).unwrap().call;
+            assert_eq!((c.args[3], m.read_u64(c.args[2]).unwrap()), (8, callback), "length {len}");
+        }
     }
-    let c = set(OUT, 12);
-    assert_eq!(c.args[3], 16);
-    let i = m.read_pod(GuestPtr::<InstrumentationCallback>::new(c.args[2])).unwrap();
-    assert_eq!(i, InstrumentationCallback { version: 0, reserved: 0, callback: 0x8040_1000 });
-    let c = set(OUT + 8, 4);
-    assert_eq!((c.args[3], m.read_u64(c.args[2]).unwrap()), (8, 0x8040_1000), "an address, not sign-extended");
-    m.write_u32(OUT, 2).unwrap();
-    let i: InstrumentationCallback = m.read_pod(GuestPtr::new(set(OUT, 12).args[2])).unwrap();
-    assert_eq!(i.version, 2, "the handler refuses another version");
-    // The x64 lengths are no form here.
-    assert_eq!([0, 8, 16, 5].map(|n| set(OUT + 4, n).args[2..4] == [0, 0]), [true; 4]);
-    for n in [4, 12] {
-        let bad = tr(Sysno::NtSetInformationProcess, &[u64::MAX, class, 0x10, n], &m);
-        assert_eq!(bad.err(), Some(NtStatus::ACCESS_VIOLATION));
-    }
+    assert_eq!([0, 3].map(|n| set(OUT + 4, n).unwrap().call.args[2..4] == [0, 0]), [true; 2]);
+    assert_eq!(set(0x10, 4).err(), Some(NtStatus::ACCESS_VIOLATION));
 }
 
 #[test]
@@ -748,8 +740,8 @@ fn put_context(m: &VecMemory, at: u64, len: usize, flags: u32) {
 fn a_thread_context_is_widened_and_only_the_asked_parts_come_back() {
     use nt_types::abi::{Context, Context32};
     let m = mem();
-    // Any alignment, and no room for ExtendedRegisters.
-    let at = OUT + 0x1000 - 0xCC - 1;
+    // 4-byte aligned, and no room for ExtendedRegisters.
+    let at = OUT + 0x1000 - 0xCC;
     put_context(&m, at, 0xCC, Context32::CONTROL);
     let t = tr(Sysno::NtGetContextThread, &[Handle::CURRENT_THREAD.0, at], &m).unwrap();
     let p = GuestPtr::<Context>::new(t.call.args[1]);
@@ -775,18 +767,28 @@ fn a_thread_context_is_widened_and_only_the_asked_parts_come_back() {
     put_context(&m, at, 0xCC, Context32::EXTENDED_REGISTERS);
     for nr in [Sysno::NtGetContextThread, Sysno::NtSetContextThread] {
         assert_eq!(tr(nr, &[0, at], &m).unwrap_err(), NtStatus::ACCESS_VIOLATION);
+        for misaligned in [OUT + 1, OUT + 2, OUT + 3] {
+            assert_eq!(tr(nr, &[0, misaligned], &m).unwrap_err(), NtStatus::DATATYPE_MISALIGNMENT);
+        }
         assert_eq!(tr(nr, &[0, 0], &m).unwrap_err(), NtStatus::ACCESS_VIOLATION);
         assert_eq!(tr(nr, &[0, 0x7000_0000], &m).unwrap_err(), NtStatus::ACCESS_VIOLATION);
     }
-    // Flags without CONTEXT_i386 select nothing, CONTEXT_AMD64 included.
-    put_context(&m, at, 0xCC, 0x3F | Context::AMD64);
+    // Flags without CONTEXT_i386 select their parts, whatever else they have
+    // (D1250).
+    put_context(&m, at, 0xCC, 1 | Context::AMD64);
     let t = tr(Sysno::NtGetContextThread, &[0, at], &m).unwrap();
     let mut c = m.read_pod(GuestPtr::<Context>::new(t.call.args[1])).unwrap();
-    assert!(!Context::is_x86(c.context_flags) && c.context_flags & Context::AMD64 == 0);
-    c.rip = 1;
+    assert_eq!(c.context_flags, Context::X86 | Context32::CONTROL);
+    (c.rip, c.rax) = (1, 2);
     m.write_pod(GuestPtr::new(t.call.args[1]), &c).unwrap();
     assert_eq!(finish(&t.fixups, NtStatus::SUCCESS, &CTX, &m), NtStatus::SUCCESS);
-    assert_eq!([got().eip, got().context_flags], [0xAAAA_AAAA, 0x3F | Context::AMD64]);
+    assert_eq!([got().eip, got().eax, got().context_flags], [1, 0xAAAA_AAAA, Context32::CONTROL]);
+    // CONTEXT_XSTATE has no place in this CONTEXT; its flags stay.
+    put_context(&m, at, 0xCC, Context32::I386 | 0x40);
+    for nr in [Sysno::NtGetContextThread, Sysno::NtSetContextThread] {
+        assert_eq!(tr(nr, &[0, at], &m).unwrap_err(), NtStatus::INVALID_PARAMETER);
+    }
+    assert_eq!(got().context_flags, Context32::I386 | 0x40);
 }
 
 #[test]
@@ -798,12 +800,12 @@ fn a_set_context_has_both_floating_point_forms() {
     c.float_save.tag_word = 0xFFFF_FFFF;
     c.extended_registers[0][..2].copy_from_slice(&0x27Fu16.to_le_bytes());
     c.extended_registers[0][24..28].copy_from_slice(&0x1F80u32.to_le_bytes());
-    m.write(OUT + 2, &guest_mem::to_bytes(&c)).unwrap();
-    let t = tr(Sysno::NtSetContextThread, &[0, OUT + 2], &m).unwrap();
+    m.write(OUT + 4, &guest_mem::to_bytes(&c)).unwrap();
+    let t = tr(Sysno::NtSetContextThread, &[0, OUT + 4], &m).unwrap();
     assert!(t.fixups.is_empty());
     let w = m.read_pod(GuestPtr::<Context>::new(t.call.args[1])).unwrap();
     assert_eq!((w.rip, w.mx_csr, w.flt_save.control_word), (0x40_1000, 0x1F80, 0x37F), "x87 from FloatSave");
-    assert_eq!(w.eflags, 0x0024_0FD7, "the flags 32-bit code may set");
+    assert_eq!(w.eflags, 0x0021_0FD5, "the flags 32-bit code may set");
     let selectors = [w.seg_cs, w.seg_ss, w.seg_ds, w.seg_es, w.seg_fs, w.seg_gs];
     assert_eq!(selectors, [0x23, 0x2B, 0x2B, 0x2B, 0x53, 0x2B], "whatever the caller's are");
 }

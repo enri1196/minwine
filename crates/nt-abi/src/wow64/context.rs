@@ -1,10 +1,8 @@
 //! `NtGetContextThread` and `NtSetContextThread` from 32-bit code (D1190):
 //! the x86 `CONTEXT` at the edge, minwine's marked x64 form of it
-//! ([`Context::X86`]) behind it. The caller's structure may be anywhere and
-//! at any alignment, and its `ExtendedRegisters` need to be there only when
-//! `CONTEXT_EXTENDED_REGISTERS` selects them (both inferred: what Windows'
-//! `wow64.dll` refuses here is not documented, probe
-//! `m11_wow64_context_probe`).
+//! ([`Context::X86`]) behind it. As in native run 51756426351 (D1250), the
+//! caller's structure is 4-byte aligned, and its `ExtendedRegisters` need to
+//! be there only when `CONTEXT_EXTENDED_REGISTERS` selects them.
 
 use guest_mem::{GuestMemory, GuestMemoryExt, GuestPtr, to_bytes};
 use nt_types::NtStatus;
@@ -14,17 +12,22 @@ use super::{Fixup, Thunk};
 
 const LEGACY: usize = Context32::LEGACY_SIZE;
 
-/// The caller's `CONTEXT` at `p`; what its flags do not select may be
+/// The caller's `CONTEXT` at `p`, its flags as
+/// [`Context32::asked_parts`] takes them; what they do not select may be
 /// missing past the first 0xCC bytes.
 fn read(mem: &dyn GuestMemory, p: u64) -> Result<Context32, NtStatus> {
+    if !p.is_multiple_of(4) {
+        return Err(NtStatus::DATATYPE_MISALIGNMENT);
+    }
     let av = |_| NtStatus::ACCESS_VIOLATION;
     let mut image = [0u8; Context32::SIZE];
     mem.read(p, &mut image[..LEGACY]).map_err(av)?;
-    let flags = Context32::read_from(&image).unwrap_or_default().context_flags;
+    let given = Context32::read_from(&image).unwrap_or_default().context_flags;
+    let flags = Context32::asked_parts(given).ok_or(NtStatus::INVALID_PARAMETER)?;
     if selects_extended(flags) {
         mem.read(p + LEGACY as u64, &mut image[LEGACY..]).map_err(av)?;
     }
-    Ok(Context32::read_from(&image).unwrap_or_default())
+    Ok(Context32 { context_flags: flags, ..Context32::read_from(&image).unwrap_or_default() })
 }
 
 fn selects_extended(flags: u32) -> bool {
@@ -57,10 +60,9 @@ pub(super) fn finish(mem: &dyn GuestMemory, scratch: u64, guest: u64) -> Result<
     let av = |_| NtStatus::ACCESS_VIOLATION;
     let answer = Context32::from_wide(&mem.read_pod(GuestPtr::<Context>::new(scratch)).map_err(av)?);
     let mut c = read(mem, guest)?;
-    let flags = c.context_flags & !Context::AMD64;
+    let flags = c.context_flags;
     c.copy_parts(&answer, flags);
-    // The bits the conversion took off are the caller's.
-    c.context_flags = answer.context_flags | c.context_flags & (Context::AMD64 | Context::X86);
+    c.context_flags = answer.context_flags;
     let image = to_bytes(&c);
     let len = if selects_extended(flags) { Context32::SIZE } else { LEGACY };
     mem.write(guest, &image[..len]).map_err(av)

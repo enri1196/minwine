@@ -107,16 +107,16 @@ fn tag_of(st: u128) -> u32 {
 
 impl FloatingSaveArea {
     /// FNSAVE's form of the x87 half of an FXSAVE image. The upper halves
-    /// of the 16-bit fields read as ones, as FNSAVE stores them.
+    /// of the 16-bit fields are 0, as WoW64 gives them (native run
+    /// 51756426351, D1250), and not ones, as FNSAVE stores them.
     pub fn from_fxsave(fx: &XmmSaveArea32) -> FloatingSaveArea {
         let mut a = FloatingSaveArea {
-            control_word: 0xFFFF_0000 | u32::from(fx.control_word),
-            status_word: 0xFFFF_0000 | u32::from(fx.status_word),
-            tag_word: 0xFFFF_0000,
+            control_word: fx.control_word.into(),
+            status_word: fx.status_word.into(),
             error_offset: fx.error_offset,
             error_selector: u32::from(fx.error_selector) | u32::from(fx.error_opcode & 0x7FF) << 16,
             data_offset: fx.data_offset,
-            data_selector: 0xFFFF_0000 | u32::from(fx.data_selector),
+            data_selector: fx.data_selector.into(),
             ..FloatingSaveArea::default()
         };
         // The registers are stored from ST(0) on, the tags by physical
@@ -155,15 +155,32 @@ impl Context32 {
     /// have room for only when `CONTEXT_EXTENDED_REGISTERS` asks for them.
     pub const LEGACY_SIZE: usize = 0xCC;
 
-    /// The flags 32-bit code may give itself: the status flags, TF, DF, AC
-    /// and ID.
-    const EFLAGS_USER: u32 = 0x0024_0DD5;
+    /// The flags a context may give 32-bit code: the status flags, TF, DF,
+    /// RF and ID. AC, NT and IOPL are cut (native run 51756426351, D1250; TF
+    /// was not asked there).
+    const EFLAGS_USER: u32 = 0x0021_0DD5;
 
     /// EFLAGS as a thread takes them from a context: what 32-bit code may
-    /// not set is cut, and IF and the reserved bit 1 are set.
+    /// not set is cut, and IF is set. The reserved bit 1 is the CPU's to set:
+    /// a get before the thread runs reads it as 0.
     pub const fn user_eflags(flags: u32) -> u32 {
-        flags & Self::EFLAGS_USER | 0x200 | Context::EFLAGS_RESERVED
+        flags & Self::EFLAGS_USER | 0x200
     }
+
+    /// `ContextFlags` as `NtGetContextThread` and `NtSetContextThread` take
+    /// them from 32-bit code (native run 51756426351, D1250):
+    /// `CONTEXT_i386` is there whether it was given or not, bits that name no
+    /// part are dropped, and `CONTEXT_EXCEPTION_REQUEST` stays. `None` with
+    /// `CONTEXT_XSTATE`, for which no context here has room (D83).
+    pub const fn asked_parts(flags: u32) -> Option<u32> {
+        if flags & Self::XSTATE_PART != 0 {
+            return None;
+        }
+        Some(flags & (Self::ALL | Context::EXCEPTION_REQUEST) | Self::I386)
+    }
+
+    /// `CONTEXT_XSTATE` without `CONTEXT_i386`.
+    const XSTATE_PART: u32 = 0x40;
 
     /// The host's form of these registers, with this flags word. The x87
     /// state is `FloatSave`'s if the flags select it, else
@@ -314,9 +331,9 @@ mod tests {
     fn the_x87_state_has_fnsaves_tags() {
         let mut fx = two_pushed();
         let a = FloatingSaveArea::from_fxsave(&fx);
-        assert_eq!(a.tag_word, 0xFFFF_4FFF, "register 7 is zero, 6 valid, the rest empty");
-        assert_eq!((a.control_word, a.status_word), (0xFFFF_027F, 0xFFFF_3000));
-        assert_eq!((a.error_selector, a.data_selector), (0x0123_0023, 0xFFFF_002B));
+        assert_eq!(a.tag_word, 0x4FFF, "register 7 is zero, 6 valid, the rest empty");
+        assert_eq!((a.control_word, a.status_word), (0x027F, 0x3000));
+        assert_eq!((a.error_selector, a.data_selector), (0x0123_0023, 0x2B));
         assert_eq!(a.register_area[0], [0, 0, 0, 0, 0, 0, 0, 0x80, 0xFF, 0x3F]);
         let mut back = XmmSaveArea32 {
             mx_csr: fx.mx_csr,
@@ -327,11 +344,11 @@ mod tests {
         a.to_fxsave(&mut back);
         assert_eq!(back, fx);
         fx.float_registers[0] = M128A::from_u128(INFINITY);
-        assert_eq!(FloatingSaveArea::from_fxsave(&fx).tag_word, 0xFFFF_6FFF, "infinity is special");
+        assert_eq!(FloatingSaveArea::from_fxsave(&fx).tag_word, 0x6FFF, "infinity is special");
         fx.float_registers[0] = M128A::from_u128(1);
-        assert_eq!(FloatingSaveArea::from_fxsave(&fx).tag_word, 0xFFFF_6FFF, "a denormal is special");
+        assert_eq!(FloatingSaveArea::from_fxsave(&fx).tag_word, 0x6FFF, "a denormal is special");
         fx.tag_word = 0;
-        assert_eq!(FloatingSaveArea::from_fxsave(&fx).tag_word, 0xFFFF_FFFF);
+        assert_eq!(FloatingSaveArea::from_fxsave(&fx).tag_word, 0xFFFF);
     }
 
     fn wide() -> Context {
@@ -388,8 +405,28 @@ mod tests {
 
     #[test]
     fn flags_a_program_may_not_set_are_cut() {
-        assert_eq!(Context32::user_eflags(u32::MAX), 0x0024_0FD7);
-        assert_eq!(Context32::user_eflags(0), 0x202);
+        // What run 51756426351 read back after a set of 0xFFFFFEFF.
+        assert_eq!(Context32::user_eflags(!0x100), 0x0021_0ED5);
+        assert_eq!(Context32::user_eflags(0), 0x200);
+    }
+
+    #[test]
+    fn a_flags_word_is_taken_as_windows_takes_it() {
+        // Run 51756426351, sections `parts` and `odd`: given, and left there.
+        for (given, taken) in [
+            (0, 0x10000),
+            (1, 0x10001),
+            (0x10008, 0x10008),
+            (0x10_0003, 0x10003),
+            (0x11_0003, 0x10003),
+            (0x10080, 0x10000),
+            (0x8001_0003, 0x10003),
+            (0x0081_0007, 0x10007),
+        ] {
+            assert_eq!(Context32::asked_parts(given), Some(taken), "{given:#x}");
+        }
+        assert_eq!(Context32::asked_parts(!0x40), Some(0x4001_003F));
+        assert_eq!([0x10040, u32::MAX].map(Context32::asked_parts), [None; 2]);
     }
 
     #[test]

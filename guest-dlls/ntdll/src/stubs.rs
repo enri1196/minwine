@@ -2201,11 +2201,9 @@ extern "system" fn body_NtSetInformationProcess(process: u64, class: u32, info: 
     if s == 0 && class == nt_types::memory::PROCESS_INSTRUMENTATION_CALLBACK {
         use nt_types::procinfo::InstrumentationCallback;
         let long = GuestPtr::<InstrumentationCallback>::new(info);
-        let callback = if length as usize == size_of::<InstrumentationCallback>() {
-            field!(long, InstrumentationCallback.callback)
-        } else {
-            long.cast::<Ptr>()
-        };
+        // 32-bit code gives the address alone, whatever the length (D1253).
+        let is_long = cfg!(not(target_arch = "x86")) && length as usize == size_of::<InstrumentationCallback>();
+        let callback = if is_long { field!(long, InstrumentationCallback.callback) } else { long.cast::<Ptr>() };
         crate::icb::set(nt_types::wide(callback.read()));
     }
     s

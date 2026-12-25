@@ -255,7 +255,8 @@ fn a_call_reports_its_registers_and_leaves_with_the_changed_ones() {
     assert_eq!(c.flt_save.float_registers[0].to_u128() & ((1 << 80) - 1), 0x3FFF_8000_0000_0000_0000, "1.0");
     assert_eq!(c.mx_csr, Context::DEFAULT_MXCSR);
     // Changes are kept until the call returns, part by part, and read back
-    // meanwhile. EAX is the call's result.
+    // meanwhile. EAX is the call's result, and the x87 and SSE state stay the
+    // call's (D1251).
     c.set_xmm(6, 0x4000);
     t.state.change(&c, EXTENDED).unwrap();
     assert_eq!(t.state.capture().unwrap().xmm(6), 0x4000);
@@ -269,11 +270,11 @@ fn a_call_reports_its_registers_and_leaves_with_the_changed_ones() {
     }
     assert_eq!(t.state.capture().map(|c| (c.rip, c.rbx, c.xmm(6))), Ok((t.at(after), 0x2222, 0x4000)));
     t.state.resume();
-    assert_eq!(t.join(), GuestReturn::Returned(0x10 + 0x2222 + 0x4000 + 2));
+    assert_eq!(t.join(), GuestReturn::Returned(0x10 + 0x2222 + 0x2222 + 1));
 
-    // The caller of the call gets its result; at another address (past the
-    // `add eax, ebx`) EAX is what was given.
-    for (at, skip, sum) in [(0x6230_0000, 0, 0x10 + 0x300), (0x62B0_0000, 2, 5)] {
+    // EAX is the call's result at another address (past the `add eax, ebx`)
+    // too.
+    for (at, skip, sum) in [(0x6230_0000, 0, 0x10 + 0x300), (0x62B0_0000, 2, 0x10)] {
         let (gate, inside, go) = held_gate();
         let Some(mut t) = Target::start(at, &gate_caller().0, gate) else { return };
         inside.recv().unwrap();
@@ -321,13 +322,14 @@ fn a_32_bit_thread_ends_in_code_and_in_a_call() {
 }
 
 /// `mov ebx, [esp+4]; mov esi, [PAGE]; 1: lock inc dword [ebx]; mov ecx, 4000;
-/// 2: dec ecx; jnz 2b; call esi; jmp 1b`, and at 0x80 `lock add [ebx+4], eax; jmp 1b`.
+/// 2: dec ecx; jnz 2b; call esi; jmp 1b`, and at 0x80 `lock add [ebx+4], edi; jmp 1b`:
+/// EDI, which a change of a thread in a call gives it (D1251).
 fn calls() -> Vec<u8> {
     let mut c = vec![0x8B, 0x5C, 0x24, 0x04, 0x8B, 0x35];
     c.extend(super::tests::PAGE.to_le_bytes());
     c.extend([0xF0, 0xFF, 0x03, 0xB9, 0xA0, 0x0F, 0, 0, 0x49, 0x75, 0xFD, 0xFF, 0xD6, 0xEB, 0xF1]);
     c.resize(0x80, 0xCC);
-    c.extend([0xF0, 0x01, 0x43, 0x04, 0xEB, 0x84]);
+    c.extend([0xF0, 0x01, 0x7B, 0x04, 0xEB, 0x84]);
     c
 }
 
@@ -399,14 +401,14 @@ fn a_changed_eip_takes_effect_exactly_once() {
         let mut c = t.state.capture().unwrap();
         assert!(in_calls(&t, &c));
         // The same change twice is one jump: nothing ran between them.
-        (c.rip, c.rsp, c.rax) = (t.at(0x80), esp, 1);
+        (c.rip, c.rsp, c.rdi) = (t.at(0x80), esp, 1);
         let twice = stop && i % 2 == 0;
         for _ in 0..1 + u32::from(twice) {
             t.state.change(&c, CONTROL | INTEGER).unwrap();
         }
         if stop {
             let c = t.state.capture().unwrap();
-            assert_eq!((c.rip, c.rsp, c.rax), (t.at(0x80), esp, 1), "it reads back");
+            assert_eq!((c.rip, c.rsp, c.rdi), (t.at(0x80), esp, 1), "it reads back");
             assert_eq!(t.sum(), i);
             t.state.resume();
         }
@@ -428,7 +430,7 @@ fn a_change_waits_for_the_end_of_a_guest_lock() {
     let counts = TEB32 + TebBlock::NO_STOP_32 as u32;
     t.word(counts).store(1, Ordering::SeqCst);
     let mut c = t.state.capture().unwrap();
-    (c.rip, c.rsp, c.rax) = (t.at(0x80), t.top() - 16 - 4, 1);
+    (c.rip, c.rsp, c.rdi) = (t.at(0x80), t.top() - 16 - 4, 1);
     let s = t.state.clone();
     let changer = std::thread::spawn(move || s.change(&c, CONTROL | INTEGER));
     let pending = TEB32 + TebBlock::STOP_PENDING_32 as u32;

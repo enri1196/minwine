@@ -41,7 +41,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use core::mem::{offset_of, size_of};
 
-use nt_types::abi::{Context, Plain, TebBlock, XmmSaveArea32};
+use nt_types::abi::{Context, Context32, Plain, TebBlock, XmmSaveArea32};
 use nt_types::layout::{GUEST_END, GUEST_START};
 
 use crate::futex;
@@ -721,9 +721,19 @@ pub(crate) fn take_start_change() -> Option<(Context, u32)> {
 /// parts `flags`. The result stays in RAX unless the change goes on somewhere
 /// else: whoever writes back what they read of a thread in a call, where RAX
 /// reads as 0, does not take its result from it (D1192).
+///
+/// A 32-bit thread takes what a system call keeps: EBX, ESI, EDI, EBP, ESP, EIP
+/// and EFLAGS. EAX is the result wherever it goes on, and ECX, EDX, the x87 and
+/// the SSE state are the call's, whatever the change says (native run
+/// 51756426351, D1251).
 fn changed(call: &Context, status: u32, (change, flags): (Context, u32)) -> Context {
     let rax = u64::from(status);
     let mut c = Context { rax, ..*call };
+    if Context::is_x86(flags) {
+        const FLOATING: u32 = (Context32::FLOATING_POINT | Context32::EXTENDED_REGISTERS) & !Context32::I386;
+        c.copy_parts(&change, flags & !FLOATING);
+        return Context { rax, rcx: call.rcx, rdx: call.rdx, ..c };
+    }
     c.copy_parts(&change, flags);
     if c.rip == call.rip { Context { rax, ..c } } else { c }
 }

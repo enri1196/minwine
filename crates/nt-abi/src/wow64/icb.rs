@@ -1,42 +1,26 @@
 //! `NtSetInformationProcess(ProcessInstrumentationCallback)` from 32-bit code
-//! (D1192): the callback's 4-byte address, or the 12-byte
-//! `{Version, Reserved, Callback}`, as the x64 forms the handler takes. The
-//! callback itself is entered by the 32-bit ntdll, as 32-bit code.
+//! (D1192, D1253): the first 4 bytes are the callback's address, whatever the
+//! length, and reach the handler as the x64 address form. The
+//! `{Version, Reserved, Callback}` form is not read as one: native run
+//! 51756426351 cleared the callback with `{0, 0, address}` and crashed with
+//! `{1, 0, address}`. The callback itself is entered by the 32-bit ntdll, as
+//! 32-bit code.
 
-use guest_mem::{GuestMemoryExt, to_bytes};
+use guest_mem::GuestMemoryExt;
 use nt_types::NtStatus;
-use nt_types::procinfo::InstrumentationCallback;
 
-use super::{Thunk, info};
+use super::Thunk;
 
-/// `Version` of a 32-bit callback, as public write-ups give it (inferred).
-const VERSION_X86: u32 = 1;
-
-/// Arguments 2 and 3 of the call. Any other length passes as 0 without the
-/// buffer, which the handler refuses for its length, whatever the buffer's
-/// alignment is; memory that cannot be read fails here, before a 4 or a 12
-/// could reach the handler as a length.
+/// Arguments 2 and 3 of the call. A length below 4 passes as 0 without the
+/// buffer, which the handler refuses for its length (0 was observed, 1 to 3
+/// are inferred, as are lengths that are no multiple of 4).
 pub(super) fn set(t: &mut Thunk<'_>) -> Result<(), NtStatus> {
-    let len = t.call.args[3] as u32;
-    if !matches!(len, 4 | 12) {
+    if (t.call.args[3] as u32) < 4 {
         (t.call.args[2], t.call.args[3]) = (0, 0);
         return Ok(());
     }
-    if t.mem.read_vec(t.call.args[2], len as usize).is_err() {
-        return Err(NtStatus::ACCESS_VIOLATION);
-    }
-    match len {
-        12 => {
-            info::widen_struct::<InstrumentationCallback>(t, [2, 3])?;
-            let at = guest_mem::GuestPtr::<InstrumentationCallback>::new(t.call.args[2]);
-            if t.call.args[3] == 16
-                && let Ok(i) = t.mem.read_pod(at)
-                && i.version == VERSION_X86
-            {
-                t.call.args[2] = t.put(&to_bytes(&InstrumentationCallback { version: 0, ..i }))?;
-            }
-        }
-        _ => info::widen_ptr(t, [2, 3], false)?,
-    }
+    let callback = t.mem.read_u32(t.call.args[2]);
+    let callback = callback.map_err(|_| NtStatus::ACCESS_VIOLATION)?;
+    (t.call.args[2], t.call.args[3]) = (t.put(&u64::from(callback).to_le_bytes())?, 8);
     Ok(())
 }

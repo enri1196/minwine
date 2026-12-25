@@ -16,13 +16,20 @@
 //   direct       NtGetContextThread with a CONTEXT that is not there or not aligned
 //   xstate       lengths, CONTEXT_EX, masks and places (D1192)
 //   icb          the instrumentation callback's forms (D1192)
-//   icb-regs     the registers it is entered with (D1192)
+//   icb-regs     the registers it is entered with, and what the TEB has of the
+//                interrupted code (D1253); its child never goes on from there
+//   icb-go-ecx, icb-go-teb  a callback that goes on at ECX, or where the TEB
+//                fields that public write-ups name say
 //   dump         a minidump's system and thread streams (D1193)
-//   wait         a waiter's context changed, then its end and wake-ups (D1218)
-//   flags        AC and NT over a call and in a get (D1219)
+//   wait         a waiter's context changed, and the wake-ups after it (D1218)
+//   wait-ended   the same, the thread ended before it goes on
+//   flag-...     AC, NT and ID over a call and in a get (D1219)
 //   odd          flags words and selectors no program needs (D1190)
+//
+// Native run 51756426351 answered start to xstate and dump (D1250 to D1254).
 #include <stddef.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <windows.h>
 #include <dbghelp.h>
@@ -376,64 +383,144 @@ static void xstate(void) {
 
 // ------------------------------------------------------------ instrumentation callback
 
-volatile LONG icb_runs;
-volatile DWORD icb_regs[9]; // eax ecx edx ebx esi edi ebp esp cs
-void icb(void);
-__asm__(".text\n"
-        ".globl _icb\n"
-        "_icb:\n"
-        "    movl %eax, _icb_regs\n movl %ecx, _icb_regs+4\n movl %edx, _icb_regs+8\n movl %ebx, _icb_regs+12\n"
-        "    movl %esi, _icb_regs+16\n movl %edi, _icb_regs+20\n movl %ebp, _icb_regs+24\n movl %esp, _icb_regs+28\n"
-        "    movw %cs, _icb_regs+32\n"
-        "    lock incl _icb_runs\n"
-        "    jmp *%ecx\n");
-
 typedef LONG(NTAPI *set_t)(HANDLE, ULONG, void *, ULONG);
 
+// Clearing only: nothing is entered. The first 4 bytes are the address,
+// whatever the length (run 51756426351), so they are 0 throughout.
 static void icb_forms(void) {
     set_t set = nt("NtSetInformationProcess");
-    // Clearing only: nothing is entered.
-    BYTE zero[32] __attribute__((aligned(8))) = {0};
-    for (ULONG n = 0; n <= 24; n += 4)
-        printf("clear, length %lu: %#lx\n", n, set(SELF, 40, zero, n));
-    for (ULONG v = 0; v < 4; v++) {
-        ULONG i[4] __attribute__((aligned(8))) = {v, 0, 0, 0};
-        printf("clear, version %lu: length 12 %#lx", v, set(SELF, 40, i, 12));
-        printf(", length 16 %#lx\n", set(SELF, 40, i, 16));
-    }
+    static const ULONG lengths[] = {0, 1, 2, 3, 4, 5, 7, 8, 12, 16, 24, 32, 64};
+    BYTE zero[64] __attribute__((aligned(8))) = {0};
+    for (unsigned i = 0; i < sizeof lengths / sizeof *lengths; i++)
+        printf("clear, length %lu: %#lx\n", lengths[i], set(SELF, 40, zero, lengths[i]));
+    printf("clear, misaligned: %#lx\n", set(SELF, 40, zero + 1, 4));
     printf("no information: length 4 %#lx", set(SELF, 40, NULL, 4));
     printf(", length 12 %#lx", set(SELF, 40, NULL, 12));
     printf(", length 16 %#lx\n", set(SELF, 40, NULL, 16));
 }
 
-static void icb_enter(int form) {
+// What the child of icb-regs leaves in the section it shares with its parent.
+struct icb_shared {
+    DWORD regs[9];  // 0: eax ecx edx ebx esi edi ebp esp cs
+    DWORD teb[8];   // 36: fs:[0x1A4] to fs:[0x1C0]
+    DWORD stack[4]; // 68: what lies at esp
+    volatile LONG entered; // 84
+    // Before the call.
+    DWORD esp, callback, set, close, nt, nt_end;
+};
+_Static_assert(offsetof(struct icb_shared, entered) == 84, "the assembly's offsets");
+struct icb_shared *icb_out, icb_here;
+volatile LONG icb_runs;
+
+// Stores all it is entered with and stays where it is: with nothing known of
+// the way on, any other end is a crash.
+void icb_stays(void);
+// Count, and go on at ECX, or at fs:[0x1B0] with fs:[0x1B4] as ESP.
+void icb_ecx(void);
+void icb_teb(void);
+__asm__(".text\n"
+        ".globl _icb_stays, _icb_ecx, _icb_teb\n"
+        "_icb_stays:\n"
+        "    movl %eax, _icb_here\n movl %ecx, _icb_here+4\n movl %edx, _icb_here+8\n movl %ebx, _icb_here+12\n"
+        "    movl %esi, _icb_here+16\n movl %edi, _icb_here+20\n movl %ebp, _icb_here+24\n movl %esp, _icb_here+28\n"
+        "    movw %cs, _icb_here+32\n"
+        "    xorl %ecx, %ecx\n"
+        "1:  movl %fs:0x1A4(,%ecx,4), %eax\n movl %eax, _icb_here+36(,%ecx,4)\n incl %ecx\n cmpl $8, %ecx\n jne 1b\n"
+        "    xorl %ecx, %ecx\n"
+        "2:  movl (%esp,%ecx,4), %eax\n movl %eax, _icb_here+68(,%ecx,4)\n incl %ecx\n cmpl $4, %ecx\n jne 2b\n"
+        "    movl _icb_out, %edx\n"
+        "    xorl %ecx, %ecx\n"
+        "3:  movl _icb_here(,%ecx,4), %eax\n movl %eax, (%edx,%ecx,4)\n incl %ecx\n cmpl $21, %ecx\n jne 3b\n"
+        "    movl $1, 84(%edx)\n"
+        "4:  pause\n jmp 4b\n"
+        "_icb_ecx:\n"
+        "    lock incl _icb_runs\n jmp *%ecx\n"
+        "_icb_teb:\n"
+        "    lock incl _icb_runs\n movl %fs:0x1B4, %esp\n jmp *%fs:0x1B0\n");
+
+// The child: `handle` is the section's.
+static void icb_enter(HANDLE handle) {
     set_t set = nt("NtSetInformationProcess");
     LONG(NTAPI * close)(HANDLE) = nt("NtClose");
-    void *at = icb;
-    ULONG i[4] = {form == 2 ? 0 : 1, 0, (ULONG)icb, 0};
-    LONG s = form == 0 ? set(SELF, 40, &at, 4) : form == 3 ? set(SELF, 40, i, 16) : set(SELF, 40, i, 12);
-    LONG from = icb_runs;
-    DWORD esp;
-    __asm__ volatile("movl %%esp, %0" : "=r"(esp));
+    void *at = icb_stays;
+    icb_out = MapViewOfFile(handle, FILE_MAP_WRITE, 0, 0, 0);
+    BYTE *n = (BYTE *)GetModuleHandleA("ntdll.dll");
+    icb_out->nt = (DWORD)n;
+    icb_out->nt_end = (DWORD)n + ((IMAGE_NT_HEADERS *)(n + ((IMAGE_DOS_HEADER *)n)->e_lfanew))->OptionalHeader.SizeOfImage;
+    icb_out->callback = (DWORD)at;
+    icb_out->set = (DWORD)set;
+    icb_out->close = (DWORD)close;
+    __asm__ volatile("movl %%esp, %0" : "=r"(icb_out->esp));
+    LONG s = set(SELF, 40, &at, 4);
+    // Only if the return from that call did not enter it.
     LONG c = close((HANDLE)0x7FF0);
-    LONG runs = icb_runs - from;
-    DWORD r[9];
-    memcpy(r, (void *)icb_regs, sizeof r);
-    void *none = NULL;
-    set(SELF, 40, &none, 4);
-    ULONG clear[4] = {i[0]};
-    set(SELF, 40, clear, 12);
-    printf("form %d: set %#lx, NtClose %#lx ran the callback %ld times\n", form, s, c, runs);
-    if (runs) {
-        HMODULE m = NULL;
-        GetModuleHandleExA(6, (char *)r[1], &m);
-        printf("  eax %#lx, ecx in ntdll %d and %ld after NtClose, edx is the callback %d, cs %#lx, caller's esp minus esp %ld\n", r[0],
-               m == GetModuleHandleA("ntdll.dll"), (LONG)(r[1] - (DWORD)close), r[2] == (DWORD)icb, r[8] & 0xFFFF, (LONG)(esp - r[7]));
-        // An address a system call leaves in place of the program's own?
-        MEMORY_BASIC_INFORMATION b;
-        printf("  edx names memory %d\n", VirtualQuery((void *)r[2], &b, sizeof b) && b.State == MEM_COMMIT);
+    printf("not entered: set %#lx, NtClose %#lx\n", s, c);
+}
+
+static void describe(const char *what, DWORD v, const struct icb_shared *s) {
+    if (v == s->callback)
+        printf("  %s: the callback\n", what);
+    else if (v - s->set < 32)
+        printf("  %s: NtSetInformationProcess+%lu\n", what, v - s->set);
+    else if (v - s->close < 32)
+        printf("  %s: NtClose+%lu\n", what, v - s->close);
+    else if (v >= s->nt && v < s->nt_end)
+        printf("  %s: in ntdll\n", what);
+    else if (v - (s->esp - 512) < 1024)
+        printf("  %s: esp before the call %+ld\n", what, (LONG)(v - s->esp));
+    else if (v < 0x10000 || v >= 0xC0000000)
+        printf("  %s: %#lx\n", what, v);
+    else
+        printf("  %s: something else\n", what);
+}
+
+static void icb_regs(void) {
+    SECURITY_ATTRIBUTES sa = {sizeof sa, NULL, TRUE};
+    HANDLE h = CreateFileMappingA(INVALID_HANDLE_VALUE, &sa, PAGE_READWRITE, 0, 4096, NULL);
+    struct icb_shared *s = MapViewOfFile(h, FILE_MAP_WRITE, 0, 0, 0);
+    char args[64];
+    snprintf(args, sizeof args, "icb-enter %lu", (DWORD)h);
+    HANDLE p = cw_child(args);
+    if (!p)
+        return;
+    for (int i = 0; i < 100 && !s->entered && WaitForSingleObject(p, 100) == WAIT_TIMEOUT; i++)
+        ;
+    DWORD code = 0;
+    GetExitCodeProcess(p, &code);
+    TerminateProcess(p, 0);
+    WaitForSingleObject(p, 5000);
+    if (!s->entered) {
+        printf("not entered, the child's code %#lx\n", code);
+        return;
+    }
+    static const char *const names[] = {"eax", "ecx", "edx", "ebx", "esi", "edi", "ebp", "esp"};
+    for (int i = 0; i < 8; i++)
+        describe(names[i], s->regs[i], s);
+    printf("  cs %#lx\n", s->regs[8] & 0xFFFF);
+    for (int i = 0; i < 8; i++) {
+        char name[24];
+        snprintf(name, sizeof name, "fs:[%#x]", 0x1A4 + 4 * i);
+        describe(name, s->teb[i], s);
+    }
+    for (int i = 0; i < 4; i++) {
+        char name[24];
+        snprintf(name, sizeof name, "[esp+%d]", 4 * i);
+        describe(name, s->stack[i], s);
     }
 }
+
+static void icb_go(void (*callback)(void)) {
+    set_t set = nt("NtSetInformationProcess");
+    LONG(NTAPI * close)(HANDLE) = nt("NtClose");
+    void *at = callback, *none = NULL;
+    LONG s = set(SELF, 40, &at, 4), from = icb_runs, wrong = 0;
+    for (int i = 0; i < 10; i++)
+        wrong += close((HANDLE)0x7FF0) != (LONG)0xC0000008;
+    LONG runs = icb_runs - from, c = set(SELF, 40, &none, 4);
+    printf("set %#lx, ran %ld times over 10 calls, %ld wrong statuses, cleared %#lx\n", s, runs, wrong, c);
+}
+static void icb_go_ecx(void) { icb_go(icb_ecx); }
+static void icb_go_teb(void) { icb_go(icb_teb); }
 
 static void dump(void) {
     char path[MAX_PATH];
@@ -482,18 +569,10 @@ static void dump(void) {
     ExitProcess(0);
 }
 
-static void icb_regs_4(void) { icb_enter(0); }
-static void icb_regs_12(void) { icb_enter(1); }
-static void icb_regs_12_0(void) { icb_enter(2); }
-static void icb_regs_16(void) { icb_enter(3); }
-
-static const struct {
-    const char *name;
-    void (*run)(void);
-} sections[] = {{"start", start},       {"parts", parts},           {"running", running},         {"call", call},
-                {"direct", direct},     {"xstate", xstate},         {"icb", icb_forms},           {"icb-regs-4", icb_regs_4},
-                {"icb-regs-12", icb_regs_12}, {"icb-regs-12-version-0", icb_regs_12_0}, {"icb-regs-16", icb_regs_16}, {"dump", dump},
-                {"wait", context_wait}, {"flags", context_flags},   {"odd", context_odd}};
+static const struct cw_section sections[] = {
+    {"start", start},     {"parts", parts},   {"running", running},       {"call", call},
+    {"direct", direct},   {"xstate", xstate}, {"icb", icb_forms},         {"icb-regs", icb_regs},
+    {"icb-go-ecx", icb_go_ecx}, {"icb-go-teb", icb_go_teb}, {"dump", dump}, CW_SECTIONS};
 
 int main(int argc, char **argv) {
     setvbuf(stdout, NULL, _IONBF, 0);
@@ -504,30 +583,10 @@ int main(int argc, char **argv) {
         Sleep(20000);
         return 0;
     }
-    for (unsigned i = 0; i < sizeof sections / sizeof *sections; i++) {
-        if (argc > 1) {
-            if (!strcmp(argv[1], sections[i].name))
-                sections[i].run();
-            continue;
-        }
-        char self[MAX_PATH], line[MAX_PATH + 64];
-        GetModuleFileNameA(NULL, self, sizeof self);
-        snprintf(line, sizeof line, "\"%s\" %s", self, sections[i].name);
-        printf("-- %s\n", sections[i].name);
-        STARTUPINFOA si = {.cb = sizeof si};
-        PROCESS_INFORMATION pi;
-        DWORD code = 0;
-        if (!CreateProcessA(NULL, line, NULL, NULL, TRUE, 0, NULL, NULL, &si, &pi)) {
-            printf("no child: error %lu\n", GetLastError());
-            continue;
-        }
-        if (WaitForSingleObject(pi.hProcess, 60000) == WAIT_TIMEOUT) {
-            printf("(still running after a minute)\n");
-            TerminateProcess(pi.hProcess, 258);
-            WaitForSingleObject(pi.hProcess, 5000);
-        }
-        GetExitCodeProcess(pi.hProcess, &code);
-        printf("-- %s ended with %#lx\n", sections[i].name, code);
+    if (argc > 2 && !strcmp(argv[1], "icb-enter")) {
+        icb_enter((HANDLE)strtoul(argv[2], NULL, 10));
+        return 0;
     }
+    cw_run(sections, sizeof sections / sizeof *sections, argc > 1 ? argv[1] : NULL);
     return 0;
 }

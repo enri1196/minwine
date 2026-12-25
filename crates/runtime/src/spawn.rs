@@ -486,8 +486,8 @@ pub(crate) fn initial_context(start_at: u64, start: u64, argument: u64, stack_to
 
 /// How far below its `StackBase` a 32-bit thread's initial ESP is (D1191):
 /// the outermost frame of a 32-bit thread, `_RtlUserThreadStart`'s, has its
-/// saved EBP at `StackBase - 0x14` in published debugger listings of Windows
-/// (inferred from them; the probe is `m11_wow64_context_probe`).
+/// saved EBP at `StackBase - 0x14` in published debugger listings of Windows.
+/// Windows varies it: native run 51756426351 found 124 and 520 bytes (D1250).
 const START_ESP_BELOW_BASE: u64 = 0x10;
 
 /// [`initial_context`] of a 32-bit thread (D1191): the 32-bit
@@ -505,6 +505,8 @@ pub(crate) fn initial_context32(start_at: u64, start: u64, argument: u64, stack_
         ..Context::default()
     };
     c.flt_save.mx_csr = Context::DEFAULT_MXCSR;
+    // Native run 51756426351 reads it so (D1250).
+    c.flt_save.mx_csr_mask = 0xFFFF;
     c.flt_save.control_word = Context::DEFAULT_FPU_CW;
     c.as_x86()
 }
@@ -683,7 +685,8 @@ mod tests {
         assert_eq!((c.eip, c.eax, c.ebx), (0x7000_1000, 0x40_1000, 0x1234));
         assert_eq!((c.esp, c.ebp, c.eflags), (0x1F_FFF0, 0, 0x202));
         assert_eq!((c.seg_cs, c.seg_fs, c.seg_ss), (Context32::USER_CS, Context32::USER_FS, Context32::USER_DS));
-        assert_eq!((c.float_save.control_word, c.float_save.tag_word), (0xFFFF_027F, 0xFFFF_FFFF));
+        assert_eq!((c.float_save.control_word, c.float_save.tag_word), (0x027F, 0xFFFF));
+        assert_eq!(c.extended_registers[0][24..32], [0x80, 0x1F, 0, 0, 0xFF, 0xFF, 0, 0], "MXCSR and its mask");
     }
 
     use super::*;

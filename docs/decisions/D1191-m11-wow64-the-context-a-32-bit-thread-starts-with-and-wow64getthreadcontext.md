@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-24
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1250
 - **Superseded by:** —
 
 `GetThreadContext` and `SetThreadContext` work on a 32-bit thread that was

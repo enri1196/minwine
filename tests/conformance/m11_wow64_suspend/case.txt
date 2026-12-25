@@ -1,4 +1,5 @@
-# M11, D1106, D1154 and D1190, self-checking (tests/guest-progs/m11_wow64_suspend.c):
+# M11, D1106, D1154, D1190 and D1250, self-checking
+# (tests/guest-progs/m11_wow64_suspend.c):
 # SuspendThread and TerminateThread on the threads of a 32-bit program that
 # run, wait or hold a lock, reading and changing their registers, and the
 # exits after them. No golden: lines marked

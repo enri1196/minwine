@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-24
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1250
 - **Superseded by:** —
 
 A gate call takes AC (alignment checks, 0x40000) and NT (0x4000) out of the CPU's

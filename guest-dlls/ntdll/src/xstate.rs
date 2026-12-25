@@ -8,7 +8,10 @@
 //!
 //! In 32-bit code the `CONTEXT` is the x86 one (0x2CC bytes, 4-byte aligned)
 //! and its flags have `CONTEXT_i386`; the x87 and SSE state are its
-//! `FloatSave` and `ExtendedRegisters` (D1192).
+//! `FloatSave` and `ExtendedRegisters` (D1192). `Legacy` covers
+//! `ExtendedRegisters` only when the flags select them (native run
+//! 51756426351, D1253). That run also initialized an x64 context for 32-bit
+//! code, with `CONTEXT_AMD64`, which is refused here.
 
 use core::mem::{align_of, size_of};
 
@@ -33,11 +36,7 @@ const ARCH: u32 = Context::I386;
 /// What a context buffer needs besides the `CONTEXT`: the `CONTEXT_EX`
 /// as Windows sizes it (0x20, with `KernelCet`), and the slack to align
 /// the `CONTEXT`.
-#[cfg(not(target_arch = "x86"))]
 const CONTEXT_EX_SIZE: u32 = size_of::<ContextEx>() as u32;
-/// The x86 one ends at `XState` (inferred, D1192).
-#[cfg(target_arch = "x86")]
-const CONTEXT_EX_SIZE: u32 = core::mem::offset_of!(ContextEx, kernel_cet) as u32;
 /// The `CONTEXT` (0x4D0, or 0x2CC).
 const CONTEXT_SIZE: u32 = size_of::<Context>() as u32;
 #[cfg(not(target_arch = "x86"))]
@@ -47,7 +46,10 @@ const ALIGNMENT_SLACK: u32 = align_of::<Context>() as u32 - 1;
 /// `CONTEXT_XSTATE`.
 const XSTATE: u32 = ARCH | 0x40;
 /// `CONTEXT_EX.XState.Offset` without `CONTEXT_XSTATE`, as Windows sets it.
+#[cfg(not(target_arch = "x86"))]
 const NO_XSTATE_OFFSET: i32 = 25;
+#[cfg(target_arch = "x86")]
+const NO_XSTATE_OFFSET: i32 = 33;
 /// The `ContextFlags` bits a context may have.
 const VALID_FLAGS: u32 = 0xD800_0000 | Context::ALL | XSTATE;
 
@@ -60,6 +62,22 @@ fn check(flags: u32) -> Result<(), NtStatus> {
         return Err(NtStatus::NOT_SUPPORTED);
     }
     Ok(())
+}
+
+/// What `CONTEXT_EX.All` covers: in 32-bit code the `CONTEXT_EX` as well
+/// (native run 51756426351, D1253).
+const ALL_LENGTH: u32 = if cfg!(target_arch = "x86") { CONTEXT_SIZE + CONTEXT_EX_SIZE } else { CONTEXT_SIZE };
+
+/// What `CONTEXT_EX.Legacy` covers of a context with `flags`.
+#[cfg(not(target_arch = "x86"))]
+fn legacy_length(_flags: u32) -> u32 {
+    CONTEXT_SIZE
+}
+
+#[cfg(target_arch = "x86")]
+fn legacy_length(flags: u32) -> u32 {
+    let extended = flags & Context::EXTENDED_REGISTERS == Context::EXTENDED_REGISTERS;
+    if extended { CONTEXT_SIZE } else { Context::LEGACY_SIZE as u32 }
 }
 
 fn status(r: Result<(), NtStatus>) -> u32 {
@@ -102,9 +120,9 @@ pub extern "system" fn RtlInitializeExtendedContext2(buffer: Ptr, flags: u32, co
     field!(context, Context.context_flags).write(flags);
     let e = context.add(1).cast::<ContextEx>();
     // Chunk by chunk, in this order; `KernelCet` is not written.
-    let legacy = ContextChunk { offset: (CONTEXT_SIZE as i32).wrapping_neg(), length: CONTEXT_SIZE };
-    field!(e, ContextEx.all).write(legacy);
-    field!(e, ContextEx.legacy).write(legacy);
+    let all = ContextChunk { offset: (CONTEXT_SIZE as i32).wrapping_neg(), length: ALL_LENGTH };
+    field!(e, ContextEx.all).write(all);
+    field!(e, ContextEx.legacy).write(ContextChunk { length: legacy_length(flags), ..all });
     field!(e, ContextEx.xstate).write(ContextChunk { offset: NO_XSTATE_OFFSET, length: 0 });
     write_ptr(context_ex, e.addr());
     NtStatus::SUCCESS.to_raw()

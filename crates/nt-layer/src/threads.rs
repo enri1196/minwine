@@ -713,21 +713,22 @@ pub(crate) fn set_park(b: &NtLayer, tid: u32, teb: u64, park: Arc<sys::park::Par
 /// The thread behind `h` for `NtGetContextThread`/`NtSetContextThread`, and
 /// its park state if it has passed its start gate (D1106); before that its
 /// context is the one it will start with (D792). One that ended is
-/// `STATUS_UNSUCCESSFUL`: `GetThreadContext` on a thread that exited failed
-/// with `ERROR_GEN_FAILURE` (native run 48656215886, D799; the status is
-/// inferred from that error).
+/// `ended`: `GetThreadContext` on a thread that exited failed with
+/// `ERROR_GEN_FAILURE` (native run 48656215886, D799), which is
+/// `STATUS_UNSUCCESSFUL` (native run 51756426351, D1250).
 #[allow(clippy::type_complexity)]
 fn context_target(
     b: &NtLayer,
     ctx: &CallCtx,
     h: Handle,
     needed: u32,
+    ended: NtStatus,
 ) -> Result<(Arc<ThreadObject>, Option<Arc<sys::park::ParkState>>), NtStatus> {
     let t = thread_of(b, ctx, h, needed)?;
     let park = {
         let st = t.state();
         if st.exit_code.is_some() {
-            return Err(NtStatus::UNSUCCESSFUL);
+            return Err(ended);
         }
         match (st.has_run(), &st.park, &st.start_context) {
             (true, Some(p), _) => Some(p.clone()),
@@ -749,7 +750,7 @@ pub(crate) fn get_context(
     out: guest_mem::GuestPtr<nt_types::abi::Context>,
     given: &nt_types::abi::Context,
 ) -> Result<Done, NtStatus> {
-    let (t, park) = context_target(b, ctx, h, th::GET_CONTEXT)?;
+    let (t, park) = context_target(b, ctx, h, th::GET_CONTEXT, NtStatus::UNSUCCESSFUL)?;
     if let Some(park) = park {
         return Ok(Done::wait(park, Wanted::Context { out, given: Box::new(*given) }));
     }
@@ -771,8 +772,8 @@ pub(crate) fn set_context(
     h: Handle,
     given: &nt_types::abi::Context,
 ) -> Result<Done, NtStatus> {
-    let (t, park) = context_target(b, ctx, h, th::SET_CONTEXT)?;
     let flags = given.context_flags;
+    let (t, park) = context_target(b, ctx, h, th::SET_CONTEXT, control::ended_for_set(flags))?;
     if given.sets_debug_registers(flags) {
         return Err(NtStatus::NOT_SUPPORTED);
     }

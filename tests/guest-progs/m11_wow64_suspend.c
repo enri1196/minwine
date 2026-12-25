@@ -224,7 +224,9 @@ static void each_part(void) {
     VirtualFree(pages, 0, MEM_RELEASE);
     memset(&d, 0x11, sizeof d);
     d.ContextFlags = 7;
-    check("no part without CONTEXT_i386 (rule)", GetThreadContext(t, &d) && d.Eip == 0x11111111 && d.Ebx == 0x11111111);
+    // Native run 51756426351 (D1250).
+    check("the parts without CONTEXT_i386, too", GetThreadContext(t, &d) && d.ContextFlags == CONTEXT_FULL && d.Eip == c.Eip
+                                                     && d.Ebx == c.Ebx && d.FloatSave.ControlWord == 0x11111111);
     d.ContextFlags = CONTEXT_DEBUG_REGISTERS;
     check("no debug registers are set", GetThreadContext(t, &d) && !d.Dr0 && !d.Dr3 && !d.Dr7);
 

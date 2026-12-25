@@ -1,7 +1,7 @@
-# M11, D1191, self-checking (tests/guest-progs/m11_wow64_start_context.c):
+# M11, D1191, D1250, self-checking (tests/guest-progs/m11_wow64_start_context.c):
 # the registers of a 32-bit thread created suspended, read and changed before
-# it runs. No golden: the "observe" lines print what D1191 infers, for a
-# Windows run. No native run yet.
+# it runs. No golden. Native run 51756426351 confirmed all but "starts with
+# them", which one register or more failed; it has a line for each now.
 exe = m11_wow64_start_context.exe
 since = M11
 oracle = no

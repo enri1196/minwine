@@ -22,7 +22,9 @@
 //! In a 32-bit program the callback is 32-bit code (D1192), entered with EAX
 //! the status, ECX the address to go on at (`jmp ecx`) and ESP at the return
 //! address of ntdll's stub. There are no raw system calls. The register is the
-//! one public write-ups name for x86 (inferred).
+//! one public write-ups name for x86. That is not Windows Server 2025's way: a
+//! callback that ends with `jmp ecx` ran into a stack overflow in native run
+//! 51756426351, and where it is to go on there is not known yet (D1253).
 
 use core::sync::atomic::{AtomicU64, Ordering};
 

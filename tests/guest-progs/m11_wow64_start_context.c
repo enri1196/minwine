@@ -5,8 +5,9 @@
 // before it has run, with GetThreadContext, SetThreadContext and their
 // Wow64 names; what the thread then starts with. The 32-bit form of
 // m11_start_context.c. Self-checking (oracle = no): "FAIL" and the exit code.
-// "observe" lines print what D1191 infers and a Windows run would settle.
-// No addresses.
+// "observe" lines print what D1191 infers. In native run 51756426351 a thread
+// did not start with all that was set, without saying with what: the lines
+// "starts with ..." ask again, one by one. No addresses.
 #include <stdio.h>
 #include <string.h>
 #include <windows.h>
@@ -129,8 +130,12 @@ int main(void) {
                             && (d.FloatSave.ControlWord & 0xFFFF) == 0x37F);
     check("does not run", WaitForSingleObject(t, 20) == WAIT_TIMEOUT && seen.runs == 1);
     ResumeThread(t);
-    check("starts with them", ended(t, 7) && seen.runs == 2 && seen.edi == top && seen.esi == 0x5AFEC0DE && seen.data == 64 && seen.param == 0x1234
-                                  && seen.cw == 0x37F && seen.mxcsr == 0x9F80);
+    check("ends as its routine says", ended(t, 7) && seen.runs == 2 && seen.param == 0x1234);
+    printf("observe edi set %d 0 %d, esi set %d 0 %d, bytes-below-esp-kept %u, cw %#x, mxcsr %#lx\n", seen.edi == top, seen.edi == 0,
+           seen.esi == 0x5AFEC0DE, seen.esi == 0, seen.data, seen.cw, seen.mxcsr);
+    check("starts with the EDI and ESI set", seen.edi == top && seen.esi == 0x5AFEC0DE);
+    check("starts with the stack as it was written", seen.data == 64);
+    check("starts with the x87 and SSE control words set", seen.cw == 0x37F && seen.mxcsr == 0x9F80);
     check("below the new ESP", seen.esp < top && seen.esp > top - 0x1000);
 
     t = suspended(&c);

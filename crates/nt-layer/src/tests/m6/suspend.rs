@@ -189,6 +189,11 @@ fn the_context_of_a_32_bit_thread_has_x86_parts() {
     assert_eq!(c.r8, 0x66, "x86 has none");
     let debug = Context { dr0: 1, dr7: 1, ..ask(Context32::DEBUG_REGISTERS) };
     assert_eq!(t.context(Set, r.h, &debug).0, NtStatus::NOT_SUPPORTED);
+    // One that has exited (D1250).
+    assert_eq!(t.exit_thread(r.tid, 1), NtReply::ExitThread { exit_status: 1 });
+    assert_eq!(t.context(Get, r.h, &ask(Context32::CONTROL)).0, NtStatus::UNSUCCESSFUL);
+    assert_eq!(t.context(Set, r.h, &ask(Context32::CONTROL)).0, NtStatus::THREAD_IS_TERMINATING);
+    assert_eq!(t.context(Set, r.h, &Context { context_flags: Context::CONTROL, ..new }).0, NtStatus::UNSUCCESSFUL);
 }
 
 #[test]

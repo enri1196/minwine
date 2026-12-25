@@ -3,8 +3,11 @@
 //
 // M11 WoW64 (D1192): the extended-context functions with the x86 CONTEXT, and
 // the process instrumentation callback, entered as 32-bit code on return from
-// a system call. Self-checking (oracle = no): "FAIL" and the exit code. Lines
-// marked "(rule)" are minwine's rules, which no Windows run has shown.
+// a system call. Self-checking (oracle = no): "FAIL" and the exit code. The
+// checks are what native run 51756426351 showed (D1253); "observe" lines ask
+// the next one. With the argument "callback", which that run did not have, the
+// callback is entered too, the way minwine enters it: Windows does not go on at
+// ECX, and m11_wow64_context_probe asks where.
 #include <stdio.h>
 #include <string.h>
 #include <windows.h>
@@ -23,12 +26,8 @@ typedef struct {
     DWORD Length;
 } CHUNK;
 typedef struct {
-    CHUNK All, Legacy, XState;
+    CHUNK All, Legacy, XState, KernelCet;
 } CTX_EX;
-typedef struct {
-    ULONG Version, Reserved;
-    void *Callback;
-} ICB;
 
 typedef BOOL(WINAPI *Initialize2)(void *, DWORD, CONTEXT **, DWORD *, ULONG64);
 typedef BOOL(WINAPI *Optional)(DWORD64);
@@ -66,6 +65,11 @@ static void *nt(const char *name) {
         e_;                                                                                                            \
     })
 
+static void observe(const char *what, DWORD64 v) {
+    printf("observe %s: %#llx\n", what, v);
+    fflush(stdout);
+}
+
 static void contexts(void) {
     Initialize2 init2 = k("InitializeContext2");
     BOOL(WINAPI * init)(void *, DWORD, CONTEXT **, DWORD *) = k("InitializeContext");
@@ -75,31 +79,38 @@ static void contexts(void) {
     Copy copy = k("CopyContext");
     Enabled enabled = k("GetEnabledXStateFeatures"), of_thread = k("GetThreadEnabledXStateFeatures");
     Optional optional = k("EnableProcessOptionalXStateFeatures");
-    static BYTE raw[0x400];
+    static BYTE raw[0x1000];
     CONTEXT *c = 0;
     DWORD len = 0;
 
     SetLastError(0);
     check("length asked", !init(0, CONTEXT_ALL, &c, &len) && GetLastError() == ERROR_INSUFFICIENT_BUFFER);
-    check("length holds a CONTEXT and its CONTEXT_EX", len >= sizeof(CONTEXT) + sizeof(CTX_EX) && len <= 0x300);
+    check("length holds a CONTEXT and its CONTEXT_EX", len == sizeof(CONTEXT) + sizeof(CTX_EX) + 3);
     DWORD small = len - 1;
     check("too small", !init(raw, CONTEXT_ALL, &c, &small) && small == len);
     check("initialized", init(raw + 1, CONTEXT_ALL, &c, &len));
     check("aligned, inside", ((DWORD)c & 3) == 0 && (BYTE *)c > raw && (BYTE *)c <= raw + 4);
     check("flags", c->ContextFlags == CONTEXT_ALL);
     CTX_EX *ex = (CTX_EX *)(c + 1);
-    check("CONTEXT_EX follows (rule)", ex->Legacy.Offset == -(LONG)sizeof(CONTEXT) && ex->Legacy.Length == sizeof(CONTEXT)
-                                           && ex->XState.Length == 0);
+    check("CONTEXT_EX follows", ex->Legacy.Offset == -(LONG)sizeof(CONTEXT) && ex->Legacy.Length == sizeof(CONTEXT)
+                                    && ex->All.Offset == -(LONG)sizeof(CONTEXT) && ex->All.Length == sizeof(CONTEXT) + sizeof(CTX_EX)
+                                    && ex->XState.Offset == 33 && ex->XState.Length == 0);
     DWORD size = 0;
     CONTEXT *(WINAPI * legacy)(CTX_EX *, DWORD *) = nt("RtlLocateLegacyContext");
     check("legacy context located", legacy(ex, &size) == c && size == sizeof(CONTEXT));
     c = 0;
     len = sizeof raw;
     check("initialized with a mask", init2(raw, CONTEXT_CONTROL, &c, &len, 3) && c && c->ContextFlags == CONTEXT_CONTROL);
+    ex = (CTX_EX *)(c + 1);
+    check("without ExtendedRegisters the legacy part is shorter", ex->Legacy.Length == 0xCC && ex->All.Length == sizeof(CONTEXT) + sizeof(CTX_EX));
+    len = sizeof raw;
     SetLastError(0);
-    check("no x64 context (rule)", !init(raw, 0x100001, &c, &len) && GetLastError() == ERROR_INVALID_PARAMETER);
-    SetLastError(0);
-    check("no AVX state (rule)", !init(raw, CONTEXT_ALL | 0x10040, &c, &len) && GetLastError() == ERROR_NOT_SUPPORTED);
+    observe("an x64 context", init(raw, 0x100001, &c, &len));
+    observe("its error", GetLastError());
+    if (!(enabled() & 4)) {
+        SetLastError(0);
+        check("no AVX state without AVX (rule)", !init(raw, CONTEXT_ALL | 0x10040, &c, &len) && GetLastError() == ERROR_NOT_SUPPORTED);
+    }
 
     static CONTEXT a, b;
     memset(&a, 0x11, sizeof a);
@@ -111,24 +122,32 @@ static void contexts(void) {
                               && b.FloatSave.ControlWord == 0x22222222);
     check("flags gain it", b.ContextFlags == (CONTEXT_CONTROL | CONTEXT_INTEGER));
     a.ContextFlags = CONTEXT_ALL;
-    check("extended registers copied", copy(&b, CONTEXT_EXTENDED_REGISTERS, &a) && b.ExtendedRegisters[0] == 0x11
-                                           && b.ExtendedRegisters[511] == 0x11 && b.Dr0 == 0x22222222);
+    check("extended registers copied", copy(&b, CONTEXT_EXTENDED_REGISTERS, &a));
+    static const int at[] = {0, 24, 28, 159, 160, 287, 288, 415, 416, 511};
+    for (int i = 0; i < 10; i++)
+        printf("observe byte %d of ExtendedRegisters: %#x\n", at[i], b.ExtendedRegisters[at[i]]);
+    observe("Dr0 beside them", b.Dr0);
     check("no copy without CONTEXT_i386", !copy(&b, 2, &a));
 
     check("legacy features enabled", (enabled() & 3) == 3 && of_thread() == enabled());
-    check("optional features", optional(3) && !optional(1ull << 18));
+    SetLastError(0);
+    observe("optional features 3", optional(3));
+    observe("its error", GetLastError());
+    SetLastError(0);
+    observe("optional feature 18", optional(1ull << 18));
+    observe("its error", GetLastError());
     DWORD64 mask = 99;
     a.ContextFlags = CONTEXT_ALL;
-    check("mask of a full context (rule)", get_mask(&a, &mask) && mask == 3);
+    check("mask of a full context", get_mask(&a, &mask) && mask == 3);
     a.ContextFlags = CONTEXT_CONTROL;
-    check("mask of a partial one (rule)", get_mask(&a, &mask) && mask == 0);
-    check("mask set (rule)", set_mask(&a, 3) && a.ContextFlags == (CONTEXT_CONTROL | CONTEXT_EXTENDED_REGISTERS));
-    check("AVX not set (rule)", !set_mask(&a, 7));
+    check("mask of a partial one", get_mask(&a, &mask) && mask == 0);
+    check("mask set", set_mask(&a, 3) && a.ContextFlags == (CONTEXT_CONTROL | CONTEXT_EXTENDED_REGISTERS));
+    check("AVX not set", !set_mask(&a, 7));
     a.ContextFlags = 0;
     check("no mask without CONTEXT_i386", !get_mask(&a, &mask) && !set_mask(&a, 3) && !locate(&a, 0, &size));
     a.ContextFlags = CONTEXT_ALL;
-    check("x87 located (rule)", locate(&a, 0, &size) == a.ExtendedRegisters && size == 0xA0);
-    check("SSE located (rule)", locate(&a, 1, &size) == a.ExtendedRegisters + 0xA0 && size == 128);
+    check("x87 located", locate(&a, 0, &size) == a.ExtendedRegisters && size == 0xA0);
+    check("SSE located", locate(&a, 1, &size) == a.ExtendedRegisters + 0xA0 && size == 128);
     check("AVX not located", locate(&a, 2, &size) == 0);
 
     // Each function of ntdll pops its own arguments.
@@ -140,10 +159,24 @@ static void contexts(void) {
     len = sizeof raw;
     init(raw, CONTEXT_ALL, &c, &len);
     ex = (CTX_EX *)(c + 1);
+    // Run 51756426351 ended here, with NULL for the configuration, which is
+    // KUSER_SHARED_DATA's, and for the lengths.
+    void *config = (void *)0x7FFE03D8;
+    ULONG n = 0;
     volatile DWORD before = ESP();
-    int none = feature2(ex, 2, 0, 0) == 0 && feature(ex, 2, 0) == 0 && ex_mask(ex) == 0 && ex_enabled(~0ull) == 3;
+    DWORD64 v = ex_enabled(~0ull);
+    check("RtlGetEnabledExtendedFeatures", (v & 3) == 3 && ESP() == before);
+    v = ex_mask(ex);
+    check("RtlGetExtendedFeaturesMask pops its argument", ESP() == before);
+    observe("the mask", v);
     set_ex_mask(ex, 0);
-    check("no extended feature, stack kept", none && ESP() == before);
+    check("RtlSetExtendedFeaturesMask pops its arguments", ESP() == before);
+    v = feature(ex, 2, &n) != 0;
+    check("RtlLocateExtendedFeature pops its arguments", ESP() == before);
+    observe("feature 2 is there", v);
+    v = feature2(ex, 2, config, &n) != 0;
+    check("RtlLocateExtendedFeature2 pops its arguments", ESP() == before);
+    observe("feature 2 is there by the configuration", v);
 }
 
 // ------------------------------------------------------------ a thread's SSE state
@@ -221,6 +254,17 @@ static LONG ten(void) {
     return icb_runs - n;
 }
 
+// What the class takes, nothing entered: the first 4 bytes are the address.
+static void callback_forms(void) {
+    SetProcess set = nt("NtSetInformationProcess");
+    DWORD zero[6] = {0};
+    int all = 1;
+    for (ULONG n = 4; n <= sizeof zero; n += 4)
+        all = all && set(SELF, CLASS, zero, n) == 0;
+    check("cleared with 4 to 24 bytes", all);
+    check("no bytes at all", set(SELF, CLASS, zero, 0) == (LONG)0xC0000004);
+}
+
 static void callback(void) {
     SetProcess set = nt("NtSetInformationProcess");
     nt_close = nt("NtClose");
@@ -264,26 +308,19 @@ static void callback(void) {
     check("stopped threads keep their statuses", odd == 0 && bad == 0 && calls > 0);
 
     check("cleared", set(SELF, CLASS, &none, 4) == 0 && ten() == 0);
-    ICB i = {1, 0, at};
-    check("set by the structure (rule)", set(SELF, CLASS, &i, sizeof i) == 0 && ten() == 10);
-    i.Callback = 0;
-    i.Version = 0;
-    check("cleared by it (rule)", set(SELF, CLASS, &i, sizeof i) == 0 && ten() == 0);
-    i.Version = 2;
-    check("another version refused (rule)", set(SELF, CLASS, &i, sizeof i) == (LONG)0xC000000D);
-    BYTE x64[16] = {0};
-    check("x64 lengths refused (rule)", set(SELF, CLASS, x64, 8) == (LONG)0xC0000004
-                                            && set(SELF, CLASS, x64, 16) == (LONG)0xC0000004);
-    LONG s = set(SELF, CLASS, 0, 4);
-    if (s != (LONG)0xC0000005)
-        printf("observe no information 0x%08lX\n", s);
-    check("no information", s == (LONG)0xC0000005);
+    void *longer[3] = {at, 0, (void *)1};
+    check("the first 4 of 12 bytes", set(SELF, CLASS, longer, sizeof longer) == 0 && ten() == 10);
+    longer[0] = 0;
+    check("cleared by them", set(SELF, CLASS, longer, sizeof longer) == 0 && ten() == 0);
+    check("no information (rule)", set(SELF, CLASS, 0, 4) == (LONG)0xC0000005);
 }
 
-int main(void) {
+int main(int argc, char **argv) {
     contexts();
     of_a_thread();
-    callback();
+    callback_forms();
+    if (argc > 1 && !strcmp(argv[1], "callback"))
+        callback();
     printf("%s\n", fails ? "failed" : "all ok");
     return fails;
 }

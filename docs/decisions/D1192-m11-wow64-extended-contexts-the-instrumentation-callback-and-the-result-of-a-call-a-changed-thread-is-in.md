@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-24
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1251, D1253
 - **Superseded by:** —
 
 The extended-context functions of ntdll and kernelbase work in 32-bit programs
