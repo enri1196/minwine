@@ -5,9 +5,9 @@
 // DLL_THREAD_ATTACH, threads that start and end meanwhile, the slots in the
 // TEB and the expansion slots. Self-checking (oracle = no); it checks the
 // documented contract ("when the slot is allocated again, its values are
-// zero"), except the lines marked "(rule)", which D1216 infers for
-// NtSetInformationThread(ThreadZeroTlsCell). m11_wow64_tls_free.c builds it
-// for x86.
+// zero"), except the lines marked "(rule)", which are what native run
+// 51756426351 answered to NtSetInformationThread(ThreadZeroTlsCell) (D1216,
+// D1252). m11_wow64_tls_free.c builds it for x86.
 #include <stdio.h>
 #include <windows.h>
 
@@ -204,8 +204,8 @@ static void system_call(SetThread set) {
     TlsSetValue(high, (void *)6);
     check_status("another length (rule)", set(me, cls, &cell, 8), (NTSTATUS_T)0xC0000004);
     check_status("no buffer (rule)", set(me, cls, NULL, 4), (NTSTATUS_T)0xC0000005);
-    check_status("a cell past the last (rule)", set(me, cls, &past, 4), (NTSTATUS_T)0xC000000D);
-    check_status("no cell at all (rule)", set(me, cls, &none, 4), (NTSTATUS_T)0xC000000D);
+    check_status("a cell past the last (rule)", set(me, cls, &past, 4), 0);
+    check_status("no cell at all (rule)", set(me, cls, &none, 4), 0);
     HANDLE e = CreateEventA(NULL, TRUE, FALSE, NULL);
     HANDLE t = CreateThread(NULL, 0, sleeper, e, 0, NULL);
     check_status("another thread's handle (rule)", set(t, cls, &cell, 4), (NTSTATUS_T)0xC000000D);

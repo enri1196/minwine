@@ -932,14 +932,16 @@ fn zeroing_a_tls_cell_reaches_the_runtime_and_checks_its_arguments() {
     assert_eq!(set(&mut t, me, 9), NtStatus::ACCESS_VIOLATION, "the hook's failure");
     assert_eq!(std::mem::take(&mut *cells.0.lock().unwrap()), [0, 1087, 63, 9]);
 
-    assert_eq!(set(&mut t, me, 64 + 1024), NtStatus::INVALID_PARAMETER);
-    assert_eq!(set(&mut t, me, u32::MAX), NtStatus::INVALID_PARAMETER);
+    // Cells nobody has (native run 51756426351, D1252).
+    assert_eq!(set(&mut t, me, 64 + 1024), NtStatus::SUCCESS);
+    assert_eq!(set(&mut t, me, u32::MAX), NtStatus::SUCCESS);
     for len in [0, 3, 5, 8] {
         let s = t.set_thread(me, th::ZERO_TLS_CELL, &vec![0; len]);
         assert_eq!(s, NtStatus::INFO_LENGTH_MISMATCH, "length {len}");
     }
     let (other, _) = t.running_thread();
     assert_eq!(set(&mut t, other, 3), NtStatus::INVALID_PARAMETER, "another thread's handle");
+    assert_eq!(set(&mut t, other, u32::MAX), NtStatus::INVALID_PARAMETER, "whatever the cell");
     assert_eq!(set(&mut t, Handle::CURRENT_PROCESS, 3), NtStatus::OBJECT_TYPE_MISMATCH);
     let e = ok(t.event(0, true, false));
     assert_eq!(set(&mut t, e, 3), NtStatus::OBJECT_TYPE_MISMATCH);

@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-24
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1252
 - **Superseded by:** —
 
 **`NtSetInformationThread(ThreadZeroTlsCell)` writes 0 to one TLS cell of

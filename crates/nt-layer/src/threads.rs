@@ -1060,15 +1060,19 @@ fn cpu_ns(ctx: &CallCtx, t: &ThreadObject, st: &ThreadState) -> u64 {
 
 /// `NtSetInformationThread(ThreadZeroTlsCell)`, which `TlsFree` calls: a
 /// `ULONG` cell becomes 0 in every thread of the process. Microsoft documents
-/// only the class's name; the calling thread as the one valid target and the
-/// statuses are inferred (D1216).
+/// only the class's name; the calling thread as the one valid target, success
+/// for a cell nobody has and the statuses are native run 51756426351's (D1216,
+/// D1252).
 fn zero_tls_cell(b: &NtLayer, ctx: &CallCtx, h: Handle, data: &[u8]) -> Result<NtStatus, NtStatus> {
     if data.len() != 4 {
         return Err(NtStatus::INFO_LENGTH_MISMATCH);
     }
     let cell = u32::read_from(data).unwrap_or(u32::MAX);
-    if thread_of(b, ctx, h, th::SET_INFORMATION)?.tid != ctx.tid || cell >= TLS_CELLS {
+    if thread_of(b, ctx, h, th::SET_INFORMATION)?.tid != ctx.tid {
         return Err(NtStatus::INVALID_PARAMETER);
+    }
+    if cell >= TLS_CELLS {
+        return Ok(NtStatus::SUCCESS);
     }
     b.tls_cells.as_ref().ok_or(NtStatus::NOT_IMPLEMENTED)?.zero(cell)?;
     Ok(NtStatus::SUCCESS)
