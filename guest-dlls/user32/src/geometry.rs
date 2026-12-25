@@ -343,6 +343,14 @@ pub extern "system" fn EnumDisplaySettingsA(name: Ptr, mode: u32, dm: Ptr) -> u3
     call(op::DISPLAY_SETTINGS, &[name, u64::from(mode), dm, 0, 0, 1]) as u32
 }
 
+/// EnumDisplaySettingsExA (D1314): the Ex call with an ANSI device name and a
+/// DEVMODEA.
+#[unsafe(no_mangle)]
+pub extern "system" fn EnumDisplaySettingsExA(name: Ptr, mode: u32, dm: Ptr, flags: u32) -> u32 {
+    let (name, dm) = (nt_types::wide(name), nt_types::wide(dm));
+    call(op::DISPLAY_SETTINGS, &[name, u64::from(mode), dm, u64::from(flags), 1, 1]) as u32
+}
+
 /// ChangeDisplaySettingsExW (D342): the mode is emulated for this process.
 /// A change sends WM_DISPLAYCHANGE to every window; this thread's get it
 /// before the function returns (run r2, change-trace-800).

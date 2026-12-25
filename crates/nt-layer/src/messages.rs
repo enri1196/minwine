@@ -482,6 +482,12 @@ impl Queues {
         self.threads.get(&tid)
     }
 
+    /// SetMessageExtraInfo: the value GetMessageExtraInfo answers until the
+    /// next message is retrieved; the one before (D1314).
+    pub fn set_extra(&mut self, tid: u32, value: u64) -> u64 {
+        self.q(tid).map_or(0, |q| std::mem::replace(&mut q.last.extra, value))
+    }
+
     fn q(&mut self, tid: u32) -> Option<&mut Queue> {
         self.threads.get_mut(&tid)
     }

@@ -304,6 +304,12 @@ impl Clipboard {
         Ok(self.formats.len())
     }
 
+    /// GetUpdatedClipboardFormats: every format, in EnumClipboardFormats'
+    /// order (no need to open; D1314).
+    pub fn all_formats(&self) -> Vec<u32> {
+        self.formats.iter().map(|e| e.format).collect()
+    }
+
     /// EnumClipboardFormats: the format after `prev` (0: the first); 0 at
     /// the end.
     pub fn next_format(&self, tid: u32, prev: u32) -> Result<u32, u32> {

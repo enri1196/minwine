@@ -25,6 +25,7 @@ mod imports;
 mod inject;
 mod keyboard;
 mod listbox;
+mod mask;
 mod mdi;
 mod menu;
 mod mouse;
@@ -39,6 +40,7 @@ mod shape;
 mod shutdown;
 mod state;
 mod station;
+mod tabbed;
 mod text;
 
 use guest_common::field;
@@ -1550,6 +1552,20 @@ pub extern "system" fn GetMessagePos() -> u32 {
 #[unsafe(no_mangle)]
 pub extern "system" fn GetMessageExtraInfo() -> u64 {
     call(op::MESSAGE_INFO, &[2])
+}
+
+/// `LPARAM SetMessageExtraInfo(LPARAM lParam)`: the thread's value, which
+/// GetMessageExtraInfo answers until the next message; the one before.
+#[unsafe(no_mangle)]
+pub extern "system" fn SetMessageExtraInfo(value: SPtr) -> u64 {
+    call(op::MESSAGE_INFO, &[3, nt_types::wide_s(value)])
+}
+
+/// `void SetLastErrorEx(DWORD dwErrCode, DWORD dwType)`: SetLastError; the
+/// type is ignored (Learn).
+#[unsafe(no_mangle)]
+pub extern "system" fn SetLastErrorEx(error: u32, _kind: u32) {
+    ptr::set_last_error(error);
 }
 
 // ------------------------------------------------------------ timers

@@ -1,0 +1,7 @@
+# M11, D1314 (tests/guest-progs/m11_b_p12_text_x86.c): tabbed and grayed text, DrawState, DrawCaption, ANSI characters and keys, clipboard format lists
+# Self-checking, no goldens: it must exit 0 (D49).
+exe = m11_b_p12_text_x86.exe
+since = M11
+oracle = no
+profiles = no-display
+timeout-seconds = 60

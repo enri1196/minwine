@@ -24,6 +24,7 @@ const RT_GROUP_CURSOR: u64 = 12;
 const RT_GROUP_ICON: u64 = 14;
 /// SM_CXICON and SM_CXCURSOR at 96 DPI.
 const DEFAULT_SIZE: i32 = 32;
+const ERROR_FILE_NOT_FOUND: u32 = 2;
 
 fn cur(selector: u64, args: &[u64]) -> u64 {
     let mut v = [0u64; 8];
@@ -451,6 +452,22 @@ pub extern "system" fn LoadCursorFromFileW(path: Ptr) -> u64 {
         ptr::set_last_error(ERROR_INVALID_DATA);
     }
     h
+}
+
+/// LoadCursorFromFileA: the name in the ANSI code page (D1314). A name below
+/// 0x10000 was a system cursor's number once; no file has it.
+#[unsafe(no_mangle)]
+pub extern "system" fn LoadCursorFromFileA(path: Ptr) -> u64 {
+    let path = nt_types::wide(path);
+    if path >> 16 == 0 {
+        ptr::set_last_error(ERROR_FILE_NOT_FOUND);
+        return 0;
+    }
+    let Some(w) = crate::proc::a_to_w(path) else {
+        ptr::set_last_error(8);
+        return 0;
+    };
+    LoadCursorFromFileW(nt_types::narrow(w.addr()))
 }
 
 /// CopyImage of an icon or cursor: a new object at the size asked (run r3

@@ -221,6 +221,21 @@ pub extern "system" fn FrameRect(hdc: SPtr, rc: Ptr, brush: SPtr) -> i32 {
     1
 }
 
+/// `BOOL InvertRect(HDC hDC, const RECT *lprc)`: every pixel inside the
+/// other way round; twice is as before (Learn).
+#[unsafe(no_mangle)]
+pub extern "system" fn InvertRect(hdc: SPtr, rc: Ptr) -> u32 {
+    let (hdc, rc) = (nt_types::wide_s(hdc), nt_types::wide(rc));
+    if rc == 0 {
+        ptr::set_last_error(87);
+        return 0;
+    }
+    let r = Rc::read(rc);
+    let s = |v: i32| i64::from(v) as u64;
+    let (w, h) = (r.r.wrapping_sub(r.l), r.b.wrapping_sub(r.t));
+    crate::call(op::GDI_PATBLT, &[hdc, s(r.l), s(r.t), s(w), s(h), DSTINVERT]) as u32
+}
+
 /// The classic 7 by 7 check mark, as the x of each lit pixel per row.
 const CHECK: [&[i32]; 7] = [&[6], &[5, 6], &[0, 4, 5, 6], &[0, 1, 3, 4, 5], &[0, 1, 2, 3, 4], &[1, 2, 3], &[2]];
 
@@ -404,14 +419,14 @@ const ETO_CLIPPED: u64 = 4;
 const TAB: u16 = 9;
 const ELLIPSIS: [u16; 3] = [0x2E, 0x2E, 0x2E];
 
-struct Metrics {
-    height: i32,
+pub(crate) struct Metrics {
+    pub height: i32,
     ascent: i32,
-    ave: i32,
+    pub ave: i32,
     external: i32,
 }
 
-fn metrics(hdc: u64) -> Option<Metrics> {
+pub(crate) fn metrics(hdc: u64) -> Option<Metrics> {
     let mut tm = TextMetricW::default();
     let p = GuestPtr::of(&mut tm);
     let (ok, _) = call_e(op::GDI_TEXT, &[t::METRICS, hdc, p.addr(), 0]);
@@ -424,7 +439,7 @@ fn metrics(hdc: u64) -> Option<Metrics> {
 
 /// The width of `n` units at `s` in `hdc`'s font, and each unit's extent
 /// into `dx` (when not 0).
-fn extent(hdc: u64, s: u64, n: usize, dx: u64) -> i32 {
+pub(crate) fn extent(hdc: u64, s: u64, n: usize, dx: u64) -> i32 {
     if n == 0 {
         return 0;
     }

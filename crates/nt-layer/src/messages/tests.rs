@@ -539,3 +539,19 @@ fn a_replayed_press_goes_ahead_of_other_input_and_merges_with_nothing() {
     // No queue: ERROR_INVALID_THREAD_ID.
     assert_eq!(q.pointer_front(99, pointer(9, Kind::Move, 0), 0), Err(1444));
 }
+
+/// SetMessageExtraInfo (Learn, D1314): the previous value; the next message
+/// retrieved brings its own.
+#[test]
+fn extra_information_is_the_threads_until_the_next_message() {
+    let e = Engine::new();
+    let mut q = queues(&e);
+    assert_eq!(q.set_extra(A, 7), 0);
+    assert_eq!(q.set_extra(A, 8), 7);
+    assert_eq!(q.queue(A).unwrap().last.extra, 8);
+    assert_eq!(q.queue(B).unwrap().last.extra, 0);
+    post(&mut q, A, 42, 0x401);
+    take(&mut q, A, any(), true, 0);
+    assert_eq!(q.set_extra(A, 9), 0);
+    assert_eq!(q.set_extra(99, 9), 0, "a thread without a queue");
+}

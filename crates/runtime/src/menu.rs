@@ -5,7 +5,7 @@
 use crate::{Runtime, dispatch::lock, vm::Host};
 use gdi::rect::Rect;
 use guest_mem::{GuestMemoryExt, GuestPtr, Plain, field, to_bytes};
-use nt_layer::menus::{INVALID_MENU, Info, MenuInfo, PopupLayout, mf, miim};
+use nt_layer::menus::{INVALID_MENU, Info, MenuInfo, PopupLayout, RESOURCE_DATA_NOT_FOUND, mf, miim};
 use nt_types::abi::{self, MenuBarInfo, MenuItemInfoW};
 use nt_types::window::menu as sel;
 
@@ -43,7 +43,28 @@ const OBJID_SYSMENU: u32 = 0xFFFF_FFFF;
 const FULL_ITEM_INFO: u32 = MenuItemInfoW::SIZE as u32;
 const SHORT_ITEM_INFO: u32 = std::mem::offset_of!(MenuItemInfoW, bmp_item) as u32;
 
+/// The most of a template in memory that is read.
+const MAX_TEMPLATE: usize = 1 << 18;
+
 impl<H: Host> Runtime<H> {
+    /// LoadMenuIndirect: the template at `at`, whose size nobody gives, is
+    /// read page by page until its last item is there. One that never ends,
+    /// or runs into memory that cannot be read, is no template.
+    fn load_menu_in_memory(&self, at: u64) -> R {
+        let mut b = Vec::new();
+        loop {
+            let next = at.checked_add(b.len() as u64).ok_or(BAD_POINTER)?;
+            match self.mem.read_vec(next, 4096 - (next & 4095) as usize) {
+                Ok(page) => b.extend(page),
+                Err(_) => return Err(if b.is_empty() { BAD_POINTER } else { RESOURCE_DATA_NOT_FOUND }),
+            }
+            match lock(&self.windows).menus.load(&b) {
+                Err(RESOURCE_DATA_NOT_FOUND) if b.len() < MAX_TEMPLATE => {}
+                done => return done,
+            }
+        }
+    }
+
     /// A MENUITEMINFOW (cbSize 80, or 72 without hbmpItem; any other is
     /// ERROR_INVALID_PARAMETER, run r3 menu-iteminfo-bad-cbsize).
     fn read_item_info(&self, at: u64) -> std::result::Result<(Info, u32), u32> {
@@ -448,6 +469,7 @@ impl<H: Host> Runtime<H> {
                 Ok(ui.menus.system(hwnd)?)
             }
             sel::BAR_INFO => self.bar_info(a[1], a[2] as u32, a[3] as u32, a[4]),
+            sel::LOAD if a[3] != 0 => self.load_menu_in_memory(a[1]),
             sel::LOAD => {
                 let size = (a[2] as usize).min(1 << 20);
                 let b = self.mem.read_vec(a[1], size).map_err(|_| BAD_POINTER)?;

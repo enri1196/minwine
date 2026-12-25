@@ -76,6 +76,14 @@ pub extern "system" fn RegisterDeviceNotificationW(_recipient: SPtr, filter: Ptr
     (&raw const MARKERS[i]) as u64
 }
 
+/// RegisterDeviceNotificationA (D1314): the A and W functions take the same
+/// filter, whose class is a GUID; only the messages of an ANSI window have
+/// their device names in bytes, and none is sent.
+#[unsafe(no_mangle)]
+pub extern "system" fn RegisterDeviceNotificationA(recipient: SPtr, filter: Ptr, flags: u32) -> u64 {
+    RegisterDeviceNotificationW(recipient, filter, flags)
+}
+
 /// `BOOL UnregisterDeviceNotification(HDEVNOTIFY Handle)`: the
 /// registration ends; a handle that is not live is ERROR_INVALID_HANDLE.
 #[unsafe(no_mangle)]

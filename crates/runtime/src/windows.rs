@@ -2410,6 +2410,11 @@ impl<H: Host> Runtime<H> {
                 let tid = if hwnd == 0 { ctx.tid } else { ui.windows.get(hwnd)?.owner.tid };
                 Ok(u64::from(ui.queues.kill_timer(tid, hwnd, id)))
             }
+            op::MESSAGE_INFO if a[0] == 3 => {
+                // SetMessageExtraInfo (D1314).
+                self.ensure_queue(ctx.tid);
+                Ok(lock(&self.windows).queues.set_extra(ctx.tid, a[1]))
+            }
             op::MESSAGE_INFO => {
                 let ui = lock(&self.windows);
                 let Some(q) = ui.queues.queue(ctx.tid) else { return Ok(0) };

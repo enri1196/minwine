@@ -46,7 +46,8 @@ pub const INPUT_STATE: u32 = 25;
 pub const SET_TIMER: u32 = 26;
 pub const KILL_TIMER: u32 = 27;
 pub const POST_THREAD: u32 = 28;
-/// `[which]`: 0 GetMessageTime, 1 GetMessagePos, 2 GetMessageExtraInfo.
+/// `[which]`: 0 GetMessageTime, 1 GetMessagePos, 2 GetMessageExtraInfo;
+/// `[3, value]`: SetMessageExtraInfo, the previous value (D1314).
 pub const MESSAGE_INFO: u32 = 29;
 pub const IS_UNICODE: u32 = 30;
 /// `[value, record*]`: the procedure behind a procedure handle.
@@ -1938,7 +1939,9 @@ pub mod menu {
     pub const SYSTEM: u64 = 21;
     /// `[hwnd, object, item, MENUBARINFO*]`: GetMenuBarInfo.
     pub const BAR_INFO: u64 = 22;
-    /// `[template*, size]`: LoadMenuIndirectW of an RT_MENU template.
+    /// `[template*, size]`: LoadMenu of an RT_MENU template; `[template*, 0,
+    /// 1]`: LoadMenuIndirect of one in memory, whose size nobody gives
+    /// (D1314).
     pub const LOAD: u64 = 23;
     /// `[hwnd, hdc]`: paint window `hwnd`'s menu bar through its window DC
     /// (DefWindowProc's WM_NCPAINT); 0 when it has none.
@@ -2056,6 +2059,10 @@ pub mod clipboard {
     /// `[format]`: a render for another client begins: the owner may store
     /// without having opened.
     pub const RENDER_BEGIN: u64 = 30;
+    /// `[formats*, capacity]`: GetUpdatedClipboardFormats: the formats, as
+    /// many as fit, whether the clipboard is open or not; how many there are
+    /// (D1314).
+    pub const FORMATS: u64 = 31;
 }
 
 crate::abi_struct! {

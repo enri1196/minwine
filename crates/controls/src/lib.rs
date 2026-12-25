@@ -60,6 +60,7 @@ pub mod rebar;
 pub mod richedit;
 pub mod scroll;
 pub mod status;
+pub mod tabbed;
 pub mod tabs;
 pub mod theme;
 pub mod toolbar;

@@ -8,6 +8,7 @@ use nt_types::Ptr;
 const CP_ACP: u32 = 0;
 const CP_OEMCP: u32 = 1;
 const ERROR_PRIVILEGE_NOT_HELD: u32 = 1314;
+const ERROR_INVALID_ADDRESS: u32 = 487;
 
 /// A character's case mapping as Windows' CharUpper and CharLower give it:
 /// the Unicode simple mapping when it is one character, else the character
@@ -257,6 +258,32 @@ pub extern "system" fn IsCharLowerW(c: u32) -> u32 {
     u32::from(props(c as u16).3)
 }
 
+/// A byte's character in the ANSI code page: the IsChar*A forms are the W
+/// ones' answers for it (D1314).
+fn props_a(c: i8) -> (bool, bool, bool, bool) {
+    props(crate::proc::byte_to_w(c as u8))
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn IsCharAlphaA(c: i8) -> u32 {
+    u32::from(props_a(c).0)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn IsCharAlphaNumericA(c: i8) -> u32 {
+    u32::from(props_a(c).1)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn IsCharUpperA(c: i8) -> u32 {
+    u32::from(props_a(c).2)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn IsCharLowerA(c: i8) -> u32 {
+    u32::from(props_a(c).3)
+}
+
 /// `n` bytes of code page `from` re-encoded in code page `to` at `dst`
 /// (the same buffer allowed): through UTF-16, unmappable characters as the
 /// code page's default.
@@ -352,6 +379,22 @@ pub extern "system" fn OemToCharW(src: Ptr, dst: Ptr) -> u32 {
         return 0;
     }
     let n = ptr::strlen(src) + 1;
+    u32::from(k::MultiByteToWideChar(CP_OEMCP, 0, src, n as i32, dst, n as i32) > 0)
+}
+
+/// `BOOL OemToCharBuffW(LPCSTR lpszSrc, LPWSTR lpszDst, DWORD
+/// cchDstLength)`: that many characters, NULs among them. It is FALSE only
+/// for one address for both buffers, with ERROR_INVALID_ADDRESS (Learn).
+#[unsafe(no_mangle)]
+pub extern "system" fn OemToCharBuffW(src: Ptr, dst: Ptr, n: u32) -> u32 {
+    let (src, dst) = (nt_types::wide(src), nt_types::wide(dst));
+    if src == dst {
+        ptr::set_last_error(ERROR_INVALID_ADDRESS);
+        return 0;
+    }
+    if n == 0 {
+        return 1;
+    }
     u32::from(k::MultiByteToWideChar(CP_OEMCP, 0, src, n as i32, dst, n as i32) > 0)
 }
 

@@ -512,6 +512,117 @@ pub extern "system" fn LoadMenuA(module: Ptr, name: Ptr) -> u64 {
     load_menu(module, name, true)
 }
 
+/// `HMENU LoadMenuIndirectW(const MENUTEMPLATE *)`: a template in memory, the
+/// extended form or not (D1314). Nothing gives its size: the host reads as far
+/// as the item that ends the menu.
+#[unsafe(no_mangle)]
+pub extern "system" fn LoadMenuIndirectW(template: Ptr) -> u64 {
+    let template = nt_types::wide(template);
+    if template == 0 {
+        ptr::set_last_error(87);
+        return 0;
+    }
+    menu(m::LOAD, &[template, 0, 1])
+}
+
+/// LoadMenuIndirectA: the strings of a template are always Unicode (Learn).
+#[unsafe(no_mangle)]
+pub extern "system" fn LoadMenuIndirectA(template: Ptr) -> u64 {
+    LoadMenuIndirectW(template)
+}
+
+const MIM_HELPID: u32 = 4;
+
+/// `DWORD GetMenuContextHelpId(HMENU)`: the menu's help identifier, 0 without
+/// one.
+#[unsafe(no_mangle)]
+pub extern "system" fn GetMenuContextHelpId(h: SPtr) -> u32 {
+    let mut i = MenuInfo { cb_size: size_of::<MenuInfo>() as u32, mask: MIM_HELPID, ..MenuInfo::default() };
+    let i = GuestPtr::of(&mut i);
+    if GetMenuInfo(h, nt_types::narrow(i.addr())) == 0 {
+        return 0;
+    }
+    field!(i, MenuInfo.context_help_id).read()
+}
+
+/// `BOOL SetMenuContextHelpId(HMENU, DWORD)`: one identifier for the whole
+/// menu (Learn).
+#[unsafe(no_mangle)]
+pub extern "system" fn SetMenuContextHelpId(h: SPtr, id: u32) -> u32 {
+    let mut i = MenuInfo {
+        cb_size: size_of::<MenuInfo>() as u32,
+        mask: MIM_HELPID,
+        context_help_id: id,
+        ..MenuInfo::default()
+    };
+    SetMenuInfo(h, nt_types::narrow(ptr::addr_of(&mut i)))
+}
+
+/// `BOOL HiliteMenuItem(HWND hWnd, HMENU hMenu, UINT uIDHiliteItem, UINT
+/// uHilite)`: the item's highlight put on (MF_HILITE) or off, and the bar
+/// drawn again if the menu is the window's; FALSE when there is no such item.
+#[unsafe(no_mangle)]
+pub extern "system" fn HiliteMenuItem(hwnd: SPtr, h: SPtr, id: u32, flags: u32) -> u32 {
+    const MF_HILITE: u32 = 0x80;
+    let by_position = u32::from(flags & MF_BYPOSITION != 0);
+    let mut i =
+        MenuItemInfoW { cb_size: size_of::<MenuItemInfoW>() as u32, mask: MIIM_STATE, ..MenuItemInfoW::default() };
+    let i = GuestPtr::of(&mut i);
+    if GetMenuItemInfoW(h, id, by_position, nt_types::narrow(i.addr())) == 0 {
+        return 0;
+    }
+    let state = field!(i, MenuItemInfoW.state);
+    state.write((state.read() & !MF_HILITE) | (flags & MF_HILITE));
+    if SetMenuItemInfoW(h, id, by_position, nt_types::narrow(i.addr())) == 0 {
+        return 0;
+    }
+    let hwnd = nt_types::wide_s(hwnd);
+    if hwnd != 0 && call_e(op::MENU, &[m::GET_MENU, hwnd]).0 == nt_types::wide_s(h) {
+        paint_bar(hwnd);
+    }
+    1
+}
+
+/// ChangeMenu, which AppendMenu, InsertMenu, ModifyMenu, DeleteMenu and
+/// RemoveMenu replaced (`winuser.h`): `flags` names the one with MF_APPEND,
+/// MF_CHANGE, MF_DELETE or MF_REMOVE, none of them being MF_INSERT, `cmd` the
+/// item there is and `new` the identifier of the one made (inferred from the
+/// parameters' names and the flags' values).
+fn change(h: SPtr, cmd: u32, item: Ptr, new: u32, flags: u32, ansi: bool) -> u32 {
+    const MF_CHANGE: u32 = 0x80;
+    const MF_APPEND: u32 = 0x100;
+    const MF_DELETE: u32 = 0x200;
+    const MF_REMOVE: u32 = 0x1000;
+    let (menu, item) = (nt_types::wide_s(h), nt_types::wide(item));
+    // A submenu's handle comes in 32 bits. In a 64-bit process it has the
+    // letters of its table above bit 48 (nt-layer `marks.rs`), as `h` has.
+    let high = if flags & MF_POPUP != 0 { menu >> 48 << 48 } else { 0 };
+    let id = high | u64::from(new);
+    if flags & MF_APPEND != 0 {
+        insert(menu, u32::MAX, (flags & !MF_APPEND) | MF_BYPOSITION, id, item, ansi)
+    } else if flags & MF_DELETE != 0 {
+        DeleteMenu(h, cmd, flags & !MF_DELETE)
+    } else if flags & MF_CHANGE != 0 {
+        modify(menu, cmd, flags & !MF_CHANGE, id, item, ansi)
+    } else if flags & MF_REMOVE != 0 {
+        RemoveMenu(h, cmd, flags & !MF_REMOVE)
+    } else {
+        insert(menu, cmd, flags, id, item, ansi)
+    }
+}
+
+/// `BOOL ChangeMenuW(HMENU hMenu, UINT cmd, LPCWSTR lpszNewItem, UINT
+/// cmdInsert, UINT flags)`.
+#[unsafe(no_mangle)]
+pub extern "system" fn ChangeMenuW(h: SPtr, cmd: u32, item: Ptr, new: u32, flags: u32) -> u32 {
+    change(h, cmd, item, new, flags, false)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn ChangeMenuA(h: SPtr, cmd: u32, item: Ptr, new: u32, flags: u32) -> u32 {
+    change(h, cmd, item, new, flags, true)
+}
+
 /// DefWindowProc's WM_NCPAINT: a top-level window's menu bar through its
 /// window DC (D370); nothing else of the frame is minwine's to draw (D366).
 pub(crate) fn paint_bar(hwnd: u64) {

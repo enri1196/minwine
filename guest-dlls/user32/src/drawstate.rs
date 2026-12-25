@@ -1,16 +1,15 @@
-//! DrawStateW (D905): text, an icon, a bitmap or a program's drawing at a
-//! point, in the normal state, and text in the disabled (embossed) and
-//! mono states. The dithered state (DSS_UNION), and the disabled and mono
-//! states of an icon, a bitmap or a program's drawing, need the image as a
-//! mask, which this subset does not make: they fail with
-//! ERROR_NOT_SUPPORTED (`limit user32-drawstate`), drawing nothing.
+//! DrawState (D905, D1314): text, an icon, a bitmap or a program's drawing
+//! at a point as it is, disabled (embossed), dithered, or in one brush. The
+//! last three work on the image as a one-bit mask (`mask.rs`).
 
 use crate::call_e;
-use crate::draw::{DrawTextW, GetSysColor};
+use crate::draw::{DrawTextW, GetSysColorBrush};
+use crate::mask::Canvas;
 use crate::ptr;
+use guest_common::field;
 use nt_types::Ptr;
 use nt_types::SPtr;
-use nt_types::abi::{Bitmap, LogBrush, Point, Rect};
+use nt_types::abi::{Bitmap, IconInfo, Point, Rect};
 use nt_types::window::{self as op, gdi_dc, gdi_text as t};
 
 const DST_COMPLEX: u32 = 0;
@@ -35,7 +34,7 @@ const COLOR_3DSHADOW: i32 = 16;
 const COLOR_3DHILIGHT: i32 = 20;
 const DI_NORMAL: u32 = 3;
 const SRCCOPY: u64 = 0x00CC_0020;
-const ERROR_NOT_SUPPORTED: u32 = 50;
+const ERROR_NOT_ENOUGH_MEMORY: u32 = 8;
 const ERROR_INVALID_PARAMETER: u32 = 87;
 
 fn fail(e: u32) -> u32 {
@@ -49,7 +48,7 @@ fn text_state(hdc: u64, which: u64, v: u32) -> u32 {
     call_e(op::GDI_TEXT, &[t::STATE, hdc, which, 1, u64::from(v)]).0 as u32
 }
 
-/// GetObjectW's answer for `object` as a `T` (a LOGBRUSH, a BITMAP), if
+/// GetObjectW's answer for `object` as a `T` (a BITMAP), if
 /// it is one.
 fn object<T: Default>(object: u64) -> Option<T> {
     let mut v = T::default();
@@ -82,23 +81,212 @@ fn text_at(hdc: u64, text: u64, n: i32, x: i32, y: i32, cx: i32, cy: i32, format
     DrawTextW(nt_types::narrow(hdc), nt_types::narrow(text), n, nt_types::narrow(ptr::addr_of(&mut r)), format) != 0
 }
 
+/// An icon's own size, from its colour or mask bitmap.
+pub(crate) fn icon_size(icon: u64) -> Option<(i32, i32)> {
+    let mut i = IconInfo::default();
+    if crate::cursor::GetIconInfo(nt_types::narrow(icon), nt_types::narrow(ptr::addr_of(&mut i))) == 0 {
+        return None;
+    }
+    let i = ptr::GuestPtr::of(&mut i);
+    let color = nt_types::wide_s(field!(i, IconInfo.color).read());
+    let mask = nt_types::wide_s(field!(i, IconInfo.mask).read());
+    // A black and white icon's one bitmap holds both of its masks.
+    let size = if color != 0 { bitmap_size(color) } else { bitmap_size(mask).map(|(w, h)| (w, h / 2)) };
+    for b in [color, mask] {
+        if b != 0 {
+            crate::mask::delete(b);
+        }
+    }
+    size
+}
+
+/// What DrawState draws.
+struct Image {
+    ty: u32,
+    /// The program's procedure, or 0.
+    f: u64,
+    data: u64,
+    wdata: u64,
+    /// A string in UTF-16, its units, and DrawText's format for it.
+    units: u64,
+    n: i32,
+    format: u32,
+    size: (i32, i32),
+}
+
+impl Image {
+    fn draw(&self, hdc: u64, x: i32, y: i32) -> bool {
+        let (cx, cy) = self.size;
+        if self.f != 0 && matches!(self.ty, DST_COMPLEX | DST_TEXT | DST_PREFIXTEXT) {
+            let (w, h) = (i64::from(cx) as u64, i64::from(cy) as u64);
+            return at_origin(hdc, x, y, || ptr::call5(self.f, hdc, self.data, self.wdata, w, h)) as u32 != 0;
+        }
+        match self.ty {
+            DST_ICON => {
+                crate::cursor::DrawIconEx(
+                    nt_types::narrow(hdc),
+                    x,
+                    y,
+                    nt_types::narrow(self.data),
+                    cx,
+                    cy,
+                    0,
+                    0,
+                    DI_NORMAL,
+                ) != 0
+            }
+            DST_BITMAP => bitmap(hdc, self.data, x, y, cx, cy) != 0,
+            _ => {
+                let mode = text_state(hdc, 2, 1);
+                let ok = text_at(hdc, self.units, self.n, x, y, cx, cy, self.format);
+                text_state(hdc, 2, mode);
+                ok
+            }
+        }
+    }
+
+    /// The image in one bit, what is not white being black.
+    fn mask(&self, hdc: u64) -> Option<Canvas> {
+        let whole = matches!(self.ty, DST_ICON | DST_BITMAP);
+        let c = Canvas::new(hdc, self.size, !whole)?;
+        if !self.draw(c.hdc, 0, 0) {
+            return None;
+        }
+        if whole { c.into_mono() } else { Some(c) }
+    }
+}
+
+/// DrawState's work. Learn: `cx` and `cy` 0 take the image's size (text's
+/// from its extent in the DC's font, a bitmap's from the bitmap, an icon's
+/// own); text's length `wdata` 0 means NUL-terminated; a procedure draws
+/// DST_COMPLEX, and DST_TEXT or DST_PREFIXTEXT when one is given; for every
+/// state but the normal one the image is first made monochrome.
+///
+/// The disabled state draws the image in the 3D highlight colour one pixel
+/// right and down, then in the 3D shadow colour over it (inferred from
+/// Windows' embossed look); DSS_UNION draws every second pixel in the DC's
+/// text colour (inferred: the colour a monochrome bitmap's black takes); a
+/// DST_COMPLEX without a procedure or a size, an unknown type, more than one
+/// state, or DSS_MONO without a brush, is ERROR_INVALID_PARAMETER
+/// (inferred).
+#[allow(clippy::too_many_arguments)]
+fn draw_state(
+    hdc: u64,
+    brush: u64,
+    f: u64,
+    data: u64,
+    wdata: u64,
+    at: (i32, i32),
+    size: (i32, i32),
+    flags: u32,
+    ansi: bool,
+) -> u32 {
+    let ty = flags & 0xF;
+    let effect = flags & (DSS_UNION | DSS_DISABLED | DSS_MONO);
+    let is_text = matches!(ty, DST_TEXT | DST_PREFIXTEXT);
+    if ty > DST_BITMAP
+        || (ty == DST_COMPLEX && (f == 0 || size.0 == 0 || size.1 == 0))
+        || effect.count_ones() > 1
+        || (effect == DSS_MONO && brush == 0)
+    {
+        return fail(ERROR_INVALID_PARAMETER);
+    }
+    let mut image = Image { ty, f, data, wdata, units: 0, n: 0, format: DT_SINGLELINE | DT_NOCLIP, size };
+    let mut text = None;
+    let measured = size.0 == 0 || size.1 == 0;
+    if is_text && (f == 0 || measured) {
+        if data == 0 {
+            return fail(ERROR_INVALID_PARAMETER);
+        }
+        // A length of zero is the string's own.
+        image.n = match wdata as u32 as i32 {
+            0 if ansi => ptr::strlen(data) as i32,
+            0 => ptr::wcslen(data) as i32,
+            n => n.max(0),
+        };
+        image.units = data;
+        if ansi {
+            let Some((b, n)) = crate::tabbed::counted_a_to_w(data, image.n) else {
+                return fail(ERROR_NOT_ENOUGH_MEMORY);
+            };
+            (image.units, image.n) = (b.addr(), n);
+            text = Some(b);
+        }
+        if ty == DST_TEXT {
+            image.format |= DT_NOPREFIX;
+        }
+        if flags & DSS_HIDEPREFIX != 0 {
+            image.format |= DT_HIDEPREFIX;
+        }
+        if flags & DSS_PREFIXONLY != 0 {
+            image.format |= DT_PREFIXONLY;
+        }
+        if flags & DSS_RIGHT != 0 {
+            image.format |= DT_RIGHT;
+        }
+    }
+    if measured {
+        let own = match ty {
+            DST_ICON => icon_size(data),
+            DST_BITMAP => bitmap_size(data),
+            _ => {
+                let mut r = Rect::default();
+                DrawTextW(
+                    nt_types::narrow(hdc),
+                    nt_types::narrow(image.units),
+                    image.n,
+                    nt_types::narrow(ptr::addr_of(&mut r)),
+                    (image.format & !(DT_PREFIXONLY | DT_RIGHT)) | DT_CALCRECT,
+                );
+                let r = ptr::GuestPtr::of(&mut r).read();
+                Some((r.right - r.left, r.bottom - r.top))
+            }
+        };
+        let Some((w, h)) = own else { return fail(ERROR_INVALID_PARAMETER) };
+        image.size = (if size.0 == 0 { w } else { size.0 }, if size.1 == 0 { h } else { size.1 });
+    }
+    if is_text && f == 0 && image.n == 0 {
+        return 1;
+    }
+    let r = u32::from(match effect {
+        0 => image.draw(hdc, at.0, at.1),
+        _ => with_effect(&image, hdc, brush, at, effect),
+    });
+    drop(text);
+    r
+}
+
+/// The image's mask in the colours of `effect`.
+fn with_effect(image: &Image, hdc: u64, brush: u64, (x, y): (i32, i32), effect: u32) -> bool {
+    let Some(m) = image.mask(hdc) else { return false };
+    match effect {
+        DSS_DISABLED => {
+            m.stamp(hdc, x.saturating_add(1), y.saturating_add(1), GetSysColorBrush(COLOR_3DHILIGHT))
+                && m.stamp(hdc, x, y, GetSysColorBrush(COLOR_3DSHADOW))
+        }
+        DSS_MONO => m.stamp(hdc, x, y, brush),
+        _ => {
+            let color = call_e(op::GDI_TEXT, &[t::STATE, hdc, 0, 0, 0]).0;
+            let brush = call_e(op::GDI_BRUSH, &[color]).0;
+            if brush == 0 {
+                return false;
+            }
+            let ok = m.dither() && m.stamp(hdc, x, y, brush);
+            crate::mask::delete(brush);
+            ok
+        }
+    }
+}
+
 /// `BOOL DrawStateW(HDC hdc, HBRUSH hbrFore, DRAWSTATEPROC qfnCallBack,
 /// LPARAM lData, WPARAM wData, int x, int y, int cx, int cy, UINT uFlags)`
-/// (D905). Learn: `cx` and `cy` 0 take the image's size (text's from its
-/// extent in the DC's font, a bitmap's from the bitmap, an icon's own);
-/// text's length `wData` 0 means NUL-terminated; a procedure draws
-/// DST_COMPLEX, and DST_TEXT or DST_PREFIXTEXT when one is given; DSS_MONO
-/// uses `hbrFore`'s colour. The disabled state draws the text in the 3D
-/// highlight colour one pixel right and down, then in the 3D shadow colour
-/// over it (inferred from Windows' embossed look). A DST_COMPLEX without a
-/// procedure, an unknown type, or DSS_MONO without a solid brush, is
-/// ERROR_INVALID_PARAMETER (inferred).
+/// (D905, D1314).
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn DrawStateW(
     hdc: SPtr,
     brush: SPtr,
-    proc_: Ptr,
+    f: Ptr,
     data: SPtr,
     wdata: Ptr,
     x: i32,
@@ -107,94 +295,28 @@ pub extern "system" fn DrawStateW(
     cy: i32,
     flags: u32,
 ) -> u32 {
-    let hdc = nt_types::wide_s(hdc);
-    let brush = nt_types::wide_s(brush);
-    let proc_ = nt_types::wide(proc_);
-    let data = nt_types::wide_s(data);
-    let wdata = nt_types::wide(wdata);
-    let ty = flags & 0xF;
-    let effect = flags & (DSS_UNION | DSS_DISABLED | DSS_MONO);
-    let is_text = matches!(ty, DST_TEXT | DST_PREFIXTEXT);
-    if !matches!(ty, DST_COMPLEX | DST_TEXT | DST_PREFIXTEXT | DST_ICON | DST_BITMAP)
-        || (ty == DST_COMPLEX && proc_ == 0)
-    {
-        return fail(ERROR_INVALID_PARAMETER);
-    }
-    if effect & DSS_UNION != 0 || (effect != 0 && (!is_text || proc_ != 0)) || effect == DSS_DISABLED | DSS_MONO {
-        return fail(ERROR_NOT_SUPPORTED);
-    }
-    let (mut cx, mut cy) = (cx, cy);
-    let mut format = DT_SINGLELINE | DT_NOCLIP;
-    let mut n = 0i32;
-    if is_text {
-        n = if wdata == 0 { ptr::wcslen(data) as i32 } else { wdata as u32 as i32 };
-        if ty == DST_TEXT {
-            format |= DT_NOPREFIX;
-        }
-        if flags & DSS_HIDEPREFIX != 0 {
-            format |= DT_HIDEPREFIX;
-        }
-        if flags & DSS_PREFIXONLY != 0 {
-            format |= DT_PREFIXONLY;
-        }
-        if cx == 0 || cy == 0 {
-            let mut r = Rect::default();
-            DrawTextW(
-                nt_types::narrow(hdc),
-                nt_types::narrow(data),
-                n,
-                nt_types::narrow(ptr::addr_of(&mut r)),
-                (format & !DT_PREFIXONLY) | DT_CALCRECT,
-            );
-            if cx == 0 {
-                cx = r.right - r.left;
-            }
-            if cy == 0 {
-                cy = r.bottom - r.top;
-            }
-        }
-        if flags & DSS_RIGHT != 0 {
-            format |= DT_RIGHT;
-        }
-    }
-    if proc_ != 0 && (ty == DST_COMPLEX || is_text) {
-        let r =
-            at_origin(hdc, x, y, || ptr::call5(proc_, hdc, data, wdata, i64::from(cx) as u64, i64::from(cy) as u64));
-        return u32::from(r as u32 != 0);
-    }
-    match ty {
-        DST_ICON => {
-            crate::cursor::DrawIconEx(nt_types::narrow(hdc), x, y, nt_types::narrow(data), cx, cy, 0, 0, DI_NORMAL)
-        }
-        DST_BITMAP => bitmap(hdc, data, x, y, cx, cy),
-        _ => {
-            let mode = text_state(hdc, 2, 1);
-            let ok = match effect {
-                DSS_DISABLED => {
-                    let old = text_state(hdc, 0, GetSysColor(COLOR_3DHILIGHT));
-                    let a = text_at(hdc, data, n, x + 1, y + 1, cx, cy, format);
-                    text_state(hdc, 0, GetSysColor(COLOR_3DSHADOW));
-                    let b = text_at(hdc, data, n, x, y, cx, cy, format);
-                    text_state(hdc, 0, old);
-                    a && b
-                }
-                DSS_MONO => {
-                    // A BS_SOLID (0) brush's colour.
-                    let Some(lb) = object::<LogBrush>(brush).filter(|b| b.style == 0) else {
-                        text_state(hdc, 2, mode);
-                        return fail(ERROR_INVALID_PARAMETER);
-                    };
-                    let old = text_state(hdc, 0, lb.color);
-                    let a = text_at(hdc, data, n, x, y, cx, cy, format);
-                    text_state(hdc, 0, old);
-                    a
-                }
-                _ => text_at(hdc, data, n, x, y, cx, cy, format),
-            };
-            text_state(hdc, 2, mode);
-            u32::from(ok)
-        }
-    }
+    let (hdc, brush, f) = (nt_types::wide_s(hdc), nt_types::wide_s(brush), nt_types::wide(f));
+    draw_state(hdc, brush, f, nt_types::wide_s(data), nt_types::wide(wdata), (x, y), (cx, cy), flags, false)
+}
+
+/// DrawStateA: a string without a procedure is in the ANSI code page, its
+/// length in bytes.
+#[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)]
+pub extern "system" fn DrawStateA(
+    hdc: SPtr,
+    brush: SPtr,
+    f: Ptr,
+    data: SPtr,
+    wdata: Ptr,
+    x: i32,
+    y: i32,
+    cx: i32,
+    cy: i32,
+    flags: u32,
+) -> u32 {
+    let (hdc, brush, f) = (nt_types::wide_s(hdc), nt_types::wide_s(brush), nt_types::wide(f));
+    draw_state(hdc, brush, f, nt_types::wide_s(data), nt_types::wide(wdata), (x, y), (cx, cy), flags, true)
 }
 
 /// A bitmap copied at `x`, `y` (`cx` or `cy` 0: the bitmap's width or

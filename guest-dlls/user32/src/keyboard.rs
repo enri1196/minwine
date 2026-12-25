@@ -135,6 +135,20 @@ pub extern "system" fn LoadKeyboardLayoutA(klid: Ptr, flags: u32) -> u64 {
     LoadKeyboardLayoutW(nt_types::narrow(crate::ptr::addr_of(&mut w)), flags)
 }
 
+/// `HKL LoadKeyboardLayoutEx(HKL hkl, PCWSTR pwszKLID, UINT Flags)`:
+/// undocumented; phnt says that it loads a layout "onto an existing layout
+/// handle". The layout asked for is loaded, and the existing one unloaded
+/// when it is another (inferred: the new one takes its place).
+#[unsafe(no_mangle)]
+pub extern "system" fn LoadKeyboardLayoutEx(hkl: SPtr, klid: Ptr, flags: u32) -> u64 {
+    let h = LoadKeyboardLayoutW(klid, flags);
+    let old = nt_types::wide_s(hkl);
+    if h != 0 && old != 0 && old != h {
+        call(op::KEYBOARD, &[k::UNLOAD, old]);
+    }
+    h
+}
+
 /// Activate `hkl` for the calling thread: its previous layout. A change
 /// tells the thread's focus window (else its active window), or the window
 /// `requested` that asked through WM_INPUTLANGCHANGEREQUEST, which hears
@@ -217,12 +231,18 @@ pub extern "system" fn ToUnicode(vk: u32, scan: u32, keys: Ptr, buffer: Ptr, siz
 /// one byte each (r2 `toascii-*`).
 #[unsafe(no_mangle)]
 pub extern "system" fn ToAscii(vk: u32, scan: u32, keys: Ptr, out: Ptr, flags: u32) -> i32 {
-    let keys = nt_types::wide(keys);
-    let out = nt_types::wide(out);
+    ToAsciiEx(vk, scan, keys, out, flags, 0)
+}
+
+/// `int ToAsciiEx(UINT uVirtKey, UINT uScanCode, const BYTE *lpKeyState,
+/// LPWORD lpChar, UINT uFlags, HKL dwhkl)`: ToAscii in the layout `dwhkl`
+/// (D1314).
+#[unsafe(no_mangle)]
+pub extern "system" fn ToAsciiEx(vk: u32, scan: u32, keys: Ptr, out: Ptr, flags: u32, hkl: SPtr) -> i32 {
     let mut w = [0u16; 2];
-    let rc = ToUnicodeEx(vk, scan, nt_types::narrow(keys), nt_types::narrow(crate::ptr::addr_of(&mut w)), 2, flags, 0);
+    let rc = ToUnicodeEx(vk, scan, keys, nt_types::narrow(crate::ptr::addr_of(&mut w)), 2, flags, hkl);
     let n = if rc == -1 { 1 } else { rc.clamp(0, 2) as usize };
-    let out = GuestPtr::<u8>::new(out);
+    let out = GuestPtr::<u8>::new(nt_types::wide(out));
     for (i, u) in w.iter().take(n).enumerate() {
         out.add(i).write(crate::proc::w_to_byte(*u));
     }
@@ -273,6 +293,36 @@ pub extern "system" fn VkKeyScanW(ch: u16) -> i16 {
 #[unsafe(no_mangle)]
 pub extern "system" fn VkKeyScanA(ch: i8) -> i16 {
     VkKeyScanW(crate::proc::byte_to_w(ch as u8))
+}
+
+/// `SHORT VkKeyScanExA(CHAR ch, HKL dwhkl)`: VkKeyScanA in the layout
+/// `dwhkl` (D1314).
+#[unsafe(no_mangle)]
+pub extern "system" fn VkKeyScanExA(ch: i8, hkl: SPtr) -> i16 {
+    VkKeyScanExW(crate::proc::byte_to_w(ch as u8), hkl)
+}
+
+/// `DWORD OemKeyScan(WORD wOemChar)`: the scan code of the key that types an
+/// OEM character in the low word and VkKeyScan's shift state in the high one;
+/// -1 for a character past 0xFF, one no key types, and one that takes
+/// CTRL+ALT (Learn), whose shift state has the bits 2 and 4.
+#[unsafe(no_mangle)]
+pub extern "system" fn OemKeyScan(ch: u16) -> u32 {
+    const NONE: u32 = u32::MAX;
+    if ch > 0xFF {
+        return NONE;
+    }
+    let (mut byte, mut w) = (ch as u8, 0u16);
+    let to = crate::ptr::addr_of(&mut w);
+    if crate::imports::MultiByteToWideChar(1, 0, crate::ptr::addr_of(&mut byte), 1, to, 1) != 1 {
+        return NONE;
+    }
+    let key = VkKeyScanW(GuestPtr::of(&mut w).read()) as u16;
+    let (vk, shift) = (u32::from(key & 0xFF), u32::from(key >> 8));
+    if key == 0xFFFF || shift & 6 == 6 {
+        return NONE;
+    }
+    MapVirtualKeyW(vk, 0) & 0xFFFF | shift << 16
 }
 
 #[unsafe(no_mangle)]
@@ -546,4 +596,12 @@ pub fn ime_caret(hwnd: u64, x: i32, y: i32) {
     if e == 0 && r & (1 << IMN_SETCOMPOSITIONWINDOW) != 0 {
         notify_context(ctx, IMN_SETCOMPOSITIONWINDOW);
     }
+}
+
+/// `BOOL CheckDBCSEnabledExt(void)` (phnt: "whether DBCS input is enabled in
+/// the current session"): SM_DBCSENABLED's answer (inferred), FALSE for the
+/// code pages there are (D314).
+#[unsafe(no_mangle)]
+pub extern "system" fn CheckDBCSEnabledExt() -> u32 {
+    u32::from(crate::geometry::GetSystemMetrics(42) != 0)
 }
