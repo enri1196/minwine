@@ -1,0 +1,40 @@
+InsertMenuItemA: ok
+the W form reads the converted string: ok
+a NULL buffer asks for the length: ok
+the string comes in the code page: ok
+a short buffer cuts it: ok
+SetMenuItemInfoA: ok
+GetMenuStringA cuts and measures: ok
+the size without hbmpItem: ok
+another size is refused: ok
+by the setter too: ok
+GetMenuCheckMarkDimensions: ok
+DrawTextA measures as DrawTextW does: ok
+a count stops it: ok
+without DT_MODIFYSTRING the string stays: ok
+DrawTextExA takes the parameters: FAILED
+DT_MODIFYSTRING shortens it as the W form does: ok
+another cbSize is refused: ok
+the MDI windows exist: ok
+DefMDIChildProcA keeps the title: ok
+WM_CHILDACTIVATE activates the child: FAILED
+an active child stays so: ok
+SC_NEXTWINDOW is WM_MDINEXT: FAILED
+SC_PREVWINDOW goes back: FAILED
+WM_MENUCHAR goes to the frame: FAILED
+a maximized child's client area fills the client: FAILED
+a window has no help context at first: ok
+SetWindowContextHelpId: ok
+0 takes it away: ok
+a bad window is refused: ok
+FlashWindow refuses it too: FAILED
+a copy of the program: ok
+made graphical: ok
+a graphical child starts: ok
+WaitForInputIdle times out while it works: ok
+and ends once it finds no message: ok
+at once from then on: FAILED
+a console child starts: ok
+WaitForInputIdle does not wait for it: ok
+a bad handle fails: ok
+m11 user ansi: FAIL
