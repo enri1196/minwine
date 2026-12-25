@@ -1,4 +1,4 @@
-// What P02's programs share (D1163): ntdll's functions looked up by name,
+// What P02's programs share (D1273): ntdll's functions looked up by name,
 // so that a missing export is a line of the output, and the checks'
 // counting. Structures are the SDK's; prototypes are phnt's.
 #ifndef M11_B_P02_H

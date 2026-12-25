@@ -77,12 +77,12 @@ const TABLE: &[(u32, &str, u32)] = &[
     (0x59, "en", 0),                      // LOCALE_SISO639LANGNAME
     (0x5a, "US", 0),                      // LOCALE_SISO3166CTRYNAME
     (0x5c, "en-US", 0),                   // LOCALE_SNAME
-    (0x5d, "h:mm:ss", 0),                 // LOCALE_SDURATION (D1171)
+    (0x5d, "h:mm:ss", 0),                 // LOCALE_SDURATION (D1279)
     (0x67, "eng", 0),                     // LOCALE_SISO639LANGNAME2
     (0x68, "USA", 0),                     // LOCALE_SISO3166CTRYNAME2
-    (0x6c, "Latn;", 0),                   // LOCALE_SSCRIPTS (D1171)
+    (0x6c, "Latn;", 0),                   // LOCALE_SSCRIPTS (D1279)
     (0x6d, "en", 0),                      // LOCALE_SPARENT
-    (0x78, "MMMM d", 0),                  // LOCALE_SMONTHDAY (D1171)
+    (0x78, "MMMM d", 0),                  // LOCALE_SMONTHDAY (D1279)
     (0x79, "h:mm tt", 0),                 // LOCALE_SSHORTTIME
     (0x1001, "English", 0),               // LOCALE_SENGLISHLANGUAGENAME
     (0x1002, "United States", 0),         // LOCALE_SENGLISHCOUNTRYNAME
@@ -100,13 +100,13 @@ const TABLE: &[(u32, &str, u32)] = &[
     (0x100f, "", 0),                      // LOCALE_SABBREVMONTHNAME13
     (0x1010, "1", 10),                    // LOCALE_INEGNUMBER
     (0x1011, "10000", 10),                // LOCALE_IDEFAULTMACCODEPAGE
-    (0x1014, "1", 10),                    // LOCALE_IDIGITSUBSTITUTION (D1171)
+    (0x1014, "1", 10),                    // LOCALE_IDIGITSUBSTITUTION (D1279)
 ];
 
 /// LOCALE_SDAYNAME1..7 (Monday first) and the abbreviations.
 pub const DAYS: [&str; 7] = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 pub const ABBREV_DAYS: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-/// LOCALE_SSHORTESTDAYNAME1..7 (D1171).
+/// LOCALE_SSHORTESTDAYNAME1..7 (D1279).
 pub const SHORTEST_DAYS: [&str; 7] = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"];
 /// LOCALE_SMONTHNAME1..12 and the abbreviations.
 pub const MONTHS: [&str; 12] = [
@@ -532,7 +532,7 @@ pub struct NumberFormat<'a> {
     pub grouping: u32,
     pub decimal: &'a [u16],
     pub thousand: &'a [u16],
-    /// LOCALE_SNEGATIVESIGN: neither structure has it (D1172).
+    /// LOCALE_SNEGATIVESIGN: neither structure has it (D1280).
     pub sign: &'a [u16],
 }
 
@@ -901,7 +901,7 @@ mod tests {
             assert_eq!(number_str("-1234.5", &f, o as u32).as_deref(), Some(*want));
         }
         assert!(valid_number_order(4) && !valid_number_order(5));
-        // A sign and separators only the user can choose (D1172).
+        // A sign and separators only the user can choose (D1280).
         let sign = units("neg");
         let own = NumberFormat { thousand: &[], sign: &sign, ..f };
         let orders = ["(1234.50)", "neg1234.50", "neg 1234.50", "1234.50neg", "1234.50 neg"];

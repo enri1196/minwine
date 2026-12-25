@@ -1,4 +1,4 @@
-//! The user's changes of the locale (D1171): `SetLocaleInfoW` writes them to
+//! The user's changes of the locale (D1279): `SetLocaleInfoW` writes them to
 //! the user's `Control Panel\International`, as Learn says, and the locale
 //! and formatting functions read them there; `SetUserGeoID` and
 //! `SetUserGeoName` do the same for the location. What may be changed, and
@@ -44,7 +44,7 @@ impl User {
     }
 
     /// Those that can alter `lctype`: nothing is read for one that nobody
-    /// can change (D1172).
+    /// can change (D1280).
     pub(crate) fn for_item(which: Which, flags: u32, lctype: u32) -> User {
         if nls_user::changeable(lctype) { User::of(which, flags) } else { User(None) }
     }

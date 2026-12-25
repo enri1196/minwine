@@ -1,4 +1,4 @@
-//! The `RTL_BITMAP` and `RTL_BITMAP_EX` functions (D1165).
+//! The `RTL_BITMAP` and `RTL_BITMAP_EX` functions (D1275).
 //!
 //! ```c
 //! typedef struct { ULONG SizeOfBitMap; PULONG Buffer; } RTL_BITMAP;

@@ -2426,7 +2426,7 @@ nexttoward
 nexttowardf
 tmpfile
 
-; P01 (D1161): what ucrtbase still lacked. The C++ runtime's names are
+; P01 (D1271): what ucrtbase still lacked. The C++ runtime's names are
 ; src/cxxstate.rs, the character classes src/classes.rs, the temporary names
 ; src/tempnames.rs; memmove_s and the rest are beside their relatives.
 ; setjmp and _local_unwind are ntdll's, as __intrinsic_setjmp is (D80).

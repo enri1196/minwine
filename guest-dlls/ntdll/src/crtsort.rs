@@ -1,4 +1,4 @@
-//! ntdll's `qsort`, `bsearch`, their `_s` forms and `_lfind` (M11, D1161)
+//! ntdll's `qsort`, `bsearch`, their `_s` forms and `_lfind` (M11, D1271)
 //! over `crt::sort`. Arguments Learn calls invalid sort nothing and find
 //! nothing (see [`crate::crtmem`]).
 

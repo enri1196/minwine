@@ -731,7 +731,7 @@ pub extern "system" fn RegOpenUserClassesRoot(_token: SPtr, options: u32, sam: u
     open_user(true, sam, out)
 }
 
-// A user's own values, for the locale (D1171): each call opens the key by its
+// A user's own values, for the locale (D1279): each call opens the key by its
 // absolute path, so that it needs no predefined key.
 
 /// `path` below the user's key.

@@ -143,14 +143,14 @@ fn end_thread(code: u32, close: bool) -> ! {
     ExitThread(code)
 }
 
-/// `unsigned long __threadid(void)` (D1161, `_threadid` of `stddef.h`):
+/// `unsigned long __threadid(void)` (D1271, `_threadid` of `stddef.h`):
 /// `GetCurrentThreadId()`.
 #[unsafe(no_mangle)]
 pub extern "C" fn __threadid() -> u32 {
     crate::imports::GetCurrentThreadId()
 }
 
-/// `uintptr_t __threadhandle(void)` (D1161, `_threadhandle` of `stddef.h`):
+/// `uintptr_t __threadhandle(void)` (D1271, `_threadhandle` of `stddef.h`):
 /// `GetCurrentThread()`, the pseudo-handle -2.
 #[unsafe(no_mangle)]
 pub extern "C" fn __threadhandle() -> u64 {

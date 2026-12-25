@@ -21,7 +21,7 @@
 //!    against mingw's (`-nostdlib`). The symbols every guest DLL defines
 //!    itself ([`INTRINSICS`]) are imported as `DATA` there: no thunk
 //!    (D498). A name the crate's `imports!` blocks take from one DLL is left
-//!    out of the others' libraries ([`import_lib_def`], D1162).
+//!    out of the others' libraries ([`import_lib_def`], D1272).
 //! 3. sets the entry point, the fixed preferred base and deterministic
 //!    linking.
 //!
@@ -658,11 +658,11 @@ fn declared_imports(src: &str) -> BTreeMap<String, BTreeSet<String>> {
 /// `dep`, less
 ///
 /// - each name that `src`'s `imports!` blocks declare from another library
-///   and not from this one (D1162). The linker takes a name from the first
+///   and not from this one (D1272). The linker takes a name from the first
 ///   library that has it, so without this the order of the blocks, not the
 ///   library a block names, decided where a function that two DLLs export
 ///   (`_errno` of ucrtbase and ntdll) came from. A name in no block stays in
-///   every library that has it. Only the crate's own `src` is read (D1199):
+///   every library that has it. Only the crate's own `src` is read (D1283):
 ///   for a block in a crate it links (dinput-core, display-class,
 ///   machine-roots, xinput-legacy), the order of the libraries still
 ///   decides. A `cfg` is not looked at, so a block that this build leaves

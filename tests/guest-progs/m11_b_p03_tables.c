@@ -1,7 +1,7 @@
 // level: crt
 // link: ntdll
 // ntdll's private atom tables, handle tables and reader/writer resources
-// (D1165), as far as Wine has them and agrees with the rules there.
+// (D1275), as far as Wine has them and agrees with the rules there.
 
 #include "m11_b_p03.h"
 

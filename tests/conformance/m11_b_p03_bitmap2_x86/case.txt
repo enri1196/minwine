@@ -1,4 +1,4 @@
-# M11, D1165 (tests/guest-progs/m11_b_p03_bitmap2_x86.c): m11_b_p03_bitmap2
+# M11, D1275 (tests/guest-progs/m11_b_p03_bitmap2_x86.c): m11_b_p03_bitmap2
 # built for x86 (no RTL_BITMAP_EX there), self-checking.
 exe = m11_b_p03_bitmap2_x86.exe
 since = M11

@@ -1,6 +1,6 @@
 // level: crt
 //
-// M11, D1171: the ANSI number, currency, location and calendar functions
+// M11, D1279: the ANSI number, currency, location and calendar functions
 // for English (United States), compared with the oracle: texts, sizes and
 // errors. EnumDateFormatsExA is not here: Wine passes its callback the wide
 // text, where Learn has LPSTR (m11_b_p06_formats checks it).

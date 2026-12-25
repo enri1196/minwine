@@ -1,4 +1,4 @@
-//! `wingdi.h` structures of gdi32's further functions (P10, D1179), with
+//! `wingdi.h` structures of gdi32's further functions (P10, D1310), with
 //! the SDK's layouts at both widths.
 
 use super::gdi::{FontSignature, Panose, TextMetricA};

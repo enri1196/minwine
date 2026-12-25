@@ -261,7 +261,7 @@ impl NtStatus {
     pub const CANT_OPEN_ANONYMOUS: Self = Self(0xC000_00A6);
     pub const BAD_TOKEN_TYPE: Self = Self(0xC000_00A8);
     pub const GENERIC_NOT_MAPPED: Self = Self(0xC000_00E6);
-    // Security descriptors and privileges in ntdll (D1163).
+    // Security descriptors and privileges in ntdll (D1273).
     pub const INVALID_PRIMARY_GROUP: Self = Self(0xC000_005B);
     pub const NO_SUCH_PRIVILEGE: Self = Self(0xC000_0060);
     pub const BAD_DESCRIPTOR_FORMAT: Self = Self(0xC000_00E7);

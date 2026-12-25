@@ -1,7 +1,7 @@
 // level: crt
 // link: ntdll
 // ntdll's splay links, red-black nodes and generic tables on splay trees
-// (D1165). Expected output from Wine: the trees' shapes are printed by the
+// (D1275). Expected output from Wine: the trees' shapes are printed by the
 // indices of the nodes, and as hashes for the long random runs.
 
 #include "m11_b_p03.h"

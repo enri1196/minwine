@@ -1,4 +1,4 @@
-The Unicode data and the RFC 3454 tables in minwine (D1116, D1171)
+The Unicode data and the RFC 3454 tables in minwine (D1116, D1279)
 
 ntdll.dll holds tables that Unicode normalization and internationalized
 domain names need (RtlNormalizeString, RtlIdnToAscii and their relatives, and

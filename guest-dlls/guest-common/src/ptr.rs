@@ -386,7 +386,7 @@ macro_rules! pod {
 }
 
 pod!(u8, u16, u32, u64, u128, i8, i16, i32, i64, i128, f32, f64);
-// Calendar dates and NLS versions (D1171).
+// Calendar dates and NLS versions (D1279).
 pod!(nt_types::abi::CalDateTime, nt_types::abi::NlsVersionInfoEx);
 // RichEdit (D1144).
 pod!(

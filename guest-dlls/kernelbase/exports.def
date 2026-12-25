@@ -1101,7 +1101,7 @@ K32GetWsChangesEx
 K32InitializeProcessForWsWatch
 K32QueryWorkingSet
 K32QueryWorkingSetEx
-; P06 (D1171): the rest of the locale functions (nls_calendar.rs, nls_scripts.rs,
+; P06 (D1279): the rest of the locale functions (nls_calendar.rs, nls_scripts.rs,
 ; nls_user.rs, nls.rs).
 EnumCalendarInfoExEx
 EnumDateFormatsExEx

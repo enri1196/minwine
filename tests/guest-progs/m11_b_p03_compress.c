@@ -1,6 +1,6 @@
 // level: crt
 // link: ntdll
-// LZNT1 in ntdll (D1165, D1166), as far as Wine has it and agrees with the
+// LZNT1 in ntdll (D1275, D1276), as far as Wine has it and agrees with the
 // rules there. The streams are generated from the grammar of [MS-XCA].
 
 #include "m11_b_p03_lznt1.h"

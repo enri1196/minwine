@@ -85,7 +85,7 @@ impl FuncInfo {
     }
 
     /// Does a structured exception reach the function's `try` blocks, so that
-    /// `_set_se_translator`'s function is called for it (D1161)?
+    /// `_set_se_translator`'s function is called for it (D1271)?
     pub fn translates(&self) -> bool {
         self.try_count != 0 && !self.ehs()
     }

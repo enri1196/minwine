@@ -1,6 +1,6 @@
 // level: crt
 //
-// M11, D1171, self-checking (D49, oracle = no): kernel32's calendar
+// M11, D1279, self-checking (D49, oracle = no): kernel32's calendar
 // functions, by Learn's pages of the documented ones and the .NET calendars'
 // rules. Wine has none of them. "observe" lines are inferred rules for a
 // native run.

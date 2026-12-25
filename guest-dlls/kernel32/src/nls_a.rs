@@ -1,4 +1,4 @@
-//! kernel32's own forms of the locale functions (D1171): the ANSI ones that
+//! kernel32's own forms of the locale functions (D1279): the ANSI ones that
 //! kernelbase does not have (native run 49113584341) and
 //! `GetDurationFormat`. Each calls the wide function, whose checks and data
 //! it keeps. The text is in the locale's ANSI code page, 1252 for every

@@ -1,7 +1,7 @@
 // level: crt
 // link: ntdll
 // ntdll's tables where Wine lacks them or differs from phnt or the rules of
-// D1165 and D1166 (oracle = no): integer atoms, handle tables on the heap,
+// D1275 and D1276 (oracle = no): integer atoms, handle tables on the heap,
 // resource conversions and failed waits, dynamic hash tables, memory zones
 // and block lookasides. Self-checking.
 
@@ -219,7 +219,7 @@ static DWORD WINAPI waiter(void *exclusive) {
     return 0;
 }
 
-// A wait on a semaphore somebody closed raises its status (inferred, D1166).
+// A wait on a semaphore somebody closed raises its status (inferred, D1276).
 static void failed_waits(void) {
     for (int exclusive = 0; exclusive < 2; exclusive++) {
         DWORD code = 0;

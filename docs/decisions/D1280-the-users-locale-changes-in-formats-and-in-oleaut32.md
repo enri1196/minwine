@@ -1,4 +1,4 @@
-# D1172. The user's locale changes in formats and in oleaut32
+# D1280. The user's locale changes in formats and in oleaut32
 
 - **Status:** active
 - **Recorded:** 2026-12-24
@@ -6,8 +6,8 @@
 - **Amended by:** —
 - **Superseded by:** —
 
-This amends D1171, after the review of package P06. Where the user's changes
-reach is made exact, and three of D1171's rules are corrected. Decided by the
+This amends D1279, after the review of package P06. Where the user's changes
+reach is made exact, and three of D1279's rules are corrected. Decided by the
 agent building the package, and flagged for review in the pull request.
 
 ## Numbers and currency
@@ -28,7 +28,7 @@ agent building the package, and flagged for review in the pull request.
 
 `VariantChangeType` and `VariantChangeTypeEx` print a DATE through kernelbase's
 `GetDateFormatW` and `GetTimeFormatW` (`date_text` in
-`guest-dlls/oleaut32/src/variant.rs`), so D1171 changed them too. They follow
+`guest-dlls/oleaut32/src/variant.rs`), so D1279 changed them too. They follow
 the user's formats, and `VARIANT_NOUSEROVERRIDE` now passes
 `LOCALE_NOUSEROVERRIDE` on, as Learn says of that flag. A date or a time may
 be longer than the 63 characters that fitted before: there is room for 511 of
@@ -65,7 +65,7 @@ reads the sign alone, and only for a negative amount.
 ## Corrected rules
 
 - `GetDurationFormat(Ex)` answers `ERROR_INVALID_PARAMETER` for bad flags.
-  D1171 had `ERROR_INVALID_FLAGS`, which is not among the errors Learn lists.
+  D1279 had `ERROR_INVALID_FLAGS`, which is not among the errors Learn lists.
 - `LOCALE_ICALENDARTYPE` takes only a calendar that the locale has (Learn):
   the Gregorian one, 1. Another is `ERROR_INVALID_PARAMETER`, and is ignored
   when found in the registry.
@@ -74,7 +74,7 @@ reads the sign alone, and only for a negative amount.
 
 ## The source of the eight inferred prototypes
 
-D1171 inferred eight prototypes from "the size of their x86 arguments". The
+D1279 inferred eight prototypes from "the size of their x86 arguments". The
 sizes are those of the decorated names in llvm-mingw's i686 import library,
 `libkernel32.a`: `CompareCalendarDates@12`,
 `ConvertNLSDayOfWeekToWin32DayOfWeek@4`, `GetCalendarDateFormat@24`,

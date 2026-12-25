@@ -1,12 +1,12 @@
-# D1165. M11: ntdll's containers, locks, memory zones and compression
+# D1275. M11: ntdll's containers, locks, memory zones and compression
 
 - **Status:** active
 - **Recorded:** 2026-12-24
 - **Milestone:** M11
-- **Amended by:** D1166
+- **Amended by:** D1276
 - **Superseded by:** —
 
-ntdll exports 156 of package P03's 159 functions (D1160): bitmaps, splay, AVL and red-black trees, generic tables, prefix tables, the pointer mapping, dynamic hash tables, atom tables, handle tables, `RTL_RESOURCE` locks, memory zones, block lookasides, MD4, SHA-1, CRC-32, random numbers and compression. The public structures keep their documented layouts in both widths (`docs/abi.md`). The algorithms are in `crates/rtl` over a `Memory` trait (typed addresses of either pointer width), which ntdll implements with `ptr.rs` and the tests with a byte vector.
+ntdll exports 156 of package P03's 159 functions (D1270): bitmaps, splay, AVL and red-black trees, generic tables, prefix tables, the pointer mapping, dynamic hash tables, atom tables, handle tables, `RTL_RESOURCE` locks, memory zones, block lookasides, MD4, SHA-1, CRC-32, random numbers and compression. The public structures keep their documented layouts in both widths (`docs/abi.md`). The algorithms are in `crates/rtl` over a `Memory` trait (typed addresses of either pointer width), which ntdll implements with `ptr.rs` and the tests with a byte vector.
 
 Decided by the agent that built the package, and flagged for review in the pull request.
 

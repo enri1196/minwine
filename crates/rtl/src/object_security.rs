@@ -1,4 +1,4 @@
-//! Security descriptors of a resource manager's objects (D1163): what
+//! Security descriptors of a resource manager's objects (D1273): what
 //! `RtlNewSecurityObjectEx`, `RtlSetSecurityObjectEx`,
 //! `RtlConvertToAutoInheritSecurityObject` and `RtlQuerySecurityObject`
 //! build, by Learn's `CreatePrivateObjectSecurityEx`,

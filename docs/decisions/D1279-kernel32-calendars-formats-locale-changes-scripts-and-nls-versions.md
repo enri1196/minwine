@@ -1,9 +1,9 @@
-# D1171. kernel32's calendars, formats, locale changes, scripts and NLS versions
+# D1279. kernel32's calendars, formats, locale changes, scripts and NLS versions
 
 - **Status:** active
 - **Recorded:** 2026-12-24
 - **Milestone:** M11
-- **Amended by:** D1172
+- **Amended by:** D1280
 - **Superseded by:** —
 
 kernel32 exports 46 of the 53 functions of package P06 of the base API plan.

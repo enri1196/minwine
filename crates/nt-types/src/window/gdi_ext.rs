@@ -1,4 +1,4 @@
-//! More [`GDI_DC`](super::GDI_DC) selectors (P10, D1179): what gdi32's
+//! More [`GDI_DC`](super::GDI_DC) selectors (P10, D1310): what gdi32's
 //! mapping, region, path, query, palette and bitmap functions ask of the
 //! host. They continue [`gdi_dc`](super::gdi_dc)'s numbers. Planned: the
 //! runtime does not serve them yet (it answers ERROR_INVALID_PARAMETER) and
@@ -131,7 +131,7 @@ pub mod path {
     pub const SELECT_CLIP: u64 = 10;
 }
 
-/// More [`GDI_TEXT`](super::GDI_TEXT) selectors (P10, D1179), continuing
+/// More [`GDI_TEXT`](super::GDI_TEXT) selectors (P10, D1310), continuing
 /// [`gdi_text`](super::gdi_text)'s.
 pub mod text {
     /// `[hdc, first, count, codes*, out*, kind]`: the widths of `count`

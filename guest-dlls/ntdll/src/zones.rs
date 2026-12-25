@@ -1,4 +1,4 @@
-//! ntdll's memory zones and block lookasides (D1165), over [`rtl::zone`].
+//! ntdll's memory zones and block lookasides (D1275), over [`rtl::zone`].
 
 use nt_types::status::NtStatus;
 use nt_types::{Ptr, wide};

@@ -1,4 +1,4 @@
-# M11, D1165 (tests/guest-progs/m11_b_p03_compress.c): LZNT1 decompression
+# M11, D1275 (tests/guest-progs/m11_b_p03_compress.c): LZNT1 decompression
 # and the errors of the compression functions, checked against Wine.
 exe = m11_b_p03_compress.exe
 since = M11

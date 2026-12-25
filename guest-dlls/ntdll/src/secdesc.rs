@@ -1,4 +1,4 @@
-//! Security descriptors (M11, D1163). The rules are `rtl::descriptor`'s and
+//! Security descriptors (M11, D1273). The rules are `rtl::descriptor`'s and
 //! `rtl::acl`'s; this module reads and writes the program's memory, where an
 //! absolute descriptor holds addresses and a self-relative one offsets.
 

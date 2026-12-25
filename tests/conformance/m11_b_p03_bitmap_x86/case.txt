@@ -1,4 +1,4 @@
-# M11, D1165 (tests/guest-progs/m11_b_p03_bitmap_x86.c): m11_b_p03_bitmap
+# M11, D1275 (tests/guest-progs/m11_b_p03_bitmap_x86.c): m11_b_p03_bitmap
 # built for x86.
 exe = m11_b_p03_bitmap_x86.exe
 since = M11

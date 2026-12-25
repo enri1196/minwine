@@ -11,7 +11,7 @@
 //! `GetNumaNodeProcessorMask` (D798 item 4), the atom functions
 //! ([`atom`], D862), the 16-bit file functions with other old ones
 //! ([`legacy`]), the process and system functions of [`procinfo`]
-//! (D1112) and the calendar functions ([`calendar`], D1171).
+//! (D1112) and the calendar functions ([`calendar`], D1279).
 
 #![no_std]
 #![allow(non_snake_case)]

@@ -1,4 +1,4 @@
-//! `RtlMapSecurityErrorToNtStatus` (D1163, D1164): the SSPI errors of
+//! `RtlMapSecurityErrorToNtStatus` (D1273, D1274): the SSPI errors of
 //! `winerror.h` as the NTSTATUS that says the same. phnt documents the
 //! function, nobody the pairs, so the tables are made by a rule.
 

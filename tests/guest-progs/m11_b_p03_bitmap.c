@@ -1,7 +1,7 @@
 // level: crt
 // link: ntdll
 //
-// P03 (D1165): RTL_BITMAP's functions, the bit searches, MD4, SHA-1 and CRC-32,
+// P03 (D1275): RTL_BITMAP's functions, the bit searches, MD4, SHA-1 and CRC-32,
 // printed for the golden: every function here is Wine's too. Wine's
 // clear-run functions misplace the runs, so those are in m11_b_p03_bitmap2.
 

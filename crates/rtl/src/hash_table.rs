@@ -1,5 +1,5 @@
 //! Dynamic hash tables (`RtlCreateHashTable`, ...): the
-//! `RTL_DYNAMIC_HASH_TABLE` of `ntddk.h` (D1165).
+//! `RTL_DYNAMIC_HASH_TABLE` of `ntddk.h` (D1275).
 //!
 //! The program embeds the entries and gives each a signature, its hash. A
 //! table grows one bucket at a time by linear hashing: the buckets below

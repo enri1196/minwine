@@ -1,6 +1,6 @@
 // level: crt
 //
-// M11, D1171, D1172, self-checking (D49, oracle = no): what the user changes with
+// M11, D1279, D1280, self-checking (D49, oracle = no): what the user changes with
 // SetLocaleInfo, SetCalendarInfo and SetUserGeoID, by Learn's pages, and
 // what the other functions then answer. It puts every value back at its end.
 // "observe" lines are inferred rules for a native run.

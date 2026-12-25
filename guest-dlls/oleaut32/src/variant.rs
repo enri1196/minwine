@@ -236,7 +236,7 @@ fn locale_ok(lcid: u32) -> bool {
 const PART: usize = 512;
 
 /// A DATE as text, through kernelbase's en-US formats: the user's, unless
-/// `flags` has `VARIANT_NOUSEROVERRIDE` (Learn; D1172).
+/// `flags` has `VARIANT_NOUSEROVERRIDE` (Learn; D1280).
 fn date_text(d: f64, flags: u16) -> Result<u64, u32> {
     let p = cv::date_parts(d).ok_or(hr::DISP_E_OVERFLOW)?;
     let flags = if flags & VARIANT_NOUSEROVERRIDE != 0 { LOCALE_NOUSEROVERRIDE } else { 0 };

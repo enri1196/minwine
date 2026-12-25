@@ -1,7 +1,7 @@
-# M11, D1171, D1172 (tests/guest-progs/m11_b_p06_scripts.c):
+# M11, D1279, D1280 (tests/guest-progs/m11_b_p06_scripts.c):
 # scripts and NLS versions by Learn's pages and its tables of examples;
 # Wine's versions differ. Self-checking: it must exit 0 (D49).
-# Rules that D1171 or D1172 marks inferred are checked as minwine's own answers; the
+# Rules that D1279 or D1280 marks inferred are checked as minwine's own answers; the
 # program's "observe" lines are for a native run to compare.
 exe = m11_b_p06_scripts.exe
 since = M11

@@ -236,7 +236,7 @@ twin! {
     _sopen, _o__sopen => sopen_in(path: Ptr, oflags: i32, shflag: i32, pmode: i32) -> i32
 }
 
-/// `int _wsopen(const wchar_t *path, int oflag, int shflag, ...)` (D1161):
+/// `int _wsopen(const wchar_t *path, int oflag, int shflag, ...)` (D1271):
 /// [`sopen_in`] with a wide name.
 #[unsafe(no_mangle)]
 pub extern "C" fn _wsopen(path: Ptr, oflags: i32, shflag: i32, pmode: i32) -> i32 {

@@ -1,4 +1,4 @@
-//! Scripts and NLS versions (D1171), by their Learn pages. The data and the
+//! Scripts and NLS versions (D1279), by their Learn pages. The data and the
 //! rules are `rtl::scripts`.
 
 use guest_common::field;
