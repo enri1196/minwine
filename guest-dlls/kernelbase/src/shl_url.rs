@@ -9,7 +9,7 @@
 
 use alloc::vec::Vec;
 
-use guest_common::ptr::{self, GuestPtr, addr_of};
+use guest_common::ptr::{self, GuestPtr, GuestSlice, addr_of};
 use guest_common::{exports, exports_aw, field};
 use nt_types::{Ptr, SPtr, narrow};
 use shell::text::{Text, TextMut, upper};
@@ -229,7 +229,7 @@ struct ParsedUrl {
 }
 
 fn hash_to(data: impl Iterator<Item = u8>, out: u64, count: u32) {
-    urls::hash(data, count as usize, |i, b| ptr::write_u8(out + i as u64, b));
+    urls::hash(data, count as usize, |i, b| GuestPtr::<u8>::new(out).add(i).write(b));
 }
 
 /// The DOS path of a file URL.
@@ -443,7 +443,7 @@ exports! {
         if data == 0 || out == 0 || count > 256 {
             return hr::E_INVALIDARG;
         }
-        hash_to((0..u64::from(size)).map(|i| ptr::read_u8(data + i)), out, count);
+        hash_to(GuestSlice::new(GuestPtr::<u8>::new(data), size as usize).iter(), out, count);
         hr::S_OK
     }
 }
