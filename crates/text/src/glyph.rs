@@ -18,11 +18,11 @@
 //! - GGO_NATIVE gives each contour as a TTPOLYGONHEADER and TTPOLYCURVE
 //!   records of 16.16 points, closed implicitly back to its start.
 
-use crate::{Engine, Font};
+use crate::{Engine, Font, Layout};
 use cosmic_text::fontdb;
 use cosmic_text::skrifa::outline::{DrawSettings, HintingInstance, HintingOptions, OutlinePen};
 use cosmic_text::skrifa::raw::TableProvider;
-use cosmic_text::skrifa::{self, GlyphId, MetadataProvider, instance::LocationRef, instance::Size};
+use cosmic_text::skrifa::{self, GlyphId, MetadataProvider, instance::Location, instance::LocationRef, instance::Size};
 use nt_types::abi::{self, Fixed, OutlineTextMetricW, Panose, Plain, PointFx, TtPolyCurveHead, TtPolygonHeader};
 use zeno::{Command, Mask, Point};
 
@@ -248,26 +248,38 @@ fn has_outlines(f: &skrifa::FontRef) -> bool {
     f.outline_glyphs().format().is_some()
 }
 
-/// Glyph `gid`'s contours at `ppem` (hinted unless `unhinted`), and its
-/// advance in pixels.
-fn draw(f: &skrifa::FontRef, gid: GlyphId, ppem: f32, unhinted: bool) -> Option<(Vec<Contour<P>>, f64)> {
+/// Where a variable face has the weight `weight`, as text output draws it; a
+/// face without that axis has one place only.
+pub(crate) fn location(f: &skrifa::FontRef, weight: u16) -> Location {
+    f.axes().location([("wght", f32::from(weight))])
+}
+
+/// The face's own instructions at `ppem`, if it has any.
+fn hinting(f: &skrifa::FontRef, ppem: f32, at: LocationRef) -> Option<HintingInstance> {
+    let options = HintingOptions { engine: skrifa::outline::Engine::Interpreter, ..HintingOptions::default() };
+    HintingInstance::new(&f.outline_glyphs(), Size::new(ppem), at, options).ok()
+}
+
+/// Glyph `gid`'s contours at `ppem`, by the instructions `hinting` when
+/// there are any, and its advance in pixels.
+fn draw(
+    f: &skrifa::FontRef,
+    gid: GlyphId,
+    ppem: f32,
+    at: LocationRef,
+    hinting: Option<&HintingInstance>,
+) -> Option<(Vec<Contour<P>>, f64)> {
     let outlines = f.outline_glyphs();
     let size = Size::new(ppem);
-    let mut adv = f64::from(f.glyph_metrics(size, LocationRef::default()).advance_width(gid).unwrap_or(0.0));
+    let mut adv = f64::from(f.glyph_metrics(size, at).advance_width(gid).unwrap_or(0.0));
     let mut pen = Pen::default();
     let Some(glyph) = outlines.get(gid) else {
         // A glyph with no outline (the space): its advance only.
         return Some((Vec::new(), adv));
     };
-    let hinting = if unhinted {
-        None
-    } else {
-        let options = HintingOptions { engine: skrifa::outline::Engine::Interpreter, ..HintingOptions::default() };
-        HintingInstance::new(&outlines, size, LocationRef::default(), options).ok()
-    };
-    let drawn = match &hinting {
+    let drawn = match hinting {
         Some(h) if h.is_enabled() => glyph.draw(DrawSettings::hinted(h, false), &mut pen),
-        _ => glyph.draw(DrawSettings::unhinted(size, LocationRef::default()), &mut pen),
+        _ => glyph.draw(DrawSettings::unhinted(size, at), &mut pen),
     };
     let m = drawn.ok()?;
     if let Some(a) = m.advance_width {
@@ -275,6 +287,74 @@ fn draw(f: &skrifa::FontRef, gid: GlyphId, ppem: f32, unhinted: bool) -> Option<
     }
     pen.contours.retain(|c| !c.segs.is_empty());
     Some((pen.contours, adv))
+}
+
+/// How far an outline leans for each unit up: a simulated italic, as text
+/// output draws one, when the face has none.
+fn slant(f: &Font, italic_face: bool) -> f64 {
+    if f.italic && !italic_face { FAKE_ITALIC_DEGREES.to_radians().tan() } else { 0.0 }
+}
+
+/// The contours leaning by `slant`, then through `m`, in 16.16 pixels.
+fn transformed(contours: &[Contour<P>], slant: f64, m: &Mat2) -> Vec<Contour<F>> {
+    let to_device = |(x, y): P| {
+        let (x, y) = m.apply((x + y * slant, y));
+        (fixed(x), fixed(y))
+    };
+    contours
+        .iter()
+        .map(|c| Contour { start: to_device(c.start), segs: c.segs.iter().map(|s| s.map(to_device)).collect() })
+        .collect()
+}
+
+/// The whole pixels that hold the contours: left, bottom, right, top.
+/// `None` without contours.
+fn pixel_box(contours: &[Contour<F>]) -> Option<(i32, i32, i32, i32)> {
+    let points = contours.iter().flat_map(|c| std::iter::once(c.start).chain(c.segs.iter().flat_map(|s| s.points())));
+    let (l, b, r, t) = points.fold(None, |b: Option<(i32, i32, i32, i32)>, (x, y)| {
+        Some(b.map_or((x, y, x, y), |(l, bt, r, t)| (l.min(x), bt.min(y), r.max(x), t.max(y))))
+    })?;
+    Some((floor16(l), floor16(b), ceil16(r), ceil16(t)))
+}
+
+/// A line or a cubic Bézier curve to its last point.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Curve {
+    Line(P),
+    Bezier(P, P, P),
+}
+
+/// A closed figure, in pixels from the top left of the text's first cell, y
+/// down.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Figure {
+    pub start: P,
+    pub curves: Vec<Curve>,
+}
+
+impl Figure {
+    /// The figure `by` times as wide about the origin, then moved.
+    pub fn placed(&self, by: f64, dx: f64, dy: f64) -> Figure {
+        let to = |(x, y): P| (x * by + dx, y + dy);
+        let curve = |c: &Curve| match *c {
+            Curve::Line(p) => Curve::Line(to(p)),
+            Curve::Bezier(a, b, p) => Curve::Bezier(to(a), to(b), to(p)),
+        };
+        Figure { start: to(self.start), curves: self.curves.iter().map(curve).collect() }
+    }
+
+    pub fn rect(l: i32, t: i32, r: i32, b: i32) -> Figure {
+        let p = |x: i32, y: i32| (f64::from(x), f64::from(y));
+        Figure { start: p(l, t), curves: vec![Curve::Line(p(r, t)), Curve::Line(p(r, b)), Curve::Line(p(l, b))] }
+    }
+}
+
+/// Text as outlines: each glyph's cell, from its left to its right edge, and
+/// its figures; then the underline and the strikeout as rectangles.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Outline {
+    pub glyphs: Vec<((i32, i32), Vec<Figure>)>,
+    pub lines: Vec<Figure>,
 }
 
 impl Engine {
@@ -306,7 +386,7 @@ impl Engine {
     /// GGO_GLYPH_INDEX) in `f` under `m`. `None` is GDI_ERROR: a glyph index
     /// past the face's glyphs, or a face without outlines.
     pub fn glyph(&mut self, f: &Font, code: u32, req: GlyphRequest, m: Mat2) -> Option<Glyph> {
-        let (ppem, default_char, italic) = (f.size, f.metrics.default_char, f.italic);
+        let (ppem, default_char, weight) = (f.size, f.metrics.default_char, f.weight);
         let (contours, adv, italic_face) = self.with_face(f, |face, italic_face| {
             if !has_outlines(face) {
                 return None;
@@ -316,34 +396,23 @@ impl Engine {
             } else {
                 glyph_of(face, code, default_char)
             };
-            let (c, a) = draw(face, gid, ppem, req.unhinted)?;
+            let at = location(face, weight);
+            let hints = if req.unhinted { None } else { hinting(face, ppem, (&at).into()) };
+            let (c, a) = draw(face, gid, ppem, (&at).into(), hints.as_ref())?;
             Some((c, a, italic_face))
         })?;
         // A simulated italic slants the outline as text output does; then
         // the MAT2.
-        let slant = if italic && !italic_face { FAKE_ITALIC_DEGREES.to_radians().tan() } else { 0.0 };
-        let to_device = |(x, y): P| {
-            let (x, y) = m.apply((x + y * slant, y));
-            (fixed(x), fixed(y))
-        };
-        let contours: Vec<Contour<F>> = contours
-            .iter()
-            .map(|c| Contour { start: to_device(c.start), segs: c.segs.iter().map(|s| s.map(to_device)).collect() })
-            .collect();
+        let contours = transformed(&contours, slant(f, italic_face), &m);
         let (ax, ay) = m.apply((adv.round(), 0.0));
         let cell_inc = (ax.round() as i16, (-ay.round()) as i16);
-        let points =
-            contours.iter().flat_map(|c| std::iter::once(c.start).chain(c.segs.iter().flat_map(|s| s.points())));
-        let bounds = points.fold(None, |b: Option<(i32, i32, i32, i32)>, (x, y)| {
-            Some(b.map_or((x, y, x, y), |(l, bt, r, t)| (l.min(x), bt.min(y), r.max(x), t.max(y))))
-        });
-        let Some((l, b, r, t)) = bounds else {
+        let Some((left, bottom, right, top)) = pixel_box(&contours) else {
             // No outline: a 1x1 black box at the origin and no bits (what
             // Wine 11.22 answers for the space).
             let metrics = GlyphMetrics { black_box: (1, 1), origin: (0, 0), cell_inc };
             return Some(Glyph { metrics, data: Vec::new() });
         };
-        let (left, bottom, right, top) = (floor16(l), floor16(b), ceil16(r), ceil16(t));
+
         let (w, h) = ((right - left).max(1), (top - bottom).max(1));
         let metrics = GlyphMetrics { black_box: (w as u32, h as u32), origin: (left, top), cell_inc };
         let data = match req.format {
@@ -354,6 +423,74 @@ impl Engine {
         };
         Some(Glyph { metrics, data })
     }
+
+    /// The left edge and the width of each glyph's black box in `f`, those
+    /// GetGlyphOutline gives (GetCharABCWidths' A and B). `None` for a face
+    /// without outlines.
+    pub fn black_boxes(&mut self, f: &Font, glyphs: &[u16]) -> Option<Vec<(i32, i32)>> {
+        self.with_face(f, |face, italic_face| {
+            if !has_outlines(face) {
+                return None;
+            }
+            let at = location(face, f.weight);
+            let (hints, slant) = (hinting(face, f.size, (&at).into()), slant(f, italic_face));
+            let black_box = |&g: &u16| {
+                let gid = GlyphId::new(u32::from(g));
+                let c = draw(face, gid, f.size, (&at).into(), hints.as_ref()).map_or_else(Vec::new, |d| d.0);
+                let c = transformed(&c, slant, &Mat2::IDENTITY);
+                pixel_box(&c).map_or((0, 1), |(l, _, r, _)| (l, (r - l).max(1)))
+            };
+            Some(glyphs.iter().map(black_box).collect())
+        })
+    }
+
+    /// `text` as outlines, where [`Engine::render`] draws it, and its layout.
+    /// A glyph that is only a picture has no figures.
+    pub fn outline(&mut self, f: &Font, text: &[u16]) -> (Layout, Outline) {
+        self.system();
+        let (buffer, pens, layout) = self.shape(f, text);
+        let glyphs: Vec<_> = buffer.layout_runs().flat_map(|r| r.glyphs.to_vec()).collect();
+        let base = f64::from(f.metrics.ascent);
+        let mut out = Outline::default();
+        for (i, g) in glyphs.iter().enumerate() {
+            let cell = (pens[i], pens.get(i + 1).copied().unwrap_or(layout.width));
+            // The face may be another one that has the character.
+            let face = Font { id: g.font_id, ..f.clone() };
+            let figures = self.with_face(&face, |r, italic_face| {
+                let at = location(r, f.weight);
+                let hints = hinting(r, f.size, (&at).into());
+                let (c, _) = draw(r, GlyphId::new(u32::from(g.glyph_id)), f.size, (&at).into(), hints.as_ref())?;
+                let slant = slant(f, italic_face);
+                let (x0, y0) = (f64::from(cell.0) + f64::from(f.size * g.x_offset), f64::from(f.size * g.y_offset));
+                let to = |(x, y): P| (x0 + x + y * slant, base - y0 - y);
+                Some(c.iter().map(|c| figure(c, to)).collect())
+            });
+            out.glyphs.push((cell, figures.unwrap_or_default()));
+        }
+        let base = f.metrics.ascent;
+        let tops = [f.underline.map(|(p, h)| (base + p, h)), f.strikeout.map(|(p, h)| (base - p, h))];
+        out.lines = tops.into_iter().flatten().map(|(y, h)| Figure::rect(0, y, layout.width, y + h)).collect();
+        (layout, out)
+    }
+}
+
+/// A contour through `to`, its quadratic curves as the cubic ones they are.
+fn figure(c: &Contour<P>, to: impl Fn(P) -> P) -> Figure {
+    let mut cur = to(c.start);
+    let mut out = Figure { start: cur, curves: Vec::with_capacity(c.segs.len()) };
+    for s in &c.segs {
+        let s = s.map(&to);
+        out.curves.push(match s {
+            Seg::Line(p) => Curve::Line(p),
+            Seg::Quad(q, p) => {
+                let third = |a: P| (a.0 + (q.0 - a.0) * 2.0 / 3.0, a.1 + (q.1 - a.1) * 2.0 / 3.0);
+                Curve::Bezier(third(cur), third(p), p)
+            }
+            Seg::Cubic(a, b, p) => Curve::Bezier(a, b, p),
+        });
+        cur = s.end();
+    }
+    out
 }
 
 /// The contours filled into a `w` x `h` coverage mask whose top-left is

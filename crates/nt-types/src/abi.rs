@@ -43,6 +43,7 @@ mod file;
 mod firmware;
 mod folder;
 mod gdi;
+mod gdi_ext;
 mod gdiplus;
 mod imm;
 mod inet;
@@ -238,6 +239,7 @@ pub use gdi::{
     NewTextMetricW, OutlineTextMetricA, OutlineTextMetricW, PaletteEntry, Panose, PointFx, TextMetricA, TextMetricW,
     TriVertex, TtPolyCurveHead, TtPolygonHeader, XForm,
 };
+pub use gdi_ext::{AbcFloat, ColorAdjustment, GlyphSetHead, KerningPair, PolyText, RasterizerStatus, RgnDataHeader};
 // Not yet ported to i686 (D1127): visible inside nt-types only.
 #[cfg(target_pointer_width = "32")]
 pub(crate) use gdi::{

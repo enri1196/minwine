@@ -2502,6 +2502,14 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   `RtlCreateUserProcess` for 64-bit programs; the file a DLL name stands for in
   the active activation context, failed assertions, verifier stops and loads,
   and a token's object directory.
+- gdi32's regions, paths, curves, palettes, bitmaps and fonts (P10, D1310), in
+  64-bit and 32-bit programs: polygon and elliptic regions, meta regions, paths
+  and what is made of them, text in paths too, Bézier curves and arcs,
+  parallelogram blits, DIB pattern brushes, logical palettes, transforms put
+  together and read back, fonts added from files and memory and removed again, a
+  font's tables and characters, character and ABC widths, kerning pairs,
+  character spacing and justification, and more ANSI forms. Kerning pairs that a
+  font has only in its GPOS table are not reported.
 
 ## Open
 
