@@ -388,6 +388,46 @@ macro_rules! pod {
 pod!(u8, u16, u32, u64, u128, i8, i16, i32, i64, i128, f32, f64);
 // Calendar dates and NLS versions (D1279).
 pod!(nt_types::abi::CalDateTime, nt_types::abi::NlsVersionInfoEx);
+// Structured storage, monikers and OLE documents (D1318).
+pod!(
+    nt_types::abi::BindOpts,
+    nt_types::abi::IAdviseSinkVtbl,
+    nt_types::abi::IBindCtxVtbl,
+    nt_types::abi::IClassActivatorVtbl,
+    nt_types::abi::IDataAdviseHolderVtbl,
+    nt_types::abi::IEnumVtbl,
+    nt_types::abi::IExternalConnectionVtbl,
+    nt_types::abi::ILockBytesVtbl,
+    nt_types::abi::IMonikerVtbl,
+    nt_types::abi::IOleAdviseHolderVtbl,
+    nt_types::abi::IOleCache2Vtbl,
+    nt_types::abi::IOleCacheControlVtbl,
+    nt_types::abi::IOleClientSiteVtbl,
+    nt_types::abi::IOleContainerVtbl,
+    nt_types::abi::IOleInPlaceActiveObjectVtbl,
+    nt_types::abi::IOleInPlaceFrameVtbl,
+    nt_types::abi::IOleItemContainerVtbl,
+    nt_types::abi::IOleLinkVtbl,
+    nt_types::abi::IOleObjectVtbl,
+    nt_types::abi::IParseDisplayNameVtbl,
+    nt_types::abi::IPersistStorageVtbl,
+    nt_types::abi::IPersistStreamVtbl,
+    nt_types::abi::IPersistVtbl,
+    nt_types::abi::IPropertySetStorageVtbl,
+    nt_types::abi::IPropertyStorageVtbl,
+    nt_types::abi::IRootStorageVtbl,
+    nt_types::abi::IRotDataVtbl,
+    nt_types::abi::IRunningObjectTableVtbl,
+    nt_types::abi::IStorageVtbl,
+    nt_types::abi::IViewObject2Vtbl,
+    nt_types::abi::ObjectDescriptor,
+    nt_types::abi::OleVerb,
+    nt_types::abi::PropSpec,
+    nt_types::abi::StatData,
+    nt_types::abi::StatPropSetStg,
+    nt_types::abi::StatPropStg,
+    nt_types::abi::StgOptions,
+);
 // RichEdit (D1144).
 pod!(
     nt_types::abi::CharFormat,
