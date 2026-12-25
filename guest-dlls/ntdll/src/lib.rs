@@ -89,6 +89,7 @@ mod mem;
 pub mod message;
 pub mod misc;
 pub mod normalize;
+pub mod ntbase;
 pub mod objsec;
 pub mod path;
 pub mod pool;

@@ -39,6 +39,7 @@ use nt_types::{Handle, NtStatus};
 
 use crate::handles::Entry;
 use crate::sync::{Engine, SyncBackend, SyncObject};
+use crate::tokens::TokenObject;
 use crate::{Access, CallCtx, NtLayer, Object, ThreadRegistration};
 use control::{Done, Wanted};
 
@@ -130,10 +131,10 @@ struct ThreadState {
     /// alertable wait or delay takes it after any queued APC; `NtTestAlert`
     /// neither reports nor takes it (Task 07 follow-up apc-ex probe run r2).
     kernel_alerted: bool,
-    /// The impersonation level of its impersonation token, while it has
-    /// one (D909): `ImpersonateSelf`'s `NtImpersonateThread`, or a token
-    /// set through `ThreadImpersonationToken`.
-    impersonation: Option<u32>,
+    /// Its impersonation token, while it has one (D909):
+    /// `ImpersonateSelf`'s `NtImpersonateThread`, or a token set through
+    /// `ThreadImpersonationToken`.
+    impersonation: Option<Arc<TokenObject>>,
 }
 
 impl ThreadState {
@@ -249,22 +250,27 @@ fn thread_of(b: &NtLayer, ctx: &CallCtx, h: Handle, needed: u32) -> Result<Arc<T
     }
 }
 
-/// The impersonation level of the thread behind `h` (D909), `None` when it
-/// has no impersonation token; the handle needs `needed`.
-pub(crate) fn impersonation(b: &NtLayer, ctx: &CallCtx, h: Handle, needed: u32) -> Result<Option<u32>, NtStatus> {
-    Ok(thread_of(b, ctx, h, needed)?.state().impersonation)
+/// The impersonation token of the thread behind `h`, if it has one (D909);
+/// the handle needs `needed`.
+pub(crate) fn impersonation(
+    b: &NtLayer,
+    ctx: &CallCtx,
+    h: Handle,
+    needed: u32,
+) -> Result<Option<Arc<TokenObject>>, NtStatus> {
+    Ok(thread_of(b, ctx, h, needed)?.state().impersonation.clone())
 }
 
-/// Give the thread behind `h` an impersonation token at `level`, or end
-/// its impersonation (`None`) (D909); the handle needs `needed`.
+/// Give the thread behind `h` an impersonation token, or end its
+/// impersonation (`None`) (D909); the handle needs `needed`.
 pub(crate) fn set_impersonation(
     b: &NtLayer,
     ctx: &CallCtx,
     h: Handle,
     needed: u32,
-    level: Option<u32>,
+    impersonate: Option<Arc<TokenObject>>,
 ) -> Result<(), NtStatus> {
-    thread_of(b, ctx, h, needed)?.state().impersonation = level;
+    thread_of(b, ctx, h, needed)?.state().impersonation = impersonate;
     Ok(())
 }
 
@@ -1060,8 +1066,8 @@ pub(crate) fn set(
         }
         let t = thread_of(b, ctx, h, th::SET_THREAD_TOKEN)?;
         let token = Handle(u64::read_from(data).unwrap_or(0));
-        let level = if token.0 == 0 { None } else { Some(crate::tokens::impersonation_level(b, token)?) };
-        t.state().impersonation = level;
+        let token = if token.0 == 0 { None } else { Some(crate::tokens::to_impersonate(b, token)?) };
+        t.state().impersonation = token;
         return Ok(NtStatus::SUCCESS);
     }
     let (size, needed) = match class {

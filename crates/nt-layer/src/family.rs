@@ -3044,6 +3044,16 @@ impl Family {
         self.put(o + O_NAME, n + 1);
         Ok(())
     }
+
+    /// The object named `name` stays, but no name finds it any more (D1169).
+    pub fn remove_name(&self, g: &Guard<'_>, name: &[u16]) {
+        let Some(o) = self.lookup_name(g, name, false).and_then(|id| self.valid(id)) else { return };
+        let n = self.get(o + O_NAME);
+        if n != 0 && n as usize <= NAME_CAP {
+            self.put(self.name_off(n - 1) + N_STATE, FREE);
+        }
+        self.put(o + O_NAME, 0);
+    }
 }
 
 #[cfg(test)]

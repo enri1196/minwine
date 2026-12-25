@@ -250,6 +250,15 @@ guest_common::imports! {
     fn NtLoadKeyEx(target: Ptr, file: Ptr, flags: u32, trust: SPtr, event: SPtr, access: u32, root: Ptr, iosb: Ptr) -> u32;
     fn NtSaveKeyEx(key: SPtr, file: SPtr, format: u32) -> u32;
     fn NtRestoreKey(key: SPtr, file: SPtr, flags: u32) -> u32;
+    // P05 (D1169).
+    fn RtlCheckTokenMembershipEx(token: SPtr, sid: Ptr, flags: u32, member: Ptr) -> u32;
+    fn NtCreatePrivateNamespace(handle: Ptr, access: u32, oa: Ptr, boundary: Ptr) -> u32;
+    fn NtOpenPrivateNamespace(handle: Ptr, access: u32, oa: Ptr, boundary: Ptr) -> u32;
+    fn NtDeletePrivateNamespace(handle: SPtr) -> u32;
+    fn RtlCreateBoundaryDescriptor(name: Ptr, flags: u32) -> u64;
+    fn RtlAddSIDToBoundaryDescriptor(slot: Ptr, sid: Ptr) -> u32;
+    fn RtlAddIntegrityLabelToBoundaryDescriptor(slot: Ptr, sid: Ptr) -> u32;
+    fn RtlDeleteBoundaryDescriptor(p: Ptr) -> ();
     // M11: the memory calls of D1111.
     fn NtWriteVirtualMemory(process: SPtr, base: Ptr, buffer: Ptr, size: Ptr, written: Ptr) -> u32;
     fn NtLockVirtualMemory(process: SPtr, base: Ptr, size: Ptr, map: u32) -> u32;

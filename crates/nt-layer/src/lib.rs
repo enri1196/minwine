@@ -443,8 +443,8 @@ pub struct NtLayer {
     serving: Arc<Serving>,
     /// The children this process created, in creation order (D278).
     children: Vec<std::sync::Weak<process::ChildProcess>>,
-    /// The process token's privileges (D798).
-    pub(crate) privileges: tokens::Privileges,
+    /// The process's token (D798, D1169).
+    pub(crate) tokens: tokens::Tokens,
     /// The process token is an elevated one (D1138).
     elevated: bool,
     /// The job this process is in (D798): the children it creates join it.
@@ -577,7 +577,7 @@ impl NtLayer {
             exiting: None,
             serving: Arc::default(),
             children: Vec::new(),
-            privileges: tokens::Privileges::default(),
+            tokens: tokens::Tokens::default(),
             elevated: false,
             own_job: None,
             settings: procinfo::Settings::default(),
@@ -811,6 +811,7 @@ impl NtLayer {
     /// Not reachable from guest calls.
     pub fn set_elevated(&mut self, elevated: bool) {
         self.elevated = elevated;
+        tokens::forget(self);
     }
 
     /// Whether the process token is an elevated one (D1138).
@@ -1695,7 +1696,7 @@ impl NtLayer {
                 tokens::open(self, process, access, attributes, handle_out)
             }
             NtRequest::QueryInformationToken { token, class, buffer, length, return_length } => {
-                tokens::query(self, token, class, buffer.addr(), length, return_length)
+                tokens::query(self, ctx, token, class, buffer.addr(), length, return_length)
             }
             NtRequest::QuerySystemInformation { class, buffer, length, return_length }
                 if class == nt_types::memory::SYSTEM_PROCESS_INFORMATION =>
@@ -1797,6 +1798,8 @@ impl NtLayer {
             NtRequest::OpenThreadToken { thread, access, open_as_self: _, attributes, handle_out } => {
                 tokens::open_thread(self, ctx, thread, access, attributes, handle_out)
             }
+            NtRequest::Token(r) => tokens::dispatch(self, ctx, r),
+            NtRequest::Base(r) => base::dispatch(self, ctx, r),
             NtRequest::ImpersonateThread { server, client, level } => {
                 tokens::impersonate_thread(self, ctx, server, client, level)
             }
@@ -2505,6 +2508,7 @@ mod tests;
 
 pub mod accels;
 pub mod atoms;
+pub mod base;
 pub mod clipboard;
 pub mod cursors;
 pub mod dinput;

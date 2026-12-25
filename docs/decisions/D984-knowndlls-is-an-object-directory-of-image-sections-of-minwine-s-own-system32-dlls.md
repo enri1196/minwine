@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-19
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1169
 - **Superseded by:** —
 
 minwine has a `\KnownDlls` object directory, as native run 50474286286 of

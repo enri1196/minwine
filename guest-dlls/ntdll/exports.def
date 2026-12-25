@@ -1257,3 +1257,42 @@ RtlCreateBoundaryDescriptor
 RtlAddSIDToBoundaryDescriptor
 RtlAddIntegrityLabelToBoundaryDescriptor
 RtlDeleteBoundaryDescriptor
+; P05 (D1169): the NT calls of the base API (ntbase.rs).
+NtDuplicateToken
+ZwDuplicateToken = NtDuplicateToken
+NtSetInformationToken
+ZwSetInformationToken = NtSetInformationToken
+NtFilterToken
+ZwFilterToken = NtFilterToken
+NtAdjustGroupsToken
+ZwAdjustGroupsToken = NtAdjustGroupsToken
+NtPrivilegeCheck
+ZwPrivilegeCheck = NtPrivilegeCheck
+NtAccessCheckByType
+ZwAccessCheckByType = NtAccessCheckByType
+NtAccessCheckByTypeResultList
+ZwAccessCheckByTypeResultList = NtAccessCheckByTypeResultList
+NtCompareTokens
+ZwCompareTokens = NtCompareTokens
+NtImpersonateAnonymousToken
+ZwImpersonateAnonymousToken = NtImpersonateAnonymousToken
+NtCreateDirectoryObject
+ZwCreateDirectoryObject = NtCreateDirectoryObject
+NtCreateDirectoryObjectEx
+ZwCreateDirectoryObjectEx = NtCreateDirectoryObjectEx
+NtCreateSymbolicLinkObject
+ZwCreateSymbolicLinkObject = NtCreateSymbolicLinkObject
+NtSetInformationSymbolicLink
+ZwSetInformationSymbolicLink = NtSetInformationSymbolicLink
+NtMakeTemporaryObject
+ZwMakeTemporaryObject = NtMakeTemporaryObject
+NtMakePermanentObject
+ZwMakePermanentObject = NtMakePermanentObject
+NtCreatePrivateNamespace
+ZwCreatePrivateNamespace = NtCreatePrivateNamespace
+NtOpenPrivateNamespace
+ZwOpenPrivateNamespace = NtOpenPrivateNamespace
+NtDeletePrivateNamespace
+ZwDeletePrivateNamespace = NtDeletePrivateNamespace
+NtCompareObjects
+ZwCompareObjects = NtCompareObjects

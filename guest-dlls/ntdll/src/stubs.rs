@@ -21,7 +21,7 @@ use crate::ptr::GuestPtr;
 use crate::ptr::call_user_apc;
 use crate::ptr::read_u32;
 
-fn call(nr: Sysno, args: &[u64]) -> u32 {
+pub(crate) fn call(nr: Sysno, args: &[u64]) -> u32 {
     let status = gate_call(&RawCall::new(nr, args)).to_raw();
     // Through the instrumentation callback, when one is set (D990).
     #[cfg(not(target_arch = "x86"))]

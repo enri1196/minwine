@@ -265,6 +265,12 @@ impl NtStatus {
     pub const INVALID_PRIMARY_GROUP: Self = Self(0xC000_005B);
     pub const NO_SUCH_PRIVILEGE: Self = Self(0xC000_0060);
     pub const BAD_DESCRIPTOR_FORMAT: Self = Self(0xC000_00E7);
+    // Tokens and object names (D1169).
+    pub const CANT_DISABLE_MANDATORY: Self = Self(0xC000_005D);
+    pub const NO_SUCH_LOGON_SESSION: Self = Self(0xC000_005F);
+    pub const INVALID_LABEL: Self = Self(0xC000_0446);
+    pub const NOT_SAME_OBJECT: Self = Self(0xC000_01AC);
+    pub const CANT_ENABLE_DENY_ONLY: Self = Self(0xC000_02B3);
 
     /// `NT_SUCCESS(status)`: success and informational codes.
     pub const fn is_success(self) -> bool {
@@ -469,6 +475,10 @@ impl NtStatus {
             0xC000_005B => "STATUS_INVALID_PRIMARY_GROUP",
             0xC000_0060 => "STATUS_NO_SUCH_PRIVILEGE",
             0xC000_00E7 => "STATUS_BAD_DESCRIPTOR_FORMAT",
+            0xC000_005D => "STATUS_CANT_DISABLE_MANDATORY",
+            0xC000_005F => "STATUS_NO_SUCH_LOGON_SESSION",
+            0xC000_0446 => "STATUS_INVALID_LABEL",
+            0xC000_02B3 => "STATUS_CANT_ENABLE_DENY_ONLY",
             _ => return None,
         })
     }

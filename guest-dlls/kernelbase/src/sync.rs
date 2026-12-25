@@ -69,6 +69,8 @@ struct ObjectName {
     /// Holds the name `us` points at.
     _block: HeapBlock,
     us: UnicodeString,
+    /// The private namespace it is in (D1169), or 0.
+    root: u64,
 }
 
 /// Does the UTF-16 string at `s` start with the ASCII `prefix`, in exactly
@@ -79,7 +81,8 @@ fn has_prefix(s: u64, n: usize, prefix: &str) -> bool {
 
 impl ObjectName {
     /// The NT name for the Win32 name at `name` (`Global\x`, `Local\x` or
-    /// `x`); `None` for no name. `Err` is a Win32 error.
+    /// `x`, or `alias\x` for a private namespace's alias, D1169); `None` for
+    /// no name. `Err` is a Win32 error.
     fn new(name: u64) -> Result<Option<ObjectName>, u32> {
         if name == 0 {
             return Ok(None);
@@ -88,12 +91,14 @@ impl ObjectName {
         if n == 0 {
             return Ok(None);
         }
-        let (dir, skip) = if has_prefix(name, n, "Global\\") {
-            (GLOBAL, 7)
+        let (dir, skip, root) = if has_prefix(name, n, "Global\\") {
+            (GLOBAL, 7, 0)
         } else if has_prefix(name, n, "Local\\") {
-            (SESSION, 6)
+            (SESSION, 6, 0)
+        } else if let Some((root, skip)) = crate::namespace::root_of(name, n) {
+            ("", skip, root)
         } else {
-            (SESSION, 0)
+            (SESSION, 0, 0)
         };
         let units = dir.len() + n - skip;
         if units > 0x7FFE {
@@ -105,7 +110,7 @@ impl ObjectName {
         }
         ptr::copy(block.addr() + 2 * dir.len() as u64, name + 2 * skip as u64, 2 * (n - skip) as u64);
         let us = UnicodeString::counted(BuffPtr::new(block.addr()), units);
-        Ok(Some(ObjectName { _block: block, us }))
+        Ok(Some(ObjectName { _block: block, us, root }))
     }
 }
 
@@ -125,6 +130,7 @@ pub(crate) fn create_named(name: u64, attributes: u32, create: impl FnOnce(u64, 
         Some(n) => {
             // Case-sensitive, as on Windows (D536).
             let mut oa = ObjectAttributes::new(addr_of(&mut n.us), attributes | OBJ_OPENIF);
+            oa.root_directory = nt_types::narrow(n.root);
             create(addr_of(&mut h), addr_of(&mut oa))
         }
         None if attributes != 0 => {
@@ -167,6 +173,7 @@ pub(crate) fn open_named(name: u64, inherit_handle: u32, open: impl FnOnce(u64, 
     // Case-sensitive, as on Windows (D536).
     let attributes = if inherit_handle != 0 { OBJ_INHERIT } else { 0 };
     let mut oa = ObjectAttributes::new(addr_of(&mut n.us), attributes);
+    oa.root_directory = nt_types::narrow(n.root);
     let mut h = 0u64;
     let s = open(addr_of(&mut h), addr_of(&mut oa));
     if s != 0 {

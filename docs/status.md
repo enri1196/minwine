@@ -2319,6 +2319,10 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   `RtlAcquirePrivilege` enables them for the whole process.
 - API targets up to M11 are declared (D100). Coverage is in
   [`api-coverage.md`](api-coverage.md) and [`../api/STATUS.md`](../api/STATUS.md).
+- P05 (D1169): token objects and the object namespace, in both widths. A program opens
+  its own token with every right, copies, restricts and changes tokens, and runs access
+  checks by object type. It makes object directories, symbolic links and private
+  namespaces (`CreatePrivateNamespace`), which other processes of the family open too.
 - P01 (D1161, D1162): the C runtime names of ntdll and what ucrtbase lacked, in both
   widths. ntdll exports 158 more: the string, memory, wide-string, `_s`,
   number, character-class, printf, scanf, sorting and path functions, without

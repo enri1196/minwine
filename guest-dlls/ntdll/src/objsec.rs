@@ -99,9 +99,8 @@ pub extern "system" fn RtlNewSecurityObjectWithMultipleInheritance(
 }
 
 /// A new descriptor for an instance only when something changed: one of
-/// the descriptors, or the client's token since `old_modified`. The token's
-/// `ModifiedId` is the NT layer's to give, whose error is this call's
-/// (`limit token-classes`).
+/// the descriptors, or the client's token since `old_modified`: its
+/// `ModifiedId`.
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlNewInstanceSecurityObject(
     parent_changed: u8,

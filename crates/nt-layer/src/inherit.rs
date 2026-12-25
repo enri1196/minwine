@@ -404,6 +404,7 @@ impl NtLayer {
                         | Object::Token(_)
                         | Object::Job(_)
                         | Object::GpuShared(_)
+                        | Object::Base(_)
                 )
             });
             if !crosses {
@@ -479,7 +480,7 @@ impl NtLayer {
                 // Pairs only within one process (D978); not carried over.
                 | Object::KeyedEvent(_)
                 // Not carried over (D984): the child opens its own.
-                | Object::Namespace(_) => {
+                | Object::Namespace(_) | Object::Base(_) => {
                     return Err(unsupported());
                 }
             };

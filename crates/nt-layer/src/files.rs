@@ -201,7 +201,8 @@ pub(crate) fn file_of(b: &mut NtLayer, h: Handle) -> Result<(Arc<FileObject>, Ac
         | Object::Job(_)
         | Object::GpuShared(_)
         | Object::KeyedEvent(_)
-        | Object::Namespace(_) => Err(NtStatus::OBJECT_TYPE_MISMATCH),
+        | Object::Namespace(_)
+        | Object::Base(_) => Err(NtStatus::OBJECT_TYPE_MISMATCH),
         Object::StdStream(_)
         | Object::NullDevice
         | Object::NamedPipeRoot
@@ -1598,7 +1599,8 @@ impl Target {
             | Object::Job(_)
             | Object::GpuShared(_)
             | Object::KeyedEvent(_)
-            | Object::Namespace(_) => Err(NtStatus::OBJECT_TYPE_MISMATCH),
+            | Object::Namespace(_)
+            | Object::Base(_) => Err(NtStatus::OBJECT_TYPE_MISMATCH),
             Object::File(f) => read_file(f, &self.locks, length, byte_offset, Vec::new()),
         }
     }
@@ -1708,7 +1710,8 @@ impl Target {
             | Object::Job(_)
             | Object::GpuShared(_)
             | Object::KeyedEvent(_)
-            | Object::Namespace(_) => {
+            | Object::Namespace(_)
+            | Object::Base(_) => {
                 return Err(NtStatus::OBJECT_TYPE_MISMATCH);
             }
             Object::File(f) => return write_file(f, append_only, &self.locks, data, byte_offset),
@@ -1759,7 +1762,8 @@ impl Target {
             | Object::Job(_)
             | Object::GpuShared(_)
             | Object::KeyedEvent(_)
-            | Object::Namespace(_) => Err(NtStatus::OBJECT_TYPE_MISMATCH),
+            | Object::Namespace(_)
+            | Object::Base(_) => Err(NtStatus::OBJECT_TYPE_MISMATCH),
         }
     }
 
@@ -2012,7 +2016,8 @@ pub(crate) fn query_information(
         | Object::Job(_)
         | Object::GpuShared(_)
         | Object::KeyedEvent(_)
-        | Object::Namespace(_) => {
+        | Object::Namespace(_)
+        | Object::Base(_) => {
             return Err(NtStatus::OBJECT_TYPE_MISMATCH);
         }
     };
@@ -2141,7 +2146,8 @@ pub(crate) fn cancel_io(
         | Object::Job(_)
         | Object::GpuShared(_)
         | Object::KeyedEvent(_)
-        | Object::Namespace(_) => {
+        | Object::Namespace(_)
+        | Object::Base(_) => {
             return Err(NtStatus::OBJECT_TYPE_MISMATCH);
         }
     };
@@ -2214,7 +2220,8 @@ pub(crate) fn cancel_io_thread(
         | Object::Job(_)
         | Object::GpuShared(_)
         | Object::KeyedEvent(_)
-        | Object::Namespace(_) => {
+        | Object::Namespace(_)
+        | Object::Base(_) => {
             return Err(NtStatus::OBJECT_TYPE_MISMATCH);
         }
     };
@@ -2693,7 +2700,8 @@ pub(crate) fn query_volume(
         | Object::Job(_)
         | Object::GpuShared(_)
         | Object::KeyedEvent(_)
-        | Object::Namespace(_) => {
+        | Object::Namespace(_)
+        | Object::Base(_) => {
             return Err(NtStatus::OBJECT_TYPE_MISMATCH);
         }
     };

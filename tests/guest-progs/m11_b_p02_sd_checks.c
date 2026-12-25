@@ -246,7 +246,7 @@ static void objects(void) {
     check("sacl-privilege", IS(RtlNewSecurityObject(NULL, audit, &o, FALSE, token, &mapping), E_NOT_HELD));
     HANDLE query_only = NULL;
     OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &query_only);
-    check("sacl-query-only", IS(RtlNewSecurityObject(NULL, audit, &o, FALSE, query_only, &mapping), E_NOT_IMPLEMENTED));
+    check("sacl-query-only", IS(RtlNewSecurityObject(NULL, audit, &o, FALSE, query_only, &mapping), E_NOT_HELD));
     CloseHandle(query_only);
     check("sacl-unchecked", IS(RtlNewSecurityObjectEx(NULL, audit, &o, NULL, FALSE, 0x08, token, &mapping), OK) &&
                                 is(o, 1, 0, "2:40:1f01ff:0"));
@@ -314,8 +314,14 @@ static void objects(void) {
           IS(RtlConvertToAutoInheritSecurityObject(broken, plain, &o, NULL, FALSE, &mapping), E_ACL) && o == untouched);
 
     LUID before = {0, 0}, after = {0, 0};
-    observe("new-instance",
-            (DWORD)RtlNewInstanceSecurityObject(TRUE, TRUE, &before, &after, parent, mine, &o, FALSE, token, &mapping));
+    check("new-instance",
+          IS(RtlNewInstanceSecurityObject(TRUE, TRUE, &before, &after, parent, mine, &o, FALSE, token, &mapping), OK) &&
+              owner_of(o) == 544 && after.LowPart != 0);
+    RtlDeleteSecurityObject(&o);
+    o = (SD)&mapping;
+    check("same-instance",
+          IS(RtlNewInstanceSecurityObject(FALSE, FALSE, &after, &before, parent, mine, &o, FALSE, token, &mapping), OK) &&
+              o == NULL && before.LowPart == after.LowPart);
     CloseHandle(token);
 }
 

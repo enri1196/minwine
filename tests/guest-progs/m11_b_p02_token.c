@@ -205,7 +205,7 @@ int main(void) {
     check("granted-security-own", IS(RtlNewSecurityGrantedAccess(ACCESS_SYSTEM_SECURITY | 1, (PRIVILEGE_SET *)set, &len,
                                                                  NULL, &m, &rest),
                                      E_NOT_HELD));
-    // Windows asks with TOKEN_QUERY alone; here the NT layer cannot yet.
+    // TOKEN_QUERY alone is enough to ask.
     HANDLE query_only = NULL;
     OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &query_only);
     check("granted-query-only", IS(RtlNewSecurityGrantedAccess(GENERIC_READ, (PRIVILEGE_SET *)set, &len, query_only, &m,
@@ -213,7 +213,7 @@ int main(void) {
                                    OK));
     check("granted-security-query-only",
           IS(RtlNewSecurityGrantedAccess(ACCESS_SYSTEM_SECURITY | 1, (PRIVILEGE_SET *)set, &len, query_only, &m, &rest),
-             E_NOT_IMPLEMENTED));
+             E_NOT_HELD));
     CloseHandle(query_only);
 
     ACL *acl = NULL;

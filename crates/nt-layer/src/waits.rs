@@ -30,16 +30,17 @@ use nt_abi::{EventOp, NtReply, ObjectAttributes, Output, SyncKind, SyncParams};
 use nt_types::abi::{
     ClientId, EventBasicInformation, MutantBasicInformation, MutantOwnerInformation, Plain, SemaphoreBasicInformation,
 };
-use nt_types::file::{OBJ_CASE_INSENSITIVE, OBJ_INHERIT, OBJ_VALID_ATTRIBUTES, access::SYNCHRONIZE};
+use nt_types::file::{OBJ_CASE_INSENSITIVE, OBJ_INHERIT, access::SYNCHRONIZE};
 use nt_types::sync::{self, Mapping, event, mutant, semaphore, timer};
 use nt_types::{Handle, NtStatus};
 
+pub(crate) use crate::base::names::object_name;
 use crate::family::ObjState;
 use crate::handles::Entry;
 use crate::sync::{
     Engine, MAX_WAIT_OBJECTS, ReadySource, Signal, SyncBackend, SyncError, SyncObject, Timeout, WaitSpec, Woken,
 };
-use crate::{Access, CallCtx, NtLayer, Object, vfs};
+use crate::{Access, CallCtx, NtLayer, Object};
 
 /// An event, mutex, semaphore or timer, as handles see it.
 #[derive(Debug)]
@@ -67,6 +68,23 @@ pub(crate) enum Named {
     GpuShared(Arc<crate::gpushare::SharedGpuObject>),
     /// A keyed event (D978).
     KeyedEvent(Arc<crate::keyed::KeyedEvent>),
+    /// An object directory or symbolic link (D1169).
+    Base(Arc<crate::base::BaseObject>),
+}
+
+impl Named {
+    /// The object, as a handle has it.
+    pub(crate) fn object(self) -> Object {
+        match self {
+            Named::Sync(o) => Object::Sync(o),
+            Named::Section(o) => Object::Section(o),
+            Named::Port(o) => Object::IoCompletion(o),
+            Named::Job(o) => Object::Job(o),
+            Named::GpuShared(o) => Object::GpuShared(o),
+            Named::KeyedEvent(o) => Object::KeyedEvent(o),
+            Named::Base(o) => Object::Base(o),
+        }
+    }
 }
 
 /// A namespace entry, held weakly.
@@ -78,6 +96,7 @@ enum WeakNamed {
     Job(Weak<crate::jobs::Job>),
     GpuShared(Weak<crate::gpushare::SharedGpuObject>),
     KeyedEvent(Weak<crate::keyed::KeyedEvent>),
+    Base(Weak<crate::base::BaseObject>),
 }
 
 impl WeakNamed {
@@ -89,6 +108,7 @@ impl WeakNamed {
             WeakNamed::Job(w) => w.upgrade().map(Named::Job),
             WeakNamed::GpuShared(w) => w.upgrade().map(Named::GpuShared),
             WeakNamed::KeyedEvent(w) => w.upgrade().map(Named::KeyedEvent),
+            WeakNamed::Base(w) => w.upgrade().map(Named::Base),
         }
     }
 
@@ -100,6 +120,7 @@ impl WeakNamed {
             WeakNamed::Job(w) => w.strong_count() > 0,
             WeakNamed::GpuShared(w) => w.strong_count() > 0,
             WeakNamed::KeyedEvent(w) => w.strong_count() > 0,
+            WeakNamed::Base(w) => w.strong_count() > 0,
         }
     }
 }
@@ -137,9 +158,20 @@ impl Names {
             Named::Job(j) => WeakNamed::Job(Arc::downgrade(j)),
             Named::GpuShared(o) => WeakNamed::GpuShared(Arc::downgrade(o)),
             Named::KeyedEvent(k) => WeakNamed::KeyedEvent(Arc::downgrade(k)),
+            Named::Base(o) => WeakNamed::Base(Arc::downgrade(o)),
         };
         self.map.insert(name.to_string(), weak);
         Ok(())
+    }
+
+    /// The objects there are, by full name.
+    pub(crate) fn all(&self) -> impl Iterator<Item = (&str, Named)> {
+        self.map.iter().filter_map(|(name, w)| Some((name.as_str(), w.upgrade()?)))
+    }
+
+    /// The object stays, but not under `name`.
+    pub(crate) fn forget(&mut self, name: &str) {
+        self.map.remove(name);
     }
 }
 
@@ -197,6 +229,14 @@ pub(crate) fn promote_names(b: &mut NtLayer, fam: &crate::family::Family) -> Res
         })
         .collect();
     let fam = b.engine.family().cloned().ok_or(NtStatus::INTERNAL_ERROR)?;
+    // Object directories, for the names in them (D1169).
+    for (_, n) in b.names.all() {
+        if let Named::Base(o) = n
+            && let crate::base::BaseObject::Directory(d) = &*o
+        {
+            crate::base::names::enter(b, &fam, d)?;
+        }
+    }
     for (name, s) in sections {
         let units: Vec<u16> = name.encode_utf16().collect();
         s.core.enter_family(&fam, &units)?;
@@ -212,44 +252,6 @@ pub(crate) fn mapping(kind: SyncKind) -> &'static Mapping {
         SyncKind::Semaphore => &semaphore::MAPPING,
         SyncKind::Timer => &timer::MAPPING,
     }
-}
-
-/// The NT name of a named object: `None` for an unnamed one (no name, or
-/// an empty one).
-pub(crate) fn object_name(b: &NtLayer, oa: &ObjectAttributes) -> Result<Option<String>, NtStatus> {
-    if oa.attributes & !OBJ_VALID_ATTRIBUTES != 0 {
-        return Err(NtStatus::INVALID_PARAMETER);
-    }
-    if oa.root != Handle::NULL {
-        // There are no directory objects for a name to be relative to.
-        if !oa.root.is_pseudo() {
-            b.handles.get(oa.root)?;
-        }
-        return Err(NtStatus::OBJECT_TYPE_MISMATCH);
-    }
-    let Some(units) = oa.name.as_deref().filter(|n| !n.is_empty()) else { return Ok(None) };
-    let name = vfs::utf16_name(units)?;
-    if !name.starts_with('\\') {
-        return Err(NtStatus::OBJECT_PATH_SYNTAX_BAD);
-    }
-    for dir in [sync::GLOBAL_OBJECTS, sync::SESSION_OBJECTS] {
-        let n = dir.len();
-        if name.len() >= n && name.is_char_boundary(n) && name[..n].eq_ignore_ascii_case(dir) {
-            let leaf = &name[n..];
-            if leaf.is_empty() {
-                return Err(NtStatus::OBJECT_NAME_INVALID);
-            }
-            if leaf.contains('\\') {
-                return Err(NtStatus::OBJECT_PATH_NOT_FOUND);
-            }
-            return Ok(Some(format!("{dir}{leaf}")));
-        }
-        if name.eq_ignore_ascii_case(dir.trim_end_matches('\\')) {
-            // The directory itself.
-            return Err(NtStatus::OBJECT_TYPE_MISMATCH);
-        }
-    }
-    Err(NtStatus::OBJECT_PATH_NOT_FOUND)
 }
 
 pub(crate) fn new_entry(object: Object, access: u32, attributes: u32) -> Entry {
@@ -568,6 +570,7 @@ fn waitable(b: &NtLayer, ctx: &CallCtx, h: Handle) -> Result<SyncObject, NtStatu
             | Object::GpuShared(_)
             | Object::KeyedEvent(_)
             | Object::Namespace(_)
+            | Object::Base(_)
     ) {
         return Err(NtStatus::OBJECT_TYPE_MISMATCH);
     }
@@ -596,7 +599,8 @@ fn waitable(b: &NtLayer, ctx: &CallCtx, h: Handle) -> Result<SyncObject, NtStatu
         | Object::Socket(_)
         | Object::GpuShared(_)
         | Object::KeyedEvent(_)
-        | Object::Namespace(_) => {
+        | Object::Namespace(_)
+        | Object::Base(_) => {
             unreachable!("refused above")
         }
     })
@@ -743,7 +747,8 @@ fn waitable_ref(b: &NtLayer, h: Handle) -> Option<&SyncObject> {
         | Object::Socket(_)
         | Object::GpuShared(_)
         | Object::KeyedEvent(_)
-        | Object::Namespace(_) => return None,
+        | Object::Namespace(_)
+        | Object::Base(_) => return None,
     })
 }
 

@@ -254,6 +254,24 @@ a retired number stays as a `reserved (retired <name>)` row.
 | 203 | NtSetInformationVirtualMemory | Local | 6 |
 | 204 | NtTerminateJobObject | Broker | 2 |
 | 205 | MinwineAdviseVirtualMemory | Local | 3 |
+| 220 | NtDuplicateToken | Broker | 6 |
+| 221 | NtSetInformationToken | Broker | 4 |
+| 222 | NtFilterToken | Broker | 6 |
+| 223 | NtAdjustGroupsToken | Broker | 6 |
+| 224 | NtPrivilegeCheck | Broker | 3 |
+| 225 | NtAccessCheckByType | Broker | 11 |
+| 226 | NtAccessCheckByTypeResultList | Broker | 11 |
+| 227 | NtCompareTokens | Broker | 3 |
+| 228 | NtImpersonateAnonymousToken | Broker | 1 |
+| 229 | NtCreateDirectoryObjectEx | Broker | 5 |
+| 230 | NtCreateSymbolicLinkObject | Broker | 4 |
+| 231 | NtMakeTemporaryObject | Broker | 1 |
+| 232 | NtMakePermanentObject | Broker | 1 |
+| 233 | NtSetInformationSymbolicLink | Broker | 4 |
+| 234 | NtCreatePrivateNamespace | Broker | 4 |
+| 235 | NtOpenPrivateNamespace | Broker | 4 |
+| 236 | NtDeletePrivateNamespace | Broker | 1 |
+| 237 | NtCompareObjects | Broker | 2 |
 
 Number 162 (`MinwineSteam`, D787) is retired (D837): it is not in the
 table, decodes as unknown, and is never reused.
@@ -7300,3 +7318,24 @@ No new call. The structures programs embed keep the layouts of `wdm.h`,
 
 An atom table starts with the signature `Atom`; the rest of it, and all of a
 block lookaside, is private.
+
+## M11 tokens and object names (P05, D1169)
+
+Calls 220 to 237. Numbers 206 to 219 are kept for another package.
+
+- **Tokens** (220 to 228): `NtDuplicateToken`, `NtSetInformationToken`,
+  `NtFilterToken`, `NtAdjustGroupsToken`, `NtPrivilegeCheck`,
+  `NtAccessCheckByType`, `NtAccessCheckByTypeResultList`, `NtCompareTokens` and
+  `NtImpersonateAnonymousToken`, with `ntseapi.h`'s arguments. A 32-bit
+  program's `TOKEN_GROUPS`, `TOKEN_OWNER` and the like are widened on the way
+  in and narrowed on the way out, sizes included.
+- **Names** (229 to 237): `NtCreateDirectoryObjectEx`,
+  `NtCreateSymbolicLinkObject`, `NtMakeTemporaryObject`,
+  `NtMakePermanentObject`, `NtSetInformationSymbolicLink`,
+  `NtCreatePrivateNamespace`, `NtOpenPrivateNamespace`,
+  `NtDeletePrivateNamespace` and `NtCompareObjects`.
+  `NtCreateDirectoryObject` has no number: it is the `Ex` form with neither a
+  shadow directory nor flags. The boundary descriptor has the same layout in
+  both widths.
+- **`RootDirectory`** in the `OBJECT_ATTRIBUTES` of every named object may be
+  a directory's handle, a private namespace's included.

@@ -1101,3 +1101,14 @@ K32GetWsChangesEx
 K32InitializeProcessForWsWatch
 K32QueryWorkingSet
 K32QueryWorkingSetEx
+CheckTokenMembershipEx
+AddIntegrityLabelToBoundaryDescriptor
+AddSIDToBoundaryDescriptor
+ClosePrivateNamespace
+CreateBoundaryDescriptorA
+CreateBoundaryDescriptorW
+CreatePrivateNamespaceA
+CreatePrivateNamespaceW
+DeleteBoundaryDescriptor
+OpenPrivateNamespaceA
+OpenPrivateNamespaceW

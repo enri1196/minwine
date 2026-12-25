@@ -2,6 +2,9 @@
 //! (plan §6: null, huge length, buffer past the mapping, wrapping address,
 //! misalignment, wrong argc, unknown numbers).
 
+mod base;
+mod token;
+
 use super::*;
 use guest_mem::{VecMemory, field};
 use nt_types::abi::{AnsiString, BuffPtr, IoStatusBlock as Iosb, ObjectAttributes as Oa};

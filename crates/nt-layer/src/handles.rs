@@ -318,10 +318,8 @@ pub enum Object {
     ChildThread(Arc<crate::process::ChildProcess>),
     /// A registry key (D305).
     Key(Arc<crate::registry::KeyObject>),
-    /// A token (D543): every process token is the same medium-level
-    /// token; the process's own can adjust its privileges (D798). D909: a
-    /// thread's impersonation token, at its impersonation level.
-    Token(crate::tokens::TokenKind),
+    /// A token (D543, D1169).
+    Token(Arc<crate::tokens::TokenObject>),
     /// A job (D798).
     Job(Arc<crate::jobs::Job>),
     /// A shared GPU object (D938): a host descriptor the GPU driver
@@ -331,6 +329,8 @@ pub enum Object {
     KeyedEvent(Arc<crate::keyed::KeyedEvent>),
     /// An object directory or symbolic link of `\KnownDlls` (D984).
     Namespace(crate::objdir::NsObject),
+    /// An object of the base API's calls (D1169).
+    Base(Arc<crate::base::BaseObject>),
 }
 
 /// `PROCESS_ALL_ACCESS` and `THREAD_ALL_ACCESS` (10.0.19045).

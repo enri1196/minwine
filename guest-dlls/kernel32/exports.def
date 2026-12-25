@@ -1151,3 +1151,14 @@ K32InitializeProcessForWsWatch = k32_K32InitializeProcessForWsWatch
 K32QueryWorkingSet = k32_K32QueryWorkingSet
 K32QueryWorkingSetEx = k32_K32QueryWorkingSetEx
 Toolhelp32ReadProcessMemory
+CheckTokenMembershipEx = kernelbase.CheckTokenMembershipEx
+AddIntegrityLabelToBoundaryDescriptor = kernelbase.AddIntegrityLabelToBoundaryDescriptor
+AddSIDToBoundaryDescriptor = kernelbase.AddSIDToBoundaryDescriptor
+ClosePrivateNamespace = kernelbase.ClosePrivateNamespace
+CreateBoundaryDescriptorA = kernelbase.CreateBoundaryDescriptorA
+CreateBoundaryDescriptorW = kernelbase.CreateBoundaryDescriptorW
+CreatePrivateNamespaceA = kernelbase.CreatePrivateNamespaceA
+CreatePrivateNamespaceW = kernelbase.CreatePrivateNamespaceW
+DeleteBoundaryDescriptor = kernelbase.DeleteBoundaryDescriptor
+OpenPrivateNamespaceA = kernelbase.OpenPrivateNamespaceA
+OpenPrivateNamespaceW = kernelbase.OpenPrivateNamespaceW

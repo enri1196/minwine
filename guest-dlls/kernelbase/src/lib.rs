@@ -122,6 +122,7 @@ extern "system" fn dll_main(_instance: nt_types::Ptr, reason: u32, _reserved: nt
     1
 }
 
+pub mod namespace;
 pub mod nls;
 pub mod nls_a;
 pub mod nls_text;

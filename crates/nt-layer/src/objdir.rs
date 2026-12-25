@@ -15,8 +15,7 @@
 //!   of the process: Windows' known-DLL sections are permanent objects.
 //!   Each open hands out a handle to the same section.
 //! - `\KnownDlls32` is empty: minwine has no 32-bit guests (plan §1).
-//!   Other object directories and links are not modelled: opening one is
-//!   `STATUS_NOT_IMPLEMENTED` (fail visibly).
+//!   Other object directories and links are [`crate::base`]'s (D1169).
 
 use std::collections::HashMap;
 use std::os::unix::fs::MetadataExt;
@@ -307,25 +306,8 @@ pub(crate) fn open(
 ) -> Result<NtReply, NtStatus> {
     let resolved = match resolve(b, oa)? {
         Some(r) => r,
-        None => {
-            if oa.attributes & !OBJ_VALID_ATTRIBUTES != 0 {
-                return Err(NtStatus::INVALID_PARAMETER);
-            }
-            if oa.root != Handle::NULL {
-                // Relative to a handle that is no directory of this module.
-                if !oa.root.is_pseudo() {
-                    b.handles.get(oa.root)?;
-                }
-                return Err(NtStatus::OBJECT_TYPE_MISMATCH);
-            }
-            let name = oa.name.as_deref().map(vfs::utf16_name).transpose()?.unwrap_or_default();
-            if !name.starts_with('\\') {
-                return Err(NtStatus::OBJECT_PATH_SYNTAX_BAD);
-            }
-            // Another directory or link of the object namespace: not
-            // modelled (D984), fail visibly.
-            return Err(NtStatus::NOT_IMPLEMENTED);
-        }
+        // A directory or link of a program's, or another of Windows' (D1169).
+        None => return crate::base::names::open(b, link, handle_out, access, oa),
     };
     let object = match (resolved, link) {
         (Resolved::Object(o @ NsObject::Directory(_)), false) | (Resolved::Object(o @ NsObject::Link), true) => o,
@@ -366,8 +348,13 @@ pub(crate) fn query_link(
     buffer: u64,
     return_length: Option<GuestPtr<u32>>,
 ) -> Result<NtReply, NtStatus> {
-    object_of(b, link, true, symbolic_link::QUERY)?;
-    let units: Vec<u16> = LINK_TARGET.encode_utf16().collect();
+    let units = match crate::base::names::link_of(b, link, symbolic_link::QUERY) {
+        Err(NtStatus::OBJECT_TYPE_MISMATCH) => {
+            object_of(b, link, true, symbolic_link::QUERY)?;
+            LINK_TARGET.encode_utf16().collect()
+        }
+        r => r?,
+    };
     let length = 2 * units.len();
     let needed = length + 2;
     let mut outputs = Vec::new();
@@ -388,7 +375,7 @@ pub(crate) fn query_link(
 }
 
 /// The entries of `dir`: (name, type name), in [`NAMES`]' order.
-fn entries(b: &NtLayer, dir: Dir) -> Vec<(&'static str, &'static str)> {
+fn entries(b: &NtLayer, dir: Dir) -> Vec<(String, &'static str)> {
     if dir == Dir::KnownDlls32 {
         return Vec::new();
     }
@@ -397,7 +384,7 @@ fn entries(b: &NtLayer, dir: Dir) -> Vec<(&'static str, &'static str)> {
         .iter()
         .enumerate()
         .filter(|(i, _)| present[*i])
-        .map(|(_, &n)| (n, if n == LINK { "SymbolicLink" } else { "Section" }))
+        .map(|(_, &n)| (n.to_string(), if n == LINK { "SymbolicLink" } else { "Section" }))
         .collect()
 }
 
@@ -424,10 +411,15 @@ pub(crate) struct QueryDirectory {
 /// its size, and entries left over after a full buffer
 /// `STATUS_MORE_ENTRIES` (both inferred).
 pub(crate) fn query_directory(b: &NtLayer, q: QueryDirectory) -> Result<NtReply, NtStatus> {
-    let NsObject::Directory(dir) = object_of(b, q.directory, false, directory::QUERY)? else {
-        unreachable!("a directory")
+    let all = match crate::base::names::directory_of(b, q.directory, directory::QUERY) {
+        Err(NtStatus::OBJECT_TYPE_MISMATCH) => {
+            let NsObject::Directory(dir) = object_of(b, q.directory, false, directory::QUERY)? else {
+                unreachable!("a directory")
+            };
+            entries(b, dir)
+        }
+        r => crate::base::names::entries(b, &r?),
     };
-    let all = entries(b, dir);
     let start = if q.restart { 0 } else { q.context as usize };
     let Some(rest) = all.get(start..).filter(|r| !r.is_empty()) else {
         return Ok(NtReply::Status(NtStatus::NO_MORE_ENTRIES));
@@ -449,7 +441,7 @@ pub(crate) fn query_directory(b: &NtLayer, q: QueryDirectory) -> Result<NtReply,
     let mut strings = Vec::new();
     let mut at = q.buffer + ((n + 1) * directory::ENTRY_SIZE) as u64;
     for (name, ty) in &rest[..n] {
-        for s in [name, ty] {
+        for s in [name.as_str(), ty] {
             let units: Vec<u16> = s.encode_utf16().collect();
             head.extend(guest_mem::to_bytes(&crate::objects::self_relative(units.len(), at, 2, false)));
             strings.extend(crate::objects::utf16_le(&units));

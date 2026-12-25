@@ -83,6 +83,7 @@ pub(crate) fn duplicate(
                 Object::GpuShared(_) => crate::gpushare::access::MAPPING.map(access),
                 Object::KeyedEvent(_) => nt_types::sync::keyed_event::MAPPING.map(access),
                 Object::Namespace(o) => o.mapping().map(access),
+                Object::Base(o) => o.mapping().map(access),
                 // Sections have their own rights; the file fallback below
                 // would map the generic rights wrongly (D170/D173).
                 // Duplicate MAXIMUM_ALLOWED grants zero, unlike create/open.
@@ -114,7 +115,7 @@ pub(crate) fn duplicate(
 
 /// The entry for a handle, pseudo-handles included (as `Process` and
 /// `Thread` with all access).
-fn lookup(b: &NtLayer, ctx: &CallCtx, h: Handle) -> Result<(Object, u32, bool, bool), NtStatus> {
+pub(crate) fn lookup(b: &NtLayer, ctx: &CallCtx, h: Handle) -> Result<(Object, u32, bool, bool), NtStatus> {
     match h {
         Handle::CURRENT_PROCESS => Ok((Object::Process, PROCESS_ALL_ACCESS, false, false)),
         Handle::CURRENT_THREAD => Ok((Object::Thread(b.threads.current(ctx)?), THREAD_ALL_ACCESS, false, false)),
@@ -125,7 +126,7 @@ fn lookup(b: &NtLayer, ctx: &CallCtx, h: Handle) -> Result<(Object, u32, bool, b
     }
 }
 
-fn type_name(o: &Object) -> &'static str {
+pub(crate) fn type_name(o: &Object) -> &'static str {
     match o {
         Object::File(_)
         | Object::StdStream(_)
@@ -152,6 +153,7 @@ fn type_name(o: &Object) -> &'static str {
         // Observed (run 50316184658, D978).
         Object::KeyedEvent(_) => "KeyedEvent",
         Object::Namespace(o) => o.type_name(),
+        Object::Base(o) => o.type_name(),
     }
 }
 
@@ -232,6 +234,7 @@ pub(crate) fn query(
                 Object::GpuShared(o) => o.name().unwrap_or_default().to_string(),
                 Object::KeyedEvent(k) => k.name.clone().unwrap_or_default(),
                 Object::Namespace(o) => o.name(),
+                Object::Base(o) => o.name().to_string(),
             };
             // OBJECT_NAME_INFORMATION: the string, then its text.
             let (units, bytes) = text(&name);

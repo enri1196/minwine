@@ -23,8 +23,10 @@ use guest_mem::{GuestMemory, GuestMemoryExt, GuestPtr, Plain};
 use nt_types::abi::{self, AnsiString, ClientId, UnicodeString};
 use nt_types::{Class, Handle, NtStatus, RawCall, Sysno};
 
+pub mod base;
 pub mod local;
 pub mod registry;
+pub mod token;
 
 /// Marker type for `GuestPtr<IoStatusBlock>`.
 #[derive(Debug)]
@@ -635,6 +637,10 @@ pub enum NtRequest {
     },
     /// A registry call (M9 Task 19, D305 to D308).
     Key(registry::KeyRequest),
+    /// The token calls of D1169.
+    Token(token::TokenRequest),
+    /// The object calls of D1169.
+    Base(base::BaseRequest),
     // M9 Task 15: anonymous pipes (D282).
     /// `NtCreateNamedPipeFile`, decoded.
     CreateNamedPipeFile(CreateNamedPipe),
@@ -2169,6 +2175,24 @@ pub fn decode(call: &RawCall, mem: &dyn GuestMemory, limits: &Limits) -> Result<
                 return_length: opt_out_ptr(a[2], 4)?,
             })
         }
+        Sysno::NtDuplicateToken
+        | Sysno::NtSetInformationToken
+        | Sysno::NtFilterToken
+        | Sysno::NtAdjustGroupsToken
+        | Sysno::NtPrivilegeCheck
+        | Sysno::NtAccessCheckByType
+        | Sysno::NtAccessCheckByTypeResultList
+        | Sysno::NtCompareTokens
+        | Sysno::NtImpersonateAnonymousToken => token::decode(nr, a, mem),
+        Sysno::NtCreateDirectoryObjectEx
+        | Sysno::NtCreateSymbolicLinkObject
+        | Sysno::NtMakeTemporaryObject
+        | Sysno::NtMakePermanentObject
+        | Sysno::NtSetInformationSymbolicLink
+        | Sysno::NtCreatePrivateNamespace
+        | Sysno::NtOpenPrivateNamespace
+        | Sysno::NtDeletePrivateNamespace
+        | Sysno::NtCompareObjects => base::decode(nr, a, mem),
         _ => Err(NtStatus::NOT_IMPLEMENTED),
     }
 }
