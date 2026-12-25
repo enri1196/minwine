@@ -293,6 +293,55 @@ static void no_room(void) {
 }
 #endif
 
+// Callbacks that wait for the ones posted after them at once: a barrier which
+// only ends when all of them run side by side, whatever the workers did just
+// before: slept, polled the queue, were being woken, or were busy.
+static struct {
+    LONG inside;
+    HANDLE all;
+} barrier;
+static VOID CALLBACK meet(TP_CALLBACK_INSTANCE *instance, void *all) {
+    (void)instance;
+    if (InterlockedIncrement(&barrier.inside) == (LONG)(LONG_PTR)all)
+        SetEvent(barrier.all);
+    WaitForSingleObject(barrier.all, 3000);
+}
+static VOID CALLBACK nothing(TP_CALLBACK_INSTANCE *instance, void *context) {
+    (void)instance;
+    (void)context;
+}
+static void together(void) {
+    barrier.all = CreateEventW(NULL, TRUE, FALSE, NULL);
+    int late = 0;
+    TP_POOL *pool = CreateThreadpool(NULL); // so its idle workers serve no later check
+    TP_CLEANUP_GROUP *group = CreateThreadpoolCleanupGroup();
+    TP_CALLBACK_ENVIRON env;
+    InitializeThreadpoolEnvironment(&env);
+    SetThreadpoolCallbackPool(&env, pool);
+    SetThreadpoolCallbackCleanupGroup(&env, group, NULL);
+    for (int round = 0; round < 400 && late < 3; round++) {
+        LONG n = 2 + round % 5;
+        ResetEvent(barrier.all);
+        barrier.inside = 0;
+        for (int i = 0; i < round % 3; i++)
+            TrySubmitThreadpoolCallback(nothing, NULL, &env);
+        if (round % 4 == 1)
+            Sleep(0);
+        else if (round % 4 == 2)
+            Sleep(1);
+        else if (round % 20 == 3)
+            Sleep(5);
+        for (LONG i = 0; i < n; i++)
+            TrySubmitThreadpoolCallback(meet, (void *)(LONG_PTR)n, &env);
+        late += WaitForSingleObject(barrier.all, 2000) != 0;
+        CloseThreadpoolCleanupGroupMembers(group, FALSE, NULL);
+    }
+    EQUAL(late, 0);
+    CloseThreadpoolCleanupGroup(group);
+    CloseThreadpool(pool);
+    CloseHandle(barrier.all);
+}
+
 int main(int argc, char **argv) {
     if (argc > 1 && !strcmp(argv[1], "child"))
         return child();
@@ -306,6 +355,7 @@ int main(int argc, char **argv) {
 
     repeating();
     groups();
+    together();
     late_deletions();
     exits();
 #ifndef _WIN64
@@ -323,16 +373,14 @@ int main(int argc, char **argv) {
     EQUAL(RtlDeleteTimerQueueEx(queue, INVALID_HANDLE_VALUE), 0);
     EQUAL(calls, 1);
 
-    // Eight blocked callbacks need more workers than an idle pool has. One is
-    // posted at a time: the pool counts on an idle worker for each.
+    // Eight blocked callbacks need more workers than an idle pool has.
     ResetEvent(leave);
     calls = 0;
     EQUAL(RtlSetThreadPoolStartFunc((void *)start, NULL), 0);
-    for (int n = 0; n < 8; n++) {
+    for (int n = 0; n < 8; n++)
         EQUAL(RtlQueueWorkItem(blocks, NULL, WT_EXECUTELONGFUNCTION), 0);
-        for (int i = 0; i < 1000 && calls <= n; i++)
-            Sleep(10);
-    }
+    for (int i = 0; i < 1000 && calls < 8; i++)
+        Sleep(10);
     EQUAL(calls, 8);
     CHECK(started > 0);
     EQUAL(RtlSetThreadPoolStartFunc(NULL, NULL), 0);

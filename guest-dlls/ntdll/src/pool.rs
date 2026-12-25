@@ -58,7 +58,7 @@ use nt_types::{Ptr, SPtr};
 // ------------------------------------------------------------ layouts
 
 nt_types::abi_struct! {
-    #[layout(size = 88, no_padding)]
+    #[layout(size = 96, no_padding)]
     /// A pool: a process-heap block a program can see in a heap walk, its
     /// address the `PTP_POOL` it holds (D688 rules 3 and 4). Its words are
     /// touched by several threads, through field projections only (rule 1).
@@ -72,24 +72,32 @@ nt_types::abi_struct! {
         /// The queued callbacks' nodes, first and last.
         head: u64 = 16,
         tail: u64 = 24,
-        /// The workers, those sleeping, and the bounds `TpSetPool*Threads` set.
-        threads: u32 = 32,
-        idle: u32 = 36,
-        max: u32 = 40,
-        min: u32 = 44,
-        /// 1 once `TpReleasePool` closed it.
-        closing: u32 = 48,
-        /// The workers' base priority, an `i32` (`TpSetPoolThreadBasePriority`).
-        priority: u32 = 52,
-        /// The workers' stacks (`TpSetPoolStackInformation`).
-        stack_reserve: u64 = 56,
-        stack_commit: u64 = 64,
         /// Spent nodes kept for reuse (D324), linked through `Node::next`, and
         /// how many; under `lock`.
-        free: u64 = 72,
-        free_count: u32 = 80,
+        free: u64 = 32,
+        free_count: u32 = 40,
+        /// An `i32`: the workers on their way to the queue (started, woken or
+        /// polling it) less the callbacks in it. Each of those workers takes one
+        /// callback, so below 0 a callback waits for a busy worker, which
+        /// may itself wait for that callback.
+        spare: u32 = 44,
+        /// The workers, those that sleep and nobody has woken, and the bounds
+        /// `TpSetPool*Threads` set.
+        threads: u32 = 48,
+        idle: u32 = 52,
+        max: u32 = 56,
+        min: u32 = 60,
+        /// The workers woken that have not got the lock back yet.
+        woken: u32 = 64,
         /// 1 while an idle worker polls the queue before it sleeps (D324).
-        lingering: u32 = 84,
+        lingering: u32 = 68,
+        /// 1 once `TpReleasePool` closed it.
+        closing: u32 = 72,
+        /// The workers' base priority, an `i32` (`TpSetPoolThreadBasePriority`).
+        priority: u32 = 76,
+        /// The workers' stacks (`TpSetPoolStackInformation`).
+        stack_reserve: u64 = 80,
+        stack_commit: u64 = 88,
     }
 }
 
@@ -270,16 +278,40 @@ fn env_pool(e: GuestPtr<TpCallbackEnvironV3>) -> u64 {
     if p != 0 { nt_types::wide(p) } else { default_pool() }
 }
 
-/// Count one more worker if none is idle and the pool allows it. Under the
-/// pool's lock; the thread itself starts after it.
+/// Add `n` to the word `at` of a pool, under its lock.
+fn add(at: GuestPtr<u32>, n: i32) -> i32 {
+    let sum = load_u32(at.addr()).wrapping_add_signed(n);
+    store_u32(at.addr(), sum);
+    sum as i32
+}
+
+/// Find a worker for a callback just queued: none is needed when one is on its
+/// way that no earlier callback waits for; else a sleeping one is woken, or a
+/// new one counted if the pool allows it, which is true. Under the pool's
+/// lock; the thread itself starts after it.
 fn want_worker(p: PoolPtr) -> bool {
-    let threads = load_u32(field!(p, Pool.threads).addr());
-    let idle = load_u32(field!(p, Pool.idle).addr()) + load_u32(field!(p, Pool.lingering).addr());
-    if idle == 0 && threads < load_u32(field!(p, Pool.max).addr()) {
-        store_u32(field!(p, Pool.threads).addr(), threads + 1);
-        return true;
+    let spare = field!(p, Pool.spare);
+    if add(spare, -1) >= 0 {
+        return false;
     }
-    false
+    if load_u32(field!(p, Pool.idle).addr()) != 0 {
+        add(field!(p, Pool.idle), -1);
+        add(field!(p, Pool.woken), 1);
+        add(spare, 1);
+        crate::sync::RtlWakeConditionVariable(nt_types::narrow(field!(p, Pool.cv).addr()));
+        return false;
+    }
+    let more = load_u32(field!(p, Pool.threads).addr()) < load_u32(field!(p, Pool.max).addr());
+    if more {
+        count_worker(p, 1);
+    }
+    more
+}
+
+/// Count a worker that is to start (1), or did not (-1). Under the pool's lock.
+fn count_worker(p: PoolPtr, n: i32) {
+    add(field!(p, Pool.threads), n);
+    add(field!(p, Pool.spare), n);
 }
 
 fn start_worker(p: PoolPtr) -> bool {
@@ -290,7 +322,7 @@ fn start_worker(p: PoolPtr) -> bool {
         true
     } else {
         lock(nt_types::narrow(field!(p, Pool.lock).addr()));
-        store_u32(field!(p, Pool.threads).addr(), load_u32(field!(p, Pool.threads).addr()) - 1);
+        count_worker(p, -1);
         unlock(nt_types::narrow(field!(p, Pool.lock).addr()));
         false
     }
@@ -333,7 +365,10 @@ const LINGER_TICKS: u64 = 5_000;
 extern "system" fn worker(p: Ptr) -> u32 {
     let p = PoolPtr::new(nt_types::wide(p));
     let (lock_at, head, closing) = (field!(p, Pool.lock).addr(), field!(p, Pool.head), field!(p, Pool.closing));
-    let (idle, lingering) = (field!(p, Pool.idle).addr(), field!(p, Pool.lingering).addr());
+    let (idle, woken) = (field!(p, Pool.idle), field!(p, Pool.woken));
+    let (lingering, spare) = (field!(p, Pool.lingering).addr(), field!(p, Pool.spare));
+    // Whether it is still counted in `spare` as on its way.
+    let mut coming = true;
     let mut spent: Option<NodePtr> = None;
     let mut priority = 0;
     // Whether this worker's poll of the empty queue has run out since its
@@ -343,6 +378,10 @@ extern "system" fn worker(p: Ptr) -> u32 {
     let mut lingered = false;
     loop {
         lock(nt_types::narrow(lock_at));
+        if coming {
+            add(spare, -1);
+            coming = false;
+        }
         if let Some(n) = spent {
             keep_node(p, n);
         }
@@ -352,6 +391,7 @@ extern "system" fn worker(p: Ptr) -> u32 {
             // others sleep at once, so pollers never crowd the lock.
             if !lingered && load_u32(lingering) == 0 {
                 store_u32(lingering, 1);
+                add(spare, 1);
                 unlock(nt_types::narrow(lock_at));
                 let start = crate::time::performance_counter();
                 let mut n = 0u32;
@@ -367,16 +407,25 @@ extern "system" fn worker(p: Ptr) -> u32 {
                 }
                 lock(nt_types::narrow(lock_at));
                 store_u32(lingering, 0);
+                add(spare, -1);
                 continue;
             }
-            store_u32(idle, load_u32(idle) + 1);
+            add(idle, 1);
             crate::sync::RtlSleepConditionVariableSRW(
                 nt_types::narrow(field!(p, Pool.cv).addr()),
                 nt_types::narrow(lock_at),
                 0,
                 0,
             );
-            store_u32(idle, load_u32(idle) - 1);
+            // One that comes back unasked takes the place of the one woken,
+            // which is then counted as asleep until it gets here: the sums
+            // stay right.
+            if load_u32(woken.addr()) != 0 {
+                add(woken, -1);
+                add(spare, -1);
+            } else {
+                add(idle, -1);
+            }
         }
         let n = NodePtr::new(head.read());
         if n.is_null() {
@@ -394,6 +443,7 @@ extern "system" fn worker(p: Ptr) -> u32 {
         if next == 0 {
             field!(p, Pool.tail).write(0);
         }
+        add(spare, 1);
         unlock(nt_types::narrow(lock_at));
         let wanted = load_u32(field!(p, Pool.priority).addr());
         if priority != wanted {
@@ -485,11 +535,6 @@ fn enqueue(o: ObjPtr, arg: u64, status: u64, information: u64) -> bool {
     }
     field!(p, Pool.tail).write(n.addr());
     let start = want_worker(p);
-    // Only an idle worker sleeps on the variable (D324); busy ones come
-    // back to the queue by themselves, and a polling one sees the work.
-    if load_u32(field!(p, Pool.idle).addr()) != 0 && load_u32(field!(p, Pool.lingering).addr()) == 0 {
-        crate::sync::RtlWakeConditionVariable(nt_types::narrow(field!(p, Pool.cv).addr()));
-    }
     unlock(nt_types::narrow(lock_at));
     if start {
         start_worker(p);
@@ -515,6 +560,7 @@ fn cancel_queued(o: ObjPtr) -> u64 {
                 field!(p, Pool.tail).write(prev.addr());
             }
             keep_node(p, n);
+            add(field!(p, Pool.spare), 1);
             dropped += 1;
         } else {
             prev = n;
@@ -798,7 +844,7 @@ pub extern "system" fn TpSetPoolMinThreads(p: SPtr, min: u32) -> u32 {
         let threads = load_u32(field!(p, Pool.threads).addr());
         let more = threads < min;
         if more {
-            store_u32(field!(p, Pool.threads).addr(), threads + 1);
+            count_worker(p, 1);
         }
         unlock(nt_types::narrow(field!(p, Pool.lock).addr()));
         if !more {
