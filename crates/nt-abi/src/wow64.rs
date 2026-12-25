@@ -265,6 +265,9 @@ fn plan(nr: Sysno) -> Plan {
         S::NtCreatePrivateNamespace | S::NtOpenPrivateNamespace => &[H, V, Oa, V],
         S::NtMakeTemporaryObject | S::NtMakePermanentObject | S::NtDeletePrivateNamespace => &[V],
         S::NtCompareObjects => &[V, V],
+        S::NtSuspendProcess | S::NtResumeProcess => &[V],
+        S::NtCreateProcessStateChange | S::NtCreateThreadStateChange => &[H, V, Oa, V, V],
+        S::NtChangeProcessState | S::NtChangeThreadState => &[V, V, V, V, V, V],
         S::NtSetInformationToken
         | S::NtFilterToken
         | S::NtAdjustGroupsToken

@@ -186,6 +186,23 @@ pub mod symbolic_link {
     };
 }
 
+/// Process and thread state change objects (D1170): phnt's
+/// `PROCESS_STATE_CHANGE_STATE` and `THREAD_STATE_CHANGE_STATE`, one value, and
+/// the two actions. The generic mapping is inferred from the right's name.
+pub mod state_change {
+    use super::*;
+    pub const CHANGE_STATE: u32 = 0x0001;
+    pub const ALL_ACCESS: u32 = STANDARD_RIGHTS_REQUIRED | SYNCHRONIZE | CHANGE_STATE;
+    pub const MAPPING: Mapping = Mapping {
+        read: STANDARD_RIGHTS,
+        write: STANDARD_RIGHTS | CHANGE_STATE,
+        execute: STANDARD_RIGHTS,
+        all: ALL_ACCESS,
+    };
+    pub const SUSPEND: u32 = 0;
+    pub const RESUME: u32 = 1;
+}
+
 /// Job objects (D798): `JOB_OBJECT_*` rights (`winnt.h`), the limit
 /// information classes and flags minwine reads. The generic mapping is
 /// inferred from the rights' names, not read from a native run.

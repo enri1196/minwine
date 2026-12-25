@@ -110,6 +110,7 @@ fn look(b: &NtLayer, path: &str, ci: bool) -> Found {
         Some(Named::Base(o)) => match &*o {
             BaseObject::Directory(d) => return Found::Directory(d.path.clone()),
             BaseObject::Link(l) => return Found::Link(String::from_utf16_lossy(&l.target)),
+            _ => return Found::Other,
         },
         Some(_) => return Found::Other,
         None => {}

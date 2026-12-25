@@ -1296,3 +1296,13 @@ NtDeletePrivateNamespace
 ZwDeletePrivateNamespace = NtDeletePrivateNamespace
 NtCompareObjects
 ZwCompareObjects = NtCompareObjects
+NtAddAtom
+ZwAddAtom = NtAddAtom
+NtAddAtomEx
+ZwAddAtomEx = NtAddAtomEx
+NtDeleteAtom
+ZwDeleteAtom = NtDeleteAtom
+NtFindAtom
+ZwFindAtom = NtFindAtom
+NtQueryInformationAtom
+ZwQueryInformationAtom = NtQueryInformationAtom

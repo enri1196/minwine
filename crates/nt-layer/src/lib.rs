@@ -1799,7 +1799,10 @@ impl NtLayer {
                 tokens::open_thread(self, ctx, thread, access, attributes, handle_out)
             }
             NtRequest::Token(r) => tokens::dispatch(self, ctx, r),
-            NtRequest::Base(r) => base::dispatch(self, ctx, r),
+            NtRequest::Base(r) => match threads::control::split(base::dispatch(self, ctx, r)) {
+                Ok(r) => r,
+                Err(op) => return Handled::Block(Blocking::Thread(op)),
+            },
             NtRequest::ImpersonateThread { server, client, level } => {
                 tokens::impersonate_thread(self, ctx, server, client, level)
             }
@@ -2034,6 +2037,13 @@ impl NtLayer {
         {
             self.registry.closing(k);
             registry::hivefile::closed(self, k);
+        }
+        // The last handle of a base object may undo what was done with it
+        // (D1170).
+        if let Object::Base(o) = &e.object
+            && !self.handles.contains_base(o)
+        {
+            base::closing(self, o);
         }
         // The last handle of a socket wakes the calls waiting on it with
         // WSAEINTR (D749 item 3).

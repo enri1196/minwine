@@ -55,6 +55,26 @@ pub enum BaseRequest {
         first: Handle,
         second: Handle,
     },
+    /// `NtSuspendProcess` and, with `resume`, `NtResumeProcess`.
+    SuspendProcess {
+        process: Handle,
+        resume: bool,
+    },
+    /// `NtCreateProcessStateChange` or `NtCreateThreadStateChange`.
+    CreateStateChange {
+        process: bool,
+        handle_out: GuestPtr<Handle>,
+        access: u32,
+        object: Option<ObjectAttributes>,
+        target: Handle,
+    },
+    /// `NtChangeProcessState` or `NtChangeThreadState`.
+    ChangeState {
+        process: bool,
+        state_change: Handle,
+        target: Handle,
+        action: u32,
+    },
 }
 
 /// Optional `OBJECT_ATTRIBUTES`.
@@ -113,6 +133,34 @@ pub(crate) fn decode(nr: Sysno, a: &[u64], mem: &dyn GuestMemory) -> Result<NtRe
         },
         Sysno::NtDeletePrivateNamespace => BaseRequest::DeletePrivateNamespace { namespace: Handle(a[0]) },
         Sysno::NtCompareObjects => BaseRequest::Compare { first: Handle(a[0]), second: Handle(a[1]) },
+        Sysno::NtSuspendProcess | Sysno::NtResumeProcess => {
+            BaseRequest::SuspendProcess { process: Handle(a[0]), resume: nr == Sysno::NtResumeProcess }
+        }
+        Sysno::NtCreateProcessStateChange | Sysno::NtCreateThreadStateChange => {
+            // Reserved.
+            if a[4] != 0 {
+                return Err(NtStatus::INVALID_PARAMETER);
+            }
+            BaseRequest::CreateStateChange {
+                process: nr == Sysno::NtCreateProcessStateChange,
+                handle_out: out_ptr(a[0], 8)?,
+                access: a[1] as u32,
+                object: opt_attributes(mem, a[2])?,
+                target: Handle(a[3]),
+            }
+        }
+        Sysno::NtChangeProcessState | Sysno::NtChangeThreadState => {
+            // No action has extended information; Reserved.
+            if a[3] != 0 || a[4] != 0 || a[5] != 0 {
+                return Err(NtStatus::INVALID_PARAMETER);
+            }
+            BaseRequest::ChangeState {
+                process: nr == Sysno::NtChangeProcessState,
+                state_change: Handle(a[0]),
+                target: Handle(a[1]),
+                action: a[2] as u32,
+            }
+        }
         _ => return Err(NtStatus::NOT_IMPLEMENTED),
     }))
 }

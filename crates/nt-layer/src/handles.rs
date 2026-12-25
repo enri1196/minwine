@@ -488,6 +488,11 @@ impl HandleTable {
         self.slots.iter().flatten().any(|e| matches!(&e.object, Object::Socket(q) if Arc::ptr_eq(q, s)))
     }
 
+    /// Is a handle to the base object `o` still open?
+    pub fn contains_base(&self, o: &Arc<crate::base::BaseObject>) -> bool {
+        self.slots.iter().flatten().any(|e| matches!(&e.object, Object::Base(q) if Arc::ptr_eq(o, q)))
+    }
+
     /// Is a handle to the key object `k` still open?
     pub fn contains_key(&self, k: &Arc<crate::registry::KeyObject>) -> bool {
         self.slots.iter().flatten().any(|e| matches!(&e.object, Object::Key(q) if Arc::ptr_eq(k, q)))

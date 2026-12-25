@@ -204,6 +204,11 @@ impl Threads {
         self.live.len()
     }
 
+    /// The threads that have not exited, in thread-id order.
+    pub(crate) fn all(&self) -> Vec<Arc<ThreadObject>> {
+        self.live.values().cloned().collect()
+    }
+
     /// Each thread that has not exited, in thread-id order (D832, for
     /// `SystemProcessInformation`): its id, its priority (base and dynamic
     /// are the same, minwine applies no boost) and its start address.
@@ -235,7 +240,7 @@ pub(crate) fn process_affinity(processors: u32) -> u64 {
 }
 
 /// The thread behind `h` (`-2` is the caller), with `needed` access.
-fn thread_of(b: &NtLayer, ctx: &CallCtx, h: Handle, needed: u32) -> Result<Arc<ThreadObject>, NtStatus> {
+pub(crate) fn thread_of(b: &NtLayer, ctx: &CallCtx, h: Handle, needed: u32) -> Result<Arc<ThreadObject>, NtStatus> {
     match h {
         Handle::CURRENT_THREAD => b.threads.current(ctx),
         Handle::CURRENT_PROCESS => Err(NtStatus::OBJECT_TYPE_MISMATCH),
@@ -797,31 +802,54 @@ pub(crate) fn suspend_resume(
         NtStatus::ACCESS_DENIED if resume => thread_of(b, ctx, h, th::SUSPEND_RESUME),
         e => Err(e),
     })?;
-    let mut st = t.state();
-    let prev = st.suspend;
-    let reply = match out {
+    let reply = |prev| match out {
         Some(p) => NtReply::Out { status: NtStatus::SUCCESS, outputs: vec![Output::u32(p, prev)] },
         None => NtReply::Status(NtStatus::SUCCESS),
     };
-    // Resuming a thread that ended does nothing (the oracle); suspending
-    // one fails.
+    if resume {
+        return Ok(Done::Reply(reply(resume_one(b, &t))));
+    }
+    Ok(match suspend_one(b, ctx.tid, &t)? {
+        (prev, Some(park)) => Done::wait(park, Wanted::Suspended(reply(prev))),
+        (prev, None) => Done::Reply(reply(prev)),
+    })
+}
+
+/// One suspension of `t` less: the count before. Resuming a thread that ended
+/// does nothing (the oracle).
+pub(crate) fn resume_one(b: &NtLayer, t: &ThreadObject) -> u32 {
+    let mut st = t.state();
+    let prev = st.suspend;
     if st.exit_code.is_some() || st.dying.is_some() {
-        return if resume { Ok(Done::Reply(reply)) } else { Err(NtStatus::THREAD_IS_TERMINATING) };
+        return prev;
+    }
+    if st.suspend > 0 {
+        st.suspend -= 1;
+        if st.suspend == 0 && !st.running {
+            st.running = true;
+            drop(st);
+            let _ = b.engine.set_event(&t.gate);
+        } else if let (0, Some(park)) = (st.suspend, &st.park) {
+            control::resume(&b.engine, t, park);
+        }
+    }
+    prev
+}
+
+/// One suspension of `t` more, by thread `by`: the count before, and the park
+/// state to wait on without the NT-layer lock. Suspending a thread that ended
+/// fails.
+pub(crate) fn suspend_one(
+    b: &NtLayer,
+    by: u32,
+    t: &ThreadObject,
+) -> Result<(u32, Option<Arc<sys::park::ParkState>>), NtStatus> {
+    let mut st = t.state();
+    let prev = st.suspend;
+    if st.exit_code.is_some() || st.dying.is_some() {
+        return Err(NtStatus::THREAD_IS_TERMINATING);
     }
     let ran = st.has_run();
-    if resume {
-        if st.suspend > 0 {
-            st.suspend -= 1;
-            if st.suspend == 0 && !st.running {
-                st.running = true;
-                drop(st);
-                let _ = b.engine.set_event(&t.gate);
-            } else if let (0, Some(park)) = (st.suspend, &st.park) {
-                control::resume(&b.engine, &t, park);
-            }
-        }
-        return Ok(Done::Reply(reply));
-    }
     if ran && st.park.is_none() {
         return Err(NtStatus::NOT_IMPLEMENTED);
     }
@@ -830,17 +858,17 @@ pub(crate) fn suspend_resume(
     }
     st.suspend += 1;
     if let (true, Some(park)) = (ran, st.park.clone()) {
-        let by_itself = t.tid == ctx.tid;
+        let by_itself = t.tid == by;
         if prev == 0 {
-            control::suspend(&b.engine, &t, &park, by_itself);
+            control::suspend(&b.engine, t, &park, by_itself);
         }
         if !by_itself {
-            return Ok(Done::wait(park, Wanted::Suspended(reply)));
+            return Ok((prev, Some(park)));
         }
     } else if std::mem::replace(&mut st.running, false) {
         let _ = b.engine.reset_event(&t.gate);
     }
-    Ok(Done::Reply(reply))
+    Ok((prev, None))
 }
 
 /// `NtOpenThread`, by client id.

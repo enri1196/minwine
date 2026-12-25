@@ -9,7 +9,7 @@ use nt_abi::NtReply;
 use nt_abi::base::BaseRequest;
 use nt_types::file::OBJ_VALID_ATTRIBUTES;
 use nt_types::file::access::DELETE;
-use nt_types::sync::{Mapping, directory, symbolic_link};
+use nt_types::sync::{Mapping, directory, state_change, symbolic_link};
 use nt_types::{Handle, NtStatus};
 
 use crate::waits::new_entry;
@@ -17,14 +17,19 @@ use crate::{CallCtx, NtLayer, Object};
 
 pub(crate) mod names;
 mod private;
+pub(crate) mod suspend;
 
 pub(crate) use names::{Directory, Link};
+use suspend::StateChange;
+
+use crate::threads::control::Done;
 
 /// An object of this module.
 #[derive(Debug)]
 pub enum BaseObject {
     Directory(Directory),
     Link(Link),
+    StateChange(StateChange),
 }
 
 impl BaseObject {
@@ -33,6 +38,8 @@ impl BaseObject {
         match self {
             BaseObject::Directory(_) => "Directory",
             BaseObject::Link(_) => "SymbolicLink",
+            BaseObject::StateChange(s) if s.process => "ProcessStateChange",
+            BaseObject::StateChange(_) => "ThreadStateChange",
         }
     }
 
@@ -42,6 +49,7 @@ impl BaseObject {
             BaseObject::Directory(d) if d.named() => &d.path,
             BaseObject::Directory(_) => "",
             BaseObject::Link(l) => l.path.as_deref().unwrap_or_default(),
+            BaseObject::StateChange(_) => "",
         }
     }
 
@@ -50,6 +58,7 @@ impl BaseObject {
         match self {
             BaseObject::Directory(_) => &directory::MAPPING,
             BaseObject::Link(_) => &symbolic_link::MAPPING,
+            BaseObject::StateChange(_) => &state_change::MAPPING,
         }
     }
 }
@@ -73,8 +82,15 @@ fn check_attributes(attributes: u32) -> Result<(), NtStatus> {
 }
 
 /// The object calls of D1169.
-pub(crate) fn dispatch(b: &mut NtLayer, ctx: &CallCtx, r: BaseRequest) -> Result<NtReply, NtStatus> {
-    match r {
+pub(crate) fn dispatch(b: &mut NtLayer, ctx: &CallCtx, r: BaseRequest) -> Result<Done, NtStatus> {
+    let reply = match r {
+        BaseRequest::SuspendProcess { process, resume } => return suspend::process(b, ctx, process, resume),
+        BaseRequest::ChangeState { process, state_change, target, action } => {
+            return suspend::change(b, ctx, process, state_change, target, action);
+        }
+        BaseRequest::CreateStateChange { process, handle_out, access, object, target } => {
+            suspend::create(b, ctx, process, handle_out, access, object.as_ref(), target)
+        }
         BaseRequest::CreateDirectory { handle_out, access, object, shadow, flags } => {
             names::create_directory(b, handle_out, access, object.as_ref(), shadow, flags)
         }
@@ -103,6 +119,14 @@ pub(crate) fn dispatch(b: &mut NtLayer, ctx: &CallCtx, r: BaseRequest) -> Result
             let (first, second) = (object_of(b, ctx, first)?.0, object_of(b, ctx, second)?.0);
             Ok(NtReply::Status(if same(&first, &second) { NtStatus::SUCCESS } else { NtStatus::NOT_SAME_OBJECT }))
         }
+    };
+    reply.map(Done::Reply)
+}
+
+/// The last handle of `o` went.
+pub(crate) fn closing(b: &NtLayer, o: &BaseObject) {
+    if let BaseObject::StateChange(s) = o {
+        suspend::closing(b, s);
     }
 }
 

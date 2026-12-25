@@ -403,6 +403,13 @@ syscalls! {
     235 NtOpenPrivateNamespace      Broker  4;
     236 NtDeletePrivateNamespace    Broker  1;
     237 NtCompareObjects            Broker  2;
+    // D1170: whole processes, and state change objects.
+    238 NtSuspendProcess            Broker  1;
+    239 NtResumeProcess             Broker  1;
+    240 NtCreateProcessStateChange  Broker  5;
+    241 NtChangeProcessState        Broker  6;
+    242 NtCreateThreadStateChange   Broker  5;
+    243 NtChangeThreadState         Broker  6;
 }
 
 impl Sysno {

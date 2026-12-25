@@ -35,6 +35,8 @@ pub struct ControlOp {
 pub(super) enum Wanted {
     /// Until the suspension holds; then this reply.
     Suspended(NtReply),
+    /// Until the suspension of this thread and of these holds.
+    AllSuspended(Vec<Arc<ParkState>>),
     /// Until the thread is certain to end.
     Killed,
     /// The parts `given.context_flags` of its registers.
@@ -51,6 +53,13 @@ impl ControlOp {
         let gone = |_: StopError| NtStatus::UNSUCCESSFUL;
         let r = match wanted {
             Wanted::Suspended(reply) => park.sync().map_err(|_| NtStatus::THREAD_IS_TERMINATING).map(|()| reply),
+            Wanted::AllSuspended(rest) => {
+                // One that ended meanwhile does not run either.
+                for p in std::iter::once(&park).chain(&rest) {
+                    let _ = p.sync();
+                }
+                Ok(NtReply::Status(NtStatus::SUCCESS))
+            }
             Wanted::Killed => {
                 let _ = park.sync();
                 Ok(NtReply::Status(NtStatus::SUCCESS))
@@ -91,6 +100,14 @@ pub enum Done {
 impl Done {
     pub(super) fn wait(park: Arc<ParkState>, wanted: Wanted) -> Done {
         Done::Block(Box::new(ControlOp { park, wanted }))
+    }
+
+    /// Success once every thread of `parks` has stopped.
+    pub(crate) fn all_suspended(mut parks: Vec<Arc<ParkState>>) -> Done {
+        match parks.pop() {
+            Some(park) => Done::wait(park, Wanted::AllSuspended(parks)),
+            None => Done::Reply(NtReply::Status(NtStatus::SUCCESS)),
+        }
     }
 }
 
