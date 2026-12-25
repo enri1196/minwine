@@ -2172,8 +2172,7 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   keys), the WoW64 environment and system information. Case
   `m11_wow64_kernel32` checks them against native runs 49922160311 and
   49924811442. `IsWow64Process` answers for every process of the prefix, in
-  both widths (D1152, case `m11_environment_width`). Not yet: another thread's
-  x86 `CONTEXT`, which fails visibly (D1132).
+  both widths (D1152, case `m11_environment_width`).
 - 32-bit programs, WoW64 slice 4 (M11, D1133, D1134): the DLLs installers
   import before a CRT. bcryptprimitives, advapi32, gdi32, user32, combase,
   ole32, oleaut32, shell32, comctl32, comdlg32, shcore and winspool are built
@@ -2195,8 +2194,7 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
 - 32-bit programs, WoW64 slice 5 (M11, D1137): bcrypt, crypt32, wintrust,
   wininet, uxtheme, imm32, dwmapi, shlwapi, sensapi, msimg32, version and
   dbghelp for i686, and mpr.dll, which knows no network, in both widths. A
-  32-bit stack walk follows saved EBPs; a 32-bit minidump is not written
-  yet. Cases `m11_wow64_crypto`, `m11_wow64_certs` and `m11_wow64_message`.
+  32-bit stack walk follows saved EBPs. Cases `m11_wow64_crypto`, `m11_wow64_certs` and `m11_wow64_message`.
 - `ShellExecute` starts programs (M11, D1138), and `runas` or a
   `requireAdministrator` manifest runs them elevated, which only their token
   shows; no document, URL or registered file type opens. `CreateProcess`
@@ -2377,7 +2375,9 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   Windows allows by default. BioShock's exe starts that way.
 - Fullscreen programs in a smaller display mode (M11, D1205): the picture of a Direct3D,
   Vulkan or OpenGL window has the mode's size and fills the screen, its shape kept, and
-  the mouse follows it. Before, only GDI pictures were scaled.
+  the mouse follows it. Before, only GDI pictures were scaled. A picture of another
+  shape than the screen is in the middle of it, on black, on KWin (not tested) and sway
+  too, which leave it at the edge (M11, D1228); other compositors centre it themselves.
 - A minimized window comes back when the focus returns to it (M11, D1206), so a fullscreen
   Direct3D 9 game is no longer black after switching away and back.
 - What old games and their setups import (M11, D1200 to D1204), in both widths:
@@ -2404,6 +2404,15 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
 - The report of a fault in 32-bit code has the registers, the callers and the stack's words
   that point into a module, and in both widths what an access violation did and where
   (M11, D1227).
+- The registers of other 32-bit threads (M11, D1190 to D1194): `GetThreadContext` and
+  `SetThreadContext` on a thread that runs, waits or has not started,
+  `Wow64GetThreadContext` and `Wow64SetThreadContext`, extended contexts, the process
+  instrumentation callback, stack walks of other threads, and `MiniDumpWriteDump` in the
+  32-bit dbghelp.dll. In both widths a thread changed while it is in a call keeps the
+  call's result.
+- Threads that others end or send elsewhere (M11, D1216, D1218, D1219), in both widths:
+  `TlsFree` after `TerminateThread`, a thread sent out of an address wait, and programs
+  that set the alignment-check or nested-task flag no longer crash or hang.
 - API targets up to M11 are declared (D100). Coverage is in
   [`api-coverage.md`](api-coverage.md) and [`../api/STATUS.md`](../api/STATUS.md).
 
@@ -2412,8 +2421,8 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
 - 32-bit programs (WoW64, M11) lack:
   - Direct3D 12 (D1155) and type libraries for i686;
   - MSXML, in both widths, which `VC_redist.x86.exe` 14.52's bootstrapper needs;
-  - another thread's x86 `CONTEXT`, an x86 minidump, and the instrumentation
-    callback of `NtSetInformationProcess`, which fail visibly (D1131, D1222).
+  - in thread contexts, as 64-bit ones: debug registers other than 0, AVX state, and
+    the threads of other processes (D78, D83, D278).
 - The programs and games for the target set are chosen once minwine can run
   them (D99).
 - Share modes, delete-on-close, the delete disposition and the replace check

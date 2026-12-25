@@ -2590,8 +2590,8 @@ api-ms-win-core-wow64-l1-1-1.dll	GetSystemWow64DirectoryW	core	wontfix	tested	PO
 api-ms-win-core-wow64-l1-1-1.dll	IsWow64Process2	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-core-wow64-l1-1-1.dll	Wow64SetThreadDefaultGuestMachine	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-core-wow64-l1-1-2.dll	IsWow64GuestMachineSupported	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
-api-ms-win-core-wow64-l1-1-3.dll	Wow64GetThreadContext	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
-api-ms-win-core-wow64-l1-1-3.dll	Wow64SetThreadContext	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
+api-ms-win-core-wow64-l1-1-3.dll	Wow64GetThreadContext	core	M11	partial	POST	post-M9	tier-default-post-m9	post-tracked
+api-ms-win-core-wow64-l1-1-3.dll	Wow64SetThreadContext	core	M11	partial	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-core-wow64-l1-1-3.dll	Wow64SuspendThread	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-core-xstate-l1-1-0.dll	RtlCopyExtendedContext	core	M7	partial	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-core-xstate-l1-1-0.dll	RtlGetEnabledExtendedFeatures	core	M7	partial	POST	post-M9	tier-default-post-m9	post-tracked
@@ -11363,10 +11363,10 @@ kernel32.dll	WideCharToMultiByte	core	M4	tested	POST	post-M9	tier-default-post-m
 kernel32.dll	WinExec	core	M11	partial	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	Wow64DisableWow64FsRedirection	core	wontfix	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	Wow64EnableWow64FsRedirection	core	wontfix	tested	POST	post-M9	tier-default-post-m9	post-tracked
-kernel32.dll	Wow64GetThreadContext	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
+kernel32.dll	Wow64GetThreadContext	core	M11	partial	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	Wow64GetThreadSelectorEntry	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	Wow64RevertWow64FsRedirection	core	wontfix	tested	POST	post-M9	tier-default-post-m9	post-tracked
-kernel32.dll	Wow64SetThreadContext	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
+kernel32.dll	Wow64SetThreadContext	core	M11	partial	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	Wow64SuspendThread	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	WriteConsoleA	core	M4	tested	T40	M9-owned-earlier	console-terminal-core	console
 kernel32.dll	WriteConsoleInputA	core	M4	implemented	T40	M9-owned-earlier	console-terminal-core	console
@@ -12411,7 +12411,9 @@ kernelbase.dll	WerSetFlags	core	M9	partial	T46	M9	target-blockers	t46-kernel
 kernelbase.dll	WideCharToMultiByte	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	Wow64DisableWow64FsRedirection	core	wontfix	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	Wow64EnableWow64FsRedirection	core	wontfix	tested	POST	post-M9	tier-default-post-m9	post-tracked
+kernelbase.dll	Wow64GetThreadContext	core	M11	partial	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	Wow64RevertWow64FsRedirection	core	wontfix	tested	POST	post-M9	tier-default-post-m9	post-tracked
+kernelbase.dll	Wow64SetThreadContext	core	M11	partial	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	WriteConsoleA	core	M4	tested	T40	M9-owned-earlier	console-terminal-core	console
 kernelbase.dll	WriteConsoleInputA	core	M4	implemented	T40	M9-owned-earlier	console-terminal-core	console
 kernelbase.dll	WriteConsoleInputW	core	M4	tested	T40	M9-owned-earlier	console-terminal-core	console

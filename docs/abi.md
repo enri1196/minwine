@@ -841,9 +841,16 @@ entries, addresses in and attributes out); the other classes below 16 are
 - A guest DLL that takes one of minwine's own spin locks raises the TEB's
   no-stop count (0x1928) first. The signal handler then sets 0x1930 and lets
   the thread go on; the code that brings the count back to 0 calls the gate
-  if 0x1930 is set. 0x192C does the same for ending the thread only, around
-  a node of the wait table on its stack. 32-bit code keeps the three in its
-  TEB32, at 0x1068, 0x106C and 0x1070 (D1154).
+  if 0x1930 is set. 0x192C is 1 while the thread is in an address wait of
+  ntdll's, and only puts off its end; the host sets it to 0 when it sends the
+  thread somewhere else. 0x1940 is the address of the thread's node in ntdll's
+  wait table (`WaitNode`, 64 bytes), which is never freed: the host writes 1 to
+  its `ended` (`+0x24`) once the thread has left guest code (D1218). 32-bit
+  code keeps them in its TEB32, at 0x1068, 0x106C, 0x1070 and 0x1080 (D1154).
+- A gate call never runs host code with the program's AC or NT flag, and gives
+  them back as it returns (D1219).
+- `NtSetInformationThread(ThreadZeroTlsCell)` takes a `ULONG` cell, below
+  64 + 1024, and writes 0 to it in every thread of the process (D1216).
 - Named events, mutants and semaphores live in `\BaseNamedObjects\` and
   `\Sessions\1\BaseNamedObjects\`, flat; `RootDirectory` must be NULL
   (D74, D75).
@@ -1454,7 +1461,7 @@ only).
 
 | structure | allocated | notes |
 |---|---|---|
-| TEB | 2 pages | 0x1838 bytes in 10.0.19045; past them, minwine's own: 0x1900 the thread's process-heap cache (D393); 0x1918 the top of the thread's raw-syscall stack (0: none) and 0x1920 the raw-syscall entry's scratch word (D977); 0x1928 and 0x192C how deep the thread is in code where another may not stop it, or not end it, and 0x1930 a stop put off meanwhile (D1106); 0x1938 the host's FS base of a 32-bit program's thread, else 0 (D1154). A TEB32 has the stop words at 0x1068, 0x106C and 0x1070 |
+| TEB | 2 pages | 0x1838 bytes in 10.0.19045; past them, minwine's own: 0x1900 the thread's process-heap cache (D393); 0x1918 the top of the thread's raw-syscall stack (0: none) and 0x1920 the raw-syscall entry's scratch word (D977); 0x1928 and 0x192C how deep the thread is in code where another may not stop it, or not end it, and 0x1930 a stop put off meanwhile (D1106); 0x1940 the address of its wait-table node, or 0 (D1218); 0x1938 the host's FS base of a 32-bit program's thread, else 0 (D1154). A TEB32 has the stop words at 0x1068, 0x106C and 0x1070, and the node at 0x1080 |
 | PEB | 1 page | 0x7C8 bytes in 10.0.19045 (10.0.26100's last nonzero byte is at 0x7BD, D595); `Ldr` points at the runtime's `PEB_LDR_DATA` (M4, D55); `ProcessHeap` set by ntdll (M3) |
 | `PEB_LDR_DATA`, `LDR_DATA_TABLE_ENTRY` | a runtime-owned region | 0x58 and 0x120 bytes; the three module lists, written by the runtime and never read back (D55) |
 | `RTL_USER_PROCESS_PARAMETERS` | 0x440 + strings | normalized; the strings follow the structure (D37) |
@@ -7235,10 +7242,10 @@ get `KEY_WOW64_32KEY` when the name is absolute; a name relative to an open key
 keeps that key's view (D1151). An `IO_STATUS_BLOCK32` is passed
 on by its own address, marked in the upper half, and written in place in its
 8-byte layout, by a request that pends too (D1135); `NtGetWriteWatch`'s
-address array is marked the same way and gets 4-byte addresses (D1152). Another thread's x86
-`CONTEXT` and `ProcessInstrumentationCallback` return `STATUS_NOT_IMPLEMENTED` with
-a log line; a class that no caller is served gets the handler's own status, as 64-bit
-code does (D1222). Lists whose records point to strings behind them
+address array is marked the same way and gets 4-byte addresses (D1152). Every call has
+its conversion (D1190, D1222); an information class that has none returns
+`STATUS_NOT_IMPLEMENTED` with a log line, and one that no caller is served gets the
+handler's own status, as 64-bit code does. Lists whose records point to strings behind them
 (`NtQueryDirectoryObject`, `NtQueryOpenSubKeysEx`) are built in the thunk area, and as
 many records as fit are given in their x86 form. `NtCreateUserProcess` takes the x86
 process parameters, attribute list and `PS_CREATE_INFO` (0x48 bytes, inferred). `LdrLockLoaderLock`'s cookie has 32 bits in every process: the
@@ -7257,6 +7264,18 @@ the x86 `EXCEPTION_RECORD` and `CONTEXT` (`CONTEXT_ALL`, `CS 0x23`,
 32-bit `RtlUserThreadStart(start, argument)`, with the x87 control word 0x27F
 (D1150). User APCs run in the 32-bit
 ntdll under a registration at `fs:[0]` (D1143).
+
+**Thread contexts** (D1190 to D1193): `NtGetContextThread` and
+`NtSetContextThread` take the x86 `CONTEXT` (0x2CC bytes) for every 32-bit thread of
+the process, in the same states as a 64-bit one (D1106). In a call the registers are
+those the call returns with: EIP the return address, EAX, ECX and EDX 0. A set takes
+effect once, as the call leaves; the call's result stays in EAX unless EIP moves too.
+Selectors and the EFLAGS bits 32-bit code may not set are cut as they are set. A thread
+that has not run is at the 32-bit `RtlUserThreadStart` with its routine in EAX, the
+argument in EBX (the first thread: the exe's entry point and the PEB32) and ESP
+`StackBase - 0x10` (inferred). A process instrumentation callback set by 32-bit code
+(4 bytes, or 12 with version 0 or 1) is entered with EAX the status, ECX the address to
+go on at and EDX its own address (inferred).
 
 **Process blocks** (D1128, D1130):
 
