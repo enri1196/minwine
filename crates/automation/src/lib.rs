@@ -13,9 +13,15 @@
 //! - [`date`]: the calendar parts of a DATE, and date text in;
 //! - [`picture`]: dates and times by a locale's pictures;
 //! - [`number`]: number text in, as digits and a power of ten, and the
-//!   VARIANT types such a number becomes.
+//!   VARIANT types such a number becomes;
+//! - [`typelib`]: type libraries and their files (D1321), with `alloc` and
+//!   generic over the allocator.
 
 #![no_std]
+
+extern crate alloc;
+#[cfg(test)]
+extern crate std;
 
 pub mod arith;
 pub mod date;
@@ -28,6 +34,7 @@ pub mod image;
 pub mod locale;
 pub mod number;
 pub mod picture;
+pub mod typelib;
 
 #[cfg(test)]
 mod arith_tests;
@@ -35,3 +42,5 @@ mod arith_tests;
 mod format_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod typelib_tests;
