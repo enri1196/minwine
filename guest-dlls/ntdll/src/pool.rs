@@ -619,12 +619,17 @@ fn run(o: ObjPtr, n: NodePtr) {
     if dll != 0 {
         stubs::LdrUnloadDll(nt_types::narrow(dll));
     }
+    let simple = load_u32(field!(o, TpObject.kind).addr()) == SIMPLE;
+    if simple {
+        // Before it counts as done: whoever waits for that may then free the
+        // group.
+        leave_group(o);
+    }
     if field!(i, CallbackInstance.disassociated).read() == 0 {
         done_pending(o);
     }
-    if load_u32(field!(o, TpObject.kind).addr()) == SIMPLE {
+    if simple {
         // A simple callback is its own creator: it goes after one run.
-        leave_group(o);
         release(o);
     }
     release(o);
@@ -975,7 +980,11 @@ pub extern "system" fn TpDisassociateCallback(i: Ptr) {
     let i = InstPtr::new(i);
     if field!(i, CallbackInstance.disassociated).read() == 0 {
         field!(i, CallbackInstance.disassociated).write(1);
-        done_pending(ObjPtr::new(field!(i, CallbackInstance.object).read()));
+        let o = ObjPtr::new(field!(i, CallbackInstance.object).read());
+        if load_u32(field!(o, TpObject.kind).addr()) == SIMPLE {
+            leave_group(o); // as when it ends (`run`)
+        }
+        done_pending(o);
     }
 }
 
@@ -1202,9 +1211,17 @@ fn free_slot() -> Option<(WaiterPtr, usize)> {
 fn disarm_wait(o: ObjPtr) -> bool {
     lock(nt_types::narrow(waiters_lock()));
     let w = WaiterPtr::new(field!(o, TpObject.waiter).read());
-    let armed = !w.is_null();
+    let mut armed = !w.is_null();
     if armed {
         lock(nt_types::narrow(field!(w, Waiter.lock).addr()));
+        // Its thread may have fired it before the lock was had: then it is
+        // not armed, and holds no slot.
+        armed = field!(o, TpObject.waiter).read() == w.addr();
+        if !armed {
+            unlock(nt_types::narrow(field!(w, Waiter.lock).addr()));
+        }
+    }
+    if armed {
         let slot = field!(o, TpObject.slot).read() - 1;
         slots(w).set(slot as usize, 0);
         field!(o, TpObject.waiter).write(0);
@@ -1389,9 +1406,10 @@ pub extern "system" fn TpReleaseCleanupGroupMembers(g: Ptr, cancel: u32, cleanup
         let o = ObjPtr::new(field!(g, CleanupGroup.head).read());
         if !o.is_null() {
             field!(g, CleanupGroup.head).write(field!(o, TpObject.group_next).read());
-            field!(o, TpObject.group).write(0);
-            // Keep it alive while it is waited for.
+            // Keep it alive while it is waited for. Before the group is taken
+            // away: a simple callback's worker that sees none frees it.
             fetch_add_u64(field!(o, TpObject.refs).addr(), 1);
+            field!(o, TpObject.group).write(0);
         }
         unlock(nt_types::narrow(field!(g, CleanupGroup.lock).addr()));
         if o.is_null() {

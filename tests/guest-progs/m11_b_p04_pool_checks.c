@@ -91,6 +91,36 @@ static void repeating(void) {
     EQUAL(rounds, 300);
 }
 
+// A cleanup group released while the last of its simple callbacks end, many
+// times: every callback has run by then, and none is left in the group.
+static LONG ran;
+static VOID CALLBACK counts(TP_CALLBACK_INSTANCE *instance, void *disassociate) {
+    InterlockedIncrement(&ran);
+    if (disassociate)
+        DisassociateCurrentThreadFromCallback(instance);
+}
+static void groups(void) {
+    TP_POOL *pool = CreateThreadpool(NULL);
+    TP_CALLBACK_ENVIRON env;
+    InitializeThreadpoolEnvironment(&env);
+    SetThreadpoolCallbackPool(&env, pool);
+    LONG posted = 0;
+    int round = 0;
+    for (; round < 30000 && ran == posted; round++) {
+        TP_CLEANUP_GROUP *group = CreateThreadpoolCleanupGroup();
+        SetThreadpoolCallbackCleanupGroup(&env, group, NULL);
+        for (int i = 0; i <= round % 6; i++, posted++)
+            TrySubmitThreadpoolCallback(counts, i % 3 == 2 ? group : NULL, &env);
+        for (volatile int spin = 0; spin < round % 7 * 400; spin++)
+            ;
+        CloseThreadpoolCleanupGroupMembers(group, FALSE, NULL);
+        CloseThreadpoolCleanupGroup(group);
+    }
+    EQUAL(round, 30000);
+    EQUAL(ran, posted);
+    CloseThreadpool(pool);
+}
+
 // A queue is deleted after its timer, whose callback still runs: the deletion
 // waits for it or says it is pending, as if the timer were still there (Learn,
 // DeleteTimerQueueEx).
@@ -275,6 +305,7 @@ int main(int argc, char **argv) {
     leave = CreateEventW(NULL, TRUE, FALSE, NULL);
 
     repeating();
+    groups();
     late_deletions();
     exits();
 #ifndef _WIN64
