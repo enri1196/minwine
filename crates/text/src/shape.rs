@@ -181,7 +181,7 @@ impl Engine {
             pen
         });
         let extents = extents.collect();
-        Some(Layout { extents, width: pen })
+        Some(Layout { extents, width: pen, breaks })
     }
 
     /// Whether `script`'s characters in `text` have glyphs in `f`'s face:

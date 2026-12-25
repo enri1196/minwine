@@ -412,6 +412,12 @@ static int path_of(const WCHAR *text, UINT options, const RECT *r, const INT *dx
     return ok && !dark() ? GetPath(dc, p, t, 64) : -1;
 }
 
+static int width(const WCHAR *text) {
+    SIZE s = {-1, -1};
+    GetTextExtentPoint32W(dc, text, lstrlenW(text), &s);
+    return s.cx;
+}
+
 /// Widths, kerning, spacing and text in paths (Minwine Test at 16 pixels: A is
 /// 11 wide with its ink from 2 to 9, B 10, the space 4, no glyph 8).
 static void text(void) {
@@ -429,18 +435,50 @@ static void text(void) {
     // Learn: a character the font lacks has the default character's width.
     check("GetCharWidth32W of missing characters", GetCharWidth32W(dc, '@', 'A', v) && v[0] == 8 && v[1] == 11 &&
                                                        GetCharWidth32W(dc, 0x416, 0x416, v) && v[0] == 8);
+    // Learn, LPtoDP: it fails when "the converted device coordinates exceed 27
+    // bits"; that nothing else is reported is inferred.
+    SetMapMode(dc, MM_ANISOTROPIC);
+    SetWindowExtEx(dc, 1, 1, NULL);
+    SetViewportExtEx(dc, 1 << 10, 1 << 10, NULL);
+    POINT remote = {(1 << 17) - 1, -(1 << 17)};
+    check("LPtoDP within 27 bits", LPtoDP(dc, &remote, 1) && remote.x == (1 << 27) - (1 << 10) && remote.y == -(1 << 27));
+    remote.x = 1 << 17;
+    remote.y = 0;
+    check("LPtoDP past 27 bits", !LPtoDP(dc, &remote, 1));
+    remote.x = 0;
+    remote.y = -(1 << 17) - 1;
+    check("LPtoDP past 27 bits downwards", !LPtoDP(dc, &remote, 1));
+    SetMapMode(dc, MM_TEXT);
+    remote.y = INT_MAX;
+    check("LPtoDP past 27 bits in MM_TEXT", !LPtoDP(dc, &remote, 1));
     // Learn: "fractional widths"; 704 and 640 of 1024 units at 16 pixels.
     check("GetCharWidthFloatW", GetCharWidthFloatW(dc, 'A', 'B', f) && near_to(f[0], 11) && near_to(f[1], 10));
     check("GetCharWidthFloatA", GetCharWidthFloatA(dc, 'B', 'B', f) && near_to(f[0], 10));
     check("GetCharABCWidthsFloatW",
           GetCharABCWidthsFloatW(dc, 'A', 'B', abc) && near_to(abc[0].abcfA, 2) && near_to(abc[0].abcfB, 7) &&
               near_to(abc[0].abcfC, 2) && near_to(abc[1].abcfA + abc[1].abcfB + abc[1].abcfC, 10));
+    // Learn: integers unless the transform makes them something else: those of
+    // GetCharABCWidths, the lean of a simulated italic in them.
+    HGDIOBJ upright = SelectObject(dc, CreateFontA(-13, 0, 0, 0, 400, TRUE, 0, 0, DEFAULT_CHARSET, 0, 0, 0, 0, "Minwine Test"));
+    ABC whole[2] = {{0}};
+    BOOL alike = GetCharABCWidthsW(dc, 'A', 'B', whole) && GetCharABCWidthsFloatW(dc, 'A', 'B', abc);
+    for (int i = 0; i < 2; i++)
+        alike = alike && abc[i].abcfA == whole[i].abcA && abc[i].abcfB == whole[i].abcB && abc[i].abcfC == whole[i].abcC;
+    check("GetCharABCWidthsFloatW of a leaning font is GetCharABCWidthsW", alike);
+    SetMapMode(dc, MM_ANISOTROPIC);
+    SetWindowExtEx(dc, 2, 2, NULL);
+    SetViewportExtEx(dc, 3, 3, NULL);
+    check("in larger units they are fractions", GetCharABCWidthsFloatW(dc, 'A', 'B', abc) &&
+                                                    (abc[0].abcfB != (int)abc[0].abcfB || abc[1].abcfB != (int)abc[1].abcfB));
+    SetMapMode(dc, MM_TEXT);
+    DeleteObject(SelectObject(dc, upright));
     check("GetCharABCWidthsFloatA", GetCharABCWidthsFloatA(dc, 'A', 'A', abc) && near_to(abc[0].abcfB, 7));
-    // In no header: GetCharABCWidthsI's arguments (inferred).
+    // In no header: GetCharABCWidthsI's arguments (inferred). The space has the box
+    // of one pixel that GetCharABCWidths gives it.
     BOOL(WINAPI * float_i)(HDC, UINT, UINT, WORD *, ABCFLOAT *) =
         (void *)GetProcAddress(GetModuleHandleA("gdi32"), "GetCharABCWidthsFloatI");
     check("GetCharABCWidthsFloatI",
-          float_i(dc, 0, 2, g, abc) && near_to(abc[0].abcfB, 7) && near_to(abc[1].abcfB, 0) &&
+          float_i(dc, 0, 2, g, abc) && near_to(abc[0].abcfB, 7) && near_to(abc[1].abcfB, 1) &&
               float_i(dc, 2, 1, NULL, abc) && near_to(abc[0].abcfA, 2));
     // The errors: inferred.
     FAILS(GetCharWidth32W(NULL, 'A', 'A', v), 0, ERROR_INVALID_HANDLE);
@@ -455,7 +493,9 @@ static void text(void) {
     check("a glyph past the last is nothing wide (inferred)", GetTextExtentPointI(dc, &past, 1, &s) && !s.cx);
     FAILS(SetTextCharacterExtra(NULL, 1), (int)0x80000000, ERROR_INVALID_HANDLE);
     FAILS(SetTextJustification(NULL, 1, 1), 0, ERROR_INVALID_HANDLE);
-    // The last character ends where the text does.
+    // The last character ends where the text does. (Learn fills only the ends
+    // of characters that fit; that the others are given too, and are these,
+    // is minwine's own.)
     SetTextCharacterExtra(dc, 2);
     check("character extra", GetTextExtentExPointW(dc, L"A A", 3, 31, &fit, dx, &s) && s.cx == 32 && dx[2] == 32 &&
                                  dx[1] == 19 && fit == 2);
@@ -471,6 +511,36 @@ static void text(void) {
           GetTextExtentExPointW(dc, L" A ", 3, 0, NULL, dx, &s) && dx[0] == 7 && dx[1] == 18 && dx[2] == 24);
     check("justified glyphs (inferred)", GetTextExtentPointI(dc, g, 3, &s) && s.cx == 26 + 3);
     SetTextJustification(dc, 0, 0);
+    // Learn, SetTextJustification: a running error term makes the runs of a
+    // line get what the whole line gets, here 10 over three breaks; measuring
+    // uses it, drawing moves it on, and an extra of 0 clears it.
+    SetTextJustification(dc, 10, 3);
+    int first = width(L"A A "), again = width(L"A A ");
+    TextOutW(dc, 0, 0, L"A A ", 4);
+    int second = width(L"A A");
+    TextOutW(dc, first, 0, L"A A", 3);
+    check("a justified line in two runs", first == 30 + 7 && again == first && second == 26 + 3);
+    check("the next line starts anew", width(L"A A ") == first);
+    TextOutW(dc, 0, 0, L" ", 1);
+    check("within a line", width(L"A A") == 26 + 3);
+    int saved = SaveDC(dc);
+    SetTextJustification(dc, 0, 0);
+    SetTextJustification(dc, 10, 3);
+    check("an extra of 0 clears the error", width(L"A A") == 26 + 4);
+    RestoreDC(dc, saved);
+    check("SaveDC keeps it (inferred)", width(L"A A") == 26 + 3);
+    TextOutW(dc, 0, 0, L"  ", 2);
+    INT each[1] = {4};
+    ExtTextOutW(dc, 0, 0, 0, NULL, L" ", 1, each);
+    check("lpDx's text is not justified (inferred)", width(L"A A") == 26 + 4);
+    SetTextJustification(dc, 0, 0);
+    // Wine 11.23 adds the size of a negative extra; that it takes away is
+    // inferred.
+    SetTextJustification(dc, -5, 1);
+    check("a negative extra (inferred)", width(L"A A") == 26 - 5);
+    SetTextJustification(dc, 0, 0);
+    // Wine 11.23: 0 by 0. That no text is as high as the font is inferred.
+    check("the extent of no text (inferred)", GetTextExtentPoint32W(dc, L"", 0, &s) && !s.cx && s.cy == 18);
     // Learn, TextOut: in OPAQUE mode each character's box is in the path too.
     // Its place before the glyph, its corners' order: inferred.
     check("a path of text with its box", path_of(L"A", 0, NULL, NULL, p, t) == 8 && p[0].x == 1 && p[0].y == 2 &&

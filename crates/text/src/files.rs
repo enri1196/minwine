@@ -3,7 +3,11 @@
 
 use crate::{Added, Engine, Font};
 use cosmic_text::fontdb;
-use cosmic_text::skrifa::{self, MetadataProvider, raw::TableProvider, raw::tables::kern::SubtableKind};
+use cosmic_text::skrifa::{
+    self, MetadataProvider,
+    raw::TableProvider,
+    raw::tables::kern::{Subtable, SubtableKind},
+};
 use std::collections::HashMap;
 
 /// GetFontData's `ttcf`: the whole of a TrueType Collection's file.
@@ -193,17 +197,21 @@ impl Engine {
             let of = |g: u16| chars.get(&u32::from(g)).map_or(&[][..], Vec::as_slice);
             let mut out = Vec::new();
             for t in kern.subtables().filter_map(Result::ok) {
-                if !t.is_horizontal() || t.is_cross_stream() || t.is_variable() {
+                // A subtable of minimum values limits kerning, it is none.
+                let minimum = matches!(&t, Subtable::Ot(t) if t.coverage() & 2 != 0);
+                if !t.is_horizontal() || minimum || t.is_cross_stream() || t.is_variable() {
                     continue;
                 }
                 let Ok(SubtableKind::Format0(t)) = t.kind() else { continue };
                 for p in t.pairs() {
                     let amount = f64::from(p.value()) * scale;
                     for &first in of(p.left().to_u16()) {
-                        if out.len() >= MAX_PAIRS {
+                        let left = MAX_PAIRS - out.len();
+                        if left == 0 {
                             return Some(out);
                         }
-                        out.extend(of(p.right().to_u16()).iter().map(|&second| KernPair { first, second, amount }));
+                        let second = of(p.right().to_u16()).iter().take(left);
+                        out.extend(second.map(|&second| KernPair { first, second, amount }));
                     }
                 }
             }
@@ -292,6 +300,18 @@ mod tests {
         assert_eq!(e.kerning(&f), want);
         let f = font(&mut e, "Minwine Test", 400);
         assert!(e.kerning(&f).is_empty());
+
+        // The same subtable with the "minimum" bit is a limit, not kerning.
+        let mut limits = KERN.to_vec();
+        let entry = limits.windows(4).position(|w| w == b"kern").unwrap() + 8;
+        let at = u32::from_be_bytes(limits[entry..entry + 4].try_into().unwrap()) as usize;
+        // The table's version and count, the subtable's version and length.
+        assert_eq!(limits[at + 8..at + 10], [0, 1]);
+        limits[at + 9] |= 2;
+        let mut e = Engine::default();
+        e.add_font(limits, false);
+        let f = font(&mut e, "Minwine Kern", 400);
+        assert!(f.family == "Minwine Kern" && e.kerning(&f).is_empty());
     }
 
     #[test]

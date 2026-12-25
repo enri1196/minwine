@@ -7431,7 +7431,7 @@ symbolic links in the security calls, are D1282's.
   `STATUS_CANNOT_IMPERSONATE` (0xC000010D, Win32 error 1368).
 ## P01 (D1271, D1272): the thread's `errno` in ntdll
 
-`TebBlock.crt_errno`, at 0x1940 from the TEB (0x1080 from a TEB32), is the
+`TebBlock.crt_errno`, at 0x1948 from the TEB (0x1088 from a TEB32), is the
 thread's `int` that `ntdll!_errno` returns the address of: 0 in a new thread,
 and written by no function of ntdll. It takes no TLS index.
 ## M11 the containers of ntdll (P03, D1275)

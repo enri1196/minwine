@@ -182,6 +182,79 @@ fn p10_spacing_moves_text_and_its_extents() {
     assert_eq!(c.on(0x1234, op::GDI_TEXT, t::EXTENT_GLYPHS, &[glyphs, 1, 0, 0, 0, at]), (0, 6));
 }
 
+/// A world transform is any six FLOATs that can be inverted, a font any
+/// height, a spacing any number: nothing a width, an extent, a kerning pair
+/// or text is made of may stop the host.
+#[test]
+fn p10_no_scale_height_or_spacing_overflows() {
+    let c = Dc::new("window-p10-scales");
+    let (at, text) = (c.t.page + 0x1000, c.t.page + 0x1800);
+    c.put(text, &[0x41u16, 0x20, 0x42, 0x20]);
+    let screen = gdi::objects::Display::plain(1024, 768, 60);
+    lock(&c.t.rt.gdi).dc_state(c.hdc, gdi::objects::dc::state::GRAPHICS_MODE, Some(2), screen).unwrap();
+    let sizes = [f32::NAN, f32::INFINITY, 1e-45, 1e-30, 1e-9, 0.01, 1.0, 1e4, 1e9, 1e30, f32::MAX];
+    let all = |what: &str| {
+        for flags in [0, t::WIDTH_FLOAT, t::WIDTH_ABC, t::WIDTH_ABC | t::WIDTH_FLOAT] {
+            let v = c.ask(op::GDI_TEXT, t::CHAR_WIDTHS, &[u64::from(b'A'), 2, 0, at, flags]);
+            assert_eq!(v, (1, 0), "{what} {flags}");
+        }
+        assert_eq!(c.ask(op::GDI_TEXT, t::KERNING, &[9, at]), (5, 0), "{what}");
+        for (selector, units) in [(gdi_text::EXTENT, text), (t::EXTENT_GLYPHS, text)] {
+            assert_eq!(c.ask(op::GDI_TEXT, selector, &[units, 4, 20, at, at + 4, at + 32]), (1, 0), "{what}");
+        }
+    };
+    for v in sizes.into_iter().chain(sizes.map(|v| -v)) {
+        for m in [(v, v), (v, 1.0), (1.0, v)] {
+            let m = XForm { m11: m.0, m12: 0.0, m21: 0.0, m22: m.1, dx: v, dy: -v };
+            c.put(at, &[m]);
+            // One that is refused leaves the last one there.
+            c.ask(op::GDI_DC, x::MODIFY_WORLD, &[1, 0]);
+            c.ask(op::GDI_DC, x::MODIFY_WORLD, &[3, at]);
+            for path in [false, true] {
+                if path {
+                    lock(&c.t.rt.gdi).begin_path(c.hdc).unwrap();
+                }
+                let v = c.ask(op::GDI_TEXT, gdi_text::OUT, &[1, 2, 0, 0, text, 4, 0]);
+                assert!(v == (1, 0) || (v == (0, 8) && !path), "{m:?} {path} {v:?}");
+            }
+            lock(&c.t.rt.gdi).abort_path(c.hdc).unwrap();
+            for extra in [0i32, 7, i32::MIN, i32::MAX] {
+                let raw = extra as i64 as u64;
+                c.ask(op::GDI_DC, x::VALUE, &[x::VALUE_CHAR_EXTRA, 1, raw]);
+                for breaks in [1i32, -1, i32::MIN, i32::MAX] {
+                    c.ask(op::GDI_DC, x::VALUE, &[x::VALUE_JUSTIFY, 1, raw, breaks as i64 as u64]);
+                    all(&format!("{m:?} {extra} {breaks}"));
+                }
+            }
+        }
+    }
+    c.ask(op::GDI_DC, x::MODIFY_WORLD, &[1, 0]);
+    for height in [i32::MIN, -i32::MAX, -(1 << 24), -5000, -1, 0, 1, 1 << 24, i32::MAX] {
+        let lf = LogFontW { height, weight: 400, ..LogFontW::default() };
+        let mut g = lock(&c.t.rt.gdi);
+        let font = g.create_font(&lf).unwrap();
+        g.select(c.hdc, font).unwrap();
+        drop(g);
+        assert_eq!(c.ask(op::GDI_TEXT, gdi_text::METRICS, &[at, 0]), (1, 0), "{height}");
+        let v = c.ask(op::GDI_TEXT, gdi_text::EXTENT, &[text, 4, 20, at, at + 4, at + 32]);
+        assert_eq!(v, (1, 0), "{height}");
+        for path in [false, true] {
+            if path {
+                lock(&c.t.rt.gdi).begin_path(c.hdc).unwrap();
+            }
+            let v = c.ask(op::GDI_TEXT, gdi_text::OUT, &[1, 2, 0, 0, text, 1, 0]);
+            // A glyph is one mask, so its size has an end; an outline's has none.
+            let drawn = path || height.unsigned_abs() <= 1 << 14;
+            assert_eq!(v, if drawn { (1, 0) } else { (0, 8) }, "{height} {path}");
+        }
+        lock(&c.t.rt.gdi).abort_path(c.hdc).unwrap();
+        for flags in [0, t::WIDTH_FLOAT, t::WIDTH_ABC, t::WIDTH_ABC | t::WIDTH_FLOAT] {
+            let v = c.ask(op::GDI_TEXT, t::CHAR_WIDTHS, &[u64::from(b'A'), 2, 0, at, flags]);
+            assert_eq!(v, (1, 0), "{height} {flags}");
+        }
+    }
+}
+
 /// Text in an open path: its outlines, each after its cell when the
 /// background is OPAQUE; at lpDx's advances; as large as a unit is.
 #[test]

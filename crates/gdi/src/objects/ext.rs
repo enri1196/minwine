@@ -53,6 +53,10 @@ pub struct Extra {
     /// SetTextJustification: the extra space (logical units) and the break
     /// characters it is spread over.
     pub justify: (i32, i32),
+    /// The running error term of justified text (Learn,
+    /// SetTextJustification): how many of those breaks are drawn, fewer than
+    /// there are.
+    pub justified: i32,
     pub adjust: ColorAdjustment,
     /// SetBoundsRect: whether drawing is accumulated, and the rectangle (in
     /// device units).
@@ -81,6 +85,7 @@ impl Default for Extra {
             char_extra: 0,
             mapper: 0,
             justify: (0, 0),
+            justified: 0,
             adjust: NO_ADJUSTMENT,
             bounds_on: false,
             bounds: Rect::default(),
@@ -301,10 +306,17 @@ impl Gdi {
 
     // ------------------------------------------------------------ mapping
 
-    /// LPtoDP: each logical point on the device.
+    /// LPtoDP: each logical point on the device. A device coordinate has 27
+    /// bits and its sign (Learn: it fails if they "exceed 27 bits"); that no
+    /// error code is set is inferred.
     pub fn lp_to_dp(&self, hdc: Handle, pts: &[(i32, i32)]) -> Result<Vec<(i32, i32)>, Failed> {
         let dc = self.dc(hdc).ok_or(err::INVALID_HANDLE)?;
-        Ok(pts.iter().map(|&(x, y)| dc.map.to_device(x, y)).collect())
+        let on_device = |&(x, y): &(i32, i32)| {
+            let (x, y) = dc.map.to_device(x, y);
+            let fits = |v| (-(1 << 27)..1 << 27).contains(&v);
+            (fits(x) && fits(y)).then_some((x, y)).ok_or(0)
+        };
+        pts.iter().map(on_device).collect()
     }
 
     /// ModifyWorldTransform (Learn): MWT_IDENTITY (1), `m` before the DC's
@@ -324,8 +336,8 @@ impl Gdi {
 
     /// GetWorldTransform and GetTransform: the transform between two of the
     /// DC's spaces. The selectors of the last three are not documented:
-    /// they are as Wine 11.23 answers, and what Windows does with them is
-    /// not observed.
+    /// the numbers and their meanings are known from Wine alone (D1310), and
+    /// what Windows does with them is not observed.
     pub fn get_transform(&self, hdc: Handle, which: u64) -> Result<Matrix, Failed> {
         let map = &self.dc(hdc).ok_or(err::INVALID_HANDLE)?.map;
         match which {
@@ -377,17 +389,35 @@ impl Gdi {
     }
 
     /// SetTextCharacterExtra's value and SetTextJustification's two, in
-    /// logical units.
-    pub fn text_spacing(&self, hdc: Handle) -> Result<(i32, (i32, i32)), Failed> {
+    /// logical units, and how many of the breaks are drawn.
+    pub fn text_spacing(&self, hdc: Handle) -> Result<(i32, (i32, i32), i32), Failed> {
         let more = &self.dc(hdc).ok_or(err::INVALID_HANDLE)?.more;
-        Ok((more.char_extra, more.justify))
+        Ok((more.char_extra, more.justify, more.justified))
     }
 
     /// SetTextJustification: `extra` logical units over `breaks` break
-    /// characters; no breaks, or an extra of 0, ends it.
+    /// characters; no breaks, or an extra of 0, ends it, and only that clears
+    /// the running error term (Learn).
     pub fn set_justification(&mut self, hdc: Handle, extra: i32, breaks: i32) -> Result<(), Failed> {
-        self.dc_mut(hdc).ok_or(err::INVALID_HANDLE)?.more.justify = (extra, breaks);
+        let more = &mut self.dc_mut(hdc).ok_or(err::INVALID_HANDLE)?.more;
+        more.justify = (extra, breaks);
+        if extra == 0 || breaks <= 0 {
+            more.justified = 0;
+        }
         Ok(())
+    }
+
+    /// Text with `n` break characters was drawn: justified text goes on after
+    /// them (Learn: TextOut blends the error into the next run; measuring
+    /// uses the term and leaves it).
+    pub fn breaks_drawn(&mut self, hdc: Handle, n: i32) {
+        if let Some(dc) = self.dc_mut(hdc)
+            && dc.more.justify.0 != 0
+            && dc.more.justify.1 > 0
+        {
+            let sum = i64::from(dc.more.justified) + i64::from(n);
+            dc.more.justified = sum.rem_euclid(dc.more.justify.1.into()) as i32;
+        }
     }
 
     /// GetColorAdjustment and SetColorAdjustment: a structure whose size or
