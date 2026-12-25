@@ -74,6 +74,7 @@ guest_common::imports! { "minwine_user32", raw_user32;
     fn EnableMenuItem(menu: SPtr, item: u32, flags: u32) -> u32;
     fn InvalidateRect(hwnd: SPtr, rect: Ptr, erase: u32) -> u32;
     fn RegisterClassExW(class: Ptr) -> u16;
+    fn UnregisterClassW(name: Ptr, inst: Ptr) -> u32;
     fn BeginPaint(hwnd: SPtr, ps: Ptr) -> u64;
     fn EndPaint(hwnd: SPtr, ps: Ptr) -> u32;
     fn FillRect(hdc: SPtr, rect: Ptr, brush: SPtr) -> i32;

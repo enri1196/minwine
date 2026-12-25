@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-24
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1231
 - **Superseded by:** —
 
 comctl32 has the window class `ComboBoxEx32` in both widths: the parent of

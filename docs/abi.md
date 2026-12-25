@@ -3343,7 +3343,8 @@ realized by `crates/text` (cosmic-text) in the host.
   runs under an activated context of the program's own.
 - **Window classes** (D440). `SysTabControl32`, `ToolbarWindow32`,
   `tooltips_class32`, `msctls_statusbar32` and `ReBarWindow32` are
-  registered by InitCommonControls and InitCommonControlsEx (by family) as
+  registered as the DLL loads, before any InitCommonControlsEx, and
+  unregistered when FreeLibrary unloads it (D1231), as
   CS_GLOBALCLASS classes of comctl32's instance with 8 window extra bytes:
   the address of the control's heap block of state. No bridge operation is
   added; the controls draw through gdi32 and user32.

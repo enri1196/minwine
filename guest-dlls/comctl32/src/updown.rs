@@ -644,9 +644,6 @@ pub extern "system" fn CreateUpDownControl(
     lower: i32,
     pos: i32,
 ) -> u64 {
-    if !crate::register_updown() {
-        return 0;
-    }
     let h = im::CreateWindowExW(
         0,
         CLASS.as_ptr() as u64,
