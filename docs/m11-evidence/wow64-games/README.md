@@ -1,11 +1,12 @@
 # BioShock and Batman: Arkham City under minwine (2026-12-24)
 
 What the two 32-bit games of `docs/wow64-games-plan.md` section 10 did, step by
-step, on one Linux machine. Nothing here is a Windows run. The games ran from
-copies, in a throwaway prefix for each, in a private headless sway of
-1920x1080 with no sound device or a private null sink, first without Steam,
-then with `--steam` beside the real, running Steam client. No picture, file or
-log of the games is in the repository.
+step, on one Linux machine. The one Windows run here, `run-51756426351/`, is of
+minwine's own test programs and has no game in it; D1231 to D1267 say what was
+taken from it. The games ran from copies, in a throwaway prefix for each, in a
+private headless sway of 1920x1080 with no sound device or a private null sink,
+first without Steam, then with `--steam` beside the real, running Steam client.
+No picture, file or log of the games is in the repository.
 
 | game | gets to | open |
 |---|---|---|
