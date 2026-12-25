@@ -912,6 +912,13 @@ impl<H: Host> Runtime<H> {
                 ds.threads.insert(tid, c);
                 Ok(old.value())
             }
+            sel::HOSTING => {
+                let old = ds.hosting.get(&tid).copied().unwrap_or(0);
+                if a[1] != 0 {
+                    ds.hosting.insert(tid, a[2] as u32);
+                }
+                Ok(u64::from(old))
+            }
             sel::SET_PROCESS => {
                 ds.process.set_context(a[1])?;
                 ds.threads.clear();

@@ -48,6 +48,12 @@ pub const KILL_TIMER: u32 = 27;
 pub const POST_THREAD: u32 = 28;
 /// `[which]`: 0 GetMessageTime, 1 GetMessagePos, 2 GetMessageExtraInfo;
 /// `[3, value]`: SetMessageExtraInfo, the previous value (D1314).
+/// `[4, convert]`: IsGUIThread: does the caller have a message queue? With
+/// `convert` it gets one. `[5, thread]`: 1 when a thread of this process with
+/// a queue has not looked for messages for five seconds. `[6]`: the last
+/// message's source, INPUT_MESSAGE_DEVICE_TYPE and, from bit 32,
+/// INPUT_MESSAGE_ORIGIN_ID. `[7, thread]`: the window whose answer the
+/// thread's SendMessage waits for, or 0.
 pub const MESSAGE_INFO: u32 = 29;
 pub const IS_UNICODE: u32 = 30;
 /// `[value, record*]`: the procedure behind a procedure handle.
@@ -346,6 +352,11 @@ pub const ATOM: u32 = 120;
 pub const PACE_SWAP: u32 = 121;
 pub const LAST: u32 = PACE_SWAP;
 
+/// A wParam bit of LB_DIR and CB_DIR beside the DDL_* flags, user32's own: the
+/// path at lParam is a process-heap block that the list box frees. Only with it
+/// can the messages be posted (DDL_POSTMSGS, D1314).
+pub const DIRECTORY_COPY: u64 = 1 << 31;
+
 pub mod swap;
 
 crate::abi_struct! {
@@ -438,6 +449,22 @@ pub mod shape {
     /// `[hwnd, message, action, CHANGEFILTERSTRUCT* or 0]`:
     /// ChangeWindowMessageFilterEx.
     pub const MSG_FILTER: u64 = 6;
+    /// `[hwnd, bitmap, key, alpha, flags, left | top << 32, right | bottom <<
+    /// 32]`: UpdateLayeredWindow's host part (D1314): the window shows this
+    /// 32-bit bitmap from its top left on, with a constant alpha; with
+    /// [`UPDATE_PART`] only the rectangle is new. A `bitmap` of 0 keeps the
+    /// one it has.
+    pub const UPDATE: u64 = 7;
+    /// `flags`: pixels of the colour `key` (a COLORREF) are transparent.
+    pub const UPDATE_KEY: u64 = 1;
+    /// The bitmap's alpha channel counts, its colours premultiplied.
+    pub const UPDATE_ALPHA: u64 = 2;
+    /// Only the rectangle is taken from the bitmap.
+    pub const UPDATE_PART: u64 = 4;
+    /// Change nothing: may this window be updated?
+    pub const UPDATE_CHECK: u64 = 8;
+    /// `alpha` is new (else it stays as it is).
+    pub const UPDATE_CONSTANT: u64 = 16;
 }
 
 crate::abi_struct! {
@@ -1804,6 +1831,16 @@ pub mod focus {
     /// `[hwnd]`: LockWindowUpdate (0 unlocks; D401): one window locked at a
     /// time; locking again or unlocking nothing is ERROR_INVALID_PARAMETER.
     pub const LOCK_UPDATE: u64 = 18;
+    /// `[thread, out*]`: GetGUIThreadInfo for a thread of this process as a
+    /// [`super::ThreadInput`], 0 for the foreground's; ERROR_INVALID_PARAMETER
+    /// for one without a queue (D1314).
+    pub const THREAD_INPUT: u64 = 19;
+    /// `[thread]`: does the thread share its input state with the caller, or
+    /// for 0 the caller with any thread (AttachThreadInput; D1314)?
+    pub const ATTACHED: u64 = 20;
+    /// `[hwnd or 0]`: the caller moves or sizes `hwnd`, or no window any more
+    /// (D1314).
+    pub const MOVE_SIZE: u64 = 21;
 
     pub const STEP_SEND: u64 = 1;
     pub const STEP_ZTOP: u64 = 2;
@@ -1839,6 +1876,25 @@ pub mod relation {
     /// `[hdc]`: WindowFromDC (hwnd unused, D401): a window DC's window, the
     /// screen DC's desktop window, else 0.
     pub const FROM_DC: u64 = 10;
+    /// Is the window being destroyed (1; D1314)?
+    pub const DESTROYING: u64 = 11;
+    /// `[which, mask, value]`: a number kept for a window of this process, a
+    /// [`note`]: its bits in `mask` become `value`'s. The number before
+    /// (D1314).
+    pub const NOTE: u64 = 12;
+}
+
+/// The numbers of [`relation::NOTE`] (D1314).
+pub mod note {
+    /// The system control the window is, 1 and up in user32's order; 0 none.
+    pub const CONTROL: u64 = 0;
+    /// SetDialogDpiChangeBehavior's DDC_* flags.
+    pub const DIALOG_DPI: u64 = 1;
+    /// SetDialogControlDpiChangeBehavior's DCDC_* flags.
+    pub const CONTROL_DPI: u64 = 2;
+    /// The DPI_HOSTING_BEHAVIOR of the thread that made the window.
+    pub const DPI_HOSTING: u64 = 3;
+    pub const COUNT: usize = 4;
 }
 
 /// [`GDI_TEXT`] selectors (D385). Strings are UTF-16 with a count of units.
@@ -2301,6 +2357,9 @@ pub mod dpi {
     pub const LOGICAL_TO_PHYSICAL: u64 = 16;
     /// `[hwnd, POINT*]`: PhysicalToLogicalPointForPerMonitorDPI (D798).
     pub const PHYSICAL_TO_LOGICAL: u64 = 17;
+    /// `[set, value]`: the caller's DPI_HOSTING_BEHAVIOR; with `set`, it
+    /// becomes `value`, and the one before is the answer (D1314).
+    pub const HOSTING: u64 = 18;
 }
 
 /// SetWindowPos steps ([`POS_BEGIN`] to [`POS_DEFAULT`]).
@@ -2656,6 +2715,27 @@ crate::abi_struct! {
         pub pushed: u64 = 48,
         /// [`hook::TEXT_ANSI`] and [`hook::TEXT_FROM_ANSI`].
         pub text: u64 = 56,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 72, no_padding, plain)]
+    /// [`focus::THREAD_INPUT`]'s answer (D1314). Written whole by runtime
+    /// `focus.rs`; read by user32 `query.rs` GetGUIThreadInfo.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ThreadInput {
+        /// GUI_CARETBLINKING, GUI_INMOVESIZE, GUI_INMENUMODE and
+        /// GUI_POPUPMENUMODE.
+        pub flags: u64 = 0,
+        pub active: u64 = 8,
+        pub focus: u64 = 16,
+        pub capture: u64 = 24,
+        pub menu_owner: u64 = 32,
+        pub move_size: u64 = 40,
+        pub caret: u64 = 48,
+        /// In `caret`'s client.
+        pub caret_rect: crate::abi::Rect = 56,
     }
 }
 

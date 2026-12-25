@@ -275,6 +275,7 @@ fn client_create(h: u64, cs: u64) -> bool {
 }
 
 fn client_proc(h: u64, message: u32, wparam: u64, lparam: u64) -> u64 {
+    crate::query::told(h, message, crate::query::Control::MdiClient);
     let Some(c) = client(h) else {
         if message == WM_NCCREATE && !client_create(h, lparam) {
             return 0;

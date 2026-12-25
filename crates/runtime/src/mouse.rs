@@ -423,15 +423,16 @@ pub(crate) fn extra_of(source: u8) -> u64 {
 
 /// Queue a pointer record of `kind` for SDL window `id`.
 fn record(ui: &mut Desktop, id: u64, kind: Kind, extra: u64, now: u64, errors: &mut Vec<String>) {
-    record_at(ui, id, kind, (extra, now as u32), now, errors);
+    record_at(ui, id, kind, (extra, now as u32, false), now, errors);
 }
 
-/// [`record`] with the extra information and the time stamp of its event.
+/// [`record`] with the extra information and the time stamp of its event, and
+/// whether a program made it.
 pub(crate) fn record_at(
     ui: &mut Desktop,
     id: u64,
     kind: Kind,
-    (extra, time): (u64, u32),
+    (extra, time, synthetic): (u64, u32, bool),
     now: u64,
     errors: &mut Vec<String>,
 ) {
@@ -445,6 +446,7 @@ pub(crate) fn record_at(
         x: p.x,
         y: p.y,
         extra,
+        synthetic,
         pointer: Some(p),
         ..Message::default()
     };
@@ -940,6 +942,7 @@ impl<H: Host> Runtime<H> {
                 x: sx,
                 y: sy,
                 extra: m.extra,
+                synthetic: m.synthetic,
                 ..Message::default()
             },
         ))

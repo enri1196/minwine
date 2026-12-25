@@ -2115,6 +2115,10 @@ impl<H: Host> Runtime<H> {
             return Ok(if a[1] == op::swap::KIND { self.dc_kind(a[0]) } else { self.pace_swap(a[0], a[1]).into() });
         }
         let ctx = self.window_ctx();
+        // IsGUIThread asks before the call makes it one (D1314).
+        if operation == op::MESSAGE_INFO && a[0] == 4 && a[1] == 0 {
+            return Ok(u64::from(lock(&self.windows).queues.has(ctx.tid)));
+        }
         // A thread's first user32 call gives it its queue, as Windows makes a
         // thread a GUI thread at its first win32k call (run r2,
         // com-left-*-thread-message: a thread message to the caller itself).
@@ -2214,7 +2218,9 @@ impl<H: Host> Runtime<H> {
             op::SHOW => self.show_window(a[0], a[1]),
             op::POST => {
                 let (hwnd, message) = (a[0], a[1] as u32);
-                if sync_only(message) {
+                // A list box's own copy of the path may be posted (D1314).
+                let copied = controls::pointers::is_directory(message) && a[2] & op::DIRECTORY_COPY != 0;
+                if sync_only(message) && !copied {
                     return Err(Error::Win(SYNC_ONLY));
                 }
                 let now = self.now_ms();
@@ -2415,6 +2421,10 @@ impl<H: Host> Runtime<H> {
                 self.ensure_queue(ctx.tid);
                 Ok(lock(&self.windows).queues.set_extra(ctx.tid, a[1]))
             }
+            op::MESSAGE_INFO if a[0] == 5 => {
+                let now = self.now_ms();
+                Ok(u64::from(lock(&self.windows).queues.hung(a[1] as u32, now)))
+            }
             op::MESSAGE_INFO => {
                 let ui = lock(&self.windows);
                 let Some(q) = ui.queues.queue(ctx.tid) else { return Ok(0) };
@@ -2423,6 +2433,14 @@ impl<H: Host> Runtime<H> {
                     1 => u64::from((q.last.x as u32 & 0xffff) | ((q.last.y as u32 & 0xffff) << 16)),
                     // GetMessageExtraInfo (M9 Task 28, D429).
                     2 => q.last.extra,
+                    // IsGUIThread(TRUE), GetCurrentInputMessageSource and
+                    // GetSendMessageReceiver (D1314).
+                    4 => 1,
+                    6 => {
+                        let (device, origin) = ui.queues.input_source(ctx.tid);
+                        u64::from(device) | u64::from(origin) << 32
+                    }
+                    7 => ui.queues.send_receiver(a[1] as u32),
                     _ => 0,
                 })
             }

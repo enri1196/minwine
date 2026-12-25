@@ -60,6 +60,11 @@ pub fn has_pointer(msg: u32) -> bool {
         )
 }
 
+/// Is `msg` LB_DIR or CB_DIR, which DDL_POSTMSGS posts all the same (D1314)?
+pub fn is_directory(msg: u32) -> bool {
+    matches!(msg, b::LB_DIR | b::CB_DIR)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

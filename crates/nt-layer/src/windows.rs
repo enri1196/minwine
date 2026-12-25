@@ -206,6 +206,9 @@ pub struct Window {
     /// and LWA_* flags; `None` until it is called, and again once
     /// WS_EX_LAYERED is cleared.
     pub layered: Option<Layered>,
+    /// What UpdateLayeredWindow gave the window to show instead of its own
+    /// drawing (D1314); `layered` holds its constant alpha.
+    pub surface: Option<Surface>,
     /// SetWindowRgn's region in window coordinates, and the region handle
     /// the system owns from then on (deleted when replaced or when the
     /// window goes).
@@ -215,6 +218,8 @@ pub struct Window {
     /// What a top-level window's SDL window was given of its layering and
     /// region (D443).
     pub native: NativeShape,
+    /// The numbers of `RELATION NOTE` (D1314).
+    pub notes: [u32; nt_types::window::note::COUNT],
 }
 
 /// A top-level window's native shape state (D443).
@@ -253,6 +258,63 @@ pub struct Layered {
     pub key: u32,
     pub alpha: u8,
     pub flags: u32,
+}
+
+/// The picture of a window that UpdateLayeredWindow draws (D1314): top-down
+/// rows of premultiplied ARGB, from the window's top left on.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Surface {
+    pub width: u32,
+    pub height: u32,
+    pub argb: std::sync::Arc<Vec<u8>>,
+}
+
+impl Surface {
+    /// The alpha of window point (x, y); 0 outside the picture.
+    pub fn alpha_at(&self, x: i32, y: i32) -> u8 {
+        let (Ok(x), Ok(y)) = (usize::try_from(x), usize::try_from(y)) else { return 0 };
+        if x >= self.width as usize || y >= self.height as usize {
+            return 0;
+        }
+        self.argb.get((y * self.width as usize + x) * 4 + 3).copied().unwrap_or(0)
+    }
+
+    /// The picture made of `pixels` (as many 32-bit pixels, top-down): those
+    /// of colour `key` (0x00RRGGBB) are transparent, the others opaque, or as
+    /// their alpha says with `per_pixel`. With `part` (left, top, right,
+    /// bottom) the rest stays as in `old`, or transparent.
+    pub fn of(
+        (width, height): (u32, u32),
+        pixels: &[u8],
+        key: Option<u32>,
+        per_pixel: bool,
+        part: Option<[i32; 4]>,
+        old: Option<&Surface>,
+    ) -> Surface {
+        let (w, h) = (width as usize, height as usize);
+        let mut argb = vec![0u8; w * h * 4];
+        if let Some(o) = old.filter(|_| part.is_some()) {
+            let (ow, row) = (o.width as usize, w.min(o.width as usize) * 4);
+            for y in 0..h.min(o.height as usize) {
+                argb[y * w * 4..][..row].copy_from_slice(&o.argb[y * ow * 4..][..row]);
+            }
+        }
+        let [l, t, r, b] = part.unwrap_or([0, 0, i32::MAX, i32::MAX]).map(|v| usize::try_from(v).unwrap_or(0));
+        for y in t..b.min(h) {
+            for x in l..r.min(w) {
+                let i = (y * w + x) * 4;
+                let Some(&[b, g, r, a]) = pixels.get(i..i + 4).and_then(|p| p.first_chunk::<4>()) else { continue };
+                let alpha = if per_pixel { a } else { 255 };
+                let shown = key != Some(u32::from_le_bytes([b, g, r, 0]));
+                if shown {
+                    argb[i..i + 4].copy_from_slice(&[b, g, r, alpha]);
+                } else {
+                    argb[i..i + 4].fill(0);
+                }
+            }
+        }
+        Surface { width, height, argb: std::sync::Arc::new(argb) }
+    }
 }
 
 impl Window {
@@ -811,9 +873,11 @@ impl Windows {
             ui_state: 0,
             message_only: false,
             layered: None,
+            surface: None,
             region: None,
             msg_filter: Vec::new(),
             native: NativeShape::default(),
+            notes: Default::default(),
         };
         let slot = self.class_slot(atom).ok_or(1411u32)?;
         // The HWND's slot and generation: from the prefix region's window
@@ -1168,6 +1232,7 @@ impl Windows {
                 // next layering needs SetLayeredWindowAttributes again (D443).
                 if value as u32 & WS_EX_LAYERED == 0 {
                     w.layered = None;
+                    w.surface = None;
                 }
                 w.ex_style = value as u32
             }
@@ -1812,7 +1877,10 @@ impl Windows {
                 return Ok(false);
             }
         }
-        Ok(true)
+        // UpdateLayeredWindow's transparent pixels let the mouse through
+        // (Learn, "Layered Windows").
+        let picture = w.surface.as_ref().filter(|_| w.ex_style & WS_EX_LAYERED != 0);
+        Ok(picture.is_none_or(|s| s.alpha_at(x, y) != 0))
     }
 
     /// The part of its parent's client that child `hwnd` covers (D443),
@@ -2407,6 +2475,38 @@ mod tests {
         let ex = s.get(c2).unwrap().ex_style & !WS_EX_LAYERED;
         s.set_long(c2, CTX, -20, u64::from(ex), 4).unwrap();
         assert_eq!(s.get(c2).unwrap().layered, None);
+        // UpdateLayeredWindow's picture (D1314): its transparent pixels, and
+        // what is outside it, let the mouse through.
+        let w = s.get_mut(c2).unwrap();
+        w.ex_style |= WS_EX_LAYERED;
+        w.layered = Some(Layered { key: 0, alpha: 255, flags: LWA_ALPHA });
+        let pixels = [[0, 0, 9, 9], [0, 0, 0, 0]].concat();
+        w.surface = Some(Surface::of((2, 1), &pixels, None, true, None, None));
+        assert_eq!(
+            [(0, 0), (1, 0), (0, 1)].map(|(x, y)| s.takes_point(c2, x, y, &never)),
+            [Ok(true), Ok(false), Ok(false)]
+        );
+        s.set_long(c2, CTX, -20, u64::from(ex), 4).unwrap();
+        assert_eq!(s.get(c2).unwrap().surface, None);
+    }
+
+    /// D1314: UpdateLayeredWindow's colour key, alpha channel and rectangle.
+    #[test]
+    fn a_layered_windows_picture_is_composed() {
+        let px = [[1, 2, 3, 0], [200, 200, 200, 100]].concat();
+        let opaque = Surface::of((2, 1), &px, None, false, None, None);
+        assert_eq!(opaque.argb[..], [1, 2, 3, 255, 200, 200, 200, 255]);
+        let keyed = Surface::of((2, 1), &px, Some(0x03_0201), false, None, None);
+        assert_eq!(keyed.argb[..], [0, 0, 0, 0, 200, 200, 200, 255]);
+        // The program premultiplied the colours: they stay as they are.
+        let alpha = Surface::of((2, 1), &px, None, true, None, None);
+        assert_eq!(alpha.argb[..], px[..]);
+        // Only the rectangle is new; what the old one lacks is transparent.
+        let part = Surface::of((3, 1), &[7; 12], None, false, Some([-5, -5, 1, 9]), Some(&keyed));
+        assert_eq!(part.argb[..], [7, 7, 7, 255, 200, 200, 200, 255, 0, 0, 0, 0]);
+        // Fewer pixels than the size asks for: the rest is transparent.
+        assert_eq!(Surface::of((2, 1), &px[..4], None, false, None, None).argb[4..], [0; 4]);
+        assert_eq!([(-1, 0), (0, -1), (3, 0), (0, 1)].map(|(x, y)| part.alpha_at(x, y)), [0; 4]);
     }
 
     /// D366, run r3 prop-*: names, atoms, replacement, errors.
@@ -2529,6 +2629,8 @@ pub struct DisplayState {
     pub process: display::dpi::Process,
     /// SetThreadDpiAwarenessContext overrides.
     pub threads: std::collections::HashMap<u32, display::dpi::Context>,
+    /// SetThreadDpiHostingBehavior's values (D1314).
+    pub hosting: std::collections::HashMap<u32, u32>,
     /// The next CW_USEDEFAULT cascade step.
     pub cascade: u32,
 }

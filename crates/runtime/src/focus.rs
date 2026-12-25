@@ -13,7 +13,7 @@ use guest_mem::{GuestMemoryExt, GuestPtr, field, to_bytes};
 use nt_layer::focus::{Foreground, Step};
 use nt_layer::windows::Desktop;
 use nt_types::abi::{WindowPos, WndClassExW};
-use nt_types::window::{self as op, FocusStep, PropEntry, focus as sel, private, prop, relation as rel};
+use nt_types::window::{self as op, FocusStep, PropEntry, ThreadInput, focus as sel, private, prop, relation as rel};
 use platform::video::Command as Video;
 use std::mem::offset_of;
 
@@ -36,6 +36,11 @@ const CWP_SKIPTRANSPARENT: u64 = 4;
 /// transparency take part in (D443; outside the u32 flags programs pass).
 const CWP_HITTEST: u64 = nt_types::window::CWP_HITTEST;
 const WS_EX_TRANSPARENT: u32 = 0x20;
+/// GUITHREADINFO's flags.
+const GUI_CARETBLINKING: u64 = 1;
+const GUI_INMOVESIZE: u64 = 2;
+const GUI_INMENUMODE: u64 = 4;
+const GUI_POPUPMENUMODE: u64 = 0x10;
 
 impl<H: Host> Runtime<H> {
     /// The Task 26 operations; `None` for another operation.
@@ -302,6 +307,48 @@ impl<H: Host> Runtime<H> {
                 input.attach(from, to, on, |t| queues.has(t))?;
                 Ok(1)
             }
+            sel::THREAD_INPUT => {
+                let r = {
+                    let ui = lock(&self.windows);
+                    let (s, tid) = match a[1] as u32 {
+                        0 => ui.input.foreground_state(),
+                        t if ui.queues.has(t) => (ui.input.state(t), t),
+                        _ => return Err(INVALID_PARAMETER),
+                    };
+                    let mut r = ThreadInput {
+                        active: s.active,
+                        focus: s.focus,
+                        capture: s.capture,
+                        move_size: s.move_size,
+                        flags: if s.move_size != 0 { GUI_INMOVESIZE } else { 0 },
+                        ..ThreadInput::default()
+                    };
+                    if let Some(c) = s.caret {
+                        r.caret = c.hwnd;
+                        let (right, bottom) = (c.x.saturating_add(c.width), c.y.saturating_add(c.height));
+                        r.caret_rect = nt_types::abi::Rect { left: c.x, top: c.y, right, bottom };
+                        r.flags |= if c.hidden == 0 { GUI_CARETBLINKING } else { 0 };
+                    }
+                    if let Some(t) = ui.menus.tracking(tid) {
+                        r.menu_owner = t.owner;
+                        // The owner's menu bar, else a popup.
+                        let bar = ui.windows.get(t.owner).is_ok_and(|w| w.menu == t.menu);
+                        r.flags |= GUI_INMENUMODE | if bar { 0 } else { GUI_POPUPMENUMODE };
+                    }
+                    r
+                };
+                self.mem.write_pod(GuestPtr::<ThreadInput>::new(a[2]), &r).map_err(|_| BAD_POINTER)?;
+                Ok(1)
+            }
+            sel::ATTACHED => {
+                let ui = lock(&self.windows);
+                let t = a[1] as u32;
+                Ok(u64::from(if t == 0 { ui.input.attached(tid) } else { ui.input.same_state(tid, t) }))
+            }
+            sel::MOVE_SIZE => {
+                lock(&self.windows).input.set_move_size(tid, a[1]);
+                Ok(1)
+            }
             _ => Err(INVALID_PARAMETER),
         }
     }
@@ -443,6 +490,20 @@ impl<H: Host> Runtime<H> {
                     Some(gdi::objects::DcKind::Screen) => DESKTOP_HWND,
                     _ => 0,
                 })
+            }
+            rel::DESTROYING => {
+                let ui = lock(&self.windows);
+                Ok(u64::from(ui.windows.get(hwnd)?.phase == nt_layer::windows::Phase::Destroying))
+            }
+            rel::NOTE => {
+                let mut ui = lock(&self.windows);
+                if ui.windows.is_foreign(hwnd) {
+                    return Err(5);
+                }
+                let note = ui.windows.get_mut(hwnd)?.notes.get_mut(a[2] as usize).ok_or(INVALID_PARAMETER)?;
+                let (old, mask) = (*note, a[3] as u32);
+                *note = old & !mask | a[4] as u32 & mask;
+                Ok(u64::from(old))
             }
             rel::FROM_POINT => self.window_from_point(tid, a[2] as i32, a[3] as i32),
             rel::CHILD_FROM_POINT => self.child_from_point(tid, hwnd, a[2] as i32, a[3] as i32, a[4]),

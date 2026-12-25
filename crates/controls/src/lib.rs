@@ -45,6 +45,7 @@ pub mod boxtext;
 pub mod caption;
 pub mod comboex;
 pub mod dialog;
+pub mod dirlist;
 pub mod dwm;
 pub mod edit;
 pub mod edittext;

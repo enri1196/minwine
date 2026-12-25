@@ -278,6 +278,8 @@ pub fn with_text(hwnd: u64, msg: u32, wp: u64, lp: u64, to_ansi: bool, f: impl F
         crate::mdi::WM_MDICREATE if lp != 0 => crate::mdi::with_names(lp, to_ansi, |m| f(wp, m)),
         // EM_REPLACESEL has no answer: nothing to say without memory.
         EM_REPLACESEL if lp > 0xFFFF => with_string(lp, to_ansi, 0, |s| f(wp, s)),
+        // The list box's own path, in UTF-16 always (D1314).
+        m if controls::pointers::is_directory(m) && wp & nt_types::window::DIRECTORY_COPY != 0 => f(wp, lp),
         m => match box_text(hwnd, m) {
             Some(Text::In { no_memory }) if lp > 0xFFFF => with_string(lp, to_ansi, no_memory, |s| f(wp, s)),
             _ => f(convert_char(m, wp, to_ansi), lp),

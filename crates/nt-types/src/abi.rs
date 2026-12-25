@@ -404,6 +404,7 @@ pub use user::{
     NonClientMetricsA, NonClientMetricsW, PaintStruct, Point, Rect, ScrollBarInfo, ScrollInfo, Size, TrackMouseEvent,
     WindowInfo, WindowPlacement, WindowPos, WndClassExW, WndClassW,
 };
+pub use user::{BsmInfo, GuiThreadInfo, IconInfoExW, TitleBarInfo, UpdateLayeredWindowInfo};
 // Not yet ported to i686 (D1127): visible inside nt-types only.
 #[cfg(target_pointer_width = "32")]
 pub(crate) use user::{

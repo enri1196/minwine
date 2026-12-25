@@ -532,6 +532,7 @@ pub extern "system" fn button_proc(h: SPtr, m: u32, wp: Ptr, lp: SPtr) -> u64 {
     let h = nt_types::wide_s(h);
     let wp = nt_types::wide(wp);
     let lp = nt_types::wide_s(lp);
+    crate::query::told(h, m, crate::query::Control::Button);
     match m {
         WM_GETDLGCODE => dlgcode(style_of(h)),
         WM_PAINT => {
@@ -896,6 +897,7 @@ pub extern "system" fn static_proc(h: SPtr, m: u32, wp: Ptr, lp: SPtr) -> u64 {
     let h = nt_types::wide_s(h);
     let wp = nt_types::wide(wp);
     let lp = nt_types::wide_s(lp);
+    crate::query::told(h, m, crate::query::Control::Static);
     match m {
         WM_GETDLGCODE => DLGC_STATIC,
         WM_PAINT => {

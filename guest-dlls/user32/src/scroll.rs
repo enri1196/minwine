@@ -990,6 +990,7 @@ pub extern "system" fn scrollbar_proc(h: SPtr, m: u32, wp: Ptr, lp: SPtr) -> u64
     let h = nt_types::wide_s(h);
     let wp = nt_types::wide(wp);
     let lp = nt_types::wide_s(lp);
+    crate::query::told(h, m, crate::query::Control::ScrollBar);
     match m {
         // DLGC_WANTARROWS (run r3 ctl-dlgcode-scrollbar 0x1).
         WM_GETDLGCODE => 1,

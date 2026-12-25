@@ -266,6 +266,7 @@ pub extern "system" fn DefDlgProcA(h: SPtr, m: u32, wp: Ptr, lp: SPtr) -> u64 {
 }
 
 fn def_dlg(h: u64, m: u32, wp: u64, lp: u64, ansi: bool) -> u64 {
+    crate::query::told(h, m, crate::query::Control::Dialog);
     let proc = crate::GetWindowLongPtrW(h, DWLP_DLGPROC);
     if proc != 0 {
         crate::SetWindowLongPtrW(h, DWLP_MSGRESULT, 0);

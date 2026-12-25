@@ -555,3 +555,51 @@ fn extra_information_is_the_threads_until_the_next_message() {
     assert_eq!(q.set_extra(A, 9), 0);
     assert_eq!(q.set_extra(99, 9), 0, "a thread without a queue");
 }
+
+/// IsHungAppWindow (D1314): five seconds without looking for messages.
+#[test]
+fn a_thread_hangs_when_it_looks_for_no_messages() {
+    let e = Engine::new();
+    let mut q = queues(&e);
+    assert!(!q.hung(99, 0));
+    // Never looked: the clock starts with the first question.
+    assert!(!q.hung(A, 1_000_000));
+    assert!(!q.hung(A, 1_000_000 + HUNG_AFTER - 1));
+    assert!(q.hung(A, 1_000_000 + HUNG_AFTER));
+    take(&mut q, A, any(), true, 2_000_000);
+    assert!(!q.hung(A, 2_000_000 + HUNG_AFTER - 1));
+    assert!(q.hung(A, 2_000_000 + HUNG_AFTER));
+}
+
+/// GetCurrentInputMessageSource (D1314).
+#[test]
+fn the_source_of_the_current_message_is_told() {
+    let e = Engine::new();
+    let mut q = queues(&e);
+    assert_eq!(q.input_source(99), (0, 0));
+    assert_eq!(q.input_source(A), (0, 0));
+    q.input(A, key(42, WM_KEYDOWN, 0x41, 1), 0).unwrap();
+    q.input(A, Message { synthetic: true, ..key(42, 0x101, 0x41, 1) }, 0).unwrap();
+    post(&mut q, A, 42, 0x401);
+    assert_eq!(msg(take(&mut q, A, any(), true, 0)), 0x401);
+    assert_eq!(q.input_source(A), (0, 0));
+    assert_eq!(input_of(take(&mut q, A, any(), true, 0)).message, 0x100);
+    assert_eq!(q.input_source(A), (1, 1));
+    assert_eq!(input_of(take(&mut q, A, any(), true, 0)).message, 0x101);
+    assert_eq!(q.input_source(A), (1, 2));
+}
+
+/// GetSendMessageReceiver (D1314): the innermost send that waits.
+#[test]
+fn the_receiver_of_a_waiting_send_is_told() {
+    let e = Engine::new();
+    let mut q = queues(&e);
+    assert_eq!(q.send_receiver(A), 0);
+    q.send(A, B, Envelope::new(7, 0x800a, 0, 0, false, SendKind::Notify), 0).unwrap();
+    assert_eq!(q.send_receiver(A), 0);
+    q.send(A, B, Envelope::new(8, 0x800a, 0, 0, false, SendKind::Sync), 0).unwrap();
+    let id = q.send(A, B, Envelope::new(9, 0x800a, 0, 0, false, SendKind::Sync), 0).unwrap();
+    assert_eq!((q.send_receiver(A), q.send_receiver(B)), (9, 0));
+    q.abandon(id);
+    assert_eq!(q.send_receiver(A), 8);
+}

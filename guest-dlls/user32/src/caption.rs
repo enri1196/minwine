@@ -55,7 +55,7 @@ const SC_RESTORE: u64 = 0xF120;
 const KEEP_ORDER: u32 = 0x14;
 
 /// The styles of `h`, WS_MINIMIZE and WS_MAXIMIZE as it is now.
-fn style(h: u64) -> (u32, u32) {
+pub(crate) fn style(h: u64) -> (u32, u32) {
     let state = if crate::geometry::IsIconic(narrow(h)) != 0 {
         WS_MINIMIZE
     } else if crate::geometry::IsZoomed(narrow(h)) != 0 {
@@ -71,7 +71,7 @@ fn own(style: u32) -> bool {
     style & WS_CHILD != 0 && bar::has_caption(style)
 }
 
-fn screen_rect(h: u64) -> Rc {
+pub(crate) fn screen_rect(h: u64) -> Rc {
     let mut r = Rect::default();
     crate::geometry::GetWindowRect(narrow(h), narrow(ptr::addr_of(&mut r)));
     Rc::from(r)
@@ -93,7 +93,7 @@ fn rc(e: bar::Edges) -> Rc {
 }
 
 /// The title bar in window `h`, from its upper left corner.
-fn bar_of(h: u64, st: u32, ex: u32) -> bar::Edges {
+pub(crate) fn bar_of(h: u64, st: u32, ex: u32) -> bar::Edges {
     let w = screen_rect(h);
     bar::bar((w.r - w.l, w.b - w.t), frame(st, ex))
 }
@@ -462,6 +462,7 @@ pub(crate) fn move_size(h: u64, wparam: u64, lparam: u64) -> bool {
         crate::mouse::GetCursorPos(narrow(ptr::addr_of(&mut p)));
         from = (p.x, p.y);
     }
+    call_e(op::FOCUS, &[op::focus::MOVE_SIZE, h]);
     let kept = capture_loop(h, |m| {
         match m.message {
             WM_MOUSEMOVE => {
@@ -486,6 +487,7 @@ pub(crate) fn move_size(h: u64, wparam: u64, lparam: u64) -> bool {
         }
         None
     });
+    call_e(op::FOCUS, &[op::focus::MOVE_SIZE, 0]);
     if !kept && crate::state::IsWindow(narrow(h)) != 0 {
         place(start);
     }
