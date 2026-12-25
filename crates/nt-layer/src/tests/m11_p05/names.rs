@@ -107,6 +107,27 @@ fn objects_live_in_directories_a_program_makes() {
     assert_eq!((s, t.nt(Sysno::NtCompareObjects, &[e, x])), (NtStatus::SUCCESS, NtStatus::NOT_SAME_OBJECT));
 }
 
+/// `Local` and `Global` are prefixes in exactly that case unless the call says
+/// otherwise (native run, D536); the directories on the way are not (D75).
+#[test]
+fn the_prefix_links_compare_case_as_the_call_says() {
+    let mut t = T::new("p05-prefix");
+    let made = [(LOCAL, "Local"), (r"\BaseNamedObjects", "Global")];
+    for (dir, link) in made {
+        let (s, _) = t.named_event(Sysno::NtCreateEvent, 0, &format!(r"{dir}\{link}\e"), 0);
+        assert_eq!(s, NtStatus::SUCCESS);
+        for (name, attributes, want) in [
+            (format!(r"{dir}\{link}\e"), 0, NtStatus::SUCCESS),
+            (format!(r"{dir}\{}\e", link.to_lowercase()), 0, NtStatus::OBJECT_PATH_NOT_FOUND),
+            (format!(r"{dir}\{}\e", link.to_uppercase()), 0, NtStatus::OBJECT_PATH_NOT_FOUND),
+            (format!(r"{dir}\{}\e", link.to_uppercase()), CI, NtStatus::SUCCESS),
+            (format!(r"{}\{link}\e", dir.to_uppercase()), 0, NtStatus::SUCCESS),
+        ] {
+            assert_eq!(t.named_event(Sysno::NtOpenEvent, 0, &name, attributes).0, want, "{name}");
+        }
+    }
+}
+
 #[test]
 fn a_directory_takes_the_name_from_every_other_type() {
     let mut t = T::new("p05-dir-taken");

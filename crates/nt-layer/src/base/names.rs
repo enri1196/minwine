@@ -188,14 +188,18 @@ fn system(path: &str) -> Option<&'static (&'static str, bool)> {
     SYSTEM.iter().find(|(p, _)| p.eq_ignore_ascii_case(path))
 }
 
-/// What is at `path`, whose last component compares without case when `ci`.
-fn look(b: &NtLayer, path: &str, ci: bool) -> Found {
+/// What is at `path`. Its last component compares without case when `ci`, and
+/// when it is on the way to another one (`way`): the directories there always
+/// have (D984), but not [`SYSTEM_LINKS`], which are found as the call says. On
+/// Windows `local\x` is not `Local\x` (native run, D536).
+fn look(b: &NtLayer, path: &str, ci: bool, way: bool) -> Found {
     if let Some((p, _)) = system(path) {
         return Found::Directory(p.to_string(), 0);
     }
-    if let Some((_, target)) = SYSTEM_LINKS.iter().find(|(p, _)| p.eq_ignore_ascii_case(path)) {
+    if let Some((_, target)) = SYSTEM_LINKS.iter().find(|(p, _)| *p == path || ci && p.eq_ignore_ascii_case(path)) {
         return Found::Link(target.to_string());
     }
+    let ci = ci || way;
     if path.starts_with(UNNAMED) && !path[1..].contains('\\') {
         return Found::Nothing;
     }
@@ -288,7 +292,7 @@ fn walk(b: &NtLayer, oa: &ObjectAttributes, follow: bool) -> Result<Option<Place
             }
             // The directories on the way compare without case, as minwine's
             // always have (D984).
-            match (look(b, &format!(r"{at}\{leaf}"), ci || tail.is_some()), tail) {
+            match (look(b, &format!(r"{at}\{leaf}"), ci, tail.is_some()), tail) {
                 (Found::Directory(d, instance), Some(tail)) => (at, rest) = (inside(&d, instance), tail.to_string()),
                 (Found::Link(target), tail) if follow || tail.is_some() => {
                     let target = target.strip_prefix('\\').ok_or(NtStatus::OBJECT_PATH_SYNTAX_BAD)?;

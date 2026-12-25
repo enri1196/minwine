@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-1249 entries: 1236 active, 13 superseded.
+1250 entries: 1237 active, 13 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -1270,9 +1270,10 @@ is in `claude.md`, section "Decisions".
 | D1282 | Access entries that are not evaluated deny, and security calls do not follow a tree's links (amends D909, D1281) | active | M11 | D1284, D1301 | — | [D1282-access-entries-not-evaluated-and-links-in-security-calls.md](D1282-access-entries-not-evaluated-and-links-in-security-calls.md) |
 | D1283 | ntdll's wide classes come from CTYPE1 and Learn, and what D1272 leaves out | active | M11 | — | — | [D1283-ntdll-s-wide-classes-come-from-ctype1-and-learn-and-what-d1272-leaves-out.md](D1283-ntdll-s-wide-classes-come-from-ctype1-and-learn-and-what-d1272-leaves-out.md) |
 | D1284 | Tree calls set only what stands in a container held open (amends D1282) | active | M11 | — | — | [D1284-tree-calls-set-only-what-stands-in-an-open-container.md](D1284-tree-calls-set-only-what-stands-in-an-open-container.md) |
-| D1300 | Token objects, object directories, symbolic links and private namespaces | active | M11 | D1301 | — | [D1300-m11-token-objects-and-the-object-namespace.md](D1300-m11-token-objects-and-the-object-namespace.md) |
-| D1301 | Suspended processes, extended attributes, mailslots and more NT calls | active | M11 | — | — | [D1301-m11-suspended-processes-extended-attributes-mailslots-and-more-nt-calls.md](D1301-m11-suspended-processes-extended-attributes-mailslots-and-more-nt-calls.md) |
+| D1300 | Token objects, object directories, symbolic links and private namespaces | active | M11 | D1301, D1327 | — | [D1300-m11-token-objects-and-the-object-namespace.md](D1300-m11-token-objects-and-the-object-namespace.md) |
+| D1301 | Suspended processes, extended attributes, mailslots and more NT calls | active | M11 | D1327 | — | [D1301-m11-suspended-processes-extended-attributes-mailslots-and-more-nt-calls.md](D1301-m11-suspended-processes-extended-attributes-mailslots-and-more-nt-calls.md) |
 | D1322 | msvcrt's text functions share ucrtbase's bodies, in the crate crt-text | active | M11 | D1323 | — | [D1322-msvcrt-s-text-functions-share-ucrtbase-s-bodies-in-the-crate-crt-text.md](D1322-msvcrt-s-text-functions-share-ucrtbase-s-bodies-in-the-crate-crt-text.md) |
 | D1323 | msvcrt's text functions tested, and what the tests corrected | active | M11 | — | — | [D1323-msvcrt-s-text-functions-tested-and-what-the-tests-corrected.md](D1323-msvcrt-s-text-functions-tested-and-what-the-tests-corrected.md) |
+| D1327 | Bad pointers to the token functions | active | M11 | — | — | [D1327-m11-bad-pointers-to-the-token-functions.md](D1327-m11-bad-pointers-to-the-token-functions.md) |
 
 <!-- index:end -->
