@@ -3,6 +3,8 @@
 For the session that continues `base-api-breadth.md`. Written on 2026-12-25 by the session that did
 waves 1 and 2. Deleted at close-out with the ledger files and `base-api-tools/`.
 
+Ready for waves 3 to 7: no. P04 and P08 are not merged, the decisions are not renumbered, master is not merged.
+
 ## State
 
 | Wave | Packages | State |
@@ -10,16 +12,34 @@ waves 1 and 2. Deleted at close-out with the ledger files and `base-api-tools/`.
 | 0 | tools, baseline, D1160 | done |
 | 1 | P01 (245 of 245), P02 (107 of 108), P03 (157 of 160) | merged |
 | 2 | P06 (46 of 53) | merged |
-| 2 | P08 (124 of 133), P04 (265) | look at `git log --oneline`: each merged package is one commit named `(Pnn, D...)`. If either is missing, wave 2 is not finished: ask the user before you go on |
+| 2 | P08 (124 of 133 written), P04 (265, being written) | not merged; the session that did waves 1 and 2 finishes them |
 | 3 | P05, P10, P16 | started and paused, not merged. See "Work begun" |
 | 4 to 7 | the rest | not started |
 
 `python3 docs/plans/base-api-ledger.py --left` counts what each package lacks. Do not run the script
 without `--left`: it would rewrite the ledger, which is fixed.
 
-Decision numbers: package *n* has D(1159+2*n*) and D(1160+2*n*). D1199 is used (P01), so P20 does not
-exist. D1200 is used (P08), so the next free number after the packages is D1201. NT calls: P05 220 to 259, P18 260 to 279,
-P07 280 to 289. D1155 to D1159 and calls 206 to 219 belong to the 32-bit graphics work.
+## Decision numbers
+
+Master uses D1160 to D1269 for other decisions, so all of this work's decisions get new numbers (the user, 2026-12-25).
+Published commit messages keep the old ones. **On this branch the change is still to come; it happens before master is merged.**
+
+| old | new | | old | new | | old | new |
+|---|---|---|---|---|---|---|---|
+| D1160 | D1270 | | D1165 (P03) | D1275 | | D1172 (P06) | D1280 |
+| D1161 (P01) | D1271 | | D1166 (P03) | D1276 | | D1175 (P08) | D1281 |
+| D1162 (P01) | D1272 | | D1167 (P04) | D1277 | | D1176 (P08) | D1282 |
+| D1163 (P02) | D1273 | | D1168 (P04) | D1278 | | D1199 (P01) | D1283 |
+| D1164 (P02) | D1274 | | D1171 (P06) | D1279 | | D1200 (P08) | D1284 |
+
+Waves 3 to 7: package *n* has D(1290+2*n*) and D(1291+2*n*), P05 D1300 and D1301 up to P19 D1328 and D1329. The next free one is
+D1330. In `wp/P05`, D1169 and D1170 become D1300 and D1301; in `wp/P10`, D1179 becomes D1310; in `wp/P16`, D1191 becomes D1322.
+
+`base-api-tools/renumber.py` holds the whole table. Run it once in each `wp/` branch's checkout, with `--apply`, before anything
+else is merged into that branch. It refuses a checkout that already holds master's decisions.
+
+NT calls do not change: P05 220 to 259, P18 260 to 279, P07 280 to 289. D1155 to D1159 and calls 206 to 219 belong to the
+32-bit graphics work.
 
 ## Branches
 
@@ -81,8 +101,8 @@ SendMessage resumes them. Have them commit after every family.
 
 ## Work begun
 
-Pushed with the user's yes as `wp/P05`, `wp/P10` and `wp/P16`: neither reviewed nor compared with Wine. `new-wt.sh Pnn`
-merges them into the package's new worktree. Each package still goes to the pull request's branch as one squashed commit.
+Pushed with the user's yes as `wp/P05`, `wp/P10` and `wp/P16`: neither reviewed nor compared with Wine. Renumber each
+("Decision numbers"), then merge it into the package's new worktree. Each package still goes to the pull request's branch as one squashed commit.
 
 - **P10 (gdi32), 0 of 148 functions.** Only layouts in `crates/nt-types`. What its agent found:
   - Shapes, clipping and blits map through `gdi::xform::Mapping` (`device_rect`, `device_area`, `device_path`).
@@ -98,8 +118,8 @@ merges them into the package's new worktree. Each package still goes to the pull
     shown until these pass: `m11_b_p05_token`, `m11_b_p05_names`, their `wow64` twins, `m11_b_p02_token`,
     `m11_b_p02_sd_checks`, and every case that opens tokens or named objects. Run them before the review.
   - Rebuild xtask in the worktree first: an older one reports the new call numbers as unknown.
-  - Atoms, `NtSuspendProcess`, `NtResumeProcess` and state change objects (238 to 243) were begun on `wp/P05-wip`, if it was pushed:
-    no ntdll stubs, tests, status lines or D1170 yet. Otherwise write them anew.
+  - Atoms, `NtSuspendProcess`, `NtResumeProcess` and state change objects (238 to 243) are begun in the last
+    commit of `wp/P05`: no ntdll stubs, tests, status lines or D1170 yet, and `check-guest-binaries` may fail until then.
   - Then EA files, mailslots, reserve objects, `NtExtendSection`, sessions and the activity reference (numbers from 244 on), the
     calls that ntdll can do without a number, and `AddResourceAttributeAce`.
   - It opens the own token with `TOKEN_ALL_ACCESS` (amends D798), so that limit of P02 and P08 goes with it.
