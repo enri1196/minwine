@@ -1,4 +1,4 @@
-# M11, D1203, self-checking (tests/guest-progs/m11_async_sockets.c):
+# M11, D1203, D1255, self-checking (tests/guest-progs/m11_async_sockets.c):
 # WSAAsyncSelect, WSAAsyncGetHostByName, WSACancelAsyncRequest and
 # WSASendDisconnect over loopback, and wsock32's ordinals 101, 103 and 108.
 # No goldens: it must exit 0 (D49).

@@ -7,8 +7,9 @@
 // connections whose events arrive at a message-only window.
 // m11_wow64_async_sockets builds it for x86.
 //
-// Self-checking against Learn. Where Learn leaves the answer open the line
-// starts with "observe"; a native run can settle those.
+// Self-checking against Learn and native run 51756426351 (D1255). Where both
+// leave the answer open the line starts with "observe"; a native run can settle
+// those.
 
 #define WIN32_LEAN_AND_MEAN
 #include <stddef.h>
@@ -96,6 +97,41 @@ static BOOL got(SOCKET s, int event) {
     return wait_for(WM_SOCKET, (WPARAM)s, event, 5000) == event;
 }
 
+// Run 51756426351 did not answer WSASendDisconnect with data by
+// WSAENOPROTOOPT, and did not say what it answered.
+static void disconnect_data(void) {
+    SOCKET l = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP), c = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP), a;
+    struct sockaddr_in at = {0};
+    int n = sizeof at;
+    DWORD wait = 5000;
+    char b[8] = "d";
+    WSABUF data = {1, b};
+
+    at.sin_family = AF_INET;
+    at.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    bind(l, (struct sockaddr *)&at, sizeof at);
+    listen(l, 1);
+    getsockname(l, (struct sockaddr *)&at, &n);
+    check("another connection", !connect(c, (struct sockaddr *)&at, sizeof at));
+    a = accept(l, NULL, NULL);
+    setsockopt(a, SOL_SOCKET, SO_RCVTIMEO, (char *)&wait, sizeof wait);
+    WSASetLastError(0);
+    n = WSASendDisconnect(c, &data);
+    observe("disconnect data, result", (DWORD)n);
+    observe("its error", WSAGetLastError());
+    WSASetLastError(0);
+    n = send(c, "z", 1, 0);
+    observe("send after disconnect data, result", (DWORD)n);
+    observe("its error", WSAGetLastError());
+    WSASetLastError(0);
+    n = recv(a, b, sizeof b, 0);
+    observe("received at the other end, result", (DWORD)n);
+    observe("its error", WSAGetLastError());
+    closesocket(a);
+    closesocket(c);
+    closesocket(l);
+}
+
 static void sockets(void) {
     SOCKET l, c, a, d;
     struct sockaddr_in at = {0};
@@ -103,7 +139,6 @@ static void sockets(void) {
     char b[64];
     LONG r;
     u_long mode = 0;
-    WSABUF data = {1, b};
     WSAEVENT e;
 
     l = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
@@ -157,7 +192,6 @@ static void sockets(void) {
     check("back to messages", !WSAAsyncSelect(a, window, WM_SOCKET, FD_READ | FD_CLOSE));
 
     // The graceful close, one side at a time.
-    check("disconnect data: WSAENOPROTOOPT", WSASendDisconnect(c, &data) == SOCKET_ERROR && WSAGetLastError() == WSAENOPROTOOPT);
     check("WSASendDisconnect", !WSASendDisconnect(c, NULL));
     n = send(c, "z", 1, 0);
     observe("send after it", n == SOCKET_ERROR ? WSAGetLastError() : 0);
@@ -179,11 +213,15 @@ static void sockets(void) {
     connect(d, (struct sockaddr *)&at, sizeof at);
     r = wait_for(WM_SOCKET, (WPARAM)d, FD_CONNECT, 5000);
     check("a refused FD_CONNECT", WSAGETSELECTERROR(r) == WSAECONNREFUSED);
-    check("lEvent 0 without a window", !WSAAsyncSelect(d, NULL, 0, 0));
+    WSASetLastError(0);
+    n = WSAAsyncSelect(d, NULL, 0, 0);
+    observe("lEvent 0 without a window, result", (DWORD)n);
+    observe("its error", WSAGetLastError());
     check("not connected: WSAENOTCONN", WSASendDisconnect(d, NULL) == SOCKET_ERROR && WSAGetLastError() == WSAENOTCONN);
     ioctlsocket(d, FIONBIO, &mode);
     closesocket(d);
     WSACloseEvent(e);
+    disconnect_data();
 }
 
 static void names(void) {
@@ -202,7 +240,11 @@ static void names(void) {
     need = WSAGETASYNCBUFLEN(r);
     check("its hostent", h->h_addrtype == AF_INET && h->h_length == 4 && *(DWORD *)h->h_addr_list[0] == htonl(INADDR_LOOPBACK));
     check("inside the buffer", h->h_name > b && h->h_name < b + 1 + need && need <= MAXGETHOSTSTRUCT);
-    check("cancelled too late", WSACancelAsyncRequest(t) == SOCKET_ERROR && WSAGetLastError() == WSAEALREADY);
+    // Learn: WSAEALREADY. Run 51756426351 answered otherwise.
+    WSASetLastError(0);
+    r = WSACancelAsyncRequest(t);
+    observe("cancelled too late, result", (DWORD)r);
+    observe("its error", WSAGetLastError());
 
     t = WSAAsyncGetHostByName(window, WM_HOST, "localhost", b, 8);
     r = wait_for(WM_HOST, (WPARAM)t, 0, 10000);
@@ -214,11 +256,23 @@ static void names(void) {
     if (WSACancelAsyncRequest(t) == 0)
         check("no message after the cancel", wait_for(WM_HOST, (WPARAM)t, 0, 200) == -1);
     else
-        check("no message after the cancel", WSAGetLastError() == WSAEALREADY && wait_for(WM_HOST, (WPARAM)t, 0, 5000) != -1);
+        check("no message after the cancel", wait_for(WM_HOST, (WPARAM)t, 0, 5000) != -1);
     t = WSAAsyncGetHostByName(NULL, WM_HOST, "localhost", b, MAXGETHOSTSTRUCT);
-    observe("name request without a window", t ? 0 : WSAGetLastError());
+    check("a name request without a window", t != NULL);
     t = WSAAsyncGetHostByName(window, WM_HOST, "localhost", NULL, 0);
-    observe("name request without a buffer", t ? 0 : WSAGetLastError());
+    check("a name request without a buffer", t != NULL);
+    r = wait_for(WM_HOST, (WPARAM)t, 0, 5000);
+    observe("its message", r != -1);
+    observe("the message's error", WSAGETASYNCERROR(r));
+    t = WSAAsyncGetHostByName(window, WM_HOST, "localhost", NULL, MAXGETHOSTSTRUCT);
+    observe("one that says it has room, a task", t != NULL);
+    r = t ? wait_for(WM_HOST, (WPARAM)t, 0, 5000) : -1;
+    observe("its message", r != -1);
+    observe("the message's error", WSAGETASYNCERROR(r));
+    WSASetLastError(0);
+    t = WSAAsyncGetHostByName((HWND)(ULONG_PTR)0x7FFE, WM_HOST, "localhost", b, MAXGETHOSTSTRUCT);
+    observe("a window that does not exist, a task", t != NULL);
+    observe("its error", t ? 0 : WSAGetLastError());
 }
 
 static void ordinals(void) {

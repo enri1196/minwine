@@ -1,4 +1,4 @@
-# M11, D1203, self-checking (tests/guest-progs/m11_wow64_async_sockets.c):
+# M11, D1203, D1255, self-checking (tests/guest-progs/m11_wow64_async_sockets.c):
 # m11_async_sockets built for x86. No goldens: it must exit 0 (D49).
 exe = m11_wow64_async_sockets.exe
 since = M11

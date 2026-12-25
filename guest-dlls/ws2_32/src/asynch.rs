@@ -271,6 +271,8 @@ extern "system" fn lookup(h: Ptr) -> u32 {
                 if request.len < 0 || (request.len as u64) < size {
                     // The size it takes (Learn).
                     (request, size as u16, WSAENOBUFS)
+                } else if request.buf == 0 {
+                    (request, 0, WSAEFAULT)
                 } else {
                     f.write(request.buf);
                     (request, size as u16, 0)
@@ -288,16 +290,15 @@ extern "system" fn lookup(h: Ptr) -> u32 {
 /// message's `wParam` carries, or 0 with the error set. The `hostent` and
 /// what it points to are in `buf`; its size, or the size a buffer that is
 /// too small should have, is the low half of `lParam`, and the error the
-/// high half.
+/// high half. A NULL window and a NULL buffer give a task handle too (native
+/// run 51756426351, D1255): nobody gets the first one's message, and the
+/// second one's has the error (inferred).
 pub extern "system" fn WSAAsyncGetHostByName(hwnd: SPtr, msg: u32, name: Ptr, buf: Ptr, len: i32) -> u64 {
     let hwnd = nt_types::wide_s(hwnd);
     let name = nt_types::wide(name);
     let buf = nt_types::wide(buf);
     crate::pointer(started().and_then(|()| {
-        if buf == 0 {
-            return Err(WSAEFAULT);
-        }
-        window(hwnd)?;
+        if hwnd == 0 { user32() } else { window(hwnd) }?;
         let name = names::queried(name)?;
         let id = loop {
             let id = ISSUED.fetch_add(1, Ordering::AcqRel).wrapping_add(1);
