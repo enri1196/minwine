@@ -86,6 +86,21 @@ pub extern "system" fn CoFreeUnusedLibrariesEx(_delay: u32, _reserved: u32) {
     CoFreeUnusedLibraries();
 }
 
+/// `void CoFreeAllLibraries(void)`: every server DLL activation loaded, in
+/// use or not.
+#[unsafe(no_mangle)]
+pub extern "system" fn CoFreeAllLibraries() {
+    for slot in &DLL_MOD {
+        let m = {
+            let _g = lock();
+            slot.swap(0, Ordering::AcqRel)
+        };
+        if m != 0 {
+            k::FreeLibrary(m);
+        }
+    }
+}
+
 // ------------------------------------------------------------ registered class objects
 
 const MAX_REG: usize = 64;

@@ -309,13 +309,15 @@ pub use ole::{
 #[cfg(target_pointer_width = "32")]
 pub use ole::{IPropertyStoreVtbl, PropVariant, PropertyKey, Variant};
 pub use ole_vtbl::{
-    BindOpts, IAdviseSinkVtbl, IBindCtxVtbl, IClassActivatorVtbl, IDataAdviseHolderVtbl, IEnumVtbl,
-    IExternalConnectionVtbl, ILockBytesVtbl, IMonikerVtbl, IOleAdviseHolderVtbl, IOleCache2Vtbl, IOleCacheControlVtbl,
-    IOleClientSiteVtbl, IOleContainerVtbl, IOleInPlaceActiveObjectVtbl, IOleInPlaceFrameVtbl, IOleItemContainerVtbl,
-    IOleLinkVtbl, IOleObjectVtbl, IParseDisplayNameVtbl, IPersistStorageVtbl, IPersistStreamVtbl, IPersistVtbl,
-    IPropertySetStorageVtbl, IPropertyStorageVtbl, IRootStorageVtbl, IRotDataVtbl, IRunningObjectTableVtbl,
-    IStorageVtbl, IViewObject2Vtbl, MetafilePict, ObjectDescriptor, OleInPlaceFrameInfo, OleVerb, PropSpec, StatData,
-    StatPropSetStg, StatPropStg, StgOptions,
+    BindOpts, CallInterfaceInfo, IAdviseSinkVtbl, IBindCtxVtbl, ICancelMethodCallsVtbl, IClassActivatorVtbl,
+    IComThreadingInfoVtbl, IContextCallbackVtbl, IDataAdviseHolderVtbl, IEnumVtbl, IExternalConnectionVtbl,
+    IForegroundTransferVtbl, ILockBytesVtbl, IMarshalVtbl, IMessageFilterVtbl, IMonikerVtbl, IOleAdviseHolderVtbl,
+    IOleCache2Vtbl, IOleCacheControlVtbl, IOleClientSiteVtbl, IOleContainerVtbl, IOleInPlaceActiveObjectVtbl,
+    IOleInPlaceFrameVtbl, IOleItemContainerVtbl, IOleLinkVtbl, IOleObjectVtbl, IParseDisplayNameVtbl,
+    IPersistStorageVtbl, IPersistStreamVtbl, IPersistVtbl, IPropertySetStorageVtbl, IPropertyStorageVtbl,
+    IRootStorageVtbl, IRotDataVtbl, IRunningObjectTableVtbl, IServerSecurityVtbl, IStorageVtbl, IViewObject2Vtbl,
+    MetafilePict, ObjectDescriptor, OleInPlaceFrameInfo, OleVerb, PropSpec, ServerInformation,
+    SoleAuthenticationService, StatData, StatPropSetStg, StatPropStg, StgOptions,
 };
 pub use plain::Plain;
 #[doc(hidden)]

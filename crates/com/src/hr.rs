@@ -145,6 +145,10 @@ pub const CO_E_OBJISREG: u32 = 0x8004_01FC;
 pub const CO_E_CANCEL_DISABLED: u32 = 0x8001_0140;
 pub const RPC_E_CALL_COMPLETE: u32 = 0x8001_0117;
 pub const RPC_E_CALL_CANCELED: u32 = 0x8001_0002;
+pub const RPC_E_CALL_REJECTED: u32 = 0x8001_0001;
+pub const RPC_E_SERVERCALL_RETRYLATER: u32 = 0x8001_010A;
+pub const RPC_E_INVALID_IPID: u32 = 0x8001_0113;
+pub const E_ACCESSDENIED: u32 = 0x8007_0005;
 
 /// `HRESULT_FROM_WIN32`.
 pub const fn from_win32(e: u32) -> u32 {

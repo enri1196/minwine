@@ -77,6 +77,7 @@ OleRegEnumVerbs
 OleRegGetMiscStatus
 OleRegGetUserType
 OleSetAutoConvert
+; The clipboard, menus and accelerators (P14, D1319).
 OleDuplicateData
 OleFlushClipboard
 OleGetClipboard
@@ -87,41 +88,80 @@ OleCreateMenuDescriptor
 OleDestroyMenuDescriptor
 OleSetMenuDescriptor
 OleTranslateAccelerator
+; Small functions of the COM library (P14, D1319).
+CoAllowSetForegroundWindow
+CoBuildVersion
+CoDosDateTimeToFileTime
+CoFileTimeToDosDateTime
+CoFreeLibrary
+CoLoadLibrary
+OleBuildVersion
 CLSIDFromProgID = combase.CLSIDFromProgID
 CLSIDFromProgIDEx = combase.CLSIDFromProgIDEx
 CLSIDFromString = combase.CLSIDFromString
 CoAddRefServerProcess = combase.CoAddRefServerProcess
+CoCancelCall = combase.CoCancelCall
+CoCopyProxy = combase.CoCopyProxy
 CoCreateFreeThreadedMarshaler = combase.CoCreateFreeThreadedMarshaler
 CoCreateGuid = combase.CoCreateGuid
 CoCreateInstance = combase.CoCreateInstance
 CoCreateInstanceEx = combase.CoCreateInstanceEx
+CoDecodeProxy = combase.CoDecodeProxy
 CoDecrementMTAUsage = combase.CoDecrementMTAUsage
+CoDisableCallCancellation = combase.CoDisableCallCancellation
+CoDisconnectContext = combase.CoDisconnectContext
 CoDisconnectObject = combase.CoDisconnectObject
+CoEnableCallCancellation = combase.CoEnableCallCancellation
+CoFileTimeNow = combase.CoFileTimeNow
+CoFreeAllLibraries = combase.CoFreeAllLibraries
 CoFreeUnusedLibraries = combase.CoFreeUnusedLibraries
 CoFreeUnusedLibrariesEx = combase.CoFreeUnusedLibrariesEx
 CoGetApartmentType = combase.CoGetApartmentType
+CoGetCallContext = combase.CoGetCallContext
 CoGetCallerTID = combase.CoGetCallerTID
+CoGetCancelObject = combase.CoGetCancelObject
 CoGetClassObject = combase.CoGetClassObject
 CoGetContextToken = combase.CoGetContextToken
+CoGetCurrentLogicalThreadId = combase.CoGetCurrentLogicalThreadId
 CoGetCurrentProcess = combase.CoGetCurrentProcess
+CoGetDefaultContext = combase.CoGetDefaultContext
 CoGetInterfaceAndReleaseStream = combase.CoGetInterfaceAndReleaseStream
 CoGetMalloc = combase.CoGetMalloc
+CoGetMarshalSizeMax = combase.CoGetMarshalSizeMax
+CoGetObjectContext = combase.CoGetObjectContext
+CoGetPSClsid = combase.CoGetPSClsid
+CoGetStandardMarshal = combase.CoGetStandardMarshal
+CoGetStdMarshalEx = combase.CoGetStdMarshalEx
+CoImpersonateClient = combase.CoImpersonateClient
 CoIncrementMTAUsage = combase.CoIncrementMTAUsage
 CoInitializeEx = combase.CoInitializeEx
+CoIsHandlerConnected = combase.CoIsHandlerConnected
+CoLockObjectExternal = combase.CoLockObjectExternal
+CoMarshalHresult = combase.CoMarshalHresult
 CoMarshalInterThreadInterfaceInStream = combase.CoMarshalInterThreadInterfaceInStream
 CoMarshalInterface = combase.CoMarshalInterface
+CoQueryAuthenticationServices = combase.CoQueryAuthenticationServices
+CoQueryClientBlanket = combase.CoQueryClientBlanket
 CoQueryProxyBlanket = combase.CoQueryProxyBlanket
 CoRegisterClassObject = combase.CoRegisterClassObject
+CoRegisterMessageFilter = combase.CoRegisterMessageFilter
+CoRegisterPSClsid = combase.CoRegisterPSClsid
 CoReleaseMarshalData = combase.CoReleaseMarshalData
 CoReleaseServerProcess = combase.CoReleaseServerProcess
+CoResumeClassObjects = combase.CoResumeClassObjects
+CoRevertToSelf = combase.CoRevertToSelf
 CoRevokeClassObject = combase.CoRevokeClassObject
 CoSetCancelObject = combase.CoSetCancelObject
 CoSetProxyBlanket = combase.CoSetProxyBlanket
 CoInitializeSecurity = combase.CoInitializeSecurity
+CoSuspendClassObjects = combase.CoSuspendClassObjects
+CoSwitchCallContext = combase.CoSwitchCallContext
 CoTaskMemAlloc = combase.CoTaskMemAlloc
 CoTaskMemFree = combase.CoTaskMemFree
 CoTaskMemRealloc = combase.CoTaskMemRealloc
+CoTestCancel = combase.CoTestCancel
 CoUninitialize = combase.CoUninitialize
+CoUnmarshalHresult = combase.CoUnmarshalHresult
 CoUnmarshalInterface = combase.CoUnmarshalInterface
 CoWaitForMultipleHandles = combase.CoWaitForMultipleHandles
 CoWaitForMultipleObjects = combase.CoWaitForMultipleObjects

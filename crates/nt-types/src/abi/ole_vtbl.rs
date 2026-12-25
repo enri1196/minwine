@@ -551,6 +551,111 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
+    #[layout(size = 56, x86 = 0x1c, no_padding, plain)]
+    /// `IComThreadingInfo`'s vtable (`objidl.h`).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct IComThreadingInfoVtbl {
+        pub query_interface: crate::Ptr = 0 | 0x0,
+        pub add_ref: crate::Ptr = 8 | 0x4,
+        pub release: crate::Ptr = 16 | 0x8,
+        pub get_current_apartment_type: crate::Ptr = 24 | 0xc,
+        pub get_current_thread_type: crate::Ptr = 32 | 0x10,
+        pub get_current_logical_thread_id: crate::Ptr = 40 | 0x14,
+        pub set_current_logical_thread_id: crate::Ptr = 48 | 0x18,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 32, x86 = 0x10, no_padding, plain)]
+    /// `IContextCallback`'s vtable (`ctxtcall.h`).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct IContextCallbackVtbl {
+        pub query_interface: crate::Ptr = 0 | 0x0,
+        pub add_ref: crate::Ptr = 8 | 0x4,
+        pub release: crate::Ptr = 16 | 0x8,
+        pub context_callback: crate::Ptr = 24 | 0xc,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 56, x86 = 0x1c, no_padding, plain)]
+    /// `IServerSecurity`'s vtable (`objidlbase.h`).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct IServerSecurityVtbl {
+        pub query_interface: crate::Ptr = 0 | 0x0,
+        pub add_ref: crate::Ptr = 8 | 0x4,
+        pub release: crate::Ptr = 16 | 0x8,
+        pub query_blanket: crate::Ptr = 24 | 0xc,
+        pub impersonate_client: crate::Ptr = 32 | 0x10,
+        pub revert_to_self: crate::Ptr = 40 | 0x14,
+        pub is_impersonating: crate::Ptr = 48 | 0x18,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 40, x86 = 0x14, no_padding, plain)]
+    /// `ICancelMethodCalls`'s vtable (`objidlbase.h`).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ICancelMethodCallsVtbl {
+        pub query_interface: crate::Ptr = 0 | 0x0,
+        pub add_ref: crate::Ptr = 8 | 0x4,
+        pub release: crate::Ptr = 16 | 0x8,
+        pub cancel: crate::Ptr = 24 | 0xc,
+        pub test_cancel: crate::Ptr = 32 | 0x10,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 32, x86 = 0x10, no_padding, plain)]
+    /// `IForegroundTransfer`'s vtable (`objidl.h`).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct IForegroundTransferVtbl {
+        pub query_interface: crate::Ptr = 0 | 0x0,
+        pub add_ref: crate::Ptr = 8 | 0x4,
+        pub release: crate::Ptr = 16 | 0x8,
+        pub allow_foreground_transfer: crate::Ptr = 24 | 0xc,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 48, x86 = 0x18, no_padding, plain)]
+    /// `IMessageFilter`'s vtable (`objidl.h`).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct IMessageFilterVtbl {
+        pub query_interface: crate::Ptr = 0 | 0x0,
+        pub add_ref: crate::Ptr = 8 | 0x4,
+        pub release: crate::Ptr = 16 | 0x8,
+        pub handle_in_coming_call: crate::Ptr = 24 | 0xc,
+        pub retry_rejected_call: crate::Ptr = 32 | 0x10,
+        pub message_pending: crate::Ptr = 40 | 0x14,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 72, x86 = 0x24, no_padding, plain)]
+    /// `IMarshal`'s vtable (`objidlbase.h`).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct IMarshalVtbl {
+        pub query_interface: crate::Ptr = 0 | 0x0,
+        pub add_ref: crate::Ptr = 8 | 0x4,
+        pub release: crate::Ptr = 16 | 0x8,
+        pub get_unmarshal_class: crate::Ptr = 24 | 0xc,
+        pub get_marshal_size_max: crate::Ptr = 32 | 0x10,
+        pub marshal_interface: crate::Ptr = 40 | 0x14,
+        pub unmarshal_interface: crate::Ptr = 48 | 0x18,
+        pub release_marshal_data: crate::Ptr = 56 | 0x1c,
+        pub disconnect_object: crate::Ptr = 64 | 0x20,
+    }
+}
+
+crate::abi_struct! {
     #[layout(size = 16, x86 = 0x8, no_padding, plain)]
     /// `PROPSPEC` (`propidlbase.h`): `ulKind`, then a `PROPID` or a name.
     #[repr(C)]
@@ -694,5 +799,44 @@ crate::abi_struct! {
         pub height: i32 = 8 | 0x8,
         pub _pad0: [u8; crate::pick(4, 0)] = 12 | 0xc,
         pub metafile: crate::Ptr = 16 | 0xc,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 16, x86 = 0x10, no_padding, plain)]
+    /// `ServerInformation` (`combaseapi.h`).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ServerInformation {
+        pub pid: u32 = 0 | 0x0,
+        pub tid: u32 = 4 | 0x4,
+        pub address: u64 = 8 | 0x8,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 24, x86 = 0x10, no_padding, plain)]
+    /// `SOLE_AUTHENTICATION_SERVICE` (`objidlbase.h`).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SoleAuthenticationService {
+        pub authn: u32 = 0 | 0x0,
+        pub authz: u32 = 4 | 0x4,
+        pub principal: crate::Ptr = 8 | 0x8,
+        pub hr: u32 = 16 | 0xc,
+        pub _pad0: [u8; crate::pick(4, 0)] = 20 | 0x10,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 32, x86 = 0x18, no_padding, plain)]
+    /// `INTERFACEINFO` (`objidl.h`): the call a message filter is asked about.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct CallInterfaceInfo {
+        pub object: crate::Ptr = 0 | 0x0,
+        pub iid: Guid = 8 | 0x4,
+        pub method: u16 = 24 | 0x14,
+        pub _pad0: [u8; crate::pick(6, 2)] = 26 | 0x16,
     }
 }

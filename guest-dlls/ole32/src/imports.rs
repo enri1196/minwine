@@ -40,6 +40,7 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
     fn GetVersion() -> u32;
     fn RaiseException(code: u32, flags: u32, n: u32, args: Ptr) -> ();
     fn LoadLibraryExW(name: Ptr, file: Ptr, flags: u32) -> u64;
+    fn FreeLibrary(module: Ptr) -> u32;
     fn MultiByteToWideChar(cp: u32, flags: u32, s: Ptr, n: i32, out: Ptr, room: i32) -> i32;
     fn WideCharToMultiByte(cp: u32, flags: u32, s: Ptr, n: i32, out: Ptr, room: i32, default: Ptr, used: Ptr) -> i32;
     fn WriteFile(h: SPtr, buf: Ptr, n: u32, done: Ptr, overlapped: Ptr) -> u32;

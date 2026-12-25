@@ -8,10 +8,9 @@
 
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
-use com::guid::{IID_ICANCELMETHODCALLS, IID_IUNKNOWN};
 use com::hr;
 
-use crate::base::{self, lock, read_guid, ts};
+use crate::base::{self, lock, ts};
 use crate::f;
 use crate::imports::{self as k, HeapBlock};
 use crate::ptr::{GuestPtr, read_u64, write_ptr, write_u32, write_u64};
@@ -43,7 +42,6 @@ pub static MAIN: AtomicU32 = AtomicU32::new(0);
 /// counted under the lock with `USERS[MTA]`.
 static INTERNAL_MTA: AtomicU32 = AtomicU32::new(0);
 
-static CONTEXT_VT: AtomicU64 = AtomicU64::new(0);
 static PROCESS_ID: AtomicU32 = AtomicU32::new(0);
 static SERVER_REFS: AtomicU32 = AtomicU32::new(0);
 
@@ -53,43 +51,12 @@ pub fn oxid(i: usize) -> u64 {
     u64::from(PROCESS_ID.load(Ordering::Relaxed)) << 32 | u64::from(GEN[i].load(Ordering::Relaxed)) << 8 | i as u64
 }
 
-// ------------------------------------------------------------ context objects
-
-extern "system" fn ctx_qi(this: Ptr, iid: Ptr, out: Ptr) -> u32 {
-    let this = nt_types::wide(this);
-    let iid = nt_types::wide(iid);
-    let out = nt_types::wide(out);
-    if out == 0 {
-        return hr::E_POINTER;
-    }
-    if read_guid(iid) == IID_IUNKNOWN {
-        write_ptr(out, this);
-        return hr::S_OK;
-    }
-    write_ptr(out, 0);
-    hr::E_NOINTERFACE
-}
-extern "system" fn ctx_ref(_this: Ptr) -> u32 {
-    let _this = nt_types::wide(_this);
-    1
-}
-
-/// An apartment's context object, kept for the rest of the process; 0
-/// without memory.
-fn new_context() -> u64 {
-    HeapBlock::new_zeroed(16).map_or(0, |o| {
-        write_ptr(o.addr(), CONTEXT_VT.load(Ordering::Acquire));
-        o.into_raw()
-    })
-}
-
 pub fn init() -> bool {
-    let vt = base::vtable(&[f!(ctx_qi), f!(ctx_ref), f!(ctx_ref)]);
-    CONTEXT_VT.store(vt, Ordering::Release);
     PROCESS_ID.store(k::GetCurrentProcessId().rotate_left(13) ^ 0x4D57_0001, Ordering::Relaxed);
     KIND[NA].store(KIND_NA, Ordering::Release);
-    CONTEXT[NA].store(new_context(), Ordering::Release);
-    vt != 0
+    let na = crate::context::new(NA, 0);
+    CONTEXT[NA].store(na, Ordering::Release);
+    na != 0
 }
 
 // ------------------------------------------------------------ which apartment
@@ -120,7 +87,8 @@ fn join_mta_locked() {
         GEN[MTA].fetch_add(1, Ordering::Relaxed);
         KIND[MTA].store(KIND_MTA, Ordering::Release);
         if CONTEXT[MTA].load(Ordering::Acquire) == 0 {
-            CONTEXT[MTA].store(new_context(), Ordering::Release);
+            // It outlives this MTA and serves the next one.
+            CONTEXT[MTA].store(crate::context::new(MTA, 0), Ordering::Release);
         }
     }
 }
@@ -146,7 +114,7 @@ fn new_sta() -> Option<usize> {
     QTAIL[i].store(0, Ordering::Release);
     TID[i].store(k::GetCurrentThreadId(), Ordering::Release);
     GEN[i].fetch_add(1, Ordering::Relaxed);
-    CONTEXT[i].store(new_context(), Ordering::Release);
+    CONTEXT[i].store(crate::context::new(i, GEN[i].load(Ordering::Relaxed)), Ordering::Release);
     KIND[i].store(KIND_STA, Ordering::Release);
     // combase's host STA is never the main STA (run r5: a class without a
     // threading model ran in the caller's STA while the host STA lived).
@@ -223,6 +191,7 @@ fn leave() {
     let Some(a) = own() else { return };
     base::ts_set(ts::apt, 0);
     base::ts_set(ts::init, 0);
+    crate::context::uninitialized();
     if a == MTA {
         let last = {
             let _g = lock();
@@ -260,13 +229,10 @@ pub fn thread_detach() {
     }
     leave();
     let e = base::ts_get(ts::errinfo);
-    let c = base::ts_get(ts::cancel);
+    crate::context::thread_ended();
     base::drop_state();
     if e != 0 {
         base::release(e);
-    }
-    if c != 0 {
-        base::release(c);
     }
 }
 
@@ -410,27 +376,6 @@ pub extern "system" fn CoAddRefServerProcess() -> u32 {
 #[unsafe(no_mangle)]
 pub extern "system" fn CoReleaseServerProcess() -> u32 {
     SERVER_REFS.fetch_sub(1, Ordering::AcqRel).wrapping_sub(1)
-}
-
-/// `HRESULT CoSetCancelObject(IUnknown *pUnk)`: an object needs
-/// ICancelMethodCalls (run r5); NULL clears.
-#[unsafe(no_mangle)]
-pub extern "system" fn CoSetCancelObject(obj: Ptr) -> u32 {
-    let obj = nt_types::wide(obj);
-    let new = if obj == 0 {
-        0
-    } else {
-        match base::qi(obj, &IID_ICANCELMETHODCALLS) {
-            Ok(p) => p,
-            Err(e) => return e,
-        }
-    };
-    let old = base::ts_get(ts::cancel);
-    base::ts_set(ts::cancel, new);
-    if old != 0 {
-        base::release(old);
-    }
-    hr::S_OK
 }
 
 /// The STA host threads combase starts (D319): one host STA, and a host

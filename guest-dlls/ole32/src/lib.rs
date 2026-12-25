@@ -26,6 +26,7 @@ mod parse;
 mod propset;
 mod ptr;
 mod reg;
+mod small;
 mod source;
 mod stamps;
 mod storage;
