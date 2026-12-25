@@ -425,6 +425,10 @@ static DWORD WINAPI change_self(void *arg) {
     if (!GetThreadContext(GetCurrentThread(), &c) || !in_module("ntdll", c.Eip) || c.Esp > (DWORD)&here
         || c.Esp < (DWORD)&here - 0x1000)
         return 1;
+    // In this function's frame: below ESP, SetThreadContext's own calls would
+    // write over the argument.
+    DWORD room[256];
+    c.Esp = (DWORD)(room + 256);
     redirect(&c, landed, 43);
     SetThreadContext(GetCurrentThread(), &c);
     return 2;
