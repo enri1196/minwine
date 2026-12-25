@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-1234 entries: 1221 active, 13 superseded.
+1235 entries: 1222 active, 13 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -705,7 +705,7 @@ is in `claude.md`, section "Decisions".
 | D690 | Typed guest memory for C++ EH: the vcruntime thread block, consolidation parameters and catch records (amends D168) | active | M9 | — | — | [D690-typed-guest-memory-for-c-eh-the-vcruntime-thread-block-consolidation-parameters-and-catch-records.md](D690-typed-guest-memory-for-c-eh-the-vcruntime-thread-block-consolidation-parameters-and-catch-records.md) |
 | D691 | Typed guest memory for the thread pool: the pool object and its kernelbase word (amends D268) | active | M9 | — | — | [D691-typed-guest-memory-for-the-thread-pool-the-pool-object-and-its-kernelbase-word.md](D691-typed-guest-memory-for-the-thread-pool-the-pool-object-and-its-kernelbase-word.md) |
 | D692 | Typed guest memory for the console call's request and reply blocks: their writers and readers | active | M9 | — | — | [D692-typed-guest-memory-for-the-console-call-s-request-and-reply-blocks-their-writers-and-readers.md](D692-typed-guest-memory-for-the-console-call-s-request-and-reply-blocks-their-writers-and-readers.md) |
-| D693 | Typed guest memory for oleaut32: the SAFEARRAY prefix, the BSTR header and COM vtables by name (amends D321) | active | M9 | — | — | [D693-typed-guest-memory-for-oleaut32-the-safearray-prefix-the-bstr-header-and-com-vtables-by-name.md](D693-typed-guest-memory-for-oleaut32-the-safearray-prefix-the-bstr-header-and-com-vtables-by-name.md) |
+| D693 | Typed guest memory for oleaut32: the SAFEARRAY prefix, the BSTR header and COM vtables by name (amends D321) | active | M9 | D1334 | — | [D693-typed-guest-memory-for-oleaut32-the-safearray-prefix-the-bstr-header-and-com-vtables-by-name.md](D693-typed-guest-memory-for-oleaut32-the-safearray-prefix-the-bstr-header-and-com-vtables-by-name.md) |
 | D694 | Typed guest memory for the window bridge: the call envelope, the result, the record, property entries and window lists | active | M9 | — | — | [D694-typed-guest-memory-for-the-window-bridge-the-call-envelope-the-result-the-record-property-entries-and-window-lists.md](D694-typed-guest-memory-for-the-window-bridge-the-call-envelope-the-result-the-record-property-entries-and-window-lists.md) |
 | D695 | Typed guest memory for the font enumeration record: its writers and readers | active | M9 | — | — | [D695-typed-guest-memory-for-the-font-enumeration-record-its-writers-and-readers.md](D695-typed-guest-memory-for-the-font-enumeration-record-its-writers-and-readers.md) |
 | D696 | Typed guest memory for the IMM block: its writers, its reader and its allocator (amends D688) | active | M9 | — | — | [D696-typed-guest-memory-for-the-imm-block-its-writers-its-reader-and-its-allocator-amends-d688.md](D696-typed-guest-memory-for-the-imm-block-its-writers-its-reader-and-its-allocator-amends-d688.md) |
@@ -1257,7 +1257,8 @@ is in `claude.md`, section "Decisions".
 | D1269 | M11: DLSS through the host driver's NGX DLLs, on NVIDIA cards only (amends D848, D849, D1080) | active | M11 | — | — | [D1269-m11-dlss-through-the-host-driver-s-ngx-dlls-on-nvidia-cards.md](D1269-m11-dlss-through-the-host-driver-s-ngx-dlls-on-nvidia-cards.md) |
 | D1330 | M11: pointer-sized values inside guest DLLs get types that say what they are (amends D1127) | active | M11 | D1332 | — | [D1330-m11-pointer-sized-values-inside-guest-dlls-get-types-that-say-what-they-are-amends-d1127.md](D1330-m11-pointer-sized-values-inside-guest-dlls-get-types-that-say-what-they-are-amends-d1127.md) |
 | D1331 | M11: a lock in an object the program holds contains the fields it protects | active | M11 | D1333 | — | [D1331-m11-a-lock-in-an-object-the-program-holds-contains-the-fields-it-protects.md](D1331-m11-a-lock-in-an-object-the-program-holds-contains-the-fields-it-protects.md) |
-| D1332 | M11: a function the program calls takes typed pointers (amends D1127 and D1330) | active | M11 | — | — | [D1332-m11-a-function-the-program-calls-takes-typed-pointers-amends-d1127-and-d1330.md](D1332-m11-a-function-the-program-calls-takes-typed-pointers-amends-d1127-and-d1330.md) |
+| D1332 | M11: a function the program calls takes typed pointers (amends D1127 and D1330) | active | M11 | D1334 | — | [D1332-m11-a-function-the-program-calls-takes-typed-pointers-amends-d1127-and-d1330.md](D1332-m11-a-function-the-program-calls-takes-typed-pointers-amends-d1127-and-d1330.md) |
 | D1333 | M11: mfplat's objects keep what changes behind their lock (amends D1331) | active | M11 | — | — | [D1333-m11-mfplats-objects-keep-what-changes-behind-their-lock-amends-d1331.md](D1333-m11-mfplats-objects-keep-what-changes-behind-their-lock-amends-d1331.md) |
+| D1334 | M11: COM interfaces are types and their methods are called by name (amends D693 and D1332) | active | M11 | — | — | [D1334-m11-com-interfaces-are-types-and-their-methods-are-called-by-name-amends-d693-and-d1332.md](D1334-m11-com-interfaces-are-types-and-their-methods-are-called-by-name-amends-d693-and-d1332.md) |
 
 <!-- index:end -->

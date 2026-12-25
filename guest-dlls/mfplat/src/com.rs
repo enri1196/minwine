@@ -1,5 +1,4 @@
-//! Shared COM helpers: vtables, foreign IUnknown calls, PROPVARIANTs and the
-//! log.
+//! Shared COM helpers: vtables, QueryInterface, PROPVARIANTs and the log.
 
 use alloc::vec::Vec;
 
@@ -7,10 +6,11 @@ use guest_common::log::Once;
 use mfcore::{Guid, hr, vt};
 use nt_types::{Ptr, narrow, wide};
 
+use guest_common::com::IUnknown;
 use guest_common::field;
 
 use crate::imports::{CoTaskBlock, HeapBlock, ProcessHeap};
-use crate::ptr::{self, GuestPtr, GuestSlice, PTR_BYTES, read_ptr, write_ptr};
+use crate::ptr::{self, GuestPtr, GuestSlice, PTR_BYTES, write_ptr};
 use crate::store::Owned;
 
 /// A vtable on the heap holding `fns`, built once at attach; 0 without
@@ -24,33 +24,12 @@ pub fn vtable(fns: &[u64]) -> u64 {
     })
 }
 
-/// Method `slot` of the COM object `o`.
-pub fn method(o: u64, slot: u64) -> u64 {
-    read_ptr(read_ptr(o) + PTR_BYTES * slot)
-}
-
-pub fn query_interface(o: u64, iid: u64, out: u64) -> u32 {
-    ptr::call3(method(o, 0), o, iid, out) as u32
-}
-
-pub fn add_ref(o: u64) {
-    if o != 0 {
-        ptr::call1(method(o, 1), o);
-    }
-}
-
-pub fn release(o: u64) {
-    if o != 0 {
-        ptr::call1(method(o, 2), o);
-    }
-}
-
 /// The answer to QueryInterface on one of our objects `this` that
 /// implements `iids`: AddRef through `add`, or E_NOINTERFACE.
 pub fn qi<T>(
     this: GuestPtr<T>,
     iid: GuestPtr<Guid>,
-    out: GuestPtr<Ptr>,
+    out: GuestPtr<GuestPtr<IUnknown>>,
     iids: &[Guid],
     add: extern "system" fn(GuestPtr<T>) -> u32,
 ) -> u32 {
@@ -60,26 +39,19 @@ pub fn qi<T>(
     let want = iid.read();
     if iids.contains(&want) {
         add(this);
-        out.write(this.arg());
+        out.write(this.cast());
         hr::S_OK
     } else {
-        out.write(0);
+        out.write(GuestPtr::null());
         hr::E_NOINTERFACE
     }
 }
 
 // ------------------------------------------------------------ PROPVARIANT
 
-/// A `PROPVARIANT`: its type and its value, 16 bytes on x64 and 8 on x86.
-/// The value's start holds a scalar or a pointer, or a counted array
-/// (`caub`): the count, then the pointer in the second pointer-sized word.
-#[repr(C)]
-#[derive(Default)]
-pub struct Pv {
-    pub vt: u16,
-    pub reserved: [u16; 3],
-    pub value: [nt_types::Ptr; 2],
-}
+/// A `PROPVARIANT`: `value` is a scalar or a pointer, or a counted array's
+/// (`caub`) count, whose pointer is then `data`.
+pub use nt_types::abi::PropVariant as Pv;
 
 /// Where the value of the PROPVARIANT at `pv` is, and its second word.
 fn value_at(pv: GuestPtr<Pv>) -> (GuestPtr<Ptr>, GuestPtr<Ptr>) {
@@ -142,7 +114,7 @@ pub fn read_pv(pv: GuestPtr<Pv>) -> Result<Owned, u32> {
                 byte_vec(b, n).ok_or(hr::E_OUTOFMEMORY)?
             })
         }
-        vt::IUNKNOWN => Owned::Unknown(wide(at.read())),
+        vt::IUNKNOWN => Owned::Unknown(at.cast().read()),
         _ => return Err(hr::MF_E_INVALIDTYPE),
     })
 }
@@ -194,8 +166,8 @@ pub fn write_pv(pv: GuestPtr<Pv>, v: &Owned) -> u32 {
             second.write(narrow(p));
         }
         Owned::Unknown(p) => {
-            add_ref(*p);
-            at.write(narrow(*p));
+            p.add_ref();
+            at.cast().write(*p);
         }
     }
     field!(pv, Pv.vt).write(v.view().vt());
@@ -208,7 +180,7 @@ pub fn clear_pv(pv: GuestPtr<Pv>) {
     match field!(pv, Pv.vt).read() {
         vt::GUID | vt::STRING => drop(CoTaskBlock::from_raw(wide(at.read()))),
         vt::BLOB => drop(CoTaskBlock::from_raw(wide(second.read()))),
-        vt::IUNKNOWN => release(wide(at.read())),
+        vt::IUNKNOWN => at.cast::<GuestPtr<IUnknown>>().read().release(),
         _ => {}
     }
     zero_pv(pv);

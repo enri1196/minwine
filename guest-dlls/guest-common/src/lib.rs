@@ -22,12 +22,14 @@
 //!   and ucrtbase export (D894).
 //! - [`typeinfo`]: `__std_type_info_name`, which vcruntime140 and ucrtbase
 //!   export (D897).
+//! - [`com`]: COM interfaces as types, their methods called by name (D1334).
 //! - [`dllversion`]: the answer of the DLLs that export `DllGetVersion`.
 //! - [`sync`]: a spin lock for minwine's own state; [`handles`]: the table
 //!   of live objects behind the handles a DLL hands out (D682 item 6).
 
 #![no_std]
 
+pub mod com;
 pub mod dllversion;
 pub mod fastsync;
 pub mod handles;

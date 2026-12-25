@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-25
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1334
 - **Superseded by:** —
 
 **Decision.** `GuestPtr<T>` is pointer-sized: it stores a `Ptr`, 8 bytes in a 64-bit DLL and 4 in a 32-bit one, where it stored a `u64` in both. An export, a COM method or a thread procedure can therefore take a `GuestPtr<T>` as its argument, and it does in the files converted to it. The user asked for this on 2026-12-25, starting with mfreadwrite.

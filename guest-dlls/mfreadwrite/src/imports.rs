@@ -20,10 +20,16 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
 }
 
 guest_common::imports! { "minwine_mfplat", raw_mfplat;
-    fn MFCreateMediaType(out: Ptr) -> u32;
-    fn MFCreateSample(out: Ptr) -> u32;
-    fn MFCreateMemoryBuffer(max: u32, out: Ptr) -> u32;
-    fn MFCreateDXGISurfaceBuffer(riid: Ptr, surface: Ptr, sub: u32, bottom_up: u32, out: Ptr) -> u32;
+    fn MFCreateMediaType(out: (crate::Out<crate::IMFMediaType>)) -> u32;
+    fn MFCreateSample(out: (crate::Out<crate::IMFSample>)) -> u32;
+    fn MFCreateMemoryBuffer(max: u32, out: (crate::Out<crate::IMFMediaBuffer>)) -> u32;
+    fn MFCreateDXGISurfaceBuffer(
+        riid: (crate::GuestPtr<crate::Guid>),
+        surface: (crate::GuestPtr<crate::IUnknown>),
+        sub: u32,
+        bottom_up: u32,
+        out: (crate::Out<crate::IMFMediaBuffer>),
+    ) -> u32;
 }
 
 guest_common::process_heap!(RtlAllocateHeap, RtlFreeHeap);

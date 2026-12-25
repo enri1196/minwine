@@ -27,8 +27,11 @@ pub mod ptr;
 pub mod sample;
 pub mod store;
 
+use guest_common::com::{
+    IMFAsyncCallback, IMFAsyncResult, IMFAttributes, IMFDXGIDeviceManager, IMFMediaBuffer, IMFMediaType, IMFSample,
+    IUnknown,
+};
 use mfcore::{Guid, hr};
-use nt_types::Ptr;
 
 use crate::ptr::GuestPtr;
 
@@ -67,31 +70,35 @@ pub extern "system" fn MFShutdown() -> u32 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn MFCreateAttributes(out: GuestPtr<Ptr>, _initial: u32) -> u32 {
+pub extern "system" fn MFCreateAttributes(out: GuestPtr<GuestPtr<IMFAttributes>>, _initial: u32) -> u32 {
     attrs::create_attributes(out)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn MFCreateMediaType(out: GuestPtr<Ptr>) -> u32 {
+pub extern "system" fn MFCreateMediaType(out: GuestPtr<GuestPtr<IMFMediaType>>) -> u32 {
     attrs::create_media_type(out)
 }
 
 /// `HRESULT MFCreateSample(IMFSample **ppIMFSample)` (D1005).
 #[unsafe(no_mangle)]
-pub extern "system" fn MFCreateSample(out: GuestPtr<Ptr>) -> u32 {
+pub extern "system" fn MFCreateSample(out: GuestPtr<GuestPtr<IMFSample>>) -> u32 {
     sample::create_sample(out)
 }
 
 /// `HRESULT MFCreateMemoryBuffer(DWORD cbMaxLength, IMFMediaBuffer **ppBuffer)` (D1005).
 #[unsafe(no_mangle)]
-pub extern "system" fn MFCreateMemoryBuffer(max: u32, out: GuestPtr<Ptr>) -> u32 {
+pub extern "system" fn MFCreateMemoryBuffer(max: u32, out: GuestPtr<GuestPtr<IMFMediaBuffer>>) -> u32 {
     sample::create_memory_buffer(max, out)
 }
 
 /// `HRESULT MFCreateAlignedMemoryBuffer(DWORD cbMaxLength, DWORD cbAligment,
 /// IMFMediaBuffer **ppBuffer)` (D1005).
 #[unsafe(no_mangle)]
-pub extern "system" fn MFCreateAlignedMemoryBuffer(max: u32, align: u32, out: GuestPtr<Ptr>) -> u32 {
+pub extern "system" fn MFCreateAlignedMemoryBuffer(
+    max: u32,
+    align: u32,
+    out: GuestPtr<GuestPtr<IMFMediaBuffer>>,
+) -> u32 {
     sample::create_aligned(max, align, out)
 }
 
@@ -101,26 +108,34 @@ pub extern "system" fn MFCreateAlignedMemoryBuffer(max: u32, align: u32, out: Gu
 #[unsafe(no_mangle)]
 pub extern "system" fn MFCreateDXGISurfaceBuffer(
     riid: GuestPtr<Guid>,
-    surface: Ptr,
+    surface: GuestPtr<IUnknown>,
     sub: u32,
     bottom_up: u32,
-    out: GuestPtr<Ptr>,
+    out: GuestPtr<GuestPtr<IMFMediaBuffer>>,
 ) -> u32 {
     dxgibuf::create(riid, surface, sub, bottom_up, out)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn MFCreateDXGIDeviceManager(token: GuestPtr<u32>, out: GuestPtr<Ptr>) -> u32 {
+pub extern "system" fn MFCreateDXGIDeviceManager(
+    token: GuestPtr<u32>,
+    out: GuestPtr<GuestPtr<IMFDXGIDeviceManager>>,
+) -> u32 {
     dxgi::create(token, out)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn MFCreateAsyncResult(object: Ptr, callback: Ptr, state: Ptr, out: GuestPtr<Ptr>) -> u32 {
+pub extern "system" fn MFCreateAsyncResult(
+    object: GuestPtr<IUnknown>,
+    callback: GuestPtr<IMFAsyncCallback>,
+    state: GuestPtr<IUnknown>,
+    out: GuestPtr<GuestPtr<IMFAsyncResult>>,
+) -> u32 {
     asyncres::create(object, callback, state, out)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn MFInvokeCallback(result: Ptr) -> u32 {
+pub extern "system" fn MFInvokeCallback(result: GuestPtr<IMFAsyncResult>) -> u32 {
     asyncres::invoke(result)
 }
 

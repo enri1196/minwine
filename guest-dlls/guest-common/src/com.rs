@@ -1,0 +1,191 @@
+//! COM interfaces as types (D1334). `GuestPtr<IMFMediaBuffer>` is a pointer
+//! to an object with that interface, and its methods are called by name:
+//! `buffer.set_current_length(len)`.
+//!
+//! The object can be ours or an instance of the program's own class, so an
+//! interface type says only which methods the object has. All that is known of
+//! its memory is that it starts with the address of its vtable. An interface
+//! type is therefore not `Pod`: a `GuestPtr` to one cannot be read or written
+//! through.
+//!
+//! [`interface!`] declares one from the SDK's method list. A `GuestPtr` to any
+//! interface has [`IUnknown`]'s methods too, and `base()` gives the interface
+//! that it derives from: a sample's attributes are `sample.base()`.
+
+use nt_types::abi::IUnknownVtbl;
+
+use crate::field;
+use crate::ptr::{Arg32, Arg64, GuestFn, GuestPtr};
+
+mod mf;
+pub use mf::*;
+
+/// A GUID in its in-memory byte order.
+pub type Guid = [u8; 16];
+
+/// A COM interface.
+pub trait Interface {
+    /// Its method table: the addresses of its methods, in the SDK's order.
+    type Vtbl;
+}
+
+/// An interface that derives from another one: all but [`IUnknown`].
+pub trait Derived: Interface {
+    type Base: Interface;
+}
+
+impl<I: Derived> GuestPtr<I> {
+    /// The same object as the interface that `I` derives from.
+    pub fn base(self) -> GuestPtr<I::Base> {
+        self.cast()
+    }
+}
+
+/// A type that a method takes as an argument. Every one is passed as it is
+/// but a 64-bit integer, which takes two slots on x86 ([`Arg64`]).
+pub trait Arg: Copy {
+    type Passed: Arg32;
+    fn pass(self) -> Self::Passed;
+}
+
+impl Arg for u32 {
+    type Passed = u32;
+    fn pass(self) -> u32 {
+        self
+    }
+}
+
+impl Arg for u64 {
+    type Passed = Arg64;
+    fn pass(self) -> Arg64 {
+        Arg64(self)
+    }
+}
+
+impl Arg for i64 {
+    type Passed = Arg64;
+    fn pass(self) -> Arg64 {
+        Arg64(self as u64)
+    }
+}
+
+impl<T> Arg for GuestPtr<T> {
+    type Passed = GuestPtr<T>;
+    fn pass(self) -> GuestPtr<T> {
+        self
+    }
+}
+
+/// `IUnknown` (`unknwn.h`).
+#[repr(C)]
+pub struct IUnknown {
+    vtbl: GuestPtr<IUnknownVtbl>,
+}
+
+impl Interface for IUnknown {
+    type Vtbl = IUnknownVtbl;
+}
+
+type CountRef = extern "system" fn(GuestPtr<IUnknown>) -> u32;
+
+/// `IUnknown`'s methods, which every interface starts with.
+impl<I: Interface> GuestPtr<I> {
+    fn unknown_vtbl(self) -> GuestPtr<IUnknownVtbl> {
+        field!(self.cast::<IUnknown>(), IUnknown.vtbl).read()
+    }
+
+    /// `HRESULT QueryInterface(REFIID riid, void **ppvObject)`. `T` is the
+    /// interface that `iid` names.
+    pub fn query_interface<T>(self, iid: GuestPtr<Guid>, out: GuestPtr<GuestPtr<T>>) -> u32 {
+        type Query<T> = extern "system" fn(GuestPtr<IUnknown>, GuestPtr<Guid>, GuestPtr<GuestPtr<T>>) -> u32;
+        let f = field!(self.unknown_vtbl(), IUnknownVtbl.query_interface).read();
+        GuestFn::<Query<T>>::new(nt_types::wide(f)).call((self.cast(), iid, out))
+    }
+
+    /// `ULONG AddRef()`; nothing for NULL.
+    pub fn add_ref(self) {
+        if !self.is_null() {
+            let f = field!(self.unknown_vtbl(), IUnknownVtbl.add_ref).read();
+            GuestFn::<CountRef>::new(nt_types::wide(f)).call((self.cast(),));
+        }
+    }
+
+    /// `ULONG Release()`; nothing for NULL.
+    pub fn release(self) {
+        if !self.is_null() {
+            let f = field!(self.unknown_vtbl(), IUnknownVtbl.release).read();
+            GuestFn::<CountRef>::new(nt_types::wide(f)).call((self.cast(),));
+        }
+    }
+}
+
+/// Declares COM interfaces from the SDK's method lists:
+///
+/// ```ignore
+/// interface! {
+///     /// `IMFMediaBuffer` (`mfobjects.h`).
+///     IMFMediaBuffer(IMFMediaBufferVtbl): IUnknown {
+///         3 => lock(data: GuestPtr<GuestPtr<u8>>, max: GuestPtr<u32>, current: GuestPtr<u32>);
+///         4 => unlock();
+///     }
+/// }
+/// ```
+///
+/// Each line is a method, in the SDK's order, after those of the base
+/// interface. Its number is its place in the vtable, which a compile-time
+/// assertion checks against where the list puts it, so neither can be wrong
+/// alone. A method returns an `HRESULT`.
+///
+/// A method that no DLL calls can be listed by its name alone, which keeps
+/// its place; it cannot be called until its arguments are written.
+macro_rules! interface {
+    ($(
+        $(#[$doc:meta])*
+        $name:ident($vtbl:ident): $base:ident {
+            $( $slot:literal => $method:ident $( ( $($arg:ident: $ty:ty),* $(,)? ) )? ; )*
+        }
+    )*) => { $(
+        $(#[$doc])*
+        #[repr(C)]
+        pub struct $name {
+            vtbl: $crate::ptr::GuestPtr<$vtbl>,
+        }
+
+        #[doc = concat!("[`", stringify!($name), "`]'s method table.")]
+        #[repr(C)]
+        #[derive(Clone, Copy)]
+        pub struct $vtbl {
+            pub base: <$base as $crate::com::Interface>::Vtbl,
+            $( pub $method: nt_types::Ptr, )*
+        }
+
+        $( const _: () = assert!(
+            core::mem::offset_of!($vtbl, $method) == $slot * size_of::<nt_types::Ptr>(),
+            concat!(stringify!($name), "::", stringify!($method), " is not at the place its number says"),
+        ); )*
+
+        impl $crate::com::Interface for $name {
+            type Vtbl = $vtbl;
+        }
+
+        impl $crate::com::Derived for $name {
+            type Base = $base;
+        }
+
+        impl $crate::ptr::GuestPtr<$name> {
+            $( $(
+                #[doc = concat!("`", stringify!($name), "`'s method ", stringify!($slot), ".")]
+                pub fn $method(self $(, $arg: $ty)*) -> u32 {
+                    type Method = extern "system" fn(
+                        $crate::ptr::GuestPtr<$name> $(, <$ty as $crate::com::Arg>::Passed)*
+                    ) -> u32;
+                    let vtbl = $crate::field!(self, $name.vtbl).read();
+                    let f = $crate::field!(vtbl, $vtbl.$method).read();
+                    $crate::ptr::GuestFn::<Method>::new(nt_types::wide(f))
+                        .call((self, $( $crate::com::Arg::pass($arg), )*))
+                }
+            )? )*
+        }
+    )* };
+}
+use interface;

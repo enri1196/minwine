@@ -1239,6 +1239,10 @@ unsafe impl<const N: usize> Pod for nt_types::abi::PsAttributeList<N> {}
 // it.
 unsafe impl<T> Pod for nt_types::abi::BuffPtr<T> {}
 
+// SAFETY: a `#[repr(transparent)]` `Ptr` (and a zero-sized marker), as
+// `BuffPtr` is.
+unsafe impl<T> Pod for GuestPtr<T> {}
+
 /// The address of a `T` in guest memory, with the type it points to. It is
 /// pointer-sized, 8 bytes or 4, so an export or a method takes it as an
 /// argument directly (D1332); [`addr`](Self::addr) gives the `u64` that the
@@ -1881,6 +1885,8 @@ impl Arg32 for f64 {}
 impl Arg32 for Arg64 {}
 #[cfg(target_arch = "x86")]
 impl Arg32 for () {}
+#[cfg(target_arch = "x86")]
+impl<T> Arg32 for GuestPtr<T> {}
 
 /// A genuinely 64-bit callback argument (`ULONGLONG`, `LARGE_INTEGER` by
 /// value): 8 bytes on both targets.

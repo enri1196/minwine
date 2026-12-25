@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-04
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D1334
 - **Superseded by:** —
 
 **Decision.** oleaut32's SAFEARRAY, VARIANT and BSTR code reads and

@@ -19,7 +19,8 @@
 /// A parameter typed `Ptr` or `SPtr` (D1127) is pointer-sized in the
 /// export: its wrapper takes a `u64` and narrows it, so callers pass the
 /// `u64` they compute with on both targets. Parameter types are single
-/// tokens.
+/// tokens; a longer one goes in parentheses, with its full path:
+/// `out: (crate::GuestPtr<crate::Guid>)`.
 #[macro_export]
 macro_rules! imports {
     ($lib:literal, $raw:ident; $($fns:tt)*) => {
@@ -34,6 +35,7 @@ macro_rules! imports {
         $( fn $name:ident($($arg:ident: $ty:tt),* $(,)?) -> $ret:ty; )*) => {
         #[cfg(windows)]
         mod $raw {
+            #![allow(unused_parens)]
             #[allow(unused_imports)]
             use $crate::nt_types::{Ptr, SPtr};
             #[link(name = $lib, kind = "dylib")]
@@ -42,7 +44,7 @@ macro_rules! imports {
             }
         }
         $(
-            #[allow(clippy::too_many_arguments, clippy::unused_unit)]
+            #[allow(clippy::too_many_arguments, clippy::unused_unit, unused_parens)]
             pub fn $name($($arg: $crate::imports!(@outer $ty)),*) -> $ret {
                 #[cfg(windows)]
                 {

@@ -18,8 +18,8 @@ use crate::com;
 use crate::f;
 use crate::imports::{GuestMutex, GuestMutexGuard, HeapBlock};
 use crate::ptr::{self, GuestPtr};
+use guest_common::com::{IMFMediaBuffer, IMFSample, IUnknown};
 use guest_common::{field, locked_field};
-use nt_types::{Ptr, narrow, wide};
 
 pub const IID_IMFMEDIABUFFER: Guid =
     mfcore::guid(0x045fa593, 0x8799, 0x42b8, [0xbc, 0x8d, 0x89, 0x68, 0xc6, 0x45, 0x35, 0x07]);
@@ -108,18 +108,18 @@ pub fn new_buffer(max: u32, align: u32) -> Option<GuestPtr<Buf>> {
 }
 
 /// `HRESULT MFCreateMemoryBuffer(DWORD cbMaxLength, IMFMediaBuffer **ppBuffer)`.
-pub fn create_memory_buffer(max: u32, out: GuestPtr<Ptr>) -> u32 {
+pub fn create_memory_buffer(max: u32, out: GuestPtr<GuestPtr<IMFMediaBuffer>>) -> u32 {
     create_aligned(max, 0, out)
 }
 
 /// `HRESULT MFCreateAlignedMemoryBuffer(DWORD cbMaxLength, DWORD
 /// cbAligment, IMFMediaBuffer **ppBuffer)`.
-pub fn create_aligned(max: u32, align: u32, out: GuestPtr<Ptr>) -> u32 {
+pub fn create_aligned(max: u32, align: u32, out: GuestPtr<GuestPtr<IMFMediaBuffer>>) -> u32 {
     if out.is_null() {
         return hr::E_POINTER;
     }
     let o = new_buffer(max, align);
-    out.write(o.map_or(0, GuestPtr::arg));
+    out.write(o.map_or(GuestPtr::null(), GuestPtr::cast));
     if o.is_none() { hr::E_OUTOFMEMORY } else { hr::S_OK }
 }
 
@@ -127,7 +127,7 @@ fn is_buffer(o: u64) -> bool {
     o != 0 && ptr::read_ptr(o) == BUF_VTBL.load(Ordering::Acquire)
 }
 
-extern "system" fn buf_qi(this: GuestPtr<Buf>, iid: GuestPtr<Guid>, out: GuestPtr<Ptr>) -> u32 {
+extern "system" fn buf_qi(this: GuestPtr<Buf>, iid: GuestPtr<Guid>, out: GuestPtr<GuestPtr<IUnknown>>) -> u32 {
     com::qi(this, iid, out, &[IID_IUNKNOWN, IID_IMFMEDIABUFFER], buf_add_ref)
 }
 
@@ -144,11 +144,16 @@ extern "system" fn buf_release(this: GuestPtr<Buf>) -> u32 {
     n
 }
 
-extern "system" fn buf_lock(this: GuestPtr<Buf>, data: GuestPtr<Ptr>, max: GuestPtr<u32>, cur: GuestPtr<u32>) -> u32 {
+extern "system" fn buf_lock(
+    this: GuestPtr<Buf>,
+    data: GuestPtr<GuestPtr<u8>>,
+    max: GuestPtr<u32>,
+    cur: GuestPtr<u32>,
+) -> u32 {
     if data.is_null() {
         return hr::E_POINTER;
     }
-    data.write(narrow(field!(this, Buf.data).read()));
+    data.write(GuestPtr::new(field!(this, Buf.data).read()));
     if !max.is_null() {
         max.write(field!(this, Buf.max).read());
     }
@@ -186,17 +191,6 @@ extern "system" fn buf_get_max_length(this: GuestPtr<Buf>, out: GuestPtr<u32>) -
     hr::S_OK
 }
 
-/// The data and current length of `buffer`, ours or the program's.
-fn lock(buffer: u64) -> Option<(u64, u32)> {
-    let (mut data, mut cur) = (0u64, 0u32);
-    let r = ptr::call4(com::method(buffer, 3), buffer, ptr::addr_of(&mut data), 0, ptr::addr_of(&mut cur)) as u32;
-    (r == hr::S_OK).then_some((data, cur))
-}
-
-fn unlock(buffer: u64) {
-    ptr::call1(com::method(buffer, 4), buffer);
-}
-
 // ------------------------------------------------------------ samples
 
 /// The most buffers a sample holds.
@@ -213,8 +207,11 @@ pub struct State {
     pub time: i64,
     pub duration: i64,
     pub count: u64,
-    /// The buffers, referenced; 0 past `count`.
-    pub buffers: [u64; MAX_BUFFERS],
+    /// The buffers, referenced; NULL past `count`.
+    pub buffers: [GuestPtr<IMFMediaBuffer>; MAX_BUFFERS],
+    /// Keeps the block's size, from when each buffer took 8 bytes.
+    #[cfg(target_arch = "x86")]
+    pub _pad: [u32; MAX_BUFFERS],
 }
 
 /// A sample: a zeroed process-heap block the program holds. `vtbl` is set
@@ -246,7 +243,7 @@ fn obj(this: GuestPtr<Sample>) -> GuestPtr<Obj> {
 /// A sample's buffers with a reference each, released on drop: calling a
 /// buffer, which may be the program's, then needs no lock.
 struct Buffers {
-    list: [u64; MAX_BUFFERS],
+    list: [GuestPtr<IMFMediaBuffer>; MAX_BUFFERS],
     count: usize,
 }
 
@@ -255,14 +252,14 @@ impl Buffers {
     fn of(this: GuestPtr<Sample>) -> Buffers {
         let state = field!(this, Sample.state).lock();
         let held = Buffers::in_state(&state);
-        held.iter().for_each(com::add_ref);
+        held.iter().for_each(|buffer| buffer.add_ref());
         held
     }
 
     /// The buffers, taken out of the sample with their references.
     fn take(state: &GuestMutexGuard<State>) -> Buffers {
         let held = Buffers::in_state(state);
-        locked_field!(state, State.buffers).write([0; MAX_BUFFERS]);
+        locked_field!(state, State.buffers).write([GuestPtr::null(); MAX_BUFFERS]);
         locked_field!(state, State.count).write(0);
         held
     }
@@ -272,28 +269,28 @@ impl Buffers {
         Buffers { list: locked_field!(state, State.buffers).read(), count: count.min(MAX_BUFFERS) }
     }
 
-    fn iter(&self) -> impl Iterator<Item = u64> {
+    fn iter(&self) -> impl Iterator<Item = GuestPtr<IMFMediaBuffer>> {
         self.list.into_iter().take(self.count)
     }
 }
 
 impl Drop for Buffers {
     fn drop(&mut self) {
-        self.iter().for_each(com::release);
+        self.iter().for_each(|buffer| buffer.release());
     }
 }
 
 /// `HRESULT MFCreateSample(IMFSample **ppIMFSample)`.
-pub fn create_sample(out: GuestPtr<Ptr>) -> u32 {
+pub fn create_sample(out: GuestPtr<GuestPtr<IMFSample>>) -> u32 {
     if out.is_null() {
         return hr::E_POINTER;
     }
     let o = attrs::create_sized(SAMPLE_VTBL.load(Ordering::Acquire), size_of::<Sample>() as u64);
-    out.write(o.map_or(0, GuestPtr::arg));
+    out.write(o.map_or(GuestPtr::null(), GuestPtr::cast));
     if o.is_none() { hr::E_OUTOFMEMORY } else { hr::S_OK }
 }
 
-extern "system" fn sample_qi(this: GuestPtr<Sample>, iid: GuestPtr<Guid>, out: GuestPtr<Ptr>) -> u32 {
+extern "system" fn sample_qi(this: GuestPtr<Sample>, iid: GuestPtr<Guid>, out: GuestPtr<GuestPtr<IUnknown>>) -> u32 {
     com::qi(obj(this), iid, out, &[IID_IUNKNOWN, IID_IMFATTRIBUTES, IID_IMFSAMPLE], attrs::add_ref)
 }
 
@@ -378,7 +375,7 @@ extern "system" fn get_buffer_count(this: GuestPtr<Sample>, out: GuestPtr<u32>) 
     hr::S_OK
 }
 
-extern "system" fn get_buffer_by_index(this: GuestPtr<Sample>, i: u32, out: GuestPtr<Ptr>) -> u32 {
+extern "system" fn get_buffer_by_index(this: GuestPtr<Sample>, i: u32, out: GuestPtr<GuestPtr<IMFMediaBuffer>>) -> u32 {
     if out.is_null() {
         return hr::E_POINTER;
     }
@@ -386,11 +383,11 @@ extern "system" fn get_buffer_by_index(this: GuestPtr<Sample>, i: u32, out: Gues
     if u64::from(i) >= locked_field!(state, State.count).read() {
         return hr::E_INVALIDARG;
     }
-    let b = locked_field!(state, State.buffers).element(i as usize).read();
+    let buffer = locked_field!(state, State.buffers).element(i as usize).read();
     // Under the lock, or another thread could release it first.
-    com::add_ref(b);
+    buffer.add_ref();
     drop(state);
-    out.write(narrow(b));
+    out.write(buffer);
     hr::S_OK
 }
 
@@ -399,9 +396,9 @@ extern "system" fn get_total_length(this: GuestPtr<Sample>, out: GuestPtr<u32>) 
         return hr::E_POINTER;
     }
     let mut total = 0u32;
-    for b in Buffers::of(this).iter() {
+    for buffer in Buffers::of(this).iter() {
         let mut cur = 0u32;
-        ptr::call2(com::method(b, 5), b, ptr::addr_of(&mut cur));
+        buffer.get_current_length(GuestPtr::of(&mut cur));
         total = total.saturating_add(cur);
     }
     out.write(total);
@@ -409,22 +406,28 @@ extern "system" fn get_total_length(this: GuestPtr<Sample>, out: GuestPtr<u32>) 
 }
 
 /// Copy every buffer's current bytes to `dst` (room for `room`); the bytes.
-fn gather(this: GuestPtr<Sample>, dst: u64, room: u32) -> Result<u32, u32> {
+fn gather(this: GuestPtr<Sample>, dst: GuestPtr<u8>, room: u32) -> Result<u32, u32> {
     let mut at = 0u32;
-    for b in Buffers::of(this).iter() {
-        let Some((data, cur)) = lock(b) else { return Err(hr::E_FAIL) };
+    for buffer in Buffers::of(this).iter() {
+        let (mut data, mut cur) = (GuestPtr::null(), 0u32);
+        if buffer.lock(GuestPtr::of(&mut data), GuestPtr::null(), GuestPtr::of(&mut cur)) != hr::S_OK {
+            return Err(hr::E_FAIL);
+        }
         if at + cur > room {
-            unlock(b);
+            buffer.unlock();
             return Err(MF_E_BUFFERTOOSMALL);
         }
-        ptr::copy(dst + u64::from(at), data, u64::from(cur));
-        unlock(b);
+        ptr::copy(dst.addr() + u64::from(at), data.addr(), u64::from(cur));
+        buffer.unlock();
         at += cur;
     }
     Ok(at)
 }
 
-extern "system" fn convert_to_contiguous_buffer(this: GuestPtr<Sample>, out: GuestPtr<Ptr>) -> u32 {
+extern "system" fn convert_to_contiguous_buffer(
+    this: GuestPtr<Sample>,
+    out: GuestPtr<GuestPtr<IMFMediaBuffer>>,
+) -> u32 {
     if out.is_null() {
         return hr::E_POINTER;
     }
@@ -438,7 +441,7 @@ extern "system" fn convert_to_contiguous_buffer(this: GuestPtr<Sample>, out: Gue
     let mut total = 0u32;
     get_total_length(this, GuestPtr::of(&mut total));
     let Some(b) = new_buffer(total, 0) else { return hr::E_OUTOFMEMORY };
-    let data = field!(b, Buf.data).read();
+    let data = GuestPtr::new(field!(b, Buf.data).read());
     match gather(this, data, total) {
         Ok(len) => field!(b, Buf.cur).write(len),
         Err(e) => {
@@ -447,18 +450,17 @@ extern "system" fn convert_to_contiguous_buffer(this: GuestPtr<Sample>, out: Gue
         }
     }
     let old = Buffers::take(&state);
-    locked_field!(state, State.buffers).element(0).write(b.addr());
+    locked_field!(state, State.buffers).element(0).write(b.cast());
     locked_field!(state, State.count).write(1);
     buf_add_ref(b);
     drop(state);
     drop(old);
-    out.write(b.arg());
+    out.write(b.cast());
     hr::S_OK
 }
 
-extern "system" fn add_buffer(this: GuestPtr<Sample>, b: Ptr) -> u32 {
-    let b = wide(b);
-    if b == 0 {
+extern "system" fn add_buffer(this: GuestPtr<Sample>, buffer: GuestPtr<IMFMediaBuffer>) -> u32 {
+    if buffer.is_null() {
         return hr::E_POINTER;
     }
     let state = field!(this, Sample.state).lock();
@@ -467,8 +469,8 @@ extern "system" fn add_buffer(this: GuestPtr<Sample>, b: Ptr) -> u32 {
         com::once(16, &[b"mfplat: a sample with more than 16 buffers (D1005)"]);
         return hr::E_OUTOFMEMORY;
     }
-    com::add_ref(b);
-    locked_field!(state, State.buffers).element(n).write(b);
+    buffer.add_ref();
+    locked_field!(state, State.buffers).element(n).write(buffer);
     locked_field!(state, State.count).write(n as u64 + 1);
     hr::S_OK
 }
@@ -485,10 +487,10 @@ extern "system" fn remove_buffer_by_index(this: GuestPtr<Sample>, i: u32) -> u32
     for k in i..n - 1 {
         buffers.element(k).write(buffers.element(k + 1).read());
     }
-    buffers.element(n - 1).write(0);
+    buffers.element(n - 1).write(GuestPtr::null());
     locked_field!(state, State.count).write(n as u64 - 1);
     drop(state);
-    com::release(removed);
+    removed.release();
     hr::S_OK
 }
 
@@ -500,21 +502,20 @@ extern "system" fn remove_all_buffers(this: GuestPtr<Sample>) -> u32 {
     hr::S_OK
 }
 
-extern "system" fn copy_to_buffer(this: GuestPtr<Sample>, dst: Ptr) -> u32 {
-    let dst = wide(dst);
-    if dst == 0 {
+extern "system" fn copy_to_buffer(this: GuestPtr<Sample>, dst: GuestPtr<IMFMediaBuffer>) -> u32 {
+    if dst.is_null() {
         return hr::E_POINTER;
     }
-    let (mut data, mut max) = (0u64, 0u32);
-    let r = ptr::call4(com::method(dst, 3), dst, ptr::addr_of(&mut data), ptr::addr_of(&mut max), 0) as u32;
+    let (mut data, mut max) = (GuestPtr::null(), 0u32);
+    let r = dst.lock(GuestPtr::of(&mut data), GuestPtr::of(&mut max), GuestPtr::null());
     if r != hr::S_OK {
         return r;
     }
     let got = gather(this, data, max);
-    unlock(dst);
+    dst.unlock();
     match got {
         Ok(len) => {
-            ptr::call2(com::method(dst, 6), dst, u64::from(len));
+            dst.set_current_length(len);
             hr::S_OK
         }
         Err(e) => e,

@@ -14,14 +14,18 @@
 
 use core::sync::atomic::{AtomicU64, Ordering};
 
+use guest_common::com::{
+    ID3D11Device, ID3D11Texture2D, IMFAttributes, IMFByteStream, IMFDXGIDeviceManager, IMFMediaBuffer, IMFMediaType,
+    IMFSample, IMFSourceReader, IMFSourceReaderCallback, IUnknown, SubresourceData, Texture2dDesc,
+};
 use guest_common::log::Once;
-use guest_common::ptr::{self, Arg64, GuestFn, GuestPtr, PTR_BYTES, addr_of, call1, call2, call3, call4};
+use guest_common::ptr::{self, GuestPtr, PTR_BYTES, addr_of};
 use guest_common::sync::LockedPtr;
 use guest_common::{field, locked_field};
 use mfcore::bridge::{self, op};
 use mfcore::ids::*;
 use mfcore::{Guid, hr};
-use nt_types::{NtStatus, Ptr, RawCall, Sysno, narrow};
+use nt_types::{NtStatus, Ptr, RawCall, Sysno};
 
 mod imports;
 use imports::{self as k, GuestMutex, GuestMutexGuard, HeapBlock};
@@ -39,6 +43,9 @@ extern "system" fn dll_main(_instance: nt_types::Ptr, reason: u32, _reserved: nt
 }
 
 guest_common::dll_entry!(dll_main);
+
+/// Where a function stores the interface `T` that it hands out.
+type Out<T> = GuestPtr<GuestPtr<T>>;
 
 static NOTED: Once = Once::new();
 
@@ -67,62 +74,14 @@ fn bridge_call(operation: u64, args: &[u64], reply: &mut [u64; bridge::REPLY_SLO
     if status == NtStatus::SUCCESS { Ok(result) } else { Err(status) }
 }
 
-// ------------------------------------------------------------ COM helpers
+// ------------------------------------------------------------ attributes and types
 
-fn method(o: u64, slot: u64) -> u64 {
-    ptr::read_ptr(ptr::read_ptr(o) + PTR_BYTES * slot)
-}
-
-/// A method called with a 64-bit value after `this` (`SetSampleTime`,
-/// `SetCurrentPosition`): one slot on x64, two on x86.
-fn call_64(f: u64, o: u64, v: u64) -> u32 {
-    GuestFn::<extern "system" fn(Ptr, Arg64) -> u32>::new(f).call((narrow(o), Arg64(v)))
-}
-
-fn add_ref(o: u64) {
-    if o != 0 {
-        call1(method(o, 1), o);
-    }
-}
-
-fn release(o: u64) {
-    if o != 0 {
-        call1(method(o, 2), o);
-    }
-}
-
-/// `IMFAttributes::GetGUID`.
-fn get_guid(o: u64, key: &Guid) -> Option<Guid> {
-    let (mut k_, mut v) = (*key, [0u8; 16]);
-    (call3(method(o, 10), o, addr_of(&mut k_), addr_of(&mut v)) as u32 == hr::S_OK).then_some(v)
-}
-
-/// `IMFAttributes::GetUINT32`.
-fn get_u32(o: u64, key: &Guid) -> Option<u32> {
-    let (mut k_, mut v) = (*key, 0u32);
-    (call3(method(o, 7), o, addr_of(&mut k_), addr_of(&mut v)) as u32 == hr::S_OK).then_some(v)
-}
-
-/// `IMFAttributes::GetUnknown(key, IID_IUnknown)`: a referenced pointer.
-fn get_unknown(o: u64, key: &Guid) -> u64 {
-    let (mut k_, mut iid, mut v) = (*key, IID_IUNKNOWN, 0u64);
-    if call4(method(o, 17), o, addr_of(&mut k_), addr_of(&mut iid), addr_of(&mut v)) as u32 == hr::S_OK { v } else { 0 }
-}
-
-fn set_guid(o: u64, key: &Guid, v: &Guid) {
-    let (mut k_, mut v) = (*key, *v);
-    call3(method(o, 24), o, addr_of(&mut k_), addr_of(&mut v));
-}
-
-fn set_u32(o: u64, key: &Guid, v: u32) {
-    let mut k_ = *key;
-    call3(method(o, 21), o, addr_of(&mut k_), u64::from(v));
-}
-
-fn set_u64(o: u64, key: &Guid, v: u64) {
-    let mut k_ = *key;
-    type SetUint64 = extern "system" fn(Ptr, Ptr, Arg64) -> u32;
-    GuestFn::<SetUint64>::new(method(o, 22)).call((narrow(o), narrow(addr_of(&mut k_)), Arg64(v)));
+/// The object under `key`, with a reference; NULL when there is none. It is
+/// asked for its `IUnknown`, which is then taken to be its `T`.
+fn get_unknown<T>(attributes: GuestPtr<IMFAttributes>, key: &Guid) -> GuestPtr<T> {
+    let (mut key, mut iid, mut v) = (*key, IID_IUNKNOWN, GuestPtr::<IUnknown>::null());
+    let r = attributes.get_unknown(GuestPtr::of(&mut key), GuestPtr::of(&mut iid), GuestPtr::of(&mut v));
+    if r == hr::S_OK { v.cast() } else { GuestPtr::null() }
 }
 
 fn pair(hi: u32, lo: u32) -> u64 {
@@ -176,8 +135,8 @@ pub struct StreamState {
     pub format: u32,
     pub ended: u32,
     pub _pad: u32,
-    /// The current media type (ours, referenced), 0 before one is set.
-    pub current: u64,
+    /// The current media type (ours, referenced), NULL before one is set.
+    pub current: GuestPtr<IMFMediaType>,
     /// The last sample's time, for ANY_STREAM.
     pub last: i64,
 }
@@ -201,14 +160,17 @@ pub struct Reader {
     pub vtbl: u64,
     pub refs: u32,
     pub count: u32,
-    pub byte_stream: u64,
+    pub byte_stream: GuestPtr<IMFByteStream>,
     pub session: u64,
     pub duration: u64,
-    /// IMFSourceReaderCallback, 0 for a synchronous reader.
-    pub callback: u64,
-    /// The ID3D11Device of MF_SOURCE_READER_D3D_MANAGER (referenced): video
-    /// samples are then textures on it (D1006); 0 for system memory.
-    pub device: u64,
+    /// NULL for a synchronous reader.
+    pub callback: GuestPtr<IMFSourceReaderCallback>,
+    /// The device of MF_SOURCE_READER_D3D_MANAGER (referenced): video samples
+    /// are then textures on it (D1006); NULL for system memory.
+    pub device: GuestPtr<ID3D11Device>,
+    /// Keeps the block's size, from when each pointer took 8 bytes.
+    #[cfg(target_arch = "x86")]
+    pub _pad: [u32; 2],
     /// The asynchronous worker's wake event.
     pub wake: u64,
     pub streams: [Stream; MAX_STREAMS],
@@ -273,10 +235,10 @@ fn drive(
             chunk_len = len;
         }
         let Some(c) = chunk.as_ref() else { return Err(NtStatus::NO_MEMORY) };
-        let bs = field!(this, Reader.byte_stream).read();
+        let stream = field!(this, Reader.byte_stream).read();
         let mut got = 0u32;
-        let ok = call_64(method(bs, 7), bs, offset) == hr::S_OK
-            && call4(method(bs, 9), bs, c.addr(), len, addr_of(&mut got)) as u32 == hr::S_OK;
+        let ok = stream.set_current_position(offset) == hr::S_OK
+            && stream.read_bytes(GuestPtr::new(c.addr()), len as u32, GuestPtr::of(&mut got)) == hr::S_OK;
         let got = if ok { u64::from(got) } else { 0 };
         r = bridge_call(op::FEED, &[session, c.addr(), got, read.0, read.1], reply)?;
     }
@@ -287,17 +249,16 @@ fn drive(
 /// IMFAttributes *pAttributes, IMFSourceReader **ppSourceReader)`.
 #[unsafe(no_mangle)]
 pub extern "system" fn MFCreateSourceReaderFromByteStream(
-    stream: nt_types::Ptr,
-    attributes: nt_types::Ptr,
-    out: GuestPtr<Ptr>,
+    stream: GuestPtr<IMFByteStream>,
+    attributes: GuestPtr<IMFAttributes>,
+    out: GuestPtr<GuestPtr<IMFSourceReader>>,
 ) -> u32 {
-    let (stream, attributes) = (nt_types::wide(stream), nt_types::wide(attributes));
-    if stream == 0 || out.is_null() {
+    if stream.is_null() || out.is_null() {
         return hr::E_POINTER;
     }
-    out.write(0);
+    out.write(GuestPtr::null());
     let mut len = 0u64;
-    if call2(method(stream, 4), stream, addr_of(&mut len)) as u32 != hr::S_OK {
+    if stream.get_length(GuestPtr::of(&mut len)) != hr::S_OK {
         once(1, &[b"mfreadwrite: the byte stream has no length; MF_E_UNSUPPORTED_BYTESTREAM_TYPE (D1005)"]);
         return hr::MF_E_UNSUPPORTED_BYTESTREAM_TYPE;
     }
@@ -318,7 +279,7 @@ pub extern "system" fn MFCreateSourceReaderFromByteStream(
     field!(this, Reader.refs).write(1);
     field!(this, Reader.session).write(session);
     field!(this, Reader.byte_stream).write(stream);
-    add_ref(stream);
+    stream.add_ref();
     field!(this, Reader.state).init();
     let probed = drive(this, op::PROBE, &[session], (0, 0), &mut reply);
     if probed != Ok(bridge::DONE) {
@@ -358,10 +319,10 @@ pub extern "system" fn MFCreateSourceReaderFromByteStream(
         let state = field!(this, Reader.state).lock();
         locked_field!(state_at(&state, i), StreamState.selected).write(u32::from(first));
     }
-    if attributes != 0 {
-        let cb = get_unknown(attributes, &MF_SOURCE_READER_ASYNC_CALLBACK);
-        if cb != 0 {
-            field!(this, Reader.callback).write(cb);
+    if !attributes.is_null() {
+        let callback = get_unknown(attributes, &MF_SOURCE_READER_ASYNC_CALLBACK);
+        if !callback.is_null() {
+            field!(this, Reader.callback).write(callback);
             let ev = k::CreateEventW(0, 0, 0, 0);
             field!(this, Reader.wake).write(ev);
             reader_add_ref(this);
@@ -370,31 +331,35 @@ pub extern "system" fn MFCreateSourceReaderFromByteStream(
                 k::CloseHandle(t);
             }
         }
-        let d3d = get_unknown(attributes, &MF_SOURCE_READER_D3D_MANAGER);
-        if d3d != 0 {
-            let device = manager_device(d3d);
-            if device == 0 {
+        let manager = get_unknown(attributes, &MF_SOURCE_READER_D3D_MANAGER);
+        if !manager.is_null() {
+            let device = manager_device(manager);
+            if device.is_null() {
                 once(4, &[b"mfreadwrite: MF_SOURCE_READER_D3D_MANAGER has no device; samples stay in system memory (D1006)"]);
             }
             field!(this, Reader.device).write(device);
-            release(d3d);
+            manager.release();
         }
     }
-    out.write(this.arg());
+    out.write(this.cast());
     hr::S_OK
 }
 
-extern "system" fn query_interface(this: GuestPtr<Reader>, iid: GuestPtr<Guid>, out: GuestPtr<Ptr>) -> u32 {
+extern "system" fn query_interface(
+    this: GuestPtr<Reader>,
+    iid: GuestPtr<Guid>,
+    out: GuestPtr<GuestPtr<IUnknown>>,
+) -> u32 {
     if out.is_null() {
         return hr::E_POINTER;
     }
     let want = iid.read();
     if want == IID_IUNKNOWN || want == IID_IMFSOURCEREADER {
         reader_add_ref(this);
-        out.write(this.arg());
+        out.write(this.cast());
         hr::S_OK
     } else {
-        out.write(0);
+        out.write(GuestPtr::null());
         hr::E_NOINTERFACE
     }
 }
@@ -414,12 +379,12 @@ extern "system" fn reader_release(this: GuestPtr<Reader>) -> u32 {
         let _ = bridge_call(op::CLOSE, &[field!(this, Reader.session).read()], &mut reply);
         let state = field!(this, Reader.state).lock();
         for i in 0..MAX_STREAMS {
-            release(locked_field!(state_at(&state, i), StreamState.current).read());
+            locked_field!(state_at(&state, i), StreamState.current).read().release();
         }
         drop(state);
-        release(field!(this, Reader.byte_stream).read());
-        release(field!(this, Reader.callback).read());
-        release(field!(this, Reader.device).read());
+        field!(this, Reader.byte_stream).read().release();
+        field!(this, Reader.callback).read().release();
+        field!(this, Reader.device).read().release();
         let ev = field!(this, Reader.wake).read();
         if ev != 0 {
             k::CloseHandle(ev);
@@ -480,55 +445,56 @@ fn codec_subtype(codec: u64) -> Guid {
 }
 
 /// A new media type for stream `s`: native (compressed) when `format` is 0,
-/// else the uncompressed output `format`.
-fn media_type(s: &Stream, format: u64) -> u64 {
-    let mut t = 0u64;
-    if k::MFCreateMediaType(addr_of(&mut t)) != hr::S_OK {
-        return 0;
+/// else the uncompressed output `format`; NULL without memory.
+fn media_type(s: &Stream, format: u64) -> GuestPtr<IMFMediaType> {
+    let mut t = GuestPtr::null();
+    if k::MFCreateMediaType(GuestPtr::of(&mut t)) != hr::S_OK {
+        return GuestPtr::null();
     }
+    let attributes = t.base();
     if s.kind as u64 == bridge::VIDEO {
-        set_guid(t, &MF_MT_MAJOR_TYPE, &MFMEDIATYPE_VIDEO);
-        set_u64(t, &MF_MT_FRAME_SIZE, pair(s.width, s.height));
+        attributes.put_guid(&MF_MT_MAJOR_TYPE, &MFMEDIATYPE_VIDEO);
+        attributes.put_uint64(&MF_MT_FRAME_SIZE, pair(s.width, s.height));
         if s.rate_num != 0 {
-            set_u64(t, &MF_MT_FRAME_RATE, pair(s.rate_num, s.rate_den));
+            attributes.put_uint64(&MF_MT_FRAME_RATE, pair(s.rate_num, s.rate_den));
         }
-        set_u64(t, &MF_MT_PIXEL_ASPECT_RATIO, pair(1, 1));
-        set_u32(t, &MF_MT_INTERLACE_MODE, 2);
+        attributes.put_uint64(&MF_MT_PIXEL_ASPECT_RATIO, pair(1, 1));
+        attributes.put_uint32(&MF_MT_INTERLACE_MODE, 2);
         match video_subtype(format) {
             None => {
-                set_guid(t, &MF_MT_SUBTYPE, &codec_subtype(u64::from(s.codec)));
-                set_u32(t, &MF_MT_COMPRESSED, 1);
+                attributes.put_guid(&MF_MT_SUBTYPE, &codec_subtype(u64::from(s.codec)));
+                attributes.put_uint32(&MF_MT_COMPRESSED, 1);
                 if s.bit_rate != 0 {
-                    set_u32(t, &MF_MT_AVG_BITRATE, s.bit_rate as u32);
+                    attributes.put_uint32(&MF_MT_AVG_BITRATE, s.bit_rate as u32);
                 }
             }
             Some((sub, stride)) => {
-                set_guid(t, &MF_MT_SUBTYPE, &sub);
-                set_u32(t, &MF_MT_DEFAULT_STRIDE, stride(s.width));
-                set_u32(t, &MF_MT_SAMPLE_SIZE, frame_size(format, s.width, s.height));
-                set_u32(t, &MF_MT_FIXED_SIZE_SAMPLES, 1);
-                set_u32(t, &MF_MT_ALL_SAMPLES_INDEPENDENT, 1);
+                attributes.put_guid(&MF_MT_SUBTYPE, &sub);
+                attributes.put_uint32(&MF_MT_DEFAULT_STRIDE, stride(s.width));
+                attributes.put_uint32(&MF_MT_SAMPLE_SIZE, frame_size(format, s.width, s.height));
+                attributes.put_uint32(&MF_MT_FIXED_SIZE_SAMPLES, 1);
+                attributes.put_uint32(&MF_MT_ALL_SAMPLES_INDEPENDENT, 1);
             }
         }
     } else {
-        set_guid(t, &MF_MT_MAJOR_TYPE, &MFMEDIATYPE_AUDIO);
-        set_u32(t, &MF_MT_AUDIO_NUM_CHANNELS, s.channels);
-        set_u32(t, &MF_MT_AUDIO_SAMPLES_PER_SECOND, s.sample_rate);
+        attributes.put_guid(&MF_MT_MAJOR_TYPE, &MFMEDIATYPE_AUDIO);
+        attributes.put_uint32(&MF_MT_AUDIO_NUM_CHANNELS, s.channels);
+        attributes.put_uint32(&MF_MT_AUDIO_SAMPLES_PER_SECOND, s.sample_rate);
         match format {
             bridge::PCM16 | bridge::FLOAT => {
                 let bits = if format == bridge::PCM16 { 16 } else { 32 };
                 let align = s.channels * bits / 8;
-                set_guid(t, &MF_MT_SUBTYPE, &subtype(if format == bridge::PCM16 { 1 } else { 3 }));
-                set_u32(t, &MF_MT_AUDIO_BITS_PER_SAMPLE, bits);
-                set_u32(t, &MF_MT_AUDIO_BLOCK_ALIGNMENT, align);
-                set_u32(t, &MF_MT_AUDIO_AVG_BYTES_PER_SECOND, align * s.sample_rate);
-                set_u32(t, &MF_MT_ALL_SAMPLES_INDEPENDENT, 1);
+                attributes.put_guid(&MF_MT_SUBTYPE, &subtype(if format == bridge::PCM16 { 1 } else { 3 }));
+                attributes.put_uint32(&MF_MT_AUDIO_BITS_PER_SAMPLE, bits);
+                attributes.put_uint32(&MF_MT_AUDIO_BLOCK_ALIGNMENT, align);
+                attributes.put_uint32(&MF_MT_AUDIO_AVG_BYTES_PER_SECOND, align * s.sample_rate);
+                attributes.put_uint32(&MF_MT_ALL_SAMPLES_INDEPENDENT, 1);
             }
             _ => {
-                set_guid(t, &MF_MT_SUBTYPE, &codec_subtype(u64::from(s.codec)));
-                set_u32(t, &MF_MT_COMPRESSED, 1);
+                attributes.put_guid(&MF_MT_SUBTYPE, &codec_subtype(u64::from(s.codec)));
+                attributes.put_uint32(&MF_MT_COMPRESSED, 1);
                 if s.bit_rate != 0 {
-                    set_u32(t, &MF_MT_AUDIO_AVG_BYTES_PER_SECOND, (s.bit_rate / 8) as u32);
+                    attributes.put_uint32(&MF_MT_AUDIO_AVG_BYTES_PER_SECOND, (s.bit_rate / 8) as u32);
                 }
             }
         }
@@ -586,7 +552,7 @@ extern "system" fn get_native_media_type(
     this: GuestPtr<Reader>,
     index: u32,
     type_index: u32,
-    out: GuestPtr<Ptr>,
+    out: GuestPtr<GuestPtr<IMFMediaType>>,
 ) -> u32 {
     if out.is_null() {
         return hr::E_POINTER;
@@ -596,11 +562,15 @@ extern "system" fn get_native_media_type(
         return hr::MF_E_NO_MORE_TYPES;
     }
     let t = media_type(&stream_at(this, i).read(), 0);
-    out.write(narrow(t));
-    if t == 0 { hr::E_OUTOFMEMORY } else { hr::S_OK }
+    out.write(t);
+    if t.is_null() { hr::E_OUTOFMEMORY } else { hr::S_OK }
 }
 
-extern "system" fn get_current_media_type(this: GuestPtr<Reader>, index: u32, out: GuestPtr<Ptr>) -> u32 {
+extern "system" fn get_current_media_type(
+    this: GuestPtr<Reader>,
+    index: u32,
+    out: GuestPtr<GuestPtr<IMFMediaType>>,
+) -> u32 {
     if out.is_null() {
         return hr::E_POINTER;
     }
@@ -610,23 +580,28 @@ extern "system" fn get_current_media_type(this: GuestPtr<Reader>, index: u32, ou
         // another thread releases the type it replaces.
         let state = field!(this, Reader.state).lock();
         let current = locked_field!(state_at(&state, i), StreamState.current).read();
-        add_ref(current);
+        current.add_ref();
         current
     };
-    let t = if current != 0 { current } else { media_type(&stream_at(this, i).read(), 0) };
-    out.write(narrow(t));
-    if t == 0 { hr::E_OUTOFMEMORY } else { hr::S_OK }
+    let t = if !current.is_null() { current } else { media_type(&stream_at(this, i).read(), 0) };
+    out.write(t);
+    if t.is_null() { hr::E_OUTOFMEMORY } else { hr::S_OK }
 }
 
-extern "system" fn set_current_media_type(this: GuestPtr<Reader>, index: u32, _reserved: GuestPtr<u32>, t: Ptr) -> u32 {
-    let t = nt_types::wide(t);
-    if t == 0 {
+extern "system" fn set_current_media_type(
+    this: GuestPtr<Reader>,
+    index: u32,
+    _reserved: GuestPtr<u32>,
+    media: GuestPtr<IMFMediaType>,
+) -> u32 {
+    if media.is_null() {
         return hr::E_POINTER;
     }
     let Some(i) = resolve(this, index) else { return hr::MF_E_INVALIDSTREAMNUMBER };
     let s = stream_at(this, i);
     let kind = field!(s, Stream.kind).read();
-    let Some(sub) = get_guid(t, &MF_MT_SUBTYPE) else { return hr::MF_E_INVALIDMEDIATYPE };
+    let attributes = media.base();
+    let Some(sub) = attributes.guid(&MF_MT_SUBTYPE) else { return hr::MF_E_INVALIDMEDIATYPE };
     let format = match format_of(kind, &sub) {
         Some(f) => f,
         None => {
@@ -634,16 +609,16 @@ extern "system" fn set_current_media_type(this: GuestPtr<Reader>, index: u32, _r
             return hr::MF_E_INVALIDMEDIATYPE;
         }
     };
-    if format == bridge::PCM16 && get_u32(t, &MF_MT_AUDIO_BITS_PER_SAMPLE).is_some_and(|b| b != 16) {
+    if format == bridge::PCM16 && attributes.uint32(&MF_MT_AUDIO_BITS_PER_SAMPLE).is_some_and(|b| b != 16) {
         return hr::MF_E_INVALIDMEDIATYPE;
     }
     let new = media_type(&s.read(), format);
-    if new == 0 {
+    if new.is_null() {
         return hr::E_OUTOFMEMORY;
     }
     let state = field!(this, Reader.state).lock();
     let s = state_at(&state, i);
-    release(locked_field!(s, StreamState.current).read());
+    locked_field!(s, StreamState.current).read().release();
     locked_field!(s, StreamState.current).write(new);
     locked_field!(s, StreamState.format).write(format as u32);
     hr::S_OK
@@ -681,18 +656,17 @@ const IID_ID3D11DEVICE: Guid = mfcore::ids::IID_ID3D11DEVICE;
 const IID_ID3D11TEXTURE2D: Guid =
     mfcore::guid(0x6f15aaf2, 0xd208, 0x4e89, [0x9a, 0xb4, 0x48, 0x95, 0x35, 0xd3, 0x4f, 0x9c]);
 
-/// The manager's ID3D11Device (referenced), through a device handle held
-/// for the call only; 0 when it has none.
-fn manager_device(m: u64) -> u64 {
-    let mut h = 0u64;
-    // IMFDXGIDeviceManager::OpenDeviceHandle, GetVideoService, CloseDeviceHandle.
-    if call2(method(m, 6), m, addr_of(&mut h)) as u32 != hr::S_OK {
-        return 0;
+/// The manager's device (referenced), through a device handle held for the
+/// call only; NULL when it has none.
+fn manager_device(manager: GuestPtr<IMFDXGIDeviceManager>) -> GuestPtr<ID3D11Device> {
+    let mut handle: Ptr = 0;
+    if manager.open_device_handle(GuestPtr::of(&mut handle)) != hr::S_OK {
+        return GuestPtr::null();
     }
-    let (mut iid, mut d) = (IID_ID3D11DEVICE, 0u64);
-    let r = call4(method(m, 4), m, h, addr_of(&mut iid), addr_of(&mut d)) as u32;
-    call2(method(m, 3), m, h);
-    if r == hr::S_OK { d } else { 0 }
+    let (mut iid, mut device) = (IID_ID3D11DEVICE, GuestPtr::null());
+    let r = manager.get_video_service(handle, GuestPtr::of(&mut iid), GuestPtr::of(&mut device));
+    manager.close_device_handle(handle);
+    if r == hr::S_OK { device } else { GuestPtr::null() }
 }
 
 /// The DXGI format of a video output format; 0 for one with no texture.
@@ -715,55 +689,68 @@ fn pitch(format: u64, w: u32) -> u32 {
     }
 }
 
-/// `D3D11_SUBRESOURCE_DATA`.
-#[repr(C)]
-struct SubresourceData {
-    sys_mem: Ptr,
-    pitch: u32,
-    slice_pitch: u32,
-}
-
 /// A sample whose one buffer is a new shader-readable texture on `device`
-/// holding the frame at `data`; 0 on failure.
-fn texture_sample(device: u64, format: u64, w: u32, h: u32, data: u64, len: u32) -> u64 {
+/// holding the frame at `data`; NULL on failure.
+fn texture_sample(
+    device: GuestPtr<ID3D11Device>,
+    format: u64,
+    w: u32,
+    h: u32,
+    data: GuestPtr<u8>,
+    len: u32,
+) -> GuestPtr<IMFSample> {
     let fmt = dxgi_format(format);
     if fmt == 0 {
         once(
             7,
             &[b"mfreadwrite: a D3D reader's output format has no texture format; I420 frames stay in memory (D1006)"],
         );
-        return 0;
+        return GuestPtr::null();
     }
-    // D3D11_TEXTURE2D_DESC: Width, Height, MipLevels, ArraySize, Format,
-    // SampleDesc {1, 0}, Usage DEFAULT, BindFlags SHADER_RESOURCE, 0, 0.
-    let mut desc: [u32; 11] = [w, h, 1, 1, fmt, 1, 0, 0, 8, 0, 0];
-    let mut init = SubresourceData { sys_mem: narrow(data), pitch: pitch(format, w), slice_pitch: len };
-    let mut tex = 0u64;
-    let r = call4(method(device, 5), device, addr_of(&mut desc), addr_of(&mut init), addr_of(&mut tex)) as u32;
-    if r != hr::S_OK || tex == 0 {
+    let mut desc = Texture2dDesc {
+        width: w,
+        height: h,
+        mip_levels: 1,
+        array_size: 1,
+        format: fmt,
+        sample_count: 1,
+        sample_quality: 0,
+        usage: 0,      // D3D11_USAGE_DEFAULT
+        bind_flags: 8, // D3D11_BIND_SHADER_RESOURCE
+        cpu_access_flags: 0,
+        misc_flags: 0,
+    };
+    let mut init = SubresourceData { sys_mem: data, pitch: pitch(format, w), slice_pitch: len };
+    let mut texture = GuestPtr::<ID3D11Texture2D>::null();
+    let r = device.create_texture_2d(GuestPtr::of(&mut desc), GuestPtr::of(&mut init), GuestPtr::of(&mut texture));
+    if r != hr::S_OK || texture.is_null() {
         once(8, &[b"mfreadwrite: CreateTexture2D for a video frame failed (D1006)"]);
-        return 0;
+        return GuestPtr::null();
     }
-    let (mut iid, mut buffer) = (IID_ID3D11TEXTURE2D, 0u64);
-    let r = k::MFCreateDXGISurfaceBuffer(addr_of(&mut iid), tex, 0, 0, addr_of(&mut buffer));
-    release(tex);
+    let (mut iid, mut buffer) = (IID_ID3D11TEXTURE2D, GuestPtr::<IMFMediaBuffer>::null());
+    let r = k::MFCreateDXGISurfaceBuffer(GuestPtr::of(&mut iid), texture.cast(), 0, 0, GuestPtr::of(&mut buffer));
+    texture.release();
     if r != hr::S_OK {
-        return 0;
+        return GuestPtr::null();
     }
-    call2(method(buffer, 6), buffer, u64::from(len));
-    let mut sample = 0u64;
-    if k::MFCreateSample(addr_of(&mut sample)) != hr::S_OK {
-        release(buffer);
-        return 0;
+    buffer.set_current_length(len);
+    let mut sample = GuestPtr::<IMFSample>::null();
+    if k::MFCreateSample(GuestPtr::of(&mut sample)) != hr::S_OK {
+        buffer.release();
+        return GuestPtr::null();
     }
-    call2(method(sample, 42), sample, buffer);
-    release(buffer);
+    sample.add_buffer(buffer);
+    buffer.release();
     sample
 }
 
-/// One sample of `index`: (the stream read, its flags, its time, the sample).
+/// What [`read_one`] read: the stream, its flags, the sample's time and the
+/// sample, NULL at the stream's end or on an error.
+type Read = (u32, u32, i64, GuestPtr<IMFSample>);
+
+/// One sample of `index`.
 /// The caller keeps `this` locked, as `state`, so one sample is read at a time.
-fn read_one(this: GuestPtr<Reader>, state: &GuestMutexGuard<State>, index: u32) -> Result<(u32, u32, i64, u64), u32> {
+fn read_one(this: GuestPtr<Reader>, state: &GuestMutexGuard<State>, index: u32) -> Result<Read, u32> {
     let count = field!(this, Reader.count).read() as usize;
     let i = if index == ANY_STREAM {
         // The selected stream that is furthest behind.
@@ -783,7 +770,7 @@ fn read_one(this: GuestPtr<Reader>, state: &GuestMutexGuard<State>, index: u32) 
         return Err(hr::MF_E_INVALIDREQUEST);
     }
     if locked_field!(s, StreamState.ended).read() != 0 {
-        return Ok((i as u32, READERF_ENDOFSTREAM, locked_field!(s, StreamState.last).read(), 0));
+        return Ok((i as u32, READERF_ENDOFSTREAM, locked_field!(s, StreamState.last).read(), GuestPtr::null()));
     }
     let format = u64::from(locked_field!(s, StreamState.format).read());
     if format == 0 {
@@ -791,61 +778,66 @@ fn read_one(this: GuestPtr<Reader>, state: &GuestMutexGuard<State>, index: u32) 
             6,
             &[b"mfreadwrite: ReadSample on a stream whose output is still compressed; no compressed samples (D1005)"],
         );
-        return Ok((i as u32, READERF_ERROR, 0, 0));
+        return Ok((i as u32, READERF_ERROR, 0, GuestPtr::null()));
     }
     let st = stream_at(this, i).read();
     let mut cap = if st.kind as u64 == bridge::VIDEO { frame_size(format, st.width, st.height) } else { 1 << 16 };
     let session = field!(this, Reader.session).read();
     let mut reply = [0u64; bridge::REPLY_SLOTS];
     loop {
-        let mut buffer = 0u64;
-        if k::MFCreateMemoryBuffer(cap, addr_of(&mut buffer)) != hr::S_OK {
+        let mut buffer = GuestPtr::<IMFMediaBuffer>::null();
+        if k::MFCreateMemoryBuffer(cap, GuestPtr::of(&mut buffer)) != hr::S_OK {
             return Err(hr::E_OUTOFMEMORY);
         }
-        let mut data = 0u64;
-        call4(method(buffer, 3), buffer, addr_of(&mut data), 0, 0);
-        call1(method(buffer, 4), buffer);
+        let mut data = GuestPtr::null();
+        buffer.lock(GuestPtr::of(&mut data), GuestPtr::null(), GuestPtr::null());
+        buffer.unlock();
         let r = drive(
             this,
             op::READ,
-            &[session, i as u64, format, data, u64::from(cap)],
-            (data, u64::from(cap)),
+            &[session, i as u64, format, data.addr(), u64::from(cap)],
+            (data.addr(), u64::from(cap)),
             &mut reply,
         );
         match r {
             Ok(bridge::SMALL) => {
-                release(buffer);
+                buffer.release();
                 cap = reply[0] as u32;
             }
             Ok(bridge::DONE) if reply[3] & bridge::END_OF_STREAM != 0 => {
-                release(buffer);
+                buffer.release();
                 locked_field!(s, StreamState.ended).write(1);
-                return Ok((i as u32, READERF_ENDOFSTREAM, locked_field!(s, StreamState.last).read(), 0));
+                return Ok((
+                    i as u32,
+                    READERF_ENDOFSTREAM,
+                    locked_field!(s, StreamState.last).read(),
+                    GuestPtr::null(),
+                ));
             }
             Ok(bridge::DONE) => {
-                call2(method(buffer, 6), buffer, reply[0]);
+                buffer.set_current_length(reply[0] as u32);
                 let device = field!(this, Reader.device).read();
-                let mut sample = 0u64;
-                if device != 0 && st.kind as u64 == bridge::VIDEO {
+                let mut sample = GuestPtr::null();
+                if !device.is_null() && st.kind as u64 == bridge::VIDEO {
                     sample = texture_sample(device, format, st.width, st.height, data, reply[0] as u32);
                 }
-                if sample == 0 {
-                    if k::MFCreateSample(addr_of(&mut sample)) != hr::S_OK {
-                        release(buffer);
+                if sample.is_null() {
+                    if k::MFCreateSample(GuestPtr::of(&mut sample)) != hr::S_OK {
+                        buffer.release();
                         return Err(hr::E_OUTOFMEMORY);
                     }
-                    call2(method(sample, 42), sample, buffer);
+                    sample.add_buffer(buffer);
                 }
-                release(buffer);
+                buffer.release();
                 let (time, duration) = (reply[1] as i64, reply[2] as i64);
-                call_64(method(sample, 36), sample, time as u64);
-                call_64(method(sample, 38), sample, duration as u64);
+                sample.set_sample_time(time);
+                sample.set_sample_duration(duration);
                 locked_field!(s, StreamState.last).write(time);
                 return Ok((i as u32, 0, time, sample));
             }
             _ => {
-                release(buffer);
-                return Ok((i as u32, READERF_ERROR, 0, 0));
+                buffer.release();
+                return Ok((i as u32, READERF_ERROR, 0, GuestPtr::null()));
             }
         }
     }
@@ -858,10 +850,9 @@ extern "system" fn read_sample(
     actual: GuestPtr<u32>,
     stream_flags: GuestPtr<u32>,
     timestamp: GuestPtr<i64>,
-    sample: GuestPtr<Ptr>,
+    sample: GuestPtr<GuestPtr<IMFSample>>,
 ) -> u32 {
-    let cb = field!(this, Reader.callback).read();
-    if cb != 0 {
+    if !field!(this, Reader.callback).read().is_null() {
         if !actual.is_null() || !stream_flags.is_null() || !timestamp.is_null() || !sample.is_null() {
             return hr::E_INVALIDARG;
         }
@@ -894,11 +885,11 @@ extern "system" fn read_sample(
             if !stream_flags.is_null() {
                 stream_flags.write(f);
             }
-            sample.write(narrow(s));
+            sample.write(s);
             hr::S_OK
         }
         Err(e) => {
-            sample.write(0);
+            sample.write(GuestPtr::null());
             e
         }
     }
@@ -926,25 +917,23 @@ extern "system" fn worker(this: GuestPtr<Reader>) -> u32 {
             let r = read_one(this, &state, index);
             // The program's callback runs without the lock.
             drop(state);
-            let cb = field!(this, Reader.callback).read();
-            let (status, i, f, t, s) = match r {
-                Ok((i, f, t, s)) => (hr::S_OK, i, f, t, s),
-                Err(e) => (e, index, READERF_ERROR, 0, 0),
+            let (status, (stream, flags, time, sample)) = match r {
+                Ok(read) => (hr::S_OK, read),
+                Err(e) => (e, (index, READERF_ERROR, 0, GuestPtr::null())),
             };
-            type OnReadSample = extern "system" fn(Ptr, u32, u32, u32, Arg64, Ptr) -> u32;
-            GuestFn::<OnReadSample>::new(method(cb, 3)).call((narrow(cb), status, i, f, Arg64(t as u64), narrow(s)));
-            release(s);
+            field!(this, Reader.callback).read().on_read_sample(status, stream, flags, time, sample);
+            sample.release();
         }
     }
 }
 
 extern "system" fn flush(this: GuestPtr<Reader>, index: u32) -> u32 {
-    let cb = field!(this, Reader.callback).read();
+    let callback = field!(this, Reader.callback).read();
     let state = field!(this, Reader.state).lock();
     locked_field!(state, State.len).write(0);
     drop(state);
-    if cb != 0 {
-        call2(method(cb, 4), cb, u64::from(index));
+    if !callback.is_null() {
+        callback.on_flush(index);
     }
     hr::S_OK
 }
@@ -954,10 +943,10 @@ extern "system" fn get_service_for_stream(
     _index: u32,
     _service: GuestPtr<Guid>,
     _iid: GuestPtr<Guid>,
-    out: GuestPtr<Ptr>,
+    out: GuestPtr<GuestPtr<IUnknown>>,
 ) -> u32 {
     if !out.is_null() {
-        out.write(0);
+        out.write(GuestPtr::null());
     }
     hr::MF_E_UNSUPPORTED_SERVICE
 }

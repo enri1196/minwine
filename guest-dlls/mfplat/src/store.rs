@@ -3,9 +3,11 @@
 
 use alloc::vec::Vec;
 
+use guest_common::com::IUnknown;
 use mfcore::{Guid, Value};
 
 use crate::imports::ProcessHeap;
+use crate::ptr::GuestPtr;
 
 /// A value the store owns.
 pub enum Owned {
@@ -16,7 +18,7 @@ pub enum Owned {
     Str(Vec<u16, ProcessHeap>),
     Blob(Vec<u8, ProcessHeap>),
     /// An interface the store holds a reference on (or NULL).
-    Unknown(u64),
+    Unknown(GuestPtr<IUnknown>),
 }
 
 impl Owned {
@@ -28,7 +30,7 @@ impl Owned {
             Owned::Guid(v) => Value::Guid(*v),
             Owned::Str(v) => Value::Str(v),
             Owned::Blob(v) => Value::Blob(v),
-            Owned::Unknown(v) => Value::Unknown(*v),
+            Owned::Unknown(v) => Value::Unknown(v.addr()),
         }
     }
 
@@ -41,7 +43,7 @@ impl Owned {
             Value::Guid(x) => Owned::Guid(x),
             Value::Str(s) => Owned::Str(copy(s)?),
             Value::Blob(b) => Owned::Blob(copy(b)?),
-            Value::Unknown(p) => Owned::Unknown(p),
+            Value::Unknown(p) => Owned::Unknown(GuestPtr::new(p)),
         })
     }
 }
@@ -64,29 +66,29 @@ impl Store {
 
     /// Set `key` to `v`: the interface the old value held (to release
     /// once the lock is dropped), or `None` without memory.
-    pub fn set(&mut self, key: Guid, v: Owned) -> Option<u64> {
+    pub fn set(&mut self, key: Guid, v: Owned) -> Option<GuestPtr<IUnknown>> {
         if let Some(slot) = self.items.iter_mut().find(|(k, _)| *k == key) {
             let old = core::mem::replace(&mut slot.1, v);
             return Some(held(&old));
         }
         self.items.try_reserve(1).ok()?;
         self.items.push((key, v));
-        Some(0)
+        Some(GuestPtr::null())
     }
 
-    /// Delete `key`: the interface it held, 0 for none.
-    pub fn delete(&mut self, key: &Guid) -> u64 {
+    /// Delete `key`: the interface it held, NULL for none.
+    pub fn delete(&mut self, key: &Guid) -> GuestPtr<IUnknown> {
         match self.items.iter().position(|(k, _)| k == key) {
             Some(i) => held(&self.items.remove(i).1),
-            None => 0,
+            None => GuestPtr::null(),
         }
     }
 
     /// Delete everything; `release` gets each interface held.
-    pub fn clear(&mut self, mut release: impl FnMut(u64)) {
+    pub fn clear(&mut self, mut release: impl FnMut(GuestPtr<IUnknown>)) {
         for (_, v) in self.items.iter() {
             let p = held(v);
-            if p != 0 {
+            if !p.is_null() {
                 release(p);
             }
         }
@@ -94,8 +96,8 @@ impl Store {
     }
 }
 
-fn held(v: &Owned) -> u64 {
-    if let Owned::Unknown(p) = v { *p } else { 0 }
+fn held(v: &Owned) -> GuestPtr<IUnknown> {
+    if let Owned::Unknown(p) = v { *p } else { GuestPtr::null() }
 }
 
 impl Default for Store {

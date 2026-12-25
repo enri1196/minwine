@@ -13,14 +13,15 @@ use crate::com;
 use crate::f;
 use crate::imports::{self as k, GuestMutex, GuestMutexGuard, HeapBlock};
 use crate::ptr::{self, GuestPtr};
+use guest_common::com::{ID3D11Device, IMFDXGIDeviceManager, IUnknown};
 use guest_common::{field, locked_field};
 use nt_types::{Ptr, narrow, wide};
 
 /// What of a device manager changes after the program has it.
 #[repr(C)]
 pub struct State {
-    /// The ID3D11Device, with our reference, 0 before ResetDevice.
-    pub device: u64,
+    /// The device, with our reference, NULL before ResetDevice.
+    pub device: GuestPtr<ID3D11Device>,
     pub generation: u32,
     pub _pad: u32,
     /// Open handles, one bit per slot.
@@ -66,12 +67,12 @@ pub fn init() -> bool {
 
 /// `HRESULT MFCreateDXGIDeviceManager(UINT *resetToken,
 /// IMFDXGIDeviceManager **ppDeviceManager)`.
-pub fn create(token_out: GuestPtr<u32>, out: GuestPtr<Ptr>) -> u32 {
+pub fn create(token_out: GuestPtr<u32>, out: GuestPtr<GuestPtr<IMFDXGIDeviceManager>>) -> u32 {
     if token_out.is_null() || out.is_null() {
         return hr::E_POINTER;
     }
     let Some(o) = HeapBlock::new_zeroed(size_of::<Mgr>() as u64) else {
-        out.write(0);
+        out.write(GuestPtr::null());
         return hr::E_OUTOFMEMORY;
     };
     let this = GuestPtr::<Mgr>::new(o.into_raw());
@@ -84,11 +85,11 @@ pub fn create(token_out: GuestPtr<u32>, out: GuestPtr<Ptr>) -> u32 {
     locked_field!(state, State.generation).write(1);
     drop(state);
     token_out.write(token);
-    out.write(this.arg());
+    out.write(this.cast());
     hr::S_OK
 }
 
-extern "system" fn query_interface(this: GuestPtr<Mgr>, iid: GuestPtr<Guid>, out: GuestPtr<Ptr>) -> u32 {
+extern "system" fn query_interface(this: GuestPtr<Mgr>, iid: GuestPtr<Guid>, out: GuestPtr<GuestPtr<IUnknown>>) -> u32 {
     com::qi(this, iid, out, &[IID_IUNKNOWN, IID_IMFDXGIDEVICEMANAGER], add_ref)
 }
 
@@ -102,7 +103,7 @@ extern "system" fn release(this: GuestPtr<Mgr>) -> u32 {
         let state = field!(this, Mgr.state).lock();
         let device = locked_field!(state, State.device).read();
         drop(state);
-        com::release(device);
+        device.release();
         field!(this, Mgr.state).delete();
         drop(HeapBlock::from_raw(this.addr()));
     }
@@ -126,7 +127,7 @@ extern "system" fn open_device_handle(this: GuestPtr<Mgr>, out: GuestPtr<Ptr>) -
         return hr::E_POINTER;
     }
     let state = field!(this, Mgr.state).lock();
-    if locked_field!(state, State.device).read() == 0 {
+    if locked_field!(state, State.device).read().is_null() {
         return hr::MF_E_DXGI_DEVICE_NOT_INITIALIZED;
     }
     let open = locked_field!(state, State.open).read();
@@ -164,29 +165,34 @@ extern "system" fn test_device(this: GuestPtr<Mgr>, h: Ptr) -> u32 {
 }
 
 /// The device, with a reference, if `h` is good.
-fn device_for(this: GuestPtr<Mgr>, h: Ptr) -> Result<u64, u32> {
+fn device_for(this: GuestPtr<Mgr>, h: Ptr) -> Result<GuestPtr<ID3D11Device>, u32> {
     let state = field!(this, Mgr.state).lock();
     let r = check(&state, wide(h));
     if r != hr::S_OK {
         return Err(r);
     }
-    let d = locked_field!(state, State.device).read();
-    com::add_ref(d);
-    Ok(d)
+    let device = locked_field!(state, State.device).read();
+    device.add_ref();
+    Ok(device)
 }
 
-extern "system" fn get_video_service(this: GuestPtr<Mgr>, h: Ptr, iid: GuestPtr<Guid>, out: GuestPtr<Ptr>) -> u32 {
+extern "system" fn get_video_service(
+    this: GuestPtr<Mgr>,
+    h: Ptr,
+    iid: GuestPtr<Guid>,
+    out: GuestPtr<GuestPtr<IUnknown>>,
+) -> u32 {
     if out.is_null() {
         return hr::E_POINTER;
     }
     match device_for(this, h) {
-        Ok(d) => {
-            let r = com::query_interface(d, iid.addr(), out.addr());
-            com::release(d);
+        Ok(device) => {
+            let r = device.query_interface(iid, out);
+            device.release();
             r
         }
         Err(e) => {
-            out.write(0);
+            out.write(GuestPtr::null());
             e
         }
     }
@@ -214,7 +220,7 @@ extern "system" fn lock_device(
     this: GuestPtr<Mgr>,
     h: Ptr,
     iid: GuestPtr<Guid>,
-    out: GuestPtr<Ptr>,
+    out: GuestPtr<GuestPtr<IUnknown>>,
     block: u32,
 ) -> u32 {
     if out.is_null() {
@@ -230,7 +236,7 @@ extern "system" fn lock_device(
             Ok(false) => hr::MF_E_DXGI_VIDEO_DEVICE_LOCKED,
             Err(e) => e,
         };
-        out.write(0);
+        out.write(GuestPtr::null());
         return r;
     }
     let r = get_video_service(this, h, iid, out);
@@ -257,14 +263,13 @@ extern "system" fn unlock_device(this: GuestPtr<Mgr>, h: Ptr, _save_state: u32) 
 
 /// ResetDevice: `device` must be a Direct3D 11 device and `token` this
 /// manager's. The old handles go stale.
-extern "system" fn reset_device(this: GuestPtr<Mgr>, device: Ptr, token: u32) -> u32 {
-    let device = wide(device);
-    if device == 0 || token != field!(this, Mgr.token).read() {
+extern "system" fn reset_device(this: GuestPtr<Mgr>, device: GuestPtr<IUnknown>, token: u32) -> u32 {
+    if device.is_null() || token != field!(this, Mgr.token).read() {
         return hr::E_INVALIDARG;
     }
     let mut iid = IID_ID3D11DEVICE;
-    let mut d3d = 0u64;
-    if com::query_interface(device, ptr::addr_of(&mut iid), ptr::addr_of(&mut d3d)) != hr::S_OK || d3d == 0 {
+    let mut d3d = GuestPtr::<ID3D11Device>::null();
+    if device.query_interface(GuestPtr::of(&mut iid), GuestPtr::of(&mut d3d)) != hr::S_OK || d3d.is_null() {
         return hr::E_INVALIDARG;
     }
     let state = field!(this, Mgr.state).lock();
@@ -275,6 +280,6 @@ extern "system" fn reset_device(this: GuestPtr<Mgr>, device: Ptr, token: u32) ->
     locked_field!(state, State.holder).write(0);
     locked_field!(state, State.depth).write(0);
     drop(state);
-    com::release(old);
+    old.release();
     hr::S_OK
 }

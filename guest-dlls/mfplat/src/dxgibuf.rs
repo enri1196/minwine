@@ -17,8 +17,8 @@ use crate::f;
 use crate::imports::HeapBlock;
 use crate::ptr::{self, GuestPtr};
 use crate::sample::IID_IMFMEDIABUFFER;
+use guest_common::com::{ID3D11Texture2D, IMFMediaBuffer, IUnknown};
 use guest_common::field;
-use nt_types::{Ptr, wide};
 
 pub const IID_IMFDXGIBUFFER: Guid =
     mfcore::guid(0xe7174cfa, 0x1c9e, 0x48b1, [0x88, 0x66, 0x62, 0x62, 0x26, 0xbf, 0xc2, 0x58]);
@@ -43,7 +43,8 @@ pub struct Dxgi {
     pub cur: u32,
     pub max: u32,
     pub sub: u32,
-    pub texture: u64,
+    /// The texture, with our reference.
+    pub texture: GuestPtr<ID3D11Texture2D>,
 }
 
 /// The buffer whose IMFDXGIBuffer interface is at `face`.
@@ -83,13 +84,18 @@ pub fn init() -> bool {
 /// UINT uSubresourceIndex, BOOL fBottomUpWhenLinear, IMFMediaBuffer
 /// **ppBuffer)`: `riid` must be ID3D11Texture2D (the texture is queried
 /// for it); the length is 0 until set.
-pub fn create(riid: GuestPtr<Guid>, surface: Ptr, sub: u32, _bottom_up: u32, out: GuestPtr<Ptr>) -> u32 {
+pub fn create(
+    riid: GuestPtr<Guid>,
+    surface: GuestPtr<IUnknown>,
+    sub: u32,
+    _bottom_up: u32,
+    out: GuestPtr<GuestPtr<IMFMediaBuffer>>,
+) -> u32 {
     if out.is_null() {
         return hr::E_POINTER;
     }
-    out.write(0);
-    let surface = wide(surface);
-    if riid.is_null() || surface == 0 {
+    out.write(GuestPtr::null());
+    if riid.is_null() || surface.is_null() {
         return hr::E_INVALIDARG;
     }
     if riid.read() != IID_ID3D11TEXTURE2D {
@@ -97,12 +103,12 @@ pub fn create(riid: GuestPtr<Guid>, surface: Ptr, sub: u32, _bottom_up: u32, out
         return hr::E_INVALIDARG;
     }
     let mut iid = IID_ID3D11TEXTURE2D;
-    let mut tex = 0u64;
-    if com::query_interface(surface, ptr::addr_of(&mut iid), ptr::addr_of(&mut tex)) != hr::S_OK || tex == 0 {
+    let mut texture = GuestPtr::<ID3D11Texture2D>::null();
+    if surface.query_interface(GuestPtr::of(&mut iid), GuestPtr::of(&mut texture)) != hr::S_OK || texture.is_null() {
         return hr::E_INVALIDARG;
     }
     let Some(o) = HeapBlock::new_zeroed(size_of::<Dxgi>() as u64) else {
-        com::release(tex);
+        texture.release();
         return hr::E_OUTOFMEMORY;
     };
     let this = GuestPtr::<Dxgi>::new(o.into_raw());
@@ -110,18 +116,18 @@ pub fn create(riid: GuestPtr<Guid>, surface: Ptr, sub: u32, _bottom_up: u32, out
     ptr::write_ptr(field!(this, Dxgi.face).addr(), DXGI_VTBL.load(Ordering::Acquire));
     field!(this, Dxgi.refs).write(1);
     field!(this, Dxgi.sub).write(sub);
-    field!(this, Dxgi.texture).write(tex);
-    out.write(this.arg());
+    field!(this, Dxgi.texture).write(texture);
+    out.write(this.cast());
     hr::S_OK
 }
 
-extern "system" fn qi(this: GuestPtr<Dxgi>, iid: GuestPtr<Guid>, out: GuestPtr<Ptr>) -> u32 {
+extern "system" fn qi(this: GuestPtr<Dxgi>, iid: GuestPtr<Guid>, out: GuestPtr<GuestPtr<IUnknown>>) -> u32 {
     if out.is_null() {
         return hr::E_POINTER;
     }
     if iid.read() == IID_IMFDXGIBUFFER {
         add_ref(this);
-        out.write(field!(this, Dxgi.face).arg());
+        out.write(field!(this, Dxgi.face).cast());
         return hr::S_OK;
     }
     com::qi(this, iid, out, &[IID_IUNKNOWN, IID_IMFMEDIABUFFER], add_ref)
@@ -134,16 +140,21 @@ extern "system" fn add_ref(this: GuestPtr<Dxgi>) -> u32 {
 extern "system" fn release(this: GuestPtr<Dxgi>) -> u32 {
     let n = ptr::fetch_add_u32(field!(this, Dxgi.refs).addr(), u32::MAX).wrapping_sub(1);
     if n == 0 {
-        com::release(field!(this, Dxgi.texture).read());
+        field!(this, Dxgi.texture).read().release();
         drop(HeapBlock::from_raw(this.addr()));
     }
     n
 }
 
-extern "system" fn lock(_this: GuestPtr<Dxgi>, data: GuestPtr<Ptr>, _max: GuestPtr<u32>, _cur: GuestPtr<u32>) -> u32 {
+extern "system" fn lock(
+    _this: GuestPtr<Dxgi>,
+    data: GuestPtr<GuestPtr<u8>>,
+    _max: GuestPtr<u32>,
+    _cur: GuestPtr<u32>,
+) -> u32 {
     com::once(1 << 21, &[b"mfplat: Lock on a DXGI surface buffer (a CPU map of the texture) is not served (D1006)"]);
     if !data.is_null() {
-        data.write(0);
+        data.write(GuestPtr::null());
     }
     hr::E_NOTIMPL
 }
@@ -176,7 +187,7 @@ extern "system" fn get_max_length(this: GuestPtr<Dxgi>, out: GuestPtr<u32>) -> u
     hr::S_OK
 }
 
-extern "system" fn d_qi(this: GuestPtr<Face>, iid: GuestPtr<Guid>, out: GuestPtr<Ptr>) -> u32 {
+extern "system" fn d_qi(this: GuestPtr<Face>, iid: GuestPtr<Guid>, out: GuestPtr<GuestPtr<IUnknown>>) -> u32 {
     qi(owner(this), iid, out)
 }
 
@@ -188,11 +199,11 @@ extern "system" fn d_release(this: GuestPtr<Face>) -> u32 {
     release(owner(this))
 }
 
-extern "system" fn get_resource(this: GuestPtr<Face>, iid: GuestPtr<Guid>, out: GuestPtr<Ptr>) -> u32 {
+extern "system" fn get_resource(this: GuestPtr<Face>, iid: GuestPtr<Guid>, out: GuestPtr<GuestPtr<IUnknown>>) -> u32 {
     if out.is_null() {
         return hr::E_POINTER;
     }
-    com::query_interface(field!(owner(this), Dxgi.texture).read(), iid.addr(), out.addr())
+    field!(owner(this), Dxgi.texture).read().query_interface(iid, out)
 }
 
 extern "system" fn get_subresource_index(this: GuestPtr<Face>, out: GuestPtr<u32>) -> u32 {
@@ -207,15 +218,15 @@ extern "system" fn get_unknown(
     _this: GuestPtr<Face>,
     _key: GuestPtr<Guid>,
     _iid: GuestPtr<Guid>,
-    out: GuestPtr<Ptr>,
+    out: GuestPtr<GuestPtr<IUnknown>>,
 ) -> u32 {
     if !out.is_null() {
-        out.write(0);
+        out.write(GuestPtr::null());
     }
     MF_E_ATTRIBUTENOTFOUND
 }
 
-extern "system" fn set_unknown(_this: GuestPtr<Face>, _key: GuestPtr<Guid>, _unk: Ptr) -> u32 {
+extern "system" fn set_unknown(_this: GuestPtr<Face>, _key: GuestPtr<Guid>, _unk: GuestPtr<IUnknown>) -> u32 {
     com::once(1 << 22, &[b"mfplat: IMFDXGIBuffer::SetUnknown keeps nothing (D1006)"]);
     hr::E_NOTIMPL
 }
