@@ -304,7 +304,12 @@ fn write_all(h: u64, buf: u64, n: u64) -> Option<u64> {
             if done > 0 {
                 return Some(done);
             }
-            errno::set_os_error(GetLastError());
+            let e = GetLastError();
+            errno::set_os_error(e);
+            if e == ERROR_ACCESS_DENIED {
+                // Not open for writing (Learn, "_write").
+                errno::set(EBADF);
+            }
             return None;
         }
         if written == 0 {

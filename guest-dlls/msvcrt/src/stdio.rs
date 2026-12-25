@@ -43,7 +43,7 @@ use guest_common::ptr::{self, GuestPtr, GuestSlice};
 use guest_common::sync::CriticalSectionStorage;
 use nt_types::abi::RtlCriticalSection;
 
-use crate::errno::{self, EILSEQ, EINVAL, EMFILE, ENOMEM};
+use crate::errno::{self, EBADF, EILSEQ, EINVAL, EMFILE, ENOMEM};
 use crate::heap;
 use crate::imports::{
     DeleteFileW, GetCurrentDirectoryW, GetLastError, GetTempFileNameW, RtlDeleteCriticalSection,
@@ -304,6 +304,7 @@ impl Stream {
     fn start_writing(self) -> bool {
         let f = self.flag();
         if f & (IOWRT | IORW) == 0 {
+            errno::set(EBADF);
             self.or(IOERR);
             return false;
         }
@@ -468,6 +469,7 @@ impl Stream {
     fn start_reading(self) -> bool {
         let f = self.flag();
         if f & (IOREAD | IORW) == 0 {
+            errno::set(EBADF);
             self.or(IOERR);
             return false;
         }
@@ -678,10 +680,11 @@ fn list_unlock() {
 pub static MAX_STREAMS: AtomicU32 = AtomicU32::new(512);
 
 /// The open streams, the standard ones included; the caller holds the list's
-/// lock.
+/// lock. A stream that a failed `freopen` closed stays in the list, because the
+/// program may still name it, and is not open.
 fn open_streams() -> u32 {
     let std = (0..3).filter(|&i| Stream(std_stream(i)).flag() != 0).count();
-    (std + list(LIST_CAPACITY.load(R)).iter().filter(|&f| f != 0).count()) as u32
+    (std + list(LIST_CAPACITY.load(R)).iter().filter(|&f| f != 0 && Stream(f).flag() != 0).count()) as u32
 }
 
 /// Add `file` to the list of open heap streams; false, with `errno` set, if
@@ -777,7 +780,7 @@ fn close_streams(which: impl Fn(Ptr) -> bool) -> i32 {
         list_lock();
         let next = list(LIST_CAPACITY.load(R))
             .iter()
-            .find(|&f| f != 0 && which(field!(Stream(f).block(), HeapStream.owner).read()));
+            .find(|&f| f != 0 && Stream(f).flag() != 0 && which(field!(Stream(f).block(), HeapStream.owner).read()));
         list_unlock();
         // Closed outside the list's lock, which `fclose` takes after the
         // stream's own.
@@ -1105,6 +1108,11 @@ pub extern "C" fn fclose(file: Ptr) -> i32 {
     let file = nt_types::wide(file);
     let ok = with(file, false, |s| s.close());
     if file != 0 && !is_std(file) {
+        // `_pclose` has taken the child before it comes here.
+        let child = take_child(file);
+        if child != 0 {
+            crate::imports::CloseHandle(child);
+        }
         unregister(file);
         let block = Stream(file).block();
         RtlDeleteCriticalSection(field!(block, HeapStream.lock).addr());
@@ -1369,6 +1377,13 @@ pub fn reopen(path: Text, mode: Text, shflag: i32, file: u64) -> u64 {
     with(file, 0, |s| {
         if s.flag() != 0 {
             s.close();
+        }
+        if !is_std(file) {
+            // No longer `tmpfile`'s; a `_popen` child stays `_pclose`'s.
+            let owner = field!(s.block(), HeapStream.owner);
+            if owner.read() == TEMPORARY {
+                owner.write(0);
+            }
         }
         open_into(path, mode, shflag, file)
     })

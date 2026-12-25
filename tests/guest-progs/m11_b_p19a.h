@@ -34,6 +34,8 @@ static FILE *report;
     X(int, fflush, (F *)) \
     X(F *, __iob_func, (void)) \
     MORE
+// Not every program needs every helper.
+#pragma clang diagnostic ignored "-Wunused-function"
 #include "m11_b_p01.h"
 
 // The stream's place among the standard ones: FILE is 48 bytes on x64, 32 on
@@ -41,7 +43,7 @@ static FILE *report;
 #define STD(n) ((F *)((char *)p___iob_func() + (n) * (sizeof(void *) == 8 ? 48 : 32)))
 
 #define ERR(e) (*p__errno() = 0, (e))
-__attribute__((unused)) static const char *errname(void) {
+static const char *errname(void) {
     static char other[16];
     switch (*p__errno()) {
     case 0: return "0";
@@ -93,7 +95,7 @@ static int end(int r) {
 }
 
 // The bytes of the file `name`, at most n; how many.
-__attribute__((unused)) static int slurp(const char *name, void *to, int n) {
+static int slurp(const char *name, void *to, int n) {
     HANDLE h = CreateFileA(name, GENERIC_READ, 7, NULL, OPEN_EXISTING, 0, NULL);
     DWORD got = 0;
     if (h == INVALID_HANDLE_VALUE) return -1;
@@ -102,7 +104,7 @@ __attribute__((unused)) static int slurp(const char *name, void *to, int n) {
     return (int)got;
 }
 
-__attribute__((unused)) static void spill(const char *name, const void *from, int n) {
+static void spill(const char *name, const void *from, int n) {
     HANDLE h = CreateFileA(name, GENERIC_WRITE, 7, NULL, CREATE_ALWAYS, 0, NULL);
     DWORD put = 0;
     WriteFile(h, from, n, &put, NULL);
@@ -110,7 +112,7 @@ __attribute__((unused)) static void spill(const char *name, const void *from, in
 }
 #define TEXT_FILE(name, s) spill(name, s, sizeof(s) - 1)
 
-__attribute__((unused)) static const char *file(const char *name) {
+static const char *file(const char *name) {
     static char b[400];
     int n = slurp(name, b, sizeof b);
     return n < 0 ? "(no file)" : bytes(b, n);
