@@ -204,3 +204,8 @@ QueryServiceConfig2W
 ChangeServiceConfigW
 ChangeServiceConfig2W
 DeleteService
+; D1230: refused, as user32's ExitWindowsEx (D1136).
+InitiateSystemShutdownA
+InitiateSystemShutdownExA
+InitiateSystemShutdownExW
+InitiateSystemShutdownW

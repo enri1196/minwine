@@ -923,6 +923,12 @@ plan advapi32.dll TraceMessage M11
 plan ws2_32.dll WSAAsyncGetHostByName|WSAAsyncSelect|WSACancelAsyncRequest|WSASendDisconnect M11
 # D1204 (M11, WoW64): SHGetDesktopFolder.
 plan shell32.dll SHGetDesktopFolder M11
+# D1230 (M11, WoW64): msvcrt's descriptor table and class exception, and
+# small imports of the two games' files.
+plan msvcrt.dll __badioinfo|__pioinfo|_getdrives|??0exception@@QEAA@AEBQEBD@Z|??0exception@@QEAA@AEBQEBDH@Z|??0exception@@QEAA@AEBV0@@Z|??0exception@@QEAA@XZ|??1exception@@UEAA@XZ|??4exception@@QEAAAEAV0@AEBV0@@Z|??_7exception@@6B@|?what@exception@@UEBAPEBDXZ M11
+plan setupapi.dll CM_Get_Device_IDA|CM_Get_Parent|SetupDiGetDeviceInterfaceDetailA M11
+plan shlwapi.dll PathRemoveBlanksA|PathRemoveBlanksW M11
+plan advapi32.dll InitiateSystemShutdownA|InitiateSystemShutdownExA|InitiateSystemShutdownExW|InitiateSystemShutdownW M11
 # M11, WoW64: msvcrt names of D3DX and the redistributables' setups.
 plan msvcrt.dll _tempnam M11
 # D1139 (M11, WoW64): what Delphi-built installers (Inno Setup) import and

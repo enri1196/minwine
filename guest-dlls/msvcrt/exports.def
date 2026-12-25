@@ -246,3 +246,17 @@ iswalpha = ucrtbase.iswalpha
 iswdigit = ucrtbase.iswdigit
 iswpunct = ucrtbase.iswpunct
 iswspace = ucrtbase.iswspace
+; What d3dx9_43.dll and d3dx11_43.dll import besides, and _getdrives, which
+; msvcr80.dll does (D1230): the descriptor table and the class exception. The
+; x86 names of its members are in exports32.def.
+__badioinfo DATA
+__pioinfo DATA
+_getdrives = ucrtbase._getdrives
+??0exception@@QEAA@AEBQEBD@Z = minwine_exception64_from_text
+??0exception@@QEAA@AEBQEBDH@Z = minwine_exception64_from_static
+??0exception@@QEAA@AEBV0@@Z = minwine_exception64_copy
+??0exception@@QEAA@XZ = minwine_exception64_default
+??1exception@@UEAA@XZ = minwine_exception64_dtor
+??4exception@@QEAAAEAV0@AEBV0@@Z = minwine_exception64_assign
+??_7exception@@6B@ = minwine_exception_vftable DATA
+?what@exception@@UEBAPEBDXZ = minwine_exception64_what

@@ -11,6 +11,23 @@ pub fn mxcsr() -> u32 {
     v
 }
 
+#[cfg(windows)]
+unsafe extern "C" {
+    static minwine_exception_vftable: u8;
+}
+
+/// `exception::vftable` (`exception.rs`).
+pub fn exception_vftable() -> u64 {
+    #[cfg(windows)]
+    {
+        &raw const minwine_exception_vftable as u64
+    }
+    #[cfg(not(windows))]
+    {
+        0
+    }
+}
+
 /// A variadic export with two or three fixed arguments, `int name(a, b, ...)`
 /// (`variadic!(3, ...)` has one more, and `target` too).
 /// Stable Rust cannot define a C-variadic function, so the export is this

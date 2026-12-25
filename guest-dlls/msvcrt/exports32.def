@@ -21,6 +21,13 @@ _CxxThrowException@8 = ucrtbase._CxxThrowException
 ??3@YAXPAX@Z = free
 ??_7type_info@@6B@ = minwine_type_info_vftable
 ?terminate@@YAXXZ = ucrtbase.terminate
+??0exception@@QAE@ABQBD@Z = minwine_exception_from_text
+??0exception@@QAE@ABQBDH@Z = minwine_exception_from_static
+??0exception@@QAE@ABV0@@Z = minwine_exception_copy
+??0exception@@QAE@XZ = minwine_exception_default
+??1exception@@UAE@XZ = minwine_exception_dtor
+??4exception@@QAEAAV0@ABV0@@Z = minwine_exception_assign
+?what@exception@@UBEPBDXZ = minwine_exception_what
 ; What Visual C++ 6's startup code imports.
 __p__commode
 __p__fmode
