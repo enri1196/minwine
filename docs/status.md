@@ -2388,3 +2388,7 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   `ERROR_PRIVILEGE_NOT_HELD`. Missing are `DuplicateToken(Ex)`, `SetTokenInformation`,
   `PrivilegeCheck`, `AdjustTokenGroups`, `CreateRestrictedToken`,
   `ImpersonateAnonymousToken` and `AccessCheckByType(ResultList)`.
+- shlwapi's string functions (P17, D1324), in both widths: the searches, copies,
+  comparisons (`StrCmpLogicalW` too), numbers, trimming, sizes and times as text,
+  `wnsprintf`, `STRRET` and the menu mnemonic. Paths, URLs, the registry, streams,
+  associations and the window helpers are not written yet.

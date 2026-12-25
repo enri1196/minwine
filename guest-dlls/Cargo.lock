@@ -1689,6 +1689,7 @@ dependencies = [
 name = "shlwapi"
 version = "0.0.1"
 dependencies = [
+ "com",
  "guest-build",
  "guest-common",
  "nt-types",
@@ -1853,6 +1854,7 @@ dependencies = [
  "guest-build",
  "guest-common",
  "nt-types",
+ "shell",
 ]
 
 [[package]]

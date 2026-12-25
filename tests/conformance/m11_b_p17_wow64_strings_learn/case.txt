@@ -1,0 +1,8 @@
+# M11, D1324: m11_b_p17_strings_learn in a 32-bit process, over the i686
+# shlwapi.dll (tests/guest-progs/m11_b_p17_wow64_strings_learn.c).
+# Self-checking: it must exit 0 (D49).
+exe = m11_b_p17_wow64_strings_learn.exe
+since = M11
+oracle = no
+profiles = no-display
+timeout-seconds = 60

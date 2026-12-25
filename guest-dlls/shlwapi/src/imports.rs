@@ -1,5 +1,5 @@
-//! Functions imported from our kernelbase.dll, through the import library
-//! guest-build generates from its `exports.def`.
+//! Functions imported from our ntdll.dll and kernelbase.dll, through the
+//! import libraries guest-build generates from their `exports.def`.
 //!
 //! Each import gets a safe wrapper of the same name: the arguments are
 //! integers and guest pointers (numbers). On a host `cargo check` there is
@@ -17,4 +17,20 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
     fn RegOpenKeyExW(key: SPtr, sub: Ptr, options: u32, sam: u32, out: Ptr) -> u32;
     fn RegCloseKey(key: SPtr) -> u32;
     fn RegGetValueW(key: SPtr, sub: Ptr, name: Ptr, flags: u32, ty: Ptr, data: Ptr, size: Ptr) -> u32;
+    fn GetLocaleInfoW(lcid: u32, lctype: u32, buf: Ptr, cch: i32) -> i32;
+    fn WideCharToMultiByte(cp: u32, flags: u32, src: Ptr, len: i32, dst: Ptr, cap: i32, default: Ptr, used: Ptr) -> i32;
+    fn LoadLibraryExW(name: Ptr, file: SPtr, flags: u32) -> u64;
+    fn GetProcAddress(module: Ptr, name: Ptr) -> u64;
+    fn StrChrIA(t: Ptr, c: u16) -> u64;
+    fn StrChrIW(t: Ptr, c: u16) -> u64;
+    fn StrIsIntlEqualA(case: u32, a: Ptr, b: Ptr, n: i32) -> u32;
+    fn StrIsIntlEqualW(case: u32, a: Ptr, b: Ptr, n: i32) -> u32;
 }
+
+guest_common::imports! { "minwine_ntdll", raw_ntdll;
+    fn RtlAllocateHeap(heap: SPtr, flags: u32, size: Ptr) -> u64;
+    fn RtlFreeHeap(heap: SPtr, flags: u32, ptr: Ptr) -> u8;
+}
+
+guest_common::process_heap!(RtlAllocateHeap, RtlFreeHeap);
+guest_common::co_task_mem!(crate::late::CoTaskMemAlloc, crate::late::CoTaskMemFree);

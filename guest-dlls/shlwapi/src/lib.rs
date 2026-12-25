@@ -4,14 +4,25 @@
 //! 14 and 15 (M9 Task 41, D667 item 1) and `SHLoadIndirectString` at
 //! 487 (slice 3), shlwapi's own entries over kernelbase's. The other shlwapi functions the approved programs import
 //! are missing exports (a logging thunk for a static import).
+//!
+//! M11 (D1324): what Windows' API sets put in kernelbase and shcore is there
+//! and forwarded to; [`strings`] and the modules after it are shlwapi's own.
+//! combase loads at the first call that needs it
+//! ([`late`]), as Windows' delay-loaded imports do.
 
 #![no_std]
 #![allow(non_snake_case)]
 
+extern crate alloc;
+
 use guest_common::ptr::GuestPtr;
 use nt_types::abi::OsVersionInfoExW;
 use nt_types::{Ptr, SPtr};
+mod base;
 mod imports;
+mod late;
+mod ptr;
+mod strings;
 
 use imports as k;
 
@@ -19,6 +30,8 @@ use imports as k;
 core::arch::global_asm!(include_str!(concat!(env!("OUT_DIR"), "/forwarders.s")));
 
 guest_common::dll_entry!();
+// Every allocation names its allocator (D682 item 3).
+guest_common::explicit_allocators_only!();
 
 const INVALID_FILE_ATTRIBUTES: u32 = u32::MAX;
 const FILE_ATTRIBUTE_DIRECTORY: u32 = 0x10;

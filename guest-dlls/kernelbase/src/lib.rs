@@ -20,6 +20,7 @@
 //! - [`security`]: read-only process tokens (D543);
 //! - [`secbase`]: access control lists, SIDs, security descriptors and
 //!   thread tokens; [`audit`]: the audit messages (M11, D1281);
+//! - [`shl_str`]: shlwapi's string functions (M11, D1324);
 //! - [`symlink`]: symbolic links (M11, D833);
 //! - [`procinfo`], [`residency`]: process and system information, code
 //!   writes, page locks and page advice (M11, D1111, D1112);
@@ -79,6 +80,7 @@ pub mod residency;
 pub mod resource;
 pub mod secbase;
 pub mod security;
+pub mod shl_str;
 pub mod shlwapi;
 pub mod string;
 pub mod symlink;

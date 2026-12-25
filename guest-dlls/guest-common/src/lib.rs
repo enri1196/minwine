@@ -8,6 +8,8 @@
 //!   `#[no_mangle]` item of every crate in a cdylib).
 //! - [`dll_entry!`]: each DLL's `DllMainCRTStartup`, the same way.
 //! - [`own_entry!`]: exports a DLL writes as assembly labels of its own.
+//! - [`exports!`], [`exports_aw!`]: exports whose bodies work on `u64`
+//!   addresses (D1324).
 //! - [`imports!`]: the safe wrappers of a DLL's imports from another of
 //!   minwine's DLLs.
 //! - [`ptr`]: the only module here that touches raw guest state: the gate
@@ -26,6 +28,7 @@
 
 #![no_std]
 
+pub mod exports;
 pub mod fastsync;
 pub mod handles;
 pub mod heap;

@@ -65,3 +65,90 @@ PathStripToRootW = kernelbase.PathStripToRootW
 PathUnquoteSpacesA = kernelbase.PathUnquoteSpacesA
 PathUnquoteSpacesW = kernelbase.PathUnquoteSpacesW
 UrlEscapeW = kernelbase.UrlEscapeW
+; P17 (D1324)
+IsCharSpaceA = kernelbase.IsCharSpaceA
+IsCharSpaceW = kernelbase.IsCharSpaceW
+StrCatBuffA = kernelbase.StrCatBuffA
+StrCatBuffW = kernelbase.StrCatBuffW
+StrCatChainW = kernelbase.StrCatChainW
+StrChrA = kernelbase.StrChrA
+StrChrIA = kernelbase.StrChrIA
+StrChrIW = kernelbase.StrChrIW
+StrChrNIW = kernelbase.StrChrNIW
+StrChrNW = kernelbase.StrChrNW
+StrChrW = kernelbase.StrChrW
+StrCmpCA = kernelbase.StrCmpCA
+StrCmpCW = kernelbase.StrCmpCW
+StrCmpICA = kernelbase.StrCmpICA
+StrCmpICW = kernelbase.StrCmpICW
+StrCmpIW = kernelbase.StrCmpIW
+StrCmpLogicalW = kernelbase.StrCmpLogicalW
+StrCmpNA = kernelbase.StrCmpNA
+StrCmpNCA = kernelbase.StrCmpNCA
+StrCmpNCW = kernelbase.StrCmpNCW
+StrCmpNIA = kernelbase.StrCmpNIA
+StrCmpNICA = kernelbase.StrCmpNICA
+StrCmpNICW = kernelbase.StrCmpNICW
+StrCmpNIW = kernelbase.StrCmpNIW
+StrCmpNW = kernelbase.StrCmpNW
+StrCmpW = kernelbase.StrCmpW
+StrCpyNW = kernelbase.StrCpyNW
+StrCSpnA = kernelbase.StrCSpnA
+StrCSpnIA = kernelbase.StrCSpnIA
+StrCSpnIW = kernelbase.StrCSpnIW
+StrCSpnW = kernelbase.StrCSpnW
+StrDupA = kernelbase.StrDupA
+StrDupW = kernelbase.StrDupW
+StrIsIntlEqualA = kernelbase.StrIsIntlEqualA
+StrIsIntlEqualW = kernelbase.StrIsIntlEqualW
+StrPBrkA = kernelbase.StrPBrkA
+StrPBrkW = kernelbase.StrPBrkW
+StrRChrA = kernelbase.StrRChrA
+StrRChrIA = kernelbase.StrRChrIA
+StrRChrIW = kernelbase.StrRChrIW
+StrRChrW = kernelbase.StrRChrW
+StrRStrIA = kernelbase.StrRStrIA
+StrRStrIW = kernelbase.StrRStrIW
+StrSpnA = kernelbase.StrSpnA
+StrSpnW = kernelbase.StrSpnW
+StrStrA = kernelbase.StrStrA
+StrStrIA = kernelbase.StrStrIA
+StrStrIW = kernelbase.StrStrIW
+StrStrNIW = kernelbase.StrStrNIW
+StrStrNW = kernelbase.StrStrNW
+StrStrW = kernelbase.StrStrW
+StrToInt64ExA = kernelbase.StrToInt64ExA
+StrToInt64ExW = kernelbase.StrToInt64ExW
+StrToIntA = kernelbase.StrToIntA
+StrToIntExA = kernelbase.StrToIntExA
+StrToIntExW = kernelbase.StrToIntExW
+StrToIntW = kernelbase.StrToIntW
+StrTrimA = kernelbase.StrTrimA
+StrTrimW = kernelbase.StrTrimW
+ChrCmpIA
+ChrCmpIW
+IntlStrEqWorkerA
+IntlStrEqWorkerW
+SHStripMneumonicA
+SHStripMneumonicW
+StrCatW
+StrCpyW
+StrFormatByteSize64A
+StrFormatByteSizeA
+StrFormatByteSizeEx
+StrFormatByteSizeW
+StrFormatKBSizeA
+StrFormatKBSizeW
+StrFromTimeIntervalA
+StrFromTimeIntervalW
+StrNCatA
+StrNCatW
+StrRetToBSTR
+StrRetToBufA
+StrRetToBufW
+StrRetToStrA
+StrRetToStrW
+wnsprintfA
+wnsprintfW
+wvnsprintfA
+wvnsprintfW
