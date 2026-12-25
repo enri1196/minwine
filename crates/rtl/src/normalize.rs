@@ -263,16 +263,17 @@ fn units(form: Form, text: impl Iterator<Item = u32> + Clone) -> usize {
 }
 
 /// The length Windows gives for the `len` units `unit(0..len)` in `form`
-/// without looking at them (D1159): 3 or 18 units for each, up to 64. For a
-/// longer text what it needs is inferred, and the answer is never less than
-/// that.
+/// without looking at them (D1159, D1262): 3 or 18 units for each, up to 64,
+/// or an eighth more than the text if that is longer. Unlike Windows' it is
+/// never less than what the text needs.
 pub fn estimate(form: Form, unit: impl Fn(usize) -> u16 + Clone, len: usize) -> usize {
-    (len * form.expansion()).min(64).max(units(form, Wide::new(unit, len)))
+    (len * form.expansion()).min(64).max(len + len / 8).max(units(form, Wide::new(unit, len)))
 }
 
-/// The length to try after `room` units were too few (D1159): what was
-/// written by then and the estimate for the rest. One native case shows it;
-/// that it holds for the other forms is inferred. Never less than `need`.
+/// The length to try after `room` units were too few (D1159, D1262): what was
+/// written by then, and 3 or 18 units for each of the rest, up to 64, and an
+/// eighth of that more. That a rest of over 64 units counts itself instead is
+/// inferred. Never less than `need`.
 pub fn retry(form: Form, unit: impl Fn(usize) -> u16 + Clone, len: usize, room: usize, need: usize) -> usize {
     let (mut written, mut left) = (0, len);
     for c in Wide::new(unit, len) {
@@ -283,20 +284,23 @@ pub fn retry(form: Form, unit: impl Fn(usize) -> u16 + Clone, len: usize, room: 
         written += more;
         left -= if c < 0x10000 { 1 } else { 2 };
     }
-    (written + left * form.expansion()).max(need)
+    let rest = (left * form.expansion()).min(64).max(left);
+    (written + rest + rest / 8).max(need)
 }
 
-/// Where Windows notices the first unit that is not Unicode text (D1159): at
-/// U+FFFE and U+FFFF themselves, and at the unit after a high surrogate that
-/// is not its low one. That a low surrogate alone is noticed at itself, and
-/// one at the end past it, is inferred.
+/// Where Windows notices the first unit that is not Unicode text (D1159,
+/// D1262): at U+FFFE, U+FFFF and U+FDD0 themselves, at the low surrogate of
+/// U+1FFFE, at a low surrogate alone, at the unit after a high surrogate that
+/// is not its low one, and at a high surrogate that ends the text. That the
+/// other noncharacters are like U+FDD0 and U+1FFFE is inferred.
 pub fn first_invalid(unit: impl Fn(usize) -> u16, len: usize) -> Option<usize> {
     let mut text = Wide::new(unit, len);
     loop {
         let at = text.at;
         match text.next()? {
-            0xD800..=0xDBFF => return Some(at + 1),
-            0xDC00..=0xDFFF | 0xFFFE | 0xFFFF => return Some(at),
+            0xD800..=0xDBFF => return Some(if at + 1 < len { at + 1 } else { at }),
+            0xDC00..=0xDFFF | 0xFDD0..=0xFDEF | 0xFFFE | 0xFFFF => return Some(at),
+            c if c & 0xFFFE == 0xFFFE => return Some(at + 1),
             _ => {}
         }
     }
@@ -422,11 +426,12 @@ mod tests {
         let at = |i: usize| text[i];
         assert_eq!(Wide::new(at, 4).collect::<Vec<_>>(), [0x61, 0x1F600, 0x62]);
         assert_eq!(first_invalid(at, 4), None);
-        assert_eq!(first_invalid(at, 2), Some(2), "a high surrogate at the end");
+        assert_eq!(first_invalid(at, 2), Some(1), "a high surrogate at the end");
         let found = |s: &[u16]| first_invalid(|i| s[i], s.len());
         assert_eq!(found(&[0x61, 0x62, 0xD800, 0x63]), Some(3));
         assert_eq!(found(&[0x61, 0xDE00]), Some(1));
         assert_eq!((found(&[0x61, 0x62, 0xFFFE]), found(&[0x61, 0x62, 0xFFFF])), (Some(2), Some(2)));
+        assert_eq!((found(&[0x61, 0x62, 0xFDD0]), found(&[0x61, 0x62, 0xD83F, 0xDFFE])), (Some(2), Some(3)));
         let mut back = Vec::new();
         Wide::new(at, 4).for_each(|c| encode(c, &mut |u| back.push(u)));
         assert_eq!(back, text);
@@ -444,11 +449,24 @@ mod tests {
         let lone = [0x61, 0x62, 0xD800, 0x63];
         assert_eq!((all(Form::C, &[0xE9]), all(Form::D, &lone), all(Form::Kc, &lone)), (3, 12, 64));
         assert_eq!((all(Form::Kc, &lone[..3]), all(Form::Kd, &[])), (54, 0));
-        assert_eq!((all(Form::C, &[0x61; 100]), all(Form::D, &[0xE9; 50])), (100, 100), "never too few");
+        let letters = |form| [3, 4, 5, 21, 22, 40, 57, 64, 65, 100, 1000].map(|n| all(form, &[0x61; 1000][..n]));
+        assert_eq!(letters(Form::D), [9, 12, 15, 63, 64, 64, 64, 72, 73, 112, 1125]);
+        assert_eq!(letters(Form::Kc), [54, 64, 64, 64, 64, 64, 64, 72, 73, 112, 1125]);
+        assert_eq!(all(Form::D, &[0xE9; 50]), 100, "never too few");
         // Four units from one.
         assert_eq!(all(Form::D, &[0x1F82]), 4);
         let after = |s: &[u16], room, need| retry(Form::D, |i| s[i], s.len(), room, need);
         assert_eq!(after(&[0xE9; 2], 2, 4), 5);
         assert_eq!((after(&[0xE9; 2], 1, 4), after(&[0x1F82; 2], 4, 8)), (6, 8));
+        // Native run 51756426351: 3, 4, 5, 21 and 22 of U+00E9, room for two.
+        for (form, want) in [
+            (Form::C, [5, 8, 12, 66, 69]),
+            (Form::D, [8, 12, 15, 69, 72]),
+            (Form::Kc, [22, 42, 62, 74, 74]),
+            (Form::Kd, [42, 62, 74, 74, 74]),
+        ] {
+            let each = if form.composed() { 1 } else { 2 };
+            assert_eq!([3, 4, 5, 21, 22].map(|n| retry(form, |_| 0xE9, n, 2, n * each)), want, "{form:?}");
+        }
     }
 }

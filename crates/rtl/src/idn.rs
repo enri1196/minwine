@@ -130,10 +130,16 @@ impl<I: Iterator<Item = u32>> Iterator for Map<I> {
 }
 
 /// RFC 3491: map, normalize, then refuse what is prohibited, unassigned or
-/// wrong for a right-to-left label.
+/// wrong for a right-to-left label. Table B.2 maps a character of Unicode 3.2
+/// once and for all; a newer one can normalize to a capital, which Windows
+/// makes small (U+A7F8 gives U+0127, D1262), so both steps are done twice.
+/// That this is how the other newer characters go is inferred.
 fn nameprep(text: impl Iterator<Item = u32> + Clone, flags: u32) -> Result<Label, Error> {
     let mut out = Label::new();
     normalize(Form::Kc, Map { text, rest: &[] }, |c| out.push(c));
+    let once = out.checked()?;
+    let mut out = Label::new();
+    normalize(Form::Kc, Map { text: once.get().iter().copied(), rest: &[] }, |c| out.push(c));
     let out = out.checked()?;
     let label = out.get();
     let bad = |c: u32| {
@@ -302,15 +308,15 @@ fn encoded(prefix: [u32; 4], label: &Label) -> Result<Label, Error> {
 /// The part of an address before its "@", dots and all, or a whole name
 /// without one (D1159): ASCII and nameprep's names stay as they are, and
 /// `Target::Ascii` makes one punycode text of anything else, not nameprepped.
-/// Inferred: that text's longest length, a label's; the way back; and that
-/// spaces and control characters are refused as in a label. Returns the
-/// characters sent.
+/// A space is kept (D1262). Inferred: that text's longest length, a label's;
+/// the way back; and that control characters are refused as in a label.
+/// Returns the characters sent.
 fn local_part(
     target: Target,
     text: impl Iterator<Item = u32> + Clone,
     emit: &mut impl FnMut(u16),
 ) -> Result<usize, Error> {
-    if text.clone().next().is_none() || text.clone().any(|c| matches!(c, 0..=0x20 | 0x7F)) {
+    if text.clone().next().is_none() || text.clone().any(|c| matches!(c, 0..=0x1F | 0x7F)) {
         return Err(Error::Name);
     }
     let coded = match target {
@@ -477,6 +483,7 @@ mod tests {
         assert!(run(Target::Ascii, ALLOW_UNASSIGNED, "\u{378}").is_ok());
         // Newer than Unicode 3.2.
         assert_eq!(ascii("\u{221}.example").as_deref(), Ok("xn--6la.example"));
+        assert_eq!(ascii("\u{a7f8}.example").as_deref(), Ok("xn--1ea.example"));
         for bad in
             ["xn--", "xn--a", "xn--\u{fc}", "\u{fc}", "xn--bcher-kv!", "xn--99999999", "xn--BCHER-jva", "a\u{3002}b"]
         {
@@ -504,6 +511,7 @@ mod tests {
             ("xn--\u{fc}.example", "xl--xn--.example-glb"),
             ("xn--bcher-kva.example", "xn--bcher-kva.example"),
             ("b\u{fc}cher@b\u{fc}cher.example", "xl--bcher-kva@xn--bcher-kva.example"),
+            ("a b@c", "a b@c"),
         ] {
             assert_eq!(mail(Target::Ascii, name).as_deref(), Ok(coded));
             assert_eq!(mail(Target::Nameprep, name).as_deref(), Ok(name));
@@ -511,7 +519,7 @@ mod tests {
         }
         assert_eq!(mail(Target::Nameprep, "B\u{dc}@B\u{dc}.x").as_deref(), Ok("B\u{dc}@b\u{fc}.x"));
         assert_eq!(run(Target::Unicode, EMAIL_ADDRESS | RAW_PUNYCODE, "xn--a.b").as_deref(), Ok("xn--a.b"));
-        for bad in ["", "@a", "a@", "a b@c", "a@b..c"] {
+        for bad in ["", "@a", "a@", "a\tb@c", "a@b c", "a@b..c"] {
             assert_eq!(mail(Target::Ascii, bad), Err(Error::Name), "{bad:?}");
         }
         assert_eq!(mail(Target::Unicode, "\u{fc}"), Err(Error::Name));

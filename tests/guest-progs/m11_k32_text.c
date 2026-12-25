@@ -7,8 +7,9 @@
 //
 // Without an argument it prints what Learn documents and Wine gives alike
 // (case m11_k32_text, a golden). With `selfcheck` it checks itself what Learn,
-// or the RFC it names, or Windows Server 2025 (run 51620172278, D1159) has and
-// Wine does not (case m11_k32_text_selfcheck).
+// or the RFC it names, or Windows Server 2025 (run 51620172278, D1159, and the
+// 32-bit run 51756426351, D1262) has and Wine does not (case
+// m11_k32_text_selfcheck).
 #include <stdio.h>
 #include <string.h>
 #include <wchar.h>
@@ -226,11 +227,30 @@ static void as_the_run(void) {
                                               room(NormalizationKC, L"\ufb01", 1) == 18 &&
                                               room(NormalizationKD, L"\ufb01\ufb01", 2) == 36 &&
                                               room(NormalizationKC, L"abcd", 4) == 64 && !room(NormalizationC, L"", 0));
+    static WCHAR letters[1000], accents[22];
+    wmemset(letters, L'a', 1000);
+    wmemset(accents, L'\u00e9', 22);
+    static const int counts[] = {57, 64, 65, 100, 1000}, rooms[] = {64, 72, 73, 112, 1125}, tries[] = {3, 5, 21, 22};
+    static const int again[4][4] = {{5, 12, 66, 69}, {8, 15, 69, 72}, {22, 62, 74, 74}, {42, 74, 74, 74}};
+    static const int forms[] = {NormalizationC, NormalizationD, NormalizationKC, NormalizationKD};
+    int longer = 1, retries = 1;
+    WCHAR small[2];
+    for (int f = 0; f < 4; f++) {
+        for (int i = 0; i < 5; i++)
+            longer &= room(forms[f], letters, counts[i]) == rooms[i];
+        for (int i = 0; i < 4; i++)
+            retries &= NormalizeString(forms[f], accents, tries[i], small, 2) == -again[f][i];
+    }
+    check("room for a longer string", longer);
+    check("the next room to try", retries);
     check("text that is not Unicode", wrong(L"ab\xfffe", 3, 2) && wrong(L"ab\xffff", 3, 2));
+    check("noncharacters", wrong(L"ab\xfdd0", 3, 2) && wrong(L"ab\xd83f\xdffe", 4, 3));
+    check("surrogates alone", wrong(L"ab\xdc00" L"c", 4, 2) && wrong(L"ab\xd800", 3, 2));
 
     const WCHAR *address = L"b\u00fccher@b\u00fccher.example";
     check("an address without its flag", becomes(IdnToAscii, 0, address, L"xn--bcher@bcher-thbg.example", 0));
     check("an address", becomes(IdnToAscii, IDN_EMAIL_ADDRESS, address, L"xl--bcher-kva@xn--bcher-kva.example", 0));
+    check("a local part with a space", becomes(IdnToAscii, IDN_EMAIL_ADDRESS, L"a b@c", L"a b@c", 0));
     check("a local part alone",
           becomes(IdnToAscii, IDN_EMAIL_ADDRESS, L"b\u00fccher.example", L"xl--bcher.example-wob", 0));
     check("Nameprep of an address", becomes(IdnToNameprepUnicode, IDN_EMAIL_ADDRESS, address, address, 0));
@@ -246,7 +266,8 @@ static void as_the_run(void) {
     check("a name of 254", IdnToAscii(0, name, 254, w, 300) == 254 && IdnToAscii(0, name, 255, w, 300) == 0);
     // RFC 3454's table A.1 has U+0221 unassigned, which later versions are
     // not; Windows takes it.
-    check("assigned since Unicode 3.2", becomes(IdnToAscii, 0, L"\u0221.example", L"xn--6la.example", 0));
+    check("assigned since Unicode 3.2", becomes(IdnToAscii, 0, L"\u0221.example", L"xn--6la.example", 0) &&
+                                              becomes(IdnToNameprepUnicode, 0, L"\ua7f8.example", L"\u0127.example", 0));
 
     check("folding, digits", folds(MAP_FOLDDIGITS, L"\u2460\u2473\u2488\u2776\u3007\u3021", L"1\u2473" L"1101"));
     check("folding, ligatures", folds(MAP_EXPAND_LIGATURES, L"\u0132\u01c4\u01e3\u0238\ufb03\ufb05\ufdf2",
@@ -258,9 +279,10 @@ static void as_the_run(void) {
                                            finds(NORM_IGNORESYMBOLS, L"--a--", L"a", 2, 1, 0) &&
                                            finds(NORM_IGNORENONSPACE, L"xe\u0301\u0301y", L"e", 1, 1, 0));
     static const LCID locales[][2] = {{0x9, 0x409}, {0x10, 0x410}, {0x4, 0x804},   {0x7c04, 0xc04}, {0x14, 0x414},
-                                      {0x7f, 0x7f}, {0xffff, 0xffff}, {0x1400, 0x1400}};
+                                      {0x7f, 0x7f}, {0xffff, 0xffff}, {0x1400, 0x1400}, {0x3c, 0x83c}, {0x5f, 0x85f},
+                                      {0x7814, 0x814}, {0x7c1a, 0x241a}};
     int same = 1;
-    for (int i = 0; i < 8; i++)
+    for (int i = 0; i < 12; i++)
         same &= ConvertDefaultLocale(locales[i][0]) == locales[i][1];
     check("locales of languages", same && ConvertDefaultLocale(0xc00) == GetUserDefaultLCID() &&
                                       ConvertDefaultLocale(0x1000) == GetUserDefaultLCID());

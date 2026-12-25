@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-24
 - **Milestone:** M11
-- **Amended by:** D1159
+- **Amended by:** D1159, D1262
 - **Superseded by:** —
 
 **Decision.** kernelbase has `FindNLSString`, `FindNLSStringEx`, `FindStringOrdinal`,

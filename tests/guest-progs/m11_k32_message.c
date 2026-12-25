@@ -8,7 +8,7 @@
 // (case m11_k32_message, a golden). With `selfcheck` it checks the system's
 // texts itself (case m11_k32_message_selfcheck): they are Microsoft's
 // documentation's (D1115), Wine has its own. The errors of the languages the
-// system lacks are those of run 51620172278 (D1159).
+// system lacks are those of runs 51620172278 and 51756426351 (D1159, D1262).
 #include <stdio.h>
 #include <string.h>
 #include <wchar.h>
@@ -141,7 +141,11 @@ static int selfcheck(void) {
            ERROR_MUI_FILE_NOT_FOUND);
     failed("British English", 0, ERROR_ACCESS_DENIED, MAKELANGID(LANG_ENGLISH, SUBLANG_ENGLISH_UK),
            ERROR_MUI_FILE_NOT_LOADED);
+    failed("Australian English", 0, ERROR_ACCESS_DENIED, MAKELANGID(LANG_ENGLISH, SUBLANG_ENGLISH_AUS),
+           ERROR_MUI_FILE_NOT_LOADED);
     failed("no language", 0, ERROR_ACCESS_DENIED, 0xffff, ERROR_INVALID_PARAMETER);
+    failed("the last primary language", 0, ERROR_ACCESS_DENIED, 0x3ff, ERROR_INVALID_PARAMETER);
+    failed("an unused language", 0, ERROR_ACCESS_DENIED, 0x3333, ERROR_INVALID_PARAMETER);
     failed("an NTSTATUS", 0, 0xc0000005, 0, ERROR_MR_MID_NOT_FOUND);
     printf("m11 k32 message: %s\n", fails ? "fail" : "pass");
     return fails;

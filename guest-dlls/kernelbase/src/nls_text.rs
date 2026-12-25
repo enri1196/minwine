@@ -33,13 +33,19 @@ pub extern "system" fn GetSystemDefaultLCID() -> u32 {
 pub extern "system" fn ConvertDefaultLocale(lcid: u32) -> u32 {
     // LOCALE_NEUTRAL, LOCALE_USER_DEFAULT, LOCALE_SYSTEM_DEFAULT,
     // LOCALE_CUSTOM_DEFAULT and _UNSPECIFIED; Chinese, simplified and
-    // traditional, and Spanish; Norwegian, which `uilang` lacks.
+    // traditional, and Spanish; Norwegian, which `uilang` lacks. Then those
+    // whose first country is not the default (D1262): Irish, Central Atlas
+    // Tamazight, Nynorsk and Serbian in Latin letters.
     match lcid {
         0 | 0x400 | 0x800 | 0xC00 | 0x1000 => EN_US,
         0x4 => 0x804,
         0x7C04 => 0xC04,
         0xA => 0xC0A,
         0x14 => 0x414,
+        0x3C => 0x83C,
+        0x5F => 0x85F,
+        0x7814 => 0x814,
+        0x7C1A => 0x241A,
         1..=0x3FF if rtl::uilang::by_id(lcid as u16).is_some() => lcid | 0x400,
         other => other,
     }

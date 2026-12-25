@@ -2322,9 +2322,9 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
     take (D1119); `SetSearchPathMode`;
   - `OpenFileById` for ids the process was given, `CreateFile3`,
     `CreateDirectory2`, `RemoveDirectory2`, `DeleteFile2` and
-    `GetFileInformationByName`, with paths that refuse symbolic links (D1120);
-  - `GetNamedPipeAttribute` and `SetNamedPipeAttribute` (minwine keeps none to
-    set), and `GetNamedPipeHandleStateA` (D1121);
+    `GetFileInformationByName` (D1120, D1261);
+  - `GetNamedPipeAttribute` and `SetNamedPipeAttribute`, with the attributes a
+    program sets (D1261), and `GetNamedPipeHandleStateA` (D1121);
   - `ReleasePseudoConsole`, `Beep` over winmm, and Toolhelp's heap lists and
     ANSI module lists of the process itself (D1122);
   - the 16-bit file functions (`_lopen` ...), the profile structures,
@@ -2347,7 +2347,8 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   and offered pages are inaccessible until they are reclaimed. Files, data files, profile
   structures, `_lopen` and a wait on a bad handle answer as in that run (D1158), as do
   `FormatMessage` for languages without texts, size estimates of `NormalizeString`, IDN
-  e-mail addresses, folding and text searches (D1159).
+  e-mail addresses, folding and text searches (D1159). Where 32-bit Windows answers
+  differently, run 51756426351 is followed (D1260 to D1262).
 - Error texts (M11, D1115): `FormatMessageA/W` reads a module's message table
   (`FORMAT_MESSAGE_FROM_HMODULE`) and gives the system's messages
   (`FORMAT_MESSAGE_FROM_SYSTEM`) in English, from Microsoft's documentation (CC BY 4.0,

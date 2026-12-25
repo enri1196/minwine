@@ -47,7 +47,10 @@ static void message(DWORD flags, HMODULE m, DWORD id, DWORD lang) {
 
 static void messages(void) {
     static const DWORD ids[] = {0, 1, 2, 5, 87, 122, 183, 317, 1223, 15841, 0x80004005, 0x80070005, 0x80280087, 0xC0000005, 0x7FFFFFF0};
-    static const DWORD langs[] = {0, 0x400, 0x409, 0x9, 0x809, 0x410, 0x7F, 0xFFFF, 0x800, 0xC00, 0xC09, 0x10, 0x7, 0x3FF, 0x3333, 0x10409};
+    static const DWORD langs[] = {0, 0x400, 0x409, 0x9, 0x809, 0x410, 0x7F, 0xFFFF, 0x800, 0xC00, 0xC09, 0x10, 0x7, 0x3FF, 0x3333, 0x10409,
+        // Why 0x10 is ERROR_MUI_FILE_NOT_LOADED and 0x7 and 0x9 are not, and
+        // where the languages end (D1262).
+        0x1, 0x4, 0xA, 0xB, 0xC, 0xF, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x18, 0x19, 0x20, 0x407, 0x40C, 0x810, 0x93, 0x94, 0xFF, 0x100, 0x200, 0x493, 0x494};
     for (int i = 0; i < (int)(sizeof ids / sizeof *ids); i++)
         message(FORMAT_MESSAGE_FROM_SYSTEM, NULL, ids[i], 0);
     for (int i = 0; i < (int)(sizeof langs / sizeof *langs); i++)
@@ -109,6 +112,9 @@ static void normalizing(void) {
         normalize("two high surrogates", forms[i], L"ab\xd800\xd800\xdc00", 5);
         normalize("fdd0", forms[i], L"ab\xfdd0", 3);
         normalize("1fffe", forms[i], L"ab\xd83f\xdffe", 4);
+        normalize("fdef", forms[i], L"ab\xfdef", 3);
+        normalize("fdf0", forms[i], L"ab\xfdf0", 3);
+        normalize("10ffff", forms[i], L"ab\xdbff\xdfff", 4);
         // Normalization data between Unicode 6.1 and 13: no character of
         // 7.0 to 12.0 but these has a mapping.
         normalize("ua69c", forms[i], L"\ua69c", 1);
@@ -127,6 +133,14 @@ static void normalizing(void) {
         printf("normalize retries form %d:", forms[i]);
         for (int k = 0; k < 5; k++)
             printf(" %d=%d", counts[k], NormalizeString(forms[i], letters, counts[k], small, 2));
+        printf("\n");
+        // A rest of over 64 units, and text that needs more than its estimate.
+        printf("normalize more retries form %d:", forms[i]);
+        for (int k = 7; k < 11; k++)
+            printf(" %d=%d", counts[k], NormalizeString(forms[i], letters, counts[k], small, 2));
+        printf(" estimates");
+        for (int k = 7; k < 11; k++)
+            printf(" %d=%d", counts[k], NormalizeString(forms[i], letters, counts[k], NULL, 0));
         printf("\n");
     }
     WCHAR w[2];
@@ -183,6 +197,14 @@ static void domains(void) {
     idn("address without a local part", IDN_EMAIL_ADDRESS, L"@a.example", -1);
     idn("address without a domain", IDN_EMAIL_ADDRESS, L"a@", -1);
     idn("address with a space", IDN_EMAIL_ADDRESS, L"a b@c", -1);
+    idn("address with a tab", IDN_EMAIL_ADDRESS, L"a\tb@c", -1);
+    idn("address with a space in the domain", IDN_EMAIL_ADDRESS, L"a@b c", -1);
+    idn("noncharacter fdd0", 0, L"\ufdd0.example", -1);
+    idn("noncharacter fffe", 0, L"\ufffe.example", -1);
+    // Newer than Unicode 3.2 with a capital in their normalized form.
+    idn("modifier capital", 0, L"\u1d2c\u1d2e.example", -1);
+    idn("squared capital", 0, L"\U0001f130.example", -1);
+    idn("capital of 5.0", 0, L"\u2c60.example", -1);
     idn("local part of 64", IDN_EMAIL_ADDRESS, label64, 64);
     idn("never assigned", 0, L"\u0378.example", -1);
     idn("assigned in 6.1", 0, L"\ua7f8.example", -1);
