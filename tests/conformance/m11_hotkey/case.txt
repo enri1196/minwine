@@ -1,4 +1,4 @@
-# M11, D1223, self-checking (tests/guest-progs/m11_hotkey.c): the hot key control.
+# M11, D1223, D1231, D1233, self-checking (tests/guest-progs/m11_hotkey.c): the hot key control.
 # No goldens: it must exit 0 (D49).
 exe = m11_hotkey.exe
 since = M11

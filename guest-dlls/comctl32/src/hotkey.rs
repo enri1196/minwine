@@ -32,7 +32,7 @@ const WS_EX_CLIENTEDGE: u32 = 0x200;
 const MARGIN: i32 = 2;
 
 nt_types::abi_struct! {
-    #[layout(size = 64, no_padding)]
+    #[layout(size = 56, no_padding)]
     /// The control's block (`ctl.rs`), reached as the trackbar's is.
     #[repr(C)]
     struct Control {
@@ -42,8 +42,6 @@ nt_types::abi_struct! {
         /// HKM_SETRULES' `HKCOMB_*` and `HOTKEYF_*`.
         invalid: u64 = 40,
         default: u64 = 48,
-        /// The modifiers whose WM_KEYDOWN came last (`HOTKEYF_*`).
-        down: u64 = 56,
     }
 }
 
@@ -116,13 +114,14 @@ fn change(h: u64, key: u16) {
     }
 }
 
-/// The modifiers held: those whose messages came, and those of the thread's
-/// key state.
-fn held(b: Block) -> u8 {
+/// The modifiers held, from the thread's key state (inferred); not from their
+/// messages, which leave no modifier in the hot key when the keys are up (run
+/// 51756426351, `a modifier alone 0x0`, D1233).
+fn held() -> u8 {
     [(0x10, hk::HOTKEYF_SHIFT), (0x11, hk::HOTKEYF_CONTROL), (0x12, hk::HOTKEYF_ALT)]
         .into_iter()
         .filter(|&(vk, _)| ctl::held(vk))
-        .fold(get!(b, down) as u8, |a, (_, bit)| a | bit)
+        .fold(0, |a, (_, bit)| a | bit)
 }
 
 /// A key goes down; false when it is DefWindowProc's as well.
@@ -130,9 +129,8 @@ fn key_down(h: u64, wp: u64, lp: u64) -> bool {
     let b = block(h);
     let ruled = |mods| hk::ruled(mods, get!(b, invalid) as u32, get!(b, default) as u8);
     match hk::press(wp as u8) {
-        Press::Modifier(bit) => {
-            set!(b, down, get!(b, down) | u64::from(bit));
-            change(h, u16::from(ruled(held(b))) << 8);
+        Press::Modifier(_) => {
+            change(h, u16::from(ruled(held())) << 8);
             true
         }
         Press::Passed => {
@@ -142,7 +140,7 @@ fn key_down(h: u64, wp: u64, lp: u64) -> bool {
         }
         Press::Key => {
             let extended = if lp >> 24 & 1 != 0 { hk::HOTKEYF_EXT } else { 0 };
-            change(h, u16::from(ruled(held(b)) | extended) << 8 | wp as u8 as u16);
+            change(h, u16::from(ruled(held()) | extended) << 8 | wp as u8 as u16);
             true
         }
     }
@@ -151,10 +149,8 @@ fn key_down(h: u64, wp: u64, lp: u64) -> bool {
 fn key_up(h: u64, wp: u64) -> bool {
     let b = block(h);
     match hk::press(wp as u8) {
-        Press::Modifier(bit) => {
-            set!(b, down, get!(b, down) & !u64::from(bit));
-            let left = held(b) & !bit;
-            change(h, hk::released(get!(b, key) as u16, left, get!(b, invalid) as u32, get!(b, default) as u8));
+        Press::Modifier(_) => {
+            change(h, hk::released(get!(b, key) as u16, held(), get!(b, invalid) as u32, get!(b, default) as u8));
             true
         }
         Press::Passed => false,
@@ -217,7 +213,6 @@ extern "system" fn proc(h: SPtr, m: u32, wp: Ptr, lp: SPtr) -> u64 {
         }
         WM_KILLFOCUS => {
             // The releases go to another window: a modifier alone goes now.
-            set!(b, down, 0);
             im::DestroyCaret();
             if get!(b, key) & 0xFF == 0 {
                 change(h, 0);

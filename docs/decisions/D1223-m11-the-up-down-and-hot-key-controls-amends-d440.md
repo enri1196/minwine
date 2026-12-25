@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-24
 - **Milestone:** M11
-- **Amended by:** D1231, D1232
+- **Amended by:** D1231, D1232, D1233
 - **Superseded by:** —
 
 comctl32 has the window classes `msctls_updown32` and `msctls_hotkey32` in
