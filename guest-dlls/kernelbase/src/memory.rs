@@ -382,11 +382,16 @@ pub extern "system" fn HeapValidate(h: SPtr, flags: u32, p: Ptr) -> u32 {
 }
 
 /// `SIZE_T HeapCompact(HANDLE hHeap, DWORD dwFlags)`: the size of the largest
-/// committed free block; nothing is coalesced (D48).
+/// committed free block; nothing is coalesced (D48). 0 is a heap without one,
+/// with `ERROR_SUCCESS`, or a failure (Learn): then `h` is no heap, and the
+/// error says so (which error is inferred).
 #[unsafe(no_mangle)]
 pub extern "system" fn HeapCompact(h: SPtr, flags: u32) -> u64 {
-    base::set_error(err::SUCCESS);
-    imports::RtlCompactHeap(nt_types::wide_s(h), flags)
+    let h = nt_types::wide_s(h);
+    let largest = imports::RtlCompactHeap(h, flags);
+    let failed = largest == 0 && imports::RtlValidateHeap(h, 0, 0) == 0;
+    base::set_error(if failed { err::INVALID_HANDLE } else { err::SUCCESS });
+    largest
 }
 
 /// `BOOL HeapLock(HANDLE hHeap)`

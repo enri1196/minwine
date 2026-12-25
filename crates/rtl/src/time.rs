@@ -117,7 +117,7 @@ pub fn elapsed(t: i64, was: &TimeFields) -> TimeFields {
 
 /// `RtlCutoverTimeToSystemTime`: when the cutover `c` of a
 /// `TIME_ZONE_INFORMATION` is, seen from `now`. With a year it is that date,
-/// once; without, `day` counts the `weekday`s of the month and 5 is the last
+/// once, and still that date when it has passed (inferred); without, `day` counts the `weekday`s of the month and 5 is the last
 /// (Learn, `TIME_ZONE_INFORMATION`): `this_year`'s, or the next to come
 /// (inferred from the parameter's description).
 pub fn cutover(c: &TimeFields, now: i64, this_year: bool) -> Option<i64> {

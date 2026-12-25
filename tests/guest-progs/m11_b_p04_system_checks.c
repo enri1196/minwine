@@ -204,11 +204,14 @@ static void own(void) {
     EQUAL(RtlSetProxiedProcessId(0), 44);
     CHECK(RtlSetThreadSubProcessTag(NULL) == &before);
 
-    // minwine makes nothing critical, and says so.
+    // It takes SeDebugPrivilege, which no process here has.
     BOOLEAN old = 9;
-    CHECK(RtlSetProcessIsCritical(TRUE, &old, FALSE) < 0 && old == FALSE);
+    EQUAL((ULONG)RtlSetProcessIsCritical(TRUE, &old, FALSE), (ULONG)STATUS_PRIVILEGE_NOT_HELD);
+    EQUAL(old, FALSE);
     EQUAL((ULONG)RtlSetProcessIsCritical(TRUE, NULL, TRUE), (ULONG)STATUS_UNSUCCESSFUL); // inferred
-    CHECK(RtlSetThreadIsCritical(TRUE, NULL, FALSE) < 0);
+    old = 9;
+    EQUAL((ULONG)RtlSetThreadIsCritical(TRUE, &old, FALSE), (ULONG)STATUS_PRIVILEGE_NOT_HELD);
+    EQUAL(old, FALSE);
     BOOL critical = 9;
     BOOL(WINAPI * is_critical)(HANDLE, BOOL *) =
         (void *)GetProcAddress(GetModuleHandleA("kernel32.dll"), "IsProcessCritical");

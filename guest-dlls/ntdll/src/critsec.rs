@@ -316,7 +316,7 @@ pub extern "system" fn RtlQueryCriticalSectionOwner(_event: Ptr) -> u64 {
 }
 
 /// `FLG_CRITSEC_EVENT_CREATION`.
-const FLG_CRITSEC_EVENT_CREATION: u32 = 0x10_0000;
+const FLG_CRITSEC_EVENT_CREATION: u32 = 0x1000_0000;
 
 /// `PPEB RtlEnableEarlyCriticalSectionEventCreation(VOID)`: sets the flag in
 /// `PEB.NtGlobalFlag` (phnt). It says when a section's event is made, and a

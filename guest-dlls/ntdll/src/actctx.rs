@@ -1111,19 +1111,19 @@ fn search<R>(
     None
 }
 
-/// The path the active context gives the DLL file `name`, and where the name starts in it: in its assembly's directory, which is
-/// `System32` for the ones built in (D316).
-pub(crate) fn dll_file(name: impl Iterator<Item = u16> + Clone) -> Option<Result<(Scratch, usize), NtStatus>> {
+/// The path the active context gives the DLL file `name`: in its assembly's
+/// directory, which is `System32` for the ones built in (D316).
+pub(crate) fn dll_file(name: impl Iterator<Item = u16> + Clone) -> Option<Result<Scratch, NtStatus>> {
     search(
         |b| b.find(blob::S_DLL, name.clone()),
         |_, b, f| {
             // The roster counts from 1.
             let directory = b.assembly((f.roster as usize).saturating_sub(1)).directory;
-            let start = directory.len as usize / 2 + 1;
-            let mut path = scratch(start + name.clone().count()).ok_or(NtStatus::NO_MEMORY)?;
+            let n = directory.len as usize / 2 + 1 + name.clone().count();
+            let mut path = scratch(n).ok_or(NtStatus::NO_MEMORY)?;
             let units = b.units(directory).chain([u16::from(b'\\')]).chain(name.clone());
             path.iter_mut().zip(units).for_each(|(to, u)| *to = u);
-            Ok((path, start))
+            Ok(path)
         },
     )
 }

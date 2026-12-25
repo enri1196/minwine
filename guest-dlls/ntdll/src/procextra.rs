@@ -14,37 +14,101 @@ use crate::strings::RtlCreateUnicodeString;
 use crate::stubs;
 
 /// `VOID RtlAssert(PVOID VoidFailedAssertion, PVOID VoidFileName, ULONG
-/// LineNumber, PSTR MutableMessage)`: the text goes to minwine's log, and then
-/// the prompt a debugger would answer is a breakpoint, which ends a program
-/// that does not handle it. The prompt is known from ReactOS's
-/// `sdk/lib/rtl/assert.c`; that nobody answering it is an unhandled breakpoint
-/// is inferred.
+/// LineNumber, PSTR MutableMessage)`: a line in minwine's log and then a
+/// breakpoint, which ends a program that does not handle it. That there is a
+/// breakpoint when no debugger is there is inferred.
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlAssert(assertion: Ptr, file: Ptr, line: u32, message: Ptr) {
-    let text = |at: Ptr| if at == 0 { &[][..] } else { ptr::bytes(wide(at), ptr::strlen(wide(at)) as usize) };
-    let mut digits = [0u8; 10];
-    let mut left = line;
+    let mut digits = [0u8; 16];
+    let line = number(line.into(), 10, &mut digits);
+    let note = text(message);
+    let (open, close): (&[u8], &[u8]) = if note.is_empty() { (b"", b"") } else { (b" (", b")") };
+    let what = text(assertion);
+    log(&[b"RtlAssert at ", text(file), b":", line, b": \"", what, b"\" does not hold", open, note, close]);
+    breakpoint();
+}
+
+/// The NUL-terminated bytes at `at`; none for NULL.
+fn text<'a>(at: Ptr) -> &'a [u8] {
+    if at == 0 { &[] } else { ptr::bytes(wide(at), ptr::strlen(wide(at)) as usize) }
+}
+
+/// `v` in base `base`, 10 or 16.
+fn number(mut v: u64, base: u64, digits: &mut [u8; 16]) -> &[u8] {
     let mut n = digits.len();
     loop {
         n -= 1;
-        digits[n] = b'0' + (left % 10) as u8;
-        left /= 10;
-        if left == 0 {
-            break;
+        digits[n] = b"0123456789abcdef"[(v % base) as usize];
+        v /= base;
+        if v == 0 || n == 0 {
+            return &digits[n..];
         }
     }
-    log(&[
-        b"Assertion failed: ",
-        text(message),
-        text(assertion),
-        b"; source file: ",
-        text(file),
-        b", line ",
-        &digits[n..],
-    ]);
+}
+
+fn breakpoint() {
     let mut record =
         ExceptionRecord { exception_code: NtStatus::BREAKPOINT.to_raw(), number_parameters: 1, ..Default::default() };
     crate::except::RtlRaiseException(addr_of(&mut record));
+}
+
+/// `VOID RtlApplicationVerifierStop(ULONG_PTR Code, PSTR Message, ULONG_PTR
+/// Param1, PSTR Description1, … ULONG_PTR Param4, PSTR Description4)`
+/// (`winnt.h`): "reports an Application Verifier stop, breaking into the
+/// debugger with the supplied diagnostic parameters" (phnt). The report is
+/// lines of minwine's log; that the breakpoint also comes when no debugger is
+/// there is inferred.
+#[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)]
+pub extern "system" fn RtlApplicationVerifierStop(
+    code: Ptr,
+    message: Ptr,
+    param1: Ptr,
+    description1: Ptr,
+    param2: Ptr,
+    description2: Ptr,
+    param3: Ptr,
+    description3: Ptr,
+    param4: Ptr,
+    description4: Ptr,
+) {
+    let mut digits = [0u8; 16];
+    log(&[b"RtlApplicationVerifierStop: stop 0x", number(wide(code), 16, &mut digits), b": ", text(message)]);
+    for (value, description) in
+        [(param1, description1), (param2, description2), (param3, description3), (param4, description4)]
+    {
+        // One without a description is not there.
+        if description != 0 {
+            log(&[b"    0x", number(wide(value), 16, &mut digits), b": ", text(description)]);
+        }
+    }
+    breakpoint();
+}
+
+/// `RtlNtdllName`'s text.
+static NTDLL_NAME: [u16; 10] = {
+    let mut units = [0; 10];
+    let name = b"ntdll.dll";
+    let mut i = 0;
+    while i < name.len() {
+        units[i] = name[i] as u16;
+        i += 1;
+    }
+    units
+};
+
+/// `PCWSTR RtlNtdllName`: a variable, not a function (phnt).
+#[allow(non_upper_case_globals)]
+#[unsafe(no_mangle)]
+pub static RtlNtdllName: &[u16; 10] = &NTDLL_NAME;
+
+/// `OS_DEPLOYEMENT_STATE_VALUES RtlOsDeploymentState(DWORD Flags)`
+/// (`winnt.h`): not a compact installation. That no flag changes the answer is
+/// inferred.
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlOsDeploymentState(_flags: u32) -> u32 {
+    const OS_DEPLOYMENT_STANDARD: u32 = 1;
+    OS_DEPLOYMENT_STANDARD
 }
 
 /// `LDR_FAILURE_DATA` (phnt).
@@ -207,7 +271,9 @@ refused! {
     /// `NTSTATUS RtlDebugPrintTimes(VOID)`
     RtlDebugPrintTimes() = NOT_SUPPORTED: "no times are collected";
     /// `NTSTATUS RtlGetLocaleFileMappingAddress(PVOID *BaseAddress, PLCID
-    /// DefaultLocaleId, PLARGE_INTEGER DefaultCasingTableSize)`
+    /// DefaultLocaleId, PLARGE_INTEGER DefaultCasingTableSize)`: phnt has a
+    /// fourth argument, a pointer, and llvm-mingw's i686 library takes 12
+    /// bytes as here (D1127).
     RtlGetLocaleFileMappingAddress(_base: Ptr, _locale: Ptr, _size: Ptr) = NOT_SUPPORTED: "there is no locale.nls";
     /// `NTSTATUS LdrSetImplicitPathOptions(PVOID DllHandle, ULONG
     /// ImplicitPathOptions)`
@@ -215,8 +281,9 @@ refused! {
     /// `NTSTATUS LdrProcessInitializationComplete(VOID)`
     LdrProcessInitializationComplete() = NOT_SUPPORTED: "the loader waits for no such word";
     /// `NTSTATUS RtlComputeImportTableHash(HANDLE FileHandle, PUCHAR Hash,
-    /// ULONG ImportTableHashRevision)`
-    RtlComputeImportTableHash(_file: Ptr, _hash: Ptr, _revision: u32) = NOT_SUPPORTED: "the hash is not documented";
+    /// ULONG ImportTableHashRevision)`: 16 bytes, of revision 1 (phnt).
+    RtlComputeImportTableHash(_file: Ptr, _hash: Ptr, _revision: u32) = NOT_SUPPORTED:
+        "how the hash is computed is not documented";
 }
 
 /// `BOOL LdrInitShimEngineDynamic(PVOID ImageBase, PVOID ShimData)`: FALSE when

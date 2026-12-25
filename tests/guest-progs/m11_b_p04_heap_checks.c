@@ -126,6 +126,10 @@ static void contents(void) {
     CHECK(a != NULL);
     HeapFree(heap, 0, a);
     EQUAL(RtlCompactHeap(NULL, 0), 0);
+    // Which error is inferred.
+    SetLastError(0);
+    EQUAL(HeapCompact(NULL, 0), 0);
+    EQUAL(GetLastError(), ERROR_INVALID_HANDLE);
 
     // Past the start, where the heap links its free blocks.
     a = HeapAlloc(heap, 0, 20000);
@@ -180,17 +184,44 @@ static void contents(void) {
     HeapDestroy(heap);
 }
 
-// The blocks this thread's cache holds come back to the process heap.
+// The blocks a thread keeps when it frees them (D393) are other threads' only
+// after a flush.
+enum { KEPT = 8, KEPT_SIZE = 200 };
+static void *kept[KEPT];
+static HANDLE turn[2];
+static int met[2];
+static DWORD WINAPI meets(void *unused) {
+    (void)unused;
+    for (int round = 0; round < 2; round++) {
+        WaitForSingleObject(turn[0], 20000);
+        void *p[KEPT];
+        for (int i = 0; i < KEPT; i++) {
+            p[i] = HeapAlloc(GetProcessHeap(), 0, KEPT_SIZE);
+            for (int k = 0; k < KEPT; k++)
+                met[round] += p[i] == kept[k];
+        }
+        // Held to the end: a free one would go to this thread's own.
+        SetEvent(turn[1]);
+    }
+    return 0;
+}
 static void flushed(void) {
-    void *p[8];
-    for (int i = 0; i < 8; i++)
-        p[i] = HeapAlloc(GetProcessHeap(), 0, 48);
-    for (int i = 0; i < 8; i++)
-        HeapFree(GetProcessHeap(), 0, p[i]);
-    RtlFlushHeaps();
-    RtlFlushHeaps();
-    void *again = HeapAlloc(GetProcessHeap(), 0, 48);
-    CHECK(again && HeapFree(GetProcessHeap(), 0, again) && RtlValidateProcessHeaps());
+    turn[0] = CreateEventW(NULL, FALSE, FALSE, NULL), turn[1] = CreateEventW(NULL, FALSE, FALSE, NULL);
+    HANDLE thread = CreateThread(NULL, 0, meets, NULL, 0, NULL);
+    for (int i = 0; i < KEPT; i++)
+        kept[i] = HeapAlloc(GetProcessHeap(), 0, KEPT_SIZE);
+    for (int i = 0; i < KEPT; i++)
+        HeapFree(GetProcessHeap(), 0, kept[i]);
+    for (int round = 0; round < 2; round++) {
+        if (round)
+            RtlFlushHeaps();
+        SetEvent(turn[0]);
+        EQUAL(WaitForSingleObject(turn[1], 20000), 0);
+    }
+    EQUAL(met[0], 0);
+    EQUAL(met[1], KEPT);
+    WaitForSingleObject(thread, 20000);
+    CHECK(RtlValidateProcessHeaps());
 }
 
 static int first, second;
@@ -235,7 +266,7 @@ int main(void) {
     char *peb = (char *)__readfsdword(0x30);
 #endif
     CHECK(RtlEnableEarlyCriticalSectionEventCreation() == peb);
-    EQUAL(RtlGetNtGlobalFlags(), flags | 0x100000);
+    EQUAL(RtlGetNtGlobalFlags(), flags | 0x10000000);
 
 #ifdef _WIN64
     char from[100], to[100];

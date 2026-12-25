@@ -248,55 +248,31 @@ pub extern "system" fn RtlSetThreadSubProcessTag(tag: Ptr) -> u64 {
     wide(was)
 }
 
-/// `BreakOnTermination` of the process or the thread, read into `old` and set.
-/// With `check` nothing is set unless the image asks for critical breaks
+/// Whether the process or the thread is critical: it is not, as `old` learns,
+/// and it takes `SeDebugPrivilege` to change that, which the caller does not
+/// have. With `check` the image must have asked for critical breaks first
 /// (`FLG_ENABLE_SYSTEM_CRIT_BREAKS`, inferred).
-fn critical(on: u8, old: Ptr, check: u8, query: impl Fn(Ptr) -> u32, set: impl Fn(Ptr) -> u32) -> u32 {
+fn critical(old: Ptr, check: u8) -> u32 {
     const SYSTEM_CRIT_BREAKS: u32 = 0x0010_0000;
     if check != 0 && process::RtlGetNtGlobalFlags() & SYSTEM_CRIT_BREAKS == 0 {
         return NtStatus::UNSUCCESSFUL.to_raw();
     }
-    let mut value = 0u32;
     if old != 0 {
         write_u8(wide(old), 0);
-        let s = query(narrow(addr_of(&mut value)));
-        if NtStatus(s).is_error() {
-            return s;
-        }
-        write_u8(wide(old), (value != 0).into());
     }
-    value = u32::from(on != 0);
-    set(narrow(addr_of(&mut value)))
+    NtStatus::PRIVILEGE_NOT_HELD.to_raw()
 }
 
 /// `NTSTATUS __cdecl RtlSetProcessIsCritical(BOOLEAN NewValue, PBOOLEAN
-/// OldValue, BOOLEAN CheckFlag)`: the NT layer makes no process critical, and
-/// its status is the answer.
+/// OldValue, BOOLEAN CheckFlag)`
 #[unsafe(no_mangle)]
-pub extern "C" fn RtlSetProcessIsCritical(on: u8, old: Ptr, check: u8) -> u32 {
-    const CLASS: u32 = nt_types::procinfo::PROCESS_BREAK_ON_TERMINATION;
-    let own = narrow(Handle::CURRENT_PROCESS.0);
-    critical(
-        on,
-        old,
-        check,
-        |v| stubs::NtQueryInformationProcess(own, CLASS, v, 4, 0),
-        |v| stubs::NtSetInformationProcess(own, CLASS, v, 4),
-    )
+pub extern "C" fn RtlSetProcessIsCritical(_on: u8, old: Ptr, check: u8) -> u32 {
+    critical(old, check)
 }
 
 /// `NTSTATUS __cdecl RtlSetThreadIsCritical(BOOLEAN NewValue, PBOOLEAN
-/// OldValue, BOOLEAN CheckFlag)`, likewise.
+/// OldValue, BOOLEAN CheckFlag)`
 #[unsafe(no_mangle)]
-pub extern "C" fn RtlSetThreadIsCritical(on: u8, old: Ptr, check: u8) -> u32 {
-    /// `ThreadBreakOnTermination`.
-    const CLASS: u32 = 18;
-    let own = narrow(Handle::CURRENT_THREAD.0);
-    critical(
-        on,
-        old,
-        check,
-        |v| stubs::NtQueryInformationThread(own, CLASS, v, 4, 0),
-        |v| stubs::NtSetInformationThread(own, CLASS, v, 4),
-    )
+pub extern "C" fn RtlSetThreadIsCritical(_on: u8, old: Ptr, check: u8) -> u32 {
+    critical(old, check)
 }

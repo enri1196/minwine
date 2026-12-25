@@ -2358,8 +2358,8 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   of images locked in memory, and the trace of the last 64 unloaded DLLs;
   activation contexts in a program's own stack frames, user stacks, and
   `RtlCreateUserProcess` for 64-bit programs; the file a DLL name stands for in
-  the active activation context, failed assertions and loads, and a token's
-  object directory.
+  the active activation context, failed assertions, verifier stops and loads,
+  and a token's object directory.
 
 ## Open
 

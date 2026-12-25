@@ -132,7 +132,7 @@ pub extern "system" fn EtwEventWriteTransfer(
 #[unsafe(no_mangle)]
 pub extern "system" fn EtwEventSetInformation(handle: u64, class: u32, _info: Ptr, _len: u32) -> u32 {
     let _info = nt_types::wide(_info);
-    if !live(handle) {
+    if handle & CLASSIC != 0 || !live(handle) {
         return ERROR_INVALID_HANDLE;
     }
     if class > 3 { ERROR_NOT_SUPPORTED } else { ERROR_SUCCESS }

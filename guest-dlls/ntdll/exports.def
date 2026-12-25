@@ -1489,3 +1489,6 @@ LdrSetImplicitPathOptions
 RtlComputeImportTableHash
 LdrProcessInitializationComplete
 LdrInitShimEngineDynamic
+RtlApplicationVerifierStop
+RtlNtdllName DATA
+RtlOsDeploymentState

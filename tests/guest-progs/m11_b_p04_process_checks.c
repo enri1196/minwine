@@ -47,40 +47,158 @@ NT(IMAGE_NT_HEADERS *) RtlImageNtHeader(void *);
 #define ST_NOT_IMPLEMENTED 0xC0000002u
 #define ST_NAME_NOT_FOUND 0xC0000034u
 
-static void stacks(void) {
-    static const struct {
-        SIZE_T commit, reserve;
-        ULONG_PTR alignment;
-        SIZE_T size;
-    } cases[] = {
-        {0x2800, 0x51000, 0x10000, 0x60000}, // to the granularity
-        {0x90000, 0x50000, 0x10000, 0x100000}, // to 1 MB for a larger commit
-        {0x3000, 0x50000, 0x200000, 0x200000},
-        {0x3000, 0x50000, 1, 0x50000},
-    };
-    Stack s;
-    for (int i = 0; i < (int)COUNT(cases); i++) {
-        memset(&s, 0xCC, sizeof s);
-        EQUAL(RtlCreateUserStack(cases[i].commit, cases[i].reserve, 0, 0x1000, cases[i].alignment, &s), 0);
-        EQUAL((char *)s.Base - (char *)s.Allocation, cases[i].size);
-        CHECK(!s.OldBase && !s.OldLimit && s.Limit > s.Allocation && s.Limit < s.Base);
-        ((volatile char *)s.Base)[-1] = 1;
-        *(volatile char *)s.Limit = 1;
-        MEMORY_BASIC_INFORMATION lowest;
-        VirtualQuery(s.Allocation, &lowest, sizeof lowest);
-        EQUAL(lowest.State, MEM_RESERVE);
-        EQUAL(RtlFreeUserStack(s.Allocation), 0);
-        VirtualQuery(s.Allocation, &lowest, sizeof lowest);
-        EQUAL(lowest.State, MEM_FREE);
+// Calls `f(argument)` on the stack `base`, as a switch of fibers would: the
+// thread block says which stack it is, and the old one comes back.
+ULONG_PTR __cdecl on_stack(void *base, void *limit, void *allocation, ULONG_PTR(__cdecl *f)(ULONG_PTR),
+                           ULONG_PTR argument);
+#ifdef _WIN64
+__asm__(".globl on_stack\n"
+        "on_stack:\n"
+        "  pushq %rbp\n"
+        "  movq %rsp, %rbp\n"
+        "  pushq %gs:0x08\n"
+        "  pushq %gs:0x10\n"
+        "  pushq %gs:0x1478\n"
+        "  movq 0x30(%rbp), %rax\n"
+        "  movq %rcx, %gs:0x08\n"
+        "  movq %rdx, %gs:0x10\n"
+        "  movq %r8, %gs:0x1478\n"
+        "  leaq -0x20(%rcx), %rsp\n"
+        "  movq %rax, %rcx\n"
+        "  callq *%r9\n"
+        "  leaq -0x18(%rbp), %rsp\n"
+        "  popq %gs:0x1478\n"
+        "  popq %gs:0x10\n"
+        "  popq %gs:0x08\n"
+        "  popq %rbp\n"
+        "  retq\n");
+#else
+__asm__(".globl _on_stack\n"
+        "_on_stack:\n"
+        "  pushl %ebp\n"
+        "  movl %esp, %ebp\n"
+        "  pushl %fs:0x4\n"
+        "  pushl %fs:0x8\n"
+        "  pushl %fs:0xE0C\n"
+        "  movl 8(%ebp), %eax\n"
+        "  movl %eax, %fs:0x4\n"
+        "  movl 12(%ebp), %ecx\n"
+        "  movl %ecx, %fs:0x8\n"
+        "  movl 16(%ebp), %ecx\n"
+        "  movl %ecx, %fs:0xE0C\n"
+        "  movl 20(%ebp), %ecx\n"
+        "  movl 24(%ebp), %edx\n"
+        "  leal -16(%eax), %esp\n"
+        "  movl %edx, (%esp)\n"
+        "  calll *%ecx\n"
+        "  leal -12(%ebp), %esp\n"
+        "  popl %fs:0xE0C\n"
+        "  popl %fs:0x8\n"
+        "  popl %fs:0x4\n"
+        "  popl %ebp\n"
+        "  retl\n");
+#endif
+
+// Where the innermost `down` was, and what the thread block and the memory
+// manager said of the stack there.
+static struct {
+    char *at;
+    ULONG_PTR low, high;
+    MEMORY_BASIC_INFORMATION memory;
+} deepest;
+
+// `left` frames of half a page and more below its caller's.
+static __attribute__((noinline)) ULONG_PTR __cdecl down(ULONG_PTR left) {
+    volatile char frame[0x900];
+    frame[0] = (char)left;
+    if (!left) {
+        deepest.at = (char *)frame;
+        NT_TIB *tib = (NT_TIB *)NtCurrentTeb();
+        deepest.low = (ULONG_PTR)tib->StackLimit, deepest.high = (ULONG_PTR)tib->StackBase;
+        VirtualQuery((void *)frame, &deepest.memory, sizeof deepest.memory);
+        return 0;
     }
-    // The program's own sizes.
-    IMAGE_NT_HEADERS *nt = RtlImageNtHeader(GetModuleHandleW(NULL));
-    EQUAL(RtlCreateUserStack(0, 0, 0, 0x1000, 0x10000, &s), 0);
-    EQUAL((char *)s.Base - (char *)s.Allocation, nt->OptionalHeader.SizeOfStackReserve);
-    EQUAL(RtlFreeUserStack(s.Allocation), 0);
-    EQUAL(RtlCreateUserStack(0, 0, 0, 0, 0x10000, &s), ST_INVALID_PARAMETER);
-    EQUAL(RtlCreateUserStack(0, 0, 0, 0x1000, 0, &s), ST_INVALID_PARAMETER);
-    CHECK((LONG)RtlFreeUserStack(s.Allocation) < 0);
+    ULONG_PTR deeper = down(left - 1);
+    return deeper + (frame[0] == (char)left);
+}
+
+static Stack inner;
+static ULONG_PTR __cdecl to_the_inner(ULONG_PTR frames) {
+    ULONG_PTR here = down(3);
+    char *mine = deepest.at;
+    ULONG_PTR there = on_stack(inner.Base, inner.Limit, inner.Allocation, down, frames);
+    CHECK(deepest.at < (char *)inner.Base && deepest.at > (char *)inner.Allocation);
+    return here == 3 && there == frames && down(3) == 3 && deepest.at == mine;
+}
+
+static DWORD WINAPI default_size(void *out) {
+    ULONG_PTR low = 0, high = 0;
+    void(WINAPI * limits)(ULONG_PTR *, ULONG_PTR *) =
+        (void *)GetProcAddress(GetModuleHandleA("kernel32.dll"), "GetCurrentThreadStackLimits");
+    limits(&low, &high);
+    *(SIZE_T *)out = high - low;
+    return 0;
+}
+
+static SIZE_T size_of(const Stack *s) {
+    return (char *)s->Base - (char *)s->Allocation;
+}
+
+static void stacks(void) {
+    Stack outer;
+    MEMORY_BASIC_INFORMATION m;
+    EQUAL(RtlCreateUserStack(0x2000, 0x70000, 0, 0x1000, 0x10000, &outer), 0);
+    EQUAL(RtlCreateUserStack(0x5000, 0x30000, 0, 0x1000, 0x10000, &inner), 0);
+    CHECK(size_of(&outer) >= 0x70000 && size_of(&inner) >= 0x30000);
+    // No old kind of stack: all of it is one reservation, which ends at the
+    // base; what is committed starts at the limit.
+    CHECK(!outer.OldBase && !outer.OldLimit);
+    CHECK(VirtualQuery((char *)outer.Base - 1, &m, sizeof m) && m.AllocationBase == outer.Allocation);
+    CHECK(VirtualQuery(outer.Base, &m, sizeof m) && m.AllocationBase != outer.Allocation);
+    CHECK((char *)outer.Base - (char *)outer.Limit >= 0x2000);
+    CHECK(VirtualQuery(outer.Limit, &m, sizeof m) && m.State == MEM_COMMIT && m.Protect == PAGE_READWRITE);
+    CHECK(VirtualQuery((char *)outer.Limit - 1, &m, sizeof m) && m.AllocationBase == outer.Allocation);
+    CHECK(m.State != MEM_COMMIT || m.Protect & PAGE_GUARD);
+
+    // 100 frames, far below the two pages asked to be committed.
+    EQUAL(on_stack(outer.Base, outer.Limit, outer.Allocation, down, 100), 100);
+    CHECK((char *)outer.Base - deepest.at > 100 * 0x900 && deepest.at > (char *)outer.Allocation);
+    CHECK(deepest.high == (ULONG_PTR)outer.Base && deepest.low <= (ULONG_PTR)deepest.at);
+    CHECK(deepest.memory.AllocationBase == outer.Allocation && deepest.memory.State == MEM_COMMIT);
+    // From one to the other and back.
+    EQUAL(on_stack(outer.Base, outer.Limit, outer.Allocation, to_the_inner, 40), 1);
+
+    // It goes by its allocation base, once (phnt).
+    CHECK((LONG)RtlFreeUserStack(outer.Limit) < 0);
+    EQUAL(on_stack(outer.Base, outer.Limit, outer.Allocation, down, 5), 5);
+    EQUAL(RtlFreeUserStack(outer.Allocation), 0);
+    CHECK(VirtualQuery(outer.Allocation, &m, sizeof m) && m.State == MEM_FREE);
+    CHECK((LONG)RtlFreeUserStack(outer.Allocation) < 0);
+    EQUAL(on_stack(inner.Base, inner.Limit, inner.Allocation, down, 9), 9);
+    EQUAL(RtlFreeUserStack(inner.Allocation), 0);
+
+    // More committed than reserved: the reservation grows to whole megabytes
+    // (Learn, "Thread Stack Size"), and what was asked for is there at once.
+    EQUAL(RtlCreateUserStack(0x134000, 0x20000, 0, 0x1000, 0x10000, &outer), 0);
+    EQUAL(size_of(&outer), 0x200000);
+    CHECK((char *)outer.Limit <= (char *)outer.Base - 0x134000);
+    memset((char *)outer.Base - 0x134000, 1, 0x134000);
+    EQUAL(RtlFreeUserStack(outer.Allocation), 0);
+
+    // Without sizes, a new thread's.
+    SIZE_T usual = 0;
+    HANDLE thread = CreateThread(NULL, 0, default_size, &usual, 0, NULL);
+    WaitForSingleObject(thread, 20000);
+    CloseHandle(thread);
+    EQUAL(RtlCreateUserStack(0, 0, 0, 0x1000, 0x10000, &outer), 0);
+    EQUAL(size_of(&outer), usual);
+    EQUAL(RtlFreeUserStack(outer.Allocation), 0);
+#ifdef _WIN64
+    // One high bit of a 32-bit address that must be zero, and those above it.
+    EQUAL(RtlCreateUserStack(0x2000, 0x40000, 1, 0x1000, 0x10000, &outer), 0);
+    CHECK((ULONG_PTR)outer.Base <= 0x80000000);
+    EQUAL(RtlFreeUserStack(outer.Allocation), 0);
+#endif
 }
 
 static void *parameters(const WCHAR *image, const WCHAR *line) {

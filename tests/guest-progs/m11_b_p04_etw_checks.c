@@ -14,6 +14,7 @@
 
 NTP(EtwEventRegister, const GUID *, void *, void *, REGHANDLE *);
 NTP(EtwEventUnregister, REGHANDLE);
+NTP(EtwEventSetInformation, REGHANDLE, EVENT_INFO_CLASS, void *, ULONG);
 NTP(EtwEventActivityIdControl, ULONG, GUID *);
 NTP(EtwEventWriteEx, REGHANDLE, const EVENT_DESCRIPTOR *, ULONG64, ULONG, const GUID *, const GUID *, ULONG,
     EVENT_DATA_DESCRIPTOR *);
@@ -29,6 +30,7 @@ static UCHAR(NTAPI *EtwGetTraceEnableLevel)(TRACEHANDLE);
 NTP(EtwTraceMessageVa, TRACEHANDLE, ULONG, const GUID *, USHORT, va_list);
 static ULONG(__cdecl *EtwTraceMessage)(TRACEHANDLE, ULONG, const GUID *, USHORT, ...);
 
+#define SET_TRAITS (EVENT_INFO_CLASS)2 // EventProviderSetTraits, which mingw-w64 lacks
 static const GUID provider = {0x04040404, 1, 1, {1}}, zero;
 
 static ULONG va(TRACEHANDLE h, ULONG flags, ...) {
@@ -80,7 +82,10 @@ static void writes(void) {
     EQUAL(EtwEventWriteFull(h, &event, 0, &provider, NULL, 0, NULL), 0);
     EQUAL(EtwEventWriteString(h, 4, 1, L"text"), 0);
     EQUAL(EtwEventWriteString(h, 4, 1, NULL), ERROR_INVALID_PARAMETER);
+    BYTE traits[4] = {4};
+    EQUAL(EtwEventSetInformation(h, SET_TRAITS, traits, sizeof traits), 0);
     EQUAL(EtwEventUnregister(h), 0);
+    EQUAL(EtwEventSetInformation(h, SET_TRAITS, traits, sizeof traits), ERROR_INVALID_HANDLE);
     EQUAL(EtwEventWriteEx(h, &event, 0, 0, NULL, NULL, 0, NULL), ERROR_INVALID_HANDLE);
     EQUAL(EtwEventWriteFull(h, &event, 0, NULL, NULL, 0, NULL), ERROR_INVALID_HANDLE);
     EQUAL(EtwEventWriteString(h, 4, 1, L"text"), ERROR_INVALID_HANDLE);
@@ -109,6 +114,8 @@ static void classic(void) {
     // The two kinds of registration are not one another's (inferred).
     EQUAL(EtwEventWriteEx(h, &event, 0, 0, NULL, NULL, 0, NULL), ERROR_INVALID_HANDLE);
     EQUAL(EtwEventUnregister(h), ERROR_INVALID_HANDLE);
+    BYTE traits[4] = {4};
+    EQUAL(EtwEventSetInformation(h, SET_TRAITS, traits, sizeof traits), ERROR_INVALID_HANDLE);
     EQUAL(EtwUnregisterTraceGuids(h), 0);
     EQUAL(EtwUnregisterTraceGuids(h), ERROR_INVALID_PARAMETER);
     EQUAL(EtwUnregisterTraceGuids(0), ERROR_INVALID_PARAMETER);
@@ -133,7 +140,7 @@ static void classic(void) {
 }
 
 int main(void) {
-    CHECK(IMPORT(EtwEventRegister) && IMPORT(EtwEventUnregister) && IMPORT(EtwEventActivityIdControl) &&
+    CHECK(IMPORT(EtwEventRegister) && IMPORT(EtwEventUnregister) && IMPORT(EtwEventSetInformation) && IMPORT(EtwEventActivityIdControl) &&
           IMPORT(EtwEventWriteEx) && IMPORT(EtwEventWriteFull) && IMPORT(EtwEventWriteString) &&
           IMPORT(EtwRegisterTraceGuidsW) && IMPORT(EtwUnregisterTraceGuids) && IMPORT(EtwGetTraceLoggerHandle) &&
           IMPORT(EtwGetTraceEnableFlags) && IMPORT(EtwGetTraceEnableLevel) && IMPORT(EtwTraceMessageVa) &&

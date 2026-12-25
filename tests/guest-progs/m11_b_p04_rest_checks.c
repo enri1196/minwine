@@ -2,7 +2,7 @@
 // link: ntdll advapi32
 //
 // M11, D1167: the file a name stands for in the active activation context,
-// RtlAssert, the loader's failure data, silent process exits, a token's object
+// RtlAssert and verifier stops, the loader's failure data, silent process exits, a token's object
 // directory, OWNER RIGHTS entries, and the calls minwine refuses. Checked by
 // the program itself (D49): Wine lacks nearly all of them. The checks marked
 // "inferred" are minwine's, not Windows'.
@@ -54,26 +54,47 @@ static void isolation(void) {
     WCHAR room[MAX_PATH] = {0}, wanted[MAX_PATH];
     Unicode fixed = {0, sizeof room, room}, dynamic = {0};
     ULONG flags = 9;
-    SIZE_T prefix = 9, need = 9;
-    EQUAL(RtlDosApplyFileIsolationRedirection_Ustr(0, &name, &dll, &fixed, NULL, &used, &flags, &prefix, &need),
+    SIZE_T size = 9, need = 9;
+    EQUAL(RtlDosApplyFileIsolationRedirection_Ustr(0, &name, &dll, &fixed, NULL, &used, &flags, &size, &need),
           ST_KEY_NOT_FOUND);
-    CHECK(!used && !need);
+    CHECK(!used && !size && !need && !flags); // inferred
 
     ULONG_PTR cookie;
     CHECK(ActivateActCtx(h, &cookie));
     // The root's own files are beside its manifest.
-    EQUAL(RtlDosApplyFileIsolationRedirection_Ustr(0, &name, &dll, &fixed, NULL, &used, &flags, &prefix, &need), 0);
+    EQUAL(RtlDosApplyFileIsolationRedirection_Ustr(0, &name, &dll, &fixed, NULL, &used, &flags, &size, &need), 0);
     MultiByteToWideChar(CP_ACP, 0, path, -1, wanted, MAX_PATH);
-    WCHAR *file = wcsrchr(wanted, '\\') + 1;
-    EQUAL(prefix, file - wanted);
-    wcscpy(file, L"P04Redir.dll");
+    wcscpy(wcsrchr(wanted, '\\') + 1, L"P04Redir.dll");
     CHECK(used == &fixed && !wcsicmp(room, wanted) && fixed.Length == 2 * wcslen(wanted));
-    // A path's last component counts, a name with a dot gets no extension.
-    static const struct {
+    // phnt: the redirected name's size in bytes, and the bytes it requires.
+    EQUAL(size, 2 * wcslen(wanted));
+    EQUAL(need, 2 * wcslen(wanted) + 2);
+    // Only a bare name or one in the system directory is redirected (known
+    // from ReactOS's tests of Windows, not observed by us); a name with a dot
+    // gets no extension.
+    WCHAR system[MAX_PATH], upper[MAX_PATH], below[MAX_PATH], beside[MAX_PATH];
+    GetSystemDirectoryW(system, MAX_PATH);
+    wsprintfW(upper, L"%s\\P04REDIR", system);
+    CharUpperW(upper);
+    wsprintfW(below, L"%s\\drivers\\p04redir.dll", system);
+    wsprintfW(beside, L"%s2\\p04redir.dll", system);
+    wcscat(system, L"\\p04redir.dll");
+    const struct {
         const WCHAR *name;
         BOOL found;
-    } names[] = {{L"D:\\somewhere\\p04redir.dll", TRUE}, {L"p04redir.", FALSE}, {L"p04redir.dll.dll", FALSE},
-                 {L"a.b\\p04redir", TRUE},             {L"p04redir\\", FALSE}, {L"", FALSE}};
+    } names[] = {{system, TRUE},
+                 {upper, TRUE},
+                 {L"p04REDIR.dll", TRUE},
+                 {below, FALSE},
+                 {beside, FALSE},
+                 {L"E:\\games\\p04redir.dll", FALSE},
+                 {L"bin\\p04redir", FALSE},
+                 {L".\\p04redir.dll", FALSE},
+                 {L"E:p04redir.dll", FALSE},
+                 {L"p04redir.", FALSE},
+                 {L"p04redir.dll.dll", FALSE},
+                 {L"p04redir\\", FALSE},
+                 {L"", FALSE}};
     for (int i = 0; i < (int)COUNT(names); i++) {
         Unicode n = us(names[i].name);
         EQUAL(RtlDosApplyFileIsolationRedirection_Ustr(0, &n, &dll, &fixed, NULL, &used, NULL, NULL, NULL),
@@ -86,12 +107,14 @@ static void isolation(void) {
     // A built-in assembly's file is in System32 (D316).
     Unicode controls = us(L"comctl32"), little = {0, 10, room};
     EQUAL(RtlDosApplyFileIsolationRedirection_Ustr(0, &controls, &dll, &little, &dynamic, &used, NULL, NULL, &need), 0);
-    CHECK(used == &dynamic && !need && dynamic.Buffer && GetFileAttributesW(dynamic.Buffer) != INVALID_FILE_ATTRIBUTES);
+    EQUAL(need, sizeof L"C:\\Windows\\System32\\comctl32.dll");
+    CHECK(used == &dynamic && dynamic.Buffer && GetFileAttributesW(dynamic.Buffer) != INVALID_FILE_ATTRIBUTES);
     CHECK(dynamic.Buffer && !wcsicmp(dynamic.Buffer, L"C:\\Windows\\System32\\comctl32.dll"));
     HeapFree(GetProcessHeap(), 0, dynamic.Buffer);
     EQUAL(RtlDosApplyFileIsolationRedirection_Ustr(0, &controls, &dll, &little, NULL, NULL, NULL, NULL, &need),
           ST_BUFFER_TOO_SMALL);
     EQUAL(need, sizeof L"C:\\Windows\\System32\\comctl32.dll");
+    // Refused for want of a name, a place, or a way to say which place: inferred.
     EQUAL(RtlDosApplyFileIsolationRedirection_Ustr(0, NULL, &dll, &fixed, NULL, &used, NULL, NULL, NULL),
           ST_INVALID_PARAMETER);
     EQUAL(RtlDosApplyFileIsolationRedirection_Ustr(0, &name, &dll, NULL, NULL, &used, NULL, NULL, NULL),
@@ -207,16 +230,33 @@ static void refusals(void) {
 #endif
 }
 
-int main(void) {
-    CHECK(IMPORT(RtlDosApplyFileIsolationRedirection_Ustr) && IMPORT(RtlAssert) && IMPORT(LdrGetFailureData) &&
-          IMPORT(RtlReportSilentProcessExit) && IMPORT(RtlGetTokenNamedObjectPath) && IMPORT(RtlOwnerAcesPresent) && IMPORT(RtlAddAccessAllowedAceEx));
-    isolation();
+static void stops(void) {
+    HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");
+    // A variable of ntdll's.
+    const WCHAR *const *name = (void *)GetProcAddress(ntdll, "RtlNtdllName");
+    CHECK(name && !wcscmp(*name, L"ntdll.dll"));
+    ULONG(NTAPI * deployment)(ULONG) = (void *)GetProcAddress(ntdll, "RtlOsDeploymentState");
+    CHECK(deployment && deployment(0) == 1); // OS_DEPLOYMENT_STANDARD
 
+    // A breakpoint, whoever is there to see it: inferred.
     void *handler = AddVectoredExceptionHandler(1, breaking);
     RtlAssert("1 == 2", "p04.c", 40, NULL);
     RtlAssert("x", "p04.c", 0, "message ");
     EQUAL(breaks, 2);
+    VOID(NTAPI * stop)(ULONG_PTR, PSTR, ULONG_PTR, PSTR, ULONG_PTR, PSTR, ULONG_PTR, PSTR, ULONG_PTR, PSTR) =
+        (void *)GetProcAddress(ntdll, "RtlApplicationVerifierStop");
+    CHECK(stop);
+    if (stop)
+        stop(0xAB, "p04 stops", 1, "one", ~(ULONG_PTR)0, "all", 0, NULL, 0, NULL);
+    EQUAL(breaks, 3);
     RemoveVectoredExceptionHandler(handler);
+}
+
+int main(void) {
+    CHECK(IMPORT(RtlDosApplyFileIsolationRedirection_Ustr) && IMPORT(RtlAssert) && IMPORT(LdrGetFailureData) &&
+          IMPORT(RtlReportSilentProcessExit) && IMPORT(RtlGetTokenNamedObjectPath) && IMPORT(RtlOwnerAcesPresent) && IMPORT(RtlAddAccessAllowedAceEx));
+    isolation();
+    stops();
 
     // The last failed load: inferred.
     CHECK(!LoadLibraryW(L"p04-there-is-no-dll-with-such-a-long-name.dll"));

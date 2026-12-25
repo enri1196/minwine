@@ -115,6 +115,21 @@ static void search(const WCHAR *system) {
     Unicode full = us(want);
     EQUAL(RtlDosSearchPath_Ustr(4, &path, &full, &dll, &fixed, NULL, &found, NULL, NULL), 0);
     CHECK(same(&fixed, want));
+    // Flag 4 gives the default extension to a full name that has one, when no
+    // such file is there.
+    WCHAR tool[MAX_PATH], made[MAX_PATH];
+    GetTempPathW(MAX_PATH, tool);
+    lstrcatW(tool, L"p04.tool");
+    wsprintfW(made, L"%s.dll", tool);
+    HANDLE file = CreateFileW(made, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_FLAG_DELETE_ON_CLOSE, NULL);
+    CHECK(file != INVALID_HANDLE_VALUE);
+    Unicode missing_one = us(tool);
+    EQUAL(RtlDosSearchPath_Ustr(0, &path, &missing_one, &dll, &fixed, NULL, &found, NULL, NULL), ST_NO_SUCH_FILE);
+    EQUAL(RtlDosSearchPath_Ustr(4, &path, &missing_one, NULL, &fixed, NULL, &found, NULL, NULL), ST_NO_SUCH_FILE);
+    EQUAL(RtlDosSearchPath_Ustr(4, &path, &missing_one, &dll, &fixed, NULL, &found, &prefix, NULL), 0);
+    CHECK(same(&fixed, made) && made + prefix == wcsrchr(made, L'\\') + 1);
+    CloseHandle(file);
+    EQUAL(RtlDosSearchPath_Ustr(4, &path, &missing_one, &dll, &fixed, NULL, &found, NULL, NULL), ST_NO_SUCH_FILE);
     EQUAL(RtlDosSearchPath_Ustr(0, &path, &name, NULL, &fixed, NULL, &found, NULL, NULL), ST_NO_SUCH_FILE);
     EQUAL(RtlDosSearchPath_Ustr(0, &path, &dotted, NULL, &fixed, NULL, &found, NULL, NULL), 0);
     EQUAL(RtlDosSearchPath_Ustr(2, &path, &dotted, NULL, &fixed, NULL, &found, NULL, NULL), ST_NO_SUCH_FILE);
@@ -143,6 +158,11 @@ static void nt_names(void) {
         {L"\\Device\\Null", L"\\Device\\Null", L"Null", 1},
         {L"plain", L"plain", L"plain", 1},
         {L"E:\\z", L"E:\\z", L"z", 4},
+        {L"F:/one/two.c", L"F:/one/two.c", L"two.c", 4},
+        {L"\\\\host\\disk\\w", L"\\\\host\\disk\\w", L"w", 4},
+        {L"\\\\.\\pipe\\p04", L"\\\\.\\pipe\\p04", L"p04", 4},
+        {L"E:z", L"E:z", L"E:z", 1},
+        {L"\\z", L"\\z", L"z", 1},
     };
     for (size_t i = 0; i < COUNT(cases); i++) {
         WCHAR room[64];
