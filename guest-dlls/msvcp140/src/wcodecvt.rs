@@ -81,8 +81,8 @@ pub extern "C" fn wc_encoding(this: u64) -> i32 {
 
 /// `do_in`: one `_Mbrtowc` per element while input and room remain. The
 /// result is `ok` when all the input is used, `partial` when the room ends
-/// first (D1177); an incomplete tail goes into the state (`-2`) and counts
-/// as consumed; an encoding error is `error`; a null character
+/// first (D1177); an incomplete tail (`-2`) counts as consumed, though
+/// `_Mbrtowc` keeps none of it (D1265); an encoding error is `error`; a null character
 /// converts from its one byte.
 #[allow(clippy::too_many_arguments)]
 pub extern "C" fn wc_in(t: u64, s: u64, f1: u64, l1: u64, m1: u64, f2: u64, l2: u64, m2: u64) -> i32 {

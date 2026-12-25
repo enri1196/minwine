@@ -5293,7 +5293,7 @@ msvcp140.dll ??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@PEAV?$ba
 msvcp140.dll ??Bid@locale@std@@QEAA_KXZ             tested   tests=conformance:m11_msvcp_gaps   # an unstamped id gets ++_Id_cnt under the locale lock, then keeps it (inferred) (D796)
 msvcp140.dll ?_Getcvt@_Locinfo@std@@QEBA?AU_Cvtvec@@XZ tested   tests=conformance:m11_msvcp_gaps   # the current LC_CTYPE from ucrtbase: code page, MB_CUR_MAX, C locale, lead bytes outside it (layout inferred) (D796)
 msvcp140.dll ?get_new_handler@std@@YAP6AXXZXZ       partial  tests=conformance:m11_msvcp_gaps   # NULL: msvcp140's set_new_handler is not exported, so none can be set (D796)
-msvcp140.dll _Mbrtowc                               partial  tests=conformance:m11_msvcp_gaps,crt::xlocinfo::tests   # mbrtowc's results under the _Cvtvec's page: C locale, 1252, UTF-8 restartable; other pages STATUS_NOT_IMPLEMENTED; non-BMP U+FFFD (D796)
+msvcp140.dll _Mbrtowc                               partial  tests=conformance:m11_msvcp_gaps,crt::xlocinfo::tests   # mbrtowc's results under the _Cvtvec's page: C locale, 1252, UTF-8, where a split character is -2 then -1 (native run 51756426351, D1265); other pages STATUS_NOT_IMPLEMENTED; non-BMP U+FFFD (D796)
 msvcp140.dll ?_MP_Add@std@@YAXQEA_K_K@Z             tested   tests=conformance:m11_msvcp_gaps,crt::multprec::tests   # adds to the 192-bit value (msvcp140's own representation, inferred) (D796)
 msvcp140.dll ?_MP_Get@std@@YA_KQEA_K@Z              tested   tests=conformance:m11_msvcp_gaps,crt::multprec::tests   # the low 64 bits, the remainder after _MP_Rem (D796)
 msvcp140.dll ?_MP_Mul@std@@YAXQEA_K_K1@Z            tested   tests=conformance:m11_msvcp_gaps,crt::multprec::tests   # the 128-bit product, old contents ignored (D796)
@@ -7485,7 +7485,7 @@ shell32.dll IsUserAnAdmin                            tested   tests=conformance:
 shlwapi.dll IsOS                                     partial  tests=conformance:m11_setup_calls,conformance:m11_wow64_setup   # #437 too; questions about logon and server features are FALSE (D1142)
 # D1178: the three functions Microsoft's msvcp140.dll imports that minwine lacked.
 vcruntime140.dll __AdjustPointer                         tested   tests=conformance:m11_msvcp_imports,conformance:m11_wow64_msvcp_imports,crt::cxxeh::rtti::tests   # the base sub-object a PMD places, virtual bases through the vbtable (D1178)
-ucrtbase.dll __strncnt                                   tested   tests=conformance:m11_msvcp_imports,conformance:m11_wow64_msvcp_imports   # characters before the terminator, at most count (Learn); NULL with count > 0 EINVAL and the handler (inferred) (D1178)
+ucrtbase.dll __strncnt                                   tested   tests=conformance:m11_msvcp_imports,conformance:m11_wow64_msvcp_imports   # characters before the terminator, at most count (Learn); NULL faults (count 0 native run 51756426351, other counts inferred) (D1178, D1265)
 ucrtbase.dll lgammal                                     partial  tests=conformance:m11_msvcp_imports,conformance:m11_wow64_msvcp_imports   # long double is double: lgamma's core under its own name, partial as lgamma is (D137, D1178)
 
 # D1189: waveIn with no recording device, mciSendCommand with no MCI driver,

@@ -12,12 +12,15 @@
 //            base reached through the vbtable, from the complete object and
 //            from a further derived one, whose vbtable places it elsewhere
 //   strncnt  a terminator before and after `count`, no terminator within
-//            it, a `count` of 0, NULL (inferred: as _mbsnbcnt's)
+//            it, a `count` of 0, NULL (an access violation, run 51756426351)
 //   lgammal  the bits of lgamma, exact zeros, a known value, NaN, a pole
 //            with ERANGE; the argument and the result are a `double`
 //
 // Self-check (D49): `label yes|no` lines, the number of `no` lines as the
-// exit code. The strncnt-null lines are inferred, not observed on Windows.
+// exit code. The `strncnt-null-1` line only prints what NULL with a count of 1
+// does, which no Windows run has shown (D1265): the run above ended at the
+// count of 0. Each call with NULL has a thread of its own, which an access
+// violation ends.
 //
 // m11_wow64_msvcp_imports.cpp builds it for x86.
 
@@ -41,6 +44,10 @@ __declspec(dllimport) double __cdecl lgamma(double);
 __declspec(dllimport) long double __cdecl lgammal(long double);
 __declspec(dllimport) int *__cdecl _errno(void);
 __declspec(dllimport) invalid_handler __cdecl _set_invalid_parameter_handler(invalid_handler);
+__declspec(dllimport) void *__stdcall AddVectoredExceptionHandler(DWORD, long(__stdcall *)(void **));
+__declspec(dllimport) DWORD __stdcall RemoveVectoredExceptionHandler(void *);
+__declspec(dllimport) int __stdcall GetExitCodeThread(HANDLE, DWORD *);
+__declspec(dllimport) __declspec(noreturn) void __stdcall ExitThread(DWORD);
 }
 
 struct First {
@@ -107,12 +114,60 @@ static void strncnt() {
     check("strncnt: a count of 0", __strncnt("abc", 0) == 0);
 }
 
-/// Last, so that a fault on Windows leaves every other line.
+static const DWORD FAULTED = 0xFA017;
+static void __stdcall leave() {
+    ExitThread(FAULTED);
+}
+
+/// An access violation continues in `leave`, which ends its thread. The
+/// CONTEXT's stack pointer and instruction pointer are at 0x98 and 0xF8 (x64),
+/// 0xC4 and 0xB8 (x86).
+static long __stdcall on_fault(void **pointers) {
+    const DWORD *record = (const DWORD *)pointers[0];
+    char *context = (char *)pointers[1];
+    if (record[0] != 0xC0000005)
+        return 0;
+    __UINTPTR_TYPE__ *sp = (__UINTPTR_TYPE__ *)(context + ABI(0x98, 0xC4));
+    *sp = (*sp & ~(__UINTPTR_TYPE__)15) - sizeof(void *);
+    *(__UINTPTR_TYPE__ *)(context + ABI(0xF8, 0xB8)) = (__UINTPTR_TYPE__)leave;
+    return -1;
+}
+
+static long long answer;
+static int error;
+static DWORD __stdcall ask_null(void *count) {
+    *_errno() = 0;
+    answer = (long long)__strncnt(0, (__SIZE_TYPE__)count);
+    error = *_errno();
+    return 0;
+}
+
+/// Whether `__strncnt(NULL, count)` ends in an access violation.
+static bool null_faults(__SIZE_TYPE__ count) {
+    DWORD code = 0;
+    answer = -1;
+    error = -1;
+    handled = 0;
+    HANDLE thread = CreateThread(0, 0, ask_null, (void *)count, 0, 0);
+    WaitForSingleObject(thread, 0xFFFFFFFF);
+    GetExitCodeThread(thread, &code);
+    CloseHandle(thread);
+    return code == FAULTED;
+}
+
 static void strncnt_null() {
     invalid_handler old = _set_invalid_parameter_handler(on_invalid);
-    *_errno() = 0;
-    check("strncnt-null: with 0 is 0", __strncnt(0, 0) == 0 && handled == 0 && *_errno() == 0);
-    check("strncnt-null: an invalid parameter", __strncnt(0, 1) == 0 && handled == 1 && *_errno() == 22);
+    void *vectored = AddVectoredExceptionHandler(1, on_fault);
+    check("strncnt-null: a count of 0 is an access violation", null_faults(0));
+    bool faults = null_faults(1);
+    out(faults ? "strncnt-null-1 faults, handler calls " : "strncnt-null-1 returns, handler calls ");
+    dec(handled);
+    out(" answer ");
+    dec(answer);
+    out(" errno ");
+    dec(error);
+    out("\n");
+    RemoveVectoredExceptionHandler(vectored);
     _set_invalid_parameter_handler(old);
 }
 
