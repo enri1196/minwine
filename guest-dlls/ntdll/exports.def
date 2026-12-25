@@ -1306,3 +1306,15 @@ NtFindAtom
 ZwFindAtom = NtFindAtom
 NtQueryInformationAtom
 ZwQueryInformationAtom = NtQueryInformationAtom
+NtSuspendProcess
+ZwSuspendProcess = NtSuspendProcess
+NtResumeProcess
+ZwResumeProcess = NtResumeProcess
+NtCreateProcessStateChange
+ZwCreateProcessStateChange = NtCreateProcessStateChange
+NtChangeProcessState
+ZwChangeProcessState = NtChangeProcessState
+NtCreateThreadStateChange
+ZwCreateThreadStateChange = NtCreateThreadStateChange
+NtChangeThreadState
+ZwChangeThreadState = NtChangeThreadState

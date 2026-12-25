@@ -4,6 +4,7 @@
 use super::*;
 
 mod names;
+mod suspend;
 mod tokens;
 
 /// Slots of the `BUF` page: inputs, information, lengths and small results.

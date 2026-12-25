@@ -272,6 +272,12 @@ a retired number stays as a `reserved (retired <name>)` row.
 | 235 | NtOpenPrivateNamespace | Broker | 4 |
 | 236 | NtDeletePrivateNamespace | Broker | 1 |
 | 237 | NtCompareObjects | Broker | 2 |
+| 238 | NtSuspendProcess | Broker | 1 |
+| 239 | NtResumeProcess | Broker | 1 |
+| 240 | NtCreateProcessStateChange | Broker | 5 |
+| 241 | NtChangeProcessState | Broker | 6 |
+| 242 | NtCreateThreadStateChange | Broker | 5 |
+| 243 | NtChangeThreadState | Broker | 6 |
 
 Number 162 (`MinwineSteam`, D787) is retired (D837): it is not in the
 table, decodes as unknown, and is never reused.
@@ -7339,3 +7345,12 @@ Calls 220 to 237. Numbers 206 to 219 are kept for another package.
   both widths.
 - **`RootDirectory`** in the `OBJECT_ATTRIBUTES` of every named object may be
   a directory's handle, a private namespace's included.
+
+## M11 processes suspended and more NT calls (P05, D1301)
+
+- **Processes** (238 to 243): `NtSuspendProcess`, `NtResumeProcess`,
+  `NtCreateProcessStateChange`, `NtChangeProcessState`,
+  `NtCreateThreadStateChange` and `NtChangeThreadState`, with phnt's arguments.
+- **Atoms** have no number: `NtAddAtom`, `NtAddAtomEx`, `NtFindAtom`,
+  `NtDeleteAtom` and `NtQueryInformationAtom` go to the global atom table's
+  operation of `MinwineWindow`.

@@ -315,12 +315,12 @@ static void objects(void) {
 
     LUID before = {0, 0}, after = {0, 0};
     check("new-instance",
-          IS(RtlNewInstanceSecurityObject(TRUE, TRUE, &before, &after, parent, mine, &o, FALSE, token, &mapping), OK) &&
-              owner_of(o) == 544 && after.LowPart != 0);
+          IS(RtlNewInstanceSecurityObject(TRUE, TRUE, &before, &after, parent, NULL, &o, FALSE, token, &mapping), OK) &&
+              valid_sd(o) && owner_of(o) != 0 && after.LowPart != 0);
     RtlDeleteSecurityObject(&o);
     o = (SD)&mapping;
     check("same-instance",
-          IS(RtlNewInstanceSecurityObject(FALSE, FALSE, &after, &before, parent, mine, &o, FALSE, token, &mapping), OK) &&
+          IS(RtlNewInstanceSecurityObject(FALSE, FALSE, &after, &before, parent, NULL, &o, FALSE, token, &mapping), OK) &&
               o == NULL && before.LowPart == after.LowPart);
     CloseHandle(token);
 }

@@ -2192,7 +2192,13 @@ pub fn decode(call: &RawCall, mem: &dyn GuestMemory, limits: &Limits) -> Result<
         | Sysno::NtCreatePrivateNamespace
         | Sysno::NtOpenPrivateNamespace
         | Sysno::NtDeletePrivateNamespace
-        | Sysno::NtCompareObjects => base::decode(nr, a, mem),
+        | Sysno::NtCompareObjects
+        | Sysno::NtSuspendProcess
+        | Sysno::NtResumeProcess
+        | Sysno::NtCreateProcessStateChange
+        | Sysno::NtCreateThreadStateChange
+        | Sysno::NtChangeProcessState
+        | Sysno::NtChangeThreadState => base::decode(nr, a, mem),
         _ => Err(NtStatus::NOT_IMPLEMENTED),
     }
 }

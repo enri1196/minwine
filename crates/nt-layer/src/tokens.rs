@@ -162,6 +162,22 @@ impl State {
         user || self.groups.iter().any(counts)
     }
 
+    /// Learn's `NtCompareTokens`: the same SIDs, restricting SIDs and
+    /// privileges, in any order; with the same attributes (inferred, as they
+    /// change what an access check says). The type, level and defaults do not
+    /// count.
+    fn equivalent(&self, other: &State) -> bool {
+        fn sorted<T: Ord>(list: &[T]) -> Vec<&T> {
+            let mut v: Vec<&T> = list.iter().collect();
+            v.sort_unstable();
+            v
+        }
+        self.user == other.user
+            && sorted(&self.groups) == sorted(&other.groups)
+            && sorted(&self.restricting) == sorted(&other.restricting)
+            && sorted(self.privileges.list()) == sorted(other.privileges.list())
+    }
+
     fn restricts(&self, sid: &[u8]) -> bool {
         self.restricting.iter().any(|(s, _)| s == sid)
     }
@@ -345,12 +361,8 @@ pub(crate) fn dispatch(b: &mut NtLayer, ctx: &CallCtx, r: TokenRequest) -> Resul
         TokenRequest::Compare { first, second, equal } => {
             let (first, second) = (token_of(b, first, ta::QUERY)?, token_of(b, second, ta::QUERY)?);
             let same = Arc::ptr_eq(&first, &second) || {
-                let (a, b) = (first.state().clone(), second.state().clone());
-                // Learn: the same SIDs, groups, restricting SIDs and
-                // privileges with the same attributes; the type, level and
-                // defaults are not compared.
-                (&a.user, &a.groups, &a.restricting, &a.privileges)
-                    == (&b.user, &b.groups, &b.restricting, &b.privileges)
+                let other = second.state().clone();
+                first.state().equivalent(&other)
             };
             let outputs = vec![Output::new(equal.addr(), vec![same.into()])];
             Ok(NtReply::Out { status: NtStatus::SUCCESS, outputs })

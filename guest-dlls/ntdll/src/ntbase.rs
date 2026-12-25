@@ -56,11 +56,6 @@ fn put(at: u64, bytes: &[u8]) -> Result<(), NtStatus> {
     copy(Sysno::NtWriteVirtualMemory, at, bytes.as_ptr() as usize as u64, bytes.len())
 }
 
-/// Copy `bytes` in from the caller's `at`, as [`put`] copies out.
-fn take(at: u64, bytes: &mut [u8]) -> Result<(), NtStatus> {
-    copy(Sysno::NtReadVirtualMemory, at, bytes.as_mut_ptr() as usize as u64, bytes.len())
-}
-
 fn copy(nr: Sysno, theirs: u64, ours: u64, n: usize) -> Result<(), NtStatus> {
     let mut moved = 0u64;
     match crate::stubs::call(nr, &[Handle::CURRENT_PROCESS.0, theirs, ours, n as u64, addr_of(&mut moved)]) {
@@ -76,6 +71,7 @@ fn code(r: Result<(), NtStatus>) -> u32 {
 
 pub mod atom;
 pub mod names;
+pub mod suspend;
 pub mod token;
 
 /// The private implementation of the export `name`, if it has one here.

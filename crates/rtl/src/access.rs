@@ -14,16 +14,20 @@
 //! - The owner is granted `READ_CONTROL` and `WRITE_DAC`, unless the DACL
 //!   has an `OWNER RIGHTS` (S-1-3-4) entry, whose rights then stand for the
 //!   owner's.
-//! - The entries are read in order; an inherit-only entry and an entry of
-//!   another type than allowed (0, and 5 for an object type) and denied (1
-//!   and 6) are skipped (inferred: callback and label entries are not
-//!   evaluated, `limit access-check-aces`). A deny entry for a right not yet
-//!   granted denies; an allow entry grants its rights. Generic rights in an
-//!   entry are mapped with the call's mapping (inferred).
+//! - The entries are read in order; an inherit-only entry is skipped. A
+//!   deny entry for a right not yet granted denies; an allow entry grants
+//!   its rights. Generic rights in an entry are mapped with the call's
+//!   mapping (inferred). An entry that would grant or deny and whose SID
+//!   cannot be read spoils the list (`STATUS_INVALID_ACL`, inferred).
+//! - What cannot be worked out never grants ([`effect`]; `limit
+//!   access-check-aces`): the condition of a callback entry is not evaluated,
+//!   so an allow entry with one does not grant and a deny entry denies
+//!   ([MS-DTYP] 2.4.4.17.3's UNKNOWN).
 //! - An object entry with a type applies to that node of the tree and what is
-//!   below it, and to nothing when the type is not in the tree. A node all of
-//!   whose children are allowed a right is allowed it; one with a denied
-//!   child is denied it.
+//!   below it, and to nothing when the type is not in the tree (Learn's
+//!   `AccessCheckByType`). A node all of whose children are allowed a right
+//!   is allowed it; one with a denied child is denied it. In a check that is
+//!   given no types such an entry does not grant, and does deny (inferred).
 //! - An entry for S-1-5-10 (`PRINCIPAL_SELF`) is one for the principal's SID,
 //!   when the call gives one.
 //! - A group held for denying only counts for deny entries only. A token with
@@ -35,6 +39,7 @@
 //! Inferred, not in Learn: a desired access of 0 without `MAXIMUM_ALLOWED`
 //! is denied; `MAXIMUM_ALLOWED` that ends with no right is denied.
 
+use crate::acl;
 use crate::secdesc::{Mapping, map_generic};
 use crate::sid;
 use nt_types::abi::{AccessAllowedAce, AceHeader, Acl, Plain, SecurityDescriptorRelative};
@@ -56,15 +61,9 @@ const SE_DACL_PRESENT: u16 = 0x0004;
 const SE_SELF_RELATIVE: u16 = 0x8000;
 /// `INHERIT_ONLY_ACE`.
 const INHERIT_ONLY: u8 = 0x08;
-/// `ACCESS_ALLOWED_ACE_TYPE`, `ACCESS_DENIED_ACE_TYPE` and their object
-/// forms.
-const ALLOWED: u8 = 0;
-const DENIED: u8 = 1;
-const ALLOWED_OBJECT: u8 = 5;
-const DENIED_OBJECT: u8 = 6;
-/// `ACE_OBJECT_TYPE_PRESENT`, `ACE_INHERITED_OBJECT_TYPE_PRESENT`.
-const TYPE_PRESENT: u32 = 1;
-const INHERITED_TYPE_PRESENT: u32 = 2;
+/// `ACCESS_DENIED_CALLBACK_ACE_TYPE`, `ACCESS_DENIED_CALLBACK_OBJECT_ACE_TYPE`.
+const DENIED_CALLBACK: u8 = 0x0A;
+const DENIED_CALLBACK_OBJECT: u8 = 0x0C;
 /// The bytes of a `GUID`.
 const GUID: usize = 16;
 /// S-1-3-4, `OWNER RIGHTS`.
@@ -151,7 +150,8 @@ pub struct Used {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Node {
     pub level: u16,
-    pub object_type: [u8; GUID],
+    /// `None` in the one node of a check that is given no types.
+    pub object_type: Option<[u8; GUID]>,
     /// The access granted, and `STATUS_SUCCESS` or why it is none.
     pub granted: u32,
     pub status: u32,
@@ -162,7 +162,7 @@ pub struct Node {
 
 impl Node {
     pub fn new(level: u16, object_type: [u8; GUID]) -> Node {
-        Node { level, object_type, ..Node::default() }
+        Node { level, object_type: Some(object_type), ..Node::default() }
     }
 }
 
@@ -211,6 +211,27 @@ fn deny(nodes: &mut [Node], i: usize, mask: u32) {
         nodes[p].denied |= mask & !nodes[p].allowed;
         at = p;
     }
+}
+
+/// Does an entry of the type `ty` allow (`true`), deny, or neither?
+fn allows(ty: u8) -> Option<bool> {
+    match ty {
+        acl::ACCESS_ALLOWED_ACE_TYPE | acl::ALLOWED_OBJECT => Some(true),
+        acl::ACCESS_DENIED | acl::DENIED_OBJECT | DENIED_CALLBACK | DENIED_CALLBACK_OBJECT => Some(false),
+        _ => None,
+    }
+}
+
+/// The object type of the entry `ace`, if it has one.
+fn object_type(ace: &[u8]) -> Option<&[u8]> {
+    let typed = acl::is_object(*ace.first()?) && at::<u32>(ace, 8)? & acl::OBJECT_TYPE_PRESENT != 0;
+    if typed { ace.get(12..12 + GUID) } else { None }
+}
+
+/// What an entry of a DACL does in a check without object types: grants
+/// (`Some(true)`), denies (`Some(false)`) or nothing.
+pub(crate) fn effect(ace: &[u8]) -> Option<bool> {
+    allows(*ace.first()?).filter(|yes| !yes || object_type(ace).is_none())
 }
 
 /// The verdict of `AccessCheck` on the self-relative descriptor `sd` for a
@@ -314,19 +335,18 @@ fn pass<'a>(
     for n in &mut *nodes {
         (n.allowed, n.denied) = (if is_owner && !owner_rights { READ_CONTROL | WRITE_DAC } else { 0 }, 0);
     }
+    // A check without types has one node, which every entry that counts reaches.
+    let typed = nodes.first().is_some_and(|n| n.object_type.is_some());
     for e in aces.clone() {
-        let allows = match e.ty {
-            ALLOWED | ALLOWED_OBJECT => true,
-            DENIED | DENIED_OBJECT => false,
-            _ => continue,
-        };
+        let what = if typed { e.ace.first().and_then(|ty| allows(*ty)) } else { effect(e.ace) };
+        let Some(allows) = what else { continue };
         let sid = if e.sid == PRINCIPAL_SELF { principal.unwrap_or(e.sid) } else { e.sid };
         if e.flags & INHERIT_ONLY != 0 || !(holds(sid, !allows) || is_owner && sid == OWNER_RIGHTS) {
             continue;
         }
-        let node = match e.object_type {
-            None => Some(0),
-            Some(g) => nodes.iter().position(|n| n.object_type == g),
+        let node = match object_type(e.ace) {
+            Some(g) if typed => nodes.iter().position(|n| n.object_type.is_some_and(|t| t == g)),
+            _ => Some(0),
         };
         let Some(i) = node else { continue };
         let mask = map_generic(e.mask, m);
@@ -334,17 +354,17 @@ fn pass<'a>(
     }
 }
 
-/// An entry of an ACL.
+/// An entry of an ACL: its bytes, flags, mask and SID (none for a type
+/// without one).
 #[derive(Clone, Copy)]
 struct Entry<'a> {
-    ty: u8,
+    ace: &'a [u8],
     flags: u8,
     mask: u32,
-    object_type: Option<&'a [u8]>,
     sid: &'a [u8],
 }
 
-/// The entries of the ACL at `at`, each checked against the ACL's size.
+/// The entries of the ACL at `start`, each checked against the ACL's size.
 fn entries(sd: &[u8], start: usize) -> Result<impl Iterator<Item = Entry<'_>> + Clone, Error> {
     let h = at::<Acl>(sd, start).ok_or(Error::InvalidAcl)?;
     let (size, count) = (usize::from(h.acl_size), usize::from(h.ace_count));
@@ -355,7 +375,9 @@ fn entries(sd: &[u8], start: usize) -> Result<impl Iterator<Item = Entry<'_>> + 
     let mut o = Acl::SIZE;
     for _ in 0..count {
         let s = usize::from(at::<AceHeader>(acl, o).ok_or(Error::InvalidAcl)?.ace_size);
-        if s < 8 || o + s > size {
+        let ace = acl.get(o..o + s).filter(|a| a.len() >= 8).ok_or(Error::InvalidAcl)?;
+        // An entry that grants or denies to nobody that can be read.
+        if allows(ace[0]).is_some() && acl::sid_of(ace).is_none() {
             return Err(Error::InvalidAcl);
         }
         o += s;
@@ -363,26 +385,9 @@ fn entries(sd: &[u8], start: usize) -> Result<impl Iterator<Item = Entry<'_>> + 
     let mut o = Acl::SIZE;
     Ok((0..count).map(move |_| {
         let e = at::<AccessAllowedAce>(acl, o).unwrap_or_default();
-        let (ty, flags, s, mask) = (e.header.ace_type, e.header.ace_flags, usize::from(e.header.ace_size), e.mask);
-        let ace = acl.get(o..o + s).unwrap_or(&[]);
-        // An object entry has its flags and types before the SID.
-        let (mut object_type, mut sid) = (None, 8);
-        if ty == ALLOWED_OBJECT || ty == DENIED_OBJECT {
-            let present = at::<u32>(ace, 8).unwrap_or(0);
-            sid = 12;
-            if present & TYPE_PRESENT != 0 {
-                object_type = Some(ace.get(sid..sid + GUID).unwrap_or(&[]));
-                sid += GUID;
-            }
-            if present & INHERITED_TYPE_PRESENT != 0 {
-                sid += GUID;
-            }
-        }
-        // The SID of an entry that is not whole, and another type's bytes,
-        // match no SID the token holds.
-        let sid = ace.get(sid..).and_then(|b| sid_at(b, 0)).unwrap_or(&[]);
-        o += s;
-        Entry { ty, flags, mask, object_type, sid }
+        let ace = acl.get(o..o + usize::from(e.header.ace_size)).unwrap_or(&[]);
+        o += ace.len();
+        Entry { ace, flags: e.header.ace_flags, mask: e.mask, sid: acl::sid_of(ace).unwrap_or(&[]) }
     }))
 }
 
@@ -398,6 +403,11 @@ mod tests {
     const USER: [u8; 28] = [1, 5, 0, 0, 0, 0, 0, 5, 21, 0, 0, 0, 1, 0, 0, 0, 2, 0, 0, 0, 3, 0, 0, 0, 0xE9, 3, 0, 0];
     const EVERYONE: [u8; 12] = [1, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0];
     const SYSTEM: [u8; 12] = [1, 1, 0, 0, 0, 0, 0, 5, 18, 0, 0, 0];
+    const ALLOWED: u8 = acl::ACCESS_ALLOWED_ACE_TYPE;
+    const DENIED: u8 = acl::ACCESS_DENIED;
+    const ALLOWED_OBJECT: u8 = acl::ALLOWED_OBJECT;
+    const DENIED_OBJECT: u8 = acl::DENIED_OBJECT;
+    const TYPE_PRESENT: u32 = acl::OBJECT_TYPE_PRESENT;
     const FILE_READ_DATA: u32 = 1;
     const FILE_WRITE_DATA: u32 = 2;
 
@@ -554,6 +564,50 @@ mod tests {
         let d = with_entries(&[object_ace(ALLOWED_OBJECT, 1, 9, &USER)]);
         assert_eq!(on_tree(&d, &me, 1), [no; 5]);
         assert_eq!(check_of(&d, 1), Ok(Err(ACCESS_DENIED)));
+    }
+
+    #[test]
+    fn what_is_not_worked_out_denies_in_a_tree_too() {
+        let me = Client::of(&|s, _| token(s));
+        let (yes, no) = ((1, 0), (0, ACCESS_DENIED));
+        let all = object_ace(ALLOWED_OBJECT, 1, 1, &USER);
+        // A conditional deny on a property denies it, its set and the root.
+        let d = with_entries(&[object_ace(DENIED_CALLBACK_OBJECT, 1, 4, &EVERYONE), all.clone()]);
+        assert_eq!(on_tree(&d, &me, 1), [no, no, yes, no, yes]);
+        // One without a type, everything.
+        let d = sd(&SYSTEM, Some(&[(DENIED_CALLBACK, 0, 1, &EVERYONE), (ALLOWED, 0, 3, &USER)]));
+        assert_eq!((on_tree(&d, &me, 1), on_tree(&d, &me, 2)), (vec![no; 5], vec![(2, 0); 5]));
+        // A conditional allow (9, 11) grants nothing.
+        let d = with_entries(&[object_ace(0x0B, 1, 1, &USER)]);
+        assert_eq!(on_tree(&d, &me, 1), [no; 5]);
+        assert_eq!(on_tree(&sd(&SYSTEM, Some(&[(0x09, 0, 1, &USER)])), &me, 1), [no; 5]);
+        // A denied type that is not in the tree counts for nothing; without a
+        // tree it denies.
+        let d = with_entries(&[object_ace(DENIED_OBJECT, 1, 9, &USER), all]);
+        assert_eq!(on_tree(&d, &me, 1), [yes; 5]);
+        let plain = [&[ALLOWED, 0, 36, 0, 3, 0, 0, 0][..], &USER].concat();
+        let d = with_entries(&[object_ace(DENIED_OBJECT, 1, 9, &USER), plain]);
+        assert_eq!((check_of(&d, 1), check_of(&d, 2)), (Ok(Err(ACCESS_DENIED)), Ok(Ok(2))));
+    }
+
+    #[test]
+    fn a_sid_that_cannot_be_read_spoils_the_list_of_a_tree() {
+        let me = Client::of(&|s, _| token(s));
+        let mut wrong = EVERYONE;
+        wrong[0] = 9; // the SID's revision
+        let allow = object_ace(ALLOWED_OBJECT, 1, 1, &USER);
+        let run = |d: &[u8]| check_tree(d, &me, None, 1, &FILE_MAPPING, &mut tree());
+        for ty in [ALLOWED_OBJECT, DENIED_OBJECT, DENIED_CALLBACK_OBJECT] {
+            let d = with_entries(&[object_ace(ty, 1, 9, &wrong), allow.clone()]);
+            assert_eq!((run(&d), check_of(&d, 1)), (Err(Error::InvalidAcl), Err(Error::InvalidAcl)), "{ty}");
+            // Too short for its type and SID.
+            let mut short = object_ace(ty, 1, 9, &USER);
+            short.truncate(16);
+            short[2] = 16;
+            assert_eq!(run(&with_entries(&[short, allow.clone()])), Err(Error::InvalidAcl), "{ty}");
+        }
+        let label = [&[acl::MANDATORY_LABEL, 0, 20, 0, 1, 0, 0, 0][..], &wrong].concat();
+        assert!(run(&with_entries(&[label, allow])).is_ok(), "a label has no part in the check");
     }
 
     #[test]
