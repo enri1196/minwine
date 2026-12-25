@@ -100,7 +100,7 @@ pub extern "system" fn LdrGetDllHandleByMapping(mapping: Ptr, out: Ptr) -> u32 {
 
 /// `TimeDateStamp`, `AddressOfEntryPoint`, `SizeOfImage` and `CheckSum` of
 /// the image at `base`.
-fn identity(base: Ptr) -> Option<[u32; 4]> {
+pub(crate) fn identity(base: Ptr) -> Option<[u32; 4]> {
     let nt = RtlImageNtHeader(base);
     // As u32s into the headers. Both optional headers have the last three at one offset.
     (nt != 0).then(|| [2, 10, 20, 22].map(|at| GuestPtr::<u32>::new(nt).add(at).read()))

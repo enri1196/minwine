@@ -381,13 +381,12 @@ pub extern "system" fn HeapValidate(h: SPtr, flags: u32, p: Ptr) -> u32 {
     imports::RtlValidateHeap(h, flags, p) as u32
 }
 
-/// `SIZE_T HeapCompact(HANDLE hHeap, DWORD dwFlags)`: nothing is coalesced
-/// (D48), so there is no largest free block to report.
+/// `SIZE_T HeapCompact(HANDLE hHeap, DWORD dwFlags)`: the size of the largest
+/// committed free block; nothing is coalesced (D48).
 #[unsafe(no_mangle)]
-pub extern "system" fn HeapCompact(_h: SPtr, _flags: u32) -> u64 {
-    let _h = nt_types::wide_s(_h);
+pub extern "system" fn HeapCompact(h: SPtr, flags: u32) -> u64 {
     base::set_error(err::SUCCESS);
-    0
+    imports::RtlCompactHeap(nt_types::wide_s(h), flags)
 }
 
 /// `BOOL HeapLock(HANDLE hHeap)`

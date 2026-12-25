@@ -82,6 +82,7 @@ pub mod functable;
 pub mod handletable;
 pub mod hashtable;
 pub mod heap;
+pub mod heapextra;
 #[cfg(not(target_arch = "x86"))]
 pub mod icb;
 pub mod image;
@@ -89,6 +90,7 @@ pub mod math;
 mod mem;
 pub mod message;
 pub mod misc;
+pub mod modlock;
 pub mod names;
 pub mod normalize;
 pub mod objsec;
@@ -107,6 +109,7 @@ pub mod rtlres;
 
 pub mod secabi;
 pub mod secdesc;
+pub mod securecache;
 #[cfg(target_arch = "x86")]
 mod seh32;
 pub mod sid;
@@ -130,6 +133,7 @@ pub mod tqueue;
 pub mod trees;
 pub mod twait;
 pub mod uilang;
+pub mod unloadtrace;
 pub mod wow64;
 
 // x64 function tables and extended state; not part of x86 (D1131).

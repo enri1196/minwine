@@ -2347,7 +2347,9 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   calls, which kernelbase's now use, and a pool's base priority; the other event
   writes, classic trace providers and thread activity ids, still without a
   session; the time zone, elapsed and cutover times, and what the system, the
-  session and the calling process and thread are.
+  session and the calling process and thread are; many heap blocks at once, how
+  full a heap is, zeroed and read-only heaps; secure memory callbacks, sections
+  of images locked in memory, and the trace of the last 64 unloaded DLLs.
 
 ## Open
 

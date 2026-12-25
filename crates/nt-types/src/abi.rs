@@ -362,7 +362,7 @@ pub use richedit::{
 #[cfg(target_pointer_width = "64")]
 pub use rtl::{
     ContextChunk, ContextEx, DynamicFunctionTable, InvertedFunctionTable, InvertedFunctionTableEntry, ListEntry,
-    OsVersionInfoExW, RtlBalancedNode, RtlBitmap, RtlCriticalSection, RtlHeapWalkEntry, SlistHeader,
+    OsVersionInfoExW, RtlBalancedNode, RtlBitmap, RtlCriticalSection, RtlHeapUsage, RtlHeapWalkEntry, SlistHeader,
     function_table_type,
 };
 // Not yet ported to i686 (D1127): visible inside nt-types only.
@@ -373,7 +373,9 @@ pub(crate) use rtl::{
 };
 // Ported to i686 (D1127).
 #[cfg(target_pointer_width = "32")]
-pub use rtl::{ContextChunk, ContextEx, ListEntry, OsVersionInfoExW, RtlBitmap, RtlCriticalSection, RtlHeapWalkEntry};
+pub use rtl::{
+    ContextChunk, ContextEx, ListEntry, OsVersionInfoExW, RtlBitmap, RtlCriticalSection, RtlHeapUsage, RtlHeapWalkEntry,
+};
 #[cfg(target_pointer_width = "64")]
 pub use shell::{DropFiles, LinkInfoHeader, ShItemId, ShardAppIdInfo, ShellLinkHeader, VolumeIdHeader};
 // Ported to i686 (D1127).

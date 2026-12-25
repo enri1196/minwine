@@ -66,6 +66,17 @@ NT(ULONG) ApiSetQueryApiSetPresence(const Unicode *, BOOLEAN *);
 NT(ULONG) ApiSetQueryApiSetPresenceEx(const Unicode *, BOOLEAN *, BOOLEAN *);
 NT(ULONG) RtlIsApiSetImplemented(const char *);
 __declspec(dllimport) int p04_delayed(void);
+typedef struct {
+    void *BaseAddress;
+    SIZE_T SizeOfImage;
+    ULONG Sequence, TimeDateStamp, CheckSum;
+    WCHAR ImageName[32];
+    ULONG Version[2];
+} Unloaded;
+NT(Unloaded *) RtlGetUnloadEventTrace(void);
+NT(void) RtlGetUnloadEventTraceEx(ULONG **, ULONG **, void **);
+NT(ULONG) RtlLockModuleSection(void *);
+NT(ULONG) RtlUnlockModuleSection(void *);
 
 #define ST_DLL_NOT_FOUND 0xC0000135u
 #define ST_PROCEDURE_NOT_FOUND 0xC000007Au
@@ -172,6 +183,47 @@ static void ending(void) {
     SetEvent(stop);
     WaitForSingleObject(thread, INFINITE);
     EQUAL(late, 0);
+}
+
+// The last 64 unloaded DLLs, the oldest replaced first.
+static void unload_trace(void) {
+    Unloaded *trace = RtlGetUnloadEventTrace();
+    ULONG *size, *count, newest = 0;
+    void *array;
+    RtlGetUnloadEventTraceEx(&size, &count, &array);
+    EQUAL(*size, sizeof *trace);
+    EQUAL(*count, 64);
+    // The address of a pointer, for a debugger to read (inferred).
+    CHECK(*(Unloaded **)array == trace);
+    HMODULE dll = LoadLibraryA(DLL);
+    IMAGE_NT_HEADERS *nt = (void *)((char *)dll + ((IMAGE_DOS_HEADER *)dll)->e_lfanew);
+    IMAGE_NT_HEADERS now = *nt;
+    for (int i = 0; i < 64; i++)
+        if (trace[i].BaseAddress && trace[i].Sequence > newest)
+            newest = trace[i].Sequence;
+    FreeLibrary(dll);
+    Unloaded *e = &trace[(newest + 1) % 64];
+    CHECK(e->BaseAddress == dll && e->Sequence == newest + 1);
+    EQUAL(e->SizeOfImage, now.OptionalHeader.SizeOfImage);
+    EQUAL(e->TimeDateStamp, now.FileHeader.TimeDateStamp);
+    EQUAL(e->CheckSum, now.OptionalHeader.CheckSum);
+    CHECK(!lstrcmpiW(e->ImageName, WDLL));
+}
+
+static void locked_sections(void) {
+    // The sections of a small DLL, which the working set has room for.
+    HMODULE dll = LoadLibraryA(DLL);
+    void *data = GetProcAddress(dll, "p04_attached"), *code = GetProcAddress(dll, "p04_delayed");
+    EQUAL(RtlLockModuleSection(data), 0);
+    CHECK(VirtualUnlock(data, 4));
+    EQUAL(RtlLockModuleSection(code), 0);
+    EQUAL(RtlUnlockModuleSection(code), 0);
+    // No longer locked.
+    CHECK(!VirtualUnlock(code, 1) && GetLastError() == ERROR_NOT_LOCKED);
+    FreeLibrary(dll);
+    // In no module (inferred).
+    int local;
+    EQUAL(RtlLockModuleSection(&local), ST_INVALID_PARAMETER);
 }
 
 // A directory of the search with a `;` in its name is one directory.
@@ -415,6 +467,8 @@ int main(int argc, char **argv) {
     notifications();
     ending();
     semicolon();
+    unload_trace();
+    locked_sections();
     callouts();
     modules();
     relocations();

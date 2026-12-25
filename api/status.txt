@@ -485,7 +485,7 @@ kernelbase.dll GlobalUnfix                                  implemented
 kernelbase.dll GlobalUnlock                                 tested   tests=conformance:k32_more
 kernelbase.dll GlobalUnWire                                 implemented
 kernelbase.dll GlobalWire                                   implemented
-kernelbase.dll HeapCompact                                  implemented
+kernelbase.dll HeapCompact                                  partial  tests=conformance:m11_b_p04_heap_checks,conformance:m11_b_p04_heap_checks_x86   # D1167: RtlCompactHeap; free blocks are never joined (D48)
 kernelbase.dll HeapCreate                                   tested   tests=conformance:k32_basics,rtl::heap,conformance:k32_rwx
 kernelbase.dll HeapDestroy                                  tested   tests=conformance:k32_basics,conformance:m11_exit_heap,rtl::heap
 kernelbase.dll HeapFree                                     tested   tests=conformance:k32_basics,conformance:m11_exit_heap,rtl::heap
@@ -8144,3 +8144,29 @@ ntdll.dll RtlSetProcessIsCritical                    stub     tests=conformance:
 ntdll.dll RtlSetThreadIsCritical                     stub     tests=conformance:m11_b_p04_system_checks,conformance:m11_b_p04_system_checks_x86   # D1167: nothing can be made critical: the NT layer's STATUS_NOT_IMPLEMENTED; STATUS_UNSUCCESSFUL without the global flag when CheckFlag asks (inferred)
 ntdll.dll RtlCheckPortableOperatingSystem            partial  tests=conformance:m11_b_p04_system_checks,conformance:m11_b_p04_system_checks_x86   # D1167: the value's place in the registry is inferred
 ntdll.dll RtlSetPortableOperatingSystem              partial  tests=conformance:m11_b_p04_system_checks,conformance:m11_b_p04_system_checks_x86   # D1167: the value's place in the registry is inferred
+ntdll.dll RtlMultipleAllocateHeap                    tested   tests=conformance:m11_b_p04_heap_checks,conformance:m11_b_p04_heap_checks_x86   # D1167
+ntdll.dll RtlMultipleFreeHeap                        tested   tests=conformance:m11_b_p04_heap_checks,conformance:m11_b_p04_heap_checks_x86   # D1167
+ntdll.dll RtlValidateProcessHeaps                    tested   tests=conformance:m11_b_p04_heap_checks,conformance:m11_b_p04_heap_checks_x86   # D1167
+ntdll.dll RtlFlushHeaps                              tested   tests=conformance:m11_b_p04_heap_checks,conformance:m11_b_p04_heap_checks_x86   # D1167
+ntdll.dll RtlEnumProcessHeaps                        tested   tests=conformance:m11_b_p04_heap_checks,conformance:m11_b_p04_heap_checks_x86   # D1167: that a failure ends the walk is inferred
+ntdll.dll RtlCompactHeap                             partial  tests=conformance:m11_b_p04_heap_checks,conformance:m11_b_p04_heap_checks_x86,rtl::heap   # D1167: the largest committed free block; free blocks are never joined (D48)
+ntdll.dll RtlUsageHeap                               partial  tests=conformance:m11_b_p04_heap_checks,conformance:m11_b_p04_heap_checks_x86,rtl::heap   # D1167: the four sums; the lists of blocks are STATUS_NOT_SUPPORTED, the statuses inferred
+ntdll.dll RtlZeroHeap                                partial  tests=conformance:m11_b_p04_heap_checks,conformance:m11_b_p04_heap_checks_x86,rtl::heap   # D1167: the free blocks, but for those in a thread's cache (D393)
+ntdll.dll RtlProtectHeap                             partial  tests=conformance:m11_b_p04_heap_checks,conformance:m11_b_p04_heap_checks_x86,rtl::heap   # D1167: takes no lock; the pages with the heap's header are read-only too (inferred)
+ntdll.dll RtlExtendHeap                              stub     tests=conformance:m11_b_p04_heap_checks,conformance:m11_b_p04_heap_checks_x86   # D1167: STATUS_NOT_IMPLEMENTED: no heap takes the program's memory, as RtlCreateHeap does not
+ntdll.dll RtlGetUserInfoHeap                         partial  tests=conformance:m11_b_p04_heap_checks,conformance:m11_b_p04_heap_checks_x86   # D1167: blocks have no user value or flags, so 0 and 0
+ntdll.dll RtlSetUserValueHeap                        stub     tests=conformance:m11_b_p04_heap_checks,conformance:m11_b_p04_heap_checks_x86   # D1167: FALSE, a documented failure: blocks have no room for a user value or flags
+ntdll.dll RtlSetUserFlagsHeap                        stub     tests=conformance:m11_b_p04_heap_checks,conformance:m11_b_p04_heap_checks_x86   # D1167: FALSE, a documented failure: blocks have no room for a user value or flags
+ntdll.dll RtlCreateTagHeap                           stub     tests=conformance:m11_b_p04_heap_checks,conformance:m11_b_p04_heap_checks_x86   # D1167: 0 and NULL: heaps have tags only with FLG_HEAP_ENABLE_TAGGING (Learn, GFlags), which is never set (inferred)
+ntdll.dll RtlQueryTagHeap                            stub     tests=conformance:m11_b_p04_heap_checks,conformance:m11_b_p04_heap_checks_x86   # D1167: 0 and NULL: heaps have tags only with FLG_HEAP_ENABLE_TAGGING (Learn, GFlags), which is never set (inferred)
+ntdll.dll RtlRegisterSecureMemoryCacheCallback       partial  tests=conformance:m11_b_p04_heap_checks,conformance:m11_b_p04_heap_checks_x86   # D1167: called by RtlFlushSecureMemoryCache alone: no memory is ever secured, so VirtualFree and VirtualProtect have no cause to
+ntdll.dll RtlDeregisterSecureMemoryCacheCallback     partial  tests=conformance:m11_b_p04_heap_checks,conformance:m11_b_p04_heap_checks_x86   # D1167: called by RtlFlushSecureMemoryCache alone: no memory is ever secured, so VirtualFree and VirtualProtect have no cause to
+ntdll.dll RtlFlushSecureMemoryCache                  partial  tests=conformance:m11_b_p04_heap_checks,conformance:m11_b_p04_heap_checks_x86   # D1167: called by RtlFlushSecureMemoryCache alone: no memory is ever secured, so VirtualFree and VirtualProtect have no cause to
+ntdll.dll RtlQueryCriticalSectionOwner               partial  tests=conformance:m11_b_p04_heap_checks,conformance:m11_b_p04_heap_checks_x86   # D1167: always NULL: critical sections have no event and are in no list; mingw-w64's one argument
+ntdll.dll RtlEnableEarlyCriticalSectionEventCreation tested   tests=conformance:m11_b_p04_heap_checks,conformance:m11_b_p04_heap_checks_x86   # D1167: sets FLG_CRITSEC_EVENT_CREATION, which has nothing to change here
+ntdll.dll RtlCopyMemoryNonTemporal                   tested   tests=conformance:m11_b_p04_heap_checks,conformance:m11_b_p04_heap_checks_x86   # D1167: x64 only (phnt); a plain copy and fill
+ntdll.dll RtlFillMemoryNonTemporal                   tested   tests=conformance:m11_b_p04_heap_checks,conformance:m11_b_p04_heap_checks_x86   # D1167: x64 only (phnt); a plain copy and fill
+ntdll.dll RtlLockModuleSection                       partial  tests=conformance:m11_b_p04_loader_checks,conformance:m11_b_p04_loader_checks_x86   # D1167: through NtLockVirtualMemory (D1111); the status of an address in no module is inferred
+ntdll.dll RtlUnlockModuleSection                     partial  tests=conformance:m11_b_p04_loader_checks,conformance:m11_b_p04_loader_checks_x86   # D1167: through NtLockVirtualMemory (D1111); the status of an address in no module is inferred
+ntdll.dll RtlGetUnloadEventTrace                     partial  tests=conformance:m11_b_p04_loader_checks,conformance:m11_b_p04_loader_checks_x86   # D1167: no image version; that the third answer is the address of a pointer is inferred
+ntdll.dll RtlGetUnloadEventTraceEx                   partial  tests=conformance:m11_b_p04_loader_checks,conformance:m11_b_p04_loader_checks_x86   # D1167: no image version; that the third answer is the address of a pointer is inferred

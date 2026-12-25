@@ -205,7 +205,7 @@ fn sections(nt: u64) -> impl Iterator<Item = Section<'static, GuestImage>> {
 /// The section of the NT headers at `nt` holding `rva`: the first of at
 /// most 96 whose `VirtualAddress` and the larger of `SizeOfRawData` and
 /// `VirtualSize` cover it.
-fn section_of(nt: u64, rva: u32) -> Option<Section<'static, GuestImage>> {
+pub(crate) fn section_of(nt: u64, rva: u32) -> Option<Section<'static, GuestImage>> {
     sections(nt).find(|s| {
         let va = s.virtual_address().infallible();
         let size = s.size_of_raw_data().infallible().max(s.virtual_size().infallible());

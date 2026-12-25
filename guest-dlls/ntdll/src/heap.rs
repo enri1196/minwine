@@ -29,7 +29,7 @@ static HEAPS: [AtomicU64; MAX_HEAPS] = [const { AtomicU64::new(0) }; MAX_HEAPS];
 static EXITING: AtomicBool = AtomicBool::new(false);
 
 /// Guest memory, with address space from `NtAllocateVirtualMemory`.
-struct Guest;
+pub(crate) struct Guest;
 
 impl Memory for Guest {
     fn read_u64(&self, addr: u64) -> u64 {
@@ -90,7 +90,7 @@ fn lock_of(heap: Heap) -> GuestPtr<RecursiveLock> {
 
 /// Run `f` under heap `h`'s lock, unless `flags` or the heap say not to
 /// serialize, or `h` is not a heap (then `f` fails on its own).
-fn locked<R>(h: u64, flags: u32, f: impl FnOnce() -> R) -> R {
+pub(crate) fn locked<R>(h: u64, flags: u32, f: impl FnOnce() -> R) -> R {
     let heap = Heap(h);
     if !heap.valid(&Guest) || !heap.serialized(&Guest, flags) {
         return f();
@@ -141,12 +141,17 @@ pub(crate) fn create(flags: u32, reserve: u64) -> u64 {
     }
 }
 
+/// The heaps of the process.
+pub(crate) fn heaps() -> impl Iterator<Item = u64> {
+    HEAPS.iter().map(|s| s.load(Ordering::Acquire)).filter(|&h| h > CLAIMED)
+}
+
 /// Process exit has begun and the other threads are gone: from now on no
 /// heap releases a block (D1079). A DLL's destructors may then read or free
 /// a block another of them freed.
 pub(crate) fn begin_exit() {
     EXITING.store(true, Ordering::Relaxed);
-    for h in HEAPS.iter().map(|s| s.load(Ordering::Acquire)).filter(|&h| h > CLAIMED) {
+    for h in heaps() {
         Heap(h).begin_exit(&mut Guest);
     }
 }
@@ -421,6 +426,29 @@ pub extern "system" fn RtlSizeHeap(h: SPtr, flags: u32, p: Ptr) -> u64 {
     locked(h, flags, || Heap(h).size(&Guest, p)).unwrap_or(u64::MAX)
 }
 
+/// `ULONG RtlMultipleAllocateHeap(PVOID HeapHandle, ULONG Flags, SIZE_T Size,
+/// ULONG Count, PVOID *Array)`: how many blocks there are in `Array`; the
+/// first failure ends it (phnt).
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlMultipleAllocateHeap(h: SPtr, flags: u32, size: Ptr, count: u32, array: Ptr) -> u32 {
+    let array = GuestPtr::<Ptr>::new(nt_types::wide(array));
+    for i in 0..count {
+        match RtlAllocateHeap(h, flags, size) {
+            0 => return i,
+            p => array.add(i as usize).write(nt_types::narrow(p)),
+        }
+    }
+    count
+}
+
+/// `ULONG RtlMultipleFreeHeap(PVOID HeapHandle, ULONG Flags, ULONG Count, PVOID
+/// *Array)`: how many blocks were freed; the first failure ends it (phnt).
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlMultipleFreeHeap(h: SPtr, flags: u32, count: u32, array: Ptr) -> u32 {
+    let array = GuestPtr::<Ptr>::new(nt_types::wide(array));
+    (0..count).find(|&i| RtlFreeHeap(h, flags, array.add(i as usize).read()) == 0).unwrap_or(count)
+}
+
 /// `BOOLEAN RtlValidateHeap(PVOID HeapHandle, ULONG Flags, LPCVOID BaseAddress)`
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlValidateHeap(h: SPtr, flags: u32, p: Ptr) -> u8 {
@@ -501,7 +529,7 @@ pub extern "system" fn RtlWalkHeap(h: SPtr, entry: Ptr) -> u32 {
 pub extern "system" fn RtlGetProcessHeaps(count: u32, out: Ptr) -> u32 {
     let out = nt_types::wide(out);
     let mut n = 0u32;
-    for h in HEAPS.iter().map(|s| s.load(Ordering::Acquire)).filter(|&h| h > CLAIMED) {
+    for h in heaps() {
         if n < count {
             GuestPtr::<nt_types::Ptr>::new(out).add(n as usize).write(nt_types::narrow(h));
         }

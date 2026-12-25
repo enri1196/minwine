@@ -13,7 +13,7 @@ use nt_types::{NtStatus, Ptr, narrow, wide};
 use crate::image::entry_for;
 use crate::ptr::{addr_of, call3, write_ptr};
 use crate::shared_list::SharedList;
-use crate::stubs;
+use crate::{stubs, unloadtrace};
 
 /// `LDR_DLL_LOADED_NOTIFICATION_DATA`, `LDR_DLL_UNLOADED_NOTIFICATION_DATA`.
 #[repr(C)]
@@ -32,6 +32,9 @@ struct Notified {
     function: u64,
     context: u64,
 }
+
+/// `LDR_DLL_NOTIFICATION_REASON_UNLOADED`.
+const UNLOADED: Ptr = 2;
 
 /// The loader lock, taken by this thread.
 struct LoaderLock(u64);
@@ -88,9 +91,12 @@ pub extern "system" fn LdrUnregisterDllNotification(cookie: Ptr) -> u32 {
 /// `VOID minwine_dll_notification(PVOID DllBase, ULONG_PTR Reason, PVOID)`,
 /// minwine's private export: tell every function that the DLL at `base` was
 /// loaded (`reason` 1) or unloaded (2). It has `DllMain`'s three arguments,
-/// so the runtime calls it as one.
+/// so the runtime calls it as one. An unloaded one goes into the unload trace.
 #[unsafe(no_mangle)]
 pub extern "system" fn minwine_dll_notification(base: Ptr, reason: Ptr, _reserved: Ptr) {
+    if reason == UNLOADED {
+        unloadtrace::record(wide(base));
+    }
     let mut at = 0;
     while let Some((cookie, n)) = NOTIFIED.after(at, |n| *n) {
         at = cookie;
