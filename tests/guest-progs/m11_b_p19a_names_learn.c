@@ -20,7 +20,7 @@ typedef struct _stat32 STAT;
 typedef struct _stat32i64 STATI64;
 #endif
 #define MORE \
-    X(int, _chdrive, (int)) X(int, _getdrive, (void)) X(unsigned, _getdiskfree, (unsigned, struct _diskfree_t *)) \
+    X(int, _chdrive, (int)) X(int, _getdrive, (void)) X(unsigned long, _getdrives, (void)) X(unsigned, _getdiskfree, (unsigned, struct _diskfree_t *)) \
     X(int, _wmkdir, (W)) X(int, _wrmdir, (W)) X(int, _wchdir, (W)) \
     X(wchar_t *, _wgetcwd, (wchar_t *, int)) X(char *, _getdcwd, (int, char *, int)) \
     X(wchar_t *, _wgetdcwd, (int, wchar_t *, int)) X(wchar_t *, _wfullpath, (wchar_t *, W, size_t)) \
@@ -75,6 +75,7 @@ static void directories(void) {
     FAILS(p__wgetdcwd(0, w, 3) == NULL, 1, "ERANGE", "_wgetdcwd, a small buffer");
     FAILS(p__getdcwd(0, b, 0) == NULL, 1, "EINVAL", "_getdcwd, a buffer of 0");
     FAILS(p__wfullpath(w, L"some.name", 5) == NULL, 1, "ERANGE", "_wfullpath, a small buffer");
+    IS(p__getdrives(), GetLogicalDrives(), "_getdrives");
     // "_getdiskfree": what GetDiskFreeSpace says of the drive; 0 is this one.
     struct _diskfree_t d = {0};
     DWORD sectors, bytes_, avail, total;
@@ -244,13 +245,17 @@ static void temporary(void) {
     n = p__wtempnam(L"tmp\\", NULL);
     IS(wcsncmp(n, L"tmp\\", 4) == 0 && n[4] >= '0' && n[4] <= '9', 1, "_wtempnam, the caller's directory, no prefix");
     p_free(n);
-    n = p__wtempnam(L"none", L"ab");
+    FAILS(p__wtempnam(L"none", L"ab") == NULL, 1, "EINVAL", "_wtempnam, both directories missing");
+    n = p__wtempnam(NULL, L"ab");
     IS(wcsncmp(n, L"\\ab", 3), 0, "_wtempnam, the root");
+    p_free(n);
+    p__putenv("TMP=");
+    n = p__wtempnam(L"none", L"ab");
+    IS(wcsncmp(n, L"\\ab", 3), 0, "_wtempnam, no TMP and a directory missing");
     p_free(n);
     p = p__tempnam("tmp", "cd");
     IS(strncmp(p, "tmp\\cd", 6), 0, "_tempnam, the caller's directory");
     p_free(p);
-    p__putenv("TMP=");
     RemoveDirectoryA("tmp");
 }
 

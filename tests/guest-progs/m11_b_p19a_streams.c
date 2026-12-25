@@ -50,6 +50,7 @@
     X(int, _putw, (int, F *)) \
     X(errno_t, clearerr_s, (F *)) \
     X(void, rewind, (F *)) \
+    X(int, _flsbuf, (int, F *)) \
     X(int, _flushall, (void)) \
     X(int, _fcloseall, (void)) \
     X(errno_t, tmpfile_s, (F **)) \
@@ -203,6 +204,34 @@ static void standard(void) {
     DeleteFileA("out");
 }
 
+// putc as the old <stdio.h> wrote it into programs: straight into the buffer of
+// the FILE, and _flsbuf when it is full or not there yet.
+static void inlined(const char *mode, int n) {
+    struct old { char *ptr; int cnt; char *base; int flag, file, charbuf, bufsiz; char *tmpfname; };
+    F *f = p_fopen("put", mode);
+    struct old *o = (struct old *)f;
+    int calls = 0, wrong = 0;
+    for (int i = 0; i < n; i++) {
+        int c = i % 64 == 63 ? '\n' : 'A' + i % 26;
+        if (--o->cnt >= 0) *o->ptr++ = (char)c;
+        else calls++, wrong += p__flsbuf(c, f) != c;
+    }
+    p_fclose(f);
+    static char all[12000];
+    int size = slurp("put", all, sizeof all), at = 0;
+    for (int i = 0; i < n; i++) {
+        int c = i % 64 == 63 ? '\n' : 'A' + i % 26;
+        if (c == '\n' && !mode[1]) wrong += all[at++] != '\r';
+        wrong += all[at++] != c;
+    }
+    printf("_flsbuf, mode %s: called %d, %d bytes, %d wrong\n", mode, calls > 0 && calls < n, size, wrong);
+    f = p_fopen("put", "r");
+    int r = ERR(p__flsbuf('x', f));
+    printf("  of a stream only read: %d %s error %d\n", r, errname(), p_ferror(f) != 0);
+    p_fclose(f);
+    DeleteFileA("put");
+}
+
 static void counting(void) {
     // From here on, stdin, stdout and stderr are the only streams.
     int none = p__flushall();
@@ -240,6 +269,8 @@ int main(void) {
     wide();
     marks();
     standard();
+    inlined("w", 10000);
+    inlined("wb", 10000);
     counting();
     return end(0);
 }

@@ -272,8 +272,9 @@ pub fn variable(name: u64) -> u64 {
 }
 
 /// A name nothing has yet, in the directory `TMP` names, else the caller's,
-/// else `P_tmpdir` (the root of the current drive), whichever of `dirs` is
-/// there first (Learn, "_tempnam"). The number after the prefix counts from
+/// whichever of `dirs` is there first (Learn, "_tempnam"), else `P_tmpdir` (the
+/// root of the current drive); when both are named and neither is there, it
+/// fails (Learn), with `EINVAL` as ucrtbase's (D1272, inferred). The number after the prefix counts from
 /// the process id (inferred). All are wide, 0 for none; the name is a block
 /// the caller frees.
 fn tempnam(dirs: [u64; 2], prefix: u64) -> u64 {
@@ -283,7 +284,12 @@ fn tempnam(dirs: [u64; 2], prefix: u64) -> u64 {
         let a = if *p == 0 { INVALID_ATTRIBUTES } else { GetFileAttributesW(*p) };
         a != INVALID_ATTRIBUTES && a & FILE_ATTRIBUTE_DIRECTORY != 0
     };
-    let dir = dirs.into_iter().find(is_dir).unwrap_or(empty);
+    let found = dirs.into_iter().find(is_dir);
+    if found.is_none() && !dirs.contains(&0) {
+        errno::set(EINVAL);
+        return 0;
+    }
+    let dir = found.unwrap_or(empty);
     let prefix = if prefix == 0 { empty } else { prefix };
     let mut n = ptr::wcslen(dir);
     if n > 0 && GuestPtr::<u16>::new(dir).add(n - 1).read() == u16::from(b'\\') {
