@@ -263,7 +263,7 @@ fn formatted(text: &Wide, list: u64, wide: bool) -> Option<Wide> {
 fn shell_message_box(module: u64, owner: u64, text: u64, rest: u64, wide: bool) -> i32 {
     const SLOT: u64 = size_of::<Ptr>() as u64;
     let [title, style] = GuestPtr::<[Ptr; 2]>::new(rest).read();
-    let (title, style) = (self::wide(title), style as u32);
+    let (title, style) = (self::wide(title), self::wide(style) as u32);
     let shown = || {
         let text = formatted(&message_text(module, text, wide)?, rest + 2 * SLOT, wide)?;
         // Learn: the owner's title is the box's, unless one is given
