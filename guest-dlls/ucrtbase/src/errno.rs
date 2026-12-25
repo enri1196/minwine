@@ -558,4 +558,20 @@ impl crt_text::runtime::Runtime for State {
     fn exit_now(self, code: i32) -> ! {
         crate::exit::_exit(code)
     }
+
+    fn abort(self) -> ! {
+        crate::exit::abort_in(self)
+    }
+
+    fn thread_handle() -> GuestPtr<u64> {
+        field!(ptd(), Ptd.thread_handle)
+    }
+
+    fn fpecode(self) -> GuestPtr<i32> {
+        GuestPtr::new(crate::fp_control::__fpecode())
+    }
+
+    fn exception_pointers(self) -> GuestPtr<u64> {
+        GuestPtr::new(crate::cxxstate::__pxcptinfoptrs())
+    }
 }

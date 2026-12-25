@@ -52,4 +52,13 @@ pub trait Runtime: Crt {
     fn flush_all(self);
     /// End the process as `_exit` does.
     fn exit_now(self, code: i32) -> !;
+    /// End it as `abort` does.
+    fn abort(self) -> !;
+
+    /// This thread's slot for the handle `_endthread` closes: the one of a
+    /// thread `_beginthread` made, or 0.
+    fn thread_handle() -> GuestPtr<u64>;
+    /// This thread's `_fpecode` and `_pxcptinfoptrs`.
+    fn fpecode(self) -> GuestPtr<i32>;
+    fn exception_pointers(self) -> GuestPtr<u64>;
 }

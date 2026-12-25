@@ -71,6 +71,10 @@ _minwine_type_info_vftable:
 "#
 );
 
+// The C++ functions whose mangled names say how wide a pointer is (D1329).
+cxx_name!("minwine_set_new_handler", crate::heap::set_new_handler);
+cxx_name!("minwine_query_new_handler", crate::heap::query_new_handler);
+
 /// An entry of a member function (`__thiscall`: `this` in ECX, the callee
 /// takes the arguments off the stack) that calls the C function `$to` with
 /// `this` and the arguments.

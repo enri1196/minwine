@@ -1,20 +1,25 @@
-//! msvcrt's utility functions reached by the corpus (D178): `rand`,
-//! `srand`, `qsort`, `bsearch`, `clock`, `signal`, `abort`, `_assert` and
-//! `_beginthreadex`, over `crt::sort` and kernelbase. msvcrt has no
-//! invalid-parameter handler ABI in this subset (D177): a bad argument sets
-//! `errno` to `EINVAL` and fails.
+//! msvcrt's utility functions (D178, D1329): random numbers, sorting and
+//! searching, `clock`, signals, `abort`, `_assert` and threads, over
+//! `crt::sort`, crt-text and kernelbase. msvcrt has no invalid-parameter
+//! handler ABI in this subset (D177): a bad argument sets `errno` to `EINVAL`
+//! and fails.
 
-use core::cmp::Ordering as Order;
-use core::sync::atomic::{AtomicI64, AtomicU64, Ordering};
+use core::sync::atomic::{AtomicI32, AtomicI64, Ordering};
 use nt_types::Ptr;
 
 use crt::sort;
+use crt_text::runtime::Runtime;
+use crt_text::search::{
+    bsearch_in, bsearch_s_in, lfind_in, lfind_s_in, lsearch_in, lsearch_s_in, qsort_in, qsort_s_in,
+};
+use crt_text::signal::{EXCEPTION_CONTINUE_SEARCH, raise_abort_in, raise_in, seh_filter_exe_in, signal_in};
+use crt_text::thread::{beginthread_in, beginthreadex_in, end_thread};
 use guest_common::field;
-use guest_common::ptr::{self, GuestPtr};
+use guest_common::ptr;
 
-use crate::errno::{self, EINVAL, Ptd, RandState};
-use crate::heap;
-use crate::imports::{CreateThread, ExitThread, GetLastError, QueryPerformanceCounter, QueryPerformanceFrequency};
+use crate::errno::{self, Ptd, RandState};
+use crate::imports::{QueryPerformanceCounter, QueryPerformanceFrequency};
+use crate::text::{Msvcrt, Vc};
 
 // ------------------------------------------------------------- rand
 
@@ -41,62 +46,17 @@ pub extern "C" fn srand(seed: u32) {
     field!(slot, RandState.seeded).write(1);
 }
 
-// ------------------------------------------------------------- sorting
+// ------------------------------------------------------------- sorting and searching
 
-fn swap(a: u64, b: u64, width: u64) {
-    let mut tmp = [0u8; 256];
-    let mut done = 0;
-    while done < width {
-        let k = (width - done).min(tmp.len() as u64);
-        let t = ptr::addr_of(&mut tmp);
-        ptr::copy(t, a + done, k);
-        ptr::copy(a + done, b + done, k);
-        ptr::copy(b + done, t, k);
-        done += k;
-    }
-}
-
-fn compare(f: u64, a: u64, b: u64) -> Order {
-    (ptr::cdecl::call2(f, a, b) as i32).cmp(&0)
-}
-
-/// `void qsort(void *base, size_t number, size_t width, int (__cdecl
-/// *compare)(const void *, const void *))`
-#[unsafe(no_mangle)]
-pub extern "C" fn qsort(base: Ptr, number: Ptr, width: Ptr, cmp: Ptr) {
-    let base = nt_types::wide(base);
-    let number = nt_types::wide(number);
-    let width = nt_types::wide(width);
-    let cmp = nt_types::wide(cmp);
-    if number == 0 {
-        return;
-    }
-    if base == 0 || width == 0 || cmp == 0 || number.checked_mul(width).is_none() {
-        errno::set(EINVAL);
-        return;
-    }
-    let at = |i: usize| base + i as u64 * width;
-    sort::heapsort(number as usize, |i, j| compare(cmp, at(i), at(j)) == Order::Less, |i, j| swap(at(i), at(j), width));
-}
-
-/// `void *bsearch(const void *key, const void *base, size_t number, size_t
-/// width, int (__cdecl *compare)(const void *, const void *))`
-#[unsafe(no_mangle)]
-pub extern "C" fn bsearch(key: Ptr, base: Ptr, number: Ptr, width: Ptr, cmp: Ptr) -> u64 {
-    let key = nt_types::wide(key);
-    let base = nt_types::wide(base);
-    let number = nt_types::wide(number);
-    let width = nt_types::wide(width);
-    let cmp = nt_types::wide(cmp);
-    if number == 0 {
-        return 0;
-    }
-    if key == 0 || base == 0 || width == 0 || cmp == 0 || number.checked_mul(width).is_none() {
-        errno::set(EINVAL);
-        return 0;
-    }
-    let at = |i: usize| base + i as u64 * width;
-    sort::bsearch(number as usize, |i| compare(cmp, key, at(i))).map_or(0, at)
+text! {
+    qsort => qsort_in(base: Ptr, number: Ptr, width: Ptr, compare: Ptr);
+    qsort_s => qsort_s_in(base: Ptr, number: Ptr, width: Ptr, compare: Ptr, context: Ptr);
+    bsearch => bsearch_in(key: Ptr, base: Ptr, number: Ptr, width: Ptr, compare: Ptr) -> u64;
+    bsearch_s => bsearch_s_in(key: Ptr, base: Ptr, number: Ptr, width: Ptr, compare: Ptr, context: Ptr) -> u64;
+    _lfind => lfind_in(key: Ptr, base: Ptr, number: Ptr, width: u32, compare: Ptr) -> u64;
+    _lfind_s => lfind_s_in(key: Ptr, base: Ptr, number: Ptr, width: Ptr, compare: Ptr, context: Ptr) -> u64;
+    _lsearch => lsearch_in(key: Ptr, base: Ptr, number: Ptr, width: u32, compare: Ptr) -> u64;
+    _lsearch_s => lsearch_s_in(key: Ptr, base: Ptr, number: Ptr, width: Ptr, compare: Ptr, context: Ptr) -> u64;
 }
 
 // ------------------------------------------------------------- clock
@@ -130,41 +90,36 @@ pub extern "C" fn clock() -> i32 {
 
 // ------------------------------------------------------------- signals and abort
 
-const SIGINT: i32 = 2;
-const SIGILL: i32 = 4;
-const SIGABRT_COMPAT: i32 = 6;
-const SIGFPE: i32 = 8;
-const SIGSEGV: i32 = 11;
-const SIGTERM: i32 = 15;
-const SIGBREAK: i32 = 21;
-const SIGABRT: i32 = 22;
-const SIG_DFL: u64 = 0;
-const SIG_IGN: u64 = 1;
-const SIG_ERR: u64 = u64::MAX;
-const SIGNALS: [i32; 7] = [SIGINT, SIGILL, SIGFPE, SIGSEGV, SIGTERM, SIGBREAK, SIGABRT];
-static HANDLERS: [AtomicU64; 7] = [const { AtomicU64::new(SIG_DFL) }; 7];
-
-fn slot(sig: i32) -> Option<&'static AtomicU64> {
-    let sig = if sig == SIGABRT_COMPAT { SIGABRT } else { sig };
-    SIGNALS.iter().position(|&s| s == sig).map(|i| &HANDLERS[i])
+text! {
+    // Handlers are recorded; `SIGINT` and `SIGBREAK` are not yet wired to
+    // console control events (D178).
+    signal => signal_in(sig: i32, handler: Ptr) -> u64;
+    raise => raise_in(sig: i32) -> i32;
 }
 
-/// `void (*signal(int sig, void (*handler)(int)))(int)`: the previous
-/// handler, or `SIG_ERR` with `EINVAL` for an unknown signal. Handlers are
-/// recorded; `SIGINT` and `SIGBREAK` are not yet wired to console control
-/// events, and faults reach them through no filter yet (D178).
+/// `int _XcptFilter(unsigned long code, struct _EXCEPTION_POINTERS *info)`:
+/// the startup code's filter around `main` (Learn, "_XcptFilter"), over
+/// msvcrt's own handlers: see [`seh_filter_exe_in`].
 #[unsafe(no_mangle)]
-pub extern "C" fn signal(sig: i32, handler: Ptr) -> u64 {
-    let handler = nt_types::wide(handler);
-    let Some(s) = slot(sig) else {
-        errno::set(EINVAL);
-        return SIG_ERR;
-    };
-    if handler == SIG_ERR {
-        errno::set(EINVAL);
-        return SIG_ERR;
-    }
-    s.swap(handler, Ordering::AcqRel)
+pub extern "C" fn _XcptFilter(code: u32, info: Ptr) -> i32 {
+    seh_filter_exe_in(Vc, code, nt_types::wide(info))
+}
+
+/// `int __CppXcptFilter(unsigned long code, struct _EXCEPTION_POINTERS
+/// *info)`: [`_XcptFilter`] for a C++ exception, which has no signal; the
+/// search goes on for every other (undocumented, inferred).
+#[unsafe(no_mangle)]
+pub extern "C" fn __CppXcptFilter(code: u32, info: Ptr) -> i32 {
+    const CXX_EXCEPTION: u32 = 0xe06d_7363;
+    if code == CXX_EXCEPTION { _XcptFilter(code, info) } else { EXCEPTION_CONTINUE_SEARCH }
+}
+
+/// `void **__pxcptinfoptrs(void)`: where `_pxcptinfoptrs` is, the
+/// `EXCEPTION_POINTERS` while a signal handler runs for an exception (Learn,
+/// "signal").
+#[unsafe(no_mangle)]
+pub extern "C" fn __pxcptinfoptrs() -> u64 {
+    Vc.exception_pointers().addr()
 }
 
 /// `void abort(void)`: a `SIGABRT` handler runs first (reset to `SIG_DFL`);
@@ -172,12 +127,31 @@ pub extern "C" fn signal(sig: i32, handler: Ptr) -> u64 {
 /// ("abort", Microsoft Learn).
 #[unsafe(no_mangle)]
 pub extern "C" fn abort() -> ! {
-    let s = &HANDLERS[6];
-    let h = s.swap(SIG_DFL, Ordering::AcqRel);
-    if h != SIG_DFL && h != SIG_IGN {
-        ptr::cdecl::call1(h, SIGABRT as u64);
-    }
+    raise_abort_in(Vc);
     crate::exit::_exit(3)
+}
+
+/// `int _purecall(void)`: a pure virtual function was called (Learn,
+/// "_purecall"): the program ends as `abort` ends it.
+#[unsafe(no_mangle)]
+pub extern "C" fn _purecall() -> i32 {
+    abort()
+}
+
+/// `_set_error_mode`'s mode; 0, `_OUT_TO_DEFAULT`, at first.
+static ERROR_MODE: AtomicI32 = AtomicI32::new(0);
+
+/// `int _set_error_mode(int mode)` (Learn, "_set_error_mode"): where the
+/// runtime reports a fatal error, `_OUT_TO_DEFAULT` to `_OUT_TO_MSGBOX`; the
+/// previous mode, or the current one for `_REPORT_ERRMODE` (3). Any other is
+/// -1 with `EINVAL`. `_assert` writes to stderr in every mode.
+#[unsafe(no_mangle)]
+pub extern "C" fn _set_error_mode(mode: i32) -> i32 {
+    match mode {
+        0..=2 => ERROR_MODE.swap(mode, Ordering::Relaxed),
+        3 => ERROR_MODE.load(Ordering::Relaxed),
+        _ => crt_text::invalid::fail_in(Vc, -1),
+    }
 }
 
 /// `void _assert(const char *message, const char *file, unsigned line)`:
@@ -221,27 +195,6 @@ pub extern "C" fn _assert(message: Ptr, file: Ptr, line: u32) -> ! {
 
 // ------------------------------------------------------------- threads
 
-nt_types::abi_struct! {
-    // Today's offsets (`block`, `block + 8`).
-    #[layout(size = 16, x86 = 8, no_padding)]
-    /// The start block `_beginthreadex` hands its start routine, which frees
-    /// it: a 16-byte heap block (D688 rule 3).
-    #[repr(C)]
-    struct ThreadStart {
-        func: Ptr = 0 | 0,
-        arg: Ptr = 8 | 4,
-    }
-}
-
-extern "system" fn start(block: Ptr) -> u32 {
-    let block = nt_types::wide(block);
-    let b = GuestPtr::<ThreadStart>::new(block);
-    let (func, arg) = (field!(b, ThreadStart.func).read(), field!(b, ThreadStart.arg).read());
-    heap::release(block);
-    let code = ptr::call1(nt_types::wide(func), nt_types::wide(arg)) as u32;
-    ExitThread(code)
-}
-
 /// `uintptr_t _beginthreadex(void *security, unsigned stack_size,
 /// unsigned (__stdcall *start)(void *), void *arglist, unsigned initflag,
 /// unsigned *thrdaddr)`: as ucrtbase's (D104, D178). The thread's
@@ -255,26 +208,29 @@ pub extern "C" fn _beginthreadex(
     initflag: u32,
     thrdaddr: Ptr,
 ) -> u64 {
-    let security = nt_types::wide(security);
-    let func = nt_types::wide(func);
-    let arg = nt_types::wide(arg);
-    let thrdaddr = nt_types::wide(thrdaddr);
-    if func == 0 {
-        errno::set(EINVAL);
-        return 0;
-    }
-    let block = heap::alloc(size_of::<ThreadStart>() as u64, false);
-    if block == 0 {
-        errno::set(errno::ENOMEM);
-        return 0;
-    }
-    let b = GuestPtr::<ThreadStart>::new(block);
-    field!(b, ThreadStart.func).write(nt_types::narrow(func));
-    field!(b, ThreadStart.arg).write(nt_types::narrow(arg));
-    let h = CreateThread(security, u64::from(stack_size), start as *const () as u64, block, initflag, thrdaddr);
-    if h == 0 {
-        errno::set_os_error(GetLastError());
-        heap::release(block);
-    }
-    h
+    let [security, func, arg, thrdaddr] = [security, func, arg, thrdaddr].map(nt_types::wide);
+    beginthreadex_in(Vc, security, stack_size, func, arg, initflag, thrdaddr)
+}
+
+/// `uintptr_t _beginthread(void (__cdecl *start)(void *), unsigned
+/// stack_size, void *arglist)`: the thread's handle, which closes when the
+/// thread ends, or -1 with `errno` set.
+#[unsafe(no_mangle)]
+pub extern "C" fn _beginthread(func: Ptr, stack_size: u32, arg: Ptr) -> u64 {
+    beginthread_in(Vc, nt_types::wide(func), stack_size, nt_types::wide(arg))
+}
+
+/// `void _endthread(void)`: the handle of a thread `_beginthread` made is
+/// closed first.
+#[unsafe(no_mangle)]
+pub extern "C" fn _endthread() -> ! {
+    end_thread::<Msvcrt>(0, true)
+}
+
+/// `void _endthreadex(unsigned retval)`: closes no handle (Learn, "_endthread,
+/// _endthreadex"). A native run shows ucrtbase's closing a `_beginthread`
+/// thread's (D891); msvcrt's is unobserved, so it follows Learn.
+#[unsafe(no_mangle)]
+pub extern "C" fn _endthreadex(code: u32) -> ! {
+    end_thread::<Msvcrt>(code, false)
 }

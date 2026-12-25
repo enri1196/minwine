@@ -7,6 +7,9 @@
 guest_common::imports! { "minwine_ntdll", raw_ntdll;
     fn RtlAllocateHeap(heap: Ptr, flags: u32, size: Ptr) -> u64;
     fn RtlFreeHeap(heap: Ptr, flags: u32, ptr: Ptr) -> u8;
+    fn RtlReAllocateHeap(heap: Ptr, flags: u32, ptr: Ptr, size: Ptr) -> u64;
+    fn RtlSizeHeap(heap: Ptr, flags: u32, ptr: Ptr) -> u64;
+    fn RtlValidateHeap(heap: Ptr, flags: u32, block: Ptr) -> u8;
 }
 
 guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
@@ -42,7 +45,12 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
     fn WaitForSingleObject(h: SPtr, ms: u32) -> u32;
     fn GetExitCodeProcess(h: SPtr, code: Ptr) -> u32;
     fn CloseHandle(h: SPtr) -> u32;
+    fn GetProcessHeap() -> u64;
+    fn HeapWalk(heap: SPtr, entry: Ptr) -> u32;
+    fn CreateThread(sa: Ptr, stack: Ptr, start: Ptr, parameter: Ptr, flags: u32, tid: Ptr) -> u64;
+    fn ResumeThread(h: SPtr) -> u32;
+    fn ExitThread(code: u32) -> !;
 }
 
 // Scratch blocks of the process heap (D682 item 2).
-guest_common::process_heap!(RtlAllocateHeap, RtlFreeHeap);
+guest_common::process_heap!(RtlAllocateHeap, RtlReAllocateHeap, RtlFreeHeap);

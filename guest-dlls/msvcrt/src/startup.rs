@@ -81,8 +81,6 @@ data! {
 /// `_UNKNOWN_APP` until the startup code says `_CONSOLE_APP` (1) or
 /// `_GUI_APP` (2).
 static APP_TYPE: AtomicI32 = AtomicI32::new(0);
-/// `_startupinfo.newmode`, kept for `malloc`'s new-handler mode.
-static NEW_MODE: AtomicI32 = AtomicI32::new(0);
 
 /// argc and argv of each width as `__getmainargs` first made them.
 static ARGC: [AtomicI32; 2] = [const { AtomicI32::new(0) }; 2];
@@ -96,11 +94,6 @@ const ENV_LOCK: i32 = 7;
 /// The app type `__set_app_type` stored.
 pub fn app_type() -> i32 {
     APP_TYPE.load(Ordering::Relaxed)
-}
-
-/// The new-handler mode the startup code asked for.
-pub fn new_mode() -> i32 {
-    NEW_MODE.load(Ordering::Relaxed)
 }
 
 /// `void __set_app_type(int type)`
@@ -150,9 +143,9 @@ fn main_args(wide: bool, pargc: u64, pargv: u64, penvp: u64, wildcards: bool, st
         return -1;
     }
     if startinfo != 0 {
-        let mode = ptr::read_u32(startinfo) as i32;
-        if mode != 0 {
-            NEW_MODE.store(mode, Ordering::Relaxed);
+        // `_startupinfo.newmode`: malloc's new-handler mode.
+        if ptr::read_u32(startinfo) != 0 {
+            heap::set_new_mode(1);
         }
     }
     0

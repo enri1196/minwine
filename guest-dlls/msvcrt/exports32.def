@@ -28,6 +28,8 @@ _CxxThrowException@8 = ucrtbase._CxxThrowException
 ??1exception@@UAE@XZ = minwine_exception_dtor
 ??4exception@@QAEAAV0@ABV0@@Z = minwine_exception_assign
 ?what@exception@@UBEPBDXZ = minwine_exception_what
+?_query_new_handler@@YAP6AHI@ZXZ = minwine_query_new_handler
+?_set_new_handler@@YAP6AHI@ZP6AHI@Z@Z = minwine_set_new_handler
 ; What Visual C++ 6's startup code imports.
 __p__commode
 __p__fmode

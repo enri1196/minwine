@@ -21,7 +21,7 @@ use crt::locale::State;
 use guest_common::field;
 use guest_common::ptr::{self, GuestPtr};
 
-use crate::errno::{self, ENOMEM, Ptd};
+use crate::errno::{self, Ptd};
 use crate::imports::{GetACP, GetLocalTime, MultiByteToWideChar};
 
 /// msvcrt's state, in the locale of the `_locale_t` it holds, or its own for
@@ -95,11 +95,7 @@ impl crt_text::Crt for Msvcrt {
     }
 
     fn alloc(self, size: u64, zero: bool) -> u64 {
-        let p = crate::heap::alloc(size, zero);
-        if p == 0 {
-            errno::set(ENOMEM);
-        }
-        p
+        crate::heap::program_block(size, || crate::heap::alloc(size, zero))
     }
 
     fn zone(self) -> Zone {
@@ -196,5 +192,21 @@ impl crt_text::runtime::Runtime for Msvcrt {
 
     fn exit_now(self, code: i32) -> ! {
         crate::exit::_exit(code)
+    }
+
+    fn abort(self) -> ! {
+        crate::utility::abort()
+    }
+
+    fn thread_handle() -> GuestPtr<u64> {
+        field!(errno::ptd(), Ptd.thread_handle)
+    }
+
+    fn fpecode(self) -> GuestPtr<i32> {
+        field!(errno::ptd(), Ptd.fpecode)
+    }
+
+    fn exception_pointers(self) -> GuestPtr<u64> {
+        field!(errno::ptd(), Ptd.exception_pointers)
     }
 }

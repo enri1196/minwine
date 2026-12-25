@@ -24,7 +24,7 @@ use guest_common::sync::CriticalSectionStorage;
 use crate::errno::State;
 use crate::imports::{ExitProcess, RtlEnterCriticalSection, RtlInitializeCriticalSection, RtlLeaveCriticalSection};
 use crate::startup::{EXE_ATEXIT, EXE_QUICK_EXIT, TLS_EXIT_CALLBACK, table_addr};
-use crate::{signal, stdio};
+use crate::stdio;
 
 /// `CRITICAL_SECTION` guarding the onexit tables and the termination.
 static LOCK: CriticalSectionStorage = CriticalSectionStorage::new();
@@ -167,7 +167,7 @@ pub extern "C" fn _set_abort_behavior(flags: u32, mask: u32) -> u32 {
 /// behaviour both states set (D891, r2 `child-oabort-*`, `child-abort-*`:
 /// the last setter's value decides between the fast fail and code 3).
 pub fn abort_in(st: State) -> ! {
-    signal::raise_abort_in(st);
+    crt_text::signal::raise_abort_in(st);
     if ABORT_BEHAVIOR.load(Ordering::Relaxed) & CALL_REPORTFAULT != 0 {
         crate::ptr::fastfail(FAST_FAIL_FATAL_APP_EXIT);
     }

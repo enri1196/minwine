@@ -598,13 +598,11 @@ wcsxfrm
 ; What Microsoft's own XAudio2_7.dll, X3DAudio1_7.dll and XAPOFX1_5.dll
 ; import besides, in either width (D1187, D1189). The x86 ones use no float
 ; form, which Windows' 32-bit msvcrt.dll does not export and ours does.
-; A block from _aligned_malloc is only ever freed by _aligned_free, so both
-; may be ucrtbase's.
 _vsnwprintf
-_XcptFilter = ucrtbase._seh_filter_exe
-_purecall = ucrtbase._purecall
-_aligned_free = ucrtbase._aligned_free
-_aligned_malloc = ucrtbase._aligned_malloc
+_XcptFilter
+_purecall
+_aligned_free
+_aligned_malloc
 ceil
 floor
 acosf
@@ -635,7 +633,7 @@ _finite = ucrtbase._finite
 _fpclass = ucrtbase._fpclass
 modf
 fabs = ucrtbase.fabs
-_callnewh = ucrtbase._callnewh
+_callnewh
 ; What d3dx9_43.dll and d3dx11_43.dll import besides, and _getdrives, which
 ; msvcr80.dll does (D1230): the descriptor table and the class exception. The
 ; x86 names of its members are in exports32.def.
@@ -805,3 +803,40 @@ _wspawnvp
 _wspawnvpe
 _wsystem
 system
+; The heap and aligned blocks. The C++ names set what _callnewh calls; those
+; that say how wide a pointer is are exports32.def's for x86.
+_aligned_offset_malloc
+_aligned_offset_realloc
+_aligned_realloc
+_expand
+_get_heap_handle = ucrtbase._get_heap_handle
+_heapchk = ucrtbase._heapchk
+_heapmin
+_heapset
+_heapwalk
+_msize
+_resetstkoflw = ucrtbase._resetstkoflw
+?_query_new_handler@@YAP6AH_K@ZXZ = minwine64_query_new_handler
+?_query_new_mode@@YAHXZ = minwine_query_new_mode
+?_set_new_handler@@YAP6AH_K@ZP6AH0@Z@Z = minwine64_set_new_handler
+?_set_new_mode@@YAHH@Z = minwine_set_new_mode
+; Sorting and searching.
+_lfind
+_lfind_s
+_lsearch
+_lsearch_s
+bsearch_s
+qsort_s
+; Threads, signals and the process.
+__CppXcptFilter
+__pxcptinfoptrs
+__threadhandle = ucrtbase.__threadhandle
+__threadid = ucrtbase.__threadid
+_beginthread
+_endthread
+_endthreadex
+_getpid = ucrtbase._getpid
+_set_error_mode
+_seterrormode = ucrtbase._seterrormode
+_sleep = ucrtbase._sleep
+raise

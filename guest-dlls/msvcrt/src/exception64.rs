@@ -39,3 +39,19 @@ minwine_exception64_what:
     destroy = sym exception::destroy,
     what = sym exception::what,
 );
+
+// The C++ functions whose mangled names say how wide a pointer is (D1329).
+#[cfg(windows)]
+core::arch::global_asm!(
+    r#"
+    .text
+    .globl minwine64_set_new_handler
+minwine64_set_new_handler:
+    jmp {set_new_handler}
+    .globl minwine64_query_new_handler
+minwine64_query_new_handler:
+    jmp {query_new_handler}
+"#,
+    set_new_handler = sym crate::heap::set_new_handler,
+    query_new_handler = sym crate::heap::query_new_handler,
+);

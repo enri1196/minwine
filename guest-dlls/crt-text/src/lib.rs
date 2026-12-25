@@ -21,7 +21,8 @@
 //! D1329 added the functions beyond text that both runtimes have, over the
 //! larger trait [`runtime::Runtime`]: [`math`]'s error reports, the [`clock`]
 //! and calendar time, argv and the environment ([`environ`]), child processes
-//! ([`process`]).
+//! ([`process`]), the heap ([`memory`]), sorting and searching ([`search`]),
+//! [`signal`]s and [`thread`]s.
 
 #![no_std]
 
@@ -56,13 +57,17 @@ pub mod invalid;
 pub mod locale;
 pub mod math;
 pub mod mbcs;
+pub mod memory;
 pub mod printf;
 pub mod process;
 pub mod ptr;
 pub mod runtime;
 pub mod scanf;
+pub mod search;
 pub mod secure;
+pub mod signal;
 pub mod string;
+pub mod thread;
 pub mod time;
 
 use core::sync::atomic::AtomicU8;

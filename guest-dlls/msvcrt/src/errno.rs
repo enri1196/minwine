@@ -66,9 +66,10 @@ nt_types::abi_struct! {
         /// The handle `_endthread` closes for a `_beginthread` thread; what
         /// follows is D1329's.
         pub thread_handle: u64 = 912 | 824,
-        /// The thread's terminate and unexpected functions, 0 for none.
+        /// The thread's `set_terminate` and `_set_se_translator` functions, 0
+        /// for none; `set_unexpected`'s is in `cxx`.
         pub terminate: u64 = 920 | 832,
-        pub unexpected: u64 = 928 | 840,
+        pub se_translator: u64 = 928 | 840,
         /// `_pxcptinfoptrs`.
         pub exception_pointers: u64 = 936 | 848,
         /// msvcrt's own C++ exception block, in vcruntime140's layout.
