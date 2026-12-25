@@ -9132,6 +9132,13 @@ ole32.dll OleSetContainedObject                        tested   tests=conformanc
 # P15 (D1320, D1321): Automation, the functions of oleaut32.
 oleaut32.dll BstrFromVector                            tested   tests=conformance:m11_b_p15_arrays,conformance:m11_b_p15_wow64_arrays,conformance:m11_b_p15_arrays_own,conformance:m11_b_p15_wow64_arrays_own   # (D1320)
 oleaut32.dll DosDateTimeToVariantTime                  tested   tests=conformance:m11_b_p15_dates,conformance:m11_b_p15_wow64_dates,conformance:m11_b_p15_dates_own,conformance:m11_b_p15_wow64_dates_own   # (D1320)
+oleaut32.dll GetAltMonthNames                          tested   tests=conformance:m11_b_p15_small,conformance:m11_b_p15_wow64_small,conformance:m11_b_p15_small_own,conformance:m11_b_p15_wow64_small_own   # the names of the Hijri months are inferred (D1320)
+oleaut32.dll LHashValOfNameSys                         tested   tests=conformance:m11_b_p15_small,conformance:m11_b_p15_wow64_small,conformance:m11_b_p15_small_own,conformance:m11_b_p15_wow64_small_own   # (D1320)
+oleaut32.dll LHashValOfNameSysA                        tested   tests=conformance:m11_b_p15_small,conformance:m11_b_p15_wow64_small,conformance:m11_b_p15_small_own,conformance:m11_b_p15_wow64_small_own   # (D1320)
+oleaut32.dll OleIconToCursor                           tested   tests=conformance:m11_b_p15_small,conformance:m11_b_p15_wow64_small   # (D1320)
+oleaut32.dll OleTranslateColor                         tested   tests=conformance:m11_b_p15_small,conformance:m11_b_p15_wow64_small,conformance:m11_b_p15_small_own,conformance:m11_b_p15_wow64_small_own   # (D1320)
+oleaut32.dll RegisterActiveObject                      tested   tests=conformance:m11_b_p15_small,conformance:m11_b_p15_wow64_small,conformance:m11_b_p15_small_own,conformance:m11_b_p15_wow64_small_own   # (D1320)
+oleaut32.dll RevokeActiveObject                        tested   tests=conformance:m11_b_p15_small,conformance:m11_b_p15_wow64_small,conformance:m11_b_p15_small_own,conformance:m11_b_p15_wow64_small_own   # (D1320)
 oleaut32.dll SafeArrayAllocData                        tested   tests=conformance:m11_b_p15_arrays,conformance:m11_b_p15_wow64_arrays,conformance:m11_b_p15_arrays_own,conformance:m11_b_p15_wow64_arrays_own   # (D1320)
 oleaut32.dll SafeArrayAllocDescriptor                  tested   tests=conformance:m11_b_p15_arrays,conformance:m11_b_p15_wow64_arrays,conformance:m11_b_p15_arrays_own,conformance:m11_b_p15_wow64_arrays_own   # (D1320)
 oleaut32.dll SafeArrayAllocDescriptorEx                tested   tests=conformance:m11_b_p15_arrays,conformance:m11_b_p15_wow64_arrays,conformance:m11_b_p15_arrays_own,conformance:m11_b_p15_wow64_arrays_own   # (D1320)

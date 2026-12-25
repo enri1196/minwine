@@ -1,0 +1,82 @@
+//! Functions of DLLs that oleaut32 loads when it first needs them, and keeps:
+//! most programs that use oleaut32 want its strings and VARIANTs alone.
+
+use core::sync::atomic::{AtomicU64, Ordering};
+
+use crate::imports as k;
+
+const LOAD_LIBRARY_SEARCH_SYSTEM32: u32 = 0x800;
+
+/// A function's address, once it has been looked for.
+#[derive(Debug)]
+pub struct Late(AtomicU64);
+
+impl Late {
+    pub const fn new() -> Late {
+        Late(AtomicU64::new(0))
+    }
+
+    /// The function `name` of `dll`, both NUL-terminated.
+    pub fn get(&self, dll: &'static [u16], name: &'static [u8]) -> Option<u64> {
+        let known = self.0.load(Ordering::Acquire);
+        if known != 0 {
+            return Some(known);
+        }
+        let module = k::LoadLibraryExW(dll.as_ptr() as u64, 0, LOAD_LIBRARY_SEARCH_SYSTEM32);
+        if module == 0 {
+            return None;
+        }
+        let f = k::GetProcAddress(module, name.as_ptr() as u64);
+        self.0.store(f, Ordering::Release);
+        (f != 0).then_some(f)
+    }
+}
+
+/// The units of an ASCII name and a NUL.
+pub const fn units<const N: usize>(s: &str) -> [u16; N] {
+    let (b, mut w, mut i) = (s.as_bytes(), [0; N], 0);
+    while i < b.len() {
+        w[i] = b[i] as u16;
+        i += 1;
+    }
+    w
+}
+
+/// `late! { "gdi32.dll"; fn DeleteObject(h: Ptr) -> u32; }`: functions of the
+/// same names, `None` when the DLL has none.
+macro_rules! late {
+    ($dll:literal; $(fn $f:ident($($a:ident: $t:ty),* $(,)?) -> $r:ty;)*) => {
+        $(
+            #[allow(non_snake_case, clippy::too_many_arguments)]
+            pub fn $f($($a: $t),*) -> Option<$r> {
+                static DLL: [u16; $dll.len() + 1] = $crate::late::units($dll);
+                static F: $crate::late::Late = $crate::late::Late::new();
+                let f = F.get(&DLL, concat!(stringify!($f), "\0").as_bytes())?;
+                Some(guest_common::ptr::GuestFn::<extern "system" fn($($t),*) -> $r>::new(f).call(($($a,)*)))
+            }
+        )*
+    };
+}
+
+pub mod ole32 {
+    use nt_types::Ptr;
+    late! { "ole32.dll";
+        fn GetRunningObjectTable(reserved: u32, out: Ptr) -> u32;
+        fn CreateItemMoniker(delimiter: Ptr, item: Ptr, out: Ptr) -> u32;
+    }
+}
+
+pub mod user32 {
+    use nt_types::SPtr;
+    late! { "user32.dll";
+        fn CopyImage(h: SPtr, kind: u32, cx: i32, cy: i32, flags: u32) -> SPtr;
+        fn GetSysColor(index: i32) -> u32;
+    }
+}
+
+pub mod gdi32 {
+    use nt_types::Ptr;
+    late! { "gdi32.dll";
+        fn GetPaletteEntries(palette: Ptr, first: u32, n: u32, out: Ptr) -> u32;
+    }
+}

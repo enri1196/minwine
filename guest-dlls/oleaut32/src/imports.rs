@@ -22,6 +22,9 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
     fn GetLocalTime(st: Ptr) -> ();
     fn GetLocaleInfoW(lcid: u32, what: u32, buf: Ptr, n: i32) -> i32;
     fn IsValidLocale(lcid: u32, flags: u32) -> u32;
+    fn GetProcAddress(module: Ptr, name: Ptr) -> u64;
+    fn LoadLibraryExW(name: Ptr, file: Ptr, flags: u32) -> u64;
+    fn WideCharToMultiByte(cp: u32, flags: u32, w: Ptr, wn: i32, a: Ptr, an: i32, default: Ptr, used: Ptr) -> i32;
 }
 
 // combase's `GetErrorInfo`, `SetErrorInfo` and `CreateErrorInfo` are

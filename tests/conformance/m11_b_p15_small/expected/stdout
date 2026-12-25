@@ -1,0 +1,56 @@
+hash 0000: 107015 101058 101058 10b8b5 108ebe 104c21 102c0e 108aac 108ea1 10c4ac all 101600
+hash 0409: 107015 101058 101058 10b8b5 108ebe 104c21 102c0e 108aac 108ea1 10c4ac all 101600
+hash 0410: 107015 101058 101058 10b8b5 108ebe 104c21 102c0e 108aac 108ea1 10c4ac all 101600
+hash 0407: 107015 101058 101058 10b8b5 108ebe 104c21 102c0e 108aac 108ea1 10c4ac all 101600
+hash 0405: 207015 201058 201058 20b8b5 207516 204c21 202c0e 208aac 20730b 20a684 all 2098e6
+hash 0408: 807015 801058 801058 80b8b5 807516 804c21 802c0e 80fc50 80730b 80a684 all 80e352
+hash 040f: 907015 901058 901058 90b8b5 907516 904c21 902c0e 904c57 90730b 90a684 all 909e17
+hash 041f: a07015 a01058 a01058 a0b8b5 a07516 a04c21 a02c0e a08aac a0730b a0a684 all a060d8
+hash 0814: b07015 b01058 b01058 b0b8b5 b07516 b04c21 b02c0e b08aac b0730b b0a684 all b03367
+hash 0401: d07015 d01058 d01058 d0b8b5 d07516 d04c21 d02c0e d08aac d0730b d0a684 all d0e2b8
+hash 0c01: d07015 d01058 d01058 d0b8b5 d07516 d04c21 d02c0e d08aac d0730b d0a684 all d0e2b8
+hash 0429: d07015 d01058 d01058 d0b8b5 d07516 d04c21 d02c0e d08aac d0730b d0a684 all d0e2b8
+hash 0415: 207015 201058 201058 20b8b5 207516 204c21 202c0e 208aac 20730b 20a684 all 2098e6
+systems alike: 1 1
+macros: 10f2f0
+no name: 0 0
+months 0409: none
+months 0410: none
+months 0415: stycznia lutego marca kwietnia maja czerwca lipca sierpnia wrze<15b>nia pa<17a>dziernika listopada grudnia end 1
+months 0419: <44f><43d><432><430><440><44f> <444><435><432><440><430><43b><44f> <43c><430><440><442><430> <430><43f><440><435><43b><44f> <43c><430><44f> <438><44e><43d><44f> <438><44e><43b><44f> <430><432><433><443><441><442><430> <441><435><43d><442><44f><431><440><44f> <43e><43a><442><44f><431><440><44f> <43d><43e><44f><431><440><44f> <434><435><43a><430><431><440><44f> end 1
+months 0407: none
+months 0411: none
+palette: 1
+color rgb: 0 1 00102030
+color rgb palette: 0 1 02102030
+color index: 0 1 01000002
+color index palette: 0 1 01000002
+color index above: 0x80070057 1 12345678
+color palette rgb: 0 1 02102030
+color palette rgb palette: 0 1 02102030
+color three: 0x80070057 1 12345678
+color 0x40: 0x80070057 1 12345678
+color ff: 0x80070057 1 12345678
+color window: 0 1 the system's 1
+color window palette: 0 1 the system's 1
+color last: 0 1 the system's 1
+color past the last: 0x80070057 1 12345678
+cursor: 1 another 1
+cursor's info: 1 width 32
+destroyed: 1
+no icon: 1
+none active: 0x800401e3 1
+register: 0 1 kept 1
+get: 0 1
+its item is running: 0
+another of the class: 0x401e7 1
+revoke it: 0
+released: 1
+revoke: 0
+released: 1
+none active: 0x800401e3 1
+revoke again: 0x80070057
+weak: 0
+get: 0 1
+revoke: 0 released 1
+no object: 0x80070057

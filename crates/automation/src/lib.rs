@@ -7,6 +7,7 @@
 //! - [`arith`]: the operators of two VARIANTs and of one;
 //! - [`digits`] and [`format`]: numbers, dates and texts by the formats of
 //!   Visual Basic;
+//! - [`hash`]: the hash of a name;
 //! - [`date`]: the calendar parts of a DATE, and date text in;
 //! - [`picture`]: dates and times by a locale's pictures;
 //! - [`number`]: number text in, as digits and a power of ten, and the
@@ -18,6 +19,8 @@ pub mod arith;
 pub mod date;
 pub mod digits;
 pub mod format;
+pub mod hash;
+mod hash_tables;
 pub mod locale;
 pub mod number;
 pub mod picture;

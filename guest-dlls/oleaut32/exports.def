@@ -59,6 +59,13 @@ SafeArrayCopyData @412
 ; missing import and never another function.
 BstrFromVector @1000
 DosDateTimeToVariantTime @1013
+GetAltMonthNames @1014
+LHashValOfNameSys @1018
+LHashValOfNameSysA @1019
+OleIconToCursor @1028
+OleTranslateColor @1035
+RegisterActiveObject @1037
+RevokeActiveObject @1040
 SafeArrayGetIID @1049
 SafeArrayGetRecordInfo @1050
 SafeArraySetIID @1052

@@ -9,19 +9,21 @@ extern crate alloc;
 
 guest_common::explicit_allocators_only!();
 
+mod active;
 mod arith;
 mod bstr;
+mod color;
 mod convert;
 mod dispatch;
 mod format;
 mod grid;
 mod imports;
+mod late;
 mod locale;
+mod names;
 mod safearray;
 mod time;
 mod variant;
-
-use nt_types::Ptr;
 
 #[cfg(windows)]
 core::arch::global_asm!(include_str!(concat!(env!("OUT_DIR"), "/forwarders.s")));
@@ -59,7 +61,14 @@ guest_common::own_entry! {
     SafeArrayPutElement => safearray::SafeArrayPutElement,
     SafeArrayCopy => safearray::SafeArrayCopy,
     SafeArrayPtrOfIndex => safearray::SafeArrayPtrOfIndex,
-    GetActiveObject => active_object,
+    GetActiveObject => active::GetActiveObject,
+    RegisterActiveObject => active::RegisterActiveObject,
+    RevokeActiveObject => active::RevokeActiveObject,
+    LHashValOfNameSys => names::LHashValOfNameSys,
+    LHashValOfNameSysA => names::LHashValOfNameSysA,
+    GetAltMonthNames => names::GetAltMonthNames,
+    OleTranslateColor => color::OleTranslateColor,
+    OleIconToCursor => color::OleIconToCursor,
     SafeArrayGetVartype => safearray::SafeArrayGetVartype,
     VariantChangeTypeEx => variant::VariantChangeTypeEx,
     SysStringByteLen => bstr::SysStringByteLen,
@@ -82,15 +91,6 @@ guest_common::own_entry! {
     SafeArraySetRecordInfo => safearray::SafeArraySetRecordInfo,
     VectorFromBstr => safearray::VectorFromBstr,
     BstrFromVector => safearray::BstrFromVector,
-}
-
-/// `HRESULT GetActiveObject(REFCLSID, void *reserved, IUnknown **)`
-/// (D1139): MK_E_UNAVAILABLE and NULL. RegisterActiveObject is not
-/// implemented, so no object is ever registered as active.
-extern "system" fn active_object(_clsid: Ptr, _reserved: Ptr, out: Ptr) -> u32 {
-    const MK_E_UNAVAILABLE: u32 = 0x8004_01E3;
-    guest_common::ptr::write_ptr(nt_types::wide(out), 0);
-    MK_E_UNAVAILABLE
 }
 
 // `GetErrorInfo`, `SetErrorInfo` and `CreateErrorInfo` (ordinals 200 to
