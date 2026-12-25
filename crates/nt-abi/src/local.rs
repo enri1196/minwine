@@ -379,6 +379,15 @@ pub enum LocalRequest {
     },
     /// `NtCreateUserProcess` (D991), decoded.
     CreateUserProcess(CreateUserProcess),
+    /// `MinwineDebugReport(ExceptionRecord, Context, How)` (D1326):
+    /// the addresses of ntdll's own `EXCEPTION_RECORD` and `CONTEXT`, in the
+    /// caller's width, which the runtime reads.
+    DebugReport {
+        record: u64,
+        context: u64,
+        /// `nt_types::debug::report`.
+        how: u32,
+    },
 }
 
 /// `NtCreateUserProcess(ProcessHandle, ThreadHandle, ProcessDesiredAccess,
@@ -427,6 +436,8 @@ pub struct CreateProcess {
     pub parent_process: Option<Handle>,
     /// The job list attribute's jobs, in order (D1110).
     pub job_list: Vec<Handle>,
+    /// The debug object the child reports to (D1326).
+    pub debug_object: Option<Handle>,
 }
 
 fn read_units(mem: &dyn GuestMemory, addr: u64, len: u32, max: u32) -> Result<Vec<u16>, NtStatus> {
@@ -477,11 +488,12 @@ fn decode_create_process(mem: &dyn GuestMemory, block: u64) -> Result<CreateProc
     };
     // wShowWindow is a WORD (D1138).
     let show = u16::try_from(r.show_window).map_err(|_| NtStatus::INVALID_PARAMETER)?;
-    // The runtime data (D674 item 7): 1 to 65,535 bytes; the reserved word
-    // is always 0.
-    if r.reserved2 != 0 {
+    // The debug object (D1326), given with its flag only.
+    let debug_object = (flags & cp::FLAG_DEBUG_OBJECT != 0).then_some(Handle(u64::from(r.debug_object)));
+    if debug_object.is_none() && r.debug_object != 0 {
         return Err(NtStatus::INVALID_PARAMETER);
     }
+    // The runtime data (D674 item 7): 1 to 65,535 bytes.
     let runtime_data = if flags & cp::FLAG_RUNTIME_DATA != 0 {
         let len = r.runtime_data_len;
         if len == 0 || len > cp::MAX_RUNTIME_DATA {
@@ -524,6 +536,7 @@ fn decode_create_process(mem: &dyn GuestMemory, block: u64) -> Result<CreateProc
         runtime_data,
         parent_process: (flags & cp::FLAG_PARENT_PROCESS != 0).then_some(Handle(r.parent_process)),
         job_list,
+        debug_object,
     })
 }
 
@@ -628,7 +641,7 @@ pub fn decode_create_user_process(mem: &dyn GuestMemory, a: &[u64]) -> Result<Cr
     if count > MAX_PS_ATTRIBUTES {
         return Err(NtStatus::INVALID_PARAMETER);
     }
-    let (mut image, mut client_id, mut handle_list) = (None, None, None);
+    let (mut image, mut client_id, mut handle_list, mut debug_object) = (None, None, None, None);
     let entries = GuestPtr::<user::PsAttribute>::new(list.wrapping_add(user::ATTRIBUTE_LIST_HEADER));
     for i in 0..count as usize {
         let user::PsAttribute { attribute, size, value, .. } = mem.read_pod(entries.add(i))?;
@@ -651,6 +664,8 @@ pub fn decode_create_user_process(mem: &dyn GuestMemory, a: &[u64]) -> Result<Cr
                 let bytes = if n == 0 { Vec::new() } else { mem.read_vec(value, n as usize * 8)? };
                 handle_list = Some(bytes.as_chunks::<8>().0.iter().map(|&c| Handle(u64::from_le_bytes(c))).collect());
             }
+            // The debug object the process reports to (D1326).
+            user::ATTRIBUTE_DEBUG_OBJECT => debug_object = Some(Handle(value)),
             // The creator as the parent is what every launch does.
             user::ATTRIBUTE_PARENT_PROCESS if value == Handle::CURRENT_PROCESS.0 => {}
             // No effect here: a priority class, an error mode.
@@ -703,7 +718,13 @@ pub fn decode_create_user_process(mem: &dyn GuestMemory, a: &[u64]) -> Result<Cr
     if handle_list.is_some() {
         flags |= cp::FLAG_HANDLE_LIST;
     }
+    if debug_object.is_some() {
+        flags |= cp::FLAG_DEBUG_OBJECT;
+    }
     let mut creation_flags = cp::CREATE_UNICODE_ENVIRONMENT;
+    if process_flags & user::PROCESS_NO_DEBUG_INHERIT != 0 {
+        creation_flags |= cp::DEBUG_ONLY_THIS_PROCESS;
+    }
     if thread_flags & user::THREAD_SUSPENDED != 0 {
         creation_flags |= cp::CREATE_SUSPENDED;
     }
@@ -742,6 +763,7 @@ pub fn decode_create_user_process(mem: &dyn GuestMemory, a: &[u64]) -> Result<Cr
         runtime_data,
         parent_process: None,
         job_list: Vec::new(),
+        debug_object,
     };
     Ok(CreateUserProcess { request, process_out, thread_out, create_info, client_id })
 }
@@ -781,6 +803,27 @@ pub struct CreateThread {
     pub client_id_out: Option<GuestPtr<ClientId>>,
     /// Where its TEB address goes (`PsAttributeTebAddress`).
     pub teb_out: Option<GuestPtr<u64>>,
+}
+
+impl CreateThread {
+    /// A thread of this process at `start` with `argument`, whose handle has
+    /// every right, and the defaults for the rest.
+    pub fn of(start: u64, argument: u64) -> CreateThread {
+        CreateThread {
+            handle_out: GuestPtr::null(),
+            access: nt_types::sync::thread::ALL_ACCESS,
+            attributes: 0,
+            process: Handle::CURRENT_PROCESS,
+            start,
+            argument,
+            flags: 0,
+            zero_bits: 0,
+            stack_size: 0,
+            max_stack_size: 0,
+            client_id_out: None,
+            teb_out: None,
+        }
+    }
 }
 
 /// `LDR_LOCK_LOADER_LOCK_FLAG_RAISE_ON_ERRORS`, `_TRY_ONLY`.
@@ -1279,6 +1322,9 @@ pub fn decode(call: &RawCall, mem: &dyn GuestMemory) -> Result<LocalRequest, NtS
             granularity: a[6],
         }),
         Sysno::NtResetWriteWatch => Ok(LocalRequest::ResetWriteWatch { process: Handle(a[0]), base: a[1], size: a[2] }),
+        Sysno::MinwineDebugReport => {
+            Ok(LocalRequest::DebugReport { record: a[0], context: a[1], how: a[2] as u32 })
+        }
         // D988: nothing is read here; the checks are the runtime's
         // (`runtime::local::read_virtual_memory`).
         Sysno::NtReadVirtualMemory => Ok(LocalRequest::ReadVirtualMemory {

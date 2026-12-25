@@ -50,7 +50,8 @@ pub mod client;
 pub mod clock;
 mod crash;
 mod ctrl;
-pub mod dispatch;
+pub mod debug;
+mod dispatch;
 pub mod extension;
 pub mod identity;
 mod image;
@@ -705,6 +706,10 @@ pub fn run_child(
         });
     }
     rt.start_family_timers().map_err(|s| refuse(&sock, "the timers' io_uring reactor".into(), s))?;
+    if let Some(place) = &boot.debugger {
+        rt.come_to_debugger(place)
+            .map_err(|e| refuse(&sock, format!("coming to the debugger: {e}"), NtStatus::DEBUGGER_INACTIVE))?;
+    }
     let suspended = boot.thread_flags & children::THREAD_SUSPENDED != 0;
     let dll_main_image = boot.thread_flags & children::THREAD_DLL_IMAGE != 0;
     children::ack(sock.as_fd(), 0).map_err(host_err("acknowledging the bootstrap"))?;
@@ -762,6 +767,9 @@ fn run_prepared(rt: Arc<Runtime<LinuxHost>>, startup: Startup) -> Result<u32, Ru
     let backend =
         ::platform::service::SdlBackend::new().map_err(|err| RunError::Host { what: "SDL main-thread owner", err })?;
     let (mut owner, client) = ::platform::service::Owner::new(backend);
+    if let Some(b) = rt.owner_bell() {
+        client.set_bell(b);
+    }
     let _ = rt.platform.set(client);
     let r = rt.clone();
     std::thread::Builder::new()
@@ -770,6 +778,11 @@ fn run_prepared(rt: Arc<Runtime<LinuxHost>>, startup: Startup) -> Result<u32, Ru
         .spawn(move || {
             r.host_thread(|| {
                 let ended = main_thread(&r, &startup);
+                match &ended {
+                    Ok(Ended::Process(code)) => r.debug_process_ended(startup.identity.main_thread.tid, *code),
+                    Ok(Ended::Thread) => {}
+                    Err(e) => r.debug_process_ended(startup.identity.main_thread.tid, e.terminal_status()),
+                }
                 // Out of guest code for good: leave the table before the
                 // owner's `park_others`, which would otherwise wait all of
                 // `PARK_WAIT` for a thread that never parks (D310). Other
@@ -964,6 +977,7 @@ fn main_thread(rt: &Arc<Runtime<LinuxHost>>, startup: &Startup) -> Result<Ended,
     rt.threads.add(info.clone());
     let _park = sys::park::register(info.park.clone());
     info.set_host_tid(sys::thread::gettid());
+    rt.debug_built(p.peb);
     let caller: Arc<dyn dispatch::GuestCaller> =
         if wow64 { Arc::new(wow64::Sys32Caller::new(p.stack_base)) } else { Arc::new(SysCaller::new(p.stack_base)) };
     rt.set_caller(caller.clone());
@@ -982,6 +996,7 @@ fn main_thread(rt: &Arc<Runtime<LinuxHost>>, startup: &Startup) -> Result<Ended,
     if let Some(sock) = &startup.resume {
         wait_for_resume(sock);
     }
+    rt.debug_started();
     let ended = main_thread_started(rt, file_name, &p, p32, start);
     // Another thread ended it (D1106).
     match rt.finish_killed_thread(identity.main_thread.tid) {

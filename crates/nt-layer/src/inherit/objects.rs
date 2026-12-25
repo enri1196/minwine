@@ -93,7 +93,10 @@ impl Unpack<'_> {
 
 /// Can a child inherit the object?
 pub(super) fn crosses(o: &BaseObject) -> bool {
-    !matches!(o, BaseObject::StateChange(_) | BaseObject::Reserve(_))
+    !matches!(
+        o,
+        BaseObject::StateChange(_) | BaseObject::Reserve(_) | BaseObject::Debug(_) | BaseObject::RemoteThread(_)
+    )
 }
 
 fn packed(object: u32, kind: u16, data: Pack) -> Inherited {
@@ -131,7 +134,10 @@ pub(super) fn export_base(b: &NtLayer, o: &Arc<BaseObject>, fds: &mut Fds) -> Re
         }
         BaseObject::Session => (kind::SESSION, &None),
         BaseObject::Activity => (kind::ACTIVITY, &None),
-        BaseObject::StateChange(_) | BaseObject::Reserve(_) => return Err(super::unsupported()),
+        BaseObject::StateChange(_)
+        | BaseObject::Reserve(_)
+        | BaseObject::Debug(_)
+        | BaseObject::RemoteThread(_) => return Err(super::unsupported()),
     };
     let id = marker.as_ref().map(|m| b.engine.promote(m)).transpose()?;
     Ok(Inherited::Packed { object, kind, id, fds: Vec::new(), data: p.0 })

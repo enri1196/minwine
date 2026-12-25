@@ -1216,3 +1216,11 @@ GetGeoInfoA
 GetNumberFormatA
 SetCalendarInfoA
 SetLocaleInfoA
+; P18 (D1326): debugging.
+ContinueDebugEvent = k32_ContinueDebugEvent
+DebugActiveProcess = k32_DebugActiveProcess
+DebugActiveProcessStop = k32_DebugActiveProcessStop
+DebugBreakProcess
+DebugSetProcessKillOnExit
+WaitForDebugEvent = k32_WaitForDebugEvent
+WaitForDebugEventEx = kernelbase.WaitForDebugEventEx

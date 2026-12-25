@@ -44,6 +44,7 @@ pub mod cng;
 pub mod console;
 mod cpu_sets;
 mod cycles;
+pub mod debug;
 pub mod diag;
 pub mod dirnotify;
 pub mod family;
@@ -251,6 +252,8 @@ pub enum Blocking {
     /// `NtQueryAttributesFile`'s host lookup (the share catalog's check
     /// follows under the lock).
     Stat(files::StatOp),
+    /// A debugger waiting for an event or for a debuggee (D1326).
+    Debug(Box<debug::DebugOp>),
 }
 
 /// How a blocking call ended.
@@ -280,6 +283,8 @@ pub enum Finish {
     Accept(sockets::Accepted),
     /// A path query's delete-pending check and reply (D292, D295).
     Stat(files::Statted),
+    /// The handles of a debug event, or to a debuggee's thread (D1326).
+    Debug(debug::DebugFinish),
 }
 
 impl Blocking {
@@ -316,6 +321,7 @@ impl Blocking {
             Blocking::Socket(w) => return w.run(),
             Blocking::Http(w) => return w.run(),
             Blocking::Stat(op) => return op.run(),
+            Blocking::Debug(op) => return op.run(),
             Blocking::Wait(w) => w.run(),
             Blocking::Remove(r) => r.run(),
             Blocking::Keyed(k) => k.run(),
@@ -482,6 +488,8 @@ pub struct NtLayer {
     /// This process's console process group (D654 item 3), kept across
     /// `FreeConsole` for a later `AllocConsole` or `AttachConsole`.
     pub(crate) console_group: u32,
+    /// The debug objects this process made (D1326).
+    pub(crate) debug_objects: Vec<std::sync::Weak<debug::DebugObject>>,
 }
 
 /// A file reopened through its own handle (D833): its path and its host
@@ -596,6 +604,7 @@ impl NtLayer {
             pseudoconsoles: std::collections::HashMap::new(),
             console_terminal: None,
             console_group: 0,
+            debug_objects: Vec::new(),
         }
     }
 
@@ -1360,11 +1369,12 @@ impl NtLayer {
 
     /// Finish a blocking call under the NT-layer lock (the gateway relocks
     /// and checks [`NtLayer::serves`] first).
-    pub fn finish(&mut self, _ctx: &CallCtx, f: Finish) -> NtReply {
+    pub fn finish(&mut self, ctx: &CallCtx, f: Finish) -> NtReply {
         match f {
             Finish::Section(prepared) => sections::finish(self, prepared),
             Finish::Accept(a) => sockets::finish_accept(self, a),
             Finish::Stat(s) => files::finish_attributes(self, s).unwrap_or_else(NtReply::Status),
+            Finish::Debug(f) => debug::finish(self, ctx, f).unwrap_or_else(NtReply::Status),
         }
     }
 
@@ -1389,6 +1399,12 @@ impl NtLayer {
         // The registry (D305 to D308).
         if let NtRequest::Key(r) = req {
             return Handled::Reply(registry::calls::dispatch(self, ctx, r).unwrap_or_else(NtReply::Status));
+        }
+        // A thread of a process this one debugs (D1326).
+        if !self.debug_objects.is_empty()
+            && let Some(h) = debug::intercept(self, &req)
+        {
+            return h;
         }
         let blocking = match &req {
             NtRequest::Wait { handles, all, alertable, timeout } => {
@@ -1707,6 +1723,11 @@ impl NtLayer {
                 process::image_name(self, process, device, length, buffer.addr(), return_length)
             }
             NtRequest::QueryInformationProcess { process, class, buffer, length, return_length }
+                if class == nt_types::procinfo::PROCESS_DEBUG_OBJECT_HANDLE =>
+            {
+                procinfo::debug_object(self, process, length, buffer.addr(), return_length)
+            }
+            NtRequest::QueryInformationProcess { process, class, buffer, length, return_length }
                 if cpu_sets::has_class(class) =>
             {
                 cpu_sets::query_process(self, process, class, length, buffer.addr(), return_length)
@@ -1824,6 +1845,9 @@ impl NtLayer {
                 tokens::open_thread(self, ctx, thread, access, attributes, handle_out)
             }
             NtRequest::Token(r) => tokens::dispatch(self, ctx, r),
+            NtRequest::Debug(r) => {
+                return debug::dispatch(self, ctx, r).unwrap_or_else(|s| Handled::Reply(NtReply::Status(s)));
+            }
             NtRequest::Base(r) => match threads::control::split(base::dispatch(self, ctx, r)) {
                 Ok(r) => r,
                 Err(op) => return Handled::Block(Blocking::Thread(op)),
@@ -1880,6 +1904,12 @@ impl NtLayer {
             NtRequest::SetInformationProcess { process, class, data } => procinfo::set(self, process, class, &data)
                 .unwrap_or_else(|| info::set_process(self, process, class, &data)),
             NtRequest::OpenThread { handle_out, access, object, client_id } => {
+                if let (Some((pid, tid)), None) = (client_id, &object.name)
+                    && pid != self.process_id
+                    && let Some(h) = debug::open_thread(self, pid, tid, access, object.attributes, handle_out)
+                {
+                    return h;
+                }
                 threads::open(self, handle_out, access, &object, client_id)
             }
             NtRequest::QueryInformationThread { thread, class, buffer, length, return_length } => {
@@ -1965,6 +1995,15 @@ impl NtLayer {
             }
         };
         Handled::Reply(r.unwrap_or_else(NtReply::Status))
+    }
+
+    /// The process ends with `code`, not by a call of one of its threads
+    /// (D1326).
+    pub fn end_process(&mut self, code: u32) {
+        if self.exit_status.is_none() {
+            let ctx = CallCtx { pid: self.process_id as u32, tid: 0 };
+            let _ = self.terminate_process(&ctx, Handle::CURRENT_PROCESS, code);
+        }
     }
 
     fn terminate_process(&mut self, ctx: &CallCtx, process: Handle, exit_status: u32) -> Result<NtReply, NtStatus> {

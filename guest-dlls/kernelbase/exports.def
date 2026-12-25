@@ -1219,3 +1219,9 @@ DuplicateTokenEx
 ImpersonateAnonymousToken
 PrivilegeCheck
 SetTokenInformation
+; P18 (D1326): debugging (debug.rs).
+ContinueDebugEvent
+DebugActiveProcess
+DebugActiveProcessStop
+WaitForDebugEvent
+WaitForDebugEventEx

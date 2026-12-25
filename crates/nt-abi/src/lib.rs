@@ -24,6 +24,7 @@ use nt_types::abi::{self, AnsiString, ClientId, UnicodeString};
 use nt_types::{Class, Handle, NtStatus, RawCall, Sysno};
 
 pub mod base;
+pub mod debug;
 pub mod local;
 pub mod registry;
 pub mod token;
@@ -644,6 +645,8 @@ pub enum NtRequest {
     Token(token::TokenRequest),
     /// The object calls of D1300.
     Base(base::BaseRequest),
+    /// The debug object calls of D1326.
+    Debug(debug::DebugRequest),
     // M9 Task 15: anonymous pipes (D282).
     /// `NtCreateNamedPipeFile`, decoded.
     CreateNamedPipeFile(CreateNamedPipe),
@@ -2070,6 +2073,11 @@ pub fn decode(call: &RawCall, mem: &dyn GuestMemory, limits: &Limits) -> Result<
                 class,
             })
         }
+        Sysno::NtQueryInformationThread | Sysno::NtSetInformationThread
+            if a[1] as u32 == nt_types::sync::thread::WOW64_CONTEXT =>
+        {
+            debug::decode_context32(nr, a, mem).map(NtRequest::Debug)
+        }
         Sysno::NtQueryInformationThread => Ok(NtRequest::QueryInformationThread {
             thread: Handle(a[0]),
             class: a[1] as u32,
@@ -2215,6 +2223,12 @@ pub fn decode(call: &RawCall, mem: &dyn GuestMemory, limits: &Limits) -> Result<
         | Sysno::NtOpenSession
         | Sysno::NtNotifyChangeSession
         | Sysno::NtAcquireProcessActivityReference => base::decode(nr, a, mem),
+        Sysno::NtCreateDebugObject
+        | Sysno::NtDebugActiveProcess
+        | Sysno::NtDebugContinue
+        | Sysno::NtRemoveProcessDebug
+        | Sysno::NtSetInformationDebugObject
+        | Sysno::NtWaitForDebugEvent => debug::decode(nr, a, mem).map(NtRequest::Debug),
         _ => Err(NtStatus::NOT_IMPLEMENTED),
     }
 }

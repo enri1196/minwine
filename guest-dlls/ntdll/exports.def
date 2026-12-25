@@ -1643,3 +1643,27 @@ LdrInitShimEngineDynamic
 RtlApplicationVerifierStop
 RtlNtdllName DATA
 RtlOsDeploymentState
+; P18 (D1326): debugging (debug.rs, ntbase/debugobj.rs). minwine_debug_string is
+; private: kernelbase's OutputDebugString reports through it.
+DbgUiConnectToDbg
+DbgUiContinue
+DbgUiConvertStateChangeStructure
+DbgUiConvertStateChangeStructureEx
+DbgUiDebugActiveProcess
+DbgUiGetThreadDebugObject
+DbgUiSetThreadDebugObject
+DbgUiStopDebugging
+DbgUiWaitStateChange
+minwine_debug_string
+NtCreateDebugObject
+ZwCreateDebugObject = NtCreateDebugObject
+NtDebugActiveProcess
+ZwDebugActiveProcess = NtDebugActiveProcess
+NtDebugContinue
+ZwDebugContinue = NtDebugContinue
+NtRemoveProcessDebug
+ZwRemoveProcessDebug = NtRemoveProcessDebug
+NtSetInformationDebugObject
+ZwSetInformationDebugObject = NtSetInformationDebugObject
+NtWaitForDebugEvent
+ZwWaitForDebugEvent = NtWaitForDebugEvent

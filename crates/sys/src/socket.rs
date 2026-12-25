@@ -328,6 +328,17 @@ pub fn queued(fd: impl AsFd) -> io::Result<u64> {
     crate::pipe::available(fd)
 }
 
+/// Is the process at the other end of a stream socket this user's (D1326)?
+pub fn peer_is_this_user(fd: impl AsFd) -> bool {
+    rustix::net::sockopt::socket_peercred(fd).is_ok_and(|c| c.uid == rustix::process::getuid())
+}
+
+/// End a listening socket: a thread waiting in its accept comes back with an
+/// error (D1326).
+pub fn shut_listener(listener: impl AsFd) {
+    let _ = rustix::net::shutdown(listener, Shutdown::Both);
+}
+
 /// A connected pair (tests).
 pub fn pair(kind: Kind) -> io::Result<(OwnedFd, OwnedFd)> {
     let (a, b) = rustix::net::socketpair(AddressFamily::UNIX, socket_type(kind), SocketFlags::CLOEXEC, None)?;
@@ -352,6 +363,22 @@ mod tests {
         use std::sync::atomic::{AtomicU64, Ordering};
         static N: AtomicU64 = AtomicU64::new(0);
         N.fetch_add(1, Ordering::Relaxed)
+    }
+
+    #[test]
+    fn a_shut_listener_ends_its_accept_and_a_pair_is_this_user_s() {
+        use std::os::linux::net::SocketAddrExt;
+        use std::os::unix::net::{SocketAddr, UnixListener};
+        let name = format!("minwine-shut-{}-{}", std::process::id(), rand_suffix());
+        let l = UnixListener::bind_addr(&SocketAddr::from_abstract_name(&name).unwrap()).unwrap();
+        std::thread::scope(|s| {
+            let accept = s.spawn(|| l.accept().is_err());
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            shut_listener(&l);
+            assert!(accept.join().unwrap());
+        });
+        let (a, _b) = pair(Kind::Stream).unwrap();
+        assert!(peer_is_this_user(&a));
     }
 
     #[test]

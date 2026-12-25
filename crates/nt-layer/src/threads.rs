@@ -183,6 +183,12 @@ impl ThreadObject {
         self.state().exit_code
     }
 
+    /// Its id, start address and whether it is hidden from debuggers (D1326).
+    pub(crate) fn for_debugger(&self) -> (u32, u64, bool) {
+        let s = self.state();
+        (self.tid, s.start_address, s.hidden)
+    }
+
     /// Its TEB, once the runtime or its typed host startup gave it (0 before).
     pub fn teb(&self) -> u64 {
         self.state().teb
@@ -216,6 +222,11 @@ impl Threads {
     /// Threads that have not exited.
     pub fn live(&self) -> usize {
         self.live.len()
+    }
+
+    /// Thread `tid`, if it has not exited.
+    pub(crate) fn find(&self, tid: u32) -> Option<Arc<ThreadObject>> {
+        self.live.get(&tid).cloned()
     }
 
     /// The threads that have not exited, in thread-id order.
@@ -919,6 +930,7 @@ pub(crate) fn open(
         return Err(NtStatus::INVALID_PARAMETER_MIX);
     };
     if pid != 0 && pid != b.process_id {
+        // A debuggee's thread is opened by [`crate::debug::open_thread`].
         return Err(NtStatus::INVALID_CID);
     }
     let t = u32::try_from(tid)

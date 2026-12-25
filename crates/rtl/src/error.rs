@@ -65,6 +65,7 @@ const TABLE: &[(u32, u32)] = &[
     (0xC000_0045, 87),          // INVALID_PAGE_PROTECTION -> ERROR_INVALID_PARAMETER
     (0xC000_0046, 288),         // MUTANT_NOT_OWNED -> ERROR_NOT_OWNER
     (0xC000_0047, 298),         // SEMAPHORE_LIMIT_EXCEEDED -> ERROR_TOO_MANY_POSTS
+    (0xC000_0048, 87),          // PORT_ALREADY_SET -> ERROR_INVALID_PARAMETER (D1326)
     (0xC000_004A, 156),         // SUSPEND_COUNT_EXCEEDED -> ERROR_SIGNAL_REFUSED
     (0xC000_004B, 5),           // THREAD_IS_TERMINATING -> ERROR_ACCESS_DENIED
     (0xC000_004E, 87),          // SECTION_PROTECTION -> ERROR_INVALID_PARAMETER
@@ -175,6 +176,8 @@ const TABLE: &[(u32, u32)] = &[
     (0xC000_0276, 4393),  // IO_REPARSE_TAG_INVALID -> ERROR_REPARSE_TAG_INVALID (D833)
     (0xC000_0278, 4392),  // IO_REPARSE_DATA_INVALID -> ERROR_INVALID_REPARSE_DATA (D833)
     (0xC000_02B3, 629),   // CANT_ENABLE_DENY_ONLY (D1301, inferred from the names)
+    (0xC000_0353, 642),   // PORT_NOT_SET (D1326, inferred from the names)
+    (0xC000_0354, 1284),  // DEBUGGER_INACTIVE (D1326, inferred from the names)
     (0xC000_0446, 1299),  // INVALID_LABEL (D1301, inferred from the names)
     (0xC000_050B, 4395),  // REPARSE_POINT_ENCOUNTERED (D1120, inferred from the names)
     (0xC000_0716, 123),   // INVALID_IDN_NORMALIZATION -> ERROR_INVALID_NAME (D1116, inferred)
@@ -228,6 +231,8 @@ mod tests {
         assert_eq!(dos_error(0xC000_0056), 5, "a delete pending (D292)");
         assert_eq!(dos_error(0xC000_005D), 1310, "a mandatory group disabled (D1301)");
         assert_eq!(dos_error(0xC000_005F), 1312, "no linked token (D1327)");
+        assert_eq!(dos_error(0xC000_0048), 87, "a debugger already (D1326)");
+        assert_eq!(dos_error(0xC000_0353), 642, "no debugger (D1326)");
         assert_eq!(dos_error(0xC000_02B3), 629, "a deny-only group enabled (D1301)");
         assert_eq!(dos_error(0x0000_010B), 745, "a notify request cleaned up (D297)");
         assert_eq!(dos_error(0x0000_010C), 1022, "a notify overflow (D297)");

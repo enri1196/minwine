@@ -248,7 +248,7 @@ pub fn file_name<H: Host>(
     vm: &Mutex<Vm<H>>,
     mem: &dyn GuestMemory,
     (process, address): (Handle, u64),
-    name: impl FnOnce(Mapped) -> Result<String, NtStatus>,
+    name: impl FnOnce(Mapped) -> Result<Vec<u16>, NtStatus>,
     a: Answer,
 ) -> NtStatus {
     let run = || -> Result<NtStatus, NtStatus> {
@@ -257,8 +257,14 @@ pub fn file_name<H: Host>(
             return Err(NtStatus::DATATYPE_MISALIGNMENT);
         }
         let what = mapped(&lock(vm), address)?;
-        let path = nt_layer::vfs::Root::device_path(&name(what)?).ok_or(NtStatus::NOT_SUPPORTED)?;
-        let units: Vec<u16> = path.encode_utf16().collect();
+        name_answer(mem, &name(what)?, a)
+    };
+    run().unwrap_or_else(|s| s)
+}
+
+/// `MemoryMappedFilenameInformation`'s answer: the path `units`, behind its
+/// `UNICODE_STRING`.
+pub(crate) fn name_answer(mem: &dyn GuestMemory, units: &[u16], a: Answer) -> Result<NtStatus, NtStatus> {
         let bytes = u16::try_from(2 * units.len()).ok().filter(|n| *n < u16::MAX - 1).ok_or(NtStatus::NAME_TOO_LONG)?;
         let needed = UNICODE_STRING + u64::from(bytes) + 2;
         if a.length < needed {
@@ -276,8 +282,6 @@ pub fn file_name<H: Host>(
         data.extend(units.iter().flat_map(|u| u.to_le_bytes()));
         data.extend([0, 0]);
         Ok(a.reply(mem, NtStatus::SUCCESS, data, needed))
-    };
-    run().unwrap_or_else(|s| s)
 }
 
 #[cfg(test)]
@@ -440,9 +444,12 @@ mod tests {
             let p = vm.map_view(None, PAGE_SIZE, Protect::ReadOnly, p, 0, true).unwrap().0;
             (f, p, vm.reserve(None, PAGE_SIZE, MemType::Image, Protect::ExecuteWriteCopy).unwrap())
         };
-        let name = |w| match w {
-            Mapped::Module(b) => Ok(format!("C:\\m{}", u8::from(b == image))),
-            Mapped::File(p) => Ok(format!("z:\\{}", p == link)),
+        let name = |w| {
+            let dos = match w {
+                Mapped::Module(b) => format!("C:\\m{}", u8::from(b == image)),
+                Mapped::File(p) => format!("z:\\{}", p == link),
+            };
+            Ok(nt_layer::vfs::Root::device_path(&dos).unwrap().encode_utf16().collect())
         };
         let q = |h, at, b, l| file_name(&vm, &m, (h, at), name, answer(b, l));
         assert_eq!(q(ME, image + 9, BUF, 0x200), NtStatus::SUCCESS);

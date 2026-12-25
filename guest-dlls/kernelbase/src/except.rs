@@ -119,12 +119,17 @@ pub extern "system" fn SetUnhandledExceptionFilter(filter: Ptr) -> u64 {
 /// `RtlUserThreadStart`, D79). The program's filter decides; its
 /// `EXCEPTION_CONTINUE_SEARCH`, or no filter, is the default action:
 /// with no debugger and no error reporting, `EXCEPTION_EXECUTE_HANDLER`,
-/// which ends the process. Under `MINWINE_EXIT_STACK=1`, ntdll first logs
+/// which ends the process. With a debugger neither runs. Under `MINWINE_EXIT_STACK=1`, ntdll first logs
 /// the exception's record, registers and call stack (D854).
 #[unsafe(no_mangle)]
 pub extern "system" fn UnhandledExceptionFilter(pointers: Ptr) -> i32 {
     let pointers = nt_types::wide(pointers);
     imports::minwine_report_unhandled(pointers);
+    // A debugger gets the second chance, and the program's filter none
+    // (Learn, D1326).
+    if crate::procinfo::debug_port() {
+        return disp::FILTER_CONTINUE_SEARCH;
+    }
     let encoded = TOP_FILTER.load(Ordering::Acquire);
     let filter = if encoded == 0 { 0 } else { imports::RtlDecodePointer(encoded) };
     if filter != 0 {

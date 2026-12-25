@@ -20,6 +20,9 @@ guest_common::imports! { "minwine_ntdll", raw_ntdll;
     fn NtQueryInformationJobObject(job: SPtr, class: u32, info: Ptr, length: u32, ret: Ptr) -> u32;
     fn NtTerminateJobObject(job: SPtr, status: u32) -> u32;
     fn NtQueryInformationProcess(process: SPtr, class: u32, info: Ptr, length: u32, ret: Ptr) -> u32;
+    fn DbgUiGetThreadDebugObject() -> u64;
+    fn DbgUiIssueRemoteBreakin(process: SPtr) -> u32;
+    fn NtSetInformationDebugObject(debug: SPtr, class: u32, info: Ptr, length: u32, ret: Ptr) -> u32;
 }
 
 guest_common::imports! { "minwine_kernelbase", raw_kernelbase;

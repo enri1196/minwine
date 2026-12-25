@@ -400,6 +400,8 @@ pub mod thread {
     pub const CYCLE_TIME: u32 = 23;
     /// `ThreadPagePriority`: the memory priority, a `ULONG` (D1107).
     pub const PAGE_PRIORITY: u32 = 24;
+    /// `ThreadWow64Context`: a 32-bit thread's `WOW64_CONTEXT` (D1326).
+    pub const WOW64_CONTEXT: u32 = 29;
     pub const SUSPEND_COUNT: u32 = 35;
     pub const NAME_INFORMATION: u32 = 38;
     /// `ThreadSelectedCpuSets`: a `KAFFINITY` per processor group (D1107).

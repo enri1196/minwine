@@ -38,7 +38,7 @@ const STATUS_INVALID_PARAMETER_3: NtStatus = NtStatus(0xC000_00F1);
 /// (`_2` for `NtResetWriteWatch`), r1 `kernel-address`. minwine's guest
 /// range ends lower ([`GUEST_END`]); a base between the two is simply not
 /// a watched allocation, as on Windows.
-const HIGHEST_USER_ADDRESS: u64 = 0x7FFF_FFFE_FFFF;
+pub(crate) const HIGHEST_USER_ADDRESS: u64 = 0x7FFF_FFFE_FFFF;
 
 /// One past the last `MEMORY_INFORMATION_CLASS` treated as known.
 const MAX_MEMORY_CLASS: u32 = 16;
@@ -135,11 +135,7 @@ pub fn handle<H: Host>(vm: &mut Vm<H>, req: LocalRequest) -> NtReply {
             })
         }
         LocalRequest::QueryVirtualMemory { process, address, class, buffer, length, return_length } => {
-            let answer = |()| match class {
-                MEMORY_REGION_INFORMATION => region_information(vm, address, buffer.addr(), length),
-                _ => query(vm, address, class, buffer.addr(), length)
-                    .map(|info| (guest_mem::to_bytes(&info), size_of::<MemoryBasicInformation>() as u64)),
-            };
+            let answer = |()| query_bytes(vm, address, class, buffer.addr(), length);
             current(process).and_then(answer).map(|(data, written)| {
                 let mut outputs = vec![Output::new(buffer.addr(), data)];
                 if let Some(rl) = return_length {
@@ -157,6 +153,22 @@ pub fn handle<H: Host>(vm: &mut Vm<H>, req: LocalRequest) -> NtReply {
         _ => Err(NtStatus::NOT_IMPLEMENTED),
     };
     r.unwrap_or_else(NtReply::Status)
+}
+
+/// `NtQueryVirtualMemory`'s answer in a buffer at `buffer`, and the length it
+/// needs.
+pub(crate) fn query_bytes<H: Host>(
+    vm: &Vm<H>,
+    address: u64,
+    class: u32,
+    buffer: u64,
+    length: u64,
+) -> Result<(Vec<u8>, u64), NtStatus> {
+    match class {
+        MEMORY_REGION_INFORMATION => region_information(vm, address, buffer, length),
+        _ => query(vm, address, class, buffer, length)
+            .map(|info| (guest_mem::to_bytes(&info), size_of::<MemoryBasicInformation>() as u64)),
+    }
 }
 
 /// Only the current process: there are no other process handles (plan §1).
@@ -287,7 +299,7 @@ pub fn get_write_watch<H: Host>(
 
 /// Does every page of `[addr, addr + len)` (len > 0) lie in committed
 /// memory whose protection passes `ok`?
-fn pages_pass<H: Host>(vm: &Vm<H>, addr: u64, len: u64, ok: fn(Protect) -> bool) -> bool {
+pub(crate) fn pages_pass<H: Host>(vm: &Vm<H>, addr: u64, len: u64, ok: fn(Protect) -> bool) -> bool {
     let Some(end) = addr.checked_add(len) else { return false };
     let mut at = addr;
     while at < end {
@@ -361,7 +373,7 @@ pub fn read_virtual_memory<H: Host>(
     run().unwrap_or_else(|s| s)
 }
 
-fn allocate<H: Host>(
+pub(crate) fn allocate<H: Host>(
     vm: &mut Vm<H>,
     base: u64,
     zero_bits: u64,
@@ -536,7 +548,7 @@ fn allocate_ex<H: Host>(
     Ok((start, size))
 }
 
-fn free<H: Host>(vm: &mut Vm<H>, base: u64, size: u64, free_type: u32) -> Result<(u64, u64), NtStatus> {
+pub(crate) fn free<H: Host>(vm: &mut Vm<H>, base: u64, size: u64, free_type: u32) -> Result<(u64, u64), NtStatus> {
     if base >= GUEST_END {
         return Err(NtStatus::INVALID_PARAMETER); // Server 2025 K3.
     }
@@ -582,7 +594,7 @@ fn free<H: Host>(vm: &mut Vm<H>, base: u64, size: u64, free_type: u32) -> Result
     Ok((start, end - start))
 }
 
-fn protect_range<H: Host>(vm: &mut Vm<H>, base: u64, size: u64, new: u32) -> Result<(u64, u64, u32), NtStatus> {
+pub(crate) fn protect_range<H: Host>(vm: &mut Vm<H>, base: u64, size: u64, new: u32) -> Result<(u64, u64, u32), NtStatus> {
     // A size of 0 still names the page holding `base`.
     let (start, end) = page_bounds(base, size.max(1)).ok_or(NtStatus::INVALID_PARAMETER)?;
     let (rb, rs, kind) = vm.region_at(start).ok_or(NtStatus::INVALID_PARAMETER)?;

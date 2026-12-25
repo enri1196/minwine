@@ -12,7 +12,7 @@ use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 
 use guest_mem::{Plain, to_bytes};
 use nt_abi::SyncKind;
-use nt_layer::family::ObjId;
+use nt_layer::family::{DebuggerPlace, ObjId};
 use nt_layer::handles::StdStream;
 use nt_layer::inherit::{HandleRecord, Inherited, StdSource, kind};
 use nt_layer::vfs::{NtPath, Root};
@@ -31,8 +31,9 @@ const META_MAGIC: [u8; 8] = *b"MWBOOTMD";
 /// new consoles in it; 5 since D662's console flags in the process
 /// section; 6 since D674's runtime data section; 7 since D837's host
 /// section; 8 since D1138's show command in the process section; 9 since
-/// D1301's packed objects and the devices' opens).
-pub const VERSION: u32 = 9;
+/// D1301's packed objects and the devices' opens; 10 since D1326's debug
+/// section).
+pub const VERSION: u32 = 10;
 const HELLO_SIZE: usize = Hello::SIZE;
 const HEADER_SIZE: usize = MetaHeader::SIZE;
 /// Longest metadata accepted.
@@ -75,8 +76,11 @@ mod tag {
     /// enabled and the loader's export redirects, which the child inherits.
     /// Optional: a child without it has none.
     pub const HOST: u16 = 12;
+    /// Where the child's debugger listens (D1326). Optional: a child without
+    /// it is not debugged.
+    pub const DEBUG: u16 = 13;
     /// The optional sections.
-    pub const OPTIONAL: [u16; 3] = [CONSOLE, RUNTIME_DATA, HOST];
+    pub const OPTIONAL: [u16; 4] = [CONSOLE, RUNTIME_DATA, HOST, DEBUG];
     /// The sections every bootstrap has.
     pub const ALL: [u16; 9] =
         [PROCESS, IMAGE, COMMAND_LINE, ENVIRONMENT, CURRENT_DIRECTORY, PREFIX, STD_HANDLES, FAMILY, HANDLES];
@@ -217,6 +221,18 @@ nt_types::abi_struct! {
     }
 }
 
+nt_types::abi_struct! {
+    #[layout(size = 16, no_padding, plain)]
+    /// The [`tag::DEBUG`] section ([`DebuggerPlace`]).
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct DebugSection {
+        pid: u32 = 0,
+        host_pid: u32 = 4,
+        nonce: u64 = 8,
+    }
+}
+
 /// The console a child attaches to (D651 item 1): descriptor indices of
 /// the console record's memfd and of the console's terminal (`None`: a
 /// headless console, D655 item 2), the child's console process group
@@ -288,6 +304,8 @@ pub struct Bootstrap {
     pub runtime_data: Option<Vec<u8>>,
     /// The creator's host setup (D837); empty, no section is written.
     pub host: crate::extension::HostSetup,
+    /// The debugger the child comes to before it starts (D1326).
+    pub debugger: Option<DebuggerPlace>,
 }
 
 /// Why a bootstrap failed.
@@ -596,6 +614,12 @@ pub fn encode(b: &Bootstrap) -> Vec<u8> {
         }
         body.section(tag::HOST, p);
     }
+    if let Some(DebuggerPlace { pid, host_pid, nonce }) = b.debugger {
+        let mut p = Writer::default();
+        p.value(&DebugSection { pid, host_pid, nonce });
+        body.section(tag::DEBUG, p);
+    }
+    let optional = [b.console.is_some(), b.runtime_data.is_some(), host, b.debugger.is_some()];
     let mut out = Writer::default();
     out.value(&MetaHeader {
         magic: META_MAGIC,
@@ -603,7 +627,7 @@ pub fn encode(b: &Bootstrap) -> Vec<u8> {
         header_size: HEADER_SIZE as u16,
         reserved0: 0,
         length: (HEADER_SIZE + body.0.len()) as u64,
-        count: tag::ALL.len() as u32 + b.console.is_some() as u32 + b.runtime_data.is_some() as u32 + host as u32,
+        count: (tag::ALL.len() + optional.iter().filter(|&&o| o).count()) as u32,
         reserved1: 0,
     });
     out.0.extend(body.0);
@@ -1043,6 +1067,13 @@ pub fn decode(bytes: &[u8], fd_count: u32) -> R<Bootstrap> {
                     let target = path(&mut p)?;
                     b.host.redirects.push(crate::modules::ExportRedirect { module, target });
                 }
+            }
+            tag::DEBUG => {
+                let DebugSection { pid, host_pid, nonce } = p.value()?;
+                if pid == 0 || host_pid == 0 {
+                    return Err(bad("bad debugger"));
+                }
+                b.debugger = Some(DebuggerPlace { pid, host_pid, nonce });
             }
             tag::HANDLES => {
                 let n = p.u32()? as usize;

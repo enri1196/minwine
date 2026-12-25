@@ -14,6 +14,7 @@ pub mod abi;
 pub mod charset;
 pub mod console;
 pub mod create_process;
+pub mod debug;
 pub mod extension;
 pub mod fastsync;
 pub mod file;

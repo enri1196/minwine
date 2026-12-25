@@ -20,6 +20,7 @@ extern crate alloc;
 
 pub mod atom;
 pub mod calendar;
+pub mod debug;
 mod imports;
 #[cfg(target_arch = "x86")]
 pub mod interlocked;

@@ -208,6 +208,20 @@ impl NtStatus {
     pub const IN_PAGE_ERROR: Self = Self(0xC000_0006);
     pub const BREAKPOINT: Self = Self(0x8000_0003);
     pub const SINGLE_STEP: Self = Self(0x8000_0004);
+    // D1326: debugging. The first two pairs are what a debugger continues
+    // an event with.
+    pub const DBG_EXCEPTION_HANDLED: Self = Self(0x0001_0001);
+    pub const DBG_CONTINUE: Self = Self(0x0001_0002);
+    pub const DBG_REPLY_LATER: Self = Self(0x4001_0001);
+    pub const DBG_EXCEPTION_NOT_HANDLED: Self = Self(0x8001_0001);
+    /// 32-bit code's breakpoint and single step, as a 64-bit debugger sees
+    /// them.
+    pub const WX86_SINGLE_STEP: Self = Self(0x4000_001E);
+    pub const WX86_BREAKPOINT: Self = Self(0x4000_001F);
+    pub const PORT_ALREADY_SET: Self = Self(0xC000_0048);
+    pub const DEBUGGER_INACTIVE: Self = Self(0xC000_0354);
+    /// `ProcessDebugObjectHandle` of a process nobody debugs.
+    pub const PORT_NOT_SET: Self = Self(0xC000_0353);
     pub const LONGJUMP: Self = Self(0x8000_0026);
     pub const UNWIND_CONSOLIDATE: Self = Self(0x8000_0029);
     pub const NONCONTINUABLE_EXCEPTION: Self = Self(0xC000_0025);
@@ -451,6 +465,15 @@ impl NtStatus {
             0xC000_0006 => "STATUS_IN_PAGE_ERROR",
             0x8000_0003 => "STATUS_BREAKPOINT",
             0x8000_0004 => "STATUS_SINGLE_STEP",
+            0x0001_0001 => "DBG_EXCEPTION_HANDLED",
+            0x0001_0002 => "DBG_CONTINUE",
+            0x4001_0001 => "DBG_REPLY_LATER",
+            0x8001_0001 => "DBG_EXCEPTION_NOT_HANDLED",
+            0x4000_001E => "STATUS_WX86_SINGLE_STEP",
+            0x4000_001F => "STATUS_WX86_BREAKPOINT",
+            0xC000_0048 => "STATUS_PORT_ALREADY_SET",
+            0xC000_0353 => "STATUS_PORT_NOT_SET",
+            0xC000_0354 => "STATUS_DEBUGGER_INACTIVE",
             0x8000_0026 => "STATUS_LONGJUMP",
             0x8000_0029 => "STATUS_UNWIND_CONSOLIDATE",
             0xC000_0025 => "STATUS_NONCONTINUABLE_EXCEPTION",

@@ -149,6 +149,8 @@ pub extern "system" fn RtlExitUserThread(status: u32) -> ! {
     // The thread's UI-language lists (D667 item 2), as Windows' thread
     // exit frees them.
     crate::uilang::RtlCleanUpTEBLangLists();
+    // Its debug object, and with it what it debugs (D1326).
+    crate::debug::thread_exits();
     // The thread's heap cache goes back to the heap (D393).
     crate::heap::cache_flush();
     stubs::NtTerminateThread(nt_types::narrow(Handle::CURRENT_THREAD.0), status);

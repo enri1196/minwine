@@ -289,6 +289,22 @@ impl<H: Host> Runtime<H> {
             if let Some(parent) = &links.parent_member {
                 family.set_parent(export.member, parent)?;
             }
+            // Its debugger: this process, or this process's own (D1326).
+            let debug = req.debug_object.map(|h| nt.debugger(h)).transpose()?;
+            let debugger = match &debug {
+                Some((_, place)) => {
+                    // A 32-bit debugger has no 64-bit debuggees, as on Windows.
+                    if self.is_wow64() && !wow64 {
+                        return Err(NtStatus::NOT_SUPPORTED);
+                    }
+                    Some(*place)
+                }
+                None => family.debugger_of_children(),
+            };
+            if let Some(place) = &debugger {
+                let only = req.creation_flags & cp::DEBUG_ONLY_THIS_PROCESS != 0;
+                family.mark_debugged(export.member, place, only);
+            }
             // A child started with a pseudoconsole attribute attaches to it,
             // as its first process (D655 item 4); one without a console
             // flag attaches to its creator's console (D651 item 1): the
@@ -306,9 +322,9 @@ impl<H: Host> Runtime<H> {
                 _ => None,
             };
             let parent_pid = links.parent_pid().unwrap_or(nt.process_id() as u32);
-            Ok::<_, NtStatus>((pid, tid, parent_pid, export, console, links, nt.elevated()))
+            Ok::<_, NtStatus>((pid, tid, parent_pid, export, console, links, nt.elevated(), debug, debugger))
         })?;
-        let (pid, tid, parent_pid, export, console, links, creator_elevated) = prepared;
+        let (pid, tid, parent_pid, export, console, links, creator_elevated, debug, debugger) = prepared;
         let elevated = creator_elevated || req.flags & cp::FLAG_ELEVATED != 0;
         // Their indices follow the export's (index 0 is the metadata).
         let console_source = console.as_ref().map(|(_, tty, group, fresh)| {
@@ -357,6 +373,7 @@ impl<H: Host> Runtime<H> {
             runtime_data: req.runtime_data.clone(),
             // The host extensions and export redirects (D837).
             host: launch.host.clone(),
+            debugger,
         };
 
         // Everything the child needs, prepared before the clone.
@@ -425,6 +442,9 @@ impl<H: Host> Runtime<H> {
             suspended,
             links,
         };
+        // It came to its debugger before it acknowledged, and is a debuggee
+        // from its first moment here.
+        let debug = debug.map(|(object, _)| (object.wait_for(pid), object));
         let attrs = |bit: u32| if req.flags & bit != 0 { nt_types::file::OBJ_INHERIT } else { 0 };
         let process = (nt_layer::handles::PROCESS_ALL_ACCESS, attrs(cp::FLAG_INHERIT_PROCESS_HANDLE));
         let thread = (nt_layer::handles::THREAD_ALL_ACCESS, attrs(cp::FLAG_INHERIT_THREAD_HANDLE));
@@ -438,6 +458,11 @@ impl<H: Host> Runtime<H> {
                 return Err(s);
             }
         };
+        // Its PEB, which a debugger may read at once. One whose image does not
+        // load ends without it, as one that is not debugged does.
+        if let Some(link) = debug.and_then(|(_, o)| o.link(pid)) {
+            let _ = link.wait_ready();
+        }
         self.watch_child(child);
         Ok(Created { process: ph, thread: th, pid, tid })
     }

@@ -55,10 +55,12 @@ crate::abi_struct! {
         /// [`FLAG_PARENT_PROCESS`]; D1110).
         pub parent_process: u64 = 144,
         /// `PROC_THREAD_ATTRIBUTE_JOB_LIST`'s handles, `job_count` of them
-        /// (with [`FLAG_JOB_LIST`]; D1110), and a reserved `u32`, always 0.
+        /// (with [`FLAG_JOB_LIST`]; D1110).
         pub job_list: u64 = 152,
         pub job_count: u32 = 160,
-        pub reserved2: u32 = 164,
+        /// The debug object the child reports to (with
+        /// [`FLAG_DEBUG_OBJECT`]; D1326, reserved before).
+        pub debug_object: u32 = 164,
     }
 }
 
@@ -82,7 +84,10 @@ pub const FLAG_PARENT_PROCESS: u32 = 64;
 pub const FLAG_JOB_LIST: u32 = 128;
 /// The child runs elevated ([`ATTRIBUTE_ELEVATED`], D1138; 64 until D1154).
 pub const FLAG_ELEVATED: u32 = 256;
-pub const FLAGS_VALID: u32 = 511;
+/// The child is debugged through `debug_object` (D1326): with
+/// [`DEBUG_ONLY_THIS_PROCESS`] in `creation_flags` its own children are not.
+pub const FLAG_DEBUG_OBJECT: u32 = 512;
+pub const FLAGS_VALID: u32 = 1023;
 
 /// Bounds: a path or the command line (32,767 units, Windows' limit),
 /// the environment block, the handle list.
@@ -112,7 +117,7 @@ pub const EXTENDED_STARTUPINFO_PRESENT: u32 = 0x8_0000;
 pub const CREATE_SECURE_PROCESS: u32 = 0x40_0000;
 pub const CREATE_NO_WINDOW: u32 = 0x800_0000;
 /// Refused with `STATUS_NOT_SUPPORTED`.
-pub const UNSUPPORTED: u32 = DEBUG_PROCESS | DEBUG_ONLY_THIS_PROCESS | CREATE_PROTECTED_PROCESS | CREATE_SECURE_PROCESS;
+pub const UNSUPPORTED: u32 = CREATE_PROTECTED_PROCESS | CREATE_SECURE_PROCESS;
 /// Accepted: the supported flags and those with no effect here
 /// (`CREATE_SEPARATE_WOW_VDM` 0x800,
 /// `CREATE_SHARED_WOW_VDM` 0x1000, `INHERIT_PARENT_AFFINITY` 0x10000,
@@ -122,7 +127,9 @@ pub const UNSUPPORTED: u32 = DEBUG_PROCESS | DEBUG_ONLY_THIS_PROCESS | CREATE_PR
 /// 0x40, 0x80, 0x100, 0x4000, 0x8000, and `PROFILE_USER`,
 /// `PROFILE_KERNEL`, `PROFILE_SERVER`, `CREATE_IGNORE_SYSTEM_DEFAULT`
 /// 0x1000_0000 to 0x8000_0000).
-pub const ACCEPTED: u32 = CREATE_SUSPENDED
+pub const ACCEPTED: u32 = DEBUG_PROCESS
+    | DEBUG_ONLY_THIS_PROCESS
+    | CREATE_SUSPENDED
     | DETACHED_PROCESS
     | CREATE_NEW_CONSOLE
     | 0x20
@@ -225,12 +232,14 @@ pub mod user {
     /// error mode). Every other attribute is `STATUS_NOT_SUPPORTED`.
     pub const ATTRIBUTE_PARENT_PROCESS: u64 = 0x6_0000;
     pub const ATTRIBUTE_CLIENT_ID: u64 = 0x1_0003;
+    /// `PS_ATTRIBUTE_DEBUG_OBJECT`: the debug object's handle (D1326).
+    pub const ATTRIBUTE_DEBUG_OBJECT: u64 = 0x6_0001;
     pub const ATTRIBUTE_IMAGE_NAME: u64 = 0x2_0005;
     pub const ATTRIBUTE_PRIORITY_CLASS: u64 = 0x2_0008;
     pub const ATTRIBUTE_ERROR_MODE: u64 = 0x2_0009;
     pub const ATTRIBUTE_HANDLE_LIST: u64 = 0x2_000B;
-    /// `PROCESS_CREATE_FLAGS_*`: breakaway and no-debug-inherit have no
-    /// effect here (no jobs to break away from, no debugger), inherit
+    /// `PROCESS_CREATE_FLAGS_*`: breakaway has no effect here (no jobs to
+    /// break away from), no-debug-inherit is `DEBUG_ONLY_THIS_PROCESS`, inherit
     /// handles is `bInheritHandles`; the other defined flags are
     /// `STATUS_NOT_SUPPORTED`, undefined ones `STATUS_INVALID_PARAMETER`.
     pub const PROCESS_BREAKAWAY: u32 = 0x1;

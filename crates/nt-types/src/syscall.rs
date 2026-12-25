@@ -421,6 +421,16 @@ syscalls! {
     249 NtOpenSession               Broker  3;
     250 NtNotifyChangeSession       Broker  8;
     251 NtAcquireProcessActivityReference Broker 3;
+    // D1326: debug objects. The NT layer talks to the other process, without
+    // its lock.
+    260 NtCreateDebugObject         Broker  4;
+    261 NtDebugActiveProcess        Broker  2;
+    262 NtDebugContinue             Broker  3;
+    263 NtRemoveProcessDebug        Broker  2;
+    264 NtSetInformationDebugObject Broker  5;
+    265 NtWaitForDebugEvent         Broker  4;
+    // ntdll's exception dispatcher asks this process's debugger (D1326).
+    266 MinwineDebugReport          Local   3;
 }
 
 impl Sysno {

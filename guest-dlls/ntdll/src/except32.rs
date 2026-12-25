@@ -33,7 +33,7 @@ use nt_types::{Handle, NtStatus, Ptr, SPtr, Sysno};
 
 use crate::except::{REPORTING, UNHANDLED_FILTER, call_vectored_lists, exit_code, log_unhandled};
 use crate::ptr::{self, GuestPtr, addr_of, read_u32, write_u32};
-use crate::stubs;
+use crate::{debug, stubs};
 
 /// `EXCEPTION_EXIT_UNWIND`.
 const EXIT_UNWIND: u32 = 0x04;
@@ -307,11 +307,25 @@ _DbgUiRemoteBreakin@4:
     mov eax, fs:[0x30]
     cmp byte ptr [eax + 2], 0
     je 1f
-    call _DbgBreakPoint
+    call _minwine_guarded_break32
 1:
     push 0
     call {exit_thread}
     ud2
+
+    // minwine_guarded_break32(): DbgBreakPoint behind a registration whose
+    // handler goes on past a breakpoint no debugger dealt with (D1326).
+    .globl _minwine_guarded_break32
+    .p2align 4
+_minwine_guarded_break32:
+    mov edx, offset {brk}
+    push edx
+    push dword ptr fs:[0]
+    mov fs:[0], esp
+    call _DbgBreakPoint
+    pop dword ptr fs:[0]
+    pop edx
+    ret
 
     .globl _RtlUserThreadStart
     .globl _RtlUserThreadStart@8
@@ -418,6 +432,7 @@ _RtlGetCallersAddress@8:
 "#,
     dispatch = sym ki_user_exception_dispatcher,
     raise = sym raise_exception,
+    brk = sym break_handler,
     unwind = sym unwind,
     handler = sym thread_start_handler,
     apc = sym user_apc_handler,
@@ -561,7 +576,7 @@ pub(crate) fn dispatch_exception(record: u64, context: u64) -> bool {
 }
 
 extern "system" fn ki_user_exception_dispatcher(record: u32, context: u32) -> ! {
-    if dispatch_exception(record.into(), context.into()) {
+    if debug::fault(record.into(), context.into()) || dispatch_exception(record.into(), context.into()) {
         ptr::load_context32(context.into())
     }
     second_chance(record.into(), context.into())
@@ -570,6 +585,9 @@ extern "system" fn ki_user_exception_dispatcher(record: u32, context: u32) -> ! 
 /// Nothing handled the exception: log it and end the process with its code
 /// (D78, D79).
 fn second_chance(record: u64, context: u64) -> ! {
+    if debug::unhandled(record, context) {
+        ptr::load_context32(context)
+    }
     log_unhandled(record, context);
     stubs::NtTerminateProcess(nt_types::narrow(Handle::CURRENT_PROCESS.0), exit_code(record));
     guest_common::rt::fail_fast(NtStatus::INTERNAL_ERROR)
@@ -779,7 +797,7 @@ extern "system" fn raise_exception(record: u32, context: u32) -> ! {
     let (record, context) = (u64::from(record), u64::from(context));
     let eip = GuestPtr::<Context32>::new(context).read().eip;
     field!(record_at(record), ExceptionRecord.exception_address).write(eip);
-    if dispatch_exception(record, context) {
+    if debug::raised(record, context, false) || dispatch_exception(record, context) {
         ptr::load_context32(context)
     }
     second_chance(record, context)
@@ -791,7 +809,7 @@ extern "system" fn raise_exception(record: u32, context: u32) -> ! {
 #[unsafe(no_mangle)]
 pub extern "system" fn NtRaiseException(record: Ptr, context: Ptr, first_chance: u8) -> u32 {
     let (record, context) = (nt_types::wide(record), nt_types::wide(context));
-    if first_chance != 0 && dispatch_exception(record, context) {
+    if first_chance != 0 && (debug::raised(record, context, true) || dispatch_exception(record, context)) {
         ptr::load_context32(context)
     }
     second_chance(record, context)
@@ -879,6 +897,18 @@ extern "C" fn user_apc_handler(record: u32, _frame: u32, _context: u32, _dc: u32
         stubs::leave_user_apc_frame();
     }
     disp::CONTINUE_SEARCH
+}
+
+/// The handler around [`ptr::guarded_break`]'s breakpoint: the thread goes on
+/// past it.
+extern "C" fn break_handler(record: u32, _frame: u32, context: u32, _dc: u32) -> u32 {
+    let code = field!(record_at(record.into()), ExceptionRecord.exception_code).read();
+    if flags(record.into()) & ExceptionRecord::UNWIND != 0 || code != NtStatus::BREAKPOINT.to_raw() {
+        return disp::CONTINUE_SEARCH;
+    }
+    let eip = field!(GuestPtr::<Context32>::new(context.into()), Context32.eip);
+    eip.write(eip.read() + 1);
+    disp::CONTINUE_EXECUTION
 }
 
 // ------------------------------------------------------------ thread start

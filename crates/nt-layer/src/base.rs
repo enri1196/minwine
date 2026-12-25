@@ -14,6 +14,8 @@ use nt_types::sync::{
 };
 use nt_types::{Handle, NtStatus};
 
+use crate::debug::DebugObject;
+use crate::debug::link::RemoteThread;
 use crate::waits::new_entry;
 use crate::{CallCtx, NtLayer, Object};
 
@@ -42,6 +44,9 @@ pub enum BaseObject {
     Session,
     /// A process activity reference.
     Activity,
+    /// A debug object, and a thread of a debuggee (D1326).
+    Debug(Arc<DebugObject>),
+    RemoteThread(Arc<RemoteThread>),
 }
 
 impl BaseObject {
@@ -56,6 +61,8 @@ impl BaseObject {
             BaseObject::Reserve(_) => "IoCompletionReserve",
             BaseObject::Session => "Session",
             BaseObject::Activity => "ActivityReference",
+            BaseObject::Debug(_) => "DebugObject",
+            BaseObject::RemoteThread(_) => "Thread",
         }
     }
 
@@ -74,7 +81,11 @@ impl BaseObject {
             BaseObject::Directory(d) if !d.named() => "",
             BaseObject::Directory(_) | BaseObject::Link(_) => self.path().unwrap_or_default(),
             BaseObject::Session => session::NAME,
-            BaseObject::StateChange(_) | BaseObject::Reserve(_) | BaseObject::Activity => "",
+            BaseObject::StateChange(_)
+            | BaseObject::Reserve(_)
+            | BaseObject::Activity
+            | BaseObject::Debug(_)
+            | BaseObject::RemoteThread(_) => "",
         }
     }
 
@@ -87,6 +98,7 @@ impl BaseObject {
                 x.path.is_some() && x.path == y.path && x.marker.is_none() && y.marker.is_none()
             }
             (BaseObject::Session, BaseObject::Session) => true,
+            (BaseObject::RemoteThread(x), BaseObject::RemoteThread(y)) => (x.pid, x.tid) == (y.pid, y.tid),
             _ => false,
         }
     }
@@ -100,12 +112,14 @@ impl BaseObject {
             BaseObject::Reserve(_) => &memory_reserve::MAPPING,
             BaseObject::Session => &sn::MAPPING,
             BaseObject::Activity => &activity_reference::MAPPING,
+            BaseObject::Debug(_) => &nt_types::debug::MAPPING,
+            BaseObject::RemoteThread(_) => &nt_types::sync::thread::MAPPING,
         }
     }
 }
 
 /// A new handle to `object`, as a call's reply.
-fn reply(
+pub(crate) fn reply(
     b: &mut NtLayer,
     status: NtStatus,
     object: Arc<BaseObject>,
@@ -118,7 +132,7 @@ fn reply(
 }
 
 /// Handle attributes a create or an open takes.
-fn check_attributes(attributes: u32) -> Result<(), NtStatus> {
+pub(crate) fn check_attributes(attributes: u32) -> Result<(), NtStatus> {
     if attributes & !OBJ_VALID_ATTRIBUTES != 0 { Err(NtStatus::INVALID_PARAMETER) } else { Ok(()) }
 }
 
@@ -181,8 +195,10 @@ pub(crate) fn dispatch(b: &mut NtLayer, ctx: &CallCtx, r: BaseRequest) -> Result
 
 /// The last handle of `o` went.
 pub(crate) fn closing(b: &NtLayer, o: &BaseObject) {
-    if let BaseObject::StateChange(s) = o {
-        suspend::closing(b, s);
+    match o {
+        BaseObject::StateChange(s) => suspend::closing(b, s),
+        BaseObject::Debug(d) => d.closing(),
+        _ => {}
     }
 }
 
@@ -231,6 +247,10 @@ fn same(b: &NtLayer, x: &Object, y: &Object) -> bool {
         (Object::KeyedEvent(x), Object::KeyedEvent(y)) => Arc::ptr_eq(x, y),
         (Object::Namespace(x), Object::Namespace(y)) => x == y,
         (Object::Base(x), Object::Base(y)) => Arc::ptr_eq(x, y) || x.same_as(y),
+        // A debuggee's first thread, from its creation and from an event.
+        (Object::Base(o), Object::ChildThread(c)) | (Object::ChildThread(c), Object::Base(o)) => {
+            matches!(&**o, BaseObject::RemoteThread(t) if (t.pid, t.tid) == (c.pid, c.tid))
+        }
         _ => false,
     }
 }

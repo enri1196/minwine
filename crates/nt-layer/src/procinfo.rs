@@ -124,6 +124,7 @@ pub(crate) fn query(
         PROCESS_QUOTA_LIMITS => (&[QUOTA_LIMITS_SIZE, QuotaLimitsEx::SIZE], 8),
         PROCESS_IO_COUNTERS => (&[IoCounters::SIZE], 8),
         PROCESS_DEBUG_PORT => (&[8], 8),
+        PROCESS_DEBUG_FLAGS => (&[4], 4),
         PROCESS_PRIORITY_BOOST | PROCESS_BREAK_ON_TERMINATION | PROCESS_PAGE_PRIORITY => (&[4], 4),
         PROCESS_POWER_THROTTLING => (&[PowerThrottling::SIZE], 4),
         _ => return None,
@@ -135,8 +136,18 @@ pub(crate) fn query(
         if !buffer.is_multiple_of(align) {
             return Err(NtStatus::DATATYPE_MISALIGNMENT);
         }
-        let needed = if class == PROCESS_DEBUG_PORT { pr::QUERY_INFORMATION } else { pr::QUERY_LIMITED_INFORMATION };
+        let debugger = matches!(class, PROCESS_DEBUG_PORT | PROCESS_DEBUG_FLAGS);
+        let needed = if debugger { pr::QUERY_INFORMATION } else { pr::QUERY_LIMITED_INFORMATION };
         let p = process_of(b, h, needed)?;
+        if debugger {
+            let by = debugger_of(b, &p);
+            return Ok(if class == PROCESS_DEBUG_PORT {
+                // All ones with a debugger (D1326).
+                (if by.is_some() { u64::MAX } else { 0 }).to_le_bytes().to_vec()
+            } else {
+                u32::from(by != Some(true)).to_le_bytes().to_vec()
+            });
+        }
         if class == PROCESS_IO_COUNTERS {
             // Bytes and calls of the host process: what it read and wrote on
             // the program's behalf and its own. Linux does not count other
@@ -162,12 +173,48 @@ pub(crate) fn query(
             PROCESS_PRIORITY_BOOST => u32::from(s.boost_disabled).to_le_bytes().to_vec(),
             PROCESS_PAGE_PRIORITY => s.memory_priority.to_le_bytes().to_vec(),
             PROCESS_POWER_THROTTLING => to_bytes(&s.throttling),
-            // No debugger is ever attached, and no process is critical.
-            PROCESS_DEBUG_PORT => vec![0; 8],
+            // No process is critical.
             _ => vec![0; 4],
         }))
     };
     Some(run())
+}
+
+/// Whether the process has a debugger, and for itself only.
+fn debugger_of(b: &NtLayer, p: &Proc) -> Option<bool> {
+    let pid = match p {
+        Proc::Current => b.process_id as u32,
+        Proc::Child(c) => c.pid,
+    };
+    b.engine.family().and_then(|f| f.debugged(pid))
+}
+
+/// `NtQueryInformationProcess(ProcessDebugObjectHandle)`:
+/// `STATUS_PORT_NOT_SET` and NULL without a debugger. With one, a handle to a
+/// debug object that is not the debugger's own: that one lives in the
+/// debugger, and no call can act on it from here (`STATUS_DEBUGGER_INACTIVE`,
+/// inferred, `limit debug-object-of-debuggee`).
+pub(crate) fn debug_object(
+    b: &mut NtLayer,
+    h: Handle,
+    length: u32,
+    buffer: u64,
+    return_length: Option<GuestPtr<u32>>,
+) -> Result<NtReply, NtStatus> {
+    if length != 8 {
+        return Err(NtStatus::INFO_LENGTH_MISMATCH);
+    }
+    if !buffer.is_multiple_of(8) {
+        return Err(NtStatus::DATATYPE_MISALIGNMENT);
+    }
+    let p = process_of(b, h, pr::QUERY_INFORMATION)?;
+    let (status, handle) = match debugger_of(b, &p) {
+        None => (NtStatus::PORT_NOT_SET, Handle::NULL),
+        Some(_) => (NtStatus::SUCCESS, crate::debug::closed_object(b)?),
+    };
+    let mut outputs = vec![Output::new(buffer, handle.0.to_le_bytes().to_vec())];
+    outputs.extend(return_length.map(|l| Output::u32(l, 8)));
+    Ok(NtReply::Out { status, outputs })
 }
 
 /// The classes of `NtSetInformationProcess` served here, their buffers

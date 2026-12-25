@@ -200,6 +200,7 @@ fn sample(fd_count: u32) -> Bootstrap {
         console: None,
         runtime_data: None,
         host: Default::default(),
+        debugger: None,
     }
 }
 
@@ -283,6 +284,30 @@ fn a_runtime_data_section_round_trips_and_is_checked() {
                 assert_ne!(d, b, "byte {i} ^ {x:#x} decoded to the original");
             }
         }
+    }
+}
+
+#[test]
+fn a_debug_section_round_trips_and_is_checked() {
+    // D1326: the optional section 13, after every other one.
+    let mut b = sample(6);
+    b.runtime_data = Some(vec![1]);
+    b.debugger = Some(DebuggerPlace { pid: 8, host_pid: 0x1234, nonce: 0xFEDC_BA98_7654_3210 });
+    let good = encode(&b);
+    assert_eq!(decode(&good, 6).unwrap(), b);
+    let (sec, t) = { let s = sections(&good); (s.last().unwrap().0, s.last().unwrap().1) };
+    assert_eq!(t, tag::DEBUG);
+    let patch = |at: usize, v: &[u8]| {
+        let mut m = good.clone();
+        m[at..at + v.len()].copy_from_slice(v);
+        decode(&m, 6)
+    };
+    // No debugger has the process id 0, here or on the host.
+    assert_eq!(malformed(patch(sec + 8, &[0; 4])), "bad debugger");
+    assert_eq!(malformed(patch(sec + 12, &[0; 4])), "bad debugger");
+    assert_eq!(malformed(patch(sec + 2, &[0; 2])), "a known section without its critical flag");
+    for n in 0..good.len() {
+        assert!(decode(&good[..n], 6).is_err(), "a prefix of {n} bytes");
     }
 }
 

@@ -290,6 +290,7 @@ guest_common::imports! {
     fn RtlAddIntegrityLabelToBoundaryDescriptor(slot: Ptr, sid: Ptr) -> u32;
     fn RtlDeleteBoundaryDescriptor(p: Ptr) -> ();
     // M11: the memory calls of D1111.
+    fn NtReadVirtualMemory(process: SPtr, base: Ptr, buffer: Ptr, size: Ptr, read: Ptr) -> u32;
     fn NtWriteVirtualMemory(process: SPtr, base: Ptr, buffer: Ptr, size: Ptr, written: Ptr) -> u32;
     fn NtLockVirtualMemory(process: SPtr, base: Ptr, size: Ptr, map: u32) -> u32;
     fn NtUnlockVirtualMemory(process: SPtr, base: Ptr, size: Ptr, map: u32) -> u32;
@@ -340,6 +341,15 @@ guest_common::imports! {
     fn RtlSetSecurityObject(info: u32, change: Ptr, object: Ptr, mapping: Ptr, token: Ptr) -> u32;
     fn RtlSetSecurityObjectEx(info: u32, change: Ptr, object: Ptr, flags: u32, mapping: Ptr, token: Ptr) -> u32;
     fn NtSetSecurityObject(handle: SPtr, info: u32, sd: Ptr) -> u32;
+    fn DbgUiConnectToDbg() -> u32;
+    fn DbgUiContinue(client_id: Ptr, status: u32) -> u32;
+    fn DbgUiConvertStateChangeStructure(change: Ptr, event: Ptr) -> u32;
+    fn DbgUiConvertStateChangeStructureEx(change: Ptr, event: Ptr) -> u32;
+    fn DbgUiDebugActiveProcess(process: SPtr) -> u32;
+    fn DbgUiGetThreadDebugObject() -> u64;
+    fn DbgUiStopDebugging(process: SPtr) -> u32;
+    fn DbgUiWaitStateChange(change: Ptr, timeout: Ptr) -> u32;
+    fn minwine_debug_string(code: u32, parameters: Ptr, count: u32) -> u32;
 }
 
 guest_common::process_heap!(RtlAllocateHeap, RtlReAllocateHeap, RtlFreeHeap);

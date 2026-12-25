@@ -8,7 +8,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, Weak, mpsc};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, Weak, mpsc};
 use std::time::Duration;
 
 pub const MAX_PENDING: usize = 64;
@@ -89,6 +89,9 @@ struct Shared {
     /// takes no lock (every message retrieval drains, D600).
     events_queued: AtomicBool,
     wake: Condvar,
+    /// The owner sleeps here instead of on `wake`, if one is given
+    /// ([`Client::set_bell`]).
+    bell: OnceLock<BellSlot>,
     /// Called (outside the state lock) after window events were queued:
     /// the runtime moves them to the windows' message queues at once.
     waker: Mutex<Option<WakerSlot>>,
@@ -108,6 +111,35 @@ struct Shared {
 /// (D426): longer than a slow redraw takes, short enough for a program that
 /// never retrieves messages.
 pub const STALE: Duration = Duration::from_millis(100);
+
+/// A doorbell other processes can ring too (D1326): the owner thread, the one
+/// thread every process has with nothing to do, sleeps on it and serves whoever
+/// rang.
+pub trait Bell: Send + Sync {
+    /// The bell's count now: a later [`Bell::ring`] changes it.
+    fn seen(&self) -> u32;
+    fn ring(&self);
+    /// Sleep until the count is not `seen`, or for about `timeout`.
+    fn wait(&self, seen: u32, timeout: Option<Duration>);
+    /// Look for what another process asked. Called on the owner thread after
+    /// every wake, with no lock held.
+    fn serve(&self);
+}
+
+struct BellSlot(Arc<dyn Bell>);
+impl std::fmt::Debug for BellSlot {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Bell")
+    }
+}
+impl Shared {
+    fn wake_owner(&self) {
+        match self.bell.get() {
+            Some(b) => b.0.ring(),
+            None => self.wake.notify_all(),
+        }
+    }
+}
 
 /// What [`Client::set_waker`] installs.
 pub type Waker = Arc<dyn Fn() + Send + Sync>;
@@ -174,7 +206,7 @@ impl Client {
     pub fn present(&self, id: u64) {
         let mut s = lock(&self.shared.state);
         if s.phase == Phase::Running && s.frames.contains_key(&id) && s.presents.insert(id) {
-            self.shared.wake.notify_one();
+            self.shared.wake_owner();
         }
     }
 
@@ -230,6 +262,10 @@ impl Client {
     pub fn set_audio_waker(&self, waker: Waker) {
         *lock(&self.shared.audio_waker) = Some(WakerSlot(waker));
     }
+    /// The owner sleeps on `bell`. Given once, before [`Owner::run`].
+    pub fn set_bell(&self, bell: Arc<dyn Bell>) {
+        let _ = self.shared.bell.set(BellSlot(bell));
+    }
     pub fn generation(&self) -> u64 {
         self.shared.generation
     }
@@ -264,7 +300,7 @@ impl Client {
         let id = CommandId { generation, sequence };
         state.pending.insert(id, tx);
         state.queue.push_back(Job { id, command });
-        self.shared.wake.notify_one();
+        self.shared.wake_owner();
         Ok(Pending { id, shared: Arc::downgrade(&self.shared), answer: rx })
     }
 
@@ -288,7 +324,7 @@ impl Client {
         let sequence = state.next;
         state.next = sequence.checked_add(1).ok_or(Error::IdExhausted)?;
         state.queue.push_back(Job { id: CommandId { generation, sequence }, command });
-        self.shared.wake.notify_one();
+        self.shared.wake_owner();
         Ok(())
     }
 
@@ -304,7 +340,7 @@ impl Client {
         for (_, tx) in std::mem::take(&mut state.pending) {
             let _ = tx.send(Err(Error::Stopping));
         }
-        self.shared.wake.notify_all();
+        self.shared.wake_owner();
     }
 }
 
@@ -553,6 +589,7 @@ impl<B: Backend> Owner<B> {
             }),
             events_queued: AtomicBool::new(false),
             wake: Condvar::new(),
+            bell: OnceLock::new(),
             waker: Mutex::new(None),
             pad_waker: Mutex::new(None),
             audio: Mutex::new(crate::audio::Shared::default()),
@@ -581,9 +618,26 @@ impl<B: Backend> Owner<B> {
     pub fn run(&mut self, detach_workers: impl FnOnce()) {
         loop {
             let interval = self.interval();
+            let bell = self.client.shared.bell.get().map(|b| b.0.clone());
+            // The count first: whoever changes something after it rings.
+            let mut seen = bell.as_ref().map_or(0, |b| b.seen());
+            if let Some(bell) = &bell {
+                bell.serve();
+            }
             let job = {
                 let mut state = lock(&self.client.shared.state);
                 while state.phase == Phase::Running && state.queue.is_empty() && state.presents.is_empty() {
+                    if let Some(bell) = &bell {
+                        drop(state);
+                        bell.wait(seen, interval);
+                        seen = bell.seen();
+                        bell.serve();
+                        state = lock(&self.client.shared.state);
+                        if interval.is_some() {
+                            break;
+                        }
+                        continue;
+                    }
                     if let Some(interval) = interval {
                         let (next, _) =
                             self.client.shared.wake.wait_timeout(state, interval).unwrap_or_else(|p| p.into_inner());

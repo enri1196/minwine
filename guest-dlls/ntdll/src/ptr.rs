@@ -173,6 +173,8 @@ mod x64 {
         fn minwine_execute_handler_for_unwind(record: u64, frame: u64, context: u64, dc: u64, handler: u64) -> u32;
         fn minwine_copy_mapped_done();
         fn minwine_tls_callback_done();
+        fn minwine_call_tls_callback(callback: unsafe extern "system" fn(), dll: u64, reason: u32, reserved: u64);
+        fn DbgBreakPoint();
         fn minwine_consolidate(target: *const Context, record: u64, callback: u64) -> u64;
         fn minwine_call_user_apc(routine: u64, argument1: u64, argument2: u64, argument3: u64);
         fn minwine_instrumentation_return(status: u32, callback: u64) -> u32;
@@ -237,6 +239,29 @@ mod x64 {
         minwine_tls_callback_done as unsafe extern "system" fn() as usize as u64
     }
 
+    /// `DbgBreakPoint()`, whose exception ends here if nothing deals with it
+    /// (D1326): in the frame of a TLS callback, whose handler does that.
+    pub fn guarded_break() {
+        // SAFETY: `minwine_call_tls_callback` calls the function, which takes
+        // no arguments, with the Win64 convention, and returns; an exception
+        // it raises and nothing handles is unwound to the frame.
+        unsafe { minwine_call_tls_callback(DbgBreakPoint, 0, 0, 0) }
+    }
+
+    /// The caller's context (D1326). Always inlined, so that it is that of the
+    /// function that calls this.
+    #[inline(always)]
+    pub fn here() -> Context {
+        let mut c = Context::default();
+        capture_context(&mut c);
+        c
+    }
+
+    /// Where `c` is.
+    pub fn pc_of(c: &Context) -> u64 {
+        c.rip
+    }
+
     /// Capture the caller's registers into `c`, as of the return from the
     /// capture: RIP is a return address in the caller. Always inlined, so the
     /// caller is the function that calls this.
@@ -287,14 +312,18 @@ mod x64 {
 /// D1131).
 #[cfg(target_arch = "x86")]
 mod x86 {
+    use nt_types::abi::Context32;
+
     unsafe extern "C" {
         fn minwine_call_handler32(record: u32, frame: u32, context: u32, dc: u32, handler: u32, guard: u32) -> u32;
         fn minwine_load_context32(context: u32) -> !;
         fn minwine_call_user_apc32(routine: u32, argument1: u32, argument2: u32, argument3: u32);
         fn minwine_instrumentation_return(status: u32, callback: u32) -> u32;
+        fn minwine_guarded_break32();
     }
     unsafe extern "system" {
         fn RtlRaiseException(record: u32);
+        fn RtlCaptureContext(context: *mut Context32);
         fn RtlUnwind(target: u32, target_ip: u32, record: u32, value: u32);
         fn DbgUiRemoteBreakin(context: u32) -> !;
     }
@@ -337,6 +366,30 @@ mod x86 {
         // cdecl keeps. The routine is guest code the guest queued, called
         // under the guest-pointer contract.
         unsafe { minwine_call_user_apc32(routine as u32, argument1 as u32, argument2 as u32, argument3 as u32) }
+    }
+
+    /// `DbgBreakPoint()`, whose exception ends here if nothing deals with it
+    /// (D1326).
+    pub fn guarded_break() {
+        // SAFETY: the assembly keeps the registers cdecl keeps, puts its
+        // registration on the stack and takes it off, and returns.
+        unsafe { minwine_guarded_break32() }
+    }
+
+    /// The caller's context (D1326). Always inlined, so that it is that of the
+    /// function that calls this.
+    #[inline(always)]
+    pub fn here() -> Context32 {
+        let mut c = Context32::default();
+        // SAFETY: the export writes one CONTEXT to its argument, which `c`
+        // is, and changes no register stdcall keeps.
+        unsafe { RtlCaptureContext(&mut c) };
+        c
+    }
+
+    /// Where `c` is.
+    pub fn pc_of(c: &Context32) -> u32 {
+        c.eip
     }
 
     /// Load the integer and control registers of the x86 `CONTEXT` at

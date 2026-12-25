@@ -586,6 +586,19 @@ impl Modules {
     }
 
     /// `PEB.Ldr`: the `PEB_LDR_DATA` address, once a module is loaded.
+    /// The address of `FullDllName.Buffer` in the loader entry of `m`: a
+    /// pointer to its name, 4 bytes in a WoW64 process (D1326).
+    pub(crate) fn name_pointer(&self, m: &LoadedModule) -> u64 {
+        use nt_types::abi::{LdrDataTableEntry as E, UnicodeString};
+        let at = if self.wow64 {
+            // An x86 UNICODE_STRING: two lengths of 2 bytes, then the pointer.
+            E::x86_offset("full_dll_name") + 4
+        } else {
+            offset_of!(E, full_dll_name) + offset_of!(UnicodeString, buffer)
+        };
+        self.ldr.as_ref().map_or(0, |r| r.slot_addr(m.slot) + at as u64)
+    }
+
     pub fn ldr_data(&self) -> Option<u64> {
         self.ldr.as_ref().map(LdrRegion::ldr_addr)
     }

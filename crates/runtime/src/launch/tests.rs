@@ -22,11 +22,13 @@ fn the_creation_flag_table() {
         0x100_0000,  // CREATE_BREAKAWAY_FROM_JOB
         0x1_0000,    // INHERIT_PARENT_AFFINITY
         0x1000_0000, // PROFILE_USER
+        cp::DEBUG_PROCESS,
+        cp::DEBUG_ONLY_THIS_PROCESS,
     ] {
         assert_eq!(check_flags(f), Ok(()), "{f:#x}");
     }
     // Refused, before anything is created.
-    for f in [cp::DEBUG_PROCESS, cp::DEBUG_ONLY_THIS_PROCESS, cp::CREATE_PROTECTED_PROCESS, cp::CREATE_SECURE_PROCESS] {
+    for f in [cp::CREATE_PROTECTED_PROCESS, cp::CREATE_SECURE_PROCESS] {
         assert_eq!(check_flags(f | cp::CREATE_SUSPENDED), Err(NtStatus::NOT_SUPPORTED), "{f:#x}");
     }
     // Conflicting console flags and unknown bits.
@@ -76,6 +78,7 @@ fn the_standard_handle_rules() {
         runtime_data: None,
         parent_process: None,
         job_list: Vec::new(),
+        debug_object: None,
     };
     const USE: u32 = cp::STARTF_USESTDHANDLES;
     let v = [0, 0x24, 0x28];
