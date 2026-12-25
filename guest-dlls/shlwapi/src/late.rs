@@ -5,7 +5,7 @@
 use core::sync::atomic::{AtomicU64, Ordering};
 
 use guest_common::ptr::GuestFn;
-use nt_types::{NtStatus, Ptr};
+use nt_types::{NtStatus, Ptr, SPtr};
 
 use crate::imports as k;
 
@@ -47,6 +47,7 @@ macro_rules! late {
     (@inner Ptr, $a:ident) => { nt_types::narrow($a) };
     (@inner SPtr, $a:ident) => { nt_types::narrow($a) };
     (@inner $t:tt, $a:ident) => { $a };
+    (@result SPtr, $r:ident) => { nt_types::wide_s($r) };
     (@result Ptr, $r:ident) => { nt_types::wide($r) };
     (@result $t:tt, $r:ident) => { $r };
 }
@@ -54,4 +55,18 @@ macro_rules! late {
 late! { "combase.dll";
     fn CoTaskMemAlloc(size: Ptr) -> Ptr;
     fn CoTaskMemFree(p: Ptr) -> ();
+}
+
+late! { "gdi32.dll";
+    fn GetTextExtentPoint32W(dc: SPtr, text: Ptr, n: i32, size: Ptr) -> u32;
+    fn SelectObject(dc: SPtr, object: SPtr) -> SPtr;
+}
+
+late! { "user32.dll";
+    fn GetClientRect(window: SPtr, rect: Ptr) -> u32;
+    fn GetDC(window: SPtr) -> SPtr;
+    fn GetDlgItem(dialog: SPtr, id: i32) -> SPtr;
+    fn ReleaseDC(window: SPtr, dc: SPtr) -> i32;
+    fn SendMessageW(window: SPtr, message: u32, w: Ptr, l: Ptr) -> Ptr;
+    fn SetWindowTextW(window: SPtr, text: Ptr) -> u32;
 }

@@ -128,3 +128,40 @@ pub fn width(text: &[u16], wide: bool) -> Option<usize> {
 pub fn addr_of<T>(v: &mut T) -> u64 {
     GuestPtr::<u8>::new(ptr::addr_of(v)).addr()
 }
+
+/// A heap copy of a string of either width with its terminator.
+pub fn copy_of(p: u64, wide: bool) -> Option<k::HeapBlock> {
+    let bytes = (g(p, wide).len() as u64 + 1) << u32::from(wide);
+    let b = k::HeapBlock::new(bytes)?;
+    ptr::copy(b.addr(), p, bytes);
+    Some(b)
+}
+
+/// The upper or lower case of a unit, by `LCMapString`'s simple mapping; a
+/// byte's through its character in the code page, and as it is when that
+/// has no such byte.
+pub fn mapped(wide: bool, upper: bool) -> impl Fn(u16) -> u16 {
+    const LOCALE_INVARIANT: u32 = 0x7F;
+    // LCMAP_UPPERCASE, LCMAP_LOWERCASE.
+    let flags = if upper { 0x200 } else { 0x100 };
+    move |c| {
+        let mut unit = [c];
+        if !wide {
+            let mut byte = [c as u8];
+            if k::MultiByteToWideChar(CP_ACP, 0, addr_of(&mut byte), 1, addr_of(&mut unit), 1) != 1 {
+                return c;
+            }
+        }
+        let mut out = [0u16];
+        if k::LCMapStringW(LOCALE_INVARIANT, flags, addr_of(&mut unit), 1, addr_of(&mut out), 1) != 1 {
+            return c;
+        }
+        if wide {
+            return out[0];
+        }
+        match ansi(&out) {
+            Some(b) if b.len() == 1 && (b[0] != b'?' || c == u16::from(b'?')) => u16::from(b[0]),
+            _ => c,
+        }
+    }
+}

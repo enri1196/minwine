@@ -223,7 +223,7 @@ pub extern "system" fn PathAppendA(p: Ptr, more: Ptr) -> u32 {
 }
 
 /// A heap copy of a guest string of either width.
-fn copy_of(p: u64, wide: bool) -> Option<HeapBlock> {
+pub(crate) fn copy_of(p: u64, wide: bool) -> Option<HeapBlock> {
     let n = g(p, wide).len();
     let unit = if wide { 2 } else { 1 };
     let b = HeapBlock::new(unit * (n as u64 + 1))?;

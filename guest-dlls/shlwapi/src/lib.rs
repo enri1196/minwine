@@ -21,6 +21,7 @@ use nt_types::{Ptr, SPtr};
 mod base;
 mod imports;
 mod late;
+mod paths;
 mod ptr;
 mod strings;
 

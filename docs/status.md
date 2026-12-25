@@ -2390,5 +2390,9 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   `ImpersonateAnonymousToken` and `AccessCheckByType(ResultList)`.
 - shlwapi's string functions (P17, D1324), in both widths: the searches, copies,
   comparisons (`StrCmpLogicalW` too), numbers, trimming, sizes and times as text,
-  `wnsprintf`, `STRRET` and the menu mnemonic. Paths, URLs, the registry, streams,
-  associations and the window helpers are not written yet.
+  `wnsprintf`, `STRRET` and the menu mnemonic.
+- shlwapi's path functions (P17, D1324), in both widths: common prefixes, relative
+  paths, components and arguments, name and character classes, shortening to a
+  width or a count, the search along PATH, environment strings, content types and
+  empty folders. A folder cannot be made a system folder: the file layer keeps no
+  attributes for folders, and the call says so.

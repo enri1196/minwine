@@ -67,7 +67,7 @@ PathUnquoteSpacesW = kernelbase.PathUnquoteSpacesW
 UrlEscapeW = kernelbase.UrlEscapeW
 ; P17 (D1324)
 IsCharSpaceA = kernelbase.IsCharSpaceA
-IsCharSpaceW = kernelbase.IsCharSpaceW
+IsCharSpaceW = kernelbase.IsCharSpaceW @29
 StrCatBuffA = kernelbase.StrCatBuffA
 StrCatBuffW = kernelbase.StrCatBuffW
 StrCatChainW = kernelbase.StrCatChainW
@@ -77,18 +77,18 @@ StrChrIW = kernelbase.StrChrIW
 StrChrNIW = kernelbase.StrChrNIW
 StrChrNW = kernelbase.StrChrNW
 StrChrW = kernelbase.StrChrW
-StrCmpCA = kernelbase.StrCmpCA
-StrCmpCW = kernelbase.StrCmpCW
-StrCmpICA = kernelbase.StrCmpICA
-StrCmpICW = kernelbase.StrCmpICW
+StrCmpCA = kernelbase.StrCmpCA @155
+StrCmpCW = kernelbase.StrCmpCW @156
+StrCmpICA = kernelbase.StrCmpICA @157
+StrCmpICW = kernelbase.StrCmpICW @158
 StrCmpIW = kernelbase.StrCmpIW
 StrCmpLogicalW = kernelbase.StrCmpLogicalW
 StrCmpNA = kernelbase.StrCmpNA
-StrCmpNCA = kernelbase.StrCmpNCA
-StrCmpNCW = kernelbase.StrCmpNCW
+StrCmpNCA = kernelbase.StrCmpNCA @151
+StrCmpNCW = kernelbase.StrCmpNCW @152
 StrCmpNIA = kernelbase.StrCmpNIA
-StrCmpNICA = kernelbase.StrCmpNICA
-StrCmpNICW = kernelbase.StrCmpNICW
+StrCmpNICA = kernelbase.StrCmpNICA @153
+StrCmpNICW = kernelbase.StrCmpNICW @154
 StrCmpNIW = kernelbase.StrCmpNIW
 StrCmpNW = kernelbase.StrCmpNW
 StrCmpW = kernelbase.StrCmpW
@@ -152,3 +152,61 @@ wnsprintfA
 wnsprintfW
 wvnsprintfA
 wvnsprintfW
+PathCommonPrefixA = kernelbase.PathCommonPrefixA
+PathCommonPrefixW = kernelbase.PathCommonPrefixW
+PathFindNextComponentA = kernelbase.PathFindNextComponentA
+PathFindNextComponentW = kernelbase.PathFindNextComponentW
+PathGetArgsA = kernelbase.PathGetArgsA
+PathGetArgsW = kernelbase.PathGetArgsW
+PathGetCharTypeA = kernelbase.PathGetCharTypeA
+PathGetCharTypeW = kernelbase.PathGetCharTypeW
+PathIsFileSpecA = kernelbase.PathIsFileSpecA
+PathIsFileSpecW = kernelbase.PathIsFileSpecW
+PathIsLFNFileSpecA = kernelbase.PathIsLFNFileSpecA
+PathIsLFNFileSpecW = kernelbase.PathIsLFNFileSpecW
+PathIsPrefixA = kernelbase.PathIsPrefixA
+PathIsPrefixW = kernelbase.PathIsPrefixW
+PathIsSameRootA = kernelbase.PathIsSameRootA
+PathIsSameRootW = kernelbase.PathIsSameRootW
+PathIsUNCServerA = kernelbase.PathIsUNCServerA
+PathIsUNCServerShareA = kernelbase.PathIsUNCServerShareA
+PathIsUNCServerShareW = kernelbase.PathIsUNCServerShareW
+PathIsUNCServerW = kernelbase.PathIsUNCServerW
+PathMatchSpecExA = kernelbase.PathMatchSpecExA
+PathMatchSpecExW = kernelbase.PathMatchSpecExW
+PathParseIconLocationA = kernelbase.PathParseIconLocationA
+PathParseIconLocationW = kernelbase.PathParseIconLocationW
+PathRelativePathToA = kernelbase.PathRelativePathToA
+PathRelativePathToW = kernelbase.PathRelativePathToW
+PathSearchAndQualifyA = kernelbase.PathSearchAndQualifyA
+PathSearchAndQualifyW = kernelbase.PathSearchAndQualifyW
+PathUnExpandEnvStringsA = kernelbase.PathUnExpandEnvStringsA
+PathUnExpandEnvStringsW = kernelbase.PathUnExpandEnvStringsW
+PathBuildRootA
+PathBuildRootW
+PathCompactPathA
+PathCompactPathExA
+PathCompactPathW
+PathFindOnPathA
+PathFindOnPathW
+PathFindSuffixArrayA
+PathFindSuffixArrayW
+PathIsContentTypeA
+PathIsContentTypeW
+PathIsDirectoryEmptyA
+PathIsDirectoryEmptyW
+PathIsSystemFolderA
+PathIsSystemFolderW
+PathMakePrettyA
+PathMakePrettyW
+PathMakeSystemFolderA
+PathMakeSystemFolderW
+PathRemoveArgsA
+PathRemoveArgsW
+PathSetDlgItemPathA
+PathSetDlgItemPathW
+PathUndecorateA
+PathUndecorateW
+PathUnmakeSystemFolderA
+PathUnmakeSystemFolderW
+PathCompactPathExW

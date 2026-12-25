@@ -21,6 +21,16 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
     fn WideCharToMultiByte(cp: u32, flags: u32, src: Ptr, len: i32, dst: Ptr, cap: i32, default: Ptr, used: Ptr) -> i32;
     fn LoadLibraryExW(name: Ptr, file: SPtr, flags: u32) -> u64;
     fn GetProcAddress(module: Ptr, name: Ptr) -> u64;
+    fn SetFileAttributesW(name: Ptr, attributes: u32) -> u32;
+    fn SetFileAttributesA(name: Ptr, attributes: u32) -> u32;
+    fn GetSystemDirectoryW(buf: Ptr, size: u32) -> u32;
+    fn GetWindowsDirectoryW(buf: Ptr, size: u32) -> u32;
+    fn GetEnvironmentVariableW(name: Ptr, buf: Ptr, size: u32) -> u32;
+    fn FindFirstFileW(name: Ptr, data: Ptr) -> u64;
+    fn FindNextFileW(h: SPtr, data: Ptr) -> u32;
+    fn FindClose(h: SPtr) -> u32;
+    fn LCMapStringW(lcid: u32, flags: u32, src: Ptr, n: i32, dst: Ptr, cap: i32) -> i32;
+    fn StrCmpIW(a: Ptr, b: Ptr) -> i32;
     fn StrChrIA(t: Ptr, c: u16) -> u64;
     fn StrChrIW(t: Ptr, c: u16) -> u64;
     fn StrIsIntlEqualA(case: u32, a: Ptr, b: Ptr, n: i32) -> u32;
@@ -34,3 +44,6 @@ guest_common::imports! { "minwine_ntdll", raw_ntdll;
 
 guest_common::process_heap!(RtlAllocateHeap, RtlFreeHeap);
 guest_common::co_task_mem!(crate::late::CoTaskMemAlloc, crate::late::CoTaskMemFree);
+
+/// `INVALID_HANDLE_VALUE` as a function returns it: 32 bits in 32-bit code.
+pub const INVALID_HANDLE: u64 = u64::MAX;
