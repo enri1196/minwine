@@ -135,12 +135,6 @@ pub fn common_vsprintf_with<C: Unit>(st: impl Crt, cfg: &Config, buf: u64, count
 /// empty string, reports an invalid parameter and gives -1 with `ERANGE`
 /// ("sprintf_s", Microsoft Learn).
 pub fn common_vsprintf_s<C: Unit>(st: impl Crt, cfg: &Config, buf: u64, count: u64, format: u64, va: u64) -> i32 {
-    if format == 0 || buf == 0 || count == 0 {
-        if buf != 0 && count != 0 {
-            ptr::write_u8(buf, 0);
-        }
-        return invalid::fail_in(st, -1);
-    }
     let unit = if C::WIDE { 2 } else { 1 };
     let terminate = |at: u64| {
         if C::WIDE {
@@ -149,6 +143,12 @@ pub fn common_vsprintf_s<C: Unit>(st: impl Crt, cfg: &Config, buf: u64, count: u
             GuestPtr::<u8>::new(buf).add(at as usize).write(0)
         }
     };
+    if format == 0 || buf == 0 || count == 0 {
+        if buf != 0 && count != 0 {
+            terminate(0);
+        }
+        return invalid::fail_in(st, -1);
+    }
     let mut out = BufOut { buf, cap: count, n: 0, unit };
     let r = printf::format::<C, _, _>(format, &mut GuestEnv::new_in(st, va), &mut out, cfg);
     match r {

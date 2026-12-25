@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-25
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1323
 - **Superseded by:** —
 
 msvcrt's strings, character classes, multibyte and number-text functions and
