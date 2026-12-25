@@ -119,7 +119,9 @@ pub(crate) struct State {
     modified: u64,
     user: Group,
     groups: Vec<Group>,
-    /// A restricted token's SIDs, and whether they count for writing only.
+    /// A restricted token's SIDs, and whether they count for writing only. It
+    /// stays restricted with no SID left, which then allows nothing.
+    restricted: bool,
     restricting: Vec<Group>,
     write_restricted: bool,
     privileges: Privileges,
@@ -163,9 +165,9 @@ impl State {
     }
 
     /// Learn's `NtCompareTokens`: the same SIDs, restricting SIDs and
-    /// privileges, in any order; with the same attributes (inferred, as they
-    /// change what an access check says). The type, level and defaults do not
-    /// count.
+    /// privileges, in any order, neither or both restricted; with the same
+    /// attributes (inferred, as they change what an access check says). The
+    /// type, level and defaults do not count.
     fn equivalent(&self, other: &State) -> bool {
         fn sorted<T: Ord>(list: &[T]) -> Vec<&T> {
             let mut v: Vec<&T> = list.iter().collect();
@@ -174,6 +176,7 @@ impl State {
         }
         self.user == other.user
             && sorted(&self.groups) == sorted(&other.groups)
+            && self.restricted == other.restricted
             && sorted(&self.restricting) == sorted(&other.restricting)
             && sorted(self.privileges.list()) == sorted(other.privileges.list())
     }
@@ -247,6 +250,7 @@ fn of_user(b: &mut NtLayer) -> Result<Arc<TokenObject>, NtStatus> {
     let state = State {
         modified: luid(b),
         groups,
+        restricted: false,
         restricting: Vec::new(),
         write_restricted: false,
         privileges: Privileges::default(),
@@ -548,7 +552,7 @@ pub(crate) fn open(
 pub fn integrity_level(buffer: u64, rid: u32) -> [u8; INTEGRITY_LEVEL_SIZE] {
     let mut out = [0u8; INTEGRITY_LEVEL_SIZE];
     // The SID right after the label.
-    let sid_at = buffer + TokenMandatoryLabel::SIZE as u64;
+    let sid_at = buffer.wrapping_add(TokenMandatoryLabel::SIZE as u64);
     let label = SidAndAttributes { sid: sid_at, attributes: INTEGRITY_ATTRIBUTES, ..Default::default() };
     TokenMandatoryLabel { label }.write_to(&mut out);
     // S-1-16-rid: revision 1, one sub-authority, authority 16.
@@ -678,6 +682,7 @@ fn impersonate_anonymous(b: &mut NtLayer, ctx: &CallCtx, thread: Handle) -> Resu
     let state = State {
         modified: luid(b),
         groups: Vec::new(),
+        restricted: false,
         restricting: Vec::new(),
         write_restricted: false,
         privileges: Privileges(Vec::new()),

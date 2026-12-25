@@ -43,7 +43,13 @@ lines, for a native run.
 - **Lowering only.** `NtSetInformationToken` lowers the integrity level; a
   higher one is `STATUS_PRIVILEGE_NOT_HELD`, as it needs SeTcbPrivilege, like
   the session. `NtFilterToken` disables SIDs, deletes privileges and adds
-  restricting SIDs; access checks then ask twice, once with those.
+  restricting SIDs; access checks then ask twice, once with those. A restricted
+  token filtered again keeps the SIDs in both lists (Learn). With none in both
+  it stays restricted, and nothing passes the second check; and one restricted
+  for every access does not become write-restricted (both *inferred*: a filter
+  gives nothing its token lacked). What that rule does not cover is a deny entry
+  for a restricting SID that the second list dropped: Learn's intersection no
+  longer has the SID, so the entry denies nothing there.
 - **`NtPrivilegeCheck`** answers for a `TOKEN_QUERY` handle, which D1273 and
   D1274 lacked: ntdll's private-object functions and `RtlCheckTokenMembership`
   ask it, and `RtlNewInstanceSecurityObject` compares `TokenStatistics`.

@@ -973,7 +973,7 @@ impl IosbImage {
 
     /// `Information`: its address and bytes.
     pub fn information(&self) -> (u64, &[u8]) {
-        (self.at + self.word as u64, &self.bytes[self.word..2 * self.word])
+        (self.at.wrapping_add(self.word as u64), &self.bytes[self.word..2 * self.word])
     }
 }
 
@@ -1033,6 +1033,12 @@ pub struct Completion {
 
 pub(crate) fn misaligned(addr: u64, align: u64) -> bool {
     !addr.is_multiple_of(align)
+}
+
+/// The address `n` bytes after the caller's `addr`; one that does not exist
+/// is as bad as any other.
+pub(crate) fn past(addr: u64, n: u64) -> Result<u64, NtStatus> {
+    addr.checked_add(n).ok_or(NtStatus::ACCESS_VIOLATION)
 }
 
 /// Check an output pointer the broker will write: not NULL, and aligned
@@ -1683,7 +1689,7 @@ pub fn decode(call: &RawCall, mem: &dyn GuestMemory, limits: &Limits) -> Result<
                 if 4 + 12 * count > limits.max_info_len {
                     return Err(NtStatus::INVALID_PARAMETER);
                 }
-                let bytes = mem.read_vec(a[2] + 4, 12 * count)?;
+                let bytes = mem.read_vec(past(a[2], 4)?, 12 * count)?;
                 let entries = bytes
                     .as_chunks::<12>()
                     .0
@@ -1751,7 +1757,7 @@ pub fn decode(call: &RawCall, mem: &dyn GuestMemory, limits: &Limits) -> Result<
             if misaligned(a[2], 4) {
                 return Err(NtStatus::DATATYPE_MISALIGNMENT);
             }
-            let level = mem.read_pod(GuestPtr::<u32>::new(a[2] + 4))?;
+            let level = mem.read_pod(GuestPtr::<u32>::new(past(a[2], 4)?))?;
             Ok(NtRequest::ImpersonateThread { server: Handle(a[0]), client: Handle(a[1]), level })
         }
         Sysno::NtAccessCheck => {
@@ -1759,8 +1765,7 @@ pub fn decode(call: &RawCall, mem: &dyn GuestMemory, limits: &Limits) -> Result<
             if a[3] == 0 {
                 return Err(NtStatus::ACCESS_VIOLATION);
             }
-            let m = |i: u64| mem.read_pod(GuestPtr::<u32>::new(a[3] + 4 * i));
-            let mapping = [m(0)?, m(1)?, m(2)?, m(3)?];
+            let mapping = mem.read_pod(GuestPtr::<[u32; 4]>::new(a[3]))?;
             let privileges_length = out_ptr(a[5], 4)?;
             let given_length = mem.read_pod(privileges_length)?;
             Ok(NtRequest::AccessCheck {

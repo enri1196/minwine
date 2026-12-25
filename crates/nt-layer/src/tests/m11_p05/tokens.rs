@@ -660,3 +660,129 @@ fn a_restricted_token_passes_both_checks() {
     assert!(!check(&[allow(1, &USERS), allow(1, &STRANGER)], 1), "a deny-only group allows nothing");
     assert!(!check(&[deny(1, &USERS), allow(1, &EVERYONE), allow(1, &STRANGER)], 1), "and denies");
 }
+
+#[test]
+fn a_restricted_token_without_a_sid_left_stays_restricted() {
+    let mut t = T::new("p05-restricted-empty");
+    let own = t.process_token(ta::ALL);
+    let one = t.put_groups(IN + 0x300, &[(&EVERYONE, 0)]);
+    let (_, world) = t.filter(own, 0, 0, 0, one);
+    // Another list with nothing in common, for every access and for writing.
+    let other = t.put_groups(IN + 0x300, &[(&USERS, 0)]);
+    let sd = descriptor(&[ace(0, 3, None, &USERS), ace(0, 3, None, &EVERYONE)]);
+    let full = t.max_access(world, &sd);
+    assert_eq!(full, 3);
+    for flags in [0, tf::WRITE_RESTRICTED] {
+        let (s, none) = t.filter(world, flags, 0, 0, other);
+        assert_eq!(s, NtStatus::SUCCESS);
+        assert_eq!(t.groups_of(none, tc::RESTRICTED_SIDS), []);
+        assert_eq!(t.number(none, tc::IS_RESTRICTED), 1);
+        assert_eq!(t.max_access(none, &sd), 0, "flags {flags:#x}");
+        // Nor does it come back with a third filter, or a copy.
+        let (_, again) = t.filter(none, 0, 0, 0, other);
+        assert_eq!((t.number(again, tc::IS_RESTRICTED), t.max_access(again, &sd)), (1, 0));
+        // It is not the token without restrictions.
+        assert_eq!(t.nt(Sysno::NtCompareTokens, &[own, none, RESULT]), NtStatus::SUCCESS);
+        assert_eq!(t.m.read_vec(RESULT, 1).unwrap(), [0]);
+    }
+}
+
+impl T {
+    /// What `MAXIMUM_ALLOWED` gives a token on `sd`: 0 when it is denied.
+    fn max_access(&mut self, token: u64, sd: &[u8]) -> u32 {
+        const MAXIMUM_ALLOWED: u64 = 0x0200_0000;
+        let imp = self.impersonation(token, 2);
+        self.poke(IN + 0x800, sd);
+        self.put_words(IN + 0x700, &[1, 2, 4, 0xF_0007]);
+        self.put_words(LEN, &[20]);
+        let a = [IN + 0x800, imp, MAXIMUM_ALLOWED, IN + 0x700, IN + 0x780, LEN, RESULT, RESULT + 4];
+        assert_eq!(self.nt(Sysno::NtAccessCheck, &a), NtStatus::SUCCESS);
+        assert_eq!(self.nt(Sysno::NtClose, &[imp]), NtStatus::SUCCESS);
+        self.word(RESULT)
+    }
+}
+
+/// Over many tokens filtered again and again and many DACLs: what a filtered
+/// token may do, the one it was made from may do too. The one thing left out
+/// is a deny entry for a restricting SID the filter dropped: the lists'
+/// intersection, which Learn asks for, no longer has it to deny.
+#[test]
+fn a_filter_never_gives_what_its_token_lacked() {
+    let mut t = T::new("p05-filter-property");
+    let own = t.process_token(ta::ALL);
+    assert_eq!(t.ask(own, tc::USER), NtStatus::SUCCESS);
+    let user = t.sid_at(t.m.read_u64(INFO).unwrap());
+    let owner_rights = [1u8, 1, 0, 0, 0, 0, 0, 3, 4, 0, 0, 0];
+    let pool: [&[u8]; 5] = [&EVERYONE, &USERS, &STRANGER, &user, &owner_rights];
+    let mut seed = 0x9E37_79B9_7F4A_7C15u64;
+    let mut below = |n: u64| {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        (seed >> 20) % n
+    };
+    let (mut lost, mut kept) = (0, 0);
+    for _ in 0..400 {
+        let mut made = Vec::new();
+        let mut parent = own;
+        for _ in 0..1 + below(3) {
+            let mut some = |n: u64| -> Vec<&[u8]> { pool[..4].iter().copied().filter(|_| below(n) == 0).collect() };
+            let (disable, restrict) = (some(3), some(2));
+            let flags = [0, tf::WRITE_RESTRICTED, tf::DISABLE_MAX_PRIVILEGE, tf::LUA_TOKEN][below(4) as usize];
+            let list = |t: &T, at: u64, l: &[&[u8]]| t.put_groups(at, &l.iter().map(|s| (*s, 0)).collect::<Vec<_>>());
+            let (disable, restrict) = (list(&t, IN, &disable), list(&t, IN + 0x300, &restrict));
+            let (s, child) = t.filter(parent, flags, disable, 0, restrict);
+            assert_eq!(s, NtStatus::SUCCESS);
+            made.push(child);
+            let of = |t: &mut T, h: u64| t.groups_of(h, tc::RESTRICTED_SIDS);
+            let (before, after) = (of(&mut t, parent), of(&mut t, child));
+            for _ in 0..6 {
+                let mut aces = Vec::new();
+                for _ in 0..below(6) {
+                    let (deny, sid) = (below(3) == 0, pool[below(5) as usize]);
+                    let dropped = before.iter().any(|(s, _)| s == sid) && !after.iter().any(|(s, _)| s == sid);
+                    // An owner's rights are denied by its own SID's place.
+                    if deny && (dropped || sid == owner_rights && before.len() > after.len()) {
+                        continue;
+                    }
+                    let mask = [1, 2, 4, 3, 7, 0x4_0000][below(6) as usize];
+                    let mut e = ace(deny.into(), mask, None, sid);
+                    e[1] = if below(6) == 0 { 8 } else { 0 };
+                    aces.push(e);
+                }
+                let mut sd = descriptor(&aces);
+                if below(2) == 0 {
+                    // Owned by the user: its SID after the DACL.
+                    let at = sd.len() as u32;
+                    sd[4..8].copy_from_slice(&at.to_le_bytes());
+                    sd.extend(&user);
+                }
+                let (had, has) = (t.max_access(parent, &sd), t.max_access(child, &sd));
+                assert_eq!(has & !had, 0, "{had:#x} then {has:#x}, flags {flags:#x}, {before:?} {after:?} {sd:?}");
+                (lost, kept) = (lost + u32::from(has != had), kept + u32::from(has == had && has != 0));
+            }
+            parent = child;
+        }
+        for h in made {
+            assert_eq!(t.nt(Sysno::NtClose, &[h]), NtStatus::SUCCESS);
+        }
+    }
+    assert!(lost > 200 && kept > 200, "the tokens and lists say something: {lost} {kept}");
+}
+
+/// Learn's "Mandatory Integrity Control" through the call: a low token does
+/// not write an object without a label, which the DACL would let it.
+#[test]
+fn a_low_token_does_not_write_what_is_medium() {
+    let mut t = T::new("p05-integrity-check");
+    let own = t.process_token(ta::ALL);
+    let a = t.copy_args(own, 0, 0, 1);
+    let low = t.new_handle(Sysno::NtDuplicateToken, &a);
+    let sd = descriptor(&[ace(0, 0xF_0007, None, &EVERYONE)]);
+    assert_eq!((t.max_access(own, &sd), t.max_access(low, &sd)), (0xF_0007, 0xF_0007));
+    t.poke(IN + 0x100, &[1, 1, 0, 0, 0, 0, 0, 16, 0, 0x10, 0, 0]);
+    let value = [(IN + 0x100).to_le_bytes(), 0x20u64.to_le_bytes()].concat();
+    assert_eq!(t.set_token(low, tc::INTEGRITY_LEVEL, &value), NtStatus::SUCCESS);
+    // Reading (1) and running (4) are left.
+    assert_eq!((t.max_access(own, &sd), t.max_access(low, &sd)), (0xF_0007, 5));
+}

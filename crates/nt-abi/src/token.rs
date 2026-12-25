@@ -7,7 +7,7 @@ use nt_types::abi::{self, Acl, Plain, SidAndAttributes};
 use nt_types::token::{MAX_GROUPS, MAX_OBJECT_TYPES, ObjectTypeList, class};
 use nt_types::{Handle, NtStatus, Sysno};
 
-use crate::{NtRequest, boolean, misaligned, opt_out_ptr, out_ptr};
+use crate::{NtRequest, boolean, misaligned, opt_out_ptr, out_ptr, past};
 
 /// A SID and its attributes, as a token holds a group.
 pub type Group = (Vec<u8>, u32);
@@ -139,7 +139,7 @@ fn read_groups(mem: &dyn GuestMemory, addr: u64) -> Result<Vec<Group>, NtStatus>
     if n > MAX_GROUPS {
         return Err(NtStatus::INVALID_PARAMETER);
     }
-    let list = GuestPtr::<SidAndAttributes>::new(addr + 8);
+    let list = GuestPtr::<SidAndAttributes>::new(past(addr, 8)?);
     (0..n as usize)
         .map(|i| {
             let g = mem.read_pod(list.add(i))?;
@@ -278,7 +278,7 @@ pub(crate) fn decode(nr: Sysno, a: &[u64], mem: &dyn GuestMemory) -> Result<NtRe
                 disable: read_groups(mem, a[2])?,
                 delete: match a[3] {
                     0 => Vec::new(),
-                    p => read_privileges(mem, p + 4, read(mem, p)?)?,
+                    p => read_privileges(mem, past(p, 4)?, read(mem, p)?)?,
                 },
                 restrict: read_groups(mem, a[4])?,
                 handle_out,
@@ -309,7 +309,7 @@ pub(crate) fn decode(nr: Sysno, a: &[u64], mem: &dyn GuestMemory) -> Result<NtRe
                 token: Handle(a[0]),
                 set: a[1],
                 control,
-                privileges: read_privileges(mem, a[1] + 8, count)?,
+                privileges: read_privileges(mem, past(a[1], 8)?, count)?,
                 result: out_ptr(a[2], 1)?,
             }
         }

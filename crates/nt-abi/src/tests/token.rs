@@ -143,3 +143,50 @@ fn the_small_token_calls() {
     assert_eq!(token(Sysno::NtDuplicateToken, &[8, 0, OA, 0, 1, OUT], &m), Err(NtStatus::INVALID_PARAMETER));
     assert_eq!(token(Sysno::NtDuplicateToken, &[8, 0, OA + 2, 0, 1, OUT], &m), Err(NtStatus::DATATYPE_MISALIGNMENT));
 }
+
+/// Pointers so near the end of the address space that what follows them is
+/// past it: every call that reads or fills a structure refuses them.
+#[test]
+fn a_pointer_at_the_end_of_the_address_space_is_refused() {
+    let m = token_mem(1);
+    let calls: [(Sysno, &[usize]); 11] = [
+        (Sysno::NtFilterToken, &[2, 3, 4]),
+        (Sysno::NtAdjustGroupsToken, &[2]),
+        (Sysno::NtPrivilegeCheck, &[1]),
+        (Sysno::NtDuplicateToken, &[2]),
+        (Sysno::NtSetInformationToken, &[2]),
+        (Sysno::NtAccessCheckByType, &[0, 1, 4, 6, 8]),
+        (Sysno::NtAccessCheck, &[0, 3, 5]),
+        (Sysno::NtAdjustPrivilegesToken, &[2]),
+        (Sysno::NtImpersonateThread, &[2]),
+        (Sysno::NtCreatePrivateNamespace, &[2, 3]),
+        (Sysno::NtSetEaFile, &[2]),
+    ];
+    for (nr, pointers) in calls {
+        for &i in pointers {
+            for back in 1..=64u64 {
+                // Every other argument is a pointer to zeros, or one entry.
+                let mut args = [OUT; 11];
+                args[i] = back.wrapping_neg();
+                match nr {
+                    Sysno::NtFilterToken => (2..5).filter(|k| *k != i).for_each(|k| args[k] = 0),
+                    Sysno::NtAccessCheckByType => (args[0], args[5]) = (if i == 0 { args[0] } else { BUF }, 1),
+                    Sysno::NtAccessCheck if i != 0 => args[0] = BUF,
+                    Sysno::NtSetInformationToken => (args[1], args[3]) = (u64::from(class::OWNER), 8),
+                    Sysno::NtAdjustPrivilegesToken | Sysno::NtAdjustGroupsToken => args[1] = 0,
+                    Sysno::NtCreatePrivateNamespace if i == 3 => args[2] = 0,
+                    Sysno::NtSetEaFile => args[3] = 8,
+                    _ => {}
+                }
+                m.write(BUF, &bytes(&[0x8000_0001])).unwrap();
+                m.write(OUT, &[0; 16]).unwrap();
+                let e = d(RawCall::new(nr, &args[..nr.desc().argc as usize]), &m).unwrap_err();
+                let bad = [NtStatus::ACCESS_VIOLATION, NtStatus::DATATYPE_MISALIGNMENT];
+                assert!(bad.contains(&e), "{nr:?} {i} -{back}: {e:?}");
+            }
+        }
+    }
+    // The second half of a status block there: no address, not a panic.
+    let at = crate::IosbImage::new(8u64.wrapping_neg(), NtStatus::SUCCESS, 0).information().0;
+    assert_eq!(at, 0);
+}

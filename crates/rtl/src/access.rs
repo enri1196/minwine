@@ -13,7 +13,7 @@
 //!   mapping's `GENERIC_ALL` for `MAXIMUM_ALLOWED`.
 //! - The owner is granted `READ_CONTROL` and `WRITE_DAC`, unless the DACL
 //!   has an `OWNER RIGHTS` (S-1-3-4) entry, whose rights then stand for the
-//!   owner's.
+//!   owner's; an owner held for denying only is denied by it still.
 //! - The entries are read in order; an inherit-only entry is skipped. A
 //!   deny entry for a right not yet granted denies; an allow entry grants
 //!   its rights. Generic rights in an entry are mapped with the call's
@@ -34,6 +34,13 @@
 //!   restricting SIDs must be allowed twice, by its groups and by those SIDs
 //!   (Learn's "Restricted Tokens"); a write-restricted one the second time
 //!   for the rights only the mapping's `GENERIC_WRITE` has (inferred).
+//! - Before any of that, a token whose integrity level is below the object's
+//!   is allowed only what the object's mandatory label leaves it (Learn's
+//!   "Mandatory Integrity Control"; [MS-DTYP] 2.5.3.3): without
+//!   `NO_WRITE_UP`'s write access what the mapping's `GENERIC_READ` and
+//!   `GENERIC_EXECUTE` have, and so on. An object without a label is one of
+//!   the medium level with `NO_WRITE_UP`. A label that forbids nothing leaves
+//!   everything (inferred: [MS-DTYP] still refuses writing there).
 //! - `MAXIMUM_ALLOWED` collects every right allowed before it is denied.
 //!
 //! Inferred, not in Learn: a desired access of 0 without `MAXIMUM_ALLOWED`
@@ -58,12 +65,19 @@ const GENERIC: u32 = 0xF000_0000;
 
 /// `SE_DACL_PRESENT`, `SE_SELF_RELATIVE`.
 const SE_DACL_PRESENT: u16 = 0x0004;
+const SE_SACL_PRESENT: u16 = 0x0010;
 const SE_SELF_RELATIVE: u16 = 0x8000;
 /// `INHERIT_ONLY_ACE`.
 const INHERIT_ONLY: u8 = 0x08;
 /// `ACCESS_DENIED_CALLBACK_ACE_TYPE`, `ACCESS_DENIED_CALLBACK_OBJECT_ACE_TYPE`.
 const DENIED_CALLBACK: u8 = 0x0A;
 const DENIED_CALLBACK_OBJECT: u8 = 0x0C;
+/// `SYSTEM_MANDATORY_LABEL_NO_WRITE_UP`, `_NO_READ_UP`, `_NO_EXECUTE_UP`.
+const NO_WRITE_UP: u32 = 1;
+const NO_READ_UP: u32 = 2;
+const NO_EXECUTE_UP: u32 = 4;
+/// The level of an object without a label (`SECURITY_MANDATORY_MEDIUM_RID`).
+const MEDIUM: u32 = 0x2000;
 /// The bytes of a `GUID`.
 const GUID: usize = 16;
 /// S-1-3-4, `OWNER RIGHTS`.
@@ -123,6 +137,9 @@ pub struct Client<'a> {
     /// `SeSecurityPrivilege` and `SeTakeOwnershipPrivilege` are enabled.
     pub security: bool,
     pub take_ownership: bool,
+    /// Its integrity level; none for a token whose policy does not ask for
+    /// the check.
+    pub integrity: Option<u32>,
 }
 
 impl core::fmt::Debug for Client<'_> {
@@ -134,7 +151,7 @@ impl core::fmt::Debug for Client<'_> {
 impl<'a> Client<'a> {
     /// A token of the SIDs `holds` accepts, without a privilege.
     pub fn of(holds: Holds<'a>) -> Client<'a> {
-        Client { holds, restricting: None, write_only: false, security: false, take_ownership: false }
+        Client { holds, restricting: None, write_only: false, security: false, take_ownership: false, integrity: None }
     }
 }
 
@@ -281,6 +298,7 @@ pub fn check_tree(
         used.security = true;
         privileged = ACCESS_SYSTEM_SECURITY;
     }
+    let within = client.integrity.map_or(!0, |level| mandatory(sd, control, h.sacl as usize, level, m));
     let max = desired & MAXIMUM_ALLOWED != 0;
     let want = desired & !(MAXIMUM_ALLOWED | ACCESS_SYSTEM_SECURITY);
     if control & SE_DACL_PRESENT == 0 || dacl == 0 {
@@ -307,7 +325,8 @@ pub fn check_tree(
         }
     }
     for n in nodes {
-        if want & WRITE_OWNER & !n.granted != 0 && client.take_ownership {
+        n.granted &= within;
+        if want & WRITE_OWNER & !n.granted & within != 0 && client.take_ownership {
             n.granted |= WRITE_OWNER;
             used.take_ownership = true;
         }
@@ -321,6 +340,22 @@ pub fn check_tree(
     Ok(used)
 }
 
+/// The rights the mandatory label of the object leaves a token of the
+/// integrity `level`. A SACL or label that cannot be read is none.
+fn mandatory(sd: &[u8], control: u16, sacl: usize, level: u32, m: &Mapping) -> u32 {
+    let present = control & SE_SACL_PRESENT != 0 && sacl != 0;
+    let label = present.then(|| entries(sd, sacl).ok()).flatten().and_then(|mut aces| {
+        let ace = aces.find(|e| e.ace.first() == Some(&acl::MANDATORY_LABEL) && e.flags & INHERIT_ONLY == 0)?;
+        Some((sid::label_level(ace.sid)?, ace.mask))
+    });
+    let (object, policy) = label.unwrap_or((MEDIUM, NO_WRITE_UP));
+    let refused = [(NO_READ_UP, m.read), (NO_WRITE_UP, m.write), (NO_EXECUTE_UP, m.execute)];
+    if level >= object || refused.iter().all(|(p, _)| policy & p == 0) {
+        return !0;
+    }
+    refused.iter().filter(|(p, _)| policy & p == 0).fold(0, |all, (_, rights)| all | rights)
+}
+
 /// What the entries allow the SIDs `holds` accepts, in each node.
 fn pass<'a>(
     aces: &(impl Iterator<Item = Entry<'a>> + Clone),
@@ -331,7 +366,8 @@ fn pass<'a>(
     nodes: &mut [Node],
 ) {
     let is_owner = holds(owner, false);
-    let owner_rights = aces.clone().any(|e| e.sid == OWNER_RIGHTS);
+    // An inherit-only entry is for the object's children, not for its owner.
+    let owner_rights = aces.clone().any(|e| e.sid == OWNER_RIGHTS && e.flags & INHERIT_ONLY == 0);
     for n in &mut *nodes {
         (n.allowed, n.denied) = (if is_owner && !owner_rights { READ_CONTROL | WRITE_DAC } else { 0 }, 0);
     }
@@ -341,7 +377,7 @@ fn pass<'a>(
         let what = if typed { e.ace.first().and_then(|ty| allows(*ty)) } else { effect(e.ace) };
         let Some(allows) = what else { continue };
         let sid = if e.sid == PRINCIPAL_SELF { principal.unwrap_or(e.sid) } else { e.sid };
-        if e.flags & INHERIT_ONLY != 0 || !(holds(sid, !allows) || is_owner && sid == OWNER_RIGHTS) {
+        if e.flags & INHERIT_ONLY != 0 || !holds(if sid == OWNER_RIGHTS { owner } else { sid }, !allows) {
             continue;
         }
         let node = match object_type(e.ace) {
@@ -489,6 +525,17 @@ mod tests {
         let d = sd(&USER, Some(&[(ALLOWED, 0, READ_CONTROL, &OWNER_RIGHTS)]));
         assert_eq!(check_of(&d, READ_CONTROL), Ok(Ok(READ_CONTROL)));
         assert_eq!(check_of(&d, WRITE_DAC), Ok(Err(ACCESS_DENIED)));
+        // One for the children only leaves the owner its rights.
+        let d = sd(&USER, Some(&[(ALLOWED, INHERIT_ONLY, READ_CONTROL, &OWNER_RIGHTS)]));
+        assert_eq!(check_of(&d, READ_CONTROL | WRITE_DAC), Ok(Ok(READ_CONTROL | WRITE_DAC)));
+        // An owner held for denying only is denied by one, and allowed by none.
+        let deny_only = Client::of(&|s, deny| s == EVERYONE || deny && s == USER);
+        for ace in [(DENIED, 0, FILE_READ_DATA, &OWNER_RIGHTS[..]), (ALLOWED, 0, FILE_WRITE_DATA, &OWNER_RIGHTS)] {
+            let d = sd(&USER, Some(&[ace, (ALLOWED, 0, FILE_READ_DATA, &EVERYONE)]));
+            let mut n = [Node::default()];
+            check_tree(&d, &deny_only, None, ace.2, &FILE_MAPPING, &mut n).unwrap();
+            assert_eq!(n[0].status, ACCESS_DENIED, "{ace:?}");
+        }
     }
 
     #[test]
@@ -655,6 +702,68 @@ mod tests {
         // Restricted for writing only.
         let w = Client { write_only: true, ..r };
         assert_eq!((one(&allows(&USER), &w, 1), one(&allows(&USER), &w, 2)), ((1, 0), (0, ACCESS_DENIED)));
+    }
+
+    /// `d` with a SACL of one mandatory label: flags, policy and level.
+    fn labelled(mut d: Vec<u8>, flags: u8, policy: u32, level: u32) -> Vec<u8> {
+        let at = (d.len() as u32).to_le_bytes();
+        d[2] |= SE_SACL_PRESENT as u8;
+        d[12..16].copy_from_slice(&at);
+        d.extend([2, 0, 28, 0, 1, 0, 0, 0, acl::MANDATORY_LABEL, flags, 20, 0]);
+        d.extend(policy.to_le_bytes());
+        d.extend([1, 1, 0, 0, 0, 0, 0, 16]);
+        d.extend(level.to_le_bytes());
+        d
+    }
+
+    #[test]
+    fn a_lower_token_gets_what_the_label_leaves_it() {
+        const LOW: u32 = 0x1000;
+        const HIGH: u32 = 0x3000;
+        const DELETE: u32 = 0x0001_0000;
+        let all = || sd(&USER, Some(&[(ALLOWED, 0, 0x1F01FF, &USER)]));
+        let run = |d: &[u8], level: u32, desired: u32| {
+            let mut n = [Node::default()];
+            let client = Client { integrity: Some(level), ..Client::of(&|s, _| token(s)) };
+            check_tree(d, &client, None, desired, &FILE_MAPPING, &mut n).unwrap();
+            if n[0].status == 0 { n[0].granted } else { 0 }
+        };
+        let (read, execute) = (FILE_MAPPING.read, FILE_MAPPING.execute);
+        // No label, one of the medium level, one for the children only, and
+        // SACLs that say nothing: a low token does not write, nor delete.
+        let mut broken = labelled(all(), 0, NO_WRITE_UP, LOW);
+        let end = broken.len();
+        broken[end - 12] = 9; // the SID's revision
+        for d in [
+            all(),
+            sd(&USER, None),
+            labelled(all(), 0, NO_WRITE_UP, MEDIUM),
+            labelled(all(), INHERIT_ONLY, NO_WRITE_UP | NO_READ_UP, HIGH),
+            broken,
+        ] {
+            for right in [FILE_WRITE_DATA, DELETE, WRITE_DAC, WRITE_OWNER, FILE_READ_DATA | FILE_WRITE_DATA] {
+                assert_eq!((run(&d, LOW, right), run(&d, MEDIUM, right)), (0, right), "{right:#x}");
+            }
+            assert_eq!(run(&d, LOW, FILE_READ_DATA), FILE_READ_DATA);
+            assert_eq!(run(&d, LOW, MAXIMUM_ALLOWED), read | execute);
+            assert_eq!(run(&d, MEDIUM, MAXIMUM_ALLOWED), 0x1F01FF);
+        }
+        // A low object is a low token's to write; a high one no medium
+        // token's, and by its policy not to read or run either.
+        assert_eq!(run(&labelled(all(), 0, NO_WRITE_UP, LOW), LOW, FILE_WRITE_DATA), FILE_WRITE_DATA);
+        assert_eq!(run(&labelled(all(), 0, NO_WRITE_UP, HIGH), MEDIUM, FILE_WRITE_DATA), 0);
+        let d = labelled(all(), 0, NO_WRITE_UP | NO_READ_UP, HIGH);
+        assert_eq!((run(&d, MEDIUM, FILE_READ_DATA), run(&d, MEDIUM, MAXIMUM_ALLOWED)), (0, execute));
+        assert_eq!(run(&labelled(all(), 0, 7, HIGH), MEDIUM, MAXIMUM_ALLOWED), 0);
+        assert_eq!(run(&labelled(all(), 0, 0, HIGH), MEDIUM, FILE_WRITE_DATA), FILE_WRITE_DATA);
+        // The DACL still counts, and the privilege does not go around it.
+        assert_eq!(run(&sd(&USER, Some(&[])), LOW, FILE_READ_DATA), 0);
+        let mut n = [Node::default()];
+        let owner = Client { integrity: Some(LOW), take_ownership: true, ..Client::of(&|s, _| token(s)) };
+        check_tree(&all(), &owner, None, WRITE_OWNER, &FILE_MAPPING, &mut n).unwrap();
+        assert_eq!(n[0].status, ACCESS_DENIED);
+        // Without the policy there is no such check.
+        assert_eq!(check_of(&labelled(all(), 0, 7, HIGH), FILE_WRITE_DATA), Ok(Ok(FILE_WRITE_DATA)));
     }
 
     #[test]

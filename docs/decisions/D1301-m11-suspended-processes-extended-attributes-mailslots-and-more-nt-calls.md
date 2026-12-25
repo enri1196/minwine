@@ -32,8 +32,18 @@ lines, for a native run.
 - **Access checks** (amends D1300). An entry that would grant or deny and whose
   SID cannot be read spoils the list (`STATUS_INVALID_ACL`), and a deny entry
   that cannot be evaluated denies: P08's two rules, here also for the typed
-  entries. That `NtCompareTokens` ignores the order is Learn's; that it ignores
-  the attributes is inferred.
+  entries. An inherit-only `OWNER RIGHTS` entry leaves the owner its rights. That
+  `NtCompareTokens` ignores the order is Learn's; that groups and privileges with
+  other attributes make two tokens different is inferred.
+- **Integrity** (amends D1300). The access check asks for it before the DACL
+  (Learn, "Mandatory Integrity Control"; [MS-DTYP] 2.5.3.3): a token below the
+  object's label gets the read and execute rights of the call's mapping only, by
+  the label's policy, and an object without a label is a medium one. So nothing
+  changes for a medium token and what is not labelled higher. Only the
+  `AccessCheck` family has a security descriptor at hand: opening an object,
+  file, key or process looks at neither its DACL nor its label, whatever the
+  token (`limit integrity-at-open`). Inferred: a label whose policy forbids
+  nothing leaves everything; one that cannot be read is none.
 - **Extended attributes** are kept in the xattr `user.minwine.ea` of the file,
   whose host file system bounds them (`limit ea-size`). Names are kept in upper
   case; `EaSize` is 4 and each entry's name, NUL, value and 4 bytes (inferred).

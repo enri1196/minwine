@@ -111,7 +111,10 @@ pub(super) fn limit(state: &mut State) {
 /// `TOKEN_DUPLICATE`, with groups for denying only, privileges deleted and
 /// restricting SIDs; the handle has the rights of the one given. SIDs and
 /// privileges the token lacks are ignored; the restricting SIDs of a token
-/// that has some are those in both lists (Learn).
+/// that has some are those in both lists (Learn). With none in both it stays
+/// restricted, and nothing passes the second check; one restricted for every
+/// access does not become one for writing only (both inferred: a filter never
+/// gives what its token lacked).
 pub(super) fn filter(
     b: &mut NtLayer,
     token: Handle,
@@ -141,8 +144,9 @@ pub(super) fn filter(
     if !restrict.is_empty() {
         let had = std::mem::take(&mut state.restricting);
         let new = restrict.into_iter().map(|(sid, _)| (sid, GROUP));
-        state.restricting = new.filter(|(s, _)| had.is_empty() || had.iter().any(|(h, _)| h == s)).collect();
-        state.write_restricted = flags & tf::WRITE_RESTRICTED != 0;
+        state.restricting = new.filter(|(s, _)| !state.restricted || had.iter().any(|(h, _)| h == s)).collect();
+        state.write_restricted = flags & tf::WRITE_RESTRICTED != 0 && (!state.restricted || state.write_restricted);
+        state.restricted = true;
     }
     state.sandbox_inert |= flags & tf::SANDBOX_INERT != 0;
     state.filtered = true;

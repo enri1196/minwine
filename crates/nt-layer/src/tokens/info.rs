@@ -38,7 +38,8 @@ fn asked(b: &mut NtLayer, ctx: &CallCtx, h: Handle, class: u32) -> Result<Arc<To
 }
 
 /// An answer that lands at `at`: its fixed part, and what the pointers there
-/// point to, after it.
+/// point to, after it. The addresses wrap: `at` is the caller's, and one it
+/// does not reach is refused when the answer is written.
 struct Image {
     at: u64,
     head: usize,
@@ -52,7 +53,7 @@ impl Image {
 
     /// Put `data` after the rest: its address.
     fn put(&mut self, data: &[u8]) -> u64 {
-        let to = self.at + (self.head + self.tail.len()) as u64;
+        let to = self.at.wrapping_add((self.head + self.tail.len()) as u64);
         self.tail.extend_from_slice(data);
         to
     }
@@ -162,7 +163,7 @@ fn answer(t: &TokenObject, class: u32, at: u64) -> Result<Vec<u8>, NtStatus> {
             let mut image = Image::new(at, head + lists);
             let mut both = image.list(&all);
             both.extend(image.list(restricting));
-            let sids = at + head as u64;
+            let sids = at.wrapping_add(head as u64);
             let info = TokenGroupsAndPrivileges {
                 sid_count: all.len() as u32,
                 sid_length: length_of(&all),
@@ -171,7 +172,7 @@ fn answer(t: &TokenObject, class: u32, at: u64) -> Result<Vec<u8>, NtStatus> {
                 restricted_sid_length: length_of(restricting),
                 restricted_sids: match restricting.len() {
                     0 => 0,
-                    _ => sids + (SidAndAttributes::SIZE * all.len()) as u64,
+                    _ => sids.wrapping_add((SidAndAttributes::SIZE * all.len()) as u64),
                 },
                 privilege_count: s.privileges.list().len() as u32,
                 privilege_length: privileges.len() as u32,
@@ -196,7 +197,7 @@ fn answer(t: &TokenObject, class: u32, at: u64) -> Result<Vec<u8>, NtStatus> {
             let sid = s.groups.iter().find(logon).ok_or(NtStatus::NOT_FOUND)?;
             Ok(token_groups(at, std::slice::from_ref(sid)))
         }
-        tc::IS_RESTRICTED => number((!s.restricting.is_empty()).into()),
+        tc::IS_RESTRICTED => number(s.restricted.into()),
         // No program here runs in an app container or a silo, or with user
         // interface access, and no device takes part in a logon.
         tc::UI_ACCESS

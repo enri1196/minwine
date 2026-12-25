@@ -15,6 +15,8 @@ use crate::NtLayer;
 /// `SeSecurityPrivilege`, `SeTakeOwnershipPrivilege`.
 const SECURITY: u64 = 8;
 const TAKE_OWNERSHIP: u64 = 9;
+/// `TOKEN_MANDATORY_POLICY_NO_WRITE_UP`: the integrity level counts.
+const NO_WRITE_UP: u32 = 1;
 /// `SE_PRIVILEGE_USED_FOR_ACCESS`, `PRIVILEGE_SET_ALL_NECESSARY`.
 const USED_FOR_ACCESS: u32 = 0x8000_0000;
 const ALL_NECESSARY: u32 = 1;
@@ -54,10 +56,11 @@ fn decide(
     let restricts = |sid: &[u8], _: bool| s.restricts(sid);
     let client = Client {
         holds: &holds,
-        restricting: if s.restricting.is_empty() { None } else { Some(&restricts) },
+        restricting: if s.restricted { Some(&restricts) } else { None },
         write_only: s.write_restricted,
         security: s.privileges.enabled(SECURITY),
         take_ownership: s.privileges.enabled(TAKE_OWNERSHIP),
+        integrity: (s.policy & NO_WRITE_UP != 0).then_some(s.integrity),
     };
     let m = Mapping { read, write, execute, all };
     check_tree(sd, &client, principal, desired, &m, nodes).map_err(|e| NtStatus(e.status()))
