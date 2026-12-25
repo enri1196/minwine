@@ -631,6 +631,43 @@ fn streams_that_share_sectors_are_damage() {
     assert!(bad >= 35, "{bad}");
 }
 
+/// Consolidating moves sectors; a write that fails there leaves the file
+/// saved, and no sector that nothing uses and is not free.
+#[test]
+fn a_move_that_fails_loses_no_sector() {
+    for (big, copy) in [(false, false), (false, true), (true, false), (true, true)] {
+        for k in 0.. {
+            let (b, mut d) = open_with(big, copy, 200_000, 21);
+            let mut rng = Rng(5);
+            let i = d.open(ROOT, &w("large"), RW, Kind::Stream).unwrap();
+            d.set_size(i, 10_000).unwrap();
+            d.release(i).unwrap();
+            d.commit(ROOT, 0).unwrap();
+            // At the end of the file, after what is free now.
+            change(&mut d, &mut rng, 10);
+            let new = view(&mut d);
+            b.fail(Some(k), false);
+            let r = d.commit(ROOT, STGC_CONSOLIDATE);
+            let done = b.0.borrow().good.is_some();
+            b.fail(None, false);
+            assert!(view(&mut d) == new);
+            if r.is_ok() {
+                assert!(state(b.bytes()).unwrap() == new);
+            }
+            change(&mut d, &mut rng, 3);
+            let next = view(&mut d);
+            d.commit(ROOT, 0).unwrap();
+            let mut f = File::open(Mem::of(b.bytes()), System).unwrap();
+            f.audit();
+            assert!(whole(&mut f) == next, "operation {k}");
+            if done {
+                assert!(k > 20, "{k}");
+                break;
+            }
+        }
+    }
+}
+
 /// `STGC_CONSOLIDATE`, and what it writes that ends anywhere.
 #[test]
 fn a_file_with_free_sectors_becomes_small() {
