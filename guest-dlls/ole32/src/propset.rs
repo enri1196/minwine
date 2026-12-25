@@ -267,10 +267,7 @@ impl Class for Sheet {
     fn find(&self, iid: &[u8; 16]) -> Option<usize> {
         (*iid == IID_IPROPERTYSTORAGE).then_some(0)
     }
-}
-
-impl Drop for Sheet {
-    fn drop(&mut self) {
+    fn end(&self) {
         if self.mode & doc::STGM_TRANSACTED == 0 {
             // A failure here has nobody to tell.
             let _ = self.state.with(|s| if s.dirty { s.save() } else { Ok(()) });

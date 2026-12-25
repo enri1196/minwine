@@ -1,11 +1,11 @@
 //! Linked objects (P14, D1319): where their source is, and the connection
 //! with it while it runs.
 
-use core::sync::atomic::{AtomicU64, Ordering};
-
 use com::guid::{IID_IADVISESINK, IID_IDATAOBJECT, IID_IOLECONTAINER, IID_IOLEOBJECT, IID_IPERSIST, IID_IUNKNOWN};
 use com::hr;
-use guest_common::object::{self, Answer, Class, Com, FALSE, OK, Shared, at, create, read_guid, received, same_object};
+use guest_common::object::{
+    self, Answer, Class, Com, FALSE, OK, Shared, Weak, create, read_guid, received, same_object,
+};
 use guest_common::{interface, invoke};
 use nt_types::abi::{
     IAdviseSinkVtbl, IBindCtxVtbl, IMonikerVtbl, IOleClientSiteVtbl, IOleContainerVtbl, IOleLinkVtbl, IOleObjectVtbl,
@@ -39,6 +39,18 @@ pub struct Bound {
     container: Option<Com>,
 }
 
+impl Bound {
+    /// End what `attach` began with the source and its container.
+    fn leave(&self) {
+        if let Some(o) = self.ole.as_ref().filter(|_| self.sink != 0) {
+            let _gone = invoke!(o.addr(), IOleObjectVtbl.unadvise(self.sink));
+        }
+        if let Some(c) = &self.container {
+            let _gone = invoke!(c.addr(), IOleContainerVtbl.lock_container(0u32));
+        }
+    }
+}
+
 /// What a link knows of its source.
 pub struct Link {
     /// From the document the link is in.
@@ -50,11 +62,21 @@ pub struct Link {
     /// When the link was last updated and checked, and the source changed.
     times: [u64; 3],
     bound: Option<Bound>,
+    /// How often it was given another source.
+    turn: u32,
 }
 
 impl Default for Link {
     fn default() -> Link {
-        Link { relative: None, absolute: None, clsid: NULL_CLASS, update: OLEUPDATE_ALWAYS, times: [0; 3], bound: None }
+        Link {
+            relative: None,
+            absolute: None,
+            clsid: NULL_CLASS,
+            update: OLEUPDATE_ALWAYS,
+            times: [0; 3],
+            bound: None,
+            turn: 0,
+        }
     }
 }
 
@@ -127,6 +149,7 @@ impl Link {
             update: ole.update,
             times: l.times,
             bound: None,
+            turn: 0,
         })
     }
 }
@@ -158,9 +181,10 @@ impl Embedded {
             None => None,
         };
         let _old = self.state(|s| {
-            s.dirty = true;
+            s.kept.touch();
             let l = &mut s.link;
             l.clsid = clsid;
+            l.turn += 1;
             (core::mem::replace(&mut l.absolute, moniker), core::mem::replace(&mut l.relative, relative))
         })?;
         Ok(())
@@ -175,7 +199,7 @@ impl Embedded {
         if let Some(a) = self.state(|s| s.link.absolute.clone())? {
             let r = relative_to(container.as_ref(), &a);
             let _old = self.state(|s| {
-                s.dirty = true;
+                s.kept.touch();
                 core::mem::replace(&mut s.link.relative, r)
             })?;
         }
@@ -187,8 +211,8 @@ impl Embedded {
         if self.bound()?.is_some() {
             return OK;
         }
-        let (relative, absolute, clsid) =
-            self.state(|s| (s.link.relative.clone(), s.link.absolute.clone(), s.link.clsid))?;
+        let (relative, absolute, clsid, turn) =
+            self.state(|s| (s.link.relative.clone(), s.link.absolute.clone(), s.link.clsid, s.link.turn))?;
         // Learn's E_UNSPEC is an old name; that it is this one is inferred.
         let absolute = absolute.ok_or(hr::E_FAIL)?;
         let pbc = context(pbc)?;
@@ -211,7 +235,9 @@ impl Embedded {
         if clsid != NULL_CLASS && class != clsid && flags & EVENIFCLASSDIFF == 0 {
             return Err(hr::OLE_E_CLASSDIFF);
         }
-        self.attach(object, class)?;
+        if !self.attach(object, class, turn)? {
+            return OK;
+        }
         let _old = self.state(|s| {
             let l = &mut s.link;
             (l.absolute.replace(absolute), core::mem::replace(&mut l.relative, relative))
@@ -220,8 +246,11 @@ impl Embedded {
         OK
     }
 
-    /// Connect with the running source.
-    fn attach(&self, object: Com, clsid: [u8; 16]) -> Result<(), u32> {
+    /// Connect with the running source. The program's code ran since the
+    /// link was seen unbound, and runs here: false when it was bound
+    /// meanwhile, and `E_UNEXPECTED` when it has another source (inferred);
+    /// this connection is undone then.
+    fn attach(&self, object: Com, clsid: [u8; 16], turn: u32) -> Result<bool, u32> {
         let ole = object.query(&IID_IOLEOBJECT).ok();
         let data = object.query(&IID_IDATAOBJECT).ok();
         let mut sink = 0u32;
@@ -237,15 +266,29 @@ impl Embedded {
             let _none = invoke!(c.addr(), IOleContainerVtbl.lock_container(1u32));
         }
         let new = Bound { object, ole, data: data.clone(), sink, container };
-        let _old = self.state(|s| {
-            s.dirty |= s.link.clsid != clsid;
+        let late = self.state(|s| {
+            if s.link.bound.is_some() || s.link.turn != turn {
+                return Some((new, s.link.turn != turn));
+            }
+            if s.link.clsid != clsid {
+                s.kept.touch();
+            }
             s.link.clsid = clsid;
-            s.link.bound.replace(new)
+            s.link.bound = Some(new);
+            None
         })?;
+        if let Some((new, moved)) = late {
+            new.leave();
+            return if moved { Err(hr::E_UNEXPECTED) } else { Ok(false) };
+        }
         if let Some(d) = data {
             self.data.attach(&d)?;
+            // A sink's code may have let the source go.
+            if self.bound()?.and_then(|b| b.data).is_none_or(|b| b.addr() != d.addr()) {
+                self.data.detach(&d)?;
+            }
         }
-        Ok(())
+        Ok(true)
     }
 
     /// An automatic link's caches are updated now, and with every change.
@@ -266,12 +309,7 @@ impl Embedded {
         if let Some(d) = &b.data {
             self.data.detach(d)?;
         }
-        if let Some(o) = b.ole.as_ref().filter(|_| b.sink != 0) {
-            let _gone = invoke!(o.addr(), IOleObjectVtbl.unadvise(b.sink));
-        }
-        if let Some(c) = &b.container {
-            let _gone = invoke!(c.addr(), IOleContainerVtbl.lock_container(0u32));
-        }
+        b.leave();
         Ok(())
     }
 
@@ -298,7 +336,7 @@ impl Embedded {
             let r = self.cache.update(data.addr(), ALL_BUT_NODATA)?;
             let source = self.source()?.and_then(|m| changed_at(&m).ok()).unwrap_or(0);
             self.state(|s| {
-                s.dirty = true;
+                s.kept.touch();
                 s.link.times = [now(), now(), source];
             })?;
             Ok(r)
@@ -359,7 +397,9 @@ interface! {
                 return Err(hr::E_INVALIDARG);
             }
             s.state(|s| {
-                s.dirty |= s.link.update != options;
+                if s.link.update != options {
+                    s.kept.touch();
+                }
                 s.link.update = options;
             })?;
             if options == OLEUPDATE_ALWAYS { s.follow()? } else { s.cache.on_stop()? }
@@ -433,7 +473,7 @@ interface! {
 
 /// The sink of a link's connection with its source. It may outlive the link.
 #[derive(Debug)]
-pub struct Watch(AtomicU64);
+pub struct Watch(Weak<Embedded>);
 
 impl Class for Watch {
     type Heads = [Ptr; 1];
@@ -448,21 +488,20 @@ impl Class for Watch {
 
 impl Watch {
     pub fn new() -> Result<Shared<Watch>, u32> {
-        create(Watch(AtomicU64::new(0)))
+        create(Watch(Weak::new()))
     }
 
     pub fn start(&self, e: &Shared<Embedded>) {
-        self.0.store(e.head(0), Ordering::Release);
+        self.0.set(e);
     }
 
     pub fn end(&self) {
-        self.0.store(0, Ordering::Release);
+        self.0.clear();
     }
 
     /// The link, which stays while it is told something.
     fn link(&self) -> Option<Shared<Embedded>> {
-        let p = self.0.load(Ordering::Acquire);
-        (p != 0).then(|| at::<Embedded, 0>(narrow(p)).shared())
+        self.0.get()
     }
 }
 
@@ -481,7 +520,9 @@ interface! {
                 let same = e.state(|s| s.link.absolute.clone())?.is_some_and(|a| same_object(a.addr(), m.addr()));
                 let to = m.addr();
                 let _old = e.state(|s| {
-                    s.dirty |= !same;
+                    if !same {
+                        s.kept.touch();
+                    }
                     let l = &mut s.link;
                     (l.absolute.replace(m), core::mem::replace(&mut l.relative, relative))
                 })?;

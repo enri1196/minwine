@@ -50,14 +50,10 @@ pub struct Element {
     file: Shared<Document>,
     id: usize,
 }
-counted!(Element);
-
-impl Drop for Element {
-    fn drop(&mut self) {
-        // A failure here has nobody to tell (Learn, `IStorage::Commit`).
-        let _ = self.file.doc.with(|d| d.release(self.id));
-    }
-}
+counted!(Element, |e| {
+    // A failure here has nobody to tell (Learn, `IStorage::Commit`).
+    let _ = e.file.doc.with(|d| d.release(e.id));
+});
 
 impl Element {
     /// Run `f` on the document and this element's number. A call from

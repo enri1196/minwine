@@ -271,6 +271,64 @@ static void creating(void) {
     source_end(&s);
 }
 
+// A source whose `Advise` runs code that has something to do with the link
+// that is being bound.
+static IOleLink *nosy;
+static IMoniker *nosy_moniker;
+static HRESULT nested;
+static int heard, unheard;
+static HRESULT WINAPI nosy_advise(IOleObject *i, IAdviseSink *k, DWORD *n) {
+    IOleLink *l = nosy;
+    nosy = NULL;
+    if (l)
+        nested = nosy_moniker ? IOleLink_SetSourceMoniker(l, nosy_moniker, NULL) : IOleLink_BindToSource(l, 0, NULL);
+    heard++;
+    return ole_advise(i, k, n);
+}
+static HRESULT WINAPI nosy_unadvise(IOleObject *i, DWORD n) {
+    unheard++;
+    return ole_unadvise(i, n);
+}
+
+/// A bind inside a bind leaves one connection, and none in the end.
+static void nested_binds(void) {
+    IOleLink *l = NULL;
+    IOleObject *o = NULL;
+    IMoniker *other = NULL;
+    Source s;
+    site_t site = new_site();
+    IStorage *st = memory_storage();
+    IOleObjectVtbl vt = source_ole_vt;
+    vt.Advise = nosy_advise, vt.Unadvise = nosy_unadvise;
+    source_start(&s, DIB, 30);
+    s.ole.lpVtbl = &vt;
+    DWORD reg = announce((IUnknown *)&s.data, near_source);
+    OleCreateLink(near_source, &IID_IOleLink, OLERENDER_NONE, NULL, &site.site, st, (void **)&l);
+    IOleLink_QueryInterface(l, &IID_IOleObject, (void **)&o);
+    nosy = l, nested = E_FAIL;
+    result("bind", IOleLink_BindToSource(l, 0, NULL), S_OK);
+    result("bind inside it", nested, S_OK);
+    check("one connection is left", heard == 2 && unheard == 1 && site.locks == 1 && OleIsRunning(o));
+    result("unbind", IOleLink_UnbindSource(l), S_OK);
+    check("none is left", heard == unheard && s.advised == s.unadvised && site.locks == 0 && s.refs == 2);
+
+    // The link gets another source while it is bound to this one.
+    CreateFileMoniker(other_name, &other);
+    nosy = l, nosy_moniker = other, nested = E_FAIL, heard = unheard = 0;
+    result("another source meanwhile (inferred)", IOleLink_BindToSource(l, 0, NULL), E_UNEXPECTED);
+    result("given inside it", nested, S_OK);
+    check("the other source stays", named(l, other_name) && !OleIsRunning(o));
+    check("nothing is left of the first", heard == 1 && unheard == 1 && s.advised == s.unadvised && site.locks == 0 && s.refs == 2);
+    nosy_moniker = NULL;
+    IMoniker_Release(other);
+    IOleObject_Release(o);
+    check("nested link gone", IOleLink_Release(l) == 0 && site.refs == 1);
+    IRunningObjectTable_Revoke(rot, reg);
+    check("nested source gone", s.refs == 1);
+    IStorage_Release(st);
+    source_end(&s);
+}
+
 int main(void) {
     OleInitialize(NULL);
     source_formats();
@@ -286,6 +344,7 @@ int main(void) {
     GetRunningObjectTable(0, &rot);
     link();
     creating();
+    nested_binds();
     IRunningObjectTable_Release(rot);
     IMoniker_Release(doc);
     IMoniker_Release(near_source);

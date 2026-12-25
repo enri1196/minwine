@@ -153,10 +153,14 @@ pub fn is_ours(p: u64, vt: Ptr) -> bool {
     GuestPtr::<Ptr>::new(p).read() == vt
 }
 
-/// A counted value without an interface of its own.
+/// A counted value without an interface of its own, and what it does at its
+/// end.
 #[macro_export]
 macro_rules! counted {
     ($t:ty) => {
+        $crate::counted!($t, |_e| {});
+    };
+    ($t:ty, |$e:ident| $end:block) => {
         impl guest_common::object::Class for $t {
             type Heads = [nt_types::Ptr; 1];
             type Heap = $crate::imports::ProcessHeap;
@@ -165,6 +169,10 @@ macro_rules! counted {
             }
             fn find(&self, _iid: &[u8; 16]) -> Option<usize> {
                 None
+            }
+            fn end(&self) {
+                let $e = self;
+                $end
             }
         }
     };

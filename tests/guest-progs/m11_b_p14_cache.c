@@ -178,11 +178,12 @@ static void cache(void) {
     FORMATETC none = etc(CF_UNICODETEXT, TYMED_HGLOBAL);
     result("not in the cache", IDataObject_GetData(d, &none, &m), DV_E_FORMATETC);
 
-    // Kept in the storage.
+    // Kept in the storage. A copy elsewhere leaves the object as new as it was.
     check("cache dirty", IPersistStorage_IsDirty(p) == S_OK);
+    result("saved without a save", IPersistStorage_SaveCompleted(p, NULL), E_UNEXPECTED);
     result("cache save", IPersistStorage_Save(p, other, FALSE), S_OK);
     result("cache saved", IPersistStorage_SaveCompleted(p, NULL), S_OK);
-    check("cache clean", IPersistStorage_IsDirty(p) == S_FALSE);
+    check("a copy leaves it dirty", IPersistStorage_IsDirty(p) == S_OK);
     check("streams", stream_size(other, L"\2OlePres000") > 76 && stream_size(other, L"\2OlePres001") > 9 &&
                          stream_size(other, L"\2OlePres002") == -1);
     result("uncache", IOleCache2_Uncache(c, second), S_OK);
@@ -221,12 +222,94 @@ static void cache(void) {
     source_end(&s);
 }
 
+static void put_colour(IOleCache2 *c, FORMATETC *f, BYTE colour) {
+    Picture own = picture_of(colour);
+    STGMEDIUM m = {TYMED_HGLOBAL, {.hGlobal = block_of(&own, sizeof own)}, NULL};
+    result("  a picture", IOleCache2_SetData(c, f, &m, TRUE), S_OK);
+}
+static int text_is(IDataObject *d, FORMATETC *f, const char *want) {
+    STGMEDIUM m;
+    if (FAILED(IDataObject_GetData(d, f, &m)))
+        return 0;
+    int same = !strcmp(GlobalLock(m.hGlobal), want);
+    GlobalUnlock(m.hGlobal);
+    ReleaseStgMedium(&m);
+    return same;
+}
+static void put_text(IOleCache2 *c, FORMATETC *f, const char *text) {
+    STGMEDIUM m = {TYMED_HGLOBAL, {.hGlobal = block_of(text, strlen(text) + 1)}, NULL};
+    result("  a text", IOleCache2_SetData(c, f, &m, TRUE), S_OK);
+}
+
+/// Which storage is the object's own, through copies, `Save As` and
+/// `HandsOffStorage`: what the cache reads again after `DiscardCache` shows
+/// it.
+static void storages(void) {
+    IPersistStorage *p = NULL;
+    IOleCache2 *c = NULL;
+    IDataObject *d = NULL;
+    FORMATETC dib = etc(CF_DIB, TYMED_HGLOBAL), text = etc(cf_text, TYMED_HGLOBAL);
+    DWORD picture = 0, words = 0;
+    CreateDataCache(NULL, &class_source, &IID_IPersistStorage, (void **)&p);
+    IPersistStorage_QueryInterface(p, &IID_IOleCache2, (void **)&c);
+    IPersistStorage_QueryInterface(p, &IID_IDataObject, (void **)&d);
+    IOleCache2_Cache(c, &dib, 0, &picture);
+    IOleCache2_Cache(c, &text, 0, &words);
+    put_colour(c, &dib, 10);
+    result("discard without a storage", IOleCache2_DiscardCache(c, DISCARDCACHE_SAVEIFDIRTY), OLE_E_NOSTORAGE);
+    check("nothing is lost", colour_in(d) == 10);
+
+    IStorage *own = memory_storage(), *copy = memory_storage(), *moved = memory_storage();
+    IPersistStorage_InitNew(p, own);
+    put_text(c, &text, "one");
+    result("save own", IPersistStorage_Save(p, own, TRUE), S_OK);
+    result("discard after a save (inferred)", IOleCache2_DiscardCache(c, DISCARDCACHE_NOSAVE), S_OK);
+    check("the own storage is read", colour_in(d) == 10 && text_is(d, &text, "one"));
+    result("saved own", IPersistStorage_SaveCompleted(p, NULL), S_OK);
+    check("clean", IPersistStorage_IsDirty(p) == S_FALSE);
+
+    // A copy has the new picture, the own storage still the old one.
+    put_colour(c, &dib, 20);
+    result("copy", IPersistStorage_Save(p, copy, FALSE), S_OK);
+    result("copied", IPersistStorage_SaveCompleted(p, NULL), S_OK);
+    check("still dirty", IPersistStorage_IsDirty(p) == S_OK);
+    result("discard after a copy", IOleCache2_DiscardCache(c, DISCARDCACHE_SAVEIFDIRTY), S_OK);
+    check("the new picture was kept", colour_in(d) == 20 && text_is(d, &text, "one"));
+    check("clean now", IPersistStorage_IsDirty(p) == S_FALSE);
+
+    // An entry less: the copy's streams are not numbered as the own ones.
+    result("uncache the picture", IOleCache2_Uncache(c, picture), S_OK);
+    result("copy again", IPersistStorage_Save(p, copy, FALSE), S_OK);
+    result("copied again", IPersistStorage_SaveCompleted(p, NULL), S_OK);
+    result("discard", IOleCache2_DiscardCache(c, DISCARDCACHE_NOSAVE), S_OK);
+    check("the text is still the text", text_is(d, &text, "one"));
+
+    // Save As: the other storage becomes the own one.
+    put_text(c, &text, "two");
+    result("save as", IPersistStorage_Save(p, moved, FALSE), S_OK);
+    result("hands off", IPersistStorage_HandsOffStorage(p), S_OK);
+    check("the old one is let go", refs(own) == 1);
+    result("no storage to complete", IPersistStorage_SaveCompleted(p, NULL), E_INVALIDARG);
+    result("discard in between (inferred)", IOleCache2_DiscardCache(c, DISCARDCACHE_SAVEIFDIRTY), OLE_E_NOSTORAGE);
+    result("save in between (inferred)", IPersistStorage_Save(p, copy, FALSE), E_UNEXPECTED);
+    result("saved as", IPersistStorage_SaveCompleted(p, moved), S_OK);
+    check("clean after it", IPersistStorage_IsDirty(p) == S_FALSE);
+    result("completed twice", IPersistStorage_SaveCompleted(p, NULL), E_UNEXPECTED);
+    result("discard after it", IOleCache2_DiscardCache(c, DISCARDCACHE_NOSAVE), S_OK);
+    check("read from the new one", text_is(d, &text, "two"));
+    IDataObject_Release(d);
+    IOleCache2_Release(c);
+    check("gone", IPersistStorage_Release(p) == 0);
+    check("all storages let go", IStorage_Release(own) == 0 && IStorage_Release(copy) == 0 && IStorage_Release(moved) == 0);
+}
+
 int main(void) {
     OleInitialize(NULL);
     source_formats();
     data_sinks();
     ole_sinks_test();
     cache();
+    storages();
     OleUninitialize();
     return finish();
 }

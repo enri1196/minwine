@@ -1985,21 +1985,53 @@ impl<const N: usize> VTable<N> {
     }
 }
 
-/// The `T` at `addr`, a block [`object_new`] made. COM's rule is the
-/// contract: whoever calls a method or keeps the address holds a reference,
-/// so the block outlives the borrow; `T` is shared between threads.
-pub fn object_at<'a, T: Sync>(addr: u64) -> &'a T {
-    // SAFETY: `addr` is a live block of a `T` (above), aligned for it by its
-    // allocation, and nothing takes a `&mut` of it before `object_free`.
-    unsafe { &*(addr as *const T) }
+/// The words of a COM object's block that belong to the program: its
+/// interface pointers point at them, and nothing keeps it from writing
+/// there. Rust writes them once, before the program knows the address, and
+/// never reads them; a method is called through what the program has there.
+#[repr(transparent)]
+pub struct Heads<T>(core::cell::UnsafeCell<T>);
+
+// SAFETY: there is no way to the value from Rust, so threads that share a
+// `Heads` share nothing. The cell says that the words may change under a `&`.
+unsafe impl<T> Sync for Heads<T> {}
+
+impl<T> Heads<T> {
+    pub const fn new(v: T) -> Heads<T> {
+        Heads(core::cell::UnsafeCell::new(v))
+    }
 }
 
-/// `v` in a new block of `heap`; its address, `None` without memory.
-pub fn object_new<T, A: core::alloc::Allocator>(v: T, heap: &A) -> Option<u64> {
-    let p = heap.allocate(core::alloc::Layout::new::<T>()).ok()?.cast::<T>();
+impl<T> fmt::Debug for Heads<T> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Heads")
+    }
+}
+
+/// The `T` whose address is `*addr`, a block [`object_new`] made (D1319, an
+/// exception to D688's rule 1). The contract:
+///
+/// - the block lives as long as the word `addr` is borrowed, because who
+///   holds the word holds a counted reference to the block, or is a method's
+///   caller's, who does;
+/// - what others may write while the reference lives is in a cell or an
+///   atomic: the program's words in [`Heads`], the rest in what makes `T`
+///   `Sync`;
+/// - there is no `&mut T` before [`object_free`].
+pub fn object_at<T: Sync>(addr: &u64) -> &T {
+    // SAFETY: `*addr` is a live block of a `T` for as long as the borrow
+    // lasts (above), aligned for it by its allocation, and nobody has a
+    // `&mut` of it.
+    unsafe { &*(*addr as *const T) }
+}
+
+/// `v` in a new block of `heap`: its address, or `v` again without memory.
+pub fn object_new<T, A: core::alloc::Allocator>(v: T, heap: &A) -> Result<u64, T> {
+    let Ok(p) = heap.allocate(core::alloc::Layout::new::<T>()) else { return Err(v) };
+    let p = p.cast::<T>();
     // SAFETY: `p` is a fresh block with `T`'s layout.
     unsafe { p.write(v) };
-    Some(p.as_ptr() as u64)
+    Ok(p.as_ptr() as u64)
 }
 
 /// Drop the `T` at `addr` and free its block, which [`object_new`] made in

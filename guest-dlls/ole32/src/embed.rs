@@ -28,6 +28,7 @@ use crate::base::{enumerate, give, task_text};
 use crate::cache::{self, ALL_BUT_NODATA, Cache};
 use crate::clipboard::asked;
 use crate::imports::{self as k, CoTaskBlock, ProcessHeap};
+use crate::keep::Kept;
 use crate::link::{Link, LinkVt, Watch};
 use crate::ptr::{self, GuestPtr, Monitor, addr_of};
 use crate::{classes, stamps};
@@ -46,8 +47,7 @@ pub enum Kind {
 #[derive(Default)]
 pub struct State {
     pub site: Option<Com>,
-    storage: Option<Com>,
-    pub dirty: bool,
+    pub kept: Kept,
     pub link: Link,
 }
 
@@ -100,13 +100,10 @@ impl Class for Embedded {
     fn part(&self, iid: &[u8; 16]) -> Option<Com> {
         cache::part(&self.cache, iid)
     }
-}
-
-impl Drop for Embedded {
-    fn drop(&mut self) {
-        let _done = self.unbind();
+    fn end(&self) {
         // The source may keep the sink.
         self.watch.end();
+        let _done = self.unbind();
     }
 }
 
@@ -204,7 +201,7 @@ impl Embedded {
 
     /// The user type in the object's storage.
     fn stored_user_type(&self) -> Option<CoTaskBlock> {
-        let storage = self.state(|s| s.storage.clone()).ok()??;
+        let storage = self.state(|s| s.kept.storage()).ok()??;
         let mut name: Ptr = 0;
         let r = stamps::ReadFmtUserTypeStg(narrow(storage.addr()), 0, narrow(addr_of(&mut name)));
         CoTaskBlock::from_raw(wide(name)).filter(|_| r == hr::S_OK)
@@ -214,10 +211,11 @@ impl Embedded {
         if storage == 0 {
             return Err(hr::E_INVALIDARG);
         }
+        self.state(|s| s.kept.may_save())??;
         match self.kind {
             Kind::Picture => {}
             Kind::Handler => {
-                let own = self.state(|s| s.storage.clone())?;
+                let own = self.state(|s| s.kept.storage())?;
                 if let Some(own) = own.filter(|_| !same) {
                     // The object's own data, which only its server knows.
                     invoke!(own.addr(), IStorageVtbl.copy_to(0u32, 0u64, 0u64, storage))?;
@@ -230,9 +228,7 @@ impl Embedded {
             }
         }
         self.cache.save(storage, same)?;
-        if same {
-            self.state(|s| s.dirty = false)?;
-        }
+        self.state(|s| s.kept.saved(same))?;
         OK
     }
 }
@@ -539,24 +535,23 @@ interface! {
             OK
         }
         fn is_dirty(s) {
-            if s.cache.is_dirty() || s.state(|s| s.dirty)? { OK } else { FALSE }
+            if s.cache.is_dirty() || s.state(|s| s.kept.is_dirty())? { OK } else { FALSE }
         }
         fn init_new(s, storage: P) {
+            let own = Com::of(storage).ok_or(hr::E_INVALIDARG)?;
             s.cache.init_new(storage)?;
-            s.state(|s| (s.storage, s.dirty) = (Com::of(storage), true))?;
+            s.state(|s| s.kept.begin(own, true))?;
             OK
         }
         fn load(s, storage: P) {
-            if storage == 0 {
-                return Err(hr::E_INVALIDARG);
-            }
-            if s.state(|s| s.storage.is_some())? {
+            let own = Com::of(storage).ok_or(hr::E_INVALIDARG)?;
+            if s.state(|s| s.kept.has_storage())? {
                 return Err(hr::CO_E_ALREADYINITIALIZED);
             }
             let link = if s.kind == Kind::Link { Some(Link::load(storage)?) } else { None };
             s.cache.load(storage)?;
             s.state(|s| {
-                s.storage = Com::of(storage);
+                s.kept.begin(own, false);
                 if let Some(l) = link {
                     s.link = l;
                 }
@@ -569,15 +564,13 @@ interface! {
         fn save_completed(s, storage: P) {
             s.cache.save_completed(storage)?;
             let new = Com::of(storage);
-            let _old = s.state(|s| {
-                s.dirty = false;
-                if new.is_some() { core::mem::replace(&mut s.storage, new) } else { None }
-            })?;
+            let (_, old) = s.state(|s| s.kept.completed(new))??;
+            drop(old);
             OK
         }
         fn hands_off_storage(s) {
             s.cache.hands_off()?;
-            let _old = s.state(|s| s.storage.take())?;
+            let _old = s.state(|s| s.kept.hands_off())?;
             OK
         }
     }

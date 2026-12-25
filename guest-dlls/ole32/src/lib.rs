@@ -22,6 +22,7 @@ mod dragdrop;
 mod embed;
 mod enums;
 mod imports;
+mod keep;
 mod link;
 mod lockbytes;
 mod medium;
