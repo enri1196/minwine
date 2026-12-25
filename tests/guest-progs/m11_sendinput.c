@@ -5,17 +5,18 @@
 // foreground window.
 //
 //   arguments   a cbSize that is not sizeof(INPUT); no inputs, no array, a
-//               hardware input, an unknown type (observed)
+//               hardware input, an unknown type, as run 51756426351 has them
+//               (D1263)
 //   keys        a virtual key, a scan code, KEYEVENTF_UNICODE and a pair of
 //               surrogates: the messages, their characters,
-//               GetMessageExtraInfo, GetAsyncKeyState
+//               GetMessageExtraInfo, GetAsyncKeyState and its low bit
 //   mouse       an absolute and a relative move, a click, both X buttons,
 //               the wheels
 //   hooks       WH_KEYBOARD_LL and WH_MOUSE_LL of the calling thread and of
 //               another: the injected flags, dwExtraInfo, a refused event
 //   older       keybd_event and mouse_event
 //
-// It is a self-check of what Microsoft documents: each line is `label
+// It is a self-check of what Microsoft documents and that run shows: each line is `label
 // yes|no`, and the exit code is the number of `no` lines. What Microsoft
 // leaves open is only shown, as `observe` lines. It needs no argument and
 // injects nothing unless its own window has the foreground, and no click
@@ -125,22 +126,40 @@ static void arguments(void) {
     observe("bad-size", n, e);
     SetLastError(SENTINEL);
     n = SendInput(0, in, sizeof *in);
-    observe("no-inputs", n, GetLastError());
+    e = GetLastError();
+    observe("no-inputs", n, e);
+    check("no inputs is an invalid parameter", n == 0 && e == ERROR_INVALID_PARAMETER);
     SetLastError(SENTINEL);
     n = SendInput(1, NULL, sizeof *in);
-    observe("no-array", n, GetLastError());
+    e = GetLastError();
+    observe("no-array", n, e);
+    check("no array, by width", n == 0 && e == (sizeof(void *) == 8 ? ERROR_NOACCESS : ERROR_INVALID_PARAMETER));
     in[1].type = INPUT_HARDWARE;
     SetLastError(SENTINEL);
     n = SendInput(3, in, sizeof *in);
-    observe("hardware-second-of-3", n, GetLastError());
+    e = GetLastError();
+    observe("hardware-second-of-3", n, e);
+    check("a hardware input stops the call", n == 1 && e == ERROR_CALL_NOT_IMPLEMENTED);
     in[1].type = 7;
     SetLastError(SENTINEL);
     n = SendInput(3, in, sizeof *in);
-    observe("unknown-type-second-of-3", n, GetLastError());
+    e = GetLastError();
+    observe("unknown-type-second-of-3", n, e);
+    check("an unknown type counts as inserted", n == 3 && e == SENTINEL);
+    in[0].type = in[2].type = 7;
+    SetLastError(SENTINEL);
+    n = SendInput(3, in, sizeof *in);
+    observe("unknown-type-all-3", n, GetLastError());
+    in[0].type = INPUT_KEYBOARD;
     SetLastError(SENTINEL);
     n = SendInput(1, in, sizeof *in);
     observe("last-error-after-success", n, GetLastError());
     pump(50);
+}
+
+static DWORD WINAPI ask_a(void *unused) {
+    (void)unused;
+    return GetAsyncKeyState('A') & 1;
 }
 
 static void keys(void) {
@@ -153,13 +172,49 @@ static void keys(void) {
     SHORT held = GetAsyncKeyState('A');
     n += SendInput(1, a + 1, sizeof *a);
     observe("async-after-down", (held & 0x8000) != 0, held & 1);
+    check("GetAsyncKeyState has the press", (held & 0x8000) && (held & 1));
     pump(100);
     int d = find(0, WM_KEYDOWN), c = find(0, WM_CHAR), u = find(0, WM_KEYUP);
     check("a key goes down and up", n == 2 && d == 0 && u > d && log_[d].wp == 'A' && log_[u].wp == 'A');
     check("it has the scan code given", d >= 0 && (log_[d].lp >> 16 & 0xFF) == 0x1E);
     check("its character follows", c > d && (log_[c].wp | 0x20) == 'a');
     check("GetMessageExtraInfo is dwExtraInfo", d >= 0 && log_[d].extra == EXTRA);
-    check("it is up again", !(GetAsyncKeyState('A') & 0x8000));
+    held = GetAsyncKeyState('A');
+    check("it is up again", !(held & 0x8000));
+    // Learn's low bit: a press since the last call. Run 51756426351 has it
+    // once, and whether a second question, a repeat, the message's removal or
+    // another thread changes it is open (D1263).
+    observe("async-low-bit-asked-before", held & 1, 0);
+    SendInput(2, a, sizeof *a);
+    held = GetAsyncKeyState('A');
+    observe("async-low-bit-tapped-then-again", held & 1, GetAsyncKeyState('A') & 1);
+    SendInput(2, a, sizeof *a);
+    SendInput(2, a, sizeof *a);
+    observe("async-low-bit-tapped-twice", GetAsyncKeyState('A') & 1, 0);
+    SendInput(2, a, sizeof *a);
+    pump(100);
+    observe("async-low-bit-after-its-messages", GetAsyncKeyState('A') & 1, 0);
+    SendInput(1, a, sizeof *a);
+    GetAsyncKeyState('A');
+    SendInput(1, a, sizeof *a);
+    held = GetAsyncKeyState('A');
+    observe("async-low-bit-of-a-repeat", held & 1, (held & 0x8000) != 0);
+    SendInput(1, a + 1, sizeof *a);
+    INPUT lock[2] = {key(VK_CAPITAL, 0x3A, 0), key(VK_CAPITAL, 0x3A, KEYEVENTF_KEYUP)};
+    SendInput(2, lock, sizeof *lock);
+    long long on = GetAsyncKeyState(VK_CAPITAL) & 1;
+    pump(100);
+    SendInput(2, lock, sizeof *lock);
+    observe("async-low-bit-caps-lock-on-off", on, GetAsyncKeyState(VK_CAPITAL) & 1);
+    pump(100);
+    SendInput(2, a, sizeof *a);
+    DWORD other = 9;
+    HANDLE asks = CreateThread(NULL, 0, ask_a, NULL, 0, NULL);
+    WaitForSingleObject(asks, 5000);
+    GetExitCodeThread(asks, &other);
+    CloseHandle(asks);
+    observe("async-low-bit-another-thread-then-this", other, GetAsyncKeyState('A') & 1);
+    pump(100);
 
     INPUT s[2] = {key(0, 0x39, KEYEVENTF_SCANCODE), key(0, 0x39, KEYEVENTF_SCANCODE | KEYEVENTF_KEYUP)};
     n = send_(s, 2);
@@ -245,7 +300,7 @@ static void pointer(void) {
     }
     INPUT c[2] = {mouse(0, 0, 0, MOUSEEVENTF_LEFTDOWN), mouse(0, 0, 0, MOUSEEVENTF_LEFTUP)};
     UINT n = send_(c, 1);
-    int held = (GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0;
+    int state = GetAsyncKeyState(VK_LBUTTON), held = (state & 0x8000) != 0;
     n += SendInput(1, c + 1, sizeof *c);
     pump(100);
     int d = find(0, WM_LBUTTONDOWN), u = find(0, WM_LBUTTONUP);
@@ -253,7 +308,7 @@ static void pointer(void) {
     ScreenToClient(window, &at);
     check("a click at the cursor", n == 2 && d >= 0 && u > d && log_[d].lp == MAKELPARAM(at.x, at.y));
     check("with its dwExtraInfo", d >= 0 && u >= 0 && log_[d].extra == EXTRA && log_[u].extra == EXTRA);
-    observe("async-button-after-down", held, 0);
+    observe("async-button-after-down", held, state & 1);
     INPUT x[2] = {mouse(0, 0, XBUTTON1 | XBUTTON2, MOUSEEVENTF_XDOWN), mouse(0, 0, XBUTTON1 | XBUTTON2, MOUSEEVENTF_XUP)};
     n = send_(x, 2);
     pump(100);

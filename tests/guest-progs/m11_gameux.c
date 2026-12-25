@@ -5,16 +5,18 @@
 // CLSID_GameExplorer of gameux.dll (D1209): what a game of Windows Vista's
 // time asks at each start, and what its setup registers it with.
 //
-//   class        CoCreateInstance, the interfaces, no aggregation
+//   class        CoCreateInstance, the interfaces; aggregation (probe)
 //   VerifyAccess the program's own game definition; a file with none; no file
 //   AddGame      a new instance, the same game again, another's instance ID,
 //                an instance ID of the caller's, a bad scope
 //   UpdateGame, RemoveGame  a known instance and an unknown one
 //   IGameExplorer2  InstallGame, CheckAccess, UninstallGame
 //
-// It is a self-check: each line is `label yes|no`, and the exit code is the
+// Windows Server 2025 answers S_OK to every one of them, the bad ones too (run
+// 51756426351, D1264). It is a self-check: each line is `label yes|no`, and the exit code is the
 // number of `no` lines. With "probe" as argument it only prints what each call
-// answers, for a run on Windows, whose Games Explorer went with version 1803.
+// answers and gives, for a run on Windows, whose Games Explorer went with
+// version 1803.
 #define COBJMACROS
 #define INITGUID
 #include <windows.h>
@@ -66,6 +68,11 @@ static void expect(const char *label, HRESULT got, int ok) {
     fflush(stdout);
 }
 
+// What a call left in its output, for the probe.
+static void gave(const char *what, int n) {
+    if (probe) printf("  gave %s %d\n", what, n);
+}
+
 static int is(const GUID *a, const GUID *b) {
     return !memcmp(a, b, sizeof *a);
 }
@@ -97,46 +104,84 @@ int main(int argc, char **argv) {
     expect("  no IDispatch", r, r == E_NOINTERFACE && !p);
     p = &r;
     r = CoCreateInstance(&CLSID_GameExplorer, u, CLSCTX_INPROC_SERVER, &IID_IUnknown, &p);
-    expect("  no aggregation", r, r == CLASS_E_NOAGGREGATION && !p);
+    // minwine refuses it (D1264): only the probe shows it.
+    if (probe) {
+        expect("  no aggregation", r, 1);
+        gave("an object", r == S_OK && p != &r && p);
+        if (r == S_OK && p != &r && p) {
+            IUnknown *inner = p, *own = 0;
+            games *held = 0;
+            gave("the outer object itself", inner == u);
+            r = IUnknown_QueryInterface(inner, &IID_IGameExplorer, (void **)&held);
+            expect("  aggregated IGameExplorer", r, 1);
+            if (held) {
+                r = held->v->QueryInterface(held, &IID_IUnknown, (void **)&own);
+                expect("  its IUnknown", r, 1);
+                gave("the outer object's", own == u);
+                gave("the inner object's", own == inner);
+            }
+        }
+        p = &r;
+        r = CoCreateInstance(&CLSID_GameExplorer, u, CLSCTX_INPROC_SERVER, &IID_IGameExplorer, &p);
+        expect("  aggregation for another interface", r, 1);
+        gave("an object", p != &r && p);
+    }
 
     BOOL may = 7;
     r = g->v->VerifyAccess(g, gdf, &may);
     expect("VerifyAccess", r, r == S_OK && may == TRUE);
     if (probe) printf("  may play %d\n", may);
+    may = 7;
     r = g->v->VerifyAccess(g, plain, &may);
-    expect("  a file with no definition", r, FAILED(r));
+    expect("  a file with no definition", r, r == S_OK && may);
+    gave("may play", may);
+    may = 7;
     r = g->v->VerifyAccess(g, absent, &may);
-    expect("  no file", r, r == HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND));
+    expect("  no file", r, r == S_OK && may);
+    gave("may play", may);
+    if (probe) {
+        may = 7;
+        expect("  a NULL path", g->v->VerifyAccess(g, 0, &may), 1);
+        gave("may play", may);
+    }
 
     for (enum scope s = CURRENT_USER; s <= ALL_USERS; s++) {
         printf("scope %d\n", s);
         GUID a = none, b = none, c;
         r = g->v->AddGame(g, gdf, dir, s, &a);
         expect("AddGame", r, r == S_OK && !is(&a, &none));
+        gave("an instance", !is(&a, &none));
         r = g->v->AddGame(g, gdf, dir, s, &b);
-        expect("  again", r, r == S_FALSE && is(&a, &b));
+        expect("  again", r, r == S_OK && is(&a, &b));
+        gave("an instance", !is(&b, &none));
+        gave("the same instance", is(&a, &b));
         c = a;
         r = g->v->AddGame(g, gdf, other, s, &c);
-        expect("  another's instance", r, r == E_INVALIDARG);
+        expect("  another's instance", r, r == S_OK && is(&c, &a));
+        gave("the instance given", is(&c, &a));
         c = mine;
         r = g->v->AddGame(g, gdf, other, s, &c);
         expect("  the caller's instance", r, r == S_OK && is(&c, &mine));
+        gave("the instance given", is(&c, &mine));
         r = g->v->UpdateGame(g, a);
         expect("UpdateGame", r, r == S_OK);
         r = g->v->RemoveGame(g, a);
         expect("RemoveGame", r, r == S_OK);
         r = g->v->RemoveGame(g, a);
-        expect("  again", r, FAILED(r));
+        expect("  again", r, r == S_OK);
         r = g->v->UpdateGame(g, a);
-        expect("  UpdateGame", r, FAILED(r));
+        expect("  UpdateGame", r, r == S_OK);
         r = g->v->RemoveGame(g, mine);
         expect("  the caller's instance", r, r == S_OK);
     }
     GUID a = none;
     r = g->v->AddGame(g, gdf, dir, NOT_INSTALLED, &a);
-    expect("AddGame in no scope", r, r == E_INVALIDARG);
+    expect("AddGame in no scope", r, r == S_OK && is(&a, &none));
+    gave("an instance", !is(&a, &none));
+    a = none;
     r = g->v->AddGame(g, plain, dir, CURRENT_USER, &a);
-    expect("AddGame with no definition", r, FAILED(r) && is(&a, &none));
+    expect("AddGame with no definition", r, r == S_OK && is(&a, &none));
+    gave("an instance", !is(&a, &none));
 
     if (g2) {
         r = g2->v->InstallGame(g2, gdf, 0, CURRENT_USER);
@@ -145,16 +190,22 @@ int main(int argc, char **argv) {
         expect("  again, an update", r, r == S_OK);
         a = none;
         r = g->v->AddGame(g, gdf, dir, CURRENT_USER, &a);
-        expect("  in the file's folder", r, r == S_FALSE && !is(&a, &none));
+        expect("  in the file's folder", r, r == S_OK && !is(&a, &none));
+        gave("an instance", !is(&a, &none));
         r = g2->v->InstallGame(g2, 0, 0, CURRENT_USER);
-        expect("  no file", r, r == E_INVALIDARG);
+        expect("  no file", r, r == S_OK);
         may = 7;
         r = g2->v->CheckAccess(g2, gdf, &may);
         expect("CheckAccess", r, r == S_OK && may == TRUE);
+        gave("may play", may);
+        may = 7;
+        r = g2->v->CheckAccess(g2, absent, &may);
+        expect("  no file", r, r == S_OK && may);
+        gave("may play", may);
         r = g2->v->UninstallGame(g2, gdf);
         expect("UninstallGame", r, r == S_OK);
         r = g2->v->UninstallGame(g2, gdf);
-        expect("  again", r, r == S_FALSE);
+        expect("  again", r, r == S_OK);
         g2->v->Release(g2);
     }
     if (u) IUnknown_Release(u);

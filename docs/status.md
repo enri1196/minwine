@@ -2401,8 +2401,9 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   and `ComboBoxEx32` (M11, D1224), in both widths; corrected after a run on Windows
   (D1232, D1233, D1234). comctl32's window classes are there once the DLL is loaded,
   before any `InitCommonControlsEx` (D1231).
-- `gameux.dll` (M11, D1209), in both widths: the Games Explorer's class, which BioShock asks
-  at its start whether the user may play it. Registered games are kept in the registry
+- `gameux.dll` (M11, D1209, D1264), in both widths: the Games Explorer's class, which BioShock
+  asks at its start whether the user may play it. It answers S_OK to every call, as Windows
+  Server 2025 does. Registered games are kept in the registry
   (seed level 23); no window lists them, and there are no parental controls.
 - A process registers up to 4096 window classes (M11, D1226); BioShock needs 65.
 - The report of a fault in 32-bit code has the registers, the callers and the stack's words
@@ -2419,7 +2420,8 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   that set the alignment-check or nested-task flag no longer crash or hang.
 - `SendInput`, `keybd_event` and `mouse_event` (M11, D1208), in both widths: keys,
   characters and pointer events into the program's own windows, through the low-level
-  hooks, DirectInput and raw input. Input for another program is refused. Cases
+  hooks, DirectInput and raw input. Input for another program is refused.
+  `GetAsyncKeyState` has the press since the last call in its low bit (D1263). Cases
   `m11_sendinput` and `m11_wow64_sendinput`.
 - What the two 32-bit games' files import besides (M11, D1230), in both widths: msvcrt's
   descriptor table `__pioinfo` and class `exception`, setupapi's

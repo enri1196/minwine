@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-25
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1263
 - **Superseded by:** —
 
 `SendInput` inserts keys and pointer events into the process's own windows, and

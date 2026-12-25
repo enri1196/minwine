@@ -24,11 +24,12 @@ const QS_SENDMESSAGE: u32 = 0x40;
 /// the answer of another thread's hook wakes nobody here.
 const HOOK_POLL: u32 = 2;
 
-/// The INPUT at `at` as the host takes it, or the error its type makes.
-fn read(at: u64) -> Result<InjectedInput, u32> {
+/// The INPUT at `at` as the host takes it, or the error its type makes. A
+/// type that is none does nothing, and counts as inserted (D1263).
+fn read(at: u64) -> Result<Option<InjectedInput>, u32> {
     let m = GuestPtr::<InputMouse>::new(at).read();
     match m.ty {
-        INPUT_MOUSE => Ok(InjectedInput {
+        INPUT_MOUSE => Ok(Some(InjectedInput {
             extra: nt_types::wide(m.mi.extra_info),
             kind: INPUT_MOUSE,
             flags: m.mi.flags,
@@ -36,10 +37,10 @@ fn read(at: u64) -> Result<InjectedInput, u32> {
             data: m.mi.mouse_data,
             x: m.mi.dx,
             y: m.mi.dy,
-        }),
+        })),
         INPUT_KEYBOARD => {
             let k = GuestPtr::<InputKeyboard>::new(at).read().ki;
-            Ok(InjectedInput {
+            Ok(Some(InjectedInput {
                 extra: nt_types::wide(k.extra_info),
                 kind: INPUT_KEYBOARD,
                 flags: k.flags,
@@ -47,10 +48,10 @@ fn read(at: u64) -> Result<InjectedInput, u32> {
                 data: u32::from(k.vk),
                 x: i32::from(k.scan),
                 y: 0,
-            })
+            }))
         }
         INPUT_HARDWARE => Err(ERROR_CALL_NOT_IMPLEMENTED),
-        _ => Err(ERROR_INVALID_PARAMETER),
+        _ => Ok(None),
     }
 }
 
@@ -91,11 +92,11 @@ fn inject(events: &mut [InjectedInput]) -> (usize, u32) {
 
 /// `UINT SendInput(UINT cInputs, LPINPUT pInputs, int cbSize)`: the number
 /// of events inserted, in order (Learn). A `cbSize` that is not
-/// `sizeof(INPUT)`, no inputs, or a type that is none stops it with
-/// ERROR_INVALID_PARAMETER, a hardware input with
-/// ERROR_CALL_NOT_IMPLEMENTED (inferred: Learn names no codes but the
-/// size's failure); the events before a stop stay inserted. The last error
-/// stays as it was when all went in (Task 27 r4 `si-*`).
+/// `sizeof(INPUT)` and no inputs are ERROR_INVALID_PARAMETER; no array is
+/// ERROR_NOACCESS in 64-bit code and ERROR_INVALID_PARAMETER in 32-bit; a
+/// hardware input stops it with ERROR_CALL_NOT_IMPLEMENTED, the events before
+/// it inserted (native run 51756426351, D1263). The last error stays as it
+/// was when all went in (Task 27 r4 `si-*`).
 #[unsafe(no_mangle)]
 pub extern "system" fn SendInput(count: u32, inputs: Ptr, size: i32) -> u32 {
     let inputs = nt_types::wide(inputs);
@@ -104,17 +105,21 @@ pub extern "system" fn SendInput(count: u32, inputs: Ptr, size: i32) -> u32 {
         return 0;
     }
     if inputs == 0 {
-        ptr::set_last_error(ERROR_NOACCESS);
+        ptr::set_last_error(if cfg!(target_pointer_width = "32") { ERROR_INVALID_PARAMETER } else { ERROR_NOACCESS });
         return 0;
     }
     let mut sent = 0;
     while sent < count {
         let mut part = [InjectedInput::default(); sel::SEND_MAX];
         let mut n = 0;
-        let mut bad = 0;
+        let (mut bad, mut idle) = (0, false);
         while n < part.len() && sent + (n as u32) < count {
             match read(inputs + u64::from(sent + n as u32) * size_of::<InputMouse>() as u64) {
-                Ok(i) => part[n] = i,
+                Ok(Some(i)) => part[n] = i,
+                Ok(None) => {
+                    idle = true;
+                    break;
+                }
                 Err(e) => {
                     bad = e;
                     break;
@@ -129,6 +134,7 @@ pub extern "system" fn SendInput(count: u32, inputs: Ptr, size: i32) -> u32 {
             ptr::set_last_error(e);
             break;
         }
+        sent += u32::from(idle);
     }
     sent
 }

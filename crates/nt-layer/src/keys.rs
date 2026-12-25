@@ -509,6 +509,11 @@ impl Keyboard {
             apply_side(&mut input.async_keys.0, VK_LCONTROL, down);
         }
         apply_side(&mut input.async_keys.0, e.vk, down);
+        if down {
+            // A repeat counts as a press too (inferred, D1263).
+            let ctrl = [VK_LCONTROL, VK_CONTROL].into_iter().filter(|_| altgr);
+            input.pressed.extend([e.vk, vk].into_iter().chain(ctrl));
+        }
         let alt = input.async_keys.down(VK_MENU);
         let ctrl = input.async_keys.down(VK_CONTROL);
         if down && !repeat {

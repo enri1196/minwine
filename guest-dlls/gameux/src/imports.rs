@@ -11,7 +11,6 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
     fn CompareStringOrdinal(a: Ptr, a_len: i32, b: Ptr, b_len: i32, ignore_case: u32) -> i32;
     fn FindResourceExW(module: Ptr, ty: Ptr, name: Ptr, language: u32) -> u64;
     fn FreeLibrary(module: Ptr) -> u32;
-    fn GetLastError() -> u32;
     fn LoadLibraryExW(name: Ptr, file: SPtr, flags: u32) -> u64;
     fn RegCloseKey(key: SPtr) -> u32;
     fn RegCreateKeyExW(key: SPtr, sub: Ptr, reserved: u32, class: Ptr, options: u32, sam: u32, sa: Ptr, out: Ptr, disp: Ptr) -> u32;

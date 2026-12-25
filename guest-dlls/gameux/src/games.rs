@@ -10,7 +10,7 @@ use guest_common::ptr::{GuestPtr, addr_of, wcslen};
 use nt_types::abi::Guid;
 
 use crate::imports::{self as k, ProcessHeap};
-use crate::{E_FAIL, E_INVALIDARG, E_OUTOFMEMORY, S_FALSE, S_OK, from_win32};
+use crate::{E_FAIL, E_OUTOFMEMORY, S_OK, from_win32};
 
 pub const GIS_CURRENT_USER: u32 = 2;
 pub const GIS_ALL_USERS: u32 = 3;
@@ -143,19 +143,21 @@ fn put(key: &Key, name: &[u16], text: u64) -> u32 {
     k::RegSetValueExW(key.0, name.as_ptr() as u64, 0, REG_SZ, text, bytes as u32)
 }
 
-/// Register the game of `gdf` in `dir`: `S_FALSE` and its instance if it is
-/// there already. A zero `id` is given one; any other must be new.
+/// Register the game of `gdf` in `dir`: its instance if it is there already.
+/// A zero `id` is given one; with another game's nothing is done. Each is S_OK,
+/// where Learn has S_FALSE for the first (native run 51756426351, D1264); that
+/// Windows registers nothing then is inferred.
 pub fn add(gdf: u64, dir: u64, scope: u32, id: &mut Guid) -> u32 {
     if let Some(g) = find(|_, path, folder| same(path, gdf) && same(folder, dir)) {
         *id = g.instance;
-        return S_FALSE;
+        return S_OK;
     }
     if *id == Guid::default() {
         if k::CoCreateGuid(GuestPtr::of(id).addr()) != S_OK {
             return E_FAIL;
         }
     } else if by_instance(id).is_some() {
-        return E_INVALIDARG;
+        return S_OK;
     }
     let mut name = [0u16; GUID_UNITS];
     if k::StringFromGUID2(GuestPtr::of(id).addr(), name.as_mut_ptr() as u64, GUID_UNITS as i32) == 0 {

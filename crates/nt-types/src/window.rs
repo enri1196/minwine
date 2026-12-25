@@ -1686,7 +1686,8 @@ pub mod keyboard {
     /// for a value outside 0 to 255).
     pub const GET_KEY_STATE: u64 = 0;
     /// `[vk]`: GetAsyncKeyState: 0x8000 for a key the process saw go down
-    /// and not up while it held the keyboard, else 0.
+    /// and not up while it held the keyboard, with 1 for one that went down
+    /// since this was last asked for it (D1263).
     pub const GET_ASYNC: u64 = 1;
     /// `[buffer*]`: GetKeyboardState: the input state's 256 bytes.
     pub const GET_STATE: u64 = 2;

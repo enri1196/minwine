@@ -3514,7 +3514,8 @@ beside `NtAlertThread`'s (D246): alertable waits take it after the APCs,
     state, 0x80 down and 0x01 toggled; 0 for a value outside 0 to 255.
     user32's GetKeyState turns it into the SHORT (down -128, toggled 1).
   - `GET_ASYNC` (1) `[vk]`: 0x8000 for a key the process saw go down and
-    not up while it held the keyboard, else 0.
+    not up while it held the keyboard, with 1 for a key or button that went
+    down since this was last asked for it (D1263).
   - `GET_STATE` (2) `[buffer*]` and `SET_STATE` (3) `[buffer*]`: the 256
     bytes; a bad buffer is ERROR_NOACCESS (998).
   - `GET_LAYOUT` (4) `[thread]`, `LAYOUT_LIST` (5) `[count, buffer*]`

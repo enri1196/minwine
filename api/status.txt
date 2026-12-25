@@ -3392,7 +3392,7 @@ user32.dll DrawFrameControl                         partial   # post-M9 row; the
 user32.dll GetKeyState                              tested   tests=nt_layer::keys,keyboard::keystate
 user32.dll GetKeyboardState                         tested   tests=nt_layer::keys,runtime::dispatch::tests
 user32.dll SetKeyboardState                         tested   tests=nt_layer::keys,runtime::dispatch::tests
-user32.dll GetAsyncKeyState                         partial  tests=nt_layer::keys   # keys pressed while another client holds the keyboard answer up (D406); mouse buttons are Task 28's
+user32.dll GetAsyncKeyState                         partial  tests=nt_layer::keys,conformance:m11_sendinput,conformance:m11_wow64_sendinput   # keys pressed while another client holds the keyboard answer up (D406); the low bit is a press since the last call (D1263)
 user32.dll GetKeyboardLayout                        tested   tests=nt_layer::keys,runtime::dispatch::tests   # D407, D414: a thread's first layout is the process's last activated or matched one
 user32.dll GetKeyboardLayoutList                    tested   tests=nt_layer::keys,runtime::dispatch::tests   # the layouts matched this session and those loaded (D407's row)
 user32.dll GetKeyboardLayoutNameW                   tested   tests=runtime::dispatch::tests
@@ -6958,7 +6958,7 @@ user32.dll GetTouchInputInfo                             partial  tests=conforma
 user32.dll CloseTouchInputHandle                         partial  tests=conformance:m11_clair_user32   # no touch input handle exists; ERROR_INVALID_HANDLE (D905)
 user32.dll SetWindowDisplayAffinity                      partial  tests=conformance:m11_clair_user32   # stored and read back, acts on nothing (limit user32-affinity) (D905)
 user32.dll GetWindowDisplayAffinity                      tested   tests=conformance:m11_clair_user32   # D905
-user32.dll SendInput                                     tested   tests=conformance:m11_sendinput,conformance:m11_wow64_sendinput,conformance:m11_clair_user32   # into the process's own windows only (D1208)
+user32.dll SendInput                                     tested   tests=conformance:m11_sendinput,conformance:m11_wow64_sendinput,conformance:m11_clair_user32   # into the process's own windows only (D1208, D1263)
 user32.dll LoadCursorFromFileW                           partial  tests=conformance:m11_clair_user32   # .cur; .ani first frame only (limit user32-ani) (D905)
 user32.dll DrawStateW                                    partial  tests=conformance:m11_clair_user32   # normal state, disabled/mono text; DSS_UNION and image states ERROR_NOT_SUPPORTED (limit user32-drawstate) (D905)
 gdi32.dll PtInRegion                                     tested   tests=conformance:m11_clair_user32   # D905
@@ -7632,7 +7632,7 @@ shell32.dll Shell_NotifyIconW                        partial  tests=conformance:
 faultrep.dll ReportFault                              partial  tests=conformance:m11_game_calls,conformance:m11_wow64_game_calls   # frrvErrNoDW: there is no error reporting; logged once (D1202)
 # D1209 (M11, WoW64): the Games Explorer's class.
 gameux.dll DllCanUnloadNow                          partial  tests=conformance:m11_gameux,conformance:m11_wow64_gameux   # S_FALSE always: the objects are the DLL's own memory (D1209)
-gameux.dll DllGetClassObject                        partial  tests=conformance:m11_gameux,conformance:m11_wow64_gameux   # CLSID_GameExplorer: IGameExplorer and IGameExplorer2; the games are kept in the registry, no list shows them, no parental controls (D1209)
+gameux.dll DllGetClassObject                        partial  tests=conformance:m11_gameux,conformance:m11_wow64_gameux   # CLSID_GameExplorer: IGameExplorer and IGameExplorer2; the games are kept in the registry, no list shows them, no parental controls; no aggregation, which Windows takes (D1209, D1264)
 # D1203 (M11, WoW64): the window-message calls of Windows Sockets 1.1, which
 # BioShock imports, and WSASendDisconnect.
 ws2_32.dll WSAAsyncSelect                           tested   tests=conformance:m11_async_sockets,conformance:m11_wow64_async_sockets   # WSAEventSelect with one shared event and a thread that posts; at most 1024 sockets (D1203)

@@ -3,10 +3,12 @@
 //! (`IGameExplorer::VerifyAccess`) and its setup registers it with.
 //!
 //! Windows 10 has had no Games Explorer since version 1803, and minwine has
-//! no parental controls. What is left is what the callers rely on: a file
-//! that holds a game definition may be played, one that holds none is an
-//! error, and a game that was registered can be updated and removed
-//! ([`games`]). Nothing shows the list.
+//! no parental controls. What is left is what the callers rely on: every
+//! file may be played, and a game that was registered can be updated and
+//! removed ([`games`]). Nothing shows the list. Windows Server 2025 answers
+//! S_OK to every call, a file that is not there and an unknown instance
+//! included (native run 51756426351, D1264), so what cannot be done is
+//! passed over here too.
 //!
 //! The object has no state of its own, so there is one, which is never freed.
 
@@ -60,25 +62,26 @@ fn from_win32(e: u32) -> u32 {
 // ------------------------------------------------------------ the game definition
 
 /// Whether the file at `path` holds a game definition, resource `__GDF_XML`
-/// of type `DATA` in the default language: `S_OK`, or the error met. The
-/// rating in it has no reader here.
-fn definition(path: u64) -> u32 {
+/// of type `DATA` in the default language. The rating in it has no reader
+/// here.
+fn defined(path: u64) -> bool {
     /// `LOAD_LIBRARY_AS_DATAFILE | LOAD_LIBRARY_AS_IMAGE_RESOURCE`.
     const AS_DATA: u32 = 0x22;
     static DATA: [u16; 5] = [b'D' as u16, b'A' as u16, b'T' as u16, b'A' as u16, 0];
     static GDF: [u16; 10] = games::w("__GDF_XML");
     let module = k::LoadLibraryExW(path, 0, AS_DATA);
     if module == 0 {
-        return from_win32(k::GetLastError());
+        return false;
     }
     let found = k::FindResourceExW(module, DATA.as_ptr() as u64, GDF.as_ptr() as u64, 0) != 0;
-    let r = if found { S_OK } else { from_win32(k::GetLastError()) };
     k::FreeLibrary(module);
-    r
+    found
 }
 
 /// Whether the user may play the game defined in `path`: yes, as there are
-/// no parental controls to say otherwise.
+/// no parental controls to say otherwise. A file without a definition and one
+/// that is not there are S_OK too (`a file with no definition`, `no file`,
+/// D1264); that the answer is yes there as well is inferred.
 fn access(path: u64, out: u64) -> u32 {
     if path == 0 {
         return E_INVALIDARG;
@@ -86,13 +89,8 @@ fn access(path: u64, out: u64) -> u32 {
     if out == 0 {
         return E_POINTER;
     }
-    match definition(path) {
-        S_OK => {
-            GuestPtr::<u32>::new(out).write(1);
-            S_OK
-        }
-        e => e,
-    }
+    GuestPtr::<u32>::new(out).write(1);
+    S_OK
 }
 
 // ------------------------------------------------------------ IGameExplorer
@@ -121,37 +119,40 @@ extern "system" fn release(_this: Ptr) -> u32 {
 }
 
 /// `HRESULT AddGame(BSTR bstrGDFBinaryPath, BSTR bstrGameInstallDirectory,
-/// GAME_INSTALL_SCOPE installScope, GUID *pguidInstanceID)`.
+/// GAME_INSTALL_SCOPE installScope, GUID *pguidInstanceID)`. In no scope, or
+/// of a file without a definition, nothing is registered and the answer is
+/// S_OK all the same (D1264).
 extern "system" fn add_game(_this: Ptr, gdf: Ptr, dir: Ptr, scope: u32, id: Ptr) -> u32 {
     let (gdf, dir, id) = (wide(gdf), wide(dir), wide(id));
-    if gdf == 0 || dir == 0 || !matches!(scope, GIS_CURRENT_USER | GIS_ALL_USERS) {
+    if gdf == 0 || dir == 0 {
         return E_INVALIDARG;
     }
     if id == 0 {
         return E_POINTER;
     }
-    match definition(gdf) {
-        S_OK => {}
-        e => return e,
+    if !matches!(scope, GIS_CURRENT_USER | GIS_ALL_USERS) || !defined(gdf) {
+        return S_OK;
     }
     let id = GuestPtr::<Guid>::new(id);
     let mut instance = id.read();
     let r = games::add(gdf, dir, scope, &mut instance);
-    if r == S_OK || r == S_FALSE {
+    if r == S_OK {
         id.write(instance);
     }
     r
 }
 
-/// `HRESULT RemoveGame(GUID guidInstanceID)`.
+/// `HRESULT RemoveGame(GUID guidInstanceID)`: S_OK for an unknown instance
+/// too (D1264).
 extern "system" fn remove_game(_this: Ptr, id: Guid) -> u32 {
-    games::by_instance(&id).map_or(E_INVALIDARG, |g| games::remove(&g))
+    games::by_instance(&id).map_or(S_OK, |g| games::remove(&g))
 }
 
 /// `HRESULT UpdateGame(GUID guidInstanceID)`: nothing of the definition is
-/// kept, so there is nothing to read again.
-extern "system" fn update_game(_this: Ptr, id: Guid) -> u32 {
-    games::by_instance(&id).map_or(E_INVALIDARG, |_| S_OK)
+/// kept, so there is nothing to read again; an unknown instance is S_OK too
+/// (D1264).
+extern "system" fn update_game(_this: Ptr, _id: Guid) -> u32 {
+    S_OK
 }
 
 /// `HRESULT VerifyAccess(BSTR bstrGDFBinaryPath, BOOL *pfHasAccess)`.
@@ -164,21 +165,13 @@ extern "system" fn verify_access(_this: Ptr, gdf: Ptr, out: Ptr) -> u32 {
 /// `HRESULT InstallGame(LPCWSTR binaryGDFPath, LPCWSTR installDirectory,
 /// GAME_INSTALL_SCOPE installScope)`: an update when the file is registered,
 /// which looks at neither the folder nor the scope (Learn). Without a folder
-/// it is the file's.
+/// it is the file's. No file is S_OK (D1264), and so are a file without a
+/// definition and no scope, as for [`add_game`] (inferred).
 extern "system" fn install_game(_this: Ptr, gdf: Ptr, dir: Ptr, scope: u32) -> u32 {
     let (gdf, dir) = (wide(gdf), wide(dir));
-    if gdf == 0 {
-        return E_INVALIDARG;
-    }
-    match definition(gdf) {
-        S_OK => {}
-        e => return e,
-    }
-    if games::by_gdf(gdf).is_some() {
+    let scoped = matches!(scope, GIS_CURRENT_USER | GIS_ALL_USERS);
+    if gdf == 0 || !scoped || !defined(gdf) || games::by_gdf(gdf).is_some() {
         return S_OK;
-    }
-    if !matches!(scope, GIS_CURRENT_USER | GIS_ALL_USERS) {
-        return E_INVALIDARG;
     }
     let mut id = Guid::default();
     if dir != 0 {
@@ -190,17 +183,14 @@ extern "system" fn install_game(_this: Ptr, gdf: Ptr, dir: Ptr, scope: u32) -> u
     }
 }
 
-/// `HRESULT UninstallGame(LPCWSTR binaryGDFPath)`: `S_FALSE` for a file that
-/// holds no definition, as for one that is not registered (inferred).
+/// `HRESULT UninstallGame(LPCWSTR binaryGDFPath)`: S_OK for a file that is
+/// not registered too, where Learn has S_FALSE (D1264).
 extern "system" fn uninstall_game(_this: Ptr, gdf: Ptr) -> u32 {
     let gdf = wide(gdf);
     if gdf == 0 {
         return E_INVALIDARG;
     }
-    if definition(gdf) != S_OK {
-        return S_FALSE;
-    }
-    games::by_gdf(gdf).map_or(S_FALSE, |g| games::remove(&g))
+    games::by_gdf(gdf).map_or(S_OK, |g| games::remove(&g))
 }
 
 /// `HRESULT CheckAccess(LPCWSTR binaryGDFPath, BOOL *pHasAccess)`.
@@ -266,6 +256,9 @@ extern "system" fn cf_query_interface(this: Ptr, iid: Ptr, out: Ptr) -> u32 {
     if known { S_OK } else { E_NOINTERFACE }
 }
 
+/// An outer object is refused: Windows takes one (`no aggregation 00000000`,
+/// D1264), but what its object does then is not observed, and this one would
+/// not pass its calls on to it.
 extern "system" fn cf_create_instance(this: Ptr, outer: Ptr, iid: Ptr, out: Ptr) -> u32 {
     if wide(out) == 0 {
         return E_POINTER;

@@ -144,8 +144,10 @@ fn keys_reach_the_focus_window_with_extra_information_and_time() {
     up.time = 77;
     assert_eq!(inject(&mut ui, &[key(0x41, 0x1E, 0)]), all(1));
     assert!(ui.input.async_keys.down(0x41), "si-async-a-before-get 1");
+    assert!(ui.input.pressed.remove(&0x41), "async-after-down 1 1");
     assert_eq!(ui.input.last_input, Some(9));
     assert_eq!(inject(&mut ui, &[up]), all(1));
+    assert!(ui.input.pressed.is_empty(), "a release is no press");
     assert_eq!(
         drain(&mut ui),
         [Got::Key(0x100, 0x41, 0x1E_0001, 0x55, 9), Got::Key(0x101, 0x41, 0xC01E_0001, 0x55, 77)]
@@ -153,6 +155,7 @@ fn keys_reach_the_focus_window_with_extra_information_and_time() {
     // Raw input first; an injected record names no device.
     register(&mut ui, 6, 0);
     assert_eq!(inject(&mut ui, &[key(0xA3, 0x1D, KEY_EXTENDED)]), all(1));
+    assert_eq!(ui.input.pressed, [0xA3, 0x11].into());
     let data = Data::Keyboard { make: 0x1D, flags: raw::RI_KEY_E0, vk: 0x11, message: 0x100 };
     assert_eq!(drain(&mut ui), [Got::Raw(0, data, 0x55), Got::Key(0x100, 0x11, 0x11D_0001, 0x55, 9)]);
 }
@@ -234,6 +237,8 @@ fn buttons_and_the_wheel_act_at_the_cursor() {
     let (mut ui, a, _, _e) = desktop();
     let inputs = [mouse_input(0x2, 0, 0, 0), mouse_input(0x4, 0, 0, 0), mouse_input(MOUSE_WHEEL, 0, 0, -120i32 as u32)];
     assert_eq!(inject(&mut ui, &inputs), all(3));
+    assert_eq!([(); 2].map(|()| ui.mouse.async_key(1)), [Some((false, true)), Some((false, false))]);
+    assert_eq!(ui.mouse.async_key(0x41), None);
     let at = |k| Got::Pointer(k, a, (120, 80), 0x1234);
     assert_eq!(drain(&mut ui), [at(Kind::Button(0, true)), at(Kind::Button(0, false)), at(Kind::Wheel(false, -120))]);
     // RIDEV_NOLEGACY: the record alone, and the key state follows.
