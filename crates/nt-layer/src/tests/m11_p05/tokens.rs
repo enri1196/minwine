@@ -629,6 +629,17 @@ fn access_is_checked_by_type() {
             assert_eq!(t.nt(nr, &a), want, "{nr:?}: argument {i} = {v:#x}");
         }
     }
+    // No PRIVILEGE_SET, however long it is said to be and whatever is asked
+    // for: the length stays (D1327).
+    for (length, desired) in [(20, 1), (4, 1), (0, 1), (20, 0x8000_0000)] {
+        let mut a = args(&t, desired, length);
+        a[7] = 0;
+        let plain = [SD, imp, desired, MAP, 0, LEN, RESULT, STATUS];
+        for (nr, a) in [(one, &a[..]), (list, &a[..]), (Sysno::NtAccessCheck, &plain[..])] {
+            assert_eq!(t.nt(nr, a), NtStatus::ACCESS_VIOLATION, "{nr:?}: {length} {desired:#x}");
+            assert_eq!((t.word(LEN), t.word(RESULT)), (length, 0xAAAA_AAAA));
+        }
+    }
     // An anonymous client's token identifies nobody.
     let anonymous = t.impersonation(own, 0);
     let mut a = args(&t, 1, 20);

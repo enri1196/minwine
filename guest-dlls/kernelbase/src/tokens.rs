@@ -17,41 +17,36 @@ const TOKEN_IMPERSONATE: u32 = 4;
 const TOKEN_QUERY: u32 = 8;
 const TOKEN_IMPERSONATION: u32 = 2;
 
-/// `NtDuplicateToken` with a `SECURITY_QUALITY_OF_SERVICE` of `level`; the new
-/// handle, or the NTSTATUS.
-fn duplicate(token: SPtr, access: u32, attributes: u32, level: u32, kind: u32) -> Result<u64, u32> {
+/// `NtDuplicateToken` with a `SECURITY_QUALITY_OF_SERVICE` of `level`: its
+/// status. The call itself stores the handle at `out`, so that a bad pointer
+/// there is `ERROR_NOACCESS` and leaves no handle (D1327).
+fn duplicate(token: SPtr, access: u32, attributes: u32, level: u32, kind: u32, out: u64) -> u32 {
     // Length, ImpersonationLevel, ContextTrackingMode and EffectiveOnly.
     let mut qos: [u32; 3] = [12, level, 0];
     let mut oa = ObjectAttributes::new(0, attributes);
     oa.security_quality_of_service = narrow(ptr::addr_of(&mut qos));
-    let mut new: SPtr = 0;
-    let s = imports::NtDuplicateToken(wide_s(token), access, ptr::addr_of(&mut oa), 0, kind, ptr::addr_of(&mut new));
-    if NtStatus(s).is_success() { Ok(wide_s(new)) } else { Err(s) }
-}
-
-/// The handle at `out` for the result of a call that makes one.
-fn handle_to(out: Ptr, r: Result<u64, u32>) -> u32 {
-    match r {
-        Err(s) => bool_of(s),
-        Ok(h) => {
-            ptr::write_ptr(wide(out), h);
-            1
-        }
-    }
+    imports::NtDuplicateToken(wide_s(token), access, ptr::addr_of(&mut oa), 0, kind, out)
 }
 
 /// An impersonation token like `token`, whose handle needs `TOKEN_DUPLICATE`,
-/// for `SetThreadToken`: the new handle has `TOKEN_IMPERSONATE` and
-/// `TOKEN_QUERY` (Learn).
+/// for `SetThreadToken`: the new handle, stored at `out`, has
+/// `TOKEN_IMPERSONATE` and `TOKEN_QUERY` (Learn).
+fn impersonation_copy(token: SPtr, level: u32, out: u64) -> u32 {
+    duplicate(token, TOKEN_IMPERSONATE | TOKEN_QUERY, 0, level, TOKEN_IMPERSONATION, out)
+}
+
+/// [`impersonation_copy`]'s handle, or the NTSTATUS.
 pub(crate) fn to_impersonate(token: SPtr, level: u32) -> Result<u64, u32> {
-    duplicate(token, TOKEN_IMPERSONATE | TOKEN_QUERY, 0, level, TOKEN_IMPERSONATION)
+    let mut new: SPtr = 0;
+    let s = impersonation_copy(token, level, ptr::addr_of(&mut new));
+    if NtStatus(s).is_success() { Ok(wide_s(new)) } else { Err(s) }
 }
 
 /// `BOOL DuplicateToken(HANDLE ExistingTokenHandle, SECURITY_IMPERSONATION_LEVEL
 /// ImpersonationLevel, PHANDLE DuplicateTokenHandle)`
 #[unsafe(no_mangle)]
 pub extern "system" fn DuplicateToken(token: SPtr, level: u32, new: Ptr) -> u32 {
-    handle_to(new, to_impersonate(token, level))
+    bool_of(impersonation_copy(token, level, wide(new)))
 }
 
 /// `BOOL DuplicateTokenEx(HANDLE hExistingToken, DWORD dwDesiredAccess,
@@ -68,7 +63,7 @@ pub extern "system" fn DuplicateTokenEx(
     kind: u32,
     new: Ptr,
 ) -> u32 {
-    handle_to(new, duplicate(token, access, inherit(wide(attributes)), level, kind))
+    bool_of(duplicate(token, access, inherit(wide(attributes)), level, kind, wide(new)))
 }
 
 /// `BOOL SetTokenInformation(HANDLE TokenHandle, TOKEN_INFORMATION_CLASS
@@ -156,12 +151,9 @@ pub extern "system" fn CreateRestrictedToken(
         let delete = counted(delete_count, delete, 4, 12)?;
         let restrict = sids(restrict_count, restrict)?;
         let at = |b: &Option<HeapBlock>| b.as_ref().map_or(0, HeapBlock::addr);
-        let mut h: SPtr = 0;
-        let out = ptr::addr_of(&mut h);
-        let s = imports::NtFilterToken(wide_s(token), flags, at(&disable), at(&delete), at(&restrict), out);
-        if NtStatus(s).is_success() { Ok(wide_s(h)) } else { Err(s) }
+        Ok(imports::NtFilterToken(wide_s(token), flags, at(&disable), at(&delete), at(&restrict), wide(new)))
     };
-    handle_to(new, made())
+    bool_of(made().unwrap_or_else(|s: u32| s))
 }
 
 /// `BOOL ImpersonateAnonymousToken(HANDLE ThreadHandle)`

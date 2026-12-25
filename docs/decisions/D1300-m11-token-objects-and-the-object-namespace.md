@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-25
 - **Milestone:** M11
-- **Amended by:** D1301
+- **Amended by:** D1301, D1327
 - **Superseded by:** —
 
 Package P05 of the base API plan gives the NT layer real token objects and a

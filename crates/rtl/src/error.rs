@@ -77,6 +77,7 @@ const TABLE: &[(u32, u32)] = &[
     (0xC000_005B, 1308),        // INVALID_PRIMARY_GROUP (D1281)
     (0xC000_005C, 1309),        // NO_IMPERSONATION_TOKEN (D909)
     (0xC000_005D, 1310),        // CANT_DISABLE_MANDATORY (D1301, inferred from the names)
+    (0xC000_005F, 1312),        // NO_SUCH_LOGON_SESSION (D1327)
     (0xC000_0060, 1313),        // NO_SUCH_PRIVILEGE (D1281)
     (0xC000_0061, 1314),        // PRIVILEGE_NOT_HELD
     (0xC000_0077, 1336),        // INVALID_ACL -> ERROR_INVALID_ACL (D307)
@@ -226,6 +227,7 @@ mod tests {
         assert_eq!(dos_error(0xC000_0278), 4392, "an empty symlink target (D833)");
         assert_eq!(dos_error(0xC000_0056), 5, "a delete pending (D292)");
         assert_eq!(dos_error(0xC000_005D), 1310, "a mandatory group disabled (D1301)");
+        assert_eq!(dos_error(0xC000_005F), 1312, "no linked token (D1327)");
         assert_eq!(dos_error(0xC000_02B3), 629, "a deny-only group enabled (D1301)");
         assert_eq!(dos_error(0x0000_010B), 745, "a notify request cleaned up (D297)");
         assert_eq!(dos_error(0x0000_010C), 1022, "a notify overflow (D297)");

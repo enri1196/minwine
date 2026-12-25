@@ -9,6 +9,7 @@
 //! `read_unaligned`/`write_unaligned`. The memory helpers were ntdll's in
 //! M3; every guest DLL shares them from M4.
 
+use core::ffi::c_void;
 use core::fmt;
 use core::marker::PhantomData;
 use core::sync::atomic::{AtomicI32, AtomicU64, AtomicUsize, Ordering};
@@ -162,13 +163,20 @@ pub fn write_ptr(addr: u64, v: u64) {
     unsafe { core::ptr::write_unaligned(addr as *mut usize, v as usize) }
 }
 
+unsafe extern "C" {
+    // `intrinsics.rs`. Called by name: a debug build's `core::ptr::copy` and
+    // `write_bytes` panic on a NULL pointer, which has to fault (D1327).
+    fn memmove(dst: *mut c_void, src: *const c_void, len: usize) -> *mut c_void;
+    fn memset(dst: *mut c_void, byte: i32, len: usize) -> *mut c_void;
+}
+
 /// `memmove`: the ranges may overlap.
 pub fn copy(dst: u64, src: u64, len: u64) {
     if len == 0 {
         return;
     }
-    // SAFETY: guest-pointer contract above; `copy` allows overlap.
-    unsafe { core::ptr::copy(src as *const u8, dst as *mut u8, len as usize) }
+    // SAFETY: guest-pointer contract above; `memmove` allows overlap.
+    unsafe { memmove(dst as *mut c_void, src as *const c_void, len as usize) };
 }
 
 pub fn fill(dst: u64, len: u64, byte: u8) {
@@ -176,7 +184,15 @@ pub fn fill(dst: u64, len: u64, byte: u8) {
         return;
     }
     // SAFETY: guest-pointer contract above.
-    unsafe { core::ptr::write_bytes(dst as *mut u8, byte, len as usize) }
+    unsafe { memset(dst as *mut c_void, byte.into(), len as usize) };
+}
+
+/// A debug build panics on a slice at NULL, which has to fault (D1327).
+#[inline(always)]
+fn fault_on_null(addr: u64) {
+    if cfg!(debug_assertions) && addr == 0 {
+        read_u8(0);
+    }
 }
 
 /// The bytes at `addr`. The caller must not write them while the slice is
@@ -186,6 +202,7 @@ pub fn bytes<'a>(addr: u64, len: usize) -> &'a [u8] {
     if len == 0 {
         return &[];
     }
+    fault_on_null(addr);
     // SAFETY: guest-pointer contract above; bytes have no alignment
     // requirement.
     unsafe { core::slice::from_raw_parts(addr as *const u8, len) }
@@ -200,6 +217,7 @@ pub fn units<'a>(addr: u64, len: usize) -> &'a [u16] {
         return &[];
     }
     debug_assert!(addr.is_multiple_of(2));
+    fault_on_null(addr);
     // SAFETY: guest-pointer contract above; the caller's address is
     // aligned.
     unsafe { core::slice::from_raw_parts(addr as *const u16, len) }
