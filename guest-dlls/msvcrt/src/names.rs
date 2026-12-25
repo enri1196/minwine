@@ -2,6 +2,8 @@
 //! the cores ucrtbase uses (`crt_text::names`, `search`, `splitpath`) over
 //! msvcrt's own state.
 
+use core::cell::Cell;
+
 use crt_text::names::*;
 use crt_text::search::{Layout, find_first, find_next, findclose_in};
 use crt_text::splitpath::{makepath_s_at, split_s, split_unbounded};
@@ -115,14 +117,26 @@ splits! {
 fn searchenv(file: u64, var: u64, path: u64, size: u64) -> i32 {
     // The value stays msvcrt's: `searchenv_s_at` widens it before anything else
     // runs.
-    let value = if var == 0 { 0 } else { crate::startup::getenv(nt_types::narrow(var)) };
-    searchenv_s_at(Vc, file, value, path, size, false)
+    searchenv_s_at(
+        Vc,
+        file,
+        || if var == 0 { 0 } else { crate::startup::getenv(nt_types::narrow(var)) },
+        path,
+        size,
+        false,
+    )
 }
 
 fn wsearchenv(file: u64, var: u64, path: u64, size: u64) -> i32 {
-    let value = if var == 0 { 0 } else { crate::files::variable(var) };
-    let r = searchenv_s_at(Vc, file, value, path, size, true);
-    crate::heap::release(value);
+    let value = Cell::new(0);
+    let read = || {
+        if var != 0 {
+            value.set(crate::files::variable(var));
+        }
+        value.get()
+    };
+    let r = searchenv_s_at(Vc, file, read, path, size, true);
+    crate::heap::release(value.get());
     r
 }
 

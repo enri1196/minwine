@@ -19,7 +19,9 @@
 //! `{ state, FILE }` for the streams `fopen`, `_fdopen` and `tmpfile`
 //! create, where the caller's `FILE *` is the block's `FILE`. Open heap
 //! streams are listed for `fflush(NULL)` and the flush at exit; the list
-//! grows on demand, up to `_setmaxstdio`'s limit.
+//! grows on demand, up to `_setmaxstdio`'s limit. `fclose` keeps the block,
+//! for a later stream: the `FILE` of a closed stream stays one that is not
+//! open, whose lock can be taken, as an entry of Windows' `_iob` does.
 //!
 //! Text mode is the descriptor's (`lowio`): the buffer holds the
 //! translated bytes, so positions count each buffered LF as CR LF.
@@ -37,6 +39,7 @@ use nt_types::Ptr;
 
 use crt::abi::Iobuf;
 use crt::fileinfo::share;
+use crt_text::printf::copy_text;
 use crt_text::scanf::{Read, mb_to_wide_in, wide_to_mb_in};
 use guest_common::field;
 use guest_common::ptr::{self, GuestPtr, GuestSlice};
@@ -110,9 +113,12 @@ nt_types::abi_struct! {
 /// [`HeapStream::owner`] of a stream `tmpfile` or `tmpfile_s` made, which
 /// `_rmtmp` closes.
 const TEMPORARY: Ptr = Ptr::MAX;
+/// [`HeapStream::owner`] of a stream that `fclose` closed: [`new_stream`] may
+/// take it.
+const FREE: Ptr = Ptr::MAX - 1;
 
-/// The open heap streams: a heap array of `FILE` addresses (0 for a free
-/// entry) and its capacity, under `LIST_LOCK`.
+/// The heap streams, open and closed: a heap array of `FILE` addresses (0 for
+/// an entry not used yet) and its capacity, under `LIST_LOCK`.
 static LIST: AtomicU64 = AtomicU64::new(0);
 static LIST_CAPACITY: AtomicU64 = AtomicU64::new(0);
 static LIST_LOCK: CriticalSectionStorage = CriticalSectionStorage::new();
@@ -132,7 +138,7 @@ fn is_std(f: u64) -> bool {
     (iob()..std_stream(3)).contains(&f)
 }
 
-/// The open heap streams' list, `capacity` entries.
+/// The heap streams' list, `capacity` entries.
 fn list(capacity: u64) -> GuestSlice<u64> {
     GuestSlice::new(GuestPtr::new(LIST.load(R)), capacity as usize)
 }
@@ -223,6 +229,18 @@ impl Stream {
     pub fn failed(self) -> bool {
         self.flag() & IOERR != 0
     }
+    /// Whether the stream is open: one that is reads, writes or may do both.
+    fn is_open(self) -> bool {
+        self.flag() & (IOREAD | IOWRT | IORW) != 0
+    }
+    /// A read or write the stream is not open for.
+    #[cold]
+    #[inline(never)]
+    fn refuse(self) -> bool {
+        errno::set(EBADF);
+        self.or(IOERR);
+        false
+    }
 
     fn set_buffer(self, base: u64, size: u32) {
         let f = self.file();
@@ -304,9 +322,7 @@ impl Stream {
     fn start_writing(self) -> bool {
         let f = self.flag();
         if f & (IOWRT | IORW) == 0 {
-            errno::set(EBADF);
-            self.or(IOERR);
-            return false;
+            return self.refuse();
         }
         if f & IOREAD != 0 {
             // An update stream turning from reading: its unread bytes go.
@@ -354,7 +370,7 @@ impl Stream {
                 continue;
             }
             let k = left.min(size - pending);
-            ptr::copy(self.ptr(), src + done, k);
+            copy_text(self.ptr(), src + done, k);
             self.set_ptr(self.ptr() + k);
             done += k;
             if pending + k == size && !self.flush() {
@@ -469,9 +485,7 @@ impl Stream {
     fn start_reading(self) -> bool {
         let f = self.flag();
         if f & (IOREAD | IORW) == 0 {
-            errno::set(EBADF);
-            self.or(IOERR);
-            return false;
+            return self.refuse();
         }
         if f & IOWRT != 0 {
             // An update stream turning from writing: write out first.
@@ -614,7 +628,7 @@ impl Stream {
     /// then unused (`_flag` 0). False if it was not open, or the flush or
     /// the close failed.
     fn close(self) -> bool {
-        if self.flag() == 0 {
+        if !self.is_open() {
             errno::set(EINVAL);
             return false;
         }
@@ -683,19 +697,13 @@ pub static MAX_STREAMS: AtomicU32 = AtomicU32::new(512);
 /// lock. A stream that a failed `freopen` closed stays in the list, because the
 /// program may still name it, and is not open.
 fn open_streams() -> u32 {
-    let std = (0..3).filter(|&i| Stream(std_stream(i)).flag() != 0).count();
-    (std + list(LIST_CAPACITY.load(R)).iter().filter(|&f| f != 0 && Stream(f).flag() != 0).count()) as u32
+    let std = (0..3).filter(|&i| Stream(std_stream(i)).is_open()).count();
+    (std + list(LIST_CAPACITY.load(R)).iter().filter(|&f| f != 0 && Stream(f).is_open()).count()) as u32
 }
 
-/// Add `file` to the list of open heap streams; false, with `errno` set, if
-/// it cannot grow or [`MAX_STREAMS`] are open.
+/// Add `file` to the list of heap streams; false, with `errno` set, if it
+/// cannot grow. The caller holds the list's lock.
 fn register(file: u64) -> bool {
-    list_lock();
-    if open_streams() >= MAX_STREAMS.load(R) {
-        list_unlock();
-        errno::set(EMFILE);
-        return false;
-    }
     let cap = LIST_CAPACITY.load(R);
     let free = list(cap).iter().position(|f| f == 0);
     let slot = match free {
@@ -721,17 +729,7 @@ fn register(file: u64) -> bool {
         Some(i) => list(LIST_CAPACITY.load(R)).set(i, file),
         None => errno::set(ENOMEM),
     }
-    list_unlock();
     slot.is_some()
-}
-
-fn unregister(file: u64) {
-    list_lock();
-    let list = list(LIST_CAPACITY.load(R));
-    if let Some(i) = list.iter().position(|f| f == file) {
-        list.set(i, 0);
-    }
-    list_unlock();
 }
 
 /// Flush every open stream that is writing; false if any failed. At
@@ -780,7 +778,7 @@ fn close_streams(which: impl Fn(Ptr) -> bool) -> i32 {
         list_lock();
         let next = list(LIST_CAPACITY.load(R))
             .iter()
-            .find(|&f| f != 0 && Stream(f).flag() != 0 && which(field!(Stream(f).block(), HeapStream.owner).read()));
+            .find(|&f| f != 0 && Stream(f).is_open() && which(field!(Stream(f).block(), HeapStream.owner).read()));
         list_unlock();
         // Closed outside the list's lock, which `fclose` takes after the
         // stream's own.
@@ -817,7 +815,7 @@ pub fn take_child(file: u64) -> u64 {
     }
     let owner = field!(Stream(file).block(), HeapStream.owner);
     match owner.read() {
-        TEMPORARY => 0,
+        TEMPORARY | FREE => 0,
         child => {
             owner.write(0);
             nt_types::wide(child)
@@ -843,9 +841,39 @@ pub fn flush_at_detach() {
     flush_streams(true);
 }
 
-/// A new heap stream over `fd` with `_flag` `flags`, listed and with its
-/// lock made; or 0 with `ENOMEM`.
+/// A heap stream over `fd` with `_flag` `flags`, one that `fclose` closed or a
+/// new one; or 0 with `ENOMEM`, or `EMFILE` when [`MAX_STREAMS`] are open.
 pub fn new_stream(fd: i32, flags: u32) -> u64 {
+    list_lock();
+    let file = if open_streams() < MAX_STREAMS.load(R) {
+        let free = list(LIST_CAPACITY.load(R)).iter().find(|&f| f != 0 && claim(f));
+        let file = free.unwrap_or_else(make_stream);
+        if file != 0 {
+            Stream(file).open_as(fd, flags);
+        }
+        file
+    } else {
+        errno::set(EMFILE);
+        0
+    };
+    list_unlock();
+    file
+}
+
+/// Take the heap stream `file` if `fclose` has given it up. The caller holds
+/// the list's lock.
+fn claim(file: u64) -> bool {
+    let owner = field!(Stream(file).block(), HeapStream.owner);
+    let free = owner.read() == FREE;
+    if free {
+        owner.write(0);
+    }
+    free
+}
+
+/// A new heap stream that is not open, listed and with its lock made; or 0
+/// with `ENOMEM`. The caller holds the list's lock.
+fn make_stream() -> u64 {
     let block = GuestPtr::<HeapStream>::new(heap::alloc(size_of::<HeapStream>() as u64, true));
     if block.is_null() {
         errno::set(ENOMEM);
@@ -853,7 +881,6 @@ pub fn new_stream(fd: i32, flags: u32) -> u64 {
     }
     RtlInitializeCriticalSection(field!(block, HeapStream.lock).addr());
     let file = field!(block, HeapStream.file).addr();
-    Stream(file).open_as(fd, flags);
     if !register(file) {
         RtlDeleteCriticalSection(field!(block, HeapStream.lock).addr());
         heap::release(block.addr());
@@ -1007,25 +1034,28 @@ pub extern "C" fn fgets(buffer: Ptr, n: i32, file: Ptr) -> u64 {
         errno::set(EINVAL);
         return 0;
     }
-    let out = GuestPtr::<u8>::new(buffer);
+    let room = n as u64 - 1;
     with(file, 0, |s| {
         let mut i = 0u64;
-        while i + 1 < n as u64 {
-            match s.read_byte() {
-                Some(b) => {
-                    out.add(i as usize).write(b);
-                    i += 1;
-                    if b == b'\n' {
-                        break;
-                    }
-                }
-                None => break,
-            }
-        }
-        if i == 0 && n > 1 {
+        if room > 0 && !s.start_reading() {
             return 0;
         }
-        out.add(i as usize).write(0);
+        while i < room && (s.cnt() > 0 || s.fill()) {
+            let (from, have) = (s.ptr(), s.cnt().min(room - i));
+            let line = ptr::bytes(from, have as usize).iter().position(|&b| b == b'\n');
+            let k = line.map_or(have, |at| at as u64 + 1);
+            ptr::copy(buffer + i, from, k);
+            s.set_ptr(from + k);
+            s.set_cnt(s.cnt() - k);
+            i += k;
+            if line.is_some() {
+                break;
+            }
+        }
+        if i == 0 && room > 0 {
+            return 0;
+        }
+        GuestPtr::<u8>::new(buffer).add(i as usize).write(0);
         buffer
     })
 }
@@ -1102,7 +1132,8 @@ pub extern "C" fn setbuf(file: Ptr, buffer: Ptr) {
     }
 }
 
-/// `int fclose(FILE *stream)`: a heap stream's block is freed.
+/// `int fclose(FILE *stream)`: a heap stream's block is kept for the next
+/// stream.
 #[unsafe(no_mangle)]
 pub extern "C" fn fclose(file: Ptr) -> i32 {
     let file = nt_types::wide(file);
@@ -1113,10 +1144,12 @@ pub extern "C" fn fclose(file: Ptr) -> i32 {
         if child != 0 {
             crate::imports::CloseHandle(child);
         }
-        unregister(file);
-        let block = Stream(file).block();
-        RtlDeleteCriticalSection(field!(block, HeapStream.lock).addr());
-        heap::release(block.addr());
+        list_lock();
+        // Not if `new_stream` took the block of a stream closed before.
+        if !Stream(file).is_open() {
+            field!(Stream(file).block(), HeapStream.owner).write(FREE);
+        }
+        list_unlock();
     }
     if ok { 0 } else { EOF }
 }
@@ -1277,6 +1310,7 @@ fn parse_mode(mode: &Text) -> Option<Mode> {
             b'R' => m.oflag |= O_RANDOM,
             b'D' => m.oflag |= O_TEMPORARY,
             b'T' => m.oflag |= O_SHORT_LIVED,
+            b'N' => m.oflag |= O_NOINHERIT,
             _ => {}
         }
         i += 1;
@@ -1374,8 +1408,14 @@ pub extern "C" fn freopen(path: Ptr, mode: Ptr, file: Ptr) -> u64 {
 
 /// [`freopen`] with a share flag.
 pub fn reopen(path: Text, mode: Text, shflag: i32, file: u64) -> u64 {
+    if file != 0 && !is_std(file) {
+        // One that `fclose` closed is the caller's again.
+        list_lock();
+        claim(file);
+        list_unlock();
+    }
     with(file, 0, |s| {
-        if s.flag() != 0 {
+        if s.is_open() {
             s.close();
         }
         if !is_std(file) {

@@ -1483,7 +1483,7 @@ twin! {
 /// [`searchenv_s_at`] over the variable `var` of `st`'s own environment table
 /// (D888), so the twin sees the OS state's.
 fn searchenv_at(st: errno::State, file: u64, var: u64, path: u64, size: u64, wide: bool) -> i32 {
-    let value = if var == 0 || file == 0 { 0 } else { getenv_impl(st, var, wide) };
+    let value = || if var == 0 { 0 } else { getenv_impl(st, var, wide) };
     crt_text::names::searchenv_s_at(st, file, value, path, size, wide)
 }
 

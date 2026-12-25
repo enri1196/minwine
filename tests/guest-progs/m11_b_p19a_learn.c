@@ -20,7 +20,7 @@
     X(int, _scwprintf_p_l, (W, _locale_t, ...)) \
     X(int, _vsprintf_p, (char *, size_t, S, va_list)) \
     X(int, _vswprintf_p_l, (wchar_t *, size_t, W, _locale_t, va_list)) \
-    X(int, _vswprintf_l, (wchar_t *, size_t, W, _locale_t, va_list)) \
+    X(int, _vswprintf_l, (wchar_t *, W, _locale_t, va_list)) \
     X(int, vswprintf, (wchar_t *, W, va_list)) \
     X(int, vswprintf_s, (wchar_t *, size_t, W, va_list)) \
     X(int, _vswprintf_c, (wchar_t *, size_t, W, va_list)) \
@@ -59,7 +59,7 @@ static int checks, failures;
     }
 V(_vsprintf_p, (char *b, size_t n, S f, ...), (b, n, f, ap))
 V(_vswprintf_p_l, (wchar_t *b, size_t n, W f, ...), (b, n, f, NULL, ap))
-V(_vswprintf_l, (wchar_t *b, size_t n, W f, ...), (b, n, f, NULL, ap))
+V(_vswprintf_l, (wchar_t *b, W f, ...), (b, f, NULL, ap))
 V(vswprintf, (wchar_t *b, W f, ...), (b, f, ap))
 V(vswprintf_s, (wchar_t *b, size_t n, W f, ...), (b, n, f, ap))
 V(_vswprintf_c, (wchar_t *b, size_t n, W f, ...), (b, n, f, ap))
@@ -110,17 +110,17 @@ static void room(void) {
     SAME(errname(), "ERANGE", "_sprintf_s_l, no room");
     IS(v_vswprintf_s(w, 6, L"%d", 12345), 5, "vswprintf_s, just enough");
     SAME(units(w, 6), "12345\\0000", "vswprintf_s, just enough");
-    // "vsprintf": vswprintf has no count here (<wchar.h> of these headers),
-    // _vswprintf_c and _vswprintf_l have, and "always terminate" (D1328).
+    // vswprintf has no count here (<wchar.h> of these headers), nor has
+    // _vswprintf_l, whose header has one (known only from Wine); _vswprintf_c
+    // has, and that it always terminates is inferred (D1328).
     IS(v_vswprintf(w, L"%d-%s", 7, L"x"), 3, "vswprintf");
     SAME(units(w, 4), "7-x\\0000", "vswprintf");
     FILL(w);
     IS(v__vswprintf_c(w, 4, L"%s", L"abcdefg") < 0, 1, "_vswprintf_c, no room");
     SAME(units(w, 5), "abc\\0000\\2323", "_vswprintf_c, no room");
     FILL(w);
-    IS(v__vswprintf_l(w, 4, L"%d", 12345) < 0, 1, "_vswprintf_l, no room");
-    SAME(units(w, 5), "123\\0000\\2323", "_vswprintf_l, no room");
-    IS(v__vswprintf_l(w, 8, L"%d", 12345), 5, "_vswprintf_l");
+    IS(v__vswprintf_l(w, L"%d-%s", 7, L"x"), 3, "_vswprintf_l");
+    SAME(units(w, 5), "7-x\\0000\\2323", "_vswprintf_l");
     // Nothing to write to, or nothing to format: "-1, errno is EINVAL".
     IS(ERR(p__snprintf(NULL, 5, "x")), -1, "_snprintf, NULL with a count");
     SAME(errname(), "EINVAL", "_snprintf, NULL with a count");

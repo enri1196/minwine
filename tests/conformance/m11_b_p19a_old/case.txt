@@ -1,0 +1,7 @@
+# M11, D1328: the rules msvcrt.dll keeps from the C runtimes before Visual Studio 2015, closed
+# streams, long input and inherited descriptors (tests/guest-progs/m11_b_p19a_old.c).
+exe = m11_b_p19a_old.exe
+since = M11
+timeout-seconds = 60
+profiles = no-display
+oracle = no

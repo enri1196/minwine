@@ -14,7 +14,7 @@ use crt_text::time::*;
 use nt_types::{Ptr, wide};
 
 use super::{Msvcrt, Vc};
-use crate::printf::config;
+use crate::printf::{checked, config};
 
 /// `int swprintf(wchar_t *buffer, const wchar_t *format, ...)`: msvcrt's has
 /// no `count`, which Visual C++ 2005 put into the header as an inline function
@@ -26,12 +26,12 @@ pub extern "C" fn swprintf_va(buf: Ptr, format: Ptr, va: Ptr) -> i32 {
 /// `int swprintf_s(wchar_t *buffer, size_t size, const wchar_t *format, ...)`:
 /// a text that does not fit is `ERANGE`, -1 and an empty string.
 pub extern "C" fn swprintf_s_va(buf: Ptr, size: Ptr, format: Ptr, va: Ptr) -> i32 {
-    common_vsprintf_s::<u16>(Vc, &config(), wide(buf), wide(size), wide(format), wide(va))
+    common_vsprintf_s::<u16>(Vc, &checked(), wide(buf), wide(size), wide(format), wide(va))
 }
 
 /// `int _swprintf_s_l(buffer, size, format, _locale_t locale, ...)`
 pub extern "C" fn swprintf_s_l_va(buf: Ptr, size: Ptr, format: Ptr, locale: Ptr, va: Ptr) -> i32 {
-    common_vsprintf_s::<u16>(Msvcrt(wide(locale)), &config(), wide(buf), wide(size), wide(format), wide(va))
+    common_vsprintf_s::<u16>(Msvcrt(wide(locale)), &checked(), wide(buf), wide(size), wide(format), wide(va))
 }
 
 /// `int _swprintf_c(wchar_t *buffer, size_t count, const wchar_t *format,
@@ -58,7 +58,7 @@ pub fn conforming<C: Unit>(st: Msvcrt, buf: u64, count: u64, format: u64, va: u6
 /// `int _swprintf_p_l(wchar_t *buffer, size_t count, const wchar_t *format,
 /// _locale_t locale, ...)`: `%n$` and `*n$` name arguments by position.
 pub extern "C" fn swprintf_p_l_va(buf: Ptr, count: Ptr, format: Ptr, locale: Ptr, va: Ptr) -> i32 {
-    let cfg = Config { positional: true, ..config() };
+    let cfg = Config { positional: true, ..checked() };
     common_vsprintf_with::<u16>(Msvcrt(wide(locale)), &cfg, wide(buf), wide(count), wide(format), wide(va))
 }
 

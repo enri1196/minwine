@@ -57,6 +57,19 @@ impl<S: Crt> Env for GuestEnv<S> {
     }
 }
 
+/// Copy `n` bytes that do not overlap. A few go one by one, as they were just
+/// written: a wider read, `memcpy`'s too, has to wait for those writes.
+#[inline]
+pub fn copy_text(to: u64, from: u64, n: u64) {
+    if n > 32 {
+        return ptr::copy(to, from, n);
+    }
+    let (to, from) = (GuestPtr::<u8>::new(to), GuestPtr::<u8>::new(from));
+    for i in 0..n as usize {
+        to.add(i).write(from.add(i).read());
+    }
+}
+
 /// Output to a caller's buffer of `cap` units, counting everything.
 pub struct BufOut {
     pub buf: u64,
@@ -70,7 +83,7 @@ impl<C: Unit> Out<C> for BufOut {
         let room = self.cap.saturating_sub(self.n);
         let k = (s.len() as u64).min(room);
         if k > 0 {
-            ptr::copy(self.buf + self.unit * self.n, s.as_ptr() as u64, k * self.unit);
+            copy_text(self.buf + self.unit * self.n, s.as_ptr() as u64, k * self.unit);
         }
         self.n += s.len() as u64;
     }

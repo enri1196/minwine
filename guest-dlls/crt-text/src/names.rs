@@ -492,7 +492,7 @@ fn search_wide(file: u64, dirs: u64, out: &mut [u16; SEARCH_MAX]) -> Search {
 /// the empty string). A path too long for `pathname` leaves an empty
 /// string and is `ERANGE` through the handler (inferred, as `_wmakepath_s`).
 /// Narrow names convert with the file code page of `st`'s locale (D890).
-pub fn searchenv_s_at(st: impl Crt, file: u64, value: u64, path: u64, size: u64, wide: bool) -> i32 {
+pub fn searchenv_s_at(st: impl Crt, file: u64, value: impl FnOnce() -> u64, path: u64, size: u64, wide: bool) -> i32 {
     if path == 0 || file == 0 || size == 0 {
         return invalid::fail_in(st, EINVAL);
     }
@@ -502,6 +502,7 @@ pub fn searchenv_s_at(st: impl Crt, file: u64, value: u64, path: u64, size: u64,
         errno::set_in(st, ENOENT);
         return ENOENT;
     }
+    let value = value();
     let mut out = [0u16; SEARCH_MAX];
     let found = if wide {
         search_wide(file, value, &mut out)

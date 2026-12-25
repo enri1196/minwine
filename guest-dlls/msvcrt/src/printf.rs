@@ -4,17 +4,19 @@
 //! The legacy options: three-digit exponents (`1.000000e+000`),
 //! infinities and NaNs spelled `1.#INF`, `1.#QNAN`, `1.#IND` and `1.#SNAN`
 //! (rounded as digits, so `%.2f` of infinity is `1.#J`), exact ties
-//! rounded away from zero, `hh` read as `h`, and `%n` allowed. A `va_list` is a pointer to
-//! 8-byte slots on Win64, 4-byte ones on x86. `fprintf`, `sprintf`, `_snprintf`
+//! rounded away from zero, and `%n` allowed. The format language and the
+//! number of digits are those before Visual Studio 2015
+//! ([`printf::Config::msvcrt`], D1328). A `va_list` is a pointer to 8-byte slots on
+//! Win64, 4-byte ones on x86. `fprintf`, `sprintf`, `_snprintf`
 //! and `sscanf` are variadic:
 //! their exports are the thunks in [`crate::ptr`], which call the `*_va`
 //! functions here with the address of the first variadic slot. A stream
 //! is locked for the whole call.
 //!
-//! Not as on Windows: digits past the 17th significant one are exact
-//! here (`%.20f` of 0.1 is `0.10000000000000000555`), as the pinned Wine
-//! prints them; Windows' msvcrt was not observed. A bad format
-//! specification makes the call return -1 with `EINVAL`.
+//! A character that has no meaning as a conversion is copied (Learn, "Format
+//! specification syntax"). Only the `_s` functions check the format (Learn,
+//! "printf_s"), and here the `_p` functions too: a bad specification makes
+//! them return -1 with `EINVAL`.
 
 use crt::printf::{self, LEGACY_MSVCRT_COMPATIBILITY, LEGACY_THREE_DIGIT_EXPONENTS, LEGACY_WIDE_SPECIFIERS, Out, Unit};
 use crt::scanf::{self, Config};
@@ -25,7 +27,7 @@ use guest_common::ptr::{GuestPtr, Pod};
 use nt_types::{Ptr, wide};
 
 use crate::errno::{self, EINVAL};
-use crate::stdio::{self, Stream, WideError, stdout};
+use crate::stdio::{self, Stream, stdout};
 use crate::text::format::conforming;
 use crate::text::{Msvcrt, Vc};
 
@@ -33,11 +35,17 @@ use crate::text::{Msvcrt, Vc};
 const OPTIONS: u64 = LEGACY_MSVCRT_COMPATIBILITY | LEGACY_THREE_DIGIT_EXPONENTS | LEGACY_WIDE_SPECIFIERS;
 
 pub fn config() -> printf::Config {
+    printf::Config { lenient: true, ..checked() }
+}
+
+/// The `_s` functions': a bad specification is an error.
+pub fn checked() -> printf::Config {
     printf::Config {
         options: OPTIONS,
         mxcsr: crate::ptr::mxcsr(),
         count_output: true,
-        msvcrt_sizes: true,
+        msvcrt: true,
+        lenient: false,
         positional: false,
         t_size: false,
     }
@@ -46,33 +54,36 @@ pub fn config() -> printf::Config {
 /// Narrow output to a locked stream.
 struct StreamOut {
     s: Stream,
+    /// Something was not written.
+    failed: bool,
 }
 
 impl Out<u8> for StreamOut {
     fn put(&mut self, s: &[u8]) {
-        self.s.write(s.as_ptr() as u64, s.len() as u64);
+        let n = s.len() as u64;
+        self.failed |= self.s.write(s.as_ptr() as u64, n) != n;
     }
 }
 
-/// Wide output to a locked stream ([`Stream::put_wide`]); nothing more after a
-/// character that has no bytes in the locale.
+/// Wide output to a locked stream ([`Stream::put_wide`]); nothing more after an
+/// error or a character that has no bytes in the locale.
 struct WideOut {
     st: Msvcrt,
     s: Stream,
-    unmappable: bool,
+    failed: bool,
 }
 
 impl Out<u16> for WideOut {
     fn put(&mut self, s: &[u16]) {
-        if !self.unmappable {
-            self.unmappable = self.s.put_wide(self.st, s.iter().copied()) == Err(WideError::Unmappable);
+        if !self.failed {
+            self.failed = self.s.put_wide(self.st, s.iter().copied()).is_err();
         }
     }
 }
 
 /// The options of the `_p` forms: `%n$` and `*n$` name arguments by position.
 fn positional() -> printf::Config {
-    printf::Config { positional: true, ..config() }
+    printf::Config { positional: true, ..checked() }
 }
 
 /// Format to `file`, locked for the whole call.
@@ -82,10 +93,10 @@ fn narrow_to(st: Msvcrt, cfg: &printf::Config, file: u64, format: u64, va: u64) 
         return -1;
     }
     stdio::with(file, -1, |s| {
-        let failed = s.failed();
-        let r = printf::format::<u8, _, _>(format, &mut GuestEnv::new_in(st, va), &mut StreamOut { s }, cfg);
+        let mut out = StreamOut { s, failed: false };
+        let r = printf::format::<u8, _, _>(format, &mut GuestEnv::new_in(st, va), &mut out, cfg);
         let n = to_result(st, r);
-        if n >= 0 && s.failed() && !failed { -1 } else { n }
+        if out.failed { -1 } else { n }
     })
 }
 
@@ -98,11 +109,10 @@ fn wide_to(st: Msvcrt, cfg: &printf::Config, file: u64, format: u64, va: u64) ->
         return -1;
     }
     stdio::with(file, -1, |s| {
-        let failed = s.failed();
-        let mut out = WideOut { st, s, unmappable: false };
+        let mut out = WideOut { st, s, failed: false };
         let r = printf::format::<u16, _, _>(format, &mut GuestEnv::new_in(st, va), &mut out, cfg);
         let n = to_result(st, r);
-        if n >= 0 && (out.unmappable || (s.failed() && !failed)) { -1 } else { n }
+        if out.failed { -1 } else { n }
     })
 }
 
@@ -255,8 +265,10 @@ macro_rules! forms {
     )*};
 }
 
-// Into the caller's buffer. The `_p` forms and `vswprintf`, which like
-// `swprintf` has no count here, go by the bounded functions' rules.
+// Into the caller's buffer. The `_p` forms, `vswprintf` and `_vswprintf_l` go
+// by the bounded functions' rules; the last two have no count here, as
+// `swprintf`. The header's `_vswprintf_l` has one: that msvcrt.dll's export has
+// none is known only from Wine.
 forms! {
     _vsnprintf_l(buf: Ptr, count: Ptr, format: Ptr, locale: Ptr, va: Ptr) =>
         bounded::<u8>(Msvcrt(locale), buf, count, format, va);
@@ -268,22 +280,20 @@ forms! {
     _vswprintf_c(buf: Ptr, count: Ptr, format: Ptr, va: Ptr) => conforming::<u16>(Vc, buf, count, format, va);
     _vswprintf_c_l(buf: Ptr, count: Ptr, format: Ptr, locale: Ptr, va: Ptr) =>
         conforming::<u16>(Msvcrt(locale), buf, count, format, va);
-    // With a count, as the SDK declares it and Learn documents it; that it
-    // cuts and terminates as `_vswprintf_c_l` does is inferred.
-    _vswprintf_l(buf: Ptr, count: Ptr, format: Ptr, locale: Ptr, va: Ptr) =>
-        conforming::<u16>(Msvcrt(locale), buf, count, format, va);
     _vsnprintf_s(buf: Ptr, size: Ptr, count: Ptr, format: Ptr, va: Ptr) =>
-        common_vsnprintf_s::<u8>(Vc, &config(), buf, size, count, format, va);
+        common_vsnprintf_s::<u8>(Vc, &checked(), buf, size, count, format, va);
     _vsnprintf_s_l(buf: Ptr, size: Ptr, count: Ptr, format: Ptr, locale: Ptr, va: Ptr) =>
-        common_vsnprintf_s::<u8>(Msvcrt(locale), &config(), buf, size, count, format, va);
+        common_vsnprintf_s::<u8>(Msvcrt(locale), &checked(), buf, size, count, format, va);
     _vsnwprintf_s(buf: Ptr, size: Ptr, count: Ptr, format: Ptr, va: Ptr) =>
-        common_vsnprintf_s::<u16>(Vc, &config(), buf, size, count, format, va);
+        common_vsnprintf_s::<u16>(Vc, &checked(), buf, size, count, format, va);
     _vsnwprintf_s_l(buf: Ptr, size: Ptr, count: Ptr, format: Ptr, locale: Ptr, va: Ptr) =>
-        common_vsnprintf_s::<u16>(Msvcrt(locale), &config(), buf, size, count, format, va);
+        common_vsnprintf_s::<u16>(Msvcrt(locale), &checked(), buf, size, count, format, va);
     _vsprintf_l(buf: Ptr, format: Ptr, locale: Ptr, va: Ptr) =>
         common_vsprintf_with::<u8>(Msvcrt(locale), &config(), buf, u64::MAX, format, va);
     vswprintf(buf: Ptr, format: Ptr, va: Ptr) =>
         common_vsprintf_with::<u16>(Vc, &config(), buf, u64::MAX, format, va);
+    _vswprintf_l(buf: Ptr, format: Ptr, locale: Ptr, va: Ptr) =>
+        common_vsprintf_with::<u16>(Msvcrt(locale), &config(), buf, u64::MAX, format, va);
     _vsprintf_p(buf: Ptr, count: Ptr, format: Ptr, va: Ptr) =>
         common_vsprintf_with::<u8>(Vc, &positional(), buf, count, format, va);
     _vsprintf_p_l(buf: Ptr, count: Ptr, format: Ptr, locale: Ptr, va: Ptr) =>
@@ -291,11 +301,11 @@ forms! {
     _vswprintf_p_l(buf: Ptr, count: Ptr, format: Ptr, locale: Ptr, va: Ptr) =>
         common_vsprintf_with::<u16>(Msvcrt(locale), &positional(), buf, count, format, va);
     _vsprintf_s_l(buf: Ptr, size: Ptr, format: Ptr, locale: Ptr, va: Ptr) =>
-        common_vsprintf_s::<u8>(Msvcrt(locale), &config(), buf, size, format, va);
+        common_vsprintf_s::<u8>(Msvcrt(locale), &checked(), buf, size, format, va);
     vswprintf_s(buf: Ptr, size: Ptr, format: Ptr, va: Ptr) =>
-        common_vsprintf_s::<u16>(Vc, &config(), buf, size, format, va);
+        common_vsprintf_s::<u16>(Vc, &checked(), buf, size, format, va);
     _vswprintf_s_l(buf: Ptr, size: Ptr, format: Ptr, locale: Ptr, va: Ptr) =>
-        common_vsprintf_s::<u16>(Msvcrt(locale), &config(), buf, size, format, va);
+        common_vsprintf_s::<u16>(Msvcrt(locale), &checked(), buf, size, format, va);
 }
 
 // The length only.
@@ -307,40 +317,39 @@ forms! {
     _vscwprintf_p_l(format: Ptr, locale: Ptr, va: Ptr) => length::<u16>(Msvcrt(locale), &positional(), format, va);
 }
 
-// To a stream, and to stdout. The `_s` forms check the format as every form
-// here does: a bad specification is `EINVAL`.
+// To a stream, and to stdout.
 forms! {
     _vfprintf_l(file: Ptr, format: Ptr, locale: Ptr, va: Ptr) =>
         narrow_to(Msvcrt(locale), &config(), file, format, va);
     _vfprintf_p(file: Ptr, format: Ptr, va: Ptr) => narrow_to(Vc, &positional(), file, format, va);
     _vfprintf_p_l(file: Ptr, format: Ptr, locale: Ptr, va: Ptr) =>
         narrow_to(Msvcrt(locale), &positional(), file, format, va);
-    vfprintf_s(file: Ptr, format: Ptr, va: Ptr) => narrow_to(Vc, &config(), file, format, va);
+    vfprintf_s(file: Ptr, format: Ptr, va: Ptr) => narrow_to(Vc, &checked(), file, format, va);
     _vfprintf_s_l(file: Ptr, format: Ptr, locale: Ptr, va: Ptr) =>
-        narrow_to(Msvcrt(locale), &config(), file, format, va);
+        narrow_to(Msvcrt(locale), &checked(), file, format, va);
     vfwprintf(file: Ptr, format: Ptr, va: Ptr) => wide_to(Vc, &config(), file, format, va);
     _vfwprintf_l(file: Ptr, format: Ptr, locale: Ptr, va: Ptr) =>
         wide_to(Msvcrt(locale), &config(), file, format, va);
     _vfwprintf_p(file: Ptr, format: Ptr, va: Ptr) => wide_to(Vc, &positional(), file, format, va);
     _vfwprintf_p_l(file: Ptr, format: Ptr, locale: Ptr, va: Ptr) =>
         wide_to(Msvcrt(locale), &positional(), file, format, va);
-    vfwprintf_s(file: Ptr, format: Ptr, va: Ptr) => wide_to(Vc, &config(), file, format, va);
+    vfwprintf_s(file: Ptr, format: Ptr, va: Ptr) => wide_to(Vc, &checked(), file, format, va);
     _vfwprintf_s_l(file: Ptr, format: Ptr, locale: Ptr, va: Ptr) =>
-        wide_to(Msvcrt(locale), &config(), file, format, va);
+        wide_to(Msvcrt(locale), &checked(), file, format, va);
     vprintf(format: Ptr, va: Ptr) => narrow_to(Vc, &config(), stdout(), format, va);
     _vprintf_l(format: Ptr, locale: Ptr, va: Ptr) => narrow_to(Msvcrt(locale), &config(), stdout(), format, va);
     _vprintf_p(format: Ptr, va: Ptr) => narrow_to(Vc, &positional(), stdout(), format, va);
     _vprintf_p_l(format: Ptr, locale: Ptr, va: Ptr) =>
         narrow_to(Msvcrt(locale), &positional(), stdout(), format, va);
-    vprintf_s(format: Ptr, va: Ptr) => narrow_to(Vc, &config(), stdout(), format, va);
-    _vprintf_s_l(format: Ptr, locale: Ptr, va: Ptr) => narrow_to(Msvcrt(locale), &config(), stdout(), format, va);
+    vprintf_s(format: Ptr, va: Ptr) => narrow_to(Vc, &checked(), stdout(), format, va);
+    _vprintf_s_l(format: Ptr, locale: Ptr, va: Ptr) => narrow_to(Msvcrt(locale), &checked(), stdout(), format, va);
     vwprintf(format: Ptr, va: Ptr) => wide_to(Vc, &config(), stdout(), format, va);
     _vwprintf_l(format: Ptr, locale: Ptr, va: Ptr) => wide_to(Msvcrt(locale), &config(), stdout(), format, va);
     _vwprintf_p(format: Ptr, va: Ptr) => wide_to(Vc, &positional(), stdout(), format, va);
     _vwprintf_p_l(format: Ptr, locale: Ptr, va: Ptr) =>
         wide_to(Msvcrt(locale), &positional(), stdout(), format, va);
-    vwprintf_s(format: Ptr, va: Ptr) => wide_to(Vc, &config(), stdout(), format, va);
-    _vwprintf_s_l(format: Ptr, locale: Ptr, va: Ptr) => wide_to(Msvcrt(locale), &config(), stdout(), format, va);
+    vwprintf_s(format: Ptr, va: Ptr) => wide_to(Vc, &checked(), stdout(), format, va);
+    _vwprintf_s_l(format: Ptr, locale: Ptr, va: Ptr) => wide_to(Msvcrt(locale), &checked(), stdout(), format, va);
 }
 
 /// To the console, never through stdout (`crt_text::conio`).

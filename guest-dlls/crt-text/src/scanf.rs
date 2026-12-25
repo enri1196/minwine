@@ -4,7 +4,7 @@
 use core::cell::Cell;
 
 use crt::scanf::{self, Config, EOF, Scan};
-use guest_common::ptr::{self, GuestPtr, VaList};
+use guest_common::ptr::{self, GuestPtr, GuestSlice, VaList};
 
 use crate::{Crt, invalid, locale};
 
@@ -100,6 +100,7 @@ pub fn fmt_at(fmt: &Format, end: &Cell<usize>, i: usize) -> u32 {
 impl<S: Crt> Scan for StrScan<S> {
     const X86: bool = cfg!(target_arch = "x86");
     const OLD_FLOATS: bool = S::LEGACY_FLOATS;
+    const MSVCRT_INTEGERS: bool = S::LEGACY_FLOATS;
 
     fn fmt(&self, i: usize) -> u32 {
         fmt_at(&self.fmt, &self.fmt_end, i)
@@ -142,9 +143,6 @@ pub fn common_vsscanf(st: impl Crt, cfg: Config, input: u64, count: u64, format:
     scanf::scan_with(&mut s, cfg).result
 }
 
-/// Characters a scan of a [`Source`] may look ahead of what it consumed.
-const WINDOW: usize = 2048;
-
 /// One character of a [`Source`]: the unit the scanner sees and the bytes it
 /// was read from, to give them back.
 #[derive(Clone, Copy, Default)]
@@ -163,31 +161,128 @@ pub trait Source {
     fn give_back(&self, reads: impl DoubleEndedIterator<Item = Read>);
 }
 
-/// A scan of a source. `window` holds the characters read and not yet
-/// committed, from absolute index `start`.
+impl Read {
+    /// In one word: `unit` is a byte or a UTF-16 unit.
+    fn pack(self) -> u64 {
+        u64::from(u32::from_le_bytes(self.bytes)) | u64::from(self.unit as u16) << 32 | u64::from(self.len) << 48
+    }
+    fn unpack(v: u64) -> Read {
+        Read { unit: u32::from((v >> 32) as u16), bytes: (v as u32).to_le_bytes(), len: (v >> 48) as u8 }
+    }
+}
+
+/// The characters a [`Window`] has room for without the heap.
+const INLINE: usize = 32;
+
+/// The characters read and not yet committed, as [`Read::pack`]'s words. They
+/// are as many as the longest number, or, in a secure function, the longest
+/// text, so the window grows: past [`INLINE`] into a block of `st`'s heap.
+struct Window<S: Crt> {
+    st: S,
+    inline: [Cell<u64>; INLINE],
+    /// The block, 0 for none, and the words it has room for.
+    block: Cell<u64>,
+    capacity: Cell<usize>,
+    len: Cell<usize>,
+}
+
+impl<S: Crt> Window<S> {
+    fn new(st: S) -> Window<S> {
+        Window {
+            st,
+            inline: [const { Cell::new(0) }; INLINE],
+            block: Cell::new(0),
+            capacity: Cell::new(INLINE),
+            len: Cell::new(0),
+        }
+    }
+
+    fn words(&self) -> GuestSlice<u64> {
+        GuestSlice::new(GuestPtr::new(self.block.get()), self.capacity.get())
+    }
+
+    fn get(&self, i: usize) -> Read {
+        Read::unpack(if self.block.get() == 0 { self.inline[i].get() } else { self.words().get(i) })
+    }
+
+    /// Room for one more; false without memory.
+    fn reserve(&self) -> bool {
+        let (len, cap) = (self.len.get(), self.capacity.get());
+        if len < cap {
+            return true;
+        }
+        let Some(size) = cap.checked_mul(4 * size_of::<u64>()) else { return false };
+        let new = self.st.alloc(size as u64, false);
+        if new == 0 {
+            return false;
+        }
+        let words = GuestSlice::<u64>::new(GuestPtr::new(new), 4 * cap);
+        for i in 0..len {
+            words.set(i, self.get(i).pack());
+        }
+        self.release();
+        self.block.set(new);
+        self.capacity.set(4 * cap);
+        true
+    }
+
+    /// Append `read`; [`Window::reserve`] made the room.
+    fn push(&self, read: Read) {
+        self.set(self.len.get(), read);
+        self.len.set(self.len.get() + 1);
+    }
+
+    fn set(&self, i: usize, read: Read) {
+        if self.block.get() == 0 {
+            self.inline[i].set(read.pack());
+        } else {
+            self.words().set(i, read.pack());
+        }
+    }
+
+    fn release(&self) {
+        let block = self.block.replace(0);
+        if block != 0 {
+            self.st.free(block);
+        }
+    }
+}
+
+impl<S: Crt> Drop for Window<S> {
+    fn drop(&mut self) {
+        self.release();
+    }
+}
+
+/// A scan of a source. `window` holds the characters from absolute index
+/// `start`.
 struct SourceScan<'a, S: Crt, I: Source> {
     st: S,
     fmt: Format,
     fmt_end: Cell<usize>,
     source: &'a I,
     args: Args,
-    window: [Cell<Read>; WINDOW],
-    start: Cell<usize>,
-    len: Cell<usize>,
+    window: Window<S>,
+    start: usize,
     ended: Cell<bool>,
 }
 
 impl<S: Crt, I: Source> SourceScan<'_, S, I> {
+    /// One more character in `window`; false at the end of the input, and,
+    /// with `ENOMEM`, when the heap has no room for it.
     fn fill(&self) -> bool {
-        if self.ended.get() || self.len.get() == WINDOW {
+        if self.ended.get() {
+            return false;
+        }
+        if !self.window.reserve() {
+            self.ended.set(true);
             return false;
         }
         let Some(read) = self.source.next() else {
             self.ended.set(true);
             return false;
         };
-        self.window[self.len.get()].set(read);
-        self.len.set(self.len.get() + 1);
+        self.window.push(read);
         true
     }
 }
@@ -195,18 +290,19 @@ impl<S: Crt, I: Source> SourceScan<'_, S, I> {
 impl<S: Crt, I: Source> Scan for SourceScan<'_, S, I> {
     const X86: bool = cfg!(target_arch = "x86");
     const OLD_FLOATS: bool = S::LEGACY_FLOATS;
+    const MSVCRT_INTEGERS: bool = S::LEGACY_FLOATS;
 
     fn fmt(&self, i: usize) -> u32 {
         fmt_at(&self.fmt, &self.fmt_end, i)
     }
     fn input(&self, i: usize) -> Option<u32> {
-        let k = i.checked_sub(self.start.get())?;
-        while k >= self.len.get() {
+        let k = i.checked_sub(self.start)?;
+        while k >= self.window.len.get() {
             if !self.fill() {
                 return None;
             }
         }
-        Some(self.window[k].get().unit)
+        Some(self.window.get(k).unit)
     }
     fn arg(&mut self) -> u64 {
         self.args.arg()
@@ -215,16 +311,18 @@ impl<S: Crt, I: Source> Scan for SourceScan<'_, S, I> {
         store(addr, value, size)
     }
     fn commit(&mut self, i: usize) {
-        let drop = i.saturating_sub(self.start.get()).min(self.len.get());
-        if drop == 0 {
-            return;
+        // Usual: nothing is read ahead, and all the room is free again.
+        // Otherwise the committed characters go once they are as many as the
+        // others, so that moving those costs no more than reading them did.
+        let len = self.window.len.get();
+        let used = i.saturating_sub(self.start).min(len);
+        if used == len || used >= (len - used).max(INLINE / 2) {
+            for k in used..len {
+                self.window.set(k - used, self.window.get(k));
+            }
+            self.window.len.set(len - used);
+            self.start += used;
         }
-        let len = self.len.get();
-        for k in drop..len {
-            self.window[k - drop].set(self.window[k].get());
-        }
-        self.len.set(len - drop);
-        self.start.set(self.start.get() + drop);
     }
     fn mb_to_wide(&self, bytes: &[u8]) -> Option<(u16, usize)> {
         mb_to_wide_in(self.st, bytes)
@@ -243,13 +341,13 @@ pub fn scan_source<S: Crt, I: Source>(st: S, cfg: Config, source: &I, format: u6
         fmt_end: Cell::new(usize::MAX),
         source,
         args: Args::new(va),
-        window: [const { Cell::new(Read { unit: 0, bytes: [0; 4], len: 0 }) }; WINDOW],
-        start: Cell::new(0),
-        len: Cell::new(0),
+        window: Window::new(st),
+        start: 0,
         ended: Cell::new(false),
     };
     let r = crt::scanf::scan_with(&mut s, cfg);
-    let keep = r.consumed.saturating_sub(s.start.get()).min(s.len.get());
-    source.give_back(s.window[keep..s.len.get()].iter().map(Cell::get));
+    let len = s.window.len.get();
+    let keep = r.consumed.saturating_sub(s.start).min(len);
+    source.give_back((keep..len).map(|i| s.window.get(i)));
     r.result
 }

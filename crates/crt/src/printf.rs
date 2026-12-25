@@ -85,9 +85,17 @@ pub struct Config {
     pub mxcsr: u32,
     /// `%n` is allowed (`_set_printf_count_output`).
     pub count_output: bool,
-    /// msvcrt.dll's size prefixes: `hh` is `h` (a `short`), as its
-    /// parser takes a repeated `h` as one.
-    pub msvcrt_sizes: bool,
+    /// msvcrt.dll's format language, the one before Visual Studio 2015
+    /// ([`msvcrt_size`], D1328): any number of size prefixes, `F` and `N`
+    /// among them, so `hh` is `h` and `%F` converts nothing; at most
+    /// [`float::OLD_DIGITS`] significant digits; six digits for `%a`; and
+    /// `0X` for `%#p`.
+    pub msvcrt: bool,
+    /// A character that has no meaning as a conversion is copied, and a
+    /// format that ends inside a specification ends the output, instead of
+    /// [`Error::Invalid`]: msvcrt.dll's functions without `_s` or `_p`
+    /// (D1328).
+    pub lenient: bool,
     /// `%n$` and `*n$` are accepted (`__stdio_common_v*printf_p`, D182).
     pub positional: bool,
     /// UCRT's `T` size prefix is accepted: `%Ts` and `%Tc` take an
@@ -119,6 +127,7 @@ struct W<'a, C: Unit, O: Out<C>> {
 }
 
 impl<C: Unit, O: Out<C>> W<'_, C, O> {
+    #[inline(always)]
     fn unit(&mut self, c: C) {
         if self.n == self.buf.len() {
             self.flush();
@@ -140,6 +149,7 @@ impl<C: Unit, O: Out<C>> W<'_, C, O> {
         }
     }
 
+    #[inline(never)]
     fn flush(&mut self) {
         if self.n > 0 {
             self.out.put(&self.buf[..self.n]);
@@ -281,12 +291,21 @@ fn walk<C: Unit, E: Env>(env: &E, src: Src, limit: usize, mut f: impl FnMut(&[C]
     Ok(n)
 }
 
-fn digits_of(mut v: u64, base: u64, upper: bool, buf: &mut [u8; 24]) -> usize {
+fn digits_of(v: u64, base: u64, upper: bool, buf: &mut [u8; 24]) -> usize {
+    // A division by a constant for each base.
+    match base {
+        16 => digits_in::<16>(v, upper, buf),
+        8 => digits_in::<8>(v, upper, buf),
+        _ => digits_in::<10>(v, upper, buf),
+    }
+}
+
+fn digits_in<const BASE: u64>(mut v: u64, upper: bool, buf: &mut [u8; 24]) -> usize {
     let set = if upper { b"0123456789ABCDEF" } else { b"0123456789abcdef" };
     let mut n = 0;
     while v > 0 {
-        buf[23 - n] = set[(v % base) as usize];
-        v /= base;
+        buf[23 - n] = set[(v % BASE) as usize];
+        v /= BASE;
         n += 1;
     }
     n
@@ -497,7 +516,7 @@ fn run<C: Unit, E: Env, O: Out<C>>(
                 width = width.saturating_mul(10).saturating_add((c - u32::from(b'0')) as usize);
                 c = next(env, &mut p);
             }
-            if c == u32::from(b'$') {
+            if c == u32::from(b'$') && !cfg.lenient {
                 // Positional parameters are for the `_p` functions only.
                 return Err(Error::Invalid);
             }
@@ -530,13 +549,17 @@ fn run<C: Unit, E: Env, O: Out<C>>(
             let a = p + k * step;
             if C::WIDE { u32::from(env.unit(a)) } else { u32::from(env.byte(a)) }
         };
-        if c < 0x80 {
+        if cfg.msvcrt && c > u32::from(b'9') && !matches!(u8::try_from(c), Ok(b'd' | b's' | b'u' | b'x' | b'c')) {
+            // Not for the usual conversions, which it would give back.
+            (size, c) =
+                msvcrt_size(c, step, &mut p, |a| if C::WIDE { u32::from(env.unit(a)) } else { u32::from(env.byte(a)) });
+        } else if c < 0x80 {
             match c as u8 {
                 b'h' => {
                     size = Size::Short;
                     c = next(env, &mut p);
                     if c == u32::from(b'h') {
-                        size = if cfg.msvcrt_sizes { Size::Short } else { Size::Char };
+                        size = Size::Char;
                         c = next(env, &mut p);
                     }
                 }
@@ -582,7 +605,14 @@ fn run<C: Unit, E: Env, O: Out<C>>(
             }
         }
         if c == 0 || c >= 0x80 {
-            return Err(Error::Invalid);
+            if !cfg.lenient {
+                return Err(Error::Invalid);
+            }
+            if c == 0 {
+                return Ok(());
+            }
+            w.unit(C::from_u32(c));
+            continue;
         }
         let conv = c as u8;
         // `T` goes with `s` and `c` only (D864).
@@ -594,7 +624,11 @@ fn run<C: Unit, E: Env, O: Out<C>>(
         }
         match conv {
             b'%' => w.unit(C::from_u32(u32::from(b'%'))),
-            b'd' | b'i' | b'u' | b'o' | b'x' | b'X' | b'p' => integer(w, env, conv, flags, width, prec, size)?,
+            b'd' | b'i' | b'u' | b'o' | b'x' | b'X' | b'p' => {
+                // `0X` before a pointer is msvcrt's alone.
+                flags.hash &= conv != b'p' || cfg.msvcrt;
+                integer(w, env, conv, flags, width, prec, size)?;
+            }
             b'c' | b'C' => {
                 let v = env.arg();
                 let wide = is_wide::<C>(conv == b'C', size, cfg);
@@ -652,8 +686,52 @@ fn run<C: Unit, E: Env, O: Out<C>>(
                 };
                 env.store(addr, w.count as u64, n);
             }
+            // Learn, "Format specification syntax": such a character is copied.
+            _ if cfg.lenient => w.unit(C::from_u32(c)),
             _ => return Err(Error::Invalid),
         }
+    }
+}
+
+/// msvcrt.dll's size prefixes from the unit `c`, with `*p` at the one after
+/// it, which `at` reads: the size, and the unit they end at.
+///
+/// Learn's "Visual C++ change history 2003 - 2015" describes the C runtimes
+/// before 2015: `%hlhlhld` is `%d`, so prefixes repeat and the last one
+/// counts, and `F` and `N` are prefixes (far and near), without an effect
+/// now. That `I`, `j`, `z` and `t` are characters without a meaning unless an
+/// integer conversion follows, and that `hh` is `h`, is known only from Wine.
+fn msvcrt_size(mut c: u32, step: u64, p: &mut u64, at: impl Fn(u64) -> u32) -> (Size, u32) {
+    let integer = |c: u32| matches!(u8::try_from(c), Ok(b'd' | b'i' | b'o' | b'u' | b'x' | b'X'));
+    let mut size = Size::Default;
+    loop {
+        // Nothing is read past a format's end.
+        let next = if c == 0 { 0 } else { at(*p) };
+        match u8::try_from(c).unwrap_or(0) {
+            b'h' => size = Size::Short,
+            b'l' if next == u32::from(b'l') => {
+                size = Size::LongLong;
+                *p += step;
+            }
+            b'l' => size = Size::Long,
+            b'L' => size = Size::LongDouble,
+            b'w' => size = Size::Wide,
+            b'F' | b'N' => {}
+            b'I' if next == u32::from(b'6') && at(*p + step) == u32::from(b'4') => {
+                size = Size::LongLong;
+                *p += 2 * step;
+            }
+            b'I' if next == u32::from(b'3') && at(*p + step) == u32::from(b'2') => {
+                size = Size::Long;
+                *p += 2 * step;
+            }
+            // `intmax_t` has 64 bits on x86 too.
+            b'j' if integer(next) => size = Size::LongLong,
+            b'I' | b'z' | b't' if integer(next) => size = Size::Ptr,
+            _ => return (size, c),
+        }
+        c = at(*p);
+        *p += step;
     }
 }
 
@@ -763,9 +841,9 @@ fn integer<C: Unit, E: Env, O: Out<C>>(
             plen = 1;
         }
     }
-    if flags.hash && mag != 0 && (conv == b'x' || conv == b'X') {
+    if flags.hash && ((mag != 0 && (conv == b'x' || conv == b'X')) || conv == b'p') {
         prefix[plen] = b'0';
-        prefix[plen + 1] = conv;
+        prefix[plen + 1] = if conv == b'p' { b'X' } else { conv };
         plen += 2;
     }
     let zeros = min_digits.saturating_sub(n);
@@ -805,7 +883,9 @@ fn floating<C: Unit, O: Out<C>>(
         upper,
         three_digit_exponent: cfg.options & LEGACY_THREE_DIGIT_EXPONENTS != 0,
         rounding: cfg.rounding(),
+        digits: if cfg.msvcrt { float::OLD_DIGITS } else { usize::MAX },
     };
+    let prec = if cfg.msvcrt && conv.eq_ignore_ascii_case(&b'a') { Some(prec.unwrap_or(6)) } else { prec };
     if !x.is_finite() && cfg.options & LEGACY_MSVCRT_COMPATIBILITY != 0 {
         let lower = conv.to_ascii_lowercase();
         if lower == b'a' {
@@ -922,7 +1002,8 @@ mod tests {
         options: 0x24,
         mxcsr: 0x1f80,
         count_output: false,
-        msvcrt_sizes: false,
+        msvcrt: false,
+        lenient: false,
         positional: false,
         t_size: true,
     };
@@ -1066,10 +1147,47 @@ mod tests {
         // Finite values are unchanged, and the bit is ignored without it.
         assert_eq!(run8("%f|%e", &[F(1.5), F(1.0)], msvcrt).unwrap(), "1.500000|1.000000e+000");
         assert_eq!(p("%f", &[F(inf)]), "inf");
-        // msvcrt reads `hh` as `h`.
-        let sizes = Config { msvcrt_sizes: true, ..msvcrt };
-        assert_eq!(run8("%hhx|%hhd", &[A::I(0x1ff), A::I(70000)], sizes).unwrap(), "1ff|4464");
-        assert_eq!(p("%hhx", &[A::I(0x1ff)]), "ff");
+    }
+
+    #[test]
+    fn msvcrt_s_format_language() {
+        use A::{F, I, S};
+        let cfg = Config {
+            options: LEGACY_MSVCRT_COMPATIBILITY | LEGACY_THREE_DIGIT_EXPONENTS,
+            msvcrt: true,
+            lenient: true,
+            t_size: false,
+            ..CFG
+        };
+        let r = |fmt: &str, args: &[A<'_>]| run8(fmt, args, cfg).unwrap();
+        // `hh` is `h`, and prefixes repeat (Learn's `%hlhlhld` is `%d`).
+        assert_eq!(r("%hhx|%hhd|%hlhlhld", &[I(0x1ff), I(70000), I(70000)]), "1ff|4464|70000");
+        assert_eq!(p("%hhx", &[I(0x1ff)]), "ff");
+        assert_eq!(r("%I64d|%I32d|%Id|%jd|%zu|%lld", &[I(1 << 40), I(1 << 40), I(-2), I(-3), I(4), I(-5)]), {
+            "1099511627776|0|-2|-3|4|-5"
+        });
+        // Far and near: `%Fp` and `%Ns` in Learn's words, and `%F` alone.
+        assert_eq!(r("%Fp|%Ns|%F|%N|%d", &[I(1), S("a"), I(7)]), "0000000000000001|a|||7");
+        // No meaning: the character is copied, its flags and sizes are not,
+        // and no argument is taken.
+        assert_eq!(r("%k|%5k|%-05y|%hq|%d", &[I(7)]), "k|k|y|q|7");
+        assert_eq!(r("%I0d|%Iq|%I|%z|%jq|%1$d|%b", &[]), "I0d|Iq|I|z|jq|$d|b");
+        assert_eq!(r("%Ts|%P", &[]), "Ts|P");
+        // The end of the format ends the output.
+        for f in ["ab%", "ab%5", "ab%h", "ab%I64", "ab%w"] {
+            assert_eq!(r(f, &[]), "ab", "{f}");
+        }
+        assert_eq!(r("%#p|%#5p", &[I(0x39), I(0)]), "0X0000000000000039|0X0000000000000000");
+        assert_eq!(p("%#p", &[I(0x39)]), "0000000000000039");
+        assert_eq!(
+            r("%.20f|%a|%.8a", &[F(0.1), F(1.0), F(1.0)]),
+            "0.10000000000000001000|0x1.000000p+0|0x1.00000000p+0"
+        );
+        // The functions that check the format.
+        let strict = Config { lenient: false, ..cfg };
+        for f in ["%k", "%I0d", "%F", "%", "%h", "%1$d", "%\u{e9}"] {
+            assert_eq!(run8(f, &[I(1)], strict), Err(Error::Invalid), "{f}");
+        }
     }
 
     #[test]

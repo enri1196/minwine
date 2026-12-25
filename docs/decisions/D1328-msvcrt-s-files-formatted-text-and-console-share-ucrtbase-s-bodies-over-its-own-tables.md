@@ -61,6 +61,42 @@ shared: their `FILE` is opaque and their descriptors are other numbers.
   there (as D1272). With only one of them given it goes to the root, `\`.
 - **`_searchenv_s`** with an undefined variable returns 0 and leaves the buffer.
 
+## The format language of the C runtimes before Visual Studio 2015
+
+msvcrt.dll is older than the universal C runtime, and it has the older rules
+where Learn's "Visual C++ change history 2003 - 2015" names the change
+(`crt::printf::Config::msvcrt`; ucrtbase and ntdll keep theirs). That msvcrt.dll
+of today's Windows is such a runtime in each of them is inferred.
+
+- **Digits.** At most 17 significant digits, then zeros: `%.0f` of 2 to the 80
+  is `1208925819614629200000000`, Learn's example. This amends D121, which
+  printed exact digits, as the pinned Wine does.
+- **`%a`** has a precision of 6; the pinned Wine's has 13.
+- **`F` and `N`** are size prefixes without an effect, so `%F` prints nothing.
+  Prefixes repeat, and the last one counts (`%hlhlhld` is `%d`).
+- **A character that has no meaning as a conversion is copied** ("Format
+  specification syntax"). Only the `_s` functions check the format ("printf_s"):
+  -1 with `EINVAL`. The `_p` functions check it here too, which is inferred.
+
+Known only from the pinned Wine: such a character comes without its flags, width
+and size, and takes no argument; `I`, `j`, `z` and `t` are such characters
+unless an integer conversion follows; a format that ends in a specification ends
+the output; `%hhd` is `%hd`; `%#p` has `0X`; in `scanf`, `%hhd` stores an `int`,
+and a `%p` field has no `0x`.
+
+## Streams and descriptors that outlive their use
+
+- **A closed stream** stays a `FILE` that is not open, and a later `fopen` takes
+  it. `fclose` freed it before, and a second `fclose` or an `fputc` waited for
+  ever on its lock in a 32-bit program. C leaves such calls undefined; that they
+  fail is ours.
+- **The creator's descriptors** in `lpReserved2` are installed at the start, by
+  ucrtbase's rules (D674). Learn says that a spawned child has them; that
+  msvcrt.dll reads the same table is known only from the pinned Wine.
+- **`scanf` on a stream or the console** has no limit on a field. Both runtimes
+  stopped at 2,048 characters. The `_s` functions read no further than the
+  caller's buffer, so what does not fit is left for the next read.
+
 ## The old structures
 
 The names without a number, `_stat`, `_stati64`, `_findfirst`, `_findfirsti64`,
@@ -74,9 +110,11 @@ functions. That the 32-bit DLL kept this meaning is inferred.
 - A file size that a structure's 32-bit field cannot hold: `EOVERFLOW`, as
   ucrtbase's (D892); a time past 2038: -1. A position that does not fit `long` in
   `_lseek`, `_tell` and `_filelength`: `EINVAL`.
-- `_vswprintf_l` takes the count its header and page give it, and cuts and ends
-  the text as `_vswprintf_c_l`. The pinned Wine's takes no count. If Windows'
-  export takes none either, a program that calls it would break here.
+- `_vswprintf_l` takes no count, as `vswprintf`: known only from the pinned
+  Wine. Learn's page and mingw-w64's header give it a count, and mingw-w64's
+  import library has the export, so a program built with those passes a count and
+  breaks here if Windows' export takes one. No evidence settles it but a native
+  run.
 - A character without a form in the code page, or bytes that are no character,
   give `EILSEQ`.
 - `freopen_s` shares the file as `freopen`; its NULL path is `EBADF` (D204).
@@ -86,7 +124,6 @@ functions. That the 32-bit DLL kept this meaning is inferred.
 - `_commit` of a descriptor that is only open for reading is `EBADF`.
 - The console functions and `_popen` have the rules observed for ucrtbase (D656,
   D658, D660, D675, D679).
-- Digits past the 17th are exact, as in msvcrt's other printf functions.
 
 ## What does not work, and how it fails
 
@@ -110,13 +147,14 @@ as the other console requests' are. `_getch` needs it.
 
 `m11_b_p19a_printf`, `_scanf`, `_streams`, `_lowio`, `_find`, `_names` and
 `_popen` have goldens from the pinned Wine. `_learn`, `_files_learn`,
-`_names_learn`, `_console` and `_popen_learn` check themselves (D49): they hold
-what Wine lacks or does otherwise, and the console, whose input they inject. All
-twelve run in both widths, and one of them calls each of the 274 functions.
+`_names_learn`, `_console`, `_popen_learn` and `_old` check themselves (D49): they
+hold what Wine lacks or does otherwise, and the console, whose input they inject.
+All thirteen run in both widths, and one of them calls each of the 274 functions.
 
 ## What a native run should settle
 
 `_vswprintf_l`'s arguments first, then the 32-bit structures behind the plain
-names, `EOVERFLOW`, the form of `tmpnam`'s and `_tempnam`'s names, digits past
-the 17th, the arguments of `_winput_s` and `_woutput_s`, and whether msvcrt's
-console functions and `_popen` do what ucrtbase's do.
+names, `EOVERFLOW`, the form of `tmpnam`'s and `_tempnam`'s names, the format
+language and its digits, `lpReserved2`, a closed stream, the arguments of
+`_winput_s` and `_woutput_s`, and whether msvcrt's console functions and
+`_popen` do what ucrtbase's do.

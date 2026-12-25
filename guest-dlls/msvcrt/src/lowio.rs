@@ -14,22 +14,22 @@
 //! not end the process.
 
 use core::sync::atomic::{AtomicI32, AtomicU32, AtomicUsize, Ordering};
-use nt_types::{Ptr, SPtr};
+use nt_types::{Ptr, SPtr, wide};
 
 use crt::abi::Stat64;
 use crt::fileinfo::{self, oflag, share, stat};
 use guest_common::field;
 use guest_common::ptr::{self, GuestPtr};
 use guest_common::sync::CriticalSectionStorage;
-use nt_types::abi::{ByHandleFileInformation, SecurityAttributes};
+use nt_types::abi::{ByHandleFileInformation, SecurityAttributes, StartupInfoW};
 
 use crate::errno::{self, EACCES, EBADF, EDEADLOCK, EINVAL, EMFILE, ENOSPC};
 use crate::heap;
 use crate::imports::{
     CloseHandle, CreateFileW, CreatePipe, DuplicateHandle, FlushFileBuffers, GetCurrentProcess,
-    GetFileInformationByHandle, GetFileType, GetLastError, GetStdHandle, LockFile, ReadFile, RtlDeleteCriticalSection,
-    RtlEnterCriticalSection, RtlInitializeCriticalSection, RtlLeaveCriticalSection, SetEndOfFile, SetFilePointerEx,
-    Sleep, UnlockFile, WriteFile,
+    GetFileInformationByHandle, GetFileType, GetLastError, GetStartupInfoW, GetStdHandle, LockFile, ReadFile,
+    RtlDeleteCriticalSection, RtlEnterCriticalSection, RtlInitializeCriticalSection, RtlLeaveCriticalSection,
+    SetEndOfFile, SetFilePointerEx, Sleep, UnlockFile, WriteFile,
 };
 use crate::stdio::Text;
 
@@ -156,20 +156,59 @@ fn type_flags(h: u64) -> u32 {
     }
 }
 
-/// Called from `DLL_PROCESS_ATTACH`: the table with descriptors 0 to 2,
-/// or false.
+/// Called from `DLL_PROCESS_ATTACH`: the table with the descriptors the
+/// creator passed and 0 to 2, or false.
 pub fn init() -> bool {
     if !grow(BLOCK) {
         return false;
     }
     RtlInitializeCriticalSection(LOCK.addr());
-    for (fd, which) in [(0u32, -10i32), (1, -11), (2, -12)] {
+    inherit();
+    for (fd, which) in [(0i32, -10i32), (1, -11), (2, -12)] {
+        if info(fd).is_some() {
+            continue;
+        }
         let h = GetStdHandle(which as u32);
         if h != 0 && h != INVALID_HANDLE {
-            fill(fd as i32, h, FTEXT | type_flags(h));
+            fill(fd, h, FTEXT | type_flags(h));
         }
     }
     true
+}
+
+/// Install the descriptors that the creator passed in `lpReserved2`
+/// (`crt::fdinherit`), by ucrtbase's rules (D674 item 7): Learn says that a
+/// child of `_spawn` inherits the open files. That msvcrt.dll reads the same
+/// table is known only from Wine. Those past [`MAX_DESCRIPTORS`], or past what
+/// the heap has room for, stay closed.
+fn inherit() {
+    use crt::fdinherit::Table;
+    let mut si = StartupInfoW::default();
+    GetStartupInfoW(ptr::addr_of(&mut si));
+    let (cb, lp) = (si.cb_reserved2, si.reserved2);
+    if cb == 0 || lp == 0 {
+        return;
+    }
+    // A copy: the bytes are the program's (D688 rule 7).
+    let copy = heap::alloc(u64::from(cb), false);
+    if copy == 0 {
+        return;
+    }
+    ptr::copy(copy, wide(lp), u64::from(cb));
+    if let Some(table) = Table::parse(ptr::bytes(copy, usize::from(cb))) {
+        install(&table);
+    }
+    heap::release(copy);
+}
+
+fn install(table: &crt::fdinherit::Table) {
+    for fd in 0..table.count().min(MAX_DESCRIPTORS) {
+        if let Some(e) = table.get(fd)
+            && grow(fd as u32 + 1)
+        {
+            fill(fd as i32, e.handle, u32::from(e.flags));
+        }
+    }
 }
 
 /// Undo [`init`] when a later part of the attach fails.

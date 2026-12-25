@@ -28,6 +28,7 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
     fn FlsFree(index: u32) -> u32;
     fn FlsGetValue(index: u32) -> u64;
     fn FlsSetValue(index: u32, value: Ptr) -> u32;
+    fn GetStartupInfoW(si: Ptr) -> ();
     fn GetStdHandle(which: u32) -> u64;
     fn WriteFile(h: SPtr, buffer: Ptr, n: u32, written: Ptr, ov: Ptr) -> u32;
     fn GetCommandLineA() -> u64;
