@@ -6,6 +6,8 @@ mod ctype_data;
 #[path = "classification_data.rs"]
 mod data;
 
+use crate::ntcrt;
+
 fn observed_mask(runs: &[(u16, u16, u16)], unit: u16) -> u16 {
     let i = runs.partition_point(|&(_, last, _)| last < unit);
     // Generated tables cover every u16 exactly once; no fallback mask.
@@ -113,6 +115,51 @@ pub fn map_case(unit: u16, upper: bool) -> Option<u16> {
     })
 }
 
+/// The `_ctype` bits of `c` (0 to 0x7F) in the C runtimes' "C" locale. A tab
+/// is no [`ntcrt::BLANK`]: that would make it printable.
+pub fn class(c: u32) -> u32 {
+    match c {
+        0x09 => u32::from(ntcrt::SPACE | ntcrt::CONTROL),
+        0..=0x7f => u32::from(ntcrt::wide_class(c)),
+        _ => 0,
+    }
+}
+
+/// The class bits of the UTF-16 unit `c` for ucrtbase's and msvcrt's wide
+/// classes (D1323): up to U+00FF [`ntcrt::wide_class`], whose punctuation is
+/// each printable character of no other class, as Learn's `iswpunct`. Above, a
+/// character [`ctype1`] covers is punctuation only if it is there: Windows'
+/// own CTYPE1 has no class for U+20AC and U+0301 (run 42221195630). The rest
+/// is Unicode's properties, every symbol as punctuation (inferred).
+pub fn wide_class(c: u32) -> u32 {
+    use ntcrt::{BLANK, CONTROL, LETTER, LOWER, PUNCT, SPACE, UPPER};
+    if c <= 0xff {
+        return if c == 0x09 { class(c) } else { u32::from(ntcrt::wide_class(c)) };
+    }
+    let Some(ch) = char::from_u32(c) else { return 0 };
+    let mut m = 0;
+    if ch.is_uppercase() {
+        m |= LETTER | UPPER;
+    } else if ch.is_lowercase() {
+        m |= LETTER | LOWER;
+    } else if ch.is_alphabetic() {
+        m |= LETTER;
+    }
+    if ch.is_whitespace() {
+        m |= SPACE;
+        if ch == '\u{3000}' {
+            m |= BLANK;
+        }
+    }
+    if ch.is_control() {
+        m |= CONTROL;
+    }
+    if m == 0 && !ch.is_numeric() {
+        m |= u16::try_from(c).ok().and_then(ctype1).map_or(PUNCT, |mask| mask & PUNCT);
+    }
+    u32::from(m)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -129,6 +176,53 @@ mod tests {
         assert_eq!(wctype(b"Alpha"), 0);
         assert_eq!(wctype(b""), 0);
         assert_eq!(wctype(b"alphanum"), 0);
+    }
+
+    /// ASCII from `u8`'s own classes, the rest from Learn's definitions, but
+    /// for the two of the native run.
+    #[test]
+    fn classes_of_the_c_runtimes() {
+        const IS: [(u32, fn(&u8) -> bool); 7] = [
+            (0x1, u8::is_ascii_uppercase),
+            (0x2, u8::is_ascii_lowercase),
+            (0x4, u8::is_ascii_digit),
+            (0x10, u8::is_ascii_punctuation),
+            (0x20, u8::is_ascii_control),
+            (0x80, u8::is_ascii_hexdigit),
+            (0x100, u8::is_ascii_alphabetic),
+        ];
+        for b in 0..0x80u8 {
+            let c = u32::from(b);
+            assert_eq!(class(c), wide_class(c), "{b:#x}");
+            for (bit, is) in IS {
+                assert_eq!(class(c) & bit != 0, is(&b), "{b:#x} {bit:#x}");
+            }
+            assert_eq!(class(c) & 0x8 != 0, matches!(b, 9..=13 | 32), "{b:#x}");
+            assert_eq!(class(c) & 0x40 != 0, b == b' ', "{b:#x}");
+        }
+        assert_eq!(class(0x80), 0);
+        for (c, want) in [
+            ('\u{85}', 0x20),
+            ('\u{a0}', 0x48),
+            ('\u{a3}', 0x10),
+            ('\u{aa}', 0x100),
+            ('\u{ad}', 0),
+            ('\u{b2}', 0x10),
+            ('\u{bd}', 0x10),
+            ('\u{d7}', 0x10),
+            ('\u{df}', 0x102),
+            ('\u{152}', 0x101),
+            ('\u{301}', 0),
+            ('\u{416}', 0x101),
+            ('\u{2019}', 0x10),
+            ('\u{20ac}', 0),
+            ('\u{2122}', 0),
+            ('\u{3000}', 0x48),
+            ('\u{4e2d}', 0x100),
+        ] {
+            assert_eq!(wide_class(c.into()), want, "{c:?}");
+        }
+        assert_eq!([wide_class(0xd800), wide_class(0xdfff)], [0; 2]);
     }
 
     #[test]

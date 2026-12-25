@@ -35,53 +35,7 @@ pub const HEX: u32 = 0x80;
 
 pub const ALPHA: u32 = 0x100 | UPPER | LOWER;
 
-/// The table bits of `c` (0 to 0x7F) in the "C" locale.
-pub fn class(c: u32) -> u32 {
-    match c {
-        0x09..=0x0d => SPACE | CONTROL,
-        0x00..=0x1f | 0x7f => CONTROL,
-        0x20 => SPACE | BLANK,
-        0x30..=0x39 => DIGIT | HEX,
-        0x41..=0x46 => 0x100 | UPPER | HEX,
-        0x47..=0x5a => 0x100 | UPPER,
-        0x61..=0x66 => 0x100 | LOWER | HEX,
-        0x67..=0x7a => 0x100 | LOWER,
-        0x21..=0x7e => PUNCT,
-        _ => 0,
-    }
-}
-
-/// Unicode classification for wide characters above 0x7F.
-pub fn wide_class(c: u32) -> u32 {
-    if c < 0x80 {
-        return class(c);
-    }
-    let Some(ch) = char::from_u32(c) else { return 0 };
-    let mut m = 0;
-    if ch.is_uppercase() {
-        m |= 0x100 | UPPER;
-    } else if ch.is_lowercase() {
-        m |= 0x100 | LOWER;
-    } else if ch.is_alphabetic() {
-        m |= 0x100;
-    }
-    if ch.is_whitespace() {
-        m |= SPACE;
-        if c == 0xa0 || ch == '\u{3000}' {
-            m |= BLANK;
-        }
-    }
-    if ch.is_control() {
-        m |= CONTROL;
-    }
-    if m == 0 && !ch.is_numeric() && c != 0xad {
-        m |= PUNCT;
-    }
-    if ch.is_numeric() && ch.is_ascii_digit() {
-        m |= DIGIT;
-    }
-    m
-}
+pub use crt::classification::{class, wide_class};
 
 /// The class bits of byte `c` in state `st`'s `LC_CTYPE` locale: bytes
 /// above 0x7F have classes only in a code page 1252 locale (r1
