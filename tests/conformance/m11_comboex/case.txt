@@ -1,4 +1,4 @@
-# M11, D1224, self-checking (tests/guest-progs/m11_comboex.c): the extended combo box.
+# M11, D1224, D1231, D1234, self-checking (tests/guest-progs/m11_comboex.c): the extended combo box.
 # No goldens: it must exit 0 (D49).
 exe = m11_comboex.exe
 since = M11

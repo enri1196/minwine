@@ -2397,7 +2397,8 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   calls that 64-bit ones have, `NtCreateUserProcess`, `NtSetTimerEx`,
   `NtQueryDirectoryObject` and `NtQueryOpenSubKeysEx` included.
 - comctl32's up-down control with `CreateUpDownControl`, its hot key control (M11, D1223)
-  and `ComboBoxEx32` (M11, D1224), in both widths. comctl32's window classes are there once the DLL is loaded,
+  and `ComboBoxEx32` (M11, D1224), in both widths; corrected after a run on Windows
+  (D1232, D1233, D1234). comctl32's window classes are there once the DLL is loaded,
   before any `InitCommonControlsEx` (D1231).
 - `gameux.dll` (M11, D1209), in both widths: the Games Explorer's class, which BioShock asks
   at its start whether the user may play it. Registered games are kept in the registry

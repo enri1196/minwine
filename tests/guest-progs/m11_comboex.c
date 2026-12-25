@@ -2,21 +2,26 @@
 // link: user32 gdi32 comctl32
 // cflags: -ffreestanding -fno-builtin
 //
-// M11 (D1224): the extended combo box (ComboBoxEx32).
+// M11 (D1224, D1231, D1234): the extended combo box (ComboBoxEx32).
 //
-//   class     its family registers it; the windows in it, its height
+//   class     it is there as soon as comctl32 is loaded; the windows in it, its
+//             height
 //   items     inserting, reading, changing and deleting them, the combo box's
 //             messages, the notifications
 //   asked     texts and images the parent gives, once and every time
 //   ansi      the ANSI messages and structures
 //   edit      the edit control: item -1, what the user types, RETURN, ESC,
 //             the focus, a refusal
-//   dropped   an item chosen in the list with the keys, and refused
+//   dropped   an item chosen in the list with the keys and by a click, and
+//             refused, in both kinds of control and in a plain combo box
 //   styles    CBES_EX_*
 //   paint     the images and the indent, and a drag of the image
 //
-// Self-checking, from Learn ("ComboBoxEx Control Reference"); the "observe"
-// lines are what Learn leaves open, for a run on Windows.
+// Self-checking, from Learn ("ComboBoxEx Control Reference") and Windows run
+// 51756426351 (docs/m11-evidence/wow64-games); the "observe" lines are what
+// neither settles, for the next run. In that run the press on the image never
+// returned: a second thread now gives such a press its end, and ends the program
+// when even that does not help.
 
 #include <windows.h>
 #include <commctrl.h>
@@ -39,6 +44,14 @@ static void check(const char *name, BOOL ok) {
 static void observe(const char *name, int v) {
     char line[96];
     wsprintfA(line, "observe %s %d\r\n", name, v);
+    put(line);
+}
+
+static void observe_text(const char *name, HWND h) {
+    WCHAR t[64] = {0};
+    char line[160];
+    GetWindowTextW(h, t, 64);
+    wsprintfA(line, "observe %s '%ls'\r\n", name, t);
     put(line);
 }
 
@@ -86,6 +99,8 @@ static LRESULT told(NMHDR *h) {
             i->iImage = 1;
         if (i->mask & CBEIF_SELECTEDIMAGE)
             i->iSelectedImage = 1;
+        if (i->mask & CBEIF_INDENT)
+            i->iIndent = 2;
         if (keep)
             i->mask |= CBEIF_DI_SETITEM;
         break;
@@ -160,8 +175,9 @@ static HIMAGELIST images(int cy) {
 static void class_part(void) {
     INITCOMMONCONTROLSEX icc = {sizeof icc, ICC_USEREX_CLASSES};
     WCHAR name[32] = {0};
+    WNDCLASSW there;
     HWND h, c;
-    check("class missing before", !make(CBS_DROPDOWN, 200));
+    check("class there at once", GetClassInfoW(NULL, WC_COMBOBOXEXW, &there));
     check("class of its family", InitCommonControlsEx(&icc));
     h = make(CBS_DROPDOWN | WS_VSCROLL, 200);
     c = (HWND)SendMessageW(h, CBEM_GETCOMBOCONTROL, 0, 0);
@@ -176,10 +192,15 @@ static void class_part(void) {
     check("class a list has none", !SendMessageW(h, CBEM_GETEDITCONTROL, 0, 0));
     DestroyWindow(h);
     h = make(CBS_SIMPLE, 120);
-    check("class simple", height(h) == 120 && height((HWND)SendMessageW(h, CBEM_GETCOMBOCONTROL, 0, 0)) == 120);
-    insert(h, -1, L"one", 0, 0, 0, 1);
-    SendMessageW(h, CB_SETCURSEL, 0, 0);
-    check("class simple text", says(h, L"one"));
+    /* Learn: CBS_SIMPLE "may not work properly in some cases". */
+    c = (HWND)SendMessageW(h, CBEM_GETCOMBOCONTROL, 0, 0);
+    observe("a simple one's height", height(h));
+    observe("  its combo box's", height(c));
+    observe("  an edit control", SendMessageW(h, CBEM_GETEDITCONTROL, 0, 0) != 0);
+    observe("  inserted", insert(h, -1, L"one", 0, 0, 0, 1));
+    observe("  selected", (int)SendMessageW(h, CB_SETCURSEL, 0, 0));
+    observe_text("  its text", h);
+    observe_text("  its combo box's", c);
     DestroyWindow(h);
 }
 
@@ -211,18 +232,27 @@ static void items(void) {
     check("items text", SendMessageW(h, CB_GETLBTEXT, 1, (LPARAM)t) == 4 && !lstrcmpW(t, L"beta"));
     check("items found", SendMessageW(h, CB_FINDSTRINGEXACT, -1, (LPARAM)L"GAMMA") == 2);
     check("items not found", SendMessageW(h, CB_FINDSTRINGEXACT, -1, (LPARAM)L"gam") == CB_ERR);
-    check("items select", SendMessageW(h, CB_SETCURSEL, 1, 0) == 1 && says(h, L"beta"));
+    check("items select", SendMessageW(h, CB_SETCURSEL, 1, 0) == 1 && SendMessageW(h, CB_GETCURSEL, 0, 0) == 1);
+    observe_text("the control's text", h);
+    observe("  its length", (int)SendMessageW(h, WM_GETTEXTLENGTH, 0, 0));
+    observe_text("  its combo box's", (HWND)SendMessageW(h, CBEM_GETCOMBOCONTROL, 0, 0));
     i.mask = CBEIF_TEXT | CBEIF_IMAGE;
     i.iItem = 1;
     i.pszText = (WCHAR *)L"delta";
     i.iImage = 1;
     check("items change", SendMessageW(h, CBEM_SETITEMW, 0, (LPARAM)&i));
-    check("items changed", says(h, L"delta") && SendMessageW(h, CB_GETCURSEL, 0, 0) == 1);
+    check("items changed", SendMessageW(h, CB_GETLBTEXT, 1, (LPARAM)t) == 5 && !lstrcmpW(t, L"delta"));
+    observe("the selection of an item changed", (int)SendMessageW(h, CB_GETCURSEL, 0, 0));
+    observe_text("  the text", h);
     check("items the rest stays", SendMessageW(h, CB_GETITEMDATA, 1, 0) == 21);
     check("items delete", SendMessageW(h, CBEM_DELETEITEM, 0, 0) == 2 && deleted == 1 && item_param == 10);
     check("items none to delete", SendMessageW(h, CBEM_DELETEITEM, 7, 0) == CB_ERR && deleted == 1);
     check("items in order", SendMessageW(h, CB_GETITEMDATA, 0, 0) == 21 && SendMessageW(h, CB_GETITEMDATA, 1, 0) == 30);
-    observe("CB_ADDSTRING", (int)SendMessageW(h, CB_ADDSTRING, 0, (LPARAM)L"string"));
+    check("items CB_ADDSTRING adds none", SendMessageW(h, CB_ADDSTRING, 0, (LPARAM)L"string") == 0 &&
+                                              SendMessageW(h, CB_GETCOUNT, 0, 0) == 2);
+    observe("CB_INSERTSTRING", (int)SendMessageW(h, CB_INSERTSTRING, 0, (LPARAM)L"string"));
+    observe("CB_DIR", (int)SendMessageW(h, CB_DIR, 0, (LPARAM)L"m11_no_such_file.*"));
+    observe("  the count", (int)SendMessageW(h, CB_GETCOUNT, 0, 0));
     SendMessageW(h, CB_RESETCONTENT, 0, 0);
     check("items all deleted", SendMessageW(h, CB_GETCOUNT, 0, 0) == 0);
     observe("notifications of a reset", deleted - 1);
@@ -253,7 +283,18 @@ static void given(void) {
     check("asked no more", !asked && !lstrcmpW(t, L"given"));
     i.mask = CBEIF_IMAGE;
     SendMessageW(h, CBEM_GETITEMW, 0, (LPARAM)&i);
-    observe("an image the parent gives", i.iImage);
+    check("asked for an image", i.iImage == 1);
+    observe("  by CBEM_GETITEM", asked);
+    insert(h, -1, LPSTR_TEXTCALLBACKW, I_IMAGECALLBACK, I_IMAGECALLBACK, I_INDENTCALLBACK, 2);
+    asked = 0;
+    i.mask = CBEIF_IMAGE | CBEIF_SELECTEDIMAGE | CBEIF_INDENT;
+    i.iItem = 1;
+    i.iImage = i.iSelectedImage = i.iIndent = -7;
+    SendMessageW(h, CBEM_GETITEMW, 0, (LPARAM)&i);
+    observe("another item's image", i.iImage);
+    observe("  selected image", i.iSelectedImage);
+    observe("  indent", i.iIndent);
+    observe("  asked", asked);
     DestroyWindow(h);
 }
 
@@ -309,7 +350,7 @@ static void edit(void) {
     check("edit no more changed", !SendMessageW(h, CBEM_HASEDITCHANGED, 0, 0));
     SendMessageW(e, EM_SETSEL, 0, -1);
     SendMessageW(e, EM_REPLACESEL, FALSE, (LPARAM)L"other");
-    check("edit begun again", begun == 2);
+    observe("CBEN_BEGINEDIT after RETURN and another text", begun);
     SendMessageW(e, WM_KEYDOWN, VK_RETURN, 1);
     check("edit no item", ended == 2 && last.iNewSelection == CB_ERR && says(h, L"other"));
     SendMessageW(h, CB_SETCURSEL, 0, 0);
@@ -317,8 +358,10 @@ static void edit(void) {
     SendMessageW(e, EM_REPLACESEL, FALSE, (LPARAM)L"beta");
     SendMessageW(e, WM_KEYDOWN, VK_ESCAPE, 1);
     check("edit ESC", ended == 3 && last.iWhy == CBENF_ESCAPE);
-    GetWindowTextW(h, t, 64);
-    put(lstrcmpW(t, L"alpha") ? "observe ESC keeps the text\r\n" : "observe ESC takes the text back\r\n");
+    observe_text("the text after ESC", h);
+    observe("  the selection", (int)SendMessageW(h, CB_GETCURSEL, 0, 0));
+    observe("  CBEN_BEGINEDIT", begun);
+    check("edit ESC leaves the text", !says(h, L"alpha"));
     SendMessageW(h, CB_SETCURSEL, 0, 0);
     SendMessageW(e, EM_SETSEL, 0, -1);
     SendMessageW(e, EM_REPLACESEL, FALSE, (LPARAM)L"beta");
@@ -326,10 +369,28 @@ static void edit(void) {
     SendMessageW(e, WM_KEYDOWN, VK_RETURN, 1);
     refuse = 0;
     observe("the selection of a refusal", (int)SendMessageW(h, CB_GETCURSEL, 0, 0));
+    observe_text("  the text", h);
     SendMessageW(e, EM_REPLACESEL, FALSE, (LPARAM)L"x");
     ended = 0;
     SetFocus(top);
-    check("edit focus lost", ended == 1 && last.iWhy == CBENF_KILLFOCUS);
+    observe("CBEN_ENDEDIT as the focus goes", ended);
+    observe("  why", ended ? (int)last.iWhy : -1);
+    /* The focus alone, and with a text typed. */
+    SendMessageW(h, CB_SETCURSEL, 0, 0);
+    begun = ended = 0;
+    SetFocus(h);
+    observe("the focus begins", begun);
+    SetFocus(top);
+    observe("  it goes, CBEN_ENDEDIT", ended);
+    observe("  why", ended ? (int)last.iWhy : -1);
+    begun = ended = 0;
+    SetFocus(h);
+    SendMessageW(e, WM_CHAR, 'z', 1);
+    observe("a character typed begins", begun);
+    observe("  changed", (int)SendMessageW(h, CBEM_HASEDITCHANGED, 0, 0));
+    SetFocus(top);
+    observe("  the focus goes, CBEN_ENDEDIT", ended);
+    observe("  why", ended ? (int)last.iWhy : -1);
 
     i.mask = CBEIF_TEXT | CBEIF_IMAGE | CBEIF_LPARAM;
     i.iItem = -1;
@@ -350,41 +411,109 @@ static void edit(void) {
     DestroyWindow(h);
 }
 
-static void dropped(void) {
-    HWND h = make(CBS_DROPDOWNLIST, 200), c = (HWND)SendMessageW(h, CBEM_GETCOMBOCONTROL, 0, 0);
-    COMBOBOXINFO info = {sizeof info};
+/* The window messages of the last choice, in order. */
+static void observe_commands(void) {
     int i;
+    for (i = 0; i < n_codes; i++)
+        observe("  command", codes[i]);
+}
+
+/* A choice in the dropped list by RETURN, by a click, and one refused. `h` is
+ * the control, `c` its combo box and `keys` what gets the keys. */
+static void dropped(const char *name, DWORD kind) {
+    HWND h = make(kind, 200), c = (HWND)SendMessageW(h, CBEM_GETCOMBOCONTROL, 0, 0), keys;
+    COMBOBOXINFO info = {sizeof info};
+    RECT r;
+    BOOL list = kind == CBS_DROPDOWNLIST;
+    put("observe the list of ");
+    put(name);
+    put("\r\n");
     insert(h, -1, L"alpha", 0, 0, 0, 10);
     insert(h, -1, L"beta", 0, 0, 0, 20);
     insert(h, -1, L"gamma", 0, 0, 0, 30);
     SendMessageW(h, CB_SETCURSEL, 0, 0);
     SetFocus(h);
-    check("dropped focus", GetFocus() == c);
     SendMessageW(c, CB_GETCOMBOBOXINFO, 0, (LPARAM)&info);
+    keys = list ? c : info.hwndItem;
+    check("dropped focus", GetFocus() == keys);
     begun = ended = commands = chosen = n_codes = 0;
     SendMessageW(h, CB_SHOWDROPDOWN, TRUE, 0);
-    check("dropped", SendMessageW(h, CB_GETDROPPEDSTATE, 0, 0) && begun == 1 && commands && commander == h);
+    check("dropped", SendMessageW(h, CB_GETDROPPEDSTATE, 0, 0) != 0);
+    check("dropped its command", commands && commander == h);
+    observe("  CBEN_BEGINEDIT", begun);
+    observe("  CBEN_ENDEDIT", ended);
     SendMessageW(info.hwndList, LB_SETCURSEL, 2, 0);
-    SendMessageW(c, WM_KEYDOWN, VK_RETURN, 1);
-    check("dropped an item chosen", SendMessageW(h, CB_GETCURSEL, 0, 0) == 2 && chosen == 1 && says(h, L"gamma"));
-    check("dropped its notification", ended == 1 && last.iWhy == CBENF_DROPDOWN && last.iNewSelection == 2);
-    check("dropped its text", !lstrcmpW(last.szText, L"gamma"));
-    for (i = 0; i < n_codes; i++)
-        observe("command", codes[i]);
+    SendMessageW(keys, WM_KEYDOWN, VK_RETURN, 1);
+    observe("  after RETURN dropped", (int)SendMessageW(h, CB_GETDROPPEDSTATE, 0, 0));
+    observe("  the selection", (int)SendMessageW(h, CB_GETCURSEL, 0, 0));
+    observe_text("  the text", h);
+    observe("  CBEN_ENDEDIT", ended);
+    if (ended) {
+        observe("  why", last.iWhy);
+        observe("  its item", last.iNewSelection);
+    }
+    observe_commands();
+    if (list) {
+        check("dropped an item chosen", SendMessageW(h, CB_GETCURSEL, 0, 0) == 2 && chosen == 1);
+        check("dropped no CBEN_ENDEDIT", ended == 0);
+    }
+
     refuse = 1;
-    chosen = 0;
+    ended = chosen = 0;
     SendMessageW(h, CB_SHOWDROPDOWN, TRUE, 0);
     SendMessageW(info.hwndList, LB_SETCURSEL, 0, 0);
-    SendMessageW(c, WM_KEYDOWN, VK_RETURN, 1);
+    SendMessageW(keys, WM_KEYDOWN, VK_RETURN, 1);
     refuse = 0;
-    check("dropped refused", ended == 2);
-    observe("the selection refused", (int)SendMessageW(h, CB_GETCURSEL, 0, 0));
-    observe("the changes told", chosen);
+    observe("  asked for a refusal", ended);
+    observe("  the selection refused", (int)SendMessageW(h, CB_GETCURSEL, 0, 0));
+    observe("  the changes told", chosen);
+    if (list)
+        check("dropped not refused", SendMessageW(h, CB_GETCURSEL, 0, 0) == 0 && chosen == 1);
+
     SendMessageW(h, CB_SHOWDROPDOWN, TRUE, 0);
-    SendMessageW(c, WM_KEYDOWN, VK_ESCAPE, 1);
-    check("dropped and closed", !SendMessageW(h, CB_GETDROPPEDSTATE, 0, 0));
-    observe("notifications of a list closed", ended - 2);
+    ended = 0;
+    SendMessageW(keys, WM_KEYDOWN, VK_ESCAPE, 1);
+    observe("  after ESC dropped", (int)SendMessageW(h, CB_GETDROPPEDSTATE, 0, 0));
+    if (list)
+        check("dropped and closed", !SendMessageW(h, CB_GETDROPPEDSTATE, 0, 0));
+    SendMessageW(h, CB_SHOWDROPDOWN, FALSE, 0);
+    observe("  CBEN_ENDEDIT of a list closed", ended);
+
+    ended = begun = chosen = n_codes = 0;
+    SendMessageW(h, CB_SHOWDROPDOWN, TRUE, 0);
+    SendMessageW(info.hwndList, LB_GETITEMRECT, 1, (LPARAM)&r);
+    SendMessageW(info.hwndList, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(r.left + 20, (r.top + r.bottom) / 2));
+    SendMessageW(info.hwndList, WM_LBUTTONUP, 0, MAKELPARAM(r.left + 20, (r.top + r.bottom) / 2));
+    observe("  after a click dropped", (int)SendMessageW(h, CB_GETDROPPEDSTATE, 0, 0));
+    observe("  the selection", (int)SendMessageW(h, CB_GETCURSEL, 0, 0));
+    observe("  CBEN_BEGINEDIT", begun);
+    observe("  CBEN_ENDEDIT", ended);
+    observe_commands();
+    SendMessageW(h, CB_SHOWDROPDOWN, FALSE, 0);
     DestroyWindow(h);
+}
+
+/* The same choice by RETURN in a combo box without the extended one. */
+static void plain(DWORD kind) {
+    HWND c = CreateWindowExW(0, L"ComboBox", NULL, WS_CHILD | WS_VISIBLE | WS_VSCROLL | kind, 10, 10, 200, 200, top,
+                             (HMENU)7, GetModuleHandleW(NULL), NULL), keys;
+    COMBOBOXINFO info = {sizeof info};
+    observe("the list of a plain combo box, its style", (int)kind);
+    SendMessageW(c, CB_ADDSTRING, 0, (LPARAM)L"alpha");
+    SendMessageW(c, CB_ADDSTRING, 0, (LPARAM)L"beta");
+    SendMessageW(c, CB_SETCURSEL, 0, 0);
+    SetFocus(c);
+    SendMessageW(c, CB_GETCOMBOBOXINFO, 0, (LPARAM)&info);
+    keys = kind == CBS_DROPDOWN ? info.hwndItem : c;
+    n_codes = 0;
+    SendMessageW(c, CB_SHOWDROPDOWN, TRUE, 0);
+    SendMessageW(info.hwndList, LB_SETCURSEL, 1, 0);
+    SendMessageW(keys, WM_KEYDOWN, VK_RETURN, 1);
+    observe("  after RETURN dropped", (int)SendMessageW(c, CB_GETDROPPEDSTATE, 0, 0));
+    observe("  the selection", (int)SendMessageW(c, CB_GETCURSEL, 0, 0));
+    observe_commands();
+    SendMessageW(c, CB_SHOWDROPDOWN, FALSE, 0);
+    DestroyWindow(c);
 }
 
 static void styles(void) {
@@ -392,11 +521,13 @@ static void styles(void) {
     HIMAGELIST l = images(30), old;
     RECT with, without;
     int face = height(h), tall;
+    observe("the face's height", face);
     insert(h, -1, L"alpha", 0, 0, 0, 10);
     check("styles none", SendMessageW(h, CBEM_GETEXTENDEDSTYLE, 0, 0) == 0);
     old = (HIMAGELIST)SendMessageW(h, CBEM_SETIMAGELIST, 0, (LPARAM)l);
     check("styles images", !old && (HIMAGELIST)SendMessageW(h, CBEM_GETIMAGELIST, 0, 0) == l);
     tall = height(h);
+    observe("  with images of 30", tall);
     check("styles as high as they are", tall > face && tall >= 30);
     GetWindowRect(e, &with);
     check("styles set", SendMessageW(h, CBEM_SETEXTENDEDSTYLE, 0, CBES_EX_NOEDITIMAGEINDENT) == 0);
@@ -413,7 +544,9 @@ static void styles(void) {
     SetWindowPos(h, NULL, 0, 0, 200, 12, SWP_NOMOVE | SWP_NOZORDER);
     check("styles smaller", height(h) == 12);
     SendMessageW(h, CBEM_SETEXTENDEDSTYLE, 0, CBES_EX_PATHWORDBREAKPROC);
-    check("styles as high again", height(h) == tall);
+    observe("the height without CBES_EX_NOSIZELIMIT", height(h));
+    SetWindowPos(h, NULL, 0, 0, 200, 14, SWP_NOMOVE | SWP_NOZORDER);
+    observe("  after another size", height(h));
     SetWindowTextW(e, L"C:\\one two\\three");
     SendMessageW(e, EM_SETSEL, 15, 15);
     check("styles a word of a path", SendMessageW(e, EM_GETWORDBREAKPROC, 0, 0) != 0);
@@ -429,6 +562,59 @@ static int find(HDC dc, int y, COLORREF c) {
         if (GetPixel(dc, x, y) == c)
             return x;
     return -1;
+}
+
+/* A press that waits for the mouse gets a move and a release after 0.7 seconds
+ * and ESC after 1.4; the program ends after 5, or after 40 of anything. */
+static volatile LONG pressing;
+static HWND pressed;
+
+static void end_press(void) {
+    POINT away = {120, 60};
+    ClientToScreen(pressed, &away);
+    SetCursorPos(away.x, away.y);
+    PostMessageW(pressed, WM_MOUSEMOVE, MK_LBUTTON, MAKELPARAM(120, 60));
+    PostMessageW(pressed, WM_LBUTTONUP, 0, MAKELPARAM(120, 60));
+}
+
+static DWORD WINAPI watch(void *unused) {
+    DWORD start = GetTickCount();
+    LONG now, before = 0;
+    int waited = 0;
+    (void)unused;
+    while ((now = pressing) >= 0) {
+        waited = now && now == before ? waited + 1 : 0;
+        before = now;
+        if (waited == 70) {
+            put("observe the press waits for the mouse\r\n");
+            end_press();
+        } else if (waited == 140) {
+            put("observe the press waits for ESC\r\n");
+            PostMessageW(pressed, WM_KEYDOWN, VK_ESCAPE, 1);
+        } else if (waited == 500 || GetTickCount() - start > 40000) {
+            put(waited ? "observe the press never ends\r\nFAILED\r\n" : "observe the program is stuck here\r\nFAILED\r\n");
+            ExitProcess(99);
+        }
+        Sleep(10);
+    }
+    return 0;
+}
+
+static void pump(void) {
+    MSG m;
+    while (PeekMessageW(&m, NULL, 0, 0, PM_REMOVE))
+        DispatchMessageW(&m);
+}
+
+static void press(HWND c, LONG which) {
+    pressed = c;
+    drags = 0;
+    InterlockedExchange(&pressing, which);
+    SendMessageW(c, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(8, 10));
+    InterlockedExchange(&pressing, 0);
+    observe("a press returned", which);
+    observe("  CBEN_DRAGBEGIN by then", drags);
+    pump();
 }
 
 static void paint(void) {
@@ -455,6 +641,7 @@ static void paint(void) {
     observe("the face shows the selected image", green >= 0);
     observe("where", green >= 0 ? green : red);
     SendMessageW((HWND)SendMessageW(h, CBEM_GETCOMBOCONTROL, 0, 0), CB_GETCOMBOBOXINFO, 0, (LPARAM)&info);
+    observe("  its item's left edge", info.rcItem.left);
     SendMessageW(h, CB_SHOWDROPDOWN, TRUE, 0);
     UpdateWindow(info.hwndList);
     dc = GetDC(info.hwndList);
@@ -465,7 +652,9 @@ static void paint(void) {
     ReleaseDC(info.hwndList, dc);
     check("paint the list's image", red >= 0);
     check("paint the selected one's", green >= 0);
-    check("paint the indent", green - red == 30);
+    observe("an image without an indent", red);
+    observe("  with one of 3", green);
+    check("paint the indent", green > red);
     SendMessageW(h, CB_SHOWDROPDOWN, FALSE, 0);
     DestroyWindow(h);
 
@@ -477,13 +666,24 @@ static void paint(void) {
     dc = GetDC((HWND)SendMessageW(h, CBEM_GETCOMBOCONTROL, 0, 0));
     red = find(dc, height(h) / 2, RGB(255, 0, 0));
     ReleaseDC((HWND)SendMessageW(h, CBEM_GETCOMBOCONTROL, 0, 0), dc);
+    observe("beside the edit control", red);
     check("paint beside the edit control", red >= 0 && red < 10);
     c = (HWND)SendMessageW(h, CBEM_GETCOMBOCONTROL, 0, 0);
-    SendMessageW(c, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(8, 10));
+    /* The release waits in the queue; then a move does as well; then nothing. */
+    PostMessageW(c, WM_LBUTTONUP, 0, MAKELPARAM(8, 10));
+    press(c, 1);
     check("paint a press is no drag", !drags);
-    SendMessageW(c, WM_MOUSEMOVE, MK_LBUTTON, MAKELPARAM(60, 10));
+    PostMessageW(c, WM_MOUSEMOVE, MK_LBUTTON, MAKELPARAM(60, 10));
+    PostMessageW(c, WM_LBUTTONUP, 0, MAKELPARAM(60, 10));
+    press(c, 2);
+    observe("CBEN_DRAGBEGIN of a move that waited", drags);
+    press(c, 3);
+    observe("CBEN_DRAGBEGIN of the press alone", drags);
+    if (!drags) {
+        end_press();
+        pump();
+    }
     check("paint dragged", drags == 1 && !lstrcmpW(drag.szText, L"alpha") && GetCapture() != c);
-    SendMessageW(c, WM_LBUTTONUP, 0, MAKELPARAM(60, 10));
     observe("the item dragged", drag.iItemid);
     DestroyWindow(h);
     ImageList_Destroy(l);
@@ -491,20 +691,28 @@ static void paint(void) {
 
 void entry(void) {
     WNDCLASSW wc = {0};
+    HANDLE thread;
     out = GetStdHandle(STD_OUTPUT_HANDLE);
     wc.lpfnWndProc = proc;
     wc.hInstance = GetModuleHandleW(NULL);
     wc.lpszClassName = L"m11_comboex";
     RegisterClassW(&wc);
     top = CreateWindowExW(0, wc.lpszClassName, NULL, WS_POPUP, 0, 0, 400, 300, NULL, NULL, wc.hInstance, NULL);
+    thread = CreateThread(NULL, 0, watch, NULL, 0, NULL);
     class_part();
     items();
     given();
     ansi();
     edit();
-    dropped();
+    dropped("CBS_DROPDOWNLIST", CBS_DROPDOWNLIST);
+    dropped("CBS_DROPDOWN", CBS_DROPDOWN);
+    plain(CBS_DROPDOWNLIST);
+    plain(CBS_DROPDOWN);
     styles();
     paint();
+    InterlockedExchange(&pressing, -1);
+    WaitForSingleObject(thread, INFINITE);
+    CloseHandle(thread);
     DestroyWindow(top);
     put(fails ? "FAILED\r\n" : "all ok\r\n");
     ExitProcess(fails);

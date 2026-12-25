@@ -279,23 +279,32 @@ fn text_of(h: u64, i: i64) -> Text {
     }
 }
 
-/// The image of item `i`, of a selected one when `chosen`; -2 for none.
-fn image_of(h: u64, i: i64, chosen: bool) -> i32 {
-    let Some(it) = item(block(h), i).map(GuestPtr::read) else { return NO_IMAGE };
-    let chosen = chosen && it.has_selected != 0;
-    let (stored, want) = if chosen { (it.selected, CBEIF_SELECTEDIMAGE) } else { (it.image, CBEIF_IMAGE) };
+/// Item `i`'s number `want` (an image or the indent), which is `stored`, or the
+/// parent's answer for a callback.
+fn number(h: u64, i: i64, want: u32, stored: i32) -> i32 {
     if stored != CALLBACK {
         return stored;
     }
     let given = ask(h, i, want, 0, common(ctl::block(h), cc::ansi) != 0);
-    if chosen { given.selected_image } else { given.image }
+    match want {
+        CBEIF_IMAGE => given.image,
+        CBEIF_SELECTEDIMAGE => given.selected_image,
+        CBEIF_OVERLAY => given.overlay,
+        _ => given.indent,
+    }
+}
+
+/// The image of item `i`, of a selected one when `chosen`; -2 for none.
+fn image_of(h: u64, i: i64, chosen: bool) -> i32 {
+    match item(block(h), i).map(GuestPtr::read) {
+        None => NO_IMAGE,
+        Some(it) if chosen && it.has_selected != 0 => number(h, i, CBEIF_SELECTEDIMAGE, it.selected),
+        Some(it) => number(h, i, CBEIF_IMAGE, it.image),
+    }
 }
 
 fn indent_of(h: u64, i: i64) -> i32 {
-    match item(block(h), i).map_or(0, |at| field!(at, Item.indent).read()) {
-        CALLBACK => ask(h, i, CBEIF_INDENT, 0, common(ctl::block(h), cc::ansi) != 0).indent,
-        n => n,
-    }
+    number(h, i, CBEIF_INDENT, item(block(h), i).map_or(0, |at| field!(at, Item.indent).read()))
 }
 
 // ------------------------------------------------------------ the items
@@ -446,7 +455,9 @@ fn edit_text(h: u64) -> Option<HeapBlock> {
 }
 
 /// CBEM_GETITEM. Item -1 is what the edit control shows: its text, and the
-/// rest of the item selected.
+/// rest of the item selected. A callback is answered by the parent (run
+/// 51756426351, `an image the parent gives 1`; the other members like the image
+/// are inferred, D1234).
 fn read(h: u64, p: u64, ansi: bool) -> bool {
     if p == 0 {
         return false;
@@ -471,16 +482,16 @@ fn read(h: u64, p: u64, ansi: bool) -> bool {
     }
     let it = found.unwrap_or(Item { image: NO_IMAGE, selected: NO_IMAGE, ..Item::default() });
     if mask & CBEIF_IMAGE != 0 {
-        field!(p, ComboBoxExItemW.image).write(it.image);
+        field!(p, ComboBoxExItemW.image).write(number(h, i, CBEIF_IMAGE, it.image));
     }
     if mask & CBEIF_SELECTEDIMAGE != 0 {
-        field!(p, ComboBoxExItemW.selected_image).write(it.selected);
+        field!(p, ComboBoxExItemW.selected_image).write(number(h, i, CBEIF_SELECTEDIMAGE, it.selected));
     }
     if mask & CBEIF_OVERLAY != 0 {
-        field!(p, ComboBoxExItemW.overlay).write(it.overlay);
+        field!(p, ComboBoxExItemW.overlay).write(number(h, i, CBEIF_OVERLAY, it.overlay));
     }
     if mask & CBEIF_INDENT != 0 {
-        field!(p, ComboBoxExItemW.indent).write(it.indent);
+        field!(p, ComboBoxExItemW.indent).write(number(h, i, CBEIF_INDENT, it.indent));
     }
     if mask & CBEIF_LPARAM != 0 {
         field!(p, ComboBoxExItemW.lparam).write(nt_types::narrow(it.lparam));
@@ -598,8 +609,9 @@ fn end(h: u64, why: u32) -> bool {
             combo(h, CB_SETCURSEL, get!(block(h), before), 0);
             show_text(h);
         }
-        CBENF_DROPDOWN => {}
-        _ if refused || why == CBENF_ESCAPE => {
+        // ESC leaves the text (run 51756426351, D1234).
+        CBENF_DROPDOWN | CBENF_ESCAPE => {}
+        _ if refused => {
             if chosen >= 0 {
                 show_text(h);
             }
@@ -630,7 +642,12 @@ fn told(h: u64, code: u32) -> u64 {
         }
         CBN_SELENDOK if get!(b, dropped) != 0 => {
             set!(b, dropped, 0);
-            end(h, CBENF_DROPDOWN);
+            // CBS_DROPDOWNLIST tells no CBEN_ENDEDIT (run 51756426351, D1234).
+            if edits {
+                end(h, CBENF_DROPDOWN);
+            } else {
+                set!(b, editing, 0);
+            }
         }
         CBN_SELENDCANCEL => {
             set!(b, dropped, 0);
@@ -1059,9 +1076,9 @@ extern "system" fn proc(h: SPtr, m: u32, wp: Ptr, lp: SPtr) -> u64 {
             if m == CB_GETLBTEXT { ctl::put(lp, i32::MAX, t.at, false) as u64 } else { t.n as u64 }
         }
         CB_FINDSTRINGEXACT => find(h, i64::from(wp as i32), lp).map_or(CB_ERR, |i| i as u64),
-        // The strings are the items': CBEM_INSERTITEM adds one (Learn lists
-        // the combo box messages the control answers; these are not there).
-        CB_ADDSTRING | CB_INSERTSTRING | CB_DIR => CB_ERR,
+        // Not among the messages the control forwards (Learn): CB_ADDSTRING
+        // adds nothing and is 0 (run 51756426351; the others inferred, D1234).
+        CB_ADDSTRING | CB_INSERTSTRING | CB_DIR => 0,
         CB_SETITEMHEIGHT => {
             let r = combo(h, m, nt_types::wide_s(nt_types::narrow(wp)), lp);
             fit(h);
