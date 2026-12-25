@@ -11,6 +11,7 @@
 use crate::{
     Runtime,
     dispatch::{blocked, completion, lock, status},
+    inject::Event,
     vm::Host,
 };
 use gateway::Completion;
@@ -157,7 +158,7 @@ const INPUTLANGCHANGE_SYSCHARSET: u64 = 1;
 /// resizes the frame when user32 commits it. Errors are returned for the
 /// caller to log.
 fn post_events(ui: &mut Desktop, _frames: &FrameMap, events: Vec<WindowEvent>, now: u64) -> Vec<String> {
-    let mut errors = deliver_events(ui, events, now, true);
+    let mut errors = deliver_events(ui, events.into_iter().map(Event::Window).collect(), now, true);
     errors.extend(release_held(ui, now));
     errors
 }
@@ -178,7 +179,7 @@ pub(crate) fn release_held(ui: &mut Desktop, now: u64) -> Vec<String> {
 
 /// [`post_events`]'s body; with `hold`, an input event low-level hooks
 /// must see first, and every event behind one, is held (D442).
-fn deliver_events(ui: &mut Desktop, events: Vec<WindowEvent>, now: u64, hold: bool) -> Vec<String> {
+pub(crate) fn deliver_events(ui: &mut Desktop, events: Vec<Event>, now: u64, hold: bool) -> Vec<String> {
     let mut errors = Vec::new();
     // A focus that moves between two of the process's toplevels is a loss
     // then a gain: only a loss nothing regains leaves the process (D367).
@@ -188,16 +189,26 @@ fn deliver_events(ui: &mut Desktop, events: Vec<WindowEvent>, now: u64, hold: bo
     // going with it, D809).
     let mut lost_just_now = false;
     for e in events {
-        let was_loss = std::mem::replace(&mut lost_just_now, matches!(e, WindowEvent::Focus(_, false)));
+        let was_loss = std::mem::replace(&mut lost_just_now, matches!(e, Event::Window(WindowEvent::Focus(_, false))));
+        // The compositor's answer to an injected move is no input (D1208).
+        if let Event::Window(w) = &e
+            && hold
+            && crate::mouse::injected_echo(ui, w, now)
+        {
+            continue;
+        }
         // GetLastInputInfo's time: a key or pointer event (D798), whatever
         // a hook then does with it. A gamepad's input is not counted
         // (inferred).
         if matches!(
             e,
-            WindowEvent::Key { reset: false, .. }
-                | WindowEvent::PointerMotion { .. }
-                | WindowEvent::PointerButton { .. }
-                | WindowEvent::PointerWheel { .. }
+            Event::Injected(_)
+                | Event::Window(
+                    WindowEvent::Key { reset: false, .. }
+                        | WindowEvent::PointerMotion { .. }
+                        | WindowEvent::PointerButton { .. }
+                        | WindowEvent::PointerWheel { .. }
+                )
         ) {
             ui.input.last_input = Some(now);
         }
@@ -206,6 +217,13 @@ fn deliver_events(ui: &mut Desktop, events: Vec<WindowEvent>, now: u64, hold: bo
             ui.hooks.hold(Box::new(e), low);
             continue;
         }
+        let e = match e {
+            Event::Window(e) => e,
+            Event::Injected(i) => {
+                crate::inject::deliver(ui, &i, now, &mut errors);
+                continue;
+            }
+        };
         // The pointer (M9 Task 28, D429).
         if crate::mouse::pointer_event(ui, &e, now, &mut errors) {
             continue;
@@ -252,53 +270,7 @@ fn deliver_events(ui: &mut Desktop, events: Vec<WindowEvent>, now: u64, hold: bo
                         // Raw input first (D431); RIDEV_NOLEGACY leaves the
                         // key messages out, the key state still follows.
                         let legacy = !crate::rawinput::key(ui, raw, down, &messages, now, &mut errors);
-                        let Desktop { input, queues, mouse, display, hotkeys, windows, .. } = &mut *ui;
-                        for (tid, mut m) in messages {
-                            // A hot key of the process (D803): only from the
-                            // key events of its own focused window. Its
-                            // key-down is not delivered as a key message
-                            // (inferred); WM_HOTKEY goes to the window's
-                            // thread, or to the registering thread.
-                            if matches!(m.message, WM_KEYDOWN | WM_SYSKEYDOWN)
-                                && let Some(h) = hotkeys.fired(m.wparam as u8, repeat, |vk| input.async_keys.down(vk))
-                            {
-                                input.key_removed(tid, &m);
-                                let to = if h.hwnd == 0 {
-                                    Some(h.tid)
-                                } else {
-                                    windows.get(h.hwnd).ok().map(|w| w.owner.tid)
-                                };
-                                let hot = Message {
-                                    hwnd: h.hwnd,
-                                    message: WM_HOTKEY,
-                                    wparam: h.id as u32 as u64,
-                                    lparam: u64::from(h.vk) << 16
-                                        | u64::from(h.modifiers & !nt_layer::hotkeys::MOD_NOREPEAT),
-                                    time: now as u32,
-                                    ..Message::default()
-                                };
-                                if let Some(to) = to
-                                    && let Err(e) = queues.post(to, hot, now)
-                                {
-                                    errors.push(format!("WM_HOTKEY for thread {to}: error {e}"));
-                                }
-                                continue;
-                            }
-                            if !legacy {
-                                input.key_removed(tid, &m);
-                                continue;
-                            }
-                            // The cursor's point (D429).
-                            (m.x, m.y) = display.topology.point(
-                                display::topology::View::Physical,
-                                display.thread_view(tid),
-                                mouse.x,
-                                mouse.y,
-                            );
-                            if let Err(e) = queues.input(tid, m, now) {
-                                errors.push(format!("key input for thread {tid}: error {e}"));
-                            }
-                        }
+                        queue_keys(ui, messages, legacy, repeat, now, &mut errors);
                     }
                     Err(nt_layer::keys::Unmapped(code)) => {
                         if ui.input.note_restriction("key-unmapped") {
@@ -436,6 +408,57 @@ fn deliver_events(ui: &mut Desktop, events: Vec<WindowEvent>, now: u64, hold: bo
     // Foreground DirectInput devices follow the foreground (D463).
     crate::dinput::sync(ui);
     errors
+}
+
+/// Queue the messages a key event made, each for its thread; without
+/// `legacy` (RIDEV_NOLEGACY, an exclusive DirectInput keyboard) only the key
+/// state follows.
+pub(crate) fn queue_keys(
+    ui: &mut Desktop,
+    messages: Vec<(u32, Message)>,
+    legacy: bool,
+    repeat: bool,
+    now: u64,
+    errors: &mut Vec<String>,
+) {
+    let Desktop { input, queues, mouse, display, hotkeys, windows, .. } = &mut *ui;
+    for (tid, mut m) in messages {
+        // A hot key of the process (D803): only from the
+        // key events of its own focused window. Its
+        // key-down is not delivered as a key message
+        // (inferred); WM_HOTKEY goes to the window's
+        // thread, or to the registering thread.
+        if matches!(m.message, WM_KEYDOWN | WM_SYSKEYDOWN)
+            && let Some(h) = hotkeys.fired(m.wparam as u8, repeat, |vk| input.async_keys.down(vk))
+        {
+            input.key_removed(tid, &m);
+            let to = if h.hwnd == 0 { Some(h.tid) } else { windows.get(h.hwnd).ok().map(|w| w.owner.tid) };
+            let hot = Message {
+                hwnd: h.hwnd,
+                message: WM_HOTKEY,
+                wparam: h.id as u32 as u64,
+                lparam: u64::from(h.vk) << 16 | u64::from(h.modifiers & !nt_layer::hotkeys::MOD_NOREPEAT),
+                time: now as u32,
+                ..Message::default()
+            };
+            if let Some(to) = to
+                && let Err(e) = queues.post(to, hot, now)
+            {
+                errors.push(format!("WM_HOTKEY for thread {to}: error {e}"));
+            }
+            continue;
+        }
+        if !legacy {
+            input.key_removed(tid, &m);
+            continue;
+        }
+        // The cursor's point (D429).
+        (m.x, m.y) =
+            display.topology.point(display::topology::View::Physical, display.thread_view(tid), mouse.x, mouse.y);
+        if let Err(e) = queues.input(tid, m, now) {
+            errors.push(format!("key input for thread {tid}: error {e}"));
+        }
+    }
 }
 
 /// The window an input method's text goes to (D418): the foreground
@@ -746,7 +769,7 @@ impl<H: Host> Runtime<H> {
             }
         }));
     }
-    fn native_events(&self) {
+    pub(crate) fn native_events(&self) {
         let Some(c) = self.platform.get() else { return };
         let events = c.drain_window_events();
         if events.is_empty() {
@@ -1467,7 +1490,7 @@ impl<H: Host> Runtime<H> {
                     ui = lock(&self.windows);
                 }
                 let now = self.now_ms();
-                let Desktop { windows, queues, input, display, .. } = &mut *ui;
+                let Desktop { windows, queues, input, display, keys, .. } = &mut *ui;
                 if std::mem::take(&mut armed) {
                     queues.disarm(ctx.tid);
                 }
@@ -1478,6 +1501,7 @@ impl<H: Host> Runtime<H> {
                     && flags & 1 != 0
                 {
                     input.key_removed(ctx.tid, m);
+                    keys.removed(ctx.tid, m);
                 }
                 // A WM_PAINT with no update region was an internal paint:
                 // retrieving it, removed or not, ends it (D336).
@@ -2528,7 +2552,18 @@ impl<H: Host> Runtime<H> {
                 let lp = m.lparam as u32;
                 let sc = u16::from((lp >> 16) as u8) | if lp & (1 << 24) != 0 { keyboard::scan::E0 } else { 0 };
                 let text = ui.keys.text_of(to, sc).map(<[u16]>::to_vec);
+                // A unit of KEYEVENTF_UNICODE is its character under every
+                // layout (D1208; r1 `si-unicode`).
+                let packet = match m.message {
+                    WM_KEYDOWN | WM_SYSKEYDOWN if m.wparam as u8 == keyboard::layout::VK_PACKET && sc == 0 => {
+                        ui.keys.packet(ctx.tid)
+                    }
+                    _ => None,
+                };
                 let posts: Vec<(u32, u16, u32)> = match (keymap.unknown(), text) {
+                    _ if let Some(unit) = packet => {
+                        vec![(if m.message == WM_KEYDOWN { WM_CHAR } else { WM_SYSCHAR }, unit, lp)]
+                    }
                     // An unknown layout (D419): SDL's text for the key, else
                     // US's control characters, and US's WM_SYSCHAR.
                     (true, Some(t)) if m.message == WM_KEYDOWN => t.iter().map(|u| (WM_CHAR, *u, lp)).collect(),

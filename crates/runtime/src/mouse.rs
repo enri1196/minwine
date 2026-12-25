@@ -89,7 +89,7 @@ pub(crate) fn logical_of(ui: &Desktop, id: u64, px: i32, py: i32) -> Option<(i32
 }
 
 /// Toplevel `id`'s surface in the physical view (left, top, right, bottom).
-fn surface(ui: &Desktop, id: u64) -> Option<display::Rect> {
+pub(crate) fn surface(ui: &Desktop, id: u64) -> Option<display::Rect> {
     let w = ui.windows.get(id).ok()?;
     let n = w.geo.native_rect();
     let (nw, nh) = w.geo.native_size();
@@ -99,7 +99,7 @@ fn surface(ui: &Desktop, id: u64) -> Option<display::Rect> {
 }
 
 /// The virtual screen in the physical view (left, top, right, bottom).
-fn screen(ui: &Desktop) -> (i32, i32, i32, i32) {
+pub(crate) fn screen(ui: &Desktop) -> (i32, i32, i32, i32) {
     let v = ui.display.topology.virtual_screen(View::Physical);
     (v.left, v.top, v.right, v.bottom)
 }
@@ -268,6 +268,13 @@ pub(crate) fn pointer_plan(ui: &mut Desktop) -> (Vec<Video>, bool) {
         ui.mouse.virtual_reset();
         out.push(Video::RelativeMouse { id: new, on: true });
     }
+    // An injected move's (D1208); under the pointer lock there is nothing
+    // to warp.
+    if let Some((id, x, y)) = ui.mouse.warp.take()
+        && want_relative.is_none()
+    {
+        out.push(Video::Warp { id, x, y });
+    }
     (out, confined)
 }
 
@@ -295,6 +302,8 @@ pub(crate) struct PointerKey {
     root_geo: Option<RootGeo>,
     /// The monitors' rectangles in every view follow the topology.
     topology: u64,
+    /// An injected move's warp not yet sent (D1208).
+    warp: Option<(u64, i32, i32)>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -341,6 +350,7 @@ pub(crate) fn pointer_key(ui: &Desktop) -> PointerKey {
         rect_sent: ui.mouse.rect_sent,
         root_geo,
         topology: ui.display.topology.generation,
+        warp: ui.mouse.warp,
     }
 }
 
@@ -390,7 +400,7 @@ pub(crate) fn pack(x: i32, y: i32) -> u64 {
 
 /// Where a pointer event goes before hit testing (D430): the capture
 /// window of the foreground state, else the toplevel SDL gave it to.
-fn route(ui: &Desktop, id: u64) -> Option<(u32, u64, bool)> {
+pub(crate) fn route(ui: &Desktop, id: u64) -> Option<(u32, u64, bool)> {
     let fg = ui.input.foreground_window();
     if let Ok(f) = ui.windows.get(fg) {
         let cap = ui.input.state(f.owner.tid).capture;
@@ -413,13 +423,25 @@ pub(crate) fn extra_of(source: u8) -> u64 {
 
 /// Queue a pointer record of `kind` for SDL window `id`.
 fn record(ui: &mut Desktop, id: u64, kind: Kind, extra: u64, now: u64, errors: &mut Vec<String>) {
+    record_at(ui, id, kind, (extra, now as u32), now, errors);
+}
+
+/// [`record`] with the extra information and the time stamp of its event.
+pub(crate) fn record_at(
+    ui: &mut Desktop,
+    id: u64,
+    kind: Kind,
+    (extra, time): (u64, u32),
+    now: u64,
+    errors: &mut Vec<String>,
+) {
     let Some((tid, root, captured)) = route(ui, id) else { return };
     let p = Pointer { kind, root, captured, x: ui.mouse.x, y: ui.mouse.y, buttons: ui.mouse.mk(), replay: false };
     let m = Message {
         hwnd: root,
         message: p.base(),
         wparam: p.wparam(),
-        time: now as u32,
+        time,
         x: p.x,
         y: p.y,
         extra,
@@ -478,6 +500,23 @@ pub(crate) fn post_leaves(ui: &mut Desktop, left: Vec<(u32, u64, bool)>, now: u6
     }
 }
 
+/// A button on toplevel `id` that makes no message (RIDEV_NOLEGACY, an
+/// exclusive DirectInput mouse): the key state follows (D431).
+pub(crate) fn unseen_button(ui: &mut Desktop, id: u64, button: u8, down: bool) {
+    let Some((tid, ..)) = route(ui, id) else { return };
+    let p =
+        Pointer { kind: Kind::Button(button, down), root: id, captured: false, x: 0, y: 0, buttons: 0, replay: false };
+    let m = Message { message: p.base(), wparam: p.wparam(), ..Message::default() };
+    ui.input.key_removed(tid, &m);
+}
+
+/// Is `e` the compositor's motion after an injected move's warp (D1208)?
+/// The move was delivered when it was injected.
+pub(crate) fn injected_echo(ui: &mut Desktop, e: &WindowEvent, now: u64) -> bool {
+    let WindowEvent::PointerMotion { id, x, y, relative: false, .. } = *e else { return false };
+    id != 0 && canonical(ui, id, x, y).is_some_and(|at| ui.mouse.echo(at, now))
+}
+
 /// SDL's pointer events (D429); false for any other event.
 pub(crate) fn pointer_event(ui: &mut Desktop, e: &WindowEvent, now: u64, errors: &mut Vec<String>) -> bool {
     let at = |ui: &mut Desktop, id: u64, x: i32, y: i32| {
@@ -524,19 +563,8 @@ pub(crate) fn pointer_event(ui: &mut Desktop, e: &WindowEvent, now: u64, errors:
             let data = crate::rawinput::mouse_data(ui, None, nt_layer::rawinput::button_flags(button, down), 0);
             if !crate::rawinput::deliver(ui, RawKind::Mouse, data, now, errors) {
                 record(ui, id, Kind::Button(button, down), extra_of(source), now, errors);
-            } else if let Some((tid, ..)) = route(ui, id) {
-                // RIDEV_NOLEGACY: no message, but the key state follows (D431).
-                let p = Pointer {
-                    kind: Kind::Button(button, down),
-                    root: id,
-                    captured: false,
-                    x: 0,
-                    y: 0,
-                    buttons: 0,
-                    replay: false,
-                };
-                let m = Message { message: p.base(), wparam: p.wparam(), ..Message::default() };
-                ui.input.key_removed(tid, &m);
+            } else {
+                unseen_button(ui, id, button, down);
             }
         }
         WindowEvent::PointerWheel { id, x, y, wheel_x, wheel_y } => {
@@ -616,6 +644,11 @@ impl<H: Host> Runtime<H> {
                 Ok(u64::from(replay(&mut lock(&self.windows), a[1] as u8, now)))
             }
             sel::RAW_REGISTER..=sel::RAW_BUFFER => self.raw_call(a),
+            sel::SEND_INPUT => self.send_input(a[1], a[2]),
+            sel::HELD => {
+                self.release_held();
+                Ok(u64::from(lock(&self.windows).hooks.holding()))
+            }
             sel::TRACK_QUERY => {
                 let tid = self.tid();
                 let t = lock(&self.windows).mouse.tracks.get(&tid).copied();
@@ -907,7 +940,7 @@ impl<H: Host> Runtime<H> {
                 x: sx,
                 y: sy,
                 extra: m.extra,
-                pointer: None,
+                ..Message::default()
             },
         ))
     }

@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-24
 - **Milestone:** M11
-- **Amended by:** D1220
+- **Amended by:** D1208, D1220
 - **Superseded by:** —
 
 **Decision.** user32 exports, in both widths, 14 functions that BioShock, Batman: Arkham City and the libraries beside them import and minwine lacked. They follow Microsoft's documentation; no Windows run was made for this entry.

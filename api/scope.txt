@@ -905,7 +905,7 @@ plan advapi32.dll|kernelbase.dll|api-ms-win-security-base-*.dll|api-ms-win-downl
 # D1200 (M11, WoW64): the two games of docs/wow64-games-plan.md section 10.
 plan gdi32.dll CreateDCA|CreateFontA|CreateFontIndirectA|Escape|ExtEscape|GetCharacterPlacementA|GetCharacterPlacementW|GetCurrentObject|GetFontLanguageInfo|GetMapMode|GetObjectType|GetOutlineTextMetricsA|GetTextMetricsA|GetViewportExtEx|GetWindowExtEx|OffsetViewportOrgEx|PtVisible|ScaleViewportExtEx|ScaleWindowExtEx|SetViewportExtEx|SetWindowExtEx|TranslateCharsetInfo M11
 # D1201 (M11, WoW64): BioShock's and Batman: Arkham City's user32 names.
-plan user32.dll DefMDIChildProcA|DefMDIChildProcW|DrawTextA|DrawTextExA|FlashWindow|GetMenuCheckMarkDimensions|GetMenuItemInfoA|GetMenuStringA|GetWindowContextHelpId|InsertMenuItemA|SetMenuItemInfoA|SetWindowContextHelpId|WaitForInputIdle|keybd_event M11
+plan user32.dll DefMDIChildProcA|DefMDIChildProcW|DrawTextA|DrawTextExA|FlashWindow|GetMenuCheckMarkDimensions|GetMenuItemInfoA|GetMenuStringA|GetWindowContextHelpId|InsertMenuItemA|SetMenuItemInfoA|SetWindowContextHelpId|WaitForInputIdle|keybd_event|mouse_event M11
 # D1202 (M11, WoW64): BioShock's and Batman: Arkham City's imports from
 # kernel32, dbghelp, shell32 and faultrep.
 plan dbghelp.dll SymGetModuleInfo64|SymGetSymFromAddr64|SymLoadModule64|SymSetSearchPath M11

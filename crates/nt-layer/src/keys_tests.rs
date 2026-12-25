@@ -456,3 +456,110 @@ fn low_level_events_before_the_key_path() {
         [(WM_KEYDOWN, 0xA2, 0x21D, 0), (WM_KEYDOWN, 0xA5, 0x38, LLKHF_EXTENDED | LLKHF_ALTDOWN)]
     );
 }
+
+impl World {
+    fn inject(&mut self, key: InjectedCode, down: bool) -> Vec<(u32, u32, u32)> {
+        let out = self.kb.inject(&mut self.input, &self.w, Injected { key, down }, 5);
+        out.into_iter()
+            .map(|(tid, m)| {
+                assert_eq!((tid, m.time), (7, 5));
+                assert!(m.injected.is_some());
+                self.input.key_removed(tid, &m);
+                self.kb.removed(tid, &m);
+                (m.message, m.wparam as u32, m.lparam as u32)
+            })
+            .collect()
+    }
+}
+
+/// SendInput's keys (D1208) against the same `si-*` lines, now with what
+/// the probe gave SendInput: a virtual key and a scan code of its choice.
+#[test]
+fn injected_virtual_keys_carry_the_scan_code_given() {
+    let vk = |vk, scan, ext| InjectedCode::Vk { vk, scan, ext };
+    let mut x = World::new("us", false);
+    // si-a; si-repeat-b: the key was down, which the message says.
+    assert_eq!(x.inject(vk(0x41, 0x1E, false), true), [(WM_KEYDOWN, 0x41, 0x001E_0001)]);
+    assert_eq!(x.inject(vk(0x41, 0x1E, false), true), [(WM_KEYDOWN, 0x41, 0x401E_0001)]);
+    assert_eq!(x.inject(vk(0x41, 0x1E, false), false), [(WM_KEYUP, 0x41, 0xC01E_0001)]);
+    // si-right-ext, si-right-noext, si-right-noscan.
+    assert_eq!(x.inject(vk(0x27, 0x4D, true), true), [(WM_KEYDOWN, 0x27, 0x014D_0001)]);
+    x.inject(vk(0x27, 0x4D, true), false);
+    assert_eq!(x.inject(vk(0x27, 0x4D, false), true), [(WM_KEYDOWN, 0x27, 0x004D_0001)]);
+    x.inject(vk(0x27, 0x4D, false), false);
+    assert_eq!(x.inject(vk(0x27, 0, false), true), [(WM_KEYDOWN, 0x27, 0x0000_0001)]);
+    x.inject(vk(0x27, 0, false), false);
+    // The right Ctrl by its own key: the combined key in the message, the
+    // right one in both states.
+    assert_eq!(x.inject(vk(0xA3, 0, false), true), [(WM_KEYDOWN, 0x11, 0x0000_0001)]);
+    assert!(x.input.async_keys.down(0xA3) && !x.input.async_keys.down(0xA2) && x.input.async_keys.down(0x11));
+    let k = x.input.state(7).keys;
+    assert!(k.down(0xA3) && !k.down(0xA2) && k.down(0x11));
+    x.inject(vk(0xA3, 0, false), false);
+    assert!(!x.input.async_keys.down(0x11) && !x.input.state(7).keys.down(0xA3));
+    // Alt with a key, and F10: SYS messages as a real key's.
+    assert_eq!(x.inject(vk(0x12, 0x38, false), true), [(WM_SYSKEYDOWN, 0x12, 0x2038_0001)]);
+    assert_eq!(x.inject(vk(0x46, 0x21, false), true), [(WM_SYSKEYDOWN, 0x46, 0x2021_0001)]);
+    x.inject(vk(0x46, 0x21, false), false);
+    assert_eq!(x.inject(vk(0x12, 0x38, false), false), [(WM_KEYUP, 0x12, 0xC038_0001)]);
+    // No virtual key: nothing.
+    assert!(x.inject(vk(0, 0x1E, false), true).is_empty());
+}
+
+#[test]
+fn injected_scan_codes_follow_the_layout() {
+    let scan = |scan, ext| InjectedCode::Scan { scan, ext };
+    let mut x = World::new("us", false);
+    assert_eq!(x.inject(scan(0x1A, false), true), [(WM_KEYDOWN, 0xDB, 0x001A_0001)]);
+    x.inject(scan(0x1A, false), false);
+    assert_eq!(x.inject(scan(0x4D, true), true), [(WM_KEYDOWN, 0x27, 0x014D_0001)]);
+    // si-it-altgr-oem1: the fake left Ctrl, by scan code or virtual key.
+    for right_alt in [scan(0x38, true), InjectedCode::Vk { vk: VK_RMENU, scan: 0x38, ext: true }] {
+        let mut x = World::new("it", false);
+        assert_eq!(x.inject(right_alt, true), [(WM_KEYDOWN, 0x11, 0x001D_0001), (WM_KEYDOWN, 0x12, 0x2138_0001)]);
+        assert!(x.input.async_keys.down(VK_LCONTROL) && x.input.async_keys.down(VK_RMENU));
+        assert_eq!(x.inject(scan(0x1A, false), true), [(WM_KEYDOWN, 0xBA, 0x201A_0001)]);
+        x.inject(scan(0x1A, false), false);
+        assert_eq!(x.inject(right_alt, false), [(WM_SYSKEYUP, 0x11, 0xE01D_0001), (WM_KEYUP, 0x12, 0xC138_0001)]);
+        assert!(!x.input.async_keys.down(0x11) && !x.input.async_keys.down(0x12));
+    }
+}
+
+#[test]
+fn injected_units_are_packets_and_keep_their_character() {
+    let mut x = World::new("us", false);
+    // si-unicode.
+    assert_eq!(x.inject(InjectedCode::Unicode(0xE9), true), [(WM_KEYDOWN, 0xE7, 0x1)]);
+    assert_eq!(x.kb.packet(7), Some(0xE9));
+    assert_eq!(x.inject(InjectedCode::Unicode(0xE9), false), [(WM_KEYUP, 0xE7, 0xC000_0001)]);
+    // si-unicode-surrogates: down, down, up, up.
+    let mut s = |u, down| x.inject(InjectedCode::Unicode(u), down)[0].2;
+    let got = [s(0xD83D, true), s(0xDE00, true), s(0xD83D, false), s(0xDE00, false)];
+    assert_eq!(got, [0x1, 0x4000_0001, 0xC000_0001, 0x8000_0001]);
+    assert_eq!(x.kb.packet(7), Some(0xDE00));
+    // Another key ends it.
+    x.inject(InjectedCode::Vk { vk: 0x41, scan: 0, ext: false }, true);
+    assert_eq!(x.kb.packet(7), None);
+}
+
+#[test]
+fn low_level_events_of_injected_keys_say_so() {
+    let x = World::new("it", false);
+    let ll = |key, down| {
+        x.kb.low_level_injected(&x.input, &x.w, Injected { key, down })
+            .into_iter()
+            .map(|k| (k.message, k.vk, k.scan, k.flags))
+            .collect::<Vec<_>>()
+    };
+    let shift = InjectedCode::Vk { vk: 0x10, scan: 0x2A, ext: false };
+    assert_eq!(ll(shift, true), [(WM_KEYDOWN, 0xA0, 0x2A, LLKHF_INJECTED)]);
+    assert_eq!(ll(InjectedCode::Unicode(0xE9), false), [(WM_KEYUP, 0xE7, 0xE9, LLKHF_INJECTED | LLKHF_UP)]);
+    let altgr = InjectedCode::Scan { scan: 0x38, ext: true };
+    assert_eq!(
+        ll(altgr, true),
+        [
+            (WM_KEYDOWN, 0xA2, 0x21D, LLKHF_INJECTED),
+            (WM_KEYDOWN, 0xA5, 0x38, LLKHF_INJECTED | LLKHF_EXTENDED | LLKHF_ALTDOWN)
+        ]
+    );
+}

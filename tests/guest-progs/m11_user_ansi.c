@@ -6,8 +6,8 @@
 // installers import. m11_wow64_user_ansi builds it for x86.
 //
 // Self-checking against Learn's rules, on message-only windows and an
-// off-screen bitmap, so it needs no display. keybd_event is refused by
-// minwine alone (D905, D1201); the MDI client here is a class of the
+// off-screen bitmap, so it needs no display. keybd_event has a program of
+// its own (m11_sendinput, D1208); the MDI client here is a class of the
 // program's own, which shows the messages the child sends.
 
 #define WIN32_LEAN_AND_MEAN
@@ -206,10 +206,6 @@ static void windows(void) {
     check("FlashWindow refuses it too",
           !FlashWindow((HWND)(UINT_PTR)0x1234, TRUE) && GetLastError() == ERROR_INVALID_WINDOW_HANDLE);
     DestroyWindow(frame);
-
-    SetLastError(0);
-    keybd_event(0xFF, 0, KEYEVENTF_KEYUP, 0);
-    check("keybd_event is refused, not faked", GetLastError() == ERROR_NOT_SUPPORTED);
 }
 
 // This program again, as `exe` with the argument `arg`.

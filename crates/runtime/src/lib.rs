@@ -1071,6 +1071,7 @@ mod geometry;
 mod hooks;
 mod host_cpu;
 mod imm;
+mod inject;
 mod keyboard;
 mod menu;
 mod mouse;

@@ -2113,7 +2113,7 @@ fn task_28_raw_input_operations_follow_run_r1() {
     let engine = nt_layer::sync::Engine::new();
     let queue = |x: i32| {
         let data = Data::Mouse { flags: 0, buttons: 0, data: 0, x, y: 0 };
-        let r = Record { device: MOUSE_DEVICE, wparam: 0, data };
+        let r = Record { device: MOUSE_DEVICE, wparam: 0, data, extra: 0 };
         lock(&t.rt.windows).queues.raw_input(tid, Message { hwnd: a, ..Message::default() }, r, 0).unwrap()
     };
     lock(&t.rt.windows).queues.create(tid, engine.ready_source());
@@ -2122,7 +2122,7 @@ fn task_28_raw_input_operations_follow_run_r1() {
     }
     {
         let data = nt_layer::rawinput::key_data(0x1E, true, 0x41, 0x100);
-        let r = Record { device: KEYBOARD_DEVICE, wparam: 0, data };
+        let r = Record { device: KEYBOARD_DEVICE, wparam: 0, data, extra: 0 };
         lock(&t.rt.windows).queues.raw_input(tid, Message { hwnd: a, ..Message::default() }, r, 0).unwrap();
     }
     // A record in the buffer: its RAWINPUTHEADER, its data after it; the

@@ -1478,6 +1478,17 @@ pub mod mouse {
     /// GetLastInputInfo (D798): the message time of the last input event
     /// the process's surfaces received, or of the runtime's start.
     pub const LAST_INPUT: u64 = 16;
+    /// `[InjectedInput*, count]`: SendInput (D1208): `count` (at most
+    /// [`SEND_MAX`]) of [`super::InjectedInput`], in order. The number
+    /// inserted in the low 16 bits; the Win32 error that stopped it (0 for
+    /// none) in the high 32; and [`SEND_HELD`] when it stopped after an
+    /// event a low-level hook has to see first: the caller asks [`HELD`]
+    /// until it is through, then sends the rest.
+    pub const SEND_INPUT: u64 = 17;
+    /// Is input held for a low-level hook (D442)? 1 or 0.
+    pub const HELD: u64 = 18;
+    pub const SEND_HELD: u64 = 1 << 16;
+    pub const SEND_MAX: usize = 16;
     /// The hover timer's id on the tracked window (consumed by retrieval
     /// like the caret's, D430).
     pub const HOVER_TIMER: u64 = 0xFFFF_0B0E;
@@ -1496,6 +1507,31 @@ crate::abi_struct! {
         pub hwnd: u64 = 8,
         /// The hover time; 0 for none.
         pub hover: u64 = 16,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 32, no_padding, plain)]
+    /// One event of [`mouse::SEND_INPUT`] (D1208): an INPUT in one layout for
+    /// both widths. Written by user32 `inject.rs`, read by runtime
+    /// `inject.rs`.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct InjectedInput {
+        /// `dwExtraInfo`.
+        pub extra: u64 = 0,
+        /// INPUT_MOUSE (0) or INPUT_KEYBOARD (1).
+        pub kind: u32 = 8,
+        /// `dwFlags`: MOUSEEVENTF_* or KEYEVENTF_*.
+        pub flags: u32 = 12,
+        /// The event's time stamp in milliseconds; 0 for the system's.
+        pub time: u32 = 16,
+        /// A mouse event's `mouseData`; a key's `wVk`.
+        pub data: u32 = 20,
+        /// A mouse event's `dx`; a key's `wScan`.
+        pub x: i32 = 24,
+        /// A mouse event's `dy`; 0 for a key.
+        pub y: i32 = 28,
     }
 }
 

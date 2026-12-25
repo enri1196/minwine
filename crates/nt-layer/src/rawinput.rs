@@ -154,6 +154,8 @@ pub struct Record {
     pub device: u64,
     pub wparam: u64,
     pub data: Data,
+    /// The event's extra information (an injected event's, D1208).
+    pub extra: u32,
 }
 
 impl Record {
@@ -167,8 +169,9 @@ impl Record {
             }
     }
 
-    /// RAWINPUT in Windows' 64-bit layout: ulRawButtons,
-    /// ulExtraInformation, Reserved and ExtraInformation 0.
+    /// RAWINPUT in Windows' 64-bit layout: ulRawButtons and Reserved 0,
+    /// ulExtraInformation and ExtraInformation the event's (r1
+    /// `t-raw-move-rel`: e0x55).
     pub fn bytes(&self) -> Vec<u8> {
         let ty = match self.data {
             Data::Mouse { .. } => RIM_TYPEMOUSE,
@@ -183,11 +186,17 @@ impl Record {
                 button_data: data,
                 last_x: x,
                 last_y: y,
+                extra_information: self.extra,
                 ..Default::default()
             })),
-            Data::Keyboard { make, flags, vk, message } => {
-                b.extend(to_bytes(&RawKeyboard { make_code: make, flags, vkey: vk, message, ..Default::default() }))
-            }
+            Data::Keyboard { make, flags, vk, message } => b.extend(to_bytes(&RawKeyboard {
+                make_code: make,
+                flags,
+                vkey: vk,
+                message,
+                extra_information: self.extra,
+                ..Default::default()
+            })),
         }
         b
     }

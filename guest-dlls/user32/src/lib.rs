@@ -21,6 +21,7 @@ mod hooks;
 mod iconfile;
 mod idle;
 mod imports;
+mod inject;
 mod keyboard;
 mod listbox;
 mod mdi;

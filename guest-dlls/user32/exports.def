@@ -488,6 +488,7 @@ WaitMessage
 WindowFromDC
 WindowFromPoint
 keybd_event
+mouse_event
 wsprintfA
 wsprintfW
 wvsprintfA

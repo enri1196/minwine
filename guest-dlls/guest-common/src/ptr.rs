@@ -699,6 +699,8 @@ pod!(
     nt_types::abi::CwpStruct,
     nt_types::abi::CwpRetStruct,
     nt_types::abi::MouseHookStruct,
+    nt_types::abi::InputMouse,
+    nt_types::abi::InputKeyboard,
     nt_types::abi::CbtCreateWnd,
     nt_types::abi::CbtActivateStruct,
     // user32's control structures (the step 7 audit's §A unit 3).
@@ -1129,6 +1131,8 @@ pod!(
     nt_types::abi::MeasureItemStruct,
     nt_types::abi::MinMaxInfo,
     nt_types::abi::MouseHookStruct,
+    nt_types::abi::InputMouse,
+    nt_types::abi::InputKeyboard,
     nt_types::abi::Msg,
     nt_types::abi::MsgBoxParamsW,
     nt_types::abi::MultiQi,

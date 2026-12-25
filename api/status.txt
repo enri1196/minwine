@@ -6958,7 +6958,7 @@ user32.dll GetTouchInputInfo                             partial  tests=conforma
 user32.dll CloseTouchInputHandle                         partial  tests=conformance:m11_clair_user32   # no touch input handle exists; ERROR_INVALID_HANDLE (D905)
 user32.dll SetWindowDisplayAffinity                      partial  tests=conformance:m11_clair_user32   # stored and read back, acts on nothing (limit user32-affinity) (D905)
 user32.dll GetWindowDisplayAffinity                      tested   tests=conformance:m11_clair_user32   # D905
-user32.dll SendInput                                     stub     tests=conformance:m11_clair_user32   # synthetic input out of scope (D405, D428); fails ERROR_NOT_SUPPORTED (D905)
+user32.dll SendInput                                     tested   tests=conformance:m11_sendinput,conformance:m11_wow64_sendinput,conformance:m11_clair_user32   # into the process's own windows only (D1208)
 user32.dll LoadCursorFromFileW                           partial  tests=conformance:m11_clair_user32   # .cur; .ani first frame only (limit user32-ani) (D905)
 user32.dll DrawStateW                                    partial  tests=conformance:m11_clair_user32   # normal state, disabled/mono text; DSS_UNION and image states ERROR_NOT_SUPPORTED (limit user32-drawstate) (D905)
 gdi32.dll PtInRegion                                     tested   tests=conformance:m11_clair_user32   # D905
@@ -7618,7 +7618,8 @@ user32.dll InsertMenuItemA                          tested   tests=conformance:m
 user32.dll SetMenuItemInfoA                         tested   tests=conformance:m11_user_ansi,conformance:m11_wow64_user_ansi   # both structure sizes (D1201)
 user32.dll SetWindowContextHelpId                   tested   tests=conformance:m11_user_ansi,conformance:m11_wow64_user_ansi   # kept as a window property, which EnumProps lists (D1201)
 user32.dll WaitForInputIdle                         partial  tests=conformance:m11_user_ansi,conformance:m11_wow64_user_ansi   # the first wait for a message with an empty queue; a console program is WAIT_FAILED at once (D1201)
-user32.dll keybd_event                              stub     tests=conformance:m11_user_ansi,conformance:m11_wow64_user_ansi   # synthetic input out of scope (D405, D428); logged once, nothing inserted, as SendInput (D905, D1201)
+user32.dll keybd_event                              tested   tests=conformance:m11_sendinput,conformance:m11_wow64_sendinput   # D1208, as SendInput
+user32.dll mouse_event                              tested   tests=conformance:m11_sendinput,conformance:m11_wow64_sendinput   # D1208, as SendInput
 # D1202 (M11, WoW64): what BioShock and Batman: Arkham City import from
 # kernel32, dbghelp, shell32 and faultrep.
 kernel32.dll OpenFile                                 partial  tests=conformance:m11_game_calls,conformance:m11_wow64_game_calls   # Learn's styles; OF_PROMPT shows no box and fails, logged once (D1202)

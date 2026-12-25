@@ -911,7 +911,11 @@ impl Input {
         let sid = self.sid(tid);
         let down = matches!(m.message, WM_KEYDOWN | WM_SYSKEYDOWN);
         let vk = m.wparam as u8;
-        keyboard::keystate::apply(&mut self.st(sid).keys.0, vk, m.lparam as u32, down);
+        match m.injected {
+            // An injected key's side is the one it named (D1208).
+            Some(k) => keyboard::keystate::apply_side(&mut self.st(sid).keys.0, k.vk, down),
+            None => keyboard::keystate::apply(&mut self.st(sid).keys.0, vk, m.lparam as u32, down),
+        }
         // A lock key's toggle reaches every thread (D419, r4 `tg-b-stale`,
         // `tg-a-end`).
         if LOCK_KEYS.iter().any(|(k, _)| *k == vk) {
