@@ -2329,6 +2329,10 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   vcruntime140 (RTTI, `_is_exception_typeof`, `_set_se_translator`, the
   purecall and unexpected handlers). A failed `dynamic_cast` to a reference
   still ends the process.
+- P16 (D1191), begun: msvcrt exports 404 more names in both widths, its
+  strings, character classes, multibyte and number-text functions, over the
+  bodies ucrtbase uses (the crate `crt-text`). The strings have a test
+  program; the other families do not yet.
 - ntdll's containers and algorithms (P03, D1165): bitmaps, splay, AVL and
   red-black trees, generic tables, prefix tables, dynamic hash tables, private
   atom tables, handle tables, `RTL_RESOURCE` locks, memory zones and block

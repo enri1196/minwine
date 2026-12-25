@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-05
 - **Milestone:** M8b
-- **Amended by:** D204, D891
+- **Amended by:** D204, D891, D1191
 - **Superseded by:** —
 
 Recorded 2026-11-05 by the Task 19 session. The entry was written during the

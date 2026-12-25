@@ -2176,8 +2176,8 @@ msvcrt.dll isalnum partial tests=conformance:msvcrt_corpus19 # D178: ASCII; abov
 msvcrt.dll isprint partial tests=conformance:msvcrt_corpus19 # D178: ASCII; above 0x7F only in a 1252 LC_CTYPE through the D177 table
 msvcrt.dll isgraph partial tests=conformance:msvcrt_corpus19 # D178: ASCII; above 0x7F only in a 1252 LC_CTYPE through the D177 table
 msvcrt.dll iscntrl partial tests=conformance:msvcrt_corpus19 # D178: ASCII; above 0x7F only in a 1252 LC_CTYPE through the D177 table
-msvcrt.dll tolower partial tests=conformance:msvcrt_corpus19 # D178: ASCII only; Windows maps 1252 letters in a 1252 locale
-msvcrt.dll toupper partial tests=conformance:msvcrt_corpus19 # D178: ASCII only; Windows maps 1252 letters in a 1252 locale
+msvcrt.dll tolower partial tests=conformance:msvcrt_corpus19 # D1191: ASCII, and 1252's letters in a 1252 LC_CTYPE, which no case checks yet
+msvcrt.dll toupper partial tests=conformance:msvcrt_corpus19 # D1191: ASCII, and 1252's letters in a 1252 LC_CTYPE, which no case checks yet
 msvcrt.dll rand tested tests=conformance:msvcrt_corpus19,crt::sort
 msvcrt.dll srand tested tests=conformance:msvcrt_corpus19,crt::sort
 msvcrt.dll qsort tested tests=conformance:msvcrt_corpus19,crt::sort
@@ -7965,3 +7965,411 @@ ntdll.dll RtlCreateBoundaryDescriptor                tested   tests=conformance:
 ntdll.dll RtlAddSIDToBoundaryDescriptor              tested   tests=conformance:m11_b_p02_sd_checks,conformance:m11_b_p02_wow64_sd_checks,rtl::boundary   # D1163
 ntdll.dll RtlAddIntegrityLabelToBoundaryDescriptor   tested   tests=conformance:m11_b_p02_sd_checks,conformance:m11_b_p02_wow64_sd_checks,rtl::boundary   # D1163
 ntdll.dll RtlDeleteBoundaryDescriptor                tested   tests=conformance:m11_b_p02_sd_checks,conformance:m11_b_p02_wow64_sd_checks,rtl::boundary   # D1163
+
+# P16 (D1191): msvcrt's strings, character classes, multibyte and number text,
+# over the crate crt-text. `implemented` here has no test of msvcrt's own yet;
+# the cores are the ones ucrtbase's cases run.
+msvcrt.dll _atodbl                               implemented
+msvcrt.dll _atodbl_l                             implemented
+msvcrt.dll _atof_l                               implemented
+msvcrt.dll _atoflt_l                             implemented
+msvcrt.dll _atoi64                               implemented
+msvcrt.dll _atoi64_l                             implemented
+msvcrt.dll _atoi_l                               implemented
+msvcrt.dll _atol_l                               implemented
+msvcrt.dll _atoldbl                              implemented
+msvcrt.dll _atoldbl_l                            implemented
+msvcrt.dll _i64toa                               implemented
+msvcrt.dll _i64toa_s                             implemented
+msvcrt.dll _i64tow                               implemented
+msvcrt.dll _i64tow_s                             implemented
+msvcrt.dll _isalnum_l                            implemented
+msvcrt.dll _isalpha_l                            implemented
+msvcrt.dll _iscntrl_l                            implemented
+msvcrt.dll _isctype                              implemented
+msvcrt.dll _isctype_l                            implemented
+msvcrt.dll _isdigit_l                            implemented
+msvcrt.dll _isgraph_l                            implemented
+msvcrt.dll _isleadbyte_l                         implemented
+msvcrt.dll _islower_l                            implemented
+msvcrt.dll _ismbbalnum                           implemented
+msvcrt.dll _ismbbalnum_l                         implemented
+msvcrt.dll _ismbbalpha                           implemented
+msvcrt.dll _ismbbalpha_l                         implemented
+msvcrt.dll _ismbbgraph                           implemented
+msvcrt.dll _ismbbgraph_l                         implemented
+msvcrt.dll _ismbbkalnum                          implemented
+msvcrt.dll _ismbbkalnum_l                        implemented
+msvcrt.dll _ismbbkana                            implemented
+msvcrt.dll _ismbbkana_l                          implemented
+msvcrt.dll _ismbbkprint                          implemented
+msvcrt.dll _ismbbkprint_l                        implemented
+msvcrt.dll _ismbbkpunct                          implemented
+msvcrt.dll _ismbbkpunct_l                        implemented
+msvcrt.dll _ismbblead                            implemented
+msvcrt.dll _ismbblead_l                          implemented
+msvcrt.dll _ismbbprint                           implemented
+msvcrt.dll _ismbbprint_l                         implemented
+msvcrt.dll _ismbbpunct                           implemented
+msvcrt.dll _ismbbpunct_l                         implemented
+msvcrt.dll _ismbbtrail                           implemented
+msvcrt.dll _ismbbtrail_l                         implemented
+msvcrt.dll _ismbcalnum                           implemented
+msvcrt.dll _ismbcalnum_l                         implemented
+msvcrt.dll _ismbcalpha                           implemented
+msvcrt.dll _ismbcalpha_l                         implemented
+msvcrt.dll _ismbcdigit                           implemented
+msvcrt.dll _ismbcdigit_l                         implemented
+msvcrt.dll _ismbcgraph                           implemented
+msvcrt.dll _ismbcgraph_l                         implemented
+msvcrt.dll _ismbchira                            implemented
+msvcrt.dll _ismbchira_l                          implemented
+msvcrt.dll _ismbckata                            implemented
+msvcrt.dll _ismbckata_l                          implemented
+msvcrt.dll _ismbcl0                              implemented
+msvcrt.dll _ismbcl0_l                            implemented
+msvcrt.dll _ismbcl1                              implemented
+msvcrt.dll _ismbcl1_l                            implemented
+msvcrt.dll _ismbcl2                              implemented
+msvcrt.dll _ismbcl2_l                            implemented
+msvcrt.dll _ismbclegal                           implemented
+msvcrt.dll _ismbclegal_l                         implemented
+msvcrt.dll _ismbclower                           implemented
+msvcrt.dll _ismbclower_l                         implemented
+msvcrt.dll _ismbcprint                           implemented
+msvcrt.dll _ismbcprint_l                         implemented
+msvcrt.dll _ismbcpunct                           implemented
+msvcrt.dll _ismbcpunct_l                         implemented
+msvcrt.dll _ismbcspace                           implemented
+msvcrt.dll _ismbcspace_l                         implemented
+msvcrt.dll _ismbcsymbol                          implemented
+msvcrt.dll _ismbcsymbol_l                        implemented
+msvcrt.dll _ismbcupper                           implemented
+msvcrt.dll _ismbcupper_l                         implemented
+msvcrt.dll _ismbslead                            implemented
+msvcrt.dll _ismbslead_l                          implemented
+msvcrt.dll _ismbstrail                           implemented
+msvcrt.dll _ismbstrail_l                         implemented
+msvcrt.dll _isnan                                implemented
+msvcrt.dll _isnanf                               implemented
+msvcrt.dll _isprint_l                            implemented
+msvcrt.dll _isspace_l                            implemented
+msvcrt.dll _isupper_l                            implemented
+msvcrt.dll _iswalnum_l                           implemented
+msvcrt.dll _iswalpha_l                           implemented
+msvcrt.dll _iswcntrl_l                           implemented
+msvcrt.dll _iswctype_l                           implemented
+msvcrt.dll _iswdigit_l                           implemented
+msvcrt.dll _iswgraph_l                           implemented
+msvcrt.dll _iswlower_l                           implemented
+msvcrt.dll _iswprint_l                           implemented
+msvcrt.dll _iswpunct_l                           implemented
+msvcrt.dll _iswspace_l                           implemented
+msvcrt.dll _iswupper_l                           implemented
+msvcrt.dll _iswxdigit_l                          implemented
+msvcrt.dll _isxdigit_l                           implemented
+msvcrt.dll _itoa                                 implemented
+msvcrt.dll _itoa_s                               implemented
+msvcrt.dll _itow                                 implemented
+msvcrt.dll _itow_s                               implemented
+msvcrt.dll _ltoa                                 implemented
+msvcrt.dll _ltoa_s                               implemented
+msvcrt.dll _ltow                                 implemented
+msvcrt.dll _ltow_s                               implemented
+msvcrt.dll _mbbtombc                             implemented
+msvcrt.dll _mbbtombc_l                           implemented
+msvcrt.dll _mbbtype                              implemented
+msvcrt.dll _mbcasemap                            implemented   # the single-byte page's table; no _setmbcp yet
+msvcrt.dll _mbccpy                               implemented
+msvcrt.dll _mbccpy_l                             implemented
+msvcrt.dll _mbccpy_s                             implemented
+msvcrt.dll _mbccpy_s_l                           implemented
+msvcrt.dll _mbcjistojms                          implemented
+msvcrt.dll _mbcjistojms_l                        implemented
+msvcrt.dll _mbcjmstojis                          implemented
+msvcrt.dll _mbcjmstojis_l                        implemented
+msvcrt.dll _mbclen                               implemented
+msvcrt.dll _mbclen_l                             implemented
+msvcrt.dll _mbctohira                            implemented
+msvcrt.dll _mbctohira_l                          implemented
+msvcrt.dll _mbctokata                            implemented
+msvcrt.dll _mbctokata_l                          implemented
+msvcrt.dll _mbctolower                           implemented
+msvcrt.dll _mbctolower_l                         implemented
+msvcrt.dll _mbctombb                             implemented
+msvcrt.dll _mbctombb_l                           implemented
+msvcrt.dll _mbctoupper                           implemented
+msvcrt.dll _mbctoupper_l                         implemented
+msvcrt.dll _mbctype                              implemented   # the single-byte page's table; no _setmbcp yet
+msvcrt.dll _mblen_l                              implemented
+msvcrt.dll _mbsbtype                             implemented
+msvcrt.dll _mbsbtype_l                           implemented
+msvcrt.dll _mbscat                               implemented
+msvcrt.dll _mbscat_s                             implemented
+msvcrt.dll _mbscat_s_l                           implemented
+msvcrt.dll _mbschr                               implemented
+msvcrt.dll _mbschr_l                             implemented
+msvcrt.dll _mbscmp                               implemented
+msvcrt.dll _mbscmp_l                             implemented
+msvcrt.dll _mbscoll                              implemented
+msvcrt.dll _mbscoll_l                            implemented
+msvcrt.dll _mbscpy                               implemented
+msvcrt.dll _mbscpy_s                             implemented
+msvcrt.dll _mbscpy_s_l                           implemented
+msvcrt.dll _mbscspn                              implemented
+msvcrt.dll _mbscspn_l                            implemented
+msvcrt.dll _mbsdec                               implemented
+msvcrt.dll _mbsdec_l                             implemented
+msvcrt.dll _mbsdup                               implemented
+msvcrt.dll _mbsicmp                              implemented
+msvcrt.dll _mbsicmp_l                            implemented
+msvcrt.dll _mbsicoll                             implemented
+msvcrt.dll _mbsicoll_l                           implemented
+msvcrt.dll _mbsinc                               implemented
+msvcrt.dll _mbsinc_l                             implemented
+msvcrt.dll _mbslen                               implemented
+msvcrt.dll _mbslen_l                             implemented
+msvcrt.dll _mbslwr                               implemented
+msvcrt.dll _mbslwr_l                             implemented
+msvcrt.dll _mbslwr_s                             implemented
+msvcrt.dll _mbslwr_s_l                           implemented
+msvcrt.dll _mbsnbcat                             implemented
+msvcrt.dll _mbsnbcat_l                           implemented
+msvcrt.dll _mbsnbcat_s                           implemented
+msvcrt.dll _mbsnbcat_s_l                         implemented
+msvcrt.dll _mbsnbcmp                             implemented
+msvcrt.dll _mbsnbcmp_l                           implemented
+msvcrt.dll _mbsnbcnt                             implemented
+msvcrt.dll _mbsnbcnt_l                           implemented
+msvcrt.dll _mbsnbcoll                            implemented
+msvcrt.dll _mbsnbcoll_l                          implemented
+msvcrt.dll _mbsnbcpy                             implemented
+msvcrt.dll _mbsnbcpy_l                           implemented
+msvcrt.dll _mbsnbcpy_s                           implemented
+msvcrt.dll _mbsnbcpy_s_l                         implemented
+msvcrt.dll _mbsnbicmp                            implemented
+msvcrt.dll _mbsnbicmp_l                          implemented
+msvcrt.dll _mbsnbicoll                           implemented
+msvcrt.dll _mbsnbicoll_l                         implemented
+msvcrt.dll _mbsnbset                             implemented
+msvcrt.dll _mbsnbset_l                           implemented
+msvcrt.dll _mbsnbset_s                           implemented
+msvcrt.dll _mbsnbset_s_l                         implemented
+msvcrt.dll _mbsncat                              implemented
+msvcrt.dll _mbsncat_l                            implemented
+msvcrt.dll _mbsncat_s                            implemented
+msvcrt.dll _mbsncat_s_l                          implemented
+msvcrt.dll _mbsnccnt                             implemented
+msvcrt.dll _mbsnccnt_l                           implemented
+msvcrt.dll _mbsncmp                              implemented
+msvcrt.dll _mbsncmp_l                            implemented
+msvcrt.dll _mbsncoll                             implemented
+msvcrt.dll _mbsncoll_l                           implemented
+msvcrt.dll _mbsncpy                              implemented
+msvcrt.dll _mbsncpy_l                            implemented
+msvcrt.dll _mbsncpy_s                            implemented
+msvcrt.dll _mbsncpy_s_l                          implemented
+msvcrt.dll _mbsnextc                             implemented
+msvcrt.dll _mbsnextc_l                           implemented
+msvcrt.dll _mbsnicmp                             implemented
+msvcrt.dll _mbsnicmp_l                           implemented
+msvcrt.dll _mbsnicoll                            implemented
+msvcrt.dll _mbsnicoll_l                          implemented
+msvcrt.dll _mbsninc                              implemented
+msvcrt.dll _mbsninc_l                            implemented
+msvcrt.dll _mbsnlen                              implemented
+msvcrt.dll _mbsnlen_l                            implemented
+msvcrt.dll _mbsnset                              implemented
+msvcrt.dll _mbsnset_l                            implemented
+msvcrt.dll _mbsnset_s                            implemented
+msvcrt.dll _mbsnset_s_l                          implemented
+msvcrt.dll _mbspbrk                              implemented
+msvcrt.dll _mbspbrk_l                            implemented
+msvcrt.dll _mbsrchr                              implemented
+msvcrt.dll _mbsrchr_l                            implemented
+msvcrt.dll _mbsrev                               implemented
+msvcrt.dll _mbsrev_l                             implemented
+msvcrt.dll _mbsset                               implemented
+msvcrt.dll _mbsset_l                             implemented
+msvcrt.dll _mbsset_s                             implemented
+msvcrt.dll _mbsset_s_l                           implemented
+msvcrt.dll _mbsspn                               implemented
+msvcrt.dll _mbsspn_l                             implemented
+msvcrt.dll _mbsspnp                              implemented
+msvcrt.dll _mbsspnp_l                            implemented
+msvcrt.dll _mbsstr                               implemented
+msvcrt.dll _mbsstr_l                             implemented
+msvcrt.dll _mbstok                               implemented
+msvcrt.dll _mbstok_l                             implemented
+msvcrt.dll _mbstok_s                             implemented
+msvcrt.dll _mbstok_s_l                           implemented
+msvcrt.dll _mbstowcs_l                           implemented
+msvcrt.dll _mbstowcs_s_l                         implemented
+msvcrt.dll _mbstrlen                             implemented
+msvcrt.dll _mbstrlen_l                           implemented
+msvcrt.dll _mbstrnlen                            implemented
+msvcrt.dll _mbstrnlen_l                          implemented
+msvcrt.dll _mbsupr                               implemented
+msvcrt.dll _mbsupr_l                             implemented
+msvcrt.dll _mbsupr_s                             implemented
+msvcrt.dll _mbsupr_s_l                           implemented
+msvcrt.dll _mbtowc_l                             implemented
+msvcrt.dll _memccpy                              tested   tests=conformance:m11_b_p16_strings
+msvcrt.dll _memicmp                              tested   tests=conformance:m11_b_p16_strings
+msvcrt.dll _memicmp_l                            tested   tests=conformance:m11_b_p16_strings
+msvcrt.dll _strcmpi                              tested   tests=conformance:m11_b_p16_strings
+msvcrt.dll _strcoll_l                            tested   tests=conformance:m11_b_p16_strings
+msvcrt.dll _strdate                              implemented
+msvcrt.dll _strerror                             tested   tests=conformance:m11_b_p16_strings
+msvcrt.dll _strerror_s                           implemented
+msvcrt.dll _stricmp_l                            tested   tests=conformance:m11_b_p16_strings
+msvcrt.dll _stricoll                             tested   tests=conformance:m11_b_p16_strings
+msvcrt.dll _stricoll_l                           tested   tests=conformance:m11_b_p16_strings
+msvcrt.dll _strlwr                               tested   tests=conformance:m11_b_p16_strings
+msvcrt.dll _strlwr_l                             tested   tests=conformance:m11_b_p16_strings
+msvcrt.dll _strlwr_s                             tested   tests=conformance:m11_b_p16_strings
+msvcrt.dll _strlwr_s_l                           tested   tests=conformance:m11_b_p16_strings
+msvcrt.dll _strncoll                             tested   tests=conformance:m11_b_p16_strings
+msvcrt.dll _strncoll_l                           tested   tests=conformance:m11_b_p16_strings
+msvcrt.dll _strnicmp_l                           tested   tests=conformance:m11_b_p16_strings
+msvcrt.dll _strnicoll                            tested   tests=conformance:m11_b_p16_strings
+msvcrt.dll _strnicoll_l                          tested   tests=conformance:m11_b_p16_strings
+msvcrt.dll _strnset                              tested   tests=conformance:m11_b_p16_strings
+msvcrt.dll _strnset_s                            tested   tests=conformance:m11_b_p16_strings
+msvcrt.dll _strrev                               tested   tests=conformance:m11_b_p16_strings
+msvcrt.dll _strset                               tested   tests=conformance:m11_b_p16_strings
+msvcrt.dll _strset_s                             implemented
+msvcrt.dll _strtime                              implemented
+msvcrt.dll _strtod_l                             implemented
+msvcrt.dll _strtoi64_l                           implemented
+msvcrt.dll _strtol_l                             implemented
+msvcrt.dll _strtoui64_l                          implemented
+msvcrt.dll _strtoul_l                            implemented
+msvcrt.dll _strupr                               tested   tests=conformance:m11_b_p16_strings
+msvcrt.dll _strupr_l                             tested   tests=conformance:m11_b_p16_strings
+msvcrt.dll _strupr_s                             tested   tests=conformance:m11_b_p16_strings
+msvcrt.dll _strupr_s_l                           tested   tests=conformance:m11_b_p16_strings
+msvcrt.dll _strxfrm_l                            tested   tests=conformance:m11_b_p16_strings
+msvcrt.dll _swab                                 tested   tests=conformance:m11_b_p16_strings
+msvcrt.dll _swprintf_c                           implemented
+msvcrt.dll _swprintf_c_l                         implemented
+msvcrt.dll _swprintf_p_l                         implemented
+msvcrt.dll _swprintf_s_l                         implemented
+msvcrt.dll _swscanf_l                            implemented
+msvcrt.dll _swscanf_s_l                          implemented
+msvcrt.dll _tolower                              implemented
+msvcrt.dll _tolower_l                            implemented
+msvcrt.dll _toupper                              implemented
+msvcrt.dll _toupper_l                            implemented
+msvcrt.dll _towlower_l                           implemented
+msvcrt.dll _towupper_l                           implemented
+msvcrt.dll _ui64toa                              implemented
+msvcrt.dll _ui64toa_s                            implemented
+msvcrt.dll _ui64tow                              implemented
+msvcrt.dll _ui64tow_s                            implemented
+msvcrt.dll _ultoa                                implemented
+msvcrt.dll _ultoa_s                              implemented
+msvcrt.dll _ultow                                implemented
+msvcrt.dll _ultow_s                              implemented
+msvcrt.dll _wcscoll_l                            tested   tests=conformance:m11_b_p16_strings
+msvcrt.dll _wcsdup                               tested   tests=conformance:m11_b_p16_strings
+msvcrt.dll _wcserror                             tested   tests=conformance:m11_b_p16_strings
+msvcrt.dll _wcserror_s                           tested   tests=conformance:m11_b_p16_strings
+msvcrt.dll _wcsftime_l                           implemented
+msvcrt.dll _wcsicmp                              tested   tests=conformance:m11_b_p16_strings
+msvcrt.dll _wcsicmp_l                            tested   tests=conformance:m11_b_p16_strings
+msvcrt.dll _wcsicoll                             tested   tests=conformance:m11_b_p16_strings
+msvcrt.dll _wcsicoll_l                           tested   tests=conformance:m11_b_p16_strings
+msvcrt.dll _wcslwr                               tested   tests=conformance:m11_b_p16_strings
+msvcrt.dll _wcslwr_l                             tested   tests=conformance:m11_b_p16_strings
+msvcrt.dll _wcslwr_s                             tested   tests=conformance:m11_b_p16_strings
+msvcrt.dll _wcslwr_s_l                           tested   tests=conformance:m11_b_p16_strings
+msvcrt.dll _wcsncoll                             tested   tests=conformance:m11_b_p16_strings
+msvcrt.dll _wcsncoll_l                           tested   tests=conformance:m11_b_p16_strings
+msvcrt.dll _wcsnicmp_l                           tested   tests=conformance:m11_b_p16_strings
+msvcrt.dll _wcsnicoll                            tested   tests=conformance:m11_b_p16_strings
+msvcrt.dll _wcsnicoll_l                          tested   tests=conformance:m11_b_p16_strings
+msvcrt.dll _wcsnset                              tested   tests=conformance:m11_b_p16_strings
+msvcrt.dll _wcsnset_s                            tested   tests=conformance:m11_b_p16_strings
+msvcrt.dll _wcsrev                               tested   tests=conformance:m11_b_p16_strings
+msvcrt.dll _wcsset                               tested   tests=conformance:m11_b_p16_strings
+msvcrt.dll _wcsset_s                             tested   tests=conformance:m11_b_p16_strings
+msvcrt.dll _wcstod_l                             implemented
+msvcrt.dll _wcstoi64                             implemented
+msvcrt.dll _wcstoi64_l                           implemented
+msvcrt.dll _wcstol_l                             implemented
+msvcrt.dll _wcstombs_l                           implemented
+msvcrt.dll _wcstombs_s_l                         implemented
+msvcrt.dll _wcstoui64                            implemented
+msvcrt.dll _wcstoui64_l                          implemented
+msvcrt.dll _wcstoul_l                            implemented
+msvcrt.dll _wcsupr                               tested   tests=conformance:m11_b_p16_strings
+msvcrt.dll _wcsupr_l                             tested   tests=conformance:m11_b_p16_strings
+msvcrt.dll _wcsupr_s                             tested   tests=conformance:m11_b_p16_strings
+msvcrt.dll _wcsupr_s_l                           tested   tests=conformance:m11_b_p16_strings
+msvcrt.dll _wcsxfrm_l                            tested   tests=conformance:m11_b_p16_strings
+msvcrt.dll _wtof                                 implemented
+msvcrt.dll _wtof_l                               implemented
+msvcrt.dll _wtoi                                 implemented
+msvcrt.dll _wtoi64                               implemented
+msvcrt.dll _wtoi64_l                             implemented
+msvcrt.dll _wtoi_l                               implemented
+msvcrt.dll _wtol                                 implemented
+msvcrt.dll _wtol_l                               implemented
+msvcrt.dll atol                                  implemented
+msvcrt.dll is_wctype                             implemented
+msvcrt.dll isleadbyte                            implemented
+msvcrt.dll iswalnum                              implemented
+msvcrt.dll iswalpha                              implemented
+msvcrt.dll iswascii                              implemented
+msvcrt.dll iswcntrl                              implemented
+msvcrt.dll iswctype                              implemented
+msvcrt.dll iswdigit                              implemented
+msvcrt.dll iswgraph                              implemented
+msvcrt.dll iswlower                              implemented
+msvcrt.dll iswpunct                              implemented
+msvcrt.dll iswspace                              implemented
+msvcrt.dll iswupper                              implemented
+msvcrt.dll iswxdigit                             implemented
+msvcrt.dll mblen                                 implemented
+msvcrt.dll mbsrtowcs_s                           implemented
+msvcrt.dll mbstowcs                              implemented
+msvcrt.dll mbstowcs_s                            implemented
+msvcrt.dll mbtowc                                implemented
+msvcrt.dll strcat_s                              tested   tests=conformance:m11_b_p16_strings
+msvcrt.dll strcpy_s                              tested   tests=conformance:m11_b_p16_strings
+msvcrt.dll strncat                               tested   tests=conformance:m11_b_p16_strings
+msvcrt.dll strncat_s                             tested   tests=conformance:m11_b_p16_strings
+msvcrt.dll strncpy_s                             tested   tests=conformance:m11_b_p16_strings
+msvcrt.dll strtod                                implemented
+msvcrt.dll strtok_s                              tested   tests=conformance:m11_b_p16_strings
+msvcrt.dll strxfrm                               tested   tests=conformance:m11_b_p16_strings
+msvcrt.dll swprintf                              implemented
+msvcrt.dll swprintf_s                            implemented
+msvcrt.dll swscanf                               implemented
+msvcrt.dll swscanf_s                             implemented
+msvcrt.dll towlower                              implemented
+msvcrt.dll towupper                              implemented
+msvcrt.dll wcscat                                tested   tests=conformance:m11_b_p16_strings
+msvcrt.dll wcscat_s                              tested   tests=conformance:m11_b_p16_strings
+msvcrt.dll wcschr                                tested   tests=conformance:m11_b_p16_strings
+msvcrt.dll wcscoll                               tested   tests=conformance:m11_b_p16_strings
+msvcrt.dll wcscpy_s                              tested   tests=conformance:m11_b_p16_strings
+msvcrt.dll wcscspn                               tested   tests=conformance:m11_b_p16_strings
+msvcrt.dll wcsftime                              implemented
+msvcrt.dll wcsncat                               tested   tests=conformance:m11_b_p16_strings
+msvcrt.dll wcsncat_s                             tested   tests=conformance:m11_b_p16_strings
+msvcrt.dll wcsncpy                               tested   tests=conformance:m11_b_p16_strings
+msvcrt.dll wcsncpy_s                             tested   tests=conformance:m11_b_p16_strings
+msvcrt.dll wcspbrk                               tested   tests=conformance:m11_b_p16_strings
+msvcrt.dll wcsrchr                               tested   tests=conformance:m11_b_p16_strings
+msvcrt.dll wcsrtombs_s                           implemented
+msvcrt.dll wcsspn                                tested   tests=conformance:m11_b_p16_strings
+msvcrt.dll wcstod                                implemented
+msvcrt.dll wcstok                                tested   tests=conformance:m11_b_p16_strings
+msvcrt.dll wcstok_s                              tested   tests=conformance:m11_b_p16_strings
+msvcrt.dll wcstol                                implemented
+msvcrt.dll wcstombs                              implemented
+msvcrt.dll wcstombs_s                            implemented
+msvcrt.dll wcstoul                               implemented
+msvcrt.dll wcsxfrm                               tested   tests=conformance:m11_b_p16_strings

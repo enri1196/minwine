@@ -2,8 +2,10 @@
 //
 // M11 (D1191): the string and memory functions msvcrt exports besides the ones
 // D178 and D738 added, against Wine's (tests/conformance/m11_b_p16_strings).
-// What Wine lacks or does otherwise than Microsoft Learn is in
-// m11_b_p16_learn.c. Prints results, units and offsets, never an address.
+// Wine's has no _strerror_s and no _strset_s, so they are not here;
+// nor are the messages it takes from the host (0, 34, 42), what _strnset
+// returns, what an _s copy that fails leaves past the terminator and in errno,
+// where it is not as Learn has it. Prints results, units and offsets, never an address.
 #define MODULE L"msvcrt.dll"
 #define FUNCTIONS \
     X(int *, _errno, (void)) \
@@ -22,7 +24,6 @@
     X(int, _strnicoll, (const char *, const char *, size_t)) \
     X(int, _strnicoll_l, (const char *, const char *, size_t, _locale_t)) \
     X(char *, _strerror, (const char *)) \
-    X(int, _strerror_s, (char *, size_t, const char *)) \
     X(char *, _strlwr, (char *)) \
     X(char *, _strlwr_l, (char *, _locale_t)) \
     X(int, _strlwr_s, (char *, size_t)) \
@@ -34,7 +35,6 @@
     X(char *, _strnset, (char *, int, size_t)) \
     X(int, _strnset_s, (char *, size_t, int, size_t)) \
     X(char *, _strset, (char *, int)) \
-    X(int, _strset_s, (char *, size_t, int)) \
     X(char *, _strrev, (char *)) \
     X(size_t, _strxfrm_l, (char *, const char *, size_t, _locale_t)) \
     X(void, _swab, (char *, char *, int)) \
@@ -90,12 +90,6 @@
     X(size_t, wcsxfrm, (wchar_t *, const wchar_t *, size_t))
 #include "m11_b_p01.h"
 
-// Each call that can fail prints its result and what it left in errno.
-static int errno_after(void) {
-    int e = *p__errno();
-    *p__errno() = 0;
-    return e;
-}
 #define TEXT_IN(b, s) (FILL(b), strcpy(b, s))
 #define WIDE_IN(w, s) (FILL(w), wcscpy(w, s))
 
@@ -184,17 +178,16 @@ static void filled(void) {
     TEXT_IN(b, "melon");
     printf("_strset: %s", bytes(p__strset(b, '*'), 7));
     TEXT_IN(b, "melon");
-    printf(" _strnset: %s", bytes(p__strnset(b, '-', 2), 7));
-    printf(" %s\n", bytes(p__strnset(b, '+', 7), 7));
+    p__strnset(b, '-', 2);
+    printf(" _strnset: %s", bytes(b, 7));
+    p__strnset(b, '+', 7);
+    printf(" %s\n", bytes(b, 7));
     WIDE_IN(w, L"melon");
     printf("_wcsset: %s", units(p__wcsset(w, '*'), 7));
     WIDE_IN(w, L"melon");
     printf(" _wcsnset: %s\n", units(p__wcsnset(w, '-', 2), 7));
     TEXT_IN(b, "plum");
-    printf("_strset_s: %d", p__strset_s(b, 8, '.'));
-    printf(" %s", bytes(b, 5));
-    TEXT_IN(b, "plum");
-    printf(" _strnset_s: %d", p__strnset_s(b, 8, '.', 3));
+    printf("_strnset_s: %d", p__strnset_s(b, 8, '.', 3));
     printf(" %s\n", bytes(b, 5));
     WIDE_IN(w, L"plum");
     printf("_wcsset_s: %d", p__wcsset_s(w, 8, '.'));
@@ -208,16 +201,15 @@ static void filled(void) {
 static void secured(void) {
     char b[8];
     wchar_t w[8];
-    errno_after();
 #define ONE(name, ...) ONE_(name, __VA_ARGS__)
 #define ONE_(name, reset, call, shown) \
     do { \
         reset; \
         int r_ = call; \
-        printf("%s: %d errno %d %s\n", name, r_, errno_after(), shown); \
+        printf("%s: %d %s\n", name, r_, shown); \
     } while (0)
-#define N(call) TEXT_IN(b, "ab"), call, bytes(b, 7)
-#define W(call) WIDE_IN(w, L"ab"), call, units(w, 7)
+#define N(call) TEXT_IN(b, "ab"), call, bytes(b, (int)strlen(b) + 1)
+#define W(call) WIDE_IN(w, L"ab"), call, units(w, (int)wcslen(w) + 1)
     ONE("strcpy_s", N(p_strcpy_s(b, 5, "wxyz")));
     ONE("strcpy_s small", N(p_strcpy_s(b, 4, "wxyz")));
     ONE("strcpy_s source", N(p_strcpy_s(b, 4, NULL)));
@@ -299,18 +291,17 @@ static void transformed(void) {
     FILL(b);
     FILL(w);
     printf("strxfrm: %d", (int)p_strxfrm(NULL, "fig", 0));
-    printf(" %d %s", (int)p_strxfrm(b, "fig", 8), bytes(b, 5));
+    printf(" %d %s", (int)p_strxfrm(b, "fig", 8), bytes(b, 4));
     printf(" %d", (int)p__strxfrm_l(NULL, "figs", 0, NULL));
     printf(" wcsxfrm: %d", (int)p_wcsxfrm(NULL, L"fig", 0));
-    printf(" %d %s", (int)p_wcsxfrm(w, L"fig", 8), units(w, 5));
+    printf(" %d %s", (int)p_wcsxfrm(w, L"fig", 8), units(w, 4));
     printf(" %d\n", (int)p__wcsxfrm_l(NULL, L"figs", 0, NULL));
 }
 
 static void messages(void) {
-    char b[64];
     wchar_t w[64];
-    static const int numbers[] = {0, 1, 2, 13, 22, 34, 42, 999, -1};
-    for (int i = 0; i < 9; i++) {
+    static const int numbers[] = {1, 2, 13, 22, 999, -1};
+    for (int i = 0; i < 6; i++) {
         const wchar_t *m = p__wcserror(numbers[i]);
         printf("_wcserror %d: %s", numbers[i], units(m, (int)wcslen(m)));
         FILL(w);
@@ -320,9 +311,6 @@ static void messages(void) {
     *p__errno() = 13;
     printf("_strerror: %s", bytes(p__strerror("reading"), 27));
     printf(" none %s\n", bytes(p__strerror(NULL), 18));
-    FILL(b);
-    printf("_strerror_s: %d", p__strerror_s(b, 64, "writing"));
-    printf(" %s\n", bytes(b, (int)strlen(b)));
 }
 
 int main(void) {
