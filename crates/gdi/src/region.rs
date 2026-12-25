@@ -25,6 +25,19 @@ pub const MAX_COORD: i32 = (1 << 27) - 1;
 /// number is minwine's own: Windows' limit has not been observed.
 pub const MAX_RECTS: usize = 1 << 20;
 
+/// The most rectangles a region has that a drawing makes on a surface of
+/// `area`: one for each of its pixels, so no drawing is refused, and what the
+/// host holds is a small multiple of what the program already has. An area no
+/// surface can have (a DC without one has the range of all coordinates) has
+/// [`MAX_RECTS`].
+fn most_on(area: &Rect) -> usize {
+    /// The pixels of the largest bitmap, `dib::MAX_BYTES` at 1 bpp.
+    const LARGEST: i64 = crate::dib::MAX_BYTES as i64 * 8;
+    let side = |a: i32, b: i32| (i64::from(b) - i64::from(a)).max(0);
+    let pixels = side(area.left, area.right).saturating_mul(side(area.top, area.bottom));
+    if pixels > LARGEST { MAX_RECTS } else { MAX_RECTS.max(pixels as usize) }
+}
+
 /// A region would have more than [`MAX_RECTS`] rectangles.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TooLarge;
@@ -107,16 +120,40 @@ impl Region {
         combine(self, o, |a, b| a != b, MAX_RECTS)
     }
 
+    // The same for drawing within `area` ([`most_on`]).
+
+    pub fn union_on(&self, o: &Region, area: &Rect) -> Result<Region, TooLarge> {
+        combine(self, o, |a, b| a || b, most_on(area))
+    }
+
+    pub fn intersect_on(&self, o: &Region, area: &Rect) -> Result<Region, TooLarge> {
+        self.intersect_within(o, most_on(area))
+    }
+
+    pub fn subtract_on(&self, o: &Region, area: &Rect) -> Result<Region, TooLarge> {
+        combine(self, o, |a, b| a && !b, most_on(area))
+    }
+
     /// The union of the regions `f` gives for `items`: of each half, then of
     /// the two, so a list of many costs far less than one by one, and only
     /// one region for each halving is held at a time.
     pub fn union_of<T>(items: &[T], f: &impl Fn(&T) -> Region) -> Result<Region, TooLarge> {
+        Region::union_of_max(items, f, MAX_RECTS)
+    }
+
+    /// [`Region::union_of`] for drawing within `area`.
+    pub fn union_of_on<T>(items: &[T], f: &impl Fn(&T) -> Region, area: &Rect) -> Result<Region, TooLarge> {
+        Region::union_of_max(items, f, most_on(area))
+    }
+
+    fn union_of_max<T>(items: &[T], f: &impl Fn(&T) -> Region, max: usize) -> Result<Region, TooLarge> {
         match items {
             [] => Ok(Region::new()),
             [one] => Ok(f(one)),
             _ => {
                 let (a, b) = items.split_at(items.len() / 2);
-                Region::union_of(a, f)?.union(&Region::union_of(b, f)?)
+                let (a, b) = (Region::union_of_max(a, f, max)?, Region::union_of_max(b, f, max)?);
+                combine(&a, &b, |a, b| a || b, max)
             }
         }
     }

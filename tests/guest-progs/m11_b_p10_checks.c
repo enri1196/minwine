@@ -127,13 +127,53 @@ static void limits(void) {
     check("two windows", top && child && SetWindowRgn(top, c, FALSE) && SetWindowRgn(child, r, FALSE));
     HDC d = GetDC(top);
     check("the outer window's DC", d && ReleaseDC(top, d));
-    FAILS(GetDCEx(child, NULL, DCX_CACHE), 0, ERROR_NOT_ENOUGH_MEMORY);
+    // Drawing has no such limit: what it makes lies on its surface.
+    d = GetDCEx(child, NULL, DCX_CACHE);
+    check("the inner window's DC", d && ReleaseDC(child, d));
     PAINTSTRUCT ps;
-    FAILS(BeginPaint(child, &ps), 0, ERROR_NOT_ENOUGH_MEMORY);
-    check("without the outer region", SetWindowRgn(top, NULL, FALSE) && (d = GetDCEx(child, NULL, DCX_CACHE)) && ReleaseDC(child, d));
+    check("the inner window's paint", BeginPaint(child, &ps) && EndPaint(child, &ps));
     DestroyWindow(top);
     DeleteObject(out);
     DeleteObject(same);
+}
+
+/// MaskBlt through a checkerboard, whose squares are more than 2^20: every
+/// pixel takes the operation of its mask pixel (Learn, MaskBlt).
+static void checkerboard(void) {
+    enum { N = 1450, STRIDE = (N + 15) / 16 * 2 };
+    BITMAPINFO bi = {{sizeof bi.bmiHeader, N, -N, 1, 32, BI_RGB, 0, 0, 0, 0, 0}, {{0}}};
+    DWORD *to, *from;
+    HDC d = CreateCompatibleDC(NULL), s = CreateCompatibleDC(NULL);
+    HBITMAP db = CreateDIBSection(NULL, &bi, DIB_RGB_COLORS, (void **)&to, NULL, 0);
+    HBITMAP sb = CreateDIBSection(NULL, &bi, DIB_RGB_COLORS, (void **)&from, NULL, 0);
+    HGDIOBJ dw = SelectObject(d, db), sw = SelectObject(s, sb);
+    BYTE *bits = HeapAlloc(GetProcessHeap(), 0, STRIDE * N);
+    for (int y = 0; y < N; y++) {
+        for (int x = 0; x < STRIDE; x++) bits[y * STRIDE + x] = y % 2 ? 0x55 : 0xAA;
+        for (int x = 0; x < N; x++) {
+            to[y * N + x] = 0x102030;
+            from[y * N + x] = (DWORD)(y * N + x);
+        }
+    }
+    HBITMAP mask = CreateBitmap(N, N, 1, 1, bits);
+    check("MaskBlt through a checkerboard",
+          MaskBlt(d, 0, 0, N, N, s, 0, 0, mask, 0, 0, MAKEROP4(SRCCOPY, DSTINVERT)));
+    GdiFlush();
+    int wrong = 0;
+    for (int y = 0; y < N; y++)
+        for (int x = 0; x < N; x++) {
+            DWORD want = (x + y) % 2 ? 0xEFDFCF : (DWORD)(y * N + x);
+            wrong += (to[y * N + x] & 0xFFFFFF) != want;
+        }
+    check("MaskBlt's pixels", wrong == 0);
+    SelectObject(d, dw);
+    SelectObject(s, sw);
+    DeleteObject(mask);
+    DeleteObject(db);
+    DeleteObject(sb);
+    DeleteDC(d);
+    DeleteDC(s);
+    HeapFree(GetProcessHeap(), 0, bits);
 }
 
 static void curves(void) {
@@ -337,6 +377,7 @@ int main(void) {
     handles();
     regions();
     limits();
+    checkerboard();
     curves();
     advanced();
     palette_brush();

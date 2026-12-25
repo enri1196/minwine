@@ -1106,17 +1106,15 @@ impl Gdi {
 
     /// The clip of a DC on a surface of `bounds` (both in the DC's
     /// coordinates): the window's visible region and paint region, and the
-    /// DC's clip region.
+    /// DC's clip region. On a surface it is never refused (D1310).
     pub(crate) fn clip_region(dc: &Dc, bounds: Rect) -> Result<Region, TooLarge> {
+        let (vis, place) = match &dc.kind {
+            DcKind::Window(w) => (&w.vis, &w.place_vis),
+            _ => (&None, &None),
+        };
         let mut r = Region::from_rect(bounds);
-        if let DcKind::Window(WindowDc { vis: Some(v), .. }) = &dc.kind {
-            r = r.intersect(v)?;
-        }
-        if let DcKind::Window(WindowDc { place_vis: Some(v), .. }) = &dc.kind {
-            r = r.intersect(v)?;
-        }
-        for c in [&dc.clip, &dc.more.meta].into_iter().flatten() {
-            r = r.intersect(c)?;
+        for c in [vis, place, &dc.clip, &dc.more.meta].into_iter().flatten() {
+            r = r.intersect_on(c, &r.bounds())?;
         }
         Ok(r)
     }
@@ -1235,7 +1233,7 @@ impl Gdi {
         }
         let brush = brush.unwrap_or_else(|| self.realize_brush(&dc, &dc.brush_value));
         let within = |bounds: Rect| match shape {
-            Some(s) => Ok(Self::clip_region(&dc, bounds)?.intersect(s)?.rects().to_vec()),
+            Some(s) => Ok(Self::clip_region(&dc, bounds)?.intersect_on(s, &bounds)?.rects().to_vec()),
             None => Self::clip_of(&dc, bounds),
         };
         match &dc.kind {
@@ -1541,9 +1539,30 @@ impl Gdi {
         rop_code: u32,
         stretch: bool,
     ) -> Result<(), Failed> {
+        let r = rop::index(rop_code);
+        let plan = self.blt_plan(dst, (x, y, w, h), src, (sx, sy, sw, sh), r, stretch)?;
+        if plan.dest.is_empty() {
+            return Ok(());
+        }
+        if !rop::uses_source(r) {
+            return self.draw(dst, mem, frames, plan.dest, r, None, None);
+        }
+        let f = |g: &Gdi, pixel: &Pixel, area: Rect| g.gather_dc_source(r, src, mem, frames, &plan, pixel, area);
+        self.draw(dst, mem, frames, plan.dest, r, None, Some(&f))
+    }
+
+    /// Which source pixels a blit with ROP `r` takes, and where to.
+    fn blt_plan(
+        &self,
+        dst: Handle,
+        (x, y, w, h): (i32, i32, i32, i32),
+        src: Handle,
+        (sx, sy, sw, sh): (i32, i32, i32, i32),
+        r: u8,
+        stretch: bool,
+    ) -> Result<Plan, Failed> {
         let dm = self.dc(dst).ok_or(err::INVALID_HANDLE)?;
         let (dmap, mode) = (dm.map, dm.stretch_mode as u8);
-        let r = rop::index(rop_code);
         if rop::uses_source(r) && !self.is_dc(src) {
             return Err(0);
         }
@@ -1572,14 +1591,7 @@ impl Gdi {
             }
         }
         .with_mode(mode);
-        if plan.dest.is_empty() {
-            return Ok(());
-        }
-        if !rop::uses_source(r) {
-            return self.draw(dst, mem, frames, plan.dest, r, None, None);
-        }
-        let f = |g: &Gdi, pixel: &Pixel, area: Rect| g.gather_dc_source(r, src, mem, frames, &plan, pixel, area);
-        self.draw(dst, mem, frames, plan.dest, r, None, Some(&f))
+        Ok(plan)
     }
 
     /// SetDIBitsToDevice: the value is the scan lines in the call (lines

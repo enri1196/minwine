@@ -290,7 +290,23 @@ impl Gdi {
         fill: bool,
     ) -> Result<(), Failed> {
         let p = self.pen_draw(dc);
-        let limit = self.limit_on(dc, frames);
+        // How far the figures go. A wide pen goes further, and stroking with
+        // one costs far more than looking for the window's edges.
+        let extent = if pen && !p.null && !p.thin {
+            self.dc_bounds(dc)
+        } else {
+            let at = figures.iter().flat_map(|f| f.0.as_ref()).map(|&(x, y)| (xform::round(x), xform::round(y)));
+            let (min, max) = at.fold(((i32::MAX, i32::MAX), (i32::MIN, i32::MIN)), |(a, b), p| {
+                ((a.0.min(p.0), a.1.min(p.1)), (b.0.max(p.0), b.1.max(p.1)))
+            });
+            Rect::new(
+                min.0.saturating_sub(1),
+                min.1.saturating_sub(1),
+                max.0.saturating_add(2),
+                max.1.saturating_add(2),
+            )
+        };
+        let limit = self.limit_on(dc, frames, extent);
         let r = rop2_to_rop3(dc.rop2);
         let mut outline = Region::new();
         let mut gaps = Region::new();
@@ -313,7 +329,7 @@ impl Gdi {
         if fill {
             let polys = figures.iter().map(|f| f.0.as_ref());
             let area = raster::polygon_region(polys, dc.poly_fill == 2, limit, Work::DRAWING).unwrap_or_default();
-            let area = area.subtract(&outline)?.subtract(&gaps)?;
+            let area = area.subtract_on(&outline, &limit)?.subtract_on(&gaps, &limit)?;
             let brush = self.realize_brush(dc, &dc.brush_value);
             self.paint(hdc, mem, frames, &area, r, brush)?;
         }

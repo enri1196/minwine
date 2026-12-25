@@ -152,6 +152,105 @@ fn creation_steps_roll_back_and_no_window_callback_runs_on_the_host() {
     client.stop();
     join.join().unwrap();
 }
+/// D1310: BeginPaint's DC and the update region it takes, and those of an
+/// erase, are of one moment. A window that another thread resizes and
+/// invalidates all the time never gets a DC smaller than the update region,
+/// whose rest would be validated and never painted.
+#[test]
+fn a_paint_places_its_dc_with_its_update_region() {
+    let t = T::new("window-paint-place");
+    t.mock();
+    let base_out = t.page + 0x600;
+    assert_eq!(
+        t.status(RawCall::new(Sysno::LdrLoadDll, &[0, 0, t.unicode("fixdll.dll"), base_out])),
+        NtStatus::SUCCESS
+    );
+    let base = t.mem.read_u64(base_out).unwrap();
+    let _current = threads::enter(Current {
+        gw: t.rt.gw.clone(),
+        ctx: t.rt.ctx,
+        info: ThreadInfo::new(1, 0),
+        caller: Arc::new(NoProc),
+    });
+    let (mut owner, client) = Owner::new(Native::default());
+    t.rt.platform.set(client.clone()).unwrap();
+    let join = std::thread::spawn(move || owner.run(|| {}));
+    let (name, class, create) = (t.page + 0x900, t.page + 0x800, t.page + 0x1000);
+    t.mem.write(name, &[b'p', 0, 0, 0]).unwrap();
+    let wc = WndClassExW {
+        cb_size: 80,
+        wnd_proc: base + 0x1000,
+        instance: base,
+        class_name: name,
+        ..WndClassExW::default()
+    };
+    t.mem.write_pod(GuestPtr::new(class), &wc).unwrap();
+    let (atom, _) = win(&t, op::REGISTER, &[class, 0]);
+    let mut cs = [0; 80];
+    cs[8..16].copy_from_slice(&base.to_le_bytes());
+    cs[64..72].copy_from_slice(&atom.to_le_bytes());
+    cs[32..36].copy_from_slice(&200u32.to_le_bytes());
+    cs[36..40].copy_from_slice(&300u32.to_le_bytes());
+    t.mem.write(create, &cs).unwrap();
+    let (hwnd, _) = win(&t, op::CREATE, &[create]);
+    assert_eq!(win(&t, op::CREATE_DONE, &[hwnd, 1]), (hwnd, 0));
+
+    // With a window region the DC has a visible region of its own, which
+    // follows the client's size.
+    let resize = |ui: &mut nt_layer::windows::Desktop, n: i32| {
+        let w = ui.windows.get_mut(hwnd).unwrap();
+        w.visible = true;
+        w.geo.client = display::Rect::sized(0, 0, n, n);
+        w.geo.rect = w.geo.client;
+        w.resized(n, n, 0);
+        w.invalidate(None, true);
+    };
+    {
+        let mut ui = lock(&t.rt.windows);
+        let whole = gdi::region::Region::from_rect(gdi::rect::Rect::sized(1000, 1000));
+        ui.windows.get_mut(hwnd).unwrap().region = Some((whole, 1));
+        resize(&mut ui, 100);
+    }
+    // The clip of a DC: the update region it draws within, and its place.
+    let parts = |hdc: u64| {
+        let g = lock(&t.rt.gdi);
+        let gdi::objects::DcKind::Window(w) = &g.dc(hdc).unwrap().kind else { panic!("a window DC") };
+        (w.vis.as_ref().unwrap().bounds(), w.place_vis.as_ref().unwrap().bounds())
+    };
+    let (ps, rec) = (t.page + 0x2000, t.page + 0x3000);
+    let stop = AtomicBool::new(false);
+    std::thread::scope(|s| {
+        s.spawn(|| {
+            for n in (1..).map(|k| 100 + k % 2 * 50) {
+                if stop.load(Ordering::Relaxed) {
+                    break;
+                }
+                resize(&mut lock(&t.rt.windows), n);
+            }
+        });
+        let mut wrong = 0;
+        for _ in 0..1000 {
+            let (r, e) = win(&t, op::ERASE_NOW, &[hwnd, rec]);
+            assert_eq!((r, e), (1, 0));
+            let hdc = t.mem.read_pod(GuestPtr::<op::PaintRecord>::new(rec)).unwrap().hdc;
+            if hdc != 0 {
+                let (update, place) = parts(hdc);
+                wrong += usize::from(update != place);
+                win(&t, op::ERASE_DONE, &[hwnd, hdc, 1]);
+            }
+            let (hdc, e) = win(&t, op::BEGIN_PAINT, &[hwnd, ps, rec]);
+            assert_eq!(e, 0);
+            let (update, place) = parts(hdc);
+            // Empty when nothing was invalidated since the last paint.
+            wrong += usize::from(!update.is_empty() && update != place);
+            assert_eq!(win(&t, op::END_PAINT, &[hwnd, ps]), (1, 0));
+        }
+        stop.store(true, Ordering::Relaxed);
+        assert_eq!(wrong, 0, "DCs that are not their update region's");
+    });
+    client.stop();
+    join.join().unwrap();
+}
 /// GetClassInfoEx's answer for each character set and instance, and a class
 /// registered with the procedure handle it gives (D1103); the control messages
 /// that cannot be posted (D1104).
