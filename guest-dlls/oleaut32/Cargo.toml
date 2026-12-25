@@ -13,6 +13,7 @@ bench = false
 nt-types.workspace = true
 guest-common.workspace = true
 com.workspace = true
+automation.workspace = true
 [build-dependencies]
 guest-build.workspace = true
 [lints]

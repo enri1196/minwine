@@ -5,8 +5,16 @@
 #![no_std]
 #![allow(non_snake_case)]
 
+extern crate alloc;
+
+guest_common::explicit_allocators_only!();
+
 mod bstr;
+mod convert;
+mod dispatch;
+mod grid;
 mod imports;
+mod locale;
 mod safearray;
 mod variant;
 

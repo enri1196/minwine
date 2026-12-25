@@ -7,6 +7,7 @@
 
 guest_common::imports! { "minwine_ntdll", raw_ntdll;
     fn RtlAllocateHeap(heap: Ptr, flags: u32, size: Ptr) -> u64;
+    fn RtlReAllocateHeap(heap: Ptr, flags: u32, block: Ptr, size: Ptr) -> u64;
     fn RtlFreeHeap(heap: Ptr, flags: u32, ptr: Ptr) -> u8;
 }
 
@@ -14,8 +15,11 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
     fn GetProcessHeap() -> u64;
     fn GetLastError() -> u32;
     fn CompareStringW(lcid: u32, flags: u32, a: Ptr, an: i32, b: Ptr, bn: i32) -> i32;
-    fn GetDateFormatW(lcid: u32, flags: u32, st: Ptr, fmt: Ptr, buf: Ptr, cch: i32) -> i32;
-    fn GetTimeFormatW(lcid: u32, flags: u32, st: Ptr, fmt: Ptr, buf: Ptr, cch: i32) -> i32;
+    fn GetCalendarInfoW(lcid: u32, calendar: u32, what: u32, buf: Ptr, n: i32, value: Ptr) -> i32;
+    fn GetCurrencyFormatW(lcid: u32, flags: u32, value: Ptr, fmt: Ptr, buf: Ptr, n: i32) -> i32;
+    fn GetLocalTime(st: Ptr) -> ();
+    fn GetLocaleInfoW(lcid: u32, what: u32, buf: Ptr, n: i32) -> i32;
+    fn IsValidLocale(lcid: u32, flags: u32) -> u32;
 }
 
 // combase's `GetErrorInfo`, `SetErrorInfo` and `CreateErrorInfo` are
@@ -24,4 +28,4 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
 guest_common::imports! { "minwine_combase", raw_combase;
 }
 
-guest_common::process_heap!(RtlAllocateHeap, RtlFreeHeap);
+guest_common::process_heap!(RtlAllocateHeap, RtlReAllocateHeap, RtlFreeHeap);

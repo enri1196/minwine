@@ -1,0 +1,10 @@
+# M11 (tests/guest-progs/m11_b_p15_convert_own.c):
+# conversions where Wine differs from Windows or is not exact (D1320): 32-bit
+# integers that keep their bits, half to even, exact decimals and doubles.
+# Self-checking: it must exit 0 (D49). Rules that the decision marks inferred are
+# checked as minwine's own answers.
+exe = m11_b_p15_convert_own.exe
+since = M11
+oracle = no
+profiles = no-display
+timeout-seconds = 60

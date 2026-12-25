@@ -10,7 +10,7 @@ use crate::apartment::{Caller, Model, Place, place};
 use crate::guid::{self, Clsid};
 use crate::hr;
 use crate::objref::{self, ObjRef};
-use crate::variant::{self, EN_US, Num, Val, convert, vt};
+use crate::variant::{self, EN_US, Val, convert, vt};
 use crate::wait::{self, Check};
 
 fn w(s: &str) -> Vec<u16> {
@@ -270,30 +270,11 @@ fn variant_scalar_conversions_follow_run_r5() {
     assert_eq!(cv(Int(1, vt::I4), 0x7F), Err(hr::DISP_E_BADVARTYPE));
 }
 
-fn parse(s: &str) -> Option<Num> {
-    variant::parse(&w(s), EN_US)
-}
-
 #[test]
-fn number_text_in_follows_run_r5() {
-    assert_eq!(parse("12"), Some(Num::Int(12)));
-    assert_eq!(parse("  12  "), Some(Num::Int(12)));
-    assert_eq!(parse("1.5"), Some(Num::Real(1.5)));
-    // en-US drops the thousands separator wherever it is.
-    assert_eq!(parse("1,5"), Some(Num::Int(15)));
-    assert_eq!(parse("1,234"), Some(Num::Int(1234)));
-    assert_eq!(parse("1e3"), Some(Num::Real(1000.0)));
-    assert_eq!(parse("&H10"), Some(Num::Int(16)));
-    assert_eq!(parse("+7"), Some(Num::Int(7)));
-    assert_eq!(parse("-3"), Some(Num::Int(-3)));
-    assert_eq!(parse("99999999999"), Some(Num::Int(99_999_999_999)));
-    for bad in ["abc", "", "0x10", "True", "#TRUE#", "1e", "--1", ",1", "1 2", "&H", "&HG"] {
-        assert_eq!(parse(bad), None, "{bad}");
-    }
-    let de = variant::Locale { decimal: u16::from(b','), thousands: u16::from(b'.') };
-    assert_eq!(variant::parse(&w("1,5"), de), Some(Num::Real(1.5)));
+fn words_for_booleans_follow_run_r5() {
     assert_eq!(variant::parse_bool(&w("True")), Some(true));
     assert_eq!(variant::parse_bool(&w("#TRUE#")), Some(true));
+    assert_eq!(variant::parse_bool(&w("#true#")), None);
     assert_eq!(variant::parse_bool(&w(" false ")), Some(false));
     assert_eq!(variant::parse_bool(&w("12")), None);
 }
@@ -314,20 +295,33 @@ fn number_text_out_follows_run_r5() {
     assert_eq!(fmt(R8(0.1)), "0.1");
     assert_eq!(fmt(R8(0.0)), "0");
     assert_eq!(fmt(R8(1234.0)), "1234");
-    assert_eq!(fmt(R8(1e-5)), "1E-05");
+    // Not in the run: the plain form of [MS-VBAL] 5.5.1.2.4.
+    assert_eq!(fmt(R8(1e-5)), "0.00001");
+    assert_eq!(fmt(R8(1.5e-14)), "0.000000000000015");
+    assert_eq!(fmt(R8(1.5e-15)), "1.5E-15");
+    assert_eq!(fmt(R4(1e-6)), "0.000001");
+    assert_eq!(fmt(R4(1e-7)), "1E-07");
+    assert_eq!(fmt(R8(f64::INFINITY)), "1.#INF");
+    assert_eq!(fmt(R8(f64::NAN)), "-1.#IND");
     assert_eq!(fmt(R8(1.0 / 3.0)), "0.333333333333333");
     assert_eq!(fmt(R4(1.5)), "1.5");
     assert_eq!(fmt(R4(0.1)), "0.1");
     assert_eq!(fmt(Cy(12345)), "1.2345");
     assert_eq!(fmt(Cy(-25000)), "-2.5");
     assert_eq!(fmt(Cy(-5000)), "-0.5");
+    let dec = |neg, scale, mant| fmt(Dec(crate::decimal::Dec { neg, scale, mant }));
+    assert_eq!(dec(true, 4, 25000), "-2.5");
+    assert_eq!(dec(true, 28, 0), "0");
+    assert_eq!(dec(false, 28, 1), "0.0000000000000000000000000001");
+    assert_eq!(dec(true, 0, crate::decimal::MAX), "-79228162514264337593543950335");
+    assert_eq!(fmt(Cy(i64::MIN)), "-922337203685477.5808");
     assert_eq!(fmt(Bool(-1)), "-1");
     assert_eq!(fmt(Bool(0)), "0");
     assert_eq!(fmt(Empty), "");
     let alpha = variant::format(Bool(-1), EN_US, true).unwrap();
     assert_eq!(String::from_utf16_lossy(alpha.as_slice()), "True");
     assert!(variant::format(Date(1.5), EN_US, false).is_none());
-    let de = variant::Locale { decimal: u16::from(b','), thousands: u16::from(b'.') };
+    let de = variant::Locale { decimal: u16::from(b',') };
     assert_eq!(String::from_utf16_lossy(variant::format(R8(2.5), de, false).unwrap().as_slice()), "2,5");
 }
 
@@ -344,6 +338,12 @@ fn date_parts_split_days_and_time() {
     assert_eq!(d.day_of_week, 3); // a Wednesday
     let n = variant::date_parts(-1.5).unwrap();
     assert_eq!((n.year, n.month, n.day, n.hour), (1899, 12, 29, 12));
+    // The last half second of a day is the next day, before 1899 too.
+    let e = variant::date_parts(-1.999_999).unwrap();
+    assert_eq!((e.year, e.month, e.day, e.hour, e.has_date), (1899, 12, 30, 0, false));
+    let e = variant::date_parts(1.999_999).unwrap();
+    assert_eq!((e.year, e.month, e.day, e.hour), (1900, 1, 1, 0));
+    assert!(variant::date_parts(2_958_465.999_999).is_none());
     assert!(variant::date_parts(3e6).is_none());
     assert!(variant::date_parts(f64::NAN).is_none());
 }

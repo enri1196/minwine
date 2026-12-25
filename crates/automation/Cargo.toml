@@ -1,0 +1,14 @@
+[package]
+name = "automation"
+description = "What oleaut32 computes (M11, P15, D1320): number and date text in and out, the arithmetic of VARIANTs, format strings, name hashes and type libraries. no_std, no unsafe: oleaut32 calls it with values it copied out of guest memory, and the host tests it."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+com = { path = "../com" }
+nt-types.workspace = true
+
+[lints]
+workspace = true

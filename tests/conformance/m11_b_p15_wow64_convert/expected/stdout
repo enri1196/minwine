@@ -1,0 +1,326 @@
+I1 0: UI1=0 I2=0 UI2=0 I4=0 UI4=0 I8=0 UI8=0 R4=0 R8=0 Cy=0 Date=0 Bool=0 Dec=0:0/0
+I1 1: UI1=1 I2=1 UI2=1 I4=1 UI4=1 I8=1 UI8=1 R4=3f800000 R8=3ff0000000000000 Cy=2710 Date=3ff0000000000000 Bool=ffff Dec=0:1/0
+I1 -1: UI1=overflow I2=ffff UI2=overflow I4=ffffffff UI4=overflow I8=ffffffffffffffff UI8=overflow R4=bf800000 R8=bff0000000000000 Cy=ffffffffffffd8f0 Date=bff0000000000000 Bool=ffff Dec=-0:1/0
+I1 127: UI1=7f I2=7f UI2=7f I4=7f UI4=7f I8=7f UI8=7f R4=42fe0000 R8=405fc00000000000 Cy=1360f0 Date=405fc00000000000 Bool=ffff Dec=0:7f/0
+I1 -128: UI1=overflow I2=ff80 UI2=overflow I4=ffffff80 UI4=overflow I8=ffffffffffffff80 UI8=overflow R4=c3000000 R8=c060000000000000 Cy=ffffffffffec7800 Date=c060000000000000 Bool=ffff Dec=-0:80/0
+UI1 0: I1=0 I2=0 UI2=0 I4=0 UI4=0 I8=0 UI8=0 R4=0 R8=0 Cy=0 Date=0 Bool=0 Dec=0:0/0
+UI1 1: I1=1 I2=1 UI2=1 I4=1 UI4=1 I8=1 UI8=1 R4=3f800000 R8=3ff0000000000000 Cy=2710 Date=3ff0000000000000 Bool=ffff Dec=0:1/0
+UI1 127: I1=7f I2=7f UI2=7f I4=7f UI4=7f I8=7f UI8=7f R4=42fe0000 R8=405fc00000000000 Cy=1360f0 Date=405fc00000000000 Bool=ffff Dec=0:7f/0
+UI1 128: I1=overflow I2=80 UI2=80 I4=80 UI4=80 I8=80 UI8=80 R4=43000000 R8=4060000000000000 Cy=138800 Date=4060000000000000 Bool=ffff Dec=0:80/0
+UI1 255: I1=overflow I2=ff UI2=ff I4=ff UI4=ff I8=ff UI8=ff R4=437f0000 R8=406fe00000000000 Cy=26e8f0 Date=406fe00000000000 Bool=ffff Dec=0:ff/0
+I2 0: I1=0 UI1=0 UI2=0 I4=0 UI4=0 I8=0 UI8=0 R4=0 R8=0 Cy=0 Date=0 Bool=0 Dec=0:0/0
+I2 1: I1=1 UI1=1 UI2=1 I4=1 UI4=1 I8=1 UI8=1 R4=3f800000 R8=3ff0000000000000 Cy=2710 Date=3ff0000000000000 Bool=ffff Dec=0:1/0
+I2 -1: I1=ff UI1=overflow UI2=overflow I4=ffffffff UI4=overflow I8=ffffffffffffffff UI8=overflow R4=bf800000 R8=bff0000000000000 Cy=ffffffffffffd8f0 Date=bff0000000000000 Bool=ffff Dec=-0:1/0
+I2 128: I1=overflow UI1=80 UI2=80 I4=80 UI4=80 I8=80 UI8=80 R4=43000000 R8=4060000000000000 Cy=138800 Date=4060000000000000 Bool=ffff Dec=0:80/0
+I2 -129: I1=overflow UI1=overflow UI2=overflow I4=ffffff7f UI4=overflow I8=ffffffffffffff7f UI8=overflow R4=c3010000 R8=c060200000000000 Cy=ffffffffffec50f0 Date=c060200000000000 Bool=ffff Dec=-0:81/0
+I2 255: I1=overflow UI1=ff UI2=ff I4=ff UI4=ff I8=ff UI8=ff R4=437f0000 R8=406fe00000000000 Cy=26e8f0 Date=406fe00000000000 Bool=ffff Dec=0:ff/0
+I2 256: I1=overflow UI1=overflow UI2=100 I4=100 UI4=100 I8=100 UI8=100 R4=43800000 R8=4070000000000000 Cy=271000 Date=4070000000000000 Bool=ffff Dec=0:100/0
+I2 32767: I1=overflow UI1=overflow UI2=7fff I4=7fff UI4=7fff I8=7fff UI8=7fff R4=46fffe00 R8=40dfffc000000000 Cy=1387d8f0 Date=40dfffc000000000 Bool=ffff Dec=0:7fff/0
+I2 -32768: I1=overflow UI1=overflow UI2=overflow I4=ffff8000 UI4=overflow I8=ffffffffffff8000 UI8=overflow R4=c7000000 R8=c0e0000000000000 Cy=ffffffffec780000 Date=c0e0000000000000 Bool=ffff Dec=-0:8000/0
+UI2 0: I1=0 UI1=0 I2=0 I4=0 UI4=0 I8=0 UI8=0 R4=0 R8=0 Cy=0 Date=0 Bool=0 Dec=0:0/0
+UI2 1: I1=1 UI1=1 I2=1 I4=1 UI4=1 I8=1 UI8=1 R4=3f800000 R8=3ff0000000000000 Cy=2710 Date=3ff0000000000000 Bool=ffff Dec=0:1/0
+UI2 255: I1=overflow UI1=ff I2=ff I4=ff UI4=ff I8=ff UI8=ff R4=437f0000 R8=406fe00000000000 Cy=26e8f0 Date=406fe00000000000 Bool=ffff Dec=0:ff/0
+UI2 256: I1=overflow UI1=overflow I2=100 I4=100 UI4=100 I8=100 UI8=100 R4=43800000 R8=4070000000000000 Cy=271000 Date=4070000000000000 Bool=ffff Dec=0:100/0
+UI2 32767: I1=overflow UI1=overflow I2=7fff I4=7fff UI4=7fff I8=7fff UI8=7fff R4=46fffe00 R8=40dfffc000000000 Cy=1387d8f0 Date=40dfffc000000000 Bool=ffff Dec=0:7fff/0
+UI2 32768: I1=overflow UI1=overflow I2=overflow I4=8000 UI4=8000 I8=8000 UI8=8000 R4=47000000 R8=40e0000000000000 Cy=13880000 Date=40e0000000000000 Bool=ffff Dec=0:8000/0
+UI2 65535: I1=overflow UI1=overflow I2=overflow I4=ffff UI4=ffff I8=ffff UI8=ffff R4=477fff00 R8=40efffe000000000 Cy=270fd8f0 Date=40efffe000000000 Bool=ffff Dec=0:ffff/0
+I4 0: I1=0 UI1=0 I2=0 UI2=0 UI4=0 R4=0 R8=0 Cy=0 Date=0 Bool=0 Dec=0:0/0
+I4 1: I1=1 UI1=1 I2=1 UI2=1 UI4=1 R4=3f800000 R8=3ff0000000000000 Cy=2710 Date=3ff0000000000000 Bool=ffff Dec=0:1/0
+I4 -1: I1=ff UI1=overflow I2=ffff UI2=overflow R4=bf800000 R8=bff0000000000000 Cy=ffffffffffffd8f0 Date=bff0000000000000 Bool=ffff Dec=-0:1/0
+I4 127: I1=7f UI1=7f I2=7f UI2=7f UI4=7f R4=42fe0000 R8=405fc00000000000 Cy=1360f0 Date=405fc00000000000 Bool=ffff Dec=0:7f/0
+I4 128: I1=overflow UI1=80 I2=80 UI2=80 UI4=80 R4=43000000 R8=4060000000000000 Cy=138800 Date=4060000000000000 Bool=ffff Dec=0:80/0
+I4 255: I1=overflow UI1=ff I2=ff UI2=ff UI4=ff R4=437f0000 R8=406fe00000000000 Cy=26e8f0 Date=406fe00000000000 Bool=ffff Dec=0:ff/0
+I4 256: I1=overflow UI1=overflow I2=100 UI2=100 UI4=100 R4=43800000 R8=4070000000000000 Cy=271000 Date=4070000000000000 Bool=ffff Dec=0:100/0
+I4 32767: I1=overflow UI1=overflow I2=7fff UI2=7fff UI4=7fff R4=46fffe00 R8=40dfffc000000000 Cy=1387d8f0 Date=40dfffc000000000 Bool=ffff Dec=0:7fff/0
+I4 32768: I1=overflow UI1=overflow I2=overflow UI2=8000 UI4=8000 R4=47000000 R8=40e0000000000000 Cy=13880000 Date=40e0000000000000 Bool=ffff Dec=0:8000/0
+I4 -32768: I1=overflow UI1=overflow I2=8000 UI2=overflow R4=c7000000 R8=c0e0000000000000 Cy=ffffffffec780000 Date=c0e0000000000000 Bool=ffff Dec=-0:8000/0
+I4 -32769: I1=overflow UI1=overflow I2=overflow UI2=overflow R4=c7000100 R8=c0e0002000000000 Cy=ffffffffec77d8f0 Date=c0e0002000000000 Bool=ffff Dec=-0:8001/0
+I4 65535: I1=overflow UI1=overflow I2=overflow UI2=ffff UI4=ffff R4=477fff00 R8=40efffe000000000 Cy=270fd8f0 Date=40efffe000000000 Bool=ffff Dec=0:ffff/0
+I4 65536: I1=overflow UI1=overflow I2=overflow UI2=overflow UI4=10000 R4=47800000 R8=40f0000000000000 Cy=27100000 Date=40f0000000000000 Bool=ffff Dec=0:10000/0
+I4 2147483647: I1=overflow UI1=overflow I2=overflow UI2=overflow UI4=7fffffff R4=4f000000 R8=41dfffffffc00000 Cy=1387ffffd8f0 Date=overflow Bool=ffff Dec=0:7fffffff/0
+I4 -2147483648: I1=overflow UI1=overflow I2=overflow UI2=overflow R4=cf000000 R8=c1e0000000000000 Cy=ffffec7800000000 Date=overflow Bool=ffff Dec=-0:80000000/0
+I4 2958465: I1=overflow UI1=overflow I2=overflow UI2=overflow UI4=2d2481 R4=4a349204 R8=4146924080000000 Cy=6e361ef10 Date=4146924080000000 Bool=ffff Dec=0:2d2481/0
+I4 2958466: I1=overflow UI1=overflow I2=overflow UI2=overflow UI4=2d2482 R4=4a349208 R8=4146924100000000 Cy=6e3621620 Date=overflow Bool=ffff Dec=0:2d2482/0
+I4 -657434: I1=overflow UI1=overflow I2=overflow UI2=overflow R4=c92081a0 R8=c124103400000000 Cy=fffffffe78238860 Date=c124103400000000 Bool=ffff Dec=-0:a081a/0
+I4 -657435: I1=overflow UI1=overflow I2=overflow UI2=overflow R4=c92081b0 R8=c124103600000000 Cy=fffffffe78236150 Date=overflow Bool=ffff Dec=-0:a081b/0
+UI4 0: I1=0 UI1=0 I2=0 UI2=0 I4=0 I8=0 UI8=0 R4=0 R8=0 Cy=0 Date=0 Bool=0 Dec=0:0/0
+UI4 1: I1=1 UI1=1 I2=1 UI2=1 I4=1 I8=1 UI8=1 R4=3f800000 R8=3ff0000000000000 Cy=2710 Date=3ff0000000000000 Bool=ffff Dec=0:1/0
+UI4 255: I1=overflow UI1=ff I2=ff UI2=ff I4=ff I8=ff UI8=ff R4=437f0000 R8=406fe00000000000 Cy=26e8f0 Date=406fe00000000000 Bool=ffff Dec=0:ff/0
+UI4 65535: I1=overflow UI1=overflow I2=overflow UI2=ffff I4=ffff I8=ffff UI8=ffff R4=477fff00 R8=40efffe000000000 Cy=270fd8f0 Date=40efffe000000000 Bool=ffff Dec=0:ffff/0
+UI4 65536: I1=overflow UI1=overflow I2=overflow UI2=overflow I4=10000 I8=10000 UI8=10000 R4=47800000 R8=40f0000000000000 Cy=27100000 Date=40f0000000000000 Bool=ffff Dec=0:10000/0
+UI4 2147483647: I1=overflow UI1=overflow I2=overflow UI2=overflow I4=7fffffff I8=7fffffff UI8=7fffffff R4=4f000000 R8=41dfffffffc00000 Cy=1387ffffd8f0 Date=overflow Bool=ffff Dec=0:7fffffff/0
+UI4 2147483648: I1=overflow UI1=overflow I2=overflow UI2=overflow I8=80000000 UI8=80000000 R4=4f000000 R8=41e0000000000000 Cy=138800000000 Date=overflow Bool=ffff Dec=0:80000000/0
+UI4 4294967295: I1=overflow UI1=overflow I2=overflow UI2=overflow I8=ffffffff UI8=ffffffff R4=4f800000 R8=41efffffffe00000 Cy=270fffffd8f0 Date=overflow Bool=ffff Dec=0:ffffffff/0
+I8 0: I1=0 UI1=0 I2=0 UI2=0 I4=0 UI4=0 UI8=0 R4=0 R8=0 Cy=0 Date=0 Bool=0 Dec=0:0/0
+I8 1: I1=1 UI1=1 I2=1 UI2=1 I4=1 UI4=1 UI8=1 R4=3f800000 R8=3ff0000000000000 Cy=2710 Date=3ff0000000000000 Bool=ffff Dec=0:1/0
+I8 -1: I1=ff UI1=overflow I2=ffff UI2=overflow I4=ffffffff UI4=overflow UI8=overflow R4=bf800000 R8=bff0000000000000 Cy=ffffffffffffd8f0 Date=bff0000000000000 Bool=ffff Dec=-0:1/0
+I8 2147483647: I1=overflow UI1=overflow I2=overflow UI2=overflow I4=7fffffff UI4=7fffffff UI8=7fffffff R4=4f000000 R8=41dfffffffc00000 Cy=1387ffffd8f0 Date=overflow Bool=ffff Dec=0:7fffffff/0
+I8 2147483648: I1=overflow UI1=overflow I2=overflow UI2=overflow I4=overflow UI4=80000000 UI8=80000000 R4=4f000000 R8=41e0000000000000 Cy=138800000000 Date=overflow Bool=ffff Dec=0:80000000/0
+I8 -2147483648: I1=overflow UI1=overflow I2=overflow UI2=overflow I4=80000000 UI4=overflow UI8=overflow R4=cf000000 R8=c1e0000000000000 Cy=ffffec7800000000 Date=overflow Bool=ffff Dec=-0:80000000/0
+I8 -2147483649: I1=overflow UI1=overflow I2=overflow UI2=overflow I4=overflow UI4=overflow UI8=overflow R4=cf000000 R8=c1e0000000200000 Cy=ffffec77ffffd8f0 Date=overflow Bool=ffff Dec=-0:80000001/0
+I8 4294967295: I1=overflow UI1=overflow I2=overflow UI2=overflow I4=overflow UI4=ffffffff UI8=ffffffff R4=4f800000 R8=41efffffffe00000 Cy=270fffffd8f0 Date=overflow Bool=ffff Dec=0:ffffffff/0
+I8 4294967296: I1=overflow UI1=overflow I2=overflow UI2=overflow I4=overflow UI4=overflow UI8=100000000 R4=4f800000 R8=41f0000000000000 Cy=271000000000 Date=overflow Bool=ffff Dec=0:100000000/0
+I8 922337203685478: I1=overflow UI1=overflow I2=overflow UI2=overflow I4=overflow UI4=overflow UI8=346dc5d638866 R4=5851b717 R8=430a36e2eb1c4330 Cy=overflow Date=overflow Bool=ffff Dec=0:346dc5d638866/0
+I8 9223372036854775807: I1=overflow UI1=overflow I2=overflow UI2=overflow I4=overflow UI4=overflow UI8=7fffffffffffffff R4=5f000000 R8=43e0000000000000 Cy=overflow Date=overflow Bool=ffff Dec=0:7fffffffffffffff/0
+I8 -9223372036854775808: I1=overflow UI1=overflow I2=overflow UI2=overflow I4=overflow UI4=overflow UI8=overflow R4=df000000 R8=c3e0000000000000 Cy=overflow Date=overflow Bool=ffff Dec=-0:8000000000000000/0
+UI8 0: I1=0 UI1=0 I2=0 UI2=0 I4=0 UI4=0 I8=0 R4=0 R8=0 Cy=0 Date=0 Bool=0 Dec=0:0/0
+UI8 1: I1=1 UI1=1 I2=1 UI2=1 I4=1 UI4=1 I8=1 R4=3f800000 R8=3ff0000000000000 Cy=2710 Date=3ff0000000000000 Bool=ffff Dec=0:1/0
+UI8 255: I1=overflow UI1=ff I2=ff UI2=ff I4=ff UI4=ff I8=ff R4=437f0000 R8=406fe00000000000 Cy=26e8f0 Date=406fe00000000000 Bool=ffff Dec=0:ff/0
+UI8 4294967295: I1=overflow UI1=overflow I2=overflow UI2=overflow I4=overflow UI4=ffffffff I8=ffffffff R4=4f800000 R8=41efffffffe00000 Cy=270fffffd8f0 Date=overflow Bool=ffff Dec=0:ffffffff/0
+UI8 4294967296: I1=overflow UI1=overflow I2=overflow UI2=overflow I4=overflow UI4=overflow I8=100000000 R4=4f800000 R8=41f0000000000000 Cy=271000000000 Date=overflow Bool=ffff Dec=0:100000000/0
+UI8 9223372036854775807: I1=overflow UI1=overflow I2=overflow UI2=overflow I4=overflow UI4=overflow I8=7fffffffffffffff R4=5f000000 R8=43e0000000000000 Cy=overflow Date=overflow Bool=ffff Dec=0:7fffffffffffffff/0
+UI8 9223372036854775808: I1=overflow UI1=overflow I2=overflow UI2=overflow I4=overflow UI4=overflow I8=overflow R4=5f000000 R8=43e0000000000000 Cy=overflow Date=overflow Bool=ffff Dec=0:8000000000000000/0
+UI8 18446744073709551615: I1=overflow UI1=overflow I2=overflow UI2=overflow I4=overflow UI4=overflow I8=overflow R4=5f800000 R8=43f0000000000000 Cy=overflow Date=overflow Bool=ffff Dec=0:ffffffffffffffff/0
+R4 0: I1=0 UI1=0 I2=0 UI2=0 I4=0 UI4=0 I8=0 UI8=0 R8=0 Cy=0 Date=0 Bool=0 Dec=0:0/0
+R4 1: I1=1 UI1=1 I2=1 UI2=1 I4=1 UI4=1 I8=1 UI8=1 R8=3ff0000000000000 Cy=2710 Date=3ff0000000000000 Bool=ffff Dec=0:1/0
+R4 -1: I1=ff UI1=overflow I2=ffff UI2=overflow I4=ffffffff UI4=overflow I8=ffffffffffffffff UI8=overflow R8=bff0000000000000 Cy=ffffffffffffd8f0 Date=bff0000000000000 Bool=ffff Dec=-0:1/0
+R4 0.100000001: I1=0 UI1=0 I2=0 UI2=0 I4=0 UI4=0 I8=0 UI8=0 R8=3fb99999a0000000 Cy=3e8 Date=3fb99999a0000000 Bool=ffff Dec=0:1/1
+R4 0.5: I1=0 UI1=0 I2=0 UI2=0 I4=0 UI4=0 I8=0 UI8=0 R8=3fe0000000000000 Cy=1388 Date=3fe0000000000000 Bool=ffff Dec=0:5/1
+R4 1.5: I1=2 UI1=2 I2=2 UI2=2 I4=2 UI4=2 I8=2 UI8=2 R8=3ff8000000000000 Cy=3a98 Date=3ff8000000000000 Bool=ffff Dec=0:f/1
+R4 2.5: I1=2 UI1=2 I2=2 UI2=2 I4=2 UI4=2 I8=2 UI8=2 R8=4004000000000000 Cy=61a8 Date=4004000000000000 Bool=ffff Dec=0:19/1
+R4 -0.5: I1=0 UI1=0 I2=0 UI2=0 I4=0 UI4=0 I8=0 UI8=0 R8=bfe0000000000000 Cy=ffffffffffffec78 Date=bfe0000000000000 Bool=ffff Dec=-0:5/1
+R4 -1.5: I1=fe UI1=overflow I2=fffe UI2=overflow I4=fffffffe UI4=overflow I8=fffffffffffffffe UI8=overflow R8=bff8000000000000 Cy=ffffffffffffc568 Date=bff8000000000000 Bool=ffff Dec=-0:f/1
+R4 127.5: I1=overflow UI1=80 I2=80 UI2=80 I4=80 UI4=80 I8=80 UI8=80 R8=405fe00000000000 Cy=137478 Date=405fe00000000000 Bool=ffff Dec=0:4fb/1
+R4 -128.5: I1=80 UI1=overflow I2=ff80 UI2=overflow I4=ffffff80 UI4=overflow I8=ffffffffffffff80 UI8=overflow R8=c060100000000000 Cy=ffffffffffec6478 Date=c060100000000000 Bool=ffff Dec=-0:505/1
+R4 255.5: I1=overflow UI1=overflow I2=100 UI2=100 I4=100 UI4=100 I8=100 UI8=100 R8=406ff00000000000 Cy=26fc78 Date=406ff00000000000 Bool=ffff Dec=0:9fb/1
+R4 1048576: I1=overflow UI1=overflow I2=overflow UI2=overflow I4=100000 UI4=100000 I8=100000 UI8=100000 R8=4130000000000000 Cy=271000000 Date=4130000000000000 Bool=ffff Dec=0:100000/0
+R4 1e+10: I1=overflow UI1=overflow I2=overflow UI2=overflow I4=overflow UI4=overflow I8=2540be400 UI8=2540be400 R8=4202a05f20000000 Cy=5af3107a4000 Bool=ffff Dec=0:2540be400/0
+R4 1234567.88: I1=overflow UI1=overflow I2=overflow UI2=overflow I4=12d688 UI4=12d688 I8=12d688 UI8=12d688 R8=4132d687e0000000 Cy=2dfdc1b9e Date=4132d687e0000000 Bool=ffff Dec=0:12d688/0
+R4 3.40282347e+38: I1=overflow UI1=overflow I2=overflow UI2=overflow I4=overflow UI4=overflow I8=overflow UI8=overflow R8=47efffffe0000000 Cy=overflow Bool=ffff Dec=overflow
+R4 -3.40282347e+38: I1=overflow UI1=overflow I2=overflow UI2=overflow I4=overflow UI4=overflow I8=overflow UI8=overflow R8=c7efffffe0000000 Cy=overflow Bool=ffff Dec=overflow
+R8 0: I1=0 UI1=0 I2=0 UI2=0 I4=0 UI4=0 I8=0 UI8=0 R4=0 Cy=0 Date=0 Bool=0 Dec=0:0/0
+R8 1: I1=1 UI1=1 I2=1 UI2=1 I4=1 UI4=1 I8=1 UI8=1 R4=3f800000 Cy=2710 Date=3ff0000000000000 Bool=ffff Dec=0:1/0
+R8 -1: I1=ff UI1=overflow I2=ffff UI2=overflow I4=ffffffff UI4=overflow I8=ffffffffffffffff UI8=overflow R4=bf800000 Cy=ffffffffffffd8f0 Date=bff0000000000000 Bool=ffff Dec=-0:1/0
+R8 0.10000000000000001: I1=0 UI1=0 I2=0 UI2=0 I4=0 UI4=0 I8=0 UI8=0 R4=3dcccccd Cy=3e8 Date=3fb999999999999a Bool=ffff Dec=0:1/1
+R8 0.5: I1=0 UI1=0 I2=0 UI2=0 I4=0 UI4=0 I8=0 UI8=0 R4=3f000000 Cy=1388 Date=3fe0000000000000 Bool=ffff Dec=0:5/1
+R8 1.5: I1=2 UI1=2 I2=2 UI2=2 I4=2 UI4=2 I8=2 UI8=2 R4=3fc00000 Cy=3a98 Date=3ff8000000000000 Bool=ffff Dec=0:f/1
+R8 2.5: I1=2 UI1=2 I2=2 UI2=2 I4=2 UI4=2 I8=2 UI8=2 R4=40200000 Cy=61a8 Date=4004000000000000 Bool=ffff Dec=0:19/1
+R8 -0.5: I1=0 UI1=0 I2=0 UI2=0 I4=0 UI4=0 I8=0 UI8=0 R4=bf000000 Cy=ffffffffffffec78 Date=bfe0000000000000 Bool=ffff Dec=-0:5/1
+R8 -1.5: I1=fe UI1=overflow I2=fffe UI2=overflow I4=fffffffe UI4=overflow I8=fffffffffffffffe UI8=overflow R4=bfc00000 Cy=ffffffffffffc568 Date=bff8000000000000 Bool=ffff Dec=-0:f/1
+R8 -2.5: I1=fe UI1=overflow I2=fffe UI2=overflow I4=fffffffe UI4=overflow I8=fffffffffffffffe UI8=overflow R4=c0200000 Cy=ffffffffffff9e58 Date=c004000000000000 Bool=ffff Dec=-0:19/1
+R8 127.40000000000001: I1=7f UI1=7f I2=7f UI2=7f I4=7f UI4=7f I8=7f UI8=7f R4=42fecccd Cy=137090 Date=405fd9999999999a Bool=ffff Dec=0:4fa/1
+R8 127.5: I1=overflow UI1=80 I2=80 UI2=80 I4=80 UI4=80 I8=80 UI8=80 R4=42ff0000 Cy=137478 Date=405fe00000000000 Bool=ffff Dec=0:4fb/1
+R8 -128.5: I1=80 UI1=overflow I2=ff80 UI2=overflow I4=ffffff80 UI4=overflow I8=ffffffffffffff80 UI8=overflow R4=c3008000 Cy=ffffffffffec6478 Date=c060100000000000 Bool=ffff Dec=-0:505/1
+R8 -128.59999999999999: I1=overflow UI1=overflow I2=ff7f UI2=overflow I4=ffffff7f UI4=overflow I8=ffffffffffffff7f UI8=overflow R4=c300999a Cy=ffffffffffec6090 Date=c060133333333333 Bool=ffff Dec=-0:506/1
+R8 254.5: I1=overflow UI1=fe I2=fe UI2=fe I4=fe UI4=fe I8=fe UI8=fe R4=437e8000 Cy=26d568 Date=406fd00000000000 Bool=ffff Dec=0:9f1/1
+R8 255.5: I1=overflow UI1=overflow I2=100 UI2=100 I4=100 UI4=100 I8=100 UI8=100 R4=437f8000 Cy=26fc78 Date=406ff00000000000 Bool=ffff Dec=0:9fb/1
+R8 32767.5: I1=overflow UI1=overflow I2=overflow UI2=8000 I4=8000 UI4=8000 I8=8000 UI8=8000 R4=46ffff00 Cy=1387ec78 Date=40dfffe000000000 Bool=ffff Dec=0:4fffb/1
+R8 -32768.5: I1=overflow UI1=overflow I2=8000 UI2=overflow I4=ffff8000 UI4=overflow I8=ffffffffffff8000 UI8=overflow R4=c7000080 Cy=ffffffffec77ec78 Date=c0e0001000000000 Bool=ffff Dec=-0:50005/1
+R8 65534.5: I1=overflow UI1=overflow I2=overflow UI2=fffe I4=fffe UI4=fffe I8=fffe UI8=fffe R4=477ffe80 Cy=270fc568 Date=40efffd000000000 Bool=ffff Dec=0:9fff1/1
+R8 65535.5: I1=overflow UI1=overflow I2=overflow UI2=overflow I4=10000 UI4=10000 I8=10000 UI8=10000 R4=477fff80 Cy=270fec78 Date=40effff000000000 Bool=ffff Dec=0:9fffb/1
+R8 2147483647.4000001: I1=overflow UI1=overflow I2=overflow UI2=overflow I4=7fffffff UI4=7fffffff I8=7fffffff UI8=7fffffff R4=4f000000 Cy=1387ffffe890 Date=overflow Bool=ffff Dec=0:4fffffffa/1
+R8 2147483647.5: I1=overflow UI1=overflow I2=overflow UI2=overflow I4=overflow UI4=80000000 I8=80000000 UI8=80000000 R4=4f000000 Cy=1387ffffec78 Date=overflow Bool=ffff Dec=0:4fffffffb/1
+R8 -2147483648.5: I1=overflow UI1=overflow I2=overflow UI2=overflow I4=80000000 UI4=overflow I8=ffffffff80000000 UI8=overflow R4=cf000000 Cy=ffffec77ffffec78 Date=overflow Bool=ffff Dec=-0:500000005/1
+R8 4294967295.4000001: I1=overflow UI1=overflow I2=overflow UI2=overflow I4=overflow UI4=ffffffff I8=ffffffff UI8=ffffffff R4=4f800000 Cy=270fffffe890 Date=overflow Bool=ffff Dec=0:9fffffffa/1
+R8 4294967295.5: I1=overflow UI1=overflow I2=overflow UI2=overflow I4=overflow UI4=overflow I8=100000000 UI8=100000000 R4=4f800000 Cy=270fffffec78 Date=overflow Bool=ffff Dec=0:9fffffffb/1
+R8 0.00014999999999999999: I1=0 UI1=0 I2=0 UI2=0 I4=0 UI4=0 I8=0 UI8=0 R4=391d4952 Cy=1 Date=3f23a92a30553261 Bool=ffff Dec=0:f/5
+R8 1.2345678901229999: I1=1 UI1=1 I2=1 UI2=1 I4=1 UI4=1 I8=1 UI8=1 R4=3f9e0652 Cy=303a Date=3ff3c0ca428c51f2 Bool=ffff Dec=0:11f71fb04cb/12
+R8 9.9999999999999995e-21: I1=0 UI1=0 I2=0 UI2=0 I4=0 UI4=0 I8=0 UI8=0 R4=1e3ce508 Cy=0 Date=3bc79ca10c924223 Bool=ffff Dec=0:1/20
+R8 1000000000000000: I1=overflow UI1=overflow I2=overflow UI2=overflow I4=overflow UI4=overflow I8=38d7ea4c68000 UI8=38d7ea4c68000 R4=58635fa9 Cy=overflow Date=overflow Bool=ffff Dec=0:38d7ea4c68000/0
+R8 7.9999999999999997e+28: I1=overflow UI1=overflow I2=overflow UI2=overflow I4=overflow UI4=overflow I8=overflow UI8=overflow R4=6f813f39 Cy=overflow Date=overflow Bool=ffff Dec=overflow
+R8 1.0000000000000001e+300: I1=overflow UI1=overflow I2=overflow UI2=overflow I4=overflow UI4=overflow I8=overflow UI8=overflow R4=overflow Cy=overflow Date=overflow Bool=ffff Dec=overflow
+Cy 0: I1=0 UI1=0 I2=0 UI2=0 I4=0 UI4=0 I8=0 UI8=0 R4=0 R8=0 Date=0 Bool=0 Dec=0:0/4
+Cy 1: I1=0 UI1=0 I2=0 UI2=0 I4=0 UI4=0 I8=0 UI8=0 R4=38d1b717 R8=3f1a36e2eb1c432d Date=3f1a36e2eb1c432d Bool=ffff Dec=0:1/4
+Cy 4999: I1=0 UI1=0 I2=0 UI2=0 I4=0 UI4=0 I8=0 UI8=0 R4=3efff2e5 R8=3fdffe5c91d14e3c Date=3fdffe5c91d14e3c Bool=ffff Dec=0:1387/4
+Cy 5000: I1=0 UI1=0 I2=0 UI2=0 I4=0 UI4=0 I8=0 UI8=0 R4=3f000000 R8=3fe0000000000000 Date=3fe0000000000000 Bool=ffff Dec=0:1388/4
+Cy 5001: I1=1 UI1=1 I2=1 UI2=1 I4=1 UI4=1 I8=1 UI8=1 R4=3f00068e R8=3fe000d1b71758e2 Date=3fe000d1b71758e2 Bool=ffff Dec=0:1389/4
+Cy 15000: I1=2 UI1=2 I2=2 UI2=2 I4=2 UI4=2 I8=2 UI8=2 R4=3fc00000 R8=3ff8000000000000 Date=3ff8000000000000 Bool=ffff Dec=0:3a98/4
+Cy 25000: I1=2 UI1=2 I2=2 UI2=2 I4=2 UI4=2 I8=2 UI8=2 R4=40200000 R8=4004000000000000 Date=4004000000000000 Bool=ffff Dec=0:61a8/4
+Cy -15000: I1=fe UI1=overflow I2=fffe UI2=overflow I4=fffffffe UI4=overflow I8=fffffffffffffffe UI8=overflow R4=bfc00000 R8=bff8000000000000 Date=bff8000000000000 Bool=ffff Dec=-0:3a98/4
+Cy 12345678: I1=overflow UI1=overflow I2=4d3 UI2=4d3 I4=4d3 UI4=4d3 I8=4d3 UI8=4d3 R4=449a522b R8=40934a456d5cfaad Date=40934a456d5cfaad Bool=ffff Dec=0:bc614e/4
+Cy 1275000: I1=overflow UI1=80 I2=80 UI2=80 I4=80 UI4=80 I8=80 UI8=80 R4=42ff0000 R8=405fe00000000000 Date=405fe00000000000 Bool=ffff Dec=0:137478/4
+Cy 2555000: I1=overflow UI1=overflow I2=100 UI2=100 I4=100 UI4=100 I8=100 UI8=100 R4=437f8000 R8=406ff00000000000 Date=406ff00000000000 Bool=ffff Dec=0:26fc78/4
+Cy 9223372036854775807: I1=overflow UI1=overflow I2=overflow UI2=overflow I4=overflow UI4=overflow I8=346dc5d638866 UI8=346dc5d638866 R4=5851b717 R8=430a36e2eb1c432d Bool=ffff Dec=0:7fffffffffffffff/4
+Cy -9223372036854775808: I1=overflow UI1=overflow I2=overflow UI2=overflow I4=overflow UI4=overflow I8=fffcb923a29c779a UI8=overflow R4=d851b717 R8=c30a36e2eb1c432d Bool=ffff Dec=-0:8000000000000000/4
+Date 0: I1=0 UI1=0 I2=0 UI2=0 I4=0 UI4=0 I8=0 UI8=0 R4=0 R8=0 Cy=0 Bool=0 Dec=0:0/0
+Date 1: I1=1 UI1=1 I2=1 UI2=1 I4=1 UI4=1 I8=1 UI8=1 R4=3f800000 R8=3ff0000000000000 Cy=2710 Bool=ffff Dec=0:1/0
+Date -1: I1=ff UI1=overflow I2=ffff UI2=overflow I4=ffffffff UI4=overflow I8=ffffffffffffffff UI8=overflow R4=bf800000 R8=bff0000000000000 Cy=ffffffffffffd8f0 Bool=ffff Dec=-0:1/0
+Date 0.5: I1=0 UI1=0 I2=0 UI2=0 I4=0 UI4=0 I8=0 UI8=0 R4=3f000000 R8=3fe0000000000000 Cy=1388 Bool=ffff Dec=0:5/1
+Date 1.5: I1=2 UI1=2 I2=2 UI2=2 I4=2 UI4=2 I8=2 UI8=2 R4=3fc00000 R8=3ff8000000000000 Cy=3a98 Bool=ffff Dec=0:f/1
+Date -1.25: I1=ff UI1=overflow I2=ffff UI2=overflow I4=ffffffff UI4=overflow I8=ffffffffffffffff UI8=overflow R4=bfa00000 R8=bff4000000000000 Cy=ffffffffffffcf2c Bool=ffff Dec=-0:7d/2
+Date 36526: I1=overflow UI1=overflow I2=overflow UI2=8eae I4=8eae UI4=8eae I8=8eae UI8=8eae R4=470eae00 R8=40e1d5c000000000 Cy=15c56ce0 Bool=ffff Dec=0:8eae/0
+Date 36526.75: I1=overflow UI1=overflow I2=overflow UI2=8eaf I4=8eaf UI4=8eaf I8=8eaf UI8=8eaf R4=470eaec0 R8=40e1d5d800000000 Cy=15c58a2c Bool=ffff Dec=0:37bc43/2
+Date 2958465: I1=overflow UI1=overflow I2=overflow UI2=overflow I4=2d2481 UI4=2d2481 I8=2d2481 UI8=2d2481 R4=4a349204 R8=4146924080000000 Cy=6e361ef10 Bool=ffff Dec=0:2d2481/0
+Date -657434: I1=overflow UI1=overflow I2=overflow UI2=overflow I4=fff5f7e6 UI4=overflow I8=fffffffffff5f7e6 UI8=overflow R4=c92081a0 R8=c124103400000000 Cy=fffffffe78238860 Bool=ffff Dec=-0:a081a/0
+Bool 0: I1=0 UI1=0 I2=0 UI2=0 I4=0 UI4=0 I8=0 UI8=0 R4=0 R8=0 Cy=0 Date=0 Dec=0:0/0
+Bool -1: I1=ff UI1=ff I2=ffff UI2=ffff I4=ffffffff UI4=ffffffff I8=ffffffffffffffff UI8=ffffffffffffffff R4=bf800000 R8=bff0000000000000 Cy=ffffffffffffd8f0 Date=bff0000000000000 Dec=-0:1/0
+Dec 0:0/0: I1=0 UI1=0 I2=0 UI2=0 I4=0 UI4=0 I8=0 UI8=0 R4=0 R8=0 Cy=0 Date=0 Bool=0
+Dec 0:1/0: I1=1 UI1=1 I2=1 UI2=1 I4=1 UI4=1 I8=1 UI8=1 R4=3f800000 R8=3ff0000000000000 Cy=2710 Date=3ff0000000000000 Bool=ffff
+Dec -0:1/0: I1=ff UI1=overflow I2=ffff UI2=overflow I4=ffffffff UI4=overflow I8=ffffffffffffffff UI8=overflow R4=bf800000 R8=bff0000000000000 Cy=ffffffffffffd8f0 Date=bff0000000000000 Bool=ffff
+Dec 0:5/1: I1=0 UI1=0 I2=0 UI2=0 I4=0 UI4=0 I8=0 UI8=0 R4=3f000000 R8=3fe0000000000000 Cy=1388 Date=3fe0000000000000 Bool=ffff
+Dec 0:f/1: I1=2 UI1=2 I2=2 UI2=2 I4=2 UI4=2 I8=2 UI8=2 R4=3fc00000 R8=3ff8000000000000 Cy=3a98 Date=3ff8000000000000 Bool=ffff
+Dec 0:19/1: I1=2 UI1=2 I2=2 UI2=2 I4=2 UI4=2 I8=2 UI8=2 R4=40200000 R8=4004000000000000 Cy=61a8 Date=4004000000000000 Bool=ffff
+Dec -0:5/1: I1=0 UI1=0 I2=0 UI2=0 I4=0 UI4=0 I8=0 UI8=0 R4=bf000000 R8=bfe0000000000000 Cy=ffffffffffffec78 Date=bfe0000000000000 Bool=ffff
+Dec -0:f/1: I1=fe UI1=overflow I2=fffe UI2=overflow I4=fffffffe UI4=overflow I8=fffffffffffffffe UI8=overflow R4=bfc00000 R8=bff8000000000000 Cy=ffffffffffffc568 Date=bff8000000000000 Bool=ffff
+Dec 0:31ce/2: I1=overflow UI1=80 I2=80 UI2=80 I4=80 UI4=80 I8=80 UI8=80 R4=42ff0000 R8=405fe00000000000 Cy=137478 Date=405fe00000000000 Bool=ffff
+Dec 0:5/5: I1=0 UI1=0 I2=0 UI2=0 I4=0 UI4=0 I8=0 UI8=0 R4=3851b717 R8=3f0a36e2eb1c432d Cy=0 Date=3f0a36e2eb1c432d Bool=ffff
+Dec 0:f/5: I1=0 UI1=0 I2=0 UI2=0 I4=0 UI4=0 I8=0 UI8=0 R4=391d4952 R8=3f23a92a30553261 Cy=2 Date=3f23a92a30553261 Bool=ffff
+Dec 0:2bdc545d6b4b87/10: I1=overflow UI1=overflow I2=overflow UI2=overflow I4=12d688 UI4=12d688 I8=12d688 UI8=12d688 R4=4996b43f R8=4132d687e3df2180 Cy=2dfdc1c35 Date=4132d687e3df2180 Bool=ffff
+Dec 0:ffffffffffffffff/0: I1=overflow UI1=overflow I2=overflow UI2=overflow I4=overflow UI4=overflow I8=overflow UI8=ffffffffffffffff R4=5f800000 R8=43f0000000000000 Cy=overflow Bool=ffff
+Dec 1:0/0: I1=overflow UI1=overflow I2=overflow UI2=overflow I4=overflow UI4=overflow I8=overflow UI8=overflow R4=5f800000 R8=43f0000000000000 Cy=overflow Bool=ffff
+Dec ffffffff:ffffffffffffffff/0: I1=overflow UI1=overflow I2=overflow UI2=overflow I4=overflow UI4=overflow I8=overflow UI8=overflow R4=6f800000 R8=45f0000000000000 Cy=overflow Bool=ffff
+Str [0]: I1=0 UI1=0 I2=0 UI2=0 I4=0 UI4=0 I8=0 UI8=0 R4=0 R8=0 Cy=0 Bool=0 Dec=0:0/0
+Str [12]: I1=c UI1=c I2=c UI2=c I4=c UI4=c I8=c UI8=c R4=41400000 R8=4028000000000000 Cy=1d4c0 Bool=ffff Dec=0:c/0
+Str [-12]: I1=f4 UI1=overflow I2=fff4 UI2=overflow I4=fffffff4 UI4=overflow I8=fffffffffffffff4 UI8=overflow R4=c1400000 R8=c028000000000000 Cy=fffffffffffe2b40 Bool=ffff Dec=-0:c/0
+Str [  12  ]: I1=c UI1=c I2=c UI2=c I4=c UI4=c I8=c UI8=c R4=41400000 R8=4028000000000000 Cy=1d4c0 Bool=ffff Dec=0:c/0
+Str [+7]: I1=7 UI1=7 I2=7 UI2=7 I4=7 UI4=7 I8=7 UI8=7 R4=40e00000 R8=401c000000000000 Cy=11170 Bool=ffff Dec=0:7/0
+Str [12-]: I1=f4 UI1=overflow I2=fff4 UI2=overflow I4=fffffff4 UI4=overflow I8=fffffffffffffff4 UI8=overflow R4=c1400000 R8=c028000000000000 Cy=fffffffffffe2b40 Bool=ffff Dec=-0:c/0
+Str [(12)]: I1=f4 UI1=overflow I2=fff4 UI2=overflow I4=fffffff4 UI4=overflow I8=fffffffffffffff4 UI8=overflow R4=c1400000 R8=c028000000000000 Cy=fffffffffffe2b40 Bool=ffff Dec=-0:c/0
+Str [$12]: I1=c UI1=c I2=c UI2=c I4=c UI4=c I8=c UI8=c R4=41400000 R8=4028000000000000 Cy=1d4c0 Bool=ffff Dec=0:c/0
+Str [-$1.50]: I1=fe UI1=overflow I2=fffe UI2=overflow I4=fffffffe UI4=overflow I8=fffffffffffffffe UI8=overflow R4=bfc00000 R8=bff8000000000000 Cy=ffffffffffffc568 Bool=ffff Dec=-0:f/1
+Str [($1,234.5)]: I1=overflow UI1=overflow I2=fb2e UI2=overflow I4=fffffb2e UI4=overflow I8=fffffffffffffb2e UI8=overflow R4=c49a5000 R8=c0934a0000000000 Cy=ffffffffff43a158 Bool=ffff Dec=-0:3039/1
+Str [1,234,567]: I1=overflow UI1=overflow I2=overflow UI2=overflow I4=12d687 UI4=12d687 I8=12d687 UI8=12d687 R4=4996b438 R8=4132d68700000000 Cy=2dfdbf970 Bool=ffff Dec=0:12d687/0
+Str [12,34]: I1=overflow UI1=overflow I2=4d2 UI2=4d2 I4=4d2 UI4=4d2 I8=4d2 UI8=4d2 R4=449a4000 R8=4093480000000000 Cy=bc4b20 Bool=ffff Dec=0:4d2/0
+Str [.5]: I1=0 UI1=0 I2=0 UI2=0 I4=0 UI4=0 I8=0 UI8=0 R4=3f000000 R8=3fe0000000000000 Cy=1388 Bool=ffff Dec=0:5/1
+Str [5.]: I1=5 UI1=5 I2=5 UI2=5 I4=5 UI4=5 I8=5 UI8=5 R4=40a00000 R8=4014000000000000 Cy=c350 Bool=ffff Dec=0:5/0
+Str [0.5]: I1=0 UI1=0 I2=0 UI2=0 I4=0 UI4=0 I8=0 UI8=0 R4=3f000000 R8=3fe0000000000000 Cy=1388 Bool=ffff Dec=0:5/1
+Str [1.5]: I1=2 UI1=2 I2=2 UI2=2 I4=2 UI4=2 I8=2 UI8=2 R4=3fc00000 R8=3ff8000000000000 Cy=3a98 Bool=ffff Dec=0:f/1
+Str [2.5]: I1=2 UI1=2 I2=2 UI2=2 I4=2 UI4=2 I8=2 UI8=2 R4=40200000 R8=4004000000000000 Cy=61a8 Bool=ffff Dec=0:19/1
+Str [1e3]: I1=overflow UI1=overflow I2=3e8 UI2=3e8 I4=3e8 UI4=3e8 I8=3e8 UI8=3e8 R4=447a0000 R8=408f400000000000 Cy=989680 Bool=ffff Dec=0:3e8/0
+Str [1E-3]: I1=0 UI1=0 I2=0 UI2=0 I4=0 UI4=0 I8=0 UI8=0 R4=3a83126f R8=3f50624dd2f1a9fc Cy=a Bool=ffff Dec=0:1/3
+Str [1e+2]: I1=64 UI1=64 I2=64 UI2=64 I4=64 UI4=64 I8=64 UI8=64 R4=42c80000 R8=4059000000000000 Cy=f4240 Bool=ffff Dec=0:64/0
+Str [1.25e1]: I1=c UI1=c I2=c UI2=c I4=c UI4=c I8=c UI8=c R4=41480000 R8=4029000000000000 Cy=1e848 Bool=ffff Dec=0:7d/1
+Str [12e]: I1=mismatch UI1=mismatch I2=mismatch UI2=mismatch I4=mismatch UI4=mismatch I8=mismatch UI8=mismatch R4=mismatch R8=mismatch Cy=mismatch Bool=mismatch Dec=mismatch
+Str [&H10]: I1=10 UI1=10 I2=10 UI2=10 I4=10 UI4=10 I8=10 UI8=10 R4=41800000 R8=4030000000000000 Bool=ffff Dec=0:10/0
+Str [&hFF]: I1=ff UI1=ff I2=ff UI2=ff I4=ff UI4=ff I8=ff UI8=ff R4=437f0000 R8=406fe00000000000 Bool=ffff Dec=0:ff/0
+Str [&HFFFF]: I1=overflow UI1=overflow I2=ffff UI2=ffff I4=ffff UI4=ffff I8=ffff UI8=ffff R4=477fff00 R8=40efffe000000000 Bool=ffff Dec=0:ffff/0
+Str [&O17]: I1=f UI1=f I2=f UI2=f I4=f UI4=f I8=f UI8=f R4=41700000 R8=402e000000000000 Bool=ffff Dec=0:f/0
+Str [&o7]: I1=7 UI1=7 I2=7 UI2=7 I4=7 UI4=7 I8=7 UI8=7 R4=40e00000 R8=401c000000000000 Bool=ffff Dec=0:7/0
+Str [&H]: I1=mismatch UI1=mismatch I2=mismatch UI2=mismatch I4=mismatch UI4=mismatch I8=mismatch UI8=mismatch R4=mismatch R8=mismatch Bool=mismatch Dec=mismatch
+Str [&HG]: I1=mismatch UI1=mismatch I2=mismatch UI2=mismatch I4=mismatch UI4=mismatch I8=mismatch UI8=mismatch R4=mismatch R8=mismatch Bool=mismatch Dec=mismatch
+Str [127.5]: I1=overflow UI1=80 I2=80 UI2=80 I4=80 UI4=80 I8=80 UI8=80 R4=42ff0000 R8=405fe00000000000 Cy=137478 Bool=ffff Dec=0:4fb/1
+Str [128]: I1=overflow UI1=80 I2=80 UI2=80 I4=80 UI4=80 I8=80 UI8=80 R4=43000000 R8=4060000000000000 Cy=138800 Bool=ffff Dec=0:80/0
+Str [-129]: I1=overflow UI1=overflow I2=ff7f UI2=overflow I4=ffffff7f UI4=overflow I8=ffffffffffffff7f UI8=overflow R4=c3010000 R8=c060200000000000 Cy=ffffffffffec50f0 Bool=ffff Dec=-0:81/0
+Str [255.4]: I1=overflow UI1=ff I2=ff UI2=ff I4=ff UI4=ff I8=ff UI8=ff R4=437f6666 R8=406feccccccccccd Cy=26f890 Bool=ffff Dec=0:9fa/1
+Str [256]: I1=overflow UI1=overflow I2=100 UI2=100 I4=100 UI4=100 I8=100 UI8=100 R4=43800000 R8=4070000000000000 Cy=271000 Bool=ffff Dec=0:100/0
+Str [65536]: I1=overflow UI1=overflow I2=overflow UI2=overflow I4=10000 UI4=10000 I8=10000 UI8=10000 R4=47800000 R8=40f0000000000000 Cy=27100000 Bool=ffff Dec=0:10000/0
+Str [2147483648]: I1=overflow UI1=overflow I2=overflow UI2=overflow I4=overflow UI4=80000000 I8=80000000 UI8=80000000 R4=4f000000 R8=41e0000000000000 Cy=138800000000 Bool=ffff Dec=0:80000000/0
+Str [4294967296]: I1=overflow UI1=overflow I2=overflow UI2=overflow I4=overflow UI4=overflow I8=100000000 UI8=100000000 R4=4f800000 R8=41f0000000000000 Cy=271000000000 Bool=ffff Dec=0:100000000/0
+Str [18446744073709551615]: I1=overflow UI1=overflow I2=overflow UI2=overflow I4=overflow UI4=overflow I8=overflow UI8=ffffffffffffffff R4=5f800000 R8=43f0000000000000 Cy=overflow Bool=ffff Dec=0:ffffffffffffffff/0
+Str [1e309]: I1=overflow UI1=overflow I2=overflow UI2=overflow I4=overflow UI4=overflow I8=overflow UI8=overflow R4=overflow R8=overflow Cy=overflow Bool=overflow Dec=overflow
+Str []: I1=mismatch UI1=mismatch I2=mismatch UI2=mismatch I4=mismatch UI4=mismatch I8=mismatch UI8=mismatch R4=mismatch R8=mismatch Cy=mismatch Bool=mismatch Dec=mismatch
+Str [ ]: I1=mismatch UI1=mismatch I2=mismatch UI2=mismatch I4=mismatch UI4=mismatch I8=mismatch UI8=mismatch R4=mismatch R8=mismatch Cy=mismatch Bool=mismatch Dec=mismatch
+Str [abc]: I1=mismatch UI1=mismatch I2=mismatch UI2=mismatch I4=mismatch UI4=mismatch I8=mismatch UI8=mismatch R4=mismatch R8=mismatch Cy=mismatch Bool=mismatch Dec=mismatch
+Str [12abc]: I1=mismatch UI1=mismatch I2=mismatch UI2=mismatch I4=mismatch UI4=mismatch I8=mismatch UI8=mismatch R4=mismatch R8=mismatch Cy=mismatch Bool=mismatch Dec=mismatch
+Str [1 2]: I1=mismatch UI1=mismatch I2=mismatch UI2=mismatch I4=mismatch UI4=mismatch I8=mismatch UI8=mismatch R4=mismatch R8=mismatch Cy=mismatch Bool=mismatch Dec=mismatch
+Str [- 5]: I1=fb UI1=overflow I2=fffb UI2=overflow I4=fffffffb UI4=overflow I8=fffffffffffffffb UI8=overflow R4=c0a00000 R8=c014000000000000 Cy=ffffffffffff3cb0 Bool=ffff Dec=-0:5/0
+Str [--5]: I1=mismatch UI1=mismatch I2=mismatch UI2=mismatch I4=mismatch UI4=mismatch I8=mismatch UI8=mismatch R4=mismatch R8=mismatch Cy=mismatch Bool=mismatch Dec=mismatch
+Str [0x10]: I1=mismatch UI1=mismatch I2=mismatch UI2=mismatch I4=mismatch UI4=mismatch I8=mismatch UI8=mismatch R4=mismatch R8=mismatch Cy=mismatch Bool=mismatch Dec=mismatch
+Str [1..2]: I1=mismatch UI1=mismatch I2=mismatch UI2=mismatch I4=mismatch UI4=mismatch I8=mismatch UI8=mismatch R4=mismatch R8=mismatch Cy=mismatch Bool=mismatch Dec=mismatch
+Str [$]: I1=mismatch UI1=mismatch I2=mismatch UI2=mismatch I4=mismatch UI4=mismatch I8=mismatch UI8=mismatch R4=mismatch R8=mismatch Cy=mismatch Bool=mismatch Dec=mismatch
+Str [-]: I1=mismatch UI1=mismatch I2=mismatch UI2=mismatch I4=mismatch UI4=mismatch I8=mismatch UI8=mismatch R4=mismatch R8=mismatch Cy=mismatch Bool=mismatch Dec=mismatch
+Str [True]: I1=mismatch UI1=mismatch I2=mismatch UI2=mismatch I4=mismatch UI4=mismatch I8=mismatch UI8=mismatch R4=mismatch R8=mismatch Cy=mismatch Bool=ffff Dec=mismatch
+Str [false]: I1=mismatch UI1=mismatch I2=mismatch UI2=mismatch I4=mismatch UI4=mismatch I8=mismatch UI8=mismatch R4=mismatch R8=mismatch Cy=mismatch Bool=0 Dec=mismatch
+Str [#TRUE#]: I1=mismatch UI1=mismatch I2=mismatch UI2=mismatch I4=mismatch UI4=mismatch I8=mismatch UI8=mismatch R4=mismatch R8=mismatch Cy=mismatch Bool=ffff Dec=mismatch
+Str [#FALSE#]: I1=mismatch UI1=mismatch I2=mismatch UI2=mismatch I4=mismatch UI4=mismatch I8=mismatch UI8=mismatch R4=mismatch R8=mismatch Cy=mismatch Bool=0 Dec=mismatch
+Str [Yes]: I1=mismatch UI1=mismatch I2=mismatch UI2=mismatch I4=mismatch UI4=mismatch I8=mismatch UI8=mismatch R4=mismatch R8=mismatch Cy=mismatch Bool=mismatch Dec=mismatch
+DateFromStr [1/2/2000]: date=40e1d5e000000000 time-only=0 date-only=40e1d5e000000000
+DateFromStr [1/2/2000 3:04:05 PM]: date=40e1d5f4173ac902 time-only=3fe4173ac901e574 date-only=40e1d5e000000000
+DateFromStr [3:04:05 PM 1/2/2000]: date=40e1d5f4173ac902 time-only=3fe4173ac901e574 date-only=40e1d5e000000000
+DateFromStr [2000-01-02]: date=40e1d5e000000000 time-only=0 date-only=40e1d5e000000000
+DateFromStr [2000/1/2]: date=40e1d5e000000000 time-only=0 date-only=40e1d5e000000000
+DateFromStr [1-2-2000]: date=40e1d5e000000000 time-only=0 date-only=40e1d5e000000000
+DateFromStr [January 2, 2000]: date=40e1d5e000000000 time-only=0 date-only=40e1d5e000000000
+DateFromStr [2 January 2000]: date=40e1d5e000000000 time-only=0 date-only=40e1d5e000000000
+DateFromStr [Jan 2, 2000]: date=40e1d5e000000000 time-only=0 date-only=40e1d5e000000000
+DateFromStr [2-Jan-2000]: date=40e1d5e000000000 time-only=0 date-only=40e1d5e000000000
+DateFromStr [Sunday, January 2, 2000]: date=40e1d5e000000000 time-only=0 date-only=40e1d5e000000000
+DateFromStr [31/1/2000]: date=40e1d98000000000 time-only=0 date-only=40e1d98000000000
+DateFromStr [2/30/2000]: date=mismatch time-only=mismatch date-only=mismatch
+DateFromStr [13/13/2000]: date=mismatch time-only=mismatch date-only=mismatch
+DateFromStr [12:30]: date=3fe0aaaaaaaaaaab time-only=3fe0aaaaaaaaaaab date-only=0
+DateFromStr [12:30 AM]: date=3f95555555555555 time-only=3f95555555555555 date-only=0
+DateFromStr [12:30:45]: date=3fe0aeeeeeeeeeef time-only=3fe0aeeeeeeeeeef date-only=0
+DateFromStr [0:00]: date=0 time-only=0 date-only=0
+DateFromStr [23:59:59]: date=3fefffe7ba375f32 time-only=3fefffe7ba375f32 date-only=0
+DateFromStr [24:00]: date=mismatch time-only=mismatch date-only=mismatch
+DateFromStr [11 PM]: date=3feeaaaaaaaaaaab time-only=3feeaaaaaaaaaaab date-only=0
+DateFromStr [1/2/30]: date=40e72fa000000000 time-only=0 date-only=40e72fa000000000
+DateFromStr [1/2/70]: date=40d8f88000000000 time-only=0 date-only=40d8f88000000000
+DateFromStr [1/1/100]: date=c124103400000000 time-only=0 date-only=c124103400000000
+DateFromStr [12/31/9999]: date=4146924080000000 time-only=0 date-only=4146924080000000
+DateFromStr [12/30/1899]: date=0 time-only=0 date-only=0
+DateFromStr [12/29/1899 6:00]: date=bff4000000000000 time-only=3fd0000000000000 date-only=bff0000000000000
+DateFromStr [Foo 2, 2000]: date=mismatch time-only=mismatch date-only=mismatch
+DateFromStr [1/2/]: date=mismatch time-only=mismatch date-only=mismatch
+DateFromStr [12:]: date=mismatch time-only=mismatch date-only=mismatch
+DateFromStr [January 2000]: date=40e1d5c000000000 time-only=0 date-only=40e1d5c000000000
+BstrFromI1: [0] 1
+BstrFromI1: [127] 3
+BstrFromI1: [-128] 4
+BstrFromUI1: [0] 1
+BstrFromUI1: [255] 3
+BstrFromI2: [0] 1
+BstrFromI2: [32767] 5
+BstrFromI2: [-32768] 6
+BstrFromUI2: [0] 1
+BstrFromUI2: [65535] 5
+BstrFromI4: [0] 1
+BstrFromI4: [-1] 2
+BstrFromI4: [2147483647] 10
+BstrFromI4: [-2147483648] 11
+BstrFromUI4: [0] 1
+BstrFromUI4: [4294967295] 10
+BstrFromI8: [0] 1
+BstrFromI8: [9223372036854775807] 19
+BstrFromI8: [-9223372036854775808] 20
+BstrFromUI8: [0] 1
+BstrFromUI8: [18446744073709551615] 20
+BstrFromR4: [0] 1
+BstrFromR4: [1] 1
+BstrFromR4: [-1.5] 4
+BstrFromR4: [0.1] 3
+BstrFromR4: [1234567] 7
+BstrFromR4: [1.234568E+07] 12
+BstrFromR4: [0.00001] 7
+BstrFromR4: [1E+10] 5
+BstrFromR4: [3.4E+38] 7
+BstrFromR8: [0] 1
+BstrFromR8: [1] 1
+BstrFromR8: [-1.5] 4
+BstrFromR8: [0.1] 3
+BstrFromR8: [0.333333333333333] 17
+BstrFromR8: [123456789012345] 15
+BstrFromR8: [1.23456789012346E+15] 20
+BstrFromR8: [0.0001] 6
+BstrFromR8: [0.00001] 7
+BstrFromR8: [100000000000000] 15
+BstrFromR8: [1E+15] 5
+BstrFromR8: [1E+16] 5
+BstrFromR8: [1E-300] 6
+BstrFromR8: [1E+300] 6
+BstrFromBool: [False] 5
+BstrFromBool: [True] 4
+BstrFromBool: [True] 4
+BstrFromDate: [12:00:00 AM] 11
+BstrFromDate: [12:00:00 PM] 11
+BstrFromDate: [12/31/1899] 10
+BstrFromDate: [1/1/2000] 8
+BstrFromDate: [1/1/2000 6:00:00 PM] 19
+BstrFromDate: [1/1/2000 2:57:47 AM] 19
+BstrFromDate: [12/29/1899] 10
+BstrFromDate: [12/29/1899 6:00:00 AM] 21
+BstrFromDate: [12/31/9999 11:59:58 PM] 22
+BstrFromDate: invalidarg
+BstrFromCy: [0] 1
+BstrFromCy: [0.0001] 6
+BstrFromCy: [1] 1
+BstrFromCy: [1234.5678] 9
+BstrFromCy: [-1.5] 4
+BstrFromCy: [1234] 4
+BstrFromCy: [922337203685477.5807] 20
+BstrFromCy: [-922337203685477.5808] 21
+BstrFromDec: [0] 1
+BstrFromDec: [-1.5] 4
+BstrFromDec: [0.0000000000000000000000000001] 30
+BstrFromDec: [1.5] 3
+BstrFromDec: [79228162514264337593543950335] 29
+BstrFromDec: [-7.9228162514264337593543950335] 31
+BstrFromDate time: [6:00:00 PM] 10
+BstrFromDate date: [1/1/2000] 8
+Disp 0: (id 0 lcid 409 get 1 args 0) I1=2a (id 0 lcid 409 get 1 args 0) UI1=2a (id 0 lcid 409 get 1 args 0) I2=2a (id 0 lcid 409 get 1 args 0) UI2=2a (id 0 lcid 409 get 1 args 0) I4=2a (id 0 lcid 409 get 1 args 0) UI4=2a (id 0 lcid 409 get 1 args 0) I8=2a (id 0 lcid 409 get 1 args 0) UI8=2a (id 0 lcid 409 get 1 args 0) R4=42280000 (id 0 lcid 409 get 1 args 0) R8=4045000000000000 (id 0 lcid 409 get 1 args 0) Cy=668a0 (id 0 lcid 409 get 1 args 0) Date=4045000000000000 (id 0 lcid 409 get 1 args 0) Bool=ffff (id 0 lcid 409 get 1 args 0) Dec=0:2a/0 (id 0 lcid 409 get 1 args 0) Bstr=ok[42]
+Disp 1: (id 0 lcid 409 get 1 args 0) I1=11 (id 0 lcid 409 get 1 args 0) UI1=11 (id 0 lcid 409 get 1 args 0) I2=11 (id 0 lcid 409 get 1 args 0) UI2=11 (id 0 lcid 409 get 1 args 0) I4=11 (id 0 lcid 409 get 1 args 0) UI4=11 (id 0 lcid 409 get 1 args 0) I8=11 (id 0 lcid 409 get 1 args 0) UI8=11 (id 0 lcid 409 get 1 args 0) R4=41880000 (id 0 lcid 409 get 1 args 0) R8=4031000000000000 (id 0 lcid 409 get 1 args 0) Cy=29810 (id 0 lcid 409 get 1 args 0) Date=mismatch (id 0 lcid 409 get 1 args 0) Bool=ffff (id 0 lcid 409 get 1 args 0) Dec=0:11/0 (id 0 lcid 409 get 1 args 0) Bstr=ok[17]
+Disp 2: (id 0 lcid 409 get 1 args 0) I1=2 (id 0 lcid 409 get 1 args 0) UI1=2 (id 0 lcid 409 get 1 args 0) I2=2 (id 0 lcid 409 get 1 args 0) UI2=2 (id 0 lcid 409 get 1 args 0) I4=2 (id 0 lcid 409 get 1 args 0) UI4=2 (id 0 lcid 409 get 1 args 0) I8=2 (id 0 lcid 409 get 1 args 0) UI8=2 (id 0 lcid 409 get 1 args 0) R4=40200000 (id 0 lcid 409 get 1 args 0) R8=4004000000000000 (id 0 lcid 409 get 1 args 0) Cy=61a8 (id 0 lcid 409 get 1 args 0) Date=4004000000000000 (id 0 lcid 409 get 1 args 0) Bool=ffff (id 0 lcid 409 get 1 args 0) Dec=0:19/1 (id 0 lcid 409 get 1 args 0) Bstr=ok[2.5]
+Disp 3: (id 0 lcid 409 get 1 args 0) I1=0 (id 0 lcid 409 get 1 args 0) UI1=0 (id 0 lcid 409 get 1 args 0) I2=0 (id 0 lcid 409 get 1 args 0) UI2=0 (id 0 lcid 409 get 1 args 0) I4=0 (id 0 lcid 409 get 1 args 0) UI4=0 (id 0 lcid 409 get 1 args 0) I8=0 (id 0 lcid 409 get 1 args 0) UI8=0 (id 0 lcid 409 get 1 args 0) R4=0 (id 0 lcid 409 get 1 args 0) R8=0 (id 0 lcid 409 get 1 args 0) Cy=0 (id 0 lcid 409 get 1 args 0) Date=0 (id 0 lcid 409 get 1 args 0) Bool=0 (id 0 lcid 409 get 1 args 0) Dec=0:0/0 (id 0 lcid 409 get 1 args 0) Bstr=ok[]
+Disp 4: (id 0 lcid 409 get 1 args 0) I1=mismatch (id 0 lcid 409 get 1 args 0) UI1=mismatch (id 0 lcid 409 get 1 args 0) I2=mismatch (id 0 lcid 409 get 1 args 0) UI2=mismatch (id 0 lcid 409 get 1 args 0) I4=mismatch (id 0 lcid 409 get 1 args 0) UI4=mismatch (id 0 lcid 409 get 1 args 0) I8=mismatch (id 0 lcid 409 get 1 args 0) UI8=mismatch (id 0 lcid 409 get 1 args 0) R4=mismatch (id 0 lcid 409 get 1 args 0) R8=mismatch (id 0 lcid 409 get 1 args 0) Cy=mismatch (id 0 lcid 409 get 1 args 0) Date=mismatch (id 0 lcid 409 get 1 args 0) Bool=mismatch (id 0 lcid 409 get 1 args 0) Dec=mismatch (id 0 lcid 409 get 1 args 0) Bstr=mismatch[]
+Disp 5: (id 0 lcid 409 get 1 args 0) I1=mismatch (id 0 lcid 409 get 1 args 0) UI1=mismatch (id 0 lcid 409 get 1 args 0) I2=mismatch (id 0 lcid 409 get 1 args 0) UI2=mismatch (id 0 lcid 409 get 1 args 0) I4=mismatch (id 0 lcid 409 get 1 args 0) UI4=mismatch (id 0 lcid 409 get 1 args 0) I8=mismatch (id 0 lcid 409 get 1 args 0) UI8=mismatch (id 0 lcid 409 get 1 args 0) R4=mismatch (id 0 lcid 409 get 1 args 0) R8=mismatch (id 0 lcid 409 get 1 args 0) Cy=mismatch (id 0 lcid 409 get 1 args 0) Date=mismatch (id 0 lcid 409 get 1 args 0) Bool=mismatch (id 0 lcid 409 get 1 args 0) Dec=mismatch (id 0 lcid 409 get 1 args 0) Bstr=mismatch[]

@@ -400,6 +400,38 @@ pod!(
 pod!(nt_types::abi::ImagehlpModule64, nt_types::abi::ImagehlpSymbol64, nt_types::abi::OfStruct);
 // The shell folder's (D1204).
 pod!(nt_types::abi::IEnumIdListVtbl, nt_types::abi::IShellFolderVtbl, nt_types::abi::StrRetWstr);
+// Automation (D1320).
+pod!(
+    nt_types::abi::Decimal,
+    nt_types::abi::DispParams,
+    nt_types::abi::ElemDesc,
+    nt_types::abi::ExcepInfo,
+    nt_types::abi::FontDesc,
+    nt_types::abi::FuncDesc,
+    nt_types::abi::IConnectionPointContainerVtbl,
+    nt_types::abi::IConnectionPointVtbl,
+    nt_types::abi::ICreateTypeInfo2Vtbl,
+    nt_types::abi::ICreateTypeLib2Vtbl,
+    nt_types::abi::IDispatchVtbl,
+    nt_types::abi::IErrorInfoVtbl,
+    nt_types::abi::IFontVtbl,
+    nt_types::abi::IPictureVtbl,
+    nt_types::abi::IPropertyNotifySinkVtbl,
+    nt_types::abi::IRecordInfoVtbl,
+    nt_types::abi::ITypeCompVtbl,
+    nt_types::abi::ITypeInfo2Vtbl,
+    nt_types::abi::ITypeLib2Vtbl,
+    nt_types::abi::InterfaceData,
+    nt_types::abi::MethodData,
+    nt_types::abi::NumParse,
+    nt_types::abi::ParamData,
+    nt_types::abi::ParamDesc,
+    nt_types::abi::PictDesc,
+    nt_types::abi::TlibAttr,
+    nt_types::abi::TypeAttr,
+    nt_types::abi::TypeDesc,
+    nt_types::abi::VarDesc,
+);
 // Structured storage, monikers and OLE documents (D1318).
 pod!(
     nt_types::abi::BindOpts,

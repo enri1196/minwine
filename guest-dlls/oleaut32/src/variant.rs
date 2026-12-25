@@ -1,22 +1,29 @@
 //! VARIANTs (D321, run r5's variant family): init, clear, copy, copy
-//! through a reference, and `VariantChangeType(Ex)` over `com::variant`.
+//! through a reference, and `VariantChangeType(Ex)` over `convert.rs`.
 
 use com::hr;
-use com::variant::{self as cv, EN_US, Val, vt};
+use com::variant::{self as cv, Val, vt};
 use guest_common::field;
-use guest_common::ptr::{self, GuestPtr, GuestSlice, read_ptr};
+use guest_common::object::{self, IID_IUNKNOWN};
+use guest_common::ptr::{self, GuestPtr, read_ptr};
 use nt_types::abi::{IUnknownVtbl, Variant};
 
-use crate::bstr;
-use crate::imports as k;
+use crate::bstr::{self, Bstr};
+use crate::convert::{self, How};
+use crate::dispatch;
+use crate::locale::LOCALE_NOUSEROVERRIDE;
 use crate::safearray;
 use nt_types::Ptr;
 
+const VARIANT_NOVALUEPROP: u16 = 0x1;
 const VARIANT_ALPHABOOL: u16 = 0x2;
 const VARIANT_NOUSEROVERRIDE: u16 = 0x4;
+const VARIANT_CALENDAR_HIJRI: u16 = 0x8;
 const VARIANT_LOCALBOOL: u16 = 0x10;
+const VARIANT_CALENDAR_THAI: u16 = 0x20;
+const VARIANT_USE_NLS: u16 = 0x80;
 
-const LOCALE_NOUSEROVERRIDE: u32 = 0x8000_0000;
+const IID_IDISPATCH: [u8; 16] = com::guid::ole(0x0002_0400);
 
 /// The VARIANT at `v`.
 fn var(v: u64) -> GuestPtr<Variant> {
@@ -183,6 +190,8 @@ fn deref(src: u64, out: u64) -> u32 {
     }
     if base & vt::ARRAY != 0 || matches!(base, vt::BSTR | vt::UNKNOWN | vt::DISPATCH) {
         set_value(out, read_ptr(p));
+    } else if base == vt::DECIMAL {
+        ptr::copy(out, p, 16); // a DECIMAL covers the first 16 bytes, `vt` included
     } else if let Some(n) = cv::scalar_size(base) {
         ptr::copy(field!(var(out), Variant.value).addr(), p, n as u64);
     } else {
@@ -225,114 +234,162 @@ pub extern "system" fn VariantCopyInd(dst: Ptr, src: Ptr) -> u32 {
     hr::S_OK
 }
 
-/// The locales kernelbase has (D183): the defaults and English (US).
-fn locale_ok(lcid: u32) -> bool {
-    matches!(lcid, 0 | 0x400 | 0x800 | 0x409)
+/// A VARIANT of this DLL's own, cleared when it is dropped.
+#[derive(Debug)]
+pub struct Held(Variant);
+
+impl Held {
+    pub fn new() -> Held {
+        Held(Variant::default())
+    }
+
+    pub fn addr(&mut self) -> u64 {
+        ptr::addr_of(&mut self.0)
+    }
+
+    /// A scalar.
+    pub fn of(v: Val) -> Held {
+        let mut h = Held::new();
+        store(h.addr(), v);
+        h
+    }
+
+    fn of_text(b: Bstr) -> Held {
+        let mut h = Held::new();
+        set_vt(h.addr(), vt::BSTR);
+        set_value(h.addr(), b.into_raw());
+        h
+    }
+
+    /// A deep copy of the program's VARIANT at `src`, or of what it refers
+    /// to.
+    pub fn copy(src: u64) -> Result<Held, u32> {
+        let mut h = Held::new();
+        match VariantCopyInd(nt_types::narrow(h.addr()), nt_types::narrow(src)) {
+            hr::S_OK => Ok(h),
+            e => Err(e),
+        }
+    }
+
+    /// The scalar in it.
+    pub fn val(mut self) -> Result<Val, u32> {
+        read(self.addr())
+    }
+
+    /// The BSTR in it.
+    pub fn into_text(mut self) -> Option<Bstr> {
+        let v = self.addr();
+        if vt_of(v) != vt::BSTR {
+            return None;
+        }
+        set_vt(v, vt::EMPTY);
+        Bstr::take(ptr_value(v)).or_else(|| Bstr::new(&[]).ok())
+    }
+
+    /// Its value as type `to`.
+    pub fn changed(mut self, how: &How, to: u16) -> Result<Held, u32> {
+        change(self.addr(), how, MAX_OBJECTS, to)
+    }
+
+    /// Give it to the program: the bytes at `dst` become its.
+    pub fn give(self, dst: u64) {
+        let h = core::mem::ManuallyDrop::new(self);
+        var(dst).write(h.0);
+    }
 }
 
-/// The most units of a date or a time as text, with the terminator. A user's
-/// picture has at most 79 units, and its densest element, the 2 units `tt`
-/// and one more unit (`h`) before the next, prints at most 16 for 3.
-const PART: usize = 512;
-
-/// A DATE as text, through kernelbase's en-US formats: the user's, unless
-/// `flags` has `VARIANT_NOUSEROVERRIDE` (Learn; D1280).
-fn date_text(d: f64, flags: u16) -> Result<u64, u32> {
-    let p = cv::date_parts(d).ok_or(hr::DISP_E_OVERFLOW)?;
-    let flags = if flags & VARIANT_NOUSEROVERRIDE != 0 { LOCALE_NOUSEROVERRIDE } else { 0 };
-    // SYSTEMTIME: year, month, day of week, day, hour, minute, second, ms.
-    let mut st = [p.year, p.month, p.day_of_week, p.day, p.hour, p.minute, p.second, 0u16];
-    let mut out = [0u16; 2 * PART];
-    let mut n = 0usize;
-    if p.has_date {
-        let r = k::GetDateFormatW(0x409, flags, ptr::addr_of(&mut st), 0, ptr::addr_of(&mut out), PART as i32);
-        if r <= 0 {
-            return Err(hr::E_UNEXPECTED);
-        }
-        n = r as usize - 1;
+impl Drop for Held {
+    fn drop(&mut self) {
+        let v = self.addr();
+        free_value(v, vt_of(v));
     }
-    if p.has_time || !p.has_date {
-        if n > 0 {
-            out[n] = u16::from(b' ');
-            n += 1;
-        }
-        let at = ptr::addr_of(&mut out) + 2 * n as u64;
-        let r = k::GetTimeFormatW(0x409, flags, ptr::addr_of(&mut st), 0, at, PART as i32);
-        if r <= 0 {
-            return Err(hr::E_UNEXPECTED);
-        }
-        n += r as usize - 1;
-    }
-    let b = bstr::of_units(&out[..n]);
-    if b == 0 { Err(hr::E_OUTOFMEMORY) } else { Ok(b) }
 }
 
-/// The new VARIANT's type and 8 value bytes (a BSTR's pointer).
-fn change(src: u64, flags: u16, to: u16) -> Result<(u16, [u8; 8]), u32> {
+/// The scalar in the VARIANT at `v`.
+fn read(v: u64) -> Result<Val, u32> {
+    match vt_of(v) {
+        vt::DECIMAL => convert::read_dec(v).map(Val::Dec),
+        t => Val::read(t, &value(v).to_le_bytes()).ok_or(hr::DISP_E_BADVARTYPE),
+    }
+}
+
+/// Write a scalar and its type into the VARIANT at `v`.
+pub fn store(v: u64, x: Val) {
+    set_vt(v, x.vartype());
+    match x {
+        Val::Dec(d) => convert::write_dec(v, d),
+        _ => set_value(v, u64::from_le_bytes(x.bytes())),
+    }
+}
+
+/// How often an object's default property may be an object again.
+const MAX_OBJECTS: u32 = 16;
+
+/// The value of the VARIANT at `src`, which is no reference, as type `to`.
+/// `ask` is how many objects may be asked for their default property.
+fn change(src: u64, how: &How, ask: u32, to: u16) -> Result<Held, u32> {
     let from = vt_of(src);
-    let target = to & vt::TYPEMASK;
     if !cv::known(to) || !cv::known(from) {
         return Err(hr::DISP_E_BADVARTYPE);
     }
-    if to & (vt::BYREF | vt::ARRAY) != 0 || matches!(target, vt::UNKNOWN | vt::DISPATCH | vt::VARIANT | vt::RECORD) {
+    if to == from && to != vt::VARIANT {
+        // A scalar's unused bytes are 0 (run r5).
+        return read(src).map(Held::of).or_else(|_| Held::copy(src));
+    }
+    if to & (vt::BYREF | vt::ARRAY) != 0 || from & vt::ARRAY != 0 || matches!(to, vt::VARIANT | vt::RECORD) {
         return Err(hr::DISP_E_TYPEMISMATCH);
     }
-    if target == vt::DECIMAL || from == vt::DECIMAL {
-        return Err(hr::E_NOTIMPL);
+    if let vt::UNKNOWN | vt::DISPATCH = to {
+        return cast(src, from, to);
     }
-    if matches!(from, vt::UNKNOWN | vt::DISPATCH | vt::RECORD) || from & vt::ARRAY != 0 {
-        return Err(hr::DISP_E_TYPEMISMATCH);
-    }
-    let bytes = value(src).to_le_bytes();
-    // From a BSTR: parse; to a BSTR: format.
-    let val = if from == vt::BSTR {
-        let s = ptr_value(src);
-        let n = (bstr::byte_len(s) / 2) as usize;
-        let mut units = [0u16; 512];
-        let n = n.min(units.len());
-        GuestSlice::new(GuestPtr::<u16>::new(s), n).read_into(&mut units[..n]);
-        let text = &units[..n];
-        match target {
-            vt::BSTR => {
-                let c = bstr::dup(s);
-                return Ok((vt::BSTR, c.to_le_bytes()));
-            }
-            vt::EMPTY => return Ok((vt::EMPTY, [0; 8])),
-            vt::NULL => return Ok((vt::NULL, [0; 8])),
-            vt::DATE => return Err(hr::E_NOTIMPL),
-            vt::BOOL if cv::parse_bool(text).is_some() => {
-                let b = cv::parse_bool(text).unwrap_or(false);
-                return Ok((vt::BOOL, Val::Bool(-i16::from(b)).bytes()));
-            }
-            _ => cv::parse(text, EN_US).ok_or(hr::DISP_E_TYPEMISMATCH)?.val(),
+    match from {
+        vt::DISPATCH if ask > 0 => {
+            // What a program returns may be a reference.
+            let mut v = Held::copy(dispatch::default_value(ptr_value(src), how.lcid)?.addr())?;
+            change(v.addr(), how, ask - 1, to)
         }
-    } else {
-        Val::read(from, &bytes).ok_or(hr::DISP_E_BADVARTYPE)?
-    };
-    if target == vt::BSTR {
-        return match val {
-            Val::Null | Val::Error(_) => Err(hr::DISP_E_TYPEMISMATCH),
-            Val::Date(d) => Ok((vt::BSTR, date_text(d, flags)?.to_le_bytes())),
-            v => {
-                let t = cv::format(v, EN_US, flags & (VARIANT_ALPHABOOL | VARIANT_LOCALBOOL) != 0)
-                    .ok_or(hr::DISP_E_TYPEMISMATCH)?;
-                let b = bstr::of_units(t.as_slice());
-                if b == 0 { Err(hr::E_OUTOFMEMORY) } else { Ok((vt::BSTR, b.to_le_bytes())) }
-            }
-        };
+        vt::UNKNOWN | vt::DISPATCH | vt::RECORD => Err(hr::DISP_E_TYPEMISMATCH),
+        vt::BSTR => match to {
+            vt::EMPTY => Ok(Held::new()),
+            vt::NULL => Ok(Held::of(Val::Null)),
+            vt::ERROR => Err(hr::DISP_E_TYPEMISMATCH),
+            _ => convert::from_text(convert::units_of(ptr_value(src)), how, to).map(Held::of),
+        },
+        _ if to == vt::BSTR => convert::to_text(read(src)?, how).map(Held::of_text),
+        _ => cv::convert(read(src)?, to).map(Held::of),
     }
-    let r = cv::convert(val, target)?;
-    Ok((r.vartype(), r.bytes()))
+}
+
+/// An object as the other of `VT_UNKNOWN` and `VT_DISPATCH`.
+fn cast(src: u64, from: u16, to: u16) -> Result<Held, u32> {
+    if !matches!(from, vt::UNKNOWN | vt::DISPATCH) {
+        return Err(hr::DISP_E_TYPEMISMATCH);
+    }
+    let iid = if to == vt::DISPATCH { IID_IDISPATCH } else { IID_IUNKNOWN };
+    let p = match ptr_value(src) {
+        0 => 0,
+        p => object::query(p, &iid).map_err(|_| hr::DISP_E_TYPEMISMATCH)?.into_raw(),
+    };
+    let mut h = Held::new();
+    set_vt(h.addr(), to);
+    set_value(h.addr(), p);
+    Ok(h)
 }
 
 /// `HRESULT VariantChangeTypeEx(VARIANTARG *pvargDest, const VARIANTARG *pvarSrc, LCID lcid,
-/// USHORT wFlags, VARTYPE vt)`: English (United States) only (D183, D321).
+/// USHORT wFlags, VARTYPE vt)`
 pub extern "system" fn VariantChangeTypeEx(dst: Ptr, src: Ptr, lcid: u32, flags: u16, to: u16) -> u32 {
     let dst = nt_types::wide(dst);
     let src = nt_types::wide(src);
-    if !locale_ok(lcid) {
-        return hr::E_INVALIDARG;
-    }
+    let has = |f: u16| flags & f != 0;
+    let how = How {
+        lcid,
+        flags: if has(VARIANT_NOUSEROVERRIDE) { LOCALE_NOUSEROVERRIDE } else { 0 }
+            | if has(VARIANT_CALENDAR_HIJRI) { convert::flag::CALENDAR_HIJRI } else { 0 }
+            | if has(VARIANT_CALENDAR_THAI) { convert::flag::CALENDAR_THAI } else { 0 }
+            | if has(VARIANT_USE_NLS) { convert::flag::USE_NLS } else { 0 },
+        words: has(VARIANT_ALPHABOOL | VARIANT_LOCALBOOL),
+    };
     let mut tmp = Variant::default();
     let from = vt_of(src);
     let source = if from & vt::BYREF != 0 && cv::known(from) {
@@ -344,30 +401,20 @@ pub extern "system" fn VariantChangeTypeEx(dst: Ptr, src: Ptr, lcid: u32, flags:
     } else {
         src
     };
-    let (t, value) = match change(source, flags, to) {
-        Ok(x) => x,
+    let new = match change(source, &how, if has(VARIANT_NOVALUEPROP) { 0 } else { MAX_OBJECTS }, to) {
+        Ok(v) => v,
         Err(e) => return e,
     };
-    if dst != src {
-        let c = VariantClear(nt_types::narrow(dst));
-        if c != hr::S_OK {
-            if t == vt::BSTR {
-                bstr::free(u64::from_le_bytes(value));
-            }
-            return c;
-        }
-    } else {
-        free_value(src, from);
+    let c = VariantClear(nt_types::narrow(dst));
+    if c != hr::S_OK {
+        return c;
     }
-    set_vt(dst, t);
-    set_value(dst, u64::from_le_bytes(value));
+    new.give(dst);
     hr::S_OK
 }
 
 /// `HRESULT VariantChangeType(VARIANTARG *pvargDest, const VARIANTARG *pvarSrc, USHORT wFlags,
 /// VARTYPE vt)`
 pub extern "system" fn VariantChangeType(dst: Ptr, src: Ptr, flags: u16, to: u16) -> u32 {
-    let dst = nt_types::wide(dst);
-    let src = nt_types::wide(src);
-    VariantChangeTypeEx(nt_types::narrow(dst), nt_types::narrow(src), 0, flags, to)
+    VariantChangeTypeEx(dst, src, 0, flags, to)
 }

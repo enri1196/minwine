@@ -29,6 +29,7 @@ use core::mem::size_of;
 
 mod actctx;
 mod audioclient;
+mod automation;
 mod comboex;
 mod commctrl;
 mod commdlg;
@@ -314,6 +315,12 @@ pub use ole::{
     StatStg, StgMedium, VersionedStream,
 };
 // Ported to i686 (D1127): their own x86 definitions (D1133).
+pub use automation::{
+    Decimal, DispParams, ElemDesc, ExcepInfo, FontDesc, FuncDesc, IConnectionPointContainerVtbl, IConnectionPointVtbl,
+    ICreateTypeInfo2Vtbl, ICreateTypeLib2Vtbl, IDispatchVtbl, IErrorInfoVtbl, IFontVtbl, IPictureVtbl,
+    IPropertyNotifySinkVtbl, IRecordInfoVtbl, ITypeCompVtbl, ITypeInfo2Vtbl, ITypeLib2Vtbl, InterfaceData, MethodData,
+    NumParse, ParamData, ParamDesc, PictDesc, TlibAttr, TypeAttr, TypeDesc, VarDesc,
+};
 #[cfg(target_pointer_width = "32")]
 pub use ole::{IPropertyStoreVtbl, PropVariant, PropertyKey, Variant};
 pub use ole_vtbl::{

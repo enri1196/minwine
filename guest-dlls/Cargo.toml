@@ -34,6 +34,7 @@ manifest = { path = "../crates/manifest" }
 com = { path = "../crates/com" }
 # P14 (D1318): compound files, property sets and moniker paths, for ole32.dll.
 ole-core = { path = "../crates/ole-core" }
+automation = { path = "../crates/automation" }
 shell = { path = "../crates/shell" }
 commdlg = { path = "../crates/commdlg" }
 inet = { path = "../crates/inet" }

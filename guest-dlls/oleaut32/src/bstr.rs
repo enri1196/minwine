@@ -64,6 +64,31 @@ pub fn of_units(s: &[u16]) -> u64 {
     p
 }
 
+/// A BSTR of this DLL's own until it is given away.
+#[derive(Debug)]
+pub struct Bstr(u64);
+
+impl Bstr {
+    pub fn new(s: &[u16]) -> Result<Bstr, u32> {
+        Bstr::take(of_units(s)).ok_or(E_OUTOFMEMORY)
+    }
+
+    /// Take over a BSTR; `None` for NULL.
+    pub fn take(p: u64) -> Option<Bstr> {
+        (p != 0).then_some(Bstr(p))
+    }
+
+    pub fn into_raw(self) -> u64 {
+        core::mem::ManuallyDrop::new(self).0
+    }
+}
+
+impl Drop for Bstr {
+    fn drop(&mut self) {
+        free(self.0);
+    }
+}
+
 /// `BSTR SysAllocString(const OLECHAR *psz)`
 pub extern "system" fn SysAllocString(s: Ptr) -> u64 {
     let s = nt_types::wide(s);
