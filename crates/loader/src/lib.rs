@@ -26,8 +26,9 @@ use std::fmt;
 
 use pe::{ExportTarget, Exports, Image, ImageBytes, Import, ImportDll, PeError, Symbol};
 
-pub mod apiset;
-mod apiset_table;
+/// The API set schema, which `rtl` has for ntdll too (D1167).
+pub use rtl::apiset;
+
 pub mod ldr;
 pub mod process;
 pub mod thunks;

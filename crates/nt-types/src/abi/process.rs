@@ -88,8 +88,15 @@ crate::abi_struct! {
         /// `ULONG HardErrorMode`: the thread's error mode, which
         /// `RtlGetThreadErrorMode` and `RtlSetThreadErrorMode` keep.
         pub hard_error_mode: u32 = 0x16B0 | 0xF28,
-        /// `Instrumentation[11]` to `CurrentIdealProcessor`.
-        pub _r7: [u8; crate::pick(0x94, 0x4C)] = 0x16B4 | 0xF2C,
+        /// `Instrumentation[11]` (`[9]`).
+        pub _r7: [u8; crate::pick(0x5C, 0x24)] = 0x16B4 | 0xF2C,
+        /// `GUID ActivityId`: the thread's ETW activity, which
+        /// `EtwEventActivityIdControl` keeps.
+        pub activity_id: [u8; 16] = 0x1710 | 0xF50,
+        /// `PVOID SubProcessTag`, `RtlSetThreadSubProcessTag`'s.
+        pub sub_process_tag: crate::Ptr = 0x1720 | 0xF60,
+        /// `PerflibData` to `CurrentIdealProcessor`.
+        pub _r7c: [u8; crate::pick(0x20, 0x14)] = 0x1728 | 0xF64,
         /// `ULONG GuaranteedStackBytes`, which each fiber keeps its own
         /// of (D795).
         pub guaranteed_stack_bytes: u32 = 0x1748 | 0xF78,
@@ -173,7 +180,10 @@ impl Default for Teb {
             tls_slots: [0; 64],
             _r6: [0; crate::pick(0x30, 0x18)],
             hard_error_mode: 0,
-            _r7: [0; crate::pick(0x94, 0x4C)],
+            _r7: [0; crate::pick(0x5C, 0x24)],
+            activity_id: [0; 16],
+            sub_process_tag: 0,
+            _r7c: [0; crate::pick(0x20, 0x14)],
             guaranteed_stack_bytes: 0,
             _r7b: [0; crate::pick(0x34, 0x18)],
             tls_expansion_slots: 0,

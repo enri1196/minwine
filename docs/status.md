@@ -2335,6 +2335,16 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   lookasides, MD4, SHA-1, CRC-32, and LZNT1, XPRESS and XPRESS_HUFF
   compression, in 64-bit and 32-bit programs. Missing are `RtlCrc32`,
   `RtlCrc64` and `RtlDeleteElementGenericTableAvlEx`.
+- The rest of ntdll's helpers (P04, D1167), in both widths: IPv4, IPv6 and
+  Ethernet address text, GUID and OEM strings, custom code pages, 8.3, computer
+  and locale names; `RtlQueryRegistryValues` and the other registry helpers, and
+  the image file execution options; ntdll's own DLL directories, search paths
+  and default search flags, which kernelbase's functions now use; DLL
+  notifications, modules by name and mapping, API set queries, relocation
+  blocks and image checksums; NT paths back to DOS ones, counted full paths and
+  searches, environment blocks from strings and other code pages, process
+  parameters from a template; registered waits, work items and the older timer
+  calls, which kernelbase's now use, and a pool's base priority.
 
 ## Open
 

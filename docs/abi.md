@@ -797,6 +797,11 @@ entries, addresses in and attributes out); the other classes below 16 are
   not handle unwinds to the end of that call, one `MinwineLog` line names
   the code, and the next callback runs. Without the export the runtime
   calls the callback directly.
+- The runtime tells ntdll's private export `VOID
+  minwine_dll_notification(Base, Reason, NULL)` (D1167), found the same way in
+  either width, of each DLL a load of the program brings (`Reason` 1, all of
+  them before the first `DllMain`) and an unload frees (2, after the last): it
+  calls the functions of `LdrRegisterDllNotification`.
 - Until the first thread enters `RtlUserThreadStart` (the main thread,
   after process initialization), ntdll's function lookup
   (`RtlLookupFunctionEntry`, `RtlLookupFunctionTable`,
@@ -1473,7 +1478,7 @@ api-ms-win-core-io-l1-1-1       kernel32.dll kernel32.dll=kernelbase.dll
   looked up. One the schema doesn't list is treated as an ordinary DLL name.
 
 The loader doesn't read `api/apiset.txt` at runtime. `cargo xtask
-apiset-table` compiles it into `crates/loader/src/apiset_table.rs`, and CI
+apiset-table` compiles it into `crates/rtl/src/apiset_table.rs`, and CI
 checks that the table is up to date (D21).
 
 ## CRT locale structures (M8b Task 18, D177)

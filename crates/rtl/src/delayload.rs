@@ -291,6 +291,27 @@ fn same_name<E: Env + ?Sized>(env: &E, addr: u64, name: &[u8]) -> bool {
     env.read_u8(text.add(name.len()).addr()) == 0
 }
 
+/// The descriptor of the image at `base` naming the DLL `name`.
+fn descriptor_of<E: Env + ?Sized>(env: &E, base: u64, name: &[u8]) -> Option<u64> {
+    let dll_name =
+        |a: u64| base + u64::from(env.read_u32(a + offset_of!(ImageDelayloadDescriptor, dll_name_rva) as u64));
+    descriptors(env, base).find(|&a| same_name(env, dll_name(a), name))
+}
+
+/// `LdrQueryOptionalDelayLoadedAPI(ParentModuleBase, DllName, ProcedureName,
+/// Flags)`: does the DLL `name`, which the image at `base` delay-loads, have
+/// the function whose name is at `procedure`? The DLL is loaded for it as a
+/// call would (D1167).
+pub fn query<E: Env + ?Sized>(env: &mut E, base: u64, name: &[u8], procedure: u64, flags: u32) -> NtStatus {
+    if flags != 0 {
+        return NtStatus::INVALID_PARAMETER;
+    }
+    let Some(at) = descriptor_of(env, base, name) else { return NtStatus::DLL_NOT_FOUND };
+    let d = read_descriptor(env, at);
+    let found = module_of(env, base, &d).and_then(|m| env.procedure(m, Import::Name(procedure)));
+    found.map_or_else(|s| s, |_| NtStatus::SUCCESS)
+}
+
 /// `LdrResolveDelayLoadsFromDll(ParentModuleBase, TargetDllName, Flags)`:
 /// bind every import of the descriptor naming `name` (its bytes, without
 /// the NUL).
@@ -298,11 +319,7 @@ pub fn resolve_from_dll<E: Env + ?Sized>(env: &mut E, base: u64, name: &[u8], fl
     if flags != 0 {
         return NtStatus::INVALID_PARAMETER;
     }
-    let dll_name =
-        |a: u64| base + u64::from(env.read_u32(a + offset_of!(ImageDelayloadDescriptor, dll_name_rva) as u64));
-    let Some(at) = descriptors(env, base).find(|&a| same_name(env, dll_name(a), name)) else {
-        return NtStatus::DLL_NOT_FOUND;
-    };
+    let Some(at) = descriptor_of(env, base, name) else { return NtStatus::DLL_NOT_FOUND };
     let d = read_descriptor(env, at);
     if d.attributes & ImageDelayloadDescriptor::ATTRIBUTE_RVA_BASED == 0 {
         return NtStatus::DELAY_LOAD_FAILED;

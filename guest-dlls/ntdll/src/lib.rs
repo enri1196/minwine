@@ -49,6 +49,7 @@ extern crate alloc;
 
 pub mod acl;
 pub mod actctx;
+pub mod addrtext;
 pub mod atoms;
 pub mod bitmap;
 pub mod boundary;
@@ -88,15 +89,19 @@ pub mod math;
 mod mem;
 pub mod message;
 pub mod misc;
+pub mod names;
 pub mod normalize;
 pub mod objsec;
+pub mod oem;
 pub mod path;
+pub mod pathextra;
 pub mod pool;
 pub mod process;
 pub mod procparams;
 mod ptr;
 #[cfg(not(target_arch = "x86"))]
 pub mod rawsys;
+pub mod regkeys;
 pub mod resource;
 pub mod rtlres;
 
@@ -106,6 +111,11 @@ pub mod secdesc;
 mod seh32;
 pub mod sid;
 
+pub mod apiset;
+pub mod dllnotify;
+pub mod ldrextra;
+pub mod searchpath;
+mod shared_list;
 #[cfg_attr(target_arch = "x86", path = "slist32.rs")]
 pub mod slist;
 pub mod strings;
@@ -117,6 +127,7 @@ pub mod time;
 pub mod token;
 pub mod tqueue;
 pub mod trees;
+pub mod twait;
 pub mod uilang;
 pub mod wow64;
 

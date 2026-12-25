@@ -39,6 +39,7 @@ use core::sync::atomic::{AtomicU64, Ordering};
 
 use guest_common::pool::TpObject;
 use nt_types::abi::{IoStatusBlock, TpCallbackEnvironV3, TpPoolStackInformation};
+use nt_types::sync::thread as thread_class;
 use nt_types::{Handle, NtStatus};
 
 use crate::heap::ProcessHeap;
@@ -78,7 +79,8 @@ nt_types::abi_struct! {
         min: u32 = 44,
         /// 1 once `TpReleasePool` closed it.
         closing: u32 = 48,
-        _pad0: u32 = 52,
+        /// The workers' base priority, an `i32` (`TpSetPoolThreadBasePriority`).
+        priority: u32 = 52,
         /// The workers' stacks (`TpSetPoolStackInformation`).
         stack_reserve: u64 = 56,
         stack_commit: u64 = 64,
@@ -282,7 +284,9 @@ fn want_worker(p: PoolPtr) -> bool {
 
 fn start_worker(p: PoolPtr) -> bool {
     let (reserve, commit) = (field!(p, Pool.stack_reserve).read(), field!(p, Pool.stack_commit).read());
-    if spawn(worker, p.addr(), reserve, commit) {
+    let start = if p.addr() == DEFAULT_POOL.load(Ordering::Acquire) { START.load(Ordering::Acquire) } else { 0 };
+    let started = if start != 0 { spawn_with(start, p) } else { spawn(worker, p.addr(), reserve, commit) };
+    if started {
         true
     } else {
         lock(nt_types::narrow(field!(p, Pool.lock).addr()));
@@ -290,6 +294,33 @@ fn start_worker(p: PoolPtr) -> bool {
         unlock(nt_types::narrow(field!(p, Pool.lock).addr()));
         false
     }
+}
+
+/// The program's routine that starts the default pool's workers
+/// (`RtlSetThreadPoolStartFunc`), 0 for none.
+static START: AtomicU64 = AtomicU64::new(0);
+
+/// Start a worker of `p` with the program's routine `start`:
+/// `NTSTATUS StartPoolThread(PUSER_THREAD_START_ROUTINE, PVOID, PHANDLE)`. The
+/// thread may come suspended.
+fn spawn_with(start: u64, p: PoolPtr) -> bool {
+    let mut h = 0u64;
+    if call3(start, worker as *const () as u64, p.addr(), addr_of(&mut h)) as u32 != 0 {
+        return false;
+    }
+    stubs::NtResumeThread(nt_types::narrow(h), 0);
+    stubs::NtClose(nt_types::narrow(h));
+    true
+}
+
+/// `NTSTATUS RtlSetThreadPoolStartFunc(PRTL_START_POOL_THREAD StartPoolThread,
+/// PRTL_EXIT_POOL_THREAD ExitPoolThread)`: the default pool, which the legacy
+/// functions use, starts its workers with the first from now on; they never
+/// end, so the second is never called.
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlSetThreadPoolStartFunc(start: Ptr, _exit: Ptr) -> u32 {
+    START.store(nt_types::wide(start), Ordering::Release);
+    NtStatus::SUCCESS.to_raw()
 }
 
 /// How long an idle worker polls its pool's queue before it sleeps, in
@@ -304,6 +335,7 @@ extern "system" fn worker(p: Ptr) -> u32 {
     let (lock_at, head, closing) = (field!(p, Pool.lock).addr(), field!(p, Pool.head), field!(p, Pool.closing));
     let (idle, lingering) = (field!(p, Pool.idle).addr(), field!(p, Pool.lingering).addr());
     let mut spent: Option<NodePtr> = None;
+    let mut priority = 0;
     // Whether this worker's poll of the empty queue has run out since its
     // last callback: then it sleeps (D424). Before, it polled again at
     // once, and so never slept: an idle pool kept one processor busy for
@@ -363,6 +395,17 @@ extern "system" fn worker(p: Ptr) -> u32 {
             field!(p, Pool.tail).write(0);
         }
         unlock(nt_types::narrow(lock_at));
+        let wanted = load_u32(field!(p, Pool.priority).addr());
+        if priority != wanted {
+            priority = wanted;
+            let value = nt_types::narrow(addr_of(&mut priority));
+            stubs::NtSetInformationThread(
+                nt_types::narrow(Handle::CURRENT_THREAD.0),
+                thread_class::BASE_PRIORITY,
+                value,
+                4,
+            );
+        }
         run(ObjPtr::new(field!(n, Node.object).read()), n);
         spent = Some(n);
         lingered = false;
@@ -758,6 +801,24 @@ pub extern "system" fn TpSetPoolMinThreads(p: SPtr, min: u32) -> u32 {
             return NtStatus::INSUFFICIENT_RESOURCES.to_raw();
         }
     }
+}
+
+/// `NTSTATUS TpSetPoolThreadBasePriority(PTP_POOL Pool, LONG BasePriority)`:
+/// "values >= 15 to 16 and values <= -15 to -16" (phnt). A worker takes it
+/// before its next callback.
+#[unsafe(no_mangle)]
+pub extern "system" fn TpSetPoolThreadBasePriority(p: SPtr, priority: i32) -> u32 {
+    let p = nt_types::wide_s(p);
+    if p == 0 {
+        return NtStatus::INVALID_PARAMETER.to_raw();
+    }
+    let priority = match priority {
+        15.. => thread_class::SATURATION,
+        ..=-15 => -thread_class::SATURATION,
+        p => p,
+    };
+    store_u32(field!(PoolPtr::new(p), Pool.priority).addr(), priority as u32);
+    NtStatus::SUCCESS.to_raw()
 }
 
 /// `NTSTATUS TpSetPoolStackInformation(PTP_POOL Pool, PTP_POOL_STACK_INFORMATION Info)`

@@ -74,6 +74,13 @@ guest_common::imports! {
     fn LdrLoadDll(path: Ptr, chars: Ptr, name: Ptr, handle: Ptr) -> u32;
     fn LdrSetDllDirectory(dir: Ptr) -> u32;
     fn LdrGetDllDirectory(dir: Ptr) -> u32;
+    fn LdrAddDllDirectory(dir: Ptr, cookie: Ptr) -> u32;
+    fn LdrRemoveDllDirectory(cookie: Ptr) -> u32;
+    fn LdrSetDefaultDllDirectories(flags: u32) -> u32;
+    fn LdrGetDllPath(name: Ptr, flags: u32, path: Ptr, rest: Ptr) -> u32;
+    fn RtlGetSearchPath(path: Ptr) -> u32;
+    fn RtlSetSearchPathMode(flags: u32) -> u32;
+    fn RtlReleasePath(path: Ptr) -> ();
     fn LdrUnloadDll(handle: Ptr) -> u32;
     fn LdrGetDllHandle(path: Ptr, chars: Ptr, name: Ptr, handle: Ptr) -> u32;
     fn LdrGetProcedureAddress(module: Ptr, name: Ptr, ordinal: u32, address: Ptr) -> u32;
@@ -214,6 +221,10 @@ guest_common::imports! {
     fn RtlCreateTimer(queue: SPtr, out: Ptr, callback: Ptr, context: Ptr, due: u32, period: u32, flags: u32) -> u32;
     fn RtlUpdateTimer(queue: SPtr, timer: SPtr, due: u32, period: u32) -> u32;
     fn RtlDeleteTimer(queue: SPtr, timer: SPtr, event: SPtr) -> u32;
+    fn RtlRegisterWait(out: Ptr, handle: SPtr, callback: Ptr, context: Ptr, ms: u32, flags: u32) -> u32;
+    fn RtlDeregisterWait(wait: SPtr) -> u32;
+    fn RtlDeregisterWaitEx(wait: SPtr, event: SPtr) -> u32;
+    fn RtlQueueWorkItem(function: Ptr, context: Ptr, flags: u32) -> u32;
     fn RtlDeleteTimerQueueEx(queue: SPtr, event: SPtr) -> u32;
     fn TpCallbackMayRunLong(instance: Ptr) -> u32;
     fn TpSetWait(wait: Ptr, handle: SPtr, timeout: Ptr) -> ();

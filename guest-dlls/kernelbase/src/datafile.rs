@@ -22,12 +22,10 @@ use guest_common::sync::SpinLock;
 use nt_types::file::{access, options as opt, share};
 use nt_types::memory::PAGE_READONLY;
 use nt_types::section::{self, sec};
-use rtl::path::{STANDARD_SEARCH_ORDER, SearchDir};
 
 use crate::base::{self, CURRENT_PROCESS, NtPath, err};
-use crate::fileops::{TryDir, search_order, search_with};
+use crate::fileops::{TryDir, search_list, search_with};
 use crate::imports::{self, HeapBlock};
-use crate::module::{USER_DIR_SLOTS, dll_directory, user_dir};
 
 /// The handle's tags: a data file, an image resource
 /// (`LDR_IS_DATAFILE`, `LDR_IS_IMAGEMAPPING`).
@@ -73,7 +71,7 @@ pub(crate) fn load(name: u64, kind: Kind, search: u32) -> Result<u64, u32> {
     let mut dll = [b'.' as u16, b'd' as u16, b'l' as u16, b'l' as u16, 0];
     let relative = is_relative(name);
     let n = search_with(name, addr_of(&mut dll), PATH_UNITS, path.addr(), 0, |try_dir| {
-        if relative { search_dirs(search, try_dir) } else { try_dir(name, 0) }
+        if relative { search_dirs(name, search, try_dir) } else { try_dir(name, 0) }
     });
     if n == 0 || n >= PATH_UNITS {
         return Err(err::FILE_NOT_FOUND);
@@ -117,51 +115,18 @@ fn is_relative(name: u64) -> bool {
     dots == 0 || !sep(at(dots))
 }
 
-/// Try the directories a load with `search` looks in, in the loader's order
-/// (D902, D908, D912). `SetDllDirectory("")` is not told from no DLL
-/// directory here, so the current directory stays.
-fn search_dirs(search: u32, try_dir: TryDir<'_>) -> Option<u32> {
-    /// `LOAD_LIBRARY_SEARCH_*`.
-    const APPLICATION_DIR: u32 = 0x200;
-    const USER_DIRS: u32 = 0x400;
-    const SYSTEM32: u32 = 0x800;
-    const DEFAULT_DIRS: u32 = 0x1000;
-
-    let Some(dir) = HeapBlock::new(2 * u64::from(PATH_UNITS)) else {
-        return Some(base::fail(err::NOT_ENOUGH_MEMORY));
-    };
-    let dll_dir = || match dll_directory(0x7FFF, dir.addr()) {
-        Ok(n) if n > 0 => Some(n as usize),
-        _ => None,
-    };
-    if search == 0 {
-        if let Some(r) = search_order(&[SearchDir::Application], try_dir) {
-            return Some(r);
-        }
-        let Some(n) = dll_dir() else { return search_order(&STANDARD_SEARCH_ORDER[1..], try_dir) };
-        return try_dir(dir.addr(), n)
-            .or_else(|| search_order(&[SearchDir::System, SearchDir::Windows, SearchDir::Path], try_dir));
+/// Try the directories a load of `name` with `search` looks in, which ntdll
+/// knows (D1167).
+fn search_dirs(name: u64, search: u32, try_dir: TryDir<'_>) -> Option<u32> {
+    let (mut path, mut rest) = (0u64, 0u64);
+    let s = imports::LdrGetDllPath(name, search, addr_of(&mut path), addr_of(&mut rest));
+    if s != 0 {
+        base::nt_error(s);
+        return Some(0);
     }
-    if search & (APPLICATION_DIR | DEFAULT_DIRS) != 0
-        && let Some(r) = search_order(&[SearchDir::Application], try_dir)
-    {
-        return Some(r);
-    }
-    if search & (USER_DIRS | DEFAULT_DIRS) != 0 {
-        for slot in 0..USER_DIR_SLOTS {
-            if let Some(n) = user_dir(slot, dir.addr())
-                && let Some(r) = try_dir(dir.addr(), n)
-            {
-                return Some(r);
-            }
-        }
-        if let Some(n) = dll_dir()
-            && let Some(r) = try_dir(dir.addr(), n)
-        {
-            return Some(r);
-        }
-    }
-    if search & (SYSTEM32 | DEFAULT_DIRS) != 0 { search_order(&[SearchDir::System], try_dir) } else { None }
+    let found = search_list(path, try_dir);
+    imports::RtlReleasePath(path);
+    found
 }
 
 fn open(path: u64, exclusive: bool) -> Result<u64, u32> {

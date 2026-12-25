@@ -64,7 +64,7 @@ API coverage
                                               regenerate api/reference/nt-syscalls-x64.tsv
   api-ref import-apiset <apisetschema.dll>    regenerate api/apiset.txt (and the loader's table)
   api-ref import-apiset-observed <stdout>     the same from an m9_version_probe run's in-memory schema
-  apiset-table [--check]                      compile api/apiset.txt into crates/loader/src/apiset_table.rs
+  apiset-table [--check]                      compile api/apiset.txt into crates/rtl/src/apiset_table.rs
   ctype-table [--check]                       compile Windows BMP observations into crates/crt/src/ctype_data.rs
   collation-table [--check]                   compile Windows BMP collation keys (D214)
   xfrm-table [probe-stdout.txt] [--check]      preserve observed wcsxfrm keys (data only)

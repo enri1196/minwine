@@ -1,0 +1,102 @@
+// level: crt
+// link: ntdll
+//
+// M11, D1167: thread pool functions Wine lacks (D49), checked by the program
+// itself against phnt: the older timer calls, a program's own routine to start
+// the default pool's workers, and a pool's base priority.
+
+#include "m11_b_p04.h"
+
+NTP(RtlCreateTimerQueue, HANDLE *);
+NTP(RtlDeleteTimerQueueEx, HANDLE, HANDLE);
+NTP(RtlSetTimer, HANDLE, HANDLE *, WAITORTIMERCALLBACK, void *, ULONG, ULONG, ULONG);
+NTP(RtlCancelTimer, HANDLE, HANDLE);
+NTP(RtlSetThreadPoolStartFunc, void *, void *);
+NTP(RtlQueueWorkItem, void(NTAPI *)(void *), void *, ULONG);
+NTP(TpSetPoolThreadBasePriority, TP_POOL *, LONG);
+
+static HANDLE inside, leave;
+static LONG calls, started;
+
+static VOID CALLBACK slow(void *context, BOOLEAN timed_out) {
+    CHECK(context == &calls && timed_out);
+    InterlockedIncrement(&calls);
+    SetEvent(inside);
+    WaitForSingleObject(leave, 10000);
+}
+static VOID NTAPI blocks(void *context) {
+    (void)context;
+    InterlockedIncrement(&calls);
+    WaitForSingleObject(leave, 10000);
+    InterlockedDecrement(&calls);
+}
+// It gives the worker back suspended, as a start routine may.
+static ULONG NTAPI start(LPTHREAD_START_ROUTINE function, void *parameter, HANDLE *thread) {
+    InterlockedIncrement(&started);
+    *thread = CreateThread(NULL, 0, function, parameter, CREATE_SUSPENDED, NULL);
+    return *thread ? 0 : 0xC0000017;
+}
+static VOID CALLBACK priority(TP_CALLBACK_INSTANCE *instance, void *context, TP_WORK *w) {
+    (void)instance;
+    (void)w;
+    *(int *)context = GetThreadPriority(GetCurrentThread());
+}
+
+int main(void) {
+    CHECK(IMPORT(RtlCreateTimerQueue) && IMPORT(RtlDeleteTimerQueueEx) && IMPORT(RtlSetTimer) &&
+          IMPORT(RtlCancelTimer) && IMPORT(RtlSetThreadPoolStartFunc) && IMPORT(RtlQueueWorkItem) &&
+          IMPORT(TpSetPoolThreadBasePriority));
+    if (failures)
+        return checked();
+    inside = CreateEventW(NULL, FALSE, FALSE, NULL);
+    leave = CreateEventW(NULL, TRUE, FALSE, NULL);
+
+    HANDLE queue, timer;
+    EQUAL(RtlCreateTimerQueue(&queue), 0);
+    EQUAL(RtlSetTimer(queue, &timer, slow, &calls, 10, 0, WT_EXECUTEDEFAULT), 0);
+    EQUAL(WaitForSingleObject(inside, 10000), WAIT_OBJECT_0);
+    EQUAL(RtlCancelTimer(queue, timer), 0x103); // STATUS_PENDING: its callback runs
+    SetEvent(leave);
+    EQUAL(RtlSetTimer(queue, &timer, slow, &calls, 60000, 0, WT_EXECUTEDEFAULT), 0);
+    EQUAL(RtlCancelTimer(queue, timer), 0);
+    EQUAL(RtlDeleteTimerQueueEx(queue, INVALID_HANDLE_VALUE), 0);
+    EQUAL(calls, 1);
+
+    // Eight blocked callbacks need more workers than an idle pool has. One is
+    // posted at a time: the pool counts on an idle worker for each.
+    ResetEvent(leave);
+    calls = 0;
+    EQUAL(RtlSetThreadPoolStartFunc((void *)start, NULL), 0);
+    for (int n = 0; n < 8; n++) {
+        EQUAL(RtlQueueWorkItem(blocks, NULL, WT_EXECUTELONGFUNCTION), 0);
+        for (int i = 0; i < 1000 && calls <= n; i++)
+            Sleep(10);
+    }
+    EQUAL(calls, 8);
+    CHECK(started > 0);
+    EQUAL(RtlSetThreadPoolStartFunc(NULL, NULL), 0);
+    SetEvent(leave);
+    for (int i = 0; i < 1000 && calls; i++)
+        Sleep(10);
+    EQUAL(calls, 0);
+
+    TP_POOL *pool = CreateThreadpool(NULL);
+    TP_CALLBACK_ENVIRON env;
+    InitializeThreadpoolEnvironment(&env);
+    SetThreadpoolCallbackPool(&env, pool);
+    SetThreadpoolThreadMaximum(pool, 1);
+    int got = 99;
+    TP_WORK *w = CreateThreadpoolWork(priority, &got, &env);
+    static const struct {
+        LONG set, seen;
+    } cases[] = {{0, 0}, {1, 1}, {-2, -2}, {15, THREAD_PRIORITY_TIME_CRITICAL}, {-99, THREAD_PRIORITY_IDLE}, {0, 0}};
+    for (size_t i = 0; i < COUNT(cases); i++) {
+        EQUAL(TpSetPoolThreadBasePriority(pool, cases[i].set), 0);
+        SubmitThreadpoolWork(w);
+        WaitForThreadpoolWorkCallbacks(w, FALSE);
+        EQUAL(got, cases[i].seen);
+    }
+    CloseThreadpoolWork(w);
+    CloseThreadpool(pool);
+    return checked();
+}

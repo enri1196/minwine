@@ -5,10 +5,7 @@
 //! never returns a fail-closed thunk (plan M4): a program probing for an
 //! optional API gets NULL and falls back.
 
-use core::sync::atomic::{AtomicU32, Ordering};
-
 use guest_common::ptr::{self, GuestPtr, addr_of, read_u16, write_ptr, write_u16};
-use guest_common::sync::SpinLock;
 use nt_types::abi::{AnsiString, BuffPtr, LdrDataTableEntry, Peb, UnicodeString};
 
 use crate::base::{self, FALSE, TRUE, Wide, bool_of, err, fail};
@@ -115,118 +112,8 @@ const ALTERED_SEARCH_PATH: u32 = 0x8;
 /// `LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR`.
 const SEARCH_DLL_LOAD_DIR: u32 = 0x100;
 
-/// `SetDefaultDllDirectories`'s flags (0: the standard order).
-static DEFAULT_DIRS: AtomicU32 = AtomicU32::new(0);
-
-/// `LOAD_LIBRARY_SEARCH_USER_DIRS`: directories added by `AddDllDirectory`
-/// or `SetDllDirectory`.
-const SEARCH_USER_DIRS: u32 = 0x400;
-/// `LOAD_LIBRARY_SEARCH_DEFAULT_DIRS`: "a combination of
-/// LOAD_LIBRARY_SEARCH_APPLICATION_DIR, LOAD_LIBRARY_SEARCH_SYSTEM32, and
-/// LOAD_LIBRARY_SEARCH_USER_DIRS" (LoadLibraryExW; D908).
-const SEARCH_DEFAULT_DIRS: u32 = 0x1000;
 /// `STATUS_BUFFER_TOO_SMALL`.
 const STATUS_BUFFER_TOO_SMALL: u32 = 0xC000_0023;
-/// `STATUS_DLL_NOT_FOUND`.
-const STATUS_DLL_NOT_FOUND: u32 = 0xC000_0135;
-/// `STATUS_NO_MEMORY`.
-const STATUS_NO_MEMORY: u32 = 0xC000_0017;
-/// Slots for directories added by `AddDllDirectory` (D179). A slot owns a
-/// NUL-terminated UTF-16 copy, or is free. A cookie is the slot number plus
-/// one.
-pub(crate) const USER_DIR_SLOTS: usize = 8;
-static USER_DIRS: SpinLock<[Option<HeapBlock>; USER_DIR_SLOTS]> = SpinLock::new([const { None }; USER_DIR_SLOTS]);
-
-/// The directory of slot `slot` copied to `out` (which has room for a path):
-/// its length. The copy is made under the lock: once it is let go,
-/// `RemoveDllDirectory` may free the slot's.
-pub(crate) fn user_dir(slot: usize, out: u64) -> Option<usize> {
-    USER_DIRS.with(|dirs| {
-        let dir = GuestPtr::<u16>::new(dirs[slot].as_ref()?.addr());
-        let out = GuestPtr::<u16>::new(out);
-        let dn = ptr::wcslen(dir.addr());
-        for i in 0..dn {
-            out.add(i).write(dir.add(i).read());
-        }
-        Some(dn)
-    })
-}
-
-/// Tries the user directories for a bare name when the search asks for them
-/// (`LOAD_LIBRARY_SEARCH_USER_DIRS`, or `LOAD_LIBRARY_SEARCH_DEFAULT_DIRS`
-/// which includes it): those of `AddDllDirectory`, then the DLL directory
-/// of `SetDllDirectory` ("directories added using the AddDllDirectory or
-/// the SetDllDirectory function are searched"; their order "is
-/// unspecified", D908). `Ok(Some(h))` loaded the module, `Ok(None)` means
-/// no user directory holds it, and `Err(status)` is a failure other than
-/// not-found. Trying user directories before the loader's own search is a
-/// choice the documentation does not state (D179).
-fn load_from_user_dirs(name: u64, search: u32, dont_resolve: bool) -> Result<Option<u64>, u32> {
-    if search & (SEARCH_USER_DIRS | SEARCH_DEFAULT_DIRS) == 0 {
-        return Ok(None);
-    }
-    let n = ptr::wcslen(name);
-    let at = |i: usize| GuestPtr::<u16>::new(name).add(i).read();
-    if (0..n).any(|i| matches!(at(i), 0x5C | 0x2F | 0x3A)) {
-        return Ok(None);
-    }
-    let has_extension = (0..n).any(|i| at(i) == b'.' as u16);
-    let Some(buf) = HeapBlock::new(2 * 32800) else {
-        return Err(STATUS_NO_MEMORY);
-    };
-    let mut chars = if dont_resolve { 2u32 } else { 0 };
-    let chars_ptr = if chars != 0 { addr_of(&mut chars) } else { 0 };
-    // `buf` holds a directory of `dn` units: add the separator and the
-    // name, then load it.
-    let try_dir = |dn: usize| -> Result<Option<u64>, u32> {
-        let out = GuestPtr::<u16>::new(buf.addr());
-        let mut len = dn;
-        if dn == 0 || out.add(dn - 1).read() != b'\\' as u16 {
-            out.add(dn).write(b'\\' as u16);
-            len += 1;
-        }
-        let mut put = |c: u16| {
-            out.add(len).write(c);
-            len += 1;
-        };
-        for i in 0..n {
-            put(at(i));
-        }
-        if !has_extension {
-            for c in ".dll".encode_utf16() {
-                put(c);
-            }
-        }
-        put(0);
-        let mut us = base::unicode_string(buf.addr());
-        let mut h = 0u64;
-        match imports::LdrLoadDll(0, chars_ptr, addr_of(&mut us), addr_of(&mut h)) {
-            0 => Ok(Some(h)),
-            STATUS_DLL_NOT_FOUND => Ok(None),
-            s => Err(s),
-        }
-    };
-    for slot in 0..USER_DIR_SLOTS {
-        // The loader is never called under the directories' lock.
-        let Some(dn) = user_dir(slot, buf.addr()) else { continue };
-        if let Some(h) = try_dir(dn)? {
-            return Ok(Some(h));
-        }
-    }
-    // The DLL directory, made absolute as ntdll's search makes it.
-    let Some(dir) = HeapBlock::new(2 * 32768) else {
-        return Err(STATUS_NO_MEMORY);
-    };
-    let mut us = UnicodeString { length: 0, maximum_length: 0xFFFE, buffer: BuffPtr::new(dir.addr()) };
-    if imports::LdrGetDllDirectory(addr_of(&mut us)) != 0 || us.length == 0 {
-        return Ok(None);
-    }
-    let dn = imports::RtlGetFullPathName_U(dir.addr(), 2 * 32800, buf.addr(), 0) as usize / 2;
-    if dn == 0 || dn + n + 6 >= 32800 {
-        return Ok(None);
-    }
-    try_dir(dn)
-}
 
 /// `HMODULE LoadLibraryExW(LPCWSTR lpLibFileName, HANDLE hFile, DWORD dwFlags)`
 #[unsafe(no_mangle)]
@@ -254,11 +141,7 @@ pub extern "system" fn LoadLibraryExW(name: Ptr, file: SPtr, flags: u32) -> u64 
             exclusive: flags & AS_DATAFILE_EXCLUSIVE != 0,
             image: flags & AS_IMAGE_RESOURCE != 0,
         };
-        let search = match flags & SEARCH_FLAGS {
-            0 => DEFAULT_DIRS.load(Ordering::Relaxed),
-            f => f,
-        };
-        return match datafile::load(name, kind, search) {
+        return match datafile::load(name, kind, flags & SEARCH_FLAGS) {
             Ok(h) => h,
             Err(e) => {
                 base::set_error(e);
@@ -289,21 +172,13 @@ pub extern "system" fn LoadLibraryExW(name: Ptr, file: SPtr, flags: u32) -> u64 
     let mut us = base::unicode_string(full.as_ref().map_or(name, |b| b.addr()));
     // LOAD_WITH_ALTERED_SEARCH_PATH with a path: the loader gets the flag,
     // and the DLL's directory takes the application directory's place for
-    // its dependencies (D957). Without a path it is the standard order.
+    // its dependencies (D957). Without a path it is the standard order. The
+    // user directories and the default flags are ntdll's (D1167).
     let search = match flags & SEARCH_FLAGS {
         0 if flags & ALTERED_SEARCH_PATH != 0 && has_sep => ALTERED_SEARCH_PATH,
-        0 => DEFAULT_DIRS.load(Ordering::Relaxed),
         f => f,
     };
     let path = if search != 0 { search as u64 | 1 } else { 0 };
-    match load_from_user_dirs(name, search, flags & DONT_RESOLVE_DLL_REFERENCES != 0) {
-        Ok(Some(h)) => return h,
-        Ok(None) => {}
-        Err(s) => {
-            base::nt_error(s);
-            return 0;
-        }
-    }
     let mut chars = if flags & DONT_RESOLVE_DLL_REFERENCES != 0 { 2u32 } else { 0 };
     let chars_ptr = if chars != 0 { addr_of(&mut chars) } else { 0 };
     let mut h = 0u64;
@@ -535,65 +410,34 @@ pub extern "system" fn DisableThreadLibraryCalls(h: Ptr) -> u32 {
 /// `BOOL SetDefaultDllDirectories(DWORD DirectoryFlags)`
 #[unsafe(no_mangle)]
 pub extern "system" fn SetDefaultDllDirectories(flags: u32) -> u32 {
-    if flags == 0 || flags & !(0x200 | 0x400 | 0x800 | 0x1000) != 0 {
-        return fail(err::INVALID_PARAMETER);
-    }
-    DEFAULT_DIRS.store(flags, Ordering::Relaxed);
-    TRUE
+    bool_of(imports::LdrSetDefaultDllDirectories(flags))
 }
 
 /// `DLL_DIRECTORY_COOKIE AddDllDirectory(PCWSTR NewDirectory)`. A path that is
-/// not absolute is `ERROR_INVALID_PARAMETER`, as on Windows. An absolute path
-/// is copied into one of eight slots; a full table fails with
-/// `ERROR_NOT_ENOUGH_MEMORY`, which the documentation does not name (D179).
+/// not absolute is `ERROR_INVALID_PARAMETER`, as on Windows (D179).
 #[unsafe(no_mangle)]
 pub extern "system" fn AddDllDirectory(dir: Ptr) -> u64 {
     let dir = nt_types::wide(dir);
-    // RtlPathTypeUncAbsolute, DriveAbsolute, Rooted, LocalDevice.
-    let absolute = dir != 0 && matches!(imports::RtlDetermineDosPathNameType_U(dir), 1 | 2 | 4 | 6);
-    if !absolute {
+    if dir == 0 || ptr::wcslen(dir) > 0x7FFE {
         base::set_error(err::INVALID_PARAMETER);
         return 0;
     }
-    let n = ptr::wcslen(dir);
-    let Some(copy) = HeapBlock::new(2 * (n as u64 + 1)) else {
-        base::set_error(err::NOT_ENOUGH_MEMORY);
-        return 0;
-    };
-    for i in 0..=n {
-        GuestPtr::<u16>::new(copy.addr()).add(i).write(GuestPtr::<u16>::new(dir).add(i).read());
-    }
-    // The slot's until RemoveDllDirectory; dropped when every slot is
-    // taken.
-    let added = USER_DIRS.with(|dirs| {
-        let slot = dirs.iter().position(Option::is_none)?;
-        dirs[slot] = Some(copy);
-        Some(slot)
-    });
-    match added {
-        Some(slot) => slot as u64 + 1,
-        None => {
-            base::set_error(err::NOT_ENOUGH_MEMORY);
+    let mut us = base::unicode_string(dir);
+    let mut cookie = 0u64;
+    match imports::LdrAddDllDirectory(addr_of(&mut us), addr_of(&mut cookie)) {
+        0 => cookie,
+        s => {
+            base::nt_error(s);
             0
         }
     }
 }
 
 /// `BOOL RemoveDllDirectory(DLL_DIRECTORY_COOKIE Cookie)`. A cookie that is not
-/// a live slot is `ERROR_INVALID_PARAMETER` (D179).
+/// in use is `ERROR_INVALID_PARAMETER` (D179).
 #[unsafe(no_mangle)]
 pub extern "system" fn RemoveDllDirectory(cookie: Ptr) -> u32 {
-    let cookie = nt_types::wide(cookie);
-    let slot = match usize::try_from(cookie).ok().and_then(|c| c.checked_sub(1)) {
-        Some(s) if s < USER_DIR_SLOTS => s,
-        _ => return fail(err::INVALID_PARAMETER),
-    };
-    // The slot's copy of the directory, freed once the lock is let go.
-    let Some(copy) = USER_DIRS.with(|dirs| dirs[slot].take()) else {
-        return fail(err::INVALID_PARAMETER);
-    };
-    drop(copy);
-    TRUE
+    bool_of(imports::LdrRemoveDllDirectory(nt_types::wide(cookie)))
 }
 
 /// `BOOL SetDllDirectoryW(LPCWSTR lpPathName)` (D908, D912): ntdll's

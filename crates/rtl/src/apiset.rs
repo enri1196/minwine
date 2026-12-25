@@ -1,8 +1,8 @@
 //! API set names (`api-ms-win-*`, `ext-ms-win-*`) -> host DLL.
 //!
 //! The schema is `api/apiset.txt` (10.0.26100.8037, D18, D603), compiled
-//! into the static [`crate::apiset_table`] by `cargo xtask apiset-table`.
-//! Nothing is read at runtime. The lookup rule is the one in `docs/abi.md`: drop `.dll`
+//! into the static table `apiset_table` by `cargo xtask apiset-table`.
+//! Nothing is read at runtime: the loader and ntdll (D1167) share it. The lookup rule is the one in `docs/abi.md`: drop `.dll`
 //! and the last `-N` component, then compare the rest case-insensitively.
 
 use crate::apiset_table::APISETS;
@@ -21,7 +21,7 @@ pub struct ApiSet {
 
 impl ApiSet {
     /// The host for a given importing module (a normalised module name,
-    /// see [`crate::module_key`]).
+    /// see `loader::module_key`).
     pub fn host_for(&self, importer: &str) -> Option<&'static str> {
         match self.exceptions.iter().find(|(i, _)| *i == importer) {
             Some((_, host)) => Some(host),
@@ -37,13 +37,15 @@ pub fn is_api_set_name(name: &str) -> bool {
     p.eq_ignore_ascii_case(b"api-") || p.eq_ignore_ascii_case(b"ext-")
 }
 
-/// The part of an API set name that Windows compares: lowercased, without
-/// `.dll` and without the last `-N` component. Must stay identical to
+/// The part of an API set name that Windows compares, in any case: without
+/// `.dll` and without the last `-N` component. Must stay the rule of
 /// `xtask::coverage::apiset_key`, which builds the table.
-pub fn key(name: &str) -> String {
-    let n = name.to_ascii_lowercase();
-    let n = n.strip_suffix(".dll").unwrap_or(&n);
-    n.rsplit_once('-').map_or(n, |(k, _)| k).to_string()
+pub fn key(name: &str) -> &str {
+    let stem = match name.as_bytes().split_last_chunk::<4>() {
+        Some((stem, tail)) if tail.eq_ignore_ascii_case(b".dll") => &name[..stem.len()],
+        _ => name,
+    };
+    stem.rsplit_once('-').map_or(stem, |(key, _)| key)
 }
 
 /// The schema entry for an API set name, if there is one.
@@ -51,12 +53,17 @@ pub fn lookup(name: &str) -> Option<&'static ApiSet> {
     if !is_api_set_name(name) {
         return None;
     }
-    let k = key(name);
-    APISETS.binary_search_by(|s| s.key.cmp(k.as_str())).ok().map(|i| &APISETS[i])
+    let key = key(name);
+    let order = |s: &ApiSet| s.key.bytes().cmp(key.bytes().map(|b| b.to_ascii_lowercase()));
+    APISETS.binary_search_by(order).ok().map(|i| &APISETS[i])
 }
 
 #[cfg(test)]
 mod tests {
+    extern crate std;
+
+    use std::format;
+
     use super::*;
 
     #[test]

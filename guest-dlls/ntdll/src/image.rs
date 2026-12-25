@@ -28,7 +28,7 @@ const MAX_ENTRIES: usize = 1024;
 type Entry = GuestPtr<LdrDataTableEntry>;
 
 /// The entries of the load-order list.
-fn entries() -> impl Iterator<Item = Entry> {
+pub(crate) fn entries() -> impl Iterator<Item = Entry> {
     let ldr = GuestPtr::<PebLdrData>::new(nt_types::wide(field!(ptr::peb(), Peb.ldr).read()));
     let head = field!(ldr, PebLdrData.in_load_order_module_list).addr();
     let flink = |at: u64| field!(GuestPtr::<ListEntry>::new(at), ListEntry.flink).read();
@@ -194,14 +194,19 @@ pub extern "system" fn RtlImageNtHeaderEx(flags: u32, base: Ptr, size: u64, out:
     }
 }
 
+/// The sections, at most 96, of the NT headers at `nt`.
+fn sections(nt: u64) -> impl Iterator<Item = Section<'static, GuestImage>> {
+    let h = headers(nt);
+    let count = u64::from(h.number_of_sections().infallible());
+    let table = h.section_table(h.size_of_optional_header().infallible());
+    (0..count.min(96)).map(move |i| h.section(table, i))
+}
+
 /// The section of the NT headers at `nt` holding `rva`: the first of at
 /// most 96 whose `VirtualAddress` and the larger of `SizeOfRawData` and
 /// `VirtualSize` cover it.
 fn section_of(nt: u64, rva: u32) -> Option<Section<'static, GuestImage>> {
-    let h = headers(nt);
-    let count = u64::from(h.number_of_sections().infallible());
-    let table = h.section_table(h.size_of_optional_header().infallible());
-    (0..count.min(96)).map(|i| h.section(table, i)).find(|s| {
+    sections(nt).find(|s| {
         let va = s.virtual_address().infallible();
         let size = s.size_of_raw_data().infallible().max(s.virtual_size().infallible());
         rva >= va && rva - va < size
@@ -215,6 +220,21 @@ pub extern "system" fn RtlImageRvaToSection(nt: Ptr, _base: Ptr, rva: u32) -> u6
     let nt = nt_types::wide(nt);
     let _base = nt_types::wide(_base);
     section_of(nt, rva).map_or(0, |s| s.addr())
+}
+
+/// `PVOID RtlAddressInSectionTable(PIMAGE_NT_HEADERS NtHeaders, PVOID
+/// BaseOfImage, ULONG VirtualAddress)`: where the file mapped flat at
+/// `BaseOfImage` has the bytes of an RVA, "using SizeOfRawData, not
+/// VirtualSize, when deciding whether an RVA belongs to a section" (phnt).
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlAddressInSectionTable(nt: Ptr, base: Ptr, rva: u32) -> Ptr {
+    let raw_offset = |s: Section<'static, GuestImage>| {
+        let offset = rva.checked_sub(s.virtual_address().infallible())?;
+        let inside = offset < s.size_of_raw_data().infallible();
+        inside.then(|| s.pointer_to_raw_data().infallible() + offset)
+    };
+    let found = sections(nt_types::wide(nt)).find_map(raw_offset);
+    found.map_or(0, |at| nt_types::narrow(nt_types::wide(base) + u64::from(at)))
 }
 
 /// `PVOID RtlImageRvaToVa(PIMAGE_NT_HEADERS NtHeaders, PVOID Base, ULONG Rva,

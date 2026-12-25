@@ -131,7 +131,9 @@ mod boxes {
     /// of (the step 7 audit's §D unit 10): only `tqueue::free`, for a queue, a
     /// queue's timer or a queue's one-thread environment.
     pub(crate) fn tqueue_block_from_raw<T: TqueueBlock>(addr: u64) -> Box<T, ProcessHeap> {
-        // SAFETY: every `TqueueBlock` is made only by `tqueue::hand_out`, which
+        // SAFETY: every `TqueueBlock` is made only by `tqueue::hand_out`, or in
+        // `twait.rs`, whose registrations and work items are freed once, by
+        // `finish` and by `work_item`; `hand_out`
         // boxes it in a `Box<T, ProcessHeap>` and hands out its address with
         // `Box::into_raw_with_allocator`. `tqueue.rs` frees each block once: a
         // timer whose `TpAllocTimer` failed, a deleted timer in `finish`, and a
@@ -484,3 +486,10 @@ core::arch::global_asm!(
     "    .text",
     target = sym crate::sid::initialize_sid_va,
 );
+
+/// `__fastfail(code)`: the process ends with `STATUS_STACK_BUFFER_OVERRUN`.
+pub(crate) fn fast_fail(code: u32) -> ! {
+    // SAFETY: `int 0x29` raises the fast-fail exception, which the runtime
+    // turns into process termination; it never returns.
+    unsafe { core::arch::asm!("int 0x29", in("ecx") code, options(noreturn, nostack)) }
+}
