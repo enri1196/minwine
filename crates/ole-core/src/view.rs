@@ -3,7 +3,9 @@
 //! Level 0 is the file. Each transacted storage adds a level over the
 //! storage it was opened from, holding only what changed: the elements
 //! looked at, and the 4096-byte pages written. A commit makes the same
-//! changes in the level below, a revert forgets them.
+//! changes in the level below, a revert forgets them. A commit that fails
+//! has lost nothing: the level keeps its changes until all of them are
+//! below, and in the file saved.
 
 use alloc::boxed::Box;
 use alloc::vec::Vec;
@@ -46,6 +48,14 @@ struct Item<A: Alloc> {
 struct Level<A: Alloc> {
     below: Node,
     items: Vec<Item<A>, A>,
+}
+
+/// What the flags of a commit ask of [`Views::save`].
+#[derive(Clone, Copy, Debug)]
+pub struct Save {
+    pub only_if_current: bool,
+    pub to_cache: bool,
+    pub consolidate: bool,
 }
 
 /// A file and the open transactions over it.
@@ -319,8 +329,49 @@ impl<B: Bytes, A: Alloc> Views<B, A> {
     }
 
     /// Make the changes of `level` in the level below. The level stays
-    /// open, unchanged over what it committed.
+    /// open, unchanged over what it committed. After a failure the level
+    /// below may have some of them; the next try makes the rest.
     pub fn commit(&mut self, level: usize) -> Result<()> {
+        self.apply(level, None)?;
+        self.settle(level);
+        Ok(())
+    }
+
+    /// Commit `level`, which is over the file's root, and save the file. A
+    /// failure leaves the file, on the array too, and the level as they
+    /// were.
+    pub fn save(&mut self, level: usize, how: Save) -> Result<()> {
+        self.file.begin(how.only_if_current)?;
+        let mut added = Vec::new_in(self.a.clone());
+        let r = self.apply(level, Some(&mut added)).and_then(|()| self.file.save(how.to_cache, how.consolidate));
+        if r.is_ok() {
+            self.settle(level);
+        } else {
+            for n in added {
+                self.item_mut(n).base = None;
+            }
+            self.file.cancel();
+        }
+        r
+    }
+
+    /// The level below has all of `level`'s changes.
+    fn settle(&mut self, level: usize) {
+        for i in &mut self.levels[level - 1].as_mut().expect("an open level").items {
+            i.meta_changed = false;
+            i.removed.clear();
+            i.pages.clear();
+            if i.data_changed {
+                (i.base_size, i.data_changed) = (i.size, false);
+            }
+        }
+    }
+
+    /// Make the changes. All of them can be made twice, but for removing an
+    /// element: with `added`, which gets the elements that are new below,
+    /// the caller undoes them all, and without it what is removed is not
+    /// removed again.
+    fn apply(&mut self, level: usize, mut added: Option<&mut Vec<Node, A>>) -> Result<()> {
         let below = self.levels[level - 1].as_ref().expect("an open level").below;
         let mut storages = Vec::new_in(self.a.clone());
         push(&mut storages, (Node { level, id: 0 }, below))?;
@@ -329,11 +380,15 @@ impl<B: Bytes, A: Alloc> Views<B, A> {
                 // The element's name is its parent's to set, below.
                 let meta = Meta { name: self.meta(b).name, ..self.meta(n) };
                 self.set_meta(b, meta);
-                self.item_mut(n).meta_changed = false;
             }
-            while let Some(&id) = self.item(n).removed.last() {
+            let mut k = 0;
+            while let Some(&id) = self.item(n).removed.get(k) {
                 self.remove(b, Node { level: b.level, id })?;
-                self.item_mut(n).removed.pop();
+                if added.is_some() {
+                    k += 1;
+                } else {
+                    self.item_mut(n).removed.swap_remove(k);
+                }
             }
             let Some(children) = self.item(n).children.as_deref() else { continue };
             for id in copied(&self.a, children)? {
@@ -348,6 +403,9 @@ impl<B: Bytes, A: Alloc> Views<B, A> {
                         cb
                     }
                     None => {
+                        if let Some(added) = &mut added {
+                            push(added, c)?;
+                        }
                         let cb = self.add(b, meta)?;
                         self.item_mut(c).base = Some(cb.id);
                         cb
@@ -356,36 +414,32 @@ impl<B: Bytes, A: Alloc> Views<B, A> {
                 if meta.kind == Kind::Storage {
                     push(&mut storages, (c, cb))?;
                 } else {
-                    self.commit_stream(c, cb)?;
+                    self.apply_stream(c, cb)?;
                 }
             }
         }
         Ok(())
     }
 
-    fn commit_stream(&mut self, c: Node, b: Node) -> Result<()> {
-        self.item_mut(c).meta_changed = false;
-        if !self.item(c).data_changed {
+    fn apply_stream(&mut self, c: Node, b: Node) -> Result<()> {
+        let i = self.item(c);
+        if !i.data_changed {
             return Ok(());
         }
-        let (size, base_size) = (self.item(c).size, self.item(c).base_size);
+        let (size, base_size) = (i.size, i.base_size);
         if base_size < self.size(b) {
             self.set_size(b, base_size)?;
         }
         self.set_size(b, size)?;
-        while let Some((page, data)) = self.item_mut(c).pages.pop() {
+        let none = Vec::new_in(self.a.clone());
+        let pages = core::mem::replace(&mut self.item_mut(c).pages, none);
+        let r = pages.iter().try_for_each(|(page, data)| {
             let at = page * PAGE as u64;
             let n = size.saturating_sub(at).min(PAGE as u64) as usize;
-            let r = self.write(b, at, &data[..n]);
-            if r.is_err() {
-                // Still to do, for the next try.
-                let _ = push(&mut self.item_mut(c).pages, (page, data));
-                return r;
-            }
-        }
-        let i = self.item_mut(c);
-        (i.base_size, i.data_changed) = (size, false);
-        Ok(())
+            self.write(b, at, &data[..n])
+        });
+        self.item_mut(c).pages = pages;
+        r
     }
 
     /// Copy the data of stream `from` over stream `to`.

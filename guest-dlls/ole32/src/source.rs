@@ -1,14 +1,22 @@
-//! Where a compound file's bytes are (D1318): a file, the program's
-//! `ILockBytes`, or a snapshot of a file others may write too.
+//! Where a compound file's bytes are (D1318): a file, or the program's
+//! `ILockBytes`.
+//!
+//! Those who have the same bytes open take turns with locks on the bytes a
+//! compound file keeps unused for that ([MS-CFB] 2.6.1 calls it the range
+//! lock sector): one is held while a state is saved, and shared while it is
+//! read whole; the other is shared for as long as an opening with
+//! `STGM_PRIORITY` lasts, and stops a save. Which bytes Windows locks is not
+//! documented, so that these are minwine's own.
 
 use com::hr;
 use guest_common::invoke;
 use guest_common::object::Com;
 use guest_common::ptr::Arg64;
-use nt_types::abi::{ILockBytesVtbl, StatStg};
-use ole_core::{Bytes, cfb};
+use nt_types::abi::{ILockBytesVtbl, Overlapped, StatStg};
+use ole_core::Bytes;
+use ole_core::cfb::RANGE_LOCK;
 
-use crate::base::{HEAP, Vector, copied, text, with_nul, zeroed};
+use crate::base::{Vector, copied, text, with_nul};
 use crate::imports::{self as k, CoTaskBlock};
 use crate::ptr::addr_of;
 
@@ -23,7 +31,16 @@ const INVALID_HANDLE: u64 = nt_types::wide_s(nt_types::narrow(u64::MAX));
 pub const CREATE_NEW: u32 = 1;
 pub const CREATE_ALWAYS: u32 = 2;
 pub const OPEN_EXISTING: u32 = 3;
-pub const OPEN_ALWAYS: u32 = 4;
+
+/// The byte a save has to itself, and the one `STGM_PRIORITY` holds.
+const SAVING: u64 = RANGE_LOCK;
+const PRIORITY: u64 = RANGE_LOCK + 1;
+
+/// `LockFileEx`'s flags.
+const LOCKFILE_FAIL_IMMEDIATELY: u32 = 1;
+const LOCKFILE_EXCLUSIVE_LOCK: u32 = 2;
+/// `LOCKTYPE`.
+const LOCK_ONLYONCE: u32 = 4;
 
 /// The `STG_E_*` of a Win32 error: the errors MS-DOS had keep their number
 /// in the storage facility, the rest is an `HRESULT` of Win32's own.
@@ -62,6 +79,9 @@ impl Drop for Handle {
 pub struct Disk {
     handle: Handle,
     pub path: Vector<u16>,
+    /// Others may have the file open too.
+    shared: bool,
+    locked: bool,
 }
 
 /// How [`Disk::open`] opens.
@@ -119,7 +139,22 @@ impl Disk {
         if h == INVALID_HANDLE || h == u64::MAX || h == u64::from(u32::MAX) {
             return Err(last());
         }
-        Ok(Disk { handle: Handle(h), path })
+        Ok(Disk { handle: Handle(h), path, shared: how.share != 0, locked: false })
+    }
+
+    fn lock_byte(&self, at: u64, flags: u32) -> Result<(), u32> {
+        let mut o = Overlapped { offset: at as u32, offset_high: (at >> 32) as u32, ..Default::default() };
+        if k::LockFileEx(self.handle.0, flags, 0, 1, 0, addr_of(&mut o)) == 0 { Err(last()) } else { Ok(()) }
+    }
+
+    fn unlock_byte(&self, at: u64) {
+        let mut o = Overlapped { offset: at as u32, offset_high: (at >> 32) as u32, ..Default::default() };
+        k::UnlockFileEx(self.handle.0, 0, 1, 0, addr_of(&mut o));
+    }
+
+    /// For `STGM_PRIORITY`: nobody saves to the file until it is closed.
+    pub fn keep(&self) -> Result<(), u32> {
+        self.lock_byte(PRIORITY, 0)
     }
 
     fn seek(&self, to: u64) -> Result<(), u32> {
@@ -193,113 +228,86 @@ impl Bytes for Disk {
     fn flush(&mut self) -> Result<(), u32> {
         if k::FlushFileBuffers(self.handle.0) == 0 { Err(last()) } else { Ok(()) }
     }
-}
 
-/// A file's contents as they were when it was opened. The transactions of
-/// one opening do not see what others commit meanwhile; a commit writes
-/// the whole image back.
-#[derive(Debug)]
-pub struct Image {
-    bytes: Vector<u8>,
-    home: Disk,
-    /// The header's count of saves, when `home` was last read or written.
-    saves: Option<u32>,
-    /// A file made in transacted mode: nothing is written home before the
-    /// first commit (Learn, `StgCreateDocfile`).
-    held: bool,
-}
-
-const HEADER: usize = 512;
-
-impl Image {
-    /// What the file holds now.
-    pub fn of(mut home: Disk) -> Result<Image, u32> {
-        let bytes = read_all(&mut home)?;
-        let saves = cfb::saves_of(&bytes);
-        Ok(Image { bytes, home, saves, held: false })
-    }
-
-    /// Nothing yet, for a new compound file that will replace the one at
-    /// `home` when it is committed.
-    pub fn replacing(mut home: Disk) -> Result<Image, u32> {
-        let saves = Image::saves_at(&mut home)?;
-        Ok(Image { bytes: Vector::new_in(HEAP), home, saves, held: true })
-    }
-
-    fn saves_at(home: &mut Disk) -> Result<Option<u32>, u32> {
-        let mut h = [0u8; HEADER];
-        let n = home.read_at(0, &mut h)?;
-        Ok(cfb::saves_of(&h[..n]))
-    }
-
-    /// Whether nobody else committed since: else `STG_E_NOTCURRENT`.
-    fn is_current(&mut self) -> Result<(), u32> {
-        if Image::saves_at(&mut self.home)? == self.saves { Ok(()) } else { Err(hr::STG_E_NOTCURRENT) }
-    }
-}
-
-impl Bytes for Image {
-    fn read_at(&mut self, at: u64, buf: &mut [u8]) -> Result<usize, u32> {
-        let from = usize::try_from(at).unwrap_or(usize::MAX).min(self.bytes.len());
-        let n = buf.len().min(self.bytes.len() - from);
-        buf[..n].copy_from_slice(&self.bytes[from..from + n]);
-        Ok(n)
-    }
-
-    fn write_at(&mut self, at: u64, data: &[u8]) -> Result<(), u32> {
-        let from = usize::try_from(at).map_err(|_| hr::STG_E_MEDIUMFULL)?;
-        let end = from.checked_add(data.len()).ok_or(hr::STG_E_MEDIUMFULL)?;
-        if end > self.bytes.len() {
-            self.set_size(end as u64)?;
-        }
-        self.bytes[from..end].copy_from_slice(data);
-        Ok(())
-    }
-
-    fn size(&mut self) -> Result<u64, u32> {
-        Ok(self.bytes.len() as u64)
-    }
-
-    fn set_size(&mut self, size: u64) -> Result<(), u32> {
-        let n = usize::try_from(size).map_err(|_| hr::STG_E_MEDIUMFULL)?;
-        let more = n.saturating_sub(self.bytes.len());
-        self.bytes.try_reserve(more).map_err(|_| hr::STG_E_INSUFFICIENTMEMORY)?;
-        self.bytes.resize(n, 0);
-        Ok(())
-    }
-
-    fn flush(&mut self) -> Result<(), u32> {
-        if self.held {
+    fn lock(&mut self, alone: bool) -> Result<(), u32> {
+        if !self.shared {
             return Ok(());
         }
-        self.home.write_at(0, &self.bytes)?;
-        self.home.set_size(self.bytes.len() as u64)?;
-        self.home.flush()?;
-        self.saves = cfb::saves_of(&self.bytes);
+        self.lock_byte(SAVING, if alone { LOCKFILE_EXCLUSIVE_LOCK } else { 0 })?;
+        if alone && let Err(e) = self.lock_byte(PRIORITY, LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY) {
+            self.unlock_byte(SAVING);
+            return Err(e);
+        }
+        self.locked = alone;
         Ok(())
+    }
+
+    fn unlock(&mut self) {
+        if self.shared {
+            if core::mem::take(&mut self.locked) {
+                self.unlock_byte(PRIORITY);
+            }
+            self.unlock_byte(SAVING);
+        }
     }
 }
 
 /// The program's `ILockBytes`.
 #[derive(Debug)]
-pub struct Program(pub Com);
+pub struct Program {
+    bytes: Com,
+    /// Others may have a storage in it too.
+    shared: bool,
+    locked: bool,
+}
+
+impl Drop for Program {
+    fn drop(&mut self) {
+        self.unlock();
+    }
+}
 
 impl Program {
+    pub fn new(bytes: Com, shared: bool) -> Self {
+        Program { bytes, shared, locked: false }
+    }
+
     fn stat(&self, flag: u32) -> Result<StatStg, u32> {
         let mut st = StatStg::default();
-        invoke!(self.0.addr(), ILockBytesVtbl.stat(addr_of(&mut st), flag))?;
+        invoke!(self.bytes.addr(), ILockBytesVtbl.stat(addr_of(&mut st), flag))?;
         Ok(st)
     }
 }
 
 impl Bytes for Program {
+    /// Only when the byte array says it can (Learn, `ILockBytes`: what one
+    /// without locks holds is not kept from others).
+    fn lock(&mut self, _alone: bool) -> Result<(), u32> {
+        if !self.shared || self.stat(1)?.locks_supported & LOCK_ONLYONCE == 0 {
+            return Ok(());
+        }
+        match invoke!(self.bytes.addr(), ILockBytesVtbl.lock_region(Arg64(SAVING), Arg64(1), LOCK_ONLYONCE)) {
+            Ok(_) => self.locked = true,
+            Err(hr::STG_E_LOCKVIOLATION) => return Err(hr::STG_E_LOCKVIOLATION),
+            Err(_) => {}
+        }
+        Ok(())
+    }
+
+    fn unlock(&mut self) {
+        if core::mem::take(&mut self.locked) {
+            // It is the program's to say what a failure means.
+            let _ = invoke!(self.bytes.addr(), ILockBytesVtbl.unlock_region(Arg64(SAVING), Arg64(1), LOCK_ONLYONCE));
+        }
+    }
+
     fn read_at(&mut self, at: u64, buf: &mut [u8]) -> Result<usize, u32> {
         let mut done = 0;
         while done < buf.len() {
             let n = (buf.len() - done).min(1 << 30) as u32;
             let mut got = 0u32;
             let to = buf[done..].as_mut_ptr() as u64;
-            invoke!(self.0.addr(), ILockBytesVtbl.read_at(Arg64(at + done as u64), to, n, addr_of(&mut got)))?;
+            invoke!(self.bytes.addr(), ILockBytesVtbl.read_at(Arg64(at + done as u64), to, n, addr_of(&mut got)))?;
             if got == 0 {
                 break;
             }
@@ -314,7 +322,7 @@ impl Bytes for Program {
             let n = (data.len() - done).min(1 << 30) as u32;
             let mut put = 0u32;
             let from = data[done..].as_ptr() as u64;
-            invoke!(self.0.addr(), ILockBytesVtbl.write_at(Arg64(at + done as u64), from, n, addr_of(&mut put)))?;
+            invoke!(self.bytes.addr(), ILockBytesVtbl.write_at(Arg64(at + done as u64), from, n, addr_of(&mut put)))?;
             if put == 0 {
                 return Err(hr::STG_E_WRITEFAULT);
             }
@@ -328,11 +336,11 @@ impl Bytes for Program {
     }
 
     fn set_size(&mut self, size: u64) -> Result<(), u32> {
-        invoke!(self.0.addr(), ILockBytesVtbl.set_size(Arg64(size))).map(|_| ())
+        invoke!(self.bytes.addr(), ILockBytesVtbl.set_size(Arg64(size))).map(|_| ())
     }
 
     fn flush(&mut self) -> Result<(), u32> {
-        invoke!(self.0.addr(), ILockBytesVtbl.flush()).map(|_| ())
+        invoke!(self.bytes.addr(), ILockBytesVtbl.flush()).map(|_| ())
     }
 }
 
@@ -340,7 +348,6 @@ impl Bytes for Program {
 #[derive(Debug)]
 pub enum Source {
     Disk(Disk),
-    Image(Image),
     Program(Program),
 }
 
@@ -348,14 +355,13 @@ impl Source {
     fn get(&mut self) -> &mut dyn Bytes {
         match self {
             Source::Disk(d) => d,
-            Source::Image(i) => i,
             Source::Program(p) => p,
         }
     }
 
     fn disk(&self) -> Option<&Disk> {
         match self {
-            Source::Disk(d) | Source::Image(Image { home: d, .. }) => Some(d),
+            Source::Disk(d) => Some(d),
             Source::Program(_) => None,
         }
     }
@@ -384,54 +390,6 @@ impl Source {
     pub fn set_times(&self, t: [Option<u64>; 3]) -> Result<(), u32> {
         self.disk().map_or(Ok(()), |d| d.set_times(t))
     }
-
-    /// For `STGC_ONLYIFCURRENT`: what keeps others from writing is current.
-    pub fn is_current(&mut self) -> Result<(), u32> {
-        match self {
-            Source::Image(i) => i.is_current(),
-            _ => Ok(()),
-        }
-    }
-
-    /// `IRootStorage::SwitchToFile`: the array goes on in the new file
-    /// `name`, with the contents it has now.
-    pub fn switch_to(&mut self, name: &[u16]) -> Result<(), u32> {
-        if !self.is_file() {
-            return Err(hr::STG_E_INVALIDFUNCTION);
-        }
-        let access = GENERIC_READ | GENERIC_WRITE;
-        let how = How { access, share: 0, disposition: CREATE_NEW, delete: false, unbuffered: false };
-        let mut new = Disk::open(name, how)?;
-        let mut buf = zeroed(1 << 16).map_err(|_| hr::STG_E_INSUFFICIENTMEMORY)?;
-        let mut at = 0;
-        loop {
-            let n = self.get().read_at(at, &mut buf)?;
-            if n == 0 {
-                break;
-            }
-            new.write_at(at, &buf[..n])?;
-            at += n as u64;
-        }
-        new.flush()?;
-        *self = Source::Disk(new);
-        Ok(())
-    }
-
-    /// The new compound file is complete: commits write it from now on.
-    pub fn made(&mut self) {
-        if let Source::Image(i) = self {
-            i.held = false;
-        }
-    }
-}
-
-/// All the bytes of `b`.
-pub fn read_all(b: &mut dyn Bytes) -> Result<Vector<u8>, u32> {
-    let n = usize::try_from(b.size()?).map_err(|_| hr::STG_E_INSUFFICIENTMEMORY)?;
-    let mut v = zeroed(n).map_err(|_| hr::STG_E_INSUFFICIENTMEMORY)?;
-    let got = b.read_at(0, &mut v)?;
-    v.truncate(got);
-    Ok(v)
 }
 
 impl Bytes for Source {
@@ -449,6 +407,19 @@ impl Bytes for Source {
     }
     fn flush(&mut self) -> Result<(), u32> {
         self.get().flush()
+    }
+    fn lock(&mut self, alone: bool) -> Result<(), u32> {
+        self.get().lock(alone)
+    }
+    fn unlock(&mut self) {
+        self.get().unlock();
+    }
+}
+
+/// Remove a file that could not be finished.
+pub fn remove(path: &[u16]) {
+    if let Ok(p) = with_nul(path) {
+        k::DeleteFileW(p.as_ptr() as u64);
     }
 }
 

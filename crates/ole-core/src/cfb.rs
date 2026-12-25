@@ -1,11 +1,34 @@
 //! A compound file ([MS-CFB], version 3 and 4), read and changed in place.
 //!
 //! The allocation tables and the directory are in memory while the file is
-//! open; [`File::flush`] writes what changed of them. Stream data goes to
-//! the byte array at once. The tables are checked when they are read: every
-//! link must be inside the table it indexes, a chain may not be longer than
-//! its table, and the directory's trees may reach each entry once, so a
-//! malformed file is `STG_E_DOCFILECORRUPT` and never a loop.
+//! open; a save writes what changed of them. The tables are checked when they
+//! are read: every link must be inside the table it indexes, a chain may not
+//! be longer than its table, the chains together not longer than the file,
+//! and the directory's trees may reach each entry once, so a malformed file
+//! is `STG_E_DOCFILECORRUPT` and never a loop.
+//!
+//! # Saving
+//!
+//! A sector that the state on the byte array uses is held: nothing new is
+//! put in it before a later state is there. A save therefore
+//!
+//! 1. gives every changed table sector a place that is not held,
+//! 2. makes the array long enough, writes the sectors and flushes them,
+//! 3. writes the header's 512 bytes and flushes them: the one step that
+//!    makes the new state the array's,
+//! 4. lets go of the old state's sectors, and cuts off what is behind the
+//!    last one in use.
+//!
+//! Before step 3 the array is the old state, after it the new one. In a
+//! transaction ([`File::transact`]) stream data follows the same rule: it is
+//! only written between [`File::begin`] and [`File::save`], and
+//! [`File::cancel`] goes back to the state before. In direct mode it goes
+//! over the old data at once, and only the tables are safe.
+//!
+//! An array that others save to as well is worked on in a copy in memory
+//! ([`File::open_copy`]); a save writes the sectors that changed, or all of
+//! them, to other places, when the array is no longer the state the copy was
+//! made from.
 
 use alloc::vec::Vec;
 
@@ -38,8 +61,14 @@ const MINI_SHIFT: u32 = 6;
 const BYTE_ORDER: u16 = 0xFFFE;
 /// Streams shorter than this are in the mini stream.
 const CUTOFF: u64 = 4096;
-/// The byte whose sector stays unused (LockFile's range, [MS-CFB] 2.9).
-const RANGE_LOCK: u64 = 0x7FFF_FF00;
+/// The bytes from here on have a sector that stays unused (LockFile's range, [MS-CFB] 2.9).
+pub const RANGE_LOCK: u64 = 0x7FFF_FF00;
+
+/// [`Table::hold`]: the state on the byte array uses the sector.
+const OURS: u8 = 1;
+/// The same, but that state is not the one this file was read from: what we
+/// have in the sector is to go elsewhere, changed or not.
+const THEIRS: u8 = 2;
 
 nt_types::abi_struct! {
     #[layout(size = 512, no_padding, plain)]
@@ -149,24 +178,52 @@ struct Table<A: Alloc> {
     dirty: Vec<bool, A>,
     /// No free link is below this one.
     hint: usize,
+    /// What the sectors are to the state on the byte array; empty for the
+    /// table of the mini stream.
+    hold: Vec<u8, A>,
 }
 
 impl<A: Alloc> Table<A> {
     fn new(a: &A) -> Self {
-        Table { links: Vec::new_in(a.clone()), sectors: Vec::new_in(a.clone()), dirty: Vec::new_in(a.clone()), hint: 0 }
+        Table {
+            links: Vec::new_in(a.clone()),
+            sectors: Vec::new_in(a.clone()),
+            dirty: Vec::new_in(a.clone()),
+            hint: 0,
+            hold: Vec::new_in(a.clone()),
+        }
     }
 
-    /// The first free link, from the hint on.
+    fn held(&self, i: usize) -> u8 {
+        self.hold.get(i).copied().unwrap_or(0)
+    }
+
+    fn copy(&self, a: &A) -> Result<Self> {
+        Ok(Table {
+            links: copied(a, &self.links)?,
+            sectors: copied(a, &self.sectors)?,
+            dirty: copied(a, &self.dirty)?,
+            hint: self.hint,
+            hold: copied(a, &self.hold)?,
+        })
+    }
+
+    /// The free links from the hint on whose sector is not held.
+    fn free(&self) -> impl Iterator<Item = usize> {
+        (self.hint..self.links.len()).filter(|&i| self.links[i] == FREE && self.held(i) == 0)
+    }
+
+    /// The first of them.
     fn find_free(&mut self) -> Option<u32> {
-        let at = self.links.iter().skip(self.hint).position(|&l| l == FREE)? + self.hint;
-        self.hint = at;
-        Some(at as u32)
+        let at = self.free().next();
+        self.hint = at.unwrap_or(self.links.len());
+        Some(at? as u32)
     }
 
     fn set(&mut self, i: u32, v: u32, per_sector: usize) {
         let i = i as usize;
         self.links[i] = v;
-        if v == FREE {
+        if v == FREE && self.held(i) == 0 {
             self.hint = self.hint.min(i);
         }
         if let Some(d) = self.dirty.get_mut(i / per_sector) {
@@ -194,6 +251,109 @@ impl<A: Alloc> Table<A> {
     }
 }
 
+/// The part of an array that others save to too, in memory: the sectors in
+/// use.
+#[derive(Debug)]
+struct Image<A: Alloc> {
+    bytes: Vec<u8, A>,
+    /// Where it differs from the array, from and to.
+    runs: Vec<(u64, u64), A>,
+}
+
+impl<A: Alloc> Image<A> {
+    fn new(a: &A) -> Self {
+        Image { bytes: Vec::new_in(a.clone()), runs: Vec::new_in(a.clone()) }
+    }
+
+    fn reach(&mut self, len: u64) -> Result<()> {
+        let len = usize::try_from(len).map_err(|_| hr::STG_E_INSUFFICIENTMEMORY)?;
+        let more = len.saturating_sub(self.bytes.len());
+        extend(&mut self.bytes, more, 0)
+    }
+
+    /// The bytes from `from` to `to` are to go to the array.
+    fn note(&mut self, from: u64, to: u64) -> Result<()> {
+        self.reach(to)?;
+        match self.runs.last_mut() {
+            Some(last) if last.1 == from => last.1 = to,
+            _ => push(&mut self.runs, (from, to))?,
+        }
+        Ok(())
+    }
+
+    fn read(&self, at: u64, buf: &mut [u8]) -> usize {
+        let from = usize::try_from(at).unwrap_or(usize::MAX).min(self.bytes.len());
+        let n = buf.len().min(self.bytes.len() - from);
+        buf[..n].copy_from_slice(&self.bytes[from..from + n]);
+        n
+    }
+
+    fn write(&mut self, at: u64, data: &[u8]) -> Result<()> {
+        self.note(at, at + data.len() as u64)?;
+        self.bytes[at as usize..][..data.len()].copy_from_slice(data);
+        Ok(())
+    }
+}
+
+/// The first bytes of an array and its size: what tells one saved state from
+/// another. A save counts up in the header, so no two have the same.
+#[derive(Clone, Copy, Debug)]
+struct First {
+    bytes: [u8; HEADER],
+    /// How many of them there are.
+    n: usize,
+    size: u64,
+}
+
+impl First {
+    const NOTHING: First = First { bytes: [0; HEADER], n: 0, size: 0 };
+
+    fn of(b: &mut dyn Bytes) -> Result<First> {
+        let mut f = First { size: b.size()?, ..First::NOTHING };
+        f.n = b.read_at(0, &mut f.bytes)?;
+        f.bytes[f.n..].fill(0);
+        Ok(f)
+    }
+
+    fn header(&self) -> Option<Header> {
+        Header::read_from(&self.bytes).filter(|_| self.n == HEADER && is_compound(&self.bytes))
+    }
+
+    fn same(&self, o: &First) -> bool {
+        // What is no compound file has no count of saves to tell by.
+        self.n == o.n && self.bytes == o.bytes && (self.size == o.size || self.header().is_some())
+    }
+}
+
+/// What [`File::cancel`] goes back to.
+#[derive(Debug)]
+struct State<A: Alloc> {
+    fat: Table<A>,
+    difat: Vec<u32, A>,
+    difat_dirty: bool,
+    mini: Table<A>,
+    dir: Vec<Entry<A>, A>,
+    dir_sectors: Vec<u32, A>,
+    dir_dirty: Vec<bool, A>,
+    extent: u64,
+    dirty: bool,
+    runs: Vec<(u64, u64), A>,
+}
+
+/// How [`File::make`] makes a new file.
+#[derive(Clone, Copy, Debug)]
+pub struct Make {
+    /// 4096-byte sectors (version 4).
+    pub big: bool,
+    /// Work in memory: the array stays as it is until a save.
+    pub copy: bool,
+    /// Put what the array holds in the stream "CONTENTS".
+    pub convert: bool,
+    /// Save the new file at once.
+    pub save: bool,
+    pub now: u64,
+}
+
 /// An open compound file over `b`.
 #[derive(Debug)]
 pub struct File<B, A: Alloc> {
@@ -205,15 +365,33 @@ pub struct File<B, A: Alloc> {
     fat: Table<A>,
     /// The sectors of the table of `fat.sectors` past the header's 109.
     difat: Vec<u32, A>,
+    difat_dirty: bool,
     mini: Table<A>,
     dir: Vec<Entry<A>, A>,
     dir_sectors: Vec<u32, A>,
     dir_dirty: Vec<bool, A>,
-    /// The bytes `b` holds.
+    /// The bytes `b`, or `copy`, holds.
     extent: u64,
-    /// Counts the saves, in the header (what `STGC_ONLYIFCURRENT` compares).
+    /// How many sectors and mini sectors the chains that were followed have.
+    followed: [usize; 2],
+    /// Counts the saves, in the header.
     saves: u32,
     dirty: bool,
+    copy: Option<Image<A>>,
+    /// Data too is only written where nothing is held.
+    transacted: bool,
+    /// The array's beginning when this file last was what is on it, or when
+    /// it was made to replace that.
+    seen: First,
+    /// The array's beginning before the save in progress.
+    before: First,
+    /// A header whose write failed: the array may have it, or parts of it.
+    failed: Option<[u8; HEADER]>,
+    /// Every sector is to be written, the array having another state.
+    rewrite: bool,
+    /// Made over an array that had something else, and not saved since.
+    replaces: bool,
+    undo: Option<State<A>>,
 }
 
 /// The 32-bit links of a sector.
@@ -226,20 +404,48 @@ pub fn is_compound(first: &[u8]) -> bool {
     first.starts_with(&SIGNATURE)
 }
 
-/// The count of saves in the header `h`, for `STGC_ONLYIFCURRENT`.
-pub fn saves_of(h: &[u8]) -> Option<u32> {
-    Header::read_from(h).filter(|h| h.signature == SIGNATURE).map(|h| h.saves)
-}
-
 impl<B: Bytes, A: Alloc> File<B, A> {
     /// A new file in `b`, whose old contents go; `big` for 4096-byte
     /// sectors (version 4).
     pub fn create(mut b: B, a: A, big: bool, now: u64) -> Result<Self> {
         b.set_size(0)?;
-        let mut f = Self::empty(b, a, if big { 4 } else { 3 });
-        f.new_entry(Meta { ctime: 0, ..Meta::new(Name::ascii("Root Entry"), Kind::Storage, now) })?;
-        f.flush()?;
-        Ok(f)
+        Self::make(b, a, Make { big, copy: false, convert: false, save: true, now })
+    }
+
+    /// A new file that takes the place of what is in `b` when it is saved.
+    /// Until then `b` keeps that, also when this fails.
+    pub fn make(b: B, a: A, how: Make) -> Result<Self> {
+        let mut f = Self::empty(b, a, if how.big { 4 } else { 3 });
+        f.seen = First::of(&mut f.b)?;
+        f.before = f.seen;
+        f.copy = how.copy.then(|| Image::new(&f.a));
+        f.extent = if how.copy { 0 } else { f.seen.size };
+        f.replaces = f.seen.size != 0;
+        f.hold_theirs()?;
+        let r = f.fill(how);
+        if r.is_err() && !how.copy {
+            f.shorten();
+        }
+        r.map(|()| f)
+    }
+
+    fn fill(&mut self, how: Make) -> Result<()> {
+        self.new_entry(Meta { ctime: 0, ..Meta::new(Name::ascii("Root Entry"), Kind::Storage, how.now) })?;
+        if how.convert && self.seen.size != 0 {
+            let id = self.add(0, Meta::new(Name::ascii("CONTENTS"), Kind::Stream, 0))?;
+            let mut buf = zeroed(&self.a, 1 << 16)?;
+            let mut at = 0;
+            while at < self.seen.size {
+                let k = (self.seen.size - at).min(buf.len() as u64) as usize;
+                let n = self.b.read_at(at, &mut buf[..k])?;
+                if n == 0 {
+                    break;
+                }
+                self.write(id, at, &buf[..n])?;
+                at += n as u64;
+            }
+        }
+        if how.save { self.flush(false) } else { Ok(()) }
     }
 
     fn empty(b: B, a: A, major: u16) -> Self {
@@ -248,31 +454,86 @@ impl<B: Bytes, A: Alloc> File<B, A> {
             shift: if major == 4 { 12 } else { 9 },
             fat: Table::new(&a),
             difat: Vec::new_in(a.clone()),
+            difat_dirty: false,
             mini: Table::new(&a),
             dir: Vec::new_in(a.clone()),
             dir_sectors: Vec::new_in(a.clone()),
             dir_dirty: Vec::new_in(a.clone()),
             extent: 0,
+            followed: [0; 2],
             saves: 0,
             dirty: true,
+            copy: None,
+            transacted: false,
+            seen: First::NOTHING,
+            before: First::NOTHING,
+            failed: None,
+            rewrite: false,
+            replaces: false,
+            undo: None,
             a,
             b,
         }
     }
 
+    /// The file in `b`, in a copy in memory: `b` may change while it is
+    /// open.
+    pub fn open_copy(mut b: B, a: A) -> Result<Self> {
+        b.lock(false)?;
+        let mut f = Self::open(b, a)?;
+        f.copy = Some(f.image()?);
+        f.extent = f.copy.as_ref().map_or(0, |c| c.bytes.len() as u64);
+        f.b.unlock();
+        Ok(f)
+    }
+
+    /// The sectors in use. The memory grows with what is read: the size the
+    /// array says it has is not believed.
+    fn image(&mut self) -> Result<Image<A>> {
+        const PART: u64 = 1 << 20;
+        let mut image = Image::new(&self.a);
+        let mut from = 0;
+        while let Some((s, n)) = self.used_run(from) {
+            let (mut at, end) = (self.sector_at(s), self.sector_at(s + n));
+            while at < end {
+                let k = (end - at).min(PART);
+                image.reach(at + k)?;
+                let got = self.b.read_at(at, &mut image.bytes[at as usize..][..k as usize])?;
+                if (got as u64) < k {
+                    // The rest of the array is not there.
+                    image.bytes.truncate(at as usize + got);
+                    return Ok(image);
+                }
+                at += k;
+            }
+            from = s + n;
+        }
+        Ok(image)
+    }
+
+    /// The first sectors in use from `from` on that are in a row: the first,
+    /// and how many.
+    fn used_run(&self, from: u32) -> Option<(u32, u32)> {
+        let l = self.fat.links.get(from as usize..)?;
+        let s = l.iter().position(|&l| l != FREE)?;
+        let n = l[s..].iter().position(|&l| l == FREE).unwrap_or(l.len() - s);
+        Some((from + s as u32, n as u32))
+    }
+
+    /// From now on nothing a saved state uses is overwritten, data included:
+    /// changes are made between [`File::begin`] and [`File::save`].
+    pub fn transact(&mut self) {
+        self.transacted = true;
+    }
+
     /// The file in `b`. What is not a compound file at all is
     /// `STG_E_FILEALREADYEXISTS`, as Windows' open functions answer.
     pub fn open(mut b: B, a: A) -> Result<Self> {
-        let extent = b.size()?;
-        let mut h = [0u8; HEADER];
-        let n = b.read_at(0, &mut h)?;
-        if n >= 8 && h.starts_with(&OLD_SIGNATURE) {
+        let seen = First::of(&mut b)?;
+        if seen.n >= 8 && seen.bytes.starts_with(&OLD_SIGNATURE) {
             return Err(hr::STG_E_OLDFORMAT);
         }
-        if n < HEADER || !is_compound(&h) {
-            return Err(hr::STG_E_FILEALREADYEXISTS);
-        }
-        let h = Header::read_from(&h).ok_or(hr::STG_E_INVALIDHEADER)?;
+        let h = seen.header().ok_or(hr::STG_E_FILEALREADYEXISTS)?;
         let (major, shift) = (h.major, h.shift);
         if major > 4 {
             return Err(hr::STG_E_OLDDLL);
@@ -283,7 +544,7 @@ impl<B: Bytes, A: Alloc> File<B, A> {
             return Err(hr::STG_E_INVALIDHEADER);
         }
         let mut f = Self::empty(b, a, major);
-        f.extent = extent;
+        (f.seen, f.before, f.extent) = (seen, seen, seen.size);
         f.saves = h.saves;
         f.load_fat(&h)?;
         f.load_directory(h.dir_start)?;
@@ -292,6 +553,7 @@ impl<B: Bytes, A: Alloc> File<B, A> {
         extend(&mut f.mini.dirty, f.mini.sectors.len(), false)?;
         f.link_directory()?;
         f.dirty = false;
+        f.hold_ours()?;
         Ok(f)
     }
 
@@ -325,17 +587,17 @@ impl<B: Bytes, A: Alloc> File<B, A> {
             return Err(hr::STG_E_DOCFILECORRUPT);
         }
         buf.fill(0);
-        self.b.read_at(at, buf)?;
-        Ok(())
+        // An array that says it is longer than it is ends here too.
+        if self.b.read_at(at, buf)? == 0 { Err(hr::STG_E_DOCFILECORRUPT) } else { Ok(()) }
     }
 
     /// The links in `sectors`.
     fn read_links(&mut self, sectors: &[u32]) -> Result<Vec<u32, A>> {
         let mut buf = zeroed(&self.a, self.sector_size())?;
         let mut v = Vec::new_in(self.a.clone());
-        v.try_reserve(sectors.len() * self.links_per_sector()).map_err(|_| hr::STG_E_INSUFFICIENTMEMORY)?;
         for &s in sectors {
             self.read_sector(s, &mut buf)?;
+            v.try_reserve(self.links_per_sector()).map_err(|_| hr::STG_E_INSUFFICIENTMEMORY)?;
             v.extend(links(&buf));
         }
         Ok(v)
@@ -371,7 +633,22 @@ impl<B: Bytes, A: Alloc> File<B, A> {
         }
         let sectors = copied(&self.a, &self.fat.sectors)?;
         self.fat.links = self.read_links(&sectors)?;
-        extend(&mut self.fat.dirty, sectors.len(), false)
+        extend(&mut self.fat.dirty, sectors.len(), false)?;
+        // Each of these sectors is itself one the table describes, once.
+        let mut seen = Vec::new_in(self.a.clone());
+        extend(&mut seen, self.fat.links.len(), false)?;
+        for (list, mark) in [(&self.fat.sectors, FAT), (&self.difat, DIFAT)] {
+            for &s in list {
+                match seen.get_mut(s as usize) {
+                    Some(seen) if !*seen => *seen = true,
+                    _ => return Err(hr::STG_E_DOCFILECORRUPT),
+                }
+                // A writer that did not mark it: nothing else may be put
+                // there all the same.
+                self.fat.links[s as usize] = mark;
+            }
+        }
+        Ok(())
     }
 
     fn load_directory(&mut self, start: u32) -> Result<()> {
@@ -475,11 +752,6 @@ impl<B: Bytes, A: Alloc> File<B, A> {
     /// The byte array, for what the storage itself does not cover.
     pub fn bytes(&mut self) -> &mut B {
         &mut self.b
-    }
-
-    /// How many saves the header counts.
-    pub fn saves(&self) -> u32 {
-        self.saves
     }
 
     pub fn meta(&self, id: u32) -> Meta {
@@ -616,30 +888,141 @@ impl<B: Bytes, A: Alloc> File<B, A> {
         Ok(s)
     }
 
-    /// One more sector of the allocation table, and the sectors that hold
-    /// and list it, which are the first it describes.
+    /// One more sector of the allocation table, or as many as it takes to
+    /// have a free one that is not held. The sectors that hold and list them
+    /// are the first free ones.
     fn grow_fat(&mut self) -> Result<()> {
-        let per = self.links_per_sector();
-        let first = self.fat.links.len();
-        let end = ((first + per) as u64 + 1) << self.shift;
-        // A version 3 file ends before 2 GB ([MS-CFB] 2.6.1).
-        if (self.major == 3 && end > 0x8000_0000) || (first + per) as u64 > u64::from(MAX_SECTOR) {
-            return Err(hr::STG_E_MEDIUMFULL);
+        let (links, sectors, lists) = (self.fat.links.len(), self.fat.sectors.len(), self.difat.len());
+        let r = self.describe_more(sectors);
+        let Ok((pages, more)) = r else {
+            self.fat.links.truncate(links);
+            self.fat.sectors.truncate(sectors);
+            self.fat.dirty.truncate(sectors);
+            self.fat.hint = 0;
+            return r.map(|_| ());
+        };
+        for k in sectors..sectors + pages {
+            let s = self.fat.find_free().ok_or(hr::STG_E_MEDIUMFULL)?;
+            self.fat.sectors[k] = s;
+            self.set_link(s, FAT);
         }
-        extend(&mut self.fat.links, per, FREE)?;
-        push(&mut self.fat.dirty, true)?;
-        push(&mut self.fat.sectors, first as u32)?;
-        self.set_link(first as u32, FAT);
-        let listed = HEADER_DIFAT + self.difat.len() * (per - 1);
-        if self.fat.sectors.len() > listed {
-            push(&mut self.difat, first as u32 + 1)?;
-            self.set_link(first as u32 + 1, DIFAT);
+        for _ in lists..lists + more {
+            let s = self.fat.find_free().ok_or(hr::STG_E_MEDIUMFULL)?;
+            self.difat.push(s);
+            self.set_link(s, DIFAT);
         }
-        let lock = (RANGE_LOCK >> self.shift) as usize - 1;
-        if self.major == 4 && (first..first + per).contains(&lock) {
-            self.set_link(lock as u32, END);
-        }
+        self.difat_dirty |= self.fat.sectors.len() > HEADER_DIFAT;
         Ok(())
+    }
+
+    /// Make the table describe more sectors, `sectors` of its own having a
+    /// place: how many it has more, and how many more must list them.
+    fn describe_more(&mut self, sectors: usize) -> Result<(usize, usize)> {
+        let per = self.links_per_sector();
+        loop {
+            let first = self.fat.links.len();
+            let end = ((first + per) as u64 + 1) << self.shift;
+            // A version 3 file ends before 2 GB ([MS-CFB] 2.6.1).
+            if (self.major == 3 && end > 0x8000_0000) || (first + per) as u64 > u64::from(MAX_SECTOR) {
+                return Err(hr::STG_E_MEDIUMFULL);
+            }
+            extend(&mut self.fat.links, per, FREE)?;
+            push(&mut self.fat.dirty, true)?;
+            push(&mut self.fat.sectors, NONE)?;
+            let lock = (RANGE_LOCK >> self.shift) as usize - 1;
+            if self.major == 4
+                && lock >= first
+                && let Some(l) = self.fat.links.get_mut(lock)
+            {
+                *l = END;
+            }
+            let pages = self.fat.sectors.len() - sectors;
+            let lists = self.fat.sectors.len().saturating_sub(HEADER_DIFAT).div_ceil(per - 1);
+            let more = lists.saturating_sub(self.difat.len());
+            self.difat.try_reserve(more).map_err(|_| hr::STG_E_INSUFFICIENTMEMORY)?;
+            // Those, and one for the caller.
+            let need = pages + more + 1;
+            if self.fat.free().take(need).count() == need {
+                return Ok((pages, more));
+            }
+        }
+    }
+
+    // -------------------------------------------------------- moving
+
+    /// Give place `i` of `chain` a sector that no saved state uses; `keep`
+    /// what is in the old one.
+    fn replace(&mut self, chain: &mut [u32], i: usize, keep: bool) -> Result<()> {
+        let old = chain[i];
+        let new = self.append(None)?;
+        if keep {
+            self.copy_sector(old, new)?;
+        }
+        self.set_link(new, chain.get(i + 1).copied().unwrap_or(END));
+        if i > 0 {
+            self.set_link(chain[i - 1], new);
+        }
+        self.set_link(old, FREE);
+        chain[i] = new;
+        Ok(())
+    }
+
+    fn copy_sector(&mut self, old: u32, new: u32) -> Result<()> {
+        let mut buf = [0u8; 4096];
+        let buf = &mut buf[..self.sector_size()];
+        // What is not there reads as zeros.
+        self.get(self.sector_at(old), buf)?;
+        self.put(self.sector_at(new), buf)
+    }
+
+    /// Before `len` bytes at `at` of stream `id` are written in a
+    /// transaction: move the sectors they are in away from what is held.
+    fn unshare(&mut self, id: u32, at: u64, len: u64) -> Result<()> {
+        if !self.transacted || len == 0 {
+            return Ok(());
+        }
+        let end = at + len;
+        if !self.is_mini(id) {
+            return self.change_chain(id, |f, chain| {
+                let size = f.sector_size() as u64;
+                let last = ((end - 1) / size) as usize;
+                let mut moved = false;
+                for i in (at / size) as usize..=last.min(chain.len().saturating_sub(1)) {
+                    if f.fat.held(chain[i] as usize) != 0 {
+                        let from = i as u64 * size;
+                        f.replace(chain, i, from < at || from + size > end)?;
+                        moved = true;
+                    }
+                }
+                Ok(moved)
+            });
+        }
+        let chain = self.take_chain(id)?;
+        let r = self.change_chain(0, |f, root| {
+            let mut moved = false;
+            for &m in chain.iter().take((end.div_ceil(1 << MINI_SHIFT)) as usize).skip((at >> MINI_SHIFT) as usize) {
+                let i = ((u64::from(m) << MINI_SHIFT) >> f.shift) as usize;
+                if root.get(i).is_some_and(|&s| f.fat.held(s as usize) != 0) {
+                    f.replace(root, i, true)?;
+                    moved = true;
+                }
+            }
+            Ok(moved)
+        });
+        self.dir[id as usize].chain = Some(chain);
+        r
+    }
+
+    /// Run `f` on the chain of `id`; it answers whether it changed it.
+    fn change_chain(&mut self, id: u32, f: impl FnOnce(&mut Self, &mut [u32]) -> Result<bool>) -> Result<()> {
+        let mut chain = self.take_chain(id)?;
+        let r = f(self, &mut chain);
+        if let Ok(false) = r {
+            self.dir[id as usize].chain = Some(chain);
+        } else {
+            self.put_chain(id, chain);
+        }
+        r.map(|_| ())
     }
 
     /// Give back the sectors of `chain` past the first `keep`.
@@ -732,9 +1115,14 @@ impl<B: Bytes, A: Alloc> File<B, A> {
         }
         let (table, shift) = if mini { (&self.mini, MINI_SHIFT) } else { (&self.fat, self.shift) };
         let chain = table.chain(&self.a, start)?;
-        if (chain.len() as u64) < size.div_ceil(1 << shift) {
+        // Streams share no sector, so that all of them together have no more
+        // than there are: a small file with the same sectors in many
+        // streams takes no more memory than its size.
+        let followed = self.followed[usize::from(mini)] + chain.len();
+        if (chain.len() as u64) < size.div_ceil(1 << shift) || followed > table.links.len() {
             return Err(hr::STG_E_DOCFILECORRUPT);
         }
+        self.followed[usize::from(mini)] = followed;
         Ok(chain)
     }
 
@@ -747,6 +1135,22 @@ impl<B: Bytes, A: Alloc> File<B, A> {
     }
 
     // -------------------------------------------------------- stream data
+
+    fn get(&mut self, at: u64, buf: &mut [u8]) -> Result<usize> {
+        match &self.copy {
+            Some(c) => Ok(c.read(at, buf)),
+            None => self.b.read_at(at, buf),
+        }
+    }
+
+    fn put(&mut self, at: u64, data: &[u8]) -> Result<()> {
+        match &mut self.copy {
+            Some(c) => c.write(at, data)?,
+            None => self.b.write_at(at, data)?,
+        }
+        self.extent = self.extent.max(at + data.len() as u64);
+        Ok(())
+    }
 
     /// The longest run of `chain`'s bytes from `at` that are together: its
     /// place in what the chain divides, and its length, `max` at most.
@@ -814,7 +1218,7 @@ impl<B: Bytes, A: Alloc> File<B, A> {
                 let (p, n) = f.place(chain, root, at + done as u64, (want - done) as u64)?;
                 let part = &mut buf[done..done + n as usize];
                 // A file cut short reads as zeros.
-                let got = f.b.read_at(p, part)?;
+                let got = f.get(p, part)?;
                 part[got..].fill(0);
                 done += n as usize;
             }
@@ -829,19 +1233,29 @@ impl<B: Bytes, A: Alloc> File<B, A> {
             return Ok(());
         }
         let end = at.checked_add(data.len() as u64).ok_or(hr::STG_E_MEDIUMFULL)?;
+        let old = self.dir[id as usize].size;
+        self.dirty = true;
+        let r = self.write_grown(id, at, end, data);
+        if r.is_err() && self.dir[id as usize].size > old {
+            // What did not get its data does not stay.
+            let _ = self.resize(id, old);
+        }
+        r
+    }
+
+    fn write_grown(&mut self, id: u32, at: u64, end: u64, data: &[u8]) -> Result<()> {
         if at > self.dir[id as usize].size {
             self.set_size(id, at)?;
         }
         if end > self.dir[id as usize].size {
             self.resize(id, end)?;
         }
-        self.dirty = true;
+        self.unshare(id, at, data.len() as u64)?;
         self.with_chain(id, |f, chain, root| {
             let mut done = 0;
             while done < data.len() {
                 let (p, n) = f.place(chain, root, at + done as u64, (data.len() - done) as u64)?;
-                f.b.write_at(p, &data[done..done + n as usize])?;
-                f.extent = f.extent.max(p + n);
+                f.put(p, &data[done..done + n as usize])?;
                 done += n as usize;
             }
             Ok(())
@@ -858,16 +1272,28 @@ impl<B: Bytes, A: Alloc> File<B, A> {
         if size < old {
             return Ok(());
         }
+        let r = self.clear(id, old, size);
+        if r.is_err() {
+            let _ = self.resize(id, old);
+        }
+        r
+    }
+
+    /// Zeros in stream `id` from `from` to `to`.
+    fn clear(&mut self, id: u32, from: u64, to: u64) -> Result<()> {
+        self.unshare(id, from, to - from)?;
         self.with_chain(id, |f, chain, root| {
             let zeros = [0u8; 512];
-            let mut at = old;
-            while at < size {
-                let (p, n) = f.place(chain, root, at, size - at)?;
-                // Past the byte array's end there is nothing old.
+            // Past the byte array's end there is nothing old. What it has
+            // where a copy has nothing is not known.
+            let old = if f.copy.is_some() { u64::MAX } else { f.extent };
+            let mut at = from;
+            while at < to {
+                let (p, n) = f.place(chain, root, at, to - at)?;
                 let mut q = p;
-                while q < (p + n).min(f.extent) {
-                    let k = (p + n).min(f.extent).min(q + 512) - q;
-                    f.b.write_at(q, &zeros[..k as usize])?;
+                while q < (p + n).min(old) {
+                    let k = (p + n).min(old).min(q + 512) - q;
+                    f.put(q, &zeros[..k as usize])?;
                     q += k;
                 }
                 at += n;
@@ -966,12 +1392,328 @@ impl<B: Bytes, A: Alloc> File<B, A> {
         r
     }
 
-    /// Write what changed of the directory, the tables and the header, and
-    /// make the byte array as long as the last sector in use.
-    pub fn flush(&mut self) -> Result<()> {
-        if !self.dirty {
-            return self.b.flush();
+    /// What this file uses is what the array has: held, everything else is
+    /// not.
+    fn hold_ours(&mut self) -> Result<()> {
+        self.fat.hold.clear();
+        self.fat.hint = 0;
+        self.hold_used()
+    }
+
+    /// Hold what this file uses, beside what is held.
+    fn hold_used(&mut self) -> Result<()> {
+        self.hold_room()?;
+        for (h, &l) in self.fat.hold.iter_mut().zip(&self.fat.links) {
+            if l != FREE {
+                *h = (*h).max(OURS);
+            }
         }
+        Ok(())
+    }
+
+    fn hold_room(&mut self) -> Result<()> {
+        let more = self.fat.links.len().saturating_sub(self.fat.hold.len());
+        extend(&mut self.fat.hold, more, 0)
+    }
+
+    /// Hold what the array has in use, which is not this file: another one's
+    /// sectors, or all of what is no compound file.
+    fn hold_theirs(&mut self) -> Result<()> {
+        self.fat.hold.clear();
+        self.fat.hint = 0;
+        let (size, shift) = (self.before.size, self.shift);
+        let b: &mut dyn Bytes = &mut self.b;
+        let theirs = File::open(b, self.a.clone());
+        let mut hold = |from: u64, to: u64| -> Result<()> {
+            // Sector `s` is `s + 1` sector sizes from the start.
+            let to = usize::try_from(to.div_ceil(1 << shift)).map_err(|_| hr::STG_E_INSUFFICIENTMEMORY)?;
+            let (from, to) = (((from >> shift) as usize).saturating_sub(1), to.saturating_sub(1));
+            let more = to.saturating_sub(self.fat.hold.len());
+            extend(&mut self.fat.hold, more, 0)?;
+            self.fat.hold.get_mut(from..to).unwrap_or(&mut []).fill(THEIRS);
+            Ok(())
+        };
+        let Ok(f) = theirs else { return hold(0, size) };
+        hold(0, f.sector_at(0))?;
+        let mut from = 0;
+        while let Some((s, n)) = f.used_run(from) {
+            // A damaged table may name what is not there.
+            let end = f.sector_at(s + n).min(size);
+            if f.sector_at(s) < end {
+                hold(f.sector_at(s), end)?;
+            }
+            from = s + n;
+        }
+        Ok(())
+    }
+
+    /// Begin a save of a transaction's changes, which follow. Nobody else
+    /// saves until [`File::save`] or [`File::cancel`]. `STG_E_NOTCURRENT`
+    /// when `only_if_current` and somebody did since this file was opened or
+    /// last saved.
+    pub fn begin(&mut self, only_if_current: bool) -> Result<()> {
+        self.b.lock(true)?;
+        let r = self.begin_locked(only_if_current);
+        if r.is_err() {
+            self.b.unlock();
+        }
+        r
+    }
+
+    fn begin_locked(&mut self, only_if_current: bool) -> Result<()> {
+        self.put_back()?;
+        let before = First::of(&mut self.b)?;
+        let current = before.same(&self.seen);
+        // Without a copy the data this file did not change was in the array,
+        // and is gone when another state is there.
+        if !current && (only_if_current || self.copy.is_none()) {
+            return Err(hr::STG_E_NOTCURRENT);
+        }
+        let state = self.state()?;
+        self.before = before;
+        self.undo = Some(state);
+        let r = if current { Ok(()) } else { self.hold_theirs() };
+        if let Err(e) = r.and_then(|()| self.hold_used()) {
+            self.go_back();
+            return Err(e);
+        }
+        if !current {
+            self.rewrite = true;
+            if let Some(c) = &mut self.copy {
+                c.runs.clear();
+            }
+        }
+        Ok(())
+    }
+
+    fn state(&self) -> Result<State<A>> {
+        let a = &self.a;
+        let mut dir = Vec::new_in(a.clone());
+        dir.try_reserve_exact(self.dir.len()).map_err(|_| hr::STG_E_INSUFFICIENTMEMORY)?;
+        for e in &self.dir {
+            dir.push(Entry { children: copied(a, &e.children)?, chain: None, ..*e });
+        }
+        Ok(State {
+            fat: self.fat.copy(a)?,
+            difat: copied(a, &self.difat)?,
+            difat_dirty: self.difat_dirty,
+            mini: self.mini.copy(a)?,
+            dir,
+            dir_sectors: copied(a, &self.dir_sectors)?,
+            dir_dirty: copied(a, &self.dir_dirty)?,
+            extent: self.extent,
+            dirty: self.dirty,
+            runs: copied(a, self.copy.as_ref().map_or(&[], |c| &c.runs))?,
+        })
+    }
+
+    fn go_back(&mut self) {
+        let Some(u) = self.undo.take() else { return };
+        (self.fat, self.difat, self.difat_dirty, self.mini) = (u.fat, u.difat, u.difat_dirty, u.mini);
+        (self.dir, self.dir_sectors, self.dir_dirty) = (u.dir, u.dir_sectors, u.dir_dirty);
+        (self.extent, self.dirty, self.rewrite, self.followed) = (u.extent, u.dirty, false, [0; 2]);
+        if let Some(c) = &mut self.copy {
+            c.runs = u.runs;
+            c.bytes.truncate(u.extent as usize);
+        }
+    }
+
+    /// Forget what was done since [`File::begin`]: the file is what it was,
+    /// here and on the array.
+    pub fn cancel(&mut self) {
+        self.go_back();
+        self.shorten();
+        self.b.unlock();
+    }
+
+    /// Give back the room a save that did not happen took.
+    fn shorten(&mut self) {
+        // With parts of the new header there both states' sectors may be
+        // needed.
+        if self.failed.is_none() && self.b.size().is_ok_and(|n| n > self.before.size) {
+            let _ = self.b.set_size(self.before.size);
+        }
+        if self.copy.is_none() {
+            // What is still there is not zero.
+            self.extent = self.b.size().unwrap_or(u64::MAX).max(self.extent);
+        }
+    }
+
+    /// Save what was done since [`File::begin`]. After a failure
+    /// [`File::cancel`] is due. `to_cache`: without waiting for the disk.
+    /// `consolidate`: make the array smaller where that is possible.
+    pub fn save(&mut self, to_cache: bool, consolidate: bool) -> Result<()> {
+        if !self.dirty {
+            // Nothing changed: what others saved meanwhile stays too.
+            self.cancel();
+            return Ok(());
+        }
+        let anew = self.replaces || self.rewrite;
+        self.publish(to_cache)?;
+        self.undo = None;
+        if consolidate || anew {
+            self.consolidate(to_cache);
+        }
+        self.b.unlock();
+        Ok(())
+    }
+
+    /// Move what is at the file's end to where it has free sectors, and save
+    /// that too. A failure leaves the file as large as it was.
+    fn consolidate(&mut self, to_cache: bool) {
+        self.replaces = false;
+        let used = self.fat.links.iter().filter(|&&l| l != FREE).count();
+        // The tables move as well, before they are cut from the end.
+        let end = (used + self.fat.sectors.len() + self.difat.len()) as u32;
+        if self.fat.links.iter().rposition(|&l| l != FREE).is_some_and(|last| last as u32 > end) {
+            let _ = self.gather(end).and_then(|()| self.publish(to_cache));
+        }
+    }
+
+    /// Move every sector past `end` to a free one before it.
+    fn gather(&mut self, end: u32) -> Result<()> {
+        for id in 0..self.dir.len() as u32 {
+            let e = &self.dir[id as usize];
+            if !e.used || (id != 0 && e.meta.kind == Kind::Storage) || e.size == 0 || self.is_mini(id) {
+                continue;
+            }
+            self.change_chain(id, |f, chain| {
+                let mut moved = false;
+                for i in 0..chain.len() {
+                    if chain[i] > end && f.fat.free().next().is_some_and(|s| s < end as usize) {
+                        f.replace(chain, i, true)?;
+                        moved = true;
+                    }
+                }
+                Ok(moved)
+            })?;
+        }
+        // Tables are written elsewhere when they are changed.
+        for (list, dirty) in [
+            (&self.dir_sectors, &mut self.dir_dirty),
+            (&self.mini.sectors, &mut self.mini.dirty),
+            (&self.fat.sectors, &mut self.fat.dirty),
+        ] {
+            for (s, d) in list.iter().zip(dirty) {
+                *d |= *s > end;
+            }
+        }
+        self.difat_dirty |= self.difat.iter().any(|&s| s > end);
+        self.dirty = true;
+        Ok(())
+    }
+
+    /// Save a file that is changed in direct mode.
+    pub fn flush(&mut self, to_cache: bool) -> Result<()> {
+        if self.dirty {
+            self.publish(to_cache)?;
+            if self.replaces {
+                self.consolidate(to_cache);
+            }
+            return Ok(());
+        }
+        if to_cache { Ok(()) } else { self.b.flush() }
+    }
+
+    /// The steps of a save (see the module).
+    fn publish(&mut self, to_cache: bool) -> Result<()> {
+        self.put_back()?;
+        self.make_trees()?;
+        if self.rewrite {
+            self.move_data()?;
+        }
+        self.move_tables()?;
+        // So that what follows the switch needs no memory.
+        self.hold_room()?;
+        let last = self.fat.links.iter().rposition(|&l| l != FREE).map_or(0, |i| i as u64 + 1);
+        let end = (last + 1) << self.shift;
+        if self.b.size()? < end {
+            self.b.set_size(end)?;
+            if self.copy.is_none() {
+                self.extent = end;
+            }
+        }
+        self.write_tables()?;
+        if let Some(c) = &mut self.copy {
+            c.runs.sort_unstable();
+            for &(from, to) in &c.runs {
+                self.b.write_at(from, &c.bytes[from as usize..to as usize])?;
+            }
+        }
+        if !to_cache {
+            self.b.flush()?;
+        }
+        let mut h = [0; HEADER];
+        self.header().write_to(&mut h);
+        self.switch(&h, to_cache)?;
+        // The new state is there. What follows only tidies up.
+        self.saved(h, end);
+        Ok(())
+    }
+
+    /// Write the header `h`, which makes the new state the array's.
+    fn switch(&mut self, h: &[u8; HEADER], to_cache: bool) -> Result<()> {
+        let mut r = self.b.write_at(0, h);
+        if r.is_ok() && !to_cache {
+            r = self.b.flush();
+        }
+        if r.is_err() {
+            // It may be there or not. Both states are, so that the old
+            // header makes the old one whole again.
+            self.failed = Some(*h);
+            let _ = self.put_back();
+        }
+        r
+    }
+
+    /// After a header whose write failed: put the one before it back. Until
+    /// that worked no sector of either state is written to.
+    fn put_back(&mut self) -> Result<()> {
+        let Some(failed) = self.failed else { return Ok(()) };
+        let now = First::of(&mut self.b)?;
+        let old = &self.before;
+        // Bytes of neither are a state somebody else saved since.
+        let parts = now.bytes.iter().zip(&failed).zip(&old.bytes).all(|((n, f), o)| n == f || n == o);
+        if parts && (now.bytes != old.bytes || now.n != old.n) {
+            self.b.write_at(0, &old.bytes[..old.n])?;
+            if old.n < HEADER {
+                self.b.set_size(old.size)?;
+            }
+        }
+        self.b.flush()?;
+        self.failed = None;
+        Ok(())
+    }
+
+    fn saved(&mut self, h: [u8; HEADER], end: u64) {
+        if self.major == 4 && self.before.header().is_none_or(|h| h.major != 4) {
+            // The rest of the header's sector is zero ([MS-CFB] 2.2); what
+            // was there before had bytes of its own in it until now.
+            let _ = self.b.write_at(HEADER as u64, &[0; 4096 - HEADER]);
+        }
+        if self.b.size().is_ok_and(|n| n > end) {
+            let _ = self.b.set_size(end);
+        }
+        self.seen = First { bytes: h, n: HEADER, size: end };
+        self.saves = self.seen.header().map_or(0, |h| h.saves);
+        self.before = self.seen;
+        (self.dirty, self.difat_dirty, self.rewrite) = (false, false, false);
+        self.dir_dirty.fill(false);
+        self.fat.dirty.fill(false);
+        self.mini.dirty.fill(false);
+        self.extent = match &mut self.copy {
+            Some(c) => {
+                c.runs.clear();
+                c.bytes.truncate(end as usize);
+                c.bytes.len() as u64
+            }
+            None => self.b.size().unwrap_or(u64::MAX).max(end),
+        };
+        // `hold_room` was here before.
+        let _ = self.hold_ours();
+    }
+
+    fn make_trees(&mut self) -> Result<()> {
         for s in 0..self.dir.len() {
             if self.dir[s].used && self.dir[s].tree_changed {
                 let ids = copied(&self.a, &self.dir[s].children)?;
@@ -982,6 +1724,102 @@ impl<B: Bytes, A: Alloc> File<B, A> {
                 self.touch(s as u32);
             }
         }
+        Ok(())
+    }
+
+    /// Every sector of the streams is to be written, and none where the
+    /// array's own state has one.
+    fn move_data(&mut self) -> Result<()> {
+        for id in 0..self.dir.len() as u32 {
+            let e = &self.dir[id as usize];
+            if !e.used || (id != 0 && e.meta.kind == Kind::Storage) || e.size == 0 || self.is_mini(id) {
+                continue;
+            }
+            self.change_chain(id, |f, chain| {
+                let mut moved = false;
+                for i in 0..chain.len() {
+                    if f.fat.held(chain[i] as usize) == THEIRS {
+                        f.replace(chain, i, true)?;
+                        moved = true;
+                    } else {
+                        let (from, to) = (f.sector_at(chain[i]), f.sector_at(chain[i] + 1));
+                        if let Some(c) = &mut f.copy {
+                            c.note(from, to)?;
+                        }
+                    }
+                }
+                Ok(moved)
+            })?;
+        }
+        self.dir_dirty.fill(true);
+        self.mini.dirty.fill(true);
+        self.fat.dirty.fill(true);
+        self.difat_dirty = true;
+        Ok(())
+    }
+
+    /// Whether the table sector `s`, `changed` or not, must go elsewhere.
+    fn must_move(&self, s: u32, changed: bool) -> bool {
+        match self.fat.held(s as usize) {
+            0 => false,
+            OURS => changed,
+            _ => true,
+        }
+    }
+
+    /// Move the changed sectors of the directory and the tables away from
+    /// what is held.
+    fn move_tables(&mut self) -> Result<()> {
+        let none = || Vec::new_in(self.a.clone());
+        let mut list = core::mem::replace(&mut self.dir_sectors, none());
+        let r = self.move_chain(&mut list, |f, k| f.dir_dirty[k]);
+        self.dir_sectors = list;
+        r?;
+        let mut list = core::mem::replace(&mut self.mini.sectors, Vec::new_in(self.a.clone()));
+        let r = self.move_chain(&mut list, |f, k| f.mini.dirty[k]);
+        self.mini.sectors = list;
+        r?;
+        // Moving one of these changes what they say, and may take another.
+        // Each is moved once at most.
+        loop {
+            let mut moved = false;
+            for k in 0..self.fat.sectors.len() {
+                if self.must_move(self.fat.sectors[k], self.fat.dirty[k]) {
+                    let s = self.append(None)?;
+                    self.set_link(s, FAT);
+                    let old = core::mem::replace(&mut self.fat.sectors[k], s);
+                    self.set_link(old, FREE);
+                    self.fat.dirty[k] = true;
+                    self.difat_dirty |= k >= HEADER_DIFAT;
+                    moved = true;
+                }
+            }
+            for k in 0..self.difat.len() {
+                if self.must_move(self.difat[k], self.difat_dirty) {
+                    let s = self.append(None)?;
+                    self.set_link(s, DIFAT);
+                    let old = core::mem::replace(&mut self.difat[k], s);
+                    self.set_link(old, FREE);
+                    (self.difat_dirty, moved) = (true, true);
+                }
+            }
+            if !moved {
+                return Ok(());
+            }
+        }
+    }
+
+    fn move_chain(&mut self, list: &mut [u32], dirty: impl Fn(&Self, usize) -> bool) -> Result<()> {
+        for k in 0..list.len() {
+            if self.must_move(list[k], dirty(self, k)) {
+                self.replace(list, k, false)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Write what changed of the directory and the tables.
+    fn write_tables(&mut self) -> Result<()> {
         let size = self.sector_size();
         let mut buf = zeroed(&self.a, size)?;
         for k in 0..self.dir_sectors.len() {
@@ -989,14 +1827,13 @@ impl<B: Bytes, A: Alloc> File<B, A> {
                 for (j, d) in buf.as_chunks_mut::<ENTRY>().0.iter_mut().enumerate() {
                     self.raw_entry(k * (size / ENTRY) + j).write_to(d);
                 }
-                self.write_sector(self.dir_sectors[k], &buf)?;
-                self.dir_dirty[k] = false;
+                self.put(self.sector_at(self.dir_sectors[k]), &buf)?;
             }
         }
-        self.flush_table(true, &mut buf)?;
-        self.flush_table(false, &mut buf)?;
+        self.write_table(true, &mut buf)?;
+        self.write_table(false, &mut buf)?;
         let per = size / 4 - 1;
-        for k in 0..self.difat.len() {
+        for k in 0..if self.difat_dirty { self.difat.len() } else { 0 } {
             let from = HEADER_DIFAT + k * per;
             for (j, d) in buf.as_chunks_mut().0.iter_mut().enumerate() {
                 let v = if j == per {
@@ -1006,42 +1843,72 @@ impl<B: Bytes, A: Alloc> File<B, A> {
                 };
                 *d = v.to_le_bytes();
             }
-            self.write_sector(self.difat[k], &buf)?;
+            self.put(self.sector_at(self.difat[k]), &buf)?;
         }
-        self.saves = self.saves.wrapping_add(1);
-        buf.fill(0);
-        self.header().write_to(&mut buf);
-        self.b.write_at(0, &buf)?;
-        let last = self.fat.links.iter().rposition(|&l| l != FREE).map_or(0, |i| i as u64 + 1);
-        let end = (last + 1) << self.shift;
-        if self.extent != end {
-            self.b.set_size(end)?;
-            self.extent = end;
-        }
-        self.dirty = false;
-        self.b.flush()
-    }
-
-    fn write_sector(&mut self, s: u32, buf: &[u8]) -> Result<()> {
-        let at = self.sector_at(s);
-        self.b.write_at(at, buf)?;
-        self.extent = self.extent.max(at + buf.len() as u64);
         Ok(())
     }
 
-    fn flush_table(&mut self, mini: bool, buf: &mut [u8]) -> Result<()> {
+    fn write_table(&mut self, mini: bool, buf: &mut [u8]) -> Result<()> {
         let per = self.links_per_sector();
         let count = if mini { self.mini.sectors.len() } else { self.fat.sectors.len() };
         for k in 0..count {
-            let t = if mini { &mut self.mini } else { &mut self.fat };
-            if !core::mem::replace(&mut t.dirty[k], false) {
+            let t = if mini { &self.mini } else { &self.fat };
+            if !t.dirty[k] {
                 continue;
             }
             for (d, l) in buf.as_chunks_mut().0.iter_mut().zip(&t.links[k * per..]) {
                 *d = l.to_le_bytes();
             }
-            let s = t.sectors[k];
-            self.write_sector(s, buf)?;
+            let at = self.sector_at(t.sectors[k]);
+            self.put(at, buf)?;
+        }
+        Ok(())
+    }
+
+    /// Go on in `new`, an empty array, with what is saved here. A failure
+    /// leaves this file where it was.
+    pub fn switch_to(&mut self, mut new: B) -> Result<()> {
+        if self.dirty {
+            // Never saved: its first save goes to the new array.
+            let first = First::of(&mut new)?;
+            let old = (self.seen, self.before, self.failed.take());
+            let hold = core::mem::replace(&mut self.fat.hold, Vec::new_in(self.a.clone()));
+            let b = core::mem::replace(&mut self.b, new);
+            (self.seen, self.fat.hint) = (first, 0);
+            let r = self.begin(false).and_then(|()| self.save(false, false).inspect_err(|_| self.cancel()));
+            if r.is_err() {
+                self.b = b;
+                (self.seen, self.before, self.failed) = old;
+                (self.fat.hold, self.fat.hint) = (hold, 0);
+            }
+            return r;
+        }
+        let end = self.seen.size;
+        new.set_size(end)?;
+        let mut buf = zeroed(&self.a, 1 << 16)?;
+        let mut from = 0;
+        while let Some((s, n)) = self.used_run(from) {
+            let (mut at, to) = (self.sector_at(s), self.sector_at(s + n));
+            while at < to {
+                let k = (to - at).min(buf.len() as u64) as usize;
+                let got = self.get(at, &mut buf[..k])?;
+                buf[got..k].fill(0);
+                new.write_at(at, &buf[..k])?;
+                at += k as u64;
+            }
+            from = s + n;
+        }
+        if self.major == 4 {
+            new.write_at(HEADER as u64, &[0; 4096 - HEADER])?;
+        }
+        new.flush()?;
+        new.write_at(0, &self.seen.bytes)?;
+        new.flush()?;
+        self.b = new;
+        self.before = self.seen;
+        self.failed = None;
+        if self.copy.is_none() {
+            self.extent = end;
         }
         Ok(())
     }
@@ -1060,13 +1927,48 @@ impl<B: Bytes, A: Alloc> File<B, A> {
             dir_count: if self.major == 4 { self.dir_sectors.len() as u32 } else { 0 },
             fat_count: self.fat.sectors.len() as u32,
             dir_start: first(&self.dir_sectors),
-            saves: self.saves,
+            // One more than the state it replaces: each saved state is
+            // another, whoever saves.
+            saves: self.before.header().map_or(self.saves, |h| h.saves).wrapping_add(1),
             cutoff: CUTOFF as u32,
             mini_start: first(&self.mini.sectors),
             mini_count: self.mini.sectors.len() as u32,
             difat_start: first(&self.difat),
             difat_count: self.difat.len() as u32,
             difat: core::array::from_fn(|i| self.fat.sectors.get(i).copied().unwrap_or(FREE)),
+        }
+    }
+
+    /// Whether every sector and mini sector is in one chain or free.
+    #[cfg(test)]
+    pub fn audit(&mut self) {
+        extern crate std;
+        let mut used = std::vec![false; self.fat.links.len()];
+        let mut mini = std::vec![false; self.mini.links.len()];
+        let mark = |used: &mut [bool], list: &[u32], what: &str| {
+            for &s in list {
+                assert!(!core::mem::replace(&mut used[s as usize], true), "sector {s} again, in {what}");
+            }
+        };
+        mark(&mut used, &self.fat.sectors, "the table");
+        mark(&mut used, &self.difat, "the list of the table");
+        mark(&mut used, &self.dir_sectors, "the directory");
+        mark(&mut used, &self.mini.sectors, "the mini table");
+        for id in 0..self.dir.len() as u32 {
+            let e = &self.dir[id as usize];
+            if e.used && (id == 0 || e.meta.kind == Kind::Stream) {
+                let is_mini = self.is_mini(id);
+                let chain = self.take_chain(id).unwrap();
+                mark(if is_mini { &mut mini } else { &mut used }, &chain, "a stream");
+                self.dir[id as usize].chain = Some(chain);
+            }
+        }
+        for (s, &l) in self.fat.links.iter().enumerate() {
+            let lock = self.major == 4 && (s as u64 + 1) << self.shift == RANGE_LOCK >> 12 << 12;
+            assert!(lock || used[s] == (l != FREE), "sector {s} is {l:#x}");
+        }
+        for (s, &l) in self.mini.links.iter().enumerate() {
+            assert_eq!(mini[s], l != FREE, "mini sector {s}");
         }
     }
 }

@@ -23,6 +23,8 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
     fn CloseHandle(h: SPtr) -> u32;
     fn CreateFileW(name: Ptr, access: u32, share: u32, security: Ptr, disposition: u32, attributes: u32, template: SPtr) -> u64;
     fn FlushFileBuffers(h: SPtr) -> u32;
+    fn LockFileEx(h: SPtr, flags: u32, reserved: u32, len_lo: u32, len_hi: u32, ov: Ptr) -> u32;
+    fn UnlockFileEx(h: SPtr, reserved: u32, len_lo: u32, len_hi: u32, ov: Ptr) -> u32;
     fn GetFileSizeEx(h: SPtr, size: Ptr) -> u32;
     fn GetFileTime(h: SPtr, created: Ptr, accessed: Ptr, written: Ptr) -> u32;
     fn GetFullPathNameW(name: Ptr, n: u32, buf: Ptr, part: Ptr) -> u32;

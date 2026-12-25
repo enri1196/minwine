@@ -8,6 +8,7 @@ mod names;
 mod oleds;
 mod path;
 mod propset;
+mod save;
 
 use std::alloc::System;
 use std::cell::RefCell;

@@ -23,8 +23,10 @@ fn content(f: &mut File<Mem, System>, id: u32) -> Vec<u8> {
     v
 }
 
+pub type Tree = BTreeMap<String, Option<Vec<u8>>>;
+
 /// Everything below `id`: names to contents (`None` for a storage).
-fn tree(f: &mut File<Mem, System>, id: u32, at: &str, out: &mut BTreeMap<String, Option<Vec<u8>>>) {
+fn tree(f: &mut File<Mem, System>, id: u32, at: &str, out: &mut Tree) {
     for c in f.children(id).to_vec() {
         let m = f.meta(c);
         let path = format!("{at}/{}", String::from_utf16_lossy(m.name.units()));
@@ -38,7 +40,8 @@ fn tree(f: &mut File<Mem, System>, id: u32, at: &str, out: &mut BTreeMap<String,
     }
 }
 
-fn whole(f: &mut File<Mem, System>) -> BTreeMap<String, Option<Vec<u8>>> {
+pub fn whole(f: &mut File<Mem, System>) -> Tree {
+    f.audit();
     let mut m = BTreeMap::new();
     tree(f, 0, "", &mut m);
     m
@@ -74,7 +77,7 @@ fn streams_keep_their_data_as_they_grow_and_shrink() {
                 let data = pattern(from, 3);
                 f.write(s, 0, &data).unwrap();
                 f.set_size(s, to as u64).unwrap();
-                f.flush().unwrap();
+                f.flush(false).unwrap();
                 let mut want = data.clone();
                 want.resize(to, 0);
                 let mut g = File::open(m, System).unwrap();
@@ -150,7 +153,7 @@ fn random_changes_match_a_model() {
                     }
                 }
                 _ => {
-                    f.flush().unwrap();
+                    f.flush(false).unwrap();
                     if rng.below(3) == 0 {
                         f = File::open(m.clone(), System).unwrap();
                         // Entries keep their places in the directory.
@@ -159,7 +162,7 @@ fn random_changes_match_a_model() {
             }
         }
         assert_eq!(whole(&mut f), model);
-        f.flush().unwrap();
+        f.flush(false).unwrap();
         assert_eq!(whole(&mut File::open(m, System).unwrap()), model, "seed {seed}");
     }
 }
@@ -173,11 +176,11 @@ fn a_file_past_the_headers_list_of_table_sectors() {
     for (i, c) in data.chunks(1 << 20).enumerate() {
         f.write(s, (i as u64) << 20, c).unwrap();
     }
-    f.flush().unwrap();
+    f.flush(false).unwrap();
     let mut g = File::open(m.clone(), System).unwrap();
     assert!(content(&mut g, 1) == data);
     g.set_size(1, 10).unwrap();
-    g.flush().unwrap();
+    g.flush(false).unwrap();
     assert!(content(&mut File::open(m, System).unwrap(), 1) == data[..10]);
 }
 
@@ -187,7 +190,7 @@ fn many_elements_are_found_by_name_in_the_order_of_the_format() {
     for i in 0..500 {
         f.add(0, meta(&format!("Element {}", i * 7919 % 500), Kind::Storage)).unwrap();
     }
-    f.flush().unwrap();
+    f.flush(false).unwrap();
     let f = File::open(m, System).unwrap();
     let names: Vec<Name> = f.children(0).iter().map(|&c| f.meta(c).name).collect();
     assert_eq!(names.len(), 500);
@@ -210,7 +213,7 @@ fn files_go_both_ways_between_us_and_the_cfb_crate() {
         let data = content(&mut f, c);
         g.write(id, 0, &data).unwrap();
     }
-    g.flush().unwrap();
+    g.flush(false).unwrap();
     let mut a = Package::open(PACKAGE.to_vec()).unwrap();
     let mut b = Package::open(m.bytes()).unwrap();
     let names = a.table_names();
@@ -260,7 +263,7 @@ fn damaged_files_never_panic() {
             f.write(s, 0, &pattern(k * 2500 + 40, i)).unwrap();
         }
     }
-    f.flush().unwrap();
+    f.flush(false).unwrap();
     let good = m.bytes();
     let mut rng = Rng(77);
     let mut opened = 0;
@@ -293,7 +296,7 @@ fn damaged_files_never_panic() {
         if let Ok(id) = f.add(0, meta("new", Kind::Stream)) {
             let _ = f.write(id, 0, &buf);
         }
-        let _ = f.flush();
+        let _ = f.flush(false);
     }
     assert!(opened > 100, "{opened}");
 }

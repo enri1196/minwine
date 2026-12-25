@@ -8,7 +8,7 @@ use com::hr;
 
 use crate::cfb::{File, Kind, Meta};
 use crate::names::Name;
-use crate::view::{Node, Views};
+use crate::view::{Node, Save, Views};
 use crate::{Alloc, Bytes, Result, push};
 
 pub const STGM_READ: u32 = 0;
@@ -43,8 +43,11 @@ const ALL: u32 = ACCESS
     | STGM_SIMPLE;
 
 /// The flags of `Commit`: `STGC_OVERWRITE`, `_ONLYIFCURRENT`,
-/// `_DANGEROUSLYCOMMITMERELYTODISKCACHE` and `_CONSOLIDATE`.
+/// `_DANGEROUSLYCOMMITMERELYTODISKCACHE` and `_CONSOLIDATE`. A commit never
+/// overwrites the old state, which `STGC_OVERWRITE` only allows.
 pub const STGC_ONLYIFCURRENT: u32 = 2;
+pub const STGC_TO_CACHE: u32 = 4;
+pub const STGC_CONSOLIDATE: u32 = 8;
 const STGC_ALL: u32 = 15;
 
 fn writes(mode: u32) -> bool {
@@ -68,6 +71,11 @@ fn known(mode: u32) -> Result<()> {
 pub fn check_root(mode: u32, create: bool) -> Result<()> {
     known(mode)?;
     let bad = Err(hr::STG_E_INVALIDFLAG);
+    // `IDirectWriterLock`, without which the writer and its readers have no
+    // way to take turns, is not there.
+    if mode & STGM_DIRECT_SWMR != 0 {
+        return bad;
+    }
     let share = mode & SHARE;
     let transacted = mode & STGM_TRANSACTED != 0;
     if !create && mode & (STGM_CREATE | STGM_CONVERT | STGM_DELETEONRELEASE) != 0 {
@@ -77,7 +85,7 @@ pub fn check_root(mode: u32, create: bool) -> Result<()> {
         return bad;
     }
     if transacted {
-        let never = STGM_SIMPLE | STGM_DIRECT_SWMR | STGM_PRIORITY;
+        let never = STGM_SIMPLE | STGM_PRIORITY;
         let snapshot = mode & (STGM_CREATE | STGM_CONVERT) != 0 && mode & STGM_NOSNAPSHOT != 0;
         return if mode & never != 0 || snapshot { bad } else { Ok(()) };
     }
@@ -86,11 +94,6 @@ pub fn check_root(mode: u32, create: bool) -> Result<()> {
     }
     if mode & STGM_PRIORITY != 0 {
         return if create || writes(mode) || mode & STGM_DELETEONRELEASE != 0 { bad } else { Ok(()) };
-    }
-    if mode & STGM_DIRECT_SWMR != 0 {
-        let writer = mode & ACCESS == STGM_READWRITE && share == STGM_SHARE_DENY_WRITE;
-        let reader = !writes(mode) && share == STGM_SHARE_DENY_NONE;
-        return if writer || reader { Ok(()) } else { bad };
     }
     if create && !writes(mode) {
         return bad;
@@ -154,7 +157,10 @@ pub const ROOT: usize = 0;
 
 impl<B: Bytes, A: Alloc> Doc<B, A> {
     /// The file `file`, its root open in `mode` as [`ROOT`].
-    pub fn new(file: File<B, A>, a: A, mode: u32) -> Result<Self> {
+    pub fn new(mut file: File<B, A>, a: A, mode: u32) -> Result<Self> {
+        if mode & STGM_TRANSACTED != 0 {
+            file.transact();
+        }
         let mut d = Doc { views: Views::new(file, a.clone()), open: Vec::new_in(a.clone()), a };
         let node = Node { level: 0, id: 0 };
         d.enter(None, node, mode, Kind::Storage)?;
@@ -253,7 +259,7 @@ impl<B: Bytes, A: Alloc> Doc<B, A> {
     pub fn release(&mut self, i: usize) -> Result<()> {
         self.end_below(i);
         let direct = self.get(i).is_ok_and(|o| o.parent.is_none() && o.view == o.node && writes(o.mode));
-        let r = if direct { self.views.file.flush() } else { Ok(()) };
+        let r = if direct { self.views.file.flush(false) } else { Ok(()) };
         // Its children keep their numbers until their own release.
         self.end(i);
         for o in self.open.iter_mut().flatten() {
@@ -453,13 +459,31 @@ impl<B: Bytes, A: Alloc> Doc<B, A> {
             return Ok(());
         }
         if view == node {
-            return if root && writes(o.mode) { self.views.file.flush() } else { Ok(()) };
+            return if root && writes(o.mode) { self.views.file.flush(flags & STGC_TO_CACHE != 0) } else { Ok(()) };
         }
         if !writes(o.mode) {
             return Err(hr::STG_E_ACCESSDENIED);
         }
-        self.views.commit(view.level)?;
-        if root { self.views.file.flush() } else { Ok(()) }
+        if !root {
+            return self.views.commit(view.level);
+        }
+        let how = Save {
+            only_if_current: flags & STGC_ONLYIFCURRENT != 0,
+            to_cache: flags & STGC_TO_CACHE != 0,
+            consolidate: flags & STGC_CONSOLIDATE != 0,
+        };
+        self.views.save(view.level, how)
+    }
+
+    /// `IRootStorage::SwitchToFile`: go on in `new`, an empty byte array,
+    /// with the contents as last committed. What a transaction has not
+    /// committed stays uncommitted.
+    pub fn switch_to(&mut self, new: B) -> Result<()> {
+        let o = self.get(ROOT)?;
+        if o.view == o.node && writes(o.mode) {
+            self.views.file.flush(false)?;
+        }
+        self.views.file.switch_to(new)
     }
 
     /// `Revert`: a transacted storage forgets its changes and ends what was
