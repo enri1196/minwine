@@ -674,9 +674,12 @@ NVIDIA cards
 
 With NVIDIA's own driver, games find DXVK-NVAPI, NVIDIA's NVAPI on top of
 DXVK and vkd3d-proton: nvapi64.dll in a 64-bit game, nvapi.dll in a 32-bit
-one. minwine has not been tested on an NVIDIA card yet, so reports from one
-are especially welcome. DLSS does not work yet. With the nouveau driver (NVK),
-games find neither DLL.
+one. minwine's makers have no NVIDIA card to test on, so reports from one
+are especially welcome. With the nouveau driver (NVK), games find neither DLL.
+
+DLSS uses the files that NVIDIA's driver installs for Proton, which minwine
+finds by itself. One tester reports it working. To turn DLSS off for a game,
+set its launch options to: MINWINE_DLSS=0 %command%
 
 If a game goes wrong on an NVIDIA card, set its launch options to
 DXVK_NVAPI_LOG_LEVEL=info %command%, start it again, and send
@@ -1008,7 +1011,7 @@ below keep their own licences; NOTICE.txt neither replaces nor limits them.
 
 {nvapi}
   Licence: MIT. Shipped: nvapi64.dll and nvofapi64.dll in guest/system32 and
-  nvapi.dll in guest/syswow64, unmodified (D1080, D1170).
+  nvapi.dll in guest/syswow64, unmodified (D1080, D1170, D1269).
   Texts: guest/licenses/dxvk-nvapi/ (LICENSE and SOURCE.txt).
 
 {mesa}
@@ -2537,6 +2540,7 @@ mod tests {
             "backup/steamuser-<date>",
             "Never send your Steam account name, your Steam ID",
             "MINWINE_FSR_UPGRADE=0 %command%",
+            "MINWINE_DLSS=0 %command%",
             "Remove it",
             "minwine-abc123-x86_64.tar.xz",
             "minwine's OpenGL is Mesa's Zink",

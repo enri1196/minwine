@@ -1,7 +1,8 @@
 //! NVIDIA NGX host-driver DLLs (`_nvngx.dll`, `nvngx.dll`): linked into the
 //! prefix's `System32` when the host NVIDIA driver provides them, matching
 //! `fsr::link_into` (D1022). The runtime hides them on hosts without an NVIDIA
-//! card under NVIDIA's kernel driver (D848).
+//! card under NVIDIA's kernel driver (D848) and in a run with DLSS turned off
+//! (D1269).
 
 use std::fs;
 use std::io;

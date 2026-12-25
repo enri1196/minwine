@@ -178,18 +178,18 @@ pub const UMD_VERSION_DX12: u32 = 3;
 pub const AMD_FSR_PROVIDER: &str = "amdxcffx64.dll";
 
 /// NVIDIA Optical Flow API library from DXVK-NVAPI, needed for DLSS Frame
-/// Generation.
+/// Generation (D1269).
 pub const NVIDIA_OPTICAL_FLOW: &str = "nvofapi64.dll";
 
 /// NVIDIA's host-driver NGX libraries, linked into `System32` when the host
-/// NVIDIA driver provides them (hidden on other hosts, D848).
+/// NVIDIA driver provides them (hidden on other hosts, D848, D1269).
 pub const NVIDIA_NGX_FILES: [&str; 2] = ["_nvngx.dll", "nvngx.dll"];
 
 /// Registry key under `HKLM\SYSTEM\CurrentControlSet` where NGX and Streamline
 /// loaders look up `FullPath` and `NGXPath` for `_nvngx.dll`.
 pub const NVIDIA_NGX_KEY: &str = r"Services\nvlddmkm\NGXCore";
 
-/// The vendor DLLs (D848, D857, D1022): each present in `System32`, or in
+/// The vendor DLLs (D848, D857, D1022, D1269): each present in `System32`, or in
 /// `SysWOW64` if it is a 32-bit one (`nvapi.dll`, D1172), only when a card of
 /// its vendor has a driver.
 pub const DRIVER_FILES: [(u16, &str); 8] = [

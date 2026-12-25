@@ -148,7 +148,7 @@ unpack_dir = "target/deps"
 check_path = "vkd3d-proton-3.2/x64/d3d12core.dll"
 
 # NVIDIA's NVAPI and Optical Flow API over DXVK and vkd3d-proton, loaded
-# unmodified (D1080). The licence is the asset's LICENSE, byte for byte.
+# unmodified (D1080, D1269). The licence is the asset's LICENSE, byte for byte.
 # `tests` is upstream's test program in dll_dir: it links DXVK-NVAPI's code
 # rather than loading `nvapi64.dll`, only `nvapi-check` runs it, and it is
 # never staged or shipped.

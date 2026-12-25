@@ -1,4 +1,4 @@
-DXVK-NVAPI 0.9.3, as minwine stages it (D1080, D1170)
+DXVK-NVAPI 0.9.3, as minwine stages it (D1080, D1170, D1269)
 
 minwine stages the 64-bit nvapi64.dll and nvofapi64.dll of the DXVK-NVAPI 0.9.3
 release into system32 and its 32-bit nvapi.dll into syswow64, unmodified.

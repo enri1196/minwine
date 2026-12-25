@@ -14,7 +14,7 @@ use nt_types::abi::{
     D3dkmtSegmentGroupSizeInfo, D3dkmtSegmentSizeInfo, Luid, Plain,
 };
 
-use crate::{AMD, HardwareId, umd_file};
+use crate::{AMD, HardwareId, NVIDIA, umd_file};
 
 pub const SUCCESS: u32 = 0;
 pub const INVALID_PARAMETER: u32 = 0xC000_000D;
@@ -51,8 +51,8 @@ pub mod qai {
     pub const GETSEGMENTGROUPSIZE: u32 = 42;
     /// `D3DKMT_KMD_DRIVER_VERSION`.
     pub const KMD_DRIVER_VERSION: u32 = 49;
-    /// `D3DKMT_WDDM_2_7_CAPS`: hardware-accelerated GPU scheduling caps
-    /// (Streamline checks `HwSchEnabled` for DLSS Frame Generation).
+    /// `D3DKMT_WDDM_2_7_CAPS`: hardware-accelerated GPU scheduling, for an
+    /// NVIDIA card only (D1269). Streamline reads `HwSchEnabled`.
     pub const WDDM_2_7_CAPS: u32 = 70;
 }
 
@@ -163,6 +163,8 @@ pub fn version_quad(s: &str) -> Option<u64> {
 ///   have (any but an AMD card's D3D12 one, and that one in a 32-bit
 ///   program, D1171): `STATUS_NOT_SUPPORTED` (D857).
 /// - `KMTQAITYPE_UMDRIVERPRIVATE`: see [`umd_private`].
+/// - `KMTQAITYPE_WDDM_2_7_CAPS` for any card but an NVIDIA one:
+///   `STATUS_NOT_SUPPORTED` (D1269).
 pub fn query(a: &Adapter<'_>, ty: u32, data: &mut [u8]) -> u32 {
     if ty == qai::UMDRIVERPRIVATE {
         return match umd_private(a, data.len()) {
@@ -223,7 +225,8 @@ pub fn query(a: &Adapter<'_>, ty: u32, data: &mut [u8]) -> u32 {
             v.write_to(data);
         }
         qai::PHYSICALADAPTERCOUNT => 1u32.write_to(data),
-        qai::WDDM_2_7_CAPS => {
+        // A listed NVIDIA card runs under NVIDIA's own driver (D845).
+        qai::WDDM_2_7_CAPS if a.id.vendor == NVIDIA => {
             (wddm_2_7_caps::HW_SCH_SUPPORTED
                 | wddm_2_7_caps::HW_SCH_ENABLED
                 | wddm_2_7_caps::HW_SCH_ENABLED_BY_DEFAULT)
@@ -388,7 +391,6 @@ mod tests {
         assert_eq!(answer::<u64>(&a, qai::UMD_DRIVER_VERSION), 0x0020_0000_7D1D_07DA);
         assert_eq!(answer::<u64>(&a, qai::KMD_DRIVER_VERSION), 0x0020_0000_7D1D_07DA);
         assert_eq!(answer::<u32>(&a, qai::PHYSICALADAPTERCOUNT), 1);
-        assert_eq!(answer::<u32>(&a, qai::WDDM_2_7_CAPS), 0b111, "WDDM 2.7 HAGS supported and enabled");
         let (st, ids) = answer_to(&a, qai::PHYSICALADAPTERDEVICEIDS, D3dkmtQueryDeviceIds::default());
         let want = D3dkmtQueryDeviceIds {
             physical_adapter_index: 0,
@@ -510,6 +512,23 @@ mod tests {
         let unknown = Adapter { amd_family: 0, amd_revision: 0, ..card() };
         assert_eq!(ask(&unknown, qai::UMDRIVERPRIVATE, AMD_UMD_PRIVATE_SIZE).0, NOT_SUPPORTED);
         assert_eq!(umd_private(&card(), AMD_UMD_PRIVATE_SIZE), Ok(AmdUmdPrivateIds { family: 0x98, revision: 0x51 }));
+    }
+
+    /// D1269: hardware scheduling is supported and enabled on an NVIDIA
+    /// card; another vendor's is not supported, the buffer left as it was.
+    #[test]
+    fn hardware_scheduling_is_nvidia_s_only() {
+        let nvidia = Adapter { id: HardwareId { vendor: 0x10DE, ..card().id }, ..card() };
+        assert_eq!(answer::<u32>(&nvidia, qai::WDDM_2_7_CAPS), 0b111);
+        for len in [0, 3, 5] {
+            assert_eq!(ask(&nvidia, qai::WDDM_2_7_CAPS, len).0, INVALID_PARAMETER, "{len} bytes");
+        }
+        for vendor in [0x1002, 0x8086] {
+            let other = Adapter { id: HardwareId { vendor, ..card().id }, ..card() };
+            let (st, b) = ask(&other, qai::WDDM_2_7_CAPS, 4);
+            assert_eq!(st, NOT_SUPPORTED, "vendor {vendor:#x}");
+            assert!(b.iter().all(|&v| v == 0xAA));
+        }
     }
 
     #[test]
