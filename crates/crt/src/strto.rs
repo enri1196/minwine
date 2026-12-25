@@ -114,8 +114,28 @@ pub struct Float {
 /// sticky digit: more than enough to round any double correctly.
 const KEEP: usize = 800;
 
+/// How a floating-point number may be written (D1191).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Syntax {
+    /// C99's: decimal and hexadecimal numbers, infinities and NaNs.
+    C99,
+    /// The C runtimes' before Visual Studio 2015 (Learn, "Microsoft Visual C++
+    /// change history 2003 - 2015"): decimal numbers only.
+    Old {
+        /// `d` and `D` start an exponent as `e` and `E` do: `strtod`'s
+        /// documented form, `[{d | D | e | E}[sign]digits]`; `scanf`'s has
+        /// `e` and `E` only.
+        d_exponent: bool,
+    },
+}
+
 /// Parse a floating-point number.
 pub fn float(at: impl Fn(usize) -> u32) -> Float {
+    float_in(at, Syntax::C99)
+}
+
+/// [`float`] in the given syntax.
+pub fn float_in(at: impl Fn(usize) -> u32, syntax: Syntax) -> Float {
     let none = Float { value: 0.0, end: 0, range: false };
     let mut i = 0;
     while is_space(at(i)) {
@@ -128,11 +148,12 @@ pub fn float(at: impl Fn(usize) -> u32) -> Float {
     }
     let sign = |v: f64| if neg { -v } else { v };
     let word = |w: &[u8], from: usize| w.iter().enumerate().all(|(k, &c)| lower(at(from + k)) == u32::from(c));
-    if word(b"inf", i) {
+    let c99 = syntax == Syntax::C99;
+    if c99 && word(b"inf", i) {
         let end = if word(b"infinity", i) { i + 8 } else { i + 3 };
         return Float { value: sign(f64::INFINITY), end, range: false };
     }
-    if word(b"nan", i) {
+    if c99 && word(b"nan", i) {
         let mut end = i + 3;
         if at(end) == u32::from(b'(') {
             let mut k = end + 1;
@@ -145,7 +166,7 @@ pub fn float(at: impl Fn(usize) -> u32) -> Float {
         }
         return Float { value: sign(f64::NAN), end, range: false };
     }
-    if at(i) == u32::from(b'0') && lower(at(i + 1)) == u32::from(b'x') {
+    if c99 && at(i) == u32::from(b'0') && lower(at(i + 1)) == u32::from(b'x') {
         if let Some(r) = hex(&at, i + 2) {
             return Float { value: sign(r.value), ..r };
         }
@@ -199,7 +220,8 @@ pub fn float(at: impl Fn(usize) -> u32) -> Float {
         dexp -= 1;
     }
     let mut exp: i64 = 0;
-    if lower(at(i)) == u32::from(b'e') {
+    let mark = lower(at(i));
+    if mark == u32::from(b'e') || (mark == u32::from(b'd') && syntax == (Syntax::Old { d_exponent: true })) {
         let mut k = i + 1;
         let mut eneg = false;
         if at(k) == u32::from(b'-') || at(k) == u32::from(b'+') {
@@ -396,6 +418,28 @@ mod tests {
     fn d(s: &str) -> (f64, usize, bool) {
         let r = float(at(s));
         (r.value, r.end, r.range)
+    }
+
+    /// The old grammar (Learn's `strtod` page before Visual Studio 2015):
+    /// decimal numbers, `d` an exponent mark where asked for.
+    #[test]
+    fn old_floats() {
+        let old = |s: &str, d_exponent| {
+            let r = float_in(at(s), Syntax::Old { d_exponent });
+            (r.value, r.end, r.range)
+        };
+        assert_eq!(old(" -12.75E-1;", true), (-1.275, 10, false));
+        assert_eq!(old("3d2", true), (300.0, 3, false));
+        assert_eq!(old("3D+2", true), (300.0, 4, false));
+        assert_eq!(old("3d2", false), (3.0, 1, false));
+        assert_eq!(old("3d", true), (3.0, 1, false));
+        assert_eq!(d("3d2"), (3.0, 1, false));
+        assert_eq!(old("0x20", true), (0.0, 1, false));
+        assert_eq!(old("infinity", true), (0.0, 0, false));
+        assert_eq!(old("+nan", true), (0.0, 0, false));
+        assert_eq!(old("8e400", true), (f64::INFINITY, 5, true));
+        assert_eq!(old("-8e400", true), (f64::NEG_INFINITY, 6, true));
+        assert_eq!(old("8e-400", true), (0.0, 6, true));
     }
 
     #[test]

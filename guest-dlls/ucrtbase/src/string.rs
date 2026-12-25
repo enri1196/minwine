@@ -11,89 +11,13 @@
 use core::sync::atomic::{AtomicU16, Ordering};
 use nt_types::Ptr;
 
-use crt::locale::Locale;
 use guest_common::ptr::{self, GuestPtr};
+// The cores this DLL shares with msvcrt.dll (D1191).
+use crt::errtext::{MESSAGES, message};
+pub(crate) use crt_text::string::*;
 
-use crate::errno::{self, EINVAL, ERANGE, State};
+use crate::errno::{self, State};
 use crate::ptr::{cstr, strlen};
-use crate::{heap, invalid};
-
-pub(crate) const UPPER: u32 = 0x1;
-pub(crate) const LOWER: u32 = 0x2;
-pub(crate) const DIGIT: u32 = 0x4;
-pub(crate) const SPACE: u32 = 0x8;
-pub(crate) const PUNCT: u32 = 0x10;
-pub(crate) const CONTROL: u32 = 0x20;
-pub(crate) const BLANK: u32 = 0x40;
-pub(crate) const HEX: u32 = 0x80;
-pub(crate) const ALPHA: u32 = 0x100 | UPPER | LOWER;
-
-/// The table bits of `c` (0 to 0x7F) in the "C" locale.
-fn class(c: u32) -> u32 {
-    match c {
-        0x09..=0x0d => SPACE | CONTROL,
-        0x00..=0x1f | 0x7f => CONTROL,
-        0x20 => SPACE | BLANK,
-        0x30..=0x39 => DIGIT | HEX,
-        0x41..=0x46 => 0x100 | UPPER | HEX,
-        0x47..=0x5a => 0x100 | UPPER,
-        0x61..=0x66 => 0x100 | LOWER | HEX,
-        0x67..=0x7a => 0x100 | LOWER,
-        0x21..=0x7e => PUNCT,
-        _ => 0,
-    }
-}
-
-/// Unicode classification for wide characters above 0x7F.
-fn wide_class(c: u32) -> u32 {
-    if c < 0x80 {
-        return class(c);
-    }
-    let Some(ch) = char::from_u32(c) else { return 0 };
-    let mut m = 0;
-    if ch.is_uppercase() {
-        m |= 0x100 | UPPER;
-    } else if ch.is_lowercase() {
-        m |= 0x100 | LOWER;
-    } else if ch.is_alphabetic() {
-        m |= 0x100;
-    }
-    if ch.is_whitespace() {
-        m |= SPACE;
-        if c == 0xa0 || ch == '\u{3000}' {
-            m |= BLANK;
-        }
-    }
-    if ch.is_control() {
-        m |= CONTROL;
-    }
-    if m == 0 && !ch.is_numeric() && c != 0xad {
-        m |= PUNCT;
-    }
-    if ch.is_numeric() && ch.is_ascii_digit() {
-        m |= DIGIT;
-    }
-    m
-}
-
-/// The class bits of byte `c` in state `st`'s `LC_CTYPE` locale: bytes
-/// above 0x7F have classes only in a code page 1252 locale (r1
-/// `locale-os-isalpha-e4` 0 in the OS state's "C").
-fn narrow(st: State, c: i32, mask: u32) -> i32 {
-    narrow_at(crate::locale::state_in(st).get(2), c, mask)
-}
-
-/// [`narrow`] in the `LC_CTYPE` locale `ctype` (D895: a `_locale_t`'s).
-pub(crate) fn narrow_at(ctype: Locale, c: i32, mask: u32) -> i32 {
-    if (0..0x80).contains(&c) {
-        return (class(c as u32) & mask) as i32;
-    }
-    if (0x80..=0xff).contains(&c) && ctype.codepage() == 1252 {
-        let u = rtl::cp1252::to_unicode(c as u8);
-        return (wide_class(u32::from(u)) & mask) as i32;
-    }
-    0
-}
 
 /// `__pctype_func`'s tables, indexed from -128 to 255 as UCRT's: the
 /// "C" locale's and code page 1252's, both from [`narrow`]'s classes.
@@ -171,17 +95,9 @@ twin! {
     isblank, _o_isblank => isblank_in(c: i32) -> i32
 }
 
-fn isblank_in(st: State, c: i32) -> i32 {
-    if c == 0x09 { BLANK as i32 } else { narrow(st, c, BLANK) }
-}
-
 twin! {
     /// `int _isctype(int c, int mask)`
     _isctype, _o__isctype => isctype_in(c: i32, mask: i32) -> i32
-}
-
-fn isctype_in(st: State, c: i32, mask: i32) -> i32 {
-    isctype_l_in(st, c, mask, 0)
 }
 
 // The `_l` forms of the class and case functions (D895): their plain
@@ -193,13 +109,6 @@ twin! {
     _isctype_l, _o__isctype_l => isctype_l_in(c: i32, mask: i32, locale: Ptr) -> i32
 }
 
-fn isctype_l_in(st: State, c: i32, mask: i32, locale: u64) -> i32 {
-    narrow_at(crate::locale::ctype_of(st, locale), c, mask as u32)
-}
-
-/// `_LEADBYTE`: a multibyte lead byte's class bit.
-const LEADBYTE: u32 = 0x8000;
-
 twin! {
     /// `int _isleadbyte_l(int c, _locale_t locale)` (D895, Learn
     /// "isleadbyte, _isleadbyte_l"): the `_LEADBYTE` bit of `(unsigned
@@ -209,17 +118,9 @@ twin! {
     _isleadbyte_l, _o__isleadbyte_l => isleadbyte_l_in(c: i32, locale: Ptr) -> i32
 }
 
-pub(crate) fn isleadbyte_l_in(st: State, c: i32, locale: u64) -> i32 {
-    narrow_at(crate::locale::ctype_of(st, locale), c & 0xff, LEADBYTE)
-}
-
 twin! {
     /// `int tolower(int c)`
     tolower, _o_tolower => tolower_in(c: i32) -> i32
-}
-
-fn tolower_in(st: State, c: i32) -> i32 {
-    tolower_at(crate::locale::state_in(st).get(2), c)
 }
 
 twin! {
@@ -227,47 +128,14 @@ twin! {
     _tolower_l, _o__tolower_l => tolower_l_in(c: i32, locale: Ptr) -> i32
 }
 
-fn tolower_l_in(st: State, c: i32, locale: u64) -> i32 {
-    tolower_at(crate::locale::ctype_of(st, locale), c)
-}
-
-/// `tolower` in the `LC_CTYPE` locale `ctype`.
-pub(crate) fn tolower_at(ctype: Locale, c: i32) -> i32 {
-    if (0x41..=0x5a).contains(&c) { c + 0x20 } else { case_byte(ctype, c, false) }
-}
-
 twin! {
     /// `int toupper(int c)`
     toupper, _o_toupper => toupper_in(c: i32) -> i32
 }
 
-fn toupper_in(st: State, c: i32) -> i32 {
-    toupper_at(crate::locale::state_in(st).get(2), c)
-}
-
 twin! {
     /// `int _toupper_l(int c, _locale_t locale)` (D895)
     _toupper_l, _o__toupper_l => toupper_l_in(c: i32, locale: Ptr) -> i32
-}
-
-fn toupper_l_in(st: State, c: i32, locale: u64) -> i32 {
-    toupper_at(crate::locale::ctype_of(st, locale), c)
-}
-
-/// `toupper` in the `LC_CTYPE` locale `ctype`.
-pub(crate) fn toupper_at(ctype: Locale, c: i32) -> i32 {
-    if (0x61..=0x7a).contains(&c) { c - 0x20 } else { case_byte(ctype, c, true) }
-}
-
-/// A byte above 0x7F maps only in a code page 1252 locale (r1
-/// `locale-os-toupper-e4` 228 in the OS state's "C").
-fn case_byte(ctype: Locale, c: i32, upper: bool) -> i32 {
-    if !(128..=255).contains(&c) || ctype.codepage() != 1252 {
-        return c;
-    }
-    let u = rtl::cp1252::to_unicode(c as u8);
-    let mapped = wide_case_at(ctype, u, upper);
-    rtl::cp1252::from_unicode(mapped).map(i32::from).unwrap_or(c)
 }
 
 /// `int _tolower(int c)`: no range check.
@@ -287,10 +155,6 @@ twin! {
     /// locale, "C" included (r1 `locale-c-iswalpha-e4` and
     /// `locale-c-o-iswalpha-e4` 1), so the twin reads no locale either.
     iswctype, _o_iswctype => iswctype_in(c: u16, mask: u16) -> i32
-}
-
-pub(crate) fn iswctype_in(_st: State, c: u16, mask: u16) -> i32 {
-    if c == 0xffff { 0 } else { (wide_class(u32::from(c)) & u32::from(mask)) as i32 }
 }
 
 twin_l! {
@@ -345,17 +209,9 @@ twin! {
     towlower, _o_towlower => towlower_in(c: u16) -> u16
 }
 
-fn towlower_in(st: State, c: u16) -> u16 {
-    wide_case(st, c, false)
-}
-
 twin! {
     /// `wint_t towupper(wint_t c)`: as `towlower`.
     towupper, _o_towupper => towupper_in(c: u16) -> u16
-}
-
-fn towupper_in(st: State, c: u16) -> u16 {
-    wide_case(st, c, true)
 }
 
 twin! {
@@ -363,56 +219,12 @@ twin! {
     _towlower_l, _o__towlower_l => towlower_l_in(c: u16, locale: Ptr) -> u16
 }
 
-fn towlower_l_in(st: State, c: u16, locale: u64) -> u16 {
-    wide_case_at(crate::locale::ctype_of(st, locale), c, false)
-}
-
 twin! {
     /// `wint_t _towupper_l(wint_t c, _locale_t locale)` (D895)
     _towupper_l, _o__towupper_l => towupper_l_in(c: u16, locale: Ptr) -> u16
 }
 
-fn towupper_l_in(st: State, c: u16, locale: u64) -> u16 {
-    wide_case_at(crate::locale::ctype_of(st, locale), c, true)
-}
-
-/// The wide case mapping in state `st`'s `LC_CTYPE` locale (D889).
-pub fn wide_case(st: State, c: u16, upper: bool) -> u16 {
-    wide_case_at(crate::locale::state_in(st).get(2), c, upper)
-}
-
-/// The wide case mapping in the `LC_CTYPE` locale `ctype` (D889, D895): in
-/// "C" only A to Z and a to z map (r1 `locale-c-towlower-c4` and
-/// `locale-c-o-towlower-c4` 196; `towupper` and the units above U+00FF
-/// inferred from them); in the other locales the Unicode simple mapping
-/// (partial: Windows uses its own NLS tables).
-pub(crate) fn wide_case_at(ctype: Locale, c: u16, upper: bool) -> u16 {
-    if ctype == Locale::C {
-        return match c {
-            0x41..=0x5a if !upper => c + 0x20,
-            0x61..=0x7a if upper => c - 0x20,
-            _ => c,
-        };
-    }
-    let Some(ch) = char::from_u32(u32::from(c)).filter(|_| c != 0xffff) else { return c };
-    let pair = if upper {
-        let mut m = ch.to_uppercase();
-        (m.next(), m.next())
-    } else {
-        let mut m = ch.to_lowercase();
-        (m.next(), m.next())
-    };
-    match pair {
-        (Some(x), None) if (x as u32) < 0x10000 => x as u32 as u16,
-        _ => c,
-    }
-}
-
 // ------------------------------------------------------------ narrow strings
-
-fn sign(o: core::cmp::Ordering) -> i32 {
-    o as i32
-}
 
 /// `int strcmp(const char *a, const char *b)`
 #[unsafe(no_mangle)]
@@ -432,27 +244,6 @@ pub extern "C" fn strncmp(a: Ptr, b: Ptr, n: Ptr) -> i32 {
     sign(a.cmp(b))
 }
 
-/// The string at `addr`, at most `n` bytes.
-pub(crate) fn bounded<'a>(addr: u64, n: u64) -> &'a [u8] {
-    if n == 0 {
-        return &[];
-    }
-    let s = GuestPtr::<u8>::new(addr);
-    let mut len = 0u64;
-    while len < n && s.add(len as usize).read() != 0 {
-        len += 1;
-    }
-    ptr::bytes(addr, len as usize)
-}
-
-fn fold(a: &[u8], b: &[u8]) -> i32 {
-    let l = |c: &u8| c.to_ascii_lowercase();
-    sign(a.iter().map(l).cmp(b.iter().map(l)))
-}
-
-/// `_NLSCMPERROR`.
-pub(crate) const NLSCMPERROR: i32 = i32::MAX;
-
 // The case-insensitive and collating compares and their OS-mode twins
 // (D888 moved them to the locale class; D889). Ours fold A to Z only and
 // collate by code unit in every locale (partial, as the plain functions:
@@ -463,26 +254,9 @@ twin! {
     _stricmp, _o__stricmp => stricmp_in(a: Ptr, b: Ptr) -> i32
 }
 
-fn stricmp_in(st: State, a: u64, b: u64) -> i32 {
-    if a == 0 || b == 0 {
-        return invalid::fail_in(st, NLSCMPERROR);
-    }
-    fold(cstr(a), cstr(b))
-}
-
 twin! {
     /// `int _strnicmp(const char *a, const char *b, size_t n)`
     _strnicmp, _o__strnicmp => strnicmp_in(a: Ptr, b: Ptr, n: Ptr) -> i32
-}
-
-fn strnicmp_in(st: State, a: u64, b: u64, n: u64) -> i32 {
-    if n == 0 {
-        return 0;
-    }
-    if a == 0 || b == 0 {
-        return invalid::fail_in(st, NLSCMPERROR);
-    }
-    fold(bounded(a, n), bounded(b, n))
 }
 
 twin! {
@@ -492,16 +266,6 @@ twin! {
     /// invalid parameter, `_NLSCMPERROR` with `EINVAL` (Learn "_memicmp,
     /// _memicmp_l").
     _memicmp, _o__memicmp => memicmp_in(a: Ptr, b: Ptr, n: Ptr) -> i32
-}
-
-fn memicmp_in(st: State, a: u64, b: u64, n: u64) -> i32 {
-    if n == 0 {
-        return 0;
-    }
-    if a == 0 || b == 0 {
-        return invalid::fail_in(st, NLSCMPERROR);
-    }
-    fold(ptr::bytes(a, n as usize), ptr::bytes(b, n as usize))
 }
 
 // The compares' `_l` forms (D895): their plain function's core, which folds
@@ -566,14 +330,7 @@ pub extern "C" fn strcat(dst: Ptr, src: Ptr) -> u64 {
 /// `char *strncat(char *dst, const char *src, size_t n)`
 #[unsafe(no_mangle)]
 pub extern "C" fn strncat(dst: Ptr, src: Ptr, n: Ptr) -> u64 {
-    let dst = nt_types::wide(dst);
-    let src = nt_types::wide(src);
-    let n = nt_types::wide(n);
-    let end = dst + strlen(dst) as u64;
-    let k = bounded(src, n).len() as u64;
-    ptr::copy(end, src, k);
-    GuestPtr::<u8>::new(end).add(k as usize).write(0);
-    dst
+    crt_text::string::strncat(nt_types::wide(dst), nt_types::wide(src), nt_types::wide(n))
 }
 
 /// `char *strchr(const char *s, int c)`: the terminator counts.
@@ -623,14 +380,6 @@ pub extern "C" fn memchr(s: Ptr, c: i32, n: Ptr) -> u64 {
     ptr::bytes(s, n as usize).iter().position(|&b| b == c as u8).map_or(0, |i| s + i as u64)
 }
 
-fn set_of(addr: u64) -> [bool; 256] {
-    let mut set = [false; 256];
-    for &b in cstr(addr) {
-        set[usize::from(b)] = true;
-    }
-    set
-}
-
 /// `size_t strspn(const char *s, const char *accept)`
 #[unsafe(no_mangle)]
 pub extern "C" fn strspn(s: Ptr, accept: Ptr) -> u64 {
@@ -663,41 +412,7 @@ pub extern "C" fn strpbrk(s: Ptr, accept: Ptr) -> u64 {
 /// parameter validation for `_mbsrev` only).
 #[unsafe(no_mangle)]
 pub extern "C" fn _strrev(s: Ptr) -> u64 {
-    let s = nt_types::wide(s);
-    let p = GuestPtr::<u8>::new(s);
-    let (mut i, mut j) = (0, strlen(s));
-    while i + 1 < j {
-        j -= 1;
-        let (a, b) = (p.add(i).read(), p.add(j).read());
-        p.add(i).write(b);
-        p.add(j).write(a);
-        i += 1;
-    }
-    s
-}
-
-/// `_strlwr`/`_strupr` (D435): each byte through the locale's `tolower` or
-/// `toupper` (ASCII in the "C" locale, cp1252's letters in a 1252
-/// locale). A NULL string is an invalid parameter: NULL and `EINVAL`.
-/// The `_l` forms (D895) map in the `_locale_t`'s `LC_CTYPE` locale, or the
-/// calling state's for NULL; the plain functions are them with NULL.
-fn map_case_in_place(st: State, s: u64, upper: bool, locale: u64) -> u64 {
-    if s == 0 {
-        return invalid::fail_in(st, 0);
-    }
-    let ctype = crate::locale::ctype_of(st, locale);
-    let mut p = s;
-    loop {
-        let c = ptr::read_u8(p);
-        if c == 0 {
-            return s;
-        }
-        let m = if upper { toupper_at(ctype, i32::from(c)) } else { tolower_at(ctype, i32::from(c)) };
-        if m != i32::from(c) {
-            ptr::write_u8(p, m as u8);
-        }
-        p += 1;
-    }
+    strrev(nt_types::wide(s))
 }
 
 twin! {
@@ -705,17 +420,9 @@ twin! {
     _strlwr, _o__strlwr => strlwr_in(s: Ptr) -> u64
 }
 
-fn strlwr_in(st: State, s: u64) -> u64 {
-    strlwr_l_in(st, s, 0)
-}
-
 twin! {
     /// `char *_strlwr_l(char *s, _locale_t locale)` (D895)
     _strlwr_l, _o__strlwr_l => strlwr_l_in(s: Ptr, locale: Ptr) -> u64
-}
-
-fn strlwr_l_in(st: State, s: u64, locale: u64) -> u64 {
-    map_case_in_place(st, s, false, locale)
 }
 
 twin! {
@@ -723,47 +430,14 @@ twin! {
     _strupr, _o__strupr => strupr_in(s: Ptr) -> u64
 }
 
-fn strupr_in(st: State, s: u64) -> u64 {
-    strupr_l_in(st, s, 0)
-}
-
 twin! {
     /// `char *_strupr_l(char *s, _locale_t locale)` (D895)
     _strupr_l, _o__strupr_l => strupr_l_in(s: Ptr, locale: Ptr) -> u64
 }
 
-fn strupr_l_in(st: State, s: u64, locale: u64) -> u64 {
-    map_case_in_place(st, s, true, locale)
-}
-
-/// `_strlwr_s` and `_strupr_s` (D894): `_wcslwr_s`'s checks
-/// (`crt::secure::in_place`: a NULL string or a size of 0 `EINVAL`, a string
-/// not terminated within its size `EINVAL` and emptied, each with the
-/// handler), then each byte as `_strlwr`/`_strupr` maps it in the state's
-/// locale.
-fn narrow_case_s(st: State, s: u64, size: u64, upper: bool, locale: u64) -> i32 {
-    let len = if s != 0 && size != 0 { bounded(s, size).len() as u64 } else { 0 };
-    if let Err(crt::secure::Outcome::Fail { errno: e, clear }) = crt::secure::in_place(s != 0, size, len) {
-        if clear {
-            ptr::write_u8(s, 0);
-        }
-        return invalid::fail_in(st, e);
-    }
-    map_case_in_place(st, s, upper, locale);
-    0
-}
-
-fn strlwr_s_in(st: State, s: u64, size: u64) -> i32 {
-    strlwr_s_l_in(st, s, size, 0)
-}
-
 twin! {
     /// `errno_t _strlwr_s(char *str, size_t numberOfElements)` (D894)
     _strlwr_s, _o__strlwr_s => strlwr_s_in(s: Ptr, size: Ptr) -> i32
-}
-
-fn strlwr_s_l_in(st: State, s: u64, size: u64, locale: u64) -> i32 {
-    narrow_case_s(st, s, size, false, locale)
 }
 
 twin! {
@@ -772,17 +446,9 @@ twin! {
     _strlwr_s_l, _o__strlwr_s_l => strlwr_s_l_in(s: Ptr, size: Ptr, locale: Ptr) -> i32
 }
 
-fn strupr_s_in(st: State, s: u64, size: u64) -> i32 {
-    strupr_s_l_in(st, s, size, 0)
-}
-
 twin! {
     /// `errno_t _strupr_s(char *str, size_t numberOfElements)` (D894)
     _strupr_s, _o__strupr_s => strupr_s_in(s: Ptr, size: Ptr) -> i32
-}
-
-fn strupr_s_l_in(st: State, s: u64, size: u64, locale: u64) -> i32 {
-    narrow_case_s(st, s, size, true, locale)
 }
 
 twin! {
@@ -799,10 +465,6 @@ twin! {
     _wcsupr, _o__wcsupr => wcsupr_in(s: Ptr) -> u64
 }
 
-fn wcsupr_in(st: State, s: u64) -> u64 {
-    wide_case_in_place(st, s, true, 0)
-}
-
 twin! {
     /// `wchar_t *_wcsupr_l(wchar_t *str, _locale_t locale)` (D895): `_wcsupr`
     /// in the `_locale_t`'s `LC_CTYPE` locale, or the calling state's for
@@ -810,81 +472,9 @@ twin! {
     _wcsupr_l, _o__wcsupr_l => wcsupr_l_in(s: Ptr, locale: Ptr) -> u64
 }
 
-fn wcsupr_l_in(st: State, s: u64, locale: u64) -> u64 {
-    wide_case_in_place(st, s, true, locale)
-}
-
-/// `_wcsupr` and `_wcslwr` (D796, D894) and their `_l` forms (D895): each
-/// unit through the `towupper` or `towlower` of the `_locale_t`'s
-/// `LC_CTYPE` locale (the calling state's for NULL), in place.
-fn wide_case_in_place(st: State, s: u64, upper: bool, locale: u64) -> u64 {
-    if s == 0 {
-        return invalid::fail_in(st, 0);
-    }
-    let ctype = crate::locale::ctype_of(st, locale);
-    let p = GuestPtr::<u16>::new(s);
-    let mut i = 0usize;
-    loop {
-        let c = p.add(i).read();
-        if c == 0 {
-            return s;
-        }
-        let u = wide_case_at(ctype, c, upper);
-        if u != c {
-            p.add(i).write(u);
-        }
-        i += 1;
-    }
-}
-
 twin! {
     /// `char *_strdup(const char *s)`: NULL gives NULL.
     _strdup, _o__strdup => strdup_in(s: Ptr) -> u64
-}
-
-fn strdup_in(st: State, s: u64) -> u64 {
-    if s == 0 {
-        return 0;
-    }
-    let n = strlen(s) as u64 + 1;
-    let p = heap::alloc_in(st, n, false);
-    if p != 0 {
-        ptr::copy(p, s, n);
-    }
-    p
-}
-
-/// `strtok`'s scan from `s` (or the saved position at `ctx`).
-fn tok(s: u64, delim: u64, ctx: u64) -> u64 {
-    let set = set_of(delim);
-    let mut p = if s != 0 { s } else { ptr::read_ptr(ctx) };
-    if p == 0 {
-        return 0;
-    }
-    while ptr::read_u8(p) != 0 && set[usize::from(ptr::read_u8(p))] {
-        p += 1;
-    }
-    if ptr::read_u8(p) == 0 {
-        ptr::write_ptr(ctx, 0);
-        return 0;
-    }
-    let start = p;
-    while ptr::read_u8(p) != 0 && !set[usize::from(ptr::read_u8(p))] {
-        p += 1;
-    }
-    if ptr::read_u8(p) != 0 {
-        ptr::write_u8(p, 0);
-        p += 1;
-    }
-    ptr::write_ptr(ctx, p);
-    start
-}
-
-fn strtok_in(st: State, s: u64, delim: u64) -> u64 {
-    if delim == 0 {
-        return invalid::fail_in(st, 0);
-    }
-    tok(s, delim, st.strtok().addr())
 }
 
 twin! {
@@ -901,64 +491,6 @@ twin! {
     strtok_s, _o_strtok_s => strtok_s_in(s: Ptr, delim: Ptr, context: Ptr) -> u64
 }
 
-fn strtok_s_in(st: State, s: u64, delim: u64, context: u64) -> u64 {
-    if delim == 0 || context == 0 || (s == 0 && ptr::read_ptr(context) == 0) {
-        return invalid::fail_in(st, 0);
-    }
-    tok(s, delim, context)
-}
-
-/// Windows' `strerror` messages, by `errno`.
-const MESSAGES: [&[u8]; 43] = [
-    b"No error\0",
-    b"Operation not permitted\0",
-    b"No such file or directory\0",
-    b"No such process\0",
-    b"Interrupted function call\0",
-    b"Input/output error\0",
-    b"No such device or address\0",
-    b"Arg list too long\0",
-    b"Exec format error\0",
-    b"Bad file descriptor\0",
-    b"No child processes\0",
-    b"Resource temporarily unavailable\0",
-    b"Not enough space\0",
-    b"Permission denied\0",
-    b"Bad address\0",
-    b"Unknown error\0",
-    b"Resource device\0",
-    b"File exists\0",
-    b"Improper link\0",
-    b"No such device\0",
-    b"Not a directory\0",
-    b"Is a directory\0",
-    b"Invalid argument\0",
-    b"Too many open files in system\0",
-    b"Too many open files\0",
-    b"Inappropriate I/O control operation\0",
-    b"Unknown error\0",
-    b"File too large\0",
-    b"No space left on device\0",
-    b"Invalid seek\0",
-    b"Read-only file system\0",
-    b"Too many links\0",
-    b"Broken pipe\0",
-    b"Domain error\0",
-    b"Result too large\0",
-    b"Unknown error\0",
-    b"Resource deadlock avoided\0",
-    b"Unknown error\0",
-    b"Filename too long\0",
-    b"No locks available\0",
-    b"Function not implemented\0",
-    b"Directory not empty\0",
-    b"Illegal byte sequence\0",
-];
-
-pub fn message(e: i32) -> &'static [u8] {
-    usize::try_from(e).ok().and_then(|i| MESSAGES.get(i)).copied().unwrap_or(b"Unknown error\0")
-}
-
 /// `char *strerror(int errnum)`
 #[unsafe(no_mangle)]
 pub extern "C" fn strerror(errnum: i32) -> u64 {
@@ -970,81 +502,11 @@ twin! {
     strerror_s, _o_strerror_s => strerror_s_in(buffer: Ptr, size: Ptr, errnum: i32) -> i32
 }
 
-fn strerror_s_in(st: State, buffer: u64, size: u64, errnum: i32) -> i32 {
-    if buffer == 0 || size == 0 {
-        return invalid::fail_in(st, EINVAL);
-    }
-    let m = message(errnum);
-    let k = (m.len() as u64 - 1).min(size - 1);
-    ptr::copy(buffer, m.as_ptr() as u64, k);
-    GuestPtr::<u8>::new(buffer).add(k as usize).write(0);
-    if k < m.len() as u64 - 1 { ERANGE } else { 0 }
-}
-
 // The `_strerror` and `_wcserror` families (D894). The message is the one
 // `strerror` gives; the `errno` read is the calling state's, and the
 // buffers that `_strerror`, `_wcserror` and `__wcserror` return are the
 // calling state's own (Learn's "Global state in the CRT" lists the
 // `strerror` buffers; r1 `buffers-strerror-*`, D888).
-
-/// The longest prefix Learn allows `_strerror` ("at most 94 characters");
-/// a longer one is cut there (inferred).
-const PREFIX_MAX: usize = 94;
-/// The units of the `_strerror` texts' buffers.
-const ERROR_TEXT: usize = 136;
-
-/// "prefix: message\n" (Learn "_strerror, _wcserror, ..."), or "message\n"
-/// for a NULL prefix, or the bare message when `newline` is false (the
-/// `_wcserror` forms): the units, at most `ERROR_TEXT - 1`, and how many.
-/// The prefix is read in `unit`-byte units.
-fn error_text(prefix: u64, unit: u64, e: i32, newline: bool) -> ([u16; ERROR_TEXT], usize) {
-    let mut out = [0u16; ERROR_TEXT];
-    let mut n = 0;
-    if prefix != 0 {
-        let at = |i: usize| {
-            if unit == 2 {
-                GuestPtr::<u16>::new(prefix).add(i).read()
-            } else {
-                u16::from(GuestPtr::<u8>::new(prefix).add(i).read())
-            }
-        };
-        while n < PREFIX_MAX && at(n) != 0 {
-            out[n] = at(n);
-            n += 1;
-        }
-        out[n] = u16::from(b':');
-        out[n + 1] = u16::from(b' ');
-        n += 2;
-    }
-    let m = message(e);
-    for &b in &m[..m.len() - 1] {
-        out[n] = u16::from(b);
-        n += 1;
-    }
-    if newline {
-        out[n] = u16::from(b'\n');
-        n += 1;
-    }
-    (out, n)
-}
-
-/// Store `text` at `dst` in `unit`-byte units, terminated.
-fn put_units(dst: u64, text: &[u16], unit: u64) {
-    for (i, &u) in text.iter().chain(core::iter::once(&0)).enumerate() {
-        if unit == 2 {
-            GuestPtr::<u16>::new(dst).add(i).write(u);
-        } else {
-            GuestPtr::<u8>::new(dst).add(i).write(u as u8);
-        }
-    }
-}
-
-fn strerror_prefixed_in(st: State, prefix: u64) -> u64 {
-    let (text, n) = error_text(prefix, 1, errno::get_in(st), true);
-    let buf = st.strerror_buf();
-    put_units(buf, &text[..n], 1);
-    buf
-}
 
 twin! {
     /// `char *_strerror(const char *strErrMsg)` (D894, Learn "strerror,
@@ -1055,23 +517,6 @@ twin! {
     _strerror, _o__strerror => strerror_prefixed_in(prefix: Ptr) -> u64
 }
 
-/// Copy `text` into the caller's `size`-unit buffer, cut to fit: `strerror_s`'s
-/// rules (a NULL buffer or a size of 0 an invalid parameter, `EINVAL`; a cut
-/// text `ERANGE` without the handler, as `strerror_s` here).
-fn error_text_s(st: State, buffer: u64, size: u64, text: &[u16], unit: u64) -> i32 {
-    if buffer == 0 || size == 0 {
-        return invalid::fail_in(st, EINVAL);
-    }
-    let k = (text.len() as u64).min(size - 1) as usize;
-    put_units(buffer, &text[..k], unit);
-    if k < text.len() { ERANGE } else { 0 }
-}
-
-fn strerror_prefixed_s_in(st: State, buffer: u64, size: u64, prefix: u64) -> i32 {
-    let (text, n) = error_text(prefix, 1, errno::get_in(st), true);
-    error_text_s(st, buffer, size, &text[..n], 1)
-}
-
 twin! {
     /// `errno_t _strerror_s(char *buffer, size_t sizeInBytes, const char
     /// *strErrMsg)` (D894): `_strerror`'s text in the caller's buffer, with
@@ -1079,25 +524,11 @@ twin! {
     _strerror_s, _o__strerror_s => strerror_prefixed_s_in(buffer: Ptr, size: Ptr, prefix: Ptr) -> i32
 }
 
-fn wcserror_in(st: State, errnum: i32) -> u64 {
-    let (text, n) = error_text(0, 2, errnum, false);
-    let buf = st.wcserror_buf();
-    put_units(buf, &text[..n], 2);
-    buf
-}
-
 twin! {
     /// `wchar_t *_wcserror(int errnum)` (D894): `strerror`'s message in
     /// UTF-16, in the state's own buffer, which `__wcserror` shares
     /// (inferred).
     _wcserror, _o__wcserror => wcserror_in(errnum: i32) -> u64
-}
-
-fn wcserror_prefixed_in(st: State, prefix: u64) -> u64 {
-    let (text, n) = error_text(prefix, 2, errno::get_in(st), true);
-    let buf = st.wcserror_buf();
-    put_units(buf, &text[..n], 2);
-    buf
 }
 
 twin! {
@@ -1112,11 +543,6 @@ twin! {
 pub extern "C" fn __wcserror_s(buffer: Ptr, size: Ptr, prefix: Ptr) -> i32 {
     let (text, n) = error_text(nt_types::wide(prefix), 2, errno::get_in(State::App), true);
     error_text_s(State::App, nt_types::wide(buffer), nt_types::wide(size), &text[..n], 2)
-}
-
-fn wcserror_s_in(st: State, buffer: u64, size: u64, errnum: i32) -> i32 {
-    let (text, n) = error_text(0, 2, errnum, false);
-    error_text_s(st, buffer, size, &text[..n], 2)
 }
 
 twin! {
@@ -1184,33 +610,6 @@ twin! {
 
 // -------------------------------------------------------------- wide strings
 
-fn wlen(s: u64) -> u64 {
-    ptr::wcslen(s) as u64
-}
-
-fn wbounded(s: u64, n: u64) -> u64 {
-    let mut k = 0;
-    while k < n && GuestPtr::<u16>::new(s).add(k as usize).read() != 0 {
-        k += 1;
-    }
-    k
-}
-
-fn wcmp(a: u64, b: u64, n: u64, fold: bool) -> i32 {
-    let f = |c: u16| if fold && (0x41..=0x5a).contains(&c) { c + 0x20 } else { c };
-    let (a, b) = (GuestPtr::<u16>::new(a), GuestPtr::<u16>::new(b));
-    for i in 0..n as usize {
-        let (x, y) = (f(a.add(i).read()), f(b.add(i).read()));
-        if x != y {
-            return if x < y { -1 } else { 1 };
-        }
-        if x == 0 {
-            return 0;
-        }
-    }
-    0
-}
-
 /// `size_t wcslen(const wchar_t *s)`
 #[unsafe(no_mangle)]
 pub extern "C" fn wcslen(s: Ptr) -> u64 {
@@ -1248,26 +647,9 @@ twin! {
     _wcsicmp, _o__wcsicmp => wcsicmp_in(a: Ptr, b: Ptr) -> i32
 }
 
-fn wcsicmp_in(st: State, a: u64, b: u64) -> i32 {
-    if a == 0 || b == 0 {
-        return invalid::fail_in(st, NLSCMPERROR);
-    }
-    wcmp(a, b, u64::MAX, true)
-}
-
 twin! {
     /// `int _wcsnicmp(const wchar_t *a, const wchar_t *b, size_t n)`
     _wcsnicmp, _o__wcsnicmp => wcsnicmp_in(a: Ptr, b: Ptr, n: Ptr) -> i32
-}
-
-fn wcsnicmp_in(st: State, a: u64, b: u64, n: u64) -> i32 {
-    if n == 0 {
-        return 0;
-    }
-    if a == 0 || b == 0 {
-        return invalid::fail_in(st, NLSCMPERROR);
-    }
-    wcmp(a, b, n, true)
 }
 
 twin_l! {
@@ -1294,47 +676,25 @@ pub extern "C" fn wcscpy(dst: Ptr, src: Ptr) -> u64 {
 /// `wchar_t *wcsncpy(wchar_t *dst, const wchar_t *src, size_t n)`
 #[unsafe(no_mangle)]
 pub extern "C" fn wcsncpy(dst: Ptr, src: Ptr, n: Ptr) -> u64 {
-    let dst = nt_types::wide(dst);
-    let src = nt_types::wide(src);
-    let n = nt_types::wide(n);
-    let k = wbounded(src, n);
-    ptr::copy(dst, src, 2 * k);
-    ptr::fill(dst + 2 * k, 2 * (n - k), 0);
-    dst
+    crt_text::string::wcsncpy(nt_types::wide(dst), nt_types::wide(src), nt_types::wide(n))
 }
 
 /// `wchar_t *wcscat(wchar_t *dst, const wchar_t *src)`
 #[unsafe(no_mangle)]
 pub extern "C" fn wcscat(dst: Ptr, src: Ptr) -> u64 {
-    let dst = nt_types::wide(dst);
-    let src = nt_types::wide(src);
-    wcscpy(nt_types::narrow(dst + 2 * wlen(dst)), nt_types::narrow(src));
-    dst
+    crt_text::string::wcscat(nt_types::wide(dst), nt_types::wide(src))
 }
 
 /// `wchar_t *wcschr(const wchar_t *s, wchar_t c)`
 #[unsafe(no_mangle)]
 pub extern "C" fn wcschr(s: Ptr, c: u16) -> u64 {
-    let s = nt_types::wide(s);
-    let mut p = s;
-    loop {
-        let u = ptr::read_u16(p);
-        if u == c {
-            return p;
-        }
-        if u == 0 {
-            return 0;
-        }
-        p += 2;
-    }
+    crt_text::string::wcschr(nt_types::wide(s), c)
 }
 
 /// `wchar_t *wcsrchr(const wchar_t *s, wchar_t c)`
 #[unsafe(no_mangle)]
 pub extern "C" fn wcsrchr(s: Ptr, c: u16) -> u64 {
-    let s = nt_types::wide(s);
-    let n = wlen(s);
-    (0..=n).rev().map(|i| s + 2 * i).find(|&p| ptr::read_u16(p) == c).unwrap_or(0)
+    crt_text::string::wcsrchr(nt_types::wide(s), c)
 }
 
 /// `wchar_t *wcsstr(const wchar_t *s, const wchar_t *sub)`
@@ -1356,49 +716,18 @@ pub extern "C" fn wcsstr(s: Ptr, sub: Ptr) -> u64 {
         .unwrap_or(0)
 }
 
-/// Whether unit `c` is one of the units of the wide string `set`.
-fn in_wide_set(set: u64, c: u16) -> bool {
-    let p = GuestPtr::<u16>::new(set);
-    let mut i = 0usize;
-    loop {
-        match p.add(i).read() {
-            0 => return false,
-            d if d == c => return true,
-            _ => i += 1,
-        }
-    }
-}
-
-/// The index of the first unit of `s` for which `stop` holds, or of its
-/// terminator.
-fn wide_scan(s: u64, stop: impl Fn(u16) -> bool) -> u64 {
-    let p = GuestPtr::<u16>::new(s);
-    let mut i = 0usize;
-    loop {
-        let c = p.add(i).read();
-        if c == 0 || stop(c) {
-            return i as u64;
-        }
-        i += 1;
-    }
-}
-
 /// `size_t wcsspn(const wchar_t *str, const wchar_t *strCharSet)` (D865):
 /// no parameter validation (Learn).
 #[unsafe(no_mangle)]
 pub extern "C" fn wcsspn(s: Ptr, set: Ptr) -> u64 {
-    let s = nt_types::wide(s);
-    let set = nt_types::wide(set);
-    wide_scan(s, |c| !in_wide_set(set, c))
+    crt_text::string::wcsspn(nt_types::wide(s), nt_types::wide(set))
 }
 
 /// `size_t wcscspn(const wchar_t *str, const wchar_t *strCharSet)` (D865):
 /// no parameter validation (Learn).
 #[unsafe(no_mangle)]
 pub extern "C" fn wcscspn(s: Ptr, set: Ptr) -> u64 {
-    let s = nt_types::wide(s);
-    let set = nt_types::wide(set);
-    wide_scan(s, |c| in_wide_set(set, c))
+    crt_text::string::wcscspn(nt_types::wide(s), nt_types::wide(set))
 }
 
 /// `wchar_t *wcspbrk(const wchar_t *str, const wchar_t *strCharSet)`
@@ -1406,27 +735,14 @@ pub extern "C" fn wcscspn(s: Ptr, set: Ptr) -> u64 {
 /// validation (Learn).
 #[unsafe(no_mangle)]
 pub extern "C" fn wcspbrk(s: Ptr, set: Ptr) -> u64 {
-    let s = nt_types::wide(s);
-    let set = nt_types::wide(set);
-    let at = GuestPtr::<u16>::new(s).add(wide_scan(s, |c| in_wide_set(set, c)) as usize);
-    if at.read() == 0 { 0 } else { at.addr() }
+    crt_text::string::wcspbrk(nt_types::wide(s), nt_types::wide(set))
 }
 
 /// `wchar_t *_wcsrev(wchar_t *str)` (D865): the units reversed in place,
 /// the terminator kept; no parameter validation (Learn, as `_strrev`).
 #[unsafe(no_mangle)]
 pub extern "C" fn _wcsrev(s: Ptr) -> u64 {
-    let s = nt_types::wide(s);
-    let p = GuestPtr::<u16>::new(s);
-    let (mut i, mut j) = (0usize, wlen(s) as usize);
-    while i + 1 < j {
-        j -= 1;
-        let (a, b) = (p.add(i).read(), p.add(j).read());
-        p.add(i).write(b);
-        p.add(j).write(a);
-        i += 1;
-    }
-    s
+    wcsrev(nt_types::wide(s))
 }
 
 twin! {
@@ -1448,28 +764,9 @@ twin! {
     _stricoll, _o__stricoll => stricmp_in(a: Ptr, b: Ptr) -> i32
 }
 
-/// A bounded collation's checks: `Some(result)` when they decide it.
-pub(crate) fn bounded_checks(st: State, a: u64, b: u64, n: u64) -> Option<i32> {
-    if n == 0 {
-        return Some(0);
-    }
-    if a == 0 || b == 0 || n > i32::MAX as u64 {
-        return Some(invalid::fail_in(st, NLSCMPERROR));
-    }
-    None
-}
-
-fn strncoll_in(st: State, a: u64, b: u64, n: u64) -> i32 {
-    bounded_checks(st, a, b, n).unwrap_or_else(|| sign(bounded(a, n).cmp(bounded(b, n))))
-}
-
 twin! {
     /// `int _strncoll(const char *a, const char *b, size_t count)` (D894)
     _strncoll, _o__strncoll => strncoll_in(a: Ptr, b: Ptr, n: Ptr) -> i32
-}
-
-fn strnicoll_in(st: State, a: u64, b: u64, n: u64) -> i32 {
-    bounded_checks(st, a, b, n).unwrap_or_else(|| fold(bounded(a, n), bounded(b, n)))
 }
 
 twin! {
@@ -1477,17 +774,9 @@ twin! {
     _strnicoll, _o__strnicoll => strnicoll_in(a: Ptr, b: Ptr, n: Ptr) -> i32
 }
 
-fn wcsncoll_in(st: State, a: u64, b: u64, n: u64) -> i32 {
-    bounded_checks(st, a, b, n).unwrap_or_else(|| wcmp(a, b, n, false))
-}
-
 twin! {
     /// `int _wcsncoll(const wchar_t *a, const wchar_t *b, size_t count)` (D894)
     _wcsncoll, _o__wcsncoll => wcsncoll_in(a: Ptr, b: Ptr, n: Ptr) -> i32
-}
-
-fn wcsnicoll_in(st: State, a: u64, b: u64, n: u64) -> i32 {
-    bounded_checks(st, a, b, n).unwrap_or_else(|| wcmp(a, b, n, true))
 }
 
 twin! {
@@ -1533,10 +822,6 @@ twin_l! {
     _wcsnicoll_l, _o__wcsnicoll_l => wcsnicoll_in(a: Ptr, b: Ptr, n: Ptr) -> i32
 }
 
-fn wcslwr_in(st: State, s: u64) -> u64 {
-    wide_case_in_place(st, s, false, 0)
-}
-
 twin! {
     /// `wchar_t *_wcslwr(wchar_t *str)` (D894): `_wcsupr`'s rules with
     /// `towlower`.
@@ -1550,10 +835,6 @@ twin! {
     _wcslwr_l, _o__wcslwr_l => wcslwr_l_in(s: Ptr, locale: Ptr) -> u64
 }
 
-fn wcslwr_l_in(st: State, s: u64, locale: u64) -> u64 {
-    wide_case_in_place(st, s, false, locale)
-}
-
 // `_strset`, `_strnset` and their wide and `_s` forms (D894, Learn "_strset,
 // ...", "_strnset, ...", "_strset_s, ...", "_strnset_s, ..."): every
 // character, or the first `count`, of the string set to `c`, the terminator
@@ -1562,47 +843,9 @@ fn wcslwr_l_in(st: State, s: u64, locale: u64) -> u64 {
 // not terminated within its size (`EINVAL`, the string emptied; inferred, as
 // the other in-place `_s` functions here).
 
-/// Set the first `count` units (at most the length) of the `unit`-byte
-/// string at `s` to `c`.
-fn set_units(s: u64, c: u16, count: u64, unit: u64) {
-    let mut i = 0u64;
-    while i < count {
-        if unit == 2 {
-            let p = GuestPtr::<u16>::new(s).add(i as usize);
-            if p.read() == 0 {
-                return;
-            }
-            p.write(c);
-        } else {
-            let p = GuestPtr::<u8>::new(s).add(i as usize);
-            if p.read() == 0 {
-                return;
-            }
-            p.write(c as u8);
-        }
-        i += 1;
-    }
-}
-
-fn wcsset_in(st: State, s: u64, c: u16) -> u64 {
-    if s == 0 {
-        return invalid::fail_in(st, 0);
-    }
-    set_units(s, c, u64::MAX, 2);
-    s
-}
-
 twin! {
     /// `wchar_t *_wcsset(wchar_t *str, wchar_t c)` (D894)
     _wcsset, _o__wcsset => wcsset_in(s: Ptr, c: u16) -> u64
-}
-
-fn wcsnset_in(st: State, s: u64, c: u16, count: u64) -> u64 {
-    if s == 0 {
-        return invalid::fail_in(st, 0);
-    }
-    set_units(s, c, count, 2);
-    s
 }
 
 twin! {
@@ -1613,34 +856,21 @@ twin! {
 /// `char *_strset(char *str, int c)` (D1161, Learn "_strset, ...")
 #[unsafe(no_mangle)]
 pub extern "C" fn _strset(s: Ptr, c: i32) -> u64 {
-    strset(nt_types::wide(s), c, u64::MAX)
+    strset(State::App, nt_types::wide(s), c, u64::MAX)
 }
 
 /// `char *_strnset(char *str, int c, size_t count)` (D1161, Learn "_strnset,
 /// ...")
 #[unsafe(no_mangle)]
 pub extern "C" fn _strnset(s: Ptr, c: i32, count: Ptr) -> u64 {
-    strset(nt_types::wide(s), c, nt_types::wide(count))
-}
-
-fn strset(s: u64, c: i32, count: u64) -> u64 {
-    if s == 0 {
-        return invalid::fail_in(State::App, 0);
-    }
-    set_units(s, (c as u8).into(), count, 1);
-    s
+    strset(State::App, nt_types::wide(s), c, nt_types::wide(count))
 }
 
 /// `wchar_t *wcsncat(wchar_t *dest, const wchar_t *src, size_t count)`
 /// (D1161): at most `count` units and a NUL after `dest`'s.
 #[unsafe(no_mangle)]
 pub extern "C" fn wcsncat(dest: Ptr, src: Ptr, count: Ptr) -> u64 {
-    let (dest, src) = (nt_types::wide(dest), nt_types::wide(src));
-    let n = __wcsncnt(nt_types::narrow(src), count);
-    let end = dest + 2 * ptr::wcslen(dest) as u64;
-    ptr::copy(end, src, 2 * n);
-    GuestPtr::<u16>::new(end).add(n as usize).write(0);
-    dest
+    crt_text::string::wcsncat(nt_types::wide(dest), nt_types::wide(src), nt_types::wide(count))
 }
 
 /// `size_t __strncnt(const char *str, size_t count)` (D1161; `string.h`
@@ -1664,54 +894,12 @@ pub extern "C" fn __wcsncnt(s: Ptr, count: Ptr) -> u64 {
 /// most `count`; the byte after the copied `c`, or NULL when there was none.
 #[unsafe(no_mangle)]
 pub extern "C" fn _memccpy(dest: Ptr, src: Ptr, c: i32, count: Ptr) -> u64 {
-    let (dest, src) = (GuestPtr::<u8>::new(nt_types::wide(dest)), GuestPtr::<u8>::new(nt_types::wide(src)));
-    for i in 0..nt_types::wide(count) as usize {
-        let b = src.add(i).read();
-        dest.add(i).write(b);
-        if b == c as u8 {
-            return dest.add(i + 1).addr();
-        }
-    }
-    0
-}
-
-/// The `_s` forms' checks, then [`set_units`].
-fn set_s(st: State, s: u64, size: u64, c: u16, count: u64, unit: u64) -> i32 {
-    let mut len = 0u64;
-    if s != 0 && size != 0 {
-        while len < size {
-            let u = if unit == 2 {
-                GuestPtr::<u16>::new(s).add(len as usize).read()
-            } else {
-                u16::from(GuestPtr::<u8>::new(s).add(len as usize).read())
-            };
-            if u == 0 {
-                break;
-            }
-            len += 1;
-        }
-    }
-    if let Err(crt::secure::Outcome::Fail { errno: e, clear }) = crt::secure::in_place(s != 0, size, len) {
-        if clear {
-            if unit == 2 { ptr::write_u16(s, 0) } else { ptr::write_u8(s, 0) }
-        }
-        return invalid::fail_in(st, e);
-    }
-    set_units(s, c, count, unit);
-    0
-}
-
-fn strset_s_in(st: State, s: u64, size: u64, c: i32) -> i32 {
-    set_s(st, s, size, u16::from(c as u8), u64::MAX, 1)
+    memccpy(nt_types::wide(dest), nt_types::wide(src), c, nt_types::wide(count))
 }
 
 twin! {
     /// `errno_t _strset_s(char *str, size_t numberOfElements, int c)` (D894)
     _strset_s, _o__strset_s => strset_s_in(s: Ptr, size: Ptr, c: i32) -> i32
-}
-
-fn strnset_s_in(st: State, s: u64, size: u64, c: i32, count: u64) -> i32 {
-    set_s(st, s, size, u16::from(c as u8), count, 1)
 }
 
 twin! {
@@ -1720,39 +908,16 @@ twin! {
     _strnset_s, _o__strnset_s => strnset_s_in(s: Ptr, size: Ptr, c: i32, count: Ptr) -> i32
 }
 
-fn wcsset_s_in(st: State, s: u64, size: u64, c: u16) -> i32 {
-    set_s(st, s, size, c, u64::MAX, 2)
-}
-
 twin! {
     /// `errno_t _wcsset_s(wchar_t *str, size_t numberOfElements, wchar_t c)`
     /// (D894)
     _wcsset_s, _o__wcsset_s => wcsset_s_in(s: Ptr, size: Ptr, c: u16) -> i32
 }
 
-fn wcsnset_s_in(st: State, s: u64, size: u64, c: u16, count: u64) -> i32 {
-    set_s(st, s, size, c, count, 2)
-}
-
 twin! {
     /// `errno_t _wcsnset_s(wchar_t *str, size_t numberOfElements, wchar_t c,
     /// size_t count)` (D894)
     _wcsnset_s, _o__wcsnset_s => wcsnset_s_in(s: Ptr, size: Ptr, c: u16, count: Ptr) -> i32
-}
-
-fn swab_in(st: State, src: u64, dst: u64, n: i32) {
-    if src == 0 || dst == 0 || n < 0 {
-        invalid::fail_in(st, ());
-        return;
-    }
-    let (from, to) = (GuestPtr::<u8>::new(src), GuestPtr::<u8>::new(dst));
-    let mut i = 0usize;
-    while i + 1 < n as usize {
-        let (a, b) = (from.add(i).read(), from.add(i + 1).read());
-        to.add(i).write(b);
-        to.add(i + 1).write(a);
-        i += 2;
-    }
 }
 
 twin! {
@@ -1793,18 +958,6 @@ twin! {
     _wcsdup, _o__wcsdup => wcsdup_in(s: Ptr) -> u64
 }
 
-fn wcsdup_in(st: State, s: u64) -> u64 {
-    if s == 0 {
-        return 0;
-    }
-    let n = 2 * (wlen(s) + 1);
-    let p = heap::alloc_in(st, n, false);
-    if p != 0 {
-        ptr::copy(p, s, n);
-    }
-    p
-}
-
 // ------------------------------------------------ collation and error table (D182)
 
 twin! {
@@ -1812,13 +965,6 @@ twin! {
     /// locales ("C" order; the English locale's linguistic order is not
     /// implemented). NULL is an invalid parameter (`_NLSCMPERROR`).
     wcscoll, _o_wcscoll => wcscoll_in(a: Ptr, b: Ptr) -> i32
-}
-
-fn wcscoll_in(st: State, a: u64, b: u64) -> i32 {
-    if a == 0 || b == 0 {
-        return invalid::fail_in(st, NLSCMPERROR);
-    }
-    wcmp(a, b, u64::MAX, false)
 }
 
 twin_l! {
@@ -1845,22 +991,6 @@ twin! {
     _wcsxfrm_l, _o__wcsxfrm_l => wcsxfrm_l_in(dst: Ptr, src: Ptr, count: Ptr, locale: Ptr) -> u64
 }
 
-fn wcsxfrm_l_in(st: State, dst: u64, src: u64, count: u64, locale: u64) -> u64 {
-    if src == 0 || (dst == 0 && count != 0) {
-        return invalid::fail_in(st, i32::MAX as u64);
-    }
-    let n = wlen(src) as usize;
-    // Both ANSI and UTF-8 are English-US; inspect LC_COLLATE, not LC_CTYPE.
-    let english = crate::locale::locale_of(st, locale).get(1) != Locale::C;
-    crt::windows_collation::transform(
-        |i| GuestPtr::<u16>::new(src).add(i).read(),
-        n,
-        english,
-        count as usize,
-        |i, w| GuestPtr::<u16>::new(dst).add(i).write(w),
-    ) as u64
-}
-
 twin! {
     /// `int strcoll(const char *a, const char *b)` (D764): byte order in every
     /// locale minwine has, as `wcscoll` is ordinal (the English locale's
@@ -1868,13 +998,6 @@ twin! {
     /// (`_NLSCMPERROR`). The twin reports through the OS state (D889; it was
     /// an alias of the plain function, against D154).
     strcoll, _o_strcoll => strcoll_in(a: Ptr, b: Ptr) -> i32
-}
-
-fn strcoll_in(st: State, a: u64, b: u64) -> i32 {
-    if a == 0 || b == 0 {
-        return invalid::fail_in(st, NLSCMPERROR);
-    }
-    strcmp(nt_types::narrow(a), nt_types::narrow(b))
 }
 
 twin_l! {
@@ -1900,17 +1023,6 @@ twin_l! {
     /// locale)` (D895): `strxfrm`'s identity transform in every locale
     /// minwine has, so the `_locale_t` is not read.
     _strxfrm_l, _o__strxfrm_l => strxfrm_in(dst: Ptr, src: Ptr, count: Ptr) -> u64
-}
-
-fn strxfrm_in(st: State, dst: u64, src: u64, count: u64) -> u64 {
-    if src == 0 || (dst == 0 && count != 0) || count > i32::MAX as u64 {
-        return invalid::fail_in(st, i32::MAX as u64);
-    }
-    let n = strlen(src) as u64;
-    if count > n {
-        ptr::copy(dst, src, n + 1);
-    }
-    n
 }
 
 /// `_sys_errlist`'s storage: pointers to [`MESSAGES`], filled on first use.

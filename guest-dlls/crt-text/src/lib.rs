@@ -1,0 +1,99 @@
+//! The text functions ucrtbase.dll and msvcrt.dll share (D1191): strings,
+//! character classes, multibyte code pages, conversions between multibyte and
+//! wide text, numbers to and from text, and formatting into and scanning from
+//! the caller's strings.
+//!
+//! Each function is a core that takes the C runtime it serves first
+//! ([`Crt`]): ucrtbase's application and OS states (D154, D887) and msvcrt's
+//! own (D107, D115). What the two runtimes keep apart (`errno`, the locale,
+//! the multibyte code page, the saved `strtok` positions, the heap, what a
+//! bad argument does) is only reached through that trait, so neither DLL
+//! reads the other's state. The exports are the DLLs' own: this crate defines
+//! no exported name.
+//!
+//! - [`string`]: strings, memory and character classes; [`secure`]: the `_s`
+//!   copies and tokens; [`mbcs`]: the multibyte-code-page functions;
+//! - [`locale`]: conversions in the locale's code page;
+//! - [`convert`]: numbers and text;
+//! - [`printf`], [`scanf`]: over the caller's strings; [`time`]: `wcsftime`,
+//!   `_strdate` and `_strtime`.
+
+#![no_std]
+
+pub mod convert;
+pub mod errno;
+mod heap;
+pub mod invalid;
+pub mod locale;
+pub mod mbcs;
+pub mod printf;
+pub mod ptr;
+pub mod scanf;
+pub mod secure;
+pub mod string;
+pub mod time;
+
+use core::sync::atomic::AtomicU8;
+use crt::calendar::{TimeLocale, Zone};
+use guest_common::ptr::GuestPtr;
+
+/// A C runtime's state, as its text functions need it.
+pub trait Crt: Copy {
+    /// Text to `double` as the C runtimes before Visual Studio 2015 do it: no
+    /// hexadecimal floats, infinities or NaNs, and `d` as well as `e` before
+    /// an exponent (D1191).
+    const LEGACY_FLOATS: bool = false;
+
+    /// This thread's `errno`.
+    fn errno(self) -> GuestPtr<i32>;
+    /// Report an invalid parameter to the runtime's handler. Returns when it
+    /// has none, or the handler returned.
+    fn invalid_parameter(self);
+    /// The runtime's slot in this crate's per-state pairs: 0 or 1.
+    fn index(self) -> usize;
+
+    /// The addresses of this thread's saved `strtok`, `wcstok` and `_mbstok`
+    /// positions, each a pointer.
+    fn strtok_slot(self) -> u64;
+    fn wcstok_slot(self) -> u64;
+    fn mbstok_slot(self) -> u64;
+    /// This thread's `_strerror` text: 136 bytes.
+    fn strerror_buf(self) -> u64;
+    /// This thread's `_wcserror` text: 136 units.
+    fn wcserror_buf(self) -> u64;
+
+    /// The locale on this thread.
+    fn locale(self) -> crt::locale::State;
+    /// The multibyte code page (`_setmbcp`), 0 for a single-byte one.
+    fn mbcp(self) -> u32;
+    /// The `_mbctype` table: entry 0 for EOF, entry `b + 1` byte `b`'s `_MS`,
+    /// `_MP`, `_M1`, `_M2`, `_SBUP` and `_SBLOW` bits on [`Crt::mbcp`]'s page
+    /// (D896).
+    fn mbctype(self) -> &'static [AtomicU8; 257];
+    /// The `_mbcasemap` table.
+    fn casemap(self) -> &'static [AtomicU8; 256];
+
+    /// A block of `size` bytes as `malloc` gives it, zeroed if asked, or 0
+    /// with `ENOMEM`.
+    fn alloc(self, size: u64, zero: bool) -> u64;
+
+    /// The time zone, after `_tzset` if nobody ran it.
+    fn zone(self) -> Zone;
+    /// The name of standard time (0) or daylight time (1), a narrow string.
+    fn zone_name(self, daylight: usize) -> u64;
+    /// The operating system's local time: month (1 to 12), day, year, hour,
+    /// minute, second.
+    fn local_time(self) -> [u16; 6];
+    /// The `n` bytes at `src` in the ANSI code page as UTF-16 at `dst`, at
+    /// most `room` units: how many, or 0.
+    fn ansi_to_wide(self, src: u64, n: i32, dst: u64, room: i32) -> i32;
+
+    /// The `LC_TIME` conventions of a `_locale_t`, or of the runtime's locale
+    /// for NULL.
+    fn time_locale(self, locale: u64) -> TimeLocale {
+        match locale::locale_of(self, locale).get(5) {
+            crt::locale::Locale::C => TimeLocale::C,
+            _ => TimeLocale::EnglishUs,
+        }
+    }
+}

@@ -13,9 +13,11 @@ use guest_common::ptr::PTR_BYTES;
 use guest_common::sync::AtomicPointer;
 use nt_types::Ptr;
 
-use crt::calendar::{self, Context, FtimeError, Rule, Rules, TimeLocale, Tm, Zone};
+use crt::calendar::{self, Rule, Rules, TimeLocale, Tm, Zone};
 use guest_common::field;
 use guest_common::ptr::{self, GuestPtr};
+// The cores this DLL shares with msvcrt.dll (D1191).
+pub(crate) use crt_text::time::*;
 use nt_types::abi::TimeZoneInformation;
 
 use crate::errno::{self, EINVAL, ERANGE, State};
@@ -278,85 +280,6 @@ twin! {
     _setsystime, _o__setsystime => setsystime_in(tp: Ptr, ms: u32) -> u32
 }
 
-/// `MM/DD/YY` (`time` false) or `HH:MM:SS` of the operating system's local
-/// time, with its terminator (Learn "_strdate, ...", "_strtime, ...").
-fn date_or_time(time: bool) -> [u8; 9] {
-    let (tm, _) = local_now();
-    let parts = if time { [tm.hour, tm.min, tm.sec] } else { [tm.mon + 1, tm.mday, tm.year % 100] };
-    let sep = if time { b':' } else { b'/' };
-    let mut b = [0u8; 9];
-    for (i, v) in parts.into_iter().enumerate() {
-        b[3 * i] = b'0' + (v / 10) as u8;
-        b[3 * i + 1] = b'0' + (v % 10) as u8;
-        if i < 2 {
-            b[3 * i + 2] = sep;
-        }
-    }
-    b
-}
-
-/// Store `text` (with its terminator) at `out` as bytes or UTF-16 units.
-fn put_text(out: u64, text: &[u8], wide: bool) {
-    for (i, &c) in text.iter().enumerate() {
-        if wide {
-            GuestPtr::<u16>::new(out).add(i).write(u16::from(c));
-        } else {
-            GuestPtr::<u8>::new(out).add(i).write(c);
-        }
-    }
-}
-
-/// `_strdate`, `_strtime` and their wide forms (D893): the text into
-/// `out`, which must hold 9 characters; NULL is an invalid parameter
-/// returning NULL (Learn).
-fn strdate_at(st: State, out: u64, time: bool, wide: bool) -> u64 {
-    if out == 0 {
-        return invalid::fail_in(st, 0);
-    }
-    put_text(out, &date_or_time(time), wide);
-    out
-}
-
-/// The `_s` forms (D893, Learn's error tables): NULL or size 0 is
-/// `EINVAL` with the buffer untouched; a size below 9 `EINVAL` with an
-/// empty string; all through the invalid-parameter handler.
-fn strdate_s_at(st: State, out: u64, size: u64, time: bool, wide: bool) -> i32 {
-    if out == 0 || size == 0 {
-        return invalid::fail_in(st, EINVAL);
-    }
-    if size < 9 {
-        put_text(out, b"\0", wide);
-        return invalid::fail_in(st, EINVAL);
-    }
-    put_text(out, &date_or_time(time), wide);
-    0
-}
-
-fn strdate_in(st: State, out: u64) -> u64 {
-    strdate_at(st, out, false, false)
-}
-fn wstrdate_in(st: State, out: u64) -> u64 {
-    strdate_at(st, out, false, true)
-}
-fn strtime_in(st: State, out: u64) -> u64 {
-    strdate_at(st, out, true, false)
-}
-fn wstrtime_in(st: State, out: u64) -> u64 {
-    strdate_at(st, out, true, true)
-}
-fn strdate_s_in(st: State, out: u64, size: u64) -> i32 {
-    strdate_s_at(st, out, size, false, false)
-}
-fn wstrdate_s_in(st: State, out: u64, size: u64) -> i32 {
-    strdate_s_at(st, out, size, false, true)
-}
-fn strtime_s_in(st: State, out: u64, size: u64) -> i32 {
-    strdate_s_at(st, out, size, true, false)
-}
-fn wstrtime_s_in(st: State, out: u64, size: u64) -> i32 {
-    strdate_s_at(st, out, size, true, true)
-}
-
 twin! {
     /// `char *_strdate(char *datestr)`: see [`strdate_at`].
     _strdate, _o__strdate => strdate_in(out: Ptr) -> u64
@@ -422,7 +345,7 @@ static SET: [AtomicBool; 2] = [const { AtomicBool::new(false) }; 2];
 
 const NAME_LEN: u64 = 64;
 
-fn name_addr(st: State, i: usize) -> u64 {
+pub fn name_addr(st: State, i: usize) -> u64 {
     NAMES[st.index()][i].as_ptr() as u64
 }
 
@@ -451,7 +374,7 @@ pub fn zone() -> Zone {
 }
 
 /// [`zone`] of `st` (D888): the OS state runs its own `_tzset`.
-fn zone_in(st: State) -> Zone {
+pub fn zone_in(st: State) -> Zone {
     let i = st.index();
     if !SET[i].load(Ordering::Acquire) {
         tzset_in(st);
@@ -982,33 +905,6 @@ twin! {
 
 // ------------------------------------------------------------- strftime
 
-/// The program's buffer as `strftime`'s output: each piece copied into it
-/// when it is formatted, where it lands (D688 rule 7's streaming sink: the
-/// size can be up to `i32::MAX`, so no copy of it is allocated).
-struct ProgramBuffer {
-    at: GuestPtr<u8>,
-    len: usize,
-}
-
-impl calendar::Output for ProgramBuffer {
-    fn capacity(&self) -> usize {
-        self.len
-    }
-
-    fn store(&mut self, at: usize, s: &[u8]) {
-        ptr::write_bytes(self.at.add(at), s);
-    }
-}
-
-/// `strftime` into `buf` of `size` bytes in CRT state `st`: its `LC_TIME`
-/// locale, its time zone and zone names (D888, D890), its `errno` and
-/// handler; 0 when the result and its terminator do not fit. The `_l` forms
-/// (D895) take `LC_TIME` from their `_locale_t` (the zone stays the calling
-/// state's); NULL is the state's own locale, as the plain functions pass.
-fn ftime(st: State, buf: u64, size: u64, format: u64, tm: u64, locale: u64) -> u64 {
-    ftime_tl(st, buf, size, format, tm, time_locale(st, locale))
-}
-
 /// The `LC_TIME` conventions of a passed `_locale_t`, or of `st`'s locale
 /// for NULL.
 fn time_locale(st: State, locale: u64) -> TimeLocale {
@@ -1018,51 +914,11 @@ fn time_locale(st: State, locale: u64) -> TimeLocale {
     }
 }
 
-/// [`ftime`] with the conventions `tl`.
-fn ftime_tl(st: State, buf: u64, size: u64, format: u64, tm: u64, tl: TimeLocale) -> u64 {
-    if buf == 0 || size == 0 {
-        return invalid::fail_in(st, 0);
-    }
-    ptr::write_u8(buf, 0);
-    if format == 0 || tm == 0 {
-        return invalid::fail_in(st, 0);
-    }
-    let t = read_tm(tm);
-    let z = zone_in(st);
-    let cx = Context {
-        locale: tl,
-        zone: &z,
-        std_name: crate::ptr::cstr(name_addr(st, 0)),
-        dst_name: crate::ptr::cstr(name_addr(st, 1)),
-    };
-    let size = size.min(i32::MAX as u64) as usize;
-    let mut out = ProgramBuffer { at: GuestPtr::new(buf), len: size - 1 };
-    match calendar::strftime(&mut out, crate::ptr::cstr(format), &t, &cx) {
-        Ok(n) => {
-            GuestPtr::<u8>::new(buf).add(n).write(0);
-            n as u64
-        }
-        Err(FtimeError::Full) => {
-            ptr::write_u8(buf, 0);
-            errno::set_in(st, ERANGE);
-            0
-        }
-        Err(FtimeError::Invalid) => {
-            ptr::write_u8(buf, 0);
-            invalid::fail_in(st, 0)
-        }
-    }
-}
-
 twin! {
     /// `size_t strftime(char *dest, size_t maxsize, const char *format, const
     /// struct tm *timeptr)`: the twin formats in the OS state's `LC_TIME`
     /// locale and time zone (D888, D890).
     strftime, _o_strftime => strftime_in(buf: Ptr, size: Ptr, format: Ptr, tm: Ptr) -> u64
-}
-
-fn strftime_in(st: State, buf: u64, size: u64, format: u64, tm: u64) -> u64 {
-    ftime(st, buf, size, format, tm, 0)
 }
 
 twin! {
@@ -1082,109 +938,12 @@ twin! {
     wcsftime, _o_wcsftime => wcsftime_in(buf: Ptr, size: Ptr, format: Ptr, tm: Ptr) -> u64
 }
 
-fn wcsftime_in(st: State, buf: u64, size: u64, format: u64, tm: u64) -> u64 {
-    wcsftime_l_in(st, buf, size, format, tm, 0)
-}
-
 twin! {
     /// `size_t _wcsftime_l(wchar_t *dest, size_t maxsize, const wchar_t
     /// *format, const struct tm *timeptr, _locale_t locale)` (D895):
     /// `wcsftime` in the `_locale_t`'s `LC_TIME` locale, or the calling
     /// state's for NULL.
     _wcsftime_l, _o__wcsftime_l => wcsftime_l_in(buf: Ptr, size: Ptr, format: Ptr, tm: Ptr, locale: Ptr) -> u64
-}
-
-fn wcsftime_l_in(st: State, buf: u64, size: u64, format: u64, tm: u64, locale: u64) -> u64 {
-    wcsftime_tl(st, buf, size, format, tm, time_locale(st, locale))
-}
-
-/// [`wcsftime_l_in`] with the conventions `tl`.
-fn wcsftime_tl(st: State, buf: u64, size: u64, format: u64, tm: u64, tl: TimeLocale) -> u64 {
-    if buf == 0 || size == 0 {
-        return invalid::fail_in(st, 0);
-    }
-    let out = GuestPtr::<u16>::new(buf);
-    out.write(0);
-    if format == 0 || tm == 0 {
-        return invalid::fail_in(st, 0);
-    }
-    let cap = size.min(i32::MAX as u64);
-    let fmt = GuestPtr::<u16>::new(format);
-    let (mut i, mut n) = (0usize, 0u64);
-    let full = || {
-        out.write(0);
-        errno::set_in(st, ERANGE);
-        0
-    };
-    loop {
-        let c = fmt.add(i).read();
-        if c == 0 {
-            break;
-        }
-        if c != u16::from(b'%') {
-            if n + 1 >= cap {
-                return full();
-            }
-            out.add(n as usize).write(c);
-            n += 1;
-            i += 1;
-            continue;
-        }
-        // `%`, the `#` flag or an `E`/`O` modifier, then the conversion; a
-        // character that is not ASCII is one `strftime` rejects.
-        let mut spec = [b'%', 0, 0, 0, 0];
-        let mut k = 1;
-        i += 1;
-        loop {
-            let c = fmt.add(i).read();
-            spec[k] = if c < 0x80 { c as u8 } else { 0xff };
-            k += 1;
-            if c == 0 {
-                break;
-            }
-            i += 1;
-            if k == 4 || !matches!(c, 0x23 | 0x45 | 0x4f) {
-                break;
-            }
-        }
-        spec[k] = 0;
-        let mut narrow = [0u8; 256];
-        // errno tells an empty conversion (a blank zone name) from a
-        // failure; the caller's value stays when there is none.
-        let saved = errno::get_in(st);
-        errno::set_in(st, 0);
-        let m = ftime_tl(st, ptr::addr_of(&mut narrow), narrow.len() as u64, spec.as_ptr() as u64, tm, tl);
-        match errno::get_in(st) {
-            0 => errno::set_in(st, saved),
-            ERANGE => return full(),
-            _ => {
-                out.write(0);
-                return 0;
-            }
-        }
-        if m == 0 {
-            continue;
-        }
-        let room = (cap - 1 - n).min(i32::MAX as u64) as i32;
-        // 0 units would ask MultiByteToWideChar for the size instead.
-        if room == 0 {
-            return full();
-        }
-        let w = crate::imports::MultiByteToWideChar(
-            0,
-            0,
-            narrow.as_ptr() as u64,
-            m as i32,
-            out.add(n as usize).addr(),
-            room,
-        );
-        if w <= 0 {
-            return full();
-        }
-        n += w as u64;
-    }
-    out.add(n as usize).write(0);
-    n
 }
 
 // ------------------------------------------------------ the time names (D897)

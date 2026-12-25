@@ -413,3 +413,77 @@ pub extern "C" fn _o__set_doserrno(value: u32) -> i32 {
     field!(ptd(), Ptd.os_doserrno).write(value);
     0
 }
+
+/// The state as the shared text functions see it (D1191).
+impl crt_text::Crt for State {
+    fn errno(self) -> GuestPtr<i32> {
+        State::errno(self)
+    }
+
+    fn invalid_parameter(self) {
+        crate::invalid::parameter_for(self);
+    }
+
+    fn index(self) -> usize {
+        State::index(self)
+    }
+
+    fn strtok_slot(self) -> u64 {
+        self.strtok().addr()
+    }
+
+    fn wcstok_slot(self) -> u64 {
+        self.wcstok().addr()
+    }
+
+    fn mbstok_slot(self) -> u64 {
+        self.mbstok().addr()
+    }
+
+    fn strerror_buf(self) -> u64 {
+        State::strerror_buf(self)
+    }
+
+    fn wcserror_buf(self) -> u64 {
+        State::wcserror_buf(self)
+    }
+
+    fn locale(self) -> crt::locale::State {
+        crate::locale::state_in(self)
+    }
+
+    fn mbcp(self) -> u32 {
+        crate::locale::mbcp_in(self)
+    }
+
+    fn mbctype(self) -> &'static [core::sync::atomic::AtomicU8; 257] {
+        &crate::mbcs::MBCTYPE[State::index(self)]
+    }
+
+    fn casemap(self) -> &'static [core::sync::atomic::AtomicU8; 256] {
+        crate::mbcs::casemap(self)
+    }
+
+    fn alloc(self, size: u64, zero: bool) -> u64 {
+        crate::heap::alloc_in(self, size, zero)
+    }
+
+    fn zone(self) -> crt::calendar::Zone {
+        crate::time::zone_in(self)
+    }
+
+    fn zone_name(self, daylight: usize) -> u64 {
+        crate::time::name_addr(self, daylight)
+    }
+
+    fn local_time(self) -> [u16; 6] {
+        let mut s = nt_types::abi::SystemTime::default();
+        crate::imports::GetLocalTime(guest_common::ptr::addr_of(&mut s));
+        let f = s.fields();
+        [f.month, f.day, f.year, f.hour, f.minute, f.second]
+    }
+
+    fn ansi_to_wide(self, src: u64, n: i32, dst: u64, room: i32) -> i32 {
+        crate::imports::MultiByteToWideChar(0, 0, src, n, dst, room)
+    }
+}
