@@ -128,6 +128,9 @@ static int child(const WCHAR *what) {
         CloseHandle(h);
         line("wait-closed-handle", wait && wait(h, no_wait, 0, 10, WT_EXECUTEONLYONCE) != 0);
         break;
+    case L't': // wait-current
+        line("wait-current-thread", wait && wait(GetCurrentThread(), no_wait, 0, 10, WT_EXECUTEONLYONCE) != 0);
+        break;
     case L's': // wait-process
         line("wait-current-process", wait && wait(GetCurrentProcess(), no_wait, 0, 10, WT_EXECUTEONLYONCE) != 0);
         break;
@@ -195,6 +198,17 @@ static void files(void) {
         p.size = 32;
         p.flags = 0x10000;
         handle("create3-disallowed-no-link", create3(L"kp_dir\\f.txt", GENERIC_READ, ALL, OPEN_EXISTING, &p));
+        // Is it the relative path, the file being there, or the flag?
+        static WCHAR full[MAX_PATH + 4] = L"\\\\?\\";
+        GetFullPathNameW(L"kp_dir\\f.txt", MAX_PATH, full + 4, 0);
+        SetLastError(0);
+        handle("create3-disallowed-full-path", create3(full + 4, GENERIC_READ, ALL, OPEN_EXISTING, &p));
+        handle("create3-disallowed-verbatim-path", create3(full, GENERIC_READ, ALL, OPEN_EXISTING, &p));
+        handle("create3-disallowed-missing", create3(L"kp_dir\\none.txt", GENERIC_READ, ALL, OPEN_EXISTING, &p));
+        handle("create3-disallowed-new", create3(L"kp_dir\\new.txt", GENERIC_WRITE, ALL, CREATE_NEW, &p));
+        line("create3-disallowed-new-made", DeleteFileW(L"kp_dir\\new.txt"));
+        p.flags = 0x20000;
+        handle("create3-ignore-devicemap", create3(L"kp_dir\\f.txt", GENERIC_READ, ALL, OPEN_EXISTING, &p));
         p.flags = 0;
     }
     if (directory2) {
@@ -212,6 +226,12 @@ static void files(void) {
         line("directory2-sync-new-made", RemoveDirectoryW(L"kp_d2"));
         handle("directory2-sync-disallowed", directory2(L"kp_d2", access, ALL, 1, 0));
         line("directory2-sync-disallowed-made", RemoveDirectoryW(L"kp_d2"));
+        WCHAR full[MAX_PATH];
+        GetFullPathNameW(L"kp_d2", MAX_PATH, full, 0);
+        SetLastError(0);
+        handle("directory2-sync-disallowed-full-path", directory2(full, access, ALL, 1, 0));
+        RemoveDirectoryW(full);
+        SetLastError(0);
         handle("directory2-list-only", directory2(L"kp_d2", FILE_LIST_DIRECTORY, ALL, 0, 0));
         handle("directory2-sync-only", directory2(L"kp_d2", SYNCHRONIZE, ALL, 0, 0));
         RemoveDirectoryW(L"kp_d2");
@@ -231,6 +251,11 @@ static void files(void) {
         SetLastError(0);
         line("remove2-undefined-flag", remove2(L"kp_d3", 1));
         line("remove2-undefined-flag-left", RemoveDirectoryW(L"kp_d3"));
+        // 1 is the flag against redirects; 8 is undefined.
+        CreateDirectoryW(L"kp_d3", 0);
+        SetLastError(0);
+        line("remove2-flag-8", remove2(L"kp_d3", 8));
+        line("remove2-flag-8-left", RemoveDirectoryW(L"kp_d3"));
     }
     if (by_name) {
         ULONGLONG s[16];
@@ -360,6 +385,7 @@ static void timers(void) {
     in_child("wait-null");
     in_child("wait-closed");
     in_child("wait-process");
+    in_child("wait-current");
     in_child("register-other");
 }
 
@@ -386,6 +412,34 @@ static void pipes(void) {
         dec(kind);
         line("", set(s, kind, "Name", "x", 1));
     }
+    // What was set, read through the end that set it and through the other.
+    for (int kind = 0; attribute && set && kind < 3; kind++)
+        for (int other = 0; other < 2; other++) {
+            SIZE_T n = sizeof v;
+            v[0] = '-';
+            BOOL ok = attribute(other ? c : s, kind, "Name", v, &n);
+            out(other ? "pipe-get-set-other-" : "pipe-get-set-");
+            dec(kind);
+            line(ok && v[0] == 'x' ? " x" : ok ? " another" : " failed", (long long)n);
+        }
+    for (int kind = 0; set && kind < 3; kind++) {
+        DWORD me = GetCurrentProcessId();
+        out("pipe-set-empty-");
+        dec(kind);
+        line("", set(s, kind, "Empty", "", 0));
+        out("pipe-set-from-client-");
+        dec(kind);
+        line("", set(c, kind, "Other", "x", 1));
+        out("pipe-set-system-name-");
+        dec(kind);
+        line("", set(s, kind, kind ? "ClientProcessId" : "ServerProcessId", &me, 4));
+    }
+    SIZE_T room = 0;
+    if (attribute)
+        line("pipe-get-short", attribute(s, 1, "ClientProcessId", v, &room));
+    room = sizeof v;
+    if (attribute)
+        line("pipe-get-server-session", attribute(s, 0, "ServerSessionId", v, &room));
     CloseHandle(c);
     CloseHandle(s);
     SetLastError(0);
@@ -403,7 +457,7 @@ static void heaps(void) {
     void *a = HeapAlloc(heap, 0, 100);
     HEAPENTRY32 e = {sizeof e};
     SetLastError(0);
-    int n = 0;
+    int n = 0, within = 0;
     BOOL ok = Heap32First(&e, GetCurrentProcessId(), (ULONG_PTR)heap);
     line("blocks-first", ok);
     for (; ok && n < 1000; ok = Heap32Next(&e), n++)
@@ -411,8 +465,24 @@ static void heaps(void) {
             show("blocks-flags", e.dwFlags);
             line("blocks-size", (long long)e.dwBlockSize);
             line("blocks-handle-is-address", (ULONG_PTR)e.hHandle == e.dwAddress);
+        } else if (e.dwAddress <= (ULONG_PTR)a && (ULONG_PTR)a - e.dwAddress < e.dwBlockSize) {
+            // The block that holds the allocation, when none starts there.
+            within++;
+            line("blocks-around-offset", (long long)((ULONG_PTR)a - e.dwAddress));
+            line("blocks-around-size", (long long)e.dwBlockSize);
+            show("blocks-around-flags", e.dwFlags);
+            line("blocks-around-handle-is-address", (ULONG_PTR)e.hHandle == e.dwAddress);
+            line("blocks-around-handle-is-allocation", (ULONG_PTR)e.hHandle == (ULONG_PTR)a);
+        } else if (n < 4) {
+            // The first ones, told by their place: how far before the
+            // allocation, as a sign only, their size and their flags.
+            line("blocks-other-before-it", e.dwAddress < (ULONG_PTR)a);
+            line("blocks-other-size", (long long)e.dwBlockSize);
+            show("blocks-other-flags", e.dwFlags);
         }
     line("blocks-end", ok);
+    line("blocks-count", n);
+    line("blocks-around", within);
     e.dwSize = 4;
     line("blocks-size-4", Heap32First(&e, GetCurrentProcessId(), (ULONG_PTR)heap));
     e.dwSize = sizeof e;

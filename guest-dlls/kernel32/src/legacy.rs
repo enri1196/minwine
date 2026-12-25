@@ -320,8 +320,8 @@ pub extern "system" fn CancelTimerQueueTimer(queue: SPtr, timer: SPtr) -> u32 {
 /// AttributeValueLength)` (D1121): one attribute of the pipe (0), the
 /// connection (1) or the handle (2), through the matching
 /// `FSCTL_PIPE_SET_*_ATTRIBUTE`, whose input is the name with its NUL and
-/// then the value (inferred: Learn has no page). minwine keeps no such
-/// attributes, so the host refuses each (partial).
+/// then the value (inferred: Learn has no page). The value is kept with this
+/// end of the pipe (D1261).
 #[unsafe(no_mangle)]
 pub extern "system" fn SetNamedPipeAttribute(h: SPtr, kind: u32, name: Ptr, value: Ptr, length: Ptr) -> u32 {
     let h = nt_types::wide_s(h);

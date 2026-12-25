@@ -7,8 +7,9 @@
 // SetEnvironmentStringsA, the Toolhelp heap lists and Module32First/Next,
 // ReleasePseudoConsole and Beep's argument errors (no sound is played).
 // Documented (Learn): the atom, environment, heap-list and Beep lines; the
-// rest follows the SDK's prototypes, its errors inferred. A wait on a bad
-// handle ends the program, as in run 51620172278 (D1158): it is a child.
+// rest follows the SDK's prototypes, its errors those of native runs
+// 51620172278 (D1158) and 51756426351 (D1261), or inferred. A wait on a bad
+// handle ends the program: it is a child.
 // Self-checking (D49): Wine lacks most of these.
 
 #include "k32.h"
@@ -59,6 +60,10 @@ static void timers(void) {
     SetEvent(object);
     verify("RegisterWaitForSingleObjectEx", w != 0 && WaitForSingleObject(e, 10000) == WAIT_OBJECT_0);
     UnregisterWaitEx(w, INVALID_HANDLE_VALUE);
+    // No handle and the process's pseudo handle are refused.
+    fails_with("  a wait on NULL", wait(0, signalled, e, 10, WT_EXECUTEONLYONCE) != 0, ERROR_INVALID_PARAMETER);
+    fails_with("  a wait on this process", wait(GetCurrentProcess(), signalled, e, 10, WT_EXECUTEONLYONCE) != 0,
+               ERROR_INVALID_PARAMETER);
 }
 
 static VOID CALLBACK ignored(PVOID p, BOOLEAN timeout) {
@@ -101,8 +106,18 @@ static void pipes(void) {
     fails_with("  no such attribute", attribute(s, 1, "None", &pid, &n), ERROR_NOT_FOUND);
     fails_with("  no such type", attribute(s, 7, "ClientProcessId", &pid, &n), ERROR_INVALID_PARAMETER);
     fails_with("  no pipe", attribute((HANDLE)0x1234, 1, "ClientProcessId", &pid, &n), ERROR_INVALID_HANDLE);
-    fails_with("SetNamedPipeAttribute", set(s, 0, "Name", "x", 1), ERROR_ACCESS_DENIED);
-    fails_with("  of the handle", set(s, 2, "Name", "x", 1), ERROR_NOT_SUPPORTED);
+    pid = 0, n = sizeof pid;
+    verify("  the server of the pipe", attribute(s, 0, "ServerProcessId", &pid, &n) && n == 4 &&
+                                           pid == GetCurrentProcessId());
+    verify("SetNamedPipeAttribute", set(s, 0, "Name", "x", 1) && set(s, 1, "Name", "y", 1) && set(s, 2, "Name", "z", 1));
+    // That they are read back is inferred.
+    char v[3] = {0};
+    int back = 1;
+    for (int i = 0; i < 3; i++) {
+        n = 1;
+        back = back && attribute(s, i, "Name", v + i, &n) && n == 1;
+    }
+    verify("  read back", back && v[0] == 'x' && v[1] == 'y' && v[2] == 'z');
     fails_with("  no such type", set(s, 7, "Name", "x", 1), ERROR_INVALID_PARAMETER);
     CloseHandle(c);
     CloseHandle(s);
@@ -162,7 +177,8 @@ static void toolhelp(void) {
     }
     fails_with("  the blocks' end", 0, ERROR_NO_MORE_FILES);
     verify("  both blocks once", found_a == 1 && found_b == 1);
-    fails_with("  no heap", Heap32First(&e, me, 0x12340), ERROR_NO_MORE_FILES);
+    SetLastError(4660);
+    fails_with("  no heap, last error kept", Heap32First(&e, me, 0x12340), 4660);
     fails_with("  no process", Heap32First(&e, 0x7FFFFFF0, (ULONG_PTR)heap), ERROR_INVALID_PARAMETER);
 
     // The walk goes on after the block it stands at is freed.

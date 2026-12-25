@@ -79,8 +79,6 @@ fn redirects(disallowed: bool) -> u32 {
     if disallowed { OBJ_DONT_REPARSE } else { 0 }
 }
 
-/// `ERROR_REPARSE_POINT_ENCOUNTERED`.
-const ERROR_REPARSE_POINT_ENCOUNTERED: u32 = 4395;
 /// `ERROR_BAD_ARGUMENTS`.
 const ERROR_BAD_ARGUMENTS: u32 = 160;
 
@@ -88,13 +86,14 @@ const ERROR_BAD_ARGUMENTS: u32 = 160;
 /// DWORD dwCreationDisposition, LPCREATEFILE3_EXTENDED_PARAMETERS pCreateExParams)`:
 /// `CreateFile2` with the two path flags. The structure has
 /// `CREATEFILE2_EXTENDED_PARAMETERS`' layout. Seen (D1158): a `dwSize` of 7
-/// is `ERROR_INVALID_PARAMETER`, and a path that may not be redirected but
-/// is `ERROR_BAD_ARGUMENTS` (Learn's `ERROR_PATH_REDIRECTED`), where
-/// `DeleteFile2` says `ERROR_REPARSE_POINT_ENCOUNTERED`. Inferred: a size
-/// above the structure's is accepted.
+/// is `ERROR_INVALID_PARAMETER`. `FILE_FLAG_DISALLOW_PATH_REDIRECTS` is
+/// `ERROR_BAD_ARGUMENTS` through a link and, against Learn, without one too
+/// (native run 51756426351, `create3-disallowed-no-link`, D1261), where
+/// `DeleteFile2` takes the flag. Observed for relative paths of files that
+/// are there; that every call with the flag fails so is inferred. A size above
+/// the structure's is accepted (observed in 32-bit code).
 #[unsafe(no_mangle)]
 pub extern "system" fn CreateFile3(name: Ptr, access: u32, share: u32, creation: u32, ex: Ptr) -> u64 {
-    let name = nt_types::wide(name);
     let ex = nt_types::wide(ex);
     let ex = GuestPtr::<Createfile2ExtendedParameters>::new(ex);
     let (attributes, flags, sa) = if ex.is_null() {
@@ -111,12 +110,10 @@ pub extern "system" fn CreateFile3(name: Ptr, access: u32, share: u32, creation:
         )
     };
     let path = FILE_FLAG_DISALLOW_PATH_REDIRECTS | FILE_FLAG_IGNORE_IMPERSONATED_DEVICEMAP;
-    let lookup = redirects(flags & FILE_FLAG_DISALLOW_PATH_REDIRECTS != 0);
-    let h = file::create(name, access, share, nt_types::wide(sa), creation, attributes | flags & !path, lookup);
-    if h == INVALID_HANDLE_VALUE && lookup != 0 && ptr::last_error() == ERROR_REPARSE_POINT_ENCOUNTERED {
-        base::set_error(ERROR_BAD_ARGUMENTS);
+    if flags & FILE_FLAG_DISALLOW_PATH_REDIRECTS != 0 {
+        return no_handle(ERROR_BAD_ARGUMENTS);
     }
-    h
+    file::CreateFileW(name, access, share, sa, creation, attributes | flags & !path, 0)
 }
 
 /// `HANDLE CreateDirectory2W(LPCWSTR lpPathName, DWORD dwDesiredAccess, DWORD dwShareMode,
@@ -126,17 +123,20 @@ pub extern "system" fn CreateFile3(name: Ptr, access: u32, share: u32, creation:
 /// for synchronous I/O, so `access` must name `SYNCHRONIZE` itself: with
 /// `GENERIC_READ` alone the run got `ERROR_INVALID_PARAMETER` for a new and
 /// an existing directory alike (the reason is inferred; Learn's example
-/// passes `FILE_LIST_DIRECTORY | SYNCHRONIZE`).
+/// passes `FILE_LIST_DIRECTORY | SYNCHRONIZE`). In native run 51756426351
+/// (`directory2-sync-*`, D1261) `DIRECTORY_FLAGS_DISALLOW_PATH_REDIRECTS`,
+/// against Learn, is that error too, through a link and without one, and an
+/// undefined flag is not looked at.
 #[unsafe(no_mangle)]
 pub extern "system" fn CreateDirectory2W(name: Ptr, access: u32, share: u32, flags: u32, sa: Ptr) -> u64 {
     let name = nt_types::wide(name);
     let sa = nt_types::wide(sa);
-    if flags & !DIRECTORY_FLAGS_DISALLOW_PATH_REDIRECTS != 0 || access & acc::SYNCHRONIZE == 0 {
+    if flags & DIRECTORY_FLAGS_DISALLOW_PATH_REDIRECTS != 0 || access & acc::SYNCHRONIZE == 0 {
         return no_handle(err::INVALID_PARAMETER);
     }
     let options = opt::FILE_DIRECTORY_FILE | opt::FILE_SYNCHRONOUS_IO_NONALERT | opt::FILE_OPEN_FOR_BACKUP_INTENT;
     let made = NtPath::new(name).and_then(|mut p| {
-        let lookup = OBJ_CASE_INSENSITIVE | base::inherit(sa) | redirects(flags != 0);
+        let lookup = OBJ_CASE_INSENSITIVE | base::inherit(sa);
         let mut oa = ObjectAttributes::new(addr_of(&mut p.us), lookup);
         nt_create(&mut oa, access, share, d::FILE_CREATE, options, attribute::NORMAL)
     });

@@ -3434,11 +3434,12 @@ No new call. `NtFsControlFile` on a pipe end answers
 `FSCTL_PIPE_GET_CONNECTION_ATTRIBUTE` (0x00110030; names `ClientProcessId`,
 `ClientSessionId`), `FSCTL_PIPE_SET_PIPE_ATTRIBUTE` (0x0011002C) and
 `FSCTL_PIPE_GET_HANDLE_ATTRIBUTE` (0x00110038) as Windows does,
-`FSCTL_PIPE_GET_PIPE_ATTRIBUTE` (0x00110028) with no name known,
-`FSCTL_PIPE_SET_CONNECTION_ATTRIBUTE` (0x00110034) and
-`FSCTL_PIPE_SET_HANDLE_ATTRIBUTE` (0x0011003C) with
-`STATUS_NOT_SUPPORTED` (D1121), and minwine's private **`FSCTL_MINWINE_PIPE_SERVER_ATTRIBUTE` (0x00112000)**
-with the names `ServerProcessId` and `ServerSessionId`: the input is the
+`FSCTL_PIPE_GET_PIPE_ATTRIBUTE` (0x00110028; names `ServerProcessId`,
+`ServerSessionId`), `FSCTL_PIPE_SET_CONNECTION_ATTRIBUTE` (0x00110034) and
+`FSCTL_PIPE_SET_HANDLE_ATTRIBUTE` (0x0011003C) (D1121). A SET with a value
+keeps an attribute of the program's own, which the matching GET through the
+same end gives back (D1261). It also answers minwine's private
+**`FSCTL_MINWINE_PIPE_SERVER_ATTRIBUTE` (0x00112000)** with the names `ServerProcessId` and `ServerSessionId`: the input is the
 name with its NUL, the output a 4-byte value. A named pipe's slot record
 (the pipe directory's `lock` file, D284) holds the server's Windows process
 id at offset 20 and the connected client's at offset 24 (0 for none).

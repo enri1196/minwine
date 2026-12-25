@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-24
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1261
 - **Superseded by:** —
 
 **Decision.** The pipe attribute requests have the WDK's codes: GET pipe

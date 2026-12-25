@@ -4,12 +4,11 @@
 //
 // M11 (D1119, D1120): CreateFile3, CreateDirectory2, RemoveDirectory2,
 // DeleteFile2, OpenFileById, GetFileInformationByName and SetSearchPathMode.
-// Documented (Learn, the Windows 11 SDK): the prototypes, that a path that
-// may not be redirected fails when it leads through a symbolic link, that
+// Documented (Learn, the Windows 11 SDK): the prototypes, that
 // the directory functions work on a link itself, and SetSearchPathMode's
 // flags. The error numbers and what data files, _lopen and the profile
-// structures answer are those of Windows Server 2025 in run 51620172278
-// (D1158), or inferred where a line says so. Self-checking (D49): Wine lacks
+// structures answer are those of Windows Server 2025 in runs 51620172278
+// (D1158) and 51756426351 (D1261), or inferred where a line says so. Self-checking (D49): Wine lacks
 // or answers otherwise. For the link the program turns developer mode on in
 // the prefix, as m11_reopen_symlink does. It removes what it writes.
 
@@ -60,12 +59,17 @@ static void directories(void) {
     verify("CreateDirectory2W", h != NONE && GetFileInformationByHandle(h, &i) &&
                                     i.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY);
     CloseHandle(h);
-    // With it nothing is observed yet: these are inferred.
     fails_with("  again", create_directory2w(L"k2_dir", DIR_ACCESS, ALL, 0, 0) != NONE, ERROR_ALREADY_EXISTS);
     fails_with("  no parent", create_directory2w(L"k2_no\\d", DIR_ACCESS, ALL, 0, 0) != NONE, ERROR_PATH_NOT_FOUND);
-    fails_with("  undefined flag", create_directory2w(L"k2_x", DIR_ACCESS, ALL, 8, 0) != NONE,
+    h = create_directory2w(L"k2_x", DIR_ACCESS, ALL, 8, 0);
+    verify("  undefined flag", h != NONE);
+    CloseHandle(h);
+    RemoveDirectoryW(L"k2_x");
+    // Against Learn, the one flag there is fails without a link too.
+    fails_with("  redirects disallowed", create_directory2w(L"k2_x", DIR_ACCESS, ALL, DIR_NO_REDIRECTS, 0) != NONE,
                ERROR_INVALID_PARAMETER);
-    h = create_directory2a("k2_dir\\sub", DIR_ACCESS, ALL, DIR_NO_REDIRECTS, 0);
+    fails_with("  and nothing is made", RemoveDirectoryW(L"k2_x"), ERROR_FILE_NOT_FOUND);
+    h = create_directory2a("k2_dir\\sub", DIR_ACCESS, ALL, 0, 0);
     verify("CreateDirectory2A", h != NONE);
     CloseHandle(h);
     fails_with("RemoveDirectory2W of a full one", remove_directory2w(L"k2_dir", 0), ERROR_DIR_NOT_EMPTY);
@@ -74,7 +78,7 @@ static void directories(void) {
 }
 
 static void files(void) {
-    PARAMETERS p = {sizeof p, FILE_ATTRIBUTE_NORMAL, NO_REDIRECTS, 0, 0, 0};
+    PARAMETERS p = {sizeof p, FILE_ATTRIBUTE_NORMAL, 0, 0, 0, 0};
     DWORD n = 0;
     HANDLE h = create_file3(L"k2_dir\\f.txt", GENERIC_READ | GENERIC_WRITE, ALL, CREATE_NEW, &p);
     verify("CreateFile3", h != NONE && WriteFile(h, "hello", 5, &n, 0) && n == 5);
@@ -83,6 +87,10 @@ static void files(void) {
     HANDLE r = create_file3(L"k2_dir\\f.txt", GENERIC_READ, ALL, OPEN_EXISTING, 0);
     verify("  no parameters", r != NONE);
     CloseHandle(r);
+    p.flags = NO_REDIRECTS; // fails without a link too, as CreateDirectory2 does
+    fails_with("  redirects disallowed", create_file3(L"k2_dir\\f.txt", GENERIC_READ, ALL, OPEN_EXISTING, &p) != NONE,
+               ERROR_BAD_ARGUMENTS);
+    p.flags = 0;
     p.size = 7;
     fails_with("  a short size", create_file3(L"k2_dir\\f.txt", GENERIC_READ, ALL, OPEN_EXISTING, &p) != NONE,
                ERROR_INVALID_PARAMETER);
@@ -151,7 +159,8 @@ static void links(void) {
     fails_with("  redirects disallowed", create_file3(L"k2_link\\g.txt", GENERIC_READ, ALL, OPEN_EXISTING, &p) != NONE,
                ERROR_BAD_ARGUMENTS);
     fails_with("CreateDirectory2W, redirects disallowed",
-               create_directory2w(L"k2_link\\d", DIR_ACCESS, ALL, DIR_NO_REDIRECTS, 0) != NONE, REPARSED); // inferred
+               create_directory2w(L"k2_link\\d", DIR_ACCESS, ALL, DIR_NO_REDIRECTS, 0) != NONE,
+               ERROR_INVALID_PARAMETER);
     fails_with("DeleteFile2W, redirects disallowed", delete_file2w(L"k2_link\\g.txt", NO_REDIRECTS), REPARSED);
     // An undefined flag is not looked at.
     fails_with("  undefined flag", delete_file2w(L"k2_dir\\none", 1), ERROR_FILE_NOT_FOUND);
