@@ -24,6 +24,8 @@ ChangeDisplaySettingsExW
 ChangeDisplaySettingsW
 ChangeWindowMessageFilter
 ChangeWindowMessageFilterEx
+CharLowerA
+CharLowerBuffA
 CharLowerBuffW
 CharLowerW
 CharNextA
@@ -36,6 +38,8 @@ CharToOemA
 CharToOemBuffA
 CharToOemBuffW
 CharToOemW
+CharUpperA
+CharUpperBuffA
 CharUpperBuffW
 CharUpperW
 CheckDlgButton
@@ -72,6 +76,8 @@ CreateWindowExA
 CreateWindowExW
 DefDlgProcA
 DefDlgProcW
+DefMDIChildProcA
+DefMDIChildProcW
 DefWindowProcA
 DefWindowProcW
 DeferWindowPos
@@ -97,6 +103,8 @@ DrawIcon
 DrawIconEx
 DrawMenuBar
 DrawStateW
+DrawTextA
+DrawTextExA
 DrawTextExW
 DrawTextW
 EmptyClipboard
@@ -129,6 +137,7 @@ FindWindowA
 FindWindowExA
 FindWindowExW
 FindWindowW
+FlashWindow
 FlashWindowEx
 FrameRect
 GetActiveWindow
@@ -193,13 +202,16 @@ GetLayeredWindowAttributes
 GetListBoxInfo
 GetMenu
 GetMenuBarInfo
+GetMenuCheckMarkDimensions
 GetMenuDefaultItem
 GetMenuInfo
 GetMenuItemCount
 GetMenuItemID
+GetMenuItemInfoA
 GetMenuItemInfoW
 GetMenuItemRect
 GetMenuState
+GetMenuStringA
 GetMenuStringW
 GetMessageA
 GetMessageExtraInfo
@@ -240,6 +252,7 @@ GetUpdateRect
 GetUpdateRgn
 GetUserObjectInformationW
 GetWindow
+GetWindowContextHelpId
 GetWindowDC
 GetWindowDisplayAffinity
 GetWindowDpiAwarenessContext
@@ -262,6 +275,7 @@ InSendMessage
 InSendMessageEx
 InflateRect
 InsertMenuA
+InsertMenuItemA
 InsertMenuItemW
 InsertMenuW
 IntersectRect
@@ -406,6 +420,7 @@ SetMenu
 SetMenuDefaultItem
 SetMenuInfo
 SetMenuItemBitmaps
+SetMenuItemInfoA
 SetMenuItemInfoW
 SetParent
 SetPhysicalCursorPos
@@ -420,6 +435,7 @@ SetScrollPos
 SetScrollRange
 SetThreadDpiAwarenessContext
 SetTimer
+SetWindowContextHelpId
 SetWindowDisplayAffinity
 SetWindowLongA
 SetWindowLongPtrA
@@ -467,9 +483,12 @@ ValidateRgn
 VkKeyScanA
 VkKeyScanExW
 VkKeyScanW
+WaitForInputIdle
 WaitMessage
 WindowFromDC
 WindowFromPoint
+keybd_event
+mouse_event
 wsprintfA
 wsprintfW
 wvsprintfA

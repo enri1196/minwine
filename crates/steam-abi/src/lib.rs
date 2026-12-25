@@ -1,5 +1,5 @@
 //! The Steam client bridge's shared tables (M11, D787, D837): what
-//! `steamclient64.dll`, the guest `steam.exe` helper and the host's Steam
+//! `steamclient64.dll`, its 32-bit twin `steamclient.dll` (D1180), the guest `steam.exe` helper and the host's Steam
 //! extension (`crates/steam`) agree on.
 //!
 //! The bridge reaches the host through the runtime's generic host-extension
@@ -16,6 +16,7 @@
 pub mod net_message;
 #[rustfmt::skip]
 mod table;
+pub mod x86;
 
 pub use table::{CALLBACKS, EXPORTS, INTERFACES, SOCIAL, STRUCTS};
 
@@ -37,11 +38,19 @@ pub const CLIENT_DIR: &str = r"C:\Program Files (x86)\Steam";
 /// copy of the user's Valve-signed DLL (D790).
 pub const CLIENT_DLL: &str = "steamclient64.dll";
 /// The 32-bit client DLL's file name, which `ActiveProcess\SteamClientDll`
-/// names (D787 §3); minwine installs none.
+/// names (D787 §3): the 32-bit build of the bridge (D1180).
 pub const CLIENT_DLL_32: &str = "steamclient.dll";
 /// The bridge's file name in [`CLIENT_DIR`] when [`CLIENT_DLL`] is Valve's
 /// copy (D790): its own module name, beside Valve's.
 pub const BRIDGE_DLL: &str = "minwine_steamclient64.dll";
+/// The 32-bit bridge's, beside Valve's copy of [`CLIENT_DLL_32`] (D1181).
+pub const BRIDGE_DLL_32: &str = "minwine_steamclient.dll";
+/// The two clients, 64-bit first: the client DLL's name and its bridge's
+/// beside Valve's copy.
+pub const CLIENTS: [(&str, &str); 2] = [(CLIENT_DLL, BRIDGE_DLL), (CLIENT_DLL_32, BRIDGE_DLL_32)];
+/// Valve's 32-bit library of the time before `steam_api.dll`, in [`CLIENT_DIR`] as the
+/// Windows client has it: the user's own copy (D1184).
+pub const STEAM_DLL: &str = "Steam.dll";
 /// The helper's file name in [`CLIENT_DIR`] (D837).
 pub const HELPER_EXE: &str = "steam.exe";
 
@@ -110,8 +119,20 @@ pub mod op {
     /// function until the next call; before the first, every one is handled. The
     /// result is 0.
     pub const CALLBACKS_HANDLED: u64 = 13;
+    /// Copy the client's memory for a 32-bit game (D1180), which cannot name it:
+    /// slot 0 the client's address, slot 1 the game's, slot 2 the length. The
+    /// result is 1.
+    pub const CLIENT_READ: u64 = 14;
+    /// A text of the client's for a 32-bit game (D1180): slot 0 its address, slot 1
+    /// the game's buffer, slot 2 its size. The result is the text's length with its
+    /// NUL; the buffer has it when it is no longer than the size, and is as it was
+    /// otherwise.
+    pub const CLIENT_TEXT: u64 = 15;
+    /// The other way (D1180), into a networking message the client allocated: slot 0
+    /// the client's address, slot 1 the game's, slot 2 the length. The result is 1.
+    pub const CLIENT_WRITE: u64 = 16;
     /// One past the last operation.
-    pub const COUNT: u64 = 14;
+    pub const COUNT: u64 = 17;
 }
 
 /// A queued client-to-guest call as [`op::NEXT_CLIENT_CALL`] writes it
@@ -199,6 +220,8 @@ pub mod net_config {
     /// written.
     pub const OK: i32 = 1;
     pub const OK_INHERITED: i32 = 2;
+    /// `k_ESteamNetworkingGetConfigValue_BufferTooSmall`.
+    pub const BUFFER_TOO_SMALL: i32 = -3;
     /// `k_ESteamNetworkingConfig_Callback_CreateConnectionSignaling`: a
     /// function whose result the client waits for. No queue can give that one.
     pub const CREATE_SIGNALING: i32 = 206;
@@ -215,6 +238,11 @@ pub mod net_config {
             207 => 1223,
             _ => return None,
         })
+    }
+
+    /// Whether config value `value` holds a function.
+    pub const fn is_function(value: i32) -> bool {
+        callback(value).is_some() || value == CREATE_SIGNALING
     }
 }
 
@@ -730,6 +758,25 @@ pub fn callback(id: i32) -> Option<&'static Callback> {
     CALLBACKS.binary_search_by_key(&id, |c| c.id).ok().map(|i| &CALLBACKS[i])
 }
 
+/// The callbacks the Steam client sends to itself, id and size, in id order (D1211).
+/// A pipe gives them to its program too. Their bytes are the same in the Linux and the
+/// Windows client of either width; what they mean no public page says.
+pub const CLIENT_OWN: [(i32, u16); 8] = [
+    (1_040_011, 260),
+    (1_040_044, 784),
+    (1_100_035, 4),
+    (1_100_038, 4),
+    (1_200_002, 1),
+    (1_270_003, 12),
+    (1_270_006, 16),
+    (1_270_025, 4),
+];
+
+/// Whether `size` bytes of callback `id` are one of [`CLIENT_OWN`].
+pub fn is_client_own(id: i32, size: usize) -> bool {
+    CLIENT_OWN.iter().any(|&(i, s)| i == id && usize::from(s) == size)
+}
+
 /// The index of `version` in [`INTERFACES`].
 pub fn interface_index(version: &[u8]) -> Option<u16> {
     INTERFACES.iter().position(|i| i.version.as_bytes() == version).map(|i| i as u16)
@@ -771,6 +818,12 @@ pub mod object {
         let low = v as u32;
         let interface = u16::try_from(v >> 32).ok()?;
         (low != 0).then(|| (interface, low - 1))
+    }
+
+    /// `v` when it is an object of `interface`: a method's own, not one that took
+    /// the place of an object the game has released (D1183).
+    pub fn of(v: u64, interface: u16) -> Option<u64> {
+        decode(v).is_some_and(|(i, _)| i == interface).then_some(v)
     }
 }
 
@@ -851,6 +904,13 @@ pub mod helper {
     pub const RUNNING: &str = "Running";
     pub const UPDATING: &str = "Updating";
 
+    /// Whether the client starts app `id` with its own folder in front of `PATH`
+    /// (D1184, read in the Windows client's code): the apps of the years in which a
+    /// game loaded [`STEAM_DLL`](super::STEAM_DLL) by its name alone.
+    pub fn has_client_on_path(id: u32) -> bool {
+        id > 1000 && id < 80_000
+    }
+
     /// `v` in decimal, in `out`: the name of an app's key under
     /// [`APPS_KEY`].
     pub fn decimal(v: u32, out: &mut [u8; 10]) -> &str {
@@ -898,6 +958,93 @@ pub mod helper {
 mod tests {
     use super::*;
 
+    /// The versions described before D1182 added the older ones behind them: what
+    /// the tests of the decisions before it are about.
+    fn before_d1182() -> &'static [Interface] {
+        let last = interface_index(b"SteamMatchGameSearch001").unwrap();
+        &INTERFACES[..=usize::from(last)]
+    }
+
+    /// D1182: the old versions: each slot is named, and what one of them does with a
+    /// method it shares with a version of today is what that one does.
+    #[test]
+    fn the_interfaces_of_d1182() {
+        let old = &INTERFACES[before_d1182().len()..];
+        assert_eq!((before_d1182().len(), old.len()), (72, 120));
+        for i in old {
+            assert!(i.methods.iter().map(|m| m.slot).eq(0..i.slots), "{}: every slot named", i.version);
+        }
+        let of = |v: &str| interface(interface_index(v.as_bytes()).unwrap()).unwrap();
+        let slot = |v: &str, name: &str| of(v).methods.iter().find(|m| m.name == name).map(|m| (m.slot, m.linux));
+
+        // The versions Batman: Arkham City's steam_api.dll holds.
+        for v in [
+            "SteamClient011",
+            "SteamUser016",
+            "SteamUtils005",
+            "SteamFriends009",
+            "STEAMAPPS_INTERFACE_VERSION004",
+            "STEAMUSERSTATS_INTERFACE_VERSION010",
+            "SteamMatchMaking008",
+            "SteamMatchMakingServers002",
+            "SteamNetworking005",
+            "STEAMREMOTESTORAGE_INTERFACE_VERSION004",
+            "STEAMSCREENSHOTS_INTERFACE_VERSION001",
+            "STEAMHTTP_INTERFACE_VERSION001",
+            "SteamGameServer010",
+            "SteamGameServerStats001",
+            "SteamMasterServerUpdater001",
+        ] {
+            assert!(interface_index(v.as_bytes()).is_some(), "{v}");
+        }
+        // The overloads are swapped on Linux in every version, and the browser's
+        // methods lie one slot further.
+        assert_eq!(slot("STEAMUSERSTATS_INTERFACE_VERSION010", "GetStatFloat"), Some((1, 2)));
+        assert_eq!(slot("STEAMUSERSTATS_INTERFACE_VERSION003", "GetStatInt32"), Some((2, 1)));
+        assert_eq!(slot("STEAMUGC_INTERFACE_VERSION018", "CreateQueryAllUGCRequestCursor"), Some((1, 2)));
+        assert_eq!(slot("STEAMHTMLSURFACE_INTERFACE_VERSION_001", "Init"), Some((1, 2)));
+
+        // Two structs were shorter: no version gets more than it has room for.
+        let returns = |v: &str, name: &str| of(v).methods.iter().find(|m| m.name == name).unwrap().args[2];
+        let entries = old.iter().filter(|i| i.methods.iter().any(|m| m.name == "GetDownloadedLeaderboardEntry"));
+        assert_eq!(entries.clone().count(), 6);
+        for i in entries {
+            assert_eq!(returns(i.version, "GetDownloadedLeaderboardEntry"), Arg::Ptr, "{}", i.version);
+        }
+        for (v, name, windows, linux) in [
+            ("STEAMUGC_INTERFACE_VERSION001", "SteamUGCDetailsV001_t", 9768, 9760),
+            ("STEAMUGC_INTERFACE_VERSION002", "SteamUGCDetailsV016_t", 9776, 9764),
+            ("STEAMUGC_INTERFACE_VERSION018", "SteamUGCDetailsV016_t", 9776, 9764),
+        ] {
+            let Arg::Struct { layout, .. } = returns(v, "GetQueryUGCResult") else { panic!("{v}") };
+            let s = &STRUCTS[usize::from(layout)];
+            assert_eq!((s.name, s.windows_size, s.linux_size), (name, windows, linux), "{v}");
+        }
+
+        // What waits for a conversion: the request structs of one version and the
+        // lists of the first server browser. All else is forwarded, or refused for
+        // the reasons its successor is.
+        let waiting = old.iter().flat_map(|i| i.methods.iter().map(move |m| (i.version, m)));
+        let waiting = waiting.filter(|(_, m)| m.conv == Conv::Unbridged).map(|(v, m)| (v, m.name));
+        assert!(waiting.eq([
+            ("SteamClient006", "GetIVAC"),
+            ("SteamMatchMakingServers001", "RequestInternetServerList"),
+            ("SteamMatchMakingServers001", "RequestLANServerList"),
+            ("SteamMatchMakingServers001", "RequestFriendsServerList"),
+            ("SteamMatchMakingServers001", "RequestFavoritesServerList"),
+            ("SteamMatchMakingServers001", "RequestHistoryServerList"),
+            ("SteamMatchMakingServers001", "RequestSpectatorServerList"),
+            ("STEAMREMOTESTORAGE_INTERFACE_VERSION005", "UpdatePublishedFile"),
+        ]));
+        let paths = [("GetUserDataFolder", 6), ("CheckFileSignature", 19), ("GetAppInstallDir", 18)];
+        for m in old.iter().flat_map(|i| i.methods) {
+            if let Some((_, slot)) = paths.iter().find(|p| p.0 == m.name) {
+                assert_eq!(m.slot, *slot, "{}", m.name);
+                assert!(m.args.iter().any(|a| matches!(a, Arg::PathIn | Arg::PathOut(_))), "{}", m.name);
+            }
+        }
+    }
+
     /// D837: the helper hands the game everything after its own name.
     #[test]
     fn the_helper_passes_on_the_rest_of_its_command_line() {
@@ -930,6 +1077,27 @@ mod tests {
         assert!(spelled(CLIENT_DIR, "c:/program files (x86)/steam"));
         assert!(spelled(r"C:\Program Files (x86)\Steam\steam.exe", "c:/program files (x86)/steam/steam.exe"));
         assert_eq!(helper::client_path_unit(0xC9), 0xC9, "only ASCII letters fold");
+    }
+
+    /// D1184: BioShock (7670) finds Steam.dll by name, Spacewar (480) does not.
+    #[test]
+    fn only_the_older_apps_have_the_client_on_their_path() {
+        for (id, on) in [(0, false), (480, false), (1000, false), (1001, true), (7670, true), (79_999, true)] {
+            assert_eq!(helper::has_client_on_path(id), on, "{id}");
+        }
+        assert!(!helper::has_client_on_path(80_000) && !helper::has_client_on_path(u32::MAX));
+    }
+
+    /// D1211: the client's own callbacks are none a game can register for, and a size
+    /// that changed is not taken for the one that was read.
+    #[test]
+    fn the_clients_own_callbacks_are_not_described() {
+        assert!(CLIENT_OWN.windows(2).all(|w| w[0].0 < w[1].0));
+        for (id, size) in CLIENT_OWN {
+            assert!(callback(id).is_none(), "{id}");
+            assert!(is_client_own(id, size.into()) && !is_client_own(id, usize::from(size) + 4), "{id}");
+        }
+        assert!(!is_client_own(703, 16));
     }
 
     /// D900: an app's key under `Apps` is its id in decimal.
@@ -1034,7 +1202,7 @@ mod tests {
         assert!(interface_index(b"STEAMUGC_INTERFACE_VERSION010").is_some());
         // steamclient64's vtable words (its `WORDS`): every slot fits.
         let words: usize = INTERFACES.iter().map(|i| usize::from(i.slots)).sum();
-        assert!(words <= 2560, "{words} vtable words");
+        assert!(words <= 6400, "{words} vtable words");
     }
 
     /// D1028: Hogwarts Legacy's SteamUtils011, at its flat exports' slots
@@ -1318,7 +1486,7 @@ mod tests {
             assert_eq!(m.args, &[Arg::Int, Arg::Ptr, Arg::Int, Arg::Int, Arg::Ptr], "{v}");
             assert_eq!(m.linux, slot, "no overloads");
         }
-        for i in INTERFACES {
+        for i in before_d1182() {
             let found = i.methods.iter().filter(|m| m.name == "GetAPICallResult" || m.conv == Conv::ApiCallResult);
             assert_eq!(found.count(), usize::from(i.version.starts_with("SteamUtils")), "{}", i.version);
         }
@@ -1342,7 +1510,7 @@ mod tests {
         ];
         let float = |m: &&Method| m.ret == Ret::F32 || m.args.iter().any(|a| matches!(a, Arg::F32 | Arg::F64));
         let mut found = 0;
-        for i in INTERFACES.iter().filter(|i| want.iter().any(|w| w.0 == i.version)) {
+        for i in before_d1182().iter().filter(|i| want.iter().any(|w| w.0 == i.version)) {
             for m in i.methods.iter().filter(float) {
                 assert!(want.contains(&(i.version, m.slot, m.linux, m.name, m.args)), "{} {}", i.version, m.name);
                 assert_eq!((m.conv, m.ret), (Conv::Forward, Ret::Bool), "{}", m.name);
@@ -1457,7 +1625,7 @@ mod tests {
                 ],
             ),
         ];
-        for i in INTERFACES {
+        for i in before_d1182() {
             let want = families.iter().find(|(v, _)| v.contains(&i.version)).map_or(&[][..], |(_, rows)| rows);
             let named = |m: &&Method| {
                 m.ret == Ret::HostPath || m.args.iter().any(|a| matches!(a, Arg::PathIn | Arg::PathOut(_)))
@@ -1482,7 +1650,7 @@ mod tests {
             assert_eq!((m.name, m.linux, m.conv), ("EnableActionEventCallbacks", 8, Conv::ActionEvent), "{v}");
             assert_eq!((m.ret, m.args), (Ret::Void, &[Arg::FnPtr][..]), "{v}");
         }
-        let all = INTERFACES.iter().flat_map(|i| i.methods).filter(|m| m.conv == Conv::ActionEvent);
+        let all = before_d1182().iter().flat_map(|i| i.methods).filter(|m| m.conv == Conv::ActionEvent);
         assert_eq!(all.count(), 3, "no other method");
         // u64, i32, u64, then the larger arm: i32, two f32 and a bool.
         assert_eq!(client_call::ACTION_EVENT_SIZE, 8 + 4 + 8 + (4 + 4 + 4 + 1));
@@ -1512,7 +1680,7 @@ mod tests {
         const ENTRY: &[Arg] =
             &[Arg::Int, Arg::Int, Arg::Struct { layout: 0, count: None, out: true }, Arg::Ptr, Arg::Int];
         let mut entries = 0;
-        for i in INTERFACES {
+        for i in before_d1182() {
             for m in i.methods.iter().filter(|m| m.args.iter().any(|a| matches!(a, Arg::Struct { layout: 0, .. }))) {
                 assert_eq!((m.name, m.conv, m.ret), ("GetDownloadedLeaderboardEntry", Conv::Forward, Ret::Bool));
                 assert_eq!((m.args, m.linux), (ENTRY, m.slot));
@@ -1559,7 +1727,7 @@ mod tests {
             assert_eq!(of(1), Some(("GetAnalogActionData", Ret::Sret(13))), "{v}");
             assert_eq!(of(2), Some(("GetMotionData", Ret::Sret(40))), "{v}");
         }
-        let structs = INTERFACES.iter().flat_map(|i| i.methods).filter(|m| matches!(m.ret, Ret::Sret(_)));
+        let structs = before_d1182().iter().flat_map(|i| i.methods).filter(|m| matches!(m.ret, Ret::Sret(_)));
         // And GetPublicIP's address, since D1054.
         assert_eq!(structs.count(), 5 * 3 + 2, "no other struct return");
     }
@@ -1571,7 +1739,7 @@ mod tests {
     fn the_interfaces_of_d1046() {
         let i = |v: &str| interface_index(v.as_bytes()).unwrap();
         let named = |v: &str, name: &str| interface(i(v)).unwrap().methods.iter().find(|m| m.name == name).copied();
-        for f in INTERFACES {
+        for f in before_d1182() {
             for m in f.methods {
                 assert_eq!(m.conv == Conv::Unbridged, m.name == "IsRunningUnderProton", "{} {}", f.version, m.name);
             }
@@ -1785,7 +1953,7 @@ mod tests {
                 "STEAMREMOTEPLAY_",
                 "SteamMatchGameSearch",
             ];
-            for (n, f) in INTERFACES.iter().enumerate().filter(|(_, f)| f.version.starts_with(family)) {
+            for (n, f) in before_d1182().iter().enumerate().filter(|(_, f)| f.version.starts_with(family)) {
                 if names.is_empty() && known.iter().any(|k| f.version.starts_with(k)) {
                     continue;
                 }
@@ -1851,7 +2019,7 @@ mod tests {
         assert!(floats("STEAMMUSICREMOTE_INTERFACE_VERSION001").eq([15]), "UpdateVolume");
         let music = i("STEAMMUSIC_INTERFACE_VERSION001").methods;
         assert_eq!((music[7].name, music[7].args), ("SetVolume", &[Arg::F32][..]));
-        let returned = INTERFACES.iter().flat_map(|i| i.methods).filter(|m| m.ret == Ret::F32);
+        let returned = before_d1182().iter().flat_map(|i| i.methods).filter(|m| m.ret == Ret::F32);
         assert!(returned.map(|m| m.name).eq(["GetVolume", "GetLocalPingLocation"]), "the float returns");
 
         for (id, name, windows, linux) in [
@@ -2253,15 +2421,18 @@ mod tests {
         const F: Arg = Arg::PathIn;
         const B: Arg = Arg::Bool;
         // The two of a signaling object wait for the game's answer (D1053).
-        let refused = INTERFACES.iter().flat_map(|i| i.methods).filter(|m| m.conv == Conv::Refuse);
+        let refused = before_d1182().iter().flat_map(|i| i.methods).filter(|m| m.conv == Conv::Refuse);
         let refused = refused.filter(|m| !m.name.contains("P2PCustomSignal"));
-        assert_eq!(refused.clone().count(), 19);
+        assert_eq!(refused.clone().count(), 20);
         for m in refused {
             // Deprecated by Valve; the others would destroy objects the bridge
-            // holds (the second in the two versions of D1057).
+            // holds (the second in the two versions of D1057, the third by D1180).
             let deprecated = matches!(m.name, "GetISteamUnifiedMessages" | "TrackAppUsageEvent")
                 || m.name.ends_with("_SteamAPI_CPostAPIResultInProcess");
-            let destroys = matches!(m.name, "DestroyAllInterfaces" | "DestructISteamHTMLSurface");
+            let destroys = matches!(
+                m.name,
+                "DestroyAllInterfaces" | "DestructISteamHTMLSurface" | "DestructISteamNetworkingUtils"
+            );
             assert!(deprecated || destroys, "{}", m.name);
         }
 
@@ -2306,7 +2477,7 @@ mod tests {
         ];
         let mut slots = 0;
         for (name, versions, ret, args) in rows {
-            let found = || INTERFACES.iter().flat_map(|i| i.methods).filter(|m| m.name == name);
+            let found = || before_d1182().iter().flat_map(|i| i.methods).filter(|m| m.name == name);
             assert_eq!(found().count(), versions, "{name}");
             slots += versions;
             for m in found() {
@@ -2330,11 +2501,11 @@ mod tests {
     fn the_interfaces_of_d1052() {
         let utils = interface_index(b"SteamNetworkingUtils004").unwrap();
         let i = interface(utils).unwrap();
-        assert_eq!((i.slots, i.methods.len()), (26, 25));
-        assert_eq!(method(utils, 25), None, "the destructor");
+        assert_eq!((i.slots, i.methods.len()), (26, 26));
         for m in i.methods {
             assert_eq!(m.linux, m.slot, "{}", m.name);
             let conv = match m.name {
+                "DestructISteamNetworkingUtils" => Conv::Refuse,
                 "SetDebugOutputFunction" => Conv::NetDebug,
                 "SetConfigValue" => Conv::NetConfigSet,
                 "GetConfigValue" => Conv::NetConfigGet,
@@ -2411,7 +2582,7 @@ mod tests {
         assert_eq!(at(3).args, &[Arg::Ptr, Arg::Int, Arg::Int, Arg::NetOptions(2)]);
         assert_eq!((at(46).name, at(46).ret), ("CreateFakeUDPPort", Ret::Object(port)));
         assert_eq!(method(port, 0).unwrap().conv, Conv::Destroy);
-        for i in INTERFACES {
+        for i in before_d1182() {
             for m in i.methods {
                 for a in m.args {
                     if let Arg::NetOptions(n) = a {
@@ -2481,7 +2652,7 @@ mod tests {
         }
 
         // Every interface is asked for on a pipe, the argument before its version.
-        for i in INTERFACES {
+        for i in before_d1182() {
             let client = i.version.starts_with("SteamClient0");
             for m in i.methods {
                 let args: [u64; 16] = core::array::from_fn(|n| 0xFFFF_FFFF_0000_0010 + n as u64);
@@ -2534,7 +2705,7 @@ mod tests {
         let last = new.methods[37];
         assert_eq!((last.name, last.args), ("FileLoadDialogResponse", &[Arg::Int, Arg::PathInArray][..]));
         // No other method takes a list of names, and only the keys a key.
-        let with = |a: Arg| INTERFACES.iter().flat_map(|i| i.methods).filter(move |m| m.args.contains(&a));
+        let with = |a: Arg| before_d1182().iter().flat_map(|i| i.methods).filter(move |m| m.args.contains(&a));
         assert!(with(Arg::PathInArray).map(|m| m.name).eq(["FileLoadDialogResponse"; 2]));
         assert!(with(Arg::Key).map(|m| m.name).eq(["KeyDown", "KeyUp", "KeyDown", "KeyUp"]));
 
@@ -2613,7 +2784,7 @@ mod tests {
         assert_eq!(play(4).methods[17].args, [Arg::Int, Arg::F32, Arg::F32]);
         // The friends query is the only method with its response object.
         let friends = Arg::Response(Responder::Friends);
-        let mut with = INTERFACES.iter().flat_map(|i| i.methods).filter(|m| m.args.contains(&friends));
+        let mut with = before_d1182().iter().flat_map(|i| i.methods).filter(|m| m.args.contains(&friends));
         let m = with.next().unwrap();
         assert_eq!(
             (m.name, m.slot, m.ret, m.args),
@@ -2644,7 +2815,7 @@ mod tests {
     /// any other callback is registered whatever they are.
     #[test]
     fn the_callbacks_the_client_asks_about() {
-        assert_eq!((op::CALLBACKS_HANDLED, op::COUNT), (13, 14));
+        assert_eq!(op::CALLBACKS_HANDLED, 13);
         assert_eq!((handled(|_| true), handled(|_| false)), (ALL_HANDLED, 0));
         for (n, id) in ASKED_FOR.into_iter().enumerate() {
             assert!(callback(id).is_some(), "{id} is described");
@@ -2775,6 +2946,10 @@ mod tests {
         assert_eq!(object::decode(object::encode(1, 41)), Some((1, 41)));
         assert_eq!(object::decode(0), None);
         assert_eq!(object::decode(5 << 32), None);
+        let o = object::encode(3, 7);
+        assert_eq!((object::of(o, 3), object::of(o, 4)), (Some(o), None));
+        // The two words of a place in the DLL's pool that is no object.
+        assert_eq!((object::of(0, 0), object::of(u64::MAX, u16::MAX)), (None, None));
     }
 
     #[test]

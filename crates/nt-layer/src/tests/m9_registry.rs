@@ -891,6 +891,32 @@ fn display_class_keys_are_in_memory_and_read_only() {
     assert_eq!(r.query_value(k, "DriverVersion", vc::PARTIAL, 256).0, NtStatus::INVALID_HANDLE, "a stale handle");
 }
 
+#[test]
+fn ngx_core_service_key_is_in_memory_and_read_only() {
+    let p = Prefix::new("ngx-core-key");
+    let mut r = R::new(&p);
+    let key = crate::registry::DeviceKey {
+        path: r"Services\nvlddmkm\NGXCore".into(),
+        values: vec![
+            ("FullPath".into(), 1, sz(r"C:\Windows\System32")),
+            ("NGXPath".into(), 1, sz(r"C:\Windows\System32")),
+        ],
+    };
+    r.b.set_device_keys(move |_| vec![key]);
+    let name = r"\Registry\Machine\SYSTEM\CurrentControlSet\Services\nvlddmkm\NGXCore";
+    let (s, k) = r.open(Handle::NULL, name, ka::READ, 0);
+    assert_eq!(s, NtStatus::SUCCESS);
+    let (s, b, rl) = r.query_value(k, "fullpath", vc::PARTIAL, 256);
+    assert_eq!(s, NtStatus::SUCCESS);
+    let want = sz(r"C:\Windows\System32");
+    assert_eq!((rl as usize, &b[12..12 + want.len()]), (12 + want.len(), &want[..]));
+    let (s, b, _) = r.query_value(k, "NGXPath", vc::PARTIAL, 256);
+    assert_eq!((s, &b[12..12 + want.len()]), (NtStatus::SUCCESS, &want[..]));
+    assert_eq!(r.set(k, "FullPath", 1, &sz(r"C:\Temp")), NtStatus::ACCESS_DENIED, "read-only");
+    let other = r"\Registry\Machine\SYSTEM\CurrentControlSet\Services\other\NGXCore";
+    assert_eq!(r.open(Handle::NULL, other, ka::READ, 0).0, NtStatus::OBJECT_NAME_NOT_FOUND);
+}
+
 /// The device keys are computed at the first open of a name that can be one
 /// (D1062): opens of other keys, and of the same names elsewhere, compute
 /// nothing and do not open the prefix's store for it; the computation may

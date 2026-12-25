@@ -11,14 +11,18 @@
 //! kinds of handle (`ntdll/src/resource.rs`), so `FindResource`,
 //! `LoadResource`, `SizeofResource` and `EnumResource*` work on them.
 //!
-//! Inferred: the error of a file that is not found
-//! (`ERROR_FILE_NOT_FOUND`) and of one that is no PE file
-//! (`ERROR_BAD_EXE_FORMAT`); a plain data file is opened with all sharing;
+//! Seen on Windows (run 51620172278, D1158): a file that is not found is
+//! `ERROR_FILE_NOT_FOUND`, one that is no PE file `ERROR_BAD_EXE_FORMAT` for
+//! both kinds, as is a second `FreeLibrary` of a handle, and a load that
+//! succeeds leaves the last error alone.
+//!
+//! Inferred: a plain data file is opened with all sharing;
 //! a data-file flag with `LOAD_LIBRARY_AS_IMAGE_RESOURCE` maps an image and
 //! falls back to a data file ("the loader chooses", Learn).
 
-use guest_common::ptr::{self, GuestPtr, addr_of, read_u16};
+use guest_common::ptr::{self, GuestPtr, addr_of, last_error, read_u16};
 use guest_common::sync::SpinLock;
+use nt_types::NtStatus;
 use nt_types::file::{access, options as opt, share};
 use nt_types::memory::PAGE_READONLY;
 use nt_types::section::{self, sec};
@@ -50,6 +54,9 @@ pub(crate) struct Kind {
 const EXCLUSIVE_SLOTS: usize = 64;
 static EXCLUSIVE: SpinLock<[(u64, u64); EXCLUSIVE_SLOTS]> = SpinLock::new([(0, 0); EXCLUSIVE_SLOTS]);
 
+/// `ERROR_EXE_MACHINE_TYPE_MISMATCH`.
+const ERROR_EXE_MACHINE_TYPE_MISMATCH: u32 = 216;
+
 /// The units of a path buffer.
 const PATH_UNITS: u32 = 32800;
 
@@ -67,6 +74,8 @@ pub(crate) fn load(name: u64, kind: Kind, search: u32) -> Result<u64, u32> {
     {
         return Ok(module);
     }
+    // The search leaves the error of each directory without the file.
+    let before = last_error();
     let path = HeapBlock::new(2 * u64::from(PATH_UNITS)).ok_or(err::NOT_ENOUGH_MEMORY)?;
     let mut dll = [b'.' as u16, b'd' as u16, b'l' as u16, b'l' as u16, 0];
     let relative = is_relative(name);
@@ -76,6 +85,7 @@ pub(crate) fn load(name: u64, kind: Kind, search: u32) -> Result<u64, u32> {
     if n == 0 || n >= PATH_UNITS {
         return Err(err::FILE_NOT_FOUND);
     }
+    base::set_error(before);
     let file = open(path.addr(), kind.exclusive)?;
     let made = map(file, kind);
     let keep = match made {
@@ -154,7 +164,11 @@ fn map(file: u64, kind: Kind) -> Result<u64, u32> {
     if kind.image {
         let r = view(file, sec::IMAGE);
         if r.is_ok() || !kind.data {
-            return r.map(|(base, _)| base | IMAGE);
+            // Whatever the section call finds wrong with the image.
+            return r.map(|(base, _)| base | IMAGE).map_err(|e| match e {
+                ERROR_EXE_MACHINE_TYPE_MISMATCH => err::BAD_EXE_FORMAT,
+                e => e,
+            });
         }
     }
     let (base, size) = view(file, sec::COMMIT)?;
@@ -204,7 +218,8 @@ fn unmap(h: u64) -> u32 {
     imports::NtUnmapViewOfSection(CURRENT_PROCESS, h & !TAGS)
 }
 
-/// `FreeLibrary` of the tagged handle `h`: the NTSTATUS.
+/// `FreeLibrary` of the tagged handle `h`: the NTSTATUS. A handle that maps
+/// nothing is no image (seen: `ERROR_BAD_EXE_FORMAT`).
 pub(crate) fn free(h: u64) -> u32 {
     let file = EXCLUSIVE.with(|slots| {
         let slot = slots.iter_mut().find(|s| s.0 == h & !TAGS)?;
@@ -214,5 +229,5 @@ pub(crate) fn free(h: u64) -> u32 {
     if let Some(file) = file {
         base::close(file);
     }
-    s
+    if s == 0 { s } else { NtStatus::INVALID_IMAGE_FORMAT.to_raw() }
 }

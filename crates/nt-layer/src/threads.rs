@@ -32,7 +32,7 @@ use std::sync::{Arc, Mutex, MutexGuard, Weak};
 
 use guest_mem::to_bytes;
 use nt_abi::{NtReply, ObjectAttributes, Output};
-use nt_types::abi::{ClientId, KernelUserTimes, Plain, ThreadBasicInformation, UnicodeString};
+use nt_types::abi::{ClientId, KernelUserTimes, Plain, Teb, ThreadBasicInformation, UnicodeString};
 use nt_types::file::{OBJ_INHERIT, OBJ_VALID_ATTRIBUTES};
 use nt_types::sync::thread as th;
 use nt_types::{Handle, NtStatus};
@@ -61,6 +61,19 @@ pub struct UserApc {
     pub argument1: u64,
     pub argument2: u64,
 }
+
+/// How `ThreadZeroTlsCell` reaches the threads' TLS cells (D1216): the
+/// runtime's, which knows every live TEB and may write to guest memory.
+pub trait TlsCells: Send + Sync + std::fmt::Debug {
+    /// Write 0 to TLS cell `cell` (below [`TLS_CELLS`]) of every live
+    /// thread: one of `TlsSlots`, or of its `TlsExpansionSlots` if it has
+    /// them. Called with the NT layer's lock held.
+    fn zero(&self, cell: u32) -> Result<(), NtStatus>;
+}
+
+/// The TLS cells of a thread: `TLS_MINIMUM_AVAILABLE` in its TEB, then
+/// `TLS_EXPANSION_SLOTS`.
+pub const TLS_CELLS: u32 = (Teb::TLS_SLOT_COUNT + Teb::TLS_EXPANSION_SLOT_COUNT) as u32;
 
 /// What the broker knows about a thread.
 #[derive(Debug)]
@@ -168,7 +181,7 @@ impl ThreadObject {
         self.state().exit_code
     }
 
-    /// The TEB its typed host startup reported (0 before).
+    /// Its TEB, once the runtime or its typed host startup gave it (0 before).
     pub fn teb(&self) -> u64 {
         self.state().teb
     }
@@ -688,31 +701,34 @@ pub(crate) fn take_start_context(b: &NtLayer, tid: u32) -> Option<nt_types::abi:
     st.start_context.take().map(|c| *c)
 }
 
-/// The park state of thread `tid` (D1106), before it starts.
-pub(crate) fn set_park(b: &NtLayer, tid: u32, park: Arc<sys::park::ParkState>) {
+/// The park state (D1106) and the TEB of thread `tid`, before it starts.
+pub(crate) fn set_park(b: &NtLayer, tid: u32, teb: u64, park: Arc<sys::park::ParkState>) {
     if let Some(t) = b.threads.all.get(&tid).and_then(Weak::upgrade) {
-        t.state().park = Some(park);
+        let mut st = t.state();
+        st.park = Some(park);
+        st.teb = teb;
     }
 }
 
 /// The thread behind `h` for `NtGetContextThread`/`NtSetContextThread`, and
 /// its park state if it has passed its start gate (D1106); before that its
 /// context is the one it will start with (D792). One that ended is
-/// `STATUS_UNSUCCESSFUL`: `GetThreadContext` on a thread that exited failed
-/// with `ERROR_GEN_FAILURE` (native run 48656215886, D799; the status is
-/// inferred from that error).
+/// `ended`: `GetThreadContext` on a thread that exited failed with
+/// `ERROR_GEN_FAILURE` (native run 48656215886, D799), which is
+/// `STATUS_UNSUCCESSFUL` (native run 51756426351, D1250).
 #[allow(clippy::type_complexity)]
 fn context_target(
     b: &NtLayer,
     ctx: &CallCtx,
     h: Handle,
     needed: u32,
+    ended: NtStatus,
 ) -> Result<(Arc<ThreadObject>, Option<Arc<sys::park::ParkState>>), NtStatus> {
     let t = thread_of(b, ctx, h, needed)?;
     let park = {
         let st = t.state();
         if st.exit_code.is_some() {
-            return Err(NtStatus::UNSUCCESSFUL);
+            return Err(ended);
         }
         match (st.has_run(), &st.park, &st.start_context) {
             (true, Some(p), _) => Some(p.clone()),
@@ -734,7 +750,7 @@ pub(crate) fn get_context(
     out: guest_mem::GuestPtr<nt_types::abi::Context>,
     given: &nt_types::abi::Context,
 ) -> Result<Done, NtStatus> {
-    let (t, park) = context_target(b, ctx, h, th::GET_CONTEXT)?;
+    let (t, park) = context_target(b, ctx, h, th::GET_CONTEXT, NtStatus::UNSUCCESSFUL)?;
     if let Some(park) = park {
         return Ok(Done::wait(park, Wanted::Context { out, given: Box::new(*given) }));
     }
@@ -756,8 +772,8 @@ pub(crate) fn set_context(
     h: Handle,
     given: &nt_types::abi::Context,
 ) -> Result<Done, NtStatus> {
-    let (t, park) = context_target(b, ctx, h, th::SET_CONTEXT)?;
     let flags = given.context_flags;
+    let (t, park) = context_target(b, ctx, h, th::SET_CONTEXT, control::ended_for_set(flags))?;
     if given.sets_debug_registers(flags) {
         return Err(NtStatus::NOT_SUPPORTED);
     }
@@ -1042,6 +1058,26 @@ fn cpu_ns(ctx: &CallCtx, t: &ThreadObject, st: &ThreadState) -> u64 {
     }
 }
 
+/// `NtSetInformationThread(ThreadZeroTlsCell)`, which `TlsFree` calls: a
+/// `ULONG` cell becomes 0 in every thread of the process. Microsoft documents
+/// only the class's name; the calling thread as the one valid target, success
+/// for a cell nobody has and the statuses are native run 51756426351's (D1216,
+/// D1252).
+fn zero_tls_cell(b: &NtLayer, ctx: &CallCtx, h: Handle, data: &[u8]) -> Result<NtStatus, NtStatus> {
+    if data.len() != 4 {
+        return Err(NtStatus::INFO_LENGTH_MISMATCH);
+    }
+    let cell = u32::read_from(data).unwrap_or(u32::MAX);
+    if thread_of(b, ctx, h, th::SET_INFORMATION)?.tid != ctx.tid {
+        return Err(NtStatus::INVALID_PARAMETER);
+    }
+    if cell >= TLS_CELLS {
+        return Ok(NtStatus::SUCCESS);
+    }
+    b.tls_cells.as_ref().ok_or(NtStatus::NOT_IMPLEMENTED)?.zero(cell)?;
+    Ok(NtStatus::SUCCESS)
+}
+
 /// `NtSetInformationThread`. The status of `ThreadIdealProcessor` is the
 /// previous ideal processor, as on Windows.
 pub(crate) fn set(
@@ -1064,6 +1100,9 @@ pub(crate) fn set(
         t.state().impersonation = level;
         return Ok(NtStatus::SUCCESS);
     }
+    if class == th::ZERO_TLS_CELL {
+        return zero_tls_cell(b, ctx, h, data);
+    }
     let (size, needed) = match class {
         th::PRIORITY | th::BASE_PRIORITY | th::IDEAL_PROCESSOR | th::PRIORITY_BOOST => (4, th::SET_INFORMATION),
         th::AFFINITY_MASK | th::QUERY_SET_WIN32_START_ADDRESS => (8, th::SET_INFORMATION),
@@ -1071,7 +1110,6 @@ pub(crate) fn set(
         th::NAME_INFORMATION => (16, th::SET_LIMITED_INFORMATION),
         th::SELECTED_CPU_SETS => (8, th::SET_LIMITED_INFORMATION),
         th::PAGE_PRIORITY => (4, th::SET_INFORMATION),
-        // Zeroing a TLS cell in every thread is done in the guest (D75).
         c if c < th::MAX_CLASS => return Err(NtStatus::NOT_IMPLEMENTED),
         _ => return Err(NtStatus::INVALID_INFO_CLASS),
     };

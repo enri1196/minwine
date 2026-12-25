@@ -28,11 +28,13 @@
 // Self-check (D49): `label yes|no` lines, the number of `no` lines as the
 // exit code. Expected to pass against Microsoft's runtime too; not run
 // there (no Windows host).
+//
+// m11_wow64_msvcp_gaps.cpp builds it for x86 (D1176).
 #include "msvc_abi.h"
 
 extern "C" {
-__declspec(dllimport) void *GetModuleHandleA(const char *);
-__declspec(dllimport) void *GetProcAddress(void *, const char *);
+__declspec(dllimport) void *__stdcall GetModuleHandleA(const char *);
+__declspec(dllimport) void *__stdcall GetProcAddress(void *, const char *);
 }
 
 struct _Mbstatet {
@@ -47,7 +49,7 @@ struct _Cvtvec {
     unsigned char _Isleadbyte[32];
 };
 
-extern "C" __declspec(dllimport) int _Mbrtowc(wchar_t *, const char *, unsigned long long, _Mbstatet *,
+extern "C" __declspec(dllimport) int _Mbrtowc(wchar_t *, const char *, __SIZE_TYPE__, _Mbstatet *,
                                               const _Cvtvec *);
 
 namespace std {
@@ -64,8 +66,8 @@ class locale {
 public:
     class id {
     public:
-        __declspec(dllimport) operator unsigned long long();
-        unsigned long long _Id;
+        __declspec(dllimport) operator __SIZE_TYPE__();
+        __SIZE_TYPE__ _Id;
 
     private:
         __declspec(dllimport) static int _Id_cnt;
@@ -115,7 +117,7 @@ class ios_base {
 public:
     __declspec(dllimport) bool good() const;
     virtual ~ios_base();
-    unsigned long long _Stdstr;
+    __SIZE_TYPE__ _Stdstr;
     int _Mystate, _Except, _Fmtfl;
     long long _Prec, _Wide;
     void *_Arr, *_Calls;
@@ -205,13 +207,13 @@ using streambuf = basic_streambuf<char>;
 } // namespace std
 
 void operator delete(void *) noexcept {}
-void operator delete(void *, unsigned long long) noexcept {}
+void operator delete(void *, __SIZE_TYPE__) noexcept {}
 
 static_assert(sizeof(_Cvtvec) == 0x2C, "_Cvtvec");
-static_assert(sizeof(std::_Yarn<wchar_t>) == 0x10, "_Yarn<wchar_t>");
-static_assert(sizeof(std::_Locinfo) == 0x68, "_Locinfo");
-static_assert(sizeof(std::streambuf) == 0x68, "basic_streambuf");
-static_assert(sizeof(std::ostream) == 0x70, "basic_ostream");
+static_assert(sizeof(std::_Yarn<wchar_t>) == ABI(0x10, 8), "_Yarn<wchar_t>");
+static_assert(sizeof(std::_Locinfo) == ABI(0x68, 0x34), "_Locinfo");
+static_assert(sizeof(std::streambuf) == ABI(0x68, 0x38), "basic_streambuf");
+static_assert(sizeof(std::ostream) == ABI(0x70, 0x50), "basic_ostream");
 
 const int FAILBIT = 2, BADBIT = 4;
 
@@ -270,12 +272,12 @@ static void insert_streambuf() {
 static void locale_id() {
     std::locale::id a = {0}, b = {0};
     int before = std::Probe::id_cnt();
-    unsigned long long ia = a;
-    check("locale::id stamps _Id_cnt + 1", ia == (unsigned long long)before + 1 && a._Id == ia);
-    check("locale::id keeps its index", (unsigned long long)a == ia && std::Probe::id_cnt() == before + 1);
-    check("locale::id a second id gets the next", (unsigned long long)b == ia + 1);
+    __SIZE_TYPE__ ia = a;
+    check("locale::id stamps _Id_cnt + 1", ia == (__SIZE_TYPE__)before + 1 && a._Id == ia);
+    check("locale::id keeps its index", (__SIZE_TYPE__)a == ia && std::Probe::id_cnt() == before + 1);
+    check("locale::id a second id gets the next", (__SIZE_TYPE__)b == ia + 1);
     std::locale::id c = {42};
-    check("locale::id a stamped id is returned as is", (unsigned long long)c == 42);
+    check("locale::id a stamped id is returned as is", (__SIZE_TYPE__)c == 42);
 }
 
 static bool seen_in_dtor;
@@ -361,10 +363,11 @@ static void mbrtowc() {
     check("_Mbrtowc the null character is 0", _Mbrtowc(&w, "", 1, &st, &c) == 0 && w == 0);
     check("_Mbrtowc 1252: 0x80 is the euro sign", _Mbrtowc(&w, "\x80", 1, &st, &cp1252) == 1 && w == 0x20AC);
     check("_Mbrtowc UTF-8: two bytes", _Mbrtowc(&w, "\xc3\xa9", 2, &st, &utf8) == 2 && w == 0xE9);
-    w = 0;
+    // Native run 51756426351, m11_msvcp_observe's `mbr.*` lines (D1265).
+    w = 0x55;
     int first = _Mbrtowc(&w, "\xe2\x82", 2, &st, &utf8);
     int second = _Mbrtowc(&w, "\xac", 1, &st, &utf8);
-    check("_Mbrtowc UTF-8: a split character is -2, then completes", first == -2 && second == 1 && w == 0x20AC);
+    check("_Mbrtowc UTF-8: a split character is -2, then -1", first == -2 && second == -1 && w == 0x55);
     _Mbstatet fresh = {};
     check("_Mbrtowc UTF-8: an invalid byte is -1", _Mbrtowc(&w, "\xff", 1, &fresh, &utf8) == -1);
 }

@@ -385,6 +385,12 @@ impl XAudio2State {
         done(self.parameters_out(s.effect, a[3], a[4], env))
     }
 
+    /// `[voice, index]`: high half the effect's kind (D1185).
+    pub(super) fn effect_kind(&self, a: &[u64; 12]) -> Answer {
+        let Some((_, s)) = self.slot(a[1], a[2]) else { return fail(XAUDIO2_E_INVALID_CALL) };
+        Ok(answer(S_OK, s.kind.code() as u32))
+    }
+
     /// `[mask, speed bits, out*]` (D560 item 6).
     pub(super) fn x3d_init(&self, a: &[u64; 12], env: &Env) -> Answer {
         let mask = a[1] as u32;

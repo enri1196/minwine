@@ -1,0 +1,25 @@
+a slot in the TEB and an expansion slot: ok
+a slot out of range cannot be freed: ok
+threads hold values: ok
+both slots are freed: ok
+a freed slot cannot be freed: ok
+the same slots come back: ok
+they are empty in this thread: ok
+they are empty in every other thread: ok
+threads are started and ended: ok
+TlsAlloc and TlsFree after threads were ended: ok
+threads allocate and free while others start and end: ok
+a new slot is empty: ok
+another thread's TlsFree clears no value set since: ok
+another length (rule): ok
+no buffer (rule): ok
+got 00000000
+a cell past the last (rule): FAIL
+got 00000000
+no cell at all (rule): FAIL
+another thread's handle (rule): ok
+an event's handle: ok
+nothing was cleared: ok
+a cell of this thread (rule): ok
+that cell alone is cleared (rule): ok
+FAILED

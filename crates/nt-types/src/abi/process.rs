@@ -248,9 +248,10 @@ crate::abi_struct! {
         /// the thread alone; its signal handler and gate exit read it. In a
         /// 32-bit process it is the TEB32's (D1154).
         pub no_stop: u32 = 0x1928 | 0x1068,
-        /// Not 0 while a node on the thread's stack is linked in ntdll's
-        /// wait table (D1106): the thread can be suspended, but is ended
-        /// only once it has unlinked the node.
+        /// 1 while the thread is in an address wait of ntdll's (D1106): it
+        /// can be suspended, but another one ends it only as it leaves the
+        /// wait, so that a wake-up it was given goes to the next waiter. The
+        /// host sets it to 0 when it sends the thread somewhere else (D1218).
         pub no_kill: u32 = 0x192C | 0x106C,
         /// Nonzero when a stop or an end was put off for one of the two
         /// counts above: the thread clears it as the count returns to 0 and
@@ -261,10 +262,14 @@ crate::abi_struct! {
         /// here, reached from the TEB32 at `-0x2000`, when 32-bit code
         /// leaves. Unused elsewhere. At 0x1928 until D1154.
         pub wow64_host_fs: u64 = 0x1938 | 0x1078,
+        /// The thread's [`WaitNode`] (D1218), or 0 before its first address
+        /// wait. The host marks the node as the thread ends. In a 32-bit
+        /// process it is the TEB32's.
+        pub wait_node: u64 = 0x1940 | 0x1080,
         /// The thread's `errno` in ntdll's C runtime, an `int` that
         /// `ntdll!_errno` returns the address of (D1272).
-        pub crt_errno: u32 = 0x1940 | 0x1080,
-        pub _r1: [u8; crate::pick(0x6BC, 0xF7C)] = 0x1944 | 0x1084,
+        pub crt_errno: u32 = 0x1948 | 0x1088,
+        pub _r1: [u8; crate::pick(0x6B4, 0xF74)] = 0x194C | 0x108C,
     }
 }
 
@@ -278,6 +283,37 @@ impl TebBlock {
     /// block (D1154).
     pub const NO_STOP_32: usize = 0x1068;
     pub const STOP_PENDING_32: usize = 0x1070;
+}
+
+crate::abi_struct! {
+    #[layout(size = 64, no_padding, plain)]
+    /// A thread's node in ntdll's wait table (D1218), in memory ntdll never
+    /// frees: whatever becomes of the thread, the table's links lead to
+    /// nodes. A thread has one, from its first address wait to its end; then
+    /// another thread's first wait takes it. `next`, `prev`, `address`,
+    /// `linked` and `seq` change under the lock of the bucket the node is
+    /// linked in, or, while it is in none, by its thread alone.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct WaitNode {
+        /// What the thread waits for.
+        pub address: u64 = 0,
+        /// The thread's id; 0 in a node no thread has had.
+        pub tid: u64 = 8,
+        /// The bucket's list, by address, 0 at its ends.
+        pub next: u64 = 16,
+        pub prev: u64 = 24,
+        /// 1 while the node is in a bucket's list. Who wakes the thread takes
+        /// it out.
+        pub linked: u32 = 32,
+        /// Written by the host alone, once: 1 when the thread has left guest
+        /// code for good.
+        pub ended: u32 = 36,
+        /// Counts the thread's waits: a wait that finds another number after
+        /// its sleep has lost the node to a later one.
+        pub seq: u32 = 40,
+        pub _r0: [u32; 5] = 44,
+    }
 }
 
 #[cfg(target_arch = "x86")]

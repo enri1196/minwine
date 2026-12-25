@@ -896,6 +896,7 @@ static void CALLBACK pool_seen(PTP_CALLBACK_INSTANCE i, void *p) {
     SetEvent(pool_done);
 }
 
+/* A work callback takes a third argument, which a 32-bit callee pops. */
 static void CALLBACK work_seen(PTP_CALLBACK_INSTANCE i, void *p, PTP_WORK w) {
     (void)w;
     pool_seen(i, p);

@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-24
 - **Milestone:** M11
-- **Amended by:** D1154
+- **Amended by:** D1154, D1261
 - **Superseded by:** —
 
 **Decision.** Three existing parts of minwine carry three missing functions.

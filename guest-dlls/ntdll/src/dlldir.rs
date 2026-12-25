@@ -5,14 +5,19 @@
 //! loads. `LdrLoadDll` passes the runtime's loader a search path string
 //! (`DllPath`):
 //!
-//! - none set (never, or after NULL): `;<current directory>`, the current
-//!   directory after System32 (native run 49848658812 found a DLL only
-//!   there; its rank after System32 is the documented one, D912);
-//! - a directory set: `<directory>`, made absolute against the current
-//!   directory of the moment, searched after the application directory and
-//!   before System32, and the current directory is not searched;
-//! - "" set: no string, the current directory is not searched (run
+//! - none set (never, or after NULL): `;<current directory>;<PATH>`, the
+//!   current directory after System32 (native run 49848658812 found a DLL
+//!   only there; its rank after System32 is the documented one, D912);
+//! - a directory set: `<directory>;;<PATH>`, made absolute against the
+//!   current directory of the moment, searched after the application
+//!   directory and before System32, and the current directory is not
+//!   searched;
+//! - "" set: `;<PATH>`, the current directory is not searched (run
 //!   49848658812: `empty-a fail 126`).
+//!
+//! The directories of the `PATH` variable of the moment end every one of
+//! them, as Microsoft documents the standard order (D1210; that they stay
+//! after `SetDllDirectory` is documented too, not observed).
 //!
 //! `LdrSetDllDirectory` and `LdrGetDllDirectory` are real ntdll exports; their
 //! prototypes are phnt's (`ntldr.h`) and what they do beyond storing and
@@ -141,18 +146,39 @@ pub extern "system" fn LdrGetDllDirectory(out: Ptr) -> u32 {
     NtStatus::SUCCESS.to_raw()
 }
 
+/// Longest search path string the loader takes, without its NUL.
+const MAX_SEARCH_PATH: usize = 32766;
+
 /// The search path string `LdrLoadDll` passes for a load without one,
 /// NUL-terminated (see the module documentation); `Ok(None)` for none.
 fn search_path() -> Result<Option<Scratch>, NtStatus> {
-    match snapshot()? {
-        Seen::Dir(d) => absolute(d),
-        Seen::Empty => Ok(None),
-        Seen::Default => current_directory(),
+    // What comes before the variable's directories, and the separators
+    // that keep those behind System32.
+    let (head, separators) = match snapshot()? {
+        Seen::Dir(d) => (absolute(d)?, 2),
+        Seen::Empty => (None, 1),
+        Seen::Default => (current_directory()?, 1),
+    };
+    let head = head.as_deref().unwrap_or(&[]);
+    let list = crate::env::query(&PATH)?;
+    let room = MAX_SEARCH_PATH.saturating_sub(head.len() + separators);
+    let list = rtl::path::list_within(list.as_deref().unwrap_or(&[]), room);
+    if head.is_empty() && list.is_empty() {
+        return Ok(None);
     }
+    let end = head.len() + separators;
+    let mut out = path::scratch(end + list.len() + 1).ok_or(NtStatus::NO_MEMORY)?;
+    out[..head.len()].copy_from_slice(head);
+    out[head.len()..end].fill(b';' as u16);
+    out[end..end + list.len()].copy_from_slice(list);
+    Ok(Some(out))
 }
 
-/// The directory `dir` (with room for one more unit) made absolute,
-/// NUL-terminated; `Ok(None)` when it has no full path.
+/// `PATH`.
+const PATH: [u16; 4] = [b'P' as u16, b'A' as u16, b'T' as u16, b'H' as u16];
+
+/// The DLL directory made absolute, or `None` for one that has no full
+/// path.
 fn absolute(mut dir: Scratch) -> Result<Option<Scratch>, NtStatus> {
     dir.push(0);
     let src = dir.as_ptr() as u64;
@@ -171,12 +197,10 @@ fn absolute(mut dir: Scratch) -> Result<Option<Scratch>, NtStatus> {
         return Ok(None);
     }
     full.truncate(len as usize / 2);
-    full.push(0);
     Ok(Some(full))
 }
 
-/// `;<current directory>`, NUL-terminated: the current directory after
-/// System32 (D912).
+/// `;<current directory>`: the current directory after System32 (D912).
 fn current_directory() -> Result<Option<Scratch>, NtStatus> {
     let need = path::RtlGetCurrentDirectory_U(0, 0) as usize;
     // One more unit for the leading `;`, and room for a racing change.
@@ -188,7 +212,6 @@ fn current_directory() -> Result<Option<Scratch>, NtStatus> {
     }
     s[0] = b';' as u16;
     s.truncate(len / 2 + 1);
-    s.push(0);
     Ok(Some(s))
 }
 
@@ -299,7 +322,7 @@ pub(crate) fn user_dirs<R>(mut each: impl FnMut(&[u16]) -> Result<Option<R>, NtS
         at = cookie;
     }
     match standard_dirs()?.0 {
-        Some(dir) => each(&dir[..dir.len() - 1]),
+        Some(dir) => each(&dir),
         None => Ok(None),
     }
 }

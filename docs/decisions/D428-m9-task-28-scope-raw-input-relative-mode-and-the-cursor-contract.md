@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-24
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D1208
 - **Superseded by:** —
 
 **Decision.** Task 28 covers its 18 ledger rows plus four rows the ledger

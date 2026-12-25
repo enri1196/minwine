@@ -30,6 +30,8 @@ const WM_GETDPISCALEDSIZE: u32 = 0x2E4;
 const SWP_NOSIZE: u32 = 0x1;
 const SWP_NOZORDER: u32 = 0x4;
 const SWP_NOACTIVATE: u32 = 0x10;
+const SWP_HIDEWINDOW: u32 = 0x80;
+const SWP_STATECHANGED: u32 = 0x8000;
 const WM_CHILDACTIVATE: u32 = 0x22;
 
 /// Internal ShowWindow commands the host knows (`geometry.rs` there).
@@ -555,8 +557,18 @@ impl Pos {
 
     /// Apply, and send WM_NCPAINT and WM_ERASEBKGND when due.
     fn commit(&mut self) {
+        self.apply();
+        self.paint();
+    }
+
+    /// The window has its new place and state.
+    fn apply(&mut self) {
         let wp = self.wp();
         self.committed = call(op::POS_COMMIT, &[wp.addr(), self.calc]);
+    }
+
+    /// The WM_NCPAINT and WM_ERASEBKGND due after [`apply`](Self::apply).
+    fn paint(&mut self) {
         if self.committed & pos::ERASE != 0 {
             crate::erase_now(self.hwnd);
         }
@@ -596,13 +608,23 @@ pub(crate) fn set_window_pos(hwnd: u64, after: u64, x: i32, y: i32, cx: i32, cy:
             if child && changes && now_flags & SWP_NOACTIVATE == 0 {
                 notify(hwnd, WM_CHILDACTIVATE, 0, 0);
             }
+            // The window has its new place and state by then: a program that
+            // sizes the window from its activation (DXVK in WM_ACTIVATEAPP)
+            // sizes a restored window, not a minimized one (D1206).
+            if changes {
+                p.apply();
+            }
             crate::focus::plan_of(nt_types::window::focus::POS_ACTIVATE, hwnd, u64::from(now_flags));
             if changes {
-                p.commit();
+                p.paint();
                 p.changed();
-                // A window hidden (or minimized) hands the activation on
-                // (run r3 act-hide-active-trace, act-minimize-active-trace).
-                crate::focus::plan_of(nt_types::window::focus::LEAVE, hwnd, 1);
+                // A window hidden or minimized by this call hands the
+                // activation on (run r3 act-hide-active-trace,
+                // act-minimize-active-trace); one that was minimized already
+                // stays active (D1206).
+                if now_flags & (SWP_HIDEWINDOW | SWP_STATECHANGED) != 0 {
+                    crate::focus::plan_of(nt_types::window::focus::LEAVE, hwnd, 1);
+                }
             }
             1
         }

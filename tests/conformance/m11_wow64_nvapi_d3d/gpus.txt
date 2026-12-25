@@ -1,0 +1,5 @@
+# The host's display cards for m11_wow64_nvapi_d3d (MINWINE_TEST_GPUS, D845): one
+# invented NVIDIA card under NVIDIA's driver, so that nvapi.dll is in
+# SysWOW64 (D1172). The Direct3D devices are the host's own Vulkan driver's.
+card 0 10de 2704 10de 167c a1 030000 1 0 0 nvidia 1 - NVIDIA GeForce RTX 4080
+nvidia-version 565.77

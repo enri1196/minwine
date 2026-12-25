@@ -943,6 +943,7 @@ pub(crate) fn create(b: &mut NtLayer, cp: &CreateNamedPipe, name: &[u16], access
         instance: crate::handles::next_pipe_instance(),
         named: Some(named),
         ids: crate::handles::PipeIds { server: b.process_id() as u32, client: 0 },
+        attributes: Mutex::default(),
     };
     let object = crate::pipes::new_end(b, File::from(listener), cp.options, access, cp.share_access, state)?;
     let entry = Entry {
@@ -1025,6 +1026,7 @@ pub(crate) fn open_client(b: &mut NtLayer, cf: &CreateFile, name: &[u16], access
         instance: crate::handles::next_pipe_instance(),
         named: Some(named),
         ids,
+        attributes: Mutex::default(),
     };
     let object = crate::pipes::new_end(b, File::from(socket), cf.options, access, cf.share_access, state)?;
     let entry = Entry {

@@ -36,6 +36,7 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
     fn RegSetValueExW(hkey: u64, name: u64, reserved: u32, kind: u32, data: u64, size: u32) -> u32;
     fn RegCloseKey(hkey: u64) -> u32;
     fn GetEnvironmentVariableW(name: u64, out: u64, size: u32) -> u32;
+    fn SetEnvironmentVariableW(name: u64, value: u64) -> u32;
     fn CreateEventW(attributes: u64, manual: u32, initial: u32, name: u64) -> u64;
     fn SetEvent(handle: u64) -> u32;
     fn CreateThread(attributes: u64, stack: u64, start: u64, param: u64, flags: u32, tid: u64) -> u64;

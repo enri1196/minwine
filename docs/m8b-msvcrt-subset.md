@@ -119,7 +119,7 @@ ucrtbase (D107). Each item is independent of the other CRT's copy.
 | onexit tables | the caller's `begin`/`end` pointers (`__dllonexit`), and msvcrt's own `atexit` and `_onexit` table | under `EXIT_LOCK1` (8) | `exit` runs entries last in, first out |
 | lock table | 48 `RTL_CRITICAL_SECTION` statics in `lock.rs` | attach; deleted by rollback | `_lock` and `_unlock` for callers' numbers; out of range is R6017 |
 | standard descriptors | Task 08: fds 0 to 2 hold the `GetStdHandle` results | attach | the handle values are not checked on Windows; Task 08's `msvcrt_stdio` observes them |
-| other descriptors | Task 08: a process-heap array of handle and flag entries, grown on demand | first `_open` | no fixed limit; `EMFILE` only when the heap cannot grow |
+| other descriptors | process-heap blocks of 32 `ioinfo` entries in the exported `__pioinfo`, grown on demand (D1230) | attach | at most 2048 descriptors, then `EMFILE` |
 | locale | statics in `locale.rs`, D107 C/1252/UTF8 subset | attach | D177: separate global categories; per-thread public lconv/query buffers |
 
 Errno isolation: msvcrt's `errno` is msvcrt's per-thread block, a different FLS

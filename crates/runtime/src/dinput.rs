@@ -38,6 +38,9 @@ fn kind(k: RawKind) -> Kind {
 /// pointer's place in physical pixels).
 fn input(ui: &Desktop, data: Data) -> Input {
     match data {
+        // An injected key with no scan code changes no DirectInput key
+        // (the runs' DirectInput digest, section 9; D1208).
+        Data::Keyboard { make, .. } if make & 0x7F == 0 => Input::Other,
         Data::Keyboard { make, flags, .. } => {
             let dik = if flags & raw::RI_KEY_E1 != 0 {
                 0xC5
@@ -60,11 +63,11 @@ fn input(ui: &Desktop, data: Data) -> Input {
 /// Feed the devices one keyboard or mouse event (D463), before raw input
 /// sees it. True when an exclusive device of the kind suppresses the
 /// process's legacy messages.
-pub(crate) fn feed(ui: &mut Desktop, k: RawKind, data: Data, now: u64) -> bool {
+pub(crate) fn feed(ui: &mut Desktop, k: RawKind, data: Data, time: u32) -> bool {
     let i = input(ui, data);
     let f = focus(ui);
     let Desktop { dinput, windows, .. } = ui;
-    dinput.feed(i, &f, now as u32, &|h| alive(windows, h));
+    dinput.feed(i, &f, time, &|h| alive(windows, h));
     ui.dinput.suppresses(kind(k), &focus(ui))
 }
 

@@ -7,7 +7,8 @@
 // Without an argument it prints what Learn documents and Wine gives alike
 // (case m11_k32_message, a golden). With `selfcheck` it checks the system's
 // texts itself (case m11_k32_message_selfcheck): they are Microsoft's
-// documentation's (D1115), Wine has its own.
+// documentation's (D1115), Wine has its own. The errors of the languages the
+// system lacks are those of runs 51620172278 and 51756426351 (D1159, D1262).
 #include <stdio.h>
 #include <string.h>
 #include <wchar.h>
@@ -133,8 +134,18 @@ static int selfcheck(void) {
     text(E_NOINTERFACE, 0, L"No such interface supported\r\n");
     text(HRESULT_FROM_WIN32(ERROR_ACCESS_DENIED), 0, L"Access is denied.\r\n");
     failed("inserts without arguments", 0, ERROR_BAD_EXE_FORMAT, 0, ERROR_INVALID_PARAMETER);
-    failed("another language", 0, ERROR_ACCESS_DENIED, MAKELANGID(LANG_GERMAN, SUBLANG_GERMAN),
-           ERROR_RESOURCE_LANG_NOT_FOUND);
+    text(ERROR_ACCESS_DENIED, MAKELANGID(LANG_NEUTRAL, SUBLANG_DEFAULT), L"Access is denied.\r\n");
+    failed("another language", 0, ERROR_ACCESS_DENIED, MAKELANGID(LANG_ITALIAN, SUBLANG_ITALIAN),
+           ERROR_MUI_FILE_NOT_FOUND);
+    failed("English of no country", 0, ERROR_ACCESS_DENIED, MAKELANGID(LANG_ENGLISH, SUBLANG_NEUTRAL),
+           ERROR_MUI_FILE_NOT_FOUND);
+    failed("British English", 0, ERROR_ACCESS_DENIED, MAKELANGID(LANG_ENGLISH, SUBLANG_ENGLISH_UK),
+           ERROR_MUI_FILE_NOT_LOADED);
+    failed("Australian English", 0, ERROR_ACCESS_DENIED, MAKELANGID(LANG_ENGLISH, SUBLANG_ENGLISH_AUS),
+           ERROR_MUI_FILE_NOT_LOADED);
+    failed("no language", 0, ERROR_ACCESS_DENIED, 0xffff, ERROR_INVALID_PARAMETER);
+    failed("the last primary language", 0, ERROR_ACCESS_DENIED, 0x3ff, ERROR_INVALID_PARAMETER);
+    failed("an unused language", 0, ERROR_ACCESS_DENIED, 0x3333, ERROR_INVALID_PARAMETER);
     failed("an NTSTATUS", 0, 0xc0000005, 0, ERROR_MR_MID_NOT_FOUND);
     printf("m11 k32 message: %s\n", fails ? "fail" : "pass");
     return fails;

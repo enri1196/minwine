@@ -1,0 +1,14 @@
+# M11, D1171, D1172, self-checking (tests/guest-progs/m11_wow64_gpu_driver.c,
+# `injected`): m11_gpu_driver built for x86, with its cards: D3DKMTEnumAdapters,
+# D3DKMTEnumAdapters2 and D3DKMTQueryAdapterInfo at their 32-bit layouts,
+# each adapter against its class key, and nvapi.dll in SysWOW64, loaded. Needs
+# `cargo xtask dxvk-stage` and `nvapi-stage`. The cards are invented, no real
+# machine's. No goldens: it must exit 0 (D49).
+exe = m11_wow64_gpu_driver.exe
+args = injected
+since = M11
+oracle = no
+timeout-seconds = 60
+input = gpus.txt gpus.txt
+host-env = MINWINE_TEST_GPUS=gpus.txt
+profiles = no-display

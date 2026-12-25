@@ -527,6 +527,13 @@ pub extern "C" fn log1pf(x: f32) -> f32 {
     f32::from_bits(run(Format::Binary32, Function::Log1p, [u64::from(x.to_bits()), 0, 0], 0, b"log1pf\0") as u32)
 }
 
+/// `long double lgammal(long double x)` (D1178): MSVC's `long double` is
+/// `double`, so this is `lgamma` under its own name.
+#[unsafe(no_mangle)]
+pub extern "C" fn lgammal(x: f64) -> f64 {
+    f64::from_bits(run(Format::Binary64, Function::Lgamma, [x.to_bits(), 0, 0], 0, b"lgammal\0"))
+}
+
 // D127-D129: only ABI/state adaptation; algorithms remain in safe crt::math.
 macro_rules! scalar_export {
     ($name:ident,$single:ident,$function:ident) => {

@@ -179,6 +179,7 @@ InitializeSecurityDescriptor = kernelbase.InitializeSecurityDescriptor
 SetSecurityDescriptorDacl = kernelbase.SetSecurityDescriptorDacl
 SetSecurityDescriptorOwner = kernelbase.SetSecurityDescriptorOwner
 SetSecurityDescriptorGroup = kernelbase.SetSecurityDescriptorGroup
+IsValidSecurityDescriptor = kernelbase.IsValidSecurityDescriptor
 InitializeAcl = kernelbase.InitializeAcl
 AddAccessAllowedAce = kernelbase.AddAccessAllowedAce
 MapGenericMask = kernelbase.MapGenericMask
@@ -186,6 +187,8 @@ BuildTrusteeWithSidW
 RegisterEventSourceW
 ReportEventW
 DeregisterEventSource
+; D1203: the older trace call, without sessions to write to.
+TraceMessage
 OpenSCManagerA
 OpenSCManagerW
 OpenServiceA
@@ -246,7 +249,6 @@ ImpersonateLoggedOnUser = kernelbase.ImpersonateLoggedOnUser
 InitializeSid = kernelbase.InitializeSid
 IsTokenRestricted = kernelbase.IsTokenRestricted
 IsValidAcl = kernelbase.IsValidAcl
-IsValidSecurityDescriptor = kernelbase.IsValidSecurityDescriptor
 IsWellKnownSid = kernelbase.IsWellKnownSid
 MakeAbsoluteSD = kernelbase.MakeAbsoluteSD
 MakeSelfRelativeSD = kernelbase.MakeSelfRelativeSD
@@ -328,3 +330,8 @@ TreeSetNamedSecurityInfoA
 TreeSetNamedSecurityInfoW
 AddConditionalAce
 GetStringConditionFromBinary
+; D1230: refused, as user32's ExitWindowsEx (D1136).
+InitiateSystemShutdownA
+InitiateSystemShutdownExA
+InitiateSystemShutdownExW
+InitiateSystemShutdownW

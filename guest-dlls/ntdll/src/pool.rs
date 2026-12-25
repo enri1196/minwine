@@ -1292,6 +1292,50 @@ fn fire(w: WaiterPtr, i: usize, o: ObjPtr, result: u64) {
     release(o);
 }
 
+/// How long a wait thread rests when its wait fails and no handle of it
+/// tells why: 10 ms, relative.
+const WAIT_RETRY: i64 = -100_000;
+
+/// The wait of thread `w` failed. Windows leaves undefined what a program
+/// gets that closes a handle armed in a wait; here (D1221) that wait is
+/// *lost*: its handle becomes 0, so it is waited for no more, and only its
+/// own timeout still ends it. A wait whose handle is signaled fires, as the
+/// failed wait would have told.
+fn drop_bad_handles(w: WaiterPtr) {
+    let test = |h: Ptr| {
+        let mut zero = 0i64;
+        stubs::NtWaitForSingleObject(h, 0, nt_types::narrow(addr_of(&mut zero)))
+    };
+    let mut found = false;
+    lock(nt_types::narrow(field!(w, Waiter.lock).addr()));
+    for i in 0..WAIT_SLOTS {
+        let o = ObjPtr::new(slots(w).get(i));
+        if o.is_null() || field!(o, TpObject.handle).read() == 0 {
+            continue;
+        }
+        match test(nt_types::narrow(field!(o, TpObject.handle).read())) {
+            s @ (0 | 0x80) => fire(w, i, o, u64::from(s)),
+            s if s >= 0x8000_0000 => field!(o, TpObject.handle).write(0),
+            _ => continue,
+        }
+        found = true;
+    }
+    // The wake event itself, closed by a program that closes handles it
+    // does not own.
+    if test(nt_types::narrow(field!(w, Waiter.wake).read())) >= 0x8000_0000 {
+        let mut wake = 0u64;
+        if stubs::NtCreateEvent(nt_types::narrow(addr_of(&mut wake)), nt_types::sync::event::ALL_ACCESS, 0, 1, 0) == 0 {
+            field!(w, Waiter.wake).write(wake);
+            found = true;
+        }
+    }
+    unlock(nt_types::narrow(field!(w, Waiter.lock).addr()));
+    if !found {
+        let mut li = WAIT_RETRY;
+        stubs::NtDelayExecution(0, nt_types::narrow(addr_of(&mut li)));
+    }
+}
+
 /// A wait thread: wait for its armed waits' handles, their deadlines, or
 /// its wake event (the slots changed).
 extern "system" fn wait_thread(w: Ptr) -> u32 {
@@ -1316,7 +1360,12 @@ extern "system" fn wait_thread(w: Ptr) -> u32 {
                 continue;
             }
             next = next.min(deadline);
-            handles[1 + n] = nt_types::narrow(field!(o, TpObject.handle).read());
+            let handle = field!(o, TpObject.handle).read();
+            if handle == 0 {
+                // Lost (`drop_bad_handles`): only its deadline is left.
+                continue;
+            }
+            handles[1 + n] = nt_types::narrow(handle);
             objects[n] = o;
             // Kept alive while the wait below may name it.
             fetch_add_u64(field!(o, TpObject.refs).addr(), 1);
@@ -1348,6 +1397,8 @@ extern "system" fn wait_thread(w: Ptr) -> u32 {
                 }
             }
             unlock(nt_types::narrow(field!(w, Waiter.lock).addr()));
+        } else if s >= 0x8000_0000 {
+            drop_bad_handles(w);
         }
         for &o in &objects[..n] {
             release(o);
@@ -1366,8 +1417,23 @@ pub extern "system" fn TpAllocWait(out: Ptr, callback: Ptr, context: Ptr, e: Ptr
     new_object(out, WAIT, callback, context, e)
 }
 
+/// `STATUS_THREADPOOL_HANDLE_EXCEPTION`.
+const STATUS_THREADPOOL_HANDLE_EXCEPTION: u32 = 0xC000_070A;
+
+/// Is `h` an open handle?
+fn is_open(h: u64) -> bool {
+    // OBJECT_BASIC_INFORMATION.
+    let mut info = [0u64; 7];
+    let s = stubs::NtQueryObject(nt_types::narrow(h), 0, nt_types::narrow(addr_of(&mut info)), 56, 0);
+    s != NtStatus::INVALID_HANDLE.to_raw()
+}
+
 /// `LOGICAL TpSetWaitEx(PTP_WAIT Wait, HANDLE Handle, PLARGE_INTEGER Timeout, PVOID Reserved)`:
 /// arm the wait (a NULL handle only disarms it); whether it was armed before.
+/// A handle that names nothing raises `STATUS_THREADPOOL_HANDLE_EXCEPTION`:
+/// `RegisterWaitForSingleObjectEx` on one ended a Windows process with that
+/// code (D1158). That the exception is raised here, in the caller, and that
+/// it is only for a handle that is not open is inferred.
 #[unsafe(no_mangle)]
 pub extern "system" fn TpSetWaitEx(o: Ptr, h: SPtr, timeout: Ptr, _reserved: Ptr) -> u32 {
     let o = nt_types::wide(o);
@@ -1384,6 +1450,9 @@ pub(crate) fn set_wait(o: u64, h: u64, timeout: u64) -> (bool, bool) {
     let was = disarm_wait(o);
     if h == 0 {
         return (was, true);
+    }
+    if (h as i64) > 0 && !is_open(h) {
+        crate::except::RtlRaiseStatus(STATUS_THREADPOOL_HANDLE_EXCEPTION);
     }
     let deadline = if timeout == 0 { NO_DEADLINE } else { due_time(timeout) };
     let Some((w, i)) = free_slot() else { return (was, false) };

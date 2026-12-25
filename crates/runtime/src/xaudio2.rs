@@ -546,6 +546,7 @@ impl XAudio2State {
             sel::EFFECT_GET => self.effect_get(a, env),
             sel::X3D_INIT => self.x3d_init(a, env),
             sel::X3D_CALC => self.x3d_calc(a, env),
+            sel::EFFECT_KIND => self.effect_kind(a),
             _ => fail(E_NOTIMPL),
         }
     }

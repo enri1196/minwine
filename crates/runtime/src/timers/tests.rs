@@ -1,7 +1,10 @@
 //! The timers on a real reactor and ring (D253, D722): small due times and
 //! generous limits, so a slow host fails nothing; every check is "fired
 //! within 5 s" or "not fired after it was cancelled", never a latency. The
-//! arming rules are checked on the reactor's counters.
+//! arming rules are checked on the reactor's counters; what they show depends
+//! on the reactor's pass coming before the due time, so those tests go through
+//! [`on_time`], which repeats a scenario with a longer due time only when the
+//! host was too late for it.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -143,23 +146,57 @@ fn eventually(f: impl Fn() -> bool) -> bool {
     f()
 }
 
-#[test]
-fn a_relative_due_time_fires_and_an_idle_reactor_sleeps() {
+/// Run `scenario` with a due time in milliseconds. It returns `None` when the
+/// host was too slow for what it checks (the due time had passed before the
+/// step that must come first), and is then repeated with a longer one. That is
+/// never the answer to a timer that did not fire: a scenario asserts the
+/// expiry before it says so.
+fn on_time(scenario: impl Fn(i64) -> Option<()>) {
     if !ring_available() {
         return;
     }
-    let p = P::new("one-shot");
-    let h = p.timer(true);
-    p.set(h, -20 * MS, 0);
-    p.wake();
-    assert_eq!(p.wait(h, LIMIT_MS, false), NtStatus(0), "fired within 5 s");
-    assert_eq!(p.wait(h, 0, false), NtStatus(0), "a notification timer stays signalled");
-    assert_eq!((p.arms(MONO), p.arms(REAL)), (1, 0), "one monotonic timeout");
-    // Fired once, nothing left: no tick and no spin.
-    assert!(eventually(|| p.passes() >= 2), "the set's pass and the expiry's");
-    let after = p.passes();
-    std::thread::sleep(Duration::from_millis(200));
-    assert_eq!(p.passes(), after, "no pass while no timer is set");
+    assert!([30, 300, 3_000].into_iter().any(|ms| scenario(ms).is_some()), "the host was 3 s late");
+}
+
+/// Wait until the monotonic timeout is armed for `h`, set to expire at `due`
+/// or a little later. `None` when `due` passed first; `h` must have fired
+/// then, by its timeout or by a late first pass.
+fn armed_before(p: &P, h: Handle, due: Instant) -> Option<()> {
+    assert!(eventually(|| p.arms(MONO) == 1 || Instant::now() >= due), "neither armed nor due");
+    if Instant::now() < due {
+        return Some(());
+    }
+    assert_eq!(p.wait(h, LIMIT_MS, false), NtStatus(0), "late, but fired");
+    None
+}
+
+/// The instant `ms` from now: taken before a set, it is never after the due
+/// time the set makes.
+fn due_in(ms: i64) -> Instant {
+    Instant::now() + Duration::from_millis(ms as u64)
+}
+
+#[test]
+fn a_relative_due_time_fires_and_an_idle_reactor_sleeps() {
+    on_time(|ms| {
+        let p = P::new("one-shot");
+        let h = p.timer(true);
+        p.set(h, -ms * MS, 0);
+        p.wake();
+        assert_eq!(p.wait(h, LIMIT_MS, false), NtStatus(0), "fired within 5 s");
+        assert_eq!(p.wait(h, 0, false), NtStatus(0), "a notification timer stays signalled");
+        // Fired with no timeout armed: the set's own pass came after the due
+        // time.
+        if (p.arms(MONO), p.arms(REAL)) == (0, 0) {
+            return None;
+        }
+        assert_eq!((p.arms(MONO), p.arms(REAL)), (1, 0), "one monotonic timeout");
+        // Fired once, nothing left: no tick and no spin.
+        assert_eq!(p.passes(), 2, "the set's pass and the expiry's");
+        std::thread::sleep(Duration::from_millis(200));
+        assert_eq!(p.passes(), 2, "no pass while no timer is set");
+        Some(())
+    });
 }
 
 #[test]
@@ -188,19 +225,22 @@ fn a_periodic_timer_keeps_firing_until_cancelled() {
 
 #[test]
 fn an_absolute_due_time_fires_on_the_realtime_timeout() {
-    if !ring_available() {
-        return;
-    }
-    let p = P::new("absolute");
-    let h = p.timer(true);
-    p.set(h, (realtime_now() + 30 * MS as u64) as i64, 0);
-    p.wake();
-    assert_eq!(p.wait(h, LIMIT_MS, false), NtStatus(0));
-    assert_eq!((p.arms(MONO), p.arms(REAL)), (0, 1), "the realtime timeout, alone");
-    // A time in the past fires at once.
-    p.set(h, 1, 0);
-    p.wake();
-    assert_eq!(p.wait(h, LIMIT_MS, false), NtStatus(0));
+    on_time(|ms| {
+        let p = P::new("absolute");
+        let h = p.timer(true);
+        p.set(h, (realtime_now() + (ms * MS) as u64) as i64, 0);
+        p.wake();
+        assert_eq!(p.wait(h, LIMIT_MS, false), NtStatus(0));
+        if (p.arms(MONO), p.arms(REAL)) == (0, 0) {
+            return None;
+        }
+        assert_eq!((p.arms(MONO), p.arms(REAL)), (0, 1), "the realtime timeout, alone");
+        // A time in the past fires at once.
+        p.set(h, 1, 0);
+        p.wake();
+        assert_eq!(p.wait(h, LIMIT_MS, false), NtStatus(0));
+        Some(())
+    });
 }
 
 #[test]
@@ -236,45 +276,55 @@ fn many_timers_share_the_two_timeouts() {
 
 #[test]
 fn an_earlier_deadline_rearms_with_the_next_generation() {
-    if !ring_available() {
-        return;
-    }
-    let p = P::new("earlier");
-    let far = p.timer(true);
-    p.set(far, -(60_000 * MS), 0);
-    p.wake();
-    assert!(eventually(|| p.arms(MONO) == 1), "armed 60 s ahead");
-    let stale = p.stat(|s| s.timer_stale.load(Ordering::SeqCst));
-    let near = p.timer(true);
-    p.set(near, -20 * MS, 0);
-    p.wake();
-    assert_eq!(p.wait(near, LIMIT_MS, false), NtStatus(0), "the earlier deadline fired");
-    assert_eq!(p.wait(far, 0, false), NtStatus::TIMEOUT, "the far one did not");
-    // Generation 2 replaced generation 1, whose cancelled completion is
-    // stale; after the expiry the far deadline is armed again (generation 3).
-    assert!(eventually(|| p.arms(MONO) == 3), "{} monotonic timeouts", p.arms(MONO));
-    assert!(eventually(|| p.stat(|s| s.timer_stale.load(Ordering::SeqCst)) > stale), "the cancelled one ignored");
+    on_time(|ms| {
+        let p = P::new("earlier");
+        let far = p.timer(true);
+        p.set(far, -(60_000 * MS), 0);
+        p.wake();
+        assert!(eventually(|| p.arms(MONO) == 1), "armed 60 s ahead");
+        let stale = p.stat(|s| s.timer_stale.load(Ordering::SeqCst));
+        let near = p.timer(true);
+        p.set(near, -ms * MS, 0);
+        p.wake();
+        assert_eq!(p.wait(near, LIMIT_MS, false), NtStatus(0), "the earlier deadline fired");
+        assert_eq!(p.wait(far, 0, false), NtStatus::TIMEOUT, "the far one did not");
+        // Fired without a timeout of its own: by its set's late pass.
+        if p.arms(MONO) == 1 {
+            return None;
+        }
+        // Generation 2 replaced generation 1, whose cancelled completion is
+        // stale; after the expiry the far deadline is armed again
+        // (generation 3).
+        assert!(eventually(|| p.arms(MONO) == 3), "{} monotonic timeouts", p.arms(MONO));
+        assert!(eventually(|| p.stat(|s| s.timer_stale.load(Ordering::SeqCst)) > stale), "the cancelled one ignored");
+        Some(())
+    });
 }
 
 #[test]
 fn a_later_deadline_keeps_the_armed_timeout_and_its_early_expiry_rearms() {
-    if !ring_available() {
-        return;
-    }
-    let p = P::new("later");
-    let h = p.timer(true);
-    p.set(h, -30 * MS, 0);
-    p.wake();
-    assert!(eventually(|| p.arms(MONO) == 1));
-    let before = p.passes();
-    // Moved later: the set's pass keeps the 30 ms timeout.
-    p.set(h, -(60_000 * MS), 0);
-    p.wake();
-    assert!(eventually(|| p.passes() > before));
-    assert_eq!(p.arms(MONO), 1, "no re-arm for a later deadline");
-    // Its expiry fires nothing and arms the 60 s deadline.
-    assert!(eventually(|| p.arms(MONO) == 2), "re-armed after the early expiry");
-    assert_eq!(p.wait(h, 0, false), NtStatus::TIMEOUT, "nothing fired at 30 ms");
+    on_time(|ms| {
+        let p = P::new("later");
+        let h = p.timer(true);
+        let due = due_in(ms);
+        p.set(h, -ms * MS, 0);
+        p.wake();
+        armed_before(&p, h, due)?;
+        let before = p.passes();
+        // Moved later: the set's pass keeps the first timeout.
+        p.set(h, -(60_000 * MS), 0);
+        p.wake();
+        assert!(eventually(|| p.passes() > before));
+        let arms = p.arms(MONO);
+        if Instant::now() >= due {
+            return None;
+        }
+        assert_eq!(arms, 1, "no re-arm for a later deadline");
+        // Its expiry fires nothing and arms the 60 s deadline.
+        assert!(eventually(|| p.arms(MONO) == 2), "re-armed after the early expiry");
+        assert_eq!(p.wait(h, 0, false), NtStatus::TIMEOUT, "nothing fired at the first due time");
+        Some(())
+    });
 }
 
 #[test]
@@ -343,25 +393,26 @@ fn wind_down_cancels_a_timeout_armed_an_hour_ahead() {
 
 #[test]
 fn the_reactor_outlives_the_gateway_without_keeping_it() {
-    if !ring_available() {
-        return;
-    }
-    let mut p = P::new("orphan");
-    let h = p.timer(true);
-    p.set(h, -20 * MS, 0);
-    p.wake();
-    assert!(eventually(|| p.arms(MONO) == 1));
-    // The gateway goes (the process ends): the reactor holds it weakly; the
-    // expiry's pass finds it gone and arms nothing.
-    let weak = Arc::downgrade(p.gw());
-    p.gw = None;
-    assert!(eventually(|| weak.upgrade().is_none()), "no keep-alive from the reactor");
-    assert!(eventually(|| p.passes() >= 2), "the expiry ran its pass");
-    std::thread::sleep(Duration::from_millis(50));
-    assert_eq!(p.arms(MONO), 1, "nothing re-armed without the NT layer");
-    let t = Instant::now();
-    drop(p.reactor.take());
-    assert!(t.elapsed() < Duration::from_secs(5), "stopped and joined");
+    on_time(|ms| {
+        let mut p = P::new("orphan");
+        let h = p.timer(true);
+        let due = due_in(ms);
+        p.set(h, -ms * MS, 0);
+        p.wake();
+        armed_before(&p, h, due)?;
+        // The gateway goes (the process ends): the reactor holds it weakly;
+        // the expiry's pass finds it gone and arms nothing.
+        let weak = Arc::downgrade(p.gw());
+        p.gw = None;
+        assert!(eventually(|| weak.upgrade().is_none()), "no keep-alive from the reactor");
+        assert!(eventually(|| p.passes() >= 2), "the expiry ran its pass");
+        std::thread::sleep(Duration::from_millis(50));
+        assert_eq!(p.arms(MONO), 1, "nothing re-armed without the NT layer");
+        let t = Instant::now();
+        drop(p.reactor.take());
+        assert!(t.elapsed() < Duration::from_secs(5), "stopped and joined");
+        Some(())
+    });
 }
 
 #[test]
@@ -496,32 +547,40 @@ impl P {
 /// armed, asks.
 #[test]
 fn a_set_with_a_later_deadline_makes_no_wake_and_still_fires() {
-    if !ring_available() {
-        return;
-    }
-    let p = P::new("later-no-wake");
-    let first = p.timer(true);
-    assert!(p.set_and_ask(first, -50 * MS), "nothing armed: it asks");
-    assert!(eventually(|| p.arms(MONO) == 1));
-    let wakes = p.wakes();
-    let later = p.timer(true);
-    let set = Instant::now();
-    assert!(!p.set_and_ask(later, -100 * MS), "after the armed deadline: no wake");
-    assert_eq!(p.wakes(), wakes);
-    assert_eq!(p.stat(|s| s.timer_wakes_skipped.load(Ordering::SeqCst)), 1);
-    assert_eq!(p.wait(first, LIMIT_MS, false), NtStatus(0));
-    assert_eq!(p.wait(later, LIMIT_MS, false), NtStatus(0), "fired by the pass of the armed timeout's expiry");
-    assert!(set.elapsed() >= Duration::from_millis(100), "not before its time");
-    // An earlier deadline than the armed one asks.
-    let far = p.timer(true);
-    assert!(p.set_and_ask(far, -(60_000 * MS)), "nothing armed after the expiries: it asks");
-    assert!(eventually(|| p.stat(|s| s.timer_passes.load(Ordering::SeqCst)) >= 3 && p.arms(MONO) == 2));
-    let near = p.timer(true);
-    assert!(p.set_and_ask(near, -10 * MS), "earlier than the armed 60 s: it asks");
-    assert_eq!(p.wait(near, LIMIT_MS, false), NtStatus(0));
-    // The realtime clock is compared on its own.
-    let abs = p.timer(true);
-    assert!(p.set_and_ask(abs, (realtime_now() + 60_000 * MS as u64) as i64), "nothing armed on the realtime clock");
+    on_time(|ms| {
+        let p = P::new("later-no-wake");
+        let first = p.timer(true);
+        let due = due_in(ms);
+        assert!(p.set_and_ask(first, -ms * MS), "nothing armed: it asks");
+        armed_before(&p, first, due)?;
+        let wakes = p.wakes();
+        let later = p.timer(true);
+        let set = Instant::now();
+        let asked = p.set_and_ask(later, -(ms + 50) * MS);
+        let late = Instant::now() >= due;
+        assert_eq!(p.wait(first, LIMIT_MS, false), NtStatus(0));
+        assert_eq!(p.wait(later, LIMIT_MS, false), NtStatus(0), "fired by the pass of the armed timeout's expiry");
+        assert!(set.elapsed() >= Duration::from_millis(ms as u64 + 50), "not before its time");
+        if late {
+            return None;
+        }
+        assert!(!asked, "after the armed deadline: no wake");
+        assert_eq!(p.wakes(), wakes);
+        assert_eq!(p.stat(|s| s.timer_wakes_skipped.load(Ordering::SeqCst)), 1);
+        // An earlier deadline than the armed one asks.
+        let arms = p.arms(MONO);
+        let far = p.timer(true);
+        assert!(p.set_and_ask(far, -(60_000 * MS)), "nothing armed after the expiries: it asks");
+        assert!(eventually(|| p.arms(MONO) == arms + 1));
+        let near = p.timer(true);
+        assert!(p.set_and_ask(near, -10 * MS), "earlier than the armed 60 s: it asks");
+        assert_eq!(p.wait(near, LIMIT_MS, false), NtStatus(0));
+        // The realtime clock is compared on its own.
+        let abs = p.timer(true);
+        let at = (realtime_now() + 60_000 * MS as u64) as i64;
+        assert!(p.set_and_ask(abs, at), "nothing armed on the realtime clock");
+        Some(())
+    });
 }
 
 /// D723 item 3, the race of its argument: an expiry the reactor has taken
@@ -529,27 +588,59 @@ fn a_set_with_a_later_deadline_makes_no_wake_and_still_fires() {
 /// takes the lock first and has a later deadline still asks.
 #[test]
 fn a_set_racing_an_expiry_still_asks_for_a_pass() {
+    on_time(|ms| {
+        let p = P::new("race");
+        let first = p.timer(true);
+        let due = due_in(ms);
+        assert!(p.set_and_ask(first, -ms * MS));
+        armed_before(&p, first, due)?;
+        let later = p.timer(true);
+        let req = SetTimer { due: -100 * MS, routine: 0, context: 0, resume: false, period: 0 };
+        let raced = p.gw().with_nt_layer(|nt| {
+            let passes = p.passes();
+            if Instant::now() >= due {
+                return false;
+            }
+            // The timeout expires meanwhile: the reactor takes it, publishes
+            // "none" and waits for this lock to run its pass.
+            assert!(eventually(|| p.passes() == passes + 1), "the expiry asks for its pass");
+            assert!(nt.set_timer(&p.ctx, later, req, monotonic_now()).is_ok());
+            // Asked under the lock, where that pass cannot have armed the
+            // later deadline yet: then no wake would be needed.
+            let deadlines = deadlines_ns(nt.timer_deadlines());
+            assert!(after_set(p.reactor(), false, deadlines).unwrap(), "\"none\" published: it asks");
+            true
+        });
+        assert_eq!(p.wait(first, LIMIT_MS, false), NtStatus(0));
+        if !raced {
+            return None;
+        }
+        assert_eq!(p.wait(later, LIMIT_MS, false), NtStatus(0));
+        Some(())
+    });
+}
+
+/// D723 item 3 without a schedule: sets that land around an expiry, some of
+/// which ask and some do not. Whatever the order, no timer is forgotten.
+#[test]
+fn no_set_around_an_expiry_is_forgotten() {
     if !ring_available() {
         return;
     }
-    let p = P::new("race");
-    let first = p.timer(true);
-    assert!(p.set_and_ask(first, -20 * MS));
-    assert!(eventually(|| p.arms(MONO) == 1));
-    let later = p.timer(true);
-    let req = SetTimer { due: -2_000 * MS, routine: 0, context: 0, resume: false, period: 0 };
-    let passes = p.passes();
-    let (family, deadlines) = p.gw().with_nt_layer(|nt| {
-        // The timeout expires meanwhile: the reactor takes it, publishes
-        // "none" and waits for this lock to run its pass.
-        std::thread::sleep(Duration::from_millis(100));
-        assert!(nt.set_timer(&p.ctx, later, req, monotonic_now()).is_ok());
-        (nt.has_family_timers(), deadlines_ns(nt.timer_deadlines()))
-    });
-    assert_eq!(p.passes(), passes + 1, "the expiry's pass waited for the lock");
-    assert!(after_set(p.reactor(), family, deadlines).unwrap(), "\"none\" published: it asks");
-    assert_eq!(p.wait(first, LIMIT_MS, false), NtStatus(0));
-    assert_eq!(p.wait(later, LIMIT_MS, false), NtStatus(0));
+    let p = P::new("around");
+    let (first, later) = (p.timer(true), p.timer(true));
+    for round in 0..300_u64 {
+        let set = Instant::now();
+        p.set_and_ask(first, -MS);
+        // From 0.8 to 1.2 ms after the first set.
+        let at = Duration::from_micros(800 + (round * 37) % 400);
+        while set.elapsed() < at {
+            std::hint::spin_loop();
+        }
+        p.set_and_ask(later, -MS / 2);
+        assert_eq!(p.wait(first, LIMIT_MS, false), NtStatus(0), "round {round}");
+        assert_eq!(p.wait(later, LIMIT_MS, false), NtStatus(0), "round {round}");
+    }
 }
 
 /// D723 item 3: a process with family timers (D277) always asks.

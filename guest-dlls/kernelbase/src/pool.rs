@@ -167,7 +167,11 @@ pub extern "system" fn QueueUserWorkItem(f: Ptr, ctx: Ptr, flags: u32) -> u32 {
 }
 
 /// `BOOL RegisterWaitForSingleObject(PHANDLE phNewWaitObject, HANDLE hObject,
-/// WAITORTIMERCALLBACK Callback, PVOID Context, ULONG dwMilliseconds, ULONG dwFlags)`
+/// WAITORTIMERCALLBACK Callback, PVOID Context, ULONG dwMilliseconds, ULONG dwFlags)`.
+/// A NULL handle and the current process's pseudo handle are
+/// `ERROR_INVALID_PARAMETER`, where a handle that names nothing ends the
+/// program (native run 51756426351, `child-wait-*`, D1261); that the current
+/// thread's is refused too is inferred.
 #[unsafe(no_mangle)]
 pub extern "system" fn RegisterWaitForSingleObject(
     out: Ptr,
@@ -178,7 +182,11 @@ pub extern "system" fn RegisterWaitForSingleObject(
     flags: u32,
 ) -> u32 {
     let (out, h) = (nt_types::wide(out), nt_types::wide_s(h));
-    base::bool_of(imports::RtlRegisterWait(out, h, nt_types::wide(callback), nt_types::wide(ctx), ms, flags))
+    let callback = nt_types::wide(callback);
+    if out == 0 || callback == 0 || matches!(h as i64, -2..=0) {
+        return base::fail(err::INVALID_PARAMETER);
+    }
+    base::bool_of(imports::RtlRegisterWait(out, h, callback, nt_types::wide(ctx), ms, flags))
 }
 
 /// `HANDLE RegisterWaitForSingleObjectEx(HANDLE hObject, WAITORTIMERCALLBACK

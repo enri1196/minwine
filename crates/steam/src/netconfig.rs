@@ -187,7 +187,7 @@ impl Engine {
         }
         let r = host.call(m.name, address, m.linux, args) as u32;
         let value = value as i32;
-        let function = net_config::callback(value).is_some() || value == net_config::CREATE_SIGNALING;
+        let function = net_config::is_function(value);
         if function && data != 0 && matches!(r as i32, net_config::OK | net_config::OK_INHERITED) {
             let mut bytes = [0u8; 8];
             mem.read(data, &mut bytes).map_err(|_| CallError::Fault)?;

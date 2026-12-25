@@ -1,4 +1,4 @@
-# M11, D1143, self-checking (tests/guest-progs/m11_process_calls.c): calls
+# M11, D1143, D1256, self-checking (tests/guest-progs/m11_process_calls.c): calls
 # whose structures or arguments hold pointers, sizes or handles: Toolhelp's
 # process list, OpenProcess and OpenThread, a child's handle list,
 # RegQueryMultipleValuesW, an image view, CryptGenRandom, GlobalMemoryStatus,

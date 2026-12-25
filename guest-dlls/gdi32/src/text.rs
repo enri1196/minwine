@@ -9,7 +9,8 @@ use crate::ptr::{GuestPtr, GuestSlice};
 use crate::{call, call_e, ptr, s};
 use guest_common::field;
 use nt_types::abi::{
-    EnumLogFontExA, EnumLogFontExW, LogFontA, LogFontW, NewTextMetricA, NewTextMetricExA, NewTextMetricExW, TextMetricA,
+    CharsetInfo, EnumLogFontExA, EnumLogFontExW, FontSignature, GcpResults, LogFontA, LogFontW, NewTextMetricA,
+    NewTextMetricExA, NewTextMetricExW, OutlineTextMetricA, OutlineTextMetricW, Size, TextMetricA,
 };
 use nt_types::window::{self as op, gdi_text as t};
 use nt_types::{Ptr, SPtr};
@@ -18,7 +19,7 @@ const CLR_INVALID: u32 = 0xFFFF_FFFF;
 const GDI_ERROR: u32 = 0xFFFF_FFFF;
 
 /// `count` bytes of ANSI text as UTF-16 units: the buffer and how many.
-fn widen(text: u64, count: i32) -> Option<(HeapBlock, u64)> {
+pub(crate) fn widen(text: u64, count: i32) -> Option<(HeapBlock, u64)> {
     let n = count.max(0) as u64;
     let b = HeapBlock::new(2 * n.max(1))?;
     let mut written = 0u32;
@@ -379,6 +380,309 @@ pub extern "system" fn EnumFontFamiliesExW(_hdc: SPtr, lf: Ptr, proc: Ptr, lpara
         return 0;
     };
     each_font(&b, n, |rec| ptr::call4(proc, rec, rec + t::ENUM_METRICS, TRUETYPE_FONTTYPE, lparam) as i32)
+}
+
+/// The bytes at `face` (to a NUL, 31 of them at most) in the ANSI code page
+/// as `lf`'s face name.
+fn face_from_a(lf: &mut LogFontW, face: u64) {
+    if face == 0 {
+        return;
+    }
+    let n = GuestSlice::new(GuestPtr::<u8>::new(face), 31).iter().take_while(|&c| c != 0).count() as u32;
+    let to = field!(GuestPtr::of(lf), LogFontW.face_name).addr();
+    let mut written = 0u32;
+    if k::RtlMultiByteToUnicodeN(to, 62, ptr::addr_of(&mut written), face, n) != 0 {
+        lf.face_name = [0; 32];
+    }
+}
+
+/// `HFONT CreateFontIndirectA(const LOGFONTA *)`: CreateFontIndirectW's,
+/// the face name in the ANSI code page (D1200).
+#[unsafe(no_mangle)]
+pub extern "system" fn CreateFontIndirectA(lf: Ptr) -> u64 {
+    if nt_types::wide(lf) == 0 {
+        return CreateFontIndirectW(lf);
+    }
+    let at = GuestPtr::<LogFontA>::new(nt_types::wide(lf));
+    let a = at.read();
+    let mut w = LogFontW {
+        height: a.height,
+        width: a.width,
+        escapement: a.escapement,
+        orientation: a.orientation,
+        weight: a.weight,
+        italic: a.italic,
+        underline: a.underline,
+        strike_out: a.strike_out,
+        char_set: a.char_set,
+        out_precision: a.out_precision,
+        clip_precision: a.clip_precision,
+        quality: a.quality,
+        pitch_and_family: a.pitch_and_family,
+        face_name: [0; 32],
+    };
+    face_from_a(&mut w, field!(at, LogFontA.face_name).addr());
+    CreateFontIndirectW(GuestPtr::of(&mut w).arg())
+}
+
+/// `HFONT CreateFontA(...)`: CreateFontW's, the face name in the ANSI code
+/// page (D1200).
+#[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)]
+pub extern "system" fn CreateFontA(
+    height: i32,
+    width: i32,
+    escapement: i32,
+    orientation: i32,
+    weight: i32,
+    italic: u32,
+    underline: u32,
+    strikeout: u32,
+    charset: u32,
+    out_precision: u32,
+    clip_precision: u32,
+    quality: u32,
+    pitch_family: u32,
+    face: Ptr,
+) -> u64 {
+    let mut w = LogFontW::default();
+    face_from_a(&mut w, nt_types::wide(face));
+    let name = field!(GuestPtr::of(&mut w), LogFontW.face_name).arg();
+    CreateFontW(
+        height,
+        width,
+        escapement,
+        orientation,
+        weight,
+        italic,
+        underline,
+        strikeout,
+        charset,
+        out_precision,
+        clip_precision,
+        quality,
+        pitch_family,
+        name,
+    )
+}
+
+/// `BOOL GetTextMetricsA(HDC, LPTEXTMETRICA)`: the characters as bytes
+/// (D1200).
+#[unsafe(no_mangle)]
+pub extern "system" fn GetTextMetricsA(hdc: SPtr, tm: Ptr) -> u32 {
+    call(op::GDI_TEXT, &[t::METRICS, nt_types::wide_s(hdc), nt_types::wide(tm), 1]) as u32
+}
+
+/// `UINT GetOutlineTextMetricsA(HDC, UINT, LPOUTLINETEXTMETRICA)`:
+/// GetOutlineTextMetricsW's numbers, TEXTMETRICA and the four names in the
+/// ANSI code page, one after the other behind the structure; sizes and a
+/// short buffer as there (D1200).
+#[unsafe(no_mangle)]
+pub extern "system" fn GetOutlineTextMetricsA(hdc: SPtr, size: u32, out: Ptr) -> u32 {
+    let need = crate::font::GetOutlineTextMetricsW(hdc, 0, 0);
+    if need == 0 {
+        return 0;
+    }
+    // A unit takes at most three bytes (UTF-8).
+    let (Some(w), Some(a)) = (HeapBlock::new(u64::from(need)), HeapBlock::new(2 * u64::from(need))) else {
+        ptr::set_last_error(8);
+        return 0;
+    };
+    let mut tm = TextMetricA::default();
+    if crate::font::GetOutlineTextMetricsW(hdc, need, nt_types::narrow(w.addr())) == 0
+        || GetTextMetricsA(hdc, GuestPtr::of(&mut tm).arg()) == 0
+    {
+        return 0;
+    }
+    let from = GuestPtr::<OutlineTextMetricW>::new(w.addr()).read();
+    let mut otm = OutlineTextMetricA::from_w(&from, tm);
+    let mut end = size_of::<OutlineTextMetricA>() as u64;
+    let mut name = |offset: Ptr| {
+        let at = w.addr() + nt_types::wide(offset);
+        let bytes = 2 * ptr::wcslen(at) as u32 + 2;
+        let mut written = 0u32;
+        k::RtlUnicodeToMultiByteN(
+            a.addr() + end,
+            (2 * need).saturating_sub(end as u32),
+            ptr::addr_of(&mut written),
+            at,
+            bytes,
+        );
+        let offset = end;
+        end += u64::from(written);
+        nt_types::narrow(offset)
+    };
+    otm.family_name = name(from.family_name);
+    otm.face_name = name(from.face_name);
+    otm.style_name = name(from.style_name);
+    otm.full_name = name(from.full_name);
+    otm.size = end as u32;
+    GuestPtr::<OutlineTextMetricA>::new(a.addr()).write(otm);
+    let out = nt_types::wide(out);
+    if out == 0 {
+        return end as u32;
+    }
+    let n = (end as u32).min(size);
+    ptr::copy(out, a.addr(), u64::from(n));
+    n
+}
+
+/// `BOOL TranslateCharsetInfo(DWORD *src, LPCHARSETINFO, DWORD flags)`: the
+/// character set, its ANSI code page and its FONTSIGNATURE bit, from a
+/// character set or a code page (`src` is the value itself) or from fsCsb
+/// (`src` points to it). A value no character set has fails, as does
+/// TCI_SRCLOCALE, which is not there (D1200).
+#[unsafe(no_mangle)]
+pub extern "system" fn TranslateCharsetInfo(src: Ptr, out: Ptr, flags: u32) -> u32 {
+    use nt_types::charset;
+    let (src, out) = (nt_types::wide(src), nt_types::wide(out));
+    let found = match flags {
+        1 => charset::by_charset(src as u32),
+        2 => charset::by_code_page(src as u32),
+        3 if src != 0 => charset::by_signature(ptr::read_u32(src)),
+        0x1000 => {
+            ptr::set_last_error(50);
+            return 0;
+        }
+        _ => None,
+    };
+    let Some(c) = found.filter(|_| out != 0) else {
+        ptr::set_last_error(87);
+        return 0;
+    };
+    let fs = FontSignature { usb: [0; 4], csb: [1 << c.bit, 0] };
+    GuestPtr::<CharsetInfo>::new(out).write(CharsetInfo { charset: c.charset.into(), acp: c.code_page.into(), fs });
+    1
+}
+
+/// `DWORD GetFontLanguageInfo(HDC)`: GCP_DBCS for a font of a double-byte
+/// character set, else 0: GetCharacterPlacement does no reordering, shaping
+/// or ligation of its own. GCP_ERROR without a DC (D1200).
+#[unsafe(no_mangle)]
+pub extern "system" fn GetFontLanguageInfo(hdc: SPtr) -> u32 {
+    const GCP_DBCS: u32 = 1;
+    const GCP_ERROR: u32 = 0x8000;
+    let mut tm = TextMetricA::default();
+    if GetTextMetricsA(hdc, GuestPtr::of(&mut tm).arg()) == 0 {
+        return GCP_ERROR;
+    }
+    if nt_types::charset::is_dbcs(tm.char_set) { GCP_DBCS } else { 0 }
+}
+
+const GCP_JUSTIFY: u32 = 0x1_0000;
+const GCP_MAXEXTENT: u32 = 0x10_0000;
+
+/// `DWORD GetCharacterPlacementW(HDC, LPCWSTR, int count, int extent,
+/// LPGCP_RESULTSW, DWORD flags)`: each unit's advance, caret position and
+/// glyph in the DC's font, in the order of the string: nothing is
+/// reordered or ligated, as GetFontLanguageInfo says. GCP_MAXEXTENT stops
+/// before the unit that would pass `extent`. GCP_JUSTIFY is refused with
+/// ERROR_NOT_SUPPORTED. The value is the width and height (D1200).
+#[unsafe(no_mangle)]
+pub extern "system" fn GetCharacterPlacementW(
+    hdc: SPtr,
+    text: Ptr,
+    count: i32,
+    extent_max: i32,
+    results: Ptr,
+    flags: u32,
+) -> u32 {
+    let (text, at) = (nt_types::wide(text), GuestPtr::<GcpResults>::new(nt_types::wide(results)));
+    if text == 0 || count <= 0 || at.is_null() {
+        ptr::set_last_error(87);
+        return 0;
+    }
+    if flags & GCP_JUSTIFY != 0 {
+        ptr::set_last_error(50);
+        return 0;
+    }
+    let r = at.read();
+    let n = (count as u32).min(r.n_glyphs) as usize;
+    let Some(ends) = HeapBlock::new(4 * n.max(1) as u64) else {
+        ptr::set_last_error(8);
+        return 0;
+    };
+    let mut size = Size::default();
+    if n != 0 && extent(nt_types::wide_s(hdc), text, n as i32, -1, 0, ends.addr(), GuestPtr::of(&mut size).addr()) == 0
+    {
+        return 0;
+    }
+    let ends = GuestSlice::new(GuestPtr::<i32>::new(ends.addr()), n);
+    let fit = if flags & GCP_MAXEXTENT != 0 { ends.iter().take_while(|&e| e <= extent_max).count() } else { n };
+    let mut start = 0;
+    for (i, end) in ends.iter().take(fit).enumerate() {
+        let put = |to: Ptr, v: i32| {
+            if to != 0 {
+                GuestPtr::<i32>::new(nt_types::wide(to)).add(i).write(v);
+            }
+        };
+        put(r.order, i as i32);
+        put(r.dx, end - start);
+        put(r.caret_pos, start);
+        if r.class != 0 {
+            const GCPCLASS_LATIN: u8 = 1;
+            GuestPtr::<u8>::new(nt_types::wide(r.class)).add(i).write(GCPCLASS_LATIN);
+        }
+        start = end;
+    }
+    if r.glyphs != 0 {
+        crate::font::GetGlyphIndicesW(hdc, nt_types::narrow(text), fit as i32, r.glyphs, 0);
+    }
+    if r.out_string != 0 {
+        let to = nt_types::wide(r.out_string);
+        ptr::copy(to, text, 2 * fit as u64);
+        if fit < r.n_glyphs as usize {
+            GuestPtr::<u16>::new(to).add(fit).write(0);
+        }
+    }
+    field!(at, GcpResults.n_glyphs).write(fit as u32);
+    field!(at, GcpResults.max_fit).write(fit as i32);
+    (start as u32 & 0xFFFF) | (size.cy as u32) << 16
+}
+
+/// `DWORD GetCharacterPlacementA(...)`: GetCharacterPlacementW's for text
+/// in the ANSI code page, an entry for each of its characters (D1200).
+#[unsafe(no_mangle)]
+pub extern "system" fn GetCharacterPlacementA(
+    hdc: SPtr,
+    text: Ptr,
+    count: i32,
+    extent_max: i32,
+    results: Ptr,
+    flags: u32,
+) -> u32 {
+    let at = GuestPtr::<GcpResults>::new(nt_types::wide(results));
+    if text == 0 || count <= 0 || at.is_null() {
+        ptr::set_last_error(87);
+        return 0;
+    }
+    let Some((w, n)) = widen(nt_types::wide(text), count) else {
+        ptr::set_last_error(8);
+        return 0;
+    };
+    let given = at.read();
+    let mut r = GcpResults { out_string: 0, ..given };
+    let v = GetCharacterPlacementW(
+        hdc,
+        nt_types::narrow(w.addr()),
+        n as i32,
+        extent_max,
+        GuestPtr::of(&mut r).arg(),
+        flags,
+    );
+    if v == 0 {
+        return 0;
+    }
+    if given.out_string != 0 {
+        let (to, mut written) = (nt_types::wide(given.out_string), 0u32);
+        let cap = given.n_glyphs;
+        k::RtlUnicodeToMultiByteN(to, cap, ptr::addr_of(&mut written), w.addr(), 2 * r.n_glyphs);
+        if written < cap {
+            GuestPtr::<u8>::new(to).add(written as usize).write(0);
+        }
+    }
+    at.write(GcpResults { out_string: given.out_string, ..r });
+    v
 }
 
 /// The units of `src` (to a NUL) in the ANSI code page in `dst`,

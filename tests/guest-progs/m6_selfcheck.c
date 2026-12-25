@@ -100,9 +100,8 @@ static void native(HMODULE nt) {
            query_thread(GetCurrentThread(), 0, basic, 40, 0) == (LONG)0xC0000004);
     expect("an unknown thread class is STATUS_INVALID_INFO_CLASS",
            query_thread(GetCurrentThread(), 1000, basic, 4, 0) == (LONG)0xC0000003);
-    ULONG cell = 0;
-    expect("ThreadZeroTlsCell is not implemented (TlsFree does it, D75)",
-           set_thread(GetCurrentThread(), 10, &cell, 4) == (LONG)0xC0000002);
+    ULONG cell = 64 + 1023;
+    expect("ThreadZeroTlsCell zeroes a TLS cell (D1216)", set_thread(GetCurrentThread(), 10, &cell, 4) == 0);
 
     // A thread that runs is suspended and terminated from outside (D1106).
     HANDLE t = CreateThread(0, 0, parked, e == 0 ? 0 : CreateEventA(0, TRUE, FALSE, 0), 0, 0);

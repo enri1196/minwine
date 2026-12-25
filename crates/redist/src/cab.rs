@@ -3,7 +3,7 @@
 //!
 //! Supported: one cabinet that is not part of a set (no previous or next
 //! cabinet), version 1.3, folders stored (`tcompTYPE_NONE`) or compressed
-//! with MSZIP ([MS-MCI]). Quantum and LZX folders are
+//! with MSZIP ([MS-MCI]) or LZX (`lzx`, D1198). Quantum folders are
 //! [`CabError::Unsupported`]. The blocks' checksums are not checked: the
 //! caller validates what it takes (D859).
 //!
@@ -11,6 +11,8 @@
 //! (RFC 1951) whose back-references may reach the previous blocks' output,
 //! up to 32 KiB back. The stream is decoded with that history in front, as
 //! a stored deflate block, by `zune-inflate` (D859).
+
+mod lzx;
 
 use nt_types::abi::Plain;
 use zune_inflate::{DeflateDecoder, DeflateOptions};
@@ -103,6 +105,8 @@ pub const BLOCK: usize = 0x8000;
 /// `typeCompress`' method (its low four bits).
 pub const NONE: u16 = 0;
 pub const MSZIP: u16 = 1;
+/// The window's size, as a power of two, is in the bits from 8 up.
+pub const LZX: u16 = 3;
 /// MSZIP's window: how far back a block's references reach.
 const WINDOW: usize = 0x8000;
 
@@ -117,7 +121,7 @@ pub enum CabError {
     Version(u8, u8),
     /// Part of a set of cabinets, or a file continued across cabinets.
     Spanned,
-    /// A folder compressed with a method other than none or MSZIP
+    /// A folder compressed with a method other than none, MSZIP or LZX
     /// (`typeCompress`).
     Unsupported(u16),
     /// Inconsistent fields or data that does not decode.
@@ -131,7 +135,7 @@ impl std::fmt::Display for CabError {
             CabError::Truncated => write!(f, "the cabinet is truncated"),
             CabError::Version(major, minor) => write!(f, "cabinet format {major}.{minor} (1.3 is read)"),
             CabError::Spanned => write!(f, "a cabinet set spanning several files is not read"),
-            CabError::Unsupported(t) => write!(f, "compression type {t:#06x} is not read (none and MSZIP are)"),
+            CabError::Unsupported(t) => write!(f, "compression type {t:#06x} is not read (none, MSZIP and LZX are)"),
             CabError::Corrupt(what) => write!(f, "corrupt cabinet: {what}"),
         }
     }
@@ -257,13 +261,15 @@ impl<'a> Cabinet<'a> {
     /// rest of the last block decoded).
     fn folder_data(&self, folder: &Folder, need: usize) -> Result<Vec<u8>, CabError> {
         let method = folder.compression & 0x000F;
-        if method != NONE && method != MSZIP {
+        if !matches!(method, NONE | MSZIP | LZX) {
             return Err(CabError::Unsupported(folder.compression));
         }
         let mut out: Vec<u8> = Vec::with_capacity(need);
+        // LZX's stream runs through the blocks: its data, and each one's size.
+        let (mut stream, mut frames, mut sum) = (Vec::new(), Vec::new(), 0);
         let mut at = folder.data;
         for _ in 0..folder.blocks {
-            if out.len() >= need {
+            if out.len().max(sum) >= need {
                 break;
             }
             let block: CfData = read(self.bytes, at)?;
@@ -278,12 +284,19 @@ impl<'a> Cabinet<'a> {
                     return Err(CabError::Corrupt("a stored block's sizes differ"));
                 }
                 out.extend_from_slice(data);
+            } else if method == LZX {
+                stream.extend_from_slice(data);
+                frames.push(plain);
+                sum += plain;
             } else {
                 let stream = data.strip_prefix(b"CK").ok_or(CabError::Corrupt("an MSZIP block without CK"))?;
                 let block = inflate(&out, stream, plain)?;
                 out.extend_from_slice(&block);
             }
             at = start + packed;
+        }
+        if method == LZX {
+            out = lzx::decode(&stream, &frames, folder.compression >> 8 & 0x1F)?;
         }
         if out.len() < need {
             return Err(CabError::Truncated);

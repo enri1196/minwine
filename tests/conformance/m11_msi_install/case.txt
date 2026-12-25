@@ -11,6 +11,8 @@
 # is native run 49606840429's answer on the same package
 # (docs/m11-evidence/msi-install/run-49606840429, the probe
 # m11_msi_install_probe.c); the checks the run did not cover follow Learn.
+# The sessions a program opens and drives with MsiOpenPackage, MsiDoAction,
+# MsiSequence and MsiSetFeatureState (D1198) follow Learn alone.
 # No golden: Wine was not run as the oracle.
 exe = m11_msi_install.exe
 since = M11

@@ -8,11 +8,12 @@
 use core::sync::atomic::{AtomicU32, Ordering};
 
 use guest_common::field;
-use guest_common::ptr::{GuestPtr, addr_of, teb_read_u32, write_u32, write_u64};
+use guest_common::ptr::{GuestPtr, addr_of, teb_read_u32, write_ptr, write_u32};
 use nt_types::abi::{GroupAffinity, ProcessorRelationship, Teb, ThreadBasicInformation};
+use nt_types::wide;
 
 use crate::imports;
-use crate::layout::{Cnd, CsStorage, Mtx, Thrd, Timespec64};
+use crate::layout::{Cnd, CsStorage, Mtx, Slot, Thrd, Timespec64};
 
 /// `_Thrd_result`.
 const SUCCESS: i32 = 0;
@@ -27,7 +28,7 @@ const THREAD_BASIC_INFORMATION: u32 = 0;
 
 /// `_Thrd_id_t _Thrd_id(void)`: the calling thread's id
 /// (`TEB.ClientId.UniqueThread`, its low 32 bits).
-#[unsafe(no_mangle)]
+#[cfg_attr(not(target_arch = "x86"), unsafe(no_mangle))]
 pub extern "C" fn _Thrd_id() -> u32 {
     teb_read_u32(core::mem::offset_of!(Teb, client_id) + core::mem::offset_of!(nt_types::abi::ClientId, unique_thread))
 }
@@ -35,9 +36,9 @@ pub extern "C" fn _Thrd_id() -> u32 {
 /// `_Thrd_result _Thrd_join(_Thrd_t thr, int *res)`: wait for the thread,
 /// store its exit code if `res` is not null, and close its handle. The
 /// 16-byte `_Thrd_t` arrives by reference (Win64).
-#[unsafe(no_mangle)]
+#[cfg_attr(not(target_arch = "x86"), unsafe(no_mangle))]
 pub extern "C" fn _Thrd_join(thr: u64, res: u64) -> i32 {
-    let handle = field!(GuestPtr::<Thrd>::new(thr), Thrd.hnd).read();
+    let handle = field!(GuestPtr::<Thrd>::new(thr), Thrd.hnd).get();
     if imports::NtWaitForSingleObject(handle, 0, 0) != 0 {
         return ERROR;
     }
@@ -56,7 +57,7 @@ pub extern "C" fn _Thrd_join(thr: u64, res: u64) -> i32 {
 /// `_Thrd_result _Mtx_lock(_Mtx_t)`: the owner of a recursive mutex
 /// counts one more level; the owner of a plain one gets `_Busy`, which the
 /// inlined `lock()` reports as `resource_deadlock_would_occur`.
-#[unsafe(no_mangle)]
+#[cfg_attr(not(target_arch = "x86"), unsafe(no_mangle))]
 pub extern "C" fn _Mtx_lock(m: u64) -> i32 {
     let m = GuestPtr::<Mtx>::new(m);
     let me = _Thrd_id() as i32;
@@ -81,7 +82,7 @@ fn srw(m: GuestPtr<Mtx>) -> u64 {
 
 /// `_Thrd_result _Mtx_unlock(_Mtx_t)`: one level less; the last releases
 /// the lock. It always succeeds (`xthreads.h`).
-#[unsafe(no_mangle)]
+#[cfg_attr(not(target_arch = "x86"), unsafe(no_mangle))]
 pub extern "C" fn _Mtx_unlock(m: u64) -> i32 {
     let m = GuestPtr::<Mtx>::new(m);
     let count = field!(m, Mtx.count).read().wrapping_sub(1);
@@ -97,7 +98,7 @@ pub extern "C" fn _Mtx_unlock(m: u64) -> i32 {
 /// of the calling thread (D906, `_Cnd_register_at_thread_exit`), set its
 /// flag to 1, unlock its mutex and broadcast its condition variable, then
 /// forget it.
-#[unsafe(no_mangle)]
+#[cfg_attr(not(target_arch = "x86"), unsafe(no_mangle))]
 pub extern "C" fn _Cnd_do_broadcast_at_thread_exit() {
     let me = u64::from(_Thrd_id());
     at_exit::lock();
@@ -123,11 +124,11 @@ pub extern "C" fn _Cnd_do_broadcast_at_thread_exit() {
 /// `void _Mtx_init_in_situ(_Mtx_t mtx, int type)`: the mutex built in the
 /// caller's storage (`std::mutex`'s constructor): a free SRW lock, no
 /// owner, the type kept.
-#[unsafe(no_mangle)]
+#[cfg_attr(not(target_arch = "x86"), unsafe(no_mangle))]
 pub extern "C" fn _Mtx_init_in_situ(m: u64, type_: i32) {
     let m = GuestPtr::<Mtx>::new(m);
-    field!(field!(m, Mtx.cs), CsStorage.unused).write(0);
-    field!(field!(m, Mtx.cs), CsStorage.srw_lock).write(0);
+    field!(field!(m, Mtx.cs), CsStorage.unused).put(0);
+    field!(field!(m, Mtx.cs), CsStorage.srw_lock).put(0);
     field!(m, Mtx.thread_id).write(-1);
     field!(m, Mtx.type_).write(type_);
     field!(m, Mtx.count).write(0);
@@ -135,11 +136,11 @@ pub extern "C" fn _Mtx_init_in_situ(m: u64, type_: i32) {
 
 /// `void _Mtx_destroy_in_situ(_Mtx_t mtx)`: an SRW lock holds nothing to
 /// free.
-#[unsafe(no_mangle)]
+#[cfg_attr(not(target_arch = "x86"), unsafe(no_mangle))]
 pub extern "C" fn _Mtx_destroy_in_situ(_m: u64) {}
 
 /// `int _Mtx_current_owns(_Mtx_t mtx)`: the calling thread holds it.
-#[unsafe(no_mangle)]
+#[cfg_attr(not(target_arch = "x86"), unsafe(no_mangle))]
 pub extern "C" fn _Mtx_current_owns(m: u64) -> i32 {
     let m = GuestPtr::<Mtx>::new(m);
     i32::from(field!(m, Mtx.count).read() != 0 && field!(m, Mtx.thread_id).read() == _Thrd_id() as i32)
@@ -147,7 +148,7 @@ pub extern "C" fn _Mtx_current_owns(m: u64) -> i32 {
 
 /// `_Thrd_result _Mtx_trylock(_Mtx_t mtx)`: as `_Mtx_lock`, but a lock
 /// another thread holds is `_Busy` at once.
-#[unsafe(no_mangle)]
+#[cfg_attr(not(target_arch = "x86"), unsafe(no_mangle))]
 pub extern "C" fn _Mtx_trylock(m: u64) -> i32 {
     let m = GuestPtr::<Mtx>::new(m);
     let me = _Thrd_id() as i32;
@@ -173,15 +174,15 @@ fn cv(c: u64) -> u64 {
 
 /// `void _Cnd_init_in_situ(_Cnd_t cond)`: a condition variable built in
 /// the caller's storage, with no waiter.
-#[unsafe(no_mangle)]
+#[cfg_attr(not(target_arch = "x86"), unsafe(no_mangle))]
 pub extern "C" fn _Cnd_init_in_situ(c: u64) {
     let c = GuestPtr::<Cnd>::new(c);
-    field!(c, Cnd.unused).write(0);
-    field!(c, Cnd.cv).write(0);
+    field!(c, Cnd.unused).put(0);
+    field!(c, Cnd.cv).put(0);
 }
 
 /// `void _Cnd_destroy_in_situ(_Cnd_t cond)`: nothing to free.
-#[unsafe(no_mangle)]
+#[cfg_attr(not(target_arch = "x86"), unsafe(no_mangle))]
 pub extern "C" fn _Cnd_destroy_in_situ(_c: u64) {}
 
 /// Wait on `c`, releasing `m` (which the caller holds once) for the wait:
@@ -199,7 +200,7 @@ fn wait(c: u64, m: u64, timeout: u64) -> u32 {
 }
 
 /// `_Thrd_result _Cnd_wait(_Cnd_t cond, _Mtx_t mtx)`.
-#[unsafe(no_mangle)]
+#[cfg_attr(not(target_arch = "x86"), unsafe(no_mangle))]
 pub extern "C" fn _Cnd_wait(c: u64, m: u64) -> i32 {
     wait(c, m, 0);
     SUCCESS
@@ -223,7 +224,7 @@ fn ticks_of(xt: u64) -> i64 {
 /// `_Thrd_result _Cnd_timedwait(_Cnd_t cond, _Mtx_t mtx, const
 /// _timespec64 *target)`: wait until `target` (UTC, since 1970) at the
 /// latest; `_Timedout` once it has passed.
-#[unsafe(no_mangle)]
+#[cfg_attr(not(target_arch = "x86"), unsafe(no_mangle))]
 pub extern "C" fn _Cnd_timedwait(c: u64, m: u64, target: u64) -> i32 {
     let left = ticks_of(target).saturating_sub(now_ticks()).max(0);
     let mut relative = -left;
@@ -235,14 +236,14 @@ pub extern "C" fn _Cnd_timedwait(c: u64, m: u64, target: u64) -> i32 {
 }
 
 /// `_Thrd_result _Cnd_signal(_Cnd_t cond)`.
-#[unsafe(no_mangle)]
+#[cfg_attr(not(target_arch = "x86"), unsafe(no_mangle))]
 pub extern "C" fn _Cnd_signal(c: u64) -> i32 {
     imports::RtlWakeConditionVariable(cv(c));
     SUCCESS
 }
 
 /// `_Thrd_result _Cnd_broadcast(_Cnd_t cond)`.
-#[unsafe(no_mangle)]
+#[cfg_attr(not(target_arch = "x86"), unsafe(no_mangle))]
 pub extern "C" fn _Cnd_broadcast(c: u64) -> i32 {
     imports::RtlWakeAllConditionVariable(cv(c));
     SUCCESS
@@ -250,15 +251,15 @@ pub extern "C" fn _Cnd_broadcast(c: u64) -> i32 {
 
 /// `_Thrd_result _Thrd_detach(_Thrd_t thr)`: close the thread's handle;
 /// `_Error` if that fails. The 16-byte `_Thrd_t` arrives by reference.
-#[unsafe(no_mangle)]
+#[cfg_attr(not(target_arch = "x86"), unsafe(no_mangle))]
 pub extern "C" fn _Thrd_detach(thr: u64) -> i32 {
-    let handle = field!(GuestPtr::<Thrd>::new(thr), Thrd.hnd).read();
+    let handle = field!(GuestPtr::<Thrd>::new(thr), Thrd.hnd).get();
     if imports::NtClose(handle) == 0 { SUCCESS } else { ERROR }
 }
 
 /// `void _Thrd_sleep(const _timespec64 *xt)`: sleep until `xt` (UTC, since
 /// 1970) has passed.
-#[unsafe(no_mangle)]
+#[cfg_attr(not(target_arch = "x86"), unsafe(no_mangle))]
 pub extern "C" fn _Thrd_sleep(xt: u64) {
     let target = ticks_of(xt);
     loop {
@@ -272,13 +273,13 @@ pub extern "C" fn _Thrd_sleep(xt: u64) {
 }
 
 /// `void _Thrd_yield(void)`: `SwitchToThread`.
-#[unsafe(no_mangle)]
+#[cfg_attr(not(target_arch = "x86"), unsafe(no_mangle))]
 pub extern "C" fn _Thrd_yield() {
     imports::NtYieldExecution();
 }
 
 /// `long long _Query_perf_counter(void)`: `QueryPerformanceCounter`.
-#[unsafe(no_mangle)]
+#[cfg_attr(not(target_arch = "x86"), unsafe(no_mangle))]
 pub extern "C" fn _Query_perf_counter() -> i64 {
     let mut v = 0i64;
     imports::RtlQueryPerformanceCounter(addr_of(&mut v));
@@ -286,7 +287,7 @@ pub extern "C" fn _Query_perf_counter() -> i64 {
 }
 
 /// `long long _Query_perf_frequency(void)`: `QueryPerformanceFrequency`.
-#[unsafe(no_mangle)]
+#[cfg_attr(not(target_arch = "x86"), unsafe(no_mangle))]
 pub extern "C" fn _Query_perf_frequency() -> i64 {
     let mut v = 0i64;
     imports::RtlQueryPerformanceFrequency(addr_of(&mut v));
@@ -295,7 +296,7 @@ pub extern "C" fn _Query_perf_frequency() -> i64 {
 
 /// `long long _Xtime_get_ticks(void)`: the system time in 100 ns units
 /// since 1970 UTC (`GetSystemTimePreciseAsFileTime` less `_Epoch`).
-#[unsafe(no_mangle)]
+#[cfg_attr(not(target_arch = "x86"), unsafe(no_mangle))]
 pub extern "C" fn _Xtime_get_ticks() -> i64 {
     now_ticks()
 }
@@ -304,7 +305,7 @@ pub extern "C" fn _Xtime_get_ticks() -> i64 {
 /// as `system_error`, through `_Throw_Cpp_error`: `_Nomem` and
 /// `_Timedout` as `resource_unavailable_try_again`, `_Busy` as
 /// `device_or_resource_busy`, `_Error` as `invalid_argument`.
-#[unsafe(export_name = "?_Throw_C_error@std@@YAXH@Z")]
+#[cfg_attr(not(target_arch = "x86"), unsafe(export_name = "?_Throw_C_error@std@@YAXH@Z"))]
 pub extern "C" fn throw_c_error(code: i32) -> ! {
     // `_Throw_Cpp_error`'s codes (`xthreads.h`).
     const DEVICE_OR_RESOURCE_BUSY: i32 = 0;
@@ -348,7 +349,7 @@ mod at_exit {
 /// `mtx` and broadcast `cond` (`notify_all_at_thread_exit`, the
 /// `promise::set_*_at_thread_exit` family). Sixty-four registrations at
 /// once at most; one more fails fast with `STATUS_NOT_IMPLEMENTED`.
-#[unsafe(no_mangle)]
+#[cfg_attr(not(target_arch = "x86"), unsafe(no_mangle))]
 pub extern "C" fn _Cnd_register_at_thread_exit(c: u64, m: u64, p: u64) {
     let me = u64::from(_Thrd_id());
     at_exit::lock();
@@ -365,7 +366,7 @@ pub extern "C" fn _Cnd_register_at_thread_exit(c: u64, m: u64, p: u64) {
 
 /// `void _Cnd_unregister_at_thread_exit(_Mtx_t mtx)`: forget every
 /// registration of `mtx`, whichever thread made it.
-#[unsafe(no_mangle)]
+#[cfg_attr(not(target_arch = "x86"), unsafe(no_mangle))]
 pub extern "C" fn _Cnd_unregister_at_thread_exit(m: u64) {
     at_exit::lock();
     for e in &at_exit::TABLE {
@@ -381,7 +382,10 @@ pub extern "C" fn _Cnd_unregister_at_thread_exit(m: u64) {
 /// `int _Execute_once(once_flag &flag, int (__stdcall *callback)(void *,
 /// void *, void **), void *pv)`: `InitOnceExecuteOnce(&flag._Opaque,
 /// callback, pv, NULL)`, nonzero on success (the STL's `xonce.cpp`).
-#[unsafe(export_name = "?_Execute_once@std@@YAHAEAUonce_flag@1@P6AHPEAX1PEAPEAX@Z1@Z")]
+#[cfg_attr(
+    not(target_arch = "x86"),
+    unsafe(export_name = "?_Execute_once@std@@YAHAEAUonce_flag@1@P6AHPEAX1PEAPEAX@Z1@Z")
+)]
 pub extern "C" fn execute_once(flag: u64, callback: u64, pv: u64) -> i32 {
     i32::from(imports::RtlRunOnceExecuteOnce(flag, callback, pv, 0) == 0)
 }
@@ -392,7 +396,7 @@ static SHARED_PTR_FLAG: AtomicU32 = AtomicU32::new(0);
 /// `void _Lock_shared_ptr_spin_lock(void)`: the process-wide spin lock of
 /// the atomic `shared_ptr` functions: exchange the flag to 1 until it was
 /// 0, reading it while it is held.
-#[unsafe(no_mangle)]
+#[cfg_attr(not(target_arch = "x86"), unsafe(no_mangle))]
 pub extern "C" fn _Lock_shared_ptr_spin_lock() {
     while SHARED_PTR_FLAG.swap(1, Ordering::Acquire) != 0 {
         while SHARED_PTR_FLAG.load(Ordering::Relaxed) != 0 {
@@ -402,7 +406,7 @@ pub extern "C" fn _Lock_shared_ptr_spin_lock() {
 }
 
 /// `void _Unlock_shared_ptr_spin_lock(void)`.
-#[unsafe(no_mangle)]
+#[cfg_attr(not(target_arch = "x86"), unsafe(no_mangle))]
 pub extern "C" fn _Unlock_shared_ptr_spin_lock() {
     SHARED_PTR_FLAG.store(0, Ordering::Release);
 }
@@ -411,22 +415,22 @@ pub extern "C" fn _Unlock_shared_ptr_spin_lock() {
 
 /// `_Thrd_result _Mtx_init(_Mtx_t *mtx, int type)`: a zeroed heap mutex,
 /// built in place, into `*mtx` (null first); `_Nomem` without memory.
-#[unsafe(no_mangle)]
+#[cfg_attr(not(target_arch = "x86"), unsafe(no_mangle))]
 pub extern "C" fn _Mtx_init(out: u64, type_: i32) -> i32 {
-    write_u64(out, 0);
-    let m = crate::imports::malloc(size_of::<Mtx>() as u64);
+    write_ptr(out, 0);
+    let m = wide(crate::imports::malloc(size_of::<Mtx>() as u64));
     if m == 0 {
         return NOMEM;
     }
     guest_common::ptr::fill(m, size_of::<Mtx>() as u64, 0);
     _Mtx_init_in_situ(m, type_);
-    write_u64(out, m);
+    write_ptr(out, m);
     SUCCESS
 }
 
 /// `void _Mtx_destroy(_Mtx_t mtx)`: free a mutex `_Mtx_init` made; null is
 /// nothing to do.
-#[unsafe(no_mangle)]
+#[cfg_attr(not(target_arch = "x86"), unsafe(no_mangle))]
 pub extern "C" fn _Mtx_destroy(m: u64) {
     if m != 0 {
         _Mtx_destroy_in_situ(m);
@@ -437,22 +441,22 @@ pub extern "C" fn _Mtx_destroy(m: u64) {
 /// `_Thrd_result _Cnd_init(_Cnd_t *cond)`: a zeroed heap condition
 /// variable, built in place, into `*cond` (null first); `_Nomem` without
 /// memory.
-#[unsafe(no_mangle)]
+#[cfg_attr(not(target_arch = "x86"), unsafe(no_mangle))]
 pub extern "C" fn _Cnd_init(out: u64) -> i32 {
-    write_u64(out, 0);
-    let c = crate::imports::malloc(size_of::<Cnd>() as u64);
+    write_ptr(out, 0);
+    let c = wide(crate::imports::malloc(size_of::<Cnd>() as u64));
     if c == 0 {
         return NOMEM;
     }
     guest_common::ptr::fill(c, size_of::<Cnd>() as u64, 0);
     _Cnd_init_in_situ(c);
-    write_u64(out, c);
+    write_ptr(out, c);
     SUCCESS
 }
 
 /// `void _Cnd_destroy(_Cnd_t cond)`: free a condition variable `_Cnd_init`
 /// made; null is nothing to do.
-#[unsafe(no_mangle)]
+#[cfg_attr(not(target_arch = "x86"), unsafe(no_mangle))]
 pub extern "C" fn _Cnd_destroy(c: u64) {
     if c != 0 {
         crate::imports::free(c);
@@ -462,11 +466,11 @@ pub extern "C" fn _Cnd_destroy(c: u64) {
 /// `_Thrd_result _Thrd_start(_Thrd_t *thr, unsigned (__stdcall *func)(void
 /// *), void *arg)`: ucrtbase's `_beginthreadex(NULL, 0, func, arg, 0,
 /// &thr->_Id)`, its handle into `thr->_Hnd`; `_Error` if there is none.
-#[unsafe(no_mangle)]
+#[cfg_attr(not(target_arch = "x86"), unsafe(no_mangle))]
 pub extern "C" fn _Thrd_start(thr: u64, func: u64, arg: u64) -> i32 {
     let t = GuestPtr::<Thrd>::new(thr);
-    let h = crate::imports::_beginthreadex(0, 0, func, arg, 0, field!(t, Thrd.id).addr());
-    field!(t, Thrd.hnd).write(h);
+    let h = wide(crate::imports::_beginthreadex(0, 0, func, arg, 0, field!(t, Thrd.id).addr()));
+    field!(t, Thrd.hnd).put(h);
     if h == 0 { ERROR } else { SUCCESS }
 }
 
@@ -506,7 +510,7 @@ fn count_processors(buf: u64, len: u64) -> u32 {
 /// `unsigned int _Thrd_hardware_concurrency(void)`: the logical processors
 /// of every processor package, from `GetLogicalProcessorInformationEx`; 0
 /// if it fails or there is no memory for its answer.
-#[unsafe(no_mangle)]
+#[cfg_attr(not(target_arch = "x86"), unsafe(no_mangle))]
 pub extern "C" fn _Thrd_hardware_concurrency() -> u32 {
     let mut local = [0u64; 32];
     let mut len = size_of_val(&local) as u32;
@@ -519,7 +523,7 @@ pub extern "C" fn _Thrd_hardware_concurrency() -> u32 {
         if imports::RtlGetLastWin32Error() != ERROR_INSUFFICIENT_BUFFER {
             return 0;
         }
-        let buf = imports::malloc(u64::from(len));
+        let buf = wide(imports::malloc(u64::from(len)));
         if buf == 0 {
             return 0;
         }

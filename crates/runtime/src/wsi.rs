@@ -97,6 +97,9 @@ struct State {
     windows: HashMap<u64, u64>,
     /// The last size of each held window.
     sizes: HashMap<u64, Size>,
+    /// The windows fullscreen in a mode the program set, with that mode's
+    /// size ([`Wsi::set_mode`]).
+    modes: HashMap<u64, (u32, u32)>,
     /// The windows whose acquisition waits for the owner, with the size
     /// events seen meanwhile: they are newer than the answer's size or
     /// agree with it (D761).
@@ -110,6 +113,17 @@ fn slot(hwnd: u64) -> Slot {
 
 fn to_size(s: WsiSize) -> Size {
     Size { width: s.width, height: s.height, scale: s.scale_milli as f32 / 1000.0, minimized: s.minimized }
+}
+
+impl State {
+    /// The size window `hwnd`'s surface has when the native window is `size`:
+    /// that one, or the mode's the window is fullscreen in.
+    fn surface_size(&self, hwnd: u64, size: Size) -> Size {
+        match self.modes.get(&hwnd) {
+            Some(&(width, height)) => Size { width, height, ..size },
+            None => size,
+        }
+    }
 }
 
 impl Wsi {
@@ -154,9 +168,10 @@ impl Wsi {
             size.minimized = p.minimized.unwrap_or(size.minimized);
             size.scale = p.scale.unwrap_or(size.scale);
         }
-        let (token, how) = s.surfaces.acquire(slot(hwnd), true, size).expect("a top-level window");
+        let shown = s.surface_size(hwnd, size);
+        let (token, how) = s.surfaces.acquire(slot(hwnd), true, shown).expect("a top-level window");
         if how == Acquired::Again {
-            s.surfaces.resize(slot(hwnd), size);
+            s.surfaces.resize(slot(hwnd), shown);
         }
         s.windows.insert(token.to_raw(), hwnd);
         s.sizes.insert(hwnd, size);
@@ -196,7 +211,26 @@ impl Wsi {
     pub(crate) fn destroyed(&self, hwnd: u64) -> bool {
         let mut s = lock(&self.state);
         s.sizes.remove(&hwnd);
+        s.modes.remove(&hwnd);
         s.surfaces.destroy(slot(hwnd)) == Destroyed::Deferred
+    }
+
+    /// Window `hwnd` is fullscreen in a mode of size `mode` the program set
+    /// (D1205), or no longer (`None`). A program draws the mode's size, as on
+    /// Windows, so its surface has that size whatever the native window's is:
+    /// SDL may have no mode of exactly that size, and reports the change
+    /// later than the program asks.
+    pub(crate) fn set_mode(&self, hwnd: u64, mode: Option<(i32, i32)>) {
+        let mut guard = lock(&self.state);
+        let s = &mut *guard;
+        match mode {
+            Some((w, h)) => s.modes.insert(hwnd, (w.max(0) as u32, h.max(0) as u32)),
+            None => s.modes.remove(&hwnd),
+        };
+        if let Some(&size) = s.sizes.get(&hwnd) {
+            let shown = s.surface_size(hwnd, size);
+            s.surfaces.resize(slot(hwnd), shown);
+        }
     }
 
     /// The owner's events: a held window's size, minimized state and scale
@@ -231,7 +265,8 @@ impl Wsi {
                 _ => {}
             }
             let size = *size;
-            s.surfaces.resize(slot(id), size);
+            let shown = s.surface_size(id, size);
+            s.surfaces.resize(slot(id), shown);
         }
     }
 
@@ -277,6 +312,14 @@ impl<H: Host> Runtime<H> {
         }
     }
 
+    /// Whether a Vulkan surface shows window `hwnd`: the pointer is mapped
+    /// through its picture, not through GDI's fit (D1205).
+    fn shows_surface(&self, hwnd: u64, on: bool) {
+        if let Ok(w) = lock(&self.windows).windows.get_mut(hwnd) {
+            w.geo.surface = on;
+        }
+    }
+
     /// One window command to the owner thread, waited for: its answer.
     fn wsi_command(&self, command: Video) -> Option<Vec<u8>> {
         let c = self.platform.get()?;
@@ -316,6 +359,7 @@ impl<H: Host> WindowSystem for Runtime<H> {
             return Err(FAILED);
         };
         let token = self.wsi.acquired(hwnd, w.size);
+        self.shows_surface(hwnd, true);
         Ok(WaylandWindow { token: token.to_raw(), display: w.display, surface: w.surface })
     }
 
@@ -331,6 +375,7 @@ impl<H: Host> WindowSystem for Runtime<H> {
             Released::Held => {}
             Released::ToGdi => {
                 self.wsi_command(Video::WsiRelease { id: hwnd, destroy: false });
+                self.shows_surface(hwnd, false);
                 if let Some(frame) = lock(&self.frames).get(&hwnd).cloned() {
                     lock(&frame).mark_all();
                 }
@@ -438,6 +483,38 @@ mod tests {
         w.acquiring(0x0004_0006);
         w.abandoned(0x0004_0006);
         assert!(lock(&w.state).pending.is_empty());
+    }
+
+    /// A window fullscreen in a mode the program set has a surface of that
+    /// size (D1205), whatever the native window's; the native size counts
+    /// again when the mode goes.
+    #[test]
+    fn a_surface_has_the_size_of_the_mode_its_window_is_fullscreen_in() {
+        let w = Wsi::default();
+        let size = |t: u64| w.snapshot(t).map(|s| (s.width, s.height, s.size_generation)).unwrap();
+        // Before the surface and while it is made.
+        w.set_mode(HWND, Some((1366, 768)));
+        w.acquiring(HWND);
+        w.observe(&[WindowEvent::Size(HWND, 1920, 1080, 1920, 1080)]);
+        let t = w.acquired(HWND, SIZE).to_raw();
+        assert_eq!(size(t), (1366, 768, 0));
+        // The compositor's own sizes do not move it, another mode does.
+        w.observe(&[WindowEvent::Size(HWND, 1600, 900, 1600, 900)]);
+        assert_eq!(size(t), (1366, 768, 0));
+        w.set_mode(HWND, Some((1280, 720)));
+        assert_eq!(size(t), (1280, 720, 1));
+        // It can still be minimized.
+        w.observe(&[WindowEvent::State(HWND, 1)]);
+        assert!(w.snapshot(t).unwrap().minimized);
+        w.observe(&[WindowEvent::State(HWND, 0)]);
+        w.set_mode(HWND, None);
+        assert_eq!(size(t), (1600, 900, 4));
+        // Another window's mode is its own.
+        w.set_mode(0x0004_0006, Some((640, 480)));
+        assert_eq!(size(t), (1600, 900, 4));
+        w.set_mode(HWND, Some((640, 480)));
+        assert!(w.destroyed(HWND));
+        assert!(!lock(&w.state).modes.contains_key(&HWND));
     }
 
     #[test]

@@ -1,0 +1,10 @@
+# M11, D1170, self-checking (tests/guest-progs/m11_d3d8_triangle.c):
+# DXVK's d3d8.dll from System32 draws a triangle on a window through
+# Direct3D 8's fixed-function pipeline; the frame is read back and compared
+# with the expected colours. Needs `cargo xtask dxvk-stage`, a Wayland display
+# and a Vulkan driver, lavapipe included. No goldens: it must exit 0 (D49).
+exe = m11_d3d8_triangle.exe
+since = M11
+oracle = no
+timeout-seconds = 120
+profiles = nested-wayland physical-desktop

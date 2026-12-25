@@ -54,10 +54,13 @@ impl<H: Host> Runtime<H> {
                 }
                 let Ok(vk) = u8::try_from(a[1]) else { return Ok(0) };
                 // The mouse buttons follow SDL at once (M9 Task 28, D429).
-                if let Some(down) = ui.mouse.async_key(vk) {
-                    return Ok(if down { 0x8000 } else { 0 });
-                }
-                Ok(if ui.input.async_keys.down(vk) { 0x8000 } else { 0 })
+                let (down, pressed) = match ui.mouse.async_key(vk) {
+                    Some(button) => button,
+                    None => (ui.input.async_keys.down(vk), ui.input.pressed.remove(&vk)),
+                };
+                // Learn: the low bit is a press since the last question
+                // (D1263).
+                Ok(if down { 0x8000 } else { 0 } | u64::from(pressed))
             }
             sel::GET_STATE => {
                 let keys = lock(&self.windows).input.state(tid).keys;

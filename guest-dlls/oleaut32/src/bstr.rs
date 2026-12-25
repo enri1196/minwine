@@ -141,3 +141,47 @@ pub extern "system" fn SysReAllocStringLen(pb: Ptr, s: Ptr, n: u32) -> i32 {
     write_ptr(pb, new);
     1
 }
+
+const S_OK: u32 = 0;
+const E_INVALIDARG: u32 = 0x8007_0057;
+const E_OUTOFMEMORY: u32 = 0x8007_000E;
+
+/// `HRESULT VarBstrCat(BSTR bstrLeft, BSTR bstrRight, LPBSTR pbstrResult)`:
+/// the two strings' bytes in a new BSTR; NULL is the empty string.
+pub extern "system" fn VarBstrCat(left: Ptr, right: Ptr, out: Ptr) -> u32 {
+    let (left, right, out) = (nt_types::wide(left), nt_types::wide(right), nt_types::wide(out));
+    if out == 0 {
+        return E_INVALIDARG;
+    }
+    let (l, r) = (u64::from(byte_len(left)), u64::from(byte_len(right)));
+    let p = make(left, l + r, l);
+    if p == 0 {
+        return E_OUTOFMEMORY;
+    }
+    if r > 0 {
+        ptr::copy(p + l, right, r);
+    }
+    write_ptr(out, p);
+    S_OK
+}
+
+/// `HRESULT VarBstrCmp(BSTR bstrLeft, BSTR bstrRight, LCID lcid, ULONG
+/// dwFlags)`: VARCMP_LT (0), VARCMP_EQ (1) or VARCMP_GT (2) of
+/// `CompareString` in `lcid` with `dwFlags` (Learn), NULL being the empty
+/// string. By code units for `lcid` 0 (inferred). `CompareString`'s error
+/// as an HRESULT.
+pub extern "system" fn VarBstrCmp(left: Ptr, right: Ptr, lcid: u32, flags: u32) -> u32 {
+    let (left, right) = (nt_types::wide(left), nt_types::wide(right));
+    let (l, r) = (byte_len(left) / 2, byte_len(right) / 2);
+    if l == 0 || r == 0 {
+        return 1 + u32::from(l > 0) - u32::from(r > 0);
+    }
+    if lcid == 0 {
+        let units = |p: u64, n: u32| (0..n as usize).map(move |i| GuestPtr::<u16>::new(p).add(i).read());
+        return (units(left, l).cmp(units(right, r)) as i32 + 1) as u32;
+    }
+    match k::CompareStringW(lcid, flags, left, l as i32, right, r as i32) {
+        0 => 0x8007_0000 | k::GetLastError(),
+        c => c as u32 - 1,
+    }
+}

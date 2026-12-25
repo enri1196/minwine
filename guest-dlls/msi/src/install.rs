@@ -90,7 +90,8 @@ const KEY_WOW64_32KEY: u32 = 0x200;
 /// The UI level `MsiSetInternalUI` set. minwine shows no installer UI:
 /// every level runs as `INSTALLUILEVEL_NONE` (D925).
 static UI_LEVEL: AtomicU32 = AtomicU32::new(INSTALLUILEVEL_DEFAULT);
-/// The log `MsiEnableLog` set: the file and whether to append.
+/// The log `MsiEnableLog` set: the file, and whether to append: asked for,
+/// or because this process has written to it since.
 static LOG: SpinLock<Option<(Wide, bool)>> = SpinLock::new(None);
 /// An install is running in this process.
 static RUNNING: AtomicBool = AtomicBool::new(false);
@@ -535,7 +536,7 @@ fn query_value(h: u64, name: &str, out: &mut Text<H>) -> Option<u32> {
 impl NtMachine {
     /// The machine, with the log `MsiEnableLog` set opened.
     fn new() -> NtMachine {
-        let log = match &*LOG.lock() {
+        let log = match &mut *LOG.lock() {
             Some((path, append)) => {
                 let h = k::CreateFileW(
                     path.as_ptr() as u64,
@@ -546,6 +547,7 @@ impl NtMachine {
                     FILE_ATTRIBUTE_NORMAL,
                     0,
                 );
+                *append = true;
                 if h == INVALID_HANDLE_VALUE { 0 } else { h }
             }
             None => 0,
@@ -1178,42 +1180,66 @@ fn install(path: &[u16], command_line: &[u16]) -> u32 {
 
 fn install_once(path: &[u16], command_line: &[u16]) -> u32 {
     let level = UI_LEVEL.load(Ordering::Relaxed) & !INSTALLUILEVEL_FLAGS;
-    let Some(full) = full_path(path) else { return ERROR_NOT_ENOUGH_MEMORY };
-    let (Some(path8), Some(command8)) = (text::utf8_of(&full), text::utf8_of(command_line)) else {
-        return ERROR_NOT_ENOUGH_MEMORY;
-    };
     let mut machine = NtMachine::new();
     if level != INSTALLUILEVEL_NONE && level != INSTALLUILEVEL_DEFAULT {
         machine.log("minwine: the installer UI is not shown; the install runs with no UI (D925)");
     }
-    if machine.file_info(as_str(&path8)).is_none() {
-        return ERROR_FILE_NOT_FOUND;
-    }
-    let id = match host::open(&full) {
-        Ok(id) => id,
-        Err(ERROR_NOT_ENOUGH_MEMORY) => return ERROR_NOT_ENOUGH_MEMORY,
-        Err(_) => return ERROR_INSTALL_PACKAGE_INVALID,
+    let Some(command8) = text::utf8_of(command_line) else { return ERROR_NOT_ENOUGH_MEMORY };
+    let (id, path8) = match open_package(path, &mut machine) {
+        Ok(p) => p,
+        Err(e) => return e,
     };
-    let r = install_package(id, &path8, &command8, &mut machine);
+    let r = with_init(id, &path8, &command8, &mut machine, |package, machine, init| {
+        msi_install::actions::install(heap(), package, machine, init)
+    });
     let _ = host::call(id, op::CLOSE, &[], host::OUTCOME_ONLY);
-    r
+    r.unwrap_or_else(|e| e)
 }
 
-fn install_package(id: u64, path: &[u8], command_line: &[u8], machine: &mut NtMachine) -> u32 {
-    let summary = match host::call(id, op::SUMMARY, &[], 4096) {
-        Ok((o, rest)) if o.reason == reason::OK => rest,
-        Ok(_) => return ERROR_INSTALL_PACKAGE_INVALID,
-        Err(e) => return host_error(e),
-    };
-    let folder_end = path.iter().rposition(|&c| c == b'\\').map_or(0, |i| i + 1);
-    let Some(folder) = bytes_of(&path[..folder_end]) else { return ERROR_NOT_ENOUGH_MEMORY };
-    let mut package = HostPackage { id, folder, summary };
-    let Some(env) = Environment::read() else { return ERROR_NOT_ENOUGH_MEMORY };
-    let Some(props) = Properties::read(&env) else { return ERROR_NOT_ENOUGH_MEMORY };
+/// Open the package at `path` on the host: its id and full path.
+fn open_package(path: &[u16], machine: &mut NtMachine) -> Result<(u64, Bytes), u32> {
+    let full = full_path(path).ok_or(ERROR_NOT_ENOUGH_MEMORY)?;
+    let path8 = text::utf8_of(&full).ok_or(ERROR_NOT_ENOUGH_MEMORY)?;
+    if machine.file_info(as_str(&path8)).is_none() {
+        return Err(ERROR_FILE_NOT_FOUND);
+    }
+    match host::open(&full) {
+        Ok(id) => Ok((id, path8)),
+        Err(ERROR_NOT_ENOUGH_MEMORY) => Err(ERROR_NOT_ENOUGH_MEMORY),
+        Err(_) => Err(ERROR_INSTALL_PACKAGE_INVALID),
+    }
+}
+
+impl HostPackage {
+    /// Host package `id`, opened from `path`.
+    fn new(id: u64, path: &[u8]) -> Result<HostPackage, u32> {
+        let summary = match host::call(id, op::SUMMARY, &[], 4096) {
+            Ok((o, rest)) if o.reason == reason::OK => rest,
+            Ok(_) => return Err(ERROR_INSTALL_PACKAGE_INVALID),
+            Err(e) => return Err(host_error(e)),
+        };
+        let folder_end = path.iter().rposition(|&c| c == b'\\').map_or(0, |i| i + 1);
+        let folder = bytes_of(&path[..folder_end]).ok_or(ERROR_NOT_ENOUGH_MEMORY)?;
+        Ok(HostPackage { id, folder, summary })
+    }
+}
+
+/// `f` over host package `id`, with the properties and the environment of a
+/// new session.
+fn with_init<R>(
+    id: u64,
+    path: &[u8],
+    command_line: &[u8],
+    machine: &mut NtMachine,
+    f: impl FnOnce(&mut HostPackage, &mut NtMachine, &Init<'_>) -> R,
+) -> Result<R, u32> {
+    let mut package = HostPackage::new(id, path)?;
+    let env = Environment::read().ok_or(ERROR_NOT_ENOUGH_MEMORY)?;
+    let props = Properties::read(&env).ok_or(ERROR_NOT_ENOUGH_MEMORY)?;
     let mut system = Vec::new_in(heap());
     let mut environment = Vec::new_in(heap());
     if system.try_reserve_exact(props.items.len()).is_err() || environment.try_reserve_exact(env.pairs.len()).is_err() {
-        return ERROR_NOT_ENOUGH_MEMORY;
+        return Err(ERROR_NOT_ENOUGH_MEMORY);
     }
     for (name, value) in &props.items {
         system.push((*name, as_str(value)));
@@ -1227,10 +1253,55 @@ fn install_package(id: u64, path: &[u8], command_line: &[u8], machine: &mut NtMa
         command_line: as_str(command_line),
         package_path: as_str(path),
     };
+    Ok(native(id, || f(&mut package, machine, &init)))
+}
+
+/// `f` as host package `id`'s install runs: the package named to its custom
+/// actions, System32 not redirected.
+fn native<R>(id: u64, f: impl FnOnce() -> R) -> R {
     PACKAGE.store(id, Ordering::Relaxed);
     let _native = Redirection::set(false);
-    let r = msi_install::actions::install(heap(), &mut package, machine, &init);
+    let r = f();
     PACKAGE.store(0, Ordering::Relaxed);
+    r
+}
+
+/// A program's own session over the package at `path` (D1198): the host
+/// package, its full path and the state.
+pub(crate) fn open_session(path: &[u16]) -> Result<(u64, Bytes, crate::session::Install), u32> {
+    let mut machine = NtMachine::new();
+    let (id, path8) = open_package(path, &mut machine)?;
+    let state = with_init(id, &path8, &[], &mut machine, |package, machine, init| {
+        msi_install::driven::open(heap(), package, machine, init)
+    });
+    match state.flatten() {
+        Ok(state) => Ok((id, path8, state)),
+        Err(e) => {
+            let _ = host::call(id, op::CLOSE, &[], host::OUTCOME_ONLY);
+            Err(e)
+        }
+    }
+}
+
+/// Run `what` in a program's own session: the state after it and the
+/// Windows error.
+pub(crate) fn in_session(
+    id: u64,
+    path: &[u8],
+    state: crate::session::Install,
+    what: msi_install::driven::Run<'_>,
+) -> (crate::session::Install, u32) {
+    if RUNNING.swap(true, Ordering::Acquire) {
+        return (state, ERROR_INSTALL_ALREADY_RUNNING);
+    }
+    let r = match HostPackage::new(id, path) {
+        Ok(mut package) => {
+            let mut machine = NtMachine::new();
+            native(id, || msi_install::driven::run(heap(), state, &mut package, &mut machine, what))
+        }
+        Err(e) => (state, e),
+    };
+    RUNNING.store(false, Ordering::Release);
     r
 }
 
@@ -1348,6 +1419,30 @@ pub extern "system" fn MsiSetInternalUI(level: u32, _window: SPtr) -> u32 {
         return UI_LEVEL.load(Ordering::Relaxed);
     }
     UI_LEVEL.swap(level, Ordering::Relaxed)
+}
+
+/// The handler `MsiSetExternalUI` set: its address.
+static UI_HANDLER: AtomicU64 = AtomicU64::new(0);
+
+fn set_external_ui(handler: Ptr) -> Ptr {
+    let handler = nt_types::wide(handler);
+    if handler != 0 {
+        guest_common::log::log(&[b"msi: an external UI handler was set; it gets no messages (D1198)"]);
+    }
+    nt_types::narrow(UI_HANDLER.swap(handler, Ordering::Relaxed))
+}
+
+/// `INSTALLUI_HANDLERW MsiSetExternalUIW(INSTALLUI_HANDLERW puiHandler,
+/// DWORD dwMessageFilter, LPVOID pvContext)`: the previous handler (Learn).
+/// The handler is kept and never called: installs run with no UI (D925), so
+/// a program that shows progress by it shows none.
+pub extern "system" fn MsiSetExternalUIW(handler: Ptr, _filter: u32, _context: Ptr) -> Ptr {
+    set_external_ui(handler)
+}
+
+/// `MsiSetExternalUIA`: [`MsiSetExternalUIW`], the one handler of both.
+pub extern "system" fn MsiSetExternalUIA(handler: Ptr, _filter: u32, _context: Ptr) -> Ptr {
+    set_external_ui(handler)
 }
 
 fn enable_log(path: Option<Option<Wide>>, attributes: u32) -> u32 {

@@ -12,8 +12,10 @@ use core::mem::offset_of;
 
 use gateway::{CallCtx, Completion, NtGateway};
 use guest_mem::{GuestMemory, GuestMemoryExt, GuestPtr, field};
-use nt_types::abi::{BuffPtr, FileStandardInformation, IoStatusBlock, ObjectAttributes, Plain, UnicodeString};
-use nt_types::file::{access, options, share};
+use nt_types::abi::{
+    BuffPtr, FileNamesInformation, FileStandardInformation, IoStatusBlock, ObjectAttributes, Plain, UnicodeString,
+};
+use nt_types::file::{access, info_class, options, share};
 use nt_types::{Handle, NtStatus, RawCall, Sysno};
 
 /// Size of the scratch region the caller provides.
@@ -187,6 +189,43 @@ impl Client<'_> {
         Ok(out)
     }
 
+    /// The names in the directory `path`, `.` and `..` left out.
+    pub fn list_directory(&self, path: &str) -> Result<Vec<String>, NtStatus> {
+        let h = self.open(path, access::FILE_LIST_DIRECTORY, options::FILE_DIRECTORY_FILE)?;
+        let r = self.names(h);
+        let _ = self.close(h);
+        r
+    }
+
+    fn names(&self, h: Handle) -> Result<Vec<String>, NtStatus> {
+        let s = GuestPtr::<Scratch>::new(self.scratch);
+        let (iosb, data) = (field!(s, Scratch.iosb), field!(s, Scratch.data).addr());
+        let class = info_class::FILE_NAMES_INFORMATION.into();
+        let mut out = Vec::new();
+        loop {
+            let args = [h.0, 0, 0, 0, iosb.addr(), data, DATA_MAX, class, 0, 0, 0];
+            match self.call(Sysno::NtQueryDirectoryFile, &args) {
+                NtStatus::NO_MORE_FILES => return Ok(out),
+                st => Self::ok(st)?,
+            }
+            let mut at = data;
+            loop {
+                let entry: FileNamesInformation = self.mem.read_pod(GuestPtr::new(at))?;
+                let name =
+                    self.mem.read_vec(at + FileNamesInformation::SIZE as u64, entry.file_name_length as usize)?;
+                let units: Vec<u16> = name.as_chunks::<2>().0.iter().map(|&u| u16::from_le_bytes(u)).collect();
+                match String::from_utf16_lossy(&units) {
+                    n if n == "." || n == ".." => {}
+                    n => out.push(n),
+                }
+                if entry.next_entry_offset == 0 {
+                    break;
+                }
+                at += u64::from(entry.next_entry_offset);
+            }
+        }
+    }
+
     /// Send a diagnostic line through `MinwineLog`, cut to the broker's
     /// limit at a character boundary.
     pub fn log(&self, msg: &str) -> Result<(), NtStatus> {
@@ -249,6 +288,16 @@ mod tests {
         // A read stops at the length asked for (an image's first 4 GiB).
         let prefix = c.read_with(r"\??\C:\Windows\System32\big.dll", |_| Ok(70_000)).unwrap();
         assert_eq!(prefix, data[..70_000]);
+        // More names than one call's buffer holds.
+        let names: Vec<String> = (0..700).map(|i| format!("{i:03}{}", "n".repeat(100))).collect();
+        for n in &names {
+            std::fs::write(dir.join("a").join(n), b"").unwrap();
+        }
+        let mut listed = c.list_directory(r"\??\C:\a").unwrap();
+        listed.sort();
+        assert_eq!(listed, names);
+        assert_eq!(c.list_directory(r"\??\C:\missing"), Err(NtStatus::OBJECT_NAME_NOT_FOUND));
+        assert_eq!(gw.with_nt_layer(|b| b.handles().len()), 4, "list_directory closed its handles");
         std::fs::remove_dir_all(dir).unwrap();
     }
 

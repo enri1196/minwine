@@ -163,8 +163,8 @@ static MODE: AtomicU32 = AtomicU32::new(0);
 
 /// `NTSTATUS RtlSetSearchPathMode(ULONG Flags)`: `SetSearchPathMode`'s rules
 /// (Learn): the safe or the unsafe mode, the safe one permanent if asked; once
-/// it is, a call for another mode is `STATUS_ACCESS_DENIED`. That the same one
-/// may be set again is inferred, from what Wine expects.
+/// it is, a call for another mode is `STATUS_ACCESS_DENIED`. The same one
+/// may be set again (native run 51620172278, D1158).
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlSetSearchPathMode(flags: u32) -> u32 {
     const PERMANENT_SAFE: u32 = ENABLE_SAFE | PERMANENT;
@@ -271,7 +271,7 @@ fn dll_path(separator: u16, name: u64, flags: u32, out: Ptr) -> u32 {
             if altered { own(dirs) } else { dirs.application() }?;
             let (dll_dir, current) = dlldir::standard_dirs()?;
             if let Some(dir) = dll_dir {
-                dirs.dir(dir[..dir.len() - 1].iter().copied())?;
+                dirs.dir(dir.iter().copied())?;
             }
             dirs.windows()?;
             if current {

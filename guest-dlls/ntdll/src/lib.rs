@@ -76,14 +76,13 @@ mod except32;
 mod exit;
 pub mod fls;
 
-// x64 function tables and extended state; not part of x86 (D1131).
+// x64 function tables; not part of x86 (D1131).
 #[cfg(not(target_arch = "x86"))]
 pub mod functable;
 pub mod handletable;
 pub mod hashtable;
 pub mod heap;
 pub mod heapextra;
-#[cfg(not(target_arch = "x86"))]
 pub mod icb;
 pub mod image;
 pub mod isolation;
@@ -137,10 +136,9 @@ pub mod twait;
 pub mod uilang;
 pub mod unloadtrace;
 pub mod userproc;
+mod waitnode;
 pub mod wow64;
 
-// x64 function tables and extended state; not part of x86 (D1131).
-#[cfg(not(target_arch = "x86"))]
 pub mod xstate;
 pub mod zones;
 

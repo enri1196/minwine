@@ -1,0 +1,7 @@
+# M11, self-checking (tests/guest-progs/m11_wow64_msvcrt_d3dx.c):
+# m11_msvcrt_d3dx built for x86.
+# No goldens: it must exit 0 (D49).
+exe = m11_wow64_msvcrt_d3dx.exe
+since = M11
+oracle = no
+profiles = no-display

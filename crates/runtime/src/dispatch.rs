@@ -54,6 +54,12 @@ use crate::{RAW_SYSCALLS_VAR, RunError, local};
 /// Explicit Win64 scalar call frame; full integer/pointer return.
 pub trait GuestCaller: Send + Sync {
     fn call(&self, entry: u64, frame: &Win64CallFrame) -> Result<GuestReturn, RunError>;
+
+    /// Calls outside a gate call put their frame below `stack_top` from now
+    /// on (D792, D1191).
+    fn set_stack_top(&self, stack_top: u64) {
+        let _ = stack_top;
+    }
 }
 
 /// The caller before the process can run guest code: refuses.
@@ -81,14 +87,13 @@ impl SysCaller {
     pub fn new(stack_top: u64) -> SysCaller {
         SysCaller { stack_top: AtomicU64::new(stack_top) }
     }
-
-    /// Calls from now on put their frame below `stack_top` (D792).
-    pub fn set_stack_top(&self, stack_top: u64) {
-        self.stack_top.store(stack_top, Ordering::Relaxed);
-    }
 }
 
 impl GuestCaller for SysCaller {
+    fn set_stack_top(&self, stack_top: u64) {
+        self.stack_top.store(stack_top, Ordering::Relaxed);
+    }
+
     fn call(&self, entry: u64, frame: &Win64CallFrame) -> Result<GuestReturn, RunError> {
         if sys::gate::in_gate_call() {
             sys::gate::call_nested_frame(entry, frame)
@@ -281,6 +286,23 @@ pub(crate) fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|p| p.into_inner())
 }
 
+/// The threads' TLS cells for the NT layer (D1216): the runtime's thread
+/// table and its guest memory.
+struct TlsCells<H: Host>(Weak<Runtime<H>>);
+
+impl<H: Host> std::fmt::Debug for TlsCells<H> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("TlsCells")
+    }
+}
+
+impl<H: Host> nt_layer::threads::TlsCells for TlsCells<H> {
+    fn zero(&self, cell: u32) -> Result<(), NtStatus> {
+        let rt = self.0.upgrade().ok_or(NtStatus::PROCESS_IS_TERMINATING)?;
+        rt.threads.zero_tls_cell(&*rt.mem, rt.is_wow64(), cell).map_err(|_| NtStatus::ACCESS_VIOLATION)
+    }
+}
+
 /// Copy a reply out and return its status to the guest.
 pub(crate) fn reply(r: NtReply, mem: &dyn GuestMemory) -> GateResult {
     GateResult::Return(nt_abi::complete(&r, mem).status.to_raw())
@@ -320,6 +342,15 @@ pub(crate) fn deadline(t: i64, system_time: u64) -> Instant {
 
 /// The next [`Runtime::id`].
 static NEXT_RUNTIME_ID: AtomicU64 = AtomicU64::new(1);
+
+impl<H: Host> crate::actctx::Files for Runtime<H> {
+    fn read(&self, path: &str) -> Result<Vec<u8>, NtStatus> {
+        self.read_file(path)
+    }
+    fn list(&self, directory: &str) -> Vec<String> {
+        self.with_client(|c| c.list_directory(directory)).unwrap_or_default()
+    }
+}
 
 impl<H: Host> Runtime<H> {
     pub fn new(vm: Arc<Mutex<Vm<H>>>, gw: Arc<dyn NtGateway>, mem: Arc<dyn GuestMemory>, ctx: CallCtx) -> Self {
@@ -433,6 +464,10 @@ impl<H: Host> Runtime<H> {
         rt.in_process = Some(gateway);
         let rt = Arc::new(rt);
         let _ = rt.me.set(Arc::downgrade(&rt));
+        // What `ThreadZeroTlsCell` writes through (D1216).
+        if let Some(g) = &rt.in_process {
+            g.with_nt_layer(|nt| nt.set_tls_cells(Arc::new(TlsCells(Arc::downgrade(&rt)))));
+        }
         // Its control events' watcher (D654 item 4).
         rt.start_ctrl_watcher();
         rt
@@ -1617,8 +1652,8 @@ impl<H: Host> Runtime<H> {
             ),
             // D754: vulkan-1.dll's call, outside every runtime lock.
             LocalRequest::Vulkan { command, block, result } => status(crate::vulkan::call(
-                self,
-                self.in_process.as_deref(),
+                (self, self.in_process.as_deref()),
+                self.is_wow64().then_some(&crate::vulkan::x86::ProcessSpace(self)),
                 &|m| self.log(m),
                 mem,
                 command,

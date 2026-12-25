@@ -2,11 +2,11 @@
 //! and shapes, pixels, colour tables, alpha blending, palettes and the
 //! display DC (D438), transparent blits and gradient fills (D737), and the
 //! getters, arcs, region painting, flood fills and masked blits of D1139,
-//! behind the private window bridge: the logic is the `gdi` crate's; this
+//! and the extents of D1200, behind the private window bridge: the logic is the `gdi` crate's; this
 //! reads and writes the guest's structures.
 
 use crate::{Runtime, dispatch::lock, vm::Host};
-use gdi::objects::dc::state;
+use gdi::objects::dc::{Extent, state};
 use gdi::objects::shapes::{Close, Shape};
 use gdi::rect::Rect;
 use gdi::xform::Matrix;
@@ -394,6 +394,23 @@ impl<H: Host> Runtime<H> {
                 let d = (i(a[3]), i(a[4]), i(a[2]), i(a[2] >> 32));
                 let (s, m) = ((i(a[6]), i(a[7])), (i(a[9]), i(a[10])));
                 lock(&self.gdi).mask_blt(mem, &f, a[1], d, a[5], s, a[8], m, a[11] as u32).map(|()| 1)
+            }
+            sel::EXTENT => {
+                let how = match a[3] {
+                    0 => Extent::Get,
+                    1 => Extent::Set(i(a[4]), i(a[5])),
+                    _ => Extent::Scale((i(a[4]), i(a[5])), (i(a[6]), i(a[7]))),
+                };
+                let old = lock(&self.gdi).dc_extent(hdc, a[2] != 0, how)?;
+                self.write_dc_point(a[8], old)?;
+                Ok(1)
+            }
+            sel::CURRENT_OBJECT => lock(&self.gdi).current_object(hdc, a[2] as u32),
+            sel::OBJECT_TYPE => lock(&self.gdi).object_type(a[1]).map(u64::from),
+            sel::PT_VISIBLE => {
+                let screen = self.screen_rect();
+                let f = self.rt_frames();
+                lock(&self.gdi).point_visible(hdc, i(a[2]), i(a[3]), &f, screen).map(|v| OK | u64::from(v))
             }
             _ => Err(INVALID_PARAMETER),
         }

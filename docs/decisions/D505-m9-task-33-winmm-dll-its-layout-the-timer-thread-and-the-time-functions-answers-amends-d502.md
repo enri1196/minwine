@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-28
 - **Milestone:** M9
-- **Amended by:** D509, D510
+- **Amended by:** D509, D510, D1189
 - **Superseded by:** —
 
 **Decision.** Slice 2 of Task 33 adds the guest DLL `winmm.dll` at the

@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-24
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1185
 - **Superseded by:** —
 
 The 32-bit set gets avrt, tbs, ntdsapi, hid, the five xinput DLLs, dinput,

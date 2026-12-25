@@ -1,0 +1,13 @@
+// m11_absent_dll's version resource (D1215). windres compiles it with
+// --no-preprocess, so every value is a number. FILEOS 0x40004 is
+// VOS_NT_WINDOWS32, FILETYPE 2 VFT_DLL.
+1 VERSIONINFO
+FILEVERSION 9,28,1,2
+PRODUCTVERSION 9,28,1,2
+FILEFLAGSMASK 0x3f
+FILEFLAGS 0
+FILEOS 0x40004
+FILETYPE 2
+FILESUBTYPE 0
+BEGIN
+END

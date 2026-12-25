@@ -341,13 +341,44 @@ pub struct Vfs {
     sections: std::sync::OnceLock<Option<std::os::fd::OwnedFd>>,
     /// `<prefix>/run/`, made on first use (D537).
     run: std::sync::OnceLock<Option<std::os::fd::OwnedFd>>,
-    /// The `C:\Windows\System32` files this process does not see (D848):
+    /// The `C:\Windows\System32` and `C:\Windows\SysWOW64` files this
+    /// process does not see (D848, D1172):
     /// a vendor's driver DLLs on a host without that vendor's card.
     hidden: Hidden,
+    /// The overlay files that only stand for a DLL (D735, D1215).
+    absent: Absent,
 }
 
-/// Which of some `System32` names are hidden (D848), decided once, when one
-/// of them is looked up or `System32` is listed (D1062).
+/// Where a name is ([`Vfs::place`]): the directory it is in when that is not
+/// the one walked to, and its host name there.
+type Place = (Option<File>, Vec<u8>);
+
+/// The files of a DLL set that stand for DLLs it does not have (D735): by
+/// name, and by content, so that a real DLL under such a name is not one.
+#[derive(Debug)]
+struct Absent {
+    names: Vec<String>,
+    /// The file that stands for the DLL of the name.
+    image: fn(&str) -> Vec<u8>,
+}
+
+impl Absent {
+    /// Is the file `name` of the set's directory `dir` one of them?
+    fn has(&self, dir: &File, name: &[u8]) -> bool {
+        use std::io::Read;
+        let Some(n) = std::str::from_utf8(name).ok().and_then(|n| self.names.iter().find(|a| eq_fold(a, n))) else {
+            return false;
+        };
+        let Ok(fd) = sys::fs::open_at(dir.as_fd(), name, O_RDONLY | O_NONBLOCK, 0) else { return false };
+        let want = (self.image)(n);
+        // One byte more, so a longer file is not one.
+        let mut have = Vec::with_capacity(want.len() + 1);
+        File::from(fd).take(want.len() as u64 + 1).read_to_end(&mut have).is_ok() && have == want
+    }
+}
+
+/// Which of some `System32` and `SysWOW64` names are hidden (D848, D1172),
+/// decided once, when one of them is looked up or either is listed (D1062).
 #[derive(Default)]
 struct Hidden {
     /// The names it can decide about: any other is never hidden.
@@ -403,6 +434,11 @@ fn host_status(e: &io::Error, missing: NtStatus) -> NtStatus {
     }
 }
 
+/// Are the names `w`, `s` below `C:` one of the two folders of system DLLs?
+fn is_system_folder(w: &str, s: &str) -> bool {
+    eq_fold(w, "Windows") && (eq_fold(s, "System32") || eq_fold(s, "SysWOW64"))
+}
+
 const DISPOSITIONS: std::ops::RangeInclusive<u32> = 0..=5;
 
 impl Vfs {
@@ -430,30 +466,61 @@ impl Vfs {
             sections: std::sync::OnceLock::new(),
             run: std::sync::OnceLock::new(),
             hidden: Hidden::default(),
+            absent: Absent { names: Vec::new(), image: |_| Vec::new() },
         })
     }
 
+    /// The files of the DLL sets over `C:\Windows\System32` and
+    /// `C:\Windows\SysWOW64` that stand for DLLs minwine does not have
+    /// (D735): those named in `names` whose content is `image` of the name. Each
+    /// is a last resort (D1215): the prefix's own file of the name goes
+    /// before it, and a name that has only such a file can be created.
+    pub fn set_absent_images(&mut self, names: Vec<String>, image: fn(&str) -> Vec<u8>) {
+        self.absent = Absent { names, image };
+    }
+
+    /// Is the overlay's file `name`, which `components` name, only the image
+    /// of an absent DLL (D1215)?
+    fn stands_in(&self, root: Root, components: &[String], name: &[u8]) -> bool {
+        components.len() == 3 && self.overlay(root, components).is_some_and(|(dir, _)| self.absent.has(dir, name))
+    }
+
+    /// Where the last of `components`, walked to `parent`, is found, and its
+    /// host name: in `parent` (`None`), or in the prefix's own folder when an
+    /// overlay lacks the name (D859) or only stands in for it (D1215).
+    fn place(&self, root: Root, components: &[String], parent: &File) -> Result<Option<Place>, NtStatus> {
+        let Some(last) = components.last() else { return Ok(None) };
+        let here = self.find(parent, last)?;
+        if here.as_deref().is_none_or(|n| self.stands_in(root, components, n))
+            && let Some(own) = self.prefix_folder(root, components)
+            && let Some(name) = self.find(&own, last)?
+        {
+            return Ok(Some((Some(own), name)));
+        }
+        Ok(here.map(|name| (None, name)))
+    }
+
     /// Hide the `C:\Windows\System32` file names that `decide` returns, all
-    /// among `candidates` (D848): an open or a query of one finds nothing, a
-    /// create is denied, and a listing of `System32` leaves it out. `decide`
-    /// runs at most once, the first time a candidate is looked up or
-    /// `System32` is listed (D1062), on whichever thread asks and without the
-    /// NT layer's lock: it must not call the NT layer.
+    /// among `candidates` (D848), and the same names in `C:\Windows\SysWOW64`
+    /// (D1172): an open or a query of one finds nothing, a create is denied,
+    /// and a listing of the folder leaves it out. `decide` runs at most once,
+    /// the first time a candidate is looked up or either folder is listed
+    /// (D1062), on whichever thread asks and without the NT layer's lock: it
+    /// must not call the NT layer.
     pub fn hide_system32(&mut self, candidates: Vec<String>, decide: impl Fn() -> Vec<String> + Send + Sync + 'static) {
         self.hidden = Hidden { candidates, decide: Some(Box::new(decide)), names: Default::default() };
     }
 
-    /// Is `components` (below `root`) a hidden `System32` file?
+    /// Is `components` (below `root`) a hidden `System32` or `SysWOW64` file?
     fn hidden(&self, root: Root, components: &[String]) -> bool {
-        matches!((root, components), (Root::C, [w, s, n])
-            if eq_fold(w, "Windows") && eq_fold(s, "System32") && self.hidden.contains(n))
+        matches!((root, components), (Root::C, [w, s, n]) if is_system_folder(w, s) && self.hidden.contains(n))
     }
 
     /// The hidden names of the directory `dir`: [`Vfs::hide_system32`]'s
-    /// for `C:\Windows\System32`, none for any other.
+    /// for `C:\Windows\System32` and `C:\Windows\SysWOW64`, none for any other.
     pub fn hidden_in(&self, dir: &NtPath) -> &[String] {
         match dir {
-            NtPath::File { root: Root::C, components, .. } if matches!(&components[..], [w, s] if eq_fold(w, "Windows") && eq_fold(s, "System32")) => {
+            NtPath::File { root: Root::C, components, .. } if matches!(&components[..], [w, s] if is_system_folder(w, s)) => {
                 self.hidden.names()
             }
             _ => &[],
@@ -497,15 +564,18 @@ impl Vfs {
     /// Add to `entries`, a listing of the directory `dir`, the prefix's own
     /// files the overlay lacks when `dir` is an overlaid
     /// `C:\Windows\System32` or `SysWOW64` (D859, D1140), keeping NTFS
-    /// order. Any other directory is left as it is.
+    /// order; one the overlay only stands in for takes that entry's place
+    /// (D1215). Any other directory is left as it is.
     pub fn add_prefix_entries(&self, dir: &NtPath, entries: &mut Vec<DirEntry>) -> Result<(), NtStatus> {
         let NtPath::File { root, components, .. } = dir else { return Ok(()) };
-        let Some((_, folder)) = self.overlay(*root, components).filter(|_| components.len() == 2) else {
+        let Some((set, folder)) = self.overlay(*root, components).filter(|_| components.len() == 2) else {
             return Ok(());
         };
         let Some(own) = self.prefix_folder_named(folder) else { return Ok(()) };
-        let more: Vec<DirEntry> =
-            Vfs::list(&own)?.into_iter().filter(|e| !entries.iter().any(|x| eq_fold(&x.name, &e.name))).collect();
+        let mut more = Vfs::list(&own)?;
+        entries
+            .retain(|x| !(more.iter().any(|e| eq_fold(&e.name, &x.name)) && self.absent.has(set, x.name.as_bytes())));
+        more.retain(|e| !entries.iter().any(|x| eq_fold(&x.name, &e.name)));
         if !more.is_empty() {
             entries.extend(more);
             entries.sort_by(|a, b| ntfs_cmp(&a.name, &b.name));
@@ -785,8 +855,11 @@ impl Vfs {
         // own (D859), and a change to a name directly in System32 is made in
         // the prefix's own System32, never in the overlay (D928): a new name
         // is created there, and the overlay's file is first copied there.
+        // The image of an absent DLL is a last resort (D1215): the prefix's
+        // file goes before it, and it is in no create's way.
         let changes = mode.write || truncates || mode.keep_name;
-        if (existing.is_none() || changes)
+        let stands_in = existing.as_deref().is_some_and(|n| self.stands_in(*root, components, n));
+        if (existing.is_none() || changes || stands_in)
             && let Some(own) = self.prefix_folder(*root, components)
         {
             match (existing.take(), self.find(&own, last)?) {
@@ -796,7 +869,8 @@ impl Vfs {
                     existing = Some(name);
                 }
                 (None, None) => parent_dir = Dir::Owned(own),
-                (Some(name), None) if mode.disposition == FILE_CREATE => existing = Some(name),
+                (Some(_), None) if stands_in && mode.disposition == FILE_CREATE => parent_dir = Dir::Owned(own),
+                (Some(name), None) if !changes || mode.disposition == FILE_CREATE => existing = Some(name),
                 (Some(name), None) => {
                     probe = None;
                     Self::copy_up(parent_dir.file(), &name, &own, last.as_bytes(), !truncates)?;
@@ -957,12 +1031,13 @@ impl Vfs {
     /// The directory a rename or link to `components` makes its name in:
     /// the prefix's own System32 for a name directly in an overlaid
     /// System32 (D928), else the walked parent. Without `replace`, a name
-    /// the overlay has is a collision there too.
+    /// the overlay has is a collision there too, unless it only stands in
+    /// for an absent DLL (D1215).
     fn target_parent(&self, root: Root, components: &[String], replace: bool) -> Result<File, NtStatus> {
         let Some((last, parents)) = components.split_last() else { return Err(NtStatus::ACCESS_DENIED) };
         let walked = self.walk(root, parents)?;
         let Some(own) = self.prefix_folder(root, components) else { return Ok(walked) };
-        if !replace && self.find(&walked, last)?.is_some() {
+        if !replace && self.find(&walked, last)?.is_some_and(|n| !self.stands_in(root, components, &n)) {
             return Err(NtStatus::OBJECT_NAME_COLLISION);
         }
         Ok(own)
@@ -982,22 +1057,13 @@ impl Vfs {
         if self.hidden(*root, components) {
             return Err(NtStatus::OBJECT_NAME_NOT_FOUND);
         }
-        let Some((last, parents)) = components.split_last().filter(|_| !self.overlay_root(*root, components)) else {
+        let Some((_, parents)) = components.split_last().filter(|_| !self.overlay_root(*root, components)) else {
             let m = self.walk(*root, components)?.metadata().map_err(|_| NtStatus::ACCESS_DENIED)?;
             return Ok((sys::fs::Stat::from(&m), false));
         };
-        let mut parent = self.walk(*root, parents)?;
-        let name = match self.find(&parent, last)? {
-            Some(name) => name,
-            // A name the System32 overlay lacks, from the prefix's own
-            // System32 (D859).
-            None => {
-                let dir = self.prefix_folder(*root, components).ok_or(NtStatus::OBJECT_NAME_NOT_FOUND)?;
-                let name = self.find(&dir, last)?.ok_or(NtStatus::OBJECT_NAME_NOT_FOUND)?;
-                parent = dir;
-                name
-            }
-        };
+        let walked = self.walk(*root, parents)?;
+        let (own, name) = self.place(*root, components, &walked)?.ok_or(NtStatus::OBJECT_NAME_NOT_FOUND)?;
+        let parent = own.unwrap_or(walked);
         // The name itself first: a symlink reparse point is reported, not
         // followed (D833); any other symlink is followed (D97).
         let own =
@@ -1141,7 +1207,7 @@ impl Vfs {
     /// the file `id` (device, inode) itself, not a symlink to it (D1284)? In
     /// System32 the prefix's own folder counts as `dir` too (D859). What the
     /// directory's path names by now does not matter.
-    pub fn stands_in(&self, dir: &File, path: &NtPath, id: (u64, u64)) -> Result<bool, NtStatus> {
+    pub fn names_the_file(&self, dir: &File, path: &NtPath, id: (u64, u64)) -> Result<bool, NtStatus> {
         let NtPath::File { root, components, .. } = path else { return Err(NtStatus::OBJECT_TYPE_MISMATCH) };
         let Some(last) = components.last() else { return Ok(false) };
         let own = self.prefix_folder(*root, components);
@@ -1176,12 +1242,12 @@ impl Vfs {
         use nt_types::file::disposition::{FILE_CREATE, FILE_OPEN, FILE_OPEN_IF};
         use sys::fs::flags::{O_NOFOLLOW, O_PATH};
         let NtPath::File { root, components, trailing_separator } = path else { return Ok(None) };
-        let Some((last, parents)) = components.split_last().filter(|_| !self.overlay_root(*root, components)) else {
+        let Some((_, parents)) = components.split_last().filter(|_| !self.overlay_root(*root, components)) else {
             return Ok(None);
         };
         let Ok(parent_dir) = self.walk_dir(*root, parents) else { return Ok(None) };
-        let parent = parent_dir.file();
-        let Some(name) = self.find(parent, last)? else { return Ok(None) };
+        let Some((own, name)) = self.place(*root, components, parent_dir.file())? else { return Ok(None) };
+        let parent = own.as_ref().unwrap_or(parent_dir.file());
         let Some(link) = Self::link_at(parent, &name) else { return Ok(None) };
         match mode.disposition {
             FILE_OPEN | FILE_OPEN_IF => {}
@@ -1220,8 +1286,10 @@ impl Vfs {
         for i in skip..components.len() {
             // A component that is not there: the open says so.
             let Ok(dir) = self.walk_dir(*root, &components[..i]) else { return Ok(false) };
-            let Some(name) = self.find(dir.file(), &components[i])? else { return Ok(false) };
-            if Self::link_at(dir.file(), &name).is_some() && !(last_opened && i + 1 == components.len()) {
+            let Some((own, name)) = self.place(*root, &components[..=i], dir.file())? else { return Ok(false) };
+            if Self::link_at(own.as_ref().unwrap_or(dir.file()), &name).is_some()
+                && !(last_opened && i + 1 == components.len())
+            {
                 return Ok(true);
             }
         }
@@ -1232,12 +1300,12 @@ impl Vfs {
     /// root), which must exist.
     pub fn locate(&self, path: &NtPath) -> Result<(File, Vec<u8>), NtStatus> {
         let NtPath::File { root, components, .. } = path else { return Err(NtStatus::OBJECT_TYPE_MISMATCH) };
-        let Some((last, parents)) = components.split_last().filter(|_| !self.overlay_root(*root, components)) else {
+        let Some((_, parents)) = components.split_last().filter(|_| !self.overlay_root(*root, components)) else {
             return Err(NtStatus::ACCESS_DENIED);
         };
         let parent = self.walk(*root, parents)?;
-        let name = self.find(&parent, last)?.ok_or(NtStatus::OBJECT_NAME_NOT_FOUND)?;
-        Ok((parent, name))
+        let (own, name) = self.place(*root, components, &parent)?.ok_or(NtStatus::OBJECT_NAME_NOT_FOUND)?;
+        Ok((own.unwrap_or(parent), name))
     }
 
     /// The host path of a descriptor.
@@ -1255,12 +1323,16 @@ impl Vfs {
         let (base, skip) = self.base(*root, components);
         let mut out = Self::fd_path(base).ok_or(NtStatus::ACCESS_DENIED)?;
         let mut dir = base.try_clone().ok();
-        for c in &components[skip..] {
+        for (i, c) in components.iter().enumerate().skip(skip) {
             let found = match &dir {
-                Some(d) => self.find(d, c)?,
+                Some(d) => self.place(*root, &components[..=i], d)?,
                 None => None,
             };
-            let name = found.unwrap_or_else(|| c.as_bytes().to_vec());
+            let (own, name) = found.unwrap_or_else(|| (None, c.as_bytes().to_vec()));
+            if let Some(own) = own {
+                out = Self::fd_path(&own).ok_or(NtStatus::ACCESS_DENIED)?;
+                dir = Some(own);
+            }
             dir = dir.and_then(|d| sys::fs::open_at(d.as_fd(), &name, O_RDONLY | O_DIRECTORY, 0).ok().map(File::from));
             if out.last() != Some(&b'/') {
                 out.push(b'/');
@@ -1303,6 +1375,10 @@ mod tests {
 
     fn file(root: Root, c: &[&str]) -> NtPath {
         NtPath::File { root, components: c.iter().map(|s| s.to_string()).collect(), trailing_separator: false }
+    }
+
+    fn ino(p: &Path) -> u64 {
+        std::fs::metadata(p).unwrap().ino()
     }
 
     /// D953: `\SystemRoot` is the Windows directory, in any case.
@@ -1642,6 +1718,125 @@ mod tests {
         std::fs::remove_dir_all(d).unwrap();
     }
 
+    /// The overlay's image of an absent DLL is a last resort (D1215): the
+    /// prefix's own file of the name goes before it everywhere, a create or a
+    /// rename makes the name in the prefix, and a real DLL of the set under a
+    /// listed name wins as before.
+    #[test]
+    fn the_image_of_an_absent_dll_is_a_last_resort() {
+        use nt_types::file::created::*;
+        use nt_types::file::disposition::*;
+        use std::ffi::OsStr;
+        use std::io::{Read, Write};
+        use std::os::unix::ffi::OsStrExt;
+        let d = std::env::temp_dir().join(format!("minwine-vfs-absent-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        for dir in ["c/windows/system32", "c/windows/syswow64", "c/temp", "guest/system32", "guest/syswow64"] {
+            std::fs::create_dir_all(d.join(dir)).unwrap();
+        }
+        let image = |n: &str| format!("image of {n}").into_bytes();
+        for set in ["guest/system32", "guest/syswow64"] {
+            for n in ["none.dll", "gone.dll"] {
+                std::fs::write(d.join(set).join(n), image(n)).unwrap();
+            }
+        }
+        // Listed, but a real DLL; as long as the image; the image and more.
+        std::fs::write(d.join("guest/system32/real.dll"), b"image of REAL.dll").unwrap();
+        std::fs::write(d.join("guest/system32/long.dll"), b"image of long.dll.").unwrap();
+        std::fs::write(d.join("guest/system32/kernel32.dll"), image("kernel32.dll")).unwrap();
+        let own = |n: &str| d.join("c/windows/system32").join(n);
+        for n in ["real.dll", "long.dll", "kernel32.dll"] {
+            std::fs::write(own(n), b"prefix").unwrap();
+        }
+        let roots = Roots { drive_c: &d.join("c"), system32: Some(&d.join("guest/system32")), work: None };
+        let mut vfs = Vfs::new(&roots).unwrap();
+        let listed = ["gone.dll", "long.dll", "none.dll", "real.dll"].map(String::from).to_vec();
+        vfs.set_absent_images(listed, |n| format!("image of {n}").into_bytes());
+        let mode = |disposition, write, keep_name| OpenMode {
+            disposition,
+            directory: false,
+            non_directory: false,
+            read: true,
+            write,
+            keep_name,
+        };
+        let sys = |n: &str| file(Root::C, &["Windows", "System32", n]);
+        let read = |p: &NtPath| {
+            let o = vfs.open(p, &mode(FILE_OPEN, false, false)).unwrap();
+            let mut s = String::new();
+            (&o.file).read_to_string(&mut s).unwrap();
+            assert_eq!(vfs.stat(p).unwrap().len(), s.len() as u64);
+            (s, o.overlay)
+        };
+        let listing = || {
+            let mut l = Vfs::list(&File::open(d.join("guest/system32")).unwrap()).unwrap();
+            vfs.add_prefix_entries(&file(Root::C, &["Windows", "System32"]), &mut l).unwrap();
+            l.into_iter().map(|e| (e.name, e.meta.len())).collect::<Vec<_>>()
+        };
+        let none = ("image of none.dll".to_string(), true);
+
+        // Alone, it is the file of the name; a read leaves the prefix alone.
+        assert_eq!(read(&sys("None.dll")), none);
+        assert!(!own("none.dll").exists());
+        // By content too: the set's real DLLs go before the prefix's.
+        for n in ["real.dll", "long.dll", "kernel32.dll"] {
+            assert!(read(&sys(n)).1, "{n}");
+        }
+        // It is in no create's way; the file made is then the only one.
+        let o = vfs.open(&sys("NONE.dll"), &mode(FILE_CREATE, true, false)).unwrap();
+        assert_eq!(o.information, FILE_CREATED);
+        (&o.file).write_all(b"installed").unwrap();
+        assert_eq!(read(&sys("none.dll")), ("installed".into(), false));
+        assert_eq!(
+            vfs.open(&sys("none.dll"), &mode(FILE_CREATE, true, false)).unwrap_err(),
+            NtStatus::OBJECT_NAME_COLLISION
+        );
+        assert_eq!(
+            listing(),
+            [("gone.dll", 17), ("kernel32.dll", 21), ("long.dll", 18), ("NONE.dll", 9), ("real.dll", 17)]
+                .map(|(n, l)| (n.to_string(), l))
+        );
+        // The paths that find a name without opening it.
+        let (dir, name) = vfs.locate(&sys("none.dll")).unwrap();
+        assert_eq!((name.as_slice(), dir.metadata().unwrap().ino()), (&b"NONE.dll"[..], ino(&own(""))));
+        assert_eq!(vfs.host_path(&sys("none.dll")).unwrap(), own("NONE.dll").as_os_str().as_encoded_bytes());
+        assert!(vfs.host_path(&sys("gone.dll")).unwrap().ends_with(b"/guest/system32/gone.dll"));
+        // Overwritten in place, and moved aside: the image again, until it
+        // is moved back over nothing.
+        let o = vfs.open(&sys("none.dll"), &mode(FILE_OVERWRITE_IF, true, false)).unwrap();
+        assert_eq!(o.information, FILE_OVERWRITTEN);
+        let host = vfs.open(&sys("none.dll"), &mode(FILE_OPEN, false, true)).unwrap().host.unwrap();
+        let aside = vfs.rename(&host, &file(Root::C, &["temp", "none.old"]), false).unwrap();
+        assert_eq!(read(&sys("none.dll")), none);
+        let back = vfs.rename(&aside, &sys("none.dll"), false).unwrap();
+        assert!(!read(&sys("none.dll")).1);
+        // A second file cannot be moved or linked there without replacing.
+        std::fs::write(d.join("c/temp/b"), b"b").unwrap();
+        let b = HostName { parent: File::open(d.join("c/temp")).unwrap(), name: b"b".to_vec() };
+        assert_eq!(vfs.rename(&b, &sys("none.dll"), false).unwrap_err(), NtStatus::OBJECT_NAME_COLLISION);
+        assert_eq!(vfs.link(&b, &sys("none.dll"), false).unwrap_err(), NtStatus::OBJECT_NAME_COLLISION);
+        assert_eq!(vfs.rename(&b, &sys("real.dll"), false).unwrap_err(), NtStatus::OBJECT_NAME_COLLISION);
+        vfs.link(&b, &sys("gone.dll"), false).unwrap();
+        assert_eq!(read(&sys("gone.dll")), ("b".into(), false));
+        // Deleted: the image again. A delete of the image leaves it.
+        for _ in 0..2 {
+            let host = vfs.open(&sys("none.dll"), &mode(FILE_OPEN, false, true)).unwrap().host.unwrap();
+            sys::fs::unlink_in(host.parent.as_fd(), &host.name, false).unwrap();
+            assert_eq!(read(&sys("none.dll")), none);
+        }
+        drop(back);
+        // A symlink reparse point in the prefix's folder is found there too.
+        let link = crate::reparse::Link { absolute: true, directory: false, body: b"tmp".to_vec() };
+        std::os::unix::fs::symlink(OsStr::from_bytes(&crate::reparse::encode(&link)), own("link.dll")).unwrap();
+        assert!(vfs.open_link(&sys("link.dll"), &mode(FILE_OPEN, false, false)).unwrap().is_some());
+        assert!(vfs.meets_reparse(&sys("link.dll"), false).unwrap() && !vfs.meets_reparse(&sys("b"), false).unwrap());
+        // SysWOW64's set by the same rule.
+        std::fs::write(d.join("c/windows/syswow64/none.dll"), b"32").unwrap();
+        assert_eq!(read(&file(Root::C, &["Windows", "SysWOW64", "none.dll"])), ("32".into(), false));
+        assert_eq!(std::fs::read(d.join("guest/system32/none.dll")).unwrap(), image("none.dll"));
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
     /// A hidden `System32` file (D848) is absent for an open and a query,
     /// a create of it is denied, and only `System32`'s listing leaves it
     /// out; the same name elsewhere is untouched.
@@ -1655,6 +1850,10 @@ mod tests {
         for f in ["atiadlxx.dll", "nvapi64.dll", "kernel32.dll"] {
             std::fs::write(d.join("sys32").join(f), b"MZ").unwrap();
         }
+        // The folder of 32-bit DLLs beside it (D1140, D1172).
+        std::fs::create_dir_all(d.join("syswow64")).unwrap();
+        std::fs::write(d.join("syswow64/nvapi.dll"), b"MZ").unwrap();
+        std::fs::write(d.join("syswow64/kernel32.dll"), b"MZ").unwrap();
         std::fs::write(d.join("c/nvapi64.dll"), b"MZ").unwrap();
         let mut vfs = Vfs::new(&Roots { drive_c: &d.join("c"), system32: Some(&d.join("sys32")), work: None }).unwrap();
         let decided = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0));
@@ -1698,6 +1897,14 @@ mod tests {
         // A listing decides too.
         vfs.hide_system32(vec!["nvapi64.dll".into()], || vec!["nvapi64.dll".into()]);
         assert_eq!(vfs.hidden_in(&file(Root::C, &["Windows", "System32"])), ["nvapi64.dll".to_string()]);
+        // SysWOW64 hides its names too.
+        let wow = |n: &str| file(Root::C, &["Windows", "SysWOW64", n]);
+        assert!(vfs.open(&wow("nvapi.dll"), &mode(FILE_OPEN)).is_ok());
+        vfs.hide_system32(vec!["nvapi.dll".into()], || vec!["nvapi.dll".into()]);
+        assert_eq!(vfs.open(&wow("NvApi.dll"), &mode(FILE_OPEN)).unwrap_err(), NtStatus::OBJECT_NAME_NOT_FOUND);
+        assert_eq!(vfs.stat(&wow("nvapi.dll")).unwrap_err(), NtStatus::OBJECT_NAME_NOT_FOUND);
+        assert!(vfs.open(&wow("kernel32.dll"), &mode(FILE_OPEN)).is_ok());
+        assert_eq!(vfs.hidden_in(&file(Root::C, &["windows", "syswow64"])), ["nvapi.dll".to_string()]);
         std::fs::remove_dir_all(d).unwrap();
     }
 

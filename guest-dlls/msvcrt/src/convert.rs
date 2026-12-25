@@ -1,4 +1,4 @@
-//! `strtol`, `strtoul`, `_strtoi64`, `_strtoui64`, `atoi` and `atof`
+//! `strtol`, `strtoul`, `_strtoi64`, `_strtoui64`, `atoi`, `atol`, `strtod` and `atof`
 //! (M9 Task 46 step 2, D738): busybox's, over `crt::strto` as ucrtbase's
 //! are (D106). `long` is 32 bits. Out-of-range values saturate with
 //! `ERANGE`. msvcrt has no invalid-parameter handler ABI here (D177): a
@@ -36,8 +36,8 @@ macro_rules! strtoi {
     ($($name:ident: $ret:ty, $signed:expr, $bits:expr;)*) => {$(
         #[doc = concat!("`", stringify!($name), "(s, end, base)`")]
         #[unsafe(no_mangle)]
-        pub extern "C" fn $name(s: u64, end: u64, base: i32) -> $ret {
-            integer(s, end, base, $signed, $bits) as $ret
+        pub extern "C" fn $name(s: Ptr, end: Ptr, base: i32) -> $ret {
+            integer(nt_types::wide(s), nt_types::wide(end), base, $signed, $bits) as $ret
         }
     )*};
 }
@@ -59,12 +59,31 @@ pub extern "C" fn atoi(s: Ptr) -> i32 {
 /// `double atof(const char *s)`
 #[unsafe(no_mangle)]
 pub extern "C" fn atof(s: Ptr) -> f64 {
-    let s = nt_types::wide(s);
+    strtod(s, 0)
+}
+
+/// `long atol(const char *s)`
+#[unsafe(no_mangle)]
+pub extern "C" fn atol(s: Ptr) -> i32 {
+    atoi(s)
+}
+
+/// `double strtod(const char *s, char **end)`: out of range is an infinity
+/// or 0 with `ERANGE`.
+#[unsafe(no_mangle)]
+pub extern "C" fn strtod(s: Ptr, end: Ptr) -> f64 {
+    let (s, end) = (nt_types::wide(s), nt_types::wide(end));
+    if end != 0 {
+        ptr::write_ptr(end, s);
+    }
     if s == 0 {
         errno::set(EINVAL);
         return 0.0;
     }
     let r = strto::float(at8(s));
+    if end != 0 && r.end > 0 {
+        ptr::write_ptr(end, s + r.end as u64);
+    }
     if r.range {
         errno::set(ERANGE);
     }

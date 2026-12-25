@@ -581,10 +581,10 @@ const ERROR_INVALID_PARAMETER: u32 = 87;
 /// `BOOL GetPrivateProfileStructW(LPCWSTR lpszSection, LPCWSTR lpszKey,
 /// LPVOID lpStruct, UINT uSizeStruct, LPCWSTR szFile)`: the bytes
 /// `WritePrivateProfileStruct` wrote, once their checksum is right (Learn);
-/// otherwise nothing is written. The errors are inferred: no such file or
-/// key is `ERROR_FILE_NOT_FOUND`, another size `ERROR_BAD_LENGTH`, and a
-/// value that is not hexadecimal or has a wrong checksum
-/// `ERROR_INVALID_DATA`.
+/// otherwise nothing is written. Seen (D1158): no such file or key, like
+/// another size, is `ERROR_BAD_LENGTH`, and a wrong checksum
+/// `ERROR_INVALID_DATA`. That a value which is not hexadecimal is
+/// `ERROR_INVALID_DATA` too is inferred.
 #[unsafe(no_mangle)]
 pub extern "system" fn GetPrivateProfileStructW(section: Ptr, key: Ptr, out: Ptr, size: u32, name: Ptr) -> u32 {
     let section = nt_types::wide(section);
@@ -596,8 +596,8 @@ pub extern "system" fn GetPrivateProfileStructW(section: Ptr, key: Ptr, out: Ptr
             break 'e ERROR_INVALID_PARAMETER;
         }
         let (Some(s), Some(k)) = (owned(section), owned(key)) else { return no_memory() };
-        let Some(t) = text(name) else { break 'e ERROR_FILE_NOT_FOUND };
-        let Some(v) = profile::value(&t, &s, &k) else { break 'e ERROR_FILE_NOT_FOUND };
+        let Some(t) = text(name) else { break 'e ERROR_BAD_LENGTH };
+        let Some(v) = profile::value(&t, &s, &k) else { break 'e ERROR_BAD_LENGTH };
         match profile::struct_data(v, size as usize) {
             Ok(data) => {
                 let p = GuestPtr::<u8>::new(out);

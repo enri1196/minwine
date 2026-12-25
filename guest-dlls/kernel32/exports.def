@@ -414,6 +414,8 @@ GetVolumeInformationA = k32_GetVolumeInformationA
 GetVolumeInformationByHandleW = k32_GetVolumeInformationByHandleW
 GetVolumeInformationW = k32_GetVolumeInformationW
 GetVolumeNameForVolumeMountPointW = k32_GetVolumeNameForVolumeMountPointW
+QueryDosDeviceA = k32_QueryDosDeviceA
+QueryDosDeviceW = k32_QueryDosDeviceW
 GetVolumePathNameA = k32_GetVolumePathNameA
 GetVolumePathNameW = k32_GetVolumePathNameW
 GetVolumePathNamesForVolumeNameW = k32_GetVolumePathNamesForVolumeNameW
@@ -752,7 +754,9 @@ WakeConditionVariable = NTDLL.RtlWakeConditionVariable
 WideCharToMultiByte = k32_WideCharToMultiByte
 Wow64DisableWow64FsRedirection = k32_Wow64DisableWow64FsRedirection
 Wow64EnableWow64FsRedirection = k32_Wow64EnableWow64FsRedirection
+Wow64GetThreadContext = k32_Wow64GetThreadContext
 Wow64RevertWow64FsRedirection = k32_Wow64RevertWow64FsRedirection
+Wow64SetThreadContext = k32_Wow64SetThreadContext
 WriteConsoleA = k32_WriteConsoleA
 WriteConsoleInputA = k32_WriteConsoleInputA
 WriteConsoleInputW = k32_WriteConsoleInputW
@@ -1060,6 +1064,7 @@ Heap32ListNext
 Heap32Next
 Module32First
 Module32Next
+OpenFile
 SetEnvironmentStringsA
 _hread
 _hwrite

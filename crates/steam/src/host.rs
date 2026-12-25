@@ -112,6 +112,14 @@ impl Host for SysHost {
         steam_sys::c_string(text, max)
     }
 
+    fn read_client(&self, from: u64, to: &mut [u8]) -> bool {
+        steam_sys::read_memory(from, to)
+    }
+
+    fn write_client(&self, to: u64, from: &[u8]) -> bool {
+        steam_sys::write_memory(to, from)
+    }
+
     fn free_last_callback(&self, pipe: i32) -> bool {
         steam_sys::running("Steam_FreeLastCallback", || self.client().free_last_callback(pipe))
     }

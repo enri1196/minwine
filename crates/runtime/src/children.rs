@@ -1203,12 +1203,9 @@ pub fn nt_layer(
     let path = |p: &Option<Vec<u8>>| p.as_ref().map(|v| std::path::PathBuf::from(std::ffi::OsStr::from_bytes(v)));
     let drive_c = path(&b.prefix.drive_c).ok_or(bad)?;
     let (system32, work) = (path(&b.prefix.system32), path(&b.prefix.work));
-    let vfs = nt_layer::Vfs::new(&nt_layer::Roots {
-        drive_c: &drive_c,
-        system32: system32.as_deref(),
-        work: work.as_deref(),
-    })
-    .map_err(|_| nt_types::NtStatus::OBJECT_PATH_NOT_FOUND)?;
+    let vfs =
+        crate::open_vfs(&nt_layer::Roots { drive_c: &drive_c, system32: system32.as_deref(), work: work.as_deref() })
+            .map_err(|_| nt_types::NtStatus::OBJECT_PATH_NOT_FOUND)?;
     let arena = fds.get_mut(b.family_fd as usize).and_then(Option::take).ok_or(bad)?;
     let family = std::sync::Arc::new(nt_layer::family::Family::attach(arena, b.member)?);
     let mut take = |i: u32| fds.get_mut(i as usize).and_then(Option::take).ok_or(bad);

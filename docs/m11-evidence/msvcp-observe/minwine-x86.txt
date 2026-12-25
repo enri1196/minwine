@@ -1,0 +1,24 @@
+dll minwine
+cvt.in.room-0 result 1 read 0 wrote 0
+cvt.out.room-0 result 1 read 0 wrote 0
+cvt.in.room-1 result 1 read 1 wrote 1
+cvt.out.room-1 result 1 read 1 wrote 1
+cvt.in.room-2 result 1 read 2 wrote 2
+cvt.out.room-2 result 1 read 2 wrote 2
+cvt.in.room-3 result 0 read 3 wrote 3
+cvt.out.room-3 result 0 read 3 wrote 3
+cvt.unshift result 0 wrote 0
+classic.facets 3
+classic.ctype stamped-at-load yes held yes
+classic.codecvt-w stamped-at-load no held no
+locimp.copy references 1 same-count yes own-vector yes null-vector no same-categories yes name C
+swap.count 5 9 (5 9 before)
+swap.state 1 0 (0 1 before)
+swap.rdbuf kept
+tp.failed-iterator wrote "2026" returned failed 1
+mbr.two-bytes -2 state kept then 1 char e9
+mbr.three-bytes -2 state kept then 1 char 20ac
+mbr.whole 2 char e9
+ctx.local calls 1 deletes 1 heap 0
+ctx.heap calls 2 deletes 2 heap 1
+bad pops 0

@@ -403,6 +403,67 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
+    #[layout(size = 32, x86 = 0x18, no_padding, plain)]
+    /// `MOUSEINPUT` (`winuser.h`): the union of an [`InputMouse`].
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct MouseInput {
+        pub dx: i32 = 0 | 0x0,
+        pub dy: i32 = 4 | 0x4,
+        pub mouse_data: u32 = 8 | 0x8,
+        pub flags: u32 = 12 | 0xC,
+        pub time: u32 = 16 | 0x10,
+        /// The hole before `dwExtraInfo`.
+        pub _pad0: [u8; crate::pick(4, 0)] = 20 | 0x14,
+        pub extra_info: crate::Ptr = 24 | 0x14,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 32, x86 = 0x18, no_padding, plain)]
+    /// `KEYBDINPUT` (`winuser.h`) and the union's bytes behind it.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct KeybdInput {
+        pub vk: u16 = 0 | 0x0,
+        pub scan: u16 = 2 | 0x2,
+        pub flags: u32 = 4 | 0x4,
+        pub time: u32 = 8 | 0x8,
+        /// The hole before `dwExtraInfo`.
+        pub _pad0: [u8; crate::pick(4, 0)] = 12 | 0xC,
+        pub extra_info: crate::Ptr = 16 | 0xC,
+        pub _rest: [u8; 8] = 24 | 0x10,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 40, x86 = 0x1C, no_padding, plain)]
+    /// `INPUT` (`winuser.h`) with its MOUSEINPUT; [`InputKeyboard`] is the
+    /// other view of the union.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct InputMouse {
+        pub ty: u32 = 0 | 0x0,
+        /// The hole before the union.
+        pub _pad0: [u8; crate::pick(4, 0)] = 4 | 0x4,
+        pub mi: MouseInput = 8 | 0x4,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 40, x86 = 0x1C, no_padding, plain)]
+    /// `INPUT` with its KEYBDINPUT.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct InputKeyboard {
+        pub ty: u32 = 0 | 0x0,
+        /// The hole before the union.
+        pub _pad0: [u8; crate::pick(4, 0)] = 4 | 0x4,
+        pub ki: KeybdInput = 8 | 0x4,
+    }
+}
+
+crate::abi_struct! {
     #[layout(size = 32, x86 = 0x14, no_padding, plain)]
     /// `MOUSEHOOKSTRUCT` (`winuser.h`): WH_MOUSE's lParam. Before: user32
     /// `hooks.rs` `input_blocked`, a `[u64; 4]` (the point, hwnd, the hit

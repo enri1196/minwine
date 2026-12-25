@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-15
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1197
 - **Superseded by:** —
 
 **Decision.** The Windows Installer SQL that `msi.dll`'s views run (slice 3c of D921) is parsed on the host by the `sqlparser` crate, version 0.64.0, pinned `=0.64.0` with `default-features = false, features = ["std"]`. `crates/msi-package` uses it in a new module, `query`, which accepts the SELECT form Microsoft documents and refuses everything else. The module evaluates the parsed query itself over the tables `msi-package` already reads: it does the joins, the WHERE operations, DISTINCT and ORDER BY. The `msi` crate's own query builder (`msi::Select`, `msi::Expr`) is not used. The user asked on 2026-12-15 that minwine not write its own SQL parser and that a crate be found first. On the same day the user agreed to record `sqlparser` and start 3c.

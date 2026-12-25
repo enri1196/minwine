@@ -339,12 +339,12 @@ impl FloatField {
 }
 
 /// `num_put::do_put` for a `const void *`: `%p`, 16 upper-case hex digits
-/// with no prefix on x64, padded as stage 3 says.
+/// (8 on x86) with no prefix, padded as stage 3 says.
 pub fn put_ptr(f: &Field, p: u64, out: &mut impl Sink) -> bool {
     let table = b"0123456789ABCDEF";
-    let mut digits = [0u8; 16];
-    for (i, d) in digits.iter_mut().enumerate() {
-        *d = table[((p >> (60 - 4 * i)) & 0xF) as usize];
+    let mut digits = [0u8; nt_types::pick(16, 8)];
+    for (d, shift) in digits.iter_mut().rev().zip((0..).step_by(4)) {
+        *d = table[((p >> shift) & 0xF) as usize];
     }
     padded(f, out, &[], digits.len(), |emit, _| emit(&digits))
 }

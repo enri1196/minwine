@@ -42,6 +42,7 @@ const WM_CONTEXTMENU: u32 = 0x7B;
 const WM_GETDLGCODE: u32 = 0x87;
 const WM_KEYDOWN: u32 = 0x100;
 const WM_CHAR: u32 = 0x102;
+const WM_SYSKEYDOWN: u32 = 0x104;
 const WM_HSCROLL: u32 = 0x114;
 const WM_VSCROLL: u32 = 0x115;
 const WM_MOUSEMOVE: u32 = 0x200;
@@ -1480,6 +1481,10 @@ pub(crate) fn mark_in_combo(h: u64) {
     }
 }
 
+fn in_combo(h: u64) -> bool {
+    load(h).is_some_and(|s| s.has(e::IN_COMBO))
+}
+
 /// SPI_GETWHEELSCROLLLINES (r1 `spi-wheelscrolllines 1 3 0`).
 pub(crate) fn wheel_scroll_lines() -> u32 {
     let mut v = 3u32;
@@ -2071,7 +2076,7 @@ pub extern "system" fn edit_proc(h: SPtr, m: u32, wp: Ptr, lp: SPtr) -> u64 {
         WM_GETDLGCODE => {
             let style = style_of(h);
             if style & ES_MULTILINE == 0 {
-                return DLGC_SINGLE;
+                return DLGC_SINGLE | if in_combo(h) { crate::combo::edit_dlgcode(h, lp) } else { 0 };
             }
             let msg = GuestPtr::<Msg>::new(lp);
             if lp != 0 && field!(msg, Msg.message).read() == WM_KEYDOWN {
@@ -2119,6 +2124,8 @@ pub extern "system" fn edit_proc(h: SPtr, m: u32, wp: Ptr, lp: SPtr) -> u64 {
             0
         }
         WM_CHAR => on_char(h, wp),
+        // A combo box's keys (D1235).
+        WM_KEYDOWN | WM_SYSKEYDOWN if in_combo(h) && crate::combo::edit_key(h, m, wp, lp) => 0,
         WM_KEYDOWN => on_keydown(h, wp, lp),
         WM_LBUTTONDOWN => {
             let had_focus = crate::focus::GetFocus() == h;
@@ -2127,7 +2134,7 @@ pub extern "system" fn edit_proc(h: SPtr, m: u32, wp: Ptr, lp: SPtr) -> u64 {
                 // A combo box's edit focused by this press keeps the combo
                 // box's select-all: no capture, no selection (run r5
                 // `t-cb-dd-click-edit`: no `CE2.capchg`, D449).
-                if load(h).is_some_and(|s| s.has(e::IN_COMBO)) {
+                if in_combo(h) {
                     return 0;
                 }
             }

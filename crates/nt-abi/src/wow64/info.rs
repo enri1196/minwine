@@ -15,11 +15,11 @@ use guest_mem::{GuestMemory, GuestMemoryExt};
 use nt_types::NtStatus;
 use nt_types::abi::{
     CacheRelationship, FileCompletionInformation, FileRenameInformation, GroupRelationship,
-    JobObjectBasicLimitInformation, JobObjectExtendedLimitInformation, MemoryBasicInformation, NumaNodeRelationship,
-    ObjectTypeInformation, Plain, ProcessBasicInformation, ProcessorRelationship, SectionBasicInformation,
-    SectionBasicInformation32, SectionImageInformation, SidAndAttributes, SidAndAttributes32, SystemBasicInformation,
-    SystemLogicalProcessorInformation, SystemProcessInformation, SystemThreadInformation, ThreadBasicInformation,
-    UnicodeString, UnicodeString32, Wow64Convert, Wow64Struct,
+    JobObjectBasicLimitInformation, JobObjectExtendedLimitInformation, MemoryBasicInformation, MemoryRegionInformation,
+    NumaNodeRelationship, ObjectTypeInformation, Plain, ProcessBasicInformation, ProcessorRelationship,
+    SectionBasicInformation, SectionBasicInformation32, SectionImageInformation, SidAndAttributes, SidAndAttributes32,
+    SystemBasicInformation, SystemLogicalProcessorInformation, SystemProcessInformation, SystemThreadInformation,
+    ThreadBasicInformation, UnicodeString, UnicodeString32, Win32MemoryRegionInformation, Wow64Convert, Wow64Struct,
 };
 
 use super::{A, Ctx, Fixup, Thunk, handle64, redirect_system32};
@@ -464,8 +464,7 @@ pub(super) fn set_process(t: &mut Thunk<'_>) -> Result<(), NtStatus> {
             widen_struct::<p::QuotaLimits>(t, [2, 3])
         }
         p::PROCESS_QUOTA_LIMITS => widen_struct::<p::QuotaLimitsEx>(t, [2, 3]),
-        // A callback the runtime would enter as 64-bit code.
-        nt_types::memory::PROCESS_INSTRUMENTATION_CALLBACK => Err(NtStatus::NOT_IMPLEMENTED),
+        nt_types::memory::PROCESS_INSTRUMENTATION_CALLBACK => super::icb::set(t),
         _ => Ok(()),
     }
 }
@@ -556,7 +555,7 @@ pub(super) fn set_job(t: &mut Thunk<'_>) -> Result<(), NtStatus> {
 
 /// The dual-layout structure arguments `buf` and `len` give, widened; the
 /// x64 size from 32-bit code passes as 0, which the handler refuses.
-fn widen_struct<T: Wow64Struct + Plain>(t: &mut Thunk<'_>, [buf, len]: [usize; 2]) -> Result<(), NtStatus> {
+pub(super) fn widen_struct<T: Wow64Struct + Plain>(t: &mut Thunk<'_>, [buf, len]: [usize; 2]) -> Result<(), NtStatus> {
     let len32 = t.call.args[len] as u32 as usize;
     if len32 != T::X86_SIZE {
         if len32 == T::SIZE {
@@ -596,7 +595,17 @@ pub(super) fn memory(t: &mut Thunk<'_>) -> Result<(), NtStatus> {
             }
             return Ok(());
         }
-        _ => return Err(NtStatus::NOT_IMPLEMENTED),
+        // A buffer too short for all of it gets the documented part (D997).
+        nt_types::memory::MEMORY_REGION_INFORMATION
+            if t.call.args[4] as u32 as usize >= MemoryRegionInformation::X86_SIZE =>
+        {
+            (of::<MemoryRegionInformation>(), Fix::None)
+        }
+        nt_types::memory::MEMORY_REGION_INFORMATION => (of::<Win32MemoryRegionInformation>(), Fix::None),
+        // minwine's own bit is no class of a program's.
+        c if c & nt_types::memory::MEMORY_WORKING_SET_X86 != 0 => return Err(NtStatus::INVALID_INFO_CLASS),
+        // The others are the handler's to refuse.
+        _ => return Ok(()),
     };
     out(t, shape, fix, [3, 4, 5], true)
 }
@@ -662,7 +671,7 @@ pub(super) fn set_thread(t: &mut Thunk<'_>) -> Result<(), NtStatus> {
 }
 
 /// A class's one pointer-sized input value, widened.
-fn widen_ptr(t: &mut Thunk<'_>, [buf, len]: [usize; 2], signed: bool) -> Result<(), NtStatus> {
+pub(super) fn widen_ptr(t: &mut Thunk<'_>, [buf, len]: [usize; 2], signed: bool) -> Result<(), NtStatus> {
     let (p, n) = (t.call.args[buf], t.call.args[len] as u32);
     if n != 4 {
         return Ok(());
@@ -682,7 +691,10 @@ pub(super) fn section(t: &mut Thunk<'_>) -> Result<(), NtStatus> {
         0 => out(t, Shape::SectionBasic, Fix::None, [2, 3, 4], true),
         // SectionImageInformation.
         1 => out(t, of::<SectionImageInformation>(), Fix::None, [2, 3, 4], true),
-        _ => Err(NtStatus::NOT_IMPLEMENTED),
+        // SectionOriginalBaseInformation.
+        3 => out(t, Shape::Ptr, Fix::None, [2, 3, 4], true),
+        // The others are the handler's to refuse.
+        _ => Ok(()),
     }
 }
 

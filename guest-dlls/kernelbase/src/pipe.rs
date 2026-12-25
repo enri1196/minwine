@@ -795,8 +795,9 @@ pub extern "system" fn GetNamedPipeHandleStateW(
 /// PSTR AttributeName, PVOID AttributeValue, PSIZE_T AttributeValueLength)`
 /// (D1121): one attribute of the pipe (0), the connection (1) or the handle
 /// (2), through the matching `FSCTL_PIPE_GET_*_ATTRIBUTE`. Undocumented on
-/// Learn: the prototype is the SDK's `namedpipeapi.h`'s, the errors and that
-/// the length is written on success only are inferred.
+/// Learn: the prototype is the SDK's `namedpipeapi.h`'s. An unknown name is
+/// `ERROR_NOT_FOUND`, an unknown type `ERROR_INVALID_PARAMETER`, and the length
+/// is written on success only (native run 51756426351, D1261).
 #[unsafe(no_mangle)]
 pub extern "system" fn GetNamedPipeAttribute(h: SPtr, kind: u32, name: Ptr, value: Ptr, length: Ptr) -> u32 {
     let h = nt_types::wide_s(h);

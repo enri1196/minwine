@@ -52,10 +52,38 @@ fn pinned_roots_match_their_readme() {
             asn1::write_dotted(u, &mut usages).unwrap();
         }
         assert!(row.trim_end_matches(" |").ends_with(&usages), "{row} / {usages}");
-        // Self-signed, valid today, a CA.
+        // Self-signed, a CA, and valid today: only a root that is left with
+        // the time stamps of its own time may have expired (D1207).
         assert!(c.is_self_issued() && crate::crypto::signed_by(&mut Rc, &c, &c));
-        assert!(c.valid_at(now()));
+        assert!(c.valid_at(now()) || p.usages == [oid::TIME_STAMPING]);
     }
+}
+
+/// Only a signer that names the bare key type may leave its hash's name out
+/// of the RSA signature (D1207); a certificate names both, and may not.
+#[test]
+fn a_bare_digest_is_for_a_bare_key_type() {
+    struct Asked(Option<bool>);
+    impl Crypto for Asked {
+        type Hasher = RcHasher;
+        fn hasher(&mut self, alg: HashAlg) -> Option<RcHasher> {
+            Rc.hasher(alg)
+        }
+        fn verify(&mut self, _: &PublicKey<'_>, _: HashAlg, _: &[u8], _: &[u8], bare: bool) -> bool {
+            self.0 = Some(bare);
+            true
+        }
+    }
+    let key = PublicKey::Rsa { n: &[0x80; 128], e: &[1, 0, 1] };
+    let asked = |alg, digest| {
+        let mut c = Asked(None);
+        let alg = crate::cert::Algorithm { oid: alg, params: &[] };
+        crate::crypto::verify_key(&mut c, Some(key), &alg, digest, &[b"data"], &[0; 128]).unwrap();
+        c.0
+    };
+    assert_eq!(asked(oid::RSA_ENCRYPTION, Some(HashAlg::Sha1)), Some(true));
+    assert_eq!(asked(oid::SHA1_WITH_RSA, Some(HashAlg::Sha1)), Some(false));
+    assert_eq!(asked(oid::SHA256_WITH_RSA, None), Some(false));
 }
 
 #[test]

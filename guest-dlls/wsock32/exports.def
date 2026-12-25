@@ -7,7 +7,7 @@
 ; own code, as on Windows (D806): getsockopt and setsockopt map the Windows
 ; Sockets 1.1 IPPROTO_IP option numbers of winsock.h to ws2_32's, recv and
 ; recvfrom call ws2_32's. Only the ws2_32 functions minwine has are listed;
-; the rest of wsock32 (the WSAAsync* lookups, the blocking hooks,
+; the rest of wsock32 (the other WSAAsync* lookups, the blocking hooks,
 ; TransmitFile, AcceptEx, the name-space and
 ; service functions, and MSWSOCK's forwards from 24 and 1100 to 1142)
 ; is absent (D54) until minwine has their targets.
@@ -43,6 +43,9 @@ getprotobynumber = ws2_32.getprotobynumber @54
 getservbyname = ws2_32.getservbyname @55
 getservbyport = ws2_32.getservbyport @56
 gethostname = ws2_32.gethostname @57
+WSAAsyncSelect = ws2_32.WSAAsyncSelect @101
+WSAAsyncGetHostByName = ws2_32.WSAAsyncGetHostByName @103
+WSACancelAsyncRequest = ws2_32.WSACancelAsyncRequest @108
 WSAGetLastError = ws2_32.WSAGetLastError @111
 WSASetLastError = ws2_32.WSASetLastError @112
 WSAStartup = ws2_32.WSAStartup @115

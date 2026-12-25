@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-20
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1229
 - **Superseded by:** —
 
 wintrust trusts a fifth pinned root: Entrust.net Certification Authority

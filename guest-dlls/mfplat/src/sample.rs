@@ -19,6 +19,7 @@ use crate::imports::HeapBlock;
 use crate::ptr;
 use crate::ptr::GuestPtr;
 use guest_common::field;
+use nt_types::narrow;
 
 pub const IID_IMFMEDIABUFFER: Guid =
     mfcore::guid(0x045fa593, 0x8799, 0x42b8, [0xbc, 0x8d, 0x89, 0x68, 0xc6, 0x45, 0x35, 0x07]);
@@ -93,10 +94,14 @@ pub fn init() -> bool {
 /// (`align` one of the MF_*_BYTE_ALIGNMENT masks); 0 without memory.
 pub fn new_buffer(max: u32, align: u32) -> u64 {
     let align = u64::from(align.min(0xFFF));
+    // Past an x86 SIZE_T: more than the address space holds.
+    if usize::try_from(u64::from(max) + align + 1).is_err() {
+        return 0;
+    }
     let Some(block) = HeapBlock::new_zeroed(u64::from(max) + align + 1) else { return 0 };
     let Some(o) = HeapBlock::new_zeroed(size_of::<Buf>() as u64) else { return 0 };
     let (o, block) = (o.into_raw(), block.into_raw());
-    ptr::write_u64(o, BUF_VTBL.load(Ordering::Acquire));
+    ptr::write_ptr(o, BUF_VTBL.load(Ordering::Acquire));
     let b = buf_at(o);
     field!(b, Buf.refs).write(1);
     field!(b, Buf.max).write(max);
@@ -117,23 +122,26 @@ pub fn create_aligned(max: u32, align: u32, out: u64) -> u32 {
         return hr::E_POINTER;
     }
     let o = new_buffer(max, align);
-    ptr::write_u64(out, o);
+    ptr::write_ptr(out, o);
     if o == 0 { hr::E_OUTOFMEMORY } else { hr::S_OK }
 }
 
 fn is_buffer(o: u64) -> bool {
-    o != 0 && ptr::read_u64(o) == BUF_VTBL.load(Ordering::Acquire)
+    o != 0 && ptr::read_ptr(o) == BUF_VTBL.load(Ordering::Acquire)
 }
 
-extern "system" fn buf_qi(this: u64, iid: u64, out: u64) -> u32 {
+extern "system" fn buf_qi(this: nt_types::Ptr, iid: nt_types::Ptr, out: nt_types::Ptr) -> u32 {
+    let (this, iid, out) = (nt_types::wide(this), nt_types::wide(iid), nt_types::wide(out));
     com::qi(this, iid, out, &[IID_IUNKNOWN, IID_IMFMEDIABUFFER], buf_add_ref)
 }
 
-extern "system" fn buf_add_ref(this: u64) -> u32 {
+extern "system" fn buf_add_ref(this: nt_types::Ptr) -> u32 {
+    let this = nt_types::wide(this);
     ptr::fetch_add_u32(field!(buf_at(this), Buf.refs).addr(), 1).wrapping_add(1)
 }
 
-extern "system" fn buf_release(this: u64) -> u32 {
+extern "system" fn buf_release(this: nt_types::Ptr) -> u32 {
+    let this = nt_types::wide(this);
     let n = ptr::fetch_add_u32(field!(buf_at(this), Buf.refs).addr(), u32::MAX).wrapping_sub(1);
     if n == 0 {
         drop(HeapBlock::from_raw(field!(buf_at(this), Buf.block).read()));
@@ -142,12 +150,13 @@ extern "system" fn buf_release(this: u64) -> u32 {
     n
 }
 
-extern "system" fn buf_lock(this: u64, data: u64, max: u64, cur: u64) -> u32 {
+extern "system" fn buf_lock(this: nt_types::Ptr, data: nt_types::Ptr, max: nt_types::Ptr, cur: nt_types::Ptr) -> u32 {
+    let (this, data, max, cur) = (nt_types::wide(this), nt_types::wide(data), nt_types::wide(max), nt_types::wide(cur));
     if data == 0 {
         return hr::E_POINTER;
     }
     let b = buf_at(this);
-    ptr::write_u64(data, field!(b, Buf.data).read());
+    ptr::write_ptr(data, field!(b, Buf.data).read());
     if max != 0 {
         ptr::write_u32(max, field!(b, Buf.max).read());
     }
@@ -157,11 +166,12 @@ extern "system" fn buf_lock(this: u64, data: u64, max: u64, cur: u64) -> u32 {
     hr::S_OK
 }
 
-extern "system" fn buf_unlock(_this: u64) -> u32 {
+extern "system" fn buf_unlock(_this: nt_types::Ptr) -> u32 {
     hr::S_OK
 }
 
-extern "system" fn buf_get_current_length(this: u64, out: u64) -> u32 {
+extern "system" fn buf_get_current_length(this: nt_types::Ptr, out: nt_types::Ptr) -> u32 {
+    let (this, out) = (nt_types::wide(this), nt_types::wide(out));
     if out == 0 {
         return hr::E_POINTER;
     }
@@ -169,7 +179,8 @@ extern "system" fn buf_get_current_length(this: u64, out: u64) -> u32 {
     hr::S_OK
 }
 
-extern "system" fn buf_set_current_length(this: u64, len: u32) -> u32 {
+extern "system" fn buf_set_current_length(this: nt_types::Ptr, len: u32) -> u32 {
+    let this = nt_types::wide(this);
     let b = buf_at(this);
     if len > field!(b, Buf.max).read() {
         return hr::E_INVALIDARG;
@@ -178,7 +189,8 @@ extern "system" fn buf_set_current_length(this: u64, len: u32) -> u32 {
     hr::S_OK
 }
 
-extern "system" fn buf_get_max_length(this: u64, out: u64) -> u32 {
+extern "system" fn buf_get_max_length(this: nt_types::Ptr, out: nt_types::Ptr) -> u32 {
+    let (this, out) = (nt_types::wide(this), nt_types::wide(out));
     if out == 0 {
         return hr::E_POINTER;
     }
@@ -224,24 +236,27 @@ pub fn create_sample(out: u64) -> u32 {
         return hr::E_POINTER;
     }
     let o = attrs::create_sized(SAMPLE_VTBL.load(Ordering::Acquire), size_of::<Sample>() as u64);
-    ptr::write_u64(out, o);
+    ptr::write_ptr(out, o);
     if o == 0 { hr::E_OUTOFMEMORY } else { hr::S_OK }
 }
 
-extern "system" fn sample_qi(this: u64, iid: u64, out: u64) -> u32 {
+extern "system" fn sample_qi(this: nt_types::Ptr, iid: nt_types::Ptr, out: nt_types::Ptr) -> u32 {
+    let (this, iid, out) = (nt_types::wide(this), nt_types::wide(iid), nt_types::wide(out));
     com::qi(this, iid, out, &[IID_IUNKNOWN, IID_IMFATTRIBUTES, IID_IMFSAMPLE], attrs::add_ref)
 }
 
-extern "system" fn sample_release(this: u64) -> u32 {
+extern "system" fn sample_release(this: nt_types::Ptr) -> u32 {
+    let this = nt_types::wide(this);
     let n = ptr::fetch_add_u32(field!(GuestPtr::<Obj>::new(this), Obj.refs).addr(), u32::MAX).wrapping_sub(1);
     if n == 0 {
-        remove_all_buffers(this);
+        remove_all_buffers(narrow(this));
         attrs::destroy(this);
     }
     n
 }
 
-extern "system" fn get_sample_flags(this: u64, out: u64) -> u32 {
+extern "system" fn get_sample_flags(this: nt_types::Ptr, out: nt_types::Ptr) -> u32 {
+    let (this, out) = (nt_types::wide(this), nt_types::wide(out));
     if out == 0 {
         return hr::E_POINTER;
     }
@@ -249,12 +264,14 @@ extern "system" fn get_sample_flags(this: u64, out: u64) -> u32 {
     hr::S_OK
 }
 
-extern "system" fn set_sample_flags(this: u64, flags: u32) -> u32 {
+extern "system" fn set_sample_flags(this: nt_types::Ptr, flags: u32) -> u32 {
+    let this = nt_types::wide(this);
     field!(at(this), Sample.flags).write(flags);
     hr::S_OK
 }
 
-extern "system" fn get_sample_time(this: u64, out: u64) -> u32 {
+extern "system" fn get_sample_time(this: nt_types::Ptr, out: nt_types::Ptr) -> u32 {
+    let (this, out) = (nt_types::wide(this), nt_types::wide(out));
     if out == 0 {
         return hr::E_POINTER;
     }
@@ -265,13 +282,15 @@ extern "system" fn get_sample_time(this: u64, out: u64) -> u32 {
     hr::S_OK
 }
 
-extern "system" fn set_sample_time(this: u64, t: i64) -> u32 {
+extern "system" fn set_sample_time(this: nt_types::Ptr, t: i64) -> u32 {
+    let this = nt_types::wide(this);
     field!(at(this), Sample.time).write(t);
     field!(at(this), Sample.set).write(field!(at(this), Sample.set).read() | 1);
     hr::S_OK
 }
 
-extern "system" fn get_sample_duration(this: u64, out: u64) -> u32 {
+extern "system" fn get_sample_duration(this: nt_types::Ptr, out: nt_types::Ptr) -> u32 {
+    let (this, out) = (nt_types::wide(this), nt_types::wide(out));
     if out == 0 {
         return hr::E_POINTER;
     }
@@ -282,13 +301,15 @@ extern "system" fn get_sample_duration(this: u64, out: u64) -> u32 {
     hr::S_OK
 }
 
-extern "system" fn set_sample_duration(this: u64, d: i64) -> u32 {
+extern "system" fn set_sample_duration(this: nt_types::Ptr, d: i64) -> u32 {
+    let this = nt_types::wide(this);
     field!(at(this), Sample.duration).write(d);
     field!(at(this), Sample.set).write(field!(at(this), Sample.set).read() | 2);
     hr::S_OK
 }
 
-extern "system" fn get_buffer_count(this: u64, out: u64) -> u32 {
+extern "system" fn get_buffer_count(this: nt_types::Ptr, out: nt_types::Ptr) -> u32 {
+    let (this, out) = (nt_types::wide(this), nt_types::wide(out));
     if out == 0 {
         return hr::E_POINTER;
     }
@@ -304,7 +325,8 @@ fn set_buffer(this: u64, i: usize, b: u64) {
     GuestPtr::<u64>::new(field!(at(this), Sample.buffers).addr()).add(i).write(b);
 }
 
-extern "system" fn get_buffer_by_index(this: u64, i: u32, out: u64) -> u32 {
+extern "system" fn get_buffer_by_index(this: nt_types::Ptr, i: u32, out: nt_types::Ptr) -> u32 {
+    let (this, out) = (nt_types::wide(this), nt_types::wide(out));
     if out == 0 {
         return hr::E_POINTER;
     }
@@ -313,11 +335,12 @@ extern "system" fn get_buffer_by_index(this: u64, i: u32, out: u64) -> u32 {
     }
     let b = buffer(this, i as usize);
     com::add_ref(b);
-    ptr::write_u64(out, b);
+    ptr::write_ptr(out, b);
     hr::S_OK
 }
 
-extern "system" fn get_total_length(this: u64, out: u64) -> u32 {
+extern "system" fn get_total_length(this: nt_types::Ptr, out: nt_types::Ptr) -> u32 {
+    let (this, out) = (nt_types::wide(this), nt_types::wide(out));
     if out == 0 {
         return hr::E_POINTER;
     }
@@ -349,7 +372,8 @@ fn gather(this: u64, dst: u64, room: u32) -> Result<u32, u32> {
     Ok(at_)
 }
 
-extern "system" fn convert_to_contiguous_buffer(this: u64, out: u64) -> u32 {
+extern "system" fn convert_to_contiguous_buffer(this: nt_types::Ptr, out: nt_types::Ptr) -> u32 {
+    let (this, out) = (nt_types::wide(this), nt_types::wide(out));
     if out == 0 {
         return hr::E_POINTER;
     }
@@ -358,10 +382,10 @@ extern "system" fn convert_to_contiguous_buffer(this: u64, out: u64) -> u32 {
         return E_UNEXPECTED;
     }
     if n == 1 {
-        return get_buffer_by_index(this, 0, out);
+        return get_buffer_by_index(narrow(this), 0, narrow(out));
     }
     let mut total = 0u32;
-    get_total_length(this, ptr::addr_of(&mut total));
+    get_total_length(narrow(this), narrow(ptr::addr_of(&mut total)));
     let b = new_buffer(total, 0);
     if b == 0 {
         return hr::E_OUTOFMEMORY;
@@ -370,19 +394,20 @@ extern "system" fn convert_to_contiguous_buffer(this: u64, out: u64) -> u32 {
     match gather(this, data, total) {
         Ok(len) => field!(buf_at(b), Buf.cur).write(len),
         Err(e) => {
-            buf_release(b);
+            buf_release(narrow(b));
             return e;
         }
     }
-    remove_all_buffers(this);
+    remove_all_buffers(narrow(this));
     set_buffer(this, 0, b);
     field!(at(this), Sample.count).write(1);
-    buf_add_ref(b);
-    ptr::write_u64(out, b);
+    buf_add_ref(narrow(b));
+    ptr::write_ptr(out, b);
     hr::S_OK
 }
 
-extern "system" fn add_buffer(this: u64, b: u64) -> u32 {
+extern "system" fn add_buffer(this: nt_types::Ptr, b: nt_types::Ptr) -> u32 {
+    let (this, b) = (nt_types::wide(this), nt_types::wide(b));
     if b == 0 {
         return hr::E_POINTER;
     }
@@ -397,7 +422,8 @@ extern "system" fn add_buffer(this: u64, b: u64) -> u32 {
     hr::S_OK
 }
 
-extern "system" fn remove_buffer_by_index(this: u64, i: u32) -> u32 {
+extern "system" fn remove_buffer_by_index(this: nt_types::Ptr, i: u32) -> u32 {
+    let this = nt_types::wide(this);
     let n = field!(at(this), Sample.count).read() as usize;
     let i = i as usize;
     if i >= n {
@@ -412,7 +438,8 @@ extern "system" fn remove_buffer_by_index(this: u64, i: u32) -> u32 {
     hr::S_OK
 }
 
-extern "system" fn remove_all_buffers(this: u64) -> u32 {
+extern "system" fn remove_all_buffers(this: nt_types::Ptr) -> u32 {
+    let this = nt_types::wide(this);
     let n = field!(at(this), Sample.count).read() as usize;
     for i in 0..n {
         com::release(buffer(this, i));
@@ -422,7 +449,8 @@ extern "system" fn remove_all_buffers(this: u64) -> u32 {
     hr::S_OK
 }
 
-extern "system" fn copy_to_buffer(this: u64, dst: u64) -> u32 {
+extern "system" fn copy_to_buffer(this: nt_types::Ptr, dst: nt_types::Ptr) -> u32 {
+    let (this, dst) = (nt_types::wide(this), nt_types::wide(dst));
     if dst == 0 {
         return hr::E_POINTER;
     }

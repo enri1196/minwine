@@ -3,6 +3,7 @@
 //!
 //! - [`device`]: `DirectSoundCreate`, `DirectSoundCreate8`,
 //!   `DirectSoundEnumerateA/W` and the device object's `IDirectSound8`;
+//! - [`factory`]: `DllGetClassObject`, for `CoCreateInstance` (D1188);
 //! - [`buffer`]: the primary and secondary buffers' `IDirectSoundBuffer8`;
 //! - [`mixer`]: each device object's mixing thread, a shared-mode WASAPI
 //!   client that mixes the playing buffers;
@@ -32,6 +33,7 @@ pub mod base;
 pub mod buffer;
 pub mod com;
 pub mod device;
+pub mod factory;
 mod imports;
 pub mod mixer;
 pub mod ptr;
@@ -45,14 +47,26 @@ extern "system" fn dll_main(_instance: Ptr, reason: u32, _reserved: Ptr) -> u32 
     if reason != DLL_PROCESS_ATTACH {
         return 1;
     }
-    u32::from(state::init() && device::init() && buffer::init())
+    u32::from(state::init() && device::init() && factory::init() && buffer::init())
 }
 
 guest_common::dll_entry!(dll_main);
 
 // Export `name` at its `exports.def` ordinal (D818).
 guest_common::own_entry! {
-    DirectSoundCreate, DirectSoundEnumerateA, DirectSoundEnumerateW, DirectSoundCreate8,
+    DirectSoundCreate, DirectSoundEnumerateA, DirectSoundEnumerateW, DllCanUnloadNow, DllGetClassObject,
+    DirectSoundCreate8,
+}
+
+/// `HRESULT DllCanUnloadNow(void)`.
+pub extern "system" fn DllCanUnloadNow() -> u32 {
+    factory::can_unload_now()
+}
+
+/// `HRESULT DllGetClassObject(REFCLSID, REFIID, LPVOID *)`: DirectSound's two
+/// classes.
+pub extern "system" fn DllGetClassObject(clsid: Ptr, iid: Ptr, out: Ptr) -> u32 {
+    factory::get_class_object(nt_types::wide(clsid), nt_types::wide(iid), nt_types::wide(out))
 }
 
 /// `HRESULT DirectSoundCreate(LPCGUID, LPDIRECTSOUND *, LPUNKNOWN)`: a

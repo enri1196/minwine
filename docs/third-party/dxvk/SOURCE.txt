@@ -1,9 +1,10 @@
-DXVK 3.2.1, as minwine stages it (D762, D823)
+DXVK 3.2.1, as minwine stages it (D762, D823, D1170)
 
-minwine stages the five 64-bit DLLs of the DXVK 3.2.1 release, d3d8.dll,
-d3d9.dll, d3d10core.dll, d3d11.dll and dxgi.dll, unmodified. DXVK is
-under the zlib/libpng licence: see LICENSE, copied byte for byte from the
-source tree at the tag below.
+minwine stages five DLLs of the DXVK 3.2.1 release, d3d8.dll, d3d9.dll,
+d3d10core.dll, d3d11.dll and dxgi.dll, unmodified: the 64-bit ones into
+system32 and the 32-bit ones into syswow64. DXVK is under the zlib/libpng
+licence: see LICENSE, copied byte for byte from the source tree at the tag
+below.
 
 Source:
   repository  https://github.com/doitsujin/dxvk
@@ -14,6 +15,20 @@ Source:
               SHA-256 18798917339c189a6b310f7f72a52fb85bbffc3b2c947b7934b5d271e522405c
   licence     https://raw.githubusercontent.com/doitsujin/dxvk/v3.2.1/LICENSE, 1074 bytes,
               SHA-256 a5cb1a6ded7d2d7e92d550ba28edd21be2d1d4044662b399887351023e30ce64
+
+The staged DLLs (64-bit, system32):
+  d3d8.dll       1560576 bytes  SHA-256 9d9e7b65bdfc2c68f41188c5af9cdff6955bdd21ac414aa02c1f8e069b17f27c
+  d3d9.dll       7532544 bytes  SHA-256 4dfa75535232d7197e20d03a04e4929883d0c8090338cd3d6a9d611d9bedb3db
+  d3d10core.dll   122880 bytes  SHA-256 dc901e0083cdd4e17c735c0efa15c8c94c35fd75929765604e8cfcf5f9e566e6
+  d3d11.dll      7671808 bytes  SHA-256 6ddc278ea2cab3bc86ccbc82d3d71f38a8c9acc5f5068e3cce8b5ec0f7db761a
+  dxgi.dll       5640192 bytes  SHA-256 eeada6e931a810333c8888dc7eea7195c7ed735ec8f7cebbbbb9ff6eac26e401
+
+The staged DLLs (32-bit, syswow64):
+  d3d8.dll       1675264 bytes  SHA-256 0856419c442c9ba5c180ad32f82f45e6d4f90891c8e117cf39ccd07bb8b30cc5
+  d3d9.dll       8101888 bytes  SHA-256 a55b3977be2d0772acdecab9c8dd77737ca796482cc9153ebd98e4a915bcfa99
+  d3d10core.dll   180224 bytes  SHA-256 db8611fd10bf8702289859ff6a53e51659b91dcb7606e9f471581bb84645e934
+  d3d11.dll      8388608 bytes  SHA-256 4a0d231282b66d2a2f3aabf0c1080439e7bbafd38f008d855e6342ba16e096df
+  dxgi.dll       6111232 bytes  SHA-256 2fa0fd986c7dc7991a1a615d91cbe3136af6a32f238ffcd53bb81aea08f5d8f8
 
 The release asset carries no licence file, so the tag's LICENSE was
 fetched once on 2026-12-11 and vendored here. minwine does not modify,

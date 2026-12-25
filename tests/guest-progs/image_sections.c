@@ -193,7 +193,8 @@ static DWORD page_protection(DWORD c) {
 }
 
 /// The view of an x64 image laid out from the file: headers and each
-/// section's raw data at its RVA, the rest zero; each section's pages with
+/// section's raw data at its RVA up to its rounded VirtualSize (D901), the
+/// rest zero; each section's pages with
 /// its protection; MEM_IMAGE throughout.
 static void check_layout(const char *what, unsigned char *view, DWORD n) {
     out(what);
@@ -222,11 +223,11 @@ static void check_layout(const char *what, unsigned char *view, DWORD n) {
         out_n((const char *)s[k].Name, len);
         out("\n");
         DWORD vsize = s[k].Misc.VirtualSize ? s[k].Misc.VirtualSize : s[k].SizeOfRawData;
-        DWORD raw = s[k].SizeOfRawData < vsize ? s[k].SizeOfRawData : vsize;
+        DWORD end = (vsize + 0xFFF) & ~0xFFFu;
+        DWORD raw = s[k].SizeOfRawData < end ? s[k].SizeOfRawData : end;
         int good = 1;
         for (DWORD i = 0; i < raw && s[k].PointerToRawData + i < n; i++)
             good &= view[s[k].VirtualAddress + i] == file[s[k].PointerToRawData + i];
-        DWORD end = (vsize + 0xFFF) & ~0xFFFu;
         for (DWORD i = raw; i < end; i++)
             good &= view[s[k].VirtualAddress + i] == 0;
         ok("    raw data, then zero", good);

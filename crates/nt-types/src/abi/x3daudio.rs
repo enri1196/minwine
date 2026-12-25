@@ -10,8 +10,8 @@
 //! Each size and offset is a literal from `x3daudio.h` (F3DAudio's
 //! `F3DAudio.h` has the same packed layouts), cross-checked against the
 //! constants of `crates/xaudio2`'s `x3d.rs` that these replace (named at
-//! each struct). Pointers are `u64`: the program's addresses. None has a
-//! hole. `X3DAUDIO_HANDLE`, a 20-byte array in `x3daudio.h`, is
+//! each struct). Pointers are [`crate::Ptr`]: the program's addresses; the
+//! x86 layouts have 4-byte ones (D1185). None has a hole. `X3DAUDIO_HANDLE`, a 20-byte array in `x3daudio.h`, is
 //! [`X3dAudioHandle`]: the interior native run r1 shows, which is F3DAudio's
 //! (D717).
 
@@ -42,16 +42,16 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 12, no_padding, plain)]
+    #[layout(size = 12, x86 = 8, no_padding, plain)]
     /// `X3DAUDIO_DISTANCE_CURVE`. Before: `x3d::curve` (`POINTS` 0,
     /// `COUNT` 8, `SIZE` 12).
     #[repr(C, packed)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct X3dAudioDistanceCurve {
         /// `pPoints`: `point_count` [`X3dAudioDistanceCurvePoint`]s.
-        pub points: u64 = 0,
+        pub points: crate::Ptr = 0 | 0,
         /// `PointCount`.
-        pub point_count: u32 = 8,
+        pub point_count: u32 = 8 | 4,
     }
 }
 
@@ -73,24 +73,24 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 56, no_padding, plain)]
+    #[layout(size = 56, x86 = 52, no_padding, plain)]
     /// `X3DAUDIO_LISTENER`. Before: `x3d::listener` (`CONE` 48, `SIZE`
     /// 56).
     #[repr(C, packed)]
     #[derive(Clone, Copy, Debug, Default, PartialEq)]
     pub struct X3dAudioListener {
-        pub orient_front: X3dAudioVector = 0,
-        pub orient_top: X3dAudioVector = 12,
-        pub position: X3dAudioVector = 24,
-        pub velocity: X3dAudioVector = 36,
+        pub orient_front: X3dAudioVector = 0 | 0,
+        pub orient_top: X3dAudioVector = 12 | 12,
+        pub position: X3dAudioVector = 24 | 24,
+        pub velocity: X3dAudioVector = 36 | 36,
         /// `pCone`: an [`X3dAudioCone`], or NULL for an omnidirectional
         /// listener.
-        pub cone: u64 = 48,
+        pub cone: crate::Ptr = 48 | 48,
     }
 }
 
 crate::abi_struct! {
-    #[layout(size = 128, no_padding, plain)]
+    #[layout(size = 128, x86 = 100, no_padding, plain)]
     /// `X3DAUDIO_EMITTER`. Before: `x3d::emitter` (`CONE` 0,
     /// `CHANNEL_COUNT` 64, `AZIMUTHS` 72, `CURVES` 80, 88, 96, 104 and 112,
     /// `SIZE` 128).
@@ -98,32 +98,32 @@ crate::abi_struct! {
     #[derive(Clone, Copy, Debug, Default, PartialEq)]
     pub struct X3dAudioEmitter {
         /// `pCone`: an [`X3dAudioCone`], or NULL.
-        pub cone: u64 = 0,
-        pub orient_front: X3dAudioVector = 8,
-        pub orient_top: X3dAudioVector = 20,
-        pub position: X3dAudioVector = 32,
-        pub velocity: X3dAudioVector = 44,
-        pub inner_radius: f32 = 56,
-        pub inner_radius_angle: f32 = 60,
+        pub cone: crate::Ptr = 0 | 0,
+        pub orient_front: X3dAudioVector = 8 | 4,
+        pub orient_top: X3dAudioVector = 20 | 16,
+        pub position: X3dAudioVector = 32 | 28,
+        pub velocity: X3dAudioVector = 44 | 40,
+        pub inner_radius: f32 = 56 | 52,
+        pub inner_radius_angle: f32 = 60 | 56,
         /// `ChannelCount`.
-        pub channel_count: u32 = 64,
-        pub channel_radius: f32 = 68,
+        pub channel_count: u32 = 64 | 60,
+        pub channel_radius: f32 = 68 | 64,
         /// `pChannelAzimuths`: `channel_count` floats, or NULL.
-        pub channel_azimuths: u64 = 72,
+        pub channel_azimuths: crate::Ptr = 72 | 68,
         /// `pVolumeCurve`: an [`X3dAudioDistanceCurve`], or NULL; the four
         /// curves after it likewise.
-        pub volume_curve: u64 = 80,
-        pub lfe_curve: u64 = 88,
-        pub lpf_direct_curve: u64 = 96,
-        pub lpf_reverb_curve: u64 = 104,
-        pub reverb_curve: u64 = 112,
-        pub curve_distance_scaler: f32 = 120,
-        pub doppler_scaler: f32 = 124,
+        pub volume_curve: crate::Ptr = 80 | 72,
+        pub lfe_curve: crate::Ptr = 88 | 76,
+        pub lpf_direct_curve: crate::Ptr = 96 | 80,
+        pub lpf_reverb_curve: crate::Ptr = 104 | 84,
+        pub reverb_curve: crate::Ptr = 112 | 88,
+        pub curve_distance_scaler: f32 = 120 | 92,
+        pub doppler_scaler: f32 = 124 | 96,
     }
 }
 
 crate::abi_struct! {
-    #[layout(size = 56, no_padding, plain)]
+    #[layout(size = 56, x86 = 48, no_padding, plain)]
     /// `X3DAUDIO_DSP_SETTINGS`. Before: `x3d::dsp` (`MATRIX` 0, `DELAYS` 8,
     /// `SRC_CHANNELS` 16, `DST_CHANNELS` 20, `OUTPUTS` 24: the eight floats
     /// from `LPFDirectCoefficient` to `ListenerVelocityComponent`, `SIZE`
@@ -132,21 +132,21 @@ crate::abi_struct! {
     #[derive(Clone, Copy, Debug, Default, PartialEq)]
     pub struct X3dAudioDspSettings {
         /// `pMatrixCoefficients`: source times destination floats.
-        pub matrix_coefficients: u64 = 0,
+        pub matrix_coefficients: crate::Ptr = 0 | 0,
         /// `pDelayTimes`: destination floats, or NULL.
-        pub delay_times: u64 = 8,
+        pub delay_times: crate::Ptr = 8 | 4,
         /// `SrcChannelCount`.
-        pub src_channel_count: u32 = 16,
+        pub src_channel_count: u32 = 16 | 8,
         /// `DstChannelCount`.
-        pub dst_channel_count: u32 = 20,
-        pub lpf_direct_coefficient: f32 = 24,
-        pub lpf_reverb_coefficient: f32 = 28,
-        pub reverb_level: f32 = 32,
-        pub doppler_factor: f32 = 36,
-        pub emitter_to_listener_angle: f32 = 40,
-        pub emitter_to_listener_distance: f32 = 44,
-        pub emitter_velocity_component: f32 = 48,
-        pub listener_velocity_component: f32 = 52,
+        pub dst_channel_count: u32 = 20 | 12,
+        pub lpf_direct_coefficient: f32 = 24 | 16,
+        pub lpf_reverb_coefficient: f32 = 28 | 20,
+        pub reverb_level: f32 = 32 | 24,
+        pub doppler_factor: f32 = 36 | 28,
+        pub emitter_to_listener_angle: f32 = 40 | 32,
+        pub emitter_to_listener_distance: f32 = 44 | 36,
+        pub emitter_velocity_component: f32 = 48 | 40,
+        pub listener_velocity_component: f32 = 52 | 44,
     }
 }
 
@@ -196,6 +196,7 @@ impl X3dAudioEmitter {
     /// reverb, in `x3daudio.h`'s order.
     pub fn curves(&self) -> [u64; 5] {
         [self.volume_curve, self.lfe_curve, self.lpf_direct_curve, self.lpf_reverb_curve, self.reverb_curve]
+            .map(crate::wide)
     }
 }
 

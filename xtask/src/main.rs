@@ -10,6 +10,7 @@ mod conformance;
 mod corpus;
 mod coverage;
 mod ctype;
+mod cxxnames;
 mod decisions;
 mod defs;
 mod deps;
@@ -75,10 +76,16 @@ API coverage
                                               MicrosoftDocs pages (D1115); downloads them once
   unicode-tables [--check]                    the normalization and IDNA tables of crates/rtl from the
                                               unicode-normalization crate and the pinned RFC 3454 (D1116)
-  vk-gen <vk.xml> [--check]                   the Vulkan command table from the pinned registry (D754)
+  cxx-names [--check]                         the x86 names of msvcp140's C++ exports, from its exports.def (D1175)
+  vk-gen <vk.xml> [--check | --compile <dir>] the Vulkan tables from the pinned registry (D754, D1160);
+                                              --compile: the C compiler's x86 and x64 offsets, from the
+                                              headers in <dir>, for the test of the layout tables
   steam-gen [--check|--report]                the Steam bridge's tables from api/steam/interfaces.txt (D787); --report
                                               counts its slots per interface and why= class (D1038)
-  steam-check [--bridge [--only <name>...]]   SteamAPI_Init as app 480 under minwine, with the user's Steam (D787);
+  steam-check [--x86] [--bridge [--only <name>...] | --steam-dll]
+                                              SteamAPI_Init as app 480 under minwine, with the user's Steam (D787);
+                                              --x86: the 32-bit program and bridge (D1181); with --steam-dll it loads
+                                              Valve's Steam.dll and calls its first exports (D1184);
                                               --bridge asks the bridge itself for every described interface version
                                               and makes a few calls, without a steam_api64.dll (D1039);
                                               --only makes only the calls named (`inventory.*`, D1050)
@@ -118,11 +125,13 @@ Checks
   check-platform-deps                         platform reaches no runtime, NT or guest crate (plan §4)
   fetch-tools                                 download and verify the pinned CMake, SDL3, FAudio, DXVK, vkd3d-proton, DXVK-NVAPI and Mesa archives (xtask/deps.toml)
   dxvk-stage                                  the pinned DXVK's x64 DLLs, hash-checked, into target/guest/system32 (D762),
-                                              its licence into target/guest/licenses/dxvk (D823)
+                                              the 32-bit ones into target/guest/syswow64 (D1170), its licence into
+                                              target/guest/licenses/dxvk (D823)
   vkd3d-stage                                 the pinned vkd3d-proton's x64 DLLs, hash-checked, into target/guest/system32, its licence
                                               into target/guest/licenses/vkd3d-proton (D765; needs dxvk-stage's DXGI)
-  nvapi-stage                                 the pinned DXVK-NVAPI's nvapi64.dll, hash-checked, into target/guest/system32, its
-                                              licence into target/guest/licenses/dxvk-nvapi (D1080; needs both of the above)
+  nvapi-stage                                 the pinned DXVK-NVAPI's nvapi64.dll, hash-checked, into target/guest/system32, the
+                                              32-bit nvapi.dll into target/guest/syswow64 (D1170), its licence into
+                                              target/guest/licenses/dxvk-nvapi (D1080; needs both of the above)
   mesa-stage                                  the pinned Mesa's x64 opengl32.dll and libgallium_wgl.dll, hash-checked, into
                                               target/guest/system32, the 32-bit ones into target/guest/syswow64 (D1149), the
                                               licences into target/guest/licenses/mesa (D1087)
@@ -177,8 +186,8 @@ Checks
                                               and SHA256SUMS; a dirty tree is refused unless --allow-dirty (`-dirty`);
                                               --version makes a release's version the label (D1055)
   package-check [TARBALL]                     extract a package under target/package-work/check and run its bin/minwine:
-                                              --version, hello.exe with a scratch HOME, Steam's path verbs from a scratch
-                                              compatibilitytools.d, the launcher's refusal of an older glibc
+                                              --version, hello.exe with a scratch HOME, the 32-bit Direct3D DLLs, Steam's
+                                              path verbs from a scratch compatibilitytools.d, the launcher's refusal of an older glibc
   ci [--release] [--without-math-reference]   fmt, clippy, tests, check-lints, check-guest-unsafe,
                                               check-nt-layer-deps, faudio-check, apiset-table --check, api-status --strict;
                                               --release builds clippy and every test in the release profile
@@ -461,6 +470,10 @@ fn main() -> ExitCode {
         "unicode-tables" => {
             let check = take_flag(&mut args, "--check");
             no_more(&args).and_then(|()| unicode::run(&root, check))
+        }
+        "cxx-names" => {
+            let check = take_flag(&mut args, "--check");
+            no_more(&args).and_then(|()| cxxnames::run(&root, check))
         }
         "vk-gen" => vkgen::run(&root, &args),
         "steam-gen" => steamgen::run(&root, &args),

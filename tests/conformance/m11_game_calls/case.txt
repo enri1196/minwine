@@ -1,0 +1,10 @@
+# M11, D1202, self-checking (tests/guest-progs/m11_game_calls.c): OpenFile,
+# dbghelp's older symbol calls, Shell_NotifyIcon and ReportFault.
+# No goldens: it must exit 0 (D49).
+# D1203: advapi32 TraceMessage.
+# "observe" lines print what native run 51756426351
+# (docs/m11-evidence/wow64-games/) left open (D1240, D1241).
+exe = m11_game_calls.exe
+since = M11
+oracle = no
+profiles = no-display

@@ -523,8 +523,9 @@ pub mod gdi_dc {
     /// changes it. The value is the previous one.
     pub const STATE: u64 = 0;
     /// `[hdc, which, x, y, out*]`: SetViewportOrgEx (0), SetWindowOrgEx (1),
-    /// OffsetWindowOrgEx (2), SetBrushOrgEx (3), MoveToEx (4); the previous
-    /// point into the POINT at `out` unless NULL.
+    /// OffsetWindowOrgEx (2), SetBrushOrgEx (3), MoveToEx (4),
+    /// OffsetViewportOrgEx (5, D1200); the previous point into the POINT at
+    /// `out` unless NULL.
     pub const POINT: u64 = 1;
     /// `[hdc, points*, count]`: DPtoLP, in place.
     pub const DP_TO_LP: u64 = 2;
@@ -644,6 +645,17 @@ pub mod gdi_dc {
     /// `[dst, w | h << 32, x, y, src, sx, sy, hbitmap, mx, my, rop4]`:
     /// MaskBlt (D1139).
     pub const MASK_BLT: u64 = 46;
+    /// `[hdc, window, how, x, y, dx, dy, out*]`: the viewport's (0) or the
+    /// window's (1) extent read (0), set to `x`, `y` (1) or scaled by `x` /
+    /// `dx`, `y` / `dy` (2); the previous one into the SIZE at `out` unless
+    /// NULL (D1200).
+    pub const EXTENT: u64 = 47;
+    /// `[hdc, OBJ_*]`: GetCurrentObject (D1200).
+    pub const CURRENT_OBJECT: u64 = 48;
+    /// `[hdc, x, y]`: PtVisible; sets [`OK`] (D1200).
+    pub const PT_VISIBLE: u64 = 49;
+    /// `[handle]`: GetObjectType (D1200).
+    pub const OBJECT_TYPE: u64 = 50;
 }
 
 crate::abi_struct! {
@@ -1018,6 +1030,11 @@ pub mod xaudio2 {
     /// `[handle*, listener*, emitter*, flags, dsp*]`: X3DAudioCalculate;
     /// S_FALSE when the structures are out of bounds (nothing written).
     pub const X3D_CALC: u64 = 45;
+    /// `[voice, index]`: high half the kind of that effect of the voice's
+    /// chain (`xaudio2::effect::Kind::code`). A 32-bit program's volume
+    /// meter levels hold 4-byte pointers, which `xaudio2_9.dll` widens
+    /// before [`EFFECT_GET`] (D1185).
+    pub const EFFECT_KIND: u64 = 46;
 
     /// The send count that stands for a NULL send list (the mastering
     /// voice).
@@ -1461,6 +1478,17 @@ pub mod mouse {
     /// GetLastInputInfo (D798): the message time of the last input event
     /// the process's surfaces received, or of the runtime's start.
     pub const LAST_INPUT: u64 = 16;
+    /// `[InjectedInput*, count]`: SendInput (D1208): `count` (at most
+    /// [`SEND_MAX`]) of [`super::InjectedInput`], in order. The number
+    /// inserted in the low 16 bits; the Win32 error that stopped it (0 for
+    /// none) in the high 32; and [`SEND_HELD`] when it stopped after an
+    /// event a low-level hook has to see first: the caller asks [`HELD`]
+    /// until it is through, then sends the rest.
+    pub const SEND_INPUT: u64 = 17;
+    /// Is input held for a low-level hook (D442)? 1 or 0.
+    pub const HELD: u64 = 18;
+    pub const SEND_HELD: u64 = 1 << 16;
+    pub const SEND_MAX: usize = 16;
     /// The hover timer's id on the tracked window (consumed by retrieval
     /// like the caret's, D430).
     pub const HOVER_TIMER: u64 = 0xFFFF_0B0E;
@@ -1479,6 +1507,31 @@ crate::abi_struct! {
         pub hwnd: u64 = 8,
         /// The hover time; 0 for none.
         pub hover: u64 = 16,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 32, no_padding, plain)]
+    /// One event of [`mouse::SEND_INPUT`] (D1208): an INPUT in one layout for
+    /// both widths. Written by user32 `inject.rs`, read by runtime
+    /// `inject.rs`.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct InjectedInput {
+        /// `dwExtraInfo`.
+        pub extra: u64 = 0,
+        /// INPUT_MOUSE (0) or INPUT_KEYBOARD (1).
+        pub kind: u32 = 8,
+        /// `dwFlags`: MOUSEEVENTF_* or KEYEVENTF_*.
+        pub flags: u32 = 12,
+        /// The event's time stamp in milliseconds; 0 for the system's.
+        pub time: u32 = 16,
+        /// A mouse event's `mouseData`; a key's `wVk`.
+        pub data: u32 = 20,
+        /// A mouse event's `dx`; a key's `wScan`.
+        pub x: i32 = 24,
+        /// A mouse event's `dy`; 0 for a key.
+        pub y: i32 = 28,
     }
 }
 
@@ -1633,7 +1686,8 @@ pub mod keyboard {
     /// for a value outside 0 to 255).
     pub const GET_KEY_STATE: u64 = 0;
     /// `[vk]`: GetAsyncKeyState: 0x8000 for a key the process saw go down
-    /// and not up while it held the keyboard, else 0.
+    /// and not up while it held the keyboard, with 1 for one that went down
+    /// since this was last asked for it (D1263).
     pub const GET_ASYNC: u64 = 1;
     /// `[buffer*]`: GetKeyboardState: the input state's 256 bytes.
     pub const GET_STATE: u64 = 2;

@@ -1,0 +1,9 @@
+# m10_vulkan_window in a 32-bit process, self-checking
+# (tests/guest-progs/m11_wow64_vulkan_window.c, D1165 to D1167). Needs a
+# Wayland display and a Vulkan driver that presents there. No native run, as
+# that case.
+exe = m11_wow64_vulkan_window.exe
+since = M11
+oracle = no
+timeout-seconds = 120
+profiles = nested-wayland physical-desktop

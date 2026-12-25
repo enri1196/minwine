@@ -32,6 +32,19 @@ fn mszip_blocks_reach_back_into_the_previous_blocks() {
 }
 
 #[test]
+fn lzx_blocks_are_one_stream() {
+    // No translation (one bit 0), an uncompressed block (3) of 6 bytes, then
+    // the three recent offsets and the data, over two CFDATA blocks.
+    let mut first = vec![0x00, 0x30, 0x60, 0x00];
+    first.extend_from_slice(&[1, 0, 0, 0].repeat(3));
+    first.extend_from_slice(b"abcd");
+    let blocks = [(first, 4), (b"ef".to_vec(), 2)];
+    let c = cabinet(0x0F03, &blocks, &[("one", 0, 3), ("two", 3, 3)], None);
+    let got = Cabinet::parse(&c).unwrap().extract(|_| true).unwrap();
+    assert_eq!((got[0].1.as_slice(), got[1].1.as_slice()), (&b"abc"[..], &b"def"[..]));
+}
+
+#[test]
 fn reserved_fields_are_skipped() {
     let c = cabinet(NONE, &[(b"hello".to_vec(), 5)], &[("h", 0, 5)], Some((20, 3, 2)));
     let cab = Cabinet::parse(&c).unwrap();
@@ -64,9 +77,12 @@ fn bad_cabinets_are_errors() {
     let mut folder = good.clone();
     folder[files_at + 8] = 1;
     assert_eq!(Cabinet::parse(&folder).unwrap_err(), CabError::Corrupt("a file's folder index"));
-    // LZX (3) with a 21-bit window, as `typeCompress` writes it.
-    let lzx = cabinet(0x1503, &[(b"x".to_vec(), 1)], &[("x", 0, 1)], None);
-    assert_eq!(Cabinet::parse(&lzx).unwrap().extract(|_| true).unwrap_err(), CabError::Unsupported(0x1503));
+    // Quantum (2), with its level and memory as `typeCompress` writes them.
+    let quantum = cabinet(0x1472, &[(b"x".to_vec(), 1)], &[("x", 0, 1)], None);
+    assert_eq!(Cabinet::parse(&quantum).unwrap().extract(|_| true).unwrap_err(), CabError::Unsupported(0x1472));
+    // LZX (3) with a 21-bit window, cut short.
+    let lzx = cabinet(0x1503, &[(b"xx".to_vec(), 1)], &[("x", 0, 1)], None);
+    assert_eq!(Cabinet::parse(&lzx).unwrap().extract(|_| true).unwrap_err(), CabError::Truncated);
     // A file past its folder's data.
     let short = cabinet(NONE, &[(b"ab".to_vec(), 2)], &[("x", 0, 3)], None);
     assert_eq!(Cabinet::parse(&short).unwrap().extract(|_| true).unwrap_err(), CabError::Truncated);

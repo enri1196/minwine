@@ -62,6 +62,13 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
     fn MapViewOfFile(section: SPtr, access: u32, hi: u32, lo: u32, size: Ptr) -> u64;
     fn UnmapViewOfFile(address: Ptr) -> u32;
     fn CreateFileA(name: Ptr, access: u32, share: u32, sa: Ptr, disposition: u32, flags: u32, template: SPtr) -> u64;
+    fn SearchPathA(path: Ptr, name: Ptr, ext: Ptr, n: u32, buf: Ptr, part: Ptr) -> u32;
+    fn GetFullPathNameA(name: Ptr, n: u32, buf: Ptr, part: Ptr) -> u32;
+    fn DeleteFileA(name: Ptr) -> u32;
+    fn GetDriveTypeA(root: Ptr) -> u32;
+    fn GetFileTime(file: SPtr, created: Ptr, accessed: Ptr, written: Ptr) -> u32;
+    fn FileTimeToLocalFileTime(from: Ptr, to: Ptr) -> u32;
+    fn FileTimeToDosDateTime(time: Ptr, date: Ptr, dos_time: Ptr) -> u32;
     fn CreateTimerQueueTimer(
         out: Ptr,
         queue: Ptr,
@@ -99,6 +106,7 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
         pi: Ptr,
     ) -> u32;
     fn GetFileType(file: SPtr) -> u32;
+    fn GetProcessMitigationPolicy(process: SPtr, policy: u32, buffer: Ptr, length: Ptr) -> u32;
     fn GetNumaHighestNodeNumber(highest: Ptr) -> u32;
     fn GetNumaProximityNodeEx(proximity: u32, node: Ptr) -> u32;
     fn GlobalMemoryStatusEx(status: Ptr) -> u32;

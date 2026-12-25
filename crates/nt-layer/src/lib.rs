@@ -426,6 +426,8 @@ pub struct NtLayer {
     /// reactor, D257), set by the runtime; without one they run on the
     /// blocking executor.
     executor: Option<Arc<dyn pending::Executor>>,
+    /// The threads' TLS cells (D1216), set by the runtime.
+    pub(crate) tls_cells: Option<Arc<dyn threads::TlsCells>>,
     /// Asynchronous regular-file reads are tried on the calling thread
     /// before the executor (D392); off under D262's diagnostic hold, and
     /// for tests that drive the executor with reads the page cache holds.
@@ -570,6 +572,7 @@ impl NtLayer {
             pending: pending::Requests::new(pending::RequestLimits::default()),
 
             executor: None,
+            tls_cells: None,
             try_cached_reads: true,
             process_event,
             always_signaled,
@@ -925,9 +928,10 @@ impl NtLayer {
     }
 
     /// How other threads stop thread `tid` (D1106): its park state, with its
-    /// start registers, before it starts.
-    pub fn set_thread_park(&mut self, tid: u32, park: Arc<sys::park::ParkState>) {
-        threads::set_park(self, tid, park);
+    /// start registers, before it starts; and its TEB, which its creator may
+    /// ask for as soon as it has the handle.
+    pub fn set_thread_park(&mut self, tid: u32, teb: u64, park: Arc<sys::park::ParkState>) {
+        threads::set_park(self, tid, teb, park);
     }
 
     /// Thread `tid`, which another thread ended (D1106), has left guest code
@@ -1055,6 +1059,12 @@ impl NtLayer {
     /// off so that their cached reads still reach it.
     pub fn set_try_cached_reads(&mut self, on: bool) {
         self.try_cached_reads = on;
+    }
+
+    /// Install how `ThreadZeroTlsCell` reaches the threads' TLS cells
+    /// (D1216); without it the class is `STATUS_NOT_IMPLEMENTED`.
+    pub fn set_tls_cells(&mut self, cells: Arc<dyn threads::TlsCells>) {
+        self.tls_cells = Some(cells);
     }
 
     /// Install the executor of asynchronous requests (D257).
