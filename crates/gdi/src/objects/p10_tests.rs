@@ -535,6 +535,11 @@ fn transforms_change_and_answer() {
     assert_eq!(get(sel::PAGE_TO_DEVICE), Ok(Matrix { dx: 10.0, dy: 20.0, ..Matrix::IDENTITY }));
     assert_eq!(get(sel::WORLD_TO_DEVICE).unwrap(), world(&g).then(&get(sel::PAGE_TO_DEVICE).unwrap()));
     let back = get(sel::DEVICE_TO_WORLD).unwrap();
+    // A device coordinate has 27 bits and its sign (Learn, LPtoDP).
+    let far = 1 << 26;
+    assert_eq!(g.lp_to_dp(dc, &[(1, 0), (0, -far)]), Err(0));
+    assert_eq!(g.lp_to_dp(dc, &[(0, far)]), Ok(vec![(21 - (1 << 27), 33)]));
+    assert_eq!(g.lp_to_dp(dc, &[(0, far + 11)]), Err(0));
     // (1, 0) turns to (5, 8), doubles to (11, 15) and moves to (21, 35).
     assert_eq!(g.lp_to_dp(dc, &[(1, 0), (0, 0)]), Ok(vec![(21, 35), (21, 33)]));
     assert_eq!(back.apply(21.0, 35.0), (1.0, 0.0));
@@ -551,13 +556,17 @@ fn text_spacing_is_a_dcs() {
     let mut g = Gdi::new();
     let dc = g.create_compatible_dc(0, 7).unwrap();
     assert_eq!(g.dc_value(dc, sel::VALUE_CHAR_EXTRA, Some(-3i32 as u32)), Ok(0));
+    g.breaks_drawn(dc, 7);
+    g.set_justification(dc, 70_000, 2).unwrap();
+    assert_eq!(g.text_spacing(dc), Ok((-3, (70_000, 2), 0)), "nothing justified before");
+    g.breaks_drawn(dc, 3);
     g.set_justification(dc, 70_000, 2).unwrap();
     g.save_dc(dc).unwrap();
     assert_eq!(g.dc_value(dc, sel::VALUE_CHAR_EXTRA, Some(5)), Ok(-3i32 as u32));
     g.set_justification(dc, 0, 0).unwrap();
-    assert_eq!(g.text_spacing(dc), Ok((5, (0, 0))));
+    assert_eq!(g.text_spacing(dc), Ok((5, (0, 0), 0)));
     g.restore_dc(dc, -1).unwrap();
-    assert_eq!(g.text_spacing(dc), Ok((-3, (70_000, 2))));
+    assert_eq!(g.text_spacing(dc), Ok((-3, (70_000, 2), 1)));
     assert_eq!(g.text_spacing(0x1234), Err(err::INVALID_HANDLE));
     assert_eq!(g.set_justification(0x1234, 1, 1), Err(err::INVALID_HANDLE));
 }

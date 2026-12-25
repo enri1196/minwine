@@ -228,7 +228,7 @@ fn floor16(v: i32) -> i32 {
 }
 
 fn ceil16(v: i32) -> i32 {
-    -(-v).div_euclid(65536)
+    (i64::from(v) + 65535).div_euclid(65536) as i32
 }
 
 /// The glyph of `code` in the face, or its default glyph: the glyph of
@@ -426,7 +426,7 @@ impl Engine {
 
     /// The left edge and the width of each glyph's black box in `f`, those
     /// GetGlyphOutline gives (GetCharABCWidths' A and B). `None` for a face
-    /// without outlines.
+    /// without outlines, whose glyphs have no such box here.
     pub fn black_boxes(&mut self, f: &Font, glyphs: &[u16]) -> Option<Vec<(i32, i32)>> {
         self.with_face(f, |face, italic_face| {
             if !has_outlines(face) {

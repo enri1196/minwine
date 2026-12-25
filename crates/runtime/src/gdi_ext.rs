@@ -396,14 +396,16 @@ impl<H: Host> Runtime<H> {
     /// The character and ABC width functions: `[first, count, codes*, out*,
     /// kind]`. A character the font lacks is as wide as the default
     /// character (Learn, GetCharWidth32). The DC's spacing is not part of a
-    /// width, and the ABC widths of a face without outlines fail (Learn:
-    /// only TrueType fonts have them).
+    /// width. A face without outlines has no ABC widths (Learn: only TrueType
+    /// fonts have them), but GetCharABCWidthsFloat works for any font (Learn):
+    /// there the whole advance is B. Its values are those of the glyph that is
+    /// drawn, so they are whole numbers where a logical unit is a pixel.
     fn char_widths(&self, hdc: u64, [first, count, codes, out, kind]: [u64; 5]) -> R {
         use sel::text as t;
         let units = if codes != 0 {
             self.read_units(codes, count)?
         } else {
-            if first + count > 0x1_0000 {
+            if first.saturating_add(count) > 0x1_0000 {
                 return Err(err::INVALID_PARAMETER);
             }
             (first..first + count).map(|c| c as u16).collect()
@@ -421,18 +423,23 @@ impl<H: Host> Runtime<H> {
             (false, false) => m.iter().flat_map(|m| f.units(m.advance).to_le_bytes()).collect(),
             (false, true) => m.iter().flat_map(|m| float(m.exact).to_le_bytes()).collect(),
             (true, float_abc) => {
-                let boxes = e.black_boxes(&f.font, &glyphs).ok_or(err::NOT_SUPPORTED)?;
+                let boxes = match e.black_boxes(&f.font, &glyphs) {
+                    Some(b) => b,
+                    None if float_abc => m.iter().map(|m| (0, m.advance)).collect(),
+                    None => return Err(err::NOT_SUPPORTED),
+                };
                 let mut b = Vec::new();
                 for (m, (left, width)) in m.iter().zip(boxes) {
                     if float_abc {
-                        let (l, r) = m.ink.unwrap_or((0.0, 0.0));
-                        let abc = AbcFloat { a: float(l), b: float(r - l), c: float(m.exact - r) };
+                        let c = i64::from(m.advance) - i64::from(left) - i64::from(width);
+                        let abc = AbcFloat { a: float(left as f32), b: float(width as f32), c: float(c as f32) };
                         let mut one = [0u8; AbcFloat::SIZE];
                         abc.write_to(&mut one);
                         b.extend(one);
                     } else {
                         let (a, width) = (f.units(left), f.units(width).max(1));
-                        let abc = Abc { a, b: width as u32, c: f.units(m.advance) - a - width };
+                        let abc =
+                            Abc { a, b: width as u32, c: f.units(m.advance).saturating_sub(a).saturating_sub(width) };
                         let mut one = [0u8; Abc::SIZE];
                         abc.write_to(&mut one);
                         b.extend(one);

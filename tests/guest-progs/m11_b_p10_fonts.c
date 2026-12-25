@@ -238,9 +238,9 @@ static void kerning(void) {
     DeleteObject(SelectObject(dc, was));
 }
 
-/// The extent of "A A" and where the ink of its two As starts. (Where the last
-/// character ends is the text's width; Wine 11.23 leaves the character extra
-/// out of the one and not of the other.)
+/// The extent of "A A" and where the ink of its two As starts. (Not where the
+/// last character ends: it does not fit within the 20, and Learn says that
+/// only the ends of those that do are filled.)
 static void spaced(const char *name) {
     const WCHAR *text = L"A A";
     SIZE s = {-1, -1};

@@ -215,18 +215,59 @@ static void world(const char *name) {
     xform(name, ok, &x);
 }
 
-/// GetTransform is in no header; the numbers are the program's own names.
-static void transforms(void) {
-    BOOL(WINAPI * get)(HDC, DWORD, XFORM *) = (void *)GetProcAddress(GetModuleHandleA("gdi32"), "GetTransform");
-    static const DWORD which[] = {0x203, 0x304, 0x204, 0x402};
-    for (int i = 0; i < 4; i++) {
-        char name[32];
-        XFORM x = {9, 9, 9, 9, 9, 9};
-        BOOL ok = get(dc, which[i], &x);
-        sprintf(name, "GetTransform %lx", which[i]);
-        xform(name, ok, &x);
-    }
+/// GetTransform is in no header and on no page of Learn: the numbers are known
+/// from Wine alone. What they convert is checked by how the answers relate to
+/// each other and to documented functions.
+typedef BOOL(WINAPI *get_transform)(HDC, DWORD, XFORM *);
+static get_transform between;
 
+static BOOL same(const XFORM *a, const XFORM *b) {
+    const float *p = &a->eM11, *q = &b->eM11;
+    for (int i = 0; i < 6; i++)
+        if (p[i] - q[i] > 1e-4f || q[i] - p[i] > 1e-4f) return FALSE;
+    return TRUE;
+}
+
+static void relation(const char *name, BOOL holds) {
+    printf("%s: %s\n", name, holds ? "yes" : "no");
+}
+
+static void conversions(void) {
+    enum { DEVICE_WORLD = 0x402, PAGE_DEVICE = 0x304, WORLD_DEVICE = 0x204, WORLD_PAGE = 0x203 };
+    const XFORM one = {1, 0, 0, 1, 0, 0}, shear = {4, 1, 0, 0.5f, -6, 12};
+    XFORM back = {0}, out = {0}, page = {0}, first = {0}, x, was;
+    between = (get_transform)GetProcAddress(GetModuleHandleA("gdi32"), "GetTransform");
+    int saved = SaveDC(dc);
+    SetGraphicsMode(dc, GM_ADVANCED);
+    SetMapMode(dc, MM_ANISOTROPIC);
+    SetWindowExtEx(dc, 8, 50, NULL);
+    SetViewportExtEx(dc, -16, 25, NULL);
+    SetWindowOrgEx(dc, 40, -30, NULL);
+    SetWorldTransform(dc, &shear);
+
+    relation("every one answers", between(dc, DEVICE_WORLD, &back) && between(dc, PAGE_DEVICE, &page) &&
+                                      between(dc, WORLD_DEVICE, &out) && between(dc, WORLD_PAGE, &first));
+    relation("out and back is the identity", CombineTransform(&x, &out, &back) && same(&x, &one));
+    relation("back and out is, too", CombineTransform(&x, &back, &out) && same(&x, &one));
+    relation("through the page is all the way", CombineTransform(&x, &first, &page) && same(&x, &out));
+    relation("the first part is the world transform", GetWorldTransform(dc, &x) && same(&x, &first) && same(&x, &shear));
+    relation("they are not all one", !same(&out, &back) && !same(&out, &page) && !same(&out, &first));
+
+    POINT p = {24, -8};
+    float px = p.x * out.eM11 + p.y * out.eM21 + out.eDx, py = p.x * out.eM12 + p.y * out.eM22 + out.eDy;
+    relation("LPtoDP goes all the way", LPtoDP(dc, &p, 1) && p.x == (LONG)px && p.y == (LONG)py);
+    relation("DPtoLP goes back", DPtoLP(dc, &p, 1) && p.x == 24 && p.y == -8);
+
+    was = first;
+    SetViewportOrgEx(dc, 100, 3, NULL);
+    relation("the world transform has no part in the page's", between(dc, WORLD_PAGE, &x) && same(&x, &was));
+    was = page;
+    relation("a moved viewport has", between(dc, PAGE_DEVICE, &x) && x.eDx - was.eDx == 100 && x.eDy - was.eDy == 3);
+    ModifyWorldTransform(dc, NULL, MWT_IDENTITY);
+    relation("without a world transform the page is all", between(dc, WORLD_DEVICE, &x) &&
+                                                             between(dc, PAGE_DEVICE, &page) && same(&x, &page) &&
+                                                             between(dc, WORLD_PAGE, &x) && same(&x, &one));
+    RestoreDC(dc, saved);
 }
 
 static void mapping(void) {
@@ -240,7 +281,6 @@ static void mapping(void) {
     SetWindowExtEx(dc, 10, 4, NULL);
     SetViewportExtEx(dc, 5, -8, NULL);
     points("MM_ANISOTROPIC");
-    transforms();
     CALL(LPtoDP(dc, NULL, 0));
 
     world("a new DC's world transform");
@@ -252,7 +292,6 @@ static void mapping(void) {
     CALL(ModifyWorldTransform(dc, &twice, MWT_RIGHTMULTIPLY));
     world("twice after it");
     points("all of it");
-    transforms();
     CALL(ModifyWorldTransform(NULL, &twice, MWT_LEFTMULTIPLY));
     world("as it was");
     CALL(ModifyWorldTransform(dc, NULL, MWT_IDENTITY));
@@ -267,7 +306,7 @@ static void mapping(void) {
     x = turn;
     xform("into its own operand", CombineTransform(&x, &x, &twice), &x);
     xform("singular", CombineTransform(&x, &flat, &twice), &x);
-
+    conversions();
 }
 
 int main(void) {

@@ -20,6 +20,7 @@ const BAD_POINTER: u32 = 998;
 const INVALID_HANDLE: u32 = 6;
 const INVALID_PARAMETER: u32 = 87;
 const NOT_SUPPORTED: u32 = 50;
+const NOT_ENOUGH_MEMORY: u32 = 8;
 const ETO_OPAQUE: u64 = 2;
 const ETO_CLIPPED: u64 = 4;
 const ETO_GLYPH_INDEX: u64 = 0x10;
@@ -40,6 +41,8 @@ const GDI_ERROR: u64 = 0xFFFF_FFFF;
 pub(crate) struct Drawn {
     pub cov: Mask,
     pub cell: Rect,
+    /// The break characters that got SetTextJustification's space.
+    pub breaks: i32,
 }
 
 /// A DC's font as its text is measured and drawn. The font's height, the
@@ -120,7 +123,7 @@ impl<H: Host> Runtime<H> {
 
     /// The font of `hdc` for its mapping, with its spacing.
     pub(crate) fn device_font(&self, hdc: u64) -> std::result::Result<DeviceFont, u32> {
-        let (mut lf, (sx, sy), (extra, (more, breaks))) = {
+        let (mut lf, (sx, sy), (extra, (more, breaks), drawn)) = {
             let g = lock(&self.gdi);
             (g.dc_logfont(hdc)?, g.dc_scales(hdc)?, g.text_spacing(hdc)?)
         };
@@ -133,7 +136,7 @@ impl<H: Host> Runtime<H> {
             font = self.realize(&lf)?;
         }
         let mut f = DeviceFont { font, height, scale: sy, stretch: sx / sy };
-        f.font.spacing = Spacing { extra: f.pixels(extra.into()), justify: (f.pixels(more.into()), breaks) };
+        f.font.spacing = Spacing { extra: f.pixels(extra.into()), justify: (f.pixels(more.into()), breaks), drawn };
         Ok(f)
     }
 
@@ -156,12 +159,13 @@ impl<H: Host> Runtime<H> {
 
     /// `units` laid out from its cell's top-left: by the font, or one unit
     /// at a time at the advances `dx` gives (ExtTextOut's lpDx), which the
-    /// DC's spacing does not add to (inferred).
-    fn render(&self, f: &text::Font, units: &[u16], dx: Option<&[i32]>) -> (i32, Mask) {
+    /// DC's spacing does not add to (inferred): the width, the breaks the
+    /// spacing was added to, and what it covers.
+    fn render(&self, f: &text::Font, units: &[u16], dx: Option<&[i32]>) -> (i32, i32, Mask) {
         let mut e = lock(&self.fonts);
         let Some(dx) = dx else {
             let (l, m) = e.render(f, units);
-            return (l.width, m);
+            return (l.width, l.breaks, m);
         };
         let mut f = f.clone();
         f.spacing = Spacing::default();
@@ -170,15 +174,15 @@ impl<H: Host> Runtime<H> {
         for (i, n, pen) in pieces {
             mask.merge(&e.render(&f, &units[i..i + n]).1, pen, 0);
         }
-        (width, mask)
+        (width, 0, mask)
     }
 
     /// As [`Runtime::render`], the outlines.
-    fn outline(&self, f: &text::Font, units: &[u16], dx: Option<&[i32]>) -> (i32, Outline) {
+    fn outline(&self, f: &text::Font, units: &[u16], dx: Option<&[i32]>) -> (i32, i32, Outline) {
         let mut e = lock(&self.fonts);
         let Some(dx) = dx else {
             let (l, o) = e.outline(f, units);
-            return (l.width, o);
+            return (l.width, l.breaks, o);
         };
         let mut f = f.clone();
         f.spacing = Spacing::default();
@@ -193,7 +197,7 @@ impl<H: Host> Runtime<H> {
             all.glyphs.extend(glyphs);
             all.lines.extend(o.lines.iter().map(by));
         }
-        (width, all)
+        (width, 0, all)
     }
 
     /// The cell of text `width` device pixels wide at (`x`, `y`) of the
@@ -226,10 +230,14 @@ impl<H: Host> Runtime<H> {
         dx: Option<&[i32]>,
     ) -> std::result::Result<Drawn, u32> {
         let f = self.device_font(hdc)?;
+        if f.font.size > text::MAX_DRAWN {
+            self.restriction("font-size", "partial", "text in a font this large is not drawn: ERROR_NOT_ENOUGH_MEMORY");
+            return Err(NOT_ENOUGH_MEMORY);
+        }
         let dx = dx.map(|dx| f.advances(dx));
-        let (width, cov) = self.render(&f.font, units, dx.as_deref());
+        let (width, breaks, cov) = self.render(&f.font, units, dx.as_deref());
         let cov = if f.stretch == 1.0 { cov } else { cov.stretch(f.stretch) };
-        Ok(Drawn { cov, cell: self.text_cell(hdc, at, f.wide(width), &f.font.metrics)? })
+        Ok(Drawn { cov, cell: self.text_cell(hdc, at, f.wide(width), &f.font.metrics)?, breaks })
     }
 
     /// Text in an open path (Learn, BeginPath and TextOut): the outlines of
@@ -239,7 +247,7 @@ impl<H: Host> Runtime<H> {
     fn text_to_path(&self, hdc: u64, at: (i32, i32), units: &[u16], dx: Option<&[i32]>) -> R {
         let f = self.device_font(hdc)?;
         let dx = dx.map(|dx| f.advances(dx));
-        let (width, o) = self.outline(&f.font, units, dx.as_deref());
+        let (width, breaks, o) = self.outline(&f.font, units, dx.as_deref());
         let cell = self.text_cell(hdc, at, f.wide(width), &f.font.metrics)?;
         let mut path = Path::default();
         let mut add = |figure: &Figure| {
@@ -262,7 +270,9 @@ impl<H: Host> Runtime<H> {
             figures.iter().for_each(&mut add);
         }
         o.lines.iter().for_each(&mut add);
-        g.to_path(hdc, &path, false).map(u64::from)
+        let done = g.to_path(hdc, &path, false)?;
+        g.breaks_drawn(hdc, breaks);
+        Ok(done.into())
     }
 
     /// Draw `units` in `font`, not the DC's own, with the cell's top left at
@@ -276,7 +286,7 @@ impl<H: Host> Runtime<H> {
         clip: Rect,
         units: &[u16],
     ) -> std::result::Result<(), u32> {
-        let (_, cov) = self.render(font, units, None);
+        let (_, _, cov) = self.render(font, units, None);
         let cov =
             Coverage { left: x + cov.left, top: y + cov.top, width: cov.width, height: cov.height, alpha: &cov.alpha };
         let f = self.rt_frames();
@@ -340,6 +350,7 @@ impl<H: Host> Runtime<H> {
             alpha: &d.cov.alpha,
         };
         g.draw_text(hdc, mem, &f, &cov, opaque, clip)?;
+        g.breaks_drawn(hdc, d.breaks);
         Ok(1)
     }
 
@@ -348,13 +359,13 @@ impl<H: Host> Runtime<H> {
     /// the text at `size`; each when it is not NULL.
     pub(crate) fn write_extents(&self, f: &DeviceFont, l: &Layout, [max, fit, dx, size]: [u64; 4]) -> R {
         let max = max as i64 as i32;
-        let ends: Vec<i32> = l.extents.iter().map(|&e| f.units(e)).collect();
+        let ends = || l.extents.iter().map(|&e| f.units(e));
         if fit != 0 && max >= 0 {
-            let n = ends.iter().take_while(|&&e| e <= max).count() as i32;
+            let n = ends().take_while(|&e| e <= max).count() as i32;
             self.write_i32s(fit, &[n])?;
         }
-        if dx != 0 && !ends.is_empty() {
-            self.write_i32s(dx, &ends)?;
+        if dx != 0 && !l.extents.is_empty() {
+            self.write_i32s(dx, &ends().collect::<Vec<_>>())?;
         }
         if size != 0 {
             self.write_i32s(size, &[f.units(l.width), f.height])?;
@@ -386,11 +397,8 @@ impl<H: Host> Runtime<H> {
                 Ok(1)
             }
             sel::EXTENT => {
-                if !lock(&self.gdi).is_dc(hdc) {
-                    return Err(INVALID_HANDLE);
-                }
-                let units = self.read_units(a[2], a[3])?;
                 let f = self.device_font(hdc)?;
+                let units = self.read_units(a[2], a[3])?;
                 let l = lock(&self.fonts).layout(&f.font, &units);
                 self.write_extents(&f, &l, [a[4], a[5], a[6], a[7]])
             }

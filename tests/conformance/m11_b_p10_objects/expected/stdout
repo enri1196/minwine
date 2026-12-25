@@ -1,10 +1,6 @@
 MM_TEXT: LPtoDP 1 0,0 10,20 -7,3 1001,-999
 with origins: LPtoDP 1 7,16 17,36 0,19 1008,-983
 MM_ANISOTROPIC: LPtoDP 1 9,28 14,-12 5,22 509,2026
-GetTransform 203: 1, in thousandths 1000 0 0 1000 0 0
-GetTransform 304: 1, in thousandths 500 0 0 -2000 8500 28000
-GetTransform 204: 1, in thousandths 500 0 0 -2000 8500 28000
-GetTransform 402: 1, in thousandths 2000 0 0 -500 -17000 14000
 LPtoDP(dc, NULL, 0) = 1
 a new DC's world transform: 1, in thousandths 1000 0 0 1000 0 0
 ModifyWorldTransform(dc, &turn, MWT_LEFTMULTIPLY) = 1
@@ -14,10 +10,6 @@ twice before it: 1, in thousandths 0 2000 -2000 0 6000 8000
 ModifyWorldTransform(dc, &twice, MWT_RIGHTMULTIPLY) = 1
 twice after it: 1, in thousandths 0 4000 -4000 0 13000 15000
 all of it: LPtoDP 1 15,-2 -25,-82 9,54 2013,-8010
-GetTransform 203: 1, in thousandths 0 4000 -4000 0 13000 15000
-GetTransform 304: 1, in thousandths 500 0 0 -2000 8500 28000
-GetTransform 204: 1, in thousandths 0 -8000 -2000 0 15000 -2000
-GetTransform 402: 1, in thousandths 0 -500 -125 0 -250 7500
 ModifyWorldTransform(NULL, &twice, MWT_LEFTMULTIPLY) = 0 (error 6)
 as it was: 1, in thousandths 0 4000 -4000 0 13000 15000
 ModifyWorldTransform(dc, NULL, MWT_IDENTITY) = 1
@@ -26,6 +18,17 @@ CombineTransform: 1, in thousandths 0 2000 -2000 0 11000 13000
 the other way round: 1, in thousandths 0 2000 -2000 0 6000 8000
 into its own operand: 1, in thousandths 0 2000 -2000 0 11000 13000
 singular: 1, in thousandths 2000 2000 2000 2000 1000 -1000
+every one answers: yes
+out and back is the identity: yes
+back and out is, too: yes
+through the page is all the way: yes
+the first part is the world transform: yes
+they are not all one: yes
+LPtoDP goes all the way: yes
+DPtoLP goes back: yes
+the world transform has no part in the page's: yes
+a moved viewport has: yes
+without a world transform the page is all: yes
 GetStretchBltMode(dc) = 1
 GetPolyFillMode(dc) = 1
 GetGraphicsMode(dc) = 1
