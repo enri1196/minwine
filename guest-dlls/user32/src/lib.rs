@@ -5,6 +5,7 @@
 #![no_std]
 #![allow(non_snake_case)]
 mod accel;
+mod caption;
 mod clipboard;
 mod combo;
 mod controls;
@@ -473,6 +474,10 @@ pub extern "system" fn CreateWindowExW(
     let instance = nt_types::wide(instance);
     let param = nt_types::wide(param);
     // CREATESTRUCTW stays on this Windows thread's guest stack until callbacks return.
+    if ex_style & mdi::WS_EX_MDICHILD != 0 && mdi::is_client(parent) {
+        let place = [x, y, width, height];
+        return mdi::create_child(parent, class, title, style, ex_style, place, instance, param);
+    }
     let loaded = class_menu(style, menu, class, instance);
     let mut cs = create_struct(ex_style, class, title, style, x, y, width, height, parent, loaded.0, instance, param);
     created(create(ptr::addr_of(&mut cs)), loaded)
@@ -531,6 +536,10 @@ pub extern "system" fn CreateWindowExA(
     let title_w = if title != 0 { proc::a_to_w(title) } else { None };
     let c = class_w.as_ref().map_or(class, |b| b.addr());
     let t = title_w.as_ref().map_or(0, |b| b.addr());
+    if ex_style & mdi::WS_EX_MDICHILD != 0 && mdi::is_client(parent) {
+        let place = [x, y, width, height];
+        return mdi::create_child(parent, c, t, style, ex_style, place, instance, param);
+    }
     let loaded = class_menu(style, menu, c, instance);
     let mut cs = create_struct(ex_style, c, t, style, x, y, width, height, parent, loaded.0, instance, param);
     created(create(ptr::addr_of(&mut cs)), loaded)
@@ -660,7 +669,11 @@ fn default_proc(hwnd: u64, message: u32, wparam: u64, lparam: u64, ansi: bool) -
             state::default_nccreate(hwnd, lparam, ansi);
             1
         }
-        proc::WM_SETTEXT => state::default_settext(hwnd, lparam, ansi),
+        proc::WM_SETTEXT => {
+            let r = state::default_settext(hwnd, lparam, ansi);
+            caption::repaint(hwnd, None);
+            r
+        }
         proc::WM_GETTEXT => state::default_gettext(hwnd, wparam, lparam, ansi),
         0x0E => state::default_gettextlength(hwnd, ansi),
         // BeginPaint and EndPaint validate (Task 23 run r1, paint-validated).
@@ -748,6 +761,14 @@ fn default_proc(hwnd: u64, message: u32, wparam: u64, lparam: u64, ansi: bool) -
         0xA1 if wparam == 5 => {
             SendMessageW(nt_types::narrow(hwnd), 0x112, nt_types::narrow(0xF090 | wparam), nt_types::narrow(lparam));
             0
+        }
+        // The frame of a child that user32 draws (D1314).
+        0xA1 if caption::button_down(hwnd, wparam, lparam) => 0,
+        0xA3 if caption::double_click(hwnd, wparam, lparam) => 0,
+        0x86 => {
+            // TRUE lets the change go on (Learn, WM_NCACTIVATE).
+            caption::repaint(hwnd, Some(wparam != 0));
+            1
         }
         // The keyboard cues' UI state (M9 Task 26, D397).
         0x127 => dialog::change_ui_state(hwnd, wparam),

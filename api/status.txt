@@ -8525,8 +8525,8 @@ gdi32.dll SetWindowExtEx                           tested   tests=conformance:m1
 gdi32.dll TranslateCharsetInfo                     partial  tests=conformance:m11_gdi_ansi,conformance:m11_wow64_gdi_ansi   # TCI_SRCLOCALE is ERROR_NOT_SUPPORTED (D1200)
 # D1201 (M11, WoW64): what BioShock, Batman: Arkham City and the libraries
 # beside them import from user32.
-user32.dll DefMDIChildProcA                         partial  tests=conformance:m11_user_ansi,conformance:m11_wow64_user_ansi   # the child messages Learn lists, sent to the client window; minwine has no MDICLIENT class (D1201)
-user32.dll DefMDIChildProcW                         partial  tests=conformance:m11_user_ansi,conformance:m11_wow64_user_ansi   # the child messages Learn lists, sent to the client window; minwine has no MDICLIENT class (D1201)
+user32.dll DefMDIChildProcA                         tested   tests=conformance:m11_user_ansi,conformance:m11_wow64_user_ansi,conformance:m11_b_p12_mdi,conformance:m11_b_p12_mdi_x86   # the messages Learn lists, for a child of an MDICLIENT; with another parent DefWindowProc (D1201, D1314)
+user32.dll DefMDIChildProcW                         tested   tests=conformance:m11_user_ansi,conformance:m11_wow64_user_ansi,conformance:m11_b_p12_mdi,conformance:m11_b_p12_mdi_x86   # the messages Learn lists, for a child of an MDICLIENT; with another parent DefWindowProc (D1201, D1314)
 user32.dll DrawTextA                                tested   tests=conformance:m11_user_ansi,conformance:m11_wow64_user_ansi   # DrawTextW over the converted text; DT_MODIFYSTRING converts back (D1201)
 user32.dll DrawTextExA                              tested   tests=conformance:m11_user_ansi,conformance:m11_wow64_user_ansi   # DrawTextExW over the converted text (D1201)
 user32.dll FlashWindow                              partial  tests=conformance:m11_user_ansi,conformance:m11_wow64_user_ansi   # the previous active state; no caption flashes (D1201)
@@ -8589,3 +8589,15 @@ advapi32.dll InitiateSystemShutdownA                partial  tests=conformance:m
 advapi32.dll InitiateSystemShutdownExA              partial  tests=conformance:m11_setup_imports,conformance:m11_wow64_setup_imports   # FALSE with ERROR_ACCESS_DENIED (inferred): no program turns off the host (D1230)
 advapi32.dll InitiateSystemShutdownExW              partial  tests=conformance:m11_setup_imports,conformance:m11_wow64_setup_imports   # FALSE with ERROR_ACCESS_DENIED (inferred): no program turns off the host (D1230)
 advapi32.dll InitiateSystemShutdownW                partial  tests=conformance:m11_setup_imports,conformance:m11_wow64_setup_imports   # FALSE with ERROR_ACCESS_DENIED (inferred): no program turns off the host (D1230)
+# P12 (D1314): user32, the MDI, layered windows, dialog lists, window queries, input and small state calls
+user32.dll ArrangeIconicWindows                 tested   tests=conformance:m11_b_p12_mdi,conformance:m11_b_p12_mdi_x86   #  (D1314)
+user32.dll CascadeChildWindows                  tested   tests=conformance:m11_b_p12_mdi,conformance:m11_b_p12_mdi_x86   #  (D1314)
+user32.dll CascadeWindows                       tested   tests=conformance:m11_b_p12_mdi,conformance:m11_b_p12_mdi_x86   #  (D1314)
+user32.dll CreateMDIWindowA                     tested   tests=conformance:m11_b_p12_mdi,conformance:m11_b_p12_mdi_x86   #  (D1314)
+user32.dll CreateMDIWindowW                     tested   tests=conformance:m11_b_p12_mdi,conformance:m11_b_p12_mdi_x86   #  (D1314)
+user32.dll DefFrameProcA                        tested   tests=conformance:m11_b_p12_mdi,conformance:m11_b_p12_mdi_x86   #  (D1314)
+user32.dll DefFrameProcW                        tested   tests=conformance:m11_b_p12_mdi,conformance:m11_b_p12_mdi_x86   #  (D1314)
+user32.dll ScrollChildren                       tested   tests=conformance:m11_b_p12_mdi,conformance:m11_b_p12_mdi_x86   #  (D1314)
+user32.dll TileChildWindows                     tested   tests=conformance:m11_b_p12_mdi,conformance:m11_b_p12_mdi_x86   #  (D1314)
+user32.dll TileWindows                          tested   tests=conformance:m11_b_p12_mdi,conformance:m11_b_p12_mdi_x86   #  (D1314)
+user32.dll TranslateMDISysAccel                 tested   tests=conformance:m11_b_p12_mdi,conformance:m11_b_p12_mdi_x86   #  (D1314)

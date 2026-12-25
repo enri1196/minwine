@@ -404,6 +404,8 @@ pub fn default_syscommand(hwnd: u64, wparam: u64, lparam: u64) -> Option<u64> {
             crate::menu::bar_mouse_loop(hwnd, lparam);
             Some(0)
         }
+        // SC_SIZE and SC_MOVE of a child, whose frame is user32's (D1314).
+        0xF000 | 0xF010 if crate::caption::move_size(hwnd, wparam, lparam) => Some(0),
         // SC_VSCROLL and SC_HSCROLL with the hit code: the bar's tracking
         // (M9 Task 28, D430; Windows sends 0xF080 with HTVSCROLL, r1).
         0xF070 | 0xF080 if matches!(wparam & 0xF, 6 | 7) => {

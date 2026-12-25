@@ -616,6 +616,8 @@ pub(crate) fn paint_nonclient(h: u64) {
             let mut b = r.abi();
             crate::draw::DrawEdge(nt_types::narrow(hdc), nt_types::narrow(ptr::addr_of(&mut b)), 0x2, 0xF);
         }
+        // Its title bar (D1314).
+        crate::caption::paint(h, hdc);
     }
     draw_window_bars(h, hdc);
     crate::ReleaseDC(nt_types::narrow(h), nt_types::narrow(hdc));
@@ -1118,9 +1120,14 @@ pub extern "system" fn scrollbar_proc(h: SPtr, m: u32, wp: Ptr, lp: SPtr) -> u64
 /// stays shown, disabled when it cannot scroll), keeping the caller's last
 /// error.
 pub(crate) fn set_bar(h: u64, bar: u32, max: i32, page: u32, pos: i32, keep: bool) {
+    set_bar_range(h, bar, (0, max), page, pos, keep);
+}
+
+/// [`set_bar`], with a first position other than 0.
+pub(crate) fn set_bar_range(h: u64, bar: u32, (min, max): (i32, i32), page: u32, pos: i32, keep: bool) {
     let e = ptr::last_error();
     let mask = sb::SIF_RANGE | sb::SIF_PAGE | sb::SIF_POS | if keep { sb::SIF_DISABLENOSCROLL } else { 0 };
-    let mut si = info(mask, 0, max, page, pos);
+    let mut si = info(mask, min, max, page, pos);
     SetScrollInfo(nt_types::narrow(h), bar as i32, nt_types::narrow(GuestPtr::of(&mut si).addr()), 1);
     ptr::set_last_error(e);
 }

@@ -251,6 +251,10 @@ pub(crate) fn default_hit_test(hwnd: u64, lparam: u64) -> u64 {
         // the client (D366, D370).
         return if y < oy { HTMENU as u64 } else { HTCLIENT as u64 };
     }
+    // A title bar or a sizing border (D1314).
+    if let Some(hit) = crate::caption::hit_test(hwnd, x, y) {
+        return hit as u64;
+    }
     if style(hwnd) & WS_BORDER != 0 {
         return HTBORDER as u64;
     }

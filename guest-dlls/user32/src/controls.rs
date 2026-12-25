@@ -122,6 +122,7 @@ pub(crate) fn register(instance: u64) {
     crate::listbox::register(instance);
     crate::combo::register(instance);
     crate::dialog::register(instance);
+    crate::mdi::register(instance);
 }
 
 pub(crate) fn send(h: u64, m: u32, wp: u64, lp: u64) -> u64 {
@@ -140,7 +141,7 @@ pub(crate) fn rect_of(h: u64) -> Rc {
 
 /// The window's text in a heap buffer, and its length: read as Windows'
 /// controls read theirs, with no WM_GETTEXT (run r3 traces show none).
-fn text_of(h: u64) -> Option<(HeapBlock, i32)> {
+pub(crate) fn text_of(h: u64) -> Option<(HeapBlock, i32)> {
     let n = crate::state::default_gettextlength(h, false);
     let b = crate::proc::buf(2 * (n + 1))?;
     ptr::write_u16(b.addr(), 0);

@@ -90,6 +90,21 @@ impl Item {
     pub fn is_separator(&self) -> bool {
         self.kind & mf::SEPARATOR != 0
     }
+
+    /// What the menu bar shows for the item: its [`label`], or a character for
+    /// one of the system's bitmaps (HBMMENU_SYSTEM and the HBMMENU_MBAR ones,
+    /// Learn's MENUITEMINFO), which a maximized MDI child puts there (D1314).
+    /// Another bitmap is not drawn in the bar.
+    pub fn bar_label(&self) -> Vec<u16> {
+        // The caller's bitmap handles are never this small.
+        match self.bitmap {
+            1 => vec![0x2261],
+            2 => vec![0x25A1],
+            3 | 6 => vec![0x2013],
+            5 | 7 => vec![0x00D7],
+            _ => label(self.text.as_deref().unwrap_or(&[])).0,
+        }
+    }
 }
 
 /// A MENUITEMINFOW's fields, read by the runtime ([`miim`] says which).
@@ -629,8 +644,7 @@ impl Menus {
         m.items
             .iter()
             .map(|it| {
-                let w =
-                    if it.is_separator() { 0 } else { measure(&label(it.text.as_deref().unwrap_or(&[])).0) } + 2 * pad;
+                let w = if it.is_separator() { 0 } else { measure(&it.bar_label()) } + 2 * pad;
                 let span = (x, x + w);
                 x += w;
                 span

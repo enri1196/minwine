@@ -493,3 +493,15 @@ wsprintfA
 wsprintfW
 wvsprintfA
 wvsprintfW
+; P12 (D1314): MDI, layered windows, dialog lists, window queries, input and hosts of small state calls
+ArrangeIconicWindows
+CascadeChildWindows
+CascadeWindows
+CreateMDIWindowA
+CreateMDIWindowW
+DefFrameProcA
+DefFrameProcW
+ScrollChildren
+TileChildWindows
+TileWindows
+TranslateMDISysAccel

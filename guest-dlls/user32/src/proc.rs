@@ -275,6 +275,7 @@ pub fn with_text(hwnd: u64, msg: u32, wp: u64, lp: u64, to_ansi: bool, f: impl F
     match msg {
         WM_SETTEXT if lp != 0 => with_string(lp, to_ansi, 0, |s| f(wp, s)),
         WM_NCCREATE | WM_CREATE if lp != 0 => with_names(lp, to_ansi, |cs| f(wp, cs)),
+        crate::mdi::WM_MDICREATE if lp != 0 => crate::mdi::with_names(lp, to_ansi, |m| f(wp, m)),
         // EM_REPLACESEL has no answer: nothing to say without memory.
         EM_REPLACESEL if lp > 0xFFFF => with_string(lp, to_ansi, 0, |s| f(wp, s)),
         m => match box_text(hwnd, m) {
@@ -370,6 +371,17 @@ pub fn with_names(lp: u64, to_ansi: bool, f: impl FnOnce(u64) -> u64) -> u64 {
     }
     if let Some(b) = &class_b {
         cs.class = nt_types::narrow(b.addr());
+    }
+    // An MDI child's parameter is its MDICREATESTRUCT, with names of its own
+    // (D1314).
+    let mdi = cs.ex_style & crate::mdi::WS_EX_MDICHILD != 0
+        && cs.create_params != 0
+        && crate::mdi::is_client(nt_types::wide_s(cs.hwnd_parent));
+    if mdi {
+        return crate::mdi::with_names(nt_types::wide(cs.create_params), to_ansi, |m| {
+            cs.create_params = nt_types::narrow(m);
+            f(ptr::addr_of(&mut cs))
+        });
     }
     f(ptr::addr_of(&mut cs))
 }

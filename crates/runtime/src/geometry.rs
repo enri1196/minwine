@@ -27,7 +27,7 @@ use display::{
 };
 use guest_mem::{GuestMemoryExt, GuestPtr, Plain, field, to_bytes};
 use nt_layer::messages::{Envelope, SendKind};
-use nt_layer::windows::{Desktop, DisplayState, PendingPos, ShowState, Window};
+use nt_layer::windows::{Desktop, DisplayState, PendingPos, ShowState, Window, Windows};
 use nt_types::abi::{
     self, CreateStructW, DevModeA, DevModeW, DisplayDeviceA, DisplayDeviceW, IconMetricsA, IconMetricsW, LogFontA,
     LogFontW, MinMaxInfo, MonitorInfo, MonitorInfoExA, MonitorInfoExW, NcCalcSizeParams, Point, WindowPlacement,
@@ -312,17 +312,24 @@ fn unbound_by_default(mm: &mut [i32; 10], default: &[i32; 10]) {
 
 /// A maximized window's rectangle: the work area with the frame outside
 /// it, unless WM_GETMINMAXINFO changed the maximized size or position
-/// (run r2: sw-*-maximize, minmax-maximize).
-fn maximized_rect(ds: &DisplayState, w: &Window, mm: &[i32; 10]) -> Rect {
+/// (run r2: sw-*-maximize, minmax-maximize). A child's is in `parent`, its
+/// parent's client area (width, height), which its own client area then fills
+/// (D1314, as Learn has it for MDI children; other children inferred).
+fn maximized_rect(ds: &DisplayState, w: &Window, mm: &[i32; 10], parent: Option<(i32, i32)>) -> Rect {
     let view = window_view(ds, w);
     let def = default_minmax(ds, w);
     let mon = window_monitor(ds, w);
     let (m, work) = ds.topology.rect_of(mon, view).unwrap_or_default();
     let f = metrics::frame(w.style, w.ex_style & !0x2_0200, false, window_dpi(ds, w))[0];
-    let (mut x, mut y, mut cx, mut cy) = if mm[2..6] == def[2..6] {
-        (work.left - f, work.top - f, work.width() + 2 * f, work.height() + 2 * f)
-    } else {
-        (m.left + mm[4], m.top + mm[5], mm[2], mm[3])
+    let own = mm[2..6] != def[2..6];
+    let (mut x, mut y, mut cx, mut cy) = match parent {
+        Some(_) if own => (mm[4], mm[5], mm[2], mm[3]),
+        Some((pw, ph)) => {
+            let e = frame_of(w, window_dpi(ds, w));
+            (-e[0], -e[1], pw + e[0] + e[2], ph + e[1] + e[3])
+        }
+        None if own => (m.left + mm[4], m.top + mm[5], mm[2], mm[3]),
+        None => (work.left - f, work.top - f, work.width() + 2 * f, work.height() + 2 * f),
     };
     // The track sizes bound it in SetWindowPos (run r2, minmax-maximize-trace).
     let _ = (&mut cx, &mut cy);
@@ -333,6 +340,62 @@ fn maximized_rect(ds: &DisplayState, w: &Window, mm: &[i32; 10]) -> Rect {
         y = -32000;
     }
     Rect::sized(x, y, cx, cy)
+}
+
+/// The client area (width, height) of child `w`'s parent; `None` for a
+/// top-level window.
+fn parent_client(windows: &Windows, w: &Window) -> Option<(i32, i32)> {
+    if w.style & WS_CHILD == 0 || w.parent == 0 {
+        return None;
+    }
+    windows.get(w.parent).ok().map(|p| (p.geo.client.width().max(0), p.geo.client.height().max(0)))
+}
+
+/// Where a child goes that is minimized for the first time (D1314): the first
+/// place at the lower edge of its parent's client that no other minimized child
+/// has (Learn: MDI children "in the lower portion of the client window").
+fn iconic_place(ds: &DisplayState, windows: &Windows, hwnd: u64, size: (i32, i32), client: (i32, i32)) -> (i32, i32) {
+    let Ok(w) = windows.get(hwnd) else { return (0, 0) };
+    let siblings = windows.siblings(hwnd).unwrap_or_default();
+    let (d, s) = (window_dpi(ds, w), screen(ds, window_view(ds, w)));
+    // SM_CXMINSPACING and SM_CYMINSPACING.
+    let cell = (metrics::metric(47, d, &s).0, metrics::metric(48, d, &s).0);
+    let taken: Vec<Rect> = siblings
+        .iter()
+        .filter(|h| **h != hwnd)
+        .filter_map(|h| windows.get(*h).ok())
+        .filter(|w| w.geo.state == ShowState::Minimized)
+        .map(|w| w.geo.rect)
+        .collect();
+    let at = |i| controls::mdi::icon(i, client, size, cell);
+    // One more place than there are windows: one of them is free.
+    let free = (0..=taken.len()).map(at).find(|p| {
+        taken.iter().all(|t| p.x >= t.right || p.x + p.cx <= t.left || p.y >= t.bottom || p.y + p.cy <= t.top)
+    });
+    let p = free.unwrap_or_else(|| at(taken.len()));
+    (p.x, p.y)
+}
+
+/// The visible children whose z-order against an overlapping sibling a move of
+/// `hwnd` in `before` turned in their favour (D1314): `hwnd` itself where it
+/// left one's cover, or those that left its.
+fn brought_out(windows: &Windows, hwnd: u64, before: &[u64]) -> Vec<u64> {
+    let place = |list: &[u64], h: u64| list.iter().position(|x| *x == h);
+    let after = windows.siblings(hwnd).unwrap_or_default();
+    let shown = |h: u64| windows.get(h).ok().filter(|w| w.visible).map(|w| w.geo.rect);
+    let Some(own) = shown(hwnd) else { return Vec::new() };
+    let mut out = Vec::new();
+    for &h in &after {
+        if h == hwnd || !shown(h).is_some_and(|r| own.overlap(&r) > 0) {
+            continue;
+        }
+        match (place(before, h) < place(before, hwnd), place(&after, h) < place(&after, hwnd)) {
+            (true, false) if !out.contains(&hwnd) => out.push(hwnd),
+            (false, true) => out.push(h),
+            _ => {}
+        }
+    }
+    out
 }
 
 /// [`logical_request`] for the window module (a combo box's list popup).
@@ -1540,7 +1603,7 @@ impl<H: Host> Runtime<H> {
         }
         let w = ui.windows.get(hwnd)?;
         let wv = window_view(ds, w);
-        if w.geo.state == ShowState::Minimized {
+        if w.geo.state == ShowState::Minimized && w.parent == 0 {
             return Ok(w.geo.rect);
         }
         // A child's rectangle is in its parent's client coordinates; on the
@@ -1558,7 +1621,7 @@ impl<H: Host> Runtime<H> {
         let ds = &ui.display;
         let w = ui.windows.get(hwnd)?;
         let c = if w.parent != 0 { ui.windows.screen_client(hwnd)? } else { w.geo.client_screen() };
-        if w.geo.state == ShowState::Minimized {
+        if w.geo.state == ShowState::Minimized && w.parent == 0 {
             return Ok((c.left, c.top));
         }
         Ok(ds.topology.point(window_view(ds, w), ds.thread_view(tid), c.left, c.top))
@@ -1789,11 +1852,14 @@ impl<H: Host> Runtime<H> {
             nr = Rect::sized(nr.left, nr.top, cx, cy);
         }
         // A minimized window keeps its place until its state changes; it is
-        // minimized at -32000.
+        // minimized at -32000. A child is in its parent, where it can be moved
+        // (D1314).
+        let child = w.style & WS_CHILD != 0 && w.parent != 0;
         if w.geo.state == ShowState::Minimized && flags & SWP_STATECHANGED == 0 {
-            nr = w.geo.rect;
+            let old = w.geo.rect;
+            nr = if child { Rect::sized(nr.left, nr.top, old.width(), old.height()) } else { old };
         }
-        if p.state == Some(ShowState::Minimized) {
+        if p.state == Some(ShowState::Minimized) && !child {
             nr = Rect::sized(ICONIC.0, ICONIC.1, nr.width(), nr.height());
         }
         let shows = flags & SWP_SHOWWINDOW != 0 && !w.visible;
@@ -1857,6 +1923,7 @@ impl<H: Host> Runtime<H> {
             let Desktop { windows, display, queues, input, menus, .. } = &mut *ui;
             // The z-order move (M9 Task 26, D366).
             let pending_flags = windows.get(hwnd)?.geo.pending.map_or(SWP_NOZORDER, |p| p.flags);
+            let order = windows.siblings(hwnd)?;
             let moved = pending_flags & (SWP_NOZORDER | SWP_HIDEWINDOW) == 0 && windows.place(hwnd, after);
             let w = windows.get_mut(hwnd)?;
             let Some(p) = w.geo.pending.take() else { return Ok(0) };
@@ -1881,6 +1948,9 @@ impl<H: Host> Runtime<H> {
             w.geo.scroll = scroll_of(display, w);
             let to_bottom = p.state == Some(ShowState::Minimized) && p.old_state != ShowState::Minimized;
             match w.geo.state {
+                ShowState::Minimized if w.style & WS_CHILD != 0 && w.parent != 0 => {
+                    w.geo.min_pos = (nr.left, nr.top);
+                }
                 ShowState::Minimized => w.geo.min_pos = ICONIC,
                 ShowState::Normal => w.geo.normal = nr,
                 ShowState::Maximized => {}
@@ -2116,8 +2186,24 @@ impl<H: Host> Runtime<H> {
             // A window minimized goes to the bottom of the z-order (M9 Task
             // 26, run r3 act-minimize-active-trace: the next window's z
             // step changes nothing).
-            if to_bottom {
+            if to_bottom && !child {
                 windows.place(hwnd, 1);
+            }
+            // Children that a z-order move brought out from under another are
+            // painted (D1314).
+            if moved && child {
+                for h in brought_out(windows, hwnd, &order) {
+                    for k in windows.subtree(h) {
+                        let Ok(c) = windows.get_mut(k) else { continue };
+                        if c.visible {
+                            let ctid = c.owner.tid;
+                            c.frame = true;
+                            if c.invalidate(None, true) {
+                                queues.invalidated(ctid, now);
+                            }
+                        }
+                    }
+                }
             }
             // A window shown or resized: its visible descendants are
             // painted again too (run r3 own-restore-owner-trace: the
@@ -2357,7 +2443,12 @@ impl<H: Host> Runtime<H> {
         // WM_WINDOWPOSCHANGING sees a WPF_SETMINPOSITION position; the window
         // goes to -32000 all the same (run r2, swp-place-trace-min).
         let mp = w.geo.min_pos;
-        let at = if mp != (-1, -1) && mp != ICONIC { mp } else { ICONIC };
+        let parent = parent_client(&ui.windows, w);
+        let at = match parent {
+            _ if mp != (-1, -1) && mp != ICONIC => mp,
+            Some(client) => iconic_place(&ui.display, &ui.windows, hwnd, (160, 28), client),
+            None => ICONIC,
+        };
         let iconic_rect = Rect::sized(at.0, at.1, 160, 28);
         let mut next_state = None;
         match cmd {
@@ -2388,7 +2479,7 @@ impl<H: Host> Runtime<H> {
                     none(&mut rec);
                 } else if let Some(m) = mm {
                     next_state = Some(ShowState::Maximized);
-                    let r = maximized_rect(&ui.display, w, &m);
+                    let r = maximized_rect(&ui.display, w, &m, parent);
                     let flags = if cmd == SW_CREATE_MAXIMIZE {
                         0x8030
                     } else if visible {
@@ -2409,7 +2500,7 @@ impl<H: Host> Runtime<H> {
                         if w.geo.restore_max {
                             if let Some(m) = mm {
                                 next_state = Some(ShowState::Maximized);
-                                setpos(&mut rec, maximized_rect(&ui.display, w, &m), 0x8120 | noact);
+                                setpos(&mut rec, maximized_rect(&ui.display, w, &m, parent), 0x8120 | noact);
                             } else {
                                 rec.bits = show::MINMAX;
                             }

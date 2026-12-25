@@ -17,6 +17,7 @@ const INVALID_WINDOW: u32 = 1400;
 const CHILD_WINDOW_MENU: u32 = 1436;
 const NOT_SUPPORTED: u32 = 50;
 const WS_CHILD: u32 = 0x4000_0000;
+const WS_SYSMENU: u32 = 0x0008_0000;
 /// A menu bar item's padding on either side of its label (D384).
 const ITEM_PAD: i32 = 6;
 /// COLOR_MENUTEXT, COLOR_GRAYTEXT and COLOR_HIGHLIGHTTEXT.
@@ -219,10 +220,7 @@ impl<H: Host> Runtime<H> {
             ui.menus.get(menu).map_or(Vec::new(), |m| {
                 m.items
                     .iter()
-                    .map(|it| {
-                        let (text, _) = nt_layer::menus::label(it.text.as_deref().unwrap_or(&[]));
-                        (text, it.state & (mf::GRAYED | mf::DISABLED) != 0, it.is_separator())
-                    })
+                    .map(|it| (it.bar_label(), it.state & (mf::GRAYED | mf::DISABLED) != 0, it.is_separator()))
                     .collect()
             })
         };
@@ -438,8 +436,9 @@ impl<H: Host> Runtime<H> {
                 let (hwnd, revert) = (a[1], a[2] != 0);
                 let mut ui = lock(&self.windows);
                 let w = ui.windows.get(hwnd).map_err(|_| INVALID_WINDOW)?;
-                // A child has none (run r3 menu-system-child zero).
-                if w.style & WS_CHILD != 0 {
+                // A child without WS_SYSMENU has none (run r3
+                // menu-system-child zero); an MDI child has one (D1314).
+                if w.style & (WS_CHILD | WS_SYSMENU) == WS_CHILD {
                     return Ok(0);
                 }
                 if revert {

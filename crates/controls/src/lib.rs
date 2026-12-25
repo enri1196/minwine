@@ -34,12 +34,15 @@
 //! - [`updown`], [`hotkey`] and [`comboex`]: the up-down control's position
 //!   and numbers, the hot key control's rules and text (D1223), and where a
 //!   ComboBoxEx puts an item's image (D1224);
-//! - [`richedit`]: an RTF document's text and RichEdit's positions (D1144).
+//! - [`richedit`]: an RTF document's text and RichEdit's positions (D1144);
+//! - [`mdi`]: where an MDI client puts its children and what its window menu
+//!   calls them, and [`caption`]: the title bar of a child window (D1314).
 
 #![no_std]
 
 pub mod animate;
 pub mod boxtext;
+pub mod caption;
 pub mod comboex;
 pub mod dialog;
 pub mod dwm;
@@ -50,6 +53,7 @@ pub mod icons;
 pub mod imagelist;
 pub mod listbox;
 pub mod listview;
+pub mod mdi;
 pub mod pointers;
 pub mod progress;
 pub mod rebar;

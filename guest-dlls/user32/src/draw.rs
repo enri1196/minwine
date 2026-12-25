@@ -44,6 +44,11 @@ pub extern "system" fn GetSysColorBrush(index: i32) -> u64 {
     call_e(op::GDI_STOCK, &[i64::from(index) as u64, 1]).0
 }
 
+/// [`fill`] for the title bars.
+pub(crate) fn fill_color(hdc: u64, r: Rc, color: u64) {
+    fill(hdc, r, color);
+}
+
 /// Fill `r` with system colour `color` (a `COLOR_* + 1` brush).
 fn fill(hdc: u64, r: Rc, color: u64) {
     if r.empty() {

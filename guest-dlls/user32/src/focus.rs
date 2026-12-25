@@ -437,6 +437,11 @@ fn snapshot(hwnd: u64, selector: u64, thread: u64) -> Option<(HeapBlock, GuestSl
     Some((b, list))
 }
 
+/// This process's top-level windows in z-order.
+pub(crate) fn top_level() -> Option<(HeapBlock, GuestSlice<u64>)> {
+    snapshot(0, rel::TOP_LEVEL, 0)
+}
+
 /// Call `proc(hwnd, lparam)` for each window of the snapshot that still
 /// exists; false when it answered FALSE.
 fn each(list: &(HeapBlock, GuestSlice<u64>), proc: u64, lparam: u64, mut also: impl FnMut(u64) -> bool) -> bool {

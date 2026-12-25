@@ -1233,12 +1233,19 @@ impl Windows {
         changed
     }
 
-    /// SetWindowPos's z-order move of top-level window `hwnd` (D366):
+    /// SetWindowPos's z-order move of `hwnd`: of a child among its siblings
+    /// (D1314), of a top-level window (D366):
     /// HWND_TOP (0), HWND_TOPMOST and HWND_NOTOPMOST (the band its
     /// WS_EX_TOPMOST now names) to the top of its band, HWND_BOTTOM (1) to
     /// the bottom, a window to just below that window. True if the order
     /// changed.
     pub fn place(&mut self, hwnd: u64, after: u64) -> bool {
+        if let Some((parent, order)) = self.child_order(hwnd, after) {
+            let Ok(p) = self.get_mut(parent) else { return false };
+            let changed = order != p.children;
+            p.children = order;
+            return changed;
+        }
         let order = self.order_with(hwnd, after);
         let changed = order != self.top;
         self.top = order;
@@ -1247,7 +1254,29 @@ impl Windows {
 
     /// Would [`Windows::place`] change the order?
     pub fn would_place(&self, hwnd: u64, after: u64) -> bool {
-        self.order_with(hwnd, after) != self.top
+        match self.child_order(hwnd, after) {
+            Some((parent, order)) => self.get(parent).is_ok_and(|p| order != p.children),
+            None => self.order_with(hwnd, after) != self.top,
+        }
+    }
+
+    /// The parent of child `hwnd`, and its children with `hwnd` placed as
+    /// [`Windows::place`] does; `None` for a top-level window. A window that is
+    /// no sibling places nothing.
+    fn child_order(&self, hwnd: u64, after: u64) -> Option<(u64, Vec<u64>)> {
+        let parent = self.get(hwnd).ok()?.parent;
+        let children = &self.get(parent).ok()?.children;
+        let mut order: Vec<u64> = children.iter().copied().filter(|h| *h != hwnd).collect();
+        let at = match after {
+            0 | 0xFFFF_FFFF_FFFF_FFFF | 0xFFFF_FFFF_FFFF_FFFE => Some(0),
+            1 => Some(order.len()),
+            a => order.iter().position(|h| *h == a).map(|i| i + 1),
+        };
+        match at {
+            Some(i) if order.len() < children.len() => order.insert(i, hwnd),
+            _ => return Some((parent, children.clone())),
+        }
+        Some((parent, order))
     }
 
     fn order_with(&self, hwnd: u64, after: u64) -> Vec<u64> {
@@ -1345,7 +1374,7 @@ impl Windows {
     }
 
     /// The siblings of `hwnd` in z-order, itself included.
-    fn siblings(&self, hwnd: u64) -> Result<Vec<u64>> {
+    pub fn siblings(&self, hwnd: u64) -> Result<Vec<u64>> {
         let w = self.get(hwnd)?;
         Ok(if w.parent == 0 { self.top.clone() } else { self.get(w.parent)?.children.clone() })
     }
@@ -1718,11 +1747,19 @@ impl Windows {
             }
             node = n.parent;
         }
-        if clip.children {
-            for &k in &w.children {
-                if self.shown(k) {
-                    vis = vis.subtract(&self.covered(k)?);
-                }
+        if clip.children { self.without_children(hwnd, vis) } else { Ok(vis) }
+    }
+
+    /// `vis` less the visible children of `hwnd`, which show in its client area
+    /// only: one under a scroll bar leaves the bar (D1314).
+    fn without_children(&self, hwnd: u64, vis: Region) -> Result<Region> {
+        let w = self.get(hwnd)?;
+        let (_, x, y) = self.client_in_root(hwnd)?;
+        let client = Rect::new(x, y, x + w.geo.client.width(), y + w.geo.client.height());
+        let mut vis = vis;
+        for &k in &w.children {
+            if self.shown(k) {
+                vis = vis.subtract(&self.covered(k)?.intersect_rect(client));
             }
         }
         Ok(vis)
@@ -1743,14 +1780,7 @@ impl Windows {
                 }
             }
         }
-        if clip.children {
-            for &k in &w.children {
-                if self.shown(k) {
-                    vis = vis.subtract(&self.covered(k)?);
-                }
-            }
-        }
-        Ok(vis)
+        if clip.children { self.without_children(hwnd, vis) } else { Ok(vis) }
     }
 
     /// Whether window `hwnd` takes the mouse at screen point (x, y) of its
@@ -2237,6 +2267,28 @@ mod tests {
         assert_eq!(w.text_for(3), vec![b'H' as u16, b'e' as u16, 0]);
         assert_eq!(w.text_for(u64::MAX).len(), 6);
     }
+    /// D1314: SetWindowPos moves a child among its siblings only.
+    #[test]
+    fn a_child_has_a_place_among_its_siblings() {
+        let mut s = Windows::default();
+        let a = s.register(class()).unwrap();
+        let top = s.reserve(a, CTX, 0, 0, 0, 200, 100).unwrap();
+        let other = s.reserve(a, CTX, 0, 0, 0, 200, 100).unwrap();
+        let k: Vec<u64> = (0..3).map(|i| s.reserve(a, CTX, WS_CHILD, 0, i, 50, 40).unwrap()).collect();
+        k.iter().for_each(|c| s.link_child(top, *c).unwrap());
+        let order = |s: &Windows| s.get(top).unwrap().children.clone();
+        assert!(!s.would_place(k[0], 0), "on top already");
+        assert!(s.would_place(k[2], 0) && s.place(k[2], 0));
+        assert_eq!(order(&s), [k[2], k[0], k[1]]);
+        assert!(s.place(k[2], 1), "HWND_BOTTOM");
+        assert_eq!(order(&s), [k[0], k[1], k[2]]);
+        assert!(s.place(k[0], k[1]), "behind a sibling");
+        assert_eq!(order(&s), [k[1], k[0], k[2]]);
+        assert!(!s.place(k[0], other) && !s.place(k[0], k[0]) && !s.place(k[0], 0x1234), "behind no sibling");
+        assert_eq!(order(&s), [k[1], k[0], k[2]]);
+        assert_eq!(s.zorder(), [other, top], "the top-level order stays");
+    }
+
     /// D366: the child tree, coordinates and where a child's DCs draw.
     #[test]
     fn children_draw_in_their_top_level_frame() {

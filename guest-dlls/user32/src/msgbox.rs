@@ -82,24 +82,31 @@ nt_types::abi_struct! {
 }
 
 /// A template being written, by unit.
-struct Writer {
+pub(crate) struct Writer {
     b: HeapBlock,
     n: usize,
     cap: usize,
 }
 
 impl Writer {
-    fn w(&mut self, v: u16) {
+    /// A template in `b`, which holds `cap` units.
+    pub(crate) fn new(b: HeapBlock, cap: usize) -> Writer {
+        Writer { b, n: 0, cap }
+    }
+    pub(crate) fn addr(&self) -> u64 {
+        self.b.addr()
+    }
+    pub(crate) fn w(&mut self, v: u16) {
         if self.n < self.cap {
             GuestPtr::<u16>::new(self.b.addr()).add(self.n).write(v);
             self.n += 1;
         }
     }
-    fn dw(&mut self, v: u32) {
+    pub(crate) fn dw(&mut self, v: u32) {
         self.w(v as u16);
         self.w((v >> 16) as u16);
     }
-    fn s(&mut self, t: &str) {
+    pub(crate) fn s(&mut self, t: &str) {
         for c in t.encode_utf16() {
             self.w(c);
         }
@@ -119,7 +126,7 @@ impl Writer {
         }
         self.w(0);
     }
-    fn align(&mut self) {
+    pub(crate) fn align(&mut self) {
         if self.n % 2 == 1 {
             self.w(0);
         }
