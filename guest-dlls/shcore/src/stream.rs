@@ -103,7 +103,29 @@ fn last_error() -> u32 {
     hr::from_win32(ptr::last_error())
 }
 
-/// The store of a stream, locked.
+/// Bytes between a store and the program's memory, which is touched only
+/// without the lock: a fault there leaves the function without unlocking.
+struct Between {
+    few: [u8; 512],
+    many: Option<LocalBlock>,
+}
+
+impl Between {
+    fn new(size: u32) -> Result<Between, u32> {
+        let mut b = Between { few: [0; 512], many: None };
+        if size as usize > b.few.len() {
+            b.many = Some(LocalBlock::new(u64::from(size)).ok_or(hr::E_OUTOFMEMORY)?);
+        }
+        Ok(b)
+    }
+
+    fn addr(&mut self) -> u64 {
+        self.many.as_ref().map_or(self.few.as_mut_ptr() as u64, |b| b.addr())
+    }
+}
+
+/// The store of a stream, locked. Its holder touches no memory of the
+/// program's ([`Between`]).
 struct Held(GuestPtr<Store>);
 
 impl Held {
@@ -155,13 +177,16 @@ impl Held {
         Ok(())
     }
 
-    fn read(&self, at: u64, to: u64, count: u32) -> Result<u32, u32> {
+    /// What a file holds goes to `to`, where a bad address is an error; the
+    /// rest to `between`.
+    fn read(&self, at: u64, to: u64, count: u32, between: &mut Option<Between>) -> Result<u32, u32> {
         if !stgm::reads(self.mode()) {
             return Err(STG_E_ACCESSDENIED);
         }
         if self.kind() != FILE {
             let n = self.size()?.saturating_sub(at).min(u64::from(count));
-            ptr::copy(to, self.data() + at.min(MOST), n);
+            let between = between.insert(Between::new(n as u32)?);
+            ptr::copy(between.addr(), self.data() + at.min(MOST), n);
             return Ok(n as u32);
         }
         let (mut place, mut n) = (overlapped(at), 0u32);
@@ -316,11 +341,19 @@ extern "system" fn release(this: Ptr) -> u32 {
 /// `S_FALSE` when fewer bytes than asked for were left (Learn, for
 /// `SHCreateMemStream` and `ISequentialStream::Read`).
 extern "system" fn read(this: Ptr, to: Ptr, count: u32, got: Ptr) -> u32 {
-    let held = Held::new(store_of(this));
-    let place = field!(stream(this), Stream.position);
-    match held.read(place.read(), wide(to), count) {
+    let mut between = None;
+    let r = {
+        let held = Held::new(store_of(this));
+        let place = field!(stream(this), Stream.position);
+        let r = held.read(place.read(), wide(to), count, &mut between);
+        place.write(place.read() + u64::from(r.unwrap_or(0)));
+        r
+    };
+    match r {
         Ok(n) => {
-            place.write(place.read() + u64::from(n));
+            if let Some(b) = &mut between {
+                ptr::copy(wide(to), b.addr(), u64::from(n));
+            }
             put_count(got, n);
             if n < count { hr::S_FALSE } else { hr::S_OK }
         }
@@ -331,12 +364,31 @@ extern "system" fn read(this: Ptr, to: Ptr, count: u32, got: Ptr) -> u32 {
     }
 }
 
+/// Write the program's bytes at the stream's place.
+fn put(store: u64, stream: GuestPtr<Stream>, from: u64, count: u32) -> Result<u32, u32> {
+    // Neither of the two ever changes.
+    let p = GuestPtr::<Store>::new(store);
+    let in_memory = field!(p, Store.kind).read() != FILE && stgm::writes(field!(p, Store.mode).read());
+    if in_memory && u64::from(count) > MOST {
+        return Err(STG_E_MEDIUMFULL);
+    }
+    let mut between = Between::new(if in_memory { count } else { 0 })?;
+    let mut from = from;
+    if in_memory {
+        ptr::copy(between.addr(), from, u64::from(count));
+        from = between.addr();
+    }
+    let held = Held::new(store);
+    let place = field!(stream, Stream.position);
+    let n = held.write(place.read(), from, count)?;
+    place.write(place.read() + u64::from(n));
+    Ok(n)
+}
+
 extern "system" fn write(this: Ptr, from: Ptr, count: u32, done: Ptr) -> u32 {
-    let held = Held::new(store_of(this));
-    let place = field!(stream(this), Stream.position);
-    match held.write(place.read(), wide(from), count) {
+    let r = put(store_of(this), stream(this), wide(from), count);
+    match r {
         Ok(n) => {
-            place.write(place.read() + u64::from(n));
             put_count(done, n);
             if n < count { STG_E_MEDIUMFULL } else { hr::S_OK }
         }
@@ -348,18 +400,21 @@ extern "system" fn write(this: Ptr, from: Ptr, count: u32, done: Ptr) -> u32 {
 }
 
 extern "system" fn seek(this: Ptr, by: u64, origin: u32, out: Ptr) -> u32 {
-    let held = Held::new(store_of(this));
-    let place = field!(stream(this), Stream.position);
-    let size = match held.size() {
-        Ok(n) => n,
-        Err(e) => return e,
+    let (to, now) = {
+        let held = Held::new(store_of(this));
+        let place = field!(stream(this), Stream.position);
+        let size = match held.size() {
+            Ok(n) => n,
+            Err(e) => return e,
+        };
+        let to = stgm::seek(place.read(), size, by as i64, origin);
+        if let Some(p) = to {
+            place.write(p);
+        }
+        (to, place.read())
     };
-    let to = stgm::seek(place.read(), size, by as i64, origin);
-    if let Some(p) = to {
-        place.write(p);
-    }
     if out != 0 {
-        ptr::write_u64(wide(out), place.read());
+        ptr::write_u64(wide(out), now);
     }
     if to.is_some() { hr::S_OK } else { hr::STG_E_SEEKERROR }
 }
@@ -436,6 +491,7 @@ extern "system" fn stat(this: Ptr, out: Ptr, flags: u32) -> u32 {
             s.name = narrow(name);
         }
     }
+    drop(held);
     GuestPtr::<StatStg>::new(wide(out)).write(s);
     hr::S_OK
 }

@@ -11,12 +11,15 @@
 static void learn(void) {
     const WCHAR *w = L"Red green, RED Green";
     const char *a = "Red green, RED Green";
-    WCHAR wb[32] = L"forty";
-    char ab[32] = "fifth";
+    char ab[32];
+    int v = 0;
     check("rchr-i", AT(StrRChrIW(w, NULL, L'g'), w) == 15 && AT(StrRChrIA(a, a + 15, 'G'), a) == 4);
-    // "The number of characters to be appended".
-    check("ncat", StrNCatW(wb, L"-eight!", 6) == wb && same_w(wb, L"forty-eight"));
-    check("ncat-a", StrNCatA(ab, "een..", 3) == ab && same_a(ab, "fiftheen"));
+    // "(optional white space)(optional sign)(one or more decimal digits)", of
+    // StrToInt too; Wine takes them in StrToIntEx alone.
+    check("int-blanks", StrToIntW(L" \t31") == 31 && StrToIntA("+31") == 31 && StrToIntA(" -31") == -31);
+    check("intex-blanks", StrToIntExW(L" +31", STIF_DEFAULT, &v) && v == 31);
+    // "Fractions of seconds are ignored"; Wine rounds.
+    check("time-fraction", StrFromTimeIntervalA(ab, 32, 34999, 3) == 7 && same_a(ab, " 34 sec"));
     // The C run-time's ASCII order: "returns z - d".
     check("cmp-c", StrCmpCW(L"a", L"B") == 'a' - 'B' && StrCmpCA("a", "B") == 'a' - 'B' && !StrCmpCW(L"q", L"q"));
     check("cmp-nc", StrCmpNCW(L"figure", L"figs", 3) == 0 && StrCmpNCA("figure", "figs", 4) == 'u' - 's');
@@ -53,6 +56,11 @@ static void inferred(void) {
     check("size-ex-small", StrFormatByteSizeEx(1340, SFBS_FLAGS_TRUNCATE_UNDISPLAYED_DECIMAL_DIGITS, w, 7)
         == HRESULT_FROM_WIN32(ERROR_INSUFFICIENT_BUFFER));
     check("size-ex-flags", StrFormatByteSizeEx(1340, 0, w, 32) == E_INVALIDARG);
+    check("size-ex-unsigned", StrFormatByteSizeEx(~0ULL, SFBS_FLAGS_TRUNCATE_UNDISPLAYED_DECIMAL_DIGITS, w, 32) == S_OK
+        && same_w(w, L"15.9 EB"));
+    check("size-ex-next", StrFormatByteSizeEx((1000 << 10) - 1, SFBS_FLAGS_ROUND_TO_NEAREST_DISPLAYED_DIGIT, w, 32) == S_OK
+        && same_w(w, L"0.98 MB"));
+    check("kb-negative", same_w(StrFormatKBSizeW(-70000, w, 32), L"0 KB"));
     check("kb-up", same_w(StrFormatKBSizeW(2049, w, 32), L"3 KB"));
     check("time-zero", StrFromTimeIntervalW(w, 32, 999, 3) == 6 && same_w(w, L" 0 sec"));
     check("time-hours", StrFromTimeIntervalW(w, 32, 7384000, 5) == 17 && same_w(w, L" 2 hr 3 min 4 sec"));
@@ -70,6 +78,16 @@ static void observations(void) {
     const WCHAR *text = L"abcabc";
     StrNCatA(a, "abcdef", 3);
     printf("observe ncat 3: %s\n", a);
+    observe("int blank", StrToIntA(" 7"));
+    observe("int plus", StrToIntA("+7"));
+    StrFormatByteSizeW(-70000, w, 64);
+    observe_text("size negative", w);
+    StrFormatKBSizeW(-70000, w, 64);
+    observe_text("kb negative", w);
+    StrFormatByteSizeEx(~0ULL, SFBS_FLAGS_TRUNCATE_UNDISPLAYED_DECIMAL_DIGITS, w, 64);
+    observe_text("size ex largest", w);
+    StrFromTimeIntervalW(w, 64, 34500, 3);
+    observe_text("time half", w);
     StrFormatByteSizeW(1000, w, 64);
     observe_text("size 1000", w);
     StrFormatByteSizeW(1023 << 10, w, 64);

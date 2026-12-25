@@ -119,12 +119,12 @@ pub extern "system" fn closesocket(s: SPtr) -> i32 {
 }
 
 /// Close `s`, which gets no more window messages, and refuse the connection
-/// a `WSAAccept` deferred on it.
+/// a `WSAAccept` deferred on it: before the close, after which another socket
+/// may have the number.
 pub(crate) fn close(s: u64) -> R<()> {
     crate::asynch::forget(s);
-    check(gate(s, op::CLOSE, &[], 0, 0, 0))?;
     crate::connect::drop_deferred(s);
-    Ok(())
+    check(gate(s, op::CLOSE, &[], 0, 0, 0)).map(|_| ())
 }
 
 /// The caller's `sockaddr` of `len` bytes.

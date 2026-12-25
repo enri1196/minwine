@@ -30,9 +30,10 @@ fn decimal(v: u64, width: usize, thousands: Option<&[u16]>, push: &mut impl FnMu
     }
 }
 
-/// `value` with three significant digits in the largest unit it fills, the
-/// rest dropped or, with `round`, rounded to the nearest. From 1000 to 1023
-/// of a unit there are four digits, not grouped (inferred).
+/// `value` with three significant digits, the rest dropped or, with `round`,
+/// rounded to the nearest. The unit is the largest it fills, or the next one
+/// from 1000 on, so that there are never four digits: 1000 KB are "0.97 MB"
+/// (known only from Wine's behaviour). Bytes go to 1023.
 pub fn byte_size(value: u64, round: bool, point: &[u16], mut push: impl FnMut(u16)) {
     let push = &mut push;
     let mut unit = (value.checked_ilog2().unwrap_or(0) / 10) as usize;
@@ -52,9 +53,9 @@ pub fn byte_size(value: u64, round: bool, point: &[u16], mut push: impl FnMut(u1
         decimals -= 1;
         v = scaled(decimals, unit);
     }
-    if decimals == 0 && v >= 1024 && unit + 1 < UNITS.len() {
-        // Rounded up to the next unit.
-        (unit, decimals, v) = (unit + 1, 2, 100);
+    if v >= 1000 {
+        (unit, decimals) = (unit + 1, 2);
+        v = scaled(decimals, unit);
     }
     let one = 10u64.pow(decimals);
     decimal(v / one, 1, None, push);
@@ -65,10 +66,22 @@ pub fn byte_size(value: u64, round: bool, point: &[u16], mut push: impl FnMut(u1
     text(UNITS[unit], push);
 }
 
+/// [`byte_size`] of a signed value: a negative one is bytes with a sign (known
+/// only from Wine's behaviour).
+pub fn signed_byte_size(value: i64, point: &[u16], mut push: impl FnMut(u16)) {
+    if value >= 0 {
+        return byte_size(value as u64, false, point, push);
+    }
+    push(u16::from(b'-'));
+    decimal(value.unsigned_abs(), 1, None, &mut push);
+    text(UNITS[0], &mut push);
+}
+
 /// `value` in whole KB, a part of one counting as one (inferred), its digits
-/// grouped (inferred).
-pub fn kb_size(value: u64, thousands: &[u16], mut push: impl FnMut(u16)) {
-    decimal(value.div_ceil(1024), 1, Some(thousands), &mut push);
+/// grouped (inferred). A negative value is no KB (inferred; Wine agrees down to
+/// -1023 bytes and fails below).
+pub fn kb_size(value: i64, thousands: &[u16], mut push: impl FnMut(u16)) {
+    decimal((value.max(0) as u64).div_ceil(1024), 1, Some(thousands), &mut push);
     text(UNITS[1], &mut push);
 }
 
@@ -76,7 +89,9 @@ pub fn kb_size(value: u64, thousands: &[u16], mut push: impl FnMut(u16)) {
 /// significant digits in all, each after a space as in the output Learn
 /// prints; the fields that no digit is left for are not written, nor those
 /// that are zero before the first (inferred, with "0 sec" for no time).
-/// Learn has no word for hours in its example: "hr" is inferred.
+/// Learn has no word for hours in its example: "hr" is inferred. Part of a
+/// second does not count ("Fractions of seconds are ignored", Learn; Wine
+/// rounds to the nearest second).
 pub fn time_interval(ms: u32, digits: i32, mut push: impl FnMut(u16)) {
     let seconds = ms / 1000;
     let fields = [(seconds / 3600, " hr"), (seconds / 60 % 60, " min"), (seconds % 60, " sec")];
@@ -130,7 +145,13 @@ mod tests {
         assert_eq!(size(1024, false), "1.00 KB");
         assert_eq!(size(10 << 10, false), "10.0 KB");
         assert_eq!(size(100 << 10, false), "100 KB");
-        assert_eq!(size((1 << 20) - 1, false), "1023 KB");
+        assert_eq!(size(999 << 10, false), "999 KB");
+        assert_eq!(size((1000 << 10) - 1, false), "999 KB");
+        assert_eq!(size((1000 << 10) - 1, true), "0.98 MB");
+        assert_eq!(size(1000 << 10, false), "0.97 MB");
+        assert_eq!(size(1010 << 20, false), "0.98 GB");
+        assert_eq!(size(1023 << 40, false), "0.99 PB");
+        assert_eq!(size((1 << 20) - 1, false), "0.99 MB");
         assert_eq!(size((1 << 20) - 1, true), "1.00 MB");
         assert_eq!(size((10 << 20) - 1, true), "10.0 MB");
         assert_eq!(size((10 << 20) - 1, false), "9.99 MB");
@@ -141,6 +162,17 @@ mod tests {
     }
 
     #[test]
+    fn negative_sizes() {
+        let size = |v| collect(|p| signed_byte_size(v, &[u16::from(b'.')], p));
+        assert_eq!(size(-1), "-1 bytes");
+        assert_eq!(size(-70_000), "-70000 bytes");
+        assert_eq!(size(i64::MIN), "-9223372036854775808 bytes");
+        assert_eq!(size(0), "0 bytes");
+        assert_eq!(size(1536), "1.50 KB");
+        assert_eq!(size(i64::MAX), "7.99 EB");
+    }
+
+    #[test]
     fn kilobytes() {
         let kb = |v| collect(|p| kb_size(v, &[u16::from(b',')], p));
         assert_eq!(kb(0), "0 KB");
@@ -148,7 +180,8 @@ mod tests {
         assert_eq!(kb(1024), "1 KB");
         assert_eq!(kb(1025), "2 KB");
         assert_eq!(kb(1000 << 10), "1,000 KB");
-        assert_eq!(kb(u64::MAX), "18,014,398,509,481,984 KB");
+        assert_eq!(kb(i64::MAX), "9,007,199,254,740,992 KB");
+        assert_eq!([kb(-1), kb(-70_000), kb(i64::MIN)], ["0 KB", "0 KB", "0 KB"]);
     }
 
     #[test]

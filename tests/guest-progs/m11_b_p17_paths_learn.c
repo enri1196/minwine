@@ -30,7 +30,19 @@ static void control(void) {
     DestroyWindow(d);
 }
 
+/// "One or more digits in between": empty brackets are no decoration; Wine
+/// removes them.
+static void undecorated(void) {
+    WCHAR w[MAX_PATH] = L"D:\\maps\\field[].map";
+    PathUndecorateW(w);
+    check("undecorate-empty", same_w(w, L"D:\\maps\\field[].map"));
+    char a[MAX_PATH] = "field[]";
+    PathUndecorateA(a);
+    check("undecorate-empty-a", same_a(a, "field[]"));
+}
+
 int main(void) {
+    undecorated();
     WCHAR w[MAX_PATH];
     char a[MAX_PATH];
     wcscpy(w, L"D:\\MAPS\\NORTH");

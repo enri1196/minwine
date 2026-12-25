@@ -8,7 +8,7 @@ use com::guid;
 use com::hr;
 use guest_common::ptr::{self, GuestFn, GuestPtr};
 use guest_common::{exports, exports_aw, field};
-use nt_types::abi::{DllVersionInfo, DllVersionInfo2, OsVersionInfoExW};
+use nt_types::abi::{DllVersionInfo, DllVersionInfo2, MenuItemInfoW, OsVersionInfoExW};
 use nt_types::{Ptr, SPtr, narrow, wide};
 use shell::dates;
 
@@ -100,9 +100,16 @@ exports! {
     }
 
     /// `int GetMenuPosFromID(HMENU hmenu, UINT id)`: -1 when no item has it
-    /// (inferred).
+    /// (inferred). An item that opens a menu has an ID too, which
+    /// `GetMenuItemID` does not give.
     fn GetMenuPosFromID(menu: SPtr, id: u32) -> i32 {
-        (0..late::GetMenuItemCount(menu)).find(|&i| late::GetMenuItemID(menu, i) == id).unwrap_or(FAILED)
+        const MIIM_ID: u32 = 2;
+        let has = |i: &i32| {
+            let size = size_of::<MenuItemInfoW>() as u32;
+            let mut item = MenuItemInfoW { cb_size: size, mask: MIIM_ID, ..Default::default() };
+            late::GetMenuItemInfoW(menu, *i as u32, 1, addr_of(&mut item)) != 0 && item.id == id
+        };
+        (0..late::GetMenuItemCount(menu)).find(has).unwrap_or(FAILED)
     }
 
     /// `HRESULT SHIsChildOrSelf(HWND hwndParent, HWND hwnd)`: `S_OK` for a

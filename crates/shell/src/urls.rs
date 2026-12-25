@@ -133,10 +133,18 @@ pub fn is_url(t: &[u16]) -> bool {
     url::scheme(t).1 != 0
 }
 
-/// Learn: "a URL that has a scheme that is not followed by two slashes".
+/// Schemes whose URL always names a host, so that one of a host alone gets the
+/// path `/` (RFC 3986, 6.2.3).
+const HOSTS: [&str; 4] = ["http", "https", "ftp", "gopher"];
+
+/// Learn: "a URL that has a scheme that is not followed by two slashes". The
+/// schemes of [`HOSTS`] and `file` never are, whatever follows them (known
+/// only from Wine's behaviour).
 pub fn is_opaque(t: &[u16]) -> bool {
     let (_, at) = url::scheme(t);
-    at != 0 && !(t.at(at) == SLASH && t.at(at + 1) == SLASH)
+    at != 0
+        && !(t.at(at) == SLASH && t.at(at + 1) == SLASH)
+        && !HOSTS.iter().chain(&["file"]).any(|s| named(t, at - 1, s))
 }
 
 /// Is its scheme one of these?
@@ -178,9 +186,13 @@ pub fn has_query(t: &[u16]) -> bool {
 struct Parts<'a> {
     /// Without its colon, empty for none.
     scheme: &'a [u16],
-    /// The scheme is followed by neither slashes nor a file's path: `path` is
-    /// all of the rest, and nothing in it is a part.
+    /// Two slashes do not follow the scheme, and it is not one that wants them.
     opaque: bool,
+    /// There is no hierarchy: `path` is all of the rest, extra parts included.
+    whole: bool,
+    /// Where the rooted path starts in `path`: after the file's name and `::`
+    /// in `mk:@MSITStore:D:\x.chm::/a/b`, else 0.
+    root: usize,
     /// Is a backslash a slash?
     dos: bool,
     authority: Option<&'a [u16]>,
@@ -194,9 +206,8 @@ impl Parts<'_> {
         named(self.scheme, self.scheme.len(), "file")
     }
 
-    /// Schemes whose URL of a host alone gets the path `/` (RFC 3986, 6.2.3).
     fn has_root(&self) -> bool {
-        ["http", "https", "ftp", "gopher"].iter().any(|s| named(self.scheme, self.scheme.len(), s))
+        HOSTS.iter().any(|s| named(self.scheme, self.scheme.len(), s))
     }
 
     fn path_is_empty(&self) -> bool {
@@ -212,12 +223,18 @@ fn split(t: &[u16]) -> Parts<'_> {
     p.dos = matches!(s, Scheme::None | Scheme::File | Scheme::Http) || p.has_root();
     let sep = |i: usize| t.at(i) == SLASH || (p.dos && t.at(i) == BACKSLASH);
     let double = sep(at) && sep(at + 1);
-    if at != 0 && !double && s != Scheme::File {
-        p.opaque = true;
-        p.path[0] = &t[at..];
-        return p;
-    }
     let end = extra(t, at);
+    if at != 0 && !double && s != Scheme::File {
+        p.opaque = !p.has_root();
+        if named(p.scheme, p.scheme.len(), "mk") {
+            p.root = t[at..end].windows(2).position(|w| w == [COLON; 2]).map_or(0, |i| i + 2);
+        }
+        if !sep(at + p.root) {
+            p.whole = true;
+            p.path[0] = &t[at..];
+            return p;
+        }
+    }
     if t.at(end) == QUESTION {
         let hash = (end..t.len()).find(|&i| t[i] == HASH).unwrap_or(t.len());
         p.query = Some(&t[end + 1..hash]);
@@ -254,9 +271,11 @@ fn split(t: &[u16]) -> Parts<'_> {
 }
 
 /// Learn's "." and ".." as navigation, in place: what is left of the path. A
-/// path that begins with one of them stays exactly as it is (Learn); one that
-/// goes above its first folder keeps what is left over, as that path would
-/// (inferred; RFC 3986 drops it). A drive is not left.
+/// path that begins with one of them stays exactly as it is (Learn, of
+/// `UrlCanonicalize`; that `UrlCombine` does the same with the path it made is
+/// inferred, and against RFC 3986). A ".." above the root goes (RFC 3986,
+/// 5.2.4); one above a path without a root stays, for its base is not known
+/// yet (inferred). A drive is not left.
 fn simplify(p: &mut [u16]) -> usize {
     let n = p.len();
     let root = if p.at(0) == SLASH && is_drive(p, 1) { 3 } else { 0 };
@@ -275,6 +294,7 @@ fn simplify(p: &mut [u16]) -> usize {
         let end = end_of(p, read);
         match dots(p, read, end) {
             1 => {}
+            2 if depth == 0 && start != 0 => {}
             2 if depth > 0 => {
                 depth -= 1;
                 // Back over the slash and the folder before it.
@@ -336,12 +356,14 @@ fn write(p: &Parts<'_>, flags: u32, scratch: &mut [u16], out: &mut Out<'_>) {
         out.all(p.scheme.iter().map(|&c| lower(c)));
         out.push(COLON);
     }
-    if p.opaque {
-        let (path, fragment) = (p.path[0], p.fragment);
-        escaped(out, path, flags, true);
-        if let Some(f) = fragment {
-            out.push(HASH);
-            escaped(out, f, flags, true);
+    if p.whole {
+        for (mark, part) in
+            [(None, Some(p.path[0])), (None, Some(p.path[1])), (Some(QUESTION), p.query), (Some(HASH), p.fragment)]
+        {
+            if let Some(part) = part {
+                out.all(mark);
+                escaped(out, part, flags, p.opaque);
+            }
         }
         return;
     }
@@ -365,16 +387,17 @@ fn write(p: &Parts<'_>, flags: u32, scratch: &mut [u16], out: &mut Out<'_>) {
     }
     let plain = flags & URL_DONT_SIMPLIFY != 0
         || (flags & URL_PLUGGABLE_PROTOCOL != 0 && !SCHEMES.iter().any(|s| named(p.scheme, p.scheme.len(), s)));
-    let n = if plain { n } else { simplify(path) };
-    escaped(out, &scratch[..n], flags, false);
+    let root = p.root.min(n);
+    let n = if plain { n } else { root + simplify(&mut path[root..]) };
+    escaped(out, &scratch[..n], flags, p.opaque);
     let flags = if flags & URL_DONT_ESCAPE_EXTRA_INFO != 0 { 0 } else { flags };
     if let Some(q) = p.query {
         out.push(QUESTION);
-        escaped(out, q, flags, false);
+        escaped(out, q, flags, p.opaque);
     }
     if let Some(f) = p.fragment {
         out.push(HASH);
-        escaped(out, f, flags, false);
+        escaped(out, f, flags, p.opaque);
     }
 }
 
@@ -461,15 +484,17 @@ pub fn clean(t: &[u16], flags: u32, path: bool, scratch: &mut [u16], out: &mut [
 
 /// `UrlCombine` of two [`clean`] URLs, and `UrlCanonicalize` with an empty
 /// `base`: RFC 3986, 5.2.2 (not strict: a scheme that is the base's own does
-/// not make a URL absolute when no slashes follow it), then the canonical form.
-/// `scratch` has room for both.
+/// not make a URL absolute when no slashes follow it, but for a base without a
+/// hierarchy), then the canonical form. A help file's page is relative to the
+/// pages of its file (known only from Wine's behaviour). `scratch` has room for
+/// both.
 pub fn combine(base: &[u16], relative: &[u16], flags: u32, scratch: &mut [u16], out: &mut [u16]) -> usize {
     let mut out = Out { buf: out, n: 0 };
     let b = split(base);
     let mut r = split(relative);
-    if !r.scheme.is_empty() && r.opaque && !b.opaque && r.scheme.len() == b.scheme.len() {
+    if !r.scheme.is_empty() && r.authority.is_none() && !(b.whole || b.root != 0) && r.scheme.len() == b.scheme.len() {
         let same = r.scheme.iter().zip(b.scheme).all(|(&x, &y)| lower(x) == lower(y));
-        if same && b.dos {
+        if same {
             r = split(&relative[r.scheme.len() + 1..]);
         }
     }
@@ -479,13 +504,18 @@ pub fn combine(base: &[u16], relative: &[u16], flags: u32, scratch: &mut [u16], 
     }
     let mut u = b;
     u.fragment = r.fragment;
-    if b.opaque {
-        // Nothing but a fragment is relative to it.
-        if !(r.path_is_empty() && r.query.is_none() && r.authority.is_none()) {
-            u = r;
-        } else if let Some(hash) = b.path[0].iter().position(|&c| c == HASH) {
-            u.path[0] = &b.path[0][..hash];
-        }
+    let sep = |c: u16| c == SLASH || (b.dos && c == BACKSLASH);
+    let folder = |p: &[u16]| p.iter().rposition(|&c| sep(c)).map_or(0, |i| i + 1);
+    if b.whole && r.authority.is_none() && !sep(r.path[0].at(0)) {
+        let all = b.path[0];
+        let end = extra(all, 0);
+        let end = match (r.path_is_empty(), r.query) {
+            (true, Some(_)) => end,
+            (true, None) => all.iter().position(|&c| c == HASH).unwrap_or(all.len()),
+            (false, _) => folder(&all[..end]),
+        };
+        u.path = [&all[..end], r.path[0]];
+        u.query = r.query;
         write(&u, flags, scratch, &mut out);
         return out.n;
     }
@@ -495,7 +525,7 @@ pub fn combine(base: &[u16], relative: &[u16], flags: u32, scratch: &mut [u16], 
         u.query = r.query.or(b.query);
     } else {
         u.query = r.query;
-        let sep = |c: u16| c == SLASH || (b.dos && c == BACKSLASH);
+        u.whole = false;
         let [head, tail] = b.path;
         if sep(r.path[0].at(0)) {
             // A rooted path stays on the base's drive (inferred).
@@ -505,10 +535,9 @@ pub fn combine(base: &[u16], relative: &[u16], flags: u32, scratch: &mut [u16], 
                 // through the scratch buffer.
                 return with_folder(&u, drive, r.path[0], flags, scratch, &mut out);
             } else {
-                r.path
+                [&head[..b.root], r.path[0]]
             };
         } else {
-            let folder = |p: &[u16]| p.iter().rposition(|&c| sep(c)).map_or(0, |i| i + 1);
             u.path = if !tail.is_empty() {
                 // A file URL's slash and its path.
                 return with_folder(&u, &tail[..folder(tail)], r.path[0], flags, scratch, &mut out);
@@ -622,29 +651,37 @@ impl Part {
     }
 }
 
-/// `UrlGetPart`: the part of the URL and its scheme, `None` when it has no
-/// such part.
-pub fn part(t: &[u16], which: Part) -> Option<(&[u16], &[u16])> {
+/// `UrlGetPart`: the part of the URL and its scheme. The part is empty when
+/// its place in the URL is, and when there is no scheme, host or query. A user,
+/// a password or a port that is not there is `E_INVALIDARG`, and `E_FAIL` in a
+/// URL that cannot have them. (Learn says only "a COM error value"; which part
+/// is an error and which error are known only from Wine's behaviour.)
+pub fn part(t: &[u16], which: Part) -> Result<(&[u16], &[u16]), u32> {
+    use crate::hr::{E_FAIL, E_INVALIDARG};
     let p = split(t);
-    let some = |v: &[u16]| !v.is_empty();
-    let authority = p.authority.unwrap_or(&[]);
-    let (user, server) = match authority.iter().rposition(|&c| c == AT) {
-        Some(i) => (&authority[..i], &authority[i + 1..]),
-        None => (&[][..], authority),
+    let of_host = !matches!(which, Part::Scheme | Part::Query);
+    let authority = match p.authority {
+        None if of_host => return Err(E_FAIL),
+        Some(_) if p.is_file() && of_host && which != Part::HostName => return Err(E_FAIL),
+        a => a.unwrap_or(&[]),
     };
-    let password = user.iter().position(|&c| c == COLON);
+    let (user, server) = match authority.iter().rposition(|&c| c == AT) {
+        Some(i) => (Some(&authority[..i]), &authority[i + 1..]),
+        None => (None, authority),
+    };
+    let password = user.and_then(|u| u.iter().position(|&c| c == COLON));
     // The colons in the brackets of an IPv6 address are no port's.
     let bracket = server.iter().rposition(|&c| c == b']' as u16).unwrap_or(0);
     let port = server[bracket..].iter().position(|&c| c == COLON).map(|i| bracket + i);
     let found = match which {
-        Part::Scheme => Some(p.scheme).filter(|v| some(v)),
-        Part::HostName => Some(&server[..port.unwrap_or(server.len())]).filter(|v| some(v)),
-        Part::UserName => Some(&user[..password.unwrap_or(user.len())]).filter(|v| some(v)),
-        Part::Password => password.map(|i| &user[i + 1..]),
-        Part::Port => port.map(|i| &server[i + 1..]).filter(|v| some(v)),
-        Part::Query => p.query,
+        Part::Scheme => Some(p.scheme),
+        Part::HostName => Some(&server[..port.unwrap_or(server.len())]),
+        Part::UserName => user.map(|u| &u[..password.unwrap_or(u.len())]),
+        Part::Password => user.zip(password).map(|(u, i)| &u[i + 1..]),
+        Part::Port => port.map(|i| &server[i + 1..]),
+        Part::Query => Some(p.query.unwrap_or(&[])),
     };
-    found.map(|v| (v, p.scheme))
+    found.map(|v| (v, p.scheme)).ok_or(E_INVALIDARG)
 }
 
 /// `UrlCompare`: the difference of the first units that differ; with
@@ -770,9 +807,9 @@ mod tests {
 
     #[test]
     fn rfc_3986_examples() {
-        // Section 5.4's base and references; the four that go above the root
-        // are the exception of Learn's rule. Its "g:h" has a scheme of one
-        // letter, which is a drive's here (Learn: two or more).
+        // Section 5.4's base and references. Its "g:h" has a scheme of one
+        // letter, which is a drive's here (Learn: two or more), and "/./g" and
+        // "/../g" are http://a/g there, but Learn's exception here.
         let b = "http://a/b/c/d;p?q";
         for (r, want) in [
             ("gg:h", "gg:h"),
@@ -791,13 +828,32 @@ mod tests {
             ("..", "http://a/b/"),
             ("../..", "http://a/"),
             ("../../g", "http://a/g"),
-            ("../../../g", "http://a/../g"),
+            ("g;x", "http://a/b/c/g;x"),
+            ("g;x?y#s", "http://a/b/c/g;x?y#s"),
+            ("g?y#s", "http://a/b/c/g?y#s"),
+            ("./", "http://a/b/c/"),
+            ("../", "http://a/b/"),
+            ("../g", "http://a/b/g"),
+            ("../../", "http://a/"),
+            // Section 5.4.2.
+            ("../../../g", "http://a/g"),
+            ("../../../../g", "http://a/g"),
+            ("/./g", "http://a/./g"),
+            ("/../g", "http://a/../g"),
             ("g.", "http://a/b/c/g."),
+            (".g", "http://a/b/c/.g"),
+            ("g..", "http://a/b/c/g.."),
             ("..g", "http://a/b/c/..g"),
+            ("./../g", "http://a/b/g"),
             ("./g/.", "http://a/b/c/g/"),
+            ("g/./h", "http://a/b/c/g/h"),
             ("g/../h", "http://a/b/c/h"),
+            ("g;x=1/./y", "http://a/b/c/g;x=1/y"),
             ("g;x=1/../y", "http://a/b/c/y"),
             ("g?y/./x", "http://a/b/c/g?y/./x"),
+            ("g?y/../x", "http://a/b/c/g?y/../x"),
+            ("g#s/./x", "http://a/b/c/g#s/./x"),
+            ("g#s/../x", "http://a/b/c/g#s/../x"),
             ("http:g", "http://a/b/c/g"),
         ] {
             assert_eq!(join(b, r, 0), want, "{r}");
@@ -826,6 +882,63 @@ mod tests {
     }
 
     #[test]
+    fn above_the_root() {
+        for (s, want) in [
+            ("http://h/a/../../b", "http://h/b"),
+            ("http://h/a/../..", "http://h/"),
+            ("http://h/a/b/../../../c/../d", "http://h/d"),
+            ("odd://h/a/../../b", "odd://h/b"),
+            ("odd:/a/../../b", "odd:/b"),
+            ("file:///D:/a/../../b", "file:///D:/b"),
+            ("/a/../../b", "/b"),
+            ("a/../../b", "../b"),
+            ("odd:a/../../b", "odd:a/../../b"),
+            ("http:a/../b", "http:a/../b"),
+        ] {
+            assert_eq!(canon(s, 0), want, "{s}");
+        }
+    }
+
+    #[test]
+    fn without_two_slashes() {
+        let help = "mk:@MSITStore:D:\\Doc\\guide.chm::/first/page.htm";
+        let at = |rest: &str| std::format!("mk:@MSITStore:D:\\Doc\\guide.chm::{rest}");
+        for (r, want) in [
+            ("next.htm", at("/first/next.htm")),
+            ("../index.htm", at("/index.htm")),
+            ("../../../index.htm", at("/index.htm")),
+            ("/top.htm", at("/top.htm")),
+            ("#part", at("/first/page.htm#part")),
+            ("?q", at("/first/page.htm?q")),
+            ("mk:other", "mk:other".into()),
+        ] {
+            assert_eq!(join(help, r, 0), want, "{r}");
+        }
+        assert_eq!(canon(&at("/a/../b"), 0), at("/b"));
+        for (b, r, want) in [
+            ("odd:/one", "two", "odd:/two"),
+            ("odd:/one/two?three/four", "five", "odd:/one/five"),
+            ("odd:/one/two", "../../five", "odd:/five"),
+            ("odd:/one/two", "/five", "odd:/five"),
+            ("odd:/one/two", "//host/five", "odd://host/five"),
+            ("odd:/one/two", "odd:five", "odd:/one/five"),
+            ("odd:/one/two#a", "#b", "odd:/one/two#b"),
+            ("odd:one/two?a#b", "five", "odd:one/five"),
+            ("odd:one/two?a#b", "?c", "odd:one/two?c"),
+            ("odd:one/two?a#b", "", "odd:one/two?a"),
+            ("odd:one", "/five", "odd:/five"),
+            ("odd:one", "odd:two/three", "odd:two/three"),
+            ("odd:one", "gg:x", "gg:x"),
+            ("http:one/two", "five", "http:one/five"),
+        ] {
+            assert_eq!(join(b, r, 0), want, "{b} {r}");
+        }
+        assert_eq!(canon("odd:/a b?c d#e f", URL_ESCAPE_SPACES_ONLY), "odd:/a b?c d#e f");
+        assert_eq!(canon("odd:/a b?c d#e f", URL_ESCAPE_UNSAFE), "odd:/a%20b?c%20d#e%20f");
+        assert_eq!(canon("odd:a#b", URL_ESCAPE_UNSAFE), "odd:a%23b");
+    }
+
+    #[test]
     fn files() {
         for (s, want) in [
             ("file:///D:/a/../b", "file:///D:/b"),
@@ -845,7 +958,7 @@ mod tests {
         assert_eq!(join("http://h/a", "D:\\x", 0), "file:///D:/x");
         assert_eq!(join("http://h/a", "\\\\box\\x", 0), "http://box/x");
         assert_eq!(join("mailto:me#a", "#b", 0), "mailto:me#b");
-        assert_eq!(join("mailto:me", "x/y", 0), "x/y");
+        assert_eq!(join("mailto:me", "x/y", 0), "mailto:x/y");
     }
 
     #[test]
@@ -894,6 +1007,10 @@ mod tests {
             let t = w(s);
             part(&t, which).map(|(v, _)| String::from_utf16(v).unwrap())
         };
+        let none = |s: &str, which| p(s, which).unwrap_err();
+        let same = |got: Result<String, u32>, want: &str| {
+            assert_eq!(got.as_deref(), Ok(want));
+        };
         let s = "ftp://me:secret@[::1]:2121/dir?list=1#top";
         for (which, want) in [
             (Part::Scheme, "ftp"),
@@ -903,16 +1020,32 @@ mod tests {
             (Part::Port, "2121"),
             (Part::Query, "list=1"),
         ] {
-            assert_eq!(p(s, which).as_deref(), Some(want));
+            same(p(s, which), want);
         }
-        assert_eq!(p("http://h/", Part::Port), None);
-        assert_eq!(p("mailto:me@h", Part::HostName), None);
+        use crate::hr::{E_FAIL, E_INVALIDARG};
+        for which in [Part::Port, Part::UserName, Part::Password] {
+            assert_eq!(none("http://h/", which), E_INVALIDARG);
+            assert_eq!(none("file://h/", which), E_FAIL);
+            assert_eq!(none("h/a", which), E_FAIL);
+        }
+        assert_eq!(none("https://me@h/", Part::Password), E_INVALIDARG);
+        assert_eq!(none("mailto:me@h", Part::HostName), E_FAIL);
+        for (s, which) in [
+            ("http://h/", Part::Query),
+            ("h", Part::Scheme),
+            ("file:///D:/a", Part::HostName),
+            ("http://@h:/", Part::UserName),
+            ("http://@h:/", Part::Port),
+        ] {
+            same(p(s, which), "");
+        }
         assert_eq!(parse(&w("file://C:\\AUTOEXEC.BAT")), Some((4, 7, 9)));
         assert_eq!(parse(&w("file:///D:/a")), Some((4, 8, 9)));
         assert_eq!(parse(&w("knownfolder:x")), Some((11, 12, 26)));
         assert_eq!(parse(&w("odd:x")), Some((3, 4, 0)));
         assert_eq!(parse(&w("D:\\a")), None);
         assert!(is_opaque(&w("mailto:x")) && !is_opaque(&w("http://x")) && !is_opaque(&w("x")));
+        assert!(is_opaque(&w("odd:/x")) && !is_opaque(&w("HTTPS:x")) && !is_opaque(&w("file:x")));
         assert!(is_directory(&w("http://x/a/?q")) && !is_directory(&w("http://x/a")));
         assert!(has_query(&w("a?b")) && !has_query(&w("a#b?c")));
         assert_eq!(location(&w("a#b?c")[..]), Some(1));

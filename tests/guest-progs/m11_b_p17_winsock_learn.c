@@ -47,6 +47,67 @@ static void deferred(void) {
     closesocket(c);
 }
 
+static SOCKET closing, next;
+
+/// Closes the listening socket, makes another one, and defers.
+static int CALLBACK closes(LPWSABUF caller, LPWSABUF caller_data, LPQOS sqos, LPQOS gqos, LPWSABUF callee,
+                           LPWSABUF callee_data, GROUP *g, DWORD_PTR data) {
+    (void)caller, (void)caller_data, (void)sqos, (void)gqos, (void)callee, (void)callee_data, (void)g;
+    closesocket(closing);
+    next = bound(SOCK_STREAM);
+    return (int)data;
+}
+
+/// Nothing stays for a socket that its condition function closed, nor for the
+/// next one, which may have the same number.
+static void closed_while_asked(void) {
+    static const int answers[] = {CF_DEFER, 77, CF_REJECT, CF_ACCEPT};
+    char what[40], b;
+    for (int i = 0; i < 4; i++) {
+        closing = bound(SOCK_STREAM);
+        SOCKET c = connected(closing), s = WSAAccept(closing, NULL, NULL, closes, answers[i]);
+        int e = WSAGetLastError();
+        u_long on = 1;
+        ioctlsocket(next, FIONBIO, &on);
+        sprintf(what, "closed-%d-next", i);
+        check(what, lost(accept(next, NULL, NULL) == INVALID_SOCKET, WSAEWOULDBLOCK));
+        patient(c);
+        sprintf(what, "closed-%d", i);
+        if (answers[i] == CF_ACCEPT) {
+            // The connection was taken before (inferred).
+            check(what, s != INVALID_SOCKET && send(s, "w", 1, 0) == 1 && recv(c, &b, 1, 0) == 1 && b == 'w');
+            closesocket(s);
+        } else {
+            check(what, s == INVALID_SOCKET && recv(c, &b, 1, 0) <= 0 && WSAGetLastError() != WSAETIMEDOUT);
+            printf("observe error of a closed listener, answer %d: %d\n", i, e);
+        }
+        closesocket(c);
+        closesocket(next);
+    }
+}
+
+/// minwine has no extension functions: a program that asks for one is told so
+/// and takes its other path (D749).
+static void extensions(void) {
+    static const struct { const char *name; GUID id; } of[] = {
+        {"AcceptEx", WSAID_ACCEPTEX},
+        {"ConnectEx", WSAID_CONNECTEX},
+        {"DisconnectEx", WSAID_DISCONNECTEX},
+        {"GetAcceptExSockaddrs", WSAID_GETACCEPTEXSOCKADDRS},
+        {"WSARecvMsg", WSAID_WSARECVMSG},
+    };
+    SOCKET s = bound(SOCK_STREAM);
+    for (int i = 0; i < 5; i++) {
+        GUID id = of[i].id;
+        void *f = NULL;
+        DWORD got = 0;
+        int r = WSAIoctl(s, SIO_GET_EXTENSION_FUNCTION_POINTER, &id, sizeof id, &f, sizeof f, &got, NULL, NULL);
+        int e = WSAGetLastError();
+        check(of[i].name, r ? !f && e == WSAEOPNOTSUPP : f != NULL);
+    }
+    closesocket(s);
+}
+
 static void accept_errors(void) {
     SOCKET l = bound(SOCK_STREAM), u = bound(SOCK_DGRAM), c = connected(l);
     struct sockaddr_in a;
@@ -255,6 +316,8 @@ int main(void) {
     check("before-list", lost(WSAEnumProtocolsW(NULL, NULL, &n) == SOCKET_ERROR, WSANOTINITIALISED));
     check("startup", !WSAStartup(MAKEWORD(2, 2), &d));
     deferred();
+    closed_while_asked();
+    extensions();
     accept_errors();
     by_list();
     by_name();

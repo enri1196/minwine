@@ -22,29 +22,52 @@ use crate::{INVALID_SOCKET, R, check, fail, gate, ptr, sock, started};
 /// socket and its peer.
 type Deferred = (u64, u64, Option<Addr>);
 
-/// The deferred connections. The host has completed them already, so they
-/// wait here and not in the listening socket: the next `accept` or
-/// `WSAAccept` takes them, but `select` does not show them.
-static DEFERRED: SpinLock<[Option<Deferred>; 64]> = SpinLock::new([None; 64]);
+struct Waiting {
+    /// The deferred connections. The host has completed them already, so they
+    /// wait here and not in the listening socket: the next `accept` or
+    /// `WSAAccept` takes them, but `select` does not show them.
+    deferred: [Option<Deferred>; 64],
+    /// The condition functions that run now: each one's listening socket, and
+    /// whether that was closed since. A new socket may have its number by the
+    /// time the function returns.
+    asking: [Option<(u64, bool)>; 64],
+}
+
+static WAITING: SpinLock<Waiting> = SpinLock::new(Waiting { deferred: [None; 64], asking: [None; 64] });
 
 /// The connection deferred on `s`, taken off the list.
 pub fn take_deferred(s: u64) -> Option<(u64, Option<Addr>)> {
-    let mut list = DEFERRED.lock();
-    let slot = list.iter_mut().find(|d| d.is_some_and(|(l, _, _)| l == s))?;
+    let mut list = WAITING.lock();
+    let slot = list.deferred.iter_mut().find(|d| d.is_some_and(|(l, _, _)| l == s))?;
     slot.take().map(|(_, h, a)| (h, a))
 }
 
-/// `s` is closed: its deferred connections are refused.
+/// `s` is about to be closed: its deferred connections are refused, and a
+/// condition function that runs for it defers no more.
 pub fn drop_deferred(s: u64) {
+    WAITING.lock().asking.iter_mut().flatten().filter(|(l, _)| *l == s).for_each(|(_, closed)| *closed = true);
     while let Some((h, _)) = take_deferred(s) {
         refuse(h);
     }
 }
 
-fn defer(d: Deferred) -> R<()> {
-    let mut list = DEFERRED.lock();
-    *list.iter_mut().find(|d| d.is_none()).ok_or(WSAENOBUFS)? = Some(d);
-    Ok(())
+/// A condition function starts for `s`; its place in the list.
+fn asking(s: u64) -> R<usize> {
+    let mut list = WAITING.lock();
+    let i = list.asking.iter().position(|a| a.is_none()).ok_or(WSAENOBUFS)?;
+    list.asking[i] = Some((s, false));
+    Ok(i)
+}
+
+/// The condition function at `place` has returned: was its socket closed? If
+/// it was not, `keep` is deferred.
+fn asked(place: usize, keep: Option<Deferred>) -> R<bool> {
+    let mut list = WAITING.lock();
+    let closed = list.asking[place].take().is_some_and(|(_, closed)| closed);
+    if let Some(d) = keep.filter(|_| !closed) {
+        *list.deferred.iter_mut().find(|d| d.is_none()).ok_or(WSAENOBUFS)? = Some(d);
+    }
+    Ok(closed)
 }
 
 /// Close a connection the program does not want so that its peer sees a
@@ -109,7 +132,9 @@ fn accept(s: u64, addr: u64, addrlen: u64, condition: u64, data: u64) -> R<u64> 
     }
     sock::accept_room(s, addr, addrlen)?;
     let (h, peer) = sock::take_connection(s)?;
+    let mut closed = false;
     if condition != 0 {
+        let place = asking(s).inspect_err(|_| refuse(h))?;
         let verdict = ask(condition, data, h, peer).unwrap_or(Verdict::Reject);
         let e = match verdict {
             Verdict::Accept => 0,
@@ -119,16 +144,19 @@ fn accept(s: u64, addr: u64, addrlen: u64, condition: u64, data: u64) -> R<u64> 
             // stays for the next call (inferred).
             Verdict::Invalid => WSAEINVAL,
         };
-        if verdict == Verdict::Reject {
+        let stays = matches!(verdict, Verdict::Defer | Verdict::Invalid);
+        closed = asked(place, stays.then_some((s, h, peer))).inspect_err(|_| refuse(h))?;
+        if verdict == Verdict::Reject || (stays && closed) {
             refuse(h);
-        } else if e != 0 {
-            defer((s, h, peer)).inspect_err(|_| refuse(h))?;
         }
         if e != 0 {
-            return Err(e);
+            // Nothing is left to defer on (the code is inferred).
+            return Err(if stays && closed { WSAENOTSOCK } else { e });
         }
     }
-    crate::asynch::accepted(s, h);
+    if !closed {
+        crate::asynch::accepted(s, h);
+    }
     if addr != 0
         && let Some(a) = peer
     {

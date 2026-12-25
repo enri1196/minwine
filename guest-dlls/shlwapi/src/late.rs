@@ -29,7 +29,7 @@ guest_common::late! { "user32.dll";
     fn GetDlgItem(dialog: SPtr, id: i32) -> SPtr;
     fn GetDpiForSystem() -> u32;
     fn GetMenuItemCount(menu: SPtr) -> i32;
-    fn GetMenuItemID(menu: SPtr, position: i32) -> u32;
+    fn GetMenuItemInfoW(menu: SPtr, item: u32, by_position: u32, info: Ptr) -> u32;
     fn GetTopWindow(parent: SPtr) -> SPtr;
     fn GetWindow(window: SPtr, which: u32) -> SPtr;
     fn GetWindowLongW(window: SPtr, index: i32) -> i32;

@@ -82,6 +82,12 @@ static void menus(void) {
     AppendMenuW(m, MF_STRING, 41, L"water");
     check("menu", GetMenuPosFromID(m, 40) == 0 && GetMenuPosFromID(m, 41) == 2);
     check("menu-none", GetMenuPosFromID(m, 42) == -1);
+    // An item that opens a menu, with an ID of its own.
+    MENUITEMINFOW item = {.cbSize = sizeof item, .fMask = MIIM_ID | MIIM_SUBMENU | MIIM_STRING, .wID = 43};
+    item.hSubMenu = CreatePopupMenu();
+    item.dwTypeData = (WCHAR *)L"prune";
+    InsertMenuItemW(m, 1, TRUE, &item);
+    check("menu-popup", GetMenuPosFromID(m, 43) == 1 && GetMenuPosFromID(m, 41) == 3 && GetMenuPosFromID(m, (UINT)-1) == -1);
     DestroyMenu(m);
 }
 

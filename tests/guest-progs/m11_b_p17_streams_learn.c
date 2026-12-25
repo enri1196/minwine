@@ -78,6 +78,69 @@ static void memory(void) {
     if (s) IStream_Release(s);
 }
 
+static IStream *shared;
+static char *nowhere;
+
+/// A call with a bad address ends its thread, as a crash handler that drops a
+/// failed job does.
+static LONG CALLBACK drop(EXCEPTION_POINTERS *e) {
+    if (e->ExceptionRecord->ExceptionCode == EXCEPTION_ACCESS_VIOLATION) ExitThread(3);
+    return EXCEPTION_CONTINUE_SEARCH;
+}
+
+static DWORD WINAPI misuse(void *how) {
+    void *handler = AddVectoredExceptionHandler(1, drop);
+    (void)handler;
+    switch ((INT_PTR)how) {
+    case 0: shared->lpVtbl->Read(shared, nowhere, 2, NULL); break;
+    case 1: shared->lpVtbl->Write(shared, nowhere, 2, NULL); break;
+    case 2: shared->lpVtbl->Seek(shared, by(0), STREAM_SEEK_SET, (ULARGE_INTEGER *)nowhere); break;
+    case 3: shared->lpVtbl->Stat(shared, (STATSTG *)nowhere, STATFLAG_NONAME); break;
+    default: shared->lpVtbl->Read(shared, a, 1, (ULONG *)nowhere);
+    }
+    return 0;
+}
+
+static DWORD WINAPI use(void *data) {
+    (void)data;
+    return shared->lpVtbl->Seek(shared, by(0), STREAM_SEEK_SET, NULL) == S_OK && shared->lpVtbl->Read(shared, a, 1, &n) == S_OK ? 7 : 1;
+}
+
+static DWORD ends(LPTHREAD_START_ROUTINE f, void *data) {
+    DWORD code = 0;
+    HANDLE t = CreateThread(NULL, 0, f, data, 0, NULL);
+    if (WaitForSingleObject(t, 10000) != WAIT_OBJECT_0) return 0xDEAD;
+    GetExitCodeThread(t, &code);
+    CloseHandle(t);
+    return code;
+}
+
+/// A bad address of one thread does not lock the stream for the others.
+static void faults(void) {
+    char what[32];
+    nowhere = VirtualAlloc(NULL, 4096, MEM_RESERVE, PAGE_NOACCESS);
+    shared = SHCreateMemStream((const BYTE *)"abcdef", 6);
+    for (INT_PTR i = 0; i < 5; i++) {
+        DWORD code = ends(misuse, (void *)i);
+        sprintf(what, "fault-%d", (int)i);
+        // Whether it is an exception or an error is not documented.
+        check(what, code == 3 || code == 0);
+        sprintf(what, "fault-%d-after", (int)i);
+        check(what, ends(use, NULL) == 7);
+    }
+    IStream_Release(shared);
+}
+
+/// More than fits where small reads and writes go.
+static void large(void) {
+    static BYTE big[3000], back[3000];
+    for (int i = 0; i < 3000; i++) big[i] = (BYTE)(i * 7);
+    IStream *s = SHCreateMemStream(NULL, 0);
+    check("large", s->lpVtbl->Write(s, big, 3000, &n) == S_OK && n == 3000 && IStream_Reset(s) == S_OK
+        && s->lpVtbl->Read(s, back, 3000, &n) == S_OK && n == 3000 && !memcmp(big, back, 3000));
+    IStream_Release(s);
+}
+
 static void strings(void) {
     IStream *s = SHCreateMemStream(NULL, 0);
     WCHAR *text = NULL;
@@ -307,6 +370,8 @@ int main(int argc, char **argv) {
     }
     setvbuf(stdout, NULL, _IONBF, 0);
     memory();
+    large();
+    faults();
     strings();
     files();
     values();

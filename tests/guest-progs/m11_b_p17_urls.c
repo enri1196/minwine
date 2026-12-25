@@ -34,6 +34,50 @@ static void rfc(void) {
     combine(L"../..", L"http://a/");
     combine(L"../../g", L"http://a/g");
     combine(L"g;x=1/../y", L"http://a/b/c/y");
+    combine(L"./", L"http://a/b/c/");
+    combine(L"../", L"http://a/b/");
+    combine(L"../../", L"http://a/");
+    // Section 5.4.2.
+    combine(L"../../../g", L"http://a/g");
+    combine(L"../../../../g", L"http://a/g");
+    combine(L"g.", L"http://a/b/c/g.");
+    combine(L".g", L"http://a/b/c/.g");
+    combine(L"g..", L"http://a/b/c/g..");
+    combine(L"..g", L"http://a/b/c/..g");
+    combine(L"./../g", L"http://a/b/g");
+    combine(L"./g/.", L"http://a/b/c/g/");
+    combine(L"g/./h", L"http://a/b/c/g/h");
+    combine(L"g/../h", L"http://a/b/c/h");
+    combine(L"g;x=1/./y", L"http://a/b/c/g;x=1/y");
+    combine(L"g?y/./x", L"http://a/b/c/g?y/./x");
+    combine(L"g?y/../x", L"http://a/b/c/g?y/../x");
+    combine(L"g#s/./x", L"http://a/b/c/g#s/./x");
+    combine(L"g#s/../x", L"http://a/b/c/g#s/../x");
+    combine(L"http:g", L"http://a/b/c/g");
+    // Not RFC 3986's http://a/g: what Learn says of UrlCanonicalize for a path
+    // that begins with dots.
+    combine(L"/./g", L"http://a/./g");
+    combine(L"/../g", L"http://a/../g");
+}
+
+static int joined(const WCHAR *base, const WCHAR *relative, const WCHAR *want) {
+    n = 2048;
+    return UrlCombineW(base, relative, w, &n, 0) == S_OK && same_w(w, want) && n == wcslen(want);
+}
+
+/// Bases without two slashes. A help file's pages are relative to its own root:
+/// known only from Wine's behaviour.
+static void one_slash(void) {
+    const WCHAR *help = L"mk:@MSITStore:D:\\Doc\\guide.chm::/first/page.htm";
+    check("help", joined(help, L"next.htm", L"mk:@MSITStore:D:\\Doc\\guide.chm::/first/next.htm"));
+    check("help-up", joined(help, L"../index.htm", L"mk:@MSITStore:D:\\Doc\\guide.chm::/index.htm"));
+    check("help-root", joined(help, L"/top.htm", L"mk:@MSITStore:D:\\Doc\\guide.chm::/top.htm"));
+    check("help-part", joined(help, L"#part", L"mk:@MSITStore:D:\\Doc\\guide.chm::/first/page.htm#part"));
+    check("rooted", joined(L"odd:/one", L"two", L"odd:/two") && joined(L"odd:/one/two", L"three", L"odd:/one/three"));
+    check("rooted-up", joined(L"odd:/one/two/three", L"../four", L"odd:/one/four"));
+    check("rooted-root", joined(L"odd:/one/two", L"/three", L"odd:/three"));
+    check("rooted-host", joined(L"odd:/one/two", L"//box/three", L"odd://box/three"));
+    check("rootless", joined(L"odd:one", L"two", L"odd:two"));
 }
 
 static int canon(const WCHAR *url, DWORD flags, const WCHAR *want) {
@@ -43,6 +87,10 @@ static int canon(const WCHAR *url, DWORD flags, const WCHAR *want) {
 
 static void canonical(void) {
     check("dots", canon(L"http://box.test/one/./two/../three", 0, L"http://box.test/one/three"));
+    check("above", canon(L"http://box.test/one/../../two", 0, L"http://box.test/two")
+        && canon(L"http://box.test/one/two/../../..", 0, L"http://box.test/"));
+    check("above-drive", canon(L"file:///D:/one/../../two", 0, L"file:///D:/two"));
+    check("one-slash", canon(L"odd:/one/../two", 0, L"odd:/two"));
     check("root", canon(L"http://box.test", 0, L"http://box.test/"));
     check("spaces", canon(L"http://box.test/a b", URL_ESCAPE_SPACES_ONLY, L"http://box.test/a%20b"));
     check("unsafe", canon(L"http://box.test/a b{c}", URL_ESCAPE_UNSAFE, L"http://box.test/a%20b%7Bc%7D"));
@@ -110,6 +158,19 @@ static void parts(void) {
     check("part-a", UrlGetPartA("https://box.test/", a, &n, URL_PART_HOSTNAME, 0) == S_OK && same_a(a, "box.test") && n == 8);
     n = 4;
     check("part-small", UrlGetPartW(url, w, &n, URL_PART_HOSTNAME, 0) == E_POINTER && n == 9);
+    // Which error a missing part is, is known only from Wine's behaviour.
+    HRESULT none[3], no_host[3];
+    for (int i = 0; i < 3; i++) {
+        static const DWORD part[] = {URL_PART_USERNAME, URL_PART_PASSWORD, URL_PART_PORT};
+        n = 2048;
+        none[i] = UrlGetPartW(L"http://box.test/", w, &n, part[i], 0);
+        n = 2048;
+        no_host[i] = UrlGetPartA("mailto:pat@box.test", a, &n, part[i], 0);
+    }
+    check("part-none", none[0] == E_INVALIDARG && none[1] == E_INVALIDARG && none[2] == E_INVALIDARG);
+    check("part-no-host", no_host[0] == E_FAIL && no_host[1] == E_FAIL && no_host[2] == E_FAIL);
+    n = 2048;
+    check("part-no-query", UrlGetPartW(L"http://box.test/", w, &n, URL_PART_QUERY, 0) == S_FALSE && same_w(w, L"") && n == 0);
     PARSEDURLW p = {sizeof p};
     url = L"http://box.test/a";
     check("parse", ParseURLW(url, &p) == S_OK && p.pszProtocol == url && p.cchProtocol == 4 && AT(p.pszSuffix, url) == 5
@@ -126,6 +187,8 @@ static void questions(void) {
     check("is", UrlIsW(L"http://box.test/", URLIS_URL) && UrlIsA("file:///D:/a", URLIS_FILEURL) && !UrlIsW(L"http://x/", URLIS_FILEURL));
     check("is-directory", UrlIsW(L"http://box.test/a/", URLIS_DIRECTORY) && !UrlIsA("http://box.test/a", URLIS_DIRECTORY));
     check("is-opaque", UrlIsOpaqueW(L"mailto:pat@box.test") && UrlIsOpaqueA("javascript:a()") && !UrlIsOpaqueW(L"http://box.test"));
+    // Learn's rule would say TRUE: known only from Wine's behaviour.
+    check("is-opaque-http", !UrlIsOpaqueW(L"http:box") && !UrlIsOpaqueA("https:/box") && !UrlIsOpaqueW(L"file:box"));
     check("compare", UrlCompareW(L"http://x/a", L"http://x/a", FALSE) == 0 && UrlCompareA("http://x/a/", "http://x/a", TRUE) == 0
         && UrlCompareW(L"http://x/a/", L"http://x/a", FALSE) > 0 && UrlCompareA("http://x/A", "http://x/a", FALSE) < 0);
     const WCHAR *url = L"http://box.test/a#part";
@@ -158,6 +221,7 @@ static void schemes(void) {
 
 int main(void) {
     rfc();
+    one_slash();
     canonical();
     escapes();
     files();

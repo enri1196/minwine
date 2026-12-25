@@ -65,10 +65,10 @@ pub fn find_str(
     None
 }
 
-/// `StrRStrI`: the last occurrence of `s` among the first `n` units of `t`.
-/// Learn has the search "stop with the preceding character" of its end, so
-/// the whole occurrence lies before it (inferred). An empty `s` is not found
-/// (inferred).
+/// `StrRStrI`: the last occurrence of `s` in `t` that starts among the first
+/// `n` units. Learn has the search "stop with the preceding character" of its
+/// end; that an occurrence may go on past it is known only from Wine's
+/// behaviour. An empty `s` is not found (inferred).
 pub fn rfind_str(
     t: &(impl Text + ?Sized),
     n: usize,
@@ -76,10 +76,10 @@ pub fn rfind_str(
     eq: impl Fn(u16, u16) -> bool,
 ) -> Option<usize> {
     let k = s.len();
-    if k == 0 || k > n {
+    if k == 0 {
         return None;
     }
-    (0..=n - k).rev().find(|&i| holds(t, i, s, k, &eq))
+    (0..n).rev().find(|&i| holds(t, i, s, k, &eq))
 }
 
 /// Is `c` one of `set`'s units?
@@ -138,10 +138,13 @@ pub fn copy_n(dst: &mut (impl TextMut + ?Sized), src: &(impl Text + ?Sized), cch
     copy_at(dst, 0, src, cch);
 }
 
-/// `StrNCat`: the first `n` units of `src` after `dst`, and a terminator.
+/// `StrNCat`: `src` after `dst`, at most `n` units with the terminator. Learn
+/// has `n` be the characters to append, which one reads as without the
+/// terminator; Wine counts it, and that reading never writes past a buffer
+/// whose caller passes the room left.
 pub fn cat_n(dst: &mut (impl TextMut + ?Sized), src: &(impl Text + ?Sized), n: usize) {
     let at = dst.len();
-    copy_at(dst, at, src, n.saturating_add(1));
+    copy_at(dst, at, src, n);
 }
 
 /// `StrCatBuff`: `src` after `dst` in a buffer of `cch` units, cut to fit.
@@ -354,8 +357,12 @@ mod tests {
         assert_eq!(find_str(&t, None, &w(""), same), None);
         assert_eq!(find_str(&w(""), None, &w("a"), same), None);
         assert_eq!(rfind_str(&t, 14, &w("TICK"), ascii), Some(10));
-        assert_eq!(rfind_str(&t, 13, &w("TICK"), ascii), Some(0));
-        assert_eq!(rfind_str(&t, 3, &w("TICK"), ascii), None);
+        // An occurrence counts by where it starts.
+        assert_eq!(rfind_str(&t, 11, &w("TICK"), ascii), Some(10));
+        assert_eq!(rfind_str(&t, 10, &w("TICK"), ascii), Some(0));
+        assert_eq!(rfind_str(&t, 1, &w("TICK"), ascii), Some(0));
+        assert_eq!(rfind_str(&t, 0, &w("TICK"), ascii), None);
+        assert_eq!(rfind_str(&t, 14, &w("ticks"), ascii), None);
         assert_eq!(rfind_str(&t, 14, &w(""), ascii), None);
     }
 
@@ -384,8 +391,16 @@ mod tests {
         assert_eq!(text(&b), "o");
 
         let mut b = room("ab", 6);
-        cat_n(&mut b, &w("cdefgh"), 3);
+        cat_n(&mut b, &w("cdefgh"), 4);
         assert_eq!(text(&b), "abcde");
+        cat_n(&mut b, &w("f"), 1);
+        assert_eq!(text(&b), "abcde");
+        cat_n(&mut b, &w("f"), 0);
+        assert_eq!(text(&b), "abcde");
+        // The room left as the count.
+        let mut b = room("ab", 5);
+        cat_n(&mut b, &w("cdefgh"), 3);
+        assert_eq!(text(&b), "abcd");
         let mut b = room("ab", 5);
         cat_buff(&mut b, &w("cdefgh"), 5);
         assert_eq!(text(&b), "abcd");

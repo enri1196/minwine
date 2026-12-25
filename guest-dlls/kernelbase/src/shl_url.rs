@@ -312,8 +312,9 @@ exports_aw! {
         applied(&t, flags).map_or(hr::S_FALSE, |u| answer(&u, out, pcch, wide, false))
     }
     /// `HRESULT UrlGetPart(PCTSTR pszIn, PTSTR pszOut, DWORD *pcchOut, DWORD
-    /// dwPart, DWORD dwFlags)`: a part that the URL does not have is an empty
-    /// string and S_FALSE; an unknown part `E_INVALIDARG` (both inferred).
+    /// dwPart, DWORD dwFlags)`: a part that is empty is an empty string and
+    /// S_FALSE, one that is missing an error ([`urls::part`]); an unknown part
+    /// is `E_INVALIDARG` (inferred).
     fn UrlGetPartA/UrlGetPartW(url: Ptr, out: Ptr, pcch: Ptr, part: u32, flags: u32; wide) -> u32 {
         const KEEPSCHEME: u32 = 1;
         let Some(which) = Part::from_number(part) else { return hr::E_INVALIDARG };
@@ -321,10 +322,14 @@ exports_aw! {
             return hr::E_INVALIDARG;
         }
         let Some(t) = units(url, wide) else { return hr::E_OUTOFMEMORY };
-        let Some((found, scheme)) = urls::part(&t, which) else {
+        let (found, scheme) = match urls::part(&t, which) {
+            Ok(p) => p,
+            Err(e) => return e,
+        };
+        if found.is_empty() {
             let r = answer(&[], out, pcch, wide, false);
             return if r == hr::S_OK { hr::S_FALSE } else { r };
-        };
+        }
         if flags & KEEPSCHEME == 0 || which == Part::Scheme || scheme.is_empty() {
             return answer(found, out, pcch, wide, false);
         }

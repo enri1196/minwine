@@ -32,9 +32,9 @@ fn whole(buf: u64, cch: u32, wide: bool, make: impl FnOnce(&mut dyn FnMut(u16)))
         && base::put(&text, buf, cch as usize, wide).is_some()
 }
 
-fn byte_size(value: u64, round: bool, buf: u64, cch: u32, wide: bool) -> bool {
+fn byte_size(value: u64, buf: u64, cch: u32, wide: bool) -> u64 {
     let (point, n) = separator(LOCALE_SDECIMAL);
-    whole(buf, cch, wide, |push| sizes::byte_size(value, round, &point[..n], push))
+    or_null(whole(buf, cch, wide, |push| sizes::signed_byte_size(value as i64, &point[..n], push)), buf)
 }
 
 /// `buf` when it was written, else NULL (Learn).
@@ -156,11 +156,10 @@ exports_aw! {
         g(out, wide).put(call.n, 0);
         if call.cut { -1 } else { call.n as i32 }
     }
-    /// `PTSTR StrFormatKBSize(LONGLONG qdw, PTSTR pszBuf, UINT cchBuf)`: the
-    /// value counts as unsigned (inferred).
+    /// `PTSTR StrFormatKBSize(LONGLONG qdw, PTSTR pszBuf, UINT cchBuf)`
     fn StrFormatKBSizeA/StrFormatKBSizeW(value: u64, buf: Ptr, cch: u32; wide) -> u64 {
         let (comma, n) = separator(LOCALE_STHOUSAND);
-        or_null(whole(buf, cch, wide, |push| sizes::kb_size(value, &comma[..n], push)), buf)
+        or_null(whole(buf, cch, wide, |push| sizes::kb_size(value as i64, &comma[..n], push)), buf)
     }
     /// `int StrFromTimeInterval(PTSTR pszOut, UINT cchMax, DWORD dwTimeMS,
     /// int digits)`: with no room, the size of the buffer it needs (Learn);
@@ -208,7 +207,8 @@ exports_aw! {
             Err(e) => e,
         }
     }
-    /// `PTSTR StrNCat(PTSTR psz1, PCTSTR psz2, int cchMax)`
+    /// `PTSTR StrNCat(PTSTR psz1, PCTSTR psz2, int cchMax)`: the terminator
+    /// counts in `cchMax` ([`strs::cat_n`]).
     fn StrNCatA/StrNCatW(dst: Ptr, src: Ptr, n: i32; wide) -> u64 {
         if dst != 0 && src != 0 && n > 0 {
             strs::cat_n(&mut g(dst, wide), &g(src, wide), n as usize);
@@ -240,21 +240,21 @@ exports_aw! {
 
 exports! {
     /// `PWSTR StrFormatByteSizeW(LONGLONG qdw, PWSTR pszBuf, UINT cchBuf)`:
-    /// three digits, those beyond them dropped (Learn's table). The value
-    /// counts as unsigned (inferred).
+    /// three digits, those beyond them dropped (Learn's table).
     fn StrFormatByteSizeW(value: u64, buf: Ptr, cch: u32) -> u64 {
-        or_null(byte_size(value, false, buf, cch, true), buf)
+        byte_size(value, buf, cch, true)
     }
     /// `PSTR StrFormatByteSizeA(DWORD dw, PSTR pszBuf, UINT cchBuf)`
     fn StrFormatByteSizeA(value: u32, buf: Ptr, cch: u32) -> u64 {
-        or_null(byte_size(u64::from(value), false, buf, cch, false), buf)
+        byte_size(u64::from(value), buf, cch, false)
     }
     /// `PSTR StrFormatByteSize64A(LONGLONG qdw, PSTR pszBuf, UINT cchBuf)`
     fn StrFormatByteSize64A(value: u64, buf: Ptr, cch: u32) -> u64 {
-        or_null(byte_size(value, false, buf, cch, false), buf)
+        byte_size(value, buf, cch, false)
     }
     /// `HRESULT StrFormatByteSizeEx(ULONGLONG ull, SFBS_FLAGS flags, PWSTR
-    /// pszBuf, UINT cchBuf)`: one of the two flags (Learn).
+    /// pszBuf, UINT cchBuf)`: one of the two flags (Learn). The value has no
+    /// sign, as its type says (Wine writes -1 for the largest).
     fn StrFormatByteSizeEx(value: u64, flags: u32, buf: Ptr, cch: u32) -> u32 {
         let round = match flags {
             ROUND_TO_NEAREST_DISPLAYED_DIGIT => true,
@@ -264,7 +264,9 @@ exports! {
         if buf == 0 {
             return hr::E_INVALIDARG;
         }
-        if byte_size(value, round, buf, cch, true) { hr::S_OK } else { hr::INSUFFICIENT_BUFFER }
+        let (point, n) = separator(LOCALE_SDECIMAL);
+        let ok = whole(buf, cch, true, |push| sizes::byte_size(value, round, &point[..n], push));
+        if ok { hr::S_OK } else { hr::INSUFFICIENT_BUFFER }
     }
     /// `HRESULT StrRetToBSTR(STRRET *pstr, PCUITEMID_CHILD pidl, BSTR
     /// *pbstr)`
