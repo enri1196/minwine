@@ -21,6 +21,11 @@
 //   invoke.*    MFInvokeCallback: which thread runs Invoke, whether it ran
 //               before MFInvokeCallback returned, MFASYNCRESULT.hEvent
 //
+// Windows ends a process that asks IsCompressedFormat to write through NULL
+// (runs 50537807182 and 51756426351), so the calls with a NULL argument from
+// there on are guarded: one that is an access violation says so and the probe
+// goes on (D1267). A section that faults elsewhere is left the same way.
+//
 // Observation only: statuses, flags, comparisons and Windows' own
 // constants; never an address, a handle value or a pid.
 #define COBJMACROS
@@ -58,6 +63,100 @@ static StrideFn pStride;
 static void guid(const GUID *g) {
     printf("{%08lX-%04X-%04X-%02X%02X-%02X%02X%02X%02X%02X%02X}", (unsigned long)g->Data1, g->Data2, g->Data3,
            g->Data4[0], g->Data4[1], g->Data4[2], g->Data4[3], g->Data4[4], g->Data4[5], g->Data4[6], g->Data4[7]);
+}
+
+// ---------------------------------------------------------------- guards
+
+// Where the innermost guard resumes, and the thread it guards.
+static void *resume_at[5];
+static DWORD guarded_tid;
+
+static void resume(void) {
+    __builtin_longjmp(resume_at, 1);
+}
+
+// The fault's thread goes on in `resume`, outside the exception's dispatch.
+static LONG CALLBACK on_fault(EXCEPTION_POINTERS *p) {
+    if (p->ExceptionRecord->ExceptionCode != EXCEPTION_ACCESS_VIOLATION || GetCurrentThreadId() != guarded_tid)
+        return EXCEPTION_CONTINUE_SEARCH;
+#ifdef _WIN64
+    p->ContextRecord->Rsp = (p->ContextRecord->Rsp & ~(DWORD64)15) - 8;
+    p->ContextRecord->Rip = (DWORD64)resume;
+#else
+    p->ContextRecord->Esp = (p->ContextRecord->Esp & ~15u) - 4;
+    p->ContextRecord->Eip = (DWORD)resume;
+#endif
+    return EXCEPTION_CONTINUE_EXECUTION;
+}
+
+// Runs `f(arg)`; whether it ended without an access violation.
+static __attribute__((noinline)) int guarded(void (*f)(void *), void *arg) {
+    void *outer[5];
+    DWORD outer_tid = guarded_tid;
+    memcpy(outer, resume_at, sizeof outer);
+    volatile int whole = 0;
+    if (__builtin_setjmp(resume_at) == 0) {
+        guarded_tid = GetCurrentThreadId();
+        f(arg);
+        whole = 1;
+    }
+    memcpy(resume_at, outer, sizeof outer);
+    guarded_tid = outer_tid;
+    return whole;
+}
+
+typedef struct {
+    int which;
+    void *a, *b;
+    HRESULT h;
+} call;
+
+enum { COMPRESSED_NO_OUT, EQUAL, EQUAL_NO_FLAGS, COMPARE_NO_OTHER, COMPARE_NO_OUT, MANAGER_NO_TOKEN };
+
+static void ask(void *p) {
+    call *c = p;
+    DWORD flags = 0xA5A5A5A5;
+    BOOL r = 7;
+    switch (c->which) {
+    case COMPRESSED_NO_OUT:
+        c->h = IMFMediaType_IsCompressedFormat((IMFMediaType *)c->a, NULL);
+        break;
+    case EQUAL:
+        c->h = IMFMediaType_IsEqual((IMFMediaType *)c->a, NULL, &flags);
+        *(DWORD *)c->b = flags;
+        break;
+    case EQUAL_NO_FLAGS:
+        c->h = IMFMediaType_IsEqual((IMFMediaType *)c->a, (IMFMediaType *)c->a, NULL);
+        break;
+    case COMPARE_NO_OTHER:
+        c->h = IMFAttributes_Compare((IMFAttributes *)c->a, NULL, MF_ATTRIBUTES_MATCH_ALL_ITEMS, &r);
+        break;
+    case COMPARE_NO_OUT:
+        c->h = IMFAttributes_Compare((IMFAttributes *)c->a, (IMFAttributes *)c->a, MF_ATTRIBUTES_MATCH_ALL_ITEMS, NULL);
+        break;
+    default:
+        c->h = pCreateDm(NULL, (IMFDXGIDeviceManager **)c->b);
+    }
+}
+
+// Prints the status of a call that may fault; whether it did not.
+static int null_call(const char *name, int which, void *a, void *b) {
+    call c = {which, a, b, 0};
+    if (!guarded(ask, &c)) {
+        printf("%s: access violation\n", name);
+        return 0;
+    }
+    printf("%s: %08lX", name, (unsigned long)c.h);
+    return 1;
+}
+
+static void section(void *f) {
+    ((void (*)(void))f)();
+}
+
+static void run(const char *name, void (*f)(void)) {
+    if (!guarded(section, (void *)f))
+        printf("%s.stopped: access violation\n", name);
 }
 
 // ---------------------------------------------------------------- startup.*
@@ -184,7 +283,8 @@ static void compressed(void) {
     BOOL b = 7;
     HRESULT h = IMFMediaType_IsCompressedFormat(t, &b);
     printf("compressed.nv12_full: %08lX %d\n", (unsigned long)h, b);
-    printf("compressed.null_out: %08lX\n", (unsigned long)IMFMediaType_IsCompressedFormat(t, NULL));
+    if (null_call("compressed.null_out", COMPRESSED_NO_OUT, t, NULL))
+        printf("\n");
     IMFMediaType_Release(t);
 }
 
@@ -249,8 +349,11 @@ static void isequal(void) {
     eq("empty_full", e1, a);
     IMFMediaType_SetGUID(e1, &MF_MT_MAJOR_TYPE, &MFMediaType_Video);
     eq("major_only_vs_full", e1, a);
-    eq("null", a, NULL);
-    printf("isequal.null_flags: %08lX\n", (unsigned long)IMFMediaType_IsEqual(a, a, NULL));
+    DWORD flags = 0;
+    if (null_call("isequal.null", EQUAL, a, &flags))
+        printf(" %08lX\n", flags);
+    if (null_call("isequal.null_flags", EQUAL_NO_FLAGS, a, NULL))
+        printf("\n");
     IMFMediaType_Release(e1);
     IMFMediaType_Release(e2);
     IMFMediaType_Release(a);
@@ -288,9 +391,10 @@ static void compare(void) {
         IMFAttributes_Release(b);
     }
     IMFAttributes *a = store(1, 2);
-    BOOL r = 7;
-    printf("compare.null_other: %08lX\n", (unsigned long)IMFAttributes_Compare(a, NULL, MF_ATTRIBUTES_MATCH_ALL_ITEMS, &r));
-    printf("compare.null_out: %08lX\n", (unsigned long)IMFAttributes_Compare(a, a, MF_ATTRIBUTES_MATCH_ALL_ITEMS, NULL));
+    if (null_call("compare.null_other", COMPARE_NO_OTHER, a, NULL))
+        printf("\n");
+    if (null_call("compare.null_out", COMPARE_NO_OUT, a, NULL))
+        printf("\n");
     IMFAttributes_Release(a);
 }
 
@@ -355,7 +459,8 @@ static void dm(void) {
     printf("dm.create: %08lX\n", (unsigned long)pCreateDm(&token, &m));
     printf("dm.create_second: %08lX\n", (unsigned long)pCreateDm(&token2, &m2));
     printf("dm.tokens_differ: %s\n", token != token2 ? "yes" : "no");
-    printf("dm.create_null_token: %08lX\n", (unsigned long)pCreateDm(NULL, &m2));
+    if (null_call("dm.create_null_token", MANAGER_NO_TOKEN, NULL, &m2))
+        printf("\n");
     HANDLE h = (HANDLE)1;
     printf("dm.open_before_reset: %08lX handle_zero=%s\n", (unsigned long)IMFDXGIDeviceManager_OpenDeviceHandle(m, &h),
            h ? "no" : "yes");
@@ -594,10 +699,11 @@ int main(void) {
     stride();
     invoke();
     pStartup(0x20070, 0);
-    compressed();
-    isequal();
-    compare();
-    dm();
+    AddVectoredExceptionHandler(1, on_fault);
+    run("compressed", compressed);
+    run("isequal", isequal);
+    run("compare", compare);
+    run("dm", dm);
     pShutdown();
     printf("done\n");
     return 0;

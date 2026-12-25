@@ -1,0 +1,19 @@
+default constructor: ok
+what without a text: ok
+from a text: ok
+from a static text: ok
+what: ok
+copy of its own text: ok
+assignment: ok
+assignment of its own text: ok
+assignment to itself: ok
+copy of a static text: ok
+the copy outlives it: ok
+vftable: what: ok
+vftable: delete: ok
+vftable: destroy: ok
+vftable: delete[]: ok
+run-time type: ok
+size of an ioinfo: 23
+__badioinfo: FAILED
+a descriptor's entry: FAILED

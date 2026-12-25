@@ -1,0 +1,58 @@
+window: ok
+before WSAStartup: WSANOTINITIALISED: ok
+WSAStartup: ok
+listen: ok
+no window: WSAEINVAL: ok
+not a socket: WSAENOTSOCK: ok
+select the listener: ok
+the listener does not block: ok
+select the client: ok
+connect goes on: ok
+FD_CONNECT: ok
+FD_WRITE after it: ok
+FD_ACCEPT: ok
+accept: ok
+the accepted socket has the selection: ok
+send: ok
+FD_READ: ok
+send more: ok
+no second FD_READ before recv: ok
+recv a part: ok
+FD_READ for the rest: ok
+recv the rest: ok
+no message was left over: ok
+cancel: ok
+no message after it: ok
+the data is there: ok
+still not blocking: ok
+select again: ok
+WSAEventSelect: ok
+the event is set: ok
+and no message comes: ok
+back to messages: ok
+disconnect data: WSAENOPROTOOPT: FAILED
+WSASendDisconnect: ok
+observe send after it 10058
+no send after it: ok
+FD_CLOSE: ok
+the other way is open: ok
+FD_READ at the client: ok
+closesocket: ok
+FD_CLOSE at the client: ok
+select: ok
+a refused FD_CONNECT: ok
+lEvent 0 without a window: FAILED
+not connected: WSAENOTCONN: ok
+WSAAsyncGetHostByName: ok
+its message: ok
+its hostent: ok
+inside the buffer: ok
+cancelled too late: FAILED
+a small buffer: WSAENOBUFS and the size: ok
+never given out: WSAEINVAL: ok
+no message after the cancel: ok
+observe name request without a window 0
+observe name request without a buffer 0
+WSAAsyncSelect: ok
+WSAAsyncGetHostByName: ok
+WSACancelAsyncRequest: ok

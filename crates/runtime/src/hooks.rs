@@ -3,10 +3,11 @@
 //! held for WH_KEYBOARD_LL and WH_MOUSE_LL. user32 calls every hook
 //! procedure; this side keeps the chains, each thread's call frames, and
 //! delivers low-level calls as sync sends to the installing thread.
+use crate::inject::{Act, Event, Injected};
 use crate::{Runtime, dispatch::lock, vm::Host};
 use guest_mem::{GuestMemoryExt, GuestPtr};
 use nt_layer::hooks::{self as model, LOW_LEVEL_TIMEOUT, LowLevel, Step, wh};
-use nt_layer::keys::Press;
+use nt_layer::keys::{LowKey, Press};
 use nt_layer::messages::{Envelope, Message, SendKind};
 use nt_layer::windows::Desktop;
 use nt_types::abi::{KbdLlHookStruct, MsLlHookStruct, Plain, Point};
@@ -35,25 +36,75 @@ fn step_record(s: Step) -> HookStep {
 /// The low-level events platform event `e` makes, when low-level hooks
 /// must see it first (D442), or `Some` of nothing when it only waits
 /// behind input already held; `None` to deliver it now.
-pub(crate) fn hold_for(ui: &Desktop, e: &WindowEvent, now: u64) -> Option<Vec<LowLevel>> {
-    let low = low_level_events(ui, e, now);
+pub(crate) fn hold_for(ui: &Desktop, e: &Event, now: u64) -> Option<Vec<LowLevel>> {
+    let low = match e {
+        Event::Window(e) => low_level_events(ui, e, now),
+        Event::Injected(i) => injected_events(ui, i, now),
+    };
     if !low.is_empty() || ui.hooks.holding() { Some(low) } else { None }
 }
 
-/// A KBDLLHOOKSTRUCT (its 24 bytes, `dwExtraInfo` 0) in a low-level
-/// event's 32-byte buffer.
-fn kbd(vk: u8, scan: u32, flags: u32, time: u32) -> [u8; 32] {
-    let mut b = [0u8; 32];
-    KbdLlHookStruct { vk_code: u32::from(vk), scan_code: scan, flags, time, extra_info: 0 }.write_to(&mut b);
-    b
+/// LLMHF_INJECTED: MSLLHOOKSTRUCT's flag of an injected event.
+const LLMHF_INJECTED: u32 = 1;
+
+/// The low-level event of key `k` with `extra` information: a
+/// KBDLLHOOKSTRUCT (24 bytes) in its 32-byte buffer.
+fn key_event(k: LowKey, time: u32, extra: u64) -> LowLevel {
+    let mut data = [0u8; 32];
+    KbdLlHookStruct { vk_code: u32::from(k.vk), scan_code: k.scan, flags: k.flags, time, extra_info: extra }
+        .write_to(&mut data);
+    LowLevel { id: wh::KEYBOARD_LL, message: k.message, data, len: 24 }
 }
 
-/// An MSLLHOOKSTRUCT (flags 0: real input, never injected).
+/// An MSLLHOOKSTRUCT of real input (flags 0).
 fn msll(x: i32, y: i32, data: u32, time: u32, extra: u64) -> [u8; 32] {
     let mut b = [0u8; 32];
     MsLlHookStruct { pt: Point { x, y }, mouse_data: data, time, extra_info: extra, ..MsLlHookStruct::default() }
         .write_to(&mut b);
     b
+}
+
+/// The low-level events of an injected event (D1208): a real one's with the
+/// injected flag, the event's own extra information and time stamp (Learn,
+/// KBDLLHOOKSTRUCT and MSLLHOOKSTRUCT). A move's point is where it takes the
+/// cursor.
+fn injected_events(ui: &Desktop, i: &Injected, now: u64) -> Vec<LowLevel> {
+    let time = i.stamp(now);
+    let mouse = |(x, y): (i32, i32), message: u32, mouse_data: u32| {
+        let mut data = [0u8; 32];
+        MsLlHookStruct {
+            pt: Point { x, y },
+            mouse_data,
+            flags: LLMHF_INJECTED,
+            time,
+            extra_info: i.extra,
+            ..MsLlHookStruct::default()
+        }
+        .write_to(&mut data);
+        vec![LowLevel { id: wh::MOUSE_LL, message, data, len: 32 }]
+    };
+    let at = (ui.mouse.x, ui.mouse.y);
+    match i.act {
+        Act::Key(k) if ui.hooks.any(wh::KEYBOARD_LL) => ui
+            .keys
+            .low_level_injected(&ui.input, &ui.windows, k)
+            .into_iter()
+            .map(|k| key_event(k, time, i.extra))
+            .collect(),
+        Act::Move(m) if ui.hooks.any(wh::MOUSE_LL) => {
+            mouse(crate::inject::destination(ui, m), nt_layer::mouse::WM_MOUSEMOVE, 0)
+        }
+        Act::Button(b, down) if ui.hooks.any(wh::MOUSE_LL) => {
+            let (_, _, d, u) = nt_layer::mouse::BUTTONS[usize::from(b.min(4))];
+            mouse(at, if down { d } else { u }, if b >= 3 { u32::from(b - 2) << 16 } else { 0 })
+        }
+        Act::Wheel(horizontal, delta) if ui.hooks.any(wh::MOUSE_LL) => {
+            use nt_layer::mouse::{WM_MOUSEHWHEEL, WM_MOUSEWHEEL};
+            let message = if horizontal { WM_MOUSEHWHEEL } else { WM_MOUSEWHEEL };
+            mouse(at, message, u32::from(delta as i16 as u16) << 16)
+        }
+        _ => Vec::new(),
+    }
 }
 
 /// The low-level events of `e` for the hook types installed: keys through
@@ -68,12 +119,7 @@ fn low_level_events(ui: &Desktop, e: &WindowEvent, now: u64) -> Vec<LowLevel> {
             .keys
             .low_level(&ui.input, &ui.windows, Press { raw, mods, down, repeat })
             .into_iter()
-            .map(|k| LowLevel {
-                id: wh::KEYBOARD_LL,
-                message: k.message,
-                data: kbd(k.vk, k.scan, k.flags, time),
-                len: 24,
-            })
+            .map(|k| key_event(k, time, 0))
             .collect(),
         WindowEvent::PointerMotion { id, x, y, dx, dy, relative, source } if id != 0 && ui.hooks.any(wh::MOUSE_LL) => {
             // In relative mode the virtual cursor's next place (D432).
@@ -116,7 +162,7 @@ fn low_level_events(ui: &Desktop, e: &WindowEvent, now: u64) -> Vec<LowLevel> {
 /// Move the held input on (D442): the events whose low-level calls went
 /// through, ready to deliver, and one line per hook removed for not
 /// answering in time.
-pub(crate) fn advance_held(ui: &mut Desktop, now: u64) -> (Vec<WindowEvent>, Vec<String>) {
+pub(crate) fn advance_held(ui: &mut Desktop, now: u64) -> (Vec<Event>, Vec<String>) {
     let Desktop { hooks, queues, .. } = ui;
     let r = hooks.advance(queues, now, LOW_LEVEL_TIMEOUT);
     let lines = r
@@ -129,7 +175,7 @@ pub(crate) fn advance_held(ui: &mut Desktop, now: u64) -> (Vec<WindowEvent>, Vec
             )
         })
         .collect();
-    let ready = r.ready.into_iter().filter_map(|e| e.downcast::<WindowEvent>().ok().map(|b| *b)).collect();
+    let ready = r.ready.into_iter().filter_map(|e| e.downcast::<Event>().ok().map(|b| *b)).collect();
     (ready, lines)
 }
 

@@ -13,31 +13,22 @@ use crate::imports;
 
 const CALL_NOT_IMPLEMENTED: u32 = 120;
 const PRIVILEGE_NOT_HELD: u32 = 1314;
-/// `TOKEN_QUERY | TOKEN_ADJUST_PRIVILEGES`.
-const TOKEN_ACCESS: u32 = 0x28;
+const TOKEN_QUERY: u32 = 8;
 const SE_AUDIT_PRIVILEGE: u32 = 21;
-const SE_PRIVILEGE_ENABLED: u32 = 2;
 
-/// Is `SeAuditPrivilege` enabled in the process's token? Asked without
-/// changing it (`rtl::privilege::is_enabled`).
+/// Is `SeAuditPrivilege` enabled in the process's token?
 fn may_audit() -> Result<bool, NtStatus> {
-    let (mut token, mut old, mut need) = (0u64, 0u32, 0u32);
-    let s = imports::NtOpenProcessToken(base::CURRENT_PROCESS, TOKEN_ACCESS, ptr::addr_of(&mut token));
+    let mut token = 0u64;
+    let s = imports::NtOpenProcessToken(base::CURRENT_PROCESS, TOKEN_QUERY, ptr::addr_of(&mut token));
     if !NtStatus(s).is_success() {
         return Err(NtStatus(s));
     }
-    // TOKEN_PRIVILEGES of one, and room for the count of the previous ones.
-    let mut new = [1, SE_AUDIT_PRIVILEGE, 0, SE_PRIVILEGE_ENABLED];
-    let s = imports::NtAdjustPrivilegesToken(
-        token,
-        0,
-        ptr::addr_of(&mut new),
-        size_of::<u32>() as u32,
-        ptr::addr_of(&mut old),
-        ptr::addr_of(&mut need),
-    );
+    // PRIVILEGE_SET of one: the count, the control, then the LUID and its
+    // attributes.
+    let (mut set, mut held) = ([1, 0, SE_AUDIT_PRIVILEGE, 0, 0], 0u8);
+    let s = imports::NtPrivilegeCheck(token, ptr::addr_of(&mut set), ptr::addr_of(&mut held));
     base::close(token);
-    rtl::privilege::is_enabled(NtStatus(s))
+    if NtStatus(s).is_success() { Ok(held != 0) } else { Err(NtStatus(s)) }
 }
 
 fn refuse() -> u32 {

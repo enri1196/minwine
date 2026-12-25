@@ -104,6 +104,17 @@ pub struct PipeState {
     /// named client end the server's (read at the connection) and its own.
     /// 0 is unknown (an end received from another process).
     pub ids: PipeIds,
+    /// The attributes a program set through this end (D1261).
+    pub attributes: Mutex<Vec<PipeAttribute>>,
+}
+
+/// One of [`PipeState::attributes`]: what it belongs to (0 the pipe, 1 the
+/// connection, 2 the handle: `PIPE_ATTRIBUTE_TYPE`), its name and its value.
+#[derive(Debug)]
+pub struct PipeAttribute {
+    pub kind: u32,
+    pub name: Vec<u8>,
+    pub value: Vec<u8>,
 }
 
 /// [`PipeState::ids`] (D347).
@@ -197,9 +208,13 @@ pub struct FileObject {
     pub hid: Option<crate::hid::HidEnd>,
     /// A `\Device\TPM` handle's end (D955); `None` for anything else.
     pub tpm: Option<crate::tpm::TpmEnd>,
+    /// A mailslot's end (D1301); `None` for anything else.
+    pub(crate) mailslot: Option<crate::base::mailslot::Mailslot>,
     /// A file of the `--system32` overlay itself
     /// ([`crate::vfs::Opened::overlay`]).
     pub overlay: bool,
+    /// Where the next `NtQueryEaFile` begins (D1301): the entries it gave.
+    pub ea_scan: std::sync::atomic::AtomicU32,
 }
 
 /// The host descriptor, for an asynchronous executor (D257), which keeps
@@ -234,7 +249,9 @@ impl FileObject {
             watch: Mutex::new(None),
             hid: None,
             tpm: None,
+            mailslot: None,
             overlay: false,
+            ea_scan: std::sync::atomic::AtomicU32::new(0),
         }
     }
 
@@ -284,6 +301,20 @@ impl FileObject {
     }
 }
 
+/// Which open of a device a handle is to, for the devices that keep no more of
+/// one: each open makes a file object of its own, which duplicates share.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct DeviceFile(pub u64);
+
+impl DeviceFile {
+    /// An open no other of the family has, by this process's host id.
+    pub fn new() -> DeviceFile {
+        static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(1);
+        let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        DeviceFile(u64::from(std::process::id()) << 32 | u64::from(n))
+    }
+}
+
 /// Objects a handle can refer to. Grows with the milestones (files in M3,
 /// events/mutexes/semaphores/threads in M6).
 #[derive(Clone, Debug)]
@@ -291,10 +322,10 @@ pub enum Object {
     StdStream(StdStream),
     File(Arc<FileObject>),
     /// `\Device\Null`.
-    NullDevice,
+    NullDevice(DeviceFile),
     /// `\Device\NamedPipe\`, the pipe file system's root (D282): the
     /// directory anonymous pipes are created in. Stateless.
-    NamedPipeRoot,
+    NamedPipeRoot(DeviceFile),
     /// `\Device\CNG` (D575): no host descriptor, the open's options.
     CngDevice(crate::cng::CngDevice),
     /// A console's input buffer or screen buffer (M9 Task 40, D651).
@@ -318,10 +349,8 @@ pub enum Object {
     ChildThread(Arc<crate::process::ChildProcess>),
     /// A registry key (D305).
     Key(Arc<crate::registry::KeyObject>),
-    /// A token (D543): every process token is the same medium-level
-    /// token; the process's own can adjust its privileges (D798). D909: a
-    /// thread's impersonation token, at its impersonation level.
-    Token(crate::tokens::TokenKind),
+    /// A token (D543, D1300).
+    Token(Arc<crate::tokens::TokenObject>),
     /// A job (D798).
     Job(Arc<crate::jobs::Job>),
     /// A shared GPU object (D938): a host descriptor the GPU driver
@@ -331,6 +360,8 @@ pub enum Object {
     KeyedEvent(Arc<crate::keyed::KeyedEvent>),
     /// An object directory or symbolic link of `\KnownDlls` (D984).
     Namespace(crate::objdir::NsObject),
+    /// An object of the base API's calls (D1300).
+    Base(Arc<crate::base::BaseObject>),
 }
 
 /// `PROCESS_ALL_ACCESS` and `THREAD_ALL_ACCESS` (10.0.19045).
@@ -486,6 +517,11 @@ impl HandleTable {
     /// too, D749.)
     pub fn contains_socket(&self, s: &Arc<crate::sockets::Socket>) -> bool {
         self.slots.iter().flatten().any(|e| matches!(&e.object, Object::Socket(q) if Arc::ptr_eq(q, s)))
+    }
+
+    /// Is a handle to the base object `o` still open?
+    pub fn contains_base(&self, o: &Arc<crate::base::BaseObject>) -> bool {
+        self.slots.iter().flatten().any(|e| matches!(&e.object, Object::Base(q) if Arc::ptr_eq(o, q)))
     }
 
     /// Is a handle to the key object `k` still open?

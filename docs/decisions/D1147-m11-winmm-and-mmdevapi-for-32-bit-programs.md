@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-24
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1185
 - **Superseded by:** —
 
 **Decision.** winmm and mmdevapi join the 32-bit set, 45 DLLs now, so a 32-bit program has the time functions, waveOut, PlaySound and WASAPI. Decided while continuing the WoW64 work the user asked for on 2026-12-23, and flagged for review with it.

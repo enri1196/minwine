@@ -15,7 +15,7 @@
 //!   byte-order and `inet_*` helpers, the error pair, the event wrappers
 //!   and `__WSAFDIsSet`.
 //! - [`sock`]: sockets and their calls; [`wait`]: `select`, `WSAPoll` and
-//!   the event calls; [`names`]: the resolver, `gethost*`, `getproto*`,
+//!   the event calls; [`asynch`]: the window-message calls; [`names`]: the resolver, `gethost*`, `getproto*`,
 //!   `getserv*` and the text forms of addresses.
 //! - [`connect`], [`catalog`], [`lookup`] (D1325): conditional accepts and
 //!   connects by name; the installed protocols and providers; name-space
@@ -29,6 +29,7 @@
 
 extern crate alloc;
 
+mod asynch;
 mod catalog;
 mod connect;
 mod imports;
@@ -80,6 +81,9 @@ guest_common::own_entry! {
     GetAddrInfoW => names::GetAddrInfoW,
     GetNameInfoW => names::GetNameInfoW,
     WSAAddressToStringW => names::WSAAddressToStringW,
+    WSAAsyncGetHostByName => asynch::WSAAsyncGetHostByName,
+    WSAAsyncSelect => asynch::WSAAsyncSelect,
+    WSACancelAsyncRequest => asynch::WSACancelAsyncRequest,
     WSACloseEvent => wait::WSACloseEvent,
     WSAConnect => sock::WSAConnect,
     WSACreateEvent => wait::WSACreateEvent,
@@ -98,6 +102,7 @@ guest_common::own_entry! {
     WSAPoll => wait::WSAPoll,
     WSARecv => overlapped::WSARecv,
     WSASend => overlapped::WSASend,
+    WSASendDisconnect => sock::WSASendDisconnect,
     WSAResetEvent => wait::WSAResetEvent,
     WSASetEvent => wait::WSASetEvent,
     WSAGetLastError => WSAGetLastError,

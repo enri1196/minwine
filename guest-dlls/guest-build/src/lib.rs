@@ -365,6 +365,9 @@ fn configure_dll(dll: Dll, with_syscall_stubs: bool) {
         std::fs::write(out.join("syscall_stubs.s"), syscall_stubs_asm(&stubs)).expect("write syscall_stubs.s");
     }
     std::fs::write(out.join("forwarders.s"), forwarders_asm(&fwds, &ords)).expect("write forwarders.s");
+    if is_x86() && manifest.join(CXX_TABLE).is_file() {
+        cxx_entries(&manifest, &out);
+    }
 
     if !env("TARGET").contains("windows") {
         return;
@@ -382,6 +385,207 @@ fn configure_dll(dll: Dll, with_syscall_stubs: bool) {
     ] {
         println!("cargo:rustc-cdylib-link-arg={arg}");
     }
+}
+
+/// The x86 names of a DLL's C++ exports, which `cargo xtask cxx-names`
+/// generates from its `exports.def`, and the conventions of the functions
+/// whose names do not state them (D1175).
+const CXX_TABLE: &str = "exports.x86.tsv";
+const CXX_SIGNATURES: &str = "signatures.x86.def";
+
+/// The x86 entry of one function of a C++ DLL (D1175).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CxxFunction {
+    /// Its x64 name ([`CXX_TABLE`]), or its `module::function` in the crate
+    /// ([`CXX_SIGNATURES`]).
+    pub function: String,
+    /// The name it is exported by; `None` for one only a table names.
+    pub export: Option<String>,
+    /// `__thiscall`, not `__cdecl`.
+    pub thiscall: bool,
+    pub result: String,
+    /// The arguments but `this`.
+    pub args: Vec<String>,
+}
+
+/// The functions of a [`CXX_TABLE`]; its data objects are left out.
+pub fn cxx_table(table: &str) -> Vec<CxxFunction> {
+    let mut out = Vec::new();
+    for line in table.lines().filter(|l| !l.starts_with('#')) {
+        let f: Vec<&str> = line.split('\t').collect();
+        let [x64, x86, kind, result, args] = f[..] else { panic!("{CXX_TABLE}: {line:?}") };
+        if kind != "data" {
+            out.push(CxxFunction {
+                function: x64.to_string(),
+                export: Some(x86.to_string()),
+                thiscall: kind == "thiscall",
+                result: result.to_string(),
+                args: args.split(',').filter(|a| !a.is_empty()).map(String::from).collect(),
+            });
+        }
+    }
+    out
+}
+
+/// The functions of a [`CXX_SIGNATURES`]: `module::function convention
+/// result(arguments)`. A `cdecl` one is a C export, under its own name.
+pub fn cxx_signatures(def: &str) -> Vec<CxxFunction> {
+    let mut out = Vec::new();
+    for line in def.lines().map(|l| l.split(';').next().unwrap_or("").trim()).filter(|l| !l.is_empty()) {
+        let bad = || -> ! { panic!("{CXX_SIGNATURES}: {line:?}") };
+        let f: Vec<&str> = line.split_whitespace().collect();
+        let [path, kind @ ("cdecl" | "thiscall"), signature] = f[..] else { bad() };
+        let Some((_, name)) = path.split_once("::") else { bad() };
+        let Some((result, args)) = signature.strip_suffix(')').and_then(|s| s.split_once('(')) else { bad() };
+        out.push(CxxFunction {
+            function: path.to_string(),
+            export: (kind == "cdecl").then(|| name.to_string()),
+            thiscall: kind == "thiscall",
+            result: result.to_string(),
+            args: args.split(',').filter(|a| !a.is_empty()).map(String::from).collect(),
+        });
+    }
+    out
+}
+
+/// The `module::function` under each attribute `export_name = "<x64>"` of
+/// the modules' sources.
+fn cxx_paths(modules: &[(String, String)]) -> BTreeMap<String, String> {
+    let mut out = BTreeMap::new();
+    for (module, src) in modules {
+        for (i, _) in src.match_indices("export_name = \"") {
+            let rest = &src[i + "export_name = \"".len()..];
+            let Some((name, rest)) = rest.split_once('"') else { continue };
+            // The item it is on: the next line that is no comment, no
+            // attribute and no end of one rustfmt broke up.
+            let item = rest.lines().skip(1).map(str::trim).find(|l| !l.starts_with(['#', '/', ')']));
+            if let Some(f) = item.and_then(|l| fn_names(l).next()) {
+                out.insert(name.to_string(), format!("{module}::{f}"));
+            }
+        }
+    }
+    out
+}
+
+/// The Rust type of an x86 argument or result.
+fn cxx_type(value: &str) -> String {
+    let ty = match value {
+        "void" => "()",
+        "ptr" | "uint" => "u32",
+        "int" => "i32",
+        "byte" => "u8",
+        "half" => "u16",
+        "short" => "i16",
+        "long" => "i64",
+        "float" => "f32",
+        "double" => "f64",
+        class => {
+            let bytes: usize = class.parse().unwrap_or_else(|_| panic!("unknown x86 argument {class:?}"));
+            return format!("Class<{}>", bytes / 4);
+        }
+    };
+    ty.to_string()
+}
+
+/// The x86 entries of the functions as Rust source (D1175), which the crate
+/// includes as its module `x86`: for each `crate::<module>::<function>` a
+/// function of the same path under `x86`, with the convention and the types
+/// the table states, which calls it. The Rust function is the x64 one, its
+/// addresses 64-bit integers and a class by value the address of the
+/// callee's copy: on x86 that copy is the argument itself.
+pub fn cxx_rs(functions: &[CxxFunction], paths: &BTreeMap<String, String>) -> String {
+    let mut modules: BTreeMap<&str, String> = BTreeMap::new();
+    for f in functions {
+        let path = if f.function.starts_with('?') {
+            paths.get(&f.function).unwrap_or_else(|| panic!("no function has export_name {:?}", f.function))
+        } else {
+            &f.function
+        };
+        let (module, name) = path.split_once("::").expect("module::function");
+        let s = modules.entry(module).or_default();
+        let (mut params, mut args) = (Vec::new(), Vec::new());
+        if f.thiscall {
+            params.push("this: u32".to_string());
+            args.push("this as _".to_string());
+        }
+        for (i, a) in f.args.iter().enumerate() {
+            let ty = cxx_type(a);
+            if ty.starts_with("Class") {
+                params.push(format!("mut a{i}: {ty}"));
+                args.push(format!("(&raw mut a{i}) as u32 as _"));
+            } else {
+                params.push(format!("a{i}: {ty}"));
+                args.push(format!("a{i} as _"));
+            }
+        }
+        if let Some(e) = &f.export {
+            let _ = writeln!(s, "    #[unsafe(export_name = \"{e}\")]");
+        }
+        let abi = if f.thiscall { "thiscall" } else { "C" };
+        let call = format!("crate::{path}({})", args.join(", "));
+        let body = if f.result == "void" { format!("{call};") } else { format!("{call} as _") };
+        let _ = writeln!(
+            s,
+            "    pub extern \"{abi}\" fn {name}({}) -> {} {{ {body} }}",
+            params.join(", "),
+            cxx_type(&f.result)
+        );
+    }
+    let mut s = String::from(
+        "// Generated by guest-build from exports.x86.tsv and signatures.x86.def (D1175)\n\
+         /// A class by value: its words on the stack.\n\
+         #[repr(C)]\npub struct Class<const WORDS: usize>([u32; WORDS]);\n",
+    );
+    for (module, body) in modules {
+        let _ = writeln!(s, "pub mod {module} {{\n    use super::Class;\n{body}}}");
+    }
+    s
+}
+
+/// The linker directives for the x86 names of `table`, as a Rust item. LLVM
+/// writes a name that starts with `?` as it is, but rustc 1.100 lists it for
+/// the linker with the underscore of a C name; that spelling gets the symbol
+/// as its fallback.
+pub fn cxx_directives_rs(table: &str) -> String {
+    let mut s = String::from("core::arch::global_asm!(\n    \".section .drectve,\\\"yni\\\"\",\n");
+    for line in table.lines().filter(|l| !l.starts_with('#')) {
+        let name = line.split('\t').nth(1).unwrap_or_else(|| panic!("{CXX_TABLE}: {line:?}"));
+        let _ = writeln!(s, "    \".ascii \\\" -alternatename:_{name}={name}\\\"\",");
+    }
+    s.push_str("    \".text\",\n);\n");
+    s
+}
+
+/// Write [`cxx_rs`] and [`cxx_directives_rs`] of the crate to
+/// `$OUT_DIR/cxx_x86.rs`. A name only one of the lists and the sources has
+/// fails the build.
+fn cxx_entries(manifest: &Path, out: &Path) {
+    let read = |name: &str| {
+        let path = manifest.join(name);
+        println!("cargo:rerun-if-changed={}", path.display());
+        std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+    };
+    println!("cargo:rerun-if-changed={}", manifest.join("src").display());
+    let table = read(CXX_TABLE);
+    let mut functions = cxx_table(&table);
+    functions.extend(cxx_signatures(&read(CXX_SIGNATURES)));
+    let mut modules = Vec::new();
+    for e in std::fs::read_dir(manifest.join("src")).expect("the crate's src").flatten() {
+        let p = e.path();
+        if p.extension().is_some_and(|x| x == "rs") {
+            let module = p.file_stem().expect("a file name").to_string_lossy().into_owned();
+            modules.push((module, std::fs::read_to_string(&p).unwrap_or_default()));
+        }
+    }
+    let paths = cxx_paths(&modules);
+    for name in paths.keys() {
+        assert!(
+            !name.starts_with('?') || functions.iter().any(|f| f.function == *name),
+            "{name} is not in {CXX_TABLE}: add it to exports.def and run `cargo xtask cxx-names`"
+        );
+    }
+    let rs = cxx_rs(&functions, &paths) + &cxx_directives_rs(&table);
+    std::fs::write(out.join("cxx_x86.rs"), rs).expect("write cxx_x86.rs");
 }
 
 /// [`x86_absent`] of the guest DLL `dll` at `dir`, computed once: a DLL's
@@ -927,6 +1131,54 @@ mod tests {
         }
         });
         assert_eq!(gated.into_iter().collect::<Vec<_>>(), ["NtContinue", "helper", "kb_DebugBreak"]);
+    }
+
+    const TABLE: &str = "# x64, x86, convention, result, arguments\n\
+        ?f@C@@QEAAHD@Z\t?f@C@@QAEHD@Z\tthiscall\tint\tbyte\n\
+        ?g@@YAXVfpos@@@Z\t?g@@YAXVfpos@@@Z\tcdecl\tvoid\t24\n\
+        ?d@@3HA\t?d@@3HA\tdata\tvoid\t\n";
+
+    /// A C++ export's x86 entry (D1175) has the convention and the types of
+    /// the table, and passes a class by value as the address of its copy.
+    #[test]
+    fn a_cxx_entry_calls_the_function_under_its_x64_name() {
+        let src = "#[cfg_attr(not(target_arch = \"x86\"), unsafe(export_name = \"?f@C@@QEAAHD@Z\"))]\n\
+            // A comment.\n#[inline]\npub extern \"C\" fn f(this: u64, c: u8) -> i32 {\n\
+            #[cfg_attr(\n    not(target_arch = \"x86\"),
+    unsafe(
+        export_name = \"?g@@YAXVfpos@@@Z\"
+    )\n)]\npub extern \"C\" fn g(pos: u64) {";
+        let paths = cxx_paths(&[("m".to_string(), src.to_string())]);
+        let mut functions = cxx_table(TABLE);
+        assert_eq!(functions.len(), 2, "a data object has no entry");
+        functions.extend(cxx_signatures(
+            "; a comment\nm::del thiscall ptr(uint) ; a vftable's\nm::_Exp cdecl short(ptr,double)\n",
+        ));
+        let rs = cxx_rs(&functions, &paths);
+        for line in [
+            "    #[unsafe(export_name = \"?f@C@@QAEHD@Z\")]\n    pub extern \"thiscall\" fn f(this: u32, a0: u8) -> i32 { crate::m::f(this as _, a0 as _) as _ }\n",
+            "    pub extern \"C\" fn g(mut a0: Class<6>) -> () { crate::m::g((&raw mut a0) as u32 as _); }\n",
+            // Only a table names it: not exported.
+            "}\n    pub extern \"thiscall\" fn del(this: u32, a0: u32) -> u32 { crate::m::del(this as _, a0 as _) as _ }\n",
+            "    #[unsafe(export_name = \"_Exp\")]\n    pub extern \"C\" fn _Exp(a0: u32, a1: f64) -> i16 { crate::m::_Exp(a0 as _, a1 as _) as _ }\n",
+        ] {
+            assert!(rs.contains(line), "{line}\nis not in\n{rs}");
+        }
+    }
+
+    #[test]
+    #[should_panic(expected = "no function has export_name")]
+    fn a_cxx_name_without_a_function_fails_the_build() {
+        cxx_rs(&cxx_table(TABLE), &BTreeMap::new());
+    }
+
+    /// Each x86 C++ name, a data object's too, stands in for the spelling
+    /// with an underscore that rustc gives the linker.
+    #[test]
+    fn a_cxx_name_has_an_alternate_with_an_underscore() {
+        let rs = cxx_directives_rs(TABLE);
+        assert!(rs.contains("\".ascii \\\" -alternatename:_?f@C@@QAEHD@Z=?f@C@@QAEHD@Z\\\"\","), "{rs}");
+        assert_eq!(rs.matches("-alternatename:").count(), 3);
     }
 
     #[test]

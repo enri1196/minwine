@@ -54,6 +54,20 @@ mod security {
     unsafe impl Pod for TokenStatistics {}
 }
 
+/// The `Pod` impls of userproc.rs's structures (D1277).
+mod processes {
+    use super::Pod;
+    use crate::userproc::*;
+
+    // SAFETY: `#[repr(C)]`, integer fields only and no padding, which
+    // `abi_struct!` asserts; every bit pattern of each field is a value.
+    unsafe impl Pod for InitialTeb {}
+    // SAFETY: as above, `SectionImageInformation` being such a structure too.
+    unsafe impl Pod for UserProcessInformation {}
+    // SAFETY: as above.
+    unsafe impl Pod for ExtendedParameters {}
+}
+
 /// The boxes ntdll hands out and takes back, and the `Pod` blocks it reads.
 mod boxes {
     use super::*;
@@ -131,7 +145,9 @@ mod boxes {
     /// of (the step 7 audit's §D unit 10): only `tqueue::free`, for a queue, a
     /// queue's timer or a queue's one-thread environment.
     pub(crate) fn tqueue_block_from_raw<T: TqueueBlock>(addr: u64) -> Box<T, ProcessHeap> {
-        // SAFETY: every `TqueueBlock` is made only by `tqueue::hand_out`, which
+        // SAFETY: every `TqueueBlock` is made only by `tqueue::hand_out`, or in
+        // `twait.rs`, whose registrations and work items are freed once, by
+        // `finish` and by `work_item`; `hand_out`
         // boxes it in a `Box<T, ProcessHeap>` and hands out its address with
         // `Box::into_raw_with_allocator`. `tqueue.rs` frees each block once: a
         // timer whose `TpAllocTimer` failed, a deleted timer in `finish`, and a
@@ -275,11 +291,24 @@ mod x86 {
         fn minwine_call_handler32(record: u32, frame: u32, context: u32, dc: u32, handler: u32, guard: u32) -> u32;
         fn minwine_load_context32(context: u32) -> !;
         fn minwine_call_user_apc32(routine: u32, argument1: u32, argument2: u32, argument3: u32);
+        fn minwine_instrumentation_return(status: u32, callback: u32) -> u32;
     }
     unsafe extern "system" {
         fn RtlRaiseException(record: u32);
         fn RtlUnwind(target: u32, target_ip: u32, record: u32, value: u32);
         fn DbgUiRemoteBreakin(context: u32) -> !;
+    }
+
+    /// Return `status` from a system call through the process's
+    /// instrumentation callback (icb.rs, D1192), which runs with ECX the
+    /// address it goes on at and gives back the status it found in EAX.
+    pub fn instrumentation_return(status: u32, callback: u64) -> u32 {
+        // SAFETY: the assembly jumps to `callback` with EAX the status, ESP at
+        // its own return address and ECX the `ret` the callback jumps back to;
+        // a callback that keeps ESP, EAX and the registers cdecl keeps, as
+        // Windows requires of one, returns the status here. It is guest code
+        // the program installed, run under the guest-pointer contract.
+        unsafe { minwine_instrumentation_return(status, callback as u32) }
     }
 
     /// `DbgUiRemoteBreakin`'s address (except32.rs), a thread start routine.
@@ -484,3 +513,10 @@ core::arch::global_asm!(
     "    .text",
     target = sym crate::sid::initialize_sid_va,
 );
+
+/// `__fastfail(code)`: the process ends with `STATUS_STACK_BUFFER_OVERRUN`.
+pub(crate) fn fast_fail(code: u32) -> ! {
+    // SAFETY: `int 0x29` raises the fast-fail exception, which the runtime
+    // turns into process termination; it never returns.
+    unsafe { core::arch::asm!("int 0x29", in("ecx") code, options(noreturn, nostack)) }
+}

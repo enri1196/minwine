@@ -391,6 +391,11 @@ pub struct Context<'a> {
     pub zone: &'a Zone,
     pub std_name: &'a [u8],
     pub dst_name: &'a [u8],
+    /// The conversions of the runtimes before Visual Studio 2015 (Learn,
+    /// "Visual C++ change history 2003 - 2015"): `%c` is `%x %X` in the "C"
+    /// locale too, `%z` is `%Z`, and `%C %D %e %F %g %G %h %n %r %R %t %T %u
+    /// %V` are invalid.
+    pub legacy: bool,
 }
 
 /// Why `strftime` failed: a bad conversion or a field out of range is an
@@ -514,8 +519,22 @@ pub fn strftime<O: Output + ?Sized>(out: &mut O, format: &[u8], tm: &Tm, cx: &Co
         if alt {
             i += 1;
         }
+        // C99's modifiers, "parsed but ignored" since Visual Studio 2015 (Learn,
+        // "Visual C++ change history 2003 - 2015").
+        if !cx.legacy && matches!(format.get(i), Some(b'E' | b'O')) {
+            i += 1;
+        }
         let Some(&spec) = format.get(i) else { return Err(FtimeError::Invalid) };
         i += 1;
+        let spec = match spec {
+            b'C' | b'D' | b'e' | b'F' | b'g' | b'G' | b'h' | b'n' | b'r' | b'R' | b't' | b'T' | b'u' | b'V'
+                if cx.legacy =>
+            {
+                return Err(FtimeError::Invalid);
+            }
+            b'z' if cx.legacy => b'Z',
+            spec => spec,
+        };
         conversion(&mut w, spec, alt, tm, cx)?;
     }
     Ok(w.n)
@@ -548,7 +567,7 @@ fn conversion<O: Output + ?Sized>(
             w.put(b" ")?;
             conversion(w, b'X', false, tm, cx)
         }
-        b'c' if cx.locale == TimeLocale::C => {
+        b'c' if cx.locale == TimeLocale::C && !cx.legacy => {
             for &part in b"ab" {
                 conversion(w, part, false, tm, cx)?;
                 w.put(b" ")?;
@@ -752,7 +771,7 @@ mod tests {
 
     fn fmt(f: &[u8], tm: &Tm, locale: TimeLocale) -> Result<([u8; 128], usize), FtimeError> {
         let mut out = [0u8; 128];
-        let cx = Context { locale, zone: &Zone::UTC, std_name: b"UTC", dst_name: b"" };
+        let cx = Context { locale, zone: &Zone::UTC, std_name: b"UTC", dst_name: b"", legacy: false };
         let n = strftime(&mut out[..], f, tm, &cx)?;
         Ok((out, n))
     }
@@ -778,7 +797,7 @@ mod tests {
     #[test]
     fn strftime_stores_whole_pieces_in_order_until_one_does_not_fit() {
         let t = gmtime(795_184_889).unwrap(); // 1995-03-14 12:41:29
-        let cx = Context { locale: TimeLocale::C, zone: &Zone::UTC, std_name: b"", dst_name: b"" };
+        let cx = Context { locale: TimeLocale::C, zone: &Zone::UTC, std_name: b"", dst_name: b"", legacy: false };
         let mut o = Pieces { len: 6, got: [(0, 0); 8], n: 0 };
         // "1995", "-", "03": the month does not fit after 5 bytes.
         assert_eq!(strftime(&mut o, b"%Y-%m", &t, &cx), Err(FtimeError::Full));
@@ -805,6 +824,25 @@ mod tests {
         let us = time_names(TimeLocale::EnglishUs);
         assert_eq!((us[40], us[41], us[42]), ("M/d/yyyy", "dddd, MMMM d, yyyy", "h:mm:ss tt"));
         assert_eq!((block_locale(b"MM/dd/yy"), block_locale(b"M/d/yyyy")), (TimeLocale::CNames, TimeLocale::EnglishUs));
+    }
+
+    #[test]
+    fn strftime_before_visual_studio_2015() {
+        let t = gmtime(795_184_889).unwrap();
+        let cx = |legacy| Context { locale: TimeLocale::C, zone: &Zone::UTC, std_name: b"UTC", dst_name: b"", legacy };
+        let mut out = [0u8; 64];
+        let n = strftime(&mut out[..], b"%c|%z|%Z", &t, &cx(true)).unwrap();
+        assert_eq!(&out[..n], b"03/14/95 12:41:29|UTC|UTC");
+        for c in *b"CDeFgGhnrRtTuV" {
+            assert_eq!(strftime(&mut out[..], &[b'%', c], &t, &cx(true)), Err(FtimeError::Invalid));
+            assert!(strftime(&mut out[..], &[b'%', c], &t, &cx(false)).is_ok());
+        }
+        let n = strftime(&mut out[..], b"%Ey %OH %#Od", &t, &cx(false)).unwrap();
+        assert_eq!(&out[..n], b"95 12 14");
+        for f in [b"%E".as_slice(), b"%EOy", b"%E#y", b"%Eq"] {
+            assert_eq!(strftime(&mut out[..], f, &t, &cx(false)), Err(FtimeError::Invalid));
+        }
+        assert_eq!(strftime(&mut out[..], b"%Ey", &t, &cx(true)), Err(FtimeError::Invalid));
     }
 
     #[test]
@@ -866,7 +904,7 @@ mod tests {
         assert_eq!(fmt(b"%m", &bad, TimeLocale::C).err(), Some(FtimeError::Invalid));
         assert_eq!(fmt(b"%%", &bad, TimeLocale::C).unwrap().1, 1);
         let mut small = [0u8; 4];
-        let cx = Context { locale: TimeLocale::C, zone: &Zone::UTC, std_name: b"", dst_name: b"" };
+        let cx = Context { locale: TimeLocale::C, zone: &Zone::UTC, std_name: b"", dst_name: b"", legacy: false };
         assert_eq!(strftime(&mut small[..], b"%Y-", &t, &cx), Err(FtimeError::Full));
     }
 }

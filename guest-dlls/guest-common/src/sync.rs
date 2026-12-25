@@ -47,19 +47,21 @@ pub fn no_stop_leave() {
 }
 
 /// Until [`no_kill_leave`], another thread does not end the calling one,
-/// which has something on its stack that others reach. It must get there
-/// soon once [`stop_pending`] says so; alert waits return at once then.
+/// which still has something to hand over. It must get there soon once
+/// [`stop_pending`] says so; alert waits return at once then. A mark, not a
+/// count: the host takes it off a thread it sends somewhere else, which may
+/// come back into the marked code later (D1218). Nothing may break if the
+/// thread ends there after all.
 #[inline]
 pub fn no_kill_enter() {
-    teb_write_u32(NO_KILL, teb_read_u32(NO_KILL) + 1);
+    teb_write_u32(NO_KILL, 1);
 }
 
 /// The end of [`no_kill_enter`]. A thread that is to end ends here.
 #[inline]
 pub fn no_kill_leave() {
-    let n = teb_read_u32(NO_KILL) - 1;
-    teb_write_u32(NO_KILL, n);
-    if n == 0 && stop_pending() {
+    teb_write_u32(NO_KILL, 0);
+    if stop_pending() {
         stop_now();
     }
 }

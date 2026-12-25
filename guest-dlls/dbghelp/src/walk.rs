@@ -3,7 +3,7 @@
 
 use guest_common::field;
 use guest_common::ptr::{self, GuestPtr, addr_of};
-use nt_types::abi::Context;
+pub use nt_types::abi::Context;
 
 use crate::imports;
 
@@ -15,6 +15,11 @@ pub struct Registers {
     pub pc: u64,
     pub stack: u64,
     pub frame: u64,
+}
+
+/// x64's walk needs the CONTEXT (Learn): there is none to make.
+pub fn from_frame(_own: &mut Context, _pc: u64, _stack: u64, _frame: u64) -> bool {
+    false
 }
 
 pub fn registers(ctx: u64) -> Registers {
@@ -33,8 +38,9 @@ pub fn function_entry(pc: u64) -> u64 {
 }
 
 /// Unwind `ctx` (the program's CONTEXT) one frame: through its function's
-/// unwind data, or as a leaf (the return address at RSP).
-pub fn unwind(ctx: u64) {
+/// unwind data, or as a leaf (the return address at RSP). `first`: the
+/// thread is at this frame's instruction, not in a call it made.
+pub fn unwind(ctx: u64, _first: bool) {
     let c = GuestPtr::<Context>::new(ctx);
     let pc = field!(c, Context.rip).read();
     let mut base = 0u64;
@@ -50,9 +56,9 @@ pub fn unwind(ctx: u64) {
 }
 
 /// The address `ctx`'s function returns to: one frame unwound on a copy.
-pub fn return_address(ctx: u64) -> u64 {
+pub fn return_address(ctx: u64, first: bool) -> u64 {
     let mut copy = Context::default();
     ptr::copy(addr_of(&mut copy), ctx, size_of::<Context>() as u64);
-    unwind(addr_of(&mut copy));
+    unwind(addr_of(&mut copy), first);
     copy.rip
 }

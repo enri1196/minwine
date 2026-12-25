@@ -1,0 +1,5 @@
+# M11, D1277: m11_b_p04_waits built for x86.
+exe = m11_b_p04_waits_x86.exe
+since = M11
+profiles = no-display
+timeout-seconds = 60

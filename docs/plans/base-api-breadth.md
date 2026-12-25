@@ -3,7 +3,7 @@
 - **Written:** 2026-12-24, at master `7d0e934b` (highest decision D1154, highest call number 205).
 - **Asked by the user (2026-12-24):** raise support in general, starting from the base system; not
   ranked by what games need. Several agents, most of it done, one pull request at the end.
-- **Status:** a plan. Nothing here is decided until D1160 is recorded (section 3).
+- **Status:** a plan. Nothing here is decided until D1270 is recorded (section 3).
 - **Not in this plan:** 32-bit Direct3D, `vulkan-1`, `xaudio2_9` and `msvcp140`. Someone else has
   that work. No agent edits `guest-dlls/vulkan-1`, `crates/vulkan`, `guest-dlls/msvcp140` or
   `guest-dlls/xaudio2_9`.
@@ -97,7 +97,7 @@ Notes per package:
 3. **codegraph.** `CLAUDE.md` requires its MCP tools, which this session does not have. The same
    questions go through its command line: `codegraph query`, `explore`, `node`, `callers`,
    `callees`, `impact`, `files`, `status`. Each worktree has its own index.
-4. **D1160** records the scope: these 3,954 functions move from `later` to M11 in `api/scope.txt`.
+4. **D1270** records the scope: these 3,954 functions move from `later` to M11 in `api/scope.txt`.
    The user's yes to this plan is that decision.
 5. **Shared lists.** `exports.def`, `api/status.txt`, `docs/abi.md` and `docs/status.md` merge with
    git's `union` driver, set in the lead's checkout only: an agent appends one commented block to
@@ -106,7 +106,7 @@ Notes per package:
 
    | | |
    |---|---|
-   | decisions | package *n* has D(1159+2*n*) and D(1160+2*n*): P01 D1161 and D1162, P19 D1197 and D1198 |
+   | decisions | waves 1 and 2 have D1271 to D1284; package *n* of waves 3 to 7 has D(1290+2*n*) and D(1291+2*n*): P05 D1300 and D1301, P19 D1328 and D1329 |
    | NT calls | P05 220 to 259, P18 260 to 279, P07 280 to 289, P08 290 to 299 |
 
    D1155 to D1159 and calls 206 to 219 stay free for the 32-bit graphics work. Unused numbers stay

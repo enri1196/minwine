@@ -18,6 +18,10 @@
 #include <stdio.h>
 #include <string.h>
 
+#ifndef PROBE
+#define PROBE "m11_mfplat_probe.exe"
+#endif
+
 // docs/m11-evidence/mfplat/run-50537807182/m11_mfplat_probe-stdout.txt
 static const char *const WINDOWS[] = {
     "mfplat: loaded",
@@ -428,7 +432,7 @@ int main(void) {
         printf("own path: FAIL\n");
         return 1;
     }
-    strcpy(slash + 1, "m11_mfplat_probe.exe\"");
+    strcpy(slash + 1, PROBE "\"");
     SECURITY_ATTRIBUTES sa = {sizeof sa, NULL, TRUE};
     HANDLE rd, wr;
     if (!CreatePipe(&rd, &wr, &sa, 0) || !SetHandleInformation(rd, HANDLE_FLAG_INHERIT, 0)) {

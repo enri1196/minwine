@@ -60,6 +60,40 @@ pub struct CommandBufferAllocateInfo {
     pub command_buffer_count: u32,
 }
 
+/// `VkPhysicalDeviceFeatures`: a `VkBool32` each.
+#[derive(Debug)]
+#[repr(C)]
+pub struct PhysicalDeviceFeatures {
+    /// `robustBufferAccess` to `shaderResourceMinLod`.
+    pub before: [u32; 44],
+    /// `sparseBinding` to `sparseResidencyAliased`.
+    pub sparse: [u32; 9],
+    /// `variableMultisampleRate` and `inheritedQueries`.
+    pub after: [u32; 2],
+}
+
+/// `VkPhysicalDeviceFeatures2`.
+#[derive(Debug)]
+#[repr(C)]
+pub struct PhysicalDeviceFeatures2 {
+    pub s_type: u32,
+    pub p_next: u64,
+    pub features: PhysicalDeviceFeatures,
+}
+
+/// `VkPhysicalDeviceImageFormatInfo2`.
+#[derive(Debug)]
+#[repr(C)]
+pub struct PhysicalDeviceImageFormatInfo2 {
+    pub s_type: u32,
+    pub p_next: u64,
+    pub format: u32,
+    pub image_type: u32,
+    pub tiling: u32,
+    pub usage: u32,
+    pub flags: u32,
+}
+
 /// `VkPhysicalDeviceGroupProperties`.
 #[derive(Debug)]
 #[repr(C)]
@@ -306,6 +340,137 @@ pub struct PresentWait2Info {
     pub timeout: u64,
 }
 
+/// `VkApplicationInfo`.
+#[derive(Debug)]
+#[repr(C)]
+pub struct ApplicationInfo {
+    pub s_type: u32,
+    pub p_next: u64,
+    pub p_application_name: u64,
+    pub application_version: u32,
+    pub p_engine_name: u64,
+    pub engine_version: u32,
+    pub api_version: u32,
+}
+
+/// `VkPhysicalDeviceMemoryProperties`, up to its heaps.
+#[derive(Debug)]
+#[repr(C)]
+pub struct PhysicalDeviceMemoryProperties {
+    pub memory_type_count: u32,
+    /// `propertyFlags`, then `heapIndex`.
+    pub memory_types: [[u32; 2]; 32],
+}
+
+/// `VkMemoryAllocateInfo`.
+#[derive(Debug)]
+#[repr(C)]
+pub struct MemoryAllocateInfo {
+    pub s_type: u32,
+    pub p_next: u64,
+    pub allocation_size: u64,
+    pub memory_type_index: u32,
+}
+
+/// `VkImportMemoryHostPointerInfoEXT`.
+#[derive(Debug)]
+#[repr(C)]
+pub struct ImportMemoryHostPointerInfo {
+    pub s_type: u32,
+    pub p_next: u64,
+    pub handle_type: u32,
+    pub p_host_pointer: u64,
+}
+
+/// A structure with one 64-bit field: `VkMemoryMapPlacedInfoEXT`,
+/// `VkPhysicalDeviceMapMemoryPlacedPropertiesEXT` and
+/// `VkPhysicalDeviceExternalMemoryHostPropertiesEXT`.
+#[derive(Debug)]
+#[repr(C)]
+pub struct OneU64 {
+    pub s_type: u32,
+    pub p_next: u64,
+    pub value: u64,
+}
+
+/// A structure with one 32-bit field: `VkExternalMemoryBufferCreateInfo`,
+/// `VkExternalMemoryImageCreateInfo` and `VkMemoryHostPointerPropertiesEXT`.
+#[derive(Debug)]
+#[repr(C)]
+pub struct OneU32 {
+    pub s_type: u32,
+    pub p_next: u64,
+    pub value: u32,
+}
+
+/// `VkPhysicalDeviceMapMemoryPlacedFeaturesEXT`.
+#[derive(Debug)]
+#[repr(C)]
+pub struct MapMemoryPlacedFeatures {
+    pub s_type: u32,
+    pub p_next: u64,
+    pub memory_map_placed: u32,
+    pub memory_map_range_placed: u32,
+    pub memory_unmap_reserve: u32,
+}
+
+/// `VkMemoryMapInfo`.
+#[derive(Debug)]
+#[repr(C)]
+pub struct MemoryMapInfo {
+    pub s_type: u32,
+    pub p_next: u64,
+    pub flags: u32,
+    pub memory: u64,
+    pub offset: u64,
+    pub size: u64,
+}
+
+/// `VkMemoryUnmapInfo`.
+#[derive(Debug)]
+#[repr(C)]
+pub struct MemoryUnmapInfo {
+    pub s_type: u32,
+    pub p_next: u64,
+    pub flags: u32,
+    pub memory: u64,
+}
+
+/// `VkBufferCreateInfo`.
+#[derive(Debug)]
+#[repr(C)]
+pub struct BufferCreateInfo {
+    pub s_type: u32,
+    pub p_next: u64,
+    pub flags: u32,
+    pub size: u64,
+    pub usage: u32,
+    pub sharing_mode: u32,
+    pub queue_family_index_count: u32,
+    pub p_queue_family_indices: u64,
+}
+
+/// `VkImageCreateInfo`.
+#[derive(Debug)]
+#[repr(C)]
+pub struct ImageCreateInfo {
+    pub s_type: u32,
+    pub p_next: u64,
+    pub flags: u32,
+    pub image_type: u32,
+    pub format: u32,
+    pub extent: [u32; 3],
+    pub mip_levels: u32,
+    pub array_layers: u32,
+    pub samples: u32,
+    pub tiling: u32,
+    pub usage: u32,
+    pub sharing_mode: u32,
+    pub queue_family_index_count: u32,
+    pub p_queue_family_indices: u64,
+    pub initial_layout: u32,
+}
+
 /// A `u32` field of a structure's bytes.
 pub fn field_u32(bytes: &[u8], at: usize) -> u32 {
     u32::from_le_bytes(bytes[at..at + size_of::<u32>()].try_into().expect("a 4-byte field"))
@@ -341,6 +506,11 @@ mod tests {
         assert_eq!(size_of::<DeviceCreateInfo>(), 72);
         assert_eq!(offset_of!(DeviceCreateInfo, enabled_layer_count), 32);
         assert_eq!(offset_of!(DeviceCreateInfo, pp_enabled_extension_names), 56);
+        assert_eq!(offset_of!(DeviceCreateInfo, p_enabled_features), 64);
+        assert_eq!((size_of::<PhysicalDeviceFeatures>(), offset_of!(PhysicalDeviceFeatures, sparse)), (220, 176));
+        assert_eq!((size_of::<PhysicalDeviceFeatures2>(), offset_of!(PhysicalDeviceFeatures2, features)), (240, 16));
+        assert_eq!(size_of::<PhysicalDeviceImageFormatInfo2>(), 40);
+        assert_eq!(offset_of!(PhysicalDeviceImageFormatInfo2, flags), 32);
         assert_eq!(size_of::<CommandBufferAllocateInfo>(), 32);
         assert_eq!(offset_of!(CommandBufferAllocateInfo, command_pool), 16);
         assert_eq!(offset_of!(CommandBufferAllocateInfo, command_buffer_count), 28);
@@ -383,6 +553,17 @@ mod tests {
         assert_eq!(offset_of!(PresentFences, p_fences), 24);
         assert_eq!(size_of::<PresentWait2Info>(), 32);
         assert_eq!(offset_of!(PresentWait2Info, timeout), 24);
+        assert_eq!((size_of::<ApplicationInfo>(), offset_of!(ApplicationInfo, api_version)), (48, 44));
+        assert_eq!(size_of::<PhysicalDeviceMemoryProperties>(), 260, "the heaps follow, 8-aligned");
+        assert_eq!((size_of::<MemoryAllocateInfo>(), offset_of!(MemoryAllocateInfo, memory_type_index)), (32, 24));
+        assert_eq!(size_of::<ImportMemoryHostPointerInfo>(), 32);
+        assert_eq!(offset_of!(ImportMemoryHostPointerInfo, p_host_pointer), 24);
+        assert_eq!((size_of::<OneU64>(), size_of::<OneU32>()), (24, 24));
+        assert_eq!(size_of::<MapMemoryPlacedFeatures>(), 32);
+        assert_eq!((size_of::<MemoryMapInfo>(), offset_of!(MemoryMapInfo, memory)), (48, 24));
+        assert_eq!((size_of::<MemoryUnmapInfo>(), offset_of!(MemoryUnmapInfo, memory)), (32, 24));
+        assert_eq!((size_of::<BufferCreateInfo>(), offset_of!(BufferCreateInfo, usage)), (56, 32));
+        assert_eq!((size_of::<ImageCreateInfo>(), offset_of!(ImageCreateInfo, initial_layout)), (88, 80));
     }
 
     #[test]

@@ -62,6 +62,8 @@ fn the_peb32_carries_the_version_and_the_image() {
     assert_eq!((rd32(&b, 0xA4), rd32(&b, 0xA8)), (layout::OS_MAJOR, layout::OS_MINOR));
     assert_eq!(rd16(&b, 0xAC), layout::OS_BUILD as u16);
     assert_eq!((rd32(&b, 0xB4), rd32(&b, 0xB8), rd32(&b, 0xBC)), (3, 6, 0));
+    // SessionId.
+    assert_eq!(rd32(&b, 0x1D4), 1);
     // No heap, Ldr or debugger.
     assert_eq!((b[2], rd32(&b, 0x0C), rd32(&b, 0x18)), (0, 0, 0));
 }
@@ -134,8 +136,7 @@ fn a_child_of_the_other_width_sees_its_own_processor_and_folders() {
         [
             "=C:=C:\\work",
             r"CommonProgramFiles=C:\Program Files (x86)\Common Files",
-            "GALLIUM_DRIVER=llvmpipe",
-            "GALLIUM_DRIVERW6432=zink",
+            "GALLIUM_DRIVER=zink",
             "no equals sign",
             "PROCESSOR_ARCHITECTURE=x86",
             "PROCESSOR_ARCHITEW6432=AMD64",
@@ -151,8 +152,9 @@ fn a_child_of_the_other_width_sees_its_own_processor_and_folders() {
     // A 64-bit creator's block stays as it is, whatever it says.
     let own = block(&["PROCESSOR_ARCHITECTURE=mine", "ProgramFiles=D:"]);
     assert_eq!(super::environment64(own.clone()), own);
-    // A driver the program chose stays, and a variable it took out stays out.
-    let own = block(&["GALLIUM_DRIVER=softpipe", "GALLIUM_DRIVERW6432=zink", "PROCESSOR_ARCHITEW6432=AMD64"]);
+    // The OpenGL driver the program chose stays (D1173), and a variable it
+    // took out stays out.
+    let own = block(&["GALLIUM_DRIVER=softpipe", "PROCESSOR_ARCHITEW6432=AMD64"]);
     assert_eq!(strings(&super::environment64(own)), ["GALLIUM_DRIVER=softpipe"]);
     assert_eq!(super::environment64(block(&["PROCESSOR_ARCHITEW6432=AMD64"])), [0, 0]);
 }

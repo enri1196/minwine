@@ -1,0 +1,26 @@
+# m9_xaudio2 in a 32-bit process (D1185): the i686 xaudio2_9.dll, its x86 COM
+# interfaces and packed 32-bit structures, the program's voice and engine
+# callbacks inside a pass, effects, and X3DAudio. The checks and the tones
+# are m9_xaudio2's; that Windows' 32-bit DLL answers as its 64-bit one is
+# inferred, no 32-bit native run is filed.
+exe = m11_wow64_xaudio2.exe
+since = M11
+oracle = no
+timeout-seconds = 90
+profiles = audio-loopback
+release-profiles = audio-loopback
+audio-record-ms = 14000
+audio-tone = left 440 0.5 1500 0..1200
+audio-tone = right 660 0.5 1500 0..1200
+audio-tone = right 550 0.5 1000 2800..4000
+audio-tone = left 660 0.5 1000 4100..5300
+audio-tone = left 770 0.5 1000 6400..7500
+audio-tone = right 990 0.5 1000 6400..7500
+audio-tone = right 330 0.5 1000 8900..10100
+audio-tone = left 880 0.5 1000 11300..12500
+stderr-lacks = minwine[guest]: xaudio2:
+stderr-lacks = minwine[guest]: restriction xaudio2-xapo-direct
+stderr-lacks = minwine[guest]: restriction xaudio2-effects
+stderr-lacks = minwine[guest]: restriction xaudio2-unreadable-buffer
+stderr-has = minwine[guest]: restriction xaudio2-custom-xapo absent: a program's own XAPO in an effect chain
+stderr-lacks = minwine[guest]: mmdevapi:

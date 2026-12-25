@@ -145,16 +145,16 @@ fn file_and_pagefile_sections() {
     let f = t.mapped_file("a", &[7u8; 5000], RW);
     let h = ok(t.section(0, None, PAGE_READONLY, f));
     let core = t.core_of(h);
-    assert_eq!((core.size, core.protection, core.file), (5000, PAGE_READONLY, true), "absent size: the file's");
+    assert_eq!((core.size(), core.protection, core.file), (5000, PAGE_READONLY, true), "absent size: the file's");
     assert_eq!(t.granted(h), s::ALL_ACCESS);
     let h0 = ok(t.section(0, Some(0), PAGE_READWRITE, f));
-    assert_eq!(t.core_of(h0).size, 5000, "size 0: the file's");
+    assert_eq!(t.core_of(h0).size(), 5000, "size 0: the file's");
     let small = ok(t.section(0, Some(100), PAGE_READONLY, f));
-    assert_eq!(t.core_of(small).size, 100, "a smaller section of a larger file");
+    assert_eq!(t.core_of(small).size(), 100, "a smaller section of a larger file");
     // A pagefile section has its own size and zeros.
     let p = ok(t.section(0, Some(0x1_2345), PAGE_READWRITE, Handle::NULL));
     let core = t.core_of(p);
-    assert_eq!((core.size, core.file), (0x1_2345, false));
+    assert_eq!((core.size(), core.file), (0x1_2345, false));
     assert!(core.backing.is_anonymous());
     assert_eq!(core.backing.stat().unwrap().0, 0x1_2345);
     // The handle is a table integer, never a descriptor.
@@ -334,7 +334,7 @@ fn named_sections_share_the_namespace() {
     let (st, c) = t.section_with(acc::GENERIC_READ, oa, Some(1), PAGE_READONLY, sec::COMMIT, Handle(0x7777_0000));
     assert_eq!(st, NtStatus::OBJECT_NAME_EXISTS);
     assert!(Arc::ptr_eq(&t.core_of(a), &t.core_of(c)));
-    assert_eq!(t.core_of(c).size, 0x1000, "the existing object at its own size");
+    assert_eq!(t.core_of(c).size(), 0x1000, "the existing object at its own size");
     assert_eq!(t.granted(c), s::MAPPING.read);
     // Another type under the name.
     let oa = t.sec_name(r"\BaseNamedObjects\minwine-event", 0);
@@ -379,7 +379,7 @@ fn named_sections_share_the_namespace() {
     }
     let oa = t.sec_name(NAME_1, 0);
     assert_eq!(t.open_section(s::MAP_READ, oa).0, NtStatus::OBJECT_NAME_NOT_FOUND);
-    assert_eq!(held.size, 0x1000);
+    assert_eq!(held.size(), 0x1000);
     let fresh = ok(t.section(oa, Some(0x2000), PAGE_READWRITE, Handle::NULL));
     assert!(!Arc::ptr_eq(&held, &t.core_of(fresh)), "a new object under the old name");
 }
@@ -402,7 +402,7 @@ fn a_racing_creator_wins_the_name() {
     let NtReply::Handle { status, handle, .. } = t.b.finish(&CTX, f) else { panic!("a handle") };
     assert_eq!(status, NtStatus::OBJECT_NAME_EXISTS);
     assert!(Arc::ptr_eq(&t.core_of(theirs), &t.core_of(handle)));
-    assert_eq!(t.core_of(handle).size, 0x5000, "ours was dropped");
+    assert_eq!(t.core_of(handle).size(), 0x5000, "ours was dropped");
 }
 
 #[test]
@@ -475,7 +475,7 @@ fn section_handles_duplicate_query_and_close() {
         assert_eq!(t.close(x), NtStatus::SUCCESS);
     }
     assert_eq!(t.close(h), NtStatus::INVALID_HANDLE);
-    assert_eq!(core.size, 0x1000, "the core outlives its handles while held");
+    assert_eq!(core.size(), 0x1000, "the core outlives its handles while held");
 }
 
 #[test]
@@ -709,7 +709,7 @@ fn image_sections_lay_out_the_image_with_its_protections() {
     let f = t.mapped_file("a.dll", &tiny_image(0x8664, false, 0x1_8000_0000, 0x2022), RO_FILE);
     let h = ok(t.section_with(s::ALL_ACCESS, 0, Some(1), PAGE_READONLY, sec::IMAGE, f));
     let core = t.core_of(h);
-    assert_eq!(core.size, 0x4000, "SizeOfImage; MaximumSize is ignored");
+    assert_eq!(core.size(), 0x4000, "SizeOfImage; MaximumSize is ignored");
     let image = core.image.as_ref().expect("an image section");
     assert_eq!(image.pages, vec![PAGE_READONLY, PAGE_EXECUTE_READ, PAGE_WRITECOPY, PAGE_WRITECOPY]);
     assert_eq!((image.preferred_base, image.machine, image.relocs_stripped), (0x1_8000_0000, 0x8664, false));
@@ -979,7 +979,7 @@ fn another_members_section_is_opened_by_name_and_outlives_this_members_handles()
     let oa = t.sec_name(NAME_1, 0);
     let h = ok(t.open_section(s::MAP_READ | s::MAP_WRITE, oa));
     let core = t.core_of(h);
-    assert_eq!((core.size, core.protection, core.file), (0x2000, PAGE_READWRITE, false));
+    assert_eq!((core.size(), core.protection, core.file), (0x2000, PAGE_READWRITE, false));
     assert_eq!(t.grant(h, PAGE_READWRITE).unwrap().size, 0x2000);
     // A create of the name: a collision, or the same section with OPENIF.
     let oa = t.sec_name(NAME_1, 0);
@@ -999,13 +999,21 @@ fn another_members_section_is_opened_by_name_and_outlives_this_members_handles()
     assert!(!path.exists());
     // A name of another type is a type mismatch.
     let units: Vec<u16> = r"\BaseNamedObjects\an-event".encode_utf16().collect();
+    let i = fam.reserve_member(0x2000).unwrap();
+    let other = crate::family::Family::attach(fam.fd().try_clone_to_owned().unwrap(), i).unwrap();
+    fam.release_reservation(i);
     {
-        let g = fam.lock();
-        let id = fam.create_object(&g, crate::family::ObjState::Event { manual: true, signaled: false }).unwrap();
-        fam.insert_name(&g, &units, id).unwrap();
+        let g = other.lock();
+        let id = other.create_object(&g, crate::family::ObjState::Event { manual: true, signaled: false }).unwrap();
+        other.insert_name(&g, &units, id).unwrap();
     }
     let oa = t.sec_name(r"\BaseNamedObjects\an-event", 0);
     assert_eq!(t.open_section(s::MAP_READ, oa).0, NtStatus::OBJECT_TYPE_MISMATCH);
+    // To create, it is a name that is taken (D1300).
+    for (attributes, want) in [(0, NtStatus::OBJECT_NAME_COLLISION), (OBJ_OPENIF, NtStatus::OBJECT_TYPE_MISMATCH)] {
+        let oa = t.sec_name(r"\BaseNamedObjects\an-event", attributes);
+        assert_eq!(t.section(oa, Some(0x1000), PAGE_READWRITE, Handle::NULL).0, want);
+    }
 }
 
 /// D981: an image view's success status. Native runs 50464881772 and

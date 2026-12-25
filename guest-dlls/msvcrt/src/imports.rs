@@ -21,6 +21,7 @@ guest_common::imports! { "minwine_ntdll", raw_ntdll;
 
 guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
     fn GetProcessHeap() -> u64;
+    fn GetCurrentProcessId() -> u32;
     fn GetLastError() -> u32;
     fn SetLastError(code: u32) -> u32;
     fn FlsAlloc(callback: Ptr) -> u32;
@@ -34,6 +35,8 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
     fn FreeEnvironmentStringsW(block: Ptr) -> u32;
     fn WideCharToMultiByte(cp: u32, flags: u32, src: Ptr, n: i32, dst: Ptr, size: i32, default: Ptr, used: Ptr) -> i32;
     fn ExitProcess(code: u32) -> u32;
+    fn GetLocalTime(out: Ptr) -> u32;
+    fn GetACP() -> u32;
     fn MultiByteToWideChar(cp: u32, flags: u32, src: Ptr, n: i32, dst: Ptr, size: i32) -> i32;
     fn CreateFileW(name: Ptr, access: u32, share: u32, sa: Ptr, disposition: u32, flags: u32, template: Ptr) -> u64;
     fn CloseHandle(h: SPtr) -> u32;

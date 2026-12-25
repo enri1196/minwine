@@ -41,6 +41,7 @@ mod regkey;
 mod secinfo;
 mod security;
 mod services;
+mod shutdown;
 mod text;
 mod tree;
 mod trustee;

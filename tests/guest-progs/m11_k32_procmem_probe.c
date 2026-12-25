@@ -6,6 +6,11 @@
 // and always exits 0. Each section runs in a child of its own, so one that
 // ends early loses its own lines only. No addresses, pids or host paths:
 // results, errors, statuses, and sizes as page counts.
+//
+// In run 51620172278 "settings" ended at GetProcessesInVirtualizationContext,
+// which got a handle where it takes a family name, and "policies" at a NULL
+// buffer. Both are sections of their own now, so the questions after them are
+// asked.
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -242,14 +247,14 @@ static void information(void) {
     char text[64];
     ULONG b[32];
     for (int c = 0; c <= 12; c++)
-        for (DWORD n = 4; n <= 40; n += 4) {
+        for (DWORD n = 1; n <= 40; n += n < 4 ? n : 4) { // 1, 2, 4, 8, 12 ...
             memset(b, 0, sizeof b);
             b[0] = 1; // the version of the classes that have one
             SetLastError(0);
             BOOL ok = GetProcessInformation_p(SELF, c, b, n);
             DWORD e = GetLastError();
             // The sizes a class refuses as any other are left out.
-            if (ok || n == 4)
+            if (ok || n == 4 || n == 8 || (n < 4 && e != ERROR_BAD_LENGTH))
                 printf("observe info-get-%d-size-%lu %d %lu\n", c, n, ok, e);
         }
     SHOW("info-get-null", GetProcessInformation_p(SELF, 0, NULL, 4));
@@ -266,7 +271,7 @@ static void information(void) {
     ULONG x[2] = {0, 0};
     SHOW("memory-priority-set-0", SetProcessInformation_p(SELF, 0, x, 4));
     ULONG exhaustion[4] = {1, 0, 0, 0};
-    SHOW("memory-exhaustion-set", SetProcessInformation_p(SELF, 1, exhaustion, 16));
+    SHOW("memory-exhaustion-set", SetProcessInformation_p(SELF, 1, exhaustion, 8 + sizeof(ULONG_PTR)));
     SHOW("leap-second-set", SetProcessInformation_p(SELF, 8, x, 8));
     for (int c = 2; c <= 12; c++) {
         snprintf(text, sizeof text, "info-set-%d-size-4", c);
@@ -285,7 +290,7 @@ static void settings(void) {
     GetProcessWorkingSetSizeEx_p(SELF, &lo, &hi, &flags);
     printf("observe ws-min-1-gives %d %d %lu\n", (int)(lo / PAGE), (int)(hi / PAGE), flags);
     SHOW("ws-zero", SetProcessWorkingSetSize(SELF, 0, 0));
-    SHOW("ws-huge", SetProcessWorkingSetSize(SELF, (SIZE_T)1 << 50, (SIZE_T)1 << 51));
+    SHOW("ws-huge", SetProcessWorkingSetSize(SELF, (SIZE_T)(1ull << 50), (SIZE_T)(1ull << 51)));
     SHOW("ws-both-min-flags", SetProcessWorkingSetSizeEx_p(SELF, 100 * PAGE, 400 * PAGE, 3));
     SHOW("ws-flag-16", SetProcessWorkingSetSizeEx_p(SELF, 100 * PAGE, 400 * PAGE, 16));
     SHOW("ws-hard-min", SetProcessWorkingSetSizeEx_p(SELF, 100 * PAGE, 400 * PAGE, 1));
@@ -300,15 +305,27 @@ static void settings(void) {
     HANDLE limited = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, GetCurrentProcessId());
     SHOW("debugger-limited", CheckRemoteDebuggerPresent(limited, &on));
     SHOW("boost-limited", GetProcessPriorityBoost(limited, &on));
+    flags = 77, on = 77;
     SHOW("dep-get", GetProcessDEPPolicy(SELF, &flags, &on));
+    printf("observe dep-get-gives %lu %d\n", flags, on);
     SHOW("dep-set", SetProcessDEPPolicy(1));
     SHOW("dep-system", GetSystemDEPPolicy());
     SHOW("version-none", GetProcessVersion(0x7FFFFFF0));
-    FN(HRESULT, GetProcessesInVirtualizationContext, HANDLE, UINT32 *, HANDLE **);
+}
+
+/// A package that is not installed, by its family name, and no name.
+static void virtualization(void) {
+    FN(HRESULT, GetProcessesInVirtualizationContext, PCWSTR, UINT32 *, HANDLE **);
     UINT32 count = 9;
     HANDLE *list = (HANDLE *)exe;
-    STATUS("virtualization", GetProcessesInVirtualizationContext_p(SELF, &count, &list));
+    STATUS("virtualization", GetProcessesInVirtualizationContext_p(L"Minwine.None_8wekyb3d8bbwe", &count, &list));
     printf("observe virtualization-out %u %d\n", count, list == NULL);
+    count = 9, list = (HANDLE *)exe;
+    STATUS("virtualization-no-name", GetProcessesInVirtualizationContext_p(NULL, &count, &list));
+    printf("observe virtualization-no-name-out %u %d\n", count, list == NULL);
+}
+
+static void targets(void) {
     FN(BOOL, SetProcessDynamicEHContinuationTargets, HANDLE, USHORT, void *);
     FN(BOOL, SetProcessDynamicEnforcedCetCompatibleRanges, HANDLE, USHORT, void *);
     ULONG_PTR target[2] = {(ULONG_PTR)settings, 1}, range[3] = {(ULONG_PTR)settings & ~(ULONG_PTR)4095, PAGE, 1};
@@ -400,6 +417,12 @@ static void attributes(void) {
     InitializeProcThreadAttributeList(l, 1, 0, &n);
     SHOW("attr-flags-1", UpdateProcThreadAttribute(l, 1, 0x20004, &node, 2, NULL, NULL));
     SHOW("attr-null-value", UpdateProcThreadAttribute(l, 0, 0x20000, NULL, 8, NULL, NULL));
+    // Again with room for two.
+    char two[512];
+    SIZE_T room = sizeof two;
+    InitializeProcThreadAttributeList((void *)two, 2, 0, &room);
+    SHOW("attr-room-first", UpdateProcThreadAttribute((void *)two, 0, 0x20004, &node, 2, NULL, NULL));
+    SHOW("attr-room-twice", UpdateProcThreadAttribute((void *)two, 0, 0x20004, &node, 2, NULL, NULL));
     // Each known number: the sizes it takes.
     static const DWORD IDS[] = {0x20000, 0x20002, 0x30003, 0x20004, 0x30005, 0x30006, 0x20007, 0x20009, 0x2000B,
                                 0x2000D, 0x2000E, 0x2000F, 0x20010, 0x20012, 0x20016, 0x20018, 0x20019, 0x2001A,
@@ -491,6 +514,14 @@ static void jobs(void) {
     char rate[64] = {0};
     SHOW("io-rate-query", QueryIoRateControlInformationJobObject_p(job, NULL, &blocks, &count));
     SHOW("io-rate-set", SetIoRateControlInformationJobObject_p(job, rate));
+    struct {
+        LONG64 iops, bandwidth, reserved;
+        PCWSTR volume;
+        ULONG base, flags;
+    } control = {1000, 0, 0, NULL, 0, 1};
+    SHOW("io-rate-enable", SetIoRateControlInformationJobObject_p(job, &control));
+    SHOW("io-rate-query-enabled", QueryIoRateControlInformationJobObject_p(job, NULL, &blocks, &count));
+    printf("observe io-rate-query-enabled-blocks %lu\n", count);
     SHOW("job-terminate-null", TerminateJobObject(NULL, 1));
     SHOW("job-terminate-empty", TerminateJobObject(job, 1));
     STATUS("nt-job-terminate-empty", NtTerminateJobObject_p(job, 1));
@@ -576,12 +607,18 @@ static void policies(void) {
     printf("observe policy-dep-off %d %lu\n", ok, GetLastError());
     dep[0] = 1, dep[1] = 1;
     SHOW("policy-dep-on", set(0, dep, sizeof dep));
-    SHOW("policy-null", set(9, NULL, 4));
     SHOW("policy-size-8", set(9, dep, 8));
     policy("signature", 8, 1);
     policy("system-calls", 4, 1);
     policy("dynamic-code", 2, 1);
     DONE("policy-dynamic-code-effect", VirtualAlloc(NULL, PAGE, MEM_RESERVE | MEM_COMMIT, PAGE_EXECUTE_READWRITE));
+}
+
+static void null_policy(void) {
+    typedef BOOL(WINAPI * set_t)(int, void *, SIZE_T);
+    set_t set = (set_t)(void *)proc_of("kernel32.dll", "SetProcessMitigationPolicy");
+    if (set)
+        SHOW("policy-null", set(9, NULL, 4));
 }
 
 static const struct {
@@ -590,14 +627,15 @@ static const struct {
 } SECTIONS[] = {{"locks", locks},           {"writes", writes},       {"advice", advice},
                 {"mappings", mappings},     {"information", information}, {"settings", settings},
                 {"system", system_wide},    {"attributes", attributes},   {"jobs", jobs},
-                {"policies", policies}};
+                {"policies", policies},     {"null-policy", null_policy}, {"virtualization", virtualization},
+                {"targets", targets}};
 
 int main(int argc, char **argv) {
     setvbuf(stdout, NULL, _IONBF, 0);
     GetModuleFileNameA(NULL, exe, sizeof exe);
     if (argc > 2 && !strcmp(argv[1], "exit"))
         return atoi(argv[2]);
-    for (int i = 0; i < 10; i++) {
+    for (int i = 0; i < (int)(sizeof SECTIONS / sizeof *SECTIONS); i++) {
         if (argc > 1) {
             if (!strcmp(argv[1], SECTIONS[i].name)) {
                 SECTIONS[i].run();

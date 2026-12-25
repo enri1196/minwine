@@ -1,0 +1,82 @@
+class missing before: FAILED
+class CreateUpDownControl: ok
+class its buddy: ok
+class its range: ok
+class its position: ok
+class of its family: ok
+range none asked for: ok
+range no buddy: ok
+range low and high: ok
+range 16 bits back: ok
+range position: ok
+range the position before: ok
+range nearest: ok
+range no buddy is an error: ok
+range 32 bits without a buddy: ok
+range 32 bits: ok
+range 32 bits before: ok
+range 32 bits nearest: ok
+observe position after a range without it -100000
+range base: ok
+range no such base: ok
+buddy the window before: ok
+buddy beside it: FAILED
+observe width given 1
+buddy named again: FAILED
+observe its text before a position 48
+buddy separators: ok
+buddy read back: ok
+buddy typed: ok
+buddy out of the range: ok
+buddy no number: FAILED
+buddy hexadecimal: ok
+observe hexadecimal another form
+buddy the one before: ok
+observe room given back -32
+buddy another one: FAILED
+buddy gone: ok
+buddy at its left: FAILED
+buddy no separators: ok
+buddy a list box: ok
+buddy its selection: ok
+buddy down the list: ok
+mouse up goes to the maximum: ok
+mouse the notification: ok
+mouse the scroll message: ok
+mouse the end: FAILED
+mouse up: ok
+mouse down: ok
+mouse refused: ok
+observe scroll messages of a refused step 0
+mouse another change: ok
+mouse from what was typed: ok
+mouse stops at the end: ok
+observe scroll messages at the end 1
+mouse wraps: FAILED
+mouse wraps back: FAILED
+observe accelerations 3
+observe   seconds 0
+observe   units 1
+observe   seconds 2
+observe   units 5
+observe   seconds 5
+observe   units 20
+mouse accelerations: ok
+mouse one of them: ok
+mouse captured: ok
+mouse repeats: FAILED
+mouse goes faster: FAILED
+mouse off the arrow: ok
+mouse on it again: FAILED
+mouse released: ok
+observe steps of a disabled control 0
+mouse right is up: ok
+mouse left is down: ok
+keys up: ok
+observe ends of a key 0
+keys down: ok
+keys on the control: FAILED
+keys not without the buddy: FAILED
+keys not without the control: FAILED
+paint two arrows: ok
+FAILED

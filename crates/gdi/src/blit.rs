@@ -283,7 +283,7 @@ fn axis_plan(d: i32, dn: i32, s: i32, sn: i32, one_pixel_rule: bool) -> (i32, i3
 }
 
 /// A source gathered in the destination's raw format over `area`.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Gathered {
     pub area: Rect,
     pub vals: Vec<u32>,

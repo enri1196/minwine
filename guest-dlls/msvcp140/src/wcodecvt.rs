@@ -2,21 +2,20 @@
 //! program's own wide streams and `wstring_convert` construct. Its `_Cvt`
 //! is the `_Cvtvec` of the locale a `_Locinfo` names (the "C" locale for
 //! the default constructor's `_Locinfo()`), and its conversions are the
-//! STL's over `_Mbrtowc` (inferred from the header's inlined members; not
-//! observed on Windows).
+//! STL's over `_Mbrtowc`; when they answer `ok` and `partial` is what
+//! Microsoft's DLL shows (D1177).
 
 use guest_common::field;
-use guest_common::ptr::{GuestFn, GuestPtr, addr_of, read_u64, write_u64};
-use nt_types::NtStatus;
+use guest_common::ptr::{GuestPtr, addr_of, read_ptr, write_ptr};
+use nt_types::{NtStatus, wide};
 
-use crate::layout::{CodecvtW, Cvtvec, Facet, FacetSlot, Locinfo, vfn};
+use crate::layout::{CodecvtW, Cvtvec, Facet, FacetSlot, Locinfo, Slot, vfn};
 use crate::{except, imports, locale, locinfo, ptr};
 
 /// `codecvt_base::result`.
 const OK: i32 = 0;
 const PARTIAL: i32 = 1;
 const ERROR: i32 = 2;
-const NOCONV: i32 = 3;
 const CP_UTF8: u32 = 65001;
 const CP_1252: u32 = 1252;
 
@@ -27,7 +26,7 @@ fn cvt_of(this: u64) -> GuestPtr<Cvtvec> {
 /// `codecvt(size_t refs = 0)`: `facet(refs)`, then `_Init(_Locinfo())`:
 /// `_Cvt` is `_Locinfo("C")._Getcvt()`, taken while the `_Locinfo` holds
 /// the C runtime in the "C" locale.
-#[unsafe(export_name = "??0?$codecvt@_WDU_Mbstatet@@@std@@QEAA@_K@Z")]
+#[cfg_attr(not(target_arch = "x86"), unsafe(export_name = "??0?$codecvt@_WDU_Mbstatet@@@std@@QEAA@_K@Z"))]
 pub extern "C" fn ctor(this: u64, refs: u64) -> u64 {
     build(this, refs, c"C".as_ptr() as u64);
     this
@@ -37,11 +36,11 @@ pub extern "C" fn ctor(this: u64, refs: u64) -> u64 {
 /// facet, then `_Cvt` from `_Locinfo(name)._Getcvt()`.
 fn build(this: u64, refs: u64, name: u64) {
     let f = field!(GuestPtr::<CodecvtW>::new(this), CodecvtW.facet);
-    field!(f, Facet.vfptr).write(ptr::vt_codecvt_w());
+    field!(f, Facet.vfptr).put(ptr::vt_codecvt_w());
     field!(f, Facet.myrefs).write(refs as u32);
-    field!(f, Facet._pad0).write(0);
-    field!(GuestPtr::<CodecvtW>::new(this), CodecvtW._pad0).write(0);
-    let mut li = [0u64; size_of::<Locinfo>() / 8];
+    field!(f, Facet._pad0).write([0; _]);
+    field!(GuestPtr::<CodecvtW>::new(this), CodecvtW._pad0).write([0; _]);
+    let mut li = [0u64; size_of::<Locinfo>().div_ceil(8)];
     let li = addr_of(&mut li);
     locinfo::locinfo_ctor(li, name);
     locinfo::get_cvt(li, cvt_of(this).addr());
@@ -49,16 +48,19 @@ fn build(this: u64, refs: u64, name: u64) {
 }
 
 /// `~codecvt()`: the vftable back; nothing to free.
-#[unsafe(export_name = "??1?$codecvt@_WDU_Mbstatet@@@std@@MEAA@XZ")]
+#[cfg_attr(not(target_arch = "x86"), unsafe(export_name = "??1?$codecvt@_WDU_Mbstatet@@@std@@MEAA@XZ"))]
 pub extern "C" fn dtor(this: u64) {
-    field!(GuestPtr::<Facet>::new(this), Facet.vfptr).write(ptr::vt_codecvt_w());
+    field!(GuestPtr::<Facet>::new(this), Facet.vfptr).put(ptr::vt_codecvt_w());
 }
 
 /// `codecvt::in(state, first1, last1, mid1, first2, last2, mid2)`: `do_in`.
-#[unsafe(export_name = "?in@?$codecvt@_WDU_Mbstatet@@@std@@QEBAHAEAU_Mbstatet@@PEBD1AEAPEBDPEA_W3AEAPEA_W@Z")]
+#[cfg_attr(
+    not(target_arch = "x86"),
+    unsafe(export_name = "?in@?$codecvt@_WDU_Mbstatet@@@std@@QEBAHAEAU_Mbstatet@@PEBD1AEAPEBDPEA_W3AEAPEA_W@Z")
+)]
 #[allow(clippy::too_many_arguments)]
 pub extern "C" fn codecvt_in(t: u64, s: u64, f1: u64, l1: u64, m1: u64, f2: u64, l2: u64, m2: u64) -> i32 {
-    GuestFn::<ptr::DoConvert>::new(vfn(t, FacetSlot::In)).call((t, s, f1, l1, m1, f2, l2, m2)) as i32
+    locale::convert(vfn(t, FacetSlot::In), [t, s, f1, l1, m1, f2, l2, m2])
 }
 
 /// `do_always_noconv()`: false.
@@ -78,10 +80,9 @@ pub extern "C" fn wc_encoding(this: u64) -> i32 {
 }
 
 /// `do_in`: one `_Mbrtowc` per element while input and room remain. The
-/// result starts `ok` for no input, else `partial`, and is `ok` once an
-/// element converts, even when input is left for want of room (the STL's
-/// `xlocale`); an incomplete tail goes into the state (`-2`) and
-/// counts as consumed; an encoding error is `error`; a null character
+/// result is `ok` when all the input is used, `partial` when the room ends
+/// first (D1177); an incomplete tail (`-2`) counts as consumed, though
+/// `_Mbrtowc` keeps none of it (D1265); an encoding error is `error`; a null character
 /// converts from its one byte.
 #[allow(clippy::too_many_arguments)]
 pub extern "C" fn wc_in(t: u64, s: u64, f1: u64, l1: u64, m1: u64, f2: u64, l2: u64, m2: u64) -> i32 {
@@ -112,8 +113,11 @@ pub extern "C" fn wc_in(t: u64, s: u64, f1: u64, l1: u64, m1: u64, f2: u64, l2: 
             }
         }
     }
-    write_u64(m1, p1);
-    write_u64(m2, p2);
+    if ans == OK && p1 < l1 {
+        ans = PARTIAL;
+    }
+    write_ptr(m1, p1);
+    write_ptr(m2, p2);
     ans
 }
 
@@ -150,8 +154,8 @@ fn narrow(cvt: GuestPtr<Cvtvec>, u: u16, next: Option<u16>) -> Option<([u8; 4], 
 }
 
 /// `do_out`: each element's bytes in `_Cvt`'s code page while input and
-/// room remain; `partial` when an element's bytes do not fit, `error` for
-/// one the page cannot hold.
+/// room remain; `partial` when the room ends before the input (D1177),
+/// `error` for an element the page cannot hold.
 #[allow(clippy::too_many_arguments)]
 pub extern "C" fn wc_out(t: u64, _s: u64, f1: u64, l1: u64, m1: u64, f2: u64, l2: u64, m2: u64) -> i32 {
     let (mut p1, mut p2) = (f1, f2);
@@ -174,15 +178,18 @@ pub extern "C" fn wc_out(t: u64, _s: u64, f1: u64, l1: u64, m1: u64, f2: u64, l2
         p2 += n as u64;
         ans = OK;
     }
-    write_u64(m1, p1);
-    write_u64(m2, p2);
+    if ans == OK && p1 < l1 {
+        ans = PARTIAL;
+    }
+    write_ptr(m1, p1);
+    write_ptr(m2, p2);
     ans
 }
 
-/// `do_unshift`: no shift sequence (`noconv`).
+/// `do_unshift`: no shift sequence, which is `ok` (D1177).
 pub extern "C" fn wc_unshift(_t: u64, _s: u64, first2: u64, _l2: u64, mid2: u64) -> i32 {
-    write_u64(mid2, first2);
-    NOCONV
+    write_ptr(mid2, first2);
+    OK
 }
 
 /// `do_length(state, first1, last1, count)`: the bytes of at most `count`
@@ -207,26 +214,32 @@ pub extern "C" fn wc_length(t: u64, s: u64, f1: u64, l1: u64, count: u64) -> i32
 
 /// `codecvt::out(state, first1, last1, mid1, first2, last2, mid2)`:
 /// `do_out`.
-#[unsafe(export_name = "?out@?$codecvt@_WDU_Mbstatet@@@std@@QEBAHAEAU_Mbstatet@@PEB_W1AEAPEB_WPEAD3AEAPEAD@Z")]
+#[cfg_attr(
+    not(target_arch = "x86"),
+    unsafe(export_name = "?out@?$codecvt@_WDU_Mbstatet@@@std@@QEBAHAEAU_Mbstatet@@PEB_W1AEAPEB_WPEAD3AEAPEAD@Z")
+)]
 #[allow(clippy::too_many_arguments)]
 pub extern "C" fn codecvt_out(t: u64, s: u64, f1: u64, l1: u64, m1: u64, f2: u64, l2: u64, m2: u64) -> i32 {
-    GuestFn::<ptr::DoConvert>::new(vfn(t, FacetSlot::Out)).call((t, s, f1, l1, m1, f2, l2, m2)) as i32
+    locale::convert(vfn(t, FacetSlot::Out), [t, s, f1, l1, m1, f2, l2, m2])
 }
 
 /// `static size_t codecvt::_Getcat(const locale::facet **ppf, const locale
 /// *ploc)`: if `*ppf` is null, a new facet with no references for the
 /// locale `ploc` names (`_Locinfo(ploc->_C_str())`: its `_Locimp`'s name,
 /// or "" without one); the category `_X_CTYPE`.
-#[unsafe(export_name = "?_Getcat@?$codecvt@_WDU_Mbstatet@@@std@@SA_KPEAPEBVfacet@locale@2@PEBV42@@Z")]
+#[cfg_attr(
+    not(target_arch = "x86"),
+    unsafe(export_name = "?_Getcat@?$codecvt@_WDU_Mbstatet@@@std@@SA_KPEAPEBVfacet@locale@2@PEBV42@@Z")
+)]
 pub extern "C" fn codecvt_getcat(ppf: u64, ploc: u64) -> u64 {
     const X_CTYPE: u64 = 2;
-    if ppf != 0 && read_u64(ppf) == 0 {
-        let f = imports::malloc(size_of::<CodecvtW>() as u64);
+    if ppf != 0 && read_ptr(ppf) == 0 {
+        let f = wide(imports::malloc(size_of::<CodecvtW>() as u64));
         if f == 0 {
             except::bad_alloc();
         }
         build(f, 0, locale::name_of(ploc));
-        write_u64(ppf, f);
+        write_ptr(ppf, f);
     }
     X_CTYPE
 }

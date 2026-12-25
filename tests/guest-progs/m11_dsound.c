@@ -8,6 +8,8 @@
 //               answers, the refusals; DirectSoundEnumerateA and W
 //   device      GetCaps, SetCooperativeLevel, Compact, GetSpeakerConfig, the
 //               primary buffer and its format
+//   CoCreateInstance  an object without a device: nothing but Initialize
+//               works, once (D1188)
 //   buffer      CreateSoundBuffer with a DSBUFFERDESC and a DSBUFFERDESC1,
 //               GetCaps, GetFormat, Lock around the end, Unlock, volume, pan
 //               and frequency, DuplicateSoundBuffer on the same data
@@ -148,6 +150,39 @@ static void device(IDirectSound8 *ds) {
     buffers(ds);
 }
 
+// DirectSound8 as Wwise makes it: CoCreateInstance, then Initialize (D1188).
+static void through_com(int endpoint) {
+    IDirectSound8 *ds = 0;
+    void *q = &failures;
+    expect("CoInitializeEx", SUCCEEDED(CoInitializeEx(0, COINIT_MULTITHREADED)));
+    expect("CoCreateInstance", CoCreateInstance(&CLSID_DirectSound8, 0, CLSCTX_INPROC_SERVER, &IID_IDirectSound8, (void **)&ds) == S_OK && ds);
+    if (!ds)
+        return;
+    DSCAPS caps = {sizeof caps};
+    expect("  GetCaps before Initialize", IDirectSound8_GetCaps(ds, &caps) == DSERR_UNINITIALIZED);
+    expect("  SetCooperativeLevel before it", IDirectSound8_SetCooperativeLevel(ds, GetDesktopWindow(), DSSCL_PRIORITY) == DSERR_UNINITIALIZED);
+    DSBUFFERDESC d = {sizeof d, DSBCAPS_GLOBALFOCUS, 8820, 0, &wave, {0}};
+    IDirectSoundBuffer *b = 0;
+    expect("  CreateSoundBuffer before it", IDirectSound8_CreateSoundBuffer(ds, &d, &b, 0) == DSERR_UNINITIALIZED && !b);
+    expect("  Initialize with an unknown device", IDirectSound8_Initialize(ds, &IID_IUnknown) == DSERR_NODRIVER);
+    if (endpoint) {
+        expect("  Initialize", IDirectSound8_Initialize(ds, 0) == DS_OK);
+        expect("  Initialize again", IDirectSound8_Initialize(ds, 0) == DSERR_ALREADYINITIALIZED);
+        expect("  GetCaps", IDirectSound8_GetCaps(ds, &caps) == DS_OK);
+        expect("  CreateSoundBuffer", IDirectSound8_CreateSoundBuffer(ds, &d, &b, 0) == DS_OK && b);
+        expect("  the buffer's Release", b && IDirectSoundBuffer_Release(b) == 0);
+    } else {
+        expect("  Initialize", IDirectSound8_Initialize(ds, 0) == DSERR_NODRIVER);
+        expect("  Initialize again", IDirectSound8_Initialize(ds, 0) == DSERR_NODRIVER);
+        expect("  GetCaps", IDirectSound8_GetCaps(ds, &caps) == DSERR_UNINITIALIZED);
+    }
+    expect("  Release", IDirectSound8_Release(ds) == 0);
+    expect("the older class", CoCreateInstance(&CLSID_DirectSound, 0, CLSCTX_INPROC_SERVER, &IID_IDirectSound, (void **)&ds) == S_OK && ds);
+    expect("  no IDirectSound8", ds && IDirectSound8_QueryInterface(ds, &IID_IDirectSound8, &q) == E_NOINTERFACE && !q);
+    expect("  Release", ds && IDirectSound8_Release(ds) == 0);
+    CoUninitialize();
+}
+
 int main(int argc, char **argv) {
     HMODULE m = LoadLibraryA("dsound.dll");
     create_fn create = (create_fn)(void *)GetProcAddress(m, "DirectSoundCreate");
@@ -166,6 +201,7 @@ int main(int argc, char **argv) {
     HRESULT hr = create8(0, &ds8, 0);
     if (argc > 1) {
         expect("no endpoint", hr == DSERR_NODRIVER && !ds8);
+        through_com(0);
         return failures;
     }
     expect("DirectSoundCreate8", hr == DS_OK && ds8);
@@ -179,5 +215,6 @@ int main(int argc, char **argv) {
     expect("  Release", IDirectSound_Release(ds) == 0);
     device(ds8);
     expect("the device's last Release", IDirectSound8_Release(ds8) == 0);
+    through_com(1);
     return failures;
 }

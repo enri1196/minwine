@@ -3,8 +3,9 @@
 # ignores case finds the first match, one that finds nothing leaves
 # ERROR_SUCCESS, flags that exclude each other are ERROR_INVALID_FLAGS,
 # FIND_FROMSTART is FindStringOrdinal's default; the index of invalid Unicode,
-# an unknown form; and an unassigned code point in a name (RFC 3454). No golden.
-# No native run of it yet.
+# an unknown form; and an unassigned code point in a name (RFC 3454). Estimated
+# lengths, addresses, folding and ignored characters as in run 51620172278
+# (D1159). No golden.
 exe = m11_k32_text.exe
 arg = selfcheck
 since = M11

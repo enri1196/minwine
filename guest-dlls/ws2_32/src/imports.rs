@@ -37,6 +37,10 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
     // D1325: the time limit of the connect calls, and the module kept loaded
     // while a lookup's thread runs.
     fn GetTickCount64() -> u64;
+    // D1203: user32's functions for the window messages, and the DLL kept
+    // loaded while its threads run.
+    fn LoadLibraryExW(name: Ptr, file: SPtr, flags: u32) -> u64;
+    fn GetProcAddress(module: Ptr, name: Ptr) -> u64;
     fn GetModuleHandleExW(flags: u32, name: Ptr, module: Ptr) -> u32;
 }
 

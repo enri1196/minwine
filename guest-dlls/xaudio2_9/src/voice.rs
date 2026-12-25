@@ -23,7 +23,9 @@ use core::sync::atomic::{AtomicU64, Ordering};
 
 use guest_common::field;
 use nt_types::abi::{EffectChain, EffectDescriptor, SendDescriptor, VoiceDetails, VoiceSends};
+use nt_types::wide;
 use nt_types::window::xaudio2::{self as sel, ChainEntry, SendEntry};
+use xaudio2::effect::Kind;
 use xaudio2::flags::XAUDIO2_VOICE_NOPITCH;
 use xaudio2::hr::*;
 
@@ -32,7 +34,7 @@ use alloc::vec::Vec;
 use crate::base::{self, x, xh};
 use crate::f;
 use crate::imports::{HeapBlock, ProcessHeap};
-use crate::ptr::{GuestPtr, load_u64, read_bytes_into, store_u64, write_u32, write_u64};
+use crate::ptr::{GuestPtr, load_u64, read_bytes_into, read_ptr, store_u64, write_ptr, write_u32};
 use crate::{effect, engine};
 
 nt_types::abi_struct! {
@@ -178,7 +180,7 @@ fn kind_of(p: u64) -> u64 {
     if p == 0 {
         return 0;
     }
-    let vt = field!(at(p), Voice.vtbl).read();
+    let vt = read_ptr(field!(at(p), Voice.vtbl).addr());
     if vt == VT_SOURCE.load(Ordering::Acquire) {
         SOURCE
     } else if vt == VT_MASTER.load(Ordering::Acquire) {
@@ -229,7 +231,7 @@ fn send_ids(e: u64, sends: u64) -> Result<SendIds, u32> {
     }
     let sends = GuestPtr::<VoiceSends>::new(sends);
     let count = u64::from(field!(sends, VoiceSends.send_count).read());
-    let list = GuestPtr::<SendDescriptor>::new(field!(sends, VoiceSends.sends).read());
+    let list = GuestPtr::<SendDescriptor>::new(wide(field!(sends, VoiceSends.sends).read()));
     if count == 0 {
         return Ok(SendIds::empty(0));
     }
@@ -241,7 +243,7 @@ fn send_ids(e: u64, sends: u64) -> Result<SendIds, u32> {
     for i in 0..count as usize {
         // `pOutputVoice` first, then the flags, as before.
         let d = list.add(i);
-        let target = field!(d, SendDescriptor.output_voice).read();
+        let target = wide(field!(d, SendDescriptor.output_voice).read());
         if target == 0 {
             return Err(XAUDIO2_E_INVALID_CALL);
         }
@@ -284,7 +286,7 @@ pub fn chain_ids(chain: u64) -> Result<ChainIds, u32> {
     if count == 0 {
         return Ok(ChainIds::empty());
     }
-    let list = GuestPtr::<EffectDescriptor>::new(field!(chain, EffectChain.effect_descriptors).read());
+    let list = GuestPtr::<EffectDescriptor>::new(wide(field!(chain, EffectChain.effect_descriptors).read()));
     if list.is_null() || count > MAX_CHAIN {
         return Err(XAUDIO2_E_INVALID_CALL);
     }
@@ -292,7 +294,7 @@ pub fn chain_ids(chain: u64) -> Result<ChainIds, u32> {
     out.ids.try_reserve_exact(count as usize).map_err(|_| E_OUTOFMEMORY)?;
     for i in 0..count as usize {
         let d = list.add(i);
-        let p = field!(d, EffectDescriptor.effect).read();
+        let p = wide(field!(d, EffectDescriptor.effect).read());
         if p == 0 {
             return Err(XAUDIO2_E_INVALID_CALL);
         }
@@ -323,7 +325,7 @@ fn finish(e: u64, out: u64, vt: u64, kind: u64, vid: u32) -> u32 {
         xh(sel::VOICE_DESTROY, &[u64::from(vid)]);
         return E_OUTOFMEMORY;
     }
-    write_u64(out, v);
+    write_ptr(out, v);
     S_OK
 }
 
@@ -430,14 +432,16 @@ fn engine_of(v: u64) -> u64 {
 
 // ------------------------------------------------------------ IXAudio2Voice
 
-extern "system" fn get_voice_details(this: u64, out: u64) {
+extern "system" fn get_voice_details(this: nt_types::Ptr, out: nt_types::Ptr) {
+    let (this, out) = (nt_types::wide(this), nt_types::wide(out));
     if out != 0 {
         xh(sel::VOICE_DETAILS, &[id(this), out]);
     }
 }
 
 /// D558 item 2: the mastering voice's is refused (r1 `par-master-outputs`).
-extern "system" fn set_output_voices(this: u64, sends: u64) -> u32 {
+extern "system" fn set_output_voices(this: nt_types::Ptr, sends: nt_types::Ptr) -> u32 {
+    let (this, sends) = (nt_types::wide(this), nt_types::wide(sends));
     if load(field!(at(this), Voice.kind)) == MASTER {
         return XAUDIO2_E_INVALID_CALL;
     }
@@ -448,7 +452,8 @@ extern "system" fn set_output_voices(this: u64, sends: u64) -> u32 {
 }
 
 /// D560 item 4.
-extern "system" fn set_effect_chain(this: u64, chain: u64) -> u32 {
+extern "system" fn set_effect_chain(this: nt_types::Ptr, chain: nt_types::Ptr) -> u32 {
+    let (this, chain) = (nt_types::wide(this), nt_types::wide(chain));
     match chain_ids(chain) {
         Ok(fx) => xh(sel::CHAIN, &[id(this), fx.at(), fx.count()]),
         Err(h) => h,
@@ -456,38 +461,55 @@ extern "system" fn set_effect_chain(this: u64, chain: u64) -> u32 {
 }
 
 /// D560 item 5 (r1 `enable-1`).
-extern "system" fn enable_effect(this: u64, index: u32, set: u32) -> u32 {
+extern "system" fn enable_effect(this: nt_types::Ptr, index: u32, set: u32) -> u32 {
+    let this = nt_types::wide(this);
     xh(sel::EFFECT_ENABLE, &[id(this), u64::from(index), 1, u64::from(set)])
 }
 
-extern "system" fn disable_effect(this: u64, index: u32, set: u32) -> u32 {
+extern "system" fn disable_effect(this: nt_types::Ptr, index: u32, set: u32) -> u32 {
+    let this = nt_types::wide(this);
     xh(sel::EFFECT_ENABLE, &[id(this), u64::from(index), 0, u64::from(set)])
 }
 
 /// Nothing written for an index past the chain.
-extern "system" fn get_effect_state(this: u64, index: u32, enabled: u64) {
+extern "system" fn get_effect_state(this: nt_types::Ptr, index: u32, enabled: nt_types::Ptr) {
+    let (this, enabled) = (nt_types::wide(this), nt_types::wide(enabled));
     let (h, on) = x(sel::EFFECT_STATE, &[id(this), u64::from(index)]);
     if h == S_OK {
         write_u32(enabled, on);
     }
 }
 
-extern "system" fn set_effect_parameters(this: u64, index: u32, p: u64, size: u32, set: u32) -> u32 {
+extern "system" fn set_effect_parameters(
+    this: nt_types::Ptr,
+    index: u32,
+    p: nt_types::Ptr,
+    size: u32,
+    set: u32,
+) -> u32 {
+    let (this, p) = (nt_types::wide(this), nt_types::wide(p));
     if p == 0 {
         return XAUDIO2_E_INVALID_CALL;
     }
     xh(sel::EFFECT_SET, &[id(this), u64::from(index), p, u64::from(size), u64::from(set)])
 }
 
-extern "system" fn get_effect_parameters(this: u64, index: u32, p: u64, size: u32) -> u32 {
+extern "system" fn get_effect_parameters(this: nt_types::Ptr, index: u32, p: nt_types::Ptr, size: u32) -> u32 {
+    let (this, p) = (nt_types::wide(this), nt_types::wide(p));
     if p == 0 {
         return XAUDIO2_E_INVALID_CALL;
     }
-    xh(sel::EFFECT_GET, &[id(this), u64::from(index), p, u64::from(size)])
+    effect::levels(
+        p,
+        size,
+        || x(sel::EFFECT_KIND, &[id(this), u64::from(index)]) == (S_OK, Kind::VolumeMeter.code() as u32),
+        |p, size| xh(sel::EFFECT_GET, &[id(this), u64::from(index), p, size]),
+    )
 }
 
 /// D558 item 6 (r1 `par-filter-*`).
-extern "system" fn set_filter_parameters(this: u64, p: u64, set: u32) -> u32 {
+extern "system" fn set_filter_parameters(this: nt_types::Ptr, p: nt_types::Ptr, set: u32) -> u32 {
+    let (this, p) = (nt_types::wide(this), nt_types::wide(p));
     if p == 0 {
         return XAUDIO2_E_INVALID_CALL;
     }
@@ -496,14 +518,21 @@ extern "system" fn set_filter_parameters(this: u64, p: u64, set: u32) -> u32 {
 
 /// The parameters in effect; without `XAUDIO2_VOICE_USEFILTER` nothing is
 /// written (r1 `par-filter-get-nouse-values`).
-extern "system" fn get_filter_parameters(this: u64, out: u64) {
+extern "system" fn get_filter_parameters(this: nt_types::Ptr, out: nt_types::Ptr) {
+    let (this, out) = (nt_types::wide(this), nt_types::wide(out));
     if out != 0 {
         xh(sel::FILTER_GET, &[id(this), out]);
     }
 }
 
 /// D558 item 6 (r1 `par-outfilter-nouse`).
-extern "system" fn set_output_filter_parameters(this: u64, dest: u64, p: u64, set: u32) -> u32 {
+extern "system" fn set_output_filter_parameters(
+    this: nt_types::Ptr,
+    dest: nt_types::Ptr,
+    p: nt_types::Ptr,
+    set: u32,
+) -> u32 {
+    let (this, dest, p) = (nt_types::wide(this), nt_types::wide(dest), nt_types::wide(p));
     if p == 0 {
         return XAUDIO2_E_INVALID_CALL;
     }
@@ -513,7 +542,8 @@ extern "system" fn set_output_filter_parameters(this: u64, dest: u64, p: u64, se
     }
 }
 
-extern "system" fn get_output_filter_parameters(this: u64, dest: u64, out: u64) {
+extern "system" fn get_output_filter_parameters(this: nt_types::Ptr, dest: nt_types::Ptr, out: nt_types::Ptr) {
+    let (this, dest, out) = (nt_types::wide(this), nt_types::wide(dest), nt_types::wide(out));
     if out != 0
         && let Ok(d) = voice_id(engine_of(this), dest)
     {
@@ -522,7 +552,8 @@ extern "system" fn get_output_filter_parameters(this: u64, dest: u64, out: u64) 
 }
 
 /// Every voice kind, the mastering voice's included (D558 item 4).
-extern "system" fn set_volume(this: u64, volume: f32, set: u32) -> u32 {
+extern "system" fn set_volume(this: nt_types::Ptr, volume: f32, set: u32) -> u32 {
+    let this = nt_types::wide(this);
     let h = xh(sel::VOLUME, &[id(this), u64::from(volume.to_bits()), u64::from(set)]);
     if h == S_OK {
         store(field!(at(this), Voice.volume), u64::from(volume.to_bits()));
@@ -531,12 +562,14 @@ extern "system" fn set_volume(this: u64, volume: f32, set: u32) -> u32 {
 }
 
 /// The volume most recently set, committed or not (D554 item 10).
-extern "system" fn get_volume(this: u64, out: u64) {
+extern "system" fn get_volume(this: nt_types::Ptr, out: nt_types::Ptr) {
+    let (this, out) = (nt_types::wide(this), nt_types::wide(out));
     write_u32(out, load(field!(at(this), Voice.volume)) as u32);
 }
 
 /// D558 item 4 (r1 `par-chvol-*`).
-extern "system" fn set_channel_volumes(this: u64, channels: u32, volumes: u64, set: u32) -> u32 {
+extern "system" fn set_channel_volumes(this: nt_types::Ptr, channels: u32, volumes: nt_types::Ptr, set: u32) -> u32 {
+    let (this, volumes) = (nt_types::wide(this), nt_types::wide(volumes));
     if volumes == 0 {
         return XAUDIO2_E_INVALID_CALL;
     }
@@ -545,14 +578,23 @@ extern "system" fn set_channel_volumes(this: u64, channels: u32, volumes: u64, s
 
 /// The levels most recently set (D558 item 4); a wrong count writes
 /// nothing.
-extern "system" fn get_channel_volumes(this: u64, channels: u32, out: u64) {
+extern "system" fn get_channel_volumes(this: nt_types::Ptr, channels: u32, out: nt_types::Ptr) {
+    let (this, out) = (nt_types::wide(this), nt_types::wide(out));
     if out != 0 {
         xh(sel::CHANNEL_VOLUMES_GET, &[id(this), u64::from(channels), out]);
     }
 }
 
 /// D558 item 4 (r1 `par-matrix-*`).
-extern "system" fn set_output_matrix(this: u64, dest: u64, src: u32, dst: u32, m: u64, set: u32) -> u32 {
+extern "system" fn set_output_matrix(
+    this: nt_types::Ptr,
+    dest: nt_types::Ptr,
+    src: u32,
+    dst: u32,
+    m: nt_types::Ptr,
+    set: u32,
+) -> u32 {
+    let (this, dest, m) = (nt_types::wide(this), nt_types::wide(dest), nt_types::wide(m));
     if m == 0 || load(field!(at(this), Voice.kind)) == MASTER {
         return XAUDIO2_E_INVALID_CALL;
     }
@@ -564,7 +606,8 @@ extern "system" fn set_output_matrix(this: u64, dest: u64, src: u32, dst: u32, m
 
 /// The levels most recently set, else the matrix in effect (D558 item 4);
 /// nothing written for wrong counts or a destination that is not a send.
-extern "system" fn get_output_matrix(this: u64, dest: u64, src: u32, dst: u32, out: u64) {
+extern "system" fn get_output_matrix(this: nt_types::Ptr, dest: nt_types::Ptr, src: u32, dst: u32, out: nt_types::Ptr) {
+    let (this, dest, out) = (nt_types::wide(this), nt_types::wide(dest), nt_types::wide(out));
     if out != 0
         && load(field!(at(this), Voice.kind)) != MASTER
         && let Ok(d) = voice_id(engine_of(this), dest)
@@ -573,7 +616,8 @@ extern "system" fn get_output_matrix(this: u64, dest: u64, src: u32, dst: u32, o
     }
 }
 
-extern "system" fn destroy_voice(this: u64) {
+extern "system" fn destroy_voice(this: nt_types::Ptr) {
+    let this = nt_types::wide(this);
     let e = engine_of(this);
     if load(field!(at(this), Voice.kind)) == MASTER {
         engine::destroy_master(e);
@@ -590,45 +634,54 @@ extern "system" fn destroy_voice(this: u64) {
 
 // ------------------------------------------------------------ IXAudio2SourceVoice
 
-extern "system" fn start(this: u64, flags: u32, set: u32) -> u32 {
+extern "system" fn start(this: nt_types::Ptr, flags: u32, set: u32) -> u32 {
+    let this = nt_types::wide(this);
     xh(sel::SOURCE_START, &[id(this), u64::from(flags), u64::from(set)])
 }
 
-extern "system" fn stop(this: u64, flags: u32, set: u32) -> u32 {
+extern "system" fn stop(this: nt_types::Ptr, flags: u32, set: u32) -> u32 {
+    let this = nt_types::wide(this);
     xh(sel::SOURCE_STOP, &[id(this), u64::from(flags), u64::from(set)])
 }
 
-extern "system" fn submit_source_buffer(this: u64, buffer: u64, wma: u64) -> u32 {
+extern "system" fn submit_source_buffer(this: nt_types::Ptr, buffer: nt_types::Ptr, wma: nt_types::Ptr) -> u32 {
+    let (this, buffer, wma) = (nt_types::wide(this), nt_types::wide(buffer), nt_types::wide(wma));
     if buffer == 0 {
         return XAUDIO2_E_INVALID_CALL;
     }
     xh(sel::SUBMIT, &[id(this), buffer, wma])
 }
 
-extern "system" fn flush_source_buffers(this: u64) -> u32 {
+extern "system" fn flush_source_buffers(this: nt_types::Ptr) -> u32 {
+    let this = nt_types::wide(this);
     xh(sel::FLUSH, &[id(this)])
 }
 
-extern "system" fn discontinuity(this: u64) -> u32 {
+extern "system" fn discontinuity(this: nt_types::Ptr) -> u32 {
+    let this = nt_types::wide(this);
     xh(sel::DISCONTINUITY, &[id(this)])
 }
 
-extern "system" fn exit_loop(this: u64, set: u32) -> u32 {
+extern "system" fn exit_loop(this: nt_types::Ptr, set: u32) -> u32 {
+    let this = nt_types::wide(this);
     xh(sel::EXIT_LOOP, &[id(this), u64::from(set)])
 }
 
-extern "system" fn get_state(this: u64, out: u64, flags: u32) {
+extern "system" fn get_state(this: nt_types::Ptr, out: nt_types::Ptr, flags: u32) {
+    let (this, out) = (nt_types::wide(this), nt_types::wide(out));
     xh(sel::STATE, &[id(this), out, u64::from(flags)]);
 }
 
-extern "system" fn set_frequency_ratio(this: u64, ratio: f32, set: u32) -> u32 {
+extern "system" fn set_frequency_ratio(this: nt_types::Ptr, ratio: f32, set: u32) -> u32 {
+    let this = nt_types::wide(this);
     xh(sel::FREQ_RATIO, &[id(this), u64::from(ratio.to_bits()), u64::from(set)])
 }
 
 /// The ratio in effect after the last pass (D558 item 5); with
 /// `XAUDIO2_VOICE_NOPITCH` nothing is written (r1
 /// `src-flag-nopitch-ratio -1.000000`).
-extern "system" fn get_frequency_ratio(this: u64, out: u64) {
+extern "system" fn get_frequency_ratio(this: nt_types::Ptr, out: nt_types::Ptr) {
+    let (this, out) = (nt_types::wide(this), nt_types::wide(out));
     if flags(this) & XAUDIO2_VOICE_NOPITCH != 0 {
         return;
     }
@@ -639,7 +692,8 @@ extern "system" fn get_frequency_ratio(this: u64, out: u64) {
 }
 
 /// D558 item 5 (r1 `par-srcrate-*`).
-extern "system" fn set_source_sample_rate(this: u64, rate: u32) -> u32 {
+extern "system" fn set_source_sample_rate(this: nt_types::Ptr, rate: u32) -> u32 {
+    let this = nt_types::wide(this);
     let h = xh(sel::SOURCE_RATE, &[id(this), u64::from(rate)]);
     if h == S_OK {
         store(field!(at(this), Voice.rate), u64::from(rate));
@@ -651,7 +705,8 @@ extern "system" fn set_source_sample_rate(this: u64, rate: u32) -> u32 {
 
 /// `HRESULT GetChannelMask(DWORD *)`: written through the program's
 /// pointer, so NULL faults as on Windows (r1 `master-mask-null`).
-extern "system" fn get_channel_mask(this: u64, out: u64) -> u32 {
+extern "system" fn get_channel_mask(this: nt_types::Ptr, out: nt_types::Ptr) -> u32 {
+    let (this, out) = (nt_types::wide(this), nt_types::wide(out));
     write_u32(out, xaudio2::voice::master_mask(load(field!(at(this), Voice.channels)) as u32));
     S_OK
 }

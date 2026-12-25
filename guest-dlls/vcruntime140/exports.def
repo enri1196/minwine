@@ -50,3 +50,5 @@ __uncaught_exceptions
 ; D913: the static CRT's telemetry hooks, no-ops as Microsoft's (src/std.rs).
 __telemetry_main_invoke_trigger
 __telemetry_main_return_trigger
+; D1178: Microsoft's msvcp140.dll imports it (src/rtti.rs).
+__AdjustPointer

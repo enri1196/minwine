@@ -388,20 +388,22 @@ pub extern "system" fn GetHostNameW(name: Ptr, namelen: i32) -> i32 {
 /// The most addresses a `hostent` lists (Windows' `MAXADDRS` is 35).
 const MAX_ADDRS: usize = 35;
 
-/// Write this thread's `hostent`: `name`, no aliases, `addrs` of `length`
-/// bytes each of type `af`. The name is cut to fit the buffer.
-fn hostent(name: &[u8], af: i32, length: usize, addrs: &[[u8; 16]]) -> R<u64> {
+/// The bytes a `hostent` of `count` addresses of `length` bytes each and a
+/// name of `name` bytes takes with all it points to.
+fn hostent_size(name: usize, length: usize, count: usize) -> u64 {
     // The `hostent`, an empty alias list, the address list and its NULL,
-    // the addresses, then the name.
-    let base = thread::buffers().ok_or(WSAENOBUFS)? + thread::HOSTENT;
-    let end = base + thread::HOSTENT_SIZE;
+    // the addresses, then the name and its NUL.
+    (size_of::<HostEnt>() + (2 + count) * size_of::<Ptr>() + count * length + name + 1) as u64
+}
+
+/// Write a `hostent` and what it points to, [`hostent_size`] bytes, at
+/// `base`: `name`, no aliases, `addrs` of `length` bytes each of type `af`.
+fn write_hostent(base: u64, name: &[u8], af: i32, length: usize, addrs: &[[u8; 16]]) {
     let entry = ptr::GuestPtr::<HostEnt>::new(base);
     let aliases = entry.add(1).cast::<Ptr>();
     let list = aliases.add(1);
     let data = list.add(addrs.len() + 1).cast::<u8>();
     let name_at = data.add(length * addrs.len());
-    let room = (end - name_at.addr() - 1) as usize;
-    let name = &name[..name.len().min(room)];
     aliases.write(0);
     for (i, a) in addrs.iter().enumerate() {
         let at = data.add(i * length);
@@ -418,7 +420,68 @@ fn hostent(name: &[u8], af: i32, length: usize, addrs: &[[u8; 16]]) -> R<u64> {
         length: length as i16,
         addr_list: narrow(list.addr()),
     });
+}
+
+/// Write this thread's `hostent`. The name is cut to fit the buffer.
+fn hostent(name: &[u8], af: i32, length: usize, addrs: &[[u8; 16]]) -> R<u64> {
+    let base = thread::buffers().ok_or(WSAENOBUFS)? + thread::HOSTENT;
+    let room = thread::HOSTENT_SIZE - hostent_size(0, length, addrs.len());
+    write_hostent(base, &name[..name.len().min(room as usize)], af, length, addrs);
     Ok(base)
+}
+
+/// The IPv4 addresses of a host and its name, for a `hostent`.
+pub(crate) struct Host {
+    name: Bytes,
+    addrs: [[u8; 16]; MAX_ADDRS],
+    count: usize,
+}
+
+impl Host {
+    /// The bytes [`write`](Self::write) needs.
+    pub(crate) fn size(&self) -> u64 {
+        hostent_size(self.name.len(), 4, self.count)
+    }
+
+    /// The `hostent` at `base`, whole.
+    pub(crate) fn write(&self, base: u64) {
+        write_hostent(base, &self.name, AF_INET, 4, &self.addrs[..self.count]);
+    }
+}
+
+/// The host name a lookup is for: NULL or empty is this host's (Learn).
+pub(crate) fn queried(name: u64) -> R<Bytes> {
+    let mut queried = if name == 0 { bytes() } else { c_string(name)? };
+    if queried.is_empty() {
+        queried.try_reserve_exact(HOST_NAME.len()).map_err(|_| WSA_NOT_ENOUGH_MEMORY)?;
+        queried.extend_from_slice(HOST_NAME.as_bytes());
+    }
+    Ok(queried)
+}
+
+/// The IPv4 addresses of `queried`.
+pub(crate) fn lookup(queried: &[u8]) -> R<Host> {
+    let r = resolve(Some(queried), None, (ai::CANONNAME, family::V4, kind::STREAM, np::TCP))?;
+    let mut addrs = [[0u8; 16]; MAX_ADDRS];
+    let mut count = 0;
+    for i in 0..r.count {
+        let Some((_, _, _, a)) = r.entry(i) else { break };
+        let mut ip = [0u8; 16];
+        ip[..4].copy_from_slice(&a.v4_ip());
+        if a.family == family::V4 && count < MAX_ADDRS && !addrs[..count].contains(&ip) {
+            addrs[count] = ip;
+            count += 1;
+        }
+    }
+    if count == 0 {
+        return Err(WSANO_DATA);
+    }
+    let canon = r.canonical();
+    let shown = if canon.is_empty() { queried } else { canon };
+    let mut name = bytes();
+    name.try_reserve_exact(shown.len()).map_err(|_| WSA_NOT_ENOUGH_MEMORY)?;
+    name.extend_from_slice(shown);
+    Ok(Host { name, addrs, count })
 }
 
 /// `gethostbyname(name)`: the IPv4 addresses of `name` (NULL or empty:
@@ -426,29 +489,8 @@ fn hostent(name: &[u8], af: i32, length: usize, addrs: &[[u8; 16]]) -> R<u64> {
 pub extern "system" fn gethostbyname(name: Ptr) -> u64 {
     let name = nt_types::wide(name);
     pointer(started().and_then(|()| {
-        let mut queried = if name == 0 { bytes() } else { c_string(name)? };
-        if queried.is_empty() {
-            queried.try_reserve_exact(HOST_NAME.len()).map_err(|_| WSA_NOT_ENOUGH_MEMORY)?;
-            queried.extend_from_slice(HOST_NAME.as_bytes());
-        }
-        let r = resolve(Some(&queried), None, (ai::CANONNAME, family::V4, kind::STREAM, np::TCP))?;
-        let mut addrs = [[0u8; 16]; MAX_ADDRS];
-        let mut n = 0;
-        for i in 0..r.count {
-            let Some((_, _, _, a)) = r.entry(i) else { break };
-            let mut ip = [0u8; 16];
-            ip[..4].copy_from_slice(&a.v4_ip());
-            if a.family == family::V4 && n < MAX_ADDRS && !addrs[..n].contains(&ip) {
-                addrs[n] = ip;
-                n += 1;
-            }
-        }
-        if n == 0 {
-            return Err(WSANO_DATA);
-        }
-        let canon = r.canonical();
-        let shown = if canon.is_empty() { &queried[..] } else { canon };
-        hostent(shown, AF_INET, 4, &addrs[..n])
+        let h = lookup(&queried(name)?)?;
+        hostent(&h.name, AF_INET, 4, &h.addrs[..h.count])
     }))
 }
 

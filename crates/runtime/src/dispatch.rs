@@ -54,6 +54,12 @@ use crate::{RAW_SYSCALLS_VAR, RunError, local};
 /// Explicit Win64 scalar call frame; full integer/pointer return.
 pub trait GuestCaller: Send + Sync {
     fn call(&self, entry: u64, frame: &Win64CallFrame) -> Result<GuestReturn, RunError>;
+
+    /// Calls outside a gate call put their frame below `stack_top` from now
+    /// on (D792, D1191).
+    fn set_stack_top(&self, stack_top: u64) {
+        let _ = stack_top;
+    }
 }
 
 /// The caller before the process can run guest code: refuses.
@@ -81,14 +87,13 @@ impl SysCaller {
     pub fn new(stack_top: u64) -> SysCaller {
         SysCaller { stack_top: AtomicU64::new(stack_top) }
     }
-
-    /// Calls from now on put their frame below `stack_top` (D792).
-    pub fn set_stack_top(&self, stack_top: u64) {
-        self.stack_top.store(stack_top, Ordering::Relaxed);
-    }
 }
 
 impl GuestCaller for SysCaller {
+    fn set_stack_top(&self, stack_top: u64) {
+        self.stack_top.store(stack_top, Ordering::Relaxed);
+    }
+
     fn call(&self, entry: u64, frame: &Win64CallFrame) -> Result<GuestReturn, RunError> {
         if sys::gate::in_gate_call() {
             sys::gate::call_nested_frame(entry, frame)
@@ -154,6 +159,9 @@ pub struct Runtime<H: Host> {
     /// calls a TLS callback with `DLL_THREAD_ATTACH` and ends it on an
     /// exception it does not handle (D981).
     pub(crate) tls_routine: AtomicU64,
+    /// `ntdll!minwine_dll_notification`, minwine's private export that tells
+    /// the functions of `LdrRegisterDllNotification` of a DLL (D1277).
+    pub(crate) notification: AtomicU64,
     /// `ntdll!minwine_raw_syscall`, where a guest's raw `syscall` resumes
     /// (D953); 0 when ntdll has none or [`RAW_SYSCALLS_VAR`] turns it off.
     pub(crate) raw_syscall_entry: AtomicU64,
@@ -278,6 +286,23 @@ pub(crate) fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|p| p.into_inner())
 }
 
+/// The threads' TLS cells for the NT layer (D1216): the runtime's thread
+/// table and its guest memory.
+struct TlsCells<H: Host>(Weak<Runtime<H>>);
+
+impl<H: Host> std::fmt::Debug for TlsCells<H> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("TlsCells")
+    }
+}
+
+impl<H: Host> nt_layer::threads::TlsCells for TlsCells<H> {
+    fn zero(&self, cell: u32) -> Result<(), NtStatus> {
+        let rt = self.0.upgrade().ok_or(NtStatus::PROCESS_IS_TERMINATING)?;
+        rt.threads.zero_tls_cell(&*rt.mem, rt.is_wow64(), cell).map_err(|_| NtStatus::ACCESS_VIOLATION)
+    }
+}
+
 /// Copy a reply out and return its status to the guest.
 pub(crate) fn reply(r: NtReply, mem: &dyn GuestMemory) -> GateResult {
     GateResult::Return(nt_abi::complete(&r, mem).status.to_raw())
@@ -318,6 +343,15 @@ pub(crate) fn deadline(t: i64, system_time: u64) -> Instant {
 /// The next [`Runtime::id`].
 static NEXT_RUNTIME_ID: AtomicU64 = AtomicU64::new(1);
 
+impl<H: Host> crate::actctx::Files for Runtime<H> {
+    fn read(&self, path: &str) -> Result<Vec<u8>, NtStatus> {
+        self.read_file(path)
+    }
+    fn list(&self, directory: &str) -> Vec<String> {
+        self.with_client(|c| c.list_directory(directory)).unwrap_or_default()
+    }
+}
+
 impl<H: Host> Runtime<H> {
     pub fn new(vm: Arc<Mutex<Vm<H>>>, gw: Arc<dyn NtGateway>, mem: Arc<dyn GuestMemory>, ctx: CallCtx) -> Self {
         // The NT layer's image sections parse with the loader's PE code (D445).
@@ -344,6 +378,7 @@ impl<H: Host> Runtime<H> {
             context_restore: AtomicU64::new(0),
             init_routine: AtomicU64::new(0),
             tls_routine: AtomicU64::new(0),
+            notification: AtomicU64::new(0),
             raw_syscall_entry: AtomicU64::new(0),
             wow64: AtomicBool::new(false),
             wow64_process: OnceLock::new(),
@@ -429,6 +464,10 @@ impl<H: Host> Runtime<H> {
         rt.in_process = Some(gateway);
         let rt = Arc::new(rt);
         let _ = rt.me.set(Arc::downgrade(&rt));
+        // What `ThreadZeroTlsCell` writes through (D1216).
+        if let Some(g) = &rt.in_process {
+            g.with_nt_layer(|nt| nt.set_tls_cells(Arc::new(TlsCells(Arc::downgrade(&rt)))));
+        }
         // Its control events' watcher (D654 item 4).
         rt.start_ctrl_watcher();
         rt
@@ -831,7 +870,8 @@ impl<H: Host> Runtime<H> {
     /// `ntdll!minwine_call_init_routine` (D687), and where a raw `syscall`
     /// resumes: `ntdll!minwine_raw_syscall` (D953), and what a TLS callback
     /// with `DLL_THREAD_ATTACH` is called through:
-    /// `ntdll!minwine_call_tls_callback` (D981).
+    /// `ntdll!minwine_call_tls_callback` (D981), and what is told of a DLL
+    /// loaded or unloaded: `ntdll!minwine_dll_notification` (D1277).
     pub fn set_thread_start(&self, stack_reserve: u64, stack_commit: u64) -> Option<u64> {
         self.default_stack.store(stack_reserve, Ordering::Relaxed);
         self.default_commit.store(stack_commit, Ordering::Relaxed);
@@ -842,6 +882,9 @@ impl<H: Host> Runtime<H> {
         };
         if let Some(addr) = export("KiUserExceptionDispatcher") {
             self.exception_dispatcher.store(addr, Ordering::Relaxed);
+        }
+        if let Some(addr) = export("minwine_dll_notification") {
+            self.notification.store(addr, Ordering::Relaxed);
         }
         // In a WoW64 process that is the 32-bit ntdll's dispatcher, which
         // takes the x86 frame (D1131), and the 32-bit RtlUserThreadStart,
@@ -985,6 +1028,25 @@ impl<H: Host> Runtime<H> {
             self.with_modules(|m, env| m.end_init(env, &s.name));
         }
         Ok(())
+    }
+
+    /// Tell the process's DLL notification functions of the modules at
+    /// `bases` (D1277), if ntdll has the export for it.
+    fn notify(&self, bases: impl IntoIterator<Item = u64>, reason: u64) -> Result<(), InitError> {
+        let entry = self.notification.load(Ordering::Relaxed);
+        if entry != 0 {
+            for base in bases {
+                self.call_step(entry, [base, reason, 0])?;
+            }
+        }
+        Ok(())
+    }
+
+    /// [`Runtime::run_init`] for modules a call of the program loaded: they
+    /// are all there, bound, when the first notice of them goes out.
+    fn run_dynamic_init(&self, steps: Vec<InitStep>) -> Result<(), InitError> {
+        self.notify(steps.iter().map(|s| s.base), DLL_NOTIFICATION_LOADED)?;
+        self.run_init(steps, 0)
     }
 
     /// Detach modules: their TLS callbacks, then `DllMain` with
@@ -1590,8 +1652,8 @@ impl<H: Host> Runtime<H> {
             ),
             // D754: vulkan-1.dll's call, outside every runtime lock.
             LocalRequest::Vulkan { command, block, result } => status(crate::vulkan::call(
-                self,
-                self.in_process.as_deref(),
+                (self, self.in_process.as_deref()),
+                self.is_wow64().then_some(&crate::vulkan::x86::ProcessSpace(self)),
                 &|m| self.log(m),
                 mem,
                 command,
@@ -1803,7 +1865,7 @@ impl<H: Host> Runtime<H> {
             Ok(l) => l,
             Err(e) => return status(modules::status_of(&e)),
         };
-        match self.run_init(loaded.steps, 0) {
+        match self.run_dynamic_init(loaded.steps) {
             Ok(()) => reply(pointer_reply(Ok(loaded.base), handle_out), &*self.mem),
             Err(InitError::Exit(code)) => GateResult::Exit(code),
             Err(InitError::ThreadExit(code)) => GateResult::ExitThread(code),
@@ -1824,7 +1886,10 @@ impl<H: Host> Runtime<H> {
     fn unload(&self, base: u64) -> Result<(), GateResult> {
         let _loader = self.loader.guard(self.tid());
         let (steps, names) = lock(&self.modules).release(base).map_err(status)?;
-        let r = self.run_detach(steps, 0);
+        let r = self.run_detach(steps, 0).and_then(|()| {
+            let bases: Vec<u64> = names.iter().filter_map(|n| lock(&self.modules).get(n).map(|m| m.base)).collect();
+            self.notify(bases, DLL_NOTIFICATION_UNLOADED)
+        });
         self.with_modules(|m, env| m.finish_unload(env, &names));
         match r {
             Ok(()) | Err(InitError::Failed(_)) => Ok(()),
@@ -1863,7 +1928,7 @@ impl<H: Host> Runtime<H> {
             Ok(v) => v,
             Err(s) => return status(s),
         };
-        match self.run_init(steps, 0) {
+        match self.run_dynamic_init(steps) {
             Ok(()) => reply(pointer_reply(Ok(addr), address_out), &*self.mem),
             Err(InitError::Exit(code)) => GateResult::Exit(code),
             Err(InitError::ThreadExit(code)) => GateResult::ExitThread(code),
@@ -1892,6 +1957,10 @@ pub(crate) fn blocked<R>(f: impl FnOnce() -> R) -> R {
     }
     r
 }
+
+/// `LDR_DLL_NOTIFICATION_REASON_LOADED`, `_UNLOADED`.
+const DLL_NOTIFICATION_LOADED: u64 = 1;
+const DLL_NOTIFICATION_UNLOADED: u64 = 2;
 
 /// The cookie `LdrLockLoaderLock` returns: the owner's thread id and the
 /// recursion level the call took, the low 16 bits of each: a `ULONG_PTR`,

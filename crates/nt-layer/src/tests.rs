@@ -920,6 +920,7 @@ mod m11_keyed;
 mod m11_knowndlls;
 mod m11_msi;
 mod m11_openid;
+mod m11_p05;
 mod m11_pspc_ntcalls;
 mod m11_reparse;
 mod m11_sysinfo;

@@ -10,7 +10,8 @@
 //! - [`scanf`]: the engine behind msvcrt's `sscanf` and UCRT's `__stdio_common_v*scanf` (D106, D183);
 //! - [`float`]: decimal digits and layouts for `%e`, `%f`, `%g`, `%a`;
 //! - [`argv`]: splitting a command line into `argv` (D104);
-//! - [`strto`]: `strtol`, `strtod` and friends (D106);
+//! - [`strto`]: `strtol`, `strtod` and friends (D106), and [`longdouble`]:
+//!   `_atoldbl` (D1323);
 //! - [`rterr`]: the text of msvcrt's runtime errors (`_amsg_exit`, D118);
 //! - [`cxxeh`]: the Microsoft C++ exception engine of vcruntime140 and
 //!   vcruntime140_1 (D165, D168);
@@ -54,6 +55,7 @@ pub mod duration;
 pub mod errtext;
 pub mod float;
 pub mod iostream;
+pub mod longdouble;
 pub mod math;
 pub mod mbstring;
 pub mod multprec;

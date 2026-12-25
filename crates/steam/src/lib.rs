@@ -101,6 +101,10 @@ pub trait Host {
     /// The bytes of the client's string at `text`, a method's result, without
     /// the NUL: at most `max` (D1043).
     fn string(&self, text: u64, max: usize) -> Vec<u8>;
+    /// Copy the client's memory at `from`, which a 32-bit game cannot reach, or
+    /// the game's bytes into it (D1180); `false` when it is not there.
+    fn read_client(&self, from: u64, to: &mut [u8]) -> bool;
+    fn write_client(&self, to: u64, from: &[u8]) -> bool;
     /// `Steam_FreeLastCallback(pipe)`.
     fn free_last_callback(&self, pipe: i32) -> bool;
     /// The result of API call `call` into `out`, asked where `from` says;
@@ -140,6 +144,52 @@ pub trait Host {
     /// Free response object `id` (unknown or freed: nothing) and drop the
     /// calls queued for it.
     fn release_responder(&self, id: u64);
+}
+
+/// The longest text of the client's a 32-bit game gets a copy of (D1180).
+const MAX_TEXT: usize = 16 << 20;
+
+/// The client's text at `theirs` for a 32-bit game, with its NUL, at most
+/// [`MAX_TEXT`] bytes before it (D1183). In pieces that end with a page: what
+/// follows the text may not be there.
+fn client_text(host: &dyn Host, theirs: u64) -> Result<Vec<u8>, Fault> {
+    const PAGE: usize = 4096;
+    let mut text = Vec::new();
+    let mut piece = [0u8; PAGE];
+    while text.len() < MAX_TEXT {
+        let at = theirs.checked_add(text.len() as u64).ok_or(Fault)?;
+        let piece = &mut piece[..PAGE - at as usize % PAGE];
+        host.read_client(at, piece).then_some(()).ok_or(Fault)?;
+        let end = piece.iter().position(|&b| b == 0);
+        text.extend_from_slice(&piece[..end.unwrap_or(piece.len())]);
+        if end.is_some() {
+            break;
+        }
+    }
+    text.truncate(MAX_TEXT);
+    text.push(0);
+    Ok(text)
+}
+
+/// Copy `len` bytes between the client's memory at `theirs` and the game's at
+/// `game` (D1180), to the game's for `out`: a bad address on either side is a
+/// fault.
+fn copy(host: &dyn Host, mem: &dyn Memory, theirs: u64, game: u64, len: u64, out: bool) -> Result<(), Fault> {
+    let mut part = vec![0u8; len.min(1 << 16) as usize];
+    let mut done = 0;
+    while done < len {
+        let part = &mut part[..(len - done).min(1 << 16) as usize];
+        let (theirs, game) = (theirs.checked_add(done).ok_or(Fault)?, game.checked_add(done).ok_or(Fault)?);
+        if out {
+            host.read_client(theirs, part).then_some(()).ok_or(Fault)?;
+            mem.write(game, part)?;
+        } else {
+            mem.read(game, part)?;
+            host.write_client(theirs, part).then_some(()).ok_or(Fault)?;
+        }
+        done += part.len() as u64;
+    }
+    Ok(())
 }
 
 /// A callback as the Linux client gives it.
@@ -688,6 +738,21 @@ impl Engine {
                 host.set_handled(block[0]);
                 Ok(0)
             }
+            op::CLIENT_READ | op::CLIENT_WRITE => {
+                let out = operation == op::CLIENT_READ;
+                copy(host, mem, block[0], block[1], block[2], out).map_err(|_| CallError::Fault)?;
+                Ok(1)
+            }
+            op::CLIENT_TEXT => {
+                if block[0] == 0 {
+                    return Err(CallError::Fault);
+                }
+                let text = client_text(host, block[0]).map_err(|_| CallError::Fault)?;
+                if text.len() as u64 <= block[2] {
+                    mem.write(block[1], &text).map_err(|_| CallError::Fault)?;
+                }
+                Ok(text.len() as u64)
+            }
             _ => Err(CallError::NotBridged),
         }
     }
@@ -782,7 +847,8 @@ impl Engine {
             Conv::NetConfigSet => self.net_config_set(host, mem, log, m, address, args),
             Conv::NetConfigGet => self.net_config_get(host, mem, log, m, address, args),
             Conv::ReleaseRequest | Conv::CancelQuery => {
-                host.call(m.name, address, m.linux, args);
+                // Out before the client is asked: it may give the address or the
+                // number to another thread's request before this one is back (D1183).
                 let id = {
                     let mut st = self.lock();
                     if m.conv == Conv::ReleaseRequest {
@@ -793,6 +859,8 @@ impl Engine {
                         i.map(|i| st.queries.remove(i).1)
                     }
                 };
+                host.call(m.name, address, m.linux, args);
+                // Only now is the client done with the response object.
                 if let Some(id) = id {
                     host.release_responder(id);
                 }
@@ -997,7 +1065,8 @@ impl Engine {
 
     /// The Windows bytes of callback `id` from the client's `linux` bytes:
     /// converted when the table has it and the sizes agree, else as they
-    /// are, reported once per id.
+    /// are, reported once per id. The client's own are the same bytes on
+    /// Windows (D1211); the line stays, for it shows what the client did.
     fn to_windows(&self, log: &dyn Fn(&str), id: i32, linux: Vec<u8>) -> Vec<u8> {
         match steam::callback(id) {
             Some(cb) if usize::from(cb.linux_size) == linux.len() => {
@@ -1016,6 +1085,13 @@ impl Engine {
                         linux.len(),
                         cb.linux_size
                     ),
+                );
+                linux
+            }
+            None if steam::is_client_own(id, linux.len()) => {
+                self.once(
+                    log,
+                    format!("steam: callback {id} is the Steam client's own, the same bytes on Windows (D1211)"),
                 );
                 linux
             }

@@ -101,6 +101,11 @@ impl NtStatus {
     pub const FILE_IS_A_DIRECTORY: Self = Self(0xC000_00BA);
     pub const NOT_SUPPORTED: Self = Self(0xC000_00BB);
     pub const NOT_SAME_DEVICE: Self = Self(0xC000_00D4);
+    pub const INVALID_COMPUTER_NAME: Self = Self(0xC000_0122);
+    /// A character without a form in the code page (D1277).
+    pub const UNMAPPABLE_CHARACTER: Self = Self(0xC000_0162);
+    pub const IMAGE_CHECKSUM_MISMATCH: Self = Self(0xC000_0221);
+    pub const FILE_SYSTEM_LIMITATION: Self = Self(0xC000_0427);
     pub const INTERNAL_ERROR: Self = Self(0xC000_00E5);
     pub const INVALID_LOCK_RANGE: Self = Self(0xC000_01A1);
     /// The audio bridge (M9 Task 31, D475): no such active endpoint.
@@ -183,6 +188,7 @@ impl NtStatus {
     /// M9 Task 14 (D278): the exit code of a child ended by `SIGINT`.
     pub const CONTROL_C_EXIT: Self = Self(0xC000_013A);
     pub const RESOURCE_NOT_OWNED: Self = Self(0xC000_0264);
+    pub const FILE_CLOSED: Self = Self(0xC000_0128);
     pub const TOO_MANY_THREADS: Self = Self(0xC000_0129);
     pub const NOT_FOUND: Self = Self(0xC000_0225);
     pub const HANDLE_NOT_CLOSABLE: Self = Self(0xC000_0235);
@@ -268,6 +274,22 @@ impl NtStatus {
     pub const INVALID_PRIMARY_GROUP: Self = Self(0xC000_005B);
     pub const NO_SUCH_PRIVILEGE: Self = Self(0xC000_0060);
     pub const BAD_DESCRIPTOR_FORMAT: Self = Self(0xC000_00E7);
+    // Tokens and object names (D1300).
+    pub const CANT_DISABLE_MANDATORY: Self = Self(0xC000_005D);
+    pub const NO_SUCH_LOGON_SESSION: Self = Self(0xC000_005F);
+    pub const INVALID_LABEL: Self = Self(0xC000_0446);
+    pub const NOT_SAME_OBJECT: Self = Self(0xC000_01AC);
+    pub const CANT_ENABLE_DENY_ONLY: Self = Self(0xC000_02B3);
+    // UUIDs, sections that grow, extended attributes (D1301).
+    pub const RETRY: Self = Self(0xC000_022D);
+    pub const SECTION_NOT_EXTENDED: Self = Self(0xC000_0087);
+    pub const INVALID_EA_NAME: Self = Self(0x8000_0013);
+    pub const EA_LIST_INCONSISTENT: Self = Self(0x8000_0014);
+    pub const NO_MORE_EAS: Self = Self(0x8000_0012);
+    pub const EAS_NOT_SUPPORTED: Self = Self(0xC000_004F);
+    pub const EA_TOO_LARGE: Self = Self(0xC000_0050);
+    pub const NONEXISTENT_EA_ENTRY: Self = Self(0xC000_0051);
+    pub const NO_EAS_ON_FILE: Self = Self(0xC000_0052);
 
     /// `NT_SUCCESS(status)`: success and informational codes.
     pub const fn is_success(self) -> bool {
@@ -345,6 +367,10 @@ impl NtStatus {
             0xC000_00A6 => "STATUS_CANT_OPEN_ANONYMOUS",
             0xC000_00A8 => "STATUS_BAD_TOKEN_TYPE",
             0xC000_00E6 => "STATUS_GENERIC_NOT_MAPPED",
+            0xC000_0122 => "STATUS_INVALID_COMPUTER_NAME",
+            0xC000_0162 => "STATUS_UNMAPPABLE_CHARACTER",
+            0xC000_0221 => "STATUS_IMAGE_CHECKSUM_MISMATCH",
+            0xC000_0427 => "STATUS_FILE_SYSTEM_LIMITATION",
             0xC000_0061 => "STATUS_PRIVILEGE_NOT_HELD",
             0xC000_007A => "STATUS_PROCEDURE_NOT_FOUND",
             0xC000_007B => "STATUS_INVALID_IMAGE_FORMAT",
@@ -416,6 +442,7 @@ impl NtStatus {
             0xC000_010D => "STATUS_CANNOT_IMPERSONATE",
             0xC000_013A => "STATUS_CONTROL_C_EXIT",
             0xC000_0264 => "STATUS_RESOURCE_NOT_OWNED",
+            0xC000_0128 => "STATUS_FILE_CLOSED",
             0xC000_0129 => "STATUS_TOO_MANY_THREADS",
             0xC000_0225 => "STATUS_NOT_FOUND",
             0xC000_0235 => "STATUS_HANDLE_NOT_CLOSABLE",
@@ -473,6 +500,19 @@ impl NtStatus {
             0xC000_005B => "STATUS_INVALID_PRIMARY_GROUP",
             0xC000_0060 => "STATUS_NO_SUCH_PRIVILEGE",
             0xC000_00E7 => "STATUS_BAD_DESCRIPTOR_FORMAT",
+            0xC000_005D => "STATUS_CANT_DISABLE_MANDATORY",
+            0xC000_005F => "STATUS_NO_SUCH_LOGON_SESSION",
+            0xC000_0446 => "STATUS_INVALID_LABEL",
+            0xC000_02B3 => "STATUS_CANT_ENABLE_DENY_ONLY",
+            0xC000_022D => "STATUS_RETRY",
+            0xC000_0087 => "STATUS_SECTION_NOT_EXTENDED",
+            0x8000_0013 => "STATUS_INVALID_EA_NAME",
+            0x8000_0014 => "STATUS_EA_LIST_INCONSISTENT",
+            0x8000_0012 => "STATUS_NO_MORE_EAS",
+            0xC000_004F => "STATUS_EAS_NOT_SUPPORTED",
+            0xC000_0050 => "STATUS_EA_TOO_LARGE",
+            0xC000_0051 => "STATUS_NONEXISTENT_EA_ENTRY",
+            0xC000_0052 => "STATUS_NO_EAS_ON_FILE",
             _ => return None,
         })
     }

@@ -42,6 +42,11 @@ const MACHINE_TYPE: u32 = 9;
 const OVERRIDE_PREFETCH: u32 = 10;
 const MAX_OVERRIDE_PREFETCH: u32 = 11;
 
+const ERROR_BAD_LENGTH: u32 = 24;
+
+/// This is the 32-bit kernelbase.
+const WOW64: bool = cfg!(target_pointer_width = "32");
+
 /// `IMAGE_FILE_MACHINE_AMD64`, and its `MACHINE_ATTRIBUTES`: `UserEnabled |
 /// KernelEnabled`.
 const MACHINE_AMD64: u16 = 0x8664;
@@ -54,30 +59,44 @@ const I386_ATTRIBUTES: u32 = 5;
 /// `BOOL GetProcessInformation(HANDLE hProcess, PROCESS_INFORMATION_CLASS
 /// ProcessInformationClass, LPVOID ProcessInformation, DWORD
 /// ProcessInformationSize)`. Learn documents the classes it answers and that
-/// the size is the structure's; that another size, a NULL buffer and a class
-/// it does not list are `ERROR_INVALID_PARAMETER` is inferred, from
-/// `SetThreadInformation`'s observed answer (D781). `ProcessAppMemoryInfo`
-/// is of the calling process only, `K32GetProcessMemoryInfo`'s figures;
-/// `ProcessMaxOverridePrefetchParameter` is `ERROR_NOT_SUPPORTED`, minwine
-/// having no prefetcher. No process is protected, and none runs with leap
-/// seconds enabled.
+/// the size is the structure's. Observed (native run 51620172278,
+/// `info-get-*`, D1157): another size is `ERROR_BAD_LENGTH`, a class it does
+/// not answer `ERROR_INVALID_PARAMETER`, a NULL buffer `ERROR_NOACCESS`; the
+/// power throttling state is asked for with its version set.
+/// `ProcessAppMemoryInfo` is of the calling process only,
+/// `K32GetProcessMemoryInfo`'s figures. `ProcessMaxOverridePrefetchParameter`
+/// succeeds on Windows; that the largest parameter is 0 here, minwine having
+/// no prefetcher, is a choice. No process is protected, and none runs with
+/// leap seconds enabled.
 #[unsafe(no_mangle)]
 pub extern "system" fn GetProcessInformation(h: SPtr, class: u32, info: Ptr, size: u32) -> u32 {
     let h = nt_types::wide_s(h);
     let info = nt_types::wide(info);
     let expected = match class {
+        // The right size of ProcessInPrivateInfo is not known: 4 is not it
+        // (native run 51620172278), nor 8 (51756426351, D1260).
+        IN_PRIVATE => return fail(if matches!(size, 4 | 8) { ERROR_BAD_LENGTH } else { err::NOT_SUPPORTED }),
+        // 32-bit Windows code takes the size and refuses the class (native
+        // run 51756426351, `info-get-11-size-*`, D1260).
+        MAX_OVERRIDE_PREFETCH if WOW64 && size == 4 => return fail(err::INVALID_PARAMETER),
         MEMORY_PRIORITY | PROTECTION_LEVEL | MAX_OVERRIDE_PREFETCH => 4,
         POWER_THROTTLING => 12,
         LEAP_SECOND | MACHINE_TYPE => 8,
         APP_MEMORY => 32,
         _ => return fail(err::INVALID_PARAMETER),
     };
-    if size != expected || info == 0 {
-        return fail(err::INVALID_PARAMETER);
+    if size != expected {
+        return fail(ERROR_BAD_LENGTH);
+    }
+    if info == 0 {
+        return fail(err::NOACCESS);
     }
     match class {
         MEMORY_PRIORITY => {
             return bool_of(imports::NtQueryInformationProcess(h, pi::PROCESS_PAGE_PRIORITY, info, size, 0));
+        }
+        POWER_THROTTLING if read_u32(info) != pi::POWER_THROTTLING_VERSION => {
+            return fail(err::INVALID_PARAMETER);
         }
         POWER_THROTTLING => {
             return bool_of(imports::NtQueryInformationProcess(h, pi::PROCESS_POWER_THROTTLING, info, size, 0));
@@ -126,7 +145,8 @@ pub extern "system" fn GetProcessInformation(h: SPtr, class: u32, info: Ptr, siz
             out.write(u32::from(machine));
             out.add(1).write(attributes);
         }
-        _ => return fail(err::NOT_SUPPORTED),
+        // OVERRIDE_PREFETCH_PARAMETER: Value.
+        _ => write_u32(info, 0),
     }
     TRUE
 }
@@ -139,7 +159,8 @@ pub extern "system" fn GetProcessInformation(h: SPtr, class: u32, info: Ptr, siz
 /// manager and the scheduler. A leap second or memory exhaustion setting that
 /// asks for the state a process is already in succeeds; one that asks for the
 /// other is `ERROR_NOT_SUPPORTED`, as the remaining settable classes are.
-/// Sizes and unknown classes as in [`GetProcessInformation`].
+/// Sizes and unknown classes as in [`GetProcessInformation`] (observed,
+/// `info-set-*`; a NULL buffer inferred).
 #[unsafe(no_mangle)]
 pub extern "system" fn SetProcessInformation(h: SPtr, class: u32, info: Ptr, size: u32) -> u32 {
     let h = nt_types::wide_s(h);
@@ -150,11 +171,15 @@ pub extern "system" fn SetProcessInformation(h: SPtr, class: u32, info: Ptr, siz
         LEAP_SECOND => 8,
         // Two USHORTs, an enum and a ULONG_PTR.
         MEMORY_EXHAUSTION => 8 + size_of::<Ptr>() as u32,
-        IN_PRIVATE | TELEMETRY_COVERAGE => return fail(err::NOT_SUPPORTED),
+        // The right size of ProcessTelemetryCoverageInfo is not known.
+        TELEMETRY_COVERAGE => return fail(if size == 4 { ERROR_BAD_LENGTH } else { err::NOT_SUPPORTED }),
         _ => return fail(err::INVALID_PARAMETER),
     };
-    if size != expected || info == 0 {
-        return fail(err::INVALID_PARAMETER);
+    if size != expected {
+        return fail(ERROR_BAD_LENGTH);
+    }
+    if info == 0 {
+        return fail(err::NOACCESS);
     }
     match class {
         MEMORY_PRIORITY => {
@@ -181,7 +206,9 @@ pub extern "system" fn SetProcessInformation(h: SPtr, class: u32, info: Ptr, siz
             [1, 1] => fail(err::NOT_SUPPORTED),
             _ => fail(err::INVALID_PARAMETER),
         },
-        _ => fail(err::NOT_SUPPORTED),
+        // OVERRIDE_PREFETCH, by width (`info-set-10-size-4` of native runs
+        // 51620172278 and 51756426351, D1260).
+        _ => fail(if WOW64 { err::INVALID_PARAMETER } else { err::NOT_SUPPORTED }),
     }
 }
 
@@ -278,18 +305,19 @@ pub extern "system" fn SetProcessWorkingSetSize(h: SPtr, min: Ptr, max: Ptr) -> 
 /// The shutdown level and flags: 0x280 for every process (Learn).
 static SHUTDOWN_LEVEL: AtomicU32 = AtomicU32::new(0x280);
 static SHUTDOWN_FLAGS: AtomicU32 = AtomicU32::new(0);
-/// The levels Learn lists end here; `SHUTDOWN_NORETRY` is the only flag.
-const SHUTDOWN_LAST_LEVEL: u32 = 0x4FF;
+/// `SHUTDOWN_NORETRY`, the only flag.
 const SHUTDOWN_NORETRY: u32 = 1;
 
 /// `BOOL SetProcessShutdownParameters(DWORD dwLevel, DWORD dwFlags)`: kept
 /// for [`GetProcessShutdownParameters`]. No system shutdown reaches minwine's
-/// processes, so the order changes nothing. A level past 0x4FF or an unknown
-/// flag is `ERROR_INVALID_PARAMETER` (inferred).
+/// processes, so the order changes nothing. An unknown flag is error 641, and
+/// a level past the last one Learn lists, 0x4FF, is taken (native run
+/// 51620172278, `shutdown-*`, D1157).
 #[unsafe(no_mangle)]
 pub extern "system" fn SetProcessShutdownParameters(level: u32, flags: u32) -> u32 {
-    if level > SHUTDOWN_LAST_LEVEL || flags & !SHUTDOWN_NORETRY != 0 {
-        return fail(err::INVALID_PARAMETER);
+    const UNKNOWN_FLAG: u32 = 641;
+    if flags & !SHUTDOWN_NORETRY != 0 {
+        return fail(UNKNOWN_FLAG);
     }
     SHUTDOWN_LEVEL.store(level, Relaxed);
     SHUTDOWN_FLAGS.store(flags, Relaxed);
@@ -309,13 +337,19 @@ pub extern "system" fn GetProcessShutdownParameters(level: Ptr, flags: Ptr) -> u
 // ------------------------------------------------------------ what a process is
 
 /// `IMAGE_DOS_HEADER.e_lfanew`'s offset; from the NT headers, the offsets of
-/// `FileHeader.Machine`'s signature and `OptionalHeader.MajorSubsystemVersion`.
+/// `FileHeader.Machine` and `OptionalHeader.MajorSubsystemVersion`.
 const E_LFANEW: u64 = 0x3C;
+const NT_MACHINE: u64 = 4;
 const NT_SUBSYSTEM_VERSION: u64 = 24 + 48;
 const ERROR_BAD_EXE_FORMAT: u32 = 193;
 
-/// The subsystem version in the headers of the file `path` names.
-fn file_version(path: u64) -> Result<u32, u32> {
+/// The machine in the headers of the file `path` names.
+pub(crate) fn file_machine(path: u64) -> Result<u16, u32> {
+    nt_word(path, NT_MACHINE).map(|v| v as u16)
+}
+
+/// The four bytes at `offset` from the NT headers of the file `path` names.
+fn nt_word(path: u64, offset: u64) -> Result<u32, u32> {
     const GENERIC_READ: u32 = 0x8000_0000;
     const SHARE_ALL: u32 = 7;
     const OPEN_EXISTING: u32 = 3;
@@ -336,14 +370,14 @@ fn file_version(path: u64) -> Result<u32, u32> {
             && n == 4)
             .then_some(v)
     };
-    let version = word_at(0)
+    let word = word_at(0)
         .filter(|v| v & 0xFFFF == 0x5A4D)
         .and_then(|_| word_at(E_LFANEW))
         .map(u64::from)
         .filter(|&nt| word_at(nt) == Some(0x4550))
-        .and_then(|nt| word_at(nt + NT_SUBSYSTEM_VERSION));
+        .and_then(|nt| word_at(nt + offset));
     base::close(f);
-    version.ok_or(ERROR_BAD_EXE_FORMAT)
+    word.ok_or(ERROR_BAD_EXE_FORMAT)
 }
 
 /// `DWORD GetProcessVersion(DWORD ProcessId)`: the subsystem version of the
@@ -378,7 +412,7 @@ pub extern "system" fn GetProcessVersion(pid: u32) -> u32 {
     if named == FALSE {
         return 0;
     }
-    file_version(path.addr()).map_or_else(fail, words)
+    nt_word(path.addr(), NT_SUBSYSTEM_VERSION).map_or_else(fail, words)
 }
 
 /// `BOOL CheckRemoteDebuggerPresent(HANDLE hProcess, PBOOL
@@ -409,11 +443,13 @@ pub extern "system" fn IsProcessCritical(h: SPtr, critical: Ptr) -> u32 {
 /// `BOOL SetProcessDynamicEHContinuationTargets(HANDLE Process, USHORT
 /// NumberOfTargets, PPROCESS_DYNAMIC_EH_CONTINUATION_TARGET Targets)`: the
 /// targets matter only to user-mode hardware-enforced stack protection
-/// (Learn), which no minwine process has. `ERROR_NOT_SUPPORTED`; Windows'
-/// error for a process without it is not observed.
+/// (Learn), which no minwine process has. In 32-bit code Windows' error is
+/// `ERROR_INVALID_PARAMETER`, with a target or with none (native run
+/// 51756426351, `eh-*`, D1260); a 64-bit process's is not observed and is
+/// `ERROR_NOT_SUPPORTED` here.
 #[unsafe(no_mangle)]
 pub extern "system" fn SetProcessDynamicEHContinuationTargets(_h: SPtr, _count: u16, _targets: Ptr) -> u32 {
-    fail(err::NOT_SUPPORTED)
+    fail(DYNAMIC_RANGES)
 }
 
 /// `BOOL SetProcessDynamicEnforcedCetCompatibleRanges(HANDLE Process, USHORT
@@ -421,8 +457,11 @@ pub extern "system" fn SetProcessDynamicEHContinuationTargets(_h: SPtr, _count: 
 /// [`SetProcessDynamicEHContinuationTargets`].
 #[unsafe(no_mangle)]
 pub extern "system" fn SetProcessDynamicEnforcedCetCompatibleRanges(_h: SPtr, _count: u16, _ranges: Ptr) -> u32 {
-    fail(err::NOT_SUPPORTED)
+    fail(DYNAMIC_RANGES)
 }
+
+/// The answer of the two functions above (`eh-*`, `cet-*`, D1260).
+const DYNAMIC_RANGES: u32 = if WOW64 { err::INVALID_PARAMETER } else { err::NOT_SUPPORTED };
 
 // ------------------------------------------------------------ the system
 
@@ -473,18 +512,25 @@ pub extern "system" fn GetSystemTimes(idle: Ptr, kernel: Ptr, user: Ptr) -> u32 
     TRUE
 }
 
+/// `ERROR_ARITHMETIC_OVERFLOW`.
+const ERROR_ARITHMETIC_OVERFLOW: u32 = 534;
+
 /// `BOOL GetSystemFileCacheSize(PSIZE_T lpMinimumFileCacheSize, PSIZE_T
 /// lpMaximumFileCacheSize, PDWORD lpFlags)`: no limit is enabled, flags 0.
-/// The sizes Windows then reports are not observed: 1 MiB and 1 TiB are a
-/// choice.
+/// 256 and 2^32 pages, which Windows reports then (native run 51620172278,
+/// `file-cache-pages`). The maximum does not fit a 32-bit `SIZE_T`: there
+/// the call fails with `ERROR_ARITHMETIC_OVERFLOW` and writes nothing the
+/// caller can see (native run 51756426351, `file-cache`, D1260).
 #[unsafe(no_mangle)]
 pub extern "system" fn GetSystemFileCacheSize(min: Ptr, max: Ptr, flags: Ptr) -> u32 {
     let min = nt_types::wide(min);
     let max = nt_types::wide(max);
     let flags = nt_types::wide(flags);
+    if WOW64 {
+        return fail(ERROR_ARITHMETIC_OVERFLOW);
+    }
     write_ptr(min, 1 << 20);
-    // The most a SIZE_T holds on x86.
-    write_ptr(max, if size_of::<Ptr>() == 8 { 1 << 40 } else { 0xFFFF_FFFF });
+    write_ptr(max, 1 << 44);
     write_u32(flags, 0);
     TRUE
 }
@@ -492,12 +538,13 @@ pub extern "system" fn GetSystemFileCacheSize(min: Ptr, max: Ptr, flags: Ptr) ->
 /// `BOOL SetSystemFileCacheSize(SIZE_T MinimumFileCacheSize, SIZE_T
 /// MaximumFileCacheSize, DWORD Flags)`: Learn requires
 /// `SE_INCREASE_QUOTA_NAME`, which a standard user's token does not hold
-/// (D798 item 5): `ERROR_PRIVILEGE_NOT_HELD`. Both flags of a pair, or an
-/// unknown one, are `ERROR_INVALID_PARAMETER` first (inferred).
+/// (D798 item 5): `ERROR_ACCESS_DENIED` (native run 51620172278,
+/// `file-cache-set`). Both flags of a pair, or an unknown one, are
+/// `ERROR_INVALID_PARAMETER` first (inferred).
 #[unsafe(no_mangle)]
 pub extern "system" fn SetSystemFileCacheSize(_min: Ptr, _max: Ptr, flags: u32) -> u32 {
     if flags & !0xF != 0 || flags & 3 == 3 || flags & 0xC == 0xC {
         return fail(err::INVALID_PARAMETER);
     }
-    fail(err::PRIVILEGE_NOT_HELD)
+    fail(err::ACCESS_DENIED)
 }

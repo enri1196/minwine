@@ -45,7 +45,7 @@ pub use pe_core::{resource_file, resource_write};
 
 pub use bytes::{FileBytes, ImageBytes, bytes_at};
 pub use exports::{ExportTarget, Exports, Forwarder, exports};
-pub use headers::{ABSENT_DLL_BASE, absent_dll_image, has_pe_signature, synthetic_header};
+pub use headers::{ABSENT_DLL_BASE, absent_dll_image, has_pe_signature, synthetic_header, synthetic_header32};
 pub use imports::{Import, ImportDll, imports};
 pub use reloc::{REL_ABSOLUTE, REL_DIR64, REL_HIGHLOW, reloc_sites, relocate};
 pub use tls::{MAX_TLS_CALLBACKS, Tls, tls};

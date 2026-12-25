@@ -95,7 +95,7 @@ mod tests {
         // guest DLL of minwine's, not an absent one (D735), and none of the
         // other staged components'.
         let absent = crate::util::read(&root.join("docs/absent-dlls.txt")).unwrap();
-        let others = [&deps.dxvk.dlls, &deps.vkd3d_proton.dlls, &deps.dxvk_nvapi.dlls];
+        let others = [&deps.dxvk.dlls, &deps.vkd3d_proton.dlls, &deps.dxvk_nvapi.dlls, &deps.dxvk_nvapi.dlls32];
         for PinnedFile { name, .. } in mesa.dlls.iter().chain(&mesa.dlls32) {
             let stem = name.strip_suffix(".dll").unwrap();
             assert!(!root.join("guest-dlls").join(stem).exists(), "{name}");

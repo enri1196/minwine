@@ -1,0 +1,847 @@
+# The parameters of Vulkan's commands and their sizes on 32-bit and 64-bit Windows, as the C compiler
+# has them (`cargo xtask vk-gen <vk.xml> --compile <include dir>`, D1160). Do not edit.
+# Registry: 1.4.363.
+# <command>, then per parameter <type>[*]:<size, x86>+<size, x86-64>:<size of what it points to>, 0+0 for
+# a value and for void. `-` for a command that is not converted.
+vkCreateInstance VkInstanceCreateInfo*:4+8:32+64 VkAllocationCallbacks*:4+8:24+48 VkInstance*:4+8:4+8
+vkDestroyInstance VkInstance:4+8:0+0 VkAllocationCallbacks*:4+8:24+48
+vkEnumeratePhysicalDevices VkInstance:4+8:0+0 uint32_t*:4+8:4+4 VkPhysicalDevice*:4+8:4+8
+vkGetDeviceProcAddr VkDevice:4+8:0+0 char*:4+8:1+1
+vkGetInstanceProcAddr VkInstance:4+8:0+0 char*:4+8:1+1
+vkGetPhysicalDeviceProperties VkPhysicalDevice:4+8:0+0 VkPhysicalDeviceProperties*:4+8:816+824
+vkGetPhysicalDeviceQueueFamilyProperties VkPhysicalDevice:4+8:0+0 uint32_t*:4+8:4+4 VkQueueFamilyProperties*:4+8:24+24
+vkGetPhysicalDeviceMemoryProperties VkPhysicalDevice:4+8:0+0 VkPhysicalDeviceMemoryProperties*:4+8:520+520
+vkGetPhysicalDeviceFeatures VkPhysicalDevice:4+8:0+0 VkPhysicalDeviceFeatures*:4+8:220+220
+vkGetPhysicalDeviceFormatProperties VkPhysicalDevice:4+8:0+0 VkFormat:4+4:0+0 VkFormatProperties*:4+8:12+12
+vkGetPhysicalDeviceImageFormatProperties VkPhysicalDevice:4+8:0+0 VkFormat:4+4:0+0 VkImageType:4+4:0+0 VkImageTiling:4+4:0+0 VkImageUsageFlags:4+4:0+0 VkImageCreateFlags:4+4:0+0 VkImageFormatProperties*:4+8:32+32
+vkCreateDevice VkPhysicalDevice:4+8:0+0 VkDeviceCreateInfo*:4+8:40+72 VkAllocationCallbacks*:4+8:24+48 VkDevice*:4+8:4+8
+vkDestroyDevice VkDevice:4+8:0+0 VkAllocationCallbacks*:4+8:24+48
+vkEnumerateInstanceVersion uint32_t*:4+8:4+4
+vkEnumerateInstanceLayerProperties uint32_t*:4+8:4+4 VkLayerProperties*:4+8:520+520
+vkEnumerateInstanceExtensionProperties char*:4+8:1+1 uint32_t*:4+8:4+4 VkExtensionProperties*:4+8:260+260
+vkEnumerateDeviceLayerProperties VkPhysicalDevice:4+8:0+0 uint32_t*:4+8:4+4 VkLayerProperties*:4+8:520+520
+vkEnumerateDeviceExtensionProperties VkPhysicalDevice:4+8:0+0 char*:4+8:1+1 uint32_t*:4+8:4+4 VkExtensionProperties*:4+8:260+260
+vkGetDeviceQueue VkDevice:4+8:0+0 uint32_t:4+4:0+0 uint32_t:4+4:0+0 VkQueue*:4+8:4+8
+vkQueueSubmit VkQueue:4+8:0+0 uint32_t:4+4:0+0 VkSubmitInfo*:4+8:36+72 VkFence:8+8:0+0
+vkQueueWaitIdle VkQueue:4+8:0+0
+vkDeviceWaitIdle VkDevice:4+8:0+0
+vkAllocateMemory VkDevice:4+8:0+0 VkMemoryAllocateInfo*:4+8:24+32 VkAllocationCallbacks*:4+8:24+48 VkDeviceMemory*:4+8:8+8
+vkFreeMemory VkDevice:4+8:0+0 VkDeviceMemory:8+8:0+0 VkAllocationCallbacks*:4+8:24+48
+vkMapMemory VkDevice:4+8:0+0 VkDeviceMemory:8+8:0+0 VkDeviceSize:8+8:0+0 VkDeviceSize:8+8:0+0 VkMemoryMapFlags:4+4:0+0 void**:4+8:0+0
+vkUnmapMemory VkDevice:4+8:0+0 VkDeviceMemory:8+8:0+0
+vkFlushMappedMemoryRanges VkDevice:4+8:0+0 uint32_t:4+4:0+0 VkMappedMemoryRange*:4+8:32+40
+vkInvalidateMappedMemoryRanges VkDevice:4+8:0+0 uint32_t:4+4:0+0 VkMappedMemoryRange*:4+8:32+40
+vkGetDeviceMemoryCommitment VkDevice:4+8:0+0 VkDeviceMemory:8+8:0+0 VkDeviceSize*:4+8:8+8
+vkGetBufferMemoryRequirements VkDevice:4+8:0+0 VkBuffer:8+8:0+0 VkMemoryRequirements*:4+8:24+24
+vkBindBufferMemory VkDevice:4+8:0+0 VkBuffer:8+8:0+0 VkDeviceMemory:8+8:0+0 VkDeviceSize:8+8:0+0
+vkGetImageMemoryRequirements VkDevice:4+8:0+0 VkImage:8+8:0+0 VkMemoryRequirements*:4+8:24+24
+vkBindImageMemory VkDevice:4+8:0+0 VkImage:8+8:0+0 VkDeviceMemory:8+8:0+0 VkDeviceSize:8+8:0+0
+vkGetImageSparseMemoryRequirements VkDevice:4+8:0+0 VkImage:8+8:0+0 uint32_t*:4+8:4+4 VkSparseImageMemoryRequirements*:4+8:48+48
+vkGetPhysicalDeviceSparseImageFormatProperties VkPhysicalDevice:4+8:0+0 VkFormat:4+4:0+0 VkImageType:4+4:0+0 VkSampleCountFlagBits:4+4:0+0 VkImageUsageFlags:4+4:0+0 VkImageTiling:4+4:0+0 uint32_t*:4+8:4+4 VkSparseImageFormatProperties*:4+8:20+20
+vkQueueBindSparse VkQueue:4+8:0+0 uint32_t:4+4:0+0 VkBindSparseInfo*:4+8:48+96 VkFence:8+8:0+0
+vkCreateFence VkDevice:4+8:0+0 VkFenceCreateInfo*:4+8:12+24 VkAllocationCallbacks*:4+8:24+48 VkFence*:4+8:8+8
+vkDestroyFence VkDevice:4+8:0+0 VkFence:8+8:0+0 VkAllocationCallbacks*:4+8:24+48
+vkResetFences VkDevice:4+8:0+0 uint32_t:4+4:0+0 VkFence*:4+8:8+8
+vkGetFenceStatus VkDevice:4+8:0+0 VkFence:8+8:0+0
+vkWaitForFences VkDevice:4+8:0+0 uint32_t:4+4:0+0 VkFence*:4+8:8+8 VkBool32:4+4:0+0 uint64_t:8+8:0+0
+vkCreateSemaphore VkDevice:4+8:0+0 VkSemaphoreCreateInfo*:4+8:12+24 VkAllocationCallbacks*:4+8:24+48 VkSemaphore*:4+8:8+8
+vkDestroySemaphore VkDevice:4+8:0+0 VkSemaphore:8+8:0+0 VkAllocationCallbacks*:4+8:24+48
+vkCreateEvent VkDevice:4+8:0+0 VkEventCreateInfo*:4+8:12+24 VkAllocationCallbacks*:4+8:24+48 VkEvent*:4+8:8+8
+vkDestroyEvent VkDevice:4+8:0+0 VkEvent:8+8:0+0 VkAllocationCallbacks*:4+8:24+48
+vkGetEventStatus VkDevice:4+8:0+0 VkEvent:8+8:0+0
+vkSetEvent VkDevice:4+8:0+0 VkEvent:8+8:0+0
+vkResetEvent VkDevice:4+8:0+0 VkEvent:8+8:0+0
+vkCreateQueryPool VkDevice:4+8:0+0 VkQueryPoolCreateInfo*:4+8:24+32 VkAllocationCallbacks*:4+8:24+48 VkQueryPool*:4+8:8+8
+vkDestroyQueryPool VkDevice:4+8:0+0 VkQueryPool:8+8:0+0 VkAllocationCallbacks*:4+8:24+48
+vkGetQueryPoolResults VkDevice:4+8:0+0 VkQueryPool:8+8:0+0 uint32_t:4+4:0+0 uint32_t:4+4:0+0 size_t:4+8:0+0 void*:4+8:0+0 VkDeviceSize:8+8:0+0 VkQueryResultFlags:4+4:0+0
+vkResetQueryPool VkDevice:4+8:0+0 VkQueryPool:8+8:0+0 uint32_t:4+4:0+0 uint32_t:4+4:0+0
+vkResetQueryPoolEXT VkDevice:4+8:0+0 VkQueryPool:8+8:0+0 uint32_t:4+4:0+0 uint32_t:4+4:0+0
+vkCreateBuffer VkDevice:4+8:0+0 VkBufferCreateInfo*:4+8:40+56 VkAllocationCallbacks*:4+8:24+48 VkBuffer*:4+8:8+8
+vkDestroyBuffer VkDevice:4+8:0+0 VkBuffer:8+8:0+0 VkAllocationCallbacks*:4+8:24+48
+vkCreateBufferView VkDevice:4+8:0+0 VkBufferViewCreateInfo*:4+8:48+56 VkAllocationCallbacks*:4+8:24+48 VkBufferView*:4+8:8+8
+vkDestroyBufferView VkDevice:4+8:0+0 VkBufferView:8+8:0+0 VkAllocationCallbacks*:4+8:24+48
+vkCreateImage VkDevice:4+8:0+0 VkImageCreateInfo*:4+8:68+88 VkAllocationCallbacks*:4+8:24+48 VkImage*:4+8:8+8
+vkDestroyImage VkDevice:4+8:0+0 VkImage:8+8:0+0 VkAllocationCallbacks*:4+8:24+48
+vkGetImageSubresourceLayout VkDevice:4+8:0+0 VkImage:8+8:0+0 VkImageSubresource*:4+8:12+12 VkSubresourceLayout*:4+8:40+40
+vkCreateImageView VkDevice:4+8:0+0 VkImageViewCreateInfo*:4+8:72+80 VkAllocationCallbacks*:4+8:24+48 VkImageView*:4+8:8+8
+vkDestroyImageView VkDevice:4+8:0+0 VkImageView:8+8:0+0 VkAllocationCallbacks*:4+8:24+48
+vkCreateShaderModule VkDevice:4+8:0+0 VkShaderModuleCreateInfo*:4+8:20+40 VkAllocationCallbacks*:4+8:24+48 VkShaderModule*:4+8:8+8
+vkDestroyShaderModule VkDevice:4+8:0+0 VkShaderModule:8+8:0+0 VkAllocationCallbacks*:4+8:24+48
+vkCreatePipelineCache VkDevice:4+8:0+0 VkPipelineCacheCreateInfo*:4+8:20+40 VkAllocationCallbacks*:4+8:24+48 VkPipelineCache*:4+8:8+8
+vkDestroyPipelineCache VkDevice:4+8:0+0 VkPipelineCache:8+8:0+0 VkAllocationCallbacks*:4+8:24+48
+vkGetPipelineCacheData VkDevice:4+8:0+0 VkPipelineCache:8+8:0+0 size_t*:4+8:4+8 void*:4+8:0+0
+vkMergePipelineCaches VkDevice:4+8:0+0 VkPipelineCache:8+8:0+0 uint32_t:4+4:0+0 VkPipelineCache*:4+8:8+8
+vkCreateGraphicsPipelines VkDevice:4+8:0+0 VkPipelineCache:8+8:0+0 uint32_t:4+4:0+0 VkGraphicsPipelineCreateInfo*:4+8:96+144 VkAllocationCallbacks*:4+8:24+48 VkPipeline*:4+8:8+8
+vkCreateComputePipelines VkDevice:4+8:0+0 VkPipelineCache:8+8:0+0 uint32_t:4+4:0+0 VkComputePipelineCreateInfo*:4+8:72+96 VkAllocationCallbacks*:4+8:24+48 VkPipeline*:4+8:8+8
+vkGetDeviceSubpassShadingMaxWorkgroupSizeHUAWEI VkDevice:4+8:0+0 VkRenderPass:8+8:0+0 VkExtent2D*:4+8:8+8
+vkDestroyPipeline VkDevice:4+8:0+0 VkPipeline:8+8:0+0 VkAllocationCallbacks*:4+8:24+48
+vkCreatePipelineLayout VkDevice:4+8:0+0 VkPipelineLayoutCreateInfo*:4+8:28+48 VkAllocationCallbacks*:4+8:24+48 VkPipelineLayout*:4+8:8+8
+vkDestroyPipelineLayout VkDevice:4+8:0+0 VkPipelineLayout:8+8:0+0 VkAllocationCallbacks*:4+8:24+48
+vkCreateSampler VkDevice:4+8:0+0 VkSamplerCreateInfo*:4+8:72+80 VkAllocationCallbacks*:4+8:24+48 VkSampler*:4+8:8+8
+vkDestroySampler VkDevice:4+8:0+0 VkSampler:8+8:0+0 VkAllocationCallbacks*:4+8:24+48
+vkCreateDescriptorSetLayout VkDevice:4+8:0+0 VkDescriptorSetLayoutCreateInfo*:4+8:20+32 VkAllocationCallbacks*:4+8:24+48 VkDescriptorSetLayout*:4+8:8+8
+vkDestroyDescriptorSetLayout VkDevice:4+8:0+0 VkDescriptorSetLayout:8+8:0+0 VkAllocationCallbacks*:4+8:24+48
+vkCreateDescriptorPool VkDevice:4+8:0+0 VkDescriptorPoolCreateInfo*:4+8:24+40 VkAllocationCallbacks*:4+8:24+48 VkDescriptorPool*:4+8:8+8
+vkDestroyDescriptorPool VkDevice:4+8:0+0 VkDescriptorPool:8+8:0+0 VkAllocationCallbacks*:4+8:24+48
+vkResetDescriptorPool VkDevice:4+8:0+0 VkDescriptorPool:8+8:0+0 VkDescriptorPoolResetFlags:4+4:0+0
+vkAllocateDescriptorSets VkDevice:4+8:0+0 VkDescriptorSetAllocateInfo*:4+8:24+40 VkDescriptorSet*:4+8:8+8
+vkFreeDescriptorSets VkDevice:4+8:0+0 VkDescriptorPool:8+8:0+0 uint32_t:4+4:0+0 VkDescriptorSet*:4+8:8+8
+vkUpdateDescriptorSets VkDevice:4+8:0+0 uint32_t:4+4:0+0 VkWriteDescriptorSet*:4+8:48+64 uint32_t:4+4:0+0 VkCopyDescriptorSet*:4+8:48+56
+vkCreateFramebuffer VkDevice:4+8:0+0 VkFramebufferCreateInfo*:4+8:48+64 VkAllocationCallbacks*:4+8:24+48 VkFramebuffer*:4+8:8+8
+vkDestroyFramebuffer VkDevice:4+8:0+0 VkFramebuffer:8+8:0+0 VkAllocationCallbacks*:4+8:24+48
+vkCreateRenderPass VkDevice:4+8:0+0 VkRenderPassCreateInfo*:4+8:36+64 VkAllocationCallbacks*:4+8:24+48 VkRenderPass*:4+8:8+8
+vkDestroyRenderPass VkDevice:4+8:0+0 VkRenderPass:8+8:0+0 VkAllocationCallbacks*:4+8:24+48
+vkGetRenderAreaGranularity VkDevice:4+8:0+0 VkRenderPass:8+8:0+0 VkExtent2D*:4+8:8+8
+vkGetRenderingAreaGranularityKHR VkDevice:4+8:0+0 VkRenderingAreaInfo*:4+8:28+40 VkExtent2D*:4+8:8+8
+vkCreateCommandPool VkDevice:4+8:0+0 VkCommandPoolCreateInfo*:4+8:16+24 VkAllocationCallbacks*:4+8:24+48 VkCommandPool*:4+8:8+8
+vkDestroyCommandPool VkDevice:4+8:0+0 VkCommandPool:8+8:0+0 VkAllocationCallbacks*:4+8:24+48
+vkResetCommandPool VkDevice:4+8:0+0 VkCommandPool:8+8:0+0 VkCommandPoolResetFlags:4+4:0+0
+vkAllocateCommandBuffers VkDevice:4+8:0+0 VkCommandBufferAllocateInfo*:4+8:24+32 VkCommandBuffer*:4+8:4+8
+vkFreeCommandBuffers VkDevice:4+8:0+0 VkCommandPool:8+8:0+0 uint32_t:4+4:0+0 VkCommandBuffer*:4+8:4+8
+vkBeginCommandBuffer VkCommandBuffer:4+8:0+0 VkCommandBufferBeginInfo*:4+8:16+32
+vkEndCommandBuffer VkCommandBuffer:4+8:0+0
+vkResetCommandBuffer VkCommandBuffer:4+8:0+0 VkCommandBufferResetFlags:4+4:0+0
+vkCmdBindPipeline VkCommandBuffer:4+8:0+0 VkPipelineBindPoint:4+4:0+0 VkPipeline:8+8:0+0
+vkCmdSetAttachmentFeedbackLoopEnableEXT VkCommandBuffer:4+8:0+0 VkImageAspectFlags:4+4:0+0
+vkCmdSetViewport VkCommandBuffer:4+8:0+0 uint32_t:4+4:0+0 uint32_t:4+4:0+0 VkViewport*:4+8:24+24
+vkCmdSetScissor VkCommandBuffer:4+8:0+0 uint32_t:4+4:0+0 uint32_t:4+4:0+0 VkRect2D*:4+8:16+16
+vkCmdSetLineWidth VkCommandBuffer:4+8:0+0 float:4+4:0+0
+vkCmdSetDepthBias VkCommandBuffer:4+8:0+0 float:4+4:0+0 float:4+4:0+0 float:4+4:0+0
+vkCmdSetBlendConstants VkCommandBuffer:4+8:0+0 float*:4+8:4+4
+vkCmdSetDepthBounds VkCommandBuffer:4+8:0+0 float:4+4:0+0 float:4+4:0+0
+vkCmdSetStencilCompareMask VkCommandBuffer:4+8:0+0 VkStencilFaceFlags:4+4:0+0 uint32_t:4+4:0+0
+vkCmdSetStencilWriteMask VkCommandBuffer:4+8:0+0 VkStencilFaceFlags:4+4:0+0 uint32_t:4+4:0+0
+vkCmdSetStencilReference VkCommandBuffer:4+8:0+0 VkStencilFaceFlags:4+4:0+0 uint32_t:4+4:0+0
+vkCmdBindDescriptorSets VkCommandBuffer:4+8:0+0 VkPipelineBindPoint:4+4:0+0 VkPipelineLayout:8+8:0+0 uint32_t:4+4:0+0 uint32_t:4+4:0+0 VkDescriptorSet*:4+8:8+8 uint32_t:4+4:0+0 uint32_t*:4+8:4+4
+vkCmdBindIndexBuffer VkCommandBuffer:4+8:0+0 VkBuffer:8+8:0+0 VkDeviceSize:8+8:0+0 VkIndexType:4+4:0+0
+vkCmdBindVertexBuffers VkCommandBuffer:4+8:0+0 uint32_t:4+4:0+0 uint32_t:4+4:0+0 VkBuffer*:4+8:8+8 VkDeviceSize*:4+8:8+8
+vkCmdDraw VkCommandBuffer:4+8:0+0 uint32_t:4+4:0+0 uint32_t:4+4:0+0 uint32_t:4+4:0+0 uint32_t:4+4:0+0
+vkCmdDrawIndexed VkCommandBuffer:4+8:0+0 uint32_t:4+4:0+0 uint32_t:4+4:0+0 uint32_t:4+4:0+0 int32_t:4+4:0+0 uint32_t:4+4:0+0
+vkCmdDrawMultiEXT VkCommandBuffer:4+8:0+0 uint32_t:4+4:0+0 VkMultiDrawInfoEXT*:4+8:8+8 uint32_t:4+4:0+0 uint32_t:4+4:0+0 uint32_t:4+4:0+0
+vkCmdDrawMultiIndexedEXT VkCommandBuffer:4+8:0+0 uint32_t:4+4:0+0 VkMultiDrawIndexedInfoEXT*:4+8:12+12 uint32_t:4+4:0+0 uint32_t:4+4:0+0 uint32_t:4+4:0+0 int32_t*:4+8:4+4
+vkCmdDrawIndirect VkCommandBuffer:4+8:0+0 VkBuffer:8+8:0+0 VkDeviceSize:8+8:0+0 uint32_t:4+4:0+0 uint32_t:4+4:0+0
+vkCmdDrawIndexedIndirect VkCommandBuffer:4+8:0+0 VkBuffer:8+8:0+0 VkDeviceSize:8+8:0+0 uint32_t:4+4:0+0 uint32_t:4+4:0+0
+vkCmdDispatch VkCommandBuffer:4+8:0+0 uint32_t:4+4:0+0 uint32_t:4+4:0+0 uint32_t:4+4:0+0
+vkCmdDispatchIndirect VkCommandBuffer:4+8:0+0 VkBuffer:8+8:0+0 VkDeviceSize:8+8:0+0
+vkCmdSubpassShadingHUAWEI VkCommandBuffer:4+8:0+0
+vkCmdDrawClusterHUAWEI VkCommandBuffer:4+8:0+0 uint32_t:4+4:0+0 uint32_t:4+4:0+0 uint32_t:4+4:0+0
+vkCmdDrawClusterIndirectHUAWEI VkCommandBuffer:4+8:0+0 VkBuffer:8+8:0+0 VkDeviceSize:8+8:0+0
+vkCmdUpdatePipelineIndirectBufferNV VkCommandBuffer:4+8:0+0 VkPipelineBindPoint:4+4:0+0 VkPipeline:8+8:0+0
+vkCmdCopyBuffer VkCommandBuffer:4+8:0+0 VkBuffer:8+8:0+0 VkBuffer:8+8:0+0 uint32_t:4+4:0+0 VkBufferCopy*:4+8:24+24
+vkCmdCopyImage VkCommandBuffer:4+8:0+0 VkImage:8+8:0+0 VkImageLayout:4+4:0+0 VkImage:8+8:0+0 VkImageLayout:4+4:0+0 uint32_t:4+4:0+0 VkImageCopy*:4+8:68+68
+vkCmdBlitImage VkCommandBuffer:4+8:0+0 VkImage:8+8:0+0 VkImageLayout:4+4:0+0 VkImage:8+8:0+0 VkImageLayout:4+4:0+0 uint32_t:4+4:0+0 VkImageBlit*:4+8:80+80 VkFilter:4+4:0+0
+vkCmdCopyBufferToImage VkCommandBuffer:4+8:0+0 VkBuffer:8+8:0+0 VkImage:8+8:0+0 VkImageLayout:4+4:0+0 uint32_t:4+4:0+0 VkBufferImageCopy*:4+8:56+56
+vkCmdCopyImageToBuffer VkCommandBuffer:4+8:0+0 VkImage:8+8:0+0 VkImageLayout:4+4:0+0 VkBuffer:8+8:0+0 uint32_t:4+4:0+0 VkBufferImageCopy*:4+8:56+56
+vkCmdCopyMemoryIndirectNV VkCommandBuffer:4+8:0+0 VkDeviceAddress:8+8:0+0 uint32_t:4+4:0+0 uint32_t:4+4:0+0
+vkCmdCopyMemoryToImageIndirectNV VkCommandBuffer:4+8:0+0 VkDeviceAddress:8+8:0+0 uint32_t:4+4:0+0 uint32_t:4+4:0+0 VkImage:8+8:0+0 VkImageLayout:4+4:0+0 VkImageSubresourceLayers*:4+8:16+16
+vkCmdUpdateBuffer VkCommandBuffer:4+8:0+0 VkBuffer:8+8:0+0 VkDeviceSize:8+8:0+0 VkDeviceSize:8+8:0+0 void*:4+8:0+0
+vkCmdFillBuffer VkCommandBuffer:4+8:0+0 VkBuffer:8+8:0+0 VkDeviceSize:8+8:0+0 VkDeviceSize:8+8:0+0 uint32_t:4+4:0+0
+vkCmdClearColorImage VkCommandBuffer:4+8:0+0 VkImage:8+8:0+0 VkImageLayout:4+4:0+0 VkClearColorValue*:4+8:16+16 uint32_t:4+4:0+0 VkImageSubresourceRange*:4+8:20+20
+vkCmdClearDepthStencilImage VkCommandBuffer:4+8:0+0 VkImage:8+8:0+0 VkImageLayout:4+4:0+0 VkClearDepthStencilValue*:4+8:8+8 uint32_t:4+4:0+0 VkImageSubresourceRange*:4+8:20+20
+vkCmdClearAttachments VkCommandBuffer:4+8:0+0 uint32_t:4+4:0+0 VkClearAttachment*:4+8:24+24 uint32_t:4+4:0+0 VkClearRect*:4+8:24+24
+vkCmdResolveImage VkCommandBuffer:4+8:0+0 VkImage:8+8:0+0 VkImageLayout:4+4:0+0 VkImage:8+8:0+0 VkImageLayout:4+4:0+0 uint32_t:4+4:0+0 VkImageResolve*:4+8:68+68
+vkCmdSetEvent VkCommandBuffer:4+8:0+0 VkEvent:8+8:0+0 VkPipelineStageFlags:4+4:0+0
+vkCmdResetEvent VkCommandBuffer:4+8:0+0 VkEvent:8+8:0+0 VkPipelineStageFlags:4+4:0+0
+vkCmdWaitEvents VkCommandBuffer:4+8:0+0 uint32_t:4+4:0+0 VkEvent*:4+8:8+8 VkPipelineStageFlags:4+4:0+0 VkPipelineStageFlags:4+4:0+0 uint32_t:4+4:0+0 VkMemoryBarrier*:4+8:16+24 uint32_t:4+4:0+0 VkBufferMemoryBarrier*:4+8:48+56 uint32_t:4+4:0+0 VkImageMemoryBarrier*:4+8:64+72
+vkCmdPipelineBarrier VkCommandBuffer:4+8:0+0 VkPipelineStageFlags:4+4:0+0 VkPipelineStageFlags:4+4:0+0 VkDependencyFlags:4+4:0+0 uint32_t:4+4:0+0 VkMemoryBarrier*:4+8:16+24 uint32_t:4+4:0+0 VkBufferMemoryBarrier*:4+8:48+56 uint32_t:4+4:0+0 VkImageMemoryBarrier*:4+8:64+72
+vkCmdBeginQuery VkCommandBuffer:4+8:0+0 VkQueryPool:8+8:0+0 uint32_t:4+4:0+0 VkQueryControlFlags:4+4:0+0
+vkCmdEndQuery VkCommandBuffer:4+8:0+0 VkQueryPool:8+8:0+0 uint32_t:4+4:0+0
+vkCmdBeginConditionalRenderingEXT VkCommandBuffer:4+8:0+0 VkConditionalRenderingBeginInfoEXT*:4+8:32+40
+vkCmdEndConditionalRenderingEXT VkCommandBuffer:4+8:0+0
+vkCmdResetQueryPool VkCommandBuffer:4+8:0+0 VkQueryPool:8+8:0+0 uint32_t:4+4:0+0 uint32_t:4+4:0+0
+vkCmdWriteTimestamp VkCommandBuffer:4+8:0+0 VkPipelineStageFlagBits:4+4:0+0 VkQueryPool:8+8:0+0 uint32_t:4+4:0+0
+vkCmdCopyQueryPoolResults VkCommandBuffer:4+8:0+0 VkQueryPool:8+8:0+0 uint32_t:4+4:0+0 uint32_t:4+4:0+0 VkBuffer:8+8:0+0 VkDeviceSize:8+8:0+0 VkDeviceSize:8+8:0+0 VkQueryResultFlags:4+4:0+0
+vkCmdPushConstants VkCommandBuffer:4+8:0+0 VkPipelineLayout:8+8:0+0 VkShaderStageFlags:4+4:0+0 uint32_t:4+4:0+0 uint32_t:4+4:0+0 void*:4+8:0+0
+vkCmdBeginRenderPass VkCommandBuffer:4+8:0+0 VkRenderPassBeginInfo*:4+8:48+64 VkSubpassContents:4+4:0+0
+vkCmdNextSubpass VkCommandBuffer:4+8:0+0 VkSubpassContents:4+4:0+0
+vkCmdEndRenderPass VkCommandBuffer:4+8:0+0
+vkCmdExecuteCommands VkCommandBuffer:4+8:0+0 uint32_t:4+4:0+0 VkCommandBuffer*:4+8:4+8
+vkCreateAndroidSurfaceKHR -
+vkGetPhysicalDeviceDisplayPropertiesKHR VkPhysicalDevice:4+8:0+0 uint32_t*:4+8:4+4 VkDisplayPropertiesKHR*:4+8:40+48
+vkGetPhysicalDeviceDisplayPlanePropertiesKHR VkPhysicalDevice:4+8:0+0 uint32_t*:4+8:4+4 VkDisplayPlanePropertiesKHR*:4+8:16+16
+vkGetDisplayPlaneSupportedDisplaysKHR VkPhysicalDevice:4+8:0+0 uint32_t:4+4:0+0 uint32_t*:4+8:4+4 VkDisplayKHR*:4+8:8+8
+vkGetDisplayModePropertiesKHR VkPhysicalDevice:4+8:0+0 VkDisplayKHR:8+8:0+0 uint32_t*:4+8:4+4 VkDisplayModePropertiesKHR*:4+8:24+24
+vkCreateDisplayModeKHR VkPhysicalDevice:4+8:0+0 VkDisplayKHR:8+8:0+0 VkDisplayModeCreateInfoKHR*:4+8:24+32 VkAllocationCallbacks*:4+8:24+48 VkDisplayModeKHR*:4+8:8+8
+vkGetDisplayPlaneCapabilitiesKHR VkPhysicalDevice:4+8:0+0 VkDisplayModeKHR:8+8:0+0 uint32_t:4+4:0+0 VkDisplayPlaneCapabilitiesKHR*:4+8:68+68
+vkCreateDisplayPlaneSurfaceKHR VkInstance:4+8:0+0 VkDisplaySurfaceCreateInfoKHR*:4+8:56+64 VkAllocationCallbacks*:4+8:24+48 VkSurfaceKHR*:4+8:8+8
+vkCreateSharedSwapchainsKHR VkDevice:4+8:0+0 uint32_t:4+4:0+0 VkSwapchainCreateInfoKHR*:4+8:88+104 VkAllocationCallbacks*:4+8:24+48 VkSwapchainKHR*:4+8:8+8
+vkDestroySurfaceKHR VkInstance:4+8:0+0 VkSurfaceKHR:8+8:0+0 VkAllocationCallbacks*:4+8:24+48
+vkGetPhysicalDeviceSurfaceSupportKHR VkPhysicalDevice:4+8:0+0 uint32_t:4+4:0+0 VkSurfaceKHR:8+8:0+0 VkBool32*:4+8:4+4
+vkGetPhysicalDeviceSurfaceCapabilitiesKHR VkPhysicalDevice:4+8:0+0 VkSurfaceKHR:8+8:0+0 VkSurfaceCapabilitiesKHR*:4+8:52+52
+vkGetPhysicalDeviceSurfaceFormatsKHR VkPhysicalDevice:4+8:0+0 VkSurfaceKHR:8+8:0+0 uint32_t*:4+8:4+4 VkSurfaceFormatKHR*:4+8:8+8
+vkGetPhysicalDeviceSurfacePresentModesKHR VkPhysicalDevice:4+8:0+0 VkSurfaceKHR:8+8:0+0 uint32_t*:4+8:4+4 VkPresentModeKHR*:4+8:4+4
+vkCreateSwapchainKHR VkDevice:4+8:0+0 VkSwapchainCreateInfoKHR*:4+8:88+104 VkAllocationCallbacks*:4+8:24+48 VkSwapchainKHR*:4+8:8+8
+vkDestroySwapchainKHR VkDevice:4+8:0+0 VkSwapchainKHR:8+8:0+0 VkAllocationCallbacks*:4+8:24+48
+vkGetSwapchainImagesKHR VkDevice:4+8:0+0 VkSwapchainKHR:8+8:0+0 uint32_t*:4+8:4+4 VkImage*:4+8:8+8
+vkAcquireNextImageKHR VkDevice:4+8:0+0 VkSwapchainKHR:8+8:0+0 uint64_t:8+8:0+0 VkSemaphore:8+8:0+0 VkFence:8+8:0+0 uint32_t*:4+8:4+4
+vkQueuePresentKHR VkQueue:4+8:0+0 VkPresentInfoKHR*:4+8:32+64
+vkCreateViSurfaceNN -
+vkCreateWaylandSurfaceKHR -
+vkGetPhysicalDeviceWaylandPresentationSupportKHR -
+vkCreateWin32SurfaceKHR VkInstance:4+8:0+0 VkWin32SurfaceCreateInfoKHR*:4+8:20+40 VkAllocationCallbacks*:4+8:24+48 VkSurfaceKHR*:4+8:8+8
+vkGetPhysicalDeviceWin32PresentationSupportKHR VkPhysicalDevice:4+8:0+0 uint32_t:4+4:0+0
+vkCreateXlibSurfaceKHR -
+vkGetPhysicalDeviceXlibPresentationSupportKHR -
+vkCreateXcbSurfaceKHR -
+vkGetPhysicalDeviceXcbPresentationSupportKHR -
+vkCreateDirectFBSurfaceEXT -
+vkGetPhysicalDeviceDirectFBPresentationSupportEXT -
+vkCreateImagePipeSurfaceFUCHSIA -
+vkCreateStreamDescriptorSurfaceGGP -
+vkCreateScreenSurfaceQNX -
+vkGetPhysicalDeviceScreenPresentationSupportQNX -
+vkCreateDebugReportCallbackEXT -
+vkDestroyDebugReportCallbackEXT VkInstance:4+8:0+0 VkDebugReportCallbackEXT:8+8:0+0 VkAllocationCallbacks*:4+8:24+48
+vkDebugReportMessageEXT VkInstance:4+8:0+0 VkDebugReportFlagsEXT:4+4:0+0 VkDebugReportObjectTypeEXT:4+4:0+0 uint64_t:8+8:0+0 size_t:4+8:0+0 int32_t:4+4:0+0 char*:4+8:1+1 char*:4+8:1+1
+vkDebugMarkerSetObjectNameEXT VkDevice:4+8:0+0 VkDebugMarkerObjectNameInfoEXT*:4+8:32+40
+vkDebugMarkerSetObjectTagEXT VkDevice:4+8:0+0 VkDebugMarkerObjectTagInfoEXT*:4+8:40+56
+vkCmdDebugMarkerBeginEXT VkCommandBuffer:4+8:0+0 VkDebugMarkerMarkerInfoEXT*:4+8:28+40
+vkCmdDebugMarkerEndEXT VkCommandBuffer:4+8:0+0
+vkCmdDebugMarkerInsertEXT VkCommandBuffer:4+8:0+0 VkDebugMarkerMarkerInfoEXT*:4+8:28+40
+vkGetPhysicalDeviceExternalImageFormatPropertiesNV VkPhysicalDevice:4+8:0+0 VkFormat:4+4:0+0 VkImageType:4+4:0+0 VkImageTiling:4+4:0+0 VkImageUsageFlags:4+4:0+0 VkImageCreateFlags:4+4:0+0 VkExternalMemoryHandleTypeFlagsNV:4+4:0+0 VkExternalImageFormatPropertiesNV*:4+8:48+48
+vkGetMemoryWin32HandleNV VkDevice:4+8:0+0 VkDeviceMemory:8+8:0+0 VkExternalMemoryHandleTypeFlagsNV:4+4:0+0 HANDLE*:4+8:4+8
+vkCmdExecuteGeneratedCommandsNV VkCommandBuffer:4+8:0+0 VkBool32:4+4:0+0 VkGeneratedCommandsInfoNV*:4+8:104+120
+vkCmdPreprocessGeneratedCommandsNV VkCommandBuffer:4+8:0+0 VkGeneratedCommandsInfoNV*:4+8:104+120
+vkCmdBindPipelineShaderGroupNV VkCommandBuffer:4+8:0+0 VkPipelineBindPoint:4+4:0+0 VkPipeline:8+8:0+0 uint32_t:4+4:0+0
+vkGetGeneratedCommandsMemoryRequirementsNV VkDevice:4+8:0+0 VkGeneratedCommandsMemoryRequirementsInfoNV*:4+8:40+48 VkMemoryRequirements2*:4+8:32+40
+vkCreateIndirectCommandsLayoutNV VkDevice:4+8:0+0 VkIndirectCommandsLayoutCreateInfoNV*:4+8:32+56 VkAllocationCallbacks*:4+8:24+48 VkIndirectCommandsLayoutNV*:4+8:8+8
+vkDestroyIndirectCommandsLayoutNV VkDevice:4+8:0+0 VkIndirectCommandsLayoutNV:8+8:0+0 VkAllocationCallbacks*:4+8:24+48
+vkGetPhysicalDeviceFeatures2 VkPhysicalDevice:4+8:0+0 VkPhysicalDeviceFeatures2*:4+8:228+240
+vkGetPhysicalDeviceFeatures2KHR VkPhysicalDevice:4+8:0+0 VkPhysicalDeviceFeatures2*:4+8:228+240
+vkGetPhysicalDeviceProperties2 VkPhysicalDevice:4+8:0+0 VkPhysicalDeviceProperties2*:4+8:824+840
+vkGetPhysicalDeviceProperties2KHR VkPhysicalDevice:4+8:0+0 VkPhysicalDeviceProperties2*:4+8:824+840
+vkGetPhysicalDeviceFormatProperties2 VkPhysicalDevice:4+8:0+0 VkFormat:4+4:0+0 VkFormatProperties2*:4+8:20+32
+vkGetPhysicalDeviceFormatProperties2KHR VkPhysicalDevice:4+8:0+0 VkFormat:4+4:0+0 VkFormatProperties2*:4+8:20+32
+vkGetPhysicalDeviceImageFormatProperties2 VkPhysicalDevice:4+8:0+0 VkPhysicalDeviceImageFormatInfo2*:4+8:28+40 VkImageFormatProperties2*:4+8:40+48
+vkGetPhysicalDeviceImageFormatProperties2KHR VkPhysicalDevice:4+8:0+0 VkPhysicalDeviceImageFormatInfo2*:4+8:28+40 VkImageFormatProperties2*:4+8:40+48
+vkGetPhysicalDeviceQueueFamilyProperties2 VkPhysicalDevice:4+8:0+0 uint32_t*:4+8:4+4 VkQueueFamilyProperties2*:4+8:32+40
+vkGetPhysicalDeviceQueueFamilyProperties2KHR VkPhysicalDevice:4+8:0+0 uint32_t*:4+8:4+4 VkQueueFamilyProperties2*:4+8:32+40
+vkGetPhysicalDeviceMemoryProperties2 VkPhysicalDevice:4+8:0+0 VkPhysicalDeviceMemoryProperties2*:4+8:528+536
+vkGetPhysicalDeviceMemoryProperties2KHR VkPhysicalDevice:4+8:0+0 VkPhysicalDeviceMemoryProperties2*:4+8:528+536
+vkGetPhysicalDeviceSparseImageFormatProperties2 VkPhysicalDevice:4+8:0+0 VkPhysicalDeviceSparseImageFormatInfo2*:4+8:28+40 uint32_t*:4+8:4+4 VkSparseImageFormatProperties2*:4+8:28+40
+vkGetPhysicalDeviceSparseImageFormatProperties2KHR VkPhysicalDevice:4+8:0+0 VkPhysicalDeviceSparseImageFormatInfo2*:4+8:28+40 uint32_t*:4+8:4+4 VkSparseImageFormatProperties2*:4+8:28+40
+vkCmdPushDescriptorSetKHR VkCommandBuffer:4+8:0+0 VkPipelineBindPoint:4+4:0+0 VkPipelineLayout:8+8:0+0 uint32_t:4+4:0+0 uint32_t:4+4:0+0 VkWriteDescriptorSet*:4+8:48+64
+vkTrimCommandPool VkDevice:4+8:0+0 VkCommandPool:8+8:0+0 VkCommandPoolTrimFlags:4+4:0+0
+vkTrimCommandPoolKHR VkDevice:4+8:0+0 VkCommandPool:8+8:0+0 VkCommandPoolTrimFlags:4+4:0+0
+vkGetPhysicalDeviceExternalBufferProperties VkPhysicalDevice:4+8:0+0 VkPhysicalDeviceExternalBufferInfo*:4+8:20+32 VkExternalBufferProperties*:4+8:20+32
+vkGetPhysicalDeviceExternalBufferPropertiesKHR VkPhysicalDevice:4+8:0+0 VkPhysicalDeviceExternalBufferInfo*:4+8:20+32 VkExternalBufferProperties*:4+8:20+32
+vkGetMemoryWin32HandleKHR VkDevice:4+8:0+0 VkMemoryGetWin32HandleInfoKHR*:4+8:24+32 HANDLE*:4+8:4+8
+vkGetMemoryWin32HandlePropertiesKHR VkDevice:4+8:0+0 VkExternalMemoryHandleTypeFlagBits:4+4:0+0 HANDLE:4+8:0+0 VkMemoryWin32HandlePropertiesKHR*:4+8:12+24
+vkGetMemoryFdKHR VkDevice:4+8:0+0 VkMemoryGetFdInfoKHR*:4+8:24+32 int*:4+8:4+4
+vkGetMemoryFdPropertiesKHR VkDevice:4+8:0+0 VkExternalMemoryHandleTypeFlagBits:4+4:0+0 int:4+4:0+0 VkMemoryFdPropertiesKHR*:4+8:12+24
+vkGetMemoryZirconHandleFUCHSIA -
+vkGetMemoryZirconHandlePropertiesFUCHSIA -
+vkGetMemoryRemoteAddressNV VkDevice:4+8:0+0 VkMemoryGetRemoteAddressInfoNV*:4+8:24+32 VkRemoteAddressNV*:4+8:4+8
+vkGetPhysicalDeviceExternalSemaphoreProperties VkPhysicalDevice:4+8:0+0 VkPhysicalDeviceExternalSemaphoreInfo*:4+8:12+24 VkExternalSemaphoreProperties*:4+8:20+32
+vkGetPhysicalDeviceExternalSemaphorePropertiesKHR VkPhysicalDevice:4+8:0+0 VkPhysicalDeviceExternalSemaphoreInfo*:4+8:12+24 VkExternalSemaphoreProperties*:4+8:20+32
+vkGetSemaphoreWin32HandleKHR VkDevice:4+8:0+0 VkSemaphoreGetWin32HandleInfoKHR*:4+8:24+32 HANDLE*:4+8:4+8
+vkImportSemaphoreWin32HandleKHR VkDevice:4+8:0+0 VkImportSemaphoreWin32HandleInfoKHR*:4+8:32+48
+vkGetSemaphoreFdKHR VkDevice:4+8:0+0 VkSemaphoreGetFdInfoKHR*:4+8:24+32 int*:4+8:4+4
+vkImportSemaphoreFdKHR VkDevice:4+8:0+0 VkImportSemaphoreFdInfoKHR*:4+8:32+40
+vkGetSemaphoreZirconHandleFUCHSIA -
+vkImportSemaphoreZirconHandleFUCHSIA -
+vkGetPhysicalDeviceExternalFenceProperties VkPhysicalDevice:4+8:0+0 VkPhysicalDeviceExternalFenceInfo*:4+8:12+24 VkExternalFenceProperties*:4+8:20+32
+vkGetPhysicalDeviceExternalFencePropertiesKHR VkPhysicalDevice:4+8:0+0 VkPhysicalDeviceExternalFenceInfo*:4+8:12+24 VkExternalFenceProperties*:4+8:20+32
+vkGetFenceWin32HandleKHR VkDevice:4+8:0+0 VkFenceGetWin32HandleInfoKHR*:4+8:24+32 HANDLE*:4+8:4+8
+vkImportFenceWin32HandleKHR VkDevice:4+8:0+0 VkImportFenceWin32HandleInfoKHR*:4+8:32+48
+vkGetFenceFdKHR VkDevice:4+8:0+0 VkFenceGetFdInfoKHR*:4+8:24+32 int*:4+8:4+4
+vkImportFenceFdKHR VkDevice:4+8:0+0 VkImportFenceFdInfoKHR*:4+8:32+40
+vkReleaseDisplayEXT VkPhysicalDevice:4+8:0+0 VkDisplayKHR:8+8:0+0
+vkAcquireXlibDisplayEXT -
+vkGetRandROutputDisplayEXT -
+vkAcquireWinrtDisplayNV VkPhysicalDevice:4+8:0+0 VkDisplayKHR:8+8:0+0
+vkGetWinrtDisplayNV VkPhysicalDevice:4+8:0+0 uint32_t:4+4:0+0 VkDisplayKHR*:4+8:8+8
+vkDisplayPowerControlEXT VkDevice:4+8:0+0 VkDisplayKHR:8+8:0+0 VkDisplayPowerInfoEXT*:4+8:12+24
+vkRegisterDeviceEventEXT VkDevice:4+8:0+0 VkDeviceEventInfoEXT*:4+8:12+24 VkAllocationCallbacks*:4+8:24+48 VkFence*:4+8:8+8
+vkRegisterDisplayEventEXT VkDevice:4+8:0+0 VkDisplayKHR:8+8:0+0 VkDisplayEventInfoEXT*:4+8:12+24 VkAllocationCallbacks*:4+8:24+48 VkFence*:4+8:8+8
+vkGetSwapchainCounterEXT VkDevice:4+8:0+0 VkSwapchainKHR:8+8:0+0 VkSurfaceCounterFlagBitsEXT:4+4:0+0 uint64_t*:4+8:8+8
+vkGetPhysicalDeviceSurfaceCapabilities2EXT VkPhysicalDevice:4+8:0+0 VkSurfaceKHR:8+8:0+0 VkSurfaceCapabilities2EXT*:4+8:64+72
+vkEnumeratePhysicalDeviceGroups VkInstance:4+8:0+0 uint32_t*:4+8:4+4 VkPhysicalDeviceGroupProperties*:4+8:144+288
+vkEnumeratePhysicalDeviceGroupsKHR VkInstance:4+8:0+0 uint32_t*:4+8:4+4 VkPhysicalDeviceGroupProperties*:4+8:144+288
+vkGetDeviceGroupPeerMemoryFeatures VkDevice:4+8:0+0 uint32_t:4+4:0+0 uint32_t:4+4:0+0 uint32_t:4+4:0+0 VkPeerMemoryFeatureFlags*:4+8:4+4
+vkGetDeviceGroupPeerMemoryFeaturesKHR VkDevice:4+8:0+0 uint32_t:4+4:0+0 uint32_t:4+4:0+0 uint32_t:4+4:0+0 VkPeerMemoryFeatureFlags*:4+8:4+4
+vkBindBufferMemory2 VkDevice:4+8:0+0 uint32_t:4+4:0+0 VkBindBufferMemoryInfo*:4+8:32+40
+vkBindBufferMemory2KHR VkDevice:4+8:0+0 uint32_t:4+4:0+0 VkBindBufferMemoryInfo*:4+8:32+40
+vkBindImageMemory2 VkDevice:4+8:0+0 uint32_t:4+4:0+0 VkBindImageMemoryInfo*:4+8:32+40
+vkBindImageMemory2KHR VkDevice:4+8:0+0 uint32_t:4+4:0+0 VkBindImageMemoryInfo*:4+8:32+40
+vkCmdSetDeviceMask VkCommandBuffer:4+8:0+0 uint32_t:4+4:0+0
+vkCmdSetDeviceMaskKHR VkCommandBuffer:4+8:0+0 uint32_t:4+4:0+0
+vkGetDeviceGroupPresentCapabilitiesKHR VkDevice:4+8:0+0 VkDeviceGroupPresentCapabilitiesKHR*:4+8:140+152
+vkGetDeviceGroupSurfacePresentModesKHR VkDevice:4+8:0+0 VkSurfaceKHR:8+8:0+0 VkDeviceGroupPresentModeFlagsKHR*:4+8:4+4
+vkAcquireNextImage2KHR VkDevice:4+8:0+0 VkAcquireNextImageInfoKHR*:4+8:48+56 uint32_t*:4+8:4+4
+vkCmdDispatchBase VkCommandBuffer:4+8:0+0 uint32_t:4+4:0+0 uint32_t:4+4:0+0 uint32_t:4+4:0+0 uint32_t:4+4:0+0 uint32_t:4+4:0+0 uint32_t:4+4:0+0
+vkCmdDispatchBaseKHR VkCommandBuffer:4+8:0+0 uint32_t:4+4:0+0 uint32_t:4+4:0+0 uint32_t:4+4:0+0 uint32_t:4+4:0+0 uint32_t:4+4:0+0 uint32_t:4+4:0+0
+vkGetPhysicalDevicePresentRectanglesKHR VkPhysicalDevice:4+8:0+0 VkSurfaceKHR:8+8:0+0 uint32_t*:4+8:4+4 VkRect2D*:4+8:16+16
+vkCreateDescriptorUpdateTemplate VkDevice:4+8:0+0 VkDescriptorUpdateTemplateCreateInfo*:4+8:56+72 VkAllocationCallbacks*:4+8:24+48 VkDescriptorUpdateTemplate*:4+8:8+8
+vkCreateDescriptorUpdateTemplateKHR VkDevice:4+8:0+0 VkDescriptorUpdateTemplateCreateInfo*:4+8:56+72 VkAllocationCallbacks*:4+8:24+48 VkDescriptorUpdateTemplate*:4+8:8+8
+vkDestroyDescriptorUpdateTemplate VkDevice:4+8:0+0 VkDescriptorUpdateTemplate:8+8:0+0 VkAllocationCallbacks*:4+8:24+48
+vkDestroyDescriptorUpdateTemplateKHR VkDevice:4+8:0+0 VkDescriptorUpdateTemplate:8+8:0+0 VkAllocationCallbacks*:4+8:24+48
+vkUpdateDescriptorSetWithTemplate VkDevice:4+8:0+0 VkDescriptorSet:8+8:0+0 VkDescriptorUpdateTemplate:8+8:0+0 void*:4+8:0+0
+vkUpdateDescriptorSetWithTemplateKHR VkDevice:4+8:0+0 VkDescriptorSet:8+8:0+0 VkDescriptorUpdateTemplate:8+8:0+0 void*:4+8:0+0
+vkCmdPushDescriptorSetWithTemplateKHR VkCommandBuffer:4+8:0+0 VkDescriptorUpdateTemplate:8+8:0+0 VkPipelineLayout:8+8:0+0 uint32_t:4+4:0+0 void*:4+8:0+0
+vkSetHdrMetadataEXT VkDevice:4+8:0+0 uint32_t:4+4:0+0 VkSwapchainKHR*:4+8:8+8 VkHdrMetadataEXT*:4+8:56+64
+vkGetSwapchainStatusKHR VkDevice:4+8:0+0 VkSwapchainKHR:8+8:0+0
+vkGetRefreshCycleDurationGOOGLE VkDevice:4+8:0+0 VkSwapchainKHR:8+8:0+0 VkRefreshCycleDurationGOOGLE*:4+8:8+8
+vkGetPastPresentationTimingGOOGLE VkDevice:4+8:0+0 VkSwapchainKHR:8+8:0+0 uint32_t*:4+8:4+4 VkPastPresentationTimingGOOGLE*:4+8:40+40
+vkCreateIOSSurfaceMVK -
+vkCreateMacOSSurfaceMVK -
+vkCreateMetalSurfaceEXT -
+vkCmdSetViewportWScalingNV VkCommandBuffer:4+8:0+0 uint32_t:4+4:0+0 uint32_t:4+4:0+0 VkViewportWScalingNV*:4+8:8+8
+vkCmdSetDiscardRectangleEXT VkCommandBuffer:4+8:0+0 uint32_t:4+4:0+0 uint32_t:4+4:0+0 VkRect2D*:4+8:16+16
+vkCmdSetDiscardRectangleEnableEXT VkCommandBuffer:4+8:0+0 VkBool32:4+4:0+0
+vkCmdSetDiscardRectangleModeEXT VkCommandBuffer:4+8:0+0 VkDiscardRectangleModeEXT:4+4:0+0
+vkCmdSetSampleLocationsEXT VkCommandBuffer:4+8:0+0 VkSampleLocationsInfoEXT*:4+8:28+40
+vkGetPhysicalDeviceMultisamplePropertiesEXT VkPhysicalDevice:4+8:0+0 VkSampleCountFlagBits:4+4:0+0 VkMultisamplePropertiesEXT*:4+8:16+24
+vkGetPhysicalDeviceSurfaceCapabilities2KHR VkPhysicalDevice:4+8:0+0 VkPhysicalDeviceSurfaceInfo2KHR*:4+8:16+24 VkSurfaceCapabilities2KHR*:4+8:60+72
+vkGetPhysicalDeviceSurfaceFormats2KHR VkPhysicalDevice:4+8:0+0 VkPhysicalDeviceSurfaceInfo2KHR*:4+8:16+24 uint32_t*:4+8:4+4 VkSurfaceFormat2KHR*:4+8:16+24
+vkGetPhysicalDeviceDisplayProperties2KHR VkPhysicalDevice:4+8:0+0 uint32_t*:4+8:4+4 VkDisplayProperties2KHR*:4+8:48+64
+vkGetPhysicalDeviceDisplayPlaneProperties2KHR VkPhysicalDevice:4+8:0+0 uint32_t*:4+8:4+4 VkDisplayPlaneProperties2KHR*:4+8:24+32
+vkGetDisplayModeProperties2KHR VkPhysicalDevice:4+8:0+0 VkDisplayKHR:8+8:0+0 uint32_t*:4+8:4+4 VkDisplayModeProperties2KHR*:4+8:32+40
+vkGetDisplayPlaneCapabilities2KHR VkPhysicalDevice:4+8:0+0 VkDisplayPlaneInfo2KHR*:4+8:24+32 VkDisplayPlaneCapabilities2KHR*:4+8:76+88
+vkGetBufferMemoryRequirements2 VkDevice:4+8:0+0 VkBufferMemoryRequirementsInfo2*:4+8:16+24 VkMemoryRequirements2*:4+8:32+40
+vkGetBufferMemoryRequirements2KHR VkDevice:4+8:0+0 VkBufferMemoryRequirementsInfo2*:4+8:16+24 VkMemoryRequirements2*:4+8:32+40
+vkGetImageMemoryRequirements2 VkDevice:4+8:0+0 VkImageMemoryRequirementsInfo2*:4+8:16+24 VkMemoryRequirements2*:4+8:32+40
+vkGetImageMemoryRequirements2KHR VkDevice:4+8:0+0 VkImageMemoryRequirementsInfo2*:4+8:16+24 VkMemoryRequirements2*:4+8:32+40
+vkGetImageSparseMemoryRequirements2 VkDevice:4+8:0+0 VkImageSparseMemoryRequirementsInfo2*:4+8:16+24 uint32_t*:4+8:4+4 VkSparseImageMemoryRequirements2*:4+8:56+64
+vkGetImageSparseMemoryRequirements2KHR VkDevice:4+8:0+0 VkImageSparseMemoryRequirementsInfo2*:4+8:16+24 uint32_t*:4+8:4+4 VkSparseImageMemoryRequirements2*:4+8:56+64
+vkGetDeviceBufferMemoryRequirements VkDevice:4+8:0+0 VkDeviceBufferMemoryRequirements*:4+8:12+24 VkMemoryRequirements2*:4+8:32+40
+vkGetDeviceBufferMemoryRequirementsKHR VkDevice:4+8:0+0 VkDeviceBufferMemoryRequirements*:4+8:12+24 VkMemoryRequirements2*:4+8:32+40
+vkGetDeviceImageMemoryRequirements VkDevice:4+8:0+0 VkDeviceImageMemoryRequirements*:4+8:16+32 VkMemoryRequirements2*:4+8:32+40
+vkGetDeviceImageMemoryRequirementsKHR VkDevice:4+8:0+0 VkDeviceImageMemoryRequirements*:4+8:16+32 VkMemoryRequirements2*:4+8:32+40
+vkGetDeviceImageSparseMemoryRequirements VkDevice:4+8:0+0 VkDeviceImageMemoryRequirements*:4+8:16+32 uint32_t*:4+8:4+4 VkSparseImageMemoryRequirements2*:4+8:56+64
+vkGetDeviceImageSparseMemoryRequirementsKHR VkDevice:4+8:0+0 VkDeviceImageMemoryRequirements*:4+8:16+32 uint32_t*:4+8:4+4 VkSparseImageMemoryRequirements2*:4+8:56+64
+vkCreateSamplerYcbcrConversion VkDevice:4+8:0+0 VkSamplerYcbcrConversionCreateInfo*:4+8:52+64 VkAllocationCallbacks*:4+8:24+48 VkSamplerYcbcrConversion*:4+8:8+8
+vkCreateSamplerYcbcrConversionKHR VkDevice:4+8:0+0 VkSamplerYcbcrConversionCreateInfo*:4+8:52+64 VkAllocationCallbacks*:4+8:24+48 VkSamplerYcbcrConversion*:4+8:8+8
+vkDestroySamplerYcbcrConversion VkDevice:4+8:0+0 VkSamplerYcbcrConversion:8+8:0+0 VkAllocationCallbacks*:4+8:24+48
+vkDestroySamplerYcbcrConversionKHR VkDevice:4+8:0+0 VkSamplerYcbcrConversion:8+8:0+0 VkAllocationCallbacks*:4+8:24+48
+vkGetDeviceQueue2 VkDevice:4+8:0+0 VkDeviceQueueInfo2*:4+8:20+32 VkQueue*:4+8:4+8
+vkCreateValidationCacheEXT VkDevice:4+8:0+0 VkValidationCacheCreateInfoEXT*:4+8:20+40 VkAllocationCallbacks*:4+8:24+48 VkValidationCacheEXT*:4+8:8+8
+vkDestroyValidationCacheEXT VkDevice:4+8:0+0 VkValidationCacheEXT:8+8:0+0 VkAllocationCallbacks*:4+8:24+48
+vkGetValidationCacheDataEXT VkDevice:4+8:0+0 VkValidationCacheEXT:8+8:0+0 size_t*:4+8:4+8 void*:4+8:0+0
+vkMergeValidationCachesEXT VkDevice:4+8:0+0 VkValidationCacheEXT:8+8:0+0 uint32_t:4+4:0+0 VkValidationCacheEXT*:4+8:8+8
+vkGetDescriptorSetLayoutSupport VkDevice:4+8:0+0 VkDescriptorSetLayoutCreateInfo*:4+8:20+32 VkDescriptorSetLayoutSupport*:4+8:12+24
+vkGetDescriptorSetLayoutSupportKHR VkDevice:4+8:0+0 VkDescriptorSetLayoutCreateInfo*:4+8:20+32 VkDescriptorSetLayoutSupport*:4+8:12+24
+vkGetShaderInfoAMD VkDevice:4+8:0+0 VkPipeline:8+8:0+0 VkShaderStageFlagBits:4+4:0+0 VkShaderInfoTypeAMD:4+4:0+0 size_t*:4+8:4+8 void*:4+8:0+0
+vkSetLocalDimmingAMD VkDevice:4+8:0+0 VkSwapchainKHR:8+8:0+0 VkBool32:4+4:0+0
+vkGetPhysicalDeviceCalibrateableTimeDomainsKHR VkPhysicalDevice:4+8:0+0 uint32_t*:4+8:4+4 VkTimeDomainKHR*:4+8:4+4
+vkGetPhysicalDeviceCalibrateableTimeDomainsEXT VkPhysicalDevice:4+8:0+0 uint32_t*:4+8:4+4 VkTimeDomainKHR*:4+8:4+4
+vkGetCalibratedTimestampsKHR VkDevice:4+8:0+0 uint32_t:4+4:0+0 VkCalibratedTimestampInfoKHR*:4+8:12+24 uint64_t*:4+8:8+8 uint64_t*:4+8:8+8
+vkGetCalibratedTimestampsEXT VkDevice:4+8:0+0 uint32_t:4+4:0+0 VkCalibratedTimestampInfoKHR*:4+8:12+24 uint64_t*:4+8:8+8 uint64_t*:4+8:8+8
+vkSetDebugUtilsObjectNameEXT VkDevice:4+8:0+0 VkDebugUtilsObjectNameInfoEXT*:4+8:32+40
+vkSetDebugUtilsObjectTagEXT VkDevice:4+8:0+0 VkDebugUtilsObjectTagInfoEXT*:4+8:40+56
+vkQueueBeginDebugUtilsLabelEXT VkQueue:4+8:0+0 VkDebugUtilsLabelEXT*:4+8:28+40
+vkQueueEndDebugUtilsLabelEXT VkQueue:4+8:0+0
+vkQueueInsertDebugUtilsLabelEXT VkQueue:4+8:0+0 VkDebugUtilsLabelEXT*:4+8:28+40
+vkCmdBeginDebugUtilsLabelEXT VkCommandBuffer:4+8:0+0 VkDebugUtilsLabelEXT*:4+8:28+40
+vkCmdEndDebugUtilsLabelEXT VkCommandBuffer:4+8:0+0
+vkCmdInsertDebugUtilsLabelEXT VkCommandBuffer:4+8:0+0 VkDebugUtilsLabelEXT*:4+8:28+40
+vkCreateDebugUtilsMessengerEXT VkInstance:4+8:0+0 VkDebugUtilsMessengerCreateInfoEXT*:4+8:28+48 VkAllocationCallbacks*:4+8:24+48 VkDebugUtilsMessengerEXT*:4+8:8+8
+vkDestroyDebugUtilsMessengerEXT VkInstance:4+8:0+0 VkDebugUtilsMessengerEXT:8+8:0+0 VkAllocationCallbacks*:4+8:24+48
+vkSubmitDebugUtilsMessageEXT VkInstance:4+8:0+0 VkDebugUtilsMessageSeverityFlagBitsEXT:4+4:0+0 VkDebugUtilsMessageTypeFlagsEXT:4+4:0+0 VkDebugUtilsMessengerCallbackDataEXT*:4+8:48+96
+vkGetMemoryHostPointerPropertiesEXT VkDevice:4+8:0+0 VkExternalMemoryHandleTypeFlagBits:4+4:0+0 void*:4+8:0+0 VkMemoryHostPointerPropertiesEXT*:4+8:12+24
+vkCmdWriteBufferMarkerAMD VkCommandBuffer:4+8:0+0 VkPipelineStageFlagBits:4+4:0+0 VkBuffer:8+8:0+0 VkDeviceSize:8+8:0+0 uint32_t:4+4:0+0
+vkCreateRenderPass2 VkDevice:4+8:0+0 VkRenderPassCreateInfo2*:4+8:44+80 VkAllocationCallbacks*:4+8:24+48 VkRenderPass*:4+8:8+8
+vkCreateRenderPass2KHR VkDevice:4+8:0+0 VkRenderPassCreateInfo2*:4+8:44+80 VkAllocationCallbacks*:4+8:24+48 VkRenderPass*:4+8:8+8
+vkCmdBeginRenderPass2 VkCommandBuffer:4+8:0+0 VkRenderPassBeginInfo*:4+8:48+64 VkSubpassBeginInfo*:4+8:12+24
+vkCmdBeginRenderPass2KHR VkCommandBuffer:4+8:0+0 VkRenderPassBeginInfo*:4+8:48+64 VkSubpassBeginInfo*:4+8:12+24
+vkCmdNextSubpass2 VkCommandBuffer:4+8:0+0 VkSubpassBeginInfo*:4+8:12+24 VkSubpassEndInfo*:4+8:8+16
+vkCmdNextSubpass2KHR VkCommandBuffer:4+8:0+0 VkSubpassBeginInfo*:4+8:12+24 VkSubpassEndInfo*:4+8:8+16
+vkCmdEndRenderPass2 VkCommandBuffer:4+8:0+0 VkSubpassEndInfo*:4+8:8+16
+vkCmdEndRenderPass2KHR VkCommandBuffer:4+8:0+0 VkSubpassEndInfo*:4+8:8+16
+vkGetSemaphoreCounterValue VkDevice:4+8:0+0 VkSemaphore:8+8:0+0 uint64_t*:4+8:8+8
+vkGetSemaphoreCounterValueKHR VkDevice:4+8:0+0 VkSemaphore:8+8:0+0 uint64_t*:4+8:8+8
+vkWaitSemaphores VkDevice:4+8:0+0 VkSemaphoreWaitInfo*:4+8:24+40 uint64_t:8+8:0+0
+vkWaitSemaphoresKHR VkDevice:4+8:0+0 VkSemaphoreWaitInfo*:4+8:24+40 uint64_t:8+8:0+0
+vkSignalSemaphore VkDevice:4+8:0+0 VkSemaphoreSignalInfo*:4+8:24+32
+vkSignalSemaphoreKHR VkDevice:4+8:0+0 VkSemaphoreSignalInfo*:4+8:24+32
+vkGetAndroidHardwareBufferPropertiesANDROID -
+vkGetMemoryAndroidHardwareBufferANDROID -
+vkCmdDrawIndirectCount VkCommandBuffer:4+8:0+0 VkBuffer:8+8:0+0 VkDeviceSize:8+8:0+0 VkBuffer:8+8:0+0 VkDeviceSize:8+8:0+0 uint32_t:4+4:0+0 uint32_t:4+4:0+0
+vkCmdDrawIndirectCountKHR VkCommandBuffer:4+8:0+0 VkBuffer:8+8:0+0 VkDeviceSize:8+8:0+0 VkBuffer:8+8:0+0 VkDeviceSize:8+8:0+0 uint32_t:4+4:0+0 uint32_t:4+4:0+0
+vkCmdDrawIndirectCountAMD VkCommandBuffer:4+8:0+0 VkBuffer:8+8:0+0 VkDeviceSize:8+8:0+0 VkBuffer:8+8:0+0 VkDeviceSize:8+8:0+0 uint32_t:4+4:0+0 uint32_t:4+4:0+0
+vkCmdDrawIndexedIndirectCount VkCommandBuffer:4+8:0+0 VkBuffer:8+8:0+0 VkDeviceSize:8+8:0+0 VkBuffer:8+8:0+0 VkDeviceSize:8+8:0+0 uint32_t:4+4:0+0 uint32_t:4+4:0+0
+vkCmdDrawIndexedIndirectCountKHR VkCommandBuffer:4+8:0+0 VkBuffer:8+8:0+0 VkDeviceSize:8+8:0+0 VkBuffer:8+8:0+0 VkDeviceSize:8+8:0+0 uint32_t:4+4:0+0 uint32_t:4+4:0+0
+vkCmdDrawIndexedIndirectCountAMD VkCommandBuffer:4+8:0+0 VkBuffer:8+8:0+0 VkDeviceSize:8+8:0+0 VkBuffer:8+8:0+0 VkDeviceSize:8+8:0+0 uint32_t:4+4:0+0 uint32_t:4+4:0+0
+vkCmdSetCheckpointNV VkCommandBuffer:4+8:0+0 void*:4+8:0+0
+vkGetQueueCheckpointDataNV VkQueue:4+8:0+0 uint32_t*:4+8:4+4 VkCheckpointDataNV*:4+8:16+32
+vkCmdBindTransformFeedbackBuffersEXT VkCommandBuffer:4+8:0+0 uint32_t:4+4:0+0 uint32_t:4+4:0+0 VkBuffer*:4+8:8+8 VkDeviceSize*:4+8:8+8 VkDeviceSize*:4+8:8+8
+vkCmdBeginTransformFeedbackEXT VkCommandBuffer:4+8:0+0 uint32_t:4+4:0+0 uint32_t:4+4:0+0 VkBuffer*:4+8:8+8 VkDeviceSize*:4+8:8+8
+vkCmdEndTransformFeedbackEXT VkCommandBuffer:4+8:0+0 uint32_t:4+4:0+0 uint32_t:4+4:0+0 VkBuffer*:4+8:8+8 VkDeviceSize*:4+8:8+8
+vkCmdBeginQueryIndexedEXT VkCommandBuffer:4+8:0+0 VkQueryPool:8+8:0+0 uint32_t:4+4:0+0 VkQueryControlFlags:4+4:0+0 uint32_t:4+4:0+0
+vkCmdEndQueryIndexedEXT VkCommandBuffer:4+8:0+0 VkQueryPool:8+8:0+0 uint32_t:4+4:0+0 uint32_t:4+4:0+0
+vkCmdDrawIndirectByteCountEXT VkCommandBuffer:4+8:0+0 uint32_t:4+4:0+0 uint32_t:4+4:0+0 VkBuffer:8+8:0+0 VkDeviceSize:8+8:0+0 uint32_t:4+4:0+0 uint32_t:4+4:0+0
+vkCmdSetExclusiveScissorNV VkCommandBuffer:4+8:0+0 uint32_t:4+4:0+0 uint32_t:4+4:0+0 VkRect2D*:4+8:16+16
+vkCmdSetExclusiveScissorEnableNV VkCommandBuffer:4+8:0+0 uint32_t:4+4:0+0 uint32_t:4+4:0+0 VkBool32*:4+8:4+4
+vkCmdBindShadingRateImageNV VkCommandBuffer:4+8:0+0 VkImageView:8+8:0+0 VkImageLayout:4+4:0+0
+vkCmdSetViewportShadingRatePaletteNV VkCommandBuffer:4+8:0+0 uint32_t:4+4:0+0 uint32_t:4+4:0+0 VkShadingRatePaletteNV*:4+8:8+16
+vkCmdSetCoarseSampleOrderNV VkCommandBuffer:4+8:0+0 VkCoarseSampleOrderTypeNV:4+4:0+0 uint32_t:4+4:0+0 VkCoarseSampleOrderCustomNV*:4+8:16+24
+vkCmdDrawMeshTasksNV VkCommandBuffer:4+8:0+0 uint32_t:4+4:0+0 uint32_t:4+4:0+0
+vkCmdDrawMeshTasksIndirectNV VkCommandBuffer:4+8:0+0 VkBuffer:8+8:0+0 VkDeviceSize:8+8:0+0 uint32_t:4+4:0+0 uint32_t:4+4:0+0
+vkCmdDrawMeshTasksIndirectCountNV VkCommandBuffer:4+8:0+0 VkBuffer:8+8:0+0 VkDeviceSize:8+8:0+0 VkBuffer:8+8:0+0 VkDeviceSize:8+8:0+0 uint32_t:4+4:0+0 uint32_t:4+4:0+0
+vkCmdDrawMeshTasksEXT VkCommandBuffer:4+8:0+0 uint32_t:4+4:0+0 uint32_t:4+4:0+0 uint32_t:4+4:0+0
+vkCmdDrawMeshTasksIndirectEXT VkCommandBuffer:4+8:0+0 VkBuffer:8+8:0+0 VkDeviceSize:8+8:0+0 uint32_t:4+4:0+0 uint32_t:4+4:0+0
+vkCmdDrawMeshTasksIndirectCountEXT VkCommandBuffer:4+8:0+0 VkBuffer:8+8:0+0 VkDeviceSize:8+8:0+0 VkBuffer:8+8:0+0 VkDeviceSize:8+8:0+0 uint32_t:4+4:0+0 uint32_t:4+4:0+0
+vkCompileDeferredNV VkDevice:4+8:0+0 VkPipeline:8+8:0+0 uint32_t:4+4:0+0
+vkCreateAccelerationStructureNV VkDevice:4+8:0+0 VkAccelerationStructureCreateInfoNV*:4+8:48+64 VkAllocationCallbacks*:4+8:24+48 VkAccelerationStructureNV*:4+8:8+8
+vkCmdBindInvocationMaskHUAWEI VkCommandBuffer:4+8:0+0 VkImageView:8+8:0+0 VkImageLayout:4+4:0+0
+vkDestroyAccelerationStructureKHR VkDevice:4+8:0+0 VkAccelerationStructureKHR:8+8:0+0 VkAllocationCallbacks*:4+8:24+48
+vkDestroyAccelerationStructureNV VkDevice:4+8:0+0 VkAccelerationStructureNV:8+8:0+0 VkAllocationCallbacks*:4+8:24+48
+vkGetAccelerationStructureMemoryRequirementsNV VkDevice:4+8:0+0 VkAccelerationStructureMemoryRequirementsInfoNV*:4+8:24+32 VkMemoryRequirements2*:4+8:32+40
+vkBindAccelerationStructureMemoryNV VkDevice:4+8:0+0 uint32_t:4+4:0+0 VkBindAccelerationStructureMemoryInfoNV*:4+8:40+56
+vkCmdCopyAccelerationStructureNV VkCommandBuffer:4+8:0+0 VkAccelerationStructureNV:8+8:0+0 VkAccelerationStructureNV:8+8:0+0 VkCopyAccelerationStructureModeKHR:4+4:0+0
+vkCmdCopyAccelerationStructureKHR VkCommandBuffer:4+8:0+0 VkCopyAccelerationStructureInfoKHR*:4+8:32+40
+vkCopyAccelerationStructureKHR VkDevice:4+8:0+0 VkDeferredOperationKHR:8+8:0+0 VkCopyAccelerationStructureInfoKHR*:4+8:32+40
+vkCmdCopyAccelerationStructureToMemoryKHR VkCommandBuffer:4+8:0+0 VkCopyAccelerationStructureToMemoryInfoKHR*:4+8:32+40
+vkCopyAccelerationStructureToMemoryKHR VkDevice:4+8:0+0 VkDeferredOperationKHR:8+8:0+0 VkCopyAccelerationStructureToMemoryInfoKHR*:4+8:32+40
+vkCmdCopyMemoryToAccelerationStructureKHR VkCommandBuffer:4+8:0+0 VkCopyMemoryToAccelerationStructureInfoKHR*:4+8:32+40
+vkCopyMemoryToAccelerationStructureKHR VkDevice:4+8:0+0 VkDeferredOperationKHR:8+8:0+0 VkCopyMemoryToAccelerationStructureInfoKHR*:4+8:32+40
+vkCmdWriteAccelerationStructuresPropertiesKHR VkCommandBuffer:4+8:0+0 uint32_t:4+4:0+0 VkAccelerationStructureKHR*:4+8:8+8 VkQueryType:4+4:0+0 VkQueryPool:8+8:0+0 uint32_t:4+4:0+0
+vkCmdWriteAccelerationStructuresPropertiesNV VkCommandBuffer:4+8:0+0 uint32_t:4+4:0+0 VkAccelerationStructureNV*:4+8:8+8 VkQueryType:4+4:0+0 VkQueryPool:8+8:0+0 uint32_t:4+4:0+0
+vkCmdBuildAccelerationStructureNV VkCommandBuffer:4+8:0+0 VkAccelerationStructureInfoNV*:4+8:28+40 VkBuffer:8+8:0+0 VkDeviceSize:8+8:0+0 VkBool32:4+4:0+0 VkAccelerationStructureNV:8+8:0+0 VkAccelerationStructureNV:8+8:0+0 VkBuffer:8+8:0+0 VkDeviceSize:8+8:0+0
+vkWriteAccelerationStructuresPropertiesKHR VkDevice:4+8:0+0 uint32_t:4+4:0+0 VkAccelerationStructureKHR*:4+8:8+8 VkQueryType:4+4:0+0 size_t:4+8:0+0 void*:4+8:0+0 size_t:4+8:0+0
+vkCmdTraceRaysKHR VkCommandBuffer:4+8:0+0 VkStridedDeviceAddressRegionKHR*:4+8:24+24 VkStridedDeviceAddressRegionKHR*:4+8:24+24 VkStridedDeviceAddressRegionKHR*:4+8:24+24 VkStridedDeviceAddressRegionKHR*:4+8:24+24 uint32_t:4+4:0+0 uint32_t:4+4:0+0 uint32_t:4+4:0+0
+vkCmdTraceRaysNV VkCommandBuffer:4+8:0+0 VkBuffer:8+8:0+0 VkDeviceSize:8+8:0+0 VkBuffer:8+8:0+0 VkDeviceSize:8+8:0+0 VkDeviceSize:8+8:0+0 VkBuffer:8+8:0+0 VkDeviceSize:8+8:0+0 VkDeviceSize:8+8:0+0 VkBuffer:8+8:0+0 VkDeviceSize:8+8:0+0 VkDeviceSize:8+8:0+0 uint32_t:4+4:0+0 uint32_t:4+4:0+0 uint32_t:4+4:0+0
+vkGetRayTracingShaderGroupHandlesKHR VkDevice:4+8:0+0 VkPipeline:8+8:0+0 uint32_t:4+4:0+0 uint32_t:4+4:0+0 size_t:4+8:0+0 void*:4+8:0+0
+vkGetRayTracingShaderGroupHandlesNV VkDevice:4+8:0+0 VkPipeline:8+8:0+0 uint32_t:4+4:0+0 uint32_t:4+4:0+0 size_t:4+8:0+0 void*:4+8:0+0
+vkGetRayTracingCaptureReplayShaderGroupHandlesKHR VkDevice:4+8:0+0 VkPipeline:8+8:0+0 uint32_t:4+4:0+0 uint32_t:4+4:0+0 size_t:4+8:0+0 void*:4+8:0+0
+vkGetAccelerationStructureHandleNV VkDevice:4+8:0+0 VkAccelerationStructureNV:8+8:0+0 size_t:4+8:0+0 void*:4+8:0+0
+vkCreateRayTracingPipelinesNV VkDevice:4+8:0+0 VkPipelineCache:8+8:0+0 uint32_t:4+4:0+0 VkRayTracingPipelineCreateInfoNV*:4+8:56+80 VkAllocationCallbacks*:4+8:24+48 VkPipeline*:4+8:8+8
+vkCreateRayTracingPipelinesKHR VkDevice:4+8:0+0 VkDeferredOperationKHR:8+8:0+0 VkPipelineCache:8+8:0+0 uint32_t:4+4:0+0 VkRayTracingPipelineCreateInfoKHR*:4+8:72+104 VkAllocationCallbacks*:4+8:24+48 VkPipeline*:4+8:8+8
+vkGetPhysicalDeviceCooperativeMatrixPropertiesNV VkPhysicalDevice:4+8:0+0 uint32_t*:4+8:4+4 VkCooperativeMatrixPropertiesNV*:4+8:40+48
+vkCmdTraceRaysIndirectKHR VkCommandBuffer:4+8:0+0 VkStridedDeviceAddressRegionKHR*:4+8:24+24 VkStridedDeviceAddressRegionKHR*:4+8:24+24 VkStridedDeviceAddressRegionKHR*:4+8:24+24 VkStridedDeviceAddressRegionKHR*:4+8:24+24 VkDeviceAddress:8+8:0+0
+vkCmdTraceRaysIndirect2KHR VkCommandBuffer:4+8:0+0 VkDeviceAddress:8+8:0+0
+vkGetDeviceAccelerationStructureCompatibilityKHR VkDevice:4+8:0+0 VkAccelerationStructureVersionInfoKHR*:4+8:12+24 VkAccelerationStructureCompatibilityKHR*:4+8:4+4
+vkGetRayTracingShaderGroupStackSizeKHR VkDevice:4+8:0+0 VkPipeline:8+8:0+0 uint32_t:4+4:0+0 VkShaderGroupShaderKHR:4+4:0+0
+vkCmdSetRayTracingPipelineStackSizeKHR VkCommandBuffer:4+8:0+0 uint32_t:4+4:0+0
+vkGetImageViewHandleNVX VkDevice:4+8:0+0 VkImageViewHandleInfoNVX*:4+8:32+40
+vkGetImageViewAddressNVX VkDevice:4+8:0+0 VkImageView:8+8:0+0 VkImageViewAddressPropertiesNVX*:4+8:24+32
+vkGetPhysicalDeviceSurfacePresentModes2EXT VkPhysicalDevice:4+8:0+0 VkPhysicalDeviceSurfaceInfo2KHR*:4+8:16+24 uint32_t*:4+8:4+4 VkPresentModeKHR*:4+8:4+4
+vkGetDeviceGroupSurfacePresentModes2EXT VkDevice:4+8:0+0 VkPhysicalDeviceSurfaceInfo2KHR*:4+8:16+24 VkDeviceGroupPresentModeFlagsKHR*:4+8:4+4
+vkAcquireFullScreenExclusiveModeEXT VkDevice:4+8:0+0 VkSwapchainKHR:8+8:0+0
+vkReleaseFullScreenExclusiveModeEXT VkDevice:4+8:0+0 VkSwapchainKHR:8+8:0+0
+vkEnumeratePhysicalDeviceQueueFamilyPerformanceQueryCountersKHR VkPhysicalDevice:4+8:0+0 uint32_t:4+4:0+0 uint32_t*:4+8:4+4 VkPerformanceCounterKHR*:4+8:36+48 VkPerformanceCounterDescriptionKHR*:4+8:780+792
+vkGetPhysicalDeviceQueueFamilyPerformanceQueryPassesKHR VkPhysicalDevice:4+8:0+0 VkQueryPoolPerformanceCreateInfoKHR*:4+8:20+32 uint32_t*:4+8:4+4
+vkAcquireProfilingLockKHR VkDevice:4+8:0+0 VkAcquireProfilingLockInfoKHR*:4+8:24+32
+vkReleaseProfilingLockKHR VkDevice:4+8:0+0
+vkGetImageDrmFormatModifierPropertiesEXT VkDevice:4+8:0+0 VkImage:8+8:0+0 VkImageDrmFormatModifierPropertiesEXT*:4+8:16+24
+vkGetBufferOpaqueCaptureAddress VkDevice:4+8:0+0 VkBufferDeviceAddressInfo*:4+8:16+24
+vkGetBufferOpaqueCaptureAddressKHR VkDevice:4+8:0+0 VkBufferDeviceAddressInfo*:4+8:16+24
+vkGetBufferDeviceAddress VkDevice:4+8:0+0 VkBufferDeviceAddressInfo*:4+8:16+24
+vkGetBufferDeviceAddressKHR VkDevice:4+8:0+0 VkBufferDeviceAddressInfo*:4+8:16+24
+vkGetBufferDeviceAddressEXT VkDevice:4+8:0+0 VkBufferDeviceAddressInfo*:4+8:16+24
+vkCreateHeadlessSurfaceEXT VkInstance:4+8:0+0 VkHeadlessSurfaceCreateInfoEXT*:4+8:12+24 VkAllocationCallbacks*:4+8:24+48 VkSurfaceKHR*:4+8:8+8
+vkGetPhysicalDeviceSupportedFramebufferMixedSamplesCombinationsNV VkPhysicalDevice:4+8:0+0 uint32_t*:4+8:4+4 VkFramebufferMixedSamplesCombinationNV*:4+8:24+32
+vkInitializePerformanceApiINTEL VkDevice:4+8:0+0 VkInitializePerformanceApiInfoINTEL*:4+8:12+24
+vkUninitializePerformanceApiINTEL VkDevice:4+8:0+0
+vkCmdSetPerformanceMarkerINTEL VkCommandBuffer:4+8:0+0 VkPerformanceMarkerInfoINTEL*:4+8:16+24
+vkCmdSetPerformanceStreamMarkerINTEL VkCommandBuffer:4+8:0+0 VkPerformanceStreamMarkerInfoINTEL*:4+8:12+24
+vkCmdSetPerformanceOverrideINTEL VkCommandBuffer:4+8:0+0 VkPerformanceOverrideInfoINTEL*:4+8:24+32
+vkAcquirePerformanceConfigurationINTEL VkDevice:4+8:0+0 VkPerformanceConfigurationAcquireInfoINTEL*:4+8:12+24 VkPerformanceConfigurationINTEL*:4+8:8+8
+vkReleasePerformanceConfigurationINTEL VkDevice:4+8:0+0 VkPerformanceConfigurationINTEL:8+8:0+0
+vkQueueSetPerformanceConfigurationINTEL VkQueue:4+8:0+0 VkPerformanceConfigurationINTEL:8+8:0+0
+vkGetPerformanceParameterINTEL VkDevice:4+8:0+0 VkPerformanceParameterTypeINTEL:4+4:0+0 VkPerformanceValueINTEL*:4+8:16+16
+vkGetDeviceMemoryOpaqueCaptureAddress VkDevice:4+8:0+0 VkDeviceMemoryOpaqueCaptureAddressInfo*:4+8:16+24
+vkGetDeviceMemoryOpaqueCaptureAddressKHR VkDevice:4+8:0+0 VkDeviceMemoryOpaqueCaptureAddressInfo*:4+8:16+24
+vkGetPipelineExecutablePropertiesKHR VkDevice:4+8:0+0 VkPipelineInfoKHR*:4+8:16+24 uint32_t*:4+8:4+4 VkPipelineExecutablePropertiesKHR*:4+8:528+536
+vkGetPipelineExecutableStatisticsKHR VkDevice:4+8:0+0 VkPipelineExecutableInfoKHR*:4+8:24+32 uint32_t*:4+8:4+4 VkPipelineExecutableStatisticKHR*:4+8:536+544
+vkGetPipelineExecutableInternalRepresentationsKHR VkDevice:4+8:0+0 VkPipelineExecutableInfoKHR*:4+8:24+32 uint32_t*:4+8:4+4 VkPipelineExecutableInternalRepresentationKHR*:4+8:532+552
+vkCmdSetLineStippleEXT VkCommandBuffer:4+8:0+0 uint32_t:4+4:0+0 uint16_t:2+2:0+0
+vkGetPhysicalDeviceToolProperties VkPhysicalDevice:4+8:0+0 uint32_t*:4+8:4+4 VkPhysicalDeviceToolProperties*:4+8:1036+1048
+vkGetPhysicalDeviceToolPropertiesEXT VkPhysicalDevice:4+8:0+0 uint32_t*:4+8:4+4 VkPhysicalDeviceToolProperties*:4+8:1036+1048
+vkCreateAccelerationStructureKHR VkDevice:4+8:0+0 VkAccelerationStructureCreateInfoKHR*:4+8:56+64 VkAllocationCallbacks*:4+8:24+48 VkAccelerationStructureKHR*:4+8:8+8
+vkCmdBuildAccelerationStructuresKHR VkCommandBuffer:4+8:0+0 uint32_t:4+4:0+0 VkAccelerationStructureBuildGeometryInfoKHR*:4+8:64+80 VkAccelerationStructureBuildRangeInfoKHR**:4+8:16+16
+vkCmdBuildAccelerationStructuresIndirectKHR VkCommandBuffer:4+8:0+0 uint32_t:4+4:0+0 VkAccelerationStructureBuildGeometryInfoKHR*:4+8:64+80 VkDeviceAddress*:4+8:8+8 uint32_t*:4+8:4+4 uint32_t**:4+8:4+4
+vkBuildAccelerationStructuresKHR VkDevice:4+8:0+0 VkDeferredOperationKHR:8+8:0+0 uint32_t:4+4:0+0 VkAccelerationStructureBuildGeometryInfoKHR*:4+8:64+80 VkAccelerationStructureBuildRangeInfoKHR**:4+8:16+16
+vkGetAccelerationStructureDeviceAddressKHR VkDevice:4+8:0+0 VkAccelerationStructureDeviceAddressInfoKHR*:4+8:16+24
+vkCreateDeferredOperationKHR VkDevice:4+8:0+0 VkAllocationCallbacks*:4+8:24+48 VkDeferredOperationKHR*:4+8:8+8
+vkDestroyDeferredOperationKHR VkDevice:4+8:0+0 VkDeferredOperationKHR:8+8:0+0 VkAllocationCallbacks*:4+8:24+48
+vkGetDeferredOperationMaxConcurrencyKHR VkDevice:4+8:0+0 VkDeferredOperationKHR:8+8:0+0
+vkGetDeferredOperationResultKHR VkDevice:4+8:0+0 VkDeferredOperationKHR:8+8:0+0
+vkDeferredOperationJoinKHR VkDevice:4+8:0+0 VkDeferredOperationKHR:8+8:0+0
+vkGetPipelineIndirectMemoryRequirementsNV VkDevice:4+8:0+0 VkComputePipelineCreateInfo*:4+8:72+96 VkMemoryRequirements2*:4+8:32+40
+vkGetPipelineIndirectDeviceAddressNV VkDevice:4+8:0+0 VkPipelineIndirectDeviceAddressInfoNV*:4+8:24+32
+vkCmdSetCullMode VkCommandBuffer:4+8:0+0 VkCullModeFlags:4+4:0+0
+vkCmdSetCullModeEXT VkCommandBuffer:4+8:0+0 VkCullModeFlags:4+4:0+0
+vkCmdSetFrontFace VkCommandBuffer:4+8:0+0 VkFrontFace:4+4:0+0
+vkCmdSetFrontFaceEXT VkCommandBuffer:4+8:0+0 VkFrontFace:4+4:0+0
+vkCmdSetPrimitiveTopology VkCommandBuffer:4+8:0+0 VkPrimitiveTopology:4+4:0+0
+vkCmdSetPrimitiveTopologyEXT VkCommandBuffer:4+8:0+0 VkPrimitiveTopology:4+4:0+0
+vkCmdSetViewportWithCount VkCommandBuffer:4+8:0+0 uint32_t:4+4:0+0 VkViewport*:4+8:24+24
+vkCmdSetViewportWithCountEXT VkCommandBuffer:4+8:0+0 uint32_t:4+4:0+0 VkViewport*:4+8:24+24
+vkCmdSetScissorWithCount VkCommandBuffer:4+8:0+0 uint32_t:4+4:0+0 VkRect2D*:4+8:16+16
+vkCmdSetScissorWithCountEXT VkCommandBuffer:4+8:0+0 uint32_t:4+4:0+0 VkRect2D*:4+8:16+16
+vkCmdBindIndexBuffer2KHR VkCommandBuffer:4+8:0+0 VkBuffer:8+8:0+0 VkDeviceSize:8+8:0+0 VkDeviceSize:8+8:0+0 VkIndexType:4+4:0+0
+vkCmdBindVertexBuffers2 VkCommandBuffer:4+8:0+0 uint32_t:4+4:0+0 uint32_t:4+4:0+0 VkBuffer*:4+8:8+8 VkDeviceSize*:4+8:8+8 VkDeviceSize*:4+8:8+8 VkDeviceSize*:4+8:8+8
+vkCmdBindVertexBuffers2EXT VkCommandBuffer:4+8:0+0 uint32_t:4+4:0+0 uint32_t:4+4:0+0 VkBuffer*:4+8:8+8 VkDeviceSize*:4+8:8+8 VkDeviceSize*:4+8:8+8 VkDeviceSize*:4+8:8+8
+vkCmdSetDepthTestEnable VkCommandBuffer:4+8:0+0 VkBool32:4+4:0+0
+vkCmdSetDepthTestEnableEXT VkCommandBuffer:4+8:0+0 VkBool32:4+4:0+0
+vkCmdSetDepthWriteEnable VkCommandBuffer:4+8:0+0 VkBool32:4+4:0+0
+vkCmdSetDepthWriteEnableEXT VkCommandBuffer:4+8:0+0 VkBool32:4+4:0+0
+vkCmdSetDepthCompareOp VkCommandBuffer:4+8:0+0 VkCompareOp:4+4:0+0
+vkCmdSetDepthCompareOpEXT VkCommandBuffer:4+8:0+0 VkCompareOp:4+4:0+0
+vkCmdSetDepthBoundsTestEnable VkCommandBuffer:4+8:0+0 VkBool32:4+4:0+0
+vkCmdSetDepthBoundsTestEnableEXT VkCommandBuffer:4+8:0+0 VkBool32:4+4:0+0
+vkCmdSetStencilTestEnable VkCommandBuffer:4+8:0+0 VkBool32:4+4:0+0
+vkCmdSetStencilTestEnableEXT VkCommandBuffer:4+8:0+0 VkBool32:4+4:0+0
+vkCmdSetStencilOp VkCommandBuffer:4+8:0+0 VkStencilFaceFlags:4+4:0+0 VkStencilOp:4+4:0+0 VkStencilOp:4+4:0+0 VkStencilOp:4+4:0+0 VkCompareOp:4+4:0+0
+vkCmdSetStencilOpEXT VkCommandBuffer:4+8:0+0 VkStencilFaceFlags:4+4:0+0 VkStencilOp:4+4:0+0 VkStencilOp:4+4:0+0 VkStencilOp:4+4:0+0 VkCompareOp:4+4:0+0
+vkCmdSetPatchControlPointsEXT VkCommandBuffer:4+8:0+0 uint32_t:4+4:0+0
+vkCmdSetRasterizerDiscardEnable VkCommandBuffer:4+8:0+0 VkBool32:4+4:0+0
+vkCmdSetRasterizerDiscardEnableEXT VkCommandBuffer:4+8:0+0 VkBool32:4+4:0+0
+vkCmdSetDepthBiasEnable VkCommandBuffer:4+8:0+0 VkBool32:4+4:0+0
+vkCmdSetDepthBiasEnableEXT VkCommandBuffer:4+8:0+0 VkBool32:4+4:0+0
+vkCmdSetLogicOpEXT VkCommandBuffer:4+8:0+0 VkLogicOp:4+4:0+0
+vkCmdSetPrimitiveRestartEnable VkCommandBuffer:4+8:0+0 VkBool32:4+4:0+0
+vkCmdSetPrimitiveRestartEnableEXT VkCommandBuffer:4+8:0+0 VkBool32:4+4:0+0
+vkCmdSetTessellationDomainOriginEXT VkCommandBuffer:4+8:0+0 VkTessellationDomainOrigin:4+4:0+0
+vkCmdSetDepthClampEnableEXT VkCommandBuffer:4+8:0+0 VkBool32:4+4:0+0
+vkCmdSetPolygonModeEXT VkCommandBuffer:4+8:0+0 VkPolygonMode:4+4:0+0
+vkCmdSetRasterizationSamplesEXT VkCommandBuffer:4+8:0+0 VkSampleCountFlagBits:4+4:0+0
+vkCmdSetSampleMaskEXT VkCommandBuffer:4+8:0+0 VkSampleCountFlagBits:4+4:0+0 VkSampleMask*:4+8:4+4
+vkCmdSetAlphaToCoverageEnableEXT VkCommandBuffer:4+8:0+0 VkBool32:4+4:0+0
+vkCmdSetAlphaToOneEnableEXT VkCommandBuffer:4+8:0+0 VkBool32:4+4:0+0
+vkCmdSetLogicOpEnableEXT VkCommandBuffer:4+8:0+0 VkBool32:4+4:0+0
+vkCmdSetColorBlendEnableEXT VkCommandBuffer:4+8:0+0 uint32_t:4+4:0+0 uint32_t:4+4:0+0 VkBool32*:4+8:4+4
+vkCmdSetColorBlendEquationEXT VkCommandBuffer:4+8:0+0 uint32_t:4+4:0+0 uint32_t:4+4:0+0 VkColorBlendEquationEXT*:4+8:24+24
+vkCmdSetColorWriteMaskEXT VkCommandBuffer:4+8:0+0 uint32_t:4+4:0+0 uint32_t:4+4:0+0 VkColorComponentFlags*:4+8:4+4
+vkCmdSetRasterizationStreamEXT VkCommandBuffer:4+8:0+0 uint32_t:4+4:0+0
+vkCmdSetConservativeRasterizationModeEXT VkCommandBuffer:4+8:0+0 VkConservativeRasterizationModeEXT:4+4:0+0
+vkCmdSetExtraPrimitiveOverestimationSizeEXT VkCommandBuffer:4+8:0+0 float:4+4:0+0
+vkCmdSetDepthClipEnableEXT VkCommandBuffer:4+8:0+0 VkBool32:4+4:0+0
+vkCmdSetSampleLocationsEnableEXT VkCommandBuffer:4+8:0+0 VkBool32:4+4:0+0
+vkCmdSetColorBlendAdvancedEXT VkCommandBuffer:4+8:0+0 uint32_t:4+4:0+0 uint32_t:4+4:0+0 VkColorBlendAdvancedEXT*:4+8:20+20
+vkCmdSetProvokingVertexModeEXT VkCommandBuffer:4+8:0+0 VkProvokingVertexModeEXT:4+4:0+0
+vkCmdSetLineRasterizationModeEXT VkCommandBuffer:4+8:0+0 VkLineRasterizationModeEXT:4+4:0+0
+vkCmdSetLineStippleEnableEXT VkCommandBuffer:4+8:0+0 VkBool32:4+4:0+0
+vkCmdSetDepthClipNegativeOneToOneEXT VkCommandBuffer:4+8:0+0 VkBool32:4+4:0+0
+vkCmdSetViewportWScalingEnableNV VkCommandBuffer:4+8:0+0 VkBool32:4+4:0+0
+vkCmdSetViewportSwizzleNV VkCommandBuffer:4+8:0+0 uint32_t:4+4:0+0 uint32_t:4+4:0+0 VkViewportSwizzleNV*:4+8:16+16
+vkCmdSetCoverageToColorEnableNV VkCommandBuffer:4+8:0+0 VkBool32:4+4:0+0
+vkCmdSetCoverageToColorLocationNV VkCommandBuffer:4+8:0+0 uint32_t:4+4:0+0
+vkCmdSetCoverageModulationModeNV VkCommandBuffer:4+8:0+0 VkCoverageModulationModeNV:4+4:0+0
+vkCmdSetCoverageModulationTableEnableNV VkCommandBuffer:4+8:0+0 VkBool32:4+4:0+0
+vkCmdSetCoverageModulationTableNV VkCommandBuffer:4+8:0+0 uint32_t:4+4:0+0 float*:4+8:4+4
+vkCmdSetShadingRateImageEnableNV VkCommandBuffer:4+8:0+0 VkBool32:4+4:0+0
+vkCmdSetCoverageReductionModeNV VkCommandBuffer:4+8:0+0 VkCoverageReductionModeNV:4+4:0+0
+vkCmdSetRepresentativeFragmentTestEnableNV VkCommandBuffer:4+8:0+0 VkBool32:4+4:0+0
+vkCreatePrivateDataSlot VkDevice:4+8:0+0 VkPrivateDataSlotCreateInfo*:4+8:12+24 VkAllocationCallbacks*:4+8:24+48 VkPrivateDataSlot*:4+8:8+8
+vkCreatePrivateDataSlotEXT VkDevice:4+8:0+0 VkPrivateDataSlotCreateInfo*:4+8:12+24 VkAllocationCallbacks*:4+8:24+48 VkPrivateDataSlot*:4+8:8+8
+vkDestroyPrivateDataSlot VkDevice:4+8:0+0 VkPrivateDataSlot:8+8:0+0 VkAllocationCallbacks*:4+8:24+48
+vkDestroyPrivateDataSlotEXT VkDevice:4+8:0+0 VkPrivateDataSlot:8+8:0+0 VkAllocationCallbacks*:4+8:24+48
+vkSetPrivateData VkDevice:4+8:0+0 VkObjectType:4+4:0+0 uint64_t:8+8:0+0 VkPrivateDataSlot:8+8:0+0 uint64_t:8+8:0+0
+vkSetPrivateDataEXT VkDevice:4+8:0+0 VkObjectType:4+4:0+0 uint64_t:8+8:0+0 VkPrivateDataSlot:8+8:0+0 uint64_t:8+8:0+0
+vkGetPrivateData VkDevice:4+8:0+0 VkObjectType:4+4:0+0 uint64_t:8+8:0+0 VkPrivateDataSlot:8+8:0+0 uint64_t*:4+8:8+8
+vkGetPrivateDataEXT VkDevice:4+8:0+0 VkObjectType:4+4:0+0 uint64_t:8+8:0+0 VkPrivateDataSlot:8+8:0+0 uint64_t*:4+8:8+8
+vkCmdCopyBuffer2 VkCommandBuffer:4+8:0+0 VkCopyBufferInfo2*:4+8:32+48
+vkCmdCopyBuffer2KHR VkCommandBuffer:4+8:0+0 VkCopyBufferInfo2*:4+8:32+48
+vkCmdCopyImage2 VkCommandBuffer:4+8:0+0 VkCopyImageInfo2*:4+8:48+56
+vkCmdCopyImage2KHR VkCommandBuffer:4+8:0+0 VkCopyImageInfo2*:4+8:48+56
+vkCmdBlitImage2 VkCommandBuffer:4+8:0+0 VkBlitImageInfo2*:4+8:48+64
+vkCmdBlitImage2KHR VkCommandBuffer:4+8:0+0 VkBlitImageInfo2*:4+8:48+64
+vkCmdCopyBufferToImage2 VkCommandBuffer:4+8:0+0 VkCopyBufferToImageInfo2*:4+8:40+48
+vkCmdCopyBufferToImage2KHR VkCommandBuffer:4+8:0+0 VkCopyBufferToImageInfo2*:4+8:40+48
+vkCmdCopyImageToBuffer2 VkCommandBuffer:4+8:0+0 VkCopyImageToBufferInfo2*:4+8:40+56
+vkCmdCopyImageToBuffer2KHR VkCommandBuffer:4+8:0+0 VkCopyImageToBufferInfo2*:4+8:40+56
+vkCmdResolveImage2 VkCommandBuffer:4+8:0+0 VkResolveImageInfo2*:4+8:48+56
+vkCmdResolveImage2KHR VkCommandBuffer:4+8:0+0 VkResolveImageInfo2*:4+8:48+56
+vkCmdSetFragmentShadingRateKHR VkCommandBuffer:4+8:0+0 VkExtent2D*:4+8:8+8 VkFragmentShadingRateCombinerOpKHR*:4+8:4+4
+vkGetPhysicalDeviceFragmentShadingRatesKHR VkPhysicalDevice:4+8:0+0 uint32_t*:4+8:4+4 VkPhysicalDeviceFragmentShadingRateKHR*:4+8:20+32
+vkCmdSetFragmentShadingRateEnumNV VkCommandBuffer:4+8:0+0 VkFragmentShadingRateNV:4+4:0+0 VkFragmentShadingRateCombinerOpKHR*:4+8:4+4
+vkGetAccelerationStructureBuildSizesKHR VkDevice:4+8:0+0 VkAccelerationStructureBuildTypeKHR:4+4:0+0 VkAccelerationStructureBuildGeometryInfoKHR*:4+8:64+80 uint32_t*:4+8:4+4 VkAccelerationStructureBuildSizesInfoKHR*:4+8:32+40
+vkCmdSetVertexInputEXT VkCommandBuffer:4+8:0+0 uint32_t:4+4:0+0 VkVertexInputBindingDescription2EXT*:4+8:24+32 uint32_t:4+4:0+0 VkVertexInputAttributeDescription2EXT*:4+8:24+32
+vkCmdSetColorWriteEnableEXT VkCommandBuffer:4+8:0+0 uint32_t:4+4:0+0 VkBool32*:4+8:4+4
+vkCmdSetEvent2 VkCommandBuffer:4+8:0+0 VkEvent:8+8:0+0 VkDependencyInfo*:4+8:36+64
+vkCmdSetEvent2KHR VkCommandBuffer:4+8:0+0 VkEvent:8+8:0+0 VkDependencyInfo*:4+8:36+64
+vkCmdResetEvent2 VkCommandBuffer:4+8:0+0 VkEvent:8+8:0+0 VkPipelineStageFlags2:8+8:0+0
+vkCmdResetEvent2KHR VkCommandBuffer:4+8:0+0 VkEvent:8+8:0+0 VkPipelineStageFlags2:8+8:0+0
+vkCmdWaitEvents2 VkCommandBuffer:4+8:0+0 uint32_t:4+4:0+0 VkEvent*:4+8:8+8 VkDependencyInfo*:4+8:36+64
+vkCmdWaitEvents2KHR VkCommandBuffer:4+8:0+0 uint32_t:4+4:0+0 VkEvent*:4+8:8+8 VkDependencyInfo*:4+8:36+64
+vkCmdPipelineBarrier2 VkCommandBuffer:4+8:0+0 VkDependencyInfo*:4+8:36+64
+vkCmdPipelineBarrier2KHR VkCommandBuffer:4+8:0+0 VkDependencyInfo*:4+8:36+64
+vkQueueSubmit2 VkQueue:4+8:0+0 uint32_t:4+4:0+0 VkSubmitInfo2*:4+8:36+64 VkFence:8+8:0+0
+vkQueueSubmit2KHR VkQueue:4+8:0+0 uint32_t:4+4:0+0 VkSubmitInfo2*:4+8:36+64 VkFence:8+8:0+0
+vkCmdWriteTimestamp2 VkCommandBuffer:4+8:0+0 VkPipelineStageFlags2:8+8:0+0 VkQueryPool:8+8:0+0 uint32_t:4+4:0+0
+vkCmdWriteTimestamp2KHR VkCommandBuffer:4+8:0+0 VkPipelineStageFlags2:8+8:0+0 VkQueryPool:8+8:0+0 uint32_t:4+4:0+0
+vkCmdWriteBufferMarker2AMD VkCommandBuffer:4+8:0+0 VkPipelineStageFlags2:8+8:0+0 VkBuffer:8+8:0+0 VkDeviceSize:8+8:0+0 uint32_t:4+4:0+0
+vkGetQueueCheckpointData2NV VkQueue:4+8:0+0 uint32_t*:4+8:4+4 VkCheckpointData2NV*:4+8:24+32
+vkCopyMemoryToImageEXT VkDevice:4+8:0+0 VkCopyMemoryToImageInfo*:4+8:40+48
+vkCopyImageToMemoryEXT VkDevice:4+8:0+0 VkCopyImageToMemoryInfo*:4+8:40+48
+vkCopyImageToImageEXT VkDevice:4+8:0+0 VkCopyImageToImageInfo*:4+8:56+64
+vkTransitionImageLayoutEXT VkDevice:4+8:0+0 uint32_t:4+4:0+0 VkHostImageLayoutTransitionInfo*:4+8:48+56
+vkGetPhysicalDeviceVideoCapabilitiesKHR VkPhysicalDevice:4+8:0+0 VkVideoProfileInfoKHR*:4+8:24+32 VkVideoCapabilitiesKHR*:4+8:328+336
+vkGetPhysicalDeviceVideoFormatPropertiesKHR VkPhysicalDevice:4+8:0+0 VkPhysicalDeviceVideoFormatInfoKHR*:4+8:12+24 uint32_t*:4+8:4+4 VkVideoFormatPropertiesKHR*:4+8:44+56
+vkGetPhysicalDeviceVideoEncodeQualityLevelPropertiesKHR VkPhysicalDevice:4+8:0+0 VkPhysicalDeviceVideoEncodeQualityLevelInfoKHR*:4+8:16+32 VkVideoEncodeQualityLevelPropertiesKHR*:4+8:16+24
+vkCreateVideoSessionKHR VkDevice:4+8:0+0 VkVideoSessionCreateInfoKHR*:4+8:48+64 VkAllocationCallbacks*:4+8:24+48 VkVideoSessionKHR*:4+8:8+8
+vkDestroyVideoSessionKHR VkDevice:4+8:0+0 VkVideoSessionKHR:8+8:0+0 VkAllocationCallbacks*:4+8:24+48
+vkCreateVideoSessionParametersKHR VkDevice:4+8:0+0 VkVideoSessionParametersCreateInfoKHR*:4+8:32+40 VkAllocationCallbacks*:4+8:24+48 VkVideoSessionParametersKHR*:4+8:8+8
+vkUpdateVideoSessionParametersKHR VkDevice:4+8:0+0 VkVideoSessionParametersKHR:8+8:0+0 VkVideoSessionParametersUpdateInfoKHR*:4+8:12+24
+vkGetEncodedVideoSessionParametersKHR VkDevice:4+8:0+0 VkVideoEncodeSessionParametersGetInfoKHR*:4+8:16+24 VkVideoEncodeSessionParametersFeedbackInfoKHR*:4+8:12+24 size_t*:4+8:4+8 void*:4+8:0+0
+vkDestroyVideoSessionParametersKHR VkDevice:4+8:0+0 VkVideoSessionParametersKHR:8+8:0+0 VkAllocationCallbacks*:4+8:24+48
+vkGetVideoSessionMemoryRequirementsKHR VkDevice:4+8:0+0 VkVideoSessionKHR:8+8:0+0 uint32_t*:4+8:4+4 VkVideoSessionMemoryRequirementsKHR*:4+8:40+48
+vkBindVideoSessionMemoryKHR VkDevice:4+8:0+0 VkVideoSessionKHR:8+8:0+0 uint32_t:4+4:0+0 VkBindVideoSessionMemoryInfoKHR*:4+8:40+48
+vkCmdDecodeVideoKHR VkCommandBuffer:4+8:0+0 VkVideoDecodeInfoKHR*:4+8:96+120
+vkCmdBeginVideoCodingKHR VkCommandBuffer:4+8:0+0 VkVideoBeginCodingInfoKHR*:4+8:40+56
+vkCmdControlVideoCodingKHR VkCommandBuffer:4+8:0+0 VkVideoCodingControlInfoKHR*:4+8:12+24
+vkCmdEndVideoCodingKHR VkCommandBuffer:4+8:0+0 VkVideoEndCodingInfoKHR*:4+8:12+24
+vkCmdEncodeVideoKHR VkCommandBuffer:4+8:0+0 VkVideoEncodeInfoKHR*:4+8:96+128
+vkCmdDecompressMemoryNV VkCommandBuffer:4+8:0+0 uint32_t:4+4:0+0 VkDecompressMemoryRegionNV*:4+8:40+40
+vkCmdDecompressMemoryIndirectCountNV VkCommandBuffer:4+8:0+0 VkDeviceAddress:8+8:0+0 VkDeviceAddress:8+8:0+0 uint32_t:4+4:0+0
+vkCreateCuModuleNVX VkDevice:4+8:0+0 VkCuModuleCreateInfoNVX*:4+8:16+32 VkAllocationCallbacks*:4+8:24+48 VkCuModuleNVX*:4+8:8+8
+vkCreateCuFunctionNVX VkDevice:4+8:0+0 VkCuFunctionCreateInfoNVX*:4+8:24+32 VkAllocationCallbacks*:4+8:24+48 VkCuFunctionNVX*:4+8:8+8
+vkDestroyCuModuleNVX VkDevice:4+8:0+0 VkCuModuleNVX:8+8:0+0 VkAllocationCallbacks*:4+8:24+48
+vkDestroyCuFunctionNVX VkDevice:4+8:0+0 VkCuFunctionNVX:8+8:0+0 VkAllocationCallbacks*:4+8:24+48
+vkCmdCuLaunchKernelNVX VkCommandBuffer:4+8:0+0 VkCuLaunchInfoNVX*:4+8:64+88
+vkGetDescriptorSetLayoutSizeEXT VkDevice:4+8:0+0 VkDescriptorSetLayout:8+8:0+0 VkDeviceSize*:4+8:8+8
+vkGetDescriptorSetLayoutBindingOffsetEXT VkDevice:4+8:0+0 VkDescriptorSetLayout:8+8:0+0 uint32_t:4+4:0+0 VkDeviceSize*:4+8:8+8
+vkGetDescriptorEXT VkDevice:4+8:0+0 VkDescriptorGetInfoEXT*:4+8:24+32 size_t:4+8:0+0 void*:4+8:0+0
+vkCmdBindDescriptorBuffersEXT VkCommandBuffer:4+8:0+0 uint32_t:4+4:0+0 VkDescriptorBufferBindingInfoEXT*:4+8:24+32
+vkCmdSetDescriptorBufferOffsetsEXT VkCommandBuffer:4+8:0+0 VkPipelineBindPoint:4+4:0+0 VkPipelineLayout:8+8:0+0 uint32_t:4+4:0+0 uint32_t:4+4:0+0 uint32_t*:4+8:4+4 VkDeviceSize*:4+8:8+8
+vkCmdBindDescriptorBufferEmbeddedSamplersEXT VkCommandBuffer:4+8:0+0 VkPipelineBindPoint:4+4:0+0 VkPipelineLayout:8+8:0+0 uint32_t:4+4:0+0
+vkGetBufferOpaqueCaptureDescriptorDataEXT VkDevice:4+8:0+0 VkBufferCaptureDescriptorDataInfoEXT*:4+8:16+24 void*:4+8:0+0
+vkGetImageOpaqueCaptureDescriptorDataEXT VkDevice:4+8:0+0 VkImageCaptureDescriptorDataInfoEXT*:4+8:16+24 void*:4+8:0+0
+vkGetImageViewOpaqueCaptureDescriptorDataEXT VkDevice:4+8:0+0 VkImageViewCaptureDescriptorDataInfoEXT*:4+8:16+24 void*:4+8:0+0
+vkGetSamplerOpaqueCaptureDescriptorDataEXT VkDevice:4+8:0+0 VkSamplerCaptureDescriptorDataInfoEXT*:4+8:16+24 void*:4+8:0+0
+vkGetAccelerationStructureOpaqueCaptureDescriptorDataEXT VkDevice:4+8:0+0 VkAccelerationStructureCaptureDescriptorDataInfoEXT*:4+8:24+32 void*:4+8:0+0
+vkSetDeviceMemoryPriorityEXT VkDevice:4+8:0+0 VkDeviceMemory:8+8:0+0 float:4+4:0+0
+vkAcquireDrmDisplayEXT VkPhysicalDevice:4+8:0+0 int32_t:4+4:0+0 VkDisplayKHR:8+8:0+0
+vkGetDrmDisplayEXT VkPhysicalDevice:4+8:0+0 int32_t:4+4:0+0 uint32_t:4+4:0+0 VkDisplayKHR*:4+8:8+8
+vkWaitForPresentKHR VkDevice:4+8:0+0 VkSwapchainKHR:8+8:0+0 uint64_t:8+8:0+0 uint64_t:8+8:0+0
+vkCreateBufferCollectionFUCHSIA -
+vkSetBufferCollectionBufferConstraintsFUCHSIA -
+vkSetBufferCollectionImageConstraintsFUCHSIA -
+vkDestroyBufferCollectionFUCHSIA -
+vkGetBufferCollectionPropertiesFUCHSIA -
+vkCreateCudaModuleNV VkDevice:4+8:0+0 VkCudaModuleCreateInfoNV*:4+8:16+32 VkAllocationCallbacks*:4+8:24+48 VkCudaModuleNV*:4+8:8+8
+vkGetCudaModuleCacheNV VkDevice:4+8:0+0 VkCudaModuleNV:8+8:0+0 size_t*:4+8:4+8 void*:4+8:0+0
+vkCreateCudaFunctionNV VkDevice:4+8:0+0 VkCudaFunctionCreateInfoNV*:4+8:24+32 VkAllocationCallbacks*:4+8:24+48 VkCudaFunctionNV*:4+8:8+8
+vkDestroyCudaModuleNV VkDevice:4+8:0+0 VkCudaModuleNV:8+8:0+0 VkAllocationCallbacks*:4+8:24+48
+vkDestroyCudaFunctionNV VkDevice:4+8:0+0 VkCudaFunctionNV:8+8:0+0 VkAllocationCallbacks*:4+8:24+48
+vkCmdCudaLaunchKernelNV VkCommandBuffer:4+8:0+0 VkCudaLaunchInfoNV*:4+8:64+88
+vkCmdBeginRendering VkCommandBuffer:4+8:0+0 VkRenderingInfo*:4+8:52+72
+vkCmdBeginRenderingKHR VkCommandBuffer:4+8:0+0 VkRenderingInfo*:4+8:52+72
+vkCmdEndRendering VkCommandBuffer:4+8:0+0
+vkCmdEndRenderingKHR VkCommandBuffer:4+8:0+0
+vkGetDescriptorSetLayoutHostMappingInfoVALVE VkDevice:4+8:0+0 VkDescriptorSetBindingReferenceVALVE*:4+8:24+32 VkDescriptorSetLayoutHostMappingInfoVALVE*:4+8:16+32
+vkGetDescriptorSetHostMappingVALVE VkDevice:4+8:0+0 VkDescriptorSet:8+8:0+0 void**:4+8:0+0
+vkCreateMicromapEXT VkDevice:4+8:0+0 VkMicromapCreateInfoEXT*:4+8:56+64 VkAllocationCallbacks*:4+8:24+48 VkMicromapEXT*:4+8:8+8
+vkCmdBuildMicromapsEXT VkCommandBuffer:4+8:0+0 uint32_t:4+4:0+0 VkMicromapBuildInfoEXT*:4+8:80+96
+vkBuildMicromapsEXT VkDevice:4+8:0+0 VkDeferredOperationKHR:8+8:0+0 uint32_t:4+4:0+0 VkMicromapBuildInfoEXT*:4+8:80+96
+vkDestroyMicromapEXT VkDevice:4+8:0+0 VkMicromapEXT:8+8:0+0 VkAllocationCallbacks*:4+8:24+48
+vkCmdCopyMicromapEXT VkCommandBuffer:4+8:0+0 VkCopyMicromapInfoEXT*:4+8:32+40
+vkCopyMicromapEXT VkDevice:4+8:0+0 VkDeferredOperationKHR:8+8:0+0 VkCopyMicromapInfoEXT*:4+8:32+40
+vkCmdCopyMicromapToMemoryEXT VkCommandBuffer:4+8:0+0 VkCopyMicromapToMemoryInfoEXT*:4+8:32+40
+vkCopyMicromapToMemoryEXT VkDevice:4+8:0+0 VkDeferredOperationKHR:8+8:0+0 VkCopyMicromapToMemoryInfoEXT*:4+8:32+40
+vkCmdCopyMemoryToMicromapEXT VkCommandBuffer:4+8:0+0 VkCopyMemoryToMicromapInfoEXT*:4+8:32+40
+vkCopyMemoryToMicromapEXT VkDevice:4+8:0+0 VkDeferredOperationKHR:8+8:0+0 VkCopyMemoryToMicromapInfoEXT*:4+8:32+40
+vkCmdWriteMicromapsPropertiesEXT VkCommandBuffer:4+8:0+0 uint32_t:4+4:0+0 VkMicromapEXT*:4+8:8+8 VkQueryType:4+4:0+0 VkQueryPool:8+8:0+0 uint32_t:4+4:0+0
+vkWriteMicromapsPropertiesEXT VkDevice:4+8:0+0 uint32_t:4+4:0+0 VkMicromapEXT*:4+8:8+8 VkQueryType:4+4:0+0 size_t:4+8:0+0 void*:4+8:0+0 size_t:4+8:0+0
+vkGetDeviceMicromapCompatibilityEXT VkDevice:4+8:0+0 VkMicromapVersionInfoEXT*:4+8:12+24 VkAccelerationStructureCompatibilityKHR*:4+8:4+4
+vkGetMicromapBuildSizesEXT VkDevice:4+8:0+0 VkAccelerationStructureBuildTypeKHR:4+4:0+0 VkMicromapBuildInfoEXT*:4+8:80+96 VkMicromapBuildSizesInfoEXT*:4+8:32+40
+vkGetShaderModuleIdentifierEXT VkDevice:4+8:0+0 VkShaderModule:8+8:0+0 VkShaderModuleIdentifierEXT*:4+8:44+56
+vkGetShaderModuleCreateInfoIdentifierEXT VkDevice:4+8:0+0 VkShaderModuleCreateInfo*:4+8:20+40 VkShaderModuleIdentifierEXT*:4+8:44+56
+vkGetImageSubresourceLayout2KHR VkDevice:4+8:0+0 VkImage:8+8:0+0 VkImageSubresource2*:4+8:20+32 VkSubresourceLayout2*:4+8:48+56
+vkGetImageSubresourceLayout2EXT VkDevice:4+8:0+0 VkImage:8+8:0+0 VkImageSubresource2*:4+8:20+32 VkSubresourceLayout2*:4+8:48+56
+vkGetPipelinePropertiesEXT VkDevice:4+8:0+0 VkPipelineInfoKHR*:4+8:16+24 VkBaseOutStructure*:4+8:8+16
+vkExportMetalObjectsEXT -
+vkGetFramebufferTilePropertiesQCOM VkDevice:4+8:0+0 VkFramebuffer:8+8:0+0 uint32_t*:4+8:4+4 VkTilePropertiesQCOM*:4+8:36+48
+vkGetDynamicRenderingTilePropertiesQCOM VkDevice:4+8:0+0 VkRenderingInfo*:4+8:52+72 VkTilePropertiesQCOM*:4+8:36+48
+vkGetPhysicalDeviceOpticalFlowImageFormatsNV VkPhysicalDevice:4+8:0+0 VkOpticalFlowImageFormatInfoNV*:4+8:12+24 uint32_t*:4+8:4+4 VkOpticalFlowImageFormatPropertiesNV*:4+8:12+24
+vkCreateOpticalFlowSessionNV VkDevice:4+8:0+0 VkOpticalFlowSessionCreateInfoNV*:4+8:44+56 VkAllocationCallbacks*:4+8:24+48 VkOpticalFlowSessionNV*:4+8:8+8
+vkDestroyOpticalFlowSessionNV VkDevice:4+8:0+0 VkOpticalFlowSessionNV:8+8:0+0 VkAllocationCallbacks*:4+8:24+48
+vkBindOpticalFlowSessionImageNV VkDevice:4+8:0+0 VkOpticalFlowSessionNV:8+8:0+0 VkOpticalFlowSessionBindingPointNV:4+4:0+0 VkImageView:8+8:0+0 VkImageLayout:4+4:0+0
+vkCmdOpticalFlowExecuteNV VkCommandBuffer:4+8:0+0 VkOpticalFlowSessionNV:8+8:0+0 VkOpticalFlowExecuteInfoNV*:4+8:20+32
+vkGetDeviceFaultInfoEXT VkDevice:4+8:0+0 VkDeviceFaultCountsEXT*:4+8:24+32 VkDeviceFaultInfoEXT*:4+8:276+296
+vkCmdSetDepthBias2EXT VkCommandBuffer:4+8:0+0 VkDepthBiasInfoEXT*:4+8:20+32
+vkReleaseSwapchainImagesEXT VkDevice:4+8:0+0 VkReleaseSwapchainImagesInfoKHR*:4+8:24+40
+vkGetDeviceImageSubresourceLayoutKHR VkDevice:4+8:0+0 VkDeviceImageSubresourceInfo*:4+8:16+32 VkSubresourceLayout2*:4+8:48+56
+vkMapMemory2KHR VkDevice:4+8:0+0 VkMemoryMapInfo*:4+8:40+48 void**:4+8:0+0
+vkUnmapMemory2KHR VkDevice:4+8:0+0 VkMemoryUnmapInfo*:4+8:24+32
+vkCreateShadersEXT VkDevice:4+8:0+0 uint32_t:4+4:0+0 VkShaderCreateInfoEXT*:4+8:56+96 VkAllocationCallbacks*:4+8:24+48 VkShaderEXT*:4+8:8+8
+vkDestroyShaderEXT VkDevice:4+8:0+0 VkShaderEXT:8+8:0+0 VkAllocationCallbacks*:4+8:24+48
+vkGetShaderBinaryDataEXT VkDevice:4+8:0+0 VkShaderEXT:8+8:0+0 size_t*:4+8:4+8 void*:4+8:0+0
+vkCmdBindShadersEXT VkCommandBuffer:4+8:0+0 uint32_t:4+4:0+0 VkShaderStageFlagBits*:4+8:4+4 VkShaderEXT*:4+8:8+8
+vkGetScreenBufferPropertiesQNX -
+vkGetPhysicalDeviceCooperativeMatrixPropertiesKHR VkPhysicalDevice:4+8:0+0 uint32_t*:4+8:4+4 VkCooperativeMatrixPropertiesKHR*:4+8:44+56
+vkGetExecutionGraphPipelineScratchSizeAMDX VkDevice:4+8:0+0 VkPipeline:8+8:0+0 VkExecutionGraphPipelineScratchSizeAMDX*:4+8:32+40
+vkGetExecutionGraphPipelineNodeIndexAMDX VkDevice:4+8:0+0 VkPipeline:8+8:0+0 VkPipelineShaderStageNodeCreateInfoAMDX*:4+8:16+32 uint32_t*:4+8:4+4
+vkCreateExecutionGraphPipelinesAMDX VkDevice:4+8:0+0 VkPipelineCache:8+8:0+0 uint32_t:4+4:0+0 VkExecutionGraphPipelineCreateInfoAMDX*:4+8:48+64 VkAllocationCallbacks*:4+8:24+48 VkPipeline*:4+8:8+8
+vkCmdInitializeGraphScratchMemoryAMDX VkCommandBuffer:4+8:0+0 VkPipeline:8+8:0+0 VkDeviceAddress:8+8:0+0 VkDeviceSize:8+8:0+0
+vkCmdDispatchGraphAMDX -
+vkCmdDispatchGraphIndirectAMDX -
+vkCmdDispatchGraphIndirectCountAMDX VkCommandBuffer:4+8:0+0 VkDeviceAddress:8+8:0+0 VkDeviceSize:8+8:0+0 VkDeviceAddress:8+8:0+0
+vkCmdBindDescriptorSets2KHR VkCommandBuffer:4+8:0+0 VkBindDescriptorSetsInfo*:4+8:48+64
+vkCmdPushConstants2KHR VkCommandBuffer:4+8:0+0 VkPushConstantsInfo*:4+8:32+48
+vkCmdPushDescriptorSet2KHR VkCommandBuffer:4+8:0+0 VkPushDescriptorSetInfo*:4+8:40+48
+vkCmdPushDescriptorSetWithTemplate2KHR VkCommandBuffer:4+8:0+0 VkPushDescriptorSetWithTemplateInfo*:4+8:32+48
+vkCmdSetDescriptorBufferOffsets2EXT VkCommandBuffer:4+8:0+0 VkSetDescriptorBufferOffsetsInfoEXT*:4+8:40+56
+vkCmdBindDescriptorBufferEmbeddedSamplers2EXT VkCommandBuffer:4+8:0+0 VkBindDescriptorBufferEmbeddedSamplersInfoEXT*:4+8:32+40
+vkSetLatencySleepModeNV VkDevice:4+8:0+0 VkSwapchainKHR:8+8:0+0 VkLatencySleepModeInfoNV*:4+8:20+32
+vkLatencySleepNV VkDevice:4+8:0+0 VkSwapchainKHR:8+8:0+0 VkLatencySleepInfoNV*:4+8:24+32
+vkSetLatencyMarkerNV VkDevice:4+8:0+0 VkSwapchainKHR:8+8:0+0 VkSetLatencyMarkerInfoNV*:4+8:24+32
+vkGetLatencyTimingsNV VkDevice:4+8:0+0 VkSwapchainKHR:8+8:0+0 VkGetLatencyMarkerInfoNV*:4+8:16+32
+vkQueueNotifyOutOfBandNV VkQueue:4+8:0+0 VkOutOfBandQueueTypeInfoNV*:4+8:12+24
+vkCreatePipelineBinariesKHR VkDevice:4+8:0+0 VkPipelineBinaryCreateInfoKHR*:4+8:32+40 VkAllocationCallbacks*:4+8:24+48 VkPipelineBinaryHandlesInfoKHR*:4+8:16+32
+vkDestroyPipelineBinaryKHR VkDevice:4+8:0+0 VkPipelineBinaryKHR:8+8:0+0 VkAllocationCallbacks*:4+8:24+48
+vkGetPipelineKeyKHR VkDevice:4+8:0+0 VkPipelineCreateInfoKHR*:4+8:8+16 VkPipelineBinaryKeyKHR*:4+8:44+56
+vkGetPipelineBinaryDataKHR VkDevice:4+8:0+0 VkPipelineBinaryDataInfoKHR*:4+8:16+24 VkPipelineBinaryKeyKHR*:4+8:44+56 size_t*:4+8:4+8 void*:4+8:0+0
+vkReleaseCapturedPipelineDataKHR VkDevice:4+8:0+0 VkReleaseCapturedPipelineDataInfoKHR*:4+8:16+24 VkAllocationCallbacks*:4+8:24+48
+vkGetRenderingAreaGranularity VkDevice:4+8:0+0 VkRenderingAreaInfo*:4+8:28+40 VkExtent2D*:4+8:8+8
+vkCmdSetPrimitiveRestartIndexEXT VkCommandBuffer:4+8:0+0 uint32_t:4+4:0+0
+vkCmdCopyMemoryIndirectKHR VkCommandBuffer:4+8:0+0 VkCopyMemoryIndirectInfoKHR*:4+8:48+56
+vkCmdCopyMemoryToImageIndirectKHR VkCommandBuffer:4+8:0+0 VkCopyMemoryToImageIndirectInfoKHR*:4+8:56+72
+vkCmdBeginCustomResolveEXT VkCommandBuffer:4+8:0+0 VkBeginCustomResolveInfoEXT*:4+8:8+16
+vkCreateSurfaceOHOS -
+vkCreateUbmSurfaceSEC -
+vkGetPhysicalDeviceUbmPresentationSupportSEC -
+vkCmdExecuteGeneratedCommandsEXT VkCommandBuffer:4+8:0+0 VkBool32:4+4:0+0 VkGeneratedCommandsInfoEXT*:4+8:88+96
+vkCmdPreprocessGeneratedCommandsEXT VkCommandBuffer:4+8:0+0 VkGeneratedCommandsInfoEXT*:4+8:88+96 VkCommandBuffer:4+8:0+0
+vkGetGeneratedCommandsMemoryRequirementsEXT VkDevice:4+8:0+0 VkGeneratedCommandsMemoryRequirementsInfoEXT*:4+8:32+40 VkMemoryRequirements2*:4+8:32+40
+vkCreateIndirectCommandsLayoutEXT VkDevice:4+8:0+0 VkIndirectCommandsLayoutCreateInfoEXT*:4+8:40+56 VkAllocationCallbacks*:4+8:24+48 VkIndirectCommandsLayoutEXT*:4+8:8+8
+vkDestroyIndirectCommandsLayoutEXT VkDevice:4+8:0+0 VkIndirectCommandsLayoutEXT:8+8:0+0 VkAllocationCallbacks*:4+8:24+48
+vkCreateIndirectExecutionSetEXT VkDevice:4+8:0+0 VkIndirectExecutionSetCreateInfoEXT*:4+8:16+32 VkAllocationCallbacks*:4+8:24+48 VkIndirectExecutionSetEXT*:4+8:8+8
+vkDestroyIndirectExecutionSetEXT VkDevice:4+8:0+0 VkIndirectExecutionSetEXT:8+8:0+0 VkAllocationCallbacks*:4+8:24+48
+vkUpdateIndirectExecutionSetPipelineEXT VkDevice:4+8:0+0 VkIndirectExecutionSetEXT:8+8:0+0 uint32_t:4+4:0+0 VkWriteIndirectExecutionSetPipelineEXT*:4+8:24+32
+vkUpdateIndirectExecutionSetShaderEXT VkDevice:4+8:0+0 VkIndirectExecutionSetEXT:8+8:0+0 uint32_t:4+4:0+0 VkWriteIndirectExecutionSetShaderEXT*:4+8:24+32
+vkCmdPushDescriptorSet VkCommandBuffer:4+8:0+0 VkPipelineBindPoint:4+4:0+0 VkPipelineLayout:8+8:0+0 uint32_t:4+4:0+0 uint32_t:4+4:0+0 VkWriteDescriptorSet*:4+8:48+64
+vkCmdPushDescriptorSetWithTemplate VkCommandBuffer:4+8:0+0 VkDescriptorUpdateTemplate:8+8:0+0 VkPipelineLayout:8+8:0+0 uint32_t:4+4:0+0 void*:4+8:0+0
+vkGetClusterAccelerationStructureBuildSizesNV VkDevice:4+8:0+0 VkClusterAccelerationStructureInputInfoNV*:4+8:28+40 VkAccelerationStructureBuildSizesInfoKHR*:4+8:32+40
+vkCmdBuildClusterAccelerationStructureIndirectNV VkCommandBuffer:4+8:0+0 VkClusterAccelerationStructureCommandsInfoNV*:4+8:144+160
+vkGetImageViewHandle64NVX VkDevice:4+8:0+0 VkImageViewHandleInfoNVX*:4+8:32+40
+vkGetDeviceCombinedImageSamplerIndexNVX VkDevice:4+8:0+0 uint64_t:8+8:0+0 uint64_t:8+8:0+0
+vkCmdSetLineStipple VkCommandBuffer:4+8:0+0 uint32_t:4+4:0+0 uint16_t:2+2:0+0
+vkCmdSetLineStippleKHR VkCommandBuffer:4+8:0+0 uint32_t:4+4:0+0 uint16_t:2+2:0+0
+vkAntiLagUpdateAMD VkDevice:4+8:0+0 VkAntiLagDataAMD*:4+8:20+32
+vkCmdBindIndexBuffer2 VkCommandBuffer:4+8:0+0 VkBuffer:8+8:0+0 VkDeviceSize:8+8:0+0 VkDeviceSize:8+8:0+0 VkIndexType:4+4:0+0
+vkCopyMemoryToImage VkDevice:4+8:0+0 VkCopyMemoryToImageInfo*:4+8:40+48
+vkCopyImageToMemory VkDevice:4+8:0+0 VkCopyImageToMemoryInfo*:4+8:40+48
+vkCopyImageToImage VkDevice:4+8:0+0 VkCopyImageToImageInfo*:4+8:56+64
+vkTransitionImageLayout VkDevice:4+8:0+0 uint32_t:4+4:0+0 VkHostImageLayoutTransitionInfo*:4+8:48+56
+vkGetPartitionedAccelerationStructuresBuildSizesNV VkDevice:4+8:0+0 VkPartitionedAccelerationStructureInstancesInputNV*:4+8:28+40 VkAccelerationStructureBuildSizesInfoKHR*:4+8:32+40
+vkCmdBuildPartitionedAccelerationStructuresNV VkCommandBuffer:4+8:0+0 VkBuildPartitionedAccelerationStructureInfoNV*:4+8:80+96
+vkCmdDecompressMemoryEXT VkCommandBuffer:4+8:0+0 VkDecompressMemoryInfoEXT*:4+8:24+40
+vkCmdDecompressMemoryIndirectCountEXT VkCommandBuffer:4+8:0+0 VkMemoryDecompressionMethodFlagsEXT:8+8:0+0 VkDeviceAddress:8+8:0+0 VkDeviceAddress:8+8:0+0 uint32_t:4+4:0+0 uint32_t:4+4:0+0
+vkWaitForPresent2KHR VkDevice:4+8:0+0 VkSwapchainKHR:8+8:0+0 VkPresentWait2InfoKHR*:4+8:24+32
+vkCmdEndRendering2KHR VkCommandBuffer:4+8:0+0 VkRenderingEndInfoKHR*:4+8:8+16
+vkCmdEndRendering2EXT VkCommandBuffer:4+8:0+0 VkRenderingEndInfoKHR*:4+8:8+16
+vkGetImageSubresourceLayout2 VkDevice:4+8:0+0 VkImage:8+8:0+0 VkImageSubresource2*:4+8:20+32 VkSubresourceLayout2*:4+8:48+56
+vkCmdBindTileMemoryQCOM VkCommandBuffer:4+8:0+0 VkTileMemoryBindInfoQCOM*:4+8:16+24
+vkGetDeviceFaultReportsKHR VkDevice:4+8:0+0 uint64_t:8+8:0+0 uint32_t*:4+8:4+4 VkDeviceFaultInfoKHR*:4+8:600+608
+vkGetDeviceFaultDebugInfoKHR VkDevice:4+8:0+0 VkDeviceFaultDebugInfoKHR*:4+8:16+32
+vkReleaseSwapchainImagesKHR VkDevice:4+8:0+0 VkReleaseSwapchainImagesInfoKHR*:4+8:24+40
+vkGetDeviceImageSubresourceLayout VkDevice:4+8:0+0 VkDeviceImageSubresourceInfo*:4+8:16+32 VkSubresourceLayout2*:4+8:48+56
+vkMapMemory2 VkDevice:4+8:0+0 VkMemoryMapInfo*:4+8:40+48 void**:4+8:0+0
+vkUnmapMemory2 VkDevice:4+8:0+0 VkMemoryUnmapInfo*:4+8:24+32
+vkSetSwapchainPresentTimingQueueSizeEXT VkDevice:4+8:0+0 VkSwapchainKHR:8+8:0+0 uint32_t:4+4:0+0
+vkGetSwapchainTimingPropertiesEXT VkDevice:4+8:0+0 VkSwapchainKHR:8+8:0+0 VkSwapchainTimingPropertiesEXT*:4+8:24+32 uint64_t*:4+8:8+8
+vkGetSwapchainTimeDomainPropertiesEXT VkDevice:4+8:0+0 VkSwapchainKHR:8+8:0+0 VkSwapchainTimeDomainPropertiesEXT*:4+8:20+40 uint64_t*:4+8:8+8
+vkGetPastPresentationTimingEXT VkDevice:4+8:0+0 VkPastPresentationTimingInfoEXT*:4+8:24+32 VkPastPresentationTimingPropertiesEXT*:4+8:32+48
+vkGetPhysicalDeviceCooperativeMatrixProperties2EXT VkPhysicalDevice:4+8:0+0 VkPhysicalDeviceCooperativeMatrixInfo2EXT*:4+8:24+32 uint32_t*:4+8:4+4 VkCooperativeMatrixProperties2EXT*:4+8:36+48
+vkCreateGpaSessionAMD VkDevice:4+8:0+0 VkGpaSessionCreateInfoAMD*:4+8:16+24 VkAllocationCallbacks*:4+8:24+48 VkGpaSessionAMD*:4+8:8+8
+vkDestroyGpaSessionAMD VkDevice:4+8:0+0 VkGpaSessionAMD:8+8:0+0 VkAllocationCallbacks*:4+8:24+48
+vkSetGpaDeviceClockModeAMD VkDevice:4+8:0+0 VkGpaDeviceClockModeInfoAMD*:4+8:20+32
+vkGetGpaDeviceClockInfoAMD VkDevice:4+8:0+0 VkGpaDeviceGetClockInfoAMD*:4+8:24+32
+vkCmdBeginGpaSessionAMD VkCommandBuffer:4+8:0+0 VkGpaSessionAMD:8+8:0+0
+vkCmdEndGpaSessionAMD VkCommandBuffer:4+8:0+0 VkGpaSessionAMD:8+8:0+0
+vkCmdBeginGpaSampleAMD VkCommandBuffer:4+8:0+0 VkGpaSessionAMD:8+8:0+0 VkGpaSampleBeginInfoAMD*:4+8:72+88 uint32_t*:4+8:4+4
+vkCmdEndGpaSampleAMD VkCommandBuffer:4+8:0+0 VkGpaSessionAMD:8+8:0+0 uint32_t:4+4:0+0
+vkGetGpaSessionStatusAMD VkDevice:4+8:0+0 VkGpaSessionAMD:8+8:0+0
+vkGetGpaSessionResultsAMD VkDevice:4+8:0+0 VkGpaSessionAMD:8+8:0+0 uint32_t:4+4:0+0 size_t*:4+8:4+8 void*:4+8:0+0
+vkResetGpaSessionAMD VkDevice:4+8:0+0 VkGpaSessionAMD:8+8:0+0
+vkCmdCopyGpaSessionResultsAMD VkCommandBuffer:4+8:0+0 VkGpaSessionAMD:8+8:0+0
+vkCmdBindDescriptorSets2 VkCommandBuffer:4+8:0+0 VkBindDescriptorSetsInfo*:4+8:48+64
+vkCmdPushConstants2 VkCommandBuffer:4+8:0+0 VkPushConstantsInfo*:4+8:32+48
+vkCmdPushDescriptorSet2 VkCommandBuffer:4+8:0+0 VkPushDescriptorSetInfo*:4+8:40+48
+vkCmdPushDescriptorSetWithTemplate2 VkCommandBuffer:4+8:0+0 VkPushDescriptorSetWithTemplateInfo*:4+8:32+48
+vkSetLatencySleepModeLegacyNV VkDevice:4+8:0+0 VkBool32:4+4:0+0 VkBool32:4+4:0+0 uint32_t:4+4:0+0
+vkLatencySleepLegacyNV VkDevice:4+8:0+0 VkSemaphore:8+8:0+0 uint64_t:8+8:0+0
+vkSetLatencyMarkerLegacyNV VkDevice:4+8:0+0 uint64_t:8+8:0+0 uint32_t:4+4:0+0
+vkGetLatencyTimingsLegacyNV VkDevice:4+8:0+0 void*:4+8:0+0
+vkQueueNotifyOutOfBandLegacyNV VkQueue:4+8:0+0 uint32_t:4+4:0+0
+vkGetSleepStatusLegacyNV VkDevice:4+8:0+0 VkBool32*:4+8:4+4
+vkShutdownLatencyDeviceLegacyNV VkDevice:4+8:0+0
+vkCmdSetRenderingAttachmentLocations VkCommandBuffer:4+8:0+0 VkRenderingAttachmentLocationInfo*:4+8:16+32
+vkCmdSetRenderingAttachmentLocationsKHR VkCommandBuffer:4+8:0+0 VkRenderingAttachmentLocationInfo*:4+8:16+32
+vkCmdSetRenderingInputAttachmentIndices VkCommandBuffer:4+8:0+0 VkRenderingInputAttachmentIndexInfo*:4+8:24+48
+vkCmdSetRenderingInputAttachmentIndicesKHR VkCommandBuffer:4+8:0+0 VkRenderingInputAttachmentIndexInfo*:4+8:24+48
+vkCmdSetDepthClampRangeEXT VkCommandBuffer:4+8:0+0 VkDepthClampModeEXT:4+4:0+0 VkDepthClampRangeEXT*:4+8:8+8
+vkGetPhysicalDeviceCooperativeMatrixFlexibleDimensionsPropertiesNV VkPhysicalDevice:4+8:0+0 uint32_t*:4+8:4+4 VkCooperativeMatrixFlexibleDimensionsPropertiesNV*:4+8:48+56
+vkGetMemoryMetalHandleEXT -
+vkGetMemoryMetalHandlePropertiesEXT -
+vkGetPhysicalDeviceCooperativeVectorPropertiesNV VkPhysicalDevice:4+8:0+0 uint32_t*:4+8:4+4 VkCooperativeVectorPropertiesNV*:4+8:32+40
+vkConvertCooperativeVectorMatrixNV VkDevice:4+8:0+0 VkConvertCooperativeVectorMatrixInfoNV*:4+8:72+96
+vkCmdConvertCooperativeVectorMatrixNV VkCommandBuffer:4+8:0+0 uint32_t:4+4:0+0 VkConvertCooperativeVectorMatrixInfoNV*:4+8:72+96
+vkCmdDispatchTileQCOM VkCommandBuffer:4+8:0+0 VkDispatchTileInfoQCOM*:4+8:8+16
+vkCmdBeginPerTileExecutionQCOM VkCommandBuffer:4+8:0+0 VkPerTileBeginInfoQCOM*:4+8:8+16
+vkCmdEndPerTileExecutionQCOM VkCommandBuffer:4+8:0+0 VkPerTileEndInfoQCOM*:4+8:8+16
+vkCreateExternalComputeQueueNV -
+vkDestroyExternalComputeQueueNV -
+vkGetExternalComputeQueueDataNV -
+vkEnumeratePhysicalDeviceShaderInstrumentationMetricsARM VkPhysicalDevice:4+8:0+0 uint32_t*:4+8:4+4 VkShaderInstrumentationMetricDescriptionARM*:4+8:520+528
+vkCreateShaderInstrumentationARM VkDevice:4+8:0+0 VkShaderInstrumentationCreateInfoARM*:4+8:8+16 VkAllocationCallbacks*:4+8:24+48 VkShaderInstrumentationARM*:4+8:8+8
+vkDestroyShaderInstrumentationARM VkDevice:4+8:0+0 VkShaderInstrumentationARM:8+8:0+0 VkAllocationCallbacks*:4+8:24+48
+vkCmdBeginShaderInstrumentationARM VkCommandBuffer:4+8:0+0 VkShaderInstrumentationARM:8+8:0+0
+vkCmdEndShaderInstrumentationARM VkCommandBuffer:4+8:0+0
+vkGetShaderInstrumentationValuesARM VkDevice:4+8:0+0 VkShaderInstrumentationARM:8+8:0+0 uint32_t*:4+8:4+4 void*:4+8:0+0 VkShaderInstrumentationValuesFlagsARM:4+4:0+0
+vkClearShaderInstrumentationMetricsARM VkDevice:4+8:0+0 VkShaderInstrumentationARM:8+8:0+0
+vkCreateTensorARM VkDevice:4+8:0+0 VkTensorCreateInfoARM*:4+8:32+48 VkAllocationCallbacks*:4+8:24+48 VkTensorARM*:4+8:8+8
+vkDestroyTensorARM VkDevice:4+8:0+0 VkTensorARM:8+8:0+0 VkAllocationCallbacks*:4+8:24+48
+vkCreateTensorViewARM VkDevice:4+8:0+0 VkTensorViewCreateInfoARM*:4+8:32+40 VkAllocationCallbacks*:4+8:24+48 VkTensorViewARM*:4+8:8+8
+vkDestroyTensorViewARM VkDevice:4+8:0+0 VkTensorViewARM:8+8:0+0 VkAllocationCallbacks*:4+8:24+48
+vkGetTensorMemoryRequirementsARM VkDevice:4+8:0+0 VkTensorMemoryRequirementsInfoARM*:4+8:16+24 VkMemoryRequirements2*:4+8:32+40
+vkBindTensorMemoryARM VkDevice:4+8:0+0 uint32_t:4+4:0+0 VkBindTensorMemoryInfoARM*:4+8:32+40
+vkGetDeviceTensorMemoryRequirementsARM VkDevice:4+8:0+0 VkDeviceTensorMemoryRequirementsARM*:4+8:12+24 VkMemoryRequirements2*:4+8:32+40
+vkCmdCopyTensorARM VkCommandBuffer:4+8:0+0 VkCopyTensorInfoARM*:4+8:32+48
+vkGetTensorOpaqueCaptureDescriptorDataARM VkDevice:4+8:0+0 VkTensorCaptureDescriptorDataInfoARM*:4+8:16+24 void*:4+8:0+0
+vkGetTensorViewOpaqueCaptureDescriptorDataARM VkDevice:4+8:0+0 VkTensorViewCaptureDescriptorDataInfoARM*:4+8:16+24 void*:4+8:0+0
+vkGetPhysicalDeviceExternalTensorPropertiesARM VkPhysicalDevice:4+8:0+0 VkPhysicalDeviceExternalTensorInfoARM*:4+8:24+40 VkExternalTensorPropertiesARM*:4+8:20+32
+vkCreateDataGraphPipelinesARM VkDevice:4+8:0+0 VkDeferredOperationKHR:8+8:0+0 VkPipelineCache:8+8:0+0 uint32_t:4+4:0+0 VkDataGraphPipelineCreateInfoARM*:4+8:32+48 VkAllocationCallbacks*:4+8:24+48 VkPipeline*:4+8:8+8
+vkCreateDataGraphPipelineSessionARM VkDevice:4+8:0+0 VkDataGraphPipelineSessionCreateInfoARM*:4+8:24+32 VkAllocationCallbacks*:4+8:24+48 VkDataGraphPipelineSessionARM*:4+8:8+8
+vkGetDataGraphPipelineSessionBindPointRequirementsARM VkDevice:4+8:0+0 VkDataGraphPipelineSessionBindPointRequirementsInfoARM*:4+8:16+24 uint32_t*:4+8:4+4 VkDataGraphPipelineSessionBindPointRequirementARM*:4+8:20+32
+vkGetDataGraphPipelineSessionMemoryRequirementsARM VkDevice:4+8:0+0 VkDataGraphPipelineSessionMemoryRequirementsInfoARM*:4+8:24+32 VkMemoryRequirements2*:4+8:32+40
+vkBindDataGraphPipelineSessionMemoryARM VkDevice:4+8:0+0 uint32_t:4+4:0+0 VkBindDataGraphPipelineSessionMemoryInfoARM*:4+8:40+48
+vkDestroyDataGraphPipelineSessionARM VkDevice:4+8:0+0 VkDataGraphPipelineSessionARM:8+8:0+0 VkAllocationCallbacks*:4+8:24+48
+vkCmdDispatchDataGraphARM VkCommandBuffer:4+8:0+0 VkDataGraphPipelineSessionARM:8+8:0+0 VkDataGraphPipelineDispatchInfoARM*:4+8:16+24
+vkGetDataGraphPipelineAvailablePropertiesARM VkDevice:4+8:0+0 VkDataGraphPipelineInfoARM*:4+8:16+24 uint32_t*:4+8:4+4 VkDataGraphPipelinePropertyARM*:4+8:4+4
+vkGetDataGraphPipelinePropertiesARM VkDevice:4+8:0+0 VkDataGraphPipelineInfoARM*:4+8:16+24 uint32_t:4+4:0+0 VkDataGraphPipelinePropertyQueryResultARM*:4+8:24+40
+vkGetPhysicalDeviceQueueFamilyDataGraphPropertiesARM VkPhysicalDevice:4+8:0+0 uint32_t:4+4:0+0 uint32_t*:4+8:4+4 VkQueueFamilyDataGraphPropertiesARM*:4+8:152+160
+vkGetPhysicalDeviceQueueFamilyDataGraphProcessingEnginePropertiesARM VkPhysicalDevice:4+8:0+0 VkPhysicalDeviceQueueFamilyDataGraphProcessingEngineInfoARM*:4+8:16+24 VkQueueFamilyDataGraphProcessingEnginePropertiesARM*:4+8:16+24
+vkGetNativeBufferPropertiesOHOS -
+vkGetMemoryNativeBufferOHOS -
+vkQueueSetPerfHintQCOM VkQueue:4+8:0+0 VkPerfHintInfoQCOM*:4+8:16+24
+vkEnumeratePhysicalDeviceQueueFamilyPerformanceCountersByRegionARM VkPhysicalDevice:4+8:0+0 uint32_t:4+4:0+0 uint32_t*:4+8:4+4 VkPerformanceCounterARM*:4+8:12+24 VkPerformanceCounterDescriptionARM*:4+8:268+280
+vkCmdSetComputeOccupancyPriorityNV VkCommandBuffer:4+8:0+0 VkComputeOccupancyPriorityParametersNV*:4+8:16+24
+vkWriteSamplerDescriptorsEXT VkDevice:4+8:0+0 uint32_t:4+4:0+0 VkSamplerCreateInfo*:4+8:72+80 VkHostAddressRangeEXT*:4+8:8+16
+vkWriteResourceDescriptorsEXT VkDevice:4+8:0+0 uint32_t:4+4:0+0 VkResourceDescriptorInfoEXT*:4+8:16+32 VkHostAddressRangeEXT*:4+8:8+16
+vkCmdBindSamplerHeapEXT VkCommandBuffer:4+8:0+0 VkBindHeapInfoEXT*:4+8:40+48
+vkCmdBindResourceHeapEXT VkCommandBuffer:4+8:0+0 VkBindHeapInfoEXT*:4+8:40+48
+vkCmdPushDataEXT VkCommandBuffer:4+8:0+0 VkPushDataInfoEXT*:4+8:20+40
+vkRegisterCustomBorderColorEXT VkDevice:4+8:0+0 VkSamplerCustomBorderColorCreateInfoEXT*:4+8:28+40 VkBool32:4+4:0+0 uint32_t*:4+8:4+4
+vkUnregisterCustomBorderColorEXT VkDevice:4+8:0+0 uint32_t:4+4:0+0
+vkGetImageOpaqueCaptureDataEXT VkDevice:4+8:0+0 uint32_t:4+4:0+0 VkImage*:4+8:8+8 VkHostAddressRangeEXT*:4+8:8+16
+vkGetPhysicalDeviceDescriptorSizeEXT VkPhysicalDevice:4+8:0+0 VkDescriptorType:4+4:0+0
+vkGetTensorOpaqueCaptureDataARM VkDevice:4+8:0+0 uint32_t:4+4:0+0 VkTensorARM*:4+8:8+8 VkHostAddressRangeEXT*:4+8:8+16
+vkCmdCopyMemoryKHR VkCommandBuffer:4+8:0+0 VkCopyDeviceMemoryInfoKHR*:4+8:16+32
+vkCmdCopyMemoryToImageKHR VkCommandBuffer:4+8:0+0 VkCopyDeviceMemoryImageInfoKHR*:4+8:24+40
+vkCmdCopyImageToMemoryKHR VkCommandBuffer:4+8:0+0 VkCopyDeviceMemoryImageInfoKHR*:4+8:24+40
+vkCmdUpdateMemoryKHR VkCommandBuffer:4+8:0+0 VkDeviceAddressRangeKHR*:4+8:16+16 VkAddressCommandFlagsKHR:4+4:0+0 VkDeviceSize:8+8:0+0 void*:4+8:0+0
+vkCmdFillMemoryKHR VkCommandBuffer:4+8:0+0 VkDeviceAddressRangeKHR*:4+8:16+16 VkAddressCommandFlagsKHR:4+4:0+0 uint32_t:4+4:0+0
+vkCmdCopyQueryPoolResultsToMemoryKHR VkCommandBuffer:4+8:0+0 VkQueryPool:8+8:0+0 uint32_t:4+4:0+0 uint32_t:4+4:0+0 VkStridedDeviceAddressRangeKHR*:4+8:24+24 VkAddressCommandFlagsKHR:4+4:0+0 VkQueryResultFlags:4+4:0+0
+vkCmdBeginConditionalRendering2EXT VkCommandBuffer:4+8:0+0 VkConditionalRenderingBeginInfo2EXT*:4+8:32+40
+vkCmdBindTransformFeedbackBuffers2EXT VkCommandBuffer:4+8:0+0 uint32_t:4+4:0+0 uint32_t:4+4:0+0 VkBindTransformFeedbackBuffer2InfoEXT*:4+8:32+40
+vkCmdBeginTransformFeedback2EXT VkCommandBuffer:4+8:0+0 uint32_t:4+4:0+0 uint32_t:4+4:0+0 VkBindTransformFeedbackBuffer2InfoEXT*:4+8:32+40
+vkCmdEndTransformFeedback2EXT VkCommandBuffer:4+8:0+0 uint32_t:4+4:0+0 uint32_t:4+4:0+0 VkBindTransformFeedbackBuffer2InfoEXT*:4+8:32+40
+vkCmdDrawIndirectByteCount2EXT VkCommandBuffer:4+8:0+0 uint32_t:4+4:0+0 uint32_t:4+4:0+0 VkBindTransformFeedbackBuffer2InfoEXT*:4+8:32+40 uint32_t:4+4:0+0 uint32_t:4+4:0+0
+vkCmdWriteMarkerToMemoryAMD VkCommandBuffer:4+8:0+0 VkMemoryMarkerInfoAMD*:4+8:40+48
+vkCmdBindIndexBuffer3KHR VkCommandBuffer:4+8:0+0 VkBindIndexBuffer3InfoKHR*:4+8:32+40
+vkCmdBindVertexBuffers3KHR VkCommandBuffer:4+8:0+0 uint32_t:4+4:0+0 uint32_t:4+4:0+0 VkBindVertexBuffer3InfoKHR*:4+8:48+56
+vkCmdDrawIndirect2KHR VkCommandBuffer:4+8:0+0 VkDrawIndirect2InfoKHR*:4+8:40+48
+vkCmdDrawIndexedIndirect2KHR VkCommandBuffer:4+8:0+0 VkDrawIndirect2InfoKHR*:4+8:40+48
+vkCmdDrawIndirectCount2KHR VkCommandBuffer:4+8:0+0 VkDrawIndirectCount2InfoKHR*:4+8:64+72
+vkCmdDrawIndexedIndirectCount2KHR VkCommandBuffer:4+8:0+0 VkDrawIndirectCount2InfoKHR*:4+8:64+72
+vkCmdDrawMeshTasksIndirect2EXT VkCommandBuffer:4+8:0+0 VkDrawIndirect2InfoKHR*:4+8:40+48
+vkCmdDrawMeshTasksIndirectCount2EXT VkCommandBuffer:4+8:0+0 VkDrawIndirectCount2InfoKHR*:4+8:64+72
+vkCmdDispatchIndirect2KHR VkCommandBuffer:4+8:0+0 VkDispatchIndirect2InfoKHR*:4+8:32+40
+vkCreateAccelerationStructure2KHR VkDevice:4+8:0+0 VkAccelerationStructureCreateInfo2KHR*:4+8:40+48 VkAllocationCallbacks*:4+8:24+48 VkAccelerationStructureKHR*:4+8:8+8
+vkGetPhysicalDeviceQueueFamilyDataGraphEngineOperationPropertiesARM VkPhysicalDevice:4+8:0+0 uint32_t:4+4:0+0 VkQueueFamilyDataGraphPropertiesARM*:4+8:152+160 VkBaseOutStructure*:4+8:8+16
+vkCmdSetDispatchParametersARM VkCommandBuffer:4+8:0+0 VkDispatchParametersARM*:4+8:20+32
+vkGetPhysicalDeviceQueueFamilyDataGraphOpticalFlowImageFormatsARM VkPhysicalDevice:4+8:0+0 uint32_t:4+4:0+0 VkQueueFamilyDataGraphPropertiesARM*:4+8:152+160 VkDataGraphOpticalFlowImageFormatInfoARM*:4+8:12+24 uint32_t*:4+8:4+4 VkDataGraphOpticalFlowImageFormatPropertiesARM*:4+8:12+24

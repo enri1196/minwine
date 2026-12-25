@@ -1,0 +1,174 @@
+//! The multibyte-code-page functions and the conversions between multibyte
+//! and wide text (D1322): `crt_text::mbcs` and `crt_text::locale` for msvcrt.
+//!
+//! A plain `_ismbb*`, `_ismbc*`, `_mbb*`, `_mbc*` or `_mbs*` function reads
+//! msvcrt's multibyte code page, its `_l` form that of the `_locale_t`. The
+//! page is the system's ANSI code page, 1252 here (D107), a single-byte one:
+//! Learn has it start so, and `_setmbcp` is not there yet.
+//!
+//! `_mbscat`, `_mbscpy` and `_mbsdup` read no code page (Learn): they are
+//! `strcat`, `strcpy` and `_strdup`, by `exports.def` aliases.
+
+use core::sync::atomic::AtomicU8;
+
+use crt_text::locale::*;
+use crt_text::mbcs::*;
+use nt_types::Ptr;
+
+use super::Vc;
+
+/// `unsigned char _mbctype[257]`: entry 0 for EOF, entry `b + 1` byte `b`'s
+/// bits.
+#[allow(non_upper_case_globals)]
+#[unsafe(no_mangle)]
+pub static _mbctype: [AtomicU8; 257] = [const { AtomicU8::new(0) }; 257];
+
+/// `unsigned char _mbcasemap[256]`: each byte's other case, 0 for none.
+#[allow(non_upper_case_globals)]
+#[unsafe(no_mangle)]
+pub static _mbcasemap: [AtomicU8; 256] = [const { AtomicU8::new(0) }; 256];
+
+/// Called from `DLL_PROCESS_ATTACH`: fill the two tables.
+pub fn init() {
+    refresh(Vc);
+}
+
+/// A function and its `_l` form over one core whose last argument is the
+/// `_locale_t`: the plain function passes NULL.
+macro_rules! mb {
+    ($($name:ident, $name_l:ident => $core:ident($($a:ident: $t:tt),*) $(-> $r:ty)?;)*) => {$(
+        #[doc = concat!("`", stringify!($name), "`")]
+        #[unsafe(no_mangle)]
+        pub extern "C" fn $name($($a: $t),*) $(-> $r)? {
+            $core(Vc $(, crt_text::arg!($t, $a))*, 0)
+        }
+
+        #[doc = concat!("`", stringify!($name_l), "`: `", stringify!($name), "` in a `_locale_t`'s code page and locale.")]
+        #[unsafe(no_mangle)]
+        pub extern "C" fn $name_l($($a: $t,)* locale: Ptr) $(-> $r)? {
+            $core(Vc $(, crt_text::arg!($t, $a))*, nt_types::wide(locale))
+        }
+    )*};
+}
+
+mb! {
+    _ismbbalnum, _ismbbalnum_l => ismbbalnum_in(c: u32) -> i32;
+    _ismbbalpha, _ismbbalpha_l => ismbbalpha_in(c: u32) -> i32;
+    _ismbbgraph, _ismbbgraph_l => ismbbgraph_in(c: u32) -> i32;
+    _ismbbkalnum, _ismbbkalnum_l => ismbbkalnum_in(c: u32) -> i32;
+    _ismbbkana, _ismbbkana_l => ismbbkana_in(c: u32) -> i32;
+    _ismbbkprint, _ismbbkprint_l => ismbbkprint_in(c: u32) -> i32;
+    _ismbbkpunct, _ismbbkpunct_l => ismbbkpunct_in(c: u32) -> i32;
+    _ismbblead, _ismbblead_l => ismbblead_in(c: u32) -> i32;
+    _ismbbprint, _ismbbprint_l => ismbbprint_in(c: u32) -> i32;
+    _ismbbpunct, _ismbbpunct_l => ismbbpunct_in(c: u32) -> i32;
+    _ismbbtrail, _ismbbtrail_l => ismbbtrail_in(c: u32) -> i32;
+    _ismbcalnum, _ismbcalnum_l => ismbcalnum_in(c: u32) -> i32;
+    _ismbcalpha, _ismbcalpha_l => ismbcalpha_in(c: u32) -> i32;
+    _ismbcdigit, _ismbcdigit_l => ismbcdigit_in(c: u32) -> i32;
+    _ismbcgraph, _ismbcgraph_l => ismbcgraph_in(c: u32) -> i32;
+    _ismbclegal, _ismbclegal_l => ismbclegal_in(c: u32) -> i32;
+    _ismbclower, _ismbclower_l => ismbclower_in(c: u32) -> i32;
+    _ismbcprint, _ismbcprint_l => ismbcprint_in(c: u32) -> i32;
+    _ismbcpunct, _ismbcpunct_l => ismbcpunct_in(c: u32) -> i32;
+    _ismbcspace, _ismbcspace_l => ismbcspace_in(c: u32) -> i32;
+    _ismbcupper, _ismbcupper_l => ismbcupper_in(c: u32) -> i32;
+    _ismbslead, _ismbslead_l => ismbslead_in(s: Ptr, current: Ptr) -> i32;
+    _ismbstrail, _ismbstrail_l => ismbstrail_in(s: Ptr, current: Ptr) -> i32;
+    _mbbtombc, _mbbtombc_l => mbbtombc_in(c: u32) -> u32;
+    _mbccpy, _mbccpy_l => mbccpy_in(dst: Ptr, src: Ptr);
+    _mbccpy_s, _mbccpy_s_l => mbccpy_s_in(dst: Ptr, size: Ptr, copied: Ptr, src: Ptr) -> i32;
+    _mbcjistojms, _mbcjistojms_l => mbcjistojms_in(c: u32) -> u32;
+    _mbcjmstojis, _mbcjmstojis_l => mbcjmstojis_in(c: u32) -> u32;
+    _mbclen, _mbclen_l => mbclen_in(c: Ptr) -> u64;
+    _mbctohira, _mbctohira_l => mbctohira_in(c: u32) -> u32;
+    _mbctokata, _mbctokata_l => mbctokata_in(c: u32) -> u32;
+    _mbctolower, _mbctolower_l => mbctolower_in(c: u32) -> u32;
+    _mbctombb, _mbctombb_l => mbctombb_in(c: u32) -> u32;
+    _mbctoupper, _mbctoupper_l => mbctoupper_in(c: u32) -> u32;
+    _mbsbtype, _mbsbtype_l => mbsbtype_in(s: Ptr, count: Ptr) -> i32;
+    _mbscat_s, _mbscat_s_l => mbscat_s_in(dst: Ptr, size: Ptr, src: Ptr) -> i32;
+    _mbschr, _mbschr_l => mbschr_in(s: Ptr, c: u32) -> u64;
+    _mbscmp, _mbscmp_l => mbscmp_in(a: Ptr, b: Ptr) -> i32;
+    _mbscoll, _mbscoll_l => mbscmp_in(a: Ptr, b: Ptr) -> i32;
+    _mbscpy_s, _mbscpy_s_l => mbscpy_s_in(dst: Ptr, size: Ptr, src: Ptr) -> i32;
+    _mbscspn, _mbscspn_l => mbscspn_in(s: Ptr, set: Ptr) -> u64;
+    _mbsdec, _mbsdec_l => mbsdec_in(start: Ptr, current: Ptr) -> u64;
+    _mbsicmp, _mbsicmp_l => mbsicmp_in(a: Ptr, b: Ptr) -> i32;
+    _mbsicoll, _mbsicoll_l => mbsicmp_in(a: Ptr, b: Ptr) -> i32;
+    _mbsinc, _mbsinc_l => mbsinc_in(s: Ptr) -> u64;
+    _mbslen, _mbslen_l => mbslen_in(s: Ptr) -> u64;
+    _mbslwr, _mbslwr_l => mbslwr_in(s: Ptr) -> u64;
+    _mbslwr_s, _mbslwr_s_l => mbslwr_s_in(s: Ptr, size: Ptr) -> i32;
+    _mbsnbcat, _mbsnbcat_l => mbsnbcat_in(dst: Ptr, src: Ptr, count: Ptr) -> u64;
+    _mbsnbcat_s, _mbsnbcat_s_l => mbsnbcat_s_in(dst: Ptr, size: Ptr, src: Ptr, count: Ptr) -> i32;
+    _mbsnbcmp, _mbsnbcmp_l => mbsnbcmp_in(a: Ptr, b: Ptr, n: Ptr) -> i32;
+    _mbsnbcnt, _mbsnbcnt_l => mbsnbcnt_in(s: Ptr, count: Ptr) -> u64;
+    _mbsnbcoll, _mbsnbcoll_l => mbsnbcoll_in(a: Ptr, b: Ptr, n: Ptr) -> i32;
+    _mbsnbcpy, _mbsnbcpy_l => mbsnbcpy_in(dst: Ptr, src: Ptr, count: Ptr) -> u64;
+    _mbsnbcpy_s, _mbsnbcpy_s_l => mbsnbcpy_s_in(dst: Ptr, size: Ptr, src: Ptr, count: Ptr) -> i32;
+    _mbsnbicmp, _mbsnbicmp_l => mbsnbicmp_in(a: Ptr, b: Ptr, n: Ptr) -> i32;
+    _mbsnbicoll, _mbsnbicoll_l => mbsnbicoll_in(a: Ptr, b: Ptr, n: Ptr) -> i32;
+    _mbsnbset, _mbsnbset_l => mbsnbset_in(s: Ptr, c: u32, count: Ptr) -> u64;
+    _mbsnbset_s, _mbsnbset_s_l => mbsnbset_s_in(s: Ptr, size: Ptr, c: u32, count: Ptr) -> i32;
+    _mbsncat, _mbsncat_l => mbsncat_in(dst: Ptr, src: Ptr, count: Ptr) -> u64;
+    _mbsncat_s, _mbsncat_s_l => mbsncat_s_in(dst: Ptr, size: Ptr, src: Ptr, count: Ptr) -> i32;
+    _mbsnccnt, _mbsnccnt_l => mbsnccnt_in(s: Ptr, count: Ptr) -> u64;
+    _mbsncmp, _mbsncmp_l => mbsncmp_in(a: Ptr, b: Ptr, n: Ptr) -> i32;
+    _mbsncoll, _mbsncoll_l => mbsncoll_in(a: Ptr, b: Ptr, n: Ptr) -> i32;
+    _mbsncpy, _mbsncpy_l => mbsncpy_in(dst: Ptr, src: Ptr, count: Ptr) -> u64;
+    _mbsncpy_s, _mbsncpy_s_l => mbsncpy_s_in(dst: Ptr, size: Ptr, src: Ptr, count: Ptr) -> i32;
+    _mbsnextc, _mbsnextc_l => mbsnextc_in(s: Ptr) -> u32;
+    _mbsnicmp, _mbsnicmp_l => mbsnicmp_in(a: Ptr, b: Ptr, n: Ptr) -> i32;
+    _mbsnicoll, _mbsnicoll_l => mbsnicoll_in(a: Ptr, b: Ptr, n: Ptr) -> i32;
+    _mbsninc, _mbsninc_l => mbsninc_in(s: Ptr, count: Ptr) -> u64;
+    _mbsnlen, _mbsnlen_l => mbsnlen_in(s: Ptr, max: Ptr) -> u64;
+    _mbsnset, _mbsnset_l => mbsnset_in(s: Ptr, c: u32, count: Ptr) -> u64;
+    _mbsnset_s, _mbsnset_s_l => mbsnset_s_in(s: Ptr, size: Ptr, c: u32, count: Ptr) -> i32;
+    _mbspbrk, _mbspbrk_l => mbspbrk_in(s: Ptr, set: Ptr) -> u64;
+    _mbsrchr, _mbsrchr_l => mbsrchr_in(s: Ptr, c: u32) -> u64;
+    _mbsrev, _mbsrev_l => mbsrev_in(s: Ptr) -> u64;
+    _mbsset, _mbsset_l => mbsset_in(s: Ptr, c: u32) -> u64;
+    _mbsset_s, _mbsset_s_l => mbsset_s_in(s: Ptr, size: Ptr, c: u32) -> i32;
+    _mbsspn, _mbsspn_l => mbsspn_in(s: Ptr, set: Ptr) -> u64;
+    _mbsspnp, _mbsspnp_l => mbsspnp_in(s: Ptr, set: Ptr) -> u64;
+    _mbsstr, _mbsstr_l => mbsstr_in(s: Ptr, sub: Ptr) -> u64;
+    _mbstok, _mbstok_l => mbstok_in(s: Ptr, delim: Ptr) -> u64;
+    _mbstok_s, _mbstok_s_l => mbstok_s_in(s: Ptr, delim: Ptr, context: Ptr) -> u64;
+    _mbsupr, _mbsupr_l => mbsupr_in(s: Ptr) -> u64;
+    _mbsupr_s, _mbsupr_s_l => mbsupr_s_in(s: Ptr, size: Ptr) -> i32;
+    _ismbchira, _ismbchira_l => ismbchira_in(c: u32) -> i32;
+    _ismbckata, _ismbckata_l => ismbckata_in(c: u32) -> i32;
+    _ismbcsymbol, _ismbcsymbol_l => ismbcsymbol_in(c: u32) -> i32;
+    _ismbcl0, _ismbcl0_l => ismbcl0_in(c: u32) -> i32;
+    _ismbcl1, _ismbcl1_l => ismbcl1_in(c: u32) -> i32;
+    _ismbcl2, _ismbcl2_l => ismbcl2_in(c: u32) -> i32;
+}
+
+/// `int _mbbtype(unsigned char c, int type)`
+#[unsafe(no_mangle)]
+pub extern "C" fn _mbbtype(c: u8, ty: i32) -> i32 {
+    mbbtype_in(Vc, c, ty, 0)
+}
+
+text! {
+    isleadbyte => isleadbyte_in(c: i32) -> i32;
+    _mblen_l => mblen_l_in(src: Ptr, max: usize, locale: Ptr) -> i32;
+    _mbstowcs_l => mbstowcs_l_in(out: Ptr, src: Ptr, max: usize, locale: Ptr) -> usize;
+    _mbstowcs_s_l => mbstowcs_s_l_in(ret: Ptr, dst: Ptr, size: Ptr, src: Ptr, count: Ptr, locale: Ptr) -> i32;
+    _mbstrlen => mbstrlen_in(s: Ptr) -> u64;
+    _mbstrlen_l => mbstrlen_l_in(s: Ptr, locale: Ptr) -> u64;
+    _mbstrnlen => mbstrnlen_in(s: Ptr, max: Ptr) -> u64;
+    _mbstrnlen_l => mbstrnlen_l_in(s: Ptr, max: Ptr, locale: Ptr) -> u64;
+    _mbtowc_l => mbtowc_l_in(out: Ptr, src: Ptr, max: usize, locale: Ptr) -> i32;
+    _wcstombs_l => wcstombs_l_in(out: Ptr, src: Ptr, max: usize, locale: Ptr) -> usize;
+    _wcstombs_s_l => wcstombs_s_l_in(ret: Ptr, dst: Ptr, size: Ptr, src: Ptr, count: Ptr, locale: Ptr) -> i32;
+    mblen => mblen_in(src: Ptr, max: usize) -> i32;
+    mbsrtowcs_s => mbsrtowcs_s_in(ret: Ptr, dst: Ptr, size: Ptr, src: Ptr, count: Ptr, ps: Ptr) -> i32;
+    mbstowcs => mbstowcs_in(out: Ptr, src: Ptr, max: usize) -> usize;
+    mbstowcs_s => mbstowcs_s_in(ret: Ptr, dst: Ptr, size: Ptr, src: Ptr, count: Ptr) -> i32;
+    mbtowc => mbtowc_in(out: Ptr, src: Ptr, max: usize) -> i32;
+    wcsrtombs_s => wcsrtombs_s_in(ret: Ptr, dst: Ptr, size: Ptr, src: Ptr, count: Ptr, ps: Ptr) -> i32;
+    wcstombs => wcstombs_in(out: Ptr, src: Ptr, max: usize) -> usize;
+    wcstombs_s => wcstombs_s_in(ret: Ptr, dst: Ptr, size: Ptr, src: Ptr, count: Ptr) -> i32;
+}

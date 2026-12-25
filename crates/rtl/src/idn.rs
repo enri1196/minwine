@@ -4,13 +4,15 @@
 //! (RFC 3492).
 //!
 //! Nameprep's tables are RFC 3454's, on Unicode 3.2; its normalization uses
-//! `unicode_data.rs`' newer data. With [`ALLOW_UNASSIGNED`] a character newer
-//! than Unicode 3.2 can so get a form that Unicode 3.2 does not give it, and
-//! five ideographs (U+2F868, U+2F874, U+2F91F, U+2F95F, U+2F9BF) have the
-//! decompositions that Unicode 4.0 corrected.
+//! `unicode_data.rs`' newer data. A character newer than Unicode 3.2 can so
+//! get a form that Unicode 3.2 does not give it, and five ideographs (U+2F868,
+//! U+2F874, U+2F91F, U+2F95F, U+2F9BF) have the decompositions that Unicode
+//! 4.0 corrected. Windows takes a character newer than Unicode 3.2 for an
+//! assigned one (D1159).
 //!
-//! Learn states the flags and which characters and names are errors. What it
-//! does not state is inferred from the RFCs and marked so below.
+//! Learn states the flags and which characters and names are errors. D1159
+//! has what a native run shows beyond that, and what is inferred from the RFCs
+//! is marked so below.
 
 use crate::normalize::{Form, Wide, encode, first_invalid, in_range, lookup, normalize};
 use crate::unicode_data as data;
@@ -20,12 +22,13 @@ pub const USE_STD3_ASCII_RULES: u32 = 2;
 pub const EMAIL_ADDRESS: u32 = 4;
 pub const RAW_PUNYCODE: u32 = 8;
 
-/// The longest label and the longest name (RFC 1034, RFC 3490 step 8). Learn
-/// names no limit; that Windows has these is inferred.
+/// The longest label and the longest name Windows takes (D1159).
 const MAX_LABEL: usize = 63;
-const MAX_NAME: usize = 255;
+const MAX_NAME: usize = 254;
 
 const PREFIX: [u32; 4] = [b'x' as u32, b'n' as u32, b'-' as u32, b'-' as u32];
+/// What Windows puts before the local part of an address (D1159).
+const LOCAL_PREFIX: [u32; 4] = [b'x' as u32, b'l' as u32, b'-' as u32, b'-' as u32];
 
 /// What to turn the name into.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -37,15 +40,13 @@ pub enum Target {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error {
-    /// A flag that is none of the four.
+    /// A flag that is none of the four, or `RAW_PUNYCODE` for another target
+    /// than [`Target::Unicode`].
     Flags,
     /// Not a name: a syntax error of any kind (`ERROR_INVALID_NAME`).
     Name,
     /// A lone surrogate.
     Unicode,
-    /// An address with `EMAIL_ADDRESS`: minwine has no fallback for its local
-    /// part.
-    Unsupported,
 }
 
 /// Up to one label of code points.
@@ -84,9 +85,9 @@ impl Label {
         self.get().iter().all(|&c| c < 0x80)
     }
 
-    /// Does it start with "xn--", in either case?
-    fn has_prefix(&self) -> bool {
-        self.get().get(..4).is_some_and(|p| p.iter().zip(PREFIX).all(|(&c, want)| lower(c) == want))
+    /// Does it start with `prefix`, in either case?
+    fn has(&self, prefix: [u32; 4]) -> bool {
+        self.get().get(..4).is_some_and(|p| p.iter().zip(prefix).all(|(&c, want)| lower(c) == want))
     }
 }
 
@@ -129,14 +130,21 @@ impl<I: Iterator<Item = u32>> Iterator for Map<I> {
 }
 
 /// RFC 3491: map, normalize, then refuse what is prohibited, unassigned or
-/// wrong for a right-to-left label.
+/// wrong for a right-to-left label. Table B.2 maps a character of Unicode 3.2
+/// once and for all; a newer one can normalize to a capital, which Windows
+/// makes small (U+A7F8 gives U+0127, D1262), so both steps are done twice.
+/// That this is how the other newer characters go is inferred.
 fn nameprep(text: impl Iterator<Item = u32> + Clone, flags: u32) -> Result<Label, Error> {
     let mut out = Label::new();
     normalize(Form::Kc, Map { text, rest: &[] }, |c| out.push(c));
+    let once = out.checked()?;
+    let mut out = Label::new();
+    normalize(Form::Kc, Map { text: once.get().iter().copied(), rest: &[] }, |c| out.push(c));
     let out = out.checked()?;
     let label = out.get();
     let bad = |c: u32| {
-        listed(data::PROHIBITED, c) || (flags & ALLOW_UNASSIGNED == 0 && listed(data::UNASSIGNED, c)) || is_dot(c)
+        let unassigned = || listed(data::UNASSIGNED, c) && !listed(data::ASSIGNED_SINCE, c);
+        listed(data::PROHIBITED, c) || (flags & ALLOW_UNASSIGNED == 0 && unassigned()) || is_dot(c)
     };
     if label.iter().any(|&c| bad(c)) {
         return Err(Error::Name);
@@ -276,33 +284,61 @@ fn unpunycode(text: &[u32]) -> Result<Label, Error> {
 /// RFC 3490's ToASCII, or its first steps for [`Target::Nameprep`]. A label
 /// that is ASCII already is kept as it is, capitals too.
 fn to_ascii(text: impl Iterator<Item = u32> + Clone, target: Target, flags: u32) -> Result<Label, Error> {
-    let raw = flags & RAW_PUNYCODE != 0;
     let ascii = text.clone().all(|c| c < 0x80);
-    let label = if ascii || raw { Label::of(text)? } else { nameprep(text, flags)? };
+    let label = if ascii { Label::of(text)? } else { nameprep(text, flags)? };
     ascii_rules(label.get(), flags)?;
-    if label.is_ascii() || target == Target::Nameprep {
+    if label.is_ascii() {
         return Ok(label);
     }
-    // RFC 3490 step 5.
-    if label.has_prefix() {
+    // RFC 3490 step 5, which Windows takes for Nameprep's names too (D1159).
+    if label.has(PREFIX) {
         return Err(Error::Name);
     }
+    if target == Target::Nameprep { Ok(label) } else { encoded(PREFIX, &label) }
+}
+
+/// The punycode of `label` after `prefix`.
+fn encoded(prefix: [u32; 4], label: &Label) -> Result<Label, Error> {
     let mut out = Label::new();
-    PREFIX.into_iter().for_each(|c| out.push(c));
+    prefix.into_iter().for_each(|c| out.push(c));
     punycode(label.get(), &mut out)?;
     out.checked()
 }
 
-/// RFC 3490's ToUnicode, except that a label it cannot turn back is an error
-/// (Learn: `ERROR_INVALID_NAME`) and not kept as it was.
-fn to_unicode(text: impl Iterator<Item = u32> + Clone, flags: u32) -> Result<Label, Error> {
-    let label = Label::of(text)?;
-    // Learn: the input "must consist only of ASCII characters".
-    if !label.is_ascii() {
+/// The part of an address before its "@", dots and all, or a whole name
+/// without one (D1159): ASCII and nameprep's names stay as they are, and
+/// `Target::Ascii` makes one punycode text of anything else, not nameprepped.
+/// A space is kept (D1262). Inferred: that text's longest length, a label's;
+/// the way back; and that control characters are refused as in a label.
+/// Returns the characters sent.
+fn local_part(
+    target: Target,
+    text: impl Iterator<Item = u32> + Clone,
+    emit: &mut impl FnMut(u16),
+) -> Result<usize, Error> {
+    if text.clone().next().is_none() || text.clone().any(|c| matches!(c, 0..=0x1F | 0x7F)) {
         return Err(Error::Name);
     }
+    let coded = match target {
+        Target::Ascii if text.clone().any(|c| c >= 0x80) => encoded(LOCAL_PREFIX, &Label::of(text.clone())?)?,
+        Target::Unicode if text.clone().take(4).map(lower).eq(LOCAL_PREFIX) => {
+            unpunycode(Label::of(text.clone().skip(4))?.get())?
+        }
+        _ => {
+            text.clone().for_each(|c| encode(c, emit));
+            return Ok(text.count());
+        }
+    };
+    coded.get().iter().for_each(|&c| encode(c, emit));
+    Ok(coded.len)
+}
+
+/// RFC 3490's ToUnicode, except that a label it cannot turn back is an error
+/// (Learn: `ERROR_INVALID_NAME`) and not kept as it was. The text is ASCII.
+fn to_unicode(text: impl Iterator<Item = u32> + Clone, flags: u32) -> Result<Label, Error> {
+    let label = Label::of(text)?;
     ascii_rules(label.get(), flags)?;
-    if !label.has_prefix() {
+    if !label.has(PREFIX) {
         return Ok(label);
     }
     let out = unpunycode(&label.get()[4..])?;
@@ -327,7 +363,8 @@ pub fn convert(
     len: usize,
     mut emit: impl FnMut(u16),
 ) -> Result<(), Error> {
-    if flags & !(ALLOW_UNASSIGNED | USE_STD3_ASCII_RULES | EMAIL_ADDRESS | RAW_PUNYCODE) != 0 {
+    let raw = if target == Target::Unicode { RAW_PUNYCODE } else { 0 };
+    if flags & !(ALLOW_UNASSIGNED | USE_STD3_ASCII_RULES | EMAIL_ADDRESS | raw) != 0 {
         return Err(Error::Flags);
     }
     let terminated = len > 0 && unit(len - 1) == 0;
@@ -335,14 +372,27 @@ pub fn convert(
     if first_invalid(&unit, len).is_some() {
         return Err(Error::Unicode);
     }
-    if flags & EMAIL_ADDRESS != 0 && (0..len).any(|i| unit(i) == u16::from(b'@')) {
-        return Err(Error::Unsupported);
+    // Learn: the input "must consist only of ASCII characters", dots included.
+    if target == Target::Unicode && (0..len).any(|i| unit(i) >= 0x80) {
+        return Err(Error::Name);
     }
     let (mut at, mut written) = (0, 0);
-    loop {
+    if flags & EMAIL_ADDRESS != 0 {
+        // The last "@", as a local part may have a quoted one (inferred).
+        let end = (0..len).rfind(|&i| unit(i) == u16::from(b'@')).unwrap_or(len);
+        written = local_part(target, Wide::new(unit.clone(), end), &mut emit)?;
+        at = end;
+        if at < len {
+            emit(u16::from(b'@'));
+            (at, written) = (at + 1, written + 1);
+        }
+    }
+    let first = at;
+    let mut more = flags & EMAIL_ADDRESS == 0 || (0..len).any(|i| unit(i) == u16::from(b'@'));
+    while more {
         let end = (at..len).find(|&i| is_dot(u32::from(unit(i)))).unwrap_or(len);
         // Only the root's label is empty: "name.", not "." or "a..b".
-        if at == end && end == len && at > 0 {
+        if at == end && end == len && at > first {
             break;
         }
         let from = unit.clone();
@@ -353,12 +403,11 @@ pub fn convert(
         }?;
         label.get().iter().for_each(|&c| encode(c, &mut emit));
         written += label.len;
-        if end == len {
-            break;
+        more = end != len;
+        if more {
+            emit(u16::from(b'.'));
+            (at, written) = (end + 1, written + 1);
         }
-        emit(u16::from(b'.'));
-        written += 1;
-        at = end + 1;
     }
     if written > MAX_NAME {
         return Err(Error::Name);
@@ -421,26 +470,58 @@ mod tests {
     #[test]
     fn what_is_no_name_is_refused() {
         let long = "a".repeat(64);
-        let many = "a.".repeat(128);
+        let many = "a.".repeat(127) + "a";
+        assert_eq!(ascii(&many[1..]), Err(Error::Name), "it starts with a dot");
+        assert!(ascii(&many[2..]).is_ok() && ascii(&"a.".repeat(127)).is_ok());
         for bad in ["", ".", "a..b", ".a", "a b", "a\u{7f}", "a\0b", "\u{fc}\u{2024}a", "xn--\u{fc}", &long, &many] {
             assert_eq!(ascii(bad), Err(Error::Name), "{bad:?}");
         }
-        // Prohibited, unassigned in Unicode 3.2, right-to-left and
-        // left-to-right mixed.
-        for bad in ["a\u{e000}", "\u{221}", "\u{5d0}\u{fc}", "\u{5d0}1"] {
+        // Prohibited, unassigned, right-to-left and left-to-right mixed.
+        for bad in ["a\u{e000}", "\u{378}", "\u{5d0}\u{fc}", "\u{5d0}1"] {
             assert_eq!(ascii(bad), Err(Error::Name), "{bad:?}");
         }
-        assert!(run(Target::Ascii, ALLOW_UNASSIGNED, "\u{221}").is_ok());
-        for bad in ["xn--", "xn--a", "xn--\u{fc}", "\u{fc}", "xn--bcher-kv!", "xn--99999999", "xn--BCHER-jva"] {
+        assert!(run(Target::Ascii, ALLOW_UNASSIGNED, "\u{378}").is_ok());
+        // Newer than Unicode 3.2.
+        assert_eq!(ascii("\u{221}.example").as_deref(), Ok("xn--6la.example"));
+        assert_eq!(ascii("\u{a7f8}.example").as_deref(), Ok("xn--1ea.example"));
+        for bad in
+            ["xn--", "xn--a", "xn--\u{fc}", "\u{fc}", "xn--bcher-kv!", "xn--99999999", "xn--BCHER-jva", "a\u{3002}b"]
+        {
             assert_eq!(unicode(bad), Err(Error::Name), "{bad:?}");
         }
+        assert_eq!(run(Target::Nameprep, 0, "xn--\u{fc}"), Err(Error::Name));
         let std3 = |s| run(Target::Ascii, USE_STD3_ASCII_RULES, s);
         assert_eq!((std3("a_b"), std3("-a"), std3("\u{fc}-")), (Err(Error::Name), Err(Error::Name), Err(Error::Name)));
         assert_eq!((std3("a-b").as_deref(), ascii("a_b").as_deref()), (Ok("a-b"), Ok("a_b")));
         assert_eq!(run(Target::Ascii, 0x10, "a"), Err(Error::Flags));
-        assert_eq!(run(Target::Ascii, EMAIL_ADDRESS, "a@b"), Err(Error::Unsupported));
         assert_eq!(convert(Target::Ascii, 0, |_| 0xD800, 1, |_| {}), Err(Error::Unicode));
-        // Nothing is mapped or checked.
-        assert_eq!(run(Target::Ascii, RAW_PUNYCODE, "B\u{dc}").as_deref(), Ok("xn--B-kfa"));
+        // The way back only, and nothing is mapped or checked.
+        assert_eq!(run(Target::Ascii, RAW_PUNYCODE, "a"), Err(Error::Flags));
+        assert_eq!(run(Target::Nameprep, RAW_PUNYCODE, "a"), Err(Error::Flags));
+        assert_eq!(run(Target::Unicode, RAW_PUNYCODE, "xn--B-kfa").as_deref(), Ok("B\u{dc}"));
+    }
+
+    /// The names of D1159's run, and the way back.
+    #[test]
+    fn addresses_have_a_local_part() {
+        let mail = |target, name| run(target, EMAIL_ADDRESS, name);
+        for (name, coded) in [
+            ("stra\u{df}e.de\0", "xl--strae.de-tya\0"),
+            ("b\u{fc}cher.example", "xl--bcher.example-wob"),
+            ("xn--\u{fc}.example", "xl--xn--.example-glb"),
+            ("xn--bcher-kva.example", "xn--bcher-kva.example"),
+            ("b\u{fc}cher@b\u{fc}cher.example", "xl--bcher-kva@xn--bcher-kva.example"),
+            ("a b@c", "a b@c"),
+        ] {
+            assert_eq!(mail(Target::Ascii, name).as_deref(), Ok(coded));
+            assert_eq!(mail(Target::Nameprep, name).as_deref(), Ok(name));
+            assert_eq!(mail(Target::Unicode, coded).as_deref(), Ok(name));
+        }
+        assert_eq!(mail(Target::Nameprep, "B\u{dc}@B\u{dc}.x").as_deref(), Ok("B\u{dc}@b\u{fc}.x"));
+        assert_eq!(run(Target::Unicode, EMAIL_ADDRESS | RAW_PUNYCODE, "xn--a.b").as_deref(), Ok("xn--a.b"));
+        for bad in ["", "@a", "a@", "a\tb@c", "a@b c", "a@b..c"] {
+            assert_eq!(mail(Target::Ascii, bad), Err(Error::Name), "{bad:?}");
+        }
+        assert_eq!(mail(Target::Unicode, "\u{fc}"), Err(Error::Name));
     }
 }

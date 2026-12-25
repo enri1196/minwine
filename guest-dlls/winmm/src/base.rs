@@ -21,7 +21,8 @@ pub use guest_common::log::log;
 /// 16 no COM, 32 ACM, 64 a format beyond the audio service, 128 too many
 /// streams, 256 the playback rate, 512 too many endpoints; PlaySound's
 /// (D518): 1024 ACM, 2048 a format beyond the audio service, 4096
-/// `SND_SYSTEM`, 8192 its thread's failure.
+/// `SND_SYSTEM`, 8192 its thread's failure; 16384 waveIn, 32768 MCI
+/// (D1189).
 static NOTED: Once = Once::new();
 
 /// Log `parts` once per process under `bit`.

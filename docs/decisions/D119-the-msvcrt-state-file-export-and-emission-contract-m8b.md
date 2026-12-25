@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** —
 - **Milestone:** M8b
-- **Amended by:** D738
+- **Amended by:** D738, D1230
 - **Superseded by:** —
 
 Closed with Task 06 on 2026-10-28, at the user's request. The full contract is

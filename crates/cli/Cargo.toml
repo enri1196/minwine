@@ -44,6 +44,9 @@ sha2.workspace = true
 # checked by crates/certs, their SHA-1 the entries' names.
 certs.workspace = true
 sha1.workspace = true
+# D1184: Valve's signature on the user's Steam.dll, with the RSA crates/cng has.
+rsa.workspace = true
+crypto-bigint.workspace = true
 # D1024: `minwine fsr4 install` downloads the pinned xz file (D1022) through
 # minwine's HTTP client (D750) and unpacks it with lzma-rs.
 http-client.workspace = true

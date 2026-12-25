@@ -10,7 +10,7 @@
 // with one storage-buffer descriptor set, so vkCmdDispatch and
 // vkCmdBindDescriptorSets are valid; vkCmdSetViewport is dynamic state
 // on a graphics-capable buffer. No Vulkan header: the types are from the
-// specification, x86-64 only, every handle a uint64_t. Structures are
+// specification, for both widths. Structures are
 // statics (zeroed) filled field by field: no memset without a CRT.
 //
 // The device-command workloads (vk-reset-fences, vk-create-destroy-buffer-view,
@@ -23,7 +23,11 @@
 
 typedef int VkResult;
 typedef unsigned long long VkHandle;
-typedef void (*PFN_vkVoidFunction)(void);
+// A dispatchable handle is a pointer, 4 bytes in a 32-bit build (D1165), where
+// the commands are __stdcall; x86-64 has one convention.
+typedef SIZE_T VkDispatchable;
+#define VKAPI __stdcall
+typedef void(VKAPI *PFN_vkVoidFunction)(void);
 
 #define BATCH 1000
 
@@ -105,7 +109,7 @@ typedef struct {
     unsigned sType;
     const void *pNext;
     unsigned flags;
-    unsigned long long codeSize;
+    SIZE_T codeSize;
     const unsigned *pCode;
 } VkShaderModuleCreateInfo;
 
@@ -235,28 +239,31 @@ typedef struct {
     } memoryHeaps[16];
 } VkPhysicalDeviceMemoryProperties;
 
-typedef PFN_vkVoidFunction (*PFN_GetProcAddr)(VkHandle, const char *);
-typedef VkResult (*PFN_CreateInstance)(const VkInstanceCreateInfo *, const void *, VkHandle *);
-typedef VkResult (*PFN_EnumeratePhysicalDevices)(VkHandle, unsigned *, VkHandle *);
-typedef void (*PFN_GetQueueFamilies)(VkHandle, unsigned *, VkQueueFamilyProperties *);
-typedef void (*PFN_GetMemoryProperties)(VkHandle, VkPhysicalDeviceMemoryProperties *);
-typedef VkResult (*PFN_CreateDevice)(VkHandle, const VkDeviceCreateInfo *, const void *, VkHandle *);
-typedef VkResult (*PFN_Create)(VkHandle, const void *, const void *, VkHandle *);
-typedef void (*PFN_GetBufferMemoryRequirements)(VkHandle, VkHandle, VkMemoryRequirements *);
-typedef VkResult (*PFN_BindBufferMemory)(VkHandle, VkHandle, VkHandle, unsigned long long);
-typedef VkResult (*PFN_CreateComputePipelines)(VkHandle, VkHandle, unsigned, const VkComputePipelineCreateInfo *,
-                                               const void *, VkHandle *);
-typedef VkResult (*PFN_AllocateDescriptorSets)(VkHandle, const VkDescriptorSetAllocateInfo *, VkHandle *);
-typedef void (*PFN_UpdateDescriptorSets)(VkHandle, unsigned, const VkWriteDescriptorSet *, unsigned, const void *);
-typedef VkResult (*PFN_AllocateCommandBuffers)(VkHandle, const VkCommandBufferAllocateInfo *, VkHandle *);
-typedef VkResult (*PFN_BeginCommandBuffer)(VkHandle, const VkCommandBufferBeginInfo *);
-typedef VkResult (*PFN_EndCommandBuffer)(VkHandle);
-typedef VkResult (*PFN_ResetCommandBuffer)(VkHandle, unsigned);
-typedef void (*PFN_CmdBindPipeline)(VkHandle, unsigned, VkHandle);
-typedef void (*PFN_CmdBindDescriptorSets)(VkHandle, unsigned, VkHandle, unsigned, unsigned, const VkHandle *, unsigned,
-                                          const unsigned *);
-typedef void (*PFN_CmdDispatch)(VkHandle, unsigned, unsigned, unsigned);
-typedef void (*PFN_CmdSetViewport)(VkHandle, unsigned, unsigned, const VkViewport *);
+typedef PFN_vkVoidFunction (VKAPI *PFN_GetProcAddr)(VkDispatchable, const char *);
+typedef VkResult (VKAPI *PFN_CreateInstance)(const VkInstanceCreateInfo *, const void *, VkDispatchable *);
+typedef VkResult (VKAPI *PFN_EnumeratePhysicalDevices)(VkDispatchable, unsigned *, VkDispatchable *);
+typedef void (VKAPI *PFN_GetQueueFamilies)(VkDispatchable, unsigned *, VkQueueFamilyProperties *);
+typedef void (VKAPI *PFN_GetMemoryProperties)(VkDispatchable, VkPhysicalDeviceMemoryProperties *);
+typedef VkResult (VKAPI *PFN_CreateDevice)(VkDispatchable, const VkDeviceCreateInfo *, const void *,
+                                           VkDispatchable *);
+typedef VkResult (VKAPI *PFN_Create)(VkDispatchable, const void *, const void *, VkHandle *);
+typedef void (VKAPI *PFN_GetBufferMemoryRequirements)(VkDispatchable, VkHandle, VkMemoryRequirements *);
+typedef VkResult (VKAPI *PFN_BindBufferMemory)(VkDispatchable, VkHandle, VkHandle, unsigned long long);
+typedef VkResult (VKAPI *PFN_CreateComputePipelines)(VkDispatchable, VkHandle, unsigned,
+                                                     const VkComputePipelineCreateInfo *, const void *, VkHandle *);
+typedef VkResult (VKAPI *PFN_AllocateDescriptorSets)(VkDispatchable, const VkDescriptorSetAllocateInfo *, VkHandle *);
+typedef void (VKAPI *PFN_UpdateDescriptorSets)(VkDispatchable, unsigned, const VkWriteDescriptorSet *, unsigned,
+                                               const void *);
+typedef VkResult (VKAPI *PFN_AllocateCommandBuffers)(VkDispatchable, const VkCommandBufferAllocateInfo *,
+                                                     VkDispatchable *);
+typedef VkResult (VKAPI *PFN_BeginCommandBuffer)(VkDispatchable, const VkCommandBufferBeginInfo *);
+typedef VkResult (VKAPI *PFN_EndCommandBuffer)(VkDispatchable);
+typedef VkResult (VKAPI *PFN_ResetCommandBuffer)(VkDispatchable, unsigned);
+typedef void (VKAPI *PFN_CmdBindPipeline)(VkDispatchable, unsigned, VkHandle);
+typedef void (VKAPI *PFN_CmdBindDescriptorSets)(VkDispatchable, unsigned, VkHandle, unsigned, unsigned,
+                                                const VkHandle *, unsigned, const unsigned *);
+typedef void (VKAPI *PFN_CmdDispatch)(VkDispatchable, unsigned, unsigned, unsigned);
+typedef void (VKAPI *PFN_CmdSetViewport)(VkDispatchable, unsigned, unsigned, const VkViewport *);
 
 // m10_vulkan_headless's compute shader (SPIR-V 1.0):
 //   layout(local_size_x = 1) in;
@@ -317,8 +324,8 @@ static const void *vk_memory_next;
 
 /// What a workload records: the command buffer and everything bound.
 struct vk_bench {
-    VkHandle cb, layout, set, pipeline;
-    VkHandle instance, physical, device, buffer, memory;
+    VkDispatchable cb, instance, physical, device;
+    VkHandle layout, set_layout, set, pipeline, buffer, memory;
     PFN_GetProcAddr gipa, gdpa;
     PFN_BeginCommandBuffer begin;
     PFN_EndCommandBuffer end;
@@ -329,7 +336,7 @@ struct vk_bench {
     PFN_CmdSetViewport set_viewport;
 };
 
-static PFN_vkVoidFunction need(PFN_GetProcAddr get, VkHandle h, const char *name) {
+static PFN_vkVoidFunction need(PFN_GetProcAddr get, VkDispatchable h, const char *name) {
     PFN_vkVoidFunction f = get(h, name);
     if (!f)
         bench_fail(name);
@@ -354,9 +361,9 @@ static struct vk_bench vk_setup(void) {
     app.apiVersion = (1u << 22) | (vk_api_minor << 12);
     ici.sType = 1;
     ici.pApplicationInfo = &app;
-    VkHandle instance = 0;
+    VkDispatchable instance = 0;
     vk_check(((PFN_CreateInstance)need(gipa, 0, "vkCreateInstance"))(&ici, 0, &instance), "vkCreateInstance");
-    VkHandle physical[16];
+    VkDispatchable physical[16];
     unsigned count = 16;
     VkResult r = ((PFN_EnumeratePhysicalDevices)need(gipa, instance, "vkEnumeratePhysicalDevices"))(instance, &count,
                                                                                                      physical);
@@ -364,7 +371,7 @@ static struct vk_bench vk_setup(void) {
         bench_fail("vkEnumeratePhysicalDevices");
     PFN_GetQueueFamilies families_of =
         (PFN_GetQueueFamilies)need(gipa, instance, "vkGetPhysicalDeviceQueueFamilyProperties");
-    VkHandle pd = 0;
+    VkDispatchable pd = 0;
     unsigned family = 0;
     for (unsigned d = 0; d < count && !pd; d++) {
         unsigned n = 32;
@@ -390,7 +397,7 @@ static struct vk_bench vk_setup(void) {
     dci.pNext = vk_device_next;
     dci.enabledExtensionCount = vk_device_extension_count;
     dci.ppEnabledExtensionNames = vk_device_extensions;
-    VkHandle device = 0;
+    VkDispatchable device = 0;
     r = ((PFN_CreateDevice)need(gipa, instance, "vkCreateDevice"))(pd, &dci, 0, &device);
     if (r == -7 || r == -8) // EXTENSION_NOT_PRESENT, FEATURE_NOT_PRESENT
         bench_fail("unsupported: vkCreateDevice without an extension or feature the workload needs");
@@ -500,6 +507,7 @@ static struct vk_bench vk_setup(void) {
     b.physical = pd;
     b.device = device;
     b.buffer = buffer;
+    b.set_layout = set_layout;
     b.memory = mem;
     b.gipa = gipa;
     b.gdpa = gdpa;

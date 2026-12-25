@@ -1,0 +1,7 @@
+; A DLL of docs/absent-dlls.txt (D735) as m11_absent_static.c imports it:
+; `cargo xtask guest-progs` makes libabsent_dll.a of it. The function is
+; m11_absent_dll.c's, not Microsoft's. When minwine implements the DLL, name
+; another entry of the list here and in m11_absent_replaced.c.
+LIBRARY x3daudio1_7.dll
+EXPORTS
+absent_value

@@ -2445,7 +2445,6 @@ __processing_throw
 __pxcptinfoptrs
 __std_type_info_compare
 __std_type_info_hash
-__strncnt
 __threadhandle
 __threadid
 __toascii
@@ -2517,3 +2516,7 @@ wcsncat
 wcstoimax
 wcstoumax
 wctrans
+; D1178: what Microsoft's msvcp140.dll imports beside the rest (src/string.rs,
+; src/math.rs).
+__strncnt
+lgammal

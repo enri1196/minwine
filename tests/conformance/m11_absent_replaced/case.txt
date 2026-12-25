@@ -1,0 +1,13 @@
+# M11, D1215, self-checking (tests/guest-progs/m11_absent_replaced.c, its DLL
+# m11_absent_dll.c and its child m11_absent_static.c): a program puts its own
+# DLL into System32 under the name of an absent DLL (D735). While the file is
+# there, a static import, LoadLibrary, SearchPath, the file functions, a
+# listing and the version functions all see it; before and after, minwine's
+# empty image, which no create, copy or move counts as a file that is in the
+# way. No golden: the empty image is minwine's own, which Wine does not have.
+exe = m11_absent_replaced.exe
+files = m11_absent_dll.dll m11_absent_static.exe
+since = M11
+oracle = no
+timeout-seconds = 60
+profiles = no-display

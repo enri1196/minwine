@@ -13,9 +13,12 @@
 use core::mem::offset_of;
 
 use guest_common::field;
-use guest_common::ptr::{GuestPtr, call1, call2, call3, copy, fill};
+use guest_common::ptr::{GuestPtr, copy, fill};
+use nt_types::{Ptr, narrow};
 
-use crate::layout::{IosBase, Ostream, OstreamPart, Streambuf, StreambufSlot as Slot, WBasicIos, vbase, vfn, vtordisp};
+use crate::layout::{
+    IosBase, Ostream, OstreamPart, Slot as _, Streambuf, StreambufSlot as Slot, WBasicIos, vbase, vfn, vtordisp,
+};
 use crate::{imports, ios, locale, ostream, ptr};
 
 /// `char_traits<wchar_t>::eof()`.
@@ -28,23 +31,23 @@ fn sb(this: u64) -> GuestPtr<Streambuf> {
 }
 
 /// The pointer an `_IG*`/`_IP*` member holds.
-fn ig<T>(f: GuestPtr<u64>) -> GuestPtr<T> {
-    GuestPtr::new(f.read())
+fn ig<T>(f: GuestPtr<Ptr>) -> GuestPtr<T> {
+    GuestPtr::new(f.get())
 }
 
-fn igfirst(this: u64) -> GuestPtr<u64> {
+fn igfirst(this: u64) -> GuestPtr<Ptr> {
     ig(field!(sb(this), Streambuf.igfirst))
 }
 
-fn ipfirst(this: u64) -> GuestPtr<u64> {
+fn ipfirst(this: u64) -> GuestPtr<Ptr> {
     ig(field!(sb(this), Streambuf.ipfirst))
 }
 
-fn ignext(this: u64) -> GuestPtr<u64> {
+fn ignext(this: u64) -> GuestPtr<Ptr> {
     ig(field!(sb(this), Streambuf.ignext))
 }
 
-fn ipnext(this: u64) -> GuestPtr<u64> {
+fn ipnext(this: u64) -> GuestPtr<Ptr> {
     ig(field!(sb(this), Streambuf.ipnext))
 }
 
@@ -57,11 +60,11 @@ fn ipcount(this: u64) -> GuestPtr<i32> {
 }
 
 fn gnavail(this: u64) -> i64 {
-    if ignext(this).read() != 0 { i64::from(igcount(this).read()) } else { 0 }
+    if ignext(this).get() != 0 { i64::from(igcount(this).read()) } else { 0 }
 }
 
 fn pnavail(this: u64) -> i64 {
-    if ipnext(this).read() != 0 { i64::from(ipcount(this).read()) } else { 0 }
+    if ipnext(this).get() != 0 { i64::from(ipcount(this).read()) } else { 0 }
 }
 
 /// `_Gninc()`: the current read position, then one element past it.
@@ -69,8 +72,8 @@ fn gninc(this: u64) -> u64 {
     let c = igcount(this);
     c.write(c.read() - 1);
     let n = ignext(this);
-    let old = n.read();
-    n.write(old + W);
+    let old = n.get();
+    n.put(old + W);
     old
 }
 
@@ -79,8 +82,8 @@ fn pninc(this: u64) -> u64 {
     let c = ipcount(this);
     c.write(c.read() - 1);
     let n = ipnext(this);
-    let old = n.read();
-    n.write(old + W);
+    let old = n.get();
+    n.put(old + W);
     old
 }
 
@@ -88,25 +91,25 @@ fn gbump(this: u64, n: i32) {
     let c = igcount(this);
     c.write(c.read() - n);
     let p = ignext(this);
-    p.write(p.read().wrapping_add((n as i64 as u64).wrapping_mul(W)));
+    p.put(p.get().wrapping_add((n as i64 as u64).wrapping_mul(W)));
 }
 
 fn pbump(this: u64, n: i32) {
     let c = ipcount(this);
     c.write(c.read() - n);
     let p = ipnext(this);
-    p.write(p.read().wrapping_add((n as i64 as u64).wrapping_mul(W)));
+    p.put(p.get().wrapping_add((n as i64 as u64).wrapping_mul(W)));
 }
 
 /// The pointers at the object's own fields, no buffers (`_Init()`).
 fn init_areas(this: u64) {
     let s = sb(this);
-    field!(s, Streambuf.igfirst).write(field!(s, Streambuf.gfirst).addr());
-    field!(s, Streambuf.ipfirst).write(field!(s, Streambuf.pfirst).addr());
-    field!(s, Streambuf.ignext).write(field!(s, Streambuf.gnext).addr());
-    field!(s, Streambuf.ipnext).write(field!(s, Streambuf.pnext).addr());
-    field!(s, Streambuf.igcount).write(field!(s, Streambuf.gcount).addr());
-    field!(s, Streambuf.ipcount).write(field!(s, Streambuf.pcount).addr());
+    field!(s, Streambuf.igfirst).put(field!(s, Streambuf.gfirst).addr());
+    field!(s, Streambuf.ipfirst).put(field!(s, Streambuf.pfirst).addr());
+    field!(s, Streambuf.ignext).put(field!(s, Streambuf.gnext).addr());
+    field!(s, Streambuf.ipnext).put(field!(s, Streambuf.pnext).addr());
+    field!(s, Streambuf.igcount).put(field!(s, Streambuf.gcount).addr());
+    field!(s, Streambuf.ipcount).put(field!(s, Streambuf.pcount).addr());
     for p in [igfirst(this), ipfirst(this), ignext(this), ipnext(this)] {
         p.write(0);
     }
@@ -119,34 +122,40 @@ fn unit(p: u64) -> u16 {
 }
 
 fn v_overflow(this: u64, c: u16) -> u16 {
-    call2(vfn(this, Slot::Overflow), this, u64::from(c)) as u16
+    ptr::member_half_half(vfn(this, Slot::Overflow), this, c)
 }
 
 fn v_underflow(this: u64) -> u16 {
-    call1(vfn(this, Slot::Underflow), this) as u16
+    ptr::member_half(vfn(this, Slot::Underflow), this)
 }
 
 fn v_uflow(this: u64) -> u16 {
-    call1(vfn(this, Slot::Uflow), this) as u16
+    ptr::member_half(vfn(this, Slot::Uflow), this)
 }
 
 // --------------------------------------------- basic_streambuf<wchar_t>
 
 /// `basic_streambuf<wchar_t>::basic_streambuf()`: no buffers, `new locale`.
-#[unsafe(export_name = "??0?$basic_streambuf@_WU?$char_traits@_W@std@@@std@@IEAA@XZ")]
+#[cfg_attr(
+    not(target_arch = "x86"),
+    unsafe(export_name = "??0?$basic_streambuf@_WU?$char_traits@_W@std@@@std@@IEAA@XZ")
+)]
 pub extern "C" fn sb_ctor(this: u64) -> u64 {
     fill(this, size_of::<Streambuf>() as u64, 0);
-    field!(sb(this), Streambuf.vfptr).write(ptr::vt_wstreambuf());
-    field!(sb(this), Streambuf.plocale).write(locale::new());
+    field!(sb(this), Streambuf.vfptr).put(ptr::vt_wstreambuf());
+    field!(sb(this), Streambuf.plocale).put(locale::new());
     init_areas(this);
     this
 }
 
 /// `~basic_streambuf()`: `delete _Plocale`.
-#[unsafe(export_name = "??1?$basic_streambuf@_WU?$char_traits@_W@std@@@std@@UEAA@XZ")]
+#[cfg_attr(
+    not(target_arch = "x86"),
+    unsafe(export_name = "??1?$basic_streambuf@_WU?$char_traits@_W@std@@@std@@UEAA@XZ")
+)]
 pub extern "C" fn sb_dtor(this: u64) {
-    field!(sb(this), Streambuf.vfptr).write(ptr::vt_wstreambuf());
-    locale::delete(field!(sb(this), Streambuf.plocale).read());
+    field!(sb(this), Streambuf.vfptr).put(ptr::vt_wstreambuf());
+    locale::delete(field!(sb(this), Streambuf.plocale).get());
 }
 
 /// The scalar deleting destructor.
@@ -159,11 +168,17 @@ pub extern "C" fn wsb_del(this: u64, flags: u32) -> u64 {
 }
 
 /// `virtual void _Lock()`: nothing (a file buffer overrides it).
-#[unsafe(export_name = "?_Lock@?$basic_streambuf@_WU?$char_traits@_W@std@@@std@@UEAAXXZ")]
+#[cfg_attr(
+    not(target_arch = "x86"),
+    unsafe(export_name = "?_Lock@?$basic_streambuf@_WU?$char_traits@_W@std@@@std@@UEAAXXZ")
+)]
 pub extern "C" fn w_lock(_this: u64) {}
 
 /// `virtual void _Unlock()`: nothing.
-#[unsafe(export_name = "?_Unlock@?$basic_streambuf@_WU?$char_traits@_W@std@@@std@@UEAAXXZ")]
+#[cfg_attr(
+    not(target_arch = "x86"),
+    unsafe(export_name = "?_Unlock@?$basic_streambuf@_WU?$char_traits@_W@std@@@std@@UEAAXXZ")
+)]
 pub extern "C" fn w_unlock(_this: u64) {}
 
 /// The base's `overflow(int_type)` and `pbackfail(int_type)`: `eof`.
@@ -177,28 +192,37 @@ pub extern "C" fn wsb_weof0(_this: u64) -> u16 {
 }
 
 /// `virtual streamsize showmanyc()`: 0.
-#[unsafe(export_name = "?showmanyc@?$basic_streambuf@_WU?$char_traits@_W@std@@@std@@MEAA_JXZ")]
+#[cfg_attr(
+    not(target_arch = "x86"),
+    unsafe(export_name = "?showmanyc@?$basic_streambuf@_WU?$char_traits@_W@std@@@std@@MEAA_JXZ")
+)]
 pub extern "C" fn w_showmanyc(_this: u64) -> i64 {
     0
 }
 
 /// `virtual int_type uflow()`: `underflow()`, then the element it made
 /// available, consumed.
-#[unsafe(export_name = "?uflow@?$basic_streambuf@_WU?$char_traits@_W@std@@@std@@MEAAGXZ")]
+#[cfg_attr(
+    not(target_arch = "x86"),
+    unsafe(export_name = "?uflow@?$basic_streambuf@_WU?$char_traits@_W@std@@@std@@MEAAGXZ")
+)]
 pub extern "C" fn w_uflow(this: u64) -> u16 {
     if v_underflow(this) == WEOF { WEOF } else { unit(gninc(this)) }
 }
 
 /// `virtual streamsize xsgetn(wchar_t *, streamsize)`: from the get area,
 /// then `uflow()` until `eof`.
-#[unsafe(export_name = "?xsgetn@?$basic_streambuf@_WU?$char_traits@_W@std@@@std@@MEAA_JPEA_W_J@Z")]
+#[cfg_attr(
+    not(target_arch = "x86"),
+    unsafe(export_name = "?xsgetn@?$basic_streambuf@_WU?$char_traits@_W@std@@@std@@MEAA_JPEA_W_J@Z")
+)]
 pub extern "C" fn w_xsgetn(this: u64, mut p: u64, count: i64) -> i64 {
     let mut left = count;
     while left > 0 {
         let avail = gnavail(this);
         if avail > 0 {
             let n = avail.min(left);
-            copy(p, ignext(this).read(), n as u64 * W);
+            copy(p, ignext(this).get(), n as u64 * W);
             p += n as u64 * W;
             left -= n;
             gbump(this, n as i32);
@@ -217,14 +241,17 @@ pub extern "C" fn w_xsgetn(this: u64, mut p: u64, count: i64) -> i64 {
 
 /// `virtual streamsize xsputn(const wchar_t *, streamsize)`: into the put
 /// area, then `overflow()` until it fails.
-#[unsafe(export_name = "?xsputn@?$basic_streambuf@_WU?$char_traits@_W@std@@@std@@MEAA_JPEB_W_J@Z")]
+#[cfg_attr(
+    not(target_arch = "x86"),
+    unsafe(export_name = "?xsputn@?$basic_streambuf@_WU?$char_traits@_W@std@@@std@@MEAA_JPEB_W_J@Z")
+)]
 pub extern "C" fn w_xsputn(this: u64, mut p: u64, count: i64) -> i64 {
     let mut left = count;
     while left > 0 {
         let avail = pnavail(this);
         if avail > 0 {
             let n = avail.min(left);
-            copy(ipnext(this).read(), p, n as u64 * W);
+            copy(ipnext(this).get(), p, n as u64 * W);
             p += n as u64 * W;
             left -= n;
             pbump(this, n as i32);
@@ -239,29 +266,44 @@ pub extern "C" fn w_xsputn(this: u64, mut p: u64, count: i64) -> i64 {
 }
 
 /// `virtual basic_streambuf *setbuf(wchar_t *, streamsize)`: `this`.
-#[unsafe(export_name = "?setbuf@?$basic_streambuf@_WU?$char_traits@_W@std@@@std@@MEAAPEAV12@PEA_W_J@Z")]
+#[cfg_attr(
+    not(target_arch = "x86"),
+    unsafe(export_name = "?setbuf@?$basic_streambuf@_WU?$char_traits@_W@std@@@std@@MEAAPEAV12@PEA_W_J@Z")
+)]
 pub extern "C" fn w_setbuf(this: u64, _p: u64, _n: i64) -> u64 {
     this
 }
 
 /// `virtual int sync()`: 0.
-#[unsafe(export_name = "?sync@?$basic_streambuf@_WU?$char_traits@_W@std@@@std@@MEAAHXZ")]
+#[cfg_attr(
+    not(target_arch = "x86"),
+    unsafe(export_name = "?sync@?$basic_streambuf@_WU?$char_traits@_W@std@@@std@@MEAAHXZ")
+)]
 pub extern "C" fn w_sync(_this: u64) -> i32 {
     0
 }
 
 /// `virtual void imbue(const locale &)`: nothing.
-#[unsafe(export_name = "?imbue@?$basic_streambuf@_WU?$char_traits@_W@std@@@std@@MEAAXAEBVlocale@2@@Z")]
+#[cfg_attr(
+    not(target_arch = "x86"),
+    unsafe(export_name = "?imbue@?$basic_streambuf@_WU?$char_traits@_W@std@@@std@@MEAAXAEBVlocale@2@@Z")
+)]
 pub extern "C" fn w_imbue(_this: u64, _loc: u64) {}
 
 /// `wchar_t *_Pninc()`: the put position, then one element past it.
-#[unsafe(export_name = "?_Pninc@?$basic_streambuf@_WU?$char_traits@_W@std@@@std@@IEAAPEA_WXZ")]
+#[cfg_attr(
+    not(target_arch = "x86"),
+    unsafe(export_name = "?_Pninc@?$basic_streambuf@_WU?$char_traits@_W@std@@@std@@IEAAPEA_WXZ")
+)]
 pub extern "C" fn w_pninc(this: u64) -> u64 {
     pninc(this)
 }
 
 /// `int_type sputc(wchar_t)`: into the put area, else `overflow(c)`.
-#[unsafe(export_name = "?sputc@?$basic_streambuf@_WU?$char_traits@_W@std@@@std@@QEAAG_W@Z")]
+#[cfg_attr(
+    not(target_arch = "x86"),
+    unsafe(export_name = "?sputc@?$basic_streambuf@_WU?$char_traits@_W@std@@@std@@QEAAG_W@Z")
+)]
 pub extern "C" fn w_sputc(this: u64, c: u64) -> u16 {
     let c = c as u16;
     if pnavail(this) > 0 {
@@ -273,9 +315,12 @@ pub extern "C" fn w_sputc(this: u64, c: u64) -> u16 {
 }
 
 /// `streamsize sputn(const wchar_t *, streamsize)`: `xsputn()`.
-#[unsafe(export_name = "?sputn@?$basic_streambuf@_WU?$char_traits@_W@std@@@std@@QEAA_JPEB_W_J@Z")]
+#[cfg_attr(
+    not(target_arch = "x86"),
+    unsafe(export_name = "?sputn@?$basic_streambuf@_WU?$char_traits@_W@std@@@std@@QEAA_JPEB_W_J@Z")
+)]
 pub extern "C" fn w_sputn(this: u64, p: u64, n: i64) -> i64 {
-    call3(vfn(this, Slot::Xsputn), this, p, n as u64) as i64
+    ptr::member_count(vfn(this, Slot::Xsputn), this, narrow(p), n)
 }
 
 // --------------------------------------------------- basic_ios<wchar_t>
@@ -285,17 +330,17 @@ fn wios(ios: u64) -> GuestPtr<WBasicIos> {
 }
 
 /// `basic_ios<wchar_t>::basic_ios()`: the members' default initializers.
-#[unsafe(export_name = "??0?$basic_ios@_WU?$char_traits@_W@std@@@std@@IEAA@XZ")]
+#[cfg_attr(not(target_arch = "x86"), unsafe(export_name = "??0?$basic_ios@_WU?$char_traits@_W@std@@@std@@IEAA@XZ"))]
 pub extern "C" fn ios_ctor(this: u64) -> u64 {
     fill(this, size_of::<WBasicIos>() as u64, 0);
-    field!(ios::base(this), IosBase.vfptr).write(ptr::vt_wios());
+    field!(ios::base(this), IosBase.vfptr).put(ptr::vt_wios());
     this
 }
 
 /// `basic_ios<wchar_t>::~basic_ios()`.
-#[unsafe(export_name = "??1?$basic_ios@_WU?$char_traits@_W@std@@@std@@UEAA@XZ")]
+#[cfg_attr(not(target_arch = "x86"), unsafe(export_name = "??1?$basic_ios@_WU?$char_traits@_W@std@@@std@@UEAA@XZ"))]
 pub extern "C" fn ios_dtor(this: u64) {
-    field!(ios::base(this), IosBase.vfptr).write(ptr::vt_wios());
+    field!(ios::base(this), IosBase.vfptr).put(ptr::vt_wios());
     ios::base_dtor(this);
 }
 
@@ -309,7 +354,10 @@ pub extern "C" fn wios_del(this: u64, flags: u32) -> u64 {
 }
 
 /// `void basic_ios<wchar_t>::setstate(iostate, bool)`.
-#[unsafe(export_name = "?setstate@?$basic_ios@_WU?$char_traits@_W@std@@@std@@QEAAXH_N@Z")]
+#[cfg_attr(
+    not(target_arch = "x86"),
+    unsafe(export_name = "?setstate@?$basic_ios@_WU?$char_traits@_W@std@@@std@@QEAAXH_N@Z")
+)]
 pub extern "C" fn ios_setstate(this: u64, state: i32, reraise: u64) {
     ios::setstate(this, state, reraise as u8 != 0);
 }
@@ -329,16 +377,21 @@ const _: () = assert!(VBASE == ostream::VBASE);
 
 fn install(this: u64) {
     let vb = vbase(this);
-    field!(ios::base(vb), IosBase.vfptr).write(ptr::vt_wostream());
+    field!(ios::base(vb), IosBase.vfptr).put(ptr::vt_wostream());
     vtordisp(vb).write(vb.wrapping_sub(this).wrapping_sub(VBASE) as i32);
 }
 
 /// `basic_ostream<wchar_t>(sb, isstd)` with the hidden "most derived" flag.
-#[unsafe(export_name = "??0?$basic_ostream@_WU?$char_traits@_W@std@@@std@@QEAA@PEAV?$basic_streambuf@_WU?$char_traits@_W@std@@@1@_N@Z")]
+#[cfg_attr(
+    not(target_arch = "x86"),
+    unsafe(
+        export_name = "??0?$basic_ostream@_WU?$char_traits@_W@std@@@std@@QEAA@PEAV?$basic_streambuf@_WU?$char_traits@_W@std@@@1@_N@Z"
+    )
+)]
 pub extern "C" fn os_ctor(this: u64, sb: u64, isstd: u64, most_derived: u32) -> u64 {
     if most_derived != 0 {
         let os = GuestPtr::<Ostream>::new(this);
-        field!(field!(os, Ostream.part), OstreamPart.vbptr).write(ptr::vb_ostream());
+        field!(field!(os, Ostream.part), OstreamPart.vbptr).put(ptr::vb_ostream());
         ios_ctor(field!(os, Ostream.ios).addr());
     }
     install(this);
@@ -348,7 +401,7 @@ pub extern "C" fn os_ctor(this: u64, sb: u64, isstd: u64, most_derived: u32) -> 
 
 /// `~basic_ostream<wchar_t>()`: `p` is the virtual base as the class's own
 /// layout places it.
-#[unsafe(export_name = "??1?$basic_ostream@_WU?$char_traits@_W@std@@@std@@UEAA@XZ")]
+#[cfg_attr(not(target_arch = "x86"), unsafe(export_name = "??1?$basic_ostream@_WU?$char_traits@_W@std@@@std@@UEAA@XZ"))]
 pub extern "C" fn os_dtor(p: u64) {
     install(p - VBASE);
 }
@@ -366,13 +419,19 @@ pub extern "C" fn wos_del(p: u64, flags: u32) -> u64 {
 
 /// `basic_ostream<wchar_t>& flush()`: the `char` form's, which reaches the
 /// buffer only through its vftable.
-#[unsafe(export_name = "?flush@?$basic_ostream@_WU?$char_traits@_W@std@@@std@@QEAAAEAV12@XZ")]
+#[cfg_attr(
+    not(target_arch = "x86"),
+    unsafe(export_name = "?flush@?$basic_ostream@_WU?$char_traits@_W@std@@@std@@QEAAAEAV12@XZ")
+)]
 pub extern "C" fn os_flush(this: u64) -> u64 {
     ostream::flush(this)
 }
 
 /// `void _Osfx()`: `unitbuf` flushes after an insertion.
-#[unsafe(export_name = "?_Osfx@?$basic_ostream@_WU?$char_traits@_W@std@@@std@@QEAAXXZ")]
+#[cfg_attr(
+    not(target_arch = "x86"),
+    unsafe(export_name = "?_Osfx@?$basic_ostream@_WU?$char_traits@_W@std@@@std@@QEAAXXZ")
+)]
 pub extern "C" fn os_osfx(this: u64) {
     ostream::osfx(this);
 }

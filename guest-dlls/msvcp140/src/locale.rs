@@ -7,12 +7,13 @@
 //! `_Getcat`. Since D881 the classic locale holds a "C" `ctype<char>` the
 //! same way, and the `locale::id`s of seven more facets are exported.
 
-use core::sync::atomic::{AtomicI32, AtomicU64, Ordering};
+use core::sync::atomic::{AtomicI32, AtomicU64, AtomicUsize, Ordering};
 
 use guest_common::field;
-use guest_common::ptr::{GuestFn, GuestPtr, atomic_add_i32, call2, call3, read_u8, read_u64, write_u8, write_u64};
+use guest_common::ptr::{GuestPtr, PTR_BYTES, atomic_add_i32, read_ptr, read_u8, write_ptr, write_u8};
+use nt_types::{Ptr, narrow, wide};
 
-use crate::layout::{Ctype, CtypeSlot, Ctypevec, Facet, FacetSlot, Locale, Locimp, Yarn, vfn};
+use crate::layout::{Ctype, CtypeSlot, Ctypevec, Facet, FacetSlot, Locale, Locimp, Slot, Yarn, vfn};
 use crate::{except, imports, lock, ptr};
 
 /// `codecvt_base::noconv`.
@@ -26,7 +27,7 @@ const FACETS: usize = 4;
 
 /// `codecvt<char, char, _Mbstatet>::id` (a `locale::id`: one `size_t`).
 #[unsafe(export_name = "?id@?$codecvt@DDU_Mbstatet@@@std@@2V0locale@2@A")]
-pub static CODECVT_ID: AtomicU64 = AtomicU64::new(0);
+pub static CODECVT_ID: AtomicUsize = AtomicUsize::new(0);
 
 /// `locale::id::_Id_cnt`: the last facet index handed out.
 #[unsafe(export_name = "?_Id_cnt@id@locale@std@@0HA")]
@@ -35,7 +36,7 @@ pub static ID_CNT: AtomicI32 = AtomicI32::new(0);
 /// `ctype<char>::id` (D881): stamped at attach, like `codecvt`'s, for the
 /// classic locale's `ctype<char>` facet.
 #[unsafe(export_name = "?id@?$ctype@D@std@@2V0locale@2@A")]
-pub static CTYPE_ID: AtomicU64 = AtomicU64::new(0);
+pub static CTYPE_ID: AtomicUsize = AtomicUsize::new(0);
 
 // The `locale::id`s of the facets whose code is the program's own, or not
 // ours yet (D881). Each is one `size_t`, zero until `operator size_t`
@@ -45,23 +46,23 @@ pub static CTYPE_ID: AtomicU64 = AtomicU64::new(0);
 
 /// `codecvt<wchar_t, char, _Mbstatet>::id`.
 #[unsafe(export_name = "?id@?$codecvt@_WDU_Mbstatet@@@std@@2V0locale@2@A")]
-pub static CODECVT_W_ID: AtomicU64 = AtomicU64::new(0);
+pub static CODECVT_W_ID: AtomicUsize = AtomicUsize::new(0);
 /// `collate<char>::id`.
 #[unsafe(export_name = "?id@?$collate@D@std@@2V0locale@2@A")]
-pub static COLLATE_ID: AtomicU64 = AtomicU64::new(0);
+pub static COLLATE_ID: AtomicUsize = AtomicUsize::new(0);
 /// `ctype<wchar_t>::id`.
 #[unsafe(export_name = "?id@?$ctype@_W@std@@2V0locale@2@A")]
-pub static CTYPE_W_ID: AtomicU64 = AtomicU64::new(0);
+pub static CTYPE_W_ID: AtomicUsize = AtomicUsize::new(0);
 /// `numpunct<char>::id`.
 #[unsafe(export_name = "?id@?$numpunct@D@std@@2V0locale@2@A")]
-pub static NUMPUNCT_ID: AtomicU64 = AtomicU64::new(0);
+pub static NUMPUNCT_ID: AtomicUsize = AtomicUsize::new(0);
 /// `numpunct<wchar_t>::id`.
 #[unsafe(export_name = "?id@?$numpunct@_W@std@@2V0locale@2@A")]
-pub static NUMPUNCT_W_ID: AtomicU64 = AtomicU64::new(0);
+pub static NUMPUNCT_W_ID: AtomicUsize = AtomicUsize::new(0);
 /// `time_put<char, ostreambuf_iterator<char>>::id` (its facet is
 /// `timeput`'s).
 #[unsafe(export_name = "?id@?$time_put@DV?$ostreambuf_iterator@DU?$char_traits@D@std@@@std@@@std@@2V0locale@2@A")]
-pub static TIME_PUT_ID: AtomicU64 = AtomicU64::new(0);
+pub static TIME_PUT_ID: AtomicUsize = AtomicUsize::new(0);
 
 // The static objects, in atomic words of each class's size and alignment.
 const LOCIMP_WORDS: usize = size_of::<Locimp>() / 8;
@@ -77,7 +78,7 @@ const _: () = {
 };
 
 static LOCIMP: [AtomicU64; LOCIMP_WORDS] = [const { AtomicU64::new(0) }; LOCIMP_WORDS];
-static FACETVEC: [AtomicU64; FACETS] = [const { AtomicU64::new(0) }; FACETS];
+static FACETVEC: [AtomicUsize; FACETS] = [const { AtomicUsize::new(0) }; FACETS];
 static CODECVT: [AtomicU64; FACET_WORDS] = [const { AtomicU64::new(0) }; FACET_WORDS];
 /// The classic locale's `ctype<char>` (D881).
 static CTYPE: [AtomicU64; CTYPE_WORDS] = [const { AtomicU64::new(0) }; CTYPE_WORDS];
@@ -103,7 +104,7 @@ fn loc(l: u64) -> GuestPtr<Locale> {
 
 /// The `locale::_Locimp` a locale's `_Ptr` holds.
 fn imp_of(l: u64) -> GuestPtr<Locimp> {
-    GuestPtr::new(field!(loc(l), Locale.ptr).read())
+    GuestPtr::new(field!(loc(l), Locale.ptr).get())
 }
 
 fn our_codecvt() -> u64 {
@@ -118,54 +119,54 @@ fn our_ctype() -> u64 {
 pub fn attach() {
     lock::enter(0);
     let id = ID_CNT.fetch_add(1, Ordering::Relaxed) + 1;
-    CODECVT_ID.store(id as u64, Ordering::Relaxed);
+    CODECVT_ID.store(id as usize, Ordering::Relaxed);
     let ctype_id = ID_CNT.fetch_add(1, Ordering::Relaxed) + 1;
-    CTYPE_ID.store(ctype_id as u64, Ordering::Relaxed);
+    CTYPE_ID.store(ctype_id as usize, Ordering::Relaxed);
     lock::leave(0);
     let id = id as usize;
     let cvt = our_codecvt();
-    field!(facet(cvt), Facet.vfptr).write(ptr::vt_codecvt());
+    field!(facet(cvt), Facet.vfptr).put(ptr::vt_codecvt());
     // One reference: the classic locale's.
     field!(facet(cvt), Facet.myrefs).write(1);
     if id < FACETS {
-        FACETVEC[id].store(cvt, Ordering::Relaxed);
+        FACETVEC[id].store(cvt as usize, Ordering::Relaxed);
     }
     // D881: the classic `ctype<char>`, over the "C" table ucrtbase gives
     // now (a process starts in the "C" locale).
-    CLASSIC_TABLE.store(imports::__pctype_func(), Ordering::Relaxed);
+    CLASSIC_TABLE.store(wide(imports::__pctype_func()), Ordering::Relaxed);
     CLASSIC_PAGE.store(u64::from(imports::___lc_codepage_func()), Ordering::Relaxed);
     let ct = our_ctype();
     ctype_init(ct, 1);
     let ctype_id = ctype_id as usize;
     if ctype_id < FACETS {
-        FACETVEC[ctype_id].store(ct, Ordering::Relaxed);
+        FACETVEC[ctype_id].store(ct as usize, Ordering::Relaxed);
     }
     let id = id.max(ctype_id);
     let imp = GuestPtr::<Locimp>::new(locimp());
     let base = field!(imp, Locimp.facet);
-    field!(base, Facet.vfptr).write(ptr::vt_locimp());
+    field!(base, Facet.vfptr).put(ptr::vt_locimp());
     // References: `classic()`'s object and the global locale.
     field!(base, Facet.myrefs).write(2);
-    field!(imp, Locimp.facetvec).write(FACETVEC.as_ptr() as u64);
-    field!(imp, Locimp.facetcount).write((id + 1).min(FACETS) as u64);
+    field!(imp, Locimp.facetvec).put(FACETVEC.as_ptr() as u64);
+    field!(imp, Locimp.facetcount).put((id + 1).min(FACETS) as u64);
     field!(imp, Locimp.catmask).write(M_ALL);
     field!(imp, Locimp.xparent).write(0);
     let name = field!(imp, Locimp.name);
-    field!(name, Yarn.myptr).write(NAME.as_ptr() as u64);
+    field!(name, Yarn.myptr).put(NAME.as_ptr() as u64);
     field!(name, Yarn.nul).write(0);
-    field!(loc(classic()), Locale.ptr).write(imp.addr());
+    field!(loc(classic()), Locale.ptr).put(imp.addr());
 }
 
 /// `void _Incref()` of a facet: `_MT_INCR` of `_Myrefs`. Exported since
 /// D881.
-#[unsafe(export_name = "?_Incref@facet@locale@std@@UEAAXXZ")]
+#[cfg_attr(not(target_arch = "x86"), unsafe(export_name = "?_Incref@facet@locale@std@@UEAAXXZ"))]
 pub extern "C" fn facet_incref(this: u64) {
     atomic_add_i32(field!(facet(this), Facet.myrefs).addr(), 1);
 }
 
 /// `_Facet_base *_Decref()`: the facet when the count reaches zero.
 /// Exported since D881.
-#[unsafe(export_name = "?_Decref@facet@locale@std@@UEAAPEAV_Facet_base@3@XZ")]
+#[cfg_attr(not(target_arch = "x86"), unsafe(export_name = "?_Decref@facet@locale@std@@UEAAPEAV_Facet_base@3@XZ"))]
 pub extern "C" fn facet_decref(this: u64) -> u64 {
     if atomic_add_i32(field!(facet(this), Facet.myrefs).addr(), -1) == 0 { this } else { 0 }
 }
@@ -214,8 +215,8 @@ pub extern "C" fn cvt_one(_this: u64) -> i32 {
 /// `do_in` and `do_out` for `<char, char>`: nothing to convert.
 #[allow(clippy::too_many_arguments)]
 pub extern "C" fn cvt_in(_t: u64, _s: u64, first1: u64, _l1: u64, mid1: u64, first2: u64, _l2: u64, mid2: u64) -> i32 {
-    write_u64(mid1, first1);
-    write_u64(mid2, first2);
+    write_ptr(mid1, first1);
+    write_ptr(mid2, first2);
     NOCONV
 }
 
@@ -226,7 +227,7 @@ pub extern "C" fn cvt_out(t: u64, s: u64, first1: u64, l1: u64, mid1: u64, first
 
 /// `do_unshift`: no termination sequence.
 pub extern "C" fn cvt_unshift(_t: u64, _s: u64, first2: u64, _l2: u64, mid2: u64) -> i32 {
-    write_u64(mid2, first2);
+    write_ptr(mid2, first2);
     NOCONV
 }
 
@@ -241,47 +242,47 @@ pub extern "C" fn cvt_length(_t: u64, _s: u64, first1: u64, last1: u64, count: u
 /// lock on first use, as `codecvt::id` got its own at attach. Inferred
 /// from the header's `id` (one `size_t`, zero until stamped) and
 /// `_Id_cnt`; the stamping is not observed on Windows.
-#[unsafe(export_name = "??Bid@locale@std@@QEAA_KXZ")]
+#[cfg_attr(not(target_arch = "x86"), unsafe(export_name = "??Bid@locale@std@@QEAA_KXZ"))]
 pub extern "C" fn id_index(this: u64) -> u64 {
-    let id = GuestPtr::<u64>::new(this);
-    let v = id.read();
+    let id = GuestPtr::<Ptr>::new(this);
+    let v = id.get();
     if v != 0 {
         return v;
     }
     lock::enter(0);
-    let mut v = id.read();
+    let mut v = id.get();
     if v == 0 {
         v = (ID_CNT.fetch_add(1, Ordering::Relaxed) + 1) as u64;
-        id.write(v);
+        id.put(v);
     }
     lock::leave(0);
     v
 }
 
 /// `static const locale& locale::classic()`.
-#[unsafe(export_name = "?classic@locale@std@@SAAEBV12@XZ")]
+#[cfg_attr(not(target_arch = "x86"), unsafe(export_name = "?classic@locale@std@@SAAEBV12@XZ"))]
 pub extern "C" fn classic() -> u64 {
     CLASSIC.as_ptr() as u64
 }
 
 /// `static _Locimp* locale::_Getgloballocale()`.
-#[unsafe(export_name = "?_Getgloballocale@locale@std@@CAPEAV_Locimp@12@XZ")]
+#[cfg_attr(not(target_arch = "x86"), unsafe(export_name = "?_Getgloballocale@locale@std@@CAPEAV_Locimp@12@XZ"))]
 pub extern "C" fn get_global_locale() -> u64 {
     locimp()
 }
 
-/// `locale()` into the 16 bytes at `dst`: the global locale.
+/// `locale()` into the object at `dst`: the global locale.
 pub fn init(dst: u64) {
-    field!(loc(dst), Locale.bases).write(0);
-    field!(loc(dst), Locale.ptr).write(locimp());
+    field!(loc(dst), Locale.bases).put(0);
+    field!(loc(dst), Locale.ptr).put(locimp());
     facet_incref(locimp());
 }
 
 /// `locale(const locale&)` into `dst`.
 pub fn copy(dst: u64, src: u64) {
-    let p = field!(loc(src), Locale.ptr).read();
-    field!(loc(dst), Locale.bases).write(0);
-    field!(loc(dst), Locale.ptr).write(p);
+    let p = field!(loc(src), Locale.ptr).get();
+    field!(loc(dst), Locale.bases).put(0);
+    field!(loc(dst), Locale.ptr).put(p);
     if p != 0 {
         facet_incref(p);
     }
@@ -289,23 +290,20 @@ pub fn copy(dst: u64, src: u64) {
 
 /// `~locale()`: `delete _Ptr->_Decref()`.
 pub fn destroy(l: u64) {
-    let p = field!(loc(l), Locale.ptr).read();
+    let p = field!(loc(l), Locale.ptr).get();
     if p == 0 {
         return;
     }
-    let dead = guest_common::ptr::call1(vfn(p, FacetSlot::Decref), p);
-    if dead != 0 {
-        guest_common::ptr::call2(vfn(dead, FacetSlot::Del), dead, 1);
-    }
+    release(p);
 }
 
 /// `locale::operator=`.
 pub fn assign(dst: u64, src: u64) {
-    let old = field!(loc(dst), Locale.ptr).read();
-    let new = field!(loc(src), Locale.ptr).read();
+    let old = field!(loc(dst), Locale.ptr).get();
+    let new = field!(loc(src), Locale.ptr).get();
     if old != new {
         destroy(dst);
-        field!(loc(dst), Locale.ptr).write(new);
+        field!(loc(dst), Locale.ptr).put(new);
         if new != 0 {
             facet_incref(new);
         }
@@ -315,7 +313,7 @@ pub fn assign(dst: u64, src: u64) {
 /// `new locale`: a heap block from ucrtbase's `malloc`, as `operator new`
 /// gives; `bad_alloc` if there is none.
 pub fn new() -> u64 {
-    let p = imports::malloc(size_of::<Locale>() as u64);
+    let p = wide(imports::malloc(size_of::<Locale>() as u64));
     if p == 0 {
         except::bad_alloc();
     }
@@ -335,9 +333,9 @@ pub fn delete(p: u64) {
 /// our own when it has none (the `_Getcat` facet would be the same).
 pub fn codecvt_of(l: u64) -> u64 {
     let imp = imp_of(l);
-    let id = CODECVT_ID.load(Ordering::Relaxed);
-    if !imp.is_null() && id < field!(imp, Locimp.facetcount).read() {
-        let f = GuestPtr::<u64>::new(field!(imp, Locimp.facetvec).read()).add(id as usize).read();
+    let id = CODECVT_ID.load(Ordering::Relaxed) as u64;
+    if !imp.is_null() && id < field!(imp, Locimp.facetcount).get() {
+        let f = GuestPtr::<Ptr>::new(field!(imp, Locimp.facetvec).get()).add(id as usize).get();
         if f != 0 {
             return f;
         }
@@ -347,44 +345,62 @@ pub fn codecvt_of(l: u64) -> u64 {
 
 /// `static size_t codecvt::_Getcat(const locale::facet **ppf, const locale *ploc)`:
 /// a new facet for `*ppf` if it is null; the category `_X_CTYPE`.
-#[unsafe(export_name = "?_Getcat@?$codecvt@DDU_Mbstatet@@@std@@SA_KPEAPEBVfacet@locale@2@PEBV42@@Z")]
+#[cfg_attr(
+    not(target_arch = "x86"),
+    unsafe(export_name = "?_Getcat@?$codecvt@DDU_Mbstatet@@@std@@SA_KPEAPEBVfacet@locale@2@PEBV42@@Z")
+)]
 pub extern "C" fn codecvt_getcat(ppf: u64, _ploc: u64) -> u64 {
-    if ppf != 0 && read_u64(ppf) == 0 {
-        let f = imports::malloc(size_of::<Facet>() as u64);
+    if ppf != 0 && read_ptr(ppf) == 0 {
+        let f = wide(imports::malloc(size_of::<Facet>() as u64));
         if f == 0 {
             except::bad_alloc();
         }
-        field!(facet(f), Facet.vfptr).write(ptr::vt_codecvt());
+        field!(facet(f), Facet.vfptr).put(ptr::vt_codecvt());
         field!(facet(f), Facet.myrefs).write(0);
-        write_u64(ppf, f);
+        write_ptr(ppf, f);
     }
     X_CTYPE
 }
 
 /// `bool codecvt_base::always_noconv() const`: `do_always_noconv()`.
-#[unsafe(export_name = "?always_noconv@codecvt_base@std@@QEBA_NXZ")]
+#[cfg_attr(not(target_arch = "x86"), unsafe(export_name = "?always_noconv@codecvt_base@std@@QEBA_NXZ"))]
 pub extern "C" fn always_noconv(this: u64) -> u8 {
-    u8::from(guest_common::ptr::call1(vfn(this, FacetSlot::AlwaysNoconv), this) as u8 != 0)
+    u8::from(ptr::member_byte(vfn(this, FacetSlot::AlwaysNoconv), this) != 0)
+}
+
+/// `do_in` or `do_out`, at `f`, of the facet in `a[0]`.
+pub fn convert(f: u64, a: [u64; 8]) -> i32 {
+    let [t, s, f1, l1, m1, f2, l2, m2] = a;
+    ptr::member_convert(f, t, narrow(s), narrow(f1), narrow(l1), narrow(m1), narrow(f2), narrow(l2), narrow(m2))
 }
 
 /// `codecvt::in(state, first1, last1, mid1, first2, last2, mid2)`: `do_in`.
-#[unsafe(export_name = "?in@?$codecvt@DDU_Mbstatet@@@std@@QEBAHAEAU_Mbstatet@@PEBD1AEAPEBDPEAD3AEAPEAD@Z")]
+#[cfg_attr(
+    not(target_arch = "x86"),
+    unsafe(export_name = "?in@?$codecvt@DDU_Mbstatet@@@std@@QEBAHAEAU_Mbstatet@@PEBD1AEAPEBDPEAD3AEAPEAD@Z")
+)]
 #[allow(clippy::too_many_arguments)]
 pub extern "C" fn codecvt_in(t: u64, s: u64, f1: u64, l1: u64, m1: u64, f2: u64, l2: u64, m2: u64) -> i32 {
-    GuestFn::<ptr::DoConvert>::new(vfn(t, FacetSlot::In)).call((t, s, f1, l1, m1, f2, l2, m2)) as i32
+    convert(vfn(t, FacetSlot::In), [t, s, f1, l1, m1, f2, l2, m2])
 }
 
 /// `codecvt::out(...)`: `do_out`.
-#[unsafe(export_name = "?out@?$codecvt@DDU_Mbstatet@@@std@@QEBAHAEAU_Mbstatet@@PEBD1AEAPEBDPEAD3AEAPEAD@Z")]
+#[cfg_attr(
+    not(target_arch = "x86"),
+    unsafe(export_name = "?out@?$codecvt@DDU_Mbstatet@@@std@@QEBAHAEAU_Mbstatet@@PEBD1AEAPEBDPEAD3AEAPEAD@Z")
+)]
 #[allow(clippy::too_many_arguments)]
 pub extern "C" fn codecvt_out(t: u64, s: u64, f1: u64, l1: u64, m1: u64, f2: u64, l2: u64, m2: u64) -> i32 {
-    GuestFn::<ptr::DoConvert>::new(vfn(t, FacetSlot::Out)).call((t, s, f1, l1, m1, f2, l2, m2)) as i32
+    convert(vfn(t, FacetSlot::Out), [t, s, f1, l1, m1, f2, l2, m2])
 }
 
 /// `codecvt::unshift(state, first2, last2, mid2)`: `do_unshift`.
-#[unsafe(export_name = "?unshift@?$codecvt@DDU_Mbstatet@@@std@@QEBAHAEAU_Mbstatet@@PEAD1AEAPEAD@Z")]
+#[cfg_attr(
+    not(target_arch = "x86"),
+    unsafe(export_name = "?unshift@?$codecvt@DDU_Mbstatet@@@std@@QEBAHAEAU_Mbstatet@@PEAD1AEAPEAD@Z")
+)]
 pub extern "C" fn codecvt_unshift(t: u64, s: u64, f2: u64, l2: u64, m2: u64) -> i32 {
-    guest_common::ptr::call5(vfn(t, FacetSlot::Unshift), t, s, f2, l2, m2) as i32
+    ptr::member_unshift(vfn(t, FacetSlot::Unshift), t, narrow(s), narrow(f2), narrow(l2), narrow(m2))
 }
 
 /// Whether the facet's `always_noconv()` holds.
@@ -401,23 +417,23 @@ pub extern "C" fn facet_del(this: u64, flags: u32) -> u64 {
 }
 
 /// `locale::facet::facet(size_t refs)`: the facet vftable and `_Myrefs`.
-#[unsafe(export_name = "??0facet@locale@std@@IEAA@_K@Z")]
+#[cfg_attr(not(target_arch = "x86"), unsafe(export_name = "??0facet@locale@std@@IEAA@_K@Z"))]
 pub extern "C" fn facet_ctor(this: u64, refs: u64) -> u64 {
-    field!(facet(this), Facet.vfptr).write(ptr::vt_facet());
+    field!(facet(this), Facet.vfptr).put(ptr::vt_facet());
     field!(facet(this), Facet.myrefs).write(refs as u32);
     this
 }
 
 /// `locale::facet::~facet()`: the facet vftable back; nothing to free.
-#[unsafe(export_name = "??1facet@locale@std@@MEAA@XZ")]
+#[cfg_attr(not(target_arch = "x86"), unsafe(export_name = "??1facet@locale@std@@MEAA@XZ"))]
 pub extern "C" fn facet_dtor(this: u64) {
-    field!(facet(this), Facet.vfptr).write(ptr::vt_facet());
+    field!(facet(this), Facet.vfptr).put(ptr::vt_facet());
 }
 
 /// `static _Locimp *locale::_Init(bool do_incref)`: the global locale's
 /// `_Locimp` (here the classic one), with one more reference if asked; the
 /// inlined `locale()` constructor calls it with `true`.
-#[unsafe(export_name = "?_Init@locale@std@@CAPEAV_Locimp@12@_N@Z")]
+#[cfg_attr(not(target_arch = "x86"), unsafe(export_name = "?_Init@locale@std@@CAPEAV_Locimp@12@_N@Z"))]
 pub extern "C" fn locale_init(do_incref: u64) -> u64 {
     let p = locimp();
     if do_incref as u8 != 0 {
@@ -431,16 +447,16 @@ pub extern "C" fn locale_init(do_incref: u64) -> u64 {
 fn ctype_init(f: u64, refs: u32) {
     let c = GuestPtr::<Ctype>::new(f);
     let base = field!(c, Ctype.facet);
-    field!(base, Facet.vfptr).write(ptr::vt_ctype());
+    field!(base, Facet.vfptr).put(ptr::vt_ctype());
     field!(base, Facet.myrefs).write(refs);
-    field!(base, Facet._pad0).write(0);
+    field!(base, Facet._pad0).write([0; _]);
     let v = field!(c, Ctype.ctype);
     field!(v, Ctypevec.page).write(CLASSIC_PAGE.load(Ordering::Relaxed) as u32);
-    field!(v, Ctypevec._pad0).write(0);
-    field!(v, Ctypevec.table).write(CLASSIC_TABLE.load(Ordering::Relaxed));
+    field!(v, Ctypevec._pad0).write([0; _]);
+    field!(v, Ctypevec.table).put(CLASSIC_TABLE.load(Ordering::Relaxed));
     field!(v, Ctypevec.delfl).write(0);
-    field!(v, Ctypevec._pad1).write(0);
-    field!(v, Ctypevec.localename).write(0);
+    field!(v, Ctypevec._pad1).write([0; _]);
+    field!(v, Ctypevec.localename).put(0);
 }
 
 /// `_Tolower` and `_Toupper` of the "C" locale: ASCII letters only.
@@ -471,51 +487,51 @@ fn copy_range(first: u64, last: u64, dest: u64) -> u64 {
 }
 
 /// `ctype<char>::do_tolower(char *first, const char *last) const`.
-#[unsafe(export_name = "?do_tolower@?$ctype@D@std@@MEBAPEBDPEADPEBD@Z")]
+#[cfg_attr(not(target_arch = "x86"), unsafe(export_name = "?do_tolower@?$ctype@D@std@@MEBAPEBDPEADPEBD@Z"))]
 pub extern "C" fn ct_tolower_range(_this: u64, first: u64, last: u64) -> u64 {
     map_range(first, last, c_lower)
 }
 
 /// `ctype<char>::do_tolower(char) const`.
-#[unsafe(export_name = "?do_tolower@?$ctype@D@std@@MEBADD@Z")]
+#[cfg_attr(not(target_arch = "x86"), unsafe(export_name = "?do_tolower@?$ctype@D@std@@MEBADD@Z"))]
 pub extern "C" fn ct_tolower(_this: u64, c: u64) -> u8 {
     c_lower(c as u8)
 }
 
 /// `ctype<char>::do_toupper(char *first, const char *last) const`.
-#[unsafe(export_name = "?do_toupper@?$ctype@D@std@@MEBAPEBDPEADPEBD@Z")]
+#[cfg_attr(not(target_arch = "x86"), unsafe(export_name = "?do_toupper@?$ctype@D@std@@MEBAPEBDPEADPEBD@Z"))]
 pub extern "C" fn ct_toupper_range(_this: u64, first: u64, last: u64) -> u64 {
     map_range(first, last, c_upper)
 }
 
 /// `ctype<char>::do_toupper(char) const`.
-#[unsafe(export_name = "?do_toupper@?$ctype@D@std@@MEBADD@Z")]
+#[cfg_attr(not(target_arch = "x86"), unsafe(export_name = "?do_toupper@?$ctype@D@std@@MEBADD@Z"))]
 pub extern "C" fn ct_toupper(_this: u64, c: u64) -> u8 {
     c_upper(c as u8)
 }
 
 /// `ctype<char>::do_widen(const char *first, const char *last, char *dest)
 /// const`: the bytes as they are ([facet.ctype.char.virtuals]).
-#[unsafe(export_name = "?do_widen@?$ctype@D@std@@MEBAPEBDPEBD0PEAD@Z")]
+#[cfg_attr(not(target_arch = "x86"), unsafe(export_name = "?do_widen@?$ctype@D@std@@MEBAPEBDPEBD0PEAD@Z"))]
 pub extern "C" fn ct_widen_range(_this: u64, first: u64, last: u64, dest: u64) -> u64 {
     copy_range(first, last, dest)
 }
 
 /// `ctype<char>::do_widen(char) const`.
-#[unsafe(export_name = "?do_widen@?$ctype@D@std@@MEBADD@Z")]
+#[cfg_attr(not(target_arch = "x86"), unsafe(export_name = "?do_widen@?$ctype@D@std@@MEBADD@Z"))]
 pub extern "C" fn ct_widen(_this: u64, c: u64) -> u8 {
     c as u8
 }
 
 /// `ctype<char>::do_narrow(const char *first, const char *last, char dflt,
 /// char *dest) const`: the bytes as they are.
-#[unsafe(export_name = "?do_narrow@?$ctype@D@std@@MEBAPEBDPEBD0DPEAD@Z")]
+#[cfg_attr(not(target_arch = "x86"), unsafe(export_name = "?do_narrow@?$ctype@D@std@@MEBAPEBDPEBD0DPEAD@Z"))]
 pub extern "C" fn ct_narrow_range(_this: u64, first: u64, last: u64, _dflt: u64, dest: u64) -> u64 {
     copy_range(first, last, dest)
 }
 
 /// `ctype<char>::do_narrow(char, char dflt) const`.
-#[unsafe(export_name = "?do_narrow@?$ctype@D@std@@MEBADDD@Z")]
+#[cfg_attr(not(target_arch = "x86"), unsafe(export_name = "?do_narrow@?$ctype@D@std@@MEBADDD@Z"))]
 pub extern "C" fn ct_narrow(_this: u64, c: u64, _dflt: u64) -> u8 {
     c as u8
 }
@@ -524,30 +540,33 @@ pub extern "C" fn ct_narrow(_this: u64, c: u64, _dflt: u64) -> u8 {
 /// locale *ploc)`: a new "C" `ctype<char>` with no references for `*ppf`
 /// if it is null (every locale here is the classic one); the category
 /// `_X_CTYPE`.
-#[unsafe(export_name = "?_Getcat@?$ctype@D@std@@SA_KPEAPEBVfacet@locale@2@PEBV42@@Z")]
+#[cfg_attr(
+    not(target_arch = "x86"),
+    unsafe(export_name = "?_Getcat@?$ctype@D@std@@SA_KPEAPEBVfacet@locale@2@PEBV42@@Z")
+)]
 pub extern "C" fn ctype_getcat(ppf: u64, _ploc: u64) -> u64 {
-    if ppf != 0 && read_u64(ppf) == 0 {
-        let f = imports::malloc(size_of::<Ctype>() as u64);
+    if ppf != 0 && read_ptr(ppf) == 0 {
+        let f = wide(imports::malloc(size_of::<Ctype>() as u64));
         if f == 0 {
             except::bad_alloc();
         }
         ctype_init(f, 0);
-        write_u64(ppf, f);
+        write_ptr(ppf, f);
     }
     X_CTYPE
 }
 
 /// `char ctype<char>::tolower(char) const`: `do_tolower`.
-#[unsafe(export_name = "?tolower@?$ctype@D@std@@QEBADD@Z")]
+#[cfg_attr(not(target_arch = "x86"), unsafe(export_name = "?tolower@?$ctype@D@std@@QEBADD@Z"))]
 pub extern "C" fn ctype_tolower(this: u64, c: u64) -> u8 {
-    call2(vfn(this, CtypeSlot::Tolower), this, c & 0xFF) as u8
+    ptr::member_byte_byte(vfn(this, CtypeSlot::Tolower), this, c as u8)
 }
 
 /// `const char *ctype<char>::tolower(char *first, const char *last) const`:
 /// `do_tolower`.
-#[unsafe(export_name = "?tolower@?$ctype@D@std@@QEBAPEBDPEADPEBD@Z")]
+#[cfg_attr(not(target_arch = "x86"), unsafe(export_name = "?tolower@?$ctype@D@std@@QEBAPEBDPEADPEBD@Z"))]
 pub extern "C" fn ctype_tolower_range(this: u64, first: u64, last: u64) -> u64 {
-    call3(vfn(this, CtypeSlot::TolowerRange), this, first, last)
+    wide(ptr::member_range(vfn(this, CtypeSlot::TolowerRange), this, narrow(first), narrow(last)))
 }
 
 // ------------------------------------------------------------ D906
@@ -558,14 +577,14 @@ const MINCAT: u64 = 40;
 
 /// `facet->_Incref()` through the facet's vftable.
 fn incref_of(f: u64) {
-    guest_common::ptr::call1(vfn(f, FacetSlot::Incref), f);
+    ptr::member(vfn(f, FacetSlot::Incref), f);
 }
 
 /// `delete facet->_Decref()` through the facet's vftable.
 fn release(f: u64) {
-    let dead = guest_common::ptr::call1(vfn(f, FacetSlot::Decref), f);
+    let dead = wide(ptr::member_ptr(vfn(f, FacetSlot::Decref), f));
     if dead != 0 {
-        guest_common::ptr::call2(vfn(dead, FacetSlot::Del), dead, 1);
+        ptr::member_delete(vfn(dead, FacetSlot::Del), dead, 1);
     }
 }
 
@@ -574,10 +593,10 @@ fn release(f: u64) {
 fn locimp_tidy(this: u64) {
     let imp = GuestPtr::<Locimp>::new(this);
     lock::enter(0);
-    let vec = field!(imp, Locimp.facetvec).read();
-    let count = field!(imp, Locimp.facetcount).read();
+    let vec = field!(imp, Locimp.facetvec).get();
+    let count = field!(imp, Locimp.facetcount).get();
     for i in 0..count {
-        let f = GuestPtr::<u64>::new(vec).add(i as usize).read();
+        let f = GuestPtr::<Ptr>::new(vec).add(i as usize).get();
         if f != 0 {
             release(f);
         }
@@ -585,14 +604,14 @@ fn locimp_tidy(this: u64) {
     if vec != 0 && vec != FACETVEC.as_ptr() as u64 {
         imports::free(vec);
     }
-    field!(imp, Locimp.facetvec).write(0);
-    field!(imp, Locimp.facetcount).write(0);
+    field!(imp, Locimp.facetvec).put(0);
+    field!(imp, Locimp.facetcount).put(0);
     lock::leave(0);
     let name = field!(field!(imp, Locimp.name), Yarn.myptr);
-    if name.read() != 0 && name.read() != NAME.as_ptr() as u64 {
-        imports::free(name.read());
+    if name.get() != 0 && name.get() != NAME.as_ptr() as u64 {
+        imports::free(name.get());
     }
-    name.write(0);
+    name.put(0);
 }
 
 /// `static _Locimp *_Locimp::_New_Locimp(const _Locimp &right)`: a copy
@@ -601,36 +620,36 @@ fn locimp_tidy(this: u64) {
 /// category mask, `_Xparent` and name, and its facet vector copied with a
 /// reference to each facet. minwine's classic locale is copied like any
 /// other: it holds the facets it was built with.
-#[unsafe(export_name = "?_New_Locimp@_Locimp@locale@std@@CAPEAV123@AEBV123@@Z")]
+#[cfg_attr(not(target_arch = "x86"), unsafe(export_name = "?_New_Locimp@_Locimp@locale@std@@CAPEAV123@AEBV123@@Z"))]
 pub extern "C" fn new_locimp(right: u64) -> u64 {
-    let p = imports::malloc(size_of::<Locimp>() as u64);
+    let p = wide(imports::malloc(size_of::<Locimp>() as u64));
     if p == 0 {
         except::bad_alloc();
     }
     guest_common::ptr::fill(p, size_of::<Locimp>() as u64, 0);
     let (r, n) = (GuestPtr::<Locimp>::new(right), GuestPtr::<Locimp>::new(p));
-    field!(field!(n, Locimp.facet), Facet.vfptr).write(ptr::vt_locimp());
+    field!(field!(n, Locimp.facet), Facet.vfptr).put(ptr::vt_locimp());
     field!(field!(n, Locimp.facet), Facet.myrefs).write(1);
     lock::enter(0);
-    let count = field!(r, Locimp.facetcount).read();
+    let count = field!(r, Locimp.facetcount).get();
     if count != 0 {
-        let vec = imports::malloc(count.saturating_mul(8));
+        let vec = wide(imports::malloc(count.saturating_mul(PTR_BYTES)));
         if vec == 0 {
             lock::leave(0);
             imports::free(p);
             except::bad_alloc();
         }
-        let from = field!(r, Locimp.facetvec).read();
+        let from = field!(r, Locimp.facetvec).get();
         for i in 0..count as usize {
-            let f = GuestPtr::<u64>::new(from).add(i).read();
-            GuestPtr::<u64>::new(vec).add(i).write(f);
+            let f = GuestPtr::<Ptr>::new(from).add(i).get();
+            GuestPtr::<Ptr>::new(vec).add(i).put(f);
             if f != 0 {
                 incref_of(f);
             }
         }
-        field!(n, Locimp.facetvec).write(vec);
+        field!(n, Locimp.facetvec).put(vec);
     }
-    field!(n, Locimp.facetcount).write(count);
+    field!(n, Locimp.facetcount).put(count);
     lock::leave(0);
     field!(n, Locimp.catmask).write(field!(r, Locimp.catmask).read());
     field!(n, Locimp.xparent).write(field!(r, Locimp.xparent).read());
@@ -643,48 +662,51 @@ pub extern "C" fn new_locimp(right: u64) -> u64 {
 /// id)`: under the locale lock, the vector grown to `id + 1` entries (at
 /// least `MINCAT`) if it is shorter, the new facet referenced, then the old
 /// one at `id` released, and the new one stored.
-#[unsafe(export_name = "?_Locimp_Addfac@_Locimp@locale@std@@CAXPEAV123@PEAVfacet@23@_K@Z")]
+#[cfg_attr(
+    not(target_arch = "x86"),
+    unsafe(export_name = "?_Locimp_Addfac@_Locimp@locale@std@@CAXPEAV123@PEAVfacet@23@_K@Z")
+)]
 pub extern "C" fn locimp_addfac(this: u64, fac: u64, id: u64) {
     let imp = GuestPtr::<Locimp>::new(this);
     lock::enter(0);
-    let count = field!(imp, Locimp.facetcount).read();
-    let mut vec = field!(imp, Locimp.facetvec).read();
+    let count = field!(imp, Locimp.facetcount).get();
+    let mut vec = field!(imp, Locimp.facetvec).get();
     if id >= count {
         let grown = id.saturating_add(1).max(MINCAT);
-        let bytes = grown.saturating_mul(8);
+        let bytes = grown.saturating_mul(PTR_BYTES);
         let new = if vec == 0 || vec == FACETVEC.as_ptr() as u64 {
             // The classic locale's vector is static: copy it.
-            let n = imports::malloc(bytes);
+            let n = wide(imports::malloc(bytes));
             if n != 0 && vec != 0 {
-                guest_common::ptr::copy(n, vec, count * 8);
+                guest_common::ptr::copy(n, vec, count * PTR_BYTES);
             }
             n
         } else {
-            imports::realloc(vec, bytes)
+            wide(imports::realloc(vec, bytes))
         };
         if new == 0 {
             lock::leave(0);
             except::bad_alloc();
         }
         for i in count..grown {
-            GuestPtr::<u64>::new(new).add(i as usize).write(0);
+            GuestPtr::<Ptr>::new(new).add(i as usize).write(0);
         }
         vec = new;
-        field!(imp, Locimp.facetvec).write(vec);
-        field!(imp, Locimp.facetcount).write(grown);
+        field!(imp, Locimp.facetvec).put(vec);
+        field!(imp, Locimp.facetcount).put(grown);
     }
     incref_of(fac);
-    let slot = GuestPtr::<u64>::new(vec).add(id as usize);
-    let old = slot.read();
+    let slot = GuestPtr::<Ptr>::new(vec).add(id as usize);
+    let old = slot.get();
     if old != 0 {
         release(old);
     }
-    slot.write(fac);
+    slot.put(fac);
     lock::leave(0);
 }
 
 /// `_Facet_base`'s pure `_Incref` and `_Decref`: vcruntime's `_purecall`.
-pub extern "C" fn pure_virtual() {
+pub extern "C" fn pure_virtual(_this: u64) {
     imports::_purecall();
 }
 
@@ -702,13 +724,13 @@ pub fn name_of(l: u64) -> u64 {
 
 /// `void locale::_Locimp::_Addfac(locale::facet *, size_t id)`: the member
 /// form of [`locimp_addfac`].
-#[unsafe(export_name = "?_Addfac@_Locimp@locale@std@@AEAAXPEAVfacet@23@_K@Z")]
+#[cfg_attr(not(target_arch = "x86"), unsafe(export_name = "?_Addfac@_Locimp@locale@std@@AEAAXPEAVfacet@23@_K@Z"))]
 pub extern "C" fn locimp_addfac_member(this: u64, fac: u64, id: u64) {
     locimp_addfac(this, fac, id);
 }
 
 /// `char ctype<char>::widen(char) const`: `do_widen`.
-#[unsafe(export_name = "?widen@?$ctype@D@std@@QEBADD@Z")]
+#[cfg_attr(not(target_arch = "x86"), unsafe(export_name = "?widen@?$ctype@D@std@@QEBADD@Z"))]
 pub extern "C" fn ctype_widen(this: u64, c: u64) -> u8 {
-    call2(vfn(this, CtypeSlot::Widen), this, c & 0xFF) as u8
+    ptr::member_byte_byte(vfn(this, CtypeSlot::Widen), this, c as u8)
 }

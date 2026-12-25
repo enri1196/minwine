@@ -9,69 +9,15 @@
 //! twin over the same core (D154, D888, D890).
 
 use core::sync::atomic::Ordering;
-use guest_common::ptr::{PTR_BYTES, VaList};
 use nt_types::Ptr;
 
-use crt::printf::{self, Config, Env, Error, Out, STANDARD_SNPRINTF_BEHAVIOR, Unit};
-use guest_common::ptr::{self, GuestPtr};
+use crt::printf::{self, Config, Out};
+// The cores this DLL shares with msvcrt.dll (D1322).
+pub(crate) use crt_text::printf::*;
 
-use crate::errno::{self, EILSEQ, ERANGE, State};
+use crate::errno::{self, EILSEQ, State};
 use crate::stdio::{self, COUNT_OUTPUT, Stream};
 use crate::{invalid, locale};
-
-pub(crate) struct GuestEnv {
-    args: VaList,
-    /// The `va_list`'s first slot, for positional parameters (D182).
-    base: u64,
-    /// The CRT state whose locale converts `%ls`, `%S` and `%C` (D888, D890).
-    st: State,
-}
-
-impl GuestEnv {
-    pub(crate) fn new(va: u64) -> GuestEnv {
-        GuestEnv::new_in(State::App, va)
-    }
-
-    /// The arguments at `va`, converted in CRT state `st`'s locale.
-    pub(crate) fn new_in(st: State, va: u64) -> GuestEnv {
-        GuestEnv { args: VaList::new(va), base: va, st }
-    }
-}
-
-impl Env for GuestEnv {
-    fn seek(&mut self, slot: usize) {
-        self.args = VaList::new(self.base + PTR_BYTES * slot as u64);
-    }
-    // A `va_list` slot is a pointer's size (D1150).
-    const X86: bool = cfg!(target_arch = "x86");
-
-    fn arg(&mut self) -> u64 {
-        self.args.arg()
-    }
-    fn arg64(&mut self) -> u64 {
-        self.args.arg64()
-    }
-    fn byte(&self, addr: u64) -> u8 {
-        ptr::read_u8(addr)
-    }
-    fn unit(&self, addr: u64) -> u16 {
-        ptr::read_u16(addr)
-    }
-    fn store(&mut self, addr: u64, value: u64, size: usize) {
-        match size {
-            1 => ptr::write_u8(addr, value as u8),
-            2 => ptr::write_u16(addr, value as u16),
-            4 => ptr::write_u32(addr, value as u32),
-            _ => ptr::write_u64(addr, value),
-        }
-    }
-    fn mb_to_wide(&self, bytes: &[u8]) -> Option<([u16; 2], usize, usize)> {
-        locale::mb_to_wide_in(self.st, bytes)
-    }
-    fn wide_to_mb(&self, c: u32) -> Option<([u8; 4], usize)> {
-        locale::wide_to_mb_in(self.st, c)
-    }
-}
 
 /// The configuration of the call: `_set_printf_count_output`'s one setting
 /// serves both CRT states (r1 `printf-twin-app-count-on`, D888).
@@ -132,39 +78,6 @@ impl Out<u16> for WideStreamOut<'_> {
     }
 }
 
-/// Output to a caller's buffer of `cap` units, counting everything.
-struct BufOut {
-    buf: u64,
-    cap: u64,
-    n: u64,
-    unit: u64,
-}
-
-impl<C: Unit> Out<C> for BufOut {
-    fn put(&mut self, s: &[C]) {
-        let room = self.cap.saturating_sub(self.n);
-        let k = (s.len() as u64).min(room);
-        if k > 0 {
-            ptr::copy(self.buf + self.unit * self.n, s.as_ptr() as u64, k * self.unit);
-        }
-        self.n += s.len() as u64;
-    }
-}
-
-/// The result of a format in `st`: a refused `%n` or bad format reaches
-/// `st`'s invalid-parameter handler (r1 `printf-plain-count-off
-/// app-handler=1`, `printf-twin-count-off os-handler=1`, D888).
-fn to_result(st: State, r: Result<usize, Error>) -> i32 {
-    match r {
-        Ok(n) => n.min(i32::MAX as usize) as i32,
-        Err(Error::Invalid) => invalid::fail_in(st, -1),
-        Err(Error::Encoding) => {
-            errno::set_in(st, EILSEQ);
-            -1
-        }
-    }
-}
-
 // Each entry point below and its OS-mode twin run one core with the CRT
 // state first (D154, D888, D890): the twin converts in the OS locale and
 // reports through the OS `errno` and handler; the stream table and
@@ -221,46 +134,6 @@ fn vfwprintf_with(st: State, file: u64, format: u64, va: u64, cfg: &Config) -> i
     })
 }
 
-fn common_vsprintf_with<C: Unit>(st: State, cfg: &Config, buf: u64, count: u64, format: u64, va: u64) -> i32 {
-    let options = cfg.options;
-    if format == 0 || (buf == 0 && count != 0) {
-        return invalid::fail_in(st, -1);
-    }
-    let unit = if C::WIDE { 2 } else { 1 };
-    let terminate = |at: u64| {
-        if C::WIDE {
-            GuestPtr::<u16>::new(buf).add(at as usize).write(0)
-        } else {
-            GuestPtr::<u8>::new(buf).add(at as usize).write(0)
-        }
-    };
-    let mut out = BufOut { buf, cap: count, n: 0, unit };
-    let r = printf::format::<C, _, _>(format, &mut GuestEnv::new_in(st, va), &mut out, cfg);
-    let len = match r {
-        Ok(n) => n as u64,
-        Err(e) => {
-            if count > 0 {
-                terminate(0);
-            }
-            return to_result(st, Err(e));
-        }
-    };
-    if options & STANDARD_SNPRINTF_BEHAVIOR != 0 {
-        if count > 0 {
-            terminate(len.min(count - 1));
-        }
-        return len.min(i32::MAX as u64) as i32;
-    }
-    if len < count {
-        terminate(len);
-        len as i32
-    } else if len == count {
-        len as i32
-    } else {
-        -1
-    }
-}
-
 fn vsprintf_in(st: State, options: u64, buf: u64, count: u64, format: u64, _locale: u64, va: u64) -> i32 {
     common_vsprintf_with::<u8>(st, &config(options), buf, count, format, va)
 }
@@ -283,47 +156,8 @@ twin! {
         vswprintf_in(options: u64, buf: Ptr, count: Ptr, format: Ptr, _locale: Ptr, va: Ptr) -> i32
 }
 
-/// The `_s` buffer functions: the buffer and format must be given and the
-/// count non-zero; output that does not fit with its terminator leaves an
-/// empty string, reports an invalid parameter and gives -1 with `ERANGE`
-/// ("sprintf_s", Microsoft Learn).
-fn common_vsprintf_s<C: Unit>(st: State, options: u64, buf: u64, count: u64, format: u64, va: u64) -> i32 {
-    if format == 0 || buf == 0 || count == 0 {
-        if buf != 0 && count != 0 {
-            ptr::write_u8(buf, 0);
-        }
-        return invalid::fail_in(st, -1);
-    }
-    let unit = if C::WIDE { 2 } else { 1 };
-    let terminate = |at: u64| {
-        if C::WIDE {
-            GuestPtr::<u16>::new(buf).add(at as usize).write(0)
-        } else {
-            GuestPtr::<u8>::new(buf).add(at as usize).write(0)
-        }
-    };
-    let mut out = BufOut { buf, cap: count, n: 0, unit };
-    let r = printf::format::<C, _, _>(format, &mut GuestEnv::new_in(st, va), &mut out, &config(options));
-    match r {
-        Ok(n) if (n as u64) < count => {
-            terminate(n as u64);
-            n as i32
-        }
-        Ok(_) => {
-            terminate(0);
-            invalid::parameter_for(st);
-            errno::set_in(st, ERANGE);
-            -1
-        }
-        Err(e) => {
-            terminate(0);
-            to_result(st, Err(e))
-        }
-    }
-}
-
 fn vsprintf_s_in(st: State, options: u64, buf: u64, count: u64, format: u64, _locale: u64, va: u64) -> i32 {
-    common_vsprintf_s::<u8>(st, options, buf, count, format, va)
+    common_vsprintf_s::<u8>(st, &config(options), buf, count, format, va)
 }
 
 twin! {
@@ -334,7 +168,7 @@ twin! {
 }
 
 fn vswprintf_s_in(st: State, options: u64, buf: u64, count: u64, format: u64, _locale: u64, va: u64) -> i32 {
-    common_vsprintf_s::<u16>(st, options, buf, count, format, va)
+    common_vsprintf_s::<u16>(st, &config(options), buf, count, format, va)
 }
 
 twin! {
@@ -407,60 +241,9 @@ twin! {
         vfwprintf_in(options: u64, file: Ptr, format: Ptr, _locale: Ptr, va: Ptr) -> i32
 }
 
-/// Learn's `_vsnprintf_s` behaviour summary: `count` limits the
-/// characters written, `_TRUNCATE` writes what fits; output that does not
-/// fit the buffer without `_TRUNCATE` empties it, runs the handler and is
-/// -1 with `ERANGE`.
-fn common_vsnprintf_s<C: Unit>(st: State, options: u64, buf: u64, size: u64, count: u64, format: u64, va: u64) -> i32 {
-    if format == 0 {
-        return invalid::fail_in(st, -1);
-    }
-    if buf == 0 {
-        return if size == 0 && count == 0 { 0 } else { invalid::fail_in(st, -1) };
-    }
-    if size == 0 {
-        return invalid::fail_in(st, -1);
-    }
-    let unit = if C::WIDE { 2 } else { 1 };
-    let terminate = |at: u64| {
-        if C::WIDE {
-            GuestPtr::<u16>::new(buf).add(at as usize).write(0)
-        } else {
-            GuestPtr::<u8>::new(buf).add(at as usize).write(0)
-        }
-    };
-    if count == 0 {
-        terminate(0);
-        return -1;
-    }
-    let truncate = count == crt::secure::TRUNCATE;
-    // What may be stored before the terminator.
-    let cap = if truncate || count >= size { size - 1 } else { count };
-    let mut out = BufOut { buf, cap, n: 0, unit };
-    let len = match printf::format::<C, _, _>(format, &mut GuestEnv::new_in(st, va), &mut out, &config(options)) {
-        Ok(n) => n as u64,
-        Err(e) => {
-            terminate(out.n.min(cap));
-            return to_result(st, Err(e));
-        }
-    };
-    if len <= cap {
-        terminate(len);
-        return len.min(i32::MAX as u64) as i32;
-    }
-    if truncate || count < size {
-        terminate(cap);
-        return -1;
-    }
-    terminate(0);
-    invalid::parameter_for(st);
-    errno::set_in(st, ERANGE);
-    -1
-}
-
 #[allow(clippy::too_many_arguments)]
 fn vsnprintf_s_in(st: State, options: u64, buf: u64, size: u64, count: u64, format: u64, _locale: u64, va: u64) -> i32 {
-    common_vsnprintf_s::<u8>(st, options, buf, size, count, format, va)
+    common_vsnprintf_s::<u8>(st, &config(options), buf, size, count, format, va)
 }
 
 twin! {
@@ -481,7 +264,7 @@ fn vsnwprintf_s_in(
     _locale: u64,
     va: u64,
 ) -> i32 {
-    common_vsnprintf_s::<u16>(st, options, buf, size, count, format, va)
+    common_vsnprintf_s::<u16>(st, &config(options), buf, size, count, format, va)
 }
 
 twin! {

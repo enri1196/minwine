@@ -9,21 +9,23 @@ use mfcore::{Guid, hr, vt};
 use guest_common::field;
 
 use crate::imports::{self as k, CoTaskBlock, HeapBlock, ProcessHeap};
-use crate::ptr::{self, GuestPtr, GuestSlice};
+use crate::ptr::{self, GuestPtr, GuestSlice, PTR_BYTES, read_ptr, write_ptr};
 use crate::store::Owned;
 
 /// A vtable on the heap holding `fns`, built once at attach; 0 without
 /// memory.
 pub fn vtable(fns: &[u64]) -> u64 {
-    HeapBlock::new_zeroed(8 * fns.len() as u64).map_or(0, |v| {
-        GuestSlice::new(GuestPtr::<u64>::new(v.addr()), fns.len()).copy_from(fns);
+    HeapBlock::new_zeroed(PTR_BYTES * fns.len() as u64).map_or(0, |v| {
+        for (i, &f) in fns.iter().enumerate() {
+            write_ptr(v.addr() + PTR_BYTES * i as u64, f);
+        }
         v.into_raw()
     })
 }
 
 /// Method `slot` of the COM object `o`.
 pub fn method(o: u64, slot: u64) -> u64 {
-    GuestPtr::<u64>::new(ptr::read_u64(o)).add(slot as usize).read()
+    read_ptr(read_ptr(o) + PTR_BYTES * slot)
 }
 
 pub fn query_interface(o: u64, iid: u64, out: u64) -> u32 {
@@ -54,17 +56,17 @@ pub fn write_guid(addr: u64, g: &Guid) {
 
 /// The answer to QueryInterface on one of our objects `this` that
 /// implements `iids`: AddRef through `add`, or E_NOINTERFACE.
-pub fn qi(this: u64, iid: u64, out: u64, iids: &[Guid], add: extern "system" fn(u64) -> u32) -> u32 {
+pub fn qi(this: u64, iid: u64, out: u64, iids: &[Guid], add: extern "system" fn(nt_types::Ptr) -> u32) -> u32 {
     if out == 0 {
         return hr::E_POINTER;
     }
     let want = read_guid(iid);
     if iids.contains(&want) {
-        add(this);
-        ptr::write_u64(out, this);
+        add(nt_types::narrow(this));
+        write_ptr(out, this);
         hr::S_OK
     } else {
-        ptr::write_u64(out, 0);
+        write_ptr(out, 0);
         hr::E_NOINTERFACE
     }
 }
@@ -86,14 +88,23 @@ pub fn cs_delete(cs: u64) {
 
 // ------------------------------------------------------------ PROPVARIANT
 
-/// A `PROPVARIANT`'s type and the two words of its value: `a` holds a
-/// scalar or a pointer, `a`'s low half and `b` a counted array (`caub`).
+/// A `PROPVARIANT`: its type and its value, 16 bytes on x64 and 8 on x86.
+/// The value's start holds a scalar or a pointer, or a counted array
+/// (`caub`): the count, then the pointer in the second pointer-sized word.
 #[repr(C)]
 pub struct Pv {
     pub vt: u16,
     pub reserved: [u16; 3],
-    pub a: u64,
-    pub b: u64,
+    pub value: [nt_types::Ptr; 2],
+}
+
+/// `PROPVARIANT`'s size.
+pub const PV_SIZE: usize = size_of::<Pv>();
+
+/// Where the value of the PROPVARIANT at `pv` is, and its second word.
+fn value_at(pv: u64) -> (u64, u64) {
+    let at = field!(pv_at(pv), Pv.value).addr();
+    (at, at + PTR_BYTES)
 }
 
 fn pv_at(pv: u64) -> GuestPtr<Pv> {
@@ -122,20 +133,20 @@ pub fn byte_vec(addr: u64, len: usize) -> Option<Vec<u8, ProcessHeap>> {
 /// hold, E_OUTOFMEMORY.
 pub fn read_pv(pv: u64) -> Result<Owned, u32> {
     let p = pv_at(pv);
-    let at = field!(p, Pv.a).addr();
+    let (at, second) = value_at(pv);
     Ok(match field!(p, Pv.vt).read() {
         vt::UINT32 => Owned::U32(ptr::read_u32(at)),
         vt::UINT64 => Owned::U64(ptr::read_u64(at)),
         vt::DOUBLE => Owned::F64(f64::from_bits(ptr::read_u64(at))),
         vt::GUID => {
-            let p = ptr::read_u64(at);
+            let p = read_ptr(at);
             if p == 0 {
                 return Err(hr::E_INVALIDARG);
             }
             Owned::Guid(read_guid(p))
         }
         vt::STRING => {
-            let p = ptr::read_u64(at);
+            let p = read_ptr(at);
             if p == 0 {
                 return Err(hr::E_INVALIDARG);
             }
@@ -143,14 +154,14 @@ pub fn read_pv(pv: u64) -> Result<Owned, u32> {
         }
         vt::BLOB => {
             let n = ptr::read_u32(at) as usize;
-            let b = field!(p, Pv.b).read();
+            let b = read_ptr(second);
             Owned::Blob(if n == 0 {
                 Vec::new_in(ProcessHeap::new())
             } else {
                 byte_vec(b, n).ok_or(hr::E_OUTOFMEMORY)?
             })
         }
-        vt::IUNKNOWN => Owned::Unknown(ptr::read_u64(at)),
+        vt::IUNKNOWN => Owned::Unknown(read_ptr(at)),
         _ => return Err(hr::MF_E_INVALIDTYPE),
     })
 }
@@ -173,9 +184,8 @@ pub fn co_wide(s: &[u16]) -> u64 {
 
 /// Write `v` into the PROPVARIANT at `pv` as the caller's to clear.
 pub fn write_pv(pv: u64, v: &Owned) -> u32 {
-    ptr::fill(pv, 24, 0);
-    let pp = pv_at(pv);
-    let at = field!(pp, Pv.a).addr();
+    ptr::fill(pv, PV_SIZE as u64, 0);
+    let (at, second) = value_at(pv);
     match v {
         Owned::U32(x) => ptr::write_u32(at, *x),
         Owned::U64(x) => ptr::write_u64(at, *x),
@@ -185,14 +195,14 @@ pub fn write_pv(pv: u64, v: &Owned) -> u32 {
             if p == 0 {
                 return hr::E_OUTOFMEMORY;
             }
-            ptr::write_u64(at, p);
+            write_ptr(at, p);
         }
         Owned::Str(s) => {
             let p = co_wide(s);
             if p == 0 {
                 return hr::E_OUTOFMEMORY;
             }
-            ptr::write_u64(at, p);
+            write_ptr(at, p);
         }
         Owned::Blob(b) => {
             let p = co_copy(b);
@@ -200,28 +210,28 @@ pub fn write_pv(pv: u64, v: &Owned) -> u32 {
                 return hr::E_OUTOFMEMORY;
             }
             ptr::write_u32(at, b.len() as u32);
-            field!(pp, Pv.b).write(p);
+            write_ptr(second, p);
         }
         Owned::Unknown(p) => {
             add_ref(*p);
-            ptr::write_u64(at, *p);
+            write_ptr(at, *p);
         }
     }
-    field!(pp, Pv.vt).write(v.view().vt());
+    field!(pv_at(pv), Pv.vt).write(v.view().vt());
     hr::S_OK
 }
 
 /// PropVariantClear for the types [`write_pv`] writes.
 pub fn clear_pv(pv: u64) {
     let p = pv_at(pv);
-    let (a, b) = (field!(p, Pv.a).read(), field!(p, Pv.b).read());
+    let (at, second) = value_at(pv);
     match field!(p, Pv.vt).read() {
-        vt::GUID | vt::STRING => drop(CoTaskBlock::from_raw(a)),
-        vt::BLOB => drop(CoTaskBlock::from_raw(b)),
-        vt::IUNKNOWN => release(a),
+        vt::GUID | vt::STRING => drop(CoTaskBlock::from_raw(read_ptr(at))),
+        vt::BLOB => drop(CoTaskBlock::from_raw(read_ptr(second))),
+        vt::IUNKNOWN => release(read_ptr(at)),
         _ => {}
     }
-    ptr::fill(pv, 24, 0);
+    ptr::fill(pv, PV_SIZE as u64, 0);
 }
 
 // ------------------------------------------------------------ the log

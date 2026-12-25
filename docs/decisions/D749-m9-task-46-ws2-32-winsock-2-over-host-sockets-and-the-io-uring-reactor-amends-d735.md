@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-07
 - **Milestone:** M9
-- **Amended by:** D914, D1074, D1075
+- **Amended by:** D914, D1074, D1075, D1203
 - **Superseded by:** —
 
 **Decision.** ws2_32.dll becomes a guest DLL (`guest-dlls/ws2_32`, base

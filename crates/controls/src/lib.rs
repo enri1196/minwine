@@ -30,15 +30,22 @@
 //! - [`progress`], [`treeview`] and [`listview`]: the progress bar's
 //!   position rules, the tree view's order and layout, and the header's and
 //!   list view's layout and selection (D1142);
+//! - [`animate`]: the clips of the animation control (D1196);
+//! - [`updown`], [`hotkey`] and [`comboex`]: the up-down control's position
+//!   and numbers, the hot key control's rules and text (D1223), and where a
+//!   ComboBoxEx puts an item's image (D1224);
 //! - [`richedit`]: an RTF document's text and RichEdit's positions (D1144).
 
 #![no_std]
 
+pub mod animate;
 pub mod boxtext;
+pub mod comboex;
 pub mod dialog;
 pub mod dwm;
 pub mod edit;
 pub mod edittext;
+pub mod hotkey;
 pub mod icons;
 pub mod imagelist;
 pub mod listbox;
@@ -55,6 +62,7 @@ pub mod toolbar;
 pub mod tooltip;
 pub mod trackbar;
 pub mod treeview;
+pub mod updown;
 
 #[cfg(test)]
 mod tests;

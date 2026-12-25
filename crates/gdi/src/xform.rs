@@ -148,8 +148,64 @@ impl Mapping {
         true
     }
 
+    /// SetWindowExtEx (`window`) and SetViewportExtEx, or with `set` `None`
+    /// their getters: the previous extent. A mode with fixed units ignores
+    /// the new one (Learn); an extent of 0 cannot be divided by and is
+    /// refused (`None`; inferred). In MM_ISOTROPIC the viewport's extent is
+    /// then made smaller along one axis, so that a unit is as long along
+    /// both (Learn, SetMapMode; D1200).
+    pub fn extent(&mut self, window: bool, set: Option<(i32, i32)>) -> Option<(i32, i32)> {
+        let slot = if window { &mut self.window_ext } else { &mut self.viewport_ext };
+        let old = *slot;
+        let Some(v) = set.filter(|_| matches!(self.mode, MM_ISOTROPIC | MM_ANISOTROPIC)) else { return Some(old) };
+        if v.0 == 0 || v.1 == 0 {
+            return None;
+        }
+        *slot = v;
+        if self.mode == MM_ISOTROPIC {
+            self.even_out();
+        }
+        Some(old)
+    }
+
+    /// ScaleWindowExtEx (`window`) and ScaleViewportExtEx: the extent times
+    /// `num` over `den` along each axis, as [`Mapping::extent`] sets it; the
+    /// previous one. A zero factor is refused, and a result of 0 is kept at
+    /// one unit (both inferred).
+    pub fn scale_extent(&mut self, window: bool, num: (i32, i32), den: (i32, i32)) -> Option<(i32, i32)> {
+        if num.0 == 0 || num.1 == 0 || den.0 == 0 || den.1 == 0 {
+            return None;
+        }
+        let old = self.extent(window, None)?;
+        let one = |v: i32, n: i32, d: i32| {
+            let r = i64::from(v) * i64::from(n) / i64::from(d);
+            let sign = if (v < 0) ^ (n < 0) ^ (d < 0) { -1 } else { 1 };
+            if r == 0 { sign } else { r.clamp(-i64::from(i32::MAX), i64::from(i32::MAX)) as i32 }
+        };
+        self.extent(window, Some((one(old.0, num.0, den.0), one(old.1, num.1, den.1))))
+    }
+
+    /// MM_ISOTROPIC: the axis with the longer unit takes the other's.
+    fn even_out(&mut self) {
+        let len = |v: i32, w: i32| f64::from(v).abs() / f64::from(w).abs();
+        let (x, y) = (len(self.viewport_ext.0, self.window_ext.0), len(self.viewport_ext.1, self.window_ext.1));
+        let fit =
+            |unit: f64, window: i32, viewport: i32| (round(unit * f64::from(window).abs()).max(1)) * viewport.signum();
+        if x > y {
+            self.viewport_ext.0 = fit(y, self.window_ext.0, self.viewport_ext.0);
+        } else if y > x {
+            self.viewport_ext.1 = fit(x, self.window_ext.1, self.viewport_ext.1);
+        }
+    }
+
+    /// How long a logical unit is on the device along each axis.
+    pub fn scales(&self) -> (f64, f64) {
+        let m = self.matrix();
+        ((m.m11 * m.m11 + m.m12 * m.m12).sqrt(), (m.m21 * m.m21 + m.m22 * m.m22).sqrt())
+    }
+
     /// The page-to-device part.
-    fn page(&self) -> Matrix {
+    pub fn page(&self) -> Matrix {
         let sx = f64::from(self.viewport_ext.0) / f64::from(self.window_ext.0);
         let sy = f64::from(self.viewport_ext.1) / f64::from(self.window_ext.1);
         Matrix {
@@ -205,9 +261,7 @@ impl Mapping {
     /// How much a logical length grows in device space: the mean of the
     /// axes' scales (geometric pen widths, D438).
     pub fn scale(&self) -> f64 {
-        let m = self.matrix();
-        let sx = (m.m11 * m.m11 + m.m12 * m.m12).sqrt();
-        let sy = (m.m21 * m.m21 + m.m22 * m.m22).sqrt();
+        let (sx, sy) = self.scales();
         (sx + sy) / 2.0
     }
 }
@@ -234,6 +288,43 @@ mod tests {
         assert!(!m.set_mode(0, dev) && !m.set_mode(9, dev));
         m.world = Matrix { m11: 0.0, m12: 1.0, m21: -1.0, m22: 0.0, dx: 0.0, dy: 0.0 };
         assert!(!m.axis_aligned());
+    }
+
+    #[test]
+    fn extents_are_set_scaled_and_kept_isotropic() {
+        let dev = DeviceSize { px: (1024, 768), mm: (271, 203) };
+        let mut m = Mapping::default();
+        // A mode with fixed units ignores them.
+        assert_eq!(m.extent(true, Some((100, 50))), Some((1, 1)));
+        assert_eq!(m.scale_extent(false, (2, 2), (1, 1)), Some((1, 1)));
+        assert_eq!((m.window_ext, m.viewport_ext), ((1, 1), (1, 1)));
+
+        assert!(m.set_mode(MM_ANISOTROPIC, dev));
+        assert_eq!(m.extent(true, Some((100, 50))), Some((1, 1)));
+        assert_eq!(m.extent(false, Some((200, -200))), Some((1, 1)));
+        assert_eq!(m.to_device(10, 10), (20, -40));
+        assert_eq!(m.scales(), (2.0, 4.0));
+        assert_eq!(m.scale_extent(false, (1, 3), (2, -4)), Some((200, -200)));
+        assert_eq!(m.extent(false, None), Some((100, 150)));
+        for bad in [(0, 5), (5, 0)] {
+            assert_eq!(m.extent(true, Some(bad)), None);
+            assert_eq!(m.scale_extent(true, bad, (1, 1)), None);
+            assert_eq!(m.scale_extent(true, (1, 1), bad), None);
+        }
+        assert_eq!(m.extent(true, None), Some((100, 50)));
+        assert_eq!(m.scale_extent(true, (1, -1), (1000, 1000)), Some((100, 50)));
+        assert_eq!(m.window_ext, (1, -1));
+        assert_eq!(m.scale_extent(true, (i32::MAX, i32::MIN), (1, 1)), Some((1, -1)));
+        assert_eq!(m.window_ext, (i32::MAX, i32::MAX));
+
+        // Learn's example for MM_ISOTROPIC: the viewport follows.
+        let mut m = Mapping::default();
+        assert!(m.set_mode(MM_ISOTROPIC, dev));
+        m.extent(true, Some((100, 100))).unwrap();
+        m.extent(false, Some((300, -200))).unwrap();
+        assert_eq!((m.window_ext, m.viewport_ext), ((100, 100), (200, -200)));
+        m.extent(true, Some((100, 400))).unwrap();
+        assert_eq!(m.viewport_ext, (50, -200));
     }
 
     #[test]

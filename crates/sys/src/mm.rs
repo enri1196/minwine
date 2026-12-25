@@ -864,6 +864,24 @@ impl Backing {
         if r != 0 { Err(io::Error::last_os_error()) } else { Ok(()) }
     }
 
+    /// Make the backing `size` bytes long, more than it is (D1301). `ENOSPC`
+    /// when its file system has no room for what is new: a file of Windows
+    /// takes its space when it grows, a sparse one of the host would not.
+    pub fn grow(&self, size: u64) -> io::Result<()> {
+        let more = size.saturating_sub(self.file.metadata()?.len());
+        let fs = rustix::fs::fstatvfs(&self.file)?;
+        // A tmpfs without a limit has no size at all.
+        if fs.f_blocks != 0 && more > fs.f_bavail.saturating_mul(fs.f_frsize) {
+            return Err(io::Error::from_raw_os_error(libc::ENOSPC));
+        }
+        // Its last byte is allocated rather than its length set, which would
+        // cut off what another writer appends meanwhile.
+        match rustix::fs::fallocate(&self.file, rustix::fs::FallocateFlags::empty(), size.saturating_sub(1), 1) {
+            Err(Errno::OPNOTSUPP | Errno::NOSYS) => self.file.set_len(size),
+            r => Ok(r?),
+        }
+    }
+
     /// The backing's current size, its device and its inode.
     pub fn stat(&self) -> io::Result<(u64, u64, u64)> {
         use std::os::unix::fs::MetadataExt;

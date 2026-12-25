@@ -1,0 +1,113 @@
+C locale
+isalpha: 41-5a 61-7a
+  _l 0 by mask 0 0
+isupper: 41-5a
+  _l 0 by mask 0 0
+islower: 61-7a
+  _l 0 by mask 0 0
+isdigit: 30-39
+  _l 0 by mask 0 0
+isxdigit: 30-39 41-46 61-66
+  _l 0 by mask 0 0
+isspace: a-d 20
+  _l 0 by mask 0 0
+ispunct: 21-2f 3a-40 5b-60 7b-7e
+  _l 0 by mask 0 0
+isalnum: 30-39 41-5a 61-7a
+  _l 0 by mask 0 0
+isprint: 20-7e
+  _l 0 by mask 0 0
+isgraph: 21-7e
+  _l 0 by mask 0 0
+iscntrl: 0-8 a-1f 7f
+  _l 0 by mask 0 0
+lead bytes:
+iswalpha: 41-5a 61-7a c0-d6 d8-f6 f8-ff
+  _l 0 by mask 0
+iswupper: 41-5a c0-d6 d8-de
+  _l 0 by mask 0
+iswlower: 61-7a df-f6 f8-ff
+  _l 0 by mask 0
+iswdigit: 30-39
+  _l 0 by mask 0
+iswxdigit: 30-39 41-46 61-66
+  _l 0 by mask 0
+iswspace: a-d 20 a0
+  _l 0 by mask 0
+iswpunct: 21-2f 3a-40 5b-60 7b-7e a1-a9 ab-ac ae-b1 b4 b6-b8 bb-bf d7 f7
+  _l 0 by mask 0
+iswalnum: 30-39 41-5a 61-7a c0-d6 d8-f6 f8-ff
+  _l 0 by mask 0
+iswprint: 20-7e a0-a9 ab-ac ae-b1 b4 b6-b8 bb-ff
+  _l 0 by mask 0
+iswgraph: 21-7e a1-a9 ab-ac ae-b1 b4 b6-b8 bb-ff
+  _l 0 by mask 0
+iswcntrl: 0-8 a-1f 7f-9f
+  _l 0 by mask 0
+iswascii: 0-8 a-7f
+tolower: 41-5a+32
+_tolower_l: 41-5a+32
+toupper: 61-7a-32
+_toupper_l: 61-7a-32
+towlower: 41-5a+32
+_towlower_l: 41-5a+32
+towupper: 61-7a-32
+_towupper_l: 61-7a-32
+_tolower:abcdefghijklmnopqrstuvwxyz _toupper:ABCDEFGHIJKLMNOPQRSTUVWXYZ
+code page 1252: 1
+isalpha: 41-5a 61-7a 83 88 8a 8c 8e 9a 9c 9e-9f c0-d6 d8-f6 f8-ff
+  _l 0 by mask 0 0
+isupper: 41-5a 8a 8c 8e 9f c0-d6 d8-de
+  _l 0 by mask 0 0
+islower: 61-7a 83 9a 9c 9e df-f6 f8-ff
+  _l 0 by mask 0 0
+isdigit: 30-39
+  _l 0 by mask 0 0
+isxdigit: 30-39 41-46 61-66
+  _l 0 by mask 0 0
+isspace: a-d 20 a0
+  _l 0 by mask 0 0
+ispunct: 21-2f 3a-40 5b-60 7b-7e 82 84-87 89 8b 91-97 9b a1-a9 ab-ac ae-b1 b4 b6-b8 bb-bf d7 f7
+  _l 0 by mask 0 0
+isalnum: 30-39 41-5a 61-7a 83 88 8a 8c 8e 9a 9c 9e-9f c0-d6 d8-f6 f8-ff
+  _l 0 by mask 0 0
+isprint: 20-7e 82-8c 8e 91-97 9a-9c 9e-a9 ab-ac ae-b1 b4 b6-b8 bb-ff
+  _l 0 by mask 0 0
+isgraph: 21-7e 82-8c 8e 91-97 9a-9c 9e-9f a1-a9 ab-ac ae-b1 b4 b6-b8 bb-ff
+  _l 0 by mask 0 0
+iscntrl: 0-8 a-1f 7f 81 8d 8f-90 9d
+  _l 0 by mask 0 0
+lead bytes:
+iswalpha: 41-5a 61-7a c0-d6 d8-f6 f8-ff
+  _l 0 by mask 0
+iswupper: 41-5a c0-d6 d8-de
+  _l 0 by mask 0
+iswlower: 61-7a df-f6 f8-ff
+  _l 0 by mask 0
+iswdigit: 30-39
+  _l 0 by mask 0
+iswxdigit: 30-39 41-46 61-66
+  _l 0 by mask 0
+iswspace: a-d 20 a0
+  _l 0 by mask 0
+iswpunct: 21-2f 3a-40 5b-60 7b-7e a1-a9 ab-ac ae-b1 b4 b6-b8 bb-bf d7 f7
+  _l 0 by mask 0
+iswalnum: 30-39 41-5a 61-7a c0-d6 d8-f6 f8-ff
+  _l 0 by mask 0
+iswprint: 20-7e a0-a9 ab-ac ae-b1 b4 b6-b8 bb-ff
+  _l 0 by mask 0
+iswgraph: 21-7e a1-a9 ab-ac ae-b1 b4 b6-b8 bb-ff
+  _l 0 by mask 0
+iswcntrl: 0-8 a-1f 7f-9f
+  _l 0 by mask 0
+iswascii: 0-8 a-7f
+tolower: 41-5a+32 8a+16 8c+16 8e+16 9f+96 c0-d6+32 d8-de+32
+_tolower_l: 41-5a+32 8a+16 8c+16 8e+16 9f+96 c0-d6+32 d8-de+32
+toupper: 61-7a-32 9a-16 9c-16 9e-16 e0-f6-32 f8-fe-32 ff-96
+_toupper_l: 61-7a-32 9a-16 9c-16 9e-16 e0-f6-32 f8-fe-32 ff-96
+towlower: 41-5a+32 c0-d6+32 d8-de+32
+_towlower_l: 41-5a+32 c0-d6+32 d8-de+32
+towupper: 61-7a-32 e0-f6-32 f8-fe-32 ff+121
+_towupper_l: 61-7a-32 e0-f6-32 f8-fe-32 ff+121
+back to C: C
+isalpha(0xe9): 0

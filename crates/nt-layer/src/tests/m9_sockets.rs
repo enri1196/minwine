@@ -129,6 +129,28 @@ fn tcp_echo_with_a_host_peer() {
     assert_eq!(call(&mut t, a, op::CLOSE, &[], 0).0, NtStatus::INVALID_HANDLE);
 }
 
+/// D1203: `shutdown(SD_SEND)` ends the sending side only, and a send after
+/// it is `WSAESHUTDOWN` (Learn), not a reset.
+#[test]
+fn a_send_after_shutdown_is_wsaeshutdown() {
+    let mut t = T::new("sock-shutdown");
+    let (l, port) = listener(&mut t);
+    let mut peer = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+    let (s, out) = call(&mut t, l, op::ACCEPT, &[], 8 + Addr::SIZE as u32);
+    assert_eq!(s, NtStatus::SUCCESS);
+    let a = Handle(u64::from_le_bytes(out[..8].try_into().unwrap()));
+    assert_eq!(call(&mut t, a, op::SHUTDOWN, &ns::SHUT_RECV.to_le_bytes(), 0).0, NtStatus::SUCCESS);
+    assert_eq!(send(&mut t, a, b"last"), (NtStatus::SUCCESS, 4), "only receiving is shut");
+    assert_eq!(call(&mut t, a, op::SHUTDOWN, &ns::SHUT_SEND.to_le_bytes(), 0).0, NtStatus::SUCCESS);
+    let mut b = Vec::new();
+    peer.read_to_end(&mut b).unwrap();
+    assert_eq!(b, b"last");
+    assert_eq!(send(&mut t, a, b"x").0, wsa(10058));
+    // Not connected: nothing to shut down.
+    let c = create(&mut t, family::V4, kind::STREAM, proto::TCP);
+    assert_eq!(call(&mut t, c, op::SHUTDOWN, &ns::SHUT_SEND.to_le_bytes(), 0).0, wsa(10057));
+}
+
 #[test]
 fn nonblocking_connect_refused_shows_in_exceptfds() {
     let mut t = T::new("sock-refused");

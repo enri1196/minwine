@@ -4,7 +4,9 @@
 //!   a static import or `LdrLoadDll`, is looked for in the executable's actual directory, then in
 //!   `C:\Windows\System32`. API set hosts and Windows' KnownDLLs
 //!   (`docs/known-dlls.txt`, D769) come from System32 only, as Windows loads
-//!   them from the system directory. A load either completes,
+//!   them from the system directory. A DLL that is a file of an assembly the
+//!   exe's manifest depends on comes from that assembly before all of these
+//!   (D1198). A load either completes,
 //!   with every import bound, or leaves nothing behind.
 //! - Every module gets an `LDR_DATA_TABLE_ENTRY` in a region the runtime
 //!   owns, chained into the PEB's three lists ([`loader::ldr`]). This table
@@ -430,6 +432,9 @@ pub struct Modules {
     /// The exe is i386 (WoW64, D1126): every module is a PE32 image from
     /// SysWOW64, and nothing 64-bit is bound into one (D1130).
     wow64: bool,
+    /// The compiled context of the exe's manifest, whose assemblies' files
+    /// come before every other place a DLL is searched in (D1198).
+    context: Option<Vec<u8>>,
 }
 
 /// An export redirect (D790, generic since D837): loads of the DLL at
@@ -449,6 +454,9 @@ pub struct ExportRedirect {
 /// export of a redirected image (D790).
 pub const EXPORT_JUMP_SIZE: usize = 14;
 
+/// The size of the same in an i386 image: `jmp rel32` (D1181).
+pub const EXPORT_JUMP_SIZE_X86: usize = 5;
+
 /// The jump bytes to `target`.
 pub fn export_jump(target: u64) -> [u8; EXPORT_JUMP_SIZE] {
     // `jmp qword ptr [rip+0]`, then the target it reads.
@@ -456,23 +464,31 @@ pub fn export_jump(target: u64) -> [u8; EXPORT_JUMP_SIZE] {
     [0xff, 0x25, 0, 0, 0, 0, t[0], t[1], t[2], t[3], t[4], t[5], t[6], t[7]]
 }
 
+/// The jump bytes at `at` of an i386 image to `target`: both lie in the low
+/// 4 GiB, where every distance fits (D1181).
+pub fn export_jump_x86(at: u64, target: u64) -> [u8; EXPORT_JUMP_SIZE_X86] {
+    let d = (target as u32).wrapping_sub(at as u32 + EXPORT_JUMP_SIZE_X86 as u32).to_le_bytes();
+    [0xe9, d[0], d[1], d[2], d[3]]
+}
+
 /// Where the jumps of a redirected image go (D790): each `(rva, target)`
 /// must lie in an executable section with room for the whole jump, and no
 /// two may overlap (an RVA named twice with one target is one site).
 /// Returns the sites sorted, or why the image cannot be redirected.
 pub fn export_jump_sites(image: &Image, mut sites: Vec<(u32, u64)>) -> Result<Vec<(u32, u64)>, String> {
+    let jump = if image.pe32plus { EXPORT_JUMP_SIZE } else { EXPORT_JUMP_SIZE_X86 } as u32;
     sites.sort_unstable();
     sites.dedup();
     for w in sites.windows(2) {
         if w[0].0 == w[1].0 {
             return Err(format!("RVA {:#x} is exported with two targets", w[0].0));
         }
-        if (w[1].0 - w[0].0) < EXPORT_JUMP_SIZE as u32 {
+        if (w[1].0 - w[0].0) < jump {
             return Err(format!("exports at {:#x} and {:#x} are closer than a jump", w[0].0, w[1].0));
         }
     }
     for &(rva, _) in &sites {
-        let end = rva as u64 + EXPORT_JUMP_SIZE as u64;
+        let end = rva as u64 + jump as u64;
         let ok = image.sections.iter().any(|sec| {
             sec.prot.execute && rva >= sec.rva && end <= sec.rva as u64 + sec.virtual_size.min(sec.raw_size) as u64
         });
@@ -503,6 +519,11 @@ impl Modules {
 
     pub fn is_wow64(&self) -> bool {
         self.wow64
+    }
+
+    /// The exe's activation context: set before any module loads.
+    pub fn set_activation_context(&mut self, context: Option<Vec<u8>>) {
+        self.context = context;
     }
 
     /// Parse an image as this process loads it: PE32+ x86-64, or PE32 i386
@@ -743,9 +764,13 @@ impl Modules {
         static_import: bool,
         added: &mut Vec<String>,
     ) -> Result<u64, RunError> {
+        let mut side_by_side = None;
         let (key, search) = match req {
             Request::Name(n) => {
                 let (key, system_only) = Self::host_name(n, importer)?;
+                if let Some(c) = self.context.as_deref().filter(|_| apiset::lookup(n).is_none()) {
+                    side_by_side = crate::actctx::dll_path(c, &key).and_then(|p| parse_request(&p).ok());
+                }
                 (key, if system_only { Search::SYSTEM32 } else { search })
             }
             Request::Path { .. } => (req.key(), search),
@@ -756,11 +781,10 @@ impl Modules {
         if depth > MAX_FORWARDER_DEPTH {
             return Err(LoadError::TooManyModules.into());
         }
+        let req = side_by_side.as_ref().unwrap_or(req);
         let (path, file) = match self.open_dll(env, req, &key, search) {
             Ok(found) => found,
-            Err(RunError::Load(LoadError::DllNotFound(_)))
-                if static_import && !self.wow64 && thunks::is_known_dll(&key) =>
-            {
+            Err(RunError::Load(LoadError::DllNotFound(_))) if static_import && thunks::is_known_dll(&key) => {
                 return self.synthesize(env, &key, added);
             }
             Err(e) => return Err(e),
@@ -854,7 +878,11 @@ impl Modules {
         })?;
         for &(rva, to) in &sites {
             let at = rva as usize;
-            mapped[at..at + EXPORT_JUMP_SIZE].copy_from_slice(&export_jump(to));
+            if image.pe32plus {
+                mapped[at..at + EXPORT_JUMP_SIZE].copy_from_slice(&export_jump(to));
+            } else {
+                mapped[at..at + EXPORT_JUMP_SIZE_X86].copy_from_slice(&export_jump_x86(base + rva as u64, to));
+            }
         }
         env.vm(|vm| write_image(vm, image, base, &mapped))?;
         env.log(&format!(
@@ -946,17 +974,23 @@ impl Modules {
         Err(LoadError::DllNotFound(key.to_string()).into())
     }
 
-    /// A stand-in for a missing known DLL: a header page, no exports.
+    /// A stand-in for a missing known DLL: a header page, no exports; a PE32
+    /// one in a 32-bit process, whose thunks are 32-bit code (D1135, D1172).
     fn synthesize<E: ModuleEnv>(&mut self, env: &mut E, key: &str, added: &mut Vec<String>) -> Result<u64, RunError> {
         if self.loaded.len() >= MAX_MODULES {
             return Err(LoadError::TooManyModules.into());
         }
         let size = 0x1_0000u64;
+        let wow64 = self.wow64;
         let base = env
             .vm(|vm| -> Result<u64, VmError> {
                 let b = vm.reserve(None, size, MemType::Image, Protect::ReadOnly)?;
                 vm.commit(b, PAGE_SIZE, Protect::ReadWrite)?;
-                vm.write(b, &thunks::synthetic_header(b, size as u32))?;
+                let header = match wow64 {
+                    true => thunks::synthetic_header32(b as u32, size as u32),
+                    false => thunks::synthetic_header(b, size as u32),
+                };
+                vm.write(b, &header)?;
                 vm.protect(b, PAGE_SIZE, Protect::ReadOnly)?;
                 Ok(b)
             })
@@ -1674,9 +1708,11 @@ impl Modules {
                 }
                 Err(LoadError::ExportNotFound { dll, symbol }) => {
                     // D745: name every miss in the lookup-miss log (D735's
-                    // absent DLLs marked); the answer is Windows' for a
-                    // missing export.
-                    let absent = if thunks::is_absent_dll(&dll) { " (absent DLL, D735)" } else { "" };
+                    // absent DLLs marked, not a real one of the name, which
+                    // exports something: D1215); the answer is Windows' for
+                    // a missing export.
+                    let empty = self.table.get(&dll).is_some_and(|m| m.exports.targets().next().is_none());
+                    let absent = if empty && thunks::is_absent_dll(&dll) { " (absent DLL, D735)" } else { "" };
                     env.lookup_miss(&format!("{dll}!{symbol}{absent}"));
                     return Err(match symbol {
                         Symbol::Ordinal(_) => NtStatus::ORDINAL_NOT_FOUND,

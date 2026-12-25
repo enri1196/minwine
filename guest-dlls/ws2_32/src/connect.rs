@@ -128,6 +128,7 @@ fn accept(s: u64, addr: u64, addrlen: u64, condition: u64, data: u64) -> R<u64> 
             return Err(e);
         }
     }
+    crate::asynch::accepted(s, h);
     if addr != 0
         && let Some(a) = peer
     {

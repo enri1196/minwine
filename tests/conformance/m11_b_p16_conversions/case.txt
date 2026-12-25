@@ -1,0 +1,6 @@
+# M11, D1322, D1323: msvcrt's conversions between bytes and wide characters
+# (tests/guest-progs/m11_b_p16_conversions.c).
+exe = m11_b_p16_conversions.exe
+since = M11
+timeout-seconds = 60
+profiles = no-display

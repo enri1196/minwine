@@ -12,6 +12,7 @@
 //!   `msi_engine::Env` reads them;
 //! - [`actions`]: the standard actions and the engine's own custom
 //!   actions (types 19, 35, 51);
+//! - [`driven`]: a session whose actions a program runs one by one;
 //! - [`script`]: the install script, run at `InstallFinalize` with
 //!   rollback;
 //! - [`registry`]: the Registry table's value forms and `RegLocator`'s raw
@@ -29,6 +30,7 @@ extern crate std;
 
 pub mod actions;
 pub mod custom;
+pub mod driven;
 pub mod query;
 pub mod register;
 pub mod registry;

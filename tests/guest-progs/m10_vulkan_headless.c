@@ -60,7 +60,7 @@
 // vkCreateInstance is VK_ERROR_INCOMPATIBLE_DRIVER and V-instance fails.
 //
 // No Vulkan header: the types below are written from the specification
-// (registry 1.3.275), x86-64 only; every handle is a uint64_t.
+// (registry 1.3.275), for both widths.
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -68,7 +68,12 @@
 
 typedef int32_t VkResult;
 typedef uint64_t VkHandle;
-typedef void (*PFN_vkVoidFunction)(void);
+// A dispatchable handle (instance, physical device, device, queue, command
+// buffer) is a pointer, 4 bytes in the 32-bit build (D1165).
+typedef uintptr_t VkDispatchable;
+// The 32-bit DLL's commands are __stdcall; x86-64 has one convention.
+#define VKAPI __stdcall
+typedef void (VKAPI *PFN_vkVoidFunction)(void);
 
 #define VK_SUCCESS 0
 #define VK_INCOMPLETE 5
@@ -223,7 +228,7 @@ typedef struct {
     uint32_t sType;
     void *pNext;
     uint32_t physicalDeviceCount;
-    VkHandle physicalDevices[32];
+    VkDispatchable physicalDevices[32];
     uint32_t subsetAllocation;
 } VkPhysicalDeviceGroupProperties;
 
@@ -430,60 +435,63 @@ typedef struct {
     const VkHandle *pWaitSemaphores;
     const uint32_t *pWaitDstStageMask;
     uint32_t commandBufferCount;
-    const VkHandle *pCommandBuffers;
+    const VkDispatchable *pCommandBuffers;
     uint32_t signalSemaphoreCount;
     const VkHandle *pSignalSemaphores;
 } VkSubmitInfo;
 
-typedef PFN_vkVoidFunction (*PFN_GetProcAddr)(VkHandle, const char *);
-typedef VkResult (*PFN_EnumerateInstanceVersion)(uint32_t *);
-typedef VkResult (*PFN_EnumerateInstanceExtensionProperties)(const char *, uint32_t *, VkExtensionProperties *);
-typedef VkResult (*PFN_EnumerateInstanceLayerProperties)(uint32_t *, VkLayerProperties *);
-typedef VkResult (*PFN_CreateInstance)(const VkInstanceCreateInfo *, const void *, VkHandle *);
-typedef void (*PFN_DestroyHandle)(VkHandle, const void *);
-typedef VkResult (*PFN_EnumeratePhysicalDevices)(VkHandle, uint32_t *, VkHandle *);
-typedef VkResult (*PFN_EnumeratePhysicalDeviceGroups)(VkHandle, uint32_t *, VkPhysicalDeviceGroupProperties *);
-typedef void (*PFN_GetPhysicalDeviceProperties)(VkHandle, VkPhysicalDeviceProperties *);
-typedef void (*PFN_GetPhysicalDeviceProperties2)(VkHandle, VkPhysicalDeviceProperties2 *);
-typedef uint32_t (*PFN_Win32PresentationSupport)(VkHandle, uint32_t);
-typedef void (*PFN_GetPhysicalDeviceQueueFamilyProperties)(VkHandle, uint32_t *, VkQueueFamilyProperties *);
-typedef void (*PFN_GetPhysicalDeviceMemoryProperties)(VkHandle, VkPhysicalDeviceMemoryProperties *);
-typedef VkResult (*PFN_EnumerateDeviceExtensionProperties)(VkHandle, const char *, uint32_t *,
-                                                           VkExtensionProperties *);
-typedef VkResult (*PFN_EnumerateDeviceLayerProperties)(VkHandle, uint32_t *, VkLayerProperties *);
-typedef VkResult (*PFN_CreateDevice)(VkHandle, const VkDeviceCreateInfo *, const void *, VkHandle *);
-typedef void (*PFN_GetDeviceQueue)(VkHandle, uint32_t, uint32_t, VkHandle *);
-typedef VkResult (*PFN_Create)(VkHandle, const void *, const void *, VkHandle *);
-typedef void (*PFN_Destroy)(VkHandle, VkHandle, const void *);
-typedef void (*PFN_GetBufferMemoryRequirements)(VkHandle, VkHandle, VkMemoryRequirements *);
-typedef VkResult (*PFN_BindBufferMemory)(VkHandle, VkHandle, VkHandle, uint64_t);
-typedef VkResult (*PFN_MapMemory)(VkHandle, VkHandle, uint64_t, uint64_t, uint32_t, void **);
-typedef void (*PFN_UnmapMemory)(VkHandle, VkHandle);
-typedef VkResult (*PFN_CreateComputePipelines)(VkHandle, VkHandle, uint32_t, const VkComputePipelineCreateInfo *,
-                                               const void *, VkHandle *);
-typedef VkResult (*PFN_AllocateDescriptorSets)(VkHandle, const VkDescriptorSetAllocateInfo *, VkHandle *);
-typedef void (*PFN_UpdateDescriptorSets)(VkHandle, uint32_t, const VkWriteDescriptorSet *, uint32_t, const void *);
-typedef VkResult (*PFN_AllocateCommandBuffers)(VkHandle, const VkCommandBufferAllocateInfo *, VkHandle *);
-typedef void (*PFN_FreeCommandBuffers)(VkHandle, VkHandle, uint32_t, const VkHandle *);
-typedef VkResult (*PFN_BeginCommandBuffer)(VkHandle, const VkCommandBufferBeginInfo *);
-typedef VkResult (*PFN_EndCommandBuffer)(VkHandle);
-typedef void (*PFN_CmdBindPipeline)(VkHandle, uint32_t, VkHandle);
-typedef void (*PFN_CmdBindDescriptorSets)(VkHandle, uint32_t, VkHandle, uint32_t, uint32_t, const VkHandle *, uint32_t,
-                                          const uint32_t *);
-typedef void (*PFN_CmdDispatch)(VkHandle, uint32_t, uint32_t, uint32_t);
-typedef void (*PFN_CmdPipelineBarrier)(VkHandle, uint32_t, uint32_t, uint32_t, uint32_t, const VkMemoryBarrier *,
-                                       uint32_t, const void *, uint32_t, const void *);
-typedef void (*PFN_CmdSetLineWidth)(VkHandle, float);
-typedef void (*PFN_CmdSetDepthBias)(VkHandle, float, float, float);
-typedef VkResult (*PFN_QueueSubmit)(VkHandle, uint32_t, const VkSubmitInfo *, VkHandle);
-typedef VkResult (*PFN_WaitForFences)(VkHandle, uint32_t, const VkHandle *, uint32_t, uint64_t);
-typedef VkResult (*PFN_HandleOnly)(VkHandle);
-typedef VkResult (*PFN_GetFenceStatus)(VkHandle, VkHandle);
-typedef VkResult (*PFN_SetDebugUtilsObject)(VkHandle, const void *);
-typedef void (*PFN_BeginLabel)(VkHandle, const VkDebugUtilsLabelEXT *);
-typedef void (*PFN_EndLabel)(VkHandle);
-typedef void (*PFN_SubmitDebugUtilsMessage)(VkHandle, uint32_t, uint32_t,
-                                            const VkDebugUtilsMessengerCallbackDataEXT *);
+typedef PFN_vkVoidFunction (VKAPI *PFN_GetProcAddr)(VkDispatchable, const char *);
+typedef VkResult (VKAPI *PFN_EnumerateInstanceVersion)(uint32_t *);
+typedef VkResult (VKAPI *PFN_EnumerateInstanceExtensionProperties)(const char *, uint32_t *, VkExtensionProperties *);
+typedef VkResult (VKAPI *PFN_EnumerateInstanceLayerProperties)(uint32_t *, VkLayerProperties *);
+typedef VkResult (VKAPI *PFN_CreateInstance)(const VkInstanceCreateInfo *, const void *, VkDispatchable *);
+typedef void (VKAPI *PFN_DestroyHandle)(VkDispatchable, const void *);
+typedef VkResult (VKAPI *PFN_EnumeratePhysicalDevices)(VkDispatchable, uint32_t *, VkDispatchable *);
+typedef VkResult (VKAPI *PFN_EnumeratePhysicalDeviceGroups)(VkDispatchable, uint32_t *,
+                                                            VkPhysicalDeviceGroupProperties *);
+typedef void (VKAPI *PFN_GetPhysicalDeviceProperties)(VkDispatchable, VkPhysicalDeviceProperties *);
+typedef void (VKAPI *PFN_GetPhysicalDeviceProperties2)(VkDispatchable, VkPhysicalDeviceProperties2 *);
+typedef uint32_t (VKAPI *PFN_Win32PresentationSupport)(VkDispatchable, uint32_t);
+typedef void (VKAPI *PFN_GetPhysicalDeviceQueueFamilyProperties)(VkDispatchable, uint32_t *, VkQueueFamilyProperties *);
+typedef void (VKAPI *PFN_GetPhysicalDeviceMemoryProperties)(VkDispatchable, VkPhysicalDeviceMemoryProperties *);
+typedef VkResult (VKAPI *PFN_EnumerateDeviceExtensionProperties)(VkDispatchable, const char *, uint32_t *,
+                                                                 VkExtensionProperties *);
+typedef VkResult (VKAPI *PFN_EnumerateDeviceLayerProperties)(VkDispatchable, uint32_t *, VkLayerProperties *);
+typedef VkResult (VKAPI *PFN_CreateDevice)(VkDispatchable, const VkDeviceCreateInfo *, const void *, VkDispatchable *);
+typedef void (VKAPI *PFN_GetDeviceQueue)(VkDispatchable, uint32_t, uint32_t, VkDispatchable *);
+typedef VkResult (VKAPI *PFN_Create)(VkDispatchable, const void *, const void *, VkHandle *);
+typedef void (VKAPI *PFN_Destroy)(VkDispatchable, VkHandle, const void *);
+typedef void (VKAPI *PFN_GetBufferMemoryRequirements)(VkDispatchable, VkHandle, VkMemoryRequirements *);
+typedef VkResult (VKAPI *PFN_BindBufferMemory)(VkDispatchable, VkHandle, VkHandle, uint64_t);
+typedef VkResult (VKAPI *PFN_MapMemory)(VkDispatchable, VkHandle, uint64_t, uint64_t, uint32_t, void **);
+typedef void (VKAPI *PFN_UnmapMemory)(VkDispatchable, VkHandle);
+typedef VkResult (VKAPI *PFN_CreateComputePipelines)(VkDispatchable, VkHandle, uint32_t,
+                                                     const VkComputePipelineCreateInfo *, const void *, VkHandle *);
+typedef VkResult (VKAPI *PFN_AllocateDescriptorSets)(VkDispatchable, const VkDescriptorSetAllocateInfo *, VkHandle *);
+typedef void (VKAPI *PFN_UpdateDescriptorSets)(VkDispatchable, uint32_t, const VkWriteDescriptorSet *, uint32_t,
+                                               const void *);
+typedef VkResult (VKAPI *PFN_AllocateCommandBuffers)(VkDispatchable, const VkCommandBufferAllocateInfo *,
+                                                     VkDispatchable *);
+typedef void (VKAPI *PFN_FreeCommandBuffers)(VkDispatchable, VkHandle, uint32_t, const VkDispatchable *);
+typedef VkResult (VKAPI *PFN_BeginCommandBuffer)(VkDispatchable, const VkCommandBufferBeginInfo *);
+typedef VkResult (VKAPI *PFN_EndCommandBuffer)(VkDispatchable);
+typedef void (VKAPI *PFN_CmdBindPipeline)(VkDispatchable, uint32_t, VkHandle);
+typedef void (VKAPI *PFN_CmdBindDescriptorSets)(VkDispatchable, uint32_t, VkHandle, uint32_t, uint32_t,
+                                                const VkHandle *, uint32_t, const uint32_t *);
+typedef void (VKAPI *PFN_CmdDispatch)(VkDispatchable, uint32_t, uint32_t, uint32_t);
+typedef void (VKAPI *PFN_CmdPipelineBarrier)(VkDispatchable, uint32_t, uint32_t, uint32_t, uint32_t,
+                                             const VkMemoryBarrier *, uint32_t, const void *, uint32_t, const void *);
+typedef void (VKAPI *PFN_CmdSetLineWidth)(VkDispatchable, float);
+typedef void (VKAPI *PFN_CmdSetDepthBias)(VkDispatchable, float, float, float);
+typedef VkResult (VKAPI *PFN_QueueSubmit)(VkDispatchable, uint32_t, const VkSubmitInfo *, VkHandle);
+typedef VkResult (VKAPI *PFN_WaitForFences)(VkDispatchable, uint32_t, const VkHandle *, uint32_t, uint64_t);
+typedef VkResult (VKAPI *PFN_HandleOnly)(VkDispatchable);
+typedef VkResult (VKAPI *PFN_GetFenceStatus)(VkDispatchable, VkHandle);
+typedef VkResult (VKAPI *PFN_SetDebugUtilsObject)(VkDispatchable, const void *);
+typedef void (VKAPI *PFN_BeginLabel)(VkDispatchable, const VkDebugUtilsLabelEXT *);
+typedef void (VKAPI *PFN_EndLabel)(VkDispatchable);
+typedef void (VKAPI *PFN_SubmitDebugUtilsMessage)(VkDispatchable, uint32_t, uint32_t,
+                                                  const VkDebugUtilsMessengerCallbackDataEXT *);
 
 // The compute shader, SPIR-V 1.0, assembled by hand:
 //   layout(local_size_x = 1) in;
@@ -527,7 +535,7 @@ static void check(const char *what, int ok) {
     }
 }
 
-static uint32_t debug_callback(uint32_t severity, uint32_t types, const void *data, void *user) {
+static uint32_t VKAPI debug_callback(uint32_t severity, uint32_t types, const void *data, void *user) {
     (void)severity, (void)types, (void)data, (void)user;
     InterlockedIncrement(&callback_calls);
     return 0;
@@ -643,7 +651,7 @@ int main(void) {
           !win32_offered || has_extension(ext, n, "VK_KHR_surface"));
     VkApplicationInfo app = {ST_APPLICATION_INFO, NULL, "m10_vulkan_headless", 1, "minwine", 1,
                              VK_MAKE_API_VERSION(0, 1, 1, 0)};
-    VkHandle instance = 0;
+    VkDispatchable instance = 0;
     {
         const char *layer = "VK_LAYER_KHRONOS_validation";
         VkInstanceCreateInfo info = {ST_INSTANCE_CREATE_INFO, NULL, 0, &app, 1, &layer, 0, NULL};
@@ -697,7 +705,7 @@ int main(void) {
     uint32_t count = 0;
     expect("V-physical device count", enumerate_physical_devices(instance, &count, NULL), VK_SUCCESS);
     check("V-physical at least one device", count >= 1);
-    VkHandle devices[16] = {0};
+    VkDispatchable devices[16] = {0};
     if (count > 1) {
         uint32_t one = 1;
         expect("V-physical a short device array", enumerate_physical_devices(instance, &one, devices),
@@ -712,7 +720,7 @@ int main(void) {
     if (count == 0) {
         return fails;
     }
-    VkHandle physical = devices[0];
+    VkDispatchable physical = devices[0];
     uint32_t groups = 0;
     expect("V-physical group count", enumerate_groups(instance, &groups, NULL), VK_SUCCESS);
     check("V-physical at least one group", groups >= 1);
@@ -785,7 +793,7 @@ int main(void) {
     check_not_offered("V-device device extensions", ext, n);
     float priority = 1.0f;
     VkDeviceQueueCreateInfo queue_info = {ST_DEVICE_QUEUE_CREATE_INFO, NULL, 0, compute_family, 1, &priority};
-    VkHandle device = 0;
+    VkDispatchable device = 0;
     {
         const char *fd = "VK_KHR_external_memory_fd";
         VkDeviceCreateInfo bad = {ST_DEVICE_CREATE_INFO, NULL, 0, 1, &queue_info, 0, NULL, 1, &fd, NULL};
@@ -850,7 +858,7 @@ int main(void) {
     if (fails) {
         return fails;
     }
-    VkHandle queue = 0;
+    VkDispatchable queue = 0;
     get_device_queue(device, compute_family, 0, &queue);
     check("V-device vkGetDeviceQueue", queue != 0);
 
@@ -927,7 +935,7 @@ int main(void) {
     expect("V-compute vkCreateCommandPool", create_command_pool(device, &command_pool_info, NULL, &command_pool),
            VK_SUCCESS);
     VkCommandBufferAllocateInfo cb_info = {ST_COMMAND_BUFFER_ALLOCATE_INFO, NULL, command_pool, 0, 1};
-    VkHandle cb = 0;
+    VkDispatchable cb = 0;
     expect("V-compute vkAllocateCommandBuffers", allocate_command_buffers(device, &cb_info, &cb), VK_SUCCESS);
     VkCommandBufferBeginInfo begin = {ST_COMMAND_BUFFER_BEGIN_INFO, NULL, 1 /* ONE_TIME_SUBMIT */, NULL};
     expect("V-compute vkBeginCommandBuffer", begin_command_buffer(cb, &begin), VK_SUCCESS);
@@ -1018,7 +1026,7 @@ int main(void) {
         }
 
         VkDebugUtilsLabelEXT label = {ST_DEBUG_UTILS_LABEL_EXT, NULL, "a label", {1.0f, 0.5f, 0.0f, 1.0f}};
-        VkHandle labelled = 0;
+        VkDispatchable labelled = 0;
         expect("V-debug a command buffer", allocate_command_buffers(device, &cb_info, &labelled), VK_SUCCESS);
         expect("V-debug vkBeginCommandBuffer", begin_command_buffer(labelled, &begin), VK_SUCCESS);
         cmd_begin(labelled, &label);
@@ -1051,9 +1059,9 @@ int main(void) {
         // dispatch key) in vulkan-1.dll, so the unknown device is readable
         // memory with a key no device has; an unreadable one faults there.
         static const uint64_t not_a_device[2] = {0x1234567800ull, 0};
-        expect("V-handle an unknown device", wait_idle((VkHandle)(uintptr_t)not_a_device), VK_ERROR_UNKNOWN);
+        expect("V-handle an unknown device", wait_idle((VkDispatchable)not_a_device), VK_ERROR_UNKNOWN);
         uint32_t c = 0;
-        expect("V-handle an unknown instance", enumerate_physical_devices(0x1234567800ull, &c, NULL),
+        expect("V-handle an unknown instance", enumerate_physical_devices((VkDispatchable)0x1234567800ull, &c, NULL),
                VK_ERROR_UNKNOWN);
     }
 
@@ -1077,7 +1085,7 @@ int main(void) {
     uint32_t c = 0;
     expect("V-teardown the instance is gone", enumerate_physical_devices(instance, &c, NULL),
            VK_ERROR_UNKNOWN);
-    VkHandle second = 0;
+    VkDispatchable second = 0;
     const char *win32 = "VK_KHR_win32_surface";
     info.pNext = NULL;
     info.enabledExtensionCount = 0;
@@ -1119,7 +1127,7 @@ int main(void) {
             check("V-handle vkGetPhysicalDeviceWin32PresentationSupportKHR once enabled", support != NULL);
             if (support) {
                 check("V-handle a VkBool32 command on an unknown handle is VK_FALSE",
-                      support(0x1234567800ull, 0) == 0);
+                      support((VkDispatchable)0x1234567800ull, 0) == 0);
             }
         }
         destroy_instance(second, NULL);

@@ -12,6 +12,10 @@
 //! and `column IS NOT NULL`, joined by AND and OR with parentheses, at most
 //! 32 of them. Anything else is refused: this module never guesses what a
 //! query outside the form means.
+//!
+//! The one other statement is ``ALTER TABLE `table` HOLD`` and `FREE`
+//! (D1197), which keep temporary rows in memory and let them go. The rows
+//! here live until the package closes, so both do nothing.
 
 use std::collections::HashMap;
 
@@ -109,7 +113,7 @@ enum Cond {
 /// A prepared query.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Plan {
-    /// The FROM tables, in the text's order.
+    /// The FROM tables, in the text's order; none for ALTER TABLE.
     pub tables: Vec<String>,
     /// The selected columns, in order.
     pub output: Vec<Ref>,
@@ -124,6 +128,18 @@ pub struct Plan {
 
 /// Parse and check `sql` against the tables `schema` describes.
 pub fn prepare(sql: &str, schema: &dyn Fn(&str) -> Option<Vec<Column>>) -> Result<Plan, Bad> {
+    if let Some(table) = held_table(sql) {
+        schema(table).ok_or(Bad::NoTable)?;
+        return Ok(Plan {
+            tables: Vec::new(),
+            output: Vec::new(),
+            markers: 0,
+            filter: None,
+            order: Vec::new(),
+            distinct: false,
+            kinds: Vec::new(),
+        });
+    }
     let dialect = GenericDialect {};
     let statements = Parser::new(&dialect)
         .with_recursion_limit(RECURSION_LIMIT)
@@ -200,6 +216,19 @@ pub fn prepare(sql: &str, schema: &dyn Fn(&str) -> Option<Vec<Column>>) -> Resul
 
     let kinds = columns.iter().map(|cols| cols.iter().map(|c| c.kind).collect()).collect();
     Ok(Plan { tables, output, markers, filter, order, distinct, kinds })
+}
+
+/// The table of `ALTER TABLE {table} HOLD` or `FREE`; `None` for any other
+/// statement, the ALTER TABLE that adds a column included.
+fn held_table(sql: &str) -> Option<&str> {
+    let words: Vec<&str> = sql.split_ascii_whitespace().collect();
+    let [alter, table, name, what] = words[..] else { return None };
+    let is = |word: &str, keyword: &str| word.eq_ignore_ascii_case(keyword);
+    if !is(alter, "ALTER") || !is(table, "TABLE") || !(is(what, "HOLD") || is(what, "FREE")) {
+        return None;
+    }
+    let bare = name.strip_prefix('`').and_then(|n| n.strip_suffix('`')).unwrap_or(name);
+    (!bare.is_empty() && !bare.contains('`')).then_some(bare)
 }
 
 /// The SELECT of a query that has nothing else.
@@ -521,6 +550,9 @@ impl Plan {
     pub fn execute(&self, tables: &[&[Vec<Value>]], params: &[Value]) -> Result<Rows, TooLarge> {
         assert_eq!(tables.len(), self.tables.len());
         assert_eq!(params.len(), self.markers);
+        if tables.is_empty() {
+            return Ok(Rows { width: 1, indices: Vec::new() });
+        }
         let mut conjuncts = Vec::new();
         if let Some(f) = &self.filter {
             f.conjuncts(&mut conjuncts);

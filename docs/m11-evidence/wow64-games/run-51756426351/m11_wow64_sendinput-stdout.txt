@@ -1,0 +1,48 @@
+a cbSize that is not sizeof(INPUT) inserts nothing yes
+observe bad-size 0 87
+observe no-inputs 0 87
+observe no-array 0 87
+observe hardware-second-of-3 1 120
+observe unknown-type-second-of-3 3 4660
+observe last-error-after-success 1 4660
+observe async-after-down 1 1
+a key goes down and up yes
+it has the scan code given yes
+its character follows yes
+GetMessageExtraInfo is dwExtraInfo yes
+it is up again yes
+a scan code is the layout's key yes
+KEYEVENTF_UNICODE is VK_PACKET yes
+and its characters yes
+observe right-shift-async-right-left 1 0
+Shift changes the character yes
+observe time-stamp-given-is-the-message-time 1 0
+an absolute move puts the cursor there yes
+the window sees it with its dwExtraInfo yes
+observe absolute-off-by 0 0
+observe moves-seen 1 0
+a relative move is inserted yes
+observe relative-3-2-moves 2 1
+a click at the cursor yes
+with its dwExtraInfo yes
+observe async-button-after-down 1 0
+both X buttons in one input yes
+the wheels yes
+this thread's hook sees both events before SendInput returns yes
+this thread's hook sees LLKHF_INJECTED and dwExtraInfo yes
+this thread's hook lets the key pass yes
+observe refused-inserted-calls 2 2
+this thread's hook refuses the key yes
+observe unicode-in-hook-vk-scan 231 233
+this thread's hook sees LLMHF_INJECTED and dwExtraInfo yes
+another thread's hook sees both events before SendInput returns yes
+another thread's hook sees LLKHF_INJECTED and dwExtraInfo yes
+another thread's hook lets the key pass yes
+observe refused-inserted-calls 2 2
+another thread's hook refuses the key yes
+observe unicode-in-hook-vk-scan 231 233
+another thread's hook sees LLMHF_INJECTED and dwExtraInfo yes
+the other thread had both hooks yes
+keybd_event yes
+mouse_event yes
+failures 0

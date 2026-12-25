@@ -18,11 +18,13 @@
 //!   identity: the adapters with a class key (D845), in adapter LUID order,
 //!   each found through the runtime's record of the card behind its LUID.
 //!   `KMTQAITYPE_UMDRIVERNAME` names an AMD card's D3D12 user-mode driver,
-//!   minwine's `System32\amdxc64.dll` (D857); `KMTQAITYPE_UMDRIVERPRIVATE`
+//!   minwine's `System32\amdxc64.dll` (D857), and nothing in a 32-bit
+//!   program, for which there is none (D1171); `KMTQAITYPE_UMDRIVERPRIVATE`
 //!   answers AMD's private record with the card's GPU family and revision
 //!   (D1021).
 //!
-//! The layouts are `d3dkmthk.h`'s. Every status here is inferred (Windows
+//! The layouts are `d3dkmthk.h`'s; the x86 ones are its declarations at
+//! i686's alignment (D1171). Every status here is inferred (Windows
 //! answers from its display driver); `m10_dxvk_imports` records what Windows
 //! returns for the same calls.
 
@@ -79,7 +81,7 @@ fn insert(t: &mut [Slot; SLOTS], slot: Slot) -> Option<u32> {
 }
 
 /// `NTSTATUS D3DKMTOpenAdapterFromLuid(D3DKMT_OPENADAPTERFROMLUID *)`:
-/// `AdapterLuid` at 0, `hAdapter` out at 8.
+/// `AdapterLuid` at 0, `hAdapter` out at 8, 12 bytes in both widths.
 #[unsafe(no_mangle)]
 pub extern "system" fn D3DKMTOpenAdapterFromLuid(desc: Ptr) -> u32 {
     let desc = nt_types::wide(desc);
@@ -117,8 +119,8 @@ pub extern "system" fn D3DKMTCloseAdapter(desc: Ptr) -> u32 {
 }
 
 /// `NTSTATUS D3DKMTCreateDevice(D3DKMT_CREATEDEVICE *)`: `hAdapter` at 0
-/// (an open adapter's), `hDevice` out at 12. No command buffer or lists:
-/// their pointers and sizes (16 to 56) are written 0.
+/// (an open adapter's), `hDevice` out at 12 (x86: 8). No command buffer
+/// or lists: their pointers and sizes (16 to 56; x86: 12 to 32) are written 0.
 #[unsafe(no_mangle)]
 pub extern "system" fn D3DKMTCreateDevice(desc: Ptr) -> u32 {
     let desc = nt_types::wide(desc);
@@ -285,7 +287,7 @@ fn note_type(ty: u32, status: u32) {
 }
 
 /// `NTSTATUS D3DKMTEnumAdapters2(const D3DKMT_ENUMADAPTERS2 *)`:
-/// `NumAdapters` at 0, `pAdapters` at 8 (D849). A NULL `pAdapters` asks
+/// `NumAdapters` at 0, `pAdapters` at 8 (x86: 4, D849). A NULL `pAdapters` asks
 /// for the count (Learn's remarks; its table lists it as
 /// `STATUS_INVALID_PARAMETER`, which the remarks' first call contradicts);
 /// an array short of them is `STATUS_BUFFER_TOO_SMALL` with the count
@@ -303,12 +305,13 @@ pub extern "system" fn D3DKMTEnumAdapters2(desc: Ptr) -> u32 {
     let n = listed(&mut list);
     note_enum(1, "D3DKMTEnumAdapters2", n);
     let count = D3dkmtEnumAdapters2 { num_adapters: n as u32, ..d };
-    if d.adapters != 0 {
+    let adapters = nt_types::wide(d.adapters);
+    if adapters != 0 {
         if (d.num_adapters as usize) < n {
             p.write(count);
             return BUFFER_TOO_SMALL;
         }
-        let st = open_listed(&list, n, GuestPtr::new(d.adapters));
+        let st = open_listed(&list, n, GuestPtr::new(adapters));
         if st != SUCCESS {
             return st;
         }
@@ -350,7 +353,7 @@ fn physical_memory() -> u64 {
 
 /// `NTSTATUS D3DKMTQueryAdapterInfo(const D3DKMT_QUERYADAPTERINFO *)`:
 /// `hAdapter` at 0, `Type` at 4, `pPrivateDriverData` at 8,
-/// `PrivateDriverDataSize` at 16 (D849). The types `gpu_driver::kmt`
+/// `PrivateDriverDataSize` at 16 (x86: 12, D849). The types `gpu_driver::kmt`
 /// answers, from the adapter's class key and card; any other type is
 /// `STATUS_NOT_SUPPORTED`. Each type is logged the first time it is asked
 /// for. A NULL descriptor or buffer, a handle that is no open adapter's
@@ -364,7 +367,7 @@ pub extern "system" fn D3DKMTQueryAdapterInfo(desc: Ptr) -> u32 {
         return INVALID_PARAMETER;
     }
     let d = GuestPtr::<D3dkmtQueryAdapterInfo>::new(desc).read();
-    let (ty, data, size) = (d.ty, d.private_driver_data, d.private_driver_data_size as usize);
+    let (ty, data, size) = (d.ty, nt_types::wide(d.private_driver_data), d.private_driver_data_size as usize);
     let luid = {
         let t = TABLE.lock();
         match slot_of(d.h_adapter).map(|i| t[i]) {
@@ -454,7 +457,7 @@ macro_rules! not_supported {
     ($($(#[$m:meta])* $name:ident;)*) => {$(
         $(#[$m])*
         #[unsafe(no_mangle)]
-        pub extern "system" fn $name(_desc: u64) -> u32 {
+        pub extern "system" fn $name(_desc: Ptr) -> u32 {
             NOT_SUPPORTED
         }
     )*};
@@ -465,7 +468,7 @@ macro_rules! invalid {
     ($($(#[$m:meta])* $name:ident;)*) => {$(
         $(#[$m])*
         #[unsafe(no_mangle)]
-        pub extern "system" fn $name(_desc: u64) -> u32 {
+        pub extern "system" fn $name(_desc: Ptr) -> u32 {
             INVALID_PARAMETER
         }
     )*};
@@ -509,10 +512,10 @@ invalid! {
 #[unsafe(no_mangle)]
 pub extern "system" fn D3DKMTShareObjects(
     _count: u32,
-    _objects: u64,
-    _attributes: u64,
+    _objects: Ptr,
+    _attributes: Ptr,
     _access: u32,
-    _out: u64,
+    _out: Ptr,
 ) -> u32 {
     INVALID_PARAMETER
 }

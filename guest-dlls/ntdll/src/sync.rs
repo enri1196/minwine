@@ -6,8 +6,8 @@
 //! the call, which wakes a sleeping thread (D425).
 //!
 //! - [`RtlWaitOnAddress`] and the `RtlWakeAddress*` functions keep a hash
-//!   table of waiter lists, as Windows does since Windows 8. A waiter's
-//!   node lives on its own stack; a waker unlinks it, marks it woken and
+//!   table of waiter lists, as Windows does since Windows 8. A thread's
+//!   node ([`crate::waitnode`]) outlives the thread; a waker unlinks it and
 //!   alerts its thread. A wait may return early (Windows allows that too):
 //!   callers check their condition again.
 //! - SRW locks, condition variables, run-once and barriers are words in
@@ -19,7 +19,7 @@ use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use guest_common::field;
 use guest_common::sync::{no_kill_enter, no_kill_leave, no_stop_enter, no_stop_leave, stop_pending};
 use nt_types::NtStatus;
-use nt_types::abi::{ClientId, Peb, Teb};
+use nt_types::abi::{ClientId, Peb, Teb, WaitNode};
 use rtl::heap::RecursiveLock;
 
 use crate::ptr::{
@@ -27,6 +27,7 @@ use crate::ptr::{
     store_ptr, store_u32, store_u64, store_u64_release,
 };
 use crate::stubs;
+use crate::waitnode::{self, NodePtr};
 use nt_types::Ptr;
 
 /// The calling thread's id (`TEB.ClientId.UniqueThread`).
@@ -88,28 +89,11 @@ pub(crate) fn discard_terminated_waiters() {
         bucket.head.store(0, Ordering::Relaxed);
         bucket.lock.store(0, Ordering::Release);
     }
+    waitnode::forget_links();
 }
 
-nt_types::abi_struct! {
-    #[layout(size = 40, no_padding)]
-    /// A waiter's node: five words on its stack. `next` and `prev` link the
-    /// bucket's list (by address; the bucket's `head` is the first one's);
-    /// `woken` is set by the waker, after which the node is the waiter's
-    /// again. Wakers on other threads read and write it, so it is reached only
-    /// through field projections (D688 rule 1), each word with the atomic call
-    /// it had before.
-    #[repr(C)]
-    #[derive(Default)]
-    struct WaitNode {
-        address: u64 = 0,
-        tid: u64 = 8,
-        next: u64 = 16,
-        prev: u64 = 24,
-        woken: u64 = 32,
-    }
-}
-
-type NodePtr = GuestPtr<WaitNode>;
+// Wakers on other threads read and write a node, so it is reached only
+// through field projections (D688 rule 1), each word with an atomic access.
 
 fn next_of(node: NodePtr) -> u64 {
     field!(node, WaitNode.next).addr()
@@ -119,8 +103,14 @@ fn prev_of(node: NodePtr) -> u64 {
     field!(node, WaitNode.prev).addr()
 }
 
+/// Is `node` in a bucket's list?
+fn is_linked(node: NodePtr) -> bool {
+    load_u32(field!(node, WaitNode.linked).addr()) != 0
+}
+
 /// Append `node` to the bucket's list (FIFO). Under the bucket lock.
 fn link(b: &Bucket, node: NodePtr) {
+    store_u32(field!(node, WaitNode.linked).addr(), 1);
     store_u64(next_of(node), 0);
     let head = b.head.load(Ordering::Relaxed);
     if head == 0 {
@@ -136,7 +126,8 @@ fn link(b: &Bucket, node: NodePtr) {
     store_u64(prev_of(node), last.addr());
 }
 
-/// Remove `node` from the bucket's list. Under the bucket lock.
+/// Remove `node` from the bucket's list. Under the bucket lock. From here on
+/// the node is its thread's again.
 fn unlink(b: &Bucket, node: NodePtr) {
     let (next, prev) = (load_u64(next_of(node)), load_u64(prev_of(node)));
     if prev == 0 {
@@ -146,6 +137,23 @@ fn unlink(b: &Bucket, node: NodePtr) {
     }
     if next != 0 {
         store_u64(prev_of(NodePtr::new(next)), prev);
+    }
+    store_u32(field!(node, WaitNode.linked).addr(), 0);
+}
+
+/// Take `node` out of whichever list it is in: the calling thread's own, or
+/// one whose thread has ended.
+pub(crate) fn take_out(node: NodePtr) {
+    while is_linked(node) {
+        let address = load_u64(field!(node, WaitNode.address).addr());
+        let b = Bucket::of(address);
+        b.lock();
+        // The calling thread may have been sent into another wait and back
+        // before it had the lock.
+        if is_linked(node) && load_u64(field!(node, WaitNode.address).addr()) == address {
+            unlink(b, node);
+        }
+        b.unlock();
     }
 }
 
@@ -172,22 +180,29 @@ pub extern "system" fn RtlWaitOnAddress(address: Ptr, compare: Ptr, size: Ptr, t
         return NtStatus::INVALID_PARAMETER.to_raw();
     }
     let b = Bucket::of(address);
-    let mut node = WaitNode::default();
-    // Wakers reach the node through its address: from here on it is
-    // reached only through `n`.
-    let n = NodePtr::of(&mut node);
-    let woken_at = field!(n, WaitNode.woken).addr();
+    let n = waitnode::mine();
+    if n.is_null() {
+        // No memory for a node: a wait that ends early.
+        stubs::NtYieldExecution();
+        return NtStatus::SUCCESS.to_raw();
+    }
     b.lock();
+    while is_linked(n) {
+        // Left there by a wait another thread sent this one away from.
+        b.unlock();
+        take_out(n);
+        b.lock();
+    }
     if !same(address, compare, size) {
         b.unlock();
         return NtStatus::SUCCESS.to_raw();
     }
+    let seq = field!(n, WaitNode.seq).addr();
+    let this = load_u32(seq).wrapping_add(1);
+    store_u32(seq, this);
     store_u64(field!(n, WaitNode.address).addr(), address);
-    store_u64(field!(n, WaitNode.tid).addr(), thread_id());
-    store_u64(woken_at, 0);
     link(b, n);
-    // The node is on this stack: a thread that another one ends unlinks it
-    // first (D1106).
+    // Another thread that ends this one lets it finish here first (D1106).
     no_kill_enter();
     b.unlock();
     // An alert already pending on the thread's word needs no gateway call
@@ -197,10 +212,14 @@ pub extern "system" fn RtlWaitOnAddress(address: Ptr, compare: Ptr, size: Ptr, t
     } else {
         stubs::NtWaitForAlertByThreadId(nt_types::narrow(address), nt_types::narrow(timeout))
     };
-    let mut woken = load_u64(woken_at) != 0;
+    // Code that ran on this thread meanwhile, sent there by another thread or
+    // called by the instrumentation callback, may have waited too: the node
+    // is no longer this wait's, which ends early.
+    let is_woken = || load_u32(seq) != this || !is_linked(n);
+    let mut woken = is_woken();
     if !woken {
         b.lock();
-        woken = load_u64(woken_at) != 0;
+        woken = is_woken();
         if !woken {
             unlink(b, n);
         }
@@ -224,17 +243,18 @@ fn wake(address: u64, all: bool) {
     if all { wake_all(address) } else { wake_one(address) }
 }
 
-/// Unlink the first waiter on `address` and mark it woken, under the bucket
+/// Unlink the first waiter on `address`, which that wakes, under the bucket
 /// lock; its thread id, or 0 if there was none. Guest thread ids are never 0.
+/// Nodes whose threads have ended go too.
 fn take_waiter(b: &Bucket, address: u64) -> u64 {
     let mut at = NodePtr::new(b.head.load(Ordering::Relaxed));
     while !at.is_null() {
         let next = load_u64(next_of(at));
-        if load_u64(field!(at, WaitNode.address).addr()) == address {
+        if load_u32(field!(at, WaitNode.ended).addr()) != 0 {
             unlink(b, at);
+        } else if load_u64(field!(at, WaitNode.address).addr()) == address {
             let tid = load_u64(field!(at, WaitNode.tid).addr());
-            // The node is the waiter's again from here: no more access.
-            store_u64(field!(at, WaitNode.woken).addr(), 1);
+            unlink(b, at);
             return tid;
         }
         at = NodePtr::new(next);

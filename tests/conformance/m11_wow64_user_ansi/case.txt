@@ -1,0 +1,5 @@
+# M11, D1201, self-checking (tests/guest-progs/m11_wow64_user_ansi.c):
+# m11_user_ansi built for x86. No goldens: it must exit 0 (D49).
+exe = m11_wow64_user_ansi.exe
+since = M11
+oracle = no

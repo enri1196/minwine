@@ -526,6 +526,21 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
+    #[layout(size = 24, x86 = 0x18, no_padding, plain)]
+    /// `FILE_MAILSLOT_QUERY_INFORMATION` (phnt; D1301). Written by nt-layer
+    /// `base/mailslot.rs` `query`.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct FileMailslotQueryInformation {
+        pub maximum_message_size: u32 = 0 | 0x0,
+        pub mailslot_quota: u32 = 4 | 0x4,
+        pub next_message_size: u32 = 8 | 0x8,
+        pub messages_available: u32 = 12 | 0xC,
+        pub read_timeout: i64 = 16 | 0x10,
+    }
+}
+
+crate::abi_struct! {
     #[layout(size = 16, no_padding, plain)]
     /// `FILE_ZERO_DATA_INFORMATION` (`FSCTL_SET_ZERO_DATA`'s input). With
     /// [`FileAllocatedRangeBuffer`] it replaces `file::fsctl::RANGE_SIZE`

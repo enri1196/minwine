@@ -15,6 +15,9 @@ PathIsNetworkPathA
 PathIsNetworkPathW
 PathMatchSpecA
 PathMatchSpecW
+; D1230.
+PathRemoveBlanksA
+PathRemoveBlanksW
 AssocQueryStringW
 ; M9 Task 41 (D667 item 1): shlwapi's own, at Windows' ordinals.
 GetAcceptLanguagesA = shlwapi_GetAcceptLanguagesA @14

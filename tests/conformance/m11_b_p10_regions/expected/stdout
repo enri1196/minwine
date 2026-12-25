@@ -1,0 +1,61 @@
+triangle: type 3 box 2,2,12,12 rects 10: [2,2,12,3] [2,3,11,4] [2,4,10,5] [2,5,9,6] [2,6,8,7] [2,7,7,8] [2,8,6,9] [2,9,5,10] [2,10,4,11] [2,11,3,12]
+star: winding holds its middle 1, alternate 0
+squares, alternate: type 3 box 0,0,10,10 rects 4: [0,0,10,3] [0,3,3,7] [7,3,10,7] [0,7,10,10]
+squares, winding: type 2 box 0,0,10,10 rects 1: [0,0,10,10]
+EqualRgn(r, a) = 1
+GetRgnBox(r, &b) = 3
+ellipse holds 5,5 1, 1,2 0, 8,7 0
+SetRectRgn(r, 12, 9, 2, 3) = 1
+SetRectRgn, corners turned: type 2 box 2,3,12,9 rects 1: [2,3,12,9]
+EqualRgn(r, o) = 1
+OffsetRgn(r, -5, 4) = 2
+OffsetRgn: type 2 box -3,7,7,13 rects 1: [-3,7,7,13]
+EqualRgn(r, o) = 0 (no error)
+SetRectRgn(r, 3, 3, 3, 9) = 1
+SetRectRgn, empty: type 1 box 0,0,0,0 rects 0:
+OffsetRgn(r, 1, 1) = 1
+EqualRgn(r, r) = 1
+rectangle less another: type 3 box 0,0,12,12 rects 3: [0,0,12,3] [0,3,2,9] [0,9,12,12]
+OffsetRgn(ring, 100, 0) = 3
+moved: type 3 box 100,0,112,12 rects 3: [100,0,112,3] [100,3,102,9] [100,9,112,12]
+RectInRegion(ring, &in) = 0 (no error)
+RectInRegion(ring, &over) = 1
+RectInRegion(ring, &turned) = 1
+ExtCreateRegion: type 3 box 0,0,14,8 rects 3: [0,0,4,4] [10,0,14,4] [0,4,4,8]
+ExtCreateRegion, scaled: type 3 box 1,-1,29,23 rects 3: [1,-1,9,11] [21,-1,29,11] [1,11,9,23]
+GetRegionData(r, 0, NULL) = 80
+GetRegionData into too little = 0, buffer kept 1
+ExtCreateRegion of nothing: type 1 box 0,0,0,0 rects 0:
+GetRandomRgn(dc, r, 1) = 0 (no error)
+GetRandomRgn(dc, r, 2) = 0 (no error)
+GetRandomRgn(dc, r, 3) = 0 (no error)
+GetRandomRgn(dc, r, 4) = 1
+a memory DC's system region: type 2 box 0,0,24,24 rects 1: [0,0,24,24]
+GetMetaRgn(dc, r) = 0 (no error)
+IntersectClipRect(dc, 2, 2, 10, 10) = 2
+OffsetClipRgn(dc, 3, -1) = 2
+GetRandomRgn(dc, r, 1) = 1
+clip: type 2 box 5,1,13,9 rects 1: [5,1,13,9]
+SetMetaRgn(dc) = 2
+GetClipRgn(dc, r) = 0 (no error)
+GetMetaRgn(dc, r) = 1
+meta: type 2 box 5,1,13,9 rects 1: [5,1,13,9]
+pixels in the metaregion 64
+IntersectClipRect(dc, 0, 0, 8, 5) = 2
+GetRandomRgn(dc, r, 1) = 1
+clip in the metaregion: type 2 box 0,0,8,5 rects 1: [0,0,8,5]
+GetRandomRgn(dc, r, 3) = 1
+both: type 2 box 5,1,8,5 rects 1: [5,1,8,5]
+GetClipBox(dc, &b) = 2
+clip box 5,1,8,5
+SetMetaRgn(dc) = 2
+GetMetaRgn(dc, r) = 1
+meta again: type 2 box 5,1,8,5 rects 1: [5,1,8,5]
+SaveDC(dc) = 1
+IntersectClipRect(dc, 5, 1, 6, 2) = 2
+SetMetaRgn(dc) = 2
+RestoreDC(dc, -1) = 1
+GetMetaRgn(dc, r) = 1
+meta after RestoreDC: type 2 box 5,1,8,5 rects 1: [5,1,8,5]
+SetMetaRgn(NULL) = 0 (error 6)
+OffsetClipRgn(NULL, 0, 0) = 0 (error 6)

@@ -1,0 +1,22 @@
+[package]
+name = "crt-text"
+description = "The string, character class, multibyte and number-text functions ucrtbase.dll and msvcrt.dll share (D1322), as cores over the state of whichever C runtime calls them."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+# no_std, linked into the two cdylibs: the std test harness cannot link it.
+test = false
+doctest = false
+bench = false
+
+[dependencies]
+nt-types.workspace = true
+guest-common.workspace = true
+rtl.workspace = true
+crt.workspace = true
+
+[lints]
+workspace = true

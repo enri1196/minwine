@@ -227,18 +227,14 @@ pub extern "system" fn MapViewOfFileExNuma(
 
 /// `HANDLE CreateFileMappingFromApp(HANDLE hFile, PSECURITY_ATTRIBUTES
 /// SecurityAttributes, ULONG PageProtection, ULONG64 MaximumSize, PCWSTR
-/// Name)`: `CreateFileMappingW` without executable protections (Learn),
-/// which are `ERROR_INVALID_PARAMETER` as `VirtualAlloc2FromApp`'s are
-/// (observed there, inferred here).
+/// Name)`: `CreateFileMappingW`. The protections Learn does not list for it,
+/// the executable ones, are taken as well (native run 51620172278,
+/// `from-app-execute-*`, D1156).
 #[unsafe(no_mangle)]
 pub extern "system" fn CreateFileMappingFromApp(file: SPtr, sa: Ptr, protect: u32, maximum: u64, name: Ptr) -> u64 {
     let file = nt_types::wide_s(file);
     let sa = nt_types::wide(sa);
     let name = nt_types::wide(name);
-    if !matches!(protect & !sec::KNOWN, PAGE_READONLY | PAGE_READWRITE | PAGE_WRITECOPY) {
-        base::set_error(err::INVALID_PARAMETER);
-        return 0;
-    }
     CreateFileMappingW(
         nt_types::narrow(file),
         nt_types::narrow(sa),
@@ -251,32 +247,30 @@ pub extern "system" fn CreateFileMappingFromApp(file: SPtr, sa: Ptr, protect: u3
 
 /// `PVOID MapViewOfFileFromApp(HANDLE hFileMappingObject, ULONG
 /// DesiredAccess, ULONG64 FileOffset, SIZE_T NumberOfBytesToMap)`:
-/// `MapViewOfFile` without executable views, which are
-/// `ERROR_INVALID_PARAMETER` (inferred, as above).
+/// `MapViewOfFile`; an executable view is refused as that one refuses it
+/// (observed for a section without execution: `ERROR_ACCESS_DENIED`).
 #[unsafe(no_mangle)]
 pub extern "system" fn MapViewOfFileFromApp(section: SPtr, access: u32, offset: u64, size: Ptr) -> u64 {
     let section = nt_types::wide_s(section);
     let size = nt_types::wide(size);
-    if access & file_map::EXECUTE != 0 {
-        base::set_error(err::INVALID_PARAMETER);
-        return 0;
-    }
     MapViewOfFile(nt_types::narrow(section), access, (offset >> 32) as u32, offset as u32, nt_types::narrow(size))
 }
 
 /// `BOOL UnmapViewOfFileEx(PVOID BaseAddress, ULONG UnmapFlags)`: the
 /// transient boost is a hint about the pages' priority (Learn) and changes
-/// nothing. minwine maps no view into a placeholder, so there is none to
-/// keep: `MEM_PRESERVE_PLACEHOLDER` is `ERROR_NOT_SUPPORTED`. Another flag is
-/// `ERROR_INVALID_PARAMETER` (inferred).
+/// nothing. minwine maps no view into a placeholder, and any other view
+/// with `MEM_PRESERVE_PLACEHOLDER` is `ERROR_INVALID_ADDRESS`; another flag
+/// is `ERROR_INVALID_PARAMETER` (both observed, D1156). The view stays
+/// (inferred).
 #[unsafe(no_mangle)]
 pub extern "system" fn UnmapViewOfFileEx(address: Ptr, flags: u32) -> u32 {
     let address = nt_types::wide(address);
+    const ERROR_INVALID_ADDRESS: u32 = 487;
     match flags {
         0 | MEM_UNMAP_WITH_TRANSIENT_BOOST => UnmapViewOfFile(nt_types::narrow(address)),
         f if f & !(MEM_UNMAP_WITH_TRANSIENT_BOOST | MEM_PRESERVE_PLACEHOLDER) != 0 => {
             base::fail(err::INVALID_PARAMETER)
         }
-        _ => base::fail(err::NOT_SUPPORTED),
+        _ => base::fail(ERROR_INVALID_ADDRESS),
     }
 }

@@ -7,8 +7,6 @@
 //! `SeUnsolicitedInputPrivilege` (6, an old alias of the machine-account
 //! privilege's number) is not a name Windows looks up (inferred).
 
-use nt_types::NtStatus;
-
 /// (name, LUID low part), by LUID.
 pub const PRIVILEGES: &[(&str, u32)] = &[
     ("SeCreateTokenPrivilege", 2),
@@ -111,20 +109,6 @@ fn same(name: &str, mut units: impl Iterator<Item = u16>) -> bool {
     name.bytes().all(|b| units.next().map(fold) == Some(fold(u16::from(b)))) && units.next().is_none()
 }
 
-/// Is a privilege held and enabled? `answer` is `NtAdjustPrivilegesToken`'s
-/// to enabling it with a previous-state buffer that holds a count and no
-/// entry. Such a call changes nothing (Learn's `AdjustTokenPrivileges`: a
-/// buffer too small for the privileges that would change fails it), so the
-/// question has no side effect: the buffer is too small exactly when the
-/// privilege is held and disabled.
-pub fn is_enabled(answer: NtStatus) -> Result<bool, NtStatus> {
-    match answer {
-        NtStatus::SUCCESS => Ok(true),
-        NtStatus::BUFFER_TOO_SMALL | NtStatus::NOT_ALL_ASSIGNED => Ok(false),
-        e => Err(e),
-    }
-}
-
 /// Who holds a privilege enabled by `RtlAcquirePrivilege`, by LUID (D1274):
 /// the first holder turns it on and the last one off, unless it was on
 /// before the first.
@@ -172,14 +156,6 @@ impl Holds {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_answer_tells_an_enabled_privilege() {
-        assert_eq!(is_enabled(NtStatus::SUCCESS), Ok(true));
-        assert_eq!(is_enabled(NtStatus::BUFFER_TOO_SMALL), Ok(false));
-        assert_eq!(is_enabled(NtStatus::NOT_ALL_ASSIGNED), Ok(false));
-        assert_eq!(is_enabled(NtStatus::ACCESS_DENIED), Err(NtStatus::ACCESS_DENIED));
-    }
 
     #[test]
     fn the_last_holder_turns_a_privilege_off() {

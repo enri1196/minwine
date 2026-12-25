@@ -35,6 +35,9 @@ fn write_i32(at: u64, v: i32) {
     ptr::GuestPtr::<i32>::new(at).write(v)
 }
 
+/// `shutdown`'s `SD_SEND`.
+const SD_SEND: i32 = 1;
+
 /// The socket's family, type, protocol and flags (`op::INFO`):
 /// `WSAENOTSOCK` for anything else.
 pub(crate) fn info(s: u64) -> R<ns::Info> {
@@ -115,8 +118,10 @@ pub extern "system" fn closesocket(s: SPtr) -> i32 {
     int(started().and_then(|()| close(s)).map(|()| 0))
 }
 
-/// Close `s`, and refuse the connection a `WSAAccept` deferred on it.
+/// Close `s`, which gets no more window messages, and refuse the connection
+/// a `WSAAccept` deferred on it.
 pub(crate) fn close(s: u64) -> R<()> {
+    crate::asynch::forget(s);
     check(gate(s, op::CLOSE, &[], 0, 0, 0))?;
     crate::connect::drop_deferred(s);
     Ok(())
@@ -232,6 +237,7 @@ fn accept_(s: u64, addr: u64, addrlen: u64) -> R<u64> {
     started()?;
     accept_room(s, addr, addrlen)?;
     let (h, peer) = take_connection(s)?;
+    crate::asynch::accepted(s, h);
     if addr != 0
         && let Some(a) = peer
     {
@@ -282,6 +288,22 @@ pub extern "system" fn shutdown(s: SPtr, how: i32) -> i32 {
     let s = nt_types::wide_s(s);
     int(started().and_then(|()| {
         let h = proto::shutdown_how(how)?;
+        check(gate(s, op::SHUTDOWN, &h.to_le_bytes(), 0, 0, 0)).map(|()| 0)
+    }))
+}
+
+/// `int WSASendDisconnect(SOCKET s, LPWSABUF lpOutboundDisconnectData)`
+/// (D1203): `shutdown` of the sending side. TCP carries no disconnect data
+/// (Learn): any is `WSAENOPROTOOPT`, the code Learn gives for data the
+/// protocol does not support.
+pub extern "system" fn WSASendDisconnect(s: SPtr, data: Ptr) -> i32 {
+    let s = nt_types::wide_s(s);
+    int(started().and_then(|()| {
+        info(s)?;
+        if nt_types::wide(data) != 0 {
+            return Err(WSAENOPROTOOPT);
+        }
+        let h = proto::shutdown_how(SD_SEND)?;
         check(gate(s, op::SHUTDOWN, &h.to_le_bytes(), 0, 0, 0)).map(|()| 0)
     }))
 }

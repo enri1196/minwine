@@ -29,6 +29,9 @@ use core::sync::atomic::AtomicU64;
 use nt_types::abi::RtlHeapWalkEntry;
 use nt_types::{narrow, wide};
 
+mod usage;
+pub use usage::Usage;
+
 nt_types::abi_struct! {
     #[layout(size = 16, no_padding)]
     /// A recursive lock in two words (ntdll's `sync::lock_recursive`): the
@@ -1417,6 +1420,61 @@ mod tests {
         // A header the program wrote over ends the walk.
         m.write_u64(Heap::tag_word(all[3].data_address - HEADER), 0);
         assert_eq!(h.walk(&m, &all[2]), Err(BadEntry));
+    }
+
+    #[test]
+    fn usage_counts_what_the_heap_holds() {
+        let mut m = Mock::default();
+        let h = create(&mut m, HEAP_GROWABLE, 0).unwrap();
+        let empty = Usage {
+            allocated: 0,
+            committed: COMMIT_STEP,
+            reserved: SEGMENT,
+            largest_free: COMMIT_STEP - FIRST_BLOCK - HEADER,
+        };
+        assert_eq!(h.usage(&m), Ok(empty));
+        let (a, b) = (h.alloc(&mut m, 0, 100).unwrap(), h.alloc(&mut m, 0, 40_000).unwrap());
+        let large = h.alloc(&mut m, 0, LARGE + 5).unwrap();
+        let u = h.usage(&m).unwrap();
+        let of_its_own = (LARGE + 5 + HEADER).next_multiple_of(HEADER) + LARGE_HEADER;
+        assert_eq!(u.allocated, 100 + 40_000 + LARGE + 5);
+        assert_eq!(u.committed, COMMIT_STEP + of_its_own.next_multiple_of(0x1000));
+        assert_eq!(u.reserved - u.committed, SEGMENT - COMMIT_STEP);
+        assert!(h.free(&mut m, b) && h.free(&mut m, large));
+        let u = h.usage(&m).unwrap();
+        assert_eq!((u.allocated, u.committed), (100, COMMIT_STEP));
+        assert_eq!(u.largest_free, class_of(40_000 + HEADER).1 - HEADER);
+        // A second segment, and no heap or a broken one.
+        for _ in 0..2 * SEGMENT / LARGE {
+            h.alloc(&mut m, 0, LARGE - HEADER).unwrap();
+        }
+        let u = h.usage(&m).unwrap();
+        assert!(u.reserved > SEGMENT && u.committed <= u.reserved && u.allocated <= u.committed);
+        let mut covered = 0;
+        h.ranges(&m, |_, bytes| covered += bytes);
+        assert_eq!(covered, u.committed);
+        m.write_u64(Heap::tag_word(a - HEADER), 0);
+        assert_eq!(h.usage(&m), Err(BadEntry));
+        assert_eq!(Heap(0).usage(&m), Err(BadEntry));
+    }
+
+    #[test]
+    fn free_blocks_are_zeroed_and_still_free() {
+        let mut m = Mock::default();
+        let h = create(&mut m, HEAP_GROWABLE, 0).unwrap();
+        let p: [u64; 3] = core::array::from_fn(|_| h.alloc(&mut m, 0, 64).unwrap());
+        let words = |p: u64| (p..p + 64).step_by(8);
+        for at in p.into_iter().flat_map(words) {
+            m.write_u64(at, 0x5555);
+        }
+        assert!(h.free(&mut m, p[0]) && h.free(&mut m, p[2]));
+        assert_eq!(h.zero_free(&mut m), Ok(()));
+        // Past the link.
+        let any = |p| words(p).skip(1).fold(0, |any, at| any | m.read_u64(at));
+        assert_eq!([any(p[0]), any(p[1]), any(p[2])], [0, 0x5555, 0]);
+        assert!(h.validate(&m, 0));
+        assert_eq!([h.alloc(&mut m, 0, 64), h.alloc(&mut m, 0, 64)], [Some(p[2]), Some(p[0])]);
+        assert_eq!(Heap(0).zero_free(&mut m), Err(BadEntry));
     }
 
     #[test]

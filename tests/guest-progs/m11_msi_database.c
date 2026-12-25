@@ -11,6 +11,11 @@
 //   view.*     a view prepared, executed and fetched: constants, ? markers,
 //              ORDER BY, a two-table join, DISTINCT, IS NULL, bad queries,
 //              the execute/close rule
+//   temp.*     temporary rows (D1197): ALTER TABLE HOLD, MsiViewModify with
+//              MSIMODIFY_INSERT_TEMPORARY on a view not executed, a key the
+//              table has, the row seen by a query and gone when the file is
+//              opened again. Windows does this for the database of a running
+//              install; that a database opened read-only takes it is minwine's
 //   cols.*     MsiViewGetColumnInfo's names and type texts
 //   record.*   records made here: counts, nulls, integers, strings and the
 //              ERROR_MORE_DATA protocol, W and A
@@ -210,6 +215,39 @@ static void view_tests(MSIHANDLE db) {
     MsiCloseHandle(v);
 }
 
+static void temporary_tests(void) {
+    MSIHANDLE db = 0, v = 0, rec = 0;
+    MsiOpenDatabaseW(PACKAGE, READONLY_W, &db);
+    check(MsiDatabaseOpenViewA(db, "ALTER TABLE `Property` HOLD", &v) == ERROR_SUCCESS, "temp.hold-open");
+    check(MsiViewExecute(v, 0) == ERROR_SUCCESS, "temp.hold");
+    MsiCloseHandle(v);
+
+    v = 0;
+    MsiDatabaseOpenViewA(db, "SELECT * FROM `Property`", &v);
+    MSIHANDLE row = MsiCreateRecord(2);
+    MsiRecordSetStringW(row, 1, L"Temporary");
+    MsiRecordSetStringW(row, 2, L"here");
+    check(MsiViewModify(v, MSIMODIFY_INSERT_TEMPORARY, row) == ERROR_SUCCESS, "temp.insert");
+    check(MsiViewModify(v, MSIMODIFY_INSERT_TEMPORARY, row) == ERROR_FUNCTION_FAILED, "temp.same-key");
+    check(MsiViewModify(v, MSIMODIFY_INSERT_TEMPORARY, 0) == ERROR_INVALID_HANDLE, "temp.no-record");
+    check(MsiViewModify(row, MSIMODIFY_INSERT_TEMPORARY, row) == ERROR_INVALID_HANDLE, "temp.not-a-view");
+    // Windows writes the database here, when it is open for that.
+    MsiRecordSetStringW(row, 1, L"Persistent");
+    observe("temp.insert-persistent", (long)MsiViewModify(v, MSIMODIFY_INSERT, row));
+    observe("temp.last-error-record", (long)(MsiGetLastErrorRecord() != 0));
+    MsiCloseHandle(row);
+    MsiCloseHandle(v);
+
+    const WCHAR *query = L"SELECT `Value` FROM `Property` WHERE `Property` = 'Temporary'";
+    rec = one_row(db, query, 0, NULL);
+    check(rec && wcscmp(text(rec, 1), L"here") == 0, "temp.selected");
+    MsiCloseHandle(rec);
+    MsiCloseHandle(db);
+    MsiOpenDatabaseW(PACKAGE, READONLY_W, &db);
+    check(one_row(db, query, 0, NULL) == 0, "temp.gone-when-opened-again");
+    MsiCloseHandle(db);
+}
+
 static void column_tests(MSIHANDLE db) {
     MSIHANDLE v = 0, names = 0, types = 0;
     MsiDatabaseOpenViewW(db, L"SELECT * FROM `Feature`", &v);
@@ -374,6 +412,9 @@ static void summary_tests(MSIHANDLE db) {
 static void handle_tests(void) {
     MSIHANDLE db = 0, v = 0, rec = 0;
     MsiOpenDatabaseW(PACKAGE, READONLY_W, &db);
+    WCHAR path[8];
+    DWORD room = 8;
+    check(MsiGetTargetPathW(db, L"TARGETDIR", path, &room) == ERROR_INVALID_HANDLE, "handles.not-a-session");
     MsiDatabaseOpenViewW(db, L"SELECT `Property` FROM `Property`", &v);
     MsiViewExecute(v, 0);
     check(MsiCloseHandle(db) == ERROR_SUCCESS, "handles.close-database");
@@ -395,6 +436,7 @@ int main(void) {
         summary_tests(db);
         MsiCloseHandle(db);
     }
+    temporary_tests();
     record_tests();
     handle_tests();
     printf("failures %d\n", failures);

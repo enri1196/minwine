@@ -13,6 +13,8 @@
 //! gives; none of them needs the interface, the connection or the pipe the
 //! message came from.
 
+pub mod x86;
+
 use core::sync::atomic::{AtomicU64, Ordering};
 
 /// `m_pData`.

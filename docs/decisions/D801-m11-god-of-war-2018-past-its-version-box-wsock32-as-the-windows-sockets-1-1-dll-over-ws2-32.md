@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-11
 - **Milestone:** M11
-- **Amended by:** D806, D1074
+- **Amended by:** D806, D1074, D1203
 - **Superseded by:** —
 
 **Decision.** With D799's version rule, God of War (2018) gets past its

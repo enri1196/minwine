@@ -271,6 +271,8 @@ struct Port {
     waiters: Vec<u64>,
     /// Its last handle closed: no packet is queued or removed any more.
     closed: bool,
+    /// How many packets left the queue: the oldest one's number is one more.
+    gone: u64,
 }
 
 /// Most packets [`Engine::post`] queues on a port when it is bounded (user
@@ -877,6 +879,7 @@ impl State {
             let Some(port) = self.port_mut(p) else { return };
             let n = max.clamp(1, MAX_REMOVE).min(port.packets.len());
             let packets: Vec<Packet> = port.packets.drain(..n).collect();
+            port.gone += n as u64;
             // The released thread counts as active from now on; its own end
             // of the wait must not count it again.
             port.active += 1;
@@ -896,6 +899,7 @@ impl State {
             return None;
         }
         let n = max.clamp(1, MAX_REMOVE).min(port.packets.len());
+        port.gone += n as u64;
         Some(port.packets.drain(..n).collect())
     }
 
@@ -1193,8 +1197,14 @@ impl Engine {
     /// one proxy per process.
     pub fn import(&self, fid: ObjId) -> Result<SyncObject, SyncError> {
         let fam = self.shared.family.get().ok_or(SyncError::Invalid)?;
-        let g = fam.lock();
-        if !fam.has_ref(&g, fid, fam.member()) {
+        self.import_with(&fam.lock(), fid)
+    }
+
+    /// As [`import`](Self::import), under the arena lock the caller holds. The
+    /// proxy must not be dropped under it: its drop takes the lock.
+    pub(crate) fn import_with(&self, g: &crate::family::Guard<'_>, fid: ObjId) -> Result<SyncObject, SyncError> {
+        let fam = self.shared.family.get().ok_or(SyncError::Invalid)?;
+        if !fam.has_ref(g, fid, fam.member()) {
             return Err(SyncError::Invalid);
         }
         let mut st = lock(&self.shared);
@@ -1864,12 +1874,18 @@ impl Engine {
     /// [`MAX_USER_PACKETS`] are queued. A closed port refuses it
     /// (`Abandoned`).
     pub fn post(&self, port: &SyncObject, packet: Packet, bounded: bool) -> Result<(), SyncError> {
+        self.post_numbered(port, packet, bounded).map(|_| ())
+    }
+
+    /// [`Self::post`], and the packet's number on the port, by which
+    /// [`Self::queued`] knows it (D1301): none on a port the family shares.
+    pub fn post_numbered(&self, port: &SyncObject, packet: Packet, bounded: bool) -> Result<Option<u64>, SyncError> {
         let id = self.id(port)?;
         if let Some((fam, fid)) = self.family_of(port) {
             // The family pool is the bound of every port (D277).
             let _ = bounded;
             let g = fam.lock();
-            return fam.post(&g, fid, packet);
+            return fam.post(&g, fid, packet).map(|()| None);
         }
         let mut st = lock(&self.shared);
         let p = st.port_mut(id).ok_or(SyncError::Invalid)?;
@@ -1880,10 +1896,18 @@ impl Engine {
             return Err(SyncError::Overflow);
         }
         p.packets.push_back(packet);
+        let number = p.gone + p.packets.len() as u64;
         st.release_removers(id);
         // What is left wakes the waits that observe the port.
         st.wake(id);
-        Ok(())
+        Ok(Some(number))
+    }
+
+    /// Is the packet `number` of `port` still queued there? Not known, and
+    /// then no, once the family shares the port.
+    pub fn queued(&self, port: &SyncObject, number: u64) -> bool {
+        let Ok(id) = self.id(port) else { return false };
+        self.family_of(port).is_none() && lock(&self.shared).port_mut(id).is_some_and(|p| !p.closed && p.gone < number)
     }
 
     /// Remove packets as `r` says (D267 item 7): associate the caller with
