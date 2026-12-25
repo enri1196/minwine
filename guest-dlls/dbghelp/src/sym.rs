@@ -10,11 +10,10 @@
 //! memory is read directly (a `ReadMemoryRoutine` is not called).
 
 use core::sync::atomic::{AtomicU32, Ordering};
-use nt_types::Ptr;
-use nt_types::SPtr;
+use nt_types::{Ptr, SPtr, narrow};
 
 use guest_common::field;
-use guest_common::ptr::{self, GuestPtr, addr_of, set_last_error};
+use guest_common::ptr::{self, Arg64, GuestFn, GuestPtr, addr_of, set_last_error};
 use guest_common::sync::SpinLock;
 use nt_types::abi::{LdrDataTableEntry, Peb, PebLdrData, StackFrame64, SymbolInfo};
 use pe_core::image::ImageExportDirectory;
@@ -278,6 +277,10 @@ pub extern "system" fn SymGetLineFromAddr64(h: SPtr, _addr: u64, _displacement: 
     fail(ERROR_INVALID_ADDRESS)
 }
 
+/// `PENUMLOADED_MODULES_CALLBACK64(ModuleName, ModuleBase, ModuleSize,
+/// UserContext)`: the base has 64 bits in a 32-bit program too.
+type LoadedModule = extern "system" fn(Ptr, Arg64, u32, Ptr) -> u32;
+
 /// Most modules `EnumerateLoadedModules64` lists.
 const MAX_MODULES: usize = 1024;
 
@@ -317,7 +320,8 @@ pub extern "system" fn EnumerateLoadedModules64(_h: SPtr, callback: Ptr, context
         if !module_path(base, &mut name) {
             continue;
         }
-        if ptr::call4(callback, addr_of(&mut name), base, u64::from(size), context) as u32 == 0 {
+        let callback = GuestFn::<LoadedModule>::new(callback);
+        if callback.call((narrow(addr_of(&mut name)), Arg64(base), size, narrow(context))) == 0 {
             break;
         }
     }

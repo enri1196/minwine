@@ -121,7 +121,7 @@ fn enum_props(hwnd: u64, f: u64, data: u64, ex: bool, ansi: bool) -> i32 {
     let mut last = -1;
     for PropEntry { atom, value } in list.iter() {
         let Some((name, _keep)) = enum_name(atom, ansi) else { continue };
-        last = if ex { ptr::call4(f, hwnd, name, value, data) } else { ptr::call4(f, hwnd, name, value, 0) } as i32;
+        last = if ex { ptr::call4(f, hwnd, name, value, data) } else { ptr::call3(f, hwnd, name, value) } as i32;
         if last == 0 {
             break;
         }
