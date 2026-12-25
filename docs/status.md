@@ -2552,6 +2552,9 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   `ERROR_PRIVILEGE_NOT_HELD`. Missing are `DuplicateToken(Ex)`, `SetTokenInformation`,
   `PrivilegeCheck`, `AdjustTokenGroups`, `CreateRestrictedToken`,
   `ImpersonateAnonymousToken` and `AccessCheckByType(ResultList)`.
+- advapi32's services (P09, D1308), in both widths: services created, configured, listed,
+  secured and deleted in the prefix's registry, and notifications of a program's own changes.
+  Nothing starts a service: `StartService` fails with `ERROR_SERVICE_NO_THREAD`.
 - advapi32's CryptoAPI (P09, D1309), in both widths: session keys and RSA pairs made,
   derived, imported, exported and duplicated, RC2, RC4, DES, 3DES and AES, HMAC, PKCS #1
   signatures, key containers in the prefix's registry (protected by its own DPAPI only) and

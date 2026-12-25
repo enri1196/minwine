@@ -121,6 +121,7 @@ pub mod reloc;
 pub mod rw_resource;
 #[rustfmt::skip]
 mod script_data;
+pub mod scm;
 pub mod scripts;
 pub mod sddl;
 pub mod secdesc;

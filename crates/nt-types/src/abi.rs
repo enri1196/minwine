@@ -378,7 +378,7 @@ pub use rtl::{
     OsVersionInfoExW, RtlBalancedNode, RtlBitmap, RtlCriticalSection, RtlHeapUsage, RtlHeapWalkEntry, SlistHeader,
     function_table_type,
 };
-pub use service::HmacInfo;
+pub use service::{HmacInfo, ServiceControlStatusReasonParams, ServiceFailureActions, ServiceNotify};
 // Not yet ported to i686 (D1127): visible inside nt-types only.
 #[cfg(target_pointer_width = "32")]
 pub(crate) use rtl::{
