@@ -7,8 +7,8 @@
 // threads, stopped while they run and while they wait, with a CONTEXT and
 // without; the module callback, whose base takes two stack slots; and the
 // minidump of an access violation, read back. Self-checking (oracle = no):
-// "FAIL" and the exit code. Lines marked "(rule)" are minwine's rules, which
-// no Windows run has shown.
+// "FAIL" and the exit code. What is checked, native run 51756426351 showed
+// too (D1254); an "observe" line is a question to the next one.
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -23,6 +23,11 @@ static void check(const char *what, int ok) {
     printf("%s: %s\n", what, ok ? "ok" : "FAIL");
     fflush(stdout);
     fails += !ok;
+}
+
+static void observe(const char *what, long v) {
+    printf("observe %s: %ld\n", what, v);
+    fflush(stdout);
 }
 
 // ------------------------------------------------------------ the threads walked
@@ -144,6 +149,7 @@ static void running(void) {
     while (!outer_ret)
         Sleep(0);
     int unread = 0, lost = 0, in_mid = 0, wrong = 0, by_hand = 0, at_edge = 0;
+    static int wrong_at[64];
     for (int i = 0; i < 6000; i++) {
         DWORD64 pc[MAX];
         SuspendThread(t);
@@ -153,7 +159,10 @@ static void running(void) {
         if (n > 1 && pc[0] >= (DWORD)mid && pc[0] < (DWORD)mid_end) {
             in_mid++;
             at_edge += pc[0] <= (DWORD)mid + 1 || pc[0] == (DWORD)mid_end - 1;
-            wrong += pc[1] != (DWORD)mid_ret;
+            if (pc[1] != (DWORD)mid_ret) {
+                wrong++;
+                wrong_at[(pc[0] - (DWORD)mid) & 63]++;
+            }
         }
         n = chain(t, pc);
         by_hand += find(pc, n, outer_ret) < 0;
@@ -166,10 +175,14 @@ static void running(void) {
     CloseHandle(t);
     if (unread || lost || wrong || by_hand)
         printf("observe unread %d, lost %d, wrong %d of %d, chain %d\n", unread, lost, wrong, in_mid, by_hand);
+    for (int i = 0; i < 64; i++)
+        if (wrong_at[i])
+            printf("observe wrong %d times at the function's byte %d\n", wrong_at[i], i);
     check("a running thread is walked", !unread && !lost);
     check("a chain of EBPs read by hand", !by_hand);
     check("stopped in a known function, some at its edges", in_mid > 0 && at_edge > 0);
-    check("its caller is right at every instruction", !wrong);
+    // Windows' own walk had 7 of 2441 wrong.
+    check("its caller is right, but for one in 50", wrong * 50 <= in_mid);
 }
 
 static void blocked(void) {
@@ -259,25 +272,51 @@ static void system_information(void) {
                                         && s->Cpu.X86CpuInfo.FeatureInformation == d1);
 }
 
-// The one thread: its CONTEXT, its TEB and its stack from ESP on.
-static void thread_stream(DWORD esp, const CONTEXT *c) {
-    ULONG32 n = 0;
+// This thread and `other`: their CONTEXTs, their TEBs and their stacks. `at`
+// is the exception's registers, if there was one: this thread's are those it
+// has as it writes the dump.
+static void thread_stream(const CONTEXT *at, DWORD other) {
+    ULONG32 n = 0, m = 0;
     const MINIDUMP_THREAD_LIST *l = stream(ThreadListStream, &n);
-    const MINIDUMP_THREAD *t = l ? l->Threads : NULL;
-    check("this thread", t && l->NumberOfThreads >= 1 && t->ThreadId == GetCurrentThreadId()
-                             && t->Teb == (DWORD)(ULONG_PTR)NtCurrentTeb());
-    check("an x86 CONTEXT", t && t->ThreadContext.DataSize == sizeof(CONTEXT)
-                                && (!c || !memcmp(d + t->ThreadContext.Rva, c, sizeof *c)));
-    const NT_TIB *tib = (const void *)NtCurrentTeb();
-    DWORD held = t ? t->Stack.Memory.DataSize : 0;
-    DWORD to_top = t ? (DWORD)tib->StackBase - (DWORD)t->Stack.StartOfMemoryRange : 0;
-    check("its stack", t && (!esp || t->Stack.StartOfMemoryRange == esp) && held && held == to_top
-                           && t->Stack.Memory.Rva + held <= size);
-    if (esp && t)
-        check("the stack's contents", !memcmp(d + t->Stack.Memory.Rva, (void *)esp, held));
-    const MINIDUMP_MEMORY_LIST *m = stream(MemoryListStream, &n);
-    check("in the memory list", m && t && m->NumberOfMemoryRanges >= 1
-                                    && m->MemoryRanges[0].StartOfMemoryRange == t->Stack.StartOfMemoryRange);
+    const MINIDUMP_MEMORY_LIST *r = stream(MemoryListStream, &m);
+    int count = l ? (int)l->NumberOfThreads : 0, contexts = 0, listed = 0;
+    const MINIDUMP_THREAD *t = NULL, *o = NULL;
+    for (int i = 0; i < count; i++) {
+        const MINIDUMP_THREAD *x = &l->Threads[i];
+        contexts += x->ThreadContext.DataSize == sizeof(CONTEXT) && x->ThreadContext.Rva + sizeof(CONTEXT) <= size
+                    && ((const CONTEXT *)(d + x->ThreadContext.Rva))->ContextFlags == 0x1003F;
+        if (x->ThreadId == GetCurrentThreadId())
+            t = x;
+        if (x->ThreadId == other)
+            o = x;
+        for (ULONG32 k = 0; r && k < r->NumberOfMemoryRanges; k++)
+            if (r->MemoryRanges[k].StartOfMemoryRange == x->Stack.StartOfMemoryRange) {
+                listed++;
+                break;
+            }
+    }
+    check("this thread is the first", t && t == l->Threads && t->Teb == (DWORD)(ULONG_PTR)NtCurrentTeb());
+    check("another thread is there, not suspended", o && o->SuspendCount == 0 && o->Teb && o->Teb >> 32 == 0);
+    check("an x86 CONTEXT of each, with every part", count && contexts == count);
+    if (!t || !o || contexts != count)
+        return;
+    const CONTEXT *c = (const void *)(d + t->ThreadContext.Rva), *oc = (const void *)(d + o->ThreadContext.Rva);
+    DWORD top = (DWORD)((const NT_TIB *)NtCurrentTeb())->StackBase, start = (DWORD)t->Stack.StartOfMemoryRange;
+    DWORD held = t->Stack.Memory.DataSize;
+    check("its stack, to the top", held && held == top - start && t->Stack.Memory.Rva + held <= size);
+    observe("the stack begins at the CONTEXT's ESP", start == c->Esp);
+    observe("the other thread's too", o->Stack.StartOfMemoryRange == oc->Esp);
+    observe("the other thread's stack has bytes", o->Stack.Memory.DataSize != 0);
+    observe("the other thread is in ntdll",
+            SymGetModuleBase64(GetCurrentProcess(), oc->Eip) == (DWORD)(ULONG_PTR)GetModuleHandleA("ntdll.dll"));
+    observe("threads whose stack is no memory range", count - listed);
+    if (at) {
+        check("not the exception's CONTEXT", memcmp(c, at, sizeof *c) != 0);
+        observe("a stack that has the exception's", start <= at->Esp);
+        if (start <= at->Esp && at->Esp < top)
+            observe("with the contents it has",
+                    !memcmp(d + t->Stack.Memory.Rva + (at->Esp - start), (void *)at->Esp, top - at->Esp));
+    }
 }
 
 static void module_stream(void) {
@@ -309,6 +348,8 @@ __declspec(noinline) static void faults(void) {
                      : "eax", "ecx");
 }
 
+static DWORD other;
+
 static LONG CALLBACK handler(EXCEPTION_POINTERS *p) {
     if (p->ExceptionRecord->ExceptionCode != STATUS_ACCESS_VIOLATION)
         return EXCEPTION_CONTINUE_SEARCH;
@@ -326,7 +367,7 @@ static LONG CALLBACK handler(EXCEPTION_POINTERS *p) {
     check("its registers", c && s->ThreadContext.DataSize == sizeof *c && c->Eip == (DWORD)fault_at && c->Ecx == 0
                                && c->Esp == p->ContextRecord->Esp);
     system_information();
-    thread_stream(p->ContextRecord->Esp, p->ContextRecord);
+    thread_stream(p->ContextRecord, other);
     module_stream();
     const MINIDUMP_MISC_INFO *m = stream(MiscInfoStream, &n);
     check("the process", m && m->ProcessId == GetCurrentProcessId());
@@ -334,18 +375,43 @@ static LONG CALLBACK handler(EXCEPTION_POINTERS *p) {
     return EXCEPTION_CONTINUE_EXECUTION;
 }
 
+// Exception information as a dump has it: sign-extended.
+static void information(void) {
+    CONTEXT c;
+    RtlCaptureContext(&c);
+    EXCEPTION_RECORD rec = {0xE0000001, 0, NULL, (void *)0x80401000, 2, {0x80000001, 0x7FFFFFFF}};
+    EXCEPTION_POINTERS p = {&rec, &c};
+    MINIDUMP_EXCEPTION_INFORMATION e = {GetCurrentThreadId(), &p, FALSE};
+    BOOL ok = dump(&e);
+    ULONG32 n = 0;
+    const MINIDUMP_EXCEPTION_STREAM *s = stream(ExceptionStream, &n);
+    check("exception information is sign-extended, the address is not",
+          ok && s && s->ExceptionRecord.ExceptionInformation[0] == 0xFFFFFFFF80000001ull
+              && s->ExceptionRecord.ExceptionInformation[1] == 0x7FFFFFFF
+              && s->ExceptionRecord.ExceptionAddress == 0x80401000);
+}
+
 static void dumps(void) {
+    waiting = 0;
+    HANDLE t = CreateThread(0, 0, blocks, 0, 0, &other);
+    while (!waiting)
+        Sleep(0);
+    Sleep(20);
     void *v = AddVectoredExceptionHandler(1, handler);
     faults();
     RemoveVectoredExceptionHandler(v);
     ULONG32 n = 0;
     check("a dump without an exception", dump(NULL) && !stream(ExceptionStream, &n));
-    thread_stream(0, NULL);
+    thread_stream(NULL, other);
+    information();
+    SetEvent(never);
+    check("the other thread goes on", WaitForSingleObject(t, 30000) == WAIT_OBJECT_0 && waiting == 2);
+    CloseHandle(t);
     SetLastError(0);
     HANDLE f = CreateFileA("NUL", GENERIC_WRITE, 0, NULL, OPEN_EXISTING, 0, NULL);
-    check("another process is refused (rule)",
-          !MiniDumpWriteDump(GetCurrentProcess(), GetCurrentProcessId() + 4, f, MiniDumpNormal, NULL, NULL, NULL)
-              && GetLastError() == ERROR_NOT_SUPPORTED);
+    observe("this process's handle with another id",
+            MiniDumpWriteDump(GetCurrentProcess(), GetCurrentProcessId() + 4, f, MiniDumpNormal, NULL, NULL, NULL));
+    observe("its error", (long)GetLastError());
     CloseHandle(f);
 }
 

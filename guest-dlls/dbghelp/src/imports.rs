@@ -10,11 +10,16 @@ guest_common::imports! { "minwine_ntdll", raw_ntdll;
     fn RtlImageDirectoryEntryToData(base: Ptr, mapped: u8, entry: u16, size: Ptr) -> u64;
     fn LdrLockLoaderLock(flags: u32, state: Ptr, cookie: Ptr) -> u32;
     fn LdrUnlockLoaderLock(flags: u32, cookie: Ptr) -> u32;
-    fn RtlCaptureContext(context: Ptr) -> ();
     fn RtlUnicodeToMultiByteN(out: Ptr, out_len: u32, written: Ptr, input: Ptr, in_len: u32) -> u32;
     fn NtWriteFile(file: SPtr, event: SPtr, apc: Ptr, ctx: Ptr, iosb: Ptr, buffer: Ptr, length: u32, offset: Ptr, key: Ptr) -> u32;
     fn NtQueryVirtualMemory(process: SPtr, address: Ptr, class: u32, info: Ptr, length: Ptr, ret: Ptr) -> u32;
     fn NtQuerySystemTime(time: Ptr) -> u32;
+    fn NtGetNextThread(process: SPtr, thread: SPtr, access: u32, attributes: u32, flags: u32, out: Ptr) -> u32;
+    fn NtQueryInformationThread(thread: SPtr, class: u32, info: Ptr, length: u32, ret: Ptr) -> u32;
+    fn NtSuspendThread(thread: SPtr, previous: Ptr) -> u32;
+    fn NtResumeThread(thread: SPtr, previous: Ptr) -> u32;
+    fn NtGetContextThread(thread: SPtr, context: Ptr) -> u32;
+    fn NtClose(handle: SPtr) -> u32;
     fn NtQueryInformationProcess(process: SPtr, class: u32, info: Ptr, length: u32, ret: Ptr) -> u32;
 }
 
