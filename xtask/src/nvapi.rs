@@ -74,7 +74,7 @@ pub fn stage_into(root: &Path, nvapi: &DxvkNvapi, dst: &Path, lic: &Path) -> Res
         std::fs::copy(third.join(name), lic.join(name)).map_err(|e| format!("{}: {e}", lic.join(name).display()))?;
     }
     println!(
-        "{}: staged {} DLL into {}, {} into {} and the licence into {}",
+        "{}: staged {} DLLs into {}, {} into {} and the licence into {}",
         nvapi.archive.label(),
         nvapi.dlls.len(),
         dst.display(),

@@ -543,6 +543,8 @@ static void kmt_adapter(int i, const AdapterInfo *a) {
     LONG s_seg = qai(a->handle, 3, seg, sizeof seg);
     LONG s_umd = qai(a->handle, 18, &umd, 8);
     LONG s_reg = qai(a->handle, 8, registry_info, sizeof registry_info);
+    unsigned wddm27 = 0;
+    LONG s_wddm27 = qai(a->handle, 70, &wddm27, 4);
     char name[128];
     int n = 0;
     for (; n < 127 && registry_info[2 * n]; n++)
@@ -584,6 +586,9 @@ static void kmt_adapter(int i, const AdapterInfo *a) {
     out(name);
     out("\"\n");
     fail_if(st_addr || s_type || s_wddm || s_count || s_ids || s_seg || s_umd || s_reg, "a listed adapter's answers");
+    // Hardware scheduling: an NVIDIA card's only (D1269).
+    int nvidia = ids[1] == 0x10DE;
+    fail_if(s_wddm27 != (nvidia ? 0 : STATUS_NOT_SUPPORTED_) || wddm27 != (nvidia ? 7u : 0u), "the WDDM 2.7 caps");
     fail_if(a->handle == 0 || a->precise != 0, "the record's handle and flag");
     fail_if(a->luid_high != 0 || a->luid_low != 0x1000u + (unsigned)i, "the LUIDs in order from ADAPTER_LUID (D825)");
     fail_if(count != 1 || wddm != 3200 || !(type & 1), "one physical adapter, WDDM 3.2, renders");
@@ -732,9 +737,9 @@ static void expect_injected(void) {
 
 // The mode word on the command line, "host" without one.
 static const char *mode_word(void) {
-    static const char *const modes[] = {"injected", "absent", "amd"};
+    static const char *const modes[] = {"injected", "absent", "amd", "dlss-off"};
     const WCHAR *cl = GetCommandLineW();
-    for (unsigned m = 0; m < 3; m++)
+    for (unsigned m = 0; m < 4; m++)
         for (unsigned i = 1; cl[i]; i++) {
             unsigned j = 0;
             while (modes[m][j] && cl[i + j] == (WCHAR)modes[m][j])
@@ -755,12 +760,35 @@ void entry(void) {
     check("system32-nvapi64", nv == 1);
     check("system32-atiadlxy", aty == 1);
     fail_if(aty == 1, "atiadlxy.dll (the 32-bit name) is not provided");
+    // DLSS (D1269): with nvapi64.dll, unless MINWINE_DLSS=0 turned it off.
+    int dlss = nv == 1 && !eq(mode, "dlss-off");
+#ifdef _WIN64
+    int nvof = in_system32("nvofapi64.dll");
+    check("system32-nvofapi64", nvof == 1);
+    fail_if(nvof != dlss, "nvofapi64.dll is present exactly with DLSS");
+#endif
+    // Services\nvlddmkm\NGXCore, in memory.
+    HKEY ngx_k = 0;
+    LONG ngx_open = RegOpenKeyExA(HKEY_LOCAL_MACHINE, "SYSTEM\\CurrentControlSet\\Services\\nvlddmkm\\NGXCore", 0,
+                                  KEY_READ, &ngx_k);
+    int ngx_ok = 0;
+    if (ngx_open == 0) {
+        char fp[64], np[64];
+        DWORD fpn = sizeof fp, npn = sizeof np, ft = 0, nt = 0;
+        if (RegQueryValueExA(ngx_k, "FullPath", 0, &ft, (BYTE *)fp, &fpn) == 0 && ft == REG_SZ &&
+            RegQueryValueExA(ngx_k, "NGXPath", 0, &nt, (BYTE *)np, &npn) == 0 && nt == REG_SZ &&
+            eq(fp, "C:\\Windows\\System32") && eq(np, "C:\\Windows\\System32"))
+            ngx_ok = 1;
+        RegCloseKey(ngx_k);
+    }
+    check("ngx-core-key", ngx_ok);
+    fail_if(ngx_ok != dlss || (!dlss && ngx_open != ERROR_FILE_NOT_FOUND), "Services\\nvlddmkm\\NGXCore is there exactly with DLSS");
     if (HAS_ADL)
         adl();
     nvapi();
     kmt();
     power();
-    if (eq(mode, "injected")) {
+    if (eq(mode, "injected") || eq(mode, "dlss-off")) {
         expect_injected();
         fail_if(ati != HAS_ADL || nv != 1, "both DLLs present");
     }

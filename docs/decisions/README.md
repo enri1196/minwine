@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-1229 entries: 1216 active, 13 superseded.
+1230 entries: 1217 active, 13 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -860,8 +860,8 @@ is in `claude.md`, section "Decisions".
 | D845 | M11: one display driver identity, the display class keys served in memory | active | M11 | D1062 | — | [D845-m11-one-display-driver-identity-the-display-class-keys-served-in-memory.md](D845-m11-one-display-driver-identity-the-display-class-keys-served-in-memory.md) |
 | D846 | M11: the AMD driver identity is a chosen Adrenalin release, 26.11.2, overridable in the prefix | active | M11 | D1062 | — | [D846-m11-the-amd-driver-identity-is-a-chosen-adrenalin-release-26-11-2-overridable-in-the-prefix.md](D846-m11-the-amd-driver-identity-is-a-chosen-adrenalin-release-26-11-2-overridable-in-the-prefix.md) |
 | D847 | M11: the NVIDIA driver identity is the host driver's version in its Windows forms | active | M11 | D1080 | — | [D847-m11-the-nvidia-driver-identity-is-the-host-driver-s-version-in-its-windows-forms.md](D847-m11-the-nvidia-driver-identity-is-the-host-driver-s-version-in-its-windows-forms.md) |
-| D848 | M11: atiadlxx.dll and nvapi64.dll, present only for their vendor's cards | active | M11 | D856, D857, D1062, D1080, D1172 | — | [D848-m11-atiadlxx-dll-and-nvapi64-dll-present-only-for-their-vendor-s-cards.md](D848-m11-atiadlxx-dll-and-nvapi64-dll-present-only-for-their-vendor-s-cards.md) |
-| D849 | M11: gdi32 enumerates and describes adapters through D3DKMT, from the display driver identity | active | M11 | D857 | — | [D849-m11-gdi32-enumerates-and-describes-adapters-through-d3dkmt-from-the-display-driver-identity.md](D849-m11-gdi32-enumerates-and-describes-adapters-through-d3dkmt-from-the-display-driver-identity.md) |
+| D848 | M11: atiadlxx.dll and nvapi64.dll, present only for their vendor's cards | active | M11 | D856, D857, D1062, D1080, D1172, D1269 | — | [D848-m11-atiadlxx-dll-and-nvapi64-dll-present-only-for-their-vendor-s-cards.md](D848-m11-atiadlxx-dll-and-nvapi64-dll-present-only-for-their-vendor-s-cards.md) |
+| D849 | M11: gdi32 enumerates and describes adapters through D3DKMT, from the display driver identity | active | M11 | D857, D1269 | — | [D849-m11-gdi32-enumerates-and-describes-adapters-through-d3dkmt-from-the-display-driver-identity.md](D849-m11-gdi32-enumerates-and-describes-adapters-through-d3dkmt-from-the-display-driver-identity.md) |
 | D850 | M11: the clock rates and DXGI adapter fields a game reports, which come from minwine and which do not | active | M11 | — | — | [D850-m11-the-clock-rates-and-dxgi-adapter-fields-a-game-reports-which-come-from-minwine-and-which-do-not.md](D850-m11-the-clock-rates-and-dxgi-adapter-fields-a-game-reports-which-come-from-minwine-and-which-do-not.md) |
 | D851 | Guest diagnostics fit a game run: 4096 lines, a host variable, repeats dropped, and Steam's notices folded (amends D804) | active | M11 | — | — | [D851-guest-diagnostics-fit-a-game-run-4096-lines-a-host-variable-repeats-dropped-and-steam-s-notices-folded-amends-d804.md](D851-guest-diagnostics-fit-a-game-run-4096-lines-a-host-variable-repeats-dropped-and-steam-s-notices-folded-amends-d804.md) |
 | D852 | M11: xinput1_3, xinput1_2 and xinput1_1 as minwine guest DLLs over xinput1_4, and three absent DLLs for Hogwarts Legacy (amends D444, D770) | active | M11 | D855, D858, D902 | — | [D852-m11-xinput1-3-xinput1-2-and-xinput1-1-as-minwine-guest-dlls-over-xinput1-4-and-three-absent-dlls-for-hogwarts-legacy.md](D852-m11-xinput1-3-xinput1-2-and-xinput1-1-as-minwine-guest-dlls-over-xinput1-4-and-three-absent-dlls-for-hogwarts-legacy.md) |
@@ -1086,7 +1086,7 @@ is in `claude.md`, section "Decisions".
 | D1077 | A DLL freed while the process exits stays loaded (amends D55) | active | M11 | — | — | [D1077-a-dll-freed-while-the-process-exits-stays-loaded.md](D1077-a-dll-freed-while-the-process-exits-stays-loaded.md) |
 | D1078 | A DLL detaches once, whatever its detach does (amends D55) | active | M11 | — | — | [D1078-a-dll-detaches-once-whatever-its-detach-does.md](D1078-a-dll-detaches-once-whatever-its-detach-does.md) |
 | D1079 | The heap releases nothing once process exit has begun (amends D48, D393) | active | M11 | — | — | [D1079-the-heap-releases-nothing-once-process-exit-has-begun.md](D1079-the-heap-releases-nothing-once-process-exit-has-begun.md) |
-| D1080 | DXVK-NVAPI replaces minwine's own nvapi64.dll | active | M11 | D1170 | — | [D1080-dxvk-nvapi-replaces-minwine-s-own-nvapi64-dll.md](D1080-dxvk-nvapi-replaces-minwine-s-own-nvapi64-dll.md) |
+| D1080 | DXVK-NVAPI replaces minwine's own nvapi64.dll | active | M11 | D1170, D1269 | — | [D1080-dxvk-nvapi-replaces-minwine-s-own-nvapi64-dll.md](D1080-dxvk-nvapi-replaces-minwine-s-own-nvapi64-dll.md) |
 | D1081 | A Steam launch passes its DXVK_* and VKD3D_* variables to the game (amends D813, D866) | active | M11 | — | — | [D1081-a-steam-launch-passes-its-dxvk-and-vkd3d-variables-to-the-game.md](D1081-a-steam-launch-passes-its-dxvk-and-vkd3d-variables-to-the-game.md) |
 | D1082 | `compat-tool install` copies the FFmpeg libraries (amends D812, D1008) | active | M11 | — | — | [D1082-compat-tool-install-copies-the-ffmpeg-libraries.md](D1082-compat-tool-install-copies-the-ffmpeg-libraries.md) |
 | D1083 | xtask reads its dependency pins from a TOML file (amends D10) | active | M11 | — | — | [D1083-xtask-reads-its-dependency-pins-from-a-toml-file.md](D1083-xtask-reads-its-dependency-pins-from-a-toml-file.md) |
@@ -1254,5 +1254,6 @@ is in `claude.md`, section "Decisions".
 | D1266 | M11: Windows keeps a pool wait's object after its handle is closed, and minwine does not yet | active | M11 | — | — | [D1266-m11-windows-keeps-a-pool-wait-s-object-after-its-handle-is-closed-and-minwine-does-not-yet.md](D1266-m11-windows-keeps-a-pool-wait-s-object-after-its-handle-is-closed-and-minwine-does-not-yet.md) |
 | D1267 | M11: a 32-bit process gets mfplat's observed answers, and the probe goes on after a fault | active | M11 | — | — | [D1267-m11-a-32-bit-process-gets-mfplat-s-observed-answers-and-the-probe-goes-on-after-a-fault.md](D1267-m11-a-32-bit-process-gets-mfplat-s-observed-answers-and-the-probe-goes-on-after-a-fault.md) |
 | D1268 | M11: a certificate is never returned as its own issuer | active | M11 | — | — | [D1268-m11-a-certificate-is-never-returned-as-its-own-issuer.md](D1268-m11-a-certificate-is-never-returned-as-its-own-issuer.md) |
+| D1269 | M11: DLSS through the host driver's NGX DLLs, on NVIDIA cards only (amends D848, D849, D1080) | active | M11 | — | — | [D1269-m11-dlss-through-the-host-driver-s-ngx-dlls-on-nvidia-cards.md](D1269-m11-dlss-through-the-host-driver-s-ngx-dlls-on-nvidia-cards.md) |
 
 <!-- index:end -->

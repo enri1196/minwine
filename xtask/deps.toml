@@ -147,15 +147,16 @@ file = "vkd3d-proton-3.2.tar.zst"
 unpack_dir = "target/deps"
 check_path = "vkd3d-proton-3.2/x64/d3d12core.dll"
 
-# NVIDIA's NVAPI over DXVK and vkd3d-proton, loaded unmodified (D1080).
-# `nvofapi64.dll` (optical flow) is not staged. The licence is the asset's
-# LICENSE, byte for byte. `tests` is upstream's test program in dll_dir: it links
-# DXVK-NVAPI's code rather than loading `nvapi64.dll`, only `nvapi-check` runs
-# it, and it is never staged or shipped.
+# NVIDIA's NVAPI and Optical Flow API over DXVK and vkd3d-proton, loaded
+# unmodified (D1080, D1269). The licence is the asset's LICENSE, byte for byte.
+# `tests` is upstream's test program in dll_dir: it links DXVK-NVAPI's code
+# rather than loading `nvapi64.dll`, only `nvapi-check` runs it, and it is
+# never staged or shipped.
 [dxvk-nvapi]
 dll_dir = "x64"
 dlls = [
     { name = "nvapi64.dll", sha256 = "b22c6acdbae08a4ff97fe846e55afb40d9730a6eec7026bfbe54bcf96607c42d" },
+    { name = "nvofapi64.dll", sha256 = "85f563bb7367ada7b54b6fb492c09b833fc377a397d167f396f3d9050c81f6a7" },
 ]
 # The 32-bit one, for SysWOW64 (D1170).
 dll32_dir = "x32"

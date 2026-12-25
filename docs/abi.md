@@ -6888,6 +6888,15 @@ Two diagnostics, off unless minwine's host environment sets them.
     `System32`, D859) only on a host with an AMD card, and hidden on any
     host when the run's environment has `MINWINE_FSR_UPGRADE=0` or `off`
     (`runtime::display_devices::FSR_UPGRADE_VAR`).
+  - `D3DKMTQueryAdapterInfo` type 70 (`KMTQAITYPE_WDDM_2_7_CAPS`) on an
+    NVIDIA adapter answers a u32 of 7 (hardware scheduling supported, enabled,
+    enabled by default); on another vendor's it is `STATUS_NOT_SUPPORTED`
+    (D1269).
+  - `nvofapi64.dll`, `_nvngx.dll` and `nvngx.dll` are shown in `System32`, and
+    `HKLM\SYSTEM\CurrentControlSet\Services\nvlddmkm\NGXCore` exists
+    (`NGXPath` and `FullPath`, `REG_SZ`, `C:\Windows\System32`), only with an
+    NVIDIA card under NVIDIA's own driver, and not when the run's environment
+    has `MINWINE_DLSS=0` or `off` (`runtime::display_devices::DLSS_VAR`, D1269).
   - The test file of `MINWINE_TEST_GPUS` takes `amdgpu-info MINOR FAMILY
     EXTERNAL_REV` (hex) after a card's line.
 

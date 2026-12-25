@@ -4,6 +4,7 @@ mod compat;
 mod fsr;
 mod game_log;
 mod host_roots;
+mod ngx;
 mod prefix;
 mod shared_profile;
 mod valve;
@@ -429,6 +430,20 @@ fn configure(o: &RunOpts) -> std::io::Result<runtime::RunConfig> {
         Ok(Some(line)) => eprintln!("minwine: {line}"),
         Ok(None) => {}
         Err(e) => eprintln!("minwine: fsr4: {e}; the FSR upgrade is off for this run"),
+    }
+    // Host NVIDIA driver's NGX libraries (_nvngx.dll, nvngx.dll), linked into
+    // System32 when NVIDIA's kernel driver is loaded and the active System32
+    // provides the NVIDIA stack (hidden on other hosts, D848).
+    let has_nvapi = system32.as_deref().is_some_and(|dir| dir.join("nvapi64.dll").is_file())
+        || prefix.system32().join("nvapi64.dll").is_file();
+    let ngx_dir = has_nvapi
+        .then(|| {
+            platform::gpu::nvidia_version(Path::new("/")).and_then(|_| platform::gpu::nvidia_ngx_dir(Path::new("/")))
+        })
+        .flatten();
+    match ngx::link_into(prefix.system32(), ngx_dir.as_deref()) {
+        Ok(lines) => lines.iter().for_each(|line| eprintln!("minwine: {line}")),
+        Err(e) => eprintln!("minwine: ngx: {e}; DLSS may be unavailable for this run"),
     }
     // D1130: the 32-bit guest DLLs beside the 64-bit ones (D1129), into the
     // prefix's SysWOW64. Where a set overlays System32, the 32-bit one beside

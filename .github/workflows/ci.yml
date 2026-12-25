@@ -131,7 +131,7 @@ jobs:
       # By name, because `conformance` alone runs the cases up to M8: nvapi64.dll is there only with an
       # NVIDIA card under NVIDIA's driver (D848), from invented cards, and a heap keeps its blocks once
       # exit has begun (D1079). None needs a GPU. `m11_nvapi_d3d` needs one with ray tracing: local only.
-      - run: timeout 600s cargo xtask conformance m11_gpu_driver m11_gpu_driver_amd m11_gpu_driver_absent m11_exit_heap
+      - run: timeout 600s cargo xtask conformance m11_gpu_driver m11_gpu_driver_dlss_off m11_gpu_driver_amd m11_gpu_driver_absent m11_exit_heap
       # OpenGL needs a window: the display is a headless sway of this step's own, drawing in software, and it
       # ends with the step. Zink on lavapipe, llvmpipe as minwine's fallback without a Vulkan driver, and
       # llvmpipe as a program asks for it. `m10_gl_zink` needs a hardware Vulkan driver: local only.

@@ -61,6 +61,8 @@ pub struct DeviceKey {
 
 /// The last component of a monitor's key.
 const DEVICE_PARAMETERS: &str = "Device Parameters";
+/// The last component of NVIDIA's NGXCore service key.
+const NGX_CORE: &str = "NGXCore";
 
 /// What computes the device keys, until an open needs them (D1062).
 struct DeviceSource(Box<ComputeDevices>);
@@ -87,7 +89,8 @@ impl DeviceKey {
     }
 
     /// Can `path`, below `CurrentControlSet`, name a device key: a monitor's
-    /// `Device Parameters` or a display adapter's class key? Any case.
+    /// `Device Parameters`, a display adapter's class key, or NVIDIA's
+    /// `Services\nvlddmkm\NGXCore`? Any case.
     pub fn may_name(path: &str) -> bool {
         const DISPLAY_CLASS: &str = "{4d36e968-e325-11ce-bfc1-08002be10318}";
         let comps: Vec<&str> = path.split('\\').collect();
@@ -97,6 +100,7 @@ impl DeviceKey {
             [c, k, class, n] => {
                 is(c, "Control") && is(k, "Class") && is(class, DISPLAY_CLASS) && Self::is_instance_number(n)
             }
+            [s, d, leaf] => is(s, "Services") && is(d, "nvlddmkm") && is(leaf, NGX_CORE),
             _ => false,
         }
     }
@@ -104,7 +108,9 @@ impl DeviceKey {
     /// Can `leaf` be the last component of a name [`DeviceKey::may_name`]
     /// accepts?
     fn may_be_leaf(leaf: &str) -> bool {
-        Self::is_instance_number(leaf) || leaf.eq_ignore_ascii_case(DEVICE_PARAMETERS)
+        Self::is_instance_number(leaf)
+            || leaf.eq_ignore_ascii_case(DEVICE_PARAMETERS)
+            || leaf.eq_ignore_ascii_case(NGX_CORE)
     }
 
     /// `NNNN`.

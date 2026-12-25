@@ -99,6 +99,9 @@ FSR 4 through AMD's provider DLL, which minwine never ships: a game started
 from Steam takes it from your installed Proton Experimental, and
 `minwine fsr4 install` downloads it otherwise (`MINWINE_FSR_UPGRADE=0` turns
 it off for a run).
+On an NVIDIA card under NVIDIA's own driver, games find the DLSS files that the
+driver installs (`MINWINE_DLSS=0` hides them for a run); minwine's own tests have
+not run on one.
 Everything else that works, feature by feature, is in
 [`docs/status.md`](docs/status.md).
 

@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-23
 - **Milestone:** M11
-- **Amended by:** D1170
+- **Amended by:** D1170, D1269
 - **Superseded by:** —
 
 **Decision.** The `nvapi64.dll` in `System32` is DXVK-NVAPI 0.9.3's,

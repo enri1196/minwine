@@ -169,6 +169,30 @@ pub(crate) fn class_keys(
     keys
 }
 
+/// NVIDIA's in-memory `Services\nvlddmkm\NGXCore` key (D1269): present only when an
+/// NVIDIA card runs under NVIDIA's own driver, pointing NGX and Streamline
+/// loaders at `C:\Windows\System32` where `_nvngx.dll` and `nvngx.dll` live.
+/// None when `switch`, [`DLSS_VAR`]'s value, turns DLSS off.
+pub(crate) fn ngx_keys(
+    cards: &[platform::gpu::Card],
+    nvidia_version: Option<&str>,
+    switch: Option<&str>,
+) -> Vec<nt_layer::registry::DeviceKey> {
+    let has_nvidia =
+        cards.iter().any(|c| c.vendor == gpu_driver::NVIDIA && driver_card(c, nvidia_version).has_driver());
+    if !has_nvidia || turned_off(switch) {
+        return Vec::new();
+    }
+    let sys32: Vec<u8> = r"C:\Windows\System32".encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect();
+    vec![nt_layer::registry::DeviceKey {
+        path: gpu_driver::NVIDIA_NGX_KEY.to_string(),
+        values: vec![
+            ("FullPath".into(), nt_types::registry::value_type::SZ, sys32.clone()),
+            ("NGXPath".into(), nt_types::registry::value_type::SZ, sys32),
+        ],
+    }]
+}
+
 /// The display adapters in adapter LUID order (D825, D849): each host card
 /// with its LUID, `display` being the card that drives the primary
 /// monitor (else the boot VGA card). The cards are `platform`'s, a test
@@ -203,7 +227,26 @@ pub const FSR_UPGRADE_VAR: &str = "MINWINE_FSR_UPGRADE";
 /// The provider's name when [`FSR_UPGRADE_VAR`]'s `value` turns the
 /// upgrade off.
 pub(crate) fn fsr_hidden(value: Option<&str>) -> Option<String> {
-    matches!(value.map(str::trim), Some("0" | "off")).then(|| gpu_driver::AMD_FSR_PROVIDER.to_string())
+    turned_off(value).then(|| gpu_driver::AMD_FSR_PROVIDER.to_string())
+}
+
+/// Does a switch's `value` turn it off: `0` or `off`?
+fn turned_off(value: Option<&str>) -> bool {
+    matches!(value.map(str::trim), Some("0" | "off"))
+}
+
+/// The host variable that turns DLSS off for a run (D1269): `0` or `off`
+/// hides NVIDIA's NGX and optical flow DLLs from `System32` and leaves out
+/// the `NGXCore` key, so a game finds no DLSS. `nvapi64.dll` stays.
+pub const DLSS_VAR: &str = "MINWINE_DLSS";
+
+/// The DLLs hidden when [`DLSS_VAR`]'s `value` turns DLSS off.
+pub(crate) fn dlss_hidden(value: Option<&str>) -> Vec<String> {
+    if !turned_off(value) {
+        return Vec::new();
+    }
+    let [ngx, ngx_client] = gpu_driver::NVIDIA_NGX_FILES;
+    [gpu_driver::NVIDIA_OPTICAL_FLOW, ngx, ngx_client].map(str::to_string).to_vec()
 }
 
 /// The variable that tells DXVK NVAPI is there (`DXVK_ENABLE_NVAPI`, D856):
@@ -251,6 +294,7 @@ fn set_up_from(nt: &mut nt_layer::NtLayer, host: fn() -> &'static (Vec<platform:
             path.push(&name);
             registry.machine_values(&path)
         }));
+        keys.extend(ngx_keys(cards, nvidia_version.as_deref(), std::env::var(DLSS_VAR).ok().as_deref()));
         keys
     });
     let candidates = gpu_driver::DRIVER_FILES.iter().map(|(_, f)| f.to_string()).collect();
@@ -258,6 +302,7 @@ fn set_up_from(nt: &mut nt_layer::NtLayer, host: fn() -> &'static (Vec<platform:
         let (cards, nvidia_version) = host();
         let mut hidden = hidden_driver_files(cards, nvidia_version.as_deref());
         hidden.extend(fsr_hidden(std::env::var(FSR_UPGRADE_VAR).ok().as_deref()));
+        hidden.extend(dlss_hidden(std::env::var(DLSS_VAR).ok().as_deref()));
         hidden
     });
 }
@@ -506,23 +551,48 @@ mod tests {
         assert_eq!(value(&keys[0], "RadeonSoftwareVersion").unwrap().2, sz("26.12.1"), "overridden, its name kept");
         assert_eq!(value(&keys[1], "Extra").unwrap().1, 4, "added");
         assert_eq!(value(&keys[1], "DriverVersion").unwrap().2, sz("32.0.32029.2010"));
-        assert_eq!(hidden_driver_files(&[igpu.clone(), intel.clone()], None), ["nvapi64.dll", "nvapi.dll"]);
+        assert_eq!(
+            hidden_driver_files(&[igpu.clone(), intel.clone()], None),
+            ["nvapi64.dll", "nvapi.dll", "nvofapi64.dll", "_nvngx.dll", "nvngx.dll"]
+        );
         let nouveau = gpu(0, 0x10DE, 0x2704, true, "nouveau");
         assert_eq!(
             hidden_driver_files(std::slice::from_ref(&nouveau), Some("565.77")),
-            ["atiadlxx.dll", "amdxc64.dll", "amdxcffx64.dll", "nvapi64.dll", "nvapi.dll"]
+            [
+                "atiadlxx.dll",
+                "amdxc64.dll",
+                "amdxcffx64.dll",
+                "nvapi64.dll",
+                "nvapi.dll",
+                "nvofapi64.dll",
+                "_nvngx.dll",
+                "nvngx.dll"
+            ]
         );
         let nvidia = gpu(0, 0x10DE, 0x2704, true, "nvidia");
         assert_eq!(
             hidden_driver_files(std::slice::from_ref(&nvidia), Some("565.77")),
             ["atiadlxx.dll", "amdxc64.dll", "amdxcffx64.dll"]
         );
+        assert!(ngx_keys(std::slice::from_ref(&nouveau), Some("565.77"), None).is_empty());
+        assert!(ngx_keys(&[igpu, intel], None, None).is_empty());
+        // D1269: DLSS turned off for the run.
+        for (value, off) in [(None, false), (Some("1"), false), (Some("0"), true), (Some(" off "), true)] {
+            assert_eq!(ngx_keys(std::slice::from_ref(&nvidia), Some("565.77"), value).is_empty(), off, "{value:?}");
+            let hidden: &[&str] = if off { &["nvofapi64.dll", "_nvngx.dll", "nvngx.dll"] } else { &[] };
+            assert_eq!(dlss_hidden(value), hidden, "{value:?}");
+        }
+        let ngx = ngx_keys(std::slice::from_ref(&nvidia), Some("565.77"), None);
+        assert_eq!(ngx.len(), 1);
+        assert_eq!(ngx[0].path, gpu_driver::NVIDIA_NGX_KEY);
+        assert_eq!(value(&ngx[0], "FullPath").unwrap().2, sz(r"C:\Windows\System32"));
+        assert_eq!(value(&ngx[0], "NGXPath").unwrap().2, sz(r"C:\Windows\System32"));
         assert!(class_keys(&[nouveau], Some("565.77"), |_| Vec::new()).is_empty());
         let k = class_keys(&[nvidia], Some("565.77"), |_| Vec::new());
         assert_eq!(value(&k[0], "DriverVersion").unwrap().2, sz("32.0.15.6577"));
         // The NT layer computes the keys only for names it takes for one
         // (D1062): each key's own must be.
-        for key in keys.iter().chain(&k) {
+        for key in keys.iter().chain(&k).chain(&ngx) {
             assert!(nt_layer::registry::DeviceKey::may_name(&key.path), "{}", key.path);
         }
     }

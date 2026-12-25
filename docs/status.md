@@ -1300,7 +1300,14 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   DXVK-NVAPI's test overrides (case `m11_nvapi_d3d`: a Direct3D 11 and a
   Direct3D 12 device, a ray-tracing build, clean exits); not yet on an NVIDIA
   card. Its own unit tests pass under minwine (`cargo xtask nvapi-check`).
-  DLSS and optical flow (`nvofapi64.dll`) are not there.
+- DLSS on NVIDIA cards (M11, D1269): each run links the host driver's
+  `_nvngx.dll` and `nvngx.dll` into the prefix's `System32`, beside
+  DXVK-NVAPI's `nvofapi64.dll` (optical flow), with the `NGXCore` registry key
+  NVIDIA's loaders read. `D3DKMTQueryAdapterInfo` says hardware scheduling is on
+  for an NVIDIA card. All of it only under NVIDIA's own driver;
+  `MINWINE_DLSS=0` hides it for a run. Not tested by minwine on NVIDIA
+  hardware: one contributor reports DLSS working on theirs. Cases
+  `m11_gpu_driver` and `m11_gpu_driver_dlss_off`, with invented cards.
 - kernel32's export table as Windows' (M11, D860), from native run
   49113584341: each name it shares with Windows' kernel32 is code where
   Windows' is code (an entry jumping to kernelbase's or ntdll's function,
