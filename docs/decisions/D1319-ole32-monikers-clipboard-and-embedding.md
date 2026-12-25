@@ -144,7 +144,8 @@ share; P14 adds neither. So:
 ## Small functions
 
 Every thread can enable cancellation, with or without an apartment, and has
-what it needs for it until it ends; there is no limit to their number.
+what it needs for it until it ends, also when an object that is released at
+its end enables it once more (inferred); there is no limit to their number.
 
 **Inferred:** `RPC_E_CALL_COMPLETE` outside a call, `CO_E_OBJNOTREG` for an
 unlock without a lock, `S_FALSE` for a message filter in a multithreaded

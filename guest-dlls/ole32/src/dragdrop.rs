@@ -13,8 +13,8 @@ use core::mem::size_of;
 use core::sync::atomic::{AtomicBool, AtomicU16, Ordering};
 
 use com::hr;
-use guest_common::field;
-use guest_common::ptr::{self, GuestPtr, addr_of, vtbl};
+use guest_common::ptr::{self, Arg64, GuestPtr, addr_of, vtbl};
+use guest_common::{field, invoke};
 use nt_types::abi::{FormatEtc, IDataObjectVtbl, IDropSourceVtbl, IDropTargetVtbl, Msg, WndClassExW};
 use nt_types::{RawCall, Sysno};
 
@@ -243,13 +243,8 @@ fn turn(
         let mut eff = ok;
         if over.as_ref().is_some_and(|o| o.hwnd == hwnd && o.target == target) {
             let t = over.as_ref().expect("over").target;
-            ptr::call4(
-                nt_types::wide(field!(vtbl::<IDropTargetVtbl>(t), IDropTargetVtbl.drag_over).read()),
-                t,
-                u64::from(keys),
-                pt,
-                addr_of(&mut eff),
-            );
+            // The point is a POINTL by value: 8 bytes, two words on x86.
+            let _told = invoke!(t, IDropTargetVtbl.drag_over(keys, Arg64(pt), addr_of(&mut eff)));
         } else {
             let had = over.is_some();
             leave(over);
@@ -258,15 +253,7 @@ fn turn(
             }
             if target != 0 {
                 add_ref(target);
-                let h = ptr::call5(
-                    nt_types::wide(field!(vtbl::<IDropTargetVtbl>(target), IDropTargetVtbl.drag_enter).read()),
-                    target,
-                    data,
-                    u64::from(keys),
-                    pt,
-                    addr_of(&mut eff),
-                );
-                if h as u32 & 0x8000_0000 != 0 {
+                if invoke!(target, IDropTargetVtbl.drag_enter(data, keys, Arg64(pt), addr_of(&mut eff))).is_err() {
                     eff = DROPEFFECT_NONE;
                 }
                 *over = Some(Over { hwnd, target, effect: DROPEFFECT_NONE });
@@ -294,14 +281,7 @@ fn turn(
         if over.as_ref().is_some_and(|o| o.effect != DROPEFFECT_NONE) {
             let o = over.take().expect("over");
             let mut eff = ok;
-            ptr::call5(
-                nt_types::wide(field!(vtbl::<IDropTargetVtbl>(o.target), IDropTargetVtbl.drop).read()),
-                o.target,
-                data,
-                u64::from(keys),
-                pt,
-                addr_of(&mut eff),
-            );
+            let _told = invoke!(o.target, IDropTargetVtbl.drop(data, keys, Arg64(pt), addr_of(&mut eff)));
             release(o.target);
             return Some((hr::DRAGDROP_S_DROP, eff & ok));
         }

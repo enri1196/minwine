@@ -12,7 +12,8 @@ use com::guid::{
 };
 use com::hr;
 use com::objref::{self, ObjRef};
-use guest_common::field;
+use guest_common::object::Answer;
+use guest_common::{field, invoke};
 use nt_types::abi::{
     IClassFactoryVtbl, IClientSecurityVtbl, IExternalConnectionVtbl, ISequentialStreamVtbl, IStreamVtbl, IUnknownVtbl,
     ServerInformation,
@@ -630,10 +631,11 @@ pub extern "system" fn CoLockObjectExternal(unk: Ptr, set: u32, last_releases: u
         Ok(i) => i,
         Err(e) => return e,
     };
-    let tell = |m: fn(GuestPtr<IExternalConnectionVtbl>) -> GuestPtr<Ptr>, last: u32| {
+    const EXTCONN_STRONG: u32 = 1;
+    let tell = |call: &dyn Fn(u64) -> Answer| {
         if let Ok(c) = base::qi(unk, &com::guid::IID_IEXTERNALCONNECTION) {
-            const EXTCONN_STRONG: u64 = 1;
-            ptr::call4(method_of(c, m), c, EXTCONN_STRONG, 0, u64::from(last));
+            // The connections left, which nothing here needs.
+            let _left = call(c);
             base::release(c);
         }
     };
@@ -642,7 +644,7 @@ pub extern "system" fn CoLockObjectExternal(unk: Ptr, set: u32, last_releases: u
         flush_deferred();
         stub_addref(s);
         STUB_LOCKS[s].fetch_add(1, Ordering::AcqRel);
-        tell(|v| field!(v, IExternalConnectionVtbl.add_connection), 0);
+        tell(&|c| invoke!(c, IExternalConnectionVtbl.add_connection(EXTCONN_STRONG, 0u32)));
         return hr::S_OK;
     }
     let locked = {
@@ -658,7 +660,7 @@ pub extern "system" fn CoLockObjectExternal(unk: Ptr, set: u32, last_releases: u
     };
     let r = match locked {
         Some(s) => {
-            tell(|v| field!(v, IExternalConnectionVtbl.release_connection), last_releases);
+            tell(&|c| invoke!(c, IExternalConnectionVtbl.release_connection(EXTCONN_STRONG, 0u32, last_releases)));
             stub_release(s);
             hr::S_OK
         }

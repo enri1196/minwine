@@ -27,6 +27,8 @@ typedef struct Factory {
     IClassFactory f;
     IExternalConnection x;
     LONG refs, connections, served;
+    DWORD reserved;
+    BOOL last;
     GUID thread;
     DWORD tid;
 } Factory;
@@ -85,11 +87,14 @@ static HRESULT WINAPI x_query(IExternalConnection *p, REFIID i, void **o) { retu
 static ULONG WINAPI x_add(IExternalConnection *p) { return (void)p, InterlockedIncrement(&factory.refs); }
 static ULONG WINAPI x_release(IExternalConnection *p) { return (void)p, InterlockedDecrement(&factory.refs); }
 static DWORD WINAPI x_connect(IExternalConnection *p, DWORD kind, DWORD reserved) {
-    (void)p, (void)reserved;
+    (void)p;
+    factory.reserved = reserved;
     return kind == EXTCONN_STRONG ? (DWORD)++factory.connections : 0;
 }
 static DWORD WINAPI x_disconnect(IExternalConnection *p, DWORD kind, DWORD reserved, BOOL last) {
-    (void)p, (void)kind, (void)reserved, (void)last;
+    (void)p, (void)kind;
+    factory.reserved = reserved;
+    factory.last = last;
     return (DWORD)--factory.connections;
 }
 static const IExternalConnectionVtbl connection_vt = {x_query, x_add, x_release, x_connect, x_disconnect};
@@ -382,6 +387,37 @@ static void many_threads(void) {
     CloseHandle(all_in), CloseHandle(go_on);
 }
 
+// A thread that ends without CoUninitialize: its message filter is released
+// then, and this one's Release enables cancellation. Nobody can cancel the
+// calls of a thread that is gone (inferred).
+static HRESULT late_enabled = E_FAIL;
+static ULONG WINAPI late_release(IMessageFilter *p) {
+    late_enabled = CoEnableCallCancellation(NULL);
+    return m_release(p);
+}
+static const IMessageFilterVtbl late_vt = {m_query, m_add, late_release, m_incoming, m_retry, m_pending};
+
+static DWORD WINAPI leaves_filter(void *arg) {
+    CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
+    CoRegisterMessageFilter(arg, NULL);
+    late_enabled = E_FAIL;
+    return 0;
+}
+
+static void late_filter(void) {
+    Filter f;
+    ICancelMethodCalls *got;
+    DWORD tid;
+    new_filter(&f);
+    f.f.lpVtbl = (IMessageFilterVtbl *)&late_vt;
+    HANDLE t = CreateThread(NULL, 0, leaves_filter, &f.f, 0, &tid);
+    WaitForSingleObject(t, 30000);
+    check("late-filter-released", f.refs == 1);
+    result("late-enabled", late_enabled, S_OK);
+    result("late-gone", CoGetCancelObject(tid, &IID_ICancelMethodCalls, (void **)&got), CO_E_CANCEL_DISABLED);
+    CloseHandle(t);
+}
+
 // ---- marshaling
 
 static void marshaling(void) {
@@ -428,9 +464,13 @@ static void marshaling(void) {
     check("extended-references", factory.refs == before);
 
     // A lock keeps the object and tells it.
+    factory.reserved = 77;
     result("lock", CoLockObjectExternal(o, TRUE, FALSE), S_OK);
+    check("connection-arguments", !factory.reserved);
     check("locked", factory.connections == 1 && factory.refs > before);
+    factory.reserved = 77;
     result("unlock", CoLockObjectExternal(o, FALSE, TRUE), S_OK);
+    check("disconnection-arguments", !factory.reserved && factory.last == TRUE);
     check("unlocked", !factory.connections && factory.refs == before);
     result("unlock-again", CoLockObjectExternal(o, FALSE, TRUE), CO_E_OBJNOTREG);
     result("lock-null", CoLockObjectExternal(NULL, TRUE, FALSE), E_INVALIDARG);
@@ -504,6 +544,7 @@ int main(void) {
     calls();
     cancellation();
     many_threads();
+    late_filter();
     marshaling();
     small();
     CoUninitialize();
