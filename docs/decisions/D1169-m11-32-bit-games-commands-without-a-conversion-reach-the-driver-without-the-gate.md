@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-24
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1194
 - **Superseded by:** —
 
 The transition page of a 32-bit process (D1128) has a second entry, for Vulkan. A

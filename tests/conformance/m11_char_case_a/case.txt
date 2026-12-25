@@ -1,0 +1,7 @@
+# D1187, self-checking (tests/guest-progs/m11_char_case_a.c): CharUpperA,
+# CharLowerA and their Buff forms. The checks are Microsoft's
+# documentation's; the letters above 0x7F are inferred from code page 1252.
+exe = m11_char_case_a.exe
+since = M11
+oracle = no
+profiles = no-display

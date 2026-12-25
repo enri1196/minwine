@@ -4,6 +4,7 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 use crate::defs;
+use crate::guest::wow64_name;
 use crate::util::{self, Result};
 
 /// Plan §3: every host crate except `sys` uses the workspace lints
@@ -770,7 +771,7 @@ fn unsafe_lines(text: &str) -> Vec<usize> {
 /// Each guest DLL's preferred base (`docs/abi.md`) and the DLLs it may
 /// import from (the import direction of D103; vcruntime140 per D164). A
 /// new guest DLL must be added here.
-const GUEST_DLLS: [(&str, u64, &[&str]); 78] = [
+const GUEST_DLLS: [(&str, u64, &[&str]); 81] = [
     ("ntdll.dll", 0x3ff8_0000_0000, &[]),
     ("kernelbase.dll", 0x3ff8_0100_0000, &["ntdll.dll"]),
     ("kernel32.dll", 0x3ff8_0200_0000, &["ntdll.dll", "kernelbase.dll"]),
@@ -855,6 +856,9 @@ const GUEST_DLLS: [(&str, u64, &[&str]); 78] = [
     ("mpr.dll", 0x3ff8_4c00_0000, &["ntdll.dll"]),
     ("riched20.dll", 0x3ff8_4d00_0000, &["ntdll.dll", "kernelbase.dll", "user32.dll", "gdi32.dll"]),
     ("msftedit.dll", 0x3ff8_4e00_0000, &["kernelbase.dll", "user32.dll", "riched20.dll"]),
+    ("msacm32.dll", 0x3ff8_5800_0000, &["ntdll.dll"]),
+    ("faultrep.dll", 0x3ff8_5a00_0000, &[]),
+    ("gameux.dll", 0x3ff8_5b00_0000, &["ntdll.dll", "kernelbase.dll", "combase.dll"]),
 ];
 
 /// The first four bytes of ntdll's system call stubs, `mov r10, rcx` and
@@ -1047,17 +1051,16 @@ pub(crate) fn x86_image_base(x64: u64) -> u64 {
     if k < 63 { 0x7000_0000 + k * 0x40_0000 } else { 0x7000_0000 - (k - 62) * 0x40_0000 }
 }
 
-/// Exports whose llvm-mingw i686 import-library decoration predates the
-/// prototype they have since Windows 8, as (DLL, name, argument bytes): the
-/// export keeps today's prototype (D1131). `RtlProcessFlsData(FlsData, Flags)`
-/// gained its `Flags`; only minwine's kernelbase calls it.
-const SDK_STALE_DECORATIONS: &[(&str, &str, u32)] = &[("ntdll", "RtlProcessFlsData", 8)];
-
-/// The file name in SysWOW64 of the guest crate `lib`'s DLL.
-fn wow64_name(root: &Path, lib: &str) -> String {
-    let name = crate::guest::installed_name(&root.join("guest-dlls"), Path::new(&format!("{lib}.dll")));
-    name.to_string_lossy().into_owned()
-}
+/// Exports whose llvm-mingw i686 import-library decoration is not their
+/// prototype's, as (DLL, name, argument bytes, `None` for cdecl): the export
+/// keeps its prototype.
+/// - `RtlProcessFlsData(FlsData, Flags)` gained its `Flags` in Windows 8;
+///   only minwine's kernelbase calls it (D1131).
+/// - `CreateFX` has four arguments and is cdecl (libxaudio2_8.a and
+///   libxapofx1_5.a have `_CreateFX`); libxaudio2_9.a's `@0` is a
+///   placeholder (D1185).
+const SDK_STALE_DECORATIONS: &[(&str, &str, Option<u32>)] =
+    &[("ntdll", "RtlProcessFlsData", Some(8)), ("xaudio2_9", "CreateFX", None)];
 
 /// After `guest-dlls` is built, each DLL of `target/guest/syswow64/`
 /// (D1126, D1129):
@@ -1078,8 +1081,8 @@ fn wow64_name(root: &Path, lib: &str) -> String {
 ///
 /// It prints how many `.def` names each DLL still lacks.
 ///
-/// [`SDK_STALE_DECORATIONS`] lists the exports whose import-library entry
-/// predates their current prototype.
+/// [`SDK_STALE_DECORATIONS`] lists the exports whose import-library entry is
+/// not their prototype's.
 fn wow64_binaries(root: &Path, defs_by_dll: &std::collections::BTreeMap<String, defs::DefFile>) -> Result<Vec<String>> {
     let dir = crate::guest::syswow64(&root.join(crate::guest::SYSTEM32));
     let cc = std::env::var("MINGW_CC").unwrap_or_else(|_| "x86_64-w64-mingw32-clang".into());
@@ -1088,7 +1091,10 @@ fn wow64_binaries(root: &Path, defs_by_dll: &std::collections::BTreeMap<String, 
     let mut stack = StackBytes::default();
     for lib in crate::guest::WOW64_DLLS {
         let dll = wow64_name(root, lib);
-        let Some(def) = defs_by_dll.get(&dll) else {
+        // Its `exports.def` and GUEST_DLLS have the 64-bit DLL's name (D1180).
+        let own = crate::guest::installed_name(&root.join("guest-dlls"), Path::new(&format!("{lib}.dll")));
+        let own = own.to_string_lossy();
+        let Some(def) = defs_by_dll.get(&*own) else {
             errs.push(format!("syswow64: {dll} has no exports.def"));
             continue;
         };
@@ -1100,7 +1106,7 @@ fn wow64_binaries(root: &Path, defs_by_dll: &std::collections::BTreeMap<String, 
             errs.push(format!("syswow64: {dll} is not a PE32 image"));
             continue;
         }
-        let Some(&(_, base, allowed)) = GUEST_DLLS.iter().find(|(name, _, _)| *name == dll) else {
+        let Some(&(_, base, allowed)) = GUEST_DLLS.iter().find(|(name, _, _)| *name == own) else {
             errs.push(format!("syswow64: {dll} is not in xtask's GUEST_DLLS"));
             continue;
         };
@@ -1178,20 +1184,25 @@ fn wow64_binaries(root: &Path, defs_by_dll: &std::collections::BTreeMap<String, 
         // Some have no import library of their own in llvm-mingw: kernelbase's
         // exports are kernel32's names with kernel32's decorations, and
         // combase's are ole32's and the Windows Runtime's. RichEdit's one
-        // function is given here, and vulkan-1's come from the pinned registry
+        // function and gameux's two are given here, and vulkan-1's come from the pinned registry
         // (`vk-gen`'s 32-bit thunks, D1165).
         let sdk_libs: &[&str] = match lib {
             "kernelbase" => &["kernel32"],
             "combase" => &["ole32", "runtimeobject"],
-            "riched20" | "msftedit" | "vulkan-1" => &[],
+            "riched20" | "msftedit" | "vulkan-1" | "gameux" => &[],
             // C++ names and __cdecl functions: nothing decorated.
-            "msvcp140" | "msvcp140_2" => &[],
+            "msvcp140" | "msvcp140_2" | "steamclient64" => &[],
             _ => &[lib],
         };
         let mut sdk = std::collections::BTreeMap::new();
-        if sdk_libs.is_empty() {
+        if lib == "steamclient64" {
+            sdk.extend(def.exports.iter().map(|e| (e.name.clone(), None)));
+        } else if sdk_libs.is_empty() {
             // A window procedure's four arguments.
             sdk.insert("RichEditANSIWndProc".to_string(), Some(16));
+            // gameux's, a COM server's two (D1209).
+            sdk.insert("DllCanUnloadNow".to_string(), Some(0));
+            sdk.insert("DllGetClassObject".to_string(), Some(12));
         }
         for l in sdk_libs {
             let path = libs.join(format!("lib{l}.a"));
@@ -1246,7 +1257,7 @@ fn wow64_binaries(root: &Path, defs_by_dll: &std::collections::BTreeMap<String, 
                 stack.exports.insert((dll.clone(), name.to_string()), *n);
             }
             let (Some(want), Some(got)) = (sdk.get(name), got) else { continue };
-            let stale = SDK_STALE_DECORATIONS.iter().any(|&(l, n, bytes)| l == lib && n == name && *got == Some(bytes));
+            let stale = SDK_STALE_DECORATIONS.iter().any(|&(l, n, bytes)| l == lib && n == name && *got == bytes);
             if want != got && !stale {
                 let show = |n: &Option<u32>| n.map_or_else(|| format!("_{name}"), |n| format!("_{name}@{n}"));
                 errs.push(format!(
@@ -1322,7 +1333,10 @@ fn cxx_pop_errors(
         };
         let ok = match c.kind {
             Kind::Data => true,
-            Kind::Thiscall => returns_popping(body(x.rva as u32), c.bytes()),
+            Kind::Thiscall => {
+                let code = body(x.rva as u32);
+                returns_popping(code, c.bytes()) || leaves_by_a_jump(code)
+            }
             Kind::Cdecl => c.bytes() == 0 || !returns_popping(body(x.rva as u32), c.bytes()),
         };
         if !ok {
@@ -1340,6 +1354,15 @@ fn returns_popping(code: &[u8], n: u32) -> bool {
         0 => code.contains(&0xC3),
         n => code.windows(3).any(|w| w[0] == 0xC2 && u32::from(u16::from_le_bytes([w[1], w[2]])) == n),
     }
+}
+
+/// Whether an i686 function drops its frame and jumps to another one before any
+/// return: `pop ebp`, then `jmp reg` or `jmp rel32`. A release build ends a
+/// member that only calls another function with the same arguments this way, and
+/// that function pops them.
+fn leaves_by_a_jump(code: &[u8]) -> bool {
+    let jump = code.windows(3).position(|w| w[0] == 0x5D && (w[1] == 0xE9 || w[1] == 0xFF && w[2] & 0xF8 == 0xE0));
+    jump.is_some_and(|at| !code[..at].iter().any(|b| matches!(b, 0xC2 | 0xC3)))
 }
 
 /// The bytes of `pe` (from `bytes`) from `rva` to the end of its section.
@@ -1579,6 +1602,19 @@ mod tests {
         let free = [0x8B, 0x44, 0x24, 0x04, 0xC3];
         assert!(returns_popping(&member, 12) && !returns_popping(&member, 8) && !returns_popping(&member, 0));
         assert!(returns_popping(&free, 0) && !returns_popping(&free, 12));
+        assert!(!leaves_by_a_jump(&member) && !leaves_by_a_jump(&free));
+    }
+
+    #[test]
+    fn a_member_may_leave_its_arguments_to_the_function_it_jumps_to() {
+        // `push ebp; mov ebp, esp; mov eax, [ecx]; pop ebp; jmp eax`, and with
+        // `jmp rel32`.
+        assert!(leaves_by_a_jump(&[0x55, 0x89, 0xE5, 0x8B, 0x01, 0x5D, 0xFF, 0xE0]));
+        assert!(leaves_by_a_jump(&[0x55, 0x89, 0xE5, 0x5D, 0xE9, 0x10, 0, 0, 0]));
+        // `pop ebp; ret 4`, then a jump that is not reached that way.
+        assert!(!leaves_by_a_jump(&[0x55, 0x89, 0xE5, 0x5D, 0xC2, 0x04, 0, 0x5D, 0xFF, 0xE0]));
+        // `pop ebp; call eax`.
+        assert!(!leaves_by_a_jump(&[0x55, 0x89, 0xE5, 0x5D, 0xFF, 0xD0]));
     }
 
     #[test]

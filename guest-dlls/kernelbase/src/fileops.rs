@@ -1039,10 +1039,9 @@ static SEARCH_MODE: AtomicU32 = AtomicU32::new(0);
 
 /// `BOOL SetSearchPathMode(DWORD Flags)` (Learn): the safe or the unsafe
 /// mode of `SearchPath`, the safe one permanent if asked. Any other
-/// combination is `ERROR_INVALID_PARAMETER`; once permanent, every further
-/// call is `ERROR_ACCESS_DENIED` (Learn: for an attempt "to change this
-/// setting"; that the same permanent mode set again is refused too is
-/// inferred).
+/// combination is `ERROR_INVALID_PARAMETER`; once permanent, a call that
+/// changes the setting is `ERROR_ACCESS_DENIED` (Learn), and the same
+/// permanent mode set again succeeds (seen, D1158).
 #[unsafe(no_mangle)]
 pub extern "system" fn SetSearchPathMode(flags: u32) -> u32 {
     const PERMANENT: u32 = BASE_SEARCH_PATH_ENABLE_SAFE_SEARCHMODE | BASE_SEARCH_PATH_PERMANENT;
@@ -1051,7 +1050,7 @@ pub extern "system" fn SetSearchPathMode(flags: u32) -> u32 {
         return fail(err::INVALID_PARAMETER);
     }
     let set = SEARCH_MODE.try_update(Ordering::Relaxed, Ordering::Relaxed, |now| {
-        (now & BASE_SEARCH_PATH_PERMANENT == 0).then_some(flags)
+        (now & BASE_SEARCH_PATH_PERMANENT == 0 || now == flags).then_some(flags)
     });
     if set.is_ok() { TRUE } else { fail(err::ACCESS_DENIED) }
 }

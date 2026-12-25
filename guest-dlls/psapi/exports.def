@@ -3,12 +3,7 @@
 ; K32* forwarders (native run 48995863837, perf-psapi-same-address-as-k32
 ; no), each running kernelbase's K32* function of the same purpose; here
 ; each is a label that jumps through psapi's import of that kernelbase
-; function. Only the functions minwine's kernelbase has are listed; the
-; rest of psapi (EmptyWorkingSet, EnumDeviceDrivers, EnumPageFilesA/W,
-; GetDeviceDriverBaseNameA/W, GetDeviceDriverFileNameA/W,
-; GetMappedFileNameA/W, GetProcessImageFileNameA/W, GetWsChanges,
-; GetWsChangesEx, InitializeProcessForWsWatch, QueryWorkingSet,
-; QueryWorkingSetEx) is absent (D54) until kernelbase has them.
+; function.
 LIBRARY psapi.dll
 EXPORTS
 EnumProcessModules = ps_K32EnumProcessModules
@@ -21,3 +16,21 @@ GetModuleFileNameExW = ps_K32GetModuleFileNameExW
 GetModuleInformation = ps_K32GetModuleInformation
 GetPerformanceInfo = ps_K32GetPerformanceInfo
 GetProcessMemoryInfo = ps_K32GetProcessMemoryInfo
+; kernelbase has the rest since D1118.
+EmptyWorkingSet = ps_K32EmptyWorkingSet
+EnumDeviceDrivers = ps_K32EnumDeviceDrivers
+EnumPageFilesA = ps_K32EnumPageFilesA
+EnumPageFilesW = ps_K32EnumPageFilesW
+GetDeviceDriverBaseNameA = ps_K32GetDeviceDriverBaseNameA
+GetDeviceDriverBaseNameW = ps_K32GetDeviceDriverBaseNameW
+GetDeviceDriverFileNameA = ps_K32GetDeviceDriverFileNameA
+GetDeviceDriverFileNameW = ps_K32GetDeviceDriverFileNameW
+GetMappedFileNameA = ps_K32GetMappedFileNameA
+GetMappedFileNameW = ps_K32GetMappedFileNameW
+GetProcessImageFileNameA = ps_K32GetProcessImageFileNameA
+GetProcessImageFileNameW = ps_K32GetProcessImageFileNameW
+GetWsChanges = ps_K32GetWsChanges
+GetWsChangesEx = ps_K32GetWsChangesEx
+InitializeProcessForWsWatch = ps_K32InitializeProcessForWsWatch
+QueryWorkingSet = ps_K32QueryWorkingSet
+QueryWorkingSetEx = ps_K32QueryWorkingSetEx

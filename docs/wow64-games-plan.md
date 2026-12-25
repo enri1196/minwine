@@ -355,8 +355,9 @@ the rest to the agent that wrote the part.
 ## 9. The user's answers (2026-12-24)
 
 1. **Base:** "Yes merge it!!" PR 28 is merged.
-2. **Games:** "We need to find a game!" None is installed yet. Section 10 has the
-   candidates; the user installs them.
+2. **Games:** "We need to find a game!" Section 10 has the candidates; the user
+   installed BioShock and Batman: Arkham City GOTY. Both were started through the
+   user's Steam, with their agreement, and reach their menus (section 11).
 3. **Pushing:** once, to master, at the end, after the full ci passes.
 4. **Windows runs:** up to three of the manual workflow. They build a pushed ref,
    and there is only one push, at the end: see section 10.
@@ -381,3 +382,22 @@ the rest to the agent that wrote the part.
   agent's run opened that window in the user's session for about a minute on
   2026-12-24. Run the profile only inside a private headless sway, and clear
   `DISPLAY` and `WAYLAND_DISPLAY` for programs started by hand.
+
+## 11. Results (2026-12-25)
+
+All parts are done, but for what is listed here.
+
+- **Games.** BioShock reaches its main menu, Batman: Arkham City its title screen, both
+  at 62 frames per second (`docs/m11-evidence/wow64-games/README.md`).
+- **`DXSETUP.exe`** is left for later. The user, 2026-12-25: "Leave it for later". Its
+  needs and a design are in `docs/m11-evidence/dxsetup/README.md`.
+- **Part H, not done:** gameplay past the menus, long sessions, the frame rate next to
+  Proton, and the package on a clean container.
+- **Windows runs:** one of the three. Run 51756426351 (43 programs, 2026-12-25) is filed in
+  `docs/m11-evidence/wow64-games/run-51756426351/`. What it showed is applied in D1231 to
+  D1234, D1240, D1241, D1250 to D1256 and D1260 to D1267. It also led to two defects that
+  no answer named: the keys of a combo box in its edit control (D1235, D1236), and names
+  that two processes create at once (D1257).
+- **For the next run:** the programs that were corrected after the first one, and the new
+  `m11_comctl_load` and `m11_combo_keys`. All are in the list of
+  `.github/workflows/m11-three-games-windows.yml`.

@@ -761,51 +761,11 @@ fn frame_address32(esp: u64) -> Option<u64> {
 /// The x86 exception frame for `e` at `at` (D1131), from the faulting
 /// registers' low halves and the FXSAVE image, if any.
 fn build_frame32(e: &Exception, g: &[u64; reg::COUNT], fx: Option<&[u8; FXSAVE_SIZE]>, at: u32, out: &mut [u8]) {
-    let r32 = |r: usize| g[r] as u32;
-    let mut eflags = r32(reg::EFL);
+    // The same registers another thread is given of this one (D1190).
+    let mut c = Context32::from_wide(&context_of(g, fx).as_x86());
+    c.eip = e.address as u32;
     if e.clear_tf {
-        eflags &= !Context::EFLAGS_TF;
-    }
-    let mut c = Context32 {
-        context_flags: Context32::ALL,
-        seg_gs: Context32::USER_DS,
-        seg_fs: Context32::USER_FS,
-        seg_es: Context32::USER_DS,
-        seg_ds: Context32::USER_DS,
-        edi: r32(reg::RDI),
-        esi: r32(reg::RSI),
-        ebx: r32(reg::RBX),
-        edx: r32(reg::RDX),
-        ecx: r32(reg::RCX),
-        eax: r32(reg::RAX),
-        ebp: r32(reg::RBP),
-        eip: e.address as u32,
-        seg_cs: Context32::USER_CS,
-        eflags,
-        esp: r32(reg::RSP),
-        seg_ss: Context32::USER_DS,
-        ..Context32::default()
-    };
-    match fx {
-        Some(fx) => {
-            // The FXSAVE image as `ExtendedRegisters`, and its x87 half as
-            // `FloatSave`: control, status and the eight 80-bit registers
-            // (each in the first 10 of its 16 bytes).
-            for (dst, chunk) in c.extended_registers.iter_mut().zip(fx.as_chunks::<32>().0) {
-                *dst = *chunk;
-            }
-            let word = |at: usize| u32::from(u16::from_le_bytes([fx[at], fx[at + 1]]));
-            c.float_save.control_word = word(0) | 0xFFFF_0000;
-            c.float_save.status_word = word(2) | 0xFFFF_0000;
-            c.float_save.tag_word = 0xFFFF_FFFF;
-            for (i, st) in c.float_save.register_area.iter_mut().enumerate() {
-                st.copy_from_slice(&fx[32 + 16 * i..32 + 16 * i + 10]);
-            }
-        }
-        None => {
-            c.float_save.control_word = u32::from(Context::DEFAULT_FPU_CW);
-            c.float_save.tag_word = 0xFFFF_FFFF;
-        }
+        c.eflags &= !Context::EFLAGS_TF;
     }
     let mut record = ExceptionRecord32 {
         exception_code: e.code,
@@ -876,7 +836,10 @@ extern "C" fn on_fault(sig: i32, info: *mut core::ffi::c_void, uc: *mut core::ff
     if let Some(first) = DELIVERING.with(Cell::get) {
         fatal(first.sig, first.code, first.rip, first.addr, b"nested fault", None);
     }
-    if sig == SIGTRAP && si_code == TRAP_TRACE && !(GUEST_START..GUEST_END).contains(&rip) {
+    // The transition page's 64-bit half is the gate's, in the guest range
+    // as it is (D1190).
+    let on_gate_page = g[reg::CSGSFS] & 0xFFFF == u64::from(Context::USER_CS) && crate::wow64::on_page(rip);
+    if sig == SIGTRAP && si_code == TRAP_TRACE && (!(GUEST_START..GUEST_END).contains(&rip) || on_gate_page) {
         // The guest's trap flag in host code (D982): host code never sets
         // it, so the guest's single stepping reached host code. That is
         // never a host fault. The flag goes; a `call` into the gate resumes
@@ -886,6 +849,8 @@ extern "C" fn on_fault(sig: i32, info: *mut core::ffi::c_void, uc: *mut core::ff
         set(reg::EFL, g[reg::EFL] & !u64::from(Context::EFLAGS_TF));
         if rip == crate::gate::gate_entry_address() {
             set(reg::RIP, crate::gate::gate_entry_stepped_address());
+        } else if let Some(stepped) = on_gate_page.then(|| crate::wow64::stepped_gate(rip)).flatten() {
+            set(reg::RIP, stepped);
         } else if !STEP_DROPPED.swap(true, core::sync::atomic::Ordering::Relaxed) {
             write_diagnostic(
                 b"minwine: a guest single step reached host code outside the gate; the step is dropped (D982)\n",

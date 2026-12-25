@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-25
 - **Milestone:** M9
-- **Amended by:** D901, D908, D1119
+- **Amended by:** D901, D908, D1119, D1210
 - **Superseded by:** —
 
 Image sections (`SEC_IMAGE`, `SEC_IMAGE_NO_EXECUTE`) are implemented

@@ -17,8 +17,8 @@ name: m11-three-games-windows
 # probe reports that file absent otherwise. Everything is retained with its
 # SHA256 and the commit it was built from.
 #
-# Job `run` (windows-2025) checks the hashes, runs each probe with a 900 s
-# limit, and retains its stdout, stderr and exit code with a SHA256SUMS
+# Job `run` (windows-2025) checks the hashes, runs each probe with a limit of
+# 900 s (input `seconds`), and retains its stdout, stderr and exit code with a SHA256SUMS
 # file, as one artifact `m11-three-games-windows-<run id>`.
 #
 #   m11_sysinfo_probe.exe    GetLogicalProcessorInformation (buffer
@@ -162,9 +162,45 @@ name: m11-three-games-windows
 #                            lengths (never a text), normalization, IDNA
 #                            names, folding, searches, the working set, mapped
 #                            file names, drivers
+#   m11_wow64_context_probe.exe  32-bit guests (D1190 to D1193, D1218, D1219),
+#                            32-bit: the registers of its threads as they
+#                            start, run, wait and are in a call, which changed
+#                            registers arrive, what ends a thread sent
+#                            elsewhere, the AC and NT flags, extended
+#                            contexts and the instrumentation callback
+#   m11_wow64_context_probe64.exe  the 64-bit side: the Wow64 context functions
+#                            on 64-bit threads and on those of the 32-bit
+#                            program, which it starts from beside it
+#
+# The programs from here on are the conformance cases' own, whose "observe"
+# and "(rule)" lines Microsoft's documentation leaves open. A FAIL line or an
+# exit code other than 0 is an answer here, not a broken run. Each has a 32-bit
+# twin, m11_wow64_<name>.exe, but for the first four, which are 32-bit only.
+#   m11_wow64_start_context, _xstate, _dbghelp, _suspend  a suspended thread's
+#                            first registers, extended contexts, minidumps and
+#                            stack walks, suspended threads (D1191 to D1193)
+#   m11_async_sockets        WSAAsyncSelect and its messages (D1203)
+#   m11_game_calls, m11_shell_folder, m11_gdi_ansi, m11_user_ansi  what BioShock
+#                            and Batman: Arkham City import (D1200 to D1204)
+#   m11_gameux               the Games Explorer's class (D1209), with the
+#                            argument "probe": it prints every answer
+#   m11_native_calls, m11_process_calls, m11_pool_closed, m11_tls_free  native
+#                            calls, processes, a pool wait whose handle is
+#                            closed, TlsFree (D1143, D1216, D1221, D1222)
+#   m11_updown, m11_hotkey, m11_comboex  common controls (D1223, D1224)
+#   m11_comctl_load          when comctl32 registers its window classes (D1231)
+#   m11_combo_keys           the keys of a combo box in its edit control, and
+#                            TAB from inside a control (D1235, D1236)
+#   m11_sendinput            SendInput, keybd_event and mouse_event into its own
+#                            window (D1208); no argument. It injects nothing
+#                            unless that window has the foreground
+#   m11_msvcrt_exception     msvcrt's class exception and descriptor table
+#                            (D1230); no argument
 #
 # Input `probes` (optional): a space-separated subset of the list in PROBES
 # to run instead of all of them, in that order.
+# Input `seconds` (optional): how long one probe may run. The whole job has 60
+# minutes, so a run whose probes take seconds is better off with less than 900.
 #
 # The probes print relations and Windows' own constants only: no address,
 # pid, path, SID, user or machine name of the runner, and no count or size
@@ -177,6 +213,10 @@ on:
         description: "Probes to run (space-separated names from PROBES); empty runs them all"
         required: false
         default: ""
+      seconds:
+        description: "Seconds one probe may run before it is stopped"
+        required: false
+        default: "900"
 
 permissions:
   contents: read
@@ -184,9 +224,10 @@ permissions:
 env:
   # Pinned toolchain for guest DLLs and test programs (same pin as ci.yml, D15).
   LLVM_MINGW_VERSION: "20261006"
-  PROBES: "m11_sysinfo_probe m11_nls_probe m11_filemem_probe m11_crt_probe m11_msgbox_probe m11_signature_probe m11_large_image_probe m11_exports_probe m11_msi_install_probe m11_msi_ordinals_probe m11_msi_custom_action m11_icacls_probe m11_rawsys_probe m11_keyedevent_probe m11_mapdll_probe m11_tfsyscall_probe m11_knowndlls_probe m11_pspc_ntcalls_probe m11_mfplat_probe m11_wow64_probe m11_wow64_probe_laa m11_k32_threads_probe m11_k32_procmem_probe m11_k32_files_probe m11_k32_text_probe"
+  PROBES: "m11_sysinfo_probe m11_nls_probe m11_filemem_probe m11_crt_probe m11_msgbox_probe m11_signature_probe m11_large_image_probe m11_exports_probe m11_msi_install_probe m11_msi_ordinals_probe m11_msi_custom_action m11_icacls_probe m11_rawsys_probe m11_keyedevent_probe m11_mapdll_probe m11_tfsyscall_probe m11_knowndlls_probe m11_pspc_ntcalls_probe m11_mfplat_probe m11_wow64_probe m11_wow64_probe_laa m11_k32_threads_probe m11_k32_procmem_probe m11_k32_files_probe m11_k32_text_probe m11_wow64_k32_procmem_probe m11_wow64_k32_files_probe m11_wow64_k32_text_probe m11_wow64_mfplat_probe m11_msvcp_observe m11_wow64_msvcp_observe m11_msvcp_imports m11_wow64_msvcp_imports m11_wow64_context_probe m11_wow64_context_probe64 m11_wow64_start_context m11_wow64_xstate m11_wow64_dbghelp m11_wow64_suspend m11_async_sockets m11_wow64_async_sockets m11_game_calls m11_wow64_game_calls m11_shell_folder m11_wow64_shell_folder m11_gdi_ansi m11_wow64_gdi_ansi m11_user_ansi m11_wow64_user_ansi m11_gameux m11_wow64_gameux m11_native_calls m11_wow64_native_calls m11_pool_closed m11_wow64_pool_closed m11_process_calls m11_wow64_process_calls m11_updown m11_wow64_updown m11_hotkey m11_wow64_hotkey m11_comboex m11_wow64_comboex m11_comctl_load m11_wow64_comctl_load m11_combo_keys m11_wow64_combo_keys m11_tls_free m11_wow64_tls_free m11_sendinput m11_wow64_sendinput m11_msvcrt_exception m11_wow64_msvcrt_exception"
   # The probes the run job runs: the input's subset, else all of them.
   RUN_PROBES: ${{ inputs.probes }}
+  PROBE_SECONDS: ${{ inputs.seconds }}
 
 jobs:
   build:
@@ -295,10 +336,12 @@ jobs:
             $start = Get-Date
             # The custom action case opens ca.msi from its current directory.
             $dir = if ($p -eq 'm11_msi_custom_action') { Split-Path $exe } else { (Get-Location).Path }
-            $proc = Start-Process -FilePath $exe -WorkingDirectory $dir -NoNewWindow -PassThru `
+            $arguments = @{}
+            if ($p -in 'm11_gameux', 'm11_wow64_gameux') { $arguments.ArgumentList = 'probe' }
+            $proc = Start-Process -FilePath $exe @arguments -WorkingDirectory $dir -NoNewWindow -PassThru `
               -RedirectStandardOutput (Join-Path $PWD "evidence/$p-stdout.txt") `
               -RedirectStandardError (Join-Path $PWD "evidence/$p-stderr.txt")
-            if (-not $proc.WaitForExit(900000)) {
+            if (-not $proc.WaitForExit(1000 * [int]$env:PROBE_SECONDS)) {
               $proc.Kill()
               "timeout" | Out-File -Encoding ascii "evidence/$p-exit.txt"
             } else {

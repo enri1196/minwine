@@ -1,0 +1,19 @@
+[package]
+name = "gameux"
+description = "Our gameux.dll (M11, D1209): CLSID_GameExplorer with IGameExplorer and IGameExplorer2, which old games ask whether the user may play them and their setups register them with."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+[lib]
+crate-type = ["cdylib"]
+test = false
+doctest = false
+bench = false
+[dependencies]
+nt-types.workspace = true
+guest-common.workspace = true
+[build-dependencies]
+guest-build.workspace = true
+[lints]
+workspace = true

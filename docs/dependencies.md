@@ -129,6 +129,9 @@ bytes Windows verifies). `crates/certs`' tests also use the already pinned
 `sha1`, `sha2`, `md-5`, `rsa`, `crypto-bigint`, `p256` and `p384` as
 dev-dependencies.
 
+The CLI uses `rsa`, `crypto-bigint`, `sha1` and `sha2` at the same versions,
+with `crates/certs`, to check Valve's signature on `Steam.dll` (D1184).
+
 ## 1g. winhttp's HTTP and TLS (D750)
 
 | Crate | Version | Source and identity | Licence | Consumer | Notes |
@@ -259,7 +262,7 @@ Its closure adds 3 crates.io packages to `Cargo.lock`; `byteorder` 1.5.1
 |---|---|---|---|---|---|
 | `wayland-client` | 0.31.15 (`=0.31.15`, `default-features = false`, features `system`, `dlopen`) | crates.io; crate SHA-256 `e3c36a0f861ad76d0901f2800b46321410d9f73f2ea88aac0650d86c32688073` | MIT | `crates/sys`, `sdl::shm_present::wayland` and `sdl::output_order` (D1035) | The presenter's connection on SDL's `wl_display` (`Backend::from_foreign_display`), its own event queue, `wl_shm` pools and buffers, requests on SDL's `wl_surface`. Core protocol only; no `log` (no C shim), no `wayland-protocols`. |
 | `wayland-sys` | 0.31.11 (`=0.31.11`, `default-features = false`, features `client`, `dlopen`) | crates.io; crate SHA-256 `d8eab23fefc9e41f8e841df4a9c707e8a8c4ed26e944ef69297184de2785e3be` | MIT | `crates/sys`, the same module and `sdl::output_order` (D1035) | Named only for `is_lib_available()`, checked before the foreign backend is made. `dlopen`: `libwayland-client.so.0` is loaded at run time, nothing is linked. |
-| `wayland-scanner` | 0.31.11 (`=0.31.11`, no features) | crates.io; crate SHA-256 `338e30461b3a2b67d70eb30a6d89f8e0c93a833e07d2ae89085cd070c4a00ac0` | MIT | `crates/sys`, `sdl::output_order` only (D1035) | Build-time proc macro: generates `kde_output_order_v1`'s interface and client code from the vendored XML below. Already in the lock as wayland-client's own scanner; held at the version wayland-client 0.31.15 uses. |
+| `wayland-scanner` | 0.31.11 (`=0.31.11`, no features) | crates.io; crate SHA-256 `338e30461b3a2b67d70eb30a6d89f8e0c93a833e07d2ae89085cd070c4a00ac0` | MIT | `crates/sys`, `sdl::output_order` (D1035) and `sdl::bars` (D1228) | Build-time proc macro: generates `kde_output_order_v1`'s interface and client code from the vendored XML below. Already in the lock as wayland-client's own scanner; held at the version wayland-client 0.31.15 uses. |
 
 The vendored protocol (D1035):
 
@@ -267,6 +270,7 @@ The vendored protocol (D1035):
 |---|---|---|---|---|
 | `crates/sys/protocols/kde-output-order-v1.xml` | plasma-wayland-protocols 1.16.0, copied unchanged from the crate `wayland-protocols-plasma` 0.3.12 (crate SHA-256 `2b6d8cf1eb2c1c31ed1f5643c88a6e53538129d4af80030c8cabd1f9fa884d91`), `plasma-wayland-protocols/src/protocols/kde-output-order-v1.xml` | `fb7800fa589309d918f16db202d4f95b0632932bda017c0969bdaca21ee28290` | MIT-CMU (`SPDX-FileCopyrightText: 2022 Xaver Hugl`, kept in the file) | `wayland-scanner`, for `sdl::output_order` |
 | `crates/sys/protocols/LICENSES/MIT-CMU.txt` | the same package, `plasma-wayland-protocols/LICENSES/MIT-CMU.txt` | `577bcdce29392adc2d1eb2233d999589e2950bd0ea5aa5e6525568794571fead` | the licence text | — |
+| `crates/sys/protocols/viewporter.xml` | copied unchanged from the pinned SDL 3.4.20 source, `wayland-protocols/viewporter.xml` | `d5da5c61107c53062c7a73093bd72676a0d643fa04eb1867411126600a75fc54` | MIT (Collabora, 2013-2016; the text is in the file) | `wayland-scanner`, for `sdl::bars` (D1228) |
 
 `wayland-scanner` adds no package to `Cargo.lock`: it was already there
 for wayland-client.

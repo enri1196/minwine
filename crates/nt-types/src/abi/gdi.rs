@@ -578,6 +578,121 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
+    #[layout(size = 232, x86 = 0xD4, no_padding, plain)]
+    /// `OUTLINETEXTMETRICA` (`wingdi.h`): [`OutlineTextMetricW`] over
+    /// TEXTMETRICA, its names' offsets as in it (D1200).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct OutlineTextMetricA {
+        pub size: u32 = 0 | 0x0,
+        pub text_metrics: TextMetricA = 4 | 0x4,
+        pub filler: u8 = 60 | 0x3C,
+        pub panose_number: Panose = 61 | 0x3D,
+        /// The hole before `otmfsSelection`; zero.
+        pub _pad0: u8 = 71 | 0x47,
+        pub fs_selection: u32 = 72 | 0x48,
+        pub fs_type: u32 = 76 | 0x4C,
+        pub char_slope_rise: i32 = 80 | 0x50,
+        pub char_slope_run: i32 = 84 | 0x54,
+        pub italic_angle: i32 = 88 | 0x58,
+        pub em_square: u32 = 92 | 0x5C,
+        pub ascent: i32 = 96 | 0x60,
+        pub descent: i32 = 100 | 0x64,
+        pub line_gap: u32 = 104 | 0x68,
+        pub cap_em_height: u32 = 108 | 0x6C,
+        pub x_height: u32 = 112 | 0x70,
+        pub font_box: Rect = 116 | 0x74,
+        pub mac_ascent: i32 = 132 | 0x84,
+        pub mac_descent: i32 = 136 | 0x88,
+        pub mac_line_gap: u32 = 140 | 0x8C,
+        pub minimum_ppem: u32 = 144 | 0x90,
+        pub subscript_size: Point = 148 | 0x94,
+        pub subscript_offset: Point = 156 | 0x9C,
+        pub superscript_size: Point = 164 | 0xA4,
+        pub superscript_offset: Point = 172 | 0xAC,
+        pub strikeout_size: u32 = 180 | 0xB4,
+        pub strikeout_position: i32 = 184 | 0xB8,
+        pub underscore_size: i32 = 188 | 0xBC,
+        pub underscore_position: i32 = 192 | 0xC0,
+        /// The hole before the names; zero.
+        pub _pad1: [u8; crate::pick(4, 0)] = 196 | 0xC4,
+        pub family_name: crate::Ptr = 200 | 0xC4,
+        pub face_name: crate::Ptr = 208 | 0xC8,
+        pub style_name: crate::Ptr = 216 | 0xCC,
+        pub full_name: crate::Ptr = 224 | 0xD0,
+    }
+}
+
+impl OutlineTextMetricA {
+    /// `w`'s numbers over `tm`; the size and the names stay 0.
+    pub fn from_w(w: &OutlineTextMetricW, tm: TextMetricA) -> OutlineTextMetricA {
+        OutlineTextMetricA {
+            text_metrics: tm,
+            filler: w.filler,
+            panose_number: w.panose_number,
+            fs_selection: w.fs_selection,
+            fs_type: w.fs_type,
+            char_slope_rise: w.char_slope_rise,
+            char_slope_run: w.char_slope_run,
+            italic_angle: w.italic_angle,
+            em_square: w.em_square,
+            ascent: w.ascent,
+            descent: w.descent,
+            line_gap: w.line_gap,
+            cap_em_height: w.cap_em_height,
+            x_height: w.x_height,
+            font_box: w.font_box,
+            mac_ascent: w.mac_ascent,
+            mac_descent: w.mac_descent,
+            mac_line_gap: w.mac_line_gap,
+            minimum_ppem: w.minimum_ppem,
+            subscript_size: w.subscript_size,
+            subscript_offset: w.subscript_offset,
+            superscript_size: w.superscript_size,
+            superscript_offset: w.superscript_offset,
+            strikeout_size: w.strikeout_size,
+            strikeout_position: w.strikeout_position,
+            underscore_size: w.underscore_size,
+            underscore_position: w.underscore_position,
+            ..OutlineTextMetricA::default()
+        }
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 32, x86 = 0x20, no_padding, plain)]
+    /// `CHARSETINFO` (`wingdi.h`): TranslateCharsetInfo's answer (D1200).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct CharsetInfo {
+        pub charset: u32 = 0 | 0x0,
+        pub acp: u32 = 4 | 0x4,
+        pub fs: FontSignature = 8 | 0x8,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 64, x86 = 0x24, no_padding, plain)]
+    /// `GCP_RESULTSA` and `GCP_RESULTSW` (`wingdi.h`): the arrays
+    /// GetCharacterPlacement fills, those that are not NULL (D1200).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct GcpResults {
+        pub struct_size: u32 = 0 | 0x0,
+        /// The hole before `lpOutString`; zero.
+        pub _pad0: [u8; crate::pick(4, 0)] = 4 | 0x4,
+        pub out_string: crate::Ptr = 8 | 0x4,
+        pub order: crate::Ptr = 16 | 0x8,
+        pub dx: crate::Ptr = 24 | 0xC,
+        pub caret_pos: crate::Ptr = 32 | 0x10,
+        pub class: crate::Ptr = 40 | 0x14,
+        pub glyphs: crate::Ptr = 48 | 0x18,
+        pub n_glyphs: u32 = 56 | 0x1C,
+        pub max_fit: i32 = 60 | 0x20,
+    }
+}
+
+crate::abi_struct! {
     #[layout(size = 16, x86 = 0x10, no_padding)]
     /// `MAT2` (`wingdi.h`): GetGlyphOutline's transform. Before: gdi32
     /// `font.rs` `GetGlyphOutlineW`, four `u32`s at 0, 4, 8 and 12.
@@ -783,6 +898,20 @@ mod tests {
         let tm = TextMetricW::read_from(&b).expect("60 bytes");
         assert_eq!((tm.height, tm.ave_char_width, tm.first_char, tm.char_set), (16, 7, 0x20, 1));
         assert_eq!(tm._pad0, [0; 3]);
+    }
+
+    #[test]
+    fn outline_metrics_keep_their_numbers_in_ansi() {
+        let w = OutlineTextMetricW {
+            size: 300,
+            em_square: 2048,
+            underscore_position: -7,
+            family_name: 232,
+            ..OutlineTextMetricW::default()
+        };
+        let a = OutlineTextMetricA::from_w(&w, TextMetricA { height: 16, ..TextMetricA::default() });
+        assert_eq!((a.text_metrics.height, a.em_square, a.underscore_position), (16, 2048, -7));
+        assert_eq!((a.size, a.family_name), (0, 0));
     }
 
     #[test]

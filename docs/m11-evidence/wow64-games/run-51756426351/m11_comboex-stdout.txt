@@ -1,0 +1,100 @@
+class missing before: FAILED
+class of its family: ok
+class its combo box: ok
+class its edit control: ok
+class the combo box's height: ok
+class it stays: ok
+class a list has none: ok
+class simple: FAILED
+class simple text: FAILED
+items the first: ok
+items at the end: ok
+items between: ok
+observe one past the end -1
+items count: ok
+items read: ok
+items their members: ok
+items cut: ok
+items no such one: ok
+items data: ok
+items data set: ok
+items length: ok
+items text: ok
+items found: ok
+items not found: ok
+items select: FAILED
+items change: ok
+items changed: FAILED
+items the rest stays: ok
+items delete: ok
+items none to delete: ok
+items in order: ok
+observe CB_ADDSTRING 0
+items all deleted: ok
+observe notifications of a reset 2
+observe notifications at the end 1
+asked a text: ok
+asked every time: ok
+asked for the edit control: ok
+asked and found: ok
+asked no more: ok
+observe an image the parent gives 1
+ansi inserted: ok
+ansi read: ok
+ansi text: ok
+ansi found: ok
+ansi unicode at first: ok
+ansi notification: ok
+edit the item: ok
+edit unchanged: ok
+edit focus: ok
+edit changed: ok
+edit RETURN: ok
+edit its text: ok
+observe the selection then 1
+edit no more changed: ok
+edit begun again: FAILED
+edit no item: ok
+edit ESC: ok
+observe ESC keeps the text
+observe the selection of a refusal 0
+edit focus lost: FAILED
+edit item -1: ok
+observe the selection with it -1
+edit item -1 read: ok
+edit an item again: ok
+edit WM_SETTEXT: ok
+dropped focus: ok
+dropped: FAILED
+dropped an item chosen: FAILED
+dropped its notification: FAILED
+dropped its text: FAILED
+observe command 7
+observe command 9
+observe command 9
+observe command 8
+observe command 1
+dropped refused: FAILED
+observe the selection refused 0
+observe the changes told 1
+dropped and closed: ok
+observe notifications of a list closed -2
+styles none: ok
+styles images: ok
+styles as high as they are: ok
+styles set: ok
+styles no room for an image: ok
+styles by a mask: ok
+styles both: ok
+styles case: ok
+styles smaller: ok
+styles as high again: FAILED
+styles a word of a path: ok
+styles the list stays: ok
+paint an image: ok
+observe the face shows the selected image 1
+observe where 3
+paint the list's image: ok
+paint the selected one's: ok
+paint the indent: FAILED
+paint beside the edit control: ok

@@ -269,7 +269,11 @@ extern "system" fn wait_item(_instance: Ptr, r: Ptr, _wait: Ptr, result: u32) {
 }
 
 /// `BOOL RegisterWaitForSingleObject(PHANDLE phNewWaitObject, HANDLE hObject,
-/// WAITORTIMERCALLBACK Callback, PVOID Context, ULONG dwMilliseconds, ULONG dwFlags)`
+/// WAITORTIMERCALLBACK Callback, PVOID Context, ULONG dwMilliseconds, ULONG dwFlags)`.
+/// A NULL handle and the current process's pseudo handle are
+/// `ERROR_INVALID_PARAMETER`, where a handle that names nothing ends the
+/// program (native run 51756426351, `child-wait-*`, D1261); that the current
+/// thread's is refused too is inferred.
 #[unsafe(no_mangle)]
 pub extern "system" fn RegisterWaitForSingleObject(
     out: Ptr,
@@ -283,7 +287,7 @@ pub extern "system" fn RegisterWaitForSingleObject(
     let h = nt_types::wide_s(h);
     let callback = nt_types::wide(callback);
     let ctx = nt_types::wide(ctx);
-    if out == 0 || callback == 0 {
+    if out == 0 || callback == 0 || matches!(h as i64, -2..=0) {
         return base::fail(err::INVALID_PARAMETER);
     }
     let Some(registration) = HeapBlock::new_zeroed(size_of::<RegisteredWait>() as u64) else {

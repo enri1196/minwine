@@ -10,10 +10,7 @@
 //! decisions are `crt::xlocinfo`'s.
 
 use core::mem::offset_of;
-use core::sync::atomic::AtomicU64;
 
-use crt::abi::MbState;
-use crt::secure::Pending;
 use crt::xlocinfo::{self, Cvt, Mbrtowc};
 use guest_common::field;
 use guest_common::ptr::GuestPtr;
@@ -104,19 +101,17 @@ pub extern "C" fn w_getmonths(this: u64) -> u64 {
     capture(field!(GuestPtr::<Locinfo>::new(this), Locinfo.w_months), &W_MONTHS)
 }
 
-/// The state `_Mbrtowc` uses when it is given none (inferred: the
-/// header always passes one).
-static STATE: AtomicU64 = AtomicU64::new(0);
-
 /// `int _Mbrtowc(wchar_t *pwc, const char *s, size_t n, mbstate_t *pst,
 /// const _Cvtvec *ploc)` (D796): one character of `s` under `ploc`'s code
 /// page, `mbrtowc`'s results (`crt::xlocinfo::mbrtowc`): the bytes used, 0
-/// for the null character, -2 for an incomplete UTF-8 prefix kept in
-/// `*pst`, -1 with `EILSEQ`. Bytes are read only up to `n`, and not past a
+/// for the null character, -2 for an incomplete UTF-8 prefix, -1 with
+/// `EILSEQ`. A prefix is not kept in `*pst`, so the rest of its character is
+/// -1 (native run 51756426351, D1265); `*pst` is neither read nor written
+/// (what Windows does with one that is not clear was not observed). Bytes are read only up to `n`, and not past a
 /// NUL. A code page other than the "C" locale's, 1252 and UTF-8, which
 /// minwine's locales never give, fails fast with `STATUS_NOT_IMPLEMENTED`.
 #[cfg_attr(not(target_arch = "x86"), unsafe(no_mangle))]
-pub extern "C" fn _Mbrtowc(pwc: u64, s: u64, n: u64, pst: u64, ploc: u64) -> i32 {
+pub extern "C" fn _Mbrtowc(pwc: u64, s: u64, n: u64, _pst: u64, ploc: u64) -> i32 {
     let c = GuestPtr::<Cvtvec>::new(ploc);
     let cvt = Cvt {
         page: field!(c, Cvtvec.page).read(),
@@ -138,14 +133,7 @@ pub extern "C" fn _Mbrtowc(pwc: u64, s: u64, n: u64, pst: u64, ploc: u64) -> i32
             break;
         }
     }
-    let ps = GuestPtr::<MbState>::new(if pst != 0 { pst } else { STATE.as_ptr() as u64 });
-    let mut st = Pending::unpack(field!(ps, MbState.wchar).read(), field!(ps, MbState.byte).read());
-    let r = xlocinfo::mbrtowc(&cvt, &bytes[..len], &mut st, |b| Some(rtl::cp1252::to_unicode(b)));
-    let (w, k) = st.pack();
-    field!(ps, MbState.wchar).write(w);
-    field!(ps, MbState.byte).write(k);
-    field!(ps, MbState.state).write(0);
-    match r {
+    match xlocinfo::mbrtowc(&cvt, &bytes[..len], |b| Some(rtl::cp1252::to_unicode(b))) {
         Mbrtowc::Wide { unit, used } => {
             if pwc != 0 {
                 GuestPtr::<u16>::new(pwc).write(unit);

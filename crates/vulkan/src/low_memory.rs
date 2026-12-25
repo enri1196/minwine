@@ -13,7 +13,8 @@
 //!   imports. They stay with the memory object until it is freed.
 //!
 //! The extensions a way needs are enabled on the device next to the
-//! program's. A driver with neither way fails `vkCreateDevice`.
+//! program's. A driver with neither way fails `vkCreateDevice`. Imported memory
+//! has no sparse resources ([`sparse`]).
 //!
 //! The lock is never held across a driver call.
 
@@ -34,6 +35,8 @@ use crate::layout::{
 };
 use crate::memory::{Fault, Memory, Scratch};
 use crate::x86::Next;
+
+mod sparse;
 
 const ERROR_MEMORY_MAP_FAILED: i32 = -5;
 
@@ -109,33 +112,55 @@ enum Of {
     /// `vkCreateBuffer`, `vkCreateImage`.
     Buffer,
     Image,
+    /// What says whether there is sparse memory. Of each pair of commands,
+    /// the later one (or its KHR name) has a chain.
+    Features,
+    Features2,
+    QueueFamilies,
+    QueueFamilies2,
+    SparseFormats,
+    SparseFormats2,
+    ImageFormat,
+    ImageFormat2,
 }
 
 /// What this module does with command `index`: nothing, for nearly all.
 fn of(index: u16) -> Option<Of> {
     static TABLE: OnceLock<Vec<Option<Of>>> = OnceLock::new();
-    let table = TABLE.get_or_init(|| {
-        COMMANDS
-            .iter()
-            .map(|c| {
-                Some(match c.name {
-                    "vkCreateInstance" => Of::CreateInstance,
-                    "vkCreateDevice" => Of::CreateDevice,
-                    "vkDestroyDevice" => Of::DestroyDevice,
-                    "vkGetDeviceProcAddr" => Of::DeviceProcAddr,
-                    "vkAllocateMemory" => Of::Allocate,
-                    "vkFreeMemory" => Of::Free,
-                    "vkMapMemory" => Of::Map,
-                    "vkMapMemory2" | "vkMapMemory2KHR" => Of::Map2,
-                    "vkUnmapMemory" => Of::Unmap,
-                    "vkUnmapMemory2" | "vkUnmapMemory2KHR" => Of::Unmap2,
-                    "vkCreateBuffer" => Of::Buffer,
-                    "vkCreateImage" => Of::Image,
-                    _ => return None,
+    let table =
+        TABLE.get_or_init(|| {
+            COMMANDS
+                .iter()
+                .map(|c| {
+                    Some(match c.name {
+                        "vkCreateInstance" => Of::CreateInstance,
+                        "vkCreateDevice" => Of::CreateDevice,
+                        "vkDestroyDevice" => Of::DestroyDevice,
+                        "vkGetDeviceProcAddr" => Of::DeviceProcAddr,
+                        "vkAllocateMemory" => Of::Allocate,
+                        "vkFreeMemory" => Of::Free,
+                        "vkMapMemory" => Of::Map,
+                        "vkMapMemory2" | "vkMapMemory2KHR" => Of::Map2,
+                        "vkUnmapMemory" => Of::Unmap,
+                        "vkUnmapMemory2" | "vkUnmapMemory2KHR" => Of::Unmap2,
+                        "vkCreateBuffer" => Of::Buffer,
+                        "vkCreateImage" => Of::Image,
+                        "vkGetPhysicalDeviceFeatures" => Of::Features,
+                        "vkGetPhysicalDeviceFeatures2" | "vkGetPhysicalDeviceFeatures2KHR" => Of::Features2,
+                        "vkGetPhysicalDeviceQueueFamilyProperties" => Of::QueueFamilies,
+                        "vkGetPhysicalDeviceQueueFamilyProperties2"
+                        | "vkGetPhysicalDeviceQueueFamilyProperties2KHR" => Of::QueueFamilies2,
+                        "vkGetPhysicalDeviceSparseImageFormatProperties" => Of::SparseFormats,
+                        "vkGetPhysicalDeviceSparseImageFormatProperties2"
+                        | "vkGetPhysicalDeviceSparseImageFormatProperties2KHR" => Of::SparseFormats2,
+                        "vkGetPhysicalDeviceImageFormatProperties" => Of::ImageFormat,
+                        "vkGetPhysicalDeviceImageFormatProperties2"
+                        | "vkGetPhysicalDeviceImageFormatProperties2KHR" => Of::ImageFormat2,
+                        _ => return None,
+                    })
                 })
-            })
-            .collect()
-    });
+                .collect()
+        });
     table.get(usize::from(index)).copied().flatten()
 }
 
@@ -177,6 +202,16 @@ enum Way {
     },
 }
 
+/// What [`LowMemory::pick`] picked for a physical device.
+#[derive(Debug)]
+struct Pick {
+    way: Way,
+    /// [`LowMemory::placed_features`], for [`Way::Placed`].
+    features: [u32; 3],
+    /// The extensions it needs.
+    wants: Vec<&'static str>,
+}
+
 #[derive(Debug)]
 struct Device {
     way: Way,
@@ -204,6 +239,8 @@ enum Kind {
     /// The program's own host pointer, or an object that can only be mapped
     /// where the driver wants.
     AsItIs,
+    /// The driver's own memory: pages cannot be imported for its type.
+    NotImportable,
 }
 
 #[derive(Debug, Default)]
@@ -466,6 +503,17 @@ impl LowMemory {
             Of::Image => self.create_resource(&mut c, index, block, stype::EXTERNAL_MEMORY_IMAGE_CREATE_INFO, |info| {
                 field_u32(info, offset_of!(ImageCreateInfo, initial_layout)) == 0
             }),
+            Of::Features => self.features(&mut c, index, block, false),
+            Of::Features2 => self.features(&mut c, index, block, true),
+            Of::QueueFamilies => self.queue_families(&mut c, index, block, false),
+            Of::QueueFamilies2 => self.queue_families(&mut c, index, block, true),
+            Of::SparseFormats => self.sparse_formats(&mut c, index, block, block[6]),
+            Of::SparseFormats2 => self.sparse_formats(&mut c, index, block, block[2]),
+            Of::ImageFormat => self.image_format(&mut c, index, block, block[5] as u32),
+            Of::ImageFormat2 => {
+                let flags = LowMemory::image_flags(&c, block[1])?;
+                self.image_format(&mut c, index, block, flags)
+            }
         }
     }
 
@@ -499,49 +547,46 @@ impl LowMemory {
         c.next(index, &[info, a[1], a[2]])
     }
 
+    /// The way a device of `physical` gets low memory, if there is one.
+    fn pick(&self, c: &mut Call, physical: u64) -> Result<Option<Pick>, CallError> {
+        let offered = c.extensions(index("vkEnumerateDeviceExtensionProperties"), &[physical])?;
+        let offers = |name: &str| offered.iter().any(|o| o == name);
+        let version = {
+            let props = c.both.own.alloc(PROPERTIES_2_SIZE);
+            c.next(index("vkGetPhysicalDeviceProperties"), &[physical, props])?;
+            c.both.read_u32(props)?
+        };
+        if offers(PLACED) && (offers(MAP_2) || version >= vulkan1(4)) {
+            let features = self.placed_features(c, physical)?;
+            let align = self.property(c, physical, stype::PLACED_PROPERTIES)?;
+            if features[0] != 0 && c.space.granularity().is_multiple_of(align) {
+                let khr = offers(MAP_2);
+                let way = Way::Placed {
+                    align,
+                    range: features[1] != 0,
+                    reserve: features[2] != 0,
+                    map: index(if khr { "vkMapMemory2KHR" } else { "vkMapMemory2" }),
+                    unmap: index(if khr { "vkUnmapMemory2KHR" } else { "vkUnmapMemory2" }),
+                };
+                let wants = if khr { vec![PLACED, MAP_2] } else { vec![PLACED] };
+                return Ok(Some(Pick { way, features, wants }));
+            }
+        }
+        if offers(HOST) {
+            let align = self.property(c, physical, stype::EXTERNAL_MEMORY_HOST_PROPERTIES)?;
+            if c.space.granularity().is_multiple_of(align) {
+                let wants = if offers(EXTERNAL_MEMORY) { vec![HOST, EXTERNAL_MEMORY] } else { vec![HOST] };
+                return Ok(Some(Pick { way: Way::Imported { align }, features: [0; 3], wants }));
+            }
+        }
+        Ok(None)
+    }
+
     /// `vkCreateDevice`: the way is picked and its extensions enabled.
     fn create_device(&self, c: &mut Call, index: u16, a: &[u64; BLOCK_SLOTS]) -> Result<u64, CallError> {
         let physical = a[0];
         let mut info: [u8; size_of::<DeviceCreateInfo>()] = c.read(a[1])?;
-        let offered = c.extensions(self::index("vkEnumerateDeviceExtensionProperties"), &[physical])?;
-        let offers = |name: &str| offered.iter().any(|o| o == name);
-        let version = {
-            let props = c.both.own.alloc(PROPERTIES_2_SIZE);
-            c.next(self::index("vkGetPhysicalDeviceProperties"), &[physical, props])?;
-            c.both.read_u32(props)?
-        };
-        let mut features = [0; 3];
-        let mut way = None;
-        let mut wants: Vec<&'static str> = Vec::new();
-        if offers(PLACED) && (offers(MAP_2) || version >= vulkan1(4)) {
-            features = self.placed_features(c, physical)?;
-            let align = self.property(c, physical, stype::PLACED_PROPERTIES)?;
-            if features[0] != 0 && c.space.granularity().is_multiple_of(align) {
-                wants.push(PLACED);
-                let khr = offers(MAP_2);
-                if khr {
-                    wants.push(MAP_2);
-                }
-                way = Some(Way::Placed {
-                    align,
-                    range: features[1] != 0,
-                    reserve: features[2] != 0,
-                    map: self::index(if khr { "vkMapMemory2KHR" } else { "vkMapMemory2" }),
-                    unmap: self::index(if khr { "vkUnmapMemory2KHR" } else { "vkUnmapMemory2" }),
-                });
-            }
-        }
-        if way.is_none() && offers(HOST) {
-            let align = self.property(c, physical, stype::EXTERNAL_MEMORY_HOST_PROPERTIES)?;
-            if c.space.granularity().is_multiple_of(align) {
-                wants.push(HOST);
-                if offers(EXTERNAL_MEMORY) {
-                    wants.push(EXTERNAL_MEMORY);
-                }
-                way = Some(Way::Imported { align });
-            }
-        }
-        let Some(way) = way else {
+        let Some(Pick { way, features, mut wants }) = self.pick(c, physical)? else {
             self.report(
                 c.log,
                 "vulkan: vkCreateDevice fails: a 32-bit program's device memory must be mapped below 4 GiB, and the \
@@ -549,6 +594,11 @@ impl LowMemory {
             );
             return Ok(vk_result(result::ERROR_INITIALIZATION_FAILED));
         };
+        if matches!(way, Way::Imported { .. })
+            && let Some(refused) = self.refuse_sparse(c, &info)?
+        {
+            return Ok(refused);
+        }
 
         let (count_at, names_at) = (
             offset_of!(DeviceCreateInfo, enabled_extension_count),
@@ -688,8 +738,10 @@ impl LowMemory {
                 // A placed mapping of the whole memory needs its size to be
                 // a multiple of the alignment
                 // (VUID-VkMemoryMapInfo-flags-09651); a dedicated
-                // allocation's and an import's are fixed.
-                if !imports && !has(stype::MEMORY_DEDICATED_ALLOCATE_INFO) {
+                // allocation's and an import's are fixed, and the import of an
+                // opaque handle gives the size its export had.
+                let fixed = [stype::MEMORY_DEDICATED_ALLOCATE_INFO, stype::EXPORT_MEMORY_ALLOCATE_INFO];
+                if !imports && !fixed.into_iter().any(has) {
                     object.size = size.checked_next_multiple_of(align).unwrap_or(size);
                     set_field_u64(&mut info, offset_of!(MemoryAllocateInfo, allocation_size), object.size);
                 }
@@ -703,6 +755,7 @@ impl LowMemory {
                 // A driver may refuse the pages for this type: then the
                 // memory is the driver's, as without this module.
                 if self.importable(c, device, base)? & (1 << ty) == 0 {
+                    object.kind = Kind::NotImportable;
                     c.space.give_back(base);
                 } else {
                     let import = c.put::<{ size_of::<ImportMemoryHostPointerInfo>() }>(
@@ -844,14 +897,21 @@ impl LowMemory {
         };
         if address >= c.space.limit() {
             c.next(self::index("vkUnmapMemory"), &[device, memory])?;
-            self.report(
-                c.log,
+            let why = if kind == Kind::NotImportable {
+                "vulkan: a map of a 32-bit program's device memory fails: the driver cannot import pages for its \
+                 memory type, and can only map it above 4 GiB (D1167)"
+            } else {
                 "vulkan: a map of memory that a 32-bit program shares with another API or process fails: the driver \
-                 can only map it above 4 GiB (D1167)",
-            );
+                 can only map it above 4 GiB (D1167)"
+            };
+            self.report(c.log, why);
             return Ok(vk_result(ERROR_MEMORY_MAP_FAILED));
         }
-        c.both.write_u64(out, address)?;
+        if let Err(fault) = c.both.write_u64(out, address) {
+            // The program does not know of the mapping.
+            c.next(self::index("vkUnmapMemory"), &[device, memory])?;
+            return Err(fault.into());
+        }
         Ok(r)
     }
 
@@ -867,18 +927,24 @@ impl LowMemory {
         };
         // The range stays reserved until the process has it back, when the
         // driver can do that: no mapping of the host's gets in between.
-        let r = if reserve {
+        let reserved = reserve && {
             let info = c.put::<{ size_of::<MemoryUnmapInfo>() }>(stype::MEMORY_UNMAP_INFO, 0, |b| {
                 set_field_u32(b, offset_of!(MemoryUnmapInfo, flags), UNMAP_RESERVE_BIT);
                 set_field_u64(b, offset_of!(MemoryUnmapInfo, memory), memory);
             });
-            c.next(unmap, &[device, info])
-        } else {
-            c.next(self::index("vkUnmapMemory"), &[device, memory])
+            c.next(unmap, &[device, info]).is_ok_and(is_success)
         };
+        // A driver that could not reserve it has left the memory mapped, and
+        // a plain unmap cannot fail.
+        if !reserved && let Err(e) = c.next(self::index("vkUnmapMemory"), &[device, memory]) {
+            // The driver was not called: the range is still the mapping's.
+            if let Some(o) = self.state().objects.get_mut(&(device, memory)) {
+                o.mapped = Some(base);
+            }
+            return Err(e);
+        }
         c.space.give_back(base);
-        // `vkUnmapMemory` has no result; `vkUnmapMemory2`'s is the driver's.
-        if index == self::index("vkUnmapMemory") { r.map(|_| 0) } else { r }
+        Ok(0)
     }
 
     /// `vkCreateBuffer` and `vkCreateImage` on a device whose memory is
@@ -903,6 +969,15 @@ impl LowMemory {
             _ => vec![0; size_of::<ImageCreateInfo>()],
         };
         c.both.read(a[1], &mut info)?;
+        // `flags` is at the same place in both.
+        if sparse::is_sparse(field_u32(&info, offset_of!(BufferCreateInfo, flags))) {
+            self.report(
+                c.log,
+                "vulkan: a sparse buffer or image of a 32-bit program fails: the memory of this driver, imported from \
+                 the program's pages, has no sparse binding (D1179)",
+            );
+            return Ok(vk_result(result::ERROR_UNKNOWN));
+        }
         let head = field_u64(&info, offset_of!(BaseStructure, p_next));
         let chain = c.chain(head)?;
         // An image of a swapchain has its memory from there.

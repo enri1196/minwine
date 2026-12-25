@@ -117,6 +117,7 @@ pub(crate) fn dll<A: Alloc>(
     let temporary = base == 1;
     let path = if temporary { binary_file(s, name, source)? } else { installed_file(s, name, source)? };
     let result = s.machine.run_dll(as_str(&path), target, &mut s.state);
+    s.state.after_custom_action();
     if temporary {
         let _ = s.machine.delete_file(as_str(&path));
     }

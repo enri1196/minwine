@@ -23,6 +23,19 @@
 //! only the calls named, for work on one of them: a name, or the start of some
 //! and `*`; no version is asked for then.
 //!
+//! `cargo xtask steam-check --x86` (D1180, D1181) runs `m11_wow64_steam_api.exe`
+//! with a 32-bit game's `steam_api.dll`: the one in `MINWINE_STEAM_API`, else a known
+//! path. It is copied as the 64-bit one is.
+//!
+//! `cargo xtask steam-check --x86 --bridge ...` (D1180) is `--bridge` with the
+//! 32-bit program, `m11_wow64_steam_bridge.exe`, and the 32-bit bridge,
+//! `steamclient.dll`: the same lines are wanted.
+//!
+//! `cargo xtask steam-check --x86 --steam-dll` (D1184) runs `m11_wow64_steam_dll.exe`
+//! with the `Steam.dll` that `--steam` takes from the user's client: once as app 480,
+//! with the DLL's functions, and once as an app id nobody has, of those whose games
+//! find the DLL by its name. That one calls no function, so the client is not asked.
+//!
 //! The programs print relations only (never the Steam ID or the account),
 //! and so does this runner. It is a manual check: CI has no Steam.
 
@@ -36,6 +49,10 @@ use crate::util::{self, Result};
 /// Known copies of a `steam_api64.dll` whose SDK the description covers
 /// (SteamClient023, SteamUser023, SteamUtils010), below the Steam library.
 const KNOWN: [&str; 1] = ["steamapps/common/Deadlock/game/bin/win64/steam_api64.dll"];
+
+/// Known copies of a 32-bit `steam_api.dll` that asks for the versions
+/// `m11_wow64_steam_api.c` calls (SteamClient011, SteamUser016, SteamUtils005).
+const KNOWN_X86: [&str; 1] = ["steamapps/common/Batman Arkham City GOTY/Binaries/Win32/steam_api.dll"];
 
 /// The lines a good run prints, in order.
 const EXPECTED: [&str; 24] = [
@@ -67,12 +84,53 @@ const EXPECTED: [&str; 24] = [
     "shutdown: done",
 ];
 
+/// The lines a good `--x86` run prints, in order.
+const EXPECTED_X86: [&str; 15] = [
+    "load: ok",
+    "steam-running: yes",
+    "install-path: steams-folder",
+    "restart: not-needed",
+    "init: ok",
+    "client-module: yes",
+    "interfaces: yes",
+    "logged-on: yes",
+    "steam-id-valid: yes",
+    "app-id-is-480: yes",
+    "warning-hook: set",
+    "check-file-signature-call: yes",
+    "call-completed-callback: yes",
+    "check-file-signature-result: yes",
+    "shutdown: done",
+];
+
+/// The lines a good `--x86 --steam-dll` run prints, in order.
+const EXPECTED_STEAM_DLL: [&str; 13] = [
+    "by-name: not-found",
+    "load: ok",
+    "startup: ok",
+    "client-module: yes",
+    "version: ok",
+    "logged-in: yes",
+    "app-id-is-480: yes",
+    "subscribed: yes",
+    "user: ok",
+    "owned: yes",
+    "owned-by-another: no-answer",
+    "interface: yes",
+    "cleanup: ok",
+];
+
+/// The lines its second run prints, as app [`OLD_APP`].
+const EXPECTED_BY_NAME: [&str; 2] = ["path: client-first", "by-name: found"];
+/// The last app id whose games have the client's folder on their `PATH`.
+const OLD_APP: u32 = 79_999;
+
 /// The lines `--bridge` wants after the versions' `object` lines: one per row
 /// of `CHECKS` in `tests/guest-progs/m11_steam_bridge.c`, in its order (a test
 /// compares them), with `|` between a check's good answers where the account or
 /// the app decides which it is. Each reads only, unless its entry says who
 /// allowed what.
-const BRIDGE_CHECKS: [&str; 67] = [
+const BRIDGE_CHECKS: [&str; 68] = [
     // D1039: Steam Input's version of Steamworks v165.
     "input.init: yes",
     // D1044: the callback is set, replaced and cleared, in this process alone.
@@ -187,6 +245,8 @@ const BRIDGE_CHECKS: [&str; 67] = [
     // nobody is invited and no session is touched.
     "parties.read: counted",
     "remoteplay.sessions: same-in-every-version",
+    // D1182: reads of the old versions, whose answers are those of today's.
+    "versions.old: answer-as-todays",
     "netutils.relay-status: not-started",
 ];
 
@@ -198,12 +258,19 @@ const CLIENT_NULL: [&str; 0] = [];
 /// makes a P2P listen socket for its messages interface, which starts its access
 /// to Valve's relays (D1053): nothing asks for that one. The game-server ones are
 /// for a server's user, and `gs.init` asks for them on the server's pipe (D1054).
-const NOT_ASKED: [&str; 5] = [
+const NOT_ASKED: [&str; 12] = [
     "SteamNetworkingMessages002",
     "SteamGameServer012",
     "SteamGameServer014",
     "SteamGameServer015",
     "SteamGameServerStats001",
+    "SteamGameServer013",
+    "SteamGameServer011",
+    "SteamGameServer010",
+    "SteamGameServer009",
+    "SteamGameServer008",
+    "SteamGameServer005",
+    "SteamMasterServerUpdater001",
 ];
 
 /// What a run's log says when the client asked the program for its place in Valve's
@@ -222,13 +289,13 @@ fn steam_pid(home: &Path) -> Option<i32> {
     Path::new(&format!("/proc/{pid}")).exists().then_some(pid)
 }
 
-/// The DLL to test: `MINWINE_STEAM_API64`, else the first known path.
-fn find_dll(home: &Path) -> Option<PathBuf> {
-    if let Some(p) = std::env::var_os("MINWINE_STEAM_API64") {
+/// The DLL to test: the one `variable` names, else the first of `known`.
+fn find_dll(home: &Path, variable: &str, known: &[&str]) -> Option<PathBuf> {
+    if let Some(p) = std::env::var_os(variable) {
         return Some(PathBuf::from(p));
     }
     let library = home.join(".local/share/Steam");
-    KNOWN.iter().map(|k| library.join(k)).find(|p| p.is_file())
+    known.iter().map(|k| library.join(k)).find(|p| p.is_file())
 }
 
 /// Whether `line` is the `expected` one, or one of its answers when it is
@@ -313,15 +380,21 @@ fn skip(why: &str) -> Result<()> {
     Ok(())
 }
 
-/// `cargo xtask steam-check [--bridge [--only <name>...]]`.
+/// `cargo xtask steam-check [--x86] [--bridge [--only <name>...]]`, or
+/// `--x86 --steam-dll`.
 pub fn run(root: &Path, args: &[String]) -> Result<()> {
-    let (bridge, only) = match args {
+    let (x86, args) = match args {
+        [x, rest @ ..] if x == "--x86" => (true, rest),
+        _ => (false, args),
+    };
+    let steam_dll = x86 && matches!(args, [a] if a == "--steam-dll");
+    let (bridge, only) = match if steam_dll { &[] } else { args } {
         [] => (false, None),
         [b] if b == "--bridge" => (true, None),
         [b, o, names @ ..] if b == "--bridge" && o == "--only" && !names.is_empty() => {
             (true, Some((names, only_expected(names)?)))
         }
-        _ => return Err("usage: steam-check [--bridge [--only <name>...]]".into()),
+        _ => return Err("usage: steam-check [--x86] [--bridge [--only <name>...]] | --x86 --steam-dll".into()),
     };
     let home = std::env::var_os("HOME").map(PathBuf::from).ok_or("HOME is not set")?;
     let Some(pid) = steam_pid(&home) else { return skip("no Steam client is running (~/.steam/steam.pid)") };
@@ -329,26 +402,42 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
     if ns("/proc/self/ns/net") != ns(&format!("/proc/{pid}/ns/net")) {
         return skip("the Steam client is in another network namespace");
     }
+    if steam_dll {
+        if !home.join(".steam/root/legacycompat/Steam.dll").is_file() {
+            return skip("the Steam client has no legacycompat/Steam.dll");
+        }
+        build(root)?;
+        let (app, exe) = app_folder(root, "steam-dll", "m11_wow64_steam_dll.exe")?;
+        launch(root, &app, &exe, 480, &[], &EXPECTED_STEAM_DLL)?;
+        return launch(root, &app, &exe, OLD_APP, &["name".into()], &EXPECTED_BY_NAME);
+    }
     if bridge {
         let versions = asked_versions(root)?;
         build(root)?;
-        let (app, exe) = app_folder(root, "bridge", "m11_steam_bridge.exe")?;
+        let (name, exe) =
+            if x86 { ("bridge-x86", "m11_wow64_steam_bridge.exe") } else { ("bridge", "m11_steam_bridge.exe") };
+        let (app, exe) = app_folder(root, name, exe)?;
         util::write(&app.join("versions.txt"), &versions_file(&versions))?;
         let (names, expected) = only.unwrap_or_else(|| (&[], bridge_expected(&versions)));
-        return launch(root, &app, &exe, names, &expected.iter().map(String::as_str).collect::<Vec<_>>());
+        return launch(root, &app, &exe, 480, names, &expected.iter().map(String::as_str).collect::<Vec<_>>());
     }
-    let Some(dll) = find_dll(&home) else {
-        return skip("no steam_api64.dll (set MINWINE_STEAM_API64 to one)");
+    let (name, variable, known, folder, program, expected): (_, _, &[&str], _, _, &[&str]) = if x86 {
+        ("steam_api.dll", "MINWINE_STEAM_API", &KNOWN_X86, "app-x86", "m11_wow64_steam_api.exe", &EXPECTED_X86)
+    } else {
+        ("steam_api64.dll", "MINWINE_STEAM_API64", &KNOWN, "app", "m11_steam_init.exe", &EXPECTED)
+    };
+    let Some(dll) = find_dll(&home, variable, known) else {
+        return skip(&format!("no {name} (set {variable} to one)"));
     };
     build(root)?;
-    let (app, exe) = app_folder(root, "app", "m11_steam_init.exe")?;
-    let copy = app.join("steam_api64.dll");
+    let (app, exe) = app_folder(root, folder, program)?;
+    let copy = app.join(name);
     std::fs::copy(&dll, &copy).map_err(|e| format!("{}: {e}", dll.display()))?;
     let mut perms = std::fs::metadata(&copy).map_err(|e| e.to_string())?.permissions();
     perms.set_readonly(true);
     std::fs::set_permissions(&copy, perms).map_err(|e| e.to_string())?;
     println!("steam-check: {} copied read-only into {}", dll.display(), app.display());
-    launch(root, &app, &exe, &[], &EXPECTED)
+    launch(root, &app, &exe, 480, &[], expected)
 }
 
 /// Build what a run uses: the CLI, the guest DLLs and the guest programs.
@@ -371,9 +460,20 @@ fn app_folder(root: &Path, name: &str, exe: &str) -> Result<(PathBuf, PathBuf)> 
     Ok((app, copy))
 }
 
-/// Run `exe` with `args` in `app` under `minwine run --steam` as app 480, show
+/// Show a run's lines, and minwine's own about the bridge (D787): what was not
+/// bridged. Valve's DLL prints the Steam ID on stderr: its lines are never shown.
+fn show(stdout: &str, stderr: &str) {
+    for line in stdout.lines() {
+        println!("  {line}");
+    }
+    for line in stderr.lines().filter(|l| bridge_line(l)) {
+        println!("  [minwine] {line}");
+    }
+}
+
+/// Run `exe` with `args` in `app` under `minwine run --steam` as app `id`, show
 /// its lines and want exactly the `expected` ones.
-fn launch(root: &Path, app: &Path, exe: &Path, args: &[String], expected: &[&str]) -> Result<()> {
+fn launch(root: &Path, app: &Path, exe: &Path, id: u32, args: &[String], expected: &[&str]) -> Result<()> {
     let mut child = Command::new(root.join("target/debug/minwine"))
         .arg("run")
         .arg("--steam")
@@ -382,7 +482,7 @@ fn launch(root: &Path, app: &Path, exe: &Path, args: &[String], expected: &[&str
         .arg(root.join("target/steam-check/prefix"))
         .arg("--system32")
         .arg(root.join("target/guest/system32"))
-        .args(["--env", "SteamAppId=480"])
+        .args(["--env", &format!("SteamAppId={id}")])
         .arg(exe)
         .args(args)
         .current_dir(app)
@@ -412,20 +512,19 @@ fn launch(root: &Path, app: &Path, exe: &Path, args: &[String], expected: &[&str
             // This run's own child, by its exact pid.
             let _ = child.kill();
             let _ = child.wait();
+            // What it said until then, unless a child of its own still holds the
+            // pipes: the last line names the check that did not come back.
+            std::thread::sleep(Duration::from_secs(1));
+            if out.is_finished() && err.is_finished() {
+                show(&out.join().unwrap_or_default(), &err.join().unwrap_or_default());
+            }
             return Err(format!("steam-check: no exit within {}s", TIMEOUT.as_secs()));
         }
         std::thread::sleep(Duration::from_millis(100));
     };
     let stdout = out.join().unwrap_or_default();
     let stderr = err.join().unwrap_or_default();
-    for line in stdout.lines() {
-        println!("  {line}");
-    }
-    // minwine's own lines about the bridge (D787): what was not bridged.
-    // Valve's DLL prints the Steam ID on stderr: its lines are never shown.
-    for line in stderr.lines().filter(|l| bridge_line(l)) {
-        println!("  [minwine] {line}");
-    }
+    show(&stdout, &stderr);
     println!("steam-check: {status}");
     // First why a run touched the relays: a wrong line may only follow from it.
     match no_relays_asked_for(&stderr).and_then(|()| verdict(expected, &stdout)) {
@@ -535,12 +634,12 @@ mod tests {
     }
 
     /// D1058: a run in which the client asked for the program's place in the relay
-    /// network fails, by the line the guest DLL writes for a callback without a
-    /// layout, which 1200002 therefore must stay.
+    /// network fails, by the line the bridge writes for a callback of the
+    /// client's own (D1211) or without a layout, which 1200002 therefore must stay.
     #[test]
     fn a_run_that_was_asked_for_its_relay_place_fails() {
-        let line = "minwine[guest]: steam: callback 1200002 has no layout in the description (D788); passed as \
-                    the client laid it out";
+        let line =
+            "minwine[guest]: steam: callback 1200002 is the Steam client's own, the same bytes on Windows (D1211)";
         assert!(bridge_line(line), "and the line is shown");
         let described = util::read(&util::root().join(crate::steamgen::INPUT)).unwrap();
         assert!(!described.lines().any(|l| l.starts_with("callback 1200002 ")));
@@ -565,6 +664,9 @@ mod tests {
         for k in KNOWN {
             assert!(k.starts_with("steamapps/common/") && k.ends_with("steam_api64.dll"));
             assert!(!k.to_ascii_lowercase().contains("witcher"));
+        }
+        for k in KNOWN_X86 {
+            assert!(k.starts_with("steamapps/common/") && k.ends_with("/steam_api.dll"));
         }
     }
 }

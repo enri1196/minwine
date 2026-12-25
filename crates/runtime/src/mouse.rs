@@ -22,6 +22,17 @@ const CS_DBLCLKS: u32 = 0x8;
 const DOUBLE_CX: i32 = 4;
 const DOUBLE_CY: i32 = 4;
 
+/// The centred, aspect-keeping part of `w`'s `l` logical units that
+/// `sys::sdl::Owner::present` draws its frame of `n` pixels in while it is
+/// fullscreen (D342); `None` when the picture fills the native window, as a
+/// Vulkan surface's always does (D1205).
+fn fitted(w: &nt_layer::windows::Window, (nw, nh): (i64, i64), (lw, lh): (i64, i64)) -> Option<(i64, i64)> {
+    if !w.geo.fullscreen || w.geo.surface || lw * nh == lh * nw {
+        return None;
+    }
+    Some(if lw * nh <= lh * nw { (lw, (lw * nh / nw).max(1)) } else { ((lh * nw / nh).max(1), lh) })
+}
+
 /// SDL's point in toplevel `id`'s logical units (fixed point, D429) as a
 /// point of the physical view: through the frame (and a fullscreen fit,
 /// D342), then the native rectangle's place in the window's view.
@@ -36,9 +47,7 @@ pub(crate) fn canonical(ui: &Desktop, id: u64, x: i32, y: i32) -> Option<(i32, i
     };
     let (nw, nh, lw, lh) = (i64::from(nw.max(1)), i64::from(nh.max(1)), i64::from(lw.max(1)), i64::from(lh.max(1)));
     let (x, y) = (i64::from(x), i64::from(y));
-    let (fx, fy) = if w.geo.fullscreen && lw * nh != lh * nw {
-        // The centred, aspect-keeping part `sys::sdl::Owner::present` draws.
-        let (tw, th) = if lw * nh <= lh * nw { (lw, (lw * nh / nw).max(1)) } else { ((lh * nw / nh).max(1), lh) };
+    let (fx, fy) = if let Some((tw, th)) = fitted(w, (nw, nh), (lw, lh)) {
         let (ox, oy) = ((lw - tw) * one / 2, (lh - th) * one / 2);
         (((x - ox) * nw / tw).clamp(0, nw * one - 1), ((y - oy) * nh / th).clamp(0, nh * one - 1))
     } else {
@@ -71,8 +80,7 @@ pub(crate) fn logical_of(ui: &Desktop, id: u64, px: i32, py: i32) -> Option<(i32
     let (nw, nh, lw, lh) = (i64::from(nw.max(1)), i64::from(nh.max(1)), i64::from(lw.max(1)), i64::from(lh.max(1)));
     // The pixel's centre, so the warp lands on it.
     let (fx, fy) = (fx * one + one / 2, fy * one + one / 2);
-    let (x, y) = if w.geo.fullscreen && lw * nh != lh * nw {
-        let (tw, th) = if lw * nh <= lh * nw { (lw, (lw * nh / nw).max(1)) } else { ((lh * nw / nh).max(1), lh) };
+    let (x, y) = if let Some((tw, th)) = fitted(w, (nw, nh), (lw, lh)) {
         ((lw - tw) * one / 2 + fx * tw / nw, (lh - th) * one / 2 + fy * th / nh)
     } else {
         (fx * lw / nw, fy * lh / nh)
@@ -81,7 +89,7 @@ pub(crate) fn logical_of(ui: &Desktop, id: u64, px: i32, py: i32) -> Option<(i32
 }
 
 /// Toplevel `id`'s surface in the physical view (left, top, right, bottom).
-fn surface(ui: &Desktop, id: u64) -> Option<display::Rect> {
+pub(crate) fn surface(ui: &Desktop, id: u64) -> Option<display::Rect> {
     let w = ui.windows.get(id).ok()?;
     let n = w.geo.native_rect();
     let (nw, nh) = w.geo.native_size();
@@ -91,7 +99,7 @@ fn surface(ui: &Desktop, id: u64) -> Option<display::Rect> {
 }
 
 /// The virtual screen in the physical view (left, top, right, bottom).
-fn screen(ui: &Desktop) -> (i32, i32, i32, i32) {
+pub(crate) fn screen(ui: &Desktop) -> (i32, i32, i32, i32) {
     let v = ui.display.topology.virtual_screen(View::Physical);
     (v.left, v.top, v.right, v.bottom)
 }
@@ -108,11 +116,7 @@ fn physical_delta(ui: &Desktop, id: u64, dx: i32, dy: i32) -> Option<(i64, i64)>
         _ => (nw, nh),
     };
     let (nw, nh, lw, lh) = (i64::from(nw.max(1)), i64::from(nh.max(1)), i64::from(lw.max(1)), i64::from(lh.max(1)));
-    let (tw, th) = if w.geo.fullscreen && lw * nh != lh * nw {
-        if lw * nh <= lh * nw { (lw, (lw * nh / nw).max(1)) } else { ((lh * nw / nh).max(1), lh) }
-    } else {
-        (lw, lh)
-    };
+    let (tw, th) = fitted(w, (nw, nh), (lw, lh)).unwrap_or((lw, lh));
     let s = surface(ui, id)?;
     let (sw, sh) = (i64::from(s.width().max(1)), i64::from(s.height().max(1)));
     Some((i64::from(dx) * sw / tw, i64::from(dy) * sh / th))
@@ -264,6 +268,13 @@ pub(crate) fn pointer_plan(ui: &mut Desktop) -> (Vec<Video>, bool) {
         ui.mouse.virtual_reset();
         out.push(Video::RelativeMouse { id: new, on: true });
     }
+    // An injected move's (D1208); under the pointer lock there is nothing
+    // to warp.
+    if let Some((id, x, y)) = ui.mouse.warp.take()
+        && want_relative.is_none()
+    {
+        out.push(Video::Warp { id, x, y });
+    }
     (out, confined)
 }
 
@@ -291,6 +302,8 @@ pub(crate) struct PointerKey {
     root_geo: Option<RootGeo>,
     /// The monitors' rectangles in every view follow the topology.
     topology: u64,
+    /// An injected move's warp not yet sent (D1208).
+    warp: Option<(u64, i32, i32)>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -337,6 +350,7 @@ pub(crate) fn pointer_key(ui: &Desktop) -> PointerKey {
         rect_sent: ui.mouse.rect_sent,
         root_geo,
         topology: ui.display.topology.generation,
+        warp: ui.mouse.warp,
     }
 }
 
@@ -386,7 +400,7 @@ pub(crate) fn pack(x: i32, y: i32) -> u64 {
 
 /// Where a pointer event goes before hit testing (D430): the capture
 /// window of the foreground state, else the toplevel SDL gave it to.
-fn route(ui: &Desktop, id: u64) -> Option<(u32, u64, bool)> {
+pub(crate) fn route(ui: &Desktop, id: u64) -> Option<(u32, u64, bool)> {
     let fg = ui.input.foreground_window();
     if let Ok(f) = ui.windows.get(fg) {
         let cap = ui.input.state(f.owner.tid).capture;
@@ -409,13 +423,25 @@ pub(crate) fn extra_of(source: u8) -> u64 {
 
 /// Queue a pointer record of `kind` for SDL window `id`.
 fn record(ui: &mut Desktop, id: u64, kind: Kind, extra: u64, now: u64, errors: &mut Vec<String>) {
+    record_at(ui, id, kind, (extra, now as u32), now, errors);
+}
+
+/// [`record`] with the extra information and the time stamp of its event.
+pub(crate) fn record_at(
+    ui: &mut Desktop,
+    id: u64,
+    kind: Kind,
+    (extra, time): (u64, u32),
+    now: u64,
+    errors: &mut Vec<String>,
+) {
     let Some((tid, root, captured)) = route(ui, id) else { return };
     let p = Pointer { kind, root, captured, x: ui.mouse.x, y: ui.mouse.y, buttons: ui.mouse.mk(), replay: false };
     let m = Message {
         hwnd: root,
         message: p.base(),
         wparam: p.wparam(),
-        time: now as u32,
+        time,
         x: p.x,
         y: p.y,
         extra,
@@ -474,6 +500,23 @@ pub(crate) fn post_leaves(ui: &mut Desktop, left: Vec<(u32, u64, bool)>, now: u6
     }
 }
 
+/// A button on toplevel `id` that makes no message (RIDEV_NOLEGACY, an
+/// exclusive DirectInput mouse): the key state follows (D431).
+pub(crate) fn unseen_button(ui: &mut Desktop, id: u64, button: u8, down: bool) {
+    let Some((tid, ..)) = route(ui, id) else { return };
+    let p =
+        Pointer { kind: Kind::Button(button, down), root: id, captured: false, x: 0, y: 0, buttons: 0, replay: false };
+    let m = Message { message: p.base(), wparam: p.wparam(), ..Message::default() };
+    ui.input.key_removed(tid, &m);
+}
+
+/// Is `e` the compositor's motion after an injected move's warp (D1208)?
+/// The move was delivered when it was injected.
+pub(crate) fn injected_echo(ui: &mut Desktop, e: &WindowEvent, now: u64) -> bool {
+    let WindowEvent::PointerMotion { id, x, y, relative: false, .. } = *e else { return false };
+    id != 0 && canonical(ui, id, x, y).is_some_and(|at| ui.mouse.echo(at, now))
+}
+
 /// SDL's pointer events (D429); false for any other event.
 pub(crate) fn pointer_event(ui: &mut Desktop, e: &WindowEvent, now: u64, errors: &mut Vec<String>) -> bool {
     let at = |ui: &mut Desktop, id: u64, x: i32, y: i32| {
@@ -520,19 +563,8 @@ pub(crate) fn pointer_event(ui: &mut Desktop, e: &WindowEvent, now: u64, errors:
             let data = crate::rawinput::mouse_data(ui, None, nt_layer::rawinput::button_flags(button, down), 0);
             if !crate::rawinput::deliver(ui, RawKind::Mouse, data, now, errors) {
                 record(ui, id, Kind::Button(button, down), extra_of(source), now, errors);
-            } else if let Some((tid, ..)) = route(ui, id) {
-                // RIDEV_NOLEGACY: no message, but the key state follows (D431).
-                let p = Pointer {
-                    kind: Kind::Button(button, down),
-                    root: id,
-                    captured: false,
-                    x: 0,
-                    y: 0,
-                    buttons: 0,
-                    replay: false,
-                };
-                let m = Message { message: p.base(), wparam: p.wparam(), ..Message::default() };
-                ui.input.key_removed(tid, &m);
+            } else {
+                unseen_button(ui, id, button, down);
             }
         }
         WindowEvent::PointerWheel { id, x, y, wheel_x, wheel_y } => {
@@ -612,6 +644,11 @@ impl<H: Host> Runtime<H> {
                 Ok(u64::from(replay(&mut lock(&self.windows), a[1] as u8, now)))
             }
             sel::RAW_REGISTER..=sel::RAW_BUFFER => self.raw_call(a),
+            sel::SEND_INPUT => self.send_input(a[1], a[2]),
+            sel::HELD => {
+                self.release_held();
+                Ok(u64::from(lock(&self.windows).hooks.holding()))
+            }
             sel::TRACK_QUERY => {
                 let tid = self.tid();
                 let t = lock(&self.windows).mouse.tracks.get(&tid).copied();
@@ -903,7 +940,7 @@ impl<H: Host> Runtime<H> {
                 x: sx,
                 y: sy,
                 extra: m.extra,
-                pointer: None,
+                ..Message::default()
             },
         ))
     }
@@ -977,6 +1014,15 @@ mod tests {
         assert_eq!(canonical(&ui, hwnd, fixed(960.0), fixed(540.0)), Some((400, 300)));
         // The black border maps to the nearest edge.
         assert_eq!(canonical(&ui, hwnd, fixed(10.0), fixed(0.0)), Some((0, 0)));
+        // A Vulkan surface's picture fills the native window (D1205).
+        ui.windows.get_mut(hwnd).unwrap().geo.surface = true;
+        assert_eq!(canonical(&ui, hwnd, fixed(240.0), fixed(540.0)), Some((100, 300)));
+        let (x, y) = logical_of(&ui, hwnd, 799, 599).unwrap();
+        assert!(x > fixed(1917.6) && y > fixed(1078.2), "{x} {y}");
+        assert_eq!(canonical(&ui, hwnd, x, y), Some((799, 599)));
+        // SDL's window in the mode's own size: one to one.
+        ui.windows.get_mut(hwnd).unwrap().geo.asked = (800, 600);
+        assert_eq!(canonical(&ui, hwnd, fixed(400.0), fixed(300.0)), Some((400, 300)));
         assert_eq!(pack(-30, -20), 0xFFFF_FFFF_FFEC_FFE2);
     }
 

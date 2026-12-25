@@ -40,3 +40,13 @@ fn product_versions_pack_into_a_dword() {
     assert_eq!(version_dword("256.0.0"), None);
     assert_eq!(version_dword("1.x"), None);
 }
+
+#[test]
+fn only_a_product_code_names_a_product_to_remove() {
+    assert!(names_a_product("{4D696E77-696E-4500-8000-000000000001}"));
+    assert!(names_a_product("0;{4D696E77-696E-4500-8000-000000000001}"));
+    // The Visual C++ 2005 redistributable's Property table sets "0".
+    for none in ["", "0", ";", "{4D696E77}"] {
+        assert!(!names_a_product(none), "{none}");
+    }
+}

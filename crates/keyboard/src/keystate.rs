@@ -42,15 +42,19 @@ fn set(keys: &mut [u8; 256], vk: u8, down: bool) {
 /// its byte, and for Shift, Ctrl and Alt the side's byte and the combined
 /// key's, down while either side is.
 pub fn apply(keys: &mut [u8; 256], vk: u8, lparam: u32, down: bool) {
-    let Some(s) = side(vk, lparam) else {
-        set(keys, vk, down);
-        return;
-    };
-    set(keys, s, down);
-    let (l, r) = match vk {
-        VK_SHIFT => (VK_LSHIFT, VK_RSHIFT),
-        VK_CONTROL => (VK_LCONTROL, VK_RCONTROL),
-        _ => (VK_LMENU, VK_RMENU),
+    apply_side(keys, side(vk, lparam).unwrap_or(vk), down);
+}
+
+/// Key `vk`, a left or right Shift, Ctrl or Alt named as such, went down or
+/// up: [`apply`] for a key whose lParam does not tell its side (an injected
+/// key with no scan code, D1208).
+pub fn apply_side(keys: &mut [u8; 256], vk: u8, down: bool) {
+    set(keys, vk, down);
+    let (vk, l, r) = match vk {
+        VK_LSHIFT | VK_RSHIFT => (VK_SHIFT, VK_LSHIFT, VK_RSHIFT),
+        VK_LCONTROL | VK_RCONTROL => (VK_CONTROL, VK_LCONTROL, VK_RCONTROL),
+        VK_LMENU | VK_RMENU => (VK_MENU, VK_LMENU, VK_RMENU),
+        _ => return,
     };
     let either = (keys[usize::from(l)] | keys[usize::from(r)]) & 0x80 != 0;
     set(keys, vk, either);
@@ -87,5 +91,11 @@ mod tests {
         assert_eq!(k[usize::from(VK_LCONTROL)], 0);
         apply(&mut k, VK_MENU, make(1, 0x38, false, true, false, false), true);
         assert_eq!(k[usize::from(VK_LMENU)] & 0x80, 0x80);
+        // A side named as such.
+        let mut k = [0u8; 256];
+        apply_side(&mut k, VK_RSHIFT, true);
+        assert_eq!((k[usize::from(VK_SHIFT)], k[usize::from(VK_RSHIFT)], k[usize::from(VK_LSHIFT)]), (0x81, 0x81, 0));
+        apply_side(&mut k, VK_RSHIFT, false);
+        assert_eq!((k[usize::from(VK_SHIFT)], k[usize::from(VK_RSHIFT)]), (1, 1));
     }
 }

@@ -949,6 +949,8 @@ fn d1139_getters_answer_with_what_was_set() {
         assert_eq!(g.get_dc_point(0x1234, which), Err(err::INVALID_HANDLE));
     }
     assert_eq!(g.get_dc_point(dc, 99), Err(err::INVALID_PARAMETER));
+    g.dc_point(dc, dc::point::OFFSET_VIEWPORT_ORG, 2, 2).unwrap();
+    assert_eq!(g.get_dc_point(dc, dc::point::VIEWPORT_ORG), Ok((5, 0)));
     assert_eq!(g.dc_place(dc), Ok((0, (0, 0))));
 
     let half = g.create_halftone_palette().unwrap();
@@ -966,4 +968,37 @@ fn d1139_getters_answer_with_what_was_set() {
     assert_eq!((n, &got[..9], &got[10..]), (20, &bits[..9], &bits[10..12]));
     assert_eq!(g.bitmap_bits(&m, b, Some(u32::MAX)).unwrap().1.len(), 20);
     assert_eq!(g.bitmap_bits(&m, dc, Some(1)), Err(0));
+}
+
+#[test]
+fn d1200_extents_scale_a_dc_and_its_objects_have_types() {
+    use dc::Extent;
+    let mut g = Gdi::new();
+    let m = VecMemory::new();
+    let dc = white_dc(&mut g, &m);
+    let mode = |g: &mut Gdi, v| g.dc_state(dc, dc::state::MAP_MODE, Some(v), Display::plain(1024, 768, 60)).unwrap();
+    assert_eq!(g.dc_extent(dc, true, Extent::Set(5, 5)), Ok((1, 1)));
+    assert_eq!(g.dc_extent(dc, true, Extent::Get), Ok((1, 1)));
+    mode(&mut g, 8);
+    g.dc_extent(dc, true, Extent::Set(2, 2)).unwrap();
+    g.dc_extent(dc, false, Extent::Set(3, 5)).unwrap();
+    assert_eq!(g.dc_extent(dc, false, Extent::Scale((2, 2), (1, 1))), Ok((3, 5)));
+    assert_eq!(g.dc_scales(dc), Ok((3.0, 5.0)));
+    assert_eq!(g.to_device(dc, 1, 1), Ok((3, 5)));
+    assert_eq!(g.dc_extent(dc, false, Extent::Set(0, 5)), Err(err::INVALID_PARAMETER));
+    assert_eq!(g.dc_extent(0x1234, false, Extent::Get), Err(err::INVALID_HANDLE));
+    assert_eq!(g.dc_scales(0x1234), Err(err::INVALID_HANDLE));
+
+    let screen = Rect::new(0, 0, 1024, 768);
+    assert_eq!(g.point_visible(dc, 0, 0, &NoFrames, screen), Ok(true));
+    assert_eq!(g.point_visible(dc, 1000, 0, &NoFrames, screen), Ok(false));
+    assert_eq!(g.point_visible(0x1234, 0, 0, &NoFrames, screen), Err(err::INVALID_HANDLE));
+
+    let types: Vec<u32> =
+        [1, 2, 5, 6, 7].into_iter().map(|kind| g.object_type(g.current_object(dc, kind).unwrap()).unwrap()).collect();
+    assert_eq!(types, [1, 2, 5, 6, 7]);
+    assert_eq!(g.object_type(dc), Ok(10));
+    assert_eq!(g.object_type(0x1234), Err(err::INVALID_HANDLE));
+    assert_eq!(g.current_object(dc, 8), Err(err::INVALID_PARAMETER));
+    assert_eq!(g.current_object(0x1234, 1), Err(err::INVALID_HANDLE));
 }

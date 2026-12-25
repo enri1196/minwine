@@ -1,13 +1,8 @@
 //! Threads (M6): creation over `NtCreateThreadEx`, exit, the thread
 //! queries and the scheduling hints, which the broker records and reports
 //! back without applying them (D75).
-//!
-//! The list of live TEBs is kept here too: each thread adds itself in
-//! kernelbase's `DLL_THREAD_ATTACH` and leaves in `DLL_THREAD_DETACH`, so
-//! `TlsFree` can clear the freed slot in every thread ([`for_each_teb`]).
 
 use core::mem::size_of;
-use core::sync::atomic::{AtomicU64, Ordering};
 
 use guest_common::field;
 use guest_common::ptr::{self, GuestPtr, addr_of, write_ptr, write_u32, write_u64};
@@ -33,56 +28,6 @@ const PRIORITY_TIME_CRITICAL: i32 = 15;
 const PRIORITY_IDLE: i32 = -15;
 const MODE_BACKGROUND_BEGIN: i32 = 0x1_0000;
 const MODE_BACKGROUND_END: i32 = 0x2_0000;
-
-// ------------------------------------------------------------ the TEB list
-
-const MAX_TEBS: usize = 1024;
-static TEBS: [AtomicU64; MAX_TEBS] = [const { AtomicU64::new(0) }; MAX_TEBS];
-/// An SRW lock over `TEBS`.
-static TEBS_LOCK: AtomicU64 = AtomicU64::new(0);
-
-fn tebs_lock() -> u64 {
-    TEBS_LOCK.as_ptr() as u64
-}
-
-/// The calling thread starts (kernelbase's attach): list its TEB.
-pub(crate) fn add_teb() {
-    let t = ptr::teb();
-    imports::RtlAcquireSRWLockExclusive(tebs_lock());
-    if !TEBS.iter().any(|s| s.load(Ordering::Relaxed) == t) {
-        let _ = TEBS.iter().any(|s| s.compare_exchange(0, t, Ordering::AcqRel, Ordering::Relaxed).is_ok());
-    }
-    imports::RtlReleaseSRWLockExclusive(tebs_lock());
-}
-
-/// The calling thread ends: unlist its TEB and free its TLS expansion
-/// slots.
-pub(crate) fn remove_teb() {
-    let t = ptr::teb();
-    imports::RtlAcquireSRWLockExclusive(tebs_lock());
-    if let Some(s) = TEBS.iter().find(|s| s.load(Ordering::Relaxed) == t) {
-        s.store(0, Ordering::Release);
-    }
-    imports::RtlReleaseSRWLockExclusive(tebs_lock());
-    let x = field!(GuestPtr::<Teb>::new(t), Teb.tls_expansion_slots);
-    // The TEB's expansion slots (`tls::slot`).
-    if let Some(slots) = HeapBlock::from_raw(nt_types::wide(x.read())) {
-        x.write(0);
-        drop(slots);
-    }
-}
-
-/// Run `f` on every listed TEB, under the list's lock.
-pub(crate) fn for_each_teb(mut f: impl FnMut(u64)) {
-    imports::RtlAcquireSRWLockExclusive(tebs_lock());
-    for s in &TEBS {
-        let t = s.load(Ordering::Acquire);
-        if t != 0 {
-            f(t);
-        }
-    }
-    imports::RtlReleaseSRWLockExclusive(tebs_lock());
-}
 
 // ------------------------------------------------------------ creation and exit
 

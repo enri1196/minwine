@@ -29,9 +29,11 @@ use core::mem::size_of;
 
 mod actctx;
 mod audioclient;
+mod comboex;
 mod commctrl;
 mod commdlg;
 mod console;
+mod context32;
 mod d3dcompiler;
 mod delayload;
 mod dinput;
@@ -39,12 +41,14 @@ mod dsound;
 mod except;
 mod file;
 mod firmware;
+mod folder;
 mod gdi;
 mod gdiplus;
 mod imm;
 mod inet;
 mod info;
 mod ldr;
+mod legacy;
 mod listview;
 mod mmdeviceapi;
 mod mmreg;
@@ -59,6 +63,7 @@ mod registry;
 mod richedit;
 mod rtl;
 mod shell;
+mod symbols;
 mod user;
 mod usp10;
 mod uxtheme;
@@ -93,6 +98,10 @@ pub use audioclient::{
     AudioClientActivationParams, AudioClientProperties, IAudioClientVtbl, IAudioRenderClientVtbl,
     IChannelAudioVolumeVtbl, ISimpleAudioVolumeVtbl,
 };
+pub use comboex::{
+    CBE_MAX_STR_LEN, ComboBoxExItemW, NmCbeDragBeginA, NmCbeDragBeginW, NmCbeEndEditA, NmCbeEndEditW, NmComboBoxExW,
+    NmUpDown, UdAccel,
+};
 #[cfg(target_pointer_width = "64")]
 pub use commctrl::{
     DllVersionInfo, DllVersionInfo2, ImageInfo, InitCommonControlsEx, NmCustomDraw, NmMouse, NmRebar, NmRebarChevron,
@@ -101,6 +110,8 @@ pub use commctrl::{
     TaskDialogButton, TaskDialogConfig, TbAddBitmap, TbButton, TbButtonInfoW, TbInsertMark, TbMetrics, TcHitTestInfo,
     TcItemW, TtGetTitle, TtHitTestInfoW, TtToolInfoW,
 };
+pub use folder::{IEnumIdListVtbl, IShellFolderVtbl, StrRetWstr};
+pub use legacy::{NOTIFY_ICON_DATA_A_SIZES, NOTIFY_ICON_DATA_W_SIZES, OfStruct};
 pub use listview::{
     HdHitTestInfo, HdItemW, HdLayout, LvColumnW, LvFindInfoW, LvHitTestInfo, LvItemW, NmHeaderW, NmItemActivate,
     NmListView, NmLvCacheHint, NmLvCustomDraw, NmLvDispInfoW, NmLvFindItemW, NmLvKeyDown, NmTreeViewW, NmTvCustomDraw,
@@ -217,29 +228,30 @@ pub(crate) use firmware::{
 pub use firmware::SystemFirmwareTableInformation;
 #[cfg(target_pointer_width = "64")]
 pub use gdi::{
-    AmdUmdPrivateIds, Bitmap, BitmapCoreHeader, BitmapInfo2, BitmapInfoHeader, D3dkmtAdapterAddress, D3dkmtAdapterInfo,
-    D3dkmtAdapterRegistryInfo, D3dkmtCreateDevice, D3dkmtEnumAdapters, D3dkmtEnumAdapters2, D3dkmtOpenAdapterFromLuid,
-    D3dkmtQueryAdapterInfo, D3dkmtQueryDeviceIds, D3dkmtSegmentGroupSizeInfo, D3dkmtSegmentSizeInfo, DevModeA,
-    DevModeW, DibSection, DisplayDeviceA, DisplayDeviceW, EnumLogFontExA, EnumLogFontExW, ExtLogPen, Fixed,
-    FontSignature, GlyphMetrics, GradientRect, GradientTriangle, LogBrush, LogFontA, LogFontW, LogPalette, LogPen,
-    Mat2, NewTextMetricA, NewTextMetricExA, NewTextMetricExW, NewTextMetricW, OutlineTextMetricW, PaletteEntry, Panose,
-    PointFx, TextMetricA, TextMetricW, TriVertex, TtPolyCurveHead, TtPolygonHeader, XForm,
+    AmdUmdPrivateIds, Bitmap, BitmapCoreHeader, BitmapInfo2, BitmapInfoHeader, CharsetInfo, D3dkmtAdapterAddress,
+    D3dkmtAdapterInfo, D3dkmtAdapterRegistryInfo, D3dkmtCreateDevice, D3dkmtEnumAdapters, D3dkmtEnumAdapters2,
+    D3dkmtOpenAdapterFromLuid, D3dkmtQueryAdapterInfo, D3dkmtQueryDeviceIds, D3dkmtSegmentGroupSizeInfo,
+    D3dkmtSegmentSizeInfo, DevModeA, DevModeW, DibSection, DisplayDeviceA, DisplayDeviceW, EnumLogFontExA,
+    EnumLogFontExW, ExtLogPen, Fixed, FontSignature, GcpResults, GlyphMetrics, GradientRect, GradientTriangle,
+    LogBrush, LogFontA, LogFontW, LogPalette, LogPen, Mat2, NewTextMetricA, NewTextMetricExA, NewTextMetricExW,
+    NewTextMetricW, OutlineTextMetricA, OutlineTextMetricW, PaletteEntry, Panose, PointFx, TextMetricA, TextMetricW,
+    TriVertex, TtPolyCurveHead, TtPolygonHeader, XForm,
 };
 // Not yet ported to i686 (D1127): visible inside nt-types only.
 #[cfg(target_pointer_width = "32")]
 pub(crate) use gdi::{
-    DevModeA, DibSection, DisplayDeviceA, ExtLogPen, Fixed, FontSignature, GlyphMetrics, GradientRect,
-    GradientTriangle, LogPalette, NewTextMetricW, OutlineTextMetricW, PaletteEntry, Panose, PointFx, TriVertex,
-    TtPolyCurveHead, TtPolygonHeader, XForm,
+    DevModeA, DibSection, DisplayDeviceA, ExtLogPen, Fixed, GlyphMetrics, GradientRect, GradientTriangle, LogPalette,
+    NewTextMetricW, PaletteEntry, PointFx, TriVertex, TtPolyCurveHead, TtPolygonHeader, XForm,
 };
 // Ported to i686 (D1127).
 #[cfg(target_pointer_width = "32")]
 pub use gdi::{
-    AmdUmdPrivateIds, Bitmap, BitmapCoreHeader, BitmapInfo2, BitmapInfoHeader, D3dkmtAdapterAddress, D3dkmtAdapterInfo,
-    D3dkmtAdapterRegistryInfo, D3dkmtCreateDevice, D3dkmtEnumAdapters, D3dkmtEnumAdapters2, D3dkmtOpenAdapterFromLuid,
-    D3dkmtQueryAdapterInfo, D3dkmtQueryDeviceIds, D3dkmtSegmentGroupSizeInfo, D3dkmtSegmentSizeInfo, DevModeW,
-    DisplayDeviceW, EnumLogFontExA, EnumLogFontExW, LogBrush, LogFontA, LogFontW, LogPen, Mat2, NewTextMetricA,
-    NewTextMetricExA, NewTextMetricExW, TextMetricA, TextMetricW,
+    AmdUmdPrivateIds, Bitmap, BitmapCoreHeader, BitmapInfo2, BitmapInfoHeader, CharsetInfo, D3dkmtAdapterAddress,
+    D3dkmtAdapterInfo, D3dkmtAdapterRegistryInfo, D3dkmtCreateDevice, D3dkmtEnumAdapters, D3dkmtEnumAdapters2,
+    D3dkmtOpenAdapterFromLuid, D3dkmtQueryAdapterInfo, D3dkmtQueryDeviceIds, D3dkmtSegmentGroupSizeInfo,
+    D3dkmtSegmentSizeInfo, DevModeW, DisplayDeviceW, EnumLogFontExA, EnumLogFontExW, FontSignature, GcpResults,
+    LogBrush, LogFontA, LogFontW, LogPen, Mat2, NewTextMetricA, NewTextMetricExA, NewTextMetricExW, OutlineTextMetricA,
+    OutlineTextMetricW, Panose, TextMetricA, TextMetricW,
 };
 pub use gdiplus::{GdiplusStartupInput, GdiplusStartupOutput, ImageCodecInfo, RectF};
 pub use imm::{CandidateForm, CompositionForm, InputContext};
@@ -277,13 +289,16 @@ pub use mmdeviceapi::{
     IMMDeviceEnumeratorVtbl, IMMDeviceVtbl,
 };
 pub use mmreg::{WaveFormatEx, WaveFormatExtensible};
-pub use mmsystem::{MidiHdr, MmTime, TimeCaps, WaveHdr, WaveOutCapsA, WaveOutCapsW};
+pub use mmsystem::{
+    AcmStreamHeader, MciOpenParms, MciSysinfoParms, MidiHdr, MmCkInfo, MmTime, MmioInfo, TimeCaps, WaveHdr,
+    WaveOutCapsA, WaveOutCapsW,
+};
 #[cfg(target_pointer_width = "64")]
 pub use ole::{
     ClipData, FormatEtc, IClassFactoryVtbl, IClientSecurityVtbl, IDataObjectVtbl, IDropSourceVtbl, IDropTargetVtbl,
-    IPersistFileVtbl, IPropertyStoreVtbl, IRunnableObjectVtbl, ISequentialStreamVtbl, IShellItemVtbl, IShellLinkVtbl,
-    IStreamVtbl, IUnknownVtbl, MultiQi, PropVariant, PropertyKey, SafeArray, SafeArrayBound, SafeArrayPrefix, StatStg,
-    StgMedium, Variant, VersionedStream,
+    IGameExplorer2Vtbl, IGameExplorerVtbl, IPersistFileVtbl, IPropertyStoreVtbl, IRunnableObjectVtbl,
+    ISequentialStreamVtbl, IShellItemVtbl, IShellLinkVtbl, IStreamVtbl, IUnknownVtbl, MultiQi, PropVariant,
+    PropertyKey, SafeArray, SafeArrayBound, SafeArrayPrefix, StatStg, StgMedium, Variant, VersionedStream,
 };
 // Not yet ported to i686 (D1127): visible inside nt-types only.
 #[cfg(target_pointer_width = "32")]
@@ -291,8 +306,9 @@ pub use ole::{
 #[cfg(target_pointer_width = "32")]
 pub use ole::{
     ClipData, FormatEtc, IClassFactoryVtbl, IClientSecurityVtbl, IDataObjectVtbl, IDropSourceVtbl, IDropTargetVtbl,
-    IPersistFileVtbl, IRunnableObjectVtbl, ISequentialStreamVtbl, IShellItemVtbl, IShellLinkVtbl, IStreamVtbl,
-    IUnknownVtbl, MultiQi, SafeArray, SafeArrayBound, SafeArrayPrefix, StatStg, StgMedium, VersionedStream,
+    IGameExplorer2Vtbl, IGameExplorerVtbl, IPersistFileVtbl, IRunnableObjectVtbl, ISequentialStreamVtbl,
+    IShellItemVtbl, IShellLinkVtbl, IStreamVtbl, IUnknownVtbl, MultiQi, SafeArray, SafeArrayBound, SafeArrayPrefix,
+    StatStg, StgMedium, VersionedStream,
 };
 // Ported to i686 (D1127): their own x86 definitions (D1133).
 #[cfg(target_pointer_width = "32")]
@@ -311,6 +327,7 @@ pub use pool::{TpCallbackEnvironV3, TpPoolStackInformation};
 pub use process::{
     Curdir, IoCounters, JobObjectBasicLimitInformation, JobObjectExtendedLimitInformation, KSystemTime,
     KuserSharedData, KuserSharedDataPage, MinwineQpc, Peb, RtlUserProcessParameters, Teb, TebBlock, UserApcRecord,
+    WaitNode,
 };
 // Not yet ported to i686 (D1127): visible inside nt-types only.
 #[cfg(target_pointer_width = "32")]
@@ -319,7 +336,7 @@ pub(crate) use process::{IoCounters, JobObjectBasicLimitInformation, JobObjectEx
 #[cfg(target_pointer_width = "32")]
 pub use process::{
     Curdir, KSystemTime, KuserSharedData, KuserSharedDataPage, MinwineQpc, Peb, RtlUserProcessParameters, Teb,
-    TebBlock, UserApcRecord,
+    TebBlock, UserApcRecord, WaitNode,
 };
 #[cfg(target_pointer_width = "64")]
 pub use rawinput::{
@@ -376,10 +393,11 @@ pub use user::{
     Accel, CbtActivateStruct, CbtCreateWnd, ChangeFilterStruct, ComboBoxInfo, CompareItemStruct, CopyDataStruct,
     CreateStructW, CursorInfo, CwpRetStruct, CwpStruct, DeleteItemStruct, DisplayConfigDeviceInfoHeader,
     DlgItemTemplate, DlgItemTemplateEx, DlgTemplate, DlgTemplateEx, DrawItemStruct, DrawTextParams, FlashWInfo,
-    HelpInfo, IconInfo, IconMetricsA, IconMetricsW, KbdLlHookStruct, LastInputInfo, MeasureItemStruct, MenuBarInfo,
-    MenuInfo, MenuItemInfoW, MinMaxInfo, MonitorInfo, MonitorInfoExA, MonitorInfoExW, MouseHookStruct, MsLlHookStruct,
-    Msg, MsgBoxParamsW, NcCalcSizeParams, NmHdr, NonClientMetricsA, NonClientMetricsW, PaintStruct, Point, Rect,
-    ScrollBarInfo, ScrollInfo, Size, TrackMouseEvent, WindowInfo, WindowPlacement, WindowPos, WndClassExW, WndClassW,
+    HelpInfo, IconInfo, IconMetricsA, IconMetricsW, InputKeyboard, InputMouse, KbdLlHookStruct, KeybdInput,
+    LastInputInfo, MeasureItemStruct, MenuBarInfo, MenuInfo, MenuItemInfoW, MinMaxInfo, MonitorInfo, MonitorInfoExA,
+    MonitorInfoExW, MouseHookStruct, MouseInput, MsLlHookStruct, Msg, MsgBoxParamsW, NcCalcSizeParams, NmHdr,
+    NonClientMetricsA, NonClientMetricsW, PaintStruct, Point, Rect, ScrollBarInfo, ScrollInfo, Size, TrackMouseEvent,
+    WindowInfo, WindowPlacement, WindowPos, WndClassExW, WndClassW,
 };
 // Not yet ported to i686 (D1127): visible inside nt-types only.
 #[cfg(target_pointer_width = "32")]
@@ -388,14 +406,16 @@ pub(crate) use user::{
     MsLlHookStruct, NonClientMetricsA,
 };
 // Ported to i686 (D1127).
+pub use symbols::{ImagehlpModule64, ImagehlpSymbol64};
 #[cfg(target_pointer_width = "32")]
 pub use user::{
     Accel, CbtActivateStruct, CbtCreateWnd, ComboBoxInfo, CompareItemStruct, CreateStructW, CursorInfo, CwpRetStruct,
     CwpStruct, DeleteItemStruct, DisplayConfigDeviceInfoHeader, DlgItemTemplate, DlgItemTemplateEx, DlgTemplate,
-    DlgTemplateEx, DrawItemStruct, DrawTextParams, FlashWInfo, HelpInfo, IconInfo, LastInputInfo, MeasureItemStruct,
-    MenuBarInfo, MenuInfo, MenuItemInfoW, MinMaxInfo, MonitorInfo, MouseHookStruct, Msg, MsgBoxParamsW,
-    NcCalcSizeParams, NmHdr, NonClientMetricsW, PaintStruct, Point, Rect, ScrollBarInfo, ScrollInfo, Size,
-    TrackMouseEvent, WindowInfo, WindowPlacement, WindowPos, WndClassExW, WndClassW,
+    DlgTemplateEx, DrawItemStruct, DrawTextParams, FlashWInfo, HelpInfo, IconInfo, InputKeyboard, InputMouse,
+    KeybdInput, LastInputInfo, MeasureItemStruct, MenuBarInfo, MenuInfo, MenuItemInfoW, MinMaxInfo, MonitorInfo,
+    MouseHookStruct, MouseInput, Msg, MsgBoxParamsW, NcCalcSizeParams, NmHdr, NonClientMetricsW, PaintStruct, Point,
+    Rect, ScrollBarInfo, ScrollInfo, Size, TrackMouseEvent, WindowInfo, WindowPlacement, WindowPos, WndClassExW,
+    WndClassW,
 };
 pub use usp10::{
     Abc, GOffset, ScriptAnalysis, ScriptControl, ScriptItem, ScriptLogAttr, ScriptState, ScriptVisAttr, usp,
@@ -419,14 +439,15 @@ pub use win32::{
     SecurityFunctionTable, StartupInfoExW, StartupInfoW, SystemBasicInformation, SystemCpuSetInformation, SystemInfo,
     SystemLogicalProcessorInformation, SystemPowerStatus, SystemProcessInformation, SystemProcessorInformation,
     SystemThreadInformation, SystemTime, ThreadBasicInformation, ThreadEntry32, TimeZoneInformation, VsFixedFileInfo,
-    Win32FileAttributeData, Win32FindDataW, Win32FindStreamData,
+    Win32FileAttributeData, Win32FindDataW, Win32FindStreamData, Win32MemoryRegionInformation,
 };
 // Not yet ported to i686 (D1127): visible inside nt-types only.
 #[cfg(target_pointer_width = "32")]
 #[allow(unused_imports)]
-pub(crate) use win32::{
-    ExceptionPointers, GroupRelationship, MemAddressRequirements, MemExtendedParameter, ProcessorPowerInformation,
-};
+pub(crate) use win32::{GroupRelationship, MemAddressRequirements, MemExtendedParameter, ProcessorPowerInformation};
+// Ported to i686 (D1193).
+#[cfg(target_pointer_width = "32")]
+pub use win32::ExceptionPointers;
 // Ported to i686 (D1127).
 #[cfg(target_pointer_width = "32")]
 pub use win32::{
@@ -451,31 +472,16 @@ pub use winsock::{
     AddrInfo, FD_SETSIZE, FdSet, HostEnt, InterfaceInfo, IpMreq, Ipv6Mreq, Linger, ProtoEnt, ServEnt, SockAddrIn,
     SockAddrIn6, TimeVal, WsaBuf, WsaData, WsaNetworkEvents, WsaPollFd, WsaProtocolInfoW,
 };
-#[cfg(target_pointer_width = "64")]
-pub use x3daudio::{
-    X3dAudioCone, X3dAudioDistanceCurve, X3dAudioDistanceCurvePoint, X3dAudioDspSettings, X3dAudioEmitter,
-    X3dAudioHandle, X3dAudioListener, X3dAudioVector,
-};
-// Not yet ported to i686 (D1127): visible inside nt-types only.
-#[cfg(target_pointer_width = "32")]
-pub(crate) use x3daudio::{
-    X3dAudioCone, X3dAudioDistanceCurve, X3dAudioDistanceCurvePoint, X3dAudioDspSettings, X3dAudioEmitter,
-    X3dAudioHandle, X3dAudioListener, X3dAudioVector,
-};
-#[cfg(target_pointer_width = "64")]
-pub use xaudio2::{
-    EchoInitData, EchoParameters, EffectChain, EffectDescriptor, FilterParameters, PerformanceData, ReverbParameters,
-    ReverbParameters28, SendDescriptor, VoiceDetails, VoiceSends, VoiceState, VolumeMeterLevels,
-    XapoRegistrationProperties, Xaudio2Buffer, Xaudio2BufferWma,
-};
-// Not yet ported to i686 (D1127): visible inside nt-types only.
 pub use wow64::{
     ClientId32, Context32, EbpFrame32, ExceptionRecord32, FileIoCompletionInformation32, FloatingSaveArea,
     IoStatusBlock32, KeyValueEntry32, ObjectAttributes32, SectionBasicInformation32, SidAndAttributes32,
     UnicodeString32,
 };
-#[cfg(target_pointer_width = "32")]
-pub(crate) use xaudio2::{
+pub use x3daudio::{
+    X3dAudioCone, X3dAudioDistanceCurve, X3dAudioDistanceCurvePoint, X3dAudioDspSettings, X3dAudioEmitter,
+    X3dAudioHandle, X3dAudioListener, X3dAudioVector,
+};
+pub use xaudio2::{
     EchoInitData, EchoParameters, EffectChain, EffectDescriptor, FilterParameters, PerformanceData, ReverbParameters,
     ReverbParameters28, SendDescriptor, VoiceDetails, VoiceSends, VoiceState, VolumeMeterLevels,
     XapoRegistrationProperties, Xaudio2Buffer, Xaudio2BufferWma,
@@ -563,6 +569,24 @@ pub struct UnicodeString {
     pub length: u16,
     pub maximum_length: u16,
     pub buffer: BuffPtr<u16>,
+}
+
+/// The strings within the structures 32-bit code passes (D1222): without it
+/// a nested one would keep its lengths and lose its buffer.
+#[cfg(target_pointer_width = "64")]
+impl Wow64Struct for UnicodeString {
+    const X86_SIZE: usize = UnicodeString32::SIZE;
+
+    fn convert(widen: bool, from: &[u8], to: &mut [u8], map: &mut dyn FnMut(u64) -> u64) {
+        if widen {
+            let Some(UnicodeString32 { length, maximum_length, buffer }) = UnicodeString32::read_from(from) else {
+                return;
+            };
+            UnicodeString { length, maximum_length, buffer: BuffPtr::new(u64::from(buffer)) }.write_to(to);
+        } else if let Some(UnicodeString { length, maximum_length, buffer }) = UnicodeString::read_from(from) {
+            UnicodeString32 { length, maximum_length, buffer: map(buffer.addr()) as u32 }.write_to(to);
+        }
+    }
 }
 
 /// The most bytes a `UNICODE_STRING` built here counts: the even maximum

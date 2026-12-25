@@ -597,7 +597,7 @@ pub extern "system" fn CheckTokenMembership(token: SPtr, sid: Ptr, member: Ptr) 
 // has them as code). The decisions are `rtl::acl`'s; a bad pointer faults
 // (inferred).
 
-use nt_types::abi::{AccessAllowedAce, Plain, SecurityDescriptor};
+use nt_types::abi::{AccessAllowedAce, Plain, SecurityDescriptor, SecurityDescriptorRelative};
 use rtl::acl::{self, Part};
 
 /// `BOOL InitializeSecurityDescriptor(PSECURITY_DESCRIPTOR
@@ -655,6 +655,48 @@ pub extern "system" fn SetSecurityDescriptorGroup(sd: Ptr, group: Ptr, defaulted
     let sd = nt_types::wide(sd);
     let group = nt_types::wide(group);
     set_sd_part(sd, Part::Group, group, defaulted)
+}
+
+/// `BOOL IsValidSecurityDescriptor(PSECURITY_DESCRIPTOR
+/// pSecurityDescriptor)` (Learn, D1198), of an absolute or a self-relative
+/// descriptor (`rtl::acl::valid_descriptor`). NULL is FALSE (inferred);
+/// Learn gives no extended error information.
+#[unsafe(no_mangle)]
+pub extern "system" fn IsValidSecurityDescriptor(sd: Ptr) -> u32 {
+    let sd = nt_types::wide(sd);
+    if sd == 0 {
+        return 0;
+    }
+    let head = GuestPtr::<SecurityDescriptorRelative>::new(sd).read();
+    let (owner, group, sacl, dacl) = if head.control & acl::SE_SELF_RELATIVE != 0 {
+        let at = |o: u32| if o == 0 { 0 } else { sd + u64::from(o) };
+        (at(head.owner), at(head.group), at(head.sacl), at(head.dacl))
+    } else {
+        let abs = GuestPtr::<SecurityDescriptor>::new(sd).read();
+        let at = nt_types::wide;
+        (at(abs.owner), at(abs.group), at(abs.sacl), at(abs.dacl))
+    };
+    let sid = |p: u64| {
+        (p != 0).then(|| {
+            let mut header = [0u8; 8];
+            ptr::read_bytes_into(GuestPtr::new(p), &mut header);
+            header
+        })
+    };
+    let read_sacl = |i: usize| GuestPtr::<u8>::new(sacl).add(i).read();
+    let read_dacl = |i: usize| GuestPtr::<u8>::new(dacl).add(i).read();
+    let present = |bit: u16, p: u64| head.control & bit != 0 && p != 0;
+    let parts = acl::Parts {
+        owner: sid(owner),
+        group: sid(group),
+        sacl: if present(rtl::secdesc::SE_SACL_PRESENT, sacl) {
+            Some(rtl::secdesc::Acl { at: &read_sacl })
+        } else {
+            None
+        },
+        dacl: if present(acl::SE_DACL_PRESENT, dacl) { Some(rtl::secdesc::Acl { at: &read_dacl }) } else { None },
+    };
+    u32::from(acl::valid_descriptor(head.revision, &parts))
 }
 
 /// Write the 8-byte `ACL` or `ACCESS_ALLOWED_ACE` head `v` at `at`.

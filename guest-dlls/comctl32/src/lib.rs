@@ -10,15 +10,20 @@
 //! (TaskDialog, TaskDialogIndirect, LoadIconWithScaleDown) work in both
 //! (D434). D440 adds the window classes Notepad++'s main window needs:
 //! SysTabControl32, ToolbarWindow32, tooltips_class32,
-//! msctls_statusbar32 and ReBarWindow32, and D743 msctls_trackbar32,
-//! registered by the families InitCommonControls and InitCommonControlsEx
-//! ask for; the others still say they have no class. GetMUILanguage and InitMUILanguage (M9 Task 41,
+//! msctls_statusbar32 and ReBarWindow32, D743 msctls_trackbar32, D1142 the
+//! list view, header, tree view and progress bar, D1196 the animation, D1223
+//! msctls_updown32 and msctls_hotkey32 and D1224 ComboBoxEx32, registered as
+//! the DLL loads (D1231); a family that InitCommonControls or
+//! InitCommonControlsEx asks for and has another class still says so. GetMUILanguage and InitMUILanguage (M9 Task 41,
 //! D667 item 1) are at Windows' ordinals 38 and 84.
 #![no_std]
 #![allow(non_snake_case)]
 
+mod animate;
+mod comboex;
 mod ctl;
 mod header;
+mod hotkey;
 mod icon;
 mod imagelist;
 mod imports;
@@ -34,6 +39,7 @@ mod toolbar;
 mod tooltip;
 mod trackbar;
 mod treeview;
+mod updown;
 
 use core::mem::{offset_of, size_of};
 use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
@@ -41,9 +47,7 @@ use guest_common::field;
 use guest_common::handles::Table;
 use guest_common::ptr::GuestPtr;
 use imports::{self as im, HeapBlock};
-use nt_types::abi::{
-    ActCtxSectionKeyedData, DllVersionInfo, DllVersionInfo2, InitCommonControlsEx as Icc, Peb, PropSheetPageW,
-};
+use nt_types::abi::{ActCtxSectionKeyedData, InitCommonControlsEx as Icc, Peb, PropSheetPageW};
 use nt_types::{Ptr, SPtr};
 
 // The forwarders of exports.def: `_TrackMouseEvent` is user32's
@@ -72,10 +76,10 @@ guest_common::own_entry! {
     InitMUILanguage => init_mui_language,
 }
 
+const DLL_PROCESS_DETACH: u32 = 0;
 const DLL_PROCESS_ATTACH: u32 = 1;
 const ERROR_NOT_SUPPORTED: u32 = 50;
 const ERROR_CLASS_ALREADY_EXISTS: u32 = 1410;
-const E_INVALIDARG: u32 = 0x8007_0057;
 
 /// The DLL's module handle: the instance its window classes have.
 static INSTANCE: AtomicU64 = AtomicU64::new(0);
@@ -84,12 +88,16 @@ pub(crate) fn instance() -> u64 {
     INSTANCE.load(Ordering::Relaxed)
 }
 
-extern "system" fn dll_main(instance: Ptr, reason: u32, _reserved: Ptr) -> u32 {
-    let instance = nt_types::wide(instance);
-    let _reserved = nt_types::wide(_reserved);
-    if reason == DLL_PROCESS_ATTACH {
-        INSTANCE.store(instance, Ordering::Relaxed);
-        note_activated_context();
+extern "system" fn dll_main(instance: Ptr, reason: u32, reserved: Ptr) -> u32 {
+    match reason {
+        DLL_PROCESS_ATTACH => {
+            INSTANCE.store(nt_types::wide(instance), Ordering::Relaxed);
+            note_activated_context();
+            register_at_load();
+        }
+        // The process goes on without the DLL.
+        DLL_PROCESS_DETACH if reserved == 0 => unregister(),
+        _ => {}
     }
     1
 }
@@ -204,32 +212,9 @@ pub(crate) fn note_activated_context() {
 /// also gets its packed version.
 #[unsafe(no_mangle)]
 pub extern "system" fn DllGetVersion(info: Ptr) -> u32 {
-    let info = nt_types::wide(info);
     note_activated_context();
-    if info == 0 {
-        return E_INVALIDARG;
-    }
-    // Field by field after cbSize, the tail only for the 32-byte form, as
-    // before (D688 rule 10).
-    let v = GuestPtr::<DllVersionInfo>::new(info);
-    let size = field!(v, DllVersionInfo.cb_size).read();
-    let (v1, v2) = (size_of::<DllVersionInfo>() as u32, size_of::<DllVersionInfo2>() as u32);
-    if size != v1 && size != v2 {
-        return E_INVALIDARG;
-    }
-    let (major, minor) = if v6() { (6u32, 16u32) } else { (5, 82) };
-    let build = 10586u32;
-    field!(v, DllVersionInfo.major_version).write(major);
-    field!(v, DllVersionInfo.minor_version).write(minor);
-    field!(v, DllVersionInfo.build_number).write(build);
-    field!(v, DllVersionInfo.platform_id).write(DllVersionInfo::PLATFORM_NT);
-    if size == v2 {
-        let v = v.cast::<DllVersionInfo2>();
-        field!(v, DllVersionInfo2.flags).write(0);
-        let packed = (u64::from(major) << 48) | (u64::from(minor) << 32) | (u64::from(build) << 16);
-        field!(v, DllVersionInfo2.version).write(packed);
-    }
-    0
+    let (major, minor) = if v6() { (6, 16) } else { (5, 82) };
+    guest_common::dllversion::answer(info, (major, minor, 10586))
 }
 
 // ------------------------------------------------------------ classes
@@ -290,12 +275,12 @@ const CLASSES: [(u32, &[u8], Register); 19] = [
     (HEADER, b"SysHeader32", Some(header::register)),
     (TREEVIEW, b"SysTreeView32", Some(treeview::register)),
     (TRACKBAR, b"msctls_trackbar32", Some(trackbar::register)),
-    (UPDOWN, b"msctls_updown32", None),
+    (UPDOWN, b"msctls_updown32", Some(updown::register)),
     (PROGRESS, b"msctls_progress32", Some(progress::register)),
-    (HOTKEY, b"msctls_hotkey32", None),
-    (ANIMATE, b"SysAnimate32", None),
+    (HOTKEY, b"msctls_hotkey32", Some(hotkey::register)),
+    (ANIMATE, b"SysAnimate32", Some(animate::register)),
     (DATE, b"SysDateTimePick32 SysMonthCal32", None),
-    (COMBOEX, b"ComboBoxEx32", None),
+    (COMBOEX, b"ComboBoxEx32", Some(comboex::register)),
     (IPADDRESS, b"SysIPAddress32", None),
     (PAGER, b"SysPager", None),
     (NATIVEFONT, b"NativeFontCtl", None),
@@ -316,9 +301,9 @@ static NOTED: AtomicU32 = AtomicU32::new(0);
 
 /// `BOOL InitCommonControlsEx(const INITCOMMONCONTROLSEX *)` (D372,
 /// D440): dwSize must be 8 (run r3 `cc-init-bad-size 0 12345`); unknown
-/// bits are accepted (`cc-init-unknown-class 1`). Each family asked for
-/// registers its classes (Learn's lists) that minwine has; TRUE when all
-/// of them are there. A class minwine does not have makes it FALSE with
+/// bits are accepted (`cc-init-unknown-class 1`). The classes of the
+/// families asked for (Learn's lists) that minwine has are there since the
+/// DLL loaded (D1231); TRUE when all of them are. A class minwine does not have makes it FALSE with
 /// ERROR_NOT_SUPPORTED and a diagnostic naming it. The standard classes
 /// are user32's; version 6 then leaves ERROR_CLASS_ALREADY_EXISTS, as r3
 /// shows (`cc-init 1 1410`); version 5.82 does not know them (FALSE, the
@@ -346,7 +331,39 @@ pub extern "system" fn InitCommonControlsEx(p: Ptr) -> u32 {
     1
 }
 
-/// Register the classes of the families in `icc`; false when one has no
+/// Class `bit` is registered, now if not before.
+fn registered(bit: u32, register: fn() -> bool) -> bool {
+    if REGISTERED.load(Ordering::Relaxed) & bit == 0 && register() {
+        REGISTERED.fetch_or(bit, Ordering::Relaxed);
+    }
+    REGISTERED.load(Ordering::Relaxed) & bit != 0
+}
+
+/// Every class minwine has, as the DLL loads: Windows has the up-down, hot key
+/// and extended combo box classes before any InitCommonControlsEx (run
+/// 51756426351); that it has the others then too is inferred (D1231).
+fn register_at_load() {
+    let e = ptr::last_error();
+    for (bit, _, register) in CLASSES {
+        if let Some(f) = register {
+            registered(bit, f);
+        }
+    }
+    ptr::set_last_error(e);
+}
+
+/// The classes gone with the DLL, whose procedures they have (Learn,
+/// RegisterClassEx: a DLL must unregister its own when it is unloaded).
+fn unregister() {
+    let had = REGISTERED.swap(0, Ordering::Relaxed);
+    for (_, name, _) in CLASSES.iter().filter(|(bit, _, _)| had & bit != 0) {
+        let mut wide = [0u16; 24];
+        wide.iter_mut().zip(name.iter()).for_each(|(w, &b)| *w = b.into());
+        im::UnregisterClassW(ptr::addr_of(&mut wide), instance());
+    }
+}
+
+/// The classes of the families in `icc` are registered; false when one has no
 /// class in minwine (one line names the classes not named before, D66).
 fn register_families(icc: u32, caller: &[u8]) -> bool {
     let wanted: u32 = FAMILIES.iter().filter(|(bit, _)| icc & bit != 0).fold(0, |a, (_, c)| a | c);
@@ -356,15 +373,8 @@ fn register_families(icc: u32, caller: &[u8]) -> bool {
             continue;
         }
         match reg {
-            Some(f) => {
-                if REGISTERED.load(Ordering::Relaxed) & bit == 0 && f() {
-                    REGISTERED.fetch_or(bit, Ordering::Relaxed);
-                }
-                if REGISTERED.load(Ordering::Relaxed) & bit == 0 {
-                    missing |= bit;
-                }
-            }
-            None => missing |= bit,
+            Some(f) if registered(bit, f) => {}
+            _ => missing |= bit,
         }
     }
     if missing == 0 {

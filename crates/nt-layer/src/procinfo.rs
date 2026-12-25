@@ -51,10 +51,13 @@ impl Settings {
     /// sizes -1 trim the set, which changes no limit; the minimum is above 0
     /// and at most the maximum; a minimum below 20 pages is 20 pages, a
     /// maximum below 13 pages 13; the enable and disable flag of a pair
-    /// exclude each other. The statuses, and that a pair without a flag
-    /// keeps its state, are inferred.
+    /// exclude each other. The statuses are observed (native run
+    /// 51620172278, `ws-*`), as is that `QUOTA_LIMITS_USE_DEFAULT_LIMITS` is
+    /// taken; that it changes nothing, and that a pair without a flag keeps
+    /// its state, are inferred.
     fn set_quota(&mut self, q: &QuotaLimitsEx, physical: u64) -> Result<(), NtStatus> {
-        const VALID: u32 = HARDWS_MIN_ENABLE | HARDWS_MIN_DISABLE | HARDWS_MAX_ENABLE | HARDWS_MAX_DISABLE;
+        const VALID: u32 =
+            HARDWS_MIN_ENABLE | HARDWS_MIN_DISABLE | HARDWS_MAX_ENABLE | HARDWS_MAX_DISABLE | USE_DEFAULT_LIMITS;
         let both = |pair: u32| q.flags & pair == pair;
         let (min_pair, max_pair) = (HARDWS_MIN_ENABLE | HARDWS_MIN_DISABLE, HARDWS_MAX_ENABLE | HARDWS_MAX_DISABLE);
         if q.flags & !VALID != 0 || both(min_pair) || both(max_pair) {
@@ -322,14 +325,14 @@ mod tests {
         for (what, bad) in [
             ("no minimum", q(0, P, 0)),
             ("minimum above maximum", q(2 * P, P, 0)),
-            ("unknown flag", q(P, P, 16)),
+            ("unknown flag", q(P, P, 32)),
             ("both minimum flags", q(P, P, 3)),
             ("both maximum flags", q(P, P, 12)),
         ] {
             assert_eq!(s.set_quota(&bad, phys), Err(NtStatus::INVALID_PARAMETER), "{what}");
         }
         assert_eq!(s.set_quota(&q(phys + P, u64::MAX, 0), phys), Err(NtStatus::INSUFFICIENT_RESOURCES));
-        assert_eq!(s.set_quota(&q(P, u64::MAX - 1, 0), phys), Ok(()));
+        assert_eq!(s.set_quota(&q(P, u64::MAX - 1, USE_DEFAULT_LIMITS), phys), Ok(()));
         assert_eq!(s.working_set, (20 * P, phys), "no more than there is");
     }
 }

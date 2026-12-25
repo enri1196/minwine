@@ -2,8 +2,8 @@
 # the process creation attributes launchers and Chromium pass, a parent
 # process and a job list taking effect, TerminateJobObject over a job's
 # processes and their children and nothing else, WinExec, and the mitigation
-# policies a process sets on itself. What the decisions infer is printed as
-# "observe" lines for a native run. No golden: Wine refuses or ignores some
+# policies a process sets on itself. The error numbers are those of run
+# 51620172278 (D1157). No golden: Wine refuses or ignores some
 # attributes.
 exe = m11_k32_create.exe
 since = M11

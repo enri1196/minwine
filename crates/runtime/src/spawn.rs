@@ -9,6 +9,7 @@
 //! `ntdll!RtlUserThreadStart(start, argument)`. When its guest code ends
 //! the thread (`NtTerminateThread`), it frees the stack and TEB.
 
+use std::mem::offset_of;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -16,13 +17,13 @@ use std::sync::atomic::Ordering;
 use gateway::{CallCtx, Completion, NtGateway};
 use nt_abi::local::CreateThread;
 use nt_abi::{NtReply, Output};
-use nt_types::abi::{ClientId, Context};
+use nt_types::abi::{ClientId, Context, TebBlock, WaitNode};
 use nt_types::sync::thread as th;
 use nt_types::{Handle, NtStatus, RawCall, Sysno};
 use sys::entry::{GuestReturn, StartReturn};
 use sys::gate::GateResult;
 
-use crate::dispatch::{InitError, Runtime, SysCaller, completion, lock, status};
+use crate::dispatch::{GuestCaller, InitError, Runtime, SysCaller, completion, lock, status};
 use crate::modules::{DLL_THREAD_ATTACH, DLL_THREAD_DETACH};
 use crate::process::{self, ThreadMemory};
 use crate::threads::{self, Current, ThreadInfo};
@@ -167,11 +168,15 @@ impl<H: Host> Runtime<H> {
         // What NtGetContextThread reports until the thread starts (D792),
         // and how other threads stop it afterwards (D1106).
         if let Some(g) = &self.in_process {
-            let context = initial_context(start_at, ct.start, ct.argument, mem.stack_base - START_GAP);
+            let context = if wow64.is_some() {
+                initial_context32(start_at, ct.start, ct.argument, mem.stack_base)
+            } else {
+                initial_context(start_at, ct.start, ct.argument, mem.stack_base - START_GAP)
+            };
             info.park.set_start(&context);
             g.with_nt_layer(|nt| {
                 nt.set_start_context(tid, &context);
-                nt.set_thread_park(tid, info.park.clone());
+                nt.set_thread_park(tid, mem.teb, info.park.clone());
             });
         }
         if publish {
@@ -268,13 +273,15 @@ impl<H: Host> Runtime<H> {
         };
         let _park = sys::park::register(job.info.park.clone());
         job.info.set_host_tid(sys::thread::gettid());
-        let caller = Arc::new(SysCaller::new(job.mem.stack_base));
-        let guest_caller: Arc<dyn crate::dispatch::GuestCaller> =
-            if wow64 { Arc::new(crate::wow64::Sys32Caller::new(job.mem.stack_base)) } else { caller.clone() };
+        let caller: Arc<dyn GuestCaller> = if wow64 {
+            Arc::new(crate::wow64::Sys32Caller::new(job.mem.stack_base))
+        } else {
+            Arc::new(SysCaller::new(job.mem.stack_base))
+        };
         let _current = threads::enter(Current {
             gw: job.gateway.clone(),
             ctx: job.ctx,
-            caller: guest_caller,
+            caller: caller.clone(),
             info: job.info.clone(),
         });
         // The start gate (D75).
@@ -287,7 +294,7 @@ impl<H: Host> Runtime<H> {
             // Terminated before it ran, or refused.
             _ => return Ok(Ended::Thread),
         }
-        let ended = if sys::park::killed().is_some() { Ok(Ended::Thread) } else { self.run_started(job, &caller) };
+        let ended = if sys::park::killed().is_some() { Ok(Ended::Thread) } else { self.run_started(job, &*caller) };
         // Another thread ended it (D1106).
         match self.finish_killed_thread(job.ctx.tid) {
             Some(code) => Ok(Ended::Process(code)),
@@ -296,28 +303,25 @@ impl<H: Host> Runtime<H> {
     }
 
     /// The thread's run once it has passed its start gate.
-    fn run_started(&self, job: &ThreadJob, caller: &SysCaller) -> Result<Ended, RunError> {
+    fn run_started(&self, job: &ThreadJob, caller: &dyn GuestCaller) -> Result<Ended, RunError> {
         // A context NtSetContextThread gave before the thread passed its
         // gate (D792): it goes on the stack below its RSP, and the
         // thread's start calls (DLL_THREAD_ATTACH, APCs) run below it, as
         // LdrInitializeThunk runs below the initial context on Windows
-        // (inferred); then RtlRestoreContext loads it.
-        // 32-bit start contexts are not converted yet (D1132).
+        // (inferred); then RtlRestoreContext loads it. A 32-bit thread's
+        // needs no place: the host loads it (D1191).
         let wow64 = self.wow64_process.get().is_some();
-        let restore = match self
-            .in_process
-            .as_ref()
-            .filter(|_| !wow64)
-            .and_then(|g| g.with_nt_layer(|nt| nt.take_start_context(job.ctx.tid)))
-        {
-            Some(c) => {
-                job.info.park.set_start(&c);
-                let Some(at) = self.place_start_context(&c) else { return Ok(Ended::Thread) };
-                caller.set_stack_top(at);
-                Some(c)
-            }
-            None => None,
-        };
+        let restore =
+            match self.in_process.as_ref().and_then(|g| g.with_nt_layer(|nt| nt.take_start_context(job.ctx.tid))) {
+                Some(c) => {
+                    job.info.park.set_start(&c);
+                    let at = if wow64 { self.start_stack32(&c) } else { self.place_start_context(&c) };
+                    let Some(at) = at else { return Ok(Ended::Thread) };
+                    caller.set_stack_top(at);
+                    Some(c)
+                }
+                None => None,
+            };
         match self.thread_attach(job.info.teb, job.flags & th::SKIP_THREAD_ATTACH == 0) {
             Ok(()) => {}
             Err(InitError::Exit(code)) => return Ok(Ended::Process(code)),
@@ -332,15 +336,14 @@ impl<H: Host> Runtime<H> {
             Err(GateResult::Exit(code)) => return Ok(Ended::Process(code)),
             Err(_) => return Ok(Ended::Thread),
         }
-        let top = job.mem.stack_base - START_GAP;
-        let r = if wow64 {
-            // The 32-bit RtlUserThreadStart(start, argument), stdcall (D1131).
-            sys::wow64::enter_guest32(job.start_at as u32, top as u32, &[job.start as u32, job.argument as u32])
-                .map(Some)
+        let start = if wow64 {
+            initial_context32(job.start_at, job.start, job.argument, job.mem.stack_base)
         } else {
-            self.enter_start(initial_context(job.start_at, job.start, job.argument, top), restore)
-        }
-        .map_err(|e| RunError::Host { what: "entering a thread", err: e.to_string() })?;
+            initial_context(job.start_at, job.start, job.argument, job.mem.stack_base - START_GAP)
+        };
+        let r = self
+            .enter_start(start, restore)
+            .map_err(|e| RunError::Host { what: "entering a thread", err: e.to_string() })?;
         Ok(match r {
             // Its context could not be placed.
             None => Ended::Thread,
@@ -481,7 +484,61 @@ pub(crate) fn initial_context(start_at: u64, start: u64, argument: u64, stack_to
     c
 }
 
+/// How far below its `StackBase` a 32-bit thread's initial ESP is (D1191):
+/// the outermost frame of a 32-bit thread, `_RtlUserThreadStart`'s, has its
+/// saved EBP at `StackBase - 0x14` in published debugger listings of Windows.
+/// Windows varies it: native run 51756426351 found 124 and 520 bytes (D1250).
+const START_ESP_BELOW_BASE: u64 = 0x10;
+
+/// [`initial_context`] of a 32-bit thread (D1191): the 32-bit
+/// `RtlUserThreadStart` with the start routine in EAX and its argument in
+/// EBX, as widely described for Windows, and EBP 0, which ends a walk of the
+/// frames.
+pub(crate) fn initial_context32(start_at: u64, start: u64, argument: u64, stack_base: u64) -> Context {
+    let mut c = Context {
+        rip: start_at,
+        rax: start,
+        rbx: argument,
+        rsp: stack_base - START_ESP_BELOW_BASE,
+        eflags: 0x202,
+        mx_csr: Context::DEFAULT_MXCSR,
+        ..Context::default()
+    };
+    c.flt_save.mx_csr = Context::DEFAULT_MXCSR;
+    // Native run 51756426351 reads it so (D1250).
+    c.flt_save.mx_csr_mask = 0xFFFF;
+    c.flt_save.control_word = Context::DEFAULT_FPU_CW;
+    c.as_x86()
+}
+
 impl<H: Host> Runtime<H> {
+    /// The top of the stack below the ESP of a 32-bit start context `c`, for
+    /// the thread's start calls: `None`, logged, if nothing can be pushed
+    /// there: the thread ends, as [`Runtime::place_start_context`] has it.
+    fn start_stack32(&self, c: &Context) -> Option<u64> {
+        const PUSHED: u64 = 64;
+        let top = c.rsp & 0xFFFF_FFF0;
+        let usable = top >= PUSHED && self.mem.write(top - PUSHED, &[0; PUSHED as usize]).is_ok();
+        if !usable {
+            let tid = self.tid();
+            self.log(&format!("thread {tid}: no stack below its start context's ESP {:#x}; the thread ends", c.rsp));
+        }
+        usable.then_some(top)
+    }
+
+    /// [`Runtime::enter_start`] in 32-bit code with the registers `c`.
+    fn enter_start32(&self, mut c: Context) -> Result<Option<GuestReturn>, sys::entry::EntryError> {
+        loop {
+            if self.start_stack32(&c).is_none() {
+                return Ok(None);
+            }
+            match sys::wow64::enter_start32(&c)? {
+                StartReturn::Ended(r) => return Ok(Some(r)),
+                StartReturn::Changed(new, flags) => c.copy_parts(&new, flags),
+            }
+        }
+    }
+
     /// Write a start context `c` on the guest stack below its RSP, 64-byte
     /// aligned (D792): its address, or `None`, logged, if it cannot be
     /// written or ntdll has no `RtlRestoreContext`: the thread ends.
@@ -511,6 +568,9 @@ impl<H: Host> Runtime<H> {
         start: Context,
         mut restore: Option<Context>,
     ) -> Result<Option<GuestReturn>, sys::entry::EntryError> {
+        if Context::is_x86(start.context_flags) {
+            return self.enter_start32(restore.unwrap_or(start));
+        }
         loop {
             let r = match &restore {
                 Some(c) => {
@@ -536,6 +596,7 @@ impl<H: Host> Runtime<H> {
     /// no TLS callback runs (`TerminateThread`'s documentation). Then its
     /// NT object is signaled. The process's exit code if it was the last.
     pub(crate) fn finish_killed_thread(&self, tid: u32) -> Option<u32> {
+        self.end_wait_node(tid);
         sys::park::killed()?;
         let gateway = self.in_process.as_ref()?;
         self.loader.release_all(tid);
@@ -546,6 +607,25 @@ impl<H: Host> Runtime<H> {
                 Some(exit_status)
             }
             _ => None,
+        }
+    }
+}
+
+impl<H: Host> Runtime<H> {
+    /// Thread `tid` has left guest code for good: mark its node in ntdll's
+    /// wait table (D1218), which may still be linked, so that no wake-up goes
+    /// to it and another thread may have it.
+    fn end_wait_node(&self, tid: u32) {
+        let Some(t) = self.threads.get(tid) else { return };
+        let word = if self.wow64_process.get().is_some() {
+            u64::from(loader::process::x86::TEB32_OFFSET) + TebBlock::x86_offset("wait_node") as u64
+        } else {
+            offset_of!(TebBlock, wait_node) as u64
+        };
+        let mut node = [0u8; 8];
+        if self.mem.read(t.teb + word, &mut node).is_ok() && node != [0; 8] {
+            let at = u64::from_le_bytes(node).wrapping_add(offset_of!(WaitNode, ended) as u64);
+            let _ = self.mem.write(at, &1u32.to_le_bytes());
         }
     }
 }
@@ -595,6 +675,20 @@ mod tests {
         assert_eq!(thread_reserve(0x2_0000, 0x1_0000, 0x1000, 4 * MB), MB);
         assert_eq!(thread_reserve(u64::MAX, 0, 0x1000, MB), u64::MAX);
     }
+    /// D1191: what a 32-bit thread's registers are before it runs.
+    #[test]
+    fn a_32_bit_thread_starts_with_its_routine_in_eax() {
+        use nt_types::abi::Context32;
+        let c = initial_context32(0x7000_1000, 0x40_1000, 0x1234, 0x20_0000);
+        assert!(Context::is_x86(c.context_flags));
+        let c = Context32::from_wide(&c);
+        assert_eq!((c.eip, c.eax, c.ebx), (0x7000_1000, 0x40_1000, 0x1234));
+        assert_eq!((c.esp, c.ebp, c.eflags), (0x1F_FFF0, 0, 0x202));
+        assert_eq!((c.seg_cs, c.seg_fs, c.seg_ss), (Context32::USER_CS, Context32::USER_FS, Context32::USER_DS));
+        assert_eq!((c.float_save.control_word, c.float_save.tag_word), (0x027F, 0xFFFF));
+        assert_eq!(c.extended_registers[0][24..32], [0x80, 0x1F, 0, 0, 0xFF, 0xFF, 0, 0], "MXCSR and its mask");
+    }
+
     use super::*;
     use crate::testing::{MockHost, VmMemory};
     use crate::vm::{MemType, Protect, Vm};

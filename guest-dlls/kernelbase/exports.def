@@ -342,6 +342,8 @@ GetVolumeInformationA
 GetVolumeInformationByHandleW
 GetVolumeInformationW
 GetVolumeNameForVolumeMountPointW
+QueryDosDeviceA
+QueryDosDeviceW
 GetVolumePathNameA
 GetVolumePathNameW
 GetVolumePathNamesForVolumeNameW
@@ -731,7 +733,9 @@ WaitOnAddress
 WideCharToMultiByte
 Wow64DisableWow64FsRedirection
 Wow64EnableWow64FsRedirection
+Wow64GetThreadContext
 Wow64RevertWow64FsRedirection
+Wow64SetThreadContext
 WriteConsoleA
 WriteConsoleInputA
 WriteConsoleInputW
@@ -980,6 +984,7 @@ InitializeSecurityDescriptor
 SetSecurityDescriptorDacl
 SetSecurityDescriptorOwner
 SetSecurityDescriptorGroup
+IsValidSecurityDescriptor
 InitializeAcl
 AddAccessAllowedAce
 MapGenericMask

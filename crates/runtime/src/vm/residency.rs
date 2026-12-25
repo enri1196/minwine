@@ -2,24 +2,69 @@
 //! contents and residency (M11, D1111): `VirtualLock`,
 //! `DiscardVirtualMemory`, `OfferVirtualMemory` and `PrefetchVirtualMemory`.
 //!
-//! Statuses are Windows' where a document names the error; the rest is
-//! inferred and says so. Locks have no count, as documented for
-//! `VirtualUnlock`: one unlock undoes any number of locks.
+//! Statuses are Windows' where a document names the error or native run
+//! 51620172278 shows it (D1156); the rest is inferred and says so. Locks have
+//! no count, as documented for `VirtualUnlock`: one unlock undoes any number
+//! of locks.
+
+use std::collections::BTreeMap;
 
 use nt_types::NtStatus;
 use nt_types::layout::PAGE_SIZE;
 
 use super::{Host, MemType, Protect, State, Vm, VmError};
 
+/// Committed pages of one kind: first address, end and type.
+type Run = (u64, u64, MemType);
+
+/// The parts of `[start, end)` that are in `ranges` (`inside`) or are not.
+/// `ranges` are disjoint, start to end.
+fn parts(ranges: &BTreeMap<u64, u64>, start: u64, end: u64, inside: bool) -> Vec<(u64, u64)> {
+    let mut parts = Vec::new();
+    let mut at = start;
+    let from = ranges.range(..=start).next_back().map_or(start, |(&a, _)| a);
+    for (&a, &b) in ranges.range(from..end) {
+        let (a, b) = (a.max(start), b.min(end));
+        if a >= b {
+            continue;
+        }
+        if inside {
+            parts.push((a, b));
+        } else if at < a {
+            parts.push((at, a));
+        }
+        at = b;
+    }
+    if !inside && at < end {
+        parts.push((at, end));
+    }
+    parts
+}
+
+/// Take `[start, end)` out of `ranges`, the parts outside it kept.
+fn forget(ranges: &mut BTreeMap<u64, u64>, start: u64, end: u64) {
+    let from = ranges.range(..=start).next_back().map_or(start, |(&a, _)| a);
+    let hit: Vec<(u64, u64)> = ranges.range(from..end).map(|(&a, &b)| (a, b)).filter(|&(_, b)| b > start).collect();
+    for (a, b) in hit {
+        ranges.remove(&a);
+        if a < start {
+            ranges.insert(a, start);
+        }
+        if b > end {
+            ranges.insert(end, b);
+        }
+    }
+}
+
 impl<H: Host> Vm<H> {
-    /// The runs of `[start, end)`, each committed and passing `ok`: first
-    /// address, end and type. The range may cross reservations.
+    /// The runs of `[start, end)`, each committed and passing `ok`. The range
+    /// may cross reservations.
     fn committed_runs(
         &self,
         start: u64,
         end: u64,
         ok: impl Fn(Protect) -> Result<(), NtStatus>,
-    ) -> Result<Vec<(u64, u64, MemType)>, NtStatus> {
+    ) -> Result<Vec<Run>, NtStatus> {
         let mut runs = Vec::new();
         let mut at = start;
         while at < end {
@@ -37,25 +82,7 @@ impl<H: Host> Vm<H> {
 
     /// The parts of `[start, end)` that are locked (`locked`) or are not.
     fn lock_parts(&self, start: u64, end: u64, locked: bool) -> Vec<(u64, u64)> {
-        let mut parts = Vec::new();
-        let mut at = start;
-        let from = self.locked.range(..=start).next_back().map_or(start, |(&a, _)| a);
-        for (&a, &b) in self.locked.range(from..end) {
-            let (a, b) = (a.max(start), b.min(end));
-            if a >= b {
-                continue;
-            }
-            if locked {
-                parts.push((a, b));
-            } else if at < a {
-                parts.push((at, a));
-            }
-            at = b;
-        }
-        if !locked && at < end {
-            parts.push((at, end));
-        }
-        parts
+        parts(&self.locked, start, end, locked)
     }
 
     /// Whether the page at `page` is locked (D1118).
@@ -63,19 +90,11 @@ impl<H: Host> Vm<H> {
         self.locked.range(..=page).next_back().is_some_and(|(_, &end)| page < end)
     }
 
-    /// Forget the locks of `[start, end)`, the parts outside it kept.
-    fn forget_locks(&mut self, start: u64, end: u64) {
-        let from = self.locked.range(..=start).next_back().map_or(start, |(&a, _)| a);
-        let hit: Vec<(u64, u64)> =
-            self.locked.range(from..end).map(|(&a, &b)| (a, b)).filter(|&(_, b)| b > start).collect();
-        for (a, b) in hit {
-            self.locked.remove(&a);
-            if a < start {
-                self.locked.insert(a, start);
-            }
-            if b > end {
-                self.locked.insert(end, b);
-            }
+    /// Forget what was offered in `[start, end)`: its pages got another state
+    /// or protection, or are gone (inferred).
+    pub(super) fn forget_offer(&mut self, start: u64, end: u64) {
+        if !self.offered.is_empty() {
+            forget(&mut self.offered, start, end);
         }
     }
 
@@ -89,7 +108,7 @@ impl<H: Host> Vm<H> {
             // The pages go next; a failure shows there.
             let _ = self.host.unlock(a, b - a);
         }
-        self.forget_locks(start, end);
+        forget(&mut self.locked, start, end);
     }
 
     /// `NtLockVirtualMemory`: the pages of `[addr, addr + size)` stay in
@@ -161,44 +180,73 @@ impl<H: Host> Vm<H> {
         self.page_range(base, size).map_err(|_| NtStatus::INVALID_PARAMETER)
     }
 
-    /// `DiscardVirtualMemory`: documented to need committed `PAGE_READWRITE`
-    /// pages, whose contents are undefined afterwards. Here private pages
-    /// read as zero and give their memory back; locked and write-watched
-    /// pages and views keep their contents, which "undefined" allows.
-    pub fn discard_pages(&mut self, base: u64, size: u64) -> Result<(), NtStatus> {
+    /// The runs of the whole pages `[base, base + size)`, all committed and
+    /// `PAGE_READWRITE`: what a discard and an offer need. Anything else is
+    /// `STATUS_INVALID_PARAMETER` (observed).
+    fn read_write_runs(&self, base: u64, size: u64) -> Result<(u64, u64, Vec<Run>), NtStatus> {
         let (start, end) = self.whole_pages(base, size)?;
-        let rw = |p| if p == Protect::ReadWrite { Ok(()) } else { Err(NtStatus::INVALID_PAGE_PROTECTION) };
-        for (a, b, kind) in self.committed_runs(start, end, rw)? {
-            if kind != MemType::Private || self.watched_region(a, b).is_some() {
-                continue;
-            }
-            for (a, b) in self.lock_parts(a, b, false) {
+        let rw = |p| if p == Protect::ReadWrite { Ok(()) } else { Err(NtStatus::INVALID_PARAMETER) };
+        let runs = self.committed_runs(start, end, rw).map_err(|_| NtStatus::INVALID_PARAMETER)?;
+        Ok((start, end, runs))
+    }
+
+    /// `DiscardVirtualMemory`: committed `PAGE_READWRITE` pages, whose
+    /// contents are undefined afterwards. Here private pages read as zero
+    /// and give their memory back; write-watched pages and views keep their
+    /// contents, which "undefined" allows. Locked pages are discarded too and
+    /// lose their lock; whether all of them were locked is returned (both
+    /// observed, D1156).
+    pub fn discard_pages(&mut self, base: u64, size: u64) -> Result<bool, NtStatus> {
+        let (start, end, runs) = self.read_write_runs(base, size)?;
+        let was_locked = self.lock_parts(start, end, false).is_empty();
+        self.drop_locks(start, end);
+        for (a, b, kind) in runs {
+            if kind == MemType::Private && self.watched_region(a, b).is_none() {
                 self.host.discard(a, b - a).map_err(|_| NtStatus::INSUFFICIENT_RESOURCES)?;
             }
         }
-        Ok(())
+        Ok(was_locked)
     }
 
-    /// `OfferVirtualMemory`: the pages are unlocked (documented) and become
-    /// the first the host reclaims. They keep their contents and stay
-    /// accessible, unlike on Windows, so a reclaim always finds them intact.
+    /// `OfferVirtualMemory`: the pages are unlocked (documented), become the
+    /// first the host reclaims and are `PAGE_NOACCESS` until the program
+    /// reclaims them (observed, D1156). The host keeps their contents, so a
+    /// reclaim always finds them intact.
     pub fn offer_pages(&mut self, base: u64, size: u64) -> Result<(), NtStatus> {
-        let (start, end) = self.whole_pages(base, size)?;
-        let runs = self.committed_runs(start, end, |_| Ok(()))?;
+        let (start, end, runs) = self.read_write_runs(base, size)?;
         self.drop_locks(start, end);
         for (a, b, kind) in runs {
             if kind == MemType::Private {
                 // Advice: the offer holds without it.
                 let _ = self.host.cold(a, b - a);
             }
+            self.set_offered(a, b, true)?;
         }
         Ok(())
     }
 
-    /// `ReclaimVirtualMemory`: nothing offered was discarded.
-    pub fn reclaim_pages(&self, base: u64, size: u64) -> Result<(), NtStatus> {
+    /// Close (`offered`) or open the pages `[start, end)` of one run.
+    fn set_offered(&mut self, start: u64, end: u64, offered: bool) -> Result<(), NtStatus> {
+        let to = if offered { Protect::NoAccess } else { Protect::ReadWrite };
+        self.protect(start, end - start, to).map_err(|_| NtStatus::INSUFFICIENT_RESOURCES)?;
+        if offered {
+            self.offered.insert(start, end);
+        }
+        Ok(())
+    }
+
+    /// `ReclaimVirtualMemory` of pages that are all offered, or
+    /// `STATUS_INVALID_PARAMETER` (observed): they are `PAGE_READWRITE`
+    /// again, their contents intact.
+    pub fn reclaim_pages(&mut self, base: u64, size: u64) -> Result<(), NtStatus> {
         let (start, end) = self.whole_pages(base, size)?;
-        self.committed_runs(start, end, |_| Ok(())).map(drop)
+        if !parts(&self.offered, start, end, false).is_empty() {
+            return Err(NtStatus::INVALID_PARAMETER);
+        }
+        for (a, b) in parts(&self.offered, start, end, true) {
+            self.set_offered(a, b, false)?;
+        }
+        Ok(())
     }
 
     /// `PrefetchVirtualMemory` of one range: the host starts reading its
@@ -304,28 +352,51 @@ mod tests {
         let a = rw(&mut vm, 4);
         vm.write(a, &[7; 3 * PAGE_SIZE as usize]).unwrap();
         vm.lock_pages(a, P, 100).unwrap();
-        assert_eq!(vm.discard_pages(a, 2 * P), Ok(()));
-        assert_eq!((vm.host().peek(a, 1), vm.host().peek(a + P, 1)), (vec![7], vec![0]), "the locked page stays");
-        // Offered pages lose their lock and nothing else.
+        assert_eq!(vm.discard_pages(a, P), Ok(true), "all of it locked");
+        assert_eq!(vm.host().peek(a, 1), [0]);
+        assert!(vm.host().locked.is_empty());
+        vm.lock_pages(a, P, 100).unwrap();
+        assert_eq!(vm.discard_pages(a, 2 * P), Ok(false), "one page locked");
+        assert_eq!(vm.host().peek(a + P, 1), [0]);
+        // Offered pages lose their lock and their access; a reclaim gives
+        // the access back.
+        let state = |vm: &Vm<MockHost>, at| vm.query(at).unwrap().state;
+        vm.lock_pages(a, P, 100).unwrap();
         assert_eq!(vm.offer_pages(a, 3 * P), Ok(()));
         assert!(vm.host().locked.is_empty());
-        assert_eq!(vm.reclaim_pages(a, 3 * P), Ok(()));
+        assert_eq!(state(&vm, a), State::Committed(Protect::NoAccess));
+        let refused = Err(NtStatus::INVALID_PARAMETER);
+        assert_eq!(vm.offer_pages(a + P, P), refused, "offered already");
+        assert_eq!(vm.discard_pages(a, P), refused.map(|()| true), "offered");
+        assert_eq!(vm.reclaim_pages(a, 4 * P), refused, "one page was not offered");
+        assert_eq!(vm.reclaim_pages(a + P, P), Ok(()));
+        assert_eq!(state(&vm, a + P), State::Committed(Protect::ReadWrite));
+        // Another protection, a decommit or a release ends the offer.
+        vm.protect(a, P, Protect::NoAccess).unwrap();
+        assert_eq!(vm.reclaim_pages(a, P), refused);
+        vm.protect(a, P, Protect::ReadWrite).unwrap();
+        assert_eq!(vm.reclaim_pages(a + 2 * P, P), Ok(()));
         assert_eq!(vm.host().peek(a + 2 * P, 1), [7]);
+        assert!(vm.offered.is_empty());
+        let b = rw(&mut vm, 4);
+        vm.offer_pages(b, 4 * P).unwrap();
+        vm.decommit(b, P).unwrap();
+        vm.release_range(b + P, P).unwrap();
+        assert_eq!(parts(&vm.offered, b, b + 4 * P, true), [(b + 2 * P, b + 4 * P)]);
+        vm.release(b + 2 * P).unwrap();
+        assert!(vm.offered.is_empty());
         // Refused with the contents kept: not whole pages, not read-write,
         // not committed, wrapping.
-        for (what, base, size, want) in [
-            ("base", a + 1, P, NtStatus::INVALID_PARAMETER),
-            ("size", a, P + 1, NtStatus::INVALID_PARAMETER),
-            ("empty", a, 0, NtStatus::INVALID_PARAMETER),
-            ("wraps", a, !(P - 1), NtStatus::INVALID_PARAMETER),
-            ("free", a + 4 * P, P, NtStatus::NOT_COMMITTED),
-        ] {
-            assert_eq!(vm.discard_pages(base, size), Err(want), "{what}");
-            assert_eq!(vm.offer_pages(base, size), Err(want), "{what}");
-            assert_eq!(vm.reclaim_pages(base, size), Err(want), "{what}");
+        for (what, base, size) in
+            [("base", a + 1, P), ("size", a, P + 1), ("empty", a, 0), ("wraps", a, !(P - 1)), ("free", a + 4 * P, P)]
+        {
+            assert_eq!(vm.discard_pages(base, size), refused.map(|()| true), "{what}");
+            assert_eq!(vm.offer_pages(base, size), refused, "{what}");
+            assert_eq!(vm.reclaim_pages(base, size), refused, "{what}");
         }
         vm.protect(a + 3 * P, P, Protect::ReadOnly).unwrap();
-        assert_eq!(vm.discard_pages(a + 2 * P, 2 * P), Err(NtStatus::INVALID_PAGE_PROTECTION));
+        assert_eq!(vm.discard_pages(a + 2 * P, 2 * P), refused.map(|()| true));
+        assert_eq!(vm.offer_pages(a + 2 * P, 2 * P), refused);
         assert_eq!(vm.host().peek(a + 2 * P, 1), [7]);
     }
 

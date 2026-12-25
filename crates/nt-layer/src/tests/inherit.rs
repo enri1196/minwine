@@ -9,7 +9,7 @@ use std::os::unix::fs::FileExt;
 use nt_types::abi::ClientId;
 use nt_types::memory::PAGE_READWRITE;
 use nt_types::section::{self as s, sec};
-use nt_types::sync::{event, mutant};
+use nt_types::sync::{OBJ_OPENIF, event, mutant};
 
 use super::*;
 use crate::inherit::{HandleRecord, Inherited};
@@ -621,6 +621,180 @@ fn roots_that_join_the_prefix_region_share_names_sections_and_ids() {
     a.m.write_pod(GuestPtr::new(CID), &ClientId { unique_process: 16, unique_thread: 0 }).unwrap();
     let (st, _) = a.out_handle(RawCall::new(Sysno::NtOpenProcess, &[OUT, 0x0010_1000, OA, CID]));
     assert_eq!(st, NtStatus::SUCCESS, "OpenProcess on another root");
+    drop((a, b));
+    let _ = std::fs::remove_dir_all(&run);
+}
+
+/// Two roots of a fresh prefix region, and the region's directory.
+fn two_roots(name: &str) -> (std::path::PathBuf, T, T) {
+    let run = std::env::temp_dir().join(format!("minwine-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&run);
+    std::fs::create_dir_all(&run).unwrap();
+    let (a, b) = (root_in(&run, &format!("{name}-a")), root_in(&run, &format!("{name}-b")));
+    (run, a, b)
+}
+
+impl T {
+    /// OBJECT_ATTRIBUTES at `OA` naming `name`, with `attributes`.
+    fn oa_with(&self, name: &str, attributes: u32) -> u64 {
+        let oa = self.oa_named(Some(name));
+        let at = field!(GuestPtr::<ObjectAttributes>::new(OA), ObjectAttributes.attributes);
+        self.m.write_pod(at, &attributes).unwrap();
+        oa
+    }
+
+    /// Create the event, mutex or semaphore `name`.
+    fn create_named(&mut self, nr: Sysno, name: &str, attributes: u32) -> (NtStatus, Handle) {
+        let oa = self.oa_with(name, attributes);
+        const ALL: u64 = 0x1F_0003;
+        self.out_handle(match nr {
+            Sysno::NtCreateEvent => RawCall::new(nr, &[OUT, ALL, oa, event::NOTIFICATION as u64, 0]),
+            Sysno::NtCreateMutant => RawCall::new(nr, &[OUT, mutant::ALL_ACCESS as u64, oa, 0]),
+            Sysno::NtCreateSemaphore => RawCall::new(nr, &[OUT, ALL, oa, 0, 5]),
+            other => panic!("not one of the three: {other:?}"),
+        })
+    }
+
+    /// The request of a pagefile section `name` of `size` bytes.
+    fn section_request(&self, name: &str, attributes: u32, size: i64) -> NtRequest {
+        self.m.write_pod(SIZE, &size).unwrap();
+        let oa = self.oa_with(name, attributes);
+        let c = RawCall::new(
+            Sysno::NtCreateSection,
+            &[OUT, s::ALL_ACCESS as u64, oa, SIZE.addr(), PAGE_READWRITE as u64, sec::COMMIT as u64, 0],
+        );
+        nt_abi::decode(&c, &self.m, &Limits::default()).unwrap()
+    }
+
+    fn create_section(&mut self, name: &str, attributes: u32, size: i64) -> (NtStatus, Handle) {
+        let r = self.section_request(name, attributes, size);
+        match self.b.handle(&CTX, r) {
+            NtReply::Handle { status, handle, .. } => (status, handle),
+            NtReply::Status(s) => (s, Handle::NULL),
+            other => panic!("{other:?}"),
+        }
+    }
+}
+
+/// D1257: processes that create one name at the same moment get one object.
+/// With `OBJ_OPENIF`, which every Win32 create passes, one of them makes it
+/// and the other opens it; neither is told of a collision.
+#[test]
+fn roots_that_create_one_name_at_once_get_one_object() {
+    const ROUNDS: usize = 1500;
+    let (run, mut a, mut b) = two_roots("name-race");
+    let kinds = [Sysno::NtCreateEvent, Sysno::NtCreateMutant, Sysno::NtCreateSemaphore];
+    for (attributes, second) in [(OBJ_OPENIF, NtStatus::OBJECT_NAME_EXISTS), (0, NtStatus::OBJECT_NAME_COLLISION)] {
+        let start = std::sync::Barrier::new(2);
+        let race = |t: &mut T| {
+            let mut made = Vec::new();
+            for i in 0..ROUNDS {
+                let name = format!(r"\BaseNamedObjects\race-{attributes}-{i}");
+                start.wait();
+                made.push(t.create_named(kinds[i % 3], &name, attributes));
+                // Both have it before either closes it.
+                start.wait();
+                if i % 3 == 0 && attributes != 0 && made[i].0.is_success() {
+                    // Each sets the event only the other then waits for.
+                    let h = made[i].1;
+                    if made[i].0 == NtStatus::SUCCESS {
+                        assert_eq!(t.call(RawCall::new(Sysno::NtSetEvent, &[h.0, 0])), NtStatus::SUCCESS);
+                    }
+                    start.wait();
+                    assert_eq!(t.inh_poll(h), NtStatus::SUCCESS, "round {i}: one event");
+                } else if i % 3 == 0 && attributes != 0 {
+                    start.wait();
+                }
+                start.wait();
+                if made[i].1 != Handle::NULL {
+                    assert_eq!(t.close(made[i].1), NtStatus::SUCCESS);
+                }
+            }
+            made
+        };
+        let (of_a, of_b) = std::thread::scope(|sc| {
+            let other = sc.spawn(|| race(&mut b));
+            let of_a = race(&mut a);
+            (of_a, other.join().unwrap())
+        });
+        for (i, (x, y)) in of_a.iter().zip(&of_b).enumerate() {
+            let one_each = (x.0 == NtStatus::SUCCESS && y.0 == second) || (y.0 == NtStatus::SUCCESS && x.0 == second);
+            assert!(one_each, "round {i}, attributes {attributes:#x}: {:?} and {:?}", x.0, y.0);
+        }
+    }
+    assert_eq!(a.b.family().unwrap().objects_in_use(), 0, "every object went with its last handle");
+    drop((a, b));
+    let _ = std::fs::remove_dir_all(&run);
+}
+
+/// D1257: a section's name that another root makes between this create's
+/// phases 1 and 3 is opened with `OBJ_OPENIF`, and collides without.
+#[test]
+fn a_section_another_root_makes_meanwhile_is_opened() {
+    let (run, mut a, mut b) = two_roots("section-race");
+    let begin = |t: &mut T, name: &str, attributes: u32| {
+        let r = t.section_request(name, attributes, 0x1000);
+        let Handled::Block(op) = t.b.dispatch(&CTX, r) else { panic!("phase 2 runs without the lock") };
+        let Unblocked::Finish(f) = op.run() else { panic!("phase 3 follows") };
+        f
+    };
+    let name = r"\BaseNamedObjects\raced-section";
+    let ours = begin(&mut a, name, OBJ_OPENIF);
+    let (st, theirs) = b.create_section(name, OBJ_OPENIF, 0x5000);
+    assert_eq!(st, NtStatus::SUCCESS);
+    let reply = a.b.finish(&CTX, ours);
+    let NtReply::Handle { status, handle, .. } = reply else { panic!("a handle, not {reply:?}") };
+    assert_eq!(status, NtStatus::OBJECT_NAME_EXISTS);
+    let Object::Section(got) = &a.b.handles.get(handle).unwrap().object else { panic!("not a section") };
+    assert_eq!(got.core.size, 0x5000, "theirs, not ours");
+    let files = || std::fs::read_dir(run.join("sections")).unwrap().count();
+    assert_eq!(files(), 1, "our file went with our section");
+    // It lives until the last of the two closes it.
+    assert_eq!(b.close(theirs), NtStatus::SUCCESS);
+    assert_eq!(files(), 1);
+    assert_eq!(a.close(handle), NtStatus::SUCCESS);
+    assert_eq!(files(), 0);
+
+    // Without OBJ_OPENIF the name collides.
+    let ours = begin(&mut a, name, 0);
+    let (_, theirs) = b.create_section(name, 0, 0x5000);
+    let reply = a.b.finish(&CTX, ours);
+    assert!(matches!(reply, NtReply::Status(NtStatus::OBJECT_NAME_COLLISION)), "{reply:?}");
+    assert_eq!(b.close(theirs), NtStatus::SUCCESS);
+
+    // An event of that name is not a section.
+    let ours = begin(&mut a, name, OBJ_OPENIF);
+    let (st, theirs) = b.create_named(Sysno::NtCreateEvent, name, 0);
+    assert_eq!(st, NtStatus::SUCCESS);
+    let reply = a.b.finish(&CTX, ours);
+    assert!(matches!(reply, NtReply::Status(NtStatus::OBJECT_TYPE_MISMATCH)), "{reply:?}");
+    assert_eq!(b.close(theirs), NtStatus::SUCCESS);
+    assert_eq!((files(), a.b.family().unwrap().objects_in_use()), (0, 0));
+    drop((a, b));
+    let _ = std::fs::remove_dir_all(&run);
+}
+
+/// D1257: an event, mutex or semaphore cannot take or open the name of
+/// another root's section, as within one process, and the attempt leaves
+/// this root no reference to it.
+#[test]
+fn another_roots_section_name_is_a_type_mismatch_and_keeps_no_reference() {
+    let (run, mut a, mut b) = two_roots("name-types");
+    let name = r"\BaseNamedObjects\a-section";
+    let (st, h) = a.create_section(name, 0, 0x1000);
+    assert_eq!(st, NtStatus::SUCCESS);
+    for nr in [Sysno::NtCreateEvent, Sysno::NtCreateMutant, Sysno::NtCreateSemaphore] {
+        // As in the section's own process.
+        for t in [&mut a, &mut b] {
+            assert_eq!(t.create_named(nr, name, OBJ_OPENIF).0, NtStatus::OBJECT_TYPE_MISMATCH);
+            assert_eq!(t.create_named(nr, name, 0).0, NtStatus::OBJECT_NAME_COLLISION);
+        }
+    }
+    assert_eq!(a.open_mutant(name).0, NtStatus::OBJECT_TYPE_MISMATCH);
+    assert_eq!(b.open_mutant(name).0, NtStatus::OBJECT_TYPE_MISMATCH);
+    assert_eq!(a.close(h), NtStatus::SUCCESS);
+    assert_eq!(b.b.family().unwrap().objects_in_use(), 0, "gone with its only handle");
+    assert_eq!(b.open_mutant(name).0, NtStatus::OBJECT_NAME_NOT_FOUND);
     drop((a, b));
     let _ = std::fs::remove_dir_all(&run);
 }

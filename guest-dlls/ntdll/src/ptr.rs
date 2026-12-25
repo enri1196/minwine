@@ -235,11 +235,24 @@ mod x86 {
         fn minwine_call_handler32(record: u32, frame: u32, context: u32, dc: u32, handler: u32, guard: u32) -> u32;
         fn minwine_load_context32(context: u32) -> !;
         fn minwine_call_user_apc32(routine: u32, argument1: u32, argument2: u32, argument3: u32);
+        fn minwine_instrumentation_return(status: u32, callback: u32) -> u32;
     }
     unsafe extern "system" {
         fn RtlRaiseException(record: u32);
         fn RtlUnwind(target: u32, target_ip: u32, record: u32, value: u32);
         fn DbgUiRemoteBreakin(context: u32) -> !;
+    }
+
+    /// Return `status` from a system call through the process's
+    /// instrumentation callback (icb.rs, D1192), which runs with ECX the
+    /// address it goes on at and gives back the status it found in EAX.
+    pub fn instrumentation_return(status: u32, callback: u64) -> u32 {
+        // SAFETY: the assembly jumps to `callback` with EAX the status, ESP at
+        // its own return address and ECX the `ret` the callback jumps back to;
+        // a callback that keeps ESP, EAX and the registers cdecl keeps, as
+        // Windows requires of one, returns the status here. It is guest code
+        // the program installed, run under the guest-pointer contract.
+        unsafe { minwine_instrumentation_return(status, callback as u32) }
     }
 
     /// `DbgUiRemoteBreakin`'s address (except32.rs), a thread start routine.

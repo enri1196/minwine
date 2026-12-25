@@ -8,12 +8,12 @@
 //! each held key went down with, and the asynchronous key state.
 
 use crate::focus::Input;
-use crate::messages::{Message, WM_KEYDOWN, WM_KEYUP, WM_SYSKEYDOWN, WM_SYSKEYUP};
+use crate::messages::{InjectedKey, Message, WM_KEYDOWN, WM_KEYUP, WM_SYSKEYDOWN, WM_SYSKEYUP};
 use crate::windows::Windows;
 use keyboard::keymap::Keymap;
-use keyboard::keystate::{VK_CONTROL, VK_MENU, apply};
-use keyboard::layout::{DeadState, Layout, by_hkl, by_klid};
-use keyboard::lparam::make;
+use keyboard::keystate::{VK_CONTROL, VK_LCONTROL, VK_MENU, VK_RMENU, apply, apply_side, side};
+use keyboard::layout::{DeadState, Layout, VK_PACKET, by_hkl, by_klid};
+use keyboard::lparam::{PREVIOUS, make};
 use keyboard::scan::{E0, from_evdev, lparam_scan};
 use std::collections::HashMap;
 
@@ -55,6 +55,9 @@ pub struct Keyboard {
     /// An unknown layout's key text (D419), per thread and scan code, kept
     /// until that key's next key-down.
     texts: HashMap<(u32, u16), Vec<u16>>,
+    /// The UTF-16 unit of the newest VK_PACKET key-down each thread removed
+    /// (D1208): what TranslateMessage makes of it.
+    packets: HashMap<u32, u16>,
 }
 
 /// A thread's keyboard: its active layout, whether the thread chose it,
@@ -83,6 +86,7 @@ impl Default for Keyboard {
             loaded: Vec::new(),
             last_down: None,
             texts: HashMap::new(),
+            packets: HashMap::new(),
         }
     }
 }
@@ -128,6 +132,66 @@ pub struct Press {
     pub mods: u16,
     pub down: bool,
     pub repeat: bool,
+}
+
+/// A key event of SendInput or keybd_event (D1208).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Injected {
+    pub key: InjectedCode,
+    pub down: bool,
+}
+
+/// What an injected key names.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum InjectedCode {
+    /// A virtual key, with the scan code byte and the extended bit its
+    /// message carries, whatever they are (r1 `si-right-noext`,
+    /// `si-right-noscan`).
+    Vk { vk: u8, scan: u8, ext: bool },
+    /// KEYEVENTF_SCANCODE: the layout's virtual key of a set-1 code.
+    Scan { scan: u8, ext: bool },
+    /// KEYEVENTF_UNICODE: a UTF-16 unit, sent as VK_PACKET.
+    Unicode(u16),
+}
+
+/// An injected key resolved by the receiving thread's layout.
+#[derive(Clone, Copy, Debug)]
+struct Resolved {
+    /// The virtual key, left and right kept apart.
+    vk: u8,
+    scan: u8,
+    ext: bool,
+    unit: u16,
+    /// Right Alt on a layout with AltGr (r1 `si-it-altgr-oem1`).
+    altgr: bool,
+}
+
+/// What a key event means for the messages it makes.
+#[derive(Clone, Copy, Debug)]
+struct Event {
+    /// The virtual key, left and right kept apart.
+    vk: u8,
+    scan: u8,
+    ext: bool,
+    altgr: bool,
+    down: bool,
+    repeat: bool,
+    /// The key was down before a key-down.
+    previous: bool,
+}
+
+/// Where key messages go: the window, whether it has no focus, its thread.
+type Target = Option<(u64, bool, u32)>;
+
+/// The logical focus of the foreground state; with no focus window, its
+/// active window gets SYS messages; with neither, nothing (D406).
+fn target(input: &Input, windows: &Windows) -> Target {
+    match (input.foreground_focus(), input.foreground_window()) {
+        (0, 0) => None,
+        (0, active) => Some((active, true)),
+        (f, _) => Some((f, false)),
+    }
+    .and_then(|(h, no_focus)| windows.get(h).ok().map(|w| (h, no_focus, w.owner.tid)))
 }
 
 /// An evdev key code without a set-1 scan code (D406: not delivered).
@@ -309,6 +373,30 @@ impl Keyboard {
     pub fn end_thread(&mut self, tid: u32) {
         self.threads.remove(&tid);
         self.texts.retain(|(t, _), _| *t != tid);
+        self.packets.remove(&tid);
+    }
+
+    /// Thread `tid` removed key message `m` from its queue: a unit of
+    /// KEYEVENTF_UNICODE is kept for TranslateMessage until another key goes
+    /// down (D1208).
+    pub fn removed(&mut self, tid: u32, m: &Message) {
+        if !matches!(m.message, WM_KEYDOWN | WM_SYSKEYDOWN) {
+            return;
+        }
+        match m.injected {
+            Some(k) if k.vk == VK_PACKET => {
+                self.packets.insert(tid, k.unit);
+            }
+            _ => {
+                self.packets.remove(&tid);
+            }
+        }
+    }
+
+    /// The unit thread `tid`'s VK_PACKET stands for; `None` when the newest
+    /// key-down it removed was none (a message the program made itself).
+    pub fn packet(&self, tid: u32) -> Option<u16> {
+        self.packets.get(&tid).copied()
     }
 
     /// SDL's text that the key-down just queued made (D406): kept for
@@ -355,15 +443,8 @@ impl Keyboard {
         let Press { raw, mods, down, repeat } = press;
         self.last_down = None;
         let sc = from_evdev(raw).ok_or(Unmapped(raw))?;
-        // The logical focus of the foreground state; with no focus window,
-        // its active window gets SYS messages; with neither, nothing. The
-        // virtual key is the receiving thread's layout's (D406).
-        let target = match (input.foreground_focus(), input.foreground_window()) {
-            (0, 0) => None,
-            (0, active) => Some((active, true)),
-            (f, _) => Some((f, false)),
-        }
-        .and_then(|(h, no_focus)| windows.get(h).ok().map(|w| (h, no_focus, w.owner.tid)));
+        // The virtual key is the receiving thread's layout's (D406).
+        let target = target(input, windows);
         let keymap = match target {
             Some((_, _, tid)) => self.keymap_of(tid),
             None => self.keymap_for(self.current),
@@ -396,14 +477,43 @@ impl Keyboard {
             self.entering = true;
             return Ok(Vec::new());
         }
-        let altgr = sc == E0 | 0x38 && keymap.altgr();
+        if let Some((_, _, tid)) = target
+            && down
+            && keymap.unknown()
+        {
+            self.texts.remove(&(tid, sc));
+            self.last_down = Some((tid, sc));
+        }
+        let lp = make(1, byte, ext, false, false, false);
+        let e = Event {
+            vk: side(vk, lp).unwrap_or(vk),
+            scan: byte,
+            ext,
+            altgr: sc == E0 | 0x38 && keymap.altgr(),
+            down,
+            repeat,
+            previous: previous || repeat,
+        };
+        Ok(self.messages(input, target, e, now))
+    }
+
+    /// A key event's messages by the state before it; the asynchronous
+    /// state follows at once.
+    fn messages(&mut self, input: &mut Input, target: Target, e: Event, now: u64) -> Vec<(u32, Message)> {
+        let Event { scan: byte, ext, altgr, down, repeat, previous, .. } = e;
+        let vk = generic(e.vk);
         // The asynchronous state with this key: Alt's own release is not
         // "Alt down" any more.
         let before = input.async_keys;
         if altgr {
-            apply(&mut input.async_keys.0, VK_CONTROL, make(1, 0x1D, false, false, false, !down), down);
+            apply_side(&mut input.async_keys.0, VK_LCONTROL, down);
         }
-        apply(&mut input.async_keys.0, vk, make(1, byte, ext, false, false, !down), down);
+        apply_side(&mut input.async_keys.0, e.vk, down);
+        if down {
+            // A repeat counts as a press too (inferred, D1263).
+            let ctrl = [VK_LCONTROL, VK_CONTROL].into_iter().filter(|_| altgr);
+            input.pressed.extend([e.vk, vk].into_iter().chain(ctrl));
+        }
         let alt = input.async_keys.down(VK_MENU);
         let ctrl = input.async_keys.down(VK_CONTROL);
         if down && !repeat {
@@ -415,11 +525,7 @@ impl Keyboard {
         if !down && vk == VK_MENU {
             self.alt_alone = false;
         }
-        let Some((hwnd, no_focus, tid)) = target else { return Ok(Vec::new()) };
-        if down && keymap.unknown() {
-            self.texts.remove(&(tid, sc));
-            self.last_down = Some((tid, sc));
-        }
+        let Some((hwnd, no_focus, tid)) = target else { return Vec::new() };
         let msg = |message: u32, vk: u8, lparam: u32| {
             (
                 tid,
@@ -434,10 +540,9 @@ impl Keyboard {
                 },
             )
         };
-        let previous = previous || repeat;
         if altgr {
             // AltGr's fake left Ctrl (r2 `si-it-altgr-oem1`).
-            return Ok(if down {
+            return if down {
                 vec![
                     msg(WM_KEYDOWN, VK_CONTROL, make(1, 0x1D, false, false, previous, false)),
                     msg(WM_KEYDOWN, VK_MENU, make(1, byte, ext, true, previous, false)),
@@ -447,7 +552,7 @@ impl Keyboard {
                     msg(WM_SYSKEYUP, VK_CONTROL, make(1, 0x1D, false, true, true, true)),
                     msg(WM_KEYUP, VK_MENU, make(1, byte, ext, false, true, true)),
                 ]
-            });
+            };
         }
         let (sys, context) = if no_focus {
             (true, false)
@@ -462,7 +567,82 @@ impl Keyboard {
             (false, false) => WM_KEYUP,
             (false, true) => WM_SYSKEYUP,
         };
-        Ok(vec![msg(message, vk, make(1, byte, ext, context, previous && down, !down))])
+        vec![msg(message, vk, make(1, byte, ext, context, previous && down, !down))]
+    }
+
+    /// `i` under the layout of the thread it goes to. A scan code's virtual
+    /// key follows Num Lock and Shift as a real key's does.
+    fn resolve(&self, input: &Input, target: Target, i: InjectedCode) -> Resolved {
+        let hkl = target.and_then(|(.., tid)| self.threads.get(&tid)).map_or(self.current, |t| t.hkl);
+        let keymap = self.keymap_for(hkl);
+        let (vk, scan, ext, unit) = match i {
+            // Shift, Ctrl and Alt are their left or right key, told as in a
+            // key message (inferred; `si-shift-a`, `si-ctrl-a` name both).
+            InjectedCode::Vk { vk, scan, ext } => {
+                (side(vk, make(1, scan, ext, false, false, false)).unwrap_or(vk), scan, ext, 0)
+            }
+            InjectedCode::Scan { scan, ext } => {
+                let sc = u16::from(scan) | if ext { E0 } else { 0 };
+                let vk = keymap.vk_of_scan(sc, input.locks & MOD_NUM != 0, input.async_keys.down(VK_SHIFT));
+                (vk, scan, ext, 0)
+            }
+            InjectedCode::Unicode(u) => (VK_PACKET, 0, false, u),
+        };
+        Resolved { vk, scan, ext, unit, altgr: vk == VK_RMENU && keymap.altgr() }
+    }
+
+    /// An injected key (D1208): the messages to queue, each with its
+    /// thread. They follow a real key's rules (r1 to r4 `si-*`), but for
+    /// the bit that says that the key was down before:
+    /// it is the asynchronous state's (`si-repeat-b`), also for a key-up
+    /// (`si-unicode-surrogates`: 0x80000001).
+    pub fn inject(&mut self, input: &mut Input, windows: &Windows, i: Injected, now: u64) -> Vec<(u32, Message)> {
+        self.last_down = None;
+        let target = target(input, windows);
+        let r = self.resolve(input, target, i.key);
+        if r.vk == 0 {
+            return Vec::new();
+        }
+        let was = input.async_keys.down(r.vk);
+        let e = Event {
+            vk: r.vk,
+            scan: r.scan,
+            ext: r.ext,
+            altgr: r.altgr,
+            down: i.down,
+            repeat: i.down && was,
+            previous: was,
+        };
+        let mut out = self.messages(input, target, e, now);
+        let n = out.len();
+        for (at, (_, m)) in out.iter_mut().enumerate() {
+            // AltGr's fake Ctrl comes before the key itself.
+            let vk = if at + 1 < n { VK_LCONTROL } else { r.vk };
+            m.injected = Some(InjectedKey { vk, unit: r.unit });
+            if !i.down && !was {
+                m.lparam &= !u64::from(PREVIOUS);
+            }
+        }
+        out
+    }
+
+    /// What WH_KEYBOARD_LL sees of an injected key before
+    /// [`Keyboard::inject`] takes it: [`Keyboard::low_level`]'s events with
+    /// LLKHF_INJECTED (Learn, KBDLLHOOKSTRUCT). A KEYEVENTF_UNICODE key's
+    /// scan code is its unit (inferred).
+    pub fn low_level_injected(&self, input: &Input, windows: &Windows, i: Injected) -> Vec<LowKey> {
+        let r = self.resolve(input, target(input, windows), i.key);
+        if r.vk == 0 {
+            return Vec::new();
+        }
+        let mut v = self.low_events(input, r.vk, (r.scan, r.ext), r.altgr, i.down);
+        for k in &mut v {
+            k.flags |= LLKHF_INJECTED;
+            if r.vk == VK_PACKET {
+                k.scan = u32::from(r.unit);
+            }
+        }
+        v
     }
 
     /// What WH_KEYBOARD_LL sees of a key event before [`Keyboard::key`]
@@ -494,11 +674,16 @@ impl Keyboard {
         if vk == 0 {
             return Vec::new();
         }
-        let (byte, ext) = lparam_scan(sc);
+        self.low_events(input, vk, lparam_scan(sc), sc == E0 | 0x38 && keymap.altgr(), down)
+    }
+
+    /// The low-level events of virtual key `vk` with its scan code byte and
+    /// extended bit.
+    fn low_events(&self, input: &Input, vk: u8, (byte, ext): (u8, bool), altgr: bool, down: bool) -> Vec<LowKey> {
         let up = if down { 0 } else { LLKHF_UP };
         let alt = input.async_keys.down(VK_MENU);
         let ctrl = input.async_keys.down(VK_CONTROL);
-        if sc == E0 | 0x38 && keymap.altgr() {
+        if altgr {
             let (m1, m2) = if down { (WM_KEYDOWN, WM_KEYDOWN) } else { (WM_KEYUP, WM_KEYUP) };
             let alt_flag = if down { LLKHF_ALTDOWN } else { 0 };
             return vec![
@@ -525,6 +710,7 @@ impl Keyboard {
 
 /// KBDLLHOOKSTRUCT's flags.
 pub const LLKHF_EXTENDED: u32 = 0x01;
+pub const LLKHF_INJECTED: u32 = 0x10;
 pub const LLKHF_ALTDOWN: u32 = 0x20;
 pub const LLKHF_UP: u32 = 0x80;
 

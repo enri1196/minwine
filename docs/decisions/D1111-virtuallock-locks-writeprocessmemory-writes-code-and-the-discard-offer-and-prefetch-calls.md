@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-24
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1156
 - **Superseded by:** —
 
 **Decision.** `VirtualLock` and `VirtualUnlock` lock the pages on the host (`mlock2`), within

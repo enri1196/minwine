@@ -386,6 +386,18 @@ macro_rules! pod {
 }
 
 pod!(u8, u16, u32, u64, u128, i8, i16, i32, i64, i128, f32, f64);
+// gdi32's ANSI and character placement functions (D1200).
+pod!(
+    nt_types::abi::CharsetInfo,
+    nt_types::abi::GcpResults,
+    nt_types::abi::OutlineTextMetricA,
+    nt_types::abi::OutlineTextMetricW,
+    nt_types::abi::TextMetricA,
+);
+// dbghelp's records and OpenFile's (D1202).
+pod!(nt_types::abi::ImagehlpModule64, nt_types::abi::ImagehlpSymbol64, nt_types::abi::OfStruct);
+// The shell folder's (D1204).
+pod!(nt_types::abi::IEnumIdListVtbl, nt_types::abi::IShellFolderVtbl, nt_types::abi::StrRetWstr);
 // RichEdit (D1144).
 pod!(
     nt_types::abi::CharFormat,
@@ -426,6 +438,17 @@ pod!(
     nt_types::abi::NmTreeViewW,
     nt_types::abi::NmTvDispInfoW,
     nt_types::abi::NmTvCustomDraw,
+);
+// The up-down control and ComboBoxEx (D1223, D1224).
+pod!(
+    nt_types::abi::UdAccel,
+    nt_types::abi::NmUpDown,
+    nt_types::abi::ComboBoxExItemW,
+    nt_types::abi::NmComboBoxExW,
+    nt_types::abi::NmCbeEndEditA,
+    nt_types::abi::NmCbeEndEditW,
+    nt_types::abi::NmCbeDragBeginA,
+    nt_types::abi::NmCbeDragBeginW,
 );
 #[cfg(target_pointer_width = "64")]
 pod!(
@@ -676,6 +699,8 @@ pod!(
     nt_types::abi::CwpStruct,
     nt_types::abi::CwpRetStruct,
     nt_types::abi::MouseHookStruct,
+    nt_types::abi::InputMouse,
+    nt_types::abi::InputKeyboard,
     nt_types::abi::CbtCreateWnd,
     nt_types::abi::CbtActivateStruct,
     // user32's control structures (the step 7 audit's §A unit 3).
@@ -1106,6 +1131,8 @@ pod!(
     nt_types::abi::MeasureItemStruct,
     nt_types::abi::MinMaxInfo,
     nt_types::abi::MouseHookStruct,
+    nt_types::abi::InputMouse,
+    nt_types::abi::InputKeyboard,
     nt_types::abi::Msg,
     nt_types::abi::MsgBoxParamsW,
     nt_types::abi::MultiQi,
@@ -1172,6 +1199,31 @@ pod!(
     nt_types::abi::LogPen,
     nt_types::abi::Mat2,
     nt_types::abi::NewTextMetricExW,
+);
+
+// XAudio2's and X3DAudio's packed structures, ported to i686 (D1185).
+#[cfg(target_pointer_width = "32")]
+pod!(
+    nt_types::abi::EffectChain,
+    nt_types::abi::EffectDescriptor,
+    nt_types::abi::PerformanceData,
+    nt_types::abi::SendDescriptor,
+    nt_types::abi::VoiceDetails,
+    nt_types::abi::VoiceSends,
+    nt_types::abi::X3dAudioHandle,
+);
+// dbghelp's x86 minidump (D1193).
+#[cfg(target_arch = "x86")]
+pod!(nt_types::abi::ExceptionPointers);
+
+// The multimedia file, chunk, ACM and MCI blocks, packed on both
+// architectures (D1189).
+pod!(
+    nt_types::abi::AcmStreamHeader,
+    nt_types::abi::MciOpenParms,
+    nt_types::abi::MciSysinfoParms,
+    nt_types::abi::MmCkInfo,
+    nt_types::abi::MmioInfo,
 );
 
 // SAFETY: an array of `Pod` values is `Pod`.

@@ -72,6 +72,25 @@ fn lookup(env: u64, n: Option<Scratch>) -> Result<Option<(u64, usize)>, NtStatus
     Ok(env::find(b, &n).map(|(start, len)| (env + 2 * start as u64, len)))
 }
 
+/// The value of the variable `name` in the process's block, copied under
+/// the PEB lock; `None` without one.
+pub(crate) fn query(name: &[u16]) -> Result<Option<Scratch>, NtStatus> {
+    RtlAcquirePebLock();
+    let env = which(0);
+    let r = match env::find(block(env), name) {
+        None => Ok(None),
+        Some((start, len)) => match scratch(len) {
+            None => Err(NtStatus::NO_MEMORY),
+            Some(mut v) => {
+                GuestSlice::new(GuestPtr::new(env + 2 * start as u64), len).read_into(&mut v);
+                Ok(Some(v))
+            }
+        },
+    };
+    RtlReleasePebLock();
+    r
+}
+
 /// `NTSTATUS RtlQueryEnvironmentVariable_U(PVOID Environment, PCUNICODE_STRING Name,
 /// PUNICODE_STRING Value)`: `STATUS_BUFFER_TOO_SMALL` with `Value->Length`
 /// set to what is needed.

@@ -1,0 +1,38 @@
+CoCreateInstance 00000000
+  IUnknown 00000000
+  IGameExplorer2 00000000
+  no IDispatch 80004002
+  no aggregation 00000000
+VerifyAccess 00000000
+  may play 1
+  a file with no definition 00000000
+  no file 00000000
+scope 2
+AddGame 00000000
+  again 00000000
+  another's instance 00000000
+  the caller's instance 00000000
+UpdateGame 00000000
+RemoveGame 00000000
+  again 00000000
+  UpdateGame 00000000
+  the caller's instance 00000000
+scope 3
+AddGame 00000000
+  again 00000000
+  another's instance 00000000
+  the caller's instance 00000000
+UpdateGame 00000000
+RemoveGame 00000000
+  again 00000000
+  UpdateGame 00000000
+  the caller's instance 00000000
+AddGame in no scope 00000000
+AddGame with no definition 00000000
+InstallGame 00000000
+  again, an update 00000000
+  in the file's folder 00000000
+  no file 00000000
+CheckAccess 00000000
+UninstallGame 00000000
+  again 00000000

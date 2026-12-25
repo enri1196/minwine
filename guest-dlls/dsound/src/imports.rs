@@ -24,6 +24,7 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
     fn WaitForSingleObject(handle: SPtr, ms: u32) -> u32;
     fn WaitForMultipleObjects(count: u32, handles: Ptr, all: u32, ms: u32) -> u32;
     fn SetEvent(handle: SPtr) -> u32;
+    fn ResetEvent(handle: SPtr) -> u32;
     fn CloseHandle(handle: SPtr) -> u32;
 }
 

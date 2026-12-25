@@ -32,7 +32,7 @@ use crate::base::{self, read_guid, x, xh};
 use crate::com::CoTaskBlock;
 use crate::f;
 use crate::imports::HeapBlock;
-use crate::ptr::{self, GuestPtr, fetch_add_u32, load_u64, read_bytes_into, store_u32, store_u64, write_u64};
+use crate::ptr::{GuestPtr, fetch_add_u32, load_u64, read_bytes_into, read_ptr, store_u32, store_u64, write_ptr};
 
 nt_types::abi_struct! {
     // Before: `VT_XAPO` 0, `VT_PARAMS` 8, `REFS` 16, `ID` 24, `KIND` 32 and
@@ -114,7 +114,7 @@ pub fn id_of(p: u64) -> Option<u64> {
         return None;
     }
     // The program's pointer, read before anything validates it.
-    let vt = GuestPtr::<u64>::new(p).read();
+    let vt = read_ptr(p);
     if vt == VT_X.load(Ordering::Acquire) {
         Some(id_at(p))
     } else if vt == VT_P.load(Ordering::Acquire) {
@@ -142,7 +142,7 @@ fn create(kind: Kind, out: u64, init: u64, init_bytes: u32) -> u32 {
     store_u64(field!(o, Effect.id).addr(), u64::from(eid));
     store_u64(field!(o, Effect.kind).addr(), kind.code());
     // The program's until its last `Release`.
-    write_u64(out, object.into_raw());
+    write_ptr(out, object.into_raw());
     S_OK
 }
 
@@ -162,7 +162,7 @@ pub fn create_fx(clsid: u64, out: u64, init: u64, init_bytes: u32) -> u32 {
     let c = read_guid(clsid);
     let Some(kind) = effect::fx_kind(&c) else { return E_OUTOFMEMORY };
     // Touch `out` first: a NULL out faults before anything is made.
-    ptr::read_u64(out);
+    read_ptr(out);
     create(kind, out, init, init_bytes)
 }
 
@@ -186,11 +186,11 @@ fn qi(o: u64, iid: u64, out: u64) -> u32 {
     } else if want == guid::IID_IXAPO_PARAMETERS {
         field!(at(o), Effect.vtbl_params)
     } else {
-        write_u64(out, 0);
+        write_ptr(out, 0);
         return E_NOINTERFACE;
     };
     fetch_add_u32(refs(o), 1);
-    write_u64(out, interface.addr());
+    write_ptr(out, interface.addr());
     S_OK
 }
 
@@ -212,18 +212,22 @@ fn release(o: u64) -> u32 {
 
 // ------------------------------------------------------------ IUnknown / IXAPO
 
-extern "system" fn x_qi(this: u64, iid: u64, out: u64) -> u32 {
+extern "system" fn x_qi(this: nt_types::Ptr, iid: nt_types::Ptr, out: nt_types::Ptr) -> u32 {
+    let (this, iid, out) = (nt_types::wide(this), nt_types::wide(iid), nt_types::wide(out));
     qi(this, iid, out)
 }
-extern "system" fn x_add_ref(this: u64) -> u32 {
+extern "system" fn x_add_ref(this: nt_types::Ptr) -> u32 {
+    let this = nt_types::wide(this);
     add_ref(this)
 }
-extern "system" fn x_release(this: u64) -> u32 {
+extern "system" fn x_release(this: nt_types::Ptr) -> u32 {
+    let this = nt_types::wide(this);
     release(this)
 }
 
 /// r1's properties in a CoTaskMemAlloc block the caller frees.
-extern "system" fn get_registration_properties(this: u64, out: u64) -> u32 {
+extern "system" fn get_registration_properties(this: nt_types::Ptr, out: nt_types::Ptr) -> u32 {
+    let (this, out) = (nt_types::wide(this), nt_types::wide(out));
     if out == 0 {
         return E_POINTER;
     }
@@ -231,7 +235,7 @@ extern "system" fn get_registration_properties(this: u64, out: u64) -> u32 {
     let Some(m) = CoTaskBlock::from_bytes(&b) else {
         return E_OUTOFMEMORY;
     };
-    write_u64(out, m.into_raw());
+    write_ptr(out, m.into_raw());
     S_OK
 }
 
@@ -257,18 +261,30 @@ fn format_supported(o: u64, requested: u64, supported: u64) -> u32 {
         FormatAnswer::Supported => S_OK,
         FormatAnswer::Unsupported(f) => {
             if supported != 0 {
-                write_u64(supported, CoTaskBlock::from_bytes(&f).map_or(0, CoTaskBlock::into_raw));
+                write_ptr(supported, CoTaskBlock::from_bytes(&f).map_or(0, CoTaskBlock::into_raw));
             }
             effect::XAPO_E_FORMAT_UNSUPPORTED
         }
     }
 }
 
-extern "system" fn is_input_format_supported(this: u64, _output: u64, requested: u64, supported: u64) -> u32 {
+extern "system" fn is_input_format_supported(
+    this: nt_types::Ptr,
+    _output: nt_types::Ptr,
+    requested: nt_types::Ptr,
+    supported: nt_types::Ptr,
+) -> u32 {
+    let (this, requested, supported) = (nt_types::wide(this), nt_types::wide(requested), nt_types::wide(supported));
     format_supported(this, requested, supported)
 }
 
-extern "system" fn is_output_format_supported(this: u64, _input: u64, requested: u64, supported: u64) -> u32 {
+extern "system" fn is_output_format_supported(
+    this: nt_types::Ptr,
+    _input: nt_types::Ptr,
+    requested: nt_types::Ptr,
+    supported: nt_types::Ptr,
+) -> u32 {
+    let (this, requested, supported) = (nt_types::wide(this), nt_types::wide(requested), nt_types::wide(supported));
     format_supported(this, requested, supported)
 }
 
@@ -283,56 +299,108 @@ fn direct(what: &[u8]) {
     );
 }
 
-extern "system" fn initialize(_this: u64, _data: u64, _size: u32) -> u32 {
+extern "system" fn initialize(_this: nt_types::Ptr, _data: nt_types::Ptr, _size: u32) -> u32 {
     direct(b"Initialize");
     E_NOTIMPL
 }
 
-extern "system" fn reset(_this: u64) {
+extern "system" fn reset(_this: nt_types::Ptr) {
     direct(b"Reset");
 }
 
-extern "system" fn lock_for_process(_this: u64, _ni: u32, _i: u64, _no: u32, _o: u64) -> u32 {
+extern "system" fn lock_for_process(
+    _this: nt_types::Ptr,
+    _ni: u32,
+    _i: nt_types::Ptr,
+    _no: u32,
+    _o: nt_types::Ptr,
+) -> u32 {
     direct(b"LockForProcess");
     E_NOTIMPL
 }
 
-extern "system" fn unlock_for_process(_this: u64) {
+extern "system" fn unlock_for_process(_this: nt_types::Ptr) {
     direct(b"UnlockForProcess");
 }
 
-extern "system" fn process(_this: u64, _ni: u32, _i: u64, _no: u32, _o: u64, _enabled: u32) {
+extern "system" fn process(
+    _this: nt_types::Ptr,
+    _ni: u32,
+    _i: nt_types::Ptr,
+    _no: u32,
+    _o: nt_types::Ptr,
+    _enabled: u32,
+) {
     direct(b"Process");
 }
 
 /// r1 `calc-input-480 480`.
-extern "system" fn calc_input_frames(_this: u64, frames: u32) -> u32 {
+extern "system" fn calc_input_frames(_this: nt_types::Ptr, frames: u32) -> u32 {
     frames
 }
 
 /// r1 `calc-output-480 480`.
-extern "system" fn calc_output_frames(_this: u64, frames: u32) -> u32 {
+extern "system" fn calc_output_frames(_this: nt_types::Ptr, frames: u32) -> u32 {
     frames
 }
 
 // ------------------------------------------------------------ IXAPOParameters
 
-extern "system" fn p_qi(this: u64, iid: u64, out: u64) -> u32 {
+extern "system" fn p_qi(this: nt_types::Ptr, iid: nt_types::Ptr, out: nt_types::Ptr) -> u32 {
+    let (this, iid, out) = (nt_types::wide(this), nt_types::wide(iid), nt_types::wide(out));
     qi(this - PARAMS, iid, out)
 }
-extern "system" fn p_add_ref(this: u64) -> u32 {
+extern "system" fn p_add_ref(this: nt_types::Ptr) -> u32 {
+    let this = nt_types::wide(this);
     add_ref(this - PARAMS)
 }
-extern "system" fn p_release(this: u64) -> u32 {
+extern "system" fn p_release(this: nt_types::Ptr) -> u32 {
+    let this = nt_types::wide(this);
     release(this - PARAMS)
 }
 
 /// As SetEffectParameters (D560 item 5); a refused call does nothing.
-extern "system" fn set_parameters(this: u64, params: u64, size: u32) {
+extern "system" fn set_parameters(this: nt_types::Ptr, params: nt_types::Ptr, size: u32) {
+    let (this, params) = (nt_types::wide(this), nt_types::wide(params));
     xh(sel::EFFECT_PARAMS_SET, &[id_at(this - PARAMS), params, u64::from(size)]);
 }
 
 /// As GetEffectParameters (D560 item 5).
-extern "system" fn get_parameters(this: u64, params: u64, size: u32) {
-    xh(sel::EFFECT_PARAMS_GET, &[id_at(this - PARAMS), params, u64::from(size)]);
+extern "system" fn get_parameters(this: nt_types::Ptr, params: nt_types::Ptr, size: u32) {
+    let (this, params) = (nt_types::wide(this), nt_types::wide(params));
+    let o = this - PARAMS;
+    levels(
+        params,
+        size,
+        || kind_of(o) == Kind::VolumeMeter,
+        |params, size| xh(sel::EFFECT_PARAMS_GET, &[id_at(o), params, size]),
+    );
+}
+
+/// `get` with the parameters' address and size. A 32-bit program's volume
+/// meter levels (XAUDIO2FX_VOLUMEMETER_LEVELS) are 12 bytes with two 4-byte
+/// pointers, which the runtime is given in its own form (D1185); `meter`
+/// says whether the effect is one. The levels themselves go straight to the
+/// program's arrays.
+#[cfg(target_pointer_width = "32")]
+pub fn levels(at: u64, size: u32, meter: impl FnOnce() -> bool, get: impl FnOnce(u64, u64) -> u32) -> u32 {
+    const X86: usize = size_of::<nt_types::abi::VolumeMeterLevels>();
+    if at == 0 || (size as usize) < X86 || !meter() {
+        return get(at, u64::from(size));
+    }
+    let mut x86 = [0u8; X86];
+    read_bytes_into(GuestPtr::new(at), &mut x86);
+    let mut words = [[0u8; 4]; X86 / 4];
+    words.copy_from_slice(x86.as_chunks::<4>().0);
+    let [peak, rms, channels] = words;
+    let mut wide = [0u8; 20];
+    wide[..4].copy_from_slice(&peak);
+    wide[8..12].copy_from_slice(&rms);
+    wide[16..].copy_from_slice(&channels);
+    get(wide.as_ptr() as u64, wide.len() as u64)
+}
+
+#[cfg(not(target_pointer_width = "32"))]
+pub fn levels(at: u64, size: u32, _meter: impl FnOnce() -> bool, get: impl FnOnce(u64, u64) -> u32) -> u32 {
+    get(at, u64::from(size))
 }

@@ -1,7 +1,8 @@
 //! The absolute security descriptor and ACL editors behind kernelbase's
 //! `InitializeSecurityDescriptor`, `SetSecurityDescriptorDacl`,
 //! `SetSecurityDescriptorOwner`, `SetSecurityDescriptorGroup`,
-//! `InitializeAcl` and `AddAccessAllowedAce` (M11, D880). The caller reads
+//! `InitializeAcl` and `AddAccessAllowedAce` (M11, D880), and
+//! `IsValidSecurityDescriptor`'s check (D1198). The caller reads
 //! and writes guest memory; this module only decides.
 //!
 //! Learn gives the layouts (`winnt.h`), the parameters and the error codes
@@ -10,6 +11,8 @@
 //! Learn lists several.
 
 use nt_types::abi::{AccessAllowedAce, AceHeader, Acl, Plain, SecurityDescriptor};
+
+use crate::secdesc;
 
 /// `SECURITY_DESCRIPTOR_REVISION`.
 pub const SD_REVISION: u32 = 1;
@@ -167,6 +170,29 @@ pub fn first_free(acl: &dyn Fn(usize) -> u8) -> Result<Option<usize>, Error> {
     Ok((at < size).then_some(at))
 }
 
+/// The first 8 bytes of a descriptor's parts, and its ACLs' readers;
+/// `None` is a part that is absent or NULL.
+#[derive(Clone, Copy, Debug)]
+pub struct Parts<'a> {
+    pub owner: Option<[u8; 8]>,
+    pub group: Option<[u8; 8]>,
+    pub sacl: Option<secdesc::Acl<'a>>,
+    pub dacl: Option<secdesc::Acl<'a>>,
+}
+
+/// `IsValidSecurityDescriptor` (D1198): "the function checks the validity
+/// of the components that are present" (Learn): revision 1, SIDs with a
+/// valid header, ACLs of a known revision whose entries lie inside them.
+pub fn valid_descriptor(revision: u8, parts: &Parts) -> bool {
+    let sid = |s: Option<[u8; 8]>| s.is_none_or(|h| crate::sid::valid_header(&h));
+    let acl = |a: Option<secdesc::Acl>| {
+        a.is_none_or(|a| {
+            (MIN_ACL_REVISION..=MAX_ACL_REVISION).contains(&u32::from((a.at)(0))) && first_free(a.at).is_ok()
+        })
+    };
+    u32::from(revision) == SD_REVISION && sid(parts.owner) && sid(parts.group) && acl(parts.sacl) && acl(parts.dacl)
+}
+
 /// What `add_allowed` decided: write `ace` then the SID's `sid_len` bytes
 /// at `offset` and the new `header` over the ACL's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -297,6 +323,28 @@ mod tests {
         // A partial fit is refused too.
         let mut c = acl_bytes(24, 2);
         assert_eq!(add(&mut c, 2, 1, &WORLD), Err(Error::AllottedSpaceExceeded));
+    }
+
+    #[test]
+    fn a_descriptor_is_valid_when_its_parts_are() {
+        let mut b = acl_bytes(48, 2);
+        add(&mut b, 2, 1, &WORLD).unwrap();
+        let mut bad = b.clone();
+        bad[10] = 200;
+        let mut old = b.clone();
+        old[0] = 1;
+        let (good, bad, old) = (|i: usize| b[i], |i: usize| bad[i], |i: usize| old[i]);
+        fn acl(at: &dyn Fn(usize) -> u8) -> secdesc::Acl<'_> {
+            secdesc::Acl { at }
+        }
+        let none = || Parts { owner: None, group: None, sacl: None, dacl: None };
+        assert!(valid_descriptor(1, &none()));
+        assert!(!valid_descriptor(2, &none()));
+        let world = Some(header_of(&WORLD));
+        assert!(valid_descriptor(1, &Parts { owner: world, group: world, sacl: None, dacl: Some(acl(&good)) }));
+        assert!(!valid_descriptor(1, &Parts { dacl: Some(acl(&bad)), ..none() }), "an entry runs past the ACL");
+        assert!(!valid_descriptor(1, &Parts { sacl: Some(acl(&old)), ..none() }), "ACL revision 1");
+        assert!(!valid_descriptor(1, &Parts { group: Some([9, 1, 0, 0, 0, 0, 0, 5]), ..none() }));
     }
 
     #[test]

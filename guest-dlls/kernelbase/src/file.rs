@@ -92,12 +92,6 @@ pub extern "system" fn CreateFileW(
 ) -> u64 {
     let name = nt_types::wide(name);
     let sa = nt_types::wide(sa);
-    create(name, access, share, sa, creation, flags, 0)
-}
-
-/// [`CreateFileW`], with `attributes` (`OBJ_*`) for the name's lookup
-/// besides the usual ones.
-pub(crate) fn create(name: u64, access: u32, share: u32, sa: u64, creation: u32, flags: u32, attributes: u32) -> u64 {
     let Some(disp) = disposition(creation) else {
         base::set_error(err::INVALID_PARAMETER);
         return INVALID_HANDLE_VALUE;
@@ -116,7 +110,7 @@ pub(crate) fn create(name: u64, access: u32, share: u32, sa: u64, creation: u32,
     let (options, extra) = create_options(flags);
     let access = access | acc::SYNCHRONIZE | acc::FILE_READ_ATTRIBUTES | extra;
     let case = if flags & flag::POSIX_SEMANTICS != 0 { 0 } else { OBJ_CASE_INSENSITIVE };
-    let mut oa = ObjectAttributes::new(addr_of(&mut path.us), case | base::inherit(sa) | attributes);
+    let mut oa = ObjectAttributes::new(addr_of(&mut path.us), case | base::inherit(sa));
     let (mut h, mut iosb) = (0u64, IoStatusBlock::default());
     let s = imports::NtCreateFile(
         addr_of(&mut h),

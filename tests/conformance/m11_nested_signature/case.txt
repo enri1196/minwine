@@ -6,8 +6,9 @@
 # the szOID_CERT_STRONG_SIGN_OS_1 and _KEY_OS_1 policies, the state of a
 # secondary signature), then crypt32's walk to the nested signer's key
 # (CryptMsgOpenToDecode, CryptMsgUpdate, CertOpenStore's PKCS7 provider,
-# CryptDecodeObjectEx's CNG_RSA_PUBLIC_KEY_BLOB). Learn's rules, minwine's
-# where D1015 says inferred. No goldens: no native run yet.
+# CryptDecodeObjectEx's CNG_RSA_PUBLIC_KEY_BLOB), and
+# CertGetIssuerCertificateFromStore (D1268). Learn's rules, minwine's where
+# D1015 and D1268 say inferred. No goldens: no native run yet.
 exe = m11_nested_signature.exe
 since = M11
 oracle = no

@@ -11,7 +11,9 @@
 ; adds PtInRegion and ChoosePixelFormat, SetPixelFormat and SwapBuffers,
 ; which call opengl32's WGL (D546); DescribePixelFormat and GetPixelFormat,
 ; which do too, and GetGlyphOutlineA are what Mesa's opengl32 imports
-; (docs/zink-plan.md). Paths, metafiles and printing are missing exports.
+; (docs/zink-plan.md). D1200 adds the DC extents,
+; GetCharacterPlacement and the ANSI forms 32-bit games import.
+; Paths, metafiles and printing are missing exports.
 LIBRARY gdi32.dll
 EXPORTS
 AddFontResourceExW
@@ -25,9 +27,12 @@ CreateBitmap
 CreateBrushIndirect
 CreateCompatibleBitmap
 CreateCompatibleDC
+CreateDCA
 CreateDCW
 CreateDIBSection
 CreateDIBitmap
+CreateFontA
+CreateFontIndirectA
 CreateFontIndirectW
 CreateFontW
 CreateHalftonePalette
@@ -71,8 +76,10 @@ EnumFontFamiliesA
 EnumFontFamiliesExW
 EnumFontFamiliesW
 EnumFontsW
+Escape
 ExcludeClipRect
 ExtCreatePen
+ExtEscape
 ExtFloodFill
 ExtSelectClipRgn
 ExtTextOutA
@@ -88,20 +95,27 @@ GetBitmapBits
 GetBkColor
 GetBkMode
 GetBrushOrgEx
+GetCharacterPlacementA
+GetCharacterPlacementW
 GetClipBox
 GetClipRgn
+GetCurrentObject
 GetCurrentPositionEx
 GetDCOrgEx
 GetDIBColorTable
 GetDIBits
 GetDeviceCaps
 GetDeviceGammaRamp
+GetFontLanguageInfo
 GetGlyphIndicesW
 GetGlyphOutlineA
 GetGlyphOutlineW
 GetICMProfileW
+GetMapMode
 GetObjectA
+GetObjectType
 GetObjectW
+GetOutlineTextMetricsA
 GetOutlineTextMetricsW
 GetPaletteEntries
 GetPixel
@@ -117,8 +131,11 @@ GetTextExtentExPointW
 GetTextExtentPoint32A
 GetTextExtentPoint32W
 GetTextExtentPointW
+GetTextMetricsA
 GetTextMetricsW
+GetViewportExtEx
 GetViewportOrgEx
+GetWindowExtEx
 GetWindowOrgEx
 IntersectClipRect
 InvertRgn
@@ -126,6 +143,7 @@ LineDDA
 LineTo
 MaskBlt
 MoveToEx
+OffsetViewportOrgEx
 OffsetWindowOrgEx
 PaintRgn
 PatBlt
@@ -133,12 +151,15 @@ Pie
 Polygon
 Polyline
 PtInRegion
+PtVisible
 RealizePalette
 RectVisible
 Rectangle
 RestoreDC
 RoundRect
 SaveDC
+ScaleViewportExtEx
+ScaleWindowExtEx
 SelectClipRgn
 SelectObject
 SelectPalette
@@ -160,7 +181,9 @@ SetROP2
 SetStretchBltMode
 SetTextAlign
 SetTextColor
+SetViewportExtEx
 SetViewportOrgEx
+SetWindowExtEx
 SetWindowOrgEx
 SetWorldTransform
 StretchBlt
@@ -168,4 +191,5 @@ StretchDIBits
 SwapBuffers
 TextOutA
 TextOutW
+TranslateCharsetInfo
 UnrealizeObject

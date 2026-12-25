@@ -535,15 +535,14 @@ pub extern "C" fn strnlen(s: Ptr, n: Ptr) -> u64 {
 
 /// `size_t __strncnt(const char *str, size_t count)` (D1178), `tchar.h`'s
 /// `_strncnt`: the characters before the terminator, at most `count`. NULL
-/// is an invalid parameter unless `count` is 0, as `_mbsnbcnt` of the same
-/// page of Learn (inferred for this one).
+/// is not checked: with a `count` of 0 it is an access violation (native run
+/// 51756426351, D1265), so the first byte is read whatever `count` is; with
+/// another `count` that is inferred.
 #[unsafe(no_mangle)]
 pub extern "C" fn __strncnt(s: Ptr, count: Ptr) -> u64 {
     let s = nt_types::wide(s);
     let count = nt_types::wide(count);
-    if s == 0 && count != 0 {
-        return invalid::fail(0);
-    }
+    core::hint::black_box(GuestPtr::<u8>::new(s).read());
     bounded(s, count).len() as u64
 }
 

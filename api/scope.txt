@@ -40,6 +40,8 @@ tier rpcrt4.dll                    later
 tier shell32.dll                   later
 tier shfolder.dll                  later
 tier mpr.dll                       later
+tier msacm32.dll                   later
+tier faultrep.dll                  later
 tier riched20.dll                  later
 tier msftedit.dll                  later
 tier shlwapi.dll                   later
@@ -455,6 +457,8 @@ plan kernel32.dll|kernelbase.dll|api-ms-win-core-*.dll GetNumberFormatW|GetNumbe
 plan ntdll.dll NtAllocateVirtualMemoryEx|ZwAllocateVirtualMemoryEx M11
 plan kernelbase.dll|api-ms-win-core-memory-*.dll VirtualAlloc2|VirtualAlloc2FromApp M11
 plan kernel32.dll|kernelbase.dll|api-ms-win-core-file-*.dll CreateHardLinkA|CreateHardLinkW M11
+# The registers of 32-bit threads (D1191).
+plan kernel32.dll|kernelbase.dll|api-ms-win-core-wow64-*.dll Wow64GetThreadContext|Wow64SetThreadContext M11
 
 # ------------------------------------------------------- M11 three games: object security
 # D844: an object's security by name or handle and SetEntriesInAcl (The Last
@@ -794,6 +798,7 @@ plan kernel32.dll RegCloseKey|RegCopyTreeW|RegCreateKeyExA|RegCreateKeyExW|RegDe
 # (docs/m9-api-scope.tsv), as kernelbase's do.
 plan kernel32.dll RegLoadMUIStringA|RegLoadMUIStringW M9
 plan psapi.dll EnumProcessModules|EnumProcessModulesEx|EnumProcesses|GetModuleBaseNameA|GetModuleBaseNameW|GetModuleFileNameExA|GetModuleFileNameExW|GetModuleInformation|GetPerformanceInfo|GetProcessMemoryInfo M11
+plan psapi.dll EmptyWorkingSet|EnumDeviceDrivers|EnumPageFilesA|EnumPageFilesW|GetDeviceDriverBaseNameA|GetDeviceDriverBaseNameW|GetDeviceDriverFileNameA|GetDeviceDriverFileNameW|GetMappedFileNameA|GetMappedFileNameW|GetProcessImageFileNameA|GetProcessImageFileNameW|GetWsChanges|GetWsChangesEx|InitializeProcessForWsWatch|QueryWorkingSet|QueryWorkingSetEx M11
 plan psapi.dll * later
 # D802: CreateWellKnownSid and CopySid, which m11_security_probe and
 # m11_security_gaps use.
@@ -815,7 +820,7 @@ plan iphlpapi.dll GetAdaptersInfo M11
 # D818: dsound's DirectSoundCreate, DirectSoundCreate8 and
 # DirectSoundEnumerateA/W, over our mmdevapi.dll (a target program's Bink
 # videos); dsound leaves the absent list.
-plan dsound.dll DirectSoundCreate|DirectSoundCreate8|DirectSoundEnumerateA|DirectSoundEnumerateW M11
+plan dsound.dll DirectSoundCreate|DirectSoundCreate8|DirectSoundEnumerateA|DirectSoundEnumerateW|DllCanUnloadNow|DllGetClassObject M11
 # D904, D905, D907: Clair Obscur: Expedition 33's imports minwine lacked.
 plan advapi32.dll CryptEnumProvidersW|CryptGetProvParam|CryptGetUserKey|CryptDestroyKey|CryptExportKey|CryptDecrypt|CryptSignHashW|CryptSetHashParam M11
 plan crypt32.dll CertOpenStore|CertOpenSystemStoreW|CertOpenSystemStoreA|CertEnumCertificatesInStore|CertDuplicateCertificateContext|CertGetEnhancedKeyUsage|CertGetIntendedKeyUsage M11
@@ -826,7 +831,7 @@ plan ncrypt.dll NCryptFreeObject|NCryptGetProperty M11
 plan crypt32.dll CryptVerifyMessageSignature|CryptDecodeObject|CertVerifyTimeValidity|CryptMemAlloc|CryptMemFree|CertAddStoreToCollection M11
 plan wintrust.dll WTHelperProvDataFromStateData|WTHelperGetProvSignerFromChain|WTHelperGetProvCertFromChain M11
 # D1015: NVIDIA Streamline's check of its plug-ins' nested signature.
-plan crypt32.dll CryptMsgOpenToDecode|CryptMsgUpdate|CryptDecodeObjectEx M11
+plan crypt32.dll CryptMsgOpenToDecode|CryptMsgUpdate|CryptDecodeObjectEx|CertGetIssuerCertificateFromStore M11
 # D1027: Hogwarts Legacy's check of steam_api64.dll's Authenticode signature.
 plan crypt32.dll CryptMsgControl|CertFindExtension|CryptHashCertificate2 M11
 plan ncrypt.dll * later
@@ -888,9 +893,49 @@ plan msftedit.dll RichEditANSIWndProc M11
 # D1145: the folder dialog of NSIS installers' Browse button.
 plan shell32.dll SHBrowseForFolderA|SHBrowseForFolderW|SHParseDisplayName|ILCreateFromPathA|ILCreateFromPathW M11
 plan comdlg32.dll minwine_browse_for_folder M11
+# D1196 (M11, WoW64): what the setup programs and DLLs of 2005 to 2010 that
+# games ship import (Visual C++ and DirectX redistributables, D3DX).
+plan msvcrt.dll sin|cos|atan|exp|log|sqrt|pow|atan2|fmod|strtod|_snprintf|_vsnwprintf|wcstombs|wctomb|_mbstrlen M11
+plan msvcrt.dll _finite|_isnan|_fpclass|_itoa|_ultoa|_strlwr|_strupr|ceil|floor|modf|fabs|atol|_callnewh|_strdate|_strtime M11
+plan msvcrt.dll isleadbyte|iswalpha|iswdigit|iswpunct|iswspace M11
+plan kernel*.dll|api-ms-win-core-file-* QueryDosDeviceA|QueryDosDeviceW M11
+plan oleaut32.dll VarBstrCat|VarBstrCmp M11
+plan secur32.dll GetComputerObjectNameA|GetComputerObjectNameW M11
+plan advapi32.dll|kernelbase.dll|api-ms-win-security-base-*.dll|api-ms-win-downlevel-advapi32-*.dll IsValidSecurityDescriptor M11
+# D1200 (M11, WoW64): the two games of docs/wow64-games-plan.md section 10.
+plan gdi32.dll CreateDCA|CreateFontA|CreateFontIndirectA|Escape|ExtEscape|GetCharacterPlacementA|GetCharacterPlacementW|GetCurrentObject|GetFontLanguageInfo|GetMapMode|GetObjectType|GetOutlineTextMetricsA|GetTextMetricsA|GetViewportExtEx|GetWindowExtEx|OffsetViewportOrgEx|PtVisible|ScaleViewportExtEx|ScaleWindowExtEx|SetViewportExtEx|SetWindowExtEx|TranslateCharsetInfo M11
+# D1201 (M11, WoW64): BioShock's and Batman: Arkham City's user32 names.
+plan user32.dll DefMDIChildProcA|DefMDIChildProcW|DrawTextA|DrawTextExA|FlashWindow|GetMenuCheckMarkDimensions|GetMenuItemInfoA|GetMenuStringA|GetWindowContextHelpId|InsertMenuItemA|SetMenuItemInfoA|SetWindowContextHelpId|WaitForInputIdle|keybd_event|mouse_event M11
+# D1202 (M11, WoW64): BioShock's and Batman: Arkham City's imports from
+# kernel32, dbghelp, shell32 and faultrep.
+plan dbghelp.dll SymGetModuleInfo64|SymGetSymFromAddr64|SymLoadModule64|SymSetSearchPath M11
+plan faultrep.dll ReportFault M11
+plan faultrep.dll * later
+# D1209 (M11, WoW64): the Games Explorer's class, which BioShock asks at its
+# start. The SDK has no import library for it.
+noref gameux.dll
+plan gameux.dll DllCanUnloadNow|DllGetClassObject M11
+plan kernel32.dll OpenFile M11
+plan shell32.dll Shell_NotifyIconA|Shell_NotifyIconW M11
+# D1203 (M11, WoW64): the window-message calls of Windows Sockets 1.1,
+# WSASendDisconnect, and advapi32's TraceMessage.
+plan advapi32.dll TraceMessage M11
+plan ws2_32.dll WSAAsyncGetHostByName|WSAAsyncSelect|WSACancelAsyncRequest|WSASendDisconnect M11
+# D1204 (M11, WoW64): SHGetDesktopFolder.
+plan shell32.dll SHGetDesktopFolder M11
+# D1230 (M11, WoW64): msvcrt's descriptor table and class exception, and
+# small imports of the two games' files.
+plan msvcrt.dll __badioinfo|__pioinfo|_getdrives|??0exception@@QEAA@AEBQEBD@Z|??0exception@@QEAA@AEBQEBDH@Z|??0exception@@QEAA@AEBV0@@Z|??0exception@@QEAA@XZ|??1exception@@UEAA@XZ|??4exception@@QEAAAEAV0@AEBV0@@Z|??_7exception@@6B@|?what@exception@@UEBAPEBDXZ M11
+plan setupapi.dll CM_Get_Device_IDA|CM_Get_Parent|SetupDiGetDeviceInterfaceDetailA M11
+plan shlwapi.dll PathRemoveBlanksA|PathRemoveBlanksW M11
+plan advapi32.dll InitiateSystemShutdownA|InitiateSystemShutdownExA|InitiateSystemShutdownExW|InitiateSystemShutdownW M11
+# M11, WoW64: msvcrt names of D3DX and the redistributables' setups.
+plan msvcrt.dll _tempnam M11
 # D1139 (M11, WoW64): what Delphi-built installers (Inno Setup) import and
 # look up.
 plan comctl32.dll FlatSB_EnableScrollBar|FlatSB_GetScrollInfo|FlatSB_GetScrollPos|FlatSB_GetScrollProp|FlatSB_GetScrollRange|FlatSB_SetScrollInfo|FlatSB_SetScrollPos|FlatSB_SetScrollProp|FlatSB_SetScrollRange|FlatSB_ShowScrollBar|ImageList_DragLeave|ImageList_DrawEx|ImageList_GetBkColor|ImageList_GetDragImage|ImageList_SetBkColor|ImageList_SetImageCount|InitializeFlatSB|UninitializeFlatSB M11
+# D1223 (M11): the up-down control's own function.
+plan comctl32.dll CreateUpDownControl M11
 plan gdi32.dll AddFontResourceW|Arc|Chord|CreateDIBitmap|CreateHalftonePalette|CreatePenIndirect|EnumFontsW|ExtFloodFill|FillRgn|FloodFill|FrameRgn|GdiFlush|GetBitmapBits|GetBrushOrgEx|GetCurrentPositionEx|GetDCOrgEx|GetPaletteEntries|GetRgnBox|GetSystemPaletteEntries|GetViewportOrgEx|GetWindowOrgEx|InvertRgn|LineDDA|MaskBlt|PaintRgn|Pie|UnrealizeObject M11
 plan kernel32.dll GetProcessDEPPolicy|GetSystemDEPPolicy|SetProcessDEPPolicy|SetSearchPathMode M11
 plan kernelbase.dll SetSearchPathMode M11
@@ -1019,6 +1064,12 @@ plan msi.dll MsiConfigureProductA|MsiConfigureProductExA|MsiConfigureProductExW|
 plan msi.dll MsiCloseAllHandles|MsiCloseHandle|MsiCreateRecord|MsiDatabaseGetPrimaryKeysA|MsiDatabaseGetPrimaryKeysW|MsiDatabaseIsTablePersistentA|MsiDatabaseIsTablePersistentW|MsiDatabaseOpenViewA|MsiDatabaseOpenViewW|MsiGetDatabaseState|MsiGetSummaryInformationA|MsiGetSummaryInformationW|MsiOpenDatabaseA|MsiOpenDatabaseW|MsiRecordClearData|MsiRecordDataSize|MsiRecordGetFieldCount|MsiRecordGetInteger|MsiRecordGetStringA|MsiRecordGetStringW|MsiRecordIsNull|MsiRecordReadStream|MsiRecordSetInteger|MsiRecordSetStringA|MsiRecordSetStringW|MsiSummaryInfoGetPropertyA|MsiSummaryInfoGetPropertyCount|MsiSummaryInfoGetPropertyW|MsiViewClose|MsiViewExecute|MsiViewFetch|MsiViewGetColumnInfo M11
 # D1151: what WixDependencyCheck asks of its session.
 plan msi.dll MsiGetComponentStateA|MsiGetComponentStateW|MsiGetFeatureStateA|MsiGetFeatureStateW M11
+# D1197: what the side-by-side merge module's custom action asks.
+plan msi.dll MsiGetLastErrorRecord|MsiGetTargetPathA|MsiGetTargetPathW|MsiViewModify M11
+# D1198: the session that Visual C++ 2008's setup program drives, and the
+# version it asks (ordinal 182 of native run 49670324904; the list lacks it).
+ref msi.dll DllGetVersion
+plan msi.dll DllGetVersion|MsiDoActionA|MsiDoActionW|MsiOpenPackageA|MsiOpenPackageW|MsiSequenceA|MsiSequenceW|MsiSetExternalUIA|MsiSetExternalUIW|MsiSetFeatureStateA|MsiSetFeatureStateW|MsiSetTargetPathA|MsiSetTargetPathW M11
 plan msi.dll * later
 # D849: gdi32's adapter enumeration and queries through the kernel thunks.
 plan gdi32.dll D3DKMTEnumAdapters|D3DKMTEnumAdapters2|D3DKMTQueryAdapterInfo M11
@@ -2406,6 +2457,12 @@ plan user32.dll ChangeWindowMessageFilterEx|GetDCEx|GetLayeredWindowAttributes|G
 plan shlwapi.dll PathMatchSpecW|AssocQueryStringW M9
 # D740 item 1: version.dll's three functions Notepad++ 8.9.9 imports.
 plan version.dll GetFileVersionInfoW|GetFileVersionInfoSizeW|VerQueryValueW M9
+# D1189: what BioShock imports of msacm32.dll and winmm.dll, with the usual
+# companions, and Microsoft's XAudio2_7.dll of msvcrt.dll.
+plan msacm32.dll acmFormatSuggest|acmStreamClose|acmStreamConvert|acmStreamOpen|acmStreamPrepareHeader|acmStreamReset|acmStreamSize|acmStreamUnprepareHeader M11
+plan msacm32.dll * later
+plan winmm.dll mciSendCommandA|mciSendCommandW|mmioAdvance|mmioAscend|mmioClose|mmioCreateChunk|mmioDescend|mmioFlush|mmioGetInfo|mmioInstallIOProcA|mmioInstallIOProcW|mmioOpenA|mmioOpenW|mmioRead|mmioRenameA|mmioRenameW|mmioSeek|mmioSendMessage|mmioSetBuffer|mmioSetInfo|mmioStringToFOURCCA|mmioStringToFOURCCW|mmioWrite|waveInAddBuffer|waveInClose|waveInGetDevCapsA|waveInGetDevCapsW|waveInGetErrorTextA|waveInGetErrorTextW|waveInGetID|waveInGetNumDevs|waveInGetPosition|waveInMessage|waveInOpen|waveInPrepareHeader|waveInReset|waveInStart|waveInStop|waveInUnprepareHeader M11
+plan msvcrt.dll _vsnwprintf|_XcptFilter|_purecall|_aligned_free|_aligned_malloc|ceil|cos|floor|sin|sqrt|exp|log|pow|acosf|atan2f|atanf|cosf|floorf|powf|sinf|sqrtf|tanf M11
 plan msvcrt.dll|advapi32.dll|bcrypt.dll|ws2_32.dll|shell32.dll|shlwapi.dll|ole32.dll|oleaut32.dll|user32.dll|gdi32.dll|version.dll|winmm.dll|mmdevapi.dll|xaudio2_9.dll|xinput1_4.dll|dinput8.dll|dinput.dll|imm32.dll|comctl32.dll|uxtheme.dll|dwmapi.dll *   later
 
 # Hosts of core-tier API set contracts that are not core-tier DLLs
@@ -2467,3 +2524,5 @@ ref kernel32.dll OpenThreadToken
 ref shell32.dll DllGetClassObject
 ref shell32.dll DllCanUnloadNow
 ref uxtheme.dll OpenThemeDataForDpi
+# D1187: what Microsoft's DXSETUP.exe, dsetup32.dll and dxupdate.dll import.
+plan user32.dll CharLowerA|CharLowerBuffA|CharUpperA|CharUpperBuffA M11

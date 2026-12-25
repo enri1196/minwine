@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-24
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1265
 - **Superseded by:** —
 
 Where Microsoft's `msvcp140.dll`, run under minwine beside a test program,

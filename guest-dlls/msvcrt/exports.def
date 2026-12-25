@@ -189,3 +189,74 @@ _strtoi64
 _strtoui64
 atoi
 atof
+; What Microsoft's own XAudio2_7.dll, X3DAudio1_7.dll and XAPOFX1_5.dll
+; import besides, in either width (D1187, D1189). The x86 ones use no float
+; form, which Windows' 32-bit msvcrt.dll does not export and ours does.
+; A block from _aligned_malloc is only ever freed by _aligned_free, so both
+; may be ucrtbase's.
+_vsnwprintf
+_XcptFilter = ucrtbase._seh_filter_exe
+_purecall = ucrtbase._purecall
+_aligned_free = ucrtbase._aligned_free
+_aligned_malloc = ucrtbase._aligned_malloc
+ceil = ucrtbase.ceil
+floor = ucrtbase.floor
+acosf = ucrtbase.acosf
+atan2f = ucrtbase.atan2f
+atanf = ucrtbase.atanf
+cosf = ucrtbase.cosf
+floorf = ucrtbase.floorf
+powf = ucrtbase.powf
+sinf = ucrtbase.sinf
+sqrtf = ucrtbase.sqrtf
+tanf = ucrtbase.tanf
+strtod
+; M11 (D1196): what the programs' own Direct3D, sound and setup DLLs of 2005
+; to 2010 import. _snprintf is a thunk of src/ptr.rs.
+    sin
+    cos
+    atan
+    exp
+    log
+    sqrt
+    pow
+    atan2
+    fmod
+_snprintf
+wcstombs
+wctomb
+_mbstrlen
+_strlwr
+atol
+_tempnam
+; No state of the C runtime's in them: ucrtbase's (D1150).
+_finite = ucrtbase._finite
+_isnan = ucrtbase._isnan
+_fpclass = ucrtbase._fpclass
+_itoa = ucrtbase._itoa
+_ultoa = ucrtbase._ultoa
+_strupr = ucrtbase._strupr
+modf = ucrtbase.modf
+fabs = ucrtbase.fabs
+_callnewh = ucrtbase._callnewh
+_strdate = ucrtbase._strdate
+_strtime = ucrtbase._strtime
+isleadbyte = ucrtbase.isleadbyte
+iswalpha = ucrtbase.iswalpha
+iswdigit = ucrtbase.iswdigit
+iswpunct = ucrtbase.iswpunct
+iswspace = ucrtbase.iswspace
+; What d3dx9_43.dll and d3dx11_43.dll import besides, and _getdrives, which
+; msvcr80.dll does (D1230): the descriptor table and the class exception. The
+; x86 names of its members are in exports32.def.
+__badioinfo DATA
+__pioinfo DATA
+_getdrives = ucrtbase._getdrives
+??0exception@@QEAA@AEBQEBD@Z = minwine_exception64_from_text
+??0exception@@QEAA@AEBQEBDH@Z = minwine_exception64_from_static
+??0exception@@QEAA@AEBV0@@Z = minwine_exception64_copy
+??0exception@@QEAA@XZ = minwine_exception64_default
+??1exception@@UEAA@XZ = minwine_exception64_dtor
+??4exception@@QEAAAEAV0@AEBV0@@Z = minwine_exception64_assign
+??_7exception@@6B@ = minwine_exception_vftable DATA
+?what@exception@@UEBAPEBDXZ = minwine_exception64_what

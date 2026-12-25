@@ -5,7 +5,8 @@
 //! infinities and NaNs spelled `1.#INF`, `1.#QNAN`, `1.#IND` and `1.#SNAN`
 //! (rounded as digits, so `%.2f` of infinity is `1.#J`), exact ties
 //! rounded away from zero, `hh` read as `h`, and `%n` allowed. A `va_list` is a pointer to
-//! 8-byte slots on Win64, 4-byte ones on x86. `fprintf`, `sprintf` and `sscanf` are variadic:
+//! 8-byte slots on Win64, 4-byte ones on x86. `fprintf`, `sprintf`, `_snprintf`
+//! and `sscanf` are variadic:
 //! their exports are the thunks in [`crate::ptr`], which call the `*_va`
 //! functions here with the address of the first variadic slot. A stream
 //! is locked for the whole call.
@@ -175,6 +176,52 @@ pub extern "C" fn _vsnprintf(buf: Ptr, count: Ptr, format: Ptr, va: Ptr) -> i32 
         len.min(i32::MAX as u64) as i32
     } else if len < count {
         GuestPtr::<u8>::new(buf).add(len as usize).write(0);
+        len as i32
+    } else {
+        -1
+    }
+}
+
+/// [`BufOut`] in UTF-16 units.
+struct WideOut {
+    buf: u64,
+    cap: u64,
+    n: u64,
+}
+
+impl Out<u16> for WideOut {
+    fn put(&mut self, s: &[u16]) {
+        let k = (s.len() as u64).min(self.cap.saturating_sub(self.n));
+        if k > 0 {
+            ptr::copy(self.buf + 2 * self.n, s.as_ptr() as u64, 2 * k);
+        }
+        self.n += s.len() as u64;
+    }
+}
+
+/// `int _vsnwprintf(wchar_t *buffer, size_t count, const wchar_t *format,
+/// va_list args)`: [`_vsnprintf`]'s rules in UTF-16 units. Microsoft's
+/// XAudio2_7.dll imports it, in either width (D1187, D1189).
+#[unsafe(no_mangle)]
+pub extern "C" fn _vsnwprintf(buf: Ptr, count: Ptr, format: Ptr, va: Ptr) -> i32 {
+    let buf = nt_types::wide(buf);
+    let count = nt_types::wide(count);
+    let format = nt_types::wide(format);
+    let va = nt_types::wide(va);
+    if format == 0 || (buf == 0 && count != 0) {
+        errno::set(EINVAL);
+        return -1;
+    }
+    let mut out = WideOut { buf, cap: count, n: 0 };
+    let r = printf::format::<u16, _, _>(format, &mut GuestEnv { va: VaList::new(va) }, &mut out, &config());
+    let len = match r {
+        Ok(n) => n as u64,
+        Err(e) => return to_result(Err(e)),
+    };
+    if buf == 0 || len == count {
+        len.min(i32::MAX as u64) as i32
+    } else if len < count {
+        GuestPtr::<u16>::new(buf).add(len as usize).write(0);
         len as i32
     } else {
         -1

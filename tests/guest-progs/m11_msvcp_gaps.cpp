@@ -363,10 +363,11 @@ static void mbrtowc() {
     check("_Mbrtowc the null character is 0", _Mbrtowc(&w, "", 1, &st, &c) == 0 && w == 0);
     check("_Mbrtowc 1252: 0x80 is the euro sign", _Mbrtowc(&w, "\x80", 1, &st, &cp1252) == 1 && w == 0x20AC);
     check("_Mbrtowc UTF-8: two bytes", _Mbrtowc(&w, "\xc3\xa9", 2, &st, &utf8) == 2 && w == 0xE9);
-    w = 0;
+    // Native run 51756426351, m11_msvcp_observe's `mbr.*` lines (D1265).
+    w = 0x55;
     int first = _Mbrtowc(&w, "\xe2\x82", 2, &st, &utf8);
     int second = _Mbrtowc(&w, "\xac", 1, &st, &utf8);
-    check("_Mbrtowc UTF-8: a split character is -2, then completes", first == -2 && second == 1 && w == 0x20AC);
+    check("_Mbrtowc UTF-8: a split character is -2, then -1", first == -2 && second == -1 && w == 0x55);
     _Mbstatet fresh = {};
     check("_Mbrtowc UTF-8: an invalid byte is -1", _Mbrtowc(&w, "\xff", 1, &fresh, &utf8) == -1);
 }

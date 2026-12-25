@@ -1,0 +1,7 @@
+# M11, D1193, D1254, self-checking (tests/guest-progs/m11_wow64_dbghelp.c):
+# StackWalk64 over other 32-bit threads, running and waiting, and the minidump
+# of a 32-bit process, with every thread. No golden: "observe" lines never
+# fail; they are what native run 51756426351 left open.
+exe = m11_wow64_dbghelp.exe
+since = M11
+oracle = no

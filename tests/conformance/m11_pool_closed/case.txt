@@ -1,0 +1,7 @@
+# M11, D1221, self-checking (tests/guest-progs/m11_pool_closed.c): a handle closed
+# while a thread-pool wait is armed on it. No goldens: it must exit 0 (D49).
+exe = m11_pool_closed.exe
+since = M11
+oracle = no
+profiles = no-display
+timeout-seconds = 60

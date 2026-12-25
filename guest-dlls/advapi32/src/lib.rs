@@ -30,6 +30,7 @@ mod imports;
 mod secinfo;
 mod security;
 mod services;
+mod shutdown;
 mod user;
 
 use cng::capi;

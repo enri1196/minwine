@@ -611,8 +611,10 @@ fn next_block(heap: u64, e: &mut ProcessHeapEntry) -> bool {
 }
 
 /// `BOOL Heap32First(LPHEAPENTRY32 lphe, DWORD th32ProcessID, ULONG_PTR
-/// th32HeapID)`: `ERROR_NO_MORE_FILES` for an empty heap or an id that is no
-/// heap (Learn). Another process's heaps are not read: a live one's is
+/// th32HeapID)`: `ERROR_NO_MORE_FILES` for an empty heap (Learn). An id that is
+/// no heap is FALSE with the last error left alone (native run 51756426351,
+/// `blocks-no-heap`, D1261; Learn has `ERROR_NO_MORE_FILES` there too).
+/// Another process's heaps are not read: a live one's is
 /// `ERROR_NOT_SUPPORTED`, one that does not exist `ERROR_INVALID_PARAMETER`
 /// (inferred). A block's handle is its address, and a moveable block is
 /// `LF32_FIXED` as any other, since `HeapWalk` does not tell it apart
@@ -631,9 +633,11 @@ pub extern "system" fn Heap32First(le: Ptr, pid: u32, heap: Ptr) -> u32 {
         }
         return fail(if exists { ERROR_NOT_SUPPORTED } else { ERROR_INVALID_PARAMETER });
     }
+    const ERROR_NO_MORE_ITEMS: u32 = 259;
+    let before = imports::GetLastError();
     let mut e = ProcessHeapEntry::default();
     if !next_block(heap, &mut e) {
-        return fail(ERROR_NO_MORE_FILES);
+        return fail(if imports::GetLastError() == ERROR_NO_MORE_ITEMS { ERROR_NO_MORE_FILES } else { before });
     }
     put_block(le, heap, &e, 0);
     TRUE

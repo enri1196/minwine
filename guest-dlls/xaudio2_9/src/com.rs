@@ -16,7 +16,7 @@ use wasapi::hr;
 
 use crate::base::{self, read_guid, release};
 use crate::imports::{self as k, HeapBlock};
-use crate::ptr::{self, GuestPtr, call1, call2, call3, call4, call5, vtbl, write_u64};
+use crate::ptr::{self, GuestPtr, call1, call2, call3, call4, call5, vtbl, write_ptr};
 
 nt_types::abi_struct! {
     // Before: the vtable at the block's address and the event at `+ 8`.
@@ -80,7 +80,7 @@ pub fn init() -> Result<u64, u32> {
         ACTIVATE_ASYNC.store(proc("mmdevapi.dll", c"ActivateAudioInterfaceAsync"), Ordering::Release);
         let vt = base::vtable_of(IActivateAudioInterfaceCompletionHandlerVtbl {
             unknown: base::unknown(crate::f!(h_qi), crate::f!(h_add_ref), crate::f!(h_release)),
-            activate_completed: crate::f!(h_completed),
+            activate_completed: nt_types::narrow(crate::f!(h_completed)),
         });
         HANDLER_VT.store(vt, Ordering::Release);
         CO_INIT.store(proc("combase.dll", c"CoInitializeEx"), Ordering::Release);
@@ -200,7 +200,7 @@ pub type CoTaskBlock = Block<CoTaskMem>;
 
 fn activate(dev: u64) -> Result<u64, u32> {
     let mut c = 0u64;
-    let activate = field!(vtbl::<IMMDeviceVtbl>(dev), IMMDeviceVtbl.activate).read();
+    let activate = nt_types::wide(field!(vtbl::<IMMDeviceVtbl>(dev), IMMDeviceVtbl.activate).read());
     let h = call5(activate, dev, guid_at(&g::IID_IAUDIOCLIENT), CLSCTX_ALL, 0, ptr::addr_of(&mut c)) as u32;
     release(dev);
     if h == hr::S_OK && c != 0 { Ok(c) } else { Err(if h == hr::S_OK { hr::E_FAIL } else { h }) }
@@ -210,7 +210,8 @@ fn activate(dev: u64) -> Result<u64, u32> {
 /// caller checked is a render endpoint's shape): GetDevice, then Activate.
 pub fn activate_fixed(enumerator: u64, id: u64) -> Result<u64, u32> {
     let mut dev = 0u64;
-    let get_device = field!(vtbl::<IMMDeviceEnumeratorVtbl>(enumerator), IMMDeviceEnumeratorVtbl.get_device).read();
+    let get_device =
+        nt_types::wide(field!(vtbl::<IMMDeviceEnumeratorVtbl>(enumerator), IMMDeviceEnumeratorVtbl.get_device).read());
     let h = call3(get_device, enumerator, id, ptr::addr_of(&mut dev)) as u32;
     if h != hr::S_OK || dev == 0 {
         return Err(if h == hr::S_OK { hr::E_FAIL } else { h });
@@ -221,8 +222,9 @@ pub fn activate_fixed(enumerator: u64, id: u64) -> Result<u64, u32> {
 /// A fixed client on the default render endpoint (eConsole).
 pub fn activate_default(enumerator: u64) -> Result<u64, u32> {
     let mut dev = 0u64;
-    let get_default =
-        field!(vtbl::<IMMDeviceEnumeratorVtbl>(enumerator), IMMDeviceEnumeratorVtbl.get_default_audio_endpoint).read();
+    let get_default = nt_types::wide(
+        field!(vtbl::<IMMDeviceEnumeratorVtbl>(enumerator), IMMDeviceEnumeratorVtbl.get_default_audio_endpoint).read(),
+    );
     let h = call4(get_default, enumerator, E_RENDER, E_CONSOLE, ptr::addr_of(&mut dev)) as u32;
     if h != hr::S_OK || dev == 0 {
         return Err(if h == hr::S_OK { hr::E_FAIL } else { h });
@@ -260,11 +262,13 @@ pub fn activate_following() -> Result<u64, u32> {
         k::WaitForSingleObject(ev, u32::MAX);
         let mut result = 0u32;
         let mut c = 0u64;
-        let get_result = field!(
-            vtbl::<IActivateAudioInterfaceAsyncOperationVtbl>(op),
-            IActivateAudioInterfaceAsyncOperationVtbl.get_activate_result
-        )
-        .read();
+        let get_result = nt_types::wide(
+            field!(
+                vtbl::<IActivateAudioInterfaceAsyncOperationVtbl>(op),
+                IActivateAudioInterfaceAsyncOperationVtbl.get_activate_result
+            )
+            .read(),
+        );
         call3(get_result, op, ptr::addr_of(&mut result), ptr::addr_of(&mut c));
         release(op);
         if result == hr::S_OK && c != 0 {
@@ -284,30 +288,32 @@ pub fn activate_following() -> Result<u64, u32> {
 
 // ------------------------------------------------------------ the completion handler
 
-extern "system" fn h_qi(this: u64, iid: u64, out: u64) -> u32 {
+extern "system" fn h_qi(this: nt_types::Ptr, iid: nt_types::Ptr, out: nt_types::Ptr) -> u32 {
+    let (this, iid, out) = (nt_types::wide(this), nt_types::wide(iid), nt_types::wide(out));
     if out == 0 {
         return hr::E_POINTER;
     }
     let want = read_guid(iid);
     let known = [g::IID_IUNKNOWN, g::IID_IACTIVATEAUDIOINTERFACECOMPLETIONHANDLER, g::IID_IAGILEOBJECT];
     if known.contains(&want) {
-        write_u64(out, this);
+        write_ptr(out, this);
         hr::S_OK
     } else {
-        write_u64(out, 0);
+        write_ptr(out, 0);
         hr::E_NOINTERFACE
     }
 }
 
-extern "system" fn h_add_ref(_this: u64) -> u32 {
+extern "system" fn h_add_ref(_this: nt_types::Ptr) -> u32 {
     1
 }
 
-extern "system" fn h_release(_this: u64) -> u32 {
+extern "system" fn h_release(_this: nt_types::Ptr) -> u32 {
     1
 }
 
-extern "system" fn h_completed(this: u64, _op: u64) -> u32 {
+extern "system" fn h_completed(this: nt_types::Ptr, _op: nt_types::Ptr) -> u32 {
+    let this = nt_types::wide(this);
     k::SetEvent(field!(GuestPtr::<CompletionHandler>::new(this), CompletionHandler.event).read());
     hr::S_OK
 }

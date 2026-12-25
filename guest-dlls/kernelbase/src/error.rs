@@ -353,8 +353,12 @@ fn format(src: u64, wide: bool, flags: u32, args: u64, out: &mut Out) -> bool {
 
 /// `RT_MESSAGETABLE`.
 const RT_MESSAGETABLE: u32 = 11;
-/// `ERROR_RESOURCE_LANG_NOT_FOUND`.
-const RESOURCE_LANG_NOT_FOUND: u32 = 1815;
+/// `ERROR_MUI_FILE_NOT_FOUND` and `ERROR_MUI_FILE_NOT_LOADED`.
+const MUI_FILE_NOT_FOUND: u32 = 15100;
+const MUI_FILE_NOT_LOADED: u32 = 15105;
+/// The highest primary language [MS-LCID] assigns. `FormatMessage` calls 0x3FF,
+/// 0x3333 and 0xFFFF invalid (D1262); that the limit lies here is inferred.
+const LAST_LANGUAGE: u32 = 0x93;
 
 /// A NUL-terminated copy of `n` units.
 fn text(n: usize, unit: impl Fn(usize) -> u16) -> Result<HeapBlock, u32> {
@@ -395,12 +399,20 @@ fn module_message(module: u64, id: u32, lang: u32) -> Result<HeapBlock, u32> {
 }
 
 /// The system's message `id` (D1115), which ends in a line break as Windows'
-/// do. The texts are English (United States) only: another language than that
-/// or a neutral one is `ERROR_RESOURCE_LANG_NOT_FOUND` (Learn), as on a
-/// Windows without that language.
+/// do. The texts are English (United States) only. A Windows with that
+/// language alone answers for another one with the errors here, and not with
+/// Learn's `ERROR_RESOURCE_LANG_NOT_FOUND` (D1159, a native run with 0x9,
+/// 0x410, 0x7F, 0x809 and 0xFFFF, and D1262's with 0xC09 and 0x7; that they
+/// stand for every English of another country and every other language is
+/// inferred). The Italian of no country, 0x10, was `ERROR_MUI_FILE_NOT_LOADED`
+/// in that run, for a reason that nothing shows; it is not followed here.
 fn system_message(id: u32, lang: u32) -> Result<HeapBlock, u32> {
-    if lang != 0 && lang != 0x409 {
-        return Err(RESOURCE_LANG_NOT_FOUND);
+    match lang {
+        0 | 0x409 => {}
+        _ if lang & 0x3FF > LAST_LANGUAGE => return Err(err::INVALID_PARAMETER),
+        9 => return Err(MUI_FILE_NOT_FOUND),
+        _ if lang & 0x3FF == 9 => return Err(MUI_FILE_NOT_LOADED),
+        _ => return Err(MUI_FILE_NOT_FOUND),
     }
     let message = win32_messages::text(id).ok_or(err::MR_MID_NOT_FOUND)?;
     let units = || message.encode_utf16().chain("\r\n".encode_utf16());

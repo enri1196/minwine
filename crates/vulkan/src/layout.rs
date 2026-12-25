@@ -60,6 +60,40 @@ pub struct CommandBufferAllocateInfo {
     pub command_buffer_count: u32,
 }
 
+/// `VkPhysicalDeviceFeatures`: a `VkBool32` each.
+#[derive(Debug)]
+#[repr(C)]
+pub struct PhysicalDeviceFeatures {
+    /// `robustBufferAccess` to `shaderResourceMinLod`.
+    pub before: [u32; 44],
+    /// `sparseBinding` to `sparseResidencyAliased`.
+    pub sparse: [u32; 9],
+    /// `variableMultisampleRate` and `inheritedQueries`.
+    pub after: [u32; 2],
+}
+
+/// `VkPhysicalDeviceFeatures2`.
+#[derive(Debug)]
+#[repr(C)]
+pub struct PhysicalDeviceFeatures2 {
+    pub s_type: u32,
+    pub p_next: u64,
+    pub features: PhysicalDeviceFeatures,
+}
+
+/// `VkPhysicalDeviceImageFormatInfo2`.
+#[derive(Debug)]
+#[repr(C)]
+pub struct PhysicalDeviceImageFormatInfo2 {
+    pub s_type: u32,
+    pub p_next: u64,
+    pub format: u32,
+    pub image_type: u32,
+    pub tiling: u32,
+    pub usage: u32,
+    pub flags: u32,
+}
+
 /// `VkPhysicalDeviceGroupProperties`.
 #[derive(Debug)]
 #[repr(C)]
@@ -472,6 +506,11 @@ mod tests {
         assert_eq!(size_of::<DeviceCreateInfo>(), 72);
         assert_eq!(offset_of!(DeviceCreateInfo, enabled_layer_count), 32);
         assert_eq!(offset_of!(DeviceCreateInfo, pp_enabled_extension_names), 56);
+        assert_eq!(offset_of!(DeviceCreateInfo, p_enabled_features), 64);
+        assert_eq!((size_of::<PhysicalDeviceFeatures>(), offset_of!(PhysicalDeviceFeatures, sparse)), (220, 176));
+        assert_eq!((size_of::<PhysicalDeviceFeatures2>(), offset_of!(PhysicalDeviceFeatures2, features)), (240, 16));
+        assert_eq!(size_of::<PhysicalDeviceImageFormatInfo2>(), 40);
+        assert_eq!(offset_of!(PhysicalDeviceImageFormatInfo2, flags), 32);
         assert_eq!(size_of::<CommandBufferAllocateInfo>(), 32);
         assert_eq!(offset_of!(CommandBufferAllocateInfo, command_pool), 16);
         assert_eq!(offset_of!(CommandBufferAllocateInfo, command_buffer_count), 28);

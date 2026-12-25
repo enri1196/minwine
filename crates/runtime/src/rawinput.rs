@@ -41,14 +41,35 @@ fn window_of(ui: &Desktop, r: &Registration) -> Option<(u32, u64)> {
 /// the registration holds RIDEV_NOLEGACY, or an exclusive DirectInput
 /// device of the kind is acquired: the event then makes no legacy message.
 pub(crate) fn deliver(ui: &mut Desktop, kind: Kind, data: Data, now: u64, errors: &mut Vec<String>) -> bool {
-    let exclusive = crate::dinput::feed(ui, kind, data, now);
+    deliver_from(ui, kind, data, Source { device: kind.handle(), extra: 0, time: now as u32 }, now, errors)
+}
+
+/// Where an event comes from: its device's handle (0 for an injected one,
+/// D1208; Task 28 runs `dev-zero`), extra information and time stamp.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Source {
+    pub(crate) device: u64,
+    pub(crate) extra: u32,
+    pub(crate) time: u32,
+}
+
+/// [`deliver`] for an event of `from`.
+pub(crate) fn deliver_from(
+    ui: &mut Desktop,
+    kind: Kind,
+    data: Data,
+    from: Source,
+    now: u64,
+    errors: &mut Vec<String>,
+) -> bool {
+    let exclusive = crate::dinput::feed(ui, kind, data, from.time);
     let Some(r) = ui.raw.for_kind(kind) else { return exclusive };
     if ui.input.foreground_window() != 0
         && let Some((tid, hwnd)) = window_of(ui, &r)
     {
-        let record = Record { device: kind.handle(), wparam: raw::RIM_INPUT, data };
+        let record = Record { device: from.device, wparam: raw::RIM_INPUT, data, extra: from.extra };
         let (x, y) = crate::mouse::view_point(ui, tid, ui.mouse.x, ui.mouse.y);
-        let m = Message { hwnd, wparam: raw::RIM_INPUT, time: now as u32, x, y, ..Message::default() };
+        let m = Message { hwnd, wparam: raw::RIM_INPUT, time: from.time, x, y, ..Message::default() };
         if let Err(e) = ui.queues.raw_input(tid, m, record, now) {
             errors.push(format!("raw input for thread {tid}: error {e}"));
         }

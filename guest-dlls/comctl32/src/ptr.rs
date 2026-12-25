@@ -59,3 +59,8 @@ unsafe impl Pod for crate::listview::Item {}
 // implicit padding (listview.rs asserts it); every bit pattern of each field
 // is a value.
 unsafe impl Pod for crate::listview::Sub {}
+
+// SAFETY: `#[repr(C)]`: two `u64`s, four `i32`s and two `u32`s, 40 bytes with
+// no implicit padding (comboex.rs asserts it); every bit pattern of each field
+// is a value.
+unsafe impl Pod for crate::comboex::Item {}
