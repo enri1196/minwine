@@ -393,6 +393,11 @@ All parts are done, but for what is listed here.
   needs and a design are in `docs/m11-evidence/dxsetup/README.md`.
 - **Part H, not done:** gameplay past the menus, long sessions, the frame rate next to
   Proton, and the package on a clean container.
-- **Windows runs:** none yet. The programs are in the list of
-  `.github/workflows/m11-three-games-windows.yml`; what is marked inferred in D1190 to
-  D1230 waits for them.
+- **Windows runs:** one of the three. Run 51756426351 (43 programs, 2026-12-25) is filed in
+  `docs/m11-evidence/wow64-games/run-51756426351/`. What it showed is applied in D1231 to
+  D1234, D1240, D1241, D1250 to D1256 and D1260 to D1267. It also led to two defects that
+  no answer named: the keys of a combo box in its edit control (D1235, D1236), and names
+  that two processes create at once (D1257).
+- **For the next run:** the programs that were corrected after the first one, and the new
+  `m11_comctl_load` and `m11_combo_keys`. All are in the list of
+  `.github/workflows/m11-three-games-windows.yml`.
