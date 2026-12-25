@@ -335,3 +335,36 @@ InitiateSystemShutdownA
 InitiateSystemShutdownExA
 InitiateSystemShutdownExW
 InitiateSystemShutdownW
+; P09, D1309: the hash helpers are ntdll's; the rest of the CryptoAPI.
+MD4Init = ntdll.MD4Init
+MD4Update = ntdll.MD4Update
+MD4Final = ntdll.MD4Final
+MD5Init = ntdll.MD5Init
+MD5Update = ntdll.MD5Update
+MD5Final = ntdll.MD5Final
+A_SHAInit = ntdll.A_SHAInit
+A_SHAUpdate = ntdll.A_SHAUpdate
+A_SHAFinal = ntdll.A_SHAFinal
+CryptContextAddRef
+CryptDeriveKey
+CryptDuplicateHash
+CryptDuplicateKey
+CryptEncrypt
+CryptEnumProviderTypesA
+CryptEnumProviderTypesW
+CryptEnumProvidersA
+CryptGenKey
+CryptGetDefaultProviderA
+CryptGetDefaultProviderW
+CryptGetKeyParam
+CryptHashSessionKey
+CryptImportKey
+CryptSetKeyParam
+CryptSetProvParam
+CryptSetProviderA
+CryptSetProviderExA
+CryptSetProviderExW
+CryptSetProviderW
+CryptSignHashA
+CryptVerifySignatureA
+CryptVerifySignatureW

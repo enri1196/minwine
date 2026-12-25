@@ -7,11 +7,18 @@
 //! `PROV_RSA_AES` one, the argument rules of `CryptCreateHash`,
 //! `CryptHashData`, `CryptGetHashParam` and `CryptDestroyHash`, and the
 //! process's hash table ([`Hashes`]).
+//!
+//! D1309 adds the rest of the hashes (MD2, MD4, SSL3_SHAMD5, HMAC, SHA-384
+//! and SHA-512), the session keys and their ciphers ([`keys`]) and the key
+//! blobs ([`blob`]). RSA itself is bcrypt.dll's.
 
 use crate::names::{self, Matched};
 use digest::Digest;
 use nt_types::abi::Plain;
 use zeroize::Zeroize;
+
+pub mod blob;
+pub mod keys;
 
 /// `PROV_RSA_FULL`.
 pub const PROV_RSA_FULL: u32 = 1;
@@ -59,8 +66,18 @@ pub const HP_HASHVAL: u32 = 2;
 pub const HP_HASHSIZE: u32 = 4;
 pub const HP_HMAC_INFO: u32 = 5;
 
-/// The key errors (D904): minwine's CryptoAPI holds no keys.
+/// The key errors (D904, D1309).
 pub const NTE_NO_KEY: u32 = 0x8009_000D;
+pub const NTE_BAD_LEN: u32 = 0x8009_0004;
+pub const NTE_BAD_DATA: u32 = 0x8009_0005;
+pub const NTE_BAD_SIGNATURE: u32 = 0x8009_0006;
+pub const NTE_BAD_VER: u32 = 0x8009_0007;
+pub const NTE_BAD_KEY_STATE: u32 = 0x8009_000B;
+pub const NTE_EXISTS: u32 = 0x8009_000F;
+pub const NTE_PERM: u32 = 0x8009_0010;
+pub const NTE_BAD_PROV_TYPE: u32 = 0x8009_0014;
+pub const NTE_FAIL: u32 = 0x8009_0020;
+pub const NTE_SILENT_CONTEXT: u32 = 0x8009_0022;
 pub const ERROR_NO_MORE_ITEMS: u32 = 259;
 
 /// `CryptGetProvParam`'s parameters minwine answers (D904).
@@ -69,6 +86,14 @@ pub const PP_IMPTYPE: u32 = 3;
 pub const PP_NAME: u32 = 4;
 pub const PP_VERSION: u32 = 5;
 pub const PP_PROVTYPE: u32 = 16;
+pub const PP_ENUMCONTAINERS: u32 = 2;
+pub const PP_CONTAINER: u32 = 6;
+pub const PP_ENUMALGS_EX: u32 = 22;
+pub const PP_KEYSET_TYPE: u32 = 27;
+pub const PP_SIG_KEYSIZE_INC: u32 = 34;
+pub const PP_KEYX_KEYSIZE_INC: u32 = 35;
+pub const PP_UNIQUE_CONTAINER: u32 = 36;
+pub const PP_KEYSPEC: u32 = 39;
 /// `CryptGetProvParam`'s enumeration flag.
 pub const CRYPT_FIRST: u32 = 1;
 /// `CRYPT_IMPL_SOFTWARE`.
@@ -78,6 +103,8 @@ pub const PROVIDER_VERSION: u32 = 0x200;
 /// `AT_KEYEXCHANGE`, `AT_SIGNATURE`.
 pub const AT_KEYEXCHANGE: u32 = 1;
 pub const AT_SIGNATURE: u32 = 2;
+/// `CryptSignHash` and `CryptVerifySignature`: no hash OID in the padding.
+pub const CRYPT_NOHASHOID: u32 = 1;
 /// `CryptSignHash`'s flags (Learn).
 pub const SIGN_FLAGS: u32 = 0x1 | 0x2 | 0x4;
 
@@ -86,7 +113,7 @@ pub const CRYPT_USERDATA: u32 = 1;
 
 /// The Microsoft providers minwine answers for, with their types (Learn,
 /// "Microsoft Cryptographic Service Providers").
-const PROVIDERS: [(&str, u32); 4] = [
+pub const PROVIDERS: [(&str, u32); 4] = [
     ("Microsoft Base Cryptographic Provider v1.0", PROV_RSA_FULL),
     ("Microsoft Enhanced Cryptographic Provider v1.0", PROV_RSA_FULL),
     ("Microsoft Strong Cryptographic Provider", PROV_RSA_FULL),
@@ -108,7 +135,7 @@ pub const ENUM_ORDER: [usize; 4] = [0, 1, 3, 2];
 /// The provider a NULL name opens for a type: Windows' default provider of
 /// that type (D904, inferred from the `Defaults\Provider Types` values
 /// Windows 10 and 11 ship).
-const fn default_provider(ptype: u32) -> usize {
+pub const fn default_provider(ptype: u32) -> usize {
     if ptype == PROV_RSA_AES { 3 } else { 2 }
 }
 
@@ -116,6 +143,19 @@ const fn default_provider(ptype: u32) -> usize {
 /// context's [`Opened::provider`]).
 pub fn provider(i: usize) -> Option<(&'static str, u32)> {
     PROVIDERS.get(i).copied()
+}
+
+/// What a `CryptAcquireContext` call asks for (D1309).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Action {
+    /// A context with no key container (`CRYPT_VERIFYCONTEXT`).
+    Verify,
+    /// The existing key container.
+    Open,
+    /// A new one (`CRYPT_NEWKEYSET`).
+    Create,
+    /// Delete it (`CRYPT_DELETEKEYSET`); no context.
+    Delete,
 }
 
 /// What `CryptAcquireContext` opened: the provider type and the provider's
@@ -126,27 +166,17 @@ pub struct Opened {
     pub provider: usize,
 }
 
-/// `CryptAcquireContext`'s answer for its arguments: `Ok(type)` for a
-/// verification context of that provider type, or the error. `provider`
-/// reads the provider name's unit `i` (`None`: NULL), `container` says
-/// whether a container name was given.
-pub fn acquire(
+/// `CryptAcquireContext`'s arguments checked: what to do with the key
+/// container, on which provider. The container itself is the caller's
+/// (advapi32 keeps them in the registry, D1309). `provider` reads the
+/// provider name's unit `i`; a NULL name (`None`) is the type's default
+/// provider (D904). `container` says whether a container was named.
+pub fn acquire_action(
     provider: Option<&mut dyn FnMut(usize) -> u16>,
     container: bool,
     ptype: u32,
     flags: u32,
-) -> Result<u32, u32> {
-    acquire_provider(provider, container, ptype, flags).map(|o| o.ptype)
-}
-
-/// [`acquire`] with the provider it names (D904): a NULL name is the
-/// type's default provider.
-pub fn acquire_provider(
-    provider: Option<&mut dyn FnMut(usize) -> u16>,
-    container: bool,
-    ptype: u32,
-    flags: u32,
-) -> Result<Opened, u32> {
+) -> Result<(Action, Opened), u32> {
     if flags & !VALID_FLAGS != 0 {
         return Err(NTE_BAD_FLAGS);
     }
@@ -177,11 +207,20 @@ pub fn acquire_provider(
             Matched::Empty | Matched::None => return Err(NTE_KEYSET_NOT_DEF),
         }
     }
-    if verify {
-        return if container { Err(NTE_BAD_KEYSET_PARAM) } else { Ok(Opened { ptype, provider: index }) };
-    }
-    // minwine keeps no key containers (D738: `limit crypt-keysets`).
-    if flags & CRYPT_NEWKEYSET != 0 { Err(ERROR_NOT_SUPPORTED) } else { Err(NTE_BAD_KEYSET) }
+    let opened = Opened { ptype, provider: index };
+    let action = if verify {
+        if container {
+            return Err(NTE_BAD_KEYSET_PARAM);
+        }
+        Action::Verify
+    } else if flags & CRYPT_NEWKEYSET != 0 {
+        Action::Create
+    } else if flags & CRYPT_DELETEKEYSET != 0 {
+        Action::Delete
+    } else {
+        Action::Open
+    };
+    Ok((action, opened))
 }
 
 /// How many contexts a process may hold at once.
@@ -198,6 +237,12 @@ pub struct Contexts {
     providers: [u8; SLOTS],
     /// Each live slot's `PP_ENUMALGS` position: the next algorithm.
     cursors: [u8; SLOTS],
+    /// `CryptContextAddRef`'s references beyond the first.
+    refs: [u32; SLOTS],
+    /// Which opening of the slot this is, so that what was made on a
+    /// released context is not taken for the next one's.
+    stamps: [u32; SLOTS],
+    opened: u32,
 }
 
 impl Default for Contexts {
@@ -208,7 +253,14 @@ impl Default for Contexts {
 
 impl Contexts {
     pub const fn new() -> Contexts {
-        Contexts { slots: [0; SLOTS], providers: [0; SLOTS], cursors: [0; SLOTS] }
+        Contexts {
+            slots: [0; SLOTS],
+            providers: [0; SLOTS],
+            cursors: [0; SLOTS],
+            refs: [0; SLOTS],
+            stamps: [0; SLOTS],
+            opened: 0,
+        }
     }
 
     /// A new context of type `ptype` (its type's default provider), or
@@ -217,12 +269,15 @@ impl Contexts {
         self.open_provider(Opened { ptype, provider: default_provider(ptype) })
     }
 
-    /// A new context of what [`acquire_provider`] opened.
+    /// A new context of what [`acquire_action`] opened.
     pub fn open_provider(&mut self, o: Opened) -> Result<u64, u32> {
         let i = self.slots.iter().position(|&t| t == 0).ok_or(NTE_NO_MEMORY)?;
         self.slots[i] = o.ptype as u8;
         self.providers[i] = o.provider as u8;
         self.cursors[i] = 0;
+        self.refs[i] = 0;
+        self.opened = self.opened.wrapping_add(1);
+        self.stamps[i] = self.opened;
         Ok(HANDLE_BASE + 16 * i as u64)
     }
 
@@ -241,7 +296,7 @@ impl Contexts {
     pub fn prov_param(&mut self, h: u64, param: u32, flags: u32, advance: bool) -> Result<ProvValue, u32> {
         let i = Self::slot(h).filter(|&i| self.slots[i] != 0).ok_or(NTE_BAD_UID)?;
         let ptype = u32::from(self.slots[i]);
-        let allowed = if param == PP_ENUMALGS { CRYPT_FIRST } else { 0 };
+        let allowed = if matches!(param, PP_ENUMALGS | PP_ENUMALGS_EX) { CRYPT_FIRST } else { 0 };
         if flags & !allowed != 0 {
             return Err(NTE_BAD_FLAGS);
         }
@@ -251,22 +306,29 @@ impl Contexts {
             PP_PROVTYPE => Ok(dword(ptype)),
             PP_IMPTYPE => Ok(dword(CRYPT_IMPL_SOFTWARE)),
             PP_VERSION => Ok(dword(PROVIDER_VERSION)),
-            PP_ENUMALGS => {
+            PP_SIG_KEYSIZE_INC | PP_KEYX_KEYSIZE_INC => Ok(dword(8)),
+            PP_ENUMALGS | PP_ENUMALGS_EX => {
                 let at = if flags & CRYPT_FIRST != 0 { 0 } else { usize::from(self.cursors[i]) };
-                let algs = hash_algs(ptype);
-                let alg = *algs.get(at).ok_or(ERROR_NO_MORE_ITEMS)?;
+                let alg = keys::provider_algs(usize::from(self.providers[i]), at).ok_or(ERROR_NO_MORE_ITEMS)?;
                 if advance {
                     self.cursors[i] = (at + 1) as u8;
                 }
-                Ok(ProvValue::Alg(alg))
+                Ok(if param == PP_ENUMALGS { ProvValue::Alg(alg) } else { ProvValue::AlgEx(alg) })
             }
             _ => Err(NTE_BAD_TYPE),
         }
     }
 
-    fn slot(h: u64) -> Option<usize> {
+    /// The slot a handle names, live or not.
+    pub fn slot(h: u64) -> Option<usize> {
         let off = h.checked_sub(HANDLE_BASE)?;
         (off % 16 == 0 && off / 16 < SLOTS as u64).then_some((off / 16) as usize)
+    }
+
+    /// The stamp of live context `h`: another one after it is released and
+    /// its slot opened again.
+    pub fn stamp(&self, h: u64) -> Option<u32> {
+        Self::slot(h).filter(|&i| self.slots[i] != 0).map(|i| self.stamps[i])
     }
 
     /// Is `h` a live context?
@@ -279,7 +341,31 @@ impl Contexts {
         Self::slot(h).map(|i| u32::from(self.slots[i])).filter(|&t| t != 0)
     }
 
-    /// Release `h`; false when it is not a live context.
+    /// `CryptContextAddRef(h)`; false when it is not a live context.
+    pub fn add_ref(&mut self, h: u64) -> bool {
+        match Self::slot(h) {
+            Some(i) if self.slots[i] != 0 && self.refs[i] < u32::MAX => {
+                self.refs[i] += 1;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// `CryptReleaseContext(h)`: one reference less. `Some(true)` when that
+    /// was the last and the context is gone, `None` when `h` is not live.
+    pub fn release(&mut self, h: u64) -> Option<bool> {
+        let i = Self::slot(h).filter(|&i| self.slots[i] != 0)?;
+        if self.refs[i] > 0 {
+            self.refs[i] -= 1;
+            return Some(false);
+        }
+        self.slots[i] = 0;
+        Some(true)
+    }
+
+    /// Release `h`, whatever its references; false when it is not a live
+    /// context.
     pub fn close(&mut self, h: u64) -> bool {
         match Self::slot(h) {
             Some(i) if self.slots[i] != 0 => {
@@ -292,69 +378,134 @@ impl Contexts {
 }
 
 /// `CryptCreateHash`'s answer for an algorithm, key and flags on a context
-/// of type `ptype` (D747 §2, §3): the digest length, or the error.
-pub fn hash_alg(ptype: u32, alg: u32, key: u64, flags: u32) -> Result<usize, u32> {
+/// of type `ptype` (D747 §2, §3, D1309): the value's length (0 for a keyed
+/// hash before `HP_HMAC_INFO`), or the error. `key` is whether a key handle
+/// was given and is a live session key: `None` when it is not one, or none
+/// was given.
+pub fn hash_alg(ptype: u32, alg: u32, key: u64, live: bool, flags: u32) -> Result<usize, u32> {
     if flags != 0 {
         return Err(NTE_BAD_FLAGS);
     }
-    // minwine has no CryptoAPI keys: a keyed hash's key is never valid,
-    // and an unkeyed one must have none.
-    if matches!(alg, CALG_HMAC | CALG_MAC) || key != 0 {
+    // A keyed hash needs a key, and an unkeyed one must have none.
+    let keyed = matches!(alg, CALG_HMAC | CALG_MAC);
+    if keyed != (key != 0) || (keyed && !live) {
         return Err(NTE_BAD_KEY);
     }
     match alg {
-        CALG_MD5 => Ok(16),
+        CALG_HMAC => Ok(0),
+        CALG_MD2 | CALG_MD4 | CALG_MD5 => Ok(16),
         CALG_SHA1 => Ok(20),
+        CALG_SSL3_SHAMD5 => Ok(36),
         CALG_SHA_256 if ptype == PROV_RSA_AES => Ok(32),
-        // MD2, SSL3_SHAMD5 and the AES provider's SHA-384/512 are Windows'
-        // and minwine's limit (`limit crypt-hash-algs`); the rest are no
-        // Microsoft provider's.
+        CALG_SHA_384 if ptype == PROV_RSA_AES => Ok(48),
+        CALG_SHA_512 if ptype == PROV_RSA_AES => Ok(64),
+        // CALG_MAC (a block cipher MAC) is minwine's limit (`limit
+        // crypt-hash-algs`); the rest are no Microsoft provider's.
         _ => Err(NTE_BAD_ALGID),
     }
 }
 
-/// A running hash of one of the three algorithms.
+/// The longest hash value.
+pub const MAX_HASH: usize = 64;
+
+/// A running hash of one of the algorithms.
 #[derive(Clone)]
-enum Running {
+pub(crate) enum Running {
+    Md2(md2::Md2),
+    Md4(md4::Md4),
     Md5(md5::Md5),
     Sha1(sha1::Sha1),
+    /// `CALG_SSL3_SHAMD5`: MD5 then SHA-1 of the same data (SSL 3.0 and TLS
+    /// 1.0's signature hash).
+    ShaMd5(md5::Md5, sha1::Sha1),
     Sha256(sha2::Sha256),
+    Sha384(sha2::Sha384),
+    Sha512(sha2::Sha512),
 }
 
 impl Running {
-    fn new(alg: u32) -> Running {
-        match alg {
+    /// `None` for an algorithm that is no unkeyed hash.
+    pub(crate) fn new(alg: u32) -> Option<Running> {
+        Some(match alg {
+            CALG_MD2 => Running::Md2(md2::Md2::new()),
+            CALG_MD4 => Running::Md4(md4::Md4::new()),
             CALG_MD5 => Running::Md5(md5::Md5::new()),
             CALG_SHA1 => Running::Sha1(sha1::Sha1::new()),
-            _ => Running::Sha256(sha2::Sha256::new()),
-        }
+            CALG_SSL3_SHAMD5 => Running::ShaMd5(md5::Md5::new(), sha1::Sha1::new()),
+            CALG_SHA_256 => Running::Sha256(sha2::Sha256::new()),
+            CALG_SHA_384 => Running::Sha384(sha2::Sha384::new()),
+            CALG_SHA_512 => Running::Sha512(sha2::Sha512::new()),
+            _ => return None,
+        })
     }
 
-    fn update(&mut self, data: &[u8]) {
+    pub(crate) fn update(&mut self, data: &[u8]) {
         match self {
+            Running::Md2(d) => d.update(data),
+            Running::Md4(d) => d.update(data),
             Running::Md5(d) => d.update(data),
             Running::Sha1(d) => d.update(data),
+            Running::ShaMd5(m, s) => {
+                m.update(data);
+                s.update(data);
+            }
             Running::Sha256(d) => d.update(data),
+            Running::Sha384(d) => d.update(data),
+            Running::Sha512(d) => d.update(data),
         }
     }
 
-    fn finish(self, out: &mut [u8; 32]) {
-        fn put(out: &mut [u8; 32], r: &[u8]) {
+    /// The value into `out`, and its length.
+    pub(crate) fn finish(self, out: &mut [u8; MAX_HASH]) -> usize {
+        fn put(out: &mut [u8], r: &[u8]) -> usize {
             out[..r.len()].copy_from_slice(r);
+            r.len()
         }
         match self {
+            Running::Md2(d) => put(out, &d.finalize()),
+            Running::Md4(d) => put(out, &d.finalize()),
             Running::Md5(d) => put(out, &d.finalize()),
             Running::Sha1(d) => put(out, &d.finalize()),
+            Running::ShaMd5(m, s) => {
+                let n = put(out, &m.finalize());
+                n + put(&mut out[n..], &s.finalize())
+            }
             Running::Sha256(d) => put(out, &d.finalize()),
+            Running::Sha384(d) => put(out, &d.finalize()),
+            Running::Sha512(d) => put(out, &d.finalize()),
         }
     }
 }
 
+/// The block length HMAC pads a key to (RFC 2104) and the value's length,
+/// for a hash HMAC takes here; `None` for the others.
+pub fn hmac_hash(alg: u32) -> Option<(usize, usize)> {
+    match alg {
+        // MD2's compression block is 16 bytes, but RFC 2104's B is 64 for
+        // MD5 and SHA-1 and Learn's default pad strings are 64 bytes: MD2
+        // is left out rather than guessed at.
+        CALG_MD4 | CALG_MD5 => Some((64, 16)),
+        CALG_SHA1 => Some((64, 20)),
+        CALG_SHA_256 => Some((64, 32)),
+        CALG_SHA_384 => Some((128, 48)),
+        CALG_SHA_512 => Some((128, 64)),
+        _ => None,
+    }
+}
+
 #[derive(Clone)]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "values live in a fixed table: this crate does not allocate for the CryptoAPI"
+)]
 enum Value {
     Running(Running),
     /// Finished by `HP_HASHVAL` (D747 §5): the digest, then zeros.
-    Done([u8; 32]),
+    Done([u8; MAX_HASH]),
+    /// `CALG_HMAC` with this key, its hash not chosen yet (`HP_HMAC_INFO`).
+    Keyed(u64),
+    /// HMAC's inner and outer hash, both past the padded key.
+    Hmac(Running, Running),
 }
 
 #[derive(Clone)]
@@ -366,6 +517,30 @@ struct Hash {
     value: Value,
 }
 
+impl Hash {
+    /// The value, the hash finished; `NTE_BAD_HASH_STATE` for an HMAC
+    /// without its hash.
+    fn finish(&mut self) -> Result<[u8; MAX_HASH], u32> {
+        let mut out = [0u8; MAX_HASH];
+        match &self.value {
+            Value::Done(v) => return Ok(*v),
+            Value::Keyed(_) => return Err(NTE_BAD_HASH_STATE),
+            Value::Running(r) => {
+                r.clone().finish(&mut out);
+            }
+            Value::Hmac(inner, outer) => {
+                let n = inner.clone().finish(&mut out);
+                let mut outer = outer.clone();
+                outer.update(&out[..n]);
+                out = [0; MAX_HASH];
+                outer.finish(&mut out);
+            }
+        }
+        self.value = Value::Done(out);
+        Ok(out)
+    }
+}
+
 /// How many hash objects a process may hold at once (D747 §3, inferred).
 pub const HASH_SLOTS: usize = 1024;
 /// The first hash handle; each slot's is 16 more than the last.
@@ -374,13 +549,17 @@ pub const HASH_BASE: u64 = 0x4348_0000;
 /// A `CryptGetHashParam` value: `len` bytes of `bytes`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Param {
-    pub bytes: [u8; 32],
+    pub bytes: [u8; MAX_HASH],
     pub len: usize,
 }
 
 /// One slot of [`Hashes`]. `Free` is tag 0 with nothing else set, so a
 /// table of free slots is zero bytes (the DLL's `.bss`, not `.data`).
 #[repr(u8)]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "values live in a fixed table: this crate does not allocate for the CryptoAPI"
+)]
 enum Slot {
     Free = 0,
     Live(Hash) = 1,
@@ -438,13 +617,112 @@ impl Hashes {
     }
 
     /// `CryptCreateHash` after its pointer check: a new empty hash of `alg`
-    /// on context `ctx` (of type `ptype`, `None` when not live).
-    pub fn create(&mut self, ctx: u64, ptype: Option<u32>, alg: u32, key: u64, flags: u32) -> Result<u64, u32> {
+    /// on context `ctx` (of type `ptype`, `None` when not live), `live`
+    /// whether `key` is a session key.
+    pub fn create(
+        &mut self,
+        ctx: u64,
+        ptype: Option<u32>,
+        alg: u32,
+        key: u64,
+        live: bool,
+        flags: u32,
+    ) -> Result<u64, u32> {
         let ptype = ptype.ok_or(NTE_BAD_UID)?;
-        let len = hash_alg(ptype, alg, key, flags)?;
+        let len = hash_alg(ptype, alg, key, live, flags)?;
+        let value = match Running::new(alg) {
+            Some(r) => Value::Running(r),
+            None => Value::Keyed(key),
+        };
+        self.place(Hash { ctx, alg, len: len as u8, value })
+    }
+
+    fn place(&mut self, h: Hash) -> Result<u64, u32> {
         let i = self.slots.iter().position(Slot::is_free).ok_or(NTE_NO_MEMORY)?;
-        self.slots[i] = Slot::Live(Hash { ctx, alg, len: len as u8, value: Value::Running(Running::new(alg)) });
+        self.slots[i] = Slot::Live(h);
         Ok(HASH_BASE + 16 * i as u64)
+    }
+
+    /// `CryptDuplicateHash`: another hash in the same state.
+    pub fn duplicate(&mut self, h: u64) -> Result<u64, u32> {
+        let copy = self.get(h)?.clone();
+        self.place(copy)
+    }
+
+    /// The hash's algorithm, context and value, the hash finished (for
+    /// `CryptSignHash`, `CryptVerifySignature` and `CryptDeriveKey`).
+    pub fn value(&mut self, h: u64) -> Result<(u32, u64, Param), u32> {
+        let hash = self.get(h)?;
+        let bytes = hash.finish()?;
+        Ok((hash.alg, hash.ctx, Param { bytes, len: usize::from(hash.len) }))
+    }
+
+    /// The hash's context; `NTE_BAD_HASH` or `NTE_BAD_UID` as for any use.
+    pub fn context(&mut self, h: u64) -> Result<u64, u32> {
+        self.get(h).map(|x| x.ctx)
+    }
+
+    /// The key of an HMAC whose hash is not chosen yet, and whether
+    /// `HP_HMAC_INFO` may be set: `NTE_BAD_TYPE` on an unkeyed hash
+    /// (inferred), `NTE_BAD_HASH_STATE` once it is set.
+    pub fn hmac_key(&mut self, h: u64) -> Result<u64, u32> {
+        let hash = self.get(h)?;
+        match hash.value {
+            Value::Keyed(k) => Ok(k),
+            _ if hash.alg == CALG_HMAC => Err(NTE_BAD_HASH_STATE),
+            _ => Err(NTE_BAD_TYPE),
+        }
+    }
+
+    /// `HP_HMAC_INFO` (RFC 2104): `key` padded with zeros to the hash's
+    /// block (hashed first when longer) and XORed with the inner and the
+    /// outer string, which default to 0x36 and 0x5C over the block. A string
+    /// shorter than the block leaves the rest of the padded key as it is; a
+    /// longer one is `NTE_BAD_LEN` (both inferred).
+    pub fn set_hmac(
+        &mut self,
+        h: u64,
+        alg: u32,
+        key: &[u8],
+        inner: Option<&[u8]>,
+        outer: Option<&[u8]>,
+    ) -> Result<(), u32> {
+        let hash = self.get(h)?;
+        if !matches!(hash.value, Value::Keyed(_)) {
+            return Err(NTE_BAD_HASH_STATE);
+        }
+        let (block, len) = hmac_hash(alg).ok_or(NTE_BAD_ALGID)?;
+        if [inner, outer].iter().flatten().any(|s| s.len() > block) {
+            return Err(NTE_BAD_LEN);
+        }
+        let start = || Running::new(alg).ok_or(NTE_BAD_ALGID);
+        let mut k = [0u8; 128];
+        if key.len() > block {
+            let mut r = start()?;
+            r.update(key);
+            let mut v = [0u8; MAX_HASH];
+            let n = r.finish(&mut v);
+            k[..n].copy_from_slice(&v[..n]);
+            v.zeroize();
+        } else {
+            k[..key.len()].copy_from_slice(key);
+        }
+        let side = |text: Option<&[u8]>, default: u8| -> Result<Running, u32> {
+            let mut pad = k;
+            match text {
+                Some(t) => pad.iter_mut().zip(t).for_each(|(a, b)| *a ^= b),
+                None => pad.iter_mut().for_each(|a| *a ^= default),
+            }
+            let mut r = start()?;
+            r.update(&pad[..block]);
+            pad.zeroize();
+            Ok(r)
+        };
+        let v = (side(inner, 0x36), side(outer, 0x5C));
+        k.zeroize();
+        hash.value = Value::Hmac(v.0?, v.1?);
+        hash.len = len as u8;
+        Ok(())
     }
 
     /// `CryptHashData`'s checks (D747 §4): can data be added to `h`?
@@ -454,8 +732,8 @@ impl Hashes {
             return Err(NTE_BAD_FLAGS);
         }
         match hash.value {
-            Value::Running(_) => Ok(()),
-            Value::Done(_) => Err(NTE_BAD_HASH_STATE),
+            Value::Running(_) | Value::Hmac(..) => Ok(()),
+            Value::Done(_) | Value::Keyed(_) => Err(NTE_BAD_HASH_STATE),
         }
     }
 
@@ -463,11 +741,11 @@ impl Hashes {
     /// another thread may have finished or destroyed it).
     pub fn update(&mut self, h: u64, data: &[u8]) -> Result<(), u32> {
         match &mut self.get(h)?.value {
-            Value::Running(r) => {
+            Value::Running(r) | Value::Hmac(r, _) => {
                 r.update(data);
                 Ok(())
             }
-            Value::Done(_) => Err(NTE_BAD_HASH_STATE),
+            Value::Done(_) | Value::Keyed(_) => Err(NTE_BAD_HASH_STATE),
         }
     }
 
@@ -478,7 +756,7 @@ impl Hashes {
         if flags != 0 {
             return Err(NTE_BAD_FLAGS);
         }
-        let mut bytes = [0u8; 32];
+        let mut bytes = [0u8; MAX_HASH];
         let len = match param {
             HP_ALGID | HP_HASHSIZE => {
                 // A DWORD.
@@ -487,14 +765,7 @@ impl Hashes {
                 4
             }
             HP_HASHVAL => {
-                if let Value::Running(r) = &hash.value {
-                    let mut out = [0u8; 32];
-                    r.clone().finish(&mut out);
-                    hash.value = Value::Done(out);
-                }
-                if let Value::Done(v) = &hash.value {
-                    bytes = *v;
-                }
+                bytes = hash.finish()?;
                 usize::from(hash.len)
             }
             _ => return Err(NTE_BAD_TYPE),
@@ -533,24 +804,17 @@ pub fn fits(buffer: bool, capacity: u32, len: usize) -> Result<bool, u32> {
     }
 }
 
-/// An algorithm `PP_ENUMALGS` lists: its id, bit length and short name.
+/// An algorithm `PP_ENUMALGS` and `PP_ENUMALGS_EX` list: its id, its
+/// default, least and most bits, its short and its long name, and the
+/// protocols it serves (`CRYPT_FLAG_*`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AlgInfo {
     pub alg: u32,
     pub bits: u32,
+    pub min: u32,
+    pub max: u32,
     pub name: &'static str,
-}
-
-const MD5_INFO: AlgInfo = AlgInfo { alg: CALG_MD5, bits: 128, name: "MD5" };
-const SHA1_INFO: AlgInfo = AlgInfo { alg: CALG_SHA1, bits: 160, name: "SHA-1" };
-const SHA256_INFO: AlgInfo = AlgInfo { alg: CALG_SHA_256, bits: 256, name: "SHA-256" };
-
-/// The algorithms a context of `ptype` has (D904): the hashes D747 gives
-/// it, and nothing else, since minwine has no keys (`limit
-/// crypt-prov-params`: Windows' providers also list their ciphers,
-/// signatures and key exchanges).
-pub fn hash_algs(ptype: u32) -> &'static [AlgInfo] {
-    if ptype == PROV_RSA_AES { &[MD5_INFO, SHA1_INFO, SHA256_INFO] } else { &[MD5_INFO, SHA1_INFO] }
+    pub long: &'static str,
 }
 
 /// A `CryptGetProvParam` value.
@@ -561,6 +825,8 @@ pub enum ProvValue {
     Name(&'static str),
     /// A `PROV_ENUMALGS`.
     Alg(AlgInfo),
+    /// A `PROV_ENUMALGS_EX`.
+    AlgEx(AlgInfo),
 }
 
 nt_types::abi_struct! {
@@ -576,23 +842,61 @@ nt_types::abi_struct! {
     }
 }
 
+nt_types::abi_struct! {
+    #[layout(size = 88, no_padding, plain)]
+    /// `PROV_ENUMALGS_EX` (Learn). `dwProtocols` is 0: Learn names the
+    /// protocol flags but not which algorithm has which.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct ProvEnumAlgsEx {
+        pub ai_algid: u32 = 0,
+        pub default_len: u32 = 4,
+        pub min_len: u32 = 8,
+        pub max_len: u32 = 12,
+        pub protocols: u32 = 16,
+        pub name_len: u32 = 20,
+        pub name: [u8; 20] = 24,
+        pub long_name_len: u32 = 44,
+        pub long_name: [u8; 40] = 48,
+    }
+}
+
 /// `sizeof(PROV_ENUMALGS)`.
 pub const PROV_ENUMALGS_SIZE: usize = ProvEnumAlgs::SIZE;
 
 impl ProvValue {
-    /// The bytes written to `pbData` (at most 64) and their count.
-    pub fn bytes(&self) -> ([u8; 64], usize) {
-        let mut out = [0u8; 64];
+    /// The bytes written to `pbData` (at most 96) and their count.
+    pub fn bytes(&self) -> ([u8; 96], usize) {
+        fn put<const N: usize>(s: &str) -> [u8; N] {
+            let mut b = [0u8; N];
+            b[..s.len()].copy_from_slice(s.as_bytes());
+            b
+        }
+        let mut out = [0u8; 96];
         let src: &[u8] = match self {
             ProvValue::Dword(v) => &v.to_le_bytes(),
             // The longest name is 53 bytes; the NUL is the zero after it.
             ProvValue::Name(n) => n.as_bytes(),
             ProvValue::Alg(a) => {
-                let mut name = [0u8; 20];
-                name[..a.name.len()].copy_from_slice(a.name.as_bytes());
-                let v = ProvEnumAlgs { ai_algid: a.alg, bit_len: a.bits, name_len: a.name.len() as u32 + 1, name };
+                let name_len = a.name.len() as u32 + 1;
+                let v = ProvEnumAlgs { ai_algid: a.alg, bit_len: a.bits, name_len, name: put(a.name) };
                 v.write_to(&mut out);
                 return (out, ProvEnumAlgs::SIZE);
+            }
+            ProvValue::AlgEx(a) => {
+                let v = ProvEnumAlgsEx {
+                    ai_algid: a.alg,
+                    default_len: a.bits,
+                    min_len: a.min,
+                    max_len: a.max,
+                    protocols: 0,
+                    name_len: a.name.len() as u32 + 1,
+                    name: put(a.name),
+                    long_name_len: a.long.len() as u32 + 1,
+                    long_name: put(a.long),
+                };
+                v.write_to(&mut out);
+                return (out, ProvEnumAlgsEx::SIZE);
             }
         };
         out[..src.len()].copy_from_slice(src);
@@ -615,44 +919,40 @@ pub fn enum_provider(index: u32, reserved: bool, flags: u32) -> Result<(&'static
     Ok(PROVIDERS[i])
 }
 
-/// `CryptGetUserKey(hProv, dwKeySpec, phUserKey)` (D904): a verification
-/// context has no key pair, so a live context is `NTE_NO_KEY` (Learn: "The
-/// key requested by the dwKeySpec parameter is nonexistent").
-pub fn user_key(contexts: &Contexts, prov: u64) -> u32 {
-    if contexts.live(prov) { NTE_NO_KEY } else { NTE_BAD_UID }
+/// `CryptEnumProviderTypes`, as [`enum_provider`]: the types with a provider,
+/// and their names (Learn's sample prints the first).
+pub fn enum_type(index: u32, reserved: bool, flags: u32) -> Result<(&'static str, u32), u32> {
+    if reserved {
+        return Err(ERROR_INVALID_PARAMETER);
+    }
+    if flags != 0 {
+        return Err(NTE_BAD_FLAGS);
+    }
+    match index {
+        0 => Ok(("RSA Full (Signature and Key Exchange)", PROV_RSA_FULL)),
+        1 => Ok(("RSA Full and AES", PROV_RSA_AES)),
+        _ => Err(ERROR_NO_MORE_ITEMS),
+    }
 }
 
-/// `CryptDestroyKey`, `CryptExportKey` and `CryptDecrypt`'s answer for any
-/// key handle (D904): minwine's CryptoAPI makes no keys (D747 §2), so no
-/// handle names one: `NTE_BAD_KEY` (Learn; the choice over
-/// `ERROR_INVALID_HANDLE` for a never-valid handle is inferred).
-pub const fn no_key() -> u32 {
-    NTE_BAD_KEY
+/// `CryptSignHash` and `CryptVerifySignature`'s flags and key spec
+/// (Learn): `NTE_BAD_FLAGS`, then `NTE_BAD_ALGID`.
+pub fn sign_args(key_spec: u32, flags: u32) -> Result<(), u32> {
+    if flags & !SIGN_FLAGS != 0 {
+        return Err(NTE_BAD_FLAGS);
+    }
+    if !matches!(key_spec, AT_KEYEXCHANGE | AT_SIGNATURE) {
+        return Err(NTE_BAD_ALGID);
+    }
+    Ok(())
 }
 
 impl Hashes {
-    /// `CryptSignHash(hHash, dwKeySpec, szDescription, dwFlags, ...)`'s
-    /// answer (D904): the hash's checks (`NTE_BAD_HASH`, `NTE_BAD_UID`),
-    /// then the flags (`NTE_BAD_FLAGS`), the key spec (`NTE_BAD_ALGID`,
-    /// Learn), then `NTE_NO_KEY`: a verification context has no key pair.
-    pub fn sign(&mut self, h: u64, key_spec: u32, flags: u32) -> u32 {
-        if let Err(e) = self.get(h) {
-            return e;
-        }
-        if flags & !SIGN_FLAGS != 0 {
-            return NTE_BAD_FLAGS;
-        }
-        if !matches!(key_spec, AT_KEYEXCHANGE | AT_SIGNATURE) {
-            return NTE_BAD_ALGID;
-        }
-        NTE_NO_KEY
-    }
-
     /// `CryptSetHashParam(hHash, dwParam, pbData, dwFlags)` (D904), with
     /// `value` reading `HP_HASHVAL`'s bytes (`len` of them, the hash's
     /// size): the value replaces the hash's and finishes it, so more data
-    /// is `NTE_BAD_HASH_STATE` (Learn's `CryptHashData`). `HP_HMAC_INFO` on
-    /// these unkeyed hashes and every other parameter is `NTE_BAD_TYPE`
+    /// is `NTE_BAD_HASH_STATE` (Learn's `CryptHashData`). `HP_HMAC_INFO` is
+    /// [`Hashes::set_hmac`]; every other parameter is `NTE_BAD_TYPE`
     /// (inferred).
     pub fn set_param(&mut self, h: u64, param: u32, flags: u32, value: impl FnOnce(&mut [u8])) -> Result<(), u32> {
         let hash = self.get(h)?;
@@ -661,7 +961,10 @@ impl Hashes {
         }
         match param {
             HP_HASHVAL => {
-                let mut v = [0u8; 32];
+                if matches!(hash.value, Value::Keyed(_)) {
+                    return Err(NTE_BAD_HASH_STATE);
+                }
+                let mut v = [0u8; MAX_HASH];
                 value(&mut v[..usize::from(hash.len)]);
                 hash.value = Value::Done(v);
                 Ok(())
@@ -698,10 +1001,10 @@ mod tests {
         assert_eq!(enum_provider(0, false, 1), Err(NTE_BAD_FLAGS));
         // A NULL name opens the type's default; a name, that provider.
         let mut c = Contexts::new();
-        let o = acquire_provider(None, false, PROV_RSA_FULL, CRYPT_VERIFYCONTEXT).unwrap();
+        let (_, o) = acquire_action(None, false, PROV_RSA_FULL, CRYPT_VERIFYCONTEXT).unwrap();
         let full = c.open_provider(o).unwrap();
         let mut base = name("microsoft base cryptographic provider v1.0");
-        let o = acquire_provider(Some(&mut base), false, PROV_RSA_FULL, CRYPT_VERIFYCONTEXT).unwrap();
+        let (_, o) = acquire_action(Some(&mut base), false, PROV_RSA_FULL, CRYPT_VERIFYCONTEXT).unwrap();
         let b = c.open_provider(o).unwrap();
         let aes = c.open(PROV_RSA_AES).unwrap();
         assert_eq!(
@@ -723,19 +1026,28 @@ mod tests {
         assert_eq!(c.prov_param(b, 6, 0, true), Err(NTE_BAD_TYPE));
         assert_eq!(c.prov_param(0, PP_NAME, 0, true), Err(NTE_BAD_UID));
         // The algorithms: a size query does not move the position.
-        let first = c.prov_param(aes, PP_ENUMALGS, CRYPT_FIRST, false).unwrap();
-        assert_eq!(first, ProvValue::Alg(MD5_INFO));
-        assert_eq!(c.prov_param(aes, PP_ENUMALGS, CRYPT_FIRST, true), Ok(ProvValue::Alg(MD5_INFO)));
-        assert_eq!(c.prov_param(aes, PP_ENUMALGS, 0, true), Ok(ProvValue::Alg(SHA1_INFO)));
-        assert_eq!(c.prov_param(aes, PP_ENUMALGS, 0, true), Ok(ProvValue::Alg(SHA256_INFO)));
-        assert_eq!(c.prov_param(aes, PP_ENUMALGS, 0, true), Err(ERROR_NO_MORE_ITEMS));
-        assert_eq!(c.prov_param(full, PP_ENUMALGS, 0, true), Ok(ProvValue::Alg(MD5_INFO)));
-        assert_eq!(c.prov_param(full, PP_ENUMALGS, 0, true), Ok(ProvValue::Alg(SHA1_INFO)));
-        assert_eq!(c.prov_param(full, PP_ENUMALGS, 0, true), Err(ERROR_NO_MORE_ITEMS));
-        let (bytes, len) = ProvValue::Alg(SHA1_INFO).bytes();
+        let alg = |c: &mut Contexts, h, f, advance| match c.prov_param(h, PP_ENUMALGS, f, advance) {
+            Ok(ProvValue::Alg(a)) => Ok(a.alg),
+            Ok(v) => panic!("{v:?}"),
+            Err(e) => Err(e),
+        };
+        assert_eq!(alg(&mut c, aes, CRYPT_FIRST, false), Ok(keys::CALG_RC2));
+        assert_eq!(alg(&mut c, aes, CRYPT_FIRST, true), Ok(keys::CALG_RC2));
+        assert_eq!(alg(&mut c, aes, 0, true), Ok(keys::CALG_RC4));
+        let mut n = 2;
+        while alg(&mut c, aes, 0, true).is_ok() {
+            n += 1;
+        }
+        assert_eq!((n, alg(&mut c, aes, 0, true)), (19, Err(ERROR_NO_MORE_ITEMS)));
+        assert_eq!(c.prov_param(aes, PP_SIG_KEYSIZE_INC, 0, true), Ok(ProvValue::Dword(8)));
+        let sha1 = keys::provider_algs(0, 3).unwrap();
+        let (bytes, len) = ProvValue::Alg(sha1).bytes();
         assert_eq!(len, PROV_ENUMALGS_SIZE);
         assert_eq!(&bytes[..12], &[4, 0x80, 0, 0, 160, 0, 0, 0, 6, 0, 0, 0]);
         assert_eq!(&bytes[12..18], b"SHA-1\0");
+        let (bytes, len) = ProvValue::AlgEx(sha1).bytes();
+        assert_eq!((len, &bytes[24..30], bytes[44]), (88, &b"SHA-1\0"[..], 30));
+        assert_eq!(&bytes[48..78], b"Secure Hash Algorithm (SHA-1)\0");
         let (n, len) = ProvValue::Name("ab").bytes();
         assert_eq!(&n[..len], b"ab\0");
         let (d, len) = ProvValue::Dword(7).bytes();
@@ -744,25 +1056,80 @@ mod tests {
         assert!(c.close(aes));
         let again = c.open(PROV_RSA_AES).unwrap();
         assert_eq!(again, aes);
-        assert_eq!(c.prov_param(again, PP_ENUMALGS, 0, true), Ok(ProvValue::Alg(MD5_INFO)));
+        assert_eq!(alg(&mut c, again, 0, true), Ok(keys::CALG_RC2));
     }
 
     #[test]
-    fn no_keys() {
+    fn sign_arguments() {
+        assert_eq!(sign_args(AT_SIGNATURE, 0), Ok(()));
+        assert_eq!(sign_args(AT_KEYEXCHANGE, CRYPT_NOHASHOID), Ok(()));
+        assert_eq!(sign_args(3, 0), Err(NTE_BAD_ALGID));
+        assert_eq!(sign_args(3, 8), Err(NTE_BAD_FLAGS));
+    }
+
+    #[test]
+    fn references() {
+        let mut c = Contexts::new();
+        let p = c.open(PROV_RSA_FULL).unwrap();
+        assert!(c.add_ref(p) && !c.add_ref(p + 16) && !c.add_ref(0));
+        assert_eq!(c.release(p), Some(false));
+        assert!(c.live(p));
+        assert_eq!(c.release(p), Some(true));
+        assert_eq!((c.release(p), c.release(3)), (None, None));
+        let old = c.open(PROV_RSA_FULL).unwrap();
+        let stamp = c.stamp(old);
+        assert!(stamp.is_some() && c.release(old) == Some(true) && c.stamp(old).is_none());
+        assert_eq!(c.open(PROV_RSA_FULL), Ok(old));
+        assert_ne!(c.stamp(old), stamp);
+    }
+
+    /// RFC 2202's cases 1, 2 and 6 (a key longer than the block), RFC
+    /// 4231's case 2, through `HP_HMAC_INFO`.
+    #[test]
+    fn hmac() {
         let mut c = Contexts::new();
         let mut t = Hashes::new();
-        let (p, h) = new_hash(&mut c, &mut t, PROV_RSA_FULL, CALG_SHA1);
-        assert_eq!(user_key(&c, p), NTE_NO_KEY);
-        assert_eq!(user_key(&c, p + 16), NTE_BAD_UID);
-        assert_eq!(no_key(), NTE_BAD_KEY);
-        assert_eq!(t.sign(h, AT_SIGNATURE, 0), NTE_NO_KEY);
-        assert_eq!(t.sign(h, AT_KEYEXCHANGE, 1), NTE_NO_KEY);
-        assert_eq!(t.sign(h, 3, 0), NTE_BAD_ALGID);
-        assert_eq!(t.sign(h, AT_SIGNATURE, 8), NTE_BAD_FLAGS);
-        assert_eq!(t.sign(0, AT_SIGNATURE, 0), NTE_BAD_HASH);
-        c.close(p);
-        t.orphan(p);
-        assert_eq!(t.sign(h, AT_SIGNATURE, 0), NTE_BAD_UID);
+        let p = c.open(PROV_RSA_AES).unwrap();
+        let cases: [(u32, std::vec::Vec<u8>, &[u8], &str); 5] = [
+            (CALG_MD5, std::vec![0x0B; 16], b"Hi There", "9294727a3638bb1c13f48ef8158bfc9d"),
+            (CALG_SHA1, std::vec![0x0B; 20], b"Hi There", "b617318655057264e28bc0b6fb378c8ef146be00"),
+            (CALG_SHA1, b"Jefe".to_vec(), b"what do ya want for nothing?", "effcdf6ae5eb2fa2d27416d5f184df9c259a7c79"),
+            (
+                CALG_SHA1,
+                std::vec![0xAA; 80],
+                b"Test Using Larger Than Block-Size Key - Hash Key First",
+                "aa4ae5e15272d00e95705637ce8a3b55ed402112",
+            ),
+            (
+                CALG_SHA_256,
+                b"Jefe".to_vec(),
+                b"what do ya want for nothing?",
+                "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843",
+            ),
+        ];
+        for (alg, key, data, want) in cases {
+            let h = t.create(p, c.kind(p), CALG_HMAC, 77, true, 0).unwrap();
+            assert_eq!(t.check_data(h, 0), Err(NTE_BAD_HASH_STATE));
+            assert_eq!(t.param(h, HP_HASHVAL, 0), Err(NTE_BAD_HASH_STATE));
+            assert_eq!(t.hmac_key(h), Ok(77));
+            assert_eq!(t.set_hmac(h, CALG_HMAC, &key, None, None), Err(NTE_BAD_ALGID));
+            assert_eq!(t.set_hmac(h, alg, &key, Some(&[1; 129]), None), Err(NTE_BAD_LEN));
+            t.set_hmac(h, alg, &key, None, None).unwrap();
+            assert_eq!(t.hmac_key(h), Err(NTE_BAD_HASH_STATE));
+            t.update(h, data).unwrap();
+            // A copy taken midway gives the same value.
+            let copy = t.duplicate(h).unwrap();
+            assert_eq!(value(&mut t, h), unhex(want));
+            assert_eq!(value(&mut t, copy), unhex(want));
+            // The default strings given outright.
+            let h = t.create(p, c.kind(p), CALG_HMAC, 77, true, 0).unwrap();
+            t.set_hmac(h, alg, &key, Some(&[0x36; 64]), Some(&[0x5C; 64])).unwrap();
+            t.update(h, data).unwrap();
+            assert_eq!(value(&mut t, h), unhex(want));
+        }
+        let h = t.create(p, c.kind(p), CALG_MD5, 0, false, 0).unwrap();
+        assert_eq!(t.hmac_key(h), Err(NTE_BAD_TYPE));
+        assert_eq!(t.duplicate(0), Err(NTE_BAD_HASH));
     }
 
     #[test]
@@ -791,10 +1158,11 @@ mod tests {
         match p {
             Some(s) => {
                 let mut r = name(s);
-                acquire(Some(&mut r), container, ptype, flags)
+                acquire_action(Some(&mut r), container, ptype, flags)
             }
-            None => acquire(None, container, ptype, flags),
+            None => acquire_action(None, container, ptype, flags),
         }
+        .map(|(a, o)| if a == Action::Verify { o.ptype } else { 100 + a as u32 })
     }
 
     #[test]
@@ -823,9 +1191,9 @@ mod tests {
         assert_eq!(acq(Some("No Such Provider"), false, 1, CRYPT_VERIFYCONTEXT), Err(NTE_KEYSET_NOT_DEF));
         assert_eq!(acq(Some(""), false, 1, CRYPT_VERIFYCONTEXT), Err(NTE_KEYSET_NOT_DEF));
         // Key containers.
-        assert_eq!(acq(None, true, 1, 0), Err(NTE_BAD_KEYSET));
-        assert_eq!(acq(None, false, 1, CRYPT_DELETEKEYSET), Err(NTE_BAD_KEYSET));
-        assert_eq!(acq(None, true, 1, CRYPT_NEWKEYSET), Err(ERROR_NOT_SUPPORTED));
+        assert_eq!(acq(None, true, 1, 0), Ok(100 + Action::Open as u32));
+        assert_eq!(acq(None, false, 1, CRYPT_DELETEKEYSET), Ok(100 + Action::Delete as u32));
+        assert_eq!(acq(None, true, 1, CRYPT_NEWKEYSET), Ok(100 + Action::Create as u32));
     }
 
     #[test]
@@ -851,7 +1219,7 @@ mod tests {
     /// A live context of `ptype` in `c`, a new hash of `alg` on it.
     fn new_hash(c: &mut Contexts, t: &mut Hashes, ptype: u32, alg: u32) -> (u64, u64) {
         let p = c.open(ptype).unwrap();
-        let h = t.create(p, c.kind(p), alg, 0, 0).unwrap();
+        let h = t.create(p, c.kind(p), alg, 0, false, 0).unwrap();
         (p, h)
     }
 
@@ -860,9 +1228,24 @@ mod tests {
         v.bytes[..v.len].to_vec()
     }
 
-    /// RFC 1321 A.5's test suite; FIPS 180-2's examples (B.1, B.2, B.3 and
+    /// RFC 1319 and RFC 1320's "abc"; RFC 1321 A.5's test suite; FIPS 180-2's examples (B.1, B.2, B.3 and
     /// their SHA-256 counterparts) and the empty message.
     const VECTORS: &[(u32, &str, usize, &str)] = &[
+        (CALG_MD2, "abc", 1, "da853b0d3f88d99b30283a69e6ded6bb"),
+        (CALG_MD4, "abc", 1, "a448017aaf21d8525fc10ae87aa6729d"),
+        (CALG_SSL3_SHAMD5, "abc", 1, "900150983cd24fb0d6963f7d28e17f72a9993e364706816aba3e25717850c26c9cd0d89d"),
+        (
+            CALG_SHA_384,
+            "abc",
+            1,
+            "cb00753f45a35e8bb5a03d699ac65007272c32ab0eded1631a8b605a43ff5bed8086072ba1e7cc2358baeca134c825a7",
+        ),
+        (
+            CALG_SHA_512,
+            "abc",
+            1,
+            "ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f",
+        ),
         (CALG_MD5, "", 1, "d41d8cd98f00b204e9800998ecf8427e"),
         (CALG_MD5, "a", 1, "0cc175b9c0f1b6a831c399e269772661"),
         (CALG_MD5, "abc", 1, "900150983cd24fb0d6963f7d28e17f72"),
@@ -908,7 +1291,7 @@ mod tests {
             t.update(h, &msg).unwrap();
             assert_eq!(value(&mut t, h), want, "{alg:#x} {piece:?}x{times}");
             // In uneven pieces, CRYPT_USERDATA ignored.
-            let h2 = t.create(p, c.kind(p), alg, 0, 0).unwrap();
+            let h2 = t.create(p, c.kind(p), alg, 0, false, 0).unwrap();
             let (mut at, mut i) = (0, 0);
             while at < msg.len() {
                 let n = [1, 7, 64, 1000, 0][i % 5].min(msg.len() - at);
@@ -931,29 +1314,35 @@ mod tests {
 
     #[test]
     fn creation_rules() {
-        for alg in [CALG_MD5, CALG_SHA1] {
-            assert!(hash_alg(PROV_RSA_FULL, alg, 0, 0).is_ok());
-            assert!(hash_alg(PROV_RSA_AES, alg, 0, 0).is_ok());
+        let get = |p, alg, key, flags| hash_alg(p, alg, key, key == 5, flags);
+        for (alg, n) in [(CALG_MD2, 16), (CALG_MD4, 16), (CALG_MD5, 16), (CALG_SHA1, 20), (CALG_SSL3_SHAMD5, 36)] {
+            assert_eq!(get(PROV_RSA_FULL, alg, 0, 0), Ok(n));
+            assert_eq!(get(PROV_RSA_AES, alg, 0, 0), Ok(n));
         }
-        assert_eq!(hash_alg(PROV_RSA_AES, CALG_SHA_256, 0, 0), Ok(32));
-        assert_eq!(hash_alg(PROV_RSA_FULL, CALG_SHA_256, 0, 0), Err(NTE_BAD_ALGID));
-        for alg in [CALG_MD2, CALG_MD4, CALG_SHA_384, CALG_SHA_512, CALG_SSL3_SHAMD5, 0x6610, 0, 0xFFFF_FFFF] {
-            assert_eq!(hash_alg(PROV_RSA_AES, alg, 0, 0), Err(NTE_BAD_ALGID), "{alg:#x}");
+        for (alg, n) in [(CALG_SHA_256, 32), (CALG_SHA_384, 48), (CALG_SHA_512, 64)] {
+            assert_eq!(get(PROV_RSA_AES, alg, 0, 0), Ok(n));
+            assert_eq!(get(PROV_RSA_FULL, alg, 0, 0), Err(NTE_BAD_ALGID));
         }
-        assert_eq!(hash_alg(PROV_RSA_AES, CALG_HMAC, 0, 0), Err(NTE_BAD_KEY));
-        assert_eq!(hash_alg(PROV_RSA_FULL, CALG_MAC, 0x1234, 0), Err(NTE_BAD_KEY));
-        assert_eq!(hash_alg(PROV_RSA_FULL, CALG_MD5, 0x1234, 0), Err(NTE_BAD_KEY));
-        assert_eq!(hash_alg(PROV_RSA_FULL, CALG_MD5, 0, 1), Err(NTE_BAD_FLAGS));
+        for alg in [0x6610, 0, 0xFFFF_FFFF] {
+            assert_eq!(get(PROV_RSA_AES, alg, 0, 0), Err(NTE_BAD_ALGID), "{alg:#x}");
+        }
+        // Keyed hashes: a live session key, and nothing else.
+        assert_eq!(get(PROV_RSA_AES, CALG_HMAC, 5, 0), Ok(0));
+        assert_eq!(get(PROV_RSA_AES, CALG_HMAC, 0, 0), Err(NTE_BAD_KEY));
+        assert_eq!(get(PROV_RSA_FULL, CALG_MAC, 0x1234, 0), Err(NTE_BAD_KEY));
+        assert_eq!(get(PROV_RSA_FULL, CALG_MAC, 5, 0), Err(NTE_BAD_ALGID));
+        assert_eq!(get(PROV_RSA_FULL, CALG_MD5, 0x1234, 0), Err(NTE_BAD_KEY));
+        assert_eq!(get(PROV_RSA_FULL, CALG_MD5, 0, 1), Err(NTE_BAD_FLAGS));
         // Flags before the algorithm.
-        assert_eq!(hash_alg(PROV_RSA_FULL, 0, 0, 1), Err(NTE_BAD_FLAGS));
+        assert_eq!(get(PROV_RSA_FULL, 0, 0, 1), Err(NTE_BAD_FLAGS));
         let mut t = Hashes::new();
-        assert_eq!(t.create(HANDLE_BASE, None, CALG_MD5, 0, 0), Err(NTE_BAD_UID));
+        assert_eq!(t.create(HANDLE_BASE, None, CALG_MD5, 0, false, 0), Err(NTE_BAD_UID));
         for _ in 0..HASH_SLOTS {
-            t.create(HANDLE_BASE, Some(1), CALG_MD5, 0, 0).unwrap();
+            t.create(HANDLE_BASE, Some(1), CALG_MD5, 0, false, 0).unwrap();
         }
-        assert_eq!(t.create(HANDLE_BASE, Some(1), CALG_MD5, 0, 0), Err(NTE_NO_MEMORY));
+        assert_eq!(t.create(HANDLE_BASE, Some(1), CALG_MD5, 0, false, 0), Err(NTE_NO_MEMORY));
         t.destroy(HASH_BASE + 16 * 5).unwrap();
-        assert_eq!(t.create(HANDLE_BASE, Some(1), CALG_MD5, 0, 0), Ok(HASH_BASE + 16 * 5));
+        assert_eq!(t.create(HANDLE_BASE, Some(1), CALG_MD5, 0, false, 0), Ok(HASH_BASE + 16 * 5));
     }
 
     #[test]
