@@ -18,7 +18,8 @@
 //! - [`userenv`]: `GetUserProfileDirectoryW`'s buffer rule (D737);
 //! - [`lnk`]: shell link files, [MS-SHLLINK] (D748);
 //! - [`url`]: `UrlEscapeW`'s escaping (D962);
-//! - [`urls`]: shlwapi's other URL functions (D1324).
+//! - [`urls`]: shlwapi's other URL functions (D1324);
+//! - [`uskey`]: its user-specific registry keys (D1324).
 
 #![no_std]
 
@@ -44,6 +45,7 @@ pub mod text;
 pub mod url;
 pub mod urls;
 pub mod userenv;
+pub mod uskey;
 
 #[cfg(test)]
 mod tests;

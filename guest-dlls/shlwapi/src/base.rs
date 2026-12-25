@@ -43,7 +43,7 @@ pub fn g(p: u64, wide: bool) -> G {
 /// UTF-16 text on the process heap, without a terminator.
 pub type Wide = Vec<u16, ProcessHeap>;
 
-const CP_ACP: u32 = 0;
+pub const CP_ACP: u32 = 0;
 
 /// Append `units`; `None` without memory.
 pub fn push(to: &mut Wide, units: impl IntoIterator<Item = u16>) -> Option<()> {

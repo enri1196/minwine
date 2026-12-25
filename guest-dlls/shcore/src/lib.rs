@@ -4,12 +4,15 @@
 //! the private window bridge (`nt_types::window`); this DLL marshals the
 //! arguments and writes the outputs, so a bad output pointer faults in
 //! guest code as on Windows (run r2: GetScaleFactorForMonitor with a NULL
-//! output raises an access violation).
+//! output raises an access violation). The shell's registry helpers, which
+//! shlwapi forwards here, are in [`reg`] (D1324).
 #![no_std]
 #![allow(non_snake_case)]
 mod argv;
 mod imports;
 mod ptr;
+mod reg;
+mod text;
 
 use nt_types::Ptr;
 use nt_types::{RawCall, Sysno, window as op};

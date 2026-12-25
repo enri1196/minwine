@@ -28,7 +28,7 @@ lines ("For a native run" below).
   `%#x` has its zeros after the `0x`, a string with a precision is not read past
   it, and `(null)` is never padded with zeros.
 - shlwapi imports ntdll and kernelbase alone. combase loads at the first call
-  that needs it (`late.rs`), so that a program which only splits paths does not
+  that needs it (`late.rs`, by `guest_common::late!`, which shcore uses too), so that a program which only splits paths does not
   get it. A BSTR is made in oleaut32's layout (`com::bstr`), as combase does. shlwapi's import direction in xtask stays as it was.
 - `guest_common::exports!` and `exports_aw!` declare exports whose bodies work on
   `u64` addresses, both widths of a function at once.
@@ -153,6 +153,40 @@ lines ("For a native run" below).
   Learn's program, whose eight results all come out.
 - *No history* is `javascript:`, `vbscript:` and `mailto:` (inferred).
 
+## Registry
+
+- *Where.* The functions of shlwapi's first API set are in kernelbase
+  (`shl_reg.rs`), those of the second in shcore (`reg.rs`), and what no set names
+  is shlwapi's (`reg.rs`). All go through kernelbase's registry functions.
+- *`HUSKEY`* is a block of minwine's own (`shell::uskey`): a key under each of
+  the user's and the machine's root, and the path. It opens when one of the two
+  is there. Learn lets `SHRegQueryUSValue` take a predefined `HKEY`; every
+  function of kernelbase's does.
+- *Which root.* A query takes the user's value, and the machine's when there is
+  none; any error gives the default data (Learn), or `ERROR_MORE_DATA` when that
+  does not fit (inferred). `SHREGENUM_DEFAULT` chooses by the key and not by the
+  item, and `SHREGENUM_BOTH`, "not used", is `ERROR_INVALID_PARAMETER`
+  (inferred). A deletion from both succeeds when one of them had the item
+  (inferred).
+- *Writes.* The key is made. "If empty" leaves a value that is there and returns
+  success. No root flag is `ERROR_INVALID_PARAMETER`. After `SHRegWriteUSValue`
+  the handle also reads the key that the write made. `SHRegCreateUSKey` opens a
+  key that is there, forced or not (all inferred).
+- *Booleans* are "yes", "true", "no", "false" and numbers, as a string or in up to
+  four bytes; anything else gives the default (inferred).
+  `SHRegGetBoolValueFromHKCUHKLM` returns the value's truth. Learn also says
+  "TRUE if the evaluation matches the fDefault value"; the parameter's name was
+  followed.
+- *Values.* `SHGetValue` and `SHQueryValueEx` expand `REG_EXPAND_SZ`, give `REG_SZ`
+  as its type (inferred) and always end a string. `SHRegGetValue` is
+  `RegGetValue` with the `SRRF_RM_*` flags: the boot is always a normal one, and
+  asking for another is `ERROR_GEN_FAILURE` (inferred).
+- *Paths.* `SHRegSetPath` stores what `PathUnExpandEnvStrings` makes, and fails
+  without the subkey (Learn). Wine makes the subkey.
+- *Keys.* `SHDeleteEmptyKey` answers `ERROR_DIR_NOT_EMPTY` for a key with values
+  or subkeys (inferred). `SHDeleteKey` without a subkey empties the key
+  (inferred).
+
 ## For a native run
 
 1. `StrNCat`: whether `cchMax` counts the terminator.
@@ -166,7 +200,11 @@ lines ("For a native run" below).
    a space in the query; `:80`; `UrlCombine` above the root.
 7. `UrlGetPart` for a part that is not there and with `URL_PARTFLAG_KEEPSCHEME`;
    which schemes `UrlIsNoHistory` knows.
-8. The other checks named "inferred" in the `_learn` programs.
+8. `SHRegGetBoolValueFromHKCUHKLM` with a value of 0 and a default of 0, and
+   `SHRegGetIntW` of a `REG_DWORD`.
+9. `SHRegWriteUSValue` and `SHRegSetUSValue` for a key that is not there, and
+   without a force flag for a value that is.
+10. The other checks named "inferred" in the `_learn` programs.
 
 ## Left out
 

@@ -34,6 +34,7 @@ pub mod handles;
 pub mod heap;
 pub mod imports;
 pub mod intrinsics;
+pub mod late;
 pub mod log;
 pub mod math;
 pub mod pool;

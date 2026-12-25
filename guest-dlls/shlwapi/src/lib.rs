@@ -23,6 +23,7 @@ mod imports;
 mod late;
 mod paths;
 mod ptr;
+mod reg;
 mod strings;
 
 use imports as k;

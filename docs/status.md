@@ -2400,3 +2400,6 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   (RFC 3986), escape sequences, file URLs and paths, parts, comparison, tests of
   a URL's kind, guessing and repairing its scheme. `UrlHash` and `HashData` give
   minwine's own values.
+- shlwapi's registry functions (P17, D1324), in both widths: values, paths and
+  Booleans by key and name, copying and deleting trees, and the user-specific keys
+  (`SHRegOpenUSKey` and the rest) that read the user's value before the machine's.

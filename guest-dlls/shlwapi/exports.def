@@ -244,3 +244,58 @@ UrlIsOpaqueW = kernelbase.UrlIsOpaqueW
 UrlIsW = kernelbase.UrlIsW
 UrlUnescapeA = kernelbase.UrlUnescapeA
 UrlUnescapeW = kernelbase.UrlUnescapeW
+SHRegCloseUSKey = kernelbase.SHRegCloseUSKey
+SHRegDeleteUSValueA = kernelbase.SHRegDeleteUSValueA
+SHRegDeleteUSValueW = kernelbase.SHRegDeleteUSValueW
+SHRegEnumUSKeyA = kernelbase.SHRegEnumUSKeyA
+SHRegEnumUSKeyW = kernelbase.SHRegEnumUSKeyW
+SHRegGetBoolUSValueA = kernelbase.SHRegGetBoolUSValueA
+SHRegGetBoolUSValueW = kernelbase.SHRegGetBoolUSValueW
+SHRegGetUSValueA = kernelbase.SHRegGetUSValueA
+SHRegGetUSValueW = kernelbase.SHRegGetUSValueW
+SHRegOpenUSKeyA = kernelbase.SHRegOpenUSKeyA
+SHRegOpenUSKeyW = kernelbase.SHRegOpenUSKeyW
+SHRegQueryUSValueA = kernelbase.SHRegQueryUSValueA
+SHRegQueryUSValueW = kernelbase.SHRegQueryUSValueW
+SHRegSetUSValueA = kernelbase.SHRegSetUSValueA
+SHRegSetUSValueW = kernelbase.SHRegSetUSValueW
+SHCopyKeyA = shcore.SHCopyKeyA
+SHCopyKeyW = shcore.SHCopyKeyW
+SHDeleteEmptyKeyA = shcore.SHDeleteEmptyKeyA
+SHDeleteEmptyKeyW = shcore.SHDeleteEmptyKeyW
+SHDeleteKeyA = shcore.SHDeleteKeyA
+SHDeleteKeyW = shcore.SHDeleteKeyW
+SHDeleteValueA = shcore.SHDeleteValueA
+SHDeleteValueW = shcore.SHDeleteValueW
+SHEnumKeyExA = shcore.SHEnumKeyExA
+SHEnumKeyExW = shcore.SHEnumKeyExW
+SHEnumValueA = shcore.SHEnumValueA
+SHEnumValueW = shcore.SHEnumValueW
+SHGetValueA = shcore.SHGetValueA
+SHGetValueW = shcore.SHGetValueW
+SHQueryInfoKeyA = shcore.SHQueryInfoKeyA
+SHQueryInfoKeyW = shcore.SHQueryInfoKeyW
+SHQueryValueExA = shcore.SHQueryValueExA
+SHQueryValueExW = shcore.SHQueryValueExW
+SHRegDuplicateHKey = shcore.SHRegDuplicateHKey
+SHRegGetIntW = shcore.SHRegGetIntW @280
+SHRegGetPathA = shcore.SHRegGetPathA
+SHRegGetPathW = shcore.SHRegGetPathW
+SHRegGetValueA = shcore.SHRegGetValueA
+SHRegGetValueFromHKCUHKLM = shcore.SHRegGetValueFromHKCUHKLM
+SHRegGetValueW = shcore.SHRegGetValueW
+SHRegSetPathA = shcore.SHRegSetPathA
+SHRegSetPathW = shcore.SHRegSetPathW
+SHSetValueA = shcore.SHSetValueA
+SHSetValueW = shcore.SHSetValueW
+SHRegCreateUSKeyA
+SHRegCreateUSKeyW
+SHRegDeleteEmptyUSKeyA
+SHRegDeleteEmptyUSKeyW
+SHRegEnumUSValueA
+SHRegEnumUSValueW
+SHRegQueryInfoUSKeyA
+SHRegQueryInfoUSKeyW
+SHRegWriteUSValueA
+SHRegWriteUSValueW
+SHRegGetBoolValueFromHKCUHKLM

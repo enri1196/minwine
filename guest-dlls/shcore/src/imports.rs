@@ -10,6 +10,33 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
     fn LocalFree(mem: Ptr) -> u64;
     fn GetModuleFileNameW(module: Ptr, buf: Ptr, size: u32) -> u32;
     fn SetLastError(e: u32) -> ();
+    fn LoadLibraryExW(name: Ptr, file: SPtr, flags: u32) -> u64;
+    fn GetProcAddress(module: Ptr, name: Ptr) -> u64;
+    fn MultiByteToWideChar(cp: u32, flags: u32, src: Ptr, len: i32, dst: Ptr, dstlen: i32) -> i32;
+    fn PathUnExpandEnvStringsW(path: Ptr, buf: Ptr, cch: u32) -> u32;
+    fn RegCloseKey(key: SPtr) -> u32;
+    fn RegCopyTreeW(from: SPtr, sub: Ptr, to: SPtr) -> u32;
+    fn RegDeleteKeyExA(key: SPtr, sub: Ptr, sam: u32, reserved: u32) -> u32;
+    fn RegDeleteKeyExW(key: SPtr, sub: Ptr, sam: u32, reserved: u32) -> u32;
+    fn RegDeleteKeyValueA(key: SPtr, sub: Ptr, name: Ptr) -> u32;
+    fn RegDeleteKeyValueW(key: SPtr, sub: Ptr, name: Ptr) -> u32;
+    fn RegDeleteTreeA(key: SPtr, sub: Ptr) -> u32;
+    fn RegDeleteTreeW(key: SPtr, sub: Ptr) -> u32;
+    fn RegEnumKeyExA(key: SPtr, index: u32, name: Ptr, cch: Ptr, reserved: Ptr, class: Ptr, cch_class: Ptr, time: Ptr) -> u32;
+    fn RegEnumKeyExW(key: SPtr, index: u32, name: Ptr, cch: Ptr, reserved: Ptr, class: Ptr, cch_class: Ptr, time: Ptr) -> u32;
+    fn RegEnumValueA(key: SPtr, index: u32, name: Ptr, cch: Ptr, reserved: Ptr, kind: Ptr, data: Ptr, size: Ptr) -> u32;
+    fn RegEnumValueW(key: SPtr, index: u32, name: Ptr, cch: Ptr, reserved: Ptr, kind: Ptr, data: Ptr, size: Ptr) -> u32;
+    fn RegGetValueA(key: SPtr, sub: Ptr, name: Ptr, flags: u32, kind: Ptr, data: Ptr, size: Ptr) -> u32;
+    fn RegGetValueW(key: SPtr, sub: Ptr, name: Ptr, flags: u32, kind: Ptr, data: Ptr, size: Ptr) -> u32;
+    fn RegOpenKeyExA(key: SPtr, sub: Ptr, options: u32, sam: u32, out: Ptr) -> u32;
+    fn RegOpenKeyExW(key: SPtr, sub: Ptr, options: u32, sam: u32, out: Ptr) -> u32;
+    fn RegQueryInfoKeyA(key: SPtr, class: Ptr, cch_class: Ptr, reserved: Ptr, keys: Ptr, key_len: Ptr, class_len: Ptr, values: Ptr, value_len: Ptr, data_len: Ptr, descriptor: Ptr, time: Ptr) -> u32;
+    fn RegQueryInfoKeyW(key: SPtr, class: Ptr, cch_class: Ptr, reserved: Ptr, keys: Ptr, key_len: Ptr, class_len: Ptr, values: Ptr, value_len: Ptr, data_len: Ptr, descriptor: Ptr, time: Ptr) -> u32;
+    fn RegSetKeyValueA(key: SPtr, sub: Ptr, name: Ptr, kind: u32, data: Ptr, size: u32) -> u32;
+    fn RegSetKeyValueW(key: SPtr, sub: Ptr, name: Ptr, kind: u32, data: Ptr, size: u32) -> u32;
+    fn RegSetValueExW(key: SPtr, name: Ptr, reserved: u32, kind: u32, data: Ptr, size: u32) -> u32;
+    fn StrToIntW(text: Ptr) -> i32;
+    fn lstrlenW(text: Ptr) -> i32;
 }
 
 // shcore.dll's LocalBlock for the blocks it hands out (D682 item 1).
