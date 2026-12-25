@@ -78,50 +78,27 @@ pub extern "C" fn __std_type_info_compare(lhs: Ptr, rhs: Ptr) -> i32 {
         .unwrap_or_else(vcruntime_eh::bad)
 }
 
-/// What cannot be raised yet ends the process visibly (`limit rtti-throw`,
-/// D772): `std::bad_cast`, `std::bad_typeid`.
-fn throw_unsupported() -> ! {
-    guest_common::rt::fail_fast(nt_types::NtStatus::NOT_IMPLEMENTED)
-}
-
 /// `PVOID __RTDynamicCast(PVOID inptr, LONG VfDelta, PVOID SrcType, PVOID
 /// TargetType, BOOL isReference)`: vcruntime140's (D772), with its limit: a
 /// failed reference cast ends the process.
 #[unsafe(no_mangle)]
 pub extern "C" fn __RTDynamicCast(inptr: Ptr, vf_delta: i32, src: Ptr, target: Ptr, is_reference: i32) -> u64 {
-    let inptr = nt_types::wide(inptr);
-    if inptr == 0 {
-        return 0;
-    }
-    let found = rtti::dynamic_cast(&Guest, Arch::OWN, inptr, vf_delta, nt_types::wide(src), nt_types::wide(target))
-        .unwrap_or_else(vcruntime_eh::bad);
-    match found {
-        Some(p) => p,
-        None if is_reference != 0 => throw_unsupported(),
-        None => 0,
-    }
+    let [inptr, src, target] = [inptr, src, target].map(nt_types::wide);
+    vcruntime_eh::rtti::dynamic_cast(inptr, vf_delta, src, target, is_reference != 0)
 }
 
 /// `PVOID __RTtypeid(PVOID inptr)`: vcruntime140's (D907), with its limit:
 /// NULL ends the process.
 #[unsafe(no_mangle)]
 pub extern "C" fn __RTtypeid(inptr: Ptr) -> u64 {
-    let inptr = nt_types::wide(inptr);
-    if inptr == 0 {
-        throw_unsupported();
-    }
-    rtti::type_id(&Guest, Arch::OWN, inptr).unwrap_or_else(vcruntime_eh::bad)
+    vcruntime_eh::rtti::type_id(nt_types::wide(inptr))
 }
 
 /// `PVOID __RTCastToVoid(PVOID inptr)`: `dynamic_cast<void *>`, the complete
 /// object of the polymorphic sub-object at `inptr`; NULL for NULL.
 #[unsafe(no_mangle)]
 pub extern "C" fn __RTCastToVoid(inptr: Ptr) -> u64 {
-    let inptr = nt_types::wide(inptr);
-    if inptr == 0 {
-        return 0;
-    }
-    rtti::cast_to_void(&Guest, Arch::OWN, inptr).unwrap_or_else(vcruntime_eh::bad)
+    vcruntime_eh::rtti::cast_to_void(nt_types::wide(inptr))
 }
 
 /// `int _is_exception_typeof(const type_info &type, struct

@@ -51,7 +51,11 @@ minwine64_set_new_handler:
     .globl minwine64_query_new_handler
 minwine64_query_new_handler:
     jmp {query_new_handler}
+    .globl minwine64_set_se_translator
+minwine64_set_se_translator:
+    jmp {set_se_translator}
 "#,
     set_new_handler = sym crate::heap::set_new_handler,
     query_new_handler = sym crate::heap::query_new_handler,
+    set_se_translator = sym crate::cxxeh::set_se_translator,
 );

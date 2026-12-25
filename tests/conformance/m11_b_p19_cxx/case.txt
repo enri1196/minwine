@@ -1,0 +1,7 @@
+# M11, D1329: C++ exceptions, casts, the terminate family, _set_se_translator and setjmp of msvcrt.dll, each scenario designed from Learn and the C++ standard
+# (tests/guest-progs/m11_b_p19_cxx.cpp).
+exe = m11_b_p19_cxx.exe
+since = M11
+timeout-seconds = 60
+profiles = no-display
+oracle = no

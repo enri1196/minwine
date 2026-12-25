@@ -11,16 +11,13 @@ _seh_longjmp_unwind@4 = ntdll._seh_longjmp_unwind
 _setjmp3 = ntdll._setjmp3
 ; C++ exceptions, `new`, and `type_info` (vc6.rs; D1150).
 _EH_prolog
-__CxxFrameHandler = ucrtbase.__CxxFrameHandler
-__CxxLongjmpUnwind = ucrtbase.__CxxLongjmpUnwind
-__CxxLongjmpUnwind@4 = ucrtbase.__CxxLongjmpUnwind
-_CxxThrowException = ucrtbase._CxxThrowException
-_CxxThrowException@8 = ucrtbase._CxxThrowException
+__CxxLongjmpUnwind
+__CxxLongjmpUnwind@4 = __CxxLongjmpUnwind
+_CxxThrowException@8 = _CxxThrowException
 ??1type_info@@UAE@XZ = minwine_type_info_dtor
 ??2@YAPAXI@Z = malloc
 ??3@YAXPAX@Z = free
 ??_7type_info@@6B@ = minwine_type_info_vftable
-?terminate@@YAXXZ = ucrtbase.terminate
 ??0exception@@QAE@ABQBD@Z = minwine_exception_from_text
 ??0exception@@QAE@ABQBDH@Z = minwine_exception_from_static
 ??0exception@@QAE@ABV0@@Z = minwine_exception_copy
@@ -30,6 +27,7 @@ _CxxThrowException@8 = ucrtbase._CxxThrowException
 ?what@exception@@UBEPBDXZ = minwine_exception_what
 ?_query_new_handler@@YAP6AHI@ZXZ = minwine_query_new_handler
 ?_set_new_handler@@YAP6AHI@ZP6AHI@Z@Z = minwine_set_new_handler
+?_set_se_translator@@YAP6AXIPAU_EXCEPTION_POINTERS@@@ZP6AXI0@Z@Z = minwine_set_se_translator
 ; What Visual C++ 6's startup code imports.
 __p__commode
 __p__fmode

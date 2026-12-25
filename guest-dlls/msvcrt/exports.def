@@ -840,3 +840,23 @@ _set_error_mode
 _seterrormode = ucrtbase._seterrormode
 _sleep = ucrtbase._sleep
 raise
+; C++ exceptions and casts; setjmp and unwinding are ntdll's (D80). The x86
+; DLL's __CxxFrameHandler and __CxxFrameHandler2 are in exports32.def.
+_CxxThrowException
+__CxxFrameHandler
+__CxxFrameHandler2
+__CxxFrameHandler3
+__RTCastToVoid
+__RTDynamicCast
+__RTtypeid
+__uncaught_exception
+_get_terminate
+_get_unexpected
+_local_unwind = ntdll._local_unwind
+_setjmpex = ntdll._setjmpex
+setjmp = ntdll._setjmp
+?_set_se_translator@@YAP6AXIPEAU_EXCEPTION_POINTERS@@@ZP6AXI0@Z@Z = minwine64_set_se_translator
+?set_terminate@@YAP6AXXZP6AXXZ@Z = minwine_set_terminate
+?set_unexpected@@YAP6AXXZP6AXXZ@Z = minwine_set_unexpected
+?terminate@@YAXXZ = minwine_terminate
+?unexpected@@YAXXZ = minwine_unexpected

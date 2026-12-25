@@ -69,17 +69,8 @@ pub extern "C" fn __std_type_info_name(data: Ptr, root: Ptr) -> u64 {
 /// (`STATUS_NOT_IMPLEMENTED`).
 #[unsafe(no_mangle)]
 pub extern "C" fn __RTDynamicCast(inptr: Ptr, vf_delta: i32, src: Ptr, target: Ptr, is_reference: i32) -> u64 {
-    let inptr = nt_types::wide(inptr);
-    let src = nt_types::wide(src);
-    let target = nt_types::wide(target);
-    if inptr == 0 {
-        return 0;
-    }
-    match rtti::dynamic_cast(&Guest, Arch::OWN, inptr, vf_delta, src, target).unwrap_or_else(vcruntime_eh::bad) {
-        Some(p) => p,
-        None if is_reference != 0 => guest_common::rt::fail_fast(nt_types::NtStatus::NOT_IMPLEMENTED),
-        None => 0,
-    }
+    let [inptr, src, target] = [inptr, src, target].map(nt_types::wide);
+    vcruntime_eh::rtti::dynamic_cast(inptr, vf_delta, src, target, is_reference != 0)
 }
 
 /// `void *__AdjustPointer(void *this, const PMD &pmd)` (D1178): the base
@@ -102,9 +93,5 @@ pub extern "C" fn __AdjustPointer(this: Ptr, pmd: Ptr) -> u64 {
 /// rtti-throw`).
 #[unsafe(no_mangle)]
 pub extern "C" fn __RTtypeid(inptr: Ptr) -> u64 {
-    let inptr = nt_types::wide(inptr);
-    if inptr == 0 {
-        guest_common::rt::fail_fast(nt_types::NtStatus::NOT_IMPLEMENTED);
-    }
-    rtti::type_id(&Guest, Arch::OWN, inptr).unwrap_or_else(vcruntime_eh::bad)
+    vcruntime_eh::rtti::type_id(nt_types::wide(inptr))
 }

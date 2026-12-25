@@ -20,7 +20,8 @@
 //! - [`string`]: the stateless string and memory functions; `memset` and
 //!   `strlen` are guest-common's assembly, exported by `exports.def`
 //!   aliases;
-//! - [`exception`]: the C++ class of that name;
+//! - [`exception`]: the C++ class of that name; [`cxxeh`]: C++ exceptions and
+//!   casts, `set_terminate` and its kin (D1329);
 //! - [`text`]: the rest of the strings, the character classes, the multibyte
 //!   and number-text functions, over the crate `crt-text` ucrtbase shares
 //!   (D1322);
@@ -36,6 +37,7 @@
 mod macros;
 
 pub mod convert;
+pub mod cxxeh;
 pub mod errno;
 pub mod exception;
 #[cfg(not(target_arch = "x86"))]
@@ -67,6 +69,8 @@ core::arch::global_asm!(include_str!(concat!(env!("OUT_DIR"), "/forwarders.s")))
 
 // crt-text's scratch names its allocator.
 guest_common::explicit_allocators_only!();
+
+vcruntime_eh::assembly!(cxxeh::Vcrt);
 
 guest_common::dll_entry!(dll_main);
 

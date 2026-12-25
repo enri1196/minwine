@@ -17,6 +17,17 @@ guest_common::imports! { "minwine_ntdll", raw_ntdll;
     fn RtlEnterCriticalSection(cs: Ptr) -> u32;
     fn RtlLeaveCriticalSection(cs: Ptr) -> u32;
     fn RtlTryEnterCriticalSection(cs: Ptr) -> u8;
+    fn RtlRaiseException(record: Ptr) -> ();
+    fn RtlPcToFileHeader(pc: Ptr, base: Ptr) -> u64;
+}
+
+#[cfg(not(target_arch = "x86"))]
+guest_common::imports! { "minwine_ntdll", raw_ntdll64;
+    fn RtlUnwindEx(frame: Ptr, target_ip: Ptr, record: Ptr, retval: Ptr, context: Ptr, history: Ptr) -> ();
+}
+#[cfg(target_arch = "x86")]
+guest_common::imports! { "minwine_ntdll", raw_ntdll32;
+    fn RtlUnwind(frame: Ptr, target_ip: Ptr, record: Ptr, retval: Ptr) -> ();
 }
 
 guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
