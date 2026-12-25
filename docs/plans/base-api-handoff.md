@@ -104,7 +104,16 @@ merges them into the package's new worktree. Each package still goes to the pull
     calls that ntdll can do without a number, and `AddResourceAttributeAce`.
   - It opens the own token with `TOKEN_ALL_ACCESS` (amends D798), so that limit of P02 and P08 goes with it.
   - `rtl::access`'s `entries` changed in P08 (D1176, D1200): expect a conflict there.
-- **P16 (msvcrt):** ucrtbase's text functions moved to a shared crate, `guest-dlls/crt-text`; the msvcrt side is begun.
+- **P16 (msvcrt), all 404 names written, 78 tested** (D1191). ucrtbase's text functions moved to the shared guest crate
+  `guest-dlls/crt-text`; msvcrt's side is in `guest-dlls/msvcrt/src/text/`. 91 existing CRT cases pass.
+  - Still to write, each with a 32-bit twin: cases for classes, numbers, multibyte, conversions, wide formatting, scanning
+    and dates. Start with what only msvcrt has: the ten `swprintf*`/`swscanf*` thunks, the old float grammar, the
+    `_mbctype`/`_mbcasemap` tables. Existing functions that changed without a case: `strtol` and its kin in 32-bit programs, `is*`,
+    `tolower` and `toupper` above 0x7F, `sscanf`.
+  - A self-checking case for what Wine lacks or does otherwise (`_strerror_s`, `_strset_s`, `_strnset`'s result, `errno`).
+  - Double-byte pages go through ucrtbase's `_setmbcp`; msvcrt's own comes with P19, which needs storage behind `Crt::mbcp` and a
+    call to `crt_text::mbcs::refresh`.
+  - `docs/status.md` says "begun".
 
 ## Left for later packages and the close-out
 
