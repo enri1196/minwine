@@ -126,15 +126,48 @@ impl Frames for Square {
     }
 }
 
+/// The colours (RGB) of a memory DC's 32 bpp bitmap, `n` pixels a row.
+fn shown(g: &Gdi, dc: Handle, n: i32) -> Vec<Vec<u32>> {
+    let Store::Owned(v) = &g.bitmap(g.dc(dc).unwrap().bitmap).unwrap().store else { panic!("owned bits") };
+    colours(v, n)
+}
+
+fn colours(bits: &[u8], n: i32) -> Vec<Vec<u32>> {
+    let row = |r: &[u8]| r.as_chunks::<4>().0.iter().map(|p| u32::from_le_bytes(*p) & 0xFF_FFFF).collect();
+    bits.chunks(4 * n as usize).map(row).collect()
+}
+
+/// Every pixel is `want`'s.
+fn is(rows: &[Vec<u32>], what: &str, want: impl Fn(i32, i32) -> u32) {
+    for (y, r) in rows.iter().enumerate() {
+        for (x, &c) in r.iter().enumerate() {
+            assert_eq!(c, want(x as i32, y as i32), "{what} at {x}, {y}");
+        }
+    }
+}
+
+/// A monochrome bitmap of `n` by `n`, 1 where `on`.
+fn mono(g: &mut Gdi, n: i32, on: impl Fn(i32, i32) -> bool) -> Handle {
+    let stride = (n as usize).div_ceil(16) * 2;
+    let mut bits = vec![0u8; stride * n as usize];
+    for (x, y) in (0..n).flat_map(|y| (0..n).map(move |x| (x, y))).filter(|&(x, y)| on(x, y)) {
+        bits[y as usize * stride + x as usize / 8] |= 0x80 >> (x % 8);
+    }
+    g.create_bitmap(n, n, 1, 1, Some(&bits)).unwrap()
+}
+
+const WHITE: u32 = 0xFF_FFFF;
+
 /// Many columns with many rows make more than [`region::MAX_RECTS`]: every
-/// call that combines them fails, and what it was to change stays.
+/// call that makes such a region for the program fails, and what it was to
+/// change stays.
 #[test]
 fn a_combination_past_the_limit_changes_nothing() {
-    const N: i32 = 1100;
+    const N: i32 = 1030;
     const FULL: Failed = err::NOT_ENOUGH_MEMORY;
     let (mut g, m) = (Gdi::new(), VecMemory::new());
     let (cols, rows) = (lines(&mut g, N, true), lines(&mut g, N, false));
-    let (all_cols, all_rows) = (rects(&g, cols), rects(&g, rows));
+    let all_cols = rects(&g, cols);
     let out = g.create_rect_rgn(1, 2, 3, 4).unwrap();
     for mode in [dc::RGN_AND, dc::RGN_OR, dc::RGN_XOR, dc::RGN_DIFF] {
         assert_eq!(g.combine_rgn(out, cols, rows, mode), Err(FULL), "{mode}");
@@ -143,57 +176,198 @@ fn a_combination_past_the_limit_changes_nothing() {
     }
     assert_eq!(rects(&g, cols), all_cols);
 
-    // The clip and the meta region.
-    let dc = white(&mut g, &m, 2 * N);
+    let dc = white(&mut g, &m, 8);
     g.select_clip(dc, cols, dc::RGN_COPY).unwrap();
     for mode in [dc::RGN_AND, dc::RGN_OR, dc::RGN_XOR, dc::RGN_DIFF] {
         assert_eq!(g.select_clip(dc, rows, mode), Err(FULL), "{mode}");
     }
     assert_eq!(g.set_meta(dc), Ok(region::COMPLEXREGION));
-    g.clip_rect(dc, Rect::new(0, 0, 2 * N, 9), false).unwrap();
-    assert_eq!(g.select_clip(dc, rows, dc::RGN_COPY), Err(FULL), "nothing can be drawn within both");
-    assert_eq!(g.random_region(dc, out, 1), Ok(true));
-    assert_eq!(rects(&g, out), [Rect::new(0, 0, 2 * N, 9)], "the clip stays");
+    g.select_clip(dc, rows, dc::RGN_COPY).unwrap();
+    assert_eq!(g.random_region(dc, out, 3), Err(FULL));
+    assert_eq!(g.set_meta(dc), Err(FULL));
+    assert_eq!(rects(&g, out), [Rect::new(1, 2, 3, 4)]);
     assert_eq!(g.random_region(dc, out, 2), Ok(true));
-    assert_eq!(rects(&g, out), all_cols, "and the meta region");
-
-    // Drawing through a clip: columns of the clip, rows of the region.
-    let dc = white(&mut g, &m, 2 * N);
-    g.select_clip(dc, cols, dc::RGN_COPY).unwrap();
-    let black = g.create_brush(0).unwrap();
-    let draw = |g: &mut Gdi, rgn| g.region_paint(dc, &m, &NoFrames, areas::paint::FILL, rgn, black, (0, 0));
-    assert_eq!(draw(&mut g, rows), Err(FULL));
-    let mask = g.create_bitmap(2 * N, 2 * N, 1, 1, None).unwrap();
-    let stride = (2 * N as usize).div_ceil(16) * 2;
-    let bits: Vec<u8> = (0..2 * N).flat_map(|y| vec![if y % 2 == 0 { 0xFF } else { 0 }; stride]).collect();
-    g.set_bitmap_bits(mask, &bits);
-    let masked = g.mask_blt(&m, &NoFrames, dc, (0, 0, 2 * N, 2 * N), dc, (0, 0), mask, (0, 0), 0x0042_0042);
-    assert_eq!(masked, Err(FULL));
-    let now = g.bitmap(g.dc(dc).unwrap().bitmap).unwrap();
-    assert!(matches!(&now.store, Store::Owned(v) if v.as_chunks::<4>().0.iter().all(|p| p[..3] == [0xFF; 3])));
+    assert_eq!(rects(&g, out), all_cols, "the meta region stays");
     assert_eq!(g.random_region(dc, out, 1), Ok(true));
-    assert_eq!(rects(&g, out), all_cols);
-    // The same DC still draws what is within the limit.
-    let few = lines(&mut g, 4, false);
-    draw(&mut g, few).unwrap();
-    assert_eq!(g.pixel(dc, &m, &NoFrames, 2, 2, None), Ok(0));
+    assert_eq!(rects(&g, out), rects(&g, rows), "and the clip");
+}
+
+/// Drawing is bounded by its surface, not by that limit: what a clip, a
+/// visible region, a mask or a fill leaves of it is drawn pixel by pixel.
+#[test]
+fn drawing_within_many_rectangles_draws_them_all() {
+    const N: i32 = 1030;
+    const S: i32 = 2 * N;
+    let (mut g, m) = (Gdi::new(), VecMemory::new());
+    let (cols, rows) = (lines(&mut g, N, true), lines(&mut g, N, false));
+    let red = g.create_brush(0xFF).unwrap();
+
+    let both = |x: i32, y: i32| x % 2 == 0 && y % 2 == 0;
+
+    // The regions of a drawing through a clip.
+    let dc = white(&mut g, &m, S);
+    g.select_clip(dc, cols, dc::RGN_COPY).unwrap();
+    g.region_paint(dc, &m, &NoFrames, areas::paint::FILL, rows, red, (0, 0)).unwrap();
+    is(&shown(&g, dc, S), "FillRgn", |x, y| if both(x, y) { 0xFF_0000 } else { WHITE });
+    g.region_paint(dc, &m, &NoFrames, areas::paint::INVERT, rows, 0, (0, 0)).unwrap();
+    g.region_paint(dc, &m, &NoFrames, areas::paint::FRAME, rows, red, (1, 1)).unwrap();
+    is(&shown(&g, dc, S), "FrameRgn", |x, y| if both(x, y) { 0xFF_0000 } else { WHITE });
+
+    // The clip and the meta region, and what they leave.
+    g.set_meta(dc).unwrap();
+    assert_eq!(g.select_clip(dc, rows, dc::RGN_COPY), Ok(region::COMPLEXREGION));
+    g.pat_blt(dc, &m, &NoFrames, 0, 0, S, S, rop::BLACKNESS).unwrap();
+    is(&shown(&g, dc, S), "PatBlt", |x, y| if both(x, y) { 0 } else { WHITE });
+    assert_eq!(g.clip_box(dc, &NoFrames, SCREEN), Ok((region::COMPLEXREGION, Rect::new(0, 0, S - 1, S - 1))));
+    assert_eq!(g.rect_visible(dc, Rect::new(0, 0, S, S), &NoFrames, SCREEN), Ok(true));
+    assert_eq!(g.rect_visible(dc, Rect::new(1, 0, 2, S), &NoFrames, SCREEN), Ok(false));
+
+    // ExtFloodFill around as many red pixels, the others all connected.
+    let dc = white(&mut g, &m, S);
+    g.select_clip(dc, cols, dc::RGN_COPY).unwrap();
+    g.region_paint(dc, &m, &NoFrames, areas::paint::FILL, rows, red, (0, 0)).unwrap();
+    g.select_clip(dc, 0, dc::RGN_COPY).unwrap();
+
+    let blue = g.create_brush(0xFF_0000).unwrap();
+    g.select(dc, blue).unwrap();
+    g.flood_fill(dc, &m, &NoFrames, (1, 1), WHITE, 1).unwrap();
+    is(&shown(&g, dc, S), "ExtFloodFill", |x, y| if both(x, y) { 0xFF_0000 } else { 0xFF });
 
     // A window DC, whose visible region changes under its clip.
-    let frame = Square(2 * N, vec![7; 16 * (N * N) as usize].into());
+    let frame = Square(S, vec![7; 4 * (S * S) as usize].into());
     let dc = g.window_dc(0x4d57_0000_0002_0001, None, false, 7).unwrap();
     g.select_clip(dc, cols, dc::RGN_COPY).unwrap();
     let visible = g.region(rows).cloned();
     g.set_vis(dc, visible);
-    let far = Rect::new(0, 0, 2 * N, 2 * N);
-    assert_eq!(g.pat_blt(dc, &m, &frame, 0, 0, 2 * N, 2 * N, rop::BLACKNESS), Err(FULL));
-    assert_eq!(g.on_surface(dc, &m, &frame, &mut |_, _, _| panic!("no clip, no drawing")), Err(FULL));
-    assert_eq!(g.flood_fill(dc, &m, &frame, (0, 0), 0x07_0707, 1), Err(FULL));
-    assert_eq!(g.clip_box(dc, &frame, SCREEN), Err(FULL));
-    assert_eq!(g.rect_visible(dc, far, &frame, SCREEN), Err(FULL));
-    assert_eq!(g.offset_clip(dc, 2, 0), Err(FULL));
-    assert_eq!(g.clip_rect(dc, far, true), Ok(region::NULLREGION), "a smaller clip is possible");
-    assert!(frame.1.borrow().iter().all(|&b| b == 7), "nothing was drawn");
-    assert_eq!(rects(&g, rows), all_rows);
+    assert_eq!(g.clip_box(dc, &frame, SCREEN).unwrap().0, region::COMPLEXREGION);
+    g.pat_blt(dc, &m, &frame, 0, 0, S, S, rop::BLACKNESS).unwrap();
+    is(&colours(&frame.1.borrow(), S), "a window", |x, y| if both(x, y) { 0 } else { 0x07_0707 });
+    let src = white(&mut g, &m, S);
+    let mask = mono(&mut g, S, |x, y| (x + y) % 4 == 0);
+    let corners = [(0, 0), (S, 0), (0, S)];
+    g.plg_blt(&m, &frame, dc, corners, src, (0, 0, S, S), mask, (0, 0)).unwrap();
+    is(&colours(&frame.1.borrow(), S), "PlgBlt", |x, y| match (both(x, y), (x + y) % 4) {
+        (true, 0) => WHITE,
+        (true, _) => 0,
+        _ => 0x07_0707,
+    });
+}
+
+/// FrameRgn's border made only as far as the surface goes is the part there
+/// of the whole one.
+#[test]
+fn a_border_on_a_part_is_part_of_the_border() {
+    let far = Rect::new(region::MIN_COORD, region::MIN_COORD, region::MAX_COORD, region::MAX_COORD);
+    let parts = [(0, 0, 30, 9), (4, 9, 8, 40), (12, 12, 13, 13), (20, 5, 45, 31), (22, 16, 24, 50)];
+    let reg = Region::union_of(&parts, &|&(l, t, r, b)| Region::from_rect(Rect::new(l, t, r, b))).unwrap();
+    for (w, h) in [(1, 1), (3, 1), (2, 7), (60, 60)] {
+        let whole = areas::border(&reg, w, h, &far).unwrap();
+        for part in
+            [Rect::new(3, 3, 25, 20), Rect::new(23, 0, 24, 60), Rect::new(-9, -9, 6, 6), Rect::new(70, 0, 80, 9)]
+        {
+            assert_eq!(areas::border(&reg, w, h, &part).unwrap(), whole.intersect_rect(part), "{w} {h} {part:?}");
+        }
+    }
+}
+
+/// MaskBlt with a checkerboard mask of 1450 by 1450 pixels: more parts than
+/// [`region::MAX_RECTS`].
+#[test]
+fn a_checkerboard_masks_every_pixel() {
+    const N: i32 = 1450;
+    let (mut g, m) = (Gdi::new(), VecMemory::new());
+    let mask = mono(&mut g, N, |x, y| (x + y) % 2 == 0);
+    let src = white(&mut g, &m, N);
+    let red = g.create_brush(0xFF).unwrap();
+    g.fill_rect(src, &m, &NoFrames, Rect::new(0, 0, N, N / 2), red).unwrap();
+    let from = |y: i32| if y < N / 2 { 0xFF_0000 } else { WHITE };
+    let frame = Square(N, vec![7; 4 * (N * N) as usize].into());
+    let window = g.window_dc(0x4d57_0000_0002_0001, None, false, 7).unwrap();
+    let dc = white(&mut g, &m, N);
+    g.pat_blt(dc, &m, &NoFrames, 0, 0, N, N, rop::BLACKNESS).unwrap();
+    let blt =
+        |g: &mut Gdi, dc, size, rop4| g.mask_blt(&m, &frame, dc, (0, 0, size, size), src, (0, 0), mask, (0, 0), rop4);
+    // SRCCOPY where the mask is 1; the destination is kept, then inverted.
+    for dc in [dc, window] {
+        blt(&mut g, dc, N, 0xAA00_0000 | rop::SRCCOPY).unwrap();
+    }
+    is(&shown(&g, dc, N), "kept", |x, y| if (x + y) % 2 == 0 { from(y) } else { 0 });
+    is(&colours(&frame.1.borrow(), N), "a window", |x, y| if (x + y) % 2 == 0 { from(y) } else { 0x07_0707 });
+    blt(&mut g, dc, N, 0x5500_0000 | rop::SRCCOPY).unwrap();
+    is(&shown(&g, dc, N), "inverted", |x, y| if (x + y) % 2 == 0 { from(y) } else { WHITE });
+    assert_eq!(g.dc(dc).unwrap().clip, None);
+
+    // Through a clip of columns, at twice the size.
+    g.pat_blt(dc, &m, &NoFrames, 0, 0, N, N, rop::BLACKNESS).unwrap();
+    let cols = lines(&mut g, N / 2, true);
+    g.select_clip(dc, cols, dc::RGN_COPY).unwrap();
+    g.dc_mut(dc).unwrap().map.world = Matrix { m11: 2.0, m22: 2.0, ..Matrix::IDENTITY };
+    blt(&mut g, dc, N, 0xAA00_0000 | rop::SRCCOPY).unwrap();
+    is(
+        &shown(&g, dc, N),
+        "twice the size",
+        |x, y| {
+            if x % 2 == 0 && (x / 2 + y / 2) % 2 == 0 { from(y / 2) } else { 0 }
+        },
+    );
+    assert_eq!(g.region(cols), g.dc(dc).unwrap().clip.as_ref(), "the clip stays");
+
+    // Onto itself, a pixel over: both operations take the source as it was.
+    let own = white(&mut g, &m, 8);
+    let stripe = g.create_brush(0).unwrap();
+    g.fill_rect(own, &m, &NoFrames, Rect::new(2, 0, 3, 8), stripe).unwrap();
+    let columns = mono(&mut g, 8, |x, _| x % 2 == 0);
+    let copy = 0xCC00_0000 | rop::SRCCOPY;
+    g.mask_blt(&m, &NoFrames, own, (1, 0, 7, 8), own, (0, 0), columns, (0, 0), copy).unwrap();
+    is(&shown(&g, own, 8), "onto itself", |x, _| if x == 3 { 0 } else { WHITE });
+}
+
+/// Which mask pixel a pixel shows, under mappings of every kind: the one
+/// whose area on the device holds it.
+#[test]
+fn a_mask_follows_the_mapping() {
+    let (mut g, m) = (Gdi::new(), VecMemory::new());
+    let dc = white(&mut g, &m, 40);
+    let turn = |a: f64, s: f64| Matrix {
+        m11: a.cos() * s,
+        m12: a.sin() * s,
+        m21: -a.sin() * s,
+        m22: a.cos() * s,
+        dx: 17.0,
+        dy: 15.0,
+    };
+    let aligned = |m11, m22| Matrix { m11, m22, dx: 20.0, dy: 20.0, ..Matrix::IDENTITY };
+    let quarter = Matrix { m11: 0.0, m12: 1.0, m21: -1.0, m22: 0.0, dx: 20.0, dy: 3.0 };
+    let sheared = Matrix { m11: 1.5, m12: 0.0, m21: 0.7, m22: 1.2, dx: 9.0, dy: 8.0 };
+    let maps = [
+        aligned(1.0, 1.0),
+        aligned(-1.0, 1.0),
+        aligned(1.7, -0.6),
+        aligned(0.3, 2.5),
+        quarter,
+        turn(0.4, 1.0),
+        turn(2.5, 2.3),
+        sheared,
+    ];
+    let (w, h) = (7, 5);
+    let on: Vec<bool> = (0..w * h).map(|k| k * k % 7 < 3).collect();
+    let area = Rect::new(0, 0, 40, 40);
+    for world in maps {
+        g.dc_mut(dc).unwrap().map.world = world;
+        let d = g.dc(dc).unwrap();
+        let got = Gdi::mask_on(d, area, Rect::sized(w, h).offset(2, -1), &on);
+        let mut want = vec![None; 40 * 40];
+        for (k, &v) in on.iter().enumerate() {
+            let (x, y) = (2 + k as i32 % w, k as i32 / w - 1);
+            for r in g.device_area(d, Rect::new(x, y, x + 1, y + 1)).intersect_rect(area).rects() {
+                for (x, y) in (r.top..r.bottom).flat_map(|y| (r.left..r.right).map(move |x| (x, y))) {
+                    want[(y * 40 + x) as usize] = Some(v);
+                }
+            }
+        }
+        assert!(want.iter().flatten().count() > 5, "{world:?}");
+        assert_eq!(got, want, "{world:?}");
+    }
 }
 
 /// Shapes with millions of rows, of which a small window shows a few: they

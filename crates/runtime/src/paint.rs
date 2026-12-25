@@ -16,7 +16,7 @@ use gdi::objects::{Frames, err};
 use gdi::rect::Rect;
 use gdi::region::Region;
 use guest_mem::{GuestMemoryExt, GuestPtr, field};
-use nt_layer::windows::Clip;
+use nt_layer::windows::{Clip, Desktop};
 use nt_types::abi::{self, PaintStruct};
 use nt_types::window::{self as op, DibPrepare, FreeBits, PaintRecord, StretchDibits};
 use platform::video::{Frame, SharedFrame};
@@ -91,6 +91,73 @@ fn i(v: u64) -> i32 {
     v as i32
 }
 
+/// Where window `hwnd`'s DCs draw (M9 Task 26, D366): its top-level
+/// frame, its origin there and its visible region; a window DC
+/// (`whole`) starts at its window rectangle: a top-level window's
+/// sees its native rectangle (the menu bar and the client), the rest
+/// of its frame being the compositor's.
+///
+/// `ui` is the caller's lock: what else it takes from the window (an update
+/// region, a rectangle) belongs to the same moment as the place, whatever
+/// another thread does to the window (D1310).
+fn dc_place(ui: &mut Desktop, hwnd: u64, whole: bool) -> std::result::Result<Option<Placed>, u32> {
+    let Ok(w) = ui.windows.get(hwnd) else { return Ok(None) };
+    let mut clip = Clip::of_style(w.style, whole);
+    // A top-level window's window DC draws over its children (D366).
+    clip.children &= !(whole && w.parent == 0);
+    dc_place_ex(ui, hwnd, clip, false)
+}
+
+/// [`dc_place`] under GetDCEx's clipping choices (M9 Task 46, D443);
+/// `unlocked` is DCX_LOCKWINDOWUPDATE, which draws although
+/// LockWindowUpdate holds the window. `None` for a window that is gone.
+/// A visible region past the limit is ERROR_NOT_ENOUGH_MEMORY (D1310):
+/// without it the DC would draw over other windows.
+fn dc_place_ex(ui: &mut Desktop, hwnd: u64, clip: Clip, unlocked: bool) -> std::result::Result<Option<Placed>, u32> {
+    match place_of(ui, hwnd, clip, unlocked) {
+        Ok(p) => Ok(Some(p)),
+        Err(err::NOT_ENOUGH_MEMORY) => Err(err::NOT_ENOUGH_MEMORY),
+        Err(_) => Ok(None),
+    }
+}
+
+fn place_of(ui: &mut Desktop, hwnd: u64, clip: Clip, unlocked: bool) -> std::result::Result<Placed, u32> {
+    // LockWindowUpdate (D401): the locked window's DCs and its
+    // descendants' draw nothing, and the unlock repaints it.
+    let locked = ui.windows.locked;
+    if !unlocked
+        && locked != 0
+        && (locked == hwnd || ui.windows.is_child(locked, hwnd))
+        && ui.windows.get(locked).is_ok()
+    {
+        ui.windows.lock_drawn = true;
+        let p = ui.windows.place_ex(hwnd, clip)?;
+        return Ok((p.root, p.origin, Some(Region::default())));
+    }
+    let w = ui.windows.get(hwnd)?;
+    if w.parent != 0 && !ui.windows.visible_tree(hwnd)? {
+        // Nothing of a child shows while it or a window above it is
+        // hidden, so its DCs draw nothing (D1142): without this they
+        // would draw in the top-level frame.
+        let p = ui.windows.place_ex(hwnd, clip)?;
+        return Ok((p.root, p.origin, Some(Region::default())));
+    }
+    if clip.window && w.parent == 0 {
+        // A top-level window's window DC sees its native rectangle.
+        let p = ui.windows.place_ex(hwnd, clip)?;
+        let n = w.geo.native_rect();
+        let native = Rect::new(n.left, n.top, n.right, n.bottom);
+        let vis = p.vis.map_or_else(|| Region::from_rect(native), |v| v.intersect_rect(native));
+        return Ok((p.root, p.origin, Some(vis)));
+    }
+    if clip == Clip::of_style(w.style, false) {
+        let p = ui.windows.dc_place(hwnd)?;
+        return Ok((p.root, p.origin, p.vis));
+    }
+    let p = ui.windows.place_ex(hwnd, clip)?;
+    Ok((p.root, p.origin, p.vis))
+}
+
 impl<H: Host> Runtime<H> {
     fn paint_tid(&self) -> u32 {
         self.tid()
@@ -135,75 +202,6 @@ impl<H: Host> Runtime<H> {
         self.mem.write_pod(GuestPtr::new(at), &FreeBits { base, len }).map_err(|_| BAD_POINTER)
     }
 
-    /// A window's frame: made at creation, black, the client's size.
-    /// Where window `hwnd`'s DCs draw (M9 Task 26, D366): its top-level
-    /// frame, its origin there and its visible region; a window DC
-    /// (`whole`) starts at its window rectangle: a top-level window's
-    /// sees its native rectangle (the menu bar and the client), the rest
-    /// of its frame being the compositor's.
-    fn dc_place(&self, hwnd: u64, whole: bool) -> std::result::Result<Option<Placed>, u32> {
-        let clip = {
-            let ui = lock(&self.windows);
-            let Ok(w) = ui.windows.get(hwnd) else { return Ok(None) };
-            let mut c = Clip::of_style(w.style, whole);
-            // A top-level window's window DC draws over its children (D366).
-            c.children &= !(whole && w.parent == 0);
-            c
-        };
-        self.dc_place_ex(hwnd, clip, false)
-    }
-
-    /// [`Self::dc_place`] under GetDCEx's clipping choices (M9 Task 46,
-    /// D443); `unlocked` is DCX_LOCKWINDOWUPDATE, which draws although
-    /// LockWindowUpdate holds the window. `None` for a window that is gone.
-    /// A visible region past the limit is ERROR_NOT_ENOUGH_MEMORY (D1310):
-    /// without it the DC would draw over other windows.
-    fn dc_place_ex(&self, hwnd: u64, clip: Clip, unlocked: bool) -> std::result::Result<Option<Placed>, u32> {
-        match self.place_of(hwnd, clip, unlocked) {
-            Ok(p) => Ok(Some(p)),
-            Err(err::NOT_ENOUGH_MEMORY) => Err(err::NOT_ENOUGH_MEMORY),
-            Err(_) => Ok(None),
-        }
-    }
-
-    fn place_of(&self, hwnd: u64, clip: Clip, unlocked: bool) -> std::result::Result<Placed, u32> {
-        let mut ui = lock(&self.windows);
-        // LockWindowUpdate (D401): the locked window's DCs and its
-        // descendants' draw nothing, and the unlock repaints it.
-        let locked = ui.windows.locked;
-        if !unlocked
-            && locked != 0
-            && (locked == hwnd || ui.windows.is_child(locked, hwnd))
-            && ui.windows.get(locked).is_ok()
-        {
-            ui.windows.lock_drawn = true;
-            let p = ui.windows.place_ex(hwnd, clip)?;
-            return Ok((p.root, p.origin, Some(Region::default())));
-        }
-        let w = ui.windows.get(hwnd)?;
-        if w.parent != 0 && !ui.windows.visible_tree(hwnd)? {
-            // Nothing of a child shows while it or a window above it is
-            // hidden, so its DCs draw nothing (D1142): without this they
-            // would draw in the top-level frame.
-            let p = ui.windows.place_ex(hwnd, clip)?;
-            return Ok((p.root, p.origin, Some(Region::default())));
-        }
-        if clip.window && w.parent == 0 {
-            // A top-level window's window DC sees its native rectangle.
-            let p = ui.windows.place_ex(hwnd, clip)?;
-            let n = w.geo.native_rect();
-            let native = Rect::new(n.left, n.top, n.right, n.bottom);
-            let vis = p.vis.map_or_else(|| Region::from_rect(native), |v| v.intersect_rect(native));
-            return Ok((p.root, p.origin, Some(vis)));
-        }
-        if clip == Clip::of_style(w.style, false) {
-            let p = ui.windows.dc_place(hwnd)?;
-            return Ok((p.root, p.origin, p.vis));
-        }
-        let p = ui.windows.place_ex(hwnd, clip)?;
-        Ok((p.root, p.origin, p.vis))
-    }
-
     /// GetDCEx (M9 Task 46, D443), and GetDC and GetWindowDC through it
     /// (`use_style`: the clipping comes from the window's styles and its
     /// class's CS_PARENTDC, Learn's "Window Classes" and GetDC).
@@ -219,8 +217,8 @@ impl<H: Host> Runtime<H> {
             }
             return Ok(h);
         }
-        let (own, clip, client_off, origin_screen, update) = {
-            let ui = lock(&self.windows);
+        let (own, client_off, origin_screen, update, place) = {
+            let mut ui = lock(&self.windows);
             let w = ui.windows.get(hwnd)?;
             let class_style = ui.windows.class(w.class)?.style;
             let parent_clips = w.parent != 0 && ui.windows.get(w.parent).is_ok_and(|p| p.style & WS_CLIPCHILDREN != 0);
@@ -246,9 +244,10 @@ impl<H: Host> Runtime<H> {
             let c = w.geo.client;
             let origin_screen = if window { (sr.left, sr.top) } else { (sr.left + c.left, sr.top + c.top) };
             let client_off = if window { (c.left, c.top) } else { (0, 0) };
-            (own, clip, client_off, origin_screen, w.update.clone())
+            let update = w.update.clone();
+            let place = dc_place_ex(&mut ui, hwnd, clip, flags & DCX_LOCKWINDOWUPDATE != 0)?;
+            (own, client_off, origin_screen, update, place)
         };
-        let place = self.dc_place_ex(hwnd, clip, flags & DCX_LOCKWINDOWUPDATE != 0)?;
         let mut g = lock(&self.gdi);
         // What the flags take from the visible region, in DC coordinates.
         let all =
@@ -273,7 +272,7 @@ impl<H: Host> Runtime<H> {
         }
         let place = match place {
             Some((root, o, Some(v))) if extra.is_some() => {
-                Some((root, o, Some(v.intersect(&extra.unwrap_or_default())?)))
+                Some((root, o, Some(v.intersect_on(&extra.unwrap_or_default(), &v.bounds())?)))
             }
             Some((root, o, v)) => Some((root, o, v.or(extra))),
             None => None,
@@ -379,16 +378,18 @@ impl<H: Host> Runtime<H> {
             op::GET_DC => self.get_dc_ex(a[0], a[1] as u32, a[2], a[3] != 0, tid),
             op::RELEASE_DC => lock(&self.gdi).release_dc(a[1], tid).map(|()| 1),
             op::BEGIN_PAINT => (|| {
-                // Before the update region is taken: a paint that fails here
-                // leaves it.
-                let place = self.dc_place(a[0], false)?;
-                let (update, erase, frame, unerased, own) = {
+                let (place, update, erase, frame, unerased, own) = {
+                    // The DC's clip and the update region are of one moment:
+                    // a window that grew between them would lose what it
+                    // gained, validated here and outside the DC. The place
+                    // first: a paint that fails there leaves the region.
                     let mut ui = lock(&self.windows);
+                    let place = dc_place(&mut ui, a[0], false)?;
                     let w = ui.windows.get_mut(a[0])?;
                     let class = w.class;
                     let (u, e, f, n) = w.begin_paint();
                     let own = ui.windows.class(class)?.style & 0x60 != 0;
-                    (u, e, f, n, own)
+                    (place, u, e, f, n, own)
                 };
                 let hdc = {
                     let mut g = lock(&self.gdi);
@@ -468,35 +469,33 @@ impl<H: Host> Runtime<H> {
             })(),
             op::ERASE_NOW => (|| {
                 let ctx = nt_layer::CallCtx { pid: self.ctx.pid, tid };
-                let (update, erase, frame) = {
+                let (update, frame) = {
                     let mut ui = lock(&self.windows);
                     let w = ui.windows.owned(a[0], ctx)?;
+                    let frame = std::mem::take(&mut w.frame);
                     // SWP_FRAMECHANGED erases the whole client once (M9 Task 25).
-                    if std::mem::take(&mut w.geo.erase_once) {
+                    let once = w.geo.erase_once;
+                    let update = if once { Region::from_rect(w.client()) } else { w.update.clone() };
+                    let erase = once || (w.erase && !update.is_empty());
+                    // Placed with the update region, as BeginPaint's DC. When
+                    // no DC can be placed (D1310) the erase stays due, and
+                    // BeginPaint reports the failure.
+                    let place = if erase { dc_place(&mut ui, a[0], false).ok() } else { None };
+                    if place.is_some() || !erase {
                         // The background is erased now; BeginPaint does not again.
-                        w.erase = false;
-                        (Region::from_rect(w.client()), true, std::mem::take(&mut w.frame))
-                    } else {
-                        let erase = std::mem::take(&mut w.erase) && !w.update.is_empty();
-                        (w.update.clone(), erase, std::mem::take(&mut w.frame))
+                        let w = ui.windows.owned(a[0], ctx)?;
+                        (w.geo.erase_once, w.erase) = (false, false);
                     }
+                    (place.map(|p| (update, p)), frame)
                 };
-                let hdc = match erase.then(|| self.dc_place(a[0], false)) {
-                    Some(Ok(place)) => {
+                let hdc = match update {
+                    Some((update, place)) => {
                         let mut g = lock(&self.gdi);
                         let h = g.window_dc(a[0], Some(update), false, tid)?;
                         if let Some((root, o, v)) = place {
                             g.set_place(h, root, o, v);
                         }
                         h
-                    }
-                    // No DC can be placed (D1310): the erase stays due, and
-                    // BeginPaint reports the failure.
-                    Some(Err(_)) => {
-                        if let Ok(w) = lock(&self.windows).windows.owned(a[0], ctx) {
-                            w.erase = true;
-                        }
-                        0
                     }
                     None => 0,
                 };

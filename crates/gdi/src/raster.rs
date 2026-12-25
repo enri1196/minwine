@@ -353,14 +353,14 @@ pub fn rounded_region(
 }
 
 /// The pixels of `rows` with a 4-neighbour outside: a one-pixel outline
-/// of a filled shape.
-pub fn boundary(rows: &Rows) -> Result<Region, TooLarge> {
+/// of a filled shape, made for drawing within `limit`.
+pub fn boundary(rows: &Rows, limit: &Rect) -> Result<Region, TooLarge> {
     let r = region(rows);
     let mut inner = r.clone();
     for (dx, dy) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
-        inner = inner.intersect(&r.offset(dx, dy))?;
+        inner = inner.intersect_on(&r.offset(dx, dy), limit)?;
     }
-    r.subtract(&inner)
+    r.subtract_on(&inner, limit)
 }
 
 /// End caps of geometric pens.
@@ -758,7 +758,7 @@ mod tests {
             }
         }
         assert!(!r.contains(1, 1) && r.contains(5, 4));
-        let b = boundary(&rows).unwrap();
+        let b = boundary(&rows, &region(&rows).bounds()).unwrap();
         assert!(b.contains(1, 4) && b.contains(10, 4) && !b.contains(5, 4));
     }
 

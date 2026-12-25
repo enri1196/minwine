@@ -410,7 +410,14 @@ impl Gdi {
             }
             _ => ((r - l) / 2.0, (b - t) / 2.0),
         };
-        let limit = self.limit_on(&dc, frames);
+        let out = if pen.null || pen.thin { 2 } else { xform::round(pen.width).saturating_add(2) };
+        let extent = Rect::new(
+            d.left.saturating_sub(out),
+            d.top.saturating_sub(out),
+            d.right.saturating_add(out),
+            d.bottom.saturating_add(out),
+        );
+        let limit = self.limit_on(&dc, frames, extent);
         // Grown one pixel so the outline is found at the limit's edges.
         let wide = Rect::new(limit.left - 1, limit.top - 1, limit.right + 1, limit.bottom + 1);
         let rounded = |e: f64| {
@@ -422,13 +429,13 @@ impl Gdi {
             (Region::new(), raster::region(&rounded(0.5)))
         } else if pen.thin {
             let s = rounded(0.5);
-            let o = raster::boundary(&s)?;
-            let a = raster::region(&s).subtract(&o)?;
+            let o = raster::boundary(&s, &wide)?;
+            let a = raster::region(&s).subtract_on(&o, &wide)?;
             (o, a)
         } else {
             let h = pen.width / 2.0;
             let inner = raster::region(&rounded(-h));
-            (raster::region(&rounded(h)).subtract(&inner)?, inner)
+            (raster::region(&rounded(h)).subtract_on(&inner, &wide)?, inner)
         };
         let (outline, area) = match shape {
             Shape::Arc(close, from, to) => {
@@ -477,21 +484,21 @@ impl Gdi {
         };
         let (e0, e1) = (edge(a0), edge(a1));
         let sector = filled(sector);
-        let outline = outline.intersect(&sector)?;
+        let outline = outline.intersect_on(&sector, &limit)?;
         let (area, lines) = match close {
             Close::Open => return Ok((outline, Region::new())),
-            Close::Pie => (area.intersect(&sector)?, vec![e0, c, e1]),
+            Close::Pie => (area.intersect_on(&sector, &limit)?, vec![e0, c, e1]),
             Close::Chord => {
                 // The arc's side of the chord: the sector less the triangle
                 // to the centre, or with it when the arc is past a half
                 // turn.
                 let triangle = filled(vec![c, e0, e1]);
                 let part = if (a1 - a0).rem_euclid(std::f64::consts::TAU) > std::f64::consts::PI {
-                    sector.union(&triangle)?
+                    sector.union_on(&triangle, &limit)?
                 } else {
-                    sector.subtract(&triangle)?
+                    sector.subtract_on(&triangle, &limit)?
                 };
-                (area.intersect(&part)?, vec![e0, e1])
+                (area.intersect_on(&part, &limit)?, vec![e0, e1])
             }
         };
         if pen.null {
@@ -509,8 +516,8 @@ impl Gdi {
         } else {
             raster::stroke(&lines, false, &pen.stroke(dc), limit, &mut rows);
         }
-        let outline = outline.union(&raster::region(&rows))?;
-        let area = area.subtract(&outline)?;
+        let outline = outline.union_on(&raster::region(&rows), &limit)?;
+        let area = area.subtract_on(&outline, &limit)?;
         Ok((outline, area))
     }
 

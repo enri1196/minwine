@@ -1616,6 +1616,15 @@ impl Windows {
             let size = w.geo.client;
             Region::from_rect(Rect::new(cx, cy, cx + size.width(), cy + size.height()))
         };
+        // A child shows only within its top-level window's client: what its
+        // visible region is made on.
+        let vis = if w.parent != 0 {
+            let (_, x, y) = self.client_in_root(root)?;
+            let c = self.get(root)?.geo.client;
+            vis.intersect_rect(Rect::new(x, y, x + c.width(), y + c.height()))
+        } else {
+            vis
+        };
         let vis = if parent_clip {
             // Its siblings and children still go when the flags ask.
             self.clipped_own(hwnd, vis, clip)?
@@ -1645,10 +1654,12 @@ impl Windows {
     /// names (`clip.siblings` for `hwnd` itself), less the visible children
     /// under `clip.children`; with `own`, within `hwnd`'s own window
     /// region, and nothing for a layered child that shows nothing (D443).
-    /// ERROR_NOT_ENOUGH_MEMORY when the regions of windows make it more than
-    /// a region may be (D1310).
+    /// As for drawing (D1310), it may have as many rectangles as its bounds
+    /// have pixels; only for a window larger than any surface can it be
+    /// ERROR_NOT_ENOUGH_MEMORY.
     fn clipped(&self, hwnd: u64, vis: Region, clip: Clip, own: bool) -> Result<Region> {
         let w = self.get(hwnd)?;
+        let area = vis.bounds();
         let mut vis = vis;
         if own {
             if w.parent != 0 && w.layered_hidden() {
@@ -1656,7 +1667,7 @@ impl Windows {
             }
             if let Some((rgn, _)) = &w.region {
                 let (_, r) = self.rect_in_root(hwnd)?;
-                vis = vis.intersect(&rgn.offset(r.left, r.top))?;
+                vis = vis.intersect_on(&rgn.offset(r.left, r.top), &area)?;
             }
         }
         let mut node = hwnd;
@@ -1671,7 +1682,7 @@ impl Windows {
             vis = vis.intersect_rect(Rect::new(px, py, px + pc.width(), py + pc.height()));
             if let Some((rgn, _)) = &p.region {
                 let (_, r) = self.rect_in_root(n.parent)?;
-                vis = vis.intersect(&rgn.offset(r.left, r.top))?;
+                vis = vis.intersect_on(&rgn.offset(r.left, r.top), &area)?;
             }
             if p.parent != 0 && p.layered_hidden() {
                 return Ok(Region::new());
@@ -1680,7 +1691,7 @@ impl Windows {
             if siblings {
                 for &sib in p.children.iter().take_while(|k| **k != node) {
                     if self.shown(sib) {
-                        vis = vis.subtract(&self.covered(sib)?)?;
+                        vis = vis.subtract_on(&self.covered(sib)?, &area)?;
                     }
                 }
             }
@@ -1689,7 +1700,7 @@ impl Windows {
         if clip.children {
             for &k in &w.children {
                 if self.shown(k) {
-                    vis = vis.subtract(&self.covered(k)?)?;
+                    vis = vis.subtract_on(&self.covered(k)?, &area)?;
                 }
             }
         }
@@ -1700,6 +1711,7 @@ impl Windows {
     /// asks (DCX_PARENTCLIP's area, already the parent's visible region).
     fn clipped_own(&self, hwnd: u64, vis: Region, clip: Clip) -> Result<Region> {
         let w = self.get(hwnd)?;
+        let area = vis.bounds();
         let mut vis = vis;
         if w.layered_hidden() {
             return Ok(Region::new());
@@ -1707,14 +1719,14 @@ impl Windows {
         if clip.siblings && w.parent != 0 {
             for &sib in self.get(w.parent)?.children.iter().take_while(|k| **k != hwnd) {
                 if self.shown(sib) {
-                    vis = vis.subtract(&self.covered(sib)?)?;
+                    vis = vis.subtract_on(&self.covered(sib)?, &area)?;
                 }
             }
         }
         if clip.children {
             for &k in &w.children {
                 if self.shown(k) {
-                    vis = vis.subtract(&self.covered(k)?)?;
+                    vis = vis.subtract_on(&self.covered(k)?, &area)?;
                 }
             }
         }
@@ -2535,10 +2547,11 @@ mod paint_tests {
         assert!(w.erase);
     }
 
-    /// D1310: a DC whose visible region would be past the limit cannot be
-    /// placed.
+    /// D1310: a visible region has as many parts as the window's pixels make;
+    /// one of a window larger than a surface can be is refused past the limit
+    /// of the regions programs make, and no DC is placed.
     #[test]
-    fn window_regions_past_the_limit_place_no_dc() {
+    fn window_regions_make_a_dc_as_far_as_a_surface_goes() {
         let mut s = Windows::default();
         let a = s.register(window_class()).unwrap();
         let ctx = CallCtx { pid: 1, tid: 2 };
@@ -2554,6 +2567,16 @@ mod paint_tests {
         s.get_mut(child).unwrap().region = Some((lines(1100, false), 7));
         assert!(s.dc_place(top).is_ok() && s.dc_place(child).is_ok());
         s.get_mut(top).unwrap().region = Some((lines(1100, true), 8));
+        for h in [top, child] {
+            let vis = s.dc_place(h).unwrap().vis.unwrap();
+            assert!(vis.contains(2, 1) == (h == top) && vis.contains(2, 2) == (h == child));
+            assert_eq!(vis.rects().len(), 1100 * 1100);
+        }
+        for h in [top, child] {
+            let w = s.get_mut(h).unwrap();
+            w.geo.rect = display::Rect::sized(0, 0, 1 << 20, 1 << 20);
+            w.geo.client = w.geo.rect;
+        }
         assert_eq!(s.dc_place(top).err(), Some(8));
         assert_eq!(s.dc_place(child).err(), Some(8));
     }

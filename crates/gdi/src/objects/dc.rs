@@ -301,13 +301,19 @@ impl Gdi {
     }
 
     /// [`Gdi::limit`], and for a window DC without a visible region, whose
-    /// size is only the frame's, within the frame: a shape far taller than
-    /// the window would otherwise take a rectangle for each of its rows and
-    /// be refused ([`region::MAX_RECTS`]).
-    pub(super) fn limit_on(&self, dc: &Dc, frames: &dyn Frames) -> Rect {
+    /// size is only the frame's, within the frame: a drawing far larger than
+    /// the window would otherwise be made in full, and be refused past
+    /// [`region::MAX_RECTS`] rectangles. The frame is looked up only for a
+    /// drawing whose extent, `shape`, has more pixels than that.
+    pub(super) fn limit_on(&self, dc: &Dc, frames: &dyn Frames, shape: Rect) -> Rect {
         let r = self.limit(dc);
+        let s = shape.intersect(&r);
         match &dc.kind {
-            DcKind::Window(w) if w.vis.is_none() && w.place_vis.is_none() => {
+            DcKind::Window(w)
+                if w.vis.is_none()
+                    && w.place_vis.is_none()
+                    && s.width() as usize * s.height() as usize > region::MAX_RECTS =>
+            {
                 r.intersect(&self.surface_bounds(dc, frames, r))
             }
             _ => r,
@@ -349,7 +355,8 @@ impl Gdi {
     pub fn rect_visible(&self, hdc: Handle, r: Rect, frames: &dyn Frames, screen: Rect) -> Result<bool, Failed> {
         let dc = self.dc(hdc).ok_or(err::INVALID_HANDLE)?;
         let area = self.device_area(dc, r.normalized());
-        Ok(!self.visible(dc, frames, screen)?.intersect(&area)?.is_empty())
+        let v = self.visible(dc, frames, screen)?;
+        Ok(!v.intersect_on(&area, &v.bounds())?.is_empty())
     }
 
     // ------------------------------------------------------------ palettes

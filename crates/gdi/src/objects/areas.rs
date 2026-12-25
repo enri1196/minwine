@@ -16,12 +16,15 @@ pub mod paint {
     pub const INVERT: u32 = 3;
 }
 
+/// The most pixels a MaskBlt with a mask draws at once.
+const MAX_MASKED: usize = 1 << 32;
+
 /// ExtFloodFill's FLOODFILLSURFACE; FLOODFILLBORDER is 0.
 const FLOOD_SURFACE: u32 = 1;
 
-/// The points of `reg` closer than `w` and `h` pixels to its outside: the
-/// part of it that its complement, grown by that much, covers.
-fn border(reg: &Region, w: i32, h: i32) -> Result<Region, TooLarge> {
+/// The points of `reg` within `area` closer than `w` and `h` pixels to its
+/// outside: the part of it that its complement, grown by that much, covers.
+pub(super) fn border(reg: &Region, w: i32, h: i32, area: &Rect) -> Result<Region, TooLarge> {
     let b = reg.bounds();
     let grow = |r: &Rect, w: i32, h: i32| {
         Rect::new(
@@ -32,20 +35,42 @@ fn border(reg: &Region, w: i32, h: i32) -> Result<Region, TooLarge> {
         )
     };
     // One pixel of outside on each side is enough to grow from.
-    let around = grow(&b, 1, 1);
-    let outside = Region::from_rect(around).subtract(reg)?;
-    let near = Region::union_of(outside.rects(), &|r| Region::from_rect(grow(r, w, h)))?;
-    reg.intersect(&near)
+    let around = grow(&b, 1, 1).intersect(&grow(area, w, h));
+    let outside = Region::from_rect(around).subtract_on(reg, &around)?;
+    let near = Region::union_of_on(outside.rects(), &|r| Region::from_rect(grow(r, w, h).intersect(area)), area)?;
+    reg.intersect_on(&near, area)
 }
 
 impl Gdi {
-    /// A device region made of a logical one: each rectangle's corners
-    /// mapped.
-    fn region_to_device(&self, dc: &Dc, reg: &Region) -> Result<Region, TooLarge> {
+    /// A device region made of a logical one, for drawing within `limit`:
+    /// each rectangle's corners mapped.
+    fn region_to_device(&self, dc: &Dc, reg: &Region, limit: &Rect) -> Result<Region, TooLarge> {
         match dc.map.translation() {
             Some((tx, ty)) => Ok(reg.offset(tx, ty)),
-            None => Region::union_of(reg.rects(), &|&r| self.device_area(dc, r)),
+            None => Region::union_of_on(reg.rects(), &|&r| self.device_area(dc, r).intersect_rect(*limit), limit),
         }
+    }
+
+    /// A rectangle that holds every logical point which `dc` maps into `r`.
+    fn logical_bounds(dc: &Dc, r: Rect) -> Rect {
+        if let Some((tx, ty)) = dc.map.translation() {
+            return r.offset(tx.saturating_neg(), ty.saturating_neg());
+        }
+        let Some(inv) = dc.map.matrix().invert() else {
+            return Rect::new(i32::MIN, i32::MIN, i32::MAX, i32::MAX);
+        };
+        // A device pixel more on each side for rounding, and a logical one.
+        let (l, t, r, b) =
+            (f64::from(r.left) - 1.0, f64::from(r.top) - 1.0, f64::from(r.right) + 1.0, f64::from(r.bottom) + 1.0);
+        let at = [(l, t), (r, t), (l, b), (r, b)].map(|(x, y)| inv.apply(x, y));
+        let of = |f: fn(f64, f64) -> f64, v: [f64; 4]| v.into_iter().reduce(f).unwrap_or(0.0);
+        let (xs, ys) = (at.map(|p| p.0), at.map(|p| p.1));
+        Rect::new(
+            xform::round(of(f64::min, xs).floor() - 1.0),
+            xform::round(of(f64::min, ys).floor() - 1.0),
+            xform::round(of(f64::max, xs).ceil() + 1.0),
+            xform::round(of(f64::max, ys).ceil() + 1.0),
+        )
     }
 
     /// FillRgn, FrameRgn, PaintRgn and InvertRgn (Learn): `op` of
@@ -63,6 +88,7 @@ impl Gdi {
     ) -> Result<(), Failed> {
         let dc = self.live_dc(hdc).ok_or(err::INVALID_HANDLE)?.clone();
         let reg = self.region(hrgn).ok_or(err::INVALID_HANDLE)?.clone();
+        let limit = self.limit_on(&dc, frames, self.dc_bounds(&dc));
         let (reg, value, rop3) = match op {
             paint::FILL => (reg, self.brush_of(brush).ok_or(err::INVALID_HANDLE)?, 0xF0),
             paint::FRAME => {
@@ -70,13 +96,14 @@ impl Gdi {
                     return Err(0);
                 }
                 let b = self.brush_of(brush).ok_or(err::INVALID_HANDLE)?;
-                (border(&reg, w.saturating_abs(), h.saturating_abs())?, b, 0xF0)
+                let within = Self::logical_bounds(&dc, limit);
+                (border(&reg, w.saturating_abs(), h.saturating_abs(), &within)?, b, 0xF0)
             }
             paint::PAINT => (reg, dc.brush_value.clone(), shapes::rop2_to_rop3(dc.rop2)),
             paint::INVERT => (reg, dc.brush_value.clone(), 0x55),
             _ => return Err(err::INVALID_PARAMETER),
         };
-        let area = self.region_to_device(&dc, &reg)?;
+        let area = self.region_to_device(&dc, &reg, &limit)?;
         if area.is_empty() {
             return Ok(());
         }
@@ -102,25 +129,17 @@ impl Gdi {
         let (px, py) = dc.map.to_device(x, y);
         let rgb = self.rgb_in(&dc, color);
         let mut rows = Rows::new();
-        let mut refused = None;
         self.on_surface(hdc, mem, frames, &mut |s, clip, (ox, oy)| {
             let bounds = s.layout.bounds();
-            let clip = match Region::union_of(clip, &|&c| Region::from_rect(c)) {
-                Ok(c) => c.intersect_rect(bounds),
-                Err(e) => {
-                    refused = Some(e);
-                    return Ok(Rect::default());
-                }
-            };
             let start = (px.saturating_add(ox), py.saturating_add(oy));
-            if !clip.contains(start.0, start.1) {
+            if !clip.iter().any(|c| c.contains(start.0, start.1)) {
                 return Ok(Rect::default());
             }
             let (w, h) = (bounds.width() as usize, bounds.height() as usize);
             let want = s.pixel.decode(s.pixel.encode(rgb));
             // Every pixel that may be filled and is not yet.
             let mut open = vec![false; w * h];
-            for r in clip.rects() {
+            for r in clip {
                 for yy in r.top..r.bottom {
                     let raw = crate::format::read_row(
                         s.bits,
@@ -154,9 +173,6 @@ impl Gdi {
             }
             Ok(Rect::default())
         })?;
-        if let Some(e) = refused {
-            return Err(e.into());
-        }
         let area = raster::region(&rows);
         if area.is_empty() {
             return Err(0);
@@ -195,34 +211,92 @@ impl Gdi {
         if m.layout.bounds().intersect(&used) != used {
             return Err(err::INVALID_PARAMETER);
         }
-        let mut rows = Rows::new();
+        let mut on: Vec<bool> = Vec::with_capacity(w as usize * h as usize);
         for j in 0..h {
             let raw = self.bitmap_row(mem, m, (my + j) as u32, mx as u32, (mx + w) as u32)?;
-            for (i, v) in raw.into_iter().enumerate() {
-                if v & 1 != 0 {
-                    let at = x.saturating_add(i as i32);
-                    raster::add_span(&mut rows, y.saturating_add(j), at, at.saturating_add(1));
+            on.extend(raw.into_iter().map(|v| v & 1 != 0));
+        }
+        // Each pixel takes one of the two operations by its own mask pixel,
+        // so no region is made of the mask (D1310), and both take the source
+        // as it was before the first drew.
+        let (fore, back) = (rop::index(fore), rop::index((rop4 >> 24) << 16));
+        let r = if rop::uses_source(fore) { fore } else { back };
+        let plan = self.blt_plan(dst, (x, y, w, h), src, (sx, sy, w, h), r, false)?;
+        let area = plan.dest.intersect(&self.limit_on(&dc, frames, plan.dest));
+        if area.is_empty() {
+            return Ok(());
+        }
+        let n = area.width() as usize * area.height() as usize;
+        if n > MAX_MASKED {
+            return Err(err::NOT_ENOUGH_MEMORY);
+        }
+        let on = Self::mask_on(&dc, area, Rect::sized(w, h).offset(x, y), &on);
+        let source = std::cell::OnceCell::new();
+        for (r, one) in [(fore, true), (back, false)] {
+            if !on.contains(&Some(one)) {
+                continue;
+            }
+            let f = |g: &Gdi, pixel: &Pixel, area: Rect| {
+                let mut out = if rop::uses_source(r) {
+                    if source.get().is_none() {
+                        let _ = source.set(g.gather_dc(src, mem, frames, &plan, pixel, area)?);
+                    }
+                    source.get().expect("set").clone()
+                } else {
+                    Gathered { area, vals: vec![0; n], present: None }
+                };
+                let mut present = out.present.take().unwrap_or_else(|| vec![true; n]);
+                present.iter_mut().zip(&on).for_each(|(p, &m)| *p &= m == Some(one));
+                out.present = Some(present);
+                Ok(DrawSource::Read(Gather::Vals(out)))
+            };
+            self.draw(dst, mem, frames, area, r, None, Some(&f))?;
+        }
+        Ok(())
+    }
+
+    /// For each pixel of `area` (device units) the mask pixel it shows, `on`
+    /// being the mask over the logical rectangle `rect`; `None` outside it.
+    pub(super) fn mask_on(dc: &Dc, area: Rect, rect: Rect, on: &[bool]) -> Vec<Option<bool>> {
+        let (w, h) = (rect.width(), rect.height());
+        let mut out = vec![None; area.width() as usize * area.height() as usize];
+        let rows = out.chunks_mut(area.width() as usize);
+        if dc.map.axis_aligned() {
+            // The mask pixel each column and each row shows: the device
+            // rectangles of the mask's pixels, one axis at a time.
+            let axis = |n: i32, from: i32, to: i32, edge: &dyn Fn(i32) -> i32| {
+                let mut v = vec![None; (to - from) as usize];
+                for i in 0..n {
+                    let (a, b) = (edge(i), edge(i + 1));
+                    for p in a.min(b).max(from)..a.max(b).min(to) {
+                        v[(p - from) as usize] = Some(i as usize);
+                    }
+                }
+                v
+            };
+            let edge = |i: i32| dc.map.to_device(rect.left.saturating_add(i), rect.top.saturating_add(i));
+            let cols = axis(w, area.left, area.right, &|i| edge(i).0);
+            let lines = axis(h, area.top, area.bottom, &|i| edge(i).1);
+            for (row, j) in rows.zip(lines) {
+                let Some(j) = j else { continue };
+                row.iter_mut().zip(&cols).for_each(|(o, i)| *o = i.map(|i| on[j * w as usize + i]));
+            }
+        } else if let Some(inv) = dc.map.matrix().invert() {
+            // The mask pixel under the pixel's point, one on a left or top
+            // edge being inside and one on a right or bottom edge outside
+            // (as `raster` fills areas).
+            const IN: f64 = 1e-6;
+            for (row, y) in rows.zip(area.top..) {
+                for (o, x) in row.iter_mut().zip(area.left..) {
+                    let (u, v) = inv.apply(f64::from(x) + IN, f64::from(y) + IN);
+                    let (u, v) = ((u - f64::from(rect.left)).floor(), (v - f64::from(rect.top)).floor());
+                    if (0.0..f64::from(w)).contains(&u) && (0.0..f64::from(h)).contains(&v) {
+                        *o = Some(on[v as usize * w as usize + u as usize]);
+                    }
                 }
             }
         }
-        let ones = self.region_to_device(&dc, &raster::region(&rows))?;
-        let zeros = self.device_area(&dc, Rect::sized(w, h).offset(x, y)).subtract(&ones)?;
-        // The DC's clip narrowed to each part for its blit, both parts
-        // before anything is drawn.
-        let within = |part: Region| dc.clip.as_ref().map_or(Ok(part.clone()), |c| part.intersect(c));
-        let (ones, zeros) = (within(ones)?, within(zeros)?);
-        let mut done = Ok(());
-        for (part, rop) in [(ones, fore), (zeros, (rop4 >> 24) << 16)] {
-            if part.is_empty() || done.is_err() {
-                continue;
-            }
-            self.dc_mut(dst).ok_or(err::INVALID_HANDLE)?.clip = Some(part);
-            done = self.stretch_blt(mem, frames, dst, (x, y, w, h), src, (sx, sy, w, h), rop, false);
-        }
-        if let Some(d) = self.dc_mut(dst) {
-            d.clip = dc.clip;
-        }
-        done
+        out
     }
 
     pub(super) fn bitmap_row(
