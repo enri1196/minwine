@@ -116,7 +116,7 @@ variadic2!("fprintf", crate::printf::fprintf_va);
 variadic2!("sprintf", crate::printf::sprintf_va);
 variadic2!("sscanf", crate::printf::sscanf_va);
 
-// D1191.
+// D1322.
 variadic2!("swprintf", crate::text::format::swprintf_va);
 variadic3!("swprintf_s", crate::text::format::swprintf_s_va);
 variadic4!("_swprintf_s_l", crate::text::format::swprintf_s_l_va);

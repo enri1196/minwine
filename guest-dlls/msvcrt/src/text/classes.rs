@@ -1,4 +1,4 @@
-//! Character classes and case (D1191): the `_l` forms, the wide classes and
+//! Character classes and case (D1322): the `_l` forms, the wide classes and
 //! the case functions msvcrt exports besides [`crate::string`]'s.
 //!
 //! `is_wctype` is `iswctype` under its older name, by an `exports.def` alias.

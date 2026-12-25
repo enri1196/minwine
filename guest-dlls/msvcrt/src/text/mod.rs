@@ -1,5 +1,5 @@
 //! msvcrt's strings, character classes, multibyte and number-text functions
-//! (D1191): the cores of `crt-text`, which ucrtbase uses too, over msvcrt's
+//! (D1322): the cores of `crt-text`, which ucrtbase uses too, over msvcrt's
 //! own state (D115, D119).
 //!
 //! What msvcrt does differently is in its [`crt_text::Crt`] and in the

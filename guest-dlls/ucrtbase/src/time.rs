@@ -16,7 +16,7 @@ use nt_types::Ptr;
 use crt::calendar::{self, Rule, Rules, TimeLocale, Tm, Zone};
 use guest_common::field;
 use guest_common::ptr::{self, GuestPtr};
-// The cores this DLL shares with msvcrt.dll (D1191).
+// The cores this DLL shares with msvcrt.dll (D1322).
 pub(crate) use crt_text::time::*;
 use nt_types::abi::TimeZoneInformation;
 

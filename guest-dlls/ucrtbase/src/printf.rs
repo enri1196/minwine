@@ -12,7 +12,7 @@ use core::sync::atomic::Ordering;
 use nt_types::Ptr;
 
 use crt::printf::{self, Config, Out};
-// The cores this DLL shares with msvcrt.dll (D1191).
+// The cores this DLL shares with msvcrt.dll (D1322).
 pub(crate) use crt_text::printf::*;
 
 use crate::errno::{self, EILSEQ, State};

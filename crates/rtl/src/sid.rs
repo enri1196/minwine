@@ -234,7 +234,7 @@ pub fn well_known_sid(
 }
 
 // ---------------------------------------------------------------------------
-// ntdll's SID functions (D1163).
+// ntdll's SID functions (D1273).
 
 /// `SECURITY_MANDATORY_LABEL_AUTHORITY` and
 /// `SECURITY_PROCESS_TRUST_AUTHORITY` (`winnt.h`).
@@ -272,7 +272,7 @@ pub fn first(b: &[u8]) -> Option<&[u8]> {
 /// `RtlEqualPrefixSid`: two valid SIDs with as many sub-authorities, equal
 /// but for the last one (Learn's `EqualPrefixSid`). phnt mentions a special
 /// case for authority 11 with 11 sub-authorities without saying what it is:
-/// such SIDs are compared as any other (D1164).
+/// such SIDs are compared as any other (D1274).
 pub fn equal_prefix(a: &[u8], b: &[u8]) -> bool {
     match (first(a), first(b)) {
         (Some(a), Some(b)) => a.len() == b.len() && a[..(a.len() - 4).max(8)] == b[..(b.len() - 4).max(8)],
@@ -329,7 +329,7 @@ const GROUP_INTEGRITY: u32 = 0x20;
 /// Admins, Group Policy Creator Owners, the two Key Admins; BUILTIN's
 /// Administrators, Power Users, Account, Server, Print and Backup Operators,
 /// Network Configuration Operators and Hyper-V Administrators. Which RIDs
-/// Windows' own list has is documented nowhere (D1164).
+/// Windows' own list has is documented nowhere (D1274).
 const ELEVATED_RIDS: [u32; 15] = [512, 517, 518, 519, 520, 526, 527, 544, 547, 548, 549, 550, 551, 556, 578];
 
 /// `RtlIsElevatedRid`: the last sub-authority is one of [`ELEVATED_RIDS`].
@@ -354,7 +354,7 @@ pub const HASH_SIZE: usize = 32;
 
 /// The word of the hash that has a bit for a SID: by its last
 /// sub-authority. `winnt.h` gives the structure alone, and phnt says which
-/// entries are in it, so the choice of the word is minwine's (D1164): a hash
+/// entries are in it, so the choice of the word is minwine's (D1274): a hash
 /// is good only for the ntdll that made it.
 pub fn hash_slot(sid: &[u8]) -> usize {
     match sid.len() {

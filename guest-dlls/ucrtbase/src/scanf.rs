@@ -16,7 +16,7 @@ use core::cell::Cell;
 use nt_types::Ptr;
 
 use crt::scanf::{self, Config, EOF, Scan};
-// The cores this DLL shares with msvcrt.dll (D1191).
+// The cores this DLL shares with msvcrt.dll (D1322).
 pub(crate) use crt_text::scanf::*;
 
 use crate::errno::State;

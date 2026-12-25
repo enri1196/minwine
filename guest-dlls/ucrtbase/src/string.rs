@@ -12,7 +12,7 @@ use core::sync::atomic::{AtomicU16, Ordering};
 use nt_types::Ptr;
 
 use guest_common::ptr::{self, GuestPtr};
-// The cores this DLL shares with msvcrt.dll (D1191).
+// The cores this DLL shares with msvcrt.dll (D1322).
 use crt::errtext::{MESSAGES, message};
 pub(crate) use crt_text::string::*;
 
@@ -538,7 +538,7 @@ twin! {
 }
 
 /// `errno_t __wcserror_s(wchar_t *buffer, size_t sizeInWords, const wchar_t
-/// *strErrMsg)` (D1161): `_strerror_s` in UTF-16 units.
+/// *strErrMsg)` (D1271): `_strerror_s` in UTF-16 units.
 #[unsafe(no_mangle)]
 pub extern "C" fn __wcserror_s(buffer: Ptr, size: Ptr, prefix: Ptr) -> i32 {
     let (text, n) = error_text(nt_types::wide(prefix), 2, errno::get_in(State::App), true);
@@ -853,13 +853,13 @@ twin! {
     _wcsnset, _o__wcsnset => wcsnset_in(s: Ptr, c: u16, count: Ptr) -> u64
 }
 
-/// `char *_strset(char *str, int c)` (D1161, Learn "_strset, ...")
+/// `char *_strset(char *str, int c)` (D1271, Learn "_strset, ...")
 #[unsafe(no_mangle)]
 pub extern "C" fn _strset(s: Ptr, c: i32) -> u64 {
     strset(State::App, nt_types::wide(s), c, u64::MAX)
 }
 
-/// `char *_strnset(char *str, int c, size_t count)` (D1161, Learn "_strnset,
+/// `char *_strnset(char *str, int c, size_t count)` (D1271, Learn "_strnset,
 /// ...")
 #[unsafe(no_mangle)]
 pub extern "C" fn _strnset(s: Ptr, c: i32, count: Ptr) -> u64 {
@@ -867,13 +867,13 @@ pub extern "C" fn _strnset(s: Ptr, c: i32, count: Ptr) -> u64 {
 }
 
 /// `wchar_t *wcsncat(wchar_t *dest, const wchar_t *src, size_t count)`
-/// (D1161): at most `count` units and a NUL after `dest`'s.
+/// (D1271): at most `count` units and a NUL after `dest`'s.
 #[unsafe(no_mangle)]
 pub extern "C" fn wcsncat(dest: Ptr, src: Ptr, count: Ptr) -> u64 {
     crt_text::string::wcsncat(nt_types::wide(dest), nt_types::wide(src), nt_types::wide(count))
 }
 
-/// `size_t __strncnt(const char *str, size_t count)` (D1161; `string.h`
+/// `size_t __strncnt(const char *str, size_t count)` (D1271; `string.h`
 /// names no contract): the characters of `str` before its NUL, at most
 /// `count`.
 #[unsafe(no_mangle)]
@@ -881,7 +881,7 @@ pub extern "C" fn __strncnt(s: Ptr, count: Ptr) -> u64 {
     strnlen(s, count)
 }
 
-/// `size_t __wcsncnt(const wchar_t *str, size_t count)` (D1161): see
+/// `size_t __wcsncnt(const wchar_t *str, size_t count)` (D1271): see
 /// [`__strncnt`].
 #[unsafe(no_mangle)]
 pub extern "C" fn __wcsncnt(s: Ptr, count: Ptr) -> u64 {
@@ -890,7 +890,7 @@ pub extern "C" fn __wcsncnt(s: Ptr, count: Ptr) -> u64 {
 }
 
 /// `void *_memccpy(void *dest, const void *src, int c, size_t count)`
-/// (D1161, Learn "_memccpy"): bytes up to and including the first `c`, at
+/// (D1271, Learn "_memccpy"): bytes up to and including the first `c`, at
 /// most `count`; the byte after the copied `c`, or NULL when there was none.
 #[unsafe(no_mangle)]
 pub extern "C" fn _memccpy(dest: Ptr, src: Ptr, c: i32, count: Ptr) -> u64 {

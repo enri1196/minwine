@@ -1,4 +1,4 @@
-# M11, D1191: m11_b_p16_strings in a 32-bit process, over the i686
+# M11, D1322: m11_b_p16_strings in a 32-bit process, over the i686
 # msvcrt.dll (tests/guest-progs/m11_b_p16_wow64_strings.c).
 exe = m11_b_p16_wow64_strings.exe
 since = M11

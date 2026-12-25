@@ -1,6 +1,6 @@
 //! ANSI prefix tables (`PfxInsertPrefix`, `PfxFindPrefix`, ...): path
 //! names, looked up by the longest one that a full name starts with at a
-//! component boundary (D1165).
+//! component boundary (D1275).
 //!
 //! The table chains one splay tree for each number of components, the
 //! highest number first. The links are in the entries, which the caller

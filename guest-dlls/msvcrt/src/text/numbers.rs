@@ -1,4 +1,4 @@
-//! Numbers from text and text from integers (D1191): `crt_text::convert`'s
+//! Numbers from text and text from integers (D1322): `crt_text::convert`'s
 //! cores for msvcrt. Floating-point text is read as the C runtimes before
 //! Visual Studio 2015 read it ([`crt_text::Crt::LEGACY_FLOATS`]).
 

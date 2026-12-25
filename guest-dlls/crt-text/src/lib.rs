@@ -1,4 +1,4 @@
-//! The text functions ucrtbase.dll and msvcrt.dll share (D1191): strings,
+//! The text functions ucrtbase.dll and msvcrt.dll share (D1322): strings,
 //! character classes, multibyte code pages, conversions between multibyte and
 //! wide text, numbers to and from text, and formatting into and scanning from
 //! the caller's strings.
@@ -60,7 +60,7 @@ use guest_common::ptr::GuestPtr;
 pub trait Crt: Copy {
     /// Text to `double` as the C runtimes before Visual Studio 2015 do it: no
     /// hexadecimal floats, infinities or NaNs, and `d` as well as `e` before
-    /// an exponent (D1191).
+    /// an exponent (D1322).
     const LEGACY_FLOATS: bool = false;
 
     /// This thread's `errno`.

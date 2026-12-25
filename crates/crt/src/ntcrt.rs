@@ -1,7 +1,7 @@
-//! What ntdll's C runtime does its own way (M11, D1161): its character
+//! What ntdll's C runtime does its own way (M11, D1271): its character
 //! classes, which know Latin-1 and nothing beyond, and the number
 //! conversions that check nothing. ntdll's CRT has the "C" locale only. The
-//! rules are those of D1161, D1162 and D1199; `strtol` and its relatives are
+//! rules are those of D1271, D1272 and D1283; `strtol` and its relatives are
 //! [`crate::strto::int`], as ucrtbase's (D987), and the string functions
 //! both runtimes share are in [`crate::cstring`].
 
@@ -28,7 +28,7 @@ pub const ALNUM: u16 = ALPHA | DIGIT;
 pub const GRAPH: u16 = ALNUM | PUNCT;
 pub const PRINT: u16 = GRAPH | BLANK;
 
-/// The class of UTF-16 unit `c`: Latin-1's, and 0 for any other (D1199).
+/// The class of UTF-16 unit `c`: Latin-1's, and 0 for any other (D1283).
 ///
 /// The bits are those of [`ctype1`], this crate's CTYPE1 from the Unicode
 /// Character Database (D177), whose [`PUNCT`] above ASCII is Unicode's

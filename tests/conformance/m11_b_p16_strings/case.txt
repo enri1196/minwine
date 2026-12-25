@@ -1,4 +1,4 @@
-# M11, D1191 (tests/guest-progs/m11_b_p16_strings.c): msvcrt's strings:
+# M11, D1322 (tests/guest-progs/m11_b_p16_strings.c): msvcrt's strings:
 # compares, searches, copies, tokens, case, transforms and messages, narrow and
 # wide, with their _s and _l forms, called by address from msvcrt.dll.
 exe = m11_b_p16_strings.exe

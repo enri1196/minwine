@@ -1,4 +1,4 @@
-# M11, D1161 (tests/guest-progs/m11_b_p01_ucrt_learn.c): ucrtbase functions
+# M11, D1271 (tests/guest-progs/m11_b_p01_ucrt_learn.c): ucrtbase functions
 # that are stubs in Wine (c16rtomb, c32rtomb, __wcsncnt, _iswcsym_l,
 # _iswcsymf_l), whose answer depends on the machine (tmpnam, _tempnam,
 # _heapwalk) or that differ there from Microsoft Learn (_set_error_mode's

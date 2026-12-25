@@ -22,7 +22,7 @@
 //!   aliases;
 //! - [`text`]: the rest of the strings, the character classes, the multibyte
 //!   and number-text functions, over the crate `crt-text` ucrtbase shares
-//!   (D1191);
+//!   (D1322);
 //! - `vc6`: what only 32-bit programs import (D1150).
 //!
 //! Every OS call goes through kernelbase or ntdll ([`imports`]); stateless

@@ -259,7 +259,7 @@ pub extern "C" fn perror(prefix: Ptr) {
 
 // The `_ctype` bits of a byte: ASCII in every locale; bytes above 0x7F only in
 // a code-page 1252 `LC_CTYPE`, through the classes of [`crt_text::string`],
-// which the `_l` forms use too (D1191).
+// which the `_l` forms use too (D1322).
 macro_rules! ctype {
     ($($name:ident = $mask:expr;)*) => {$(
         #[doc = concat!("`int ", stringify!($name), "(int c)`")]
@@ -285,7 +285,7 @@ ctype! {
 }
 
 /// `int tolower(int c)`: the ASCII letters, and those above 0x7F in a
-/// code-page 1252 `LC_CTYPE` (D1191).
+/// code-page 1252 `LC_CTYPE` (D1322).
 #[unsafe(no_mangle)]
 pub extern "C" fn tolower(c: i32) -> i32 {
     tolower_in(Vc, c)

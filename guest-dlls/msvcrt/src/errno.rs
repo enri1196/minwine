@@ -56,11 +56,11 @@ nt_types::abi_struct! {
         pub lconv_generation: u32 = 480 | 400,
         /// The hole before `mbstok`; zero.
         pub _pad1: u32 = 484 | 404,
-        /// `_mbstok`'s saved position (D1191).
+        /// `_mbstok`'s saved position (D1322).
         pub mbstok: Ptr = 488 | 408,
         /// Keeps the block a multiple of 8 bytes on x86 too; zero.
         pub _pad2: Ptr = 496 | 412,
-        /// `_strerror`'s and `_wcserror`'s texts (D1191).
+        /// `_strerror`'s and `_wcserror`'s texts (D1322).
         pub strerror_buf: [u8; 136] = 504 | 416,
         pub wcserror_buf: [u16; 136] = 640 | 552,
     }

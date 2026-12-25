@@ -1,4 +1,4 @@
-# D1191. msvcrt's text functions share ucrtbase's bodies, in the crate crt-text
+# D1322. msvcrt's text functions share ucrtbase's bodies, in the crate crt-text
 
 - **Status:** active
 - **Recorded:** 2026-12-25

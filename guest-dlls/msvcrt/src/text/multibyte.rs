@@ -1,5 +1,5 @@
 //! The multibyte-code-page functions and the conversions between multibyte
-//! and wide text (D1191): `crt_text::mbcs` and `crt_text::locale` for msvcrt.
+//! and wide text (D1322): `crt_text::mbcs` and `crt_text::locale` for msvcrt.
 //!
 //! A plain `_ismbb*`, `_ismbc*`, `_mbb*`, `_mbc*` or `_mbs*` function reads
 //! msvcrt's multibyte code page, its `_l` form that of the `_locale_t`. The

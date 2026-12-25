@@ -677,7 +677,7 @@ pub fn wcsnset_in(st: impl Crt, s: u64, c: u16, count: u64) -> u64 {
     s
 }
 
-/// `_strset` (every byte, `count` the largest) and `_strnset` (D1161).
+/// `_strset` (every byte, `count` the largest) and `_strnset` (D1271).
 pub fn strset(st: impl Crt, s: u64, c: i32, count: u64) -> u64 {
     if s == 0 {
         return invalid::fail_in(st, 0);
@@ -852,7 +852,7 @@ pub fn wcsncpy(dst: u64, src: u64, n: u64) -> u64 {
     dst
 }
 
-/// `wcsncat` (D1161): at most `count` units and a NUL after `dst`'s.
+/// `wcsncat` (D1271): at most `count` units and a NUL after `dst`'s.
 pub fn wcsncat(dst: u64, src: u64, count: u64) -> u64 {
     let n = wbounded(src, count);
     let end = dst + 2 * wlen(dst);
@@ -898,7 +898,7 @@ pub fn wcspbrk(s: u64, set: u64) -> u64 {
     if at.read() == 0 { 0 } else { at.addr() }
 }
 
-/// `_memccpy` (D1161, Learn "_memccpy"): bytes up to and including the first
+/// `_memccpy` (D1271, Learn "_memccpy"): bytes up to and including the first
 /// `c`, at most `count`; the byte after the copied `c`, or NULL when there
 /// was none.
 pub fn memccpy(dst: u64, src: u64, c: i32, count: u64) -> u64 {

@@ -189,7 +189,7 @@ _strtoi64
 _strtoui64
 atoi
 atof
-; P16 (D1191): strings, character classes, multibyte and number text. The
+; P16 (D1322): strings, character classes, multibyte and number text. The
 ; printf and scanf names are variadic thunks, as fprintf above.
 _atodbl
 _atodbl_l

@@ -1,4 +1,4 @@
-//! ntdll's compression functions (D1165), over [`rtl::compress`].
+//! ntdll's compression functions (D1275), over [`rtl::compress`].
 
 use nt_types::status::NtStatus;
 use nt_types::{Ptr, wide};
@@ -29,7 +29,7 @@ fn finish(size_out: Ptr, result: Result<u32, NtStatus>) -> u32 {
 }
 
 /// `NTSTATUS RtlGetCompressionWorkSpaceSize(USHORT CompressionFormatAndEngine, PULONG CompressBufferWorkSpaceSize, PULONG CompressFragmentWorkSpaceSize)`:
-/// a chunk's size, a choice of ours (D1166). The functions use memory of
+/// a chunk's size, a choice of ours (D1276). The functions use memory of
 /// their own instead, so a program with its own idea of the size is safe.
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlGetCompressionWorkSpaceSize(format_and_engine: u16, compress: Ptr, fragment: Ptr) -> u32 {

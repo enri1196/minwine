@@ -1,7 +1,7 @@
 //! The processor state the CRT reads directly. Guest memory itself goes
 //! through `guest_common::ptr`.
 
-// Shared with msvcrt.dll (D1191).
+// Shared with msvcrt.dll (D1322).
 pub use crt_text::ptr::{cstr, mxcsr, strlen};
 
 /// `__fastfail(code)`: `int 0x29` with the code in ECX ends the process

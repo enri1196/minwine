@@ -40,7 +40,7 @@ crt = { path = "../crates/crt" }
 guest-common = { path = "guest-common" }
 guest-build = { path = "guest-build" }
 vcruntime-eh = { path = "vcruntime-eh" }
-# D1191: the text functions ucrtbase and msvcrt share.
+# D1322: the text functions ucrtbase and msvcrt share.
 crt-text = { path = "crt-text" }
 dinput-core = { path = "dinput-core" }
 xinput-legacy = { path = "xinput-legacy" }

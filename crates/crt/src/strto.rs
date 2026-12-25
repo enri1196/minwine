@@ -114,7 +114,7 @@ pub struct Float {
 /// sticky digit: more than enough to round any double correctly.
 const KEEP: usize = 800;
 
-/// How a floating-point number may be written (D1191).
+/// How a floating-point number may be written (D1322).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Syntax {
     /// C99's: decimal and hexadecimal numbers, infinities and NaNs.

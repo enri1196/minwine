@@ -1,6 +1,6 @@
 // level: crt
 //
-// M11 (D1191): the string and memory functions msvcrt exports besides the ones
+// M11 (D1322): the string and memory functions msvcrt exports besides the ones
 // D178 and D738 added, against Wine's (tests/conformance/m11_b_p16_strings).
 // Wine's has no _strerror_s and no _strset_s, so they are not here;
 // nor are the messages it takes from the host (0, 34, 42), what _strnset

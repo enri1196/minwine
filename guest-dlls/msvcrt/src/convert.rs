@@ -1,6 +1,6 @@
 //! `strtol`, `strtoul`, `_strtoi64`, `_strtoui64`, `atoi` and `atof`
 //! (M9 Task 46 step 2, D738): busybox's, over the cores
-//! ucrtbase uses (D106, D1191). `long` is 32 bits. Out-of-range values saturate with
+//! ucrtbase uses (D106, D1322). `long` is 32 bits. Out-of-range values saturate with
 //! `ERANGE`. msvcrt has no invalid-parameter handler ABI here (D177): a
 //! NULL string or a bad base sets `EINVAL` and returns 0.
 

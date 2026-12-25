@@ -14,7 +14,7 @@
 use core::sync::atomic::AtomicU8;
 use nt_types::Ptr;
 
-// The cores this DLL shares with msvcrt.dll (D1191).
+// The cores this DLL shares with msvcrt.dll (D1322).
 pub(crate) use crt_text::mbcs::*;
 
 use crate::errno::State;

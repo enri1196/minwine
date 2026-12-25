@@ -6,7 +6,7 @@
 //! differs natively.
 
 use guest_common::ptr::{self, GuestPtr};
-// The cores this DLL shares with msvcrt.dll (D1191).
+// The cores this DLL shares with msvcrt.dll (D1322).
 pub(crate) use crt_text::convert::*;
 use nt_types::Ptr;
 

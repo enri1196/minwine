@@ -65,7 +65,7 @@ pub fn strtof_l_in(st: impl Crt, s: u64, end: u64, _locale: u64) -> f32 {
     strtof_in(st, s, end)
 }
 
-/// What `st` reads as a floating-point number (D1191).
+/// What `st` reads as a floating-point number (D1322).
 pub fn float_syntax<S: Crt>(_st: S) -> strto::Syntax {
     if S::LEGACY_FLOATS { strto::Syntax::Old { d_exponent: true } } else { strto::Syntax::C99 }
 }

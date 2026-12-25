@@ -1,6 +1,6 @@
-//! The `RTL_BITMAP` functions and the bit arithmetic beside them (D1165)
+//! The `RTL_BITMAP` functions and the bit arithmetic beside them (D1275)
 //! over [`rtl::bitmap`]. The `Ex` functions, whose bitmaps have 64-bit sizes,
-//! are 64-bit ntdll's only (inferred, D1166).
+//! are 64-bit ntdll's only (inferred, D1276).
 
 use nt_types::{NtStatus, Ptr, wide};
 use rtl::bitmap::{Bitmap, NONE, words};

@@ -73,7 +73,7 @@ pub fn is_enabled(answer: NtStatus) -> Result<bool, NtStatus> {
     }
 }
 
-/// Who holds a privilege enabled by `RtlAcquirePrivilege`, by LUID (D1164):
+/// Who holds a privilege enabled by `RtlAcquirePrivilege`, by LUID (D1274):
 /// the first holder turns it on and the last one off, unless it was on
 /// before the first.
 #[derive(Clone, Debug)]

@@ -1,5 +1,5 @@
 //! The security descriptors of a resource manager's own objects (M11,
-//! D1163): `RtlNewSecurityObject` and its kin. The rules are
+//! D1273): `RtlNewSecurityObject` and its kin. The rules are
 //! `rtl::object_security`'s; the results are self-relative descriptors on
 //! the process heap, which `RtlDeleteSecurityObject` frees.
 

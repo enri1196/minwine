@@ -1,7 +1,7 @@
 // level: crt
 // link: ntdll
 // ntdll's compression where Wine lacks it or differs from phnt, [MS-XCA] or
-// the rules of D1165 and D1166 (oracle = no): XPRESS with and without Huffman
+// the rules of D1275 and D1276 (oracle = no): XPRESS with and without Huffman
 // codes, the statuses, LZNT1 words without room, and fragments of short
 // chunks. Self-checking.
 

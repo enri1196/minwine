@@ -5,7 +5,7 @@
 //! destination is an error, not an overrun. Each `_o_` twin runs the same
 //! core on the OS CRT state (D154, D887).
 
-// The cores this DLL shares with msvcrt.dll (D1191).
+// The cores this DLL shares with msvcrt.dll (D1322).
 pub(crate) use crt_text::secure::*;
 use nt_types::Ptr;
 
@@ -90,7 +90,7 @@ twin! {
 }
 
 /// `errno_t memmove_s(void *dest, size_t numberOfElements, const void *src,
-/// size_t count)` (D1161): `wmemmove_s`'s rules in bytes.
+/// size_t count)` (D1271): `wmemmove_s`'s rules in bytes.
 #[unsafe(no_mangle)]
 pub extern "C" fn memmove_s(dst: Ptr, size: Ptr, src: Ptr, count: Ptr) -> i32 {
     let [dst, size, src, count] = [dst, size, src, count].map(nt_types::wide);

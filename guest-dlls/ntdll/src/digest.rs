@@ -1,5 +1,5 @@
 //! ntdll's MD4 and SHA-1 functions, CRC and the older random numbers
-//! (D1165) over [`rtl::md4`], [`rtl::sha1`] and [`rtl::crc`]. `MD5*` and `RtlRandomEx` are in `misc.rs`.
+//! (D1275) over [`rtl::md4`], [`rtl::sha1`] and [`rtl::crc`]. `MD5*` and `RtlRandomEx` are in `misc.rs`.
 
 use nt_types::{Ptr, wide};
 use rtl::md4::{self, Md4};

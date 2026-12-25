@@ -1,4 +1,4 @@
-//! `RtlComputeCrc32` (D1165): the CRC-32 of IEEE 802.3, zip and PNG
+//! `RtlComputeCrc32` (D1275): the CRC-32 of IEEE 802.3, zip and PNG
 //! (reflected polynomial 0xEDB88320), continued from an earlier result.
 
 const TABLE: [u32; 256] = {

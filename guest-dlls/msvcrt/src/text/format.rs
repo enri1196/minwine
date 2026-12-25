@@ -1,5 +1,5 @@
 //! Formatting into and scanning from the caller's wide strings, and the
-//! dates (D1191): `crt_text::printf`, `crt_text::scanf` and `crt_text::time`
+//! dates (D1322): `crt_text::printf`, `crt_text::scanf` and `crt_text::time`
 //! for msvcrt.
 //!
 //! The variadic exports are the thunks in [`crate::ptr`], which call the

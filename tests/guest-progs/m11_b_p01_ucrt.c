@@ -1,6 +1,6 @@
 // level: crt
 //
-// M11 (D1161): what ucrtbase lacked, against Wine's
+// M11 (D1271): what ucrtbase lacked, against Wine's
 // (tests/conformance/m11_b_p01_ucrt): the character classes with a locale,
 // rotations, intmax_t conversions, strings, _wsopen and the C++ runtime's
 // plain functions. What Wine does otherwise than Microsoft Learn is in

@@ -1,5 +1,5 @@
 //! The strings and memory functions msvcrt exports besides [`crate::string`]'s
-//! (D1191): `crt_text`'s cores over msvcrt's state.
+//! (D1322): `crt_text`'s cores over msvcrt's state.
 //!
 //! `_strcmpi` is `_stricmp` under its older name, by an `exports.def` alias.
 

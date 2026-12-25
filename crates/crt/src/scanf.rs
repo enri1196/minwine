@@ -43,11 +43,11 @@ pub trait Scan {
     /// The caller is 32-bit code, whose pointers and `size_t` have 4 bytes
     /// (D1150).
     const X86: bool = false;
-    /// The floating-point conversions exist. ntdll's scanf has none (D1161):
+    /// The floating-point conversions exist. ntdll's scanf has none (D1271):
     /// their letters mean nothing there.
     const FLOATS: bool = true;
     /// The floating-point conversions take decimal numbers only, as the C
-    /// runtimes before Visual Studio 2015 do (D1191).
+    /// runtimes before Visual Studio 2015 do (D1322).
     const OLD_FLOATS: bool = false;
     /// The format unit at index `i`; 0 ends the format.
     fn fmt(&self, i: usize) -> u32;
@@ -564,7 +564,7 @@ mod tests {
         }
     }
 
-    /// [`T`] as a C runtime before Visual Studio 2015 (D1191).
+    /// [`T`] as a C runtime before Visual Studio 2015 (D1322).
     struct OldT(T);
 
     impl Scan for OldT {

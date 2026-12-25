@@ -32,7 +32,7 @@ pub trait Runtime: 'static {
     /// `terminate()`.
     fn terminate() -> !;
     /// The calling thread's `_set_se_translator` function, 0 for none: only
-    /// ucrtbase exports it (D1161).
+    /// ucrtbase exports it (D1271).
     fn se_translator() -> u64 {
         0
     }
@@ -50,7 +50,7 @@ pub trait Runtime: 'static {
 
 /// Call the thread's `_set_se_translator` function, if there is one, for the
 /// structured exception `record` with code `code` that reached a function
-/// with `try` blocks compiled with `/EHa` (D1161, Learn
+/// with `try` blocks compiled with `/EHa` (D1271, Learn
 /// "_set_se_translator"). What it throws is a new exception, dispatched from
 /// here, which the same `try` blocks may catch; it does not come back then.
 /// A breakpoint is a debugger's and is not translated (inferred).
@@ -64,7 +64,7 @@ fn translate<R: Runtime>(code: u32, record: u64, context: u64) {
     }
 }
 
-/// `_is_exception_typeof`'s test (D1161): whether a handler of type `td`
+/// `_is_exception_typeof`'s test (D1271): whether a handler of type `td`
 /// could catch what the exception `record` throws; `None` for a `throw;`.
 pub fn is_type_of(record: u64, td: u64) -> Option<bool> {
     #[cfg(target_arch = "x86")]
