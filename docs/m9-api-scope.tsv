@@ -6882,7 +6882,7 @@ crypt32.dll	CertGetCertificateChain	later	M11	partial	POST	post-M9	crypto-unowne
 crypt32.dll	CertGetCertificateContextProperty	later	M9	partial	T46	M9	target-blockers	t46-crypt32
 crypt32.dll	CertGetEnhancedKeyUsage	later	M11	tested	POST	post-M9	crypto-unowned-post-m9	crypto-rest
 crypt32.dll	CertGetIntendedKeyUsage	later	M11	partial	POST	post-M9	crypto-unowned-post-m9	crypto-rest
-crypt32.dll	CertGetIssuerCertificateFromStore	later	later	missing	POST	post-M9	crypto-unowned-post-m9	crypto-rest
+crypt32.dll	CertGetIssuerCertificateFromStore	later	M11	partial	POST	post-M9	crypto-unowned-post-m9	crypto-rest
 crypt32.dll	CertGetNameStringA	later	M9	partial	T46	M9	target-blockers	t46-crypt32
 crypt32.dll	CertGetNameStringW	later	M9	partial	T46	M9	target-blockers	t46-crypt32
 crypt32.dll	CertGetPublicKeyLength	later	later	missing	POST	post-M9	crypto-unowned-post-m9	crypto-rest
