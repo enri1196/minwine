@@ -10,7 +10,7 @@ use crate::ptr::{self, GuestPtr, GuestSlice};
 use crate::text::{self, widen};
 use guest_common::field;
 use nt_types::abi::{LogFontA, PolyText};
-use nt_types::window::{self as op, gdi_dc as d, gdi_ext::text as t};
+use nt_types::window::{self as op, gdi_dc as d, gdi_ext as x, gdi_ext::text as t};
 use nt_types::{Ptr, SPtr, narrow, wide, wide_s};
 
 const ERROR_NOT_ENOUGH_MEMORY: u32 = 8;
@@ -146,7 +146,7 @@ pub extern "system" fn GetTextFaceA(hdc: SPtr, count: i32, name: Ptr) -> i32 {
     }
     let n = written.min(count as u32).max(1);
     ptr::copy(to, a.addr(), u64::from(n));
-    ptr::write_u8(to + u64::from(n) - 1, 0);
+    GuestPtr::<u8>::new(to).add(n as usize - 1).write(0);
     // Without the NUL, unlike GetTextFaceW: Wine's answer, as Learn has the
     // two alike (D1310).
     n as i32 - 1
@@ -162,6 +162,14 @@ pub extern "system" fn GetTextCharsetInfo(hdc: SPtr, signature: Ptr, _flags: u32
 #[unsafe(no_mangle)]
 pub extern "system" fn GetTextCharset(hdc: SPtr) -> i32 {
     GetTextCharsetInfo(hdc, 0, 0)
+}
+
+/// `DWORD SetMapperFlags(HDC, DWORD)`: the flags before, GDI_ERROR on
+/// failure. The one there is limits the mapper to bitmap fonts of the
+/// device's aspect ratio, and there are only scalable fonts.
+#[unsafe(no_mangle)]
+pub extern "system" fn SetMapperFlags(hdc: SPtr, flags: u32) -> u32 {
+    crate::ext::value(hdc, x::VALUE_MAPPER, Some(flags)).unwrap_or(GDI_ERROR)
 }
 
 // ------------------------------------------------------------ ANSI forms

@@ -8108,3 +8108,4 @@ gdi32.dll EnumFontsA                     partial  tests=conformance:m11_b_p10_fo
 gdi32.dll EnumFontFamiliesExA            partial  tests=conformance:m11_b_p10_fonts,conformance:m11_b_p10_wow64_fonts   # as EnumFontFamiliesExW (D433) (D1310)
 gdi32.dll PolyTextOutA                   partial  tests=conformance:m11_b_p10_fonts,conformance:m11_b_p10_wow64_fonts   # as ExtTextOut for each string (D1310)
 gdi32.dll PolyTextOutW                   partial  tests=conformance:m11_b_p10_fonts,conformance:m11_b_p10_wow64_fonts   # as ExtTextOut for each string (D1310)
+gdi32.dll SetMapperFlags                 tested   tests=conformance:m11_b_p10_fonts,conformance:m11_b_p10_wow64_fonts,conformance:m11_b_p10_checks,conformance:m11_b_p10_wow64_checks   # every font is scalable, so the flag leaves none out (D1310)

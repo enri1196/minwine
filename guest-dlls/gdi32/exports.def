@@ -255,6 +255,7 @@ SetBitmapDimensionEx
 SetBoundsRect
 SetColorAdjustment
 SetDCPenColor
+SetMapperFlags
 SetMetaRgn
 SetMiterLimit
 SetPaletteEntries

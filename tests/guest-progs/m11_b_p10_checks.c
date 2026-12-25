@@ -192,6 +192,7 @@ static void fonts(void) {
     FAILS(GetTextFaceA(dc, -1, (char *)&g), 0, ERROR_INVALID_PARAMETER);
     FAILS(GetTextCharsetInfo(NULL, NULL, 0), DEFAULT_CHARSET, ERROR_INVALID_HANDLE);
     FAILS(GetTextCharsetInfo(dc, bad, 0), DEFAULT_CHARSET, ERROR_NOACCESS);
+    FAILS(SetMapperFlags(NULL, 0), GDI_ERROR, ERROR_INVALID_HANDLE);
     FAILS(AddFontMemResourceEx(NULL, 16, NULL, &n), 0, ERROR_INVALID_PARAMETER);
     FAILS(AddFontMemResourceEx(&lf, sizeof lf, NULL, NULL), 0, ERROR_INVALID_PARAMETER);
     check("AddFontMemResourceEx of no font", !AddFontMemResourceEx(&lf, sizeof lf, NULL, &n));

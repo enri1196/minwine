@@ -39,6 +39,9 @@ GetTextFaceA(dc, 1, a) = 0
 GetTextCharset(dc) = 0 (no error)
 GetTextCharsetInfo(dc, &fs, 0) = 0 (no error)
 Latin 1 1, other pages 0 0
+SetMapperFlags(dc, 1) = 0 (no error)
+SetMapperFlags(dc, 0) = 1
+SetMapperFlags(dc, 0) = 0 (no error)
 GetGlyphIndicesA(dc, "AZB", 3, g, 0) = 3
 glyphs 2 0 3
 GetGlyphIndicesA(dc, "AZB", 3, g, GGI_MARK_NONEXISTING_GLYPHS) = 3

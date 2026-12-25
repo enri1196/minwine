@@ -2341,6 +2341,13 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   lookasides, MD4, SHA-1, CRC-32, and LZNT1, XPRESS and XPRESS_HUFF
   compression, in 64-bit and 32-bit programs. Missing are `RtlCrc32`,
   `RtlCrc64` and `RtlDeleteElementGenericTableAvlEx`.
+- gdi32's regions, paths, curves, palettes, bitmaps and fonts (P10, D1310), in
+  64-bit and 32-bit programs: polygon and elliptic regions, meta regions, paths
+  and what is made of them, Bézier curves and arcs, parallelogram blits, DIB
+  pattern brushes, logical palettes, fonts added from files and memory and
+  removed again, a font's tables and characters, and more ANSI forms. Text in
+  an open path fails. Missing are world transforms, character widths, kerning
+  pairs and text justification.
 
 ## Open
 

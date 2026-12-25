@@ -223,7 +223,7 @@ pub extern "system" fn AngleArc(hdc: SPtr, cx: i32, cy: i32, r: u32, start: f32,
     dc(x::ANGLE_ARC, &[wide_s(hdc), s(cx), s(cy), u64::from(r), start, sweep]) as u32
 }
 
-fn value(hdc: SPtr, which: u64, set: Option<u32>) -> Option<u32> {
+pub(crate) fn value(hdc: SPtr, which: u64, set: Option<u32>) -> Option<u32> {
     dc_ok(x::VALUE, &[wide_s(hdc), which, u64::from(set.is_some()), u64::from(set.unwrap_or(0))])
 }
 

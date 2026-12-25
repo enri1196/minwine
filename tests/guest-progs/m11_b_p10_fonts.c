@@ -90,6 +90,9 @@ static void face(void) {
     CALL(GetTextCharset(dc));
     CALL(GetTextCharsetInfo(dc, &fs, 0));
     printf("Latin 1 %lu, other pages %lx %lx\n", fs.fsCsb[0] & 1, fs.fsCsb[0] & ~1ul, fs.fsCsb[1]);
+    CALL(SetMapperFlags(dc, 1));
+    CALL(SetMapperFlags(dc, 0));
+    CALL(SetMapperFlags(dc, 0));
     DeleteObject(SelectObject(dc, was));
 }
 

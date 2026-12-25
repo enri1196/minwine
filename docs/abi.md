@@ -7300,3 +7300,57 @@ No new call. The structures programs embed keep the layouts of `wdm.h`,
 
 An atom table starts with the signature `Atom`; the rest of it, and all of a
 block lookaside, is private.
+
+## M11 gdi32's regions, paths, palettes and fonts (P10, D1310)
+
+No new NT call. `GDI_DC` (109) and `GDI_TEXT` (101) have more selectors
+(`nt_types::window::gdi_ext`). A coordinate, count or flag is the low half of
+its slot; FLOATs travel as their bits; `XFORM`, `RGNDATA`, `PALETTEENTRY`,
+`POINT` and `COLORADJUSTMENT` in guest memory are Windows' own layouts. "OK"
+marks a value that has `gdi_dc::OK` (bit 32) set on success. Selectors 51 to
+54 of `GDI_DC` and 10, 11 and 20 of `GDI_TEXT` are reserved for transforms,
+character widths, kerning and glyph extents, and answer
+`ERROR_INVALID_PARAMETER`.
+
+| `GDI_DC` | arguments |
+|---|---|
+| 55 POLY_RGN | `[points*, counts*, polygons, mode]`: the region |
+| 56 SET_RECT_RGN | `[hrgn, l, t, r, b]` |
+| 57 OFFSET_RGN | `[hrgn, x, y]`: the region's type |
+| 58 EQUAL_RGN | `[a, b]` |
+| 59 RECT_IN_RGN | `[hrgn, l, t, r, b]` |
+| 60 RGN_DATA | `[hrgn, size, data*]`: the size |
+| 61 EXT_RGN | `[xform*, size, data*]`: the region |
+| 62 OFFSET_CLIP | `[hdc, x, y]`: the clip's type |
+| 63 RANDOM_RGN | `[hdc, hrgn, which]`: OK, 1 or 0 |
+| 64 SET_META | `[hdc]`: the region's type |
+| 65 NEAREST_COLOR | `[hdc, color]`: OK, the colour |
+| 66 BOUNDS | `[hdc, set, rect*, flags]`: the flags |
+| 67 COLOR_ADJUST | `[hdc, adjustment*, set]` |
+| 68 VALUE | `[hdc, which, set, value]`: OK, the value before; `which` is 0 the arc direction, 1 the miter limit, 2 the character extra, 3 the mapper flags |
+| 69 PATH | `[hdc, op, mode]`: `op` is 0 begin, 1 end, 2 abort, 3 close the figure, 4 flatten, 5 widen, 6 stroke, 7 fill, 8 both, 9 to a region, 10 to the clip |
+| 70 GET_PATH | `[hdc, points*, types*, count]`: OK, the points |
+| 71 BEZIER | `[hdc, points*, count, to]` |
+| 72 POLYLINE_TO | `[hdc, points*, count]` |
+| 73 POLY_DRAW | `[hdc, points*, types*, count]` |
+| 74 POLY_POLY | `[hdc, points*, counts*, polygons, closed]` |
+| 75 ARC_TO | `[hdc, l, t, r, b, x1, y1, x2, y2]` |
+| 76 ANGLE_ARC | `[hdc, x, y, radius, start, sweep]` |
+| 77 SET_PALETTE | `[hpal, start, count, entries*, animate]`: the entries set |
+| 78 RESIZE_PALETTE | `[hpal, count]` |
+| 79 NEAREST_INDEX | `[hpal, color]`: OK, the index |
+| 80 SET_BITMAP_BITS | `[hbitmap, count, bits*]`: the bytes used |
+| 81 BITMAP_DIMENSION | `[hbitmap, set, w, h, size*]` |
+| 82 DIB_PATTERN | `[info*, bits*, usage]`: the brush |
+| 83 PLG_BLT | `[dst, points*, src, sx, sy, sw, sh, mask, mx, my]` |
+
+| `GDI_TEXT` | arguments |
+|---|---|
+| 12 FONT_DATA | `[hdc, table, offset, buffer*, size]`: OK, the bytes |
+| 13 UNICODE_RANGES | `[hdc, set*]`: the size of the GLYPHSET |
+| 14 FACE | `[hdc, buffer*, capacity]`: UTF-16 units with the NUL |
+| 15 CHARSET | `[hdc, signature*]`: OK, the character set |
+| 16 ADD_MEMORY | `[data*, size, count*]`: the handle |
+| 17 REMOVE_MEMORY | `[handle]` |
+| 18 ADD_FILE | `[path*, units, flags, data*, size]`: the faces added |
+| 19 REMOVE_FILE | `[path*, units, flags]` |
