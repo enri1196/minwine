@@ -12,6 +12,8 @@
 //! - [`proto`]: families, types, protocols, `sockaddr`, socket options,
 //!   message flags and ioctl commands (items 4 and 8);
 //! - [`text`]: `inet_addr`, `inet_ntoa`, `inet_pton`, `inet_ntop`;
+//! - [`prefix`]: the address a text starts with, for ntdll's
+//!   `RtlIpv4StringToAddress` family and `inet_pton` (D1167);
 //! - [`startup`]: `WSAStartup`'s negotiation and `WSADATA` (item 9);
 //! - [`poll`]: `select`'s and `WSAPoll`'s flags (items 5 and 6);
 //! - [`events`]: `WSAEventSelect`'s network event record (item 7);
@@ -27,6 +29,7 @@ pub mod error;
 pub mod events;
 pub mod overlapped;
 pub mod poll;
+pub mod prefix;
 pub mod proto;
 pub mod startup;
 pub mod text;

@@ -90,21 +90,69 @@ pub extern "system" fn RtlCreateProcessParametersEx(
         console_handle: nt_types::wide_s(field!(own, RtlUserProcessParameters.console_handle).read()),
         console_flags: field!(own, RtlUserProcessParameters.console_flags).read(),
     };
-    let status = (|| -> Result<(), NtStatus> {
-        let layout = procparams::layout(&inputs).ok_or(NtStatus::NAME_TOO_LONG)?;
-        let block = HeapBlock::new_zeroed(layout.total as u64).ok_or(NtStatus::NO_MEMORY)?;
-        let base = block.addr();
-        let put = |at: usize, b: &[u8]| ptr::write_bytes(GuestPtr::new(base + at as u64), b);
-        procparams::write(&inputs, base, flags & NORMALIZED != 0, put).ok_or(NtStatus::NAME_TOO_LONG)?;
-        // The caller's, for `RtlDestroyProcessParameters`.
-        write_ptr(out, block.into_raw());
-        Ok(())
-    })();
+    let made = build(&inputs, flags & NORMALIZED != 0);
     RtlReleasePebLock();
-    match status {
-        Ok(()) => NtStatus::SUCCESS.to_raw(),
+    match made {
+        Ok((block, _)) => {
+            // The caller's, for `RtlDestroyProcessParameters`.
+            write_ptr(out, block.into_raw());
+            NtStatus::SUCCESS.to_raw()
+        }
         Err(s) => s.to_raw(),
     }
+}
+
+/// A block of `inputs`, and the structure at its start.
+fn build(inputs: &Inputs, normalized: bool) -> Result<(HeapBlock, RtlUserProcessParameters), NtStatus> {
+    let layout = procparams::layout(inputs).ok_or(NtStatus::NAME_TOO_LONG)?;
+    let block = HeapBlock::new_zeroed(layout.total as u64).ok_or(NtStatus::NO_MEMORY)?;
+    let base = block.addr();
+    let put = |at: usize, b: &[u8]| ptr::write_bytes(GuestPtr::new(base + at as u64), b);
+    let params = procparams::write(inputs, base, normalized, put).ok_or(NtStatus::NAME_TOO_LONG)?;
+    Ok((block, params))
+}
+
+/// `NTSTATUS RtlCreateProcessParametersWithTemplate(PRTL_USER_PROCESS_PARAMETERS
+/// *ProcessParameters, PRTL_USER_PROCESS_PARAMETERS Template, ULONG Flags)`: a
+/// block with the template's strings, environment, handles and settings,
+/// normalized or not as `Flags` says, whichever the template is.
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlCreateProcessParametersWithTemplate(out: Ptr, template: Ptr, flags: u32) -> u32 {
+    let template = nt_types::wide(template);
+    let mut t = GuestPtr::<RtlUserProcessParameters>::new(template).read();
+    if t.flags & NORMALIZED == 0 {
+        procparams::normalize(&mut t, template);
+    }
+    let environment = nt_types::wide(t.environment);
+    let inputs = Inputs {
+        current_directory: text(t.current_directory.dos_path).bytes,
+        dll_path: text(t.dll_path),
+        image_path_name: text(t.image_path_name),
+        command_line: text(t.command_line),
+        window_title: text(t.window_title),
+        desktop_info: text(t.desktop_info),
+        shell_info: text(t.shell_info),
+        runtime_data: (t.runtime_data.length != 0).then(|| text(t.runtime_data)),
+        environment: if environment == 0 { &[] } else { ptr::bytes(environment, 2 * block_units(environment)) },
+        current_directory_handle: nt_types::wide_s(t.current_directory.handle),
+        console_handle: nt_types::wide_s(t.console_handle),
+        console_flags: t.console_flags,
+    };
+    match build(&inputs, flags & NORMALIZED != 0) {
+        Ok((block, made)) => {
+            store(GuestPtr::new(block.addr()), &procparams::with_settings(made, &t));
+            write_ptr(nt_types::wide(out), block.into_raw());
+            NtStatus::SUCCESS.to_raw()
+        }
+        Err(s) => s.to_raw(),
+    }
+}
+
+/// Write the structure `params` at `at`.
+fn store(at: GuestPtr<RtlUserProcessParameters>, params: &RtlUserProcessParameters) {
+    let mut head = [0u8; RtlUserProcessParameters::SIZE];
+    params.write_to(&mut head);
+    ptr::write_bytes(at.cast(), &head);
 }
 
 /// `NTSTATUS RtlCreateProcessParameters(PRTL_USER_PROCESS_PARAMETERS *pProcessParameters,
@@ -159,9 +207,7 @@ fn convert(p: u64, f: fn(&mut RtlUserProcessParameters, u64)) -> u64 {
     let at = GuestPtr::<RtlUserProcessParameters>::new(p);
     let mut params = at.read();
     f(&mut params, p);
-    let mut head = [0u8; RtlUserProcessParameters::SIZE];
-    params.write_to(&mut head);
-    ptr::write_bytes(at.cast(), &head);
+    store(at, &params);
     p
 }
 

@@ -49,6 +49,7 @@ extern crate alloc;
 
 pub mod acl;
 pub mod actctx;
+pub mod addrtext;
 pub mod atoms;
 pub mod bitmap;
 pub mod boundary;
@@ -81,43 +82,61 @@ pub mod functable;
 pub mod handletable;
 pub mod hashtable;
 pub mod heap;
+pub mod heapextra;
 #[cfg(not(target_arch = "x86"))]
 pub mod icb;
 pub mod image;
+pub mod isolation;
 pub mod math;
 mod mem;
 pub mod message;
 pub mod misc;
+pub mod modlock;
+pub mod names;
 pub mod normalize;
 pub mod objsec;
+pub mod oem;
 pub mod path;
+pub mod pathextra;
 pub mod pool;
 pub mod process;
+pub mod procextra;
 pub mod procparams;
 mod ptr;
 #[cfg(not(target_arch = "x86"))]
 pub mod rawsys;
+pub mod regkeys;
 pub mod resource;
 pub mod rtlres;
 
 pub mod secabi;
 pub mod secdesc;
+pub mod securecache;
 #[cfg(target_arch = "x86")]
 mod seh32;
 pub mod sid;
 
+pub mod apiset;
+pub mod dllnotify;
+pub mod ldrextra;
+pub mod searchpath;
+mod shared_list;
 #[cfg_attr(target_arch = "x86", path = "slist32.rs")]
 pub mod slist;
 pub mod strings;
 pub mod stubs;
 pub mod sync;
+pub mod system;
 pub mod table;
 pub mod thread;
 pub mod time;
 pub mod token;
 pub mod tqueue;
 pub mod trees;
+pub mod twait;
 pub mod uilang;
+pub mod unloadtrace;
+pub mod userproc;
 pub mod wow64;
 
 // x64 function tables and extended state; not part of x86 (D1131).

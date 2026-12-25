@@ -101,6 +101,11 @@ impl NtStatus {
     pub const FILE_IS_A_DIRECTORY: Self = Self(0xC000_00BA);
     pub const NOT_SUPPORTED: Self = Self(0xC000_00BB);
     pub const NOT_SAME_DEVICE: Self = Self(0xC000_00D4);
+    pub const INVALID_COMPUTER_NAME: Self = Self(0xC000_0122);
+    /// A character without a form in the code page (D1167).
+    pub const UNMAPPABLE_CHARACTER: Self = Self(0xC000_0162);
+    pub const IMAGE_CHECKSUM_MISMATCH: Self = Self(0xC000_0221);
+    pub const FILE_SYSTEM_LIMITATION: Self = Self(0xC000_0427);
     pub const INTERNAL_ERROR: Self = Self(0xC000_00E5);
     pub const INVALID_LOCK_RANGE: Self = Self(0xC000_01A1);
     /// The audio bridge (M9 Task 31, D475): no such active endpoint.
@@ -345,6 +350,10 @@ impl NtStatus {
             0xC000_00A6 => "STATUS_CANT_OPEN_ANONYMOUS",
             0xC000_00A8 => "STATUS_BAD_TOKEN_TYPE",
             0xC000_00E6 => "STATUS_GENERIC_NOT_MAPPED",
+            0xC000_0122 => "STATUS_INVALID_COMPUTER_NAME",
+            0xC000_0162 => "STATUS_UNMAPPABLE_CHARACTER",
+            0xC000_0221 => "STATUS_IMAGE_CHECKSUM_MISMATCH",
+            0xC000_0427 => "STATUS_FILE_SYSTEM_LIMITATION",
             0xC000_0061 => "STATUS_PRIVILEGE_NOT_HELD",
             0xC000_007A => "STATUS_PROCEDURE_NOT_FOUND",
             0xC000_007B => "STATUS_INVALID_IMAGE_FORMAT",

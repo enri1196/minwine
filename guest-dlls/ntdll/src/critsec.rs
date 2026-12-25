@@ -305,3 +305,25 @@ pub extern "system" fn RtlSetCriticalSectionSpinCount(c: Ptr, spin: u32) -> u32 
     write_ptr(spin_count(c), spin as u64 & SPIN_COUNT_MASK);
     old as u32
 }
+
+/// `HANDLE RtlQueryCriticalSectionOwner(HANDLE EventHandle)`: the owner of the section whose event is
+/// `EventHandle`. NULL: waiters sleep on an address here, so no event is a
+/// section's, and no list of sections is kept to look in. (The x86 import
+/// library of mingw-w64 has one argument, phnt two.)
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlQueryCriticalSectionOwner(_event: Ptr) -> u64 {
+    0
+}
+
+/// `FLG_CRITSEC_EVENT_CREATION`.
+const FLG_CRITSEC_EVENT_CREATION: u32 = 0x1000_0000;
+
+/// `PPEB RtlEnableEarlyCriticalSectionEventCreation(VOID)`: sets the flag in
+/// `PEB.NtGlobalFlag` (phnt). It says when a section's event is made, and a
+/// section has none here.
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlEnableEarlyCriticalSectionEventCreation() -> u64 {
+    let flags = field!(ptr::peb(), Peb.nt_global_flag);
+    flags.write(flags.read() | FLG_CRITSEC_EVENT_CREATION);
+    ptr::peb().addr()
+}

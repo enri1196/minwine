@@ -88,7 +88,7 @@ impl NtPath {
 }
 
 /// Copy `n` guest units at `addr` into a scratch buffer.
-fn copy_in(addr: u64, n: usize) -> Option<Scratch> {
+pub(crate) fn copy_in(addr: u64, n: usize) -> Option<Scratch> {
     let mut s = scratch(n)?;
     GuestSlice::new(GuestPtr::new(addr), n).read_into(&mut s);
     Some(s)
@@ -105,7 +105,7 @@ fn cwd_string() -> GuestPtr<UnicodeString> {
 }
 
 /// The units of a `UNICODE_STRING`, copied.
-fn copy_string(s: UnicodeString) -> Option<Scratch> {
+pub(crate) fn copy_string(s: UnicodeString) -> Option<Scratch> {
     copy_in(s.buffer.addr(), usize::from(s.length) / 2)
 }
 
@@ -146,7 +146,7 @@ pub extern "system" fn RtlIsDosDeviceName_U(p: Ptr) -> u32 {
 }
 
 /// A full path in a scratch buffer: (buffer, length, file part).
-fn full(name: u64, name_len: usize) -> Result<(Scratch, path::Full), NtStatus> {
+pub(crate) fn full(name: u64, name_len: usize) -> Result<(Scratch, path::Full), NtStatus> {
     let n = copy_in(name, name_len).ok_or(NtStatus::NO_MEMORY)?;
     let c = cwd().ok_or(NtStatus::NO_MEMORY)?;
     let mut out = scratch(path::scratch_len(&n, &c)).ok_or(NtStatus::NO_MEMORY)?;

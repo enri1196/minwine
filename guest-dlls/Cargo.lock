@@ -1194,6 +1194,7 @@ version = "0.0.1"
 name = "ntdll"
 version = "0.0.1"
 dependencies = [
+ "com",
  "crt",
  "guest-build",
  "guest-common",
@@ -1201,6 +1202,7 @@ dependencies = [
  "nt-types",
  "pe-core",
  "rtl",
+ "winsock",
 ]
 
 [[package]]

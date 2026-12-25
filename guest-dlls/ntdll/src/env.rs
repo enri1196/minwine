@@ -8,8 +8,9 @@ use nt_types::NtStatus;
 use nt_types::abi::{RtlUserProcessParameters, UnicodeString};
 use rtl::env;
 
+use crate::convert::{RtlMultiByteToUnicodeN, RtlOemToUnicodeN};
 use crate::heap::VirtualRegion;
-use crate::path::{Scratch, scratch};
+use crate::path::{Scratch, copy_in, scratch};
 use crate::process::{RtlAcquirePebLock, RtlReleasePebLock};
 use crate::ptr::{self, GuestPtr, GuestSlice, write_ptr};
 use crate::strings::set;
@@ -171,20 +172,43 @@ fn release(block: u64) {
 /// PCUNICODE_STRING Value)`: a NULL `Value` removes the variable.
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlSetEnvironmentVariable(environment: Ptr, name: Ptr, value: Ptr) -> u32 {
-    let environment = nt_types::wide(environment);
     let name = GuestPtr::<UnicodeString>::new(nt_types::wide(name));
     let value = GuestPtr::<UnicodeString>::new(nt_types::wide(value));
-    let Some(nu) = name_units(name.read()) else { return NtStatus::NO_MEMORY.to_raw() };
+    let value = (!value.is_null()).then(|| name_units(value.read()));
+    set_variable(nt_types::wide(environment), name_units(name.read()), value)
+}
+
+/// `NTSTATUS RtlSetEnvironmentVar(PVOID *Environment, PCWSTR Name, SIZE_T
+/// NameLength, PCWSTR Value, SIZE_T ValueLength)`: lengths in characters; a
+/// NULL `Value` removes the variable.
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlSetEnvironmentVar(
+    environment: Ptr,
+    name: Ptr,
+    name_len: Ptr,
+    value: Ptr,
+    value_len: Ptr,
+) -> u32 {
+    let (name_len, value_len) = (nt_types::wide(name_len) as usize, nt_types::wide(value_len) as usize);
+    if name_len > MAX_BLOCK_UNITS || (value != 0 && value_len > MAX_BLOCK_UNITS) {
+        return NtStatus::INVALID_PARAMETER.to_raw();
+    }
+    let value = (value != 0).then(|| copy_in(nt_types::wide(value), value_len));
+    set_variable(nt_types::wide(environment), copy_in(nt_types::wide(name), name_len), value)
+}
+
+/// Set the variable `name` to `value`, or remove it for `None`, in the block
+/// `*environment`, or the process's for NULL. A text that is itself `None`
+/// found no memory.
+fn set_variable(environment: u64, name: Option<Scratch>, value: Option<Option<Scratch>>) -> u32 {
+    let Some(nu) = name else { return NtStatus::NO_MEMORY.to_raw() };
     if !env::valid_name(&nu) {
         return NtStatus::INVALID_PARAMETER.to_raw();
     }
-    let vu = if value.is_null() {
-        None
-    } else {
-        match name_units(value.read()) {
-            Some(s) => Some(s),
-            None => return NtStatus::NO_MEMORY.to_raw(),
-        }
+    let vu = match value {
+        Some(None) => return NtStatus::NO_MEMORY.to_raw(),
+        Some(text) => text,
+        None => None,
     };
     let process = environment == 0;
     if process {
@@ -309,21 +333,83 @@ pub extern "system" fn RtlExpandEnvironmentStrings(
 /// `NTSTATUS RtlCreateEnvironment(BOOLEAN CloneCurrentEnvironment, PVOID *Environment)`
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlCreateEnvironment(clone: u8, environment: Ptr) -> u32 {
-    let environment = nt_types::wide(environment);
-    RtlAcquirePebLock();
-    let src = process_environment().read();
-    let units = if clone != 0 { block_units(nt_types::wide(src)) } else { 2 };
-    let new = allocate(units);
-    if let Some(new) = new.as_ref()
-        && clone != 0
+    RtlCreateEnvironmentEx(0, environment, if clone != 0 { 0 } else { CREATE_EMPTY })
+}
+
+/// `RTL_CREATE_ENVIRONMENT_TRANSLATE`: the source has ANSI characters.
+const CREATE_TRANSLATE: u32 = 1;
+/// `RTL_CREATE_ENVIRONMENT_TRANSLATE_FROM_OEM`: with it, OEM ones.
+const CREATE_FROM_OEM: u32 = 2;
+/// `RTL_CREATE_ENVIRONMENT_EMPTY`.
+const CREATE_EMPTY: u32 = 4;
+
+/// `NTSTATUS RtlCreateEnvironmentEx(PVOID SourceEnvironment, PVOID
+/// *Environment, ULONG Flags)`: a copy of the source, or of the process's
+/// block for NULL. phnt has the flags; an unknown one, or
+/// `TRANSLATE_FROM_OEM` without `TRANSLATE`, is `STATUS_INVALID_PARAMETER`
+/// (inferred). The process's own block is never translated.
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlCreateEnvironmentEx(source: Ptr, environment: Ptr, flags: u32) -> u32 {
+    let (source, environment) = (nt_types::wide(source), nt_types::wide(environment));
+    if flags & !(CREATE_TRANSLATE | CREATE_FROM_OEM | CREATE_EMPTY) != 0
+        || flags & (CREATE_TRANSLATE | CREATE_FROM_OEM) == CREATE_FROM_OEM
     {
-        ptr::copy(new.addr(), nt_types::wide(src), 2 * units as u64);
+        return NtStatus::INVALID_PARAMETER.to_raw();
     }
-    RtlReleasePebLock();
+    let new = if flags & CREATE_EMPTY != 0 {
+        allocate(2)
+    } else if source != 0 && flags & CREATE_TRANSLATE != 0 {
+        translated(source, flags & CREATE_FROM_OEM != 0)
+    } else {
+        let lock = source == 0;
+        if lock {
+            RtlAcquirePebLock();
+        }
+        let source = which(source);
+        let units = block_units(source);
+        let new = allocate(units);
+        if let Some(new) = &new {
+            ptr::copy(new.addr(), source, 2 * units as u64);
+        }
+        if lock {
+            RtlReleasePebLock();
+        }
+        new
+    };
     let Some(new) = new else { return NtStatus::NO_MEMORY.to_raw() };
     // The caller's, for `RtlDestroyEnvironment`.
     write_ptr(environment, new.into_raw());
     NtStatus::SUCCESS.to_raw()
+}
+
+/// The UTF-16 block of the ANSI, or OEM, block at `source`.
+fn translated(source: u64, oem: bool) -> Option<VirtualRegion> {
+    let bytes = GuestPtr::<u8>::new(source);
+    let ends = |i: &usize| bytes.add(*i).read() == 0 && bytes.add(i + 1).read() == 0;
+    let n = (0..MAX_BLOCK_UNITS - 1).find(ends)? + 2;
+    // A character of either code page is at most a unit a byte.
+    let new = allocate(n)?;
+    let convert = if oem { RtlOemToUnicodeN } else { RtlMultiByteToUnicodeN };
+    convert(nt_types::narrow(new.addr()), 2 * n as u32, 0, nt_types::narrow(source), n as u32);
+    Some(new)
+}
+
+/// `NTSTATUS RtlSetEnvironmentStrings(PCWSTR NewEnvironment, SIZE_T
+/// NewEnvironmentSize)`: a copy of the block becomes the process's. The size
+/// is in bytes; a block without two NULs at its end is
+/// `STATUS_INVALID_PARAMETER` (inferred).
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlSetEnvironmentStrings(new: Ptr, size: Ptr) -> u32 {
+    let (new, size) = (nt_types::wide(new), nt_types::wide(size) as usize);
+    if new == 0 || !size.is_multiple_of(2) || !(4..=2 * MAX_BLOCK_UNITS).contains(&size) {
+        return NtStatus::INVALID_PARAMETER.to_raw();
+    }
+    let Some(copy) = allocate(size / 2) else { return NtStatus::NO_MEMORY.to_raw() };
+    ptr::copy(copy.addr(), new, size as u64);
+    if !ptr::bytes(copy.addr(), size).ends_with(&[0; 4]) {
+        return NtStatus::INVALID_PARAMETER.to_raw();
+    }
+    RtlSetCurrentEnvironment(nt_types::narrow(copy.into_raw()), 0)
 }
 
 /// `NTSTATUS RtlDestroyEnvironment(PVOID Environment)`

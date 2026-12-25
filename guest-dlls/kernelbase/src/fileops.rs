@@ -1007,9 +1007,7 @@ pub extern "system" fn GetSystemDirectoryA(buffer: Ptr, size: u32) -> u32 {
 
 /// `DWORD SearchPathW(LPCWSTR lpPath, LPCWSTR lpFileName, LPCWSTR lpExtension,
 /// DWORD nBufferLength, LPWSTR lpBuffer, LPWSTR *lpFilePart)`: with no path,
-/// the exe's directory, the current directory, System32, the Windows
-/// directory, then `PATH`; in the safe mode of [`SetSearchPathMode`] the
-/// current directory comes after the Windows directory.
+/// ntdll's `RtlGetSearchPath` (D1167).
 #[unsafe(no_mangle)]
 pub extern "system" fn SearchPathW(path: Ptr, name: Ptr, ext: Ptr, size: u32, buffer: Ptr, file_part: Ptr) -> u32 {
     let path = nt_types::wide(path);
@@ -1017,9 +1015,24 @@ pub extern "system" fn SearchPathW(path: Ptr, name: Ptr, ext: Ptr, size: u32, bu
     let ext = nt_types::wide(ext);
     let buffer = nt_types::wide(buffer);
     let file_part = nt_types::wide(file_part);
-    let safe = SEARCH_MODE.load(Ordering::Relaxed) & BASE_SEARCH_PATH_ENABLE_SAFE_SEARCHMODE != 0;
-    let order = if safe { &STANDARD_SEARCH_ORDER } else { &SEARCH_PATH_ORDER };
-    search(path, name, ext, size, buffer, file_part, order)
+    if path != 0 || !is_bare(name) {
+        return search(path, name, ext, size, buffer, file_part, &[]);
+    }
+    let mut own = 0u64;
+    let s = imports::RtlGetSearchPath(addr_of(&mut own));
+    if s != 0 {
+        base::nt_error(s);
+        return 0;
+    }
+    let n = search(own, name, ext, size, buffer, file_part, &[]);
+    imports::RtlReleasePath(own);
+    n
+}
+
+/// Is `name` a name without a directory or a drive?
+fn is_bare(name: u64) -> bool {
+    let n = if name == 0 { 0 } else { ptr::wcslen(name) };
+    rtl::path::is_bare_name((0..n).map(|i| GuestPtr::<u16>::new(name).add(i).read()))
 }
 
 /// The program `CreateProcess` runs for `name`, searched with `ext`: the
@@ -1028,32 +1041,10 @@ pub(crate) fn search_program(name: u64, ext: u64, size: u32, buffer: u64) -> u32
     search(0, name, ext, size, buffer, 0, &SEARCH_PATH_ORDER)
 }
 
-/// `BASE_SEARCH_PATH_*` (`winbase.h`).
-const BASE_SEARCH_PATH_ENABLE_SAFE_SEARCHMODE: u32 = 0x1;
-const BASE_SEARCH_PATH_DISABLE_SAFE_SEARCHMODE: u32 = 0x1_0000;
-const BASE_SEARCH_PATH_PERMANENT: u32 = 0x8000;
-
-/// The process's `SetSearchPathMode` flags; 0 until it is called: not safe,
-/// as `SafeProcessSearchMode` is by default (Learn).
-static SEARCH_MODE: AtomicU32 = AtomicU32::new(0);
-
-/// `BOOL SetSearchPathMode(DWORD Flags)` (Learn): the safe or the unsafe
-/// mode of `SearchPath`, the safe one permanent if asked. Any other
-/// combination is `ERROR_INVALID_PARAMETER`; once permanent, every further
-/// call is `ERROR_ACCESS_DENIED` (Learn: for an attempt "to change this
-/// setting"; that the same permanent mode set again is refused too is
-/// inferred).
+/// `BOOL SetSearchPathMode(DWORD Flags)`: ntdll keeps the mode (D1167).
 #[unsafe(no_mangle)]
 pub extern "system" fn SetSearchPathMode(flags: u32) -> u32 {
-    const PERMANENT: u32 = BASE_SEARCH_PATH_ENABLE_SAFE_SEARCHMODE | BASE_SEARCH_PATH_PERMANENT;
-    if !matches!(flags, BASE_SEARCH_PATH_ENABLE_SAFE_SEARCHMODE | BASE_SEARCH_PATH_DISABLE_SAFE_SEARCHMODE | PERMANENT)
-    {
-        return fail(err::INVALID_PARAMETER);
-    }
-    let set = SEARCH_MODE.try_update(Ordering::Relaxed, Ordering::Relaxed, |now| {
-        (now & BASE_SEARCH_PATH_PERMANENT == 0).then_some(flags)
-    });
-    if set.is_ok() { TRUE } else { fail(err::ACCESS_DENIED) }
+    bool_of(imports::RtlSetSearchPathMode(flags))
 }
 
 /// The full path of the file the bare name `name` names, found in the
@@ -1093,9 +1084,8 @@ pub(crate) fn search(
         base::set_error(err::INVALID_PARAMETER);
         return 0;
     }
-    let nlen = ptr::wcslen(name);
     // A name with a path part is looked up as it is.
-    let has_path = (0..nlen).any(|i| matches!(GuestPtr::<u16>::new(name).add(i).read(), 0x5C | 0x2F | 0x3A));
+    let has_path = !is_bare(name);
     search_with(name, ext, size, buffer, file_part, |try_dir| {
         if has_path {
             return try_dir(name, 0);
@@ -1194,7 +1184,7 @@ pub(crate) fn search_with(
 }
 
 /// Try each `;`-separated directory of the list at `list`.
-fn search_list(list: u64, try_dir: TryDir<'_>) -> Option<u32> {
+pub(crate) fn search_list(list: u64, try_dir: TryDir<'_>) -> Option<u32> {
     let n = ptr::wcslen(list);
     let mut start = 0;
     for i in 0..=n {

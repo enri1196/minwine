@@ -1,0 +1,29 @@
+register: 0
+called: yes
+called: yes
+called: yes
+calls 3, timed out 0
+deregister, blocking: 0
+called after: no
+once: 0
+called: yes
+called again: no
+calls 1, timed out 1
+deregister, blocking: 0
+running: yes
+deregister, running: 103
+done: no
+done: yes, calls 1
+running: yes
+deregister, blocking and running: 0, calls 2
+called: yes
+deregister in its callback: 103, done: yes
+work item: 0
+ran: yes, 42
+deregister nothing: c0000008
+deregister, idle: 0
+RegisterWaitForSingleObject: 1
+running: yes
+UnregisterWaitEx, running: 0, error 997
+done: yes, calls 1
+UnregisterWait of NULL: 0, error 6

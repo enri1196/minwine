@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-1146 entries: 1133 active, 13 superseded.
+1148 entries: 1135 active, 13 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -348,7 +348,7 @@ is in `claude.md`, section "Decisions".
 | D321 | M9 Task 21: oleaut32's BSTR, VARIANT and SAFEARRAY subset, and the ole32 functions programs reach | active | M9 | D373, D399, D693 | — | [D321-m9-task-21-oleaut32-bstr-variant-safearray-and-the-ole32-functions-programs-reach.md](D321-m9-task-21-oleaut32-bstr-variant-safearray-and-the-ole32-functions-programs-reach.md) |
 | D322 | M9 Task 21: server DLLs, host apartments and table marshal data (amends D319, D320) | active | M9 | — | — | [D322-m9-task-21-server-dlls-host-apartments-and-table-marshal-data-amends-d319-d320.md](D322-m9-task-21-server-dlls-host-apartments-and-table-marshal-data-amends-d319-d320.md) |
 | D323 | The wait and wake paths: polling waits, a lock-free shutdown check and reused wait outcomes (M9) | active | M9 | — | — | [D323-the-wait-and-wake-paths-polling-waits-a-lock-free-shutdown-check-and-reused-wait-outcomes-m9.md](D323-the-wait-and-wake-paths-polling-waits-a-lock-free-shutdown-check-and-reused-wait-outcomes-m9.md) |
-| D324 | SRW locks spin before waiting, and the thread pool keeps one polling worker and its nodes (M9) | active | M9 | D424 | — | [D324-srw-locks-spin-before-waiting-and-the-thread-pool-keeps-one-polling-worker-and-its-nodes-m9.md](D324-srw-locks-spin-before-waiting-and-the-thread-pool-keeps-one-polling-worker-and-its-nodes-m9.md) |
+| D324 | SRW locks spin before waiting, and the thread pool keeps one polling worker and its nodes (M9) | active | M9 | D424, D1168 | — | [D324-srw-locks-spin-before-waiting-and-the-thread-pool-keeps-one-polling-worker-and-its-nodes-m9.md](D324-srw-locks-spin-before-waiting-and-the-thread-pool-keeps-one-polling-worker-and-its-nodes-m9.md) |
 | D325 | M9 Task 22: shell32, shlwapi and kernelbase layout, and the imported-only shell breadth | active | M9 | D348, D435, D748 | — | [D325-m9-task-22-shell32-shlwapi-and-kernelbase-layout-and-the-imported-only-shell-breadth.md](D325-m9-task-22-shell32-shlwapi-and-kernelbase-layout-and-the-imported-only-shell-breadth.md) |
 | D326 | M9 Task 22: known folders: the folder table, resolution, redirection and the new prefix | active | M9 | — | — | [D326-m9-task-22-known-folders-the-folder-table-resolution-redirection-and-the-new-prefix.md](D326-m9-task-22-known-folders-the-folder-table-resolution-redirection-and-the-new-prefix.md) |
 | D327 | M9 Task 22: the path helpers' exact rules, and the indirect-string interface (amends D179) | active | M9 | — | — | [D327-m9-task-22-the-path-helpers-exact-rules-and-the-indirect-string-interface-amends-d179.md](D327-m9-task-22-the-path-helpers-exact-rules-and-the-indirect-string-interface-amends-d179.md) |
@@ -1165,6 +1165,8 @@ is in `claude.md`, section "Decisions".
 | D1164 | ntdll's security functions: reviewed rules and sources | active | M11 | — | — | [D1164-ntdll-security-functions-reviewed-rules-and-sources.md](D1164-ntdll-security-functions-reviewed-rules-and-sources.md) |
 | D1165 | M11: ntdll's containers, locks, memory zones and compression | active | M11 | D1166 | — | [D1165-m11-ntdlls-containers-locks-memory-zones-and-compression.md](D1165-m11-ntdlls-containers-locks-memory-zones-and-compression.md) |
 | D1166 | ntdll's containers and compression: reviewed rules and sources | active | M11 | — | — | [D1166-m11-ntdll-containers-reviewed-rules-and-sources.md](D1166-m11-ntdll-containers-reviewed-rules-and-sources.md) |
+| D1167 | M11: the rest of ntdll's helpers | active | M11 | — | — | [D1167-m11-the-rest-of-ntdlls-helpers.md](D1167-m11-the-rest-of-ntdlls-helpers.md) |
+| D1168 | The thread pool counts the workers on their way against the queue | active | M11 | — | — | [D1168-the-thread-pool-counts-the-workers-on-their-way-against-the-queue.md](D1168-the-thread-pool-counts-the-workers-on-their-way-against-the-queue.md) |
 | D1171 | kernel32's calendars, formats, locale changes, scripts and NLS versions | active | M11 | D1172 | — | [D1171-kernel32-calendars-formats-locale-changes-scripts-and-nls-versions.md](D1171-kernel32-calendars-formats-locale-changes-scripts-and-nls-versions.md) |
 | D1172 | The user's locale changes in formats and in oleaut32 | active | M11 | — | — | [D1172-the-users-locale-changes-in-formats-and-in-oleaut32.md](D1172-the-users-locale-changes-in-formats-and-in-oleaut32.md) |
 | D1175 | advapi32's security, token, account and privilege functions | active | M11 | D1176 | — | [D1175-advapi32-security-token-account-and-privilege-functions.md](D1175-advapi32-security-token-account-and-privilege-functions.md) |

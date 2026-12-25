@@ -1,0 +1,5 @@
+# M11, D1167: m11_b_p04_contexts built for x86.
+exe = m11_b_p04_contexts_x86.exe
+since = M11
+profiles = no-display
+timeout-seconds = 60

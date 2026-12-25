@@ -39,6 +39,7 @@ use core::sync::atomic::{AtomicU64, Ordering};
 
 use guest_common::pool::TpObject;
 use nt_types::abi::{IoStatusBlock, TpCallbackEnvironV3, TpPoolStackInformation};
+use nt_types::sync::thread as thread_class;
 use nt_types::{Handle, NtStatus};
 
 use crate::heap::ProcessHeap;
@@ -57,7 +58,7 @@ use nt_types::{Ptr, SPtr};
 // ------------------------------------------------------------ layouts
 
 nt_types::abi_struct! {
-    #[layout(size = 88, no_padding)]
+    #[layout(size = 96, no_padding)]
     /// A pool: a process-heap block a program can see in a heap walk, its
     /// address the `PTP_POOL` it holds (D688 rules 3 and 4). Its words are
     /// touched by several threads, through field projections only (rule 1).
@@ -71,23 +72,32 @@ nt_types::abi_struct! {
         /// The queued callbacks' nodes, first and last.
         head: u64 = 16,
         tail: u64 = 24,
-        /// The workers, those sleeping, and the bounds `TpSetPool*Threads` set.
-        threads: u32 = 32,
-        idle: u32 = 36,
-        max: u32 = 40,
-        min: u32 = 44,
-        /// 1 once `TpReleasePool` closed it.
-        closing: u32 = 48,
-        _pad0: u32 = 52,
-        /// The workers' stacks (`TpSetPoolStackInformation`).
-        stack_reserve: u64 = 56,
-        stack_commit: u64 = 64,
         /// Spent nodes kept for reuse (D324), linked through `Node::next`, and
         /// how many; under `lock`.
-        free: u64 = 72,
-        free_count: u32 = 80,
+        free: u64 = 32,
+        free_count: u32 = 40,
+        /// An `i32`: the workers on their way to the queue (started, woken or
+        /// polling it) less the callbacks in it. Each of those workers takes one
+        /// callback, so below 0 a callback waits for a busy worker, which
+        /// may itself wait for that callback.
+        spare: u32 = 44,
+        /// The workers, those that sleep and nobody has woken, and the bounds
+        /// `TpSetPool*Threads` set.
+        threads: u32 = 48,
+        idle: u32 = 52,
+        max: u32 = 56,
+        min: u32 = 60,
+        /// The workers woken that have not got the lock back yet.
+        woken: u32 = 64,
         /// 1 while an idle worker polls the queue before it sleeps (D324).
-        lingering: u32 = 84,
+        lingering: u32 = 68,
+        /// 1 once `TpReleasePool` closed it.
+        closing: u32 = 72,
+        /// The workers' base priority, an `i32` (`TpSetPoolThreadBasePriority`).
+        priority: u32 = 76,
+        /// The workers' stacks (`TpSetPoolStackInformation`).
+        stack_reserve: u64 = 80,
+        stack_commit: u64 = 88,
     }
 }
 
@@ -268,28 +278,81 @@ fn env_pool(e: GuestPtr<TpCallbackEnvironV3>) -> u64 {
     if p != 0 { nt_types::wide(p) } else { default_pool() }
 }
 
-/// Count one more worker if none is idle and the pool allows it. Under the
-/// pool's lock; the thread itself starts after it.
+/// Add `n` to the word `at` of a pool, under its lock.
+fn add(at: GuestPtr<u32>, n: i32) -> i32 {
+    let sum = load_u32(at.addr()).wrapping_add_signed(n);
+    store_u32(at.addr(), sum);
+    sum as i32
+}
+
+/// Find a worker for a callback just queued: none is needed when one is on its
+/// way that no earlier callback waits for; else a sleeping one is woken, or a
+/// new one counted if the pool allows it, which is true. Under the pool's
+/// lock; the thread itself starts after it.
 fn want_worker(p: PoolPtr) -> bool {
-    let threads = load_u32(field!(p, Pool.threads).addr());
-    let idle = load_u32(field!(p, Pool.idle).addr()) + load_u32(field!(p, Pool.lingering).addr());
-    if idle == 0 && threads < load_u32(field!(p, Pool.max).addr()) {
-        store_u32(field!(p, Pool.threads).addr(), threads + 1);
-        return true;
+    let spare = field!(p, Pool.spare);
+    if add(spare, -1) >= 0 {
+        return false;
     }
-    false
+    if load_u32(field!(p, Pool.idle).addr()) != 0 {
+        add(field!(p, Pool.idle), -1);
+        add(field!(p, Pool.woken), 1);
+        add(spare, 1);
+        crate::sync::RtlWakeConditionVariable(nt_types::narrow(field!(p, Pool.cv).addr()));
+        return false;
+    }
+    let more = load_u32(field!(p, Pool.threads).addr()) < load_u32(field!(p, Pool.max).addr());
+    if more {
+        count_worker(p, 1);
+    }
+    more
+}
+
+/// Count a worker that is to start (1), or did not (-1). Under the pool's lock.
+fn count_worker(p: PoolPtr, n: i32) {
+    add(field!(p, Pool.threads), n);
+    add(field!(p, Pool.spare), n);
 }
 
 fn start_worker(p: PoolPtr) -> bool {
     let (reserve, commit) = (field!(p, Pool.stack_reserve).read(), field!(p, Pool.stack_commit).read());
-    if spawn(worker, p.addr(), reserve, commit) {
+    let start = if p.addr() == DEFAULT_POOL.load(Ordering::Acquire) { START.load(Ordering::Acquire) } else { 0 };
+    let started = if start != 0 { spawn_with(start, p) } else { spawn(worker, p.addr(), reserve, commit) };
+    if started {
         true
     } else {
         lock(nt_types::narrow(field!(p, Pool.lock).addr()));
-        store_u32(field!(p, Pool.threads).addr(), load_u32(field!(p, Pool.threads).addr()) - 1);
+        count_worker(p, -1);
         unlock(nt_types::narrow(field!(p, Pool.lock).addr()));
         false
     }
+}
+
+/// The program's routine that starts the default pool's workers
+/// (`RtlSetThreadPoolStartFunc`), 0 for none.
+static START: AtomicU64 = AtomicU64::new(0);
+
+/// Start a worker of `p` with the program's routine `start`:
+/// `NTSTATUS StartPoolThread(PUSER_THREAD_START_ROUTINE, PVOID, PHANDLE)`. The
+/// thread may come suspended.
+fn spawn_with(start: u64, p: PoolPtr) -> bool {
+    let mut h = 0u64;
+    if call3(start, worker as *const () as u64, p.addr(), addr_of(&mut h)) as u32 != 0 {
+        return false;
+    }
+    stubs::NtResumeThread(nt_types::narrow(h), 0);
+    stubs::NtClose(nt_types::narrow(h));
+    true
+}
+
+/// `NTSTATUS RtlSetThreadPoolStartFunc(PRTL_START_POOL_THREAD StartPoolThread,
+/// PRTL_EXIT_POOL_THREAD ExitPoolThread)`: the default pool, which the legacy
+/// functions use, starts its workers with the first from now on; they never
+/// end, so the second is never called.
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlSetThreadPoolStartFunc(start: Ptr, _exit: Ptr) -> u32 {
+    START.store(nt_types::wide(start), Ordering::Release);
+    NtStatus::SUCCESS.to_raw()
 }
 
 /// How long an idle worker polls its pool's queue before it sleeps, in
@@ -302,8 +365,12 @@ const LINGER_TICKS: u64 = 5_000;
 extern "system" fn worker(p: Ptr) -> u32 {
     let p = PoolPtr::new(nt_types::wide(p));
     let (lock_at, head, closing) = (field!(p, Pool.lock).addr(), field!(p, Pool.head), field!(p, Pool.closing));
-    let (idle, lingering) = (field!(p, Pool.idle).addr(), field!(p, Pool.lingering).addr());
+    let (idle, woken) = (field!(p, Pool.idle), field!(p, Pool.woken));
+    let (lingering, spare) = (field!(p, Pool.lingering).addr(), field!(p, Pool.spare));
+    // Whether it is still counted in `spare` as on its way.
+    let mut coming = true;
     let mut spent: Option<NodePtr> = None;
+    let mut priority = 0;
     // Whether this worker's poll of the empty queue has run out since its
     // last callback: then it sleeps (D424). Before, it polled again at
     // once, and so never slept: an idle pool kept one processor busy for
@@ -311,6 +378,10 @@ extern "system" fn worker(p: Ptr) -> u32 {
     let mut lingered = false;
     loop {
         lock(nt_types::narrow(lock_at));
+        if coming {
+            add(spare, -1);
+            coming = false;
+        }
         if let Some(n) = spent {
             keep_node(p, n);
         }
@@ -320,6 +391,7 @@ extern "system" fn worker(p: Ptr) -> u32 {
             // others sleep at once, so pollers never crowd the lock.
             if !lingered && load_u32(lingering) == 0 {
                 store_u32(lingering, 1);
+                add(spare, 1);
                 unlock(nt_types::narrow(lock_at));
                 let start = crate::time::performance_counter();
                 let mut n = 0u32;
@@ -335,16 +407,25 @@ extern "system" fn worker(p: Ptr) -> u32 {
                 }
                 lock(nt_types::narrow(lock_at));
                 store_u32(lingering, 0);
+                add(spare, -1);
                 continue;
             }
-            store_u32(idle, load_u32(idle) + 1);
+            add(idle, 1);
             crate::sync::RtlSleepConditionVariableSRW(
                 nt_types::narrow(field!(p, Pool.cv).addr()),
                 nt_types::narrow(lock_at),
                 0,
                 0,
             );
-            store_u32(idle, load_u32(idle) - 1);
+            // One that comes back unasked takes the place of the one woken,
+            // which is then counted as asleep until it gets here: the sums
+            // stay right.
+            if load_u32(woken.addr()) != 0 {
+                add(woken, -1);
+                add(spare, -1);
+            } else {
+                add(idle, -1);
+            }
         }
         let n = NodePtr::new(head.read());
         if n.is_null() {
@@ -362,7 +443,19 @@ extern "system" fn worker(p: Ptr) -> u32 {
         if next == 0 {
             field!(p, Pool.tail).write(0);
         }
+        add(spare, 1);
         unlock(nt_types::narrow(lock_at));
+        let wanted = load_u32(field!(p, Pool.priority).addr());
+        if priority != wanted {
+            priority = wanted;
+            let value = nt_types::narrow(addr_of(&mut priority));
+            stubs::NtSetInformationThread(
+                nt_types::narrow(Handle::CURRENT_THREAD.0),
+                thread_class::BASE_PRIORITY,
+                value,
+                4,
+            );
+        }
         run(ObjPtr::new(field!(n, Node.object).read()), n);
         spent = Some(n);
         lingered = false;
@@ -442,11 +535,6 @@ fn enqueue(o: ObjPtr, arg: u64, status: u64, information: u64) -> bool {
     }
     field!(p, Pool.tail).write(n.addr());
     let start = want_worker(p);
-    // Only an idle worker sleeps on the variable (D324); busy ones come
-    // back to the queue by themselves, and a polling one sees the work.
-    if load_u32(field!(p, Pool.idle).addr()) != 0 && load_u32(field!(p, Pool.lingering).addr()) == 0 {
-        crate::sync::RtlWakeConditionVariable(nt_types::narrow(field!(p, Pool.cv).addr()));
-    }
     unlock(nt_types::narrow(lock_at));
     if start {
         start_worker(p);
@@ -472,6 +560,7 @@ fn cancel_queued(o: ObjPtr) -> u64 {
                 field!(p, Pool.tail).write(prev.addr());
             }
             keep_node(p, n);
+            add(field!(p, Pool.spare), 1);
             dropped += 1;
         } else {
             prev = n;
@@ -494,12 +583,14 @@ fn done_pending(o: ObjPtr) {
     }
 }
 
-/// Wait until `o` has no callback queued or running.
+/// Wait until `o` has no callback queued or running. In an exit that has ended
+/// the other threads no callback will ever end, and there is nothing to wait
+/// for: that Windows' DllMain gets out of such a wait too is inferred.
 fn wait_idle(o: ObjPtr) {
     let pending = field!(o, TpObject.pending).addr();
     loop {
         let mut v = load_u64(pending);
-        if v == 0 {
+        if v == 0 || crate::exit::alone() {
             return;
         }
         RtlWaitOnAddress(nt_types::narrow(pending), nt_types::narrow(addr_of(&mut v)), 8, 0);
@@ -574,12 +665,17 @@ fn run(o: ObjPtr, n: NodePtr) {
     if dll != 0 {
         stubs::LdrUnloadDll(nt_types::narrow(dll));
     }
+    let simple = load_u32(field!(o, TpObject.kind).addr()) == SIMPLE;
+    if simple {
+        // Before it counts as done: whoever waits for that may then free the
+        // group.
+        leave_group(o);
+    }
     if field!(i, CallbackInstance.disassociated).read() == 0 {
         done_pending(o);
     }
-    if load_u32(field!(o, TpObject.kind).addr()) == SIMPLE {
+    if simple {
         // A simple callback is its own creator: it goes after one run.
-        leave_group(o);
         release(o);
     }
     release(o);
@@ -748,7 +844,7 @@ pub extern "system" fn TpSetPoolMinThreads(p: SPtr, min: u32) -> u32 {
         let threads = load_u32(field!(p, Pool.threads).addr());
         let more = threads < min;
         if more {
-            store_u32(field!(p, Pool.threads).addr(), threads + 1);
+            count_worker(p, 1);
         }
         unlock(nt_types::narrow(field!(p, Pool.lock).addr()));
         if !more {
@@ -758,6 +854,24 @@ pub extern "system" fn TpSetPoolMinThreads(p: SPtr, min: u32) -> u32 {
             return NtStatus::INSUFFICIENT_RESOURCES.to_raw();
         }
     }
+}
+
+/// `NTSTATUS TpSetPoolThreadBasePriority(PTP_POOL Pool, LONG BasePriority)`:
+/// "values >= 15 to 16 and values <= -15 to -16" (phnt). A worker takes it
+/// before its next callback.
+#[unsafe(no_mangle)]
+pub extern "system" fn TpSetPoolThreadBasePriority(p: SPtr, priority: i32) -> u32 {
+    let p = nt_types::wide_s(p);
+    if p == 0 {
+        return NtStatus::INVALID_PARAMETER.to_raw();
+    }
+    let priority = match priority {
+        15.. => thread_class::SATURATION,
+        ..=-15 => -thread_class::SATURATION,
+        p => p,
+    };
+    store_u32(field!(PoolPtr::new(p), Pool.priority).addr(), priority as u32);
+    NtStatus::SUCCESS.to_raw()
 }
 
 /// `NTSTATUS TpSetPoolStackInformation(PTP_POOL Pool, PTP_POOL_STACK_INFORMATION Info)`
@@ -912,7 +1026,11 @@ pub extern "system" fn TpDisassociateCallback(i: Ptr) {
     let i = InstPtr::new(i);
     if field!(i, CallbackInstance.disassociated).read() == 0 {
         field!(i, CallbackInstance.disassociated).write(1);
-        done_pending(ObjPtr::new(field!(i, CallbackInstance.object).read()));
+        let o = ObjPtr::new(field!(i, CallbackInstance.object).read());
+        if load_u32(field!(o, TpObject.kind).addr()) == SIMPLE {
+            leave_group(o); // as when it ends (`run`)
+        }
+        done_pending(o);
     }
 }
 
@@ -1139,9 +1257,17 @@ fn free_slot() -> Option<(WaiterPtr, usize)> {
 fn disarm_wait(o: ObjPtr) -> bool {
     lock(nt_types::narrow(waiters_lock()));
     let w = WaiterPtr::new(field!(o, TpObject.waiter).read());
-    let armed = !w.is_null();
+    let mut armed = !w.is_null();
     if armed {
         lock(nt_types::narrow(field!(w, Waiter.lock).addr()));
+        // Its thread may have fired it before the lock was had: then it is
+        // not armed, and holds no slot.
+        armed = field!(o, TpObject.waiter).read() == w.addr();
+        if !armed {
+            unlock(nt_types::narrow(field!(w, Waiter.lock).addr()));
+        }
+    }
+    if armed {
         let slot = field!(o, TpObject.slot).read() - 1;
         slots(w).set(slot as usize, 0);
         field!(o, TpObject.waiter).write(0);
@@ -1248,16 +1374,19 @@ pub extern "system" fn TpSetWaitEx(o: Ptr, h: SPtr, timeout: Ptr, _reserved: Ptr
     let h = nt_types::wide_s(h);
     let timeout = nt_types::wide(timeout);
     let _reserved = nt_types::wide(_reserved);
-    if o == 0 {
-        return 0;
-    }
+    if o == 0 { 0 } else { set_wait(o, h, timeout).0 as u32 }
+}
+
+/// `TpSetWaitEx`: whether wait `o` was armed before, and whether it is as the
+/// caller wants it now, which without memory for another wait thread it is not.
+pub(crate) fn set_wait(o: u64, h: u64, timeout: u64) -> (bool, bool) {
     let o = ObjPtr::new(o);
     let was = disarm_wait(o);
     if h == 0 {
-        return was as u32;
+        return (was, true);
     }
     let deadline = if timeout == 0 { NO_DEADLINE } else { due_time(timeout) };
-    let Some((w, i)) = free_slot() else { return was as u32 };
+    let Some((w, i)) = free_slot() else { return (was, false) };
     fetch_add_u64(field!(o, TpObject.refs).addr(), 1);
     field!(o, TpObject.handle).write(h);
     field!(o, TpObject.deadline).write(deadline);
@@ -1266,7 +1395,7 @@ pub extern "system" fn TpSetWaitEx(o: Ptr, h: SPtr, timeout: Ptr, _reserved: Ptr
     slots(w).set(i, o.addr());
     unlock(nt_types::narrow(field!(w, Waiter.lock).addr()));
     stubs::NtSetEvent(nt_types::narrow(field!(w, Waiter.wake).read()), 0);
-    was as u32
+    (was, true)
 }
 
 /// `VOID TpSetWait(PTP_WAIT Wait, HANDLE Handle, PLARGE_INTEGER Timeout)`
@@ -1323,9 +1452,10 @@ pub extern "system" fn TpReleaseCleanupGroupMembers(g: Ptr, cancel: u32, cleanup
         let o = ObjPtr::new(field!(g, CleanupGroup.head).read());
         if !o.is_null() {
             field!(g, CleanupGroup.head).write(field!(o, TpObject.group_next).read());
-            field!(o, TpObject.group).write(0);
-            // Keep it alive while it is waited for.
+            // Keep it alive while it is waited for. Before the group is taken
+            // away: a simple callback's worker that sees none frees it.
             fetch_add_u64(field!(o, TpObject.refs).addr(), 1);
+            field!(o, TpObject.group).write(0);
         }
         unlock(nt_types::narrow(field!(g, CleanupGroup.lock).addr()));
         if o.is_null() {

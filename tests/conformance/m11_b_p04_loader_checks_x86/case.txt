@@ -1,0 +1,8 @@
+# M11, D1167: m11_b_p04_loader_checks built for x86.
+# Self-checking, no goldens: it must exit 0 (D49).
+exe = m11_b_p04_loader_checks_x86.exe
+files = m11_b_p04_dll_x86.dll
+since = M11
+oracle = no
+profiles = no-display
+timeout-seconds = 60

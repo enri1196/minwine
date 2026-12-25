@@ -20,7 +20,9 @@ pub const NOT_UNICODE_MASK: u32 = 0xF00;
 fn unicode_tests(units: impl Iterator<Item = u16> + Clone) -> u32 {
     let Some(first) = units.clone().next() else { return 0 };
     let mut passed = 0;
-    if units.clone().all(|u| u < 0x80) {
+    // No NUL is ASCII text, the terminator included (inferred, from what Wine
+    // expects of `IsTextUnicode`; D1167).
+    if units.clone().all(|u| (1..0x80).contains(&u)) {
         passed |= ASCII16;
     }
     // Text of one script stays on few pages: its low bytes vary more than
@@ -56,7 +58,9 @@ fn tests(text: &[u8]) -> u32 {
     let units = pairs.iter().map(|&p| u16::from_le_bytes(p));
     let mut passed = unicode_tests(units.clone()) | unicode_tests(units.clone().map(u16::swap_bytes)) << REVERSE_SHIFT;
     let embedded_bom = units.clone().skip(1).any(|u| u == 0xFFFE);
-    if embedded_bom || units.clone().any(|u| matches!(u, 0 | 0x0A0D | 0xFFFF)) {
+    // A terminator is none of the text's characters (inferred, as above).
+    let nul = pairs.split_last().is_some_and(|(_, rest)| rest.contains(&[0, 0]));
+    if embedded_bom || nul || units.clone().any(|u| matches!(u, 0x0A0D | 0xFFFF)) {
         passed |= ILLEGAL_CHARS;
     }
     if !odd.is_empty() {
@@ -131,6 +135,9 @@ mod check {
             assert!(!is_unicode(&wide(bad), None).0);
         }
         assert_eq!(is_unicode(b"a\0", Some(NULL_BYTES)), (true, NULL_BYTES));
+        let (terminated, passed) = is_unicode(&wide("ends\0"), None);
+        assert!(terminated && passed & (ASCII16 | ILLEGAL_CHARS) == 0 && passed & STATISTICS != 0);
+        assert_eq!(is_unicode(&wide("ends\0\0"), Some(ILLEGAL_CHARS)), (false, ILLEGAL_CHARS));
         // Too short to tell.
         assert_eq!(is_unicode(b"", None), (false, 0));
         assert_eq!(is_unicode(b"a", None), (false, ODD_LENGTH));
