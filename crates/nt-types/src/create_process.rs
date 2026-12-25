@@ -192,6 +192,12 @@ pub mod user {
     /// union; `OutputFlags` is the success state's first `ULONG`.
     pub const STATE_OFFSET: u64 = 8;
     pub const UNION_OFFSET: u64 = 0x10;
+    /// The same in 32-bit code (phnt's structure laid out for x86, inferred):
+    /// `Size` and the handles are 4 bytes, the union's `ULONGLONG`s keep it
+    /// 8-aligned.
+    pub const CREATE_INFO_SIZE_X86: u64 = 0x48;
+    pub const STATE_OFFSET_X86: u64 = 4;
+    pub const UNION_OFFSET_X86: u64 = 8;
     pub const STATE_INITIAL: u32 = 0;
     pub const STATE_SUCCESS: u32 = 6;
     /// `PS_ATTRIBUTE_LIST`: `TotalLength`, then 32-byte `PS_ATTRIBUTE`s

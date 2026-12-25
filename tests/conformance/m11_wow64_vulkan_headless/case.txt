@@ -1,0 +1,9 @@
+# m10_vulkan_headless in a 32-bit process, self-checking
+# (tests/guest-progs/m11_wow64_vulkan_headless.c, D1155, D1165 to D1167): the
+# i686 vulkan-1.dll, whose calls the host converts for its 64-bit driver. The
+# host needs a Vulkan driver, lavapipe included. No native run, as that case.
+exe = m11_wow64_vulkan_headless.exe
+since = M11
+oracle = no
+timeout-seconds = 120
+profiles = no-display

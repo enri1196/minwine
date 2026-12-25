@@ -1,8 +1,8 @@
-# D1149: a 32-bit program's OpenGL is llvmpipe without being asked, also on a
-# host with a graphics card, where minwine's own choice is Zink: there is no
-# 32-bit Vulkan (tests/guest-progs/m11_wow64_gl.c, argument `llvmpipe`).
+# D1173: a 32-bit program's OpenGL is Mesa's Zink with nothing set, as a 64-bit
+# one's is (case m10_gl_zink; tests/guest-progs/m11_wow64_gl.c): the i686
+# libgallium_wgl.dll draws through the 32-bit vulkan-1.dll. Needs a Wayland
+# display and a hardware Vulkan driver, so it is local only.
 exe = m11_wow64_gl.exe
-arg = llvmpipe
 since = M11
 oracle = no
 timeout-seconds = 120

@@ -51,7 +51,7 @@ use crate::com::CoTaskBlock;
 use crate::imports::{self as k, HeapBlock};
 use crate::ptr::{
     self, GuestPtr, call1, call2, call3, call9, fetch_add_u32, load_u32, load_u64, store_u32, store_u64, vtbl,
-    write_u32, write_u64,
+    write_ptr, write_u32,
 };
 use crate::{com, f, voice};
 
@@ -343,7 +343,7 @@ pub fn create(out: u64, flags: u32, processor: u32) -> u32 {
     }
     // The program's until its last `Release` (or the engine thread's, for a
     // release from inside a callback): [`free`] takes it back.
-    write_u64(out, engine.into_raw());
+    write_ptr(out, engine.into_raw());
     S_OK
 }
 
@@ -359,7 +359,8 @@ fn ready(e: u64, v: u32) {
 }
 
 /// The engine's processing thread (see the module docs).
-extern "system" fn engine_thread(e: u64) -> u32 {
+extern "system" fn engine_thread(e: nt_types::Ptr) -> u32 {
+    let e = nt_types::wide(e);
     st(w!(e, tid), u64::from(k::GetCurrentThreadId()));
     let enumerator = match com::init() {
         Ok(en) => en,
@@ -385,7 +386,7 @@ extern "system" fn engine_thread(e: u64) -> u32 {
     }
     ready(e, 1);
     loop {
-        let handles = [ld(w!(e, cmd_event)), ld(w!(e, buf_event))];
+        let handles = [ld(w!(e, cmd_event)), ld(w!(e, buf_event))].map(nt_types::narrow);
         // A lost client's event is not waited on (it may never or always
         // be set).
         let n = if ld(w!(e, client)) != 0 && ld32(w!(e, lost)) == 0 { 2 } else { 1 };
@@ -467,8 +468,11 @@ fn fill(e: u64) {
         return;
     }
     let mut padding = 0u32;
-    let h = call2(field!(ac(client), IAudioClientVtbl.get_current_padding).read(), client, ptr::addr_of(&mut padding))
-        as u32;
+    let h = call2(
+        nt_types::wide(field!(ac(client), IAudioClientVtbl.get_current_padding).read()),
+        client,
+        ptr::addr_of(&mut padding),
+    ) as u32;
     if h != S_OK {
         lost_if_invalidated(e, h);
         return;
@@ -486,7 +490,7 @@ fn fill(e: u64) {
         }
         let mut data = 0u64;
         let h = call3(
-            field!(rc(render), IAudioRenderClientVtbl.get_buffer).read(),
+            nt_types::wide(field!(rc(render), IAudioRenderClientVtbl.get_buffer).read()),
             render,
             quantum,
             ptr::addr_of(&mut data),
@@ -499,7 +503,7 @@ fn fill(e: u64) {
         let h = xh(sel::PASS, &[id(e), data, 1]);
         st32(w!(e, in_pass), 0);
         let flags = if failed(h) { AUDCLNT_BUFFERFLAGS_SILENT } else { 0 };
-        call3(field!(rc(render), IAudioRenderClientVtbl.release_buffer).read(), render, quantum, flags);
+        call3(nt_types::wide(field!(rc(render), IAudioRenderClientVtbl.release_buffer).read()), render, quantum, flags);
     }
 }
 
@@ -522,7 +526,7 @@ fn lost_if_invalidated(e: u64, h: u32) {
 fn after_pass(e: u64) {
     if ld32(w!(e, master_pending)) != 0 {
         st32(w!(e, master_pending), 0);
-        cmd_master_destroy(e, 0);
+        cmd_master_destroy(nt_types::narrow(e), 0);
     }
     let client = ld(w!(e, client));
     let want = client != 0 && ld32(w!(e, running)) != 0 && ld32(w!(e, quit)) == 0 && ld32(w!(e, lost)) == 0;
@@ -530,12 +534,12 @@ fn after_pass(e: u64) {
     if want && !started {
         st32(w!(e, started), 1);
         fill(e);
-        call1(field!(ac(client), IAudioClientVtbl.start).read(), client);
+        call1(nt_types::wide(field!(ac(client), IAudioClientVtbl.start).read()), client);
     } else if !want && started {
         st32(w!(e, started), 0);
         st32(w!(e, primed), 0);
         if client != 0 {
-            call1(field!(ac(client), IAudioClientVtbl.stop).read(), client);
+            call1(nt_types::wide(field!(ac(client), IAudioClientVtbl.stop).read()), client);
         }
     }
 }
@@ -543,7 +547,7 @@ fn after_pass(e: u64) {
 fn release_client(e: u64) {
     let client = ld(w!(e, client));
     if client != 0 && ld32(w!(e, started)) != 0 {
-        call1(field!(ac(client), IAudioClientVtbl.stop).read(), client);
+        call1(nt_types::wide(field!(ac(client), IAudioClientVtbl.stop).read()), client);
     }
     st32(w!(e, started), 0);
     release(ld(w!(e, render)));
@@ -572,7 +576,8 @@ nt_types::abi_struct! {
 
 /// On the engine thread: the client, the FAudio voice, the client's
 /// format and buffer, the voice's object.
-extern "system" fn cmd_master_create(e: u64, req: u64) -> u64 {
+extern "system" fn cmd_master_create(e: nt_types::Ptr, req: nt_types::Ptr) -> u64 {
+    let (e, req) = (nt_types::wide(e), nt_types::wide(req));
     let MasterRequest { device, flags, channels, rate, out } = GuestPtr::<MasterRequest>::new(req).read();
     if ld(w!(e, master)) != 0 {
         return u64::from(XAUDIO2_E_INVALID_CALL);
@@ -591,7 +596,11 @@ extern "system" fn cmd_master_create(e: u64, req: u64) -> u64 {
         Err(h) => return u64::from(h),
     };
     let mut raw = 0u64;
-    let h = call2(field!(ac(client), IAudioClientVtbl.get_mix_format).read(), client, ptr::addr_of(&mut raw)) as u32;
+    let h = call2(
+        nt_types::wide(field!(ac(client), IAudioClientVtbl.get_mix_format).read()),
+        client,
+        ptr::addr_of(&mut raw),
+    ) as u32;
     // The format is this call's to free.
     let Some(mix) = CoTaskBlock::from_raw(raw).filter(|_| h == S_OK) else {
         release(client);
@@ -615,22 +624,31 @@ extern "system" fn cmd_master_create(e: u64, req: u64) -> u64 {
     let quantum = u64::from(created.quantum);
     let fmt = float_format(channels as u16, rate as u32);
     let hns = (BUFFER_QUANTA * quantum * 10_000_000).div_ceil(rate.max(1));
-    let mut h = call9(
-        field!(ac(client), IAudioClientVtbl.initialize).read(),
-        [client, 0, STREAM_FLAGS, hns, 0, fmt.as_ptr() as u64, 0, 0, 0],
-    ) as u32;
+    // The two REFERENCE_TIMEs are 64-bit values: two slots each on x86.
+    #[cfg(not(target_pointer_width = "32"))]
+    let args = [client, 0, STREAM_FLAGS, hns, 0, fmt.as_ptr() as u64, 0, 0, 0];
+    #[cfg(target_pointer_width = "32")]
+    let args = [client, 0, STREAM_FLAGS, hns, hns >> 32, 0, 0, fmt.as_ptr() as u64, 0];
+    let mut h = call9(nt_types::wide(field!(ac(client), IAudioClientVtbl.initialize).read()), args) as u32;
     let mut capacity = 0u32;
     if h == S_OK {
-        h = call2(field!(ac(client), IAudioClientVtbl.get_buffer_size).read(), client, ptr::addr_of(&mut capacity))
-            as u32;
+        h = call2(
+            nt_types::wide(field!(ac(client), IAudioClientVtbl.get_buffer_size).read()),
+            client,
+            ptr::addr_of(&mut capacity),
+        ) as u32;
     }
     if h == S_OK {
-        h = call2(field!(ac(client), IAudioClientVtbl.set_event_handle).read(), client, ld(w!(e, buf_event))) as u32;
+        h = call2(
+            nt_types::wide(field!(ac(client), IAudioClientVtbl.set_event_handle).read()),
+            client,
+            ld(w!(e, buf_event)),
+        ) as u32;
     }
     let mut render = 0u64;
     if h == S_OK {
         h = call3(
-            field!(ac(client), IAudioClientVtbl.get_service).read(),
+            nt_types::wide(field!(ac(client), IAudioClientVtbl.get_service).read()),
             client,
             wasapi::guid::IID_IAUDIORENDERCLIENT.as_ptr() as u64,
             ptr::addr_of(&mut render),
@@ -648,7 +666,7 @@ extern "system" fn cmd_master_create(e: u64, req: u64) -> u64 {
     st(w!(e, capacity), u64::from(capacity));
     st(w!(e, quantum), quantum);
     set_master(e, obj);
-    write_u64(out, obj);
+    write_ptr(out, obj);
     after_pass(e);
     u64::from(S_OK)
 }
@@ -678,7 +696,8 @@ fn float_format(channels: u16, rate: u32) -> [u8; xaudio2::format::EXTENSIBLE_SI
 /// On the engine thread, outside a pass: the mastering voice goes if no
 /// voice sends to it (Windows' DestroyVoice otherwise does nothing, D554
 /// item 10), with its client.
-extern "system" fn cmd_master_destroy(e: u64, _arg: u64) -> u64 {
+extern "system" fn cmd_master_destroy(e: nt_types::Ptr, _arg: nt_types::Ptr) -> u64 {
+    let e = nt_types::wide(e);
     let m = ld(w!(e, master));
     if m == 0 {
         return 0;
@@ -702,7 +721,8 @@ pub fn destroy_master(e: u64) {
     }
 }
 
-extern "system" fn cmd_start(e: u64, _arg: u64) -> u64 {
+extern "system" fn cmd_start(e: nt_types::Ptr, _arg: nt_types::Ptr) -> u64 {
+    let e = nt_types::wide(e);
     if ld32(w!(e, lost)) != 0 {
         // D561: the lost endpoint's engine does not start (to check).
         return u64::from(XAUDIO2_E_DEVICE_INVALIDATED);
@@ -717,7 +737,8 @@ extern "system" fn cmd_start(e: u64, _arg: u64) -> u64 {
     u64::from(h)
 }
 
-extern "system" fn cmd_stop(e: u64, _arg: u64) -> u64 {
+extern "system" fn cmd_stop(e: nt_types::Ptr, _arg: nt_types::Ptr) -> u64 {
+    let e = nt_types::wide(e);
     xh(sel::ENGINE_STOP, &[id(e)]);
     st32(w!(e, running), 0);
     if ld32(w!(e, in_pass)) == 0 {
@@ -740,11 +761,11 @@ fn engine_qi(e: u64, iid: u64, out: u64) -> u32 {
     } else if want == guid::IID_IXAUDIO2_EXTENSION {
         w!(e, vtbl_extension).addr()
     } else {
-        write_u64(out, 0);
+        write_ptr(out, 0);
         return E_NOINTERFACE;
     };
     fetch_add_u32(w!(e, refs).addr(), 1);
-    write_u64(out, at);
+    write_ptr(out, at);
     S_OK
 }
 
@@ -790,43 +811,54 @@ fn free(e: u64) {
     drop(HeapBlock::from_raw(e));
 }
 
-extern "system" fn cmd_quit(e: u64, _arg: u64) -> u64 {
+extern "system" fn cmd_quit(e: nt_types::Ptr, _arg: nt_types::Ptr) -> u64 {
+    let e = nt_types::wide(e);
     st32(w!(e, quit), QUIT_ASKED);
     0
 }
 
-extern "system" fn qi(this: u64, iid: u64, out: u64) -> u32 {
+extern "system" fn qi(this: nt_types::Ptr, iid: nt_types::Ptr, out: nt_types::Ptr) -> u32 {
+    let (this, iid, out) = (nt_types::wide(this), nt_types::wide(iid), nt_types::wide(out));
     engine_qi(this - VT_XA, iid, out)
 }
-extern "system" fn add_ref(this: u64) -> u32 {
+extern "system" fn add_ref(this: nt_types::Ptr) -> u32 {
+    let this = nt_types::wide(this);
     engine_add_ref(this - VT_XA)
 }
-extern "system" fn release_m(this: u64) -> u32 {
+extern "system" fn release_m(this: nt_types::Ptr) -> u32 {
+    let this = nt_types::wide(this);
     engine_release(this - VT_XA)
 }
-extern "system" fn unk_qi(this: u64, iid: u64, out: u64) -> u32 {
+extern "system" fn unk_qi(this: nt_types::Ptr, iid: nt_types::Ptr, out: nt_types::Ptr) -> u32 {
+    let (this, iid, out) = (nt_types::wide(this), nt_types::wide(iid), nt_types::wide(out));
     engine_qi(this - VT_UNK, iid, out)
 }
-extern "system" fn unk_add_ref(this: u64) -> u32 {
+extern "system" fn unk_add_ref(this: nt_types::Ptr) -> u32 {
+    let this = nt_types::wide(this);
     engine_add_ref(this - VT_UNK)
 }
-extern "system" fn unk_release(this: u64) -> u32 {
+extern "system" fn unk_release(this: nt_types::Ptr) -> u32 {
+    let this = nt_types::wide(this);
     engine_release(this - VT_UNK)
 }
-extern "system" fn ext_qi(this: u64, iid: u64, out: u64) -> u32 {
+extern "system" fn ext_qi(this: nt_types::Ptr, iid: nt_types::Ptr, out: nt_types::Ptr) -> u32 {
+    let (this, iid, out) = (nt_types::wide(this), nt_types::wide(iid), nt_types::wide(out));
     engine_qi(this - VT_EXT, iid, out)
 }
-extern "system" fn ext_add_ref(this: u64) -> u32 {
+extern "system" fn ext_add_ref(this: nt_types::Ptr) -> u32 {
+    let this = nt_types::wide(this);
     engine_add_ref(this - VT_EXT)
 }
-extern "system" fn ext_release(this: u64) -> u32 {
+extern "system" fn ext_release(this: nt_types::Ptr) -> u32 {
+    let this = nt_types::wide(this);
     engine_release(this - VT_EXT)
 }
 
 /// `void GetProcessingQuantum(UINT32 *num, UINT32 *den)`: 1/100 s (r1
 /// `ext-quantum 1 100`); with `XAUDIO2_1024_QUANTUM`, 1024/48000 (to
 /// check, D554 item 2).
-extern "system" fn get_processing_quantum(this: u64, num: u64, den: u64) {
+extern "system" fn get_processing_quantum(this: nt_types::Ptr, num: nt_types::Ptr, den: nt_types::Ptr) {
+    let (this, num, den) = (nt_types::wide(this), nt_types::wide(num), nt_types::wide(den));
     let e = this - VT_EXT;
     let (n, d) = if ld(w!(e, flags)) & u64::from(XAUDIO2_1024_QUANTUM) != 0 { (1024, 48_000) } else { (1, 100) };
     write_u32(num, n);
@@ -834,13 +866,15 @@ extern "system" fn get_processing_quantum(this: u64, num: u64, den: u64) {
 }
 
 /// `void GetProcessor(XAUDIO2_PROCESSOR *)`: the creation's.
-extern "system" fn get_processor(this: u64, out: u64) {
+extern "system" fn get_processor(this: nt_types::Ptr, out: nt_types::Ptr) {
+    let (this, out) = (nt_types::wide(this), nt_types::wide(out));
     write_u32(out, ld(w!(this - VT_EXT, processor)) as u32);
 }
 
 // ------------------------------------------------------------ IXAudio2
 
-extern "system" fn register(this: u64, cb: u64) -> u32 {
+extern "system" fn register(this: nt_types::Ptr, cb: nt_types::Ptr) -> u32 {
+    let (this, cb) = (nt_types::wide(this), nt_types::wide(cb));
     let e = this - VT_XA;
     if cb == 0 || in_callback(e) {
         return XAUDIO2_E_INVALID_CALL;
@@ -862,7 +896,8 @@ extern "system" fn register(this: u64, cb: u64) -> u32 {
     h
 }
 
-extern "system" fn unregister(this: u64, cb: u64) {
+extern "system" fn unregister(this: nt_types::Ptr, cb: nt_types::Ptr) {
+    let (this, cb) = (nt_types::wide(this), nt_types::wide(cb));
     let e = this - VT_XA;
     if cb == 0 {
         return;
@@ -908,15 +943,23 @@ pub fn engine_callbacks(e: u64, slot: usize, error: u64) {
 /// UINT32 Flags, float MaxFrequencyRatio, IXAudio2VoiceCallback *, const
 /// XAUDIO2_VOICE_SENDS *, const XAUDIO2_EFFECT_CHAIN *)`.
 extern "system" fn create_source_voice(
-    this: u64,
-    out: u64,
-    format: u64,
+    this: nt_types::Ptr,
+    out: nt_types::Ptr,
+    format: nt_types::Ptr,
     flags: u32,
     max_ratio: f32,
-    callback: u64,
-    sends: u64,
-    chain: u64,
+    callback: nt_types::Ptr,
+    sends: nt_types::Ptr,
+    chain: nt_types::Ptr,
 ) -> u32 {
+    let (this, out, format, callback, sends, chain) = (
+        nt_types::wide(this),
+        nt_types::wide(out),
+        nt_types::wide(format),
+        nt_types::wide(callback),
+        nt_types::wide(sends),
+        nt_types::wide(chain),
+    );
     voice::create_source(this - VT_XA, out, format, flags, max_ratio, callback, sends, chain)
 }
 
@@ -926,15 +969,17 @@ extern "system" fn create_source_voice(
 /// XAUDIO2_EFFECT_CHAIN *)` (D558 item 1).
 #[allow(clippy::too_many_arguments)]
 extern "system" fn create_submix_voice(
-    this: u64,
-    out: u64,
+    this: nt_types::Ptr,
+    out: nt_types::Ptr,
     channels: u32,
     rate: u32,
     flags: u32,
     stage: u32,
-    sends: u64,
-    chain: u64,
+    sends: nt_types::Ptr,
+    chain: nt_types::Ptr,
 ) -> u32 {
+    let (this, out, sends, chain) =
+        (nt_types::wide(this), nt_types::wide(out), nt_types::wide(sends), nt_types::wide(chain));
     voice::create_submix(this - VT_XA, out, channels, rate, flags, stage, sends, chain)
 }
 
@@ -943,15 +988,17 @@ extern "system" fn create_submix_voice(
 /// szDeviceId, const XAUDIO2_EFFECT_CHAIN *, AUDIO_STREAM_CATEGORY)`
 /// (D554 item 5).
 extern "system" fn create_mastering_voice(
-    this: u64,
-    out: u64,
+    this: nt_types::Ptr,
+    out: nt_types::Ptr,
     channels: u32,
     rate: u32,
     flags: u32,
-    device: u64,
-    chain: u64,
+    device: nt_types::Ptr,
+    chain: nt_types::Ptr,
     category: u32,
 ) -> u32 {
+    let (this, out, device, chain) =
+        (nt_types::wide(this), nt_types::wide(out), nt_types::wide(device), nt_types::wide(chain));
     let e = this - VT_XA;
     if out == 0 || in_callback(e) {
         return XAUDIO2_E_INVALID_CALL;
@@ -994,27 +1041,31 @@ extern "system" fn create_mastering_voice(
     let hc = xh(sel::CHAIN, &[voice::id(m), fx.at(), fx.count()]);
     if hc != S_OK {
         run(e, f!(cmd_master_destroy), 0);
-        write_u64(out, 0);
+        write_ptr(out, 0);
     }
     hc
 }
 
-extern "system" fn start_engine(this: u64) -> u32 {
+extern "system" fn start_engine(this: nt_types::Ptr) -> u32 {
+    let this = nt_types::wide(this);
     run(this - VT_XA, f!(cmd_start), 0) as u32
 }
 
-extern "system" fn stop_engine(this: u64) {
+extern "system" fn stop_engine(this: nt_types::Ptr) {
+    let this = nt_types::wide(this);
     run(this - VT_XA, f!(cmd_stop), 0);
 }
 
-extern "system" fn commit_changes(this: u64, set: u32) -> u32 {
+extern "system" fn commit_changes(this: nt_types::Ptr, set: u32) -> u32 {
+    let this = nt_types::wide(this);
     xh(sel::COMMIT, &[id(this - VT_XA), u64::from(set)])
 }
 
 /// `void GetPerformanceData(XAUDIO2_PERFORMANCE_DATA *)` (D558 item 8):
 /// the runtime's fields, then the latency (the endpoint buffer, in frames)
 /// and the glitches this thread counted. NULL: nothing (r1 `perf-null`).
-extern "system" fn get_performance_data(this: u64, out: u64) {
+extern "system" fn get_performance_data(this: nt_types::Ptr, out: nt_types::Ptr) {
+    let (this, out) = (nt_types::wide(this), nt_types::wide(out));
     let e = this - VT_XA;
     if out == 0 || xh(sel::PERF, &[id(e), out]) != S_OK {
         return;
@@ -1028,4 +1079,4 @@ extern "system" fn get_performance_data(this: u64, out: u64) {
 /// `void SetDebugConfiguration(...)`: accepted and ignored, NULL included
 /// (r1 `debug-config`; FAudio's Release build compiles its own out, D558
 /// item 9).
-extern "system" fn set_debug_configuration(_this: u64, _config: u64, _reserved: u64) {}
+extern "system" fn set_debug_configuration(_this: nt_types::Ptr, _config: nt_types::Ptr, _reserved: nt_types::Ptr) {}

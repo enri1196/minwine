@@ -1,0 +1,30 @@
+observe unread 0, lost 0, wrong 7 of 2441, chain 0
+a running thread is walked: ok
+a chain of EBPs read by hand: ok
+stopped in a known function, some at its edges: ok
+its caller is right at every instruction: FAIL
+a waiting thread is in ntdll: ok
+the function that waits and its caller are there: ok
+the walk without a CONTEXT is the same: ok
+still waiting: ok
+each module with a 64-bit base: ok
+the stack is kept: ok
+a dump of an access violation: ok
+its record: ok
+its registers: ok
+an x86 system: ok
+the processor by CPUID: ok
+this thread: ok
+an x86 CONTEXT: FAIL
+its stack: FAIL
+the stack's contents: FAIL
+in the memory list: FAIL
+the modules: ok
+the process: ok
+a dump without an exception: ok
+this thread: ok
+an x86 CONTEXT: ok
+its stack: ok
+in the memory list: FAIL
+another process is refused (rule): FAIL
+FAILED

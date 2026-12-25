@@ -154,11 +154,13 @@ pub struct LinuxHost {
     write_watch: Option<Result<sys::write_watch::WriteWatch, String>>,
     /// Opened at the first working-set query (D1118).
     page_map: std::cell::OnceCell<sys::pagemap::PageMap>,
+    /// Every readable page runs: data execution prevention is off (D1199).
+    data_runs: bool,
 }
 
 impl LinuxHost {
     pub fn new() -> Self {
-        LinuxHost { write_watch: None, page_map: std::cell::OnceCell::new() }
+        LinuxHost { write_watch: None, page_map: std::cell::OnceCell::new(), data_runs: false }
     }
 
     /// The open write watch: watched ranges exist only once it opened.
@@ -180,6 +182,27 @@ fn host_prot(p: Protect) -> sys::mm::Prot {
     sys::mm::Prot { read: p.readable(), write: p.writable(), exec: p.executable() }
 }
 
+/// Run `f` with the host protection of `p`: executable too for a readable
+/// page when `data_runs` (D1199), unless the host refuses that for a page
+/// whose own protection does not ask for it (a file on a `noexec` mount).
+fn with_prot(data_runs: bool, p: Protect, f: impl Fn(sys::mm::Prot) -> std::io::Result<()>) -> std::io::Result<()> {
+    let own = host_prot(p);
+    if !data_runs || own.exec || !own.read {
+        return f(own);
+    }
+    match f(sys::mm::Prot { exec: true, ..own }) {
+        Err(e) if refused(&e) => f(own),
+        r => r,
+    }
+}
+
+/// `EACCES` and `EPERM`: the host refuses the protection.
+fn refused(e: &std::io::Error) -> bool {
+    const EPERM: i32 = 1;
+    const EACCES: i32 = 13;
+    matches!(e.raw_os_error(), Some(EPERM | EACCES))
+}
+
 fn os(e: std::io::Error) -> HostError {
     if e.raw_os_error() == Some(sys::mm::EEXIST) { HostError::Occupied } else { HostError::Other(e.to_string()) }
 }
@@ -187,12 +210,7 @@ fn os(e: std::io::Error) -> HostError {
 /// A view's `mmap` failure: `EACCES` and `EPERM` refuse the protection
 /// (D170 step 13).
 fn view_os(e: std::io::Error) -> HostError {
-    const EPERM: i32 = 1;
-    const EACCES: i32 = 13;
-    match e.raw_os_error() {
-        Some(EPERM | EACCES) => HostError::Denied,
-        _ => os(e),
-    }
+    if refused(&e) { HostError::Denied } else { os(e) }
 }
 
 impl Host for LinuxHost {
@@ -238,13 +256,17 @@ impl Host for LinuxHost {
         offset: u64,
         shared: bool,
     ) -> Result<(), HostError> {
-        source.map_into_guest(addr, len, host_prot(prot), offset, shared).map_err(view_os)
+        with_prot(self.data_runs, prot, |p| source.map_into_guest(addr, len, p, offset, shared)).map_err(view_os)
     }
 
     fn map_over(&mut self, source: &Self::Source, pieces: &[(u64, u64, u64, Protect)]) -> Result<(), HostError> {
+        let prot = |p| {
+            let own = host_prot(p);
+            sys::mm::Prot { exec: own.exec || (self.data_runs && own.read), ..own }
+        };
         let pieces: Vec<sys::mm::FilePiece> = pieces
             .iter()
-            .map(|&(addr, len, offset, p)| sys::mm::FilePiece { addr, len, offset, prot: host_prot(p) })
+            .map(|&(addr, len, offset, p)| sys::mm::FilePiece { addr, len, offset, prot: prot(p) })
             .collect();
         source.map_over(&pieces).map_err(view_os)
     }
@@ -262,11 +284,15 @@ impl Host for LinuxHost {
     }
 
     fn protect(&mut self, addr: u64, len: u64, prot: Protect) -> Result<(), HostError> {
-        sys::mm::protect(addr, len, host_prot(prot)).map_err(os)
+        with_prot(self.data_runs, prot, |p| sys::mm::protect(addr, len, p)).map_err(os)
     }
 
     fn reserve_committed(&mut self, addr: u64, len: u64, prot: Protect) -> Result<(), HostError> {
-        sys::mm::map_fixed_noreplace(addr, len, host_prot(prot)).map_err(os)
+        with_prot(self.data_runs, prot, |p| sys::mm::map_fixed_noreplace(addr, len, p)).map_err(os)
+    }
+
+    fn run_data(&mut self) {
+        self.data_runs = true;
     }
 
     fn decommit(&mut self, addr: u64, len: u64) -> Result<(), HostError> {
@@ -466,11 +492,20 @@ fn guest_diagnostics() -> ::nt_layer::Diagnostics {
     }
 }
 
+/// The virtual FS over `roots`, of a first process and of a child alike. The
+/// empty images of the DLLs minwine does not have (D735) are a last resort in
+/// it: a file a program installed under the name goes before one (D1215).
+pub(crate) fn open_vfs(roots: &Roots<'_>) -> std::io::Result<Vfs> {
+    let mut vfs = Vfs::new(roots)?;
+    vfs.set_absent_images(loader::thunks::absent_dlls().map(str::to_string).collect(), pe::absent_dll_image);
+    Ok(vfs)
+}
+
 /// The NT layer for `cfg`: the virtual FS over its directories, the host's
 /// std streams, and a fresh process cookie (D65).
 pub fn nt_layer(cfg: &RunConfig, number_of_processors: u32) -> Result<NtLayer, RunError> {
     let roots = Roots { drive_c: &cfg.drive_c, system32: cfg.system32.as_deref(), work: cfg.work_dir.as_deref() };
-    let vfs = Vfs::new(&roots).map_err(host_err("opening the virtual file system"))?;
+    let vfs = open_vfs(&roots).map_err(host_err("opening the virtual file system"))?;
     let system = SystemInfo { number_of_processors, physical_pages: SystemInfo::DEFAULT_PHYSICAL_PAGES };
     let mut nt_layer = NtLayer::new(Streams::host(), vfs, system);
     let diagnostics = guest_diagnostics();
@@ -799,8 +834,9 @@ fn main_thread(rt: &Arc<Runtime<LinuxHost>>, startup: &Startup) -> Result<Ended,
     }
     // An i386 exe runs as a WoW64 process (D1124 to D1130): its code is
     // 32-bit, its addresses below its 32-bit limit.
-    let wow64 = pe::parse_x86(&exe).is_ok();
-    let limit32 = pe::parse_x86(&exe).map(|i| wow64::limit32(&i)).unwrap_or(0x7FFF_0000);
+    let x86 = pe::parse_x86(&exe).ok();
+    let wow64 = x86.is_some();
+    let limit32 = x86.as_ref().map(wow64::limit32).unwrap_or(0x7FFF_0000);
     if wow64 {
         if !sys::wow64::host_supports_wow64() {
             return Err(RunError::Host {
@@ -810,6 +846,9 @@ fn main_thread(rt: &Arc<Runtime<LinuxHost>>, startup: &Startup) -> Result<Ended,
         }
         rt.with_vm(|vm| {
             vm.set_limit32(limit32);
+            if x86.as_ref().is_some_and(wow64::data_runs) {
+                vm.run_data();
+            }
             process::map_fixed_pages_wow64(vm, sys::wow64::transition_page(TRANSITION_PAGE))
         })?;
         rt.set_wow64();
@@ -818,15 +857,16 @@ fn main_thread(rt: &Arc<Runtime<LinuxHost>>, startup: &Startup) -> Result<Ended,
     }
     rt.set_clock(live_kuser_shared_data(rt.time(), identity.number_of_processors)?);
     live_fast_sync(rt)?;
-    let (image, base) = rt.load_process_modules(image_path, &exe)?;
-    // The app identity, before any window (D375).
-    let _ = rt.app.set(identity::of(rt.app_declared.get().map(String::as_str), file_name, &exe));
     // The manifest, before any guest code (D314): a bad one ends the start.
-    let read = |p: &str| rt.read_file(p);
-    let context = actctx::process_context(&read, image_path, &exe, wow64).map_err(|e| RunError::Status {
+    // Its assemblies' DLLs are the exe's imports (D1198).
+    let context = actctx::process_context(&**rt, image_path, &exe, wow64).map_err(|e| RunError::Status {
         what: format!("the side-by-side configuration of {image_path} (manifest error {e:?})"),
         status: NtStatus(e.status()),
     })?;
+    rt.with_modules(|m, _| m.set_activation_context(context.clone()));
+    let (image, base) = rt.load_process_modules(image_path, &exe)?;
+    // The app identity, before any window (D375).
+    let _ = rt.app.set(identity::of(rt.app_declared.get().map(String::as_str), file_name, &exe));
     // The file's bytes are not needed past here; this thread runs the guest
     // until the process ends, so they go now (D831).
     drop(exe);
@@ -911,12 +951,15 @@ fn main_thread(rt: &Arc<Runtime<LinuxHost>>, startup: &Startup) -> Result<Ended,
     };
     let info = ThreadInfo::new(identity.main_thread.tid, p.teb);
     // Its registers while it starts, and how other threads stop it (D1106).
-    let start = thread_start.map(|at| spawn::initial_context(at, p.entry, p.peb, p.stack_base));
+    let start = thread_start.map(|at| match &p32 {
+        Some(w) => spawn::initial_context32(at, p.entry, w.peb.into(), p.stack_base),
+        None => spawn::initial_context(at, p.entry, p.peb, p.stack_base),
+    });
     if let Some(c) = &start {
         info.park.set_start(c);
     }
     if let Some(g) = &rt.in_process {
-        g.with_nt_layer(|nt| nt.set_thread_park(info.tid, info.park.clone()));
+        g.with_nt_layer(|nt| nt.set_thread_park(info.tid, info.teb, info.park.clone()));
     }
     rt.threads.add(info.clone());
     let _park = sys::park::register(info.park.clone());
@@ -989,12 +1032,10 @@ fn main_thread_started(
     }
     match start {
         // The Windows rule (D75): the main thread starts like any other.
-        Some(start) => match if p32.is_some() {
-            Some(enter(start.rip, [p.entry, peb, 0])?)
-        } else {
-            rt.enter_start(start, None)
-                .map_err(|e| RunError::Host { what: "entering the guest", err: e.to_string() })?
-        } {
+        Some(start) => match rt
+            .enter_start(start, None)
+            .map_err(|e| RunError::Host { what: "entering the guest", err: e.to_string() })?
+        {
             None => Ok(Ended::Thread),
             Some(GuestReturn::Returned(code)) => {
                 Ok(match rt.exit_thread_from_host(sys::entry::IntegerReturn(code).u32()) {
@@ -1031,6 +1072,7 @@ mod geometry;
 mod hooks;
 mod host_cpu;
 mod imm;
+mod inject;
 mod keyboard;
 mod menu;
 mod mouse;

@@ -1,0 +1,10 @@
+# M11, D1170, self-checking (tests/guest-progs/m11_wow64_d3d11_triangle.c):
+# m10_d3d11_window built for x86, over DXVK's 32-bit DLLs in SysWOW64. Needs
+# `cargo xtask dxvk-stage` and a Vulkan driver that 32-bit programs reach
+# (D1155). No goldens: it must exit 0 (D49).
+exe = m11_wow64_d3d11_triangle.exe
+args = window
+since = M11
+oracle = no
+timeout-seconds = 120
+profiles = nested-wayland physical-desktop

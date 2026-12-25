@@ -222,9 +222,9 @@ pub fn thunk(at: u64, stub: u64, id: u32) -> [u8; THUNK_SIZE] {
     t
 }
 
-/// The header page of a synthesized DLL: `crates/pe` builds it from
-/// pe-core's header structs.
-pub use pe::synthetic_header;
+/// The header page of a synthesized DLL, and of one in a 32-bit process
+/// (D1172): `crates/pe` builds it from pe-core's header structs.
+pub use pe::{synthetic_header, synthetic_header32};
 
 #[cfg(test)]
 mod tests {
@@ -255,6 +255,7 @@ mod tests {
         assert!(!is_known_dll("# dll names with a loader rule, one per line, sorted: the name and its flags."));
         assert!(!is_known_dll("synth"));
         assert!(!is_known_dll("normaliz.dll"), "a KnownDLL, never synthesized");
+        assert!(is_known_dll("d3d12.dll"), "the 32-bit nvapi.dll imports it (D1172)");
     }
 
     #[test]
@@ -333,6 +334,24 @@ mod tests {
         let opt = h.optional_header.unwrap();
         assert_eq!(opt.windows_fields.image_base, base);
         assert_eq!(opt.windows_fields.size_of_image, 0x2000);
+        assert_eq!(opt.standard_fields.address_of_entry_point, 0);
+        assert!(opt.data_directories.get_export_table().is_none());
+    }
+
+    #[test]
+    fn the_32_bit_synthetic_header_is_an_i386_pe_with_no_exports() {
+        let img = synthetic_header32(0x7F0_0000, 0x1_0000);
+        let h = goblin::pe::header::Header::parse(&img).unwrap();
+        assert_eq!((h.coff_header.machine, h.coff_header.number_of_sections), (0x14C, 0));
+        assert_eq!(h.coff_header.characteristics, 0x2102, "an executable 32-bit DLL");
+        assert_eq!(h.coff_header.size_of_optional_header, 224);
+        let opt = h.optional_header.unwrap();
+        assert_eq!(opt.standard_fields.magic, 0x10B);
+        assert_eq!(opt.windows_fields.image_base, 0x7F0_0000);
+        assert_eq!(opt.windows_fields.section_alignment, 0x1000);
+        assert_eq!(opt.windows_fields.size_of_image, 0x1_0000);
+        assert_eq!(opt.windows_fields.size_of_headers, 0x1000);
+        assert_eq!(opt.windows_fields.number_of_rva_and_sizes, 16);
         assert_eq!(opt.standard_fields.address_of_entry_point, 0);
         assert!(opt.data_directories.get_export_table().is_none());
     }

@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-18
 - **Milestone:** M9
-- **Amended by:** D377, D397, D406, D430, D442, D809
+- **Amended by:** D377, D397, D406, D430, D442, D809, D1206
 - **Superseded by:** —
 
 **Context.** D341 left activation (WM_ACTIVATE, WM_NCACTIVATE,

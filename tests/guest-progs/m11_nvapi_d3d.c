@@ -12,6 +12,8 @@
 //                 unloaded before the process ends
 //   d3d11-unload  the same, released, then NvAPI_Unload
 //   d3d12, d3d12-unload  the same two ends for a Direct3D 12 device
+// A 32-bit build (m11_wow64_nvapi_d3d.c) takes nvapi.dll and has the first two
+// uses only: minwine has no 32-bit Direct3D 12 (D1155).
 //
 //   check N-init   NvAPI_Initialize is NVAPI_OK, and a physical GPU is listed
 //   check N-11     NvAPI_D3D11_SetDepthBoundsTest on the context is NVAPI_OK
@@ -110,13 +112,19 @@ typedef int(__cdecl *BuildEx)(ID3D12GraphicsCommandList4 *list, const BuildParam
 // MAKE_NVAPI_VERSION(type, version).
 #define VERSION(type, version) ((uint32_t)(sizeof(type) | (version) << 16))
 
+#ifdef _WIN64
+#define NVAPI_DLL "nvapi64.dll"
+#else
+#define NVAPI_DLL "nvapi.dll"
+#endif
+
 static QueryInterface query;
 
 static int nvapi_init(void) {
-    HMODULE m = LoadLibraryW(L"nvapi64.dll");
+    HMODULE m = LoadLibraryA(NVAPI_DLL);
     query = m ? (QueryInterface)(void *)GetProcAddress(m, "nvapi_QueryInterface") : NULL;
     if (!query) {
-        FAIL("N-init: no nvapi64.dll (minwine: run cargo xtask nvapi-stage)");
+        FAIL("N-init: no " NVAPI_DLL " (minwine: run cargo xtask nvapi-stage)");
         return 0;
     }
     NoArguments init = (NoArguments)query(0x0150e828);
@@ -388,8 +396,10 @@ int main(int argc, char **argv) {
     SetEnvironmentVariableA("DXVK_CONFIG", "dxgi.customVendorId=10de");
     child("d3d11");
     child("d3d11-unload");
+#ifdef _WIN64
     child("d3d12");
     child("d3d12-unload");
+#endif
     printf("%d failure(s)\n", failures);
     return failures;
 }

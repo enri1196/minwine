@@ -248,8 +248,7 @@ impl<H: Host> Runtime<H> {
         }
         // A manifest Windows would refuse fails the creation here, in the
         // parent (D314: error 14001, 1006 or 14105).
-        let read = |p: &str| self.read_file(p);
-        crate::actctx::process_context(&read, &image, &bytes, wow64).map_err(|e| NtStatus(e.status()))?;
+        crate::actctx::process_context(self, &image, &bytes, wow64).map_err(|e| NtStatus(e.status()))?;
         drop(bytes);
         // The directory: it must open as one.
         let cwd = utf16_string(&req.current_directory)?;
@@ -284,6 +283,9 @@ impl<H: Host> Runtime<H> {
             if wow64 {
                 family.mark_wow64(export.member);
             }
+            // What the child records itself once its DLLs are mapped, for
+            // whoever asks before (D1220).
+            family.set_member_image_path(export.member, &image.encode_utf16().collect::<Vec<_>>());
             if let Some(parent) = &links.parent_member {
                 family.set_parent(export.member, parent)?;
             }

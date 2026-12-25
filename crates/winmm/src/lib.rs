@@ -1,4 +1,5 @@
-//! winmm's pure logic (M9 Task 33, D502, D505, D509, D510, D513, D514, D518).
+//! winmm's pure logic (M9 Task 33, D502, D505, D509, D510, D513, D514, D518,
+//! D1189).
 //!
 //! `no_std`, no allocator, no `unsafe`, and no dependency but `nt-types`
 //! (the Windows structures, D688 rule 5): `guest-dlls/winmm`
@@ -22,7 +23,10 @@
 //!   callbacks, the header state machine, the stream's queue, loops and
 //!   position, the volume words, capabilities and messages (D513, D514);
 //! - [`sound`]: PlaySound's flags and sources, the alias IDs and registry
-//!   keys, the RIFF/WAVE parser and the one-sound slot (D518).
+//!   keys, the RIFF/WAVE parser and the one-sound slot (D518);
+//! - [`mmio`]: the multimedia files: buffered reads, writes and seeks,
+//!   memory files and RIFF chunks (D1189);
+//! - [`mci`]: `mciSendCommand` with no MCI device (D1189).
 //!
 //! What Microsoft's documentation leaves open was marked "to check" in D502
 //! and D505; native runs r1 to r3 settled most of it (D509, D510), and what
@@ -31,7 +35,9 @@
 #![no_std]
 
 pub mod code;
+pub mod mci;
 pub mod mme;
+pub mod mmio;
 pub mod period;
 pub mod sound;
 pub mod text;
@@ -41,6 +47,8 @@ pub mod wave;
 
 #[cfg(test)]
 mod mme_tests;
+#[cfg(test)]
+mod mmio_tests;
 #[cfg(test)]
 mod sound_tests;
 #[cfg(test)]

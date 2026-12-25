@@ -202,6 +202,9 @@ pub struct Mouse {
     /// The buttons down now (bits in Windows' order): the asynchronous
     /// state (D429).
     pub down: u8,
+    /// The buttons that went down since GetAsyncKeyState last asked for them
+    /// (D1263).
+    pressed: u8,
     /// A mouse is present.
     pub present: bool,
     /// GetDoubleClickTime (D429: 500 at the start).
@@ -225,7 +228,17 @@ pub struct Mouse {
     /// The virtual cursor's fractions in relative mode (fixed point of the
     /// physical view), carried to the next move so the sum is exact.
     moved: (i64, i64),
+    /// An injected move's warp, for SDL once the lock is released (D1208):
+    /// the toplevel and the point in its logical units.
+    pub warp: Option<(u64, i32, i32)>,
+    /// The points injected moves warped to, each with the time until which
+    /// the compositor's own motion there is their echo (D1208).
+    echoes: Vec<((i32, i32), u64)>,
 }
+
+/// How long after an injected move the compositor's motion to the same
+/// point counts as its echo, in milliseconds (D1208).
+const ECHO_TIME: u64 = 100;
 
 impl Default for Mouse {
     fn default() -> Self {
@@ -235,6 +248,7 @@ impl Default for Mouse {
             known: false,
             over: 0,
             down: 0,
+            pressed: 0,
             present: true,
             double_time: 500,
             last: None,
@@ -245,6 +259,8 @@ impl Default for Mouse {
             rect_sent: None,
             relative_sent: None,
             moved: (0, 0),
+            warp: None,
+            echoes: Vec::new(),
         }
     }
 }
@@ -259,12 +275,21 @@ impl Mouse {
     /// `click-async-before-get 1`).
     pub fn button(&mut self, button: u8, down: bool) {
         let bit = 1u8 << button.min(4);
-        if down { self.down |= bit } else { self.down &= !bit }
+        if down {
+            self.down |= bit;
+            self.pressed |= bit;
+        } else {
+            self.down &= !bit;
+        }
     }
 
-    /// GetAsyncKeyState's answer for a button's virtual key, if `vk` is one.
-    pub fn async_key(&self, vk: u8) -> Option<bool> {
-        BUTTONS.iter().position(|b| b.0 == vk).map(|i| self.down & (1 << i) != 0)
+    /// GetAsyncKeyState's answer for a button's virtual key, if `vk` is one:
+    /// is it down, and did it go down since the last question (D1263)?
+    pub fn async_key(&mut self, vk: u8) -> Option<(bool, bool)> {
+        let bit = 1 << BUTTONS.iter().position(|b| b.0 == vk)?;
+        let pressed = self.pressed & bit != 0;
+        self.pressed &= !bit;
+        Some((self.down & bit != 0, pressed))
     }
 
     /// The process lost the pointer: no button is down for it any more.
@@ -357,6 +382,28 @@ impl Mouse {
         self.moved = moved;
         self.known = true;
         p
+    }
+
+    /// An injected move put the cursor at `at` (D1208): toplevel `id` is to
+    /// be warped to `logical`, and the motion the compositor answers with
+    /// is no input of its own.
+    pub fn injected_warp(&mut self, id: u64, logical: (i32, i32), at: (i32, i32), now: u64) {
+        self.warp = Some((id, logical.0, logical.1));
+        self.echoes.retain(|e| e.1 >= now);
+        self.echoes.push((at, now + ECHO_TIME));
+    }
+
+    /// Is a compositor's motion to `at` an injected move's echo (D1208)?
+    /// The moves before it have had theirs.
+    pub fn echo(&mut self, at: (i32, i32), now: u64) -> bool {
+        self.echoes.retain(|e| e.1 >= now);
+        match self.echoes.iter().position(|e| e.0 == at) {
+            Some(i) => {
+                self.echoes.drain(..=i);
+                true
+            }
+            None => false,
+        }
     }
 
     /// The virtual cursor was placed (relative mode entered, SetCursorPos):

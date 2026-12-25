@@ -53,6 +53,8 @@ guest_common::own_entry! {
     VariantChangeTypeEx => variant::VariantChangeTypeEx,
     SysStringByteLen => bstr::SysStringByteLen,
     SysAllocStringByteLen => bstr::SysAllocStringByteLen,
+    VarBstrCat => bstr::VarBstrCat,
+    VarBstrCmp => bstr::VarBstrCmp,
     SafeArrayCreateVector => safearray::SafeArrayCreateVector,
 }
 

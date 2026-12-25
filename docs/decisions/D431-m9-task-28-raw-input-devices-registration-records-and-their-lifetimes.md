@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-24
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D1208
 - **Superseded by:** —
 
 **Decision.** Raw input serves Windows' structures and rules from native

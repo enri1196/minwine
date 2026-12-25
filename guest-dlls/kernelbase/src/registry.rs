@@ -1814,6 +1814,25 @@ pub extern "system" fn RegLoadKeyW(hkey: SPtr, sub: Ptr, file: Ptr) -> u32 {
     st(imports::NtLoadKey(addr_of(&mut toa), addr_of(&mut foa)))
 }
 
+/// `LSTATUS RegUnLoadKeyW(HKEY hKey, LPCWSTR lpSubKey)`: the hive
+/// `RegLoadKeyW` mounted at `hKey\lpSubKey`, or at `hKey` itself without a
+/// name (D1281). Any handle still open in it is `ERROR_ACCESS_DENIED`.
+#[unsafe(no_mangle)]
+pub extern "system" fn RegUnLoadKeyW(hkey: SPtr, sub: Ptr) -> u32 {
+    let sub = nt_types::wide(sub);
+    let base = match key(nt_types::wide_s(hkey)).and_then(|k| name_of(k.h).map_err(st)) {
+        Ok(b) => b,
+        Err(x) => return x,
+    };
+    let len = if sub == 0 { 0 } else { wlen(sub) };
+    let Some(target) = join(&[(base.p(), base.units()), (sub, len)]) else {
+        return e::NOT_ENOUGH_MEMORY;
+    };
+    let mut us = target.us();
+    let mut oa = ObjectAttributes::new(addr_of(&mut us), OBJ_CASE_INSENSITIVE);
+    st(imports::NtUnloadKey(addr_of(&mut oa)))
+}
+
 static APP_HIVES: AtomicU32 = AtomicU32::new(0);
 
 /// `LSTATUS RegLoadAppKeyW(LPCWSTR lpFile, PHKEY phkResult, REGSAM samDesired,

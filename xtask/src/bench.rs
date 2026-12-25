@@ -220,18 +220,24 @@ fn common_import(dll: &str, name: &str, extra: Extra) -> bool {
         && !name.to_ascii_lowercase().starts_with("minwine")
 }
 
+/// A workload in a 32-bit program (D1169).
+fn is_x86(id: &str) -> bool {
+    id.ends_with("-x86")
+}
+
 fn common_binary(path: &Path, workload: &Workload) -> Result<()> {
     let bytes =
         std::fs::read(path).map_err(|e| format!("{}: {e} (run `cargo xtask guest-progs` first)", path.display()))?;
     let pe = goblin::pe::PE::parse(&bytes).map_err(|e| format!("{}: {e}", path.display()))?;
     if pe.is_lib
-        || !pe.is_64
+        || pe.is_64 == is_x86(&workload.id)
         || pe.imports.is_empty()
         || pe.imports.iter().any(|i| !common_import(i.dll, &i.name, Extra::of(&workload.id)))
     {
         return Err(format!(
-            "{}: expected an x64 exe importing only common Windows APIs, not private calls",
-            path.display()
+            "{}: expected an {} exe importing only common Windows APIs, not private calls",
+            path.display(),
+            if is_x86(&workload.id) { "x86" } else { "x64" }
         ));
     }
     Ok(())
@@ -1492,7 +1498,7 @@ mod tests {
     #[test]
     fn validates_checked_in_manifest_and_unready_work() {
         let workloads = load(&util::root()).unwrap();
-        assert_eq!(workloads.iter().filter(|w| w.state == State::Ready).count(), 76);
+        assert_eq!(workloads.iter().filter(|w| w.state == State::Ready).count(), 81);
         assert!(workloads.iter().any(|w| w.id == "heap-contention"
             && w.state == State::Ready
             && w.exe == "bench_heap_contention.exe"

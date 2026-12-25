@@ -105,6 +105,11 @@ fn sumatrapdf_verifies_and_names_its_signer() {
     assert_eq!(verify_file(&mut Rc, &bytes, &only, &Policy::of_flags(0, now())).result, status::TRUST_E_TIME_STAMP);
 }
 
+/// Whether `a`'s subject has `text` in it.
+fn named(a: &Anchor<'_>, text: &str) -> bool {
+    collect(|mut o| name::name_to_str(a.cert.subject, name::CERT_X500_NAME_STR, &mut o)).contains(text)
+}
+
 /// The host's CA bundle as `minwine run` finds it (D863): `SSL_CERT_FILE`,
 /// else the first of [`HOST_BUNDLES`] that exists; `None` without one.
 fn host_bundle() -> Option<(PathBuf, Vec<Vec<u8>>)> {
@@ -144,8 +149,10 @@ fn hogwarts_legacy_steam_api64_verifies_through_the_host_bundle() {
     };
     let (_, _, display) = signer_strings(&bytes);
     assert_eq!(display, "Valve Corp.");
-    // Before D863: the pinned roots only (the prefix's ROOT store is empty).
-    let v = verify_file(&mut Rc, &bytes, &anchors(), &Policy::of_flags(0, now()));
+    // Before D863: the pinned roots of that time only (the prefix's ROOT
+    // store is empty). DigiCert's is one of them since D1207.
+    let before: Vec<_> = pinned().filter(|a| !named(a, "DigiCert")).collect();
+    let v = verify_file(&mut Rc, &bytes, &before, &Policy::of_flags(0, now()));
     std::eprintln!("pinned roots only: {:#x}", v.result);
     assert_eq!(v.result, status::TRUST_E_TIME_STAMP, "the timestamp's chain fails first");
     let image = Image::parse(&bytes).unwrap();
@@ -153,16 +160,30 @@ fn hogwarts_legacy_steam_api64_verifies_through_the_host_bundle() {
     let signer = sd.find_cert(sd.signer(0).unwrap().sid).unwrap();
     let want = crate::chain::Want { time: now(), purpose: Some(crate::oid::CODE_SIGNING) };
     let chain = |a: &[Anchor<'_>]| crate::chain::verify(&mut Rc, &signer, sd.certificates(), a, want);
-    std::eprintln!("pinned roots only, the signer's chain: {:#x}", chain(&anchors()));
-    assert_eq!(chain(&anchors()), status::CERT_E_UNTRUSTEDROOT);
+    std::eprintln!("pinned roots only, the signer's chain: {:#x}", chain(&before));
+    assert_eq!(chain(&before), status::CERT_E_UNTRUSTEDROOT);
     // After: the pinned roots and every root of the host's bundle, each for
     // every usage, as wintrust reads them from the AuthRoot store.
-    let mut all = anchors();
+    let mut all = before;
     all.extend(ders.iter().map(|d| Anchor { cert: Cert::parse(d).unwrap(), usages: Usages::All }));
     let v = verify_file(&mut Rc, &bytes, &all, &Policy::of_flags(0, now()));
     std::eprintln!("with {} ({} roots): {:#x}", bundle.display(), ders.len(), v.result);
     assert_eq!(v.result, status::ERROR_SUCCESS, "{:#x}", v.result);
     assert_eq!(chain(&all), status::ERROR_SUCCESS);
+}
+
+/// Valve's `Steam.dll` of 2017, which games' wrappers check (D1207): its
+/// PKCS #9 time stamp leads to Thawte Timestamping CA, expired since. The
+/// user's own file, not in CI, and a pass without it.
+#[test]
+#[ignore = "reads the user's Steam folder"]
+fn steam_dll_has_a_time_stamp_of_an_expired_pinned_root() {
+    let Some(home) = std::env::var_os("HOME") else { return };
+    let Ok(bytes) = std::fs::read(Path::new(&home).join(".steam/root/legacycompat/Steam.dll")) else { return };
+    let policy = Policy::of_flags(0, now());
+    let without: Vec<_> = pinned().filter(|a| !named(a, "Thawte Timestamping CA")).collect();
+    assert_eq!(verify_file(&mut Rc, &bytes, &without, &policy).result, status::TRUST_E_TIME_STAMP);
+    assert_eq!(verify_file(&mut Rc, &bytes, &anchors(), &policy).result, status::ERROR_SUCCESS);
 }
 
 #[test]

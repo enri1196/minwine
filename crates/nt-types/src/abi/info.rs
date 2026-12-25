@@ -396,8 +396,8 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 48, no_padding, plain)]
-    /// `TIMER_SET_COALESCABLE_TIMER_INFO` (phnt `ntexapi.h`, x64),
+    #[layout(size = 48, x86 = 0x20, no_padding, plain)]
+    /// `TIMER_SET_COALESCABLE_TIMER_INFO` (phnt `ntexapi.h`),
     /// `NtSetTimerEx`'s class 0. It replaces nt-abi
     /// `local::TIMER_SET_COALESCABLE` (48) and the literals
     /// `decode_set_timer_ex` read it at (0, 8, 16, 24, 32, 40). Copied in
@@ -406,17 +406,17 @@ crate::abi_struct! {
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct TimerSetCoalescableTimerInfo {
         /// `LARGE_INTEGER DueTime`.
-        pub due_time: i64 = 0,
+        pub due_time: i64 = 0 | 0x0,
         /// `PTIMER_APC_ROUTINE TimerApcRoutine`.
-        pub timer_apc_routine: u64 = 8,
-        pub timer_context: u64 = 16,
+        pub timer_apc_routine: crate::Ptr = 8 | 0x8,
+        pub timer_context: crate::Ptr = 16 | 0xC,
         /// `PCOUNTED_REASON_CONTEXT WakeContext`.
-        pub wake_context: u64 = 24,
+        pub wake_context: crate::Ptr = 24 | 0x10,
         /// `ULONG Period`, which a negative `LONG` refuses.
-        pub period: u32 = 32,
-        pub tolerable_delay: u32 = 36,
+        pub period: u32 = 32 | 0x14,
+        pub tolerable_delay: u32 = 36 | 0x18,
         /// `PBOOLEAN PreviousState`.
-        pub previous_state: u64 = 40,
+        pub previous_state: crate::Ptr = 40 | 0x1C,
     }
 }
 
@@ -554,6 +554,56 @@ crate::abi_struct! {
         pub trustee_type: u32 = 32 | 0x18,
         pub trustee_pad: [u8; crate::pick(4, 0)] = 36 | 0x1C,
         pub trustee_name: crate::Ptr = 40 | 0x1C,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 48, x86 = 0x28, no_padding, plain)]
+    /// `OBJECTS_AND_SID` (`accctrl.h`): what a `TRUSTEE_IS_OBJECTS_AND_SID`
+    /// trustee's name points to. advapi32 `trustee.rs` fills it (D1281).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ObjectsAndSid {
+        /// `ACE_OBJECT_TYPE_PRESENT` (1), `ACE_INHERITED_OBJECT_TYPE_PRESENT` (2).
+        pub objects_present: u32 = 0 | 0x0,
+        pub object_type_guid: [u8; 16] = 4 | 0x4,
+        pub inherited_object_type_guid: [u8; 16] = 20 | 0x14,
+        /// The hole before `pSid`.
+        pub _pad: [u8; crate::pick(4, 0)] = 36 | 0x24,
+        pub sid: crate::Ptr = 40 | 0x24,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 32, x86 = 0x14, no_padding, plain)]
+    /// `OBJECTS_AND_NAME_W` / `_A` (`accctrl.h`): what a
+    /// `TRUSTEE_IS_OBJECTS_AND_NAME` trustee's name points to. advapi32
+    /// `trustee.rs` fills it (D1281).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ObjectsAndName {
+        /// As [`ObjectsAndSid::objects_present`].
+        pub objects_present: u32 = 0 | 0x0,
+        /// `SE_OBJECT_TYPE`.
+        pub object_type: u32 = 4 | 0x4,
+        pub object_type_name: crate::Ptr = 8 | 0x8,
+        pub inherited_object_type_name: crate::Ptr = 16 | 0xC,
+        pub name: crate::Ptr = 24 | 0x10,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 16, x86 = 0x8, no_padding, plain)]
+    /// `INHERITED_FROMW` / `A` (`accctrl.h`): where an access entry was
+    /// inherited from. advapi32 `inheritance.rs` fills and frees it (D1281).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct InheritedFrom {
+        /// 0 for an explicit entry, 1 for the parent's, 2 for its parent's.
+        pub generation_gap: i32 = 0 | 0x0,
+        /// The hole before `AncestorName`.
+        pub _pad: [u8; crate::pick(4, 0)] = 4 | 0x4,
+        pub ancestor_name: crate::Ptr = 8 | 0x4,
     }
 }
 

@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-14
 - **Milestone:** M11
-- **Amended by:** D906
+- **Amended by:** D906, D1177
 - **Superseded by:** —
 
 An application's modules import 128 names from `msvcp140.dll` that

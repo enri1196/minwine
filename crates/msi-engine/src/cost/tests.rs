@@ -8,7 +8,7 @@ use std::vec::Vec;
 use super::component_attributes::{OPTIONAL, PERMANENT, SOURCE_ONLY, TRANSITIVE};
 use super::feature_attributes::{DISALLOW_ADVERTISE, FAVOR_ADVERTISE, FAVOR_SOURCE, FOLLOW_PARENT};
 use super::{
-    ComponentRow, ConditionRow, CostError, FeatureComponent, FeatureRow, Selection, Tables, cost, install_level,
+    ComponentRow, ConditionRow, CostError, FeatureComponent, FeatureRow, Selection, Tables, cost, install_level, select,
 };
 use crate::State::{self, Absent, Advertised, Local, Source, Unknown};
 use crate::tests::Mock;
@@ -333,4 +333,31 @@ fn feature_trees_are_at_most_16_deep() {
         cost(&tables, &Mock::default(), &mut f, &mut []),
         Err(CostError::UnknownKey { table: "Feature", row: 0 })
     );
+}
+
+#[test]
+fn a_program_sets_a_features_state() {
+    let tables = Tables { features: FEATURES, conditions: &[], components: COMPONENTS, links: LINKS };
+    let at = |key: &str| FEATURES.iter().position(|f| f.key == key).unwrap();
+    let env = Mock::default();
+    let mut r = run(&[]);
+    let set = |r: &mut Run, key: &str, state| {
+        select(&tables, &env, &mut r.features, &mut r.components, at(key), state).unwrap();
+    };
+    set(&mut r, "Docs", Some(Local));
+    assert_eq!(r.feature("Docs"), (Local, Local));
+    assert_eq!(r.component("Manual"), (Local, Local));
+    // The child that follows its parent.
+    set(&mut r, "Tools", Some(Local));
+    assert_eq!(r.feature("Child"), (Local, Local));
+    // Without its parent a child goes; a child asked for brings it back.
+    set(&mut r, "Main", Some(Absent));
+    assert_eq!((r.feature("Docs"), r.feature("Child")), ((Absent, Unknown), (Absent, Unknown)));
+    assert_eq!(r.component("Core"), (Absent, Unknown));
+    set(&mut r, "Tools", None);
+    assert_eq!((r.feature("Main"), r.feature("Tools")), ((Source, Source), (Source, Source)));
+    assert_eq!(r.feature("Docs"), (Absent, Unknown));
+    // Level 0.
+    set(&mut r, "Extras", Some(Local));
+    assert_eq!(r.feature("Extras"), (Absent, Unknown));
 }

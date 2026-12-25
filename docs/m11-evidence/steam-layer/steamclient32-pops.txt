@@ -1,0 +1,210 @@
+# The bytes each method of Valve's 32-bit Windows steamclient.dll pops, by
+# interface version and vtable slot (D1180): the `ret n` its code ends in.
+#
+# Read on 2026-12-24 from the steamclient.dll the Linux client keeps for Windows
+# games (sha256 60af67757a081fd4, 23238808 bytes, not committed): the vtables of its
+# interface adapters, found by their run-time type names. `-` is a method whose
+# end the reader did not find (it ends in a jump through a register, or in no
+# return), or one whose adapter disagrees with the interface:
+# - SteamInput005 slot 32 (TriggerSimpleHapticEvent): the adapter's no-op pops 24
+#   bytes, one argument less than the interface's callers push;
+# - STEAMMUSICREMOTE_INTERFACE_VERSION001 slots 17, 20 and 21: no-ops in another
+#   order than the methods;
+# - SetWarningMessageHook of ISteamClient and ISteamUtils: ends in a jump.
+# A method the generator gives other widths than these fails
+# `the_thunks_pop_what_valves_do` (xtask/src/steamgen/x86.rs).
+#
+# <version> <slot 0> <slot 1> ...
+SteamClient017 - - - - 8 12 12 8 12 8 12 12 12 12 12 12 12 12 12 - - - - 12 12 12 12 12 12 12 12 4 4 - 12 12 12
+SteamClient023 - - - - 8 12 12 - 12 8 12 12 12 12 12 12 12 12 12 - - - - 12 12 12 12 12 4 4 - 12 12 12 12 12 12 -
+SteamUser023 - - 4 28 - 16 8 - - - - - - - - 16 8 - 12 - 16 - - - - - - - - - - - -
+SteamUtils010 - - - - - - - 8 - 0 4 12 8 24 - - - - - - - - - - - 8 0 - 0 4 0 4 24 - 0 20 4 0 0
+SteamClient021 - - - - 8 12 12 - 12 8 12 12 12 12 12 12 12 12 12 12 - - - - 12 12 12 12 12 12 4 4 - 12 12 12 12 12 12 -
+SteamClient014 - - - - 8 12 12 8 12 8 12 12 12 12 12 12 12 12 12 - - - - 12 12 12 12 12 12 - - - - -
+SteamUtils007 - - - - - - - 8 - 0 4 12 8 24 - - - - - - - - - - - 8 0 - - -
+SteamUser017 - - 4 28 - 16 8 - - - - - - - 16 8 - 12 - 16 - - - -
+STEAMAPPS_INTERFACE_VERSION008 0 0 0 0 0 0 4 4 4 0 0 20 4 4 4 8 4 - - 4 4 4 12 0 0 4 8 0 8 4 8 28 4
+STEAMUSERSTATS_INTERFACE_VERSION012 0 8 8 8 8 16 8 4 4 12 0 4 8 12 0 4 8 16 16 16 20 4 - - 8 8 8 8 20 16 24 24 16 - 0 16 20 8 4 8 8 12 12 12 12
+SteamClient020 - - - - 8 12 12 - 12 8 12 12 12 12 12 12 12 12 12 12 - - - - 12 12 12 12 12 12 12 12 4 4 - 12 12 12 12 12 12 -
+SteamUser021 - - 4 28 - 16 8 - - - - - - - 16 8 - 12 - 16 - - - - - - - - - - - -
+SteamInput005 4 - 4 - 8 - 4 0 - 4 16 8 16 16 8 12 4 20 28 8 4 20 28 12 8 4 4 8 16 12 16 24 - 24 16 28 8 8 - 8 - - 12 8 16 8 0
+SteamFriends017 - - - - 12 8 8 8 12 12 8 8 0 - - 4 12 12 - 8 8 8 20 - 8 16 16 12 - 12 - - 8 8 8 8 8 12 8 12 8 16 0 8 0 12 8 12 8 12 - 8 8 8 8 8 8 16 12 28 16 8 8 8 - 12 24 8 8 - 8 8 - 8 - - 8 12 16 16
+SteamInput006 4 - 4 - 8 - 4 0 - 4 16 8 16 16 8 12 4 20 28 8 4 20 28 12 8 4 4 8 16 12 16 24 28 24 16 28 8 8 - 8 - - 12 8 16 8 0 12
+SteamController008 0 - 0 4 4 16 8 16 16 8 12 4 20 28 4 20 28 - - 16 12 16 28 16 24 8 8 - 8 - - 12 - 16
+STEAMREMOTESTORAGE_INTERFACE_VERSION016 12 12 12 12 16 4 4 4 8 4 16 8 8 4 4 4 4 4 0 8 8 - 0 4 12 16 24 24 - - 32 8 12 12 12 12 12 12 8 12 8 4 8 4 8 12 8 12 8 20 36 12 8 24 16 0 12 0 0
+SteamMatchMaking009 - - - - - - - - - - - 8 8 - 8 8 16 8 16 12 16 8 28 12 20 16 16 28 8 24 20 12 8 12 12 12 16 16
+SteamMatchMakingServers002 16 - 16 16 16 16 - - - - - - - 12 12 12 -
+SteamNetworking006 24 - - 8 8 12 12 - 32 20 28 - - - - - - - - - - -
+SteamUser019 - - 4 28 - 16 8 - - - - - - - 16 8 - 12 - 16 - - - - - - - - - - - -
+SteamUtils009 - - - - - - - 8 - 0 4 12 8 24 - - - - - - - - - - - 8 0 - 0 4 - 0 16 -
+STEAMUSERSTATS_INTERFACE_VERSION011 0 8 8 8 8 16 8 4 4 12 0 4 8 12 0 4 8 16 16 16 20 4 - - 8 8 8 8 20 16 24 24 16 - 0 16 20 8 4 8 8 12 12
+STEAMREMOTESTORAGE_INTERFACE_VERSION014 12 12 12 12 16 4 4 4 8 4 16 8 8 4 4 4 4 4 0 8 8 - 0 4 12 16 24 24 - - 32 8 12 12 12 12 12 12 8 12 8 4 8 4 8 12 8 12 8 20 36 12 8 24 16
+SteamNetworking005 24 - - 8 8 12 12 - 16 20 12 - - - - - - - 20 12 - -
+SteamController006 0 - 0 4 8 4 16 8 16 16 8 12 4 20 28 4 20 28 16 16 28 16 24 8 - 12 28 28 - - 8
+STEAMSCREENSHOTS_INTERFACE_VERSION003 16 16 0 - 8 12 12 - 12
+STEAMHTTP_INTERFACE_VERSION002 8 12 - - - - - - - - - - - - - - - - - - - - - - -
+STEAMUGC_INTERFACE_VERSION010 - - - 8 16 20 20 20 20 12 36 12 32 8 12 12 12 12 12 12 12 12 12 12 12 12 12 12 12 12 16 12 - 12 12 12 12 12 12 12 12 12 12 16 16 12 16 16 12 12 16 12 8 12 12 8 8 0 8 8 24 16 12 8 4 8 8 0 16 16 12 12 8 8
+STEAMAPPLIST_INTERFACE_VERSION001 0 8 12 12 4
+STEAMMUSIC_INTERFACE_VERSION001 0 0 0 0 0 0 0 4 0
+STEAMMUSICREMOTE_INTERFACE_VERSION001 4 0 0 4 4 8 4 4 4 4 4 4 4 4 4 4 0 - 4 4 - - 0 0 12 4 0 0 0 12 4 0
+STEAMHTMLSURFACE_INTERFACE_VERSION_004 4 - - - - - - - - - - - - - - - - - 12 - - - - - - - - - - - - 16 - 8 - - -
+STEAMINVENTORY_INTERFACE_V002 - 12 20 - 12 - - - 12 - 16 4 8 12 16 28 24 - - 36 - 8 16 8 16 12 - - 12 8 - 20 24 28 24 24 12
+STEAMVIDEO_INTERFACE_V002 - - - 12
+STEAMPARENTALSETTINGS_INTERFACE_VERSION001 - - - - - -
+SteamUtils011 - - - - - - - - 0 4 12 8 24 - - - - - - - - - - - 8 0 - 0 4 0 4 24 - 20 4 0 0 - 0 0
+SteamClient015 - - - - 8 12 12 8 12 8 12 12 12 12 12 12 12 12 12 - - - - 12 12 12 12 12 12 12
+STEAMAPPS_INTERFACE_VERSION006 0 0 0 0 0 0 4 4 4 0 0 20 4 4 4 8 4 - - 4 4 4
+STEAMAPPS_INTERFACE_VERSION009 0 0 0 0 0 0 4 4 4 0 0 20 4 4 4 8 4 - - 4 4 4 12 0 0 4 8 0 8 4 8 32 4 - -
+SteamFriends018 - - - 12 8 8 8 12 12 8 8 0 - - 4 12 12 - 8 8 8 20 - 8 16 16 12 - 12 - - 8 8 8 8 8 12 8 12 8 16 8 0 12 8 12 8 12 - 8 8 8 8 8 8 16 12 28 16 8 8 8 - 12 24 8 8 - 8 8 - 8 - - 8 12 16 16
+STEAMUSERSTATS_INTERFACE_VERSION013 8 8 8 8 16 8 4 4 12 0 4 8 12 0 4 8 16 16 16 20 4 - - 8 8 8 8 20 16 24 24 16 - 0 16 20 8 4 8 8 12 12 12 12
+SteamMatchMakingServers003 16 - 16 16 16 16 - - - - - - - 12 12 12 12 -
+SteamInput007 4 - 4 - 8 - 4 0 - 4 16 8 16 16 8 12 4 20 28 8 4 20 28 12 8 4 4 8 16 12 16 24 28 24 16 28 8 8 - 8 - - 12 8 16 8 0 12
+STEAMVIDEO_INTERFACE_V007 - - - 12
+STEAMTIMELINE_INTERFACE_V001 8 4 28 -
+STEAMTIMELINE_INTERFACE_V004 8 4 - 24 28 24 28 12 8 8 - - - - - - - 8
+STEAMHTTP_INTERFACE_VERSION003 - 12 - - - - - - - - - - - - - - - - - - - - - - -
+STEAMUGC_INTERFACE_VERSION015 - - - - 8 16 12 24 24 20 20 20 20 12 36 12 24 32 8 12 12 12 12 12 12 12 12 12 12 12 12 12 12 12 12 12 16 12 - 12 12 12 12 12 12 12 12 12 12 8 12 16 16 12 16 16 12 12 16 12 8 12 12 8 8 0 8 8 24 16 12 8 4 8 8 0 16 16 12 12 8 8 - -
+STEAMUGC_INTERFACE_VERSION016 - - - - 8 16 12 24 24 20 20 20 20 12 36 12 24 32 8 12 12 12 12 12 12 12 12 12 12 12 12 12 12 12 12 12 16 16 16 12 - 12 12 12 12 12 12 12 12 12 12 8 12 16 16 12 16 16 12 12 16 12 8 12 12 8 8 0 8 8 24 16 12 8 4 8 8 0 16 16 12 12 8 8 - -
+STEAMUGC_INTERFACE_VERSION020 - - - - 8 16 12 24 24 20 20 20 20 12 36 12 24 32 12 28 20 8 12 12 12 12 12 12 12 12 12 12 12 12 12 12 12 12 12 12 16 16 16 12 - 12 12 12 12 12 12 16 12 12 12 8 12 16 16 12 16 16 12 12 12 16 12 16 12 8 12 12 8 8 0 8 8 24 16 12 8 4 8 8 0 16 16 12 12 8 8 - - -
+STEAMUGC_INTERFACE_VERSION021 - - - - 8 16 12 24 24 20 20 20 20 12 36 12 24 32 12 28 20 8 12 12 12 12 12 12 12 12 12 12 12 12 12 12 12 12 12 12 16 16 16 12 - 12 12 12 12 12 12 16 12 12 12 8 12 16 16 12 16 16 12 12 12 16 12 16 12 8 12 12 8 8 4 12 8 24 16 12 8 4 8 8 0 16 16 12 12 8 8 - - - 12 8 8 0 8
+STEAMINVENTORY_INTERFACE_V003 - 12 20 - 12 - - - 12 - 16 4 8 12 16 28 24 - - 36 - 8 16 8 16 12 - - - - - 20 24 28 24 24 12 -
+SteamNetworkingUtils004 - - 4 - - - - 4 - - - - - - - - - - - - - - - - - -
+SteamNetworkingSockets011 - - - - - - - 12 - - - - 12 - - - 8 - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+SteamNetworkingSockets012 - - - - - - - 12 - - - - 12 - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+SteamNetworkingSockets013 - - - - - - - 12 - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+SteamNetworkingMessages002 - - - - - -
+SteamGameServer012 - - - - - - - - - - 4 - - - - - - - - - - - - - 16 4 8 16 - 16 8 - 12 16 - - 0 - - - - - 8 8
+SteamGameServer014 - - - - - - - - - - 4 - - - - - - - - - - - - - - - 16 8 - 12 16 - - 4 - - 8 8 16 4 8 16 - -
+SteamGameServer015 - - - - - - - - - - 4 - - - - - - - - - - - - - - - 16 8 - 12 16 - - 4 - - 8 8 16 4 8 16 - -
+SteamGameServerStats001 8 16 16 16 16 16 24 12 12 8
+STEAMHTMLSURFACE_INTERFACE_VERSION_005 4 - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - 16 - 8 - - - -
+SteamParties002 - - 24 8 - - 16 16 16 12 8 28
+STEAMREMOTEPLAY_INTERFACE_VERSION001 - - 8 - - - 8
+STEAMREMOTEPLAY_INTERFACE_VERSION002 - - 8 - - - 4 8
+STEAMREMOTEPLAY_INTERFACE_VERSION003 - - 8 - - - - 8 0 0 8 8 12 24 8
+STEAMREMOTEPLAY_INTERFACE_VERSION004 - - - 8 - - - - - - - - 8 0 0 8 8 12 24 8
+SteamMatchGameSearch001 8 16 8 0 0 16 0 8 8 12 8 0 20 8
+STEAMAPPS_INTERFACE_VERSION007 0 0 0 0 0 0 4 4 4 0 0 20 4 4 4 8 4 - - 4 4 4 12 0
+STEAMAPPS_INTERFACE_VERSION005 0 0 0 0 0 0 4 4 4 0 0 20 4 4 4 8 4 8 - 4
+STEAMAPPS_INTERFACE_VERSION004 0 0 0 0 0 0 4 4 4 0 0 20 4 4
+STEAMAPPS_INTERFACE_VERSION003 0 0 0 0 0 0 4 4
+STEAMAPPS_INTERFACE_VERSION002 0 0 0 0 0 0 4
+STEAMAPPS_INTERFACE_VERSION001 16
+SteamClient019 - - - - 8 12 12 8 12 8 12 12 12 12 12 12 12 12 12 12 - - - - 12 12 12 12 12 12 12 12 4 4 - 12 12 12 12 12 12
+SteamClient018 - - - - 8 12 12 8 12 8 12 12 12 12 12 12 12 12 12 12 - - - - 12 12 12 12 12 12 12 12 4 4 - 12 12 12 12 12
+SteamClient016 - - - - 8 12 12 8 12 8 12 12 12 12 12 12 12 12 12 - - - - 12 12 12 12 12 12 12 12 4 4 -
+SteamClient013 - - - - 8 12 12 8 12 8 12 12 12 12 12 12 12 12 12 - - - - 12 12 12 12 12 12 12
+SteamClient012 - - - - 8 12 12 8 12 8 12 12 12 12 12 12 12 12 12 - - - - 12 12 12 12
+SteamClient011 - - - - 8 12 12 8 12 8 12 12 12 12 12 12 12 12 12 12 - - - - 12
+SteamClient010 - - - - 8 12 12 8 12 8 12 12 12 12 12 12 12 12 12 - - - - 12
+SteamClient009 - 4 - - 8 12 12 8 12 8 12 12 12 12 12 12 12 12 12 - - -
+SteamClient008 - 4 - - 8 12 12 8 12 8 12 12 12 12 12 12 12 12 - - -
+SteamClient007 - 4 - 4 8 12 12 8 12 8 12 12 12 12 12 - - 12 12 12 - 12
+SteamClient006 - 4 - - 4 8 12 4 12 8 - 12 8 12 12 12 12 12 12 - -
+SteamController007 0 - 0 4 4 16 8 16 16 8 12 4 20 28 4 20 28 - - 16 12 16 28 16 24 8 8 - 8 - - 12 - 16
+SteamController005 0 - 0 4 8 4 16 8 4 20 28 4 20 28 16 16 28 16 24 8 - 12 28 28 - -
+SteamController004 0 - 0 4 8 4 16 8 4 20 28 4 20 28 16 16 28 8 - 12 28 28
+SteamController003 0 - 0 4 8 4 16 8 4 20 28 4 20 28 16 16 28
+SteamFriends014 - - - - 12 8 8 8 12 12 8 12 - 8 8 8 20 - 8 16 16 12 - 12 4 - 8 8 8 8 8 12 8 12 8 16 0 8 0 12 8 12 8 12 - 8 8 8 8 8 8 16 12 28 16 8 8 8 - 12 24 8 8 -
+SteamFriends013 - - - - 12 8 8 8 12 12 12 - 8 8 8 20 - 8 16 16 12 - 12 4 - 8 8 8 8 8 12 8 12 8 16 0 8 0 12 8 12 8 12 - 8 8 8 8 8 8 16 12 28 16 8 8 8 - 12 24 8 8 -
+SteamFriends012 - - - - 12 8 8 8 12 12 12 - 8 8 8 20 - 8 16 16 12 - 12 4 4 8 8 8 8 8 12 8 12 8 16 0 8 0 12 8 12 8 12 - 8 8 8 8 8 8 16 12 28 16 8 8 8 - 12 24 8 8 -
+SteamFriends011 - - - - 12 8 8 8 12 12 12 - 8 8 8 20 - 8 16 16 12 - 12 4 4 8 8 8 8 8 12 8 12 8 16 0 8 0 12 8 12 8 12 - 8 8 8 8 8 8 16 12 28 16 8 8 8 - 12 24 8 8 -
+SteamFriends010 - - - - 12 8 8 8 12 12 12 - 8 8 8 20 - 8 16 16 12 - 12 4 4 8 8 8 8 8 12 8 12 8 16 0 8 0 12 8 12 12 - 8 8 8 8 8 8 16 12 28 16 8 8 8 - 12 24
+SteamFriends009 - - - - 12 8 8 8 12 12 12 - 8 8 8 8 16 16 12 - 12 4 4 8 8 8 8 8 12 8 12 8 16 0 8 0 12 8 12 12 - 8 8 8
+SteamFriends008 - - - - 12 8 8 8 12 12 12 - 8 8 8 8 16 16 12 - 12 4 4 8 8 8 8 8 12 8 12 8 16 0
+SteamFriends007 - - - - 12 8 8 8 12 12 12 - 8 8 8 8 16 16 12 - 12 4 4 8 8 8 8 8
+SteamFriends006 - - - - 12 8 8 8 12 12 12 12 - 8 8 8 8 16 16 12 - 12 4 4 8 8
+SteamFriends005 - - - - 12 8 8 8 12 12 12 12 - 8 8 8 16 16 12 - 12 4 4 8
+SteamFriends004 - - - - 12 8 8 8 12 24 12 12 - 8 8 8 16 16 12 -
+SteamFriends003 - - - - 12 8 8 8 8 24 12 12 - 8 8 8 16 16 12 -
+SteamGameCoordinator001 12 4 16
+SteamGameServer013 - - - - - - - - - - 4 - - - - - - - - - - - - - 16 4 8 16 - 16 8 - 12 16 - - 4 - - - - - 8 8
+SteamGameServer011 - - - - - 8 - - - - 4 - - - - - - - - - - - - - 16 4 8 16 - 16 8 - 12 16 - - 0 - - - - - 8 8
+SteamGameServer010 - - - - 4 16 4 8 16 32 - - - - - 16 0 - 12 - 16 8 -
+SteamGameServer009 - - - - 4 16 4 8 16 32 - - - 12 - 16 0 - 12
+SteamGameServer008 - - - - 4 16 4 8 16 32 - - - 12 - 16 0
+SteamGameServer005 - - - - 4 16 4 8 16 32 - - - 12
+SteamGameStats001 20 16 16 16 16 16 8 8 16 16 16 20 20
+STEAMHTMLSURFACE_INTERFACE_VERSION_003 4 - - - - - - - - - - - - - - - - - 12 - - - - - - - - - - - - 16 - - - -
+STEAMHTMLSURFACE_INTERFACE_VERSION_002 4 - - - - - - - - - - - - - - - - - 12 - - - - - - - - - - - - 16 - - -
+STEAMHTMLSURFACE_INTERFACE_VERSION_001 4 - - - - - - - - - - - - - - - - - 12 - - - - - - - - - - - - - -
+STEAMHTTP_INTERFACE_VERSION001 8 12 - - - - - - - - - - - - -
+SteamInput002 0 - 0 4 4 16 8 16 16 8 12 4 20 28 4 20 28 4 4 16 12 16 24 16 28 8 8 - 8 - - 12 8 16 8
+SteamInput001 0 - 0 4 4 16 8 16 16 8 12 4 20 28 4 20 28 4 4 16 12 16 24 16 28 8 8 - 8 - - 12 8 16 8
+STEAMINVENTORY_INTERFACE_V001 - 12 - 12 - - - 12 - 16 4 8 12 16 28 24 - - 36 - 8 16 8 16
+SteamMasterServerUpdater001 - - - - - - - 0 - - 4 4 0 12
+SteamMatchMaking008 - - - - - - - - - - - 8 - 8 8 16 8 16 12 16 8 28 12 20 16 16 28 8 24 20 12 8 12 12 12 16
+SteamMatchMaking007 - - - - - - - - - 8 - 8 8 16 8 16 12 16 8 28 12 20 16 16 28 8 24 20 12 8 12 12 12 16
+SteamMatchMaking006 - - - - - 8 - - 8 4 8 8 16 8 16 12 16 20 16 16 28 8 24 20 12 8 12 12
+SteamMatchMaking005 - - - - - 8 - 0 - 8 4 8 8 16 8 16 12 16 20 16 16 28 8 24 20 12 8 - 12 12 8
+SteamMatchMaking004 - - - - - 8 - 0 8 4 8 8 16 8 16 12 16 20 16 16 28 8 24 20 12 8 -
+SteamMatchMaking003 - - - - - 8 - 0 8 4 8 8 16 8 16 12 16 20 16 16 28 8 24 20 12 8 12 -
+SteamMatchMaking002 - - - - - 8 4 8 8 16 8 16 12 16 20 16 16 28 8 24
+SteamMatchMakingServers001 16 8 16 16 16 16 - - - - - - 12 12 12 -
+SteamNetworking004 24 - - 8 8 12 16 20 12 - - - - - - - 20 12 - -
+SteamNetworking003 20 4 16 8 8 12 16 20 12 - - - - - - - 20 12 - -
+SteamNetworking002 16 20 12 - - - - - - - 20 12 - -
+SteamNetworking001 12 16 12 - - - - - - - 20 12
+SteamNetworkingSockets009 - - - - - - - 12 - - - - 12 - - - 8 - - - - - - - - - - - - - - - - - - - - - - - -
+SteamNetworkingUtils003 - - 4 - - - - 4 - - - - - - - - - - - - - - -
+STEAMREMOTESTORAGE_INTERFACE_VERSION013 12 12 12 12 16 4 4 4 8 4 16 8 8 4 4 4 4 4 0 8 8 - 0 4 12 16 24 24 - - 32 8 12 12 12 12 12 12 8 12 8 4 8 4 8 12 8 12 8 20 36 12 8 24 16
+STEAMREMOTESTORAGE_INTERFACE_VERSION012 12 12 4 4 4 8 4 16 8 8 4 4 4 4 4 0 8 8 - 0 4 12 16 24 24 - - 32 8 12 12 12 12 12 12 8 12 8 4 8 4 8 12 8 12 8 20 36 12 8 24 16
+STEAMREMOTESTORAGE_INTERFACE_VERSION011 12 12 4 4 4 8 4 16 8 8 4 4 4 4 4 0 8 8 - 0 4 12 16 24 20 - - 32 8 12 12 12 12 12 12 8 12 8 4 8 4 8 12 8 12 8 20 36 12 8 24 16
+STEAMREMOTESTORAGE_INTERFACE_VERSION010 12 12 4 4 4 8 4 16 8 8 4 4 4 4 4 0 8 8 - 0 4 12 16 24 20 - - 32 8 12 12 12 12 12 12 8 8 8 4 8 4 8 12 8 12 8 20 36 12 8 24 16
+STEAMREMOTESTORAGE_INTERFACE_VERSION009 12 12 4 4 4 8 4 16 8 8 4 4 4 4 4 0 8 8 - 0 4 8 16 24 20 - - 32 8 12 12 12 12 12 12 8 8 8 4 8 4 8 12 8 12 8 20 36 12 8 24
+STEAMREMOTESTORAGE_INTERFACE_VERSION008 12 12 4 4 4 8 4 16 8 8 4 4 4 4 4 0 8 8 - 0 4 8 16 24 16 - - 32 8 12 12 12 12 12 12 8 8 8 4 8 4 8 12 8 12 8 20 36 12 8 24
+STEAMREMOTESTORAGE_INTERFACE_VERSION007 12 12 4 4 4 8 4 4 4 4 4 0 8 8 - 0 4 8 16 24 16 - - 32 8 12 12 12 12 12 12 8 8 8 4 8 4 8 12 8 12 8 20 36 12 8 24
+STEAMREMOTESTORAGE_INTERFACE_VERSION006 12 12 4 4 4 8 4 4 4 4 4 0 8 8 - 0 4 8 16 24 16 - - 32 8 12 12 12 12 12 12 8 8 8 4 8 4 8 12 8 12 8 20 28 12 8 24
+STEAMREMOTESTORAGE_INTERFACE_VERSION005 12 12 4 4 4 8 4 4 4 4 4 0 8 8 - 0 4 8 24 16 - - 28 24 40 8 8 4 8 4 8
+STEAMREMOTESTORAGE_INTERFACE_VERSION004 12 12 4 4 4 8 4 4 4 4 4 0 8 8 - 0 4 8 24 16 - -
+STEAMREMOTESTORAGE_INTERFACE_VERSION003 12 12 4 4 4 4 4 4 4 0 8 8 - 0 4 8 24 16 - -
+STEAMREMOTESTORAGE_INTERFACE_VERSION002 12 4 12 4 0 8 8
+STEAMREMOTESTORAGE_INTERFACE_VERSION001 12 4 12 4 4 0 8 8
+STEAMSCREENSHOTS_INTERFACE_VERSION002 16 16 0 - 8 12 12
+STEAMSCREENSHOTS_INTERFACE_VERSION001 16 16 0 - 8 12
+STEAMUGC_INTERFACE_VERSION018 - - - - 8 16 12 24 24 20 20 20 20 12 36 12 24 32 20 8 12 12 12 12 12 12 12 12 12 12 12 12 12 12 12 12 12 16 16 16 12 - 12 12 12 12 12 12 16 12 12 12 8 12 16 16 12 16 16 12 12 12 12 16 12 8 12 12 8 8 0 8 8 24 16 12 8 4 8 8 0 16 16 12 12 8 8 - - -
+STEAMUGC_INTERFACE_VERSION017 - - - - 8 16 12 24 24 20 20 20 20 12 36 12 24 32 20 8 12 12 12 12 12 12 12 12 12 12 12 12 12 12 12 12 12 16 16 16 12 - 12 12 12 12 12 12 12 12 12 12 8 12 16 16 12 16 16 12 12 12 12 16 12 8 12 12 8 8 0 8 8 24 16 12 8 4 8 8 0 16 16 12 12 8 8 - -
+STEAMUGC_INTERFACE_VERSION014 - - - - 8 16 20 20 20 20 12 36 12 24 32 8 12 12 12 12 12 12 12 12 12 12 12 12 12 12 12 12 12 16 12 - 12 12 12 12 12 12 12 12 12 12 8 12 16 16 12 16 16 12 12 16 12 8 12 12 8 8 0 8 8 24 16 12 8 4 8 8 0 16 16 12 12 8 8
+STEAMUGC_INTERFACE_VERSION013 - - - - 8 16 20 20 20 20 12 36 12 24 32 8 12 12 12 12 12 12 12 12 12 12 12 12 12 12 12 12 16 12 - 12 12 12 12 12 12 12 12 12 12 8 12 16 16 12 16 16 12 12 16 12 8 12 12 8 8 0 8 8 24 16 12 8 4 8 8 0 16 16 12 12 8 8
+STEAMUGC_INTERFACE_VERSION012 - - - - 8 16 20 20 20 20 12 36 12 32 8 12 12 12 12 12 12 12 12 12 12 12 12 12 12 12 12 16 12 - 12 12 12 12 12 12 12 12 12 12 12 16 16 12 16 16 12 12 16 12 8 12 12 8 8 0 8 8 24 16 12 8 4 8 8 0 16 16 12 12 8 8
+STEAMUGC_INTERFACE_VERSION009 - - - 8 16 20 20 20 20 12 36 12 32 8 12 12 12 12 12 12 12 12 12 12 12 12 12 12 12 16 12 - 12 12 12 12 12 12 12 12 12 12 16 16 12 16 16 12 12 16 12 8 12 12 8 8 0 8 8 24 16 12 8 4 8 8 0
+STEAMUGC_INTERFACE_VERSION008 - - - 8 16 20 20 20 20 12 36 12 32 8 12 12 12 12 12 12 12 12 12 12 12 12 12 12 16 12 - 12 12 12 12 12 12 12 12 12 12 16 16 12 16 16 12 12 16 12 8 12 12 8 8 0 8 8 24 16 12 8 4
+STEAMUGC_INTERFACE_VERSION007 - - - 8 16 20 20 20 20 12 28 12 32 8 12 12 12 12 12 12 12 12 12 12 12 12 12 12 16 12 - 12 12 12 12 12 12 12 12 12 12 16 12 16 12 8 12 12 8 8 0 8 8 24 16 12 8 4
+STEAMUGC_INTERFACE_VERSION006 - - - 8 16 20 20 20 20 12 28 8 12 12 12 12 12 12 12 12 12 12 12 12 12 12 - 12 12 12 12 12 12 12 12 12 12 16 12 8 12 12 8 8 0 8 8 24 16 12
+STEAMUGC_INTERFACE_VERSION005 - - - 8 16 20 20 20 20 12 28 8 12 12 12 12 12 12 12 12 12 12 12 12 12 - 12 12 12 12 12 12 12 12 12 16 12 12 8 8 0 8 8 24 16 12
+STEAMUGC_INTERFACE_VERSION004 - - 8 16 8 12 12 12 12 12 12 12 12 12 12 - 12 12 12 12 12 12 12 12 16 8 8 0 8 8 24 16 12
+STEAMUGC_INTERFACE_VERSION003 - - 8 16 8 12 12 12 12 12 12 12 12 12 12 - 12 12 12 12 12 12 12 12 16 8 8 0 8 24 24
+STEAMUGC_INTERFACE_VERSION002 - - 8 16 8 12 12 12 12 12 12 12 12 12 12 - 12 12 12 12 12 12 12 12 16 8 8 0 8 20 24
+STEAMUGC_INTERFACE_VERSION001 - - 8 16 8 12 12 12 12 12 12 12 12 8
+SteamUser022 - - 4 28 - 16 8 - - - - - - - 16 8 - 12 - 16 - - - - - - - - - - - -
+SteamUser020 - - 4 28 - 16 8 - - - - - - - 16 8 - 12 - 16 - - - - - - - - - - -
+SteamUser018 - - 4 28 - 16 8 - - - - - - - 16 8 - 12 - 16 - - - - -
+SteamUser016 - - 4 28 - 16 8 - - - - - - - 16 8 - 12 - 16 - -
+SteamUser015 - - 4 28 - 16 8 - - 8 32 - - - 16 8 - 12 - 16 - -
+SteamUser014 - - 4 28 - 16 8 - - 8 32 20 - 16 8 - 12 - 16 - -
+SteamUser013 - - 4 28 - 16 8 - - 8 32 20 - 16 8 - 12
+SteamUser012 - - 4 28 - 16 8 - - - 20 - 16 8 - 12
+SteamUser011 - - 4 28 - 16 8 - - - 20
+SteamUser010 - - 4 28 - 16
+SteamUser009 - - 4 36 - 16 0
+SteamUser008 - - 4 44 - 16 0
+SteamUser007 - 8 - - 4 - - - - 44 - 16 0
+SteamUser006 - 8 - - 4 - - - - 36 - 16
+STEAMUSERSTATS_INTERFACE_VERSION010 0 8 8 8 8 16 8 4 4 12 0 4 8 12 8 16 16 16 20 4 - - 8 8 8 8 20 16 24 24 16 - 0 16 20 8 4 8 8 12 12
+STEAMUSERSTATS_INTERFACE_VERSION009 0 8 8 8 8 16 8 4 4 12 0 4 8 12 8 16 16 16 20 4 - - 8 8 8 8 20 16 24 24 16 -
+STEAMUSERSTATS_INTERFACE_VERSION008 0 8 8 8 8 16 8 4 4 12 0 4 8 12 8 16 16 16 20 4 - - 8 8 8 8 20 24 24 16 -
+STEAMUSERSTATS_INTERFACE_VERSION007 0 8 8 8 8 16 8 4 4 12 0 4 8 12 8 16 16 16 20 4 - - 8 8 8 8 20 24 24 -
+STEAMUSERSTATS_INTERFACE_VERSION006 0 8 8 8 8 16 8 4 4 0 4 8 12 8 16 16 16 4 - - 8 8 8 8 20 24 24 -
+STEAMUSERSTATS_INTERFACE_VERSION005 0 8 8 8 8 16 8 4 4 0 4 8 12 8 16 16 16 4 - - 8 8 8 8 20 24 20
+STEAMUSERSTATS_INTERFACE_VERSION004 0 8 8 8 8 16 8 4 4 0 4 8 12 8 16 16 16
+STEAMUSERSTATS_INTERFACE_VERSION003 0 8 8 8 8 16 8 4 4 0 4 8 12
+SteamUtils008 - - - - - - - 8 - 0 4 12 8 24 - - - - - - - - - - - 8 0 -
+SteamUtils006 - - - - - - - 8 - 0 4 12 8 24 - - - - - - 16 - - - -
+SteamUtils005 - - - - - - - 8 - 0 4 12 8 24 - - - - - - 16 - -
+SteamUtils004 - - - - - - - 8 - 0 4 12 8 24 - - - -
+SteamUtils002 - - - - - - - 8 - 0 4 - - -
+STEAMVIDEO_INTERFACE_V001 - -
+#
+# no table: STEAMAPPTICKET_INTERFACE_VERSION001
+# no table: SteamFriends015
+# no table: SteamNetworkingFakeUDPPort001

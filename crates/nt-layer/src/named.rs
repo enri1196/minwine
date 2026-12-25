@@ -943,6 +943,7 @@ pub(crate) fn create(b: &mut NtLayer, cp: &CreateNamedPipe, name: &[u16], access
         instance: crate::handles::next_pipe_instance(),
         named: Some(named),
         ids: crate::handles::PipeIds { server: b.process_id() as u32, client: 0 },
+        attributes: Mutex::default(),
     };
     let object = crate::pipes::new_end(b, File::from(listener), cp.options, access, cp.share_access, state)?;
     let entry = Entry {
@@ -1025,6 +1026,7 @@ pub(crate) fn open_client(b: &mut NtLayer, cf: &CreateFile, name: &[u16], access
         instance: crate::handles::next_pipe_instance(),
         named: Some(named),
         ids,
+        attributes: Mutex::default(),
     };
     let object = crate::pipes::new_end(b, File::from(socket), cf.options, access, cf.share_access, state)?;
     let entry = Entry {
@@ -1109,6 +1111,23 @@ pub(crate) fn blocking_listen(f: &FileObject) -> Result<(NtStatus, u64), NtStatu
         }
         let _ = sys::socket::readable(&f.file, Some(100));
     }
+}
+
+/// May the server end `f` impersonate its client (`FSCTL_PIPE_IMPERSONATE`,
+/// D1281)? The documented rules are that only the server end may, and that
+/// something must have been read from the client first
+/// (`ERROR_CANNOT_IMPERSONATE`'s text). The other refusals are inferred:
+/// those of a disconnect, and of I/O on a listening instance.
+pub(crate) fn may_impersonate(f: &FileObject) -> Result<(), NtStatus> {
+    let ne = named_of(f).ok_or(NtStatus::ILLEGAL_FUNCTION)?;
+    match ne.settle(f) {
+        None => return Err(NtStatus::ILLEGAL_FUNCTION),
+        Some(ServerState::Disconnected) => return Err(NtStatus::PIPE_DISCONNECTED),
+        Some(ServerState::Listening) => return Err(NtStatus::PIPE_LISTENING),
+        Some(ServerState::Connected | ServerState::Closed) => {}
+    }
+    let read = ne.flow().is_some_and(|fl| fl.consumed(ne.read_dir()) != 0);
+    if read { Ok(()) } else { Err(NtStatus::CANNOT_IMPERSONATE) }
 }
 
 /// `FSCTL_PIPE_DISCONNECT` (observed, D284).

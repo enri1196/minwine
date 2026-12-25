@@ -1,0 +1,7 @@
+# D1187, D1189, self-checking (tests/guest-progs/m11_msvcrt_xaudio.c): what
+# Microsoft's own XAudio2_7.dll and XAPOFX1_5.dll import of msvcrt.dll beyond
+# what Visual C++ 6 programs use. Nothing is played.
+exe = m11_msvcrt_xaudio.exe
+since = M11
+oracle = no
+profiles = no-display

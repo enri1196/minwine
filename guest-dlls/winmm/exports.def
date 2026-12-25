@@ -1,16 +1,19 @@
 ; Exports of our winmm.dll (M9 Task 33, D499, D502, D505, D509, D510,
-; D518): the time functions, mmsystemGetVersion, D499's 19 midiOut and
-; midiStream functions, the 23 waveOut functions and the five PlaySound
-; functions, at Windows' ordinals (native run r1 `exports-winmm`: base 2,
-; 181 slots, 180 names in alphabetical order; D510 item 5), so minwine's
-; table starts at 10. Every other winmm name is
-; absent: a static import of it binds to the loader's fail-closed thunk and
-; GetProcAddress returns NULL (D505 item 1). DllMain is not exported (D11).
+; D518, D1189): the time functions, mmsystemGetVersion, D499's 19 midiOut
+; and midiStream functions, the 23 waveOut functions, the five PlaySound
+; functions, the 16 waveIn and 21 mmio functions and mciSendCommand, at
+; Windows' ordinals (native run r1 `exports-winmm`: base 2, 181 slots, 180
+; names in alphabetical order; D510 item 5), so minwine's table starts at
+; 10. Every other winmm name is absent: a static import of it binds to the
+; loader's fail-closed thunk and GetProcAddress returns NULL (D505 item 1).
+; DllMain is not exported (D11).
 LIBRARY winmm.dll
 EXPORTS
 PlaySound @10
 PlaySoundA @11
 PlaySoundW @12
+mciSendCommandA @44
+mciSendCommandW @45
 midiOutClose @69
 midiOutGetDevCapsA @70
 midiOutGetDevCapsW @71
@@ -30,6 +33,27 @@ midiStreamPause @88
 midiStreamProperty @90
 midiStreamRestart @91
 midiStreamStop @92
+mmioAdvance @113
+mmioAscend @114
+mmioClose @115
+mmioCreateChunk @116
+mmioDescend @117
+mmioFlush @118
+mmioGetInfo @119
+mmioInstallIOProcA @120
+mmioInstallIOProcW @121
+mmioOpenA @122
+mmioOpenW @123
+mmioRead @124
+mmioRenameA @125
+mmioRenameW @126
+mmioSeek @127
+mmioSendMessage @128
+mmioSetBuffer @129
+mmioSetInfo @130
+mmioStringToFOURCCA @131
+mmioStringToFOURCCW @132
+mmioWrite @133
 mmsystemGetVersion @134
 sndPlaySoundA @135
 sndPlaySoundW @136
@@ -40,6 +64,22 @@ timeGetSystemTime @140
 timeGetTime @141
 timeKillEvent @142
 timeSetEvent @143
+waveInAddBuffer @144
+waveInClose @145
+waveInGetDevCapsA @146
+waveInGetDevCapsW @147
+waveInGetErrorTextA @148
+waveInGetErrorTextW @149
+waveInGetID @150
+waveInGetNumDevs @151
+waveInGetPosition @152
+waveInMessage @153
+waveInOpen @154
+waveInPrepareHeader @155
+waveInReset @156
+waveInStart @157
+waveInStop @158
+waveInUnprepareHeader @159
 waveOutBreakLoop @160
 waveOutClose @161
 waveOutGetDevCapsA @162

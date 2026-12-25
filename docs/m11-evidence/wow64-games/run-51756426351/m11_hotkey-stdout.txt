@@ -1,0 +1,33 @@
+class missing before: FAILED
+class of its family: ok
+class a window: ok
+observe extended style 0x200
+messages none: ok
+messages set: ok
+messages get: ok
+messages no EN_CHANGE: ok
+observe a hot key set against the rules 0x42
+messages cleared: ok
+keys wanted: ok
+keys alone: ok
+observe a modifier alone 0x0
+keys with modifiers: FAILED
+keys released: FAILED
+keys with ALT: FAILED
+keys extended: ok
+keys the same again: ok
+observe after BACKSPACE 0x0
+observe notifications of it 0x1
+observe after DEL 0x0
+observe after SPACE 0x0
+keys none is invalid: ok
+keys SHIFT is invalid: FAILED
+keys CONTROL is valid: FAILED
+observe a modifier that came and went 0x0
+focus by a click: ok
+focus the caret after the text: FAILED
+paint a text without a hot key: FAILED
+paint the modifiers: FAILED
+paint the font: ok
+paint in it: FAILED
+FAILED

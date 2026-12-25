@@ -29,6 +29,7 @@ const MIIM_ID: u32 = 0x2;
 const MIIM_SUBMENU: u32 = 0x4;
 const MIIM_TYPE: u32 = 0x10;
 const MIIM_DATA: u32 = 0x20;
+const MIIM_STRING: u32 = 0x40;
 const RT_MENU: u64 = 4;
 /// SWP_NOSIZE | SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED.
 const FRAME_CHANGED: u32 = 0x37;
@@ -198,6 +199,135 @@ pub extern "system" fn GetMenuItemInfoW(h: SPtr, at: u32, by_position: u32, mii:
     let h = nt_types::wide_s(h);
     let mii = nt_types::wide(mii);
     menu(m::GET_ITEM, &[h, u64::from(at), u64::from(by_position != 0), mii]) as u32
+}
+
+// ------------------------------------------------------------ the ANSI MENUITEMINFO (D1201)
+
+/// The type bits of an item whose dwTypeData is no string.
+const NO_STRING: u32 = MF_BITMAP | MF_OWNERDRAW | MF_SEPARATOR;
+
+/// The caller's MENUITEMINFOA (laid out as the W one is) in a local, and its
+/// size: whole, or without hbmpItem. `None` for another cbSize or a NULL
+/// pointer, which the host refuses as it does the W functions'.
+fn item_record(mii: u64) -> Option<(MenuItemInfoW, u64)> {
+    if mii == 0 {
+        return None;
+    }
+    let size = field!(GuestPtr::<MenuItemInfoW>::new(mii), MenuItemInfoW.cb_size).read() as usize;
+    if size != size_of::<MenuItemInfoW>() && size != core::mem::offset_of!(MenuItemInfoW, bmp_item) {
+        return None;
+    }
+    let mut m = MenuItemInfoW::default();
+    ptr::copy(ptr::addr_of(&mut m), mii, size as u64);
+    Some((m, size as u64))
+}
+
+/// `selector` with the caller's MENUITEMINFOA, its string in UTF-16.
+fn give_item_a(selector: u64, h: u64, at: u32, by_position: u32, mii: u64) -> u32 {
+    let send = |record: u64| menu(selector, &[h, u64::from(at), u64::from(by_position != 0), record, 0]) as u32;
+    let Some((mut m, _)) = item_record(mii) else { return send(mii) };
+    let string = m.mask & MIIM_STRING != 0 || (m.mask & MIIM_TYPE != 0 && m.kind & NO_STRING == 0);
+    let mut text = None;
+    if string && m.type_data != 0 {
+        let Some(b) = proc::a_to_w(nt_types::wide(m.type_data)) else {
+            ptr::set_last_error(8);
+            return 0;
+        };
+        m.type_data = nt_types::narrow(b.addr());
+        text = Some(b);
+    }
+    let r = send(ptr::addr_of(&mut m));
+    drop(text);
+    r
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn InsertMenuItemA(h: SPtr, at: u32, by_position: u32, mii: Ptr) -> u32 {
+    give_item_a(m::INSERT, nt_types::wide_s(h), at, by_position, nt_types::wide(mii))
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn SetMenuItemInfoA(h: SPtr, at: u32, by_position: u32, mii: Ptr) -> u32 {
+    give_item_a(m::SET_ITEM, nt_types::wide_s(h), at, by_position, nt_types::wide(mii))
+}
+
+/// `BOOL GetMenuItemInfoA(HMENU, UINT, BOOL, LPMENUITEMINFOA)`: the W
+/// function's rules in bytes of the ANSI code page: at most cch - 1 of them
+/// and a NUL go to dwTypeData, and cch becomes the string's length, all of
+/// it when dwTypeData is NULL (Learn).
+#[unsafe(no_mangle)]
+pub extern "system" fn GetMenuItemInfoA(h: SPtr, at: u32, by_position: u32, mii: Ptr) -> u32 {
+    let (h, mii) = (nt_types::wide_s(h), nt_types::wide(mii));
+    let get = |record: u64| menu(m::GET_ITEM, &[h, u64::from(at), u64::from(by_position != 0), record]) as u32;
+    let Some((mut m, size)) = item_record(mii) else { return get(mii) };
+    let (buffer, cch) = (nt_types::wide(m.type_data), m.cch);
+    if m.mask & (MIIM_STRING | MIIM_TYPE) == 0 {
+        return get(mii);
+    }
+    // The length first; a bitmap item's handle comes in dwTypeData.
+    m.type_data = 0;
+    let record = GuestPtr::of(&mut m);
+    if get(record.addr()) == 0 {
+        return 0;
+    }
+    let bitmap = field!(record, MenuItemInfoW.mask).read() & MIIM_TYPE != 0
+        && field!(record, MenuItemInfoW.kind).read() & MF_BITMAP != 0;
+    if !bitmap {
+        let units = field!(record, MenuItemInfoW.cch).read();
+        let Some(text) = proc::buf(2 * (u64::from(units) + 1)) else {
+            ptr::set_last_error(8);
+            return 0;
+        };
+        field!(record, MenuItemInfoW.type_data).write(nt_types::narrow(text.addr()));
+        field!(record, MenuItemInfoW.cch).write(units + 1);
+        if get(record.addr()) == 0 {
+            return 0;
+        }
+        let Some(bytes) = proc::w_to_a(text.addr()) else {
+            ptr::set_last_error(8);
+            return 0;
+        };
+        field!(record, MenuItemInfoW.type_data).write(nt_types::narrow(buffer));
+        field!(record, MenuItemInfoW.cch).write(copy_out(&bytes, buffer, cch));
+    }
+    ptr::copy(mii, record.addr(), size);
+    1
+}
+
+/// The NUL-terminated bytes of `text` to `buffer` of `cap` bytes: as many
+/// as fit before the NUL, whose number is the value; the whole length, with
+/// nothing written, for a NULL buffer.
+fn copy_out(text: &HeapBlock, buffer: u64, cap: u32) -> u32 {
+    let n = ptr::strlen(text.addr()) as u32;
+    if buffer == 0 {
+        return n;
+    }
+    let n = n.min(cap.saturating_sub(1));
+    if cap != 0 {
+        ptr::copy(buffer, text.addr(), u64::from(n));
+        GuestPtr::<u8>::new(buffer).add(n as usize).write(0);
+    }
+    n
+}
+
+/// `int GetMenuStringA(HMENU, UINT, LPSTR, int, UINT)`: GetMenuStringW's
+/// string in the ANSI code page.
+#[unsafe(no_mangle)]
+pub extern "system" fn GetMenuStringA(h: SPtr, id: u32, buffer: Ptr, max: i32, flags: u32) -> i32 {
+    let units = GetMenuStringW(h, id, 0, 0, flags).max(0);
+    let Some(w) = proc::buf(2 * (units as u64 + 1)) else { return 0 };
+    GetMenuStringW(h, id, nt_types::narrow(w.addr()), units + 1, flags);
+    let Some(a) = proc::w_to_a(w.addr()) else { return 0 };
+    copy_out(&a, nt_types::wide(buffer), max.max(0) as u32) as i32
+}
+
+/// `LONG GetMenuCheckMarkDimensions(void)`: the width of the default check
+/// mark bitmap in the low word and its height in the high one, which are
+/// SM_CXMENUCHECK and SM_CYMENUCHECK (Learn).
+#[unsafe(no_mangle)]
+pub extern "system" fn GetMenuCheckMarkDimensions() -> i32 {
+    let size = |index: i32| crate::geometry::GetSystemMetrics(index) & 0xFFFF;
+    size(71) | size(72) << 16
 }
 
 #[unsafe(no_mangle)]

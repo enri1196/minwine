@@ -1646,9 +1646,10 @@ static void family_params(void) {
 // ------------------------------------------------------------ slice 5: effects and X3DAudio
 
 typedef HRESULT(WINAPI *fx_fn)(IUnknown **);
-typedef HRESULT(WINAPI *createfx_fn)(REFCLSID, IUnknown **, const void *, UINT32);
-typedef HRESULT(WINAPI *x3dinit_fn)(UINT32, float, BYTE *);
-typedef void(WINAPI *x3dcalc_fn)(const BYTE *, const X3DAUDIO_LISTENER *, const X3DAUDIO_EMITTER *, UINT32,
+// These three are cdecl on x86 (xapofx.h, x3daudio.h; D1185).
+typedef HRESULT(WINAPIV *createfx_fn)(REFCLSID, IUnknown **, const void *, UINT32);
+typedef HRESULT(WINAPIV *x3dinit_fn)(UINT32, float, BYTE *);
+typedef void(WINAPIV *x3dcalc_fn)(const BYTE *, const X3DAUDIO_LISTENER *, const X3DAUDIO_EMITTER *, UINT32,
                                  X3DAUDIO_DSP_SETTINGS *);
 typedef void(WINAPI *taskfree_fn)(void *);
 static HMODULE xa_;

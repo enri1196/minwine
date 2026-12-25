@@ -1,0 +1,8 @@
+# M11, D1178 (tests/guest-progs/m11_msvcp_imports.cpp, ucrtbase_cxx.def,
+# vcruntime140_telemetry.def): what Microsoft's msvcp140.dll imports that
+# minwine lacked: __AdjustPointer (against the compiler's own conversions to
+# plain and virtual bases), __strncnt and lgammal. __strncnt's fault at NULL is
+# native run 51756426351's (D1265). Checked by the program itself (D49); no goldens: it must exit 0.
+exe = m11_msvcp_imports.exe
+since = M11
+oracle = no

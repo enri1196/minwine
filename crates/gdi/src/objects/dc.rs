@@ -30,6 +30,15 @@ pub mod point {
     pub const OFFSET_WINDOW_ORG: u32 = 2;
     pub const BRUSH_ORG: u32 = 3;
     pub const MOVE_TO: u32 = 4;
+    pub const OFFSET_VIEWPORT_ORG: u32 = 5;
+}
+
+/// What [`Gdi::dc_extent`] does: `Scale` by (numerators, denominators).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Extent {
+    Get,
+    Set(i32, i32),
+    Scale((i32, i32), (i32, i32)),
 }
 
 /// CombineRgn's and ExtSelectClipRgn's modes.
@@ -110,20 +119,70 @@ impl Gdi {
     }
 
     /// Set one of the DC's points (SetViewportOrgEx, SetWindowOrgEx,
-    /// OffsetWindowOrgEx, SetBrushOrgEx, MoveToEx); the previous one.
+    /// OffsetWindowOrgEx, OffsetViewportOrgEx, SetBrushOrgEx, MoveToEx); the
+    /// previous one.
     pub fn dc_point(&mut self, hdc: Handle, which: u32, x: i32, y: i32) -> Result<(i32, i32), Failed> {
         let dc = self.dc_mut(hdc).ok_or(err::INVALID_HANDLE)?;
         let slot = match which {
-            point::VIEWPORT_ORG => &mut dc.map.viewport_org,
+            point::VIEWPORT_ORG | point::OFFSET_VIEWPORT_ORG => &mut dc.map.viewport_org,
             point::WINDOW_ORG | point::OFFSET_WINDOW_ORG => &mut dc.map.window_org,
             point::BRUSH_ORG => &mut dc.brush_org,
             point::MOVE_TO => &mut dc.cur,
             _ => return Err(err::INVALID_PARAMETER),
         };
         let old = *slot;
-        *slot =
-            if which == point::OFFSET_WINDOW_ORG { (old.0.saturating_add(x), old.1.saturating_add(y)) } else { (x, y) };
+        let offset = matches!(which, point::OFFSET_WINDOW_ORG | point::OFFSET_VIEWPORT_ORG);
+        *slot = if offset { (old.0.saturating_add(x), old.1.saturating_add(y)) } else { (x, y) };
         Ok(old)
+    }
+
+    /// The window's (`window`) or the viewport's extent: read (`Get`), set
+    /// (SetWindowExtEx, SetViewportExtEx) or scaled (ScaleWindowExtEx,
+    /// ScaleViewportExtEx); the previous one (D1200).
+    pub fn dc_extent(&mut self, hdc: Handle, window: bool, how: Extent) -> Result<(i32, i32), Failed> {
+        let map = &mut self.dc_mut(hdc).ok_or(err::INVALID_HANDLE)?.map;
+        match how {
+            Extent::Get => map.extent(window, None),
+            Extent::Set(x, y) => map.extent(window, Some((x, y))),
+            Extent::Scale(num, den) => map.scale_extent(window, num, den),
+        }
+        .ok_or(err::INVALID_PARAMETER)
+    }
+
+    /// How many device pixels a logical unit of `hdc` is along each axis.
+    pub fn dc_scales(&self, hdc: Handle) -> Result<(f64, f64), Failed> {
+        Ok(self.dc(hdc).ok_or(err::INVALID_HANDLE)?.map.scales())
+    }
+
+    /// GetObjectType: the `OBJ_*` value of a live object's handle.
+    pub fn object_type(&self, h: Handle) -> Result<u32, Failed> {
+        let o = self.obj(h).ok_or(err::INVALID_HANDLE)?;
+        Ok(match o.kind() {
+            kind::PEN => 1,
+            kind::BRUSH => 2,
+            kind::DC if matches!(o, Object::Dc(d) if d.kind == DcKind::Memory) => 10,
+            kind::DC => 3,
+            kind::PALETTE => 5,
+            kind::FONT => 6,
+            kind::BITMAP => 7,
+            kind::REGION => 8,
+            kind::EXTPEN => 11,
+            _ => 14,
+        })
+    }
+
+    /// GetCurrentObject: the selected object of the type `OBJ_*`; the
+    /// types a DC has one of (Learn).
+    pub fn current_object(&self, hdc: Handle, kind: u32) -> Result<Handle, Failed> {
+        let dc = self.dc(hdc).ok_or(err::INVALID_HANDLE)?;
+        Ok(match kind {
+            1 => dc.pen,
+            2 => dc.brush,
+            5 => dc.palette,
+            6 => dc.font,
+            7 => dc.bitmap,
+            _ => return Err(err::INVALID_PARAMETER),
+        })
     }
 
     /// SetWorldTransform: only in GM_ADVANCED, and only an invertible
@@ -357,6 +416,20 @@ impl Gdi {
         let area = self.device_area(dc, r.normalized());
         let v = self.visible(dc, frames, screen)?;
         Ok(!v.intersect_on(&area, &v.bounds())?.is_empty())
+    }
+
+    /// PtVisible: whether the logical point is in the area drawing reaches.
+    pub fn point_visible(
+        &self,
+        hdc: Handle,
+        x: i32,
+        y: i32,
+        frames: &dyn Frames,
+        screen: Rect,
+    ) -> Result<bool, Failed> {
+        let dc = self.dc(hdc).ok_or(err::INVALID_HANDLE)?;
+        let (x, y) = dc.map.to_device(x, y);
+        Ok(self.visible(dc, frames, screen)?.contains(x, y))
     }
 
     // ------------------------------------------------------------ palettes

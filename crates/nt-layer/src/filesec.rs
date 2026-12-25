@@ -275,7 +275,8 @@ pub(crate) fn query(
 /// the user or a group with `SE_GROUP_OWNER`, which none of its groups
 /// has); another is `STATUS_INVALID_OWNER`. A filesystem that keeps no user
 /// xattrs is `STATUS_NOT_SUPPORTED`: nothing is stored, and nothing is
-/// claimed (D844).
+/// claimed (D844). So is a symlink reparse point opened itself (D833): the
+/// host keeps no user xattr on a symlink (D1282).
 pub(crate) fn set(b: &mut NtLayer, h: Handle, info: u32, descriptor: &[u8]) -> Result<NtReply, NtStatus> {
     let mut want = 0;
     if info & security::DACL != 0 {
@@ -290,6 +291,9 @@ pub(crate) fn set(b: &mut NtLayer, h: Handle, info: u32, descriptor: &[u8]) -> R
     let f = file_with(b, h, want)?;
     if info & (security::OWNER | security::GROUP | security::DACL | security::SACL | LABEL) == 0 {
         return Ok(NtReply::Status(NtStatus::SUCCESS));
+    }
+    if crate::reparse::link_of(&f).is_some() {
+        return Err(NtStatus::NOT_SUPPORTED);
     }
     if info & security::OWNER != 0 {
         let owner = security::parts(descriptor).and_then(|p| p.1).ok_or(NtStatus::INVALID_PARAMETER)?;

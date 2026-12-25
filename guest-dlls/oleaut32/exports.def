@@ -36,4 +36,6 @@ SysAllocStringByteLen @150
 GetErrorInfo = oleaut32_GetErrorInfo @200
 SetErrorInfo = oleaut32_SetErrorInfo @201
 CreateErrorInfo = oleaut32_CreateErrorInfo @202
+VarBstrCat @313
+VarBstrCmp @314
 SafeArrayCreateVector @411

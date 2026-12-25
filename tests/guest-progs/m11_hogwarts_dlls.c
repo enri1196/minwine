@@ -26,10 +26,11 @@
 //   provider for a window is E_NOTIMPL with a NULL provider (Windows makes
 //   one), and UiaReturnRawElementProvider with a provider for
 //   UiaRootObjectId is 0 (Windows returns a key for the client).
-// - mfplat, mf, mfreadwrite are absent DLLs (D735): imported statically
-//   and never called, the modules are loaded from System32; LoadLibraryW
-//   gives the same module and GetProcAddress of a function Windows'
-//   DLL exports is NULL with ERROR_PROC_NOT_FOUND.
+// - mfplat, mf and mfreadwrite are imported statically and never called,
+//   and their imports are bound. mf is an absent DLL (D735): the module is
+//   loaded from System32; LoadLibraryW gives the same module and
+//   GetProcAddress of a function Windows' DLL exports is NULL with
+//   ERROR_PROC_NOT_FOUND.
 //
 // Self-checking (D49, oracle = no): Wine's wtsapi32 accepts any window and
 // flags, and minwine's two limits differ from Windows; no native run has
@@ -260,9 +261,7 @@ static void absent_dlls(void) {
     // Referenced, never called: the static imports are bound to thunks.
     void *volatile imports[3] = {(void *)MFStartup, (void *)MFCreateTopology, (void *)MFCreateSinkWriterFromURL};
     expect("absent-imports-bound", imports[0] && imports[1] && imports[2], 1);
-    absent("absent-mfplat", L"mfplat.dll", L"\\System32\\mfplat.dll", "MFCreateAttributes");
     absent("absent-mf", L"mf.dll", L"\\System32\\mf.dll", "MFCreateMediaSession");
-    absent("absent-mfreadwrite", L"mfreadwrite.dll", L"\\System32\\mfreadwrite.dll", "MFCreateSourceReaderFromURL");
 }
 
 void entry(void) {

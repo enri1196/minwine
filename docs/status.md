@@ -252,7 +252,8 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   The `m9_keyboard` fixture passes against native probe run r4 on Windows
   and under minwine; typing, menus, controls, layouts, Caps Lock and Pinyin
   through fcitx5 were checked on the physical desktop
-  (`docs/m9-evidence/task27-*`). SendInput and hooks are post-M9.
+  (`docs/m9-evidence/task27-*`). Hooks came with M9 Task 46 (D442), SendInput
+  with M11 (D1208).
 - Mouse input, raw input and relative-pointer capture (M9 Task 28, D428
   to D432, D446 to D451):
   - SDL's pointer events become Windows' mouse messages in the physical
@@ -282,7 +283,7 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   `m9_mouse_controls` (`docs/m9-evidence/task28-*`), and
   `m9_mouse_raw_nodisplay` passes without a display; clicks, capture
   drags, the wheel, relative mode, confinement and a warp were checked on
-  the physical desktop. SendInput and mouse_event are post-M9.
+  the physical desktop. SendInput and mouse_event came with M11 (D1208).
 - Gamepads and XInput (M9 Task 29, D452 to D458):
   - SDL's gamepad subsystem on the original main thread, started by a
     process's first XInput call, with no window needed and pad input
@@ -863,7 +864,16 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   lookup-miss log, D745). ws2_32 left the list with Task 46's Winsock
   (D749), winhttp with its HTTP client (D750), usp10 with Uniscribe
   (D752), comdlg32 and winspool.drv with the common dialogs (D753),
-  opengl32 with Mesa's (D1087).
+  opengl32 with Mesa's (D1087). A DLL that an installer puts into
+  `C:\Windows\System32` is used even where minwine only has an empty
+  stand-in for that name, such as DirectX's `x3daudio1_7.dll` and
+  `xapofx1_5.dll` (D1215).
+- A DLL named without a path is also searched in the directories of `PATH`,
+  last, as Microsoft documents (D1210).
+- With `--steam`, 32-bit games of the time before `steam_api.dll` get the
+  `Steam.dll` of the user's own Steam client, unmodified and only with
+  Valve's signature (D1184). `WinVerifyTrust` accepts it, and other files signed before
+  2021 with the time stamps of that time (D1207).
 - Small DLLs (M9 Task 46, D736, D737): msimg32.dll (AlphaBlend,
   TransparentBlt and GradientFill, forwarders to gdi32's new
   GdiTransparentBlt and GdiGradientFill; no dithering below 24 bpp),
@@ -1262,6 +1272,11 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   ISteamGameSearch 001 (which does nothing in the Steam client itself) and the server
   browser's question for friends on a server: beacons and joining a party, Remote Play
   sessions, invites, their input and mouse cursors (M11, D1058).
+- Steam for 32-bit games (M11, D1180, D1181, D1183): under `--steam`, a 32-bit game's
+  `steam_api.dll` reaches the user's Steam client through a 32-bit `steamclient.dll`,
+  with everything the 64-bit bridge forwards.
+- Steam interfaces of old games (M11, D1182): 192 interface versions, back to
+  SteamClient006 of 2007, in both widths.
 - The display driver identity (M11, D845 to D849): each AMD card, and
   each NVIDIA card under NVIDIA's own driver, has an in-memory, read-only
   display class key (`Control\Class\{4d36e968-...}\NNNN`) with its name,
@@ -1285,7 +1300,14 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   DXVK-NVAPI's test overrides (case `m11_nvapi_d3d`: a Direct3D 11 and a
   Direct3D 12 device, a ray-tracing build, clean exits); not yet on an NVIDIA
   card. Its own unit tests pass under minwine (`cargo xtask nvapi-check`).
-  DLSS and optical flow (`nvofapi64.dll`) are not there.
+- DLSS on NVIDIA cards (M11, D1269): each run links the host driver's
+  `_nvngx.dll` and `nvngx.dll` into the prefix's `System32`, beside
+  DXVK-NVAPI's `nvofapi64.dll` (optical flow), with the `NGXCore` registry key
+  NVIDIA's loaders read. `D3DKMTQueryAdapterInfo` says hardware scheduling is on
+  for an NVIDIA card. All of it only under NVIDIA's own driver;
+  `MINWINE_DLSS=0` hides it for a run. Not tested by minwine on NVIDIA
+  hardware: one contributor reports DLSS working on theirs. Cases
+  `m11_gpu_driver` and `m11_gpu_driver_dlss_off`, with invented cards.
 - kernel32's export table as Windows' (M11, D860), from native run
   49113584341: each name it shares with Windows' kernel32 is code where
   Windows' is code (an entry jumping to kernelbase's or ntdll's function,
@@ -1706,6 +1728,9 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   - The five Streamline plug-ins the game ships pass Streamline's checks
     in the host test `streamline_plugins_verify_with_their_nested_nvidia_key`;
     the game itself was not run for this change.
+  - `CertGetIssuerCertificateFromStore` finds a certificate's issuer in a
+    store, with the signature and time checks; it looks for no CRL. A
+    certificate is never its own issuer (D1268).
   - Self-checking case `m11_nested_signature`.
 - Authenticode checks of a `WIN_CERTIFICATE` blob (M11, D1027), for
   Hogwarts Legacy's check of `steam_api64.dll`:
@@ -2158,8 +2183,7 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   keys), the WoW64 environment and system information. Case
   `m11_wow64_kernel32` checks them against native runs 49922160311 and
   49924811442. `IsWow64Process` answers for every process of the prefix, in
-  both widths (D1152, case `m11_environment_width`). Not yet: another thread's
-  x86 `CONTEXT`, which fails visibly (D1132).
+  both widths (D1152, case `m11_environment_width`).
 - 32-bit programs, WoW64 slice 4 (M11, D1133, D1134): the DLLs installers
   import before a CRT. bcryptprimitives, advapi32, gdi32, user32, combase,
   ole32, oleaut32, shell32, comctl32, comdlg32, shcore and winspool are built
@@ -2181,8 +2205,7 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
 - 32-bit programs, WoW64 slice 5 (M11, D1137): bcrypt, crypt32, wintrust,
   wininet, uxtheme, imm32, dwmapi, shlwapi, sensapi, msimg32, version and
   dbghelp for i686, and mpr.dll, which knows no network, in both widths. A
-  32-bit stack walk follows saved EBPs; a 32-bit minidump is not written
-  yet. Cases `m11_wow64_crypto`, `m11_wow64_certs` and `m11_wow64_message`.
+  32-bit stack walk follows saved EBPs. Cases `m11_wow64_crypto`, `m11_wow64_certs` and `m11_wow64_message`.
 - `ShellExecute` starts programs (M11, D1138), and `runas` or a
   `requireAdministrator` manifest runs them elevated, which only their token
   shows; no document, URL or registered file type opens. `CreateProcess`
@@ -2230,22 +2253,58 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   `m11_wow64_winsock`, `_wsa_overlapped`, `_winsock_database`,
   `_winsock_address_text` and `m11_wow64_small_dlls`.
 - 32-bit programs, sound (M11, D1147): winmm (the time functions, waveOut and
-  PlaySound) and mmdevapi (WASAPI's shared mode). xaudio2_9 is 64-bit only. Cases `m11_wow64_winmm`, `_winmm_nodevice`, `_waveout`,
+  PlaySound) and mmdevapi (WASAPI's shared mode). Cases `m11_wow64_winmm`, `_winmm_nodevice`, `_waveout`,
   `_playsound`, `_mmdevice` and `m11_wow64_wasapi*`.
+- 32-bit programs, XAudio2 and video (M11, D1185 to D1188): XAudio2 2.9 with
+  X3DAudio and the built-in effects, and Media Foundation's attributes, samples
+  and source reader over a program's own byte stream. Microsoft's own 32-bit
+  XAudio2 2.7, X3DAudio and XAPOFX from the DirectX redistributable load and
+  play. In both widths DirectSound can be created through `CoCreateInstance`, and
+  user32 has `CharUpperA`, `CharLowerA`, `CharUpperBuffA` and `CharLowerBuffA`.
+  Cases `m11_wow64_xaudio2*`, `m11_wow64_dsound*`, `m11_mf_reader`,
+  `m11_char_case_a` and their `m11_wow64_` twins.
+- msacm32.dll and the rest of winmm (M11, D1189), in both widths: conversion between
+  8 and 16-bit PCM formats, while compressed formats are refused, since there is no ACM
+  codec; the multimedia file functions (`mmioOpen` and the rest) on disk files, memory
+  and a program's own I/O procedures. `waveIn` reports no recording device and
+  `mciSendCommand` no MCI driver. Microsoft's own XAudio2 2.7 runs in 64-bit programs
+  too. Cases `m11_mmio`, `m11_msacm`, `m11_msvcrt_xaudio`, `m11_winmm_nocapture` and
+  their `m11_wow64_` twins.
 - 32-bit programs, five more DLLs (M11, D1148): usp10, setupapi, winhttp and
   gdiplus with what their 64-bit builds have, and rpcrt4's UUID, string and
   binding functions (its server and MIDL stubs are 64-bit only). Cases
   `m11_wow64_usp10`, `_setupapi`, `_winhttp*`, `_gdiplus` and `_rpc`.
-- 32-bit programs, OpenGL (M11, D1149): Mesa's x86 `opengl32.dll`, always on
-  the processor (llvmpipe), since there is no 32-bit Vulkan. The package and the
-  Steam compatibility tool hold the 32-bit DLLs. A child of the other width
-  gets its own `PROCESSOR_ARCHITECTURE` and `ProgramFiles`. Cases
-  `m11_wow64_gl*` and `m11_environment_width`.
+- 32-bit programs, OpenGL (M11, D1149, D1173): Mesa's x86 `opengl32.dll`, with
+  Zink on the graphics card as in 64-bit programs, and llvmpipe on a host without
+  hardware Vulkan. The package and the Steam compatibility tool hold the 32-bit
+  DLLs. A child of the other width gets its own `PROCESSOR_ARCHITECTURE` and
+  `ProgramFiles`. Cases `m11_wow64_gl*` and `m11_environment_width`.
+- 32-bit programs, Vulkan (M11, D1155, D1160 to D1169, D1179): an i686 `vulkan-1.dll`
+  whose calls the host converts for its 64-bit driver, with tables generated from
+  the Vulkan registry. Device memory is mapped below 4 GiB, with
+  `VK_EXT_map_memory_placed` or `VK_EXT_external_memory_host`; a driver with
+  neither fails device creation with a log line, and one with only the second has
+  no sparse memory (D1179). Win32 surfaces and swapchains work. Commands that need no conversion reach the driver without the gate. A
+  32-bit program's commands are never deferred. Video extensions are not offered,
+  and AMD work graphs are not converted. Cases `m11_wow64_vulkan_headless`,
+  `_memory`, `_threads`, `_window` and `_fifo_hidden`.
+- 32-bit programs, Direct3D 8 to 11 (M11, D1170 to D1172): DXVK's x86 `d3d8`,
+  `d3d9`, `d3d10core`, `d3d11` and `dxgi`, and DXVK-NVAPI's `nvapi.dll`, over the
+  32-bit Vulkan. gdi32's D3DKMT functions and `d3dcompiler_47.dll` work in 32-bit
+  programs. There is no 32-bit Direct3D 12 (D1155). Cases `m11_wow64_d3d*`,
+  `_dxgi_factory`, `_dxvk_imports`, `_nvapi_d3d`, `_gpu_driver*` and
+  `_d3dreflect`; `m11_d3d8_triangle` is Direct3D 8 in 64-bit.
+- 32-bit programs, the C++ library (M11, D1175, D1176): `msvcp140.dll` and
+  `msvcp140_2.dll`, with the names and object layouts of Microsoft's x86 build.
+  Five answers follow Microsoft's DLL in both widths (D1177). A program that ships
+  only Microsoft's `msvcp140.dll` runs on minwine's runtime below it, which has
+  `__AdjustPointer`, `__strncnt` and `lgammal` (D1178). Cases `m11_wow64_msvcp*` and
+  `m11_wow64_mfc_crt*`.
 - 32-bit programs, the C runtimes (M11, D1150): `ucrtbase.dll`,
   `vcruntime140.dll` and `msvcrt.dll`, the last with the names Visual C++ 6
   programs import. The x86 compilers' `__try` and C++ exceptions, the x87
   control word and `_CI*` functions, and descriptors inherited by a 32-bit
-  child work. `msvcp140.dll` is still 64-bit only. Cases `m11_wow64_crt_*`,
+  child work. Cases `m11_wow64_crt_*`,
   `_msvcrt_*`, `_cxxeh*`, `_seh`, `_seh4` and `_math_smoke`.
 - 32-bit programs, the last DLLs installers use (M11, D1151): msi and
   `msiexec.exe`, so that a 32-bit setup program installs 32-bit and 64-bit
@@ -2273,9 +2332,9 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
     take (D1119); `SetSearchPathMode`;
   - `OpenFileById` for ids the process was given, `CreateFile3`,
     `CreateDirectory2`, `RemoveDirectory2`, `DeleteFile2` and
-    `GetFileInformationByName`, with paths that refuse symbolic links (D1120);
-  - `GetNamedPipeAttribute` and `SetNamedPipeAttribute` (minwine keeps none to
-    set), and `GetNamedPipeHandleStateA` (D1121);
+    `GetFileInformationByName` (D1120, D1261);
+  - `GetNamedPipeAttribute` and `SetNamedPipeAttribute`, with the attributes a
+    program sets (D1261), and `GetNamedPipeHandleStateA` (D1121);
   - `ReleasePseudoConsole`, `Beep` over winmm, and Toolhelp's heap lists and
     ANSI module lists of the process itself (D1122);
   - the 16-bit file functions (`_lopen` ...), the profile structures,
@@ -2293,7 +2352,13 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   machine types and NUMA memory are answered (D1112). `TerminateJobObject` ends a job's
   processes and their children, and `WinExec` starts a program (D1113). Another process's
   memory is still out of reach (D988). Cases `m11_k32_process`, `m11_k32_memory` and
-  `m11_k32_create`; the probe `m11_k32_procmem_probe.c` waits for a native run.
+  `m11_k32_create`. The answers follow native run 51620172278 (D1156, D1157):
+  `WriteProcessMemory` writes and counts what comes before the first page it cannot write,
+  and offered pages are inaccessible until they are reclaimed. Files, data files, profile
+  structures, `_lopen` and a wait on a bad handle answer as in that run (D1158), as do
+  `FormatMessage` for languages without texts, size estimates of `NormalizeString`, IDN
+  e-mail addresses, folding and text searches (D1159). Where 32-bit Windows answers
+  differently, run 51756426351 is followed (D1260 to D1262).
 - Error texts (M11, D1115): `FormatMessageA/W` reads a module's message table
   (`FORMAT_MESSAGE_FROM_HMODULE`) and gives the system's messages
   (`FORMAT_MESSAGE_FROM_SYSTEM`) in English, from Microsoft's documentation (CC BY 4.0,
@@ -2323,6 +2388,77 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   and NLS versions. `SetLocaleInfo`, `SetCalendarInfo` and `SetUserGeoID` keep the user's
   changes in the registry, and the date, time, number and currency formats follow them, as do
   oleaut32's dates as text. The locales are still English (United States) and the invariant one; Um Al Qura is missing.
+- Setup programs of 2005 to 2011 (M11, D1195 to D1198): Microsoft's Visual C++ 2005 and
+  2008 redistributables install, and programs load what they install from
+  `C:\Windows\WinSxS` through their manifest and the publisher policy. Cabinets
+  compressed with LZX are read. A program can open an MSI package and run its actions
+  itself, and a custom action can add temporary rows. The animation control plays clips.
+- 32-bit programs from before data execution prevention (M11, D1199): a program whose
+  exe is not marked NX compatible runs code from its data pages, stack and heap, as
+  Windows allows by default. BioShock's exe starts that way.
+- Fullscreen programs in a smaller display mode (M11, D1205): the picture of a Direct3D,
+  Vulkan or OpenGL window has the mode's size and fills the screen, its shape kept, and
+  the mouse follows it. Before, only GDI pictures were scaled. A picture of another
+  shape than the screen is in the middle of it, on black, on KWin (not tested) and sway
+  too, which leave it at the edge (M11, D1228); other compositors centre it themselves.
+- A minimized window comes back when the focus returns to it (M11, D1206), so a fullscreen
+  Direct3D 9 game is no longer black after switching away and back.
+- What old games and their setups import (M11, D1200 to D1204), in both widths:
+  gdi32's window and viewport extents with their scaling, character placement and the
+  ANSI font, metrics and device context functions; user32's ANSI menu and text functions,
+  the MDI child default procedure and `WaitForInputIdle`; `OpenFile`, dbghelp's older
+  module and symbol calls, `Shell_NotifyIconA`, and faultrep.dll, whose `ReportFault`
+  reports that there is no error reporting client; the window-message calls of Windows
+  Sockets, `WSASendDisconnect`, and `TraceMessage` without a session;
+  `SHGetDesktopFolder` with a small `IShellFolder`; and the msvcrt.dll names that D3DX
+  and the redistributables' setups import.
+- Processes and native calls (M11, D1220 to D1222), in both widths: a new process answers
+  questions about its image at once, running or suspended, and `EnumProcesses` lists the
+  prefix's processes. A thread-pool wait whose handle the program closes is lost and no
+  longer stops the thread's other waits or uses a core. 32-bit programs have the native
+  calls that 64-bit ones have, `NtCreateUserProcess`, `NtSetTimerEx`,
+  `NtQueryDirectoryObject` and `NtQueryOpenSubKeysEx` included.
+- Two processes that create one named event, mutex, semaphore or file mapping at the same
+  moment get one object (M11, D1257), in both widths. Before, one of the creates could
+  fail, and with it `WaitForInputIdle`.
+- comctl32's up-down control with `CreateUpDownControl`, its hot key control (M11, D1223)
+  and `ComboBoxEx32` (M11, D1224), in both widths; corrected after a run on Windows
+  (D1232, D1233, D1234). comctl32's window classes are there once the DLL is loaded,
+  before any `InitCommonControlsEx` (D1231).
+- A combo box with an edit control takes its keys there (M11, D1235), in both widths: F4,
+  the arrows, the page keys, ALT with an arrow, and RETURN and ESC while the list is open,
+  which a dialog's buttons then do not get. The extended user interface works, and TAB in
+  a dialog goes on from the edit control (D1236).
+- `gameux.dll` (M11, D1209, D1264), in both widths: the Games Explorer's class, which BioShock
+  asks at its start whether the user may play it. It answers S_OK to every call, as Windows
+  Server 2025 does. Registered games are kept in the registry
+  (seed level 23); no window lists them, and there are no parental controls.
+- A process registers up to 4096 window classes (M11, D1226); BioShock needs 65.
+- The report of a fault in 32-bit code has the registers, the callers and the stack's words
+  that point into a module, and in both widths what an access violation did and where
+  (M11, D1227).
+- The registers of other 32-bit threads (M11, D1190 to D1194, D1250 to D1254): `GetThreadContext` and
+  `SetThreadContext` on a thread that runs, waits or has not started,
+  `Wow64GetThreadContext` and `Wow64SetThreadContext`, extended contexts, the process
+  instrumentation callback, stack walks of other threads, and `MiniDumpWriteDump` in the
+  32-bit dbghelp.dll. In both widths a thread changed while it is in a call keeps the
+  call's result, and a minidump has every thread of the process.
+- Threads that others end or send elsewhere (M11, D1216, D1218, D1219), in both widths:
+  `TlsFree` after `TerminateThread`, a thread sent out of an address wait, and programs
+  that set the alignment-check or nested-task flag no longer crash or hang.
+- `SendInput`, `keybd_event` and `mouse_event` (M11, D1208), in both widths: keys,
+  characters and pointer events into the program's own windows, through the low-level
+  hooks, DirectInput and raw input. Input for another program is refused.
+  `GetAsyncKeyState` has the press since the last call in its low bit (D1263). Cases
+  `m11_sendinput` and `m11_wow64_sendinput`.
+- What the two 32-bit games' files import besides (M11, D1230), in both widths: msvcrt's
+  descriptor table `__pioinfo` and class `exception`, setupapi's
+  `SetupDiGetDeviceInterfaceDetailA`, `CM_Get_Device_IDA` and `CM_Get_Parent`, shlwapi's
+  `PathRemoveBlanksA/W`, and advapi32's `InitiateSystemShutdown*`, which refuse. Cases
+  `m11_msvcrt_exception`, `m11_setup_imports` and their `m11_wow64_` twins.
+- Two 32-bit games from Steam reach their menus at 62 frames per second (M11): BioShock,
+  and Batman: Arkham City GOTY, which needs two things by hand (see "Open").
+  [`m11-evidence/wow64-games/README.md`](m11-evidence/wow64-games/README.md) has each step.
 - API targets up to M11 are declared (D100). Coverage is in
   [`api-coverage.md`](api-coverage.md) and [`../api/STATUS.md`](../api/STATUS.md).
 - P01 (D1271, D1272): the C runtime names of ntdll and what ucrtbase lacked, in both
@@ -2341,6 +2477,25 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   lookasides, MD4, SHA-1, CRC-32, and LZNT1, XPRESS and XPRESS_HUFF
   compression, in 64-bit and 32-bit programs. Missing are `RtlCrc32`,
   `RtlCrc64` and `RtlDeleteElementGenericTableAvlEx`.
+- The rest of ntdll's helpers (P04, D1277), in both widths: IPv4, IPv6 and
+  Ethernet address text, GUID and OEM strings, custom code pages, 8.3, computer
+  and locale names; `RtlQueryRegistryValues` and the other registry helpers, and
+  the image file execution options; ntdll's own DLL directories, search paths
+  and default search flags, which kernelbase's functions now use; DLL
+  notifications, modules by name and mapping, API set queries, relocation
+  blocks and image checksums; NT paths back to DOS ones, counted full paths and
+  searches, environment blocks from strings and other code pages, process
+  parameters from a template; registered waits, work items and the older timer
+  calls, which kernelbase's now use, and a pool's base priority; the other event
+  writes, classic trace providers and thread activity ids, still without a
+  session; the time zone, elapsed and cutover times, and what the system, the
+  session and the calling process and thread are; many heap blocks at once, how
+  full a heap is, zeroed and read-only heaps; secure memory callbacks, sections
+  of images locked in memory, and the trace of the last 64 unloaded DLLs;
+  activation contexts in a program's own stack frames, user stacks, and
+  `RtlCreateUserProcess` for 64-bit programs; the file a DLL name stands for in
+  the active activation context, failed assertions, verifier stops and loads,
+  and a token's object directory.
 - gdi32's regions, paths, curves, palettes, bitmaps and fonts (P10, D1310), in
   64-bit and 32-bit programs: polygon and elliptic regions, meta regions, paths
   and what is made of them, Bézier curves and arcs, parallelogram blits, DIB
@@ -2352,12 +2507,15 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
 ## Open
 
 - 32-bit programs (WoW64, M11) lack:
-  - Direct3D, vulkan-1, xaudio2_9, msvcp140 and type libraries for i686;
-  - another thread's x86 `CONTEXT`, an x86 minidump, and the native calls
-    `NtCreateUserProcess`, `NtSetTimerEx`, `NtSetInformationProcess` and a few
-    more, which fail visibly (D1132, D1135);
-  - the up-down, hot key, animation and `ComboBoxEx32` controls, in both
-    widths.
+  - Direct3D 12 (D1155) and type libraries for i686;
+  - MSXML, in both widths, which `VC_redist.x86.exe` 14.52's bootstrapper needs;
+  - Microsoft's DirectX setup, `DXSETUP.exe`, left for later by the user
+    ([`m11-evidence/dxsetup/README.md`](m11-evidence/dxsetup/README.md)): a game that needs
+    D3DX has to find its DLLs in the prefix's `SysWOW64`. Batman: Arkham City needs
+    `d3dx9_43.dll` and `d3dcompiler_43.dll` there, and a `UserEngine.ini` that only its .NET
+    launcher writes;
+  - in thread contexts, as 64-bit ones: debug registers other than 0, AVX state, and
+    the threads of other processes (D78, D83, D278).
 - The programs and games for the target set are chosen once minwine can run
   them (D99).
 - Share modes, delete-on-close, the delete disposition and the replace check
@@ -2386,3 +2544,12 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   no order between two waiting requests, one inotify instance per watching
   handle) are listed under "Recorded differences" in
   [`m9-implementation-tasks.md`](m9-implementation-tasks.md).
+- advapi32's security, token, account and privilege functions (P08, D1281, D1282, D1284), in
+  both widths: access list and SID editing, descriptors in both forms, private objects'
+  descriptors, trustees, explicit entries and effective rights, the source of inherited
+  entries, access lists set over a tree of files or keys, conditional entries (stored; the
+  access check does not evaluate them, so they deny but never grant), privilege and account names in ANSI, impersonation of a
+  named pipe's client, `RegRenameKey` and `RegUnLoadKey`. The audit functions fail with
+  `ERROR_PRIVILEGE_NOT_HELD`. Missing are `DuplicateToken(Ex)`, `SetTokenInformation`,
+  `PrivilegeCheck`, `AdjustTokenGroups`, `CreateRestrictedToken`,
+  `ImpersonateAnonymousToken` and `AccessCheckByType(ResultList)`.

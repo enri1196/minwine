@@ -533,6 +533,19 @@ pub extern "C" fn strnlen(s: Ptr, n: Ptr) -> u64 {
     bounded(s, n).len() as u64
 }
 
+/// `size_t __strncnt(const char *str, size_t count)` (D1178), `tchar.h`'s
+/// `_strncnt`: the characters before the terminator, at most `count`. NULL
+/// is not checked: with a `count` of 0 it is an access violation (native run
+/// 51756426351, D1265), so the first byte is read whatever `count` is; with
+/// another `count` that is inferred.
+#[unsafe(no_mangle)]
+pub extern "C" fn __strncnt(s: Ptr, count: Ptr) -> u64 {
+    let s = nt_types::wide(s);
+    let count = nt_types::wide(count);
+    core::hint::black_box(GuestPtr::<u8>::new(s).read());
+    bounded(s, count).len() as u64
+}
+
 /// `char *strcpy(char *dst, const char *src)`
 #[unsafe(no_mangle)]
 pub extern "C" fn strcpy(dst: Ptr, src: Ptr) -> u64 {
@@ -1641,14 +1654,6 @@ pub extern "C" fn wcsncat(dest: Ptr, src: Ptr, count: Ptr) -> u64 {
     ptr::copy(end, src, 2 * n);
     GuestPtr::<u16>::new(end).add(n as usize).write(0);
     dest
-}
-
-/// `size_t __strncnt(const char *str, size_t count)` (D1271; `string.h`
-/// names no contract): the characters of `str` before its NUL, at most
-/// `count`.
-#[unsafe(no_mangle)]
-pub extern "C" fn __strncnt(s: Ptr, count: Ptr) -> u64 {
-    strnlen(s, count)
 }
 
 /// `size_t __wcsncnt(const wchar_t *str, size_t count)` (D1271): see

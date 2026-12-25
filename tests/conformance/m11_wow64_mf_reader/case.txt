@@ -1,0 +1,10 @@
+# m11_mf_reader in a 32-bit process (D1186): the i686 mfplat.dll and
+# mfreadwrite.dll over a 32-bit byte stream and callback, 16-byte
+# PROPVARIANTs, 64-bit times passed by value; the host decodes. Nothing is
+# played or shown.
+exe = m11_wow64_mf_reader.exe
+since = M11
+oracle = no
+timeout-seconds = 60
+profiles = no-display
+stderr-lacks = minwine[guest]: mfreadwrite:

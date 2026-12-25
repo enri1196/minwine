@@ -1,0 +1,26 @@
+length asked: ok
+length holds a CONTEXT and its CONTEXT_EX: ok
+too small: ok
+initialized: ok
+aligned, inside: ok
+flags: ok
+CONTEXT_EX follows (rule): ok
+legacy context located: ok
+initialized with a mask: ok
+no x64 context (rule): FAIL
+no AVX state (rule): FAIL
+copied: ok
+integer only: ok
+flags gain it: ok
+extended registers copied: FAIL
+no copy without CONTEXT_i386: ok
+legacy features enabled: ok
+optional features: FAIL
+mask of a full context (rule): ok
+mask of a partial one (rule): ok
+mask set (rule): ok
+AVX not set (rule): ok
+no mask without CONTEXT_i386: ok
+x87 located (rule): ok
+SSE located (rule): ok
+AVX not located: ok

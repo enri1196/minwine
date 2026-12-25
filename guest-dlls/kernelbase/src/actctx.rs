@@ -7,8 +7,8 @@ use guest_common::field;
 use guest_common::ptr::{self, GuestPtr, addr_of};
 use manifest::blob::{ASM_PRIVATE, ASM_STORE, Blob};
 use manifest::compile::{self, Ident, Source};
-use manifest::{Error, schema, store, text};
-use nt_types::abi::{ActCtxA, ActCtxW, Peb};
+use manifest::{Error, installed, schema, store, text};
+use nt_types::abi::{ActCtxA, ActCtxW, Peb, Win32FindDataW};
 
 use crate::base::{self, BuffPtr, TRUE, UnicodeString, Wide, err};
 use crate::imports::{self, HeapBlock, ProcessHeap};
@@ -85,6 +85,56 @@ fn read(path: &str) -> Option<Vec<u8, ProcessHeap>> {
     }
     w[n] = 0;
     crate::file_version::read_whole(addr_of(&mut w), 0)
+}
+
+/// `dir\name` in `out`, cut to its length; what of it is used.
+fn joined<'o>(out: &'o mut [u8; PATH], dir: &str, name: &str) -> &'o str {
+    let mut n = 0;
+    for part in [dir, "\\", name] {
+        let k = part.len().min(PATH - n);
+        out[n..n + k].copy_from_slice(&part.as_bytes()[..k]);
+        n += k;
+    }
+    as_str(&out[..n])
+}
+
+/// The files of the side-by-side store's manifest directory (D1195).
+struct Installed;
+
+impl installed::Store for Installed {
+    fn list(&mut self, prefix: &str, f: &mut dyn FnMut(&str)) {
+        let mut path = [0u8; PATH];
+        let mut pattern = [0u16; PATH];
+        for (d, u) in pattern[..PATH - 1]
+            .iter_mut()
+            .zip(joined(&mut path, store::DIR, prefix).encode_utf16().chain([u16::from(b'*')]))
+        {
+            *d = u;
+        }
+        let Some(data) = HeapBlock::new(size_of::<Win32FindDataW>() as u64) else { return };
+        let name = field!(GuestPtr::<Win32FindDataW>::new(data.addr()), Win32FindDataW.file_name).addr();
+        let to = nt_types::narrow(data.addr());
+        let find = crate::find::FindFirstFileW(nt_types::narrow(addr_of(&mut pattern)), to);
+        if find == base::INVALID_HANDLE_VALUE {
+            return;
+        }
+        loop {
+            let mut text = [0u8; PATH];
+            let n = utf8_of(name, &mut text);
+            f(as_str(&text[..n]));
+            if crate::find::FindNextFileW(nt_types::narrow(find), to) == 0 {
+                break;
+            }
+        }
+        crate::find::FindClose(nt_types::narrow(find));
+    }
+
+    fn text(&mut self, name: &str, f: &mut dyn FnMut(&str) -> Result<(), Error>) -> Result<(), Error> {
+        let mut path = [0u8; PATH];
+        let bytes = read(joined(&mut path, store::DIR, name)).ok_or(Error::MissingDependency)?;
+        let (own, start, len) = decoded(&bytes)?;
+        f(as_str(&own[start..start + len]))
+    }
 }
 
 /// Decode a manifest's bytes into a `Vec` of kernelbase's.
@@ -179,19 +229,21 @@ impl Source for GuestSource {
         let mut buf = [0u8; 512];
         if let Some(name) = store::file_name(id, ARCH, &mut buf) {
             let mut path = [0u8; PATH];
-            let mut n = put(&mut path, store::DIR);
-            path[n] = b'\\';
-            n += 1;
-            let k = name.len().min(PATH - n);
-            path[n..n + k].copy_from_slice(&name.as_bytes()[..k]);
-            n += k;
-            let p = as_str(&path[..n]);
+            let p = joined(&mut path, store::DIR, name);
             if let Some(b) = read(p) {
                 return self.add(&b, store::FILES_DIR, p, ASM_STORE).map(Some);
             }
             if let Some((_, t)) = store::FILES.iter().find(|(f, _)| *f == name) {
                 return self.add(t.as_bytes(), store::FILES_DIR, p, ASM_STORE).map(Some);
             }
+        }
+        // An assembly an installer put into the store (D1195).
+        if let Some(file) = installed::resolve(&mut Installed, id, ARCH)? {
+            let (mut path, mut dir) = ([0u8; PATH], [0u8; PATH]);
+            let p = joined(&mut path, store::DIR, file.as_str());
+            let bytes = read(p).ok_or(Error::MissingDependency)?;
+            let dir = joined(&mut dir, installed::ROOT, installed::entry_of(file.as_str()));
+            return self.add(&bytes, dir, p, ASM_STORE).map(Some);
         }
         let name = id.name.as_str();
         if name.is_empty() || name.contains(['\\', '/', ':']) || name == "." || name == ".." {

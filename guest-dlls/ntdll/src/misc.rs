@@ -370,3 +370,20 @@ pub extern "C" fn __wine_dbg_output(s: Ptr) -> i32 {
     crate::stubs::minwine_log(&buf[..k]);
     n as i32
 }
+
+/// `VOID RtlCopyMemoryNonTemporal(VOID *Destination, CONST VOID *Source, SIZE_T
+/// Length)`: a plain copy: the caches keep what was written, which only its
+/// speed tells. The x86 DLL has neither function (phnt).
+#[cfg(not(target_arch = "x86"))]
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlCopyMemoryNonTemporal(dst: Ptr, src: Ptr, len: Ptr) {
+    RtlCopyMemory(dst, src, len)
+}
+
+/// `VOID RtlFillMemoryNonTemporal(VOID *Destination, SIZE_T Length, CONST UCHAR
+/// Value)`: a plain fill, as [`RtlCopyMemoryNonTemporal`].
+#[cfg(not(target_arch = "x86"))]
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlFillMemoryNonTemporal(dst: Ptr, len: Ptr, value: u8) {
+    RtlFillMemory(dst, len, value)
+}

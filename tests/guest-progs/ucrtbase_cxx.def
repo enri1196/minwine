@@ -22,3 +22,9 @@ malloc
 free
 memcpy
 memset
+; What Microsoft's msvcp140.dll imports (m11_msvcp_imports.cpp, D1178).
+__strncnt
+lgamma
+lgammal
+_errno
+_set_invalid_parameter_handler

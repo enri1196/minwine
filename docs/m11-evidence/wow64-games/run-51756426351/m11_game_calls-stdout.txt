@@ -1,0 +1,52 @@
+OF_CREATE: ok
+the drive is fixed: ok
+OF_CREATE opens for writing: ok
+OF_READ: ok
+OF_READ does not write: ok
+OF_SHARE_DENY_WRITE: ok
+OF_REOPEN takes the structure's name: ok
+OF_VERIFY of an unchanged file: ok
+OF_VERIFY of a changed file: ok
+observe OF_VERIFY error 0
+OF_EXIST: ok
+observe OF_EXIST result is 1 1
+OF_PARSE: ok
+observe OF_PARSE result is 0 1
+OF_DELETE: ok
+observe OF_DELETE result is 1 1
+a missing file: ok
+a bare name is searched for: ok
+a path past OFS_MAXPATHNAME: ok
+observe long path error 13
+SymSetSearchPath before SymInitialize: ok
+SymInitialize: ok
+SymSetSearchPath: ok
+SymLoadModule64: ok
+a second load is 0 with ERROR_SUCCESS: ok
+a file that is not there: ok
+SymGetModuleInfo64: ok
+the module's names: ok
+the image's size and date: ok
+observe SymType 4
+an older structure: ok
+a size too small: ok
+observe size error 87
+an address in no module: ok
+SymGetSymFromAddr64: ok
+a short name buffer: FAILED
+no symbol outside a module: ok
+SymCleanup: ok
+SymInitialize invades: FAILED
+then every module is loaded already: FAILED
+Shell_NotifyIconA is refused: FAILED
+the first size too: FAILED
+the second: FAILED
+the third: FAILED
+no such size: FAILED
+Shell_NotifyIconW is refused: FAILED
+its first size too: FAILED
+its second: FAILED
+its third: FAILED
+ReportFault: frrvErrNoDW: ok
+TraceMessage without a session: ok
+and one never started: ok

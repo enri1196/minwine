@@ -1,7 +1,8 @@
 ; Exports of our msi.dll (M11, installer slices 3c and 3d, D921, D924,
 ; D927): the read-only database API and the install API (MsiInstallProduct,
 ; MsiConfigureProduct, the UI and log settings, the product queries) from
-; Microsoft's documentation, over MinwineMsi (D923 for the SQL). Each at
+; Microsoft's documentation, over MinwineMsi (D923 for the SQL), and the
+; sessions a program drives (D1198). Each at
 ; Windows' ordinal (native run 49670324904, D931): custom action DLLs import
 ; msi.dll by ordinal. Every other
 ; msi function is absent (D54): a fail-closed thunk for a static import,
@@ -9,6 +10,7 @@
 ; (D1151), past Windows' last ordinal.
 LIBRARY msi.dll
 EXPORTS
+DllGetVersion @182
 MsiCloseAllHandles @7
 MsiCloseHandle @8
 MsiConfigureProductA @15
@@ -22,6 +24,8 @@ MsiDatabaseIsTablePersistentA @164
 MsiDatabaseIsTablePersistentW @165
 MsiDatabaseOpenViewA @31
 MsiDatabaseOpenViewW @32
+MsiDoActionA @33
+MsiDoActionW @34
 MsiEnableLogA @168
 MsiEnableLogW @169
 MsiEnumProductsA @44
@@ -39,6 +43,7 @@ MsiGetDatabaseState @52
 MsiGetFeatureStateA @57
 MsiGetFeatureStateW @58
 MsiGetLanguage @63
+MsiGetLastErrorRecord @48
 MsiGetMode @64
 MsiGetProductInfoA @67
 MsiGetProductInfoW @70
@@ -46,10 +51,14 @@ MsiGetPropertyA @73
 MsiGetPropertyW @74
 MsiGetSummaryInformationA @77
 MsiGetSummaryInformationW @78
+MsiGetTargetPathA @79
+MsiGetTargetPathW @80
 MsiInstallProductA @87
 MsiInstallProductW @88
 MsiOpenDatabaseA @91
 MsiOpenDatabaseW @92
+MsiOpenPackageA @93
+MsiOpenPackageW @94
 MsiProcessMessage @103
 MsiQueryProductStateA @112
 MsiQueryProductStateW @113
@@ -64,9 +73,17 @@ MsiRecordReadStream @120
 MsiRecordSetInteger @121
 MsiRecordSetStringA @124
 MsiRecordSetStringW @125
+MsiSequenceA @132
+MsiSequenceW @133
+MsiSetExternalUIA @136
+MsiSetExternalUIW @137
+MsiSetFeatureStateA @138
+MsiSetFeatureStateW @139
 MsiSetInternalUI @141
 MsiSetPropertyA @144
 MsiSetPropertyW @145
+MsiSetTargetPathA @146
+MsiSetTargetPathW @147
 MsiSummaryInfoGetPropertyA @148
 MsiSummaryInfoGetPropertyCount @149
 MsiSummaryInfoGetPropertyW @150
@@ -74,4 +91,5 @@ MsiViewClose @158
 MsiViewExecute @159
 MsiViewFetch @160
 MsiViewGetColumnInfo @166
+MsiViewModify @163
 minwine_custom_action @1000

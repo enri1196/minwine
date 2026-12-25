@@ -13,13 +13,16 @@
 //! - outputs written there (handles, pointers, `IO_STATUS_BLOCK`s,
 //!   information classes with pointer-sized fields) are narrowed back into
 //!   the caller's memory once the handler returns ([`finish`]);
-//! - a call or an information class not converted yet fails with
+//! - an information class not converted yet fails with
 //!   `STATUS_NOT_IMPLEMENTED` ("fail visibly"), and the runtime logs it.
 //!
 //! A pointer the thunk cannot read (NULL, misaligned, unmapped) is passed
 //! on as it is, so the handler answers it with the status Windows gives.
 
+mod context;
+mod icb;
 mod info;
+mod native;
 mod window;
 
 use guest_mem::{GuestMemory, GuestMemoryExt, GuestPtr};
@@ -30,6 +33,7 @@ use nt_types::abi::{
 use nt_types::{NtStatus, RawCall, Sysno};
 
 pub use info::Out;
+pub use native::Native;
 pub use window::Window;
 
 /// What the thunks need of the calling thread and its process.
@@ -81,8 +85,6 @@ pub enum Kind32 {
     Same,
     /// Converted here.
     Native32,
-    /// Not converted yet: `STATUS_NOT_IMPLEMENTED`.
-    NoneYet,
 }
 
 /// The kind of call `nr` from 32-bit code.
@@ -90,7 +92,6 @@ pub fn kind(nr: Sysno) -> Kind32 {
     match plan(nr) {
         Plan::Args(a) if a.iter().all(|k| *k == V) => Kind32::Same,
         Plan::Args(_) | Plan::Special => Kind32::Native32,
-        Plan::NoneYet => Kind32::NoneYet,
     }
 }
 
@@ -106,11 +107,11 @@ pub fn shapes(nr: Sysno) -> Option<&'static [A]> {
 enum Plan {
     Args(&'static [A]),
     Special,
-    NoneYet,
 }
 
 /// Each call's argument shapes (the 64-bit decoders' order and count), or
-/// `Special` for the calls whose conversion depends on an argument.
+/// `Special` for the calls whose conversion depends on an argument. Every
+/// call is named: a new one does not compile without its conversion.
 fn plan(nr: Sysno) -> Plan {
     use Sysno as S;
     Plan::Args(match nr {
@@ -187,8 +188,12 @@ fn plan(nr: Sysno) -> Plan {
         S::MinwineConsole => return Plan::Special,
         S::MinwineSocket | S::MinwineHttp | S::MinwineMsi => &[V, V, V, V, V, V, V],
         S::MinwinePowerInformation => &[V, V, V],
+        // A block of an extension's own fixed widths (D1180, D1186).
+        S::MinwineExtension => &[V, V, V, V, V],
         // A record of fixed offsets (nt_types::hid, D940).
         S::MinwineHidDevice => &[V, V, V],
+        // A block of 64-bit slots and a 64-bit result, in both widths (D1165).
+        S::MinwineVulkan => &[V, V, V],
         S::NtCreateTimer => &[H, V, Oa, V],
         // A routine runs on 32-bit code's own thread, from ntdll (D1143).
         S::NtSetTimer => &[V, V, V, V, V, V, V],
@@ -264,14 +269,15 @@ fn plan(nr: Sysno) -> Plan {
         // `MEM_EXTENDED_PARAMETER` is 16 bytes in both (a `DWORD64` union).
         S::NtAllocateVirtualMemoryEx => &[V, P, P, V, V, V, V],
         S::NtSetInformationProcess => return Plan::Special,
+        S::NtGetContextThread | S::NtSetContextThread => return Plan::Special,
         S::NtWriteVirtualMemory => &[V, V, V, V, P],
         S::NtLockVirtualMemory | S::NtUnlockVirtualMemory => &[V, P, P, V],
         S::NtSetInformationVirtualMemory => return Plan::Special,
         S::NtTerminateJobObject => &[V, V],
         S::MinwineAdviseVirtualMemory => &[V, V, V],
-        // x86 CONTEXTs of other threads (D1131),
-        // and the classes with pointer arrays: not converted yet.
-        _ => return Plan::NoneYet,
+        S::NtCreateUserProcess | S::NtSetTimerEx | S::NtQueryDirectoryObject | S::NtQueryOpenSubKeysEx => {
+            return Plan::Special;
+        }
     })
 }
 
@@ -318,6 +324,11 @@ pub enum Fixup {
     Processes { guest: u64, len: u32, ret: u64 },
     /// The structures of a `MinwineWindow` operation.
     Window(Window),
+    /// The native calls of [`native`] (D1222).
+    Native(Native),
+    /// `NtGetContextThread`'s registers (minwine's x64 form at `scratch`):
+    /// the parts the x86 `CONTEXT` at `guest` asks for, on success (D1190).
+    Context { scratch: u64, guest: u64 },
 }
 
 /// The folders under `System32` that 32-bit code sees unredirected: D1128's
@@ -651,7 +662,6 @@ pub fn translate(nr: Sysno, call: &RawCall, ctx: &Ctx, mem: &dyn GuestMemory) ->
     match plan(nr) {
         Plan::Args(kinds) => t.args(kinds)?,
         Plan::Special => special(nr, &mut t)?,
-        Plan::NoneYet => return Err(NtStatus::NOT_IMPLEMENTED),
     }
     if let Some((buffer, length)) = info_buffer(nr)
         && !t.fixups.iter().any(|f| matches!(f, Fixup::Processes { .. }))
@@ -705,11 +715,10 @@ fn special(nr: Sysno, t: &mut Thunk<'_>) -> Result<(), NtStatus> {
         S::NtCompactKeys => t.handles(1, a[0] & 0xFFFF_FFFF, 1024),
         S::NtQueryMultipleValueKey => t.value_entries(1, a[2] as u32 as usize),
         S::NtNotifyChangeMultipleKeys => {
-            // One subordinate key at most here: its OBJECT_ATTRIBUTES.
-            if a[1] as u32 > 1 {
-                return Err(NtStatus::NOT_IMPLEMENTED);
-            }
-            t.args(&[V, V, Oa, V, V, V, Io, V, V, V, V, V])
+            // The one subordinate key's OBJECT_ATTRIBUTES; more are refused
+            // without a look at them.
+            let keys = if a[1] as u32 == 1 { Oa } else { V };
+            t.args(&[V, V, keys, V, V, V, Io, V, V, V, V, V])
         }
         S::NtRemoveIoCompletionEx => {
             use nt_types::abi::FileIoCompletionInformation;
@@ -747,6 +756,8 @@ fn special(nr: Sysno, t: &mut Thunk<'_>) -> Result<(), NtStatus> {
         }
         S::NtSetInformationVirtualMemory => info::memory_ranges(t),
         S::NtSetInformationProcess => info::set_process(t),
+        S::NtGetContextThread => context::context(t, true),
+        S::NtSetContextThread => context::context(t, false),
         S::NtSetInformationJobObject => info::set_job(t),
         S::NtQueryInformationJobObject => info::job(t),
         S::NtQuerySystemInformationEx => info::system_ex(t),
@@ -758,6 +769,10 @@ fn special(nr: Sysno, t: &mut Thunk<'_>) -> Result<(), NtStatus> {
         S::NtQueryInformationThread => info::thread(t),
         S::NtSetInformationThread => info::set_thread(t),
         S::NtQuerySection => info::section(t),
+        S::NtCreateUserProcess => native::create_user_process(t),
+        S::NtSetTimerEx => native::set_timer_ex(t),
+        S::NtQueryDirectoryObject => native::query_directory(t),
+        S::NtQueryOpenSubKeysEx => native::open_subkeys(t),
         S::NtQueryInformationToken => info::token(t),
         S::NtQueryMutant => info::mutant(t),
         S::MinwineWindow => window::window(t),
@@ -805,6 +820,9 @@ fn finish_one(f: &Fixup, status: NtStatus, ctx: &Ctx, mem: &dyn GuestMemory) -> 
         }
         Fixup::Window(w) if status.is_success() => w.finish(mem)?,
         Fixup::Window(_) => {}
+        Fixup::Native(n) => n.finish(status, mem)?,
+        Fixup::Context { scratch, guest } if status.is_success() => context::finish(mem, *scratch, *guest)?,
+        Fixup::Context { .. } => {}
         Fixup::ClientId { scratch, guest } if status.is_success() => {
             let c = mem.read_pod(GuestPtr::<ClientId>::new(*scratch)).map_err(av)?;
             let x86 = ClientId32 { unique_process: c.unique_process as u32, unique_thread: c.unique_thread as u32 };
@@ -849,5 +867,7 @@ fn finish_one(f: &Fixup, status: NtStatus, ctx: &Ctx, mem: &dyn GuestMemory) -> 
     Ok(())
 }
 
+#[cfg(test)]
+mod native_tests;
 #[cfg(test)]
 mod tests;

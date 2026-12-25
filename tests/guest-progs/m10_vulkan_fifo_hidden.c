@@ -22,7 +22,7 @@
 // a Vulkan driver that presents there.
 //
 // No Vulkan header: the types below are m10_vulkan_window.c's, written from the
-// specification; every handle is a uint64_t.
+// specification, for both widths.
 #include <stdint.h>
 #include <string.h>
 
@@ -30,7 +30,12 @@
 
 typedef int32_t VkResult;
 typedef uint64_t VkHandle;
-typedef void (*PFN_vkVoidFunction)(void);
+// A dispatchable handle (instance, physical device, device, queue, command
+// buffer) is a pointer, 4 bytes in the 32-bit build (D1165).
+typedef uintptr_t VkDispatchable;
+// The 32-bit DLL's commands are __stdcall; x86-64 has one convention.
+#define VKAPI __stdcall
+typedef void (VKAPI *PFN_vkVoidFunction)(void);
 
 #define VK_SUCCESS 0
 #define VK_SUBOPTIMAL_KHR 1000001003
@@ -225,7 +230,7 @@ typedef struct {
     const VkHandle *pWaitSemaphores;
     const uint32_t *pWaitDstStageMask;
     uint32_t commandBufferCount;
-    const VkHandle *pCommandBuffers;
+    const VkDispatchable *pCommandBuffers;
     uint32_t signalSemaphoreCount;
     const VkHandle *pSignalSemaphores;
 } VkSubmitInfo;
@@ -241,13 +246,14 @@ typedef struct {
     VkResult *pResults;
 } VkPresentInfoKHR;
 
-typedef PFN_vkVoidFunction (*GetProc)(VkHandle, const char *);
-typedef VkResult (*Create)(VkHandle, const void *, const void *, VkHandle *);
-typedef void (*Destroy)(VkHandle, VkHandle, const void *);
-typedef VkResult (*List)(VkHandle, VkHandle, uint32_t *, void *);
-typedef VkResult (*HandleOnly)(VkHandle);
+typedef PFN_vkVoidFunction (VKAPI *GetProc)(VkDispatchable, const char *);
+typedef VkResult (VKAPI *Create)(VkDispatchable, const void *, const void *, VkHandle *);
+typedef void (VKAPI *Destroy)(VkDispatchable, VkHandle, const void *);
+typedef VkResult (VKAPI *List)(VkDispatchable, VkHandle, uint32_t *, void *);
+typedef VkResult (VKAPI *HandleOnly)(VkDispatchable);
 
-static VkHandle instance, physical, surface, device, queue, swapchain, images[16], cb, fence, done;
+static VkDispatchable instance, physical, device, queue, cb;
+static VkHandle surface, swapchain, images[16], fence, done;
 static uint32_t family;
 static VkSwapchainCreateInfoKHR info;
 static int made, lost;
@@ -257,17 +263,18 @@ static GetProc gipa, gdpa;
 static Create create_swapchain, create_pool, create_fence, create_semaphore;
 static Destroy destroy_swapchain, destroy_pool, destroy_fence, destroy_semaphore;
 static List swapchain_images;
-static VkResult (*acquire)(VkHandle, VkHandle, uint64_t, VkHandle, VkHandle, uint32_t *);
-static VkResult (*queue_present)(VkHandle, const VkPresentInfoKHR *);
-static VkResult (*allocate)(VkHandle, const VkCommandBufferAllocateInfo *, VkHandle *);
-static VkResult (*begin)(VkHandle, const VkCommandBufferBeginInfo *);
-static VkResult (*submit)(VkHandle, uint32_t, const VkSubmitInfo *, VkHandle);
-static VkResult (*wait_fences)(VkHandle, uint32_t, const VkHandle *, uint32_t, uint64_t);
-static VkResult (*reset_fences)(VkHandle, uint32_t, const VkHandle *);
+static VkResult (VKAPI *acquire)(VkDispatchable, VkHandle, uint64_t, VkHandle, VkHandle, uint32_t *);
+static VkResult (VKAPI *queue_present)(VkDispatchable, const VkPresentInfoKHR *);
+static VkResult (VKAPI *allocate)(VkDispatchable, const VkCommandBufferAllocateInfo *, VkDispatchable *);
+static VkResult (VKAPI *begin)(VkDispatchable, const VkCommandBufferBeginInfo *);
+static VkResult (VKAPI *submit)(VkDispatchable, uint32_t, const VkSubmitInfo *, VkHandle);
+static VkResult (VKAPI *wait_fences)(VkDispatchable, uint32_t, const VkHandle *, uint32_t, uint64_t);
+static VkResult (VKAPI *reset_fences)(VkDispatchable, uint32_t, const VkHandle *);
 static HandleOnly end, idle;
-static void (*barrier)(VkHandle, uint32_t, uint32_t, uint32_t, uint32_t, const void *, uint32_t, const void *, uint32_t,
-                       const VkImageMemoryBarrier *);
-static void (*clear)(VkHandle, VkHandle, uint32_t, const float *, uint32_t, const VkImageSubresourceRange *);
+static void (VKAPI *barrier)(VkDispatchable, uint32_t, uint32_t, uint32_t, uint32_t, const void *, uint32_t,
+                             const void *, uint32_t, const VkImageMemoryBarrier *);
+static void (VKAPI *clear)(VkDispatchable, VkHandle, uint32_t, const float *, uint32_t,
+                           const VkImageSubresourceRange *);
 
 #define INSTANCE(name) ((void *)gipa(instance, name))
 #define DEVICE(var, name) check("load " name, (var = (void *)gdpa(device, name)) != NULL)
@@ -350,7 +357,7 @@ int main(void) {
     const char *instance_extensions[] = {"VK_KHR_surface", "VK_KHR_win32_surface"};
     VkApplicationInfo app = {ST_APPLICATION_INFO, NULL, "m10_vulkan_fifo_hidden", 1, "minwine", 1, 1u << 22 | 1u << 12};
     VkInstanceCreateInfo ii = {ST_INSTANCE_CREATE_INFO, NULL, 0, &app, 0, NULL, 2, instance_extensions};
-    VkResult (*create_instance)(const void *, const void *, VkHandle *) = INSTANCE("vkCreateInstance");
+    VkResult (VKAPI *create_instance)(const void *, const void *, VkDispatchable *) = INSTANCE("vkCreateInstance");
     check("vkCreateInstance", create_instance(&ii, NULL, &instance) == VK_SUCCESS);
     if (fails)
         return fails;
@@ -358,17 +365,18 @@ int main(void) {
     Create create_surface = INSTANCE("vkCreateWin32SurfaceKHR");
     check("vkCreateWin32SurfaceKHR", create_surface(instance, &si, NULL, &surface) == VK_SUCCESS);
     uint32_t n = 1;
-    VkResult (*devices)(VkHandle, uint32_t *, VkHandle *) = INSTANCE("vkEnumeratePhysicalDevices");
+    VkResult (VKAPI *devices)(VkDispatchable, uint32_t *, VkDispatchable *) = INSTANCE("vkEnumeratePhysicalDevices");
     devices(instance, &n, &physical);
     check("a physical device", physical != 0);
     if (fails)
         return fails;
     VkQueueFamilyProperties families[16];
     n = 16;
-    void (*get_families)(VkHandle, uint32_t *, VkQueueFamilyProperties *) =
+    void (VKAPI *get_families)(VkDispatchable, uint32_t *, VkQueueFamilyProperties *) =
         INSTANCE("vkGetPhysicalDeviceQueueFamilyProperties");
     get_families(physical, &n, families);
-    VkResult (*supports)(VkHandle, uint32_t, VkHandle, uint32_t *) = INSTANCE("vkGetPhysicalDeviceSurfaceSupportKHR");
+    VkResult (VKAPI *supports)(VkDispatchable, uint32_t, VkHandle, uint32_t *) =
+        INSTANCE("vkGetPhysicalDeviceSurfaceSupportKHR");
     for (family = 0; family < n; family++) {
         uint32_t yes = 0;
         if (supports(physical, family, surface, &yes) == VK_SUCCESS && yes &&
@@ -377,7 +385,7 @@ int main(void) {
     }
     check("a queue family that presents", family < n);
     VkSurfaceCapabilitiesKHR caps;
-    VkResult (*get_caps)(VkHandle, VkHandle, VkSurfaceCapabilitiesKHR *) =
+    VkResult (VKAPI *get_caps)(VkDispatchable, VkHandle, VkSurfaceCapabilitiesKHR *) =
         INSTANCE("vkGetPhysicalDeviceSurfaceCapabilitiesKHR");
     check("the surface's capabilities", get_caps(physical, surface, &caps) == VK_SUCCESS);
     VkSurfaceFormatKHR formats[64];
@@ -389,13 +397,14 @@ int main(void) {
     VkDeviceQueueCreateInfo qi = {ST_DEVICE_QUEUE_CREATE_INFO, NULL, 0, family, 1, &priority};
     const char *device_extensions[] = {"VK_KHR_swapchain"};
     VkDeviceCreateInfo di = {ST_DEVICE_CREATE_INFO, NULL, 0, 1, &qi, 0, NULL, 1, device_extensions, NULL};
-    Create create_device = INSTANCE("vkCreateDevice");
+    VkResult (VKAPI *create_device)(VkDispatchable, const void *, const void *, VkDispatchable *) =
+        INSTANCE("vkCreateDevice");
     check("vkCreateDevice", create_device(physical, &di, NULL, &device) == VK_SUCCESS);
     if (fails)
         return fails;
     gdpa = INSTANCE("vkGetDeviceProcAddr");
-    void (*get_queue)(VkHandle, uint32_t, uint32_t, VkHandle *);
-    void (*destroy_device)(VkHandle, const void *);
+    void (VKAPI *get_queue)(VkDispatchable, uint32_t, uint32_t, VkDispatchable *);
+    void (VKAPI *destroy_device)(VkDispatchable, const void *);
     DEVICE(get_queue, "vkGetDeviceQueue");
     DEVICE(destroy_device, "vkDestroyDevice");
     DEVICE(create_swapchain, "vkCreateSwapchainKHR");
@@ -467,7 +476,7 @@ int main(void) {
     destroy_pool(device, pool, NULL);
     destroy_device(device, NULL);
     ((Destroy)INSTANCE("vkDestroySurfaceKHR"))(instance, surface, NULL);
-    ((void (*)(VkHandle, const void *))INSTANCE("vkDestroyInstance"))(instance, NULL);
+    ((void (VKAPI *)(VkDispatchable, const void *))INSTANCE("vkDestroyInstance"))(instance, NULL);
     printf("%s: %d failure(s)\n", fails ? "FAIL" : "ok", fails);
     return fails;
 }

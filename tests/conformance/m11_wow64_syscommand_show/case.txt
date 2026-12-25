@@ -1,0 +1,11 @@
+# M11, D1206, self-checking (tests/guest-progs/m11_syscommand_show.c):
+# DefWindowProc carries out WM_SYSCOMMAND's SC_MINIMIZE, SC_MAXIMIZE and
+# SC_RESTORE as ShowWindow does (Learn's WM_SYSCOMMAND). That a minimized
+# window is restored when the user comes back to it is checked by hand with
+# the program's "watch" mode. Needs a Wayland display. No native run, so no
+# goldens.
+exe = m11_wow64_syscommand_show.exe
+since = M11
+oracle = no
+timeout-seconds = 60
+profiles = nested-wayland physical-desktop

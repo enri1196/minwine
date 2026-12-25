@@ -89,7 +89,7 @@ class ios_base {
 public:
     __declspec(dllimport) bool good() const;
     virtual ~ios_base();
-    unsigned long long _Stdstr;
+    __SIZE_TYPE__ _Stdstr;
     int _Mystate, _Except, _Fmtfl;
     long long _Prec, _Wide;
     void *_Arr, *_Calls;
@@ -117,9 +117,9 @@ __declspec(dllimport) extern istream cin;
 
 extern "C" int _fltused = 0;
 void operator delete(void *) noexcept {}
-void operator delete(void *, unsigned long long) noexcept {}
-static_assert(sizeof(std::streambuf) == 0x68, "streambuf ABI");
-static_assert(sizeof(std::istream) == 0x78, "istream ABI");
+void operator delete(void *, __SIZE_TYPE__) noexcept {}
+static_assert(sizeof(std::streambuf) == ABI(0x68, 0x38), "streambuf ABI");
+static_assert(sizeof(std::istream) == ABI(0x78, 0x60), "istream ABI");
 
 class ProbeBuf : public std::streambuf {
 public:

@@ -1,0 +1,12 @@
+# M11, D1172, self-checking (tests/guest-progs/m11_wow64_gpu_driver.c,
+# `absent`): m11_gpu_driver_absent built for x86, with its cards: nvapi.dll is
+# absent from SysWOW64 (lookup, listing and LoadLibrary) and D3DKMT lists no
+# adapter. No goldens: it must exit 0 (D49).
+exe = m11_wow64_gpu_driver.exe
+args = absent
+since = M11
+oracle = no
+timeout-seconds = 60
+input = gpus.txt gpus.txt
+host-env = MINWINE_TEST_GPUS=gpus.txt
+profiles = no-display

@@ -1,0 +1,52 @@
+observe hidden attribute lost 0x00000000
+SHGetDesktopFolder: ok
+QueryInterface IUnknown: ok
+QueryInterface IPersist refused: FAILED
+the desktop is a folder: ok
+parse This PC: ok
+its parsing name: ok
+bind to This PC: ok
+This PC enumerates: ok
+drive C is one of them: ok
+This PC parses C:\: ok
+the name eaten whole: FAILED
+named by its path: ok
+the desktop enumerates: ok
+parse a path: ok
+all of it eaten: FAILED
+a folder of the file system: FAILED
+SHParseDisplayName agrees: FAILED
+bind to the directory: ok
+files: ok
+folders: ok
+both: ok
+hidden ones too: ok
+Next past the end: FAILED
+Next at the end: FAILED
+Reset: ok
+Skip: FAILED
+one left: FAILED
+Skip past the end: FAILED
+the enumerator's own interface: ok
+observe Clone 0x80004001
+the last reference: ok
+parse a file: ok
+in any case: ok
+a file that is not there: ok
+one item: ok
+the name as on disk: ok
+the whole path: ok
+a before b: ok
+b after a: ok
+a is a: ok
+files are no folders: FAILED
+no folder from a file: ok
+observe BindToObject of a file 0x80004005
+SHGetPathFromIDListW: ok
+the attributes all have: FAILED
+parse below: ok
+two items: ok
+bind to the folder below: ok
+its one file: ok
+the folder's last reference: ok
+no handle left open: ok

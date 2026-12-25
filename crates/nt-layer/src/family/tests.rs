@@ -568,6 +568,23 @@ fn members_image_paths_are_read_by_process_id() {
     assert_eq!(f.image_path_of_pid(41), Err(NtStatus::INVALID_PARAMETER), "no such member");
 }
 
+/// The creator records a child's image path in the slot it reserves for it,
+/// so it is known before the child has run (D1220).
+#[test]
+fn a_reserved_members_image_path_is_known_before_it_runs() {
+    let f = Family::create(8, 16).unwrap();
+    let i = f.reserve_member(40).unwrap();
+    let path: Vec<u16> = r"C:\work\child.exe".encode_utf16().collect();
+    f.set_member_image_path(i, &path);
+    assert_eq!(f.image_path_of_pid(40), Ok(Some(path.clone())));
+    assert_eq!(f.image_path_of_pid(8), Ok(None), "the creator's own is its own to record");
+    let other = Family::attach(f.fd().try_clone_to_owned().unwrap(), i).unwrap();
+    f.release_reservation(i);
+    assert_eq!(f.image_path_of_pid(40), Ok(Some(path)), "kept as the child attaches");
+    other.set_image_path(&[]);
+    f.set_member_image_path(MEMBER_CAP as u32, &[65]);
+}
+
 /// A 32-bit member's PEB32 tells the others what it is (D1152).
 #[test]
 fn members_that_are_32_bit_say_so() {

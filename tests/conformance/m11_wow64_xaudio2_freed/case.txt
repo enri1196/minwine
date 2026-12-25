@@ -1,0 +1,11 @@
+# m9_xaudio2_freed in a 32-bit process (D1185): a buffer freed while a 32-bit
+# program's voice plays it ends the process with STATUS_ACCESS_VIOLATION, as
+# in the 64-bit case. Silence only.
+exe = m11_wow64_xaudio2_freed.exe
+since = M11
+oracle = no
+timeout-seconds = 30
+profiles = audio-loopback
+release-profiles = audio-loopback
+expect-exit = 0xC0000005
+stderr-has = minwine: unhandled SIGSEGV

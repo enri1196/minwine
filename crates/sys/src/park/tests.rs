@@ -273,7 +273,7 @@ fn host_code_runs_on_and_stops_as_it_leaves() {
     assert_eq!(c.rsp, at + STACK + STACK_SIZE - 32 - 8 - 8 - 32, "as after the call");
     assert_ne!(c.context_flags & Context::SERVICE_ACTIVE, 0);
     // A change is kept until the call returns, and read back meanwhile;
-    // RAX is the call's result unless it was changed.
+    // RAX stays the call's result where the thread goes on after the call.
     c.set_xmm(6, 0x4000);
     t.state.change(&c, Context::FLOATING_POINT).unwrap();
     assert_eq!(t.state.capture().unwrap().xmm(6), 0x4000);
@@ -285,7 +285,7 @@ fn host_code_runs_on_and_stops_as_it_leaves() {
     t.state.change(&c, Context::INTEGER).unwrap();
     assert_eq!(t.state.capture().map(|c| (c.rip, c.rbx, c.r9)), Ok((at + after, 0x300, 0x2_0000)));
     t.state.resume();
-    assert_eq!(t.join(), GuestReturn::Returned(0x300 + 0x4000 + 0x2_0000 + 5));
+    assert_eq!(t.join(), GuestReturn::Returned(0x300 + 0x4000 + 0x2_0000 + 0x10));
 }
 
 #[test]
@@ -327,6 +327,40 @@ fn a_stop_holds_wherever_it_lands() {
         assert_eq!(t.count(), n);
         t.state.resume();
         if i % 64 == 0 {
+            t.wait_counting();
+        }
+    }
+    t.state.kill(1);
+    assert_eq!(t.join(), GuestReturn::ThreadExited(1));
+}
+
+/// A thread sent out of a call to code that makes no call answers whatever
+/// comes at that moment: nothing it does later would (D1194).
+#[test]
+fn a_thread_sent_out_of_a_call_answers_at_once() {
+    let at = 0x2500_00C0_0000;
+    let mut both = CALLS.to_vec();
+    both.resize(0x100, 0xCC);
+    // `1: lock inc qword [rbx]; jmp 1b`
+    both.extend([0xF0, 0x48, 0xFF, 0x03, 0xEB, 0xFA]);
+    let args = [crate::gate::gate_entry_address(), at + DATA, 0];
+    let mut t = Target::start(at, &both, args, Box::new(|_| GateResult::Return(0)));
+    t.wait_counting();
+    let mut c = t.state.capture().unwrap();
+    // Between `mov rsi, rcx` and the loop's first instruction.
+    let calls = at + 10;
+    for i in 0..30_000u32 {
+        (c.rip, c.rsp) = (at + 0x100, at + STACK + STACK_SIZE - 48);
+        t.state.change(&c, Context::CONTROL).unwrap();
+        for _ in 0..i % 512 {
+            std::hint::spin_loop();
+        }
+        t.state.suspend();
+        t.state.sync().unwrap();
+        c.rip = calls;
+        t.state.change(&c, Context::CONTROL).unwrap();
+        t.state.resume();
+        if i % 16 == 0 {
             t.wait_counting();
         }
     }
@@ -391,6 +425,20 @@ fn a_guest_lock_or_wait_node_puts_a_stop_off() {
     signal_thread(t.state.tid.load(Ordering::SeqCst)).unwrap();
     assert_eq!(t.join(), GuestReturn::ThreadExited(3));
 
+    // Sent somewhere else, the thread need not come back to give it up
+    // (D1218).
+    let at = 0x2500_00D0_0000;
+    let mut t = Target::start(at, &LOOP, [at + DATA, 0, 0], no_gate());
+    t.wait_counting();
+    t.word(counts).store(1 << 32, Ordering::SeqCst);
+    let mut c = t.state.capture().unwrap();
+    (c.rip, c.rsp) = (at + 7, c.rsp - 64);
+    t.state.change(&c, Context::CONTROL).unwrap();
+    assert_eq!(t.word(counts).load(Ordering::SeqCst), 0);
+    t.state.kill(6);
+    assert!(matches!(t.state.sync(), Ok(()) | Err(StopError::Gone)));
+    assert_eq!(t.join(), GuestReturn::ThreadExited(6));
+
     let at = 0x2500_0090_0000;
     let mut t = Target::start(at, &LOOP, [at + DATA, 0, 0], no_gate());
     t.wait_counting();
@@ -409,6 +457,26 @@ fn a_guest_lock_or_wait_node_puts_a_stop_off() {
     t.assert_stopped();
     t.state.kill(4);
     assert_eq!(t.join(), GuestReturn::ThreadExited(4));
+}
+
+/// A thread that is to finish its wait and end goes back to that wait,
+/// whatever change came before (D1218): the change would skip the end.
+#[test]
+fn a_kill_that_waits_for_the_guest_drops_a_change() {
+    let at = 0x2500_00E0_0000;
+    let (gate, inside, go) = held_gate();
+    let mut t = Target::start(at, &gate_caller().0, [0; 3], gate);
+    inside.recv().unwrap();
+    t.word(TEB + offset_of!(TebBlock, no_stop) as u64).store(1 << 32, Ordering::SeqCst);
+    let mut c = t.state.capture().unwrap();
+    (c.rip, c.rbx) = (at, 0x300);
+    t.state.change(&c, Context::CONTROL | Context::INTEGER).unwrap();
+    t.state.kill(6);
+    t.state.sync().unwrap();
+    go.send(()).unwrap();
+    // This code does not enter the gate to end, as ntdll's does.
+    assert_eq!(t.join(), GuestReturn::Returned(0x10 + 0x2222 + 0x2222));
+    assert_eq!(t.word(TEB + offset_of!(TebBlock, stop_pending) as u64).load(Ordering::SeqCst), 1);
 }
 
 #[test]

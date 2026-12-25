@@ -4,8 +4,8 @@
 //! would, in one place: each card's display class key,
 //! `HKLM\SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}\NNNN`,
 //! which the NT layer serves in memory (D845). The guest `atiadlxx.dll`
-//! reads it and nothing else; `nvapi64.dll` is DXVK-NVAPI's (D1080), which
-//! asks DXVK. This crate holds what is vendor-specific, so the runtime and
+//! reads it and nothing else; `nvapi64.dll` and the 32-bit `nvapi.dll` are
+//! DXVK-NVAPI's (D1080, D1170), which asks DXVK. This crate holds what is vendor-specific, so the runtime and
 //! the NT layer stay generic (in the spirit of D837):
 //!
 //! - [`class_values`] (feature `alloc`): the class key's values for a card;
@@ -13,7 +13,7 @@
 //!   observed on the host);
 //! - [`nvidia`]: the host driver's version in its Windows forms (D847);
 //! - [`driver_files`] and [`hidden_files`]: which vendor DLLs a host's
-//!   cards make present in `System32` (D848);
+//!   cards make present in `System32` and `SysWOW64` (D848, D1172);
 //! - the parsers the guest DLLs share ([`parse_hardware_id`],
 //!   [`parse_location`]), which allocate nothing;
 //! - [`kmt`]: gdi32's D3DKMT adapter records and answers (D849).
@@ -177,16 +177,38 @@ pub const UMD_VERSION_DX12: u32 = 3;
 /// `IAmdExtFfxApi`, which the user installs and minwine never ships.
 pub const AMD_FSR_PROVIDER: &str = "amdxcffx64.dll";
 
-/// The vendor DLLs (D848, D857, D1022): each present in `System32` only
-/// when a card of its vendor has a driver.
-pub const DRIVER_FILES: [(u16, &str); 4] =
-    [(AMD, "atiadlxx.dll"), (AMD, AMD_D3D12_UMD), (AMD, AMD_FSR_PROVIDER), (NVIDIA, "nvapi64.dll")];
+/// NVIDIA Optical Flow API library from DXVK-NVAPI, needed for DLSS Frame
+/// Generation (D1269).
+pub const NVIDIA_OPTICAL_FLOW: &str = "nvofapi64.dll";
+
+/// NVIDIA's host-driver NGX libraries, linked into `System32` when the host
+/// NVIDIA driver provides them (hidden on other hosts, D848, D1269).
+pub const NVIDIA_NGX_FILES: [&str; 2] = ["_nvngx.dll", "nvngx.dll"];
+
+/// Registry key under `HKLM\SYSTEM\CurrentControlSet` where NGX and Streamline
+/// loaders look up `FullPath` and `NGXPath` for `_nvngx.dll`.
+pub const NVIDIA_NGX_KEY: &str = r"Services\nvlddmkm\NGXCore";
+
+/// The vendor DLLs (D848, D857, D1022, D1269): each present in `System32`, or in
+/// `SysWOW64` if it is a 32-bit one (`nvapi.dll`, D1172), only when a card of
+/// its vendor has a driver.
+pub const DRIVER_FILES: [(u16, &str); 8] = [
+    (AMD, "atiadlxx.dll"),
+    (AMD, AMD_D3D12_UMD),
+    (AMD, AMD_FSR_PROVIDER),
+    (NVIDIA, "nvapi64.dll"),
+    (NVIDIA, "nvapi.dll"),
+    (NVIDIA, NVIDIA_OPTICAL_FLOW),
+    (NVIDIA, NVIDIA_NGX_FILES[0]),
+    (NVIDIA, NVIDIA_NGX_FILES[1]),
+];
 
 /// The user-mode driver file of minwine's that a `vendor` card's driver
 /// names for UMD version `version` (D857): AMD's D3D12 one. `None` for the
-/// others, which minwine does not have.
+/// others, which minwine does not have, and in a 32-bit program, whose
+/// Direct3D 12 minwine does not have either (D1155, D1171).
 pub fn umd_file(vendor: u16, version: u32) -> Option<&'static str> {
-    (vendor == AMD && version == UMD_VERSION_DX12).then_some(AMD_D3D12_UMD)
+    (cfg!(target_pointer_width = "64") && vendor == AMD && version == UMD_VERSION_DX12).then_some(AMD_D3D12_UMD)
 }
 
 /// The vendor DLLs present for these cards.
@@ -199,7 +221,7 @@ pub fn driver_files<'a, 'c: 'a>(
         .map(|(_, f)| f)
 }
 
-/// The vendor DLLs absent for these cards: `System32` hides them.
+/// The vendor DLLs absent for these cards: `System32` and `SysWOW64` hide them.
 pub fn hidden_files<'a, 'c: 'a>(
     cards: impl IntoIterator<Item = &'a Card<'c>> + Clone,
 ) -> impl Iterator<Item = &'static str> {
@@ -322,8 +344,6 @@ impl<const N: usize> Write for Text<N> {
     }
 }
 
-// D3DKMT structures: 64-bit only in the guest (D1133).
-#[cfg(target_pointer_width = "64")]
 pub mod kmt;
 
 #[cfg(any(feature = "alloc", test))]

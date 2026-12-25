@@ -3,8 +3,8 @@
 //! classic look, through GDI's bridge operations and the text output of
 //! D385.
 
-use crate::imports::HeapBlock;
-use crate::ptr::GuestPtr;
+use crate::imports::{self as k, HeapBlock};
+use crate::ptr::{GuestPtr, GuestSlice};
 use crate::rect::Rc;
 use crate::{call_e, ptr};
 use guest_common::field;
@@ -800,4 +800,50 @@ pub(crate) fn default_ctlcolor(message: u32, hdc: u64) -> u64 {
     let _ = call_e(op::GDI_TEXT, &[t::STATE, hdc, 1, 1, u64::from(SYS_COLORS[back as usize])]);
     let brush = if message == 0x137 { 0 } else { back };
     GetSysColorBrush(brush as i32)
+}
+
+/// DrawTextExA's work: the text in UTF-16, and with DT_MODIFYSTRING a
+/// shortened one back in the caller's bytes (D1201).
+fn draw_text_a(hdc: u64, src: u64, count: i32, rc: u64, format: u32, params: u64) -> i32 {
+    let n = match (src, count) {
+        (0, _) => 0,
+        (_, c) if c < 0 => ptr::strlen(src) as i32,
+        (_, c) => c,
+    };
+    if n == 0 {
+        return draw_text(hdc, 0, 0, rc, format, params);
+    }
+    let units = k::MultiByteToWideChar(0, 0, src, n, 0, 0).max(0);
+    // Learn: DT_MODIFYSTRING adds up to four characters.
+    let size = 2 * (units as u64 + 5);
+    let (Some(text), Some(kept)) = (crate::proc::buf(size), crate::proc::buf(size)) else {
+        ptr::set_last_error(8);
+        return 0;
+    };
+    k::MultiByteToWideChar(0, 0, src, n, text.addr(), units);
+    ptr::copy(kept.addr(), text.addr(), size);
+    let r = draw_text(hdc, text.addr(), units, rc, format, params);
+    if r == 0 {
+        return 0;
+    }
+    if params != 0 {
+        field!(GuestPtr::<DrawTextParams>::new(params), DrawTextParams.length_drawn).write(n as u32);
+    }
+    let view = |b: &HeapBlock| GuestSlice::new(GuestPtr::<u16>::new(b.addr()), units as usize + 5);
+    if format & DT_MODIFYSTRING != 0 && !view(&text).iter().eq(view(&kept).iter()) {
+        k::WideCharToMultiByte(0, 0, text.addr(), -1, src, n + 4, 0, 0);
+    }
+    r
+}
+
+/// DrawTextA: DrawTextExA without parameters.
+#[unsafe(no_mangle)]
+pub extern "system" fn DrawTextA(hdc: SPtr, text: Ptr, count: i32, rc: Ptr, format: u32) -> i32 {
+    draw_text_a(nt_types::wide_s(hdc), nt_types::wide(text), count, nt_types::wide(rc), format, 0)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn DrawTextExA(hdc: SPtr, text: Ptr, count: i32, rc: Ptr, format: u32, params: Ptr) -> i32 {
+    let (hdc, text, rc) = (nt_types::wide_s(hdc), nt_types::wide(text), nt_types::wide(rc));
+    draw_text_a(hdc, text, count, rc, format, nt_types::wide(params))
 }

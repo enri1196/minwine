@@ -1,0 +1,22 @@
+adjust: the first base yes
+adjust: the second base yes
+adjust: back from the second base yes
+adjust: a virtual base yes
+adjust: placed by the derived class's vbtable yes
+adjust: at another offset there yes
+adjust: through the second vbtable pointer yes
+adjust: mdisp after the virtual base yes
+strncnt: the terminator first yes
+strncnt: count first yes
+strncnt: count at the terminator yes
+strncnt: an empty string yes
+strncnt: no terminator within count yes
+strncnt: bytes above 0x7F yes
+strncnt: a huge count yes
+strncnt: a count of 0 yes
+lgammal: lgamma's value yes
+lgammal: 1 and 2 are exactly 0 yes
+lgammal: 1/2 is ln(sqrt(pi)) yes
+lgammal: a NaN yes
+lgammal: a pole is +infinity yes
+lgammal: a negative integer too yes

@@ -16,8 +16,13 @@ SymFromAddr
 SymFunctionTableAccess64
 SymGetLineFromAddr64
 SymGetModuleBase64
+; D1202: what BioShock-era crash handlers add.
+SymGetModuleInfo64
 SymGetOptions
+SymGetSymFromAddr64
 SymInitialize
 SymInitializeW
+SymLoadModule64
 SymRefreshModuleList
 SymSetOptions
+SymSetSearchPath

@@ -1,0 +1,490 @@
+message flags 1000 module 0 id 0 lang 0: 39 error 0 ends 2e d a
+message flags 1000 module 0 id 1 lang 0: 21 error 0 ends 2e d a
+message flags 1000 module 0 id 2 lang 0: 44 error 0 ends 2e d a
+message flags 1000 module 0 id 5 lang 0: 19 error 0 ends 2e d a
+message flags 1000 module 0 id 57 lang 0: 29 error 0 ends 2e d a
+message flags 1000 module 0 id 7a lang 0: 53 error 0 ends 2e d a
+message flags 1000 module 0 id b7 lang 0: 53 error 0 ends 2e d a
+message flags 1000 module 0 id 13d lang 0: 89 error 0 ends 2e d a
+message flags 1000 module 0 id 4c7 lang 0: 41 error 0 ends 2e d a
+message flags 1000 module 0 id 3de1 lang 0: 74 error 0 ends 2e d a
+message flags 1000 module 0 id 80004005 lang 0: 19 error 0 ends 72 d a
+message flags 1000 module 0 id 80070005 lang 0: 19 error 0 ends 2e d a
+message flags 1000 module 0 id 80280087 lang 0: 37 error 0 ends 2e d a
+message flags 1000 module 0 id c0000005 lang 0: 0 error 317
+message flags 1000 module 0 id 7ffffff0 lang 0: 0 error 317
+message flags 1000 module 0 id 5 lang 0: 19 error 0 ends 2e d a
+message flags 1000 module 0 id 5 lang 400: 19 error 0 ends 2e d a
+message flags 1000 module 0 id 5 lang 409: 19 error 0 ends 2e d a
+message flags 1000 module 0 id 5 lang 9: 0 error 15100
+message flags 1000 module 0 id 5 lang 809: 0 error 15105
+message flags 1000 module 0 id 5 lang 410: 0 error 15100
+message flags 1000 module 0 id 5 lang 7f: 0 error 15100
+message flags 1000 module 0 id 5 lang ffff: 0 error 87
+message flags 800 module 1 id 5 lang 0: 0 error 1812
+message flags 800 module 0 id 5 lang 0: 0 error 1812
+message flags 800 module 1 id c0000005 lang 0: 80 error 0 ends 2e d a
+message flags 800 module 1 id 7ffffff0 lang 0: 0 error 317
+message flags 800 module 1 id c0000005 lang 410: 0 error 1815
+message flags 1800 module 1 id 5 lang 0: 19 error 0 ends 2e d a
+message string and system: 5 error 0 own 1
+normalize e acute form 1: estimate 3 error 0, result 1 error 0 "<e9>", is 1 error 0
+normalize e and acute form 1: estimate 6 error 0, result 1 error 0 "<e9>", is 0 error 0
+normalize ligature fi form 1: estimate 3 error 0, result 1 error 0 "<fb01>", is 1 error 0
+normalize lone surrogate form 1: estimate 12 error 0, result -3 error 1113, is 0 error 1113
+normalize fffe form 1: estimate 9 error 0, result -2 error 1113, is 0 error 1113
+normalize ffff form 1: estimate 9 error 0, result -2 error 1113, is 0 error 1113
+normalize u2adc form 1: estimate 3 error 0, result 2 error 0 "<2add><338>", is 0 error 0
+normalize ufa70 form 1: estimate 3 error 0, result 1 error 0 "<4e26>", is 0 error 0
+normalize u1109a form 1: estimate 6 error 0, result 2 error 0 "<d804><dc9a>", is 1 error 0
+normalize ua7f8 form 1: estimate 3 error 0, result 1 error 0 "<a7f8>", is 1 error 0
+normalize u11938 form 1: estimate 6 error 0, result 2 error 0 "<d806><dd38>", is 1 error 0
+normalize u10780 form 1: estimate 6 error 0, result 2 error 0 "<d801><df81>", is 1 error 0
+normalize u1e030 form 1: estimate 6 error 0, result 2 error 0 "<d838><dc30>", is 1 error 0
+normalize u105c9 form 1: estimate 6 error 0, result 2 error 0 "<d801><ddc9>", is 1 error 0
+normalize empty form 1: estimate 0 error 0, result 0 error 0, is 1 error 0
+normalize terminated form 1: estimate 6 error 0, result 2 error 0 "<e9><0>", is 1 error 0
+normalize e acute form 2: estimate 3 error 0, result 2 error 0 "e<301>", is 0 error 0
+normalize e and acute form 2: estimate 6 error 0, result 2 error 0 "e<301>", is 1 error 0
+normalize ligature fi form 2: estimate 3 error 0, result 1 error 0 "<fb01>", is 1 error 0
+normalize lone surrogate form 2: estimate 12 error 0, result -3 error 1113, is 0 error 1113
+normalize fffe form 2: estimate 9 error 0, result -2 error 1113, is 0 error 1113
+normalize ffff form 2: estimate 9 error 0, result -2 error 1113, is 0 error 1113
+normalize u2adc form 2: estimate 3 error 0, result 2 error 0 "<2add><338>", is 0 error 0
+normalize ufa70 form 2: estimate 3 error 0, result 1 error 0 "<4e26>", is 0 error 0
+normalize u1109a form 2: estimate 6 error 0, result 4 error 0 "<d804><dc99><d804><dcba>", is 0 error 0
+normalize ua7f8 form 2: estimate 3 error 0, result 1 error 0 "<a7f8>", is 1 error 0
+normalize u11938 form 2: estimate 6 error 0, result 2 error 0 "<d806><dd38>", is 1 error 0
+normalize u10780 form 2: estimate 6 error 0, result 2 error 0 "<d801><df81>", is 1 error 0
+normalize u1e030 form 2: estimate 6 error 0, result 2 error 0 "<d838><dc30>", is 1 error 0
+normalize u105c9 form 2: estimate 6 error 0, result 2 error 0 "<d801><ddc9>", is 1 error 0
+normalize empty form 2: estimate 0 error 0, result 0 error 0, is 1 error 0
+normalize terminated form 2: estimate 6 error 0, result 3 error 0 "e<301><0>", is 0 error 0
+normalize e acute form 5: estimate 18 error 0, result 1 error 0 "<e9>", is 1 error 0
+normalize e and acute form 5: estimate 36 error 0, result 1 error 0 "<e9>", is 0 error 0
+normalize ligature fi form 5: estimate 18 error 0, result 2 error 0 "fi", is 0 error 0
+normalize lone surrogate form 5: estimate 64 error 0, result -3 error 1113, is 0 error 1113
+normalize fffe form 5: estimate 54 error 0, result -2 error 1113, is 0 error 1113
+normalize ffff form 5: estimate 54 error 0, result -2 error 1113, is 0 error 1113
+normalize u2adc form 5: estimate 18 error 0, result 2 error 0 "<2add><338>", is 0 error 0
+normalize ufa70 form 5: estimate 18 error 0, result 1 error 0 "<4e26>", is 0 error 0
+normalize u1109a form 5: estimate 36 error 0, result 2 error 0 "<d804><dc9a>", is 1 error 0
+normalize ua7f8 form 5: estimate 18 error 0, result 1 error 0 "<126>", is 0 error 0
+normalize u11938 form 5: estimate 36 error 0, result 2 error 0 "<d806><dd38>", is 1 error 0
+normalize u10780 form 5: estimate 36 error 0, result 2 error 0 "<d801><df81>", is 1 error 0
+normalize u1e030 form 5: estimate 36 error 0, result 2 error 0 "<d838><dc30>", is 1 error 0
+normalize u105c9 form 5: estimate 36 error 0, result 2 error 0 "<d801><ddc9>", is 1 error 0
+normalize empty form 5: estimate 0 error 0, result 0 error 0, is 1 error 0
+normalize terminated form 5: estimate 36 error 0, result 2 error 0 "<e9><0>", is 1 error 0
+normalize e acute form 6: estimate 18 error 0, result 2 error 0 "e<301>", is 0 error 0
+normalize e and acute form 6: estimate 36 error 0, result 2 error 0 "e<301>", is 1 error 0
+normalize ligature fi form 6: estimate 18 error 0, result 2 error 0 "fi", is 0 error 0
+normalize lone surrogate form 6: estimate 64 error 0, result -3 error 1113, is 0 error 1113
+normalize fffe form 6: estimate 54 error 0, result -2 error 1113, is 0 error 1113
+normalize ffff form 6: estimate 54 error 0, result -2 error 1113, is 0 error 1113
+normalize u2adc form 6: estimate 18 error 0, result 2 error 0 "<2add><338>", is 0 error 0
+normalize ufa70 form 6: estimate 18 error 0, result 1 error 0 "<4e26>", is 0 error 0
+normalize u1109a form 6: estimate 36 error 0, result 4 error 0 "<d804><dc99><d804><dcba>", is 0 error 0
+normalize ua7f8 form 6: estimate 18 error 0, result 1 error 0 "<126>", is 0 error 0
+normalize u11938 form 6: estimate 36 error 0, result 2 error 0 "<d806><dd38>", is 1 error 0
+normalize u10780 form 6: estimate 36 error 0, result 2 error 0 "<d801><df81>", is 1 error 0
+normalize u1e030 form 6: estimate 36 error 0, result 2 error 0 "<d838><dc30>", is 1 error 0
+normalize u105c9 form 6: estimate 36 error 0, result 2 error 0 "<d801><ddc9>", is 1 error 0
+normalize empty form 6: estimate 0 error 0, result 0 error 0, is 1 error 0
+normalize terminated form 6: estimate 36 error 0, result 3 error 0 "e<301><0>", is 0 error 0
+normalize too small: -5 error 122
+normalize bad form: 0 error 87
+idn ascii sharp s flags 0: size 11, 11 error 0 "strasse.de<0>"
+idn nameprep sharp s flags 0: size 11, 11 error 0 "strasse.de<0>"
+idn unicode sharp s flags 0: size 0, 0 error 123
+idn ascii umlaut flags 0: size 22, 22 error 0 "xn--bcher-kva.example<0>"
+idn nameprep umlaut flags 0: size 15, 15 error 0 "b<fc>cher.example<0>"
+idn unicode umlaut flags 0: size 0, 0 error 123
+idn ascii encoded flags 0: size 22, 22 error 0 "xn--bcher-kva.example<0>"
+idn nameprep encoded flags 0: size 22, 22 error 0 "xn--bcher-kva.example<0>"
+idn unicode encoded flags 0: size 15, 15 error 0 "b<fc>cher.example<0>"
+idn ascii bad encoded flags 0: size 0, 0 error 123
+idn nameprep bad encoded flags 0: size 0, 0 error 123
+idn unicode bad encoded flags 0: size 0, 0 error 123
+idn ascii address flags 0: size 29, 29 error 0 "xn--bcher@bcher-thbg.example<0>"
+idn nameprep address flags 0: size 22, 22 error 0 "b<fc>cher@b<fc>cher.example<0>"
+idn unicode address flags 0: size 0, 0 error 123
+idn ascii sharp s flags 4: size 17, 17 error 0 "xl--strae.de-tya<0>"
+idn nameprep sharp s flags 4: size 10, 10 error 0 "stra<df>e.de<0>"
+idn unicode sharp s flags 4: size 0, 0 error 123
+idn ascii umlaut flags 4: size 22, 22 error 0 "xl--bcher.example-wob<0>"
+idn nameprep umlaut flags 4: size 15, 15 error 0 "b<fc>cher.example<0>"
+idn unicode umlaut flags 4: size 0, 0 error 123
+idn ascii encoded flags 4: size 22, 22 error 0 "xn--bcher-kva.example<0>"
+idn nameprep encoded flags 4: size 22, 22 error 0 "xn--bcher-kva.example<0>"
+idn unicode encoded flags 4: size 22, 22 error 0 "xn--bcher-kva.example<0>"
+idn ascii bad encoded flags 4: size 21, 21 error 0 "xl--xn--.example-glb<0>"
+idn nameprep bad encoded flags 4: size 14, 14 error 0 "xn--<fc>.example<0>"
+idn unicode bad encoded flags 4: size 0, 0 error 123
+idn ascii address flags 4: size 36, 36 error 0 "xl--bcher-kva@xn--bcher-kva.example<0>"
+idn nameprep address flags 4: size 22, 22 error 0 "b<fc>cher@b<fc>cher.example<0>"
+idn unicode address flags 4: size 0, 0 error 123
+idn ascii sharp s flags 8: size 0, 0 error 1004
+idn nameprep sharp s flags 8: size 0, 0 error 1004
+idn unicode sharp s flags 8: size 0, 0 error 123
+idn ascii umlaut flags 8: size 0, 0 error 1004
+idn nameprep umlaut flags 8: size 0, 0 error 1004
+idn unicode umlaut flags 8: size 0, 0 error 123
+idn ascii encoded flags 8: size 0, 0 error 1004
+idn nameprep encoded flags 8: size 0, 0 error 1004
+idn unicode encoded flags 8: size 15, 15 error 0 "b<fc>cher.example<0>"
+idn ascii bad encoded flags 8: size 0, 0 error 1004
+idn nameprep bad encoded flags 8: size 0, 0 error 1004
+idn unicode bad encoded flags 8: size 0, 0 error 123
+idn ascii address flags 8: size 0, 0 error 1004
+idn nameprep address flags 8: size 0, 0 error 1004
+idn unicode address flags 8: size 0, 0 error 123
+idn ascii sharp s flags c: size 0, 0 error 1004
+idn nameprep sharp s flags c: size 0, 0 error 1004
+idn unicode sharp s flags c: size 0, 0 error 123
+idn ascii umlaut flags c: size 0, 0 error 1004
+idn nameprep umlaut flags c: size 0, 0 error 1004
+idn unicode umlaut flags c: size 0, 0 error 123
+idn ascii encoded flags c: size 0, 0 error 1004
+idn nameprep encoded flags c: size 0, 0 error 1004
+idn unicode encoded flags c: size 22, 22 error 0 "xn--bcher-kva.example<0>"
+idn ascii bad encoded flags c: size 0, 0 error 1004
+idn nameprep bad encoded flags c: size 0, 0 error 1004
+idn unicode bad encoded flags c: size 0, 0 error 123
+idn ascii address flags c: size 0, 0 error 1004
+idn nameprep address flags c: size 0, 0 error 1004
+idn unicode address flags c: size 0, 0 error 123
+idn ascii underscore flags 0: size 12, 12 error 0 "a_b.example<0>"
+idn nameprep underscore flags 0: size 12, 12 error 0 "a_b.example<0>"
+idn unicode underscore flags 0: size 12, 12 error 0 "a_b.example<0>"
+idn ascii underscore flags 2: size 0, 0 error 123
+idn nameprep underscore flags 2: size 0, 0 error 123
+idn unicode underscore flags 2: size 0, 0 error 123
+idn ascii leading hyphen flags 2: size 0, 0 error 123
+idn nameprep leading hyphen flags 2: size 0, 0 error 123
+idn unicode leading hyphen flags 2: size 0, 0 error 123
+idn ascii unassigned flags 0: size 16, 16 error 0 "xn--6la.example<0>"
+idn nameprep unassigned flags 0: size 10, 10 error 0 "<221>.example<0>"
+idn unicode unassigned flags 0: size 0, 0 error 123
+idn ascii unassigned flags 1: size 16, 16 error 0 "xn--6la.example<0>"
+idn nameprep unassigned flags 1: size 10, 10 error 0 "<221>.example<0>"
+idn unicode unassigned flags 1: size 0, 0 error 123
+idn ascii empty label flags 0: size 0, 0 error 123
+idn nameprep empty label flags 0: size 0, 0 error 123
+idn unicode empty label flags 0: size 0, 0 error 123
+idn ascii final dot flags 0: size 5, 5 error 0 "a.b.<0>"
+idn nameprep final dot flags 0: size 5, 5 error 0 "a.b.<0>"
+idn unicode final dot flags 0: size 5, 5 error 0 "a.b.<0>"
+idn ascii ideographic dot flags 0: size 4, 4 error 0 "a.b<0>"
+idn nameprep ideographic dot flags 0: size 4, 4 error 0 "a.b<0>"
+idn unicode ideographic dot flags 0: size 0, 0 error 123
+idn ascii label of 63 flags 0: size 63, 63 error 0 "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+idn nameprep label of 63 flags 0: size 63, 63 error 0 "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+idn unicode label of 63 flags 0: size 63, 63 error 0 "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+idn ascii label of 64 flags 0: size 0, 0 error 123
+idn nameprep label of 64 flags 0: size 0, 0 error 123
+idn unicode label of 64 flags 0: size 0, 0 error 123
+idn ascii name of 253 flags 0: size 253, 253 error 0
+idn nameprep name of 253 flags 0: size 253, 253 error 0
+idn unicode name of 253 flags 0: size 253, 253 error 0
+idn ascii name of 254 flags 0: size 254, 254 error 0
+idn nameprep name of 254 flags 0: size 254, 254 error 0
+idn unicode name of 254 flags 0: size 254, 254 error 0
+idn ascii name of 255 flags 0: size 0, 0 error 123
+idn nameprep name of 255 flags 0: size 0, 0 error 123
+idn unicode name of 255 flags 0: size 0, 0 error 123
+idn ascii name of 256 flags 0: size 0, 0 error 123
+idn nameprep name of 256 flags 0: size 0, 0 error 123
+idn unicode name of 256 flags 0: size 0, 0 error 123
+idn ascii bad flags flags 100: size 0, 0 error 1004
+idn nameprep bad flags flags 100: size 0, 0 error 1004
+idn unicode bad flags flags 100: size 0, 0 error 1004
+fold 10 b2: 1 error 0 "2"
+fold 10 bc: 3 error 0 "1<2044>4"
+fold 10 663: 1 error 0 "<663>"
+fold 10 967: 1 error 0 "<967>"
+fold 10 2074: 1 error 0 "4"
+fold 10 2083: 1 error 0 "3"
+fold 10 2460: 1 error 0 "1"
+fold 10 2473: 2 error 0 "20"
+fold 10 2488: 2 error 0 "1."
+fold 10 2776: 1 error 0 "<2776>"
+fold 10 3007: 1 error 0 "<3007>"
+fold 10 3021: 1 error 0 "<3021>"
+fold 10 4e00: 1 error 0 "<4e00>"
+fold 10 ff15: 1 error 0 "5"
+fold 10 e6: 1 error 0 "<e6>"
+fold 10 c6: 1 error 0 "<c6>"
+fold 10 df: 1 error 0 "<df>"
+fold 10 132: 2 error 0 "IJ"
+fold 10 133: 2 error 0 "ij"
+fold 10 152: 1 error 0 "<152>"
+fold 10 153: 1 error 0 "<153>"
+fold 10 1c4: 2 error 0 "D<17d>"
+fold 10 1c6: 2 error 0 "d<17e>"
+fold 10 1e3: 1 error 0 "<1e3>"
+fold 10 1fd: 1 error 0 "<1fd>"
+fold 10 238: 1 error 0 "<238>"
+fold 10 5f0: 1 error 0 "<5f0>"
+fold 10 a733: 1 error 0 "<a733>"
+fold 10 fb00: 2 error 0 "ff"
+fold 10 fb01: 2 error 0 "fi"
+fold 10 fb03: 3 error 0 "ffi"
+fold 10 fb05: 2 error 0 "st"
+fold 10 fb13: 2 error 0 "<574><576>"
+fold 10 fdf2: 4 error 0 "<627><644><644><647>"
+fold 80 b2: 1 error 0 "2"
+fold 80 bc: 1 error 0 "<bc>"
+fold 80 663: 1 error 0 "3"
+fold 80 967: 1 error 0 "1"
+fold 80 2074: 1 error 0 "4"
+fold 80 2083: 1 error 0 "3"
+fold 80 2460: 1 error 0 "1"
+fold 80 2473: 1 error 0 "<2473>"
+fold 80 2488: 1 error 0 "1"
+fold 80 2776: 1 error 0 "1"
+fold 80 3007: 1 error 0 "0"
+fold 80 3021: 1 error 0 "1"
+fold 80 4e00: 1 error 0 "<4e00>"
+fold 80 ff15: 1 error 0 "5"
+fold 80 e6: 1 error 0 "<e6>"
+fold 80 c6: 1 error 0 "<c6>"
+fold 80 df: 1 error 0 "<df>"
+fold 80 132: 1 error 0 "<132>"
+fold 80 133: 1 error 0 "<133>"
+fold 80 152: 1 error 0 "<152>"
+fold 80 153: 1 error 0 "<153>"
+fold 80 1c4: 1 error 0 "<1c4>"
+fold 80 1c6: 1 error 0 "<1c6>"
+fold 80 1e3: 1 error 0 "<1e3>"
+fold 80 1fd: 1 error 0 "<1fd>"
+fold 80 238: 1 error 0 "<238>"
+fold 80 5f0: 1 error 0 "<5f0>"
+fold 80 a733: 1 error 0 "<a733>"
+fold 80 fb00: 1 error 0 "<fb00>"
+fold 80 fb01: 1 error 0 "<fb01>"
+fold 80 fb03: 1 error 0 "<fb03>"
+fold 80 fb05: 1 error 0 "<fb05>"
+fold 80 fb13: 1 error 0 "<fb13>"
+fold 80 fdf2: 1 error 0 "<fdf2>"
+fold 2000 b2: 1 error 0 "<b2>"
+fold 2000 bc: 1 error 0 "<bc>"
+fold 2000 663: 1 error 0 "<663>"
+fold 2000 967: 1 error 0 "<967>"
+fold 2000 2074: 1 error 0 "<2074>"
+fold 2000 2083: 1 error 0 "<2083>"
+fold 2000 2460: 1 error 0 "<2460>"
+fold 2000 2473: 1 error 0 "<2473>"
+fold 2000 2488: 1 error 0 "<2488>"
+fold 2000 2776: 1 error 0 "<2776>"
+fold 2000 3007: 1 error 0 "<3007>"
+fold 2000 3021: 1 error 0 "<3021>"
+fold 2000 4e00: 1 error 0 "<4e00>"
+fold 2000 ff15: 1 error 0 "<ff15>"
+fold 2000 e6: 2 error 0 "ae"
+fold 2000 c6: 2 error 0 "AE"
+fold 2000 df: 2 error 0 "ss"
+fold 2000 132: 2 error 0 "IJ"
+fold 2000 133: 2 error 0 "ij"
+fold 2000 152: 2 error 0 "OE"
+fold 2000 153: 2 error 0 "oe"
+fold 2000 1c4: 2 error 0 "D<17d>"
+fold 2000 1c6: 2 error 0 "d<17e>"
+fold 2000 1e3: 2 error 0 "<101><113>"
+fold 2000 1fd: 2 error 0 "<e1><e9>"
+fold 2000 238: 2 error 0 "Db"
+fold 2000 5f0: 2 error 0 "<5d5><5d5>"
+fold 2000 a733: 1 error 0 "<a733>"
+fold 2000 fb00: 2 error 0 "ff"
+fold 2000 fb01: 2 error 0 "fi"
+fold 2000 fb03: 3 error 0 "ffi"
+fold 2000 fb05: 2 error 0 "<17f>t"
+fold 2000 fb13: 2 error 0 "<574><576>"
+fold 2000 fdf2: 1 error 0 "<fdf2>"
+fold 20 b2: 1 error 0 "<b2>"
+fold 20 bc: 1 error 0 "<bc>"
+fold 20 663: 1 error 0 "<663>"
+fold 20 967: 1 error 0 "<967>"
+fold 20 2074: 1 error 0 "<2074>"
+fold 20 2083: 1 error 0 "<2083>"
+fold 20 2460: 1 error 0 "<2460>"
+fold 20 2473: 1 error 0 "<2473>"
+fold 20 2488: 1 error 0 "<2488>"
+fold 20 2776: 1 error 0 "<2776>"
+fold 20 3007: 1 error 0 "<3007>"
+fold 20 3021: 1 error 0 "<3021>"
+fold 20 4e00: 1 error 0 "<4e00>"
+fold 20 ff15: 1 error 0 "<ff15>"
+fold 20 e6: 1 error 0 "<e6>"
+fold 20 c6: 1 error 0 "<c6>"
+fold 20 df: 1 error 0 "<df>"
+fold 20 132: 1 error 0 "<132>"
+fold 20 133: 1 error 0 "<133>"
+fold 20 152: 1 error 0 "<152>"
+fold 20 153: 1 error 0 "<153>"
+fold 20 1c4: 1 error 0 "<1c4>"
+fold 20 1c6: 1 error 0 "<1c6>"
+fold 20 1e3: 1 error 0 "<1e3>"
+fold 20 1fd: 1 error 0 "<1fd>"
+fold 20 238: 1 error 0 "<238>"
+fold 20 5f0: 1 error 0 "<5f0>"
+fold 20 a733: 1 error 0 "<a733>"
+fold 20 fb00: 1 error 0 "<fb00>"
+fold 20 fb01: 1 error 0 "<fb01>"
+fold 20 fb03: 1 error 0 "<fb03>"
+fold 20 fb05: 1 error 0 "<fb05>"
+fold 20 fb13: 1 error 0 "<fb13>"
+fold 20 fdf2: 1 error 0 "<fdf2>"
+fold 40 b2: 1 error 0 "<b2>"
+fold 40 bc: 1 error 0 "<bc>"
+fold 40 663: 1 error 0 "<663>"
+fold 40 967: 1 error 0 "<967>"
+fold 40 2074: 1 error 0 "<2074>"
+fold 40 2083: 1 error 0 "<2083>"
+fold 40 2460: 1 error 0 "<2460>"
+fold 40 2473: 1 error 0 "<2473>"
+fold 40 2488: 1 error 0 "<2488>"
+fold 40 2776: 1 error 0 "<2776>"
+fold 40 3007: 1 error 0 "<3007>"
+fold 40 3021: 1 error 0 "<3021>"
+fold 40 4e00: 1 error 0 "<4e00>"
+fold 40 ff15: 1 error 0 "<ff15>"
+fold 40 e6: 1 error 0 "<e6>"
+fold 40 c6: 1 error 0 "<c6>"
+fold 40 df: 1 error 0 "<df>"
+fold 40 132: 1 error 0 "<132>"
+fold 40 133: 1 error 0 "<133>"
+fold 40 152: 1 error 0 "<152>"
+fold 40 153: 1 error 0 "<153>"
+fold 40 1c4: 1 error 0 "<1c4>"
+fold 40 1c6: 1 error 0 "<1c6>"
+fold 40 1e3: 2 error 0 "<e6><304>"
+fold 40 1fd: 2 error 0 "<e6><301>"
+fold 40 238: 1 error 0 "<238>"
+fold 40 5f0: 1 error 0 "<5f0>"
+fold 40 a733: 1 error 0 "<a733>"
+fold 40 fb00: 1 error 0 "<fb00>"
+fold 40 fb01: 1 error 0 "<fb01>"
+fold 40 fb03: 1 error 0 "<fb03>"
+fold 40 fb05: 1 error 0 "<fb05>"
+fold 40 fb13: 1 error 0 "<fb13>"
+fold 40 fdf2: 1 error 0 "<fdf2>"
+fold size: 5 error 0
+find soft hyphen in the text flags 0: 4 length 1 error 0
+find soft hyphen after flags 0: 1 length 1 error 0
+find soft hyphen before flags 0: 1 length 1 error 0
+find only a soft hyphen flags 0: 0 length 0 error 0
+find a mark follows flags 0: -1 length -7 error 0
+find marks ignored flags 2: 1 length 1 error 0
+find symbols ignored flags 4: 2 length 1 error 0
+find empty value flags 0: 0 length 0 error 0
+find empty text flags 0: -1 length -7 error 0
+ordinal flags 0: 1 0 0 error 0
+find soft hyphen in the text flags 400000: 4 length 1 error 0
+find soft hyphen after flags 400000: 1 length 1 error 0
+find soft hyphen before flags 400000: 1 length 1 error 0
+find only a soft hyphen flags 400000: 0 length 0 error 0
+find a mark follows flags 400000: -1 length -7 error 0
+find marks ignored flags 400002: 1 length 1 error 0
+find symbols ignored flags 400004: 2 length 1 error 0
+find empty value flags 400000: 0 length 0 error 0
+find empty text flags 400000: -1 length -7 error 0
+ordinal flags 400000: 1 0 0 error 0
+find soft hyphen in the text flags 800000: 4 length 1 error 0
+find soft hyphen after flags 800000: 1 length 1 error 0
+find soft hyphen before flags 800000: 1 length 1 error 0
+find only a soft hyphen flags 800000: 3 length 0 error 0
+find a mark follows flags 800000: -1 length -7 error 0
+find marks ignored flags 800002: 1 length 1 error 0
+find symbols ignored flags 800004: 2 length 1 error 0
+find empty value flags 800000: 3 length 0 error 0
+find empty text flags 800000: -1 length -7 error 0
+ordinal flags 800000: 4 6 0 error 0
+find soft hyphen in the text flags 100000: -1 length -7 error 0
+find soft hyphen after flags 100000: -1 length -7 error 0
+find soft hyphen before flags 100000: 1 length 1 error 0
+find only a soft hyphen flags 100000: 0 length 0 error 0
+find a mark follows flags 100000: -1 length -7 error 0
+find marks ignored flags 100002: -1 length -7 error 0
+find symbols ignored flags 100004: 2 length 1 error 0
+find empty value flags 100000: 0 length 0 error 0
+find empty text flags 100000: -1 length -7 error 0
+ordinal flags 100000: -1 0 0 error 0
+find soft hyphen in the text flags 200000: -1 length -7 error 0
+find soft hyphen after flags 200000: 1 length 1 error 0
+find soft hyphen before flags 200000: -1 length -7 error 0
+find only a soft hyphen flags 200000: 3 length 0 error 0
+find a mark follows flags 200000: -1 length -7 error 0
+find marks ignored flags 200002: -1 length -7 error 0
+find symbols ignored flags 200004: 2 length 1 error 0
+find empty value flags 200000: 3 length 0 error 0
+find empty text flags 200000: -1 length -7 error 0
+ordinal flags 200000: 4 6 0 error 0
+default locale of 0: 409
+default locale of 400: 409
+default locale of 800: 409
+default locale of 7f: 7f
+default locale of 9: 409
+default locale of 409: 409
+default locale of 809: 809
+default locale of 10: 410
+default locale of 410: 410
+default locale of c00: 409
+default locale of 1000: 409
+default locale of 1400: 1400
+default locale of 4: 804
+default locale of 7c04: c04
+default locale of 1a: 41a
+default locale of 14: 414
+default locale of ffff: ffff
+page private written: 1 error 0 valid 1 shared 0 protection 4 locked 0 large 0 count 0
+page no access: 1 error 0 valid 0 shared 0 protection 0 locked 1 large 0
+page locked: 1 error 0 valid 1 shared 0 protection 4 locked 1 large 0 count 0
+page never touched: 1 error 0 valid 0 shared 0 protection 0 locked 0 large 0
+page own image header: 1 error 0 valid 1 shared 1 protection 2 locked 0 large 0 count 1
+page ntdll header: 1 error 0 valid 1 shared 1 protection 2 locked 0 large 0 count more
+page pagefile section, two views: 1 error 0 valid 1 shared 1 protection 4 locked 0 large 0 count more
+mapped name of private memory: 0 error 59 device 0
+mapped name of a pagefile section: 0 error 1006 device 0
+mapped name of the program: 1 error 0 device 1
+mapped name of free memory: 0 error 59 device 0
+mapped name of NULL: 0 error 59 device 0
+working set ex of 0 bytes: 0 error 24
+working set ex of 1 bytes: 0 error 24
+working set ex of 8 bytes: 0 error 24
+working set ex of 15 bytes: 0 error 24
+working set ex of 16 bytes: 1 error 0
+working set ex of 17 bytes: 1 error 0
+working set ex of 24 bytes: 1 error 0
+working set ex of 31 bytes: 1 error 0
+working set ex of 32 bytes: 1 error 0
+working set of 0 bytes: 0 error 24
+working set of 8 bytes: 0 error 24
+empty working set, limited handle: 0 error 5
+empty working set: 1 error 0
+watch, limited handle: 0 error 5
+changes before the watch: 0 error 31
+watch: 1 error 0
+watch again: 1 error 0
+changes, small buffer: 0 error 259
+driver name of NULL: 0 error 6
+driver name of a bad address: 0 error 6
+driver file of a bad address: 0 error 6
+drivers: 1 error 0 some 1 shown 1
+virtual memory class 1 length 0: c0000004 returned 0
+virtual memory class 1 length 8: c0000004 returned 0
+virtual memory class 1 length 16: c0000004 returned 0
+virtual memory class 1 length 17: c0000004 returned 0
+virtual memory class 1 length 32: c0000004 returned 0
+virtual memory class 2 length 0: c0000004 returned 1
+virtual memory class 2 length 8: c0000004 returned 1
+virtual memory class 2 length 16: 80000005 returned 1
+virtual memory class 2 length 17: 80000005 returned 1
+virtual memory class 2 length 32: 80000005 returned 1
+virtual memory class 4 length 0: c0000004 returned 0
+virtual memory class 4 length 8: c0000004 returned 0
+virtual memory class 4 length 16: 00000000 returned 1
+virtual memory class 4 length 17: 00000000 returned 1
+virtual memory class 4 length 32: 00000000 returned 1
+virtual memory class 2 of private memory: c0000141
+done

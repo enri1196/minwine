@@ -2,6 +2,7 @@
 //! without guest memory.
 
 use crate::collation;
+use crate::nls::{LINGUISTIC_IGNOREDIACRITIC, NORM_IGNORENONSPACE};
 
 /// The find flags of both functions.
 const FIND_STARTSWITH: u32 = 0x10_0000;
@@ -57,12 +58,11 @@ pub fn ordinal(mode: Mode, n: usize, vn: usize, same: impl Fn(usize, usize) -> b
 /// `flags`. `equal(start, length)` is that comparison.
 ///
 /// A match takes whole characters with the marks on them: "a" is not found
-/// in "a" + U+030A unless the flags ignore the mark, and then the match has
-/// it too. A match does not begin with a character that has no weight, as
-/// Learn documents for .NET's `CompareInfo.IndexOf`, which calls this function:
-/// a soft hyphen and "m" are found in "ani" + U+00AD + "mal" at 4. Learn says
-/// that the lengths can differ; which of several equal lengths Windows gives
-/// (here the longest) is inferred.
+/// in "a" + U+030A unless the flags ignore the mark. A match has nothing at
+/// either end that the comparison ignores, such as a soft hyphen, or a mark or
+/// symbol that the flags ignore, and one at the text's start or end may have
+/// such characters beyond it. A value that is all ignored, an empty one too,
+/// is found at the start or the end with no length (D1159).
 pub fn linguistic(
     mode: Mode,
     text: impl Fn(usize) -> u16,
@@ -72,25 +72,31 @@ pub fn linguistic(
     flags: u32,
     equal: impl Fn(usize, usize) -> bool,
 ) -> Option<(usize, usize)> {
-    let inside = |i: usize| {
-        i > 0
-            && i < n
-            && ((text(i) & 0xFC00 == 0xDC00 && text(i - 1) & 0xFC00 == 0xD800)
-                || collation::is_mark(&|k| text(i + k), n - i))
+    let marks_ignored = flags & (NORM_IGNORENONSPACE | LINGUISTIC_IGNOREDIACRITIC) != 0;
+    let mark = |t: &dyn Fn(usize) -> u16, n: usize, i: usize| i < n && collation::is_mark(&|k| t(i + k), n - i);
+    let ignored = |t: &dyn Fn(usize) -> u16, n: usize, i: usize| {
+        collation::is_ignored(&|k| t(i + k), n - i, flags) || (marks_ignored && mark(t, n, i))
     };
-    let weighs =
-        |t: &dyn Fn(usize) -> u16, n: usize| (0..n).any(|i| !collation::is_ignored(&|k| t(i + k), n - i, flags));
-    let skip = mode != Mode::StartsWith && weighs(&value, vn);
-    search(mode, n, |start| {
-        if inside(start) || (skip && collation::is_ignored(&|k| text(start + k), n - start, flags)) {
+    let split = |i: usize| i > 0 && i < n && text(i) & 0xFC00 == 0xDC00 && text(i - 1) & 0xFC00 == 0xD800;
+    // Before the character at `i` of the text: may a match start, or end?
+    let starts = |i: usize| !split(i) && !(i > 0 && mark(&text, n, i)) && !ignored(&text, n, i);
+    let stops = |i: usize| !split(i) && (marks_ignored || !mark(&text, n, i));
+    if (0..vn).all(|i| ignored(&value, vn, i)) {
+        return Some((if matches!(mode, Mode::FromEnd | Mode::EndsWith) { n } else { 0 }, 0));
+    }
+    let at = |start: usize| {
+        if !starts(start) {
             return None;
         }
-        let ends = collation::ends(&|k| text(start + k), n - start, &value, vn, flags)?;
-        ends.rev()
-            .filter(|&len| (mode != Mode::EndsWith || start + len == n) && !inside(start + len))
-            .find(|&len| equal(start, len))
-            .map(|len| (start, len))
-    })
+        let mut ends = collation::ends(&|k| text(start + k), n - start, &value, vn, flags)?;
+        let len = ends.find(|&len| stops(start + len) && equal(start, len))?;
+        let last = mode != Mode::EndsWith || (start + len..n).all(|i| split(i) || ignored(&text, n, i));
+        last.then_some((start, len))
+    };
+    if mode == Mode::StartsWith {
+        return at((0..n).find(|&i| !split(i) && !ignored(&text, n, i))?);
+    }
+    search(mode, n, at)
 }
 
 #[cfg(test)]
@@ -156,7 +162,7 @@ mod tests {
         assert_eq!(nls(FromStart, "xA\u{30a}y", "\u{c5}", 0), Some((1, 2)));
         assert_eq!(nls(FromStart, "x\u{c5}y", "A\u{30a}", 0), Some((1, 1)));
         assert_eq!(nls(FromStart, "xA\u{30a}y", "A", 0), None);
-        assert_eq!(nls(FromStart, "xA\u{30a}y", "A", NORM_IGNORENONSPACE), Some((1, 2)));
+        assert_eq!(nls(FromStart, "xA\u{30a}y", "A", NORM_IGNORENONSPACE), Some((1, 1)));
         assert_eq!(nls(FromStart, "a co-op", "co-", 0), Some((2, 3)));
         assert_eq!(nls(FromStart, "a co-op", "co", 0), Some((2, 2)));
         assert_eq!(nls(FromStart, "a co-op", "coop", 0), None);
@@ -165,6 +171,24 @@ mod tests {
         assert_eq!(nls(FromStart, "ani\u{ad}mal", "\u{ad}m", 0), Some((4, 1)));
         assert_eq!(nls(FromStart, "animal", "\u{ad}m", 0), Some((3, 1)));
         assert_eq!(nls(FromStart, "animal", "\u{ad}", 0).map(|m| m.0), Some(0));
+        // The run of D1159, in the order of the modes.
+        let modes = [FromStart, FromEnd, StartsWith, EndsWith];
+        for (text, value, flags, want) in [
+            ("ani\u{ad}mal", "m", 0, [Some((4, 1)), Some((4, 1)), None, None]),
+            ("am\u{ad}", "m", 0, [Some((1, 1)), Some((1, 1)), None, Some((1, 1))]),
+            ("\u{ad}ma", "m", 0, [Some((1, 1)), Some((1, 1)), Some((1, 1)), None]),
+            ("abc", "\u{ad}", 0, [Some((0, 0)), Some((3, 0)), Some((0, 0)), Some((3, 0))]),
+            ("abc", "", 0, [Some((0, 0)), Some((3, 0)), Some((0, 0)), Some((3, 0))]),
+            ("xe\u{301}", "e", 0, [None; 4]),
+            ("xe\u{301}\u{301}y", "e", NORM_IGNORENONSPACE, [Some((1, 1)), Some((1, 1)), None, None]),
+            ("--a--", "a", NORM_IGNORESYMBOLS, [Some((2, 1)); 4]),
+            ("", "a", 0, [None; 4]),
+            // Not of the run.
+            ("e\u{301}", "e", NORM_IGNORENONSPACE, [Some((0, 1)); 4]),
+            ("\u{1f600}", "\u{1f600}", 0, [Some((0, 2)); 4]),
+        ] {
+            assert_eq!(modes.map(|m| nls(m, text, value, flags)), want, "{text:?} {value:?}");
+        }
         // A part of an expansion is no match.
         assert_eq!(nls(FromStart, "\u{fb01}", "f", NORM_IGNORECASE), None);
     }

@@ -896,6 +896,12 @@ static void CALLBACK pool_seen(PTP_CALLBACK_INSTANCE i, void *p) {
     SetEvent(pool_done);
 }
 
+/* A work callback takes a third argument, which a 32-bit callee pops. */
+static void CALLBACK work_seen(PTP_CALLBACK_INSTANCE i, void *p, PTP_WORK w) {
+    (void)w;
+    pool_seen(i, p);
+}
+
 static void CALLBACK apc_seen(ULONG_PTR p) {
     (void)p;
     seen_apc = which();
@@ -921,7 +927,7 @@ static void threads_family(void) {
     CHECK("pool-submit", TrySubmitThreadpoolCallback(pool_seen, 0, 0), 1);
     WaitForSingleObject(pool_done, 10000);
     CHECK("pool-callback-sees-submitter", seen_pool, 1);
-    PTP_WORK w = CreateThreadpoolWork((PTP_WORK_CALLBACK)(void *)pool_seen, 0, 0);
+    PTP_WORK w = CreateThreadpoolWork(work_seen, 0, 0);
     deactivate(0, c);
     ResetEvent(pool_done);
     seen_pool = -1;

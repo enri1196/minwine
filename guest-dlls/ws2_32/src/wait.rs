@@ -191,6 +191,8 @@ pub extern "system" fn WSAEventSelect(s: SPtr, event: SPtr, mask: i32) -> i32 {
     let event = nt_types::wide_s(event);
     int(started().and_then(|()| {
         let m = events::mask_from(mask)?;
+        // Learn: it cancels an earlier WSAAsyncSelect of the socket.
+        crate::asynch::forget(s);
         let input: [u8; <ns::EventSelect as Plain>::SIZE] = ns::encoded(&ns::EventSelect { event, mask: m });
         check(gate(s, op::EVENT_SELECT, &input, 0, 0, 0)).map(|()| 0)
     }))

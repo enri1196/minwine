@@ -72,6 +72,9 @@ static void out(const char *s) {
     out_n(b + n, 24 - n);
 }
 
+/// A layout number of the x64 ABI and of the x86 one (D1176).
+#define ABI(x64, x86) (sizeof(void *) == 8 ? (x64) : (x86))
+
 static int msvc_failures;
 
 /// `label yes|no\n`; a `no` counts as a failure.

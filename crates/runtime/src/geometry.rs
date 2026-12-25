@@ -621,6 +621,45 @@ pub(crate) fn geometry_event(ui: &mut Desktop, e: &platform::video::WindowEvent,
     }
 }
 
+/// The monitor window `w` is fullscreen on (D342): a visible top-level
+/// window in its normal state whose rectangle is that monitor's.
+fn covered_monitor(ds: &DisplayState, w: &Window) -> Option<u64> {
+    // A topmost window placed over the whole monitor is fullscreen too, even
+    // with a frame: games ask for fullscreen that way (GoWR, D1019).
+    let borderless = w.style & (WS_CAPTION | WS_THICKFRAME) == 0 || w.ex_style & WS_EX_TOPMOST != 0;
+    if w.parent != 0 || !w.visible || !borderless || w.geo.state != ShowState::Normal {
+        return None;
+    }
+    let view = window_view(ds, w);
+    let covers = |h: u64| ds.topology.rect_of(h, view).is_some_and(|(m, _)| m == w.geo.rect);
+    ds.topology.monitors().iter().map(|m| m.handle).find(|&h| covers(h))
+}
+
+/// Record that `w` is fullscreen on monitor `on` (`None`: not fullscreen), in
+/// the mode the program set there (D1205); a change goes to `native`.
+fn record_fullscreen(ds: &DisplayState, w: &mut Window, on: Option<u64>, native: &mut Native) -> bool {
+    let monitor = on.and_then(|h| ds.topology.get(h));
+    let mode = monitor.and_then(|m| m.emulated).map(|m| (m.width, m.height));
+    let handle = on.unwrap_or(0);
+    if (w.geo.fullscreen, w.geo.fullscreen_monitor, w.geo.fullscreen_mode) == (on.is_some(), handle, mode) {
+        return false;
+    }
+    w.geo.fullscreen = on.is_some();
+    w.geo.fullscreen_monitor = handle;
+    w.geo.fullscreen_mode = mode;
+    native.fullscreen = Some(on.is_some());
+    native.fullscreen_display = monitor.map(|m| m.output.key);
+    native.fullscreen_mode = mode;
+    if let Some(m) = monitor {
+        // The compositor sizes a fullscreen surface to the output's logical
+        // size, or SDL to the mode's; no Video::Resize goes with it. That
+        // size, not one at the window's DPI before its WM_DPICHANGED, is what
+        // will be reported.
+        w.geo.asked = mode.unwrap_or((m.output.logical.width(), m.output.logical.height()));
+    }
+    true
+}
+
 /// What a geometry change asks of the SDL window, done after the lock.
 #[derive(Debug, Default)]
 struct Native {
@@ -633,6 +672,8 @@ struct Native {
     fullscreen: Option<bool>,
     /// The SDL display fullscreen goes to (D824).
     fullscreen_display: Option<u32>,
+    /// The emulated mode's size fullscreen is in (D1205).
+    fullscreen_mode: Option<(i32, i32)>,
     /// Decorations on or off (D824).
     decorated: Option<bool>,
 }
@@ -1458,12 +1499,32 @@ impl<H: Host> Runtime<H> {
             return r(0);
         }
         let now = self.now_ms();
+        let mut natives = Vec::new();
         if ui.display.topology.emulate(m.handle, target) {
             let mode = ui.display.topology.get(m.handle).map(|x| x.mode()).unwrap_or(m.native());
             let lp = (mode.width as u32 & 0xFFFF) | ((mode.height as u32 & 0xFFFF) << 16);
             for (h, _) in ui.windows.all_windows() {
                 queue_private(&mut ui, h, WM_DISPLAYCHANGE, u64::from(mode.bpp), u64::from(lp), now);
+                // A window that covers the monitor in the new mode is
+                // fullscreen in it (D1205). One that no longer does stays as
+                // it is until the program moves or sizes it, which a program
+                // that changes the mode does next.
+                let Desktop { windows, display, .. } = &mut *ui;
+                let Ok(w) = windows.get_mut(h) else { continue };
+                let Some(on) = covered_monitor(display, w) else { continue };
+                let mut native = Native { hwnd: h, ..Native::default() };
+                if record_fullscreen(display, w, Some(on), &mut native) {
+                    crate::paint::set_fit(&self.frames, h, native.fullscreen_mode.is_some());
+                    natives.push(native);
+                }
             }
+        }
+        drop(ui);
+        if !natives.is_empty() {
+            for native in natives {
+                self.apply_native(native);
+            }
+            self.sync_pointer();
         }
         r(0)
     }
@@ -1614,9 +1675,19 @@ impl<H: Host> Runtime<H> {
                 // The compositor's report may be stale by now: take its size as
                 // it is (D341), and drop the work when the client already has it.
                 let Some((lw, lh, pw, ph, _)) = self.native_place(hwnd) else { return Ok(0) };
+                let now = self.now_ms();
                 let mut ui = lock(&self.windows);
                 let w = ui.windows.get_mut(hwnd)?;
                 if w.geo.state == ShowState::Minimized || w.geo.fullscreen {
+                    return Ok(0);
+                }
+                // The compositor's late answer to a size the program has
+                // since replaced: the window goes to the last one (D1205).
+                if w.geo.late_answer((lw, lh), now) {
+                    let (width, height, _) = logical_request(&ui.display, ui.windows.get(hwnd)?);
+                    ui.windows.get_mut(hwnd)?.geo.ask_size((width, height));
+                    drop(ui);
+                    self.video(Video::Resize { id: hwnd, width, height });
                     return Ok(0);
                 }
                 let (cw, ch) = client_from_compositor(&ui.display, ui.windows.get(hwnd)?, lw, lh, pw, ph);
@@ -1950,18 +2021,9 @@ impl<H: Host> Runtime<H> {
             // for fullscreen on that output.
             let tid = w.owner.tid;
             let view = window_view(display, w);
-            let covered = display
-                .topology
-                .monitors()
-                .iter()
-                .map(|m| m.handle)
-                .find(|&h| display.topology.rect_of(h, view).is_some_and(|(m, _)| m == nr));
-            // A topmost window placed over the whole monitor is fullscreen
-            // too, even with a frame: games ask for fullscreen that way
-            // (GoWR, D1019).
-            let borderless = w.style & (WS_CAPTION | WS_THICKFRAME) == 0 || w.ex_style & WS_EX_TOPMOST != 0;
-            let fs = w.parent == 0 && w.visible && covered.is_some() && borderless && w.geo.state == ShowState::Normal;
-            let fs_monitor = if fs { covered.unwrap_or(0) } else { 0 };
+            let covered = covered_monitor(display, w);
+            let fs = covered.is_some();
+            let fs_monitor = covered.unwrap_or(0);
             // The program placed a top-level window on another monitor (or
             // made it fullscreen on one): the record follows it there, as
             // MonitorFromWindow does on Windows (D994). A per-monitor window
@@ -2009,36 +2071,21 @@ impl<H: Host> Runtime<H> {
                 }
                 if !fs && w.geo.state != ShowState::Minimized && resized && w.geo.asked != (lw, lh) {
                     native.size = Some((lw, lh));
-                    w.geo.ask_size((lw, lh));
+                    w.geo.ask_new_size((lw, lh), now);
                 }
             } else if w.geo.state != ShowState::Minimized {
                 w.geo.asked = (lw, lh);
             }
-            if fs != was_fs || fs_monitor != w.geo.fullscreen_monitor {
-                w.geo.fullscreen = fs;
-                w.geo.fullscreen_monitor = fs_monitor;
-                native.fullscreen = Some(fs);
-                native.fullscreen_display = display.topology.get(fs_monitor).map(|m| m.output.key);
-                if fs {
-                    // The compositor sizes a fullscreen surface to the
-                    // output's logical size; do not also send Video::Resize.
-                    // That size, not one at the window's DPI before its
-                    // WM_DPICHANGED, is what the compositor will report.
-                    w.geo.asked = display
-                        .topology
-                        .get(fs_monitor)
-                        .map_or((lw, lh), |m| (m.output.logical.width(), m.output.logical.height()));
-                } else {
-                    // Leaving fullscreen: the compositor restores the toplevel
-                    // to its pre-fullscreen output; treat that report as
-                    // placement, not a user drag.
-                    if was_fs {
-                        w.geo.placed = false;
-                    }
-                    if w.geo.state != ShowState::Minimized {
-                        native.size = Some((lw, lh));
-                        w.geo.ask_size((lw, lh));
-                    }
+            if record_fullscreen(display, w, covered, &mut native) && !fs {
+                // Leaving fullscreen: the compositor restores the toplevel
+                // to its pre-fullscreen output; treat that report as
+                // placement, not a user drag.
+                if was_fs {
+                    w.geo.placed = false;
+                }
+                if w.geo.state != ShowState::Minimized {
+                    native.size = Some((lw, lh));
+                    w.geo.ask_new_size((lw, lh), now);
                 }
             }
             // Decorations (D824): the compositor's title bar stands for a
@@ -2171,7 +2218,10 @@ impl<H: Host> Runtime<H> {
             self.video(Video::Decorated { id: n.hwnd, on });
         }
         if let Some(on) = n.fullscreen {
-            self.video(Video::Fullscreen { id: n.hwnd, on, display: n.fullscreen_display.unwrap_or(0) });
+            // The Vulkan surface has the mode's size from now on (D1205).
+            self.wsi.set_mode(n.hwnd, n.fullscreen_mode);
+            let (display, mode) = (n.fullscreen_display.unwrap_or(0), n.fullscreen_mode);
+            self.video(Video::Fullscreen { id: n.hwnd, on, display, mode });
         }
         if n.state == Some(0) {
             self.video(Video::State { id: n.hwnd, state: 0 });

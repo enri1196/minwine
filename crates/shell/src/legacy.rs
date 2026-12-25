@@ -208,6 +208,20 @@ pub fn unquote_spaces(t: &mut (impl TextMut + ?Sized)) -> bool {
     true
 }
 
+/// `PathRemoveBlanks`: the string without the spaces before and after it.
+pub fn remove_blanks(t: &mut (impl TextMut + ?Sized)) {
+    let mut end = t.len();
+    let start = (0..end).find(|&i| t.at(i) != SPACE).unwrap_or(end);
+    while end > start && t.at(end - 1) == SPACE {
+        end -= 1;
+    }
+    for i in start..end {
+        let c = t.at(i);
+        t.put(i - start, c);
+    }
+    t.put(end - start, NUL);
+}
+
 /// `PathQuoteSpaces`: a path with a space gets quotes, if they fit.
 pub fn quote_spaces(t: &mut (impl TextMut + ?Sized)) -> bool {
     let n = t.len();

@@ -6,6 +6,9 @@
 
 #include "bench_vk.h"
 
+#ifndef BENCH_ID
+#define BENCH_ID "vk-set-viewport"
+#endif
 #define OPERATIONS 200000
 
 void entry(void) {
@@ -20,5 +23,5 @@ void entry(void) {
         checked += vk_rebegin(&b, BATCH);
     }
     LONGLONG end = bench_now();
-    bench_report("vk-set-viewport", OPERATIONS, frequency, start, end, checked);
+    bench_report(BENCH_ID, OPERATIONS, frequency, start, end, checked);
 }

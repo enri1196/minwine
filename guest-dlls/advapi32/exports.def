@@ -179,6 +179,7 @@ InitializeSecurityDescriptor = kernelbase.InitializeSecurityDescriptor
 SetSecurityDescriptorDacl = kernelbase.SetSecurityDescriptorDacl
 SetSecurityDescriptorOwner = kernelbase.SetSecurityDescriptorOwner
 SetSecurityDescriptorGroup = kernelbase.SetSecurityDescriptorGroup
+IsValidSecurityDescriptor = kernelbase.IsValidSecurityDescriptor
 InitializeAcl = kernelbase.InitializeAcl
 AddAccessAllowedAce = kernelbase.AddAccessAllowedAce
 MapGenericMask = kernelbase.MapGenericMask
@@ -186,6 +187,8 @@ BuildTrusteeWithSidW
 RegisterEventSourceW
 ReportEventW
 DeregisterEventSource
+; D1203: the older trace call, without sessions to write to.
+TraceMessage
 OpenSCManagerA
 OpenSCManagerW
 OpenServiceA
@@ -201,3 +204,134 @@ QueryServiceConfig2W
 ChangeServiceConfigW
 ChangeServiceConfig2W
 DeleteService
+; P08 (D1281)
+; api-ms-win-security-base: forwarded to kernelbase, as Windows does.
+AccessCheckAndAuditAlarmW = kernelbase.AccessCheckAndAuditAlarmW
+AccessCheckByTypeAndAuditAlarmW = kernelbase.AccessCheckByTypeAndAuditAlarmW
+AccessCheckByTypeResultListAndAuditAlarmByHandleW = kernelbase.AccessCheckByTypeResultListAndAuditAlarmByHandleW
+AccessCheckByTypeResultListAndAuditAlarmW = kernelbase.AccessCheckByTypeResultListAndAuditAlarmW
+AddAccessAllowedAceEx = kernelbase.AddAccessAllowedAceEx
+AddAccessAllowedObjectAce = kernelbase.AddAccessAllowedObjectAce
+AddAccessDeniedAce = kernelbase.AddAccessDeniedAce
+AddAccessDeniedAceEx = kernelbase.AddAccessDeniedAceEx
+AddAccessDeniedObjectAce = kernelbase.AddAccessDeniedObjectAce
+AddAce = kernelbase.AddAce
+AddAuditAccessAce = kernelbase.AddAuditAccessAce
+AddAuditAccessAceEx = kernelbase.AddAuditAccessAceEx
+AddAuditAccessObjectAce = kernelbase.AddAuditAccessObjectAce
+AddMandatoryAce = kernelbase.AddMandatoryAce
+AreAllAccessesGranted = kernelbase.AreAllAccessesGranted
+AreAnyAccessesGranted = kernelbase.AreAnyAccessesGranted
+ConvertToAutoInheritPrivateObjectSecurity = kernelbase.ConvertToAutoInheritPrivateObjectSecurity
+CreatePrivateObjectSecurity = kernelbase.CreatePrivateObjectSecurity
+CreatePrivateObjectSecurityEx = kernelbase.CreatePrivateObjectSecurityEx
+CreatePrivateObjectSecurityWithMultipleInheritance = kernelbase.CreatePrivateObjectSecurityWithMultipleInheritance
+DeleteAce = kernelbase.DeleteAce
+DestroyPrivateObjectSecurity = kernelbase.DestroyPrivateObjectSecurity
+EqualDomainSid = kernelbase.EqualDomainSid
+EqualPrefixSid = kernelbase.EqualPrefixSid
+FindFirstFreeAce = kernelbase.FindFirstFreeAce
+GetAce = kernelbase.GetAce
+GetAclInformation = kernelbase.GetAclInformation
+GetKernelObjectSecurity = kernelbase.GetKernelObjectSecurity
+GetPrivateObjectSecurity = kernelbase.GetPrivateObjectSecurity
+GetSecurityDescriptorControl = kernelbase.GetSecurityDescriptorControl
+GetSecurityDescriptorDacl = kernelbase.GetSecurityDescriptorDacl
+GetSecurityDescriptorGroup = kernelbase.GetSecurityDescriptorGroup
+GetSecurityDescriptorLength = kernelbase.GetSecurityDescriptorLength
+GetSecurityDescriptorOwner = kernelbase.GetSecurityDescriptorOwner
+GetSecurityDescriptorRMControl = kernelbase.GetSecurityDescriptorRMControl
+GetSecurityDescriptorSacl = kernelbase.GetSecurityDescriptorSacl
+GetSidIdentifierAuthority = kernelbase.GetSidIdentifierAuthority
+GetSidLengthRequired = kernelbase.GetSidLengthRequired
+GetWindowsAccountDomainSid = kernelbase.GetWindowsAccountDomainSid
+ImpersonateLoggedOnUser = kernelbase.ImpersonateLoggedOnUser
+InitializeSid = kernelbase.InitializeSid
+IsTokenRestricted = kernelbase.IsTokenRestricted
+IsValidAcl = kernelbase.IsValidAcl
+IsWellKnownSid = kernelbase.IsWellKnownSid
+MakeAbsoluteSD = kernelbase.MakeAbsoluteSD
+MakeSelfRelativeSD = kernelbase.MakeSelfRelativeSD
+ObjectCloseAuditAlarmW = kernelbase.ObjectCloseAuditAlarmW
+ObjectDeleteAuditAlarmW = kernelbase.ObjectDeleteAuditAlarmW
+ObjectOpenAuditAlarmW = kernelbase.ObjectOpenAuditAlarmW
+ObjectPrivilegeAuditAlarmW = kernelbase.ObjectPrivilegeAuditAlarmW
+QuerySecurityAccessMask = kernelbase.QuerySecurityAccessMask
+SetAclInformation = kernelbase.SetAclInformation
+SetFileSecurityW = kernelbase.SetFileSecurityW
+SetKernelObjectSecurity = kernelbase.SetKernelObjectSecurity
+SetPrivateObjectSecurity = kernelbase.SetPrivateObjectSecurity
+SetPrivateObjectSecurityEx = kernelbase.SetPrivateObjectSecurityEx
+SetSecurityAccessMask = kernelbase.SetSecurityAccessMask
+SetSecurityDescriptorControl = kernelbase.SetSecurityDescriptorControl
+SetSecurityDescriptorRMControl = kernelbase.SetSecurityDescriptorRMControl
+SetSecurityDescriptorSacl = kernelbase.SetSecurityDescriptorSacl
+SetThreadToken = kernelbase.SetThreadToken
+EnumDynamicTimeZoneInformation = kernelbase.EnumDynamicTimeZoneInformation
+GetDynamicTimeZoneInformationEffectiveYears = kernelbase.GetDynamicTimeZoneInformationEffectiveYears
+ImpersonateNamedPipeClient = kernelbase.ImpersonateNamedPipeClient
+IsTokenUntrusted = kernelbase.IsTokenUntrusted
+IsValidRelativeSecurityDescriptor = kernelbase.IsValidRelativeSecurityDescriptor
+MakeAbsoluteSD2 = kernelbase.MakeAbsoluteSD2
+RegUnLoadKeyA = kernelbase.RegUnLoadKeyA
+RegUnLoadKeyW = kernelbase.RegUnLoadKeyW
+; advapi32's own (D1281).
+AccessCheckAndAuditAlarmA
+AccessCheckByTypeAndAuditAlarmA
+AccessCheckByTypeResultListAndAuditAlarmA
+AccessCheckByTypeResultListAndAuditAlarmByHandleA
+BuildImpersonateExplicitAccessWithNameA
+BuildImpersonateExplicitAccessWithNameW
+BuildImpersonateTrusteeA
+BuildImpersonateTrusteeW
+BuildTrusteeWithObjectsAndNameA
+BuildTrusteeWithObjectsAndNameW
+BuildTrusteeWithObjectsAndSidA
+BuildTrusteeWithObjectsAndSidW
+BuildTrusteeWithSidA
+ConvertSecurityDescriptorToStringSecurityDescriptorA
+ConvertSidToStringSidA
+ConvertStringSidToSidA
+GetFileSecurityA
+GetTrusteeFormA
+GetTrusteeFormW
+GetTrusteeNameA
+GetTrusteeNameW
+GetTrusteeTypeA
+GetTrusteeTypeW
+IsTextUnicode
+LookupAccountNameA
+LookupAccountSidA
+LookupPrivilegeDisplayNameA
+LookupPrivilegeDisplayNameW
+LookupPrivilegeNameA
+LookupPrivilegeNameW
+ObjectCloseAuditAlarmA
+ObjectDeleteAuditAlarmA
+ObjectOpenAuditAlarmA
+ObjectPrivilegeAuditAlarmA
+RegEnableReflectionKey
+RegRenameKey
+SetFileSecurityA
+FreeInheritedFromArray
+GetAuditedPermissionsFromAclA
+GetAuditedPermissionsFromAclW
+GetEffectiveRightsFromAclA
+GetEffectiveRightsFromAclW
+GetExplicitEntriesFromAclA
+GetExplicitEntriesFromAclW
+GetInheritanceSourceA
+GetInheritanceSourceW
+LookupSecurityDescriptorPartsA
+LookupSecurityDescriptorPartsW
+TreeResetNamedSecurityInfoA
+TreeResetNamedSecurityInfoW
+TreeSetNamedSecurityInfoA
+TreeSetNamedSecurityInfoW
+AddConditionalAce
+GetStringConditionFromBinary
+; D1230: refused, as user32's ExitWindowsEx (D1136).
+InitiateSystemShutdownA
+InitiateSystemShutdownExA
+InitiateSystemShutdownExW
+InitiateSystemShutdownW

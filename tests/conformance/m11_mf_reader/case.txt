@@ -1,0 +1,14 @@
+# M11, D1005 and D1186, self-checking (tests/guest-progs/m11_mf_reader.c): a
+# source reader over the program's own IMFByteStream read to its end: the
+# WMV2 video twice (a seek between), the WMAv2 audio, the video again through
+# IMFSourceReaderCallback, and an MP4's H.264. One second each
+# (tests/fixtures/media/), compiled into the program. Samples are counted,
+# nothing is played or shown. The checks are Microsoft's documentation's and
+# the streams' own facts; no native run is filed. No golden: Wine is not the
+# reference here.
+exe = m11_mf_reader.exe
+since = M11
+oracle = no
+timeout-seconds = 60
+profiles = no-display
+stderr-lacks = minwine[guest]: mfreadwrite:

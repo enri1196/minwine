@@ -5,6 +5,8 @@
 
 use nt_types::socket::{Addr, family};
 
+use crate::prefix;
+
 /// `INADDR_NONE`.
 pub const INADDR_NONE: u32 = 0xFFFF_FFFF;
 
@@ -133,58 +135,56 @@ pub fn ntop4(ip: [u8; 4], out: &mut [u8]) -> Option<usize> {
 /// IPv6 text into `out` with its NUL; returns the length without the NUL,
 /// or `None` when `out` is too small (46 bytes always suffice). Lowercase
 /// hex, the longest run of two or more zero groups (the first, on a tie)
-/// as `::`; an IPv4-mapped address as `::ffff:a.b.c.d` and an
-/// IPv4-compatible one (first 96 bits zero, the 7th group not) as
-/// `::a.b.c.d` (inferred, D749).
+/// as `::`. The last 32 bits are a dotted quad in an IPv4-compatible, an
+/// IPv4-mapped and an ISATAP address (Learn, `RtlIpv6AddressToString`), the
+/// first two only when group 7 is not zero (Wine), and in an IPv4-translated
+/// one (RFC 2765's `::ffff:0:a.b.c.d`; Wine).
 pub fn ntop6(ip: [u8; 16], out: &mut [u8]) -> Option<usize> {
     let mut g = [0u16; 8];
     for (i, w) in g.iter_mut().enumerate() {
         *w = u16::from_be_bytes([ip[2 * i], ip[2 * i + 1]]);
     }
     let mut w = W { b: out, n: 0, ok: true };
-    let v4 = [ip[12], ip[13], ip[14], ip[15]];
-    let mapped = g[..5].iter().all(|&x| x == 0) && g[5] == 0xFFFF;
-    let compat = g[..6].iter().all(|&x| x == 0) && g[6] != 0;
-    if mapped || compat {
-        for &c in if mapped { b"::ffff:".as_slice() } else { b"::".as_slice() } {
-            w.byte(c);
-        }
-        for (i, &p) in v4.iter().enumerate() {
-            if i > 0 {
-                w.byte(b'.');
-            }
-            w.dec(p);
-        }
-    } else {
-        // The longest zero run of length >= 2.
-        let (mut best, mut best_len, mut i) = (8usize, 0usize, 0usize);
-        while i < 8 {
-            if g[i] == 0 {
-                let start = i;
-                while i < 8 && g[i] == 0 {
-                    i += 1;
-                }
-                if i - start > best_len && i - start >= 2 {
-                    best = start;
-                    best_len = i - start;
-                }
-            } else {
+    let embedded = matches!(g[..6], [0, 0, 0, 0, 0, 0 | 0xFFFF] | [0, 0, 0, 0, 0xFFFF, 0]) && g[6] != 0;
+    let isatap = g[4] & !0x200 == 0 && g[5] == 0x5EFE;
+    // The groups written as groups.
+    let n = if embedded || isatap { 6 } else { 8 };
+    // The longest zero run of length >= 2.
+    let (mut best, mut best_len, mut i) = (8usize, 0usize, 0usize);
+    while i < n {
+        if g[i] == 0 {
+            let start = i;
+            while i < n && g[i] == 0 {
                 i += 1;
             }
-        }
-        let mut i = 0;
-        while i < 8 {
-            if i == best {
-                w.byte(b':');
-                w.byte(b':');
-                i += best_len;
-                continue;
+            if i - start > best_len && i - start >= 2 {
+                best = start;
+                best_len = i - start;
             }
-            if i > 0 && i != best + best_len {
-                w.byte(b':');
-            }
-            w.hex(g[i]);
+        } else {
             i += 1;
+        }
+    }
+    let mut i = 0;
+    while i < n {
+        if i == best {
+            w.byte(b':');
+            w.byte(b':');
+            i += best_len;
+            continue;
+        }
+        if i > 0 && i != best + best_len {
+            w.byte(b':');
+        }
+        w.hex(g[i]);
+        i += 1;
+    }
+    if n == 6 {
+        for (i, &p) in ip[12..].iter().enumerate() {
+            if i > 0 || best + best_len != 6 {
+                w.byte(if i > 0 { b'.' } else { b':' });
+            }
+            w.dec(p);
         }
     }
     let n = w.n;
@@ -193,80 +193,20 @@ pub fn ntop6(ip: [u8; 16], out: &mut [u8]) -> Option<usize> {
 }
 
 /// `inet_pton(AF_INET)`: exactly four decimal parts of 0 to 255, no
-/// leading zeros (inferred, as glibc), nothing after.
+/// leading zeros, nothing after ([`prefix::v4`]'s strict form).
 pub fn pton4(s: &[u8]) -> Option<[u8; 4]> {
-    let mut out = [0u8; 4];
-    let mut n = 0;
-    for p in s.split(|&c| c == b'.') {
-        if n == 4 || p.is_empty() || p.len() > 3 || (p.len() > 1 && p[0] == b'0') || !p.iter().all(u8::is_ascii_digit) {
-            return None;
-        }
-        let v: u32 = p.iter().fold(0, |a, &c| a * 10 + u32::from(c - b'0'));
-        out[n] = u8::try_from(v).ok()?;
-        n += 1;
-    }
-    (n == 4).then_some(out)
+    whole(s, prefix::v4(&prefix::text(s), 0, true))
 }
 
 /// `inet_pton(AF_INET6)`: up to eight groups of one to four hex digits,
 /// one `::`, and an IPv4 dotted quad as the last 32 bits. No scope.
 pub fn pton6(s: &[u8]) -> Option<[u8; 16]> {
-    let mut head = [0u16; 8];
-    let mut tail = [0u16; 8];
-    let (mut nh, mut nt) = (0usize, 0usize);
-    let (left, right) = match find(s, b"::") {
-        Some(i) => (&s[..i], Some(&s[i + 2..])),
-        None => (s, None),
-    };
-    if right.is_some_and(|r| find(r, b"::").is_some()) {
-        return None;
-    }
-    let groups = |part: &[u8], out: &mut [u16; 8], n: &mut usize, last: bool| -> Option<()> {
-        if part.is_empty() {
-            return Some(());
-        }
-        let count = part.split(|&c| c == b':').count();
-        for (i, g) in part.split(|&c| c == b':').enumerate() {
-            if last && i == count - 1 && g.contains(&b'.') {
-                let v4 = pton4(g)?;
-                if *n + 2 > 8 {
-                    return None;
-                }
-                let [a, b, c, d] = v4;
-                out[*n] = u16::from_be_bytes([a, b]);
-                out[*n + 1] = u16::from_be_bytes([c, d]);
-                *n += 2;
-                continue;
-            }
-            if g.is_empty() || g.len() > 4 || *n == 8 {
-                return None;
-            }
-            let mut v = 0u16;
-            for &c in g {
-                v = (v << 4) | (c as char).to_digit(16)? as u16;
-            }
-            out[*n] = v;
-            *n += 1;
-        }
-        Some(())
-    };
-    groups(left, &mut head, &mut nh, right.is_none())?;
-    if let Some(r) = right {
-        groups(r, &mut tail, &mut nt, true)?;
-        if nh + nt > 7 {
-            return None;
-        }
-    } else if nh != 8 {
-        return None;
-    }
-    let mut g = [0u16; 8];
-    g[..nh].copy_from_slice(&head[..nh]);
-    g[8 - nt..].copy_from_slice(&tail[..nt]);
-    let mut out = [0u8; 16];
-    for (i, w) in g.iter().enumerate() {
-        out[2 * i..2 * i + 2].copy_from_slice(&w.to_be_bytes());
-    }
-    Some(out)
+    whole(s, prefix::v6(&prefix::text(s), 0))
+}
+
+/// An address that is all of `s`.
+fn whole<T>(s: &[u8], parsed: prefix::Parsed<T>) -> Option<T> {
+    parsed.ok().filter(|&(_, end)| end == s.len()).map(|(ip, _)| ip)
 }
 
 /// The bytes of the longest [`sockaddr_text`]: `[`, 45 of IPv6 text, `%`
@@ -350,10 +290,6 @@ pub fn sockaddr_parse(s: &[u8], fam: u32) -> Option<Addr> {
         None => (ip, 0),
     };
     Some(Addr::v6(pton6(ip)?, p, 0, scope))
-}
-
-fn find(s: &[u8], pat: &[u8]) -> Option<usize> {
-    s.windows(pat.len()).position(|w| w == pat)
 }
 
 #[cfg(test)]
@@ -456,6 +392,12 @@ mod tests {
         assert_eq!(s6("fe80::1:2"), "fe80::1:2");
         assert_eq!(s6("::ffff:192.0.2.1"), "::ffff:192.0.2.1");
         assert_eq!(s6("::192.0.2.1"), "::192.0.2.1");
+        assert_eq!(s6("::ffff:0:c000:201"), "::ffff:0:192.0.2.1");
+        assert_eq!(s6("::ffff:0:9"), "::ffff:0:9");
+        assert_eq!(s6("::9"), "::9");
+        assert_eq!(s6("fe80::5efe:0:9"), "fe80::5efe:0.0.0.9");
+        assert_eq!(s6("fd00:1:2:3:200:5efe:c000:201"), "fd00:1:2:3:200:5efe:192.0.2.1");
+        assert_eq!(s6("fd00:1:2:3:400:5efe:c000:201"), "fd00:1:2:3:400:5efe:c000:201");
         assert_eq!(s6("1:2:3:4:5:6:7::"), "1:2:3:4:5:6:7:0");
         assert_eq!(pton6(b"1:2:3:4:5:6:7:8:9"), None);
         assert_eq!(pton6(b"1::2::3"), None);

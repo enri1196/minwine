@@ -1193,8 +1193,14 @@ impl Engine {
     /// one proxy per process.
     pub fn import(&self, fid: ObjId) -> Result<SyncObject, SyncError> {
         let fam = self.shared.family.get().ok_or(SyncError::Invalid)?;
-        let g = fam.lock();
-        if !fam.has_ref(&g, fid, fam.member()) {
+        self.import_with(&fam.lock(), fid)
+    }
+
+    /// As [`import`](Self::import), under the arena lock the caller holds. The
+    /// proxy must not be dropped under it: its drop takes the lock.
+    pub(crate) fn import_with(&self, g: &crate::family::Guard<'_>, fid: ObjId) -> Result<SyncObject, SyncError> {
+        let fam = self.shared.family.get().ok_or(SyncError::Invalid)?;
+        if !fam.has_ref(g, fid, fam.member()) {
             return Err(SyncError::Invalid);
         }
         let mut st = lock(&self.shared);

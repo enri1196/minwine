@@ -1,6 +1,6 @@
 [package]
 name = "redist"
-description = "Microsoft redistributables from the copies the user's Steam downloaded (D444 item 2, D859): cabinet files (MS-CAB, stored and MSZIP data), a WiX Burn bundle's attached containers, and the x64 DLLs taken from the Visual C++ redistributable. Safe code; it knows nothing of Steam (crates/steam finds the files)."
+description = "Microsoft redistributables from the copies the user's Steam downloaded (D444 item 2, D859): cabinet files (MS-CAB, stored, MSZIP and LZX data), a WiX Burn bundle's attached containers, and the x64 DLLs taken from the Visual C++ redistributable. Safe code; it knows nothing of Steam (crates/steam finds the files)."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

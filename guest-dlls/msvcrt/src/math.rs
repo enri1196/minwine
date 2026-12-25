@@ -7,8 +7,13 @@ use nt_types::Ptr;
 fn run(format: Format, function: Function, args: [u64; 3], exponent: i32, name: &[u8]) -> u64 {
     let mut out = guest_common::math::evaluate(format, function, args, exponent);
     // Microsoft documents a domain report for sqrt of a quiet NaN too.
-    if matches!(function, Function::Sqrt | Function::Log10) && format.is_nan(args[0]) {
+    if matches!(function, Function::Sqrt | Function::Log | Function::Log10 | Function::Exp) && format.is_nan(args[0]) {
         out.error = Error::Domain;
+    }
+    // As ucrtbase's exp; msvcrt's was not observed.
+    if function == Function::Exp && format.magnitude(args[0]) == format.infinity() {
+        out.error = Error::Domain;
+        out.flags |= crt::math::INVALID;
     }
     if out.error != Error::None {
         let handler = USER_MATHERR.load(core::sync::atomic::Ordering::Relaxed);
@@ -106,4 +111,49 @@ pub extern "C" fn tan(x: f64) -> f64 {
 #[unsafe(no_mangle)]
 pub extern "C" fn tanh(x: f64) -> f64 {
     f64::from_bits(run(Format::Binary64, Function::Tanh, [x.to_bits(), 0, 0], 0, b"tanh\0"))
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn sin(x: f64) -> f64 {
+    f64::from_bits(run(Format::Binary64, Function::Sin, [x.to_bits(), 0, 0], 0, b"sin\0"))
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn cos(x: f64) -> f64 {
+    f64::from_bits(run(Format::Binary64, Function::Cos, [x.to_bits(), 0, 0], 0, b"cos\0"))
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn atan(x: f64) -> f64 {
+    f64::from_bits(run(Format::Binary64, Function::Atan, [x.to_bits(), 0, 0], 0, b"atan\0"))
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn exp(x: f64) -> f64 {
+    f64::from_bits(run(Format::Binary64, Function::Exp, [x.to_bits(), 0, 0], 0, b"exp\0"))
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn log(x: f64) -> f64 {
+    f64::from_bits(run(Format::Binary64, Function::Log, [x.to_bits(), 0, 0], 0, b"log\0"))
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn sqrt(x: f64) -> f64 {
+    f64::from_bits(run(Format::Binary64, Function::Sqrt, [x.to_bits(), 0, 0], 0, b"sqrt\0"))
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn pow(x: f64, y: f64) -> f64 {
+    f64::from_bits(run(Format::Binary64, Function::Pow, [x.to_bits(), y.to_bits(), 0], 0, b"pow\0"))
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn atan2(x: f64, y: f64) -> f64 {
+    f64::from_bits(run(Format::Binary64, Function::Atan2, [x.to_bits(), y.to_bits(), 0], 0, b"atan2\0"))
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn fmod(x: f64, y: f64) -> f64 {
+    f64::from_bits(run(Format::Binary64, Function::Fmod, [x.to_bits(), y.to_bits(), 0], 0, b"fmod\0"))
 }

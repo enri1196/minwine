@@ -223,7 +223,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 24, no_padding, plain)]
+    #[layout(size = 24, x86 = 0xC, no_padding, plain)]
     /// `KEY_PID_ARRAY` (phnt `ntregapi.h`): one open key of
     /// [`KeyOpenSubkeysInformation`], the process holding it and the key's
     /// full name. Written by nt-layer `registry/hivefile.rs` `open_subkeys`
@@ -233,8 +233,8 @@ crate::abi_struct! {
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct KeyPidArray {
         /// `HANDLE ProcessId`.
-        pub process_id: u64 = 0,
-        pub key_name: UnicodeString = 8,
+        pub process_id: crate::Ptr = 0 | 0x0,
+        pub key_name: UnicodeString = 8 | 0x4,
     }
 }
 

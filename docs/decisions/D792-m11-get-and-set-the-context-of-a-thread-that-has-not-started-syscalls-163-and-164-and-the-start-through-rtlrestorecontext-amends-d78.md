@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-10
 - **Milestone:** M11
-- **Amended by:** D799, D1106
+- **Amended by:** D799, D1106, D1191
 - **Superseded by:** —
 
 **Decision.** `GetThreadContext` and `SetThreadContext` now work on a

@@ -805,6 +805,116 @@ fn failed_installs_leave_nothing() {
     }
 }
 
+/// The fixture with `Core` (`app.txt`, `Read Me.txt`) made an assembly:
+/// `app.txt` is its manifest, and `.1` its MsiAssembly Attributes (D1195).
+struct WithAssembly(Fixture, i32);
+
+impl Package<System> for WithAssembly {
+    fn table(&mut self, name: &str) -> Result<Option<Table<System>>, u32> {
+        let str = |s: &str| Field::Str(crate::text(&System, s));
+        let make = |columns: &[&str], rows: StdVec<StdVec<Field<System>>>| {
+            let mut t = Table { columns: Vec::new_in(System), rows: Vec::new_in(System) };
+            t.columns.extend(columns.iter().map(|c| crate::text(&System, c)));
+            for r in rows {
+                let mut row = Vec::new_in(System);
+                row.extend(r);
+                t.rows.push(row);
+            }
+            Ok(Some(t))
+        };
+        match name {
+            "MsiAssembly" => make(
+                &["Component_", "Feature_", "File_Manifest", "File_Application", "Attributes"],
+                vec![vec![str("Core"), str("Main"), str("app.txt"), Field::Null, Field::Int(self.1)]],
+            ),
+            "MsiAssemblyName" => {
+                let rows = [
+                    ("name", "Vendor.CRT"),
+                    ("version", "9.0.300.1"),
+                    ("publicKeyToken", "0123456789abcdef"),
+                    ("processorArchitecture", "x86"),
+                    ("type", "win32"),
+                ];
+                make(
+                    &["Component_", "Name", "Value"],
+                    rows.iter().map(|(n, v)| vec![str("Core"), str(n), str(v)]).collect(),
+                )
+            }
+            "InstallExecuteSequence" => {
+                let mut t = self.0.table(name)?.unwrap();
+                for (action, at) in [("MsiUnpublishAssemblies", 1700), ("MsiPublishAssemblies", 6150)] {
+                    let mut row = Vec::new_in(System);
+                    for c in &t.columns {
+                        row.push(match c.as_slice() {
+                            b"Action" => str(action),
+                            b"Sequence" => Field::Int(at),
+                            _ => Field::Null,
+                        });
+                    }
+                    t.rows.push(row);
+                }
+                Ok(Some(t))
+            }
+            _ => self.0.table(name),
+        }
+    }
+    fn file(&mut self, source: FileSource<'_>, out: &mut Text<System>) -> Result<(), u32> {
+        self.0.file(source, out)
+    }
+    fn word_count(&mut self) -> i32 {
+        self.0.word_count()
+    }
+    fn package_code(&mut self, out: &mut Text<System>) {
+        self.0.package_code(out);
+    }
+}
+
+/// D1195: a shared Win32 assembly goes into the side-by-side store and
+/// out of it again.
+#[test]
+fn a_shared_assembly_goes_into_the_store() {
+    let mut m = Fake::windows();
+    let before = m.state();
+    let run = |m: &mut Fake, line: &str| {
+        crate::actions::install(System, &mut WithAssembly(Fixture::open(), 1), m, &init(line))
+    };
+    assert_eq!(run(&mut m, ""), 0, "{:#?}", m.log);
+    let files = crate_files();
+    let entry = manifest::installed::entry_name("x86", "Vendor.CRT", "0123456789abcdef", [9, 0, 300, 1]).unwrap();
+    let entry = entry.as_str();
+    let stored = format!("C:\\Windows\\WinSxS\\Manifests\\{entry}.manifest");
+    assert_eq!(m.file(&stored), Some(&files["app.txt"][..]));
+    assert_eq!(m.file(&format!("C:\\Windows\\WinSxS\\{entry}\\Read Me.txt")), Some(&files["readme.txt"][..]));
+    assert_eq!(m.file(&format!("{INSTALL}\\app.txt")), None, "not in the component's directory");
+    // Where the assembly is does not move the component's directory.
+    assert!(m.file(&format!("{INSTALL}\\legacy.txt")).is_some());
+    let component = format!("{}\\Components\\77E696D4E6960054080000000000001C", crate::register::USER_DATA);
+    assert_eq!(hklm(&m, &component, PACKED).as_deref(), Some(&*stored));
+    assert_eq!(sz(&m, KEY, "AppPath").as_deref(), Some(&*stored), "[!app.txt]");
+
+    // Another product with the component keeps its files.
+    let mut two = m.clone();
+    two.set(Root::LocalMachine, &component, "00000000000000000000000000000000", value_type::SZ, &utf16(&stored));
+    assert_eq!(run(&mut two, "REMOVE=ALL"), 0, "{:#?}", two.log);
+    assert!(two.file(&stored).is_some());
+    assert_eq!(hklm(&two, &component, PACKED), None);
+
+    assert_eq!(run(&mut m, "REMOVE=ALL"), 0, "{:#?}", m.log);
+    assert!(m.files.keys().eq(before.files.keys()), "{:?}", m.files.keys());
+    assert_eq!(m.dirs, before.dirs, "nothing of it is left");
+}
+
+/// An assembly minwine does not install stops the install (D1195).
+#[test]
+fn a_dotnet_assembly_fails_the_install() {
+    let mut m = Fake::windows();
+    let before = m.state();
+    let mut package = WithAssembly(Fixture::open(), 0);
+    assert_eq!(crate::actions::install(System, &mut package, &mut m, &init("")), ERROR_INSTALL_FAILURE);
+    assert!(m.logged("MsiPublishAssemblies: component Core is a .NET or a private assembly"));
+    assert_eq!(m.state(), before);
+}
+
 /// The crate is `no_std` and generic over its allocator: the guest DLLs
 /// fail on any use of `Global` (`explicit_allocators_only!`, D682). The
 /// type system does not catch a `collect` or a `vec!` into `Global`, so

@@ -388,6 +388,37 @@ impl Mask {
         }
     }
 
+    /// The mask `by` times as wide about the origin: each column covered as
+    /// much as the source under it is (a DC whose units are longer along
+    /// one axis than along the other, D1200).
+    pub fn stretch(&self, by: f64) -> Mask {
+        if self.width <= 0 || self.height <= 0 || !by.is_finite() || by <= 0.0 {
+            return Mask::default();
+        }
+        let left = (f64::from(self.left) * by).floor() as i32;
+        let right = (f64::from(self.left + self.width) * by).ceil().min(f64::from(1 << 20)) as i32;
+        let (w, src_w) = ((right - left).max(1), self.width as usize);
+        let mut alpha = vec![0u8; w as usize * self.height as usize];
+        for x in 0..w {
+            // The source columns under this one, in the mask's units.
+            let from = (f64::from(left + x) / by - f64::from(self.left)).max(0.0);
+            let to = (f64::from(left + x + 1) / by - f64::from(self.left)).min(f64::from(self.width));
+            if to <= from {
+                continue;
+            }
+            for y in 0..self.height as usize {
+                let row = &self.alpha[y * src_w..(y + 1) * src_w];
+                let mut sum = 0.0;
+                for (c, &a) in row.iter().enumerate().take(to.ceil() as usize).skip(from as usize) {
+                    let part = to.min(c as f64 + 1.0) - from.max(c as f64);
+                    sum += f64::from(a) * part;
+                }
+                alpha[y * w as usize + x as usize] = (sum * by).round().min(255.0) as u8;
+            }
+        }
+        Mask { left, top: self.top, width: w, height: self.height, alpha }
+    }
+
     /// Cover `(x, y)` with `a` (the larger coverage wins).
     fn put(&mut self, x: i32, y: i32, a: u8) {
         let (cx, cy) = (x - self.left, y - self.top);
@@ -1067,6 +1098,26 @@ mod tests {
         let b = f.to_w();
         assert_eq!(LogFont::from_w(&b), f);
         assert_eq!(&b[28..32], &[b'S', 0, b'e', 0]);
+    }
+
+    /// A stretched mask covers what its source covers, scaled about the
+    /// origin (D1200).
+    #[test]
+    fn stretch_scales_the_columns() {
+        let m = Mask { left: 2, top: -1, width: 2, height: 1, alpha: vec![255, 100] };
+        let wide = m.stretch(2.0);
+        assert_eq!((wide.left, wide.top, wide.width, wide.height), (4, -1, 4, 1));
+        assert_eq!(wide.alpha, [255, 255, 100, 100]);
+        let half = m.stretch(0.5);
+        assert_eq!((half.left, half.width), (1, 1));
+        assert_eq!(half.alpha, [178]);
+        // Half a column at each end.
+        let shifted = Mask { left: 1, top: 0, width: 2, height: 1, alpha: vec![200, 200] }.stretch(0.5);
+        assert_eq!((shifted.left, shifted.width), (0, 2));
+        assert_eq!(shifted.alpha, [100, 100]);
+        for bad in [0.0, -1.0, f64::NAN] {
+            assert_eq!(m.stretch(bad).width, 0);
+        }
     }
 
     /// LOGFONTW, TEXTMETRICW/A and GLYPHMETRICS at `wingdi.h`'s literal

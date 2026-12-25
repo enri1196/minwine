@@ -97,8 +97,11 @@ impl<H: Host> Runtime<H> {
         (pen, mask)
     }
 
-    /// Lay `units` out in `hdc`'s font at (`x`, `y`) by the DC's text
-    /// alignment.
+    /// Lay `units` out in `hdc`'s font at (`x`, `y`) of the device by the
+    /// DC's text alignment. The font's height and `dx` are logical: on a
+    /// DC whose units are not pixels the font is realized as many times as
+    /// high as a unit is, and what it draws is stretched when a unit is
+    /// longer along the other axis (D1200).
     pub(crate) fn place_text(
         &self,
         hdc: u64,
@@ -107,9 +110,31 @@ impl<H: Host> Runtime<H> {
         units: &[u16],
         dx: Option<&[i32]>,
     ) -> std::result::Result<Drawn, u32> {
-        let f = self.dc_font(hdc)?;
         let align = lock(&self.gdi).text_state(hdc, state::TEXT_ALIGN, None)?;
-        let (width, cov) = self.render(&f, units, dx);
+        let (sx, sy) = lock(&self.gdi).dc_scales(hdc)?;
+        let mut f = self.dc_font(hdc)?;
+        let (width, cov) = if (sx, sy) == (1.0, 1.0) {
+            self.render(&f, units, dx)
+        } else {
+            let mut lf = lock(&self.gdi).dc_logfont(hdc)?;
+            let height = if lf.height == 0 { f.metrics.height } else { lf.height };
+            let scaled = gdi::xform::round(f64::from(height) * sy);
+            lf.height = if scaled == 0 { height.signum() } else { scaled };
+            f = self.realize(&lf)?;
+            let dx: Option<Vec<i32>> = dx.map(|dx| {
+                let at = |sum: i64| gdi::xform::round(sum as f64 * sy);
+                let mut sum = 0i64;
+                dx.iter()
+                    .map(|&d| {
+                        let from = at(sum);
+                        sum += i64::from(d);
+                        at(sum) - from
+                    })
+                    .collect()
+            });
+            let (width, cov) = self.render(&f, units, dx.as_deref());
+            if sx == sy { (width, cov) } else { (gdi::xform::round(f64::from(width) * sx / sy), cov.stretch(sx / sy)) }
+        };
         let m = f.metrics;
         let left = match align & TA_HORIZONTAL {
             2 => x - width,

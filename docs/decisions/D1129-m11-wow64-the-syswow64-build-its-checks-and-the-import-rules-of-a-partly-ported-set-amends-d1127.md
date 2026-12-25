@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-16
 - **Milestone:** M11
-- **Amended by:** D1134, D1139, D1143, D1149, D1150, D1151, D1154
+- **Amended by:** D1134, D1139, D1143, D1149, D1150, D1151, D1154, D1175
 - **Superseded by:** —
 
 **Decision.** `cargo xtask guest-dlls` also builds ntdll, kernelbase and kernel32 for `i686-pc-windows-gnu` and copies them to `target/guest/syswow64`. Five rules make a partly ported 32-bit set link only what it has, and `check-guest-binaries` checks the result:

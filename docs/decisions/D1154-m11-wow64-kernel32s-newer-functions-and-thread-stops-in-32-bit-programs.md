@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-24
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1157, D1190, D1192, D1199
 - **Superseded by:** —
 
 The functions D1106 to D1122 added to kernel32, kernelbase and ntdll work in

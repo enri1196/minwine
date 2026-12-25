@@ -136,6 +136,23 @@ fn strip_path_keeps_the_file_name() {
     assert_eq!(strip(""), "");
 }
 
+#[test]
+fn remove_blanks_trims_spaces_at_both_ends() {
+    let trimmed = |s: &str| {
+        let mut b = Buf(w(s));
+        b.0.push(0);
+        crate::legacy::remove_blanks(&mut b);
+        let n = b.0.iter().position(|&c| c == 0).unwrap();
+        std::string::String::from_utf16(&b.0[..n]).unwrap()
+    };
+    // Learn's example.
+    assert_eq!(trimmed("   C:\\TEST       "), "C:\\TEST");
+    assert_eq!(trimmed("a b"), "a b");
+    assert_eq!(trimmed("\ta "), "\ta");
+    assert_eq!(trimmed("   "), "");
+    assert_eq!(trimmed(""), "");
+}
+
 fn esc(s: &str, flags: u32) -> std::string::String {
     let src = w(s);
     let mut out = Vec::new();

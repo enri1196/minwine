@@ -4,6 +4,7 @@
 LIBRARY comctl32.dll
 EXPORTS
 CreatePropertySheetPageW
+CreateUpDownControl
 DefSubclassProc @413
 DestroyPropertySheetPage
 DllGetVersion

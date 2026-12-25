@@ -1,0 +1,15 @@
+# M11, D1269, self-checking (tests/guest-progs/m11_gpu_driver.c, `dlss-off`):
+# the cards of m11_gpu_driver with DLSS turned off for the run
+# (MINWINE_DLSS=0): System32's nvofapi64.dll is hidden and the
+# Services\nvlddmkm\NGXCore key is absent, while nvapi64.dll and every other
+# answer stay. Needs `cargo xtask dxvk-stage`, `vkd3d-stage` and
+# `nvapi-stage`. No golden (D49) and no native run.
+exe = m11_gpu_driver.exe
+args = dlss-off
+since = M11
+oracle = no
+timeout-seconds = 60
+input = gpus.txt gpus.txt
+host-env = MINWINE_TEST_GPUS=gpus.txt
+host-env = MINWINE_DLSS=0
+profiles = no-display

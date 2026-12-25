@@ -161,6 +161,7 @@ fn records_have_windows_layouts() {
         device: MOUSE_DEVICE,
         wparam: RIM_INPUT,
         data: Data::Mouse { flags: 0, buttons: button_flags(1, false), data: 0, x: -3, y: 7 },
+        extra: 0x55,
     };
     let b = m.bytes();
     assert_eq!((m.size(), b.len()), (48, 48));
@@ -169,11 +170,13 @@ fn records_have_windows_layouts() {
     assert_eq!(u16::from_le_bytes([b[28], b[29]]), 0x8, "the right button's up");
     assert_eq!(i32::from_le_bytes(b[36..40].try_into().unwrap()), -3);
     assert_eq!(i32::from_le_bytes(b[40..44].try_into().unwrap()), 7);
+    // t-raw-move-rel's e0x55: the event's extra information.
+    assert_eq!(u32::from_le_bytes(b[44..48].try_into().unwrap()), 0x55);
     // t-raw-buttons and t-raw-wheel's flags.
     let flags: Vec<u16> = (0..5).flat_map(|b| [button_flags(b, true), button_flags(b, false)]).collect();
     assert_eq!(flags, [0x1, 0x2, 0x4, 0x8, 0x10, 0x20, 0x40, 0x80, 0x100, 0x200]);
     // t-raw-key-rctrl: mk 0x1d, f 0x2 and 0x3, vk 0x11; Pause's e1.
-    let k = Record { device: KEYBOARD_DEVICE, wparam: 0, data: key_data(0xE01D, false, 0x11, 0x101) };
+    let k = Record { device: KEYBOARD_DEVICE, wparam: 0, data: key_data(0xE01D, false, 0x11, 0x101), extra: 0 };
     let b = k.bytes();
     assert_eq!((k.size(), b.len()), (40, 40));
     assert_eq!(&b[0..8], &[1, 0, 0, 0, 40, 0, 0, 0]);
@@ -215,7 +218,7 @@ fn queues(engine: &Engine) -> Queues {
 }
 
 fn mouse(x: i32) -> Record {
-    Record { device: MOUSE_DEVICE, wparam: 0, data: Data::Mouse { flags: 0, buttons: 0, data: 0, x, y: 0 } }
+    Record { device: MOUSE_DEVICE, wparam: 0, data: Data::Mouse { flags: 0, buttons: 0, data: 0, x, y: 0 }, extra: 0 }
 }
 
 fn raw(q: &mut Queues, tid: u32, x: i32) -> u64 {

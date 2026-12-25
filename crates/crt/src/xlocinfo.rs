@@ -7,8 +7,9 @@
 //! and its inlined `codecvt<wchar_t, char, _Mbstatet>::do_in` reads the
 //! result as `mbrtowc`'s (Learn "mbrtowc"; C11 7.29.6.3.2): the bytes of
 //! one character, 0 for the null character, -2 for an incomplete but
-//! valid prefix (all bytes consumed into the state), -1 for an encoding
-//! error. Under which code page each byte converts is the `_Cvtvec`'s.
+//! valid prefix, -1 for an encoding error. Unlike `mbrtowc`'s, an
+//! incomplete UTF-8 prefix is not kept: the call with the rest of the
+//! character is an encoding error (native run 51756426351 `mbr.*`, D1265). Under which code page each byte converts is the `_Cvtvec`'s.
 //! The names follow the `:abbreviation:full` form the header's `time_get`
 //! parses, in the English names of [`crate::nls`], which are the "C"
 //! locale's and minwine's only other locale's.
@@ -35,9 +36,9 @@ pub enum Mbrtowc {
     /// `unit` converted from `used` bytes of this call's input; `used` is
     /// 0 for the null character.
     Wide { unit: u16, used: usize },
-    /// All the input was an incomplete prefix, now in the state: -2.
+    /// All the input was an incomplete prefix, which nothing keeps: -2.
     Incomplete,
-    /// An encoding error, the state reset: -1 with `EILSEQ`.
+    /// An encoding error: -1 with `EILSEQ`.
     Invalid,
     /// A multibyte code page other than UTF-8 (a DBCS page), which
     /// minwine's locales never produce.
@@ -45,10 +46,9 @@ pub enum Mbrtowc {
 }
 
 /// One character of `input` (the call's `n` bytes, or fewer when the DLL
-/// stops at a terminator it has read) under `cvt`, with `state` the
-/// pending bytes of an incomplete UTF-8 sequence. `single` converts one
+/// stops at a terminator it has read) under `cvt`. `single` converts one
 /// byte of a single-byte page other than the "C" locale's.
-pub fn mbrtowc(cvt: &Cvt, input: &[u8], state: &mut Pending, single: impl Fn(u8) -> Option<u16>) -> Mbrtowc {
+pub fn mbrtowc(cvt: &Cvt, input: &[u8], single: impl Fn(u8) -> Option<u16>) -> Mbrtowc {
     let wide = |unit: u16, used: usize| Mbrtowc::Wide { unit, used: if unit == 0 { 0 } else { used } };
     if cvt.isclocale {
         // The "C" locale: each byte is its own code point.
@@ -58,7 +58,7 @@ pub fn mbrtowc(cvt: &Cvt, input: &[u8], state: &mut Pending, single: impl Fn(u8)
         };
     }
     if cvt.page == CP_UTF8 {
-        return match utf8_step(state, input) {
+        return match utf8_step(&mut Pending::default(), input) {
             Step::Done { ch, used } => wide(single_wchar(ch), used),
             Step::Incomplete => Mbrtowc::Incomplete,
             Step::Invalid => Mbrtowc::Invalid,
@@ -92,7 +92,7 @@ mod tests {
     const UTF8: Cvt = Cvt { page: CP_UTF8, mbcurmax: 4, isclocale: false };
 
     fn one(cvt: &Cvt, bytes: &[u8]) -> Mbrtowc {
-        mbrtowc(cvt, bytes, &mut Pending::default(), |b| if b == 0x81 { None } else { Some(u16::from(b) + 0x100) })
+        mbrtowc(cvt, bytes, |b| if b == 0x81 { None } else { Some(u16::from(b) + 0x100) })
     }
 
     #[test]
@@ -111,16 +111,16 @@ mod tests {
     }
 
     #[test]
-    fn utf8_restarts_across_calls() {
+    fn utf8_does_not_restart_across_calls() {
         assert_eq!(one(&UTF8, "é".as_bytes()), Mbrtowc::Wide { unit: 0xe9, used: 2 });
         assert_eq!(one(&UTF8, "😀".as_bytes()), Mbrtowc::Wide { unit: 0xfffd, used: 4 });
         assert_eq!(one(&UTF8, b"\xff"), Mbrtowc::Invalid);
-        let mut st = Pending::default();
-        let euro = "€".as_bytes();
-        assert_eq!(mbrtowc(&UTF8, &euro[..1], &mut st, |_| None), Mbrtowc::Incomplete);
-        assert_eq!(mbrtowc(&UTF8, &euro[1..2], &mut st, |_| None), Mbrtowc::Incomplete);
-        assert_eq!(mbrtowc(&UTF8, &euro[2..], &mut st, |_| None), Mbrtowc::Wide { unit: 0x20ac, used: 1 });
-        assert_eq!(st, Pending::default());
+        // Native run 51756426351: `mbr.two-bytes -2 .. then -1`, and
+        // `mbr.three-bytes` the same after two of the three (D1265).
+        assert_eq!(one(&UTF8, &"é".as_bytes()[..1]), Mbrtowc::Incomplete);
+        assert_eq!(one(&UTF8, &"é".as_bytes()[1..]), Mbrtowc::Invalid);
+        assert_eq!(one(&UTF8, &"€".as_bytes()[..2]), Mbrtowc::Incomplete);
+        assert_eq!(one(&UTF8, &"€".as_bytes()[2..]), Mbrtowc::Invalid);
         assert_eq!(one(&UTF8, b"\0"), Mbrtowc::Wide { unit: 0, used: 0 });
     }
 
