@@ -41,17 +41,17 @@ pub use crt::classification::{class, wide_class};
 /// above 0x7F have classes only in a code page 1252 locale (r1
 /// `locale-os-isalpha-e4` 0 in the OS state's "C").
 pub fn narrow(st: impl Crt, c: i32, mask: u32) -> i32 {
-    narrow_at(crate::locale::state_in(st).get(2), c, mask)
+    narrow_at(st, crate::locale::state_in(st).get(2), c, mask)
 }
 
 /// [`narrow`] in the `LC_CTYPE` locale `ctype` (D895: a `_locale_t`'s).
-pub fn narrow_at(ctype: Locale, c: i32, mask: u32) -> i32 {
+pub fn narrow_at<S: Crt>(_st: S, ctype: Locale, c: i32, mask: u32) -> i32 {
     if (0..0x80).contains(&c) {
         return (class(c as u32) & mask) as i32;
     }
     if (0x80..=0xff).contains(&c) && ctype.codepage() == 1252 {
         let u = rtl::cp1252::to_unicode(c as u8);
-        return (wide_class(u32::from(u)) & mask) as i32;
+        return (S::wide_class(u32::from(u)) & mask) as i32;
     }
     0
 }
@@ -65,14 +65,14 @@ pub fn isctype_in(st: impl Crt, c: i32, mask: i32) -> i32 {
 }
 
 pub fn isctype_l_in(st: impl Crt, c: i32, mask: i32, locale: u64) -> i32 {
-    narrow_at(crate::locale::ctype_of(st, locale), c, mask as u32)
+    narrow_at(st, crate::locale::ctype_of(st, locale), c, mask as u32)
 }
 
 /// `_LEADBYTE`: a multibyte lead byte's class bit.
 pub const LEADBYTE: u32 = 0x8000;
 
 pub fn isleadbyte_l_in(st: impl Crt, c: i32, locale: u64) -> i32 {
-    narrow_at(crate::locale::ctype_of(st, locale), c & 0xff, LEADBYTE)
+    narrow_at(st, crate::locale::ctype_of(st, locale), c & 0xff, LEADBYTE)
 }
 
 pub fn tolower_in(st: impl Crt, c: i32) -> i32 {
@@ -112,8 +112,8 @@ pub fn case_byte(ctype: Locale, c: i32, upper: bool) -> i32 {
     rtl::cp1252::from_unicode(mapped).map(i32::from).unwrap_or(c)
 }
 
-pub fn iswctype_in(_st: impl Crt, c: u16, mask: u16) -> i32 {
-    if c == 0xffff { 0 } else { (wide_class(u32::from(c)) & u32::from(mask)) as i32 }
+pub fn iswctype_in<S: Crt>(_st: S, c: u16, mask: u16) -> i32 {
+    if c == 0xffff { 0 } else { (S::wide_class(u32::from(c)) & u32::from(mask)) as i32 }
 }
 
 pub fn towlower_in(st: impl Crt, c: u16) -> u16 {

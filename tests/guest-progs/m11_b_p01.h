@@ -52,6 +52,6 @@ static const char *units(const wchar_t *p, int n) {
 }
 
 // Where p points inside s, in elements; -1 for NULL.
-#define OFF(p, s) ((p) ? (int)((p) - (s)) : -1)
-#define SIGN(v) (((v) > 0) - ((v) < 0))
+#define OFF(p, s) ({ __auto_type off_ = (p); off_ ? (int)(off_ - (s)) : -1; })
+#define SIGN(v) ({ __auto_type sign_ = (v); (sign_ > 0) - (sign_ < 0); })
 #define FILL(b) memset(b, '#', sizeof(b))

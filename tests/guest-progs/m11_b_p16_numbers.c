@@ -62,7 +62,6 @@
     X(int, _atoldbl, (_LDOUBLE *, char *)) \
     X(int, _atoldbl_l, (_LDOUBLE *, char *, _locale_t)) \
     X(int, _isnan, (double)) \
-    X(int, _isnanf, (float)) \
     TO_TEXT(i, int) \
     TO_TEXT(l, long) \
     TO_TEXT(ul, unsigned long) \
@@ -294,18 +293,11 @@ static void texts(void) {
 static void nans(void) {
     static const unsigned __int64 doubles[] = {0, 0x3ff0000000000000, 0x7ff0000000000000, 0xfff0000000000000,
                                                0x7ff0000000000001, 0x7ff8000000000000, 0xffffffffffffffff};
-    static const unsigned floats[] = {0, 0x3f800000, 0x7f800000, 0xff800000, 0x7fc00000, 0xffffffff};
     printf("_isnan");
     for (int i = 0; i < 7; i++) {
         double d;
         memcpy(&d, &doubles[i], 8);
         printf(" %d", p__isnan(d) != 0);
-    }
-    printf(" _isnanf");
-    for (int i = 0; i < 6; i++) {
-        float f;
-        memcpy(&f, &floats[i], 4);
-        printf(" %d", p__isnanf ? p__isnanf(f) != 0 : -1);
     }
     printf("\n");
 }

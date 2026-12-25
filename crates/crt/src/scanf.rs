@@ -315,17 +315,21 @@ impl<S: Scan> State<'_, S> {
             return Err(Stop::Input);
         }
         let syntax = if S::OLD_FLOATS { strto::Syntax::Old { d_exponent: false } } else { strto::Syntax::C99 };
-        let r = strto::float_in(|k| self.at(width, k), syntax);
-        if r.end == 0 {
+        let at = |k| self.at(width, k);
+        let (bits, bytes, end) = if matches!(size, Size::Long | Size::LongLong | Size::LongDouble) {
+            let r = strto::float_in::<f64>(at, syntax);
+            (r.value.to_bits(), 8, r.end)
+        } else {
+            let r = strto::float_in::<f32>(at, syntax);
+            (u64::from(r.value.to_bits()), 4, r.end)
+        };
+        if end == 0 {
             return Err(Stop::Matching);
         }
-        self.i += r.end;
+        self.i += end;
         if !suppress {
             let addr = self.s.arg();
-            match size {
-                Size::Long | Size::LongLong | Size::LongDouble => self.s.store(addr, r.value.to_bits(), 8),
-                _ => self.s.store(addr, u64::from((r.value as f32).to_bits()), 4),
-            }
+            self.s.store(addr, bits, bytes);
         }
         self.done(suppress);
         Ok(())

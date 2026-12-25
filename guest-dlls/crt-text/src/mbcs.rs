@@ -135,7 +135,7 @@ pub fn mbb_in(st: impl Crt, c: u32, mask: u32, kmask: u8, locale: u64) -> i32 {
     if mask == BLANK && b == 0x09 {
         return BLANK as i32;
     }
-    narrow_at(ctype(st, locale), i32::from(b), mask)
+    narrow_at(st, ctype(st, locale), i32::from(b), mask)
 }
 
 /// `_ismbblead` (D435, D890) and `_ismbblead_l` (D896): nonzero (1) for a
@@ -164,15 +164,15 @@ pub fn space_byte(_st: impl Crt, c: u32, _locale: u64) -> i32 {
 /// bytes of `_ismbcdigit`, `_ismbclower` and `_ismbcupper` (Learn's 932
 /// examples: the ASCII digits and letters).
 pub fn digit_byte(st: impl Crt, c: u32, locale: u64) -> i32 {
-    narrow_at(ctype(st, locale), c as i32, DIGIT)
+    narrow_at(st, ctype(st, locale), c as i32, DIGIT)
 }
 
 pub fn lower_byte(st: impl Crt, c: u32, locale: u64) -> i32 {
-    narrow_at(ctype(st, locale), c as i32, LOWER)
+    narrow_at(st, ctype(st, locale), c as i32, LOWER)
 }
 
 pub fn upper_byte(st: impl Crt, c: u32, locale: u64) -> i32 {
-    narrow_at(ctype(st, locale), c as i32, UPPER)
+    narrow_at(st, ctype(st, locale), c as i32, UPPER)
 }
 
 /// `_ismbclegal` (Learn): `c` is a lead byte then a trail byte of the

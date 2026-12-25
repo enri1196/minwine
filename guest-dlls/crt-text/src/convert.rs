@@ -74,12 +74,12 @@ pub fn float_syntax<S: Crt>(_st: S) -> strto::Syntax {
 /// has ("C" and English), so they read no locale (D889: r1
 /// `locale-os-strtod-1,5-x10` 10 in the OS state's "C"); the twins report
 /// through the OS state's errno and handler.
-pub fn floating(st: impl Crt, s: u64, end: u64, wide: bool) -> f64 {
+pub fn floating<T: strto::Real>(st: impl Crt, s: u64, end: u64, wide: bool) -> T {
     if end != 0 {
         ptr::write_ptr(end, s);
     }
     if s == 0 {
-        return invalid::fail_in(st, 0.0);
+        return invalid::fail_in(st, T::ZERO);
     }
     let syntax = float_syntax(st);
     let r = if wide { strto::float_in(at16(s), syntax) } else { strto::float_in(at8(s), syntax) };
@@ -97,12 +97,7 @@ pub fn strtod_in(st: impl Crt, s: u64, end: u64) -> f64 {
 }
 
 pub fn strtof_in(st: impl Crt, s: u64, end: u64) -> f32 {
-    let d = floating(st, s, end, false);
-    let f = d as f32;
-    if f.is_infinite() && d.is_finite() {
-        errno::set_in(st, ERANGE);
-    }
-    f
+    floating(st, s, end, false)
 }
 
 pub fn atof_in(st: impl Crt, s: u64) -> f64 {
@@ -326,53 +321,38 @@ pub fn i64tow_s_in(st: impl Crt, value: i64, buf: u64, size: u64, radix: i32) ->
 }
 
 pub fn wcstof_in(st: impl Crt, s: u64, end: u64) -> f32 {
-    let d = floating(st, s, end, true);
-    let f = d as f32;
-    if f.is_infinite() && d.is_finite() {
-        errno::set_in(st, ERANGE);
-    }
-    f
+    floating(st, s, end, true)
 }
 
 pub const OVERFLOW: i32 = 3;
 
 pub const UNDERFLOW: i32 = 4;
 
-/// The double `s` spells, with `strtod`'s range flag.
-pub fn parse_value(st: impl Crt, s: u64) -> (f64, bool) {
-    let r = strto::float_in(at8(s), float_syntax(st));
-    (r.value, r.range)
+/// What `_atodbl` and `_atoflt` return for a result `r`.
+fn range_code<T: strto::Real>(r: &strto::Float<T>) -> i32 {
+    match r.range {
+        false => 0,
+        true if r.value == T::ZERO => UNDERFLOW,
+        true => OVERFLOW,
+    }
 }
 
 pub fn atodbl_in(st: impl Crt, value: u64, s: u64) -> i32 {
     if value == 0 || s == 0 {
         return invalid::fail_in(st, EINVAL);
     }
-    let (d, range) = parse_value(st, s);
-    ptr::write_u64(value, d.to_bits());
-    if d.is_infinite() && range {
-        OVERFLOW
-    } else if range {
-        UNDERFLOW
-    } else {
-        0
-    }
+    let r = strto::float_in::<f64>(at8(s), float_syntax(st));
+    ptr::write_u64(value, r.value.to_bits());
+    range_code(&r)
 }
 
 pub fn atoflt_in(st: impl Crt, value: u64, s: u64) -> i32 {
     if value == 0 || s == 0 {
         return invalid::fail_in(st, EINVAL);
     }
-    let (d, range) = parse_value(st, s);
-    let f = d as f32;
-    ptr::write_u32(value, f.to_bits());
-    if f.is_infinite() && (d.is_finite() || range) {
-        OVERFLOW
-    } else if (f == 0.0 && d != 0.0) || (range && d == 0.0) {
-        UNDERFLOW
-    } else {
-        0
-    }
+    let r = strto::float_in::<f32>(at8(s), float_syntax(st));
+    ptr::write_u32(value, r.value.to_bits());
+    range_code(&r)
 }
 
 pub fn atoldbl_in(st: impl Crt, value: u64, s: u64) -> i32 {

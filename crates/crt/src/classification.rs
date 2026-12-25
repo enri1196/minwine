@@ -125,17 +125,48 @@ pub fn class(c: u32) -> u32 {
     }
 }
 
-/// The class bits of the UTF-16 unit `c` for ucrtbase's and msvcrt's wide
-/// classes (D1323): up to U+00FF [`ntcrt::wide_class`], whose punctuation is
-/// each printable character of no other class, as Learn's `iswpunct`. Above, a
-/// character [`ctype1`] covers is punctuation only if it is there: Windows'
-/// own CTYPE1 has no class for U+20AC and U+0301 (run 42221195630). The rest
-/// is Unicode's properties, every symbol as punctuation (inferred).
+/// The class bits of the UTF-16 unit `c` in ucrtbase: above ASCII Unicode's
+/// properties, with every symbol as punctuation (partial: Windows uses its own
+/// NLS tables).
 pub fn wide_class(c: u32) -> u32 {
-    use ntcrt::{BLANK, CONTROL, LETTER, LOWER, PUNCT, SPACE, UPPER};
-    if c <= 0xff {
-        return if c == 0x09 { class(c) } else { u32::from(ntcrt::wide_class(c)) };
+    if c <= 0x7f {
+        return class(c);
     }
+    let m = unicode_class(c);
+    let numeric = char::from_u32(c).is_none_or(char::is_numeric);
+    u32::from(if m == 0 && !numeric && c != 0xad { ntcrt::PUNCT } else { m })
+}
+
+/// [`wide_class`] in msvcrt, which differs where ucrtbase's shows Unicode and
+/// nothing observed (D1323; inferred but where a run is named):
+///
+/// - Up to U+00FF the classes are ntdll's, [`ntcrt::wide_class`]: U+0085 is no
+///   space, and the superscript digits and the fractions are punctuation. But
+///   U+00AA and U+00BA are lower case, as `_mbctype` of code page 1252 has them
+///   (native run r3 of m11_os_twins_probe3, `mbcs-1252-mbctype`).
+/// - Above, a symbol has no class where [`ctype1`] can tell it from punctuation.
+///   Windows' CTYPE1 has none for U+20AC and U+0301 (run 42221195630), and by
+///   them U+02DC and U+2122 have none either. That table covers a few scripts
+///   and symbols only. For the units outside it, such as U+20BF and U+2192,
+///   nothing here tells a symbol from punctuation, so they are punctuation as in
+///   ucrtbase.
+pub fn msvcrt_wide_class(c: u32) -> u32 {
+    if c == 0x09 {
+        return class(c);
+    }
+    if c <= 0xff {
+        let ordinal = if matches!(c, 0xaa | 0xba) { ntcrt::LOWER } else { 0 };
+        return u32::from(ntcrt::wide_class(c) | ordinal);
+    }
+    match u16::try_from(c).ok().and_then(ctype1) {
+        Some(mask) if wide_class(c) == u32::from(ntcrt::PUNCT) => u32::from(mask & ntcrt::PUNCT),
+        _ => wide_class(c),
+    }
+}
+
+/// The classes Unicode's properties give `c`, punctuation aside.
+fn unicode_class(c: u32) -> u16 {
+    use ntcrt::{BLANK, CONTROL, LETTER, LOWER, SPACE, UPPER};
     let Some(ch) = char::from_u32(c) else { return 0 };
     let mut m = 0;
     if ch.is_uppercase() {
@@ -147,17 +178,14 @@ pub fn wide_class(c: u32) -> u32 {
     }
     if ch.is_whitespace() {
         m |= SPACE;
-        if ch == '\u{3000}' {
+        if matches!(ch, '\u{a0}' | '\u{3000}') {
             m |= BLANK;
         }
     }
     if ch.is_control() {
         m |= CONTROL;
     }
-    if m == 0 && !ch.is_numeric() {
-        m |= u16::try_from(c).ok().and_then(ctype1).map_or(PUNCT, |mask| mask & PUNCT);
-    }
-    u32::from(m)
+    m
 }
 
 #[cfg(test)]
@@ -178,8 +206,9 @@ mod tests {
         assert_eq!(wctype(b"alphanum"), 0);
     }
 
-    /// ASCII from `u8`'s own classes, the rest from Learn's definitions, but
-    /// for the two of the native run.
+    /// ASCII from `u8`'s own classes. Above it ucrtbase's and msvcrt's choices
+    /// (D1323); observed are only the case of U+00AA and that U+0301 and U+20AC
+    /// have no CTYPE1 class.
     #[test]
     fn classes_of_the_c_runtimes() {
         type Is = fn(&u8) -> bool;
@@ -194,7 +223,7 @@ mod tests {
         ];
         for b in 0..0x80u8 {
             let c = u32::from(b);
-            assert_eq!(class(c), wide_class(c), "{b:#x}");
+            assert_eq!([wide_class(c), msvcrt_wide_class(c)], [class(c); 2], "{b:#x}");
             for (bit, is) in IS {
                 assert_eq!(class(c) & bit != 0, is(&b), "{b:#x} {bit:#x}");
             }
@@ -202,28 +231,32 @@ mod tests {
             assert_eq!(class(c) & 0x40 != 0, b == b' ', "{b:#x}");
         }
         assert_eq!(class(0x80), 0);
-        for (c, want) in [
-            ('\u{85}', 0x20),
-            ('\u{a0}', 0x48),
-            ('\u{a3}', 0x10),
-            ('\u{aa}', 0x100),
-            ('\u{ad}', 0),
-            ('\u{b2}', 0x10),
-            ('\u{bd}', 0x10),
-            ('\u{d7}', 0x10),
-            ('\u{df}', 0x102),
-            ('\u{152}', 0x101),
-            ('\u{301}', 0),
-            ('\u{416}', 0x101),
-            ('\u{2019}', 0x10),
-            ('\u{20ac}', 0),
-            ('\u{2122}', 0),
-            ('\u{3000}', 0x48),
-            ('\u{4e2d}', 0x100),
+        for (c, ucrt, msvcrt) in [
+            ('\u{85}', 0x28, 0x20),
+            ('\u{a0}', 0x48, 0x48),
+            ('\u{a3}', 0x10, 0x10),
+            ('\u{aa}', 0x102, 0x102),
+            ('\u{ad}', 0, 0),
+            ('\u{b2}', 0, 0x10),
+            ('\u{ba}', 0x102, 0x102),
+            ('\u{bd}', 0, 0x10),
+            ('\u{d7}', 0x10, 0x10),
+            ('\u{df}', 0x102, 0x102),
+            ('\u{152}', 0x101, 0x101),
+            ('\u{2dc}', 0x10, 0),
+            ('\u{301}', 0x10, 0),
+            ('\u{416}', 0x101, 0x101),
+            ('\u{2019}', 0x10, 0x10),
+            ('\u{20ac}', 0x10, 0),
+            ('\u{20bf}', 0x10, 0x10),
+            ('\u{2122}', 0x10, 0),
+            ('\u{2192}', 0x10, 0x10),
+            ('\u{3000}', 0x48, 0x48),
+            ('\u{4e2d}', 0x100, 0x100),
         ] {
-            assert_eq!(wide_class(c.into()), want, "{c:?}");
+            assert_eq!([wide_class(c.into()), msvcrt_wide_class(c.into())], [ucrt, msvcrt], "{c:?}");
         }
-        assert_eq!([wide_class(0xd800), wide_class(0xdfff)], [0; 2]);
+        assert_eq!([0xd800, 0xdfff].map(|c| [wide_class(c), msvcrt_wide_class(c)]), [[0; 2]; 2]);
     }
 
     #[test]

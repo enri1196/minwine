@@ -144,6 +144,8 @@ pub fn common_vsprintf_s<C: Unit>(st: impl Crt, cfg: &Config, buf: u64, count: u
         }
     };
     if format == 0 || buf == 0 || count == 0 {
+        // Learn promises -1 and EINVAL only: that a NULL format empties the
+        // buffer, as a text that does not fit does, is inferred.
         if buf != 0 && count != 0 {
             terminate(0);
         }

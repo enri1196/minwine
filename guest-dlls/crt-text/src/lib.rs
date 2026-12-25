@@ -66,6 +66,11 @@ pub trait Crt: Copy {
     /// ([`crt::calendar::Context::legacy`], D1323).
     const LEGACY_DATES: bool = false;
 
+    /// The class bits of the UTF-16 unit `c`.
+    fn wide_class(c: u32) -> u32 {
+        crt::classification::wide_class(c)
+    }
+
     /// This thread's `errno`.
     fn errno(self) -> GuestPtr<i32>;
     /// Report an invalid parameter to the runtime's handler. Returns when it

@@ -61,7 +61,7 @@ strtok_s: 13 blue
 wcstok_s: 1 red
 wcstok_s: 6 green
 wcstok_s: 13 blue
-wcstok: 0 -1 -1 -1
+wcstok: 0 5 11 -1
 _strlwr @az[`az{qq\00;_l @az[`az{qq\00;_s @az[`az{qq\00;_s_l @az[`az{qq\00;
 _strupr @AZ[`AZ{QQ\00;_l @AZ[`AZ{QQ\00;_s @AZ[`AZ{QQ\00;_s_l @AZ[`AZ{QQ\00;
 _wcslwr @az[`az{qq\0000;_l @az[`az{qq\0000;_s @az[`az{qq\0000;_s_l @az[`az{qq\0000;

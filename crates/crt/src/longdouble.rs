@@ -59,7 +59,7 @@ pub fn parse(at: impl Fn(usize) -> u32, syntax: Syntax) -> (Extended, bool) {
     match strto::decimal_in(&at, syntax) {
         Some(d) => from_decimal(&d),
         None => {
-            let r = strto::float_in(at, syntax);
+            let r = strto::float_in::<f64>(at, syntax);
             (r.value.into(), r.range)
         }
     }

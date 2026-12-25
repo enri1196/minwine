@@ -62,6 +62,10 @@ impl crt_text::Crt for Msvcrt {
     const LEGACY_FLOATS: bool = true;
     const LEGACY_DATES: bool = true;
 
+    fn wide_class(c: u32) -> u32 {
+        crt::classification::msvcrt_wide_class(c)
+    }
+
     fn errno(self) -> GuestPtr<i32> {
         field!(errno::ptd(), Ptd.errno)
     }

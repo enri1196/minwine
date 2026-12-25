@@ -9,11 +9,14 @@
 //   text.*     _strerror_s, _strset_s, _strnset's result, errno after a failed
 //              _s function, the messages of 0, 34 and 42
 //   class.*    the characters the golden case leaves out: a tab does not print,
-//              0xAA, 0xAD, 0xB2, 0xB3, 0xB5, 0xB9 and 0xBA on 1252 (native
-//              CTYPE1 values), EOF through tolower and toupper
+//              0xAA, 0xAD, 0xB2, 0xB3, 0xB5, 0xB9 and 0xBA on 1252, some wide
+//              ones, EOF through tolower and toupper. Observed is the lower case
+//              of 0xAA, 0xB5 and 0xBA only (`_SBLOW` of `_mbctype`, native run r3
+//              of m11_os_twins_probe3); the other values are inferred (D1323)
 //   number.*   "0x" without a digit, negative text for an unsigned type,
 //              saturation, a short buffer; numbers as before Visual Studio 2015:
-//              no hexadecimal, infinity or NaN, but a `d` exponent (Learn)
+//              no hexadecimal, infinity or NaN, but a `d` exponent (Learn);
+//              a float rounded once; _isnanf in 64-bit programs only (Learn)
 //   mbs.*      _mbcasemap (native run r3's page 1252), _ismbb* and _ismbc* above
 //              0x7F in both locales, and the functions Wine lacks. That single
 //              bytes follow LC_CTYPE rather than _mbctype is inferred.
@@ -24,6 +27,7 @@
 //   locale.*   the _l forms with a _locale_t made by ucrtbase: msvcrt exports
 //              no function that makes one, so this is minwine's own rule
 #define MODULE L"msvcrt.dll"
+#include <math.h>
 #include <time.h>
 #include <wchar.h>
 typedef unsigned char U;
@@ -155,8 +159,8 @@ static void classes(void) {
     static const struct {
         unsigned char c;
         char alpha, alnum, digit, punct, lower;
-    } rows[] = {{0xaa, 1, 1, 0, 0, 0}, {0xad, 0, 0, 0, 0, 0}, {0xb2, 0, 0, 0, 1, 0}, {0xb3, 0, 0, 0, 1, 0},
-                {0xb5, 1, 1, 0, 0, 1}, {0xb9, 0, 0, 0, 1, 0}, {0xba, 1, 1, 0, 0, 0}};
+    } rows[] = {{0xaa, 1, 1, 0, 0, 1}, {0xad, 0, 0, 0, 0, 0}, {0xb2, 0, 0, 0, 1, 0}, {0xb3, 0, 0, 0, 1, 0},
+                {0xb5, 1, 1, 0, 0, 1}, {0xb9, 0, 0, 0, 1, 0}, {0xba, 1, 1, 0, 0, 1}};
     for (int i = 0; i < 7; i++) {
         int c = rows[i].c;
         char name[32], got[5] = {p_isalpha(c) != 0, p_isalnum(c) != 0, p_isdigit(c) != 0, p_ispunct(c) != 0, p_islower(c) != 0};
@@ -168,6 +172,9 @@ static void classes(void) {
     check("class.wide.b2", p_iswpunct(0xb2) != 0, 1);
     check("class.wide.20ac", p_iswpunct(0x20ac) != 0, 0);
     check("class.wide.301", p_iswpunct(0x301) != 0, 0);
+    check("class.wide.2122", p_iswpunct(0x2122) != 0, 0);
+    check("class.wide.2dc", p_iswpunct(0x2dc) != 0, 0);
+    check("class.wide.20bf", p_iswpunct(0x20bf) != 0, 1);
     check("class.lower.eof", p_tolower(-1), -1);
     check("class.upper.eof", p_toupper(-1), -1);
 }
@@ -213,6 +220,16 @@ static void numbers(void) {
     check("number.wcstod.inf", p_wcstod(L"infinity", &wide_end) == 0 && *wide_end == 'i', 1);
     check("number.atof.d", p_atof("1d1") == 10, 1);
     check("number.atoflt.d", p__atoflt_l(&f, "1d1", NULL) == 0 && f == 10, 1);
+    // 1 + 2^-24 and a little, and 1 + 3 2^-24 less a little.
+    static const S middles[] = {"1.0000000596046447753906250000000001", "1.00000017881393432617187499"};
+    for (int i = 0; i < 2; i++)
+        check("number.atoflt.once", p__atoflt_l(&f, middles[i], NULL) == 0 && f == 1 + 0x1p-23f, 1);
+    f = 9;
+    check("number.atoflt.underflow", p__atoflt_l(&f, "-7e-46", NULL) == _UNDERFLOW && f == 0, 1);
+    int(__cdecl * isnanf_)(float) = (void *)GetProcAddress(LoadLibraryW(MODULE), "_isnanf");
+    check("number.isnanf.exported", isnanf_ != NULL, sizeof(void *) == 8);
+    if (isnanf_)
+        check("number.isnanf", isnanf_(__builtin_nanf("")) && !isnanf_(1) && !isnanf_(__builtin_inff()), 1);
     check("number.atodbl.hex", p__atodbl(&d, (char[]){"0x10"}) == 0 && d == 0, 1);
     // Learn's scanf fields have `e` only, before Visual Studio 2015 too.
     d = 9;

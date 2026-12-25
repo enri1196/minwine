@@ -14,7 +14,7 @@ macro_rules! narrow_l {
         #[doc = concat!("`int ", stringify!($name), "(int c, _locale_t locale)`")]
         #[unsafe(no_mangle)]
         pub extern "C" fn $name(c: i32, locale: Ptr) -> i32 {
-            narrow_at(crt_text::locale::ctype_of(Vc, nt_types::wide(locale)), c, $mask)
+            narrow_at(Vc, crt_text::locale::ctype_of(Vc, nt_types::wide(locale)), c, $mask)
         }
     )*};
 }

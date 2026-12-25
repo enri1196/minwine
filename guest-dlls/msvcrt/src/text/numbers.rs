@@ -103,7 +103,8 @@ pub extern "C" fn _isnan(x: f64) -> i32 {
     i32::from(x.is_nan())
 }
 
-/// `int _isnanf(float x)`
+/// `int _isnanf(float x)`, on x64 only (Learn, "isnan, _isnan, _isnanf").
+#[cfg(not(target_arch = "x86"))]
 #[unsafe(no_mangle)]
 pub extern "C" fn _isnanf(x: f32) -> i32 {
     i32::from(x.is_nan())

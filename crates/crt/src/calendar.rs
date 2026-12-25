@@ -519,6 +519,11 @@ pub fn strftime<O: Output + ?Sized>(out: &mut O, format: &[u8], tm: &Tm, cx: &Co
         if alt {
             i += 1;
         }
+        // C99's modifiers, "parsed but ignored" since Visual Studio 2015 (Learn,
+        // "Visual C++ change history 2003 - 2015").
+        if !cx.legacy && matches!(format.get(i), Some(b'E' | b'O')) {
+            i += 1;
+        }
         let Some(&spec) = format.get(i) else { return Err(FtimeError::Invalid) };
         i += 1;
         let spec = match spec {
@@ -832,6 +837,12 @@ mod tests {
             assert_eq!(strftime(&mut out[..], &[b'%', c], &t, &cx(true)), Err(FtimeError::Invalid));
             assert!(strftime(&mut out[..], &[b'%', c], &t, &cx(false)).is_ok());
         }
+        let n = strftime(&mut out[..], b"%Ey %OH %#Od", &t, &cx(false)).unwrap();
+        assert_eq!(&out[..n], b"95 12 14");
+        for f in [b"%E".as_slice(), b"%EOy", b"%E#y", b"%Eq"] {
+            assert_eq!(strftime(&mut out[..], f, &t, &cx(false)), Err(FtimeError::Invalid));
+        }
+        assert_eq!(strftime(&mut out[..], b"%Ey", &t, &cx(true)), Err(FtimeError::Invalid));
     }
 
     #[test]

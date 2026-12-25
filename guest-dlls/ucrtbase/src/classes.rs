@@ -20,7 +20,7 @@ macro_rules! narrow_l {
 }
 
 fn narrow_l(c: i32, mask: u32, locale: Ptr) -> i32 {
-    narrow_at(crate::locale::ctype_of(State::App, nt_types::wide(locale)), c, mask)
+    narrow_at(State::App, crate::locale::ctype_of(State::App, nt_types::wide(locale)), c, mask)
 }
 
 narrow_l! {
