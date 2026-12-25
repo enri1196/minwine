@@ -21,6 +21,14 @@ Decision numbers: package *n* has D(1159+2*n*) and D(1160+2*n*). D1199 is used (
 exist and the next free number after the packages is D1200. NT calls: P05 220 to 259, P18 260 to 279,
 P07 280 to 289. D1155 to D1159 and calls 206 to 219 belong to the 32-bit graphics work.
 
+## Branches
+
+- `claude/pensive-lamport-cnuqrr` holds waves 1 and 2.
+- Waves 3 to 7 get a branch of their own, made from it, and a pull request of their own (the user, 2026-12-25). Where
+  `base-api-breadth.md` says that everything goes to one branch and one pull request, this replaces it.
+- The pull request goes to master once waves 1 and 2 are in master (merge master into the branch first), otherwise to
+  `claude/pensive-lamport-cnuqrr`, so that it shows waves 3 to 7 only.
+
 ## Set-up
 
 `docs/plans/base-api-tools/setup.sh`, once, in the background. It copies the scripts to `/opt/tools`,
@@ -73,8 +81,8 @@ SendMessage resumes them. Have them commit after every family.
 
 ## Work begun
 
-The branches `wp/P05`, `wp/P10` and `wp/P16` of the first session, if they were pushed. They are not reviewed. Without
-them these packages start from nothing.
+Pushed with the user's yes as `wp/P05`, `wp/P10` and `wp/P16`: neither reviewed nor compared with Wine. `new-wt.sh Pnn`
+merges them into the package's new worktree. Each package still goes to the pull request's branch as one squashed commit.
 
 - **P10 (gdi32), 0 of 148 functions.** Only layouts in `crates/nt-types`. What its agent found:
   - Shapes, clipping and blits map through `gdi::xform::Mapping` (`device_rect`, `device_area`, `device_path`).
