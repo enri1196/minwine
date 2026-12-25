@@ -29,7 +29,7 @@ fn table() -> Result<Com, u32> {
 fn name(clsid: u64) -> Result<Com, u32> {
     let id = GuestPtr::<[u8; 16]>::new(clsid).read();
     let mut text = [0u16; 39];
-    com::guid::format(&id).iter().zip(&mut text).for_each(|(&b, t)| *t = b.into());
+    com::guid::format(&id).iter().zip(&mut text).for_each(|(&b, t)| *t = b);
     let mut bang = [u16::from(b'!'), 0];
     received(|out| {
         called(ole32::CreateItemMoniker(narrow(addr_of(&mut bang)), narrow(addr_of(&mut text)), narrow(out)))

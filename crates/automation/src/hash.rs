@@ -74,10 +74,10 @@ mod tests {
     fn letters_of_either_case_are_the_same() {
         // By hand: (0x0DEADBEE * 37 + 65) mod 0x1003F.
         let a = 0x0DEA_DBEEu64 * 37 % (1 << 32) + 65;
-        assert_eq!(of_name(0x409, *b"a"), (a % 0x1_003F & 0xFFFF) as u32 | 0x10_0000);
+        assert_eq!(of_name(0x409, *b"a"), ((a % 0x1_003F) & 0xFFFF) as u32 | 0x10_0000);
         assert_eq!(of_name(0x409, *b"AddRef"), of_name(0x409, *b"addref"));
         assert_ne!(of_name(0x409, *b"AddRef"), of_name(0x409, *b"Release"));
-        assert_eq!(of_name(0x409, *b""), (START % 0x1_003F & 0xFFFF) | 0x10_0000);
+        assert_eq!(of_name(0x409, *b""), ((START % 0x1_003F) & 0xFFFF) | 0x10_0000);
     }
 
     #[test]
