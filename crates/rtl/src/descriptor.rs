@@ -1,4 +1,4 @@
-//! Security descriptors by their parts (D1163): what ntdll's descriptor
+//! Security descriptors by their parts (D1273): what ntdll's descriptor
 //! functions read, check, select and write. A caller reads an absolute or a
 //! self-relative descriptor into [`Parts`]; every result is written in the
 //! self-relative form.

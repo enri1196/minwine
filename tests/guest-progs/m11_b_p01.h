@@ -1,4 +1,4 @@
-// M11 (D1161): what the m11_b_p01_* programs share. Every function is the
+// M11 (D1271): what the m11_b_p01_* programs share. Every function is the
 // DLL's own (MODULE, ntdll unless the program says otherwise), found by name;
 // `p_` before it here. A program lists its functions once, `X(result, name,
 // (arguments))`, in FUNCTIONS.

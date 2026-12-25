@@ -1,4 +1,4 @@
-// What the m11_b_p03_* programs share (D1165): ntdll's structures and
+// What the m11_b_p03_* programs share (D1275): ntdll's structures and
 // prototypes, as wdm.h, ntddk.h and phnt declare them.
 
 #pragma once

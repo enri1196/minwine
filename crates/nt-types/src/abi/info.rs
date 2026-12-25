@@ -560,7 +560,7 @@ crate::abi_struct! {
 crate::abi_struct! {
     #[layout(size = 48, x86 = 0x28, no_padding, plain)]
     /// `OBJECTS_AND_SID` (`accctrl.h`): what a `TRUSTEE_IS_OBJECTS_AND_SID`
-    /// trustee's name points to. advapi32 `trustee.rs` fills it (D1175).
+    /// trustee's name points to. advapi32 `trustee.rs` fills it (D1281).
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct ObjectsAndSid {
@@ -578,7 +578,7 @@ crate::abi_struct! {
     #[layout(size = 32, x86 = 0x14, no_padding, plain)]
     /// `OBJECTS_AND_NAME_W` / `_A` (`accctrl.h`): what a
     /// `TRUSTEE_IS_OBJECTS_AND_NAME` trustee's name points to. advapi32
-    /// `trustee.rs` fills it (D1175).
+    /// `trustee.rs` fills it (D1281).
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct ObjectsAndName {
@@ -595,7 +595,7 @@ crate::abi_struct! {
 crate::abi_struct! {
     #[layout(size = 16, x86 = 0x8, no_padding, plain)]
     /// `INHERITED_FROMW` / `A` (`accctrl.h`): where an access entry was
-    /// inherited from. advapi32 `inheritance.rs` fills and frees it (D1175).
+    /// inherited from. advapi32 `inheritance.rs` fills and frees it (D1281).
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct InheritedFrom {

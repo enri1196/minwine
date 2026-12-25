@@ -1,5 +1,5 @@
 //! The scripts of characters, for kernelbase's `GetStringScripts`,
-//! `VerifyScripts` and `IsNLSDefinedString` (D1171), by their Learn pages.
+//! `VerifyScripts` and `IsNLSDefinedString` (D1279), by their Learn pages.
 //!
 //! Learn names Unicode 4.1's Scripts.txt; the data here is newer, so a
 //! character added since then has its script rather than "Zzzz".
@@ -22,7 +22,7 @@ fn script(c: u32) -> [u8; 4] {
 /// Whether an NLS function has a defined result for each character (Learn,
 /// `IsNLSDefinedString`): false for an undefined character and for a
 /// surrogate without its pair. That a private-use character is undefined
-/// too is inferred: Learn does not say (D1172).
+/// too is inferred: Learn does not say (D1280).
 pub fn all_defined(units: impl Iterator<Item = u16>) -> bool {
     char::decode_utf16(units).all(|c| c.is_ok_and(|c| c == '\0' || script(c as u32) != UNKNOWN))
 }

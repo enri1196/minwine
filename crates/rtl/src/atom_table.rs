@@ -1,5 +1,5 @@
 //! Private atom tables (`RtlCreateAtomTable`, ...), in the naming rules of
-//! [`crate::atom`] (D1165). The layout is ours, but for the signature
+//! [`crate::atom`] (D1275). The layout is ours, but for the signature
 //! `Atom` in front.
 //!
 //! An integer atom (1 to 0xBFFF) is in no table: every operation answers it

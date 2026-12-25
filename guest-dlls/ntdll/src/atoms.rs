@@ -1,4 +1,4 @@
-//! ntdll's private atom tables (D1165), over [`rtl::atom_table`].
+//! ntdll's private atom tables (D1275), over [`rtl::atom_table`].
 
 use nt_types::status::NtStatus;
 use nt_types::{Ptr, wide};

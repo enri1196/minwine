@@ -1,5 +1,5 @@
 //! The time zones the registry describes (`api-ms-win-core-timezone`, M11,
-//! D1175): Learn's `DYNAMIC_TIME_ZONE_INFORMATION` and
+//! D1281): Learn's `DYNAMIC_TIME_ZONE_INFORMATION` and
 //! `TIME_ZONE_INFORMATION` pages give the key and its values. A new
 //! prefix's registry has none (the local zone is UTC, `time.rs`), so these
 //! answer for the zones a program or its installer wrote.

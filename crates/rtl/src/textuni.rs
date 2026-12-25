@@ -1,6 +1,6 @@
 //! `RtlIsTextUnicode`, which advapi32's `IsTextUnicode` is: is a buffer
 //! likely to be UTF-16 text? The tests are Learn's of `IsTextUnicode`
-//! (D1175). The one Learn leaves open is the statistical one: it only says
+//! (D1281). The one Learn leaves open is the statistical one: it only says
 //! that the low bytes must vary more than the high ones.
 
 pub const ASCII16: u32 = 0x1;

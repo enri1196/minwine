@@ -256,7 +256,7 @@ guest_common::imports! {
     fn NtLockVirtualMemory(process: SPtr, base: Ptr, size: Ptr, map: u32) -> u32;
     fn NtUnlockVirtualMemory(process: SPtr, base: Ptr, size: Ptr, map: u32) -> u32;
     fn NtSetInformationVirtualMemory(process: SPtr, class: u32, count: Ptr, ranges: Ptr, info: Ptr, length: u32) -> u32;
-    // M11 (D1175): access control, security descriptors, private objects.
+    // M11 (D1281): access control, security descriptors, private objects.
     fn RtlAddAccessAllowedAceEx(acl: Ptr, revision: u32, flags: u32, mask: u32, sid: Ptr) -> u32;
     fn RtlAddAccessDeniedAce(acl: Ptr, revision: u32, mask: u32, sid: Ptr) -> u32;
     fn RtlAddAccessDeniedAceEx(acl: Ptr, revision: u32, flags: u32, mask: u32, sid: Ptr) -> u32;

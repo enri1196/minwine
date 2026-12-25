@@ -1,6 +1,6 @@
 //! What an ACL says, as advapi32's `GetExplicitEntriesFromAcl`,
 //! `GetEffectiveRightsFromAcl`, `GetAuditedPermissionsFromAcl` and
-//! `GetInheritanceSource` tell it (M11, D1175). The rules are Learn's pages
+//! `GetInheritanceSource` tell it (M11, D1281). The rules are Learn's pages
 //! of those functions; what they leave open is marked inferred.
 
 use crate::acl::{self, Error};
@@ -100,7 +100,7 @@ pub fn explicit(bytes: &[u8]) -> Result<impl Iterator<Item = Explicit<'_>> + Clo
 
 /// The entries that say something about the object itself and of a trustee
 /// `holds` accepts: not the inherit-only ones. Those that allow and deny
-/// are `AccessCheck`'s (D1176); an audit entry with a condition, or for one
+/// are `AccessCheck`'s (D1282); an audit entry with a condition, or for one
 /// of the object's properties, is left out (inferred).
 fn applying<'a>(
     bytes: &'a [u8],

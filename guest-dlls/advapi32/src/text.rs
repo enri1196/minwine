@@ -1,4 +1,4 @@
-//! `IsTextUnicode` (M11, D1175) over `rtl::textuni`.
+//! `IsTextUnicode` (M11, D1281) over `rtl::textuni`.
 
 use guest_common::ptr;
 use nt_types::{Ptr, wide};

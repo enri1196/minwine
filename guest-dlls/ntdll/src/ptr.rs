@@ -14,7 +14,7 @@ pub use x86::*;
 
 pub(crate) use boxes::*;
 
-/// The `Pod` impls of secabi.rs's structures (D1163).
+/// The `Pod` impls of secabi.rs's structures (D1273).
 mod security {
     use super::Pod;
     use crate::secabi::*;
@@ -339,7 +339,7 @@ mod x86 {
     }
 }
 
-/// A variadic export of `$fixed` arguments and `...` (D984, D1161): stable
+/// A variadic export of `$fixed` arguments and `...` (D984, D1271): stable
 /// Rust cannot define a C-variadic function, so the export is this thunk,
 /// as msvcrt's (D103). `$target` takes the fixed arguments and then the
 /// address of the first variable one, a `va_list`.
@@ -433,7 +433,7 @@ variadic!("_snprintf_s", 4, crate::crtfmt::_vsnprintf_s);
 variadic!("_snwprintf_s", 4, crate::crtfmt::_vsnwprintf_s);
 
 // `NTSTATUS RtlInitializeSidEx(PSID, PSID_IDENTIFIER_AUTHORITY, UCHAR, ...)`
-// (D1163), a thunk as `_snwprintf_s`'s: the first variadic argument is in R9
+// (D1273), a thunk as `_snwprintf_s`'s: the first variadic argument is in R9
 // on x64, stored to its home slot (32 above the return address's own place)
 // so that they are all in memory, and the address of that slot is the fourth
 // argument.

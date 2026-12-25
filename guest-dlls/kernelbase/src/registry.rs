@@ -731,7 +731,7 @@ pub extern "system" fn RegOpenUserClassesRoot(_token: SPtr, options: u32, sam: u
     open_user(true, sam, out)
 }
 
-// A user's own values, for the locale (D1171): each call opens the key by its
+// A user's own values, for the locale (D1279): each call opens the key by its
 // absolute path, so that it needs no predefined key.
 
 /// `path` below the user's key.
@@ -1816,7 +1816,7 @@ pub extern "system" fn RegLoadKeyW(hkey: SPtr, sub: Ptr, file: Ptr) -> u32 {
 
 /// `LSTATUS RegUnLoadKeyW(HKEY hKey, LPCWSTR lpSubKey)`: the hive
 /// `RegLoadKeyW` mounted at `hKey\lpSubKey`, or at `hKey` itself without a
-/// name (D1175). Any handle still open in it is `ERROR_ACCESS_DENIED`.
+/// name (D1281). Any handle still open in it is `ERROR_ACCESS_DENIED`.
 #[unsafe(no_mangle)]
 pub extern "system" fn RegUnLoadKeyW(hkey: SPtr, sub: Ptr) -> u32 {
     let sub = nt_types::wide(sub);

@@ -1138,7 +1138,7 @@ impl Vfs {
     }
 
     /// Is the last part of `path`, looked up in the open directory `dir`,
-    /// the file `id` (device, inode) itself, not a symlink to it (D1200)? In
+    /// the file `id` (device, inode) itself, not a symlink to it (D1284)? In
     /// System32 the prefix's own folder counts as `dir` too (D859). What the
     /// directory's path names by now does not matter.
     pub fn stands_in(&self, dir: &File, path: &NtPath, id: (u64, u64)) -> Result<bool, NtStatus> {

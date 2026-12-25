@@ -121,7 +121,7 @@ fn account_of_sid(s: &Sid) -> Option<Found> {
 pub(crate) const FULL_NAME: usize = 2 * MAX_NAME + 2;
 
 /// The name of SID `s` as a trustee's: `DOMAIN\name`, or the name alone of
-/// an account without a domain (`Everyone`), and its length (D1175).
+/// an account without a domain (`Everyone`), and its length (D1281).
 pub(crate) fn full_name(s: &Sid) -> Option<([u16; FULL_NAME], usize)> {
     let a = account_of_sid(s)?;
     let mut out = [0; FULL_NAME];

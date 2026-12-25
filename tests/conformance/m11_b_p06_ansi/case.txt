@@ -1,4 +1,4 @@
-# M11, D1171 (tests/guest-progs/m11_b_p06_ansi.c):
+# M11, D1279 (tests/guest-progs/m11_b_p06_ansi.c):
 # the ANSI number, currency, location and calendar functions, against Wine.
 exe = m11_b_p06_ansi.exe
 since = M11

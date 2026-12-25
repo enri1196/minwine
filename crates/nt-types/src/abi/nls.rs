@@ -1,4 +1,4 @@
-//! winnls.h's structures of the calendar and version functions (D1171).
+//! winnls.h's structures of the calendar and version functions (D1279).
 
 crate::abi_struct! {
     #[layout(size = 40, no_padding)]

@@ -1,5 +1,5 @@
 //! ACLs described as `EXPLICIT_ACCESS` entries, and what they grant a
-//! trustee (M11, D1175), over `rtl::aclinfo`. On Windows these are
+//! trustee (M11, D1281), over `rtl::aclinfo`. On Windows these are
 //! ntmarta's, reached through advapi32. Each returns a Win32 error.
 
 use guest_common::ptr::{self, GuestPtr, addr_of, write_ptr, write_u32};

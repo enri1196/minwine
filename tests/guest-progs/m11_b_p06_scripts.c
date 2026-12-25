@@ -1,6 +1,6 @@
 // level: crt
 //
-// M11, D1171, D1172, self-checking (D49, oracle = no: its Unicode data and its
+// M11, D1279, D1280, self-checking (D49, oracle = no: its Unicode data and its
 // version numbers differ from Wine's): the scripts of a string and the
 // versions of the comparisons, by Learn's pages, whose tables of examples
 // the two script functions run. "observe" lines are inferred rules for a

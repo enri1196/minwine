@@ -205,7 +205,7 @@ pub fn tmpnam_stem(pid: u32, wide: bool) -> [u8; 4] {
 }
 
 /// `n` in decimal, in the last bytes of the array from the index returned
-/// (`_tempnam`'s number, D1161).
+/// (`_tempnam`'s number, D1271).
 pub fn decimal(mut n: u32) -> ([u8; 10], usize) {
     let mut d = [b'0'; 10];
     let mut at = d.len();

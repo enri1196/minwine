@@ -1,6 +1,6 @@
 // level: crt
 //
-// M11 (D1161): ntdll's number conversions, sorting and path splitting,
+// M11 (D1271): ntdll's number conversions, sorting and path splitting,
 // against Wine's (tests/conformance/m11_b_p01_ntdll_number). What Wine lacks
 // or does otherwise than Microsoft Learn is in m11_b_p01_ntdll_learn.c.
 // Prints results and offsets, never an address.

@@ -1,6 +1,6 @@
 //! Splay links (`RtlSplay`, `RtlDelete`, `RtlRealSuccessor`, ...): the
 //! binary tree with `RTL_SPLAY_LINKS` nodes that `ntddk.h` publishes. The
-//! root is its own parent (D1165).
+//! root is its own parent (D1275).
 
 use crate::field;
 use crate::mem::{At, Memory};

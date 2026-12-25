@@ -1,7 +1,7 @@
 // level: crt
 // link: advapi32
 //
-// M11, D1175, self-checking (D49, oracle = no): the errors of advapi32's
+// M11, D1281, self-checking (D49, oracle = no): the errors of advapi32's
 // ACL, SID and descriptor functions, the rights a SECURITY_INFORMATION
 // needs, the descriptors of a program's own objects and of files and kernel
 // objects, thread tokens, and the audit functions without SeAuditPrivilege,
@@ -283,7 +283,7 @@ static DWORD granted_of(ACL *a) {
     return done && ok ? granted : 0;
 }
 
-/// What the check cannot work out does not grant (D1176).
+/// What the check cannot work out does not grant (D1282).
 static void unevaluated(void) {
     AnySid everyone = sid_of(1, 1, 0, 0, 0, 0, 0);
     GUID g = {1, 2, 3, {4, 5, 6, 7, 8, 9, 10, 11}};

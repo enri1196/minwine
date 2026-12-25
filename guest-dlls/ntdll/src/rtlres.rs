@@ -1,4 +1,4 @@
-//! ntdll's reader/writer resources (D1165): the structure's critical
+//! ntdll's reader/writer resources (D1275): the structure's critical
 //! section and semaphores around the counting of [`rtl::rw_resource`].
 
 use nt_types::status::NtStatus;

@@ -1,4 +1,4 @@
-//! ntdll's formatted output and input (M11, D1161): the `printf` and
+//! ntdll's formatted output and input (M11, D1271): the `printf` and
 //! `scanf` families over `crt::ntprintf` and `crt::scanf`. The variadic
 //! exports are thunks in `ptr.rs` that pass the address of their first
 //! variable argument, a `va_list`, to the functions here (D103, D984).
@@ -126,7 +126,7 @@ pub extern "C" fn _vsnprintf_s(buffer: Ptr, size: Ptr, count: Ptr, format: Ptr, 
 /// wchar_t *format, va_list args)`, and `_snwprintf_s`'s body. Unlike the
 /// rest of the family it formats with [`crt::printf`], ucrtbase's engine, as
 /// `_snwprintf_s` has since D984: floating-point conversions work, and a
-/// specification that is not one, or `%n`, ends the text with -1 (D1162).
+/// specification that is not one, or `%n`, ends the text with -1 (D1272).
 #[unsafe(no_mangle)]
 pub extern "C" fn _vsnwprintf_s(buffer: Ptr, size: Ptr, count: Ptr, format: Ptr, args: Ptr) -> i32 {
     let config = printf::Config {

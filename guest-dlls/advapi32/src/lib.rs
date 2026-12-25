@@ -18,7 +18,7 @@
 //! and forwarders to kernelbase's absolute descriptor and ACL functions.
 //! D951 adds the account lookups and SID strings (`account.rs`) and
 //! `ConvertSecurityDescriptorToStringSecurityDescriptorW` (`security.rs`).
-//! D1175 adds the rest of security: the ANSI forms (`ansi.rs`), privilege
+//! D1281 adds the rest of security: the ANSI forms (`ansi.rs`), privilege
 //! names (`privname.rs`), trustees (`trustee.rs`), what an ACL says
 //! (`aclentries.rs`), the source of inherited entries (`inheritance.rs`),
 //! descriptors set over a tree (`tree.rs`) and conditional entries

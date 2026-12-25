@@ -1,5 +1,5 @@
 //! ntdll's C runtime over guest memory: [`Guest`], and `memchr`,
-//! `memcpy_s`, `memmove_s`, `_memccpy` and `_memicmp` (M11, D1161).
+//! `memcpy_s`, `memmove_s`, `_memccpy` and `_memicmp` (M11, D1271).
 //!
 //! `memcpy`, `memmove`, `memset`, `memcmp` and `strlen` are guest-common's
 //! symbols, exported by alias lines (`exports.def`, D11, D972). ntdll's C

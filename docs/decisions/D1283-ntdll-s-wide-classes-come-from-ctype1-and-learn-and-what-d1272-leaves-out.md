@@ -1,4 +1,4 @@
-# D1199. ntdll's wide classes come from CTYPE1 and Learn, and what D1162 leaves out
+# D1283. ntdll's wide classes come from CTYPE1 and Learn, and what D1272 leaves out
 
 - **Status:** active
 - **Recorded:** 2026-12-24
@@ -8,7 +8,7 @@
 
 ntdll's wide character classes (`iswctype` and the `isw*` functions) are the
 CTYPE1 table of D177 for Latin-1, with Microsoft Learn's definition of
-`iswpunct` for the characters that table gives no class. This amends D1162,
+`iswpunct` for the characters that table gives no class. This amends D1272,
 whose record of what came from Wine was incomplete, and states the limits of
 its rule for imports.
 
@@ -18,7 +18,7 @@ request.
 
 ## The classes
 
-D1162 says that the inputs, expected values and table that came from Wine's
+D1272 says that the inputs, expected values and table that came from Wine's
 files are gone. That was not true of the class function: `wide_class` in
 `crates/crt/src/ntcrt.rs` gave the mask of Wine's `wctypes` table for each of
 the 256 characters, and its unit test listed 32 of them. D1 forbids both, and
@@ -41,7 +41,7 @@ The class of a character up to U+00FF is:
 The narrow classes are the same for ASCII, without `_BLANK` for a tab: C's
 `isprint` is false for it.
 
-Seven characters have another class than under D1161: U+00AA and U+00BA are
+Seven characters have another class than under D1271: U+00AA and U+00BA are
 letters, U+00B5 is a small letter, U+00B2, U+00B3 and U+00B9 are no digits, and
 U+00AD has no class. Wine answers otherwise for these. They are therefore out
 of the golden of `m11_b_p01_ntdll_string` and in `m11_b_p01_ntdll_learn`, which
@@ -49,11 +49,11 @@ checks itself. The unit test computes each class from Unicode's properties and
 Learn's definitions, not from the table.
 
 That Windows' ntdll has these classes is inferred. That its wide classes end
-at U+00FF, and its narrow ones at U+007F, is known from Wine only (D1162).
+at U+00FF, and its narrow ones at U+007F, is known from Wine only (D1272).
 
 ## Also read of Wine
 
-D1162's list lacks five files of Wine's `dlls/ntdll` that the agent downloaded
+D1272's list lacks five files of Wine's `dlls/ntdll` that the agent downloaded
 and at most searched: `scanf.c`, `scanf.h`, `unixlib.h`, `math.c` and
 `loader.c`. Nothing was taken from them. The agent also listed the export names
 of the installed Wine's `ucrtbase.dll`.
@@ -70,7 +70,7 @@ of the crate it builds, and reads that crate's own `src` only:
   counts like any other, so a name must not be in blocks of two DLLs for two
   widths unless both libraries may have it.
 
-D1162's comparison of every DLL shows only what changed. It does not show that
+D1272's comparison of every DLL shows only what changed. It does not show that
 each import of such a block comes from the DLL the block names.
 
 ## What this rules out

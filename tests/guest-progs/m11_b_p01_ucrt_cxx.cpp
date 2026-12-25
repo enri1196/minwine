@@ -3,7 +3,7 @@
 // link: ucrtbase_p01
 // cflags: -fasync-exceptions
 //
-// M11 (D1161): the C++ runtime names ucrtbase exports beside vcruntime140,
+// M11 (D1271): the C++ runtime names ucrtbase exports beside vcruntime140,
 // used the way an image built against api-ms-win-crt-private uses them.
 //
 //   rtti         __RTDynamicCast (down, across, refused), __RTCastToVoid,

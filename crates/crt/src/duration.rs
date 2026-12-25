@@ -1,4 +1,4 @@
-//! The durations of `GetDurationFormatEx` (D1171), by its Learn page.
+//! The durations of `GetDurationFormatEx` (D1279), by its Learn page.
 
 use crate::nls::{QUOTE, put_num, quoted, run};
 

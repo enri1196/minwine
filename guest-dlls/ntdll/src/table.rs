@@ -1,4 +1,4 @@
-//! ntdll's generic tables (D1165): `RTL_GENERIC_TABLE` on a splay tree and
+//! ntdll's generic tables (D1275): `RTL_GENERIC_TABLE` on a splay tree and
 //! `RTL_AVL_TABLE`, over [`rtl::generic_table`] and [`rtl::avl_table`]. The
 //! program's own compare, allocate and free routines are called here.
 

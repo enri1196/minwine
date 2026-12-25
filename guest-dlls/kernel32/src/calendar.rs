@@ -1,4 +1,4 @@
-//! kernel32's calendar functions (D1171): dates of the supported calendars
+//! kernel32's calendar functions (D1279): dates of the supported calendars
 //! in CALDATETIME structures. They are kernel32's own code on Windows 26100
 //! (native run 49113584341) and kernelbase does not export them. The
 //! calendars themselves are `crt::calsys`.

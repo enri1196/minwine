@@ -1,4 +1,4 @@
-# M11, D1161 (tests/guest-progs/m11_b_p01_ucrt_cxx.cpp, ucrtbase_p01.def):
+# M11, D1271 (tests/guest-progs/m11_b_p01_ucrt_cxx.cpp, ucrtbase_p01.def):
 # ucrtbase's own C++ runtime names under an MSVC-ABI program: dynamic_cast,
 # dynamic_cast<void *> and typeid, _is_exception_typeof in a filter,
 # __uncaught_exceptions and __processing_throw during an unwind,

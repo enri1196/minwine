@@ -547,7 +547,7 @@ fn locale_info(which: Which, lctype: u32, buf: u64, cch: i32, unit: u64) -> i32 
         return 0;
     }
     // LOCALE_ALLOW_NEUTRAL_NAMES changes nothing here: one locale. The
-    // locale's own data is ASCII; the user's may not be (D1171).
+    // locale's own data is ASCII; the user's may not be (D1279).
     let mut changed = [0; crt::nls_user::MAX];
     let changed = User::for_item(which, flags, base).text(base, &mut changed).map(|n| &changed[..n]);
     if flags & LOCALE_RETURN_NUMBER != 0 {
@@ -951,7 +951,7 @@ struct Caller {
 }
 
 /// The user's numbers (or amounts of money, `money`) and negative order,
-/// each the locale's where not changed (D1171).
+/// each the locale's where not changed (D1279).
 fn user_format(user: &User, money: bool) -> Caller {
     let own = nls::LOCALE_NUMBER;
     // LOCALE_SDECIMAL, STHOUSAND, SGROUPING, IDIGITS and INEGNUMBER;
@@ -1003,7 +1003,7 @@ impl Caller {
 /// The sign of a negative `r`: the user's, whoever gave the format. Learn has
 /// a CURRENCYFMT leave "the string value for the negative sign" to the
 /// locale; that a NUMBERFMT does too, and that the user's change counts
-/// there, is inferred (D1172). `user` is what the format was read from.
+/// there, is inferred (D1280). `user` is what the format was read from.
 fn negative_sign(r: &nls::Rounded, user: Option<User>, which: Which, flags: u32) -> ([u16; 4], usize) {
     let user = if r.is_negative() { user.or_else(|| Some(User::of(which, flags))) } else { None };
     // LOCALE_SNEGATIVESIGN.
@@ -1419,7 +1419,7 @@ fn world_captured(geo_type: u32) -> bool {
     matches!(geo_type, 4 | 5 | 8 | 13 | 15 | 17 | 18)
 }
 
-/// The nation the user set (D1171), else the United States (D838).
+/// The nation the user set (D1279), else the United States (D838).
 fn user_nation() -> &'static Geo {
     let set = nls_user::geo("Nation").and_then(|(v, n)| crt::nls_user::number(&v[..n]));
     let id = set.map_or(USER_NATION, |id| id as i32);
@@ -1427,7 +1427,7 @@ fn user_nation() -> &'static Geo {
     of(id).or_else(|| of(USER_NATION)).unwrap_or(&GEOS[0])
 }
 
-/// `BOOL SetUserGeoID(GEOID GeoId)` (Learn; D1171): a nation minwine knows,
+/// `BOOL SetUserGeoID(GEOID GeoId)` (Learn; D1279): a nation minwine knows,
 /// for the user; another is `ERROR_INVALID_PARAMETER`.
 #[unsafe(no_mangle)]
 pub extern "system" fn SetUserGeoID(id: i32) -> u32 {
@@ -1437,7 +1437,7 @@ pub extern "system" fn SetUserGeoID(id: i32) -> u32 {
     }
 }
 
-/// `BOOL SetUserGeoName(PWSTR geoName)` (Learn; D1171): the same by the ISO
+/// `BOOL SetUserGeoName(PWSTR geoName)` (Learn; D1279): the same by the ISO
 /// 3166 or UN M.49 code. The World (001) is a region, which minwine does not
 /// take (`ERROR_INVALID_PARAMETER`).
 #[unsafe(no_mangle)]
@@ -1451,7 +1451,7 @@ pub extern "system" fn SetUserGeoName(name: Ptr) -> u32 {
 }
 
 /// `GEOID GetUserGeoID(GEOCLASS GeoClass)` (D838): the nation, 244 unless
-/// the user set one (D1171), and the region 39070; any other class `GEOID_NOT_AVAILABLE`, the last error
+/// the user set one (D1279), and the region 39070; any other class `GEOID_NOT_AVAILABLE`, the last error
 /// untouched (run 48995863837).
 #[unsafe(no_mangle)]
 pub extern "system" fn GetUserGeoID(class: u32) -> i32 {
@@ -1463,7 +1463,7 @@ pub extern "system" fn GetUserGeoID(class: u32) -> i32 {
 }
 
 /// `int GetUserDefaultGeoName(LPWSTR geoName, int geoNameCount)` (D838):
-/// the user nation's ISO 3166 code, "US" unless set (D1171); the size protocol of run
+/// the user nation's ISO 3166 code, "US" unless set (D1279); the size protocol of run
 /// 48995863837 (a buffer too small untouched).
 #[unsafe(no_mangle)]
 pub extern "system" fn GetUserDefaultGeoName(buf: Ptr, cch: i32) -> i32 {

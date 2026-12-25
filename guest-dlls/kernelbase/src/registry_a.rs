@@ -586,7 +586,7 @@ pub extern "system" fn RegLoadKeyA(hkey: SPtr, sub: Ptr, file: Ptr) -> u32 {
     r::RegLoadKeyW(nt_types::narrow(hkey), nt_types::narrow(sub.ptr()), nt_types::narrow(file.ptr()))
 }
 
-/// `LSTATUS RegUnLoadKeyA(HKEY hKey, LPCSTR lpSubKey)` (D1175)
+/// `LSTATUS RegUnLoadKeyA(HKEY hKey, LPCSTR lpSubKey)` (D1281)
 #[unsafe(no_mangle)]
 pub extern "system" fn RegUnLoadKeyA(hkey: SPtr, sub: Ptr) -> u32 {
     let sub = nt_types::wide(sub);

@@ -1,5 +1,5 @@
 //! LZNT1, XPRESS and XPRESS with Huffman codes, from \[MS-XCA\]
-//! (`RtlCompressBuffer`, ...; D1165). The buffers are the program's, read
+//! (`RtlCompressBuffer`, ...; D1275). The buffers are the program's, read
 //! and written through [`Memory`]; tables that are needed while compressing
 //! are blocks of our own, not the caller's work space.
 //!
@@ -226,7 +226,7 @@ fn lznt1_chunk<M: Memory>(m: &mut M, out: &mut Cursor, compressed: bool, mut dat
 /// chunk decompressed in a block of our own, so any part of it can be had.
 ///
 /// The data of a chunk that ends in front of the offset goes on with zeroes
-/// up to 4096 bytes, and a short uncompressed chunk is an error (D1165).
+/// up to 4096 bytes, and a short uncompressed chunk is an error (D1275).
 pub fn decompress_fragment<M: Heap>(m: &mut M, dst: Buffer, src: Buffer, offset: u32) -> Result<u32, NtStatus> {
     let (mut out, mut input) = (dst.cursor(), src.cursor());
     lznt1_start(m, &input).ok_or(BAD_COMPRESSION_BUFFER)?;
@@ -1154,7 +1154,7 @@ D E F# G F# E D E A F# F# G A A G F# E D D E F# E D D\0";
             s.packed[s.flags] |= unused << 1;
             check(&s);
         }
-        // Nor does the signature, but for a header of 0 (D1165).
+        // Nor does the signature, but for a header of 0 (D1275).
         for signature in 0..8 {
             let mut s = s.clone();
             let header = &mut s.packed[s.chunk.0 + 1];

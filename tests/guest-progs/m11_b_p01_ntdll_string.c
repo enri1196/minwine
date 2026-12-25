@@ -1,6 +1,6 @@
 // level: crt
 //
-// M11 (D1161): ntdll's memory, string, character class and case functions,
+// M11 (D1271): ntdll's memory, string, character class and case functions,
 // against Wine's (tests/conformance/m11_b_p01_ntdll_string). What Wine lacks
 // or does otherwise than Microsoft Learn is in m11_b_p01_ntdll_learn.c.
 // Prints results, units and offsets, never an address.

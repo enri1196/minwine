@@ -95,7 +95,7 @@ fn commands_go_to_the_device_and_responses_come_back() {
     assert_eq!(t.tpm_ioctl(h, 0x0022_2808 + 0x100, &[], 16), NtStatus::INVALID_DEVICE_REQUEST);
     assert_eq!(t.tpm_ioctl(Handle(0x7FFC), ioctl::INFO, &[], 16), NtStatus::INVALID_HANDLE);
     assert_eq!(t.read(h, 4, None).0, NtStatus::INVALID_DEVICE_REQUEST);
-    // No directory holds it (D1200).
+    // No directory holds it (D1284).
     let work = t.attributes_handle(r"\??\C:\work", SYNC).0.to_le_bytes();
     let own_name = nt_types::file::fsctl::MINWINE_OWN_NAME;
     assert_eq!(t.reparse_ctl(h, own_name, &work, 4), NtStatus::INVALID_DEVICE_REQUEST);

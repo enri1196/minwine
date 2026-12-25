@@ -388,7 +388,7 @@ pub(crate) fn trustee_sid(multiple: u64, form: u32, name: u64, wide: bool) -> Re
 /// The entry of an `OBJECTS_AND_SID` is for the object types it has; one
 /// without any is a plain entry (Learn: the types are ignored then). An
 /// `OBJECTS_AND_NAME` names its types from a directory's schema, which
-/// minwine has none of, and is refused (D1176, `limit trustee-objects`).
+/// minwine has none of, and is refused (D1282, `limit trustee-objects`).
 pub(crate) fn explicit_entry(e: &ExplicitAccess, wide: bool) -> Result<Entry, u32> {
     let (mut form, mut name, mut objects) = (e.trustee_form, nt_types::wide(e.trustee_name), None);
     if form == TRUSTEE_IS_OBJECTS_AND_SID && name != 0 {

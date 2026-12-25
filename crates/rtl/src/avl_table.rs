@@ -1,6 +1,6 @@
 //! Generic tables on AVL trees (`RtlInsertElementGenericTableAvl`, ...):
 //! the `RTL_AVL_TABLE` of `ntddk.h`. The table's `BalancedRoot` is the
-//! tree root's parent, its right child the root (D1165).
+//! tree root's parent, its right child the root (D1275).
 
 use crate::balanced::{Tree, avl_inserted, avl_remove};
 use crate::field;

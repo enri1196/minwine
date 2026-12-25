@@ -1,4 +1,4 @@
-//! Tokens and privileges (M11, D1163): the parts of a token the security
+//! Tokens and privileges (M11, D1273): the parts of a token the security
 //! functions ask for, membership, impersonation of the process itself, and
 //! privileges, over the token calls. What the NT layer answers of a token
 //! is its limit: the groups and privileges are not listed, and privileges
@@ -285,7 +285,7 @@ static HOLDS: SpinLock<Holds> = SpinLock::new(Holds::new());
 /// `RtlReleasePrivilege` of the state stored. Windows gives the thread a
 /// token of its own for them unless told `PROCESS`; here they are enabled
 /// on the process's token either way (`limit impersonation-privileges`),
-/// until the last of the threads that hold them releases them (D1164).
+/// until the last of the threads that hold them releases them (D1274).
 /// The state is a process heap block holding a `TOKEN_PRIVILEGES` of those
 /// held, each once.
 #[unsafe(no_mangle)]

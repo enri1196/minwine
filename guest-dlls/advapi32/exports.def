@@ -201,7 +201,7 @@ QueryServiceConfig2W
 ChangeServiceConfigW
 ChangeServiceConfig2W
 DeleteService
-; P08 (D1175)
+; P08 (D1281)
 ; api-ms-win-security-base: forwarded to kernelbase, as Windows does.
 AccessCheckAndAuditAlarmW = kernelbase.AccessCheckAndAuditAlarmW
 AccessCheckByTypeAndAuditAlarmW = kernelbase.AccessCheckByTypeAndAuditAlarmW
@@ -273,7 +273,7 @@ IsValidRelativeSecurityDescriptor = kernelbase.IsValidRelativeSecurityDescriptor
 MakeAbsoluteSD2 = kernelbase.MakeAbsoluteSD2
 RegUnLoadKeyA = kernelbase.RegUnLoadKeyA
 RegUnLoadKeyW = kernelbase.RegUnLoadKeyW
-; advapi32's own (D1175).
+; advapi32's own (D1281).
 AccessCheckAndAuditAlarmA
 AccessCheckByTypeAndAuditAlarmA
 AccessCheckByTypeResultListAndAuditAlarmA

@@ -858,7 +858,7 @@ crate::abi_struct! {
 crate::abi_struct! {
     #[layout(size = 44, x86 = 0x2C, no_padding, plain)]
     /// `REG_TZI_FORMAT`: a time zone's `TZI` value in the registry (Learn,
-    /// `TIME_ZONE_INFORMATION`). kernelbase `timezones.rs` reads it (D1175).
+    /// `TIME_ZONE_INFORMATION`). kernelbase `timezones.rs` reads it (D1281).
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct RegTziFormat {

@@ -1,4 +1,4 @@
-//! ntdll's `A_SHAInit`, `A_SHAUpdate` and `A_SHAFinal` (D1165): SHA-1 over
+//! ntdll's `A_SHAInit`, `A_SHAUpdate` and `A_SHAFinal` (D1275): SHA-1 over
 //! the caller's context.
 //!
 //! ```c
@@ -72,7 +72,7 @@ impl Sha1 {
     }
 
     /// `A_SHAFinal`'s digest. The context starts over, a rule known from
-    /// Wine (D1166).
+    /// Wine (D1276).
     pub fn finish(&mut self) -> [u8; 20] {
         let bits = self.count.wrapping_mul(8);
         self.update(&[0x80]);

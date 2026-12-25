@@ -1,4 +1,4 @@
-; ucrtbase's own C++ runtime functions for m11_b_p01_ucrt_cxx.cpp (D1161):
+; ucrtbase's own C++ runtime functions for m11_b_p01_ucrt_cxx.cpp (D1271):
 ; the program's frames name ucrtbase's `__CxxFrameHandler3`, its throws,
 ; dynamic casts and typeid ucrtbase's functions. memcpy and memset are what
 ; clang's lowering of object copies may call; _except_handler3 is the i686

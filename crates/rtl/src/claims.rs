@@ -1,4 +1,4 @@
-//! The claim of a resource attribute entry (D1163): a
+//! The claim of a resource attribute entry (D1273): a
 //! `CLAIM_SECURITY_ATTRIBUTE_V1` as the relative form an ACE holds
 //! (`CLAIM_SECURITY_ATTRIBUTE_RELATIVE_V1`, `winnt.h`, [MS-DTYP] 2.4.10.1).
 

@@ -1,4 +1,4 @@
-//! What a user can change of a locale (D1171): the LCTYPEs `SetLocaleInfo`
+//! What a user can change of a locale (D1279): the LCTYPEs `SetLocaleInfo`
 //! takes, the values each allows (Learn, "Locale Information Constants" and
 //! the constants' pages), and what other LCTYPEs follow from a changed one
 //! (its table "Closely Related Locale Information Constants").

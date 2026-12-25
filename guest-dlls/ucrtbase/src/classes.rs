@@ -1,5 +1,5 @@
 //! The `_l` forms of the character class functions, the C identifier classes
-//! and `wctrans` (D1161). Each narrow `_l` form is its plain function's core
+//! and `wctrans` (D1271). Each narrow `_l` form is its plain function's core
 //! in the `_locale_t`'s `LC_CTYPE` locale, or in the application's for NULL
 //! (D895); the wide ones read no locale, as their plain functions (D889).
 

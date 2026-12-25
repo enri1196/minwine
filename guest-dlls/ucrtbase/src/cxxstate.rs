@@ -1,4 +1,4 @@
-//! The C++ runtime's other names in ucrtbase (D1161): what vcruntime140
+//! The C++ runtime's other names in ucrtbase (D1271): what vcruntime140
 //! exports too, over ucrtbase's own exception block and state (D913), and
 //! the thread's `set_unexpected` and `_set_se_translator` handlers.
 

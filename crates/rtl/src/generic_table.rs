@@ -1,6 +1,6 @@
 //! Generic tables on splay trees (`RtlInsertElementGenericTable`, ...): the
 //! `RTL_GENERIC_TABLE` of `ntddk.h`. A node is splay links, a link in the
-//! insertion order, and the caller's data on an 8-byte boundary (D1165).
+//! insertion order, and the caller's data on an 8-byte boundary (D1275).
 
 use crate::field;
 use crate::mem::{ListEntry, Memory, list};

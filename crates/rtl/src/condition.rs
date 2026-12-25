@@ -1,5 +1,5 @@
 //! The condition of a conditional ACE, between its text and the bytes that
-//! follow the entry's SID (M11, D1175): `AddConditionalAce` and
+//! follow the entry's SID (M11, D1281): `AddConditionalAce` and
 //! `GetStringConditionFromBinary`.
 //!
 //! The text is `cond-expr` of \[MS-DTYP\] 2.5.1.1 and Learn's "Security

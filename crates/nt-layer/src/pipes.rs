@@ -602,7 +602,7 @@ pub(crate) fn set_information(f: &FileObject, granted: u32, data: &[u8]) -> Resu
     sys::pipe::set_nonblocking(&f.file, completion == pipe::COMPLETE_OPERATION).map_err(|_| NtStatus::UNSUCCESSFUL)
 }
 
-/// `FSCTL_PIPE_IMPERSONATE` (D1175): the calling thread impersonates the
+/// `FSCTL_PIPE_IMPERSONATE` (D1281): the calling thread impersonates the
 /// pipe's client. Every client is the same user (D798), and the level it
 /// asked for is not carried, so it is `SecurityImpersonation`, the level
 /// Learn gives a client that asks for none.

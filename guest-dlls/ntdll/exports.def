@@ -826,7 +826,7 @@ RtlIsNormalizedString
 RtlIdnToAscii
 RtlIdnToNameprepUnicode
 RtlIdnToUnicode
-; P01 (D1161): the C runtime names (crt*.rs). memcpy, memmove and strlen are
+; P01 (D1271): the C runtime names (crt*.rs). memcpy, memmove and strlen are
 ; guest-common's symbols, as memcmp and memset above (D11, D972); the variadic
 ; ones are thunks in ptr.rs.
 __isascii
@@ -987,7 +987,7 @@ wcsstr
 wcstok_s
 wcstol
 wcstombs
-; P03 (D1165): bitmaps, trees, tables, atoms, locks, memory zones, digests
+; P03 (D1275): bitmaps, trees, tables, atoms, locks, memory zones, digests
 ; and compression. RTL_BITMAP_EX's functions are 64-bit ntdll's only.
 A_SHAFinal
 A_SHAInit
@@ -1146,7 +1146,7 @@ RtlUniform
 RtlUnlockMemoryBlockLookaside
 RtlUnlockMemoryZone
 RtlWeaklyEnumerateEntryHashTable
-; P02 (D1163): SIDs, LUIDs and access masks (sid.rs), access control lists
+; P02 (D1273): SIDs, LUIDs and access masks (sid.rs), access control lists
 ; (acl.rs), security descriptors (secdesc.rs, objsec.rs), privileges and token
 ; checks (token.rs), boundary descriptors (boundary.rs). RtlInitializeSidEx is
 ; ptr.rs's thunk.

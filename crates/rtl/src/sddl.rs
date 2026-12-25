@@ -654,7 +654,7 @@ fn sd_part(sd: &[u8], field: usize) -> Option<&[u8]> {
 }
 
 /// SID `s` as the string direction writes it, its alias where it has one
-/// without a domain's help: for the SIDs of a condition (D1175).
+/// without a domain's help: for the SIDs of a condition (D1281).
 pub(crate) fn put_sid(s: &[u8], out: &mut dyn FnMut(u16)) -> Result<(), Error> {
     write_sid(&mut Text { out, units: 0, extra: 0 }, s, None)
 }

@@ -1,5 +1,5 @@
 //! ntdll's `_splitpath`, `_splitpath_s`, `_wsplitpath_s`, `_makepath_s`
-//! and `_wmakepath_s` (M11, D1161) over `crt::splitpath`, by Learn's error
+//! and `_wmakepath_s` (M11, D1271) over `crt::splitpath`, by Learn's error
 //! tables (D780, D865).
 
 use crt::cstring::{self, Char, Mem};

@@ -276,7 +276,7 @@ pub(crate) fn query(
 /// has); another is `STATUS_INVALID_OWNER`. A filesystem that keeps no user
 /// xattrs is `STATUS_NOT_SUPPORTED`: nothing is stored, and nothing is
 /// claimed (D844). So is a symlink reparse point opened itself (D833): the
-/// host keeps no user xattr on a symlink (D1176).
+/// host keeps no user xattr on a symlink (D1282).
 pub(crate) fn set(b: &mut NtLayer, h: Handle, info: u32, descriptor: &[u8]) -> Result<NtReply, NtStatus> {
     let mut want = 0;
     if info & security::DACL != 0 {

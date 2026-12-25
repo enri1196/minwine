@@ -81,7 +81,7 @@ pub fn wctype(name: &[u8]) -> u16 {
 pub const TO_UPPER: u16 = 1;
 pub const TO_LOWER: u16 = 2;
 
-/// `wctrans(name)` (D1161): 0 for a name C does not define.
+/// `wctrans(name)` (D1271): 0 for a name C does not define.
 pub fn wctrans(name: &[u8]) -> u16 {
     match name {
         b"toupper" => TO_UPPER,

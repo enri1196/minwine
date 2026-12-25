@@ -1,5 +1,5 @@
 //! The audit forms of the access checks and the messages of a server's own
-//! objects (M11, D1175). Each needs `SeAuditPrivilege` enabled in the
+//! objects (M11, D1281). Each needs `SeAuditPrivilege` enabled in the
 //! process's primary token (Learn), which only services hold. No token here
 //! holds it, so each fails with `ERROR_PRIVILEGE_NOT_HELD`, as it does for
 //! an ordinary program on Windows. There is no security log to write to: a

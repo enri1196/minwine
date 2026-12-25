@@ -1,6 +1,6 @@
 // level: crt
 //
-// M11, D1163: ntdll's security descriptors in both forms, as the oracle
+// M11, D1273: ntdll's security descriptors in both forms, as the oracle
 // knows them: built, read back, converted, checked. The order of a
 // self-relative descriptor's components is not shown.
 #include "m11_b_p02.h"

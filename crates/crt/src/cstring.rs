@@ -1,4 +1,4 @@
-//! C's string and memory functions over a caller's memory (M11, D1161):
+//! C's string and memory functions over a caller's memory (M11, D1271):
 //! what ntdll exports of `string.h` and `wchar.h`, without a locale, an
 //! `errno` or an invalid parameter handler.
 //!
