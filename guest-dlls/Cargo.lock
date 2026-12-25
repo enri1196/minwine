@@ -1272,6 +1272,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "ole-core"
+version = "0.0.1"
+dependencies = [
+ "com",
+ "nt-types",
+]
+
+[[package]]
 name = "ole32"
 version = "0.0.1"
 dependencies = [
@@ -1279,6 +1287,7 @@ dependencies = [
  "guest-build",
  "guest-common",
  "nt-types",
+ "ole-core",
 ]
 
 [[package]]

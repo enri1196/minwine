@@ -1,0 +1,10 @@
+# M11 (tests/guest-progs/m11_b_p14_embed.c):
+# the default handler, OleCreate* from classes, files and data, static
+# pictures, OleLoad, OleSave and automatic conversion (P14, D1319).
+# Self-checking: it must exit 0 (D49). Rules that the decision marks inferred are
+# checked as minwine's own answers.
+exe = m11_b_p14_embed.exe
+since = M11
+oracle = no
+profiles = no-display
+timeout-seconds = 60
