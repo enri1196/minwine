@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-05
 - **Milestone:** M8b
-- **Amended by:** —
+- **Amended by:** D1329
 - **Superseded by:** —
 
 Recorded 2026-11-05 before this continuation's source edits. User approval:

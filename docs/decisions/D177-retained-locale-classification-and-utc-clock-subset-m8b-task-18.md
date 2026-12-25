@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-05
 - **Milestone:** M8b
-- **Amended by:** D192, D206
+- **Amended by:** D192, D206, D1329
 - **Superseded by:** —
 
 Recorded 2026-11-05 before implementation. D107 and the Task 18 assignment

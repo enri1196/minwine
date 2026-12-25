@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-24
 - **Milestone:** M11
-- **Amended by:** D1272
+- **Amended by:** D1272, D1329
 - **Superseded by:** —
 
 ntdll exports the 158 C runtime names it lacked (string, memory, wide
