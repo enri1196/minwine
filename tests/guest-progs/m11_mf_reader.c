@@ -16,6 +16,8 @@
 //   mp4     the H.264 frames as RGB32
 //   threads one thread sets the current media type while another reads it:
 //           each type read is whole, and no reference is lost (D1331)
+//   samples one thread adds and removes a sample's buffers while another reads
+//           and joins them: each buffer read is whole (D1333)
 //   counts  every reference on the byte stream and the callback is released
 //
 // Self-checking: "<check>: ok" or "<check>: FAIL (got, wanted)"; exits with
@@ -472,6 +474,88 @@ static void threads(void) {
     check("threads.stream_refs", s.refs, 1);
 }
 
+typedef struct {
+    IMFSample *s;
+    LONG stop, failed;
+} Filler;
+
+static DWORD WINAPI fill_sample(void *p) {
+    Filler *f = p;
+    for (int i = 0; !InterlockedCompareExchange(&f->stop, 0, 0); i++) {
+        IMFMediaBuffer *b = NULL;
+        BYTE *data;
+        if (MFCreateMemoryBuffer(16, &b) != S_OK || IMFMediaBuffer_Lock(b, &data, NULL, NULL) != S_OK) {
+            InterlockedIncrement(&f->failed);
+            continue;
+        }
+        memset(data, 'x', 5);
+        IMFMediaBuffer_Unlock(b);
+        if (IMFMediaBuffer_SetCurrentLength(b, 5) != S_OK || IMFSample_AddBuffer(f->s, b) != S_OK ||
+            IMFSample_SetSampleTime(f->s, i) != S_OK)
+            InterlockedIncrement(&f->failed);
+        IMFMediaBuffer_Release(b);
+        if (i % 3 == 1)
+            IMFSample_RemoveBufferByIndex(f->s, 0);
+        if (i % 3 == 2)
+            IMFSample_RemoveAllBuffers(f->s);
+    }
+    return 0;
+}
+
+/// Whether `b` holds a whole number of the filler's fives, all 'x'.
+static int whole(IMFMediaBuffer *b) {
+    BYTE *data;
+    DWORD len = 0;
+    if (IMFMediaBuffer_Lock(b, &data, NULL, &len) != S_OK)
+        return 0;
+    int ok = len % 5 == 0;
+    for (DWORD i = 0; i < len; i++)
+        ok &= data[i] == 'x';
+    IMFMediaBuffer_Unlock(b);
+    return ok;
+}
+
+static void samples(void) {
+    IMFSample *s = NULL;
+    IMFMediaBuffer *copy = NULL;
+    HR("samples.create", MFCreateSample(&s), S_OK);
+    HR("samples.copy_create", MFCreateMemoryBuffer(256, &copy), S_OK);
+    if (!s || !copy)
+        return;
+    Filler f = {s, 0, 0};
+    HANDLE t = CreateThread(NULL, 0, fill_sample, &f, 0, NULL);
+    check("samples.started", t != NULL, 1);
+    int bad = 0;
+    DWORD start = GetTickCount();
+    for (int i = 0; i < 20000 || GetTickCount() - start < 500; i++) {
+        IMFMediaBuffer *b = NULL;
+        DWORD n = 0;
+        HRESULT h = IMFSample_GetBufferByIndex(s, 0, &b);
+        if (h == S_OK) {
+            bad += !whole(b);
+            IMFMediaBuffer_Release(b);
+        } else
+            bad += h != E_INVALIDARG;
+        bad += IMFSample_GetTotalLength(s, &n) != S_OK || n % 5;
+        bad += IMFSample_CopyToBuffer(s, copy) != S_OK || !whole(copy);
+        if (i % 4 == 0) {
+            h = IMFSample_ConvertToContiguousBuffer(s, &b);
+            if (h == S_OK) {
+                bad += !whole(b);
+                IMFMediaBuffer_Release(b);
+            } else
+                bad += h != E_UNEXPECTED;
+        }
+    }
+    InterlockedExchange(&f.stop, 1);
+    WaitForSingleObject(t, INFINITE);
+    CloseHandle(t);
+    check("samples.buffers_read_whole", bad, 0);
+    check("samples.buffers_added", f.failed, 0);
+    check("samples.copy_release", IMFMediaBuffer_Release(copy), 0);
+    check("samples.sample_release", IMFSample_Release(s), 0);
+}
+
 int main(void) {
     setvbuf(stdout, NULL, _IONBF, 0);
     HR("startup", MFStartup(MF_VERSION, 0), S_OK);
@@ -479,6 +563,7 @@ int main(void) {
     async();
     mp4();
     threads();
+    samples();
     MFShutdown();
     printf("%s\n", failures ? "m11 mf reader: fail" : "m11 mf reader: pass");
     return failures > 255 ? 255 : failures;

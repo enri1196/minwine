@@ -2,7 +2,8 @@
 # source reader over the program's own IMFByteStream read to its end: the
 # WMV2 video twice (a seek between), the WMAv2 audio, the video again through
 # IMFSourceReaderCallback, and an MP4's H.264; then one thread sets the
-# current media type while another reads it (D1331). One second each
+# current media type while another reads it (D1331), and one adds and removes a
+# sample's buffers while another reads and joins them (D1333). One second each
 # (tests/fixtures/media/), compiled into the program. Samples are counted,
 # nothing is played or shown. The checks are Microsoft's documentation's and
 # the streams' own facts; no native run is filed. No golden: Wine is not the

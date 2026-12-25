@@ -27,7 +27,10 @@ pub mod ptr;
 pub mod sample;
 pub mod store;
 
-use mfcore::hr;
+use mfcore::{Guid, hr};
+use nt_types::Ptr;
+
+use crate::ptr::GuestPtr;
 
 const DLL_PROCESS_ATTACH: u32 = 1;
 
@@ -64,36 +67,31 @@ pub extern "system" fn MFShutdown() -> u32 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn MFCreateAttributes(out: nt_types::Ptr, _initial: u32) -> u32 {
-    let out = nt_types::wide(out);
+pub extern "system" fn MFCreateAttributes(out: GuestPtr<Ptr>, _initial: u32) -> u32 {
     attrs::create_attributes(out)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn MFCreateMediaType(out: nt_types::Ptr) -> u32 {
-    let out = nt_types::wide(out);
+pub extern "system" fn MFCreateMediaType(out: GuestPtr<Ptr>) -> u32 {
     attrs::create_media_type(out)
 }
 
 /// `HRESULT MFCreateSample(IMFSample **ppIMFSample)` (D1005).
 #[unsafe(no_mangle)]
-pub extern "system" fn MFCreateSample(out: nt_types::Ptr) -> u32 {
-    let out = nt_types::wide(out);
+pub extern "system" fn MFCreateSample(out: GuestPtr<Ptr>) -> u32 {
     sample::create_sample(out)
 }
 
 /// `HRESULT MFCreateMemoryBuffer(DWORD cbMaxLength, IMFMediaBuffer **ppBuffer)` (D1005).
 #[unsafe(no_mangle)]
-pub extern "system" fn MFCreateMemoryBuffer(max: u32, out: nt_types::Ptr) -> u32 {
-    let out = nt_types::wide(out);
+pub extern "system" fn MFCreateMemoryBuffer(max: u32, out: GuestPtr<Ptr>) -> u32 {
     sample::create_memory_buffer(max, out)
 }
 
 /// `HRESULT MFCreateAlignedMemoryBuffer(DWORD cbMaxLength, DWORD cbAligment,
 /// IMFMediaBuffer **ppBuffer)` (D1005).
 #[unsafe(no_mangle)]
-pub extern "system" fn MFCreateAlignedMemoryBuffer(max: u32, align: u32, out: nt_types::Ptr) -> u32 {
-    let out = nt_types::wide(out);
+pub extern "system" fn MFCreateAlignedMemoryBuffer(max: u32, align: u32, out: GuestPtr<Ptr>) -> u32 {
     sample::create_aligned(max, align, out)
 }
 
@@ -102,37 +100,27 @@ pub extern "system" fn MFCreateAlignedMemoryBuffer(max: u32, align: u32, out: nt
 /// **ppBuffer)` (D1006).
 #[unsafe(no_mangle)]
 pub extern "system" fn MFCreateDXGISurfaceBuffer(
-    riid: nt_types::Ptr,
-    surface: nt_types::Ptr,
+    riid: GuestPtr<Guid>,
+    surface: Ptr,
     sub: u32,
     bottom_up: u32,
-    out: nt_types::Ptr,
+    out: GuestPtr<Ptr>,
 ) -> u32 {
-    let (riid, surface, out) = (nt_types::wide(riid), nt_types::wide(surface), nt_types::wide(out));
     dxgibuf::create(riid, surface, sub, bottom_up, out)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn MFCreateDXGIDeviceManager(token: nt_types::Ptr, out: nt_types::Ptr) -> u32 {
-    let (token, out) = (nt_types::wide(token), nt_types::wide(out));
+pub extern "system" fn MFCreateDXGIDeviceManager(token: GuestPtr<u32>, out: GuestPtr<Ptr>) -> u32 {
     dxgi::create(token, out)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn MFCreateAsyncResult(
-    object: nt_types::Ptr,
-    callback: nt_types::Ptr,
-    state: nt_types::Ptr,
-    out: nt_types::Ptr,
-) -> u32 {
-    let (object, callback, state, out) =
-        (nt_types::wide(object), nt_types::wide(callback), nt_types::wide(state), nt_types::wide(out));
+pub extern "system" fn MFCreateAsyncResult(object: Ptr, callback: Ptr, state: Ptr, out: GuestPtr<Ptr>) -> u32 {
     asyncres::create(object, callback, state, out)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn MFInvokeCallback(result: nt_types::Ptr) -> u32 {
-    let result = nt_types::wide(result);
+pub extern "system" fn MFInvokeCallback(result: Ptr) -> u32 {
     asyncres::invoke(result)
 }
 
@@ -144,14 +132,13 @@ pub extern "system" fn MFllMulDiv(a: i64, b: i64, c: i64, d: i64) -> i64 {
 
 /// `HRESULT MFGetStrideForBitmapInfoHeader(DWORD format, DWORD dwWidth, LONG *pStride)`.
 #[unsafe(no_mangle)]
-pub extern "system" fn MFGetStrideForBitmapInfoHeader(format: u32, width: u32, out: nt_types::Ptr) -> u32 {
-    let out = nt_types::wide(out);
-    if out == 0 {
+pub extern "system" fn MFGetStrideForBitmapInfoHeader(format: u32, width: u32, out: GuestPtr<i32>) -> u32 {
+    if out.is_null() {
         return hr::E_POINTER;
     }
     // A refused format or width stores 0 (D1006, native run 50537807182).
     let s = mfcore::stride(format, width);
-    ptr::write_u32(out, s.unwrap_or(0) as u32);
+    out.write(s.unwrap_or(0));
     if s.is_some() { hr::S_OK } else { hr::MF_E_INVALIDMEDIATYPE }
 }
 
@@ -159,16 +146,15 @@ pub extern "system" fn MFGetStrideForBitmapInfoHeader(format: u32, width: u32, o
 /// LONG lSrcStride, DWORD dwWidthInBytes, DWORD dwLines)`.
 #[unsafe(no_mangle)]
 pub extern "system" fn MFCopyImage(
-    dst: nt_types::Ptr,
+    dst: GuestPtr<u8>,
     dst_stride: i32,
-    src: nt_types::Ptr,
+    src: GuestPtr<u8>,
     src_stride: i32,
     width: u32,
     lines: u32,
 ) -> u32 {
-    let (dst, src) = (nt_types::wide(dst), nt_types::wide(src));
     for (d, s) in mfcore::rows(dst_stride, src_stride, lines) {
-        ptr::copy(dst.wrapping_add_signed(d), src.wrapping_add_signed(s), u64::from(width));
+        ptr::copy(dst.addr().wrapping_add_signed(d), src.addr().wrapping_add_signed(s), u64::from(width));
     }
     hr::S_OK
 }

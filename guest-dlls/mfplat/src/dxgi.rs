@@ -6,39 +6,43 @@
 
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
-use mfcore::hr;
 use mfcore::ids::{IID_ID3D11DEVICE, IID_IMFDXGIDEVICEMANAGER, IID_IUNKNOWN};
+use mfcore::{Guid, hr};
 
 use crate::com;
 use crate::f;
-use crate::imports::{self as k, HeapBlock};
-use crate::ptr;
-use crate::ptr::GuestPtr;
-use guest_common::field;
-use nt_types::narrow;
+use crate::imports::{self as k, GuestMutex, GuestMutexGuard, HeapBlock};
+use crate::ptr::{self, GuestPtr};
+use guest_common::{field, locked_field};
+use nt_types::{Ptr, narrow, wide};
 
-/// A device manager, a zeroed process-heap block whose address the
-/// program holds; reached only through `GuestPtr` projections.
+/// What of a device manager changes after the program has it.
+#[repr(C)]
+pub struct State {
+    /// The ID3D11Device, with our reference, 0 before ResetDevice.
+    pub device: u64,
+    pub generation: u32,
+    pub _pad: u32,
+    /// Open handles, one bit per slot.
+    pub open: u64,
+    /// The handle holding the device's lock, 0 for none, and its lock count.
+    pub holder: u64,
+    pub depth: u64,
+}
+
+/// A device manager: a zeroed process-heap block the program holds. `vtbl`
+/// and `token` are set before the program has it and only read after, `refs`
+/// changes atomically, and `state` needs its lock (D1331).
 #[repr(C)]
 pub struct Mgr {
     pub vtbl: u64,
     pub refs: u32,
-    pub _pad: u32,
-    /// The ID3D11Device, with our reference, 0 before ResetDevice.
-    pub device: u64,
     pub token: u32,
-    pub generation: u32,
-    /// Open handles, one bit per slot.
-    pub open: u64,
-    /// The handle holding the lock, 0 for none, and its lock count.
-    pub holder: u64,
-    pub depth: u64,
-    pub cs: [u8; 40],
+    pub state: GuestMutex<State>,
 }
 
-fn at(o: u64) -> GuestPtr<Mgr> {
-    GuestPtr::new(o)
-}
+/// The program can see the block's size (D688 rule 3).
+const _: () = assert!(size_of::<Mgr>() == 96);
 
 static VTBL: AtomicU64 = AtomicU64::new(0);
 static TOKENS: AtomicU32 = AtomicU32::new(0x1d9_0000);
@@ -62,206 +66,200 @@ pub fn init() -> bool {
 
 /// `HRESULT MFCreateDXGIDeviceManager(UINT *resetToken,
 /// IMFDXGIDeviceManager **ppDeviceManager)`.
-pub fn create(token_out: u64, out: u64) -> u32 {
-    if token_out == 0 || out == 0 {
+pub fn create(token_out: GuestPtr<u32>, out: GuestPtr<Ptr>) -> u32 {
+    if token_out.is_null() || out.is_null() {
         return hr::E_POINTER;
     }
     let Some(o) = HeapBlock::new_zeroed(size_of::<Mgr>() as u64) else {
-        ptr::write_ptr(out, 0);
+        out.write(0);
         return hr::E_OUTOFMEMORY;
     };
-    let o = o.into_raw();
+    let this = GuestPtr::<Mgr>::new(o.into_raw());
     let token = TOKENS.fetch_add(0x10_0001, Ordering::AcqRel);
-    ptr::write_ptr(o, VTBL.load(Ordering::Acquire));
-    field!(at(o), Mgr.refs).write(1);
-    field!(at(o), Mgr.token).write(token);
-    field!(at(o), Mgr.generation).write(1);
-    com::cs_init(field!(at(o), Mgr.cs).addr());
-    ptr::write_u32(token_out, token);
-    ptr::write_ptr(out, o);
+    ptr::write_ptr(this.addr(), VTBL.load(Ordering::Acquire));
+    field!(this, Mgr.refs).write(1);
+    field!(this, Mgr.token).write(token);
+    field!(this, Mgr.state).init();
+    let state = field!(this, Mgr.state).lock();
+    locked_field!(state, State.generation).write(1);
+    drop(state);
+    token_out.write(token);
+    out.write(this.arg());
     hr::S_OK
 }
 
-extern "system" fn query_interface(this: nt_types::Ptr, iid: nt_types::Ptr, out: nt_types::Ptr) -> u32 {
-    let (this, iid, out) = (nt_types::wide(this), nt_types::wide(iid), nt_types::wide(out));
+extern "system" fn query_interface(this: GuestPtr<Mgr>, iid: GuestPtr<Guid>, out: GuestPtr<Ptr>) -> u32 {
     com::qi(this, iid, out, &[IID_IUNKNOWN, IID_IMFDXGIDEVICEMANAGER], add_ref)
 }
 
-extern "system" fn add_ref(this: nt_types::Ptr) -> u32 {
-    let this = nt_types::wide(this);
-    ptr::fetch_add_u32(field!(at(this), Mgr.refs).addr(), 1).wrapping_add(1)
+extern "system" fn add_ref(this: GuestPtr<Mgr>) -> u32 {
+    ptr::fetch_add_u32(field!(this, Mgr.refs).addr(), 1).wrapping_add(1)
 }
 
-extern "system" fn release(this: nt_types::Ptr) -> u32 {
-    let this = nt_types::wide(this);
-    let n = ptr::fetch_add_u32(field!(at(this), Mgr.refs).addr(), u32::MAX).wrapping_sub(1);
+extern "system" fn release(this: GuestPtr<Mgr>) -> u32 {
+    let n = ptr::fetch_add_u32(field!(this, Mgr.refs).addr(), u32::MAX).wrapping_sub(1);
     if n == 0 {
-        com::release(field!(at(this), Mgr.device).read());
-        com::cs_delete(field!(at(this), Mgr.cs).addr());
-        drop(HeapBlock::from_raw(this));
+        let state = field!(this, Mgr.state).lock();
+        let device = locked_field!(state, State.device).read();
+        drop(state);
+        com::release(device);
+        field!(this, Mgr.state).delete();
+        drop(HeapBlock::from_raw(this.addr()));
     }
     n
 }
 
-fn locked<R>(this: u64, f: impl FnOnce() -> R) -> R {
-    com::cs_enter(field!(at(this), Mgr.cs).addr());
-    let r = f();
-    com::cs_leave(field!(at(this), Mgr.cs).addr());
-    r
-}
-
 /// The state of handle `h`: S_OK when open on the current device.
-fn check(this: u64, h: u64) -> u32 {
+fn check(state: &GuestMutexGuard<State>, h: u64) -> u32 {
     let slot = (h & 0xff).wrapping_sub(1);
-    if h == 0 || slot >= 64 || field!(at(this), Mgr.open).read() & (1 << slot) == 0 {
+    if h == 0 || slot >= 64 || locked_field!(state, State.open).read() & (1 << slot) == 0 {
         return hr::E_HANDLE;
     }
-    if (h >> 8) as u32 != field!(at(this), Mgr.generation).read() {
+    if (h >> 8) as u32 != locked_field!(state, State.generation).read() {
         return hr::MF_E_DXGI_NEW_VIDEO_DEVICE;
     }
     hr::S_OK
 }
 
-extern "system" fn open_device_handle(this: nt_types::Ptr, out: nt_types::Ptr) -> u32 {
-    let (this, out) = (nt_types::wide(this), nt_types::wide(out));
-    if out == 0 {
+extern "system" fn open_device_handle(this: GuestPtr<Mgr>, out: GuestPtr<Ptr>) -> u32 {
+    if out.is_null() {
         return hr::E_POINTER;
     }
-    locked(this, || {
-        if field!(at(this), Mgr.device).read() == 0 {
-            return hr::MF_E_DXGI_DEVICE_NOT_INITIALIZED;
-        }
-        let open = field!(at(this), Mgr.open).read();
-        if open == u64::MAX {
-            com::once(4, &[b"mfplat: more than 64 device handles open at once (D1002)"]);
-            return hr::E_OUTOFMEMORY;
-        }
-        let slot = (!open).trailing_zeros() as u64;
-        field!(at(this), Mgr.open).write(open | 1 << slot);
-        ptr::write_ptr(out, u64::from(field!(at(this), Mgr.generation).read()) << 8 | (slot + 1));
-        hr::S_OK
-    })
+    let state = field!(this, Mgr.state).lock();
+    if locked_field!(state, State.device).read() == 0 {
+        return hr::MF_E_DXGI_DEVICE_NOT_INITIALIZED;
+    }
+    let open = locked_field!(state, State.open).read();
+    if open == u64::MAX {
+        com::once(4, &[b"mfplat: more than 64 device handles open at once (D1002)"]);
+        return hr::E_OUTOFMEMORY;
+    }
+    let slot = (!open).trailing_zeros() as u64;
+    locked_field!(state, State.open).write(open | 1 << slot);
+    let generation = locked_field!(state, State.generation).read();
+    out.write(narrow(u64::from(generation) << 8 | (slot + 1)));
+    hr::S_OK
 }
 
-extern "system" fn close_device_handle(this: nt_types::Ptr, h: nt_types::Ptr) -> u32 {
-    let (this, h) = (nt_types::wide(this), nt_types::wide(h));
-    locked(this, || {
-        let r = check(this, h);
-        if r == hr::E_HANDLE {
-            return r;
-        }
-        let slot = (h & 0xff) - 1;
-        field!(at(this), Mgr.open).write(field!(at(this), Mgr.open).read() & !(1 << slot));
-        if field!(at(this), Mgr.holder).read() == h {
-            field!(at(this), Mgr.holder).write(0);
-            field!(at(this), Mgr.depth).write(0);
-        }
-        hr::S_OK
-    })
+extern "system" fn close_device_handle(this: GuestPtr<Mgr>, h: Ptr) -> u32 {
+    let h = wide(h);
+    let state = field!(this, Mgr.state).lock();
+    let r = check(&state, h);
+    if r == hr::E_HANDLE {
+        return r;
+    }
+    let slot = (h & 0xff) - 1;
+    let open = locked_field!(state, State.open);
+    open.write(open.read() & !(1 << slot));
+    if locked_field!(state, State.holder).read() == h {
+        locked_field!(state, State.holder).write(0);
+        locked_field!(state, State.depth).write(0);
+    }
+    hr::S_OK
 }
 
-extern "system" fn test_device(this: nt_types::Ptr, h: nt_types::Ptr) -> u32 {
-    let (this, h) = (nt_types::wide(this), nt_types::wide(h));
-    locked(this, || check(this, h))
+extern "system" fn test_device(this: GuestPtr<Mgr>, h: Ptr) -> u32 {
+    let state = field!(this, Mgr.state).lock();
+    check(&state, wide(h))
 }
 
 /// The device, with a reference, if `h` is good.
-fn device_for(this: u64, h: u64) -> Result<u64, u32> {
-    locked(this, || {
-        let r = check(this, h);
-        if r != hr::S_OK {
-            return Err(r);
-        }
-        let d = field!(at(this), Mgr.device).read();
-        com::add_ref(d);
-        Ok(d)
-    })
+fn device_for(this: GuestPtr<Mgr>, h: Ptr) -> Result<u64, u32> {
+    let state = field!(this, Mgr.state).lock();
+    let r = check(&state, wide(h));
+    if r != hr::S_OK {
+        return Err(r);
+    }
+    let d = locked_field!(state, State.device).read();
+    com::add_ref(d);
+    Ok(d)
 }
 
-extern "system" fn get_video_service(
-    this: nt_types::Ptr,
-    h: nt_types::Ptr,
-    iid: nt_types::Ptr,
-    out: nt_types::Ptr,
-) -> u32 {
-    let (this, h, iid, out) = (nt_types::wide(this), nt_types::wide(h), nt_types::wide(iid), nt_types::wide(out));
-    if out == 0 {
+extern "system" fn get_video_service(this: GuestPtr<Mgr>, h: Ptr, iid: GuestPtr<Guid>, out: GuestPtr<Ptr>) -> u32 {
+    if out.is_null() {
         return hr::E_POINTER;
     }
     match device_for(this, h) {
         Ok(d) => {
-            let r = com::query_interface(d, iid, out);
+            let r = com::query_interface(d, iid.addr(), out.addr());
             com::release(d);
             r
         }
         Err(e) => {
-            ptr::write_ptr(out, 0);
+            out.write(0);
             e
         }
     }
 }
 
+/// Take the device's lock for handle `h` if no other handle has it: whether
+/// it did. Err: `h` is not good.
+fn try_hold(this: GuestPtr<Mgr>, h: u64) -> Result<bool, u32> {
+    let state = field!(this, Mgr.state).lock();
+    let r = check(&state, h);
+    if r != hr::S_OK {
+        return Err(r);
+    }
+    let holder = locked_field!(state, State.holder);
+    if holder.read() != 0 && holder.read() != h {
+        return Ok(false);
+    }
+    holder.write(h);
+    let depth = locked_field!(state, State.depth);
+    depth.write(depth.read() + 1);
+    Ok(true)
+}
+
 extern "system" fn lock_device(
-    this: nt_types::Ptr,
-    h: nt_types::Ptr,
-    iid: nt_types::Ptr,
-    out: nt_types::Ptr,
+    this: GuestPtr<Mgr>,
+    h: Ptr,
+    iid: GuestPtr<Guid>,
+    out: GuestPtr<Ptr>,
     block: u32,
 ) -> u32 {
-    let (this, h, iid, out) = (nt_types::wide(this), nt_types::wide(h), nt_types::wide(iid), nt_types::wide(out));
-    if out == 0 {
+    if out.is_null() {
         return hr::E_POINTER;
     }
     loop {
-        let r = locked(this, || {
-            let r = check(this, h);
-            if r != hr::S_OK {
-                return Some(r);
+        let r = match try_hold(this, wide(h)) {
+            Ok(true) => break,
+            Ok(false) if block != 0 => {
+                k::Sleep(1);
+                continue;
             }
-            let holder = field!(at(this), Mgr.holder).read();
-            if holder != 0 && holder != h {
-                return if block == 0 { Some(hr::MF_E_DXGI_VIDEO_DEVICE_LOCKED) } else { None };
-            }
-            field!(at(this), Mgr.holder).write(h);
-            field!(at(this), Mgr.depth).write(field!(at(this), Mgr.depth).read() + 1);
-            Some(hr::S_OK)
-        });
-        match r {
-            Some(hr::S_OK) => break,
-            Some(e) => {
-                ptr::write_ptr(out, 0);
-                return e;
-            }
-            None => k::Sleep(1),
-        }
+            Ok(false) => hr::MF_E_DXGI_VIDEO_DEVICE_LOCKED,
+            Err(e) => e,
+        };
+        out.write(0);
+        return r;
     }
-    let r = get_video_service(narrow(this), narrow(h), narrow(iid), narrow(out));
+    let r = get_video_service(this, h, iid, out);
     if r != hr::S_OK {
-        unlock_device(narrow(this), narrow(h), 0);
+        unlock_device(this, h, 0);
     }
     r
 }
 
-extern "system" fn unlock_device(this: nt_types::Ptr, h: nt_types::Ptr, _save_state: u32) -> u32 {
-    let (this, h) = (nt_types::wide(this), nt_types::wide(h));
-    locked(this, || {
-        if field!(at(this), Mgr.holder).read() != h || h == 0 {
-            return hr::E_INVALIDARG;
-        }
-        let d = field!(at(this), Mgr.depth).read() - 1;
-        field!(at(this), Mgr.depth).write(d);
-        if d == 0 {
-            field!(at(this), Mgr.holder).write(0);
-        }
-        hr::S_OK
-    })
+extern "system" fn unlock_device(this: GuestPtr<Mgr>, h: Ptr, _save_state: u32) -> u32 {
+    let h = wide(h);
+    let state = field!(this, Mgr.state).lock();
+    if locked_field!(state, State.holder).read() != h || h == 0 {
+        return hr::E_INVALIDARG;
+    }
+    let depth = locked_field!(state, State.depth);
+    let d = depth.read() - 1;
+    depth.write(d);
+    if d == 0 {
+        locked_field!(state, State.holder).write(0);
+    }
+    hr::S_OK
 }
 
 /// ResetDevice: `device` must be a Direct3D 11 device and `token` this
 /// manager's. The old handles go stale.
-extern "system" fn reset_device(this: nt_types::Ptr, device: nt_types::Ptr, token: u32) -> u32 {
-    let (this, device) = (nt_types::wide(this), nt_types::wide(device));
-    if device == 0 || token != field!(at(this), Mgr.token).read() {
+extern "system" fn reset_device(this: GuestPtr<Mgr>, device: Ptr, token: u32) -> u32 {
+    let device = wide(device);
+    if device == 0 || token != field!(this, Mgr.token).read() {
         return hr::E_INVALIDARG;
     }
     let mut iid = IID_ID3D11DEVICE;
@@ -269,14 +267,14 @@ extern "system" fn reset_device(this: nt_types::Ptr, device: nt_types::Ptr, toke
     if com::query_interface(device, ptr::addr_of(&mut iid), ptr::addr_of(&mut d3d)) != hr::S_OK || d3d == 0 {
         return hr::E_INVALIDARG;
     }
-    let old = locked(this, || {
-        let old = field!(at(this), Mgr.device).read();
-        field!(at(this), Mgr.device).write(d3d);
-        field!(at(this), Mgr.generation).write(field!(at(this), Mgr.generation).read().wrapping_add(1) & 0xff_ffff);
-        field!(at(this), Mgr.holder).write(0);
-        field!(at(this), Mgr.depth).write(0);
-        old
-    });
+    let state = field!(this, Mgr.state).lock();
+    let old = locked_field!(state, State.device).read();
+    locked_field!(state, State.device).write(d3d);
+    let generation = locked_field!(state, State.generation);
+    generation.write(generation.read().wrapping_add(1) & 0xff_ffff);
+    locked_field!(state, State.holder).write(0);
+    locked_field!(state, State.depth).write(0);
+    drop(state);
     com::release(old);
     hr::S_OK
 }

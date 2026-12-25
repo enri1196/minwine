@@ -259,6 +259,19 @@ impl<T, I: SectionImports> GuestPtr<GuestMutex<T, I>> {
         GuestMutexGuard { mutex: self, thread: PhantomData }
     }
 
+    /// Take the lock for the program, which holds it after this call returns
+    /// (`IMFAttributes::LockStore`).
+    pub fn lock_for_program(self) {
+        core::mem::forget(self.lock());
+    }
+
+    /// Let go of the lock once, where the program asks to: the end of
+    /// [`lock_for_program`](Self::lock_for_program), which only the program
+    /// can match with its start.
+    pub fn unlock_for_program(self) {
+        I::leave(self.section());
+    }
+
     /// End the lock, once nothing can take it any more.
     pub fn delete(self) {
         I::delete(self.section());
