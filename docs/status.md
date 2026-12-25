@@ -2401,6 +2401,10 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   and `ComboBoxEx32` (M11, D1224), in both widths; corrected after a run on Windows
   (D1232, D1233, D1234). comctl32's window classes are there once the DLL is loaded,
   before any `InitCommonControlsEx` (D1231).
+- A combo box with an edit control takes its keys there (M11, D1235), in both widths: F4,
+  the arrows, the page keys, ALT with an arrow, and RETURN and ESC while the list is open,
+  which a dialog's buttons then do not get. The extended user interface works, and TAB in
+  a dialog goes on from the edit control (D1236).
 - `gameux.dll` (M11, D1209, D1264), in both widths: the Games Explorer's class, which BioShock
   asks at its start whether the user may play it. It answers S_OK to every call, as Windows
   Server 2025 does. Registered games are kept in the registry

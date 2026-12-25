@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-22
 - **Milestone:** M9
-- **Amended by:** D446, D1206
+- **Amended by:** D446, D1206, D1235
 - **Superseded by:** —
 
 **Decision.** user32's DefWindowProc turns keys into system commands as
