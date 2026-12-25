@@ -2,7 +2,7 @@
 //! object, the context of the call being served, cancellation, message
 //! filters, the logical thread, and the standard marshaler as an object.
 
-use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use core::sync::atomic::{AtomicU32, Ordering};
 
 use com::guid::{
     CLSID_STDMARSHAL, IID_ICANCELMETHODCALLS, IID_ICOMTHREADINGINFO, IID_ICONTEXTCALLBACK, IID_IMARSHAL,
@@ -11,7 +11,8 @@ use com::guid::{
 use com::hr;
 use com::objref;
 use guest_common::field;
-use guest_common::object::{self, Answer, Class, Com, OK, check, code, create};
+use guest_common::object::{self, Answer, Class, Com, OK, Shared, check, code, create};
+use guest_common::sync::SpinLock;
 use guest_common::{interface, invoke};
 use nt_types::abi::{
     CallInterfaceInfo, Guid, ICancelMethodCallsVtbl, IComThreadingInfoVtbl, IContextCallbackVtbl, IMarshalVtbl,
@@ -20,7 +21,7 @@ use nt_types::abi::{
 use nt_types::{Ptr, narrow, wide};
 
 use crate::apt::{self, CONTEXT, GEN, KIND, MTA, NA, TID};
-use crate::base::{self, lock, read_guid, ts, write_guid};
+use crate::base::{self, read_guid, ts, write_guid};
 use crate::call::{self, CallRecord, rec};
 use crate::imports::{self as k, ProcessHeap};
 use crate::marshal;
@@ -402,31 +403,73 @@ pub extern "system" fn CoRevertToSelf() -> u32 {
 
 // ------------------------------------------------------------ cancellation
 
-/// What another thread may ask of a thread's cancellation: its id, how
-/// often it was enabled, its cancel object, and a number that changes with
-/// the object. A thread takes a slot when it first needs one.
+/// What another thread may ask of a thread's cancellation: how often it was
+/// enabled, and its cancel object. A thread has one from its first need to
+/// its end, in a list without a limit.
+#[derive(Debug)]
 struct Cancel {
-    tid: AtomicU32,
+    tid: u32,
     on: AtomicU32,
-    object: AtomicU64,
-    turn: AtomicU32,
+    object: SpinLock<Option<Shared<Held>>>,
+    next: Link,
+}
+type Link = SpinLock<Option<Shared<Cancel>>>;
+
+/// The first of the list. Its lock is the whole list's; nothing of the
+/// program's runs and nothing is allocated while it is held.
+static CANCEL: Link = SpinLock::new(None);
+
+/// A program's cancel object behind a count of combase's own, which a lock
+/// can be held for: the object's `AddRef` and `Release` are the program's.
+#[derive(Debug)]
+struct Held(Com);
+
+/// A counted value without an interface.
+macro_rules! counted {
+    ($($t:ty),*) => { $(impl Class for $t {
+        type Heads = [Ptr; 1];
+        type Heap = ProcessHeap;
+        fn heads() -> [Ptr; 1] {
+            [object::inner_vtable::<$t>()]
+        }
+        fn find(&self, _iid: &[u8; 16]) -> Option<usize> {
+            None
+        }
+    })* };
+}
+counted!(Cancel, Held);
+
+/// Thread `tid`'s, from the list that begins with `first`; the one before it
+/// too.
+fn find_cancel(first: &Option<Shared<Cancel>>, tid: u32) -> Option<(Option<Shared<Cancel>>, Shared<Cancel>)> {
+    let (mut before, mut at) = (None, first.clone());
+    while let Some(c) = at {
+        if c.tid == tid {
+            return Some((before, c));
+        }
+        at = c.next.with(|n| n.clone());
+        before = Some(c);
+    }
+    None
 }
 
-static CANCEL: [Cancel; 128] = [const {
-    Cancel { tid: AtomicU32::new(0), on: AtomicU32::new(0), object: AtomicU64::new(0), turn: AtomicU32::new(0) }
-}; 128];
-
-/// The slot of thread `tid`, which `make` takes for it.
-fn cancel_slot(tid: u32, make: bool) -> Option<&'static Cancel> {
-    let _g = lock();
-    let of = |t: u32| CANCEL.iter().find(|c| c.tid.load(Ordering::Acquire) == t);
-    of(tid).or_else(|| of(0).filter(|_| make).inspect(|c| c.tid.store(tid, Ordering::Release)))
+fn cancel_of(tid: u32) -> Option<Shared<Cancel>> {
+    CANCEL.with(|first| find_cancel(first, tid)).map(|(_, c)| c)
 }
 
-/// Give a thread's cancel object back or take it away, with its reference.
-fn swap_cancel(c: &Cancel, new: u64) -> Option<Com> {
-    c.turn.fetch_add(1, Ordering::AcqRel);
-    Com::from_raw(c.object.swap(new, Ordering::AcqRel))
+/// This thread's, made when there is none.
+fn own_cancel() -> Result<Shared<Cancel>, u32> {
+    let tid = k::GetCurrentThreadId();
+    if let Some(c) = cancel_of(tid) {
+        return Ok(c);
+    }
+    let new = Cancel { tid, on: AtomicU32::new(0), object: SpinLock::new(None), next: SpinLock::new(None) };
+    let c = create(new)?;
+    CANCEL.with(|first| {
+        let rest = first.replace(c.clone());
+        c.next.with(|n| *n = rest);
+    });
+    Ok(c)
 }
 
 /// `HRESULT CoSetCancelObject(IUnknown *pUnk)`: an object needs
@@ -438,18 +481,19 @@ pub extern "system" fn CoSetCancelObject(object: Ptr) -> u32 {
         Ok(n) => n,
         Err(e) => return e,
     };
-    match cancel_slot(k::GetCurrentThreadId(), new.is_some()) {
-        Some(c) => {
-            let old = {
-                let _g = lock();
-                swap_cancel(c, new.map_or(0, Com::into_raw))
-            };
-            drop(old);
-            hr::S_OK
-        }
-        None if new.is_none() => hr::S_OK,
-        None => hr::E_OUTOFMEMORY,
-    }
+    let set = || {
+        let c = match cancel_of(k::GetCurrentThreadId()) {
+            None if new.is_none() => return OK,
+            None => own_cancel()?,
+            Some(c) => c,
+        };
+        let new = new.map(|n| create(Held(n))).transpose()?;
+        // The old one's release is the program's code: outside the lock.
+        let old = c.object.with(|o| core::mem::replace(o, new));
+        drop(old);
+        OK
+    };
+    code(set())
 }
 
 /// `HRESULT CoEnableCallCancellation(LPVOID pReserved)`
@@ -458,12 +502,12 @@ pub extern "system" fn CoEnableCallCancellation(reserved: Ptr) -> u32 {
     if wide(reserved) != 0 {
         return hr::E_INVALIDARG;
     }
-    match cancel_slot(k::GetCurrentThreadId(), true) {
-        Some(c) => {
+    match own_cancel() {
+        Ok(c) => {
             c.on.fetch_add(1, Ordering::AcqRel);
             hr::S_OK
         }
-        None => hr::E_OUTOFMEMORY,
+        Err(e) => e,
     }
 }
 
@@ -475,33 +519,19 @@ pub extern "system" fn CoDisableCallCancellation(reserved: Ptr) -> u32 {
     if wide(reserved) != 0 {
         return hr::E_INVALIDARG;
     }
-    let slot = cancel_slot(k::GetCurrentThreadId(), false);
-    let left =
-        slot.and_then(|c| c.on.load(Ordering::Acquire).checked_sub(1).inspect(|n| c.on.store(*n, Ordering::Release)));
+    // Only the thread itself changes its count.
+    let left = cancel_of(k::GetCurrentThreadId())
+        .and_then(|c| c.on.load(Ordering::Acquire).checked_sub(1).inspect(|n| c.on.store(*n, Ordering::Release)));
     if left == Some(0) { hr::S_OK } else { hr::CO_E_CANCEL_DISABLED }
 }
 
 /// The cancel object of thread `tid` (0: this one) as `iid`.
 fn cancel_object(tid: u32, iid: &[u8; 16]) -> Result<Com, u32> {
     let tid = if tid == 0 { k::GetCurrentThreadId() } else { tid };
-    let c = cancel_slot(tid, false).filter(|c| c.on.load(Ordering::Acquire) != 0).ok_or(hr::CO_E_CANCEL_DISABLED)?;
-    // The object is taken out while the program's code runs, so that its
-    // thread cannot release it meanwhile.
-    let (object, turn) = {
-        let _g = lock();
-        (Com::from_raw(c.object.swap(0, Ordering::AcqRel)), c.turn.load(Ordering::Acquire))
-    };
-    let object = object.ok_or(hr::E_NOINTERFACE)?;
-    let found = object.query(iid);
-    let _g = lock();
-    if c.turn.load(Ordering::Acquire) == turn {
-        c.object.store(object.into_raw(), Ordering::Release);
-    } else {
-        // Its thread has another, or ended: this was the last reference.
-        drop(_g);
-        drop(object);
-    }
-    found
+    let c = cancel_of(tid).filter(|c| c.on.load(Ordering::Acquire) != 0).ok_or(hr::CO_E_CANCEL_DISABLED)?;
+    // Held while the program's code runs: its thread may replace it.
+    let held = c.object.with(|o| o.clone()).ok_or(hr::E_NOINTERFACE)?;
+    held.0.query(iid)
 }
 
 /// `HRESULT CoGetCancelObject(DWORD dwThreadId, REFIID iid, void **ppUnk)`:
@@ -537,7 +567,7 @@ pub extern "system" fn CoTestCancel() -> u32 {
 
 /// The thread left its apartment.
 pub fn uninitialized() {
-    if let Some(c) = cancel_slot(k::GetCurrentThreadId(), false) {
+    if let Some(c) = cancel_of(k::GetCurrentThreadId()) {
         c.on.store(0, Ordering::Release);
     }
     base::ts_set(ts::logical, [0; 2]);
@@ -546,15 +576,21 @@ pub fn uninitialized() {
     drop(filter);
 }
 
-/// The thread ends: its slot is free again.
+/// The thread ends: nobody can cancel its calls any more.
 pub fn thread_ended() {
-    let Some(c) = cancel_slot(k::GetCurrentThreadId(), false) else { return };
-    let object = {
-        let _g = lock();
-        c.on.store(0, Ordering::Release);
-        c.tid.store(0, Ordering::Release);
-        swap_cancel(c, 0)
-    };
+    let tid = k::GetCurrentThreadId();
+    let gone = CANCEL.with(|first| {
+        let (before, c) = find_cancel(first, tid)?;
+        let next = c.next.with(|n| n.take());
+        match before {
+            Some(b) => b.next.with(|n| *n = next),
+            None => *first = next,
+        }
+        Some(c)
+    });
+    let Some(c) = gone else { return };
+    c.on.store(0, Ordering::Release);
+    let object = c.object.with(|o| o.take());
     drop(object);
 }
 

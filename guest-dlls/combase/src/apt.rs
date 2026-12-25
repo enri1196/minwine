@@ -224,12 +224,13 @@ pub extern "system" fn CoUninitialize() {
 
 /// The thread ends (`DLL_THREAD_DETACH`): its apartment and state go.
 pub fn thread_detach() {
+    // What a thread that never entered an apartment can have too.
+    crate::context::thread_ended();
     if base::state_if_any() == 0 {
         return;
     }
     leave();
     let e = base::ts_get(ts::errinfo);
-    crate::context::thread_ended();
     base::drop_state();
     if e != 0 {
         base::release(e);
