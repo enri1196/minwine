@@ -15,7 +15,8 @@
 //!
 //! An object can be aggregated: its class then answers `outer`, and its
 //! first interface is [`inner_vtable`], the `IUnknown` that does not
-//! delegate.
+//! delegate. The object that aggregates it gives its interfaces out in
+//! `part`.
 
 use core::alloc::Allocator;
 use core::marker::PhantomData;
@@ -119,6 +120,7 @@ args!(A a, B b, C c, D d, E e, F f);
 args!(A a, B b, C c, D d, E e, F f, G g);
 args!(A a, B b, C c, D d, E e, F f, G g, H h);
 args!(A a, B b, C c, D d, E e, F f, G g, H h, I i);
+args!(A a, B b, C c, D d, E e, F f, G g, H h, I i, J j);
 
 /// `invoke!(object, IStreamVtbl.read(buf, n, out))`: the method's result, an
 /// [`Answer`]. `object` is an address or a [`Com`]'s; the arguments are
@@ -236,6 +238,10 @@ pub trait Class: Sync + Sized + 'static {
     fn outer(&self) -> u64 {
         0
     }
+    /// Interface `iid` of an object this one aggregates.
+    fn part(&self, _iid: &[u8; 16]) -> Option<Com> {
+        None
+    }
 }
 
 /// An object's block: the program's interface pointers are the addresses of
@@ -346,7 +352,13 @@ extern "system" fn inner_query<T: Class>(this: Ptr, iid: Ptr, out: Ptr) -> u32 {
             o.interface(i).give(out);
             0
         }
-        None => E_NOINTERFACE,
+        None => match o.part(&iid) {
+            Some(p) => {
+                p.give(out);
+                0
+            }
+            None => E_NOINTERFACE,
+        },
     }
 }
 

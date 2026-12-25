@@ -40,6 +40,15 @@ impl Format {
         Ok(Format { etc: self.etc, device: self.device.as_deref().map(copied).transpose()? })
     }
 
+    /// A `FORMATETC` with the device `device`, a whole `DVTARGETDEVICE`.
+    pub fn with_device(etc: FormatEtc, device: Option<Vector<u8>>) -> Format {
+        Format { etc: FormatEtc { ptd: 0, ..etc }, device }
+    }
+
+    pub fn device(&self) -> Option<&[u8]> {
+        self.device.as_deref()
+    }
+
     pub fn has_device(&self) -> bool {
         self.device.is_some()
     }

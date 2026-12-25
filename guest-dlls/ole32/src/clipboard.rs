@@ -36,7 +36,7 @@ const HWND_MESSAGE: u64 = nt_types::wide_s(narrow(u64::MAX - 2));
 
 pub const DVASPECT_CONTENT: u32 = 1;
 const DATADIR_GET: u32 = 1;
-const DATA_S_SAMEFORMATETC: u32 = 0x0004_0130;
+pub const DATA_S_SAMEFORMATETC: u32 = 0x0004_0130;
 /// More formats than any program offers: an enumerator that never ends does
 /// not hold the caller for ever.
 const MAX_FORMATS: usize = 4096;

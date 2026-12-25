@@ -12,7 +12,8 @@
 //! - [`names`]: element names, and the names of property sets;
 //! - [`moniker`]: what monikers save, and their display names;
 //! - [`path`]: what file monikers do with paths;
-//! - [`dosdate`]: MS-DOS dates and times.
+//! - [`dosdate`]: MS-DOS dates and times;
+//! - [`dib`]: bitmaps as pictures of objects.
 //!
 //! Compound files and property sets come from anywhere: every malformed
 //! input is an error, no length or link is followed before it is checked,
@@ -25,6 +26,7 @@ extern crate alloc;
 extern crate std;
 
 pub mod cfb;
+pub mod dib;
 pub mod doc;
 pub mod dosdate;
 pub mod moniker;

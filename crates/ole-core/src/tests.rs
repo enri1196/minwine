@@ -1,6 +1,7 @@
 //! Host tests: `std`'s `System` allocator, byte arrays in memory.
 
 mod cfb;
+mod dib;
 mod doc;
 mod moniker;
 mod names;

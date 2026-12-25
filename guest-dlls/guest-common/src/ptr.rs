@@ -1916,6 +1916,9 @@ signature!(A a, B b, C c, D d, E e, F f, G g);
 signature!(A a, B b, C c, D d, E e, F f, G g, H h);
 signature!(A a, B b, C c, D d, E e, F f, G g, H h, I i);
 signature!(A a, B b, C c, D d, E e, F f, G g, H h, I i, J j);
+signature!(A a, B b, C c, D d, E e, F f, G g, H h, I i, J j, K k);
+signature!(A a, B b, C c, D d, E e, F f, G g, H h, I i, J j, K k, L l);
+signature!(A a, B b, C c, D d, E e, F f, G g, H h, I i, J j, K k, L l, M m);
 
 /// Guest code at an address, of signature `F` (an `extern "system" fn`
 /// type): a callback the program registered, a provider's table entry, a

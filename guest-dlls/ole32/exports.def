@@ -88,6 +88,34 @@ OleCreateMenuDescriptor
 OleDestroyMenuDescriptor
 OleSetMenuDescriptor
 OleTranslateAccelerator
+; Containers: advise holders, caches, handlers and links (P14, D1319).
+CreateDataAdviseHolder
+CreateDataCache
+CreateOleAdviseHolder
+OleCreate
+OleCreateDefaultHandler
+OleCreateEx
+OleCreateFromData
+OleCreateFromDataEx
+OleCreateFromFile
+OleCreateFromFileEx
+OleCreateLink
+OleCreateLinkEx
+OleCreateLinkFromData
+OleCreateLinkFromDataEx
+OleCreateLinkToFile
+OleCreateLinkToFileEx
+OleCreateStaticFromData
+OleDoAutoConvert
+OleDraw
+OleIsRunning
+OleLoad
+OleLockRunning
+OleNoteObjectVisible
+OleQueryCreateFromData
+OleQueryLinkFromData
+OleSave
+OleSetContainedObject
 ; Small functions of the COM library (P14, D1319).
 CoAllowSetForegroundWindow
 CoBuildVersion

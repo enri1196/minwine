@@ -245,7 +245,10 @@ ole_iids! {
 }
 pub const IID_IROTDATA: [u8; 16] = of(0xf29f_6bc0, 0x5021, 0x11ce, [0xaa, 0x15, 0x00, 0x00, 0x69, 0x01, 0x29, 0x3f]);
 /// The classes ole32 has itself, without an entry in the registry (D1319).
-pub const OLE32_CLASSES: [[u8; 16]; 7] = [
+pub const OLE32_CLASSES: [[u8; 16]; 10] = [
+    CLSID_STDOLELINK,
+    CLSID_STATICMETAFILE,
+    CLSID_STATICDIB,
     CLSID_FILEMONIKER,
     CLSID_ITEMMONIKER,
     CLSID_ANTIMONIKER,

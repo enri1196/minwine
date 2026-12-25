@@ -21,7 +21,7 @@ use crate::reg::{Key, ascii};
 use crate::source::{Disk, GENERIC_READ, How, OPEN_EXISTING};
 use crate::stamps::{class_in_stream, class_of_storage};
 use crate::storage::{is_storage, open_storage};
-use crate::{bind, moniker};
+use crate::{bind, embed, moniker};
 
 const NULL_CLASS: [u8; 16] = [0; 16];
 
@@ -483,11 +483,14 @@ interface! {
             if iid == 0 {
                 return Err(hr::E_INVALIDARG);
             }
-            if outer != 0 {
+            let iid = read_guid(iid);
+            // A moniker is never part of another object; who aggregates one
+            // of the others needs its own IUnknown.
+            if outer != 0 && (iid != IID_IUNKNOWN || embed::kind_of(&s.0).is_none()) {
                 return Err(hr::CLASS_E_NOAGGREGATION);
             }
-            let o = moniker::instance(&s.0).ok_or(hr::CLASS_E_CLASSNOTAVAILABLE)??;
-            give(o.query(&read_guid(iid)), out)
+            let o = embed::instance(&s.0, outer).or_else(|| moniker::instance(&s.0));
+            give(o.ok_or(hr::CLASS_E_CLASSNOTAVAILABLE)??.query(&iid), out)
         }
         fn lock_server(_s, _lock: u32) {
             // ole32 stays loaded.
@@ -509,7 +512,7 @@ pub extern "system" fn Ole32DllGetClassObject(clsid: Ptr, iid: Ptr, out: Ptr) ->
             return Err(hr::E_INVALIDARG);
         }
         let c = read_guid(clsid);
-        if moniker::instance(&c).is_none() {
+        if !com::guid::OLE32_CLASSES.contains(&c) {
             return Err(hr::CLASS_E_CLASSNOTAVAILABLE);
         }
         give(object::create(Factory(c))?.into_interface(0).query(&read_guid(iid)), out)

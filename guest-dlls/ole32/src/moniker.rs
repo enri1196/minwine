@@ -340,7 +340,7 @@ pub fn load(clsid: &[u8; 16], stream: u64, depth: u32) -> Option<Result<Com, u32
 }
 
 /// The moniker whose class and data are next in the stream.
-fn component(stream: u64, depth: u32) -> Result<Com, u32> {
+pub fn component(stream: u64, depth: u32) -> Result<Com, u32> {
     let clsid = class_in_stream(stream)?;
     load(&clsid, stream, depth).unwrap_or_else(|| parse::load_object(&clsid, stream)?.query(&IID_IMONIKER))
 }

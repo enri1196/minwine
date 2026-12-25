@@ -11,13 +11,18 @@ extern crate alloc;
 
 guest_common::explicit_allocators_only!();
 
+mod advise;
 mod base;
 mod bind;
+mod cache;
 mod classes;
 mod clipboard;
+mod create;
 mod dragdrop;
+mod embed;
 mod enums;
 mod imports;
+mod link;
 mod lockbytes;
 mod medium;
 mod menu;

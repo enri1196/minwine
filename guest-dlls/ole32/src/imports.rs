@@ -78,6 +78,7 @@ guest_common::imports! { "minwine_combase", raw_combase;
     fn CoGetClassObject(clsid: Ptr, context: u32, server: Ptr, iid: Ptr, out: Ptr) -> u32;
     fn CoMarshalInterface(stream: Ptr, iid: Ptr, object: Ptr, context: u32, reserved: Ptr, flags: u32) -> u32;
     fn CoUnmarshalInterface(stream: Ptr, iid: Ptr, out: Ptr) -> u32;
+    fn CoLockObjectExternal(unk: Ptr, lock: u32, last_releases: u32) -> u32;
     fn CreateStreamOnHGlobal(h: Ptr, free: u32, out: Ptr) -> u32;
 }
 
@@ -95,6 +96,8 @@ guest_common::imports! { "minwine_user32", raw_user32;
     fn ReleaseCapture() -> u32;
     fn PeekMessageW(msg: Ptr, hwnd: SPtr, min: u32, max: u32, remove: u32) -> u32;
     fn MsgWaitForMultipleObjects(count: u32, handles: Ptr, all: u32, ms: u32, mask: u32) -> u32;
+    fn GetDC(hwnd: SPtr) -> u64;
+    fn ReleaseDC(hwnd: SPtr, dc: Ptr) -> i32;
     fn GetKeyState(vk: i32) -> i16;
     fn GetCursorPos(pt: Ptr) -> u32;
     fn TranslateMessage(msg: Ptr) -> u32;

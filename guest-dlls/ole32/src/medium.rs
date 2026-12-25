@@ -6,10 +6,13 @@ use core::sync::atomic::{AtomicBool, Ordering};
 use com::hr;
 use guest_common::invoke;
 use guest_common::object::{Com, check, received};
-use nt_types::abi::{Bitmap, FormatEtc, IDataObjectVtbl, IStorageVtbl, IStreamVtbl, MetafilePict, StgMedium};
+use nt_types::abi::{
+    Bitmap, BitmapInfoHeader, FormatEtc, IDataObjectVtbl, IStorageVtbl, IStreamVtbl, MetafilePict, StgMedium,
+};
 use nt_types::{Ptr, SPtr, narrow, wide};
-use ole_core::doc;
+use ole_core::{dib::Dib, doc};
 
+use crate::base::{Vector, copied};
 use crate::imports::{self as k, GlobalBlock};
 use crate::lockbytes::{CreateILockBytesOnHGlobal, GetHGlobalFromILockBytes};
 use crate::ptr::{self, GuestPtr, addr_of};
@@ -25,6 +28,7 @@ pub const ENHMF: u32 = 64;
 
 pub const CF_BITMAP: u32 = 2;
 pub const CF_METAFILEPICT: u32 = 3;
+pub const CF_DIB: u32 = 8;
 pub const CF_PALETTE: u32 = 9;
 pub const CF_ENHMETAFILE: u32 = 14;
 
@@ -180,6 +184,120 @@ fn duplicate_palette(h: u64) -> Result<u64, u32> {
     made(ptr::call1(need(b"CreatePalette\0")?, log.as_ptr() as u64))
 }
 
+/// The storage as a compound file, in a new global block.
+fn storage_image(storage: u64) -> Result<u64, u32> {
+    let bytes = received(|p| check(CreateILockBytesOnHGlobal(0, 0, narrow(p))))?;
+    let mut h: Ptr = 0;
+    let made = (|| {
+        let mode = PRIVATE | doc::STGM_CREATE;
+        let to = received(|p| check(StgCreateDocfileOnILockBytes(narrow(bytes.addr()), mode, 0, narrow(p))))?;
+        invoke!(storage, IStorageVtbl.copy_to(0u32, 0u64, 0u64, &to))?;
+        invoke!(to.addr(), IStorageVtbl.commit(0u32))
+    })();
+    check(GetHGlobalFromILockBytes(narrow(bytes.addr()), narrow(addr_of(&mut h))))?;
+    let h = GlobalBlock::from_raw(wide(h)).ok_or(hr::E_OUTOFMEMORY)?;
+    made?;
+    Ok(h.into_raw())
+}
+
+/// The bytes of format `cf` on a medium that stays the program's; a bitmap's
+/// are a `CF_DIB`'s. Metafiles have none: gdi32 has no functions for them.
+pub fn bytes_on(m: &StgMedium, cf: u32) -> Result<Vector<u8>, u32> {
+    let h = wide(m.handle);
+    let of_global = |h: u64| with_global(h, |p, n| copied(ptr::bytes(p, n as usize)))?;
+    match m.tymed {
+        _ if h == 0 => Err(hr::DV_E_STGMEDIUM),
+        HGLOBAL => of_global(h),
+        ISTREAM => {
+            invoke!(h, IStreamVtbl.seek(ptr::Arg64(0), 0u32, 0u64))?;
+            stamps::read_rest(h)
+        }
+        ISTORAGE => of_global(GlobalBlock::from_raw(storage_image(h)?).ok_or(hr::E_OUTOFMEMORY)?.addr()),
+        GDI if cf == CF_BITMAP => dib_of(h),
+        _ => Err(hr::DV_E_TYMED),
+    }
+}
+
+/// A screen's device context.
+struct Screen(u64);
+
+impl Screen {
+    fn get() -> Result<Screen, u32> {
+        made(k::GetDC(0)).map(Screen)
+    }
+}
+
+impl Drop for Screen {
+    fn drop(&mut self) {
+        k::ReleaseDC(0, self.0);
+    }
+}
+
+const DIB_RGB_COLORS: u32 = 0;
+
+/// The bitmap as a `CF_DIB`: of 32 bits a pixel when it has those, else 24.
+fn dib_of(h: u64) -> Result<Vector<u8>, u32> {
+    type GetDiBits = extern "system" fn(Ptr, Ptr, u32, u32, Ptr, Ptr, u32) -> u32;
+    let n = size_of::<Bitmap>() as u32;
+    let mut b = Bitmap::default();
+    if ptr::call3(need(b"GetObjectW\0")?, h, u64::from(n), addr_of(&mut b)) as u32 != n {
+        return Err(hr::DV_E_STGMEDIUM);
+    }
+    let rows = b.height.unsigned_abs();
+    let bit_count = if b.bits_pixel == 32 { 32 } else { 24 };
+    let size = u64::from(b.width.unsigned_abs() * bit_count).div_ceil(32) * 4 * u64::from(rows);
+    let mut head = BitmapInfoHeader {
+        size: size_of::<BitmapInfoHeader>() as u32,
+        width: b.width,
+        height: b.height,
+        planes: 1,
+        bit_count: bit_count as u16,
+        size_image: u32::try_from(size).map_err(|_| hr::E_OUTOFMEMORY)?,
+        ..Default::default()
+    };
+    let at = head.size as usize;
+    let mut dib = crate::base::zeroed(at + size as usize)?;
+    let screen = Screen::get()?;
+    let bits = dib[at..].as_mut_ptr() as u64;
+    let get = ptr::GuestFn::<GetDiBits>::new(need(b"GetDIBits\0")?);
+    let info = addr_of(&mut head);
+    if get.call((narrow(screen.0), narrow(h), 0, rows, narrow(bits), narrow(info), DIB_RGB_COLORS)) != rows {
+        return Err(hr::DV_E_STGMEDIUM);
+    }
+    ptr::copy(dib.as_mut_ptr() as u64, info, at as u64);
+    Ok(dib)
+}
+
+/// A bitmap for the screen with the picture of `dib`.
+fn bitmap_of(dib: &[u8]) -> Result<u64, u32> {
+    const CBM_INIT: u64 = 4;
+    let bits = Dib::parse(dib)?.bits;
+    let screen = Screen::get()?;
+    let (info, at) = (dib.as_ptr() as u64, dib[bits..].as_ptr() as u64);
+    made(ptr::call6(need(b"CreateDIBitmap\0")?, screen.0, info, CBM_INIT, at, info, u64::from(DIB_RGB_COLORS)))
+}
+
+/// Draw `dib` in the rectangle `to`: its left, top, right and bottom.
+pub fn draw_dib(dc: u64, to: [i32; 4], dib: &[u8]) -> Result<(), u32> {
+    type Stretch = extern "system" fn(Ptr, i32, i32, i32, i32, i32, i32, i32, i32, Ptr, Ptr, u32, u32) -> u32;
+    const COLORONCOLOR: u64 = 3;
+    const SRCCOPY: u32 = 0x00CC_0020;
+    let d = Dib::parse(dib)?;
+    let draw = ptr::GuestFn::<Stretch>::new(gdi(b"StretchDIBits\0").ok_or(hr::VIEW_E_DRAW)?);
+    if let Some(f) = gdi(b"SetStretchBltMode\0") {
+        ptr::call2(f, dc, COLORONCOLOR);
+    }
+    let [x, y, right, bottom] = to;
+    let (width, height) = (d.width.cast_signed(), d.height.cast_signed());
+    let (info, bits) = (narrow(dib.as_ptr() as u64), narrow(dib[d.bits..].as_ptr() as u64));
+    let size = [right.wrapping_sub(x), bottom.wrapping_sub(y)];
+    let args = (narrow(dc), x, y, size[0], size[1], 0, 0, width, height, bits, info, DIB_RGB_COLORS, SRCCOPY);
+    match draw.call(args) {
+        0 | u32::MAX => Err(hr::VIEW_E_DRAW),
+        _ => Ok(()),
+    }
+}
+
 /// An owned `STGMEDIUM`: `ReleaseStgMedium` on drop.
 #[derive(Debug)]
 pub struct Medium(StgMedium);
@@ -204,6 +322,26 @@ impl Medium {
             return Err(hr::DV_E_STGMEDIUM);
         }
         Ok(m)
+    }
+
+    /// The address of the `STGMEDIUM`, for a call that only reads it.
+    pub fn at(&self) -> u64 {
+        core::ptr::from_ref(&self.0) as u64
+    }
+
+    /// What [`bytes_on`] says of it.
+    pub fn bytes(&self, cf: u32) -> Result<Vector<u8>, u32> {
+        bytes_on(&self.0, cf)
+    }
+
+    /// A medium of `tymed` with `data`; as `CF_BITMAP` the picture of a
+    /// `CF_DIB`.
+    pub fn of_bytes(data: &[u8], cf: u32, tymed: u32) -> Result<Medium, u32> {
+        if cf == CF_BITMAP {
+            return if tymed & GDI == 0 { Err(hr::DV_E_TYMED) } else { Ok(Medium::of(GDI, bitmap_of(data)?)) };
+        }
+        let h = GlobalBlock::from_raw(global_from(data)?).ok_or(hr::E_OUTOFMEMORY)?;
+        if tymed & HGLOBAL != 0 { Ok(Medium::of(HGLOBAL, h.into_raw())) } else { Medium::copy_of(h.addr(), cf, tymed) }
     }
 
     pub fn kind(&self) -> u32 {
@@ -234,25 +372,7 @@ impl Medium {
                 invoke!(stream, IStreamVtbl.seek(ptr::Arg64(0), 0u32, 0u64))?;
                 global_from(&stamps::read_rest(stream)?)
             }
-            ISTORAGE => {
-                let bytes = received(|p| check(CreateILockBytesOnHGlobal(0, 0, narrow(p))))?;
-                let mut h: Ptr = 0;
-                let made = (|| {
-                    let mode = PRIVATE | doc::STGM_CREATE;
-                    let to =
-                        received(|p| check(StgCreateDocfileOnILockBytes(narrow(bytes.addr()), mode, 0, narrow(p))))?;
-                    invoke!(self.handle(), IStorageVtbl.copy_to(0u32, 0u64, 0u64, &to))?;
-                    invoke!(to.addr(), IStorageVtbl.commit(0u32))
-                })();
-                check(GetHGlobalFromILockBytes(narrow(bytes.addr()), narrow(addr_of(&mut h))))?;
-                match made {
-                    Ok(_) => Ok(wide(h)),
-                    Err(e) => {
-                        drop(GlobalBlock::from_raw(wide(h)));
-                        Err(e)
-                    }
-                }
-            }
+            ISTORAGE => storage_image(self.handle()),
             HGLOBAL | GDI | MFPICT | ENHMF => {
                 if self.0.unk_for_release == 0 {
                     return Ok(wide(self.take().handle));
