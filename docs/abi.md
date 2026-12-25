@@ -2171,7 +2171,9 @@ guests.
   protection of its `run/sections/` file, which goes with the last
   reference. Ports and timers stay in the creating process. Since D537
   every process of the prefix is a member, so independent root launches
-  share these names too.
+  share these names too. A create looks the name up and makes it in one
+  step, so with `OBJ_OPENIF` it never collides with another process's create
+  of the same name (D1257).
 
 ## M9 anonymous pipes (D282)
 

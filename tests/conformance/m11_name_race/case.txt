@@ -1,0 +1,8 @@
+# M11, D1257, self-checking (tests/guest-progs/m11_name_race.c): two processes
+# create one event, mutex, semaphore or file mapping at the same moment, 400
+# names of each. No goldens: it must exit 0 (D49).
+exe = m11_name_race.exe
+since = M11
+oracle = no
+profiles = no-display
+timeout-seconds = 120

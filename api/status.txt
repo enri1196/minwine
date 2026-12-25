@@ -763,17 +763,17 @@ kernelbase.dll CallbackMayRunLong                       tested   tests=conforman
 kernelbase.dll CreateEventA                             tested   tests=conformance:k32_threads
 kernelbase.dll CreateEventExA                           tested   tests=conformance:k32_threads
 kernelbase.dll CreateEventExW                           tested   tests=conformance:k32_threads
-kernelbase.dll CreateEventW                             tested   tests=conformance:k32_threads
+kernelbase.dll CreateEventW                             tested   tests=conformance:k32_threads,conformance:m11_name_race,conformance:m11_wow64_name_race
 kernelbase.dll CreateMutexA                             tested   tests=conformance:k32_threads
 kernelbase.dll CreateMutexExA                           tested   tests=conformance:k32_threads
 kernelbase.dll CreateMutexExW                           tested   tests=conformance:k32_threads
-kernelbase.dll CreateMutexW                             tested   tests=conformance:k32_threads
+kernelbase.dll CreateMutexW                             tested   tests=conformance:k32_threads,conformance:m11_name_race,conformance:m11_wow64_name_race
 kernelbase.dll CreateRemoteThread                       partial  tests=conformance:k32_threads   # the current process only; no attribute lists
 kernelbase.dll CreateRemoteThreadEx                     partial  tests=conformance:k32_threads   # the current process only; no attribute lists
 kernelbase.dll CreateSemaphoreA                         tested   tests=conformance:k32_threads
 kernelbase.dll CreateSemaphoreExA                       tested   tests=conformance:k32_threads
 kernelbase.dll CreateSemaphoreExW                       tested   tests=conformance:k32_threads
-kernelbase.dll CreateSemaphoreW                         tested   tests=conformance:k32_threads
+kernelbase.dll CreateSemaphoreW                         tested   tests=conformance:k32_threads,conformance:m11_name_race,conformance:m11_wow64_name_race
 kernelbase.dll CreateThread                             tested   tests=conformance:k32_threads
 kernelbase.dll CreateThreadpool                         tested   tests=conformance:k32_pool
 kernelbase.dll CreateThreadpoolCleanupGroup             tested   tests=conformance:k32_pool
@@ -2058,7 +2058,7 @@ msvcp140.dll ?xsputn@?$basic_streambuf@DU?$char_traits@D@std@@@std@@MEAA_JPEBD_J
 
 # D170/D173/D176 Task 17: observed subset; known conversion/modifier/reporting limits.
 kernelbase.dll CreateFileMappingA partial tests=conformance:k32_file_mapping,conformance:image_sections # D173 observed subset; conversion/modifier/reporting differences recorded; SEC_IMAGE and SEC_IMAGE_NO_EXECUTE (D445)
-kernelbase.dll CreateFileMappingW partial tests=conformance:k32_file_mapping,conformance:k32_file_mapping_probe,conformance:k32_file_mapping_windows,conformance:image_sections # D173 observed subset; conversion/modifier/reporting differences recorded; SEC_IMAGE and SEC_IMAGE_NO_EXECUTE (D445)
+kernelbase.dll CreateFileMappingW partial tests=conformance:k32_file_mapping,conformance:k32_file_mapping_probe,conformance:k32_file_mapping_windows,conformance:image_sections,conformance:m11_name_race,conformance:m11_wow64_name_race # D173 observed subset; conversion/modifier/reporting differences recorded; SEC_IMAGE and SEC_IMAGE_NO_EXECUTE (D445)
 kernelbase.dll OpenFileMappingA partial tests=conformance:k32_file_mapping # D173 observed subset; conversion/modifier/reporting differences recorded
 kernelbase.dll OpenFileMappingW partial tests=conformance:k32_file_mapping,conformance:k32_file_mapping_probe,conformance:k32_file_mapping_windows # D173 observed subset; conversion/modifier/reporting differences recorded
 kernelbase.dll MapViewOfFile partial tests=conformance:k32_file_mapping,conformance:k32_file_mapping_probe,conformance:k32_file_mapping_windows,conformance:image_sections # D173 observed subset; conversion/modifier/reporting differences recorded; image views, informational statuses are successes (D445)

@@ -2397,6 +2397,9 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   longer stops the thread's other waits or uses a core. 32-bit programs have the native
   calls that 64-bit ones have, `NtCreateUserProcess`, `NtSetTimerEx`,
   `NtQueryDirectoryObject` and `NtQueryOpenSubKeysEx` included.
+- Two processes that create one named event, mutex, semaphore or file mapping at the same
+  moment get one object (M11, D1257), in both widths. Before, one of the creates could
+  fail, and with it `WaitForInputIdle`.
 - comctl32's up-down control with `CreateUpDownControl`, its hot key control (M11, D1223)
   and `ComboBoxEx32` (M11, D1224), in both widths; corrected after a run on Windows
   (D1232, D1233, D1234). comctl32's window classes are there once the DLL is loaded,
