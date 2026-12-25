@@ -23,11 +23,16 @@
 //!   inherited entries stay as they are, and `GRANT_ACCESS` leaves the
 //!   trustee's deny entries alone;
 //! - a NULL old DACL counts as an empty one;
+//! - an entry for object types is an object entry, and merges with the
+//!   trustee's old entries for the same types only (D1176);
 //! - the parts after the header in the order SACL, DACL, owner, group, as
 //!   [`crate::sddl`] lays them out.
 
 use nt_types::abi::{AceHeader, Acl as AclHeader, Plain};
 
+use crate::acl::{ALLOWED_OBJECT, DENIED_OBJECT, MAX_ACL_REVISION};
+use crate::acl::{INHERITED_OBJECT_TYPE_PRESENT, OBJECT_TYPE_PRESENT};
+use crate::aclinfo::Objects;
 use crate::sid;
 
 /// A SID's bytes and length.
@@ -49,6 +54,10 @@ const ACL_HEADER: usize = 8;
 const ACL_REVISION: u8 = 2;
 const ACCESS_ALLOWED: u8 = 0x00;
 const ACCESS_DENIED: u8 = 0x01;
+/// The access-denied types, the callback forms (0x0A, 0x0C) among them.
+const fn denies(ty: u8) -> bool {
+    matches!(ty, ACCESS_DENIED | DENIED_OBJECT | 0x0A | 0x0C)
+}
 /// `INHERITED_ACE`.
 const INHERITED: u8 = 0x10;
 /// `VALID_INHERIT_FLAGS`.
@@ -81,7 +90,30 @@ pub struct Entry {
     pub mask: u32,
     /// `grfInheritance`'s ACE flags.
     pub inherit: u8,
+    /// The object types of an object entry (`OBJECTS_AND_SID`).
+    pub objects: Option<Objects>,
     pub sid: Sid,
+}
+
+impl Entry {
+    /// What an object entry has between its mask and its SID: the flags and
+    /// the types it has. Nothing for a plain one.
+    fn middle(&self) -> ([u8; 36], usize) {
+        let (mut b, mut n) = ([0; 36], 0);
+        let mut put = |part: &[u8]| {
+            b[n..n + part.len()].copy_from_slice(part);
+            n += part.len();
+        };
+        if let Some((present, ty, inherited)) = &self.objects {
+            put(&present.to_le_bytes());
+            for (bit, guid) in [(OBJECT_TYPE_PRESENT, ty), (INHERITED_OBJECT_TYPE_PRESENT, inherited)] {
+                if present & bit != 0 {
+                    put(guid);
+                }
+            }
+        }
+        (b, n)
+    }
 }
 
 /// An ACL's bytes from its header on.
@@ -153,14 +185,13 @@ impl Acl<'_> {
         u32::from_le_bytes([0, 1, 2, 3].map(|i| (self.at)(a.start + 4 + i)))
     }
 
-    /// Whether `a` is an allow or deny entry for `sid`.
-    fn is_for(&self, a: Ace, sid: &Sid) -> bool {
-        if a.ty != ACCESS_ALLOWED && a.ty != ACCESS_DENIED {
-            return false;
-        }
-        let at = a.start + 8;
-        let len = sid::length((self.at)(at + 1).min(sid::MAX_SUB_AUTHORITIES));
-        len == sid.1 && 8 + len <= a.size && (0..len).all(|i| (self.at)(at + i) == sid.0[i])
+    /// Whether `a` is an allow or deny entry for `e`'s trustee, and for its
+    /// object types if it has any.
+    fn is_for(&self, a: Ace, e: &Entry) -> bool {
+        let types = if e.objects.is_some() { [ALLOWED_OBJECT, DENIED_OBJECT] } else { [ACCESS_ALLOWED, ACCESS_DENIED] };
+        let (middle, n) = e.middle();
+        let mut want = middle[..n].iter().chain(&e.sid.0[..e.sid.1]).zip(a.start + 8..);
+        types.contains(&a.ty) && 8 + n + e.sid.1 <= a.size && want.all(|(&b, i)| (self.at)(i) == b)
     }
 }
 
@@ -196,6 +227,24 @@ impl Out<'_> {
         Ok(())
     }
 
+    /// `e` as an allow or a deny entry with the rights `mask`.
+    fn entry(&mut self, e: &Entry, deny: bool, mask: u32) -> Result<(), Error> {
+        let (middle, n) = e.middle();
+        let ty = match (e.objects.is_some(), deny) {
+            (false, false) => ACCESS_ALLOWED,
+            (false, true) => ACCESS_DENIED,
+            (true, false) => ALLOWED_OBJECT,
+            (true, true) => DENIED_OBJECT,
+        };
+        let size = u16::try_from(8 + n + e.sid.1).map_err(|_| Error::InvalidParameter)?;
+        self.bytes(&[ty, e.inherit]);
+        self.bytes(&size.to_le_bytes());
+        self.bytes(&mask.to_le_bytes());
+        self.bytes(&middle[..n]);
+        self.bytes(&e.sid.0[..e.sid.1]);
+        Ok(())
+    }
+
     fn copy(&mut self, acl: &Acl, a: Ace) {
         for i in 0..a.size {
             self.bytes(&[(acl.at)(a.start + i)]);
@@ -209,12 +258,12 @@ fn taken(acl: &Acl, a: Ace, entries: &[Entry]) -> bool {
         return false;
     }
     entries.iter().any(|e| {
-        acl.is_for(a, &e.sid)
+        acl.is_for(a, e)
             && match e.mode {
                 SET_ACCESS => true,
-                REVOKE_ACCESS => a.ty == ACCESS_ALLOWED,
-                GRANT_ACCESS => a.ty == ACCESS_ALLOWED && a.flags & INHERIT_MASK == e.inherit,
-                DENY_ACCESS => a.ty == ACCESS_DENIED && a.flags & INHERIT_MASK == e.inherit,
+                REVOKE_ACCESS => !denies(a.ty),
+                GRANT_ACCESS => !denies(a.ty) && a.flags & INHERIT_MASK == e.inherit,
+                DENY_ACCESS => denies(a.ty) && a.flags & INHERIT_MASK == e.inherit,
                 _ => false,
             }
     })
@@ -227,21 +276,20 @@ fn dacl(old: Option<Acl>, entries: &[Entry], out: &mut Out) -> Result<(), Error>
     let mut count: u16 = 0;
     let mut bump = || count.checked_add(1).map(|c| count = c).ok_or(Error::InvalidAcl);
     // The old entries an entry merges with add their rights.
-    let merged = |e: &Entry, ty: u8| -> Result<u32, Error> {
+    let merged = |e: &Entry, deny: bool| -> Result<u32, Error> {
         let Some(acl) = old else { return Ok(e.mask) };
         Ok(acl
             .aces()?
-            .filter(|&a| a.ty == ty && a.flags & INHERITED == 0 && a.flags & INHERIT_MASK == e.inherit)
-            .filter(|&a| acl.is_for(a, &e.sid))
+            .filter(|&a| denies(a.ty) == deny && a.flags & INHERITED == 0 && a.flags & INHERIT_MASK == e.inherit)
+            .filter(|&a| acl.is_for(a, e))
             .fold(e.mask, |m, a| m | acl.mask(a)))
     };
     for e in entries.iter().filter(|e| e.mode == DENY_ACCESS) {
-        let mask = merged(e, ACCESS_DENIED)?;
-        out.ace(ACCESS_DENIED, e.inherit, mask, &e.sid)?;
+        out.entry(e, true, merged(e, true)?)?;
         bump()?;
     }
     if let Some(acl) = old {
-        for a in acl.aces()?.filter(|a| a.ty == ACCESS_DENIED && a.flags & INHERITED == 0) {
+        for a in acl.aces()?.filter(|a| denies(a.ty) && a.flags & INHERITED == 0) {
             if !taken(&acl, a, entries) {
                 out.copy(&acl, a);
                 bump()?;
@@ -249,12 +297,12 @@ fn dacl(old: Option<Acl>, entries: &[Entry], out: &mut Out) -> Result<(), Error>
         }
     }
     for e in entries.iter().filter(|e| e.mode == GRANT_ACCESS || e.mode == SET_ACCESS) {
-        let mask = if e.mode == GRANT_ACCESS { merged(e, ACCESS_ALLOWED)? } else { e.mask };
-        out.ace(ACCESS_ALLOWED, e.inherit, mask, &e.sid)?;
+        let mask = if e.mode == GRANT_ACCESS { merged(e, false)? } else { e.mask };
+        out.entry(e, false, mask)?;
         bump()?;
     }
     if let Some(acl) = old {
-        for a in acl.aces()?.filter(|a| a.ty != ACCESS_DENIED && a.flags & INHERITED == 0) {
+        for a in acl.aces()?.filter(|a| !denies(a.ty) && a.flags & INHERITED == 0) {
             if !taken(&acl, a, entries) {
                 out.copy(&acl, a);
                 bump()?;
@@ -268,7 +316,8 @@ fn dacl(old: Option<Acl>, entries: &[Entry], out: &mut Out) -> Result<(), Error>
     let size = u16::try_from(out.at - start).map_err(|_| Error::InvalidAcl)?;
     let end = out.at;
     out.at = start;
-    let revision = old.map_or(ACL_REVISION, |a| a.revision().max(ACL_REVISION));
+    let least = if entries.iter().any(|e| e.objects.is_some()) { MAX_ACL_REVISION as u8 } else { ACL_REVISION };
+    let revision = old.map_or(least, |a| a.revision().max(least));
     out.bytes(&[revision, 0]);
     out.bytes(&size.to_le_bytes());
     out.bytes(&count.to_le_bytes());
@@ -623,7 +672,8 @@ mod tests {
     fn the_crash_clients_call_adds_the_user_before_the_old_entries() {
         let old = sd_of("D:(A;;GA;;;SY)(A;;GWGR;;;S-1-15-2-1)S:(ML;;;;;S-1-16-0)");
         let user = sid(5, &USER);
-        let b = merge(Some(&old), &[Entry { mode: GRANT_ACCESS, mask: GA, inherit: 0, sid: user }], None);
+        let b =
+            merge(Some(&old), &[Entry { mode: GRANT_ACCESS, mask: GA, inherit: 0, objects: None, sid: user }], None);
         assert_eq!(u16_at(&b, 2), SE_SELF_RELATIVE | SE_DACL_PRESENT | SE_SACL_PRESENT);
         assert_eq!(u32_at(&b, 12), HEADER as u32, "the SACL first, copied");
         assert_eq!(&b[HEADER..HEADER + 28], &old[HEADER..HEADER + 28]);
@@ -637,26 +687,39 @@ mod tests {
     fn grant_merges_set_replaces_deny_leads_revoke_removes() {
         let bu = sid(5, &[32, 545]);
         let old = sd_of("D:(A;;GR;;;BU)(D;;GX;;;BU)(A;ID;GA;;;SY)");
-        let d =
-            dacl_of(&merge(Some(&old), &[Entry { mode: GRANT_ACCESS, mask: 0x4000_0000, inherit: 0, sid: bu }], None));
+        let d = dacl_of(&merge(
+            Some(&old),
+            &[Entry { mode: GRANT_ACCESS, mask: 0x4000_0000, inherit: 0, objects: None, sid: bu }],
+            None,
+        ));
         assert_eq!(
             d.iter().map(|e| (e.0, e.1, e.2)).collect::<Vec<_>>(),
             [(1, 0, 0x2000_0000), (0, 0, 0xC000_0000), (0, 0x10, GA)]
         );
-        let d =
-            dacl_of(&merge(Some(&old), &[Entry { mode: SET_ACCESS, mask: 0x4000_0000, inherit: 0, sid: bu }], None));
+        let d = dacl_of(&merge(
+            Some(&old),
+            &[Entry { mode: SET_ACCESS, mask: 0x4000_0000, inherit: 0, objects: None, sid: bu }],
+            None,
+        ));
         assert_eq!(d.iter().map(|e| (e.0, e.2)).collect::<Vec<_>>(), [(0, 0x4000_0000), (0, GA)]);
-        let d =
-            dacl_of(&merge(Some(&old), &[Entry { mode: DENY_ACCESS, mask: 0x4000_0000, inherit: 0, sid: bu }], None));
+        let d = dacl_of(&merge(
+            Some(&old),
+            &[Entry { mode: DENY_ACCESS, mask: 0x4000_0000, inherit: 0, objects: None, sid: bu }],
+            None,
+        ));
         assert_eq!(d.iter().map(|e| (e.0, e.2)).collect::<Vec<_>>(), [(1, 0x6000_0000), (0, 0x8000_0000), (0, GA)]);
-        let d = dacl_of(&merge(Some(&old), &[Entry { mode: REVOKE_ACCESS, mask: 0, inherit: 0, sid: bu }], None));
+        let d = dacl_of(&merge(
+            Some(&old),
+            &[Entry { mode: REVOKE_ACCESS, mask: 0, inherit: 0, objects: None, sid: bu }],
+            None,
+        ));
         assert_eq!(d.iter().map(|e| (e.0, e.2)).collect::<Vec<_>>(), [(1, 0x2000_0000), (0, GA)]);
     }
 
     #[test]
     fn no_old_descriptor_owner_and_refusals() {
         let user = sid(5, &USER);
-        let e = Entry { mode: GRANT_ACCESS, mask: GA, inherit: 3, sid: user };
+        let e = Entry { mode: GRANT_ACCESS, mask: GA, inherit: 3, objects: None, sid: user };
         let b = merge(None, &[e], Some(&user));
         // Windows' control (native run 48656215886, build.no-old, D802).
         assert_eq!(u16_at(&b, 2), 0x8014);
@@ -705,7 +768,7 @@ mod tests {
     #[test]
     fn set_entries_builds_an_acl_alone() {
         let everyone = sid(1, &[0]);
-        let e = Entry { mode: GRANT_ACCESS, mask: GA, inherit: 3, sid: everyone };
+        let e = Entry { mode: GRANT_ACCESS, mask: GA, inherit: 3, objects: None, sid: everyone };
         let acl = set(None, &[e]).unwrap();
         // ACL_REVISION, the size, one entry, then the entry.
         assert_eq!((acl[0], u16_at(&acl, 2) as usize, u16_at(&acl, 4)), (2, acl.len(), 1));
@@ -722,6 +785,37 @@ mod tests {
         let mut short = old.clone();
         short[2] = 9;
         assert_eq!(set(Some(&short), &[e]), Err(Error::InvalidAcl));
+    }
+
+    #[test]
+    fn an_object_entry_merges_with_its_own_object_types() {
+        let who = sid(1, &[0]);
+        let plain = Entry { mode: GRANT_ACCESS, mask: 1, inherit: 0, objects: None, sid: who };
+        let of = |mode, mask, objects| Entry { mode, mask, objects: Some(objects), ..plain };
+        let (a, b, none) = ([0xAA; 16], [0xBB; 16], [0; 16]);
+        let one = (OBJECT_TYPE_PRESENT, a, none);
+        let both = (OBJECT_TYPE_PRESENT | INHERITED_OBJECT_TYPE_PRESENT, a, b);
+        let acl = set(None, &[of(GRANT_ACCESS, 0x10, one), plain, of(DENY_ACCESS, 0x20, both)]).unwrap();
+        assert_eq!((acl[0], crate::acl::valid(&acl)), (4, true), "ACL_REVISION_DS");
+        // The entries come back as they were given, the deny entry first.
+        let described = |acl: &[u8]| -> Vec<_> {
+            let all = crate::aclinfo::explicit(acl).unwrap();
+            all.map(|e| (e.mode, e.mask, e.objects, e.sid == &who.0[..who.1])).collect()
+        };
+        let want = [
+            (DENY_ACCESS, 0x20, Some(both), true),
+            (GRANT_ACCESS, 0x10, Some(one), true),
+            (GRANT_ACCESS, 1, None, true),
+        ];
+        assert_eq!(described(&acl), want);
+        // Only the entry for the same types is merged, replaced or removed.
+        let acl2 = set(Some(&acl), &[of(GRANT_ACCESS, 0x40, one)]).unwrap();
+        assert_eq!(described(&acl2).iter().map(|e| e.1).collect::<Vec<_>>(), [0x20, 0x50, 1]);
+        let acl2 = set(Some(&acl), &[of(REVOKE_ACCESS, 0, one), of(SET_ACCESS, 0x80, both)]).unwrap();
+        assert_eq!(described(&acl2).iter().map(|e| e.1).collect::<Vec<_>>(), [0x80, 1]);
+        // A plain entry leaves the object entries, and their order, alone.
+        let acl2 = set(Some(&acl), &[Entry { mode: SET_ACCESS, mask: 2, ..plain }]).unwrap();
+        assert_eq!(described(&acl2).iter().map(|e| e.1).collect::<Vec<_>>(), [0x20, 2, 0x10]);
     }
 
     /// The ACL [`inherit`] gives.

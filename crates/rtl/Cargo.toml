@@ -18,6 +18,8 @@ sha1.workspace = true
 # D1116: what the generated normalization tables are checked against.
 [dev-dependencies]
 unicode-normalization.workspace = true
+# D1171: the same for the script table.
+unicode-script.workspace = true
 # D1165: what MD4Update's block function is checked against.
 md4.workspace = true
 

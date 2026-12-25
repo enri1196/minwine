@@ -309,6 +309,37 @@ fn a_token_user_points_at_its_sid_after_the_shorter_head() {
     assert_eq!(m.read_u32(RET_FAR).unwrap(), 20);
 }
 
+/// `TokenRestrictedSids` (11) is a `TOKEN_GROUPS`: the entries start after
+/// the count's hole in a 64-bit one, right after the count in a 32-bit one.
+#[test]
+fn restricting_sids_are_token_groups() {
+    let m = mem();
+    let t = tr(Sysno::NtQueryInformationToken, &[0x44, 11, OUT, 0x40, RET_FAR], &m).unwrap();
+    let b = t.call.args[2];
+    let sid = [1u8, 1, 0, 0, 0, 0, 0, 5, 18, 0, 0, 0];
+    m.write_u32(b, 1).unwrap();
+    m.write_pod(GuestPtr::new(b + 8), &nt_types::abi::SidAndAttributes { sid: b + 24, attributes: 7, _pad: 0 })
+        .unwrap();
+    m.write(b + 24, &sid).unwrap();
+    m.write_u32(t.call.args[4], 36).unwrap();
+    assert_eq!(finish(&t.fixups, NtStatus::SUCCESS, &CTX, &m), NtStatus::SUCCESS);
+    let head: Vec<u8> = [1, OUT as u32 + 12, 7].iter().flat_map(|v: &u32| v.to_le_bytes()).collect();
+    assert_eq!(rd(&m, OUT, 12), head);
+    assert_eq!(rd(&m, OUT + 12, 12), sid);
+    // None: the count alone.
+    let t = tr(Sysno::NtQueryInformationToken, &[0x44, 11, OUT, 0x40, RET_FAR], &m).unwrap();
+    m.write_u32(t.call.args[2], 0).unwrap();
+    m.write_u32(t.call.args[4], 4).unwrap();
+    assert_eq!(finish(&t.fixups, NtStatus::SUCCESS, &CTX, &m), NtStatus::SUCCESS);
+    assert_eq!((m.read_u32(OUT).unwrap(), m.read_u32(RET_FAR).unwrap()), (0, 4));
+    // Asked for the length alone, the handler sees no room.
+    let t = tr(Sysno::NtQueryInformationToken, &[0x44, 11, 0, 0, RET_FAR], &m).unwrap();
+    assert_eq!((t.call.args[2], t.call.args[3]), (0, 0));
+    // `TokenGroupsAndPrivileges` is another shape.
+    let e = tr(Sysno::NtQueryInformationToken, &[0x44, 13, OUT, 0x40, RET_FAR], &m).unwrap_err();
+    assert_eq!(e, NtStatus::NOT_IMPLEMENTED);
+}
+
 #[test]
 fn memory_past_the_32_bit_limit_is_refused_and_a_free_region_ends_there() {
     let m = mem();

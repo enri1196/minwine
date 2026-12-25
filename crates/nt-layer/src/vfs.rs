@@ -1137,6 +1137,27 @@ impl Vfs {
         Err(NtStatus::ACCESS_DENIED)
     }
 
+    /// Is the last part of `path`, looked up in the open directory `dir`,
+    /// the file `id` (device, inode) itself, not a symlink to it (D1200)? In
+    /// System32 the prefix's own folder counts as `dir` too (D859). What the
+    /// directory's path names by now does not matter.
+    pub fn stands_in(&self, dir: &File, path: &NtPath, id: (u64, u64)) -> Result<bool, NtStatus> {
+        let NtPath::File { root, components, .. } = path else { return Err(NtStatus::OBJECT_TYPE_MISMATCH) };
+        let Some(last) = components.last() else { return Ok(false) };
+        let own = self.prefix_folder(*root, components);
+        for parent in std::iter::once(dir).chain(own.as_ref()) {
+            let Some(name) = self.find(parent, last)? else { continue };
+            match sys::fs::lstat_in(parent.as_fd(), &name) {
+                Ok(m) if (m.dev(), m.ino()) == id => return Ok(true),
+                Ok(_) => {}
+                // Gone since it was found.
+                Err(e) if e.raw_os_error() == Some(sys::fs::ENOENT) => {}
+                Err(e) => return Err(host_status(&e, NtStatus::NOT_A_DIRECTORY)),
+            }
+        }
+        Ok(false)
+    }
+
     /// Is the directory open as `dir` empty?
     pub fn is_empty_dir(dir: &File) -> Result<bool, NtStatus> {
         Ok(sys::fs::list_dir(dir.as_fd()).map_err(|e| host_status(&e, NtStatus::OBJECT_PATH_NOT_FOUND))?.is_empty())

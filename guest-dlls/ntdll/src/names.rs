@@ -7,7 +7,7 @@ use nt_types::abi::{AnsiString, BuffPtr, UnicodeString};
 use nt_types::{NtStatus, Ptr, narrow, wide};
 use rtl::localename::{self, MAX_NAME, NAME_FLAGS, NEUTRAL};
 use rtl::uilang::Lang;
-use rtl::{shortname, strbuf, textkind};
+use rtl::{shortname, strbuf, textuni};
 
 use crate::mem::Guest;
 use crate::path::{Scratch, copy_string};
@@ -291,14 +291,13 @@ pub extern "system" fn RtlConvertLCIDToString(lcid: u32, base: u32, padding: u32
 /// `BOOLEAN RtlIsTextUnicode(PVOID Buffer, ULONG Size, PULONG Result)`
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlIsTextUnicode(buffer: Ptr, size: u32, result: Ptr) -> u8 {
-    let at = wide(buffer);
-    let mut found = textkind::tests(|i| GuestPtr::<u8>::new(at).add(i).read(), size as usize);
-    if result != 0 {
-        let result = GuestPtr::<u32>::new(wide(result));
-        found &= result.read();
-        result.write(found);
+    let text = if buffer == 0 { &[][..] } else { ptr::bytes(wide(buffer), size as usize) };
+    let result = GuestPtr::<u32>::new(wide(result));
+    let (yes, passed) = textuni::is_unicode(text, (!result.is_null()).then(|| result.read()));
+    if !result.is_null() {
+        result.write(passed);
     }
-    textkind::verdict(found).into()
+    yes.into()
 }
 
 /// `PWCHAR RtlFindUnicodeSubstring(PCUNICODE_STRING FullString,

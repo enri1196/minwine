@@ -731,6 +731,62 @@ pub extern "system" fn RegOpenUserClassesRoot(_token: SPtr, options: u32, sam: u
     open_user(true, sam, out)
 }
 
+// A user's own values, for the locale (D1171): each call opens the key by its
+// absolute path, so that it needs no predefined key.
+
+/// `path` below the user's key.
+fn below_user(path: &str) -> Option<Buf> {
+    let (mut p, below) = (user_path(false)?, ascii(path));
+    (p.push_u16(BACKSLASH) && p.push(below.p(), below.len)).then_some(p)
+}
+
+/// The user's key `path`, to read values.
+pub(crate) fn open_user_key(path: &str) -> Option<u64> {
+    open_abs(&below_user(path)?, ka::QUERY_VALUE).ok()
+}
+
+/// The string `name` of the key `h`: its units in `out`, without the
+/// terminator. Another type or a longer string is `None`.
+pub(crate) fn user_text(h: u64, name: &str, out: &mut [u16]) -> Option<usize> {
+    let mut name = ascii(name);
+    if !name.push_u16(0) {
+        return None;
+    }
+    let (kind, data, at, len) = value(h, name.p()).ok()?;
+    let units = GuestSlice::new(GuestPtr::<u16>::new(data.p() + at as u64), len / 2);
+    let n = (0..len / 2).find(|&i| units.get(i) == 0).unwrap_or(len / 2);
+    if kind != ty::SZ || n > out.len() {
+        return None;
+    }
+    for (i, to) in out.iter_mut().enumerate().take(n) {
+        *to = units.get(i);
+    }
+    Some(n)
+}
+
+/// Set the string `name` of the user's key `path`, creating the key: the
+/// Win32 error.
+pub(crate) fn set_user_text(path: &str, name: &str, text: &[u16]) -> u32 {
+    let Some(user) = user_path(false) else { return e::FILE_NOT_FOUND };
+    let (path, mut name, mut data) = (ascii(path), ascii(name), Buf::new());
+    if !name.push_u16(0) || !text.iter().chain(&[0]).all(|&c| data.push_u16(c)) {
+        return e::NOT_ENOUGH_MEMORY;
+    }
+    let user = match open_abs(&user, ka::CREATE_SUB_KEY) {
+        Ok(h) => h,
+        Err(s) => return st(s),
+    };
+    let made = create_path(user, (path.p(), path.units()), ka::SET_VALUE, 0, 0, 0);
+    base::close(user);
+    let h = match made {
+        Ok((h, _)) => h,
+        Err(s) => return st(s),
+    };
+    let r = set_value(h, name.p(), ty::SZ, data.p(), data.len as u32);
+    base::close(h);
+    r
+}
+
 fn open_user(classes: bool, sam: u32, out: u64) -> u32 {
     if out == 0 {
         return e::INVALID_PARAMETER;
@@ -1756,6 +1812,25 @@ pub extern "system" fn RegLoadKeyW(hkey: SPtr, sub: Ptr, file: Ptr) -> u32 {
     };
     let mut foa = file_oa(&mut p);
     st(imports::NtLoadKey(addr_of(&mut toa), addr_of(&mut foa)))
+}
+
+/// `LSTATUS RegUnLoadKeyW(HKEY hKey, LPCWSTR lpSubKey)`: the hive
+/// `RegLoadKeyW` mounted at `hKey\lpSubKey`, or at `hKey` itself without a
+/// name (D1175). Any handle still open in it is `ERROR_ACCESS_DENIED`.
+#[unsafe(no_mangle)]
+pub extern "system" fn RegUnLoadKeyW(hkey: SPtr, sub: Ptr) -> u32 {
+    let sub = nt_types::wide(sub);
+    let base = match key(nt_types::wide_s(hkey)).and_then(|k| name_of(k.h).map_err(st)) {
+        Ok(b) => b,
+        Err(x) => return x,
+    };
+    let len = if sub == 0 { 0 } else { wlen(sub) };
+    let Some(target) = join(&[(base.p(), base.units()), (sub, len)]) else {
+        return e::NOT_ENOUGH_MEMORY;
+    };
+    let mut us = target.us();
+    let mut oa = ObjectAttributes::new(addr_of(&mut us), OBJ_CASE_INSENSITIVE);
+    st(imports::NtUnloadKey(addr_of(&mut oa)))
 }
 
 static APP_HIVES: AtomicU32 = AtomicU32::new(0);

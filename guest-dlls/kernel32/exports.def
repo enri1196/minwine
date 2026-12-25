@@ -1151,3 +1151,51 @@ K32InitializeProcessForWsWatch = k32_K32InitializeProcessForWsWatch
 K32QueryWorkingSet = k32_K32QueryWorkingSet
 K32QueryWorkingSetEx = k32_K32QueryWorkingSetEx
 Toolhelp32ReadProcessMemory
+; P06 (D1171): the calendar functions, kernel32's own (calendar.rs).
+AdjustCalendarDate
+CompareCalendarDates
+ConvertCalDateTimeToSystemTime
+ConvertNLSDayOfWeekToWin32DayOfWeek
+ConvertSystemTimeToCalDateTime
+GetCalendarDateFormat
+GetCalendarDateFormatEx
+GetCalendarDaysInMonth
+GetCalendarDifferenceInDays
+GetCalendarMonthsInYear
+GetCalendarSupportedDateRange
+IsCalendarLeapDay
+IsCalendarLeapMonth
+IsCalendarLeapYear
+UpdateCalendarDayOfWeek
+; Code that jumps to kernelbase's (D860), and kernel32's own (nls_a.rs).
+EnumCalendarInfoExEx = k32_EnumCalendarInfoExEx
+EnumDateFormatsExEx = k32_EnumDateFormatsExEx
+EnumDateFormatsExW = k32_EnumDateFormatsExW
+EnumDateFormatsW = k32_EnumDateFormatsW
+EnumTimeFormatsEx = k32_EnumTimeFormatsEx
+EnumTimeFormatsW = k32_EnumTimeFormatsW
+GetCalendarInfoEx = k32_GetCalendarInfoEx
+GetCalendarInfoW = k32_GetCalendarInfoW
+GetDurationFormatEx = k32_GetDurationFormatEx
+GetNLSVersion = k32_GetNLSVersion
+GetNLSVersionEx = k32_GetNLSVersionEx
+GetStringScripts = k32_GetStringScripts
+IsNLSDefinedString = k32_IsNLSDefinedString
+IsValidNLSVersion = k32_IsValidNLSVersion
+SetCalendarInfoW = k32_SetCalendarInfoW
+SetLocaleInfoW = k32_SetLocaleInfoW
+SetUserGeoID = k32_SetUserGeoID
+SetUserGeoName = k32_SetUserGeoName
+VerifyScripts = k32_VerifyScripts
+EnumCalendarInfoA
+EnumCalendarInfoExA
+EnumDateFormatsA
+EnumDateFormatsExA
+EnumTimeFormatsA
+GetCalendarInfoA
+GetCurrencyFormatA
+GetDurationFormat
+GetGeoInfoA
+GetNumberFormatA
+SetCalendarInfoA
+SetLocaleInfoA

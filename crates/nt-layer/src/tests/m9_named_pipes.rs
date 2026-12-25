@@ -230,6 +230,41 @@ fn connect_disconnect_and_close_follow_the_observed_states() {
     assert_eq!(t.fsctl(r, pipe::FSCTL_PIPE_TRANSCEIVE, b"x", 16), NtStatus::NOT_IMPLEMENTED);
 }
 
+/// D1175.
+#[test]
+fn a_server_impersonates_the_client_it_has_read_from() {
+    let mut t = T::new("npipe-impersonate");
+    let imp = pipe::FSCTL_PIPE_IMPERSONATE;
+    let level = |t: &T| crate::threads::impersonation(&t.b, &CTX, Handle::CURRENT_THREAD, 0).unwrap();
+    let (_, s) = t.server("p", dup(1));
+    assert_eq!(t.fsctl(s, imp, &[], 0), NtStatus::PIPE_LISTENING, "no client");
+    let (_, c) = t.client("p", RW, SYNC);
+    assert_eq!(t.fsctl(c, imp, &[], 0), NtStatus::ILLEGAL_FUNCTION, "a client end");
+    assert_eq!(t.write(c, b"abc", None), NtStatus::SUCCESS);
+    assert_eq!(t.fsctl(s, imp, &[], 0), NtStatus::CANNOT_IMPERSONATE, "nothing read yet");
+    assert_eq!(level(&t), None);
+    assert_eq!(t.read(s, 10, None), (NtStatus::SUCCESS, b"abc".to_vec()));
+    assert_eq!(t.fsctl(s, imp, &[], 0), NtStatus::SUCCESS);
+    assert_eq!(level(&t), Some(crate::tokens::IMPERSONATION));
+    assert_eq!(t.disconnect(s), NtStatus::SUCCESS);
+    assert_eq!(t.fsctl(s, imp, &[], 0), NtStatus::PIPE_DISCONNECTED);
+    // A new connection has to be read from again.
+    assert_eq!(t.set_pipe(s, 0, 1, 8), NtStatus::SUCCESS);
+    assert_eq!(t.listen(s), NtStatus::PIPE_LISTENING);
+    assert_eq!(t.client("p", RW, SYNC).0, NtStatus::SUCCESS);
+    assert_eq!(t.fsctl(s, imp, &[], 0), NtStatus::CANNOT_IMPERSONATE);
+    let (r, _w) = t.anon(Create::default());
+    let bad = [
+        (Handle(0x7FF0), NtStatus::INVALID_HANDLE),
+        (Handle::CURRENT_PROCESS, NtStatus::OBJECT_TYPE_MISMATCH),
+        (t.pipe_root(), NtStatus::INVALID_DEVICE_REQUEST),
+        (r, NtStatus::ILLEGAL_FUNCTION),
+    ];
+    for (h, want) in bad {
+        assert_eq!(t.fsctl(h, imp, &[], 0), want);
+    }
+}
+
 #[test]
 fn an_overlapped_listen_pends_until_a_client_and_cancels_cleanly() {
     let mut t = T::new("npipe-listen-async");

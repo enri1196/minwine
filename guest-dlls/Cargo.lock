@@ -939,6 +939,7 @@ dependencies = [
 name = "kernel32"
 version = "0.0.1"
 dependencies = [
+ "crt",
  "guest-build",
  "guest-common",
  "nt-types",

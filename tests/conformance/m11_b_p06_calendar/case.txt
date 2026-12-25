@@ -1,0 +1,10 @@
+# M11, D1171 (tests/guest-progs/m11_b_p06_calendar.c):
+# kernel32's CALDATETIME functions, which Wine lacks, by Learn's pages.
+# Self-checking, no goldens: it must exit 0 (D49).
+# Rules that D1171 marks inferred are checked as minwine's own answers; the
+# program's "observe" lines are for a native run to compare.
+exe = m11_b_p06_calendar.exe
+since = M11
+oracle = no
+profiles = no-display
+timeout-seconds = 60

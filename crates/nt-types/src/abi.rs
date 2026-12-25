@@ -49,6 +49,7 @@ mod listview;
 mod mmdeviceapi;
 mod mmreg;
 mod mmsystem;
+mod nls;
 mod ole;
 #[doc(hidden)]
 pub mod plain;
@@ -255,9 +256,9 @@ pub use inet::UrlComponents;
 #[cfg(target_pointer_width = "64")]
 pub use info::{
     AccessAllowedAce, AceHeader, Acl, CountedReasonContextHead, EventBasicInformation, ExplicitAccess,
-    FileIoCompletionInformation, IoCompletionBasicInformation, KernelUserTimes, MutantBasicInformation,
-    MutantOwnerInformation, ObjectBasicInformation, ObjectHandleFlagInformation, ObjectTypeInformation,
-    ProcessBasicInformation, SectionBasicInformation, SectionImageInformation, SecurityDescriptor,
+    FileIoCompletionInformation, InheritedFrom, IoCompletionBasicInformation, KernelUserTimes, MutantBasicInformation,
+    MutantOwnerInformation, ObjectBasicInformation, ObjectHandleFlagInformation, ObjectTypeInformation, ObjectsAndName,
+    ObjectsAndSid, ProcessBasicInformation, SectionBasicInformation, SectionImageInformation, SecurityDescriptor,
     SecurityDescriptorRelative, SemaphoreBasicInformation, Sid, SidAndAttributes, TimerBasicInformation,
     TimerSetCoalescableTimerInfo, TokenDefaultDacl, TokenMandatoryLabel, TokenOwner, TokenPrimaryGroup, Trustee,
 };
@@ -272,9 +273,9 @@ pub(crate) use info::{
 // Ported to i686 (D1127).
 #[cfg(target_pointer_width = "32")]
 pub use info::{
-    AccessAllowedAce, AceHeader, Acl, EventBasicInformation, ExplicitAccess, KernelUserTimes, ObjectBasicInformation,
-    ObjectHandleFlagInformation, ProcessBasicInformation, SectionImageInformation, SecurityDescriptor,
-    SecurityDescriptorRelative, Trustee,
+    AccessAllowedAce, AceHeader, Acl, EventBasicInformation, ExplicitAccess, InheritedFrom, KernelUserTimes,
+    ObjectBasicInformation, ObjectHandleFlagInformation, ObjectsAndName, ObjectsAndSid, ProcessBasicInformation,
+    SectionImageInformation, SecurityDescriptor, SecurityDescriptorRelative, Trustee,
 };
 #[cfg(target_pointer_width = "64")]
 pub use ldr::{LdrDataTableEntry, LdrEnumResourceEntry, LdrResourceInfo, PebLdrData};
@@ -351,6 +352,7 @@ pub use registry::{
 #[cfg(target_pointer_width = "32")]
 pub(crate) use registry::{KeyOpenSubkeysInformation, KeyPidArray};
 // Ported to i686 (D1127).
+pub use nls::{CalDateTime, NlsVersionInfoEx};
 #[cfg(target_pointer_width = "32")]
 pub use registry::{
     KeyBasicInformation, KeyFullInformation, KeyNameInformation, KeyNodeInformation, KeyValueBasicInformation,
@@ -426,11 +428,11 @@ pub use win32::{
     MemExtendedParameter, MemoryBasicInformation, MemoryRegionInformation, MemoryStatus, MemoryStatusEx,
     ModuleEntry32A, ModuleEntry32W, ModuleInfo, NumaNodeRelationship, NumberFmtW, OsVersionInfoExA, Overlapped,
     PerformanceInformation, ProcessEntry32A, ProcessEntry32W, ProcessHeapEntry, ProcessInformation,
-    ProcessMemoryCountersEx, ProcessorNumber, ProcessorPowerInformation, ProcessorRelationship, SecurityAttributes,
-    SecurityFunctionTable, StartupInfoExW, StartupInfoW, SystemBasicInformation, SystemCpuSetInformation, SystemInfo,
-    SystemLogicalProcessorInformation, SystemPowerStatus, SystemProcessInformation, SystemProcessorInformation,
-    SystemThreadInformation, SystemTime, ThreadBasicInformation, ThreadEntry32, TimeZoneInformation, VsFixedFileInfo,
-    Win32FileAttributeData, Win32FindDataW, Win32FindStreamData,
+    ProcessMemoryCountersEx, ProcessorNumber, ProcessorPowerInformation, ProcessorRelationship, RegTziFormat,
+    SecurityAttributes, SecurityFunctionTable, StartupInfoExW, StartupInfoW, SystemBasicInformation,
+    SystemCpuSetInformation, SystemInfo, SystemLogicalProcessorInformation, SystemPowerStatus,
+    SystemProcessInformation, SystemProcessorInformation, SystemThreadInformation, SystemTime, ThreadBasicInformation,
+    ThreadEntry32, TimeZoneInformation, VsFixedFileInfo, Win32FileAttributeData, Win32FindDataW, Win32FindStreamData,
 };
 // Not yet ported to i686 (D1127): visible inside nt-types only.
 #[cfg(target_pointer_width = "32")]
@@ -448,7 +450,7 @@ pub use win32::{
     LogicalProcessorNumaInformation, Luid, MemoryBasicInformation, MemoryStatus, MemoryStatusEx, ModuleEntry32A,
     ModuleEntry32W, ModuleInfo, NumaNodeRelationship, NumberFmtW, OsVersionInfoExA, Overlapped, PerformanceInformation,
     ProcessEntry32A, ProcessEntry32W, ProcessHeapEntry, ProcessInformation, ProcessMemoryCountersEx, ProcessorNumber,
-    ProcessorRelationship, SecurityAttributes, SecurityFunctionTable, StartupInfoExW, StartupInfoW,
+    ProcessorRelationship, RegTziFormat, SecurityAttributes, SecurityFunctionTable, StartupInfoExW, StartupInfoW,
     SystemBasicInformation, SystemCpuSetInformation, SystemInfo, SystemLogicalProcessorInformation, SystemPowerStatus,
     SystemProcessInformation, SystemProcessorInformation, SystemThreadInformation, SystemTime, ThreadBasicInformation,
     ThreadEntry32, TimeZoneInformation, VsFixedFileInfo, Win32FileAttributeData, Win32FindDataW, Win32FindStreamData,

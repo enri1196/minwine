@@ -602,6 +602,33 @@ pub(crate) fn set_information(f: &FileObject, granted: u32, data: &[u8]) -> Resu
     sys::pipe::set_nonblocking(&f.file, completion == pipe::COMPLETE_OPERATION).map_err(|_| NtStatus::UNSUCCESSFUL)
 }
 
+/// `FSCTL_PIPE_IMPERSONATE` (D1175): the calling thread impersonates the
+/// pipe's client. Every client is the same user (D798), and the level it
+/// asked for is not carried, so it is `SecurityImpersonation`, the level
+/// Learn gives a client that asks for none.
+pub(crate) fn impersonate(
+    b: &NtLayer,
+    ctx: &crate::CallCtx,
+    h: Handle,
+    io_status: guest_mem::GuestPtr<IoStatusBlock>,
+) -> Result<NtReply, NtStatus> {
+    if h.is_pseudo() {
+        return Err(NtStatus::OBJECT_TYPE_MISMATCH);
+    }
+    match &b.handles.get(h)?.object {
+        Object::File(f) if f.pipe.is_some() => crate::named::may_impersonate(f)?,
+        Object::File(_)
+        | Object::StdStream(_)
+        | Object::NullDevice
+        | Object::NamedPipeRoot
+        | Object::Console(_)
+        | Object::CngDevice(_) => return Err(NtStatus::INVALID_DEVICE_REQUEST),
+        _ => return Err(NtStatus::OBJECT_TYPE_MISMATCH),
+    }
+    crate::threads::set_impersonation(b, ctx, Handle::CURRENT_THREAD, 0, Some(crate::tokens::IMPERSONATION))?;
+    Ok(NtReply::io(NtStatus::SUCCESS, 0, io_status))
+}
+
 /// `NtFsControlFile` (D282, D284): `FSCTL_PIPE_PEEK` on a pipe end and
 /// `FSCTL_PIPE_DISCONNECT` on a named server end; `FSCTL_PIPE_LISTEN` and
 /// `FSCTL_PIPE_WAIT` are dispatched before this (they can wait). Every other

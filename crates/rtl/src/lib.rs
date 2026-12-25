@@ -54,13 +54,17 @@
 //!   [`rw_resource`] and [`zone`]; and [`compress`].
 //! - P04 (D1167): [`codepage`], code page tables; [`localename`]; 8.3 and
 //!   computer names in [`shortname`]; [`strbuf`], growing strings;
-//!   [`textkind`], `RtlIsTextUnicode`; [`regquery`], the registry helpers.
+//!   [`regquery`], the registry helpers.
+//! - P08 (D1175): [`aclinfo`], what an ACL says to advapi32;
+//!   [`condition`], the text and bytes of a conditional entry; [`textuni`],
+//!   `IsTextUnicode`.
 
 #![no_std]
 
 pub mod access;
 pub mod account;
 pub mod acl;
+pub mod aclinfo;
 pub mod apiset;
 mod apiset_table;
 pub mod atom;
@@ -74,6 +78,7 @@ pub mod case;
 pub mod claims;
 pub mod codepage;
 pub mod compress;
+pub mod condition;
 pub mod console;
 pub mod cp1252;
 pub mod cp437;
@@ -114,6 +119,9 @@ pub mod rawsys;
 pub mod regquery;
 pub mod reloc;
 pub mod rw_resource;
+#[rustfmt::skip]
+mod script_data;
+pub mod scripts;
 pub mod sddl;
 pub mod secdesc;
 pub mod secerror;
@@ -126,7 +134,7 @@ pub mod splay;
 #[cfg(not(target_arch = "x86"))]
 pub mod stackwalk;
 pub mod strbuf;
-pub mod textkind;
+pub mod textuni;
 pub mod time;
 pub mod tone;
 pub mod uilang;

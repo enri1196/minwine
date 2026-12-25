@@ -153,7 +153,7 @@ pub extern "system" fn ConvertSecurityDescriptorToStringSecurityDescriptorW(
 
 /// A self-relative copy of descriptor `sd` (self-relative or absolute) in a
 /// process-heap block: the header, then the owner, group, SACL and DACL.
-fn relative_copy(sd: u64) -> Option<RelCopy> {
+pub(crate) fn relative_copy(sd: u64) -> Option<RelCopy> {
     let head = GuestPtr::<SecurityDescriptorRelative>::new(sd).read();
     let control = head.control;
     let parts = if control & secdesc::SE_SELF_RELATIVE != 0 {
@@ -201,17 +201,17 @@ fn relative_copy(sd: u64) -> Option<RelCopy> {
     Some(RelCopy { block, size })
 }
 
-struct RelCopy {
+pub(crate) struct RelCopy {
     block: HeapBlock,
     size: usize,
 }
 
 impl RelCopy {
-    fn addr(&self) -> u64 {
+    pub(crate) fn addr(&self) -> u64 {
         self.block.addr()
     }
 
-    fn size(&self) -> usize {
+    pub(crate) fn size(&self) -> usize {
         self.size
     }
 }
@@ -222,16 +222,19 @@ impl RelCopy {
 // CURRENT_USER, the token's user, which is the prefix's own user SID
 // (`S-1-5-21-a-b-c-1001`, the registry store's).
 
-use nt_types::abi::{Acl as AclHeader, ExplicitAccess, Plain, SecurityDescriptor, SecurityDescriptorRelative, Trustee};
+use nt_types::abi::{
+    Acl as AclHeader, ExplicitAccess, ObjectsAndSid, Plain, SecurityDescriptor, SecurityDescriptorRelative, Trustee,
+};
 use rtl::secdesc::{self, Entry, Sid};
-use rtl::sid;
+use rtl::{acl, sid};
 
 const ERROR_CALL_NOT_IMPLEMENTED: u32 = 120;
 const ERROR_INVALID_SID: u32 = 1337;
 const ERROR_NONE_MAPPED: u32 = 1332;
-/// `TRUSTEE_IS_SID`, `TRUSTEE_IS_NAME`.
+/// `TRUSTEE_IS_SID`, `TRUSTEE_IS_NAME`, `TRUSTEE_IS_OBJECTS_AND_SID`.
 const TRUSTEE_IS_SID: u32 = 0;
 const TRUSTEE_IS_NAME: u32 = 1;
+const TRUSTEE_IS_OBJECTS_AND_SID: u32 = 3;
 /// `NOT_USED_ACCESS`.
 const NOT_USED_ACCESS: u32 = 0;
 /// The most access entries one call takes (minwine's bound, `limit
@@ -381,6 +384,24 @@ pub(crate) fn trustee_sid(multiple: u64, form: u32, name: u64, wide: bool) -> Re
     }
 }
 
+/// What an `EXPLICIT_ACCESS` asks for, its trustee a SID ([`trustee_sid`]).
+/// The entry of an `OBJECTS_AND_SID` is for the object types it has; one
+/// without any is a plain entry (Learn: the types are ignored then). An
+/// `OBJECTS_AND_NAME` names its types from a directory's schema, which
+/// minwine has none of, and is refused (D1176, `limit trustee-objects`).
+pub(crate) fn explicit_entry(e: &ExplicitAccess, wide: bool) -> Result<Entry, u32> {
+    let (mut form, mut name, mut objects) = (e.trustee_form, nt_types::wide(e.trustee_name), None);
+    if form == TRUSTEE_IS_OBJECTS_AND_SID && name != 0 {
+        let o = GuestPtr::<ObjectsAndSid>::new(name).read();
+        let present = o.objects_present & (acl::OBJECT_TYPE_PRESENT | acl::INHERITED_OBJECT_TYPE_PRESENT);
+        objects = (present != 0).then_some((present, o.object_type_guid, o.inherited_object_type_guid));
+        (form, name) = (TRUSTEE_IS_SID, nt_types::wide(o.sid));
+    }
+    let sid = trustee_sid(nt_types::wide(e.trustee_multiple_trustee), form, name, wide)?;
+    let inherit = u8::try_from(e.inheritance).unwrap_or(u8::MAX);
+    Ok(Entry { mode: e.access_mode, mask: e.access_permissions, inherit, objects, sid })
+}
+
 /// The SID of account name `p` (UTF-16 when `wide`, else each byte a unit:
 /// `limit trustee-names-ansi`), a well-known one or the user's (D844).
 fn account_sid(p: u64, wide: bool) -> Option<Sid> {
@@ -442,25 +463,19 @@ fn build_sd(
         (Err(e), _) | (_, Err(e)) => return e,
     };
     let none: Sid = ([0; sid::length(sid::MAX_SUB_AUTHORITIES)], 0);
-    let mut entries = [Entry { mode: 0, mask: 0, inherit: 0, sid: none }; MAX_ENTRIES];
+    let mut entries = [Entry { mode: 0, mask: 0, inherit: 0, objects: None, sid: none }; MAX_ENTRIES];
     let mut n = 0;
     for i in 0..count as usize {
         let e = GuestPtr::<ExplicitAccess>::new(list).add(i).read();
         if e.access_mode == NOT_USED_ACCESS {
             continue;
         }
-        let sid = match trustee_sid(
-            nt_types::wide(e.trustee_multiple_trustee),
-            e.trustee_form,
-            nt_types::wide(e.trustee_name),
-            wide,
-        ) {
-            Ok(s) => s,
+        let entry = match explicit_entry(&e, wide) {
+            Ok(entry) => entry,
             Err(err) => return err,
         };
         let Some(slot) = entries.get_mut(n) else { return ERROR_NOT_ENOUGH_MEMORY };
-        let inherit = u8::try_from(e.inheritance).unwrap_or(u8::MAX);
-        *slot = Entry { mode: e.access_mode, mask: e.access_permissions, inherit, sid };
+        *slot = entry;
         n += 1;
     }
     // The old descriptor's parts: self-relative offsets or absolute pointers.

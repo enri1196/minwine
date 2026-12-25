@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-24
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1171
 - **Superseded by:** —
 
 **Decision.** ntdll has `RtlNormalizeString`, `RtlIsNormalizedString`, `RtlIdnToAscii`,
