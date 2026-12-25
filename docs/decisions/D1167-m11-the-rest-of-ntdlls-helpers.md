@@ -43,6 +43,7 @@ Decided by the agent that built the package, and flagged for review in the pull 
 - Loader: a mapping is found by time stamp, entry, size and checksum; a header checksum of 0 is wrong when the file's is not; an API set is present when its host is in System32; unknown flags are `STATUS_INVALID_PARAMETER`; the first unload has the sequence 0; `LdrGetFailureData` has the last failed `LdrLoadDll`.
 - Paths: the numbers of the dispositions, the statuses of the `_Ustr` functions, the `.DLL` default of privatized names, and the roots `RtlGetLengthWithoutLastFullDosOrNtPathElement` refuses. A name with a leading dot has no extension.
 - Events: a new activity id is the time and a LUID; handles of classic providers are no event handles; the error without a session.
+- Waits: a DllMain called at the process's exit is not kept waiting for a pool, wait or timer callback, since the exit has ended the threads that ran them.
 - System: a cutover without a time this year is the next one, and one with a year is its date also when it has passed; the version packing of the device family, the elevation flags, and the registry place of a portable system.
 - Heap: `RtlEnumProcessHeaps` stops at a failure; the statuses of `RtlUsageHeap`; the first secure memory callback that says TRUE ends the search.
 - Activation contexts: the place of the frame in the caller's 0x48 bytes, and that frames above a deactivated one go with it. That `RtlIsActivationContextActive` counts every frame was seen running Wine.

@@ -183,7 +183,8 @@ fn wait_for_timers(qp: QueuePtr) -> bool {
     let refs = field!(qp, TimerQueue.refs).addr();
     while tm.is_null() {
         let mut v = load_u64(refs);
-        if v == 1 {
+        // In an exit nobody is left to end them (`pool::wait_idle`).
+        if v == 1 || crate::exit::alone() {
             return true;
         }
         RtlWaitOnAddress(nt_types::narrow(refs), nt_types::narrow(addr_of(&mut v)), 8, 0);

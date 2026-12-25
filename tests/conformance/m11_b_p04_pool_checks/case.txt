@@ -1,6 +1,7 @@
 # M11, D1167 (tests/guest-progs/m11_b_p04_pool_checks.c): thread pool functions Wine lacks.
 # Self-checking, no goldens: it must exit 0 (D49).
 exe = m11_b_p04_pool_checks.exe
+files = m11_b_p04_dll.dll
 since = M11
 oracle = no
 profiles = no-display

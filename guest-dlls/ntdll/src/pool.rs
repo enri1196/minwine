@@ -537,12 +537,14 @@ fn done_pending(o: ObjPtr) {
     }
 }
 
-/// Wait until `o` has no callback queued or running.
+/// Wait until `o` has no callback queued or running. In an exit that has ended
+/// the other threads no callback will ever end, and there is nothing to wait
+/// for: that Windows' DllMain gets out of such a wait too is inferred.
 fn wait_idle(o: ObjPtr) {
     let pending = field!(o, TpObject.pending).addr();
     loop {
         let mut v = load_u64(pending);
-        if v == 0 {
+        if v == 0 || crate::exit::alone() {
             return;
         }
         RtlWaitOnAddress(nt_types::narrow(pending), nt_types::narrow(addr_of(&mut v)), 8, 0);

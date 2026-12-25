@@ -170,7 +170,74 @@ static void late_deletions(void) {
     EQUAL(late.ended, 1);
 }
 
-int main(void) {
+// A DllMain that ends a wait, a timer queue and a work object of its own when
+// the process ends. ExitProcess has ended the threads of their callbacks by
+// then (Learn), so no callback is waited for: inferred. A child process does
+// it, which the parent does not wait for forever.
+#ifdef _WIN64
+#define DLL "m11_b_p04_dll.dll"
+#else
+#define DLL "m11_b_p04_dll_x86.dll"
+#endif
+static struct {
+    HANDLE wait, queue, timer, running;
+    TP_WORK *work;
+} cut;
+static VOID CALLBACK never_ends(void *context, BOOLEAN timed_out) {
+    (void)context;
+    (void)timed_out;
+    ReleaseSemaphore(cut.running, 1, NULL);
+    Sleep(INFINITE);
+}
+static VOID CALLBACK never_ends_either(TP_CALLBACK_INSTANCE *instance, void *context, TP_WORK *w) {
+    (void)instance;
+    (void)w;
+    never_ends(context, FALSE);
+}
+static void at_exit(void) {
+    UINT code = 0x40;
+    code |= UnregisterWaitEx(cut.wait, INVALID_HANDLE_VALUE) != 0;
+    code |= (DeleteTimerQueueEx(cut.queue, INVALID_HANDLE_VALUE) != 0) << 1;
+    WaitForThreadpoolWorkCallbacks(cut.work, FALSE);
+    TerminateProcess(GetCurrentProcess(), code);
+}
+static int child(void) {
+    void (**hook)(void) = (void *)GetProcAddress(LoadLibraryA(DLL), "p04_at_exit");
+    if (!hook)
+        return 1;
+    *hook = at_exit;
+    cut.running = CreateSemaphoreW(NULL, 0, 3, NULL);
+    cut.queue = CreateTimerQueue();
+    cut.work = CreateThreadpoolWork(never_ends_either, NULL, NULL);
+    RegisterWaitForSingleObject(&cut.wait, GetCurrentProcess(), never_ends, NULL, 0, WT_EXECUTEONLYONCE);
+    WaitForSingleObject(cut.running, 10000);
+    CreateTimerQueueTimer(&cut.timer, cut.queue, never_ends, NULL, 0, 0, 0);
+    WaitForSingleObject(cut.running, 10000);
+    SubmitThreadpoolWork(cut.work);
+    if (WaitForSingleObject(cut.running, 10000))
+        return 2;
+    ExitProcess(3);
+}
+static void exits(void) {
+    char self[MAX_PATH], line[MAX_PATH + 10];
+    GetModuleFileNameA(NULL, self, MAX_PATH);
+    snprintf(line, sizeof line, "\"%s\" child", self);
+    STARTUPINFOA si = {.cb = sizeof si};
+    PROCESS_INFORMATION pi;
+    CHECK(CreateProcessA(self, line, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi));
+    DWORD code = 0;
+    EQUAL(WaitForSingleObject(pi.hProcess, 20000), 0);
+    TerminateProcess(pi.hProcess, 99); // only if it hangs
+    WaitForSingleObject(pi.hProcess, 10000);
+    CHECK(GetExitCodeProcess(pi.hProcess, &code));
+    EQUAL(code, 0x43);
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+}
+
+int main(int argc, char **argv) {
+    if (argc > 1 && !strcmp(argv[1], "child"))
+        return child();
     CHECK(IMPORT(RtlCreateTimerQueue) && IMPORT(RtlDeleteTimerQueueEx) && IMPORT(RtlSetTimer) &&
           IMPORT(RtlCancelTimer) && IMPORT(RtlSetThreadPoolStartFunc) && IMPORT(RtlQueueWorkItem) &&
           IMPORT(TpSetPoolThreadBasePriority));
@@ -181,6 +248,7 @@ int main(void) {
 
     repeating();
     late_deletions();
+    exits();
 
     HANDLE queue, timer;
     EQUAL(RtlCreateTimerQueue(&queue), 0);
