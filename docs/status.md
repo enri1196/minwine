@@ -2317,6 +2317,12 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   (`RtlNewSecurityObject` and its kin), boundary descriptors, `RtlAdjustPrivilege` and
   token membership. An impersonation token's privileges cannot be changed, so
   `RtlAcquirePrivilege` enables them for the whole process.
+- kernel32's calendars and locale functions (M11, D1171, D1172), in both widths: dates of the
+  Gregorian, Japanese, Taiwanese, Korean, Thai, Hijri and Hebrew calendars, calendar
+  information, the enumerations of date and time formats, durations, the scripts of a string
+  and NLS versions. `SetLocaleInfo`, `SetCalendarInfo` and `SetUserGeoID` keep the user's
+  changes in the registry, and the date, time, number and currency formats follow them, as do
+  oleaut32's dates as text. The locales are still English (United States) and the invariant one; Um Al Qura is missing.
 - API targets up to M11 are declared (D100). Coverage is in
   [`api-coverage.md`](api-coverage.md) and [`../api/STATUS.md`](../api/STATUS.md).
 - P01 (D1161, D1162): the C runtime names of ntdll and what ucrtbase lacked, in both

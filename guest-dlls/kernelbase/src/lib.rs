@@ -124,4 +124,7 @@ extern "system" fn dll_main(_instance: nt_types::Ptr, reason: u32, _reserved: nt
 
 pub mod nls;
 pub mod nls_a;
+pub mod nls_calendar;
+pub mod nls_scripts;
 pub mod nls_text;
+pub mod nls_user;

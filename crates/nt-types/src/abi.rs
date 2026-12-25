@@ -49,6 +49,7 @@ mod listview;
 mod mmdeviceapi;
 mod mmreg;
 mod mmsystem;
+mod nls;
 mod ole;
 #[doc(hidden)]
 pub mod plain;
@@ -350,6 +351,7 @@ pub use registry::{
 #[cfg(target_pointer_width = "32")]
 pub(crate) use registry::{KeyOpenSubkeysInformation, KeyPidArray};
 // Ported to i686 (D1127).
+pub use nls::{CalDateTime, NlsVersionInfoEx};
 #[cfg(target_pointer_width = "32")]
 pub use registry::{
     KeyBasicInformation, KeyFullInformation, KeyNameInformation, KeyNodeInformation, KeyValueBasicInformation,

@@ -103,6 +103,9 @@ pub mod profile;
 pub mod protection;
 pub mod rawsys;
 pub mod rw_resource;
+#[rustfmt::skip]
+mod script_data;
+pub mod scripts;
 pub mod sddl;
 pub mod secdesc;
 pub mod secerror;

@@ -1,0 +1,11 @@
+# M11, D1171, D1172 (tests/guest-progs/m11_b_p06_user.c):
+# what the user changes of the locale, and that the other functions follow,
+# VariantChangeTypeEx among them.
+# Self-checking: it must exit 0 (D49).
+# Rules that D1171 or D1172 marks inferred are checked as minwine's own answers; the
+# program's "observe" lines are for a native run to compare.
+exe = m11_b_p06_user.exe
+since = M11
+oracle = no
+profiles = no-display
+timeout-seconds = 60

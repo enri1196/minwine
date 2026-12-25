@@ -2108,6 +2108,7 @@ dependencies = [
  "pe-core",
  "sha1",
  "unicode-normalization",
+ "unicode-script",
 ]
 
 [[package]]
@@ -3177,6 +3178,7 @@ dependencies = [
  "serde",
  "toml",
  "unicode-normalization",
+ "unicode-script",
  "xmlparser",
 ]
 

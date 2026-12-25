@@ -731,6 +731,62 @@ pub extern "system" fn RegOpenUserClassesRoot(_token: SPtr, options: u32, sam: u
     open_user(true, sam, out)
 }
 
+// A user's own values, for the locale (D1171): each call opens the key by its
+// absolute path, so that it needs no predefined key.
+
+/// `path` below the user's key.
+fn below_user(path: &str) -> Option<Buf> {
+    let (mut p, below) = (user_path(false)?, ascii(path));
+    (p.push_u16(BACKSLASH) && p.push(below.p(), below.len)).then_some(p)
+}
+
+/// The user's key `path`, to read values.
+pub(crate) fn open_user_key(path: &str) -> Option<u64> {
+    open_abs(&below_user(path)?, ka::QUERY_VALUE).ok()
+}
+
+/// The string `name` of the key `h`: its units in `out`, without the
+/// terminator. Another type or a longer string is `None`.
+pub(crate) fn user_text(h: u64, name: &str, out: &mut [u16]) -> Option<usize> {
+    let mut name = ascii(name);
+    if !name.push_u16(0) {
+        return None;
+    }
+    let (kind, data, at, len) = value(h, name.p()).ok()?;
+    let units = GuestSlice::new(GuestPtr::<u16>::new(data.p() + at as u64), len / 2);
+    let n = (0..len / 2).find(|&i| units.get(i) == 0).unwrap_or(len / 2);
+    if kind != ty::SZ || n > out.len() {
+        return None;
+    }
+    for (i, to) in out.iter_mut().enumerate().take(n) {
+        *to = units.get(i);
+    }
+    Some(n)
+}
+
+/// Set the string `name` of the user's key `path`, creating the key: the
+/// Win32 error.
+pub(crate) fn set_user_text(path: &str, name: &str, text: &[u16]) -> u32 {
+    let Some(user) = user_path(false) else { return e::FILE_NOT_FOUND };
+    let (path, mut name, mut data) = (ascii(path), ascii(name), Buf::new());
+    if !name.push_u16(0) || !text.iter().chain(&[0]).all(|&c| data.push_u16(c)) {
+        return e::NOT_ENOUGH_MEMORY;
+    }
+    let user = match open_abs(&user, ka::CREATE_SUB_KEY) {
+        Ok(h) => h,
+        Err(s) => return st(s),
+    };
+    let made = create_path(user, (path.p(), path.units()), ka::SET_VALUE, 0, 0, 0);
+    base::close(user);
+    let h = match made {
+        Ok((h, _)) => h,
+        Err(s) => return st(s),
+    };
+    let r = set_value(h, name.p(), ty::SZ, data.p(), data.len as u32);
+    base::close(h);
+    r
+}
+
 fn open_user(classes: bool, sam: u32, out: u64) -> u32 {
     if out == 0 {
         return e::INVALID_PARAMETER;
