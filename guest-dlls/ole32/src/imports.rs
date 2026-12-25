@@ -34,6 +34,7 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
     fn SetFilePointerEx(h: SPtr, to: u64, now: Ptr, method: u32) -> u32;
     fn SetFileTime(h: SPtr, created: Ptr, accessed: Ptr, written: Ptr) -> u32;
     fn GetACP() -> u32;
+    fn GetModuleHandleW(name: Ptr) -> u64;
     fn GetProcAddress(module: Ptr, name: Ptr) -> u64;
     fn GetUserDefaultLCID() -> u32;
     fn GetVersion() -> u32;
@@ -102,6 +103,17 @@ guest_common::imports! { "minwine_user32", raw_user32;
     fn GetAncestor(hwnd: SPtr, flags: u32) -> u64;
     fn GetDesktopWindow() -> u64;
     fn GetWindowThreadProcessId(hwnd: SPtr, pid: Ptr) -> u32;
+    fn CallWindowProcW(proc: Ptr, hwnd: SPtr, msg: u32, wp: Ptr, lp: SPtr) -> u64;
+    fn CloseClipboard() -> u32;
+    fn CopyAcceleratorTableW(table: SPtr, entries: Ptr, n: i32) -> i32;
+    fn EmptyClipboard() -> u32;
+    fn EnumClipboardFormats(last: u32) -> u32;
+    fn GetClipboardData(format: u32) -> u64;
+    fn GetClipboardOwner() -> u64;
+    fn GetSubMenu(menu: SPtr, i: i32) -> u64;
+    fn OpenClipboard(hwnd: SPtr) -> u32;
+    fn SendMessageW(hwnd: SPtr, msg: u32, wp: Ptr, lp: SPtr) -> u64;
+    fn SetClipboardData(format: u32, h: SPtr) -> u64;
 }
 
 // The `LongPtr` forms are exports of the 64-bit user32 only; the 32-bit one's
@@ -109,16 +121,23 @@ guest_common::imports! { "minwine_user32", raw_user32;
 #[cfg(not(target_arch = "x86"))]
 guest_common::imports! { "minwine_user32", raw_user32_long;
     fn GetWindowLongPtrW(hwnd: u64, index: i32) -> u64;
+    fn SetWindowLongPtrW(hwnd: u64, index: i32, value: u64) -> u64;
 }
 
 #[cfg(target_arch = "x86")]
 guest_common::imports! { "minwine_user32", raw_user32_long;
     fn GetWindowLongW(hwnd: SPtr, index: i32) -> u32;
+    fn SetWindowLongW(hwnd: SPtr, index: i32, value: i32) -> u32;
 }
 
 #[cfg(target_arch = "x86")]
 pub fn GetWindowLongPtrW(hwnd: u64, index: i32) -> u64 {
     u64::from(GetWindowLongW(hwnd, index))
+}
+
+#[cfg(target_arch = "x86")]
+pub fn SetWindowLongPtrW(hwnd: u64, index: i32, value: u64) -> u64 {
+    u64::from(SetWindowLongW(hwnd, index, value as i32))
 }
 
 guest_common::process_heap!(RtlAllocateHeap, RtlReAllocateHeap, RtlFreeHeap);

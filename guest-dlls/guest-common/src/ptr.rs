@@ -422,6 +422,8 @@ pod!(
     nt_types::abi::IViewObject2Vtbl,
     nt_types::abi::ObjectDescriptor,
     nt_types::abi::OleVerb,
+    nt_types::abi::MetafilePict,
+    nt_types::abi::OleInPlaceFrameInfo,
     nt_types::abi::PropSpec,
     nt_types::abi::FormatEtc,
     nt_types::abi::StatData,

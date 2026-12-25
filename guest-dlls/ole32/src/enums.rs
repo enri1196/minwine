@@ -40,6 +40,15 @@ impl Format {
         Ok(Format { etc: self.etc, device: self.device.as_deref().map(copied).transpose()? })
     }
 
+    pub fn has_device(&self) -> bool {
+        self.device.is_some()
+    }
+
+    /// The `FORMATETC` with the device's address here.
+    pub fn in_place(&self) -> FormatEtc {
+        FormatEtc { ptd: self.device.as_ref().map_or(0, |d| nt_types::narrow(d.as_ptr() as u64)), ..self.etc }
+    }
+
     /// The `FORMATETC`, its device in memory the program frees.
     pub fn for_program(&self) -> Result<FormatEtc, u32> {
         let ptd = match &self.device {

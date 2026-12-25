@@ -667,3 +667,32 @@ crate::abi_struct! {
         pub source_offset: u32 = 48 | 0x30,
     }
 }
+
+crate::abi_struct! {
+    #[layout(size = 32, x86 = 0x14, no_padding, plain)]
+    /// `OLEINPLACEFRAMEINFO` (`oleidl.h`).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct OleInPlaceFrameInfo {
+        pub size: u32 = 0 | 0x0,
+        pub mdi: u32 = 4 | 0x4,
+        pub frame: crate::Ptr = 8 | 0x8,
+        pub accelerators: crate::Ptr = 16 | 0xc,
+        pub entries: u32 = 24 | 0x10,
+        pub _pad0: [u8; crate::pick(4, 0)] = 28 | 0x14,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 24, x86 = 0x10, no_padding, plain)]
+    /// `METAFILEPICT` (`wingdi.h`).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct MetafilePict {
+        pub mapping: i32 = 0 | 0x0,
+        pub width: i32 = 4 | 0x4,
+        pub height: i32 = 8 | 0x8,
+        pub _pad0: [u8; crate::pick(4, 0)] = 12 | 0xc,
+        pub metafile: crate::Ptr = 16 | 0xc,
+    }
+}

@@ -314,8 +314,8 @@ pub use ole_vtbl::{
     IOleClientSiteVtbl, IOleContainerVtbl, IOleInPlaceActiveObjectVtbl, IOleInPlaceFrameVtbl, IOleItemContainerVtbl,
     IOleLinkVtbl, IOleObjectVtbl, IParseDisplayNameVtbl, IPersistStorageVtbl, IPersistStreamVtbl, IPersistVtbl,
     IPropertySetStorageVtbl, IPropertyStorageVtbl, IRootStorageVtbl, IRotDataVtbl, IRunningObjectTableVtbl,
-    IStorageVtbl, IViewObject2Vtbl, ObjectDescriptor, OleVerb, PropSpec, StatData, StatPropSetStg, StatPropStg,
-    StgOptions,
+    IStorageVtbl, IViewObject2Vtbl, MetafilePict, ObjectDescriptor, OleInPlaceFrameInfo, OleVerb, PropSpec, StatData,
+    StatPropSetStg, StatPropStg, StgOptions,
 };
 pub use plain::Plain;
 #[doc(hidden)]

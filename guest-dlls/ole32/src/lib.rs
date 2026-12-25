@@ -14,10 +14,13 @@ guest_common::explicit_allocators_only!();
 mod base;
 mod bind;
 mod classes;
+mod clipboard;
 mod dragdrop;
 mod enums;
 mod imports;
 mod lockbytes;
+mod medium;
+mod menu;
 mod moniker;
 mod parse;
 mod propset;
@@ -80,7 +83,7 @@ extern "system" fn dll_main(_instance: Ptr, reason: u32, _reserved: Ptr) -> u32 
     if reason == 1 {
         let s = k::TlsAlloc();
         OLE_SLOT.store(s, Ordering::Relaxed);
-        return u32::from(s != u32::MAX);
+        return u32::from(s != u32::MAX && clipboard::attach());
     }
     1
 }
@@ -125,6 +128,9 @@ pub extern "system" fn OleUninitialize() {
     if n == 0 {
         return;
     }
+    if n == 1 {
+        clipboard::end_thread();
+    }
     set_ole_count(n - 1);
     OLE_PROCESS.fetch_sub(1, Ordering::AcqRel);
     k::CoUninitialize();
@@ -168,7 +174,7 @@ const TYMED_ISTORAGE: u32 = 8;
 
 /// `void ReleaseStgMedium(LPSTGMEDIUM pmedium)`: by its type, or through
 /// `pUnkForRelease`; `tymed` becomes `TYMED_NULL`, the handle field stays
-/// (run r5). GDI media are left (Task 24).
+/// (run r5).
 #[unsafe(no_mangle)]
 pub extern "system" fn ReleaseStgMedium(m: Ptr) {
     let m = nt_types::wide(m);
@@ -189,7 +195,7 @@ pub extern "system" fn ReleaseStgMedium(m: Ptr) {
                 drop(k::CoTaskBlock::from_raw(nt_types::wide(h)));
             }
             TYMED_ISTREAM | TYMED_ISTORAGE => release(nt_types::wide(h)),
-            _ => {}
+            _ => medium::delete_gdi(ty, nt_types::wide(h)),
         }
     }
     field!(medium, StgMedium.tymed).write(0);

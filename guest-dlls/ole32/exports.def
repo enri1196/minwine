@@ -77,6 +77,16 @@ OleRegEnumVerbs
 OleRegGetMiscStatus
 OleRegGetUserType
 OleSetAutoConvert
+OleDuplicateData
+OleFlushClipboard
+OleGetClipboard
+OleIsCurrentClipboard
+OleSetClipboard
+IsAccelerator
+OleCreateMenuDescriptor
+OleDestroyMenuDescriptor
+OleSetMenuDescriptor
+OleTranslateAccelerator
 CLSIDFromProgID = combase.CLSIDFromProgID
 CLSIDFromProgIDEx = combase.CLSIDFromProgIDEx
 CLSIDFromString = combase.CLSIDFromString

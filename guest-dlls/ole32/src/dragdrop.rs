@@ -44,7 +44,7 @@ const DATADIR_GET: u64 = 1;
 const GA_PARENT: u32 = 1;
 const WS_POPUP: u32 = 0x8000_0000;
 
-fn log(line: &[u8]) {
+pub(crate) fn log(line: &[u8]) {
     let _ = ptr::gate_call(&RawCall::new(Sysno::MinwineLog, &[line.as_ptr() as u64, line.len() as u64]));
 }
 
