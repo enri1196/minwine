@@ -91,6 +91,85 @@ static void repeating(void) {
     EQUAL(rounds, 300);
 }
 
+// A queue is deleted after its timer, whose callback still runs: the deletion
+// waits for it or says it is pending, as if the timer were still there (Learn,
+// DeleteTimerQueueEx).
+static struct {
+    HANDLE queue, timer, running, go_on;
+    BOOL by_itself, whole_queue;
+    LONG ended;
+} late;
+static VOID CALLBACK outlives(void *context, BOOLEAN timed_out) {
+    (void)context;
+    (void)timed_out;
+    while (!late.timer)
+        SwitchToThread();
+    if (late.by_itself) {
+        SetLastError(0);
+        // Its own deletion never waits for itself, whatever it asks for.
+        BOOL done = late.whole_queue ? DeleteTimerQueueEx(late.queue, INVALID_HANDLE_VALUE)
+                                     : DeleteTimerQueueTimer(late.queue, late.timer, NULL);
+        CHECK(!done && GetLastError() == ERROR_IO_PENDING);
+    }
+    SetEvent(late.running);
+    WaitForSingleObject(late.go_on, 10000);
+    Sleep(5);
+    InterlockedIncrement(&late.ended);
+}
+static DWORD WINAPI lets_it_end(void *unused) {
+    (void)unused;
+    Sleep(30);
+    return SetEvent(late.go_on);
+}
+static void start_late(BOOL by_itself, BOOL whole_queue) {
+    late.by_itself = by_itself, late.whole_queue = whole_queue, late.ended = 0, late.timer = NULL;
+    late.queue = CreateTimerQueue();
+    HANDLE timer;
+    CHECK(CreateTimerQueueTimer(&timer, late.queue, outlives, NULL, 0, 0, WT_EXECUTELONGFUNCTION));
+    InterlockedExchangePointer(&late.timer, timer);
+    EQUAL(WaitForSingleObject(late.running, 10000), 0);
+    if (!by_itself) {
+        SetLastError(0);
+        CHECK(!DeleteTimerQueueTimer(late.queue, timer, NULL) && GetLastError() == ERROR_IO_PENDING);
+    }
+}
+static void late_deletions(void) {
+    late.running = CreateEventW(NULL, FALSE, FALSE, NULL), late.go_on = CreateEventW(NULL, FALSE, FALSE, NULL);
+    HANDLE all = CreateEventW(NULL, FALSE, FALSE, NULL);
+    for (int by_itself = 0; by_itself < 2; by_itself++) {
+        // Another timer, which never runs, changes nothing.
+        start_late(by_itself, FALSE);
+        HANDLE never, thread;
+        CHECK(CreateTimerQueueTimer(&never, late.queue, outlives, NULL, 100000, 0, 0));
+        thread = CreateThread(NULL, 0, lets_it_end, NULL, 0, NULL);
+        CHECK(DeleteTimerQueueEx(late.queue, INVALID_HANDLE_VALUE));
+        EQUAL(late.ended, 1);
+        WaitForSingleObject(thread, 10000);
+        CloseHandle(thread);
+
+        for (int with_event = 0; with_event < 2; with_event++) {
+            start_late(by_itself, FALSE);
+            SetLastError(0);
+            CHECK(!DeleteTimerQueueEx(late.queue, with_event ? all : NULL));
+            EQUAL(GetLastError(), ERROR_IO_PENDING);
+            EQUAL(late.ended, 0);
+            if (with_event)
+                EQUAL(WaitForSingleObject(all, 20), WAIT_TIMEOUT);
+            SetEvent(late.go_on);
+            if (with_event)
+                EQUAL(WaitForSingleObject(all, 10000), 0);
+            for (int i = 0; i < 1000 && !late.ended; i++)
+                Sleep(1);
+            EQUAL(late.ended, 1);
+        }
+    }
+    start_late(TRUE, TRUE);
+    SetEvent(late.go_on);
+    for (int i = 0; i < 1000 && !late.ended; i++)
+        Sleep(1);
+    EQUAL(late.ended, 1);
+}
+
 int main(void) {
     CHECK(IMPORT(RtlCreateTimerQueue) && IMPORT(RtlDeleteTimerQueueEx) && IMPORT(RtlSetTimer) &&
           IMPORT(RtlCancelTimer) && IMPORT(RtlSetThreadPoolStartFunc) && IMPORT(RtlQueueWorkItem) &&
@@ -101,6 +180,7 @@ int main(void) {
     leave = CreateEventW(NULL, TRUE, FALSE, NULL);
 
     repeating();
+    late_deletions();
 
     HANDLE queue, timer;
     EQUAL(RtlCreateTimerQueue(&queue), 0);

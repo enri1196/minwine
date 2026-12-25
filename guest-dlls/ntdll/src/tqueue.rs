@@ -24,7 +24,10 @@
 //!   can reach it. A callback deleting its own timer gets `STATUS_PENDING`,
 //!   with `INVALID_HANDLE_VALUE` too (Windows would wait for itself).
 //! - A queue deletion deletes every timer the same way; its event is
-//!   signalled when the last of them is done.
+//!   signalled when the last of them is done. The timers deleted before it
+//!   count, while their callbacks run: it waits for them, or answers
+//!   `STATUS_PENDING` (Learn, `DeleteTimerQueueEx`: "waits for all callback
+//!   functions to complete").
 //!
 //! The queue and timer arguments are dereferenced as Windows does: a value
 //! that is not one faults in the caller (run r3 q-create-*-queue).
@@ -47,7 +50,9 @@ use crate::pool::{
 };
 use crate::ptr::{self, GuestPtr, addr_of, call2, fetch_add_u64, load_u32, load_u64, store_u32, store_u64, write_ptr};
 use crate::stubs;
-use crate::sync::{RtlAcquireSRWLockExclusive as lock, RtlReleaseSRWLockExclusive as unlock, RtlWakeAddressAll};
+use crate::sync::{
+    RtlAcquireSRWLockExclusive as lock, RtlReleaseSRWLockExclusive as unlock, RtlWaitOnAddress, RtlWakeAddressAll,
+};
 use nt_types::{Ptr, SPtr};
 
 nt_types::abi_struct! {
@@ -144,9 +149,12 @@ const INVALID_HANDLE_VALUE: u64 = u64::MAX;
 const NEVER: u32 = u32::MAX;
 
 /// Drop a reference to queue `qp`; the last frees it, after signalling its
-/// event. Its pool stays (a pool is never released, as the default one).
-fn release_queue(qp: QueuePtr) {
-    if fetch_add_u64(field!(qp, TimerQueue.refs).addr(), u64::MAX) == 1 {
+/// event: then it is true. Its pool stays (a pool is never released, as the
+/// default one).
+fn release_queue(qp: QueuePtr) -> bool {
+    let refs = field!(qp, TimerQueue.refs).addr();
+    let last = fetch_add_u64(refs, u64::MAX) == 1;
+    if last {
         let ev = field!(qp, TimerQueue.event).read();
         if ev != 0 {
             stubs::NtSetEvent(nt_types::narrow(ev), 0);
@@ -155,7 +163,38 @@ fn release_queue(qp: QueuePtr) {
         free(EnvPtr::new(field!(qp, TimerQueue.env).read()));
         store_u32(field!(qp, TimerQueue.magic).addr(), 0);
         free(qp);
+    } else {
+        // For `wait_for_timers`, which may have freed the queue by now: only
+        // the address counts.
+        RtlWakeAddressAll(nt_types::narrow(refs));
     }
+    last
+}
+
+/// Wait until the timers of `qp`, all deleted, are gone. False, at once, when
+/// one of them runs this callback, which would wait for itself.
+fn wait_for_timers(qp: QueuePtr) -> bool {
+    lock(nt_types::narrow(field!(qp, TimerQueue.lock).addr()));
+    let mut tm = TimerPtr::new(field!(qp, TimerQueue.head).read());
+    while !tm.is_null() && !runs_here(tm) {
+        tm = TimerPtr::new(field!(tm, QueueTimer.next).read());
+    }
+    unlock(nt_types::narrow(field!(qp, TimerQueue.lock).addr()));
+    let refs = field!(qp, TimerQueue.refs).addr();
+    while tm.is_null() {
+        let mut v = load_u64(refs);
+        if v == 1 {
+            return true;
+        }
+        RtlWaitOnAddress(nt_types::narrow(refs), nt_types::narrow(addr_of(&mut v)), 8, 0);
+    }
+    false
+}
+
+/// Is this thread in `tm`'s callback?
+fn runs_here(tm: TimerPtr) -> bool {
+    load_u64(field!(tm, QueueTimer.running).addr()) != 0
+        && load_u64(field!(tm, QueueTimer.runner).addr()) == crate::sync::thread_id()
 }
 
 /// Arm `tp` to `due` milliseconds from now, every `period` (0: once);
@@ -224,7 +263,7 @@ fn delete(tm: TimerPtr, event: u64) -> NtStatus {
     let tp = field!(tm, QueueTimer.tp).read();
     TpSetTimer(nt_types::narrow(tp), 0, 0, 0);
     let running = load_u64(field!(tm, QueueTimer.running).addr());
-    let own = running != 0 && load_u64(field!(tm, QueueTimer.runner).addr()) == crate::sync::thread_id();
+    let own = runs_here(tm);
     if running == 0 || (event == INVALID_HANDLE_VALUE && !own) {
         // Queued callbacks are dropped; a running one is waited for.
         TpWaitForTimer(nt_types::narrow(tp), 1);
@@ -404,7 +443,6 @@ pub extern "system" fn RtlDeleteTimerQueueEx(queue: SPtr, event: SPtr) -> u32 {
     if event != 0 && !blocking {
         field!(queue, TimerQueue.event).write(event);
     }
-    let mut pending = false;
     loop {
         lock(nt_types::narrow(field!(queue, TimerQueue.lock).addr()));
         // The first timer not yet being deleted.
@@ -416,12 +454,10 @@ pub extern "system" fn RtlDeleteTimerQueueEx(queue: SPtr, event: SPtr) -> u32 {
         if tm.is_null() {
             break;
         }
-        if delete(tm, if blocking { INVALID_HANDLE_VALUE } else { 0 }) == NtStatus::PENDING {
-            pending = true;
-        }
+        delete(tm, if blocking { INVALID_HANDLE_VALUE } else { 0 });
     }
-    release_queue(queue);
-    if pending { NtStatus::PENDING } else { NtStatus::SUCCESS }.to_raw()
+    let waited = blocking && wait_for_timers(queue);
+    if release_queue(queue) || waited { NtStatus::SUCCESS } else { NtStatus::PENDING }.to_raw()
 }
 
 /// `NTSTATUS RtlDeleteTimerQueue(HANDLE TimerQueueHandle)`: as the Ex form
