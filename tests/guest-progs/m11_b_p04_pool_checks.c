@@ -239,7 +239,10 @@ static int child(void) {
     cut.running = CreateSemaphoreW(NULL, 0, 3, NULL);
     cut.queue = CreateTimerQueue();
     cut.work = CreateThreadpoolWork(never_ends_either, NULL, NULL);
-    RegisterWaitForSingleObject(&cut.wait, GetCurrentProcess(), never_ends, NULL, 0, WT_EXECUTEONLYONCE);
+    // Nobody signals it. A pseudo-handle would be refused (D1261).
+    HANDLE never = CreateEventW(NULL, TRUE, FALSE, NULL);
+    if (!RegisterWaitForSingleObject(&cut.wait, never, never_ends, NULL, 0, WT_EXECUTEONLYONCE))
+        return 4;
     WaitForSingleObject(cut.running, 10000);
     CreateTimerQueueTimer(&cut.timer, cut.queue, never_ends, NULL, 0, 0, 0);
     WaitForSingleObject(cut.running, 10000);
