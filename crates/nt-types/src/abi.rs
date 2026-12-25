@@ -459,8 +459,9 @@ pub use wincrypt::{
     CryptDecodePara, WinCertificate, WintrustData, WintrustFileInfo, WintrustSignatureSettings,
 };
 pub use winsock::{
-    AddrInfo, FD_SETSIZE, FdSet, HostEnt, InterfaceInfo, IpMreq, Ipv6Mreq, Linger, ProtoEnt, ServEnt, SockAddrIn,
-    SockAddrIn6, TimeVal, WsaBuf, WsaData, WsaNetworkEvents, WsaPollFd, WsaProtocolInfoW,
+    AddrInfo, AddrInfoEx, CsAddrInfo, FD_SETSIZE, FdSet, HostEnt, InterfaceInfo, IpMreq, Ipv6Mreq, Linger, ProtoEnt,
+    ServEnt, SockAddrIn, SockAddrIn6, SocketAddress, SocketAddressList, TimeVal, WsaBuf, WsaData, WsaMsg,
+    WsaNamespaceInfo, WsaNamespaceInfoEx, WsaNetworkEvents, WsaPollFd, WsaProtocolInfoW, WsaQuerySet,
 };
 #[cfg(target_pointer_width = "64")]
 pub use x3daudio::{

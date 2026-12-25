@@ -957,7 +957,14 @@ impl ConnectOp {
         if let Some(sel) = st.select.as_mut() {
             sel.record.connecting();
         }
-        match sys::ip::connect(s.fd.as_fd(), &self.addr) {
+        // After an attempt that failed while it was waited for, Linux
+        // answers the next connect with ECONNABORTED once more, for the
+        // failed one, and only then takes a new one (D1325).
+        let mut r = sys::ip::connect(s.fd.as_fd(), &self.addr);
+        if r.as_ref().is_err_and(|e| *e == we::errno::ECONNABORTED) {
+            r = sys::ip::connect(s.fd.as_fd(), &self.addr);
+        }
+        match r {
             Ok(()) => {
                 st.bound = true;
                 if st.phase == Phase::Idle {

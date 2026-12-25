@@ -165,6 +165,19 @@ fn blocking_connect_refused_and_wrong_family() {
 }
 
 #[test]
+fn a_refused_socket_connects_elsewhere() {
+    let mut t = T::new("sock-refused-again");
+    let (_l, port) = listener(&mut t);
+    let refusing = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    let c = create(&mut t, family::V4, kind::STREAM, proto::TCP);
+    let mut connect = |port| call(&mut t, c, op::CONNECT, &Addr::v4([127, 0, 0, 1], port).encode(), 0).0;
+    assert_eq!(connect(refusing), wsa(10061));
+    assert_eq!(connect(refusing), wsa(10061));
+    assert_eq!(connect(port), NtStatus::SUCCESS);
+    assert_eq!(name(&mut t, c, 1).port, port);
+}
+
+#[test]
 fn udp_send_recvfrom_and_poll() {
     let mut t = T::new("sock-udp");
     let a = create(&mut t, family::V4, kind::DGRAM, proto::UDP);

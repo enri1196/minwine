@@ -2415,3 +2415,9 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   `ShellMessageBox`, dates as the shell writes them (`SHFormatDateTime`), `QISearch`,
   `ConnectToConnectionPoint` and small window helpers (P17, D1324).
   `SHAutoComplete` is refused: there is no AutoComplete object.
+- the rest of Winsock (P17, D1325), in both widths: `WSAAccept` with its condition
+  function, `WSAConnectByList` and `WSAConnectByName`, `WSARecvFrom`, `WSASendTo` and
+  `WSASendMsg` in overlapped form, the protocol and provider lists, `GetAddrInfoEx`
+  with asynchronous lookups that can be cancelled, and `WSALookupService` for host
+  names, addresses and ports. Registering a service, multipoint sockets and the
+  blocking hooks are refused.

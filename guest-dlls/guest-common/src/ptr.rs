@@ -844,6 +844,15 @@ pod!(
     nt_types::abi::InterfaceInfo,
     nt_types::abi::FdSet,
     nt_types::abi::WsaProtocolInfoW,
+    // P17 (D1325).
+    nt_types::abi::AddrInfoEx,
+    nt_types::abi::CsAddrInfo,
+    nt_types::abi::SocketAddress,
+    nt_types::abi::SocketAddressList,
+    nt_types::abi::WsaMsg,
+    nt_types::abi::WsaNamespaceInfo,
+    nt_types::abi::WsaNamespaceInfoEx,
+    nt_types::abi::WsaQuerySet,
 );
 // The structures ported to i686 (D1127); the rest are not re-exported there.
 #[cfg(target_pointer_width = "32")]
@@ -874,6 +883,15 @@ pod!(
     nt_types::abi::InterfaceInfo,
     nt_types::abi::FdSet,
     nt_types::abi::WsaProtocolInfoW,
+    // P17 (D1325).
+    nt_types::abi::AddrInfoEx,
+    nt_types::abi::CsAddrInfo,
+    nt_types::abi::SocketAddress,
+    nt_types::abi::SocketAddressList,
+    nt_types::abi::WsaMsg,
+    nt_types::abi::WsaNamespaceInfo,
+    nt_types::abi::WsaNamespaceInfoEx,
+    nt_types::abi::WsaQuerySet,
     nt_types::abi::ActCtxA,
     nt_types::abi::ActCtxSectionKeyedData,
     nt_types::abi::ActCtxSectionKeyedDataAssemblyMetadata,

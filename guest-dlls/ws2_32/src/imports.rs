@@ -34,6 +34,10 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
     fn CreateThread(attributes: Ptr, stack: Ptr, start: Ptr, param: Ptr, flags: u32, tid: Ptr) -> u64;
     fn QueueUserAPC(routine: Ptr, thread: SPtr, data: Ptr) -> u32;
     fn WaitForSingleObject(handle: SPtr, ms: u32) -> u32;
+    // D1325: the time limit of the connect calls, and the module kept loaded
+    // while a lookup's thread runs.
+    fn GetTickCount64() -> u64;
+    fn GetModuleHandleExW(flags: u32, name: Ptr, module: Ptr) -> u32;
 }
 
 // ws2_32.dll's ProcessHeap and HeapBlock over the two heap imports above

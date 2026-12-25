@@ -28,14 +28,14 @@ use winsock::text;
 use crate::imports::{HeapBlock, ProcessHeap};
 use crate::{R, check, fail, gate, int, pointer, ptr, started, thread};
 
-type Bytes = Vec<u8, ProcessHeap>;
+pub(crate) type Bytes = Vec<u8, ProcessHeap>;
 
-fn bytes() -> Bytes {
+pub(crate) fn bytes() -> Bytes {
     Vec::new_in(ProcessHeap::new())
 }
 
 /// The NUL-terminated byte string at `at`, copied in.
-fn c_string(at: u64) -> R<Bytes> {
+pub(crate) fn c_string(at: u64) -> R<Bytes> {
     let n = ptr::strlen(at);
     if n > MAX_TRANSFER as usize / 2 {
         return Err(WSAEINVAL);
@@ -49,7 +49,7 @@ fn c_string(at: u64) -> R<Bytes> {
 
 /// The NUL-terminated UTF-16 string at `at` as UTF-8; unpaired
 /// surrogates are `WSAHOST_NOT_FOUND`, a name no host has (inferred).
-fn wide_string(at: u64) -> R<Bytes> {
+pub(crate) fn wide_string(at: u64) -> R<Bytes> {
     let units = ptr::wide_str(ptr::GuestPtr::new(at));
     if units.len() > MAX_TRANSFER as usize / 8 {
         return Err(WSAEINVAL);
@@ -65,9 +65,9 @@ fn wide_string(at: u64) -> R<Bytes> {
 }
 
 /// One `op::RESOLVE` answer: the canonical name and the entries.
-struct Resolved {
+pub(crate) struct Resolved {
     out: Bytes,
-    count: usize,
+    pub(crate) count: usize,
     canon_len: usize,
 }
 
@@ -75,12 +75,12 @@ impl Resolved {
     /// The canonical name follows the [`ns::ResolvedHeader`].
     const NAME_AT: usize = <ns::ResolvedHeader as Plain>::SIZE;
 
-    fn canonical(&self) -> &[u8] {
+    pub(crate) fn canonical(&self) -> &[u8] {
         &self.out[Self::NAME_AT..Self::NAME_AT + self.canon_len]
     }
 
     /// Entry `i`: neutral family, kind, protocol and address.
-    fn entry(&self, i: usize) -> Option<(u32, u32, u32, Addr)> {
+    pub(crate) fn entry(&self, i: usize) -> Option<(u32, u32, u32, Addr)> {
         let at = Self::NAME_AT + self.canon_len + i * ns::RESOLVED_SIZE;
         let e = ns::Resolved::read_from(self.out.get(at..)?)?;
         Some((e.family, e.kind, e.protocol, e.addr))
@@ -89,7 +89,7 @@ impl Resolved {
 
 /// `op::RESOLVE` of `node` and `service` with neutral hints. A reply
 /// longer than the first buffer is asked again with the length it needs.
-fn resolve(node: Option<&[u8]>, service: Option<&[u8]>, hints: (u32, u32, u32, u32)) -> R<Resolved> {
+pub(crate) fn resolve(node: Option<&[u8]>, service: Option<&[u8]>, hints: (u32, u32, u32, u32)) -> R<Resolved> {
     let (flags, fam, k, p) = hints;
     let len = |s: Option<&[u8]>| s.map_or(ns::NO_STRING, |s| s.len() as u32);
     let header =
@@ -215,7 +215,7 @@ fn addrinfo(node: Option<Bytes>, service: Option<Bytes>, hints: u64, res: u64, w
 }
 
 /// The return value of a resolver call: 0, or the error, also set (Learn).
-fn resolver_result(r: R<()>) -> i32 {
+pub(crate) fn resolver_result(r: R<()>) -> i32 {
     match r {
         Ok(()) => 0,
         Err(e) => {
@@ -264,7 +264,7 @@ pub extern "system" fn freeaddrinfo(ai: Ptr) {
 }
 
 /// `op::NAME_INFO` of `a`: the host and service names.
-fn name_info(a: &Addr, flags: u32) -> R<(Bytes, Bytes)> {
+pub(crate) fn name_info(a: &Addr, flags: u32) -> R<(Bytes, Bytes)> {
     const LENGTHS: usize = <ns::NameInfoLengths as Plain>::SIZE;
     let input: [u8; <ns::NameInfoRequest as Plain>::SIZE] = ns::encoded(&ns::NameInfoRequest { flags, addr: *a });
     // The lengths, then a host name of up to `NI_MAXHOST` and a service.
@@ -365,6 +365,22 @@ pub extern "system" fn gethostname(name: Ptr, namelen: i32) -> i32 {
         }
         ptr::write_out(name, HOST_NAME.as_bytes());
         ptr::GuestPtr::<u8>::new(name).add(HOST_NAME.len()).write(0);
+        Ok(0)
+    }))
+}
+
+/// `GetHostNameW(name, namelen)`: `gethostname` in UTF-16, the length in
+/// characters (Learn).
+pub extern "system" fn GetHostNameW(name: Ptr, namelen: i32) -> i32 {
+    let name = nt_types::wide(name);
+    int(started().and_then(|()| {
+        if name == 0 || namelen < 0 || (namelen as usize) < HOST_NAME.len() + 1 {
+            return Err(WSAEFAULT);
+        }
+        let to = ptr::GuestPtr::<u16>::new(name);
+        for (i, u) in HOST_NAME.encode_utf16().chain([0]).enumerate() {
+            to.add(i).write(u);
+        }
         Ok(0)
     }))
 }
@@ -645,21 +661,60 @@ fn ntop_text(af: i32, addr: u64, buf: u64, size: u64) -> Result<([u8; 46], usize
 pub extern "system" fn inet_pton(af: i32, src: Ptr, dst: Ptr) -> i32 {
     let src = nt_types::wide(src);
     let dst = nt_types::wide(dst);
-    if af != AF_INET && af != AF_INET6 {
-        fail(WSAEAFNOSUPPORT);
-        return -1;
-    }
-    if src == 0 || dst == 0 {
-        fail(WSAEFAULT);
-        return -1;
+    if let Err(e) = pton_checks(af, src, dst) {
+        return e;
     }
     let Some((b, n)) = short_text::<64>(src) else { return 0 };
-    let s = &b[..n];
+    pton(af, &b[..n], dst)
+}
+
+/// `inet_pton`'s and `InetPtonW`'s errors: the value to return, the error
+/// set.
+fn pton_checks(af: i32, src: u64, dst: u64) -> Result<(), i32> {
+    let e = if af != AF_INET && af != AF_INET6 {
+        WSAEAFNOSUPPORT
+    } else if src == 0 || dst == 0 {
+        WSAEFAULT
+    } else {
+        return Ok(());
+    };
+    fail(e);
+    Err(-1)
+}
+
+/// The address `s` of `af` to `dst`: 1, or 0 for text that is none.
+fn pton(af: i32, s: &[u8], dst: u64) -> i32 {
     match af {
         AF_INET => text::pton4(s).map(|ip| ptr::write_out(dst, &ip)),
         _ => text::pton6(s).map(|ip| ptr::write_out(dst, &ip)),
     }
     .map_or(0, |()| 1)
+}
+
+/// `InetPtonW(Family, pszAddrString, pAddrBuf)`: `inet_pton` of UTF-16
+/// text (Learn).
+pub extern "system" fn InetPtonW(af: i32, src: Ptr, dst: Ptr) -> i32 {
+    let src = nt_types::wide(src);
+    let dst = nt_types::wide(dst);
+    if let Err(e) = pton_checks(af, src, dst) {
+        return e;
+    }
+    match ascii::<64>(src) {
+        Ok((b, n)) => pton(af, &b[..n], dst),
+        Err(_) => 0,
+    }
+}
+
+/// The NUL-terminated UTF-16 text at `at` as ASCII: `WSAEINVAL` for another
+/// character or more than `N` of them, which no address has.
+fn ascii<const N: usize>(at: u64) -> R<([u8; N], usize)> {
+    let mut b = [0u8; N];
+    let mut n = 0;
+    for u in ptr::wide_str(ptr::GuestPtr::new(at)).iter() {
+        *b.get_mut(n).ok_or(WSAEINVAL)? = u8::try_from(u).map_err(|_| WSAEINVAL)?;
+        n += 1;
+    }
+    Ok((b, n))
 }
 
 /// `InetNtopW(Family, pAddr, pStringBuf, StringBufSize)` (D907): as
@@ -685,28 +740,39 @@ pub extern "system" fn InetNtopW(af: i32, addr: Ptr, buf: Ptr, size: Ptr) -> u64
 /// small (`WSAEFAULT`, Learn). The protocol information is not looked at:
 /// every provider here writes the same text.
 pub extern "system" fn WSAAddressToStringW(sa: Ptr, salen: u32, _info: Ptr, buf: Ptr, len: Ptr) -> i32 {
-    let sa = nt_types::wide(sa);
     let buf = nt_types::wide(buf);
-    let len = nt_types::wide(len);
-    int(started().and_then(|()| {
-        if len == 0 {
-            return Err(WSAEFAULT);
-        }
-        let salen = i32::try_from(salen).unwrap_or(i32::MAX);
-        let a = crate::sock::sockaddr_in(sa, salen).map_err(not_supported_is_invalid)?;
-        let (text, n) = text::sockaddr_text(&a).ok_or(WSAEINVAL)?;
-        let len = ptr::GuestPtr::<u32>::new(len);
-        let room = len.read();
-        len.write(n as u32 + 1);
-        if buf == 0 || (room as usize) < n + 1 {
-            return Err(WSAEFAULT);
-        }
+    int(address_text(nt_types::wide(sa), salen, buf, nt_types::wide(len)).map(|(text, n)| {
         let to = ptr::GuestPtr::<u16>::new(buf);
         for (i, &c) in text[..n + 1].iter().enumerate() {
             to.add(i).write(u16::from(c));
         }
-        Ok(0)
+        0
     }))
+}
+
+/// `WSAAddressToStringA`: [`WSAAddressToStringW`] in bytes.
+pub extern "system" fn WSAAddressToStringA(sa: Ptr, salen: u32, _info: Ptr, buf: Ptr, len: Ptr) -> i32 {
+    let buf = nt_types::wide(buf);
+    int(address_text(nt_types::wide(sa), salen, buf, nt_types::wide(len)).map(|(text, n)| {
+        ptr::write_out(buf, &text[..n + 1]);
+        0
+    }))
+}
+
+/// The text both forms write at `buf`, checked to fit `*len` characters,
+/// and its length without the NUL.
+fn address_text(sa: u64, salen: u32, buf: u64, len: u64) -> R<([u8; text::SOCKADDR_TEXT], usize)> {
+    started()?;
+    if len == 0 {
+        return Err(WSAEFAULT);
+    }
+    let salen = i32::try_from(salen).unwrap_or(i32::MAX);
+    let a = crate::sock::sockaddr_in(sa, salen).map_err(not_supported_is_invalid)?;
+    let (text, n) = text::sockaddr_text(&a).ok_or(WSAEINVAL)?;
+    let len = ptr::GuestPtr::<u32>::new(len);
+    let room = len.read();
+    len.write(n as u32 + 1);
+    if buf == 0 || (room as usize) < n + 1 { Err(WSAEFAULT) } else { Ok((text, n)) }
 }
 
 /// Both calls give `WSAEINVAL` for a family no provider has (Learn).
@@ -721,33 +787,46 @@ fn not_supported_is_invalid(e: u32) -> u32 {
 /// (`WSAEFAULT`, Learn).
 pub extern "system" fn WSAStringToAddressW(string: Ptr, af: i32, _info: Ptr, sa: Ptr, salen: Ptr) -> i32 {
     let string = nt_types::wide(string);
-    let sa = nt_types::wide(sa);
-    let salen = nt_types::wide(salen);
     int(started().and_then(|()| {
-        if string == 0 || salen == 0 {
-            return Err(WSAEFAULT);
-        }
-        let family = match af {
-            AF_INET => family::V4,
-            AF_INET6 => family::V6,
-            _ => return Err(WSAEINVAL),
-        };
-        let units = ptr::wide_str(ptr::GuestPtr::new(string));
-        let mut b = [0u8; 2 * text::SOCKADDR_TEXT];
-        let mut n = 0;
-        for u in units.iter() {
-            *b.get_mut(n).ok_or(WSAEINVAL)? = u8::try_from(u).map_err(|_| WSAEINVAL)?;
-            n += 1;
-        }
-        let a = text::sockaddr_parse(&b[..n], family).ok_or(WSAEINVAL)?;
-        let (bytes, size) = proto::sockaddr_to(&a);
-        let len = ptr::GuestPtr::<i32>::new(salen);
-        let room = len.read();
-        len.write(size as i32);
-        if sa == 0 || room < size as i32 {
-            return Err(WSAEFAULT);
-        }
-        ptr::write_out(sa, &bytes[..size]);
-        Ok(0)
+        text_address(string, af, nt_types::wide(sa), nt_types::wide(salen), ascii::<{ 2 * text::SOCKADDR_TEXT }>)
     }))
+}
+
+/// `WSAStringToAddressA`: [`WSAStringToAddressW`] of byte text.
+pub extern "system" fn WSAStringToAddressA(string: Ptr, af: i32, _info: Ptr, sa: Ptr, salen: Ptr) -> i32 {
+    let string = nt_types::wide(string);
+    int(started().and_then(|()| {
+        text_address(string, af, nt_types::wide(sa), nt_types::wide(salen), |at| {
+            short_text::<{ 2 * text::SOCKADDR_TEXT }>(at).ok_or(WSAEINVAL)
+        })
+    }))
+}
+
+/// Both forms' work; `read` copies the text in.
+fn text_address<const N: usize>(
+    string: u64,
+    af: i32,
+    sa: u64,
+    salen: u64,
+    read: impl FnOnce(u64) -> R<([u8; N], usize)>,
+) -> R<i32> {
+    if string == 0 || salen == 0 {
+        return Err(WSAEFAULT);
+    }
+    let family = match af {
+        AF_INET => family::V4,
+        AF_INET6 => family::V6,
+        _ => return Err(WSAEINVAL),
+    };
+    let (b, n) = read(string)?;
+    let a = text::sockaddr_parse(&b[..n], family).ok_or(WSAEINVAL)?;
+    let (bytes, size) = proto::sockaddr_to(&a);
+    let len = ptr::GuestPtr::<i32>::new(salen);
+    let room = len.read();
+    len.write(size as i32);
+    if sa == 0 || room < size as i32 {
+        return Err(WSAEFAULT);
+    }
+    ptr::write_out(sa, &bytes[..size]);
+    Ok(0)
 }

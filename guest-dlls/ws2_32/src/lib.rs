@@ -17,6 +17,9 @@
 //! - [`sock`]: sockets and their calls; [`wait`]: `select`, `WSAPoll` and
 //!   the event calls; [`names`]: the resolver, `gethost*`, `getproto*`,
 //!   `getserv*` and the text forms of addresses.
+//! - [`connect`], [`catalog`], [`lookup`] (D1325): conditional accepts and
+//!   connects by name; the installed protocols and providers; name-space
+//!   queries and asynchronous lookups.
 //! - Each export is at Windows' ordinal (`exports.def`), so each is an
 //!   assembly label of [`guest_common::own_entry!`] jumping to its
 //!   function here.
@@ -26,7 +29,10 @@
 
 extern crate alloc;
 
+mod catalog;
+mod connect;
 mod imports;
+mod lookup;
 mod names;
 mod overlapped;
 mod ptr;
@@ -109,6 +115,60 @@ guest_common::own_entry! {
     inet_ntop => names::inet_ntop,
     inet_pton => names::inet_pton,
     InetNtopW => names::InetNtopW,
+    // P17 (D1325).
+    FreeAddrInfoEx => lookup::FreeAddrInfoEx,
+    FreeAddrInfoExW => lookup::FreeAddrInfoEx,
+    GetAddrInfoExA => lookup::GetAddrInfoExA,
+    GetAddrInfoExCancel => lookup::GetAddrInfoExCancel,
+    GetAddrInfoExOverlappedResult => lookup::GetAddrInfoExOverlappedResult,
+    GetAddrInfoExW => lookup::GetAddrInfoExW,
+    GetHostNameW => names::GetHostNameW,
+    InetPtonW => names::InetPtonW,
+    SetAddrInfoExA => lookup::set_addrinfo,
+    SetAddrInfoExW => lookup::set_addrinfo,
+    WSAAccept => connect::WSAAccept,
+    WSAAddressToStringA => names::WSAAddressToStringA,
+    WSACancelBlockingCall => catalog::removed_call,
+    WSAConnectByList => connect::WSAConnectByList,
+    WSAConnectByNameA => connect::WSAConnectByNameA,
+    WSAConnectByNameW => connect::WSAConnectByNameW,
+    WSADuplicateSocketA => sock::WSADuplicateSocketA,
+    WSAEnumNameSpaceProvidersA => catalog::WSAEnumNameSpaceProvidersA,
+    WSAEnumNameSpaceProvidersExA => catalog::WSAEnumNameSpaceProvidersExA,
+    WSAEnumNameSpaceProvidersExW => catalog::WSAEnumNameSpaceProvidersExW,
+    WSAEnumNameSpaceProvidersW => catalog::WSAEnumNameSpaceProvidersW,
+    WSAEnumProtocolsA => catalog::WSAEnumProtocolsA,
+    WSAEnumProtocolsW => catalog::WSAEnumProtocolsW,
+    WSAGetQOSByName => catalog::WSAGetQOSByName,
+    WSAGetServiceClassInfoA => catalog::service_class_info,
+    WSAGetServiceClassInfoW => catalog::service_class_info,
+    WSAGetServiceClassNameByClassIdA => catalog::service_class_name,
+    WSAGetServiceClassNameByClassIdW => catalog::service_class_name,
+    WSAHtonl => sock::swap_u32_of,
+    WSAHtons => sock::swap_u16_of,
+    WSAInstallServiceClassA => catalog::install_service_class,
+    WSAInstallServiceClassW => catalog::install_service_class,
+    WSAIsBlocking => catalog::WSAIsBlocking,
+    WSAJoinLeaf => connect::WSAJoinLeaf,
+    WSALookupServiceBeginA => lookup::WSALookupServiceBeginA,
+    WSALookupServiceBeginW => lookup::WSALookupServiceBeginW,
+    WSALookupServiceEnd => lookup::WSALookupServiceEnd,
+    WSALookupServiceNextA => lookup::WSALookupServiceNextA,
+    WSALookupServiceNextW => lookup::WSALookupServiceNextW,
+    WSANSPIoctl => lookup::WSANSPIoctl,
+    WSANtohl => sock::swap_u32_of,
+    WSANtohs => sock::swap_u16_of,
+    WSARecvDisconnect => sock::WSARecvDisconnect,
+    WSARecvFrom => overlapped::WSARecvFrom,
+    WSARemoveServiceClass => catalog::WSARemoveServiceClass,
+    WSASendMsg => overlapped::WSASendMsg,
+    WSASendTo => overlapped::WSASendTo,
+    WSASetBlockingHook => catalog::WSASetBlockingHook,
+    WSASetServiceA => catalog::set_service,
+    WSASetServiceW => catalog::set_service,
+    WSAStringToAddressA => names::WSAStringToAddressA,
+    WSAUnadvertiseProvider => catalog::WSAUnadvertiseProvider,
+    WSAUnhookBlockingHook => catalog::removed_call,
 }
 
 const DLL_PROCESS_ATTACH: u32 = 1;

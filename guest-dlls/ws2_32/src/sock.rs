@@ -10,8 +10,9 @@ use nt_types::{Ptr, SPtr};
 use alloc::vec::Vec;
 
 use guest_common::field;
-use nt_types::abi::{Guid, InterfaceInfo, Plain, WsaProtocolInfoW};
-use nt_types::socket::{self as ns, Addr, MAX_TRANSFER, family, kind, op};
+use nt_types::abi::{InterfaceInfo, Plain, WsaProtocolInfoW};
+use nt_types::socket::{self as ns, Addr, MAX_TRANSFER, family, op};
+use winsock::catalog;
 use winsock::error::*;
 use winsock::proto::{self, *};
 
@@ -111,7 +112,14 @@ pub extern "system" fn WSASocketA(af: i32, ty: i32, protocol: i32, info: Ptr, gr
 
 pub extern "system" fn closesocket(s: SPtr) -> i32 {
     let s = nt_types::wide_s(s);
-    int(started().and_then(|()| check(gate(s, op::CLOSE, &[], 0, 0, 0))).map(|()| 0))
+    int(started().and_then(|()| close(s)).map(|()| 0))
+}
+
+/// Close `s`, and refuse the connection a `WSAAccept` deferred on it.
+pub(crate) fn close(s: u64) -> R<()> {
+    check(gate(s, op::CLOSE, &[], 0, 0, 0))?;
+    crate::connect::drop_deferred(s);
+    Ok(())
 }
 
 /// The caller's `sockaddr` of `len` bytes.
@@ -127,7 +135,7 @@ pub(crate) fn sockaddr_in(name: u64, len: i32) -> R<Addr> {
 
 /// `a` as a `sockaddr` at `name`, whose `*namelen` must hold it
 /// (`WSAEFAULT` otherwise); `*namelen` becomes its size.
-fn sockaddr_out(a: &Addr, name: u64, namelen: u64) -> R<()> {
+pub(crate) fn sockaddr_out(a: &Addr, name: u64, namelen: u64) -> R<()> {
     let (b, n) = proto::sockaddr_to(a);
     if n == 0 {
         return Err(WSAEINVAL);
@@ -196,23 +204,36 @@ pub extern "system" fn listen(s: SPtr, backlog: i32) -> i32 {
     int(started().and_then(|()| check(gate(s, op::LISTEN, &backlog.to_le_bytes(), 0, 0, 0)).map(|()| 0)))
 }
 
-fn accept_(s: u64, addr: u64, addrlen: u64) -> R<u64> {
-    started()?;
-    if addr != 0 {
-        // Checked before a connection is taken, as Windows does.
-        if addrlen == 0 {
-            return Err(WSAEFAULT);
-        }
-        let need = if info(s)?.family == family::V6 { SOCKADDR_IN6_SIZE } else { SOCKADDR_IN_SIZE };
-        if read_i32(addrlen) < need as i32 {
-            return Err(WSAEFAULT);
-        }
+/// `WSAEFAULT` unless `*len` holds a `sockaddr` of family `fam`.
+pub(crate) fn room_for(fam: u32, len: u64) -> R<()> {
+    let need = if fam == family::V6 { SOCKADDR_IN6_SIZE } else { SOCKADDR_IN_SIZE };
+    if len == 0 || read_i32(len) < need as i32 { Err(WSAEFAULT) } else { Ok(()) }
+}
+
+/// `accept`'s look at its arguments, before a connection is taken, as
+/// Windows does.
+pub(crate) fn accept_room(s: u64, addr: u64, addrlen: u64) -> R<()> {
+    if addr == 0 { Ok(()) } else { room_for(info(s)?.family, addrlen) }
+}
+
+/// The next connection on `s` with its peer: one that a `WSAAccept`
+/// deferred, else the host's.
+pub(crate) fn take_connection(s: u64) -> R<(u64, Option<Addr>)> {
+    if let Some((h, a)) = crate::connect::take_deferred(s) {
+        return Ok((h, a));
     }
     let mut out = [0u8; 8 + Addr::SIZE];
     check(gate(s, op::ACCEPT, &[], ptr::buf_addr_mut(&mut out), out.len() as u32, 0))?;
     let h = u64::from_le_bytes([out[0], out[1], out[2], out[3], out[4], out[5], out[6], out[7]]);
+    Ok((h, Addr::decode(&out[8..])))
+}
+
+fn accept_(s: u64, addr: u64, addrlen: u64) -> R<u64> {
+    started()?;
+    accept_room(s, addr, addrlen)?;
+    let (h, peer) = take_connection(s)?;
     if addr != 0
-        && let Some(a) = Addr::decode(&out[8..])
+        && let Some(a) = peer
     {
         sockaddr_out(&a, addr, addrlen)?;
     }
@@ -227,15 +248,19 @@ pub extern "system" fn accept(s: SPtr, addr: Ptr, addrlen: Ptr) -> u64 {
     socket_result(accept_(s, addr, addrlen))
 }
 
+/// `s`'s own address (`which` 0) or its peer's (1).
+pub(crate) fn address(s: u64, which: u32) -> R<Addr> {
+    let mut out = [0u8; Addr::SIZE];
+    check(gate(s, op::NAME, &which.to_le_bytes(), ptr::buf_addr_mut(&mut out), out.len() as u32, 0))?;
+    Addr::decode(&out).ok_or(WSAEINVAL)
+}
+
 fn name(s: u64, which: u32, name: u64, namelen: u64) -> R<i32> {
     started()?;
     if name == 0 || namelen == 0 {
         return Err(WSAEFAULT);
     }
-    let mut out = [0u8; Addr::SIZE];
-    check(gate(s, op::NAME, &which.to_le_bytes(), ptr::buf_addr_mut(&mut out), out.len() as u32, 0))?;
-    let a = Addr::decode(&out).ok_or(WSAEINVAL)?;
-    sockaddr_out(&a, name, namelen)?;
+    sockaddr_out(&address(s, which)?, name, namelen)?;
     Ok(0)
 }
 
@@ -258,6 +283,50 @@ pub extern "system" fn shutdown(s: SPtr, how: i32) -> i32 {
     int(started().and_then(|()| {
         let h = proto::shutdown_how(how)?;
         check(gate(s, op::SHUTDOWN, &h.to_le_bytes(), 0, 0, 0)).map(|()| 0)
+    }))
+}
+
+/// `WSARecvDisconnect(s, lpInboundDisconnectData)`: `shutdown` of the
+/// receiving side (Learn). TCP carries no disconnect data (Learn), so a
+/// buffer for it is `WSAENOPROTOOPT`, the code Learn gives for a protocol
+/// without them.
+pub extern "system" fn WSARecvDisconnect(s: SPtr, data: Ptr) -> i32 {
+    let s = nt_types::wide_s(s);
+    int(started().and_then(|()| {
+        info(s)?;
+        if nt_types::wide(data) != 0 {
+            return Err(WSAENOPROTOOPT);
+        }
+        check(gate(s, op::SHUTDOWN, &ns::SHUT_RECV.to_le_bytes(), 0, 0, 0)).map(|()| 0)
+    }))
+}
+
+/// `WSAHtonl` and `WSANtohl`: every protocol here has the network order of
+/// TCP/IP. The socket is looked at, as Learn's `WSAENOTSOCK` says.
+pub extern "system" fn swap_u32_of(s: SPtr, v: u32, out: Ptr) -> i32 {
+    let s = nt_types::wide_s(s);
+    let out = nt_types::wide(out);
+    int(started().and_then(|()| {
+        info(s)?;
+        if out == 0 {
+            return Err(WSAEFAULT);
+        }
+        ptr::write_u32(out, v.swap_bytes());
+        Ok(0)
+    }))
+}
+
+/// `WSAHtons` and `WSANtohs`.
+pub extern "system" fn swap_u16_of(s: SPtr, v: u16, out: Ptr) -> i32 {
+    let s = nt_types::wide_s(s);
+    let out = nt_types::wide(out);
+    int(started().and_then(|()| {
+        info(s)?;
+        if out == 0 {
+            return Err(WSAEFAULT);
+        }
+        ptr::GuestPtr::<u16>::new(out).write(v.swap_bytes());
+        Ok(0)
     }))
 }
 
@@ -419,7 +488,7 @@ pub extern "system" fn getsockopt(s: SPtr, level: i32, name: i32, val: Ptr, lenp
 }
 
 /// One of `op::IOCTL`'s commands: its `u32` answer.
-fn ioctl(s: u64, cmd: u32, arg: u32) -> R<u32> {
+pub(crate) fn ioctl(s: u64, cmd: u32, arg: u32) -> R<u32> {
     let input: [u8; <ns::IoctlRequest as Plain>::SIZE] = ns::encoded(&ns::IoctlRequest { command: cmd, argument: arg });
     let mut out = [0u8; 4];
     check(gate(s, op::IOCTL, &input, ptr::buf_addr_mut(&mut out), 4, 0))?;
@@ -536,76 +605,47 @@ pub extern "system" fn WSAIoctl(
     }))
 }
 
-/// `XP1_*` service flags of `WSAPROTOCOL_INFO` (`winsock2.h`) for TCP and
-/// UDP (the combinations are inferred).
-const XP1_TCP: u32 = 0x2 | 0x4 | 0x20 | 0x40 | 0x2_0000;
-const XP1_UDP: u32 = 0x1 | 0x8 | 0x200 | 0x400 | 0x2_0000;
-/// `PFL_MATCHES_PROTOCOL_ZERO`.
-const PFL_MATCHES_PROTOCOL_ZERO: u32 = 8;
 /// `DUPLICATE_SAME_ACCESS`; the current process's pseudo-handle.
 const DUPLICATE_SAME_ACCESS: u32 = 2;
 const CURRENT_PROCESS: u64 = !0;
 
-/// `WSADuplicateSocketW` for the calling process only (D749 item 11): a
+/// `WSADuplicateSocket` for the calling process only (D749 item 11): a
 /// duplicate handle in `dwProviderReserved` that `WSASocket` returns once.
 /// Another process is `WSAEINVAL`, a recorded limit.
+fn duplicate(s: u64, pid: u32, out: u64) -> R<WsaProtocolInfoW> {
+    started()?;
+    if out == 0 {
+        return Err(WSAEFAULT);
+    }
+    let i = info(s)?;
+    if pid != im::GetCurrentProcessId() {
+        return Err(WSAEINVAL);
+    }
+    let mut dup = 0u64;
+    check(im::NtDuplicateObject(
+        CURRENT_PROCESS,
+        s,
+        CURRENT_PROCESS,
+        ptr::addr_of(&mut dup),
+        0,
+        0,
+        DUPLICATE_SAME_ACCESS,
+    ))?;
+    Ok(catalog::info((i.family, i.kind, i.protocol), DUPLICATE_MARK, dup as u32))
+}
+
 pub extern "system" fn WSADuplicateSocketW(s: SPtr, pid: u32, out: Ptr) -> i32 {
-    let s = nt_types::wide_s(s);
     let out = nt_types::wide(out);
-    int(started().and_then(|()| {
-        if out == 0 {
-            return Err(WSAEFAULT);
-        }
-        let i = info(s)?;
-        if pid != im::GetCurrentProcessId() {
-            return Err(WSAEINVAL);
-        }
-        let mut dup = 0u64;
-        check(im::NtDuplicateObject(
-            CURRENT_PROCESS,
-            s,
-            CURRENT_PROCESS,
-            ptr::addr_of(&mut dup),
-            0,
-            0,
-            DUPLICATE_SAME_ACCESS,
-        ))?;
-        let v6 = i.family == family::V6;
-        let tcp = i.kind == kind::STREAM;
-        let size = if v6 { SOCKADDR_IN6_SIZE } else { SOCKADDR_IN_SIZE } as i32;
-        let name = match (tcp, v6) {
-            (true, false) => "MSAFD Tcpip [TCP/IP]",
-            (false, false) => "MSAFD Tcpip [UDP/IP]",
-            (true, true) => "MSAFD Tcpip [TCP/IPv6]",
-            (false, true) => "MSAFD Tcpip [UDP/IPv6]",
-        };
-        let mut protocol_name = [0u16; 256];
-        for (d, u) in protocol_name.iter_mut().zip(name.encode_utf16()) {
-            *d = u;
-        }
-        ptr::GuestPtr::<WsaProtocolInfoW>::new(out).write(WsaProtocolInfoW {
-            service_flags1: if tcp { XP1_TCP } else { XP1_UDP },
-            service_flags2: 0,
-            service_flags3: 0,
-            service_flags4: 0,
-            provider_flags: PFL_MATCHES_PROTOCOL_ZERO,
-            provider_id: Guid::default(),
-            catalog_entry_id: DUPLICATE_MARK,
-            chain_len: 1,
-            chain_entries: [0; 7],
-            version: 2,
-            address_family: proto::family_to(i.family),
-            max_sockaddr: size,
-            min_sockaddr: size,
-            socket_type: proto::kind_to(i.kind),
-            protocol: proto::protocol_to(i.protocol),
-            protocol_max_offset: 0,
-            network_byte_order: 0,
-            security_scheme: 0,
-            message_size: if tcp { 0 } else { 0xFFF7 },
-            provider_reserved: dup as u32,
-            protocol_name,
-        });
-        Ok(0)
+    int(duplicate(nt_types::wide_s(s), pid, out).map(|w| {
+        ptr::GuestPtr::<WsaProtocolInfoW>::new(out).write(w);
+        0
+    }))
+}
+
+pub extern "system" fn WSADuplicateSocketA(s: SPtr, pid: u32, out: Ptr) -> i32 {
+    let out = nt_types::wide(out);
+    int(duplicate(nt_types::wide_s(s), pid, out).map(|w| {
+        ptr::write_out(out, &catalog::narrow(&w));
+        0
     }))
 }
