@@ -485,7 +485,21 @@ fn controls(dlg: u64, out: &mut [(u64, Ctl); 256]) -> usize {
     n
 }
 
-/// GetNextDlgTabItem (run r3 dlg-nexttab-*).
+/// The dialog's own control that is `h` or has it inside, as a combo box has
+/// its edit control; 0 for a window elsewhere.
+fn control_with(dlg: u64, mut h: u64) -> u64 {
+    while h != 0 {
+        let parent = crate::state::GetParent(nt_types::narrow(h));
+        if parent == dlg {
+            return h;
+        }
+        h = parent;
+    }
+    0
+}
+
+/// GetNextDlgTabItem (run r3 dlg-nexttab-*). From a window inside a control the
+/// search starts at the control (D1236).
 #[unsafe(no_mangle)]
 pub extern "system" fn GetNextDlgTabItem(dlg: SPtr, ctl: SPtr, prev: u32) -> u64 {
     let dlg = nt_types::wide_s(dlg);
@@ -496,7 +510,8 @@ pub extern "system" fn GetNextDlgTabItem(dlg: SPtr, ctl: SPtr, prev: u32) -> u64
     for (i, (_, c)) in all[..n].iter().enumerate() {
         list[i] = *c;
     }
-    let from = all[..n].iter().position(|(h, _)| *h == ctl && ctl != 0);
+    let own = control_with(dlg, ctl);
+    let from = all[..n].iter().position(|(h, _)| *h == own && own != 0);
     dl::next_tab(&list[..n], from, prev != 0).map_or(ctl, |i| all[i].0)
 }
 
