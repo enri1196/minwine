@@ -1,9 +1,10 @@
 # Handoff: broad Windows API support, waves 3 to 7
 
-For the session that continues `base-api-breadth.md`. Written on 2026-12-25 by the session that did
-waves 1 and 2, which stopped that day before P04 was merged: the session for waves 3 to 7 takes over all of it. Deleted at close-out with the ledger files and `base-api-tools/`.
+For the session that continues `base-api-breadth.md`. Written on 2026-12-25 by the session that did most of waves 1 and 2;
+corrected the same day by the one that finished them and goes on with waves 3 to 7. Deleted at close-out with the ledger files and
+`base-api-tools/`.
 
-Ready for waves 3 to 7: no. What is missing is in "What is left of wave 2".
+Ready for waves 3 to 7: yes.
 
 ## State
 
@@ -12,61 +13,40 @@ Ready for waves 3 to 7: no. What is missing is in "What is left of wave 2".
 | 0 | tools, baseline, D1270 | done |
 | 1 | P01 (245 of 245), P02 (107 of 108), P03 (157 of 160) | merged |
 | 2 | P06 (46 of 53), P08 (124 of 133) | merged |
-| 2 | P04 (226 of 265) | written, on `wp/P04`; not merged. See "What is left of wave 2" |
-| 3 | P05, P10, P16 | started and paused, not merged. See "Work begun" |
+| 2 | P04 (229 of 265) | merged; two reviews against Wine, their findings fixed |
+| 3 | P05, P10, P16 | written and reviewed, on `wp/P05-wip`, `wp/P10-wip` and `wp/P16-wip`; not merged |
+| 6 | P14, P17 | begun, on `wp/P14-wip` and `wp/P17-wip` |
 | 4 to 7 | the rest | not started |
+
+Master (`fd14da35`) is merged into this branch.
 
 `python3 docs/plans/base-api-ledger.py --left` counts what each package lacks. Do not run the script
 without `--left`: it would rewrite the ledger, which is fixed.
 
-## What is left of wave 2
+## The merge with master
 
-In this order, on `claude/pensive-lamport-cnuqrr` at a clean checkout:
+`fd14da35` was merged after the renumbering. What a later merge should know:
 
-1. **Finish P04** (`wp/P04`, `64ca49fe`, D1167; D1168 is unused). It already contains `0990e4e2`, so
-   `git diff 0990e4e2 origin/wp/P04` is the package. 145 functions tested, 63 partial, 18 that only answer a documented
-   failure, 39 left out with the reasons in D1167.
-   - *Not done:* the unit tests and the `m11_b_p04_*` cases on the merged tree; `guest-clippy` for both Windows targets (without
-     `--target` it stopped at `initialize_sid_va` in `ntdll/src/sid.rs`; look whether that is new).
-   - *Second review.* The first covered everything up to `bb932abe`, with 14 findings that `22340149`, a commit nobody else has
-     seen, says it fixes. They were: the deadlock in `twait.rs` `fire` (clear `runner` before arming); `RtlDosSearchPath_U`
-     and `_Ustr` with a full name; dispositions of `RtlNtPathNameToDosPathName`; `\??\` taken off anything;
-     `RtlGetLengthWithoutLastFullDosOrNtPathElement`; `LdrGetDllPath` without a backslash; `RtlIsTextUnicode` with a
-     terminator; prefix and size of `RtlGetFullPathName_UstrEx`; a DLL notification after its removal; the permanent mode of
-     `RtlSetSearchPathMode`; loose IPv4 numbers; terminators on failure; a leading dot in `RtlComputePrivatizedDllName_U`;
-     a `;` in a DLL directory. Check each.
-   - *Never reviewed, nor compared with Wine:* events, times and system information, heap, stacks, activation contexts,
-     `RtlCreateUserProcess`, redirection, refusals. The author read ReactOS's `libsupp.c` and `assert.c` for behaviour: compare
-     `RtlAssert` and `RtlDosApplyFileIsolationRedirection_Ustr` with them closely (D1).
-   - Then merge it as one commit, run `verify-wave.sh` and the cases of P04 and its neighbours (loader, pool, timer, path,
-     environment, registry, `ws2_32` addresses, `m9_actctx`), and push.
-2. **The whole conformance suite** and `conf-diff.sh`. P08's checks passed: 38 of 38 cases, 4 known host failures.
-3. **Renumber**: `base-api-tools/renumber.py --apply`, then by hand the numbers in `base-api-breadth.md` and this file, and the
-   range in D1160's body, which the tool makes "D1271 to D1329" (D1285 to D1299 in it are nobody's). `decisions --index`, `--check`. Before master
-   is merged.
-4. **Merge origin/master** (a merge commit). A trial of `wp/P04` with `fd14da35` conflicted in the files below. Besides them only the
-   generated files and the shared lists differ.
+- The thread block: master's `wait_node` is at 0x1940 (0x1080 on x86), `crt_errno` at 0x1948 (0x1088), `_r1` from 0x194C (0x108C).
+- `RegisterWaitForSingleObject` and `SetSearchPathMode` are ntdll's (P04) with master's rules from native runs (D1261, D1158).
+- The DLL search ends with `PATH`, once (D1210).
+- `IsValidSecurityDescriptor` is in `kernelbase/src/secbase.rs`; `__strncnt` is master's (D1265).
+- `ntdll/src/pool.rs` has two race fixes that master lacks: `disarm_wait` looks again under the thread's lock, and
+  `TpReleaseCleanupGroupMembers` takes its reference before it takes the group away.
 
-| file | what to do |
-|---|---|
-| `crates/nt-types/src/abi/process.rs` | both sides use 0x1940 (0x1080) of the thread block. Master's `wait_node` keeps it; move our `crt_errno` to 0x1948 (0x1088), start `_r1` at 0x194C (0x108C) and shorten it by 4; correct `docs/abi.md` |
-| `kernelbase/src/pool.rs` | master refuses a NULL `out`, a NULL callback and the handles 0 and -1, from a native run (D1261), and -2, inferred. P04 moved the function to `ntdll/src/twait.rs`: keep P04's call and bring master's checks along, and see D1221 and D1266 on closed handles |
-| `kernelbase/src/fileops.rs` | master's `SetSearchPathMode` takes three values only and lets the same permanent mode be set again, from a native run (D1158). Keep P04's call and give ntdll exactly these rules |
-| `ntdll/src/dlldir.rs`, `kernelbase/src/datafile.rs` | master ends the standard search with `PATH` (D1210): keep that, and check that `LdrGetDllPath` does not add `PATH` twice |
-| `guest-common/src/ptr.rs`, `nt-types/src/abi.rs`, `advapi32/src/lib.rs`, `ntdll/src/lib.rs`, `xtask/src/unicode.rs` | lists: keep both sides |
-| `crates/rtl/src/acl.rs`, `tests/guest-progs/m9_actctx.c` | not looked at: read both sides |
-| D1116 | `Amended by` keeps all: master's D1159 and D1262, and our D1279 |
+Checked after the merge: every static check, both guest-clippy targets, 5,350 host tests (one failure,
+`a_kill_that_waits_for_the_guest_drops_a_change`, which master has too) and the whole conformance suite. Of the cases that failed,
+all but these are in `base-fail.txt` or `master-fail.txt`:
 
-   Both sides added `IsValidSecurityDescriptor` (advapi32, kernelbase) and `__strncnt` (ucrtbase): keep one, and compare with
-   master's D1265 on `strncnt`. Everywhere a rule that master took from a native run wins over an inferred one of ours.
-5. **Check it all again**: `decisions --check`, `api-status --strict`, `verify-wave.sh`, the whole suite. Compare with
-   `base-fail.txt` and `master-fail.txt`.
-6. Set the line at the top to `yes`, correct this file and push.
+- `m11_d3d9_fullscreen`, `m11_wow64_d3d11_present_hidden`, `m11_wow64_gl_contexts`, `m11_wow64_gl_swap_bracket` and
+  `m11_wow64_vulkan_window` also fail on `fd14da35` alone on the same PC. They need a display that presents.
+- `m10_shown_size`, `m10_vulkan_window`, `m11_gdi_vulkan_handover` and `m11_vulkan_shared_window` failed on that PC before this work's
+  second wave too (`f7c31847`).
+- `m11_b_p04_pool_checks` (and `_x86`) waited on a pseudo-handle, which master's rule refuses (D1261); the test was corrected.
+- `m11_wow64_hotkey` failed once in a trial of this merge and passed in every later run. The cause is not known.
 
-Master alone, at `fd14da35`: 71 of 743 cases fail (`base-api-tools/master-fail.txt`; the 61 that `base-fail.txt` has too ran once, the other ten,
-all `m11_wow64_*`, twice: they need a GPU, a display or sound). `cc_tooltip`, `m11_gdi_vulkan_handover`, `m11_k32_cycles` and
-`m11_wow64_d3d11_present_hidden` failed in a busy run and passed alone. Host tests: three of the known failures and
-`a_kill_that_waits_for_the_guest_drops_a_change` (`crates/sys/src/park/tests.rs`), which fails alone too.
+`m9_gdi`, `m9_dpi`, `m10_gl_window_lavapipe` and `m10_gl_swap_interval_lavapipe` pass on a display with floating windows; a tiling
+one resizes their windows.
 
 ## Decision numbers
 
@@ -82,10 +62,8 @@ Published commit messages keep the old ones. On this branch the change is made, 
 | D1164 (P02) | D1274 | | D1171 (P06) | D1279 | | D1200 (P08) | D1284 |
 
 Waves 3 to 7: package *n* has D(1290+2*n*) and D(1291+2*n*), P05 D1300 and D1301 up to P19 D1328 and D1329. The next free one is
-D1330. In `wp/P05`, D1169 and D1170 become D1300 and D1301; in `wp/P10`, D1179 becomes D1310; in `wp/P16`, D1191 becomes D1322.
-
-`base-api-tools/renumber.py` holds the whole table. Run it once in each `wp/` branch's checkout, with `--apply`, before anything
-else is merged into that branch. It refuses a checkout that already holds master's decisions.
+D1330. The `-wip` branches are renumbered; `wp/P05`, `wp/P10` and `wp/P16` are old copies with the old numbers. `base-api-tools/renumber.py`
+holds the whole table and refuses a checkout that already holds master's decisions.
 
 NT calls do not change: P05 220 to 259, P18 260 to 279, P07 280 to 289. D1155 to D1159 and calls 206 to 219 belong to the
 32-bit graphics work.
@@ -150,48 +128,17 @@ SendMessage resumes them. Have them commit after every family.
 
 ## Work begun
 
-Pushed with the user's yes as `wp/P05`, `wp/P10` and `wp/P16`: neither reviewed nor compared with Wine. Renumber each
-("Decision numbers"), then merge it into the package's new worktree. Each package still goes to the pull request's branch as one squashed commit.
-
-- **P10 (gdi32), 0 of 148 functions.** Only layouts in `crates/nt-types`. What its agent found:
-  - Shapes, clipping and blits map through `gdi::xform::Mapping` (`device_rect`, `device_area`, `device_path`).
-    Ellipse, RoundRect, arcs and blits use the bounds of a rotated rectangle.
-  - Text (`crates/runtime/src/text.rs`) maps only the point and the rectangle in `ext_text_out`. Font size, metrics,
-    extents and `lpDx` are not scaled, and usp10 is the same. Plan: realize the LOGFONT scaled in `dc_font`, scale
-    `lpDx`, divide metrics back, and only when the scale is not 1, so that today's pixels stay.
-  - New DC state goes in one field of `Dc`, built in `new_dc`. Order: mapping, regions, paths and curves, object queries,
-    fonts and metrics, ANSI forms, palettes and bitmaps.
-- **P05 (NT calls), 49 of 176 names written** (D1169): tokens (calls 220 to 228), object directories, links, private
-  namespaces and `NtCompareObjects` (229 to 237), eleven kernel32 functions.
-  - No P05 guest program or case has run yet. Its `tested` lines, and the P02 lines it raised to `tested`, claim more than is
-    shown until these pass: `m11_b_p05_token`, `m11_b_p05_names`, their `wow64` twins, `m11_b_p02_token`,
-    `m11_b_p02_sd_checks`, and every case that opens tokens or named objects. Run them before the review.
-  - Rebuild xtask in the worktree first: an older one reports the new call numbers as unknown.
-  - Atoms, `NtSuspendProcess`, `NtResumeProcess` and state change objects (238 to 243) are begun in the last
-    commit of `wp/P05`: no ntdll stubs, tests, status lines or D1170 yet, and `check-guest-binaries` may fail until then.
-  - Then EA files, mailslots, reserve objects, `NtExtendSection`, sessions and the activity reference (numbers from 244 on), the
-    calls that ntdll can do without a number, and `AddResourceAttributeAce`.
-  - It opens the own token with `TOKEN_ALL_ACCESS` (amends D798), so that limit of P02 and P08 goes with it.
-  - `rtl::access`'s `entries` changed in P08 (D1176, D1200): expect a conflict there.
-- **P16 (msvcrt), all 404 names written, 78 tested** (D1191). ucrtbase's text functions moved to the shared guest crate
-  `guest-dlls/crt-text`; msvcrt's side is in `guest-dlls/msvcrt/src/text/`. 91 existing CRT cases pass.
-  - Still to write, each with a 32-bit twin: cases for classes, numbers, multibyte, conversions, wide formatting, scanning
-    and dates. Start with what only msvcrt has: the ten `swprintf*`/`swscanf*` thunks, the old float grammar, the
-    `_mbctype`/`_mbcasemap` tables. Existing functions that changed without a case: `strtol` and its kin in 32-bit programs, `is*`,
-    `tolower` and `toupper` above 0x7F, `sscanf`.
-  - A self-checking case for what Wine lacks or does otherwise (`_strerror_s`, `_strset_s`, `_strnset`'s result, `errno`).
-  - Double-byte pages go through ucrtbase's `_setmbcp`; msvcrt's own comes with P19, which needs storage behind `Crt::mbcp` and a
-    call to `crt_text::mbcs::refresh`.
-  - `docs/status.md` says "begun".
+The `wp/Pnn-wip` branches hold it, one commit per family; each package's decision says what it left out and why. Each goes to the
+branch of waves 3 to 7 as one squashed commit.
 
 ## Left for later packages and the close-out
 
 - **After P05:** nine functions of P08 wait for it: `DuplicateToken`, `DuplicateTokenEx`, `SetTokenInformation`,
   `PrivilegeCheck`, `AdjustTokenGroups`, `CreateRestrictedToken`, `ImpersonateAnonymousToken`, `AccessCheckByType`,
-  `AccessCheckByTypeResultList`. P02's gaps too: query-only tokens, and `RtlNewInstanceSecurityObject` (D1163, D1164).
+  `AccessCheckByTypeResultList`. P02's gaps too: query-only tokens, and `RtlNewInstanceSecurityObject` (D1273, D1274).
 - **For the user to decide:** the Um Al Qura calendar (P06) needs a month-length table, from ICU or .NET.
 - **For the pull request:** `CLAUDE.md`'s list of generated files should name `crates/rtl/src/script_data.rs`
   (`cargo xtask unicode-tables`).
-- **Native Windows runs,** after wave 3 and after wave 7, each only with the user's yes. Each decision from D1161 on
+- **Native Windows runs,** after wave 3 and after wave 7, each only with the user's yes. Each decision from D1271 on
   lists what is inferred.
 - **Close-out:** `base-api-breadth.md`, section 6.
