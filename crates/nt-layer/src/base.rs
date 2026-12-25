@@ -52,22 +52,42 @@ impl BaseObject {
             BaseObject::Link(_) => "SymbolicLink",
             BaseObject::StateChange(s) if s.process => "ProcessStateChange",
             BaseObject::StateChange(_) => "ThreadStateChange",
-            BaseObject::Reserve(Reserve { backs: Backs::Apc(_), .. }) => "UserApcReserve",
+            BaseObject::Reserve(Reserve(Backs::Apc(_))) => "UserApcReserve",
             BaseObject::Reserve(_) => "IoCompletionReserve",
             BaseObject::Session => "Session",
             BaseObject::Activity => "ActivityReference",
         }
     }
 
+    /// The full name this process knows a directory or link by.
+    pub(crate) fn path(&self) -> Option<&str> {
+        match self {
+            BaseObject::Directory(d) => Some(&d.path),
+            BaseObject::Link(l) => l.path.as_deref(),
+            _ => None,
+        }
+    }
+
     /// The full NT name, empty for an unnamed object.
     pub fn name(&self) -> &str {
         match self {
-            BaseObject::Directory(d) if d.named() => &d.path,
-            BaseObject::Directory(_) => "",
-            BaseObject::Link(l) => l.path.as_deref().unwrap_or_default(),
-            BaseObject::Reserve(r) => r.name.as_deref().unwrap_or_default(),
+            BaseObject::Directory(d) if !d.named() => "",
+            BaseObject::Directory(_) | BaseObject::Link(_) => self.path().unwrap_or_default(),
             BaseObject::Session => session::NAME,
-            BaseObject::StateChange(_) | BaseObject::Activity => "",
+            BaseObject::StateChange(_) | BaseObject::Reserve(_) | BaseObject::Activity => "",
+        }
+    }
+
+    /// Is it the object `other` is, though each was made by an open of its own?
+    fn same_as(&self, other: &BaseObject) -> bool {
+        match (self, other) {
+            (BaseObject::Directory(x), BaseObject::Directory(y)) => x.path == y.path && x.instance == y.instance,
+            // One that is always there.
+            (BaseObject::Link(x), BaseObject::Link(y)) => {
+                x.path.is_some() && x.path == y.path && x.marker.is_none() && y.marker.is_none()
+            }
+            (BaseObject::Session, BaseObject::Session) => true,
+            _ => false,
         }
     }
 
@@ -153,7 +173,7 @@ pub(crate) fn dispatch(b: &mut NtLayer, ctx: &CallCtx, r: BaseRequest) -> Result
         BaseRequest::DeletePrivateNamespace { namespace } => private::delete(b, namespace),
         BaseRequest::Compare { first, second } => {
             let (first, second) = (object_of(b, ctx, first)?.0, object_of(b, ctx, second)?.0);
-            Ok(NtReply::Status(if same(&first, &second) { NtStatus::SUCCESS } else { NtStatus::NOT_SAME_OBJECT }))
+            Ok(NtReply::Status(if same(b, &first, &second) { NtStatus::SUCCESS } else { NtStatus::NOT_SAME_OBJECT }))
         }
     };
     reply.map(Done::Reply)
@@ -173,33 +193,44 @@ fn object_of(b: &NtLayer, ctx: &CallCtx, h: Handle) -> Result<(Object, u32), NtS
     Ok((object, access))
 }
 
-/// Are the two the same object?
-fn same(a: &Object, b: &Object) -> bool {
-    match (a, b) {
-        (Object::StdStream(a), Object::StdStream(b)) => a == b,
-        (Object::File(a), Object::File(b)) => Arc::ptr_eq(a, b),
+/// Are the two the same object? One object of the family can have an object
+/// here for each way it came: inherited, and opened by its name.
+fn same(b: &NtLayer, x: &Object, y: &Object) -> bool {
+    match (x, y) {
+        (Object::StdStream(x), Object::StdStream(y)) => x == y,
+        (Object::File(x), Object::File(y)) => Arc::ptr_eq(x, y),
+        // Each open of a device makes a file object of its own.
+        (Object::NullDevice(x), Object::NullDevice(y)) => x == y,
+        (Object::NamedPipeRoot(x), Object::NamedPipeRoot(y)) => x == y,
+        (Object::CngDevice(x), Object::CngDevice(y)) => x.file == y.file,
         (Object::Console(c), other) => c.same_object(other),
-        (Object::Socket(a), Object::Socket(b)) => Arc::ptr_eq(a, b),
+        (Object::Socket(x), Object::Socket(y)) => Arc::ptr_eq(x, y),
         (Object::Process, Object::Process) => true,
-        (Object::Thread(a), Object::Thread(b)) => Arc::ptr_eq(a, b),
-        (Object::Sync(a), Object::Sync(b)) => Arc::ptr_eq(a, b),
-        (Object::Section(a), Object::Section(b)) => Arc::ptr_eq(a, b),
-        (Object::IoCompletion(a), Object::IoCompletion(b)) => Arc::ptr_eq(a, b),
-        (Object::Child(a), Object::Child(b)) | (Object::ChildThread(a), Object::ChildThread(b)) => {
-            Arc::ptr_eq(a, b) || a.pid == b.pid
+        (Object::Process, Object::Child(c)) | (Object::Child(c), Object::Process) => u64::from(c.pid) == b.process_id,
+        (Object::Thread(x), Object::Thread(y)) => Arc::ptr_eq(x, y),
+        (Object::Sync(x), Object::Sync(y)) => x.obj == y.obj,
+        (Object::Section(x), Object::Section(y)) => {
+            // One of the pagefile's is its host file; two of one file are two.
+            let pagefile = |s: &crate::sections::SectionObject| {
+                (!s.core.file && s.core.image.is_none())
+                    .then(|| s.core.backing.stat().ok())
+                    .flatten()
+                    .map(|(device, node, _)| (device, node))
+            };
+            Arc::ptr_eq(&x.core, &y.core) || pagefile(x).is_some_and(|i| pagefile(y) == Some(i))
         }
-        (Object::Key(a), Object::Key(b)) => Arc::ptr_eq(a, b),
-        (Object::Token(a), Object::Token(b)) => Arc::ptr_eq(a, b),
-        (Object::Job(a), Object::Job(b)) => Arc::ptr_eq(a, b),
-        (Object::GpuShared(a), Object::GpuShared(b)) => Arc::ptr_eq(a, b),
-        (Object::KeyedEvent(a), Object::KeyedEvent(b)) => Arc::ptr_eq(a, b),
-        (Object::Namespace(a), Object::Namespace(b)) => a == b,
-        (Object::Base(a), Object::Base(b)) => {
-            Arc::ptr_eq(a, b)
-                || matches!((&**a, &**b), (BaseObject::Directory(a), BaseObject::Directory(b)) if a.path == b.path)
+        (Object::IoCompletion(x), Object::IoCompletion(y)) => x.obj == y.obj,
+        // A handle to a child's thread is to its first one.
+        (Object::Child(x), Object::Child(y)) | (Object::ChildThread(x), Object::ChildThread(y)) => {
+            Arc::ptr_eq(x, y) || x.pid == y.pid
         }
-        // Each open of a device makes a file object of its own, which these
-        // do not keep.
+        (Object::Key(x), Object::Key(y)) => Arc::ptr_eq(x, y),
+        (Object::Token(x), Object::Token(y)) => Arc::ptr_eq(x, y),
+        (Object::Job(x), Object::Job(y)) => Arc::ptr_eq(x, y),
+        (Object::GpuShared(x), Object::GpuShared(y)) => Arc::ptr_eq(x, y),
+        (Object::KeyedEvent(x), Object::KeyedEvent(y)) => Arc::ptr_eq(x, y),
+        (Object::Namespace(x), Object::Namespace(y)) => x == y,
+        (Object::Base(x), Object::Base(y)) => Arc::ptr_eq(x, y) || x.same_as(y),
         _ => false,
     }
 }

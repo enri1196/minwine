@@ -12,7 +12,7 @@ use nt_types::sync::directory;
 use nt_types::{Handle, NtStatus};
 use rtl::boundary::{self, INTEGRITY_LABEL, NAME, SID};
 
-use super::names::{base_of, catalog_name, find_shared, new_directory};
+use super::names::{base_of, find_shared, new_directory};
 use super::{BaseObject, check_attributes, reply};
 use crate::waits::Named;
 use crate::{CallCtx, NtLayer};
@@ -75,32 +75,44 @@ pub(super) fn open(
         }
     }
     let path = path_of(&entries);
-    let there = match b.names.find(&path, false) {
-        Some(Named::Base(o)) => Some(o),
-        _ => find_shared(b, &path)?,
+    // The family's catalog says which namespace has the boundary now: another
+    // process may have deleted the one this process still has a handle to.
+    let there = match (b.engine.family(), b.names.find(&path, false)) {
+        (None, Some(Named::Base(o))) => Some(o),
+        _ => find_shared(b, &path, false)?,
     };
     let o = match (there, create) {
         (Some(_), true) => return Err(NtStatus::OBJECT_NAME_COLLISION),
         (None, false) => return Err(NtStatus::OBJECT_NAME_NOT_FOUND),
         (Some(o), false) => o,
-        (None, true) => new_directory(b, path)?,
+        (None, true) => new_directory(b, path, false)?.ok_or(NtStatus::OBJECT_NAME_COLLISION)?,
     };
     reply(b, NtStatus::SUCCESS, o, directory::MAPPING.map(access), attributes, handle_out)
 }
 
 /// `NtDeletePrivateNamespace`: nobody opens the namespace by its boundary any
-/// more; the handles there are stay. The handle needs `DELETE` (inferred).
+/// more, in any process, and the next one of that boundary is empty; the
+/// handles there are, to it and to what is in it, stay (inferred from Learn's
+/// "Object Namespaces" and `ClosePrivateNamespace`'s
+/// `PRIVATE_NAMESPACE_FLAG_DESTROY`). The handle needs `DELETE` (inferred).
+/// One deleted already is again, without a change (inferred).
 pub(super) fn delete(b: &mut NtLayer, namespace: Handle) -> Result<NtReply, NtStatus> {
-    let path = base_of(b, namespace, nt_types::file::access::DELETE, |o| match o {
-        BaseObject::Directory(d) => Some(d.path.clone()),
+    let (path, instance) = base_of(b, namespace, nt_types::file::access::DELETE, |o| match o {
+        BaseObject::Directory(d) => Some((d.path.clone(), d.instance)),
         _ => None,
     })?;
     if !path.starts_with(PREFIX) {
         return Err(NtStatus::INVALID_PARAMETER);
     }
-    b.names.forget(&path);
+    // Not a later one that has the boundary now.
+    let found = b.names.find(&path, false);
+    if found.is_some_and(
+        |n| matches!(n, Named::Base(o) if matches!(&*o, BaseObject::Directory(d) if d.instance == instance)),
+    ) {
+        b.names.forget(&path);
+    }
     if let Some(fam) = b.engine.family() {
-        fam.remove_name(&fam.lock(), &catalog_name(&path));
+        fam.remove_marked(&fam.lock(), &path.encode_utf16().collect::<Vec<_>>(), instance);
     }
     Ok(NtReply::Status(NtStatus::SUCCESS))
 }

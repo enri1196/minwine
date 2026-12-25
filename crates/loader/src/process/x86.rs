@@ -93,6 +93,7 @@ pub fn peb(info: &PebInfo, image_base: u32, process_parameters: u32) -> Vec<u8> 
     put32(&mut b, at("image_subsystem"), u32::from(info.subsystem));
     put32(&mut b, at("image_subsystem_major_version"), u32::from(info.subsystem_version.0));
     put32(&mut b, at("image_subsystem_minor_version"), u32::from(info.subsystem_version.1));
+    put32(&mut b, at("session_id"), nt_types::sync::SESSION_ID);
     b
 }
 

@@ -2311,8 +2311,12 @@ impl NtLayer {
 
         let (object, information) = match path {
             path if ea.is_some() && !matches!(path, NtPath::File { .. }) => return Err(NtStatus::EAS_NOT_SUPPORTED),
-            NtPath::NullDevice => (Object::NullDevice, nt_types::file::created::FILE_OPENED),
-            NtPath::NamedPipeRoot => (Object::NamedPipeRoot, nt_types::file::created::FILE_OPENED),
+            NtPath::NullDevice => {
+                (Object::NullDevice(crate::handles::DeviceFile::new()), nt_types::file::created::FILE_OPENED)
+            }
+            NtPath::NamedPipeRoot => {
+                (Object::NamedPipeRoot(crate::handles::DeviceFile::new()), nt_types::file::created::FILE_OPENED)
+            }
             // Every disposition opens it; Information is 0 (D575 item 2).
             NtPath::CngDevice => (cng::open(access, o)?, 0),
             // Any disposition and share mode (D651 item 2); Information 0,

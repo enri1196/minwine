@@ -200,7 +200,7 @@ fn file_of(b: &NtLayer, h: Handle, needed: u32) -> Result<Arc<FileObject>, NtSta
     let e = b.handles.get(h)?;
     let f = match &e.object {
         Object::File(f) => f.clone(),
-        Object::NullDevice | Object::NamedPipeRoot | Object::CngDevice(_) | Object::Console(_) => {
+        Object::NullDevice(_) | Object::NamedPipeRoot(_) | Object::CngDevice(_) | Object::Console(_) => {
             return Err(NtStatus::INVALID_DEVICE_REQUEST);
         }
         _ => return Err(NtStatus::OBJECT_TYPE_MISMATCH),

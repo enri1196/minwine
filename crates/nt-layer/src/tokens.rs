@@ -30,6 +30,7 @@ use nt_types::token::{access as ta, group};
 use nt_types::{Handle, NtStatus};
 
 use crate::handles::Entry;
+use crate::inherit::objects::{Pack, Unpack};
 use crate::{Access, CallCtx, NtLayer, Object};
 
 mod change;
@@ -151,6 +152,126 @@ impl TokenObject {
 
     pub(crate) fn integrity(&self) -> u32 {
         self.state().integrity
+    }
+}
+
+/// The type of a token that is no impersonation token, in [`TokenObject::pack`]'s
+/// bytes.
+const PRIMARY: u32 = u32::MAX;
+
+impl TokenObject {
+    /// The token as it is now, for a child that inherits a handle to it.
+    pub(crate) fn pack(&self) -> Vec<u8> {
+        // Every field, so that a new one is not forgotten.
+        let State {
+            modified,
+            user,
+            groups,
+            restricted,
+            restricting,
+            write_restricted,
+            privileges,
+            owner,
+            primary_group,
+            default_dacl,
+            session,
+            integrity,
+            policy,
+            elevation,
+            sandbox_inert,
+            filtered,
+            virtualization_allowed,
+            virtualization_enabled,
+        } = &*self.state();
+        let mut p = Pack::default();
+        for n in [self.id, self.authentication, self.origin, self.parent, *modified] {
+            p.u64(n);
+        }
+        let kind = match self.kind {
+            TokenKind::Primary => PRIMARY,
+            TokenKind::Impersonation(level) => level,
+        };
+        for n in [kind, *session, *integrity, *policy, *elevation] {
+            p.u32(n);
+        }
+        let flags = [
+            restricted,
+            write_restricted,
+            sandbox_inert,
+            filtered,
+            virtualization_allowed,
+            virtualization_enabled,
+            &default_dacl.is_some(),
+        ];
+        for f in flags {
+            p.u32((*f).into());
+        }
+        for list in [std::slice::from_ref(user), groups, restricting] {
+            p.u32(list.len() as u32);
+            for (sid, attributes) in list {
+                p.bytes(sid);
+                p.u32(*attributes);
+            }
+        }
+        p.u32(privileges.0.len() as u32);
+        for (luid, attributes) in &privileges.0 {
+            p.u64(*luid);
+            p.u32(*attributes);
+        }
+        for b in [owner, primary_group, default_dacl.as_ref().unwrap_or(&Vec::new())] {
+            p.bytes(b);
+        }
+        p.0
+    }
+
+    /// The token of [`pack`](Self::pack)'s bytes, `None` for any others.
+    pub(crate) fn unpack(data: &[u8]) -> Option<TokenObject> {
+        let mut p = Unpack(data);
+        let (id, authentication, origin, parent, modified) = (p.u64()?, p.u64()?, p.u64()?, p.u64()?, p.u64()?);
+        let kind = match p.u32()? {
+            PRIMARY => TokenKind::Primary,
+            level @ ANONYMOUS..=DELEGATION => TokenKind::Impersonation(level),
+            _ => return None,
+        };
+        let (session, integrity, policy, elevation) = (p.u32()?, p.u32()?, p.u32()?, p.u32()?);
+        let (restricted, write_restricted, sandbox_inert) = (p.flag()?, p.flag()?, p.flag()?);
+        let (filtered, virtualization_allowed, virtualization_enabled) = (p.flag()?, p.flag()?, p.flag()?);
+        let has_dacl = p.flag()?;
+        let mut list = || -> Option<Vec<Group>> {
+            (0..p.u32()?)
+                .map(|_| {
+                    let sid = p.bytes()?;
+                    Some((rtl::sid::decode(&sid).is_some().then_some(sid)?, p.u32()?))
+                })
+                .collect()
+        };
+        let user = <[Group; 1]>::try_from(list()?).ok()?;
+        let [user] = user;
+        let (groups, restricting) = (list()?, list()?);
+        let privileges = Privileges((0..p.u32()?).map(|_| Some((p.u64()?, p.u32()?))).collect::<Option<_>>()?);
+        let (owner, primary_group, dacl) = (p.bytes()?, p.bytes()?, p.bytes()?);
+        let state = State {
+            modified,
+            user,
+            groups,
+            restricted,
+            restricting,
+            write_restricted,
+            privileges,
+            owner,
+            primary_group,
+            default_dacl: has_dacl.then_some(dacl),
+            session,
+            integrity,
+            policy,
+            elevation,
+            sandbox_inert,
+            filtered,
+            virtualization_allowed,
+            virtualization_enabled,
+        };
+        let state = Mutex::new(state);
+        p.0.is_empty().then_some(TokenObject { id, authentication, origin, parent, kind, state })
     }
 }
 

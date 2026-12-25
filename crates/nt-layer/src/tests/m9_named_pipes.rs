@@ -497,7 +497,7 @@ fn a_full_handle_table_rolls_back_a_named_create_and_open() {
     let mut t = T::new("npipe-rollback");
     let mut fillers = Vec::new();
     while t.b.handles().len() < crate::handles::HandleTable::DEFAULT_LIMIT {
-        fillers.push(t.b.handles.insert(Object::NullDevice, Access(0)).unwrap());
+        fillers.push(t.b.handles.insert(Object::NullDevice(crate::handles::DeviceFile::default()), Access(0)).unwrap());
     }
     assert_eq!(t.server("r", dup(1)).0, NtStatus::INSUFFICIENT_RESOURCES);
     t.b.handles.remove(fillers.pop().unwrap()).unwrap();

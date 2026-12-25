@@ -64,13 +64,16 @@ fn basic(atom: u16, info: u64, length: u32, ret: u64) -> Result<(), NtStatus> {
         put(ret, &((BASIC_NAME + 2 * n + 2) as u32).to_le_bytes())?;
     }
     let room = (length as usize).checked_sub(BASIC_NAME + 2).ok_or(NtStatus::INFO_LENGTH_MISMATCH)? / 2;
-    // A longer name is cut (inferred, from RtlQueryAtomInAtomTable).
-    let n = n.min(room);
     let mut out = [0u8; BASIC_NAME + 2 * sel::NAME_UNITS];
     let references = u16::try_from(count as u32).unwrap_or(u16::MAX);
     let head = [references, u16::from(count & sel::PINNED != 0), 2 * n as u16];
     for (to, v) in out.as_chunks_mut::<2>().0.iter_mut().zip(head.iter().chain(&name[..n])) {
         *to = v.to_le_bytes();
+    }
+    if n > room {
+        // How long it is, without it (known only from Wine).
+        put(info, &out[..BASIC_NAME])?;
+        return Err(NtStatus::BUFFER_TOO_SMALL);
     }
     put(info, &out[..BASIC_NAME + 2 * n + 2])
 }

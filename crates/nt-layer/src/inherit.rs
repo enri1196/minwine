@@ -27,12 +27,14 @@ use nt_abi::SyncKind;
 use nt_types::{Handle, NtStatus};
 
 use crate::family::{Family, ObjId};
-use crate::handles::{Access, Entry, FileObject, HostName, StdStream};
+use crate::handles::{Access, DeviceFile, Entry, FileObject, HostName, StdStream};
 use crate::sections::{SectionCore, SectionObject};
 use crate::sync::Engine;
 use crate::vfs::NtPath;
 use crate::waits::SyncHandle;
 use crate::{NtLayer, Object, Streams, SystemInfo, Vfs};
+
+pub(crate) mod objects;
 
 /// The console a child attaches to at its start (D651 item 1, D655 item 4):
 /// the record, its terminal (`None`: headless), the child's console process
@@ -85,6 +87,18 @@ pub mod kind {
     pub const CONSOLE: u16 = 14;
     /// A Winsock socket (D749 item 11): its descriptor crosses.
     pub const SOCKET: u16 = 15;
+    /// A token (D1301), as it is at the creation.
+    pub const TOKEN: u16 = 16;
+    /// An object directory or private namespace (D1301), and a symbolic link.
+    pub const DIRECTORY: u16 = 17;
+    pub const LINK: u16 = 18;
+    /// `\KnownDlls`, `\KnownDlls32` or the link in it (D984).
+    pub const KNOWN_DLLS: u16 = 19;
+    /// The session, and a process activity reference (D1301).
+    pub const SESSION: u16 = 20;
+    pub const ACTIVITY: u16 = 21;
+    /// A mailslot's end (D1301): its socket and its file cross.
+    pub const MAILSLOT: u16 = 22;
 }
 
 /// One inherited handle (D271).
@@ -114,9 +128,13 @@ pub enum Inherited {
         /// An asynchronous file object's own event (D260), a family object.
         event: Option<ObjId>,
     },
-    NullDevice,
-    /// `\Device\CNG` (D575): the open's synchronous options.
+    /// `\Device\Null`: which open it is.
+    NullDevice {
+        file: u64,
+    },
+    /// `\Device\CNG` (D575): which open it is, and its synchronous options.
     CngDevice {
+        file: u64,
         mode: u32,
     },
     StdStream(StdStream),
@@ -176,6 +194,18 @@ pub enum Inherited {
         /// key, slot and connection generation.
         flow: Option<(String, u32, u32)>,
     },
+    /// An object of one of the kinds from [`kind::TOKEN`] on, by the bytes
+    /// [`objects`] made of it (D1301).
+    Packed {
+        /// Its number in the bootstrap: records with the same one are handles
+        /// to one object.
+        object: u32,
+        kind: u16,
+        /// Its family object, or its file object's event.
+        id: Option<ObjId>,
+        fds: Vec<u32>,
+        data: Vec<u8>,
+    },
 }
 
 impl Inherited {
@@ -183,7 +213,7 @@ impl Inherited {
     pub fn kind(&self) -> u16 {
         match self {
             Inherited::File { .. } => kind::FILE,
-            Inherited::NullDevice => kind::NULL_DEVICE,
+            Inherited::NullDevice { .. } => kind::NULL_DEVICE,
             Inherited::CngDevice { .. } => kind::CNG_DEVICE,
             Inherited::StdStream(_) => kind::STD_STREAM,
             Inherited::Console { .. } => kind::CONSOLE,
@@ -195,6 +225,7 @@ impl Inherited {
             Inherited::Port { .. } => kind::IO_COMPLETION,
             Inherited::Pipe { .. } => kind::PIPE,
             Inherited::Socket { .. } => kind::SOCKET,
+            Inherited::Packed { kind, .. } => *kind,
         }
     }
 
@@ -203,6 +234,7 @@ impl Inherited {
         match self {
             Inherited::File { fd, host, .. } => std::iter::once(*fd).chain(host.as_ref().map(|h| h.0)).collect(),
             Inherited::Section { fd, .. } | Inherited::Pipe { fd, .. } | Inherited::Socket { fd, .. } => vec![*fd],
+            Inherited::Packed { fds, .. } => fds.clone(),
             _ => Vec::new(),
         }
     }
@@ -211,7 +243,9 @@ impl Inherited {
     pub fn family_ids(&self) -> Vec<ObjId> {
         match self {
             Inherited::File { event: Some(e), .. } | Inherited::Pipe { event: Some(e), .. } => vec![*e],
-            Inherited::Sync { id, .. } | Inherited::Port { id, .. } => vec![*id],
+            Inherited::Sync { id, .. } | Inherited::Port { id, .. } | Inherited::Packed { id: Some(id), .. } => {
+                vec![*id]
+            }
             _ => Vec::new(),
         }
     }
@@ -267,9 +301,28 @@ fn name_units(name: &Option<String>) -> Option<Vec<u16>> {
 struct Fds {
     list: Vec<OwnedFd>,
     by_key: HashMap<usize, u32>,
+    /// The numbers of the packed objects, by address, and how many there are.
+    objects: HashMap<usize, u32>,
+    taken: u32,
 }
 
 impl Fds {
+    /// A packed object's number of its own.
+    fn next_object(&mut self) -> u32 {
+        self.taken += 1;
+        self.taken
+    }
+
+    /// The number of the packed object at address `key`.
+    fn object(&mut self, key: usize) -> u32 {
+        if let Some(&n) = self.objects.get(&key) {
+            return n;
+        }
+        let n = self.next_object();
+        self.objects.insert(key, n);
+        n
+    }
+
     /// The index of the descriptor for the object at address `key`,
     /// duplicated once.
     fn index(&mut self, key: usize, fd: std::os::fd::BorrowedFd<'_>) -> Result<u32, NtStatus> {
@@ -370,7 +423,7 @@ impl NtLayer {
             committed: false,
         };
         let arena = family.fd().try_clone_to_owned().map_err(|_| NtStatus::TOO_MANY_OPENED_FILES)?;
-        let mut fds = Fds { list: vec![arena], by_key: HashMap::new() };
+        let mut fds = Fds { list: vec![arena], by_key: HashMap::new(), objects: HashMap::new(), taken: 0 };
         let handles: Vec<Handle> = match only {
             Some(list) => {
                 for &h in list {
@@ -392,20 +445,17 @@ impl NtLayer {
         let mut next = 4u64;
         let mut jobs: Vec<(Handle, Option<u64>)> = handles.iter().map(|&h| (h, None)).collect();
         for &d in duplicates {
-            let crosses = self.handles.get(d).is_ok_and(|e| {
-                !matches!(
-                    e.object,
-                    Object::NamedPipeRoot
-                        | Object::Process
-                        | Object::Thread(_)
-                        | Object::Child(_)
-                        | Object::ChildThread(_)
-                        | Object::Key(_)
-                        | Object::Token(_)
-                        | Object::Job(_)
-                        | Object::GpuShared(_)
-                        | Object::Base(_)
-                )
+            let crosses = self.handles.get(d).is_ok_and(|e| match &e.object {
+                Object::NamedPipeRoot(_)
+                | Object::Process
+                | Object::Thread(_)
+                | Object::Child(_)
+                | Object::ChildThread(_)
+                | Object::Key(_)
+                | Object::Job(_)
+                | Object::GpuShared(_) => false,
+                Object::Base(o) => objects::crosses(o),
+                _ => true,
             });
             if !crosses {
                 export.duplicates.push(None);
@@ -430,8 +480,11 @@ impl NtLayer {
             };
             let object = match e.object.clone() {
                 Object::File(f) => self.export_file(&f, &mut fds)?,
-                Object::NullDevice => Inherited::NullDevice,
-                Object::CngDevice(d) => Inherited::CngDevice { mode: d.mode },
+                Object::NullDevice(f) => Inherited::NullDevice { file: f.0 },
+                Object::CngDevice(d) => Inherited::CngDevice { file: d.file.0, mode: d.mode },
+                Object::Token(t) => objects::export_token(&t, &mut fds),
+                Object::Namespace(o) => objects::export_known(o, &mut fds),
+                Object::Base(o) => objects::export_base(self, &o, &mut fds)?,
                 Object::StdStream(s) => Inherited::StdStream(s),
                 Object::Console(c) => Inherited::Console { output: c.output, screen: c.screen() as u8 },
                 Object::Socket(s) => {
@@ -467,20 +520,17 @@ impl NtLayer {
                     name: name_units(&s.name),
                 },
                 // Not transferable (D282): a stateless root nobody inherits.
-                Object::NamedPipeRoot
+                Object::NamedPipeRoot(_)
                 | Object::Process
                 | Object::Thread(_)
                 | Object::Child(_)
                 | Object::ChildThread(_)
                 | Object::Key(_)
-                | Object::Token(_)
                 | Object::Job(_)
                 // In-process only (D938).
                 | Object::GpuShared(_)
                 // Pairs only within one process (D978); not carried over.
-                | Object::KeyedEvent(_)
-                // Not carried over (D984): the child opens its own.
-                | Object::Namespace(_) | Object::Base(_) => {
+                | Object::KeyedEvent(_) => {
                     return Err(unsupported());
                 }
             };
@@ -512,10 +562,11 @@ impl NtLayer {
             || f.hid.is_some()
             // And a TPM handle's (D955).
             || f.tpm.is_some()
-            // And a mailslot's (D1301).
-            || f.mailslot.is_some()
         {
             return Err(unsupported());
+        }
+        if f.mailslot.is_some() {
+            return objects::export_mailslot(self, f, fds);
         }
         let key = Arc::as_ptr(f) as usize;
         if let Some(p) = &f.pipe {
@@ -610,6 +661,8 @@ impl NtLayer {
             ids.1,
             crate::threads::process_affinity(b.system.number_of_processors),
         );
+        validate(&family, records, fds)?;
+        let packed = objects::import(&mut b, records, fds)?;
         // An inherited file of the drives gets the child's own record in the
         // share catalog (D293 "Import", D295): the catalog first.
         let catalog =
@@ -619,6 +672,7 @@ impl NtLayer {
             &family,
             records,
             fds,
+            &packed,
             &b.sections,
             b.vfs.pipe_root(),
             catalog.as_ref(),
@@ -661,6 +715,30 @@ impl NtLayer {
 /// among them.
 type Imported = (Vec<(u64, Entry)>, Vec<Arc<SyncHandle>>);
 
+/// What the records name, before anything is built: values, descriptors, the
+/// arena.
+fn validate(family: &Family, records: &[HandleRecord], fds: &[Option<OwnedFd>]) -> Result<(), NtStatus> {
+    let bad = NtStatus::INVALID_PARAMETER;
+    let mut seen = std::collections::HashSet::new();
+    let g = family.lock();
+    for r in records {
+        if r.value < 4 || r.value % 4 != 0 || r.value > u32::MAX as u64 || !seen.insert(r.value) {
+            return Err(bad);
+        }
+        for i in r.object.fds() {
+            if i < 2 || fds.get(i as usize).is_none_or(Option::is_none) {
+                return Err(bad);
+            }
+        }
+        for id in r.object.family_ids() {
+            if !family.has_ref(&g, id, family.member()) {
+                return Err(NtStatus::INVALID_HANDLE);
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Build every inherited object, one per descriptor or family object,
 /// before any is published.
 #[allow(clippy::too_many_arguments)]
@@ -669,6 +747,7 @@ fn import(
     family: &Family,
     records: &[HandleRecord],
     fds: &mut [Option<OwnedFd>],
+    packed: &HashMap<u32, Object>,
     sections: &crate::sections::Registry,
     pipe_root: Option<std::os::fd::BorrowedFd<'_>>,
     catalog: Option<&Arc<crate::share::Catalog>>,
@@ -676,26 +755,6 @@ fn import(
 ) -> Result<Imported, NtStatus> {
     let mut timers = Vec::new();
     let bad = NtStatus::INVALID_PARAMETER;
-    // Validate first: values, descriptors, the arena.
-    let mut seen = std::collections::HashSet::new();
-    {
-        let g = family.lock();
-        for r in records {
-            if r.value < 4 || r.value % 4 != 0 || r.value > u32::MAX as u64 || !seen.insert(r.value) {
-                return Err(bad);
-            }
-            for i in r.object.fds() {
-                if i < 2 || fds.get(i as usize).is_none_or(Option::is_none) {
-                    return Err(bad);
-                }
-            }
-            for id in r.object.family_ids() {
-                if !family.has_ref(&g, id, family.member()) {
-                    return Err(NtStatus::INVALID_HANDLE);
-                }
-            }
-        }
-    }
     let mut files: HashMap<u32, Arc<FileObject>> = HashMap::new();
     let mut socks: HashMap<u32, Arc<crate::sockets::Socket>> = HashMap::new();
     let mut syncs: HashMap<ObjId, Arc<SyncHandle>> = HashMap::new();
@@ -808,8 +867,11 @@ fn import(
                     Object::File(f)
                 }
             }
-            Inherited::NullDevice => Object::NullDevice,
-            Inherited::CngDevice { mode } => Object::CngDevice(crate::cng::CngDevice { mode: *mode }),
+            Inherited::NullDevice { file } => Object::NullDevice(DeviceFile(*file)),
+            Inherited::CngDevice { file, mode } => {
+                Object::CngDevice(crate::cng::CngDevice { file: DeviceFile(*file), mode: *mode })
+            }
+            Inherited::Packed { object, .. } => packed.get(object).ok_or(bad)?.clone(),
             Inherited::StdStream(s) => Object::StdStream(*s),
             // Without its console (DETACHED_PROCESS and inherited handles),
             // a handle every console call refuses (D651).

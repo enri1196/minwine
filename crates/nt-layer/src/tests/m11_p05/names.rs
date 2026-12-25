@@ -99,6 +99,29 @@ fn objects_live_in_directories_a_program_makes() {
     }
     let (s, _) = t.named_event(Sysno::NtOpenEvent, 0, &format!(r"{LOCAL}\Mine\x"), 0);
     assert_eq!(s, NtStatus::OBJECT_PATH_NOT_FOUND);
+    // The next one of the name does not have its objects, which live on.
+    let (_, d) = t.directory(0, &format!(r"{LOCAL}\Mine"), 0);
+    assert_eq!(t.named_event(Sysno::NtOpenEvent, d, "x", 0).0, NtStatus::OBJECT_NAME_NOT_FOUND);
+    let (s, x) = t.named_event(Sysno::NtCreateEvent, d, "x", 0);
+    assert_eq!((s, t.nt(Sysno::NtCompareObjects, &[e, x])), (NtStatus::SUCCESS, NtStatus::NOT_SAME_OBJECT));
+}
+
+#[test]
+fn a_name_says_nothing_of_the_instances() {
+    let mut t = T::new("p05-dir-shown");
+    let name = |t: &mut T, h: u64| {
+        // ObjectNameInformation.
+        assert_eq!(t.nt(Sysno::NtQueryObject, &[h, 1, INFO, 0x400, LEN]), NtStatus::SUCCESS);
+        let text = t.m.read_vec(INFO + 16, (t.word(INFO) & 0xFFFF) as usize).unwrap();
+        String::from_utf16(&text.chunks(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect::<Vec<_>>()).unwrap()
+    };
+    let (_, a) = t.directory(0, &format!(r"{LOCAL}\A"), 0);
+    let (_, b) = t.directory(a, "B", 0);
+    let (_, e) = t.named_event(Sysno::NtCreateEvent, b, "e", 0);
+    let (_, l) = t.link(&format!(r"{LOCAL}\A\l"), LOCAL);
+    let (_, plain) = t.named_event(Sysno::NtCreateEvent, 0, &format!(r"{LOCAL}\plain"), 0);
+    let names = [a, b, e, l, plain].map(|h| name(&mut t, h));
+    assert_eq!(names, [r"A", r"A\B", r"A\B\e", r"A\l", "plain"].map(|n| format!(r"{LOCAL}\{n}")));
 }
 
 #[test]
@@ -116,7 +139,10 @@ fn a_directory_needs_no_name() {
     // A right the handle lacks.
     let weak = t.new_handle(Sysno::NtCreateDirectoryObjectEx, &[OUT, u64::from(dir::CREATE_OBJECT), 0, 0, 0]);
     assert_eq!(q(&mut t, weak).0, NtStatus::ACCESS_DENIED);
-    assert_eq!(t.named_event(Sysno::NtCreateEvent, weak, "x", 0).0, NtStatus::ACCESS_DENIED);
+    // None is needed to name something in it.
+    let (s, there) = t.named_event(Sysno::NtCreateEvent, weak, "x", 0);
+    assert_eq!((s, t.named_event(Sysno::NtOpenEvent, weak, "x", 0).0), (NtStatus::SUCCESS, NtStatus::SUCCESS));
+    assert_eq!(t.nt(Sysno::NtClose, &[there]), NtStatus::SUCCESS);
     // Bad pointers, flags and shadows.
     let all = u64::from(dir::ALL_ACCESS);
     for (args, want) in [
@@ -175,6 +201,8 @@ fn links_lead_elsewhere() {
     assert_eq!(t.link(&format!(r"{LOCAL}\d"), "").0, NtStatus::INVALID_PARAMETER);
     assert_eq!(t.link(&format!(r"{LOCAL}\ln"), LOCAL).0, NtStatus::OBJECT_NAME_COLLISION);
     assert_eq!(t.nt(Sysno::NtCreateSymbolicLinkObject, &[OUT, 1, 0, 0]), NtStatus::ACCESS_VIOLATION);
+    // The root is a directory.
+    assert_eq!(t.link("\\", LOCAL).0, NtStatus::OBJECT_TYPE_MISMATCH);
     // Set: privileged.
     let mut set = |h: u64, class: u64, n: u64| t.nt(Sysno::NtSetInformationSymbolicLink, &[h, class, IN, n]);
     assert_eq!(set(l, 1, 4), NtStatus::PRIVILEGE_NOT_HELD);
@@ -215,6 +243,18 @@ fn a_private_namespace_is_known_by_its_boundary() {
     let at = t.boundary("wall", &[(2, &WORLD), (3, &label(0x2000))]);
     assert_eq!(t.namespace(OPEN, at).0, NtStatus::OBJECT_NAME_NOT_FOUND);
     assert_eq!(t.named_event(Sysno::NtOpenEvent, again, "x", 0).0, NtStatus::SUCCESS);
+    // The next one of the boundary is another one, and deleting the old one
+    // again leaves it.
+    let (s, fresh) = t.namespace(CREATE, at);
+    assert_eq!((s, t.nt(Sysno::NtCompareObjects, &[fresh, n])), (NtStatus::SUCCESS, NtStatus::NOT_SAME_OBJECT));
+    assert_eq!(t.nt(Sysno::NtCompareObjects, &[again, n]), NtStatus::SUCCESS);
+    assert_eq!(t.named_event(Sysno::NtOpenEvent, fresh, "x", 0).0, NtStatus::OBJECT_NAME_NOT_FOUND);
+    let (s, x) = t.named_event(Sysno::NtCreateEvent, fresh, "x", 0);
+    assert_eq!((s, t.nt(Sysno::NtCompareObjects, &[x, e])), (NtStatus::SUCCESS, NtStatus::NOT_SAME_OBJECT));
+    assert_eq!(t.nt(DELETE, &[n]), NtStatus::SUCCESS);
+    let at = t.boundary("wall", &[(2, &WORLD), (3, &label(0x2000))]);
+    let (s, found) = t.namespace(OPEN, at);
+    assert_eq!((s, t.nt(Sysno::NtCompareObjects, &[found, fresh])), (NtStatus::SUCCESS, NtStatus::SUCCESS));
     // What cannot be deleted.
     let (_, d) = t.directory(0, &format!(r"{LOCAL}\d"), 0);
     assert_eq!(t.nt(DELETE, &[d]), NtStatus::INVALID_PARAMETER);
@@ -257,6 +297,17 @@ fn handles_are_compared_and_objects_made_temporary() {
     assert_eq!(cmp(&mut t, 0, a), NtStatus::INVALID_HANDLE);
     let copy = t.new_handle(Sysno::NtDuplicateObject, &[ME, a, ME, OUT, 0, 0, 2]);
     assert_eq!(cmp(&mut t, a, copy), NtStatus::SUCCESS);
+    // Each open of a device is an object, and its copies are it.
+    for name in [r"\Device\Null", r"\Device\CNG", r"\Device\NamedPipe\"] {
+        let mut open = || {
+            let oa = t.oa_under(0, name, CI);
+            t.new_handle(Sysno::NtOpenFile, &[OUT, 0x0010_0001, oa, IOSB, 7, 0x20])
+        };
+        let (x, y) = (open(), open());
+        let copy = t.new_handle(Sysno::NtDuplicateObject, &[ME, x, ME, OUT, 0, 0, 2]);
+        assert_eq!((cmp(&mut t, x, copy), cmp(&mut t, x, y)), (NtStatus::SUCCESS, NtStatus::NOT_SAME_OBJECT), "{name}");
+        assert_eq!(cmp(&mut t, x, a), NtStatus::NOT_SAME_OBJECT);
+    }
     assert_eq!(t.nt(Sysno::NtMakeTemporaryObject, &[a]), NtStatus::SUCCESS);
     let weak = t.new_handle(Sysno::NtDuplicateObject, &[ME, a, ME, OUT, 1, 0, 0]);
     assert_eq!(t.nt(Sysno::NtMakeTemporaryObject, &[weak]), NtStatus::ACCESS_DENIED);

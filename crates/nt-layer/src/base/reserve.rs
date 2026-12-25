@@ -11,21 +11,16 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use guest_mem::GuestPtr;
 use nt_abi::{NtReply, ObjectAttributes};
-use nt_types::file::OBJ_CASE_INSENSITIVE;
 use nt_types::sync::memory_reserve;
 use nt_types::{Handle, NtStatus};
 
-use super::{BaseObject, names, reply};
+use super::{BaseObject, check_attributes, reply};
 use crate::sync::{Packet, SyncError, SyncObject};
-use crate::waits::Named;
 use crate::{NtLayer, Object};
 
 /// A reserve object.
 #[derive(Debug)]
-pub struct Reserve {
-    pub name: Option<String>,
-    pub backs: Backs,
-}
+pub struct Reserve(pub Backs);
 
 /// What a reserve backs.
 #[derive(Debug)]
@@ -41,8 +36,7 @@ pub enum Backs {
 const FIRST_SOURCE: u64 = 1 << 63;
 
 /// `NtAllocateReserveObject`. The handle has every right, as phnt has it seen.
-/// No call opens one by its name, so a name in use is a collision whatever the
-/// attributes say (inferred).
+/// A reserve has no name (known only from Wine).
 pub(super) fn create(
     b: &mut NtLayer,
     handle_out: GuestPtr<Handle>,
@@ -56,17 +50,11 @@ pub(super) fn create(
         _ => return Err(NtStatus::INVALID_PARAMETER),
     };
     let attributes = object.map_or(0, |o| o.attributes);
-    let name = match object {
-        Some(o) => names::object_name(b, o)?,
-        None => None,
-    };
-    if name.as_ref().is_some_and(|n| b.names.find(n, attributes & OBJ_CASE_INSENSITIVE != 0).is_some()) {
-        return Err(NtStatus::OBJECT_NAME_COLLISION);
+    check_attributes(attributes)?;
+    if object.is_some_and(|o| o.name.as_ref().is_some_and(|n| !n.is_empty())) {
+        return Err(NtStatus::OBJECT_NAME_INVALID);
     }
-    let o = Arc::new(BaseObject::Reserve(Reserve { name: name.clone(), backs }));
-    if let Some(name) = &name {
-        b.names.insert(name, Named::Base(o.clone()))?;
-    }
+    let o = Arc::new(BaseObject::Reserve(Reserve(backs)));
     reply(b, NtStatus::SUCCESS, o, memory_reserve::ALL_ACCESS, attributes, handle_out)
 }
 
@@ -89,7 +77,7 @@ fn reserve_of(b: &NtLayer, h: Handle) -> Result<Arc<BaseObject>, NtStatus> {
 /// The source of the APC that the reserve behind `h` backs.
 pub(crate) fn apc_source(b: &NtLayer, h: Handle) -> Result<u64, NtStatus> {
     match &*reserve_of(b, h)? {
-        BaseObject::Reserve(Reserve { backs: Backs::Apc(source), .. }) => Ok(*source),
+        BaseObject::Reserve(Reserve(Backs::Apc(source))) => Ok(*source),
         _ => Err(NtStatus::OBJECT_TYPE_MISMATCH),
     }
 }
@@ -98,7 +86,7 @@ pub(crate) fn apc_source(b: &NtLayer, h: Handle) -> Result<u64, NtStatus> {
 /// `h`, whose last packet must have been removed.
 pub(crate) fn post(b: &NtLayer, port: &SyncObject, h: Handle, packet: Packet) -> Result<(), NtStatus> {
     let o = reserve_of(b, h)?;
-    let BaseObject::Reserve(Reserve { backs: Backs::Packet(last), .. }) = &*o else {
+    let BaseObject::Reserve(Reserve(Backs::Packet(last))) = &*o else {
         return Err(NtStatus::OBJECT_TYPE_MISMATCH);
     };
     let mut last = last.lock().unwrap_or_else(PoisonError::into_inner);

@@ -204,8 +204,8 @@ pub(crate) fn file_of(b: &mut NtLayer, h: Handle) -> Result<(Arc<FileObject>, Ac
         | Object::Namespace(_)
         | Object::Base(_) => Err(NtStatus::OBJECT_TYPE_MISMATCH),
         Object::StdStream(_)
-        | Object::NullDevice
-        | Object::NamedPipeRoot
+        | Object::NullDevice(_)
+        | Object::NamedPipeRoot(_)
         | Object::CngDevice(_)
         | Object::Socket(_)
         | Object::Console(_) => Err(NtStatus::INVALID_DEVICE_REQUEST),
@@ -1115,7 +1115,11 @@ pub(crate) fn prepare_listen(
     let (access, object) = entry(b, file).map(|e| (e.access, e.object.clone()))?;
     let f = match &object {
         Object::File(f) if f.pipe.is_some() => f.clone(),
-        Object::File(_) | Object::StdStream(_) | Object::NullDevice | Object::NamedPipeRoot | Object::CngDevice(_) => {
+        Object::File(_)
+        | Object::StdStream(_)
+        | Object::NullDevice(_)
+        | Object::NamedPipeRoot(_)
+        | Object::CngDevice(_) => {
             return Err(NtStatus::INVALID_DEVICE_REQUEST);
         }
         _ => return Err(NtStatus::OBJECT_TYPE_MISMATCH),
@@ -1581,13 +1585,13 @@ impl Target {
             Object::Console(_) => Err(NtStatus::ACCESS_DENIED),
             // ReadFile on a socket is a recorded limit (D749 item 1).
             Object::Socket(_) => Err(NtStatus::NOT_SUPPORTED),
-            Object::NullDevice => Ok(if length > 0 { ReadResult::EndOfFile } else { ReadResult::Data(Vec::new()) }),
+            Object::NullDevice(_) => Ok(if length > 0 { ReadResult::EndOfFile } else { ReadResult::Data(Vec::new()) }),
             // An immediate failure: the IO_STATUS_BLOCK stays untouched
             // (`cng-read`, D575 item 3); a zero-length read as the null
             // device's (not observed).
             Object::CngDevice(_) if length > 0 => Err(NtStatus::END_OF_FILE),
             Object::CngDevice(_) => Ok(ReadResult::Data(Vec::new())),
-            Object::NamedPipeRoot => Err(NtStatus::INVALID_DEVICE_REQUEST),
+            Object::NamedPipeRoot(_) => Err(NtStatus::INVALID_DEVICE_REQUEST),
             Object::File(f) if f.pipe.is_some() => crate::pipes::read(f, length),
             Object::File(f) if f.hid.is_some() => crate::hid::read(f, length),
             Object::File(f) if f.mailslot.is_some() => crate::base::mailslot::read(f, length),
@@ -1696,8 +1700,8 @@ impl Target {
             }
             Object::Console(ConsoleHandle { console: None, .. }) => return Err(NtStatus::INVALID_HANDLE),
             Object::Console(_) => return Err(NtStatus::ACCESS_DENIED),
-            Object::NullDevice => return Ok(data.len()),
-            Object::NamedPipeRoot => return Err(NtStatus::INVALID_DEVICE_REQUEST),
+            Object::NullDevice(_) => return Ok(data.len()),
+            Object::NamedPipeRoot(_) => return Err(NtStatus::INVALID_DEVICE_REQUEST),
             // With write access: not observed (D575 item 3).
             Object::CngDevice(_) => return Err(NtStatus::NOT_IMPLEMENTED),
             Object::File(f) if f.pipe.is_some() => return crate::pipes::write(f, data),
@@ -1741,7 +1745,7 @@ impl Target {
             // Inferred.
             Object::File(f) if f.mailslot.is_some() => Err(NtStatus::INVALID_DEVICE_REQUEST),
             Object::File(f) => f.file.sync_data().map_err(|e| io_status(&e)),
-            Object::NamedPipeRoot => Err(NtStatus::INVALID_DEVICE_REQUEST),
+            Object::NamedPipeRoot(_) => Err(NtStatus::INVALID_DEVICE_REQUEST),
             Object::StdStream(StdStream::Stdout | StdStream::Stderr) => self
                 .writer
                 .as_ref()
@@ -1750,7 +1754,7 @@ impl Target {
                 .unwrap_or_else(|p| p.into_inner())
                 .flush()
                 .map_err(|e| io_status(&e)),
-            Object::StdStream(StdStream::Stdin) | Object::NullDevice => Ok(()),
+            Object::StdStream(StdStream::Stdin) | Object::NullDevice(_) => Ok(()),
             // `handles-flush-in 1 0`, `handles-flush-out 0 6` (D651 item 3).
             Object::Console(ConsoleHandle { output: false, console: Some(_), .. }) => Ok(()),
             Object::Console(_) => Err(NtStatus::INVALID_HANDLE),
@@ -2011,7 +2015,7 @@ pub(crate) fn query_information(
         Object::File(f) if f.pipe.is_some() => return crate::pipes::query_end(f, class, granted, length),
         Object::File(f) => f.clone(),
         Object::StdStream(s) => return std_query(b, *s, class, granted),
-        Object::NullDevice | Object::NamedPipeRoot | Object::Socket(_) => return device_query(class, granted),
+        Object::NullDevice(_) | Object::NamedPipeRoot(_) | Object::Socket(_) => return device_query(class, granted),
         Object::CngDevice(d) => return cng_query(class, granted, d.mode),
         Object::Console(_) => return console_query(class, granted),
         Object::Process
@@ -2143,8 +2147,8 @@ pub(crate) fn cancel_io(
             return Ok(NtReply::io(NtStatus::SUCCESS, 0, io_status));
         }
         Object::StdStream(_)
-        | Object::NullDevice
-        | Object::NamedPipeRoot
+        | Object::NullDevice(_)
+        | Object::NamedPipeRoot(_)
         | Object::CngDevice(_)
         | Object::Socket(_) => {
             return Err(NtStatus::NOT_FOUND);
@@ -2217,8 +2221,8 @@ pub(crate) fn cancel_io_thread(
             return Ok(NtReply::io(NtStatus::SUCCESS, 0, io_status));
         }
         Object::StdStream(_)
-        | Object::NullDevice
-        | Object::NamedPipeRoot
+        | Object::NullDevice(_)
+        | Object::NamedPipeRoot(_)
         | Object::CngDevice(_)
         | Object::Socket(_) => {
             return Ok(NtReply::io(NtStatus::SUCCESS, 0, io_status));
@@ -2359,8 +2363,8 @@ pub(crate) fn set_information(
             }
             Object::File(_)
             | Object::StdStream(_)
-            | Object::NullDevice
-            | Object::NamedPipeRoot
+            | Object::NullDevice(_)
+            | Object::NamedPipeRoot(_)
             | Object::CngDevice(_) => Err(NtStatus::INVALID_PARAMETER),
             _ => Err(NtStatus::OBJECT_TYPE_MISMATCH),
         };
@@ -2701,8 +2705,8 @@ pub(crate) fn query_volume(
         Object::File(f) if f.mailslot.is_some() => device::MAILSLOT,
         Object::File(_) => device::DISK,
         Object::StdStream(s) => std_device(b, *s),
-        Object::NullDevice => device::NULL,
-        Object::NamedPipeRoot => device::NAMED_PIPE,
+        Object::NullDevice(_) => device::NULL,
+        Object::NamedPipeRoot(_) => device::NAMED_PIPE,
         Object::CngDevice(_) => device::CRYPT_PROVIDER,
         // GetFileType gives FILE_TYPE_PIPE (D749 item 1, inferred).
         Object::Socket(_) => device::NAMED_PIPE,

@@ -104,8 +104,8 @@ pub(crate) fn create(b: &mut NtLayer, cp: CreateNamedPipe) -> Result<NtReply, Nt
         return Err(NtStatus::OBJECT_TYPE_MISMATCH);
     }
     match &b.handles.get(cp.object.root)?.object {
-        Object::NamedPipeRoot if !name.is_empty() => return crate::named::create(b, &cp, &name, access),
-        Object::NamedPipeRoot => {}
+        Object::NamedPipeRoot(_) if !name.is_empty() => return crate::named::create(b, &cp, &name, access),
+        Object::NamedPipeRoot(_) => {}
         _ => return Err(NtStatus::NOT_IMPLEMENTED),
     }
     // An anonymous instance cannot be opened, only created (observed).
@@ -195,8 +195,8 @@ pub(crate) fn open_relative(b: &mut NtLayer, cf: &CreateFile, access: u32) -> Op
     let root = b.handles.get(cf.object.root).ok()?.object.clone();
     let empty = cf.object.name.as_ref().is_none_or(|n| n.is_empty());
     match &root {
-        Object::NamedPipeRoot if empty => None,
-        Object::NamedPipeRoot => {
+        Object::NamedPipeRoot(_) if empty => None,
+        Object::NamedPipeRoot(_) => {
             let name = cf.object.name.clone().unwrap_or_default();
             Some(crate::named::open_client(b, cf, &name, access))
         }
@@ -507,8 +507,8 @@ pub(crate) fn query_class(
         Object::File(f) if f.pipe.is_some() => f.clone(),
         Object::File(_)
         | Object::StdStream(_)
-        | Object::NullDevice
-        | Object::NamedPipeRoot
+        | Object::NullDevice(_)
+        | Object::NamedPipeRoot(_)
         | Object::CngDevice(_)
         | Object::Console(_) => {
             return Err(NtStatus::INVALID_PARAMETER);
@@ -639,7 +639,11 @@ pub(crate) fn fs_control(
         Object::File(f) if f.pipe.is_some() => f.clone(),
         // Every file system control code on `\Device\CNG` (`cng-fsctl-rng`, D575).
         Object::CngDevice(_) => return Err(NtStatus::INVALID_DEVICE_REQUEST),
-        Object::File(_) | Object::StdStream(_) | Object::NullDevice | Object::NamedPipeRoot | Object::Console(_) => {
+        Object::File(_)
+        | Object::StdStream(_)
+        | Object::NullDevice(_)
+        | Object::NamedPipeRoot(_)
+        | Object::Console(_) => {
             return Err(if attribute || matches!(code, pipe::FSCTL_PIPE_PEEK | pipe::FSCTL_PIPE_DISCONNECT) {
                 NtStatus::INVALID_DEVICE_REQUEST
             } else {
@@ -752,7 +756,7 @@ fn attribute_of(
         return Err(NtStatus::BUFFER_TOO_SMALL);
     }
     let id = id.ok_or(NtStatus::NOT_FOUND)?;
-    Ok(Some(if session { 0 } else { id }))
+    Ok(Some(if session { nt_types::sync::SESSION_ID } else { id }))
 }
 
 /// A read that never blocks (D284): `None` when it has to wait. The

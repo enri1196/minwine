@@ -2102,7 +2102,7 @@ guests.
   `SOCK_SEQPACKET` socketpair carries a 32-byte hello (`MWBOOT\0\1`, protocol
   version 2 since D328, 3 since D651, 4 since D655, 5 since D662, 6 since D674, 7 since D837, descriptor count, metadata length) with `SCM_RIGHTS`
   descriptors in batches of at most 253; descriptor 0 is a memfd sealed with
-  `SHRINK|GROW|WRITE|SEAL` holding the metadata (`MWBOOTMD`, version 8,
+  `SHRINK|GROW|WRITE|SEAL` holding the metadata (`MWBOOTMD`, version 9 since D1301,
   tagged critical sections: process ids and flags (since D662 the child's
   initial `ConsoleFlags`, bit 0 only, after the thread flags), image, command line,
   environment, current directory, prefix, standard handles, family, handle
@@ -2126,7 +2126,10 @@ guests.
   last two since D277); an inheritable process or thread handle, a file
   associated with a port and a file with delete-on-close pending end the
   export with `STATUS_NOT_SUPPORTED` (D276).
-  `NtCreateFile` records `OBJ_INHERIT` (D274). An anonymous pipe end transfers
+  `NtCreateFile` records `OBJ_INHERIT` (D274). Since D1301 kinds 16 to 22 are a
+  token, directory, link, `\KnownDlls` object, session, activity reference and
+  mailslot: an id shared by the handles of one object, descriptors, and the
+  object's own bytes (`inherit/objects.rs`). An anonymous pipe end transfers
   as record kind 12 (D282): descriptor index `u32`; opened access, share
   access, mode `u32`; flags `u32` (bit 1 asynchronous); end `u32` (1 server,
   0 client); direction `u32` (0 the server reads); inbound quota, outbound
@@ -7351,6 +7354,10 @@ Calls 220 to 237. Numbers 206 to 219 are kept for another package.
   `NtCreateDirectoryObject` has no number: it is the `Ex` form with neither a
   shadow directory nor flags. The boundary descriptor has the same layout in
   both widths.
+- **In the family region** (no layout change) a directory, link or namespace is
+  an event whose first state word is not 0: 1 for a link, whose target follows
+  its name in the catalog entry with its length in the second word, else the
+  directory's instance number.
 - **`RootDirectory`** in the `OBJECT_ATTRIBUTES` of every named object may be
   a directory's handle, a private namespace's included.
 

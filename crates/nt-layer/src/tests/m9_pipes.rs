@@ -552,7 +552,7 @@ fn a_full_handle_table_rolls_the_create_back() {
     let mut t = T::new("pipe-rollback");
     let root = t.pipe_root();
     while t.b.handles().len() < crate::handles::HandleTable::DEFAULT_LIMIT {
-        t.b.handles.insert(Object::NullDevice, Access(0)).unwrap();
+        t.b.handles.insert(Object::NullDevice(crate::handles::DeviceFile::default()), Access(0)).unwrap();
     }
     assert_eq!(t.create_pipe(root.0, "", Create::default()).0, NtStatus::INSUFFICIENT_RESOURCES);
     assert_eq!(t.b.handles().len(), crate::handles::HandleTable::DEFAULT_LIMIT, "nothing published");
@@ -632,7 +632,7 @@ fn a_client_open_refused_by_a_full_table_leaves_the_client_end() {
     assert_eq!(s, NtStatus::SUCCESS);
     let mut fillers = Vec::new();
     while t.b.handles().len() < crate::handles::HandleTable::DEFAULT_LIMIT {
-        fillers.push(t.b.handles.insert(Object::NullDevice, Access(0)).unwrap());
+        fillers.push(t.b.handles.insert(Object::NullDevice(crate::handles::DeviceFile::default()), Access(0)).unwrap());
     }
     assert_eq!(t.open_client(r, WRITE_END, SYNC).0, NtStatus::INSUFFICIENT_RESOURCES);
     t.b.handles.remove(fillers.pop().unwrap()).unwrap();
@@ -706,7 +706,7 @@ fn pipe_attribute_requests_follow_run_r2() {
             attr(&mut t, h, pipe::FSCTL_PIPE_GET_CONNECTION_ATTRIBUTE, b"ClientSessionId\0", 4),
             NtStatus::SUCCESS
         );
-        assert_eq!(t.m.read_u32(BUF).unwrap(), 0, "the PEB's session");
+        assert_eq!(t.m.read_u32(BUF).unwrap(), nt_types::sync::SESSION_ID, "the PEB's session");
     }
     let c = pipe::FSCTL_PIPE_GET_CONNECTION_ATTRIBUTE;
     assert_eq!(attr(&mut t, r, c, b"ClientProcessId", 4), NtStatus::INVALID_PARAMETER);

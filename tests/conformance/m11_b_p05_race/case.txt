@@ -1,0 +1,9 @@
+# M11, D1300 and D1301 (tests/guest-progs/m11_b_p05_race.c): four processes
+# create the same names at once and each name is given once; a namespace or
+# directory made again is another one (inferred). Self-checking, no goldens:
+# it must exit 0 (D49).
+exe = m11_b_p05_race.exe
+since = M11
+oracle = no
+profiles = no-display
+timeout-seconds = 60

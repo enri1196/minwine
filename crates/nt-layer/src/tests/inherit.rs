@@ -85,7 +85,7 @@ impl T {
 }
 
 /// A child layer from `export`, with this test's mock memory.
-fn child_of(parent: &T, export: &crate::inherit::ChildExport, name: &str) -> Result<T, NtStatus> {
+pub(super) fn child_of(parent: &T, export: &crate::inherit::ChildExport, name: &str) -> Result<T, NtStatus> {
     let _ = parent;
     let fam = attach(export);
     child_with(fam, &export.records, fds_of(export), name)

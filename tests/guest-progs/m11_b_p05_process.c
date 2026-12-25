@@ -60,6 +60,12 @@ static void atoms(void) {
     observe("basic size", need - bytes);
     observe("flags", info.flags);
     WANT(NtQueryInformationAtom(a, 0, &info, 4, NULL), E_INFO_LENGTH);
+    // Room for eight characters of the name and a NUL: how long it is, not it.
+    memset(&info, 0xCC, sizeof info);
+    need = 0;
+    WANT(NtQueryInformationAtom(a, 0, &info, 6 + 16 + 2, &need), E_SMALL);
+    check("the whole length", info.length == bytes && need == 6 + bytes + 2);
+    observe("the first character", info.name[0]);
     WANT(NtQueryInformationAtom(a, 7, &info, sizeof info, NULL), E_INFO_CLASS);
     static ULONG list[2100];
     WANT(NtQueryInformationAtom(0, 1, list, sizeof list, &need), OK);

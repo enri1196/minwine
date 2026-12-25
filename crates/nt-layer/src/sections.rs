@@ -359,6 +359,28 @@ fn family_section(
     }
 }
 
+/// Phase 2 for another member's section, which [`family_section`] found (D532).
+fn opening(
+    b: &NtLayer,
+    (fam, id, info): (Arc<Family>, ObjId, SectionInfo),
+    pending: Pending,
+) -> Result<SectionOp, NtStatus> {
+    let Some(dir) = sections_dir(b) else {
+        fam.release(id);
+        return Err(NtStatus::OBJECT_NAME_NOT_FOUND);
+    };
+    Ok(SectionOp {
+        file: None,
+        max_size: None,
+        protection: info.protection,
+        registry: b.sections.clone(),
+        dir: Some(dir),
+        open: Some((fam, id, info)),
+        image: None,
+        pending,
+    })
+}
+
 /// A duplicate of the prefix's `run/sections/` directory (D532).
 fn sections_dir(b: &NtLayer) -> Option<OwnedFd> {
     b.vfs.sections_dir().and_then(|d| d.try_clone_to_owned().ok())
@@ -418,33 +440,21 @@ pub(crate) fn create(b: &mut NtLayer, _ctx: &CallCtx, req: CreateSection<'_>) ->
     }
     // Another member's section of that name (D532).
     if let Some(n) = &name
-        && let Some((fam, id, info)) = family_section(b, n, obj_attributes & OBJ_CASE_INSENSITIVE != 0)?
+        && let Some(theirs) = family_section(b, n, obj_attributes & OBJ_CASE_INSENSITIVE != 0)?
     {
         if obj_attributes & nt_types::sync::OBJ_OPENIF == 0 {
-            fam.release(id);
+            theirs.0.release(theirs.1);
             return Err(NtStatus::OBJECT_NAME_COLLISION);
         }
-        let Some(dir) = sections_dir(b) else {
-            fam.release(id);
-            return Err(NtStatus::OBJECT_NAME_NOT_FOUND);
+        let pending = Pending {
+            name,
+            granted,
+            attributes: obj_attributes,
+            handle_out: req.handle_out,
+            status: NtStatus::OBJECT_NAME_EXISTS,
+            known: None,
         };
-        return Ok(Handled::Block(crate::Blocking::Section(SectionOp {
-            file: None,
-            max_size: None,
-            protection: info.protection,
-            registry: b.sections.clone(),
-            dir: Some(dir),
-            open: Some((fam, id, info)),
-            image: None,
-            pending: Pending {
-                name,
-                granted,
-                attributes: obj_attributes,
-                handle_out: req.handle_out,
-                status: NtStatus::OBJECT_NAME_EXISTS,
-                known: None,
-            },
-        })));
+        return opening(b, theirs, pending).map(|op| Handled::Block(crate::Blocking::Section(op)));
     }
     let file = match req.file {
         Handle::NULL => None,
@@ -455,8 +465,8 @@ pub(crate) fn create(b: &mut NtLayer, _ctx: &CallCtx, req: CreateSection<'_>) ->
                 Object::File(f) if !f.is_dir && f.pipe.is_none() => f.clone(),
                 Object::File(_)
                 | Object::StdStream(_)
-                | Object::NullDevice
-                | Object::NamedPipeRoot
+                | Object::NullDevice(_)
+                | Object::NamedPipeRoot(_)
                 | Object::CngDevice(_)
                 | Object::Console(_) => {
                     return Err(NtStatus::INVALID_FILE_FOR_SECTION);
@@ -773,8 +783,23 @@ pub(crate) fn finish(b: &mut NtLayer, prepared: Prepared) -> NtReply {
     {
         let units: Vec<u16> = n.encode_utf16().collect();
         if let Err(s) = core.enter_family(&fam, &units) {
-            // Another member made the name since phase 1: ours is dropped.
-            return NtReply::Status(s);
+            // Another member made the name since phase 1: ours is dropped, and
+            // theirs opened if that will do (D1300).
+            drop(core);
+            if s != NtStatus::OBJECT_NAME_COLLISION || p.attributes & nt_types::sync::OBJ_OPENIF == 0 {
+                return NtReply::Status(s);
+            }
+            let ci = p.attributes & OBJ_CASE_INSENSITIVE != 0;
+            let theirs = match family_section(b, n, ci) {
+                Ok(Some(theirs)) => theirs,
+                Ok(None) => return NtReply::Status(s),
+                Err(s) => return NtReply::Status(s),
+            };
+            let theirs = opening(b, theirs, Pending { status: NtStatus::OBJECT_NAME_EXISTS, ..p });
+            return match theirs.and_then(SectionOp::run) {
+                Ok(theirs) => finish(b, theirs),
+                Err(s) => NtReply::Status(s),
+            };
         }
     }
     let object = Arc::new(SectionObject { core, name: p.name.clone() });
@@ -827,32 +852,20 @@ pub(crate) fn open(
         Some(_) => return Err(NtStatus::OBJECT_TYPE_MISMATCH),
         None => {}
     }
-    let (fam, id, info) = family_section(b, &name, ci)?.ok_or(NtStatus::OBJECT_NAME_NOT_FOUND)?;
+    let theirs = family_section(b, &name, ci)?.ok_or(NtStatus::OBJECT_NAME_NOT_FOUND)?;
     if granted == 0 || granted & acc::SYNCHRONIZE != 0 {
-        fam.release(id);
+        theirs.0.release(theirs.1);
         return Err(NtStatus::ACCESS_DENIED);
     }
-    let Some(dir) = sections_dir(b) else {
-        fam.release(id);
-        return Err(NtStatus::OBJECT_NAME_NOT_FOUND);
+    let pending = Pending {
+        name: Some(name),
+        granted,
+        attributes: object.attributes,
+        handle_out,
+        status: NtStatus::SUCCESS,
+        known: None,
     };
-    Ok(Handled::Block(crate::Blocking::Section(SectionOp {
-        file: None,
-        max_size: None,
-        protection: info.protection,
-        registry: b.sections.clone(),
-        dir: Some(dir),
-        open: Some((fam, id, info)),
-        image: None,
-        pending: Pending {
-            name: Some(name),
-            granted,
-            attributes: object.attributes,
-            handle_out,
-            status: NtStatus::SUCCESS,
-            known: None,
-        },
-    })))
+    opening(b, theirs, pending).map(|op| Handled::Block(crate::Blocking::Section(op)))
 }
 
 /// What a view of a section may be: the runtime maps it (D170).
@@ -1025,7 +1038,8 @@ pub(crate) fn extend(b: &NtLayer, h: Handle, size: i64) -> Result<i64, NtStatus>
         if !writes_through(core.protection) {
             return Err(NtStatus::SECTION_NOT_EXTENDED);
         }
-        core.backing.grow(size as u64).map_err(|e| host_status(&e))?;
+        // What a longer file would answer: STATUS_DISK_FULL without room.
+        core.backing.grow(size as u64).map_err(|e| crate::files::io_status(&e))?;
     }
     core.size.store(size as u64, Ordering::Release);
     Ok(size)

@@ -28,6 +28,12 @@ static void reserves(void) {
     WANT(NtAllocateReserveObject(&packet, NULL, 1), OK);
     WANT(NtAllocateReserveObject(&none, NULL, 2), E_PARAM);
     WANT(NtAllocateReserveObject(NULL, NULL, 0), E_AV);
+    // A reserve has no name (known only from Wine).
+    WCHAR text[] = L"\\BaseNamedObjects\\p05-reserve";
+    UNICODE_STRING us = {sizeof text - 2, sizeof text, text};
+    OBJECT_ATTRIBUTES oa;
+    InitializeObjectAttributes(&oa, &us, 0, NULL, NULL);
+    WANT(NtAllocateReserveObject(&none, &oa, 0), E_NAME_INVALID);
 
     WANT(NtQueueApcThreadEx(me, apc, (void *)routine, (void *)1, (void *)2, (void *)3), OK);
     observe("an APC reserve in use", (ULONG)NtQueueApcThreadEx(me, apc, (void *)routine, NULL, NULL, NULL));
@@ -67,6 +73,7 @@ static void session(void) {
     HANDLE h = NULL, a = NULL;
     DWORD id = 0;
     ProcessIdToSessionId(GetCurrentProcessId(), &id);
+    check("the PEB's session", NtCurrentTeb()->ProcessEnvironmentBlock->SessionId == id);
     us.Length = (USHORT)(2 * swprintf(name, 64, L"\\KernelObjects\\Session%lu", (unsigned long)id));
     InitializeObjectAttributes(&oa, &us, 0, NULL, NULL);
     WANT(NtOpenSession(&h, 1, &oa), OK);

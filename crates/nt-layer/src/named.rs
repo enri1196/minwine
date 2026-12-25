@@ -1909,8 +1909,8 @@ pub(crate) fn prepare_wait(
         return Err(NtStatus::OBJECT_TYPE_MISMATCH);
     }
     match &b.handles.get(h)?.object {
-        Object::NamedPipeRoot => {}
-        Object::File(_) | Object::StdStream(_) | Object::NullDevice | Object::CngDevice(_) | Object::Console(_) => {
+        Object::NamedPipeRoot(_) => {}
+        Object::File(_) | Object::StdStream(_) | Object::NullDevice(_) | Object::CngDevice(_) | Object::Console(_) => {
             return Err(NtStatus::INVALID_PARAMETER);
         }
         _ => return Err(NtStatus::OBJECT_TYPE_MISMATCH),

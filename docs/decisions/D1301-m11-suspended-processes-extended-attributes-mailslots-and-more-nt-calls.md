@@ -8,8 +8,8 @@
 
 The second half of package P05 of the base API plan: NT calls 238 to 251, and
 the calls ntdll makes of others without a number. Decided by the agent building
-the package, and flagged for review in the pull request. It amends D1300 and
-D349.
+the package, and flagged for review in the pull request. It amends D1300, D347
+and D349.
 
 ## Sources
 
@@ -54,8 +54,26 @@ lines, for a native run.
   runs show both types made, an APC reserve used again after its APC ran, and an
   object of another type refused with `STATUS_OBJECT_TYPE_MISMATCH`. For
   completion packets the same is inferred. With a port that processes share a
-  reserve is never in use (`limit reserve-shared-port`).
-- **`NtExtendSection`** makes a file's section, and the file, larger. The
+  reserve is never in use (`limit reserve-shared-port`). A reserve takes no name:
+  `STATUS_OBJECT_NAME_INVALID` (known only from Wine).
+- **`NtQueryInformationAtom`** with a buffer too small for the name is
+  `STATUS_BUFFER_TOO_SMALL`, with the name's whole length in the structure (known
+  only from Wine).
+- **Inherited handles** (amends D274). A child also gets directories, links,
+  private namespaces, the `\KnownDlls` objects, sessions, activity references,
+  mailslots and tokens; `\Device\Null` and the CNG device keep their identity.
+  A token crosses as it is at that moment: a later change through one handle does
+  not reach the other process (`limit token-inherit`). A state change object or
+  reserve acts on threads, processes and queues of the process that made it, so an
+  inheritable one still ends the creation with `STATUS_NOT_SUPPORTED` (`limit
+  inherit-process-state`), as job, key, keyed event, process, thread and shared
+  GPU handles did before. The child bootstrap is version 9.
+- **`PEB.SessionId`** is 1, the session every other answer gives, and so are a
+  named pipe's session ids (amends D347, which had 0 for both).
+- **A racing `NtCreateSection`** with `OBJ_OPENIF` opens the winner's section, as
+  a later one does; it failed with `STATUS_OBJECT_NAME_COLLISION` before.
+- **`NtExtendSection`** makes a file's section, and the file, larger. What the
+  disk has no room for is `STATUS_DISK_FULL`, as for a file made longer. The
   pagefile's is `STATUS_SECTION_NOT_EXTENDED` (inferred). A child that inherited
   the section keeps the size it had (`limit extend-section-inherited`).
 - **The session** is `\KernelObjects\Session1`, which a user looks at and does
@@ -67,9 +85,11 @@ lines, for a native run.
   time ends with `STATUS_IO_TIMEOUT`, on the reactor too. Inferred: a NULL
   `ReadTimeout` waits without bound, a positive one is an invalid parameter, as
   are a message above the maximum and the wrong direction, and a write to a
-  mailslot that is closed is `STATUS_FILE_CLOSED`. The host bounds the messages
-  that wait: a write past that is `STATUS_INSUFFICIENT_RESOURCES`
-  (`limit mailslot-queue`). A child inherits no end (`limit mailslot-inherit`).
+  mailslot that is closed is `STATUS_FILE_CLOSED`. At most 4,096 messages wait,
+  or fewer if the host's socket holds less: a write past that is
+  `STATUS_INSUFFICIENT_RESOURCES` (`limit mailslot-queue`). A client's query
+  succeeds (known only from Wine) with what the server's gives (inferred); it
+  cannot set the timeout (inferred).
 - **Refusals.** The audit calls, `NtCreateToken` and `NtLockRegistryKey` answer
   `STATUS_PRIVILEGE_NOT_HELD`, since no user's token has the privilege; the
   transacted opens fail as no transaction can exist (D307).

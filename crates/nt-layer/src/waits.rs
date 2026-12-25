@@ -35,6 +35,7 @@ use nt_types::sync::{self, Mapping, event, mutant, semaphore, timer};
 use nt_types::{Handle, NtStatus};
 
 pub(crate) use crate::base::names::object_name;
+use crate::base::names::{Known, object_at};
 use crate::family::ObjState;
 use crate::handles::Entry;
 use crate::sync::{
@@ -178,23 +179,29 @@ impl Names {
 /// A name in the family catalog (D273), as a local named object: imported
 /// with a reference for this member, and entered in this process's table so
 /// that later lookups find the same object. `None` without a family or the
-/// name.
+/// name; `STATUS_OBJECT_TYPE_MISMATCH` for another kind of object.
 fn family_find(b: &mut NtLayer, name: &str, ci: bool) -> Result<Option<Named>, NtStatus> {
     let Some(fam) = b.engine.family().cloned() else { return Ok(None) };
     let units: Vec<u16> = name.encode_utf16().collect();
     let g = fam.lock();
     let Some(fid) = fam.find_name(&g, &units, ci) else { return Ok(None) };
     let kind = match fam.state(&g, fid) {
-        Ok(ObjState::Event { .. }) => SyncKind::Event,
+        Ok(ObjState::Event { .. }) if fam.mark(&g, fid) == 0 => SyncKind::Event,
         Ok(ObjState::Mutex { .. }) => SyncKind::Mutant,
         Ok(ObjState::Semaphore { .. }) => SyncKind::Semaphore,
-        // Port names stay in their process (D273).
-        Ok(ObjState::Port { .. }) | Err(_) => return Ok(None),
+        // A section, a directory or a link; port names stay in their process
+        // (D273).
+        Ok(_) | Err(_) => {
+            fam.release_with(&g, fid);
+            return Err(NtStatus::OBJECT_TYPE_MISMATCH);
+        }
     };
+    // The name it was given, which may differ in case.
+    let name = String::from_utf16_lossy(&fam.name_and_text(&g, fid).0);
     drop(g);
     let obj = b.engine.import(fid).map_err(|_| NtStatus::INSUFFICIENT_RESOURCES)?;
-    let h = Arc::new(SyncHandle { kind, obj, name: Some(name.to_string()), timer: None });
-    b.names.insert(name, Named::Sync(h.clone()))?;
+    let h = Arc::new(SyncHandle { kind, obj, name: Some(name.clone()), timer: None });
+    b.names.insert(&name, Named::Sync(h.clone()))?;
     Ok(Some(Named::Sync(h)))
 }
 
@@ -229,12 +236,13 @@ pub(crate) fn promote_names(b: &mut NtLayer, fam: &crate::family::Family) -> Res
         })
         .collect();
     let fam = b.engine.family().cloned().ok_or(NtStatus::INTERNAL_ERROR)?;
-    // Object directories, for the names in them (D1300).
-    for (_, n) in b.names.all() {
+    // Object directories and links (D1300), but not a private namespace that
+    // was deleted.
+    for (name, n) in b.names.all() {
         if let Named::Base(o) = n
-            && let crate::base::BaseObject::Directory(d) = &*o
+            && o.path() == Some(name)
         {
-            crate::base::names::enter(b, &fam, d)?;
+            crate::base::names::enter(b, &o, false)?;
         }
     }
     for (name, s) in sections {
@@ -278,25 +286,23 @@ pub(crate) fn create(
         _ => {}
     }
     let attributes = object.map_or(0, |o| o.attributes);
-    let name = match object {
-        Some(o) => object_name(b, o)?,
-        None => None,
+    let (name, known) = match object {
+        Some(o) => object_at(b, o)?.map_or((None, Known::Nothing), |(n, k)| (Some(n), k)),
+        None => (None, Known::Nothing),
     };
     let granted = mapping(kind).map(access);
     let ci = attributes & OBJ_CASE_INSENSITIVE != 0;
-    let found = match &name {
-        Some(n) => match b.names.find(n, ci) {
-            Some(existing) => Some(existing),
-            None => family_find(b, n, ci)?,
-        },
-        None => None,
+    // Without OBJ_OPENIF any existing name collides; with it, only an object
+    // of the same type can be opened (the oracle).
+    if !matches!(known, Known::Nothing) && attributes & sync::OBJ_OPENIF == 0 {
+        return Err(NtStatus::OBJECT_NAME_COLLISION);
+    }
+    let found = match (known, &name) {
+        (Known::Here(o), _) => Some(o),
+        (Known::Elsewhere, Some(n)) => family_find(b, n, ci)?,
+        _ => None,
     };
     if let Some(existing) = found {
-        // Without OBJ_OPENIF any existing name collides; with it, only an
-        // object of the same type can be opened (the oracle).
-        if attributes & sync::OBJ_OPENIF == 0 {
-            return Err(NtStatus::OBJECT_NAME_COLLISION);
-        }
         let existing = match existing {
             Named::Sync(s) if s.kind == kind => s,
             _ => return Err(NtStatus::OBJECT_TYPE_MISMATCH),
@@ -385,13 +391,14 @@ pub(crate) fn open(
     access: u32,
     object: &ObjectAttributes,
 ) -> Result<NtReply, NtStatus> {
-    let name = object_name(b, object)?.ok_or(NtStatus::OBJECT_PATH_SYNTAX_BAD)?;
+    let (name, known) = object_at(b, object)?.ok_or(NtStatus::OBJECT_PATH_SYNTAX_BAD)?;
     let ci = object.attributes & OBJ_CASE_INSENSITIVE != 0;
-    let found = match b.names.find(&name, ci) {
-        Some(f) => f,
-        None => family_find(b, &name, ci)?.ok_or(NtStatus::OBJECT_NAME_NOT_FOUND)?,
+    let found = match known {
+        Known::Here(o) => Some(o),
+        Known::Elsewhere => family_find(b, &name, ci)?,
+        Known::Nothing => None,
     };
-    let h = match found {
+    let h = match found.ok_or(NtStatus::OBJECT_NAME_NOT_FOUND)? {
         Named::Sync(h) if h.kind == kind => h,
         _ => return Err(NtStatus::OBJECT_TYPE_MISMATCH),
     };
@@ -582,7 +589,7 @@ fn waitable(b: &NtLayer, ctx: &CallCtx, h: Handle) -> Result<SyncObject, NtStatu
         Object::Child(c) | Object::ChildThread(c) => c.exited.clone(),
         // An asynchronous file object waits for its own event (D260).
         Object::File(f) => f.signal.clone().unwrap_or_else(|| b.always_signaled.clone()),
-        Object::StdStream(_) | Object::NullDevice | Object::NamedPipeRoot | Object::CngDevice(_) => {
+        Object::StdStream(_) | Object::NullDevice(_) | Object::NamedPipeRoot(_) | Object::CngDevice(_) => {
             b.always_signaled.clone()
         }
         // An input handle is signalled while input is there (D652 item 4).
@@ -734,7 +741,9 @@ fn waitable_ref(b: &NtLayer, h: Handle) -> Option<&SyncObject> {
         Object::Process => &b.process_event,
         Object::Child(c) | Object::ChildThread(c) => &c.exited,
         Object::File(f) => f.signal.as_ref().unwrap_or(&b.always_signaled),
-        Object::StdStream(_) | Object::NullDevice | Object::NamedPipeRoot | Object::CngDevice(_) => &b.always_signaled,
+        Object::StdStream(_) | Object::NullDevice(_) | Object::NamedPipeRoot(_) | Object::CngDevice(_) => {
+            &b.always_signaled
+        }
         Object::Console(crate::console::ConsoleHandle { output: false, console: Some(c), .. }) => {
             crate::console::input::wait_object(b, c).unwrap_or(&b.always_signaled)
         }

@@ -290,6 +290,20 @@ impl FileObject {
     }
 }
 
+/// Which open of a device a handle is to, for the devices that keep no more of
+/// one: each open makes a file object of its own, which duplicates share.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct DeviceFile(pub u64);
+
+impl DeviceFile {
+    /// An open no other of the family has, by this process's host id.
+    pub fn new() -> DeviceFile {
+        static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(1);
+        let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        DeviceFile(u64::from(std::process::id()) << 32 | u64::from(n))
+    }
+}
+
 /// Objects a handle can refer to. Grows with the milestones (files in M3,
 /// events/mutexes/semaphores/threads in M6).
 #[derive(Clone, Debug)]
@@ -297,10 +311,10 @@ pub enum Object {
     StdStream(StdStream),
     File(Arc<FileObject>),
     /// `\Device\Null`.
-    NullDevice,
+    NullDevice(DeviceFile),
     /// `\Device\NamedPipe\`, the pipe file system's root (D282): the
     /// directory anonymous pipes are created in. Stateless.
-    NamedPipeRoot,
+    NamedPipeRoot(DeviceFile),
     /// `\Device\CNG` (D575): no host descriptor, the open's options.
     CngDevice(crate::cng::CngDevice),
     /// A console's input buffer or screen buffer (M9 Task 40, D651).

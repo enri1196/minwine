@@ -99,11 +99,15 @@ fn reserve_malicious_arguments() {
     ] {
         assert_eq!(t.nt(nr, &[out, oa, kind]), want);
     }
-    let oa = t.oa_under(0, r"\BaseNamedObjects\r", 0);
+    // A reserve has no name.
+    for name in [r"\BaseNamedObjects\r", "r"] {
+        let oa = t.oa_under(0, name, 0);
+        assert_eq!(t.nt(nr, &[OUT, oa, PACKET]), NtStatus::OBJECT_NAME_INVALID);
+    }
+    let oa = t.oa_under(0, "", 0x8000_0000);
+    assert_eq!(t.nt(nr, &[OUT, oa, PACKET]), NtStatus::INVALID_PARAMETER);
+    let oa = t.oa_under(0, "", 2);
     t.new_handle(nr, &[OUT, oa, PACKET]);
-    assert_eq!(t.nt(nr, &[OUT, oa, PACKET]), NtStatus::OBJECT_NAME_COLLISION);
-    let oa = t.oa_under(0, "r", 0);
-    assert_eq!(t.nt(nr, &[OUT, oa, PACKET]), NtStatus::OBJECT_PATH_SYNTAX_BAD);
     // Not one, the other kind, and one without the right.
     let (a, r, p, e) = (t.reserve(APC), t.reserve(PACKET), t.a_port(), t.an_event());
     let weak = t.dup_with(Handle(r), 1).0;
@@ -148,6 +152,11 @@ fn a_section_of_a_file_grows() {
     assert_eq!(t.nt(Sysno::NtQuerySection, &[rw, 0, INFO, 24, 0]), NtStatus::SUCCESS);
     let basic = t.m.read_pod(GuestPtr::<nt_types::abi::SectionBasicInformation>::new(INFO)).unwrap();
     assert_eq!(basic.maximum_size, 0x5000);
+    // More than the disk has: nothing changes.
+    for huge in [i64::MAX, 1 << 62, 1 << 60] {
+        assert_eq!((t.extend(rw, huge).0, len(&t)), (NtStatus::DISK_FULL, 0x5000), "{huge:x}");
+    }
+    assert_eq!(t.extend(rw, 1), (NtStatus::SUCCESS, 0x5000));
     // One that does not write to the file grows inside it only.
     let ro = section(&mut t, f.0, 2, 0x1000);
     assert_eq!(t.extend(ro, 0x4000), (NtStatus::SUCCESS, 0x4000));

@@ -70,6 +70,61 @@ static BOOL put(HANDLE h, const void *p, DWORD n) {
   return WriteFile(h, p, n, &done, NULL) && done == n;
 }
 
+/// The lengths a writer thread sends to a reader that is slower than it: both
+/// ends of the 2000 byte limit, and records that hold their own number.
+static const DWORD lengths[] = {2000, 4, 1999, 40, 400, 8, 1200, 4};
+#define RECORDS (sizeof lengths / sizeof *lengths)
+
+static DWORD WINAPI writer(void *h) {
+  char record[2001];
+  for (DWORD i = 0; i < RECORDS; i++) {
+    memset(record, 'A' + i, sizeof record);
+    memcpy(record, &i, 4);
+    if (!put(h, record, lengths[i]))
+      return 0;
+  }
+  return !put(h, record, sizeof record) ? GetLastError() : 0;
+}
+
+/// One thread writes while this one reads, with a buffer that only grows when
+/// a record does not fit: every record comes whole, once and in order.
+static void pipeline(HANDLE r, HANDLE w) {
+  LONGLONG second = -10000000;
+  QUERY q;
+  DWORD last, seen = 0, grew = 0, right = 0, room = 4;
+  WANT(set_timeout(r, second), OK);
+  HANDLE t = CreateThread(NULL, 0, writer, w, 0, NULL);
+  while (seen < RECORDS) {
+    ST s = get(r, NULL, room);
+    if (s == E_BUFFER_TOO_SMALL) {
+      if (query(r, &q) != OK || q.next <= room || q.next > 2000)
+        break;
+      room = q.next, grew++;
+      continue;
+    }
+    if (s != OK)
+      break;
+    right += io.Information == lengths[seen] && !memcmp(text, &seen, 4) &&
+             (lengths[seen] == 4 ||
+              text[lengths[seen] - 1] == (char)('A' + seen));
+    // From one full record on, everything fits; start small again once.
+    room = seen++ == 3 ? 5 : room;
+  }
+  check("every record", seen == RECORDS && right == RECORDS);
+  check("grown to fit", grew == 3);
+  WaitForSingleObject(t, INFINITE);
+  GetExitCodeThread(t, &last);
+  check("one byte too many", last != 0);
+  observe("its error", last);
+  CloseHandle(t);
+  WANT(query(r, &q), OK);
+  check("nothing left", q.next == NO_MESSAGE && q.count == 0);
+  // A record of no bytes is one too.
+  check("no bytes", put(w, NULL, 0));
+  WANT(get(r, NULL, 0), OK);
+  check("read", io.Information == 0);
+}
+
 static void synchronous(void) {
   HANDLE r, other;
   QUERY q;
@@ -84,22 +139,8 @@ static void synchronous(void) {
                      q.count == 0 && q.timeout.QuadPart == 0);
   observe("its quota", q.quota);
   WANT(get(r, NULL, 16), E_TIMEOUT);
-  HANDLE a = client(), b = client();
-  check("two clients", a != INVALID_HANDLE_VALUE && b != INVALID_HANDLE_VALUE);
-  check("three messages",
-        put(a, "first", 5) && put(b, "2nd", 3) && put(a, "", 0));
-  check("too long a message", !put(a, text, 2001));
-  observe("its error", GetLastError());
-  CloseHandle(a);
-  WANT(query(r, &q), OK);
-  check("three wait", q.next == 5 && q.count == 3);
-  WANT(get(r, NULL, 4), E_BUFFER_TOO_SMALL);
-  WANT(get(r, NULL, sizeof text), OK);
-  check("the first", io.Information == 5 && !memcmp(text, "first", 5));
-  WANT(get(r, NULL, sizeof text), OK);
-  check("the second", io.Information == 3 && !memcmp(text, "2nd", 3));
-  WANT(get(r, NULL, sizeof text), OK);
-  check("the empty one", io.Information == 0);
+  HANDLE b = client();
+  pipeline(r, b);
   // 50 ms.
   WANT(set_timeout(r, -500000), OK);
   ULONGLONG start = GetTickCount64();
@@ -107,7 +148,12 @@ static void synchronous(void) {
   check("it waited", GetTickCount64() - start >= 30);
   WANT(query(r, &q), OK);
   check("the new time", q.timeout.QuadPart == -500000);
-  observe("a client asked", (ULONG)query(b, &q));
+  // That a client may ask is known only from Wine; the contents are inferred.
+  memset(&q, 0, sizeof q);
+  WANT(query(b, &q), OK);
+  observe("a client's maximum", q.max_message);
+  observe("a client's count", q.count);
+  observe("a client's change", (ULONG)set_timeout(b, 0));
   CloseHandle(r);
   check("closed", !put(b, "x", 1));
   observe("its error", GetLastError());

@@ -76,11 +76,17 @@ lines, for a native run.
   completion ports, keyed events and shared GPU objects all find their full
   name through `base::names`, which follows a root handle, directories and
   links. A name with a root directory works for each.
-- **Lifetime.** A directory is there while any process of the family has a
-  handle to it. The family's catalog knows it by an event under its name and a
-  last backslash. Links stay in the process that made them (`limit
-  link-in-process`), and a listing shows this process's objects (`limit
-  directory-listing`).
+- **Lifetime.** A directory or a link is there while any process of the family
+  has a handle to it. The family's catalog knows it by an event under its name
+  that carries a mark, so a name is one object of one type for every process,
+  and is made by exactly one of those that try at once. A link's name and target
+  have 300 units together (`limit link-length`). A listing shows this process's
+  objects (`limit directory-listing`).
+- **Instances.** What is in a directory or namespace is kept by the instance,
+  not by its path: one that was closed everywhere and is made again is empty,
+  while handles to objects of the old one keep working (*inferred*).
+- **A root directory's handle** needs no right for an object to be found or made
+  under it.
 - **Permanent objects** need SeCreatePermanentPrivilege, which no user has:
   `OBJ_PERMANENT`, `NtMakePermanentObject` and the directory flags for it are
   `STATUS_PRIVILEGE_NOT_HELD`. `NtMakeTemporaryObject` succeeds with `DELETE`,
@@ -90,12 +96,17 @@ lines, for a native run.
   name, SIDs and integrity label. The caller must have the SIDs and at least
   the level, else `STATUS_ACCESS_DENIED`. kernel32 keeps the aliases, and an
   object name `alias\x` is opened under the namespace's handle. kernel32's own
-  job objects do not take an alias (`limit job-alias`).
+  job objects do not take an alias (`limit job-alias`). A destroyed namespace is
+  not found by its boundary any more, and stays usable by the handles there are.
+- **`NtCompareObjects`** compares objects, not names: a handle duplicated or
+  inherited is the same object, two opens of one device or file are two.
 - *Inferred:* the rights of the system directories (`DIRECTORY_ALL_ACCESS` is
   refused, creating in `\` is `STATUS_ACCESS_DENIED`); 32 links in one name,
   then `STATUS_OBJECT_NAME_INVALID`; an empty link target is
-  `STATUS_INVALID_PARAMETER`; a missing namespace is
-  `STATUS_OBJECT_NAME_NOT_FOUND`; `NtDeletePrivateNamespace` needs `DELETE`;
+  `STATUS_INVALID_PARAMETER`; a link named `\` is
+  `STATUS_OBJECT_TYPE_MISMATCH`; a missing namespace is
+  `STATUS_OBJECT_NAME_NOT_FOUND`; `NtDeletePrivateNamespace` needs `DELETE` and
+  succeeds a second time;
   an alias is compared exactly, used once in a process
   (`ERROR_ALREADY_EXISTS`), and has no backslash.
 

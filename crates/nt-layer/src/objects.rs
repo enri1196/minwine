@@ -130,8 +130,8 @@ pub(crate) fn type_name(o: &Object) -> &'static str {
     match o {
         Object::File(_)
         | Object::StdStream(_)
-        | Object::NullDevice
-        | Object::NamedPipeRoot
+        | Object::NullDevice(_)
+        | Object::NamedPipeRoot(_)
         | Object::CngDevice(_)
         | Object::Socket(_)
         | Object::Console(_) => "File",
@@ -212,13 +212,13 @@ pub(crate) fn query(
                 // An anonymous pipe end has no name (D282, a default: not
                 // observed natively).
                 Object::File(f) if f.pipe.is_some() => String::new(),
-                Object::NamedPipeRoot => r"\Device\NamedPipe\".to_string(),
+                Object::NamedPipeRoot(_) => r"\Device\NamedPipe\".to_string(),
                 Object::File(f) => {
                     let path = f.nt_path();
                     let crate::NtPath::File { root, .. } = &path else { unreachable!("file path") };
                     format!("{}{}", root.device_prefix(), files::volume_path(&path))
                 }
-                Object::NullDevice => r"\Device\Null".to_string(),
+                Object::NullDevice(_) => r"\Device\Null".to_string(),
                 Object::CngDevice(_) => r"\Device\CNG".to_string(),
                 Object::Socket(_) => r"\Device\Afd".to_string(),
                 // `handles-object-name-*` (D651 item 3).
@@ -236,6 +236,7 @@ pub(crate) fn query(
                 Object::Namespace(o) => o.name(),
                 Object::Base(o) => o.name().to_string(),
             };
+            let name = crate::base::names::shown(&name);
             // OBJECT_NAME_INFORMATION: the string, then its text.
             let (units, bytes) = text(&name);
             let at = buffer + UnicodeString::SIZE as u64;

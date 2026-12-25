@@ -49,7 +49,7 @@ impl T {
 
     /// `[MaximumMessageSize, MailslotQuota, NextMessageSize, MessagesAvailable]`
     /// and the time.
-    fn slot_state(&mut self, h: u64) -> ([u32; 4], i64) {
+    pub(super) fn slot_state(&mut self, h: u64) -> ([u32; 4], i64) {
         assert_eq!(self.nt(Sysno::NtQueryInformationFile, &[h, IOSB, INFO, 24, QUERY]), NtStatus::SUCCESS);
         let i = self.m.read_pod(GuestPtr::<FileMailslotQueryInformation>::new(INFO)).unwrap();
         ([i.maximum_message_size, i.mailslot_quota, i.next_message_size, i.messages_available], i.read_timeout)
@@ -63,7 +63,7 @@ impl T {
 }
 
 #[test]
-fn messages_wait_in_order_until_they_are_read() {
+fn a_queue_gives_back_what_it_got() {
     let mut t = T::new("ms-order");
     let r = t.a_slot(r"\??\MAILSLOT\dir\one", 0, 0);
     assert_eq!(t.slot_state(r), ([0, 77, NONE, 0], 0));
@@ -73,18 +73,35 @@ fn messages_wait_in_order_until_they_are_read() {
     assert_eq!((s, t.info()), (NtStatus::SUCCESS, 1));
     let (s, b) = t.slot_client(r"\Device\Mailslot\dir\one");
     assert_eq!(s, NtStatus::SUCCESS);
-    assert_eq!((t.send(a, b"first"), t.info()), (NtStatus::SUCCESS, 5));
-    assert_eq!(t.send(b, b""), NtStatus::SUCCESS);
-    assert_eq!(t.send(a, &[7; 3000]), NtStatus::SUCCESS);
-    // What was written stays when its writer goes.
+    // A model beside it: message k has k * 37 % 251 bytes of the value k, and
+    // one is read for every two written until all 40 are, then the rest. Every
+    // seventh read tries a buffer one byte short first.
+    let mut model = std::collections::VecDeque::new();
+    let mut read = 0;
+    let mut take = |t: &mut T, model: &mut std::collections::VecDeque<Vec<u8>>| {
+        let want: Vec<u8> = model.pop_front().unwrap();
+        read += 1;
+        if read % 7 == 0 && !want.is_empty() {
+            assert_eq!(t.receive(r, want.len() as u64 - 1), (NtStatus::BUFFER_TOO_SMALL, vec![]));
+        }
+        assert_eq!(t.receive(r, want.len() as u64), (NtStatus::SUCCESS, want));
+    };
+    for k in 0..40_u8 {
+        let message = vec![k; usize::from(k) * 37 % 251];
+        let writer = if k % 3 == 0 { a } else { b };
+        assert_eq!((t.send(writer, &message), t.info()), (NtStatus::SUCCESS, message.len() as u64));
+        model.push_back(message);
+        if k % 2 == 1 {
+            take(&mut t, &mut model);
+        }
+        let next = model.front().map_or(NONE, |m| m.len() as u32);
+        assert_eq!(t.slot_state(r).0, [0, 77, next, model.len() as u32], "{k}");
+    }
+    // What was written stays when its writers go.
     assert_eq!((t.nt(Sysno::NtClose, &[a]), t.nt(Sysno::NtClose, &[b])), (NtStatus::SUCCESS, NtStatus::SUCCESS));
-    assert_eq!(t.slot_state(r).0, [0, 77, 5, 3]);
-    // One that does not fit stays.
-    assert_eq!(t.receive(r, 4), (NtStatus::BUFFER_TOO_SMALL, vec![]));
-    assert_eq!(t.receive(r, 5), (NtStatus::SUCCESS, b"first".to_vec()));
-    assert_eq!(t.slot_state(r).0, [0, 77, 0, 2]);
-    assert_eq!(t.receive(r, 0), (NtStatus::SUCCESS, vec![]));
-    assert_eq!(t.receive(r, 4096), (NtStatus::SUCCESS, vec![7; 3000]));
+    while !model.is_empty() {
+        take(&mut t, &mut model);
+    }
     assert_eq!(t.slot_state(r).0, [0, 77, NONE, 0]);
 }
 
@@ -132,10 +149,16 @@ fn an_end_has_one_direction() {
     let c = t.slot_client(name).1;
     assert_eq!(t.send(r, b"x"), NtStatus::INVALID_PARAMETER);
     assert_eq!(t.receive(c, 8).0, NtStatus::ACCESS_DENIED);
-    for (nr, class) in [(Sysno::NtQueryInformationFile, QUERY), (Sysno::NtSetInformationFile, SET)] {
-        t.poke(INFO, &RESULT.to_le_bytes());
-        assert_eq!(t.nt(nr, &[c, IOSB, INFO, 24, class]), NtStatus::INVALID_PARAMETER, "{nr:?}");
-    }
+    // Both are told of the mailslot, only its own handle changes it.
+    assert_eq!(t.slot_state(c), ([0, 77, NONE, 0], 0));
+    assert_eq!((t.send(c, b"abc"), t.send(c, b"")), (NtStatus::SUCCESS, NtStatus::SUCCESS));
+    assert_eq!((t.set_wait(c, -5), t.set_wait(r, -7)), (NtStatus::INVALID_PARAMETER, NtStatus::SUCCESS));
+    assert_eq!((t.slot_state(c), t.slot_state(r)), (([0, 77, 3, 2], -7), ([0, 77, 3, 2], -7)));
+    let null = {
+        let oa = t.oa_under(0, r"\Device\Null", 0);
+        t.new_handle(Sysno::NtOpenFile, &[OUT, 0x0010_0001, oa, IOSB, 7, 0x20])
+    };
+    assert_eq!(t.nt(Sysno::NtQueryInformationFile, &[null, IOSB, INFO, 24, QUERY]), NtStatus::INVALID_PARAMETER);
     // What else a file object tells.
     assert_eq!(t.nt(Sysno::NtQueryVolumeInformationFile, &[c, IOSB, INFO, 8, 4]), NtStatus::SUCCESS);
     let d = t.m.read_pod(GuestPtr::<FileFsDeviceInformation>::new(INFO)).unwrap();
