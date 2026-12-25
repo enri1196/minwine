@@ -213,7 +213,7 @@ pub extern "C" fn strftime(buf: Ptr, size: Ptr, format: Ptr, tm: Ptr) -> u64 {
     let z = zone();
     let locale =
         if crate::locale::state().get(5) == crt::locale::Locale::C { TimeLocale::C } else { TimeLocale::EnglishUs };
-    let cx = Context { locale, zone: &z, std_name: cstr(name_addr(0)), dst_name: cstr(name_addr(1)) };
+    let cx = Context { locale, zone: &z, std_name: cstr(name_addr(0)), dst_name: cstr(name_addr(1)), legacy: true };
     let size = size.min(i32::MAX as u64) as usize;
     let mut out = ProgramBuffer { at: GuestPtr::new(buf), len: size - 1 };
     match calendar::strftime(&mut out, cstr(format), &t, &cx) {

@@ -60,6 +60,7 @@ pub const Vc: Msvcrt = Msvcrt(0);
 
 impl crt_text::Crt for Msvcrt {
     const LEGACY_FLOATS: bool = true;
+    const LEGACY_DATES: bool = true;
 
     fn errno(self) -> GuestPtr<i32> {
         field!(errno::ptd(), Ptd.errno)

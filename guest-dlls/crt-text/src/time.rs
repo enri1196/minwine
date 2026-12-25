@@ -122,7 +122,7 @@ pub fn ftime(st: impl Crt, buf: u64, size: u64, format: u64, tm: u64, locale: u6
 }
 
 /// [`ftime`] with the conventions `tl`.
-pub fn ftime_tl(st: impl Crt, buf: u64, size: u64, format: u64, tm: u64, tl: TimeLocale) -> u64 {
+pub fn ftime_tl<C: Crt>(st: C, buf: u64, size: u64, format: u64, tm: u64, tl: TimeLocale) -> u64 {
     if buf == 0 || size == 0 {
         return invalid::fail_in(st, 0);
     }
@@ -132,7 +132,13 @@ pub fn ftime_tl(st: impl Crt, buf: u64, size: u64, format: u64, tm: u64, tl: Tim
     }
     let t = GuestPtr::<Tm>::new(tm).read();
     let z = st.zone();
-    let cx = Context { locale: tl, zone: &z, std_name: cstr(st.zone_name(0)), dst_name: cstr(st.zone_name(1)) };
+    let cx = Context {
+        locale: tl,
+        zone: &z,
+        std_name: cstr(st.zone_name(0)),
+        dst_name: cstr(st.zone_name(1)),
+        legacy: C::LEGACY_DATES,
+    };
     let size = size.min(i32::MAX as u64) as usize;
     let mut out = ProgramBuffer { at: GuestPtr::new(buf), len: size - 1 };
     match calendar::strftime(&mut out, cstr(format), &t, &cx) {

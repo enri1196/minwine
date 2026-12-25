@@ -62,6 +62,9 @@ pub trait Crt: Copy {
     /// hexadecimal floats, infinities or NaNs, and `d` as well as `e` before
     /// an exponent (D1322).
     const LEGACY_FLOATS: bool = false;
+    /// `strftime`'s conversions as they were before Visual Studio 2015
+    /// ([`crt::calendar::Context::legacy`], D1323).
+    const LEGACY_DATES: bool = false;
 
     /// This thread's `errno`.
     fn errno(self) -> GuestPtr<i32>;
