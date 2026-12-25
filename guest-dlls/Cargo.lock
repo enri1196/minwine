@@ -399,6 +399,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "crt-text"
+version = "0.0.1"
+dependencies = [
+ "crt",
+ "guest-common",
+ "nt-types",
+ "rtl",
+]
+
+[[package]]
 name = "crypt32"
 version = "0.0.1"
 dependencies = [
@@ -1208,6 +1218,7 @@ name = "msvcrt"
 version = "0.0.1"
 dependencies = [
  "crt",
+ "crt-text",
  "guest-build",
  "guest-common",
  "nt-types",
@@ -1852,6 +1863,7 @@ name = "ucrtbase"
 version = "0.0.1"
 dependencies = [
  "crt",
+ "crt-text",
  "guest-build",
  "guest-common",
  "nt-types",

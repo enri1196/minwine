@@ -1,0 +1,7 @@
+# M11, D1322, D1323: msvcrt's text functions where Wine's lacks them or departs from Learn; no native run
+# (tests/guest-progs/m11_b_p16_learn.c).
+exe = m11_b_p16_learn.exe
+since = M11
+timeout-seconds = 60
+profiles = no-display
+oracle = no

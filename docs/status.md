@@ -2471,6 +2471,12 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   vcruntime140 (RTTI, `_is_exception_typeof`, `_set_se_translator`, the
   purecall and unexpected handlers). A failed `dynamic_cast` to a reference
   still ends the process.
+- P16 (D1322, D1323): msvcrt exports 404 more names in both widths (`_isnanf` in
+  64-bit only), its strings, character classes, multibyte and number-text
+  functions, conversions, wide formatting and scanning, over the bodies ucrtbase
+  uses (the crate `crt-text`). Text to numbers and dates follow the runtimes
+  before Visual Studio 2015. `_setmbcp`, and so the double-byte pages, are
+  missing. `_atoldbl` reads decimal text to the full 80 bits in both runtimes.
 - ntdll's containers and algorithms (P03, D1275): bitmaps, splay, AVL and
   red-black trees, generic tables, prefix tables, dynamic hash tables, private
   atom tables, handle tables, `RTL_RESOURCE` locks, memory zones and block
