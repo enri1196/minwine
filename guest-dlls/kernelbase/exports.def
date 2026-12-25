@@ -1106,6 +1106,18 @@ K32GetWsChangesEx
 K32InitializeProcessForWsWatch
 K32QueryWorkingSet
 K32QueryWorkingSetEx
+CheckTokenMembershipEx
+AddIntegrityLabelToBoundaryDescriptor
+AddSIDToBoundaryDescriptor
+ClosePrivateNamespace
+CreateBoundaryDescriptorA
+CreateBoundaryDescriptorW
+CreatePrivateNamespaceA
+CreatePrivateNamespaceW
+DeleteBoundaryDescriptor
+OpenPrivateNamespaceA
+OpenPrivateNamespaceW
+AddResourceAttributeAce
 ; P08 (D1281): the security base functions (secbase.rs, audit.rs).
 AccessCheckAndAuditAlarmW
 AccessCheckByTypeAndAuditAlarmW
@@ -1197,3 +1209,13 @@ SetLocaleInfoW
 SetUserGeoID
 SetUserGeoName
 VerifyScripts
+; D1301: tokens (tokens.rs).
+AccessCheckByType
+AccessCheckByTypeResultList
+AdjustTokenGroups
+CreateRestrictedToken
+DuplicateToken
+DuplicateTokenEx
+ImpersonateAnonymousToken
+PrivilegeCheck
+SetTokenInformation

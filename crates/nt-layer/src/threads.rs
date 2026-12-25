@@ -39,6 +39,7 @@ use nt_types::{Handle, NtStatus};
 
 use crate::handles::Entry;
 use crate::sync::{Engine, SyncBackend, SyncObject};
+use crate::tokens::TokenObject;
 use crate::{Access, CallCtx, NtLayer, Object, ThreadRegistration};
 use control::{Done, Wanted};
 
@@ -114,8 +115,9 @@ struct ThreadState {
     /// The handle host thread registration returned, until the thread starts.
     create_handle: Option<Handle>,
     /// User APCs not delivered yet, oldest first (D245), each with its
-    /// source: 0, or the set generation of the timer that queued it
-    /// (D253), so a cancel or a new set can take it back.
+    /// source: 0, the set generation of the timer that queued it (D253), so
+    /// a cancel or a new set can take it back, or a reserve object's
+    /// (D1301).
     apcs: VecDeque<(UserApc, u64)>,
     /// Alerted by `NtAlertThread` and not yet taken (D246).
     alerted: bool,
@@ -143,10 +145,10 @@ struct ThreadState {
     /// alertable wait or delay takes it after any queued APC; `NtTestAlert`
     /// neither reports nor takes it (Task 07 follow-up apc-ex probe run r2).
     kernel_alerted: bool,
-    /// The impersonation level of its impersonation token, while it has
-    /// one (D909): `ImpersonateSelf`'s `NtImpersonateThread`, or a token
-    /// set through `ThreadImpersonationToken`.
-    impersonation: Option<u32>,
+    /// Its impersonation token, while it has one (D909):
+    /// `ImpersonateSelf`'s `NtImpersonateThread`, or a token set through
+    /// `ThreadImpersonationToken`.
+    impersonation: Option<Arc<TokenObject>>,
 }
 
 impl ThreadState {
@@ -216,6 +218,11 @@ impl Threads {
         self.live.len()
     }
 
+    /// The threads that have not exited, in thread-id order.
+    pub(crate) fn all(&self) -> Vec<Arc<ThreadObject>> {
+        self.live.values().cloned().collect()
+    }
+
     /// Each thread that has not exited, in thread-id order (D832, for
     /// `SystemProcessInformation`): its id, its priority (base and dynamic
     /// are the same, minwine applies no boost) and its start address.
@@ -247,7 +254,7 @@ pub(crate) fn process_affinity(processors: u32) -> u64 {
 }
 
 /// The thread behind `h` (`-2` is the caller), with `needed` access.
-fn thread_of(b: &NtLayer, ctx: &CallCtx, h: Handle, needed: u32) -> Result<Arc<ThreadObject>, NtStatus> {
+pub(crate) fn thread_of(b: &NtLayer, ctx: &CallCtx, h: Handle, needed: u32) -> Result<Arc<ThreadObject>, NtStatus> {
     match h {
         Handle::CURRENT_THREAD => b.threads.current(ctx),
         Handle::CURRENT_PROCESS => Err(NtStatus::OBJECT_TYPE_MISMATCH),
@@ -262,22 +269,27 @@ fn thread_of(b: &NtLayer, ctx: &CallCtx, h: Handle, needed: u32) -> Result<Arc<T
     }
 }
 
-/// The impersonation level of the thread behind `h` (D909), `None` when it
-/// has no impersonation token; the handle needs `needed`.
-pub(crate) fn impersonation(b: &NtLayer, ctx: &CallCtx, h: Handle, needed: u32) -> Result<Option<u32>, NtStatus> {
-    Ok(thread_of(b, ctx, h, needed)?.state().impersonation)
+/// The impersonation token of the thread behind `h`, if it has one (D909);
+/// the handle needs `needed`.
+pub(crate) fn impersonation(
+    b: &NtLayer,
+    ctx: &CallCtx,
+    h: Handle,
+    needed: u32,
+) -> Result<Option<Arc<TokenObject>>, NtStatus> {
+    Ok(thread_of(b, ctx, h, needed)?.state().impersonation.clone())
 }
 
-/// Give the thread behind `h` an impersonation token at `level`, or end
-/// its impersonation (`None`) (D909); the handle needs `needed`.
+/// Give the thread behind `h` an impersonation token, or end its
+/// impersonation (`None`) (D909); the handle needs `needed`.
 pub(crate) fn set_impersonation(
     b: &NtLayer,
     ctx: &CallCtx,
     h: Handle,
     needed: u32,
-    level: Option<u32>,
+    impersonate: Option<Arc<TokenObject>>,
 ) -> Result<(), NtStatus> {
-    thread_of(b, ctx, h, needed)?.state().impersonation = level;
+    thread_of(b, ctx, h, needed)?.state().impersonation = impersonate;
     Ok(())
 }
 
@@ -399,6 +411,22 @@ fn push_apc(e: &Engine, t: &ThreadObject, apc: UserApc, source: u64) -> Result<(
 pub(crate) fn queue_apc(b: &mut NtLayer, ctx: &CallCtx, h: Handle, apc: UserApc) -> Result<(), NtStatus> {
     let t = thread_of(b, ctx, h, th::SET_CONTEXT)?;
     push_apc(&b.engine, &t, apc, 0)
+}
+
+/// `NtQueueApcThreadEx` with a reserve object (D1301), whose APC is the one of
+/// `source`: `STATUS_INVALID_PARAMETER_2` while a thread has it queued.
+pub(crate) fn queue_reserved_apc(
+    b: &mut NtLayer,
+    ctx: &CallCtx,
+    h: Handle,
+    source: u64,
+    apc: UserApc,
+) -> Result<(), NtStatus> {
+    let t = thread_of(b, ctx, h, th::SET_CONTEXT)?;
+    if b.threads.all().iter().any(|t| t.state().apcs.iter().any(|&(_, s)| s == source)) {
+        return Err(NtStatus::INVALID_PARAMETER_2);
+    }
+    push_apc(&b.engine, &t, apc, source)
 }
 
 /// `NtQueueApcThreadEx`'s thread checks before its reserve handle (D349):
@@ -807,31 +835,54 @@ pub(crate) fn suspend_resume(
         NtStatus::ACCESS_DENIED if resume => thread_of(b, ctx, h, th::SUSPEND_RESUME),
         e => Err(e),
     })?;
-    let mut st = t.state();
-    let prev = st.suspend;
-    let reply = match out {
+    let reply = |prev| match out {
         Some(p) => NtReply::Out { status: NtStatus::SUCCESS, outputs: vec![Output::u32(p, prev)] },
         None => NtReply::Status(NtStatus::SUCCESS),
     };
-    // Resuming a thread that ended does nothing (the oracle); suspending
-    // one fails.
+    if resume {
+        return Ok(Done::Reply(reply(resume_one(b, &t))));
+    }
+    Ok(match suspend_one(b, ctx.tid, &t)? {
+        (prev, Some(park)) => Done::wait(park, Wanted::Suspended(reply(prev))),
+        (prev, None) => Done::Reply(reply(prev)),
+    })
+}
+
+/// One suspension of `t` less: the count before. Resuming a thread that ended
+/// does nothing (the oracle).
+pub(crate) fn resume_one(b: &NtLayer, t: &ThreadObject) -> u32 {
+    let mut st = t.state();
+    let prev = st.suspend;
     if st.exit_code.is_some() || st.dying.is_some() {
-        return if resume { Ok(Done::Reply(reply)) } else { Err(NtStatus::THREAD_IS_TERMINATING) };
+        return prev;
+    }
+    if st.suspend > 0 {
+        st.suspend -= 1;
+        if st.suspend == 0 && !st.running {
+            st.running = true;
+            drop(st);
+            let _ = b.engine.set_event(&t.gate);
+        } else if let (0, Some(park)) = (st.suspend, &st.park) {
+            control::resume(&b.engine, t, park);
+        }
+    }
+    prev
+}
+
+/// One suspension of `t` more, by thread `by`: the count before, and the park
+/// state to wait on without the NT-layer lock. Suspending a thread that ended
+/// fails.
+pub(crate) fn suspend_one(
+    b: &NtLayer,
+    by: u32,
+    t: &ThreadObject,
+) -> Result<(u32, Option<Arc<sys::park::ParkState>>), NtStatus> {
+    let mut st = t.state();
+    let prev = st.suspend;
+    if st.exit_code.is_some() || st.dying.is_some() {
+        return Err(NtStatus::THREAD_IS_TERMINATING);
     }
     let ran = st.has_run();
-    if resume {
-        if st.suspend > 0 {
-            st.suspend -= 1;
-            if st.suspend == 0 && !st.running {
-                st.running = true;
-                drop(st);
-                let _ = b.engine.set_event(&t.gate);
-            } else if let (0, Some(park)) = (st.suspend, &st.park) {
-                control::resume(&b.engine, &t, park);
-            }
-        }
-        return Ok(Done::Reply(reply));
-    }
     if ran && st.park.is_none() {
         return Err(NtStatus::NOT_IMPLEMENTED);
     }
@@ -840,17 +891,17 @@ pub(crate) fn suspend_resume(
     }
     st.suspend += 1;
     if let (true, Some(park)) = (ran, st.park.clone()) {
-        let by_itself = t.tid == ctx.tid;
+        let by_itself = t.tid == by;
         if prev == 0 {
-            control::suspend(&b.engine, &t, &park, by_itself);
+            control::suspend(&b.engine, t, &park, by_itself);
         }
         if !by_itself {
-            return Ok(Done::wait(park, Wanted::Suspended(reply)));
+            return Ok((prev, Some(park)));
         }
     } else if std::mem::replace(&mut st.running, false) {
         let _ = b.engine.reset_event(&t.gate);
     }
-    Ok(Done::Reply(reply))
+    Ok((prev, None))
 }
 
 /// `NtOpenThread`, by client id.
@@ -1096,8 +1147,8 @@ pub(crate) fn set(
         }
         let t = thread_of(b, ctx, h, th::SET_THREAD_TOKEN)?;
         let token = Handle(u64::read_from(data).unwrap_or(0));
-        let level = if token.0 == 0 { None } else { Some(crate::tokens::impersonation_level(b, token)?) };
-        t.state().impersonation = level;
+        let token = if token.0 == 0 { None } else { Some(crate::tokens::to_impersonate(b, token)?) };
+        t.state().impersonation = token;
         return Ok(NtStatus::SUCCESS);
     }
     if class == th::ZERO_TLS_CELL {
