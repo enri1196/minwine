@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-25
 - **Milestone:** M11
-- **Amended by:** D1284
+- **Amended by:** D1284, D1301
 - **Superseded by:** —
 
 An access control entry the check cannot evaluate no longer counts for

@@ -23,8 +23,10 @@ use guest_mem::{GuestMemory, GuestMemoryExt, GuestPtr, Plain};
 use nt_types::abi::{self, AnsiString, ClientId, UnicodeString};
 use nt_types::{Class, Handle, NtStatus, RawCall, Sysno};
 
+pub mod base;
 pub mod local;
 pub mod registry;
+pub mod token;
 
 /// Marker type for `GuestPtr<IoStatusBlock>`.
 #[derive(Debug)]
@@ -73,6 +75,9 @@ pub struct CreateFile {
     pub share_access: u32,
     pub disposition: u32,
     pub options: u32,
+    /// The `FILE_FULL_EA_INFORMATION` list a file it makes gets, not checked
+    /// yet; empty for none.
+    pub ea: Vec<u8>,
 }
 
 /// `NtCreateNamedPipeFile(FileHandle, DesiredAccess, ObjectAttributes,
@@ -635,6 +640,10 @@ pub enum NtRequest {
     },
     /// A registry call (M9 Task 19, D305 to D308).
     Key(registry::KeyRequest),
+    /// The token calls of D1300.
+    Token(token::TokenRequest),
+    /// The object calls of D1300.
+    Base(base::BaseRequest),
     // M9 Task 15: anonymous pipes (D282).
     /// `NtCreateNamedPipeFile`, decoded.
     CreateNamedPipeFile(CreateNamedPipe),
@@ -964,7 +973,7 @@ impl IosbImage {
 
     /// `Information`: its address and bytes.
     pub fn information(&self) -> (u64, &[u8]) {
-        (self.at + self.word as u64, &self.bytes[self.word..2 * self.word])
+        (self.at.wrapping_add(self.word as u64), &self.bytes[self.word..2 * self.word])
     }
 }
 
@@ -1024,6 +1033,12 @@ pub struct Completion {
 
 pub(crate) fn misaligned(addr: u64, align: u64) -> bool {
     !addr.is_multiple_of(align)
+}
+
+/// The address `n` bytes after the caller's `addr`; one that does not exist
+/// is as bad as any other.
+pub(crate) fn past(addr: u64, n: u64) -> Result<u64, NtStatus> {
+    addr.checked_add(n).ok_or(NtStatus::ACCESS_VIOLATION)
 }
 
 /// Check an output pointer the broker will write: not NULL, and aligned
@@ -1674,7 +1689,7 @@ pub fn decode(call: &RawCall, mem: &dyn GuestMemory, limits: &Limits) -> Result<
                 if 4 + 12 * count > limits.max_info_len {
                     return Err(NtStatus::INVALID_PARAMETER);
                 }
-                let bytes = mem.read_vec(a[2] + 4, 12 * count)?;
+                let bytes = mem.read_vec(past(a[2], 4)?, 12 * count)?;
                 let entries = bytes
                     .as_chunks::<12>()
                     .0
@@ -1742,7 +1757,7 @@ pub fn decode(call: &RawCall, mem: &dyn GuestMemory, limits: &Limits) -> Result<
             if misaligned(a[2], 4) {
                 return Err(NtStatus::DATATYPE_MISALIGNMENT);
             }
-            let level = mem.read_pod(GuestPtr::<u32>::new(a[2] + 4))?;
+            let level = mem.read_pod(GuestPtr::<u32>::new(past(a[2], 4)?))?;
             Ok(NtRequest::ImpersonateThread { server: Handle(a[0]), client: Handle(a[1]), level })
         }
         Sysno::NtAccessCheck => {
@@ -1750,8 +1765,7 @@ pub fn decode(call: &RawCall, mem: &dyn GuestMemory, limits: &Limits) -> Result<
             if a[3] == 0 {
                 return Err(NtStatus::ACCESS_VIOLATION);
             }
-            let m = |i: u64| mem.read_pod(GuestPtr::<u32>::new(a[3] + 4 * i));
-            let mapping = [m(0)?, m(1)?, m(2)?, m(3)?];
+            let mapping = mem.read_pod(GuestPtr::<[u32; 4]>::new(a[3]))?;
             let privileges_length = out_ptr(a[5], 4)?;
             let given_length = mem.read_pod(privileges_length)?;
             Ok(NtRequest::AccessCheck {
@@ -2169,6 +2183,38 @@ pub fn decode(call: &RawCall, mem: &dyn GuestMemory, limits: &Limits) -> Result<
                 return_length: opt_out_ptr(a[2], 4)?,
             })
         }
+        Sysno::NtDuplicateToken
+        | Sysno::NtSetInformationToken
+        | Sysno::NtFilterToken
+        | Sysno::NtAdjustGroupsToken
+        | Sysno::NtPrivilegeCheck
+        | Sysno::NtAccessCheckByType
+        | Sysno::NtAccessCheckByTypeResultList
+        | Sysno::NtCompareTokens
+        | Sysno::NtImpersonateAnonymousToken => token::decode(nr, a, mem),
+        Sysno::NtCreateDirectoryObjectEx
+        | Sysno::NtCreateSymbolicLinkObject
+        | Sysno::NtMakeTemporaryObject
+        | Sysno::NtMakePermanentObject
+        | Sysno::NtSetInformationSymbolicLink
+        | Sysno::NtCreatePrivateNamespace
+        | Sysno::NtOpenPrivateNamespace
+        | Sysno::NtDeletePrivateNamespace
+        | Sysno::NtCompareObjects
+        | Sysno::NtSuspendProcess
+        | Sysno::NtResumeProcess
+        | Sysno::NtCreateProcessStateChange
+        | Sysno::NtCreateThreadStateChange
+        | Sysno::NtChangeProcessState
+        | Sysno::NtChangeThreadState
+        | Sysno::NtQueryEaFile
+        | Sysno::NtSetEaFile
+        | Sysno::NtCreateMailslotFile
+        | Sysno::NtAllocateReserveObject
+        | Sysno::NtExtendSection
+        | Sysno::NtOpenSession
+        | Sysno::NtNotifyChangeSession
+        | Sysno::NtAcquireProcessActivityReference => base::decode(nr, a, mem),
         _ => Err(NtStatus::NOT_IMPLEMENTED),
     }
 }
@@ -2363,11 +2409,8 @@ fn decode_create_file(a: &[u64], mem: &dyn GuestMemory) -> Result<NtRequest, NtS
         0 => None,
         p => Some(mem.read_u64(p)? as i64),
     };
-    let (ea_buffer, ea_length) = (a[9], a[10] as u32);
-    if ea_buffer != 0 || ea_length != 0 {
-        // Extended attributes are not supported.
-        return Err(NtStatus::NOT_SUPPORTED);
-    }
+    // A list needs both its address and its length (inferred).
+    let ea = if a[9] == 0 { Vec::new() } else { base::ea_list(mem, a[9], a[10] as u32)? };
     Ok(NtRequest::CreateFile(CreateFile {
         handle_out,
         access: a[1] as u32,
@@ -2378,6 +2421,7 @@ fn decode_create_file(a: &[u64], mem: &dyn GuestMemory) -> Result<NtRequest, NtS
         share_access: a[6] as u32,
         disposition: a[7] as u32,
         options: a[8] as u32,
+        ea,
     }))
 }
 
@@ -2397,6 +2441,7 @@ fn decode_open_file(a: &[u64], mem: &dyn GuestMemory) -> Result<NtRequest, NtSta
         share_access: a[4] as u32,
         disposition: nt_types::file::disposition::FILE_OPEN,
         options: a[5] as u32,
+        ea: Vec::new(),
     }))
 }
 
@@ -2410,8 +2455,14 @@ fn decode_set_information_file(a: &[u64], mem: &dyn GuestMemory, limits: &Limits
     if buffer == 0 && length != 0 {
         return Err(NtStatus::ACCESS_VIOLATION);
     }
-    let data = mem.read_vec(buffer, length)?;
-    Ok(NtRequest::SetInformationFile { file, io_status, data, class: a[4] as u32 })
+    let mut data = mem.read_vec(buffer, length)?;
+    let class = a[4] as u32;
+    // Its one member points at the time (D1301).
+    if class == nt_types::file::info_class::FILE_MAILSLOT_SET_INFORMATION {
+        let at = u64::read_from(&data).ok_or(NtStatus::INFO_LENGTH_MISMATCH)?;
+        data = mem.read_vec(at, size_of::<i64>())?;
+    }
+    Ok(NtRequest::SetInformationFile { file, io_status, data, class })
 }
 
 /// `NtSetInformationProcess` (D990). `ProcessInstrumentationCallback`'s

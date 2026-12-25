@@ -186,6 +186,67 @@ pub mod symbolic_link {
     };
 }
 
+/// Process and thread state change objects (D1301): phnt's
+/// `PROCESS_STATE_CHANGE_STATE` and `THREAD_STATE_CHANGE_STATE`, one value, and
+/// the two actions. The generic mapping is inferred from the right's name.
+pub mod state_change {
+    use super::*;
+    pub const CHANGE_STATE: u32 = 0x0001;
+    pub const ALL_ACCESS: u32 = STANDARD_RIGHTS_REQUIRED | SYNCHRONIZE | CHANGE_STATE;
+    pub const MAPPING: Mapping = Mapping {
+        read: STANDARD_RIGHTS,
+        write: STANDARD_RIGHTS | CHANGE_STATE,
+        execute: STANDARD_RIGHTS,
+        all: ALL_ACCESS,
+    };
+    pub const SUSPEND: u32 = 0;
+    pub const RESUME: u32 = 1;
+}
+
+/// Reserve objects (D1301): phnt's `MEMORY_RESERVE_TYPE` and the rights its
+/// comments name, 0xF0003 for all and 2 to use one. The generic mapping is
+/// inferred.
+pub mod memory_reserve {
+    use super::*;
+    pub const USE: u32 = 0x0002;
+    pub const ALL_ACCESS: u32 = STANDARD_RIGHTS_REQUIRED | 0x0003;
+    pub const MAPPING: Mapping = Mapping {
+        read: STANDARD_RIGHTS | 0x0001,
+        write: STANDARD_RIGHTS | USE,
+        execute: STANDARD_RIGHTS,
+        all: ALL_ACCESS,
+    };
+    pub const USER_APC: u32 = 0;
+    pub const IO_COMPLETION: u32 = 1;
+}
+
+/// Session objects (D1301): `SESSION_QUERY_ACCESS` and
+/// `SESSION_MODIFY_ACCESS` (`winnt.h`), whose generic mapping is inferred from
+/// the names.
+pub mod session {
+    use super::*;
+    pub const QUERY: u32 = 0x0001;
+    pub const MODIFY: u32 = 0x0002;
+    pub const ALL_ACCESS: u32 = STANDARD_RIGHTS_REQUIRED | QUERY | MODIFY;
+    pub const MAPPING: Mapping = Mapping {
+        read: STANDARD_RIGHTS | QUERY,
+        write: STANDARD_RIGHTS | MODIFY,
+        execute: STANDARD_RIGHTS,
+        all: ALL_ACCESS,
+    };
+    /// The most bytes `NtNotifyChangeSession`'s payload has (phnt).
+    pub const MAX_PAYLOAD: u32 = 0x100;
+}
+
+/// Process activity references (D1301), which have no rights of their own
+/// (inferred).
+pub mod activity_reference {
+    use super::*;
+    pub const ALL_ACCESS: u32 = STANDARD_RIGHTS_REQUIRED;
+    pub const MAPPING: Mapping =
+        Mapping { read: STANDARD_RIGHTS, write: STANDARD_RIGHTS, execute: STANDARD_RIGHTS, all: ALL_ACCESS };
+}
+
 /// Job objects (D798): `JOB_OBJECT_*` rights (`winnt.h`), the limit
 /// information classes and flags minwine reads. The generic mapping is
 /// inferred from the rights' names, not read from a native run.

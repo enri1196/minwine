@@ -186,10 +186,10 @@ fn ports_are_created_named_opened_queried_and_checked() {
     assert_eq!(t.call(c), NtStatus::SUCCESS);
     let open = RawCall::new(Sysno::NtOpenIoCompletion, &[OUT, ioc::ALL_ACCESS as u64, OA]);
     assert_eq!(t.call(open), NtStatus::OBJECT_TYPE_MISMATCH);
-    // NtSetIoCompletionEx: no reserve objects exist.
+    // NtSetIoCompletionEx: an event is no reserve object (D1301).
     let ex = |r: u64| RawCall::new(Sysno::NtSetIoCompletionEx, &[p.0, r, 1, 2, 0, 3]);
     assert_eq!(t.call(ex(0)), NtStatus::SUCCESS);
-    assert_eq!(t.call(ex(e.0)), NtStatus::INVALID_HANDLE);
+    assert_eq!(t.call(ex(e.0)), NtStatus::OBJECT_TYPE_MISMATCH);
     // NtQueryObject names the type.
     assert_eq!(t.b.handles().get(p).map(|e| matches!(e.object, Object::IoCompletion(_))), Ok(true));
 }

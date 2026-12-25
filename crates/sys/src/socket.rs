@@ -23,17 +23,20 @@ use rustix::net::{
     SocketFlags, SocketType,
 };
 
-/// A byte pipe is a stream; a message pipe keeps record boundaries.
+/// A byte pipe is a stream; a message pipe keeps record boundaries; a
+/// mailslot is a datagram socket, each message a record (D1301).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     Stream,
     SeqPacket,
+    Datagram,
 }
 
 fn socket_type(kind: Kind) -> SocketType {
     match kind {
         Kind::Stream => SocketType::STREAM,
         Kind::SeqPacket => SocketType::SEQPACKET,
+        Kind::Datagram => SocketType::DGRAM,
     }
 }
 
@@ -56,7 +59,7 @@ pub fn new_socket(kind: Kind, nonblocking: bool) -> io::Result<OwnedFd> {
 /// allows, so a write that fits a pipe's quota rarely waits for the
 /// socket's room (D284, D287).
 pub fn prepare(fd: impl AsFd, kind: Kind) -> io::Result<()> {
-    if kind == Kind::SeqPacket {
+    if kind != Kind::Stream {
         rustix::net::sockopt::set_socket_passcred(&fd, true)?;
     }
     let max = std::fs::read_to_string("/proc/sys/net/core/wmem_max")
@@ -74,11 +77,14 @@ fn path_in(dir: BorrowedFd<'_>, name: &str) -> io::Result<SocketAddrUnix> {
 }
 
 /// A socket bound at `name` in `dir` and listening with a backlog of 0 (one
-/// queued connection). The caller removes a stale socket file first.
+/// queued connection); a datagram socket takes what is sent there at once. The
+/// caller removes a stale socket file first.
 pub fn listen_at(dir: BorrowedFd<'_>, name: &str, kind: Kind) -> io::Result<OwnedFd> {
     let s = new_socket(kind, false)?;
     rustix::net::bind(&s, &path_in(dir, name)?)?;
-    rustix::net::listen(&s, 0)?;
+    if kind != Kind::Datagram {
+        rustix::net::listen(&s, 0)?;
+    }
     Ok(s)
 }
 

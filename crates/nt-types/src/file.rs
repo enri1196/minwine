@@ -157,6 +157,8 @@ pub mod attribute {
 /// `FILE_DEVICE_*` (`FILE_FS_DEVICE_INFORMATION.DeviceType`).
 pub mod device {
     pub const DISK: u32 = 0x07;
+    /// `FILE_DEVICE_MAILSLOT` (D1301).
+    pub const MAILSLOT: u32 = 0x0C;
     pub const NAMED_PIPE: u32 = 0x11;
     pub const NULL: u32 = 0x15;
     pub const UNKNOWN: u32 = 0x22;
@@ -267,6 +269,11 @@ pub mod info_class {
     pub const FILE_PIPE_LOCAL_INFORMATION: u32 = 24;
     /// `FILE_PIPE_REMOTE_INFORMATION` (D282: invalid on a local pipe).
     pub const FILE_PIPE_REMOTE_INFORMATION: u32 = 25;
+    /// `FILE_MAILSLOT_QUERY_INFORMATION` (D1301).
+    pub const FILE_MAILSLOT_QUERY_INFORMATION: u32 = 26;
+    /// `FILE_MAILSLOT_SET_INFORMATION` {ReadTimeout}, a pointer to the time
+    /// (D1301): decoding hands the time itself on.
+    pub const FILE_MAILSLOT_SET_INFORMATION: u32 = 27;
     /// `FILE_COMPLETION_INFORMATION` {Port, Key}: associate a completion
     /// port (D267).
     pub const FILE_COMPLETION_INFORMATION: u32 = 30;
@@ -284,11 +291,24 @@ pub mod info_class {
     pub const FILE_ID_INFORMATION: u32 = 59;
     pub const FILE_DISPOSITION_INFORMATION_EX: u32 = 64;
     pub const FILE_RENAME_INFORMATION_EX: u32 = 65;
+    // What `NtQueryInformationByName` knows (D1301).
+    pub const FILE_STAT_INFORMATION: u32 = 68;
+    pub const FILE_STAT_LX_INFORMATION: u32 = 70;
+    pub const FILE_CASE_SENSITIVE_INFORMATION: u32 = 71;
+    pub const FILE_STAT_BASIC_INFORMATION: u32 = 77;
     /// One past the last class 10.0.26100 takes in `NtQueryInformationFile`
     /// or `NtSetInformationFile`: r1 `classes-file-query` (82 the last
     /// valid one) and `classes-file-set` (76), both
     /// `STATUS_INVALID_INFO_CLASS` from 83 (D597).
     pub const FILE_MAXIMUM_INFORMATION: u32 = 83;
+}
+
+/// Mailslot values (`NtCreateMailslotFile`; D1301).
+pub mod mailslot {
+    /// `NextMessageSize` with nothing to read (`MAILSLOT_NO_MESSAGE`).
+    pub const NO_MESSAGE: u32 = 0xFFFF_FFFF;
+    /// `FILE_VALID_MAILSLOT_OPTION_FLAGS`.
+    pub const VALID_OPTIONS: u32 = 0x32;
 }
 
 /// Named-pipe values (`NtCreateNamedPipeFile`, the pipe information

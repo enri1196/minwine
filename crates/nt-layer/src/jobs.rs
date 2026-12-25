@@ -35,7 +35,7 @@ use nt_types::{Handle, NtStatus};
 
 use crate::family::{Family, MemberRef, Started};
 use crate::process::{ChildProcess, Proc};
-use crate::waits::{Named, new_entry, object_name};
+use crate::waits::{Named, Use, new_entry, object_name};
 use crate::{NtLayer, Object};
 
 /// A job's state: its limits (the basic structure is the extended one's
@@ -161,7 +161,7 @@ pub(crate) fn create(
 ) -> Result<NtReply, NtStatus> {
     let attributes = object.map_or(0, |o| o.attributes);
     let name = match object {
-        Some(o) => object_name(b, o)?,
+        Some(o) => object_name(b, o, Use::Create)?,
         None => None,
     };
     let granted = job::MAPPING.map(access);
@@ -193,7 +193,7 @@ pub(crate) fn open(
     access: u32,
     object: &ObjectAttributes,
 ) -> Result<NtReply, NtStatus> {
-    let name = object_name(b, object)?.ok_or(NtStatus::OBJECT_PATH_SYNTAX_BAD)?;
+    let name = object_name(b, object, Use::Open)?.ok_or(NtStatus::OBJECT_PATH_SYNTAX_BAD)?;
     let found =
         b.names.find(&name, object.attributes & OBJ_CASE_INSENSITIVE != 0).ok_or(NtStatus::OBJECT_NAME_NOT_FOUND)?;
     let Named::Job(j) = found else { return Err(NtStatus::OBJECT_TYPE_MISMATCH) };
