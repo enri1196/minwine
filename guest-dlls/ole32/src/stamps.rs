@@ -108,11 +108,13 @@ pub extern "system" fn ReadClassStg(storage: Ptr, clsid: Ptr) -> u32 {
     }
 }
 
-/// `HRESULT WriteClassStg(LPSTORAGE pStg, REFCLSID rclsid)`
+/// `HRESULT WriteClassStg(LPSTORAGE pStg, REFCLSID rclsid)`: what
+/// `SetClass` answers, also for a NULL class. The answer for a NULL storage
+/// is inferred.
 #[unsafe(no_mangle)]
 pub extern "system" fn WriteClassStg(storage: Ptr, clsid: Ptr) -> u32 {
     let (storage, clsid) = (nt_types::wide(storage), nt_types::wide(clsid));
-    if storage == 0 || clsid == 0 {
+    if storage == 0 {
         return hr::E_INVALIDARG;
     }
     object::code(invoke!(storage, IStorageVtbl.set_class(clsid)))

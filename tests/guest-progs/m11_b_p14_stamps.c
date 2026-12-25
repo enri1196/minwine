@@ -31,6 +31,8 @@ int main(void) {
     result("read-class", ReadClassStg(s, &c), S_OK);
     check("class", IsEqualCLSID(&c, &class));
     result("null-storage", ReadClassStg(NULL, &c), E_INVALIDARG);
+    result("write-no-storage", WriteClassStg(NULL, &class), E_INVALIDARG);
+    result("write-no-class", WriteClassStg(s, NULL), STG_E_INVALIDPOINTER);
 
     result("no-user-type", ReadFmtUserTypeStg(s, &cf, &name), STG_E_FILENOTFOUND);
     mine = RegisterClipboardFormatW(L"minwine P14 rows");

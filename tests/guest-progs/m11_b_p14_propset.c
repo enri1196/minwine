@@ -46,6 +46,8 @@ static void names(void) {
     check("same-fmtid", IsEqualGUID(&g, &mine));
     result("no-set-name", PropStgNameToFmtId(L"WordDocument", &g), STG_E_INVALIDNAME);
     result("null-name", FmtIdToPropStgName(&mine, NULL), E_INVALIDARG);
+    result("no-name", PropStgNameToFmtId(NULL, &g), E_INVALIDARG);
+    result("null-fmtid", PropStgNameToFmtId(n, NULL), E_INVALIDARG);
 }
 
 static void values(IPropertySetStorage *sets) {
@@ -330,6 +332,90 @@ static void serialized(void) {
     check("size-only", f && f(&v, 1200, NULL, &n, 2, FALSE, NULL) == NULL && n == sizeof want);
 }
 
+/// The names of the elements in `s`, in the file's order.
+static void names_in(IStorage *s, WCHAR *to) {
+    IEnumSTATSTG *e;
+    STATSTG st;
+    *to = 0;
+    IStorage_EnumElements(s, 0, NULL, 0, &e);
+    while (IEnumSTATSTG_Next(e, 1, &st, NULL) == S_OK) {
+        swprintf(to + wcslen(to), 40, L"%ls:%u ", st.pwcsName, (unsigned)st.cbSize.QuadPart);
+        CoTaskMemFree(st.pwcsName);
+    }
+    IEnumSTATSTG_Release(e);
+}
+
+/// Calls that fail change nothing.
+static void refused(void) {
+    IStorage *root, *inner;
+    IPropertySetStorage *sets;
+    IPropertyStorage *p;
+    IStream *t;
+    PROPVARIANT v[2], r;
+    PROPSPEC s[2];
+    WCHAR before[256], after[256], name[32];
+    char buf[8] = "";
+    ULONG n = 0;
+    LARGE_INTEGER zero = {{0}};
+    result("refused-root", StgCreateDocfile(NULL, RW | STGM_CREATE | STGM_DELETEONRELEASE, 0, &root), S_OK);
+    IStorage_QueryInterface(root, &IID_IPropertySetStorage, (void **)&sets);
+    // Modes other than STGM_READWRITE: the error is known only from Wine.
+    result("create-to-read", IPropertySetStorage_Create(sets, &mine, NULL, 0, RO | STGM_CREATE, &p), STG_E_INVALIDFLAG);
+    result("create-to-write", IPropertySetStorage_Create(sets, &mine, NULL, 0, STGM_WRITE | STGM_SHARE_EXCLUSIVE | STGM_CREATE, &p),
+           STG_E_INVALIDFLAG);
+    names_in(root, after);
+    check("nothing-made", !after[0]);
+    result("make-set", IPropertySetStorage_Create(sets, &mine, NULL, 0, RW, &p), S_OK);
+    memset(v, 0, sizeof v);
+    v[0].vt = VT_I4, v[0].lVal = 11;
+    put(p, id(7), v);
+    // A counted text with a NUL in it.
+    v[0].vt = VT_BSTR, v[0].bstrVal = SysAllocStringLen(L"ab\0cd", 5);
+    result("put-inner-nul", put(p, id(8), v), S_OK);
+    SysFreeString(v[0].bstrVal);
+    IPropertyStorage_Release(p);
+    names_in(root, before);
+    result("open-to-write", IPropertySetStorage_Open(sets, &mine, STGM_WRITE | STGM_SHARE_EXCLUSIVE, &p), STG_E_INVALIDFLAG);
+    result("again-to-read", IPropertySetStorage_Create(sets, &mine, NULL, 0, RO | STGM_CREATE, &p), STG_E_INVALIDFLAG);
+    names_in(root, after);
+    check("set-kept", !wcscmp(before, after));
+    result("open-kept", IPropertySetStorage_Open(sets, &mine, RO, &p), S_OK);
+    check("value-kept", get(p, id(7), &r) == S_OK && r.vt == VT_I4 && r.lVal == 11);
+    result("get-inner-nul", get(p, id(8), &r), S_OK);
+    check("inner-nul", r.vt == VT_BSTR && SysStringLen(r.bstrVal) == 5 && !memcmp(r.bstrVal, L"ab\0cd", 10));
+    PropVariantClear(&r);
+    IPropertyStorage_Release(p);
+
+    // A write whose second value is refused leaves the stream of the first.
+    result("make-full-set", IPropertySetStorage_Create(sets, &other, NULL, PROPSETFLAG_NONSIMPLE, RW, &p), S_OK);
+    CreateStreamOnHGlobal(NULL, TRUE, &t);
+    IStream_Write(t, "banner", 6, NULL);
+    IStream_Seek(t, zero, STREAM_SEEK_SET, NULL);
+    v[0].vt = VT_STREAM, v[0].pStream = t;
+    result("put-stream", put(p, id(40), v), S_OK);
+    IStream_Release(t);
+    CreateStreamOnHGlobal(NULL, TRUE, &t);
+    IStream_Write(t, "other", 5, NULL);
+    IStream_Seek(t, zero, STREAM_SEEK_SET, NULL);
+    v[0].pStream = t, v[1].vt = VT_DISPATCH, v[1].pdispVal = NULL;
+    s[0] = id(40), s[1] = id(41);
+    check("second-refused", FAILED(IPropertyStorage_WriteMultiple(p, 2, s, v, 2)));
+    s[0] = id(42);
+    check("new-one-refused", FAILED(IPropertyStorage_WriteMultiple(p, 2, s, v, 2)));
+    IStream_Release(t);
+    result("get-old-stream", get(p, id(40), &r), S_OK);
+    check("old-stream", r.vt == VT_STREAM && IStream_Read(r.pStream, buf, 8, &n) == S_OK && n == 6 && !memcmp(buf, "banner", 6));
+    PropVariantClear(&r);
+    IPropertyStorage_Release(p);
+    FmtIdToPropStgName(&other, name);
+    result("open-storage", IStorage_OpenStorage(root, name, NULL, RO, NULL, 0, &inner), S_OK);
+    names_in(inner, after);
+    check("no-leftovers", !wcsstr(after, L"~") && !wcsstr(after, L"prop42") && wcsstr(after, L"prop40:6"));
+    IStorage_Release(inner);
+    IPropertySetStorage_Release(sets);
+    check("refused-root-released", IStorage_Release(root) == 0);
+}
+
 int main(void) {
     IStorage *root;
     IPropertySetStorage *sets, *over;
@@ -352,6 +438,7 @@ int main(void) {
     IPropertySetStorage_Release(sets);
     check("root-released", IStorage_Release(root) == 0);
     alone();
+    refused();
     serialized();
     CoUninitialize();
     return finish();

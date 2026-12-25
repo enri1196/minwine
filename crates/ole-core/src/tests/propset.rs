@@ -63,6 +63,7 @@ fn values() -> Vec<V> {
         ansi(b""),
         wide(vt::LPWSTR, "wide é"),
         wide(vt::BSTR, "bstr"),
+        wide(vt::BSTR, "in\0side\0"),
         Value::Blob(vt::BLOB, sys(&pattern(37, 1))),
         Value::Clip(0xFFFF_FFFF, sys(&pattern(13, 2))),
         Value::Element(vt::STREAM, [0; 16], sys(&w("prop7"))),
@@ -202,4 +203,33 @@ fn damaged_sets_never_panic() {
         b[at] = v;
         assert_eq!(Set::parse(&System, &Latin, &b), Err(hr::STG_E_INVALIDHEADER), "{at}");
     }
+}
+
+/// A set of `n` entries, all at one value: a blob of `size` bytes, and what
+/// is after the entries when `own` has a value for each.
+fn shared(n: u32, blob: &[u8], own: bool) -> Vec<u8> {
+    let mut set = Set::new(&System, [0; 16], 0);
+    set.sections = sys(&[Section::new(&System, FMTID_SUMMARY, 1252, None)]);
+    let mut b = set.write(&System, &Latin).unwrap()[..48].to_vec();
+    let one = [&65u32.to_le_bytes()[..], &(blob.len() as u32).to_le_bytes(), blob].concat();
+    let first = 8 + 8 * n;
+    b.extend((first + one.len() as u32 * if own { n } else { 1 }).to_le_bytes());
+    b.extend(n.to_le_bytes());
+    for i in 0..n {
+        b.extend((i + 2).to_le_bytes());
+        b.extend((first + if own { i * one.len() as u32 } else { 0 }).to_le_bytes());
+    }
+    for _ in 0..if own { n } else { 1 } {
+        b.extend(&one);
+    }
+    b
+}
+
+#[test]
+fn entries_that_share_a_value_are_damage() {
+    let blob = pattern(4096, 1);
+    let parse = |b: Vec<u8>| Set::parse(&System, &Latin, &b).map(|s| s.sections[0].properties.len());
+    assert_eq!(parse(shared(50, &blob, true)), Ok(50));
+    assert_eq!(parse(shared(1, &blob, false)), Ok(1));
+    assert_eq!(parse(shared(8000, &blob, false)), Err(hr::STG_E_INVALIDHEADER));
 }
