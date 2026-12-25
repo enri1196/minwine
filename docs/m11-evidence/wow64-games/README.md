@@ -29,7 +29,7 @@ has what stopped a start and what made the next one go further.
 | BioShock writes code into a data page and runs it | D1199: a program that is not marked NX compatible |
 
 `d3dcompiler_43.dll` and `d3dx9_43.dll` (Batman) are what `DXSETUP.exe`
-installs. It does not run yet; the starts had the two in the prefix's
+installs. It does not run yet (`docs/m11-evidence/dxsetup/README.md`); the starts had the two in the prefix's
 `SysWOW64`, taken from the game's own cabinets.
 
 ### BioShock with Steam
@@ -85,6 +85,32 @@ provided (D343).
 
 The game calls `SendInput` once at its start. It was refused then; D1208 has the
 function. No start of the game was made since.
+
+## Import graphs (2026-12-25)
+
+Every program and DLL in the two games' folders was walked with the DLLs it
+imports, delay loads included: 69 files for Batman, 35 for BioShock, with the
+Visual C++ runtimes and D3DX. After D1230 every import of the games, their
+engines' DLLs, `paul.dll` and the runtimes resolves, except these:
+
+| absent | asked by | |
+|---|---|---|
+| `d3d10.dll` | both games, `d3dx10_33.dll` | delay load or `LoadLibrary`; no start reached it |
+| `nvcuda.dll` | Batman's PhysX and APEX DLLs | delay load; NVIDIA's driver brings it on Windows |
+| `oleacc.dll` | `paul.dll` | delay load, two functions |
+| `mscoree.dll` | `BmLauncher.exe`, `BmLauncherUtils.dll`, `msvcm90.dll` | .NET |
+
+What else is missing is imported by files the games do not load as far as their
+imports show: Batman's `wxmsw28u_*.dll` and `EasyHook32.dll`, and BioShock's
+`unicows.dll`, the layer for Windows 95 to Me.
+
+Names that only appear as text in the files, so perhaps loaded later, and that
+minwine does not have: `ddraw.dll`, `atiadlxx.dll`, `atiadlxy.dll`,
+`atimgpud.dll`, `nvcpl.dll` (Batman); `wmvcore.dll`, `ddraw.dll`, `nvcpl.dll`,
+`openal32.dll`, `riched32.dll`, `wnaspi32.dll`, `d3dcompiler_33.dll`
+(BioShock); `avicap32.dll`, `msvfw32.dll`, `oledlg.dll`, `rasapi32.dll`,
+`security.dll`, `hhctrl.ocx` (`paul.dll`). No start stopped at one of them. The
+games' own code is encrypted on disk, so the list may be incomplete.
 
 ## Saves
 
