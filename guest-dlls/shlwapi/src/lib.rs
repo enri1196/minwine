@@ -27,6 +27,7 @@ mod ptr;
 mod reg;
 mod shared;
 mod strings;
+mod ui;
 
 use imports as k;
 

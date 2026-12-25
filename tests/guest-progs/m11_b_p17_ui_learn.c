@@ -1,0 +1,213 @@
+// level: crt
+// link: shlwapi user32 ole32 uuid advapi32
+//
+// M11, D1324: shlwapi's dialogs (SHMessageBoxCheck, ShellMessageBox) and
+// window functions, and the parts of its other small ones that Wine answers
+// differently, by Learn's pages; minwine's inferred answers are marked
+// "inferred" at their check. Self-checking (D49).
+#define COBJMACROS
+#define _WIN32_IE 0x0700
+#include <initguid.h>
+#include <objbase.h>
+#include "m11_b_p17.h"
+
+#define SUPPRESSED L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\LowRegistry\\DontShowMeThisDialogAgain"
+#define NAME L"{6D0E9C1A-0017-4D0B-9E55-3B1F0C5A1717}"
+#define NAME_A "{6D0E9C1A-0017-4D0B-9E55-3B1F0C5A1717}"
+
+/// What the other thread does to the next dialog of a title, and what it saw.
+static struct {
+    const WCHAR *title;
+    WCHAR text[200];
+    int button;
+    BOOL tick, seen, has_check;
+} plan;
+
+static void look(HWND child) {
+    WCHAR class[32], text[200];
+    GetClassNameW(child, class, 32);
+    GetWindowTextW(child, text, 200);
+    if (!lstrcmpiW(class, L"Static") && text[0]) lstrcpyW(plan.text, text);
+    if (!lstrcmpiW(class, L"Button") && (GetWindowLongW(child, GWL_STYLE) & BS_TYPEMASK) == BS_AUTOCHECKBOX) {
+        plan.has_check = TRUE;
+        if (plan.tick) SendMessageW(child, BM_CLICK, 0, 0);
+    }
+}
+
+static DWORD WINAPI press(void *p) {
+    (void)p;
+    for (int i = 0; i < 400; i++, Sleep(25)) {
+        HWND box = FindWindowW(L"#32770", plan.title);
+        if (!box || !IsWindowVisible(box)) continue;
+        plan.seen = TRUE;
+        for (HWND c = GetWindow(box, GW_CHILD); c; c = GetWindow(c, GW_HWNDNEXT)) look(c);
+        PostMessageW(box, plan.button ? WM_COMMAND : WM_CLOSE, plan.button, 0);
+        return 0;
+    }
+    return 1;
+}
+
+static HANDLE next(const WCHAR *title, int button, BOOL tick) {
+    memset(&plan, 0, sizeof plan);
+    plan.title = title;
+    plan.button = button;
+    plan.tick = tick;
+    return CreateThread(NULL, 0, press, NULL, 0, NULL);
+}
+
+static void end(HANDLE t) {
+    WaitForSingleObject(t, 20000);
+    CloseHandle(t);
+}
+
+static void boxes(void) {
+    HKEY k;
+    HANDLE t;
+    int r;
+    RegDeleteKeyValueW(HKEY_CURRENT_USER, SUPPRESSED, NAME);
+    t = next(L"P17 seeds", IDYES, FALSE);
+    r = SHMessageBoxCheckW(NULL, L"Sow the seeds?", L"P17 seeds", MB_YESNO | MB_ICONQUESTION, IDNO, NAME);
+    end(t);
+    check("check-yes", r == IDYES && plan.seen && plan.has_check && same_w(plan.text, L"Sow the seeds?"));
+    t = next(L"P17 seeds", 0, FALSE);
+    r = SHMessageBoxCheckW(NULL, L"Sow the seeds?", L"P17 seeds", MB_OK, IDOK, NAME);
+    end(t);
+    check("check-closed", r == IDCANCEL && plan.seen);
+    t = next(L"Error!", IDCANCEL, TRUE);
+    r = SHMessageBoxCheckA(NULL, "Water them?", NULL, MB_OKCANCEL, IDOK, NAME_A);
+    end(t);
+    check("check-ticked", r == IDCANCEL && plan.seen && same_w(plan.text, L"Water them?"));
+    check("check-stored", !RegOpenKeyExW(HKEY_CURRENT_USER, SUPPRESSED, 0, KEY_READ, &k)
+        && !RegQueryValueExW(k, NAME, NULL, NULL, NULL, NULL) && !RegCloseKey(k));
+    // "Simply returns the default value", whichever button was clicked.
+    check("check-default", SHMessageBoxCheckW(NULL, L"Water them?", L"P17 none", MB_OKCANCEL, 1717, NAME) == 1717);
+    RegDeleteKeyValueW(HKEY_CURRENT_USER, SUPPRESSED, NAME);
+    // A type that Learn does not list, and no text (inferred).
+    check("check-type", SHMessageBoxCheckW(NULL, L"x", L"P17 none", MB_RETRYCANCEL, IDOK, NAME) == -1
+        && SHMessageBoxCheckW(NULL, NULL, L"P17 none", MB_OK, IDOK, NAME) == -1);
+
+    typedef int(__cdecl * box_w)(HINSTANCE, HWND, LPCWSTR, LPCWSTR, UINT, ...);
+    typedef int(__cdecl * box_a)(HINSTANCE, HWND, LPCSTR, LPCSTR, UINT, ...);
+    box_w bw = (box_w)(void *)proc_of("shlwapi.dll", "ShellMessageBoxW");
+    box_a ba = (box_a)(void *)proc_of("shlwapi.dll", "ShellMessageBoxA");
+    t = next(L"P17 basket", IDNO, FALSE);
+    r = bw(NULL, NULL, L"%1!d! pears and %2", L"P17 basket", MB_YESNO, 17, L"plums");
+    end(t);
+    check("shell-box", r == IDNO && plan.seen && same_w(plan.text, L"17 pears and plums"));
+    t = next(L"P17 basket", IDYES, FALSE);
+    r = ba(NULL, NULL, "%2 before %1", "P17 basket", MB_YESNO, "lunch", "breakfast");
+    end(t);
+    check("shell-box-a", r == IDYES && same_w(plan.text, L"breakfast before lunch"));
+    HWND owner = CreateWindowW(L"Static", L"P17 owner", WS_OVERLAPPEDWINDOW, 0, 0, 80, 80, NULL, NULL, NULL, NULL);
+    t = next(L"P17 owner", IDNO, FALSE);
+    r = bw(NULL, owner, L"By the owner's name", NULL, MB_YESNO);
+    end(t);
+    check("shell-box-owner", r == IDNO && plan.seen);
+    // "This value must be valid if pszMsg or pszTitle is a resource ID."
+    check("shell-box-resource", bw(NULL, NULL, MAKEINTRESOURCEW(17), L"P17 none", MB_OK) == 0);
+
+    HWND child = CreateWindowW(L"Static", L"in", WS_CHILD, 0, 0, 9, 9, owner, NULL, NULL, NULL);
+    HWND deep = CreateWindowW(L"Static", L"in", WS_CHILD, 0, 0, 9, 9, child, NULL, NULL, NULL);
+    FN("shlwapi.dll", HRESULT, SHIsChildOrSelf, HWND, HWND);
+    check("child", pSHIsChildOrSelf(owner, owner) == S_OK && pSHIsChildOrSelf(owner, child) == S_OK
+        && pSHIsChildOrSelf(owner, deep) == S_OK && pSHIsChildOrSelf(child, owner) == S_FALSE);
+    // Not a success without an effect.
+    CoInitialize(NULL);
+    HWND edit = CreateWindowW(L"Edit", L"", WS_CHILD, 0, 0, 9, 9, owner, NULL, NULL, NULL);
+    printf("observe: SHAutoComplete %s\n", SHAutoComplete(edit, SHACF_FILESYS_ONLY) == S_OK ? "works" : "fails");
+    CoUninitialize();
+    DestroyWindow(owner);
+}
+
+static int got;
+static LRESULT CALLBACK top(HWND h, UINT m, WPARAM w, LPARAM l) {
+    if (m == RegisterWindowMessageW(L"p17-broadcast") && w == 17 && l == -17) got++;
+    return DefWindowProcW(h, m, w, l);
+}
+
+static void broadcast(void) {
+    WNDCLASSW c = { .lpfnWndProc = top, .lpszClassName = L"p17-top" };
+    RegisterClassW(&c);
+    HWND h = CreateWindowW(L"p17-top", L"", WS_OVERLAPPEDWINDOW, 0, 0, 9, 9, NULL, NULL, NULL, NULL);
+    UINT m = RegisterWindowMessageW(L"p17-broadcast");
+    SHSendMessageBroadcastW(m, 17, -17);
+    SHSendMessageBroadcastA(m, 17, -17);
+    check("broadcast", got == 2);
+    HMODULE dll = GetModuleHandleA("shlwapi.dll");
+    check("ordinals", GetProcAddress(dll, (LPCSTR)432) == GetProcAddress(dll, "SHSendMessageBroadcastA")
+        && GetProcAddress(dll, (LPCSTR)433) == GetProcAddress(dll, "SHSendMessageBroadcastW") && GetProcAddress(dll, (LPCSTR)219));
+    DestroyWindow(h);
+}
+
+static void dates(void) {
+    FILETIME now, day, other;
+    ULARGE_INTEGER u;
+    WCHAR w[100], want[100], time[40];
+    char a[100];
+    SYSTEMTIME st;
+    DWORD f = FDTF_LONGDATE | FDTF_RELATIVE | FDTF_NOAUTOREADINGORDER;
+    GetSystemTimeAsFileTime(&now);
+    // "The day of the week is changed to Today."
+    int n = SHFormatDateTimeW(&now, &f, w, 100);
+    check("today", n == lstrlenW(w) + 1 && !wcsncmp(w, L"Today, ", 7) && f & FDTF_RELATIVE);
+    u.LowPart = now.dwLowDateTime;
+    u.HighPart = now.dwHighDateTime;
+    u.QuadPart -= 864000000000ULL;
+    other.dwLowDateTime = u.LowPart;
+    other.dwHighDateTime = u.HighPart;
+    f = FDTF_LONGDATE | FDTF_RELATIVE | FDTF_NOAUTOREADINGORDER;
+    SHFormatDateTimeW(&other, &f, w, 100);
+    check("yesterday", !wcsncmp(w, L"Yesterday, ", 11) && f & FDTF_RELATIVE);
+    f = FDTF_SHORTDATE | FDTF_RELATIVE | FDTF_NOAUTOREADINGORDER;
+    SHFormatDateTimeW(&now, &f, w, 100);
+    check("relative-short", f == FDTF_SHORTDATE);
+    // Marks without being asked, and the flag that says which (Learn); their
+    // places are inferred.
+    f = FDTF_DEFAULT;
+    SHFormatDateTimeW(&now, &f, w, 100);
+    check("marks", f == (FDTF_DEFAULT | FDTF_LTRDATE) && w[0] == 0x200E);
+    n = SHFormatDateTimeW(&now, NULL, want, 100);
+    check("null-flags", n && same_w(want, w));
+    f = FDTF_SHORTDATE | FDTF_RTLDATE;
+    SHFormatDateTimeW(&now, &f, w, 100);
+    check("marks-rtl", f == (FDTF_SHORTDATE | FDTF_RTLDATE) && w[0] == 0x200F);
+    // An ANSI text has none (inferred).
+    f = FDTF_DEFAULT;
+    n = SHFormatDateTimeA(&now, &f, a, 100);
+    FileTimeToLocalFileTime(&now, &day);
+    FileTimeToSystemTime(&day, &st);
+    GetDateFormatW(LOCALE_USER_DEFAULT, 0, &st, NULL, w, 100);
+    GetTimeFormatW(LOCALE_USER_DEFAULT, TIME_NOSECONDS, &st, NULL, time, 40);
+    wsprintfW(want, L"%s %s", w, time);
+    MultiByteToWideChar(CP_ACP, 0, a, -1, w, 100);
+    check("ansi", n == lstrlenA(a) + 1 && same_w(w, want));
+    f = FDTF_SHORTDATE | FDTF_LONGDATE;
+    check("flags", SHFormatDateTimeW(&now, &f, w, 100) == 0);
+    f = FDTF_LONGDATE | FDTF_NOAUTOREADINGORDER;
+    check("small", SHFormatDateTimeW(&now, &f, w, 5) == 0 && SHFormatDateTimeW(&now, &f, w, 0) == 0);
+}
+
+static void others(void) {
+    FN("shlwapi.dll", HRESULT, DllGetVersion, DLLVERSIONINFO *);
+    FN("shlwapi.dll", BOOL, GUIDFromStringW, LPCWSTR, GUID *);
+    DLLVERSIONINFO2 v = { { sizeof v } };
+    GUID id = { 17 };
+    check("version", pDllGetVersion(&v.info1) == S_OK && v.info1.dwMajorVersion >= 6
+        && v.info1.dwPlatformID == DLLVER_PLATFORM_NT && v.ullVersion >> 48 == v.info1.dwMajorVersion);
+    observe("version", v.info1.dwMajorVersion * 100 + v.info1.dwMinorVersion);
+    v.info1.cbSize = 7;
+    check("version-size", pDllGetVersion(&v.info1) == E_INVALIDARG);
+    check("guid", pGUIDFromStringW(L"{0000010C-0000-0000-C000-000000000046}", &id) && IsEqualGUID(&id, &IID_IPersist));
+    check("guid-bad", !pGUIDFromStringW(L"0000010C-0000-0000-C000-000000000046", &id)
+        && !pGUIDFromStringW(L"{0000010C-0000-0000-C000-00000000004}", &id) && !pGUIDFromStringW(L"", &id));
+}
+
+int main(void) {
+    setvbuf(stdout, NULL, _IONBF, 0);
+    dates();
+    others();
+    boxes();
+    broadcast();
+    printf("failures: %d\n", fails);
+    return fails != 0;
+}

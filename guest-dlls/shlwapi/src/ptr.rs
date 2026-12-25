@@ -47,3 +47,6 @@ macro_rules! variadic {
 
 variadic!("wnsprintfA", crate::strings::wvnsprintfA, 3);
 variadic!("wnsprintfW", crate::strings::wvnsprintfW, 3);
+// Its title and style count as variable here and are read from the list.
+variadic!("ShellMessageBoxA", crate::ui::shell_message_box_a, 3);
+variadic!("ShellMessageBoxW", crate::ui::shell_message_box_w, 3);

@@ -20,10 +20,29 @@ guest_common::late! { "shcore.dll";
 }
 
 guest_common::late! { "user32.dll";
+    fn AdjustWindowRectEx(rect: Ptr, style: u32, menu: u32, extended: u32) -> u32;
+    fn DialogBoxIndirectParamW(module: Ptr, template: Ptr, owner: SPtr, procedure: Ptr, param: SPtr) -> SPtr;
+    fn DrawTextW(dc: SPtr, text: Ptr, n: i32, rect: Ptr, format: u32) -> i32;
+    fn EndDialog(dialog: SPtr, result: SPtr) -> u32;
     fn GetClientRect(window: SPtr, rect: Ptr) -> u32;
     fn GetDC(window: SPtr) -> SPtr;
     fn GetDlgItem(dialog: SPtr, id: i32) -> SPtr;
+    fn GetDpiForSystem() -> u32;
+    fn GetMenuItemCount(menu: SPtr) -> i32;
+    fn GetMenuItemID(menu: SPtr, position: i32) -> u32;
+    fn GetTopWindow(parent: SPtr) -> SPtr;
+    fn GetWindow(window: SPtr, which: u32) -> SPtr;
+    fn GetWindowLongW(window: SPtr, index: i32) -> i32;
+    fn GetWindowTextW(window: SPtr, text: Ptr, cch: i32) -> i32;
+    fn IsChild(parent: SPtr, window: SPtr) -> u32;
+    fn IsDlgButtonChecked(dialog: SPtr, id: i32) -> u32;
+    fn LoadIconW(module: Ptr, name: Ptr) -> SPtr;
+    fn MessageBoxW(owner: SPtr, text: Ptr, title: Ptr, style: u32) -> i32;
     fn ReleaseDC(window: SPtr, dc: SPtr) -> i32;
+    fn SendMessageTimeoutA(window: SPtr, message: u32, w: Ptr, l: SPtr, flags: u32, ms: u32, result: Ptr) -> Ptr;
+    fn SendMessageTimeoutW(window: SPtr, message: u32, w: Ptr, l: SPtr, flags: u32, ms: u32, result: Ptr) -> Ptr;
     fn SendMessageW(window: SPtr, message: u32, w: Ptr, l: Ptr) -> Ptr;
+    fn SetWindowPos(window: SPtr, after: SPtr, x: i32, y: i32, w: i32, h: i32, flags: u32) -> u32;
     fn SetWindowTextW(window: SPtr, text: Ptr) -> u32;
+    fn SystemParametersInfoW(action: u32, param: u32, data: Ptr, flags: u32) -> u32;
 }

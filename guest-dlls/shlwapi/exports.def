@@ -340,3 +340,20 @@ AssocQueryKeyW
 AssocQueryStringA
 AssocQueryStringByKeyA
 AssocQueryStringByKeyW
+ConnectToConnectionPoint
+DllGetVersion
+GetMenuPosFromID
+GUIDFromStringW
+SHAutoComplete
+ShellMessageBoxA
+ShellMessageBoxW
+SHFormatDateTimeA
+SHFormatDateTimeW
+SHIsChildOrSelf
+SHIsLowMemoryMachine
+SHMessageBoxCheckA
+SHMessageBoxCheckW
+WhichPlatform
+QISearch = kernelbase.QISearch @219
+SHSendMessageBroadcastA @432
+SHSendMessageBroadcastW @433

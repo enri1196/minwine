@@ -1,0 +1,8 @@
+# M11, D1324: m11_b_p17_ui_learn in a 32-bit process, over the i686
+# shlwapi (tests/guest-progs/m11_b_p17_wow64_ui_learn.c).
+# Self-checking: it must exit 0 (D49).
+exe = m11_b_p17_wow64_ui_learn.exe
+since = M11
+oracle = no
+profiles = nested-wayland physical-desktop
+timeout-seconds = 60

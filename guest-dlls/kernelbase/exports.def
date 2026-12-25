@@ -1332,3 +1332,4 @@ SHRegQueryUSValueA
 SHRegQueryUSValueW
 SHRegSetUSValueA
 SHRegSetUSValueW
+QISearch

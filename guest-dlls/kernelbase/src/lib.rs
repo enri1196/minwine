@@ -81,6 +81,7 @@ pub mod residency;
 pub mod resource;
 pub mod secbase;
 pub mod security;
+pub mod shl_com;
 pub mod shl_path;
 pub mod shl_reg;
 pub mod shl_str;

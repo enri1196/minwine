@@ -254,6 +254,33 @@ This replaces D740 item 5, which had `AssocQueryStringW` for
   none: the formats that minwine's parts read (inferred). Then
   comes the registry. No type is `ERROR_FILE_NOT_FOUND` (inferred).
 
+## Windows, dialogs, dates and COM helpers
+
+- *Where.* shlwapi's `ui.rs`, with user32 loaded at the first call; `QISearch` is
+  kernelbase's (`shl_com.rs`), as the API set says.
+- *`SHMessageBoxCheck`* is a dialog of shlwapi's own with the check box of Learn's
+  text. The registry key is Learn's; the value is `no`, read as a Boolean, and is
+  written whichever button closes the box (both inferred). A type that Learn does
+  not list is -1 (inferred).
+- *`ShellMessageBox`* formats with `FormatMessage`. Learn gives the box the owner's
+  title when there is an owner and lets a resource win over it. A title given as
+  text wins too (inferred), so that it is not ignored.
+- *`SHFormatDateTime`* rewrites the locale's date picture. "Today" and "Yesterday"
+  replace the weekday (Learn). Without `FDTF_NOAUTOREADINGORDER` the W form puts a
+  mark before each field of the date and sets `FDTF_LTRDATE`: Learn says that marks
+  are inserted, not where. Wine inserts none. The A form inserts none unless
+  asked, because the code page has no such character (inferred).
+- *`SHSendMessageBroadcast`* sends to each top-level window with five seconds at
+  most (inferred) and gives up on one that hangs. It reaches this process's
+  windows, as user32's enumeration does.
+- *`DllGetVersion`* gives the system's version (inferred from Learn's table, where
+  the shell's DLLs follow the system since Windows Vista).
+- *`SHAutoComplete`* is `E_NOTIMPL`. minwine has no AutoComplete object, and a
+  success would promise suggestions that never come.
+- *`GUIDFromStringW`* is exported by name alone. Learn also states its ordinal,
+  270, and 269 for the A form. Neither is among the ordinals agreed with the lead,
+  so both wait for the lead's answer.
+
 ## For a native run
 
 1. `StrNCat`: whether `cchMax` counts the terminator.
@@ -277,7 +304,9 @@ This replaces D740 item 5, which had `AssocQueryStringW` for
    that is not registered; `AssocIsDangerous` for the nine inferred extensions;
    `AssocQueryString` for an unknown extension, a missing verb and
    `ASSOCF_VERIFY` with a missing program.
-12. The other checks named "inferred" in the `_learn` programs.
+12. The marks in `SHFormatDateTime`'s default text, `SHMessageBoxCheck`'s registry
+   value, `ShellMessageBox` with an owner and a title, and `DllGetVersion`.
+13. The other checks named "inferred" in the `_learn` programs.
 
 ## Left out
 

@@ -21,7 +21,8 @@
 //! - [`urls`]: shlwapi's other URL functions (D1324);
 //! - [`uskey`]: its user-specific registry keys (D1324);
 //! - [`stgm`]: the flags of its streams over files (D1324);
-//! - [`idlist`]: how long an item ID list is (D1324).
+//! - [`idlist`]: how long an item ID list is (D1324);
+//! - [`dates`]: the pictures of `SHFormatDateTime` (D1324).
 
 #![no_std]
 
@@ -29,6 +30,7 @@ pub mod argv;
 pub mod assoc;
 pub mod cch;
 pub mod color;
+pub mod dates;
 pub mod drop;
 pub mod execute;
 pub mod fileop;

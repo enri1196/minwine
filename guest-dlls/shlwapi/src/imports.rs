@@ -49,6 +49,16 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
     fn GetFileVersionInfoW(name: Ptr, handle: u32, size: u32, data: Ptr) -> u32;
     fn VerQueryValueW(block: Ptr, sub: Ptr, out: Ptr, len: Ptr) -> u32;
     fn SHLoadIndirectString(from: Ptr, to: Ptr, cch: u32, reserved: Ptr) -> u32;
+    fn FileTimeToLocalFileTime(time: Ptr, local: Ptr) -> u32;
+    fn FileTimeToSystemTime(time: Ptr, system: Ptr) -> u32;
+    fn FormatMessageA(flags: u32, source: Ptr, id: u32, language: u32, buffer: Ptr, size: u32, args: Ptr) -> u32;
+    fn FormatMessageW(flags: u32, source: Ptr, id: u32, language: u32, buffer: Ptr, size: u32, args: Ptr) -> u32;
+    fn GetDateFormatW(lcid: u32, flags: u32, time: Ptr, picture: Ptr, buf: Ptr, cch: i32) -> i32;
+    fn GetTimeFormatW(lcid: u32, flags: u32, time: Ptr, picture: Ptr, buf: Ptr, cch: i32) -> i32;
+    fn GetSystemTimeAsFileTime(time: Ptr) -> ();
+    fn LoadStringW(module: Ptr, id: u32, buf: Ptr, cch: i32) -> i32;
+    fn LocalAlloc(flags: u32, size: Ptr) -> u64;
+    fn LocalFree(p: Ptr) -> u64;
     fn SHRegGetBoolUSValueW(path: Ptr, name: Ptr, ignore: u32, default: u32) -> u32;
     fn SHRegOpenUSKeyW(path: Ptr, sam: u32, relative: SPtr, out: Ptr, ignore: u32) -> u32;
     fn SHRegSetUSValueW(path: Ptr, name: Ptr, kind: u32, data: Ptr, size: u32, flags: u32) -> u32;
@@ -61,9 +71,11 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
 guest_common::imports! { "minwine_ntdll", raw_ntdll;
     fn RtlAllocateHeap(heap: SPtr, flags: u32, size: Ptr) -> u64;
     fn RtlFreeHeap(heap: SPtr, flags: u32, ptr: Ptr) -> u8;
+    fn RtlGetVersion(info: Ptr) -> i32;
 }
 
 guest_common::process_heap!(RtlAllocateHeap, RtlFreeHeap);
+guest_common::local_mem!(LocalAlloc, LocalFree);
 guest_common::co_task_mem!(crate::late::CoTaskMemAlloc, crate::late::CoTaskMemFree);
 
 /// `INVALID_HANDLE_VALUE` as a function returns it: 32 bits in 32-bit code.

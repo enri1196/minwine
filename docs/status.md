@@ -2411,3 +2411,7 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   texts and other strings of a file type, scheme, class or program
   (`AssocQueryString`, `AssocQueryKey`, `IQueryAssociations`), perceived types and
   `AssocIsDangerous`, from the registry. The user's default programs do not exist.
+- shlwapi's message box that can be turned off (`SHMessageBoxCheck`),
+  `ShellMessageBox`, dates as the shell writes them (`SHFormatDateTime`), `QISearch`,
+  `ConnectToConnectionPoint` and small window helpers (P17, D1324).
+  `SHAutoComplete` is refused: there is no AutoComplete object.
