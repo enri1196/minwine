@@ -17,14 +17,14 @@
 //! a data-file flag with `LOAD_LIBRARY_AS_IMAGE_RESOURCE` maps an image and
 //! falls back to a data file ("the loader chooses", Learn).
 
-use guest_common::ptr::{GuestPtr, addr_of, read_u16};
+use guest_common::ptr::{self, GuestPtr, addr_of, read_u16};
 use guest_common::sync::SpinLock;
 use nt_types::file::{access, options as opt, share};
 use nt_types::memory::PAGE_READONLY;
 use nt_types::section::{self, sec};
 
 use crate::base::{self, CURRENT_PROCESS, NtPath, err};
-use crate::fileops::{TryDir, search_list, search_with};
+use crate::fileops::{TryDir, search_with};
 use crate::imports::{self, HeapBlock};
 
 /// The handle's tags: a data file, an image resource
@@ -118,14 +118,22 @@ fn is_relative(name: u64) -> bool {
 /// Try the directories a load of `name` with `search` looks in, which ntdll
 /// knows (D1167).
 fn search_dirs(name: u64, search: u32, try_dir: TryDir<'_>) -> Option<u32> {
-    let (mut path, mut rest) = (0u64, 0u64);
-    let s = imports::LdrGetDllPath(name, search, addr_of(&mut path), addr_of(&mut rest));
+    let mut dirs = 0u64;
+    let s = imports::minwine_dll_directories(name, search, addr_of(&mut dirs));
     if s != 0 {
         base::nt_error(s);
         return Some(0);
     }
-    let found = search_list(path, try_dir);
-    imports::RtlReleasePath(path);
+    // Strings one after another, an empty one at the end: each a directory,
+    // whatever is in its name.
+    let mut found = None;
+    let mut dir = GuestPtr::<u16>::new(dirs);
+    while found.is_none() && dir.read() != 0 {
+        let n = ptr::wcslen(dir.addr());
+        found = try_dir(dir.addr(), n);
+        dir = dir.add(n + 1);
+    }
+    imports::RtlReleasePath(dirs);
     found
 }
 

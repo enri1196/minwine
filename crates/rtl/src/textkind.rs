@@ -41,7 +41,8 @@ pub fn tests(at: impl Fn(usize) -> u8, len: usize) -> u32 {
     for i in 0..len / 2 {
         let b = [at(2 * i), at(2 * i + 1)];
         let (u, reversed) = (u16::from_le_bytes(b), u16::from_be_bytes(b));
-        ascii &= u < 0x80;
+        // A NUL passes neither ASCII test.
+        ascii &= u < 0x80 && u != 0;
         reverse_ascii &= reversed < 0x80;
         low += u64::from(b[0].abs_diff(last[0]));
         high += u64::from(b[1].abs_diff(last[1]));
@@ -58,6 +59,9 @@ pub fn tests(at: impl Fn(usize) -> u8, len: usize) -> u32 {
         match (i, u) {
             (0, BOM) => found |= SIGNATURE,
             (0, _) if reversed == BOM => found |= REVERSE_SIGNATURE,
+            // The terminator of a text is none of its characters *(inferred,
+            // from what Wine expects)*.
+            (_, 0) if 2 * i + 2 == len => {}
             // An embedded reversed mark, NUL, CR LF in one unit, U+FFFF.
             (_, 0xFFFE | 0 | 0x0A0D | 0xFFFF) => found |= ILLEGAL_CHARS,
             _ => {}
@@ -105,8 +109,10 @@ mod tests {
         assert_eq!(of(b"\xFF\xFEa\0").0 & (SIGNATURE | REVERSE_SIGNATURE), SIGNATURE);
         assert_eq!(of(b"\xFE\xFF\0a").0 & (SIGNATURE | REVERSE_SIGNATURE | ILLEGAL_CHARS), REVERSE_SIGNATURE);
         for illegal in [b"\xFE\xFF", b"\0\0", b"\r\n", b"\xFF\xFF"] {
-            assert_eq!(of(&[b'a', 0, illegal[0], illegal[1]]).0 & ILLEGAL_CHARS, ILLEGAL_CHARS);
+            assert_eq!(of(&[b'a', 0, illegal[0], illegal[1], b'b', 0]).0 & ILLEGAL_CHARS, ILLEGAL_CHARS);
         }
+        let (terminated, text) = of(b"c\0d\0\0\0");
+        assert!(text && terminated & (ILLEGAL_CHARS | ASCII16) == 0);
         assert_eq!(of(b"a\0b").0 & ODD_LENGTH, ODD_LENGTH);
         assert!(!of(b"a\0b").1);
         assert!(!of(b"plain text of bytes, sixty per cent").1);

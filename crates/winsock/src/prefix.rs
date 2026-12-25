@@ -37,7 +37,10 @@ fn number(at: &impl Fn(usize) -> u16, mut i: usize, radix: u32, max: u32) -> Par
 
 /// The number at `i` as C writes one: decimal, `0x` hexadecimal, or octal
 /// after a `0`. With `decimal`, only a decimal number without a leading 0
-/// (Wine).
+/// (Wine). Of a hexadecimal number that may be any `u32` the low 32 bits
+/// count, and an 8 or a 9 ends an octal one after its first digit: both are
+/// inferred, from what Wine expects of Windows (Wine 12 itself refuses the
+/// first).
 fn c_number(at: &impl Fn(usize) -> u16, i: usize, decimal: bool, max: u32) -> Parsed<u32> {
     if at(i) != u16::from(b'0') {
         return number(at, i, 10, max);
@@ -45,23 +48,33 @@ fn c_number(at: &impl Fn(usize) -> u16, i: usize, decimal: bool, max: u32) -> Pa
     let next = at(i + 1);
     let hex = next == u16::from(b'x') || next == u16::from(b'X');
     if decimal && (hex || digit(next, 10).is_some()) {
-        return Err(i + 1);
+        return Err(i + 1 + usize::from(hex));
     }
     if hex {
-        return number(at, i + 2, 16, max);
+        if max < u32::MAX {
+            return number(at, i + 2, 16, max);
+        }
+        let digits = || (i + 2..).map_while(|k| digit(at(k), 16));
+        return match digits().count() {
+            0 => Err(i + 2),
+            n => Ok((digits().fold(0, |v, d| v << 4 | d), i + 2 + n)),
+        };
     }
-    // `09` stops at a digit that is not octal, which is an error (Wine).
+    // `08` has no digit after its 0.
     let (v, end) = number(at, i, 8, max)?;
-    if digit(at(end), 10).is_some() { Err(end) } else { Ok((v, end)) }
+    if end == i + 1 && digit(next, 10).is_some() { Err(end) } else { Ok((v, end)) }
 }
 
 /// The IPv4 address at `start`: with `strict` four decimal parts, otherwise
 /// one to four parts in C's three bases, the last one filling the bytes that
-/// are left.
+/// are left. A dot in a number's place is behind the terminator (Wine).
 pub fn v4(at: &impl Fn(usize) -> u16, start: usize, strict: bool) -> Parsed<[u8; 4]> {
     let mut parts = [0u32; 4];
     let (mut n, mut i) = (0, start);
     loop {
+        if at(i) == u16::from(b'.') {
+            return Err(i + 1);
+        }
         let (v, end) = c_number(at, i, strict, u32::MAX)?;
         parts[n] = v;
         n += 1;
@@ -100,11 +113,11 @@ fn quad(at: &impl Fn(usize) -> u16, mut i: usize) -> Parsed<[u8; 4]> {
             }
             i += 1;
         }
-        let (v, end) = number(at, i, 10, 0xFF)?;
-        if end - i > 3 {
-            return Err(end);
-        }
-        *o = v as u8;
+        // A number too large or too long is read to its end (Wine).
+        let digits = || (i..).map_while(|k| digit(at(k), 10));
+        let end = i + digits().count();
+        let v = digits().fold(0u32, |v, d| v.saturating_mul(10).saturating_add(d));
+        *o = u8::try_from(v).ok().filter(|_| (1..=3).contains(&(end - i))).ok_or(end)?;
         i = end;
     }
     Ok((out, i))
@@ -119,7 +132,7 @@ pub fn v6(at: &impl Fn(usize) -> u16, start: usize) -> Parsed<[u8; 16]> {
     let (mut n, mut i, mut gap) = (0, start, None);
     if colon(i) {
         if !colon(i + 1) {
-            return Err(i + 1);
+            return Err(i);
         }
         gap = Some(0);
         i += 2;
@@ -131,12 +144,13 @@ pub fn v6(at: &impl Fn(usize) -> u16, start: usize) -> Parsed<[u8; 16]> {
         }
         let (mut end, mut v, mut decimal) = (i, 0u32, true);
         while let Some(d) = digit(at(end), 16) {
-            if end - i == 4 {
-                return Err(end);
-            }
             decimal &= d < 10;
             v = v << 4 | d;
             end += 1;
+        }
+        // A group too long is read to its end (Wine, for the last one).
+        if end - i > 4 {
+            return Err(end);
         }
         if end == i {
             // Nothing need follow `::`.

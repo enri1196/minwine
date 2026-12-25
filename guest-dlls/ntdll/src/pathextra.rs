@@ -27,7 +27,8 @@ struct Output {
     dynamic: GuestPtr<UnicodeString>,
     /// The string used is stored here.
     used: u64,
-    /// The bytes needed, with the terminator, are stored here.
+    /// The bytes needed, with the terminator, are stored here when no string
+    /// has them; 0 otherwise.
     required: u64,
 }
 
@@ -44,18 +45,21 @@ impl Output {
 
     fn put(&self, text: &[u16]) -> Result<(), NtStatus> {
         let bytes = 2 * (text.len() + 1);
-        if self.required != 0 {
-            write_ptr(self.required, bytes as u64);
-        }
+        let refuse = |s: NtStatus| {
+            if self.required != 0 {
+                write_ptr(self.required, bytes as u64);
+            }
+            Err(s)
+        };
         if bytes > 0xFFFE {
-            return Err(NtStatus::NAME_TOO_LONG);
+            return refuse(NtStatus::NAME_TOO_LONG);
         }
         let (string, buffer) = if !self.fixed.is_null() && usize::from(self.fixed.read().maximum_length) >= bytes {
             (self.fixed, self.fixed.read().buffer.addr())
         } else if !self.dynamic.is_null() {
             (self.dynamic, HeapBlock::new(bytes as u64).ok_or(NtStatus::NO_MEMORY)?.into_raw())
         } else {
-            return Err(NtStatus::BUFFER_TOO_SMALL);
+            return refuse(NtStatus::BUFFER_TOO_SMALL);
         };
         let to = GuestPtr::<u16>::new(buffer);
         GuestSlice::new(to, text.len()).copy_from(text);
@@ -78,8 +82,8 @@ fn raw(r: Result<(), NtStatus>) -> u32 {
 /// PUNICODE_STRING *StringUsed, SIZE_T *FilePartPrefixCch, PBOOLEAN
 /// NameInvalid, RTL_PATH_TYPE *InputPathType, SIZE_T *BytesRequired)`: a
 /// short buffer without a dynamic string is `STATUS_BUFFER_TOO_SMALL`
-/// (inferred); a name without a file part has the whole length as its prefix
-/// (inferred).
+/// (inferred). The prefix of a name without a file part, and `BytesRequired`
+/// of one that fits, are 0: inferred, from what Wine expects.
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn RtlGetFullPathName_UstrEx(
@@ -104,7 +108,7 @@ pub extern "system" fn RtlGetFullPathName_UstrEx(
     }
     raw(made.and_then(|(text, f)| {
         if prefix != 0 {
-            write_ptr(wide(prefix), f.file_part.unwrap_or(f.len) as u64);
+            write_ptr(wide(prefix), f.file_part.unwrap_or(0) as u64);
         }
         out.put(&text[..f.len])
     }))
@@ -116,9 +120,10 @@ pub extern "system" fn RtlGetFullPathName_UstrEx(
 /// PCUNICODE_STRING *FullFileNameOut, SIZE_T *FilePartPrefixCch, SIZE_T
 /// *BytesRequired)`: `RtlDosSearchPath_U` with counted strings. Flag 1 asks
 /// for the activation context's redirection, which finds no file here; 2
-/// refuses a name that starts with `.` or `..` as a relative one; 4 gives a
-/// name that is no relative one the extension though it has one. A file that
-/// is not there is `STATUS_NO_SUCH_FILE` (inferred).
+/// refuses a name that starts with `.` or `..` as a relative one. A name that
+/// is no relative one is tried as it is, then with the extension if it has
+/// none (inferred, from what Wine expects) or 4 asks for it all the same. A
+/// file that is not there is `STATUS_NO_SUCH_FILE` (inferred).
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn RtlDosSearchPath_Ustr(
@@ -153,15 +158,20 @@ pub extern "system" fn RtlDosSearchPath_Ustr(
         if name.is_empty() || (relative && flags & NO_DOT_RELATIVE != 0 && dotted(&name)) {
             return Err(NtStatus::NO_SUCH_FILE);
         }
-        let found = if !relative && flags & ALWAYS_EXTEND != 0 {
-            searchpath::exists(&[], &name, &extension)?
-        } else {
+        let found = if relative {
             searchpath::find(&path, &name, &extension)?
+        } else {
+            match searchpath::exists(&[], &name, &[])? {
+                None if flags & ALWAYS_EXTEND != 0 || !searchpath::has_extension(&name) => {
+                    searchpath::exists(&[], &name, &extension)?
+                }
+                found => found,
+            }
         };
         let found = found.ok_or(NtStatus::NO_SUCH_FILE)?;
         let (text, f) = full(found.as_ptr() as u64, found.len() - 1)?;
         if prefix != 0 {
-            write_ptr(wide(prefix), f.file_part.unwrap_or(f.len) as u64);
+            write_ptr(wide(prefix), f.file_part.unwrap_or(0) as u64);
         }
         out.put(&text[..f.len])
     })())
@@ -204,8 +214,9 @@ pub extern "system" fn RtlAreLongPathsEnabled() -> u8 {
     (field!(ptr::peb(), Peb._r1).read()[0] & LONG_PATH_AWARE != 0).into()
 }
 
-/// Store what `length` says of the units of `path` at `out`.
-fn length(flags: u32, path: Ptr, out: Ptr, length: fn(&[u16]) -> usize) -> u32 {
+/// Store what `length` says of the units of `path` at `out`; `None` is a path
+/// it does not take.
+fn length(flags: u32, path: Ptr, out: Ptr, length: impl Fn(&[u16]) -> Option<usize>) -> u32 {
     if out == 0 {
         return NtStatus::INVALID_PARAMETER.to_raw();
     }
@@ -216,7 +227,8 @@ fn length(flags: u32, path: Ptr, out: Ptr, length: fn(&[u16]) -> usize) -> u32 {
     let Some(units) = copy_string(GuestPtr::<UnicodeString>::new(wide(path)).read()) else {
         return NtStatus::NO_MEMORY.to_raw();
     };
-    write_u32(wide(out), length(&units) as u32);
+    let Some(n) = length(&units) else { return NtStatus::INVALID_PARAMETER.to_raw() };
+    write_u32(wide(out), n as u32);
     NtStatus::SUCCESS.to_raw()
 }
 
@@ -232,14 +244,20 @@ pub extern "system" fn RtlGetLengthWithoutLastFullDosOrNtPathElement(flags: u32,
 /// to zero before invalid-argument rejection" (phnt).
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlGetLengthWithoutTrailingPathSeperators(flags: u32, path: Ptr, out: Ptr) -> u32 {
-    length(flags, path, out, pathtext::without_trailing_separators)
+    length(flags, path, out, |p| Some(pathtext::without_trailing_separators(p)))
 }
 
 /// `NTSTATUS RtlNtPathNameToDosPathName(ULONG Flags,
 /// PRTL_UNICODE_STRING_BUFFER Path, PULONG Disposition, PWSTR *FilePart)`: the
 /// DOS form takes the NT path's place in the buffer, which it never outgrows.
+/// The disposition is no `RTL_PATH_TYPE`: what each number says is inferred,
+/// from what Wine expects.
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlNtPathNameToDosPathName(flags: u32, buffer: Ptr, disposition: Ptr, file_part: Ptr) -> u32 {
+    const UNCHANGED: u32 = 1;
+    const FROM_UNC: u32 = 2;
+    const FROM_NT: u32 = 3;
+    const WAS_DOS: u32 = 4;
     if flags != 0 || buffer == 0 {
         return NtStatus::INVALID_PARAMETER.to_raw();
     }
@@ -247,7 +265,12 @@ pub extern "system" fn RtlNtPathNameToDosPathName(flags: u32, buffer: Ptr, dispo
     let string = GuestPtr::<UnicodeString>::new(wide(buffer));
     let s = string.read();
     let Some(mut text) = copy_string(s) else { return NtStatus::NO_MEMORY.to_raw() };
+    let mut was = match path_type(&text) {
+        PathType::DriveAbsolute | PathType::UncAbsolute | PathType::LocalDevice => WAS_DOS,
+        _ => UNCHANGED,
+    };
     if let Some((slash, rest)) = pathtext::dos_form(&text) {
+        was = if slash { FROM_UNC } else { FROM_NT };
         let (n, from) = (rest.len(), text.len() - rest.len());
         let lead = usize::from(slash);
         text.copy_within(from.., lead);
@@ -261,7 +284,7 @@ pub extern "system" fn RtlNtPathNameToDosPathName(flags: u32, buffer: Ptr, dispo
         set(string, UnicodeString { length: 2 * text.len() as u16, ..s });
     }
     if disposition != 0 {
-        write_u32(wide(disposition), path_type(&text) as u32);
+        write_u32(wide(disposition), was);
     }
     if file_part != 0 {
         let at = text.iter().rposition(|&u| searchpath::separates(u)).map_or(0, |i| i + 1);
@@ -289,7 +312,8 @@ pub extern "system" fn RtlReplaceSystemDirectoryInPath(path: Ptr, machine: u16, 
 /// `NTSTATUS RtlComputePrivatizedDllName_U(PCUNICODE_STRING DllName,
 /// PUNICODE_STRING RealName, PUNICODE_STRING LocalName)`: Learn's DLL
 /// redirection: `RealName` is the DLL beside the program, `LocalName` the one
-/// in `<program>.Local`; a name without an extension gets `.DLL`. The strings
+/// in `<program>.Local`; a name without an extension gets `.DLL`, and a dot
+/// that begins the name begins none (inferred, from what Wine expects). The strings
 /// are new when their buffers are NULL or short (inferred).
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlComputePrivatizedDllName_U(name: Ptr, real: Ptr, local: Ptr) -> u32 {
@@ -300,7 +324,7 @@ pub extern "system" fn RtlComputePrivatizedDllName_U(name: Ptr, real: Ptr, local
     };
     let base = name.iter().rposition(|&u| searchpath::separates(u)).map_or(0, |i| i + 1);
     let name = &name[base..];
-    let extension = if name.contains(&u16::from(b'.')) { "" } else { ".DLL" };
+    let extension = if name.iter().skip(1).any(|&u| u == u16::from(b'.')) { "" } else { ".DLL" };
     let dir = image.iter().rposition(|&u| searchpath::separates(u)).map_or(0, |i| i + 1);
     let put = |out: Ptr, dir: &[u16], middle: &str| {
         let n = dir.len() + middle.len() + name.len() + extension.len();

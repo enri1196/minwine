@@ -2,6 +2,8 @@
 //! DOS form, the system directory of a machine. phnt has the functions and
 //! what they are for; what it leaves open is inferred and said so.
 
+use crate::path::{PathType, path_type};
+
 const BACKSLASH: u16 = b'\\' as u16;
 
 fn separates(u: u16) -> bool {
@@ -14,15 +16,36 @@ pub fn without_trailing_separators(path: &[u16]) -> usize {
     path.iter().rposition(|&u| !separates(u)).map_or(0, |i| i + 1)
 }
 
-/// `RtlGetLengthWithoutLastFullDosOrNtPathElement`: up to and with the
-/// separator before the last element; 0 when nothing but a root or one
-/// element is there *(inferred)*.
-pub fn without_last_element(path: &[u16]) -> usize {
+/// `RtlGetLengthWithoutLastFullDosOrNtPathElement`: up to and with the first
+/// separator before the last element. *Inferred*, for phnt has only the name:
+/// a root or a server alone leaves the length of its `\??\`, `\\?\` or
+/// `\??\UNC\`, 0 without one; the one element of `\Device` leaves 0; and
+/// `None`, an error, is the answer for a path from the current directory. The
+/// review of D1167 found these in what Wine expects of the function.
+pub fn without_last_element(path: &[u16]) -> Option<usize> {
+    let prefix = prefix(path);
+    let rooted = prefix == 0 && path_type(path) == PathType::Rooted;
+    if !path.is_empty() && prefix == 0 && matches!(path_type(path), PathType::Relative | PathType::DriveRelative) {
+        return None;
+    }
     let end = without_trailing_separators(path);
     if end <= root(path) {
-        return 0;
+        return Some(prefix);
     }
-    path[..end].iter().rposition(|&u| separates(u)).map_or(0, |i| i + 1).max(root(path))
+    let cut = path[..end].iter().rposition(|&u| separates(u)).unwrap_or(0);
+    let cut = (without_trailing_separators(&path[..cut]) + 1).max(root(path));
+    Some(if rooted && cut == 1 { 0 } else { cut })
+}
+
+/// The length of `\??\` or `\\?\`, with the `UNC\` after it, 0 without.
+fn prefix(path: &[u16]) -> usize {
+    if ![r"\??\", r"\\?\"].iter().any(|p| starts_with(path, p)) {
+        0
+    } else if starts_with(&path[4..], r"UNC\") {
+        8
+    } else {
+        4
+    }
 }
 
 fn starts_with(path: &[u16], prefix: &str) -> bool {
@@ -45,21 +68,18 @@ fn root(path: &[u16]) -> usize {
         _ => None,
     };
     let share = |from: usize| after(from, 2).unwrap_or(path.len());
-    for prefix in [r"\??\", r"\\?\"] {
-        if starts_with(path, prefix) {
-            if starts_with(&path[4..], r"UNC\") {
-                return share(8);
-            }
-            return drive(4).unwrap_or(4);
-        }
+    match prefix(path) {
+        8 => share(8),
+        4 => drive(4).unwrap_or(4),
+        _ if starts_with(path, r"\\") => share(2),
+        _ => drive(0).unwrap_or(0),
     }
-    if starts_with(path, r"\\") { share(2) } else { drive(0).unwrap_or(0) }
 }
 
-/// The DOS form of an NT path, `RtlNtPathNameToDosPathName`'s: `\??\C:\x` is
-/// `C:\x`, `\??\UNC\server\share` is `\\server\share`; `None` for a path that
-/// has none, which stays as it is *(inferred)*. A `\` goes before the slice
-/// when the flag says so.
+/// The DOS form of an NT path, `RtlNtPathNameToDosPathName`'s: what follows
+/// `\??\`, and `\\server\share` for `\??\UNC\server\share`; `None` for a path
+/// without `\??\`, which stays as it is *(inferred)*. A `\` goes before the
+/// slice when the flag says so.
 pub fn dos_form(path: &[u16]) -> Option<(bool, &[u16])> {
     if !starts_with(path, r"\??\") {
         return None;
@@ -68,9 +88,7 @@ pub fn dos_form(path: &[u16]) -> Option<(bool, &[u16])> {
     if starts_with(rest, r"UNC\") {
         return Some((true, &rest[3..]));
     }
-    let drive = matches!(rest, [_, c] if *c == u16::from(b':'))
-        || matches!(rest, [_, c, s, ..] if *c == u16::from(b':') && *s == BACKSLASH);
-    drive.then_some((false, rest))
+    Some((false, rest))
 }
 
 /// `IMAGE_FILE_MACHINE_*`.
@@ -137,23 +155,34 @@ mod tests {
             (r"C:\dir\file.txt", r"C:\dir\"),
             (r"C:\dir\sub\", r"C:\dir\"),
             (r"C:\file", r"C:\"),
+            (r"C:\dir\\/file/", r"C:\dir\"),
             (r"C:\", ""),
-            ("C:", ""),
-            (r"dir\file", r"dir\"),
-            ("file", ""),
             ("", ""),
             (r"\??\C:\dir\file", r"\??\C:\dir\"),
             (r"\??\C:\file", r"\??\C:\"),
-            (r"\??\C:\", ""),
+            (r"\??\C:\", r"\??\"),
+            (r"\\?\D:\", r"\\?\"),
+            (r"\\?\D:\\x", r"\\?\D:\"),
             (r"\\server\share\dir", r"\\server\share\"),
             (r"\\server\share\", ""),
             (r"\\server\share", ""),
             (r"\??\UNC\server\share\dir\x", r"\??\UNC\server\share\dir\"),
             (r"\??\UNC\server\share\dir", r"\??\UNC\server\share\"),
+            (r"\??\UNC\server\share", r"\??\UNC\"),
+            (r"\??\UNC\machine", r"\??\UNC\"),
             (r"\Device\Disk\x", r"\Device\Disk\"),
+            (r"\Device", ""),
+            (r"\", ""),
         ] {
             let p = w(path);
-            assert_eq!(String::from_utf16_lossy(&p[..without_last_element(&p)]), left, "{path}");
+            assert_eq!(
+                without_last_element(&p).map(|n| String::from_utf16_lossy(&p[..n])).as_deref(),
+                Some(left),
+                "{path}"
+            );
+        }
+        for relative in [r"dir\file", "file", "D:", "D:file", "."] {
+            assert_eq!(without_last_element(&w(relative)), None, "{relative}");
         }
     }
 
@@ -168,7 +197,10 @@ mod tests {
         assert_eq!(form(r"\??\c:").as_deref(), Some("c:"));
         assert_eq!(form(r"\??\UNC\server\share\x").as_deref(), Some(r"\\server\share\x"));
         assert_eq!(form(r"\??\unc\s\t").as_deref(), Some(r"\\s\t"));
-        for none in [r"\Device\x", r"\??\pipe\x", r"C:\x", "", r"\??\", r"\??\C:x"] {
+        assert_eq!(form(r"\??\pipe\x").as_deref(), Some(r"pipe\x"));
+        assert_eq!(form(r"\??\Volume{1}\x").as_deref(), Some(r"Volume{1}\x"));
+        assert_eq!(form(r"\??\").as_deref(), Some(""));
+        for none in [r"\Device\x", r"\??", r"C:\x", ""] {
             assert_eq!(form(none), None, "{none}");
         }
     }

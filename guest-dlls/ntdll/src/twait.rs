@@ -80,11 +80,13 @@ extern "system" fn fire(_instance: Ptr, r: Ptr, _wait: Ptr, result: u32) {
     if load_u64(deregistered) == 0 {
         let timed_out = u64::from(result == WAIT_TIMEOUT);
         call2(field!(r, RegisteredWait.callback).read(), field!(r, RegisteredWait.context).read(), timed_out);
-        if field!(r, RegisteredWait.flags).read() & WT_EXECUTEONLYONCE == 0 && load_u64(deregistered) == 0 {
-            arm(r);
-        }
     }
+    // Before the wait is armed: another worker may run the next callback at
+    // once, and is the runner then.
     store_u64(runner, 0);
+    if field!(r, RegisteredWait.flags).read() & WT_EXECUTEONLYONCE == 0 && load_u64(deregistered) == 0 {
+        arm(r);
+    }
 }
 
 /// Wait for a running callback and give everything back.

@@ -26,6 +26,7 @@ typedef struct {
 
 NTP(RtlGetFullPathName_UstrEx, const Unicode *, Unicode *, Unicode *, Unicode **, SIZE_T *, BOOLEAN *, ULONG *,
     SIZE_T *);
+NT(ULONG) RtlDosSearchPath_U(const WCHAR *, const WCHAR *, const WCHAR *, ULONG, WCHAR *, WCHAR **);
 NTP(RtlDosSearchPath_Ustr, ULONG, const Unicode *, const Unicode *, const Unicode *, Unicode *, Unicode *,
     const Unicode **, SIZE_T *, SIZE_T *);
 NTP(RtlDosLongPathNameToNtPathName_U_WithStatus, const WCHAR *, Unicode *, WCHAR **, void *);
@@ -75,7 +76,12 @@ static void full_names(void) {
     BOOLEAN invalid = 7;
     EQUAL(RtlGetFullPathName_UstrEx(&name, &fixed, &dynamic, &used, &prefix, &invalid, &type, &required), 0);
     CHECK(used == &fixed && same(&fixed, L"C:\\dir\\file.txt"));
-    CHECK(prefix == 7 && !invalid && type == 2 && required == 32);
+    CHECK(prefix == 7 && !invalid && type == 2 && !required);
+    // No file part (inferred).
+    name = us(L"C:\\dir\\sub\\");
+    EQUAL(RtlGetFullPathName_UstrEx(&name, &fixed, NULL, &used, &prefix, NULL, NULL, NULL), 0);
+    EQUAL(prefix, 0);
+    name = us(L"C:/dir/./sub/../file.txt");
     // Too short: the dynamic string, else an error (inferred).
     fixed.MaximumLength = 30;
     EQUAL(RtlGetFullPathName_UstrEx(&name, &fixed, &dynamic, &used, NULL, NULL, NULL, NULL), 0);
@@ -94,11 +100,21 @@ static void search(const WCHAR *system) {
     wsprintfW(want, L"%s\\kernel32.dll", system);
     EQUAL(RtlDosSearchPath_Ustr(0, &path, &name, &dll, &fixed, NULL, &found, &prefix, &required), 0);
     CHECK(found == &fixed && same(&fixed, want) && prefix == (SIZE_T)lstrlenW(system) + 1);
-    CHECK(required == 2 * (SIZE_T)lstrlenW(want) + 2);
+    EQUAL(required, 0);
     EQUAL(RtlDosSearchPath_Ustr(0, &path, &name, &dll, NULL, &dynamic, &found, NULL, NULL), 0);
     CHECK(found == &dynamic && same(&dynamic, want));
     RtlFreeUnicodeString((UNICODE_STRING *)&dynamic);
-    // Not found, and the flags: inferred.
+    // Not found, a full name's extension and the flags: inferred.
+    WCHAR *dot = want + lstrlenW(want) - 4;
+    *dot = 0;
+    Unicode bare = us(want);
+    EQUAL(RtlDosSearchPath_Ustr(0, &path, &bare, &dll, &fixed, NULL, &found, NULL, NULL), 0);
+    CHECK(fixed.Length == bare.Length + 8);
+    EQUAL(RtlDosSearchPath_U(system, want, L".dll", sizeof room, room, NULL), 0);
+    *dot = '.';
+    Unicode full = us(want);
+    EQUAL(RtlDosSearchPath_Ustr(4, &path, &full, &dll, &fixed, NULL, &found, NULL, NULL), 0);
+    CHECK(same(&fixed, want));
     EQUAL(RtlDosSearchPath_Ustr(0, &path, &name, NULL, &fixed, NULL, &found, NULL, NULL), ST_NO_SUCH_FILE);
     EQUAL(RtlDosSearchPath_Ustr(0, &path, &dotted, NULL, &fixed, NULL, &found, NULL, NULL), 0);
     EQUAL(RtlDosSearchPath_Ustr(2, &path, &dotted, NULL, &fixed, NULL, &found, NULL, NULL), ST_NO_SUCH_FILE);
@@ -120,11 +136,13 @@ static void nt_names(void) {
         const WCHAR *nt, *dos, *part;
         ULONG type;
     } cases[] = {
-        {L"\\??\\C:\\dir\\file", L"C:\\dir\\file", L"file", 2},
-        {L"\\??\\UNC\\server\\share\\x", L"\\\\server\\share\\x", L"x", 1},
-        // Without a DOS form it stays (inferred).
-        {L"\\Device\\Null", L"\\Device\\Null", L"Null", 4},
-        {L"plain", L"plain", L"plain", 5},
+        // The disposition: 3 and 2 converted, 1 and 4 not (inferred).
+        {L"\\??\\C:\\dir\\file", L"C:\\dir\\file", L"file", 3},
+        {L"\\??\\UNC\\server\\share\\x", L"\\\\server\\share\\x", L"x", 2},
+        {L"\\??\\Volume{9}\\y", L"Volume{9}\\y", L"y", 3},
+        {L"\\Device\\Null", L"\\Device\\Null", L"Null", 1},
+        {L"plain", L"plain", L"plain", 1},
+        {L"E:\\z", L"E:\\z", L"z", 4},
     };
     for (size_t i = 0; i < COUNT(cases); i++) {
         WCHAR room[64];
@@ -140,17 +158,20 @@ static void nt_names(void) {
 static void lengths(void) {
     static const struct {
         const WCHAR *path;
-        ULONG trailing, last;
+        ULONG trailing, last, status;
     } cases[] = {
         {L"C:\\dir\\file", 11, 7}, {L"C:\\dir\\sub\\/", 10, 7}, {L"\\??\\C:\\dir", 10, 7},
-        {L"C:\\dir", 6, 3},        {L"C:\\", 2, 0},            {L"file", 4, 0},
+        {L"C:\\dir", 6, 3},        {L"C:\\", 2, 0},            {L"file", 4, 0, ST_INVALID_PARAMETER},
+        // Inferred: a prefix stays, a device's name does not.
+        {L"\\\\?\\E:\\", 6, 4},    {L"\\??\\UNC\\s", 9, 8}, {L"\\Dev", 4, 0},
+        {L"E:\\a\\\\b", 7, 5},      {L"E:a", 3, 0, ST_INVALID_PARAMETER},
     };
     for (size_t i = 0; i < COUNT(cases); i++) {
         Unicode path = us(cases[i].path);
         ULONG n = 99;
         EQUAL(RtlGetLengthWithoutTrailingPathSeperators(0, &path, &n), 0);
         EQUAL(n, cases[i].trailing);
-        EQUAL(RtlGetLengthWithoutLastFullDosOrNtPathElement(0, &path, &n), 0);
+        EQUAL(RtlGetLengthWithoutLastFullDosOrNtPathElement(0, &path, &n), cases[i].status);
         EQUAL(n, cases[i].last); // a root's: inferred
     }
     Unicode path = us(L"C:\\dir");
@@ -192,6 +213,13 @@ static void images(const WCHAR *windows, const WCHAR *system) {
         slash--;
     lstrcpyW(slash, L"thing.DLL");
     CHECK(same(&real, self));
+    RtlFreeUnicodeString((UNICODE_STRING *)&real);
+    RtlFreeUnicodeString((UNICODE_STRING *)&local);
+
+    // A first dot begins no extension (inferred).
+    name = us(L".rc"), real = local = (Unicode){0};
+    EQUAL(RtlComputePrivatizedDllName_U(&name, &real, &local), 0);
+    CHECK(!lstrcmpW(real.Buffer + real.Length / 2 - 7, L".rc.DLL"));
     RtlFreeUnicodeString((UNICODE_STRING *)&real);
     RtlFreeUnicodeString((UNICODE_STRING *)&local);
 

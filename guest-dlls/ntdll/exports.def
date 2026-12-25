@@ -12,7 +12,9 @@
 ; with DLL_THREAD_ATTACH through it, under a handler that ends the callback
 ; on an exception it does not handle (D981). minwine_dll_notification is a
 ; fifth: the runtime tells it of each DLL loaded and unloaded, for
-; LdrRegisterDllNotification (D1167). Each `ZwX = NtX` line is also
+; LdrRegisterDllNotification (D1167). minwine_dll_directories is a sixth:
+; kernelbase's LoadLibraryEx has LdrGetDllPath's directories from it as a
+; list, for a data file (D1167). Each `ZwX = NtX` line is also
 ; a system call export (D1029): guest-build gives both names one 32-byte
 ; stub of Windows' shape, `mov r10, rcx; mov eax, N`, then a jump to the Rust
 ; function NtX, numbered in byte order of the Zw* names (D953's numbers).
@@ -545,6 +547,7 @@ _setjmpex
 longjmp
 minwine_call_init_routine
 minwine_call_tls_callback
+minwine_dll_directories
 minwine_dll_notification
 minwine_raw_syscall
 minwine_report_unhandled

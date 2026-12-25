@@ -42,6 +42,55 @@ static VOID CALLBACK priority(TP_CALLBACK_INSTANCE *instance, void *context, TP_
     *(int *)context = GetThreadPriority(GetCurrentThread());
 }
 
+// A repeating wait on an object that stays signalled: its callbacks follow one
+// another at once, on any worker, until one ends the wait.
+static struct {
+    HANDLE wait, ended;
+    LONG left;
+    DWORD error;
+} again;
+static VOID CALLBACK until_done(void *context, BOOLEAN timed_out) {
+    (void)context;
+    (void)timed_out;
+    if (InterlockedDecrement(&again.left))
+        return;
+    while (!again.wait)
+        SwitchToThread();
+    // Its own wait: never waited for, whatever is asked.
+    again.error = UnregisterWaitEx(again.wait, INVALID_HANDLE_VALUE) ? 0 : GetLastError();
+    SetEvent(again.ended);
+}
+static void repeating(void) {
+    HANDLE signalled = CreateEventW(NULL, TRUE, TRUE, NULL), wait;
+    again.ended = CreateEventW(NULL, FALSE, FALSE, NULL);
+    int pending = 0, rounds = 0;
+    for (; rounds < 300; rounds++) {
+        again.wait = NULL, again.left = 1 + rounds % 40;
+        if (!RegisterWaitForSingleObject(&wait, signalled, until_done, NULL, INFINITE, WT_EXECUTEDEFAULT))
+            break;
+        InterlockedExchangePointer(&again.wait, wait);
+        if (WaitForSingleObject(again.ended, 10000))
+            break;
+        pending += again.error == ERROR_IO_PENDING;
+    }
+    EQUAL(rounds, 300);
+    EQUAL(pending, 300);
+    // And ended from outside while the callbacks run.
+    for (rounds = 0; rounds < 300; rounds++) {
+        again.left = 0;
+        RegisterWaitForSingleObject(&wait, signalled, until_done, NULL, INFINITE, WT_EXECUTEDEFAULT);
+        if (rounds % 3)
+            Sleep(0);
+        if (!UnregisterWaitEx(wait, INVALID_HANDLE_VALUE))
+            break;
+        LONG after = again.left;
+        SwitchToThread();
+        if (after != again.left)
+            break;
+    }
+    EQUAL(rounds, 300);
+}
+
 int main(void) {
     CHECK(IMPORT(RtlCreateTimerQueue) && IMPORT(RtlDeleteTimerQueueEx) && IMPORT(RtlSetTimer) &&
           IMPORT(RtlCancelTimer) && IMPORT(RtlSetThreadPoolStartFunc) && IMPORT(RtlQueueWorkItem) &&
@@ -50,6 +99,8 @@ int main(void) {
         return checked();
     inside = CreateEventW(NULL, FALSE, FALSE, NULL);
     leave = CreateEventW(NULL, TRUE, FALSE, NULL);
+
+    repeating();
 
     HANDLE queue, timer;
     EQUAL(RtlCreateTimerQueue(&queue), 0);

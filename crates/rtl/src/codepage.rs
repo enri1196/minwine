@@ -2,8 +2,8 @@
 //! D1167): a `CPTABLEINFO` (phnt, ntifs.h) that points into the words of an
 //! NLS code page file.
 //!
-//! The file's words, as Windows' `RtlInitCodePageTable` readers use them: a
-//! header (its size in words, the code page, the bytes of its longest
+//! The file's words (a rule seen only by running Wine, whose tables Windows'
+//! programs read): a header (its size in words, the code page, the bytes of its longest
 //! character, four default characters, twelve lead byte limits), the count
 //! of words from the next one to the reverse table, 256 characters, a count
 //! of glyphs with as many words behind it, and the count and offsets of the

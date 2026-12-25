@@ -96,6 +96,10 @@ int main(void) {
     dll_paths("as it starts");
     s = LdrGetDllPath(L"x.dll", 0x100, &path, &(WCHAR *){0});
     show("a bare name, 100", s, path);
+    s = LdrGetDllPath(L"x.dll", 8, &path, &(WCHAR *){0});
+    show("a bare name, 8", s, path);
+    s = LdrGetDllPath(L"sub/x.dll", 8, &path, &(WCHAR *){0});
+    show("a name without \\, 8", s, path);
     void *cookie = NULL;
     lstrcpyW(place, windows);
     lstrcatW(place, L"\\system32");
@@ -119,6 +123,8 @@ int main(void) {
     s = RtlGetSearchPath(&path);
     show("search, safe", s, path);
     printf("mode 8001: %lx\n", RtlSetSearchPathMode(0x8001));
+    printf("mode 8001 again: %lx\n", RtlSetSearchPathMode(0x8001));
+    printf("mode 1: %lx\n", RtlSetSearchPathMode(1));
     printf("mode 10000: %lx\n", RtlSetSearchPathMode(0x10000));
 
     WCHAR list[2 * MAX_PATH], one[MAX_PATH];
@@ -133,6 +139,9 @@ int main(void) {
     find(list, L"kernel32.dll", NULL, base + 44);
     find(list, L"kernel32.dll", NULL, base + 46);
     find(windows, L"system32\\kernel32.dll", NULL, base + 100);
+    wsprintfW(one, L"%s\\kernel32", place);
+    _wcslwr(one);
+    find(L"C:\\nosuch", one, L".dll", base + 100);
     wsprintfW(one, L"%s\\kernel32.dll", place);
     printf("a full name: %d\n", RtlDosSearchPath_U(L"C:\\nosuch", one, NULL, sizeof list, list, NULL) ==
                                     2 * (ULONG)wcslen(one));

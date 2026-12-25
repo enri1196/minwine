@@ -48,8 +48,9 @@ static void v4_parse(const char *s) {
         LONG q = RtlIpv4StringToAddressW(wide, strict, &wend, &w);
         printf(" %s %08lx ", strict ? "strict" : "any", r);
         if (!r)
-            hex(&a, 4), printf(" left '%s'", end);
-        printf("%s", r == q && (r || (!memcmp(&a, &w, 4) && lstrlenA(end) == lstrlenW(wend))) ? "" : " W differs");
+            hex(&a, 4), printf(" ");
+        printf("left '%s'", end);
+        printf("%s", r == q && (r || !memcmp(&a, &w, 4)) && lstrlenA(end) == lstrlenW(wend) ? "" : " W differs");
         USHORT port = 0xEEEE, wport = 0xEEEE;
         memset(&a, 0xEE, 4), memset(&w, 0xEE, 4);
         r = RtlIpv4StringToAddressExA(s, strict, &a, &port);
@@ -73,8 +74,9 @@ static void v6_parse(const char *s) {
     LONG q = RtlIpv6StringToAddressW(wide, &wend, &w);
     printf("v6 '%s': %08lx ", s, r);
     if (!r)
-        hex(&a, 16), printf(" left '%s'", end);
-    printf("%s", r == q && (r || (!memcmp(&a, &w, 16) && lstrlenA(end) == lstrlenW(wend))) ? "" : " W differs");
+        hex(&a, 16), printf(" ");
+    printf("left '%s'", end);
+    printf("%s", r == q && (r || !memcmp(&a, &w, 16)) && lstrlenA(end) == lstrlenW(wend) ? "" : " W differs");
     ULONG scope = 77, wscope = 77;
     USHORT port = 0xEEEE, wport = 0xEEEE;
     r = RtlIpv6StringToAddressExA(s, &a, &scope, &port);
@@ -133,7 +135,7 @@ int main(void) {
         "0xC0.0x0.0x2.0x21", "0300.0.02.041", "0xC0000221", "030000001041", "0x", "0xg", "09.1.1.1", "192.0.2.08", "192.0.2.0",
         // Parts out of range or missing.
         "256.1.1.1", "192.0.2.300", "192.0.2", "192..2.1", ".192.0.2.1", "192.0.2.", "", "host", "-1.2.3.4", " 192.0.2.1", "1920.0.2.1",
-        "192.0.2.0001", "192.0.2.1a", "0", "00",
+        "192.0.2.0001", "192.0.2.1a", "0", "00", "192.017x", "0578.1", "7.", ".", "0x7.0x", "192.0.2.4294967299",
         // A port.
         "192.0.2.33:80", "192.0.2.33:65535", "192.0.2.33:0x1F90", "192.0.2.33:0120",
         "192.0.2.33 80", "3405803777:443",
@@ -153,7 +155,7 @@ int main(void) {
         // Learn's malformed "::::", and other text after an address.
         "::::", "2001:db8::1::2", "2001:db8::1/64", "2001:db8::1 z", "1:2:3:4:5:6:7:8:9", "1:2:3:4:5:6:7:8:", "2001:db8::12345", "2001:db8::g",
         // Not addresses.
-        "", ":", ":1", "1:2:3:4:5:6:7", "12345::", "g::1", "2001:db8:", "198.51.100.9", "1:2:3:4:5:6:7:8g", "1::2:",
+        "", ":", ":1", "1:2:3:4:5:6:7", "g::1", "7:6:", "7:q", "::7:", "::7.7", "::7.7.7.777", "::7.7.7.x", "2001:db8:", "198.51.100.9", "1:2:3:4:5:6:7:8g", "1::2:",
         // A scope and a port.
         "fe80::5%9", "fe80::5%", "fe80::5%4294967295", "fe80::5%4294967296", "fe80::5%eth0", "fe80::5%0x1", "fe80::5%007", "fe80::5%0", "fe80::5%10", "fe80::5%9 ",
         "[fe80::5]", "[fe80::5%9]:8080", "[fe80::5]:0x50", "[fe80::5]:010", "[fe80::5]:65536", "[fe80::5]:", "[fe80::5", "fe80::5]", "fe80::5:",

@@ -13,6 +13,7 @@ use nt_types::{NtStatus, Ptr, narrow, wide};
 use crate::image::entry_for;
 use crate::ptr::{addr_of, call3, write_ptr};
 use crate::shared_list::SharedList;
+use crate::stubs;
 
 /// `LDR_DLL_LOADED_NOTIFICATION_DATA`, `LDR_DLL_UNLOADED_NOTIFICATION_DATA`.
 #[repr(C)]
@@ -30,6 +31,23 @@ struct NotificationData {
 struct Notified {
     function: u64,
     context: u64,
+}
+
+/// The loader lock, taken by this thread.
+struct LoaderLock(u64);
+
+impl LoaderLock {
+    fn take() -> LoaderLock {
+        let mut cookie = 0u64;
+        stubs::LdrLockLoaderLock(0, 0, narrow(addr_of(&mut cookie)));
+        LoaderLock(cookie)
+    }
+}
+
+impl Drop for LoaderLock {
+    fn drop(&mut self) {
+        stubs::LdrUnlockLoaderLock(0, narrow(self.0));
+    }
 }
 
 static NOTIFIED: SharedList<Notified> = SharedList::new();
@@ -52,10 +70,16 @@ pub extern "system" fn LdrRegisterDllNotification(flags: u32, function: Ptr, con
 }
 
 /// `NTSTATUS LdrUnregisterDllNotification(PVOID Cookie)`: a cookie not in use
-/// is `STATUS_DLL_NOT_FOUND`.
+/// is `STATUS_DLL_NOT_FOUND`. Under the loader lock, which the notices are
+/// given under: no notice reaches the function once this has returned. A
+/// function may end its own, for its thread has the lock.
 #[unsafe(no_mangle)]
 pub extern "system" fn LdrUnregisterDllNotification(cookie: Ptr) -> u32 {
-    match NOTIFIED.take(|c, _| c == wide(cookie)) {
+    let taken = {
+        let _lock = LoaderLock::take();
+        NOTIFIED.take(|c, _| c == wide(cookie))
+    };
+    match taken {
         Some(_) => NtStatus::SUCCESS.to_raw(),
         None => NtStatus::DLL_NOT_FOUND.to_raw(),
     }

@@ -97,6 +97,12 @@ static void ports(void) {
     CHECK(end && !lstrcmpW(end, L":0"));
     EQUAL(RtlIpv6StringToAddressW(L"2001:db8::0x7.0.0.1", &end, &v6), 0);
     CHECK(end && !lstrcmpW(end, L"x7.0.0.1") && !((UCHAR *)&v6)[15]);
+    // Inferred, for Wine does otherwise: a hexadecimal part's low 32 bits
+    // count, and a group too long is passed over.
+    EQUAL(RtlIpv4StringToAddressW(L"203.0x500000007", FALSE, &end, &v4), 0);
+    CHECK(end && !*end && !memcmp(&v4, "\xCB\0\0\x07", 4));
+    EQUAL(RtlIpv6StringToAddressW(L"fedcb::9", &end, &v6), ST_INVALID_PARAMETER);
+    CHECK(end && !lstrcmpW(end, L"::9"));
 }
 
 static void guids(void) {
@@ -273,6 +279,9 @@ static void text_kinds(void) {
     EQUAL(tests(words, 18, IS_TEXT_UNICODE_CONTROLS | IS_TEXT_UNICODE_SIGNATURE, TRUE), IS_TEXT_UNICODE_CONTROLS);
     EQUAL(tests("\0t\0w\0o\0 ", 8, IS_TEXT_UNICODE_REVERSE_ASCII16, FALSE), IS_TEXT_UNICODE_REVERSE_ASCII16);
     EQUAL(tests(L"\xFFFEz", 4, IS_TEXT_UNICODE_REVERSE_SIGNATURE, FALSE), IS_TEXT_UNICODE_REVERSE_SIGNATURE);
+    // A text's terminator is no illegal character, nor ASCII (inferred).
+    EQUAL(tests(words, 20, IS_TEXT_UNICODE_ILLEGAL_CHARS | IS_TEXT_UNICODE_ASCII16, FALSE), 0);
+    CHECK(RtlIsTextUnicode(words, 20, NULL));
     EQUAL(tests(L"z\xFFFF", 4, IS_TEXT_UNICODE_ILLEGAL_CHARS, FALSE), IS_TEXT_UNICODE_ILLEGAL_CHARS);
     EQUAL(tests(words, 17, IS_TEXT_UNICODE_ODD_LENGTH, FALSE), IS_TEXT_UNICODE_ODD_LENGTH);
     // The text of Learn's remark.

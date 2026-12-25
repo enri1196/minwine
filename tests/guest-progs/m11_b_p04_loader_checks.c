@@ -131,6 +131,67 @@ static void notifications(void) {
     EQUAL(seen_count, 3);
 }
 
+static void *own;
+static LONG told, late, over;
+static void CALLBACK once(ULONG reason, const Notification *n, void *context) {
+    (void)reason;
+    (void)n;
+    (void)context;
+    told++;
+    CHECK(!LdrUnregisterDllNotification(own));
+}
+static void CALLBACK slowly(ULONG reason, const Notification *n, void *context) {
+    (void)reason;
+    (void)n;
+    (void)context;
+    Sleep(1);
+    if (over)
+        InterlockedIncrement(&late);
+}
+static DWORD WINAPI loads(void *stop) {
+    while (WaitForSingleObject(stop, 0))
+        FreeLibrary(LoadLibraryA(DLL));
+    return 0;
+}
+// A function may end its own notices, and gets none once another thread's call
+// that ends them is back.
+static void ending(void) {
+    EQUAL(LdrRegisterDllNotification(0, once, NULL, &own), 0);
+    FreeLibrary(LoadLibraryA(DLL));
+    EQUAL(told, 1);
+    HANDLE stop = CreateEventW(NULL, TRUE, FALSE, NULL), thread = CreateThread(NULL, 0, loads, stop, 0, NULL);
+    for (int i = 0; i < 60; i++) {
+        void *cookie;
+        InterlockedExchange(&over, 0);
+        EQUAL(LdrRegisterDllNotification(0, slowly, NULL, &cookie), 0);
+        Sleep(i % 4);
+        EQUAL(LdrUnregisterDllNotification(cookie), 0);
+        InterlockedExchange(&over, 1);
+        Sleep(3);
+    }
+    SetEvent(stop);
+    WaitForSingleObject(thread, INFINITE);
+    EQUAL(late, 0);
+}
+
+// A directory of the search with a `;` in its name is one directory.
+static void semicolon(void) {
+    WCHAR dir[MAX_PATH], from[MAX_PATH], to[MAX_PATH + 16];
+    GetTempPathW(MAX_PATH, dir);
+    lstrcatW(dir, L"p04;dir");
+    CreateDirectoryW(dir, NULL);
+    GetModuleFileNameW(NULL, from, MAX_PATH);
+    wsprintfW(to, L"%s\\p04data.dll", dir);
+    CHECK(CopyFileW(from, to, FALSE));
+    DLL_DIRECTORY_COOKIE cookie = AddDllDirectory(dir);
+    HMODULE data = LoadLibraryExW(L"p04data.dll", NULL, LOAD_LIBRARY_AS_DATAFILE | LOAD_LIBRARY_SEARCH_USER_DIRS);
+    CHECK(data != NULL);
+    FreeLibrary(data);
+    RemoveDllDirectory(cookie);
+    DeleteFileW(to);
+    RemoveDirectoryW(dir);
+}
+
 static void callouts(void) {
     EQUAL(RtlIsThreadWithinLoaderCallout(), 0);
     LdrFastFailInLoaderCallout();
@@ -352,6 +413,8 @@ int main(int argc, char **argv) {
     CHECK(IMPORT(LdrAddLoadAsDataTable) && IMPORT(LdrGetKnownDllSectionHandle) &&
           IMPORT(LdrSetAppCompatDllRedirectionCallback));
     notifications();
+    ending();
+    semicolon();
     callouts();
     modules();
     relocations();
