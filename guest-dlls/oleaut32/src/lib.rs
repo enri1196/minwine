@@ -17,6 +17,7 @@ mod grid;
 mod imports;
 mod locale;
 mod safearray;
+mod time;
 mod variant;
 
 use nt_types::Ptr;

@@ -474,9 +474,8 @@ pub fn round_cy(c: i64, places: u32) -> Result<i64, u32> {
 
 /// The order of two values, `None` with a NULL. No string is among them.
 pub fn compare(l: Val, r: Val) -> Result<Option<Ordering>, u32> {
-    match (native(l)?, native(r)?) {
-        (Val::Error(a), Val::Error(b)) => return Ok(Some(a.cmp(&b))),
-        _ => {}
+    if let (Val::Error(a), Val::Error(b)) = (native(l)?, native(r)?) {
+        return Ok(Some(a.cmp(&b)));
     }
     let l = language(l).ok_or(hr::DISP_E_TYPEMISMATCH)?;
     let r = language(r).ok_or(hr::DISP_E_TYPEMISMATCH)?;

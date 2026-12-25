@@ -1,0 +1,205 @@
+date 0: ok 1899-12-30/6 0:0:0.0 day 364 | 1 1899-12-30/6 0:0:0.0 | 0
+date 1: ok 1899-12-31/0 0:0:0.0 day 365 | 1 1899-12-31/0 0:0:0.0 | 0
+date 2: ok 1900-1-1/1 0:0:0.0 day 1 | 1 1900-1-1/1 0:0:0.0 | 0
+date 2.5: ok 1900-1-1/1 12:0:0.0 day 1 | 1 1900-1-1/1 12:0:0.0 | 0
+date -1.25: ok 1899-12-29/5 6:0:0.0 day 363 | 1 1899-12-29/5 6:0:0.0 | 0
+date 59: ok 1900-2-27/2 0:0:0.0 day 58 | 1 1900-2-27/2 0:0:0.0 | 0
+date 60: ok 1900-2-28/3 0:0:0.0 day 59 | 1 1900-2-28/3 0:0:0.0 | 0
+date 61: ok 1900-3-1/4 0:0:0.0 day 60 | 1 1900-3-1/4 0:0:0.0 | 0
+date 0.75: ok 1899-12-30/6 18:0:0.0 day 364 | 1 1899-12-30/6 18:0:0.0 | 0
+date 36526: ok 2000-1-1/6 0:0:0.0 day 1 | 1 2000-1-1/6 0:0:0.0 | 1 2821 0000 1 36526
+date 36526.999: ok 2000-1-1/6 23:58:34.0 day 1 | 1 2000-1-1/6 23:58:34.0 | 1 2821 bf51 1 36526.999
+date 36584: ok 2000-2-28/1 0:0:0.0 day 59 | 1 2000-2-28/1 0:0:0.0 | 1 285c 0000 1 36584
+date 36585.12346: ok 2000-2-29/2 2:57:47.0 day 60 | 1 2000-2-29/2 2:57:47.0 | 1 285d 1737 1 36585.12345
+date 2958465: ok 9999-12-31/5 0:0:0.0 day 365 | 1 9999-12-31/5 0:0:0.0 | 0
+date 2958465.999: ok 9999-12-31/5 23:58:34.0 day 365 | 1 9999-12-31/5 23:58:34.0 | 0
+date 2958466: invalidarg | 0 | 0
+date -657434: ok 100-1-1/5 0:0:0.0 day 1 | 1 100-1-1/5 0:0:0.0 | 0
+date -657434.5: ok 100-1-1/5 12:0:0.0 day 1 | 1 100-1-1/5 12:0:0.0 | 0
+date -657435: invalidarg | 0 | 0
+date 45000.00001: ok 2023-3-15/3 0:0:0.0 day 74 | 1 2023-3-15/3 0:0:0.0 | 1 566f 0000 1 45000
+date 1e+10: invalidarg | 0 | 0
+date -0.5: ok 1899-12-30/6 12:0:0.0 day 364 | 1 1899-12-30/6 12:0:0.0 | 0
+date 73050.9999: ok 2099-12-31/4 23:59:51.0 day 365 | 1 2099-12-31/4 23:59:51.0 | 1 ef9f bf79 1 73050.99988
+date 73051.5: ok 2100-1-1/5 12:0:0.0 day 1 | 1 2100-1-1/5 12:0:0.0 | 0
+date 29221: ok 1980-1-1/2 0:0:0.0 day 1 | 1 1980-1-1/2 0:0:0.0 | 1 0021 0000 1 29221
+parts 2001-2-29/0 0:0:0.0: 1 36951 ok 36951 ok 0 ok 36951
+parts 2001-2-0/0 0:0:0.0: 1 36922 ok 36922 ok 0 ok 36922
+parts 2001-4-31/0 0:0:0.0: 1 37012 ok 37012 ok 0 ok 37012
+parts 2000-2-29/0 23:59:59.999: 1 36585.99999 ok 36585.99999 ok 0.9999884259 ok 36585
+parts 1899-12-30/0 6:0:0.0: 1 0.25 ok 0.25 ok 0.25 ok 0
+parts 1899-12-29/0 6:0:0.0: 1 -1.25 ok -1.25 ok 0.25 ok -1
+parts 1601-1-1/0 12:30:15.0: 1 -109205.521 ok -109205.521 ok 0.5210069444 ok -109205
+parts 9999-12-31/0 23:59:59.0: 1 2958466 ok 2958466 ok 0.9999884259 ok 2958465
+parts 100-1-1/0 0:0:0.0: 1 -657434 ok -657434 ok 0 ok -657434
+parts 25-6-15/0 0:0:0.0: 1 45823 ok 45823 ok 0 ok 45823
+parts 75-6-15/0 0:0:0.0: 1 27560 ok 27560 ok 0 ok 27560
+parts 2001-1-1/6 0:0:0.0: 1 36892 ok 36892 ok 0 ok 36892
+dos 0021 0000: 1 29221
+dos 2c5d 6000: 1 37316.5
+dos 2c40 bf7d: 1 37287.99998
+dos 2da1 0000: 0
+dos 2c21 c000: 0
+dos 2c21 07a0: 0
+dos 2c21 001e: 0
+dos ef9f bf7d: 1 73050.99998
+parse [0] 1fff: ok 1/0/1/0/0 0 I1 0 UI1 0 I2 0 UI2 0 I4 0 UI4 0 I8 0 UI8 0 R4 0 R8 0 CY 0 DEC 0 I2|I4|R8->2 0 I4|DEC->3 0 CY|R8->5 0
+parse [0] 0: ok 1/0/1/0/0 0
+parse [0] fff: ok 1/0/1/0/0 0
+parse [0] 300: ok 1/0/1/0/0 0
+parse [0] 41: ok 1/0/1/0/0 0
+parse [000] 1fff: ok 1/0/3/0/0 0 I1 0 UI1 0 I2 0 UI2 0 I4 0 UI4 0 I8 0 UI8 0 R4 0 R8 0 CY 0 DEC 0 I2|I4|R8->2 0 I4|DEC->3 0 CY|R8->5 0
+parse [000] 0: ok 1/0/3/0/0 0
+parse [000] fff: ok 1/0/3/0/0 0
+parse [000] 300: ok 1/0/3/0/0 0
+parse [000] 41: ok 1/0/3/0/0 0
+parse [12] 1fff: ok 2/0/2/0/0 12 I1 12 UI1 12 I2 12 UI2 12 I4 12 UI4 12 I8 12 UI8 12 R4 12 R8 12 CY 12 DEC 12 I2|I4|R8->2 12 I4|DEC->3 12 CY|R8->5 12
+parse [12] 0: ok 2/0/2/0/0 12
+parse [12] fff: ok 2/0/2/0/0 12
+parse [12] 300: ok 2/0/2/0/0 12
+parse [12] 41: ok 2/0/2/0/0 12
+parse [  12  ] 1fff: ok 2/3/6/0/0 12 I1 12 UI1 12 I2 12 UI2 12 I4 12 UI4 12 I8 12 UI8 12 R4 12 R8 12 CY 12 DEC 12 I2|I4|R8->2 12 I4|DEC->3 12 CY|R8->5 12
+parse [  12  ] 0: mismatch
+parse [  12  ] fff: ok 2/3/6/0/0 12
+parse [  12  ] 300: mismatch
+parse [  12  ] 41: ok 2/1/4/0/0 12
+parse [-12] 1fff: ok 2/10010/3/0/0 12 I1 -12 UI1 overflow I2 -12 UI2 overflow I4 -12 UI4 overflow I8 -12 UI8 overflow R4 -12 R8 -12 CY -12 DEC -12 I2|I4|R8->2 -12 I4|DEC->3 -12 CY|R8->5 -12
+parse [-12] 0: mismatch
+parse [-12] fff: ok 2/10010/3/0/0 12
+parse [-12] 300: mismatch
+parse [-12] 41: mismatch
+parse [12-] 1fff: ok 2/10020/3/0/0 12 I1 -12 UI1 overflow I2 -12 UI2 overflow I4 -12 UI4 overflow I8 -12 UI8 overflow R4 -12 R8 -12 CY -12 DEC -12 I2|I4|R8->2 -12 I4|DEC->3 -12 CY|R8->5 -12
+parse [12-] 0: ok 2/0/2/0/0 12
+parse [12-] fff: ok 2/10020/3/0/0 12
+parse [12-] 300: ok 2/0/2/0/0 12
+parse [12-] 41: ok 2/0/2/0/0 12
+parse [+12] 1fff: ok 2/4/3/0/0 12 I1 12 UI1 12 I2 12 UI2 12 I4 12 UI4 12 I8 12 UI8 12 R4 12 R8 12 CY 12 DEC 12 I2|I4|R8->2 12 I4|DEC->3 12 CY|R8->5 12
+parse [+12] 0: mismatch
+parse [+12] fff: ok 2/4/3/0/0 12
+parse [+12] 300: mismatch
+parse [+12] 41: mismatch
+parse [12+] 1fff: ok 2/8/3/0/0 12 I1 12 UI1 12 I2 12 UI2 12 I4 12 UI4 12 I8 12 UI8 12 R4 12 R8 12 CY 12 DEC 12 I2|I4|R8->2 12 I4|DEC->3 12 CY|R8->5 12
+parse [12+] 0: ok 2/0/2/0/0 12
+parse [12+] fff: ok 2/8/3/0/0 12
+parse [12+] 300: ok 2/0/2/0/0 12
+parse [12+] 41: ok 2/0/2/0/0 12
+parse [(12)] 1fff: ok 2/10080/4/0/0 12 I1 -12 UI1 overflow I2 -12 UI2 overflow I4 -12 UI4 overflow I8 -12 UI8 overflow R4 -12 R8 -12 CY -12 DEC -12 I2|I4|R8->2 -12 I4|DEC->3 -12 CY|R8->5 -12
+parse [(12)] 0: mismatch
+parse [(12)] fff: ok 2/10080/4/0/0 12
+parse [(12)] 300: mismatch
+parse [(12)] 41: mismatch
+parse [(12] 1fff: mismatch
+parse [(12] 0: mismatch
+parse [(12] fff: mismatch
+parse [(12] 300: mismatch
+parse [(12] 41: mismatch
+parse [$12] 1fff: ok 2/400/3/0/0 12 I1 12 UI1 12 I2 12 UI2 12 I4 12 UI4 12 I8 12 UI8 12 R4 12 R8 12 CY 12 DEC 12 I2|I4|R8->2 12 I4|DEC->3 12 CY|R8->5 12
+parse [$12] 0: mismatch
+parse [$12] fff: ok 2/400/3/0/0 12
+parse [$12] 300: mismatch
+parse [$12] 41: mismatch
+parse [$1,234.50] 1fff: ok 5/700/9/0/-1 12345 I1 overflow UI1 overflow I2 1234 UI2 1234 I4 1234 UI4 1234 I8 1234 UI8 1234 R4 1234.5 R8 1234.5 CY 1234.5 DEC 1234.5 I2|I4|R8->5 1234.5 I4|DEC->14 1234.5 CY|R8->5 1234.5
+parse [$1,234.50] 0: mismatch
+parse [$1,234.50] fff: ok 5/700/9/0/-1 12345
+parse [$1,234.50] 300: mismatch
+parse [$1,234.50] 41: mismatch
+parse [-$12.5] 1fff: ok 3/10510/6/0/-1 125 I1 -12 UI1 overflow I2 -12 UI2 overflow I4 -12 UI4 overflow I8 -12 UI8 overflow R4 -12.5 R8 -12.5 CY -12.5 DEC -12.5 I2|I4|R8->5 -12.5 I4|DEC->14 -12.5 CY|R8->5 -12.5
+parse [-$12.5] 0: mismatch
+parse [-$12.5] fff: ok 3/10510/6/0/-1 125
+parse [-$12.5] 300: mismatch
+parse [-$12.5] 41: mismatch
+parse [1,234,567] 1fff: ok 7/200/9/0/0 1234567 I1 overflow UI1 overflow I2 overflow UI2 overflow I4 1234567 UI4 1234567 I8 1234567 UI8 1234567 R4 1.23457e+06 R8 1.23457e+06 CY 1234567 DEC 1234567 I2|I4|R8->3 1234567 I4|DEC->3 1234567 CY|R8->5 1.23457e+06
+parse [1,234,567] 0: ok 1/0/1/0/0 1
+parse [1,234,567] fff: ok 7/200/9/0/0 1234567
+parse [1,234,567] 300: ok 7/200/9/0/0 1234567
+parse [1,234,567] 41: ok 1/0/1/0/0 1
+parse [0.0050] 1fff: ok 1/100/6/0/-3 5 I1 0 UI1 0 I2 0 UI2 0 I4 0 UI4 0 I8 0 UI8 0 R4 0.005 R8 0.005 CY 0.005 DEC 0.005 I2|I4|R8->5 0.005 I4|DEC->14 0.005 CY|R8->5 0.005
+parse [0.0050] 0: ok 1/0/1/0/0 0
+parse [0.0050] fff: ok 1/100/6/0/-3 5
+parse [0.0050] 300: ok 1/100/6/0/-3 5
+parse [0.0050] 41: ok 1/0/1/0/0 0
+parse [100000] 1fff: ok 1/0/6/0/5 1 I1 overflow UI1 overflow I2 overflow UI2 overflow I4 100000 UI4 100000 I8 100000 UI8 100000 R4 100000 R8 100000 CY 100000 DEC 100000 I2|I4|R8->3 100000 I4|DEC->3 100000 CY|R8->5 100000
+parse [100000] 0: ok 1/0/6/0/5 1
+parse [100000] fff: ok 1/0/6/0/5 1
+parse [100000] 300: ok 1/0/6/0/5 1
+parse [100000] 41: ok 1/0/6/0/5 1
+parse [1e5] 1fff: ok 1/800/3/0/5 1 I1 overflow UI1 overflow I2 overflow UI2 overflow I4 100000 UI4 100000 I8 100000 UI8 100000 R4 100000 R8 100000 CY 100000 DEC 100000 I2|I4|R8->3 100000 I4|DEC->3 100000 CY|R8->5 100000
+parse [1e5] 0: ok 1/0/1/0/0 1
+parse [1e5] fff: ok 1/800/3/0/5 1
+parse [1e5] 300: ok 1/0/1/0/0 1
+parse [1e5] 41: ok 1/0/1/0/0 1
+parse [1E-3] 1fff: ok 1/800/4/0/-3 1 I1 0 UI1 0 I2 0 UI2 0 I4 0 UI4 0 I8 0 UI8 0 R4 0.001 R8 0.001 CY 0.001 DEC 0.001 I2|I4|R8->5 0.001 I4|DEC->14 0.001 CY|R8->5 0.001
+parse [1E-3] 0: ok 1/0/1/0/0 1
+parse [1E-3] fff: ok 1/800/4/0/-3 1
+parse [1E-3] 300: ok 1/0/1/0/0 1
+parse [1E-3] 41: ok 1/0/1/0/0 1
+parse [12e+2] 1fff: ok 2/800/5/0/2 12 I1 overflow UI1 overflow I2 1200 UI2 1200 I4 1200 UI4 1200 I8 1200 UI8 1200 R4 1200 R8 1200 CY 1200 DEC 1200 I2|I4|R8->2 1200 I4|DEC->3 1200 CY|R8->5 1200
+parse [12e+2] 0: ok 2/0/2/0/0 12
+parse [12e+2] fff: ok 2/800/5/0/2 12
+parse [12e+2] 300: ok 2/0/2/0/0 12
+parse [12e+2] 41: ok 2/0/2/0/0 12
+parse [&HFF] 1fff: ok 2/40/4/4/0 ff . UI1 255 I2 255 UI2 255 I4 255 UI4 255 I8 255 UI8 255 . . . . I2|I4|R8->2 255 I4|DEC->3 255 .
+parse [&HFF] 0: mismatch
+parse [&HFF] fff: ok 2/40/4/4/0 ff
+parse [&HFF] 300: mismatch
+parse [&HFF] 41: ok 2/40/4/4/0 ff
+parse [&hff] 1fff: ok 2/40/4/4/0 ff . UI1 255 I2 255 UI2 255 I4 255 UI4 255 I8 255 UI8 255 . . . . I2|I4|R8->2 255 I4|DEC->3 255 .
+parse [&hff] 0: mismatch
+parse [&hff] fff: ok 2/40/4/4/0 ff
+parse [&hff] 300: mismatch
+parse [&hff] 41: ok 2/40/4/4/0 ff
+parse [&O17] 1fff: ok 2/40/4/3/0 17 . UI1 15 I2 15 UI2 15 I4 15 UI4 15 I8 15 UI8 15 . . . . I2|I4|R8->2 15 I4|DEC->3 15 .
+parse [&O17] 0: mismatch
+parse [&O17] fff: ok 2/40/4/3/0 17
+parse [&O17] 300: mismatch
+parse [&O17] 41: ok 2/40/4/3/0 17
+parse [&HFFFFFFFF] 1fff: ok 8/40/10/4/0 ffffffff . UI1 overflow I2 overflow UI2 overflow I4 -1 UI4 4294967295 I8 4294967295 UI8 4294967295 . . . . I2|I4|R8->3 -1 I4|DEC->3 -1 .
+parse [&HFFFFFFFF] 0: mismatch
+parse [&HFFFFFFFF] fff: ok 8/40/10/4/0 ffffffff
+parse [&HFFFFFFFF] 300: mismatch
+parse [&HFFFFFFFF] 41: ok 8/40/10/4/0 ffffffff
+parse [&O37777777777] 1fff: ok 11/40/13/3/0 37777777777 . UI1 overflow I2 overflow UI2 overflow I4 -1 UI4 4294967295 I8 4294967295 UI8 4294967295 . . . . I2|I4|R8->3 -1 I4|DEC->3 -1 .
+parse [&O37777777777] 0: mismatch
+parse [&O37777777777] fff: ok 11/40/13/3/0 37777777777
+parse [&O37777777777] 300: mismatch
+parse [&O37777777777] 41: ok 11/40/13/3/0 37777777777
+parse [] 1fff: mismatch
+parse [] 0: mismatch
+parse [] fff: mismatch
+parse [] 300: mismatch
+parse [] 41: mismatch
+parse [abc] 1fff: mismatch
+parse [abc] 0: mismatch
+parse [abc] fff: mismatch
+parse [abc] 300: mismatch
+parse [abc] 41: mismatch
+parse [12abc] 1fff: mismatch
+parse [12abc] 0: ok 2/0/2/0/0 12
+parse [12abc] fff: ok 2/0/2/0/0 12
+parse [12abc] 300: ok 2/0/2/0/0 12
+parse [12abc] 41: ok 2/0/2/0/0 12
+parse [1 2] 1fff: mismatch
+parse [1 2] 0: ok 1/0/1/0/0 1
+parse [1 2] fff: ok 1/2/2/0/0 1
+parse [1 2] 300: ok 1/0/1/0/0 1
+parse [1 2] 41: ok 1/0/1/0/0 1
+parse [.5] 1fff: ok 1/100/2/0/-1 5 I1 0 UI1 0 I2 0 UI2 0 I4 0 UI4 0 I8 0 UI8 0 R4 0.5 R8 0.5 CY 0.5 DEC 0.5 I2|I4|R8->5 0.5 I4|DEC->14 0.5 CY|R8->5 0.5
+parse [.5] 0: mismatch
+parse [.5] fff: ok 1/100/2/0/-1 5
+parse [.5] 300: ok 1/100/2/0/-1 5
+parse [.5] 41: mismatch
+parse [5.] 1fff: ok 1/100/2/0/0 5 I1 5 UI1 5 I2 5 UI2 5 I4 5 UI4 5 I8 5 UI8 5 R4 5 R8 5 CY 5 DEC 5 I2|I4|R8->2 5 I4|DEC->3 5 CY|R8->5 5
+parse [5.] 0: ok 1/0/1/0/0 5
+parse [5.] fff: ok 1/100/2/0/0 5
+parse [5.] 300: ok 1/100/2/0/0 5
+parse [5.] 41: ok 1/0/1/0/0 5
+parse [1.2.3] 1fff: mismatch
+parse [1.2.3] 0: ok 1/0/1/0/0 1
+parse [1.2.3] fff: ok 2/100/3/0/-1 12
+parse [1.2.3] 300: ok 2/100/3/0/-1 12
+parse [1.2.3] 41: ok 1/0/1/0/0 1
+parse [99999999999999999999999999999] 1fff: ok 29/0/29/0/0 99999999999999999999999999999 I1 overflow UI1 overflow I2 overflow UI2 overflow I4 overflow UI4 overflow I8 overflow UI8 overflow R4 1e+29 R8 1e+29 CY overflow DEC overflow I2|I4|R8->5 1e+29 I4|DEC overflow CY|R8->5 1e+29
+parse [99999999999999999999999999999] 0: ok 29/0/29/0/0 99999999999999999999999999999
+parse [99999999999999999999999999999] fff: ok 29/0/29/0/0 99999999999999999999999999999
+parse [99999999999999999999999999999] 300: ok 29/0/29/0/0 99999999999999999999999999999
+parse [99999999999999999999999999999] 41: ok 29/0/29/0/0 99999999999999999999999999999

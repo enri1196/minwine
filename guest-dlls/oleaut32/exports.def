@@ -37,6 +37,8 @@ VariantChangeTypeEx @147
 SafeArrayPtrOfIndex @148
 SysStringByteLen @149
 SysAllocStringByteLen @150
+SystemTimeToVariantTime @184
+VariantTimeToSystemTime @185
 GetErrorInfo = oleaut32_GetErrorInfo @200
 SetErrorInfo = oleaut32_SetErrorInfo @201
 CreateErrorInfo = oleaut32_CreateErrorInfo @202
@@ -46,6 +48,7 @@ SafeArrayCreateVector @411
 ; Windows' ordinals of these are not known (D1320). They have numbers
 ; above all that the run shows, so that an import by one of Windows' own is a
 ; missing import and never another function.
+DosDateTimeToVariantTime @1013
 VarAbs @1059
 VarAdd @1060
 VarAnd @1061
@@ -121,6 +124,8 @@ VarDateFromUI1 @1134
 VarDateFromUI2 @1135
 VarDateFromUI4 @1136
 VarDateFromUI8 @1137
+VarDateFromUdate @1138
+VarDateFromUdateEx @1139
 VarDecAbs @1140
 VarDecAdd @1141
 VarDecCmp @1142
@@ -215,7 +220,9 @@ VarMod @1237
 VarMul @1239
 VarNeg @1240
 VarNot @1241
+VarNumFromParseNum @1242
 VarOr @1243
+VarParseNumFromStr @1244
 VarPow @1245
 VarR4CmpR8 @1246
 VarR4FromBool @1247
@@ -310,4 +317,6 @@ VarUI8FromStr @1337
 VarUI8FromUI1 @1338
 VarUI8FromUI2 @1339
 VarUI8FromUI4 @1340
+VarUdateFromDate @1341
 VarXor @1343
+VariantTimeToDosDateTime @1344

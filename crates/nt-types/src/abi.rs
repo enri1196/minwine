@@ -319,7 +319,7 @@ pub use automation::{
     Decimal, DispParams, ElemDesc, ExcepInfo, FontDesc, FuncDesc, IConnectionPointContainerVtbl, IConnectionPointVtbl,
     ICreateTypeInfo2Vtbl, ICreateTypeLib2Vtbl, IDispatchVtbl, IErrorInfoVtbl, IFontVtbl, IPictureVtbl,
     IPropertyNotifySinkVtbl, IRecordInfoVtbl, ITypeCompVtbl, ITypeInfo2Vtbl, ITypeLib2Vtbl, InterfaceData, MethodData,
-    NumParse, ParamData, ParamDesc, PictDesc, TlibAttr, TypeAttr, TypeDesc, VarDesc,
+    NumParse, ParamData, ParamDesc, PictDesc, TlibAttr, TypeAttr, TypeDesc, Udate, VarDesc,
 };
 #[cfg(target_pointer_width = "32")]
 pub use ole::{IPropertyStoreVtbl, PropVariant, PropertyKey, Variant};

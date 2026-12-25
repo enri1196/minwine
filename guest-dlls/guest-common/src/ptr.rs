@@ -424,6 +424,7 @@ pod!(
     nt_types::abi::InterfaceData,
     nt_types::abi::MethodData,
     nt_types::abi::NumParse,
+    nt_types::abi::Udate,
     nt_types::abi::ParamData,
     nt_types::abi::ParamDesc,
     nt_types::abi::PictDesc,

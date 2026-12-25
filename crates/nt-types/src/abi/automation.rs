@@ -3,7 +3,7 @@
 //! interface each derives from first. A slot is a method's address, 8 bytes
 //! on x64 and 4 on x86.
 
-use super::Guid;
+use super::{Guid, SystemTime};
 
 crate::abi_struct! {
     #[layout(size = 56, x86 = 0x1c, no_padding, plain)]
@@ -438,6 +438,17 @@ crate::abi_struct! {
         pub used: i32 = 12 | 0xc,
         pub base_shift: i32 = 16 | 0x10,
         pub power: i32 = 20 | 0x14,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 18, x86 = 0x12, no_padding, plain)]
+    /// `UDATE` (`oleauto.h`).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct Udate {
+        pub time: SystemTime = 0 | 0x0,
+        pub day_of_year: u16 = 16 | 0x10,
     }
 }
 
