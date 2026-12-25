@@ -83,10 +83,12 @@ pub mod console;
 pub mod cp1252;
 pub mod cp437;
 pub mod crc;
+pub mod credential;
 pub mod delayload;
 pub mod descriptor;
 pub mod env;
 pub mod error;
+pub mod eventlog;
 // x64 unwinding and function tables; x86 has its own (D1131).
 #[cfg(not(target_arch = "x86"))]
 pub mod except;

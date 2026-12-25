@@ -13,6 +13,7 @@ use crate::keyset::{self, Part};
 pub type Units = Vec<u16, ProcessHeap>;
 pub type Bytes = Vec<u8, ProcessHeap>;
 
+pub const HKCU: u64 = 0xFFFF_FFFF_8000_0001;
 pub const HKLM: u64 = 0xFFFF_FFFF_8000_0002;
 pub const NO_MEMORY: u32 = 8;
 const FILE_NOT_FOUND: u32 = 2;
@@ -179,10 +180,22 @@ impl Key {
 
     /// The key, made when it is not there, and whether it was made.
     pub fn create(root: u64, path: &[Part]) -> Result<(Key, bool), u32> {
+        Self::make(root, path, 0)
+    }
+
+    /// The same for a key that is gone when the computer starts again; the
+    /// key above it must be there.
+    pub fn create_volatile(root: u64, path: &[Part]) -> Result<Key, u32> {
+        /// `REG_OPTION_VOLATILE`.
+        const VOLATILE: u32 = 1;
+        Self::make(root, path, VOLATILE).map(|k| k.0)
+    }
+
+    fn make(root: u64, path: &[Part], options: u32) -> Result<(Key, bool), u32> {
         let p = keyset::units(path).ok_or(NO_MEMORY)?;
         let (mut h, mut disposition) = (0u64, 0u32);
         let (out, d) = (addr_of(&mut h), addr_of(&mut disposition));
-        match k::RegCreateKeyExW(root, p.as_ptr() as u64, 0, 0, 0, KEY_READ | KEY_WRITE, 0, out, d) {
+        match k::RegCreateKeyExW(root, p.as_ptr() as u64, 0, 0, options, KEY_READ | KEY_WRITE, 0, out, d) {
             0 => Ok((Key(Sub { h, owned: true }), disposition == 1)),
             e => Err(e),
         }

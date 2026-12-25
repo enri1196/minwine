@@ -69,3 +69,58 @@ crate::abi_struct! {
         pub _pad2: [u8; crate::pick(4, 0)] = 52 | 0x2C,
     }
 }
+
+crate::abi_struct! {
+    #[layout(size = 80, x86 = 0x34, no_padding, plain)]
+    /// `CREDENTIALW` / `A`.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct Credential {
+        pub flags: u32 = 0 | 0x0,
+        pub ty: u32 = 4 | 0x4,
+        pub target_name: crate::Ptr = 8 | 0x8,
+        pub comment: crate::Ptr = 16 | 0xC,
+        /// `FILETIME`.
+        pub last_written: [u32; 2] = 24 | 0x10,
+        pub blob_size: u32 = 32 | 0x18,
+        pub _pad: [u8; crate::pick(4, 0)] = 36 | 0x1C,
+        pub blob: crate::Ptr = 40 | 0x1C,
+        pub persist: u32 = 48 | 0x20,
+        pub attribute_count: u32 = 52 | 0x24,
+        pub attributes: crate::Ptr = 56 | 0x28,
+        pub target_alias: crate::Ptr = 64 | 0x2C,
+        pub user_name: crate::Ptr = 72 | 0x30,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 24, x86 = 0x10, no_padding, plain)]
+    /// `CREDENTIAL_ATTRIBUTEW` / `A`.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct CredentialAttribute {
+        pub keyword: crate::Ptr = 0 | 0x0,
+        pub flags: u32 = 8 | 0x4,
+        pub value_size: u32 = 12 | 0x8,
+        pub value: crate::Ptr = 16 | 0xC,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 72, x86 = 0x28, no_padding, plain)]
+    /// `CREDENTIAL_TARGET_INFORMATIONW` / `A`.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct CredentialTargetInformation {
+        pub target_name: crate::Ptr = 0 | 0x0,
+        pub netbios_server: crate::Ptr = 8 | 0x4,
+        pub dns_server: crate::Ptr = 16 | 0x8,
+        pub netbios_domain: crate::Ptr = 24 | 0xC,
+        pub dns_domain: crate::Ptr = 32 | 0x10,
+        pub dns_tree: crate::Ptr = 40 | 0x14,
+        pub package: crate::Ptr = 48 | 0x18,
+        pub flags: u32 = 56 | 0x1C,
+        pub type_count: u32 = 60 | 0x20,
+        pub types: crate::Ptr = 64 | 0x24,
+    }
+}

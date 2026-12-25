@@ -394,6 +394,9 @@ pod!(
     nt_types::abi::ServiceFailureActions,
     nt_types::abi::ServiceNotify,
     nt_types::abi::ServiceControlStatusReasonParams,
+    nt_types::abi::Credential,
+    nt_types::abi::CredentialAttribute,
+    nt_types::abi::CredentialTargetInformation,
 );
 // gdi32's ANSI and character placement functions (D1200).
 pod!(

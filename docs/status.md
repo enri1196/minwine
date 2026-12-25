@@ -2559,6 +2559,13 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   looked up, accounts and rights stored in the prefix, private data (protected by the
   prefix's own DPAPI only) and the policy of a computer in a workgroup. A stored right
   changes no token.
+- advapi32's credential functions (P09, D1308), in both widths: credentials written, read,
+  listed and deleted in the prefix's registry, domain credentials chosen by a server's
+  names, marshaled and protected text. A secret is protected by the prefix's own DPAPI
+  only.
+- advapi32's event logs (P09, D1308), in both widths: events kept in `.evt` files of the
+  prefix, read in both directions, backed up and cleared. A log has 1 MB and drops its
+  oldest events.
 - advapi32's CryptoAPI (P09, D1309), in both widths: session keys and RSA pairs made,
   derived, imported, exported and duplicated, RC2, RC4, DES, 3DES and AES, HMAC, PKCS #1
   signatures, key containers in the prefix's registry (protected by its own DPAPI only) and

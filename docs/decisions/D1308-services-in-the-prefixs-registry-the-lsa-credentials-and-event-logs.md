@@ -84,3 +84,86 @@ statuses it did not know.
 
 `LsaProfileDeleted` and `LsaValidateProcUniqueLuid` are left out: no header or
 Learn page gives their parameters.
+
+## Credentials
+
+The user's credentials are kept under `HKCU\Software\minwine\Credentials`,
+one value each. Nothing reaches the host's keyring, and nothing signs in
+anywhere with them.
+
+**What is stored, and how.** The secret of a credential is encrypted by the
+prefix's own DPAPI (D959). Its keys lie in the same prefix, so whoever can
+read the prefix can read the secret; Windows protects it with the user's
+password. The names, comments and attributes are in clear text. The PIN of a
+certificate credential is not stored at all.
+
+- `CRED_PERSIST_SESSION` credentials are in a volatile key. minwine has no
+  logon session, so they are visible to all programs of the prefix and stay
+  until the computer starts again.
+- A domain credential is read without its secret, which Learn keeps for the
+  authentication packages.
+- The text forms of `CredMarshalCredential` and `CredProtect` are minwine's
+  own: `@@`, a letter and base64url. Learn calls them opaque and does not
+  document them. A text made on Windows is not read here, nor the reverse.
+
+| limit | what is missing |
+|---|---|
+| `credentials-session` | the end of a logon session |
+| `credentials-best` | `CredFindBestCredential` takes only the very name; Learn does not say how others rank |
+| `credentials-extended` | domain functions do not look for `CRED_TYPE_DOMAIN_EXTENDED` |
+| `credentials-resolve` | `CRED_ALLOW_NAME_RESOLUTION` resolves nothing |
+| `credentials-text` | Windows' own text forms |
+
+Inferred: a secret longer than 2560 bytes is `RPC_X_BAD_STUB_DATA`, which
+programs report; an undefined flag, or `CRED_FLAGS_USERNAME_TARGET` for a
+type without it, is `ERROR_INVALID_FLAGS`; other bad members, NULL pointers
+and unknown types are `ERROR_INVALID_PARAMETER`; a user name without a domain
+is taken for a domain credential; the namespaces are `LegacyGeneric:target=`
+and `Domain:target=`, and reading and deleting take a name with its
+namespace; a filter without an asterisk is the name itself; the counts that
+`CredProtect` and `CredUnprotect` give on success.
+
+## Event logs
+
+`ReportEvent` writes the event to a log of the prefix, and `ReadEventLog`,
+`BackupEventLog` and the rest read it. This replaces D880's rule that an
+event is only a line of minwine's log; that line is still written. There is
+no service, so advapi32 keeps the files: `Windows\minwine\EventLog\<log>.evt`
+(a hash for a name with other characters than letters, digits, `-`, `_` and
+spaces), in the event log file format that Learn documents. The program that
+reads or writes a log has its file open alone, which is the lock. The times a
+log was cleared are counted in `HKLM\SOFTWARE\minwine\EventLog\<log>`: a
+handle from before the last time cannot read it.
+
+A source belongs to the log under `Services\EventLog` that has its key, else
+to the Application log, as Learn says.
+
+| limit | what is missing |
+|---|---|
+| `eventlog-size` | a log has 1 MB and drops its oldest events; `MaxSize` and `Retention` in the registry are not looked at |
+| `eventlog-notify` | `NotifyChangeEventLog` is told of this process's events only, for 32 handles |
+| `eventlog-handles` | 64 handles in a process |
+
+Backups are in the documented format too. What Windows writes since Vista
+(`.evtx`) is another, and is not read.
+
+Inferred: another computer is `RPC_S_SERVER_UNAVAILABLE`; an unknown event
+type and NULL strings that are counted are `ERROR_INVALID_PARAMETER`, and one
+NULL string is an empty one; an event's strings together are at most 128 KB,
+else `RPC_S_INVALID_BOUND`; the Security log and a backup cannot be written,
+`ERROR_ACCESS_DENIED`; a record to seek that is not there is
+`ERROR_INVALID_PARAMETER`; reading on in the other direction gives the last
+record again; the oldest record of an empty log is 0; a log read after it was
+cleared is `ERROR_EVENTLOG_FILE_CHANGED`, and its numbers start at 1 again; a
+backup over a file that is there is `ERROR_ALREADY_EXISTS`; a damaged file is
+`ERROR_EVENTLOG_FILE_CORRUPT`, and a damaged log is started again with a line
+in minwine's log; an event written with a log's own handle has the log for
+its source; reading without a direction goes forwards; no privilege is
+checked.
+
+## Left out
+
+`EventWriteStartScenario`, `EventWriteEndScenario`, `CreateServiceEx`,
+`EnumServiceGroupW`, `LsaProfileDeleted` and `LsaValidateProcUniqueLuid` have
+no declaration in Learn, the SDK's headers or phnt. No Wine or ReactOS file
+was opened.
