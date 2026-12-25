@@ -68,6 +68,9 @@ pub trait Memory {
     fn commit(&mut self, addr: u64, size: u64, execute: bool) -> bool;
     /// Release a reservation, given its base.
     fn release(&mut self, base: u64);
+    /// The highest address of the space: no reservation can be larger, and
+    /// [`Memory::reserve`] is never asked for one that is.
+    fn highest(&self) -> u64;
 }
 
 pub const HEAP_NO_SERIALIZE: u32 = 0x1;
@@ -336,7 +339,7 @@ pub fn create<M: Memory>(m: &mut M, flags: u32, reserve: u64) -> Option<Heap> {
     }
     let fixed = flags & HEAP_GROWABLE == 0 && reserve != 0;
     let size = if fixed { reserve.next_multiple_of(COMMIT_STEP) } else { SEGMENT };
-    let base = m.reserve(size)?;
+    let base = reserve_within(m, size)?;
     if !m.commit(base, COMMIT_STEP, flags & HEAP_CREATE_ENABLE_EXECUTE != 0) {
         m.release(base);
         return None;
@@ -351,9 +354,14 @@ pub fn create<M: Memory>(m: &mut M, flags: u32, reserve: u64) -> Option<Heap> {
     Some(heap)
 }
 
+/// Reserve `size` bytes, or `None` when the address space has no room for
+/// them: on x86 a request near 4 GiB passes 32 bits once the headers and the
+/// rounding are added, and its low half alone would be a tiny reservation.
+fn reserve_within<M: Memory>(m: &mut M, size: u64) -> Option<u64> {
+    if size > m.highest() { None } else { m.reserve(size) }
+}
+
 impl Heap {
-    /// Does `self` point at a heap? Checked before every operation, so a
-    /// bad heap handle fails instead of corrupting memory.
     /// The address of the heap's [`RecursiveLock`].
     pub fn lock_word(self) -> u64 {
         self.0 + offset_of!(HeapHeader, lock) as u64
@@ -385,6 +393,14 @@ impl Heap {
         (self.get(m, H_FLAGS) as u32 | flags) & HEAP_NO_SERIALIZE == 0
     }
 
+    /// Must a failed operation with `flags` raise `STATUS_NO_MEMORY`? If the
+    /// heap or the call has `HEAP_GENERATE_EXCEPTIONS`.
+    pub fn raises<M: Memory>(self, m: &M, flags: u32) -> bool {
+        self.valid(m) && (self.get(m, H_FLAGS) as u32 | flags) & HEAP_GENERATE_EXCEPTIONS != 0
+    }
+
+    /// Does `self` point at a heap? Checked before every operation, so a
+    /// bad heap handle fails instead of corrupting memory.
     pub fn valid<M: Memory>(self, m: &M) -> bool {
         self.0 != 0 && self.0.is_multiple_of(COMMIT_STEP) && self.get(m, H_MAGIC) == HEAP_MAGIC
     }
@@ -476,7 +492,7 @@ impl Heap {
                 return None;
             }
             let reservation = (total + LARGE_HEADER).next_multiple_of(0x1000);
-            let base = m.reserve(reservation)?;
+            let base = reserve_within(m, reservation)?;
             if !m.commit(base, reservation, self.executable(m)) {
                 m.release(base);
                 return None;
@@ -660,8 +676,8 @@ impl Heap {
     /// The size class of a request a thread cache can serve: one of the
     /// small classes (blocks of at most 1 KiB, header included).
     pub fn cache_class(size: u64) -> Option<usize> {
-        let total = size.checked_add(HEADER)?.next_multiple_of(HEADER);
-        (total <= SMALL_MAX).then(|| class_of(total).0)
+        // Before the sum: a size near 2^64 would wrap to the smallest class.
+        (size <= SMALL_MAX - HEADER).then(|| class_of((size + HEADER).next_multiple_of(HEADER)).0)
     }
 
     /// Under the heap's lock: up to `n` blocks of `class` for a thread's
@@ -991,7 +1007,13 @@ mod tests {
         released: usize,
         /// Every commit: base, size, executable.
         commits: std::vec::Vec<(u64, u64, bool)>,
+        /// A 32-bit address space: a size loses its upper half on its way to
+        /// the kernel, as in x86's ntdll.
+        x86: bool,
     }
+
+    /// The most the mock reserves at once.
+    const MOCK_ROOM: u64 = 1 << 30;
 
     extern crate std;
 
@@ -1029,6 +1051,10 @@ mod tests {
             }
         }
         fn reserve(&mut self, size: u64) -> Option<u64> {
+            let size = if self.x86 { size & u64::from(u32::MAX) } else { size };
+            if size > MOCK_ROOM {
+                return None;
+            }
             let base = 0x10_0000 + self.next;
             self.next += size.next_multiple_of(0x1_0000) + 0x1_0000;
             let pages = size.div_ceil(0x1000) as usize;
@@ -1047,6 +1073,85 @@ mod tests {
             self.mem.remove(&base).expect("a reservation base");
             self.released += 1;
         }
+        fn highest(&self) -> u64 {
+            if self.x86 { u64::from(u32::MAX) } else { u64::MAX }
+        }
+    }
+
+    /// Sizes around every bound a request meets: the thread caches' largest,
+    /// the size classes' largest, and the ones that wrap once a header, a
+    /// large block's header or the rounding is added, for a `size_t` of
+    /// `bits` bits.
+    fn boundary_sizes(bits: u32) -> std::vec::Vec<u64> {
+        let top = u64::MAX >> (64 - bits);
+        let mut v = std::vec![0, 1, SMALL_MAX - HEADER, SMALL_MAX - HEADER + 1, SMALL_MAX];
+        v.extend([LARGE - HEADER, LARGE - HEADER + 1, LARGE, LARGE + 1]);
+        v.extend([top / 2, top / 2 + 1]);
+        v.extend((0..0x50).map(|n| top - n));
+        // Whole pages of slack: where the reservation's rounding wraps.
+        v.extend([0xFCF, 0xFD0, 0xFFF, 0x1000, 0x102F, 0x1030, 0x1031, 0xFFFF, 0x1_0000].map(|n| top - n));
+        v
+    }
+
+    /// A huge request fails; it never gets a block smaller than it asked for,
+    /// and never the smallest class.
+    #[test]
+    fn a_request_near_the_top_of_size_t_fails_in_both_widths() {
+        for (bits, x86) in [(32, true), (64, false)] {
+            for size in boundary_sizes(bits) {
+                let mut m = Mock { x86, ..Mock::default() };
+                let h = create(&mut m, HEAP_GROWABLE, 0).unwrap();
+                let small = size <= LARGE + 1;
+                match Heap::cache_class(size) {
+                    Some(c) => assert!(Heap::class_bytes(c) >= size + HEADER, "{size:#x}: class {c}"),
+                    None => assert!(size > SMALL_MAX - HEADER, "{size:#x}"),
+                }
+                let p = h.alloc(&mut m, 0, size);
+                assert_eq!(p.is_some(), small, "x86 {x86}: alloc {size:#x}");
+                let old = h.alloc(&mut m, 0, 24).unwrap();
+                m.write_u64(old, 0x1122_3344);
+                let q = h.realloc(&mut m, 0, old, size);
+                assert_eq!(q.is_some(), small, "x86 {x86}: realloc {size:#x}");
+                for (block, whole) in [(p, size), (q, size)] {
+                    if let Some(b) = block {
+                        assert_eq!(h.size(&m, b), Some(whole));
+                        if whole != 0 {
+                            m.zero(b + whole - 1, 1);
+                        }
+                    }
+                }
+                if !small {
+                    assert_eq!(m.read_u64(old), 0x1122_3344, "a failed realloc leaves the block alone");
+                    assert_eq!(h.size(&m, old), Some(24));
+                    assert_eq!(h.realloc(&mut m, HEAP_REALLOC_IN_PLACE_ONLY, old, size), None);
+                }
+                assert!(h.validate(&m, 0));
+            }
+        }
+    }
+
+    /// A fixed heap whose size passes the address space once rounded.
+    #[test]
+    fn a_heap_larger_than_the_address_space_is_not_made() {
+        for (x86, top) in [(true, u64::from(u32::MAX)), (false, u64::MAX)] {
+            for reserve in [top, top - 1, top - 0xFFFE, top - 0xFFFF] {
+                let mut m = Mock { x86, ..Mock::default() };
+                assert_eq!(create(&mut m, 0, reserve), None, "x86 {x86}: {reserve:#x}");
+                assert!(m.mem.is_empty());
+            }
+        }
+    }
+
+    /// `HEAP_GENERATE_EXCEPTIONS`, the heap's or the call's.
+    #[test]
+    fn a_failure_raises_if_the_heap_or_the_call_says_so() {
+        let mut m = Mock::default();
+        let quiet = create(&mut m, HEAP_GROWABLE, 0).unwrap();
+        let loud = create(&mut m, HEAP_GENERATE_EXCEPTIONS, 0x1_0000).unwrap();
+        assert!(!quiet.raises(&m, HEAP_ZERO_MEMORY));
+        assert!(quiet.raises(&m, HEAP_GENERATE_EXCEPTIONS));
+        assert!(loud.raises(&m, 0));
+        assert!(!Heap(0).raises(&m, HEAP_GENERATE_EXCEPTIONS), "no heap: the call fails");
     }
 
     #[test]
