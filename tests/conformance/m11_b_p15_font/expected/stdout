@@ -1,0 +1,99 @@
+no place: 80004003
+no such interface: 80004002 0
+class: 0 1
+made: bold 0 italic 0 underline 0 strike 0 weight 400
+made: 0 height -16 width 0 weight 400 italic 0 underline 0 strike 0
+IUnknown: 0 one object 1
+IFont: 0 one object 1
+IFontDisp: 0 one object 1
+IDispatch: 0 one object 1
+IPersistStream: 0 one object 1
+IPersist: 0 one object 1
+IConnectionPointContainer: 0 one object 1
+IStream: 80004002 one object 0
+size 0 is: bold 0 italic 0 underline 0 strike 0 weight 400
+  so: 0 height -11 width 0 weight 400 italic 0 underline 0 strike 0
+size 0 is: bold 0 italic 0 underline 0 strike 0 weight 400
+  so: 0 height -12 width 0 weight 400 italic 0 underline 0 strike 0
+size 0 is: bold 0 italic 0 underline 0 strike 0 weight 400
+  so: 0 height -13 width 0 weight 400 italic 0 underline 0 strike 0
+size 0 is: bold 0 italic 0 underline 0 strike 0 weight 400
+  so: 0 height -16 width 0 weight 400 italic 0 underline 0 strike 0
+size 0 is: bold 0 italic 0 underline 0 strike 0 weight 400
+  so: 0 height -27 width 0 weight 400 italic 0 underline 0 strike 0
+size 0 is: bold 0 italic 0 underline 0 strike 0 weight 400
+  so: 0 height -64 width 0 weight 400 italic 0 underline 0 strike 0
+weight 0 is: bold 0 italic 0 underline 0 strike 0 weight 100
+weight 0 is: bold 0 italic 0 underline 0 strike 0 weight 400
+weight 0 is: bold 1 italic 0 underline 0 strike 0 weight 700
+weight 0 is: bold 1 italic 0 underline 0 strike 0 weight 900
+not bold: bold 0 italic 0 underline 0 strike 0 weight 400
+bold: bold 1 italic 0 underline 0 strike 0 weight 700
+bold: 0 height -64 width 0 weight 700 italic 0 underline 0 strike 0
+all: bold 1 italic 1 underline 1 strike 1 weight 700
+all: 0 height -64 width 0 weight 700 italic 1 underline 1 strike 1
+ratio: 0
+twips: 0 height -240 width 0 weight 400 italic 0 underline 0 strike 0
+ratio: 0
+pixels: 0 height -16 width 0 weight 400 italic 0 underline 0 strike 0
+clone: 0 equal 0
+changed: equal 1, one handle 0
+first: bold 0 italic 0 underline 1 strike 0 weight 400
+second: bold 0 italic 1 underline 1 strike 0 weight 400
+null: 80004003 80004003
+hold: 0
+let go: 0
+class: 1
+save: 0 01 a1 00 0a bc 02 c0 d4 01 00 04 54 e9 73 74
+max: 0 enough 1
+load: 0 equal 0
+loaded: bold 1 italic 1 underline 0 strike 1 weight 700
+other version: 80004005
+Name: 0 0 get 0 type 8 
+Size: 0 2 get 0 type 6 9.75
+Bold: 0 3 get 0 type 11 -1
+Italic: 0 4 get 0 type 11 0
+Underline: 0 5 get 0 type 11 -1
+Strikethrough: 0 6 get 0 type 11 0
+Weight: 0 7 get 0 type 2 700
+Charset: 0 8 get 0 type 2 0
+nAmE: 0 0 get 0 type 8 
+Missing: 80020006 -1
+put 0: 0
+put 2: 0
+put 3: 0
+put 4: 0
+put 7: 0
+put 8: 0
+put: bold 0 italic 1 underline 1 strike 0 weight 300
+points: 0 0 80040200 0
+interface: 1
+container: 1
+advise: 0 0 cookies 1
+name
+  changed 0
+  event 9 flags 1 arguments 1 0 type 8 Name
+size
+  changed 2
+  event 9 flags 1 arguments 1 0 type 8 Size
+italic
+  changed 4
+  event 9 flags 1 arguments 1 0 type 8 Italic
+underline
+  changed 5
+  event 9 flags 1 arguments 1 0 type 8 Underline
+strike
+  changed 6
+  event 9 flags 1 arguments 1 0 type 8 Strikethrough
+weight
+  changed 7
+  event 9 flags 1 arguments 1 0 type 8 Weight
+bold
+  changed 3
+  event 9 flags 1 arguments 1 0 type 8 Bold
+charset
+  changed 8
+  event 9 flags 1 arguments 1 0 type 8 Charset
+unadvise: 0 0
+references left: 0
+last: 0

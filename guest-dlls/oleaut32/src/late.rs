@@ -42,7 +42,7 @@ pub const fn units<const N: usize>(s: &str) -> [u16; N] {
     w
 }
 
-/// `late! { "gdi32.dll"; fn DeleteObject(h: Ptr) -> u32; }`: functions of the
+/// `late! { "a.dll"; fn DeleteObject(h: Ptr) -> u32; }`: functions of the
 /// same names, `None` when the DLL has none.
 macro_rules! late {
     ($dll:literal; $(fn $f:ident($($a:ident: $t:ty),* $(,)?) -> $r:ty;)*) => {
@@ -67,8 +67,17 @@ pub mod ole32 {
 }
 
 pub mod user32 {
-    use nt_types::SPtr;
+    use nt_types::{Ptr, SPtr};
     late! { "user32.dll";
+        fn CreateIconFromResourceEx(b: Ptr, n: u32, icon: u32, version: u32, cx: i32, cy: i32, flags: u32) -> SPtr;
+        fn DestroyIcon(icon: SPtr) -> u32;
+        fn DrawIconEx(
+            dc: SPtr, x: i32, y: i32, icon: SPtr, cx: i32, cy: i32, step: u32, brush: SPtr, flags: u32,
+        ) -> u32;
+        fn GetDC(window: SPtr) -> SPtr;
+        fn GetIconInfo(icon: SPtr, out: Ptr) -> u32;
+        fn GetSystemMetrics(index: i32) -> i32;
+        fn ReleaseDC(window: SPtr, dc: SPtr) -> i32;
         fn CopyImage(h: SPtr, kind: u32, cx: i32, cy: i32, flags: u32) -> SPtr;
         fn GetSysColor(index: i32) -> u32;
     }
@@ -77,6 +86,24 @@ pub mod user32 {
 pub mod gdi32 {
     use nt_types::Ptr;
     late! { "gdi32.dll";
+        fn CreateCompatibleDC(dc: Ptr) -> Ptr;
+        fn CreateDIBSection(dc: Ptr, info: Ptr, usage: u32, bits: Ptr, section: Ptr, offset: u32) -> Ptr;
+        fn CreateDIBitmap(dc: Ptr, head: Ptr, flags: u32, bits: Ptr, info: Ptr, usage: u32) -> Ptr;
+        fn CreateFontIndirectW(font: Ptr) -> Ptr;
+        fn DeleteDC(dc: Ptr) -> u32;
+        fn DeleteObject(h: Ptr) -> u32;
+        fn DPtoLP(dc: Ptr, points: Ptr, n: i32) -> u32;
+        fn GetDIBits(dc: Ptr, bitmap: Ptr, from: u32, n: u32, bits: Ptr, info: Ptr, usage: u32) -> i32;
+        fn GetDeviceCaps(dc: Ptr, index: i32) -> i32;
+        fn GetObjectW(h: Ptr, n: i32, out: Ptr) -> i32;
         fn GetPaletteEntries(palette: Ptr, first: u32, n: u32, out: Ptr) -> u32;
+        fn GetTextMetricsW(dc: Ptr, out: Ptr) -> u32;
+        fn RealizePalette(dc: Ptr) -> u32;
+        fn SelectObject(dc: Ptr, h: Ptr) -> Ptr;
+        fn SelectPalette(dc: Ptr, palette: Ptr, background: u32) -> Ptr;
+        fn SetStretchBltMode(dc: Ptr, mode: i32) -> i32;
+        fn StretchBlt(
+            dc: Ptr, x: i32, y: i32, cx: i32, cy: i32, from: Ptr, sx: i32, sy: i32, sw: i32, sh: i32, rop: u32,
+        ) -> u32;
     }
 }

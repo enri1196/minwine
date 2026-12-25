@@ -1,0 +1,53 @@
+bitmap: 0
+bitmap: type 1 handle 1 size 2540x1270 attributes 0 bitmap 96x48
+IUnknown: 0 1
+IPicture: 0 1
+IPictureDisp: 0 1
+IDispatch: 0 1
+IPersistStream: 0 1
+IPersist: 0 1
+IConnectionPointContainer: 0 1
+IStream: 80004002 0
+the same bitmap: 1
+select: 0 before 0 bitmap 1
+selected: 1 1
+unselect: 0 before 1 bitmap 1
+not selected: 1 1
+the program's: 1
+the picture's: 0
+none: 0
+none: type 0 handle 0 size 0x0 attributes 0 bitmap 0x0
+load 24 bits: 0 1
+24 bits: type 1 handle 1 size 79x53 attributes 0 bitmap 3x2
+24 bits: 0 | 0c0b0a 00ff00 ff0000 | 030201 3c3228 0000ff
+24 bits: save 0 86: 6c 74 00 00 4e 00 00 00 42 4d 4e 00 00 00 00 00 00 00 36 00 00 00 28 00 00 00 03 00 00 00 02 00 00 00 01 00 18 00 00 00 00 00 18 00 00 00 13 0b 00 00 13 0b 00 00 00 00 00 00 00 00 00 00 01 02 03 28 32 3c ff 00 00 00 00 00 0a 0b 0c 00 ff 00 00 00 ff 00 00 00
+24 bits: as file 0 78 78: 42 4d 4e 00 00 00 00 00 00 00 36 00 00 00 28 00 00 00 03 00 00 00 02 00 00 00 01 00 18 00 00 00 00 00 18 00 00 00 13 0b 00 00 13 0b 00 00 00 00 00 00 00 00 00 00 01 02 03 28 32 3c ff 00 00 00 00 00 0a 0b 0c 00 ff 00 00 00 ff 00 00 00
+load 4 bits: 0 1
+4 bits: type 1 handle 1 size 132x53 attributes 0 bitmap 5x2
+4 bits: 0 | ffffff 800000 008000 000080 302010 | 302010 000080 008000 800000 ffffff
+4 bits: save 0 134: 6c 74 00 00 7e 00 00 00 42 4d 7e 00 00 00 00 00 00 00 76 00 00 00 28 00 00 00 05 00 00 00 02 00 00 00 01 00 04 00 00 00 00 00 08 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 10 20 30 00 80 00 00 00 00 80 00 00 00 00 80 00 ff ff ff 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 12 34 50 00 54 32 10 00
+4 bits: as file 0 126 126: 42 4d 7e 00 00 00 00 00 00 00 76 00 00 00 28 00 00 00 05 00 00 00 02 00 00 00 01 00 04 00 00 00 00 00 08 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 10 20 30 00 80 00 00 00 00 80 00 00 00 00 80 00 ff ff ff 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 12 34 50 00 54 32 10 00
+load 1 bit: 0 1
+1 bit: type 1 handle 1 size 238x53 attributes 0 bitmap 9x2
+1 bit: 0 | 332211 332211 aabbcc aabbcc aabbcc aabbcc 332211 332211 332211 | aabbcc 332211 aabbcc 332211 332211 aabbcc 332211 aabbcc aabbcc
+load GIF: 0 1
+GIF: type 1 handle 1 size 106x53 attributes 0 bitmap 4x2
+GIF: 0 | 102030 ff0000 00ff00 0000ff | 0000ff 00ff00 ff0000 102030
+load icon: 0 1
+icon: type 3 handle 1 size 212x212 attributes 2 bitmap 0x0
+icon: 0 | 807000 807010 807020 807030 ffffff ffffff ffffff ffffff | 806000 806010 806020 806030 ffffff ffffff ffffff ffffff | 805000 805010 805020 805030 ffffff ffffff ffffff ffffff | 804000 804010 804020 804030 ffffff ffffff ffffff ffffff | 803000 803010 803020 803030 ffffff ffffff ffffff ffffff | 802000 802010 802020 802030 ffffff ffffff ffffff ffffff | 801000 801010 801020 801030 ffffff ffffff ffffff ffffff | 800000 800010 800020 800030 ffffff ffffff ffffff ffffff
+load garbage: 80004005 0
+load 24 bits: 0 1
+class: 1
+max: 0 86
+load: 0
+loaded: type 1 handle 1 size 79x53 attributes 0 bitmap 3x2
+loaded: 0 | 0c0b0a 00ff00 ff0000 | 030201 3c3228 0000ff
+load 4 bits: 0 1
+Handle: 0 0
+hPal: 0 2
+Type: 0 3 get 0 type 2 1
+Width: 0 4 get 0 type 3 132
+Height: 0 5 get 0 type 3 53
+Render: 0 6
+Missing: 80020006 -1

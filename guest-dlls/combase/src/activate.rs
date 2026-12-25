@@ -5,7 +5,9 @@
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
 use com::apartment::{Caller, Model, Place, place};
-use com::guid::{IID_ICLASSFACTORY, IID_IUNKNOWN, OLE32_CLASSES};
+use core::ffi::CStr;
+
+use com::guid::{IID_ICLASSFACTORY, IID_IUNKNOWN, OLE32_CLASSES, OLEAUT32_CLASSES};
 use com::hr;
 use guest_common::field;
 use manifest::blob::{self, Blob};
@@ -233,8 +235,9 @@ pub enum Class {
     Registered(u64),
     /// A DLL (its path, on the heap) and threading model.
     Server(Wide, Model),
-    /// One of ole32's own classes, for any apartment (P14, D1319).
-    Ole32,
+    /// A class of ole32's or oleaut32's own, for any apartment (P14, D1319;
+    /// P15, D1320): the DLL, and the function that has its class object.
+    Own(&'static str, &'static CStr),
 }
 
 /// `CLSID\{clsid}\<sub>` under HKCR, opened for reading.
@@ -325,7 +328,8 @@ pub fn lookup(a: usize, g: &[u8; 16]) -> Result<Class, u32> {
     }
     match from_registry(g) {
         Some((p, m)) => Ok(Class::Server(p, m)),
-        None if OLE32_CLASSES.contains(g) => Ok(Class::Ole32),
+        None if OLE32_CLASSES.contains(g) => Ok(Class::Own("ole32.dll", c"Ole32DllGetClassObject")),
+        None if OLEAUT32_CLASSES.contains(g) => Ok(Class::Own("oleaut32.dll", c"DllGetClassObject")),
         None => Err(hr::REGDB_E_CLASSNOTREG),
     }
 }
@@ -341,7 +345,7 @@ pub fn class_object_here(g: &[u8; 16], class: Class, iid: &[u8; 16]) -> Result<u
             return r;
         }
         Class::Server(path, _) => (path, c"DllGetClassObject"),
-        Class::Ole32 => (Wide::of("ole32.dll".encode_utf16()).ok_or(hr::E_OUTOFMEMORY)?, c"Ole32DllGetClassObject"),
+        Class::Own(dll, name) => (Wide::of(dll.encode_utf16()).ok_or(hr::E_OUTOFMEMORY)?, name),
     };
     let m = load_dll(dll.addr())?;
     let f = k::GetProcAddress(m, name.as_ptr() as u64);
@@ -465,7 +469,7 @@ fn treated_as(g: &[u8; 16]) -> [u8; 16] {
 /// Where class `class` puts its object for the calling apartment `a`.
 fn placement(a: usize, class: &Class) -> Place {
     match class {
-        Class::Registered(_) | Class::Ole32 => Place::Here,
+        Class::Registered(_) | Class::Own(..) => Place::Here,
         Class::Server(_, m) => place(caller(a), *m),
     }
 }

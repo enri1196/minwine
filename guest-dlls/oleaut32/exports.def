@@ -58,11 +58,23 @@ SafeArrayCopyData @412
 ; above all that the run shows, so that an import by one of Windows' own is a
 ; missing import and never another function.
 BstrFromVector @1000
+DllCanUnloadNow @1009
+DllGetClassObject @1010
+DllRegisterServer @1011
+DllUnregisterServer @1012
 DosDateTimeToVariantTime @1013
 GetAltMonthNames @1014
 LHashValOfNameSys @1018
 LHashValOfNameSysA @1019
+OleCreateFontIndirect @1024
+OleCreatePictureIndirect @1025
 OleIconToCursor @1028
+OleLoadPicture @1029
+OleLoadPictureEx @1030
+OleLoadPictureFile @1031
+OleLoadPictureFileEx @1032
+OleLoadPicturePath @1033
+OleSavePictureFile @1034
 OleTranslateColor @1035
 RegisterActiveObject @1037
 RevokeActiveObject @1040

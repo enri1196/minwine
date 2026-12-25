@@ -605,3 +605,15 @@ crate::abi_struct! {
         pub height: i32 = 20 | 0x10,
     }
 }
+
+crate::abi_struct! {
+    #[layout(size = 16, x86 = 0x8, no_padding, plain)]
+    /// `CONNECTDATA` (`ocidl.h`): a listener and the number it is ended by.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ConnectData {
+        pub sink: crate::Ptr = 0 | 0x0,
+        pub cookie: u32 = 8 | 0x4,
+        pub _pad0: [u8; crate::pick(4, 0)] = 12 | 0x8,
+    }
+}

@@ -14,6 +14,7 @@ nt-types.workspace = true
 guest-common.workspace = true
 com.workspace = true
 automation.workspace = true
+ole-core.workspace = true
 crt.workspace = true
 [build-dependencies]
 guest-build.workspace = true

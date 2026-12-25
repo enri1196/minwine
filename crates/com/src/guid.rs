@@ -257,3 +257,8 @@ pub const OLE32_CLASSES: [[u8; 16]; 10] = [
     CLSID_CLASSMONIKER,
     CLSID_OBJREFMONIKER,
 ];
+pub const CLSID_STDFONT: [u8; 16] = of(0x0BE3_5203, 0x8F91, 0x11CE, [0x9D, 0xE3, 0x00, 0xAA, 0x00, 0x4B, 0xB8, 0x51]);
+pub const CLSID_STDPICTURE: [u8; 16] =
+    of(0x0BE3_5204, 0x8F91, 0x11CE, [0x9D, 0xE3, 0x00, 0xAA, 0x00, 0x4B, 0xB8, 0x51]);
+/// The classes oleaut32 has itself (D1320).
+pub const OLEAUT32_CLASSES: [[u8; 16]; 2] = [CLSID_STDFONT, CLSID_STDPICTURE];

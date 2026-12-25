@@ -11,16 +11,22 @@ guest_common::explicit_allocators_only!();
 
 mod active;
 mod arith;
+mod base;
 mod bstr;
+mod class;
 mod color;
+mod connect;
 mod convert;
 mod dispatch;
+mod font;
 mod format;
 mod grid;
 mod imports;
 mod late;
 mod locale;
+mod members;
 mod names;
+mod picture;
 mod safearray;
 mod time;
 mod variant;
@@ -68,6 +74,18 @@ guest_common::own_entry! {
     LHashValOfNameSysA => names::LHashValOfNameSysA,
     GetAltMonthNames => names::GetAltMonthNames,
     OleTranslateColor => color::OleTranslateColor,
+    DllGetClassObject => class::DllGetClassObject,
+    DllCanUnloadNow => class::DllCanUnloadNow,
+    DllRegisterServer => class::DllRegisterServer,
+    DllUnregisterServer => class::DllUnregisterServer,
+    OleCreateFontIndirect => font::OleCreateFontIndirect,
+    OleCreatePictureIndirect => picture::OleCreatePictureIndirect,
+    OleLoadPicture => picture::OleLoadPicture,
+    OleLoadPictureEx => picture::OleLoadPictureEx,
+    OleLoadPictureFile => picture::OleLoadPictureFile,
+    OleLoadPictureFileEx => picture::OleLoadPictureFileEx,
+    OleLoadPicturePath => picture::OleLoadPicturePath,
+    OleSavePictureFile => picture::OleSavePictureFile,
     OleIconToCursor => color::OleIconToCursor,
     SafeArrayGetVartype => safearray::SafeArrayGetVartype,
     VariantChangeTypeEx => variant::VariantChangeTypeEx,

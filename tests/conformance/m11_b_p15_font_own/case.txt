@@ -1,0 +1,10 @@
+# M11 (tests/guest-progs/m11_b_p15_font_own.c):
+# the standard font where Learn and Wine differ: errors, ratios, shared
+# handles, damaged streams, the class object and its registration.
+# Self-checking: it must exit 0 (D49). Rules that the decision marks inferred are
+# checked as minwine's own answers.
+exe = m11_b_p15_font_own.exe
+since = M11
+oracle = no
+profiles = no-display
+timeout-seconds = 60

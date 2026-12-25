@@ -22,6 +22,20 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
     fn GetLocalTime(st: Ptr) -> ();
     fn GetLocaleInfoW(lcid: u32, what: u32, buf: Ptr, n: i32) -> i32;
     fn IsValidLocale(lcid: u32, flags: u32) -> u32;
+    fn CloseHandle(h: SPtr) -> u32;
+    fn CreateFileW(name: Ptr, access: u32, share: u32, sa: Ptr, how: u32, flags: u32, like: SPtr) -> u64;
+    fn GetFileSizeEx(h: SPtr, out: Ptr) -> u32;
+    fn GetModuleFileNameW(module: Ptr, buf: Ptr, n: u32) -> u32;
+    fn GetModuleHandleW(name: Ptr) -> u64;
+    fn MultiByteToWideChar(cp: u32, flags: u32, a: Ptr, an: i32, w: Ptr, wn: i32) -> i32;
+    fn ReadFile(h: SPtr, buf: Ptr, n: u32, done: Ptr, ov: Ptr) -> u32;
+    fn RegCloseKey(key: SPtr) -> i32;
+    fn RegCreateKeyExW(
+        key: SPtr, name: Ptr, reserved: u32, class: Ptr, options: u32, access: u32, sa: Ptr, out: Ptr, how: Ptr,
+    ) -> i32;
+    fn RegDeleteTreeW(key: SPtr, name: Ptr) -> i32;
+    fn RegSetValueExW(key: SPtr, name: Ptr, reserved: u32, kind: u32, data: Ptr, n: u32) -> i32;
+    fn WriteFile(h: SPtr, buf: Ptr, n: u32, done: Ptr, ov: Ptr) -> u32;
     fn GetProcAddress(module: Ptr, name: Ptr) -> u64;
     fn LoadLibraryExW(name: Ptr, file: Ptr, flags: u32) -> u64;
     fn WideCharToMultiByte(cp: u32, flags: u32, w: Ptr, wn: i32, a: Ptr, an: i32, default: Ptr, used: Ptr) -> i32;
@@ -29,8 +43,9 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
 
 // combase's `GetErrorInfo`, `SetErrorInfo` and `CreateErrorInfo` are
 // reached by `lib.rs`'s import-form entries, which jump through
-// `__imp_<name>`; this empty block links the import library.
+// `__imp_<name>`.
 guest_common::imports! { "minwine_combase", raw_combase;
+    fn CreateStreamOnHGlobal(h: SPtr, own: u32, out: Ptr) -> u32;
 }
 
 guest_common::process_heap!(RtlAllocateHeap, RtlReAllocateHeap, RtlFreeHeap);

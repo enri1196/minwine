@@ -1,0 +1,7 @@
+# M11 (tests/guest-progs/m11_b_p15_font.c):
+# the standard font of oleaut32 as IFont, its handles, clones, stream,
+# IDispatch and connection points.
+exe = m11_b_p15_font.exe
+since = M11
+profiles = no-display
+timeout-seconds = 60
