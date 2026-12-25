@@ -3205,9 +3205,9 @@ user32.dll GetAncestor                              partial  tests=nt_layer::foc
 user32.dll IsChild                                  partial  tests=nt_layer::focus   # post-M9 row
 user32.dll GetLastActivePopup                       partial  tests=nt_layer::focus   # post-M9 row
 user32.dll GetDlgCtrlID                             partial  tests=nt_layer::focus   # post-M9 row
-user32.dll EnumWindows                              partial  tests=nt_layer::focus   # post-M9 row; this process's windows (D334)
-user32.dll EnumThreadWindows                        partial  tests=nt_layer::focus   # post-M9 row
-user32.dll EnumChildWindows                         partial  tests=nt_layer::focus   # post-M9 row
+user32.dll EnumWindows                              partial  tests=nt_layer::focus,conformance:m11_enum_windows,conformance:m11_wow64_enum_windows   # post-M9 row; this process's windows (D334)
+user32.dll EnumThreadWindows                        partial  tests=nt_layer::focus,conformance:m11_enum_windows,conformance:m11_wow64_enum_windows   # post-M9 row
+user32.dll EnumChildWindows                         partial  tests=nt_layer::focus,conformance:m11_enum_callbacks,conformance:m11_wow64_enum_callbacks   # post-M9 row
 user32.dll WindowFromPoint                          partial  tests=nt_layer::focus   # post-M9 row; this process's top-level windows (D366)
 user32.dll ChildWindowFromPoint                     partial  tests=nt_layer::focus   # post-M9 row
 user32.dll ChildWindowFromPointEx                   partial  tests=nt_layer::focus   # post-M9 row
@@ -3217,10 +3217,10 @@ user32.dll RemovePropW                              tested   tests=nt_layer::win
 user32.dll GetPropA                                 tested   tests=nt_layer::windows   # post-M9 row; the name converted from the ANSI code page
 user32.dll SetPropA                                 tested   tests=nt_layer::windows   # post-M9 row; the name converted from the ANSI code page
 user32.dll RemovePropA                              tested   tests=nt_layer::windows   # post-M9 row; the name converted from the ANSI code page
-user32.dll EnumPropsExW                             implemented   # post-M9 row; newest first (D378)
-user32.dll EnumPropsExA                             implemented   # post-M9 row; names in the ANSI code page
-user32.dll EnumPropsW                               implemented   # post-M9 row
-user32.dll EnumPropsA                               implemented   # post-M9 row
+user32.dll EnumPropsExW                             tested   tests=conformance:m11_enum_callbacks,conformance:m11_wow64_enum_callbacks   # post-M9 row; newest first (D378)
+user32.dll EnumPropsExA                             tested   tests=conformance:m11_enum_callbacks,conformance:m11_wow64_enum_callbacks   # post-M9 row; names in the ANSI code page
+user32.dll EnumPropsW                               tested   tests=conformance:m11_enum_callbacks,conformance:m11_wow64_enum_callbacks   # post-M9 row
+user32.dll EnumPropsA                               tested   tests=conformance:m11_enum_callbacks,conformance:m11_wow64_enum_callbacks   # post-M9 row
 user32.dll GetDlgItem                               partial  tests=nt_layer::windows   # post-M9 row; direct children by id (D366)
 user32.dll GetClassNameW                            partial  tests=nt_layer::windows   # post-M9 row (D366)
 user32.dll GetClassNameA                            partial  tests=nt_layer::windows   # post-M9 row; counts bytes

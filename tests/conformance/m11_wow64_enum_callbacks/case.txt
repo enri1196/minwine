@@ -1,0 +1,8 @@
+# M11, D1131, self-checking (tests/guest-progs/m11_wow64_enum_callbacks.c):
+# m11_enum_callbacks built for x86, where one argument too many moves the
+# caller's stack. No goldens: it must exit 0 (D49).
+exe = m11_wow64_enum_callbacks.exe
+since = M11
+oracle = no
+profiles = no-display
+timeout-seconds = 60

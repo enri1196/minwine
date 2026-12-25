@@ -1,0 +1,9 @@
+# M11, D1131, self-checking (tests/guest-progs/m11_enum_callbacks.c):
+# EnumThreadWindows and EnumWindows over several top-level windows.
+# No goldens: it must exit 0 (D49).
+exe = m11_enum_callbacks.exe
+args = top-level
+since = M11
+oracle = no
+profiles = nested-wayland physical-desktop
+timeout-seconds = 60

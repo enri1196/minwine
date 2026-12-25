@@ -11,7 +11,7 @@ use nt_types::abi::{ISequentialStreamVtbl, IStreamVtbl, StatStg};
 use crate::base::{self, read_guid};
 use crate::f;
 use crate::imports::{self as k, GlobalBlock, HeapBlock};
-use crate::ptr::{self, GuestPtr, vtbl, write_ptr, write_u32, write_u64};
+use crate::ptr::{self, Arg64, GuestFn, GuestPtr, vtbl, write_ptr, write_u32, write_u64};
 use nt_types::Ptr;
 
 nt_types::abi_struct! {
@@ -362,12 +362,17 @@ fn ours(s: u64) -> bool {
     vtbl::<IStreamVtbl>(s).addr() == VT.load(Ordering::Acquire)
 }
 
+/// `IStream::Seek(this, dlibMove, dwOrigin, plibNewPosition)`: the
+/// `LARGE_INTEGER` is by value, two stack slots in 32-bit code.
+type Seek = extern "system" fn(Ptr, Arg64, u32, Ptr) -> u32;
+
 /// Back to the start (`CoMarshalInterThreadInterfaceInStream`).
 pub fn rewind(s: u64) {
     if ours(s) {
         set_pos(s, 0);
     } else {
-        ptr::call4(nt_types::wide(field!(vtbl::<IStreamVtbl>(s), IStreamVtbl.seek).read()), s, 0, 0, 0);
+        let seek = nt_types::wide(field!(vtbl::<IStreamVtbl>(s), IStreamVtbl.seek).read());
+        GuestFn::<Seek>::new(seek).call((nt_types::narrow(s), Arg64(0), 0, 0));
     }
 }
 

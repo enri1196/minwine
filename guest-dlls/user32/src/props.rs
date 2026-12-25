@@ -4,7 +4,7 @@
 
 use crate::imports::HeapBlock;
 use crate::proc;
-use crate::ptr::{GuestPtr, GuestSlice};
+use crate::ptr::{GuestFn, GuestPtr, GuestSlice};
 use crate::{call, call_e, ptr};
 use nt_types::window::{self as op, PropEntry, prop};
 use nt_types::{Ptr, SPtr};
@@ -103,6 +103,12 @@ fn enum_name(atom: u64, ansi: bool) -> Option<(u64, Option<HeapBlock>)> {
     Some((a.addr(), Some(a)))
 }
 
+/// `PROPENUMPROC`: three arguments, one fewer than [`PropEnumProcEx`]. In
+/// 32-bit code the procedure pops exactly its own (stdcall).
+type PropEnumProc = extern "system" fn(SPtr, Ptr, SPtr) -> i32;
+/// `PROPENUMPROCEX`: the fourth argument is EnumPropsEx's `lParam`.
+type PropEnumProcEx = extern "system" fn(SPtr, Ptr, SPtr, Ptr) -> i32;
+
 /// EnumProps(Ex): each property, newest first, until the callback answers
 /// FALSE; the value is the callback's last answer, -1 with no properties
 /// (Windows' documentation).
@@ -121,7 +127,12 @@ fn enum_props(hwnd: u64, f: u64, data: u64, ex: bool, ansi: bool) -> i32 {
     let mut last = -1;
     for PropEntry { atom, value } in list.iter() {
         let Some((name, _keep)) = enum_name(atom, ansi) else { continue };
-        last = if ex { ptr::call4(f, hwnd, name, value, data) } else { ptr::call4(f, hwnd, name, value, 0) } as i32;
+        let (hwnd, name, value) = (nt_types::narrow(hwnd), nt_types::narrow(name), nt_types::narrow(value));
+        last = if ex {
+            GuestFn::<PropEnumProcEx>::new(f).call((hwnd, name, value, nt_types::narrow(data)))
+        } else {
+            GuestFn::<PropEnumProc>::new(f).call((hwnd, name, value))
+        };
         if last == 0 {
             break;
         }

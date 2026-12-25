@@ -24338,10 +24338,10 @@ user32.dll	EnumDisplaySettingsA	later	M9	partial	T25	M9	dpi-monitors-resize	dpi-
 user32.dll	EnumDisplaySettingsExA	later	later	missing	POST	post-M9	user32-unowned-post-m9	user32-rest
 user32.dll	EnumDisplaySettingsExW	later	M9	partial	T25	M9	dpi-monitors-resize	dpi-monitor-user32
 user32.dll	EnumDisplaySettingsW	later	M9	partial	T25	M9	dpi-monitors-resize	dpi-monitor-user32
-user32.dll	EnumPropsA	later	M9	implemented	T26	M9	focus-clipboard-cursor-popups	t26-user32-clipboard-props
-user32.dll	EnumPropsExA	later	M9	implemented	T26	M9	focus-clipboard-cursor-popups	t26-user32-clipboard-props
-user32.dll	EnumPropsExW	later	M9	implemented	T26	M9	focus-clipboard-cursor-popups	t26-user32-clipboard-props
-user32.dll	EnumPropsW	later	M9	implemented	T26	M9	focus-clipboard-cursor-popups	t26-user32-clipboard-props
+user32.dll	EnumPropsA	later	M9	tested	T26	M9	focus-clipboard-cursor-popups	t26-user32-clipboard-props
+user32.dll	EnumPropsExA	later	M9	tested	T26	M9	focus-clipboard-cursor-popups	t26-user32-clipboard-props
+user32.dll	EnumPropsExW	later	M9	tested	T26	M9	focus-clipboard-cursor-popups	t26-user32-clipboard-props
+user32.dll	EnumPropsW	later	M9	tested	T26	M9	focus-clipboard-cursor-popups	t26-user32-clipboard-props
 user32.dll	EnumThreadWindows	later	M9	partial	T26	M9	focus-clipboard-cursor-popups	t26-user32-window-relations
 user32.dll	EnumWindowStationsA	later	later	missing	POST	post-M9	user32-unowned-post-m9	user32-rest
 user32.dll	EnumWindowStationsW	later	later	missing	POST	post-M9	user32-unowned-post-m9	user32-rest

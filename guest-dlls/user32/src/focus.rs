@@ -5,7 +5,7 @@
 
 use crate::imports::HeapBlock;
 use crate::keyboard::{SC_RESTORE, WM_SYSCOMMAND};
-use crate::ptr::{GuestPtr, GuestSlice};
+use crate::ptr::{GuestFn, GuestPtr, GuestSlice};
 use crate::{SendMessageW, call, call_e, ptr};
 use guest_common::field;
 use nt_types::abi::{CbtActivateStruct, FlashWInfo, Point, Rect, WindowInfo, WindowPos};
@@ -437,14 +437,19 @@ fn snapshot(hwnd: u64, selector: u64, thread: u64) -> Option<(HeapBlock, GuestSl
     Some((b, list))
 }
 
+/// `WNDENUMPROC`: two arguments. In 32-bit code the procedure pops exactly
+/// its own (stdcall).
+type WndEnumProc = extern "system" fn(SPtr, SPtr) -> i32;
+
 /// Call `proc(hwnd, lparam)` for each window of the snapshot that still
 /// exists; false when it answered FALSE.
 fn each(list: &(HeapBlock, GuestSlice<u64>), proc: u64, lparam: u64, mut also: impl FnMut(u64) -> bool) -> bool {
+    let proc = GuestFn::<WndEnumProc>::new(proc);
     for h in list.1.iter() {
         if crate::state::IsWindow(nt_types::narrow(h)) == 0 {
             continue;
         }
-        if ptr::call4(proc, h, lparam, 0, 0) as u32 == 0 {
+        if proc.call((nt_types::narrow(h), nt_types::narrow(lparam))) == 0 {
             return false;
         }
         if !also(h) {
