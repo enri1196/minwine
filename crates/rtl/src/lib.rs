@@ -134,6 +134,7 @@ pub mod splay;
 #[cfg(not(target_arch = "x86"))]
 pub mod stackwalk;
 pub mod strbuf;
+pub mod szdd;
 pub mod textuni;
 pub mod time;
 pub mod tone;

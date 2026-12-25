@@ -20,6 +20,11 @@ guest_common::imports! { "minwine_ntdll", raw_ntdll;
     fn NtQueryInformationJobObject(job: SPtr, class: u32, info: Ptr, length: u32, ret: Ptr) -> u32;
     fn NtTerminateJobObject(job: SPtr, status: u32) -> u32;
     fn NtQueryInformationProcess(process: SPtr, class: u32, info: Ptr, length: u32, ret: Ptr) -> u32;
+    fn NtCreateMailslotFile(file: Ptr, access: u32, oa: Ptr, iosb: Ptr, options: u32, quota: u32, max_message: u32, timeout: Ptr) -> u32;
+    fn NtQueryInformationFile(file: SPtr, iosb: Ptr, info: Ptr, length: u32, class: u32) -> u32;
+    fn NtSetInformationFile(file: SPtr, iosb: Ptr, info: Ptr, length: u32, class: u32) -> u32;
+    fn RtlDosPathNameToNtPathName_U_WithStatus(name: Ptr, nt: Ptr, file_part: Ptr, rel: Ptr) -> u32;
+    fn RtlFreeUnicodeString(s: Ptr) -> ();
 }
 
 guest_common::imports! { "minwine_kernelbase", raw_kernelbase;

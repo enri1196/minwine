@@ -1216,3 +1216,21 @@ GetGeoInfoA
 GetNumberFormatA
 SetCalendarInfoA
 SetLocaleInfoA
+; P07 (D1304): mailslots, code of its own (native run 49606840429), as all
+; below without `=`.
+CreateMailslotA
+CreateMailslotW
+GetMailslotInfo
+SetMailslotInfo
+CopyLZFile
+GetExpandedNameA
+GetExpandedNameW
+LZClose
+LZCopy
+LZDone
+LZInit
+LZOpenFileA
+LZOpenFileW
+LZRead
+LZSeek
+LZStart

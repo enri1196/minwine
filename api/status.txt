@@ -9167,3 +9167,22 @@ kernelbase.dll CreateRestrictedToken                 partial  tests=conformance:
 kernelbase.dll ImpersonateAnonymousToken             partial  tests=conformance:m11_b_p05_advapi,conformance:m11_b_p05_wow64_advapi   # D1301: NtImpersonateAnonymousToken; what the token holds beside its user is inferred
 kernelbase.dll AccessCheckByType                     partial  tests=conformance:m11_b_p05_advapi,conformance:m11_b_p05_wow64_advapi   # D1301: NtAccessCheckByType; conditional entries deny and never grant (D1282)
 kernelbase.dll AccessCheckByTypeResultList           partial  tests=conformance:m11_b_p05_advapi,conformance:m11_b_p05_wow64_advapi   # D1301: as AccessCheckByType; the statuses as Win32 errors are inferred
+
+# P07 (D1304): kernel32 volumes, devices, serial ports, mailslots, LZ files,
+# computer names, recovery.
+kernel32.dll CreateMailslotA                          tested   tests=conformance:m11_b_p07_mailslot,conformance:m11_b_p07_wow64_mailslot   # D1304: over D1301's mailslots
+kernel32.dll CreateMailslotW                          tested   tests=conformance:m11_b_p07_mailslot,conformance:m11_b_p07_wow64_mailslot   # D1304: over D1301's mailslots
+kernel32.dll GetMailslotInfo                          tested   tests=conformance:m11_b_p07_mailslot,conformance:m11_b_p07_wow64_mailslot   # D1304: over D1301's mailslots
+kernel32.dll SetMailslotInfo                          tested   tests=conformance:m11_b_p07_mailslot,conformance:m11_b_p07_wow64_mailslot   # D1304: over D1301's mailslots
+kernel32.dll CopyLZFile                               tested   tests=conformance:m11_b_p07_lz,conformance:m11_b_p07_wow64_lz,rtl::szdd   # D1304
+kernel32.dll GetExpandedNameA                         tested   tests=conformance:m11_b_p07_lz,conformance:m11_b_p07_wow64_lz,rtl::szdd   # D1304
+kernel32.dll GetExpandedNameW                         tested   tests=conformance:m11_b_p07_lz,conformance:m11_b_p07_wow64_lz,rtl::szdd   # D1304
+kernel32.dll LZClose                                  tested   tests=conformance:m11_b_p07_lz,conformance:m11_b_p07_wow64_lz,rtl::szdd   # D1304
+kernel32.dll LZCopy                                   tested   tests=conformance:m11_b_p07_lz,conformance:m11_b_p07_wow64_lz,rtl::szdd   # D1304
+kernel32.dll LZDone                                   tested   tests=conformance:m11_b_p07_lz,conformance:m11_b_p07_wow64_lz,rtl::szdd   # D1304
+kernel32.dll LZInit                                   tested   tests=conformance:m11_b_p07_lz,conformance:m11_b_p07_wow64_lz,rtl::szdd   # D1304
+kernel32.dll LZOpenFileA                              tested   tests=conformance:m11_b_p07_lz,conformance:m11_b_p07_wow64_lz,rtl::szdd   # D1304
+kernel32.dll LZRead                                   tested   tests=conformance:m11_b_p07_lz,conformance:m11_b_p07_wow64_lz,rtl::szdd   # D1304
+kernel32.dll LZSeek                                   tested   tests=conformance:m11_b_p07_lz,conformance:m11_b_p07_wow64_lz,rtl::szdd   # D1304
+kernel32.dll LZStart                                  tested   tests=conformance:m11_b_p07_lz,conformance:m11_b_p07_wow64_lz,rtl::szdd   # D1304
+kernel32.dll LZOpenFileW                              partial  tests=conformance:m11_b_p07_lz,conformance:m11_b_p07_wow64_lz,rtl::szdd   # D1304: a name the ANSI code page lacks is LZERROR_BADINHANDLE
