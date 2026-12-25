@@ -1,9 +1,9 @@
 # Handoff: broad Windows API support, waves 3 to 7
 
 For the session that continues `base-api-breadth.md`. Written on 2026-12-25 by the session that did
-waves 1 and 2. Deleted at close-out with the ledger files and `base-api-tools/`.
+waves 1 and 2, which stopped that day before P04 was merged: the session for waves 3 to 7 takes over all of it. Deleted at close-out with the ledger files and `base-api-tools/`.
 
-Ready for waves 3 to 7: no. P04 and P08 are not merged, the decisions are not renumbered, master is not merged.
+Ready for waves 3 to 7: no. What is missing is in "What is left of wave 2".
 
 ## State
 
@@ -11,13 +11,62 @@ Ready for waves 3 to 7: no. P04 and P08 are not merged, the decisions are not re
 |---|---|---|
 | 0 | tools, baseline, D1160 | done |
 | 1 | P01 (245 of 245), P02 (107 of 108), P03 (157 of 160) | merged |
-| 2 | P06 (46 of 53) | merged |
-| 2 | P08 (124 of 133 written), P04 (265, being written) | not merged; the session that did waves 1 and 2 finishes them |
+| 2 | P06 (46 of 53), P08 (124 of 133) | merged |
+| 2 | P04 (226 of 265) | written, on `wp/P04`; not merged. See "What is left of wave 2" |
 | 3 | P05, P10, P16 | started and paused, not merged. See "Work begun" |
 | 4 to 7 | the rest | not started |
 
 `python3 docs/plans/base-api-ledger.py --left` counts what each package lacks. Do not run the script
 without `--left`: it would rewrite the ledger, which is fixed.
+
+## What is left of wave 2
+
+In this order, on `claude/pensive-lamport-cnuqrr` at a clean checkout:
+
+1. **Finish P04** (`wp/P04`, `64ca49fe`, D1167; D1168 is unused). It already contains `0990e4e2`, so
+   `git diff 0990e4e2 origin/wp/P04` is the package. 145 functions tested, 63 partial, 18 that only answer a documented
+   failure, 39 left out with the reasons in D1167.
+   - *Not done:* the unit tests and the `m11_b_p04_*` cases on the merged tree; `guest-clippy` for both Windows targets (without
+     `--target` it stopped at `initialize_sid_va` in `ntdll/src/sid.rs`; look whether that is new).
+   - *Second review.* The first covered everything up to `bb932abe`, with 14 findings that `22340149`, a commit nobody else has
+     seen, says it fixes. They were: the deadlock in `twait.rs` `fire` (clear `runner` before arming); `RtlDosSearchPath_U`
+     and `_Ustr` with a full name; dispositions of `RtlNtPathNameToDosPathName`; `\??\` taken off anything;
+     `RtlGetLengthWithoutLastFullDosOrNtPathElement`; `LdrGetDllPath` without a backslash; `RtlIsTextUnicode` with a
+     terminator; prefix and size of `RtlGetFullPathName_UstrEx`; a DLL notification after its removal; the permanent mode of
+     `RtlSetSearchPathMode`; loose IPv4 numbers; terminators on failure; a leading dot in `RtlComputePrivatizedDllName_U`;
+     a `;` in a DLL directory. Check each.
+   - *Never reviewed, nor compared with Wine:* events, times and system information, heap, stacks, activation contexts,
+     `RtlCreateUserProcess`, redirection, refusals. The author read ReactOS's `libsupp.c` and `assert.c` for behaviour: compare
+     `RtlAssert` and `RtlDosApplyFileIsolationRedirection_Ustr` with them closely (D1).
+   - Then merge it as one commit, run `verify-wave.sh` and the cases of P04 and its neighbours (loader, pool, timer, path,
+     environment, registry, `ws2_32` addresses, `m9_actctx`), and push.
+2. **The whole conformance suite** and `conf-diff.sh`. P08's checks passed: 38 of 38 cases, 4 known host failures.
+3. **Renumber**: `base-api-tools/renumber.py --apply`, then by hand the numbers in `base-api-breadth.md` and this file, and the
+   range in D1160's body, which the tool makes "D1271 to D1329" (D1285 to D1299 in it are nobody's). `decisions --index`, `--check`. Before master
+   is merged.
+4. **Merge origin/master** (a merge commit). A trial of `wp/P04` with `fd14da35` conflicted in the files below. Besides them only the
+   generated files and the shared lists differ.
+
+| file | what to do |
+|---|---|
+| `crates/nt-types/src/abi/process.rs` | both sides use 0x1940 (0x1080) of the thread block. Master's `wait_node` keeps it; move our `crt_errno` to 0x1948 (0x1088), start `_r1` at 0x194C (0x108C) and shorten it by 4; correct `docs/abi.md` |
+| `kernelbase/src/pool.rs` | master refuses a NULL `out`, a NULL callback and the handles 0 and -1, from a native run (D1261), and -2, inferred. P04 moved the function to `ntdll/src/twait.rs`: keep P04's call and bring master's checks along, and see D1221 and D1266 on closed handles |
+| `kernelbase/src/fileops.rs` | master's `SetSearchPathMode` takes three values only and lets the same permanent mode be set again, from a native run (D1158). Keep P04's call and give ntdll exactly these rules |
+| `ntdll/src/dlldir.rs`, `kernelbase/src/datafile.rs` | master ends the standard search with `PATH` (D1210): keep that, and check that `LdrGetDllPath` does not add `PATH` twice |
+| `guest-common/src/ptr.rs`, `nt-types/src/abi.rs`, `advapi32/src/lib.rs`, `ntdll/src/lib.rs`, `xtask/src/unicode.rs` | lists: keep both sides |
+| `crates/rtl/src/acl.rs`, `tests/guest-progs/m9_actctx.c` | not looked at: read both sides |
+| D1116 | `Amended by` keeps all: master's D1159 and D1262, and our D1279 |
+
+   Both sides added `IsValidSecurityDescriptor` (advapi32, kernelbase) and `__strncnt` (ucrtbase): keep one, and compare with
+   master's D1265 on `strncnt`. Everywhere a rule that master took from a native run wins over an inferred one of ours.
+5. **Check it all again**: `decisions --check`, `api-status --strict`, `verify-wave.sh`, the whole suite. Compare with
+   `base-fail.txt` and `master-fail.txt`.
+6. Set the line at the top to `yes`, correct this file and push.
+
+Master alone, at `fd14da35`: 71 of 743 cases fail (`base-api-tools/master-fail.txt`; the 61 that `base-fail.txt` has too ran once, the other ten,
+all `m11_wow64_*`, twice: they need a GPU, a display or sound). `cc_tooltip`, `m11_gdi_vulkan_handover`, `m11_k32_cycles` and
+`m11_wow64_d3d11_present_hidden` failed in a busy run and passed alone. Host tests: three of the known failures and
+`a_kill_that_waits_for_the_guest_drops_a_change` (`crates/sys/src/park/tests.rs`), which fails alone too.
 
 ## Decision numbers
 
