@@ -36,8 +36,8 @@ pub fn exception_vftable() -> u64 {
 /// `va_list` offset and the size of its arguments, both 4 * (n + 1); the
 /// pushes of the fixed arguments, the last one first; and the Win64
 /// instructions that pass `va`, at 48 + 8 * n: 40 bytes of ours, the return
-/// address, then the fixed arguments' slots. [`variadic2`], [`variadic3`] and
-/// [`variadic4`] give them.
+/// address, then the fixed arguments' slots. [`variadic1`] to [`variadic4`]
+/// give them.
 macro_rules! variadic {
     ($name:literal, $target:path, $size:literal, $pushes:literal, $va:literal) => {
         // cdecl: the arguments are on the stack already, so the address of the
@@ -89,6 +89,12 @@ macro_rules! variadic {
             ),
             target = sym $target,
         );
+    };
+}
+
+macro_rules! variadic1 {
+    ($name:literal, $target:path) => {
+        variadic!($name, $target, "8", "    push dword ptr [esp + 8]\n", "    lea rdx, [rsp + 56]\n");
     };
 }
 
@@ -145,3 +151,21 @@ variadic2!("swscanf", crate::text::format::swscanf_va);
 variadic3!("_swscanf_l", crate::text::format::swscanf_l_va);
 variadic2!("swscanf_s", crate::text::format::swscanf_s_va);
 variadic3!("_swscanf_s_l", crate::text::format::swscanf_s_l_va);
+
+// D1329: `(name, arg0, ...)` and `(mode, name, arg0, ...)`.
+variadic1!("_execl", crate::process::execl_va);
+variadic2!("_spawnl", crate::process::spawnl_va);
+variadic1!("_execle", crate::process::execle_va);
+variadic2!("_spawnle", crate::process::spawnle_va);
+variadic1!("_execlp", crate::process::execlp_va);
+variadic2!("_spawnlp", crate::process::spawnlp_va);
+variadic1!("_execlpe", crate::process::execlpe_va);
+variadic2!("_spawnlpe", crate::process::spawnlpe_va);
+variadic1!("_wexecl", crate::process::wexecl_va);
+variadic2!("_wspawnl", crate::process::wspawnl_va);
+variadic1!("_wexecle", crate::process::wexecle_va);
+variadic2!("_wspawnle", crate::process::wspawnle_va);
+variadic1!("_wexeclp", crate::process::wexeclp_va);
+variadic2!("_wspawnlp", crate::process::wspawnlp_va);
+variadic1!("_wexeclpe", crate::process::wexeclpe_va);
+variadic2!("_wspawnlpe", crate::process::wspawnlpe_va);

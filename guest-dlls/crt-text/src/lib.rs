@@ -20,9 +20,12 @@
 //!
 //! D1329 added the functions beyond text that both runtimes have, over the
 //! larger trait [`runtime::Runtime`]: [`math`]'s error reports, the [`clock`]
-//! and calendar time.
+//! and calendar time, argv and the environment ([`environ`]), child processes
+//! ([`process`]).
 
 #![no_std]
+
+extern crate alloc;
 
 /// An export's parameter as its core takes it: a pointer-wide one (`Ptr`)
 /// widened to 64 bits (D1150), with its sign for an `intptr_t` (`SPtr`), any
@@ -45,6 +48,7 @@ pub use nt_types;
 
 pub mod clock;
 pub mod convert;
+pub mod environ;
 pub mod errno;
 mod heap;
 mod imports;
@@ -53,6 +57,7 @@ pub mod locale;
 pub mod math;
 pub mod mbcs;
 pub mod printf;
+pub mod process;
 pub mod ptr;
 pub mod runtime;
 pub mod scanf;

@@ -1,0 +1,7 @@
+# M11, D1329: msvcrt's environment functions and program data: _wgetenv, _wputenv and their _s forms, __wgetmainargs, _wenviron, _winver and the like (Learn; D1329)
+# (tests/guest-progs/m11_b_p19_environ.c).
+exe = m11_b_p19_environ.exe
+since = M11
+timeout-seconds = 60
+profiles = no-display
+oracle = no

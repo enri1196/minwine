@@ -49,6 +49,7 @@ pub mod lock;
 pub mod lowio;
 pub mod math;
 pub mod printf;
+pub mod process;
 mod ptr;
 pub mod startup;
 pub mod stdio;
@@ -63,6 +64,9 @@ use nt_types::Ptr;
 
 #[cfg(windows)]
 core::arch::global_asm!(include_str!(concat!(env!("OUT_DIR"), "/forwarders.s")));
+
+// crt-text's scratch names its allocator.
+guest_common::explicit_allocators_only!();
 
 guest_common::dll_entry!(dll_main);
 

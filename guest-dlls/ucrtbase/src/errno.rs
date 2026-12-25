@@ -522,4 +522,40 @@ impl crt_text::runtime::Runtime for State {
     fn wasctime_buf(self) -> u64 {
         self.wasctime()
     }
+
+    fn release(self, block: u64) {
+        crate::heap::release(block);
+    }
+
+    fn realloc(self, block: u64, size: u64) -> u64 {
+        crate::heap::realloc_in(self, block, size)
+    }
+
+    fn env_slot(self, wide: bool) -> &'static guest_common::sync::AtomicPointer {
+        crate::startup::env_slot(self, wide)
+    }
+
+    fn make_environment(self, wide: bool) -> i32 {
+        crate::startup::initialize_environment_in(self, wide)
+    }
+
+    fn file_codepage(self) -> u32 {
+        crate::locale::file_codepage_in(self)
+    }
+
+    fn descriptors(self) -> usize {
+        crate::lowio::top()
+    }
+
+    fn inherited(self, fd: usize) -> Option<crt::fdinherit::Entry> {
+        crate::lowio::inherited(fd)
+    }
+
+    fn flush_all(self) {
+        crate::stdio::flush_all();
+    }
+
+    fn exit_now(self, code: i32) -> ! {
+        crate::exit::_exit(code)
+    }
 }

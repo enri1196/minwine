@@ -2,7 +2,9 @@
 //! `_matherr`, the clock, the environment, child processes and signals that
 //! ucrtbase and msvcrt each keep for themselves.
 
+use crt::fdinherit::Entry;
 use guest_common::ptr::GuestPtr;
+use guest_common::sync::AtomicPointer;
 
 use crate::Crt;
 use crate::clock::ZoneSlots;
@@ -25,4 +27,29 @@ pub trait Runtime: Crt {
     fn tm_buf(self) -> u64;
     fn asctime_buf(self) -> u64;
     fn wasctime_buf(self) -> u64;
+
+    /// Give a block of [`Crt::alloc`] back; 0 is none.
+    fn release(self, block: u64);
+    /// Resize one, or allocate for 0; 0, with `errno`, when there is no room.
+    fn realloc(self, block: u64, size: u64) -> u64;
+
+    /// `_environ` or `_wenviron`: the table of a width, 0 before it is made.
+    fn env_slot(self, wide: bool) -> &'static AtomicPointer;
+    /// Make the table of a width if there is none: 0, or -1.
+    fn make_environment(self, wide: bool) -> i32;
+    /// Free a table or a string of it that a change replaced.
+    fn drop_environment(self, block: u64) {
+        self.release(block);
+    }
+
+    /// The code page of narrow file names and command lines.
+    fn file_codepage(self) -> u32;
+    /// How many descriptors there are, open or not.
+    fn descriptors(self) -> usize;
+    /// Descriptor `fd` as a child gets it, if it does.
+    fn inherited(self, fd: usize) -> Option<Entry>;
+    /// Write what every stream holds.
+    fn flush_all(self);
+    /// End the process as `_exit` does.
+    fn exit_now(self, code: i32) -> !;
 }

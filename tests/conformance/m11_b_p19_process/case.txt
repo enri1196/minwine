@@ -1,0 +1,7 @@
+# M11, D1329: msvcrt's child processes: the narrow and wide spawn and exec families, _cwait, system and _wsystem, on this program itself (Learn; D1329)
+# (tests/guest-progs/m11_b_p19_process.c).
+exe = m11_b_p19_process.exe
+since = M11
+timeout-seconds = 60
+profiles = no-display
+oracle = no

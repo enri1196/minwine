@@ -743,3 +743,65 @@ gmtime
 localtime
 mktime
 time
+; The environment and the program's data.
+__argc DATA
+__wargv DATA
+__wgetmainargs
+__winitenv DATA
+_get_environ
+_get_osplatform
+_get_osver
+_get_wenviron
+_get_winmajor
+_get_winminor
+_get_winver
+_osplatform DATA
+_osver DATA
+_pgmptr DATA
+_putenv_s
+_wcmdln DATA
+_wenviron DATA
+_wgetenv
+_wgetenv_s
+_winmajor DATA
+_winminor DATA
+_winver DATA
+_wpgmptr DATA
+_wputenv
+_wputenv_s
+; Child processes; the l forms are thunks of src/ptr.rs.
+_cwait
+_execl
+_execle
+_execlp
+_execlpe
+_execv
+_execve
+_execvp
+_execvpe
+_spawnl
+_spawnle
+_spawnlp
+_spawnlpe
+_spawnv
+_spawnve
+_spawnvp
+_spawnvpe
+_wexecl
+_wexecle
+_wexeclp
+_wexeclpe
+_wexecv
+_wexecve
+_wexecvp
+_wexecvpe
+_wspawnl
+_wspawnle
+_wspawnlp
+_wspawnlpe
+_wspawnv
+_wspawnve
+_wspawnvp
+_wspawnvpe
+_wsystem
+system

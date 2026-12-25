@@ -154,4 +154,47 @@ impl crt_text::runtime::Runtime for Msvcrt {
     fn wasctime_buf(self) -> u64 {
         field!(errno::ptd(), Ptd.wasctime).addr()
     }
+
+    fn release(self, block: u64) {
+        crate::heap::release(block);
+    }
+
+    fn realloc(self, block: u64, size: u64) -> u64 {
+        crate::heap::realloc(nt_types::narrow(block), nt_types::narrow(size))
+    }
+
+    fn env_slot(self, wide: bool) -> &'static guest_common::sync::AtomicPointer {
+        crate::startup::env_slot(wide)
+    }
+
+    fn make_environment(self, wide: bool) -> i32 {
+        crate::startup::make_environment(wide)
+    }
+
+    fn drop_environment(self, block: u64) {
+        crate::startup::drop_environment(block);
+    }
+
+    fn file_codepage(self) -> u32 {
+        crate::locale::file_codepage()
+    }
+
+    /// The standard descriptors only: `lowio` does not say yet which of the
+    /// others a child may have.
+    fn descriptors(self) -> usize {
+        3
+    }
+
+    fn inherited(self, fd: usize) -> Option<crt::fdinherit::Entry> {
+        let (handle, flags) = crate::lowio::info(i32::try_from(fd).ok()?)?;
+        Some(crt::fdinherit::Entry { flags: flags as u8, handle })
+    }
+
+    fn flush_all(self) {
+        crate::stdio::flush_all();
+    }
+
+    fn exit_now(self, code: i32) -> ! {
+        crate::exit::_exit(code)
+    }
 }

@@ -31,6 +31,8 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
     fn GetStdHandle(which: u32) -> u64;
     fn WriteFile(h: SPtr, buffer: Ptr, n: u32, written: Ptr, ov: Ptr) -> u32;
     fn GetCommandLineA() -> u64;
+    fn GetCommandLineW() -> u64;
+    fn GetVersionExW(info: Ptr) -> u32;
     fn GetEnvironmentStringsW() -> u64;
     fn FreeEnvironmentStringsW(block: Ptr) -> u32;
     fn WideCharToMultiByte(cp: u32, flags: u32, src: Ptr, n: i32, dst: Ptr, size: i32, default: Ptr, used: Ptr) -> i32;
