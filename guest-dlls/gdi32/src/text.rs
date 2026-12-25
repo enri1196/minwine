@@ -719,7 +719,13 @@ pub extern "system" fn EnumFontFamiliesA(_hdc: SPtr, face: Ptr, proc: Ptr, lpara
         };
         Some(w)
     };
-    let Some((b, n)) = fonts(wide.as_ref().map_or(0, HeapBlock::addr), None) else {
+    enum_a(wide.as_ref().map_or(0, HeapBlock::addr), None, proc, lparam)
+}
+
+/// Each font of [`fonts`] to `proc`, a FONTENUMPROCA, as EnumFontFamiliesA
+/// says.
+pub(crate) fn enum_a(face: u64, charset: Option<u8>, proc: u64, lparam: u64) -> i32 {
+    let Some((b, n)) = fonts(face, charset) else {
         return 0;
     };
     each_font(&b, n, |rec| {

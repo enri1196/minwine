@@ -4,7 +4,7 @@
 //! the DC's ROP2 as a ROP3 whose pattern is the pen or the brush.
 
 use super::*;
-use crate::raster::{self, Cap, Join, Rows, Stroke};
+use crate::raster::{self, Cap, Join, Rows};
 
 /// PS_* line styles and the pen bits.
 pub mod ps {
@@ -61,20 +61,20 @@ pub fn rop2_to_rop3(r2: i32) -> u8 {
 }
 
 /// How the selected pen draws on a DC.
-struct PenDraw {
-    null: bool,
-    rgb: u32,
-    width: f64,
+pub(super) struct PenDraw {
+    pub(super) null: bool,
+    pub(super) rgb: u32,
+    pub(super) width: f64,
     /// One-pixel lines (a cosmetic pen, or a pen one device pixel wide).
-    thin: bool,
-    dashes: Option<Vec<u32>>,
-    cap: Cap,
-    join: Join,
+    pub(super) thin: bool,
+    pub(super) dashes: Option<Vec<u32>>,
+    pub(super) cap: Cap,
+    pub(super) join: Join,
     inside: bool,
 }
 
 impl Gdi {
-    fn pen_draw(&self, dc: &Dc) -> PenDraw {
+    pub(super) fn pen_draw(&self, dc: &Dc) -> PenDraw {
         let p = &dc.pen_value;
         let style = p.style & ps::STYLE_MASK;
         let rgb = self.rgb_in(dc, if p.dc_pen { dc.dc_pen_color } else { p.color });
@@ -196,13 +196,13 @@ impl Gdi {
             .map_err(|_| err::INVALID_PARAMETER)?;
             cells.extend(raw.into_iter().map(|v| if mono { v & 1 } else { b.pixel.decode(v) }));
         }
-        let pattern = Arc::new(PatternBits { width: w, height: h, cells, mono });
+        let pattern = Arc::new(PatternBits { width: w, height: h, cells, mono, indices: false });
         self.add(Object::Brush(BrushObj { style: 3, color: 0, hatch: hbm, pattern: Some(pattern), dc_brush: false }))
     }
 
     // ------------------------------------------------------------ painting
 
-    fn paint(
+    pub(super) fn paint(
         &mut self,
         hdc: Handle,
         mem: &dyn GuestMemory,
@@ -218,9 +218,16 @@ impl Gdi {
     }
 
     /// One-pixel lines through `pts` (back to the first when `closed`),
-    /// each leaving out its last point: the dashes' pixels and the gaps'.
-    fn thin_lines(pts: &[(i32, i32)], closed: bool, dashes: Option<&[u32]>, limit: Rect) -> (Rows, Rows) {
-        let (mut fg, mut bg) = (Rows::new(), Rows::new());
+    /// each leaving out its last point: the dashes' pixels to `fg` and the
+    /// gaps' to `bg`.
+    pub(super) fn thin_lines(
+        pts: &[(i32, i32)],
+        closed: bool,
+        dashes: Option<&[u32]>,
+        limit: Rect,
+        fg: &mut Rows,
+        bg: &mut Rows,
+    ) {
         let total: u64 = dashes.map_or(0, |d| d.iter().map(|&v| u64::from(v)).sum());
         let mut base = 0u64;
         let n = pts.len();
@@ -243,13 +250,12 @@ impl Gdi {
                     }
                     _ => true,
                 };
-                raster::add_span(if on { &mut fg } else { &mut bg }, y, x, x + 1);
+                raster::add_span(if on { &mut *fg } else { &mut *bg }, y, x, x + 1);
             });
             let (dx, dy) =
                 ((i64::from(b.0) - i64::from(a.0)).unsigned_abs(), (i64::from(b.1) - i64::from(a.1)).unsigned_abs());
             base += dx.max(dy);
         }
-        (fg, bg)
     }
 
     /// Stroke a device path with the selected pen and fill it with the
@@ -266,41 +272,10 @@ impl Gdi {
         closed: bool,
         fill: bool,
     ) -> Result<(), Failed> {
-        let pen = self.pen_draw(dc);
-        let limit = self.limit(dc);
-        let r = rop2_to_rop3(dc.rop2);
-        let mut outline = Region::new();
-        let mut gaps = Region::new();
-        if !pen.null {
-            if pen.thin {
-                let ipts: Vec<(i32, i32)> = path.iter().map(|&(x, y)| (xform::round(x), xform::round(y))).collect();
-                let (fg, bg) = Self::thin_lines(&ipts, closed, pen.dashes.as_deref(), limit);
-                outline = raster::region(&fg);
-                if dc.bk_mode == 2 {
-                    gaps = raster::region(&bg);
-                }
-            } else {
-                let mut rows = Rows::new();
-                let s = Stroke { width: pen.width, cap: pen.cap, join: pen.join, miter: 10.0 };
-                raster::stroke(path, closed, &s, limit, &mut rows);
-                outline = raster::region(&rows);
-            }
-        }
-        if fill {
-            let mut rows = Rows::new();
-            raster::polygon(&[path.to_vec()], dc.poly_fill == 2, limit, &mut rows);
-            let area = raster::region(&rows).subtract(&outline).subtract(&gaps);
-            let brush = self.realize_brush(dc, &dc.brush_value);
-            self.paint(hdc, mem, frames, &area, r, brush)?;
-        }
-        if !gaps.is_empty() {
-            let bk = self.rgb_in(dc, dc.bk_color);
-            self.paint(hdc, mem, frames, &gaps, r, Brush::Pen(bk))?;
-        }
-        self.paint(hdc, mem, frames, &outline, r, Brush::Pen(pen.rgb))
+        self.draw_figures(hdc, mem, frames, dc, &[(path, closed)], true, fill)
     }
 
-    fn device_path(dc: &Dc, pts: &[(i32, i32)]) -> Vec<(f64, f64)> {
+    pub(super) fn device_path(dc: &Dc, pts: &[(i32, i32)]) -> Vec<(f64, f64)> {
         pts.iter().map(|&(x, y)| dc.map.to_device_f(f64::from(x), f64::from(y))).collect()
     }
 
@@ -314,8 +289,12 @@ impl Gdi {
         x: i32,
         y: i32,
     ) -> Result<(), Failed> {
-        let dc = self.live_dc(hdc).ok_or(err::INVALID_HANDLE)?.clone();
-        let path = Self::device_path(&dc, &[dc.cur, (x, y)]);
+        let live = self.live_dc(hdc).ok_or(err::INVALID_HANDLE)?;
+        if live.more.path.is_open() {
+            return self.polyline_to(hdc, mem, frames, &[(x, y)]);
+        }
+        let dc = live.clone();
+        let path = [dc.cur, (x, y)].map(|(x, y)| dc.map.to_device_f(f64::from(x), f64::from(y)));
         let r = self.draw_path(hdc, mem, frames, &dc, &path, false, false);
         if let Some(d) = self.dc_mut(hdc) {
             d.cur = (x, y);
@@ -334,10 +313,14 @@ impl Gdi {
         pts: &[(i32, i32)],
         polygon: bool,
     ) -> Result<(), Failed> {
-        let dc = self.live_dc(hdc).ok_or(err::INVALID_HANDLE)?.clone();
+        let live = self.live_dc(hdc).ok_or(err::INVALID_HANDLE)?;
         if pts.len() < 2 {
             return Err(0);
         }
+        if live.more.path.is_open() {
+            return self.poly_poly(hdc, mem, frames, &[pts.to_vec()], polygon);
+        }
+        let dc = live.clone();
         let path = Self::device_path(&dc, pts);
         self.draw_path(hdc, mem, frames, &dc, &path, polygon, polygon)
     }
@@ -377,8 +360,19 @@ impl Gdi {
         rect: Rect,
         shape: Shape,
     ) -> Result<(), Failed> {
-        let dc = self.live_dc(hdc).ok_or(err::INVALID_HANDLE)?.clone();
+        let live = self.live_dc(hdc).ok_or(err::INVALID_HANDLE)?;
         let rect = rect.normalized();
+        if live.more.path.is_open() {
+            let path = self.shape_path(live, rect, shape);
+            return self.to_path(hdc, &path, false).map(|_| ());
+        }
+        let dc = live.clone();
+        // The part of the ellipse clockwise between two rays is the one
+        // counterclockwise between them exchanged (SetArcDirection).
+        let shape = match shape {
+            Shape::Arc(c, from, to) if path::clockwise(&dc) => Shape::Arc(c, to, from),
+            other => other,
+        };
         let pen = self.pen_draw(&dc);
         let advanced = dc.graphics_mode == xform::GM_ADVANCED;
         if shape == Shape::Rectangle && !dc.map.axis_aligned() {
@@ -416,7 +410,14 @@ impl Gdi {
             }
             _ => ((r - l) / 2.0, (b - t) / 2.0),
         };
-        let limit = self.limit(&dc);
+        let out = if pen.null || pen.thin { 2 } else { xform::round(pen.width).saturating_add(2) };
+        let extent = Rect::new(
+            d.left.saturating_sub(out),
+            d.top.saturating_sub(out),
+            d.right.saturating_add(out),
+            d.bottom.saturating_add(out),
+        );
+        let limit = self.limit_on(&dc, frames, extent);
         // Grown one pixel so the outline is found at the limit's edges.
         let wide = Rect::new(limit.left - 1, limit.top - 1, limit.right + 1, limit.bottom + 1);
         let rounded = |e: f64| {
@@ -428,23 +429,22 @@ impl Gdi {
             (Region::new(), raster::region(&rounded(0.5)))
         } else if pen.thin {
             let s = rounded(0.5);
-            let o = raster::boundary(&s);
-            let a = raster::region(&s).subtract(&o);
+            let o = raster::boundary(&s, &wide)?;
+            let a = raster::region(&s).subtract_on(&o, &wide)?;
             (o, a)
         } else {
             let h = pen.width / 2.0;
             let inner = raster::region(&rounded(-h));
-            (raster::region(&rounded(h)).subtract(&inner), inner)
+            (raster::region(&rounded(h)).subtract_on(&inner, &wide)?, inner)
         };
         let (outline, area) = match shape {
             Shape::Arc(close, from, to) => {
                 let p = Self::device_path(&dc, &[from, to]);
-                self.arc_part(&pen, (l, t, r, b), close, (p[0], p[1]), wide, outline, area)
+                self.arc_part(&dc, &pen, (l, t, r, b), close, (p[0], p[1]), wide, outline, area)?
             }
             _ => (outline, area),
         };
-        let clip = Region::from_rect(limit);
-        let (outline, area) = (outline.intersect(&clip), area.intersect(&clip));
+        let (outline, area) = (outline.intersect_rect(limit), area.intersect_rect(limit));
         let rop = rop2_to_rop3(dc.rop2);
         let brush = self.realize_brush(&dc, &dc.brush_value);
         self.paint(hdc, mem, frames, &area, rop, brush)?;
@@ -456,6 +456,7 @@ impl Gdi {
     #[allow(clippy::too_many_arguments)]
     fn arc_part(
         &self,
+        dc: &Dc,
         pen: &PenDraw,
         (l, t, r, b): (f64, f64, f64, f64),
         close: Close,
@@ -463,10 +464,10 @@ impl Gdi {
         limit: Rect,
         outline: Region,
         area: Region,
-    ) -> (Region, Region) {
+    ) -> Result<(Region, Region), TooLarge> {
         let c = ((l + r) / 2.0, (t + b) / 2.0);
         let Some((sector, a0, a1)) = Self::sector(c, from, to) else {
-            return (outline, if close == Close::Open { Region::new() } else { area });
+            return Ok((outline, if close == Close::Open { Region::new() } else { area }));
         };
         let filled = |p: Vec<(f64, f64)>| {
             let mut rows = Rows::new();
@@ -483,25 +484,25 @@ impl Gdi {
         };
         let (e0, e1) = (edge(a0), edge(a1));
         let sector = filled(sector);
-        let outline = outline.intersect(&sector);
+        let outline = outline.intersect_on(&sector, &limit)?;
         let (area, lines) = match close {
-            Close::Open => return (outline, Region::new()),
-            Close::Pie => (area.intersect(&sector), vec![e0, c, e1]),
+            Close::Open => return Ok((outline, Region::new())),
+            Close::Pie => (area.intersect_on(&sector, &limit)?, vec![e0, c, e1]),
             Close::Chord => {
                 // The arc's side of the chord: the sector less the triangle
                 // to the centre, or with it when the arc is past a half
                 // turn.
                 let triangle = filled(vec![c, e0, e1]);
                 let part = if (a1 - a0).rem_euclid(std::f64::consts::TAU) > std::f64::consts::PI {
-                    sector.union(&triangle)
+                    sector.union_on(&triangle, &limit)?
                 } else {
-                    sector.subtract(&triangle)
+                    sector.subtract_on(&triangle, &limit)?
                 };
-                (area.intersect(&part), vec![e0, e1])
+                (area.intersect_on(&part, &limit)?, vec![e0, e1])
             }
         };
         if pen.null {
-            return (outline, area);
+            return Ok((outline, area));
         }
         let mut rows = Rows::new();
         if pen.thin {
@@ -513,12 +514,11 @@ impl Gdi {
                 raster::add_span(&mut rows, y, x, x + 1);
             }
         } else {
-            let s = Stroke { width: pen.width, cap: pen.cap, join: pen.join, miter: 10.0 };
-            raster::stroke(&lines, false, &s, limit, &mut rows);
+            raster::stroke(&lines, false, &pen.stroke(dc), limit, &mut rows);
         }
-        let outline = outline.union(&raster::region(&rows));
-        let area = area.subtract(&outline);
-        (outline, area)
+        let outline = outline.union_on(&raster::region(&rows), &limit)?;
+        let area = area.subtract_on(&outline, &limit)?;
+        Ok((outline, area))
     }
 
     // ------------------------------------------------------------ alpha blending

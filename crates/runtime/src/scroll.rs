@@ -171,7 +171,7 @@ impl<H: Host> Runtime<H> {
                 for k in 0..n {
                     let b = self.mem.read_vec(a[2] + 16 * k as u64, 16).map_err(|_| BAD_POINTER)?;
                     let r = gdi::rect::Rect::from_bytes(b.as_slice().try_into().expect("16"));
-                    region = region.union_rect(r);
+                    region = region.union_rect(r)?;
                 }
                 let kind = region.kind();
                 if !lock(&self.gdi).set_region(a[1], region) {
