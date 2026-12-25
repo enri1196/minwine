@@ -115,6 +115,44 @@ lines ("For a native run" below).
   attributes back and fails with `ERROR_NOT_SUPPORTED` rather than claim it.
 - *Content types* are compared without case (inferred).
 
+## URLs
+
+- *Where.* `kernelbase/src/shl_url.rs` over `shell::urls`, which works on slices
+  of the caller's; `UrlEscape` keeps D962's rules and gets its A form. The A forms
+  work on bytes, as escape sequences do, and go through UTF-16 only for the
+  UTF-8 flags.
+- *Combining* is RFC 3986's resolution (section 5.2.2, tested with its examples),
+  with Learn's exceptions: a scheme has two characters or more, and a path that
+  begins with `/../` or `/./` stays exactly as it is. What is above the root
+  after combining stays for the same reason, where the RFC drops it (inferred).
+  A scheme equal to the base's without slashes is relative, and a rooted path
+  stays on the base's drive (inferred).
+- *Canonical form.* Scheme and host in lower case, `/` for a host alone, blanks
+  around the URL and tabs and line ends in it removed (RFC 3986, 6.2, and
+  inferred). A port is kept. A DOS path becomes its file URL.
+- *Escaping.* Learn's list of unsafe characters ends with an apostrophe where RFC
+  1738, whose list it is, has a backquote: the backquote is escaped (inferred).
+  A space and Latin-1 are unsafe too (inferred). Opaque URLs keep their spaces
+  with `URL_ESCAPE_SPACES_ONLY` (Learn).
+- *File URLs.* `file://D:/a`, `file:D:/a`, `D|` and `file://localhost/` are read
+  as `file:///D:/a`; more than three slashes are a server's (inferred).
+  `UrlCreateFromPath` refuses `\\?\` with `E_INVALIDARG` (Learn: not supported; the
+  error inferred). `PathCreateFromUrl` decodes a sequence to one Latin-1 unit and
+  drops the query and the fragment (inferred).
+- *Parts.* A part that the URL does not have is S_FALSE and an empty string
+  (inferred). `UrlGetLocation` finds the first `?` or `#` (Learn); Wine looks for
+  `#` alone. `ParseURL`'s suffix of `file://D:\a` has no slashes, as Learn prints.
+- *Hashes.* Learn does not name the function of `HashData` and `UrlHash`, so the
+  values are minwine's own (FNV-1a and SplitMix64) and differ from Windows'. A
+  native run could settle it only by a table of outputs, which is not proposed.
+- *`UrlApplyScheme`* reads `CurrentVersion\URL\Prefixes` and `DefaultPrefix`, and
+  without them knows `www.`, `ftp.` and `http://` (inferred). With S_FALSE it
+  writes nothing (inferred).
+- *`UrlFixupW`* takes the first scheme of `URL_SCHEME` with the same first letter
+  and at most two edits, or any with one edit. The distances are inferred from
+  Learn's program, whose eight results all come out.
+- *No history* is `javascript:`, `vbscript:` and `mailto:` (inferred).
+
 ## For a native run
 
 1. `StrNCat`: whether `cchMax` counts the terminator.
@@ -124,7 +162,11 @@ lines ("For a native run" below).
 4. `PathGetCharType` for `/`, `:`, `+`, a space and `0xE9`.
 5. `PathFindOnPath`'s order, and what `PathSearchAndQualify` does with a name
    that is nowhere.
-6. The other checks named "inferred" in the `_learn` programs.
+6. `UrlCanonicalize` with `URL_ESCAPE_UNSAFE` for an apostrophe, a backquote and
+   a space in the query; `:80`; `UrlCombine` above the root.
+7. `UrlGetPart` for a part that is not there and with `URL_PARTFLAG_KEEPSCHEME`;
+   which schemes `UrlIsNoHistory` knows.
+8. The other checks named "inferred" in the `_learn` programs.
 
 ## Left out
 

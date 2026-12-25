@@ -2396,3 +2396,7 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   width or a count, the search along PATH, environment strings, content types and
   empty folders. A folder cannot be made a system folder: the file layer keeps no
   attributes for folders, and the call says so.
+- shlwapi's URL functions (P17, D1324), in both widths: canonical form, combining
+  (RFC 3986), escape sequences, file URLs and paths, parts, comparison, tests of
+  a URL's kind, guessing and repairing its scheme. `UrlHash` and `HashData` give
+  minwine's own values.

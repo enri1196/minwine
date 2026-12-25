@@ -17,7 +17,8 @@
 //! - [`drop`]: the `DROPFILES` block of an `HDROP` (D435);
 //! - [`userenv`]: `GetUserProfileDirectoryW`'s buffer rule (D737);
 //! - [`lnk`]: shell link files, [MS-SHLLINK] (D748);
-//! - [`url`]: `UrlEscapeW`'s escaping (D962).
+//! - [`url`]: `UrlEscapeW`'s escaping (D962);
+//! - [`urls`]: shlwapi's other URL functions (D1324).
 
 #![no_std]
 
@@ -41,6 +42,7 @@ pub mod sizes;
 pub mod strs;
 pub mod text;
 pub mod url;
+pub mod urls;
 pub mod userenv;
 
 #[cfg(test)]

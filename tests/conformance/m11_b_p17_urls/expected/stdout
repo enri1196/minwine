@@ -1,0 +1,62 @@
+rfc g: ok
+rfc ./g: ok
+rfc g/: ok
+rfc /g: ok
+rfc g?y: ok
+rfc g#s: ok
+rfc g?y#s: ok
+rfc .: ok
+rfc ..: ok
+rfc ../g: ok
+rfc ../..: ok
+rfc ../../g: ok
+rfc g;x=1/../y: ok
+dots: ok
+root: ok
+spaces: ok
+unsafe: ok
+unescape: ok
+plain: ok
+drive: ok
+canon-a: ok
+combine-a: ok
+small: ok
+exact: ok
+escape-a: ok
+unescape-in: ok
+unescape-a: ok
+unescape-extra: ok
+unescape-small: ok
+from-path: ok
+from-share: ok
+from-url: ok
+to-path: ok
+to-share: ok
+to-path-other: ok
+to-alloc: ok
+part-scheme: ok
+part-host: ok
+part-user: ok
+part-password: ok
+part-port: ok
+part-query: ok
+part-a: ok
+part-small: ok
+parse: ok
+parse-a: ok
+parse-bad: ok
+is-url: ok
+is: ok
+is-directory: ok
+is-opaque: ok
+compare: ok
+location: ok
+hash: ok
+hash-data: ok
+apply-www: ok
+apply-ftp: ok
+apply-file: ok
+apply-default: ok
+apply-none: ok
+apply-a: ok
+failures: 0

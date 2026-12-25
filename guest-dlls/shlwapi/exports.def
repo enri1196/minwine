@@ -210,3 +210,37 @@ PathUndecorateW
 PathUnmakeSystemFolderA
 PathUnmakeSystemFolderW
 PathCompactPathExW
+HashData = kernelbase.HashData
+ParseURLA = kernelbase.ParseURLA
+ParseURLW = kernelbase.ParseURLW
+PathCreateFromUrlA = kernelbase.PathCreateFromUrlA
+PathCreateFromUrlAlloc = kernelbase.PathCreateFromUrlAlloc
+PathCreateFromUrlW = kernelbase.PathCreateFromUrlW
+PathIsURLA = kernelbase.PathIsURLA
+PathIsURLW = kernelbase.PathIsURLW
+UrlApplySchemeA = kernelbase.UrlApplySchemeA
+UrlApplySchemeW = kernelbase.UrlApplySchemeW
+UrlCanonicalizeA = kernelbase.UrlCanonicalizeA
+UrlCanonicalizeW = kernelbase.UrlCanonicalizeW
+UrlCombineA = kernelbase.UrlCombineA
+UrlCombineW = kernelbase.UrlCombineW
+UrlCompareA = kernelbase.UrlCompareA
+UrlCompareW = kernelbase.UrlCompareW
+UrlCreateFromPathA = kernelbase.UrlCreateFromPathA
+UrlCreateFromPathW = kernelbase.UrlCreateFromPathW
+UrlEscapeA = kernelbase.UrlEscapeA
+UrlFixupW = kernelbase.UrlFixupW
+UrlGetLocationA = kernelbase.UrlGetLocationA
+UrlGetLocationW = kernelbase.UrlGetLocationW
+UrlGetPartA = kernelbase.UrlGetPartA
+UrlGetPartW = kernelbase.UrlGetPartW
+UrlHashA = kernelbase.UrlHashA
+UrlHashW = kernelbase.UrlHashW
+UrlIsA = kernelbase.UrlIsA
+UrlIsNoHistoryA = kernelbase.UrlIsNoHistoryA
+UrlIsNoHistoryW = kernelbase.UrlIsNoHistoryW
+UrlIsOpaqueA = kernelbase.UrlIsOpaqueA
+UrlIsOpaqueW = kernelbase.UrlIsOpaqueW
+UrlIsW = kernelbase.UrlIsW
+UrlUnescapeA = kernelbase.UrlUnescapeA
+UrlUnescapeW = kernelbase.UrlUnescapeW

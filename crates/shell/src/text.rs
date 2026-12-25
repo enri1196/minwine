@@ -76,6 +76,29 @@ pub fn upper(c: u16) -> u16 {
     if (b'a' as u16..=b'z' as u16).contains(&c) { c - 32 } else { c }
 }
 
+/// The address of an ASCII literal in UTF-16 with its terminator, as guest
+/// code hands it to a function.
+#[macro_export]
+macro_rules! utf16z {
+    ($s:expr) => {{
+        static TEXT: [u16; $s.len() + 1] = $crate::text::utf16($s);
+        TEXT.as_ptr() as u64
+    }};
+}
+
+/// An ASCII text as UTF-16 with its terminator, in an array of exactly its
+/// size.
+pub const fn utf16<const N: usize>(s: &str) -> [u16; N] {
+    assert!(s.is_ascii() && s.len() + 1 == N);
+    let mut out = [0; N];
+    let mut i = 0;
+    while i < s.len() {
+        out[i] = s.as_bytes()[i] as u16;
+        i += 1;
+    }
+    out
+}
+
 /// Does `t` hold the ASCII text `s` at `at`, case-insensitively?
 pub fn starts_with_ci(t: &(impl Text + ?Sized), at: usize, s: &str) -> bool {
     s.bytes().enumerate().all(|(i, b)| upper(t.at(at + i)) == upper(b as u16))

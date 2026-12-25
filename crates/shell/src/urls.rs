@@ -1,0 +1,961 @@
+//! shlwapi's URL functions but the escaping (M11, D1324): the parts of a URL,
+//! RFC 3986's resolution with the exceptions Learn names, file URLs, and the
+//! repairs of a URL a person typed.
+//!
+//! Everything works on slices of the caller's. A buffer of [`bound`] units is
+//! room for any result, and what a function returns is the units it wrote.
+//! Rules Learn does not state are marked "inferred".
+
+use crate::text::{BACKSLASH, COLON, DOT, NUL, QUESTION, SLASH, SPACE, Text, is_letter, starts_with_ci, upper};
+use crate::url::{
+    self, HASH, PERCENT, Scheme, URL_DONT_ESCAPE_EXTRA_INFO, URL_ESCAPE_AS_UTF8, URL_ESCAPE_PERCENT,
+    URL_ESCAPE_SPACES_ONLY,
+};
+
+pub const URL_UNESCAPE: u32 = 0x1000_0000;
+pub const URL_ESCAPE_UNSAFE: u32 = 0x2000_0000;
+pub const URL_PLUGGABLE_PROTOCOL: u32 = 0x4000_0000;
+pub const URL_DONT_SIMPLIFY: u32 = 0x0800_0000;
+/// `URL_UNESCAPE_AS_UTF8`.
+pub const AS_UTF8: u32 = URL_ESCAPE_AS_UTF8;
+/// `URL_DONT_UNESCAPE_EXTRA_INFO`.
+pub const DONT_UNESCAPE_EXTRA_INFO: u32 = URL_DONT_ESCAPE_EXTRA_INFO;
+
+const PIPE: u16 = b'|' as u16;
+const AT: u16 = b'@' as u16;
+
+/// Room for any result made of `n` units: nine for one that becomes three
+/// escaped UTF-8 bytes, and what a file URL adds.
+pub fn bound(n: usize) -> usize {
+    9 * n + 32
+}
+
+/// Units appended to a buffer; what is past its end is dropped.
+struct Out<'a> {
+    buf: &'a mut [u16],
+    n: usize,
+}
+
+impl Out<'_> {
+    fn push(&mut self, u: u16) {
+        if let Some(b) = self.buf.get_mut(self.n) {
+            *b = u;
+            self.n += 1;
+        }
+    }
+
+    fn all(&mut self, units: impl IntoIterator<Item = u16>) {
+        units.into_iter().for_each(|u| self.push(u));
+    }
+
+    fn str(&mut self, s: &str) {
+        self.all(s.bytes().map(u16::from));
+    }
+
+    fn percent(&mut self, b: u8) {
+        url::percent(b, &mut |u| self.push(u));
+    }
+}
+
+fn lower(c: u16) -> u16 {
+    if (0x41..=0x5A).contains(&c) { c + 0x20 } else { c }
+}
+
+fn slash(c: u16) -> bool {
+    c == SLASH || c == BACKSLASH
+}
+
+/// `C:` or `C|` at `i`, and nothing or a slash after it.
+fn is_drive(t: &[u16], i: usize) -> bool {
+    is_letter(t.at(i))
+        && matches!(t.at(i + 1), COLON | PIPE)
+        && (slash(t.at(i + 2)) || matches!(t.at(i + 2), NUL | QUESTION | HASH))
+}
+
+/// The names of `URL_SCHEME` from 1 on, in its order; an empty name has no
+/// scheme of its own.
+const SCHEMES: [&str; 26] = [
+    "ftp",
+    "http",
+    "gopher",
+    "mailto",
+    "news",
+    "nntp",
+    "telnet",
+    "wais",
+    "file",
+    "mk",
+    "https",
+    "shell",
+    "snews",
+    "local",
+    "javascript",
+    "vbscript",
+    "about",
+    "res",
+    "ms-shell-rooted",
+    "ms-shell-idlist",
+    "hcp",
+    "",
+    "*",
+    "search-ms",
+    "search",
+    "knownfolder",
+];
+
+/// Is `t`'s first `n` units `name`, without case?
+fn named(t: &[u16], n: usize, name: &str) -> bool {
+    name.len() == n && n > 0 && starts_with_ci(t, 0, name)
+}
+
+/// `ParseURL`: the scheme's length, where the suffix starts and the
+/// `URL_SCHEME`, 0 for one it does not name. `None` without a scheme. A file
+/// URL's slashes before a drive are no part of the suffix (Learn's output;
+/// the third slash is inferred), nor are its first two.
+pub fn parse(t: &[u16]) -> Option<(usize, usize, i32)> {
+    let (s, at) = url::scheme(t);
+    if at == 0 {
+        return None;
+    }
+    let number = SCHEMES.iter().position(|name| named(t, at - 1, name)).map_or(0, |i| i as i32 + 1);
+    let mut suffix = at;
+    if s == Scheme::File && t.at(at) == SLASH && t.at(at + 1) == SLASH {
+        suffix += 2;
+        if t.at(suffix) == SLASH && is_drive(t, suffix + 1) {
+            suffix += 1;
+        }
+    }
+    Some((at - 1, suffix, number))
+}
+
+/// Is it a URL: does it have a scheme?
+pub fn is_url(t: &[u16]) -> bool {
+    url::scheme(t).1 != 0
+}
+
+/// Learn: "a URL that has a scheme that is not followed by two slashes".
+pub fn is_opaque(t: &[u16]) -> bool {
+    let (_, at) = url::scheme(t);
+    at != 0 && !(t.at(at) == SLASH && t.at(at + 1) == SLASH)
+}
+
+/// Is its scheme one of these?
+pub fn has_scheme(t: &[u16], names: &[&str]) -> bool {
+    let (_, at) = url::scheme(t);
+    at != 0 && names.iter().any(|n| named(t, at - 1, n))
+}
+
+/// Where the first `?` or `#` is, or the end.
+fn extra(t: &[u16], from: usize) -> usize {
+    (from..t.len()).find(|&i| matches!(t[i], QUESTION | HASH)).unwrap_or(t.len())
+}
+
+/// `UrlGetLocation`: where the first `?` or `#` is.
+pub fn location(t: &(impl Text + ?Sized)) -> Option<usize> {
+    let mut i = 0;
+    loop {
+        match t.at(i) {
+            NUL => return None,
+            QUESTION | HASH => return Some(i),
+            _ => i += 1,
+        }
+    }
+}
+
+/// Does the path of the URL end with a slash?
+pub fn is_directory(t: &[u16]) -> bool {
+    let end = extra(t, 0);
+    end > 0 && t[end - 1] == SLASH
+}
+
+pub fn has_query(t: &[u16]) -> bool {
+    t[..t.iter().position(|&c| c == HASH).unwrap_or(t.len())].contains(&QUESTION)
+}
+
+/// A URL in parts, each a piece of the text it was split from. The path is
+/// the pieces one after another.
+#[derive(Clone, Copy, Debug, Default)]
+struct Parts<'a> {
+    /// Without its colon, empty for none.
+    scheme: &'a [u16],
+    /// The scheme is followed by neither slashes nor a file's path: `path` is
+    /// all of the rest, and nothing in it is a part.
+    opaque: bool,
+    /// Is a backslash a slash?
+    dos: bool,
+    authority: Option<&'a [u16]>,
+    path: [&'a [u16]; 2],
+    query: Option<&'a [u16]>,
+    fragment: Option<&'a [u16]>,
+}
+
+impl Parts<'_> {
+    fn is_file(&self) -> bool {
+        named(self.scheme, self.scheme.len(), "file")
+    }
+
+    /// Schemes whose URL of a host alone gets the path `/` (RFC 3986, 6.2.3).
+    fn has_root(&self) -> bool {
+        ["http", "https", "ftp", "gopher"].iter().any(|s| named(self.scheme, self.scheme.len(), s))
+    }
+
+    fn path_is_empty(&self) -> bool {
+        self.path.iter().all(|p| p.is_empty())
+    }
+}
+
+const ONE_SLASH: &[u16] = &[SLASH];
+
+fn split(t: &[u16]) -> Parts<'_> {
+    let (s, at) = url::scheme(t);
+    let mut p = Parts { scheme: &t[..at.saturating_sub(1)], ..Parts::default() };
+    p.dos = matches!(s, Scheme::None | Scheme::File | Scheme::Http) || p.has_root();
+    let sep = |i: usize| t.at(i) == SLASH || (p.dos && t.at(i) == BACKSLASH);
+    let double = sep(at) && sep(at + 1);
+    if at != 0 && !double && s != Scheme::File {
+        p.opaque = true;
+        p.path[0] = &t[at..];
+        return p;
+    }
+    let end = extra(t, at);
+    if t.at(end) == QUESTION {
+        let hash = (end..t.len()).find(|&i| t[i] == HASH).unwrap_or(t.len());
+        p.query = Some(&t[end + 1..hash]);
+        p.fragment = t.get(hash + 1..);
+    } else {
+        p.fragment = t.get(end + 1..);
+    }
+    let authority_end = |from: usize| (from..end).find(|&i| sep(i)).unwrap_or(end);
+    if s == Scheme::File {
+        let k = (at..end).take_while(|&i| sep(i)).count();
+        let from = at + k;
+        p.authority = Some(&[]);
+        if is_drive(t, from) || k == 0 {
+            p.path = [ONE_SLASH, &t[from..end]];
+        } else if k == 2 || k > 3 {
+            // A server; more than three slashes are a UNC path's own
+            // (inferred).
+            let host = authority_end(from);
+            if !named(&t[from..host], host - from, "localhost") {
+                p.authority = Some(&t[from..host]);
+            }
+            p.path[0] = &t[host..end];
+        } else {
+            p.path[0] = &t[from - 1..end];
+        }
+    } else if double {
+        let host = authority_end(at + 2);
+        p.authority = Some(&t[at + 2..host]);
+        p.path[0] = &t[host..end];
+    } else {
+        p.path[0] = &t[at..end];
+    }
+    p
+}
+
+/// Learn's "." and ".." as navigation, in place: what is left of the path. A
+/// path that begins with one of them stays exactly as it is (Learn); one that
+/// goes above its first folder keeps what is left over, as that path would
+/// (inferred; RFC 3986 drops it). A drive is not left.
+fn simplify(p: &mut [u16]) -> usize {
+    let n = p.len();
+    let root = if p.at(0) == SLASH && is_drive(p, 1) { 3 } else { 0 };
+    let start = root + usize::from(p.at(root) == SLASH);
+    let dots = |p: &[u16], a: usize, b: usize| match b - a {
+        1 => usize::from(p[a] == DOT),
+        2 if p[a] == DOT && p[a + 1] == DOT => 2,
+        _ => 0,
+    };
+    let end_of = |p: &[u16], from: usize| (from..n).find(|&i| p[i] == SLASH).unwrap_or(n);
+    if start >= n || dots(p, start, end_of(p, start)) != 0 {
+        return n;
+    }
+    let (mut read, mut write, mut depth) = (start, start, 0);
+    loop {
+        let end = end_of(p, read);
+        match dots(p, read, end) {
+            1 => {}
+            2 if depth > 0 => {
+                depth -= 1;
+                // Back over the slash and the folder before it.
+                write -= 1;
+                while write > start && p[write - 1] != SLASH {
+                    write -= 1;
+                }
+            }
+            d => {
+                depth += usize::from(d == 0);
+                p.copy_within(read..end, write);
+                write += end - read;
+                if end < n {
+                    p[write] = SLASH;
+                    write += 1;
+                }
+            }
+        }
+        if end == n {
+            return write;
+        }
+        read = end + 1;
+    }
+}
+
+/// Learn's unsafe characters, a space and controls (inferred), and a backquote
+/// where Learn prints an apostrophe: RFC 1738's list, which it repeats, has
+/// that one (inferred).
+fn is_unsafe(c: u16) -> bool {
+    c <= SPACE
+        || c == 0x7F
+        || (c < 0x7F
+            && matches!(c as u8, b'<' | b'>' | b'"' | b'#' | b'{' | b'}' | b'|' | b'\\' | b'^' | b'[' | b']' | b'`'))
+}
+
+/// Append a part, escaped as the flags say.
+fn escaped(out: &mut Out<'_>, t: &[u16], flags: u32, opaque: bool) {
+    let mut i = 0;
+    while i < t.len() {
+        let c = t[i];
+        i += 1;
+        if c >= 0x80 && flags & AS_UTF8 != 0 {
+            i += url::utf8(c, t.at(i), &mut |u| out.push(u), &mut 0) - 1;
+        } else if c == PERCENT && flags & URL_ESCAPE_PERCENT != 0 {
+            out.percent(b'%');
+        } else if flags & URL_ESCAPE_SPACES_ONLY != 0 {
+            if c == SPACE && !opaque { out.percent(b' ') } else { out.push(c) }
+        } else if flags & URL_ESCAPE_UNSAFE != 0 && (is_unsafe(c) || (0x80..0x100).contains(&c)) {
+            out.percent(c as u8);
+        } else {
+            out.push(c);
+        }
+    }
+}
+
+/// Write the URL in canonical form; `scratch` has room for its path.
+fn write(p: &Parts<'_>, flags: u32, scratch: &mut [u16], out: &mut Out<'_>) {
+    if !p.scheme.is_empty() {
+        out.all(p.scheme.iter().map(|&c| lower(c)));
+        out.push(COLON);
+    }
+    if p.opaque {
+        let (path, fragment) = (p.path[0], p.fragment);
+        escaped(out, path, flags, true);
+        if let Some(f) = fragment {
+            out.push(HASH);
+            escaped(out, f, flags, true);
+        }
+        return;
+    }
+    if let Some(a) = p.authority {
+        out.all([SLASH, SLASH]);
+        // The host has no case; the user's name has (RFC 3986, 6.2.2.1).
+        let host = a.iter().rposition(|&c| c == AT).map_or(0, |i| i + 1);
+        out.all(a[..host].iter().copied());
+        out.all(a[host..].iter().map(|&c| lower(c)));
+    }
+    let mut path = Out { buf: scratch, n: 0 };
+    let units = p.path.iter().flat_map(|s| s.iter().copied());
+    path.all(units.map(|c| if p.dos && c == BACKSLASH { SLASH } else { c }));
+    let n = path.n;
+    let path = &mut scratch[..n];
+    if p.is_file() && path.at(0) == SLASH && is_drive(path, 1) {
+        path[2] = COLON;
+    }
+    if path.is_empty() && p.has_root() && p.authority.is_some() {
+        out.push(SLASH);
+    }
+    let plain = flags & URL_DONT_SIMPLIFY != 0
+        || (flags & URL_PLUGGABLE_PROTOCOL != 0 && !SCHEMES.iter().any(|s| named(p.scheme, p.scheme.len(), s)));
+    let n = if plain { n } else { simplify(path) };
+    escaped(out, &scratch[..n], flags, false);
+    let flags = if flags & URL_DONT_ESCAPE_EXTRA_INFO != 0 { 0 } else { flags };
+    if let Some(q) = p.query {
+        out.push(QUESTION);
+        escaped(out, q, flags, false);
+    }
+    if let Some(f) = p.fragment {
+        out.push(HASH);
+        escaped(out, f, flags, false);
+    }
+}
+
+fn hex(c: u16) -> Option<u8> {
+    char::from_u32(u32::from(c)).and_then(|c| c.to_digit(16)).map(|d| d as u8)
+}
+
+/// The byte of an escape sequence at `i`.
+fn sequence(t: &[u16], i: usize) -> Option<u8> {
+    (t.at(i) == PERCENT).then_some(())?;
+    Some(hex(t.at(i + 1))? << 4 | hex(t.at(i + 2))?)
+}
+
+/// `UrlUnescape`: the units of `t` with their escape sequences decoded, to
+/// `push`. `keep` says which bytes stay sequences; one for NUL always does
+/// (inferred), and `%` without two digits is only a `%`. A byte is a unit of
+/// its own, or with `URL_UNESCAPE_AS_UTF8` a part of a UTF-8 character;
+/// U+FFFD stands for what is none (inferred).
+pub fn unescape(t: &[u16], flags: u32, keep: impl Fn(u8) -> bool, mut push: impl FnMut(u16)) {
+    let stop = if flags & DONT_UNESCAPE_EXTRA_INFO != 0 { extra(t, 0) } else { t.len() };
+    let mut i = 0;
+    while i < t.len() {
+        let Some(b) = sequence(t, i).filter(|&b| i < stop && b != 0 && !keep(b)) else {
+            push(t[i]);
+            i += 1;
+            continue;
+        };
+        if b < 0x80 || flags & AS_UTF8 == 0 {
+            push(u16::from(b));
+            i += 3;
+            continue;
+        }
+        let size = b.leading_ones() as usize;
+        let mut bytes = [b, 0, 0, 0];
+        let ok = (2..=4).contains(&size)
+            && (1..size).all(|k| {
+                sequence(t, i + 3 * k).is_some_and(|b| {
+                    bytes[k] = b;
+                    true
+                })
+            });
+        match core::str::from_utf8(&bytes[..if ok { size } else { 1 }]) {
+            Ok(s) => {
+                s.encode_utf16().for_each(&mut push);
+                i += 3 * size;
+            }
+            Err(_) => {
+                push(0xFFFD);
+                i += 3;
+            }
+        }
+    }
+}
+
+/// Is it a DOS path with a drive or a server?
+fn is_dos_path(t: &[u16]) -> bool {
+    is_drive(t, 0) || (t.at(0) == BACKSLASH && t.at(1) == BACKSLASH)
+}
+
+/// A URL made ready to be split: no blanks or controls around it, no tabs or
+/// line ends in it (both inferred), its sequences decoded with `URL_UNESCAPE`
+/// but those of `?` and `#` (Learn). With `path`, a DOS path becomes its file
+/// URL. `out` has [`bound`] units.
+pub fn clean(t: &[u16], flags: u32, path: bool, scratch: &mut [u16], out: &mut [u16]) -> usize {
+    let start = t.iter().position(|&c| c > SPACE).unwrap_or(t.len());
+    let end = t.iter().rposition(|&c| c > SPACE).map_or(start, |i| i + 1);
+    let t = &t[start..end];
+    if is_drive(t, 0) || (path && is_dos_path(t)) {
+        return from_path(t, scratch, out).unwrap_or(0);
+    }
+    let mut out = Out { buf: out, n: 0 };
+    let mut push = |c: u16| {
+        if !matches!(c, 9 | 10 | 13) {
+            out.push(c);
+        }
+    };
+    if flags & URL_UNESCAPE != 0 {
+        unescape(t, flags & AS_UTF8, |b| matches!(b, b'?' | b'#'), push);
+    } else {
+        t.iter().for_each(|&c| push(c));
+    }
+    out.n
+}
+
+/// `UrlCombine` of two [`clean`] URLs, and `UrlCanonicalize` with an empty
+/// `base`: RFC 3986, 5.2.2 (not strict: a scheme that is the base's own does
+/// not make a URL absolute when no slashes follow it), then the canonical form.
+/// `scratch` has room for both.
+pub fn combine(base: &[u16], relative: &[u16], flags: u32, scratch: &mut [u16], out: &mut [u16]) -> usize {
+    let mut out = Out { buf: out, n: 0 };
+    let b = split(base);
+    let mut r = split(relative);
+    if !r.scheme.is_empty() && r.opaque && !b.opaque && r.scheme.len() == b.scheme.len() {
+        let same = r.scheme.iter().zip(b.scheme).all(|(&x, &y)| lower(x) == lower(y));
+        if same && b.dos {
+            r = split(&relative[r.scheme.len() + 1..]);
+        }
+    }
+    if base.is_empty() || !r.scheme.is_empty() {
+        write(&r, flags, scratch, &mut out);
+        return out.n;
+    }
+    let mut u = b;
+    u.fragment = r.fragment;
+    if b.opaque {
+        // Nothing but a fragment is relative to it.
+        if !(r.path_is_empty() && r.query.is_none() && r.authority.is_none()) {
+            u = r;
+        } else if let Some(hash) = b.path[0].iter().position(|&c| c == HASH) {
+            u.path[0] = &b.path[0][..hash];
+        }
+        write(&u, flags, scratch, &mut out);
+        return out.n;
+    }
+    if r.authority.is_some() {
+        u = Parts { scheme: b.scheme, dos: b.dos, ..r };
+    } else if r.path_is_empty() {
+        u.query = r.query.or(b.query);
+    } else {
+        u.query = r.query;
+        let sep = |c: u16| c == SLASH || (b.dos && c == BACKSLASH);
+        let [head, tail] = b.path;
+        if sep(r.path[0].at(0)) {
+            // A rooted path stays on the base's drive (inferred).
+            let drive = if b.is_file() && head.len() == 1 && is_drive(tail, 0) { &tail[..2] } else { &[][..] };
+            u.path = if !drive.is_empty() {
+                // "/C:" and the path, which has room for one piece more
+                // through the scratch buffer.
+                return with_folder(&u, drive, r.path[0], flags, scratch, &mut out);
+            } else {
+                r.path
+            };
+        } else {
+            let folder = |p: &[u16]| p.iter().rposition(|&c| sep(c)).map_or(0, |i| i + 1);
+            u.path = if !tail.is_empty() {
+                // A file URL's slash and its path.
+                return with_folder(&u, &tail[..folder(tail)], r.path[0], flags, scratch, &mut out);
+            } else if head.is_empty() && b.authority.is_some() {
+                [ONE_SLASH, r.path[0]]
+            } else {
+                [&head[..folder(head)], r.path[0]]
+            };
+        }
+    }
+    write(&u, flags, scratch, &mut out);
+    out.n
+}
+
+/// A file URL's path of three pieces: the slash, `a` and `b`.
+fn with_folder(u: &Parts<'_>, a: &[u16], b: &[u16], flags: u32, scratch: &mut [u16], out: &mut Out<'_>) -> usize {
+    let (joined, rest) = scratch.split_at_mut(1 + a.len() + b.len());
+    let mut j = Out { buf: joined, n: 0 };
+    j.push(SLASH);
+    j.all(a.iter().chain(b).copied());
+    let u = Parts { path: [&*joined, &[]], ..*u };
+    write(&u, flags, rest, out);
+    out.n
+}
+
+/// `UrlCreateFromPath`: the file URL of a DOS path. `None` for the `\\?\`
+/// prefix, which Learn says it does not support. Characters a URL gives a
+/// meaning, or that are unsafe, are escaped; what is past Latin-1 is not
+/// (inferred, as `UrlEscape` does, D962). Dots are simplified ("a canonicalized
+/// URL", Learn). `scratch` has room for the path.
+pub fn from_path(t: &[u16], scratch: &mut [u16], out: &mut [u16]) -> Option<usize> {
+    if starts_with_ci(t, 0, r"\\?\") {
+        return None;
+    }
+    let mut out = Out { buf: out, n: 0 };
+    let unc = slash(t.at(0)) && slash(t.at(1));
+    out.str(if unc {
+        "file:"
+    } else if is_drive(t, 0) {
+        "file:///"
+    } else if slash(t.at(0)) {
+        "file://"
+    } else {
+        "file:"
+    });
+    let mut path = Out { buf: scratch, n: 0 };
+    path.all(t.iter().map(|&c| if c == BACKSLASH { SLASH } else { c }));
+    let n = path.n;
+    // The dots after the drive, or after the server.
+    let skip = if unc {
+        (2..n).find(|&i| scratch[i] == SLASH).unwrap_or(n)
+    } else if is_drive(t, 0) {
+        2
+    } else {
+        0
+    };
+    let n = skip + simplify(&mut scratch[skip..n]);
+    for (i, &c) in scratch[..n].iter().enumerate() {
+        match c {
+            PIPE if i == 1 && skip == 2 => out.push(COLON),
+            PERCENT | QUESTION => out.percent(c as u8),
+            _ if is_unsafe(c) || (0x80..0x100).contains(&c) => out.percent(c as u8),
+            _ => out.push(c),
+        }
+    }
+    Some(out.n)
+}
+
+/// `PathCreateFromUrl`: the DOS path of a [`clean`] file URL, without its
+/// query and fragment (inferred); `None` for another URL.
+pub fn to_path(t: &[u16], out: &mut [u16]) -> Option<usize> {
+    if url::scheme(t).0 != Scheme::File {
+        return None;
+    }
+    let p = split(t);
+    let mut out = Out { buf: out, n: 0 };
+    let host = p.authority.unwrap_or(&[]);
+    if !host.is_empty() {
+        out.all([BACKSLASH, BACKSLASH]);
+        out.all(host.iter().copied());
+    }
+    // The slash before a drive or a relative path is only the URL's.
+    let rooted = p.path[1].is_empty() && !(host.is_empty() && is_drive(p.path[0], 1));
+    let first = if rooted { p.path[0] } else { p.path[0].get(1..).unwrap_or(&[]) };
+    let from = out.n;
+    for piece in [first, p.path[1]] {
+        unescape(piece, 0, |_| false, |c| out.push(if c == SLASH { BACKSLASH } else { c }));
+    }
+    let n = out.n;
+    if is_drive(&out.buf[from..n], 0) {
+        out.buf[from + 1] = COLON;
+    }
+    Some(n)
+}
+
+/// `URL_PART`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Part {
+    Scheme,
+    HostName,
+    UserName,
+    Password,
+    Port,
+    Query,
+}
+
+impl Part {
+    pub fn from_number(n: u32) -> Option<Part> {
+        use Part::*;
+        [Scheme, HostName, UserName, Password, Port, Query].get((n as usize).checked_sub(1)?).copied()
+    }
+}
+
+/// `UrlGetPart`: the part of the URL and its scheme, `None` when it has no
+/// such part.
+pub fn part(t: &[u16], which: Part) -> Option<(&[u16], &[u16])> {
+    let p = split(t);
+    let some = |v: &[u16]| !v.is_empty();
+    let authority = p.authority.unwrap_or(&[]);
+    let (user, server) = match authority.iter().rposition(|&c| c == AT) {
+        Some(i) => (&authority[..i], &authority[i + 1..]),
+        None => (&[][..], authority),
+    };
+    let password = user.iter().position(|&c| c == COLON);
+    // The colons in the brackets of an IPv6 address are no port's.
+    let bracket = server.iter().rposition(|&c| c == b']' as u16).unwrap_or(0);
+    let port = server[bracket..].iter().position(|&c| c == COLON).map(|i| bracket + i);
+    let found = match which {
+        Part::Scheme => Some(p.scheme).filter(|v| some(v)),
+        Part::HostName => Some(&server[..port.unwrap_or(server.len())]).filter(|v| some(v)),
+        Part::UserName => Some(&user[..password.unwrap_or(user.len())]).filter(|v| some(v)),
+        Part::Password => password.map(|i| &user[i + 1..]),
+        Part::Port => port.map(|i| &server[i + 1..]).filter(|v| some(v)),
+        Part::Query => p.query,
+    };
+    found.map(|v| (v, p.scheme))
+}
+
+/// `UrlCompare`: the difference of the first units that differ; with
+/// `ignore_slash`, a slash at the end of either does not count.
+pub fn compare(a: &[u16], b: &[u16], ignore_slash: bool) -> i32 {
+    let cut = |t: &[u16]| t.len() - usize::from(ignore_slash && t.last().is_some_and(|&c| slash(c)));
+    let (na, nb) = (cut(a), cut(b));
+    let at = |t: &[u16], n: usize, i: usize| if i < n { i32::from(t[i]) } else { 0 };
+    let i = (0..na.max(nb)).find(|&i| at(a, na, i) != at(b, nb, i));
+    i.map_or(0, |i| at(a, na, i) - at(b, nb, i))
+}
+
+/// The scheme and slashes that a server's name suggests, when the registry's
+/// list has nothing: the two hosts by convention (inferred).
+pub fn guess(t: &[u16]) -> Option<&'static str> {
+    [("www.", "http://"), ("ftp.", "ftp://")].into_iter().find(|(host, _)| starts_with_ci(t, 0, host)).map(|(_, s)| s)
+}
+
+/// `URL_APPLY_GUESSFILE`: does it look like a file's path?
+pub fn looks_like_path(t: &[u16]) -> bool {
+    is_dos_path(t)
+}
+
+/// The edits (a character more, less or another) from `a` to `b`, without
+/// case; names are at most 15 characters.
+fn distance(a: &[u16], b: &str) -> usize {
+    const MAX: usize = 16;
+    if a.len() >= MAX || b.len() >= MAX {
+        return MAX;
+    }
+    let mut row = [0usize; MAX];
+    row.iter_mut().enumerate().for_each(|(i, r)| *r = i);
+    for (i, &x) in a.iter().enumerate() {
+        let mut diagonal = row[0];
+        row[0] = i + 1;
+        for (j, y) in b.bytes().enumerate() {
+            let same = upper(x) == upper(u16::from(y));
+            let next = (diagonal + usize::from(!same)).min(row[j] + 1).min(row[j + 1] + 1);
+            diagonal = row[j + 1];
+            row[j + 1] = next;
+        }
+    }
+    row[b.len()]
+}
+
+/// The scheme meant by a misspelt one: the first of `URL_SCHEME`'s with the
+/// same first letter that is two edits away or fewer, or any that is one edit
+/// away. Learn gives the priority of the first letter and seven results; the
+/// distances are inferred from those.
+fn meant(name: &[u16]) -> Option<&'static str> {
+    let known = || SCHEMES.iter().copied().filter(|s| s.len() > 1);
+    known()
+        .find(|s| named(name, name.len(), s))
+        .or_else(|| known().find(|s| upper(name.at(0)) == upper(u16::from(s.as_bytes()[0])) && distance(name, s) <= 2))
+        .or_else(|| known().find(|s| distance(name, s) <= 1))
+}
+
+/// `UrlFixup`: the URL with the scheme that was meant, and two slashes after
+/// one whose URLs name a server. `None` when there is no scheme to be
+/// recognized.
+pub fn fixup(t: &[u16], out: &mut [u16]) -> Option<usize> {
+    let (_, at) = url::scheme(t);
+    if at == 0 {
+        return None;
+    }
+    let name = meant(&t[..at - 1])?;
+    let mut out = Out { buf: out, n: 0 };
+    out.str(name);
+    out.push(COLON);
+    let mut i = at;
+    if ["ftp", "http", "https", "gopher", "telnet", "wais", "nntp"].contains(&name) {
+        i += t[at..].iter().take_while(|&&c| slash(c)).count().min(2);
+        out.all([SLASH, SLASH]);
+    }
+    out.all(t[i..].iter().copied());
+    Some(out.n)
+}
+
+/// `HashData` and `UrlHash`: `out` filled from the bytes. Learn does not name
+/// the function Windows uses, so the values are minwine's own: FNV-1a in 64
+/// bits, and SplitMix64's steps for the bytes after it.
+pub fn hash(data: impl Iterator<Item = u8>, count: usize, mut put: impl FnMut(usize, u8)) {
+    let mut h = data.fold(0xCBF2_9CE4_8422_2325u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x100_0000_01B3));
+    let mut word = 0u64;
+    for i in 0..count {
+        if i % 8 == 0 {
+            h = h.wrapping_add(0x9E37_79B9_7F4A_7C15);
+            word = (h ^ h >> 30).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+            word = (word ^ word >> 27).wrapping_mul(0x94D0_49BB_1331_11EB);
+            word ^= word >> 31;
+        }
+        put(i, (word >> (i % 8 * 8)) as u8);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    extern crate std;
+    use super::*;
+    use std::string::String;
+    use std::vec;
+    use std::vec::Vec;
+
+    fn w(s: &str) -> Vec<u16> {
+        s.encode_utf16().collect()
+    }
+
+    fn run(n: usize, f: impl FnOnce(&mut [u16], &mut [u16]) -> usize) -> String {
+        let (mut a, mut b) = (vec![0; bound(n)], vec![0; bound(n)]);
+        let n = f(&mut a, &mut b);
+        String::from_utf16(&b[..n]).unwrap()
+    }
+
+    fn join(base: &str, relative: &str, flags: u32) -> String {
+        let ready = |s: &str, path: bool| w(&run(s.len(), |x, y| clean(&w(s), flags, path, x, y)));
+        let (b, r) = (ready(base, true), ready(relative, base.is_empty()));
+        run(b.len() + r.len(), |x, y| combine(&b, &r, flags, x, y))
+    }
+
+    fn canon(s: &str, flags: u32) -> String {
+        join("", s, flags)
+    }
+
+    #[test]
+    fn rfc_3986_examples() {
+        // Section 5.4's base and references; the four that go above the root
+        // are the exception of Learn's rule. Its "g:h" has a scheme of one
+        // letter, which is a drive's here (Learn: two or more).
+        let b = "http://a/b/c/d;p?q";
+        for (r, want) in [
+            ("gg:h", "gg:h"),
+            ("g", "http://a/b/c/g"),
+            ("./g", "http://a/b/c/g"),
+            ("g/", "http://a/b/c/g/"),
+            ("/g", "http://a/g"),
+            ("//g", "http://g/"),
+            ("?y", "http://a/b/c/d;p?y"),
+            ("g?y", "http://a/b/c/g?y"),
+            ("#s", "http://a/b/c/d;p?q#s"),
+            ("g#s", "http://a/b/c/g#s"),
+            (";x", "http://a/b/c/;x"),
+            ("", "http://a/b/c/d;p?q"),
+            (".", "http://a/b/c/"),
+            ("..", "http://a/b/"),
+            ("../..", "http://a/"),
+            ("../../g", "http://a/g"),
+            ("../../../g", "http://a/../g"),
+            ("g.", "http://a/b/c/g."),
+            ("..g", "http://a/b/c/..g"),
+            ("./g/.", "http://a/b/c/g/"),
+            ("g/../h", "http://a/b/c/h"),
+            ("g;x=1/../y", "http://a/b/c/y"),
+            ("g?y/./x", "http://a/b/c/g?y/./x"),
+            ("http:g", "http://a/b/c/g"),
+        ] {
+            assert_eq!(join(b, r, 0), want, "{r}");
+        }
+    }
+
+    #[test]
+    fn canonical() {
+        assert_eq!(canon("  HTTP://Me@Host.Example/Up/./x/../Y \n", 0), "http://Me@host.example/Up/Y");
+        assert_eq!(canon("https://host", 0), "https://host/");
+        assert_eq!(canon("http://host?a=/../b", 0), "http://host/?a=/../b");
+        assert_eq!(canon("http://h/../a/./b", 0), "http://h/../a/./b");
+        assert_eq!(canon("http://h/a/../b", URL_DONT_SIMPLIFY), "http://h/a/../b");
+        assert_eq!(canon("http:\\\\h\\a\\b", 0), "http://h/a/b");
+        assert_eq!(canon("odd://h/a/../b", 0), "odd://h/b");
+        assert_eq!(canon("odd://h/a/../b", URL_PLUGGABLE_PROTOCOL), "odd://h/a/../b");
+        assert_eq!(canon("mailto:A b/../c", URL_ESCAPE_SPACES_ONLY), "mailto:A b/../c");
+        assert_eq!(canon("mailto:A b", URL_ESCAPE_UNSAFE), "mailto:A%20b");
+        assert_eq!(canon("http://h/a b^c?d e", URL_ESCAPE_UNSAFE), "http://h/a%20b%5Ec?d%20e");
+        assert_eq!(canon("http://h/a b^c%", URL_ESCAPE_SPACES_ONLY | URL_ESCAPE_UNSAFE), "http://h/a%20b^c%");
+        assert_eq!(canon("http://h/a%20b", URL_ESCAPE_PERCENT), "http://h/a%2520b");
+        assert_eq!(canon("http://h/a%20b%3F%23%2e", URL_UNESCAPE), "http://h/a b%3F%23.");
+        assert_eq!(canon("http://h/\u{e9}\u{20ac}\u{1F600}", AS_UTF8), "http://h/%C3%A9%E2%82%AC%F0%9F%98%80");
+        assert_eq!(canon("http://h/%C3%A9", URL_UNESCAPE | AS_UTF8), "http://h/%C3%A9");
+        assert_eq!(canon("", 0), "");
+    }
+
+    #[test]
+    fn files() {
+        for (s, want) in [
+            ("file:///D:/a/../b", "file:///D:/b"),
+            ("file://D|\\a", "file:///D:/a"),
+            ("file:D:/a", "file:///D:/a"),
+            ("file://localhost/etc", "file:///etc"),
+            ("file://Box/share/x", "file://box/share/x"),
+            ("file:////box/share", "file://box/share"),
+            ("D:\\a b\\c#d", "file:///D:/a%20b/c%23d"),
+            ("\\\\box\\share\\x", "file://box/share/x"),
+        ] {
+            assert_eq!(canon(s, 0), want, "{s}");
+        }
+        assert_eq!(join("file:///D:/a/b", "c", 0), "file:///D:/a/c");
+        assert_eq!(join("file:///D:/a/b", "/c", 0), "file:///D:/c");
+        assert_eq!(join("D:\\a\\b", "..\\c d", 0), "file:///D:/c d");
+        assert_eq!(join("http://h/a", "D:\\x", 0), "file:///D:/x");
+        assert_eq!(join("http://h/a", "\\\\box\\x", 0), "http://box/x");
+        assert_eq!(join("mailto:me#a", "#b", 0), "mailto:me#b");
+        assert_eq!(join("mailto:me", "x/y", 0), "x/y");
+    }
+
+    #[test]
+    fn paths() {
+        let to = |s: &str| {
+            let mut o = vec![0; bound(s.len())];
+            to_path(&w(s), &mut o).map(|n| String::from_utf16(&o[..n]).unwrap())
+        };
+        for (url, path) in [
+            ("file:///D:/a%20b/c", "D:\\a b\\c"),
+            ("file://D|/a", "D:\\a"),
+            ("file:D:/a?q", "D:\\a"),
+            ("file://box/share/x%23y", "\\\\box\\share\\x#y"),
+            ("file://localhost/D:/a", "D:\\a"),
+            ("file:///a/b", "\\a\\b"),
+            ("file:a/b", "a\\b"),
+        ] {
+            assert_eq!(to(url).as_deref(), Some(path), "{url}");
+        }
+        assert_eq!(to("http://h/a"), None);
+        let from = |s: &str| run(s.len(), |x, y| from_path(&w(s), x, y).unwrap());
+        assert_eq!(from("D:\\100% {a}\\b?"), "file:///D:/100%25%20%7Ba%7D/b%3F");
+        assert_eq!(from("D:\\a\\..\\b"), "file:///D:/b");
+        assert_eq!(from("\\\\box\\share\\\u{e9}\u{20ac}"), "file://box/share/%E9\u{20ac}");
+        assert_eq!(from("a\\b"), "file:a/b");
+        assert_eq!(from("\\a"), "file:///a");
+        assert_eq!(from_path(&w("\\\\?\\D:\\a"), &mut [0; 99], &mut [0; 99]), None);
+    }
+
+    #[test]
+    fn unescaped() {
+        let u = |s: &str, flags| {
+            let mut v = Vec::new();
+            unescape(&w(s), flags, |_| false, |c| v.push(c));
+            String::from_utf16(&v).unwrap()
+        };
+        assert_eq!(u("a%20b%3f%zz%4", 0), "a b?%zz%4");
+        assert_eq!(u("a%20b?c%20d", DONT_UNESCAPE_EXTRA_INFO), "a b?c%20d");
+        assert_eq!(u("%C3%A9%00", 0), "\u{c3}\u{a9}%00");
+        assert_eq!(u("%C3%A9%F0%9F%98%80%E2%82", AS_UTF8), "\u{e9}\u{1F600}\u{fffd}\u{fffd}");
+    }
+
+    #[test]
+    fn taken_apart() {
+        let p = |s: &str, which| {
+            let t = w(s);
+            part(&t, which).map(|(v, _)| String::from_utf16(v).unwrap())
+        };
+        let s = "ftp://me:secret@[::1]:2121/dir?list=1#top";
+        for (which, want) in [
+            (Part::Scheme, "ftp"),
+            (Part::HostName, "[::1]"),
+            (Part::UserName, "me"),
+            (Part::Password, "secret"),
+            (Part::Port, "2121"),
+            (Part::Query, "list=1"),
+        ] {
+            assert_eq!(p(s, which).as_deref(), Some(want));
+        }
+        assert_eq!(p("http://h/", Part::Port), None);
+        assert_eq!(p("mailto:me@h", Part::HostName), None);
+        assert_eq!(parse(&w("file://C:\\AUTOEXEC.BAT")), Some((4, 7, 9)));
+        assert_eq!(parse(&w("file:///D:/a")), Some((4, 8, 9)));
+        assert_eq!(parse(&w("knownfolder:x")), Some((11, 12, 26)));
+        assert_eq!(parse(&w("odd:x")), Some((3, 4, 0)));
+        assert_eq!(parse(&w("D:\\a")), None);
+        assert!(is_opaque(&w("mailto:x")) && !is_opaque(&w("http://x")) && !is_opaque(&w("x")));
+        assert!(is_directory(&w("http://x/a/?q")) && !is_directory(&w("http://x/a")));
+        assert!(has_query(&w("a?b")) && !has_query(&w("a#b?c")));
+        assert_eq!(location(&w("a#b?c")[..]), Some(1));
+        assert_eq!(compare(&w("http://a/"), &w("http://a"), true), 0);
+        assert!(compare(&w("http://a/"), &w("http://a"), false) > 0);
+        assert!(compare(&w("A"), &w("a"), true) < 0);
+    }
+
+    #[test]
+    fn fixed_up() {
+        let f = |s: &str| {
+            let mut o = vec![0; bound(s.len())];
+            fixup(&w(s), &mut o).map(|n| String::from_utf16(&o[..n]).unwrap())
+        };
+        // Learn's program and its output.
+        for (s, want) in [
+            ("http://www.microsoft.com", Some("http://www.microsoft.com")),
+            ("http:www.microsoft.com", Some("http://www.microsoft.com")),
+            ("mail:someone@example.com", Some("mailto:someone@example.com")),
+            ("abc:def", None),
+            ("someone@example.com", None),
+            ("htpp:wwwmicrosoft.com", Some("http://wwwmicrosoft.com")),
+            ("htps:\\\\www.microsoft.com", Some("http://www.microsoft.com")),
+            ("http:someone@example.com", Some("http://someone@example.com")),
+            // Its remarks.
+            ("htttp://a", Some("http://a")),
+            ("htp://a", Some("http://a")),
+            ("https://a", Some("https://a")),
+            ("ttp://a", Some("ftp://a")),
+        ] {
+            assert_eq!(f(s).as_deref(), want, "{s}");
+        }
+    }
+
+    #[test]
+    fn hashes() {
+        let h = |s: &str, n: usize| {
+            let mut v = vec![0u8; n];
+            hash(s.bytes(), n, |i, b| v[i] = b);
+            v
+        };
+        assert_eq!(h("abc", 256)[..16], h("abc", 16)[..]);
+        assert_ne!(h("abc", 4), h("abd", 4));
+        assert_ne!(h("", 8), h("a", 8));
+    }
+}

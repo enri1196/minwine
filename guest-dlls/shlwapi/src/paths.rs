@@ -6,7 +6,7 @@ use guest_common::exports_aw;
 use guest_common::ptr;
 use shell::paths::Fit;
 use shell::text::{Text, TextMut};
-use shell::{legacy, paths};
+use shell::{legacy, paths, utf16z};
 
 use crate::base::{self, Wide, g};
 use crate::imports as k;
@@ -109,12 +109,10 @@ fn on_path(name: &Wide, others: u64, wide: bool) -> Option<Wide> {
             return Some(found);
         }
     }
-    let var = "PATH\0".encode_utf16();
-    let mut key = [0u16; 5];
-    key.iter_mut().zip(var).for_each(|(k, u)| *k = u);
-    let size = k::GetEnvironmentVariableW(base::addr_of(&mut key), 0, 0);
+    let key = utf16z!("PATH");
+    let size = k::GetEnvironmentVariableW(key, 0, 0);
     let mut list = base::zeros::<u16>(size as usize)?;
-    let n = k::GetEnvironmentVariableW(base::addr_of(&mut key), list.as_mut_ptr() as u64, size);
+    let n = k::GetEnvironmentVariableW(key, list.as_mut_ptr() as u64, size);
     list.truncate((n as usize).min(size as usize));
     list.split(|&c| c == u16::from(b';')).find_map(|f| file_in(f, name))
 }
@@ -249,9 +247,7 @@ exports_aw! {
         if path[ext] == 0 {
             return FALSE;
         }
-        let mut name = [0u16; 13];
-        name.iter_mut().zip("Content Type".bytes()).for_each(|(u, b)| *u = u16::from(b));
-        let (key, name) = (at(&path) + 2 * ext as u64, base::addr_of(&mut name));
+        let (key, name) = (at(&path) + 2 * ext as u64, utf16z!("Content Type"));
         let mut size = 0u32;
         if k::RegGetValueW(HKEY_CLASSES_ROOT, key, name, REG_SZ_ONLY, 0, 0, base::addr_of(&mut size)) != 0 {
             return FALSE;
