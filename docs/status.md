@@ -2517,6 +2517,13 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   font's tables and characters, character and ABC widths, kerning pairs,
   character spacing and justification, and more ANSI forms. Kerning pairs that a
   font has only in its GPOS table are not reported.
+- Metafiles (P11, D1312), in 64-bit and 32-bit programs: Windows and enhanced
+  metafiles recorded from every drawing function of gdi32 and from user32's,
+  played, scaled, enumerated, copied, read from and written to files, and
+  converted into each other. Colour spaces and colour management for sRGB, the
+  display's profile; other profiles are refused. There is no printer: a print job
+  does not start and says so. Text with `TA_UPDATECP` is drawn at the current
+  position and moves it.
 
 ## Open
 

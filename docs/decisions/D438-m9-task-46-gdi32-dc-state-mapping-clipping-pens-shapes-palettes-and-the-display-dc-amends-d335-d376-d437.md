@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-25
 - **Milestone:** M9
-- **Amended by:** D439, D1200, D1310
+- **Amended by:** D439, D1200, D1310, D1312
 - **Superseded by:** —
 
 gdi32 now exports the 49 functions of DC state, coordinate mapping,

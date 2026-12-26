@@ -7601,3 +7601,26 @@ marks a value that has `gdi_dc::OK` (bit 32) set on success.
 | 18 ADD_FILE | `[path*, units, flags, data*, size]`: the faces added |
 | 19 REMOVE_FILE | `[path*, units, flags]` |
 | 20 EXTENT_GLYPHS | `[hdc, glyphs*, count, max_extent, fit*, dx*, size*]` |
+
+## M11 metafiles, colour spaces and print jobs (P11, D1312)
+
+No new NT call. `GDI_DC` (109) has more selectors (`nt_types::window::gdi_ext`):
+
+| `GDI_DC` | arguments |
+|---|---|
+| 68 VALUE | two more `which`: 5 the ICM mode (1 off, 2 on), 6 the arc direction on the device while a metafile plays (0 none) |
+| 84 META_DC | `[wmf]`: a DC that records an enhanced (0) or a Windows (1) metafile |
+| 85 META_FILE | `[op, enh, a]`: `op` 0 makes a handle for the metafile kept at address `a`, 1 gives the address of handle `a`, 2 gives it and ends the handle |
+| 86 META_COVER | `[hdc, points*, count, out*]`: the box around logical points joins what drawing on a metafile's DC covers; with `out` the device `RECT` covered since the last such call: 1, or 2 when nothing was |
+| 87 BRUSH_PATTERN | `[hbrush, out*, capacity]`: a `PatternHead`, then a `u32` a pixel: the size of it all |
+| 88 COLOR_SPACE | `[logcolorspacew*]`: the colour space |
+| 89 SELECT_COLOR_SPACE | `[hdc, hcolorspace]`: the one before |
+| 90 COLOR_SPACE_DATA | `[hcolorspace, out*, size]` |
+| 91 DELETE_COLOR_SPACE | `[hcolorspace]` |
+
+The host keeps a metafile DC's state, path, mapping and what drawing covered; it
+has no surface. gdi32 writes the records, keeps a metafile's bytes on the
+process heap, and plays them through its own functions: the host never parses a
+metafile. A handle's type (bits 16 to 22) is `0x21` for an enhanced metafile's
+DC, `0x66` for a Windows metafile's, `0x46` for an `HENHMETAFILE` and `0x26` for
+an `HMETAFILE`. Stock object 20 is the colour space sRGB.
