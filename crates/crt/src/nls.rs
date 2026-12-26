@@ -240,8 +240,7 @@ pub(crate) fn run(pic: &impl Fn(usize) -> u16, i: usize) -> usize {
     n
 }
 
-/// What a date picture prints: a date of any calendar with its names
-/// ([`crate::calsys`]).
+/// What a date picture prints: a date with its names.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Parts<'a> {
     pub year: u32,
@@ -254,21 +253,21 @@ pub struct Parts<'a> {
     pub month_name: &'a str,
     pub month_abbrev: &'a str,
     pub era: &'a str,
+    /// A reading mark before each picture, or 0.
+    pub mark: u16,
+}
+
+impl Parts<'static> {
+    /// Those of a Gregorian date with the English names of both locales.
+    pub fn english(year: u32, month: u32, day: u32, weekday: u16) -> Self {
+        let (month_name, month_abbrev) = (MONTHS[month as usize - 1], ABBREV_MONTHS[month as usize - 1]);
+        Parts { year, year_digits: 1, month, day, weekday, month_name, month_abbrev, era: ERA, mark: 0 }
+    }
 }
 
 /// Format the Gregorian date `d` by the date picture `pic`.
 pub fn format_date(pic: impl Fn(usize) -> u16, d: &Date, out: &mut impl FnMut(u16)) {
-    let month = usize::from(d.month - 1);
-    let parts = Parts {
-        year: u32::from(d.year),
-        year_digits: 1,
-        month: u32::from(d.month),
-        day: u32::from(d.day),
-        weekday: d.weekday,
-        month_name: MONTHS[month],
-        month_abbrev: ABBREV_MONTHS[month],
-        era: ERA,
-    };
+    let parts = Parts::english(u32::from(d.year), u32::from(d.month), u32::from(d.day), d.weekday);
     format_parts(pic, &parts, out);
 }
 
@@ -288,6 +287,9 @@ pub fn format_parts(pic: impl Fn(usize) -> u16, d: &Parts, out: &mut impl FnMut(
             continue;
         }
         let n = run(&pic, i);
+        if d.mark != 0 && b"dMyg".iter().any(|&b| c == u16::from(b)) {
+            out(d.mark);
+        }
         match u8::try_from(c).unwrap_or(0) {
             b'd' => match n {
                 1 => put_num(out, d.day, 1),
@@ -519,6 +521,14 @@ pub fn cstr(o: Ordering) -> i32 {
 pub const INVARIANT_SHORT_DATE: &str = "MM/dd/yyyy";
 pub const INVARIANT_LONG_DATE: &str = "dddd, dd MMMM yyyy";
 pub const INVARIANT_YEAR_MONTH: &str = "yyyy MMMM";
+
+/// The pictures of `CAL_GREGORIAN_US`, the second calendar of English (United
+/// States), the calendar's own first (native run 51923981536, probe `text`).
+pub const US_SHORT_DATES: [&str; 4] = ["M/d/yyyy", "M/d/yy", "MM/dd/yy", "MM/dd/yyyy"];
+pub const US_LONG_DATES: [&str; 2] = ["dddd, MMMM dd, yyyy", "MMMM dd, yyyy"];
+pub const US_YEAR_MONTH: &str = "MMMM, yyyy";
+/// Inferred: that run shows that there is one, not which.
+pub const US_MONTH_DAY: &str = "MMMM dd";
 pub const INVARIANT_TIME_FORMAT: &str = "HH:mm:ss";
 pub const INVARIANT_CURRENCY: &str = "\u{a4}";
 /// English (United States)'s LOCALE_SCURRENCY.

@@ -1,8 +1,8 @@
-# M11, D1279, D1280 (tests/guest-progs/m11_b_p06_formats.c):
+# M11, D1279, D1280, D1334 (tests/guest-progs/m11_b_p06_formats.c):
 # calendar information, enumerated formats and durations by Learn's pages;
 # Wine's lists and errors differ. Self-checking: it must exit 0 (D49).
-# Rules that D1279 marks inferred are checked as minwine's own answers; the
-# program's "observe" lines are for a native run to compare.
+# What native run 51923981536 (docs/m11-evidence/base-api-waves/r1, probe text
+# and this program) shows is checked; the "observe" lines are for another run.
 exe = m11_b_p06_formats.exe
 since = M11
 oracle = no

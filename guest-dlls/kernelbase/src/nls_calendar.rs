@@ -1,8 +1,10 @@
 //! Calendar information, the enumerations of calendars and formats, and
-//! durations (D1136, D1279), for the locales D107 has: English (United
-//! States) and the invariant one, each with the Gregorian calendar.
+//! durations (D1136, D1279, D1334), for the locales D107 has: English (United
+//! States) with the two Gregorian calendars, and the invariant one, of whose
+//! calendars only the first is known.
 
 use crt::calsys::Calendar;
+use crt::nls::{US_LONG_DATES, US_MONTH_DAY, US_SHORT_DATES, US_YEAR_MONTH};
 use crt::nls_user::MAX;
 use crt::{duration, nls_user};
 use guest_common::ptr::{self, GuestPtr};
@@ -23,10 +25,14 @@ const CAL_FLAGS: u32 = LOCALE_NOUSEROVERRIDE | LOCALE_USE_CP_ACP;
 const CAL_ICALINTVALUE: u32 = 0x01;
 const CAL_SCALNAME: u32 = 0x02;
 const CAL_SERASTRING: u32 = 0x04;
+const CAL_SSHORTDATE: u32 = 0x05;
+const CAL_SLONGDATE: u32 = 0x06;
+const CAL_SYEARMONTH: u32 = 0x2f;
+const CAL_SMONTHDAY: u32 = 0x38;
 const CAL_ITWODIGITYEARMAX: u32 = 0x30;
 
-/// `CAL_GREGORIAN`, the locales' only calendar, and `ENUM_ALL_CALENDARS`.
 const CAL_GREGORIAN: u32 = 1;
+const CAL_GREGORIAN_US: u32 = 2;
 const CAL_UMALQURA: u32 = 23;
 const ENUM_ALL_CALENDARS: u32 = u32::MAX;
 
@@ -34,9 +40,8 @@ const ENUM_ALL_CALENDARS: u32 = u32::MAX;
 /// (Learn, "Calendar Type Information"): its date formats and names.
 fn calendar_item(cal_type: u32) -> Option<u32> {
     Some(match cal_type {
-        // CAL_SSHORTDATE, CAL_SLONGDATE.
-        0x05 => 0x1f,
-        0x06 => 0x20,
+        CAL_SSHORTDATE => 0x1f,
+        CAL_SLONGDATE => 0x20,
         // CAL_SDAYNAME1 to 7, CAL_SABBREVDAYNAME1 to 7.
         0x07..=0x0d => 0x2a + cal_type - 0x07,
         0x0e..=0x14 => 0x31 + cal_type - 0x0e,
@@ -45,27 +50,34 @@ fn calendar_item(cal_type: u32) -> Option<u32> {
         0x21 => 0x100e,
         0x22..=0x2d => 0x44 + cal_type - 0x22,
         0x2e => 0x100f,
-        // CAL_SYEARMONTH.
-        0x2f => 0x1006,
-        // CAL_SSHORTESTDAYNAME1 to 7, CAL_SMONTHDAY.
+        CAL_SYEARMONTH => 0x1006,
+        // CAL_SSHORTESTDAYNAME1 to 7.
         0x31..=0x37 => 0x60 + cal_type - 0x31,
-        0x38 => 0x78,
+        CAL_SMONTHDAY => 0x78,
         _ => return None,
     })
 }
 
-/// The last year of two-digit years: the Gregorian one of current Windows
-/// (Learn, .NET 8's "TwoDigitYearMax default is 2049": it is Windows'
-/// setting), the same year of the calendars that count its years from
-/// another, and .NET's values for the others (inferred to be Windows').
+/// The calendars of a locale, its own first.
+fn calendars(which: Which) -> &'static [u32] {
+    match which {
+        Which::EnUs => &[CAL_GREGORIAN, CAL_GREGORIAN_US],
+        Which::Invariant => &[CAL_GREGORIAN],
+        Which::Other => &[],
+    }
+}
+
+/// The last year of two-digit years (native run 51923981536). Windows
+/// answers for identifiers that are no calendar, 13 to 21, too.
 fn two_digit_year_max(calendar: u32) -> Option<u32> {
     Some(match calendar {
-        1 | 2 | 9..=12 => 2049,
-        3 | 4 => 99,
+        1 | 2 | 9..=13 => 2049,
+        3 | 4 | 14..=21 => 99,
         5 => 2049 + 2333,
         7 => 2049 + 543,
         6 | CAL_UMALQURA => 1451,
-        8 => 5790,
+        8 => 5810,
+        22 => 1429,
         _ => return None,
     })
 }
@@ -74,7 +86,7 @@ fn two_digit_year_max(calendar: u32) -> Option<u32> {
 /// calendar the locale does not have is `ERROR_INVALID_PARAMETER`, but for
 /// `CAL_ITWODIGITYEARMAX`, which every calendar has (Learn,
 /// `SetCalendarInfo`); a type not kept here is `ERROR_INVALID_FLAGS`, as one
-/// that does not exist (D1136).
+/// that does not exist (D1136). The name of `CAL_GREGORIAN_US` is not known.
 fn calendar_text(which: Which, calendar: u32, cal_type: u32, flags: u32, out: &mut Text) -> Result<usize, u32> {
     if which == Which::Other {
         return Err(err::INVALID_PARAMETER);
@@ -91,10 +103,14 @@ fn calendar_text(which: Which, calendar: u32, cal_type: u32, flags: u32, out: &m
             duration::number(&mut put, u64::from(changed.unwrap_or(default)), 1);
             return Ok(n);
         }
-        _ if calendar != CAL_GREGORIAN => return Err(err::INVALID_PARAMETER),
-        CAL_ICALINTVALUE => "1".encode_utf16().for_each(put),
-        CAL_SCALNAME => "Gregorian Calendar".encode_utf16().for_each(put),
+        _ if !calendars(which).contains(&calendar) => return Err(err::INVALID_PARAMETER),
+        CAL_ICALINTVALUE => duration::number(&mut put, u64::from(calendar), 1),
+        CAL_SCALNAME if calendar == CAL_GREGORIAN => "Gregorian Calendar".encode_utf16().for_each(put),
         CAL_SERASTRING => crt::nls::ERA.encode_utf16().for_each(put),
+        CAL_SSHORTDATE if calendar != CAL_GREGORIAN => US_SHORT_DATES[0].encode_utf16().for_each(put),
+        CAL_SLONGDATE if calendar != CAL_GREGORIAN => US_LONG_DATES[0].encode_utf16().for_each(put),
+        CAL_SYEARMONTH if calendar != CAL_GREGORIAN => US_YEAR_MONTH.encode_utf16().for_each(put),
+        CAL_SMONTHDAY if calendar != CAL_GREGORIAN => US_MONTH_DAY.encode_utf16().for_each(put),
         _ => {
             let item = calendar_item(cal_type).ok_or(err::INVALID_FLAGS)?;
             return locale_text(which, &User::for_item(which, flags, item), item, out).ok_or(err::INVALID_FLAGS);
@@ -119,7 +135,7 @@ fn call(callback: u64, text: &[u16], calendar: Option<u32>, shape: Shape, reserv
     let mut copy = [0u16; MAX + 1];
     copy[..text.len()].copy_from_slice(text);
     let at = ptr::addr_of(&mut copy);
-    let id = u64::from(CAL_GREGORIAN);
+    let id = u64::from(calendar.unwrap_or(0));
     let r = match (shape, calendar) {
         (Shape::Text, _) => ptr::call1(callback, at),
         (Shape::Calendar, _) => ptr::call2(callback, at, id),
@@ -130,23 +146,30 @@ fn call(callback: u64, text: &[u16], calendar: Option<u32>, shape: Shape, reserv
     r as u32 != 0
 }
 
-/// The body of `EnumCalendarInfo*`: one call for the Gregorian calendar.
+/// The body of `EnumCalendarInfo*`: a call for the calendar, or for each the
+/// locale has.
 fn enum_calendar(callback: u64, which: Which, calendar: u32, cal_type: u32, shape: Shape) -> u32 {
     if callback == 0 {
         return fail(err::INVALID_PARAMETER);
     }
-    let calendar = if calendar == ENUM_ALL_CALENDARS { CAL_GREGORIAN } else { calendar };
-    if calendar != CAL_GREGORIAN {
+    let one = [calendar];
+    let list = if calendar == ENUM_ALL_CALENDARS { calendars(which) } else { &one };
+    if list.iter().any(|c| !calendars(which).contains(c)) || which == Which::Other {
         return fail(err::INVALID_PARAMETER);
     }
-    let mut text = [0; MAX];
-    match calendar_text(which, calendar, cal_type & !CAL_FLAGS, cal_type & CAL_FLAGS, &mut text) {
-        Ok(n) => {
-            call(callback, &text[..n], Some(calendar), shape, true);
-            TRUE
+    for (i, &calendar) in list.iter().enumerate() {
+        let mut text = [0; MAX];
+        match calendar_text(which, calendar, cal_type & !CAL_FLAGS, cal_type & CAL_FLAGS, &mut text) {
+            Ok(n) => {
+                if !call(callback, &text[..n], Some(calendar), shape, true) {
+                    break;
+                }
+            }
+            Err(e) if i == 0 => return fail(e),
+            Err(_) => {}
         }
-        Err(e) => fail(e),
     }
+    TRUE
 }
 
 /// `BOOL EnumCalendarInfoW(CALINFO_ENUMPROCW, LCID, CALID, CALTYPE)` (D1136).
@@ -183,42 +206,51 @@ pub extern "system" fn EnumCalendarInfoExEx(
 }
 
 /// The formats of a kind: LCTYPE, English (United States)'s, the invariant
-/// locale's; the first of each is the locale's own. The lists are the date
-/// and time patterns Learn's samples of `DateTime.GetDateTimeFormats`
-/// (en-US) and `DateTimeFormatInfo.GetAllDateTimePatterns` (invariant) print,
-/// in their order.
-type Formats = (u32, &'static [&'static str], &'static [&'static str]);
+/// locale's, `CAL_GREGORIAN_US`'s in English (United States); the first of
+/// each is the locale's own. Native run 51923981536 shows them all but the
+/// invariant long dates, months and short times, which are what Learn's sample
+/// of `DateTimeFormatInfo.GetAllDateTimePatterns` prints, and the last
+/// calendar's day of a month.
+type Formats = (u32, &'static [&'static str], &'static [&'static str], &'static [&'static str]);
 
 const SHORT_DATES: Formats = (
     0x1f,
     &["M/d/yyyy", "M/d/yy", "MM/dd/yy", "MM/dd/yyyy", "yy/MM/dd", "yyyy-MM-dd", "dd-MMM-yy"],
     &["MM/dd/yyyy", "yyyy-MM-dd"],
+    &US_SHORT_DATES,
 );
-const LONG_DATES: Formats =
-    (0x20, &["dddd, MMMM d, yyyy", "MMMM d, yyyy", "dddd, d MMMM, yyyy", "d MMMM, yyyy"], &["dddd, dd MMMM yyyy"]);
-const YEAR_MONTHS: Formats = (0x1006, &["MMMM yyyy"], &["yyyy MMMM"]);
-const MONTH_DAYS: Formats = (0x78, &["MMMM d"], &["MMMM dd"]);
-const TIMES: Formats = (0x1003, &["h:mm:ss tt", "hh:mm:ss tt", "H:mm:ss", "HH:mm:ss"], &["HH:mm:ss"]);
+const LONG_DATES: Formats = (
+    0x20,
+    &["dddd, MMMM d, yyyy", "MMMM d, yyyy", "dddd, d MMMM, yyyy", "d MMMM, yyyy"],
+    &["dddd, dd MMMM yyyy"],
+    &US_LONG_DATES,
+);
+const YEAR_MONTHS: Formats = (0x1006, &["MMMM yyyy"], &["yyyy MMMM"], &[US_YEAR_MONTH]);
+const MONTH_DAYS: Formats = (0x78, &["MMMM d"], &["MMMM dd"], &[US_MONTH_DAY]);
+const TIMES: Formats = (0x1003, &["h:mm:ss tt", "hh:mm:ss tt", "H:mm:ss", "HH:mm:ss"], &["HH:mm:ss"], &[]);
 const SHORT_TIMES: Formats =
-    (0x79, &["h:mm tt", "hh:mm tt", "H:mm", "HH:mm"], &["HH:mm", "hh:mm tt", "H:mm", "h:mm tt"]);
+    (0x79, &["h:mm tt", "hh:mm tt", "H:mm", "HH:mm"], &["HH:mm", "hh:mm tt", "H:mm", "h:mm tt"], &[]);
 
-/// Enumerate: the user's format first (Learn), then the others.
+/// Enumerate: the user's format first (Learn), then the others, then those of
+/// the second calendar. A procedure that does not get the calendar does not
+/// get the first format again.
 fn enum_formats(callback: u64, which: Which, formats: Formats, calendar: Option<u32>, shape: Shape) -> u32 {
     if callback == 0 || which == Which::Other {
         return fail(err::INVALID_PARAMETER);
     }
-    let (item, en_us, invariant) = formats;
-    let list = if which == Which::EnUs { en_us } else { invariant };
+    let (item, en_us, invariant, second) = formats;
+    let (list, second) = if which == Which::EnUs { (en_us, second) } else { (invariant, &[][..]) };
     let mut changed = [0; MAX];
     let changed_len = User::for_item(which, 0, item).text(item, &mut changed);
     let changed = &changed[..changed_len.unwrap_or(0)];
     if !changed.is_empty() && !call(callback, changed, calendar, shape, false) {
         return TRUE;
     }
-    for format in list {
-        if format.encode_utf16().eq(changed.iter().copied()) {
-            continue;
-        }
+    let same = |format: &str| format.encode_utf16().eq(changed.iter().copied());
+    let first = list.iter().map(|f| (f, calendar)).filter(|(f, _)| !same(f));
+    let again = |f: &str| if changed.is_empty() { f == list[0] } else { same(f) };
+    let second = second.iter().filter(|f| !(matches!(shape, Shape::Text) && again(f)));
+    for (format, calendar) in first.chain(second.map(|f| (f, Some(CAL_GREGORIAN_US)))) {
         let mut text = [0; MAX];
         text.iter_mut().zip(format.encode_utf16()).for_each(|(to, c)| *to = c);
         if !call(callback, &text[..format.len()], calendar, shape, false) {
@@ -228,7 +260,7 @@ fn enum_formats(callback: u64, which: Which, formats: Formats, calendar: Option<
     TRUE
 }
 
-/// The body of `EnumDateFormats*`; no kind is the short dates (inferred).
+/// The body of `EnumDateFormats*`; no kind is the short dates.
 fn enum_dates(callback: u64, which: Which, flags: u32, shape: Shape) -> u32 {
     let formats = match flags & !LOCALE_USE_CP_ACP {
         0 | 0x1 => SHORT_DATES,
@@ -333,20 +365,18 @@ pub extern "system" fn GetCalendarInfoW(
 
 /// `int GetCalendarInfoEx(LPCWSTR lpLocaleName, CALID Calendar, LPCWSTR
 /// lpReserved, CALTYPE CalType, LPWSTR lpCalData, int cchData, LPDWORD
-/// lpValue)` (Learn): `lpReserved` must be NULL.
+/// lpValue)` (Learn). `lpReserved` is ignored: that it is not refused as
+/// invalid is observed, the rest inferred.
 #[unsafe(no_mangle)]
 pub extern "system" fn GetCalendarInfoEx(
     name: Ptr,
     calendar: u32,
-    reserved: Ptr,
+    _reserved: Ptr,
     cal_type: u32,
     buf: Ptr,
     cch: i32,
     value: Ptr,
 ) -> i32 {
-    if nt_types::wide(reserved) != 0 {
-        return fail(err::INVALID_PARAMETER) as i32;
-    }
     let which = which_ex_name(nt_types::wide(name));
     calendar_info(which, calendar, cal_type, nt_types::wide(buf), cch, nt_types::wide(value))
 }
@@ -375,10 +405,11 @@ pub extern "system" fn SetCalendarInfoW(lcid: u32, calendar: u32, cal_type: u32,
 
 /// `int GetDurationFormatEx(LPCWSTR lpLocaleName, DWORD dwFlags, const
 /// SYSTEMTIME *lpDuration, ULONGLONG ullDuration, LPCWSTR lpFormat, LPWSTR
-/// lpDurationStr, int cchDuration)` (Learn). Flags other than
-/// `LOCALE_NOUSEROVERRIDE`, and that one with a format, are
-/// `ERROR_INVALID_PARAMETER`, the one of Learn's two errors that fits
-/// (D1280).
+/// lpDurationStr, int cchDuration)` (Learn). Any flag is
+/// `ERROR_INVALID_FLAGS`: for `LOCALE_NOUSEROVERRIDE` without a format Windows
+/// does not give the locale's either, by which error is inferred. A SYSTEMTIME
+/// has a time of day; Windows refuses more, perhaps one that is no date
+/// (D1334).
 #[unsafe(no_mangle)]
 pub extern "system" fn GetDurationFormatEx(
     name: Ptr,
@@ -393,13 +424,16 @@ pub extern "system" fn GetDurationFormatEx(
     if cch < 0 || (buf == 0 && cch > 0) || which_ex_name(nt_types::wide(name)) == Which::Other {
         return fail(err::INVALID_PARAMETER) as i32;
     }
-    if flags & !LOCALE_NOUSEROVERRIDE != 0 || (fmt != 0 && flags != 0) {
-        return fail(err::INVALID_PARAMETER) as i32;
+    if flags != 0 {
+        return fail(err::INVALID_FLAGS) as i32;
     }
     let total = if time == 0 {
         total
     } else {
         let t = GuestPtr::<SystemTime>::new(time).read();
+        if !crt::nls::valid_time(t.hour, t.minute, t.second, t.milliseconds) {
+            return fail(err::INVALID_PARAMETER) as i32;
+        }
         duration::intervals(t.day, t.hour, t.minute, t.second, t.milliseconds)
     };
     let pic = |i: usize| {
