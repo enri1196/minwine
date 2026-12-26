@@ -1,0 +1,1685 @@
+[check]
+AccessCheck, a privilege set of 0 bytes: : 0 error 122, now 20, allowed 77, granted eeee, set ee ee ee ee ee ee ee ee
+AccessCheck, a privilege set of 1 bytes: : 0 error 122, now 20, allowed 77, granted eeee, set ee ee ee ee ee ee ee ee
+AccessCheck, a privilege set of 4 bytes: : 0 error 122, now 20, allowed 77, granted eeee, set ee ee ee ee ee ee ee ee
+AccessCheck, a privilege set of 8 bytes: : 0 error 122, now 20, allowed 77, granted eeee, set ee ee ee ee ee ee ee ee
+AccessCheck, a privilege set of 19 bytes: : 0 error 122, now 20, allowed 77, granted eeee, set ee ee ee ee ee ee ee ee
+AccessCheck, a privilege set of 20 bytes: : 1 error 12345, now 20, allowed 1, granted 1, set 00 00 00 00 00 00 00 00
+AccessCheck, a privilege set of 32 bytes: : 1 error 12345, now 32, allowed 1, granted 1, set 00 00 00 00 00 00 00 00
+AccessCheck, a privilege set of 100 bytes: : 1 error 12345, now 100, allowed 1, granted 1, set 00 00 00 00 00 00 00 00
+AccessCheck, no privilege set of 0 bytes: : 0 error 122, now 20, allowed 77, granted eeee, set ee ee ee ee ee ee ee ee
+AccessCheck, no privilege set of 1 bytes: : 0 error 998, now 1, allowed 77, granted eeee, set ee ee ee ee ee ee ee ee
+AccessCheck, no privilege set of 4 bytes: : 0 error 998, now 4, allowed 77, granted eeee, set ee ee ee ee ee ee ee ee
+AccessCheck, no privilege set of 8 bytes: : 0 error 998, now 8, allowed 77, granted eeee, set ee ee ee ee ee ee ee ee
+AccessCheck, no privilege set of 19 bytes: : 0 error 998, now 19, allowed 77, granted eeee, set ee ee ee ee ee ee ee ee
+AccessCheck, no privilege set of 20 bytes: : 0 error 998, now 20, allowed 77, granted eeee, set ee ee ee ee ee ee ee ee
+AccessCheck, no privilege set of 32 bytes: : 0 error 998, now 32, allowed 77, granted eeee, set ee ee ee ee ee ee ee ee
+AccessCheck, no privilege set of 100 bytes: : 0 error 998, now 100, allowed 77, granted eeee, set ee ee ee ee ee ee ee ee
+NtAccessCheck, a privilege set of 0 bytes: : c0000023, now 20, status 4d, granted eeee
+NtAccessCheck, a privilege set of 1 bytes: : c0000023, now 20, status 4d, granted eeee
+NtAccessCheck, a privilege set of 4 bytes: : c0000023, now 20, status 4d, granted eeee
+NtAccessCheck, a privilege set of 8 bytes: : c0000023, now 20, status 4d, granted eeee
+NtAccessCheck, a privilege set of 19 bytes: : c0000023, now 20, status 4d, granted eeee
+NtAccessCheck, a privilege set of 20 bytes: : 0, now 20, status 0, granted 1
+NtAccessCheck, a privilege set of 32 bytes: : 0, now 32, status 0, granted 1
+NtAccessCheck, a privilege set of 100 bytes: : 0, now 100, status 0, granted 1
+NtAccessCheck, no privilege set of 0 bytes: : c0000023, now 20, status 4d, granted eeee
+NtAccessCheck, no privilege set of 1 bytes: : c0000005, now 1, status 4d, granted eeee
+NtAccessCheck, no privilege set of 4 bytes: : c0000005, now 4, status 4d, granted eeee
+NtAccessCheck, no privilege set of 8 bytes: : c0000005, now 8, status 4d, granted eeee
+NtAccessCheck, no privilege set of 19 bytes: : c0000005, now 19, status 4d, granted eeee
+NtAccessCheck, no privilege set of 20 bytes: : c0000005, now 20, status 4d, granted eeee
+NtAccessCheck, no privilege set of 32 bytes: : c0000005, now 32, status 4d, granted eeee
+NtAccessCheck, no privilege set of 100 bytes: : c0000005, now 100, status 4d, granted eeee
+AccessCheck without a length: 0 error 998
+AccessCheck without a descriptor: 0 error 1338
+AccessCheck of a primary token: 0 error 1309
+AccessCheck without a token: 0 error 6
+own token, O:SYG:SYD:(A;;0x3;;;WD), 0: : 1 error 5, allowed 0, granted 0
+own token, O:SYG:SYD:(A;;0x3;;;WD), 3: : 1 error 12345, allowed 1, granted 3
+own token, O:SYG:SYD:(A;;0x3;;;WD), 7: : 1 error 5, allowed 0, granted 0
+own token, O:SYG:SYD:(A;;0x3;;;WD), 2000000: : 1 error 12345, allowed 1, granted 3
+own token, O:SYG:SYD:(A;;0x3;;;WD), 2000001: : 1 error 12345, allowed 1, granted 3
+own token, O:SYG:SYD:(A;;0x3;;;WD), 2000004: : 1 error 5, allowed 0, granted 0
+own token, O:SYG:SYD:(A;;0x3;;;WD), 80000000: : 0 error 1360, allowed 77, granted eeee
+own token, O:SYG:SYD:(A;;GR;;;WD), 1: : 1 error 5, allowed 0, granted 0
+own token, O:SYG:SYD:(A;;GR;;;WD), 2000000: : 1 error 12345, allowed 1, granted 80000000
+own token, O:SYG:SYD:(A;;0x1;;;WD)(D;;0x1;;;WD), 1: : 1 error 12345, allowed 1, granted 1
+own token, O:SYG:SYD:(D;;0x1;;;WD)(A;;0x3;;;WD), 3: : 1 error 5, allowed 0, granted 0
+own token, O:SYG:SYD:(D;;0x1;;;WD)(A;;0x3;;;WD), 2000000: : 1 error 12345, allowed 1, granted 2
+own token, O:SYG:SYD:(A;;0x1;;;WD)(D;;0x1;;;WD)(A;;0x2;;;WD), 2000000: : 1 error 12345, allowed 1, granted 3
+own token, O:SYG:SYD:(A;IO;0x3;;;WD), 1: : 1 error 5, allowed 0, granted 0
+own token, O:SYG:SYD:, 1: : 1 error 5, allowed 0, granted 0
+own token, O:SYG:SYD:, 2000000: : 1 error 5, allowed 0, granted 0
+own token, O:SYG:SYD:NO_ACCESS_CONTROL, 1: : 1 error 12345, allowed 1, granted 1
+own token, O:SYG:SYD:NO_ACCESS_CONTROL, 2000000: : 1 error 12345, allowed 1, granted 1f00ff
+own token, O:SYG:SY, 1: : 1 error 12345, allowed 1, granted 1
+own token, O:SYD:(A;;0x3;;;WD), 1: : 0 error 1338, allowed 77, granted eeee
+own token, D:(A;;0x3;;;WD), 1: : 0 error 1338, allowed 77, granted eeee
+own token, O:SYG:SYD:(A;;0x3;;;OW), 1: : 1 error 5, allowed 0, granted 0
+own token, O:WDG:WDD:, 20000: : 1 error 12345, allowed 1, granted 20000
+own token, O:WDG:WDD:(A;;0x1;;;WD), 2000000: : 1 error 12345, allowed 1, granted 60001
+own token, O:WDG:WDD:(A;;0x1;;;OW), 2000000: : 1 error 12345, allowed 1, granted 1
+own token, O:SYG:SYD:(A;;0x3;;;PS), 1: : 1 error 5, allowed 0, granted 0
+own token, O:SYG:SYD:(A;;0x3;;;WD), 1000000: : 1 error 1314, allowed 0, granted 0
+[conditions]
+own token, O:SYG:SYD:(XA;;0x3;;;WD;(1 == 1)), 2000000: : 1 error 5, allowed 0, granted 0
+own token, O:SYG:SYD:(XA;;0x3;;;WD;(1 == 1)), 2: : 1 error 5, allowed 0, granted 0
+own token, O:SYG:SYD:(XA;;0x3;;;WD;(Member_of {SID(WD)})), 2000000: : 1 error 12345, allowed 1, granted 3
+own token, O:SYG:SYD:(XA;;0x3;;;WD;(Member_of {SID(WD)})), 2: : 1 error 12345, allowed 1, granted 2
+own token, O:SYG:SYD:(XA;;0x3;;;WD;(Member_of {SID(PS)})), 2000000: : 1 error 5, allowed 0, granted 0
+own token, O:SYG:SYD:(XA;;0x3;;;WD;(Member_of {SID(PS)})), 2: : 1 error 5, allowed 0, granted 0
+own token, O:SYG:SYD:(XA;;0x3;;;WD;(!(Member_of {SID(PS)}))), 2000000: : 1 error 12345, allowed 1, granted 3
+own token, O:SYG:SYD:(XA;;0x3;;;WD;(!(Member_of {SID(PS)}))), 2: : 1 error 12345, allowed 1, granted 2
+own token, O:SYG:SYD:(XA;;0x3;;;WD;(Member_of_Any {SID(PS), SID(WD)})), 2000000: : 1 error 12345, allowed 1, granted 3
+own token, O:SYG:SYD:(XA;;0x3;;;WD;(Member_of_Any {SID(PS), SID(WD)})), 2: : 1 error 12345, allowed 1, granted 2
+own token, O:SYG:SYD:(XA;;0x3;;;WD;(@User.minwine == 5)), 2000000: : 1 error 5, allowed 0, granted 0
+own token, O:SYG:SYD:(XA;;0x3;;;WD;(@User.minwine == 5)), 2: : 1 error 5, allowed 0, granted 0
+own token, O:SYG:SYD:(XA;;0x3;;;WD;(!(@User.minwine == 5))), 2000000: : 1 error 5, allowed 0, granted 0
+own token, O:SYG:SYD:(XA;;0x3;;;WD;(!(@User.minwine == 5))), 2: : 1 error 5, allowed 0, granted 0
+(no descriptor of O:SYG:SYD:(XA;;0x3;;;WD;(Exists @User.minwine)), error 1336) own token, O:SYG:SYD:(XA;;0x3;;;WD;(Exists @User.minwine)), 2000000: 
+(no descriptor of O:SYG:SYD:(XA;;0x3;;;WD;(Exists @User.minwine)), error 1336) own token, O:SYG:SYD:(XA;;0x3;;;WD;(Exists @User.minwine)), 2: 
+(no descriptor of O:SYG:SYD:(XA;;0x3;;;WD;(Not_Exists @User.minwine)), error 1336) own token, O:SYG:SYD:(XA;;0x3;;;WD;(Not_Exists @User.minwine)), 2000000: 
+(no descriptor of O:SYG:SYD:(XA;;0x3;;;WD;(Not_Exists @User.minwine)), error 1336) own token, O:SYG:SYD:(XA;;0x3;;;WD;(Not_Exists @User.minwine)), 2: 
+own token, O:SYG:SYD:(XA;;0x3;;;WD;(Exists minwine)), 2000000: : 1 error 5, allowed 0, granted 0
+own token, O:SYG:SYD:(XA;;0x3;;;WD;(Exists minwine)), 2: : 1 error 5, allowed 0, granted 0
+own token, O:SYG:SYD:(XA;;0x3;;;WD;(@User.minwine == 5 || Member_of {SID(WD)})), 2000000: : 1 error 12345, allowed 1, granted 3
+own token, O:SYG:SYD:(XA;;0x3;;;WD;(@User.minwine == 5 || Member_of {SID(WD)})), 2: : 1 error 12345, allowed 1, granted 2
+own token, O:SYG:SYD:(XD;;0x1;;;WD;(@User.minwine == 5))(A;;0x3;;;WD), 2000000: : 1 error 12345, allowed 1, granted 2
+own token, O:SYG:SYD:(XD;;0x1;;;WD;(@User.minwine == 5))(A;;0x3;;;WD), 2: : 1 error 12345, allowed 1, granted 2
+own token, O:SYG:SYD:(XD;;0x1;;;WD;(Member_of {SID(WD)}))(A;;0x3;;;WD), 2000000: : 1 error 12345, allowed 1, granted 2
+own token, O:SYG:SYD:(XD;;0x1;;;WD;(Member_of {SID(WD)}))(A;;0x3;;;WD), 2: : 1 error 12345, allowed 1, granted 2
+own token, O:SYG:SYD:(OA;;0x3;11111111-2222-3333-4444-555555555555;;WD), 2000000: : 1 error 5, allowed 0, granted 0
+own token, O:SYG:SYD:(OA;;0x3;11111111-2222-3333-4444-555555555555;;WD), 2: : 1 error 5, allowed 0, granted 0
+own token, O:SYG:SYD:(OA;;0x3;;;WD), 2000000: : 1 error 12345, allowed 1, granted 3
+own token, O:SYG:SYD:(OA;;0x3;;;WD), 2: : 1 error 12345, allowed 1, granted 2
+own token, O:SYG:SYD:(OD;;0x1;11111111-2222-3333-4444-555555555555;;WD)(A;;0x3;;;WD), 2000000: : 1 error 12345, allowed 1, granted 2
+own token, O:SYG:SYD:(OD;;0x1;11111111-2222-3333-4444-555555555555;;WD)(A;;0x3;;;WD), 2: : 1 error 12345, allowed 1, granted 2
+own token, O:SYG:SYD:(A;;0x1F00FF;;;WD)S:(ML;;NW;;;SI), 2000000: : 1 error 12345, allowed 1, granted 120005
+own token, O:SYG:SYD:(A;;0x1F00FF;;;WD)S:(ML;;NW;;;SI), 2: : 1 error 5, allowed 0, granted 0
+own token, O:SYG:SYD:(A;;0x1F00FF;;;WD)S:(ML;;NWNRNX;;;SI), 2000000: : 1 error 5, allowed 0, granted 0
+own token, O:SYG:SYD:(A;;0x1F00FF;;;WD)S:(ML;;NWNRNX;;;SI), 2: : 1 error 5, allowed 0, granted 0
+own token, O:SYG:SYD:(A;;0x1F00FF;;;WD)S:(ML;;NW;;;LW), 2000000: : 1 error 12345, allowed 1, granted 1f00ff
+own token, O:SYG:SYD:(A;;0x1F00FF;;;WD)S:(ML;;NW;;;LW), 2: : 1 error 12345, allowed 1, granted 2
+own token, O:SYG:SYD:(A;;0x1F00FF;;;WD)S:(ML;IO;NW;;;SI), 2000000: : 1 error 12345, allowed 1, granted 1f00ff
+own token, O:SYG:SYD:(A;;0x1F00FF;;;WD)S:(ML;IO;NW;;;SI), 2: : 1 error 12345, allowed 1, granted 2
+own token, O:SYG:SYD:NO_ACCESS_CONTROLS:(ML;;NW;;;SI), 2000000: : 1 error 12345, allowed 1, granted 120005
+own token, O:SYG:SYD:NO_ACCESS_CONTROLS:(ML;;NW;;;SI), 2: : 1 error 5, allowed 0, granted 0
+own token, O:WDG:WDD:(A;;0x1;;;WD)S:(ML;;NW;;;SI), 2000000: : 1 error 12345, allowed 1, granted 20001
+own token, O:WDG:WDD:(A;;0x1;;;WD)S:(ML;;NW;;;SI), 2: : 1 error 5, allowed 0, granted 0
+AccessCheckByType: 1 error 12345 allowed 1 granted 1; AccessCheckByTypeResultList: 1 error 12345 granted 3 3, statuses 0 0
+AccessCheckByType: 1 error 12345 allowed 1 granted 1; AccessCheckByTypeResultList: 1 error 12345 granted 3 3, statuses 0 0
+AccessCheckByType: 1 error 5 allowed 0 granted 0; AccessCheckByTypeResultList: 1 error 12345 granted 2 2, statuses 0 0
+[entries]
+D:(A;;0x1;;;WD), grant WD 2: 0: D:(A;;CCDC;;;WD)
+D:(A;;0x1;;;WD), grant WD 2 to children: 0: D:(A;OICI;DC;;;WD)(A;;CC;;;WD)
+D:(A;;0x1;;;WD), set WD 2: 0: D:(A;;DC;;;WD)
+D:(A;;0x1;;;WD), deny WD 1: 0: D:(D;;CC;;;WD)(A;;CC;;;WD)
+D:(A;;0x1;;;WD), revoke WD: 0: D:
+D:(A;;0x1;;;WD), grant BA 2: 0: D:(A;;DC;;;BA)(A;;CC;;;WD)
+D:(A;;0x1;;;WD), grant WD 0: 0: D:(A;;CC;;;WD)
+D:(A;;0x1;;;WD), set WD 0: 0: D:(A;;;;;WD)
+D:(A;;0x1;;;WD), not used: 87, no list
+D:(A;OICI;0x1;;;WD), grant WD 2: 0: D:(A;;DC;;;WD)(A;OICI;CC;;;WD)
+D:(A;OICI;0x1;;;WD), grant WD 2 to children: 0: D:(A;OICI;CCDC;;;WD)
+D:(A;OICI;0x1;;;WD), set WD 2: 0: D:(A;;DC;;;WD)
+D:(A;OICI;0x1;;;WD), deny WD 1: 0: D:(D;;CC;;;WD)(A;OICI;CC;;;WD)
+D:(A;OICI;0x1;;;WD), revoke WD: 0: D:
+D:(A;OICI;0x1;;;WD), grant BA 2: 0: D:(A;;DC;;;BA)(A;OICI;CC;;;WD)
+D:(A;OICI;0x1;;;WD), grant WD 0: 0: D:(A;;;;;WD)(A;OICI;CC;;;WD)
+D:(A;OICI;0x1;;;WD), set WD 0: 0: D:(A;;;;;WD)
+D:(A;OICI;0x1;;;WD), not used: 87, no list
+D:(D;;0x1;;;WD)(A;;0x2;;;WD), grant WD 2: 0: D:(D;;CC;;;WD)(A;;DC;;;WD)
+D:(D;;0x1;;;WD)(A;;0x2;;;WD), grant WD 2 to children: 0: D:(D;;CC;;;WD)(A;OICI;DC;;;WD)(A;;DC;;;WD)
+D:(D;;0x1;;;WD)(A;;0x2;;;WD), set WD 2: 0: D:(A;;DC;;;WD)
+D:(D;;0x1;;;WD)(A;;0x2;;;WD), deny WD 1: 0: D:(D;;CC;;;WD)(A;;DC;;;WD)
+D:(D;;0x1;;;WD)(A;;0x2;;;WD), revoke WD: 0: D:(D;;CC;;;WD)
+D:(D;;0x1;;;WD)(A;;0x2;;;WD), grant BA 2: 0: D:(D;;CC;;;WD)(A;;DC;;;BA)(A;;DC;;;WD)
+D:(D;;0x1;;;WD)(A;;0x2;;;WD), grant WD 0: 0: D:(D;;CC;;;WD)(A;;DC;;;WD)
+D:(D;;0x1;;;WD)(A;;0x2;;;WD), set WD 0: 0: D:(A;;;;;WD)
+D:(D;;0x1;;;WD)(A;;0x2;;;WD), not used: 87, no list
+D:(A;;0x1;;;SY)(A;;0x1;;;WD)(D;;0x4;;;SY), grant WD 2: 0: D:(A;;CC;;;SY)(A;;CC;;;WD)(D;;LC;;;SY)(A;;DC;;;WD)
+D:(A;;0x1;;;SY)(A;;0x1;;;WD)(D;;0x4;;;SY), grant WD 2 to children: 0: D:(A;;CC;;;SY)(A;;CC;;;WD)(D;;LC;;;SY)(A;OICI;DC;;;WD)
+D:(A;;0x1;;;SY)(A;;0x1;;;WD)(D;;0x4;;;SY), set WD 2: 0: D:(A;;CC;;;SY)(D;;LC;;;SY)(A;;DC;;;WD)
+D:(A;;0x1;;;SY)(A;;0x1;;;WD)(D;;0x4;;;SY), deny WD 1: 0: D:(D;;CC;;;WD)(A;;CC;;;SY)(A;;CC;;;WD)(D;;LC;;;SY)
+D:(A;;0x1;;;SY)(A;;0x1;;;WD)(D;;0x4;;;SY), revoke WD: 0: D:(A;;CC;;;SY)(D;;LC;;;SY)
+D:(A;;0x1;;;SY)(A;;0x1;;;WD)(D;;0x4;;;SY), grant BA 2: 0: D:(A;;CC;;;SY)(A;;CC;;;WD)(D;;LC;;;SY)(A;;DC;;;BA)
+D:(A;;0x1;;;SY)(A;;0x1;;;WD)(D;;0x4;;;SY), grant WD 0: 0: D:(A;;CC;;;SY)(A;;CC;;;WD)(D;;LC;;;SY)(A;;;;;WD)
+D:(A;;0x1;;;SY)(A;;0x1;;;WD)(D;;0x4;;;SY), set WD 0: 0: D:(A;;CC;;;SY)(D;;LC;;;SY)(A;;;;;WD)
+D:(A;;0x1;;;SY)(A;;0x1;;;WD)(D;;0x4;;;SY), not used: 87, no list
+D:(A;ID;0x1;;;WD), grant WD 2: 0: D:(A;;DC;;;WD)(A;ID;CC;;;WD)
+D:(A;ID;0x1;;;WD), grant WD 2 to children: 0: D:(A;OICI;DC;;;WD)(A;ID;CC;;;WD)
+D:(A;ID;0x1;;;WD), set WD 2: 0: D:(A;;DC;;;WD)(A;ID;CC;;;WD)
+D:(A;ID;0x1;;;WD), deny WD 1: 0: D:(D;;CC;;;WD)(A;ID;CC;;;WD)
+D:(A;ID;0x1;;;WD), revoke WD: 0: D:(A;ID;CC;;;WD)
+D:(A;ID;0x1;;;WD), grant BA 2: 0: D:(A;;DC;;;BA)(A;ID;CC;;;WD)
+D:(A;ID;0x1;;;WD), grant WD 0: 0: D:(A;;;;;WD)(A;ID;CC;;;WD)
+D:(A;ID;0x1;;;WD), set WD 0: 0: D:(A;;;;;WD)(A;ID;CC;;;WD)
+D:(A;ID;0x1;;;WD), not used: 87, no list
+D:(A;;0x1;;;WD)(A;;0x8;;;WD), grant WD 2: 0: D:(A;;CCDC;;;WD)(A;;DCSW;;;WD)
+D:(A;;0x1;;;WD)(A;;0x8;;;WD), grant WD 2 to children: 0: D:(A;OICI;DC;;;WD)(A;;CC;;;WD)(A;;SW;;;WD)
+D:(A;;0x1;;;WD)(A;;0x8;;;WD), set WD 2: 0: D:(A;;DC;;;WD)
+D:(A;;0x1;;;WD)(A;;0x8;;;WD), deny WD 1: 0: D:(D;;CC;;;WD)(A;;CC;;;WD)(A;;SW;;;WD)
+D:(A;;0x1;;;WD)(A;;0x8;;;WD), revoke WD: 0: D:
+D:(A;;0x1;;;WD)(A;;0x8;;;WD), grant BA 2: 0: D:(A;;DC;;;BA)(A;;CC;;;WD)(A;;SW;;;WD)
+D:(A;;0x1;;;WD)(A;;0x8;;;WD), grant WD 0: 0: D:(A;;CC;;;WD)(A;;SW;;;WD)
+D:(A;;0x1;;;WD)(A;;0x8;;;WD), set WD 0: 0: D:(A;;;;;WD)
+D:(A;;0x1;;;WD)(A;;0x8;;;WD), not used: 87, no list
+D:(OA;;0x1;11111111-2222-3333-4444-555555555555;;WD)(A;ID;0x1;;;SY), grant WD 2: 0: D:(A;;DC;;;WD)(OA;;CC;11111111-2222-3333-4444-555555555555;;WD)(A;ID;CC;;;SY)
+D:(OA;;0x1;11111111-2222-3333-4444-555555555555;;WD)(A;ID;0x1;;;SY), grant WD 2 to children: 0: D:(A;OICI;DC;;;WD)(OA;;CC;11111111-2222-3333-4444-555555555555;;WD)(A;ID;CC;;;SY)
+D:(OA;;0x1;11111111-2222-3333-4444-555555555555;;WD)(A;ID;0x1;;;SY), set WD 2: 0: D:(A;;DC;;;WD)(OA;;CC;11111111-2222-3333-4444-555555555555;;WD)(A;ID;CC;;;SY)
+D:(OA;;0x1;11111111-2222-3333-4444-555555555555;;WD)(A;ID;0x1;;;SY), deny WD 1: 0: D:(D;;CC;;;WD)(OA;;CC;11111111-2222-3333-4444-555555555555;;WD)(A;ID;CC;;;SY)
+D:(OA;;0x1;11111111-2222-3333-4444-555555555555;;WD)(A;ID;0x1;;;SY), revoke WD: 0: D:(OA;;CC;11111111-2222-3333-4444-555555555555;;WD)(A;ID;CC;;;SY)
+D:(OA;;0x1;11111111-2222-3333-4444-555555555555;;WD)(A;ID;0x1;;;SY), grant BA 2: 0: D:(A;;DC;;;BA)(OA;;CC;11111111-2222-3333-4444-555555555555;;WD)(A;ID;CC;;;SY)
+D:(OA;;0x1;11111111-2222-3333-4444-555555555555;;WD)(A;ID;0x1;;;SY), grant WD 0: 0: D:(A;;;;;WD)(OA;;CC;11111111-2222-3333-4444-555555555555;;WD)(A;ID;CC;;;SY)
+D:(OA;;0x1;11111111-2222-3333-4444-555555555555;;WD)(A;ID;0x1;;;SY), set WD 0: 0: D:(A;;;;;WD)(OA;;CC;11111111-2222-3333-4444-555555555555;;WD)(A;ID;CC;;;SY)
+D:(OA;;0x1;11111111-2222-3333-4444-555555555555;;WD)(A;ID;0x1;;;SY), not used: 87, no list
+D:, grant WD 2: 0: D:(A;;DC;;;WD)
+D:, grant WD 2 to children: 0: D:(A;OICI;DC;;;WD)
+D:, set WD 2: 0: D:(A;;DC;;;WD)
+D:, deny WD 1: 0: D:(D;;CC;;;WD)
+D:, revoke WD: 0: D:
+D:, grant BA 2: 0: D:(A;;DC;;;BA)
+D:, grant WD 0: 0: D:(A;;;;;WD)
+D:, set WD 0: 0: D:(A;;;;;WD)
+D:, not used: 87, no list
+no list, grant WD 2: 0: D:(A;;DC;;;WD)
+no list, grant WD 2 to children: 0: D:(A;OICI;DC;;;WD)
+no list, set WD 2: 0: D:(A;;DC;;;WD)
+no list, deny WD 1: 0: D:(D;;CC;;;WD)
+no list, revoke WD: 0: D:
+no list, grant BA 2: 0: D:(A;;DC;;;BA)
+no list, grant WD 0: 0: D:(A;;;;;WD)
+no list, set WD 0: 0: D:(A;;;;;WD)
+no list, not used: 87, no list
+0 grant WD 1, deny WD 2, grant WD 4, grant SY 8: D:(D;;DC;;;WD)(A;;CC;;;WD)(A;;LC;;;WD)(A;;SW;;;SY)
+0 audit success WD 1, failure WD 1, failure WD 2: S:(AU;SA;CC;;;WD)(AU;FA;CC;;;WD)(AU;FA;DC;;;WD)
+GetExplicitEntriesFromAcl of S:(AU;SAFA;0x3;;;WD): 0, 2 entries; 3 mode 5 inherit 0 form 0 type 0; 3 mode 6 inherit 0 form 0 type 0
+  effective for WD: 1336 eeee, audited 0 0 0
+GetExplicitEntriesFromAcl of D:(A;OICIID;0x3;;;WD)(D;IO;0x1;;;SY): 0, 1 entries; 1 mode 3 inherit 8 form 0 type 0
+  effective for WD: 1336 eeee, audited 1336 eeee eeee
+GetExplicitEntriesFromAcl of D:(XA;;0x3;;;WD;(Member_of {SID(WD)}))(A;;GR;;;WD): 87, 0 entries
+  effective for WD: 1336 eeee, audited 1336 eeee eeee
+GetExplicitEntriesFromAcl of D:(OA;;0x1;11111111-2222-3333-4444-555555555555;;WD): 0, 1 entries; 1 mode 1 inherit 0 form 3 type 0
+  effective for WD: 1608 eeee, audited 1336 eeee eeee
+[mandatory]
+RtlAddMandatoryAce(list, revision, flags, SID, type, mask): 0 1 entries: 11 03 14 00 01 00 00 00 01 01 00 00 00 00 00 10 00 30 00 00
+RtlAddMandatoryAce(list, revision, flags, mask, SID, type): c000000d 0 entries: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+RtlAddMandatoryAce(list, revision, flags, type, mask, SID): c000000d 0 entries: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+RtlAddMandatoryAce(list, revision, flags, SID, mask, type): c000000d 0 entries: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+type 11 mask 0 flags 0: RtlAddMandatoryAce: 0
+  AddMandatoryAce: 1 error 12345
+type 11 mask 7 flags 0: RtlAddMandatoryAce: 0
+  AddMandatoryAce: 1 error 12345
+type 11 mask 8 flags 0: RtlAddMandatoryAce: c000000d
+  AddMandatoryAce: 0 error 87
+type 12 mask 1 flags 0: RtlAddMandatoryAce: c000000d
+  AddMandatoryAce: 1 error 12345
+type 0 mask 1 flags 0: RtlAddMandatoryAce: c000000d
+  AddMandatoryAce: 1 error 12345
+type 11 mask 1 flags 10: RtlAddMandatoryAce: 0
+  AddMandatoryAce: 1 error 12345
+type 11 mask 1 flags 40: RtlAddMandatoryAce: c000000d
+  AddMandatoryAce: 0 error 87
+type 11 mask 1 flags 100: RtlAddMandatoryAce: c000000d
+  AddMandatoryAce: 0 error 87
+[filter]
+flags 0: 1 error 12345, IsTokenRestricted 0, TokenHasRestrictions 0, elevation type 1; groups WD:7 BU:7; 0 restricting
+  O:SYG:SYD:(A;;0x1F00FF;;;WD), 2000000: : 1 error 12345, allowed 1, granted 1f00ff
+  O:SYG:SYD:(A;;0x1F00FF;;;WD), 1: : 1 error 12345, allowed 1, granted 1
+  O:SYG:SYD:(A;;0x1F00FF;;;WD), 2: : 1 error 12345, allowed 1, granted 2
+  O:SYG:SYD:(A;;0x1F00FF;;;WD)(A;;0x3;;;RC), 2000000: : 1 error 12345, allowed 1, granted 1f00ff
+  O:SYG:SYD:(A;;0x1F00FF;;;BU)(A;;0x10003;;;WD), 2000000: : 1 error 12345, allowed 1, granted 1f00ff
+  O:SYG:SYD:(D;;0x1;;;WD)(A;;0x3;;;BU), 2000000: : 1 error 12345, allowed 1, granted 2
+  O:SYG:SYD:NO_ACCESS_CONTROL, 2000000: : 1 error 12345, allowed 1, granted 1f00ff
+DISABLE_MAX_PRIVILEGE: 1 error 12345, IsTokenRestricted 0, TokenHasRestrictions 1, elevation type 1; groups WD:7 BU:7; 0 restricting
+  O:SYG:SYD:(A;;0x1F00FF;;;WD), 2000000: : 1 error 12345, allowed 1, granted 1f00ff
+  O:SYG:SYD:(A;;0x1F00FF;;;WD), 1: : 1 error 12345, allowed 1, granted 1
+  O:SYG:SYD:(A;;0x1F00FF;;;WD), 2: : 1 error 12345, allowed 1, granted 2
+  O:SYG:SYD:(A;;0x1F00FF;;;WD)(A;;0x3;;;RC), 2000000: : 1 error 12345, allowed 1, granted 1f00ff
+  O:SYG:SYD:(A;;0x1F00FF;;;BU)(A;;0x10003;;;WD), 2000000: : 1 error 12345, allowed 1, granted 1f00ff
+  O:SYG:SYD:(D;;0x1;;;WD)(A;;0x3;;;BU), 2000000: : 1 error 12345, allowed 1, granted 2
+  O:SYG:SYD:NO_ACCESS_CONTROL, 2000000: : 1 error 12345, allowed 1, granted 1f00ff
+WD disabled: 1 error 12345, IsTokenRestricted 0, TokenHasRestrictions 1, elevation type 1; groups WD:10 BU:7; 0 restricting
+  O:SYG:SYD:(A;;0x1F00FF;;;WD), 2000000: : 1 error 5, allowed 0, granted 0
+  O:SYG:SYD:(A;;0x1F00FF;;;WD), 1: : 1 error 5, allowed 0, granted 0
+  O:SYG:SYD:(A;;0x1F00FF;;;WD), 2: : 1 error 5, allowed 0, granted 0
+  O:SYG:SYD:(A;;0x1F00FF;;;WD)(A;;0x3;;;RC), 2000000: : 1 error 5, allowed 0, granted 0
+  O:SYG:SYD:(A;;0x1F00FF;;;BU)(A;;0x10003;;;WD), 2000000: : 1 error 12345, allowed 1, granted 1f00ff
+  O:SYG:SYD:(D;;0x1;;;WD)(A;;0x3;;;BU), 2000000: : 1 error 12345, allowed 1, granted 2
+  O:SYG:SYD:NO_ACCESS_CONTROL, 2000000: : 1 error 12345, allowed 1, granted 1f00ff
+restricted by RC: 1 error 12345, IsTokenRestricted 1, TokenHasRestrictions 1, elevation type 1; groups WD:7 BU:7; 1 restricting
+  O:SYG:SYD:(A;;0x1F00FF;;;WD), 2000000: : 1 error 5, allowed 0, granted 0
+  O:SYG:SYD:(A;;0x1F00FF;;;WD), 1: : 1 error 5, allowed 0, granted 0
+  O:SYG:SYD:(A;;0x1F00FF;;;WD), 2: : 1 error 5, allowed 0, granted 0
+  O:SYG:SYD:(A;;0x1F00FF;;;WD)(A;;0x3;;;RC), 2000000: : 1 error 12345, allowed 1, granted 3
+  O:SYG:SYD:(A;;0x1F00FF;;;BU)(A;;0x10003;;;WD), 2000000: : 1 error 5, allowed 0, granted 0
+  O:SYG:SYD:(D;;0x1;;;WD)(A;;0x3;;;BU), 2000000: : 1 error 5, allowed 0, granted 0
+  O:SYG:SYD:NO_ACCESS_CONTROL, 2000000: : 1 error 12345, allowed 1, granted 1f00ff
+write-restricted by RC: 1 error 12345, IsTokenRestricted 1, TokenHasRestrictions 1, elevation type 1; groups WD:7 BU:7; 1 restricting
+  O:SYG:SYD:(A;;0x1F00FF;;;WD), 2000000: : 1 error 12345, allowed 1, granted 1200fd
+  O:SYG:SYD:(A;;0x1F00FF;;;WD), 1: : 1 error 12345, allowed 1, granted 1
+  O:SYG:SYD:(A;;0x1F00FF;;;WD), 2: : 1 error 5, allowed 0, granted 0
+  O:SYG:SYD:(A;;0x1F00FF;;;WD)(A;;0x3;;;RC), 2000000: : 1 error 12345, allowed 1, granted 1200ff
+  O:SYG:SYD:(A;;0x1F00FF;;;BU)(A;;0x10003;;;WD), 2000000: : 1 error 12345, allowed 1, granted 1200fd
+  O:SYG:SYD:(D;;0x1;;;WD)(A;;0x3;;;BU), 2000000: : 1 error 5, allowed 0, granted 0
+  O:SYG:SYD:NO_ACCESS_CONTROL, 2000000: : 1 error 12345, allowed 1, granted 1f00ff
+restricted by WD: 1 error 12345, IsTokenRestricted 1, TokenHasRestrictions 1, elevation type 1; groups WD:7 BU:7; 1 restricting
+  O:SYG:SYD:(A;;0x1F00FF;;;WD), 2000000: : 1 error 12345, allowed 1, granted 1f00ff
+  O:SYG:SYD:(A;;0x1F00FF;;;WD), 1: : 1 error 12345, allowed 1, granted 1
+  O:SYG:SYD:(A;;0x1F00FF;;;WD), 2: : 1 error 12345, allowed 1, granted 2
+  O:SYG:SYD:(A;;0x1F00FF;;;WD)(A;;0x3;;;RC), 2000000: : 1 error 12345, allowed 1, granted 1f00ff
+  O:SYG:SYD:(A;;0x1F00FF;;;BU)(A;;0x10003;;;WD), 2000000: : 1 error 12345, allowed 1, granted 10003
+  O:SYG:SYD:(D;;0x1;;;WD)(A;;0x3;;;BU), 2000000: : 1 error 5, allowed 0, granted 0
+  O:SYG:SYD:NO_ACCESS_CONTROL, 2000000: : 1 error 12345, allowed 1, granted 1f00ff
+LUA_TOKEN: 1 error 12345, IsTokenRestricted 0, TokenHasRestrictions 1, elevation type 1; groups WD:7 BU:7; 0 restricting
+  O:SYG:SYD:(A;;0x1F00FF;;;WD), 2000000: : 1 error 12345, allowed 1, granted 1f00ff
+  O:SYG:SYD:(A;;0x1F00FF;;;WD), 1: : 1 error 12345, allowed 1, granted 1
+  O:SYG:SYD:(A;;0x1F00FF;;;WD), 2: : 1 error 12345, allowed 1, granted 2
+  O:SYG:SYD:(A;;0x1F00FF;;;WD)(A;;0x3;;;RC), 2000000: : 1 error 12345, allowed 1, granted 1f00ff
+  O:SYG:SYD:(A;;0x1F00FF;;;BU)(A;;0x10003;;;WD), 2000000: : 1 error 12345, allowed 1, granted 1f00ff
+  O:SYG:SYD:(D;;0x1;;;WD)(A;;0x3;;;BU), 2000000: : 1 error 12345, allowed 1, granted 2
+  O:SYG:SYD:NO_ACCESS_CONTROL, 2000000: : 1 error 12345, allowed 1, granted 1f00ff
+restricted by RC, then by WD: 1 error 12345, then 0 error 87, IsTokenRestricted 0, TokenHasRestrictions 7, elevation type 7; groups error 6 restricting error 6
+  O:SYG:SYD:(A;;0x1F00FF;;;WD), 2000000: : 0 error 6, allowed 77, granted eeee
+  O:SYG:SYD:(A;;0x1F00FF;;;WD), 1: : 0 error 6, allowed 77, granted eeee
+  O:SYG:SYD:(A;;0x1F00FF;;;WD), 2: : 0 error 6, allowed 77, granted eeee
+  O:SYG:SYD:(A;;0x1F00FF;;;WD)(A;;0x3;;;RC), 2000000: : 0 error 6, allowed 77, granted eeee
+  O:SYG:SYD:(A;;0x1F00FF;;;BU)(A;;0x10003;;;WD), 2000000: : 0 error 6, allowed 77, granted eeee
+  O:SYG:SYD:(D;;0x1;;;WD)(A;;0x3;;;BU), 2000000: : 0 error 6, allowed 77, granted eeee
+  O:SYG:SYD:NO_ACCESS_CONTROL, 2000000: : 0 error 6, allowed 77, granted eeee
+write-restricted by RC, then restricted by RC: 1 error 12345, then 1 error 12345, IsTokenRestricted 1, TokenHasRestrictions 1, elevation type 1; groups WD:7 BU:7; 1 restricting
+  O:SYG:SYD:(A;;0x1F00FF;;;WD), 2000000: : 1 error 5, allowed 0, granted 0
+  O:SYG:SYD:(A;;0x1F00FF;;;WD), 1: : 1 error 5, allowed 0, granted 0
+  O:SYG:SYD:(A;;0x1F00FF;;;WD), 2: : 1 error 5, allowed 0, granted 0
+  O:SYG:SYD:(A;;0x1F00FF;;;WD)(A;;0x3;;;RC), 2000000: : 1 error 12345, allowed 1, granted 3
+  O:SYG:SYD:(A;;0x1F00FF;;;BU)(A;;0x10003;;;WD), 2000000: : 1 error 5, allowed 0, granted 0
+  O:SYG:SYD:(D;;0x1;;;WD)(A;;0x3;;;BU), 2000000: : 1 error 5, allowed 0, granted 0
+  O:SYG:SYD:NO_ACCESS_CONTROL, 2000000: : 1 error 12345, allowed 1, granted 1f00ff
+restricted by RC, then write-restricted by RC: 1 error 12345, then 0 error 87, IsTokenRestricted 0, TokenHasRestrictions 7, elevation type 7; groups error 6 restricting error 6
+  O:SYG:SYD:(A;;0x1F00FF;;;WD), 2000000: : 0 error 6, allowed 77, granted eeee
+  O:SYG:SYD:(A;;0x1F00FF;;;WD), 1: : 0 error 6, allowed 77, granted eeee
+  O:SYG:SYD:(A;;0x1F00FF;;;WD), 2: : 0 error 6, allowed 77, granted eeee
+  O:SYG:SYD:(A;;0x1F00FF;;;WD)(A;;0x3;;;RC), 2000000: : 0 error 6, allowed 77, granted eeee
+  O:SYG:SYD:(A;;0x1F00FF;;;BU)(A;;0x10003;;;WD), 2000000: : 0 error 6, allowed 77, granted eeee
+  O:SYG:SYD:(D;;0x1;;;WD)(A;;0x3;;;BU), 2000000: : 0 error 6, allowed 77, granted eeee
+  O:SYG:SYD:NO_ACCESS_CONTROL, 2000000: : 0 error 6, allowed 77, granted eeee
+WD disabled, then restricted by WD: 1 error 12345, then 1 error 12345, IsTokenRestricted 1, TokenHasRestrictions 1, elevation type 1; groups WD:10 BU:7; 1 restricting
+  O:SYG:SYD:(A;;0x1F00FF;;;WD), 2000000: : 1 error 5, allowed 0, granted 0
+  O:SYG:SYD:(A;;0x1F00FF;;;WD), 1: : 1 error 5, allowed 0, granted 0
+  O:SYG:SYD:(A;;0x1F00FF;;;WD), 2: : 1 error 5, allowed 0, granted 0
+  O:SYG:SYD:(A;;0x1F00FF;;;WD)(A;;0x3;;;RC), 2000000: : 1 error 5, allowed 0, granted 0
+  O:SYG:SYD:(A;;0x1F00FF;;;BU)(A;;0x10003;;;WD), 2000000: : 1 error 12345, allowed 1, granted 10003
+  O:SYG:SYD:(D;;0x1;;;WD)(A;;0x3;;;BU), 2000000: : 1 error 5, allowed 0, granted 0
+  O:SYG:SYD:NO_ACCESS_CONTROL, 2000000: : 1 error 12345, allowed 1, granted 1f00ff
+SANDBOX_INERT: 1 error 12345, IsTokenRestricted 0, TokenHasRestrictions 0, elevation type 1; groups WD:7 BU:7; 0 restricting
+  O:SYG:SYD:(A;;0x1F00FF;;;WD), 2000000: : 1 error 12345, allowed 1, granted 1f00ff
+  O:SYG:SYD:(A;;0x1F00FF;;;WD), 1: : 1 error 12345, allowed 1, granted 1
+  O:SYG:SYD:(A;;0x1F00FF;;;WD), 2: : 1 error 12345, allowed 1, granted 2
+  O:SYG:SYD:(A;;0x1F00FF;;;WD)(A;;0x3;;;RC), 2000000: : 1 error 12345, allowed 1, granted 1f00ff
+  O:SYG:SYD:(A;;0x1F00FF;;;BU)(A;;0x10003;;;WD), 2000000: : 1 error 12345, allowed 1, granted 1f00ff
+  O:SYG:SYD:(D;;0x1;;;WD)(A;;0x3;;;BU), 2000000: : 1 error 12345, allowed 1, granted 2
+  O:SYG:SYD:NO_ACCESS_CONTROL, 2000000: : 1 error 12345, allowed 1, granted 1f00ff
+CreateRestrictedToken, a restricting SID with attributes: 0 error 87
+CreateRestrictedToken, flags 0x100: 1 error 12345
+CreateRestrictedToken, a count without a list: 0 error 87
+CreateRestrictedToken, the same SID twice: 1 error 12345
+  2 restricting
+AdjustTokenGroups, a mandatory group off: 0 error 1310
+AdjustTokenGroups, neither a state nor a reset: 0 error 87
+AdjustTokenGroups, reset: 1 error 0
+AdjustTokenPrivileges, neither: 0 error 87
+[linked]
+elevation type 1, elevated 1
+TokenLinkedToken: 0 error 1312, returned 8, a handle 0
+TokenLinkedToken into nothing: 0 error 24, returned 8
+TokenLinkedToken of a LUA_TOKEN one: 0 error 1312, a handle 0
+class 8: into nothing c0000023 needs 4, 1 byte c0000023 needs 4, 256 bytes 0 gives 4
+class 9: into nothing c0000003 needs 61166, 1 byte c0000003 needs 61166, 256 bytes c0000003 gives 61166
+class 10: into nothing c0000023 needs 56, 1 byte c0000023 needs 56, 256 bytes 0 gives 56
+class 12: into nothing c0000023 needs 4, 1 byte c0000023 needs 4, 256 bytes 0 gives 4
+class 15: into nothing c0000023 needs 4, 1 byte c0000023 needs 4, 256 bytes 0 gives 4
+class 18: into nothing c0000023 needs 4, 1 byte c0000023 needs 4, 256 bytes 0 gives 4
+class 19: into nothing c0000004 needs 8, 1 byte c0000004 needs 8, 256 bytes c0000004 gives 8
+class 20: into nothing c0000004 needs 4, 1 byte c0000004 needs 4, 256 bytes c0000004 gives 4
+class 21: into nothing c0000023 needs 1, 1 byte 0 needs 1, 256 bytes 0 gives 1
+class 23: into nothing c0000023 needs 4, 1 byte c0000023 needs 4, 256 bytes 0 gives 4
+class 24: into nothing c0000023 needs 4, 1 byte c0000023 needs 4, 256 bytes 0 gives 4
+class 26: into nothing c0000023 needs 4, 1 byte c0000023 needs 4, 256 bytes 0 gives 4
+class 27: into nothing c0000023 needs 4, 1 byte c0000023 needs 4, 256 bytes 0 gives 4
+class 29: into nothing c0000023 needs 4, 1 byte c0000023 needs 4, 256 bytes 0 gives 4
+class 40: into nothing c0000023 needs 4, 1 byte c0000023 needs 4, 256 bytes 0 gives 4
+class 41: into nothing c0000023 needs 8, 1 byte c0000023 needs 8, 256 bytes 0 gives 8
+class 0: c0000003
+class 13: c0000023
+class 200: c0000003
+set class 1: 1 byte: c0000003
+set class 2: 1 byte: c0000003
+set class 4: 1 byte: c0000004
+set class 5: 1 byte: c0000004
+set class 6: 1 byte: c0000004
+set class 8: 1 byte: c0000003
+set class 18: 1 byte: c0000003
+set class 20: 1 byte: c0000003
+set class 25: 1 byte: c0000004
+set class 27: 1 byte: c0000004
+NtCompareTokens of a copy: 0 1
+NtCompareTokens of a LUA_TOKEN one: 0 0
+NtOpenThreadToken without one: c000007c
+ImpersonateAnonymousToken: 1 error 12345
+  opened 0; its groups; level 2
+[sidhash]
+0 SIDs: RtlSidHashInitialize: 0 count 0 words finds 0 0 0 0 0 0 0 0
+1 SIDs: RtlSidHashInitialize: 0 count 1 words 0:1 16:1 finds 1 0 0 0 0 0 0 0
+2 SIDs: RtlSidHashInitialize: 0 count 2 words 0:1 2:2 16:1 17:2 finds 1 1 0 0 0 0 0 0
+3 SIDs: RtlSidHashInitialize: 0 count 3 words 0:5 2:2 16:1 17:2 18:4 finds 1 1 1 0 0 0 0 0
+4 SIDs: RtlSidHashInitialize: 0 count 4 words 0:5 1:8 2:2 16:1 17:2 18:c finds 1 1 1 1 0 0 0 0
+5 SIDs: RtlSidHashInitialize: 0 count 5 words 0:5 1:8 2:2 4:10 16:11 17:2 18:c finds 1 1 1 1 1 0 0 0
+6 SIDs: RtlSidHashInitialize: 0 count 6 words 0:5 1:8 2:2 4:10 11:20 16:31 17:2 18:c finds 1 1 1 1 1 1 0 0
+7 SIDs: RtlSidHashInitialize: 0 count 7 words 0:5 1:8 2:2 4:10 11:20 12:40 16:71 17:2 18:c finds 1 1 1 1 1 1 1 0
+8 SIDs: RtlSidHashInitialize: 0 count 8 words 0:85 1:8 2:2 4:10 11:20 12:40 16:f1 17:2 18:c finds 1 1 1 1 1 1 1 1
+[lists]
+0 bytes: InitializeAcl: 0 error 122 size 0; RtlCreateAcl: c0000023 size 0
+7 bytes: InitializeAcl: 0 error 122 size 0; RtlCreateAcl: c0000023 size 0
+8 bytes: InitializeAcl: 1 error 12345 size 8; RtlCreateAcl: 0 size 8
+9 bytes: InitializeAcl: 1 error 12345 size 8; RtlCreateAcl: 0 size 8
+10 bytes: InitializeAcl: 1 error 12345 size 8; RtlCreateAcl: 0 size 8
+12 bytes: InitializeAcl: 1 error 12345 size 12; RtlCreateAcl: 0 size 12
+21 bytes: InitializeAcl: 1 error 12345 size 20; RtlCreateAcl: 0 size 20
+65532 bytes: InitializeAcl: 1 error 12345 size 65532; RtlCreateAcl: 0 size 65532
+65535 bytes: InitializeAcl: 0 error 87 size 0; RtlCreateAcl: c000000d size 0
+65536 bytes: InitializeAcl: 0 error 87 size 0; RtlCreateAcl: c000000d size 0
+revision 0: InitializeAcl: 0 error 87
+revision 1: InitializeAcl: 0 error 87
+revision 2: InitializeAcl: 1 error 12345
+revision 3: InitializeAcl: 1 error 12345
+revision 4: InitializeAcl: 1 error 12345
+revision 5: InitializeAcl: 0 error 87
+InitializeAcl at an odd address: 1 error 12345
+"(Member_of {SID(WD)})": AddConditionalAce: 1 error 0 length 56 61 72 74 78 50 11 00 00 00 51 0c 00 00 00 01 01 00 00 00 00 00 01 00 00 00 00 89 00
+  from SDDL: 1 error 0 and back "D:(XA;;CC;;;WD;(Member_of {SID(WD)}))"
+"(@User.a == 5)": AddConditionalAce: 1 error 12345 length 52 61 72 74 78 f9 02 00 00 00 61 00 04 05 00 00 00 00 00 00 00 03 02 80 00
+  from SDDL: 1 error 0 and back "D:(XA;;CC;;;WD;(@USER.a == 5))"
+"(@User.a == "x")": AddConditionalAce: 1 error 12345 length 48 61 72 74 78 f9 02 00 00 00 61 00 10 02 00 00 00 78 00 80 00
+  from SDDL: 1 error 0 and back "D:(XA;;CC;;;WD;(@USER.a == "x"))"
+"(a == 5 && b != 6)": AddConditionalAce: 1 error 12345 length 72 61 72 74 78 f8 02 00 00 00 61 00 04 05 00 00 00 00 00 00 00 03 02 80 f8 02 00 00 00 62 00 04 06 00 00 00 00 00 00 00 03 02 81 a0 00
+  from SDDL: 1 error 0 and back "D:(XA;;CC;;;WD;((a == 5) && (b != 6)))"
+"(a Contains {1, 2})": AddConditionalAce: 1 error 12345 length 68 61 72 74 78 f8 02 00 00 00 61 00 50 16 00 00 00 04 01 00 00 00 00 00 00 00 03 02 04 02 00 00 00 00 00 00 00 03 02 86 00
+  from SDDL: 1 error 0 and back "D:(XA;;CC;;;WD;(a Contains {1, 2}))"
+"(Exists a)": AddConditionalAce: 1 error 12345 length 40 61 72 74 78 f8 02 00 00 00 61 00 87
+  from SDDL: 1 error 0 and back "D:(XA;;CC;;;WD;(Exists a))"
+"(!(Exists a))": AddConditionalAce: 1 error 12345 length 44 61 72 74 78 f8 02 00 00 00 61 00 87 a2 00 00 00
+  from SDDL: 1 error 0 and back "D:(XA;;CC;;;WD;(!(Exists a)))"
+"(a == #1234)": AddConditionalAce: 1 error 12345 length 48 61 72 74 78 f8 02 00 00 00 61 00 18 02 00 00 00 12 34 80 00
+  from SDDL: 1 error 0 and back "D:(XA;;CC;;;WD;(a == #1234))"
+"(a == 0x1F)": AddConditionalAce: 1 error 12345 length 52 61 72 74 78 f8 02 00 00 00 61 00 04 1f 00 00 00 00 00 00 00 03 03 80 00
+  from SDDL: 1 error 0 and back "D:(XA;;CC;;;WD;(a == 0x1f))"
+"(a == 017)": AddConditionalAce: 1 error 12345 length 52 61 72 74 78 f8 02 00 00 00 61 00 04 0f 00 00 00 00 00 00 00 03 01 80 00
+  from SDDL: 1 error 0 and back "D:(XA;;CC;;;WD;(a == 017))"
+"(a == -5)": AddConditionalAce: 1 error 12345 length 52 61 72 74 78 f8 02 00 00 00 61 00 04 fb ff ff ff ff ff ff ff 02 02 80 00
+  from SDDL: 1 error 0 and back "D:(XA;;CC;;;WD;(a == -5))"
+"(a > 5 || !b)": AddConditionalAce: 1 error 12345 length 60 61 72 74 78 f8 02 00 00 00 61 00 04 05 00 00 00 00 00 00 00 03 02 84 f8 02 00 00 00 62 00 a2 a1
+  from SDDL: 1 error 0 and back "D:(XA;;CC;;;WD;((a > 5) || (!(b))))"
+"(a": AddConditionalAce: 0 error 1336 length 0 
+  from SDDL: 0 error 1336
+"": AddConditionalAce: 0 error 1336 length 0 
+  from SDDL: 0 error 1336
+"a == 5": AddConditionalAce: 0 error 1336 length 0 
+  from SDDL: 0 error 1336
+"(5 == a)": AddConditionalAce: 0 error 1336 length 0 
+  from SDDL: 0 error 1336
+"(@Bad.a == 5)": AddConditionalAce: 0 error 1336 length 0 
+  from SDDL: 0 error 1336
+"(%0061 == 1)": AddConditionalAce: 0 error 1336 length 0 
+  from SDDL: 0 error 1336
+[rids]
+RtlIsElevatedRid, S-1-5-32-x, attributes 0: 498 512 516 517 518 519 520 521 544 547 548 549 550 551 553 554 556 569
+RtlIsElevatedRid, S-1-5-32-x, attributes enabled: 498 512 516 517 518 519 520 521 544 547 548 549 550 551 553 554 556 569
+RtlIsElevatedRid, S-1-5-32-x, attributes deny only:
+RtlIsElevatedRid, S-1-5-21-1-2-3-x, attributes 0: 498 512 516 517 518 519 520 521 544 547 548 549 550 551 553 554 556 569
+RtlIsElevatedRid, S-1-5-21-1-2-3-x, attributes enabled: 498 512 516 517 518 519 520 521 544 547 548 549 550 551 553 554 556 569
+RtlIsElevatedRid, S-1-5-21-1-2-3-x, attributes deny only:
+RtlTestProtectedAccess, source 0/0: 0/111111111 1/000000000 2/000000000
+RtlTestProtectedAccess, source 0/1: 0/111111111 1/000000000 2/000000000
+RtlTestProtectedAccess, source 0/2: 0/111111111 1/000000000 2/000000000
+RtlTestProtectedAccess, source 0/3: 0/111111111 1/000000000 2/000000000
+RtlTestProtectedAccess, source 0/4: 0/111111111 1/000000000 2/000000000
+RtlTestProtectedAccess, source 0/5: 0/111111111 1/000000000 2/000000000
+RtlTestProtectedAccess, source 0/6: 0/111111111 1/000000000 2/000000000
+RtlTestProtectedAccess, source 0/7: 0/111111111 1/000000000 2/000000000
+RtlTestProtectedAccess, source 0/8: 0/111111111 1/000000000 2/000000000
+RtlTestProtectedAccess, source 1/0: 0/111111111 1/000000000 2/000000000
+RtlTestProtectedAccess, source 1/1: 0/111111111 1/010000000 2/000000000
+RtlTestProtectedAccess, source 1/2: 0/111111111 1/001000000 2/000000000
+RtlTestProtectedAccess, source 1/3: 0/111111111 1/000100001 2/000000000
+RtlTestProtectedAccess, source 1/4: 0/111111111 1/000010001 2/000000000
+RtlTestProtectedAccess, source 1/5: 0/111111111 1/011111001 2/000000000
+RtlTestProtectedAccess, source 1/6: 0/111111111 1/011111101 2/000000000
+RtlTestProtectedAccess, source 1/7: 0/111111111 1/011111111 2/000000000
+RtlTestProtectedAccess, source 1/8: 0/111111111 1/000000000 2/000000000
+RtlTestProtectedAccess, source 2/0: 0/111111111 1/000000000 2/000000000
+RtlTestProtectedAccess, source 2/1: 0/111111111 1/010000000 2/010000000
+RtlTestProtectedAccess, source 2/2: 0/111111111 1/001000000 2/001000000
+RtlTestProtectedAccess, source 2/3: 0/111111111 1/000100001 2/000100001
+RtlTestProtectedAccess, source 2/4: 0/111111111 1/000010001 2/000010001
+RtlTestProtectedAccess, source 2/5: 0/111111111 1/011111001 2/011111001
+RtlTestProtectedAccess, source 2/6: 0/111111111 1/011111101 2/011111101
+RtlTestProtectedAccess, source 2/7: 0/111111111 1/011111111 2/011111111
+RtlTestProtectedAccess, source 2/8: 0/111111111 1/000000000 2/000000000
+[providers]
+-- Microsoft Base Cryptographic Provider v1.0, type 1
+CryptAcquireContext: 1 error 0
+PP_ENUMALGS: 1 error 12345, 32 bytes: 6602, 40 bits, name 4 "RC2<0>"
+PP_ENUMALGS: 1 error 12345, 32 bytes: 6801, 40 bits, name 4 "RC4<0>"
+PP_ENUMALGS: 1 error 12345, 32 bytes: 6601, 56 bits, name 4 "DES<0>"
+PP_ENUMALGS: 1 error 12345, 32 bytes: 8004, 160 bits, name 6 "SHA-1<0>"
+PP_ENUMALGS: 1 error 12345, 32 bytes: 8001, 128 bits, name 4 "MD2<0>"
+PP_ENUMALGS: 1 error 12345, 32 bytes: 8002, 128 bits, name 4 "MD4<0>"
+PP_ENUMALGS: 1 error 12345, 32 bytes: 8003, 128 bits, name 4 "MD5<0>"
+PP_ENUMALGS: 1 error 12345, 32 bytes: 8008, 288 bits, name 12 "SSL3 SHAMD5<0>"
+PP_ENUMALGS: 1 error 12345, 32 bytes: 8005, 0 bits, name 4 "MAC<0>"
+PP_ENUMALGS: 1 error 12345, 32 bytes: 2400, 512 bits, name 9 "RSA_SIGN<0>"
+PP_ENUMALGS: 1 error 12345, 32 bytes: a400, 512 bits, name 9 "RSA_KEYX<0>"
+PP_ENUMALGS: 1 error 12345, 32 bytes: 8009, 0 bits, name 5 "HMAC<0>"
+PP_ENUMALGS: 0 error 259
+PP_ENUMALGS_EX: 1 error 12345, 88 bytes: 6602, default 40, 40 to 56 bits, protocols 0, name 4 "RC2<0>", long name 24 "RSA Data Security's RC2<0>"
+PP_ENUMALGS_EX: 1 error 12345, 88 bytes: 6801, default 40, 40 to 56 bits, protocols 0, name 4 "RC4<0>", long name 24 "RSA Data Security's RC4<0>"
+PP_ENUMALGS_EX: 1 error 12345, 88 bytes: 6601, default 56, 56 to 56 bits, protocols 0, name 4 "DES<0>", long name 31 "Data Encryption Standard (DES)<0>"
+PP_ENUMALGS_EX: 1 error 12345, 88 bytes: 8004, default 160, 160 to 160 bits, protocols 20, name 6 "SHA-1<0>", long name 30 "Secure Hash Algorithm (SHA-1)<0>"
+PP_ENUMALGS_EX: 1 error 12345, 88 bytes: 8001, default 128, 128 to 128 bits, protocols 20, name 4 "MD2<0>", long name 23 "Message Digest 2 (MD2)<0>"
+PP_ENUMALGS_EX: 1 error 12345, 88 bytes: 8002, default 128, 128 to 128 bits, protocols 20, name 4 "MD4<0>", long name 23 "Message Digest 4 (MD4)<0>"
+PP_ENUMALGS_EX: 1 error 12345, 88 bytes: 8003, default 128, 128 to 128 bits, protocols 20, name 4 "MD5<0>", long name 23 "Message Digest 5 (MD5)<0>"
+PP_ENUMALGS_EX: 1 error 12345, 88 bytes: 8008, default 288, 288 to 288 bits, protocols 0, name 12 "SSL3 SHAMD5<0>", long name 12 "SSL3 SHAMD5<0>"
+PP_ENUMALGS_EX: 1 error 12345, 88 bytes: 8005, default 0, 0 to 0 bits, protocols 0, name 4 "MAC<0>", long name 28 "Message Authentication Code<0>"
+PP_ENUMALGS_EX: 1 error 12345, 88 bytes: 2400, default 512, 384 to 16384 bits, protocols 30, name 9 "RSA_SIGN<0>", long name 14 "RSA Signature<0>"
+PP_ENUMALGS_EX: 1 error 12345, 88 bytes: a400, default 512, 384 to 1024 bits, protocols 30, name 9 "RSA_KEYX<0>", long name 17 "RSA Key Exchange<0>"
+PP_ENUMALGS_EX: 1 error 12345, 88 bytes: 8009, default 0, 0 to 0 bits, protocols 0, name 5 "HMAC<0>", long name 18 "Hugo's MAC (HMAC)<0>"
+PP_ENUMALGS_EX: 0 error 259
+PP_NAME: 1 error 12345, 43 bytes; read: 1 error 12345, 43 bytes "Microsoft Base Cryptographic Provider v1.0<0>"
+PP_VERSION: 1 error 12345, 4 bytes; read: 1 error 12345, 4 bytes 200
+PP_KEYX_KEYSIZE_INC: 1 error 12345, 4 bytes; read: 1 error 12345, 4 bytes 8
+PP_SIG_KEYSIZE_INC: 1 error 12345, 4 bytes; read: 1 error 12345, 4 bytes 8
+PP_IMPTYPE: 1 error 12345, 4 bytes; read: 1 error 12345, 4 bytes 2
+PP_PROVTYPE: 1 error 12345, 4 bytes; read: 1 error 12345, 4 bytes 1
+PP_KEYSPEC: 1 error 12345, 4 bytes; read: 1 error 12345, 4 bytes 3
+-- Microsoft Enhanced Cryptographic Provider v1.0, type 1
+CryptAcquireContext: 1 error 0
+PP_ENUMALGS: 1 error 12345, 32 bytes: 6602, 128 bits, name 4 "RC2<0>"
+PP_ENUMALGS: 1 error 12345, 32 bytes: 6801, 128 bits, name 4 "RC4<0>"
+PP_ENUMALGS: 1 error 12345, 32 bytes: 6601, 56 bits, name 4 "DES<0>"
+PP_ENUMALGS: 1 error 12345, 32 bytes: 6609, 112 bits, name 13 "3DES TWO KEY<0>"
+PP_ENUMALGS: 1 error 12345, 32 bytes: 6603, 168 bits, name 5 "3DES<0>"
+PP_ENUMALGS: 1 error 12345, 32 bytes: 8004, 160 bits, name 6 "SHA-1<0>"
+PP_ENUMALGS: 1 error 12345, 32 bytes: 8001, 128 bits, name 4 "MD2<0>"
+PP_ENUMALGS: 1 error 12345, 32 bytes: 8002, 128 bits, name 4 "MD4<0>"
+PP_ENUMALGS: 1 error 12345, 32 bytes: 8003, 128 bits, name 4 "MD5<0>"
+PP_ENUMALGS: 1 error 12345, 32 bytes: 8008, 288 bits, name 12 "SSL3 SHAMD5<0>"
+PP_ENUMALGS: 1 error 12345, 32 bytes: 8005, 0 bits, name 4 "MAC<0>"
+PP_ENUMALGS: 1 error 12345, 32 bytes: 2400, 1024 bits, name 9 "RSA_SIGN<0>"
+PP_ENUMALGS: 1 error 12345, 32 bytes: a400, 1024 bits, name 9 "RSA_KEYX<0>"
+PP_ENUMALGS: 1 error 12345, 32 bytes: 8009, 0 bits, name 5 "HMAC<0>"
+PP_ENUMALGS: 0 error 259
+PP_ENUMALGS_EX: 1 error 12345, 88 bytes: 6602, default 128, 40 to 128 bits, protocols 0, name 4 "RC2<0>", long name 24 "RSA Data Security's RC2<0>"
+PP_ENUMALGS_EX: 1 error 12345, 88 bytes: 6801, default 128, 40 to 128 bits, protocols 0, name 4 "RC4<0>", long name 24 "RSA Data Security's RC4<0>"
+PP_ENUMALGS_EX: 1 error 12345, 88 bytes: 6601, default 56, 56 to 56 bits, protocols 0, name 4 "DES<0>", long name 31 "Data Encryption Standard (DES)<0>"
+PP_ENUMALGS_EX: 1 error 12345, 88 bytes: 6609, default 112, 112 to 112 bits, protocols 0, name 13 "3DES TWO KEY<0>", long name 19 "Two Key Triple DES<0>"
+PP_ENUMALGS_EX: 1 error 12345, 88 bytes: 6603, default 168, 168 to 168 bits, protocols 0, name 5 "3DES<0>", long name 21 "Three Key Triple DES<0>"
+PP_ENUMALGS_EX: 1 error 12345, 88 bytes: 8004, default 160, 160 to 160 bits, protocols 20, name 6 "SHA-1<0>", long name 30 "Secure Hash Algorithm (SHA-1)<0>"
+PP_ENUMALGS_EX: 1 error 12345, 88 bytes: 8001, default 128, 128 to 128 bits, protocols 20, name 4 "MD2<0>", long name 23 "Message Digest 2 (MD2)<0>"
+PP_ENUMALGS_EX: 1 error 12345, 88 bytes: 8002, default 128, 128 to 128 bits, protocols 20, name 4 "MD4<0>", long name 23 "Message Digest 4 (MD4)<0>"
+PP_ENUMALGS_EX: 1 error 12345, 88 bytes: 8003, default 128, 128 to 128 bits, protocols 20, name 4 "MD5<0>", long name 23 "Message Digest 5 (MD5)<0>"
+PP_ENUMALGS_EX: 1 error 12345, 88 bytes: 8008, default 288, 288 to 288 bits, protocols 0, name 12 "SSL3 SHAMD5<0>", long name 12 "SSL3 SHAMD5<0>"
+PP_ENUMALGS_EX: 1 error 12345, 88 bytes: 8005, default 0, 0 to 0 bits, protocols 0, name 4 "MAC<0>", long name 28 "Message Authentication Code<0>"
+PP_ENUMALGS_EX: 1 error 12345, 88 bytes: 2400, default 1024, 384 to 16384 bits, protocols 30, name 9 "RSA_SIGN<0>", long name 14 "RSA Signature<0>"
+PP_ENUMALGS_EX: 1 error 12345, 88 bytes: a400, default 1024, 384 to 16384 bits, protocols 30, name 9 "RSA_KEYX<0>", long name 17 "RSA Key Exchange<0>"
+PP_ENUMALGS_EX: 1 error 12345, 88 bytes: 8009, default 0, 0 to 0 bits, protocols 0, name 5 "HMAC<0>", long name 18 "Hugo's MAC (HMAC)<0>"
+PP_ENUMALGS_EX: 0 error 259
+PP_NAME: 1 error 12345, 47 bytes; read: 1 error 12345, 47 bytes "Microsoft Enhanced Cryptographic Provider v1.0<0>"
+PP_VERSION: 1 error 12345, 4 bytes; read: 1 error 12345, 4 bytes 200
+PP_KEYX_KEYSIZE_INC: 1 error 12345, 4 bytes; read: 1 error 12345, 4 bytes 8
+PP_SIG_KEYSIZE_INC: 1 error 12345, 4 bytes; read: 1 error 12345, 4 bytes 8
+PP_IMPTYPE: 1 error 12345, 4 bytes; read: 1 error 12345, 4 bytes 2
+PP_PROVTYPE: 1 error 12345, 4 bytes; read: 1 error 12345, 4 bytes 1
+PP_KEYSPEC: 1 error 12345, 4 bytes; read: 1 error 12345, 4 bytes 3
+-- Microsoft Strong Cryptographic Provider, type 1
+CryptAcquireContext: 1 error 0
+PP_ENUMALGS: 1 error 12345, 32 bytes: 6602, 128 bits, name 4 "RC2<0>"
+PP_ENUMALGS: 1 error 12345, 32 bytes: 6801, 128 bits, name 4 "RC4<0>"
+PP_ENUMALGS: 1 error 12345, 32 bytes: 6601, 56 bits, name 4 "DES<0>"
+PP_ENUMALGS: 1 error 12345, 32 bytes: 6609, 112 bits, name 13 "3DES TWO KEY<0>"
+PP_ENUMALGS: 1 error 12345, 32 bytes: 6603, 168 bits, name 5 "3DES<0>"
+PP_ENUMALGS: 1 error 12345, 32 bytes: 8004, 160 bits, name 6 "SHA-1<0>"
+PP_ENUMALGS: 1 error 12345, 32 bytes: 8001, 128 bits, name 4 "MD2<0>"
+PP_ENUMALGS: 1 error 12345, 32 bytes: 8002, 128 bits, name 4 "MD4<0>"
+PP_ENUMALGS: 1 error 12345, 32 bytes: 8003, 128 bits, name 4 "MD5<0>"
+PP_ENUMALGS: 1 error 12345, 32 bytes: 8008, 288 bits, name 12 "SSL3 SHAMD5<0>"
+PP_ENUMALGS: 1 error 12345, 32 bytes: 8005, 0 bits, name 4 "MAC<0>"
+PP_ENUMALGS: 1 error 12345, 32 bytes: 2400, 1024 bits, name 9 "RSA_SIGN<0>"
+PP_ENUMALGS: 1 error 12345, 32 bytes: a400, 1024 bits, name 9 "RSA_KEYX<0>"
+PP_ENUMALGS: 1 error 12345, 32 bytes: 8009, 0 bits, name 5 "HMAC<0>"
+PP_ENUMALGS: 0 error 259
+PP_ENUMALGS_EX: 1 error 12345, 88 bytes: 6602, default 128, 40 to 128 bits, protocols 0, name 4 "RC2<0>", long name 24 "RSA Data Security's RC2<0>"
+PP_ENUMALGS_EX: 1 error 12345, 88 bytes: 6801, default 128, 40 to 128 bits, protocols 0, name 4 "RC4<0>", long name 24 "RSA Data Security's RC4<0>"
+PP_ENUMALGS_EX: 1 error 12345, 88 bytes: 6601, default 56, 56 to 56 bits, protocols 0, name 4 "DES<0>", long name 31 "Data Encryption Standard (DES)<0>"
+PP_ENUMALGS_EX: 1 error 12345, 88 bytes: 6609, default 112, 112 to 112 bits, protocols 0, name 13 "3DES TWO KEY<0>", long name 19 "Two Key Triple DES<0>"
+PP_ENUMALGS_EX: 1 error 12345, 88 bytes: 6603, default 168, 168 to 168 bits, protocols 0, name 5 "3DES<0>", long name 21 "Three Key Triple DES<0>"
+PP_ENUMALGS_EX: 1 error 12345, 88 bytes: 8004, default 160, 160 to 160 bits, protocols 20, name 6 "SHA-1<0>", long name 30 "Secure Hash Algorithm (SHA-1)<0>"
+PP_ENUMALGS_EX: 1 error 12345, 88 bytes: 8001, default 128, 128 to 128 bits, protocols 20, name 4 "MD2<0>", long name 23 "Message Digest 2 (MD2)<0>"
+PP_ENUMALGS_EX: 1 error 12345, 88 bytes: 8002, default 128, 128 to 128 bits, protocols 20, name 4 "MD4<0>", long name 23 "Message Digest 4 (MD4)<0>"
+PP_ENUMALGS_EX: 1 error 12345, 88 bytes: 8003, default 128, 128 to 128 bits, protocols 20, name 4 "MD5<0>", long name 23 "Message Digest 5 (MD5)<0>"
+PP_ENUMALGS_EX: 1 error 12345, 88 bytes: 8008, default 288, 288 to 288 bits, protocols 0, name 12 "SSL3 SHAMD5<0>", long name 12 "SSL3 SHAMD5<0>"
+PP_ENUMALGS_EX: 1 error 12345, 88 bytes: 8005, default 0, 0 to 0 bits, protocols 0, name 4 "MAC<0>", long name 28 "Message Authentication Code<0>"
+PP_ENUMALGS_EX: 1 error 12345, 88 bytes: 2400, default 1024, 384 to 16384 bits, protocols 30, name 9 "RSA_SIGN<0>", long name 14 "RSA Signature<0>"
+PP_ENUMALGS_EX: 1 error 12345, 88 bytes: a400, default 1024, 384 to 16384 bits, protocols 30, name 9 "RSA_KEYX<0>", long name 17 "RSA Key Exchange<0>"
+PP_ENUMALGS_EX: 1 error 12345, 88 bytes: 8009, default 0, 0 to 0 bits, protocols 0, name 5 "HMAC<0>", long name 18 "Hugo's MAC (HMAC)<0>"
+PP_ENUMALGS_EX: 0 error 259
+PP_NAME: 1 error 12345, 40 bytes; read: 1 error 12345, 40 bytes "Microsoft Strong Cryptographic Provider<0>"
+PP_VERSION: 1 error 12345, 4 bytes; read: 1 error 12345, 4 bytes 200
+PP_KEYX_KEYSIZE_INC: 1 error 12345, 4 bytes; read: 1 error 12345, 4 bytes 8
+PP_SIG_KEYSIZE_INC: 1 error 12345, 4 bytes; read: 1 error 12345, 4 bytes 8
+PP_IMPTYPE: 1 error 12345, 4 bytes; read: 1 error 12345, 4 bytes 2
+PP_PROVTYPE: 1 error 12345, 4 bytes; read: 1 error 12345, 4 bytes 1
+PP_KEYSPEC: 1 error 12345, 4 bytes; read: 1 error 12345, 4 bytes 3
+-- Microsoft Enhanced RSA and AES Cryptographic Provider, type 24
+CryptAcquireContext: 1 error 0
+PP_ENUMALGS: 1 error 12345, 32 bytes: 6602, 128 bits, name 4 "RC2<0>"
+PP_ENUMALGS: 1 error 12345, 32 bytes: 6801, 128 bits, name 4 "RC4<0>"
+PP_ENUMALGS: 1 error 12345, 32 bytes: 6601, 56 bits, name 4 "DES<0>"
+PP_ENUMALGS: 1 error 12345, 32 bytes: 6609, 112 bits, name 13 "3DES TWO KEY<0>"
+PP_ENUMALGS: 1 error 12345, 32 bytes: 6603, 168 bits, name 5 "3DES<0>"
+PP_ENUMALGS: 1 error 12345, 32 bytes: 8004, 160 bits, name 6 "SHA-1<0>"
+PP_ENUMALGS: 1 error 12345, 32 bytes: 800c, 256 bits, name 8 "SHA-256<0>"
+PP_ENUMALGS: 1 error 12345, 32 bytes: 800d, 384 bits, name 8 "SHA-384<0>"
+PP_ENUMALGS: 1 error 12345, 32 bytes: 800e, 512 bits, name 8 "SHA-512<0>"
+PP_ENUMALGS: 1 error 12345, 32 bytes: 8001, 128 bits, name 4 "MD2<0>"
+PP_ENUMALGS: 1 error 12345, 32 bytes: 8002, 128 bits, name 4 "MD4<0>"
+PP_ENUMALGS: 1 error 12345, 32 bytes: 8003, 128 bits, name 4 "MD5<0>"
+PP_ENUMALGS: 1 error 12345, 32 bytes: 8008, 288 bits, name 12 "SSL3 SHAMD5<0>"
+PP_ENUMALGS: 1 error 12345, 32 bytes: 8005, 0 bits, name 4 "MAC<0>"
+PP_ENUMALGS: 1 error 12345, 32 bytes: 2400, 1024 bits, name 9 "RSA_SIGN<0>"
+PP_ENUMALGS: 1 error 12345, 32 bytes: a400, 1024 bits, name 9 "RSA_KEYX<0>"
+PP_ENUMALGS: 1 error 12345, 32 bytes: 8009, 0 bits, name 5 "HMAC<0>"
+PP_ENUMALGS: 1 error 12345, 32 bytes: 660e, 128 bits, name 8 "AES 128<0>"
+PP_ENUMALGS: 1 error 12345, 32 bytes: 660f, 192 bits, name 8 "AES 192<0>"
+PP_ENUMALGS: 1 error 12345, 32 bytes: 6610, 256 bits, name 8 "AES 256<0>"
+PP_ENUMALGS: 0 error 259
+PP_ENUMALGS_EX: 1 error 12345, 88 bytes: 6602, default 128, 40 to 128 bits, protocols 0, name 4 "RC2<0>", long name 24 "RSA Data Security's RC2<0>"
+PP_ENUMALGS_EX: 1 error 12345, 88 bytes: 6801, default 128, 40 to 128 bits, protocols 0, name 4 "RC4<0>", long name 24 "RSA Data Security's RC4<0>"
+PP_ENUMALGS_EX: 1 error 12345, 88 bytes: 6601, default 56, 56 to 56 bits, protocols 0, name 4 "DES<0>", long name 31 "Data Encryption Standard (DES)<0>"
+PP_ENUMALGS_EX: 1 error 12345, 88 bytes: 6609, default 112, 112 to 112 bits, protocols 0, name 13 "3DES TWO KEY<0>", long name 19 "Two Key Triple DES<0>"
+PP_ENUMALGS_EX: 1 error 12345, 88 bytes: 6603, default 168, 168 to 168 bits, protocols 0, name 5 "3DES<0>", long name 21 "Three Key Triple DES<0>"
+PP_ENUMALGS_EX: 1 error 12345, 88 bytes: 8004, default 160, 160 to 160 bits, protocols 20, name 6 "SHA-1<0>", long name 30 "Secure Hash Algorithm (SHA-1)<0>"
+PP_ENUMALGS_EX: 1 error 12345, 88 bytes: 800c, default 256, 256 to 256 bits, protocols 20, name 8 "SHA-256<0>", long name 36 "Secure Hash Algorithm 256 (SHA-256)<0>"
+PP_ENUMALGS_EX: 1 error 12345, 88 bytes: 800d, default 384, 384 to 384 bits, protocols 20, name 8 "SHA-384<0>", long name 36 "Secure Hash Algorithm 384 (SHA-384)<0>"
+PP_ENUMALGS_EX: 1 error 12345, 88 bytes: 800e, default 512, 512 to 512 bits, protocols 20, name 8 "SHA-512<0>", long name 36 "Secure Hash Algorithm 512 (SHA-512)<0>"
+PP_ENUMALGS_EX: 1 error 12345, 88 bytes: 8001, default 128, 128 to 128 bits, protocols 20, name 4 "MD2<0>", long name 23 "Message Digest 2 (MD2)<0>"
+PP_ENUMALGS_EX: 1 error 12345, 88 bytes: 8002, default 128, 128 to 128 bits, protocols 20, name 4 "MD4<0>", long name 23 "Message Digest 4 (MD4)<0>"
+PP_ENUMALGS_EX: 1 error 12345, 88 bytes: 8003, default 128, 128 to 128 bits, protocols 20, name 4 "MD5<0>", long name 23 "Message Digest 5 (MD5)<0>"
+PP_ENUMALGS_EX: 1 error 12345, 88 bytes: 8008, default 288, 288 to 288 bits, protocols 0, name 12 "SSL3 SHAMD5<0>", long name 12 "SSL3 SHAMD5<0>"
+PP_ENUMALGS_EX: 1 error 12345, 88 bytes: 8005, default 0, 0 to 0 bits, protocols 0, name 4 "MAC<0>", long name 28 "Message Authentication Code<0>"
+PP_ENUMALGS_EX: 1 error 12345, 88 bytes: 2400, default 1024, 384 to 16384 bits, protocols 30, name 9 "RSA_SIGN<0>", long name 14 "RSA Signature<0>"
+PP_ENUMALGS_EX: 1 error 12345, 88 bytes: a400, default 1024, 384 to 16384 bits, protocols 30, name 9 "RSA_KEYX<0>", long name 17 "RSA Key Exchange<0>"
+PP_ENUMALGS_EX: 1 error 12345, 88 bytes: 8009, default 0, 0 to 0 bits, protocols 0, name 5 "HMAC<0>", long name 18 "Hugo's MAC (HMAC)<0>"
+PP_ENUMALGS_EX: 1 error 12345, 88 bytes: 660e, default 128, 128 to 128 bits, protocols 0, name 8 "AES 128<0>", long name 37 "Advanced Encryption Standard 128-bit<0>"
+PP_ENUMALGS_EX: 1 error 12345, 88 bytes: 660f, default 192, 192 to 192 bits, protocols 0, name 8 "AES 192<0>", long name 37 "Advanced Encryption Standard 192-bit<0>"
+PP_ENUMALGS_EX: 1 error 12345, 88 bytes: 6610, default 256, 256 to 256 bits, protocols 0, name 8 "AES 256<0>", long name 37 "Advanced Encryption Standard 256-bit<0>"
+PP_ENUMALGS_EX: 0 error 259
+PP_NAME: 1 error 12345, 54 bytes; read: 1 error 12345, 54 bytes "Microsoft Enhanced RSA and AES Cryptographic Provider<0>"
+PP_VERSION: 1 error 12345, 4 bytes; read: 1 error 12345, 4 bytes 200
+PP_KEYX_KEYSIZE_INC: 1 error 12345, 4 bytes; read: 1 error 12345, 4 bytes 8
+PP_SIG_KEYSIZE_INC: 1 error 12345, 4 bytes; read: 1 error 12345, 4 bytes 8
+PP_IMPTYPE: 1 error 12345, 4 bytes; read: 1 error 12345, 4 bytes 2
+PP_PROVTYPE: 1 error 12345, 4 bytes; read: 1 error 12345, 4 bytes 18
+PP_KEYSPEC: 1 error 12345, 4 bytes; read: 1 error 12345, 4 bytes 3
+-- (no name), type 1
+CryptAcquireContext: 1 error 0
+PP_ENUMALGS: 1 error 12345, 32 bytes: 6602, 128 bits, name 4 "RC2<0>"
+PP_ENUMALGS: 1 error 12345, 32 bytes: 6801, 128 bits, name 4 "RC4<0>"
+PP_ENUMALGS: 1 error 12345, 32 bytes: 6601, 56 bits, name 4 "DES<0>"
+PP_ENUMALGS: 1 error 12345, 32 bytes: 6609, 112 bits, name 13 "3DES TWO KEY<0>"
+PP_ENUMALGS: 1 error 12345, 32 bytes: 6603, 168 bits, name 5 "3DES<0>"
+PP_ENUMALGS: 1 error 12345, 32 bytes: 8004, 160 bits, name 6 "SHA-1<0>"
+PP_ENUMALGS: 1 error 12345, 32 bytes: 8001, 128 bits, name 4 "MD2<0>"
+PP_ENUMALGS: 1 error 12345, 32 bytes: 8002, 128 bits, name 4 "MD4<0>"
+PP_ENUMALGS: 1 error 12345, 32 bytes: 8003, 128 bits, name 4 "MD5<0>"
+PP_ENUMALGS: 1 error 12345, 32 bytes: 8008, 288 bits, name 12 "SSL3 SHAMD5<0>"
+PP_ENUMALGS: 1 error 12345, 32 bytes: 8005, 0 bits, name 4 "MAC<0>"
+PP_ENUMALGS: 1 error 12345, 32 bytes: 2400, 1024 bits, name 9 "RSA_SIGN<0>"
+PP_ENUMALGS: 1 error 12345, 32 bytes: a400, 1024 bits, name 9 "RSA_KEYX<0>"
+PP_ENUMALGS: 1 error 12345, 32 bytes: 8009, 0 bits, name 5 "HMAC<0>"
+PP_ENUMALGS: 0 error 259
+PP_ENUMALGS_EX: 1 error 12345, 88 bytes: 6602, default 128, 40 to 128 bits, protocols 0, name 4 "RC2<0>", long name 24 "RSA Data Security's RC2<0>"
+PP_ENUMALGS_EX: 1 error 12345, 88 bytes: 6801, default 128, 40 to 128 bits, protocols 0, name 4 "RC4<0>", long name 24 "RSA Data Security's RC4<0>"
+PP_ENUMALGS_EX: 1 error 12345, 88 bytes: 6601, default 56, 56 to 56 bits, protocols 0, name 4 "DES<0>", long name 31 "Data Encryption Standard (DES)<0>"
+PP_ENUMALGS_EX: 1 error 12345, 88 bytes: 6609, default 112, 112 to 112 bits, protocols 0, name 13 "3DES TWO KEY<0>", long name 19 "Two Key Triple DES<0>"
+PP_ENUMALGS_EX: 1 error 12345, 88 bytes: 6603, default 168, 168 to 168 bits, protocols 0, name 5 "3DES<0>", long name 21 "Three Key Triple DES<0>"
+PP_ENUMALGS_EX: 1 error 12345, 88 bytes: 8004, default 160, 160 to 160 bits, protocols 20, name 6 "SHA-1<0>", long name 30 "Secure Hash Algorithm (SHA-1)<0>"
+PP_ENUMALGS_EX: 1 error 12345, 88 bytes: 8001, default 128, 128 to 128 bits, protocols 20, name 4 "MD2<0>", long name 23 "Message Digest 2 (MD2)<0>"
+PP_ENUMALGS_EX: 1 error 12345, 88 bytes: 8002, default 128, 128 to 128 bits, protocols 20, name 4 "MD4<0>", long name 23 "Message Digest 4 (MD4)<0>"
+PP_ENUMALGS_EX: 1 error 12345, 88 bytes: 8003, default 128, 128 to 128 bits, protocols 20, name 4 "MD5<0>", long name 23 "Message Digest 5 (MD5)<0>"
+PP_ENUMALGS_EX: 1 error 12345, 88 bytes: 8008, default 288, 288 to 288 bits, protocols 0, name 12 "SSL3 SHAMD5<0>", long name 12 "SSL3 SHAMD5<0>"
+PP_ENUMALGS_EX: 1 error 12345, 88 bytes: 8005, default 0, 0 to 0 bits, protocols 0, name 4 "MAC<0>", long name 28 "Message Authentication Code<0>"
+PP_ENUMALGS_EX: 1 error 12345, 88 bytes: 2400, default 1024, 384 to 16384 bits, protocols 30, name 9 "RSA_SIGN<0>", long name 14 "RSA Signature<0>"
+PP_ENUMALGS_EX: 1 error 12345, 88 bytes: a400, default 1024, 384 to 16384 bits, protocols 30, name 9 "RSA_KEYX<0>", long name 17 "RSA Key Exchange<0>"
+PP_ENUMALGS_EX: 1 error 12345, 88 bytes: 8009, default 0, 0 to 0 bits, protocols 0, name 5 "HMAC<0>", long name 18 "Hugo's MAC (HMAC)<0>"
+PP_ENUMALGS_EX: 0 error 259
+PP_NAME: 1 error 12345, 40 bytes; read: 1 error 12345, 40 bytes "Microsoft Strong Cryptographic Provider<0>"
+PP_VERSION: 1 error 12345, 4 bytes; read: 1 error 12345, 4 bytes 200
+PP_KEYX_KEYSIZE_INC: 1 error 12345, 4 bytes; read: 1 error 12345, 4 bytes 8
+PP_SIG_KEYSIZE_INC: 1 error 12345, 4 bytes; read: 1 error 12345, 4 bytes 8
+PP_IMPTYPE: 1 error 12345, 4 bytes; read: 1 error 12345, 4 bytes 2
+PP_PROVTYPE: 1 error 12345, 4 bytes; read: 1 error 12345, 4 bytes 1
+PP_KEYSPEC: 1 error 12345, 4 bytes; read: 1 error 12345, 4 bytes 3
+-- (no name), type 24
+CryptAcquireContext: 1 error 0
+PP_ENUMALGS: 1 error 12345, 32 bytes: 6602, 128 bits, name 4 "RC2<0>"
+PP_ENUMALGS: 1 error 12345, 32 bytes: 6801, 128 bits, name 4 "RC4<0>"
+PP_ENUMALGS: 1 error 12345, 32 bytes: 6601, 56 bits, name 4 "DES<0>"
+PP_ENUMALGS: 1 error 12345, 32 bytes: 6609, 112 bits, name 13 "3DES TWO KEY<0>"
+PP_ENUMALGS: 1 error 12345, 32 bytes: 6603, 168 bits, name 5 "3DES<0>"
+PP_ENUMALGS: 1 error 12345, 32 bytes: 8004, 160 bits, name 6 "SHA-1<0>"
+PP_ENUMALGS: 1 error 12345, 32 bytes: 800c, 256 bits, name 8 "SHA-256<0>"
+PP_ENUMALGS: 1 error 12345, 32 bytes: 800d, 384 bits, name 8 "SHA-384<0>"
+PP_ENUMALGS: 1 error 12345, 32 bytes: 800e, 512 bits, name 8 "SHA-512<0>"
+PP_ENUMALGS: 1 error 12345, 32 bytes: 8001, 128 bits, name 4 "MD2<0>"
+PP_ENUMALGS: 1 error 12345, 32 bytes: 8002, 128 bits, name 4 "MD4<0>"
+PP_ENUMALGS: 1 error 12345, 32 bytes: 8003, 128 bits, name 4 "MD5<0>"
+PP_ENUMALGS: 1 error 12345, 32 bytes: 8008, 288 bits, name 12 "SSL3 SHAMD5<0>"
+PP_ENUMALGS: 1 error 12345, 32 bytes: 8005, 0 bits, name 4 "MAC<0>"
+PP_ENUMALGS: 1 error 12345, 32 bytes: 2400, 1024 bits, name 9 "RSA_SIGN<0>"
+PP_ENUMALGS: 1 error 12345, 32 bytes: a400, 1024 bits, name 9 "RSA_KEYX<0>"
+PP_ENUMALGS: 1 error 12345, 32 bytes: 8009, 0 bits, name 5 "HMAC<0>"
+PP_ENUMALGS: 1 error 12345, 32 bytes: 660e, 128 bits, name 8 "AES 128<0>"
+PP_ENUMALGS: 1 error 12345, 32 bytes: 660f, 192 bits, name 8 "AES 192<0>"
+PP_ENUMALGS: 1 error 12345, 32 bytes: 6610, 256 bits, name 8 "AES 256<0>"
+PP_ENUMALGS: 0 error 259
+PP_ENUMALGS_EX: 1 error 12345, 88 bytes: 6602, default 128, 40 to 128 bits, protocols 0, name 4 "RC2<0>", long name 24 "RSA Data Security's RC2<0>"
+PP_ENUMALGS_EX: 1 error 12345, 88 bytes: 6801, default 128, 40 to 128 bits, protocols 0, name 4 "RC4<0>", long name 24 "RSA Data Security's RC4<0>"
+PP_ENUMALGS_EX: 1 error 12345, 88 bytes: 6601, default 56, 56 to 56 bits, protocols 0, name 4 "DES<0>", long name 31 "Data Encryption Standard (DES)<0>"
+PP_ENUMALGS_EX: 1 error 12345, 88 bytes: 6609, default 112, 112 to 112 bits, protocols 0, name 13 "3DES TWO KEY<0>", long name 19 "Two Key Triple DES<0>"
+PP_ENUMALGS_EX: 1 error 12345, 88 bytes: 6603, default 168, 168 to 168 bits, protocols 0, name 5 "3DES<0>", long name 21 "Three Key Triple DES<0>"
+PP_ENUMALGS_EX: 1 error 12345, 88 bytes: 8004, default 160, 160 to 160 bits, protocols 20, name 6 "SHA-1<0>", long name 30 "Secure Hash Algorithm (SHA-1)<0>"
+PP_ENUMALGS_EX: 1 error 12345, 88 bytes: 800c, default 256, 256 to 256 bits, protocols 20, name 8 "SHA-256<0>", long name 36 "Secure Hash Algorithm 256 (SHA-256)<0>"
+PP_ENUMALGS_EX: 1 error 12345, 88 bytes: 800d, default 384, 384 to 384 bits, protocols 20, name 8 "SHA-384<0>", long name 36 "Secure Hash Algorithm 384 (SHA-384)<0>"
+PP_ENUMALGS_EX: 1 error 12345, 88 bytes: 800e, default 512, 512 to 512 bits, protocols 20, name 8 "SHA-512<0>", long name 36 "Secure Hash Algorithm 512 (SHA-512)<0>"
+PP_ENUMALGS_EX: 1 error 12345, 88 bytes: 8001, default 128, 128 to 128 bits, protocols 20, name 4 "MD2<0>", long name 23 "Message Digest 2 (MD2)<0>"
+PP_ENUMALGS_EX: 1 error 12345, 88 bytes: 8002, default 128, 128 to 128 bits, protocols 20, name 4 "MD4<0>", long name 23 "Message Digest 4 (MD4)<0>"
+PP_ENUMALGS_EX: 1 error 12345, 88 bytes: 8003, default 128, 128 to 128 bits, protocols 20, name 4 "MD5<0>", long name 23 "Message Digest 5 (MD5)<0>"
+PP_ENUMALGS_EX: 1 error 12345, 88 bytes: 8008, default 288, 288 to 288 bits, protocols 0, name 12 "SSL3 SHAMD5<0>", long name 12 "SSL3 SHAMD5<0>"
+PP_ENUMALGS_EX: 1 error 12345, 88 bytes: 8005, default 0, 0 to 0 bits, protocols 0, name 4 "MAC<0>", long name 28 "Message Authentication Code<0>"
+PP_ENUMALGS_EX: 1 error 12345, 88 bytes: 2400, default 1024, 384 to 16384 bits, protocols 30, name 9 "RSA_SIGN<0>", long name 14 "RSA Signature<0>"
+PP_ENUMALGS_EX: 1 error 12345, 88 bytes: a400, default 1024, 384 to 16384 bits, protocols 30, name 9 "RSA_KEYX<0>", long name 17 "RSA Key Exchange<0>"
+PP_ENUMALGS_EX: 1 error 12345, 88 bytes: 8009, default 0, 0 to 0 bits, protocols 0, name 5 "HMAC<0>", long name 18 "Hugo's MAC (HMAC)<0>"
+PP_ENUMALGS_EX: 1 error 12345, 88 bytes: 660e, default 128, 128 to 128 bits, protocols 0, name 8 "AES 128<0>", long name 37 "Advanced Encryption Standard 128-bit<0>"
+PP_ENUMALGS_EX: 1 error 12345, 88 bytes: 660f, default 192, 192 to 192 bits, protocols 0, name 8 "AES 192<0>", long name 37 "Advanced Encryption Standard 192-bit<0>"
+PP_ENUMALGS_EX: 1 error 12345, 88 bytes: 6610, default 256, 256 to 256 bits, protocols 0, name 8 "AES 256<0>", long name 37 "Advanced Encryption Standard 256-bit<0>"
+PP_ENUMALGS_EX: 0 error 259
+PP_NAME: 1 error 12345, 54 bytes; read: 1 error 12345, 54 bytes "Microsoft Enhanced RSA and AES Cryptographic Provider<0>"
+PP_VERSION: 1 error 12345, 4 bytes; read: 1 error 12345, 4 bytes 200
+PP_KEYX_KEYSIZE_INC: 1 error 12345, 4 bytes; read: 1 error 12345, 4 bytes 8
+PP_SIG_KEYSIZE_INC: 1 error 12345, 4 bytes; read: 1 error 12345, 4 bytes 8
+PP_IMPTYPE: 1 error 12345, 4 bytes; read: 1 error 12345, 4 bytes 2
+PP_PROVTYPE: 1 error 12345, 4 bytes; read: 1 error 12345, 4 bytes 18
+PP_KEYSPEC: 1 error 12345, 4 bytes; read: 1 error 12345, 4 bytes 3
+[provider-keys]
+-- Microsoft Base Cryptographic Provider v1.0, type 1
+CryptAcquireContext: 1 error 0
+CryptGenKey AT_KEYEXCHANGE, 256 bits: 0 error 2148073481
+CryptGenKey AT_KEYEXCHANGE, 376 bits: 0 error 2148073481
+CryptGenKey AT_KEYEXCHANGE, 384 bits: 1 error 0, KP_KEYLEN 384
+CryptGenKey AT_KEYEXCHANGE, 392 bits: 1 error 12345, KP_KEYLEN 392
+CryptGenKey AT_KEYEXCHANGE, 512 bits: 1 error 12345, KP_KEYLEN 512
+CryptGenKey AT_KEYEXCHANGE, 520 bits: 1 error 12345, KP_KEYLEN 520
+CryptGenKey AT_SIGNATURE, 256 bits: 0 error 2148073481
+CryptGenKey AT_SIGNATURE, 376 bits: 0 error 2148073481
+CryptGenKey AT_SIGNATURE, 384 bits: 1 error 12345, KP_KEYLEN 384
+CryptGenKey AT_SIGNATURE, 392 bits: 1 error 12345, KP_KEYLEN 392
+CryptGenKey AT_SIGNATURE, 512 bits: 1 error 12345, KP_KEYLEN 512
+CryptGenKey AT_SIGNATURE, 520 bits: 1 error 12345, KP_KEYLEN 520
+CryptDeriveKey RC2, 40 bits, no flag: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 40
+  KP_EFFECTIVE_KEYLEN: 1 error 12345, 40
+  KP_SALT: 1 error 12345, 11 bytes 00 00 00 00 00 00 00 00 00 00 00
+  encrypts: 1 error 12345, 8 bytes 07 c3 2c 51 07 d2 09 e6
+CryptGenKey RC2, 40 bits, no flag: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 40
+  KP_EFFECTIVE_KEYLEN: 1 error 12345, 40
+  KP_SALT: 1 error 12345, 11 bytes 
+CryptDeriveKey RC2, 40 bits, CRYPT_CREATE_SALT: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 40
+  KP_EFFECTIVE_KEYLEN: 1 error 12345, 40
+  KP_SALT: 1 error 12345, 11 bytes e2 c3 5c 55 40 00 da 1e d6 09 a0
+  encrypts: 1 error 12345, 8 bytes cb 41 71 79 0f cc 89 a5
+CryptGenKey RC2, 40 bits, CRYPT_CREATE_SALT: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 40
+  KP_EFFECTIVE_KEYLEN: 1 error 12345, 40
+  KP_SALT: 1 error 12345, 11 bytes 
+CryptDeriveKey RC2, 40 bits, CRYPT_NO_SALT: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 40
+  KP_EFFECTIVE_KEYLEN: 1 error 12345, 40
+  KP_SALT: 1 error 12345, 0 bytes 
+  encrypts: 1 error 12345, 8 bytes e0 21 4c 64 8a 73 b1 5e
+CryptGenKey RC2, 40 bits, CRYPT_NO_SALT: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 40
+  KP_EFFECTIVE_KEYLEN: 1 error 12345, 40
+  KP_SALT: 1 error 12345, 0 bytes 
+CryptDeriveKey RC2, 40 bits, both: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 40
+  KP_EFFECTIVE_KEYLEN: 1 error 12345, 40
+  KP_SALT: 1 error 12345, 11 bytes e2 c3 5c 55 40 00 da 1e d6 09 a0
+  encrypts: 1 error 12345, 8 bytes cb 41 71 79 0f cc 89 a5
+CryptGenKey RC2, 40 bits, both: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 40
+  KP_EFFECTIVE_KEYLEN: 1 error 12345, 40
+  KP_SALT: 1 error 12345, 11 bytes 
+CryptDeriveKey RC2, no length, no flag: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 40
+  KP_EFFECTIVE_KEYLEN: 1 error 12345, 40
+  KP_SALT: 1 error 12345, 11 bytes 00 00 00 00 00 00 00 00 00 00 00
+  encrypts: 1 error 12345, 8 bytes 07 c3 2c 51 07 d2 09 e6
+CryptGenKey RC2, no length, no flag: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 40
+  KP_EFFECTIVE_KEYLEN: 1 error 12345, 40
+  KP_SALT: 1 error 12345, 11 bytes 
+CryptDeriveKey RC2, no length, CRYPT_CREATE_SALT: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 40
+  KP_EFFECTIVE_KEYLEN: 1 error 12345, 40
+  KP_SALT: 1 error 12345, 11 bytes e2 c3 5c 55 40 00 da 1e d6 09 a0
+  encrypts: 1 error 12345, 8 bytes cb 41 71 79 0f cc 89 a5
+CryptGenKey RC2, no length, CRYPT_CREATE_SALT: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 40
+  KP_EFFECTIVE_KEYLEN: 1 error 12345, 40
+  KP_SALT: 1 error 12345, 11 bytes 
+CryptDeriveKey RC2, no length, CRYPT_NO_SALT: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 40
+  KP_EFFECTIVE_KEYLEN: 1 error 12345, 40
+  KP_SALT: 1 error 12345, 0 bytes 
+  encrypts: 1 error 12345, 8 bytes e0 21 4c 64 8a 73 b1 5e
+CryptGenKey RC2, no length, CRYPT_NO_SALT: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 40
+  KP_EFFECTIVE_KEYLEN: 1 error 12345, 40
+  KP_SALT: 1 error 12345, 0 bytes 
+CryptDeriveKey RC2, no length, both: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 40
+  KP_EFFECTIVE_KEYLEN: 1 error 12345, 40
+  KP_SALT: 1 error 12345, 11 bytes e2 c3 5c 55 40 00 da 1e d6 09 a0
+  encrypts: 1 error 12345, 8 bytes cb 41 71 79 0f cc 89 a5
+CryptGenKey RC2, no length, both: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 40
+  KP_EFFECTIVE_KEYLEN: 1 error 12345, 40
+  KP_SALT: 1 error 12345, 11 bytes 
+CryptDeriveKey RC4, 40 bits, no flag: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 40
+  KP_EFFECTIVE_KEYLEN: 0 error 2148073475, 0
+  KP_SALT: 1 error 12345, 11 bytes 00 00 00 00 00 00 00 00 00 00 00
+  encrypts: 1 error 12345, 8 bytes c7 dd 65 e9 51 b9 b7 71
+CryptGenKey RC4, 40 bits, no flag: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 40
+  KP_EFFECTIVE_KEYLEN: 0 error 2148073475, 0
+  KP_SALT: 1 error 12345, 11 bytes 
+CryptDeriveKey RC4, 40 bits, CRYPT_CREATE_SALT: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 40
+  KP_EFFECTIVE_KEYLEN: 0 error 2148073475, 0
+  KP_SALT: 1 error 12345, 11 bytes e2 c3 5c 55 40 00 da 1e d6 09 a0
+  encrypts: 1 error 12345, 8 bytes 66 ad 5c 2b 24 40 df 36
+CryptGenKey RC4, 40 bits, CRYPT_CREATE_SALT: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 40
+  KP_EFFECTIVE_KEYLEN: 0 error 2148073475, 0
+  KP_SALT: 1 error 12345, 11 bytes 
+CryptDeriveKey RC4, 40 bits, CRYPT_NO_SALT: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 40
+  KP_EFFECTIVE_KEYLEN: 0 error 2148073475, 0
+  KP_SALT: 1 error 12345, 0 bytes 
+  encrypts: 1 error 12345, 8 bytes d3 b4 2b 7c 53 cb 8d 73
+CryptGenKey RC4, 40 bits, CRYPT_NO_SALT: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 40
+  KP_EFFECTIVE_KEYLEN: 0 error 2148073475, 0
+  KP_SALT: 1 error 12345, 0 bytes 
+CryptDeriveKey RC4, 40 bits, both: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 40
+  KP_EFFECTIVE_KEYLEN: 0 error 2148073475, 0
+  KP_SALT: 1 error 12345, 11 bytes e2 c3 5c 55 40 00 da 1e d6 09 a0
+  encrypts: 1 error 12345, 8 bytes 66 ad 5c 2b 24 40 df 36
+CryptGenKey RC4, 40 bits, both: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 40
+  KP_EFFECTIVE_KEYLEN: 0 error 2148073475, 0
+  KP_SALT: 1 error 12345, 11 bytes 
+CryptDeriveKey RC4, no length, no flag: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 40
+  KP_EFFECTIVE_KEYLEN: 0 error 2148073475, 0
+  KP_SALT: 1 error 12345, 11 bytes 00 00 00 00 00 00 00 00 00 00 00
+  encrypts: 1 error 12345, 8 bytes c7 dd 65 e9 51 b9 b7 71
+CryptGenKey RC4, no length, no flag: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 40
+  KP_EFFECTIVE_KEYLEN: 0 error 2148073475, 0
+  KP_SALT: 1 error 12345, 11 bytes 
+CryptDeriveKey RC4, no length, CRYPT_CREATE_SALT: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 40
+  KP_EFFECTIVE_KEYLEN: 0 error 2148073475, 0
+  KP_SALT: 1 error 12345, 11 bytes e2 c3 5c 55 40 00 da 1e d6 09 a0
+  encrypts: 1 error 12345, 8 bytes 66 ad 5c 2b 24 40 df 36
+CryptGenKey RC4, no length, CRYPT_CREATE_SALT: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 40
+  KP_EFFECTIVE_KEYLEN: 0 error 2148073475, 0
+  KP_SALT: 1 error 12345, 11 bytes 
+CryptDeriveKey RC4, no length, CRYPT_NO_SALT: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 40
+  KP_EFFECTIVE_KEYLEN: 0 error 2148073475, 0
+  KP_SALT: 1 error 12345, 0 bytes 
+  encrypts: 1 error 12345, 8 bytes d3 b4 2b 7c 53 cb 8d 73
+CryptGenKey RC4, no length, CRYPT_NO_SALT: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 40
+  KP_EFFECTIVE_KEYLEN: 0 error 2148073475, 0
+  KP_SALT: 1 error 12345, 0 bytes 
+CryptDeriveKey RC4, no length, both: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 40
+  KP_EFFECTIVE_KEYLEN: 0 error 2148073475, 0
+  KP_SALT: 1 error 12345, 11 bytes e2 c3 5c 55 40 00 da 1e d6 09 a0
+  encrypts: 1 error 12345, 8 bytes 66 ad 5c 2b 24 40 df 36
+CryptGenKey RC4, no length, both: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 40
+  KP_EFFECTIVE_KEYLEN: 0 error 2148073475, 0
+  KP_SALT: 1 error 12345, 11 bytes 
+-- Microsoft Enhanced Cryptographic Provider v1.0, type 1
+CryptAcquireContext: 1 error 0
+CryptGenKey AT_KEYEXCHANGE, 256 bits: 0 error 2148073481
+CryptGenKey AT_KEYEXCHANGE, 376 bits: 0 error 2148073481
+CryptGenKey AT_KEYEXCHANGE, 384 bits: 1 error 0, KP_KEYLEN 384
+CryptGenKey AT_KEYEXCHANGE, 392 bits: 1 error 12345, KP_KEYLEN 392
+CryptGenKey AT_KEYEXCHANGE, 512 bits: 1 error 12345, KP_KEYLEN 512
+CryptGenKey AT_KEYEXCHANGE, 520 bits: 1 error 12345, KP_KEYLEN 520
+CryptGenKey AT_SIGNATURE, 256 bits: 0 error 2148073481
+CryptGenKey AT_SIGNATURE, 376 bits: 0 error 2148073481
+CryptGenKey AT_SIGNATURE, 384 bits: 1 error 12345, KP_KEYLEN 384
+CryptGenKey AT_SIGNATURE, 392 bits: 1 error 12345, KP_KEYLEN 392
+CryptGenKey AT_SIGNATURE, 512 bits: 1 error 12345, KP_KEYLEN 512
+CryptGenKey AT_SIGNATURE, 520 bits: 1 error 12345, KP_KEYLEN 520
+CryptDeriveKey RC2, 40 bits, no flag: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 40
+  KP_EFFECTIVE_KEYLEN: 1 error 12345, 40
+  KP_SALT: 1 error 12345, 11 bytes 00 00 00 00 00 00 00 00 00 00 00
+  encrypts: 1 error 12345, 8 bytes 07 c3 2c 51 07 d2 09 e6
+CryptGenKey RC2, 40 bits, no flag: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 40
+  KP_EFFECTIVE_KEYLEN: 1 error 12345, 40
+  KP_SALT: 1 error 12345, 11 bytes 
+CryptDeriveKey RC2, 40 bits, CRYPT_CREATE_SALT: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 40
+  KP_EFFECTIVE_KEYLEN: 1 error 12345, 40
+  KP_SALT: 1 error 12345, 0 bytes 
+  encrypts: 1 error 12345, 8 bytes e0 21 4c 64 8a 73 b1 5e
+CryptGenKey RC2, 40 bits, CRYPT_CREATE_SALT: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 40
+  KP_EFFECTIVE_KEYLEN: 1 error 12345, 40
+  KP_SALT: 1 error 12345, 0 bytes 
+CryptDeriveKey RC2, 40 bits, CRYPT_NO_SALT: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 40
+  KP_EFFECTIVE_KEYLEN: 1 error 12345, 40
+  KP_SALT: 1 error 12345, 0 bytes 
+  encrypts: 1 error 12345, 8 bytes e0 21 4c 64 8a 73 b1 5e
+CryptGenKey RC2, 40 bits, CRYPT_NO_SALT: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 40
+  KP_EFFECTIVE_KEYLEN: 1 error 12345, 40
+  KP_SALT: 1 error 12345, 0 bytes 
+CryptDeriveKey RC2, 40 bits, both: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 40
+  KP_EFFECTIVE_KEYLEN: 1 error 12345, 40
+  KP_SALT: 1 error 12345, 0 bytes 
+  encrypts: 1 error 12345, 8 bytes e0 21 4c 64 8a 73 b1 5e
+CryptGenKey RC2, 40 bits, both: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 40
+  KP_EFFECTIVE_KEYLEN: 1 error 12345, 40
+  KP_SALT: 1 error 12345, 0 bytes 
+CryptDeriveKey RC2, no length, no flag: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 128
+  KP_EFFECTIVE_KEYLEN: 1 error 12345, 128
+  KP_SALT: 1 error 12345, 0 bytes 
+  encrypts: 1 error 12345, 8 bytes 66 43 52 eb ed 4f 67 d1
+CryptGenKey RC2, no length, no flag: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 128
+  KP_EFFECTIVE_KEYLEN: 1 error 12345, 128
+  KP_SALT: 1 error 12345, 0 bytes 
+CryptDeriveKey RC2, no length, CRYPT_CREATE_SALT: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 128
+  KP_EFFECTIVE_KEYLEN: 1 error 12345, 128
+  KP_SALT: 1 error 12345, 0 bytes 
+  encrypts: 1 error 12345, 8 bytes 66 43 52 eb ed 4f 67 d1
+CryptGenKey RC2, no length, CRYPT_CREATE_SALT: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 128
+  KP_EFFECTIVE_KEYLEN: 1 error 12345, 128
+  KP_SALT: 1 error 12345, 0 bytes 
+CryptDeriveKey RC2, no length, CRYPT_NO_SALT: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 128
+  KP_EFFECTIVE_KEYLEN: 1 error 12345, 128
+  KP_SALT: 1 error 12345, 0 bytes 
+  encrypts: 1 error 12345, 8 bytes 66 43 52 eb ed 4f 67 d1
+CryptGenKey RC2, no length, CRYPT_NO_SALT: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 128
+  KP_EFFECTIVE_KEYLEN: 1 error 12345, 128
+  KP_SALT: 1 error 12345, 0 bytes 
+CryptDeriveKey RC2, no length, both: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 128
+  KP_EFFECTIVE_KEYLEN: 1 error 12345, 128
+  KP_SALT: 1 error 12345, 0 bytes 
+  encrypts: 1 error 12345, 8 bytes 66 43 52 eb ed 4f 67 d1
+CryptGenKey RC2, no length, both: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 128
+  KP_EFFECTIVE_KEYLEN: 1 error 12345, 128
+  KP_SALT: 1 error 12345, 0 bytes 
+CryptDeriveKey RC4, 40 bits, no flag: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 40
+  KP_EFFECTIVE_KEYLEN: 0 error 2148073475, 0
+  KP_SALT: 1 error 12345, 11 bytes 00 00 00 00 00 00 00 00 00 00 00
+  encrypts: 1 error 12345, 8 bytes c7 dd 65 e9 51 b9 b7 71
+CryptGenKey RC4, 40 bits, no flag: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 40
+  KP_EFFECTIVE_KEYLEN: 0 error 2148073475, 0
+  KP_SALT: 1 error 12345, 11 bytes 
+CryptDeriveKey RC4, 40 bits, CRYPT_CREATE_SALT: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 40
+  KP_EFFECTIVE_KEYLEN: 0 error 2148073475, 0
+  KP_SALT: 1 error 12345, 0 bytes 
+  encrypts: 1 error 12345, 8 bytes d3 b4 2b 7c 53 cb 8d 73
+CryptGenKey RC4, 40 bits, CRYPT_CREATE_SALT: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 40
+  KP_EFFECTIVE_KEYLEN: 0 error 2148073475, 0
+  KP_SALT: 1 error 12345, 0 bytes 
+CryptDeriveKey RC4, 40 bits, CRYPT_NO_SALT: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 40
+  KP_EFFECTIVE_KEYLEN: 0 error 2148073475, 0
+  KP_SALT: 1 error 12345, 0 bytes 
+  encrypts: 1 error 12345, 8 bytes d3 b4 2b 7c 53 cb 8d 73
+CryptGenKey RC4, 40 bits, CRYPT_NO_SALT: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 40
+  KP_EFFECTIVE_KEYLEN: 0 error 2148073475, 0
+  KP_SALT: 1 error 12345, 0 bytes 
+CryptDeriveKey RC4, 40 bits, both: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 40
+  KP_EFFECTIVE_KEYLEN: 0 error 2148073475, 0
+  KP_SALT: 1 error 12345, 0 bytes 
+  encrypts: 1 error 12345, 8 bytes d3 b4 2b 7c 53 cb 8d 73
+CryptGenKey RC4, 40 bits, both: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 40
+  KP_EFFECTIVE_KEYLEN: 0 error 2148073475, 0
+  KP_SALT: 1 error 12345, 0 bytes 
+CryptDeriveKey RC4, no length, no flag: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 128
+  KP_EFFECTIVE_KEYLEN: 0 error 2148073475, 0
+  KP_SALT: 1 error 12345, 0 bytes 
+  encrypts: 1 error 12345, 8 bytes 66 ad 5c 2b 24 40 df 36
+CryptGenKey RC4, no length, no flag: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 128
+  KP_EFFECTIVE_KEYLEN: 0 error 2148073475, 0
+  KP_SALT: 1 error 12345, 0 bytes 
+CryptDeriveKey RC4, no length, CRYPT_CREATE_SALT: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 128
+  KP_EFFECTIVE_KEYLEN: 0 error 2148073475, 0
+  KP_SALT: 1 error 12345, 0 bytes 
+  encrypts: 1 error 12345, 8 bytes 66 ad 5c 2b 24 40 df 36
+CryptGenKey RC4, no length, CRYPT_CREATE_SALT: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 128
+  KP_EFFECTIVE_KEYLEN: 0 error 2148073475, 0
+  KP_SALT: 1 error 12345, 0 bytes 
+CryptDeriveKey RC4, no length, CRYPT_NO_SALT: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 128
+  KP_EFFECTIVE_KEYLEN: 0 error 2148073475, 0
+  KP_SALT: 1 error 12345, 0 bytes 
+  encrypts: 1 error 12345, 8 bytes 66 ad 5c 2b 24 40 df 36
+CryptGenKey RC4, no length, CRYPT_NO_SALT: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 128
+  KP_EFFECTIVE_KEYLEN: 0 error 2148073475, 0
+  KP_SALT: 1 error 12345, 0 bytes 
+CryptDeriveKey RC4, no length, both: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 128
+  KP_EFFECTIVE_KEYLEN: 0 error 2148073475, 0
+  KP_SALT: 1 error 12345, 0 bytes 
+  encrypts: 1 error 12345, 8 bytes 66 ad 5c 2b 24 40 df 36
+CryptGenKey RC4, no length, both: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 128
+  KP_EFFECTIVE_KEYLEN: 0 error 2148073475, 0
+  KP_SALT: 1 error 12345, 0 bytes 
+-- Microsoft Strong Cryptographic Provider, type 1
+CryptAcquireContext: 1 error 0
+CryptGenKey AT_KEYEXCHANGE, 256 bits: 0 error 2148073481
+CryptGenKey AT_KEYEXCHANGE, 376 bits: 0 error 2148073481
+CryptGenKey AT_KEYEXCHANGE, 384 bits: 1 error 0, KP_KEYLEN 384
+CryptGenKey AT_KEYEXCHANGE, 392 bits: 1 error 12345, KP_KEYLEN 392
+CryptGenKey AT_KEYEXCHANGE, 512 bits: 1 error 12345, KP_KEYLEN 512
+CryptGenKey AT_KEYEXCHANGE, 520 bits: 1 error 12345, KP_KEYLEN 520
+CryptGenKey AT_SIGNATURE, 256 bits: 0 error 2148073481
+CryptGenKey AT_SIGNATURE, 376 bits: 0 error 2148073481
+CryptGenKey AT_SIGNATURE, 384 bits: 1 error 12345, KP_KEYLEN 384
+CryptGenKey AT_SIGNATURE, 392 bits: 1 error 12345, KP_KEYLEN 392
+CryptGenKey AT_SIGNATURE, 512 bits: 1 error 12345, KP_KEYLEN 512
+CryptGenKey AT_SIGNATURE, 520 bits: 1 error 12345, KP_KEYLEN 520
+CryptDeriveKey RC2, 40 bits, no flag: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 40
+  KP_EFFECTIVE_KEYLEN: 1 error 12345, 40
+  KP_SALT: 1 error 12345, 11 bytes 00 00 00 00 00 00 00 00 00 00 00
+  encrypts: 1 error 12345, 8 bytes 07 c3 2c 51 07 d2 09 e6
+CryptGenKey RC2, 40 bits, no flag: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 40
+  KP_EFFECTIVE_KEYLEN: 1 error 12345, 40
+  KP_SALT: 1 error 12345, 11 bytes 
+CryptDeriveKey RC2, 40 bits, CRYPT_CREATE_SALT: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 40
+  KP_EFFECTIVE_KEYLEN: 1 error 12345, 40
+  KP_SALT: 1 error 12345, 11 bytes e2 c3 5c 55 40 00 da 1e d6 09 a0
+  encrypts: 1 error 12345, 8 bytes cb 41 71 79 0f cc 89 a5
+CryptGenKey RC2, 40 bits, CRYPT_CREATE_SALT: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 40
+  KP_EFFECTIVE_KEYLEN: 1 error 12345, 40
+  KP_SALT: 1 error 12345, 11 bytes 
+CryptDeriveKey RC2, 40 bits, CRYPT_NO_SALT: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 40
+  KP_EFFECTIVE_KEYLEN: 1 error 12345, 40
+  KP_SALT: 1 error 12345, 0 bytes 
+  encrypts: 1 error 12345, 8 bytes e0 21 4c 64 8a 73 b1 5e
+CryptGenKey RC2, 40 bits, CRYPT_NO_SALT: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 40
+  KP_EFFECTIVE_KEYLEN: 1 error 12345, 40
+  KP_SALT: 1 error 12345, 0 bytes 
+CryptDeriveKey RC2, 40 bits, both: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 40
+  KP_EFFECTIVE_KEYLEN: 1 error 12345, 40
+  KP_SALT: 1 error 12345, 11 bytes e2 c3 5c 55 40 00 da 1e d6 09 a0
+  encrypts: 1 error 12345, 8 bytes cb 41 71 79 0f cc 89 a5
+CryptGenKey RC2, 40 bits, both: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 40
+  KP_EFFECTIVE_KEYLEN: 1 error 12345, 40
+  KP_SALT: 1 error 12345, 11 bytes 
+CryptDeriveKey RC2, no length, no flag: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 128
+  KP_EFFECTIVE_KEYLEN: 1 error 12345, 128
+  KP_SALT: 1 error 12345, 0 bytes 
+  encrypts: 1 error 12345, 8 bytes 66 43 52 eb ed 4f 67 d1
+CryptGenKey RC2, no length, no flag: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 128
+  KP_EFFECTIVE_KEYLEN: 1 error 12345, 128
+  KP_SALT: 1 error 12345, 0 bytes 
+CryptDeriveKey RC2, no length, CRYPT_CREATE_SALT: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 128
+  KP_EFFECTIVE_KEYLEN: 1 error 12345, 128
+  KP_SALT: 1 error 12345, 11 bytes 00 00 00 00 00 00 00 00 00 00 00
+  encrypts: 1 error 12345, 8 bytes 21 a1 e1 d0 cf 19 81 41
+CryptGenKey RC2, no length, CRYPT_CREATE_SALT: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 128
+  KP_EFFECTIVE_KEYLEN: 1 error 12345, 128
+  KP_SALT: 1 error 12345, 11 bytes 
+CryptDeriveKey RC2, no length, CRYPT_NO_SALT: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 128
+  KP_EFFECTIVE_KEYLEN: 1 error 12345, 128
+  KP_SALT: 1 error 12345, 0 bytes 
+  encrypts: 1 error 12345, 8 bytes 66 43 52 eb ed 4f 67 d1
+CryptGenKey RC2, no length, CRYPT_NO_SALT: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 128
+  KP_EFFECTIVE_KEYLEN: 1 error 12345, 128
+  KP_SALT: 1 error 12345, 0 bytes 
+CryptDeriveKey RC2, no length, both: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 128
+  KP_EFFECTIVE_KEYLEN: 1 error 12345, 128
+  KP_SALT: 1 error 12345, 11 bytes 00 00 00 00 00 00 00 00 00 00 00
+  encrypts: 1 error 12345, 8 bytes 21 a1 e1 d0 cf 19 81 41
+CryptGenKey RC2, no length, both: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 128
+  KP_EFFECTIVE_KEYLEN: 1 error 12345, 128
+  KP_SALT: 1 error 12345, 11 bytes 
+CryptDeriveKey RC4, 40 bits, no flag: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 40
+  KP_EFFECTIVE_KEYLEN: 0 error 2148073475, 0
+  KP_SALT: 1 error 12345, 11 bytes 00 00 00 00 00 00 00 00 00 00 00
+  encrypts: 1 error 12345, 8 bytes c7 dd 65 e9 51 b9 b7 71
+CryptGenKey RC4, 40 bits, no flag: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 40
+  KP_EFFECTIVE_KEYLEN: 0 error 2148073475, 0
+  KP_SALT: 1 error 12345, 11 bytes 
+CryptDeriveKey RC4, 40 bits, CRYPT_CREATE_SALT: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 40
+  KP_EFFECTIVE_KEYLEN: 0 error 2148073475, 0
+  KP_SALT: 1 error 12345, 11 bytes e2 c3 5c 55 40 00 da 1e d6 09 a0
+  encrypts: 1 error 12345, 8 bytes 66 ad 5c 2b 24 40 df 36
+CryptGenKey RC4, 40 bits, CRYPT_CREATE_SALT: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 40
+  KP_EFFECTIVE_KEYLEN: 0 error 2148073475, 0
+  KP_SALT: 1 error 12345, 11 bytes 
+CryptDeriveKey RC4, 40 bits, CRYPT_NO_SALT: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 40
+  KP_EFFECTIVE_KEYLEN: 0 error 2148073475, 0
+  KP_SALT: 1 error 12345, 0 bytes 
+  encrypts: 1 error 12345, 8 bytes d3 b4 2b 7c 53 cb 8d 73
+CryptGenKey RC4, 40 bits, CRYPT_NO_SALT: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 40
+  KP_EFFECTIVE_KEYLEN: 0 error 2148073475, 0
+  KP_SALT: 1 error 12345, 0 bytes 
+CryptDeriveKey RC4, 40 bits, both: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 40
+  KP_EFFECTIVE_KEYLEN: 0 error 2148073475, 0
+  KP_SALT: 1 error 12345, 11 bytes e2 c3 5c 55 40 00 da 1e d6 09 a0
+  encrypts: 1 error 12345, 8 bytes 66 ad 5c 2b 24 40 df 36
+CryptGenKey RC4, 40 bits, both: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 40
+  KP_EFFECTIVE_KEYLEN: 0 error 2148073475, 0
+  KP_SALT: 1 error 12345, 11 bytes 
+CryptDeriveKey RC4, no length, no flag: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 128
+  KP_EFFECTIVE_KEYLEN: 0 error 2148073475, 0
+  KP_SALT: 1 error 12345, 0 bytes 
+  encrypts: 1 error 12345, 8 bytes 66 ad 5c 2b 24 40 df 36
+CryptGenKey RC4, no length, no flag: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 128
+  KP_EFFECTIVE_KEYLEN: 0 error 2148073475, 0
+  KP_SALT: 1 error 12345, 0 bytes 
+CryptDeriveKey RC4, no length, CRYPT_CREATE_SALT: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 128
+  KP_EFFECTIVE_KEYLEN: 0 error 2148073475, 0
+  KP_SALT: 1 error 12345, 11 bytes 00 00 00 00 00 00 00 00 00 00 00
+  encrypts: 1 error 12345, 8 bytes 09 6c b3 d3 73 5d af ed
+CryptGenKey RC4, no length, CRYPT_CREATE_SALT: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 128
+  KP_EFFECTIVE_KEYLEN: 0 error 2148073475, 0
+  KP_SALT: 1 error 12345, 11 bytes 
+CryptDeriveKey RC4, no length, CRYPT_NO_SALT: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 128
+  KP_EFFECTIVE_KEYLEN: 0 error 2148073475, 0
+  KP_SALT: 1 error 12345, 0 bytes 
+  encrypts: 1 error 12345, 8 bytes 66 ad 5c 2b 24 40 df 36
+CryptGenKey RC4, no length, CRYPT_NO_SALT: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 128
+  KP_EFFECTIVE_KEYLEN: 0 error 2148073475, 0
+  KP_SALT: 1 error 12345, 0 bytes 
+CryptDeriveKey RC4, no length, both: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 128
+  KP_EFFECTIVE_KEYLEN: 0 error 2148073475, 0
+  KP_SALT: 1 error 12345, 11 bytes 00 00 00 00 00 00 00 00 00 00 00
+  encrypts: 1 error 12345, 8 bytes 09 6c b3 d3 73 5d af ed
+CryptGenKey RC4, no length, both: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 128
+  KP_EFFECTIVE_KEYLEN: 0 error 2148073475, 0
+  KP_SALT: 1 error 12345, 11 bytes 
+-- Microsoft Enhanced RSA and AES Cryptographic Provider, type 24
+CryptAcquireContext: 1 error 0
+CryptGenKey AT_KEYEXCHANGE, 256 bits: 0 error 2148073481
+CryptGenKey AT_KEYEXCHANGE, 376 bits: 0 error 2148073481
+CryptGenKey AT_KEYEXCHANGE, 384 bits: 1 error 0, KP_KEYLEN 384
+CryptGenKey AT_KEYEXCHANGE, 392 bits: 1 error 12345, KP_KEYLEN 392
+CryptGenKey AT_KEYEXCHANGE, 512 bits: 1 error 12345, KP_KEYLEN 512
+CryptGenKey AT_KEYEXCHANGE, 520 bits: 1 error 12345, KP_KEYLEN 520
+CryptGenKey AT_SIGNATURE, 256 bits: 0 error 2148073481
+CryptGenKey AT_SIGNATURE, 376 bits: 0 error 2148073481
+CryptGenKey AT_SIGNATURE, 384 bits: 1 error 12345, KP_KEYLEN 384
+CryptGenKey AT_SIGNATURE, 392 bits: 1 error 12345, KP_KEYLEN 392
+CryptGenKey AT_SIGNATURE, 512 bits: 1 error 12345, KP_KEYLEN 512
+CryptGenKey AT_SIGNATURE, 520 bits: 1 error 12345, KP_KEYLEN 520
+CryptDeriveKey RC2, 40 bits, no flag: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 40
+  KP_EFFECTIVE_KEYLEN: 1 error 12345, 40
+  KP_SALT: 1 error 12345, 11 bytes 00 00 00 00 00 00 00 00 00 00 00
+  encrypts: 1 error 12345, 8 bytes 07 c3 2c 51 07 d2 09 e6
+CryptGenKey RC2, 40 bits, no flag: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 40
+  KP_EFFECTIVE_KEYLEN: 1 error 12345, 40
+  KP_SALT: 1 error 12345, 11 bytes 
+CryptDeriveKey RC2, 40 bits, CRYPT_CREATE_SALT: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 40
+  KP_EFFECTIVE_KEYLEN: 1 error 12345, 40
+  KP_SALT: 1 error 12345, 0 bytes 
+  encrypts: 1 error 12345, 8 bytes e0 21 4c 64 8a 73 b1 5e
+CryptGenKey RC2, 40 bits, CRYPT_CREATE_SALT: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 40
+  KP_EFFECTIVE_KEYLEN: 1 error 12345, 40
+  KP_SALT: 1 error 12345, 0 bytes 
+CryptDeriveKey RC2, 40 bits, CRYPT_NO_SALT: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 40
+  KP_EFFECTIVE_KEYLEN: 1 error 12345, 40
+  KP_SALT: 1 error 12345, 0 bytes 
+  encrypts: 1 error 12345, 8 bytes e0 21 4c 64 8a 73 b1 5e
+CryptGenKey RC2, 40 bits, CRYPT_NO_SALT: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 40
+  KP_EFFECTIVE_KEYLEN: 1 error 12345, 40
+  KP_SALT: 1 error 12345, 0 bytes 
+CryptDeriveKey RC2, 40 bits, both: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 40
+  KP_EFFECTIVE_KEYLEN: 1 error 12345, 40
+  KP_SALT: 1 error 12345, 0 bytes 
+  encrypts: 1 error 12345, 8 bytes e0 21 4c 64 8a 73 b1 5e
+CryptGenKey RC2, 40 bits, both: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 40
+  KP_EFFECTIVE_KEYLEN: 1 error 12345, 40
+  KP_SALT: 1 error 12345, 0 bytes 
+CryptDeriveKey RC2, no length, no flag: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 128
+  KP_EFFECTIVE_KEYLEN: 1 error 12345, 128
+  KP_SALT: 1 error 12345, 0 bytes 
+  encrypts: 1 error 12345, 8 bytes 66 43 52 eb ed 4f 67 d1
+CryptGenKey RC2, no length, no flag: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 128
+  KP_EFFECTIVE_KEYLEN: 1 error 12345, 128
+  KP_SALT: 1 error 12345, 0 bytes 
+CryptDeriveKey RC2, no length, CRYPT_CREATE_SALT: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 128
+  KP_EFFECTIVE_KEYLEN: 1 error 12345, 128
+  KP_SALT: 1 error 12345, 0 bytes 
+  encrypts: 1 error 12345, 8 bytes 66 43 52 eb ed 4f 67 d1
+CryptGenKey RC2, no length, CRYPT_CREATE_SALT: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 128
+  KP_EFFECTIVE_KEYLEN: 1 error 12345, 128
+  KP_SALT: 1 error 12345, 0 bytes 
+CryptDeriveKey RC2, no length, CRYPT_NO_SALT: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 128
+  KP_EFFECTIVE_KEYLEN: 1 error 12345, 128
+  KP_SALT: 1 error 12345, 0 bytes 
+  encrypts: 1 error 12345, 8 bytes 66 43 52 eb ed 4f 67 d1
+CryptGenKey RC2, no length, CRYPT_NO_SALT: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 128
+  KP_EFFECTIVE_KEYLEN: 1 error 12345, 128
+  KP_SALT: 1 error 12345, 0 bytes 
+CryptDeriveKey RC2, no length, both: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 128
+  KP_EFFECTIVE_KEYLEN: 1 error 12345, 128
+  KP_SALT: 1 error 12345, 0 bytes 
+  encrypts: 1 error 12345, 8 bytes 66 43 52 eb ed 4f 67 d1
+CryptGenKey RC2, no length, both: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 128
+  KP_EFFECTIVE_KEYLEN: 1 error 12345, 128
+  KP_SALT: 1 error 12345, 0 bytes 
+CryptDeriveKey RC4, 40 bits, no flag: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 40
+  KP_EFFECTIVE_KEYLEN: 0 error 2148073475, 0
+  KP_SALT: 1 error 12345, 11 bytes 00 00 00 00 00 00 00 00 00 00 00
+  encrypts: 1 error 12345, 8 bytes c7 dd 65 e9 51 b9 b7 71
+CryptGenKey RC4, 40 bits, no flag: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 40
+  KP_EFFECTIVE_KEYLEN: 0 error 2148073475, 0
+  KP_SALT: 1 error 12345, 11 bytes 
+CryptDeriveKey RC4, 40 bits, CRYPT_CREATE_SALT: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 40
+  KP_EFFECTIVE_KEYLEN: 0 error 2148073475, 0
+  KP_SALT: 1 error 12345, 0 bytes 
+  encrypts: 1 error 12345, 8 bytes d3 b4 2b 7c 53 cb 8d 73
+CryptGenKey RC4, 40 bits, CRYPT_CREATE_SALT: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 40
+  KP_EFFECTIVE_KEYLEN: 0 error 2148073475, 0
+  KP_SALT: 1 error 12345, 0 bytes 
+CryptDeriveKey RC4, 40 bits, CRYPT_NO_SALT: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 40
+  KP_EFFECTIVE_KEYLEN: 0 error 2148073475, 0
+  KP_SALT: 1 error 12345, 0 bytes 
+  encrypts: 1 error 12345, 8 bytes d3 b4 2b 7c 53 cb 8d 73
+CryptGenKey RC4, 40 bits, CRYPT_NO_SALT: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 40
+  KP_EFFECTIVE_KEYLEN: 0 error 2148073475, 0
+  KP_SALT: 1 error 12345, 0 bytes 
+CryptDeriveKey RC4, 40 bits, both: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 40
+  KP_EFFECTIVE_KEYLEN: 0 error 2148073475, 0
+  KP_SALT: 1 error 12345, 0 bytes 
+  encrypts: 1 error 12345, 8 bytes d3 b4 2b 7c 53 cb 8d 73
+CryptGenKey RC4, 40 bits, both: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 40
+  KP_EFFECTIVE_KEYLEN: 0 error 2148073475, 0
+  KP_SALT: 1 error 12345, 0 bytes 
+CryptDeriveKey RC4, no length, no flag: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 128
+  KP_EFFECTIVE_KEYLEN: 0 error 2148073475, 0
+  KP_SALT: 1 error 12345, 0 bytes 
+  encrypts: 1 error 12345, 8 bytes 66 ad 5c 2b 24 40 df 36
+CryptGenKey RC4, no length, no flag: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 128
+  KP_EFFECTIVE_KEYLEN: 0 error 2148073475, 0
+  KP_SALT: 1 error 12345, 0 bytes 
+CryptDeriveKey RC4, no length, CRYPT_CREATE_SALT: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 128
+  KP_EFFECTIVE_KEYLEN: 0 error 2148073475, 0
+  KP_SALT: 1 error 12345, 0 bytes 
+  encrypts: 1 error 12345, 8 bytes 66 ad 5c 2b 24 40 df 36
+CryptGenKey RC4, no length, CRYPT_CREATE_SALT: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 128
+  KP_EFFECTIVE_KEYLEN: 0 error 2148073475, 0
+  KP_SALT: 1 error 12345, 0 bytes 
+CryptDeriveKey RC4, no length, CRYPT_NO_SALT: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 128
+  KP_EFFECTIVE_KEYLEN: 0 error 2148073475, 0
+  KP_SALT: 1 error 12345, 0 bytes 
+  encrypts: 1 error 12345, 8 bytes 66 ad 5c 2b 24 40 df 36
+CryptGenKey RC4, no length, CRYPT_NO_SALT: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 128
+  KP_EFFECTIVE_KEYLEN: 0 error 2148073475, 0
+  KP_SALT: 1 error 12345, 0 bytes 
+CryptDeriveKey RC4, no length, both: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 128
+  KP_EFFECTIVE_KEYLEN: 0 error 2148073475, 0
+  KP_SALT: 1 error 12345, 0 bytes 
+  encrypts: 1 error 12345, 8 bytes 66 ad 5c 2b 24 40 df 36
+CryptGenKey RC4, no length, both: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 128
+  KP_EFFECTIVE_KEYLEN: 0 error 2148073475, 0
+  KP_SALT: 1 error 12345, 0 bytes 
+-- (no name), type 1
+CryptAcquireContext: 1 error 0
+CryptGenKey AT_KEYEXCHANGE, 256 bits: 0 error 2148073481
+CryptGenKey AT_KEYEXCHANGE, 376 bits: 0 error 2148073481
+CryptGenKey AT_KEYEXCHANGE, 384 bits: 1 error 0, KP_KEYLEN 384
+CryptGenKey AT_KEYEXCHANGE, 392 bits: 1 error 12345, KP_KEYLEN 392
+CryptGenKey AT_KEYEXCHANGE, 512 bits: 1 error 12345, KP_KEYLEN 512
+CryptGenKey AT_KEYEXCHANGE, 520 bits: 1 error 12345, KP_KEYLEN 520
+CryptGenKey AT_SIGNATURE, 256 bits: 0 error 2148073481
+CryptGenKey AT_SIGNATURE, 376 bits: 0 error 2148073481
+CryptGenKey AT_SIGNATURE, 384 bits: 1 error 12345, KP_KEYLEN 384
+CryptGenKey AT_SIGNATURE, 392 bits: 1 error 12345, KP_KEYLEN 392
+CryptGenKey AT_SIGNATURE, 512 bits: 1 error 12345, KP_KEYLEN 512
+CryptGenKey AT_SIGNATURE, 520 bits: 1 error 12345, KP_KEYLEN 520
+CryptDeriveKey RC2, 40 bits, no flag: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 40
+  KP_EFFECTIVE_KEYLEN: 1 error 12345, 40
+  KP_SALT: 1 error 12345, 11 bytes 00 00 00 00 00 00 00 00 00 00 00
+  encrypts: 1 error 12345, 8 bytes 07 c3 2c 51 07 d2 09 e6
+CryptGenKey RC2, 40 bits, no flag: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 40
+  KP_EFFECTIVE_KEYLEN: 1 error 12345, 40
+  KP_SALT: 1 error 12345, 11 bytes 
+CryptDeriveKey RC2, 40 bits, CRYPT_CREATE_SALT: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 40
+  KP_EFFECTIVE_KEYLEN: 1 error 12345, 40
+  KP_SALT: 1 error 12345, 11 bytes e2 c3 5c 55 40 00 da 1e d6 09 a0
+  encrypts: 1 error 12345, 8 bytes cb 41 71 79 0f cc 89 a5
+CryptGenKey RC2, 40 bits, CRYPT_CREATE_SALT: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 40
+  KP_EFFECTIVE_KEYLEN: 1 error 12345, 40
+  KP_SALT: 1 error 12345, 11 bytes 
+CryptDeriveKey RC2, 40 bits, CRYPT_NO_SALT: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 40
+  KP_EFFECTIVE_KEYLEN: 1 error 12345, 40
+  KP_SALT: 1 error 12345, 0 bytes 
+  encrypts: 1 error 12345, 8 bytes e0 21 4c 64 8a 73 b1 5e
+CryptGenKey RC2, 40 bits, CRYPT_NO_SALT: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 40
+  KP_EFFECTIVE_KEYLEN: 1 error 12345, 40
+  KP_SALT: 1 error 12345, 0 bytes 
+CryptDeriveKey RC2, 40 bits, both: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 40
+  KP_EFFECTIVE_KEYLEN: 1 error 12345, 40
+  KP_SALT: 1 error 12345, 11 bytes e2 c3 5c 55 40 00 da 1e d6 09 a0
+  encrypts: 1 error 12345, 8 bytes cb 41 71 79 0f cc 89 a5
+CryptGenKey RC2, 40 bits, both: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 40
+  KP_EFFECTIVE_KEYLEN: 1 error 12345, 40
+  KP_SALT: 1 error 12345, 11 bytes 
+CryptDeriveKey RC2, no length, no flag: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 128
+  KP_EFFECTIVE_KEYLEN: 1 error 12345, 128
+  KP_SALT: 1 error 12345, 0 bytes 
+  encrypts: 1 error 12345, 8 bytes 66 43 52 eb ed 4f 67 d1
+CryptGenKey RC2, no length, no flag: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 128
+  KP_EFFECTIVE_KEYLEN: 1 error 12345, 128
+  KP_SALT: 1 error 12345, 0 bytes 
+CryptDeriveKey RC2, no length, CRYPT_CREATE_SALT: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 128
+  KP_EFFECTIVE_KEYLEN: 1 error 12345, 128
+  KP_SALT: 1 error 12345, 11 bytes 00 00 00 00 00 00 00 00 00 00 00
+  encrypts: 1 error 12345, 8 bytes 21 a1 e1 d0 cf 19 81 41
+CryptGenKey RC2, no length, CRYPT_CREATE_SALT: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 128
+  KP_EFFECTIVE_KEYLEN: 1 error 12345, 128
+  KP_SALT: 1 error 12345, 11 bytes 
+CryptDeriveKey RC2, no length, CRYPT_NO_SALT: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 128
+  KP_EFFECTIVE_KEYLEN: 1 error 12345, 128
+  KP_SALT: 1 error 12345, 0 bytes 
+  encrypts: 1 error 12345, 8 bytes 66 43 52 eb ed 4f 67 d1
+CryptGenKey RC2, no length, CRYPT_NO_SALT: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 128
+  KP_EFFECTIVE_KEYLEN: 1 error 12345, 128
+  KP_SALT: 1 error 12345, 0 bytes 
+CryptDeriveKey RC2, no length, both: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 128
+  KP_EFFECTIVE_KEYLEN: 1 error 12345, 128
+  KP_SALT: 1 error 12345, 11 bytes 00 00 00 00 00 00 00 00 00 00 00
+  encrypts: 1 error 12345, 8 bytes 21 a1 e1 d0 cf 19 81 41
+CryptGenKey RC2, no length, both: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 128
+  KP_EFFECTIVE_KEYLEN: 1 error 12345, 128
+  KP_SALT: 1 error 12345, 11 bytes 
+CryptDeriveKey RC4, 40 bits, no flag: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 40
+  KP_EFFECTIVE_KEYLEN: 0 error 2148073475, 0
+  KP_SALT: 1 error 12345, 11 bytes 00 00 00 00 00 00 00 00 00 00 00
+  encrypts: 1 error 12345, 8 bytes c7 dd 65 e9 51 b9 b7 71
+CryptGenKey RC4, 40 bits, no flag: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 40
+  KP_EFFECTIVE_KEYLEN: 0 error 2148073475, 0
+  KP_SALT: 1 error 12345, 11 bytes 
+CryptDeriveKey RC4, 40 bits, CRYPT_CREATE_SALT: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 40
+  KP_EFFECTIVE_KEYLEN: 0 error 2148073475, 0
+  KP_SALT: 1 error 12345, 11 bytes e2 c3 5c 55 40 00 da 1e d6 09 a0
+  encrypts: 1 error 12345, 8 bytes 66 ad 5c 2b 24 40 df 36
+CryptGenKey RC4, 40 bits, CRYPT_CREATE_SALT: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 40
+  KP_EFFECTIVE_KEYLEN: 0 error 2148073475, 0
+  KP_SALT: 1 error 12345, 11 bytes 
+CryptDeriveKey RC4, 40 bits, CRYPT_NO_SALT: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 40
+  KP_EFFECTIVE_KEYLEN: 0 error 2148073475, 0
+  KP_SALT: 1 error 12345, 0 bytes 
+  encrypts: 1 error 12345, 8 bytes d3 b4 2b 7c 53 cb 8d 73
+CryptGenKey RC4, 40 bits, CRYPT_NO_SALT: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 40
+  KP_EFFECTIVE_KEYLEN: 0 error 2148073475, 0
+  KP_SALT: 1 error 12345, 0 bytes 
+CryptDeriveKey RC4, 40 bits, both: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 40
+  KP_EFFECTIVE_KEYLEN: 0 error 2148073475, 0
+  KP_SALT: 1 error 12345, 11 bytes e2 c3 5c 55 40 00 da 1e d6 09 a0
+  encrypts: 1 error 12345, 8 bytes 66 ad 5c 2b 24 40 df 36
+CryptGenKey RC4, 40 bits, both: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 40
+  KP_EFFECTIVE_KEYLEN: 0 error 2148073475, 0
+  KP_SALT: 1 error 12345, 11 bytes 
+CryptDeriveKey RC4, no length, no flag: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 128
+  KP_EFFECTIVE_KEYLEN: 0 error 2148073475, 0
+  KP_SALT: 1 error 12345, 0 bytes 
+  encrypts: 1 error 12345, 8 bytes 66 ad 5c 2b 24 40 df 36
+CryptGenKey RC4, no length, no flag: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 128
+  KP_EFFECTIVE_KEYLEN: 0 error 2148073475, 0
+  KP_SALT: 1 error 12345, 0 bytes 
+CryptDeriveKey RC4, no length, CRYPT_CREATE_SALT: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 128
+  KP_EFFECTIVE_KEYLEN: 0 error 2148073475, 0
+  KP_SALT: 1 error 12345, 11 bytes 00 00 00 00 00 00 00 00 00 00 00
+  encrypts: 1 error 12345, 8 bytes 09 6c b3 d3 73 5d af ed
+CryptGenKey RC4, no length, CRYPT_CREATE_SALT: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 128
+  KP_EFFECTIVE_KEYLEN: 0 error 2148073475, 0
+  KP_SALT: 1 error 12345, 11 bytes 
+CryptDeriveKey RC4, no length, CRYPT_NO_SALT: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 128
+  KP_EFFECTIVE_KEYLEN: 0 error 2148073475, 0
+  KP_SALT: 1 error 12345, 0 bytes 
+  encrypts: 1 error 12345, 8 bytes 66 ad 5c 2b 24 40 df 36
+CryptGenKey RC4, no length, CRYPT_NO_SALT: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 128
+  KP_EFFECTIVE_KEYLEN: 0 error 2148073475, 0
+  KP_SALT: 1 error 12345, 0 bytes 
+CryptDeriveKey RC4, no length, both: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 128
+  KP_EFFECTIVE_KEYLEN: 0 error 2148073475, 0
+  KP_SALT: 1 error 12345, 11 bytes 00 00 00 00 00 00 00 00 00 00 00
+  encrypts: 1 error 12345, 8 bytes 09 6c b3 d3 73 5d af ed
+CryptGenKey RC4, no length, both: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 128
+  KP_EFFECTIVE_KEYLEN: 0 error 2148073475, 0
+  KP_SALT: 1 error 12345, 11 bytes 
+-- (no name), type 24
+CryptAcquireContext: 1 error 0
+CryptGenKey AT_KEYEXCHANGE, 256 bits: 0 error 2148073481
+CryptGenKey AT_KEYEXCHANGE, 376 bits: 0 error 2148073481
+CryptGenKey AT_KEYEXCHANGE, 384 bits: 1 error 0, KP_KEYLEN 384
+CryptGenKey AT_KEYEXCHANGE, 392 bits: 1 error 12345, KP_KEYLEN 392
+CryptGenKey AT_KEYEXCHANGE, 512 bits: 1 error 12345, KP_KEYLEN 512
+CryptGenKey AT_KEYEXCHANGE, 520 bits: 1 error 12345, KP_KEYLEN 520
+CryptGenKey AT_SIGNATURE, 256 bits: 0 error 2148073481
+CryptGenKey AT_SIGNATURE, 376 bits: 0 error 2148073481
+CryptGenKey AT_SIGNATURE, 384 bits: 1 error 12345, KP_KEYLEN 384
+CryptGenKey AT_SIGNATURE, 392 bits: 1 error 12345, KP_KEYLEN 392
+CryptGenKey AT_SIGNATURE, 512 bits: 1 error 12345, KP_KEYLEN 512
+CryptGenKey AT_SIGNATURE, 520 bits: 1 error 12345, KP_KEYLEN 520
+CryptDeriveKey RC2, 40 bits, no flag: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 40
+  KP_EFFECTIVE_KEYLEN: 1 error 12345, 40
+  KP_SALT: 1 error 12345, 11 bytes 00 00 00 00 00 00 00 00 00 00 00
+  encrypts: 1 error 12345, 8 bytes 07 c3 2c 51 07 d2 09 e6
+CryptGenKey RC2, 40 bits, no flag: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 40
+  KP_EFFECTIVE_KEYLEN: 1 error 12345, 40
+  KP_SALT: 1 error 12345, 11 bytes 
+CryptDeriveKey RC2, 40 bits, CRYPT_CREATE_SALT: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 40
+  KP_EFFECTIVE_KEYLEN: 1 error 12345, 40
+  KP_SALT: 1 error 12345, 0 bytes 
+  encrypts: 1 error 12345, 8 bytes e0 21 4c 64 8a 73 b1 5e
+CryptGenKey RC2, 40 bits, CRYPT_CREATE_SALT: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 40
+  KP_EFFECTIVE_KEYLEN: 1 error 12345, 40
+  KP_SALT: 1 error 12345, 0 bytes 
+CryptDeriveKey RC2, 40 bits, CRYPT_NO_SALT: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 40
+  KP_EFFECTIVE_KEYLEN: 1 error 12345, 40
+  KP_SALT: 1 error 12345, 0 bytes 
+  encrypts: 1 error 12345, 8 bytes e0 21 4c 64 8a 73 b1 5e
+CryptGenKey RC2, 40 bits, CRYPT_NO_SALT: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 40
+  KP_EFFECTIVE_KEYLEN: 1 error 12345, 40
+  KP_SALT: 1 error 12345, 0 bytes 
+CryptDeriveKey RC2, 40 bits, both: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 40
+  KP_EFFECTIVE_KEYLEN: 1 error 12345, 40
+  KP_SALT: 1 error 12345, 0 bytes 
+  encrypts: 1 error 12345, 8 bytes e0 21 4c 64 8a 73 b1 5e
+CryptGenKey RC2, 40 bits, both: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 40
+  KP_EFFECTIVE_KEYLEN: 1 error 12345, 40
+  KP_SALT: 1 error 12345, 0 bytes 
+CryptDeriveKey RC2, no length, no flag: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 128
+  KP_EFFECTIVE_KEYLEN: 1 error 12345, 128
+  KP_SALT: 1 error 12345, 0 bytes 
+  encrypts: 1 error 12345, 8 bytes 66 43 52 eb ed 4f 67 d1
+CryptGenKey RC2, no length, no flag: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 128
+  KP_EFFECTIVE_KEYLEN: 1 error 12345, 128
+  KP_SALT: 1 error 12345, 0 bytes 
+CryptDeriveKey RC2, no length, CRYPT_CREATE_SALT: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 128
+  KP_EFFECTIVE_KEYLEN: 1 error 12345, 128
+  KP_SALT: 1 error 12345, 0 bytes 
+  encrypts: 1 error 12345, 8 bytes 66 43 52 eb ed 4f 67 d1
+CryptGenKey RC2, no length, CRYPT_CREATE_SALT: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 128
+  KP_EFFECTIVE_KEYLEN: 1 error 12345, 128
+  KP_SALT: 1 error 12345, 0 bytes 
+CryptDeriveKey RC2, no length, CRYPT_NO_SALT: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 128
+  KP_EFFECTIVE_KEYLEN: 1 error 12345, 128
+  KP_SALT: 1 error 12345, 0 bytes 
+  encrypts: 1 error 12345, 8 bytes 66 43 52 eb ed 4f 67 d1
+CryptGenKey RC2, no length, CRYPT_NO_SALT: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 128
+  KP_EFFECTIVE_KEYLEN: 1 error 12345, 128
+  KP_SALT: 1 error 12345, 0 bytes 
+CryptDeriveKey RC2, no length, both: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 128
+  KP_EFFECTIVE_KEYLEN: 1 error 12345, 128
+  KP_SALT: 1 error 12345, 0 bytes 
+  encrypts: 1 error 12345, 8 bytes 66 43 52 eb ed 4f 67 d1
+CryptGenKey RC2, no length, both: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 128
+  KP_EFFECTIVE_KEYLEN: 1 error 12345, 128
+  KP_SALT: 1 error 12345, 0 bytes 
+CryptDeriveKey RC4, 40 bits, no flag: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 40
+  KP_EFFECTIVE_KEYLEN: 0 error 2148073475, 0
+  KP_SALT: 1 error 12345, 11 bytes 00 00 00 00 00 00 00 00 00 00 00
+  encrypts: 1 error 12345, 8 bytes c7 dd 65 e9 51 b9 b7 71
+CryptGenKey RC4, 40 bits, no flag: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 40
+  KP_EFFECTIVE_KEYLEN: 0 error 2148073475, 0
+  KP_SALT: 1 error 12345, 11 bytes 
+CryptDeriveKey RC4, 40 bits, CRYPT_CREATE_SALT: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 40
+  KP_EFFECTIVE_KEYLEN: 0 error 2148073475, 0
+  KP_SALT: 1 error 12345, 0 bytes 
+  encrypts: 1 error 12345, 8 bytes d3 b4 2b 7c 53 cb 8d 73
+CryptGenKey RC4, 40 bits, CRYPT_CREATE_SALT: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 40
+  KP_EFFECTIVE_KEYLEN: 0 error 2148073475, 0
+  KP_SALT: 1 error 12345, 0 bytes 
+CryptDeriveKey RC4, 40 bits, CRYPT_NO_SALT: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 40
+  KP_EFFECTIVE_KEYLEN: 0 error 2148073475, 0
+  KP_SALT: 1 error 12345, 0 bytes 
+  encrypts: 1 error 12345, 8 bytes d3 b4 2b 7c 53 cb 8d 73
+CryptGenKey RC4, 40 bits, CRYPT_NO_SALT: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 40
+  KP_EFFECTIVE_KEYLEN: 0 error 2148073475, 0
+  KP_SALT: 1 error 12345, 0 bytes 
+CryptDeriveKey RC4, 40 bits, both: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 40
+  KP_EFFECTIVE_KEYLEN: 0 error 2148073475, 0
+  KP_SALT: 1 error 12345, 0 bytes 
+  encrypts: 1 error 12345, 8 bytes d3 b4 2b 7c 53 cb 8d 73
+CryptGenKey RC4, 40 bits, both: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 40
+  KP_EFFECTIVE_KEYLEN: 0 error 2148073475, 0
+  KP_SALT: 1 error 12345, 0 bytes 
+CryptDeriveKey RC4, no length, no flag: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 128
+  KP_EFFECTIVE_KEYLEN: 0 error 2148073475, 0
+  KP_SALT: 1 error 12345, 0 bytes 
+  encrypts: 1 error 12345, 8 bytes 66 ad 5c 2b 24 40 df 36
+CryptGenKey RC4, no length, no flag: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 128
+  KP_EFFECTIVE_KEYLEN: 0 error 2148073475, 0
+  KP_SALT: 1 error 12345, 0 bytes 
+CryptDeriveKey RC4, no length, CRYPT_CREATE_SALT: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 128
+  KP_EFFECTIVE_KEYLEN: 0 error 2148073475, 0
+  KP_SALT: 1 error 12345, 0 bytes 
+  encrypts: 1 error 12345, 8 bytes 66 ad 5c 2b 24 40 df 36
+CryptGenKey RC4, no length, CRYPT_CREATE_SALT: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 128
+  KP_EFFECTIVE_KEYLEN: 0 error 2148073475, 0
+  KP_SALT: 1 error 12345, 0 bytes 
+CryptDeriveKey RC4, no length, CRYPT_NO_SALT: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 128
+  KP_EFFECTIVE_KEYLEN: 0 error 2148073475, 0
+  KP_SALT: 1 error 12345, 0 bytes 
+  encrypts: 1 error 12345, 8 bytes 66 ad 5c 2b 24 40 df 36
+CryptGenKey RC4, no length, CRYPT_NO_SALT: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 128
+  KP_EFFECTIVE_KEYLEN: 0 error 2148073475, 0
+  KP_SALT: 1 error 12345, 0 bytes 
+CryptDeriveKey RC4, no length, both: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 128
+  KP_EFFECTIVE_KEYLEN: 0 error 2148073475, 0
+  KP_SALT: 1 error 12345, 0 bytes 
+  encrypts: 1 error 12345, 8 bytes 66 ad 5c 2b 24 40 df 36
+CryptGenKey RC4, no length, both: 1 error 12345
+  KP_KEYLEN: 1 error 12345, 128
+  KP_EFFECTIVE_KEYLEN: 0 error 2148073475, 0
+  KP_SALT: 1 error 12345, 0 bytes 
+[services]
+the manager: 1
+EnumServicesStatusEx, type 3ff: 0 error 234, needs more 1; with room: 1 error 12345, some 1, needs more 0, the types of all together 1f3
+EnumServicesStatusEx, type 30: 0 error 234, needs more 1; with room: 1 error 12345, some 1, needs more 0, the types of all together 1f0
+EnumServicesStatusEx, type 3f: 0 error 234, needs more 1; with room: 1 error 12345, some 1, needs more 0, the types of all together 1f3, more than 30 gives
+EnumServicesStatusEx, type 33f: 0 error 234, needs more 1; with room: 1 error 12345, some 1, needs more 0, the types of all together 1f3, more than 30 gives
+EnumServicesStatusEx, type ff: 0 error 234, needs more 1; with room: 1 error 12345, some 1, needs more 0, the types of all together 1f3, more than 30 gives
+EnumServicesStatusEx, type 7ff: 0 error 87, needs more 0; with room: 0 error 87, some 0, needs more 0, the types of all together 0
+EnumServicesStatusEx, type 400: 0 error 87, needs more 0; with room: 0 error 87, some 0, needs more 0, the types of all together 0
+EnumServicesStatusEx, type 800: 0 error 87, needs more 0; with room: 0 error 87, some 0, needs more 0, the types of all together 0
+EnumServicesStatusEx, type 0: 0 error 87, needs more 0; with room: 0 error 87, some 0, needs more 0, the types of all together 0
+EnumServicesStatusEx, type ffffffff: 0 error 87, needs more 0; with room: 0 error 87, some 0, needs more 0, the types of all together 0
+END

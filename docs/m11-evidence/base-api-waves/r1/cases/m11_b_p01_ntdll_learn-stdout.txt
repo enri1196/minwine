@@ -1,0 +1,112 @@
+upr.returns: 1 ok
+upr.text: [AZ\e4{\00] ok
+upr.s: 0 ok
+upr.s_text: [AZZ] ok
+upr.s_null: 22 ok
+upr.s_unterminated: 22 ok
+upr.s_unterminated_text: [\00bc] ok
+vsc.narrow: 7 ok
+vsc.wide: 7 ok
+set.count: 0 ok
+set.count_text: [xxllo\00] ok
+set.all: 0 ok
+set.all_text: [yyyyy\00] ok
+set.null: 22 ok
+set.size_zero: 22 ok
+set.wide_count: 0 ok
+set.wide_count_text: [xxxxx\0000] ok
+set.wide_all: 0 ok
+set.wide_all_text: [yyyyy\0000] ok
+set.wide_null: 22 ok
+sscan.text: 2 ok
+sscan.text_number: 12 ok
+sscan.text_text: [abc] ok
+sscan.too_small: 1 ok
+sscan.too_small_unwritten: [] FAIL (want [abc])
+sscan.char: 1 ok
+sscan.char_value: 120 ok
+sscan.wide: 2 ok
+sscan.wide_text: [abc\0000] ok
+sscan.wide_number: 7 ok
+sscan.count: 1 ok
+sscan.count_number: 123 ok
+sscan.wide_count: 1 ok
+sscan.wide_count_number: 98 ok
+sscan.i32: 1 ok
+sscan.i32_number: 1229782942255939532 ok
+sscan.i32_hexadecimal: 1 ok
+sscan.i32_hexadecimal_number: 1229782937960972370 ok
+str.empty_needle: 0 ok
+str.empty_both: 0 ok
+str.wide_empty_both: 0 ok
+str.ncat_null_src: 22 ok
+str.ncat_count_zero: 0 ok
+str.ncat_text: [] FAIL (want [ab])
+str.cat_unterminated: 22 ok
+str.zero_append: 0 ok
+str.zero_append_text: 1 ok
+str.zero_copy: 0 ok
+str.zero_copy_text: 0 ok
+str.zero_nowhere: 0 ok
+str.wide_cat_null_src: 22 ok
+str.sized_copies_wrong: 0 ok
+str.sized_appends_wrong: 5 FAIL (want 0)
+str.sized_cut: 6 ok
+str.cat_no_end: 22 ok
+str.wide_cat_no_end: 22 ok
+str.cat_no_end_text: 0 FAIL (want 96)
+num.base: 0 ok
+num.base_end: 1 ok
+num.wide_base: 0 ok
+num.wide_base_end: 1 ok
+num.null: 0 ok
+num.null_end: 1 ok
+num.unsigned: 4294967295 ok
+num.unsigned_negative: 1 FAIL (want 4294967295)
+num.unsigned_wide_negative: 1 FAIL (want 4294967295)
+num.unsigned_64_negative: 1 FAIL (want -1)
+fmt.length: 9 ok
+fmt.precision_and_zero: [     005|] ok
+fmt.no_n: [anb5] ok
+fmt.n_untouched: 77 ok
+fmt.no_float: [f 5] ok
+fmt.counted: [abc|wx|] ok
+fmt.s_count_zero: -1 ok
+fmt.s_count_zero_text: 0 ok
+fmt.s_truncate: -1 ok
+fmt.s_truncate_text: [abc\00] ok
+fmt.s_null: -1 ok
+fmt.s_truncate_sizes_wrong: 0 ok
+fmt.octal_zero: [0|0|  0||] ok
+fmt.pointer_sized: 50 ok
+fmt.dollar: [$3] ok
+fmt.wide_float: -1 FAIL (want 10)
+fmt.wide_float_text: [] FAIL (want [2.500000 9])
+fmt.wide_float_v: -1 FAIL (want 16)
+fmt.wide_float_v_text: [] FAIL (want [1.25e+03|0.375 z])
+fmt.wide_float_cut: -1 ok
+fmt.wide_float_cut_text: [] FAIL (want [2.5])
+fmt.wide_count_zero: -1 ok
+cls.c1_controls: 32 ok
+cls.c1_nothing_else: 0 ok
+cls.feminine_ordinal: 0 FAIL (want 1)
+cls.soft_hyphen: 0 FAIL (want 1)
+cls.superscript_two: 0 FAIL (want 1)
+cls.superscript_three: 0 FAIL (want 1)
+cls.micro_sign: 0 FAIL (want 1)
+cls.superscript_one: 0 FAIL (want 1)
+cls.masculine_ordinal: 0 FAIL (want 1)
+cls.toupper_eof: 159 FAIL (want -1)
+cls.tolower_eof: -1 ok
+cls.toupper_above_ascii_wrong: 0 ok
+cls.towupper_wrong: 0 ok
+tls.free_unallocated: 0 ok
+tls.free_unallocated_error: 87 ok
+tls.free_unallocated_in_teb: 0 ok
+tls.free_unallocated_in_teb_error: 87 ok
+tls.indexes: 1088 ok
+tls.index_63: 1 ok
+tls.errno_kept: 0 FAIL (want 23130)
+tls.values_wrong: 0 ok
+tls.same_errno: 1 ok
+failures: 21

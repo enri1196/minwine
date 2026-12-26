@@ -1,0 +1,37 @@
+twins: ok
+NtAllocateReserveObject(&apc, NULL, 0): ok
+NtAllocateReserveObject(&packet, NULL, 1): ok
+NtAllocateReserveObject(&none, NULL, 2): ok
+NtAllocateReserveObject(NULL, NULL, 0): ok
+NtAllocateReserveObject(&none, &oa, 0): ok
+NtQueueApcThreadEx(me, apc, (void *)routine, (void *)1, (void *)2, (void *)3): ok
+observe an APC reserve in use: 0xc00000f0
+not yet: ok
+the wait ends for it: ok
+run once: ok
+NtQueueApcThreadEx(me, apc, (void *)routine, (void *)4, (void *)5, (void *)6): ok
+run again: ok
+NtQueueApcThreadEx(me, packet, (void *)routine, NULL, NULL, NULL): ok
+NtQueueApcThreadEx(me, event, (void *)routine, NULL, NULL, NULL): ok
+NtSetIoCompletionEx(port, packet, (void *)7, (void *)8, OK, 9): ok
+NtSetIoCompletionEx(port, packet, (void *)7, (void *)8, OK, 9): ok
+the packet: ok
+only one: ok
+NtSetIoCompletionEx(port, packet, (void *)1, NULL, OK, 0): ok
+NtSetIoCompletionEx(port, apc, NULL, NULL, OK, 0): ok
+NtSetIoCompletionEx(port, event, NULL, NULL, OK, 0): ok
+NtSetIoCompletionEx(port, STALE_HANDLE, NULL, NULL, OK, 0): ok
+the second packet: ok
+the PEB's session: ok
+NtOpenSession(&h, 1, &oa): ok
+observe the right to change it: 0x0
+status 0xc00000f4, not 0xc000000d: NtNotifyChangeSession(h, 1, &now, 0, 3, 3, payload, sizeof payload): FAIL
+NtNotifyChangeSession(h, 1, &now, 0, 3, 3, NULL, 0): ok
+NtOpenSession(&h, 1, &oa): ok
+NtOpenSession(NULL, 1, &oa): ok
+status 0xc0000022, not 0x00000000: NtAcquireProcessActivityReference(&a, GetCurrentProcess(), 0): FAIL
+closed: FAIL
+observe another activity: 0xc00000f1
+status 0xc0000022, not 0xc0000008: NtAcquireProcessActivityReference(&a, STALE_HANDLE, 0): FAIL
+status 0xc0000022, not 0xc0000024: NtAcquireProcessActivityReference(&a, GetCurrentThread(), 0): FAIL
+failures: 5

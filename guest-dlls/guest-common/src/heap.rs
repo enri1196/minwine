@@ -51,6 +51,12 @@ pub trait Imports: 'static {
     fn rtl_free_heap(heap: u64, flags: u32, block: u64);
 }
 
+/// Does a `SIZE_T` hold `len`? The imports take 32 bits of a size on x86,
+/// where a computed length may need more; it is refused before the call.
+const fn fits(len: u64) -> bool {
+    len <= usize::MAX as u64
+}
+
 /// The process heap's handle (`PEB.ProcessHeap`).
 pub fn process_heap() -> u64 {
     nt_types::wide(crate::field!(ptr::peb(), Peb.process_heap).read())
@@ -61,6 +67,9 @@ struct Raw<I>(PhantomData<fn() -> I>);
 
 impl<I: Imports> RawHeap for Raw<I> {
     fn alloc(&self, size: u64, zeroed: bool) -> u64 {
+        if !fits(size) {
+            return 0;
+        }
         I::rtl_allocate_heap(process_heap(), if zeroed { HEAP_ZERO_MEMORY } else { 0 }, size)
     }
     fn free(&self, block: u64) {
@@ -372,7 +381,7 @@ impl<F: Family> Block<F> {
     /// A block of `len` bytes allocated with `flags`; `None` without
     /// memory.
     pub fn with_flags(flags: u32, len: u64) -> Option<Self> {
-        Self::from_raw(F::allocate(flags, len))
+        if fits(len) { Self::from_raw(F::allocate(flags, len)) } else { None }
     }
 
     /// A block of `len` bytes, its contents undefined; `None` without
@@ -437,6 +446,9 @@ impl<F: Family> Block<F> {
     /// Resize the block to `len` bytes with `flags`; false, and the block
     /// unchanged, when it cannot be.
     pub fn reallocate(&mut self, flags: u32, len: u64) -> bool {
+        if !fits(len) {
+            return false;
+        }
         match NonZeroU64::new(F::reallocate(self.raw.get(), flags, len)) {
             Some(raw) => {
                 self.raw = raw;
@@ -697,6 +709,9 @@ impl<I: PageImports> VirtualRegion<I> {
     /// `len` bytes, rounded up to whole pages, zeroed by the kernel; the
     /// status when they cannot be had.
     pub fn commit(len: u64) -> Result<Self, NtStatus> {
+        if !fits(len) {
+            return Err(NtStatus::NO_MEMORY);
+        }
         let (mut base, mut size) = (0u64, len);
         let s = I::allocate(
             nt_types::Handle::CURRENT_PROCESS.0,

@@ -33,7 +33,7 @@ use nt_types::file::OBJ_CASE_INSENSITIVE;
 use nt_types::sync::{OBJ_OPENIF, job, process as pr};
 use nt_types::{Handle, NtStatus};
 
-use crate::family::{Family, MemberRef, Started};
+use crate::family::{Family, MemberRef};
 use crate::process::{ChildProcess, Proc};
 use crate::waits::{Named, Use, new_entry, object_name};
 use crate::{NtLayer, Object};
@@ -108,27 +108,19 @@ impl JobCore {
             st.members.iter().map(|m| (m.child.clone(), m.outside.clone())).collect::<Vec<_>>()
         };
         let follow = self.flags() & (job::LIMIT_BREAKAWAY_OK | job::LIMIT_SILENT_BREAKAWAY_OK) == 0;
-        let mut parents = Vec::new();
-        let mut done: Vec<MemberRef> = Vec::new();
-        for (c, outside) in &members {
-            // Taken before the kill, which frees its slot.
-            if follow
-                && let Some(member) = family.and_then(|f| f.live_member_of_pid(c.pid))
-                && let Some(ticks) = sys::process::live_start_ticks(member.host_pid)
-            {
-                parents.push(Started { member, ticks });
-                done.push(member);
-            }
-            done.extend(outside);
+        let family = family.filter(|_| follow);
+        // Before the first kill, which frees a creator's slot.
+        let created = family.map_or_else(Vec::new, |f| {
+            let roots: Vec<u32> = members.iter().map(|(c, _)| c.pid).collect();
+            let outside: Vec<MemberRef> = members.iter().flat_map(|(_, outside)| outside).copied().collect();
+            f.end_tree(&roots, &outside, code)
+        });
+        for (c, _) in &members {
             let _ = c.terminate(code);
         }
-        let Some(f) = family else { return };
-        while !parents.is_empty() {
-            parents = f.children_of(&parents);
-            parents.retain(|s| !done.iter().any(|d| (d.index, d.generation) == (s.member.index, s.member.generation)));
-            for s in &parents {
-                f.kill_member(&s.member, code);
-                done.push(s.member);
+        if let Some(f) = family {
+            for m in &created {
+                f.kill_member(m);
             }
         }
     }
@@ -230,15 +222,7 @@ pub(crate) fn assign(b: &mut NtLayer, job_h: Handle, process: Handle) -> Result<
             if !c.running() {
                 return Err(NtStatus::PROCESS_IS_TERMINATING);
             }
-            let has: Vec<MemberRef> = b
-                .engine
-                .family()
-                .and_then(|f| {
-                    let member = f.live_member_of_pid(c.pid)?;
-                    let ticks = sys::process::live_start_ticks(member.host_pid)?;
-                    Some(f.children_of(&[Started { member, ticks }]).iter().map(|s| s.member).collect())
-                })
-                .unwrap_or_default();
+            let has = b.engine.family().map_or_else(Vec::new, |f| f.children_of(c.pid));
             j.core.add(&c, &has);
         }
     }

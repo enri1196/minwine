@@ -2172,7 +2172,9 @@ guests.
   handle does not transfer.
 - **The family arena (D272, D276, D277; `crates/nt-layer/src/family.rs`).**
   Since D537 it is the prefix object region, `<prefix>/run/objects`
-  (`MWFAMLY8`, layout version 8 since D1067: header words 160 to 184 hold
+  (`MWFAMLY9`, layout version 9: a member slot's word 16 is its creator's
+  Windows process id, 0 for a root, not the creator's slot, which another
+  process may have by then; header words 160 to 184 (D1067) hold
   the marks of the member, object, waiter, association, name, window and
   posted-record tables, the end of the part in use, where every walk of the
   table stops; since D655 a member slot is 40 bytes, its
