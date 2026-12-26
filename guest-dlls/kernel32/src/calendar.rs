@@ -1,19 +1,17 @@
-//! kernel32's calendar functions (D1279): dates of the supported calendars
-//! in CALDATETIME structures. They are kernel32's own code on Windows 26100
-//! (native run 49113584341) and kernelbase does not export them. The
-//! calendars themselves are `crt::calsys`.
+//! kernel32's calendar functions (D1279, D1334): dates of the supported
+//! calendars in CALDATETIME structures. They are kernel32's own code on
+//! Windows 26100 (native run 49113584341) and kernelbase does not export
+//! them. The calendars themselves are `crt::calsys`.
 //!
-//! Learn documents nine of them and the structure; the parameters of
+//! Learn documents nine of them and the structure. The parameters of
 //! `CompareCalendarDates`, `GetCalendarDateFormat`, `GetCalendarDaysInMonth`,
 //! `GetCalendarDifferenceInDays`, `GetCalendarMonthsInYear`,
-//! `IsCalendarLeapDay` and `IsCalendarLeapMonth` are inferred from those, the
-//! .NET calendar methods and the size of their x86 arguments.
-//!
-//! Learn's `ERROR_DATE_OUT_OF_RANGE` has no value in the SDK's headers: a
-//! date out of a calendar's range is `ERROR_INVALID_PARAMETER` too.
+//! `IsCalendarLeapDay` and `IsCalendarLeapMonth`, and every error below, are
+//! what native run 51923981536 (probe `text`) showed, unless a function says
+//! "inferred".
 
 use crt::calendar::{civil_from_days, days_from_civil};
-use crt::calsys::{self, CalDate, Calendar, TICKS_PER_SECOND, Unit};
+use crt::calsys::{self, CalDate, Calendar, Error, TICKS_PER_SECOND, Unit};
 use crt::nls;
 use guest_common::log::Once;
 use guest_common::ptr::{self, GuestPtr};
@@ -24,121 +22,146 @@ use crate::imports;
 
 const ERROR_INVALID_PARAMETER: u32 = 87;
 const ERROR_INSUFFICIENT_BUFFER: u32 = 122;
-const ERROR_CALL_NOT_IMPLEMENTED: u32 = 120;
+/// Learn's name; the SDK's headers do not give its value.
+const ERROR_DATE_OUT_OF_RANGE: u32 = 288;
 const ERROR_INVALID_FLAGS: u32 = 1004;
 
-const TICKS_PER_MINUTE: i64 = 60 * TICKS_PER_SECOND as i64;
-const TICKS_PER_HOUR: i64 = 60 * TICKS_PER_MINUTE;
-
-/// `CAL_UMALQURA`, which Learn lists and minwine has no table for.
+const CAL_GREGORIAN: u32 = 1;
+const CAL_GREGORIAN_US: u32 = 2;
+const CAL_JAPAN: u32 = 3;
+const CAL_HIJRI: u32 = 6;
+const CAL_HEBREW: u32 = 8;
+/// `CAL_PERSIAN` and `CAL_UMALQURA`, which minwine has no table for.
+const CAL_PERSIAN: u32 = 22;
 const CAL_UMALQURA: u32 = 23;
 static SAID: Once = Once::new();
 
-/// The calendar of an identifier.
-fn known(id: u32) -> Option<Calendar> {
-    if id == CAL_UMALQURA {
-        SAID.log(1, &[b"kernel32 calendars: CAL_UMALQURA is not supported"]);
+/// The error of a refused date.
+fn code(e: Error) -> u32 {
+    match e {
+        Error::Invalid => ERROR_INVALID_PARAMETER,
+        Error::Range => ERROR_DATE_OUT_OF_RANGE,
     }
-    Calendar::new(id)
 }
 
-/// The structure for `ticks` of `day`.
-fn structure(id: u32, calendar: &Calendar, day: i64, ticks: i64) -> Option<CalDateTime> {
-    let d = calendar.date(day).ok()?;
-    Some(CalDateTime {
-        calendar: id,
-        era: d.era,
-        year: d.year,
-        month: d.month,
-        day: d.day,
-        day_of_week: calsys::weekday(day),
-        hour: (ticks / TICKS_PER_HOUR) as u32,
-        minute: (ticks % TICKS_PER_HOUR / TICKS_PER_MINUTE) as u32,
-        second: (ticks % TICKS_PER_MINUTE / i64::from(TICKS_PER_SECOND)) as u32,
-        tick: (ticks % i64::from(TICKS_PER_SECOND)) as u32,
-    })
+/// The calendar of an identifier.
+fn known(id: u32) -> Result<Calendar, u32> {
+    if matches!(id, CAL_PERSIAN | CAL_UMALQURA) {
+        SAID.log(1, &[b"kernel32 calendars: CAL_PERSIAN and CAL_UMALQURA are not supported"]);
+    }
+    Calendar::new(id).ok_or(ERROR_INVALID_PARAMETER)
 }
 
-/// The calendar, the day and the ticks of the day; the day of the week is
-/// not read.
-fn read(at: u64) -> Option<(CalDateTime, Calendar, i64, i64)> {
+/// `c` with its date and day of the week those of `day`.
+fn on(c: CalDateTime, calendar: &Calendar, day: i64) -> Result<CalDateTime, u32> {
+    let d = calendar.date(day).map_err(code)?;
+    Ok(CalDateTime { era: d.era, year: d.year, month: d.month, day: d.day, day_of_week: calsys::weekday(day), ..c })
+}
+
+/// The structure at `at`, its calendar and what `day` makes of its date.
+fn read_with(
+    at: u64,
+    day: impl Fn(&Calendar, &CalDate, u32) -> Result<i64, Error>,
+) -> Result<(CalDateTime, Calendar, i64), u32> {
     if at == 0 {
-        return None;
+        return Err(ERROR_INVALID_PARAMETER);
     }
     let c = GuestPtr::<CalDateTime>::new(at).read();
     let calendar = known(c.calendar)?;
-    let day = calendar.day(&CalDate { era: c.era, year: c.year, month: c.month, day: c.day }).ok()?;
+    let date = CalDate { era: c.era, year: c.year, month: c.month, day: c.day };
+    let day = day(&calendar, &date, c.day_of_week).map_err(code)?;
     if c.hour > 23 || c.minute > 59 || c.second > 59 || c.tick >= TICKS_PER_SECOND {
-        return None;
+        return Err(ERROR_INVALID_PARAMETER);
     }
-    let ticks = i64::from(c.hour) * TICKS_PER_HOUR
-        + i64::from(c.minute) * TICKS_PER_MINUTE
-        + i64::from(c.second) * i64::from(TICKS_PER_SECOND)
-        + i64::from(c.tick);
-    Some((c, calendar, day, ticks))
+    Ok((c, calendar, day))
 }
 
-/// TRUE, or FALSE with `ERROR_INVALID_PARAMETER`.
-fn done(ok: Option<()>) -> u32 {
-    if ok.is_none() {
-        imports::SetLastError(ERROR_INVALID_PARAMETER);
-    }
-    u32::from(ok.is_some())
+/// The structure at `at`, its calendar and its day. A wrong day of the week
+/// is an error.
+fn read(at: u64) -> Result<(CalDateTime, Calendar, i64), u32> {
+    read_with(at, Calendar::exact_day)
 }
 
-/// The number asked for, or 0 with `ERROR_INVALID_PARAMETER`.
-fn number(n: Option<u32>) -> u32 {
+/// TRUE with `ERROR_SUCCESS`, or FALSE with the error.
+fn done(r: Result<(), u32>) -> u32 {
+    imports::SetLastError(r.err().unwrap_or(0));
+    u32::from(r.is_ok())
+}
+
+/// The number asked for with `ERROR_SUCCESS`, or 0 with the error.
+fn number(n: Result<u32, u32>) -> u32 {
     done(n.map(|_| ()));
     n.unwrap_or(0)
 }
 
-/// The answer of a BOOL question: a FALSE that is an answer leaves
-/// `ERROR_SUCCESS`, so that it can be told from a failure (inferred).
-fn answer(yes: Option<bool>) -> u32 {
-    if yes == Some(false) {
-        imports::SetLastError(0);
-    }
-    number(yes.map(u32::from))
-}
-
 /// `BOOL ConvertSystemTimeToCalDateTime(const SYSTEMTIME *lpSysTime, CALID
-/// calId, LPCALDATETIME lpCalDateTime)` (Learn).
+/// calId, LPCALDATETIME lpCalDateTime)` (Learn). The SYSTEMTIME's day of the
+/// week must be right, but for the Hijri calendar, which takes it as it is
+/// and counts February 30 as the day after the 29th. A date before 1601 is
+/// out of range (that it is refused is observed, the error is inferred).
 #[unsafe(no_mangle)]
 pub extern "system" fn ConvertSystemTimeToCalDateTime(st: Ptr, id: u32, out: Ptr) -> u32 {
     let (st, out) = (nt_types::wide(st), nt_types::wide(out));
     let convert = || {
         let calendar = known(id)?;
         if st == 0 || out == 0 {
-            return None;
+            return Err(ERROR_INVALID_PARAMETER);
         }
         let t = GuestPtr::<SystemTime>::new(st).read();
-        nls::date(t.year, t.month, t.day)?;
+        let (year, month, d) = (t.year.into(), t.month.into(), t.day.into());
         if !nls::valid_time(t.hour, t.minute, t.second, t.milliseconds) {
-            return None;
+            return Err(ERROR_INVALID_PARAMETER);
         }
-        let day = days_from_civil(i64::from(t.year), i64::from(t.month), i64::from(t.day));
-        let ticks = i64::from(t.hour) * TICKS_PER_HOUR
-            + i64::from(t.minute) * TICKS_PER_MINUTE
-            + i64::from(t.second) * i64::from(TICKS_PER_SECOND)
-            + i64::from(t.milliseconds) * i64::from(TICKS_PER_SECOND / 1000);
-        GuestPtr::<CalDateTime>::new(out).write(structure(id, &calendar, day, ticks)?);
-        Some(())
+        let day = if id == CAL_HIJRI {
+            if !(1..=12).contains(&t.month) || !(1..=31).contains(&t.day) {
+                return Err(ERROR_INVALID_PARAMETER);
+            }
+            days_from_civil(year, month, d)
+        } else {
+            let date = CalDate { era: 1, year: t.year.into(), month: t.month.into(), day: t.day.into() };
+            known(CAL_GREGORIAN)?.exact_day(&date, t.day_of_week.into()).map_err(code)?
+        };
+        if t.year < 1601 {
+            return Err(ERROR_DATE_OUT_OF_RANGE);
+        }
+        let time = CalDateTime {
+            calendar: id,
+            era: 0,
+            year: 0,
+            month: 0,
+            day: 0,
+            day_of_week: 0,
+            hour: t.hour.into(),
+            minute: t.minute.into(),
+            second: t.second.into(),
+            tick: u32::from(t.milliseconds) * (TICKS_PER_SECOND / 1000),
+        };
+        let mut c = on(time, &calendar, day)?;
+        if id == CAL_HIJRI {
+            c.day_of_week = t.day_of_week.into();
+        }
+        GuestPtr::<CalDateTime>::new(out).write(c);
+        Ok(())
     };
     done(convert())
 }
 
 /// `BOOL ConvertCalDateTimeToSystemTime(const LPCALDATETIME lpCalDateTime,
 /// SYSTEMTIME *lpSysTime)` (Learn): the ticks below a millisecond are dropped
-/// (inferred).
+/// (inferred). `ERROR_DATE_OUT_OF_RANGE` is a date before 1601 alone, not one
+/// its calendar does not have.
 #[unsafe(no_mangle)]
 pub extern "system" fn ConvertCalDateTimeToSystemTime(date: Ptr, st: Ptr) -> u32 {
     let (date, st) = (nt_types::wide(date), nt_types::wide(st));
     let convert = || {
-        let (c, _, day, _) = read(date)?;
+        let (c, _, day) = read(date).map_err(|_| ERROR_INVALID_PARAMETER)?;
         if st == 0 {
-            return None;
+            return Err(ERROR_INVALID_PARAMETER);
         }
         let (year, month, d) = civil_from_days(day);
+        if year < 1601 {
+            return Err(ERROR_DATE_OUT_OF_RANGE);
+        }
         let t = SystemTime {
             year: year as u16,
             month: month as u16,
@@ -150,123 +173,148 @@ pub extern "system" fn ConvertCalDateTimeToSystemTime(date: Ptr, st: Ptr) -> u32
             milliseconds: (c.tick / (TICKS_PER_SECOND / 1000)) as u16,
         };
         GuestPtr::<SystemTime>::new(st).write(t);
-        Some(())
+        Ok(())
     };
     done(convert())
 }
 
 /// `BOOL UpdateCalendarDayOfWeek(LPCALDATETIME lpCalDateTime)` (Learn): the
-/// day is 0 for Sunday, as SYSTEMTIME's (inferred).
+/// day is 0 for Sunday, as SYSTEMTIME's.
 #[unsafe(no_mangle)]
 pub extern "system" fn UpdateCalendarDayOfWeek(date: Ptr) -> u32 {
     let date = nt_types::wide(date);
-    done(read(date).map(|(mut c, _, day, _)| {
+    done(read_with(date, |calendar, date, _| calendar.day(date)).map(|(mut c, _, day)| {
         c.day_of_week = calsys::weekday(day);
         GuestPtr::<CalDateTime>::new(date).write(c);
     }))
 }
 
 /// `BOOL AdjustCalendarDate(LPCALDATETIME lpCalDateTime, CALDATETIME_DATEUNIT
-/// calUnit, INT amount)` (Learn): `EraUnit` and values that are no unit are
-/// `ERROR_INVALID_PARAMETER` (inferred). A failure leaves the date as it was.
+/// calUnit, INT amount)` (Learn): a unit other than years, months, weeks and
+/// days is FALSE without an error. A failure leaves the date as it was.
 #[unsafe(no_mangle)]
 pub extern "system" fn AdjustCalendarDate(date: Ptr, unit: u32, amount: i32) -> u32 {
     let date = nt_types::wide(date);
     let adjust = || {
-        let (c, calendar, day, ticks) = read(date)?;
-        let (day, ticks) = calendar.adjust(day, ticks, Unit::new(unit)?, amount).ok()?;
-        GuestPtr::<CalDateTime>::new(date).write(structure(c.calendar, &calendar, day, ticks)?);
-        Some(())
+        let (c, calendar, day) = read(date)?;
+        let day = calendar.adjust(day, Unit::new(unit).ok_or(0u32)?, amount).map_err(code)?;
+        GuestPtr::<CalDateTime>::new(date).write(on(c, &calendar, day)?);
+        Ok(())
     };
     done(adjust())
 }
 
 /// `BOOL GetCalendarSupportedDateRange(CALID Calendar, LPCALDATETIME
 /// lpCalMinDateTime, LPCALDATETIME lpCalMaxDateTime)` (Learn): the first
-/// moment and the last.
+/// moment and the last. Success sets the last error for Japan alone.
 #[unsafe(no_mangle)]
 pub extern "system" fn GetCalendarSupportedDateRange(id: u32, min: Ptr, max: Ptr) -> u32 {
     let (min, max) = (nt_types::wide(min), nt_types::wide(max));
     let range = || {
         let calendar = known(id)?;
         if min == 0 || max == 0 {
-            return None;
+            return Err(ERROR_INVALID_PARAMETER);
         }
         let (first, last) = calendar.range();
-        GuestPtr::<CalDateTime>::new(min).write(structure(id, &calendar, first, 0)?);
-        GuestPtr::<CalDateTime>::new(max).write(structure(id, &calendar, last, 24 * TICKS_PER_HOUR - 1)?);
-        Some(())
+        let start = CalDateTime {
+            calendar: id,
+            era: 0,
+            year: 0,
+            month: 0,
+            day: 0,
+            day_of_week: 0,
+            hour: 0,
+            minute: 0,
+            second: 0,
+            tick: 0,
+        };
+        let end = CalDateTime { hour: 23, minute: 59, second: 59, tick: TICKS_PER_SECOND - 1, ..start };
+        GuestPtr::<CalDateTime>::new(min).write(on(start, &calendar, first)?);
+        GuestPtr::<CalDateTime>::new(max).write(on(end, &calendar, last)?);
+        Ok(())
     };
-    done(range())
+    match range() {
+        Ok(()) if id != CAL_JAPAN => 1,
+        r => done(r),
+    }
 }
 
-/// `UINT GetCalendarDaysInMonth(CALID, UINT year, UINT month, UINT era)`
-/// (inferred): 0 is a failure.
-#[unsafe(no_mangle)]
-pub extern "system" fn GetCalendarDaysInMonth(id: u32, year: u32, month: u32, era: u32) -> u32 {
-    number(known(id).and_then(|c| c.days_in_month(year, month, era).ok()))
-}
-
-/// `UINT GetCalendarMonthsInYear(CALID, UINT year, UINT era)` (inferred): 0
+/// `UINT GetCalendarDaysInMonth(CALID, UINT month, UINT year, UINT era)`: 0
 /// is a failure.
 #[unsafe(no_mangle)]
+pub extern "system" fn GetCalendarDaysInMonth(id: u32, month: u32, year: u32, era: u32) -> u32 {
+    number(known(id).and_then(|c| c.days_in_month(year, month, era).map_err(code)))
+}
+
+/// `UINT GetCalendarMonthsInYear(CALID, UINT year, UINT era)`: 0 is a
+/// failure. Success sets the last error for the Hebrew calendar and leaves
+/// it for the Gregorian one, and so for the others with 12 months (inferred).
+#[unsafe(no_mangle)]
 pub extern "system" fn GetCalendarMonthsInYear(id: u32, year: u32, era: u32) -> u32 {
-    number(known(id).and_then(|c| c.months_in_year(year, era).ok()))
+    match known(id).and_then(|c| c.months_in_year(year, era).map_err(code)) {
+        Ok(n) if id != CAL_HEBREW => n,
+        r => number(r),
+    }
 }
 
 /// `BOOL IsCalendarLeapYear(CALID calId, UINT year, UINT era)` (Learn).
 #[unsafe(no_mangle)]
 pub extern "system" fn IsCalendarLeapYear(id: u32, year: u32, era: u32) -> u32 {
-    answer(known(id).and_then(|c| c.is_leap_year(year, era).ok()))
+    number(known(id).and_then(|c| c.is_leap_year(year, era).map(u32::from).map_err(code)))
 }
 
-/// `BOOL IsCalendarLeapMonth(CALID, UINT year, UINT month, UINT era)`
-/// (inferred).
+/// `BOOL IsCalendarLeapMonth(CALID, UINT month, UINT year, UINT era)`.
 #[unsafe(no_mangle)]
-pub extern "system" fn IsCalendarLeapMonth(id: u32, year: u32, month: u32, era: u32) -> u32 {
-    answer(known(id).and_then(|c| c.is_leap_month(year, month, era).ok()))
+pub extern "system" fn IsCalendarLeapMonth(id: u32, month: u32, year: u32, era: u32) -> u32 {
+    number(known(id).and_then(|c| c.is_leap_month(year, month, era).map(u32::from).map_err(code)))
 }
 
-/// `BOOL IsCalendarLeapDay(CALID, UINT year, UINT month, UINT day, UINT
-/// era)` (inferred).
+/// `BOOL IsCalendarLeapDay(CALID, UINT day, UINT month, UINT year, UINT
+/// era)`. That the day comes before the month is inferred from the order of
+/// the others.
 #[unsafe(no_mangle)]
-pub extern "system" fn IsCalendarLeapDay(id: u32, year: u32, month: u32, day: u32, era: u32) -> u32 {
-    answer(known(id).and_then(|c| c.is_leap_day(year, month, day, era).ok()))
+pub extern "system" fn IsCalendarLeapDay(id: u32, day: u32, month: u32, year: u32, era: u32) -> u32 {
+    number(known(id).and_then(|c| c.is_leap_day(year, month, day, era).map(u32::from).map_err(code)))
 }
 
-/// `DWORD ConvertNLSDayOfWeekToWin32DayOfWeek(DWORD)` (inferred): the day
+/// `DWORD ConvertNLSDayOfWeekToWin32DayOfWeek(DWORD)`: the day
 /// `LOCALE_IFIRSTDAYOFWEEK` counts from Monday as SYSTEMTIME counts it from
-/// Sunday.
+/// Sunday; -1 for no day.
 #[unsafe(no_mangle)]
 pub extern "system" fn ConvertNLSDayOfWeekToWin32DayOfWeek(day: u32) -> u32 {
-    calsys::win32_day_of_week(day)
+    calsys::win32_day_of_week(day).unwrap_or_else(|| {
+        imports::SetLastError(ERROR_INVALID_PARAMETER);
+        u32::MAX
+    })
 }
 
-/// Two dates, which may be of different calendars.
-fn pair(a: u64, b: u64) -> Option<[(i64, i64); 2]> {
-    let (_, _, day, ticks) = read(a)?;
-    let (_, _, day2, ticks2) = read(b)?;
-    Some([(day, ticks), (day2, ticks2)])
+/// The days of two dates, which must be of one calendar.
+fn pair(a: u64, b: u64, result: u64) -> Result<[i64; 2], u32> {
+    let ((a, _, day), (b, _, day2)) = (read(a)?, read(b)?);
+    if a.calendar != b.calendar || result == 0 {
+        return Err(ERROR_INVALID_PARAMETER);
+    }
+    Ok([day, day2])
 }
 
 /// `BOOL CompareCalendarDates(const LPCALDATETIME, const LPCALDATETIME,
-/// LPINT)` (inferred): -1, 0 or 1 as the first is earlier, the same moment
-/// or later.
+/// LPINT)`: -1, 0 or 1 as the first day is earlier, the same or later. The
+/// times do not count.
 #[unsafe(no_mangle)]
 pub extern "system" fn CompareCalendarDates(a: Ptr, b: Ptr, result: Ptr) -> u32 {
     let result = nt_types::wide(result);
-    let dates = pair(nt_types::wide(a), nt_types::wide(b)).filter(|_| result != 0);
-    done(dates.map(|[a, b]| ptr::write_u32(result, a.cmp(&b) as i32 as u32)))
+    let days = pair(nt_types::wide(a), nt_types::wide(b), result);
+    done(days.map(|[a, b]| ptr::write_u32(result, a.cmp(&b) as i32 as u32)))
 }
 
 /// `BOOL GetCalendarDifferenceInDays(const LPCALDATETIME, const
-/// LPCALDATETIME, LPINT)` (inferred): the days from the first to the second,
-/// without their times.
+/// LPCALDATETIME, LPINT)`: the days from the first to the second, without
+/// their times.
 #[unsafe(no_mangle)]
 pub extern "system" fn GetCalendarDifferenceInDays(a: Ptr, b: Ptr, days: Ptr) -> u32 {
-    let days = nt_types::wide(days);
-    let dates = pair(nt_types::wide(a), nt_types::wide(b)).filter(|_| days != 0);
-    done(dates.map(|[(a, _), (b, _)]| ptr::write_u32(days, (b - a) as i32 as u32)))
+    let out = nt_types::wide(days);
+    let days = pair(nt_types::wide(a), nt_types::wide(b), out);
+    done(days.map(|[a, b]| ptr::write_u32(out, (b - a) as i32 as u32)))
 }
 
 const DATE_SHORTDATE: u32 = 0x1;
@@ -277,10 +325,21 @@ const DATE_RTLREADING: u32 = 0x20;
 const LOCALE_NOUSEROVERRIDE: u32 = 0x8000_0000;
 const LOCALE_INVARIANT: u32 = 0x7f;
 
+/// LEFT-TO-RIGHT MARK and RIGHT-TO-LEFT MARK.
+const MARKS: [u16; 2] = [0x200e, 0x200f];
+
 /// The body of `GetCalendarDateFormat` and `Ex` for a locale minwine has:
-/// the picture, or the locale's for the flags, with the date's calendar.
-fn date_format(lcid: u32, flags: u32, date: u64, fmt: u64, buf: u64, cch: i32) -> Result<i32, u32> {
+/// the picture, or the locale's for the flags. The date is looked at before
+/// the flags. A calendar the locale does not have is
+/// `ERROR_INVALID_PARAMETER`: English (United States) has the two Gregorian
+/// ones, and of the invariant locale only the first is known.
+fn date_format(lcid: u32, flags: u32, date: u64, fmt: u64, buf: u64, cch: i32) -> Result<(), u32> {
     if cch < 0 || (buf == 0 && cch > 0) {
+        return Err(ERROR_INVALID_PARAMETER);
+    }
+    let (c, _, _) = read(date)?;
+    let us = c.calendar == CAL_GREGORIAN_US && lcid != LOCALE_INVARIANT;
+    if c.calendar != CAL_GREGORIAN && !us {
         return Err(ERROR_INVALID_PARAMETER);
     }
     let kind = flags & (DATE_SHORTDATE | DATE_LONGDATE | DATE_YEARMONTH);
@@ -292,15 +351,22 @@ fn date_format(lcid: u32, flags: u32, date: u64, fmt: u64, buf: u64, cch: i32) -
     {
         return Err(ERROR_INVALID_FLAGS);
     }
-    let (_, calendar, day, _) = read(date).ok_or(ERROR_INVALID_PARAMETER)?;
-    let parts = calendar.parts(day).map_err(|_| ERROR_INVALID_PARAMETER)?;
-    // No reading marks are retained, as GetDateFormatEx (D183).
-    if reading != 0 {
-        return Err(ERROR_CALL_NOT_IMPLEMENTED);
-    }
+    let mut parts = nls::Parts::english(c.year, c.month, c.day, c.day_of_week as u16);
+    // Learn: a one-digit year is written with a zero.
+    parts.year_digits = 2;
+    parts.mark = match reading {
+        DATE_LTRREADING => MARKS[0],
+        DATE_RTLREADING => MARKS[1],
+        _ => 0,
+    };
     let mut own = [0u16; 80];
-    if fmt == 0 && lcid == LOCALE_INVARIANT {
+    if fmt == 0 && (us || lcid == LOCALE_INVARIANT) {
+        // The second calendar's are the first of `EnumDateFormatsExEx`
+        // (inferred).
         let text = match kind {
+            DATE_LONGDATE if us => nls::US_LONG_DATES[0],
+            DATE_YEARMONTH if us => nls::US_YEAR_MONTH,
+            _ if us => nls::US_SHORT_DATES[0],
             DATE_LONGDATE => nls::INVARIANT_LONG_DATE,
             DATE_YEARMONTH => nls::INVARIANT_YEAR_MONTH,
             _ => nls::INVARIANT_SHORT_DATE,
@@ -323,9 +389,6 @@ fn date_format(lcid: u32, flags: u32, date: u64, fmt: u64, buf: u64, cch: i32) -
     };
     let mut need = 1;
     nls::format_parts(pic, &parts, &mut |_| need += 1);
-    if cch == 0 {
-        return Ok(need);
-    }
     if cch < need {
         return Err(ERROR_INSUFFICIENT_BUFFER);
     }
@@ -336,38 +399,32 @@ fn date_format(lcid: u32, flags: u32, date: u64, fmt: u64, buf: u64, cch: i32) -
         n += 1;
     });
     out.add(n).write(0);
-    Ok(need)
-}
-
-fn count(r: Result<i32, u32>) -> i32 {
-    r.unwrap_or_else(|e| {
-        imports::SetLastError(e);
-        0
-    })
+    Ok(())
 }
 
 /// `int GetCalendarDateFormatEx(LPCWSTR lpszLocale, DWORD dwFlags, const
 /// LPCALDATETIME lpCalDateTime, LPCWSTR lpFormat, LPWSTR lpDateStr, int
-/// cchDate)` (Learn). A locale minwine does not have is
+/// cchDate)` (Learn). Windows returns TRUE, not Learn's length, and a size of
+/// 0 is one too small. A locale minwine does not have is
 /// `ERROR_INVALID_PARAMETER` (D107).
 #[unsafe(no_mangle)]
-pub extern "system" fn GetCalendarDateFormatEx(name: Ptr, flags: u32, date: Ptr, fmt: Ptr, buf: Ptr, cch: i32) -> i32 {
+pub extern "system" fn GetCalendarDateFormatEx(name: Ptr, flags: u32, date: Ptr, fmt: Ptr, buf: Ptr, cch: i32) -> u32 {
     let lcid = imports::LocaleNameToLCID(nt_types::wide(name), 0);
     if lcid == 0 {
         return 0;
     }
-    count(date_format(lcid, flags, nt_types::wide(date), nt_types::wide(fmt), nt_types::wide(buf), cch))
+    done(date_format(lcid, flags, nt_types::wide(date), nt_types::wide(fmt), nt_types::wide(buf), cch))
 }
 
-/// `int GetCalendarDateFormat(LCID, DWORD, const LPCALDATETIME, LPCWSTR,
-/// LPWSTR, int)` (inferred): `GetCalendarDateFormatEx` with an LCID.
+/// `BOOL GetCalendarDateFormat(LCID, DWORD, const LPCALDATETIME, LPCWSTR,
+/// LPWSTR, int)`: `GetCalendarDateFormatEx` with an LCID.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetCalendarDateFormat(lcid: u32, flags: u32, date: Ptr, fmt: Ptr, buf: Ptr, cch: i32) -> i32 {
+pub extern "system" fn GetCalendarDateFormat(lcid: u32, flags: u32, date: Ptr, fmt: Ptr, buf: Ptr, cch: i32) -> u32 {
     // The default locales are English (United States), 0x409.
     let lcid = match lcid {
         0 | 0x400 | 0x800 | 0x409 => 0x409,
         LOCALE_INVARIANT => LOCALE_INVARIANT,
-        _ => return count(Err(ERROR_INVALID_PARAMETER)),
+        _ => return done(Err(ERROR_INVALID_PARAMETER)),
     };
-    count(date_format(lcid, flags, nt_types::wide(date), nt_types::wide(fmt), nt_types::wide(buf), cch))
+    done(date_format(lcid, flags, nt_types::wide(date), nt_types::wide(fmt), nt_types::wide(buf), cch))
 }

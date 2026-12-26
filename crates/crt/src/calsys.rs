@@ -1,5 +1,6 @@
-//! The calendars of kernel32's CALDATETIME functions (D1279): days, months,
-//! eras and leap years of each calendar identifier, without guest memory.
+//! The calendars of kernel32's CALDATETIME functions (D1279, D1334): days,
+//! months, eras and leap years of each calendar identifier, without guest
+//! memory.
 //!
 //! The rules are those Microsoft Learn publishes on the .NET class of each
 //! calendar (`HijriCalendar`, `HebrewCalendar`, `JapaneseCalendar`, ...) and,
@@ -7,23 +8,27 @@
 //! (molad) and its four postponements. A day is a number: days since
 //! 1970-01-01, as [`crate::calendar::days_from_civil`] counts them.
 //!
-//! Um Al Qura (23) is not here: its months follow a table of observations,
-//! not a rule.
+//! What each calendar supports, and which dates are refused how, is what
+//! Windows showed (native run 51923981536, probe `text`).
+//!
+//! Um Al Qura (23) and the Persian calendar (22) are not here: the months of
+//! the one follow a table of observations, the years of the other the
+//! equinox.
 
 use crate::calendar::{civil_from_days, days_from_civil, is_leap};
-use crate::nls;
 
-/// Ticks (100 ns) in a second and in a day.
+/// Ticks (100 ns) in a second.
 pub const TICKS_PER_SECOND: u32 = 10_000_000;
-const TICKS_PER_DAY: i64 = 864_000_000_000;
 
-/// Why a date is refused. Learn gives the CALDATETIME functions one error for
-/// each: `ERROR_INVALID_PARAMETER` and `ERROR_DATE_OUT_OF_RANGE`.
+/// Why a date is refused: Learn's `ERROR_INVALID_PARAMETER` (87) and
+/// `ERROR_DATE_OUT_OF_RANGE` (288).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error {
-    /// Not a date of the calendar: no such calendar, era, month or day.
+    /// Not a date of the calendar: no such calendar, era, month or day, or
+    /// not on that day of the week.
     Invalid,
-    /// A date outside what the calendar supports.
+    /// A year or a date outside what the calendar supports. For Japan, a date
+    /// that is not the era's, too.
     Range,
 }
 
@@ -49,25 +54,23 @@ pub struct Calendar {
 }
 
 /// An era of the Japanese calendar: the base year before its first year, its
-/// first day, its name.
+/// first day.
 struct Era {
     before: i64,
     first: (i64, i64, i64),
-    name: &'static str,
 }
 
-/// Learn, "Era Handling for the Japanese Calendar" (the first days and the
-/// English names) and .NET's `JapaneseCalendar.Eras` (their numbers, 1 to 5,
-/// and Reiwa).
+/// Learn, "Era Handling for the Japanese Calendar" (the first days) and
+/// .NET's `JapaneseCalendar.Eras` (their numbers, 1 to 5, and Reiwa).
 const JAPAN: [Era; 5] = [
-    Era { before: 1867, first: (1868, 1, 1), name: "Meiji" },
-    Era { before: 1911, first: (1912, 7, 30), name: "Taisho" },
-    Era { before: 1925, first: (1926, 12, 25), name: "Showa" },
-    Era { before: 1988, first: (1989, 1, 8), name: "Heisei" },
-    Era { before: 2018, first: (2019, 5, 1), name: "Reiwa" },
+    Era { before: 1867, first: (1868, 1, 1) },
+    Era { before: 1911, first: (1912, 7, 30) },
+    Era { before: 1925, first: (1926, 12, 25) },
+    Era { before: 1988, first: (1989, 1, 8) },
+    Era { before: 2018, first: (2019, 5, 1) },
 ];
 
-/// A date in a calendar. An `era` of 0 is the calendar's current one.
+/// A date in a calendar.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CalDate {
     pub era: u32,
@@ -76,72 +79,22 @@ pub struct CalDate {
     pub day: u32,
 }
 
-/// What `AdjustCalendarDate` counts in (CALDATETIME_DATEUNIT, from 0).
+/// What `AdjustCalendarDate` counts in (CALDATETIME_DATEUNIT).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Unit {
     Year,
     Month,
     Week,
     Day,
-    Hour,
-    Minute,
-    Second,
-    Tick,
 }
 
 impl Unit {
-    /// The unit of a CALDATETIME_DATEUNIT. `EraUnit` (0) is none: no calendar
-    /// has a rule for the date some eras later.
+    /// The unit of a CALDATETIME_DATEUNIT. Windows moves a date by no other:
+    /// not by eras (0), hours, minutes, seconds or ticks (5 to 8).
     pub fn new(unit: u32) -> Option<Unit> {
-        use Unit::*;
-        [Year, Month, Week, Day, Hour, Minute, Second, Tick].get(unit.checked_sub(1)? as usize).copied()
-    }
-
-    /// For a unit within a day, its ticks.
-    fn ticks(self) -> Option<i64> {
-        Some(match self {
-            Unit::Hour => 3600 * i64::from(TICKS_PER_SECOND),
-            Unit::Minute => 60 * i64::from(TICKS_PER_SECOND),
-            Unit::Second => i64::from(TICKS_PER_SECOND),
-            Unit::Tick => 1,
-            _ => return None,
-        })
+        [Unit::Year, Unit::Month, Unit::Week, Unit::Day].get(unit.checked_sub(1)? as usize).copied()
     }
 }
-
-/// The names of the Hijri months, transliterated (Learn, `HijriCalendar`).
-const HIJRI_MONTHS: [&str; 12] = [
-    "Muharram",
-    "Safar",
-    "Rabi I",
-    "Rabi II",
-    "Jumada I",
-    "Jumada II",
-    "Rajab",
-    "Shaban",
-    "Ramadan",
-    "Shawwal",
-    "Zulkadah",
-    "Zulhijjah",
-];
-
-/// The names of the Hebrew months in a leap year, transliterated (Learn,
-/// `HebrewCalendar`); a common year has Adar for the two Adars.
-const HEBREW_MONTHS: [&str; 13] = [
-    "Tishrei",
-    "Cheshvan",
-    "Kislev",
-    "Tevet",
-    "Shevat",
-    "Adar Alef",
-    "Adar Beit",
-    "Nissan",
-    "Iyar",
-    "Sivan",
-    "Tamuz",
-    "Av",
-    "Elul",
-];
 
 /// 0001-01-01 of the Hijri calendar: July 18, 622, the date Learn gives for
 /// `HijriCalendar.MinSupportedDateTime`.
@@ -263,27 +216,24 @@ impl Base {
 
 impl Calendar {
     /// The calendar with identifier `id` (Learn, "Calendar Identifiers").
-    /// `None` for one that is not defined and for `CAL_UMALQURA`.
-    ///
-    /// The days supported are those of the .NET class, from January 1, 1601
-    /// (Learn, `GetCalendarSupportedDateRange`).
+    /// `None` for one that is not defined and for `CAL_PERSIAN` and
+    /// `CAL_UMALQURA`.
     pub fn new(id: u32) -> Option<Calendar> {
-        let earliest = days_from_civil(1601, 1, 1);
         let mut c = Calendar {
             base: Base::Civil,
             offset: 0,
             japan: false,
-            first: earliest,
+            first: days_from_civil(1, 1, 1),
             last: days_from_civil(9999, 12, 31),
         };
         match id {
             // CAL_GREGORIAN, CAL_GREGORIAN_US, and the Middle East French,
             // Arabic and transliterated ones: the names differ alone.
             1 | 2 | 9..=12 => {}
-            // CAL_JAPAN: Meiji is the first era.
+            // CAL_JAPAN: from the Meiji era, but not from its first day.
             3 => {
                 c.japan = true;
-                c.first = days_from_civil(1868, 1, 1);
+                c.first = days_from_civil(1868, 9, 8);
             }
             // CAL_TAIWAN: year 1 is 1912.
             4 => {
@@ -293,9 +243,14 @@ impl Calendar {
             // CAL_KOREA and CAL_THAI.
             5 => c.offset = -2333,
             7 => c.offset = -543,
-            6 => c.base = Base::Hijri,
+            6 => {
+                c.base = Base::Hijri;
+                let (y, m, d) = HIJRI_EPOCH;
+                c.first = days_from_civil(y, m, d);
+            }
             8 => {
                 c.base = Base::Hebrew;
+                c.first = days_from_civil(1583, 1, 1);
                 c.last = days_from_civil(2239, 9, 29);
             }
             _ => return None,
@@ -308,33 +263,25 @@ impl Calendar {
         (self.first, self.last)
     }
 
-    fn era_index(&self, era: u32) -> Result<usize, Error> {
-        let count = if self.japan { JAPAN.len() } else { 1 };
-        match era as usize {
-            0 => Ok(count - 1),
-            e if e <= count => Ok(e - 1),
-            _ => Err(Error::Invalid),
-        }
+    /// The first day of a Japanese era.
+    fn era_start(e: &Era) -> i64 {
+        days_from_civil(e.first.0, e.first.1, e.first.2)
     }
 
-    /// The first and the last day of an era.
-    fn era_days(&self, index: usize) -> (i64, i64) {
-        if !self.japan {
-            return self.range();
-        }
-        let start = |e: &Era| days_from_civil(e.first.0, e.first.1, e.first.2);
-        (start(&JAPAN[index]), JAPAN.get(index + 1).map_or(self.last, |e| start(e) - 1))
-    }
-
-    /// The base's year for `year` of `era`, which must hold a day of it.
+    /// The base's year for `year` of `era`. A Japanese era's years go on past
+    /// its end, as on Windows, which has a day of the week for January 1,
+    /// Heisei 32.
     fn base_year(&self, year: u32, era: u32) -> Result<i64, Error> {
-        let index = self.era_index(era)?;
-        if year == 0 {
+        let before = if self.japan {
+            // An era Japan does not have, 0 included, is out of range.
+            era.checked_sub(1).and_then(|e| JAPAN.get(e as usize)).ok_or(Error::Range)?.before
+        } else if era == 1 {
+            self.offset
+        } else {
             return Err(Error::Invalid);
-        }
-        let y = i64::from(year) + if self.japan { JAPAN[index].before } else { self.offset };
-        let (first, last) = self.era_days(index);
-        if y < self.base.date(first).0 || y > self.base.date(last).0 {
+        };
+        let y = i64::from(year) + before;
+        if year == 0 || y < self.base.date(self.first).0 || y > self.base.date(self.last).0 {
             return Err(Error::Range);
         }
         Ok(y)
@@ -382,7 +329,7 @@ impl Calendar {
         })
     }
 
-    /// The day of a date.
+    /// The day of a date, whichever era's a Japanese one ought to be.
     pub fn day(&self, date: &CalDate) -> Result<i64, Error> {
         let (y, m) = self.base_month(date.year, date.month, date.era)?;
         let d = i64::from(date.day);
@@ -390,8 +337,18 @@ impl Calendar {
             return Err(Error::Invalid);
         }
         let day = self.base.day(y, m, d);
-        let (first, last) = self.era_days(self.era_index(date.era)?);
-        if (first..=last).contains(&day) { Ok(day) } else { Err(Error::Range) }
+        if (self.first..=self.last).contains(&day) { Ok(day) } else { Err(Error::Range) }
+    }
+
+    /// The day of a date that must be on `day_of_week`, and in Japan in its
+    /// era: there either mistake is [`Error::Range`].
+    pub fn exact_day(&self, date: &CalDate, day_of_week: u32) -> Result<i64, Error> {
+        let day = self.day(date)?;
+        let right = weekday(day) == day_of_week;
+        if self.japan {
+            return if right && self.date(day)? == *date { Ok(day) } else { Err(Error::Range) };
+        }
+        if right { Ok(day) } else { Err(Error::Invalid) }
     }
 
     /// The date of a day, its era numbered.
@@ -401,7 +358,7 @@ impl Calendar {
         }
         let (y, m, d) = self.base.date(day);
         let (era, before) = if self.japan {
-            let index = (0..JAPAN.len()).rev().find(|&i| self.era_days(i).0 <= day).unwrap_or(0);
+            let index = JAPAN.iter().rposition(|e| Self::era_start(e) <= day).unwrap_or(0);
             (index as u32 + 1, JAPAN[index].before)
         } else {
             (1, self.offset)
@@ -409,15 +366,14 @@ impl Calendar {
         Ok(CalDate { era, year: (y - before) as u32, month: m as u32, day: d as u32 })
     }
 
-    /// `day` and `ticks` of that day moved by `amount` units. Years and months
-    /// keep the day of the month, or take the last one of a shorter month
-    /// (Learn, `AddMonths` and `AddYears` of the .NET classes).
-    pub fn adjust(&self, day: i64, ticks: i64, unit: Unit, amount: i32) -> Result<(i64, i64), Error> {
+    /// `day` moved by `amount` units. Years and months keep the day of the
+    /// month, or take the last one of a shorter month (Learn, `AddMonths` and
+    /// `AddYears` of the .NET classes).
+    pub fn adjust(&self, day: i64, unit: Unit, amount: i32) -> Result<i64, Error> {
         let amount = i64::from(amount);
-        let (mut to, mut time) = (day, ticks);
-        match unit {
-            Unit::Week => to += 7 * amount,
-            Unit::Day => to += amount,
+        let to = match unit {
+            Unit::Week => day + 7 * amount,
+            Unit::Day => day + amount,
             Unit::Year | Unit::Month => {
                 let (mut y, mut m, d) = self.base.date(day);
                 let years = (self.base.date(self.first).0, self.base.date(self.last).0);
@@ -439,57 +395,10 @@ impl Calendar {
                     return Err(Error::Range);
                 }
                 m = m.min(self.base.months(y));
-                to = self.base.day(y, m, d.min(self.base.days(y, m)));
-            }
-            _ => {
-                let each = unit.ticks().unwrap_or(1);
-                let per_day = TICKS_PER_DAY / each;
-                time += amount.rem_euclid(per_day) * each;
-                to += amount.div_euclid(per_day) + time.div_euclid(TICKS_PER_DAY);
-                time = time.rem_euclid(TICKS_PER_DAY);
-            }
-        }
-        if (self.first..=self.last).contains(&to) { Ok((to, time)) } else { Err(Error::Range) }
-    }
-
-    /// The parts of a date picture for `day` (`GetCalendarDateFormatEx`). The
-    /// Gregorian months have their English names; the Hijri and Hebrew ones
-    /// have no abbreviations. The era is what Learn calls it on the .NET
-    /// classes, and nothing where it has no name there.
-    pub fn parts(&self, day: i64) -> Result<nls::Parts<'static>, Error> {
-        let date = self.date(day)?;
-        let (y, m, _) = self.base.date(day);
-        let index = date.month as usize - 1;
-        let (month_name, month_abbrev) = match self.base {
-            Base::Civil => (nls::MONTHS[index], nls::ABBREV_MONTHS[index]),
-            Base::Hijri => (HIJRI_MONTHS[index], HIJRI_MONTHS[index]),
-            Base::Hebrew => {
-                let name = match (m, hebrew_leap(y)) {
-                    (6, false) => "Adar",
-                    (7.., false) => HEBREW_MONTHS[index + 1],
-                    _ => HEBREW_MONTHS[index],
-                };
-                (name, name)
+                self.base.day(y, m, d.min(self.base.days(y, m)))
             }
         };
-        let era = match self.base {
-            Base::Civil if self.japan => JAPAN[date.era as usize - 1].name,
-            Base::Civil if self.offset == 0 => nls::ERA,
-            Base::Civil => "",
-            Base::Hijri => "A.H.",
-            Base::Hebrew => "A.M.",
-        };
-        Ok(nls::Parts {
-            year: date.year,
-            // Learn: a one-digit year is written with a zero.
-            year_digits: 2,
-            month: date.month,
-            day: date.day,
-            weekday: weekday(day) as u16,
-            month_name,
-            month_abbrev,
-            era,
-        })
+        if (self.first..=self.last).contains(&to) { Ok(to) } else { Err(Error::Range) }
     }
 }
 
@@ -500,9 +409,9 @@ pub fn weekday(day: i64) -> u32 {
 }
 
 /// LOCALE_IFIRSTDAYOFWEEK's day (0 Monday to 6 Sunday) as SYSTEMTIME's (0
-/// Sunday to 6 Saturday).
-pub fn win32_day_of_week(nls_day: u32) -> u32 {
-    (nls_day % 7 + 1) % 7
+/// Sunday to 6 Saturday); `None` for no day.
+pub fn win32_day_of_week(nls_day: u32) -> Option<u32> {
+    (nls_day < 7).then_some((nls_day + 1) % 7)
 }
 
 #[cfg(test)]
@@ -562,7 +471,7 @@ mod tests {
 
     #[test]
     fn month_tables() {
-        let days = |id, y, n| (1..=n).map(|m| cal(id).days_in_month(y, m, 0).unwrap()).collect::<Vec<_>>();
+        let days = |id, y, n| (1..=n).map(|m| cal(id).days_in_month(y, m, 1).unwrap()).collect::<Vec<_>>();
         // Learn's tables: Hebrew 5784 is a leap year, 5783 a common one, both
         // with a regular or a full pair of Cheshvan and Kislev.
         assert_eq!(days(8, 5784, 13)[3..], [29, 30, 30, 29, 30, 29, 30, 29, 30, 29]);
@@ -587,8 +496,8 @@ mod tests {
         assert_eq!(h.is_leap_day(5784, 6, 30, 1), Ok(true));
         assert_eq!(h.is_leap_day(5784, 6, 29, 1), Ok(false));
         assert_eq!(h.is_leap_day(5784, 7, 1, 1), Ok(true));
-        assert_eq!(cal(6).is_leap_day(1445, 12, 30, 0), Ok(true));
-        assert_eq!(cal(6).is_leap_day(1446, 12, 30, 0), Err(Error::Invalid));
+        assert_eq!(cal(6).is_leap_day(1445, 12, 30, 1), Ok(true));
+        assert_eq!(cal(6).is_leap_day(1446, 12, 30, 1), Err(Error::Invalid));
         assert_eq!(cal(4).is_leap_year(113, 1), Ok(true));
         assert_eq!(cal(3).is_leap_year(6, 5), Ok(true));
         assert_eq!(cal(1).is_leap_day(2024, 2, 29, 1), Ok(true));
@@ -600,16 +509,43 @@ mod tests {
         assert_eq!(on(3, 2019, 4, 30), date(4, 31, 4, 30));
         assert_eq!(on(3, 2019, 5, 1), date(5, 1, 5, 1));
         assert_eq!(on(3, 1989, 1, 7), date(3, 64, 1, 7));
-        assert_eq!(on(3, 1868, 1, 1), date(1, 1, 1, 1));
         let j = cal(3);
-        // The current era by 0, a date before its first day, one after its
-        // last, a year it does not have, an era there is not.
-        assert_eq!(j.day(&date(0, 2, 1, 1)), Ok(days_from_civil(2020, 1, 1)));
-        assert_eq!(j.day(&date(5, 1, 4, 30)), Err(Error::Range));
-        assert_eq!(j.day(&date(4, 31, 5, 1)), Err(Error::Range));
-        assert_eq!(j.day(&date(4, 32, 1, 1)), Err(Error::Range));
-        assert_eq!(j.day(&date(6, 1, 1, 1)), Err(Error::Invalid));
-        assert_eq!(cal(1).day(&date(2, 2000, 1, 1)), Err(Error::Invalid));
+        // A date before the era's first day, one after its last (which has a
+        // day of the week), one on another day of the week, an era there is
+        // not, the year before the calendar's first.
+        let exact = |d: CalDate, w| (j.day(&d).map(weekday), j.exact_day(&d, w).map(weekday));
+        assert_eq!(exact(date(5, 6, 1, 1), 1), (Ok(1), Ok(1)));
+        assert_eq!(exact(date(5, 6, 1, 1), 2), (Ok(1), Err(Error::Range)));
+        assert_eq!(exact(date(5, 1, 4, 30), 2), (Ok(2), Err(Error::Range)));
+        assert_eq!(exact(date(4, 32, 1, 1), 3), (Ok(3), Err(Error::Range)));
+        assert_eq!(exact(date(5, 32, 1, 1), 6), (Ok(6), Ok(6)));
+        for none in [date(0, 6, 1, 1), date(6, 6, 1, 1), date(1, 1, 9, 7), date(1, 0, 1, 1)] {
+            assert_eq!(j.day(&none), Err(Error::Range), "{none:?}");
+        }
+        for era in [0, 2] {
+            assert_eq!(cal(1).day(&date(era, 2000, 1, 1)), Err(Error::Invalid));
+        }
+        let sunday = date(1, 2023, 1, 1);
+        assert!(cal(1).exact_day(&sunday, 0).is_ok());
+        assert_eq!([3, 7].map(|w| cal(1).exact_day(&sunday, w)), [Err(Error::Invalid); 2]);
+    }
+
+    #[test]
+    fn ranges() {
+        // Run 51923981536: the first and the last date, and their weekdays.
+        for (id, first, w1, last, w2) in [
+            (1, date(1, 1, 1, 1), 1, date(1, 9999, 12, 31), 5),
+            (3, date(1, 1, 9, 8), 2, date(5, 7981, 12, 31), 5),
+            (4, date(1, 1, 1, 1), 1, date(1, 8088, 12, 31), 5),
+            (5, date(1, 2334, 1, 1), 1, date(1, 12_332, 12, 31), 5),
+            (6, date(1, 1, 1, 1), 4, date(1, 9666, 4, 3), 5),
+            (7, date(1, 544, 1, 1), 1, date(1, 10_542, 12, 31), 5),
+            (8, date(1, 5343, 4, 7), 6, date(1, 5999, 13, 29), 0),
+        ] {
+            let c = cal(id);
+            let (a, b) = c.range();
+            assert_eq!((c.date(a), weekday(a), c.date(b), weekday(b)), (Ok(first), w1, Ok(last), w2), "{id}");
+        }
     }
 
     #[test]
@@ -630,25 +566,23 @@ mod tests {
     fn bad_dates() {
         assert!([0, 13, 22, 23, 24, u32::MAX].iter().all(|&i| Calendar::new(i).is_none()));
         let g = cal(1);
-        for bad in
-            [date(1, 0, 1, 1), date(1, 2023, 0, 1), date(1, 2023, 13, 1), date(1, 2023, 2, 29), date(1, 2023, 1, 0)]
-        {
+        for bad in [date(1, 2023, 0, 1), date(1, 2023, 13, 1), date(1, 2023, 2, 29), date(1, 2023, 1, 0)] {
             assert_eq!(g.day(&bad), Err(Error::Invalid), "{bad:?}");
         }
-        for far in [date(1, 1600, 12, 31), date(1, 10_000, 1, 1), date(1, u32::MAX, 1, 1)] {
+        for far in [date(1, 0, 1, 1), date(1, 10_000, 1, 1), date(1, u32::MAX, 1, 1)] {
             assert_eq!(g.day(&far), Err(Error::Range), "{far:?}");
         }
         assert_eq!(cal(8).day(&date(1, 5783, 13, 1)), Err(Error::Invalid));
         assert_eq!(cal(8).day(&date(1, 6000, 1, 1)), Err(Error::Range));
         assert_eq!(g.days_in_month(2023, 13, 1), Err(Error::Invalid));
-        assert_eq!(g.months_in_year(1500, 1), Err(Error::Range));
+        assert_eq!(g.months_in_year(0, 1), Err(Error::Range));
     }
 
     #[test]
     fn adjustments() {
         let move_by = |id: u32, from: CalDate, unit, n| {
             let c = cal(id);
-            c.adjust(c.day(&from).unwrap(), 0, unit, n).and_then(|(d, _)| c.date(d))
+            c.adjust(c.day(&from).unwrap(), unit, n).and_then(|d| c.date(d))
         };
         assert_eq!(move_by(1, date(1, 2024, 1, 31), Unit::Month, 1), Ok(date(1, 2024, 2, 29)));
         assert_eq!(move_by(1, date(1, 2024, 2, 29), Unit::Year, -1), Ok(date(1, 2023, 2, 28)));
@@ -667,35 +601,13 @@ mod tests {
         assert_eq!(move_by(8, date(1, 5785, 1, 1), Unit::Month, -13), Ok(date(1, 5784, 1, 1)));
         assert_eq!(move_by(8, date(1, 5784, 13, 1), Unit::Year, 1), Ok(date(1, 5785, 12, 1)));
         assert_eq!(move_by(8, date(1, 5784, 3, 1), Unit::Month, 235), Ok(date(1, 5803, 3, 1)));
-        // Times carry into days.
-        let c = cal(1);
-        let hour = 3600 * i64::from(TICKS_PER_SECOND);
-        assert_eq!(c.adjust(100, 23 * hour, Unit::Hour, 2), Ok((101, hour)));
-        assert_eq!(c.adjust(100, 0, Unit::Tick, -1), Ok((99, TICKS_PER_DAY - 1)));
-        assert_eq!(c.adjust(100, 0, Unit::Second, i32::MAX), Ok((100 + 24_855, 11_647 * i64::from(TICKS_PER_SECOND))));
-        assert_eq!(c.adjust(100, 0, Unit::Minute, -1441), Ok((98, 1439 * 60 * i64::from(TICKS_PER_SECOND))));
-        assert_eq!(
-            (Unit::new(0), Unit::new(1), Unit::new(8), Unit::new(9)),
-            (None, Some(Unit::Year), Some(Unit::Tick), None)
-        );
+        assert_eq!([0, 1, 4, 5, 9].map(Unit::new), [None, Some(Unit::Year), Some(Unit::Day), None, None]);
     }
 
     #[test]
     fn week_days() {
         assert_eq!(weekday(days_from_civil(2024, 2, 29)), 4);
         assert_eq!(weekday(-4), 0);
-        assert_eq!([0, 1, 5, 6].map(win32_day_of_week), [1, 2, 6, 0]);
-    }
-
-    #[test]
-    fn picture_parts() {
-        let p = |id: u32, y, m, d| cal(id).parts(days_from_civil(y, m, d)).unwrap();
-        assert_eq!((p(3, 2024, 2, 29).era, p(3, 2024, 2, 29).month_name), ("Reiwa", "February"));
-        assert_eq!(p(6, 2001, 1, 1).month_name, "Shawwal");
-        assert_eq!(p(8, 2024, 2, 29).month_name, "Adar Alef");
-        assert_eq!(p(8, 2024, 3, 29).month_name, "Adar Beit");
-        assert_eq!(p(8, 2025, 3, 10).month_name, "Adar");
-        assert_eq!(p(8, 2025, 4, 10).month_name, "Nissan");
-        assert_eq!((p(4, 2024, 1, 1).era, p(8, 2024, 1, 1).era, p(1, 2024, 1, 1).era), ("", "A.M.", nls::ERA));
+        assert_eq!([0, 5, 6, 7].map(win32_day_of_week), [Some(1), Some(6), Some(0), None]);
     }
 }
