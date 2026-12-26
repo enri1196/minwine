@@ -17,23 +17,45 @@ use crate::{except, ios, istream, locale, ostream, streambuf, timeput, wcodecvt,
 #[cfg(windows)]
 use core::mem::offset_of;
 
-#[cfg(target_arch = "x86")]
-use guest_common::ptr::GuestPtr;
-use guest_common::ptr::Pod;
-use nt_types::{Ptr, narrow};
+use core::marker::PhantomData;
 
+use crt::abi::ThrowInfo;
+#[cfg(target_arch = "x86")]
+use guest_common::ptr::Arg32;
+pub use guest_common::ptr::GuestPtr;
+use guest_common::ptr::{GuestFn, Pod, Signature};
+use nt_types::{Ptr, wide};
+
+use crate::layout::{
+    CategoryVtbl, Codecvt, CodecvtVtbl, CodecvtW, ConditionVariable, CtypeVtbl, ErrorCode, ExceptionPtr, ExceptionVtbl,
+    FacetVtbl, Flag, Fpos, IosVtbl, Obj, OstreambufIter, SrwLock, StreambufVtbl, TimePutVtbl, VbTable,
+};
 #[cfg(windows)]
 use crate::layout::{Exception, Iostream, Istream, Ostream, RegexError, SystemError};
-use crate::layout::{ExceptionPtr, Fpos, OstreambufIter};
 
-// SAFETY: `#[repr(C)]`: an `i32`, a hole of bytes (x64) and a `Ptr`, with no
-// padding (layout.rs asserts it); every bit pattern of each field is a
+// SAFETY: a `#[repr(transparent)]` `GuestPtr`.
+unsafe impl<T> Pod for Obj<T> {}
+
+// SAFETY: a `#[repr(transparent)]` `u8`.
+unsafe impl Pod for Flag {}
+
+// SAFETY: a `#[repr(transparent)]` `Ptr`.
+unsafe impl Pod for SrwLock {}
+
+// SAFETY: a `#[repr(transparent)]` `Ptr`.
+unsafe impl Pod for ConditionVariable {}
+
+// SAFETY: `#[repr(C)]`: an `i32`, a hole of bytes (x64) and a pointer, with
+// no padding (layout.rs asserts it); every bit pattern of each field is a
 // value.
-unsafe impl Pod for crate::layout::ErrorCode {}
+unsafe impl Pod for ErrorCode {}
 
-// SAFETY: `#[repr(C)]`: two `Ptr`s with no padding (layout.rs asserts it);
+// SAFETY: `#[repr(C)]`: two pointers with no padding (layout.rs asserts it);
 // every bit pattern of each field is a value.
 unsafe impl Pod for ExceptionPtr {}
+
+#[cfg(target_arch = "x86")]
+impl<T> Arg32 for Obj<T> {}
 
 // The words of the tables: a pointer in a vftable or a TypeDescriptor, and
 // an address in an exception record, which is an RVA on x64.
@@ -509,10 +531,10 @@ minwine_msvcp_td_overflow_error:
     .ascii " -export:??_7ios_base@std@@6B@=minwine_msvcp_vt_ios_base,DATA"
     .text
 "#,
-    vb_os = const offset_of!(Ostream, ios),
-    vb_is = const offset_of!(Istream, ios),
-    vb_ios_is = const offset_of!(Iostream, ios),
-    vb_ios_os = const offset_of!(Iostream, ios) - offset_of!(Iostream, os),
+    vb_os = const offset_of!(Ostream<u8>, ios),
+    vb_is = const offset_of!(Istream<u8>, ios),
+    vb_ios_is = const offset_of!(Iostream<u8>, ios),
+    vb_ios_os = const offset_of!(Iostream<u8>, ios) - offset_of!(Iostream<u8>, os),
     sz_exception = const size_of::<Exception>(),
     sz_system = const size_of::<SystemError>(),
     sz_regex = const size_of::<RegexError>(),
@@ -624,7 +646,7 @@ minwine_msvcp_td_overflow_error:
 );
 
 macro_rules! tables {
-    ($($name:ident = $sym:ident;)*) => {
+    ($($name:ident: $table:ty = $sym:ident;)*) => {
         // The names above as x86 writes a C object's.
         #[cfg(all(windows, target_arch = "x86"))]
         core::arch::global_asm!($(
@@ -637,14 +659,14 @@ macro_rules! tables {
         }
         $(
             /// The address of the table of the same name.
-            pub fn $name() -> u64 {
+            pub fn $name() -> GuestPtr<$table> {
                 #[cfg(windows)]
                 {
-                    &raw const $sym as u64
+                    GuestPtr::new(&raw const $sym as u64)
                 }
                 #[cfg(not(windows))]
                 {
-                    0
+                    GuestPtr::null()
                 }
             }
         )*
@@ -661,55 +683,55 @@ core::arch::global_asm!(
 );
 
 tables! {
-    vt_streambuf = minwine_msvcp_vt_streambuf;
-    vt_filebuf = minwine_msvcp_vt_filebuf;
-    vt_ios = minwine_msvcp_vt_ios;
-    vt_ostream = minwine_msvcp_vt_ostream;
-    vt_istream = minwine_msvcp_vt_istream;
-    vt_iostream = minwine_msvcp_vt_iostream;
-    vb_ostream = minwine_msvcp_vb_ostream;
-    vb_istream = minwine_msvcp_vb_istream;
-    vb_iostream_is = minwine_msvcp_vb_iostream_is;
-    vb_iostream_os = minwine_msvcp_vb_iostream_os;
-    vt_locimp = minwine_msvcp_vt_locimp;
-    vt_codecvt = minwine_msvcp_vt_codecvt;
-    vt_facet = minwine_msvcp_vt_facet;
-    vt_ctype = minwine_msvcp_vt_ctype;
-    vt_time_put = minwine_msvcp_vt_time_put;
-    vt_invalid_argument = minwine_msvcp_vt_invalid_argument;
-    ti_invalid_argument = minwine_msvcp_ti_invalid_argument;
-    ti_runtime_error = minwine_msvcp_ti_runtime_error;
-    vt_exception = minwine_msvcp_vt_exception;
-    vt_bad_alloc = minwine_msvcp_vt_bad_alloc;
-    vt_logic_error = minwine_msvcp_vt_logic_error;
-    vt_length_error = minwine_msvcp_vt_length_error;
-    vt_out_of_range = minwine_msvcp_vt_out_of_range;
-    vt_bad_function_call = minwine_msvcp_vt_bad_function_call;
-    vt_runtime_error = minwine_msvcp_vt_runtime_error;
-    vt_system_error_base = minwine_msvcp_vt__system_error;
-    vt_system_error = minwine_msvcp_vt_system_error;
-    vt_failure = minwine_msvcp_vt_failure;
-    vt_generic_category = minwine_msvcp_vt_generic_category;
-    vt_iostream_category = minwine_msvcp_vt_iostream_category;
-    ti_bad_alloc = minwine_msvcp_ti_bad_alloc;
-    ti_length_error = minwine_msvcp_ti_length_error;
-    ti_out_of_range = minwine_msvcp_ti_out_of_range;
-    ti_bad_function_call = minwine_msvcp_ti_bad_function_call;
-    ti_system_error = minwine_msvcp_ti_system_error;
-    ti_failure = minwine_msvcp_ti_failure;
-    vt_wstreambuf = minwine_msvcp_vt_wstreambuf;
-    vt_wios = minwine_msvcp_vt_wios;
-    vt_wostream = minwine_msvcp_vt_wostream;
-    vt_codecvt_w = minwine_msvcp_vt_codecvt_w;
-    vt_bad_exception = minwine_msvcp_vt_bad_exception;
-    vt_future_error = minwine_msvcp_vt_future_error;
-    vt_regex_error = minwine_msvcp_vt_regex_error;
-    vt_system_category = minwine_msvcp_vt_system_category;
-    ti_bad_exception = minwine_msvcp_ti_bad_exception;
-    ti_future_error = minwine_msvcp_ti_future_error;
-    ti_regex_error = minwine_msvcp_ti_regex_error;
-    vt_overflow_error = minwine_msvcp_vt_overflow_error;
-    ti_overflow_error = minwine_msvcp_ti_overflow_error;
+    vt_streambuf: StreambufVtbl<u8> = minwine_msvcp_vt_streambuf;
+    vt_filebuf: StreambufVtbl<u8> = minwine_msvcp_vt_filebuf;
+    vt_ios: IosVtbl = minwine_msvcp_vt_ios;
+    vt_ostream: IosVtbl = minwine_msvcp_vt_ostream;
+    vt_istream: IosVtbl = minwine_msvcp_vt_istream;
+    vt_iostream: IosVtbl = minwine_msvcp_vt_iostream;
+    vb_ostream: VbTable = minwine_msvcp_vb_ostream;
+    vb_istream: VbTable = minwine_msvcp_vb_istream;
+    vb_iostream_is: VbTable = minwine_msvcp_vb_iostream_is;
+    vb_iostream_os: VbTable = minwine_msvcp_vb_iostream_os;
+    vt_locimp: FacetVtbl = minwine_msvcp_vt_locimp;
+    vt_codecvt: CodecvtVtbl<Codecvt> = minwine_msvcp_vt_codecvt;
+    vt_facet: FacetVtbl = minwine_msvcp_vt_facet;
+    vt_ctype: CtypeVtbl = minwine_msvcp_vt_ctype;
+    vt_time_put: TimePutVtbl = minwine_msvcp_vt_time_put;
+    vt_invalid_argument: ExceptionVtbl = minwine_msvcp_vt_invalid_argument;
+    ti_invalid_argument: ThrowInfo = minwine_msvcp_ti_invalid_argument;
+    ti_runtime_error: ThrowInfo = minwine_msvcp_ti_runtime_error;
+    vt_exception: ExceptionVtbl = minwine_msvcp_vt_exception;
+    vt_bad_alloc: ExceptionVtbl = minwine_msvcp_vt_bad_alloc;
+    vt_logic_error: ExceptionVtbl = minwine_msvcp_vt_logic_error;
+    vt_length_error: ExceptionVtbl = minwine_msvcp_vt_length_error;
+    vt_out_of_range: ExceptionVtbl = minwine_msvcp_vt_out_of_range;
+    vt_bad_function_call: ExceptionVtbl = minwine_msvcp_vt_bad_function_call;
+    vt_runtime_error: ExceptionVtbl = minwine_msvcp_vt_runtime_error;
+    vt_system_error_base: ExceptionVtbl = minwine_msvcp_vt__system_error;
+    vt_system_error: ExceptionVtbl = minwine_msvcp_vt_system_error;
+    vt_failure: ExceptionVtbl = minwine_msvcp_vt_failure;
+    vt_generic_category: CategoryVtbl = minwine_msvcp_vt_generic_category;
+    vt_iostream_category: CategoryVtbl = minwine_msvcp_vt_iostream_category;
+    ti_bad_alloc: ThrowInfo = minwine_msvcp_ti_bad_alloc;
+    ti_length_error: ThrowInfo = minwine_msvcp_ti_length_error;
+    ti_out_of_range: ThrowInfo = minwine_msvcp_ti_out_of_range;
+    ti_bad_function_call: ThrowInfo = minwine_msvcp_ti_bad_function_call;
+    ti_system_error: ThrowInfo = minwine_msvcp_ti_system_error;
+    ti_failure: ThrowInfo = minwine_msvcp_ti_failure;
+    vt_wstreambuf: StreambufVtbl<u16> = minwine_msvcp_vt_wstreambuf;
+    vt_wios: IosVtbl = minwine_msvcp_vt_wios;
+    vt_wostream: IosVtbl = minwine_msvcp_vt_wostream;
+    vt_codecvt_w: CodecvtVtbl<CodecvtW> = minwine_msvcp_vt_codecvt_w;
+    vt_bad_exception: ExceptionVtbl = minwine_msvcp_vt_bad_exception;
+    vt_future_error: ExceptionVtbl = minwine_msvcp_vt_future_error;
+    vt_regex_error: ExceptionVtbl = minwine_msvcp_vt_regex_error;
+    vt_system_category: CategoryVtbl = minwine_msvcp_vt_system_category;
+    ti_bad_exception: ThrowInfo = minwine_msvcp_ti_bad_exception;
+    ti_future_error: ThrowInfo = minwine_msvcp_ti_future_error;
+    ti_regex_error: ThrowInfo = minwine_msvcp_ti_regex_error;
+    vt_overflow_error: ExceptionVtbl = minwine_msvcp_vt_overflow_error;
+    ti_overflow_error: ThrowInfo = minwine_msvcp_ti_overflow_error;
 }
 
 /// MXCSR, for the rounding of decimal conversions (D169).
@@ -728,105 +750,139 @@ unsafe impl Pod for Fpos {}
 // asserts it); every bit pattern of each field is a value.
 unsafe impl Pod for OstreambufIter {}
 
-/// A class a member takes by value (D1175): on x64 the address of a copy, on
-/// x86 the copy itself.
-macro_rules! by_value {
-    ($($(#[$m:meta])* $arg:ident, $make:ident, $class:ident;)*) => {$(
-        $(#[$m])*
+/// An argument of class `T` that a member of the program takes by value
+/// (D1175): on x64 the address of a copy, on x86 the copy itself.
+#[repr(transparent)]
+pub struct ByValue<T>(#[cfg(not(target_arch = "x86"))] GuestPtr<T>, #[cfg(target_arch = "x86")] T);
+
+impl<T: Pod> ByValue<T> {
+    /// The object at `p` as that argument.
+    pub fn of(p: GuestPtr<T>) -> ByValue<T> {
         #[cfg(not(target_arch = "x86"))]
-        pub type $arg = Ptr;
-        $(#[$m])*
+        {
+            ByValue(p)
+        }
         #[cfg(target_arch = "x86")]
-        pub type $arg = $class;
+        {
+            ByValue(p.read())
+        }
+    }
+}
 
-        /// The object at `p` as that argument.
-        pub fn $make(p: u64) -> $arg {
-            #[cfg(not(target_arch = "x86"))]
-            {
-                narrow(p)
-            }
-            #[cfg(target_arch = "x86")]
-            {
-                GuestPtr::<$class>::new(p).read()
+/// The address of a virtual function of class `T`, as a vftable holds it, or
+/// of a member that an exception record names: it takes the object, then the
+/// arguments `A`, and returns an `R` (D1349). `this` is the first argument on
+/// x64 and in ECX on x86 (`__thiscall`).
+#[repr(transparent)]
+pub struct Method<T, A, R> {
+    addr: Ptr,
+    _type: PhantomData<fn(Obj<T>, A) -> R>,
+}
+
+// SAFETY: a `#[repr(transparent)]` `Ptr` (and a zero-sized marker).
+unsafe impl<T, A, R> Pod for Method<T, A, R> {}
+
+impl<T, A, R> Clone for Method<T, A, R> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<T, A, R> Copy for Method<T, A, R> {}
+
+impl<T, A, R> Method<T, A, R> {
+    /// The member at `addr`, which an exception record gives.
+    pub const fn new(addr: u64) -> Method<T, A, R> {
+        Method { addr: nt_types::narrow(addr), _type: PhantomData }
+    }
+}
+
+macro_rules! method {
+    ($($t:ident $v:ident),*) => {
+        impl<T, R, $($t),*> Method<T, ($($t,)*), R> {
+            /// Call it on `this`.
+            pub fn call(self, this: Obj<T>, ($($v,)*): ($($t,)*)) -> R {
+                #[cfg(not(target_arch = "x86"))]
+                type Member<T, R, $($t),*> = extern "C" fn(Obj<T> $(, $t)*) -> R;
+                #[cfg(target_arch = "x86")]
+                type Member<T, R, $($t),*> = extern "thiscall" fn(Obj<T> $(, $t)*) -> R;
+                // SAFETY: the object's vftable, or the exception record,
+                // gives this function for this declaration; a bad address
+                // faults in the guest, under the guest-pointer contract
+                // (D14). A function pointer is an address, so the sizes
+                // match.
+                let f = unsafe { core::mem::transmute::<usize, Member<T, R, $($t),*>>(self.addr as usize) };
+                f(this $(, $v)*)
             }
         }
-    )*};
+    };
 }
 
-by_value! {
-    /// `fpos<_Mbstatet>` by value.
-    FposArg, fpos_arg, Fpos;
-    /// `ostreambuf_iterator<char>` by value.
-    IterArg, iter_arg, OstreambufIter;
+method!();
+method!(A a);
+method!(A a, B b);
+method!(A a, B b, C c);
+method!(A a, B b, C c, D d);
+method!(A a, B b, C c, D d, E e, F f, G g);
+
+/// The address of a free function of signature `F` as an object or an
+/// argument holds it: pointer-sized, null for none (D1349).
+#[repr(transparent)]
+pub struct Function<F> {
+    addr: Ptr,
+    _type: PhantomData<F>,
 }
 
-/// Calls of non-static members at a guest address `f`, by shape: a virtual
-/// function of a program's object, or a copy constructor. `this` is the first
-/// argument on x64 and in ECX on x86 (`__thiscall`).
-macro_rules! members {
-    ($($(#[$m:meta])* fn $name:ident($($a:ident: $t:ty),*) -> $r:ty;)*) => {$(
-        $(#[$m])*
-        #[allow(clippy::too_many_arguments)]
-        pub fn $name(f: u64, this: u64 $(, $a: $t)*) -> $r {
-            #[cfg(not(target_arch = "x86"))]
-            type Member = extern "C" fn(Ptr $(, $t)*) -> $r;
-            #[cfg(target_arch = "x86")]
-            type Member = extern "thiscall" fn(Ptr $(, $t)*) -> $r;
-            // SAFETY: `f` is the function the object's vftable, or the
-            // exception record, gives for this declaration; a bad address
-            // faults in the guest, under the guest-pointer contract (D14).
-            // A function pointer is an address, so the sizes match.
-            let f = unsafe { core::mem::transmute::<usize, Member>(f as usize) };
-            f(narrow(this) $(, $a)*)
-        }
-    )*};
+// SAFETY: a `#[repr(transparent)]` `Ptr` (and a zero-sized marker).
+unsafe impl<F: Copy> Pod for Function<F> {}
+
+impl<F> Clone for Function<F> {
+    fn clone(&self) -> Self {
+        *self
+    }
 }
 
-members! {
-    /// `void f()`.
-    fn member() -> ();
-    /// `int f()`.
-    fn member_int() -> i32;
-    /// `bool f()`.
-    fn member_byte() -> u8;
-    /// `wint_t f()`.
-    fn member_half() -> u16;
-    /// `streamsize f()`.
-    fn member_long() -> i64;
-    /// `T *f()`.
-    fn member_ptr() -> Ptr;
-    /// `int f(int)`.
-    fn member_int_int(a: i32) -> i32;
-    /// `wint_t f(wint_t)`.
-    fn member_half_half(a: u16) -> u16;
-    /// `char f(char)`.
-    fn member_byte_byte(a: u8) -> u8;
-    /// `void f(T *)`, or a copy constructor.
-    fn member_at(a: Ptr) -> ();
-    /// A copy constructor of a class with a virtual base.
-    fn member_at_int(a: Ptr, b: i32) -> ();
-    /// `T *f(T *, T *)`.
-    fn member_range(a: Ptr, b: Ptr) -> Ptr;
-    /// A scalar deleting destructor.
-    fn member_delete(flags: u32) -> Ptr;
-    /// `void f(bool)`.
-    fn member_flag(a: u8) -> ();
-    /// `C f(int)`, the class result at `ret`.
-    fn member_ret_int(ret: Ptr, a: i32) -> Ptr;
-    /// `streamsize f(T *, streamsize)`.
-    fn member_count(p: Ptr, n: i64) -> i64;
-    /// `pos_type seekoff(off_type, seekdir, openmode)`.
-    fn member_seekoff(ret: Ptr, off: i64, way: i32, which: i32) -> Ptr;
-    /// `pos_type seekpos(pos_type, openmode)`.
-    fn member_seekpos(ret: Ptr, pos: FposArg, which: i32) -> Ptr;
-    /// `codecvt::do_in` and `do_out`: `int f(state_type &, const From *,
-    /// const From *, const From *&, To *, To *, To *&)`.
-    fn member_convert(s: Ptr, f1: Ptr, l1: Ptr, m1: Ptr, f2: Ptr, l2: Ptr, m2: Ptr) -> i32;
-    /// `codecvt::do_unshift`: `int f(state_type &, To *, To *, To *&)`.
-    fn member_unshift(s: Ptr, f2: Ptr, l2: Ptr, m2: Ptr) -> i32;
-    /// `time_put::do_put(ostreambuf_iterator, ios_base &, char, const tm *,
-    /// char, char)` (D881).
-    fn member_put(ret: Ptr, dest: IterArg, ios: Ptr, fill: u8, t: Ptr, spec: u8, modifier: u8) -> Ptr;
+impl<F> Copy for Function<F> {}
+
+impl<F> Function<F> {
+    pub const fn new(addr: u64) -> Function<F> {
+        Function { addr: nt_types::narrow(addr), _type: PhantomData }
+    }
+
+    pub const fn addr(self) -> u64 {
+        wide(self.addr)
+    }
+}
+
+impl<F: Copy + core::fmt::Pointer> Function<F> {
+    /// One of this DLL's own functions.
+    pub fn of(f: F) -> Function<F> {
+        const { assert!(size_of::<F>() == size_of::<usize>()) };
+        // SAFETY: `F` is a pointer (`fmt::Pointer`) of an address's size, so
+        // its value is an address.
+        Function::new(unsafe { core::mem::transmute_copy::<F, usize>(&f) } as u64)
+    }
+}
+
+impl<F: Signature> Function<F> {
+    /// Call it; a bad address faults in the guest, as on Windows.
+    pub fn call(self, args: F::Args) -> F::Output {
+        GuestFn::<F>::new(self.addr()).call(args)
+    }
+}
+
+impl<F> guest_common::entry32::FromSlot<u32> for Function<F> {
+    #[inline(always)]
+    fn from_slot(slot: u32) -> Function<F> {
+        Function::new(u64::from(slot))
+    }
+}
+
+impl<F> guest_common::entry32::IntoSlot<u32> for Function<F> {
+    #[inline(always)]
+    fn into_slot(self) -> u32 {
+        self.addr() as u32
+    }
 }
 
 /// `__fastfail(code)` (D911, `_ReportUnobservedException`): `int 0x29`
@@ -843,4 +899,39 @@ pub fn fast_fail(code: u32) -> ! {
         let _ = code;
         guest_common::rt::fail_fast(nt_types::NtStatus::NOT_IMPLEMENTED)
     }
+}
+
+/// A NUL-terminated text of this DLL's own.
+pub fn c_str(s: &'static core::ffi::CStr) -> GuestPtr<u8> {
+    GuestPtr::new(s.as_ptr() as u64)
+}
+
+/// Storage for an object of class `T` that this DLL has for the process's
+/// life and hands out by address. It is all zero until it is constructed.
+#[repr(transparent)]
+pub struct StaticObj<T>(core::cell::UnsafeCell<core::mem::MaybeUninit<T>>);
+
+// SAFETY: no reference to the inside is ever formed: the object is reached
+// only through the guest pointer that `obj` gives, whose accesses are the
+// guest's own (D14, D688).
+unsafe impl<T> Sync for StaticObj<T> {}
+
+impl<T> StaticObj<T> {
+    pub const fn new() -> StaticObj<T> {
+        StaticObj(core::cell::UnsafeCell::new(core::mem::MaybeUninit::zeroed()))
+    }
+
+    pub fn obj(&'static self) -> Obj<T> {
+        Obj::new(self.0.get() as u64)
+    }
+}
+
+/// Copy `n` elements from `src` to `dst`, which do not overlap.
+pub fn copy<T>(dst: GuestPtr<T>, src: GuestPtr<T>, n: usize) {
+    guest_common::ptr::copy(dst.addr(), src.addr(), (n * size_of::<T>()) as u64);
+}
+
+/// `strlen(s)`.
+pub fn strlen(s: GuestPtr<u8>) -> usize {
+    guest_common::ptr::strlen(s.addr())
 }

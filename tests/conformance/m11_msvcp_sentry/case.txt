@@ -1,0 +1,10 @@
+# D1349: a stream function of msvcp140 that throws ios_base::failure has
+# unlocked the stream buffers that it locked, and _Osfx never throws
+# (tests/guest-progs/m11_msvcp_sentry.c). The stream buffer is the program's
+# own and counts its _Lock and _Unlock. Self-checking against the rules of
+# Microsoft's STL headers; no native run yet.
+exe = m11_msvcp_sentry.exe
+since = M11
+oracle = no
+timeout-seconds = 60
+profiles = no-display

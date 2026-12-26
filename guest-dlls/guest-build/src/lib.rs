@@ -489,9 +489,10 @@ fn cxx_type(value: &str) -> String {
 /// The x86 entries of the functions as Rust source (D1175), which the crate
 /// includes as its module `x86`: for each `crate::<module>::<function>` a
 /// function of the same path under `x86`, with the convention and the types
-/// the table states, which calls it. The Rust function is the x64 one, its
-/// addresses 64-bit integers and a class by value the address of the
-/// callee's copy: on x86 that copy is the argument itself.
+/// the table states, which calls it. The Rust function is the x64 one, with
+/// its own types, which `guest_common::entry32` makes of the slots (D1349),
+/// and a class by value the address of the callee's copy: on x86 that copy
+/// is the argument itself.
 pub fn cxx_rs(functions: &[CxxFunction], paths: &BTreeMap<String, String>) -> String {
     let mut modules: BTreeMap<&str, String> = BTreeMap::new();
     for f in functions {
@@ -505,16 +506,16 @@ pub fn cxx_rs(functions: &[CxxFunction], paths: &BTreeMap<String, String>) -> St
         let (mut params, mut args) = (Vec::new(), Vec::new());
         if f.thiscall {
             params.push("this: u32".to_string());
-            args.push("this as _".to_string());
+            args.push("arg(this)".to_string());
         }
         for (i, a) in f.args.iter().enumerate() {
             let ty = cxx_type(a);
             if ty.starts_with("Class") {
                 params.push(format!("mut a{i}: {ty}"));
-                args.push(format!("(&raw mut a{i}) as u32 as _"));
+                args.push(format!("arg((&raw mut a{i}) as u32)"));
             } else {
                 params.push(format!("a{i}: {ty}"));
-                args.push(format!("a{i} as _"));
+                args.push(format!("arg(a{i})"));
             }
         }
         if let Some(e) = &f.export {
@@ -522,7 +523,7 @@ pub fn cxx_rs(functions: &[CxxFunction], paths: &BTreeMap<String, String>) -> St
         }
         let abi = if f.thiscall { "thiscall" } else { "C" };
         let call = format!("crate::{path}({})", args.join(", "));
-        let body = if f.result == "void" { format!("{call};") } else { format!("{call} as _") };
+        let body = if f.result == "void" { format!("{call};") } else { format!("ret({call})") };
         let _ = writeln!(
             s,
             "    pub extern \"{abi}\" fn {name}({}) -> {} {{ {body} }}",
@@ -536,7 +537,10 @@ pub fn cxx_rs(functions: &[CxxFunction], paths: &BTreeMap<String, String>) -> St
          #[repr(C)]\npub struct Class<const WORDS: usize>([u32; WORDS]);\n",
     );
     for (module, body) in modules {
-        let _ = writeln!(s, "pub mod {module} {{\n    use super::Class;\n{body}}}");
+        let _ = writeln!(
+            s,
+            "pub mod {module} {{\n    use super::Class;\n    use guest_common::entry32::{{arg, ret}};\n{body}}}"
+        );
     }
     s
 }
@@ -827,9 +831,21 @@ pub fn x86_import_decorations(src: &str, lib: &str) -> BTreeMap<String, u32> {
             let decl = &decl[f + 3..];
             let Some(open) = decl.find('(') else { continue };
             let name = decl[..open].trim().to_string();
-            let close = decl[open..].find(')').map_or(decl.len(), |c| open + c);
+            // The list ends at the parenthesis that closes it: a type of
+            // more than one token has its own around it (D1349).
+            let mut depth = 0;
+            let close = decl[open..]
+                .find(|c| {
+                    depth += i32::from(c == '(') - i32::from(c == ')');
+                    depth == 0
+                })
+                .map_or(decl.len(), |c| open + c);
+            let mut depth = 0;
             let n: u32 = decl[open + 1..close]
-                .split(',')
+                .split(|c| {
+                    depth += i32::from(c == '(') - i32::from(c == ')');
+                    depth == 0 && c == ','
+                })
                 .filter_map(|p| p.split_once(':').map(|(_, t)| t.trim()))
                 .map(|t| if matches!(t, "u64" | "i64" | "f64") { 8 } else { 4 })
                 .sum();
@@ -1102,11 +1118,11 @@ mod tests {
         ));
         let rs = cxx_rs(&functions, &paths);
         for line in [
-            "    #[unsafe(export_name = \"?f@C@@QAEHD@Z\")]\n    pub extern \"thiscall\" fn f(this: u32, a0: u8) -> i32 { crate::m::f(this as _, a0 as _) as _ }\n",
-            "    pub extern \"C\" fn g(mut a0: Class<6>) -> () { crate::m::g((&raw mut a0) as u32 as _); }\n",
+            "    #[unsafe(export_name = \"?f@C@@QAEHD@Z\")]\n    pub extern \"thiscall\" fn f(this: u32, a0: u8) -> i32 { ret(crate::m::f(arg(this), arg(a0))) }\n",
+            "    pub extern \"C\" fn g(mut a0: Class<6>) -> () { crate::m::g(arg((&raw mut a0) as u32)); }\n",
             // Only a table names it: not exported.
-            "}\n    pub extern \"thiscall\" fn del(this: u32, a0: u32) -> u32 { crate::m::del(this as _, a0 as _) as _ }\n",
-            "    #[unsafe(export_name = \"_Exp\")]\n    pub extern \"C\" fn _Exp(a0: u32, a1: f64) -> i16 { crate::m::_Exp(a0 as _, a1 as _) as _ }\n",
+            "}\n    pub extern \"thiscall\" fn del(this: u32, a0: u32) -> u32 { ret(crate::m::del(arg(this), arg(a0))) }\n",
+            "    #[unsafe(export_name = \"_Exp\")]\n    pub extern \"C\" fn _Exp(a0: u32, a1: f64) -> i16 { ret(crate::m::_Exp(arg(a0), arg(a1))) }\n",
         ] {
             assert!(rs.contains(line), "{line}\nis not in\n{rs}");
         }
@@ -1157,11 +1173,13 @@ mod tests {
     fn x86_import_decorations_count_the_stdcall_bytes() {
         let src = "guest_common::imports! { \"minwine_ntdll\", raw_ntdll;\n    fn NtClose(handle: SPtr) -> u32;\n    \
                    fn NtFsControlFile(\n        file: u64,\n        code: u32,\n        input: Ptr,\n    ) -> u32;\n    \
+                   fn RtlTyped(p: (crate::P<core::X>), q: (crate::Q<A, B>), n: u64) -> ();\n    \
                    fn RtlNoArgs() -> ();\n}\nguest_common::imports! {\n    \"minwine_kernelbase\", raw_kernelbase;\n    \
                    fn CloseHandle(h: u64) -> u32;\n}\n";
         let ntdll = x86_import_decorations(src, "minwine_ntdll");
-        let want: BTreeMap<String, u32> =
-            [("NtClose", 4), ("NtFsControlFile", 16), ("RtlNoArgs", 0)].map(|(n, b)| (n.to_string(), b)).into();
+        let want: BTreeMap<String, u32> = [("NtClose", 4), ("NtFsControlFile", 16), ("RtlTyped", 16), ("RtlNoArgs", 0)]
+            .map(|(n, b)| (n.to_string(), b))
+            .into();
         assert_eq!(ntdll, want);
         assert_eq!(x86_import_decorations(src, "minwine_kernelbase").get("CloseHandle"), Some(&8));
         assert!(x86_import_decorations(src, "minwine_user32").is_empty());

@@ -35,6 +35,7 @@
 pub mod atomic;
 pub mod com;
 pub mod dllversion;
+pub mod entry32;
 pub mod fastsync;
 pub mod handle;
 pub mod handles;

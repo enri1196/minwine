@@ -1377,12 +1377,18 @@ impl<T> From<GuestPtr<T>> for u64 {
 /// that `p` (a `GuestPtr<Struct>`) points to, its offset taken from the
 /// `#[repr(C)]` definition with `offset_of!` (`&p->member` in C). It works
 /// for `#[repr(C, packed)]` structs too (D688 rule 6): the type witness
-/// takes the struct by value, so no reference to a field is formed.
+/// takes the struct by value, so no reference to a field is formed. A struct
+/// with one type argument is written with it: `field!(p, Struct<T>.member)`
+/// (D1349).
 #[macro_export]
 macro_rules! field {
     ($p:expr, $s:ident . $f:ident) => {{
         let p: $crate::ptr::GuestPtr<$s> = $p;
         p.project(core::mem::offset_of!($s, $f), |s: $s| s.$f)
+    }};
+    ($p:expr, $s:ident < $t:ident > . $f:ident) => {{
+        let p: $crate::ptr::GuestPtr<$s<$t>> = $p;
+        p.project(core::mem::offset_of!($s<$t>, $f), |s: $s<$t>| s.$f)
     }};
 }
 
@@ -1761,6 +1767,16 @@ pub fn load_u32(addr: u64) -> u32 {
 
 pub fn store_u32(addr: u64, v: u32) {
     atomic_u32(addr).store(v, Ordering::SeqCst)
+}
+
+#[inline]
+pub fn load_u32_relaxed(addr: u64) -> u32 {
+    atomic_u32(addr).load(Ordering::Relaxed)
+}
+
+#[inline]
+pub fn store_u32_relaxed(addr: u64, v: u32) {
+    atomic_u32(addr).store(v, Ordering::Relaxed)
 }
 
 /// Returns the previous value.

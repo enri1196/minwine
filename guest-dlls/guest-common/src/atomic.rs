@@ -132,6 +132,17 @@ impl<T> fmt::Debug for Atomic<T> {
 }
 
 impl GuestPtr<u32> {
+    /// Load the word where nothing depends on the order of other accesses:
+    /// a lock's owner, which a thread compares only with itself (D1349).
+    pub fn load_relaxed(self) -> u32 {
+        ptr::load_u32_relaxed(self.addr())
+    }
+
+    /// Store as [`load_relaxed`](Self::load_relaxed) loads.
+    pub fn store_relaxed(self, v: u32) {
+        ptr::store_u32_relaxed(self.addr(), v);
+    }
+
     /// Add `n` to the word, wrapping, and give what it held before.
     pub fn fetch_add(self, n: u32) -> u32 {
         ptr::fetch_add_u32(self.addr(), n)

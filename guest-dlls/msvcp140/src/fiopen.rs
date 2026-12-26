@@ -2,10 +2,11 @@
 //! (`__msvc_filebuf.hpp`, D169): the C stream a program's inlined
 //! `basic_filebuf::open` uses, opened by ucrtbase.
 
-use guest_common::ptr::addr_of;
-use nt_types::{NtStatus, wide};
+use nt_types::NtStatus;
 
 use crate::imports;
+use crate::layout::File;
+use crate::ptr::GuestPtr;
 
 const IN: i32 = 0x01;
 const OUT: i32 = 0x02;
@@ -18,6 +19,41 @@ const NOREPLACE: i32 = 0x80;
 /// `_SH_DENYNO`, `ios_base::_Default_open_prot`.
 const SH_DENYNO: i32 = 0x40;
 const SEEK_END: i32 = 2;
+
+/// The `fopen` mode of [filebuf.members]'s table for the open mode `mode`,
+/// NUL-terminated; `None` if there is none.
+fn c_mode<T: From<u8>>(mode: i32) -> Option<[T; 8]> {
+    let base = base_mode(mode)?;
+    if mode & NOREPLACE != 0 && base[0] != b'w' {
+        return None;
+    }
+    let binary = (mode & BINARY != 0).then_some(b'b');
+    let exclusive = (mode & NOREPLACE != 0).then_some(b'x');
+    let mut text = base.iter().copied().chain(binary).chain(exclusive);
+    Some(core::array::from_fn(|_| text.next().unwrap_or(0).into()))
+}
+
+/// Open a file in the open mode `mode` with `open`, which takes the C mode:
+/// null if it cannot be.
+fn open_with<T: From<u8>>(mode: i32, open: impl Fn(GuestPtr<T>) -> GuestPtr<File>) -> GuestPtr<File> {
+    let Some(mut text) = c_mode::<T>(mode) else { return GuestPtr::null() };
+    let reads = base_mode(mode).is_some_and(|base| base[0] == b'r');
+    if mode & NOCREATE != 0 && !reads {
+        // The file must exist.
+        let mut read = [T::from(b'r'), T::from(0)];
+        let probe = open(GuestPtr::of(&mut read).cast());
+        if probe.is_null() {
+            return probe;
+        }
+        imports::fclose(probe);
+    }
+    let f = open(GuestPtr::of(&mut text).cast());
+    if !f.is_null() && mode & ATE != 0 && imports::_fseeki64(f, 0, SEEK_END) != 0 {
+        imports::fclose(f);
+        return GuestPtr::null();
+    }
+    f
+}
 
 /// The `fopen` mode of [filebuf.members]'s table, without `b` and `x`.
 fn base_mode(mode: i32) -> Option<&'static [u8]> {
@@ -33,85 +69,18 @@ fn base_mode(mode: i32) -> Option<&'static [u8]> {
 }
 
 #[cfg_attr(not(target_arch = "x86"), unsafe(export_name = "?_Fiopen@std@@YAPEAU_iobuf@@PEBDHH@Z"))]
-pub extern "C" fn fiopen(name: u64, mode: i32, prot: i32) -> u64 {
+pub extern "C" fn fiopen(name: GuestPtr<u8>, mode: i32, prot: i32) -> GuestPtr<File> {
     if prot != SH_DENYNO {
         // Another sharing mode needs `_fsopen`, which our ucrtbase lacks.
         guest_common::rt::fail_fast(NtStatus::NOT_IMPLEMENTED);
     }
-    let Some(base) = base_mode(mode) else { return 0 };
-    let mut m = [0u8; 8];
-    let mut n = 0;
-    for &c in base {
-        m[n] = c;
-        n += 1;
-    }
-    if mode & BINARY != 0 {
-        m[n] = b'b';
-        n += 1;
-    }
-    if mode & NOREPLACE != 0 {
-        if base[0] != b'w' {
-            return 0;
-        }
-        m[n] = b'x';
-    }
-    if mode & NOCREATE != 0 && base[0] != b'r' {
-        // The file must exist.
-        let mut r = *b"r\0";
-        let probe = wide(imports::fopen(name, addr_of(&mut r)));
-        if probe == 0 {
-            return 0;
-        }
-        imports::fclose(probe);
-    }
-    let f = wide(imports::fopen(name, addr_of(&mut m)));
-    if f == 0 {
-        return 0;
-    }
-    if mode & ATE != 0 && imports::_fseeki64(f, 0, SEEK_END) != 0 {
-        imports::fclose(f);
-        return 0;
-    }
-    f
+    open_with::<u8>(mode, |text| imports::fopen(name, text))
 }
 
 /// `FILE *_Fiopen(const wchar_t *name, ios_base::openmode mode, int prot)`
 /// (D773): the narrow one's rules, through `_wfsopen` with `prot` as its
 /// sharing flag.
 #[cfg_attr(not(target_arch = "x86"), unsafe(export_name = "?_Fiopen@std@@YAPEAU_iobuf@@PEB_WHH@Z"))]
-pub extern "C" fn fiopen_wide(name: u64, mode: i32, prot: i32) -> u64 {
-    let Some(base) = base_mode(mode) else { return 0 };
-    let mut m = [0u16; 8];
-    let mut n = 0;
-    for &c in base {
-        m[n] = u16::from(c);
-        n += 1;
-    }
-    if mode & BINARY != 0 {
-        m[n] = u16::from(b'b');
-        n += 1;
-    }
-    if mode & NOREPLACE != 0 {
-        if base[0] != b'w' {
-            return 0;
-        }
-        m[n] = u16::from(b'x');
-    }
-    if mode & NOCREATE != 0 && base[0] != b'r' {
-        let mut r = [u16::from(b'r'), 0];
-        let probe = wide(imports::_wfsopen(name, addr_of(&mut r), prot));
-        if probe == 0 {
-            return 0;
-        }
-        imports::fclose(probe);
-    }
-    let f = wide(imports::_wfsopen(name, addr_of(&mut m), prot));
-    if f == 0 {
-        return 0;
-    }
-    if mode & ATE != 0 && imports::_fseeki64(f, 0, SEEK_END) != 0 {
-        imports::fclose(f);
-        return 0;
-    }
-    f
+pub extern "C" fn fiopen_wide(name: GuestPtr<u16>, mode: i32, prot: i32) -> GuestPtr<File> {
+    open_with::<u16>(mode, |text| imports::_wfsopen(name, text, prot))
 }

@@ -2314,6 +2314,9 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   only Microsoft's `msvcp140.dll` runs on minwine's runtime below it, which has
   `__AdjustPointer`, `__strncnt` and `lgammal` (D1178). Cases `m11_wow64_msvcp*` and
   `m11_wow64_mfc_crt*`.
+- C++ streams whose `exceptions()` make them throw (M11, D1349), in both widths: the
+  stream's buffer is unlocked when a read, a write or a flush throws, so other threads
+  can go on using the stream. Before, they waited without end.
 - 32-bit programs, the C runtimes (M11, D1150): `ucrtbase.dll`,
   `vcruntime140.dll` and `msvcrt.dll`, the last with the names Visual C++ 6
   programs import. The x86 compilers' `__try` and C++ exceptions, the x87
