@@ -1,31 +1,24 @@
-//! `_ecvt`, `_fcvt`, `_gcvt` and their `_s` forms (D894, D1329, Learn's
-//! pages), over `crt::float`'s digits. `_ecvt` and `_fcvt` return the calling
-//! runtime's own buffer. An infinity or NaN gives `printf`'s spelling with the
-//! point after its first character (inferred). msvcrt's differ
-//! ([`Runtime::LEGACY`]): see [`crt::float::legacy_cvt_digits`].
+//! `_ecvt`, `_fcvt`, `_gcvt` and their `_s` forms (D894, D1329), over
+//! `crt::float`'s digits. `_ecvt` and `_fcvt` return the calling runtime's own
+//! buffer.
 
-use crt::float::{Rounding, Style};
+use crt::float::{CVT_BUF, OLD_DIGITS, cvt_digits, gcvt, nonfinite};
 use guest_common::ptr::{self, GuestPtr};
 
 use crate::errno::{self, EINVAL, ERANGE};
 use crate::invalid;
 use crate::runtime::Runtime;
 
+/// The significant digits a runtime makes before zeros follow.
+fn most<R: Runtime>(_: R) -> usize {
+    if R::LEGACY { OLD_DIGITS } else { usize::MAX }
+}
+
 /// The digits, their count, the point's position and the sign of `value`.
-fn cvt<R: Runtime>(_: R, value: f64, count: i32, fraction: bool) -> ([u8; crt::float::CVT_BUF], usize, i32, bool) {
-    let mut out = [0u8; crt::float::CVT_BUF];
-    let neg = value.is_sign_negative();
-    if R::LEGACY {
-        let (n, dec) = crt::float::legacy_cvt_digits(value, count, fraction, &mut out);
-        return (out, n, dec, neg);
-    }
-    if !value.is_finite() {
-        let t = crt::float::nonfinite(value.to_bits(), false).as_bytes();
-        out[..t.len()].copy_from_slice(t);
-        return (out, t.len(), 1, neg);
-    }
-    let (n, dec) = crt::float::cvt_digits(value, count, fraction, &mut out);
-    (out, n, dec, neg)
+fn cvt(st: impl Runtime, value: f64, count: i32, fraction: bool) -> ([u8; CVT_BUF], usize, i32, bool) {
+    let mut out = [0u8; CVT_BUF];
+    let (n, dec) = cvt_digits(value, count, fraction, most(st), &mut out);
+    (out, n, dec, value.is_sign_negative())
 }
 
 /// Store `text` at `buf`, terminated.
@@ -43,8 +36,8 @@ fn put_cvt(buf: u64, digits: &[u8], dec: i32, neg: bool, pdec: u64, psign: u64) 
     ptr::write_u32(psign, u32::from(neg));
 }
 
-fn ecvt_fcvt_in<R: Runtime>(st: R, value: f64, count: i32, pdec: u64, psign: u64, fraction: bool) -> u64 {
-    if pdec == 0 || psign == 0 || (!fraction && count == 0 && !R::LEGACY) {
+fn ecvt_fcvt_in(st: impl Runtime, value: f64, count: i32, pdec: u64, psign: u64, fraction: bool) -> u64 {
+    if pdec == 0 || psign == 0 {
         return invalid::fail_in(st, 0);
     }
     let (out, n, dec, neg) = cvt(st, value, count, fraction);
@@ -86,54 +79,28 @@ pub fn fcvt_s_in(st: impl Runtime, buf: u64, size: u64, value: f64, count: i32, 
     ecvt_fcvt_s(st, buf, size, value, count, (pdec, psign), true)
 }
 
-/// The digits of `1#QNAN`.
-const LONGEST_SPELLING: usize = 6;
-
-/// `_gcvt`'s text: a sign, then `crt::float::gcvt`'s body or the spelling
-/// of an infinity or NaN (inferred), and its length. msvcrt cuts its spelling at
-/// `digits` as `printf` does, and has all of it for 0.
-fn gcvt_text<R: Runtime>(_: R, value: f64, digits: i32) -> ([u8; crt::float::CVT_BUF], usize) {
-    let mut out = [0u8; crt::float::CVT_BUF];
-    let mut n = 0;
-    if value.is_sign_negative() {
-        out[0] = b'-';
-        n = 1;
+/// `_gcvt`'s text and its length. ucrtbase has `printf`'s spelling for an
+/// infinity or NaN, whatever the count (native run 51923981536, `ecvt`).
+fn gcvt_text<R: Runtime>(st: R, value: f64, digits: i32) -> ([u8; CVT_BUF], usize) {
+    let mut out = [0u8; CVT_BUF];
+    if value.is_finite() || R::LEGACY {
+        let n = gcvt(value, digits, most(st), &mut out);
+        return (out, n);
     }
-    if !value.is_finite() && R::LEGACY {
-        let digits = if digits == 0 { LONGEST_SPELLING } else { digits as usize };
-        let style = Style {
-            hash: false,
-            upper: false,
-            three_digit_exponent: true,
-            rounding: Rounding::NearestAway,
-            digits: crt::float::OLD_DIGITS,
-        };
-        let body = crt::float::legacy_nonfinite(value.to_bits(), b'g', Some(digits), style);
-        let t = body.head();
-        out[n..n + t.len()].copy_from_slice(t);
-        return (out, n + t.len());
-    }
-    if !value.is_finite() {
-        let t = crt::float::nonfinite(value.to_bits(), false).as_bytes();
-        out[n..n + t.len()].copy_from_slice(t);
-        return (out, n + t.len());
-    }
-    let digits = (digits.max(0) as usize).min(crt::float::CVT_BUF - 32);
-    let body = crt::float::gcvt(value.abs(), value.is_sign_negative(), digits);
-    for &c in body.head().iter().chain(core::iter::repeat_n(&b'0', body.zeros)).chain(body.tail()) {
-        if n < out.len() - 1 {
-            out[n] = c;
-            n += 1;
-        }
-    }
-    (out, n)
+    let sign = usize::from(value.is_sign_negative());
+    out[0] = b'-';
+    let t = nonfinite(value.to_bits(), false).as_bytes();
+    out[sign..sign + t.len()].copy_from_slice(t);
+    (out, sign + t.len())
 }
 
-pub fn gcvt_in<R: Runtime>(st: R, value: f64, digits: i32, buf: u64) -> u64 {
+/// `_gcvt`: a count of -1 is NULL (native run 51923981536); that `errno` is
+/// `ERANGE` then is known only from Wine's msvcrt.
+pub fn gcvt_in(st: impl Runtime, value: f64, digits: i32, buf: u64) -> u64 {
     if buf == 0 {
         return invalid::fail_in(st, 0);
     }
-    if R::LEGACY && digits < 0 {
+    if digits == -1 {
         errno::set_in(st, ERANGE);
         return 0;
     }

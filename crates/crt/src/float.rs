@@ -638,57 +638,44 @@ pub fn legacy_nonfinite(bits: u64, conv: u8, prec: Option<usize>, style: Style) 
 pub const CVT_BUF: usize = 349;
 
 /// The digits `_ecvt` (`fraction` false: `count` significant digits) or
-/// `_fcvt` (`fraction` true: `count` digits after the point) give for the
-/// finite magnitude of `x` (D894, Learn "_ecvt", "_fcvt"): written to
-/// `out`, at most `CVT_BUF - 1` of them, with their count and the decimal
-/// point's position from the first digit. Rounded half away from zero, as
-/// UCRT's `printf` without `STANDARD_ROUNDING` (inferred). Zero gives
-/// zeros and position 0 (inferred); a negative count none.
-pub fn cvt_digits(x: f64, count: i32, fraction: bool, out: &mut [u8]) -> (usize, i32) {
-    let cap = out.len().min(CVT_BUF - 1) as i32;
-    let x = x.abs();
+/// `_fcvt` (`fraction` true: `count` digits after the point) give for `x`
+/// without its sign, and the decimal point's position from the first digit: at
+/// most `CVT_BUF - 1` digits, written to `out`, and their count. As Windows
+/// does in both C runtimes (native run 51923981536, `ecvt`), which differ only
+/// in `most`, the significant digits before zeros follow: [`OLD_DIGITS`] in
+/// msvcrt, all in ucrtbase.
+///
+/// The digits are rounded half away from zero at the place the count names;
+/// only a carry moves the point. A place before the first digit gives none, and
+/// one at it `1` if the value rounds up to that. Zero has zeros and position 0.
+/// An infinity or NaN has the characters `1#INF`, `1#QNAN` or `1#IND` for its
+/// digits, rounded as if they were some: before a letter the one kept last is
+/// one more.
+pub fn cvt_digits(x: f64, count: i32, fraction: bool, most: usize, out: &mut [u8; CVT_BUF]) -> (usize, i32) {
+    const CAP: i32 = CVT_BUF as i32 - 1;
     if x == 0.0 {
-        let n = count.clamp(0, cap) as usize;
+        let n = count.clamp(0, CAP) as usize;
         out[..n].fill(b'0');
         return (n, 0);
     }
-    let mut d = Digits::exact(x);
-    let keep = if fraction { d.point.saturating_add(count) } else { count };
-    d.round(keep, Mag::Away);
-    let total = if fraction { d.point.saturating_add(count) } else { count };
-    let n = total.clamp(0, cap) as usize;
-    for (i, o) in out[..n].iter_mut().enumerate() {
-        *o = d.at(i as i32);
-    }
-    (n, d.point)
-}
-
-/// [`cvt_digits`] as msvcrt answers it, for any value (known only from Wine): a
-/// count of 0 gives no digits but the rounded value's position, a negative one
-/// is 0 for `_ecvt`, and takes that many digits off `_fcvt`'s answer for 0. An
-/// infinity or NaN has the characters of [`legacy_nonfinite`], rounded alike.
-pub fn legacy_cvt_digits(x: f64, count: i32, fraction: bool, out: &mut [u8]) -> (usize, i32) {
-    let cap = out.len().min(CVT_BUF - 1);
-    let places = count.max(0);
-    if x == 0.0 {
-        let n = (places as usize).min(cap);
-        out[..n].fill(b'0');
-        return (n, 0);
-    }
-    let exact;
+    let mut exact;
     let digits = if x.is_finite() {
         exact = Digits::exact(x.abs());
+        exact.round(most.min(SIG_CAP) as i32, Mag::Away);
         exact.view()
     } else {
         View { d: legacy_spelling(x.to_bits()), point: 1 }
     };
     let mut point = digits.point;
-    let keep = if fraction { point.saturating_add(places) } else { places };
-    let mut n = (keep.max(0) as usize).min(cap);
+    let keep = if fraction { point.saturating_add(count) } else { count };
+    if keep < 0 {
+        return (0, point);
+    }
+    let mut n = keep.min(CAP) as usize;
     for (i, o) in out[..n].iter_mut().enumerate() {
         *o = digits.at(i as i32);
     }
-    if keep >= 0 && digits.at(keep) >= b'5' {
+    if digits.at(keep) >= b'5' {
         let nines = out[..n].iter().rev().take_while(|&&c| c == b'9').count();
         out[n - nines..n].fill(b'0');
         if nines < n {
@@ -696,7 +683,7 @@ pub fn legacy_cvt_digits(x: f64, count: i32, fraction: bool, out: &mut [u8]) -> 
         } else {
             // 9...9 became 10...0, one digit more before the point.
             point += 1;
-            if fraction && n < cap {
+            if fraction && n < CAP as usize {
                 out[n] = b'0';
                 n += 1;
             }
@@ -705,25 +692,78 @@ pub fn legacy_cvt_digits(x: f64, count: i32, fraction: bool, out: &mut [u8]) -> 
             }
         }
     }
-    (n.saturating_sub(count.min(0).unsigned_abs() as usize), point)
+    (n, point)
 }
 
-/// `_gcvt`'s text of the finite magnitude `x` with `digits` significant
-/// digits (D894, Learn "_gcvt" and its example): the fixed form when the
-/// exponent is from -1 to `digits - 1`, otherwise the exponent form with
-/// three exponent digits; trailing fraction zeros and a bare point dropped
-/// (inferred); rounded half away from zero (inferred).
-pub fn gcvt(x: f64, neg: bool, digits: usize) -> Body {
-    let p = digits.max(1);
-    let d = significant(x, neg, p, Rounding::NearestAway);
-    let x_exp = if d.is_zero() { 0 } else { d.point as i64 - 1 };
-    let mut body = if (p as i64) > x_exp && x_exp >= -1 {
-        layout_fixed(d.view(), (p as i64 - 1 - x_exp) as usize, false)
-    } else {
-        layout_exp(&d, p - 1, false, b'e', 3)
+/// `_gcvt`'s text of `x` with `count` significant digits, its sign included, at
+/// the start of `out`: how long it is. `most` and an infinity or NaN are as
+/// [`cvt_digits`] has them. As Windows does in both C runtimes (native run
+/// 51923981536, `ecvt`): the exponent form, with three exponent digits, when the
+/// value's exponent before rounding is below -1 or above `count` - 1, otherwise
+/// the fixed form with the decimals `count` leaves it. A form with decimals
+/// loses their trailing zeros but not its point.
+///
+/// Below 0 Windows writes the exponent that far before the end of the sign, so
+/// that only its end is at the caller's address or after it. That end is the
+/// result here, and nothing goes before the buffer; for -1 Windows' function
+/// fails, which is the caller's to do.
+pub fn gcvt(x: f64, count: i32, most: usize, out: &mut [u8; CVT_BUF]) -> usize {
+    let sign = usize::from(x.is_sign_negative());
+    out[0] = b'-';
+    let mut digits = [0u8; CVT_BUF];
+    // The sign, a zero and a point before the digits, or the exponent after.
+    let count = count.min((CVT_BUF - 16) as i32);
+    let before = cvt_digits(x, i32::MIN, false, most, &mut digits).1;
+    if before - 1 < -1 || before > count {
+        let (n, after) = cvt_digits(x, count, false, most, &mut digits);
+        let mut tail = Body::new();
+        tail.set_exponent(b'e', if x == 0.0 { 0 } else { after - 1 }, 3);
+        let tail = tail.tail();
+        if count < 0 {
+            let hidden = (count + sign as i32).unsigned_abs() as usize;
+            // Past the end of the text its NUL is hidden too, and the sign stays.
+            return if hidden > tail.len() {
+                sign
+            } else {
+                out[..tail.len() - hidden].copy_from_slice(&tail[hidden..]);
+                tail.len() - hidden
+            };
+        }
+        let mut len = sign;
+        put_decimals(out, &mut len, &digits[..n], n.min(1));
+        out[len..len + tail.len()].copy_from_slice(tail);
+        return len + tail.len();
+    }
+    let (n, point) = cvt_digits(x, count - before, true, most, &mut digits);
+    let mut len = sign;
+    if point > 0 {
+        put_decimals(out, &mut len, &digits[..n], point as usize);
+        return len;
+    }
+    // A zero before the point, and one after it for a value below 0.1.
+    out[len] = b'0';
+    len += 1;
+    let mut fraction = [b'0'; CVT_BUF];
+    let zeros = point.unsigned_abs() as usize;
+    fraction[zeros..zeros + n].copy_from_slice(&digits[..n]);
+    put_decimals(out, &mut len, &fraction[..zeros + n], 0);
+    len
+}
+
+/// Append `digits` to the `len` characters of `out`, with a point after the
+/// first `whole` if any follow, less the zeros those end in.
+fn put_decimals(out: &mut [u8; CVT_BUF], len: &mut usize, digits: &[u8], whole: usize) {
+    let mut put = |c: u8| {
+        out[*len] = c;
+        *len += 1;
     };
-    body.strip_fraction_zeros();
-    body
+    let (whole, fraction) = digits.split_at(whole);
+    whole.iter().for_each(|&c| put(c));
+    if !fraction.is_empty() {
+        put(b'.');
+        let end = fraction.iter().rposition(|&c| c != b'0').map_or(0, |i| i + 1);
+        fraction[..end].iter().for_each(|&c| put(c));
+    }
 }
 
 #[cfg(test)]
@@ -733,8 +773,68 @@ mod tests {
 
     fn cvt(x: f64, count: i32, fraction: bool) -> (String, i32) {
         let mut out = [0u8; CVT_BUF];
-        let (n, dec) = cvt_digits(x, count, fraction, &mut out);
+        let (n, dec) = cvt_digits(x, count, fraction, usize::MAX, &mut out);
         (String::from_utf8(out[..n].to_vec()).unwrap(), dec)
+    }
+
+    fn gcvt_text(x: f64, count: i32, most: usize) -> String {
+        let mut out = [0u8; CVT_BUF];
+        let n = gcvt(x, count, most, &mut out);
+        String::from_utf8(out[..n].to_vec()).unwrap()
+    }
+
+    /// The `ecvt` section of the filed native run, whose lines are
+    /// `<bits> count <n>: ecvt <text> <point> <sign>, fcvt ..., gcvt <text>`.
+    #[test]
+    fn ecvt_fcvt_and_gcvt_as_the_native_run_has_them() {
+        let run = include_str!("../../../docs/m11-evidence/base-api-waves/r1/probes/m11_waves_crt_probe-stdout.txt");
+        let section = run.split("[ecvt]").nth(1).unwrap().split("[math]").next().unwrap();
+        let mut most = 0;
+        let mut checked = 0;
+        for line in section.lines() {
+            let line = line.trim_end();
+            let Some((bits, rest)) = line.split_once(" count ") else {
+                match line {
+                    "msvcrt" => most = OLD_DIGITS,
+                    "ucrtbase" => most = usize::MAX,
+                    other => assert_eq!(other, ""),
+                }
+                continue;
+            };
+            let x = f64::from_bits(u64::from_str_radix(bits, 16).unwrap());
+            let (count, rest) = rest.split_once(": ecvt ").unwrap();
+            let count: i32 = count.parse().unwrap();
+            let (ecvt, rest) = rest.split_once(", fcvt ").unwrap();
+            let (fcvt, gcvt) = rest.split_once(", gcvt ").unwrap();
+            for (fraction, want) in [(false, ecvt), (true, fcvt)] {
+                let mut out = [0u8; CVT_BUF];
+                let (n, dec) = cvt_digits(x, count, fraction, most, &mut out);
+                let text = core::str::from_utf8(&out[..n]).unwrap();
+                let got = std::format!("\"{text}\" {dec} {}", u8::from(x.is_sign_negative()));
+                assert_eq!(got, want, "{line}");
+            }
+            // The callers have -1, and ucrtbase's infinities and NaNs.
+            if count != -1 && (x.is_finite() || most == OLD_DIGITS) {
+                assert_eq!(std::format!("\"{}\"", gcvt_text(x, count, most)), gcvt, "{line}");
+            }
+            checked += 1;
+        }
+        assert!(checked > 200, "{checked} lines");
+    }
+
+    #[test]
+    fn gcvt_shows_the_end_of_an_exponent_written_before_the_buffer() {
+        let g = |x: f64, count: i32| gcvt_text(x, count, usize::MAX);
+        assert_eq!(g(2e7, -3), "07");
+        assert_eq!(g(2e7, -5), "");
+        assert_eq!(g(2e7, i32::MIN), "");
+        assert_eq!(g(-2e7, -5), "7");
+        assert_eq!(g(-2e7, -6), "");
+        assert_eq!(g(-2e7, -7), "-");
+        // Large counts end with the digits there are.
+        assert_eq!(g(-0.0625, i32::MAX), "-6.25e-002");
+        assert_eq!(g(-0.125, i32::MAX), "-0.125");
+        assert_eq!(g(1e300, i32::MAX).len(), 302);
     }
 
     #[test]
@@ -754,51 +854,31 @@ mod tests {
     }
 
     #[test]
-    fn msvcrts_ecvt_and_fcvt_for_any_count_and_value() {
-        let cvt = |x: f64, count: i32, fraction: bool| {
-            let mut out = [0u8; CVT_BUF];
-            let (n, dec) = legacy_cvt_digits(x, count, fraction, &mut out);
-            (String::from_utf8(out[..n].to_vec()).unwrap(), dec)
-        };
+    fn ecvt_and_fcvt_for_any_count() {
         let is = |got: (String, i32), text: &str, dec: i32| assert_eq!(got, (text.into(), dec));
-        // Ordinary counts are as `cvt_digits` has them.
-        for (x, count) in [(28.75, 3), (28.75, 1), (0.03125, 2), (995.0, 1), (1e21, 9)] {
-            for fraction in [false, true] {
-                let mut out = [0u8; CVT_BUF];
-                let (n, dec) = cvt_digits(x, count, fraction, &mut out);
-                is(cvt(-x, count, fraction), core::str::from_utf8(&out[..n]).unwrap(), dec);
-            }
-        }
         for count in [0, -1, -9] {
             is(cvt(28.75, count, false), "", 2);
             is(cvt(0.03125, count, false), "", -1);
-            is(cvt(613.0, count, false), "", 4);
             is(cvt(0.0, count, false), "", 0);
         }
-        is(cvt(6.5e-9, 4, false), "6500", -8);
+        is(cvt(613.0, -1, false), "", 3);
+        is(cvt(613.0, 0, false), "", 4);
         is(cvt(6.5e-9, 4, true), "", -8);
         is(cvt(0.3, 0, true), "", 0);
         is(cvt(0.7, 0, true), "1", 1);
-        is(cvt(0.7, -1, true), "", 1);
+        is(cvt(0.7, -1, true), "", 0);
         is(cvt(28.75, 0, true), "29", 2);
-        is(cvt(28.75, -1, true), "2", 2);
+        is(cvt(28.75, -1, true), "3", 2);
         is(cvt(28.75, -2, true), "", 2);
-        is(cvt(28.75, -40, true), "", 2);
+        is(cvt(28.75, i32::MIN, true), "", 2);
         is(cvt(99.5, -1, true), "10", 3);
-        is(cvt(0.03125, 1, true), "", -1);
-        let (inf, nan, ind) = (f64::INFINITY, f64::from_bits(0x7ff8_0000_0000_0000), f64::from_bits(0xfff8 << 48));
-        is(cvt(inf, 7, false), "1#INF00", 1);
-        is(cvt(-inf, 3, false), "1#J", 1);
-        is(cvt(nan, 5, true), "1#QNAN", 1);
-        is(cvt(ind, 5, false), "1#IND", 1);
-        is(cvt(inf, 0, false), "", 1);
-        is(cvt(inf, 0, true), "1", 1);
         assert_eq!(cvt(1e300, 400, true).0.len(), CVT_BUF - 1);
+        assert_eq!(cvt(-f64::MAX, i32::MAX, true).0.len(), CVT_BUF - 1);
     }
 
     #[test]
     fn gcvt_follows_learns_example() {
-        let g = |x: f64, p: usize| text(&gcvt(x.abs(), x.is_sign_negative(), p));
+        let g = |x: f64, p: i32| gcvt_text(x.abs(), p, usize::MAX);
         let mut v = -1234567890.123;
         assert_eq!(g(v, 12), "1234567890.12");
         v *= 10.0;
