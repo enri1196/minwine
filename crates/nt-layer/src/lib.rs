@@ -2182,13 +2182,13 @@ impl NtLayer {
         self.ids.lock().unwrap_or_else(|p| p.into_inner()).home(id).ok_or(NtStatus::INVALID_PARAMETER)
     }
 
-    pub(crate) fn normalize(&self, object: &nt_abi::ObjectAttributes) -> Result<NtPath, NtStatus> {
+    pub(crate) fn normalize(&mut self, object: &nt_abi::ObjectAttributes) -> Result<NtPath, NtStatus> {
         let name = object.name.as_deref().map(vfs::utf16_name).transpose()?;
         if object.root == Handle::NULL {
             return match name {
                 None => Err(NtStatus::OBJECT_PATH_SYNTAX_BAD),
                 Some(n) if n.is_empty() => Err(NtStatus::OBJECT_NAME_INVALID),
-                Some(n) => vfs::normalize_absolute(&n),
+                Some(n) => self.normalize_name(&n),
             };
         }
         if object.root.is_pseudo() {
@@ -2244,7 +2244,20 @@ impl NtLayer {
         files::dispose(&f, nt_types::file::disposition_ex::DELETE)
     }
 
-    fn create_file(&mut self, _ctx: &CallCtx, cf: CreateFile) -> Result<NtReply, NtStatus> {
+    /// The open of a name that is no file's: a pipe or mailslot by a DOS
+    /// device name a program defined (D1304), else the failure `s`.
+    fn create_defined(&mut self, ctx: &CallCtx, mut cf: CreateFile, s: NtStatus) -> Result<NtReply, NtStatus> {
+        let name = cf.object.name.as_deref().filter(|_| cf.object.root == Handle::NULL);
+        let name = name.and_then(|n| String::from_utf16(n).ok()).and_then(|n| self.defined_name(&n)).ok_or(s)?;
+        let name: Vec<u16> = name.encode_utf16().collect();
+        if named::absolute_pipe_name(&name).is_none() && base::mailslot::absolute_name(&name).is_none() {
+            return Err(s);
+        }
+        cf.object.name = Some(name);
+        self.create_file(ctx, cf)
+    }
+
+    fn create_file(&mut self, ctx: &CallCtx, cf: CreateFile) -> Result<NtReply, NtStatus> {
         use nt_types::file::{FILE_ATTRIBUTE_VALID_FLAGS, OBJ_VALID_ATTRIBUTES, share};
         let o = cf.options;
         let sync = o & (opt::FILE_SYNCHRONOUS_IO_ALERT | opt::FILE_SYNCHRONOUS_IO_NONALERT);
@@ -2321,7 +2334,10 @@ impl NtLayer {
         };
         let (path, reopen) = match target {
             Some((path, id)) => (path, Some(id)),
-            None => (self.normalize(&cf.object)?, None),
+            None => match self.normalize(&cf.object) {
+                Ok(path) => (path, None),
+                Err(s) => return self.create_defined(ctx, cf, s),
+            },
         };
 
         let (object, information) = match path {

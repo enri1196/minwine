@@ -404,7 +404,7 @@ crate::abi_struct! {
     /// (`VOLUME_CREATION_TIME` 0, `VOLUME_SERIAL_NUMBER` 8,
     /// `VOLUME_LABEL_LENGTH` 12, `SUPPORTS_OBJECTS` 16, `VOLUME_LABEL` 18);
     /// asserted against it before it went. Written by nt-layer `files.rs`
-    /// `query_volume` (no label).
+    /// `query_volume`, with the label after it (D1304).
     #[repr(C, packed(2))]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct FileFsVolumeInformation {

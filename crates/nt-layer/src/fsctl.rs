@@ -1,6 +1,6 @@
 //! `NtFsControlFile` on a file that is not a pipe end (M9 Task 17, D302):
 //! the sparse flag, zeroed and allocated ranges in 64 KiB units, symlink
-//! reparse points (D833), the compression query, and minwine's private
+//! reparse points (D833) and mount points (D1304), the compression query, and minwine's private
 //! range copy and question whether a name is the file's own (D1282).
 //!
 //! Each request is checked under the NT-layer lock and runs on the blocking
@@ -40,7 +40,7 @@ pub(crate) fn prepare(b: &mut NtLayer, ctx: &CallCtx, req: NtRequest) -> Result<
     let Object::File(f) = &object else { unreachable!("serves() admitted a file") };
     let f = f.clone();
     // Symlink reparse points (D833): done or built under the lock.
-    if matches!(code, fsctl::SET_REPARSE_POINT | fsctl::GET_REPARSE_POINT) {
+    if matches!(code, fsctl::SET_REPARSE_POINT | fsctl::GET_REPARSE_POINT | fsctl::DELETE_REPARSE_POINT) {
         input = crate::reparse::control(b, &f, access, code, &input, output_length)?;
     }
     if code == fsctl::MINWINE_OWN_NAME {
@@ -138,7 +138,7 @@ fn check(
             }
         }
         // Checked by `reparse::control` (D833).
-        fsctl::GET_REPARSE_POINT | fsctl::SET_REPARSE_POINT => {}
+        fsctl::GET_REPARSE_POINT | fsctl::SET_REPARSE_POINT | fsctl::DELETE_REPARSE_POINT => {}
         fsctl::GET_COMPRESSION => {
             if output_length < 2 {
                 return Err(NtStatus::BUFFER_TOO_SMALL);
@@ -203,7 +203,7 @@ pub(crate) fn execute(
         // COMPRESSION_FORMAT_NONE.
         fsctl::GET_COMPRESSION => Ok((NtStatus::SUCCESS, 2, vec![0, 0])),
         // Done under the lock (D833).
-        fsctl::SET_REPARSE_POINT => Ok((NtStatus::SUCCESS, 0, vec![])),
+        fsctl::SET_REPARSE_POINT | fsctl::DELETE_REPARSE_POINT => Ok((NtStatus::SUCCESS, 0, vec![])),
         // What was built under the lock, cut to the output.
         fsctl::GET_REPARSE_POINT | fsctl::MINWINE_OWN_NAME => {
             let n = input.len().min(length);

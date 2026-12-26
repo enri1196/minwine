@@ -2214,7 +2214,9 @@ pub fn decode(call: &RawCall, mem: &dyn GuestMemory, limits: &Limits) -> Result<
         | Sysno::NtExtendSection
         | Sysno::NtOpenSession
         | Sysno::NtNotifyChangeSession
-        | Sysno::NtAcquireProcessActivityReference => base::decode(nr, a, mem),
+        | Sysno::NtAcquireProcessActivityReference
+        | Sysno::NtSetVolumeInformationFile
+        | Sysno::MinwineDosDevices => base::decode(nr, a, mem),
         _ => Err(NtStatus::NOT_IMPLEMENTED),
     }
 }

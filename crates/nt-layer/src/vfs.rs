@@ -36,6 +36,22 @@ impl Root {
         }
     }
 
+    /// The drive's letter.
+    pub fn letter(self) -> u8 {
+        match self {
+            Root::C => b'C',
+            Root::Z => b'Z',
+        }
+    }
+
+    /// The volume the DOS device name `device`, `Volume{GUID}`, is (D882,
+    /// D1304).
+    pub fn of_volume_name(device: &str) -> Option<Root> {
+        let path: Vec<u16> = r"\\?\".encode_utf16().chain(device.encode_utf16()).chain([b'\\'.into()]).collect();
+        let letter = rtl::volume::drive_of_guid_path(path.iter().copied())?;
+        [Root::C, Root::Z].into_iter().find(|r| r.letter() == letter)
+    }
+
     /// The DOS path `dos` in the device form `NtQueryVirtualMemory` and
     /// `NtQueryInformationProcess` name files by (D1118); `None` for a path
     /// that is not on `C:` or `Z:`.
@@ -102,6 +118,11 @@ impl fmt::Display for NtPath {
 }
 
 impl NtPath {
+    /// The drive of a file's or directory's path.
+    pub fn root(&self) -> Option<Root> {
+        if let NtPath::File { root, .. } = self { Some(*root) } else { None }
+    }
+
     /// This path with `rel` (a validated relative name) appended.
     fn join(&self, rel: &[String], trailing_separator: bool) -> Result<NtPath, NtStatus> {
         match self {
@@ -164,8 +185,22 @@ pub fn fold(c: char) -> char {
     }
 }
 
+/// `\??\GLOBALROOT\rest`: the `\rest`.
+fn after_global_root(name: &str) -> Option<&str> {
+    [r"\??\GLOBALROOT", r"\DosDevices\GLOBALROOT", r"\GLOBAL??\GLOBALROOT"].iter().find_map(|p| {
+        let rest = name.get(p.len()..).filter(|r| r.starts_with('\\'))?;
+        name[..p.len()].eq_ignore_ascii_case(p).then_some(rest)
+    })
+}
+
 /// Normalize an absolute guest name (`\??\C:\work\a.txt`).
 pub fn normalize_absolute(name: &str) -> Result<NtPath, NtStatus> {
+    // A name from the root of the object namespace
+    // (`\\?\GLOBALROOT\Device\...`; D1304).
+    let mut name = name;
+    while let Some(rest) = after_global_root(name) {
+        name = rest;
+    }
     if !name.starts_with('\\') {
         return Err(NtStatus::OBJECT_PATH_SYNTAX_BAD);
     }
@@ -214,6 +249,11 @@ pub fn normalize_absolute(name: &str) -> Result<NtPath, NtStatus> {
         Some((d, r)) => (d, Some(r)),
         None => (dos, None),
     };
+    // A volume by its GUID (D1304).
+    if let Some(root) = Root::of_volume_name(device) {
+        let (components, trailing_separator) = components(rest.unwrap_or(""))?;
+        return Ok(NtPath::File { root, components, trailing_separator });
+    }
     // A HID collection's interface name (D942).
     if rest.is_none() && crate::hid::is_interface_name(device) {
         return Ok(NtPath::HidDevice(device.to_ascii_lowercase()));
@@ -1073,7 +1113,7 @@ impl Vfs {
                 if *trailing_separator && !link.directory {
                     return Err(NtStatus::OBJECT_NAME_INVALID);
                 }
-                return Ok((own.as_link(link.directory), false));
+                return Ok((own.as_link(link.directory, link.kind.tag()), false));
             }
             sys::fs::stat_in(parent.as_fd(), &name).map_err(|e| host_status(&e, NtStatus::OBJECT_NAME_NOT_FOUND))?
         } else {
@@ -1103,7 +1143,7 @@ impl Vfs {
             let Ok(own) = sys::fs::lstat_in(dir.as_fd(), &raw) else { continue };
             let meta = match own.is_symlink().then(|| Self::link_at(dir, &raw)) {
                 None => own,
-                Some(Some(link)) => own.as_link(link.directory),
+                Some(Some(link)) => own.as_link(link.directory, link.kind.tag()),
                 Some(None) => {
                     let Ok(m) = sys::fs::stat_in(dir.as_fd(), &raw) else { continue };
                     m
@@ -1826,7 +1866,8 @@ mod tests {
         }
         drop(back);
         // A symlink reparse point in the prefix's folder is found there too.
-        let link = crate::reparse::Link { absolute: true, directory: false, body: b"tmp".to_vec() };
+        let link =
+            crate::reparse::Link { kind: crate::reparse::Kind::Absolute, directory: false, body: b"tmp".to_vec() };
         std::os::unix::fs::symlink(OsStr::from_bytes(&crate::reparse::encode(&link)), own("link.dll")).unwrap();
         assert!(vfs.open_link(&sys("link.dll"), &mode(FILE_OPEN, false, false)).unwrap().is_some());
         assert!(vfs.meets_reparse(&sys("link.dll"), false).unwrap() && !vfs.meets_reparse(&sys("b"), false).unwrap());

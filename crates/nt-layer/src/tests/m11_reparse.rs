@@ -18,8 +18,12 @@ fn w(s: &str) -> Vec<u16> {
 
 /// A symlink `REPARSE_DATA_BUFFER`.
 fn symlink(substitute: &str, print: &str, flags: u32) -> Vec<u8> {
-    let mut v =
-        crate::reparse::build(&crate::reparse::Symlink { substitute: w(substitute), print: w(print), relative: false });
+    let mut v = crate::reparse::build(&crate::reparse::Symlink {
+        mount_point: false,
+        substitute: w(substitute),
+        print: w(print),
+        relative: false,
+    });
     v[16..20].copy_from_slice(&flags.to_le_bytes());
     v
 }
@@ -388,7 +392,9 @@ fn bad_reparse_requests_get_the_windows_statuses() {
     assert_eq!(t.make_link(r"\??\C:\work\e4", false, &zero), NtStatus::IO_REPARSE_TAG_INVALID);
     let mut mount = rel.clone();
     mount[0..4].copy_from_slice(&0xA000_0003u32.to_le_bytes());
-    assert_eq!(t.make_link(r"\??\C:\work\e5", false, &mount), NtStatus::NOT_SUPPORTED);
+    assert_eq!(t.make_link(r"\??\C:\work\e5", false, &mount), NtStatus::NOT_A_DIRECTORY, "D1304");
+    mount[0..4].copy_from_slice(&0x8000_0017u32.to_le_bytes());
+    assert_eq!(t.make_link(r"\??\C:\work\e8", false, &mount), NtStatus::NOT_SUPPORTED);
     // The file stays an ordinary empty file after a refusal.
     assert_eq!(t.path_attributes(r"\??\C:\work\e1"), (NtStatus::SUCCESS, attr::ARCHIVE));
     // No write right.

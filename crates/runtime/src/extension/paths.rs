@@ -47,7 +47,7 @@ impl<'a> VfsPaths<'a> {
 
 impl PathMap for VfsPaths<'_> {
     fn host_path(&self, dos: &[u16]) -> Result<Vec<u8>, NtStatus> {
-        use nt_layer::vfs::{normalize_absolute, utf16_name};
+        use nt_layer::vfs::utf16_name;
         if !matches!(
             rtl::path::path_type(dos),
             PathType::DriveAbsolute | PathType::UncAbsolute | PathType::LocalDevice | PathType::RootLocalDevice
@@ -56,7 +56,9 @@ impl PathMap for VfsPaths<'_> {
         }
         let mut nt = vec![0; rtl::path::scratch_len(dos, &[])];
         let (len, _) = rtl::path::nt_path(dos, &[], &mut nt).map_err(|_| NtStatus::NAME_TOO_LONG)?;
-        match normalize_absolute(&utf16_name(&nt[..len])?)? {
+        let name = utf16_name(&nt[..len])?;
+        let layer = self.0.ok_or(NtStatus::NOT_SUPPORTED)?;
+        match layer.with_nt_layer(|nt| nt.normalize_name(&name))? {
             file @ NtPath::File { .. } => self.vfs()?.host_path(&file),
             _ => Err(NtStatus::OBJECT_TYPE_MISMATCH),
         }

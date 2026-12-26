@@ -106,8 +106,9 @@ pub struct Stat {
     ctime: (i64, i64),
     /// The birth time, when the host filesystem reports one.
     btime: Option<(i64, u32)>,
-    /// A symlink the NT layer presents as a reparse point ([`Stat::as_link`]).
-    reparse: bool,
+    /// The reparse tag of a symlink the NT layer presents as a reparse point
+    /// ([`Stat::as_link`]); 0 for any other file.
+    reparse: u32,
 }
 
 const S_IFMT: u32 = 0o170000;
@@ -150,14 +151,18 @@ impl Stat {
     }
     /// Presented as a reparse point ([`Stat::as_link`]).
     pub fn is_reparse(&self) -> bool {
+        self.reparse != 0
+    }
+    /// Its reparse tag, or 0.
+    pub fn reparse_tag(&self) -> u32 {
         self.reparse
     }
     /// A symlink's metadata as a reparse point's: a directory or a regular
     /// file (as `directory` says) of size 0, its times and identity the
-    /// link's own.
-    pub fn as_link(self, directory: bool) -> Stat {
+    /// link's own; `tag` is its reparse tag.
+    pub fn as_link(self, directory: bool, tag: u32) -> Stat {
         let kind = if directory { S_IFDIR } else { S_IFREG };
-        Stat { mode: kind | (self.mode & 0o7777), size: 0, blocks: 0, reparse: true, ..self }
+        Stat { mode: kind | (self.mode & 0o7777), size: 0, blocks: 0, reparse: tag, ..self }
     }
     pub fn atime(&self) -> i64 {
         self.atime.0
@@ -207,7 +212,7 @@ impl From<&std::fs::Metadata> for Stat {
             mtime: (m.mtime(), m.mtime_nsec()),
             ctime: (m.ctime(), m.ctime_nsec()),
             btime,
-            reparse: false,
+            reparse: 0,
         }
     }
 }
@@ -227,7 +232,7 @@ impl From<&rustix::fs::Statx> for Stat {
             mtime: t(&s.stx_mtime),
             ctime: t(&s.stx_ctime),
             btime: has_btime.then_some((s.stx_btime.tv_sec, s.stx_btime.tv_nsec)),
-            reparse: false,
+            reparse: 0,
         }
     }
 }
@@ -779,9 +784,9 @@ mod tests {
         let plain = open_at(r, b"f", flags::O_PATH | flags::O_NOFOLLOW, 0).unwrap();
         assert_eq!(readlink_fd(plain.as_fd()).unwrap_err().raw_os_error(), Some(ENOENT));
         // As a reparse point: a directory or a file of size 0.
-        let dir = own.as_link(true);
+        let dir = own.as_link(true, 0xA000_000C);
         assert!(dir.is_dir() && dir.is_reparse() && dir.is_empty());
-        let file = own.as_link(false);
+        let file = own.as_link(false, 0xA000_000C);
         assert!(file.is_file() && file.is_reparse() && file.is_empty());
         std::fs::remove_dir_all(&d).unwrap();
     }

@@ -2037,7 +2037,13 @@ pub(crate) fn query_information(
     };
     let m = Stat::from(&f.file.metadata().map_err(|e| io_status(&e))?);
     // A symlink reparse point opened itself (D833).
-    let m = if m.is_symlink() { m.as_link(f.is_dir) } else { m };
+    let m = match m.is_symlink() {
+        true => m.as_link(
+            f.is_dir,
+            crate::reparse::link_of(&f).map_or(nt_types::file::reparse::TAG_SYMLINK, |l| l.kind.tag()),
+        ),
+        false => m,
+    };
     let sparse = m.is_file() && !m.is_reparse() && sys::fs::is_sparse(std::os::fd::AsFd::as_fd(&f.file));
     let pending = f.share.as_ref().is_some_and(|r| r.pending());
     let id = file_id(&b.ids, &m);
@@ -2062,10 +2068,10 @@ pub(crate) fn query_information(
             f.completion_modes.load(Ordering::Relaxed).to_le_bytes().to_vec()
         }
         ic::FILE_NETWORK_OPEN_INFORMATION => to_bytes(&network_open(&m, sparse)),
-        ic::FILE_ATTRIBUTE_TAG_INFORMATION => {
-            let reparse_tag = if m.is_reparse() { nt_types::file::reparse::TAG_SYMLINK } else { 0 };
-            to_bytes(&FileAttributeTagInformation { file_attributes: attributes(&m, sparse), reparse_tag })
-        }
+        ic::FILE_ATTRIBUTE_TAG_INFORMATION => to_bytes(&FileAttributeTagInformation {
+            file_attributes: attributes(&m, sparse),
+            reparse_tag: m.reparse_tag(),
+        }),
         ic::FILE_ID_INFORMATION => to_bytes(&FileIdInformation {
             volume_serial_number: VOLUME_SERIAL as u64,
             file_id: u128::from(id).to_le_bytes(),
@@ -2566,7 +2572,7 @@ pub(crate) fn dispose(f: &FileObject, flags: u32) -> Result<(), NtStatus> {
 /// name with no separator stays in `f`'s directory; otherwise it is
 /// relative to `root`, or an absolute NT path. Another drive is
 /// `STATUS_NOT_SAME_DEVICE`.
-fn target_path(b: &NtLayer, f: &Arc<FileObject>, root: Handle, name: &str) -> Result<NtPath, NtStatus> {
+fn target_path(b: &mut NtLayer, f: &Arc<FileObject>, root: Handle, name: &str) -> Result<NtPath, NtStatus> {
     let from = f.nt_path();
     let target = if root != Handle::NULL {
         let base = match &b.handles.get(root)?.object {
@@ -2588,7 +2594,7 @@ fn target_path(b: &NtLayer, f: &Arc<FileObject>, root: Handle, name: &str) -> Re
             _ => return Err(NtStatus::ACCESS_DENIED),
         }
     } else {
-        vfs::normalize_absolute(name)?
+        b.normalize_name(name)?
     };
     match (&from, &target) {
         (NtPath::File { root: a, .. }, NtPath::File { root: c, .. }) if a == c => Ok(target),
@@ -2751,7 +2757,20 @@ pub(crate) fn query_volume(
     let (total, free) = (VOLUME_BYTES / CLUSTER, VOLUME_FREE_BYTES / CLUSTER);
     let v = match class {
         fs_class::VOLUME => {
-            to_bytes(&FileFsVolumeInformation { volume_serial_number: VOLUME_SERIAL, ..Default::default() })
+            // The label (D1304). A caller with room for the C structure's 24
+            // bytes only has no use for one, and the registry stays shut.
+            let root = match &object {
+                Object::File(f) if length > 24 => f.nt_path().root(),
+                _ => None,
+            };
+            let label = root.map(|r| crate::base::volumes::label(b, r)).unwrap_or_default();
+            let label: Vec<u8> = label.iter().flat_map(|u| u.to_le_bytes()).collect();
+            let fixed = FileFsVolumeInformation {
+                volume_serial_number: VOLUME_SERIAL,
+                volume_label_length: label.len() as u32,
+                ..Default::default()
+            };
+            return Ok(with_name(&fixed, &label, length));
         }
         fs_class::SIZE => to_bytes(&FileFsSizeInformation {
             total_allocation_units: total as i64,
@@ -2818,7 +2837,7 @@ fn dir_entry(class: u32, e: &DirEntry, id: u64, name: &[u8], full: u32) -> Vec<u
         };
         let id = id as i64;
         // EaSize holds a reparse point's tag (`WIN32_FIND_DATA.dwReserved0`, D833).
-        let ea_size = if e.meta.is_reparse() { nt_types::file::reparse::TAG_SYMLINK } else { 0 };
+        let ea_size = e.meta.reparse_tag();
         match class {
             ic::FILE_DIRECTORY_INFORMATION => to_bytes(&dir),
             ic::FILE_FULL_DIRECTORY_INFORMATION => to_bytes(&FileFullDirInformation { dir, ea_size }),

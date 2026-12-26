@@ -278,6 +278,8 @@ fn plan(nr: Sysno) -> Plan {
         S::NtCreateMailslotFile => &[H, V, Oa, Io, V, V, V, V],
         S::NtAllocateReserveObject => &[H, Oa, V],
         S::NtExtendSection => &[V, V],
+        S::NtSetVolumeInformationFile => &[V, Io, V, V, V],
+        S::MinwineDosDevices => &[V, Us, Us, V, V, V],
         S::NtOpenSession => &[H, V, Oa],
         S::NtNotifyChangeSession => &[V, V, V, V, V, V, V, V],
         S::NtAcquireProcessActivityReference => &[H, V, V],

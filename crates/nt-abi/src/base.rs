@@ -6,8 +6,8 @@ use guest_mem::{GuestMemory, GuestMemoryExt, GuestPtr};
 use nt_types::{Handle, NtStatus, Sysno};
 
 use crate::{
-    IoStatusBlock, NtRequest, ObjectAttributes, io_status_ptr, misaligned, out_ptr, read_object_attributes,
-    read_unicode_string,
+    IoStatusBlock, NtRequest, ObjectAttributes, io_status_ptr, misaligned, opt_out_ptr, out_ptr,
+    read_object_attributes, read_unicode_string,
 };
 
 /// The largest boundary descriptor read (`rtl::boundary`'s, inferred).
@@ -16,6 +16,9 @@ const MAX_BOUNDARY: u32 = 0x7FFF;
 /// The longest list of extended attributes read: twice what a file can have,
 /// so one too long for a file is refused by its own count.
 const MAX_EA_LIST: u32 = 0x2_0000;
+
+/// More than any class of `NtSetVolumeInformationFile` has.
+const MAX_VOLUME_DATA: u32 = 0x1_0000;
 
 /// An object call, decoded.
 #[derive(Debug, PartialEq, Eq)]
@@ -118,6 +121,25 @@ pub enum BaseRequest {
         process: Handle,
         kind: u32,
     },
+    /// `NtSetVolumeInformationFile`: the class's bytes.
+    SetVolume {
+        file: Handle,
+        io_status: GuestPtr<IoStatusBlock>,
+        class: u32,
+        data: Vec<u8>,
+    },
+    DosDevices(DosDevices),
+}
+
+/// `MinwineDosDevices` (`nt_types::volume`), decoded.
+#[derive(Debug, PartialEq, Eq)]
+pub struct DosDevices {
+    pub op: u32,
+    pub name: Vec<u16>,
+    pub target: Vec<u16>,
+    pub buffer: GuestPtr<u8>,
+    pub length: u32,
+    pub return_length: Option<GuestPtr<u32>>,
 }
 
 /// `NtCreateMailslotFile`, decoded.
@@ -180,6 +202,11 @@ pub(crate) fn ea_list(mem: &dyn GuestMemory, addr: u64, length: u32) -> Result<V
         return Err(NtStatus::EA_TOO_LARGE);
     }
     Ok(mem.read_vec(addr, length as usize)?)
+}
+
+/// The string at `addr`, or none.
+fn opt_string(mem: &dyn GuestMemory, addr: u64) -> Result<Vec<u16>, NtStatus> {
+    if addr == 0 { Ok(Vec::new()) } else { read_unicode_string(mem, addr) }
 }
 
 /// Decode the object call `nr`.
@@ -292,6 +319,30 @@ pub(crate) fn decode(nr: Sysno, a: &[u64], mem: &dyn GuestMemory) -> Result<NtRe
         Sysno::NtAcquireProcessActivityReference => {
             BaseRequest::AcquireActivity { handle_out: out_ptr(a[0], 8)?, process: Handle(a[1]), kind: a[2] as u32 }
         }
+        Sysno::NtSetVolumeInformationFile => {
+            // (FileHandle, IoStatusBlock, FsInformation, Length,
+            // FsInformationClass)
+            if a[3] as u32 > MAX_VOLUME_DATA {
+                return Err(NtStatus::INVALID_PARAMETER);
+            }
+            if misaligned(a[2], 4) {
+                return Err(NtStatus::DATATYPE_MISALIGNMENT);
+            }
+            BaseRequest::SetVolume {
+                file: Handle(a[0]),
+                io_status: io_status_ptr(a[1])?,
+                class: a[4] as u32,
+                data: mem.read_vec(a[2], a[3] as u32 as usize)?,
+            }
+        }
+        Sysno::MinwineDosDevices => BaseRequest::DosDevices(DosDevices {
+            op: a[0] as u32,
+            name: opt_string(mem, a[1])?,
+            target: opt_string(mem, a[2])?,
+            buffer: GuestPtr::new(a[3]),
+            length: a[4] as u32,
+            return_length: opt_out_ptr(a[5], 4)?,
+        }),
         _ => return Err(NtStatus::NOT_IMPLEMENTED),
     }))
 }

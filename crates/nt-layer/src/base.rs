@@ -1,6 +1,7 @@
 //! The base API's object calls (M11, D1300): object directories and symbolic
-//! links a program makes ([`names`]), private namespaces ([`private`]), and
-//! whether two handles are one object's.
+//! links a program makes ([`names`]), private namespaces ([`private`]),
+//! whether two handles are one object's, and the prefix's volumes and DOS
+//! device names ([`volumes`], D1304).
 
 use std::sync::Arc;
 
@@ -24,6 +25,7 @@ mod private;
 pub(crate) mod reserve;
 mod session;
 pub(crate) mod suspend;
+pub(crate) mod volumes;
 
 pub(crate) use names::{Directory, Link};
 use reserve::{Backs, Reserve};
@@ -139,6 +141,8 @@ pub(crate) fn dispatch(b: &mut NtLayer, ctx: &CallCtx, r: BaseRequest) -> Result
         BaseRequest::OpenSession { handle_out, access, object } => session::open(b, handle_out, access, &object),
         BaseRequest::NotifySession { session, payload } => session::notify(b, session, payload),
         BaseRequest::AcquireActivity { handle_out, process, kind } => session::activity(b, handle_out, process, kind),
+        BaseRequest::SetVolume { file, io_status, class, data } => volumes::set(b, file, io_status, class, &data),
+        BaseRequest::DosDevices(d) => volumes::call(b, &d),
         BaseRequest::SetEa { file, io_status, list } => ea::set(b, file, io_status, &list),
         BaseRequest::SuspendProcess { process, resume } => return suspend::process(b, ctx, process, resume),
         BaseRequest::ChangeState { process, state_change, target, action } => {
