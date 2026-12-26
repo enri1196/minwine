@@ -9,6 +9,8 @@ publish.workspace = true
 [dependencies]
 com = { path = "../com" }
 nt-types.workspace = true
+# The upper case of names, as Windows has it.
+rtl.workspace = true
 
 [dev-dependencies]
 msi-package.workspace = true

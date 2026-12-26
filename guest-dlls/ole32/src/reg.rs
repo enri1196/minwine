@@ -8,6 +8,8 @@ use crate::ptr::addr_of;
 
 /// `HKEY_CLASSES_ROOT`.
 pub const CLASSES: u64 = nt_types::wide_s(nt_types::narrow(0xFFFF_FFFF_8000_0000));
+/// `HKEY_LOCAL_MACHINE`.
+const MACHINE: u64 = nt_types::wide_s(nt_types::narrow(0xFFFF_FFFF_8000_0002));
 const KEY_READ: u32 = 0x2_0019;
 const KEY_WRITE: u32 = 0x2_0006;
 const REG_SZ: u32 = 1;
@@ -58,6 +60,11 @@ impl Key {
     /// read.
     pub fn classes(path: &[u16]) -> Option<Key> {
         Key::below(CLASSES, path, KEY_READ)
+    }
+
+    /// The key at `path` below the machine's own classes, without the user's.
+    pub fn machine_classes(path: &[u16]) -> Option<Key> {
+        Key::below(MACHINE, &self::path(&[&ascii("Software\\Classes").ok()?, path]).ok()?, KEY_READ)
     }
 
     fn below(parent: u64, path: &[u16], access: u32) -> Option<Key> {

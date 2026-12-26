@@ -55,17 +55,17 @@ impl Name {
     }
 }
 
-/// The simple upper case of one unit; a unit whose upper case is several
-/// characters keeps itself.
+/// The upper case ole32 compares names by, from the pairs of native run r1
+/// (D1333): `RtlUpcaseUnicodeChar`'s, not Unicode's (U+017F is not an S,
+/// U+0131 no I), but the final sigma is a sigma, and a letter whose capital
+/// came after Unicode 5.0 has none. Two such pairs were seen (U+A641, U+1D79)
+/// and U+2C61, of 5.0, which has its capital; the rest of the list is
+/// inferred.
 pub(crate) fn upper(c: u16) -> u16 {
-    if c < 0x80 {
-        return if (0x61..=0x7A).contains(&c) { c - 0x20 } else { c };
-    }
-    let Some(ch) = char::from_u32(u32::from(c)) else { return c };
-    let mut up = ch.to_uppercase();
-    match (up.next(), up.next()) {
-        (Some(u), None) => u16::try_from(u32::from(u)).unwrap_or(c),
-        _ => c,
+    match rtl::case::upcase(c) {
+        _ if c == 0x3C2 => 0x3A3,
+        0x370..=0x376 | 0x3CF | 0x514..=0x522 | 0x1EFA..=0x1EFE | 0x2C6D..=0x2C72 | 0xA640..=0xA7FF => c,
+        up => up,
     }
 }
 

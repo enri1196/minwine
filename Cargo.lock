@@ -1732,6 +1732,7 @@ dependencies = [
  "com",
  "msi-package",
  "nt-types",
+ "rtl",
 ]
 
 [[package]]

@@ -160,22 +160,20 @@ interface! {
             let old = s.with(|t| {
                 Ok(t.params.iter().position(|(n, _)| same_text(n, &key)).map(|i| t.params.swap_remove(i)))
             })?;
-            if old.is_some() { OK } else { FALSE }
+            if old.is_some() { OK } else { Err(hr::E_FAIL) }
         }
     }
 }
 
-/// `HRESULT CreateBindCtx(DWORD reserved, LPBC *ppbc)`
+/// `HRESULT CreateBindCtx(DWORD reserved, LPBC *ppbc)`: the reserved
+/// argument is not looked at (native run r1).
 #[unsafe(no_mangle)]
-pub extern "system" fn CreateBindCtx(reserved: u32, out: Ptr) -> u32 {
+pub extern "system" fn CreateBindCtx(_reserved: u32, out: Ptr) -> u32 {
     let out = nt_types::wide(out);
     if out == 0 {
         return hr::E_INVALIDARG;
     }
     ptr::write_ptr(out, 0);
-    if reserved != 0 {
-        return hr::E_INVALIDARG;
-    }
     object::code(give(new_context(), out))
 }
 
@@ -311,7 +309,7 @@ interface! {
             }
             match find(moniker)? {
                 Some((_, o, _)) => give(Ok(o), out),
-                None => FALSE,
+                None => Err(hr::MK_E_UNAVAILABLE),
             }
         }
         fn note_change_time(s, cookie: u32, time: P) {
@@ -378,17 +376,14 @@ pub fn next_moniker(list: &Com) -> Result<Option<Com>, u32> {
 }
 
 /// `HRESULT GetRunningObjectTable(DWORD reserved, LPRUNNINGOBJECTTABLE
-/// *pprot)`
+/// *pprot)`: the reserved argument is not looked at (native run r1).
 #[unsafe(no_mangle)]
-pub extern "system" fn GetRunningObjectTable(reserved: u32, out: Ptr) -> u32 {
+pub extern "system" fn GetRunningObjectTable(_reserved: u32, out: Ptr) -> u32 {
     let out = nt_types::wide(out);
     if out == 0 {
         return hr::E_INVALIDARG;
     }
     ptr::write_ptr(out, 0);
-    if reserved != 0 {
-        return hr::E_UNEXPECTED;
-    }
     object::code(give(table(), out))
 }
 
@@ -401,6 +396,9 @@ pub fn table_of(pbc: u64) -> Result<Com, u32> {
 pub fn running_object(pbc: u64, moniker: u64) -> Result<Option<Com>, u32> {
     let rot = table_of(pbc)?;
     let mut out: Ptr = 0;
-    invoke!(rot.addr(), IRunningObjectTableVtbl.get_object(moniker, addr_of(&mut out)))?;
-    Ok(Com::from_raw(nt_types::wide(out)))
+    // `MK_E_UNAVAILABLE`, or for a table of the program's Learn's `S_FALSE`.
+    match invoke!(rot.addr(), IRunningObjectTableVtbl.get_object(moniker, addr_of(&mut out))) {
+        Err(hr::MK_E_UNAVAILABLE) => Ok(None),
+        r => r.map(|_| Com::from_raw(nt_types::wide(out))),
+    }
 }

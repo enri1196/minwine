@@ -71,10 +71,11 @@ fn known(mode: u32) -> Result<()> {
 pub fn check_root(mode: u32, create: bool) -> Result<()> {
     known(mode)?;
     let bad = Err(hr::STG_E_INVALIDFLAG);
-    // `IDirectWriterLock`, without which the writer and its readers have no
-    // way to take turns, is not there.
+    // The single writer, and its readers (run r1): nothing else.
     if mode & STGM_DIRECT_SWMR != 0 {
-        return bad;
+        const WRITER: u32 = STGM_DIRECT_SWMR | STGM_READWRITE | STGM_SHARE_DENY_WRITE;
+        const READER: u32 = STGM_DIRECT_SWMR | STGM_READ | STGM_SHARE_DENY_NONE;
+        return if !create && matches!(mode, WRITER | READER) { Ok(()) } else { bad };
     }
     let share = mode & SHARE;
     let transacted = mode & STGM_TRANSACTED != 0;
@@ -105,20 +106,30 @@ pub fn check_root(mode: u32, create: bool) -> Result<()> {
     }
 }
 
-/// What an element's mode must be (Learn's `IStorage` pages): exclusive,
-/// and none of the root's own flags.
+/// What an element's mode must be: exclusive, and none of the root's own
+/// flags. Which error says so is run r1's (D1333): a combination that would
+/// be wrong for a root too is `STG_E_INVALIDFLAG`, one that only an element
+/// has not is `STG_E_INVALIDFUNCTION`.
 fn check_element(mode: u32, kind: Kind, create: bool) -> Result<()> {
     known(mode)?;
     let stream = kind == Kind::Stream;
-    let not_here = STGM_PRIORITY | STGM_NOSCRATCH | STGM_NOSNAPSHOT | STGM_DIRECT_SWMR | STGM_SIMPLE;
+    let share = mode & SHARE;
+    let not_here = STGM_PRIORITY | STGM_NOSCRATCH | STGM_NOSNAPSHOT | STGM_DIRECT_SWMR;
     if mode & STGM_DELETEONRELEASE != 0 {
-        return Err(if stream { hr::STG_E_INVALIDFUNCTION } else { hr::STG_E_INVALIDFLAG });
+        return Err(hr::STG_E_INVALIDFUNCTION);
     }
+    let direct = mode & (STGM_TRANSACTED | STGM_PRIORITY) == 0;
+    let alone = share == STGM_SHARE_EXCLUSIVE || (share == STGM_SHARE_DENY_WRITE && !writes(mode));
     let makes = STGM_CREATE | STGM_CONVERT;
-    if (!create && mode & makes != 0) || mode & makes == makes || (stream && mode & STGM_CONVERT != 0) {
+    if (direct && !alone)
+        || (mode & STGM_TRANSACTED != 0 && mode & (STGM_SIMPLE | STGM_PRIORITY) != 0)
+        || (!create && mode & makes != 0)
+        || mode & makes == makes
+    {
         return Err(hr::STG_E_INVALIDFLAG);
     }
-    if mode & SHARE != STGM_SHARE_EXCLUSIVE || mode & not_here != 0 || (stream && mode & STGM_TRANSACTED != 0) {
+    if share != STGM_SHARE_EXCLUSIVE || mode & not_here != 0 || (stream && mode & (STGM_TRANSACTED | STGM_CONVERT) != 0)
+    {
         return Err(hr::STG_E_INVALIDFUNCTION);
     }
     Ok(())
@@ -284,6 +295,10 @@ impl<B: Bytes, A: Alloc> Doc<B, A> {
     pub fn open(&mut self, i: usize, name: &[u16], mode: u32, kind: Kind) -> Result<usize> {
         self.get(i)?;
         check_element(mode, kind, false)?;
+        // To write in what is only read is a wrong flag here (run r1).
+        if writes(mode) && self.changing(i).is_err() {
+            return Err(hr::STG_E_INVALIDFLAG);
+        }
         let name = Name::new(name)?;
         let view = if writes(mode) { self.changing(i)? } else { self.storage(i)? };
         if writes(mode) && reads(mode) {
@@ -356,7 +371,8 @@ impl<B: Bytes, A: Alloc> Doc<B, A> {
         let new = Name::new(new)?;
         let n = self.element(view, &Name::new(old)?, None)?;
         match self.views.find(view, &new)? {
-            Some(other) if other != n => return Err(hr::STG_E_FILEALREADYEXISTS),
+            // Not `STG_E_FILEALREADYEXISTS` (run r1).
+            Some(other) if other != n => return Err(hr::STG_E_ACCESSDENIED),
             // An open element cannot be renamed (Learn).
             _ if self.is_open(n) => return Err(hr::STG_E_ACCESSDENIED),
             _ => {}
