@@ -121,9 +121,10 @@ fn transfer(file: u64, write: bool, at: u64, n: u32, pos: u64) -> Result<u64, u3
         imports::NtReadFile(file, 0, 0, 0, io, at, n, pos, 0)
     };
     if s == NtStatus::PENDING.to_raw() {
+        // `Status` is the first member in both widths.
         s = imports::NtWaitForSingleObject(file, 0, 0);
         if s == 0 {
-            s = GuestPtr::<IoStatusBlock>::new(io).read().status as u32;
+            s = GuestPtr::<u32>::new(io).read();
         }
     }
     let moved = wide(GuestPtr::<IoStatusBlock>::new(io).read().information);
