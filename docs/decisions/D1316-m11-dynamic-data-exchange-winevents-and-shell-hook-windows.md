@@ -67,6 +67,8 @@ WinEvent hooks out and left SetWindowsHookA/W unexported.
   called (D442).
 - A process asks at most every 500 ms whether another one listens to LOCATIONCHANGE
   or REORDER, so a listener can miss these events for that long.
+- Each process's tick count starts with it (D53), so an event goes to another
+  process with the system time, and its hook gets it on that process's count.
 - The error codes are 1426, 1427, 1428, 87 and 126 for bad arguments and
   ERROR_INVALID_HANDLE from UnhookWinEvent. The order of the events of one
   change is minwine's. (Both inferred.)

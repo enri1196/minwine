@@ -7618,7 +7618,9 @@ process asks for windows after its end, not at the next sweep.
 Each thread with a WinEvent hook or a shell hook window has a message-only window of class
 `MinwineWinEvents`. Private message `0x7FFF_000F` (`private::WIN_EVENT`) brings it an event
 (`nt_types::winevent::Event`). Within the process, `wParam` is the hook and `lParam` a heap block the
-receiver frees; from another process `wParam` is 0 and `lParam` a COPYDATASTRUCT the host copies (D540).
+receiver frees; from another process `wParam` is 0 and `lParam` a COPYDATASTRUCT the host copies (D540),
+and the event's time is the low 32 bits of the system time in milliseconds, since each process's tick
+count starts with it (D53).
 
 Two more selectors of operation MOUSE (`nt_types::window::mouse`):
 

@@ -768,7 +768,7 @@ pub(crate) fn information(h: u64, index: u32, info: u64, length: u32, needed: u6
         // station by default (inferred; minwine's have no heap to fill).
         uoi::HEAPSIZE if n.desktop.is_some() => {
             let size: u32 = if n.interactive() { 20480 } else { 768 };
-            small[..4].copy_from_slice(&size.to_le_bytes());
+            size.write_to(&mut small);
             4
         }
         uoi::IO if n.desktop.is_some() => {

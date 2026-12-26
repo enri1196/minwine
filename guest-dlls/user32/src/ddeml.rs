@@ -464,7 +464,7 @@ fn query_string(instance: u32, hsz: u64, out: u64, max: u32, code_page: i32, fun
         let k = n.min(max.saturating_sub(1));
         if max != 0 {
             GuestSlice::new(GuestPtr::new(out), k as usize).copy_from(&name[..k as usize]);
-            ptr::write_u16(out + 2 * u64::from(k), 0);
+            GuestPtr::<u16>::new(out).add(k as usize).write(0);
         }
         return k;
     }
@@ -486,7 +486,7 @@ fn query_string(instance: u32, hsz: u64, out: u64, max: u32, code_page: i32, fun
     let k = n.min(max.saturating_sub(1));
     if max != 0 {
         ptr::write_bytes(GuestPtr::new(out), &bytes[..k as usize]);
-        ptr::write_u8(out + u64::from(k), 0);
+        GuestPtr::<u8>::new(out).add(k as usize).write(0);
     }
     k
 }

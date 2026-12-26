@@ -24,7 +24,7 @@ use nt_types::abi::CopyDataStruct;
 use nt_types::window::{self as op, atom as sel, dde as carried, private, relation as rel, send as sf};
 use nt_types::{Ptr, SPtr};
 
-use crate::imports::{self as k, ProcessHeap};
+use crate::imports::{self as k, GlobalBlock, ProcessHeap};
 use crate::ptr::{self, GuestPtr, Monitor};
 use crate::{call, call_e};
 
@@ -76,8 +76,8 @@ pub(crate) fn copy_bytes(p: u64, n: usize) -> Option<Bytes> {
 /// A new moveable block with `parts` one after the other; 0 without memory.
 pub(crate) fn new_block(parts: &[&[u8]]) -> u64 {
     let n: usize = parts.iter().map(|p| p.len()).sum();
-    let h = k::GlobalAlloc(GMEM_DDE, n.max(1) as u64);
-    let p = if h == 0 { 0 } else { k::GlobalLock(h) };
+    let Some(block) = GlobalBlock::with_flags(GMEM_DDE, n.max(1) as u64) else { return 0 };
+    let p = k::GlobalLock(block.addr());
     if p == 0 {
         return 0;
     }
@@ -86,8 +86,13 @@ pub(crate) fn new_block(parts: &[&[u8]]) -> u64 {
         ptr::write_bytes(GuestPtr::new(at), part);
         at += part.len() as u64;
     }
-    k::GlobalUnlock(h);
-    h
+    k::GlobalUnlock(block.addr());
+    block.into_raw()
+}
+
+/// Free global block `h` (0: none), which a DDE message left here.
+pub(crate) fn free_block(h: u64) {
+    drop(GlobalBlock::from_raw(h));
 }
 
 // ------------------------------------------------------------ PackDDElParam
@@ -120,12 +125,8 @@ fn write_block(h: u64, lo: u64, hi: u64) -> bool {
 pub(crate) fn pack(m: u32, lo: u64, hi: u64) -> u64 {
     match packing(m) {
         Pack::Block => {
-            let h = k::GlobalAlloc(GMEM_DDE, 2 * WORD);
-            if h != 0 && !write_block(h, lo, hi) {
-                k::GlobalFree(h);
-                return 0;
-            }
-            h
+            let block = GlobalBlock::with_flags(GMEM_DDE, 2 * WORD);
+            block.filter(|b| write_block(b.addr(), lo, hi)).map_or(0, GlobalBlock::into_raw)
         }
         Pack::High => hi,
         Pack::Words => words(lo, hi),
@@ -143,7 +144,14 @@ pub(crate) fn unpack(m: u32, lp: u64) -> Option<(u64, u64)> {
 
 /// Free what [`pack`] made; the values are the caller's still.
 pub(crate) fn free_packed(m: u32, lp: u64) -> bool {
-    packing(m) != Pack::Block || k::GlobalFree(lp) == 0
+    if packing(m) != Pack::Block {
+        return true;
+    }
+    let is_one = k::GlobalSize(lp) != 0;
+    if is_one {
+        free_block(lp);
+    }
+    is_one
 }
 
 /// `LPARAM PackDDElParam(UINT, UINT_PTR, UINT_PTR)`.
@@ -181,7 +189,7 @@ pub extern "system" fn ReuseDDElParam(lparam: SPtr, message_in: u32, message_out
         if packing(message_out) == Pack::Block {
             return if write_block(lp, lo, hi) { lp } else { 0 };
         }
-        k::GlobalFree(lp);
+        free_packed(message_in, lp);
     }
     pack(message_out, lo, hi)
 }
@@ -497,16 +505,14 @@ fn post_record(to: u64, m: u32, from: u64, lp: u64) -> Result<(), u32> {
             _ => None,
         },
     };
-    if let Some(h) = left {
-        k::GlobalFree(h);
-    }
+    free_block(left.unwrap_or(0));
     Ok(())
 }
 
 /// Free the copies the conversation of `me` and `peer` leaves here.
 fn free_left(me: u64, peer: u64) {
     while let Some(h) = ledger(|l| l.ended(me, peer)).flatten() {
-        k::GlobalFree(h);
+        free_block(h);
     }
     while let Some(a) = ledger(|l| l.ended_item(me, peer)).flatten() {
         atom_delete(a);
@@ -571,7 +577,7 @@ fn deliver(hwnd: u64, from: u64, r: &Wire) {
             // to free is freed.
             let commands = if hi > 0xFFFF { hi } else { 0 };
             if let Some(h) = ledger(|l| l.answered(false, hwnd, from, r.bits, item, commands)).flatten() {
-                k::GlobalFree(h);
+                free_block(h);
             }
         }
         msg::REQUEST | msg::UNADVISE => lo = u64::from(format_of(r)),
@@ -598,9 +604,7 @@ fn deliver(hwnd: u64, from: u64, r: &Wire) {
     if packed && lp != 0 {
         free_packed(m, lp);
     }
-    if block != 0 {
-        k::GlobalFree(block);
-    }
+    free_block(block);
     atom_delete(item);
 }
 
@@ -612,7 +616,8 @@ pub(crate) fn open_block(h: u64) -> Option<(u16, u16, Bytes)> {
         return None;
     }
     let n = k::GlobalSize(h) as usize;
-    let v = if n < 4 { None } else { copy_bytes(p + 4, n - 4).map(|b| (ptr::read_u16(p), ptr::read_u16(p + 2), b)) };
+    let word = |i: usize| GuestPtr::<u16>::new(p).add(i).read();
+    let v = if n < 4 { None } else { copy_bytes(p + 4, n - 4).map(|b| (word(0), word(1), b)) };
     k::GlobalUnlock(h);
     v
 }

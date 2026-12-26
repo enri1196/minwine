@@ -18,13 +18,13 @@ use nt_types::window::send as sf;
 use nt_types::{Ptr, SPtr};
 
 use crate::dde as wire;
-use crate::dde::{Bytes, atom_delete, atom_keep};
+use crate::dde::{Bytes, atom_delete, atom_keep, free_block};
 use crate::ddeml::{
     BLOCK, CONV_CLASSES, GO_ON, HEAP, View, callback, drop_data, fail, fail_here, new_data, new_window, pass_data,
     state, view,
 };
 use crate::imports::{self as k, ProcessHeap};
-use crate::ptr;
+use crate::ptr::{self, GuestPtr};
 
 const TIMEOUT_ASYNC: u32 = u32::MAX;
 const QID_SYNC: u32 = u32::MAX;
@@ -158,12 +158,6 @@ fn acknowledge(s: &Side, status: u16, item: u16) {
     }
 }
 
-fn free_block(h: u64) {
-    if h != 0 {
-        k::GlobalFree(h);
-    }
-}
-
 /// Post a WM_DDE_DATA of `bytes`: its block, 0 when it did not go.
 fn post_data(s: &Side, option: u16, format: u16, bytes: &[u8], item: u16) -> u64 {
     let h = wire::new_block(&[&option.to_le_bytes(), &format.to_le_bytes(), bytes]);
@@ -240,7 +234,7 @@ fn read_context(at: u64, v: &View) -> [u32; 9] {
         // A shorter structure has the rest as by default.
         let cb = ptr::read_u32(at).min(36);
         for (i, w) in c.iter_mut().enumerate().take(cb as usize / 4).skip(1) {
-            *w = ptr::read_u32(at + 4 * i as u64);
+            *w = GuestPtr::<u32>::new(at).add(i).read();
         }
     }
     c
