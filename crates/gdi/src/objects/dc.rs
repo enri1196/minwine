@@ -51,8 +51,9 @@ pub const RGN_COPY: i32 = 5;
 /// LAYOUT_RTL.
 pub const LAYOUT_RTL: u32 = 1;
 
-/// `a` and `b` by a RGN_* mode, RGN_COPY giving `a`; no error code for
-/// another mode, ERROR_NOT_ENOUGH_MEMORY past [`region::MAX_RECTS`].
+/// `a` and `b` by a RGN_* mode, RGN_COPY giving `a`;
+/// ERROR_INVALID_PARAMETER for another mode, ERROR_NOT_ENOUGH_MEMORY past
+/// [`region::MAX_RECTS`].
 fn combine(a: &Region, b: &Region, mode: i32) -> Result<Region, Failed> {
     Ok(match mode {
         RGN_AND => a.intersect(b)?,
@@ -60,7 +61,7 @@ fn combine(a: &Region, b: &Region, mode: i32) -> Result<Region, Failed> {
         RGN_XOR => a.xor(b)?,
         RGN_DIFF => a.subtract(b)?,
         RGN_COPY => a.clone(),
-        _ => return Err(0),
+        _ => return Err(err::INVALID_PARAMETER),
     })
 }
 
@@ -75,7 +76,9 @@ impl Gdi {
         let slot: &mut i32 = match which {
             state::ROP2 if range(1, 16) => &mut dc.rop2,
             state::STRETCH_MODE if range(1, 4) => &mut dc.stretch_mode,
-            state::POLY_FILL if range(1, 2) => &mut dc.poly_fill,
+            // Any mode is taken (run 51923981536: 0 is); all but WINDING fill
+            // as ALTERNATE.
+            state::POLY_FILL => &mut dc.poly_fill,
             state::GRAPHICS_MODE if !range(1, 2) => return Err(0),
             state::GRAPHICS_MODE => {
                 if set == Some(1) && dc.map.world != xform::Matrix::IDENTITY {
@@ -252,26 +255,27 @@ impl Gdi {
 
     // ------------------------------------------------------------ regions and clipping
 
-    /// CombineRgn: the region type of the result; ERROR (0), with no error
-    /// code, for a mode or a region that is not one (RGN_COPY reads no
-    /// second region; what Wine 11.22 answers, gdi_draw). A result past
+    /// CombineRgn: the region type of the result; ERROR (0) with
+    /// ERROR_INVALID_PARAMETER for a mode and ERROR_INVALID_HANDLE for a
+    /// region that is not one (run 51923981536; RGN_COPY reads no second
+    /// region). A result past
     /// [`region::MAX_RECTS`] is ERROR_NOT_ENOUGH_MEMORY and leaves the
     /// destination as it was (D1310).
     pub fn combine_rgn(&mut self, dst: Handle, a: Handle, b: Handle, mode: i32) -> Result<i32, Failed> {
         if !(RGN_AND..=RGN_COPY).contains(&mode) {
-            return Err(0);
+            return Err(err::INVALID_PARAMETER);
         }
-        self.region(dst).ok_or(0u32)?;
-        let ra = self.region(a).ok_or(0u32)?.clone();
-        let rb = if mode == RGN_COPY { Region::new() } else { self.region(b).ok_or(0u32)?.clone() };
+        self.region(dst).ok_or(err::INVALID_HANDLE)?;
+        let ra = self.region(a).ok_or(err::INVALID_HANDLE)?.clone();
+        let rb = if mode == RGN_COPY { Region::new() } else { self.region(b).ok_or(err::INVALID_HANDLE)?.clone() };
         let r = combine(&ra, &rb, mode)?;
         let kind = r.kind();
         self.set_region(dst, r);
         Ok(kind)
     }
 
-    /// CreateRoundRectRgn: the rounded rectangle RoundRect fills, one pixel
-    /// short on the right and bottom (Wine 11.22's regions; D438).
+    /// CreateRoundRectRgn, and CreateEllipticRgn with corners as large as the
+    /// rectangle ([`path::round_figure`]).
     #[allow(clippy::too_many_arguments)]
     pub fn create_round_rgn(&mut self, l: i32, t: i32, r: i32, b: i32, w: i32, h: i32) -> Result<Handle, Failed> {
         let rc = Rect::new(l, t, r, b).normalized();
@@ -279,11 +283,9 @@ impl Gdi {
         if !ext::fits_rect(&rc) {
             return Err(err::INVALID_PARAMETER);
         }
-        let limit = Rect::new(rc.left, rc.top, rc.right - 1, rc.bottom - 1);
-        let size = (f64::from(rc.left), f64::from(rc.top), f64::from(rc.right - 2), f64::from(rc.bottom - 2));
-        let radii = (f64::from(w.unsigned_abs()) / 2.0, f64::from(h.unsigned_abs()) / 2.0);
-        let r = crate::raster::rounded_region(size, radii, 0.5, limit, crate::raster::Work::REGION);
-        self.add(Object::Region(r.ok_or(err::NOT_ENOUGH_MEMORY)?))
+        let figure = path::round_figure(&rc, (w, h))?;
+        let r = ext::polygons(std::iter::once(figure.as_slice()), true, rc)?;
+        self.add(Object::Region(r))
     }
 
     /// The whole device area a DC's clip combines with when it has no clip
@@ -311,13 +313,13 @@ impl Gdi {
     /// ExtSelectClipRgn (SelectClipRgn is RGN_COPY): the region is copied
     /// (device units); NULL with RGN_COPY removes the clip. The value is
     /// the new clip's type; ERROR (0) with no error code for another mode
-    /// with NULL, an unknown mode or a handle that is not a region (Wine
-    /// 11.22, gdi_draw). ERROR_NOT_ENOUGH_MEMORY as for CombineRgn, the clip
-    /// staying as it was.
+    /// with NULL or a handle that is not a region, with
+    /// ERROR_INVALID_PARAMETER for an unknown mode (run 51923981536).
+    /// ERROR_NOT_ENOUGH_MEMORY as for CombineRgn, the clip staying as it was.
     pub fn select_clip(&mut self, hdc: Handle, hrgn: Handle, mode: i32) -> Result<i32, Failed> {
         let dc = self.dc(hdc).ok_or(err::INVALID_HANDLE)?.clone();
         if !(RGN_AND..=RGN_COPY).contains(&mode) {
-            return Err(0);
+            return Err(err::INVALID_PARAMETER);
         }
         if hrgn == 0 {
             if mode != RGN_COPY {
@@ -331,14 +333,19 @@ impl Gdi {
         self.put_clip(hdc, dc, Some(new))
     }
 
-    /// IntersectClipRect and ExcludeClipRect (logical units): the new
-    /// clip's type, or [`Gdi::select_clip`]'s failure.
+    /// IntersectClipRect and ExcludeClipRect (logical units), or
+    /// [`Gdi::select_clip`]'s failure. The value is COMPLEXREGION also for a
+    /// clip of one rectangle, whose type OffsetClipRgn and GetClipBox then
+    /// give (run 51923981536); that an empty one is NULLREGION is inferred.
     pub fn clip_rect(&mut self, hdc: Handle, r: Rect, exclude: bool) -> Result<i32, Failed> {
         let dc = self.dc(hdc).ok_or(err::INVALID_HANDLE)?.clone();
         let area = self.device_area(&dc, r.normalized());
         let current = dc.clip.clone().unwrap_or_else(|| self.whole(&dc));
         let new = if exclude { current.subtract(&area)? } else { current.intersect(&area)? };
-        self.put_clip(hdc, dc, Some(new))
+        Ok(match self.put_clip(hdc, dc, Some(new))? {
+            region::SIMPLEREGION => region::COMPLEXREGION,
+            kind => kind,
+        })
     }
 
     /// The surface a DC draws on, in its coordinates: a memory DC's bitmap,

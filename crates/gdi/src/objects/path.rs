@@ -3,15 +3,14 @@
 //! path is then stroked, filled, widened, read or made a region. The curve
 //! functions outside a path draw the same figures at once.
 //!
-//! What Learn does not say and is inferred here: the order of a shape's
-//! points (from its right side, in the arc direction), curves flattened
-//! within a quarter of a device unit, WidenPath's outlines, and the error
-//! codes. That an arc is cut into equal sweeps, not at its quadrants, is
-//! minwine's own choice, which GetPath shows.
+//! The order of a shape's points (from its right side, in the arc
+//! direction), the cuts of its curves at the quadrants, WidenPath's outlines
+//! and the error codes are what native run 51923981536 showed (D1334). How
+//! finely a curve is flattened is fitted to that run's shapes.
 
 use super::dc::{RGN_AND, RGN_COPY, point};
 use super::ext::{AD_CLOCKWISE, polygons};
-use super::shapes::{Close, PenDraw, Shape, ps, rop2_to_rop3};
+use super::shapes::{Close, PenDraw, Shape, rop2_to_rop3};
 use super::*;
 use crate::raster::{self, Rows, Stroke, Work};
 use std::f64::consts::{FRAC_PI_2, TAU};
@@ -23,8 +22,9 @@ pub const PT_MOVETO: u8 = 6;
 
 /// The most points a path keeps, and its curves may become as lines.
 const MAX_POINTS: usize = 1 << 22;
-/// How far a flattened curve may be from the curve, in device units.
-const FLATNESS: f64 = 0.25;
+/// The most a flattened curve may bend over a line: what gives the shapes and
+/// regions of run 51923981536 the lines they have there.
+const FLATNESS: f64 = 0.8;
 /// The most AngleArc sweeps, in degrees.
 const MAX_SWEEP: f32 = 360.0 * 1024.0;
 
@@ -63,29 +63,39 @@ fn mid(p: P, q: P) -> P {
     ((p.0 + q.0) / 2.0, (p.1 + q.1) / 2.0)
 }
 
-/// The points of a flattened Bézier curve after its first, by halving it
-/// until its control points are within [`FLATNESS`] of its chord; `false`
-/// when they are more than `room`, which goes down with each.
-fn flatten_curve(c: [P; 4], depth: u32, room: &mut usize, out: &mut Vec<P>) -> bool {
-    let [a, b, d, e] = c;
-    let far = |p: P| {
-        let (dx, dy) = (e.0 - a.0, e.1 - a.1);
-        let len2 = dx * dx + dy * dy;
-        let t = if len2 > 0.0 { ((p.0 - a.0) * dx + (p.1 - a.1) * dy) / len2 } else { 0.0 };
-        let t = t.clamp(0.0, 1.0);
-        (p.0 - a.0 - t * dx).hypot(p.1 - a.1 - t * dy)
-    };
-    // A curve bends at most three quarters of its control points' distance.
-    if depth == 0 || far(b).max(far(d)) * 0.75 <= FLATNESS {
-        let Some(left) = room.checked_sub(1) else { return false };
-        *room = left;
-        out.push(e);
-        return true;
+/// The points of a flattened Bézier curve after its first, in equal steps of
+/// its parameter, halved until they stay within [`FLATNESS`]; `false` when
+/// they are more than `room`, which goes down by them.
+fn flatten_curve([a, b, d, e]: [P; 4], room: &mut usize, out: &mut Vec<P>) -> bool {
+    // Half as long a line bends a quarter as much.
+    let bend = |p: P, q: P, r: P| (p.0 - 2.0 * q.0 + r.0).abs() + (p.1 - 2.0 * q.1 + r.1).abs();
+    let most = bend(a, b, d).max(bend(b, d, e)) / FLATNESS;
+    let n = if most > 1.0 { (most.log2() / 2.0).ceil().exp2() } else { 1.0 };
+    let Some(left) = room.checked_sub(n as usize) else { return false };
+    *room = left;
+    out.extend((1..n as usize).map(|i| {
+        let t = i as f64 / n;
+        let u = 1.0 - t;
+        let (wa, wb, wd, we) = (u * u * u, 3.0 * u * u * t, 3.0 * u * t * t, t * t * t);
+        (wa * a.0 + wb * b.0 + wd * d.0 + we * e.0, wa * a.1 + wb * b.1 + wd * d.1 + we * e.1)
+    }));
+    out.push(e);
+    true
+}
+
+/// The cosine and sine of an angle in quarter turns, exact on the axes.
+fn quarter(q: f64) -> P {
+    if q.fract() != 0.0 {
+        let (s, c) = (q * FRAC_PI_2).sin_cos();
+        return (c, s);
     }
-    let (ab, bd, de) = (mid(a, b), mid(b, d), mid(d, e));
-    let (abd, bde) = (mid(ab, bd), mid(bd, de));
-    let m = mid(abd, bde);
-    flatten_curve([a, ab, abd, m], depth - 1, room, out) && flatten_curve([m, bde, de, e], depth - 1, room, out)
+    [(1.0, 0.0), (0.0, 1.0), (-1.0, 0.0), (0.0, -1.0)][q.rem_euclid(4.0) as usize & 3]
+}
+
+/// An angle in quarter turns, one a hair from an axis on it.
+fn quarters(angle: f64) -> f64 {
+    let q = angle / FRAC_PI_2;
+    if (q - q.round()).abs() < 1e-9 { q.round() } else { q }
 }
 
 impl Path {
@@ -138,7 +148,7 @@ impl Path {
 
     /// The figures as polylines; ERROR_NOT_ENOUGH_MEMORY when their curves
     /// take more than [`MAX_POINTS`].
-    fn figures(&self) -> Result<Vec<Figure>, Failed> {
+    pub(super) fn figures(&self) -> Result<Vec<Figure>, Failed> {
         self.figures_within(MAX_POINTS)
     }
 
@@ -150,7 +160,7 @@ impl Path {
             match (self.types[i] & !PT_CLOSEFIGURE, out.last_mut()) {
                 (PT_BEZIERTO, Some((f, _))) if i + 2 < self.points.len() => {
                     let from = *f.last().expect("a figure has its first point");
-                    if !flatten_curve([from, p, self.points[i + 1], self.points[i + 2]], 16, &mut room, f) {
+                    if !flatten_curve([from, p, self.points[i + 1], self.points[i + 2]], &mut room, f) {
                         return Err(err::NOT_ENOUGH_MEMORY);
                     }
                     i += 2;
@@ -190,8 +200,15 @@ struct Round {
 }
 
 impl Round {
-    fn at(&self, u: f64, v: f64) -> P {
+    fn within(&self, u: f64, v: f64) -> P {
         (self.c.0 + u * self.ax.0 + v * self.ay.0, self.c.1 + u * self.ax.1 + v * self.ay.1)
+    }
+
+    /// A point of its path, in whole sixteenths of a device unit, as
+    /// Windows' are (28.4 fixed point).
+    fn at(&self, u: f64, v: f64) -> P {
+        let p = self.within(u, v);
+        [p.0, p.1].map(|v| (v * 16.0 + 0.5).floor() / 16.0).into()
     }
 
     /// The direction of a device point from the centre, as the angle whose
@@ -207,18 +224,56 @@ impl Round {
         v.atan2(u)
     }
 
-    /// Curves along the ellipse from angle `from`, `sweep` counterclockwise;
-    /// `path` ends at their start.
+    /// The point at an angle.
+    fn start(&self, angle: f64) -> P {
+        let (c, s) = quarter(quarters(angle));
+        self.at(c, s)
+    }
+
+    /// Curves along the ellipse from angle `from`, `sweep` counterclockwise,
+    /// one for each quadrant they go through; `path` ends at their start.
     fn arc(&self, path: &mut Path, from: f64, sweep: f64) {
-        let n = (sweep.abs() / FRAC_PI_2 - 1e-9).ceil().max(1.0);
-        let d = sweep / n;
-        let k = 4.0 / 3.0 * (d / 4.0).tan();
-        for i in 0..n as u32 {
-            let (a, b) = (from + d * f64::from(i), from + d * f64::from(i + 1));
-            let ((sa, ca), (sb, cb)) = (a.sin_cos(), b.sin_cos());
+        let from = from.rem_euclid(TAU);
+        let (mut a, end) = (quarters(from), quarters(from + sweep));
+        let up = end > a;
+        while a != end {
+            let b = if up { (a.floor() + 1.0).min(end) } else { (a.ceil() - 1.0).max(end) };
+            let k = 4.0 / 3.0 * ((b - a) * FRAC_PI_2 / 4.0).tan();
+            let ((ca, sa), (cb, sb)) = (quarter(a), quarter(b));
             path.curve_to(self.at(ca - k * sa, sa + k * ca), self.at(cb + k * sb, sb - k * cb), self.at(cb, sb));
+            a = b;
         }
     }
+}
+
+/// The outline CreateRoundRectRgn and CreateEllipticRgn fill. Its box ends
+/// almost two units before the rectangle's right and bottom and starts a
+/// little before its left and top, its corners are a unit smaller than asked:
+/// that is fitted to the six regions of run 51923981536 and gives each
+/// of them (D1334).
+pub(super) fn round_figure(rc: &Rect, (w, h): (i32, i32)) -> Result<Vec<P>, Failed> {
+    let at = |v: i32, sixteenths: i32| f64::from(v) - f64::from(sixteenths) / 16.0;
+    let (l, t, r, b) = (at(rc.left, 3), at(rc.top, 3), at(rc.right, 30), at(rc.bottom, 29));
+    if r <= l || b <= t {
+        return Ok(Vec::new());
+    }
+    let radius = |v: i32, side: i32, size: f64| {
+        (f64::from(v.unsigned_abs().min(side.unsigned_abs())) / 2.0 - 1.0).clamp(0.0, size / 2.0)
+    };
+    let (rx, ry) = (radius(w, rc.width(), r - l), radius(h, rc.height(), b - t));
+    let corners = [(r - rx, t + ry), (l + rx, t + ry), (l + rx, b - ry), (r - rx, b - ry)];
+    let mut path = Path::default();
+    for (k, c) in corners.into_iter().enumerate() {
+        let e = Round { c, ax: (rx, 0.0), ay: (0.0, -ry) };
+        let from = k as f64 * FRAC_PI_2;
+        if k == 0 {
+            path.move_to(e.start(from))
+        } else {
+            path.line_to(e.start(from))
+        }
+        e.arc(&mut path, from, FRAC_PI_2);
+    }
+    Ok(path.figures()?.pop().map(|f| f.0).unwrap_or_default())
 }
 
 impl PenDraw {
@@ -229,16 +284,13 @@ impl PenDraw {
 }
 
 /// Whether arcs go clockwise on the device. In GM_COMPATIBLE that is the arc
-/// direction. In GM_ADVANCED it is not: arcs are always counterclockwise in
-/// logical space and "fully respect" the transformation (Learn,
-/// SetGraphicsMode), so one that mirrors turns them around; that MM_TEXT's
-/// axes are the ones not mirrored is inferred.
+/// direction; in GM_ADVANCED that is the direction in logical space, which a
+/// mapping that mirrors MM_TEXT's axes turns around (run 51923981536: Learn's
+/// "always counterclockwise in logical space" does not hold).
 pub(super) fn clockwise(dc: &Dc) -> bool {
-    if dc.graphics_mode != xform::GM_ADVANCED {
-        return dc.more.arc_direction == AD_CLOCKWISE;
-    }
     let m = dc.map.matrix();
-    m.m11 * m.m22 - m.m12 * m.m21 < 0.0
+    let mirrored = dc.graphics_mode == xform::GM_ADVANCED && m.m11 * m.m22 - m.m12 * m.m21 < 0.0;
+    (dc.more.arc_direction == AD_CLOCKWISE) != mirrored
 }
 
 impl Gdi {
@@ -314,8 +366,8 @@ impl Gdi {
             let (mut fg, mut bg) = (Rows::new(), Rows::new());
             for (path, closed) in figures {
                 if p.thin {
-                    let pts: Vec<(i32, i32)> =
-                        path.as_ref().iter().map(|&(x, y)| (xform::round(x), xform::round(y))).collect();
+                    let pts: Vec<_> =
+                        path.as_ref().iter().map(|&(x, y)| (raster::sixteenths(x), raster::sixteenths(y))).collect();
                     Self::thin_lines(&pts, *closed, p.dashes.as_deref(), limit, &mut fg, &mut bg);
                 } else {
                     raster::stroke(path.as_ref(), *closed, &p.stroke(dc), limit, &mut fg);
@@ -348,7 +400,7 @@ impl Gdi {
         let aligned = dc.map.axis_aligned();
         // A mapping that is not aligned is GM_ADVANCED's, and there the axes
         // below are the logical ones.
-        let clockwise = aligned && clockwise(dc);
+        let clockwise = if aligned { clockwise(dc) } else { dc.more.arc_direction == AD_CLOCKWISE };
         let less = if dc.graphics_mode == xform::GM_ADVANCED { 0.0 } else { 1.0 };
         let d = Self::device_rect(dc, rect);
         let (l, t) = (f64::from(d.left), f64::from(d.top));
@@ -375,7 +427,7 @@ impl Gdi {
                 path.add_polyline(&c, true);
             }
             Shape::Ellipse => {
-                path.move_to(whole.at(1.0, 0.0));
+                path.move_to(whole.start(0.0));
                 whole.arc(&mut path, 0.0, if clockwise { -TAU } else { TAU });
                 path.close();
             }
@@ -393,12 +445,12 @@ impl Gdi {
                 for i in 0..4 {
                     let k = if clockwise { 3 - i } else { i };
                     let e = Round {
-                        c: whole.at(quarters[k].0 * (1.0 - px), quarters[k].1 * (1.0 - py)),
+                        c: whole.within(quarters[k].0 * (1.0 - px), quarters[k].1 * (1.0 - py)),
                         ax: (whole.ax.0 * px, whole.ax.1 * px),
                         ay: (whole.ay.0 * py, whole.ay.1 * py),
                     };
                     let from = (k + usize::from(clockwise)) as f64 * FRAC_PI_2;
-                    let p = e.at(from.cos(), from.sin());
+                    let p = e.start(from);
                     if i == 0 {
                         path.move_to(p)
                     } else {
@@ -409,13 +461,25 @@ impl Gdi {
                 path.close();
             }
             Shape::Arc(close, from, to) => {
-                let at = |p: (i32, i32)| whole.angle(dc.map.to_device_f(f64::from(p.0), f64::from(p.1)));
+                // The rays are those of the whole rectangle's ellipse, its
+                // right and bottom edges included (the same run).
+                let h = less / 2.0;
+                let full =
+                    Round { c: (c.0 + h, c.1 + h), ax: (whole.ax.0 + h, whole.ax.1), ay: (whole.ay.0, whole.ay.1 - h) };
+                let at = |p: (i32, i32)| full.angle(dc.map.to_device_f(f64::from(p.0), f64::from(p.1)));
                 let (a, b) = (at(from), at(to));
                 let turn = if clockwise { a - b } else { b - a }.rem_euclid(TAU);
                 // The same ray twice is a whole ellipse (Learn, Arc).
-                let turn = if turn < 1e-9 { TAU } else { turn };
-                path.move_to(whole.at(a.cos(), a.sin()));
+                let all = turn < 1e-9 || TAU - turn < 1e-9;
+                let turn = if all { TAU } else { turn };
+                let start = whole.start(a);
+                path.move_to(start);
                 whole.arc(&mut path, a, if clockwise { -turn } else { turn });
+                if all && quarters(a).fract() == 0.0 {
+                    // From an axis around to it, Windows starts one more
+                    // quadrant and stops at once (the same run).
+                    path.curve_to(start, start, start);
+                }
                 if close == Close::Pie {
                     path.line_to(whole.c);
                 }
@@ -459,7 +523,7 @@ impl Gdi {
 
     /// PolyBezier (`to` false: 3n + 1 points, the first where it starts)
     /// and PolyBezierTo (3n points, from and to the current position).
-    /// Another count fails (Learn) without an error code (inferred).
+    /// Another count is ERROR_INVALID_PARAMETER.
     pub fn poly_bezier(
         &mut self,
         hdc: Handle,
@@ -470,7 +534,7 @@ impl Gdi {
     ) -> Result<(), Failed> {
         let dc = self.live_dc(hdc).ok_or(err::INVALID_HANDLE)?;
         if pts.len() < 3 || pts.len() % 3 != usize::from(!to) {
-            return Err(0);
+            return Err(err::INVALID_PARAMETER);
         }
         let d = Self::device_path(dc, pts);
         let mut path = Self::from_current(dc);
@@ -511,10 +575,10 @@ impl Gdi {
 
     /// PolyDraw (Learn): lines and curves by their types from the current
     /// position on; a closed figure's line goes back to where the figure
-    /// started, which becomes the current position ("the current position is
-    /// set to the ending point of the closing line", Learn; a native run is
-    /// to confirm it). Types that make no figure fail without an error code
-    /// and draw nothing (inferred).
+    /// started, and the last point given is the current position all the same
+    /// (run 51923981536; Learn's "ending point of the closing line" reads
+    /// otherwise). Types that make no figure are ERROR_INVALID_PARAMETER and
+    /// draw nothing.
     pub fn poly_draw(
         &mut self,
         hdc: Handle,
@@ -528,7 +592,7 @@ impl Gdi {
             return Err(err::INVALID_PARAMETER);
         }
         let d = Self::device_path(dc, pts);
-        let (mut start, mut cur) = (dc.cur, dc.cur);
+        let mut start = dc.map.to_device_f(f64::from(dc.cur.0), f64::from(dc.cur.1));
         // A first PT_MOVETO starts a figure in place of the current position.
         let moves = types.first() == Some(&PT_MOVETO);
         let mut path = if moves { Path::default() } else { Self::from_current(dc) };
@@ -537,29 +601,27 @@ impl Gdi {
             match types[i] {
                 PT_MOVETO => {
                     path.move_to(d[i]);
-                    start = pts[i];
+                    start = d[i];
                 }
                 t if t & !PT_CLOSEFIGURE == PT_LINETO || t == PT_BEZIERTO => {
                     if !path.open {
-                        path.move_to(dc.map.to_device_f(f64::from(cur.0), f64::from(cur.1)));
+                        path.move_to(start);
                     }
                     if t != PT_BEZIERTO {
                         path.line_to(d[i]);
                     } else {
                         let last = types.get(i + 2).map(|t| t & !PT_CLOSEFIGURE);
                         if last != Some(PT_BEZIERTO) || types[i + 1] != PT_BEZIERTO {
-                            return Err(0);
+                            return Err(err::INVALID_PARAMETER);
                         }
                         path.curve_to(d[i], d[i + 1], d[i + 2]);
                         i += 2;
                     }
                 }
-                _ => return Err(0),
+                _ => return Err(err::INVALID_PARAMETER),
             }
-            cur = pts[i];
             if types[i] & PT_CLOSEFIGURE != 0 {
                 path.close();
-                cur = start;
             }
             i += 1;
         }
@@ -567,7 +629,9 @@ impl Gdi {
             self.end_figure(hdc);
         }
         self.figures(hdc, mem, frames, &path, true, false)?;
-        self.set_current(hdc, cur);
+        if let Some(&last) = pts.last() {
+            self.set_current(hdc, last);
+        }
         Ok(())
     }
 
@@ -638,7 +702,7 @@ impl Gdi {
         };
         let a = f64::from(start).to_radians();
         let mut arc = Path::default();
-        arc.move_to(e.at(a.cos(), a.sin()));
+        arc.move_to(e.start(a));
         e.arc(&mut arc, a, f64::from(sweep).to_radians());
         let joined = Self::join_arc(dc, &arc)?;
         self.draw_joined(hdc, mem, frames, joined)
@@ -725,15 +789,14 @@ impl Gdi {
     }
 
     /// WidenPath: the outlines of what the selected pen would paint along
-    /// the path. The pen is a geometric one, or one of CreatePen's wider
-    /// than one device unit (Learn), so one of a single unit fails; that it
-    /// does so with ERROR_CAN_NOT_COMPLETE is inferred.
+    /// the path. A pen a device unit wide or thinner widens to one unit (run
+    /// 51923981536), against Learn, which wants a wider or a geometric pen;
+    /// that PS_NULL fails with ERROR_CAN_NOT_COMPLETE is inferred.
     pub fn widen_path(&mut self, hdc: Handle) -> Result<(), Failed> {
         let path = self.closed_path(hdc, false)?;
         let dc = self.dc(hdc).expect("dc").clone();
         let pen = self.pen_draw(&dc);
-        let geometric = dc.pen_value.ext && dc.pen_value.style & ps::TYPE_MASK == ps::GEOMETRIC;
-        if pen.null || (!geometric && pen.width <= 1.0) {
+        if pen.null {
             return Err(err::CAN_NOT_COMPLETE);
         }
         let s = pen.stroke(&dc);

@@ -217,11 +217,11 @@ impl Gdi {
         self.draw_in(hdc, mem, frames, reg.bounds(), r, Some(brush), None, Some(reg))
     }
 
-    /// One-pixel lines through `pts` (back to the first when `closed`),
-    /// each leaving out its last point: the dashes' pixels to `fg` and the
+    /// One-pixel lines through `pts`, in sixteenths of a device unit (back
+    /// to the first when `closed`), each leaving out its last point: the dashes' pixels to `fg` and the
     /// gaps' to `bg`.
     pub(super) fn thin_lines(
-        pts: &[(i32, i32)],
+        pts: &[(i64, i64)],
         closed: bool,
         dashes: Option<&[u32]>,
         limit: Rect,
@@ -234,7 +234,7 @@ impl Gdi {
         let segs = if closed { n } else { n.saturating_sub(1) };
         for i in 0..segs {
             let (a, b) = (pts[i], pts[(i + 1) % n]);
-            raster::line(a, b, limit, &mut |x, y, k| {
+            base += raster::line(a, b, limit, &mut |x, y, k| {
                 let on = match dashes {
                     Some(d) if total > 0 => {
                         let mut pos = (base + k) % total;
@@ -252,9 +252,6 @@ impl Gdi {
                 };
                 raster::add_span(if on { &mut *fg } else { &mut *bg }, y, x, x + 1);
             });
-            let (dx, dy) =
-                ((i64::from(b.0) - i64::from(a.0)).unsigned_abs(), (i64::from(b.1) - i64::from(a.1)).unsigned_abs());
-            base += dx.max(dy);
         }
     }
 
@@ -280,7 +277,8 @@ impl Gdi {
     }
 
     /// LineTo: from the current position to (`x`, `y`), which becomes the
-    /// current position.
+    /// current position. The bounds that SetBoundsRect accumulates take in its
+    /// last pixel, which is not drawn (run 51923981536).
     pub fn line_to(
         &mut self,
         hdc: Handle,
@@ -298,6 +296,12 @@ impl Gdi {
         let r = self.draw_path(hdc, mem, frames, &dc, &path, false, false);
         if let Some(d) = self.dc_mut(hdc) {
             d.cur = (x, y);
+        }
+        if r.is_ok() && dc.more.bounds_on {
+            let last = path.map(|p| Rect::new(xform::round(p.0), xform::round(p.1), 0, 0));
+            for p in last {
+                self.drawn(hdc, Rect::sized(1, 1).offset(p.left, p.top));
+            }
         }
         r
     }
@@ -350,8 +354,10 @@ impl Gdi {
     /// Rectangle, RoundRect and Ellipse within the logical rectangle `rect`
     /// (corners in any order). With a one-pixel pen the shape's right and
     /// bottom edges are left out in GM_COMPATIBLE and kept in GM_ADVANCED
-    /// (Learn, SetGraphicsMode); a PS_NULL pen leaves a rectangle a pixel
-    /// smaller (Learn, Rectangle); PS_INSIDEFRAME keeps a wide pen inside.
+    /// (Learn, SetGraphicsMode), and the lines are those of the shape's path
+    /// (the pixels of run 51923981536, D1334); a PS_NULL pen leaves a
+    /// rectangle a pixel smaller (Learn, Rectangle); PS_INSIDEFRAME keeps a
+    /// wide pen inside.
     pub fn shape(
         &mut self,
         hdc: Handle,
@@ -367,13 +373,22 @@ impl Gdi {
             return self.to_path(hdc, &path, false).map(|_| ());
         }
         let dc = live.clone();
+        let pen = self.pen_draw(&dc);
+        if pen.thin && !pen.null && shape != Shape::Rectangle {
+            let d = Self::device_rect(&dc, rect);
+            if d.is_empty() && dc.map.axis_aligned() && dc.graphics_mode != xform::GM_ADVANCED {
+                return Ok(());
+            }
+            let figures = self.shape_path(&dc, rect, shape).figures()?;
+            let fill = !matches!(shape, Shape::Arc(Close::Open, ..));
+            return self.draw_figures(hdc, mem, frames, &dc, &figures, true, fill);
+        }
         // The part of the ellipse clockwise between two rays is the one
         // counterclockwise between them exchanged (SetArcDirection).
         let shape = match shape {
             Shape::Arc(c, from, to) if path::clockwise(&dc) => Shape::Arc(c, to, from),
             other => other,
         };
-        let pen = self.pen_draw(&dc);
         let advanced = dc.graphics_mode == xform::GM_ADVANCED;
         if shape == Shape::Rectangle && !dc.map.axis_aligned() {
             // A rotated rectangle is the parallelogram of its corners.
@@ -410,7 +425,7 @@ impl Gdi {
             }
             _ => ((r - l) / 2.0, (b - t) / 2.0),
         };
-        let out = if pen.null || pen.thin { 2 } else { xform::round(pen.width).saturating_add(2) };
+        let out = if pen.null { 2 } else { xform::round(pen.width).saturating_add(2) };
         let extent = Rect::new(
             d.left.saturating_sub(out),
             d.top.saturating_sub(out),
@@ -427,11 +442,6 @@ impl Gdi {
         };
         let (outline, area) = if pen.null {
             (Region::new(), raster::region(&rounded(0.5)))
-        } else if pen.thin {
-            let s = rounded(0.5);
-            let o = raster::boundary(&s, &wide)?;
-            let a = raster::region(&s).subtract_on(&o, &wide)?;
-            (o, a)
         } else {
             let h = pen.width / 2.0;
             let inner = raster::region(&rounded(-h));
@@ -505,17 +515,7 @@ impl Gdi {
             return Ok((outline, area));
         }
         let mut rows = Rows::new();
-        if pen.thin {
-            let p: Vec<(i32, i32)> = lines.iter().map(|&(x, y)| (xform::round(x), xform::round(y))).collect();
-            for w in p.windows(2) {
-                raster::line(w[0], w[1], limit, &mut |x, y, _| raster::add_span(&mut rows, y, x, x + 1));
-            }
-            if let Some(&(x, y)) = p.last().filter(|p| limit.contains(p.0, p.1)) {
-                raster::add_span(&mut rows, y, x, x + 1);
-            }
-        } else {
-            raster::stroke(&lines, false, &pen.stroke(dc), limit, &mut rows);
-        }
+        raster::stroke(&lines, false, &pen.stroke(dc), limit, &mut rows);
         let outline = outline.union_on(&raster::region(&rows), &limit)?;
         let area = area.subtract_on(&outline, &limit)?;
         Ok((outline, area))

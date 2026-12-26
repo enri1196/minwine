@@ -192,23 +192,16 @@ impl Gdi {
             0 => None,
             _ => {
                 let m = self.bitmap(mask).filter(|m| m.pixel == Pixel::Mono).ok_or(err::INVALID_HANDLE)?;
-                let (mw, mh) = (m.layout.width as usize, m.layout.height as usize);
-                let (w, h) = (w as usize, h as usize);
-                let first = |v: i32, n: usize| i64::from(v).rem_euclid(n as i64) as usize;
-                let (x0, y0) = (first(mx, mw), first(my, mh));
-                let mut on: Vec<bool> = Vec::with_capacity(w * h);
-                for y in 0..h {
-                    // Past the mask's height the rows are the ones before.
-                    if y >= mh {
-                        on.extend_from_within((y - mh) * w..(y - mh + 1) * w);
-                        continue;
-                    }
-                    let y = ((y0 + y) % mh) as u32;
-                    // One piece while the mask is wide enough, else whole
-                    // rows of it.
-                    let (from, to) = if x0 + w <= mw { (x0, x0 + w) } else { (0, mw) };
-                    let row = self.bitmap_row(mem, m, y, from as u32, to as u32)?;
-                    on.extend((0..w).map(|x| row[(x0 - from + x) % row.len()] & 1 != 0));
+                // One that does not cover the source is refused, not
+                // repeated (run 51923981536; Learn says it is an error).
+                let want = Rect::sized(w, h).offset(mx, my);
+                if mx < 0 || my < 0 || want.intersect(&m.layout.bounds()) != want {
+                    return Err(err::INVALID_PARAMETER);
+                }
+                let mut on: Vec<bool> = Vec::with_capacity(w as usize * h as usize);
+                for y in want.top..want.bottom {
+                    let row = self.bitmap_row(mem, m, y as u32, want.left as u32, want.right as u32)?;
+                    on.extend(row.iter().map(|v| v & 1 != 0));
                 }
                 Some(on)
             }
@@ -229,6 +222,11 @@ impl Gdi {
             dy: c[0].1,
         };
         let inv = m.invert().ok_or(err::INVALID_PARAMETER)?;
+        // A plain stretch takes the source pixel under a pixel's centre, one
+        // that turns, mirrors or skews the one under its corner, and there
+        // the far edges are drawn too (run 51923981536).
+        let plain = m.axis_aligned() && m.m11 > 0.0 && m.m22 > 0.0;
+        let (centre, far) = if plain { (0.5, 0) } else { (0.0, 1) };
         let last = m.apply(fw, fh);
         let of = |f: fn(f64, f64) -> f64, v: [f64; 4]| v.into_iter().reduce(f).unwrap_or(0.0);
         let xs = [c[0].0, c[1].0, c[2].0, last.0];
@@ -236,8 +234,8 @@ impl Gdi {
         let area = Rect::new(
             xform::round(of(f64::min, xs).floor()),
             xform::round(of(f64::min, ys).floor()),
-            xform::round(of(f64::max, xs).ceil()),
-            xform::round(of(f64::max, ys).ceil()),
+            xform::round(of(f64::max, xs).ceil()).saturating_add(far),
+            xform::round(of(f64::max, ys).ceil()).saturating_add(far),
         )
         .intersect(&self.limit(&dd));
         if area.is_empty() {
@@ -250,8 +248,7 @@ impl Gdi {
         let (mut vals, mut present) = (vec![0u32; n], vec![false; n]);
         for y in area.top..area.bottom {
             for x in area.left..area.right {
-                // The source pixel under this one's centre.
-                let (u, v) = inv.apply(f64::from(x) + 0.5, f64::from(y) + 0.5);
+                let (u, v) = inv.apply(f64::from(x) + centre, f64::from(y) + centre);
                 let (u, v) = ((u + 1e-6).floor(), (v + 1e-6).floor());
                 if u < 0.0 || v < 0.0 || u >= fw || v >= fh {
                     continue;

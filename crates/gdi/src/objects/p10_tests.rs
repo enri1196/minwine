@@ -41,8 +41,11 @@ fn regions_are_made_moved_compared_and_read() {
     let winding = g.create_poly_rgn(&[sq(0, 9), sq(3, 6)], 2).unwrap();
     assert!(!g.region(alternate).unwrap().contains(4, 4));
     assert_eq!(rects(&g, winding), [Rect::new(0, 0, 9, 9)]);
-    for (polys, mode) in [(vec![], 1), (vec![sq(0, 9)], 0), (vec![sq(0, 9)], 3), (vec![sq(0, 1 << 28)], 1)] {
-        assert_eq!(g.create_poly_rgn(&polys, mode), Err(err::INVALID_PARAMETER));
+    for polys in [vec![], vec![vec![(1, 1)]], vec![sq(0, 1 << 28)]] {
+        assert_eq!(g.create_poly_rgn(&polys, 1), Err(err::INVALID_PARAMETER));
+    }
+    for mode in [0, 3] {
+        assert_eq!(g.create_poly_rgn(&[sq(0, 9)], mode), Err(0));
     }
 
     g.set_rect_rgn(tri, Rect::new(5, 6, 1, 2)).unwrap();
@@ -75,12 +78,36 @@ fn regions_are_made_moved_compared_and_read() {
     let far = [Rect::new(0, 0, 1 << 28, 1)];
     assert_eq!(g.ext_create_region(None, &far), Err(err::INVALID_PARAMETER));
     assert_eq!(g.ext_create_region(Some(scale), &far), Err(err::INVALID_PARAMETER));
-    // Overlapping, turned and mirrored: one union.
-    let two = [Rect::new(0, 0, 4, 2), Rect::new(3, 1, 0, 5)];
+    // Overlapping, turned and mirrored: one union, without the one whose
+    // corners are in the wrong order.
+    let two = [Rect::new(0, 0, 4, 2), Rect::new(0, 1, 3, 5), Rect::new(9, 9, 5, 5)];
     let both = g.ext_create_region(Some(Matrix { m11: 0.0, m12: 1.0, m21: 1.0, m22: 0.0, dx: 0.0, dy: 0.0 }), &two);
     assert_eq!(rects(&g, both.unwrap()), [Rect::new(0, 0, 5, 3), Rect::new(0, 3, 2, 4)]);
     let none = g.ext_create_region(None, &[]).unwrap();
     assert_eq!(g.region(none).unwrap().kind(), region::NULLREGION);
+}
+
+/// The ellipses and rounded rectangles of run 51923981536.
+#[test]
+fn round_regions_are_those_of_windows() {
+    let mut g = Gdi::new();
+    let round10 = "4,0,5,1 1,1,7,2 1,2,8,4 0,4,9,5 1,5,8,7 1,7,7,8 4,8,5,9";
+    for (w, h, cw, ch, want) in [
+        (10, 10, 10, 10, round10),
+        (10, 10, 30, 30, round10),
+        (11, 7, 11, 7, "4,0,6,1 1,1,9,5 4,5,6,6"),
+        (3, 3, 3, 3, ""),
+        (1, 1, 1, 1, ""),
+        (20, 12, 20, 12, "8,0,11,1 4,1,15,2 2,2,17,3 1,3,18,5 0,5,19,6 1,6,18,8 2,8,17,9 4,9,15,10 8,10,11,11"),
+        (20, 12, 8, 6, "3,0,16,1 1,1,18,2 0,2,19,9 1,9,18,10 3,10,16,11"),
+    ] {
+        for (r, b, l, t) in [(w, h, 0, 0), (0, 0, w, h)] {
+            let h = g.create_round_rgn(l, t, r, b, cw, ch).unwrap();
+            let got: Vec<String> =
+                rects(&g, h).iter().map(|r| format!("{},{},{},{}", r.left, r.top, r.right, r.bottom)).collect();
+            assert_eq!(got.join(" "), want, "{w} by {b}, {cw} by {ch}");
+        }
+    }
 }
 
 /// Regions with a rectangle for each of 2^27 rows are refused; the ones
@@ -414,7 +441,7 @@ fn a_meta_region_bounds_the_clip() {
     assert_eq!(rects(&g, out), [Rect::new(10, 20, 18, 28)]);
     assert_eq!(g.offset_clip(dc, 1, 0), Ok(region::SIMPLEREGION));
     assert_eq!(g.offset_clip(dc, 100, 0), Ok(region::NULLREGION));
-    assert_eq!(g.random_region(dc, out, 9), Err(err::INVALID_PARAMETER));
+    assert_eq!(g.random_region(dc, out, 9), Ok(false));
     assert_eq!(g.random_region(dc, dc, 2), Err(err::INVALID_HANDLE));
     assert_eq!(g.random_region(0x1234, out, 1), Err(err::INVALID_HANDLE));
     assert_eq!(g.set_meta(0x1234), Err(err::INVALID_HANDLE));
@@ -516,8 +543,8 @@ fn transforms_change_and_answer() {
     let turn = Matrix { m11: 0.0, m12: 1.0, m21: -1.0, m22: 0.0, dx: 5.0, dy: 7.0 };
     assert_eq!(g.modify_world(dc, 2, Some(twice)), Err(0), "GM_COMPATIBLE");
     g.dc_state(dc, dc::state::GRAPHICS_MODE, Some(2), screen).unwrap();
-    for bad in [(0, Some(twice)), (4, Some(twice)), (2, None), (3, None)] {
-        assert_eq!(g.modify_world(dc, bad.0, bad.1), Err(err::INVALID_PARAMETER));
+    for bad in [(0, Some(twice)), (5, Some(twice)), (2, None), (3, None)] {
+        assert_eq!(g.modify_world(dc, bad.0, bad.1), Err(0));
     }
     assert_eq!(g.modify_world(dc, 2, Some(Matrix { m11: 0.0, ..Matrix::IDENTITY })), Err(0), "singular");
     let world = |g: &Gdi| g.get_transform(dc, sel::WORLD_TO_PAGE).unwrap();
@@ -529,25 +556,27 @@ fn transforms_change_and_answer() {
     g.modify_world(dc, 3, Some(turn)).unwrap();
     g.modify_world(dc, 3, Some(twice)).unwrap();
     assert_eq!(world(&g), turn.then(&twice), "after it");
+    g.modify_world(dc, 4, Some(turn)).unwrap();
+    assert_eq!(world(&g), turn, "in its place");
+    g.modify_world(dc, 3, Some(twice)).unwrap();
 
     g.dc_point(dc, dc::point::VIEWPORT_ORG, 10, 20).unwrap();
     let get = |which| g.get_transform(dc, which);
     assert_eq!(get(sel::PAGE_TO_DEVICE), Ok(Matrix { dx: 10.0, dy: 20.0, ..Matrix::IDENTITY }));
     assert_eq!(get(sel::WORLD_TO_DEVICE).unwrap(), world(&g).then(&get(sel::PAGE_TO_DEVICE).unwrap()));
     let back = get(sel::DEVICE_TO_WORLD).unwrap();
-    // A device coordinate has 27 bits and its sign (Learn, LPtoDP).
+    // Out of range, only the origins are left (run 51923981536).
     let far = 1 << 26;
-    assert_eq!(g.lp_to_dp(dc, &[(1, 0), (0, -far)]), Err(0));
     assert_eq!(g.lp_to_dp(dc, &[(0, far)]), Ok(vec![(21 - (1 << 27), 33)]));
-    assert_eq!(g.lp_to_dp(dc, &[(0, far + 11)]), Err(0));
+    assert_eq!(g.lp_to_dp(dc, &[(0, i32::MIN), (1, 0)]), Ok(vec![(21, 33), (21, 35)]));
     // (1, 0) turns to (5, 8), doubles to (11, 15) and moves to (21, 35).
     assert_eq!(g.lp_to_dp(dc, &[(1, 0), (0, 0)]), Ok(vec![(21, 35), (21, 33)]));
     assert_eq!(back.apply(21.0, 35.0), (1.0, 0.0));
-    assert_eq!(get(0x999), Err(err::INVALID_PARAMETER));
+    assert_eq!(get(0x999), Err(0));
 
     assert_eq!(g.lp_to_dp(0x1234, &[]), Err(err::INVALID_HANDLE));
     assert_eq!(g.modify_world(0x1234, 1, None), Err(err::INVALID_HANDLE));
-    assert_eq!(g.get_transform(0x1234, sel::WORLD_TO_PAGE), Err(err::INVALID_HANDLE));
+    assert_eq!(g.get_transform(0x1234, sel::WORLD_TO_PAGE), Err(0));
 }
 
 /// SetTextCharacterExtra and SetTextJustification, which SaveDC keeps.
@@ -590,24 +619,34 @@ fn shapes_become_figures() {
     assert_eq!((types[1], types[12]), (PT_BEZIERTO, PT_BEZIERTO | PT_CLOSEFIGURE));
     let (pts, _) = path(&mut g, Shape::RoundRect(8, 4));
     assert_eq!((pts.len(), pts[0], pts[3], pts[4], pts[7]), (16, (20, 2), (16, 0), (4, 0), (0, 2)));
-    let (pts, _) = path(&mut g, Shape::Arc(Close::Pie, (100, 5), (10, -100)));
-    assert_eq!(pts, [(20, 5), pts[1], pts[2], (10, 0), (10, 5)]);
+    // An arc's rays start at the centre of the whole rectangle, which is a
+    // point only when its sides are even.
+    let arc = |g: &mut Gdi, close| {
+        g.begin_path(dc).unwrap();
+        let shape = Shape::Arc(close, (100, 5), (10, -100));
+        g.shape(dc, &m, &NoFrames, Rect::new(0, 0, 20, 10), shape).unwrap();
+        g.end_path(dc).unwrap();
+        g.path_points(dc).unwrap().0
+    };
+    let pts = arc(&mut g, Close::Pie);
+    assert_eq!(pts, [(19, 5), pts[1], pts[2], (10, 0), (10, 5)]);
     g.dc_value(dc, sel::VALUE_ARC_DIRECTION, Some(2)).unwrap();
-    let (pts, _) = path(&mut g, Shape::Arc(Close::Open, (100, 5), (10, -100)));
-    assert_eq!((pts.len(), pts[0], pts[3], pts[6], pts[9]), (10, (20, 5), (10, 10), (0, 5), (10, 0)));
+    let pts = arc(&mut g, Close::Open);
+    assert_eq!((pts.len(), pts[0], pts[3], pts[6], pts[9]), (10, (19, 5), (10, 9), (0, 5), (10, 0)));
     let (pts, _) = path(&mut g, Shape::Rectangle);
     assert_eq!(pts, [(20, 10), (0, 10), (0, 0), (20, 0)]);
     g.abort_path(dc).unwrap();
-    // GM_ADVANCED does not ask the arc direction; a mirroring transform
-    // turns the arcs with everything else.
+    // In GM_ADVANCED the arc direction is one in logical space: a mirroring
+    // transform turns the arcs with everything else.
     let world = |g: &mut Gdi, m| {
         g.dc_state(dc, dc::state::GRAPHICS_MODE, Some(2), Display::plain(1024, 768, 60)).unwrap();
         g.set_world(dc, m).unwrap();
     };
+    g.dc_value(dc, sel::VALUE_ARC_DIRECTION, Some(1)).unwrap();
     world(&mut g, Matrix::IDENTITY);
     let arc = Shape::Arc(Close::Open, (100, 5), (10, -100));
     let (pts, _) = path(&mut g, arc);
-    assert_eq!((pts.len(), pts[0].0, pts[3].1), (4, 21, 0), "a quarter, upwards");
+    assert_eq!((pts.len(), pts[0].0, pts[3].1), (7, 21, 0), "just over a quarter, upwards");
     world(&mut g, Matrix { m22: -1.0, dy: 20.0, ..Matrix::IDENTITY });
     let (flipped, _) = path(&mut g, arc);
     assert_eq!(flipped, pts, "the same in logical units");
@@ -626,7 +665,124 @@ fn shapes_become_figures() {
         g.shape(dc, &m, &NoFrames, Rect::new(0, 0, 15, 15), Shape::Arc(Close::Pie, (99, 8), (8, -99))).unwrap();
         dark(g, &m, dc, 16)
     };
-    assert_eq!(advanced(&mut g, 1), advanced(&mut g, 2));
+    let (quarter, rest) = (advanced(&mut g, 1), advanced(&mut g, 2));
+    assert!(quarter[12].starts_with("...............") && rest[12].contains('#'));
+}
+
+/// The path as the probe prints it: M, L or B, z where a figure closes.
+fn listed(g: &mut Gdi, dc: Handle) -> String {
+    let (pts, types) = g.path_points(dc).unwrap();
+    let one = |((x, y), t): (&(i32, i32), &u8)| {
+        let kind = match t & !PT_CLOSEFIGURE {
+            PT_MOVETO => 'M',
+            PT_LINETO => 'L',
+            _ => 'B',
+        };
+        format!("{kind}{}{x},{y}", if t & PT_CLOSEFIGURE != 0 { "z" } else { "" })
+    };
+    pts.iter().zip(&types).map(one).collect::<Vec<_>>().join(" ")
+}
+
+/// Paths, their widening and the pixels of small shapes, all of run
+/// 51923981536.
+#[test]
+fn figures_are_those_of_windows() {
+    let (mut g, m) = (Gdi::new(), VecMemory::new());
+    let dc = white(&mut g, &m, 16);
+    let f = &NoFrames;
+    let path = |g: &mut Gdi, shape: Shape, dir: u32| {
+        g.dc_value(dc, sel::VALUE_ARC_DIRECTION, Some(dir)).unwrap();
+        g.begin_path(dc).unwrap();
+        g.shape(dc, &m, f, Rect::new(10, 20, 50, 40), shape).unwrap();
+        g.end_path(dc).unwrap();
+        listed(g, dc)
+    };
+    let quarters = "M49,30 B49,24 B40,20 B30,20 B19,20 B10,24 B10,30 ";
+    assert_eq!(path(&mut g, Shape::Ellipse, 1), format!("{quarters}B10,35 B19,39 B30,39 B40,39 B49,35 Bz49,30"));
+    g.flatten_path(dc).unwrap();
+    // The run has 48 where these two lines are at 47.46: open (D1334).
+    assert_eq!(
+        listed(&mut g, dc),
+        "M49,30 L47,26 L43,23 L37,21 L30,20 L22,21 L16,23 L12,26 L10,30 L12,33 L16,36 L22,38 L30,39 L37,38 L43,36 \
+         L47,33 Lz49,30"
+    );
+    let (a, b) = ((50, 30), (10, 35));
+    let arc = |c| Shape::Arc(c, a, b);
+    assert_eq!(path(&mut g, arc(Close::Open), 1), format!("{quarters}B10,31 B11,32 B12,34"));
+    assert_eq!(path(&mut g, arc(Close::Pie), 1), format!("{quarters}B10,31 B11,32 B12,34 Lz30,30"));
+    assert_eq!(path(&mut g, arc(Close::Chord), 1), format!("{quarters}B10,31 B11,32 Bz12,34"));
+    assert_eq!(path(&mut g, arc(Close::Open), 2), "M49,30 B49,35 B40,39 B30,39 B22,39 B15,37 B12,34");
+    assert_eq!(
+        path(&mut g, Shape::Arc(Close::Open, a, a), 1),
+        format!("{quarters}B10,35 B19,39 B30,39 B40,39 B49,35 B49,30 B49,30 B49,30 B49,30")
+    );
+    g.begin_path(dc).unwrap();
+    g.move_to(dc, 1, 2).unwrap();
+    g.angle_arc(dc, &m, f, (30, 30), 15, 30.0, 200.0).unwrap();
+    g.end_path(dc).unwrap();
+    assert_eq!(listed(&mut g, dc), "M1,2 L43,23 B40,18 B35,15 B30,15 B22,15 B15,22 B15,30 B15,34 B17,39 B20,42");
+
+    for width in [1, 0] {
+        let pen = g.create_pen(ps::SOLID, width, 0).unwrap();
+        g.select(dc, pen).unwrap();
+        g.begin_path(dc).unwrap();
+        g.move_to(dc, 10, 10).unwrap();
+        g.line_to(dc, &m, f, 40, 10).unwrap();
+        g.end_path(dc).unwrap();
+        g.widen_path(dc).unwrap();
+        assert_eq!(listed(&mut g, dc), "M10,10 L10,10 L10,11 L40,11 L40,10 Lz40,10");
+    }
+    let style = ps::GEOMETRIC | ps::ENDCAP_FLAT | ps::JOIN_MITER;
+    let pen = g.ext_create_pen(style, 4, (0, 0, 0), None).unwrap();
+    g.select(dc, pen).unwrap();
+    g.begin_path(dc).unwrap();
+    g.shape(dc, &m, f, Rect::new(10, 10, 30, 30), Shape::Rectangle).unwrap();
+    g.end_path(dc).unwrap();
+    g.widen_path(dc).unwrap();
+    assert_eq!(
+        listed(&mut g, dc),
+        "M10,8 L8,8 L8,10 L8,29 L8,31 L10,31 L29,31 L31,31 L31,29 L31,10 L31,8 Lz29,8 M29,12 L29,10 L27,10 L27,29 \
+         L29,29 L29,27 L10,27 L10,29 L12,29 L12,10 L10,10 Lz10,12"
+    );
+
+    // In GM_ADVANCED, so 13 by 9 pixels.
+    let drawn = |g: &mut Gdi, h: i32, shape: Shape| {
+        let dc = white(g, &m, 16);
+        g.dc_state(dc, dc::state::GRAPHICS_MODE, Some(2), Display::plain(1024, 768, 60)).unwrap();
+        let brush = g.create_brush(0x80_8080).unwrap();
+        g.select(dc, brush).unwrap();
+        g.shape(dc, &m, f, Rect::new(0, 0, 12, h), shape).unwrap();
+        let mut rows = Vec::new();
+        for y in 0..=h {
+            let one = |x| match g.pixel(dc, &m, f, x, y, None).unwrap() {
+                0 => '#',
+                0xFF_FFFF => '.',
+                _ => 'o',
+            };
+            rows.push((0..12).map(one).collect::<String>());
+        }
+        rows.join(" ")
+    };
+    assert_eq!(
+        drawn(&mut g, 8, Shape::Ellipse),
+        ".....###.... ..###ooo###. .#ooooooooo# .#ooooooooo# #ooooooooooo .#ooooooooo# .#ooooooooo# ..###ooo###. \
+         .....###...."
+    );
+    let empty = " ............".repeat(6);
+    let quarter = |close| Shape::Arc(close, (12, 6), (6, 0));
+    assert_eq!(
+        drawn(&mut g, 12, quarter(Close::Pie)),
+        format!("......###... ......#oo#.. ......#ooo#. ......#oooo# ......#ooooo ......#ooooo ......######{empty}")
+    );
+    assert_eq!(
+        drawn(&mut g, 12, quarter(Close::Chord)),
+        format!("......###... .......#o#.. ........#o#. .........#o# ..........#o ...........# ............{empty}")
+    );
+    assert_eq!(
+        drawn(&mut g, 8, Shape::RoundRect(6, 6)),
+        "..#########. .#ooooooooo# #ooooooooooo #ooooooooooo #ooooooooooo #ooooooooooo #ooooooooooo .#ooooooooo# \
+         ..#########."
+    );
 }
 
 /// Curves count for the points they become, and an empty path is no region.
@@ -680,13 +836,13 @@ fn curves_draw_lines_and_move_the_position() {
     assert_eq!(g.get_dc_point(dc, dc::point::MOVE_TO), Ok((0, 9)));
     assert!(dark(&mut g, &m, dc, 16)[8].starts_with('#'));
     for (n, to) in [(3, false), (5, false), (0, true), (4, true)] {
-        assert_eq!(g.poly_bezier(dc, &m, f, &vec![(0, 0); n], to), Err(0), "{n} {to}");
+        assert_eq!(g.poly_bezier(dc, &m, f, &vec![(0, 0); n], to), Err(err::INVALID_PARAMETER), "{n} {to}");
     }
     let (mv, ln, bz, cl) = (PT_MOVETO, PT_LINETO, PT_BEZIERTO, PT_CLOSEFIGURE);
     g.poly_draw(dc, &m, f, &[(2, 6), (6, 6), (6, 9)], &[mv, ln, ln | cl]).unwrap();
-    assert_eq!(g.get_dc_point(dc, dc::point::MOVE_TO), Ok((2, 6)), "a closed figure ends where it began");
+    assert_eq!(g.get_dc_point(dc, dc::point::MOVE_TO), Ok((6, 9)), "the last point given");
     for types in [&[ln, 8][..], &[bz, bz], &[bz, ln, bz], &[mv | cl]] {
-        assert_eq!(g.poly_draw(dc, &m, f, &vec![(0, 0); types.len()], types), Err(0));
+        assert_eq!(g.poly_draw(dc, &m, f, &vec![(0, 0); types.len()], types), Err(err::INVALID_PARAMETER));
     }
     let sq = |a: i32, b: i32| vec![(a, a), (b, a), (b, b), (a, b)];
     let dc = white(&mut g, &m, 16);
@@ -718,11 +874,12 @@ fn paths_fill_widen_flatten_and_become_regions() {
         g.end_path(dc).unwrap();
     };
     line(&mut g, dc);
-    assert_eq!(g.widen_path(dc), Err(err::CAN_NOT_COMPLETE), "a pen one unit wide");
+    g.select(dc, g.stock(8)).unwrap();
+    assert_eq!(g.widen_path(dc), Err(err::CAN_NOT_COMPLETE), "a pen that draws nothing");
     let flat = g.ext_create_pen(ps::GEOMETRIC | ps::ENDCAP_FLAT, 4, (0, 0, 0), None).unwrap();
     g.select(dc, flat).unwrap();
     g.widen_path(dc).unwrap();
-    assert_eq!(g.path_points(dc).unwrap().0, [(2, 3), (10, 3), (10, 7), (2, 7)]);
+    assert_eq!(g.path_points(dc).unwrap().0, [(2, 3), (2, 7), (10, 7), (10, 3)]);
     let r = g.path_to_region(dc).unwrap();
     assert_eq!(rects(&g, r), [Rect::new(2, 3, 10, 7)]);
     assert_eq!(g.path_to_region(dc), Err(err::CAN_NOT_COMPLETE));
@@ -732,7 +889,7 @@ fn paths_fill_widen_flatten_and_become_regions() {
     line(&mut g, dc);
     g.widen_path(dc).unwrap();
     let r = g.path_to_region(dc).unwrap();
-    assert_eq!(g.region(r).unwrap().bounds(), Rect::new(0, 3, 12, 7));
+    assert_eq!(g.region(r).unwrap().bounds(), Rect::new(1, 3, 12, 7));
 
     // A closed square's two sides, filled by WINDING, are a frame.
     let miter = g.ext_create_pen(ps::GEOMETRIC | ps::JOIN_MITER, 2, (0, 0, 0), None).unwrap();
@@ -856,25 +1013,35 @@ fn a_dib_brush_and_a_parallelogram() {
     let f = &NoFrames;
     g.plg_blt(&m, f, to, [(4, 0), (4, 4), (0, 0)], src, (0, 0, 4, 4), 0, (0, 0)).unwrap();
     let d = dark(&mut g, &m, to, 8);
-    assert_eq!(d[..5], ["...#....", "...#....", "...#....", "...#....", "........"]);
+    assert_eq!(d[..5], ["....#...", "....#...", "....#...", "....#...", "........"]);
     // Straight, and through a mask of the left half.
     let to = white(&mut g, &m, 8);
     let mask = g.create_bitmap(8, 8, 1, 1, Some(&[0xC0, 0].repeat(8))).unwrap();
     g.plg_blt(&m, f, to, [(1, 1), (5, 1), (1, 5)], src, (0, 0, 4, 4), mask, (0, 0)).unwrap();
     assert_eq!(dark(&mut g, &m, to, 8)[..3], ["........", ".##.....", "........"]);
-    // A mask smaller than the source is repeated, from its position on.
+    // A mask that does not cover the source is refused, and nothing drawn.
     g.pat_blt(src, &m, &NoFrames, 0, 0, 8, 8, rop::BLACKNESS).unwrap();
     let small = g.create_bitmap(2, 2, 1, 1, Some(&[0x80, 0, 0, 0])).unwrap();
     let whole = [(0, 0), (5, 0), (0, 5)];
-    for (at, rows) in [
-        ((0, 0), ["#.#.#...", "........", "#.#.#...", "........", "#.#.#..."]),
-        ((1, 0), [".#.#....", "........", ".#.#....", "........", ".#.#...."]),
-        ((-1, 3), ["........", ".#.#....", "........", ".#.#....", "........"]),
-    ] {
+    for (mask, at) in [(small, (0, 0)), (mask, (4, 0)), (mask, (0, -1))] {
         let to = white(&mut g, &m, 8);
-        g.plg_blt(&m, f, to, whole, src, (0, 0, 5, 5), small, at).unwrap();
-        assert_eq!(dark(&mut g, &m, to, 8)[..5], rows, "{at:?}");
+        let r = g.plg_blt(&m, f, to, whole, src, (0, 0, 5, 5), mask, at);
+        assert_eq!(r, Err(err::INVALID_PARAMETER), "{at:?}");
+        assert_eq!(dark(&mut g, &m, to, 8), ["........"; 8]);
     }
+    // Skewed and mirrored, as the run has them.
+    let (src, to) = (white(&mut g, &m, 32), white(&mut g, &m, 32));
+    g.pat_blt(src, &m, f, 0, 0, 8, 4, rop::BLACKNESS).unwrap();
+    g.plg_blt(&m, f, to, [(22, 0), (30, 0), (20, 4)], src, (0, 0, 8, 4), 0, (0, 0)).unwrap();
+    let starts =
+        |g: &mut Gdi, to| -> Vec<_> { dark(g, &m, to, 32)[..5].iter().map(|r| (r.find('#'), r.rfind('#'))).collect() };
+    assert_eq!(
+        starts(&mut g, to).iter().map(|s| s.0).collect::<Vec<_>>(),
+        [Some(22), Some(22), Some(21), Some(21), None]
+    );
+    let to = white(&mut g, &m, 32);
+    g.plg_blt(&m, f, to, [(28, 0), (20, 0), (28, 4)], src, (0, 0, 8, 4), 0, (0, 0)).unwrap();
+    assert_eq!(starts(&mut g, to)[0], (Some(21), Some(28)));
     let flat = [(0, 0), (4, 0), (8, 0)];
     assert_eq!(g.plg_blt(&m, f, to, flat, src, (0, 0, 4, 4), 0, (0, 0)), Err(err::INVALID_PARAMETER));
     assert_eq!(g.plg_blt(&m, f, to, flat, src, (0, 0, 4, 4), src, (0, 0)), Err(err::INVALID_HANDLE));
