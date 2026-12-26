@@ -550,13 +550,15 @@ pub extern "system" fn CoGetCancelObject(tid: u32, iid: Ptr, out: Ptr) -> u32 {
     }))
 }
 
-/// `HRESULT CoCancelCall(DWORD dwThreadId, ULONG ulTimeout)`
+/// `HRESULT CoCancelCall(DWORD dwThreadId, ULONG ulTimeout)`:
+/// `RPC_E_NO_CONTEXT` when the thread makes no call (native run r1).
 #[unsafe(no_mangle)]
 pub extern "system" fn CoCancelCall(tid: u32, seconds: u32) -> u32 {
-    code(
-        cancel_object(tid, &IID_ICANCELMETHODCALLS)
-            .and_then(|c| invoke!(c.addr(), ICancelMethodCallsVtbl.cancel(seconds))),
-    )
+    code(match cancel_object(tid, &IID_ICANCELMETHODCALLS) {
+        Ok(c) => invoke!(c.addr(), ICancelMethodCallsVtbl.cancel(seconds)),
+        Err(hr::E_NOINTERFACE) => Err(hr::RPC_E_NO_CONTEXT),
+        Err(e) => Err(e),
+    })
 }
 
 /// `HRESULT CoTestCancel(void)`: of the call being served.
@@ -597,18 +599,16 @@ pub fn thread_ended() {
 // ------------------------------------------------------------ message filters
 
 /// `HRESULT CoRegisterMessageFilter(LPMESSAGEFILTER lpMessageFilter,
-/// LPMESSAGEFILTER *lplpMessageFilter)`: `S_FALSE` on a thread that has no
-/// single-threaded apartment. The filter is asked about calls that come in
+/// LPMESSAGEFILTER *lplpMessageFilter)`: `CO_E_NOT_SUPPORTED` on a thread
+/// that has no single-threaded apartment, and nothing written (native run r1;
+/// Learn has `S_FALSE`). The filter is asked about calls that come in
 /// (`HandleInComingCall`) and calls another filter did not let in
 /// (`RetryRejectedCall`); `MessagePending` is never called.
 #[unsafe(no_mangle)]
 pub extern "system" fn CoRegisterMessageFilter(new: Ptr, old: Ptr) -> u32 {
     let old = wide(old);
     if !apt::own().is_some_and(apt::is_sta) {
-        if old != 0 {
-            write_ptr(old, 0);
-        }
-        return hr::S_FALSE;
+        return hr::CO_E_NOT_SUPPORTED;
     }
     let was = Com::from_raw(base::ts_get(ts::filter));
     base::ts_set(ts::filter, Com::of(wide(new)).map_or(0, Com::into_raw));

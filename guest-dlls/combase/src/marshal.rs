@@ -664,7 +664,8 @@ pub extern "system" fn CoLockObjectExternal(unk: Ptr, set: u32, last_releases: u
             stub_release(s);
             hr::S_OK
         }
-        None => hr::CO_E_OBJNOTREG,
+        // More unlocks than locks are no error (native run r1).
+        None => hr::S_OK,
     };
     base::release(identity);
     r

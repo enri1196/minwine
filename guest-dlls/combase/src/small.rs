@@ -142,14 +142,33 @@ pub extern "system" fn CoRegisterPSClsid(iid: Ptr, clsid: Ptr) -> u32 {
 /// `PSOleInterfaces`, the proxies of COM's own interfaces.
 const CLSID_PSOLEINTERFACES: [u8; 16] = com::guid::ole(0x0000_0320);
 
+/// `PSDispatch`, `IDispatch`'s.
+const CLSID_PSDISPATCH: [u8; 16] = com::guid::ole(0x0002_0420);
+
+/// The class of an interface of COM's own, for the interfaces native run r1
+/// asked for (D1333): `IClassFactory`, `IStream`, `IPersist`, `IDataObject`,
+/// `IOleObject` and `IDispatch`. A registry of Windows' has it for them.
+/// `IUnknown` and `IMarshal` have none.
+fn own_proxies(iid: &[u8; 16]) -> Option<[u8; 16]> {
+    let is = |n: &u32| com::guid::ole(*n) == *iid;
+    if is(&0x0002_0400) {
+        return Some(CLSID_PSDISPATCH);
+    }
+    [0x01, 0x0C, 0x10C, 0x10E, 0x112].iter().any(is).then_some(CLSID_PSOLEINTERFACES)
+}
+
 /// `HRESULT CoGetPSClsid(REFIID riid, CLSID *pClsid)`: registered in the
 /// process, or `Interface\{...}\ProxyStubClsid32`; else
-/// `REGDB_E_IIDNOTREG`.
+/// `REGDB_E_IIDNOTREG` and the null class. A thread without an apartment gets
+/// `CO_E_NOTINITIALIZED` and nothing written (native run r1).
 #[unsafe(no_mangle)]
 pub extern "system" fn CoGetPSClsid(iid: Ptr, out: Ptr) -> u32 {
     let (iid, out) = (wide(iid), wide(out));
     if iid == 0 || out == 0 {
         return hr::E_INVALIDARG;
+    }
+    if apt::current().is_none() {
+        return hr::CO_E_NOTINITIALIZED;
     }
     let g = read_guid(iid);
     let [a, b] = halves(&g);
@@ -162,14 +181,17 @@ pub extern "system" fn CoGetPSClsid(iid: Ptr, out: Ptr) -> u32 {
     };
     let found = match here {
         Some([_, _, c, d]) => Some((u128::from(c) | u128::from(d) << 64).to_le_bytes()),
-        None => registered(&g).or_else(|| crate::marshal::in_subset(&g).then_some(CLSID_PSOLEINTERFACES)),
+        None => registered(&g).or_else(|| own_proxies(&g)),
     };
     match found {
         Some(c) => {
             write_guid(out, &c);
             hr::S_OK
         }
-        None => hr::REGDB_E_IIDNOTREG,
+        None => {
+            write_guid(out, &[0; 16]);
+            hr::REGDB_E_IIDNOTREG
+        }
     }
 }
 
