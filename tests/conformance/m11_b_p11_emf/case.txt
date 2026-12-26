@@ -1,0 +1,8 @@
+# M11, D1312 (tests/guest-progs/m11_b_p11_emf.c): an enhanced metafile of every kind
+# of drawing, played, is pixel for pixel what the same calls draw. Wine 11.23
+# plays nine of the nineteen otherwise. Self-checking: it must exit 0 (D49).
+exe = m11_b_p11_emf.exe
+since = M11
+oracle = no
+profiles = no-display
+timeout-seconds = 60

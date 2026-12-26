@@ -39,29 +39,28 @@ static void spaces(void) {
     check("selected", SetColorSpace(dc, cs) == stock && GetColorSpace(dc) == cs);
     check("and the old one", SetColorSpace(dc, stock) == cs);
     check("deleted", DeleteColorSpace(cs));
-    CALL(GetLogColorSpaceW(cs, &x, sizeof x));
+    FAILS(GetLogColorSpaceW(cs, &x, sizeof x), ERROR_INVALID_HANDLE);
     LOGCOLORSPACEA a = {LCS_SIGNATURE, 0x400, sizeof a, LCS_sRGB, LCS_GM_BUSINESS}, b = {0};
     cs = CreateColorSpaceA(&a);
     check("narrow", cs && GetLogColorSpaceA(cs, &b, sizeof b) && b.lcsSize == sizeof b && b.lcsCSType == LCS_sRGB &&
                         b.lcsIntent == LCS_GM_BUSINESS && !b.lcsFilename[0]);
-    CALL(GetLogColorSpaceA(cs, &b, 8));
+    FAILS(GetLogColorSpaceA(cs, &b, 8), ERROR_INSUFFICIENT_BUFFER);
     DeleteColorSpace(cs);
     a.lcsSignature = 1;
-    CALL(CreateColorSpaceA(&a) != NULL);
-    CALL(CreateColorSpaceW(NULL) != NULL);
+    FAILS(CreateColorSpaceA(&a), ERROR_INVALID_PARAMETER);
+    FAILS(CreateColorSpaceW(NULL), ERROR_INVALID_PARAMETER);
     DeleteDC(dc);
 }
 
 static void management(void) {
     HDC dc = GetDC(NULL);
-    printf("query %d", SetICMMode(dc, ICM_QUERY));
-    printf(", on %d", SetICMMode(dc, ICM_ON));
-    printf(", query %d", SetICMMode(dc, ICM_QUERY));
+    check("management is off", SetICMMode(dc, ICM_QUERY) == ICM_OFF);
+    check("and turned on", SetICMMode(dc, ICM_ON) && SetICMMode(dc, ICM_QUERY) == ICM_ON);
     BYTE rgb[4][3] = {{0, 0, 0}, {255, 0, 0}, {1, 2, 3}, {255, 255, 255}}, out[4] = {9, 9, 9, 9};
-    printf(", in gamut %d: %d %d %d %d", CheckColorsInGamut(dc, rgb, out, 4), out[0], out[1], out[2], out[3]);
-    printf(", preview %d", ColorMatchToTarget(dc, dc, CS_ENABLE));
-    printf(" %d", ColorMatchToTarget(dc, dc, CS_DELETE_TRANSFORM));
-    printf(", off %d\n", SetICMMode(dc, ICM_OFF));
+    check("every colour is in the gamut",
+          CheckColorsInGamut(dc, rgb, out, 4) && !out[0] && !out[1] && !out[2] && !out[3]);
+    check("a preview", ColorMatchToTarget(dc, dc, CS_ENABLE) && ColorMatchToTarget(dc, dc, CS_DELETE_TRANSFORM));
+    check("and off", SetICMMode(dc, ICM_OFF) && SetICMMode(dc, ICM_QUERY) == ICM_OFF);
     char a[MAX_PATH];
     WCHAR w[MAX_PATH];
     DWORD n = MAX_PATH, m = MAX_PATH, none = 0;
@@ -69,12 +68,11 @@ static void management(void) {
     check("its size", !GetICMProfileA(dc, &none, NULL) && none == n);
     check("set again", SetICMProfileA(dc, a) && SetICMProfileW(dc, w));
     int seen = 0;
-    printf("profiles %d", EnumICMProfilesW(dc, profile_w, (LPARAM)&seen));
-    printf(" %d", EnumICMProfilesA(dc, profile_a, (LPARAM)&seen));
-    printf(" seen %d\n", seen);
-    CALL(SetICMMode(dc, 99));
-    CALL(UpdateICMRegKeyW(1, NULL, w, ICM_ADDPROFILE));
-    CALL(UpdateICMRegKeyA(0, NULL, NULL, ICM_ADDPROFILE));
+    check("the profiles", EnumICMProfilesW(dc, profile_w, (LPARAM)&seen) == 7 &&
+                              EnumICMProfilesA(dc, profile_a, (LPARAM)&seen) == 8 && seen == 2);
+    FAILS(SetICMMode(dc, 99), ERROR_INVALID_PARAMETER);
+    FAILS(UpdateICMRegKeyW(1, NULL, w, ICM_ADDPROFILE), ERROR_INVALID_PARAMETER);
+    FAILS(UpdateICMRegKeyA(0, NULL, NULL, ICM_ADDPROFILE), ERROR_INVALID_PARAMETER);
     ReleaseDC(NULL, dc);
 }
 
@@ -103,16 +101,15 @@ static void printing(void) {
     HMETAFILE h = CloseMetaFile(dc);
     BYTE b[64];
     // The header; the escape's function, count and data; the end.
-    printf("its size %u", GetMetaFileBitsEx(h, sizeof b, b));
-    printf(", %d\n", !memcmp(b + 28, "abcd", 4));
+    check("its bytes", GetMetaFileBitsEx(h, sizeof b, b) == 38 && !memcmp(b + 28, "abcd", 4));
     DeleteMetaFile(h);
 }
 
 static void resources(void) {
     HANDLE f = CreateFileA("p11.fot", GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, 0, NULL);
     CloseHandle(f);
-    CALL(CreateScalableFontResourceW(0, L"p11.fot", L"p11.ttf", NULL));
-    CALL(CreateScalableFontResourceA(0, "p11.fot", "p11.ttf", NULL));
+    FAILS(CreateScalableFontResourceW(0, L"p11.fot", L"p11.ttf", NULL), ERROR_FILE_EXISTS);
+    FAILS(CreateScalableFontResourceA(0, "p11.fot", "p11.ttf", NULL), ERROR_FILE_EXISTS);
     DeleteFileA("p11.fot");
 }
 

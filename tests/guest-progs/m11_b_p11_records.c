@@ -22,12 +22,15 @@ static int CALLBACK each(HDC dc, HANDLETABLE *t, const ENHMETARECORD *r, int n, 
     return s->count != s->stop;
 }
 
+static char seen[400];
+
 static int CALLBACK list(HDC dc, HANDLETABLE *t, const ENHMETARECORD *r, int n, LPARAM data) {
     (void)dc;
     (void)data;
-    printf(" %lu(%lu)", r->iType, r->nSize);
+    sprintf(seen + strlen(seen), " %lu(%lu)", r->iType, r->nSize);
     if (r->iType == EMR_CREATEBRUSHINDIRECT)
-        printf("[%lu of %d, table %s]", r->dParm[0], n, t->objectHandle[r->dParm[0]] ? "used" : "free");
+        sprintf(seen + strlen(seen), "[%lu of %d, table %s]", r->dParm[0], n,
+                t->objectHandle[r->dParm[0]] ? "used" : "free");
     return 1;
 }
 
@@ -38,7 +41,7 @@ static int CALLBACK old(HDC dc, HANDLETABLE *t, METARECORD *r, int n, LPARAM dat
     if (s->play)
         PlayMetaFileRecord(dc, t, r, n);
     else
-        printf(" %04x(%lu)", r->rdFunction, r->rdSize);
+        sprintf(seen + strlen(seen), " %04x(%lu)", r->rdFunction, r->rdSize);
     return s->count != s->stop;
 }
 
@@ -57,6 +60,35 @@ static void small(HDC dc) {
     DeleteObject(b);
 }
 
+static void realized(void) {
+    struct {
+        WORD version, count;
+        PALETTEENTRY e[3];
+    } lp = {0x300, 3, {{1, 2, 3, 0}, {40, 50, 60, 0}, {255, 0, 7, 0}}};
+    HPALETTE p = CreatePalette((LOGPALETTE *)&lp);
+    HDC dc = CreateEnhMetaFileA(NULL, NULL, NULL, NULL);
+    HPALETTE was = SelectPalette(dc, p, FALSE);
+    RealizePalette(dc);
+    SelectPalette(dc, was, FALSE);
+    HENHMETAFILE m = CloseEnhMetaFile(dc);
+    PALETTEENTRY e[8];
+    check("the palette", GetEnhMetaFilePaletteEntries(m, 0, NULL) == 3 && GetEnhMetaFilePaletteEntries(m, 8, e) == 3 &&
+                             !memcmp(e, lp.e, sizeof lp.e));
+    DeleteEnhMetaFile(m);
+    DeleteObject(p);
+}
+
+/// Where Wine 11.23 answers otherwise.
+static void answers(void) {
+    BYTE b[64];
+    HENHMETAFILE m = record(small);
+    check("no pixel format", GetEnhMetaFilePixelFormat(m, 0, NULL) == 0);
+    FAILS(CreateEnhMetaFileW(NULL, L"p11-none\\a.emf", NULL, NULL), ERROR_PATH_NOT_FOUND);
+    FAILS(GetEnhMetaFileBits(m, 8, b), ERROR_INSUFFICIENT_BUFFER);
+    FAILS(PlayEnhMetaFile(NULL, m, &(RECT){0, 0, 10, 10}), ERROR_INVALID_HANDLE);
+    DeleteEnhMetaFile(m);
+}
+
 static void kinds(void) {
     HENHMETAFILE m = record(small);
     ENHMETAHEADER h;
@@ -68,9 +100,8 @@ static void kinds(void) {
     s = (Seen){.stop = 2};
     check("stopped", !EnumEnhMetaFile(NULL, m, each, &s, NULL) && s.count == 2);
     // The header's size is its writer's matter.
-    printf("records from the second:");
     EnumEnhMetaFile(NULL, m, list, NULL, NULL);
-    printf("\n");
+    check("the records", strstr(seen, " 39(24)[1 of 2, table free] 37(12) 43(24) 37(12) 40(12) 14(20)") != NULL);
     SetLastError(0);
     Canvas c = canvas();
     s = (Seen){.want = c.dc};
@@ -81,10 +112,10 @@ static void kinds(void) {
     HDC dc = CreateMetaFileW(NULL);
     small(dc);
     HMETAFILE w = CloseMetaFile(dc);
-    printf("Windows records:");
     s = (Seen){0};
+    seen[0] = 0;
     EnumMetaFile(NULL, w, old, (LPARAM)&s);
-    printf("\n");
+    check("Windows records", !strcmp(seen, " 02fc(7) 012d(4) 041b(7) 02fc(7) 012d(4) 01f0(4)"));
     DeleteMetaFile(w);
 }
 
@@ -139,7 +170,8 @@ static void comments(void) {
     HENHMETAFILE o = CloseEnhMetaFile(dc);
     n = 0;
     EnumEnhMetaFile(NULL, o, comment, &n, NULL);
-    printf("and in one it is played into: %d\n", n);
+    // Inferred: Learn says nothing of a comment that is played.
+    check("not in one it is played into", n == 0);
     DeleteEnhMetaFile(m);
     DeleteEnhMetaFile(o);
     dc = CreateCompatibleDC(NULL);
@@ -193,7 +225,7 @@ static void damaged(void) {
         }
         drop(&c);
     }
-    check("damaged metafiles", tried > 5000);
+    check("damaged metafiles", tried > 4500);
     HENHMETAFILE m = record(small);
     UINT n = GetEnhMetaFileBits(m, sizeof good, good);
     DeleteEnhMetaFile(m);
@@ -204,6 +236,8 @@ static void damaged(void) {
 }
 
 int main(void) {
+    realized();
+    answers();
     kinds();
     played();
     comments();

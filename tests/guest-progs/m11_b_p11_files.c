@@ -1,8 +1,9 @@
 // level: crt
 // link: gdi32 user32
 //
-// M11, P11 (D1312): what an enhanced metafile's header says, its description
-// and palette, its bits, files and copies of both formats, and the errors.
+// M11, P11 (D1312): what an enhanced metafile's header says, its description,
+// its bits, files and copies of both formats, and the errors. What Wine 11.23
+// answers otherwise is in m11_b_p11_records.
 #include "m11_b_p11.h"
 
 static const WCHAR about[] = L"minwine\0Two lines\0";
@@ -60,31 +61,8 @@ static void headers(void) {
     memset(&h, 0xCC, sizeof h);
     check("the header's first part", GetEnhMetaFileHeader(m, 88, &h) != 0 && h.dSignature == ENHMETA_SIGNATURE);
     check("and no more than that", h.cbPixelFormat == 0xCCCCCCCC);
-    printf("pixel format %u\n", GetEnhMetaFilePixelFormat(m, 0, NULL));
     DeleteEnhMetaFile(m);
     ReleaseDC(NULL, s);
-}
-
-static void palettes(void) {
-    struct {
-        WORD version, count;
-        PALETTEENTRY e[3];
-    } lp = {0x300, 3, {{1, 2, 3, 0}, {40, 50, 60, 0}, {255, 0, 7, 0}}};
-    HPALETTE p = CreatePalette((LOGPALETTE *)&lp);
-    HDC dc = CreateEnhMetaFileA(NULL, NULL, NULL, NULL);
-    HPALETTE was = SelectPalette(dc, p, FALSE);
-    RealizePalette(dc);
-    SelectPalette(dc, was, FALSE);
-    HENHMETAFILE m = CloseEnhMetaFile(dc);
-    PALETTEENTRY e[8];
-    printf("palette %u ", GetEnhMetaFilePaletteEntries(m, 0, NULL));
-    UINT n = GetEnhMetaFilePaletteEntries(m, 8, e);
-    printf("%u:", n);
-    for (UINT i = 0; i < n && i < 8; i++)
-        printf(" %d,%d,%d", e[i].peRed, e[i].peGreen, e[i].peBlue);
-    printf("\n");
-    DeleteEnhMetaFile(m);
-    DeleteObject(p);
 }
 
 static void files(void) {
@@ -133,14 +111,10 @@ static void errors(void) {
     CALL(DeleteEnhMetaFile(NULL) != 0);
     CALL(GetEnhMetaFileW(L"p11-none.emf") != NULL);
     CALL(GetMetaFileW(L"p11-none.wmf") != NULL);
-    CALL(CreateEnhMetaFileW(NULL, L"p11-none\\a.emf", NULL, NULL) != NULL);
     CALL(CreateMetaFileW(L"p11-none\\a.wmf") != NULL);
     CALL(CloseEnhMetaFile(NULL) != NULL);
     CALL(CloseMetaFile(NULL) != NULL);
     HENHMETAFILE m = picture(NULL, NULL, NULL, NULL);
-    BYTE b[64];
-    CALL(GetEnhMetaFileBits(m, 8, b));
-    CALL(PlayEnhMetaFile(NULL, m, &(RECT){0, 0, 10, 10}));
     CALL(DeleteEnhMetaFile(m));
     CALL(DeleteEnhMetaFile(m) != 0);
     CALL(GetEnhMetaFileBits(m, 0, NULL));
@@ -160,7 +134,6 @@ static void errors(void) {
 
 int main(void) {
     headers();
-    palettes();
     files();
     errors();
     return fails;

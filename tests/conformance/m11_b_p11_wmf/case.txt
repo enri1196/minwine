@@ -1,0 +1,8 @@
+# M11, D1312 (tests/guest-progs/m11_b_p11_wmf.c): the same drawings as a Windows
+# metafile, from its bits, and converted either way. "Nearly the same" is a
+# conversion's rounding to whole units. Self-checking: it must exit 0 (D49).
+exe = m11_b_p11_wmf.exe
+since = M11
+oracle = no
+profiles = no-display
+timeout-seconds = 60

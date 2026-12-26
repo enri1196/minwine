@@ -1,0 +1,7 @@
+# M11, D1312 (tests/guest-progs/m11_b_p11_wow64_color.c): m11_b_p11_color
+# built for x86. Self-checking: it must exit 0 (D49).
+exe = m11_b_p11_wow64_color.exe
+since = M11
+oracle = no
+profiles = no-display
+timeout-seconds = 60

@@ -1,0 +1,8 @@
+# M11, D1312 (tests/guest-progs/m11_b_p11_textpos.c): TA_UPDATECP. That text begins at
+# the current position and moves it by its advance, lpDx included, is native
+# (run 51923981536); TA_RIGHT and TA_CENTER are known from Wine only. The
+# golden is Wine 11.23's.
+exe = m11_b_p11_textpos.exe
+since = M11
+profiles = no-display
+timeout-seconds = 60

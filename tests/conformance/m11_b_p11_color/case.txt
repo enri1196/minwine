@@ -1,0 +1,8 @@
+# M11, D1312 (tests/guest-progs/m11_b_p11_color.c): colour spaces, colour management
+# of an sRGB display, and print jobs without a printer. The errors are Learn's
+# or inferred. Self-checking: Wine 11.23 stops in CheckColorsInGamut (D49).
+exe = m11_b_p11_color.exe
+since = M11
+oracle = no
+profiles = no-display
+timeout-seconds = 60

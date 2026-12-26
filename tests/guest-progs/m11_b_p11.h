@@ -79,6 +79,17 @@ static inline void check(const char *name, BOOL ok) {
         printf("\n");                                                  \
     } while (0)
 
+/// The call fails: 0 and this last error.
+#define FAILS(e, error)                                             \
+    do {                                                            \
+        SetLastError(0xBEEF);                                       \
+        BOOL none_ = !(e);                                          \
+        DWORD e_ = GetLastError();                                  \
+        check(#e, none_ && e_ == (error));                          \
+        if (!none_ || e_ != (error))                                \
+            printf("  0: %d, error %lu\n", none_, e_);              \
+    } while (0)
+
 /// The display's whole surface in 0.01 mm: a frame in which one of its pixels
 /// is one of the target's.
 static inline RECT screen_frame(void) {

@@ -1,0 +1,6 @@
+# M11, D1312 (tests/guest-progs/m11_b_p11_wow64_files.c): m11_b_p11_files
+# built for x86. The golden is Wine 11.23's.
+exe = m11_b_p11_wow64_files.exe
+since = M11
+profiles = no-display
+timeout-seconds = 60
