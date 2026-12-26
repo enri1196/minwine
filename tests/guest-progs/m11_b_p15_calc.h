@@ -2,6 +2,8 @@
 // that call it through type information (P15, D1321). Each method prints what
 // it was given.
 #pragma once
+// Not every program uses all of it.
+#pragma clang diagnostic ignored "-Wunused-function"
 #define COBJMACROS
 #include <windows.h>
 #include <oleauto.h>

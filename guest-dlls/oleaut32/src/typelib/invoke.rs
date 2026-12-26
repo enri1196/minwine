@@ -19,7 +19,7 @@ use crate::base::{HEAP, Vector, push};
 use crate::convert::How;
 use crate::imports::{self as k, ProcessHeap};
 use crate::safearray::{SafeArrayCreateVector, SafeArrayPutElement};
-use crate::variant::{Held, VariantChangeTypeEx, ptr_value, vt_of};
+use crate::variant::{Held, VariantChangeTypeEx, ptr_value, record_info, vt_of};
 
 /// `DISPID_PROPERTYPUT`.
 const PROPERTYPUT: i32 = -3;
@@ -206,6 +206,13 @@ impl Call {
         }
         let inner = Real { byref: false, ..want.clone() };
         let plain = inner.vartype();
+        if let (Kind::Record(r), true) = (&inner.kind, t & !vt::BYREF == vt::RECORD) {
+            // Another record has other fields and another size.
+            let theirs = record_info(arg);
+            if theirs == 0 || !record::of(r)?.matches(theirs)? {
+                return Err(hr::DISP_E_TYPEMISMATCH);
+            }
+        }
         if want.byref {
             if t == plain | vt::BYREF {
                 return self.args.word(ptr_value(arg));

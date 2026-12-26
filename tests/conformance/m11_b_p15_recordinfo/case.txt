@@ -1,0 +1,7 @@
+# M11 (tests/guest-progs/m11_b_p15_recordinfo.c):
+# IRecordInfo of a type library's records: names, size, simple fields, copies
+# and arrays of records (D1321).
+exe = m11_b_p15_recordinfo.exe
+since = M11
+profiles = no-display
+timeout-seconds = 60

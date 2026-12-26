@@ -1,0 +1,11 @@
+# M11 (tests/guest-progs/m11_b_p15_recordinfo_own.c):
+# IRecordInfo where the oracle does not do what Learn has: PutField, fields
+# of every type, copies of records that own something,
+# GetRecordInfoFromGuids, and records in DispInvoke (D1321).
+# Self-checking: it must exit 0 (D49). Rules that the decision marks inferred are
+# checked as minwine's own answers.
+exe = m11_b_p15_recordinfo_own.exe
+since = M11
+oracle = no
+profiles = no-display
+timeout-seconds = 60

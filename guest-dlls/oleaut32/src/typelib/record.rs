@@ -327,7 +327,7 @@ impl Rec {
 
     /// Whether the program's `IRecordInfo` is of the same record: its GUID, or
     /// (inferred) without one its name and size.
-    fn matches(&self, other: u64) -> Result<bool, u32> {
+    pub fn matches(&self, other: u64) -> Result<bool, u32> {
         let mut guid = [0u8; 16];
         guest_common::invoke!(other, IRecordInfoVtbl.get_guid(addr_of(&mut guid)))?;
         if guid != self.guid || guid != [0; 16] {
