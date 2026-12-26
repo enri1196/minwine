@@ -62,6 +62,8 @@ pub mod ole32 {
     use nt_types::Ptr;
     late! { "ole32.dll";
         fn GetRunningObjectTable(reserved: u32, out: Ptr) -> u32;
+        fn CreateBindCtx(reserved: u32, out: Ptr) -> u32;
+        fn MkParseDisplayName(context: Ptr, name: Ptr, eaten: Ptr, out: Ptr) -> u32;
         fn CreateItemMoniker(delimiter: Ptr, item: Ptr, out: Ptr) -> u32;
     }
 }

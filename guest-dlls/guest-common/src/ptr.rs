@@ -455,7 +455,10 @@ pod!(nt_types::abi::ImagehlpModule64, nt_types::abi::ImagehlpSymbol64, nt_types:
 pod!(nt_types::abi::IEnumIdListVtbl, nt_types::abi::IShellFolderVtbl, nt_types::abi::StrRetWstr);
 // Automation (D1320).
 pod!(
+    nt_types::abi::ArrayDesc,
     nt_types::abi::ConnectData,
+    nt_types::abi::CustData,
+    nt_types::abi::CustDataItem,
     nt_types::abi::Decimal,
     nt_types::abi::DispParams,
     nt_types::abi::ElemDesc,
@@ -481,6 +484,7 @@ pod!(
     nt_types::abi::Udate,
     nt_types::abi::ParamData,
     nt_types::abi::ParamDesc,
+    nt_types::abi::ParamDescEx,
     nt_types::abi::PictDesc,
     nt_types::abi::TlibAttr,
     nt_types::abi::TypeAttr,

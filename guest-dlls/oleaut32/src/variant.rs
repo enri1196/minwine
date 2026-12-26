@@ -30,11 +30,11 @@ fn var(v: u64) -> GuestPtr<Variant> {
     GuestPtr::new(v)
 }
 
-fn vt_of(v: u64) -> u16 {
+pub fn vt_of(v: u64) -> u16 {
     field!(var(v), Variant.vt).read()
 }
 
-fn set_vt(v: u64, t: u16) {
+pub fn set_vt(v: u64, t: u16) {
     field!(var(v), Variant.vt).write(t)
 }
 
@@ -44,19 +44,19 @@ fn value(v: u64) -> u64 {
 
 /// A pointer arm of the union (`bstrVal`, `punkVal`, `parray`, `byref`):
 /// its first `Ptr`, 4 bytes in i686 (D1127, D1133).
-fn ptr_value(v: u64) -> u64 {
+pub fn ptr_value(v: u64) -> u64 {
     nt_types::wide(field!(var(v), Variant.value).cast::<nt_types::Ptr>().read())
 }
 
 /// `VT_RECORD`'s `pRecInfo`: after `pvRecord`, so the union's second
 /// `Ptr` (offset 16 in x64, 12 in x86; D1133).
 #[cfg(target_pointer_width = "64")]
-fn record_info(v: u64) -> u64 {
+pub fn record_info(v: u64) -> u64 {
     field!(var(v), Variant.record_info).read()
 }
 
 #[cfg(target_pointer_width = "32")]
-fn record_info(v: u64) -> u64 {
+pub fn record_info(v: u64) -> u64 {
     nt_types::wide(field!(var(v), Variant.value).cast::<nt_types::Ptr>().add(1).read())
 }
 
@@ -250,6 +250,23 @@ impl Held {
 
     pub fn addr(&mut self) -> u64 {
         ptr::addr_of(&mut self.0)
+    }
+
+    /// Type `t` and the bits of its value, which it owns from now on.
+    pub fn raw(t: u16, bits: u64) -> Held {
+        let mut h = Held::new();
+        set_vt(h.addr(), t);
+        set_value(h.addr(), bits);
+        h
+    }
+
+    /// A record and the `IRecordInfo` that describes it.
+    pub fn record(record: u64, info: Com) -> Held {
+        let mut h = Held::raw(vt::RECORD, 0);
+        let at = field!(var(h.addr()), Variant.value).cast::<Ptr>();
+        at.write(nt_types::narrow(record));
+        at.add(1).write(nt_types::narrow(info.into_raw()));
+        h
     }
 
     /// A scalar.

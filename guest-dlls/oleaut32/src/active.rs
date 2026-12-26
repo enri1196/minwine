@@ -70,14 +70,18 @@ pub extern "system" fn GetActiveObject(clsid: Ptr, _reserved: Ptr, out: Ptr) -> 
             return Err(hr::E_INVALIDARG);
         }
         write_ptr(wide(out), 0);
-        let (table, name) = (table()?, name(wide(clsid))?);
-        let object = received(|o| {
-            guest_common::invoke!(table.addr(), IRunningObjectTableVtbl.get_object(name.addr(), o)).and_then(|s| {
-                // S_FALSE is the table's own word for "not running".
-                if s == hr::S_OK { OK } else { Err(hr::MK_E_UNAVAILABLE) }
-            })
-        })?;
-        object.give(wide(out));
+        running(wide(clsid))?.give(wide(out));
         OK
     })())
+}
+
+/// The active object of the class at `clsid`.
+pub fn running(clsid: u64) -> Result<Com, u32> {
+    let (table, name) = (table()?, name(clsid)?);
+    received(|o| {
+        guest_common::invoke!(table.addr(), IRunningObjectTableVtbl.get_object(name.addr(), o)).and_then(|s| {
+            // S_FALSE is the table's own word for "not running".
+            if s == hr::S_OK { OK } else { Err(hr::MK_E_UNAVAILABLE) }
+        })
+    })
 }

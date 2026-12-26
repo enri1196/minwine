@@ -27,8 +27,10 @@ mod locale;
 mod members;
 mod names;
 mod picture;
+mod ptr;
 mod safearray;
 mod time;
+mod typelib;
 mod variant;
 
 #[cfg(windows)]
@@ -109,6 +111,25 @@ guest_common::own_entry! {
     SafeArraySetRecordInfo => safearray::SafeArraySetRecordInfo,
     VectorFromBstr => safearray::VectorFromBstr,
     BstrFromVector => safearray::BstrFromVector,
+    CreateDispTypeInfo => typelib::CreateDispTypeInfo,
+    CreateStdDispatch => typelib::CreateStdDispatch,
+    CreateTypeLib => typelib::CreateTypeLib,
+    CreateTypeLib2 => typelib::CreateTypeLib2,
+    DispCallFunc => typelib::DispCallFunc,
+    DispGetIDsOfNames => typelib::DispGetIDsOfNames,
+    DispGetParam => typelib::DispGetParam,
+    DispInvoke => typelib::DispInvoke,
+    GetRecordInfoFromGuids => typelib::GetRecordInfoFromGuids,
+    GetRecordInfoFromTypeInfo => typelib::GetRecordInfoFromTypeInfo,
+    LoadRegTypeLib => typelib::LoadRegTypeLib,
+    LoadTypeLib => typelib::LoadTypeLib,
+    LoadTypeLibEx => typelib::LoadTypeLibEx,
+    QueryPathOfRegTypeLib => typelib::QueryPathOfRegTypeLib,
+    RegisterTypeLib => typelib::RegisterTypeLib,
+    RegisterTypeLibForUser => typelib::RegisterTypeLibForUser,
+    UnRegisterTypeLib => typelib::UnRegisterTypeLib,
+    UnRegisterTypeLibForUser => typelib::UnRegisterTypeLibForUser,
+    ClearCustData => typelib::ClearCustData,
 }
 
 // `GetErrorInfo`, `SetErrorInfo` and `CreateErrorInfo` (ordinals 200 to

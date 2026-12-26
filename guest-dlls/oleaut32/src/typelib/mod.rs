@@ -1,0 +1,554 @@
+//! Type libraries as programs have them (D1321): [`Lib`] is `ITypeLib2`, and
+//! `ICreateTypeLib2` of one that is being made; [`Info`] is `ITypeInfo2`, and
+//! `ICreateTypeInfo2`. What a library says is an `automation::typelib::Library`.
+
+mod args;
+mod create;
+mod custom;
+mod desc;
+mod info;
+mod invoke;
+mod library;
+mod load;
+mod real;
+mod record;
+mod simple;
+
+pub use create::{CreateTypeLib, CreateTypeLib2};
+pub use custom::ClearCustData;
+pub use invoke::{DispCallFunc, DispGetIDsOfNames, DispGetParam, DispInvoke};
+pub use load::{
+    LoadRegTypeLib, LoadTypeLib, LoadTypeLibEx, QueryPathOfRegTypeLib, RegisterTypeLib, RegisterTypeLibForUser,
+    UnRegisterTypeLib, UnRegisterTypeLibForUser,
+};
+pub use record::{GetRecordInfoFromGuids, GetRecordInfoFromTypeInfo};
+pub use simple::{CreateDispTypeInfo, CreateStdDispatch};
+
+use core::ops::Deref;
+use core::sync::atomic::AtomicU32;
+
+use automation::typelib::{self as tl, CodePage, Pick, Target, kind, standard};
+use com::guid::ole;
+use com::hr;
+use guest_common::object::{self, Class, Com, Shared, create as new};
+use guest_common::ptr;
+use guest_common::sync::SpinLock;
+use nt_types::Ptr;
+
+use crate::base::{HEAP, Vector, copied, push};
+use crate::bstr::Bstr;
+use crate::imports::{self as k, ProcessHeap};
+
+pub type Library = tl::Library<ProcessHeap>;
+pub type Type = tl::Type<ProcessHeap>;
+pub type Func = tl::Func<ProcessHeap>;
+
+const IID_ITYPEINFO: [u8; 16] = ole(0x0002_0401);
+const IID_ITYPEINFO2: [u8; 16] = ole(0x0002_0412);
+const IID_ITYPELIB: [u8; 16] = ole(0x0002_0402);
+const IID_ITYPELIB2: [u8; 16] = ole(0x0002_0411);
+const IID_ITYPECOMP: [u8; 16] = ole(0x0002_0403);
+const IID_ICREATETYPEINFO: [u8; 16] = ole(0x0002_0405);
+const IID_ICREATETYPEINFO2: [u8; 16] = ole(0x0002_040E);
+const IID_ICREATETYPELIB: [u8; 16] = ole(0x0002_0406);
+const IID_ICREATETYPELIB2: [u8; 16] = ole(0x0002_040F);
+/// What only our own objects answer: that they are a [`Lib`], an [`Info`].
+const OWN_LIB: [u8; 16] = own(0xB1);
+const OWN_INFO: [u8; 16] = own(0xB2);
+
+const fn own(n: u8) -> [u8; 16] {
+    com::guid::of(0x4D57_1321, 0x8C3E, 0x4A07, [0x9B, 0x5E, 0x6D, 0x21, 0x77, 0xF0, 0x3C, n])
+}
+
+/// How many interfaces may derive from each other, one below the other: what
+/// an `HREFTYPE` can say of it.
+const DEEPEST: usize = 63;
+
+// ------------------------------------------------------------ libraries
+
+/// A library that is being made. Its types can go, so that each has a number
+/// of its own.
+pub struct Made {
+    pub l: Library,
+    pub keys: Vector<u32>,
+    pub last: u32,
+}
+
+enum Body {
+    /// One that was read, and does not change.
+    Fixed(Library),
+    Made(SpinLock<Made>),
+}
+
+/// `ITypeLib2`, its `ITypeComp`, and `ICreateTypeLib2`.
+pub struct Lib {
+    body: Body,
+    /// The types that the library's imports are, once they are known.
+    links: SpinLock<Vector<(usize, Shared<Info>)>>,
+    /// The full name of its file, or nothing.
+    path: SpinLock<Vector<u16>>,
+    /// Its number among those that are loaded, or 0.
+    listed: AtomicU32,
+}
+
+/// A library at hand, and the numbers of its types.
+pub struct Open<'a> {
+    l: &'a Library,
+    keys: Option<&'a [u32]>,
+}
+
+impl Deref for Open<'_> {
+    type Target = Library;
+    fn deref(&self) -> &Library {
+        self.l
+    }
+}
+
+impl Open<'_> {
+    /// The number of the type at `i`.
+    pub fn key(&self, i: usize) -> u32 {
+        self.keys.map_or(i as u32, |k| k.get(i).copied().unwrap_or(0))
+    }
+
+    /// Where the type with a number is.
+    pub fn index(&self, key: u32) -> Option<usize> {
+        match self.keys {
+            None => (key as usize) < self.l.types.len(),
+            Some(k) => return k.iter().position(|&k| k == key),
+        }
+        .then_some(key as usize)
+    }
+}
+
+impl Lib {
+    pub fn fixed(l: Library, path: Vector<u16>) -> Result<Shared<Lib>, u32> {
+        new(Lib {
+            body: Body::Fixed(l),
+            links: SpinLock::new(Vector::new_in(HEAP)),
+            path: SpinLock::new(path),
+            listed: AtomicU32::new(0),
+        })
+    }
+
+    pub fn made(l: Library, path: Vector<u16>) -> Result<Shared<Lib>, u32> {
+        let mut m = Made { l, keys: Vector::new_in(HEAP), last: 0 };
+        for _ in 0..m.l.types.len() {
+            push(&mut m.keys, m.last)?;
+            m.last += 1;
+        }
+        let body = Body::Made(SpinLock::new(m));
+        new(Lib {
+            body,
+            links: SpinLock::new(Vector::new_in(HEAP)),
+            path: SpinLock::new(path),
+            listed: AtomicU32::new(0),
+        })
+    }
+
+    /// Look at what it says. `f` calls nothing of the program's and no other
+    /// library: a library that is being made is locked meanwhile.
+    pub fn read<R>(&self, f: impl FnOnce(&Open) -> R) -> R {
+        match &self.body {
+            Body::Fixed(l) => f(&Open { l, keys: None }),
+            Body::Made(m) => m.with(|m| f(&Open { l: &m.l, keys: Some(&m.keys) })),
+        }
+    }
+
+    /// Change it, on the same terms.
+    pub fn change<R>(&self, f: impl FnOnce(&mut Made) -> Result<R, u32>) -> Result<R, u32> {
+        match &self.body {
+            Body::Fixed(_) => Err(hr::TYPE_E_INVALIDSTATE),
+            Body::Made(m) => m.with(f),
+        }
+    }
+
+    pub fn path(&self) -> Result<Vector<u16>, u32> {
+        self.path.with(|p| copied(p))
+    }
+
+    /// What import `n` is.
+    fn link(&self, n: usize) -> Result<Shared<Info>, u32> {
+        let there = |l: &mut Vector<(usize, Shared<Info>)>| l.iter().find(|(i, _)| *i == n).map(|(_, i)| i.clone());
+        if let Some(i) = self.links.with(there) {
+            return Ok(i);
+        }
+        let (what, file) = self.read(|l| {
+            let i = l.imports.get(n).ok_or(hr::TYPE_E_ELEMENTNOTFOUND)?;
+            Ok::<_, u32>(((i.library, i.version, i.lcid, i.pick), copied(&i.file)?))
+        })?;
+        let (guid, version, lcid, pick) = what;
+        let lib = load::imported(&guid, version, lcid, &file, &self.path()?)?;
+        let i = match pick {
+            Pick::Guid(g) => lib.read(|l| l.types.iter().position(|t| t.guid == g)),
+            Pick::Index(i) => Some(i as usize),
+        };
+        let info = info(&lib, i.ok_or(hr::TYPE_E_ELEMENTNOTFOUND)?)?;
+        self.join(n, &info)?;
+        Ok(info)
+    }
+
+    /// Remember what import `n` is.
+    fn join(&self, n: usize, i: &Shared<Info>) -> Result<(), u32> {
+        let i = i.clone();
+        self.links.with(|l| push(l, (n, i)))
+    }
+
+    fn is_made(&self) -> bool {
+        matches!(self.body, Body::Made(_))
+    }
+}
+
+impl Class for Lib {
+    type Heads = [Ptr; 3];
+    type Heap = ProcessHeap;
+    fn heads() -> [Ptr; 3] {
+        [library::LibVt::vtable(), library::CompVt::vtable(), create::MakeLib::vtable()]
+    }
+    fn find(&self, iid: &[u8; 16]) -> Option<usize> {
+        match *iid {
+            IID_ITYPELIB | IID_ITYPELIB2 | OWN_LIB => Some(0),
+            IID_ITYPECOMP => Some(1),
+            IID_ICREATETYPELIB | IID_ICREATETYPELIB2 if self.is_made() => Some(2),
+            _ => None,
+        }
+    }
+    fn end(&self) {
+        load::forget(self);
+    }
+}
+
+/// Our own library behind the program's `ITypeLib`.
+pub fn own_lib(p: u64) -> Option<Shared<Lib>> {
+    let p = object::query(p, &OWN_LIB).ok()?;
+    Some(object::at::<Lib, 0>(nt_types::narrow(p.addr())))
+}
+
+/// Our own type behind the program's `ITypeInfo`.
+pub fn own_info(p: u64) -> Option<Shared<Info>> {
+    let p = object::query(p, &OWN_INFO).ok()?;
+    Some(object::at::<Info, 0>(nt_types::narrow(p.addr())))
+}
+
+// ------------------------------------------------------------ types
+
+/// `ITypeInfo2`, its `ITypeComp`, and `ICreateTypeInfo2`: one type of a
+/// library.
+pub struct Info {
+    pub lib: Shared<Lib>,
+    pub key: u32,
+    /// The `TKIND_INTERFACE` side of a dual interface, not the
+    /// `TKIND_DISPATCH` one.
+    pub partner: bool,
+}
+
+impl Class for Info {
+    type Heads = [Ptr; 3];
+    type Heap = ProcessHeap;
+    fn heads() -> [Ptr; 3] {
+        [info::InfoVt::vtable(), info::CompVt::vtable(), create::MakeInfo::vtable()]
+    }
+    fn find(&self, iid: &[u8; 16]) -> Option<usize> {
+        match *iid {
+            IID_ITYPEINFO | IID_ITYPEINFO2 | OWN_INFO => Some(0),
+            IID_ITYPECOMP => Some(1),
+            IID_ICREATETYPEINFO | IID_ICREATETYPEINFO2 if self.lib.is_made() => Some(2),
+            _ => None,
+        }
+    }
+}
+
+/// The type at `i` of a library.
+pub fn info(lib: &Shared<Lib>, i: usize) -> Result<Shared<Info>, u32> {
+    let key = lib.read(|l| (i < l.types.len()).then(|| l.key(i))).ok_or(hr::TYPE_E_ELEMENTNOTFOUND)?;
+    new(Info { lib: lib.clone(), key, partner: false })
+}
+
+/// `IDispatch` of the standard library.
+pub fn dispatch() -> Result<Shared<Info>, u32> {
+    let lib = load::standard()?;
+    let i = lib.read(|l| l.types.iter().position(|t| t.guid == standard::DISPATCH));
+    info(&lib, i.ok_or(hr::TYPE_E_ELEMENTNOTFOUND)?)
+}
+
+/// An `HREFTYPE`: which type, seen from the type at the end of so many steps
+/// to a base.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Which {
+    Own(u32),
+    Import(u32),
+    /// `IDispatch`, when the library names none.
+    Dispatch,
+    /// The other side of a dual interface.
+    Other,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Href {
+    pub which: Which,
+    /// The interface side of a dual one.
+    pub partner: bool,
+    pub depth: u32,
+}
+
+const NUMBER: u32 = (1 << 22) - 1;
+
+impl Href {
+    pub fn word(self) -> u32 {
+        let (kind, n) = match self.which {
+            Which::Own(n) => (0, n),
+            Which::Import(n) => (1, n),
+            Which::Dispatch => (2, 0),
+            Which::Other => (2, 1),
+        };
+        kind | u32::from(self.partner) << 2 | (n & NUMBER) << 3 | self.depth << 25
+    }
+
+    pub fn of(w: u32) -> Option<Href> {
+        let n = w >> 3 & NUMBER;
+        let which = match (w & 3, n) {
+            (0, n) => Which::Own(n),
+            (1, n) => Which::Import(n),
+            (2, 0) => Which::Dispatch,
+            (2, 1) => Which::Other,
+            _ => return None,
+        };
+        (w >> 31 == 0).then_some(Href { which, partner: w & 4 != 0, depth: w >> 25 })
+    }
+
+    pub fn to(l: &Open, t: Target, partner: bool, depth: u32) -> Href {
+        let which = match t {
+            Target::Own(i) => Which::Own(l.key(i)),
+            Target::Import(i) => Which::Import(i as u32),
+        };
+        Href { which, partner, depth }
+    }
+}
+
+/// What a type shows: the interfaces its functions are in, itself first.
+pub struct View {
+    pub chain: Vector<Shared<Info>>,
+    /// All of them as one `IDispatch::Invoke` has them; or only the first's.
+    pub flat: bool,
+}
+
+impl View {
+    /// How many functions it shows.
+    pub fn count(&self) -> Result<usize, u32> {
+        let shown = if self.flat { &self.chain[..] } else { &self.chain[..1] };
+        shown.iter().try_fold(0, |n, i| Ok(n + i.read(|_, t| Ok(t.funcs.len()))?))
+    }
+
+    /// Function `n` of it: where in the chain, and which there.
+    pub fn at(&self, n: u32) -> Result<(usize, usize), u32> {
+        let mut n = n as usize;
+        let shown = if self.flat { &self.chain[..] } else { &self.chain[..1] };
+        for (at, i) in shown.iter().enumerate().rev() {
+            let here = i.read(|_, t| Ok(t.funcs.len()))?;
+            if n < here {
+                return Ok((at, n));
+            }
+            n -= here;
+        }
+        Err(hr::TYPE_E_ELEMENTNOTFOUND)
+    }
+
+    /// The first type of the chain for which `f` has something to say, and
+    /// what it says.
+    pub fn find<R>(&self, mut f: impl FnMut(&Type) -> Option<R>) -> Result<Option<(usize, R)>, u32> {
+        for (at, i) in self.chain.iter().enumerate() {
+            if let Some(r) = i.read(|_, t| Ok(f(t)))? {
+                return Ok(Some((at, r)));
+            }
+        }
+        Ok(None)
+    }
+}
+
+impl Info {
+    /// Look at the type and its library, on [`Lib::read`]'s terms.
+    pub fn read<R>(&self, f: impl FnOnce(&Open, &Type) -> Result<R, u32>) -> Result<R, u32> {
+        self.lib.read(|l| {
+            let i = l.index(self.key).ok_or(hr::TYPE_E_ELEMENTNOTFOUND)?;
+            f(l, &l.types[i])
+        })
+    }
+
+    /// Its `TYPEKIND`, and whether it is the `TKIND_DISPATCH` side of a dual
+    /// interface or of one that was declared.
+    pub fn kind(&self) -> Result<u8, u32> {
+        self.read(|_, t| Ok(self.kind_of(t)))
+    }
+
+    fn kind_of(&self, t: &Type) -> u8 {
+        if self.partner { kind::INTERFACE } else { t.kind }
+    }
+
+    /// What `target` is, the interface side of a dual one if it is to be.
+    fn follow(&self, target: Target, partner: bool) -> Result<Shared<Info>, u32> {
+        let to = match target {
+            Target::Own(i) => info(&self.lib, i)?,
+            Target::Import(n) => self.lib.link(n)?,
+        };
+        if partner { to.other_side() } else { Ok(to) }
+    }
+
+    /// The type once more: a type is what it says, not its object.
+    fn again(&self) -> Result<Shared<Info>, u32> {
+        new(Info { lib: self.lib.clone(), key: self.key, partner: self.partner })
+    }
+
+    /// The type as its own library's types know it.
+    pub fn itself(&self) -> u32 {
+        Href { which: Which::Own(self.key), partner: false, depth: 0 }.word()
+    }
+
+    /// The interface side, if it has two.
+    fn other_side(&self) -> Result<Shared<Info>, u32> {
+        let partner = self.read(|_, t| Ok(t.dual()))?;
+        new(Info { lib: self.lib.clone(), key: self.key, partner })
+    }
+
+    /// The interface it derives from. For a dispinterface that was declared
+    /// with an interface's name, that interface.
+    fn base(&self) -> Result<Option<Shared<Info>>, u32> {
+        let (first, second, k, dual) = self.read(|_, t| {
+            let at = |i: usize| t.bases.get(i).map(|b| b.target);
+            Ok((at(0), at(1), t.kind, t.dual()))
+        })?;
+        match k {
+            kind::INTERFACE => first.map(|t| self.follow(t, true)).transpose(),
+            kind::DISPATCH if dual => first.map_or_else(dispatch, |t| self.follow(t, true)).map(Some),
+            kind::DISPATCH => second.map(|t| self.follow(t, true)).transpose(),
+            _ => Ok(None),
+        }
+    }
+
+    pub fn view(&self) -> Result<View, u32> {
+        let mut chain = Vector::new_in(HEAP);
+        push(&mut chain, self.again()?)?;
+        while let Some(b) = chain[chain.len() - 1].base()? {
+            if chain.len() > DEEPEST {
+                return Err(hr::TYPE_E_CIRCULARTYPE);
+            }
+            push(&mut chain, b)?;
+        }
+        let flat = !self.partner && self.kind()? == kind::DISPATCH && chain.len() > 1;
+        Ok(View { chain, flat })
+    }
+
+    /// `GetRefTypeInfo`.
+    pub fn resolve(&self, h: u32) -> Result<Shared<Info>, u32> {
+        let h = Href::of(h).ok_or(hr::TYPE_E_ELEMENTNOTFOUND)?;
+        let mut from = self.again()?;
+        for _ in 0..h.depth {
+            from = from.base()?.ok_or(hr::TYPE_E_ELEMENTNOTFOUND)?;
+        }
+        match h.which {
+            Which::Own(key) => {
+                let i = from.lib.read(|l| l.index(key)).ok_or(hr::TYPE_E_ELEMENTNOTFOUND)?;
+                from.follow(Target::Own(i), h.partner)
+            }
+            Which::Import(n) => from.follow(Target::Import(n as usize), h.partner),
+            Which::Dispatch => dispatch(),
+            Which::Other => new(Info { lib: from.lib.clone(), key: from.key, partner: !from.partner }),
+        }
+    }
+}
+
+/// `t`'s interface for the program.
+pub fn as_com(t: Shared<Info>) -> Com {
+    t.into_interface(0)
+}
+
+// ------------------------------------------------------------ texts
+
+/// The ANSI code page of a library's locale, in which its names are kept.
+pub struct Page;
+
+fn code_page(lcid: u32) -> u32 {
+    const LOCALE_IDEFAULTANSICODEPAGE: u32 = 0x1004;
+    const LOCALE_RETURN_NUMBER: u32 = 0x2000_0000;
+    const WESTERN: u32 = 1252;
+    let mut n = 0u32;
+    let got = k::GetLocaleInfoW(lcid, LOCALE_IDEFAULTANSICODEPAGE | LOCALE_RETURN_NUMBER, ptr::addr_of(&mut n), 2);
+    if got == 0 || n == 0 { WESTERN } else { n }
+}
+
+impl CodePage<ProcessHeap> for Page {
+    fn wide(&self, lcid: u32, b: &[u8]) -> Result<Vector<u16>, u32> {
+        let mut v = Vector::new_in(HEAP);
+        v.try_reserve_exact(b.len()).map_err(|_| hr::E_OUTOFMEMORY)?;
+        if b.is_ascii() {
+            v.extend(b.iter().map(|&b| u16::from(b)));
+            return Ok(v);
+        }
+        v.resize(b.len(), 0);
+        let (from, n) = (b.as_ptr() as u64, i32::try_from(b.len()).map_err(|_| hr::TYPE_E_INVDATAREAD)?);
+        let got = k::MultiByteToWideChar(code_page(lcid), 0, from, n, v.as_mut_ptr() as u64, n);
+        if got <= 0 {
+            return Err(hr::TYPE_E_UNKNOWNLCID);
+        }
+        v.truncate(got as usize);
+        Ok(v)
+    }
+
+    fn narrow(&self, lcid: u32, t: &[u16]) -> Result<Vector<u8>, u32> {
+        let mut v = Vector::new_in(HEAP);
+        if t.iter().all(|&c| c < 0x80) {
+            v.try_reserve_exact(t.len()).map_err(|_| hr::E_OUTOFMEMORY)?;
+            v.extend(t.iter().map(|&c| c as u8));
+            return Ok(v);
+        }
+        let size = i32::try_from(t.len()).ok().and_then(|n| n.checked_mul(4)).ok_or(hr::TYPE_E_SIZETOOBIG)?;
+        v.try_reserve_exact(size as usize).map_err(|_| hr::E_OUTOFMEMORY)?;
+        v.resize(size as usize, 0);
+        let (from, to) = (t.as_ptr() as u64, v.as_mut_ptr() as u64);
+        let got = k::WideCharToMultiByte(code_page(lcid), 0, from, size / 4, to, size, 0, 0);
+        if got <= 0 {
+            return Err(hr::TYPE_E_UNKNOWNLCID);
+        }
+        v.truncate(got as usize);
+        Ok(v)
+    }
+}
+
+/// Whether two names are the same: neither case, width nor the kind of kana
+/// matters ([MS-OAUT] 2.2.50).
+pub fn same(lcid: u32, a: &[u16], b: &[u16]) -> bool {
+    const IGNORE: u32 = 0x1 | 0x1_0000 | 0x2_0000;
+    const EQUAL: i32 = 2;
+    let ascii = |s: &[u16]| s.iter().all(|&c| c < 0x80);
+    if ascii(a) && ascii(b) {
+        let low = |c: &u16| (*c as u8).to_ascii_lowercase();
+        return a.len() == b.len() && a.iter().map(low).eq(b.iter().map(low));
+    }
+    let (Ok(an), Ok(bn)) = (i32::try_from(a.len()), i32::try_from(b.len())) else { return false };
+    k::CompareStringW(lcid, IGNORE, a.as_ptr() as u64, an, b.as_ptr() as u64, bn) == EQUAL
+}
+
+/// A text for the program, or NULL.
+pub fn bstr(s: Option<&[u16]>) -> Result<Option<Bstr>, u32> {
+    s.map(Bstr::new).transpose()
+}
+
+/// Give a text to the program, if it wants it.
+pub fn give(out: u64, s: Option<Bstr>) {
+    if out != 0 {
+        ptr::write_ptr(out, s.map_or(0, Bstr::into_raw));
+    }
+}
+
+/// `out`, NULL until there is something to give; without one the argument is
+/// wrong (Learn).
+pub fn wanted(out: u64) -> Result<u64, u32> {
+    if out == 0 {
+        return Err(hr::E_INVALIDARG);
+    }
+    ptr::write_ptr(out, 0);
+    Ok(out)
+}
+
+/// A pointer that must be there.
+pub fn there(p: u64) -> Result<u64, u32> {
+    if p == 0 { Err(hr::E_INVALIDARG) } else { Ok(p) }
+}

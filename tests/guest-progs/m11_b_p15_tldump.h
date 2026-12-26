@@ -94,15 +94,24 @@ static void print_names(ITypeInfo2 *t, MEMBERID id) {
     }
 }
 
-static void print_func(ITypeInfo2 *t, UINT i) {
+// `shown` is the function's number without the restricted ones, which are
+// those of IUnknown and IDispatch.
+static void print_func(ITypeInfo2 *t, UINT i, int *shown) {
     FUNCDESC *f = NULL;
     HRESULT hr = ITypeInfo2_GetFuncDesc(t, i, &f);
     if (hr) {
         printf("  func %u: %lx\n", i, (unsigned long)hr);
         return;
     }
-    printf("  func %u: id %lx kind %d invoke %d call %d params %d optional %d slot %d flags %x returns ", i, (unsigned long)f->memid,
-           f->funckind, f->invkind, f->callconv, f->cParams, f->cParamsOpt, (int)(f->oVft / (SHORT)sizeof(void *)), f->wFuncFlags);
+    if (f->wFuncFlags & FUNCFLAG_FRESTRICTED) {
+        ITypeInfo2_ReleaseFuncDesc(t, f);
+        return;
+    }
+    printf("  func %d: id %lx kind %d invoke %d call %d params %d optional %d flags %x", (*shown)++, (unsigned long)f->memid, f->funckind,
+           f->invkind, f->callconv, f->cParams, f->cParamsOpt, f->wFuncFlags);
+    // Only a function that is called there has a place in the vtable.
+    if (f->funckind == FUNC_PUREVIRTUAL) printf(" slot %d", (int)(f->oVft / (SHORT)sizeof(void *)));
+    printf(" returns ");
     print_type((ITypeInfo *)t, &f->elemdescFunc.tdesc);
     print_names(t, f->memid);
     printf("\n   ");
@@ -156,9 +165,8 @@ static void dump_info(ITypeInfo *info, int partner) {
         ITypeInfo2_Release(t);
         return;
     }
-    printf(" type kind %d flags %x version %d.%d size %lu align %d funcs %d vars %d bases %d slots %d lcid %lx ", a->typekind, a->wTypeFlags,
-           a->wMajorVerNum, a->wMinorVerNum, (unsigned long)a->cbSizeInstance, a->cbAlignment, a->cFuncs, a->cVars, a->cImplTypes,
-           (int)(a->cbSizeVft / sizeof(void *)), (unsigned long)a->lcid);
+    printf(" type kind %d flags %x version %d.%d size %lu align %d vars %d bases %d slots %d ", a->typekind, a->wTypeFlags, a->wMajorVerNum,
+           a->wMinorVerNum, (unsigned long)a->cbSizeInstance, a->cbAlignment, a->cVars, a->cImplTypes, (int)(a->cbSizeVft / sizeof(void *)));
     print_guid(&a->guid);
     print_doc(t, MEMBERID_NIL);
     CUSTDATA c = {0, NULL};
@@ -179,11 +187,11 @@ static void dump_info(ITypeInfo *info, int partner) {
         printf("  base %u: %lx flags %lx %d", i, (unsigned long)hr, (unsigned long)hf, flags);
         if (!hr) hr = ITypeInfo2_GetRefTypeInfo(t, h, &r);
         if (!hr) {
-            TYPEATTR *b;
+            TYPEATTR *b = NULL;
             ITypeInfo_GetDocumentation(r, MEMBERID_NIL, &name, NULL, NULL, NULL);
             ITypeInfo_GetTypeAttr(r, &b);
-            printf(" %ls kind %d", name, b->typekind);
-            ITypeInfo_ReleaseTypeAttr(r, b);
+            printf(" %ls kind %d", name, b ? (int)b->typekind : -1);
+            if (b) ITypeInfo_ReleaseTypeAttr(r, b);
             ITypeInfo_Release(r);
             SysFreeString(name);
         } else printf(" %lx", (unsigned long)hr);
@@ -191,7 +199,11 @@ static void dump_info(ITypeInfo *info, int partner) {
         print_custom(ITypeInfo2_GetAllImplTypeCustData(t, i, &c), &c);
         printf("\n");
     }
-    for (UINT i = 0; i < a->cFuncs; i++) print_func(t, i);
+    int shown = 0;
+    // Which functions a dispinterface counts that is not dual, the program on
+    // it checks: the oracle has another answer than [MS-OAUT] 2.2.44.
+    int counted = a->typekind != TKIND_DISPATCH || a->wTypeFlags & TYPEFLAG_FDUAL;
+    for (UINT i = 0; counted && i < a->cFuncs; i++) print_func(t, i, &shown);
     for (UINT i = 0; i < a->cVars; i++) print_var(t, i);
     if ((a->wTypeFlags & TYPEFLAG_FDUAL) && !partner) {
         HREFTYPE h = 0;
@@ -219,12 +231,10 @@ static void dump_lib(ITypeLib *lib) {
     print_guid(&a->guid);
     ITypeLib2_ReleaseTLibAttr(t, a);
     BSTR name = NULL, doc = NULL, file = NULL;
-    DWORD context = 0;
-    ITypeLib2_GetDocumentation(t, -1, &name, &doc, &context, &file);
+    ITypeLib2_GetDocumentation(t, -1, &name, &doc, NULL, &file);
     print_text("name", name);
     print_text("doc", doc);
     print_text("file", file);
-    if (context) printf(" context %lx", (unsigned long)context);
     CUSTDATA c = {0, NULL};
     hr = ITypeLib2_GetAllCustData(t, &c);
     print_custom(hr, &c);

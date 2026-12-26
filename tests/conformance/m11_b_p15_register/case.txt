@@ -1,0 +1,7 @@
+# M11 (tests/guest-progs/m11_b_p15_register.c):
+# type libraries in the registry: what is written, how a version is found,
+# and what is left (D1321).
+exe = m11_b_p15_register.exe
+since = M11
+profiles = no-display
+timeout-seconds = 60

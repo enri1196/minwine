@@ -11,7 +11,8 @@ use com::variant::{Val, vt};
 use crate::typelib::layout::{DISPATCH, Known, NO_ID, lay_out};
 use crate::typelib::{
     Base, CodePage, Const, Custom, Doc, Entry, FUNC_DISPATCH, Func, Import, Layer, Leaf, Library, Param, Pick, Place,
-    Result, Shape, Target, Text, Type, VAR_CONST, VAR_DISPATCH, Var, WIN64, flag, kind, msft, param, ty, write,
+    Result, Shape, Target, Text, Type, VAR_CONST, VAR_DISPATCH, Var, WIN64, flag, kind, msft, param, standard, ty,
+    write,
 };
 
 struct Latin;
@@ -88,6 +89,7 @@ fn method(name: &str, params: impl IntoIterator<Item = Param<System>>) -> Func<S
         conv: 4,
         flags: 0,
         slot: 0,
+        placed: false,
         optional: 0,
         result: plain(ty::HRESULT),
         params: list(params),
@@ -391,6 +393,31 @@ fn layouts() {
 }
 
 #[test]
+fn the_standard_library() {
+    for (system, guid_size, exception) in [(1, 16, 32), (WIN64, 16, 64)] {
+        let l = standard::library(&System, system).unwrap();
+        let of = |g: [u8; 16]| l.types.iter().find(|t| t.guid == g).unwrap();
+        let d = of(standard::DISPATCH);
+        same!((d.slots, d.depth, d.funcs[3].slot, d.funcs[3].params.len()), (7, 1, 6, 8));
+        same!((of(standard::UNKNOWN).slots, of(standard::FONT).vars.len()), (3, 8));
+        let size = |n: &str| l.types.iter().find(|t| s(&t.name) == n).unwrap().size;
+        same!((size("GUID"), size("EXCEPINFO")), (guid_size, exception));
+        same!(known(read(&save(&l)).unwrap()), known(l));
+    }
+}
+
+#[test]
+fn a_place_of_its_own() {
+    let mut l = Library::new(&System, WIN64);
+    let mut i = new("I", kind::INTERFACE);
+    i.funcs.push(Func { slot: 5, placed: true, ..method("A", []) });
+    i.funcs.push(method("B", []));
+    l.types.push(i);
+    lay_out(&System, &mut l, 0, &[]).unwrap();
+    same!((l.types[0].funcs[0].slot, l.types[0].funcs[1].slot, l.types[0].slots), (5, 6, 7));
+}
+
+#[test]
 fn files_that_are_not_right() {
     same!(read(b"").unwrap_err(), hr::TYPE_E_CANTLOADLIBRARY);
     same!(read(b"MZ\0\0 and more").unwrap_err(), hr::TYPE_E_CANTLOADLIBRARY);
@@ -435,4 +462,253 @@ fn files_for_others() {
     std::fs::write(std::format!("{to}/hand.tlb"), by_hand()).unwrap();
     std::fs::write(std::format!("{to}/ourshop.tlb"), save(&shop())).unwrap();
     std::fs::write(std::format!("{to}/ourall.tlb"), save(&everything())).unwrap();
+    std::fs::write(std::format!("{to}/m11_b_p15_sampler.h"), sampler_header()).unwrap();
+    std::fs::write(std::format!("{to}/sampler64.tlb"), save(&sampler(WIN64))).unwrap();
+    std::fs::write(std::format!("{to}/sampler32.tlb"), save(&sampler(1))).unwrap();
+}
+
+// ------------------------------------------------------------ the guest programs' library
+
+/// The library that the guest programs of P15 read and call through: every
+/// kind of type, and in `ICalc` a method for each way to pass an argument.
+fn sampler(system: u8) -> Library<System> {
+    const IN: u16 = 1;
+    const OUT: u16 = 2;
+    const RETVAL: u16 = OUT | param::RETVAL;
+    const GET: u8 = 2;
+    const PUT: u8 = 4;
+    let mut l = Library::new(&System, system);
+    (l.name, l.guid, l.lcid, l.version) = (Some(w("Sampler")), guid(0x60), 0x409, [1, 18]);
+    l.doc = Doc { text: Some(w("One of each")), context: 0x1234, string: 0 };
+    l.help_file = Some(w("sampler.hlp"));
+    l.custom.push(Custom { guid: guid(0x61), value: Const::Text(w("on the library")) });
+    let std = |iid| Import {
+        library: com::guid::ole(0x0002_0430),
+        lcid: 0,
+        version: [2, 0],
+        file: w("stdole2.tlb"),
+        kind: 3,
+        pick: Pick::Guid(iid),
+    };
+    l.imports.extend([std(com::guid::ole(0)), std(com::guid::ole(0x0002_0400))]);
+    let (unknown, dispatch) = (Target::Import(0), Target::Import(1));
+    let base = |target, flags| Base { target, flags, custom: list([]) };
+    let own = |n| over([], Leaf::Ref(Target::Own(n)));
+    let to = |t| over([Layer::Ptr], Leaf::Simple(t));
+    let to_own = |n| over([Layer::Ptr], Leaf::Ref(Target::Own(n)));
+    let custom = |n, v| list([Custom { guid: guid(n), value: v }]);
+
+    let mut colour = new("Colour", kind::ENUM);
+    colour.guid = guid(0x70);
+    colour.doc = Doc { text: Some(w("some colours")), context: 0x55, string: 0 };
+    for (name, v) in [("Red", 1), ("Green", -5), ("Blue", 0x1234_5678)] {
+        colour.vars.push(Var { place: Place::Is(int(v)), kind: VAR_CONST, ..field(name, plain(vt::I4)) });
+    }
+    colour.vars[1].doc = Doc { text: Some(w("not blue")), context: 0x77, string: 0 };
+    colour.vars[2].custom = custom(0x61, int(99));
+
+    let mut rec = new("Rec", kind::RECORD);
+    rec.guid = guid(0x71);
+    rec.vars.extend([
+        field("Small", plain(vt::UI1)),
+        field("Real", plain(vt::R8)),
+        field("Grid", over([Layer::Array(list([(3, 0), (5, 0)]))], Leaf::Simple(vt::I2))),
+        field("Shade", own(0)),
+        field("Text", plain(vt::BSTR)),
+        field("Any", plain(vt::VARIANT)),
+        field("Names", over([Layer::SafeArray], Leaf::Simple(vt::BSTR))),
+        field("Object", plain(vt::DISPATCH)),
+        field("Where", own(2)),
+    ]);
+    let mut point = new("Point", kind::RECORD);
+    point.guid = guid(0x72);
+    point.vars.extend([field("X", plain(vt::I4)), field("Y", plain(vt::I4))]);
+    let mut either = new("Either", kind::UNION);
+    either.vars.extend([field("Whole", plain(vt::I4)), field("Real", plain(vt::R8))]);
+    let mut hue = new("Hue", kind::ALIAS);
+    hue.guid = guid(0x74);
+    hue.alias = Some(own(0));
+
+    let mut face = new("IFace", kind::INTERFACE);
+    face.guid = guid(0x75);
+    face.flags = flag::OLEAUTOMATION;
+    face.bases.push(base(unknown, 0));
+    face.custom = custom(0x61, int(7));
+    let mut first =
+        method("First", [arg("Count", plain(vt::I4), IN), arg("Place", to_own(1), IN | OUT), arg("Shade", own(4), IN)]);
+    first.custom = custom(0x62, Const::Text(w("on a function")));
+    first.params[1].custom = custom(0x61, Const::Val(Val::R8(2.5)));
+    let mut second = method("Second", [arg("Text", to(vt::BSTR), RETVAL)]);
+    second.doc = Doc { text: Some(w("the second one")), context: 0x22, string: 0 };
+    second.flags = 0x40;
+    let third = Func { result: plain(ty::VOID), ..method("Third", []) };
+    face.funcs.extend([first, second, third]);
+    let mut child = new("IChild", kind::INTERFACE);
+    child.guid = guid(0x76);
+    child.bases.push(base(Target::Own(5), 0));
+    child.funcs.push(method("Fourth", [arg("Value", plain(vt::R8), IN)]));
+
+    let mut calc = new("ICalc", kind::DISPATCH);
+    calc.guid = guid(0x77);
+    calc.flags = flag::DUAL | flag::DISPATCHABLE | flag::OLEAUTOMATION;
+    calc.bases.push(base(dispatch, 0));
+    let default = |v, mut p: Param<System>| {
+        p.flags |= param::OPT | param::HAS_DEFAULT;
+        p.default = Some(v);
+        p
+    };
+    let value = |s| arg("Result", over([Layer::Ptr], s), RETVAL);
+    let methods = [
+        (0, GET, method("Value", [value(Leaf::Simple(vt::VARIANT))])),
+        (5, GET, method("Item", [arg("Index", plain(vt::I4), IN), value(Leaf::Simple(vt::BSTR))])),
+        (5, PUT, method("Item", [arg("Index", plain(vt::I4), IN), arg("Text", plain(vt::BSTR), IN)])),
+        (
+            6,
+            1,
+            Func {
+                optional: 1,
+                ..method(
+                    "Call",
+                    [
+                        arg("Needed", plain(vt::I4), IN),
+                        default(int(-3), arg("Number", plain(vt::I4), IN)),
+                        default(Const::Text(w("by default")), arg("Text", plain(vt::BSTR), IN)),
+                        arg("Any", plain(vt::VARIANT), IN | param::OPT),
+                    ],
+                )
+            },
+        ),
+        (
+            7,
+            1,
+            method(
+                "Local",
+                [
+                    arg("Short", plain(vt::I2), IN),
+                    arg("Locale", plain(vt::I4), IN | param::LCID),
+                    value(Leaf::Simple(vt::I4)),
+                ],
+            ),
+        ),
+        (
+            8,
+            1,
+            Func {
+                optional: -1,
+                ..method(
+                    "Sum",
+                    [
+                        arg("Start", plain(vt::I4), IN),
+                        arg("More", over([Layer::SafeArray], Leaf::Simple(vt::VARIANT)), IN),
+                        value(Leaf::Simple(vt::R8)),
+                    ],
+                )
+            },
+        ),
+        (9, 1, method("Fail", [arg("With", plain(vt::I4), IN)])),
+        (
+            10,
+            1,
+            method(
+                "Change",
+                [
+                    arg("Number", to(vt::I4), IN | OUT),
+                    arg("Text", to(vt::BSTR), IN | OUT),
+                    arg("Any", to(vt::VARIANT), IN | OUT),
+                ],
+            ),
+        ),
+        (11, GET, method("Parent", [value(Leaf::Simple(vt::DISPATCH))])),
+        (11, 8, method("Parent", [arg("New", plain(vt::DISPATCH), IN)])),
+        (12, GET, method("Shade", [value(Leaf::Ref(Target::Own(4)))])),
+        (12, PUT, method("Shade", [arg("New", own(0), IN)])),
+        (13, 1, method("Turn", [arg("From", to_own(1), IN), value(Leaf::Ref(Target::Own(2)))])),
+        (
+            14,
+            1,
+            method(
+                "Mixed",
+                [
+                    arg("Byte", plain(vt::UI1), IN),
+                    arg("Single", plain(vt::R4), IN),
+                    arg("Double", plain(vt::R8), IN),
+                    arg("Money", plain(vt::CY), IN),
+                    arg("Day", plain(vt::DATE), IN),
+                    arg("Flag", plain(vt::BOOL), IN),
+                    arg("Exact", plain(vt::DECIMAL), IN),
+                    arg("Any", plain(vt::VARIANT), IN),
+                    value(Leaf::Simple(vt::R4)),
+                ],
+            ),
+        ),
+        (15, 1, method("Meet", [arg("Face", to_own(5), IN), arg("Thing", to_own(11), IN)])),
+    ];
+    for (id, invoke, f) in methods {
+        calc.funcs.push(Func { id, invoke, ..f });
+    }
+    calc.funcs[3].doc.text = Some(w("calls"));
+    let mut deep = new("IDeep", kind::DISPATCH);
+    deep.guid = guid(0x78);
+    deep.flags = flag::DUAL | flag::DISPATCHABLE;
+    deep.bases.push(base(Target::Own(7), 0));
+    deep.funcs.push(Func { id: 100, ..method("Extra", [arg("N", plain(vt::I4), IN), value(Leaf::Simple(vt::I4))]) });
+
+    let mut events = new("DEvents", kind::DISPATCH);
+    events.guid = guid(0x79);
+    events.flags = flag::DISPATCHABLE;
+    events.bases.push(base(dispatch, 0));
+    events.vars.push(Var { id: 2, kind: VAR_DISPATCH, ..field("Title", plain(vt::BSTR)) });
+    let changed = method("OnChange", [arg("Which", plain(vt::I4), IN), arg("What", plain(vt::BSTR), IN)]);
+    events.funcs.push(Func { id: 1, kind: FUNC_DISPATCH, result: plain(ty::VOID), ..changed });
+    let mut module = new("Module", kind::MODULE);
+    module.dll = Some(w("sampler.dll"));
+    let by_name = Entry::Name(w("_ByName@8"));
+    module.funcs.push(Func { kind: 3, entry: Some(by_name), ..method("ByName", [arg("Value", plain(vt::R8), IN)]) });
+    module.funcs.push(Func { kind: 3, entry: Some(Entry::Ordinal(17)), ..method("ByNumber", []) });
+    module.vars.push(Var {
+        place: Place::Is(Const::Text(w("constant text"))),
+        kind: VAR_CONST,
+        ..field("Words", plain(vt::BSTR))
+    });
+    let mut thing = new("Thing", kind::COCLASS);
+    thing.guid = guid(0x7B);
+    thing.flags = 2;
+    thing.bases.extend([base(Target::Own(7), 1), base(Target::Own(9), 3), base(Target::Own(5), 0)]);
+    thing.bases[2].custom = custom(0x61, Const::Val(Val::Bool(-1)));
+    l.types.extend([colour, rec, point, either, hue, face, child, calc, deep, events, module, thing]);
+    for i in 0..l.types.len() {
+        lay_out(&System, &mut l, i, &[Known { slots: 3, ..Known::default() }, DISPATCH]).unwrap();
+    }
+    l
+}
+
+/// The files of [`sampler`] for both widths, as C has them.
+fn sampler_header() -> String {
+    let mut s = String::from(
+        "// The library that the programs on type libraries read (D1321). Generated from\n\
+         // `sampler` in crates/automation/src/typelib_tests.rs, whose tests compare it:\n\
+         // TYPELIB_OUT=<folder> cargo test -p automation files_for -- --ignored\n\
+         #pragma once\n",
+    );
+    for (what, system) in [("#ifdef _WIN64", WIN64), ("#else", 1)] {
+        s += what;
+        s += "\nstatic const unsigned char SAMPLER[] = {\n";
+        for line in save(&sampler(system)).chunks(32) {
+            s += "   ";
+            line.iter().for_each(|b| s += &std::format!(" {b},"));
+            s += "\n";
+        }
+        s += "};\n";
+    }
+    s + "#endif\n"
+}
+
+#[test]
+fn the_guest_programs_have_this_library() {
+    for system in [1, WIN64] {
+        let l = sampler(system);
+        assert_eq!(std::format!("{:?}", read(&save(&l)).unwrap()), std::format!("{:?}", known(l)));
+    }
+    let theirs = include_str!("../../../tests/guest-progs/m11_b_p15_sampler.h");
+    assert!(sampler_header() == theirs, "generate the header again");
 }

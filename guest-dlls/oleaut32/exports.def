@@ -27,6 +27,7 @@ SafeArrayUnaccessData @24
 SafeArrayGetElement @25
 SafeArrayPutElement @26
 SafeArrayCopy @27
+DispGetParam @28
 GetActiveObject @35
 SafeArrayAllocDescriptor @36
 SafeArrayAllocData @37
@@ -45,6 +46,8 @@ VariantChangeTypeEx @147
 SafeArrayPtrOfIndex @148
 SysStringByteLen @149
 SysAllocStringByteLen @150
+LoadTypeLib @161
+LoadRegTypeLib @162
 SystemTimeToVariantTime @184
 VariantTimeToSystemTime @185
 GetErrorInfo = oleaut32_GetErrorInfo @200
@@ -58,14 +61,24 @@ SafeArrayCopyData @412
 ; above all that the run shows, so that an import by one of Windows' own is a
 ; missing import and never another function.
 BstrFromVector @1000
+CreateDispTypeInfo @1001
+CreateStdDispatch @1002
+CreateTypeLib @1003
+CreateTypeLib2 @1004
+DispCallFunc @1005
+DispGetIDsOfNames @1006
+DispInvoke @1008
 DllCanUnloadNow @1009
 DllGetClassObject @1010
 DllRegisterServer @1011
 DllUnregisterServer @1012
 DosDateTimeToVariantTime @1013
 GetAltMonthNames @1014
+GetRecordInfoFromGuids @1015
+GetRecordInfoFromTypeInfo @1016
 LHashValOfNameSys @1018
 LHashValOfNameSysA @1019
+LoadTypeLibEx @1022
 OleCreateFontIndirect @1024
 OleCreatePictureIndirect @1025
 OleIconToCursor @1028
@@ -76,12 +89,17 @@ OleLoadPictureFileEx @1032
 OleLoadPicturePath @1033
 OleSavePictureFile @1034
 OleTranslateColor @1035
+QueryPathOfRegTypeLib @1036
 RegisterActiveObject @1037
+RegisterTypeLib @1038
+RegisterTypeLibForUser @1039
 RevokeActiveObject @1040
 SafeArrayGetIID @1049
 SafeArrayGetRecordInfo @1050
 SafeArraySetIID @1052
 SafeArraySetRecordInfo @1053
+UnRegisterTypeLib @1057
+UnRegisterTypeLibForUser @1058
 VarAbs @1059
 VarAdd @1060
 VarAnd @1061
@@ -363,3 +381,4 @@ VarWeekdayName @1342
 VarXor @1343
 VariantTimeToDosDateTime @1344
 VectorFromBstr @1346
+ClearCustData @1347

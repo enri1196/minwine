@@ -11,6 +11,7 @@
 
 pub mod layout;
 pub mod msft;
+pub mod standard;
 pub mod write;
 
 use alloc::vec::Vec;
@@ -185,6 +186,8 @@ pub struct Func<A: Alloc> {
     pub flags: u16,
     /// Its place in the vtable, from 0.
     pub slot: u16,
+    /// The place is its maker's, not the layout's to give.
+    pub placed: bool,
     pub optional: i16,
     pub result: Shape<A>,
     pub params: Vec<Param<A>, A>,

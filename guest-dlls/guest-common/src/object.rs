@@ -537,13 +537,14 @@ pub fn inner_vtable<T: Class>() -> Ptr {
 /// Each method is `s` (the [`Object`], which it holds a reference to while
 /// it runs) and its arguments: `P` is a pointer,
 /// which the body gets as a `u64`, and `H` a handle; any other type is as
-/// written. The body is an [`Answer`]. The methods after `IUnknown`'s must be
+/// written. The body is an [`Answer`], or with `-> P` after the arguments the
+/// pointer that the method returns. The methods after `IUnknown`'s must be
 /// all of the structure's, in its order (`fn read = sequential.read(...)` for
 /// one in a structure within it). `Storage::vtable()` is the vtable's address.
 #[macro_export]
 macro_rules! interface {
     ($(#[$m:meta])* $vis:vis $name:ident: $vt:ident for $class:ty[$i:literal] {
-        $( $(#[$fm:meta])* fn $f:ident $(= $in:ident.$slot:ident)? ($s:ident $(, $a:ident: $t:tt)* $(,)?) $body:block )*
+        $( $(#[$fm:meta])* fn $f:ident $(= $in:ident.$slot:ident)? ($s:ident $(, $a:ident: $t:tt)* $(,)?) $(-> $ret:tt)? $body:block )*
     }) => {
         $(#[$m])*
         #[derive(Clone, Copy, Debug)]
@@ -552,13 +553,12 @@ macro_rules! interface {
             $(
                 $(#[$fm])*
                 #[allow(clippy::too_many_arguments)]
-                extern "system" fn $f(this: $crate::nt_types::Ptr $(, $a: $crate::interface!(@raw $t))*) -> u32 {
+                extern "system" fn $f(this: $crate::nt_types::Ptr $(, $a: $crate::interface!(@raw $t))*) -> $crate::interface!(@result $($ret)?) {
                     let own = $crate::object::at::<$class, $i>(this);
                     #[allow(unused_variables)]
                     let $s: &$crate::object::Object<$class> = &own;
                     $(let $a = $crate::interface!(@arg $t $a);)*
-                    #[allow(clippy::redundant_closure_call)]
-                    $crate::object::code((|| -> $crate::object::Answer { $body })())
+                    $crate::interface!(@end [$($ret)?] $body)
                 }
             )*
             /// The vtable's address.
@@ -588,6 +588,16 @@ macro_rules! interface {
     (@arg P $a:ident) => { $crate::nt_types::wide($a) };
     (@arg H $a:ident) => { $crate::nt_types::wide_s($a) };
     (@arg $t:tt $a:ident) => { $a };
+    (@result) => { u32 };
+    (@result $t:tt) => { $crate::interface!(@raw $t) };
+    (@end [] $body:block) => {{
+        #[allow(clippy::redundant_closure_call)]
+        $crate::object::code((|| -> $crate::object::Answer { $body })())
+    }};
+    (@end [P] $body:block) => {{
+        #[allow(clippy::redundant_closure_call)]
+        $crate::nt_types::narrow((|| -> u64 { $body })())
+    }};
     (@one $f:ident) => { 1 };
     (@slot $vt:ident, $f:ident) => { ::core::mem::offset_of!($vt, $f) };
     (@slot $vt:ident, $f:ident, $in:ident.$slot:ident) => { ::core::mem::offset_of!($vt, $in.$slot) };

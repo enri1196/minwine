@@ -1,0 +1,5 @@
+# M11: m11_b_p15_typelib built for x86.
+exe = m11_b_p15_wow64_typelib.exe
+since = M11
+profiles = no-display
+timeout-seconds = 60

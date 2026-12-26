@@ -3,7 +3,7 @@
 //! interface each derives from first. A slot is a method's address, 8 bytes
 //! on x64 and 4 on x86.
 
-use super::{Guid, SystemTime};
+use super::{Guid, SafeArrayBound, SystemTime, Variant};
 
 crate::abi_struct! {
     #[layout(size = 56, x86 = 0x1c, no_padding, plain)]
@@ -615,5 +615,54 @@ crate::abi_struct! {
         pub sink: crate::Ptr = 0 | 0x0,
         pub cookie: u32 = 8 | 0x4,
         pub _pad0: [u8; crate::pick(4, 0)] = 12 | 0x8,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 32, x86 = 0x18, no_padding, plain)]
+    /// `PARAMDESCEX` (`oaidl.h`): a parameter's default.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ParamDescEx {
+        pub size: u32 = 0 | 0x0,
+        pub _pad0: [u8; 4] = 4 | 0x4,
+        pub default: Variant = 8 | 0x8,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 32, x86 = 0x14, no_padding, plain)]
+    /// `ARRAYDESC` (`oaidl.h`), with the first of its dimensions.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ArrayDesc {
+        pub element: TypeDesc = 0 | 0x0,
+        pub dims: u16 = 16 | 0x8,
+        pub _pad0: [u8; 2] = 18 | 0xa,
+        pub bounds: [SafeArrayBound; 1] = 20 | 0xc,
+        pub _pad1: [u8; crate::pick(4, 0)] = 28 | 0x14,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 16, x86 = 0x8, no_padding, plain)]
+    /// `CUSTDATA` (`oaidl.h`).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct CustData {
+        pub count: u32 = 0 | 0x0,
+        pub _pad0: [u8; crate::pick(4, 0)] = 4 | 0x4,
+        pub items: crate::Ptr = 8 | 0x4,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 40, x86 = 0x20, no_padding, plain)]
+    /// `CUSTDATAITEM` (`oaidl.h`).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct CustDataItem {
+        pub guid: Guid = 0 | 0x0,
+        pub value: Variant = 16 | 0x10,
     }
 }

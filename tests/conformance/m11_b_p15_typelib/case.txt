@@ -1,0 +1,7 @@
+# M11 (tests/guest-progs/m11_b_p15_typelib.c):
+# a type library read from a file: what ITypeLib2, ITypeInfo2 and ITypeComp
+# say of every kind of type (D1321).
+exe = m11_b_p15_typelib.exe
+since = M11
+profiles = no-display
+timeout-seconds = 60

@@ -1,0 +1,58 @@
+## nothing is there
+1.18 in 409: path 8002801d 0, load 8002801d
+1.0 in 409: path 8002801d 0, load 8002801d
+1.19 in 409: path 8002801d 0, load 8002801d
+2.0 in 409: path 8002801d 0, load 8002801d
+0.18 in 409: path 8002801d 0, load 8002801d
+## a path does not register
+load: 0
+1.18 in 409: path 8002801d 0, load 8002801d
+## REGKIND_REGISTER
+load: 0
+TypeLib\{03020160-0504-0706-0809-0A0B0C0D0E0F}\1.12 : "One of each"
+TypeLib\{03020160-0504-0706-0809-0A0B0C0D0E0F}\1.12\409\win64 : "m11_b_p15_register.tlb"
+Interface\{03020175-0504-0706-0809-0A0B0C0D0E0F} : "IFace"
+Interface\{03020175-0504-0706-0809-0A0B0C0D0E0F}\ProxyStubClsid32 : "{00020424-0000-0000-C000-000000000046}"
+Interface\{03020175-0504-0706-0809-0A0B0C0D0E0F}\TypeLib : "{03020160-0504-0706-0809-0A0B0C0D0E0F}"
+Interface\{03020175-0504-0706-0809-0A0B0C0D0E0F}\TypeLib Version: "1.12"
+Interface\{03020177-0504-0706-0809-0A0B0C0D0E0F} : "ICalc"
+Interface\{03020177-0504-0706-0809-0A0B0C0D0E0F}\ProxyStubClsid32 : "{00020424-0000-0000-C000-000000000046}"
+Interface\{0302017B-0504-0706-0809-0A0B0C0D0E0F} : no key
+Interface\{03020176-0504-0706-0809-0A0B0C0D0E0F} : no key
+unregister: 0
+TypeLib\{03020160-0504-0706-0809-0A0B0C0D0E0F}\1.12 : no key
+TypeLib\{03020160-0504-0706-0809-0A0B0C0D0E0F}\1.12\409\win64 : no key
+Interface\{03020175-0504-0706-0809-0A0B0C0D0E0F} : no key
+Interface\{03020175-0504-0706-0809-0A0B0C0D0E0F}\ProxyStubClsid32 : no key
+Interface\{03020175-0504-0706-0809-0A0B0C0D0E0F}\TypeLib : no key
+Interface\{03020175-0504-0706-0809-0A0B0C0D0E0F}\TypeLib Version: no key
+Interface\{03020177-0504-0706-0809-0A0B0C0D0E0F} : no key
+Interface\{03020177-0504-0706-0809-0A0B0C0D0E0F}\ProxyStubClsid32 : no key
+Interface\{0302017B-0504-0706-0809-0A0B0C0D0E0F} : no key
+Interface\{03020176-0504-0706-0809-0A0B0C0D0E0F} : no key
+1.18 in 409: path 8002801d 0, load 8002801d
+1.0 in 409: path 8002801d 0, load 8002801d
+1.19 in 409: path 8002801d 0, load 8002801d
+2.0 in 409: path 8002801d 0, load 8002801d
+0.18 in 409: path 8002801d 0, load 8002801d
+## RegisterTypeLib
+register: 0
+TypeLib\{03020160-0504-0706-0809-0A0B0C0D0E0F}\1.12\HELPDIR : "help"
+1.18 in 409: path 0 1, load 0, type 0
+1.0 in 409: path 0 1, load 0, type 0
+1.19 in 409: path 8002801d 0, load 8002801d
+2.0 in 409: path 8002801d 0, load 8002801d
+0.18 in 409: path 8002801d 0, load 8002801d
+unregister: 0
+TypeLib\{03020160-0504-0706-0809-0A0B0C0D0E0F} : no key
+## wrong
+LoadTypeLib(NULL, &lib): 80070057
+LoadTypeLib(path, NULL): 80070057
+LoadTypeLib(L"C:\\not\\there.tlb", &lib): 80029c4a
+RegisterTypeLib(NULL, path, NULL): 80070057
+## the standard library
+load: 0
+type 0: IUnknown kind 3
+type 1: IDispatch kind 3
+type 2: Font kind 4
+type 3: Picture kind 4

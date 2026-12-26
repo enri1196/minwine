@@ -438,6 +438,7 @@ impl<A: Alloc, C: CodePage<A>> File<'_, A, C> {
             conv: (kinds >> 8 & 0xF) as u8,
             flags: flags as u16,
             slot: halves(slot)[0] / self.pointer as u16,
+            placed: false,
             optional: optional as i16,
             result: self.shape(result)?,
             params,

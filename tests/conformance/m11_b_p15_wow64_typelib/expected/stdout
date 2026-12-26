@@ -1,0 +1,317 @@
+load: 0
+again: 0 the same
+library 0 types 12 version 1.18 lcid 409 flags 8 system 1 {03020160-0504-0706-0809-0A0B0C0D0E0F} name "Sampler" doc "One of each" file "sampler.hlp" custom {03020161-0504-0706-0809-0A0B0C0D0E0F}(8)"on the library"
+0: type kind 0 flags 0 version 0.0 size 4 align 4 vars 3 bases 0 slots 0 {03020170-0504-0706-0809-0A0B0C0D0E0F} name "Colour" doc "some colours" file "sampler.hlp" context 55
+  var 0: id 40000000 kind 2 flags 0 type 3 value (3)1 names 0: Red name "Red" file "sampler.hlp"
+  var 1: id 40000001 kind 2 flags 0 type 3 value (3)-5 names 0: Green name "Green" doc "not blue" file "sampler.hlp" context 77
+  var 2: id 40000002 kind 2 flags 0 type 3 value (3)305419896 names 0: Blue name "Blue" file "sampler.hlp" custom {03020161-0504-0706-0809-0A0B0C0D0E0F}(3)99
+1: type kind 1 flags 0 version 0.0 size 88 align 8 vars 9 bases 0 slots 0 {03020171-0504-0706-0809-0A0B0C0D0E0F} name "Rec" file "sampler.hlp"
+  var 0: id 40000000 kind 0 flags 0 type 17 at 0 names 0: Small name "Small" file "sampler.hlp"
+  var 1: id 40000001 kind 0 flags 0 type 5 at 8 names 0: Real name "Real" file "sampler.hlp"
+  var 2: id 40000002 kind 0 flags 0 type [3 from 0][5 from 0]2 at 16 names 0: Grid name "Grid" file "sampler.hlp"
+  var 3: id 40000003 kind 0 flags 0 type <Colour> at 48 names 0: Shade name "Shade" file "sampler.hlp"
+  var 4: id 40000004 kind 0 flags 0 type 8 at 52 names 0: Text name "Text" file "sampler.hlp"
+  var 5: id 40000005 kind 0 flags 0 type 12 at 56 names 0: Any name "Any" file "sampler.hlp"
+  var 6: id 40000006 kind 0 flags 0 type array of 8 at 72 names 0: Names name "Names" file "sampler.hlp"
+  var 7: id 40000007 kind 0 flags 0 type 9 at 76 names 0: Object name "Object" file "sampler.hlp"
+  var 8: id 40000008 kind 0 flags 0 type <Point> at 80 names 0: Where name "Where" file "sampler.hlp"
+2: type kind 1 flags 0 version 0.0 size 8 align 4 vars 2 bases 0 slots 0 {03020172-0504-0706-0809-0A0B0C0D0E0F} name "Point" file "sampler.hlp"
+  var 0: id 40000000 kind 0 flags 0 type 3 at 0 names 0: X name "X" file "sampler.hlp"
+  var 1: id 40000001 kind 0 flags 0 type 3 at 4 names 0: Y name "Y" file "sampler.hlp"
+3: type kind 7 flags 0 version 0.0 size 8 align 8 vars 2 bases 0 slots 0 {00000000-0000-0000-0000-000000000000} name "Either" file "sampler.hlp"
+  var 0: id 40000000 kind 0 flags 0 type 3 at 0 names 0: Whole name "Whole" file "sampler.hlp"
+  var 1: id 40000001 kind 0 flags 0 type 5 at 0 names 0: Real name "Real" file "sampler.hlp"
+4: type kind 6 flags 0 version 0.0 size 4 align 4 vars 0 bases 0 slots 0 {03020174-0504-0706-0809-0A0B0C0D0E0F} name "Hue" file "sampler.hlp"
+  alias of <Colour>
+5: type kind 3 flags 100 version 0.0 size 4 align 4 vars 0 bases 1 slots 6 {03020175-0504-0706-0809-0A0B0C0D0E0F} name "IFace" file "sampler.hlp" custom {03020161-0504-0706-0809-0A0B0C0D0E0F}(3)7
+  base 0: 0 flags 0 0 IUnknown kind 3
+  func 0: id 60010000 kind 1 invoke 1 call 4 params 3 optional 0 flags 0 slot 3 returns 25 names 0: First Count Place Shade
+    name "First" file "sampler.hlp" custom {03020162-0504-0706-0809-0A0B0C0D0E0F}(8)"on a function"
+    param 0: flags 1 type 3
+    param 1: flags 3 type *<Rec> custom {03020161-0504-0706-0809-0A0B0C0D0E0F}(5)2.5
+    param 2: flags 1 type <Hue>
+  func 1: id 60010001 kind 1 invoke 1 call 4 params 1 optional 0 flags 40 slot 4 returns 25 names 0: Second Text
+    name "Second" doc "the second one" file "sampler.hlp" context 22
+    param 0: flags a type *8
+  func 2: id 60010002 kind 1 invoke 1 call 4 params 0 optional 0 flags 0 slot 5 returns 24 names 0: Third
+    name "Third" file "sampler.hlp"
+6: type kind 3 flags 0 version 0.0 size 4 align 4 vars 0 bases 1 slots 7 {03020176-0504-0706-0809-0A0B0C0D0E0F} name "IChild" file "sampler.hlp"
+  base 0: 0 flags 0 0 IFace kind 3
+  func 0: id 60020000 kind 1 invoke 1 call 4 params 1 optional 0 flags 0 slot 6 returns 25 names 0: Fourth Value
+    name "Fourth" file "sampler.hlp"
+    param 0: flags 1 type 5
+7: type kind 4 flags 1040 version 0.0 size 4 align 4 vars 0 bases 1 slots 7 {03020177-0504-0706-0809-0A0B0C0D0E0F} name "ICalc" file "sampler.hlp"
+  base 0: 0 flags 0 0 IDispatch kind 3
+  func 0: id 0 kind 4 invoke 2 call 4 params 0 optional 0 flags 0 returns 12 names 0: Value
+    name "Value" file "sampler.hlp"
+  func 1: id 5 kind 4 invoke 2 call 4 params 1 optional 0 flags 0 returns 8 names 0: Item Index
+    name "Item" file "sampler.hlp"
+    param 0: flags 1 type 3
+  func 2: id 5 kind 4 invoke 4 call 4 params 2 optional 0 flags 0 returns 24 names 0: Item Index
+    name "Item" file "sampler.hlp"
+    param 0: flags 1 type 3
+    param 1: flags 1 type 8
+  func 3: id 6 kind 4 invoke 1 call 4 params 4 optional 1 flags 0 returns 24 names 0: Call Needed Number Text Any
+    name "Call" doc "calls" file "sampler.hlp"
+    param 0: flags 1 type 3
+    param 1: flags 31 type 3 default (3)-3
+    param 2: flags 31 type 8 default (8)"by default"
+    param 3: flags 11 type 12
+  func 4: id 7 kind 4 invoke 1 call 4 params 1 optional 0 flags 0 returns 3 names 0: Local Short
+    name "Local" file "sampler.hlp"
+    param 0: flags 1 type 2
+  func 5: id 8 kind 4 invoke 1 call 4 params 2 optional -1 flags 0 returns 5 names 0: Sum Start More
+    name "Sum" file "sampler.hlp"
+    param 0: flags 1 type 3
+    param 1: flags 1 type array of 12
+  func 6: id 9 kind 4 invoke 1 call 4 params 1 optional 0 flags 0 returns 24 names 0: Fail With
+    name "Fail" file "sampler.hlp"
+    param 0: flags 1 type 3
+  func 7: id a kind 4 invoke 1 call 4 params 3 optional 0 flags 0 returns 24 names 0: Change Number Text Any
+    name "Change" file "sampler.hlp"
+    param 0: flags 3 type *3
+    param 1: flags 3 type *8
+    param 2: flags 3 type *12
+  func 8: id b kind 4 invoke 2 call 4 params 0 optional 0 flags 0 returns 9 names 0: Parent
+    name "Parent" file "sampler.hlp"
+  func 9: id b kind 4 invoke 8 call 4 params 1 optional 0 flags 0 returns 24 names 0: Parent
+    name "Parent" file "sampler.hlp"
+    param 0: flags 1 type 9
+  func 10: id c kind 4 invoke 2 call 4 params 0 optional 0 flags 0 returns <Hue> names 0: Shade
+    name "Shade" file "sampler.hlp"
+  func 11: id c kind 4 invoke 4 call 4 params 1 optional 0 flags 0 returns 24 names 0: Shade
+    name "Shade" file "sampler.hlp"
+    param 0: flags 1 type <Colour>
+  func 12: id d kind 4 invoke 1 call 4 params 1 optional 0 flags 0 returns <Point> names 0: Turn From
+    name "Turn" file "sampler.hlp"
+    param 0: flags 1 type *<Rec>
+  func 13: id e kind 4 invoke 1 call 4 params 8 optional 0 flags 0 returns 4 names 0: Mixed Byte Single Double Money Day Flag Exact Any
+    name "Mixed" file "sampler.hlp"
+    param 0: flags 1 type 17
+    param 1: flags 1 type 4
+    param 2: flags 1 type 5
+    param 3: flags 1 type 6
+    param 4: flags 1 type 7
+    param 5: flags 1 type 11
+    param 6: flags 1 type 14
+    param 7: flags 1 type 12
+  func 14: id f kind 4 invoke 1 call 4 params 2 optional 0 flags 0 returns 24 names 0: Meet Face Thing
+    name "Meet" file "sampler.hlp"
+    param 0: flags 1 type *<IFace>
+    param 1: flags 1 type *<Thing>
+  partner 0
+ type kind 3 flags 1140 version 0.0 size 4 align 4 vars 0 bases 1 slots 22 {03020177-0504-0706-0809-0A0B0C0D0E0F} name "ICalc" file "sampler.hlp"
+  base 0: 0 flags 0 0 IDispatch kind 3
+  func 0: id 0 kind 1 invoke 2 call 4 params 1 optional 0 flags 0 slot 7 returns 25 names 0: Value Result
+    name "Value" file "sampler.hlp"
+    param 0: flags a type *12
+  func 1: id 5 kind 1 invoke 2 call 4 params 2 optional 0 flags 0 slot 8 returns 25 names 0: Item Index Result
+    name "Item" file "sampler.hlp"
+    param 0: flags 1 type 3
+    param 1: flags a type *8
+  func 2: id 5 kind 1 invoke 4 call 4 params 2 optional 0 flags 0 slot 9 returns 25 names 0: Item Index Result
+    name "Item" file "sampler.hlp"
+    param 0: flags 1 type 3
+    param 1: flags 1 type 8
+  func 3: id 6 kind 1 invoke 1 call 4 params 4 optional 1 flags 0 slot 10 returns 25 names 0: Call Needed Number Text Any
+    name "Call" doc "calls" file "sampler.hlp"
+    param 0: flags 1 type 3
+    param 1: flags 31 type 3 default (3)-3
+    param 2: flags 31 type 8 default (8)"by default"
+    param 3: flags 11 type 12
+  func 4: id 7 kind 1 invoke 1 call 4 params 3 optional 0 flags 0 slot 11 returns 25 names 0: Local Short Locale Result
+    name "Local" file "sampler.hlp"
+    param 0: flags 1 type 2
+    param 1: flags 5 type 3
+    param 2: flags a type *3
+  func 5: id 8 kind 1 invoke 1 call 4 params 3 optional -1 flags 0 slot 12 returns 25 names 0: Sum Start More Result
+    name "Sum" file "sampler.hlp"
+    param 0: flags 1 type 3
+    param 1: flags 1 type array of 12
+    param 2: flags a type *5
+  func 6: id 9 kind 1 invoke 1 call 4 params 1 optional 0 flags 0 slot 13 returns 25 names 0: Fail With
+    name "Fail" file "sampler.hlp"
+    param 0: flags 1 type 3
+  func 7: id a kind 1 invoke 1 call 4 params 3 optional 0 flags 0 slot 14 returns 25 names 0: Change Number Text Any
+    name "Change" file "sampler.hlp"
+    param 0: flags 3 type *3
+    param 1: flags 3 type *8
+    param 2: flags 3 type *12
+  func 8: id b kind 1 invoke 2 call 4 params 1 optional 0 flags 0 slot 15 returns 25 names 0: Parent Result
+    name "Parent" file "sampler.hlp"
+    param 0: flags a type *9
+  func 9: id b kind 1 invoke 8 call 4 params 1 optional 0 flags 0 slot 16 returns 25 names 0: Parent Result
+    name "Parent" file "sampler.hlp"
+    param 0: flags 1 type 9
+  func 10: id c kind 1 invoke 2 call 4 params 1 optional 0 flags 0 slot 17 returns 25 names 0: Shade Result
+    name "Shade" file "sampler.hlp"
+    param 0: flags a type *<Hue>
+  func 11: id c kind 1 invoke 4 call 4 params 1 optional 0 flags 0 slot 18 returns 25 names 0: Shade Result
+    name "Shade" file "sampler.hlp"
+    param 0: flags 1 type <Colour>
+  func 12: id d kind 1 invoke 1 call 4 params 2 optional 0 flags 0 slot 19 returns 25 names 0: Turn From Result
+    name "Turn" file "sampler.hlp"
+    param 0: flags 1 type *<Rec>
+    param 1: flags a type *<Point>
+  func 13: id e kind 1 invoke 1 call 4 params 9 optional 0 flags 0 slot 20 returns 25 names 0: Mixed Byte Single Double Money Day Flag Exact Any Result
+    name "Mixed" file "sampler.hlp"
+    param 0: flags 1 type 17
+    param 1: flags 1 type 4
+    param 2: flags 1 type 5
+    param 3: flags 1 type 6
+    param 4: flags 1 type 7
+    param 5: flags 1 type 11
+    param 6: flags 1 type 14
+    param 7: flags 1 type 12
+    param 8: flags a type *4
+  func 14: id f kind 1 invoke 1 call 4 params 2 optional 0 flags 0 slot 21 returns 25 names 0: Meet Face Thing
+    name "Meet" file "sampler.hlp"
+    param 0: flags 1 type *<IFace>
+    param 1: flags 1 type *<Thing>
+8: type kind 4 flags 1040 version 0.0 size 4 align 4 vars 0 bases 1 slots 7 {03020178-0504-0706-0809-0A0B0C0D0E0F} name "IDeep" file "sampler.hlp"
+  base 0: 0 flags 0 0 IDispatch kind 3
+  func 0: id 0 kind 4 invoke 2 call 4 params 0 optional 0 flags 0 returns 12 names 0: Value
+    name "Value" file "sampler.hlp"
+  func 1: id 5 kind 4 invoke 2 call 4 params 1 optional 0 flags 0 returns 8 names 0: Item Index
+    name "Item" file "sampler.hlp"
+    param 0: flags 1 type 3
+  func 2: id 5 kind 4 invoke 4 call 4 params 2 optional 0 flags 0 returns 24 names 0: Item Index
+    name "Item" file "sampler.hlp"
+    param 0: flags 1 type 3
+    param 1: flags 1 type 8
+  func 3: id 6 kind 4 invoke 1 call 4 params 4 optional 1 flags 0 returns 24 names 0: Call Needed Number Text Any
+    name "Call" doc "calls" file "sampler.hlp"
+    param 0: flags 1 type 3
+    param 1: flags 31 type 3 default (3)-3
+    param 2: flags 31 type 8 default (8)"by default"
+    param 3: flags 11 type 12
+  func 4: id 7 kind 4 invoke 1 call 4 params 1 optional 0 flags 0 returns 3 names 0: Local Short
+    name "Local" file "sampler.hlp"
+    param 0: flags 1 type 2
+  func 5: id 8 kind 4 invoke 1 call 4 params 2 optional -1 flags 0 returns 5 names 0: Sum Start More
+    name "Sum" file "sampler.hlp"
+    param 0: flags 1 type 3
+    param 1: flags 1 type array of 12
+  func 6: id 9 kind 4 invoke 1 call 4 params 1 optional 0 flags 0 returns 24 names 0: Fail With
+    name "Fail" file "sampler.hlp"
+    param 0: flags 1 type 3
+  func 7: id a kind 4 invoke 1 call 4 params 3 optional 0 flags 0 returns 24 names 0: Change Number Text Any
+    name "Change" file "sampler.hlp"
+    param 0: flags 3 type *3
+    param 1: flags 3 type *8
+    param 2: flags 3 type *12
+  func 8: id b kind 4 invoke 2 call 4 params 0 optional 0 flags 0 returns 9 names 0: Parent
+    name "Parent" file "sampler.hlp"
+  func 9: id b kind 4 invoke 8 call 4 params 1 optional 0 flags 0 returns 24 names 0: Parent
+    name "Parent" file "sampler.hlp"
+    param 0: flags 1 type 9
+  func 10: id c kind 4 invoke 2 call 4 params 0 optional 0 flags 0 returns <Hue> names 0: Shade
+    name "Shade" file "sampler.hlp"
+  func 11: id c kind 4 invoke 4 call 4 params 1 optional 0 flags 0 returns 24 names 0: Shade
+    name "Shade" file "sampler.hlp"
+    param 0: flags 1 type <Colour>
+  func 12: id d kind 4 invoke 1 call 4 params 1 optional 0 flags 0 returns <Point> names 0: Turn From
+    name "Turn" file "sampler.hlp"
+    param 0: flags 1 type *<Rec>
+  func 13: id e kind 4 invoke 1 call 4 params 8 optional 0 flags 0 returns 4 names 0: Mixed Byte Single Double Money Day Flag Exact Any
+    name "Mixed" file "sampler.hlp"
+    param 0: flags 1 type 17
+    param 1: flags 1 type 4
+    param 2: flags 1 type 5
+    param 3: flags 1 type 6
+    param 4: flags 1 type 7
+    param 5: flags 1 type 11
+    param 6: flags 1 type 14
+    param 7: flags 1 type 12
+  func 14: id f kind 4 invoke 1 call 4 params 2 optional 0 flags 0 returns 24 names 0: Meet Face Thing
+    name "Meet" file "sampler.hlp"
+    param 0: flags 1 type *<IFace>
+    param 1: flags 1 type *<Thing>
+  func 15: id 64 kind 4 invoke 1 call 4 params 1 optional 0 flags 0 returns 3 names 0: Extra N
+    name "Extra" file "sampler.hlp"
+    param 0: flags 1 type 3
+  partner 0
+ type kind 3 flags 1040 version 0.0 size 4 align 4 vars 0 bases 1 slots 23 {03020178-0504-0706-0809-0A0B0C0D0E0F} name "IDeep" file "sampler.hlp"
+  base 0: 0 flags 0 0 ICalc kind 3
+  func 0: id 64 kind 1 invoke 1 call 4 params 2 optional 0 flags 0 slot 22 returns 25 names 0: Extra N Result
+    name "Extra" file "sampler.hlp"
+    param 0: flags 1 type 3
+    param 1: flags a type *3
+9: type kind 4 flags 1000 version 0.0 size 4 align 4 vars 1 bases 1 slots 7 {03020179-0504-0706-0809-0A0B0C0D0E0F} name "DEvents" file "sampler.hlp"
+  base 0: 0 flags 0 0 IDispatch kind 3
+  var 0: id 2 kind 3 flags 0 type 8 names 0: Title name "Title" file "sampler.hlp"
+10: type kind 2 flags 0 version 0.0 size 2 align 2 vars 1 bases 0 slots 0 {00000000-0000-0000-0000-000000000000} name "Module" file "sampler.hlp"
+  func 0: id 60000000 kind 3 invoke 1 call 4 params 1 optional 0 flags 0 returns 25 names 0: ByName Value
+    name "ByName" file "sampler.hlp"
+    param 0: flags 1 type 5
+  func 1: id 60000001 kind 3 invoke 1 call 4 params 0 optional 0 flags 0 returns 25 names 0: ByNumber
+    name "ByNumber" file "sampler.hlp"
+  var 0: id 40000000 kind 2 flags 0 type 8 value (8)"constant text" names 0: Words name "Words" file "sampler.hlp"
+11: type kind 5 flags 2 version 0.0 size 4 align 4 vars 0 bases 3 slots 0 {0302017B-0504-0706-0809-0A0B0C0D0E0F} name "Thing" file "sampler.hlp"
+  base 0: 0 flags 0 1 ICalc kind 4
+  base 1: 0 flags 0 3 DEvents kind 4
+  base 2: 0 flags 0 0 IFace kind 3 custom {03020161-0504-0706-0809-0A0B0C0D0E0F}(11)-1
+is ICalc: 0 1
+find ICalc: 0 1 ICalc ffffffff
+is Item: 0 1
+find Item: 0 1 ICalc 5
+is Nothing: 0 0
+find Nothing: 0 0
+is Red: 0 1
+find Red: 0 1 Colour 40000000
+bind library Green 0: 0 2 Colour id 40000001 kind 2
+bind library Colour 0: 0 3 none
+bind library Module 0: 0 3 none
+bind library ByName 0: 0 1 Module id 60000000 invoke 1
+bind library Words 0: 0 2 Module id 40000000 kind 2
+bind library Nothing 0: 0 0
+bind type Call 0: 0 1 ICalc id 6 invoke 1
+bind type Call 1: 0 1 ICalc id 6 invoke 1
+bind type Item 4: 0 1 ICalc id 5 invoke 4
+bind type Item 2: 0 1 ICalc id 5 invoke 2
+bind type Item 1: 80028ca0 0
+bind type Nothing 0: 0 0
+bind type First 0: 0 1 IFace id 60010000 invoke 1
+bind type First 1: 0 1 IFace id 60010000 invoke 1
+bind type Nothing 0: 0 0
+bind type Real 0: 0 2 Rec id 40000001 kind 0
+bind type Nothing 0: 0 0
+bind type red 0: 0 2 Colour id 40000000 kind 2
+bind type Nothing 0: 0 0
+bind type OnChange 0: 0 1 DEvents id 1 invoke 1
+bind type Nothing 0: 0 0
+ids ICalc Item: 0 5
+ids ICalc CALL: 0 6 2 0
+ids ICalc Call: 80020006 6 -1
+ids ICalc Unknown: 80020006 -1
+ids IChild First: 0 1610678272 1
+ids IDeep Item: 0 5
+ids DEvents Title: 0 2
+entry 0: 0 sampler.dll _ByName@8 0
+entry 1: 0 sampler.dll - 17
+ITypeLib_GetTypeInfo(lib, 99, &t): 8002802b
+ITypeLib_GetTypeInfo(lib, 0, NULL): 80070057
+ITypeLib_GetTypeInfoOfGuid(lib, &none, &t): 8002802b
+ITypeInfo_GetFuncDesc(calc, 99, &f): 8002802b
+ITypeInfo_GetVarDesc(calc, 99, &v): 8002802b
+ITypeInfo_GetRefTypeOfImplType(calc, 5, &h): 8002802b
+ITypeInfo_GetNames(calc, 4711, &s, 1, &n): 8002802b
+ITypeInfo_GetDocumentation(calc, 4711, &s, NULL, NULL, NULL): 8002802b
+ITypeInfo_GetDllEntry(calc, 5, INVOKE_FUNC, NULL, NULL, NULL): 800288bd
+ITypeInfo2_GetCustData(t2, &none, &x): 0
+no custom data: 0
+ITypeInfo2_GetFuncIndexOfMemId(t2, 4711, INVOKE_FUNC, &n): 8002802b
+ITypeInfo2_GetVarIndexOfMemId(t2, 4711, &n): 8002802b
+type 0: 0 the same 0 kind 0
+type 1: 0 the same 1 kind 1
+type 2: 0 the same 2 kind 1
+type 3: 0 the same 3 kind 7
+type 4: 0 the same 4 kind 6
+type 5: 0 the same 5 kind 3
+type 6: 0 the same 6 kind 3
+type 7: 0 the same 7 kind 4
+type 8: 0 the same 8 kind 4
+type 9: 0 the same 9 kind 4
+type 10: 0 the same 10 kind 2
+type 11: 0 the same 11 kind 5
+left: 0

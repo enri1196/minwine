@@ -6,7 +6,7 @@ use alloc::vec::Vec;
 use com::hr;
 use com::variant::vt;
 
-use super::{Alloc, Layer, Leaf, Library, Place, Result, Shape, Target, kind, ty};
+use super::{Alloc, Layer, Leaf, Library, Place, Result, Shape, Target, flag, kind, ty};
 
 /// `MEMBERID_NIL`.
 pub const NO_ID: i32 = -1;
@@ -14,7 +14,7 @@ pub const NO_ID: i32 = -1;
 const VARS: i32 = 0x4000_0000;
 const FUNCS: i32 = 0x6000_0000;
 /// How many functions `IDispatch` has, and how many it derives from.
-pub const DISPATCH: Known = Known { size: 0, align: 0, slots: 7, depth: 1 };
+pub const DISPATCH: Known = Known { size: 0, align: 0, slots: 7, depth: 1, dispatch: true };
 /// How far types may be one in the other.
 const DEEPEST: usize = 64;
 
@@ -25,6 +25,8 @@ pub struct Known {
     pub align: u16,
     pub slots: u16,
     pub depth: u16,
+    /// Whether it is `IDispatch` or derives from it.
+    pub dispatch: bool,
 }
 
 /// The size of a value of type `t`, and on what it is aligned; `None` for a
@@ -171,7 +173,8 @@ impl<A: Alloc> Work<'_, A> {
                     self.visit(n)?;
                 }
                 let b = &self.l.types[n];
-                Some(Known { slots: b.slots, depth: b.depth, ..Known::default() })
+                let dispatch = b.flags & flag::DISPATCHABLE != 0;
+                Some(Known { slots: b.slots, depth: b.depth, dispatch, ..Known::default() })
             }
             None if t.kind == kind::DISPATCH => Some(DISPATCH),
             None => None,
@@ -179,11 +182,18 @@ impl<A: Alloc> Work<'_, A> {
         let t = &mut self.l.types[i];
         (t.inherited, t.depth) = base.map_or((0, 0), |b| (b.slots, b.depth + 1));
         t.slots = t.inherited;
+        // "This flag is computed": `ICreateTypeInfo::SetTypeFlags` does not
+        // have to say it.
+        if t.kind == kind::DISPATCH || base.is_some_and(|b| b.dispatch) {
+            t.flags |= flag::DISPATCHABLE;
+        }
         number(t.funcs.iter_mut().map(|f| &mut f.id), FUNCS | i32::from(t.depth) << 16);
         if t.kind == kind::INTERFACE || t.dual() {
             for f in &mut t.funcs {
-                f.slot = t.slots;
-                t.slots = too_big(t.slots.checked_add(1))?;
+                if !f.placed {
+                    f.slot = t.slots;
+                }
+                t.slots = t.slots.max(too_big(f.slot.checked_add(1))?);
             }
         }
         Ok(())
