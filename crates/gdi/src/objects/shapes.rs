@@ -469,9 +469,12 @@ impl Gdi {
         let Some((sector, a0, a1)) = Self::sector(c, from, to) else {
             return Ok((outline, if close == Close::Open { Region::new() } else { area }));
         };
+        // The sector reaches far beyond the ellipse; only what the two parts
+        // hold is asked of it.
+        let near = limit.intersect(&outline.bounds().union(&area.bounds()));
         let filled = |p: Vec<(f64, f64)>| {
             let mut rows = Rows::new();
-            raster::polygon(&[p], true, limit, &mut rows);
+            raster::polygon(&[p], true, near, &mut rows);
             raster::region(&rows)
         };
         // The point of the ellipse in a direction from its centre.
