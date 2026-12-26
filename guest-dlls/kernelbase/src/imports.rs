@@ -38,6 +38,8 @@ guest_common::imports! {
     fn NtReadFile(file: SPtr, event: SPtr, apc: Ptr, ctx: Ptr, iosb: Ptr, buffer: Ptr, length: u32, offset: Ptr, key: Ptr) -> u32;
     fn NtWriteFile(file: SPtr, event: SPtr, apc: Ptr, ctx: Ptr, iosb: Ptr, buffer: Ptr, length: u32, offset: Ptr, key: Ptr) -> u32;
     fn NtQueryInformationFile(file: SPtr, iosb: Ptr, info: Ptr, length: u32, class: u32) -> u32;
+    fn NtQueryInformationByName(oa: Ptr, iosb: Ptr, info: Ptr, length: u32, class: u32) -> u32;
+    fn RtlAddResourceAttributeAce(acl: Ptr, revision: u32, flags: u32, mask: u32, sid: Ptr, info: Ptr, length: Ptr) -> u32;
     fn NtSetInformationFile(file: SPtr, iosb: Ptr, info: Ptr, length: u32, class: u32) -> u32;
     fn NtQuerySystemInformation(class: u32, info: Ptr, length: u32, ret: Ptr) -> u32;
     fn NtQuerySystemInformationEx(class: u32, input: Ptr, input_length: u32, info: Ptr, length: u32, ret: Ptr) -> u32;
@@ -186,6 +188,14 @@ guest_common::imports! {
     fn NtOpenProcessToken(process: SPtr, access: u32, token: Ptr) -> u32;
     fn NtQueryInformationToken(token: SPtr, class: u32, info: Ptr, length: u32, ret: Ptr) -> u32;
     fn NtAdjustPrivilegesToken(token: SPtr, disable_all: u8, new_state: Ptr, length: u32, previous: Ptr, ret: Ptr) -> u32;
+    fn NtPrivilegeCheck(token: SPtr, set: Ptr, result: Ptr) -> u32;
+    fn NtDuplicateToken(token: SPtr, access: u32, attributes: Ptr, effective_only: u8, kind: u32, new: Ptr) -> u32;
+    fn NtSetInformationToken(token: SPtr, class: u32, info: Ptr, length: u32) -> u32;
+    fn NtAdjustGroupsToken(token: SPtr, reset: u8, new: Ptr, length: u32, previous: Ptr, need: Ptr) -> u32;
+    fn NtFilterToken(token: SPtr, flags: u32, disable: Ptr, delete: Ptr, restrict: Ptr, new: Ptr) -> u32;
+    fn NtImpersonateAnonymousToken(thread: SPtr) -> u32;
+    fn NtAccessCheckByType(sd: Ptr, principal: Ptr, token: SPtr, desired: u32, types: Ptr, count: u32, mapping: Ptr, privileges: Ptr, length: Ptr, granted: Ptr, status: Ptr) -> u32;
+    fn NtAccessCheckByTypeResultList(sd: Ptr, principal: Ptr, token: SPtr, desired: u32, types: Ptr, count: u32, mapping: Ptr, privileges: Ptr, length: Ptr, granted: Ptr, status: Ptr) -> u32;
     fn NtQueryInformationThread(thread: SPtr, class: u32, info: Ptr, length: u32, ret: Ptr) -> u32;
     fn NtSetInformationThread(thread: SPtr, class: u32, info: Ptr, length: u32) -> u32;
     fn NtIsProcessInJob(process: SPtr, job: SPtr) -> u32;
@@ -270,6 +280,15 @@ guest_common::imports! {
     fn NtLoadKeyEx(target: Ptr, file: Ptr, flags: u32, trust: SPtr, event: SPtr, access: u32, root: Ptr, iosb: Ptr) -> u32;
     fn NtSaveKeyEx(key: SPtr, file: SPtr, format: u32) -> u32;
     fn NtRestoreKey(key: SPtr, file: SPtr, flags: u32) -> u32;
+    // P05 (D1300).
+    fn RtlCheckTokenMembershipEx(token: SPtr, sid: Ptr, flags: u32, member: Ptr) -> u32;
+    fn NtCreatePrivateNamespace(handle: Ptr, access: u32, oa: Ptr, boundary: Ptr) -> u32;
+    fn NtOpenPrivateNamespace(handle: Ptr, access: u32, oa: Ptr, boundary: Ptr) -> u32;
+    fn NtDeletePrivateNamespace(handle: SPtr) -> u32;
+    fn RtlCreateBoundaryDescriptor(name: Ptr, flags: u32) -> u64;
+    fn RtlAddSIDToBoundaryDescriptor(slot: Ptr, sid: Ptr) -> u32;
+    fn RtlAddIntegrityLabelToBoundaryDescriptor(slot: Ptr, sid: Ptr) -> u32;
+    fn RtlDeleteBoundaryDescriptor(p: Ptr) -> ();
     // M11: the memory calls of D1111.
     fn NtWriteVirtualMemory(process: SPtr, base: Ptr, buffer: Ptr, size: Ptr, written: Ptr) -> u32;
     fn NtLockVirtualMemory(process: SPtr, base: Ptr, size: Ptr, map: u32) -> u32;

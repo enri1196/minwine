@@ -2461,6 +2461,13 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   [`m11-evidence/wow64-games/README.md`](m11-evidence/wow64-games/README.md) has each step.
 - API targets up to M11 are declared (D100). Coverage is in
   [`api-coverage.md`](api-coverage.md) and [`../api/STATUS.md`](../api/STATUS.md).
+- P05 (D1300): token objects and the object namespace, in both widths. A program opens
+  its own token with every right, copies, restricts and changes tokens, and runs access
+  checks by object type. It makes object directories, symbolic links and private
+  namespaces (`CreatePrivateNamespace`), which other processes of the family open too.
+- P05, second half (D1301), in both widths: a file's extended attributes, mailslots by the
+  NT calls, sections made larger, reserve objects, `NtSuspendProcess` with the state
+  change objects, the global atoms by the NT calls, and 37 calls ntdll makes of others.
 - P01 (D1271, D1272): the C runtime names of ntdll and what ucrtbase lacked, in both
   widths. ntdll exports 158 more: the string, memory, wide-string, `_s`,
   number, character-class, printf, scanf, sorting and path functions, without
@@ -2507,10 +2514,17 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   `__getmainargs`, the spawn, exec and `system` families, `_heapwalk` and the
   aligned blocks, sorting and searching, threads and signals, `_setmbcp` with the
   double-byte pages, the locale and class tables, and C++ exceptions, casts and
-  the terminate family. `_heapset` fills nothing, a failed `dynamic_cast` to a
-  reference ends the process, and a child process inherits only the descriptors 0
-  to 2. In both runtimes a `SIGFPE` handler gets the `_FPE_*` codes. Programs that
+  the terminate family. `_heapset` fills nothing, and a failed `dynamic_cast` to a
+  reference ends the process. In both runtimes a `SIGFPE` handler gets the `_FPE_*` codes. Programs that
   clang built with `-fasync-exceptions` can catch what a catch block rethrows.
+- gdi32's regions, paths, curves, palettes, bitmaps and fonts (P10, D1310), in
+  64-bit and 32-bit programs: polygon and elliptic regions, meta regions, paths
+  and what is made of them, text in paths too, Bézier curves and arcs,
+  parallelogram blits, DIB pattern brushes, logical palettes, transforms put
+  together and read back, fonts added from files and memory and removed again, a
+  font's tables and characters, character and ABC widths, kerning pairs,
+  character spacing and justification, and more ANSI forms. Kerning pairs that a
+  font has only in its GPOS table are not reported.
 
 ## Open
 
@@ -2558,9 +2572,22 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   entries, access lists set over a tree of files or keys, conditional entries (stored; the
   access check does not evaluate them, so they deny but never grant), privilege and account names in ANSI, impersonation of a
   named pipe's client, `RegRenameKey` and `RegUnLoadKey`. The audit functions fail with
-  `ERROR_PRIVILEGE_NOT_HELD`. Missing are `DuplicateToken(Ex)`, `SetTokenInformation`,
-  `PrivilegeCheck`, `AdjustTokenGroups`, `CreateRestrictedToken`,
-  `ImpersonateAnonymousToken` and `AccessCheckByType(ResultList)`.
+  `ERROR_PRIVILEGE_NOT_HELD`. Tokens are copied, changed, restricted and checked
+  (`DuplicateToken(Ex)`, `SetTokenInformation`, `PrivilegeCheck`, `AdjustTokenGroups`,
+  `CreateRestrictedToken`, `ImpersonateAnonymousToken`, `AccessCheckByType(ResultList)`)
+  over P05's token objects (D1301).
+- ole32's structured storage and property sets (P14, D1318), in both widths: compound files on disk,
+  in memory and over a program's `ILockBytes`, with transactions, copies and enumerators; the class,
+  format and conversion stamps of embedded objects; `IPropertySetStorage` and `IPropertyStorage`, simple
+  and with streams, the document summary's two sets, and stand-alone sets in a stream.
+- ole32's monikers, OLE clipboard and embedding (P14, D1319), in both widths: file, item, class,
+  pointer, anti, composite and object reference monikers, `MkParseDisplayName`, bind contexts, the
+  process's running object table; the clipboard with delayed data, shared menus and accelerators;
+  OLE's registry functions; call contexts, cancellation and message filters; advise holders, the
+  data cache, the default handler, links, static bitmaps and `OleCreate*`, `OleLoad` and `OleSave`.
+  Objects of servers in other processes stay unloaded (`REGDB_E_CLASSNOTREG`), OLE data on the
+  clipboard and running objects are seen within their process only, and metafile pictures
+  are kept but not drawn until gdi32 has metafiles.
 - P19 files (D1328): msvcrt exports 270 more names in both widths: the printf and
   scanf families with their `_l`, `_p`, `_s`, `_c`, wide and console forms, the wide,
   secure and older stream functions, low-level files with locks and pipes, searches and

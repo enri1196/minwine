@@ -30,6 +30,7 @@ pub mod socket;
 pub mod status;
 pub mod sync;
 pub mod syscall;
+pub mod token;
 pub mod tpm;
 pub mod vulkan;
 pub mod width;

@@ -93,6 +93,7 @@ pub mod misc;
 pub mod modlock;
 pub mod names;
 pub mod normalize;
+pub mod ntbase;
 pub mod objsec;
 pub mod oem;
 pub mod path;

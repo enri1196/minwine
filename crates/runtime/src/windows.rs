@@ -376,6 +376,14 @@ pub(crate) fn deliver_events(ui: &mut Desktop, events: Vec<Event>, now: u64, hol
             WindowEvent::Clipboard { own: true, .. } => {}
             WindowEvent::Close(hwnd) => {
                 let Ok(w) = ui.windows.get(hwnd) else { continue };
+                // The compositor dismissed the popup of a tooltip or a combo
+                // box's list, as some do when another program gets the focus.
+                // Windows closes neither window then, and WM_CLOSE's default
+                // would destroy it for good: only its picture is gone, until
+                // it is shown again and gets a new popup. A menu ends (D370).
+                if w.geo.popup_of != 0 {
+                    continue;
+                }
                 let tid = w.owner.tid;
                 let m = Message { hwnd, message: WM_CLOSE, time: now as u32, ..Message::default() };
                 let _ = ui.queues.post(tid, m, now);
@@ -1386,7 +1394,7 @@ impl<H: Host> Runtime<H> {
         if show == 0 {
             w.style &= !0x1000_0000;
             // A hidden window keeps no update region (D336).
-            w.validate(None);
+            w.validate_all();
             w.internal = false;
             w.frame = false;
         } else {
@@ -3458,6 +3466,52 @@ mod key_tests {
             panic!("the key")
         };
         assert_eq!(m.wparam, 0x42);
+    }
+
+    /// A close request the compositor makes: WM_CLOSE to a window of the
+    /// program's or to a menu (D370), nothing to a tooltip or a combo box's
+    /// list whose popup it dismissed. WM_CLOSE would destroy those.
+    #[test]
+    fn a_dismissed_popup_is_not_a_closed_window() {
+        let engine = Engine::new();
+        let mut ui = Desktop::default();
+        let ctx = CallCtx { pid: 1, tid: 2 };
+        ui.queues.create(ctx.tid, engine.ready_source());
+        let class = Class {
+            pid: 1,
+            instance: 1,
+            name: "p".into(),
+            proc: 1,
+            style: 0,
+            class_extra: Vec::new(),
+            window_extra: 0,
+            icon: 0,
+            cursor: 0,
+            brush: 0,
+            menu: 0,
+            small_icon: 0,
+            live: 0,
+            unicode: true,
+            system: false,
+        };
+        let atom = ui.windows.register(class).unwrap();
+        let mut window = |owner: u64| {
+            let h = ui.windows.reserve(atom, ctx, 0x8000_0000, 0, 0, 40, 30).unwrap();
+            let w = ui.windows.get_mut(h).unwrap();
+            w.phase = Phase::Live;
+            (w.geo.popup_of, w.geo.popup_live) = (owner, owner != 0);
+            h
+        };
+        let top = window(0);
+        let tip = window(top);
+        let frames: FrameMap = Default::default();
+        let closed = vec![WindowEvent::Close(tip), WindowEvent::Close(top)];
+        assert!(post_events(&mut ui, &frames, closed, 5).is_empty());
+        let mut next = || ui.queues.next(ctx.tid, Filter::default(), true, u32::MAX, 5, &(), &|_| true);
+        let Next::Message(m) = next() else { panic!("WM_CLOSE") };
+        assert_eq!((m.hwnd, m.message), (top, WM_CLOSE), "not the tip's");
+        assert_eq!(next(), Next::Empty);
+        assert!(ui.windows.get(tip).unwrap().geo.popup_live, "its native window is still there to be destroyed");
     }
 
     /// Raw keyboard input (D431): WM_INPUT before each key message (r2

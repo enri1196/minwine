@@ -1,0 +1,27 @@
+FAIL line 86: EtwEventSetInformation(h, SET_TRAITS, traits, sizeof traits) == 0
+    got 570, want 0
+FAIL line 115: EtwEventWriteEx(h, &event, 0, 0, NULL, NULL, 0, NULL) == ERROR_INVALID_HANDLE
+    got 0, want 6
+FAIL line 116: EtwEventUnregister(h) == ERROR_INVALID_HANDLE
+    got 0, want 6
+FAIL line 119: EtwUnregisterTraceGuids(h) == 0
+    got 6, want 0
+FAIL line 120: EtwUnregisterTraceGuids(h) == ERROR_INVALID_PARAMETER
+    got 6, want 57
+FAIL line 121: EtwUnregisterTraceGuids(0) == ERROR_INVALID_PARAMETER
+    got 6, want 57
+FAIL line 126: EtwGetTraceLoggerHandle(NULL) == (TRACEHANDLE)-1
+    got ffffffff, want ffffffffffffffff
+FAIL line 131: EtwGetTraceEnableFlags(node.HistoricalContext) == 0
+    got 5, want 0
+FAIL line 132: GetLastError() == ERROR_INVALID_HANDLE
+    got 0, want 6
+FAIL line 134: EtwGetTraceEnableLevel(node.HistoricalContext) == 0
+    got 4, want 0
+FAIL line 135: GetLastError() == ERROR_INVALID_HANDLE
+    got 0, want 6
+FAIL line 137: EtwTraceMessage(1, 0x10000, &provider, 1, NULL) == ERROR_INVALID_PARAMETER
+    got 6, want 57
+FAIL line 139: va(1, 0x10000, NULL) == ERROR_INVALID_PARAMETER
+    got 6, want 57
+56 checks, 13 failed

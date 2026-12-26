@@ -32,6 +32,8 @@ pe-core = { path = "../crates/pe-core" }
 heap-core = { path = "../crates/heap-core" }
 manifest = { path = "../crates/manifest" }
 com = { path = "../crates/com" }
+# P14 (D1318): compound files, property sets and moniker paths, for ole32.dll.
+ole-core = { path = "../crates/ole-core" }
 shell = { path = "../crates/shell" }
 commdlg = { path = "../crates/commdlg" }
 inet = { path = "../crates/inet" }

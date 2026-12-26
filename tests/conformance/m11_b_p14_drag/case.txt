@@ -1,0 +1,9 @@
+# M11 (tests/guest-progs/m11_b_p14_drag.c):
+# DoDragDrop's calls of a drop target and of the source: the keys, the point
+# (a POINTL by value) and the effect (D373). It needs a visible window.
+# Self-checking: it must exit 0 (D49).
+exe = m11_b_p14_drag.exe
+since = M11
+oracle = no
+profiles = nested-wayland
+timeout-seconds = 60

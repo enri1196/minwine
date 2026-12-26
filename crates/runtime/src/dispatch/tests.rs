@@ -678,6 +678,7 @@ mod atoms;
 mod audio;
 mod dinput;
 mod gamepad;
+mod gdi_text;
 mod uniscribe;
 mod windows;
 mod write_watch;

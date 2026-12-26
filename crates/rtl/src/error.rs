@@ -15,6 +15,7 @@ const TABLE: &[(u32, u32)] = &[
     (0x0000_0000, 0),           // SUCCESS
     (0x0000_0102, 1460),        // TIMEOUT -> ERROR_TIMEOUT
     (0x0000_0103, 997),         // PENDING -> ERROR_IO_PENDING
+    (0x0000_0106, 1300),        // NOT_ALL_ASSIGNED (D1301)
     (0x0000_0107, 1301),        // SOME_NOT_MAPPED
     (0x0000_010B, 745),         // NOTIFY_CLEANUP -> ERROR_NOTIFY_CLEANUP (D297)
     (0x0000_010C, 1022),        // NOTIFY_ENUM_DIR -> ERROR_NOTIFY_ENUM_DIR (D297)
@@ -75,6 +76,7 @@ const TABLE: &[(u32, u32)] = &[
     (0xC000_005A, 1307),        // INVALID_OWNER -> ERROR_INVALID_OWNER (D844)
     (0xC000_005B, 1308),        // INVALID_PRIMARY_GROUP (D1281)
     (0xC000_005C, 1309),        // NO_IMPERSONATION_TOKEN (D909)
+    (0xC000_005D, 1310),        // CANT_DISABLE_MANDATORY (D1301, inferred from the names)
     (0xC000_0060, 1313),        // NO_SUCH_PRIVILEGE (D1281)
     (0xC000_0061, 1314),        // PRIVILEGE_NOT_HELD
     (0xC000_0077, 1336),        // INVALID_ACL -> ERROR_INVALID_ACL (D307)
@@ -171,6 +173,8 @@ const TABLE: &[(u32, u32)] = &[
     (0xC000_0275, 4390),  // NOT_A_REPARSE_POINT (D302)
     (0xC000_0276, 4393),  // IO_REPARSE_TAG_INVALID -> ERROR_REPARSE_TAG_INVALID (D833)
     (0xC000_0278, 4392),  // IO_REPARSE_DATA_INVALID -> ERROR_INVALID_REPARSE_DATA (D833)
+    (0xC000_02B3, 629),   // CANT_ENABLE_DENY_ONLY (D1301, inferred from the names)
+    (0xC000_0446, 1299),  // INVALID_LABEL (D1301, inferred from the names)
     (0xC000_050B, 4395),  // REPARSE_POINT_ENCOUNTERED (D1120, inferred from the names)
     (0xC000_0716, 123),   // INVALID_IDN_NORMALIZATION -> ERROR_INVALID_NAME (D1116, inferred)
     (0xC000_0717, 1113),  // NO_UNICODE_TRANSLATION -> ERROR_NO_UNICODE_TRANSLATION (D1116, inferred)
@@ -221,6 +225,8 @@ mod tests {
         assert_eq!(dos_error(0xC000_00A3), 21, "an unusable share catalog (D294)");
         assert_eq!(dos_error(0xC000_0278), 4392, "an empty symlink target (D833)");
         assert_eq!(dos_error(0xC000_0056), 5, "a delete pending (D292)");
+        assert_eq!(dos_error(0xC000_005D), 1310, "a mandatory group disabled (D1301)");
+        assert_eq!(dos_error(0xC000_02B3), 629, "a deny-only group enabled (D1301)");
         assert_eq!(dos_error(0x0000_010B), 745, "a notify request cleaned up (D297)");
         assert_eq!(dos_error(0x0000_010C), 1022, "a notify overflow (D297)");
         assert_eq!(dos_error(0xC007_0005), 5, "FACILITY_WIN32 error");

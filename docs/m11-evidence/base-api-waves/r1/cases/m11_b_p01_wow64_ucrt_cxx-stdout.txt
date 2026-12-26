@@ -1,0 +1,10 @@
+rtti-down yes
+rtti-across yes
+rtti-refused yes
+rtti-null yes
+rtti-to-void yes
+rtti-null-to-void yes
+rtti-typeid yes
+typeof-thrown yes
+typeof-base yes
+typeof-other yes

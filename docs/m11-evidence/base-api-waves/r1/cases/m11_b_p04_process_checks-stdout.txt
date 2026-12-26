@@ -1,0 +1,5 @@
+FAIL line 245: RtlCreateUserProcess(&image, 0, p, NULL, NULL, NULL, FALSE, NULL, (HANDLE)(LONG_PTR)-4, &c) == ST_NOT_SUPPORTED
+    got c0000008, want c00000bb
+FAIL line 248: RtlCreateUserProcessEx(&image, p, FALSE, &job, &c) == ST_NOT_SUPPORTED
+    got c0000024, want c00000bb
+72 checks, 2 failed

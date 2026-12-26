@@ -23,6 +23,7 @@ mod context;
 mod icb;
 mod info;
 mod native;
+mod token;
 mod window;
 
 use guest_mem::{GuestMemory, GuestMemoryExt, GuestPtr};
@@ -258,6 +259,33 @@ fn plan(nr: Sysno) -> Plan {
         // SECURITY_QUALITY_OF_SERVICE has no pointers.
         S::NtImpersonateThread => &[V, V, V],
         S::NtAccessCheck => &[Sd, V, V, V, V, V, V, V],
+        // PRIVILEGE_SET has no pointers, nor has SECURITY_QUALITY_OF_SERVICE.
+        S::NtDuplicateToken => &[V, V, Oa, V, V, H],
+        S::NtPrivilegeCheck | S::NtCompareTokens => &[V, V, V],
+        S::NtImpersonateAnonymousToken => &[V],
+        S::NtCreateDirectoryObjectEx => &[H, V, Oa, V, V],
+        S::NtCreateSymbolicLinkObject => &[H, V, Oa, Us],
+        S::NtSetInformationSymbolicLink => &[V, V, V, V],
+        // OBJECT_BOUNDARY_DESCRIPTOR has no pointers.
+        S::NtCreatePrivateNamespace | S::NtOpenPrivateNamespace => &[H, V, Oa, V],
+        S::NtMakeTemporaryObject | S::NtMakePermanentObject | S::NtDeletePrivateNamespace => &[V],
+        S::NtCompareObjects => &[V, V],
+        S::NtSuspendProcess | S::NtResumeProcess => &[V],
+        S::NtCreateProcessStateChange | S::NtCreateThreadStateChange => &[H, V, Oa, V, V],
+        S::NtChangeProcessState | S::NtChangeThreadState => &[V, V, V, V, V, V],
+        S::NtQueryEaFile => &[V, Io, V, V, V, V, V, V, V],
+        S::NtSetEaFile => &[V, Io, V, V],
+        S::NtCreateMailslotFile => &[H, V, Oa, Io, V, V, V, V],
+        S::NtAllocateReserveObject => &[H, Oa, V],
+        S::NtExtendSection => &[V, V],
+        S::NtOpenSession => &[H, V, Oa],
+        S::NtNotifyChangeSession => &[V, V, V, V, V, V, V, V],
+        S::NtAcquireProcessActivityReference => &[H, V, V],
+        S::NtSetInformationToken
+        | S::NtFilterToken
+        | S::NtAdjustGroupsToken
+        | S::NtAccessCheckByType
+        | S::NtAccessCheckByTypeResultList => return Plan::Special,
         S::NtCreateKeyedEvent => &[H, V, Oa, V],
         S::NtOpenKeyedEvent | S::NtOpenDirectoryObject | S::NtOpenSymbolicLinkObject => &[H, V, Oa],
         S::NtWaitForKeyedEvent | S::NtReleaseKeyedEvent => &[V, V, V, V],
@@ -782,6 +810,10 @@ fn special(nr: Sysno, t: &mut Thunk<'_>) -> Result<(), NtStatus> {
         S::NtQueryDirectoryObject => native::query_directory(t),
         S::NtQueryOpenSubKeysEx => native::open_subkeys(t),
         S::NtQueryInformationToken => info::token(t),
+        S::NtSetInformationToken => token::set(t),
+        S::NtFilterToken => token::filter(t),
+        S::NtAdjustGroupsToken => token::adjust_groups(t),
+        S::NtAccessCheckByType | S::NtAccessCheckByTypeResultList => token::check_by_type(t),
         S::NtQueryMutant => info::mutant(t),
         S::MinwineWindow => window::window(t),
         _ => Err(NtStatus::NOT_IMPLEMENTED),
@@ -879,3 +911,5 @@ fn finish_one(f: &Fixup, status: NtStatus, ctx: &Ctx, mem: &dyn GuestMemory) -> 
 mod native_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod token_tests;
