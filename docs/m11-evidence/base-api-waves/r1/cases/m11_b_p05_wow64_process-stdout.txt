@@ -1,0 +1,113 @@
+twins: ok
+status 0xc0000022, not 0xc0000034: NtFindAtom(name, bytes, &a): FAIL
+status 0xc0000022, not 0x00000000: NtAddAtom(name, bytes, &a): FAIL
+a string atom: FAIL
+status 0xc0000022, not 0x00000000: NtAddAtomEx(upper, bytes, &b, 0): FAIL
+status 0xc0000022, not 0x00000000: NtFindAtom(upper, bytes, &c): FAIL
+one atom, case aside: ok
+kernel32's table: ok
+status 0xc0000022, not 0x00000000: NtQueryInformationAtom(a, 0, &info, sizeof info, &need): FAIL
+its name: FAIL
+observe basic size: 0xffffffda
+observe flags: 0x6b
+status 0xc0000022, not 0xc0000004: NtQueryInformationAtom(a, 0, &info, 4, NULL): FAIL
+status 0xc0000022, not 0xc0000023: NtQueryInformationAtom(a, 0, &info, 6 + 2 * fit + 2, &need): FAIL
+the length: FAIL
+the part: ok
+observe the size asked for: 0xffffffda
+status 0xc0000022, not 0x00000000: NtQueryInformationAtom(a, 0, &info, 6 + 2 * fit + 2, &need): FAIL
+the length: FAIL
+the part: FAIL
+observe the size asked for: 0xffffffda
+status 0xc0000022, not 0x00000000: NtQueryInformationAtom(a, 0, &info, 6 + 2 * fit + 2, &need): FAIL
+the length: FAIL
+the part: FAIL
+observe the size asked for: 0xffffffda
+status 0xc0000022, not 0xc0000005: NtQueryInformationAtom(a, 0, (void *)at, 64, NULL): FAIL
+status 0xc0000022, not 0xc0000005: NtQueryInformationAtom(0, 1, (void *)at, 64, &need): FAIL
+status 0xc0000022, not 0xc0000005: NtQueryInformationAtom(0, 1, list, sizeof list, (void *)at): FAIL
+status 0xc0000022, not 0xc0000005: NtQueryInformationAtom(a, 0, (void *)at, 64, NULL): FAIL
+status 0xc0000022, not 0xc0000005: NtQueryInformationAtom(0, 1, (void *)at, 64, &need): FAIL
+status 0xc0000022, not 0xc0000005: NtQueryInformationAtom(0, 1, list, sizeof list, (void *)at): FAIL
+status 0xc0000022, not 0xc0000005: NtQueryInformationAtom(a, 0, (void *)at, 64, NULL): FAIL
+status 0xc0000022, not 0xc0000005: NtQueryInformationAtom(0, 1, (void *)at, 64, &need): FAIL
+status 0xc0000022, not 0xc0000005: NtQueryInformationAtom(0, 1, list, sizeof list, (void *)at): FAIL
+status 0xc0000022, not 0xc0000005: NtQueryInformationAtom(a, 0, (void *)at, 64, NULL): FAIL
+status 0xc0000022, not 0xc0000005: NtQueryInformationAtom(0, 1, (void *)at, 64, &need): FAIL
+status 0xc0000022, not 0xc0000005: NtQueryInformationAtom(0, 1, list, sizeof list, (void *)at): FAIL
+status 0xc0000022, not 0xc0000005: NtQueryInformationAtom(a, 0, (void *)at, 64, NULL): FAIL
+status 0xc0000022, not 0xc0000005: NtQueryInformationAtom(0, 1, (void *)at, 64, &need): FAIL
+status 0xc0000022, not 0xc0000005: NtQueryInformationAtom(0, 1, list, sizeof list, (void *)at): FAIL
+status 0xc0000022, not 0xc0000005: NtQueryInformationAtom(a, 0, (void *)at, 64, NULL): FAIL
+status 0xc0000022, not 0xc0000005: NtQueryInformationAtom(0, 1, (void *)at, 64, &need): FAIL
+status 0xc0000022, not 0xc0000005: NtQueryInformationAtom(0, 1, list, sizeof list, (void *)at): FAIL
+status 0xc0000022, not 0xc0000005: NtQueryInformationAtom(a, 0, (void *)at, 64, NULL): FAIL
+status 0xc0000022, not 0xc0000005: NtQueryInformationAtom(0, 1, (void *)at, 64, &need): FAIL
+status 0xc0000022, not 0xc0000005: NtQueryInformationAtom(0, 1, list, sizeof list, (void *)at): FAIL
+status 0xc0000022, not 0xc0000005: NtQueryInformationAtom(a, 0, (void *)at, 64, NULL): FAIL
+status 0xc0000022, not 0xc0000005: NtQueryInformationAtom(0, 1, (void *)at, 64, &need): FAIL
+status 0xc0000022, not 0xc0000005: NtQueryInformationAtom(0, 1, list, sizeof list, (void *)at): FAIL
+NtQueryInformationAtom(a, 7, &info, sizeof info, NULL): ok
+status 0xc0000022, not 0x00000000: NtQueryInformationAtom(0, 1, list, sizeof list, &need): FAIL
+in the list: FAIL
+status 0xc0000022, not 0xc0000004: NtQueryInformationAtom(0, 1, list, 4, NULL): FAIL
+status 0xc0000022, not 0x00000000: NtDeleteAtom(a): FAIL
+status 0xc0000022, not 0x00000000: NtFindAtom(name, bytes, &c): FAIL
+status 0xc0000022, not 0x00000000: NtDeleteAtom(a): FAIL
+status 0xc0000022, not 0xc0000034: NtFindAtom(name, bytes, &c): FAIL
+status 0xc0000022, not 0xc0000008: NtDeleteAtom(a): FAIL
+status 0xc0000022, not 0xc0000008: NtQueryInformationAtom(a, 0, &info, sizeof info, NULL): FAIL
+status 0xc0000022, not 0x00000000: NtAddAtom(L"#4711", 10, &a): FAIL
+status 0xc0000022, not 0x00000000: NtAddAtom((const WCHAR *)(ULONG_PTR)4712, 0, &b): FAIL
+integer atoms: FAIL
+status 0xc0000022, not 0x00000000: NtQueryInformationAtom(a, 0, &info, sizeof info, NULL): FAIL
+an integer atom's name: FAIL
+status 0xc0000022, not 0xc0000005: NtAddAtom(gone, 10, &a): FAIL
+observe empty name: 0xc0000022
+observe odd length: 0xc0000022
+observe flag 1: 0xc000000d
+twins: ok
+start child: ok
+NtSuspendProcess(pi.hProcess): ok
+two suspensions: ok
+still suspended: ok
+NtResumeProcess(pi.hProcess): ok
+the child ran: ok
+NtSuspendProcess(event): ok
+NtSuspendProcess(STALE_HANDLE): ok
+NtResumeProcess(STALE_HANDLE): ok
+NtSuspendProcess(weak): ok
+start child: ok
+of_process(&s, all, NULL, pi.hProcess, 0): ok
+process(s, pi.hProcess, 0, NULL, 0, 0): ok
+suspended by the object: FAIL
+held by the object: ok
+observe another process: 0xc000000d
+CloseHandle(s) ? OK : -1: ok
+the child ran when the object went: ok
+the thread runs: ok
+of_thread(&s, all, NULL, t, 0): ok
+observe resume first: 0xc000000d
+thread(s, t, 0, NULL, 0, 0): ok
+the thread stands: ok
+thread(s, t, 1, NULL, 0, 0): ok
+the thread goes on: ok
+thread(s, t, 0, NULL, 0, 0): ok
+thread(s, t, 0, NULL, 0, 0): ok
+the thread stands again: ok
+a second handle: ok
+the object lives: ok
+the last close resumes: ok
+of_thread(&s, 0x100000, NULL, t, 0): ok
+thread(s, t, 0, NULL, 0, 0): ok
+of_thread(&s, all, NULL, t, 0): ok
+process(s, GetCurrentProcess(), 0, NULL, 0, 0): ok
+thread(event, t, 0, NULL, 0, 0): ok
+thread(STALE_HANDLE, t, 0, NULL, 0, 0): ok
+thread(s, STALE_HANDLE, 0, NULL, 0, 0): ok
+status 0x00000000, not 0xc000000d: thread(s, t, 9, NULL, 0, 0): FAIL
+of_thread(NULL, all, NULL, t, 0): ok
+of_thread(&none, all, NULL, event, 0): ok
+observe reserved: 0xc000000d
+the thread ends: ok
+failures: 57

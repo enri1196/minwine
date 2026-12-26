@@ -1,0 +1,57 @@
+"%d|%i|%u": 16 -7|42|4000000000\0000
+"%5d|%-5d|%05d|%+d|% d": 25    42|42   |00042|+42| 42\0000
+"%x|%X|%#x|%#X|%o|%#o": 30 beef|BEEF|0xbeef|0XBEEF|10|010\0000
+"%.3d|%8.3d|%.0d|%*d|%-*d|%.*d": 26 005|     005||   1|1   |01\0000
+"%hd|%hu|%ld|%lu": 8 1|1|-5|5\0000
+"%I64d|%I64x|%I32d|%I64u": 45 -5000000000|123456789|-3|18446744073709551615\0000
+"%s|%ls|%hs|%S": 23 wide|wide|narrow|narrow\0000
+"%8s|%-8s|%.2s|%8.2s": 29      abc|abc     |ab|      ab\0000
+"%c|%C|%hc|%lc|%3c|%-3c|": 16 a|b|c|d|  e|f  |\0000
+"%f|%.2f|%8.1f|%-8.1f|%08.1f|%+.0f": 43 1.500000|2.25|    -3.5|3.5     |000003.5|+7\0000
+"%e|%.2E|%.0e|%#.0e": 38 1.234568e+004|1.23E-004|5e+000|5.e+000\0000
+"%g|%g|%G|%#g|%.3g": 38 0.0001|1e+010|1E-010|2.00000|1.23e+003\0000
+"%%|100%%": 6 %|100%\0000
+"no conversion": 13 no conversion\0000
+"": 0 \0000
+abc%nd: -1  DIFFERS
+%n -1 -1
+exact room: 3 abc\0000
+_swprintf_p_l: 5 x-5-x\0000
+_swprintf_p_l: 3 5 x\0000
+swscanf ints: 4 12 -31 15 255
+_swscanf_l widths: 3 12 56 -5000000000
+swscanf floats: 2 15.000 -2.250
+swscanf words: 2 one\0000\2323 two\0000\2323
+swscanf narrow: 3 one\00#w## t
+swscanf sets: 3 abc\0000\2323 123\0000\2323 at 8
+swscanf none: 0 0 1
+swscanf literal: 1 0
+swscanf_s: 3 one\0000\2323 two\0000\2323 7
+_swscanf_s_l: 2 x yz\0000\2323
+sscanf: 5 12 31 abc\00# de## 2.50
+sscanf sizes: 4 one\0000\2323 5000000000 -3 ff
+wcsftime %a|%A|%b|%B: 24 Sat|Saturday|Jan|January\0000
+wcsftime %c|%x|%X: 35 01/01/00 03:04:05|01/01/00|03:04:05\0000
+wcsftime %d|%H|%I|%j|%m|%M|%p|%S: 24 01|03|03|001|01|04|AM|05\0000
+wcsftime %U|%w|%W|%y|%Y|%%: 17 00|6|00|00|2000|%\0000
+wcsftime %#d|%#H|%#I|%#j|%#m|%#M|%#S|%#U|%#w|%#W|%#y|%#Y: 26 1|3|3|1|1|4|5|0|6|0|0|2000\0000
+wcsftime %#c: 35 Saturday, January 01, 2000 03:04:05\0000
+wcsftime %#x: 26 Saturday, January 01, 2000\0000
+wcsftime plain: 5 plain\0000
+wcsftime %a|%A|%b|%B: 23 Sun|Sunday|Dec|December\0000
+wcsftime %c|%x|%X: 35 12/31/00 23:59:59|12/31/00|23:59:59\0000
+wcsftime %d|%H|%I|%j|%m|%M|%p|%S: 24 31|23|11|366|12|59|PM|59\0000
+wcsftime %U|%w|%W|%y|%Y|%%: 17 53|0|52|00|2000|%\0000
+wcsftime %#d|%#H|%#I|%#j|%#m|%#M|%#S|%#U|%#w|%#W|%#y|%#Y: 36 31|23|11|366|12|59|59|53|0|52|0|2000\0000
+wcsftime %#c: 34 Sunday, December 31, 2000 23:59:59\0000
+wcsftime %#x: 25 Sunday, December 31, 2000\0000
+wcsftime plain: 5 plain\0000
+wcsftime %a|%A|%b|%B: 19 Sun|Sunday|Jul|July\0000
+wcsftime %c|%x|%X: 35 07/04/99 12:00:00|07/04/99|12:00:00\0000
+wcsftime %d|%H|%I|%j|%m|%M|%p|%S: 24 04|12|12|185|07|00|PM|00\0000
+wcsftime %U|%w|%W|%y|%Y|%%: 17 27|0|26|99|1999|%\0000
+wcsftime %#d|%#H|%#I|%#j|%#m|%#M|%#S|%#U|%#w|%#W|%#y|%#Y: 33 4|12|12|185|7|0|0|27|0|26|99|1999\0000
+wcsftime %#c: 30 Sunday, July 04, 1999 12:00:00\0000
+wcsftime %#x: 21 Sunday, July 04, 1999\0000
+wcsftime plain: 5 plain\0000
+_strdate and _strtime are GetLocalTime's: yes
