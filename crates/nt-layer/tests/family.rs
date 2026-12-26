@@ -249,7 +249,8 @@ fn three_generations_survive_the_first_exiting_first() {
         .unwrap();
     let status = g1.wait().unwrap();
     assert!(status.success(), "generation 1: {status:?}");
-    let done = |n: &str| dir.join(n).exists();
+    // Written, not only created: a report is there for a moment without its text.
+    let done = |n: &str| std::fs::metadata(dir.join(n)).is_ok_and(|m| m.len() > 0);
     let ok = poll(Duration::from_secs(20), || done("g2-ok") && done("g3-ok"));
     if !ok {
         // Kill exactly the members this test started, then fail.
