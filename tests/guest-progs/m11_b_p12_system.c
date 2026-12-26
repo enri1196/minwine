@@ -78,7 +78,8 @@ static void broadcasts(void) {
     to = BSM_APPLICATIONS;
     check("query, denied", BroadcastSystemMessageExW(BSF_QUERY, &to, message, 11, 22, &info) == 0);
     check("the denying window is told", info.hwnd == second && counts(0, 1));
-    check("query without a BSMINFO", BroadcastSystemMessage(BSF_QUERY, &to, message, 11, 22) == 0);
+    long(WINAPI * plain)(DWORD, DWORD *, UINT, WPARAM, LPARAM) = USER32(long(WINAPI *)(DWORD, DWORD *, UINT, WPARAM, LPARAM), "BroadcastSystemMessage");
+    check("query without a BSMINFO, by the name without A or W", plain(BSF_QUERY, &to, message, 11, 22) == 0);
     counts(0, 0);
     answer = TRUE;
 

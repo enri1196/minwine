@@ -126,6 +126,8 @@ static void names(void) {
     GetModuleFileNameA(NULL, ma, MAX_PATH);
     check("GetWindowModuleFileNameW", GetWindowModuleFileNameW(main_window, w, MAX_PATH) == (UINT)lstrlenW(m) && !lstrcmpW(w, m));
     check("GetWindowModuleFileNameA", GetWindowModuleFileNameA(main_window, a, MAX_PATH) == (UINT)lstrlenA(ma) && !lstrcmpA(a, ma));
+    UINT(WINAPI * module)(HWND, char *, UINT) = USER32(UINT(WINAPI *)(HWND, char *, UINT), "GetWindowModuleFileName");
+    check("without A or W: A", module(main_window, a, MAX_PATH) == (UINT)lstrlenA(ma) && !lstrcmpA(a, ma));
 }
 
 static HANDLE ready, go;
@@ -331,6 +333,7 @@ static void actions(void) {
     DWORD info[16] = {40};
     FAILS("GetAltTabInfoW: no ALT+TAB window", USER32(AltTabW, "GetAltTabInfoW")(main_window, -1, info, NULL, 0), ERROR_INVALID_PARAMETER);
     FAILS("GetAltTabInfoA: a bad window", USER32(AltTabW, "GetAltTabInfoA")(h, -1, info, NULL, 0), ERROR_INVALID_WINDOW_HANDLE);
+    FAILS("GetAltTabInfo: a bad window", USER32(AltTabW, "GetAltTabInfo")(h, -1, info, NULL, 0), ERROR_INVALID_WINDOW_HANDLE);
 }
 
 void entry(void) {
