@@ -5,6 +5,11 @@
 // OleSetClipboard, read with user32's functions, by OleGetClipboard on the
 // same thread and on another one, flushed, replaced and taken away; and
 // OleDuplicateData. Its texts and objects are its own.
+//
+// Native run r1 (51923981536, D1333) confirms what is before OleInitialize;
+// it ended at OleGetClipboard(NULL), which Windows does not survive and is
+// not called here. The media a list has, the owner's class and the size of
+// DataObject are the probe `ole`'s of the same run. The rest is Learn's.
 #include "m11_b_p14_data.h"
 
 static UINT count_formats(void) {
@@ -107,13 +112,12 @@ static void read_all(IDataObject *got, const char *who) {
     IEnumFORMATETC *list = NULL;
     result(SAY("its formats"), IDataObject_EnumFormatEtc(got, DATADIR_GET, &list), S_OK);
     int seen = 0;
-    const DWORD flat = TYMED_HGLOBAL | TYMED_ISTREAM, media[4] = {flat, flat, flat | TYMED_ISTORAGE, TYMED_GDI};
     FORMATETC all[5];
     data_list(all);
     while (list && IEnumFORMATETC_Next(list, 1, &f, NULL) == S_OK)
         for (int i = 0; i < 4; i++)
-            seen |= (all[i].cfFormat == f.cfFormat && f.tymed == media[i] && f.dwAspect == DVASPECT_CONTENT) << i;
-    check(SAY("lists four, each with every medium it can be had on"), seen == 15);
+            seen |= (all[i].cfFormat == f.cfFormat && f.tymed == all[i].tymed && f.dwAspect == DVASPECT_CONTENT) << i;
+    check(SAY("lists four, each on the medium it was offered on"), seen == 15);
     if (list)
         IEnumFORMATETC_Release(list);
 #undef SAY
@@ -151,18 +155,17 @@ static DWORD WINAPI holder(void *arg) {
     return 0;
 }
 
-int main(void) {
-    Data d = {{&data_vt}, 1}, e = {{&data_vt}, 1};
-    IDataObject *got = NULL;
-    STGMEDIUM m = {0};
-    FORMATETC f;
-    data_formats();
+static Data d = {{&data_vt}, 1}, e = {{&data_vt}, 1};
+static HWND w;
 
+static void before(void) {
     result("OleSetClipboard before OleInitialize", OleSetClipboard(&d.data), CO_E_NOTINITIALIZED);
-    result("OleFlushClipboard before OleInitialize", OleFlushClipboard(), CO_E_NOTINITIALIZED);
+    result("OleFlushClipboard before OleInitialize", OleFlushClipboard(), E_FAIL);
     check("the object was left alone", d.refs == 1 && !d.enums);
-    OleInitialize(NULL);
-    result("OleGetClipboard to NULL", OleGetClipboard(NULL), E_INVALIDARG);
+}
+
+static void set_and_read(void) {
+    IDataObject *got = NULL;
     result("OleFlushClipboard with nothing set", OleFlushClipboard(), S_OK);
 
     result("OleSetClipboard", OleSetClipboard(&d.data), S_OK);
@@ -174,8 +177,18 @@ int main(void) {
     check("the formats are there", IsClipboardFormatAvailable(cf_block) && IsClipboardFormatAvailable(cf_stream) &&
                                        IsClipboardFormatAvailable(cf_storage) && IsClipboardFormatAvailable(CF_BITMAP));
     check("so is DataObject", IsClipboardFormatAvailable(RegisterClipboardFormatW(L"DataObject")));
-    HWND owner = GetClipboardOwner();
+    HWND owner = GetClipboardOwner(), noted = NULL;
+    WCHAR class[40] = L"";
     check("a window of this thread owns it", owner && GetWindowThreadProcessId(owner, NULL) == GetCurrentThreadId());
+    GetClassNameW(owner, class, 40);
+    check("of OLE's class", !wcscmp(class, L"CLIPBRDWNDCLASS"));
+    HGLOBAL own = raw(RegisterClipboardFormatW(L"DataObject"));
+    if (own && GlobalSize(own) == sizeof noted) {
+        noted = *(HWND *)GlobalLock(own);
+        GlobalUnlock(own);
+    }
+    check("DataObject is as long as a window", own && GlobalSize(own) == sizeof noted);
+    check("and has it (inferred)", noted == owner);
 
     check("user32 gets the block", block_is(raw(cf_block), block_text));
     check("the object was asked once", d.gets == 1);
@@ -187,8 +200,12 @@ int main(void) {
     check("what it gives is not the object itself", got && got != &d.data);
     if (got) {
         read_all(got, "same thread");
-        result("setting data is refused", IDataObject_SetData(got, &f, &m, FALSE), E_NOTIMPL);
-        IDataObject_Release(got);
+        STGMEDIUM m = {.tymed = TYMED_HGLOBAL, .hGlobal = block_of("set", 4)};
+        FORMATETC f = etc(cf_block, TYMED_HGLOBAL);
+        observe("setting data", (unsigned long)IDataObject_SetData(got, &f, &m, FALSE));
+        observe("the object was asked to", (unsigned long)d.sets);
+        ReleaseStgMedium(&m);
+        DROP(got);
     }
     on_thread(other_thread, "another thread");
 
@@ -199,14 +216,18 @@ int main(void) {
     result("OleGetClipboard after it", OleGetClipboard(&got), S_OK);
     if (got) {
         read_all(got, "flushed");
-        IDataObject_Release(got);
+        DROP(got);
     }
     check("the object was not asked", d.gets == gets);
+}
 
+static void replaced(void) {
+    IDataObject *got = NULL;
+    FORMATETC f;
     result("another object", OleSetClipboard(&e.data), S_OK);
     result("replaced by the first", OleSetClipboard(&d.data), S_OK);
     check("the other is released", e.refs == 1 && d.refs > 1);
-    HWND w = CreateWindowExW(0, L"STATIC", L"", 0, 0, 0, 1, 1, HWND_MESSAGE, NULL, NULL, NULL);
+    w = CreateWindowExW(0, L"STATIC", L"", 0, 0, 0, 1, 1, HWND_MESSAGE, NULL, NULL, NULL);
     OpenClipboard(w);
     EmptyClipboard();
     CloseClipboard();
@@ -219,9 +240,14 @@ int main(void) {
     result("OleGetClipboard of an empty one", OleGetClipboard(&got), S_OK);
     f = etc(CF_UNICODETEXT, TYMED_HGLOBAL);
     result("it has no text", IDataObject_QueryGetData(got, &f), DV_E_FORMATETC);
-    IDataObject_Release(got);
+    DROP(got);
+}
 
-    // What user32's functions put there.
+/// What user32's functions put there.
+static void plain(void) {
+    IDataObject *got = NULL;
+    STGMEDIUM m = {0};
+    FORMATETC f = etc(CF_UNICODETEXT, TYMED_HGLOBAL);
     OpenClipboard(w);
     EmptyClipboard();
     SetClipboardData(CF_UNICODETEXT, block_of(L"plain", 12));
@@ -236,10 +262,15 @@ int main(void) {
     ReleaseStgMedium(&m);
     f.dwAspect = DVASPECT_ICON;
     check("not as an icon", FAILED(IDataObject_QueryGetData(got, &f)));
-    IDataObject_Release(got);
+    DROP(got);
+}
 
-    // A compound file that user32's functions put there: nothing says that it
-    // is one, and it can be had as a storage all the same.
+/// A compound file that user32's functions put there: nothing says that it
+/// is one, and it can be had as a storage all the same.
+static void raw_storage(void) {
+    IDataObject *got = NULL;
+    STGMEDIUM m = {0};
+    FORMATETC f;
     IStorage *made = NULL;
     ILockBytes *bytes = NULL;
     HGLOBAL inside = NULL;
@@ -263,9 +294,11 @@ int main(void) {
     result("but it is given", IDataObject_GetData(got, &f, &m), S_OK);
     check("with what it holds", m.tymed == TYMED_ISTORAGE && storage_is(m.pstg, block_text));
     ReleaseStgMedium(&m);
-    IDataObject_Release(got);
+    DROP(got);
+}
 
-    // The clipboard in someone else's hands.
+/// The clipboard in someone else's hands.
+static void held(void) {
     holding = CreateEventW(NULL, FALSE, FALSE, NULL);
     let_go = CreateEventW(NULL, FALSE, FALSE, NULL);
     OleSetClipboard(&d.data);
@@ -282,8 +315,10 @@ int main(void) {
     d.refuse = E_OUTOFMEMORY;
     check("a refused format is NULL", raw(cf_stream) == NULL);
     d.refuse = 0;
+}
 
-    // Copies.
+static void copies(void) {
+    STGMEDIUM m = {0};
     HGLOBAL h = block_of(block_text, sizeof block_text), copy = OleDuplicateData(h, cf_block, 0);
     check("a copied block", copy && copy != h && block_is(copy, block_text));
     copy = OleDuplicateData(h, CF_TEXT, GMEM_FIXED);
@@ -301,10 +336,25 @@ int main(void) {
     m.pUnkForRelease = NULL;
     ReleaseStgMedium(&m);
     check("ReleaseStgMedium deletes a bitmap", GetObjectW(bits2, sizeof b, &b) == 0);
+}
 
-    // OLE ends with the object still there: the data stays.
+/// OLE ends with the object still there: the data stays.
+static void end(void) {
     OleUninitialize();
     check("OleUninitialize releases the object", d.refs == 1);
     check("its data stays", block_is(raw(cf_block), block_text));
+}
+
+int main(void) {
+    data_formats();
+    part("before", before);
+    OleInitialize(NULL);
+    part("set-and-read", set_and_read);
+    part("replaced", replaced);
+    part("plain", plain);
+    part("raw-storage", raw_storage);
+    part("held", held);
+    part("copies", copies);
+    part("end", end);
     return finish();
 }

@@ -2,26 +2,24 @@
 // link: ole32
 //
 // M11, D1318, self-checking: what OLE notes in an object's storage: class, user type and clipboard format, the convert bit;
-// and texts and classes in streams. The functions Learn has no page for
-// (ReadOleStg and the string streams) are checked as minwine's own answers.
+// and classes in streams. Learn has no page for ReadOleStg.
+//
+// Native run r1 (51923981536, D1333) confirms all up to `write-class-stm`. It
+// ended at WriteStringStream, another function without a page: its first
+// argument is no IStream, and nothing is said here of it and ReadStringStream.
 #include "m11_b_p14.h"
 
 HRESULT WINAPI ReadOleStg(IStorage *, DWORD *, DWORD *, DWORD *, IMoniker **, IStream **);
 HRESULT WINAPI WriteOleStg(IStorage *, IOleObject *, DWORD, IStream **);
-HRESULT WINAPI ReadStringStream(IStream *, LPOLESTR *);
-HRESULT WINAPI WriteStringStream(IStream *, LPCOLESTR);
 
 static const CLSID class = {0x5a17c0de, 1, 2, {3, 4, 5, 6, 7, 8, 9, 10}};
 
-int main(void) {
-    IStorage *s;
-    IStream *t;
+static void in_storage(void) {
+    IStorage *s = NULL;
     CLSID c;
     CLIPFORMAT cf, mine;
-    LPOLESTR name;
+    LPOLESTR name = NULL;
     DWORD flags = 9, update = 9, reserved = 9;
-    LARGE_INTEGER start = {{0}};
-    CoInitialize(NULL);
     result("create", StgCreateDocfile(NULL, STGM_READWRITE | STGM_SHARE_EXCLUSIVE | STGM_CREATE | STGM_DELETEONRELEASE, 0, &s),
            S_OK);
     memset(&c, 1, sizeof c);
@@ -52,27 +50,26 @@ int main(void) {
     result("write-ole", WriteOleStg(s, NULL, 0, NULL), S_OK);
     result("read-ole", ReadOleStg(s, &flags, &update, &reserved, NULL, NULL), S_OK);
     check("ole", flags == 0 && update == 0 && reserved == 0);
+    DROP(s);
+}
 
+static void in_stream(void) {
+    IStream *t = NULL;
+    CLSID c;
+    LARGE_INTEGER start = {{0}};
     CreateStreamOnHGlobal(NULL, TRUE, &t);
     result("write-class-stm", WriteClassStm(t, &class), S_OK);
-    result("write-string", WriteStringStream(t, L"drawer"), S_OK);
-    result("write-no-string", WriteStringStream(t, NULL), S_OK);
     IStream_Seek(t, start, STREAM_SEEK_SET, NULL);
     result("read-class-stm", ReadClassStm(t, &c), S_OK);
     check("stream-class", IsEqualCLSID(&c, &class));
-    result("read-string", ReadStringStream(t, &name), S_OK);
-    check("string", name && !wcscmp(name, L"drawer"));
-    CoTaskMemFree(name);
-    result("read-no-string", ReadStringStream(t, &name), S_OK);
-    check("no-string", name == NULL);
     result("class-past-end", ReadClassStm(t, &c), STG_E_READFAULT);
-    // A length of more than the stream has.
-    IStream_Seek(t, start, STREAM_SEEK_SET, NULL);
-    IStream_Write(t, "\xff\xff\xff\x7f", 4, NULL);
-    IStream_Seek(t, start, STREAM_SEEK_SET, NULL);
-    result("long-string", ReadStringStream(t, &name), STG_E_READFAULT);
-    IStream_Release(t);
-    IStorage_Release(s);
+    DROP(t);
+}
+
+int main(void) {
+    CoInitialize(NULL);
+    part("in-storage", in_storage);
+    part("in-stream", in_stream);
     CoUninitialize();
     return finish();
 }

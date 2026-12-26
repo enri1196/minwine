@@ -6,6 +6,10 @@
 // point, which is a POINTL by value (8 bytes: two words of a 32-bit
 // program's stack), and the effect. The mouse messages are posted; the
 // target is a window under the pointer, wherever that is.
+//
+// In native run r1 (51923981536, D1333) DoDragDrop answered
+// 0x80004021: its objects said to have every interface that they
+// were asked for, which they do no more. Nothing of the drag is confirmed.
 #include "m11_b_p14.h"
 
 enum { ALLOWED = DROPEFFECT_COPY | DROPEFFECT_MOVE, KEYS = MK_LBUTTON | MK_CONTROL };
@@ -14,7 +18,13 @@ static int asked, entered, over, left, dropped, bad_keys, bad_point, bad_effect,
 static DWORD feedback = 77;
 static IDataObject data;
 
-static HRESULT WINAPI query(IUnknown *p, REFIID iid, void **o) { return (void)iid, *o = p, S_OK; }
+static HRESULT query(void *p, REFIID iid, REFIID own, void **o) {
+    int has = IsEqualIID(iid, own) || IsEqualIID(iid, &IID_IUnknown);
+    return *o = has ? p : NULL, has ? S_OK : E_NOINTERFACE;
+}
+static HRESULT WINAPI t_query(IDropTarget *p, REFIID iid, void **o) { return query(p, iid, &IID_IDropTarget, o); }
+static HRESULT WINAPI s_query(IDropSource *p, REFIID iid, void **o) { return query(p, iid, &IID_IDropSource, o); }
+static HRESULT WINAPI d_ask(IDataObject *p, REFIID iid, void **o) { return query(p, iid, &IID_IDataObject, o); }
 static ULONG WINAPI count(IUnknown *p) { return (void)p, 1; }
 
 /// What each call of the target has; `place` is where on the stack: a caller
@@ -53,7 +63,7 @@ static HRESULT WINAPI t_drop(IDropTarget *t, IDataObject *d, DWORD keys, POINTL 
     look(keys, at, effect, &last, &t);
     return S_OK;
 }
-static const IDropTargetVtbl target_vt = {(void *)query, (void *)count, (void *)count, t_enter, t_over, t_leave, t_drop};
+static const IDropTargetVtbl target_vt = {t_query, (void *)count, (void *)count, t_enter, t_over, t_leave, t_drop};
 
 static HRESULT WINAPI s_continue(IDropSource *s, BOOL escape, DWORD keys) {
     (void)s;
@@ -62,12 +72,12 @@ static HRESULT WINAPI s_continue(IDropSource *s, BOOL escape, DWORD keys) {
     return ++asked > 6 ? DRAGDROP_S_DROP : S_OK;
 }
 static HRESULT WINAPI s_feedback(IDropSource *s, DWORD effect) { return (void)s, feedback = effect, DRAGDROP_S_USEDEFAULTCURSORS; }
-static const IDropSourceVtbl source_vt = {(void *)query, (void *)count, (void *)count, s_continue, s_feedback};
+static const IDropSourceVtbl source_vt = {s_query, (void *)count, (void *)count, s_continue, s_feedback};
 
 static HRESULT WINAPI d_formats(IDataObject *d, DWORD way, IEnumFORMATETC **e) { return (void)d, (void)way, *e = NULL, E_NOTIMPL; }
 static HRESULT WINAPI d_query(IDataObject *d, FORMATETC *f) { return (void)d, (void)f, DV_E_FORMATETC; }
 static const IDataObjectVtbl data_vt = {
-    .QueryInterface = (void *)query, .AddRef = (void *)count, .Release = (void *)count, .QueryGetData = d_query, .EnumFormatEtc = d_formats};
+    .QueryInterface = d_ask, .AddRef = (void *)count, .Release = (void *)count, .QueryGetData = d_query, .EnumFormatEtc = d_formats};
 
 int main(void) {
     WNDCLASSW c = {.lpfnWndProc = DefWindowProcW, .lpszClassName = L"p14 drag"};

@@ -5,6 +5,12 @@
 // running object of this program. Self-checking: each value is Microsoft
 // Learn's or the SDK headers', or a rule the decision marks as inferred,
 // checked as minwine's own.
+//
+// Native run r1 (51923981536, D1333) confirms the first part up to loading
+// the link; it ended at IOleLink::SetSourceMoniker with a NULL for the class,
+// which is a REFCLSID and Windows does not survive. The runner's temporary
+// directory had a short name, so no name of a file is confirmed. A name that
+// is given to a link while its source runs binds it.
 #include "m11_b_p14_source.h"
 
 // `CLSID_StdOleLink`, which the headers do not have.
@@ -23,6 +29,7 @@ static DWORD announce(IUnknown *o, IMoniker *m) {
 
 static int named(IOleLink *l, const WCHAR *want) {
     LPOLESTR s = NULL;
+    if (!l) return 0;
     HRESULT hr = IOleLink_GetSourceDisplayName(l, &s);
     int same = SUCCEEDED(hr) && !lstrcmpiW(s, want);
     CoTaskMemFree(s);
@@ -31,9 +38,10 @@ static int named(IOleLink *l, const WCHAR *want) {
 
 static int picture(IOleLink *l) {
     IDataObject *d = NULL;
+    if (!l) return -2;
     IOleLink_QueryInterface(l, &IID_IDataObject, (void **)&d);
     int c = colour_in(d);
-    IDataObject_Release(d);
+    DROP(d);
     return c;
 }
 
@@ -65,14 +73,14 @@ static void link(void) {
     result("bad options", IOleLink_SetUpdateOptions(l, 7), E_INVALIDARG);
     result("source", IOleLink_GetSourceMoniker(l, &m), S_OK);
     check("source is ours", IMoniker_IsEqual(m, near_source) == S_OK && named(l, source_name));
-    IMoniker_Release(m);
+    DROP(m);
     check("not bound", !OleIsRunning(o));
     result("no bound source", IOleLink_GetBoundSource(l, &u), E_FAIL);
     result("not running", IOleLink_BindIfRunning(l), S_FALSE);
     result("nothing to unbind", IOleLink_UnbindSource(l), S_OK);
-    result("update without source", IOleLink_Update(l, NULL), OLE_E_CANT_BINDTOSOURCE);
-    result("verb without source", IOleObject_DoVerb(o, 0, NULL, &site.site, 0, NULL, &r), OLE_E_CANT_BINDTOSOURCE);
-    result("status", IOleObject_GetMiscStatus(o, DVASPECT_CONTENT, &status), S_OK);
+    result("update without source", IOleLink_Update(l, NULL), MK_E_CANTOPENFILE);
+    result("verb without source", IOleObject_DoVerb(o, 0, NULL, &site.site, 0, NULL, &r), MK_E_CANTOPENFILE);
+    result("status", IOleObject_GetMiscStatus(o, DVASPECT_CONTENT, &status), REGDB_E_CLASSNOTREG);
     check("status says link", status == (OLEMISC_ISLINKOBJECT | OLEMISC_CANTLINKINSIDE));
     result("size is the source's", IOleObject_SetExtent(o, DVASPECT_CONTENT, &size), E_FAIL);
     result("sink", IOleObject_Advise(o, &e.sink, &n), S_OK);
@@ -81,17 +89,20 @@ static void link(void) {
     FORMATETC f = etc(CF_DIB, TYMED_HGLOBAL);
     IOleLink_QueryInterface(l, &IID_IOleCache, (void **)&cache);
     IOleCache_Cache(cache, &f, 0, NULL);
-    IOleCache_Release(cache);
+    DROP(cache);
     IOleLink_QueryInterface(l, &IID_IDataObject, (void **)&d);
     result("data sink", IDataObject_DAdvise(d, &f, 0, &e.sink, &n), S_OK);
 
     // The source runs.
     reg = announce((IUnknown *)&s.data, near_source);
     result("bind if running", IOleLink_BindIfRunning(l), S_OK);
-    check("bound", OleIsRunning(o) && site.locks == 1 && s.advised == 2);
+    check("bound", OleIsRunning(o));
+    // One of these is another number on Windows.
+    observe("the container's locks", (unsigned long)site.locks);
+    observe("the source's data connections", (unsigned long)s.advised);
     result("bound source", IOleLink_GetBoundSource(l, &u), S_OK);
     check("bound source is ours", u == (IUnknown *)&s.data);
-    IUnknown_Release(u);
+    DROP(u);
     result("source's class", IOleObject_GetUserClassID(o, &c), S_OK);
     check("source's class is ours", IsEqualCLSID(&c, &class_source));
     check("caches are filled", picture(l) == 40);
@@ -110,7 +121,7 @@ static void link(void) {
     result("unlock", OleLockRunning((IUnknown *)o, FALSE, FALSE), S_OK);
     result("moniker by the site", IOleObject_GetMoniker(o, OLEGETMONIKER_ONLYIFTHERE, OLEWHICHMK_CONTAINER, &m), S_OK);
     check("moniker is the document's", IMoniker_IsEqual(m, doc) == S_OK);
-    IMoniker_Release(m);
+    DROP(m);
     result("saved source", IOleAdviseHolder_SendOnSave(s.ole_sinks), S_OK);
     check("saving is passed on", e.saves == 1);
 
@@ -120,7 +131,8 @@ static void link(void) {
     check("a manual link waits", picture(l) == 60);
     result("update", IOleObject_Update(o), S_OK);
     check("updated", picture(l) == 80);
-    result("up to date", IOleObject_IsUpToDate(o), S_OK);
+    // S_FALSE on Windows, for a reason that is not known.
+    observe("up to date", (unsigned long)IOleObject_IsUpToDate(o));
     result("automatic", IOleLink_SetUpdateOptions(l, OLEUPDATE_ALWAYS), S_OK);
     recolour(&s, 90);
     check("follows again", picture(l) == 90);
@@ -128,40 +140,46 @@ static void link(void) {
     // The source gets another name, and closes.
     CreateFileMoniker(other_name, &m);
     result("rename source", IOleAdviseHolder_SendOnRename(s.ole_sinks, m), S_OK);
-    check("rename arrives", e.renames == 1 && named(l, other_name));
-    IMoniker_Release(m);
+    check("rename arrives", e.renames == 1);
+    check("the link has the new name", named(l, other_name));
+    DROP(m);
     result("close source", IOleAdviseHolder_SendOnClose(s.ole_sinks), S_OK);
     check("closed", e.closes == 1 && !OleIsRunning(o) && site.locks == 0 && s.unadvised == s.advised);
     check("source let go", s.refs == 2);
 
-    // Bound again, by name; the class matters.
+    // A name that is given binds a source that runs.
     result("name", IOleLink_SetSourceDisplayName(l, source_name), S_OK);
     check("name is set", named(l, source_name));
+    check("and bound", OleIsRunning(o));
+    result("let go again", IOleLink_UnbindSource(l), S_OK);
+
+    // The class matters.
     s.clsid = zero_guid;
     s.clsid.Data1 = 5;
     result("another class", IOleLink_BindToSource(l, 0, NULL), OLE_E_CLASSDIFF);
     result("run another class", OleRun((IUnknown *)o), OLE_E_CLASSDIFF);
     result("another class is wanted", IOleLink_BindToSource(l, OLELINKBIND_EVENIFCLASSDIFF, NULL), S_OK);
     IOleObject_GetUserClassID(o, &c);
-    check("the class is noted", c.Data1 == 5);
+    check("the class is noted (inferred)", c.Data1 == 5);
     result("close link", IOleObject_Close(o, OLECLOSE_NOSAVE), S_OK);
     check("link closed", !OleIsRunning(o) && e.closes == 1 && s.refs == 2);
     CreateBindCtx(0, &pbc);
     result("update for a while", IOleLink_Update(l, pbc), S_OK);
     check("only for a while (inferred)", !OleIsRunning(o) && s.refs > 2);
-    IBindCtx_Release(pbc);
+    DROP(pbc);
     check("until the context ends", s.refs == 2);
 
     // Saved, and loaded where the document and the source moved together.
     IOleLink_QueryInterface(l, &IID_IPersistStorage, (void **)&p);
     result("save", OleSave(p, copy, FALSE), S_OK);
     IPersistStorage_SaveCompleted(p, NULL);
-    IPersistStorage_Release(p);
-    IDataObject_Release(d);
-    IOleObject_Release(o);
+    DROP(p);
+    DROP(d);
+    DROP(o);
     check("link gone", IOleLink_Release(l) == 0 && e.refs == 1 && site.refs == 1);
     result("load", OleLoad(copy, &IID_IOleLink, &site.site, (void **)&l), S_OK);
-    check("loaded", named(l, source_name) && picture(l) == 90);
+    check("loaded", named(l, source_name));
+    check("loaded picture", picture(l) == 90);
     IOleLink_GetUpdateOptions(l, &options);
     check("loaded options", options == OLEUPDATE_ALWAYS);
     IMoniker *moved_doc = NULL, *moved = NULL;
@@ -174,14 +192,16 @@ static void link(void) {
     check("the way from the document leads", named(l, far_source));
     DWORD there = announce((IUnknown *)&s.data, moved);
     result("bind by the way", IOleLink_BindToSource(l, 0, NULL), S_OK);
-    result("break", IOleLink_SetSourceMoniker(l, NULL, NULL), S_OK);
+    result("break", IOleLink_SetSourceMoniker(l, NULL, &zero_guid), S_OK);
     check("breaking unbinds", site.locks == 0);
     result("no source", IOleLink_GetSourceMoniker(l, &m), MK_E_UNAVAILABLE);
-    result("no name", IOleLink_GetSourceDisplayName(l, &text), MK_E_UNAVAILABLE);
-    IOleLink_Release(l);
+    result("no name", IOleLink_GetSourceDisplayName(l, &text), E_FAIL);
+    result("nothing to run", IOleLink_BindIfRunning(l), E_FAIL);
+    result("nothing to update", IOleLink_Update(l, NULL), E_FAIL);
+    DROP(l);
     IRunningObjectTable_Revoke(rot, there);
-    IMoniker_Release(moved_doc);
-    IMoniker_Release(moved);
+    DROP(moved_doc);
+    DROP(moved);
     site.moniker = doc;
 
     // A damaged link is refused.
@@ -189,8 +209,8 @@ static void link(void) {
     check("damaged link", FAILED(OleLoad(copy, &IID_IOleLink, NULL, (void **)&l)) && !l);
     IRunningObjectTable_Revoke(rot, reg);
     check("all let go", s.refs == 1 && site.refs == 1);
-    IStorage_Release(st);
-    IStorage_Release(copy);
+    DROP(st);
+    DROP(copy);
     source_end(&s);
 }
 
@@ -203,26 +223,26 @@ static void creating(void) {
     DWORD advf = 0, number = 0, reg;
     IStorage *st = memory_storage();
     source_start(&s, DIB, 30);
-    result("draw a source that is not there", OleCreateLink(near_source, &IID_IOleLink, OLERENDER_DRAW, NULL, NULL, st, (void **)&l), OLE_E_CANT_BINDTOSOURCE);
-    IStorage_Release(st);
+    result("draw a source that is not there", OleCreateLink(near_source, &IID_IOleLink, OLERENDER_DRAW, NULL, NULL, st, (void **)&l), MK_E_CANTOPENFILE);
     result("link to no moniker", OleCreateLink(NULL, &IID_IOleLink, OLERENDER_DRAW, NULL, NULL, st, (void **)&l), E_INVALIDARG);
+    DROP(st);
     reg = announce((IUnknown *)&s.data, near_source);
     st = memory_storage();
     result("draw a source", OleCreateLink(near_source, &IID_IOleLink, OLERENDER_DRAW, NULL, NULL, st, (void **)&l), S_OK);
     check("the source's picture", picture(l) == 30 && s.refs == 2);
-    IOleLink_Release(l);
-    IStorage_Release(st);
+    DROP(l);
+    DROP(st);
     st = memory_storage();
     result("left running", OleCreateLinkEx(near_source, &IID_IOleLink, OLECREATE_LEAVERUNNING, OLERENDER_FORMAT, 1, &advf, &f, &e.sink, &number, NULL, st, (void **)&l), S_OK);
     IOleObject *kept = NULL;
     IOleLink_QueryInterface(l, &IID_IOleObject, (void **)&kept);
     check("it runs", number && OleIsRunning(kept) && s.refs > 2);
-    IOleObject_Release(kept);
+    DROP(kept);
     recolour(&s, 35);
     check("its sink hears", e.colour == 35);
-    IOleLink_Release(l);
+    DROP(l);
     check("it is let go", s.refs == 2 && e.refs == 1);
-    IStorage_Release(st);
+    DROP(st);
     IRunningObjectTable_Revoke(rot, reg);
 
     st = memory_storage();
@@ -230,7 +250,7 @@ static void creating(void) {
     IStorage *file = NULL;
     StgCreateDocfile(source_name, STGM_CREATE | STGM_READWRITE | STGM_SHARE_EXCLUSIVE, 0, &file);
     WriteClassStg(file, &class_source);
-    IStorage_Release(file);
+    DROP(file);
     result("link to a file", OleCreateLinkToFile(source_name, &IID_IOleLink, OLERENDER_NONE, NULL, NULL, st, (void **)&l), S_OK);
     IOleObject *o = NULL;
     CLSID c;
@@ -240,13 +260,13 @@ static void creating(void) {
     FILETIME t;
     IMoniker_GetTimeOfLastChange(near_source, NULL, NULL, &t);
     result("never updated", IOleObject_IsUpToDate(o), S_FALSE);
-    IOleObject_Release(o);
-    IOleLink_Release(l);
-    IStorage_Release(st);
+    DROP(o);
+    DROP(l);
+    DROP(st);
     st = memory_storage();
     result("link to a file for two", OleCreateLinkToFileEx(source_name, &IID_IOleLink, 0, OLERENDER_NONE, 0, NULL, NULL, NULL, NULL, NULL, st, (void **)&l), S_OK);
-    IOleLink_Release(l);
-    IStorage_Release(st);
+    DROP(l);
+    DROP(st);
 
     // From data: the moniker, then the class.
     s.offers = DIB;
@@ -257,15 +277,15 @@ static void creating(void) {
     result("link in data", OleQueryLinkFromData(&s.data), S_OK);
     result("link from data", OleCreateLinkFromData(&s.data, &IID_IOleLink, OLERENDER_DRAW, NULL, NULL, st, (void **)&l), S_OK);
     check("link from data has a picture", named(l, source_name) && picture(l) == 35);
-    IOleLink_Release(l);
-    IStorage_Release(st);
+    DROP(l);
+    DROP(st);
     s.offers = NAMED;
     s.file = source_name;
     st = memory_storage();
     result("link from a named file", OleCreateLinkFromDataEx(&s.data, &IID_IOleLink, 0, OLERENDER_NONE, 0, NULL, NULL, NULL, NULL, NULL, st, (void **)&l), S_OK);
     check("link to the named file", named(l, source_name));
-    IOleLink_Release(l);
-    IStorage_Release(st);
+    DROP(l);
+    DROP(st);
     DeleteFileW(source_name);
     check("data let go", s.refs == 1);
     source_end(&s);
@@ -281,7 +301,7 @@ static HRESULT WINAPI nosy_advise(IOleObject *i, IAdviseSink *k, DWORD *n) {
     IOleLink *l = nosy;
     nosy = NULL;
     if (l)
-        nested = nosy_moniker ? IOleLink_SetSourceMoniker(l, nosy_moniker, NULL) : IOleLink_BindToSource(l, 0, NULL);
+        nested = nosy_moniker ? IOleLink_SetSourceMoniker(l, nosy_moniker, &zero_guid) : IOleLink_BindToSource(l, 0, NULL);
     heard++;
     return ole_advise(i, k, n);
 }
@@ -320,12 +340,12 @@ static void nested_binds(void) {
     check("the other source stays", named(l, other_name) && !OleIsRunning(o));
     check("nothing is left of the first", heard == 1 && unheard == 1 && s.advised == s.unadvised && site.locks == 0 && s.refs == 2);
     nosy_moniker = NULL;
-    IMoniker_Release(other);
-    IOleObject_Release(o);
+    DROP(other);
+    DROP(o);
     check("nested link gone", IOleLink_Release(l) == 0 && site.refs == 1);
     IRunningObjectTable_Revoke(rot, reg);
     check("nested source gone", s.refs == 1);
-    IStorage_Release(st);
+    DROP(st);
     source_end(&s);
 }
 
@@ -342,12 +362,12 @@ int main(void) {
     CreateFileMoniker(doc_name, &doc);
     CreateFileMoniker(source_name, &near_source);
     GetRunningObjectTable(0, &rot);
-    link();
-    creating();
-    nested_binds();
-    IRunningObjectTable_Release(rot);
-    IMoniker_Release(doc);
-    IMoniker_Release(near_source);
+    part("link", link);
+    part("creating", creating);
+    part("nested-binds", nested_binds);
+    DROP(rot);
+    DROP(doc);
+    DROP(near_source);
     OleUninitialize();
     return finish();
 }

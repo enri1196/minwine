@@ -7,7 +7,7 @@
 typedef struct {
     IDataObject data;
     LONG refs;
-    int gets, queries, enums;
+    int gets, queries, enums, sets;
     HRESULT refuse;
     IDataAdviseHolder *holder;
 } Data;
@@ -132,6 +132,7 @@ static HRESULT WINAPI data_canonical(IDataObject *i, FORMATETC *f, FORMATETC *ou
     return DATA_S_SAMEFORMATETC;
 }
 static HRESULT WINAPI data_set(IDataObject *i, FORMATETC *f, STGMEDIUM *m, BOOL release) {
+    ((Data *)i)->sets++;
     return E_NOTIMPL;
 }
 
@@ -141,6 +142,9 @@ typedef struct {
     ULONG at;
 } List;
 static HRESULT WINAPI list_qi(IEnumFORMATETC *i, REFIID iid, void **out) {
+    *out = NULL;
+    if (!IsEqualIID(iid, &IID_IUnknown) && !IsEqualIID(iid, &IID_IEnumFORMATETC))
+        return E_NOINTERFACE;
     *out = i;
     IEnumFORMATETC_AddRef(i);
     return S_OK;

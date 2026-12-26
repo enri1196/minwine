@@ -5,6 +5,11 @@
 // editing: whose messages OleSetMenuDescriptor passes to the object's
 // window, and what IsAccelerator and OleTranslateAccelerator find. Its
 // menus, tables and messages are its own.
+//
+// Native run r1 (51923981536, D1333) had this program with windows for
+// messages only, where nothing reached the object's: whom each message is for
+// is Learn's, and not confirmed. The run ended at OleTranslateAccelerator
+// without a message, which Windows does not survive and is not called here.
 #include "m11_b_p14.h"
 
 static struct {
@@ -24,10 +29,11 @@ static LRESULT CALLBACK proc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
     return DefWindowProcW(w, m, wp, lp);
 }
 
-static HWND window(int i) {
+/// The frame, or the object's window in it; neither is shown.
+static HWND window(int i, HWND parent) {
     WNDCLASSW c = {.lpfnWndProc = proc, .lpszClassName = L"P14 menus"};
     RegisterClassW(&c);
-    HWND w = CreateWindowExW(0, L"P14 menus", L"", 0, 0, 0, 10, 10, HWND_MESSAGE, NULL, NULL, NULL);
+    HWND w = CreateWindowExW(0, L"P14 menus", L"", parent ? WS_CHILD : WS_OVERLAPPEDWINDOW, 0, 0, 300, 200, parent, NULL, NULL, NULL);
     SetWindowLongPtrW(w, GWLP_USERDATA, i);
     return w;
 }
@@ -58,8 +64,9 @@ static MSG key(UINT m, WPARAM wp) {
     return msg;
 }
 
-int main(void) {
-    HWND frame = window(0), object = window(1);
+static HWND frame, object;
+
+static void messages(void) {
     // File | Edit, Insert | Container | (none) | Window | Help
     HMENU bar = CreateMenu(), pop[6], inner = CreatePopupMenu();
     for (int i = 0; i < 6; i++) {
@@ -70,10 +77,14 @@ int main(void) {
     AppendMenuW(pop[1], MF_POPUP, (UINT_PTR)inner, L"more");
     OLEMENUGROUPWIDTHS widths = {{1, 2, 1, 0, 1, 1}};
 
-    check("no menu", OleCreateMenuDescriptor(NULL, &widths) == NULL);
-    HOLEMENU h = OleCreateMenuDescriptor(bar, &widths);
+    HOLEMENU h = OleCreateMenuDescriptor(NULL, &widths);
+    check("no menu is one too", h != NULL);
+    OleDestroyMenuDescriptor(h);
+    h = OleCreateMenuDescriptor(bar, &widths);
     check("a descriptor", h != NULL);
-    result("no frame window", OleSetMenuDescriptor(h, NULL, object, NULL, NULL), E_INVALIDARG);
+    result("no frame window", OleSetMenuDescriptor(h, NULL, object, NULL, NULL), OLE_E_INVALIDHWND);
+    SetMenu(frame, bar);
+    memset(seen, 0, sizeof seen);
     result("installed", OleSetMenuDescriptor(h, frame, object, NULL, NULL), S_OK);
 
     SendMessageW(frame, WM_INITMENU, (WPARAM)bar, 0);
@@ -105,8 +116,9 @@ int main(void) {
     check("the frame has them all again", seen[0].popups == 3 && seen[1].popups == popups);
     check("and its window procedure", (WNDPROC)GetWindowLongPtrW(frame, GWLP_WNDPROC) == proc);
     result("the descriptor freed", OleDestroyMenuDescriptor(h), S_OK);
+}
 
-    // -------------------------------------------------------- accelerators
+static void accelerators(void) {
     ACCEL keys[3] = {{FVIRTKEY, 'K', 31}, {0, 'q', 32}, {FVIRTKEY | FCONTROL, 'J', 33}};
     HACCEL table = CreateAcceleratorTableW(keys, 3);
     WORD cmd = 7;
@@ -120,7 +132,8 @@ int main(void) {
     m = key(WM_CHAR, 'K');
     check("a character that is only a key", !IsAccelerator(table, 3, &m, &cmd));
     m = key(WM_SYSCHAR, 'q');
-    check("a character with Alt (D409)", !IsAccelerator(table, 3, &m, &cmd));
+    // Unlike user32's TranslateAccelerator (D409).
+    check("a character with Alt", IsAccelerator(table, 3, &m, &cmd) && cmd == 32);
     m = key(WM_KEYUP, 'K');
     check("a key let go", !IsAccelerator(table, 3, &m, &cmd));
     m = key(WM_KEYDOWN, 'J');
@@ -137,8 +150,14 @@ int main(void) {
     f.answer = S_FALSE;
     result("the frame's answer", OleTranslateAccelerator(&f.frame, &info, &m), S_FALSE);
     m = key(WM_KEYDOWN, 'L');
-    check("another key", OleTranslateAccelerator(&f.frame, &info, &m) != S_OK && f.calls == 2);
-    observe("another key's answer", (unsigned long)OleTranslateAccelerator(&f.frame, &info, &m));
-    result("no message", OleTranslateAccelerator(&f.frame, &info, NULL), E_INVALIDARG);
+    result("another key", OleTranslateAccelerator(&f.frame, &info, &m), S_FALSE);
+    check("which is not the frame's", f.calls == 2);
+}
+
+int main(void) {
+    frame = window(0, NULL);
+    object = window(1, frame);
+    part("messages", messages);
+    part("accelerators", accelerators);
     return finish();
 }
