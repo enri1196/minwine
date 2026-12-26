@@ -119,11 +119,13 @@ pub fn acquire_exclusive<M: Memory>(m: &mut M, r: u64, thread: u64, wait: bool) 
     Acquired::Yes
 }
 
-/// `RtlReleaseResource`. A resource nobody holds stays as it is.
+/// `RtlReleaseResource`. A resource nobody holds is held afterwards: run r1
+/// shows that nobody gets it exclusively any more (D1330); that the count goes
+/// up, as for an exclusive holder, is inferred.
 pub fn release<M: Memory>(m: &mut M, r: u64) -> Wake {
     let left = match active(m, r) {
-        0 => return Wake::default(),
-        n => n - n.signum(),
+        n if n > 0 => n - 1,
+        n => n + 1,
     };
     set_active(m, r, left);
     if left != 0 {
@@ -195,10 +197,12 @@ mod tests {
         assert_eq!((active(&m, r), owner(&m, r)), (-3, 1));
         assert_eq!(acquire_shared(&mut m, r, 2, false), Acquired::No);
         assert_eq!(acquire_exclusive(&mut m, r, 2, false), Acquired::No);
-        for _ in 0..4 {
+        for _ in 0..3 {
             assert_eq!(release(&mut m, r), Wake::default());
         }
         assert_eq!((active(&m, r), owner(&m, r)), (0, 0));
+        assert_eq!(release(&mut m, r), Wake::default());
+        assert_eq!(acquire_exclusive(&mut m, r, 1, false), Acquired::No, "run r1");
     }
 
     #[test]

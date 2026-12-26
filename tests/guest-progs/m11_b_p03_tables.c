@@ -1,5 +1,6 @@
 // level: crt
 // link: ntdll
+// cflags: -fms-extensions
 // ntdll's private atom tables, handle tables and reader/writer resources
 // (D1275), as far as Wine has them and agrees with the rules there.
 
@@ -67,25 +68,22 @@ static void atom_tables(void) {
     add("empty", L"");
     add("integer", (WCHAR *)(ULONG_PTR)0xBFFF);
     add("null", NULL);
-    for (int i = 0; i < 256; i++)
+    for (int i = 0; i < 255; i++)
         longest[i] = L'k' + i % 7;
-    add("256 characters", longest);
-    longest[255] = 0;
     add("255 characters", longest);
     digits[0] = L'#';
     for (int i = 1; i < 310; i++)
         digits[i] = L'0';
     digits[310] = L'7';
     add("311 characters of a number", digits);
-    for (ULONG room = 0; room <= 12; room += 2)
+    // Room for 2 and 3 bytes is m11_b_p03_tables2's: Wine differs.
+    query(0xC000, 0);
+    for (ULONG room = 4; room <= 12; room += 2)
         query(0xC000, room);
     query(0xC000, 100);
     query(806, 100);
     query(0, 100);
     query(0xCFFF, 100);
-    ULONG usage = 0;
-    printf("no name: %08lx", RtlQueryAtomInAtomTable(atoms, 0xC000, &usage, NULL, NULL, NULL));
-    printf(" %lu\n", usage);
     printf("delete: %08lx %08lx %08lx\n", RtlDeleteAtomFromAtomTable(atoms, 0xC000),
            RtlDeleteAtomFromAtomTable(atoms, 0xC000), RtlDeleteAtomFromAtomTable(atoms, 0xC000));
     printf("delete integer: %08lx, zero: %08lx\n", RtlDeleteAtomFromAtomTable(atoms, 5),
@@ -117,7 +115,6 @@ static void atom_tables(void) {
     }
     printf("added %s, found %s\n", added == 2000 ? "all" : "not all", same_name == 2000 ? "all" : "not all");
     printf("destroy: %08lx\n", RtlDestroyAtomTable(atoms));
-    printf("null table: %08lx %08lx\n", RtlDestroyAtomTable(NULL), RtlAddAtomToAtomTable(NULL, L"a", NULL));
 }
 
 // The strides are powers of two.
@@ -230,8 +227,8 @@ static void resources(void) {
 }
 
 int main(void) {
-    atom_tables();
-    handle_tables();
-    resources();
-    return 0;
+    STEP(atom_tables());
+    STEP(handle_tables());
+    STEP(resources());
+    return steps_raised;
 }

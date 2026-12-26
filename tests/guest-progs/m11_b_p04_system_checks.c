@@ -57,10 +57,15 @@ static LARGE_INTEGER at(SHORT year, SHORT month, SHORT day, SHORT hour) {
 
 static void times(void) {
     FIELDS f = {1, 1, 1, 1, 1, 1, 1, 5};
-    LARGE_INTEGER t = {.QuadPart = -(((25LL * 60 + 1) * 60 + 2) * 1000 + 3) * 10000};
+    LARGE_INTEGER t = {.QuadPart = (((25LL * 60 + 1) * 60 + 2) * 1000 + 3) * 10000};
     RtlTimeToElapsedTimeFields(&t, &f);
-    CHECK(f.Year == 0 && f.Month == 0 && f.Day == -1 && f.Hour == -1 && f.Minute == -1 && f.Second == -2 &&
-          f.Milliseconds == -3);
+    CHECK(f.Year == 0 && f.Month == 0 && f.Day == 1 && f.Hour == 1 && f.Minute == 1 && f.Second == 2 &&
+          f.Milliseconds == 3);
+    // Minus a second, as run r1 has it: the milliseconds are 32 bits without
+    // a sign.
+    t.QuadPart = -10000000;
+    RtlTimeToElapsedTimeFields(&t, &f);
+    CHECK(f.Day == 0 && f.Hour == 1193 && f.Minute == 2 && f.Second == 46 && f.Milliseconds == 296);
     EQUAL(f.Weekday, 5); // left as it was (Wine too)
 
     // The last Sunday of October 2026 is the 25th, 2027's the 31st.

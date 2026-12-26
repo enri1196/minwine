@@ -90,19 +90,32 @@ static void ports(void) {
     EQUAL(RtlIpv6StringToAddressExW(L"2001:db8::9", &v6, &scope, &port), 0);
     EQUAL(port, 0);
     EQUAL(scope, 0);
+    // Run r1's, where Wine refuses them: a scope with zeroes in front, and a
+    // port that is empty or 0 behind the bracket.
+    port = 0xEEEE;
+    EQUAL(RtlIpv6StringToAddressExW(L"fe80::5%007", &v6, &scope, &port), 0);
+    CHECK(scope == 7 && !port);
+    static const WCHAR *const no_port[] = {L"[fe80::5]:", L"[fe80::5]:0"};
+    for (size_t i = 0; i < COUNT(no_port); i++) {
+        port = 0xEEEE, scope = 77;
+        EQUAL(RtlIpv6StringToAddressExW(no_port[i], &v6, &scope, &port), 0);
+        CHECK(!scope && !port);
+    }
     // Learn: the plain form ends at the character after the address, whatever
     // follows it (Wine fails here).
     const WCHAR *end = NULL;
     EQUAL(RtlIpv4StringToAddressW(L"203.0.113.9:0", TRUE, &end, &v4), 0);
     CHECK(end && !lstrcmpW(end, L":0"));
     EQUAL(RtlIpv6StringToAddressW(L"2001:db8::0x7.0.0.1", &end, &v6), 0);
-    CHECK(end && !lstrcmpW(end, L"x7.0.0.1") && !((UCHAR *)&v6)[15]);
-    // Inferred, for Wine does otherwise: a hexadecimal part's low 32 bits
-    // count, and a group too long is passed over.
-    EQUAL(RtlIpv4StringToAddressW(L"203.0x500000007", FALSE, &end, &v4), 0);
-    CHECK(end && !*end && !memcmp(&v4, "\xCB\0\0\x07", 4));
+    CHECK(end && !lstrcmpW(end, L"x7.0.0.1") && ((UCHAR *)&v6)[15] == 7);
+    // Run r1's, where Wine does otherwise: a part of more than 32 bits is
+    // refused at the digit too much, and after a group too long the end is not
+    // stored.
+    EQUAL(RtlIpv4StringToAddressW(L"203.0x500000007", FALSE, &end, &v4), ST_INVALID_PARAMETER);
+    CHECK(end && !lstrcmpW(end, L"7"));
+    end = NULL;
     EQUAL(RtlIpv6StringToAddressW(L"fedcb::9", &end, &v6), ST_INVALID_PARAMETER);
-    CHECK(end && !lstrcmpW(end, L"::9"));
+    CHECK(!end);
 }
 
 static void guids(void) {

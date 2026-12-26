@@ -5,6 +5,7 @@
 #include <windows.h>
 #include <stdio.h>
 #include <string.h>
+#include "m11_guard.h"
 
 #define NT(type) __declspec(dllimport) type NTAPI
 
@@ -157,6 +158,7 @@ __attribute__((unused)) static void quiet(const char *name, int ok) {
 }
 
 __attribute__((unused)) static int finish(void) {
+    fails += steps_raised;
     printf("%s\n", fails ? "FAILED" : "all ok");
     return fails != 0;
 }

@@ -14,7 +14,8 @@
 //!   `RtlDestroyHeap` can release them.
 //! - A fixed-size heap (not `HEAP_GROWABLE`, with a reserve size) is one
 //!   segment of that size and has no large blocks, so requests that do not
-//!   fit fail, as on Windows.
+//!   fit fail, as on Windows. Its size classes go up to [`FIXED_LARGE`] in a
+//!   64-bit process.
 //! - Once process exit has begun ([`Heap::begin_exit`]) nothing is released:
 //!   a free or a destroy succeeds, and the memory keeps its contents (D1079).
 //!
@@ -89,6 +90,11 @@ pub const SEGMENT: u64 = 4 << 20;
 pub const MAX_SEGMENT: u64 = 256 << 20;
 /// The largest block served from a size class.
 pub const LARGE: u64 = 512 << 10;
+/// The largest block, header included, of a fixed-size heap in a 64-bit
+/// process: "slightly less than 1,024 KB" (Learn, `HeapCreate`); run r1 has one
+/// of half a megabyte and a bit (D1330), and that the slight difference is a
+/// page is inferred. In a 32-bit process it is [`LARGE`].
+pub const FIXED_LARGE: u64 = (1 << 20) - 0x1000;
 /// Requests above this fail (`MAXIMUM_ALLOCATION` on a 64-bit Windows is
 /// about the address space; this bounds the guest's single requests).
 pub const MAX_REQUEST: u64 = 1 << 40;
@@ -106,13 +112,12 @@ const CACHED: u64 = 4;
 
 /// Small classes: 16 * n bytes for n in 2..=64, index n.
 const SMALL_MAX: u64 = 1024;
-/// Then 4 classes per power of two from 2^10 to 2^19.
-const CLASSES: usize = 65 + 9 * 4;
+/// Then 4 classes per power of two from 2^10 to 2^20; those above 2^19 are
+/// a fixed-size heap's.
+const CLASSES: usize = 65 + 10 * 4;
 
 nt_types::abi_struct! {
-    // The offsets heap.rs had as `H_*` consts (`H_MAGIC` 0 to `H_FIRST_USED`
-    // 56, `H_LOCK` 64, `H_FREE` 80, `H_LAYOUT` 888, `H_SIZE` 896).
-    #[layout(size = 896, no_padding)]
+    #[layout(size = 928, no_padding)]
     /// The heap header, at the heap's base: the heap handle is its address
     /// (D688 rule 4), and it lies in memory the program can reach and other
     /// threads touch. Reached by address only, word by word through
@@ -140,7 +145,7 @@ nt_types::abi_struct! {
         /// The layout sequence (D393): odd while the segment list or the
         /// current segment changes, so [`Heap::cacheable`] can check ownership
         /// without the lock; odd for good once process exit has begun (D1079).
-        layout: u64 = 888,
+        layout: u64 = 920,
     }
 }
 
@@ -196,7 +201,6 @@ const HEADER: u64 = size_of::<BlockHeader>() as u64;
 const H_SIZE: u64 = size_of::<HeapHeader>() as u64;
 /// Where blocks start in the first segment.
 const FIRST_BLOCK: u64 = H_SIZE.next_multiple_of(HEADER);
-const _: () = assert!(FIRST_BLOCK == 896, "blocks start where they did");
 const SEGMENT_HEADER: u64 = size_of::<SegmentHeader>() as u64;
 const LARGE_HEADER: u64 = size_of::<LargeHeader>() as u64;
 
@@ -487,8 +491,9 @@ impl Heap {
             return None;
         }
         let total = (size + HEADER).next_multiple_of(HEADER);
-        if total > LARGE {
-            if self.fixed(m) {
+        let fixed = total > LARGE && self.fixed(m);
+        if total > if fixed && m.highest() > u32::MAX.into() { FIXED_LARGE } else { LARGE } {
+            if fixed {
                 return None;
             }
             let reservation = (total + LARGE_HEADER).next_multiple_of(0x1000);
@@ -1156,12 +1161,12 @@ mod tests {
 
     #[test]
     fn classes_cover_every_size() {
-        for total in (16..=LARGE).step_by(16) {
+        for total in (16..=1 << 20).step_by(16) {
             let (c, size) = class_of(total);
             assert!(c < CLASSES && size >= total && size == class_size(c), "{total}");
             assert!(size - total < total / 4 + 32, "waste bounded for {total}");
         }
-        assert_eq!(class_of(LARGE).0, CLASSES - 1);
+        assert_eq!(class_of(1 << 20).0, CLASSES - 1);
     }
 
     /// D393: blocks a thread's cache holds are free for every operation of
@@ -1588,6 +1593,12 @@ mod tests {
         let h = create(&mut m, 0, 0x1_0000).unwrap();
         assert_eq!(h.alloc(&mut m, 0, 0x2_0000), None, "more than the heap");
         assert_eq!(h.alloc(&mut m, 0, LARGE), None, "no large blocks");
+        // Run r1's 64-bit half a megabyte and a bit.
+        let h2 = create(&mut m, 0, 1 << 20).unwrap();
+        assert_eq!(h2.alloc(&mut m, 0, 1 << 20), None);
+        let block = h2.alloc(&mut m, 0, LARGE).unwrap();
+        assert!(h2.free(&mut m, block));
+        assert_eq!(h2.alloc(&mut m, 0, LARGE + 0x100), Some(block));
         let mut n = 0;
         while h.alloc(&mut m, 0, 1000).is_some() {
             n += 1;

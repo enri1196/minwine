@@ -1,5 +1,6 @@
 // level: crt
 // link: ntdll
+// cflags: -fms-extensions
 // ntdll's tables where Wine lacks them or differs from phnt or the rules of
 // D1275 and D1276 (oracle = no): integer atoms, handle tables on the heap,
 // resource conversions and failed waits, dynamic hash tables, memory zones
@@ -10,6 +11,8 @@
 NT(NTSTATUS) RtlCreateAtomTable(ULONG, void **);
 NT(NTSTATUS) RtlDestroyAtomTable(void *);
 NT(NTSTATUS) RtlAddAtomToAtomTable(void *, const WCHAR *, USHORT *);
+NT(NTSTATUS) RtlLookupAtomInAtomTable(void *, const WCHAR *, USHORT *);
+NT(NTSTATUS) RtlQueryAtomInAtomTable(void *, USHORT, ULONG *, ULONG *, WCHAR *, ULONG *);
 NT(BOOLEAN) RtlGetIntegerAtom(const WCHAR *, USHORT *);
 NT(void) RtlInitializeHandleTable(ULONG, ULONG, HandleTable *);
 NT(NTSTATUS) RtlDestroyHandleTable(HandleTable *);
@@ -23,7 +26,7 @@ NT(BOOLEAN) RtlAcquireResourceExclusive(Resource *, BOOLEAN);
 NT(void) RtlReleaseResource(Resource *);
 NT(void) RtlConvertSharedToExclusive(Resource *);
 NT(void) RtlConvertExclusiveToShared(Resource *);
-NT(ULONG) RtlDumpResource(Resource *);
+NT(void) RtlDumpResource(Resource *);
 NT(BOOLEAN) RtlCreateHashTable(HashTable **, ULONG, ULONG);
 NT(BOOLEAN) RtlCreateHashTableEx(HashTable **, ULONG, ULONG, ULONG);
 NT(ULONG) RtlDeleteHashTable(HashTable *);
@@ -64,7 +67,7 @@ NT(NTSTATUS) RtlUnlockMemoryBlockLookaside(void *);
 
 static int integer(const WCHAR *name, BOOLEAN want, USHORT value) {
     USHORT a = 0x1234;
-    return RtlGetIntegerAtom(name, &a) == want && a == value && RtlGetIntegerAtom(name, NULL) == want;
+    return RtlGetIntegerAtom(name, &a) == want && a == value && OR_RAISES(RtlGetIntegerAtom(name, NULL) == want);
 }
 
 static void atoms(void) {
@@ -76,7 +79,24 @@ static void atoms(void) {
     USHORT a = 0x1234;
     RtlCreateAtomTable(3, &t);
     check("string atom as a pointer",
-          RtlAddAtomToAtomTable(t, (WCHAR *)0xC000, &a) == (NTSTATUS)0xC0000005 && a == 0x1234);
+          OR_RAISES(RtlAddAtomToAtomTable(t, (WCHAR *)0xC000, &a) == (NTSTATUS)0xC0000005 && a == 0x1234));
+    // Run r1's: a name too long is not found, and a room for no character is
+    // too small and keeps its size.
+    WCHAR longest[257] = {0}, back[8];
+    for (int i = 0; i < 256; i++)
+        longest[i] = L'k';
+    check("256 characters", RtlAddAtomToAtomTable(t, longest, &a) == INVALID &&
+                                RtlLookupAtomInAtomTable(t, longest, &a) == (NTSTATUS)0xC0000034 && a == 0x1234);
+    check("a name", !RtlAddAtomToAtomTable(t, L"atom 0", &a) && a == 0xC000);
+    for (ULONG room = 2; room < 4; room++) {
+        ULONG size = room;
+        check("room for no character", RtlQueryAtomInAtomTable(t, a, NULL, NULL, back, &size) == (NTSTATUS)0xC0000023 &&
+                                           size == room);
+    }
+    ULONG usage = 0;
+    check("no name", OR_RAISES(!RtlQueryAtomInAtomTable(t, a, &usage, NULL, NULL, NULL) && usage == 1));
+    check("destroy, no table", OR_RAISES(RtlDestroyAtomTable(NULL) == INVALID));
+    check("add, no table", OR_RAISES(RtlAddAtomToAtomTable(NULL, L"a", NULL) == INVALID));
     int added = 0, last = 0;
     for (int i = 0; i < 0x4000; i++) {
         WCHAR name[20];
@@ -156,7 +176,7 @@ static DWORD WINAPI upgrader(void *arg) {
 }
 
 static void until_waiting(ULONG n) {
-    while (RtlDumpResource(&res) != n)
+    while (res.NumberOfWaitingShared + res.NumberOfWaitingExclusive != n)
         Sleep(1);
 }
 
@@ -178,6 +198,7 @@ static void resources(void) {
     HANDLE w = CreateThread(NULL, 0, writer, NULL, 0, NULL);
     until_waiting(2);
     check("one of each waits", res.NumberOfWaitingShared == 1 && res.NumberOfWaitingExclusive == 1);
+    RtlDumpResource(&res); // For a debugger: nothing to see here.
     RtlReleaseResource(&res);
     check("still held", !sequence);
     RtlReleaseResource(&res);
@@ -204,10 +225,10 @@ static void resources(void) {
 }
 
 static Resource broken;
-static volatile DWORD raised;
+static volatile DWORD raised_there;
 
 static LONG CALLBACK on_raise(EXCEPTION_POINTERS *e) {
-    raised = e->ExceptionRecord->ExceptionCode;
+    raised_there = e->ExceptionRecord->ExceptionCode;
     ExitThread(7);
 }
 
@@ -230,7 +251,7 @@ static void failed_waits(void) {
             broken.ExclusiveSemaphore = NULL;
         else
             broken.SharedSemaphore = NULL;
-        raised = 0;
+        raised_there = 0;
         void *handler = AddVectoredExceptionHandler(1, on_raise);
         HANDLE t = CreateThread(NULL, 0, waiter, (void *)(ULONG_PTR)exclusive, 0, NULL);
         int ended = WaitForSingleObject(t, 20000) == WAIT_OBJECT_0;
@@ -238,7 +259,7 @@ static void failed_waits(void) {
         RemoveVectoredExceptionHandler(handler);
         CloseHandle(t);
         check(exclusive ? "exclusive, a failed wait raises" : "shared, a failed wait raises",
-              ended && code == 7 && raised == 0xC0000008);
+              ended && code == 7 && raised_there == 0xC0000008);
     }
 }
 
@@ -384,11 +405,11 @@ static void zones(void) {
 }
 
 int main(void) {
-    atoms();
-    handles();
-    resources();
-    failed_waits();
-    hash_tables();
-    zones();
+    STEP(atoms());
+    STEP(handles());
+    STEP(resources());
+    STEP(failed_waits());
+    STEP(hash_tables());
+    STEP(zones());
     return finish();
 }

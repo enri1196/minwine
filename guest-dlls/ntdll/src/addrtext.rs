@@ -114,8 +114,25 @@ fn v4_parse<U: Unit>(s: Ptr, strict: u8, terminator: Ptr, address: Ptr) -> u32 {
     finish::<U, _>(prefix::v4(&source::<U>(wide(s)), 0, strict != 0), wide(s), terminator, address)
 }
 
+/// Store the address at `address`, or what a failed parse has of it.
+fn put_six(six: &prefix::Six, address: Ptr) {
+    let to = GuestPtr::<u8>::new(wide(address));
+    for (i, &b) in six.ip[..six.stored].iter().enumerate() {
+        to.add(i).write(b);
+    }
+}
+
 fn v6_parse<U: Unit>(s: Ptr, terminator: Ptr, address: Ptr) -> u32 {
-    finish::<U, _>(prefix::v6(&source::<U>(wide(s)), 0), wide(s), terminator, address)
+    let six = prefix::v6_stored(&source::<U>(wide(s)), 0);
+    put_six(&six, address);
+    let (status, end) = match six.end {
+        Ok(end) => (NtStatus::SUCCESS, Some(end)),
+        Err(end) => (NtStatus::INVALID_PARAMETER, end),
+    };
+    if let Some(end) = end {
+        write_ptr(wide(terminator), GuestPtr::<U>::new(wide(s)).add(end).addr());
+    }
+    status.to_raw()
 }
 
 fn v4_parse_ex<U: Unit>(s: Ptr, strict: u8, address: Ptr, port: Ptr) -> u32 {
@@ -126,6 +143,7 @@ fn v4_parse_ex<U: Unit>(s: Ptr, strict: u8, address: Ptr, port: Ptr) -> u32 {
         return NtStatus::INVALID_PARAMETER.to_raw();
     };
     GuestPtr::<[u8; 4]>::new(wide(address)).write(ip);
+    let Some(p) = p else { return NtStatus::INVALID_PARAMETER.to_raw() };
     GuestPtr::<u16>::new(wide(port)).write(p.to_be());
     NtStatus::SUCCESS.to_raw()
 }
@@ -134,10 +152,9 @@ fn v6_parse_ex<U: Unit>(s: Ptr, address: Ptr, scope: Ptr, port: Ptr) -> u32 {
     if s == 0 || address == 0 || scope == 0 || port == 0 {
         return NtStatus::INVALID_PARAMETER.to_raw();
     }
-    let Some((ip, id, p)) = prefix::v6_scope_port(&source::<U>(wide(s))) else {
-        return NtStatus::INVALID_PARAMETER.to_raw();
-    };
-    GuestPtr::<[u8; 16]>::new(wide(address)).write(ip);
+    let (six, rest) = prefix::v6_scope_port(&source::<U>(wide(s)));
+    put_six(&six, address);
+    let Some((id, p)) = rest else { return NtStatus::INVALID_PARAMETER.to_raw() };
     write_u32(wide(scope), id);
     GuestPtr::<u16>::new(wide(port)).write(p.to_be());
     NtStatus::SUCCESS.to_raw()

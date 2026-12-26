@@ -7,6 +7,7 @@
 #include <windows.h>
 #include <stdio.h>
 #include <string.h>
+#include "m11_guard.h"
 
 #define NT(type) __declspec(dllimport) type NTAPI
 // An import the toolchain's i686 library lacks: a variable `IMPORT` fills.
@@ -59,7 +60,12 @@ static inline void equal(ULONGLONG got, ULONGLONG want, const char *what, int li
         printf("    got %llx, want %llx\n", got, want);
 }
 #define EQUAL(a, b) equal((ULONGLONG)(a), (ULONGLONG)(b), #a " == " #b, __LINE__)
+// What a program printed is there when it ends early.
+__attribute__((constructor)) static void unbuffered(void) {
+    setvbuf(stdout, NULL, _IONBF, 0);
+}
 static inline int checked(void) {
+    failures += steps_raised;
     printf("%d checks, %d failed\n", checks, failures);
     return failures != 0;
 }

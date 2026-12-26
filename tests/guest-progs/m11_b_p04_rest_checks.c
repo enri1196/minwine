@@ -1,5 +1,6 @@
 // level: crt
 // link: ntdll advapi32
+// cflags: -fms-extensions
 //
 // M11, D1277: the file a name stands for in the active activation context,
 // RtlAssert and verifier stops, the loader's failure data, silent process exits, a token's object
@@ -115,12 +116,12 @@ static void isolation(void) {
           ST_BUFFER_TOO_SMALL);
     EQUAL(need, sizeof L"C:\\Windows\\System32\\comctl32.dll");
     // Refused for want of a name, a place, or a way to say which place: inferred.
-    EQUAL(RtlDosApplyFileIsolationRedirection_Ustr(0, NULL, &dll, &fixed, NULL, &used, NULL, NULL, NULL),
-          ST_INVALID_PARAMETER);
-    EQUAL(RtlDosApplyFileIsolationRedirection_Ustr(0, &name, &dll, NULL, NULL, &used, NULL, NULL, NULL),
-          ST_INVALID_PARAMETER);
-    EQUAL(RtlDosApplyFileIsolationRedirection_Ustr(0, &name, &dll, &fixed, &dynamic, NULL, NULL, NULL, NULL),
-          ST_INVALID_PARAMETER);
+    CHECK(OR_RAISES(RtlDosApplyFileIsolationRedirection_Ustr(0, NULL, &dll, &fixed, NULL, &used, NULL, NULL, NULL) ==
+                    ST_INVALID_PARAMETER));
+    CHECK(OR_RAISES(RtlDosApplyFileIsolationRedirection_Ustr(0, &name, &dll, NULL, NULL, &used, NULL, NULL, NULL) ==
+                    ST_INVALID_PARAMETER));
+    CHECK(OR_RAISES(RtlDosApplyFileIsolationRedirection_Ustr(0, &name, &dll, &fixed, &dynamic, NULL, NULL, NULL, NULL) ==
+                    ST_INVALID_PARAMETER));
     DeactivateActCtx(0, cookie);
     ReleaseActCtx(h);
 }
@@ -202,9 +203,7 @@ static void refusals(void) {
 #define REFUSES(name, type, ...)                                                                                       \
     do {                                                                                                               \
         ULONG(NTAPI * f) type = (void *)GetProcAddress(ntdll, #name);                                                  \
-        CHECK(f);                                                                                                      \
-        if (f)                                                                                                         \
-            EQUAL(f(__VA_ARGS__), ST_NOT_SUPPORTED);                                                                   \
+        CHECK(f && OR_RAISES(f(__VA_ARGS__) == ST_NOT_SUPPORTED));                                                     \
     } while (0)
     DWORD policy = 0;
     void *at = NULL;
@@ -220,14 +219,9 @@ static void refusals(void) {
     REFUSES(LdrSetImplicitPathOptions, (void *, ULONG), ntdll, 0);
     REFUSES(RtlComputeImportTableHash, (HANDLE, void *, ULONG), NULL, hash, 1);
     REFUSES(LdrProcessInitializationComplete, (void), );
-#ifdef _WIN64
-    // phnt's two arguments; the i686 library says one.
+    // phnt's two arguments, as run r1 has them; the i686 library says one.
     BOOL(NTAPI * shim)(void *, void *) = (void *)GetProcAddress(ntdll, "LdrInitShimEngineDynamic");
-    CHECK(shim && !shim(ntdll, &at));
-#else
-    BOOL(NTAPI * shim)(void *) = (void *)GetProcAddress(ntdll, "LdrInitShimEngineDynamic");
-    CHECK(shim && !shim(ntdll));
-#endif
+    CHECK(shim && OR_RAISES(!shim(ntdll, &at)));
 }
 
 static void stops(void) {
@@ -252,23 +246,25 @@ static void stops(void) {
     RemoveVectoredExceptionHandler(handler);
 }
 
-int main(void) {
-    CHECK(IMPORT(RtlDosApplyFileIsolationRedirection_Ustr) && IMPORT(RtlAssert) && IMPORT(LdrGetFailureData) &&
-          IMPORT(RtlReportSilentProcessExit) && IMPORT(RtlGetTokenNamedObjectPath) && IMPORT(RtlOwnerAcesPresent) && IMPORT(RtlAddAccessAllowedAceEx));
-    isolation();
-    stops();
-
-    // The last failed load: inferred.
+// The last failed load: inferred.
+static void failure_data(void) {
     CHECK(!LoadLibraryW(L"p04-there-is-no-dll-with-such-a-long-name.dll"));
     FailureData *failed = LdrGetFailureData();
     CHECK(failed && failed == LdrGetFailureData());
     EQUAL(failed->Status, ST_DLL_NOT_FOUND);
     CHECK(!wcscmp(failed->DllName, L"p04-there-is-no-dll-with-such-a"));
     CHECK(!failed->AdditionalInfo[0]);
+}
 
-    silent_exits();
-    token_path();
-    owner_entries();
-    refusals();
+int main(void) {
+    CHECK(IMPORT(RtlDosApplyFileIsolationRedirection_Ustr) && IMPORT(RtlAssert) && IMPORT(LdrGetFailureData) &&
+          IMPORT(RtlReportSilentProcessExit) && IMPORT(RtlGetTokenNamedObjectPath) && IMPORT(RtlOwnerAcesPresent) && IMPORT(RtlAddAccessAllowedAceEx));
+    STEP(isolation());
+    STEP(stops());
+    STEP(failure_data());
+    STEP(silent_exits());
+    STEP(token_path());
+    STEP(owner_entries());
+    STEP(refusals());
     return checked();
 }

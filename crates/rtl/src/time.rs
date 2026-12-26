@@ -98,16 +98,18 @@ pub fn from_fields(f: &TimeFields) -> Option<i64> {
     Some(secs * TICKS_PER_SECOND + f.milliseconds as i64 * 10_000)
 }
 
-/// `RtlTimeToElapsedTimeFields`: an interval in days, hours and the rest, each
-/// with its sign; the weekday is `was`'s, which the call leaves.
+/// `RtlTimeToElapsedTimeFields`: an interval in days, hours and the rest; the
+/// weekday is `was`'s, which the call leaves. Of a negative one the days have
+/// the sign, and the milliseconds of the day are 32 bits without one, so the
+/// hours are above 23 (run r1).
 pub fn elapsed(t: i64, was: &TimeFields) -> TimeFields {
-    let ms = t / 10_000;
-    let part = |unit: i64, of: i64| (ms / unit % of) as u16;
+    let ms = (t % TICKS_PER_DAY / 10_000) as u32;
+    let part = |unit: u32, of: u32| (ms / unit % of) as u16;
     TimeFields {
         year: 0,
         month: 0,
         day: (t / TICKS_PER_DAY) as u16,
-        hour: part(3_600_000, 24),
+        hour: (ms / 3_600_000) as u16,
         minute: part(60_000, 60),
         second: part(1000, 60),
         milliseconds: part(1, 1000),
@@ -117,12 +119,12 @@ pub fn elapsed(t: i64, was: &TimeFields) -> TimeFields {
 
 /// `RtlCutoverTimeToSystemTime`: when the cutover `c` of a
 /// `TIME_ZONE_INFORMATION` is, seen from `now`. With a year it is that date,
-/// once, and still that date when it has passed (inferred); without, `day` counts the `weekday`s of the month and 5 is the last
-/// (Learn, `TIME_ZONE_INFORMATION`): `this_year`'s, or the next to come
-/// (inferred from the parameter's description).
+/// once, and none when it has passed, unless `this_year` (run r1); without,
+/// `day` counts the `weekday`s of the month and 5 is the last (Learn,
+/// `TIME_ZONE_INFORMATION`): `this_year`'s, or the next to come.
 pub fn cutover(c: &TimeFields, now: i64, this_year: bool) -> Option<i64> {
     if c.year != 0 {
-        return from_fields(c);
+        return from_fields(c).filter(|&t| this_year || t >= now);
     }
     if !(1..=5).contains(&c.day) || c.weekday > 6 {
         return None;
@@ -177,8 +179,9 @@ mod tests {
         let was = f([9, 9, 9, 9, 9, 9, 9, 4]);
         let t = ((((2 * 24 + 3) * 60 + 4) * 60 + 5) * 1000 + 6) * 10_000;
         assert_eq!(elapsed(t + 9999, &was), f([0, 0, 2, 3, 4, 5, 6, 4]));
-        let minus = |v: u16| v.wrapping_neg();
-        assert_eq!(elapsed(-t, &was), f([0, 0, minus(2), minus(3), minus(4), minus(5), minus(6), 4]));
+        // Run r1's: minus a second.
+        assert_eq!(elapsed(-10_000_000, &was), f([0, 0, 0, 1193, 2, 46, 296, 4]));
+        assert_eq!(elapsed(-t, &was).day, 2u16.wrapping_neg());
         assert_eq!(elapsed(0, &was), f([0, 0, 0, 0, 0, 0, 0, 4]));
     }
 
@@ -196,7 +199,9 @@ mod tests {
         assert_eq!(cutover(&first_friday, earlier, false), Some(at([2026, 5, 1, 3, 30, 0, 0, 0])));
         // With a year, a date.
         let once = [2020, 2, 29, 4, 0, 0, 0, 0];
-        assert_eq!(cutover(&f(once), now, false), Some(at(once)));
+        assert_eq!(cutover(&f(once), now, true), Some(at(once)));
+        assert_eq!(cutover(&f(once), now, false), None, "passed");
+        assert_eq!(cutover(&f(once), at(once), false), Some(at(once)));
         for bad in [
             [2021, 2, 29, 4, 0, 0, 0, 0],
             [0, 0, 1, 0, 0, 0, 0, 0],

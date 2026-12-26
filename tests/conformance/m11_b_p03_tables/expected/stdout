@@ -14,11 +14,9 @@ a sign: add 00000000 c004, lookup 00000000 c004
 empty: add c0000033 1234, lookup c0000033 1234
 integer: add 00000000 bfff, lookup 00000000 bfff
 null: add c000000d 0000, lookup c000000d 0000
-256 characters: add c000000d 1234, lookup c000000d 1234
 255 characters: add 00000000 c005, lookup 00000000 c005
 311 characters of a number: add 00000000 0007, lookup 00000000 0007
 query c000, 0 bytes: c0000023 length 8
-query c000, 2 bytes: 00000000 usage 2 flags 0 length 0 name ''
 query c000, 4 bytes: 00000000 usage 2 flags 0 length 2 name 'O'
 query c000, 6 bytes: 00000000 usage 2 flags 0 length 4 name 'Od'
 query c000, 8 bytes: 00000000 usage 2 flags 0 length 6 name 'Ode'
@@ -28,7 +26,6 @@ query c000, 100 bytes: 00000000 usage 2 flags 0 length 8 name 'Oder'
 query 0326, 100 bytes: 00000000 usage 1 flags 1 length 8 name '#806'
 query 0000, 100 bytes: c000000d
 query cfff, 100 bytes: c0000008
-no name: 00000000 2
 delete: 00000000 00000000 c0000008
 delete integer: 00000000, zero: c0000008
 pin: 00000000 00000000
@@ -41,7 +38,6 @@ empty all: 00000000
 query c001, 100 bytes: c0000008
 added all, found all
 destroy: 00000000
-null table: c000000d c000000d
 table: 1500 handles, size ok: 1, nothing yet: 1
 allocated all that were asked for: 1, wrong 0, dirty 0
 index 999: 1, same: 1

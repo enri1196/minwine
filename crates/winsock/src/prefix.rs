@@ -6,7 +6,8 @@
 //! Learn (ip2string.h) gives the forms and that the terminator is the
 //! character after the address. Which character that is in a text that is
 //! only partly an address, Learn shows for `::::` alone; the rest are the
-//! answers of Wine 12, marked *(Wine)* where the rule is not Learn's.
+//! answers of the native run r1 (D1330), and of Wine 12 where a rule is
+//! marked *(Wine)*.
 //!
 //! A text is a function from an index to its unit, 0 at and after its end,
 //! which is only ever asked for the units up to the first 0.
@@ -36,11 +37,8 @@ fn number(at: &impl Fn(usize) -> u16, mut i: usize, radix: u32, max: u32) -> Par
 }
 
 /// The number at `i` as C writes one: decimal, `0x` hexadecimal, or octal
-/// after a `0`. With `decimal`, only a decimal number without a leading 0
-/// (Wine). Of a hexadecimal number that may be any `u32` the low 32 bits
-/// count, and an 8 or a 9 ends an octal one after its first digit: both are
-/// inferred, from what Wine expects of Windows (Wine 12 itself refuses the
-/// first).
+/// after a `0`. With `decimal`, only a decimal number without a leading 0. An
+/// 8 or a 9 ends an octal one after its first digit.
 fn c_number(at: &impl Fn(usize) -> u16, i: usize, decimal: bool, max: u32) -> Parsed<u32> {
     if at(i) != u16::from(b'0') {
         return number(at, i, 10, max);
@@ -51,14 +49,7 @@ fn c_number(at: &impl Fn(usize) -> u16, i: usize, decimal: bool, max: u32) -> Pa
         return Err(i + 1 + usize::from(hex));
     }
     if hex {
-        if max < u32::MAX {
-            return number(at, i + 2, 16, max);
-        }
-        let digits = || (i + 2..).map_while(|k| digit(at(k), 16));
-        return match digits().count() {
-            0 => Err(i + 2),
-            n => Ok((digits().fold(0, |v, d| v << 4 | d), i + 2 + n)),
-        };
+        return number(at, i + 2, 16, max);
     }
     // `08` has no digit after its 0.
     let (v, end) = number(at, i, 8, max)?;
@@ -103,14 +94,15 @@ pub fn v4(at: &impl Fn(usize) -> u16, start: usize, strict: bool) -> Parsed<[u8;
 }
 
 /// The dotted quad that ends an IPv6 address: four decimal parts of at most
-/// three digits, leading zeroes and all (Wine).
-fn quad(at: &impl Fn(usize) -> u16, mut i: usize) -> Parsed<[u8; 4]> {
-    let mut out = [0u8; 4];
+/// three digits, leading zeroes and all (Wine). `out` gets each part that the
+/// next character ends properly, and `stored` counts them.
+fn quad(at: &impl Fn(usize) -> u16, mut i: usize, out: &mut [u8; 4], stored: &mut usize) -> Result<usize, usize> {
     for (k, o) in out.iter_mut().enumerate() {
         if k > 0 {
             if at(i) != u16::from(b'.') {
                 return Err(i);
             }
+            *stored = k;
             i += 1;
         }
         // A number too large or too long is read to its end (Wine).
@@ -120,24 +112,78 @@ fn quad(at: &impl Fn(usize) -> u16, mut i: usize) -> Parsed<[u8; 4]> {
         *o = u8::try_from(v).ok().filter(|_| (1..=3).contains(&(end - i))).ok_or(end)?;
         i = end;
     }
-    Ok((out, i))
+    Ok(i)
+}
+
+/// What a text gave of an IPv6 address.
+#[derive(Clone, Copy, Debug)]
+pub struct Six {
+    /// The address, or the parts of one that Windows has stored by the time
+    /// it fails: the first `stored` bytes (run r1).
+    pub ip: [u8; 16],
+    pub stored: usize,
+    /// The index of the terminator, or that where the text stopped being an
+    /// address: `None` in it at the `:` after a group too long, where
+    /// Windows does not store the terminator (run r1).
+    pub end: Result<usize, Option<usize>>,
 }
 
 /// The IPv6 address at `start`: eight groups of one to four hexadecimal
 /// digits, a run of zeroes once as `::`, the last two groups also as a
 /// dotted quad. `::` stands for one group at least. No scope.
 pub fn v6(at: &impl Fn(usize) -> u16, start: usize) -> Parsed<[u8; 16]> {
-    let colon = |i: usize| at(i) == u16::from(b':');
+    let six = v6_stored(at, start);
+    match six.end {
+        Ok(end) => Ok((six.ip, end)),
+        Err(end) => Err(end.unwrap_or(start)),
+    }
+}
+
+/// [`v6`], with what a failure stores.
+pub fn v6_stored(at: &impl Fn(usize) -> u16, start: usize) -> Six {
     let mut groups = [0u16; 8];
+    let (mut n, mut part, mut parts) = (0, [0; 4], 0);
+    let end = v6_groups(at, start, &mut groups, &mut n, &mut part, &mut parts);
+    let mut ip = [0u8; 16];
+    for (o, g) in ip.as_chunks_mut::<2>().0.iter_mut().zip(groups) {
+        *o = g.to_be_bytes();
+    }
+    if end.is_ok() {
+        return Six { ip, stored: 16, end };
+    }
+    // A `::` at the start has stored one group of 0.
+    let first = if at(start) == u16::from(b':') && at(start + 1) == u16::from(b':') { 2 } else { 0 };
+    ip.copy_within(..16 - first, first);
+    ip[..first].fill(0);
+    let mut stored = (first + 2 * n).min(16);
+    for (o, p) in ip[stored..].iter_mut().zip(part).take(parts) {
+        *o = p;
+        stored += 1;
+    }
+    Six { ip, stored, end }
+}
+
+/// [`v6_stored`]'s parse: the first `n` of `groups` are those a `:` ends, and
+/// the first `parts` of `part` those of the dotted quad that a `.` ends.
+fn v6_groups(
+    at: &impl Fn(usize) -> u16,
+    start: usize,
+    groups: &mut [u16; 8],
+    stored: &mut usize,
+    part: &mut [u8; 4],
+    parts: &mut usize,
+) -> Result<usize, Option<usize>> {
+    let colon = |i: usize| at(i) == u16::from(b':');
     let (mut n, mut i, mut gap) = (0, start, None);
     if colon(i) {
         if !colon(i + 1) {
-            return Err(i);
+            return Err(Some(i));
         }
         gap = Some(0);
         i += 2;
     }
     loop {
+        *stored = n;
         let room = 8 - usize::from(gap.is_some());
         if n == room {
             break;
@@ -148,19 +194,24 @@ pub fn v6(at: &impl Fn(usize) -> u16, start: usize) -> Parsed<[u8; 16]> {
             v = v << 4 | d;
             end += 1;
         }
-        // A group too long is read to its end (Wine, for the last one).
+        // A group too long is read to its end.
         if end - i > 4 {
-            return Err(end);
+            return Err(Some(end).filter(|&end| !colon(end)));
         }
         if end == i {
             // Nothing need follow `::`.
             if gap == Some(n) {
                 break;
             }
-            return Err(i);
+            return Err(Some(i));
+        }
+        // The value is `strtoul`'s, which knows `0x`; the address ends at it.
+        if end == i + 1 && v == 0 && matches!(at(end), 0x58 | 0x78) {
+            v = (end + 1..).map_while(|k| digit(at(k), 16)).fold(0, |v, d| v << 4 | d);
         }
         if at(end) == u16::from(b'.') && decimal && n + 2 <= room {
-            let ([a, b, c, d], end) = quad(at, i)?;
+            let end = quad(at, i, part, parts).map_err(Some)?;
+            let [a, b, c, d] = *part;
             groups[n] = u16::from_be_bytes([a, b]);
             groups[n + 1] = u16::from_be_bytes([c, d]);
             n += 2;
@@ -188,44 +239,48 @@ pub fn v6(at: &impl Fn(usize) -> u16, start: usize) -> Parsed<[u8; 16]> {
             groups.copy_within(g..n, 8 - (n - g));
             groups[g..8 - (n - g)].fill(0);
         }
-        None if n < 8 => return Err(i),
+        None if n < 8 => return Err(Some(i)),
         None => {}
     }
-    let mut out = [0u8; 16];
-    for (o, g) in out.as_chunks_mut::<2>().0.iter_mut().zip(groups) {
-        *o = g.to_be_bytes();
-    }
-    Ok((out, i))
+    Ok(i)
 }
 
 /// The port after the colon at `i - 1`, to the end of the text: a C number
-/// from 1 to 65535. That 0 is refused is Wine's rule.
+/// from 1 to 65535.
 fn port(at: &impl Fn(usize) -> u16, i: usize) -> Option<u16> {
     let (v, end) = c_number(at, i, false, 0xFFFF).ok()?;
     (v != 0 && at(end) == 0).then_some(v as u16)
 }
 
-/// A whole text that is an IPv4 address and an optional `:port`, 0 without
-/// one.
-pub fn v4_port(at: &impl Fn(usize) -> u16, strict: bool) -> Option<([u8; 4], u16)> {
+/// The IPv4 address at the start of a text, and the port of a whole text that
+/// is one and an optional `:port`, 0 without one. Windows stores the address
+/// also when what follows it is wrong (run r1).
+pub fn v4_port(at: &impl Fn(usize) -> u16, strict: bool) -> Option<([u8; 4], Option<u16>)> {
     let (ip, end) = v4(at, 0, strict).ok()?;
-    match at(end) {
-        0 => Some((ip, 0)),
-        u if u == u16::from(b':') => Some((ip, port(at, end + 1)?)),
+    let port = match at(end) {
+        0 => Some(0),
+        u if u == u16::from(b':') => port(at, end + 1),
         _ => None,
-    }
+    };
+    Some((ip, port))
 }
 
-/// A whole text that is an IPv6 address with an optional `%scope`, a decimal
-/// number without leading zeroes (Wine); in brackets, with an optional
-/// `:port` after them. The address, the scope and the port, 0 without them.
-pub fn v6_scope_port(at: &impl Fn(usize) -> u16) -> Option<([u8; 16], u32, u16)> {
+/// The IPv6 address a text starts with, in brackets or not, and the scope and
+/// port of a whole text that is one with an optional `%scope`, a decimal
+/// number; in brackets, with an optional `:port` after them, which may be
+/// empty or 0 (run r1). 0 without them.
+pub fn v6_scope_port(at: &impl Fn(usize) -> u16) -> (Six, Option<(u32, u16)>) {
+    let bracket = at(0) == u16::from(b'[');
+    let six = v6_stored(at, usize::from(bracket));
+    let rest = six.end.ok().and_then(|end| scope_port(at, end, bracket));
+    (six, rest)
+}
+
+fn scope_port(at: &impl Fn(usize) -> u16, mut i: usize, bracket: bool) -> Option<(u32, u16)> {
     let is = |i: usize, c: u8| at(i) == u16::from(c);
-    let bracket = is(0, b'[');
-    let (ip, mut i) = v6(at, usize::from(bracket)).ok()?;
     let mut scope = 0;
     if is(i, b'%') {
-        (scope, i) = c_number(at, i + 1, true, u32::MAX).ok()?;
+        (scope, i) = number(at, i + 1, 10, u32::MAX).ok()?;
     }
     if bracket {
         if !is(i, b']') {
@@ -233,10 +288,11 @@ pub fn v6_scope_port(at: &impl Fn(usize) -> u16) -> Option<([u8; 16], u32, u16)>
         }
         i += 1;
         if is(i, b':') {
-            return Some((ip, scope, port(at, i + 1)?));
+            let none = at(i + 1) == 0 || (is(i + 1, b'0') && at(i + 2) == 0);
+            return Some((scope, if none { 0 } else { port(at, i + 1)? }));
         }
     }
-    (at(i) == 0).then_some((ip, scope, 0))
+    (at(i) == 0).then_some((scope, 0))
 }
 
 /// The Ethernet address at the start of the text: six pairs of hexadecimal
@@ -358,6 +414,26 @@ mod tests {
         }
     }
 
+    /// What run r1 has in the 16 bytes behind a failure, and the terminator.
+    #[test]
+    fn a_failure_stores_what_came_before_it() {
+        for (s, stored, end) in [
+            ("1:2:3:4:5:6:7", &[0, 1, 0, 2, 0, 3, 0, 4, 0, 5, 0, 6][..], Some(13)),
+            ("12345::", &[], None),
+            ("::1.2.3", &[0, 0, 1, 2], Some(7)),
+            ("::1.2.3.400", &[0, 0, 1, 2, 3], Some(11)),
+            ("1:", &[0, 1], Some(2)),
+            ("0001::00002", &[0, 1], Some(11)),
+            (":1", &[], Some(0)),
+            ("", &[], Some(0)),
+        ] {
+            let six = v6_stored(&text(s.as_bytes()), 0);
+            assert_eq!((&six.ip[..six.stored], six.end), (stored, Err(end)), "{s}");
+        }
+        assert_eq!(six("::0x1.2.3.4"), Some(([0, 0, 0, 0, 0, 0, 0, 1], "x1.2.3.4")));
+        assert_eq!(v4(&text(b"0x100000001"), 0, false), Err(10));
+    }
+
     #[test]
     fn a_dotted_quad_takes_the_last_two_groups() {
         assert_eq!(six("a:b:c:d:e:f:1.2.3.4"), Some(([0xA, 0xB, 0xC, 0xD, 0xE, 0xF, 0x102, 0x304], "")));
@@ -372,17 +448,25 @@ mod tests {
     #[test]
     fn scope_and_port() {
         let v4p = |s: &str| v4_port(&text(s.as_bytes()), true);
-        assert_eq!(v4p("9.8.7.6"), Some(([9, 8, 7, 6], 0)));
-        assert_eq!(v4p("9.8.7.6:0xFFFF"), Some(([9, 8, 7, 6], 65535)));
-        for s in ["9.8.7.6:", "9.8.7.6:0", "9.8.7.6:65536", "9.8.7.6:1 ", "9.8.7.6;1", ":1"] {
-            assert_eq!(v4p(s), None, "{s}");
+        assert_eq!(v4p("9.8.7.6"), Some(([9, 8, 7, 6], Some(0))));
+        assert_eq!(v4p("9.8.7.6:0xFFFF"), Some(([9, 8, 7, 6], Some(65535))));
+        for s in ["9.8.7.6:", "9.8.7.6:0", "9.8.7.6:65536", "9.8.7.6:1 ", "9.8.7.6;1"] {
+            assert_eq!(v4p(s), Some(([9, 8, 7, 6], None)), "{s}");
         }
-        let v6p = |s: &str| v6_scope_port(&text(s.as_bytes())).map(|(ip, scope, port)| (ip[15], scope, port));
+        assert_eq!(v4p(":1"), None);
+        let v6p = |s: &str| {
+            let (six, rest) = v6_scope_port(&text(s.as_bytes()));
+            rest.map(|(scope, port)| (six.ip[15], scope, port))
+        };
+        // Run r1's.
+        assert_eq!(v6p("fe80::5%007"), Some((5, 7, 0)));
+        assert_eq!(v6p("[fe80::5]:"), Some((5, 0, 0)));
+        assert_eq!(v6p("[fe80::5]:0"), Some((5, 0, 0)));
         assert_eq!(v6p("::9"), Some((9, 0, 0)));
         assert_eq!(v6p("::9%4294967295"), Some((9, u32::MAX, 0)));
         assert_eq!(v6p("[::9%8]:7"), Some((9, 8, 7)));
         assert_eq!(v6p("[::9]"), Some((9, 0, 0)));
-        for s in ["::9%", "::9%4294967296", "::9%a", "[::9", "::9]", "[::9]7", "[::9]:0", "[::9%8:7]", "::9]:7"] {
+        for s in ["::9%", "::9%4294967296", "::9%a", "[::9", "::9]", "[::9]7", "[::9]:x", "[::9%8:7]", "::9]:7"] {
             assert_eq!(v6p(s), None, "{s}");
         }
     }

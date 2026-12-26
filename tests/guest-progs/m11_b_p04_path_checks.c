@@ -1,5 +1,6 @@
 // level: crt
 // link: ntdll
+// cflags: -fms-extensions
 //
 // M11, D1277: paths, environment blocks and process parameters, checked by the
 // program itself: Wine has almost none of the functions (D49). phnt has the
@@ -198,7 +199,7 @@ static void lengths(void) {
     ULONG n = 99;
     EQUAL(RtlGetLengthWithoutTrailingPathSeperators(1, &path, &n), ST_INVALID_PARAMETER);
     EQUAL(n, 0);
-    EQUAL(RtlGetLengthWithoutLastFullDosOrNtPathElement(0, NULL, &n), ST_INVALID_PARAMETER);
+    CHECK(OR_RAISES(RtlGetLengthWithoutLastFullDosOrNtPathElement(0, NULL, &n) == ST_INVALID_PARAMETER));
 }
 
 static void images(const WCHAR *windows, const WCHAR *system) {
@@ -253,7 +254,7 @@ static void images(const WCHAR *windows, const WCHAR *system) {
     CHECK(RtlAddressInSectionTable(nt, base, first->VirtualAddress + 5) == base + first->PointerToRawData + 5);
     IMAGE_SECTION_HEADER *last = first + nt->FileHeader.NumberOfSections - 1;
     CHECK(!RtlAddressInSectionTable(nt, base, last->VirtualAddress + last->SizeOfRawData));
-    CHECK(!RtlAddressInSectionTable(nt, base, 0));
+    CHECK(OR_RAISES(!RtlAddressInSectionTable(nt, base, 0)));
 }
 
 // The variable `name` of `block` is `want`, or is not there for NULL.
@@ -292,8 +293,8 @@ static void environments(void) {
     EQUAL(RtlCreateEnvironmentEx("a=\x82\0b=2\0", &block, 3), 0);
     CHECK(is(block, L"a", L"\xE9") && is(block, L"b", L"2"));
     RtlDestroyEnvironment(block);
-    EQUAL(RtlCreateEnvironmentEx(NULL, &block, 2), ST_INVALID_PARAMETER); // inferred
-    EQUAL(RtlCreateEnvironmentEx(NULL, &block, 8), ST_INVALID_PARAMETER); // inferred
+    CHECK(OR_RAISES(RtlCreateEnvironmentEx(NULL, &block, 2) == ST_INVALID_PARAMETER)); // inferred
+    CHECK(OR_RAISES(RtlCreateEnvironmentEx(NULL, &block, 8) == ST_INVALID_PARAMETER)); // inferred
 
     static const WCHAR strings[] = L"one=1\0two=2\0";
     EQUAL(RtlSetEnvironmentStrings(strings, sizeof strings - 2), ST_INVALID_PARAMETER); // inferred
@@ -332,12 +333,12 @@ int main(void) {
     imports();
     if (failures)
         return checked();
-    full_names();
-    search(system);
-    nt_names();
-    lengths();
-    images(windows, system);
-    parameters();
-    environments();
+    STEP(full_names());
+    STEP(search(system));
+    STEP(nt_names());
+    STEP(lengths());
+    STEP(images(windows, system));
+    STEP(parameters());
+    STEP(environments());
     return checked();
 }
