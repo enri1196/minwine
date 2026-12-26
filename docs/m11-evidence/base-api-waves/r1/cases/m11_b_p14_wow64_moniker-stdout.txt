@@ -1,0 +1,11 @@
+bind-ctx: ok
+file-name: ok
+item-name: ok
+anti-name: ok
+class-name: ok
+composite-name: ok
+pointer: ok
+pointer-name: ok
+pointer-released: ok
+no-path: FAIL (800401e4, not 80070057)
+no-path-null: ok

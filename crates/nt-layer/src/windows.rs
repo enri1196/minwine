@@ -309,7 +309,10 @@ pub struct Geometry {
     pub own_frame: bool,
     /// A combo box's dropped list (system class ComboLBox, D396): the combo
     /// box whose top-level window its SDL popup belongs to, made while the
-    /// list shows and gone when it hides; and whether it is there now.
+    /// list shows and gone when it hides; and whether it is there now. A
+    /// tooltip the same, with its owner (D440). The compositor may dismiss
+    /// such a popup by itself: it still counts as there, to be destroyed when
+    /// the window hides.
     pub popup_of: u64,
     pub popup_live: bool,
     pub state: ShowState,
