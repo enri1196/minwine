@@ -65,6 +65,7 @@ pub mod crtpath;
 pub mod crtsort;
 pub mod crtstr;
 pub mod crtwide;
+pub mod dbgprint;
 pub mod debug;
 pub mod delayload;
 pub mod digest;

@@ -162,6 +162,23 @@ pub fn event_of(w: &WaitStateChange, wide: bool, local_base: impl FnOnce() -> u6
     Some(e)
 }
 
+/// The components `DbgPrintEx` knows (inferred for Windows 11: dpfilter.h's
+/// list grows with each version).
+const COMPONENTS: u32 = 155;
+/// `Kd_WIN2000_Mask`, which every component's mask is combined with: errors
+/// alone (Learn's default).
+const WIN2000_MASK: u32 = 1;
+
+/// `NtQueryDebugFilterState`: is a text of `level` shown? `None`: there is no
+/// such component. Learn: a level below 32 is the number of a bit, any other
+/// the bits themselves, and a component shows nothing of its own unless the
+/// registry or a kernel debugger says so. `u32::MAX` is the WIN2000 component
+/// (inferred).
+pub fn shown(component: u32, level: u32) -> Option<bool> {
+    let bits = if level < 32 { 1 << level } else { level };
+    (component < COMPONENTS || component == u32::MAX).then_some(bits & WIN2000_MASK != 0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -243,5 +260,12 @@ mod tests {
         for s in [state::IDLE, state::REPLY_PENDING, 11, u32::MAX] {
             assert_eq!(event_of(&change(s, &[]), false, || 0), None);
         }
+    }
+
+    #[test]
+    fn only_errors_are_shown() {
+        assert_eq!([0, 1, 2, 3, 31].map(|l| shown(101, l)), [true, false, false, false, false].map(Some));
+        assert_eq!([0x8000_0001, 0x8000_0000, 32, 33].map(|l| shown(0, l)), [true, false, false, true].map(Some));
+        assert_eq!([154, 155, u32::MAX - 1, u32::MAX].map(|c| shown(c, 0)), [Some(true), None, None, Some(true)]);
     }
 }

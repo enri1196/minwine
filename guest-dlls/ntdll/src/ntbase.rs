@@ -86,13 +86,14 @@ pub mod keys;
 pub mod memory;
 pub mod names;
 pub mod objects;
+pub mod profile;
 pub mod suspend;
 pub mod token;
 
 /// The private implementation of the export `name`, if it has one here.
 #[cfg(not(target_arch = "x86"))]
 pub fn private(name: &[u8]) -> Option<u64> {
-    [atom::private, audit::private, info::private, keys::private, memory::private, names::private]
+    [atom::private, audit::private, info::private, keys::private, memory::private, names::private, profile::private]
         .iter()
         .find_map(|f| f(name))
 }

@@ -1667,3 +1667,29 @@ NtSetInformationDebugObject
 ZwSetInformationDebugObject = NtSetInformationDebugObject
 NtWaitForDebugEvent
 ZwWaitForDebugEvent = NtWaitForDebugEvent
+DbgPrint
+DbgPrintEx
+DbgPrintReturnControlC
+DbgPrompt
+vDbgPrintEx
+vDbgPrintExWithPrefix
+DbgQueryDebugFilterState = NtQueryDebugFilterState
+DbgSetDebugFilterState = NtSetDebugFilterState
+NtQueryDebugFilterState
+ZwQueryDebugFilterState = NtQueryDebugFilterState
+NtSetDebugFilterState
+ZwSetDebugFilterState = NtSetDebugFilterState
+NtSystemDebugControl
+ZwSystemDebugControl = NtSystemDebugControl
+NtQueryIntervalProfile
+ZwQueryIntervalProfile = NtQueryIntervalProfile
+NtSetIntervalProfile
+ZwSetIntervalProfile = NtSetIntervalProfile
+NtCreateProfile
+ZwCreateProfile = NtCreateProfile
+NtCreateProfileEx
+ZwCreateProfileEx = NtCreateProfileEx
+NtStartProfile
+ZwStartProfile = NtStartProfile
+NtStopProfile
+ZwStopProfile = NtStopProfile

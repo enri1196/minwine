@@ -262,6 +262,7 @@ impl NtStatus {
     pub const MAPPED_ALIGNMENT: Self = Self(0xC000_0220);
     pub const USER_MAPPED_FILE: Self = Self(0xC000_0243);
     pub const INVALID_PARAMETER_6: Self = Self(0xC000_00F4);
+    pub const INVALID_PARAMETER_7: Self = Self(0xC000_00F5);
     pub const INVALID_PARAMETER_8: Self = Self(0xC000_00F6);
     pub const INVALID_PARAMETER_9: Self = Self(0xC000_00F7);
     // The registry (M9 Task 19, D305 to D308).

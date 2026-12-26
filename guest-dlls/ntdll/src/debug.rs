@@ -7,8 +7,6 @@
 //!   ([`debugged`]).
 //! - The debugger's: `DbgUi*` over the debug object of the calling thread,
 //!   which `TEB.DbgSsReserved[1]` names.
-//! - `DbgPrint` and its family, whose text only a debugger gets: there is no
-//!   kernel debugger.
 
 use nt_types::abi::{ExceptionRecord, KuserSharedDataPage, Peb, Teb, ThreadBasicInformation};
 use nt_types::debug::{self as dbg, DebugEvent, WaitStateChange, info, report as how, state};
@@ -76,7 +74,7 @@ pub(crate) fn initial_breakpoint() {
 /// Tell the debugger, if there is one, by the exception `code` with
 /// `parameters`: true if it took it. The handlers of the program do not see
 /// what a debugger does not take, as they would on Windows (D1326).
-fn tell(code: u32, parameters: &[u64]) -> bool {
+pub(crate) fn tell(code: u32, parameters: &[u64]) -> bool {
     if !debugged() || !being_debugged() {
         return false;
     }

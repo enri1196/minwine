@@ -435,6 +435,10 @@ mod x86 {
 /// the address. rustc exports only Rust items, so the `.drectve` section
 /// exports the thunk (D12).
 macro_rules! variadic {
+    ($name:literal, 1, $target:path) => {
+        variadic!(@ $name, $target, "72", "    mov rdx, rax\n", "8",
+            "    push dword ptr [esp + 8]\n");
+    };
     ($name:literal, 2, $target:path) => {
         variadic!(@ $name, $target, "80", "    mov r8, rax\n", "12",
             "    push dword ptr [esp + 12]\n    push dword ptr [esp + 12]\n");
@@ -513,6 +517,9 @@ variadic!("_snscanf_s", 3, crate::crtfmt::snscanf_s_va);
 variadic!("_snwscanf_s", 3, crate::crtfmt::snwscanf_s_va);
 variadic!("_snprintf_s", 4, crate::crtfmt::_vsnprintf_s);
 variadic!("_snwprintf_s", 4, crate::crtfmt::_vsnwprintf_s);
+variadic!("DbgPrint", 1, crate::dbgprint::dbg_print);
+variadic!("DbgPrintReturnControlC", 1, crate::dbgprint::dbg_print);
+variadic!("DbgPrintEx", 3, crate::dbgprint::dbg_print_ex);
 
 // `NTSTATUS RtlInitializeSidEx(PSID, PSID_IDENTIFIER_AUTHORITY, UCHAR, ...)`
 // (D1273), a thunk as `_snwprintf_s`'s: the first variadic argument is in R9
