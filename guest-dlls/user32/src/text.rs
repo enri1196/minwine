@@ -399,11 +399,6 @@ impl Out {
             }
         }
     }
-    fn pad(&mut self, c: u16, k: usize) {
-        for _ in 0..k {
-            self.push(c);
-        }
-    }
 }
 
 /// wvsprintfW: Windows' wsprintf formats (no floating point): flags `-`,
@@ -423,210 +418,58 @@ pub extern "system" fn wvsprintfA(buf: Ptr, fmt: Ptr, args: Ptr) -> i32 {
     format(nt_types::wide(buf), nt_types::wide(fmt), nt_types::wide(args), true)
 }
 
+/// `wsprintf`'s sources and output around `shell::printf`.
+struct Call {
+    out: Out,
+    arg: GuestPtr<Ptr>,
+}
+
+impl shell::printf::Call for Call {
+    /// A pointer-sized argument, or a 64-bit one (`I64`): two words on x86.
+    fn next(&mut self, big: bool) -> u64 {
+        let mut word = || {
+            let v = nt_types::wide(self.arg.read());
+            self.arg = self.arg.add(1);
+            v
+        };
+        let v = word();
+        if big && ptr::PTR_BYTES == 4 { v | word() << 32 } else { v }
+    }
+    fn unit(&self, at: u64, ansi: bool, i: usize) -> u16 {
+        if ansi { u16::from(GuestPtr::<u8>::new(at).add(i).read()) } else { GuestPtr::<u16>::new(at).add(i).read() }
+    }
+    fn push(&mut self, c: u16, ansi: bool) {
+        self.out.push_converted(c, ansi);
+    }
+}
+
+/// The format's characters.
+struct Format {
+    at: u64,
+    ansi: bool,
+}
+
+impl shell::text::Text for Format {
+    fn at(&self, i: usize) -> u16 {
+        if self.ansi {
+            u16::from(GuestPtr::<u8>::new(self.at).add(i).read())
+        } else {
+            GuestPtr::<u16>::new(self.at).add(i).read()
+        }
+    }
+}
+
 fn format(buf: u64, fmt: u64, args: u64, ansi: bool) -> i32 {
     if buf == 0 || fmt == 0 {
         return 0;
     }
-    let mut out = Out { buf, n: 0, ansi };
-    let mut arg = GuestPtr::<Ptr>::new(args);
-    // A pointer-sized argument, or a 64-bit one (`I64`): two words on x86.
-    let mut next = |big: bool| {
-        let v = nt_types::wide(arg.read());
-        arg = arg.add(1);
-        if big && ptr::PTR_BYTES == 4 {
-            let high = nt_types::wide(arg.read());
-            arg = arg.add(1);
-            return v | high << 32;
-        }
-        v
-    };
-    // The format's units, by index.
-    let mut f = 0usize;
-    let rd = |i: usize| {
-        if ansi { u16::from(GuestPtr::<u8>::new(fmt).add(i).read()) } else { GuestPtr::<u16>::new(fmt).add(i).read() }
-    };
-    loop {
-        let c = rd(f);
-        if c == 0 {
-            break;
-        }
-        f += 1;
-        if c != u16::from(b'%') {
-            out.push(c);
-            continue;
-        }
-        let (mut left, mut zero, mut hash) = (false, false, false);
-        loop {
-            match rd(f) {
-                0x2D => left = true,
-                0x30 => zero = true,
-                0x23 => hash = true,
-                _ => break,
-            }
-            f += 1;
-        }
-        let mut width = 0usize;
-        while (0x30..=0x39).contains(&rd(f)) {
-            width = width * 10 + usize::from(rd(f) - 0x30);
-            f += 1;
-        }
-        let mut precision: Option<usize> = None;
-        if rd(f) == u16::from(b'.') {
-            f += 1;
-            let mut p = 0usize;
-            while (0x30..=0x39).contains(&rd(f)) {
-                p = p * 10 + usize::from(rd(f) - 0x30);
-                f += 1;
-            }
-            precision = Some(p);
-        }
-        // Sizes: h (narrow), l or w (wide), I64.
-        let (mut narrow, mut wide, mut big) = (false, false, false);
-        loop {
-            match rd(f) {
-                0x68 => narrow = true,
-                0x6C | 0x77 => wide = true,
-                0x49 if rd(f + 1) == u16::from(b'6') && rd(f + 2) == u16::from(b'4') => {
-                    big = true;
-                    f += 2;
-                }
-                _ => break,
-            }
-            f += 1;
-        }
-        let t = rd(f);
-        if t == 0 {
-            break;
-        }
-        f += 1;
-        let mut text = [0u16; 66];
-        let mut len = 0usize;
-        let mut ansi_str = 0u64;
-        let mut wide_str = 0u64;
-        let mut neg = false;
-        // The width of `text`: the output's but for a character argument.
-        let mut char_ansi = ansi;
-        match t {
-            0x25 => {
-                out.push(t);
-                continue;
-            }
-            // c and C: a character of the call's or the other width.
-            0x63 | 0x43 => {
-                let v = next(false);
-                char_ansi = narrow || (!wide && ansi == (t == 0x63));
-                text[0] = if char_ansi { v as u16 & 0xFF } else { v as u16 };
-                len = 1;
-            }
-            0x73 | 0x53 => {
-                let v = next(false);
-                if narrow || (!wide && ansi == (t == 0x73)) {
-                    ansi_str = v;
-                } else {
-                    wide_str = v;
-                }
-            }
-            0x64 | 0x69 | 0x75 | 0x78 | 0x58 | 0x70 => {
-                let raw = next(big);
-                let pointer = t == 0x70;
-                let v: u64 = if big || pointer {
-                    raw
-                } else if t == 0x64 || t == 0x69 {
-                    i64::from(raw as u32 as i32) as u64
-                } else {
-                    u64::from(raw as u32)
-                };
-                let signed = t == 0x64 || t == 0x69;
-                let mut mag = if signed && (v as i64) < 0 {
-                    neg = true;
-                    (v as i64).unsigned_abs()
-                } else {
-                    v
-                };
-                let base = if t == 0x64 || t == 0x69 || t == 0x75 { 10 } else { 16 };
-                let digits: &[u8] = if t == 0x78 { b"0123456789abcdef" } else { b"0123456789ABCDEF" };
-                let mut tmp = [0u16; 64];
-                let mut k2 = 0;
-                loop {
-                    tmp[k2] = u16::from(digits[(mag % base) as usize]);
-                    mag /= base;
-                    k2 += 1;
-                    if mag == 0 {
-                        break;
-                    }
-                }
-                // %p: the pointer's 16 digits (run r3: 0000000000001234), 8
-                // in 32-bit code.
-                let min = if pointer { 2 * ptr::PTR_BYTES as usize } else { precision.unwrap_or(0) };
-                while k2 < min && k2 < 64 {
-                    tmp[k2] = u16::from(b'0');
-                    k2 += 1;
-                }
-                if hash && base == 16 && v != 0 && !pointer {
-                    text[len] = u16::from(b'0');
-                    text[len + 1] = if t == 0x58 { u16::from(b'X') } else { u16::from(b'x') };
-                    len += 2;
-                }
-                for i in (0..k2).rev() {
-                    text[len] = tmp[i];
-                    len += 1;
-                }
-            }
-            _ => {
-                // An unknown type is copied as it is.
-                out.push(t);
-                continue;
-            }
-        }
-        // Strings: their characters up to the precision.
-        let mut src_len = 0usize;
-        let null = (ansi_str == 0 && wide_str == 0) && matches!(t, 0x73 | 0x53);
-        if null {
-            for (i, b) in b"(null)".iter().enumerate() {
-                text[i] = u16::from(*b);
-            }
-            len = 6;
-        } else if wide_str != 0 {
-            src_len = ptr::wcslen(wide_str);
-        } else if ansi_str != 0 {
-            src_len = ptr::strlen(ansi_str);
-        }
-        let is_str = !null && (wide_str != 0 || ansi_str != 0);
-        let body = if is_str { precision.map_or(src_len, |p| p.min(src_len)) } else { len + usize::from(neg) };
-        let fill = width.saturating_sub(body);
-        if !left {
-            if zero && !is_str {
-                if neg {
-                    out.push(u16::from(b'-'));
-                    neg = false;
-                }
-                out.pad(u16::from(b'0'), fill);
-            } else {
-                out.pad(u16::from(b' '), fill);
-            }
-        }
-        if neg {
-            out.push(u16::from(b'-'));
-        }
-        if is_str {
-            for i in 0..body {
-                if wide_str != 0 {
-                    out.push_converted(GuestPtr::<u16>::new(wide_str).add(i).read(), false);
-                } else {
-                    out.push_converted(u16::from(GuestPtr::<u8>::new(ansi_str).add(i).read()), true);
-                }
-            }
-        } else {
-            for &c in &text[..len] {
-                out.push_converted(c, char_ansi);
-            }
-        }
-        if left {
-            out.pad(u16::from(b' '), fill);
-        }
-    }
-    out.put(0);
-    out.n as i32
+    let mut call = Call { out: Out { buf, n: 0, ansi }, arg: GuestPtr::<Ptr>::new(args) };
+    // %p: the pointer's 16 digits (run r3: 0000000000001234), 8 in 32-bit
+    // code.
+    let form = shell::printf::Form { ansi, pointer: 2 * ptr::PTR_BYTES as usize };
+    shell::printf::format(&Format { at: fmt, ansi }, form, &mut call);
+    call.out.put(0);
+    call.out.n as i32
 }
 
 // ------------------------------------------------------------ string tables

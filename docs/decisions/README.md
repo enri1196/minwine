@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-1254 entries: 1241 active, 13 superseded.
+1256 entries: 1243 active, 13 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -752,7 +752,7 @@ is in `claude.md`, section "Decisions".
 | D737 | M9 Task 46: msimg32, sensapi, InternetCrackUrl, GetUserProfileDirectoryW and ProcessPrng | active | M9 | D835 | — | [D737-m9-task-46-msimg32-sensapi-internetcrackurl-getuserprofiledirectoryw-and-processprng.md](D737-m9-task-46-msimg32-sensapi-internetcrackurl-getuserprofiledirectoryw-and-processprng.md) |
 | D738 | M9 Task 46 step 2: the functions the runs reach, and oleaut32's error-info recursion | active | M9 | D747, D794, D798, D828, D832, D1138, D1300, D1309 | — | [D738-m9-task-46-step-2-the-functions-the-runs-reach-and-oleaut32-s-error-info-recursion.md](D738-m9-task-46-step-2-the-functions-the-runs-reach-and-oleaut32-s-error-info-recursion.md) |
 | D739 | M9 Task 46 step 3: crypt32's signed-message subset and wintrust's Authenticode verification (amends D735) | active | M9 | D863, D1012, D1015, D1027, D1207 | — | [D739-m9-task-46-step-3-crypt32-s-signed-message-subset-and-wintrust-s-authenticode-verification.md](D739-m9-task-46-step-3-crypt32-s-signed-message-subset-and-wintrust-s-authenticode-verification.md) |
-| D740 | M9 Task 46 step 3: the functions the runs reach after crypt32 and wintrust | active | M9 | D798 | — | [D740-m9-task-46-step-3-the-functions-the-runs-reach-after-crypt32-and-wintrust.md](D740-m9-task-46-step-3-the-functions-the-runs-reach-after-crypt32-and-wintrust.md) |
+| D740 | M9 Task 46 step 3: the functions the runs reach after crypt32 and wintrust | active | M9 | D798, D1324 | — | [D740-m9-task-46-step-3-the-functions-the-runs-reach-after-crypt32-and-wintrust.md](D740-m9-task-46-step-3-the-functions-the-runs-reach-after-crypt32-and-wintrust.md) |
 | D741 | Target runs use the release engine; GDI blit fast paths and presenting a frame copy | active | M9 | D821, D1063 | — | [D741-target-runs-use-the-release-engine-gdi-blit-fast-paths-and-presenting-a-frame-copy.md](D741-target-runs-use-the-release-engine-gdi-blit-fast-paths-and-presenting-a-frame-copy.md) |
 | D742 | M9 Task 46: corpus confirmation; fd, 7za, busybox64u, bat, lz4 and ninja lose needs=M9, rg loses needs=M11 (amends D179, D195, D736) | active | M9 | — | — | [D742-m9-task-46-corpus-confirmation-fd-7za-busybox64u-bat-lz4-and-ninja-lose-needs-m9-rg-loses-needs-m11.md](D742-m9-task-46-corpus-confirmation-fd-7za-busybox64u-bat-lz4-and-ninja-lose-needs-m9-rg-loses-needs-m11.md) |
 | D743 | M9 Task 46 step 4: comctl32's trackbar class, and gdiplus.dll absent (amends D440, D735) | active | M9 | D744 | — | [D743-m9-task-46-step-4-comctl32-s-trackbar-class-and-gdiplus-dll-absent.md](D743-m9-task-46-step-4-comctl32-s-trackbar-class-and-gdiplus-dll-absent.md) |
@@ -1206,7 +1206,7 @@ is in `claude.md`, section "Decisions".
 | D1200 | M11 WoW64: gdi32's extents, placement and ANSI functions (amends D385, D438) | active | M11 | D1241 | — | [D1200-m11-wow64-gdi32s-extents-and-ansi-functions.md](D1200-m11-wow64-gdi32s-extents-and-ansi-functions.md) |
 | D1201 | M11 WoW64: user32's ANSI menus and text, MDI children and WaitForInputIdle (amends D905) | active | M11 | D1208, D1220, D1241 | — | [D1201-m11-wow64-user32s-ansi-menus-text-mdi-children-and-input-idle.md](D1201-m11-wow64-user32s-ansi-menus-text-mdi-children-and-input-idle.md) |
 | D1202 | M11 WoW64: OpenFile, dbghelp's module calls, faultrep and the notification icon (amends D774) | active | M11 | D1240, D1241 | — | [D1202-m11-wow64-openfile-dbghelps-module-calls-faultrep-and-the-notification-icon.md](D1202-m11-wow64-openfile-dbghelps-module-calls-faultrep-and-the-notification-icon.md) |
-| D1203 | M11 WoW64: the window-message calls of Windows Sockets (amends D749, D801) | active | M11 | D1255 | — | [D1203-m11-wow64-the-window-message-calls-of-windows-sockets.md](D1203-m11-wow64-the-window-message-calls-of-windows-sockets.md) |
+| D1203 | M11 WoW64: the window-message calls of Windows Sockets (amends D749, D801) | active | M11 | D1255, D1325 | — | [D1203-m11-wow64-the-window-message-calls-of-windows-sockets.md](D1203-m11-wow64-the-window-message-calls-of-windows-sockets.md) |
 | D1204 | M11 WoW64: SHGetDesktopFolder and a minimal IShellFolder (amends D348) | active | M11 | D1241 | — | [D1204-m11-wow64-shgetdesktopfolder-and-a-minimal-ishellfolder.md](D1204-m11-wow64-shgetdesktopfolder-and-a-minimal-ishellfolder.md) |
 | D1205 | M11: a fullscreen window in an emulated mode has the mode's size, and the compositor scales it (amends D341, D342, D754) | active | M11 | D1228 | — | [D1205-m11-a-fullscreen-window-in-an-emulated-mode-has-the-modes-size-and-the-compositor-scales-it-amends-d341-d342-d754.md](D1205-m11-a-fullscreen-window-in-an-emulated-mode-has-the-modes-size-and-the-compositor-scales-it-amends-d341-d342-d754.md) |
 | D1206 | M11: a minimized window comes back with the focus (amends D341, D367, D415) | active | M11 | — | — | [D1206-m11-a-minimized-window-comes-back-with-the-focus-amends-d341-d367-d415.md](D1206-m11-a-minimized-window-comes-back-with-the-focus-amends-d341-d367-d415.md) |
@@ -1279,5 +1279,7 @@ is in `claude.md`, section "Decisions".
 | D1319 | ole32's monikers, clipboard and embedding | active | M11 | — | — | [D1319-ole32-monikers-clipboard-and-embedding.md](D1319-ole32-monikers-clipboard-and-embedding.md) |
 | D1322 | msvcrt's text functions share ucrtbase's bodies, in the crate crt-text | active | M11 | D1323 | — | [D1322-msvcrt-s-text-functions-share-ucrtbase-s-bodies-in-the-crate-crt-text.md](D1322-msvcrt-s-text-functions-share-ucrtbase-s-bodies-in-the-crate-crt-text.md) |
 | D1323 | msvcrt's text functions tested, and what the tests corrected | active | M11 | — | — | [D1323-msvcrt-s-text-functions-tested-and-what-the-tests-corrected.md](D1323-msvcrt-s-text-functions-tested-and-what-the-tests-corrected.md) |
+| D1324 | shlwapi's functions for programs | active | M11 | — | — | [D1324-shlwapi-s-functions-for-programs.md](D1324-shlwapi-s-functions-for-programs.md) |
+| D1325 | Winsock's remaining functions | active | M11 | — | — | [D1325-winsocks-remaining-functions.md](D1325-winsocks-remaining-functions.md) |
 
 <!-- index:end -->

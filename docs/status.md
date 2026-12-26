@@ -2592,6 +2592,40 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   derived, imported, exported and duplicated, RC2, RC4, DES, 3DES and AES, HMAC, PKCS #1
   signatures, key containers in the prefix's registry (protected by its own DPAPI only) and
   default providers.
+- shlwapi's string functions (P17, D1324), in both widths: the searches, copies,
+  comparisons (`StrCmpLogicalW` too), numbers, trimming, sizes and times as text,
+  `wnsprintf`, `STRRET` and the menu mnemonic.
+- shlwapi's path functions (P17, D1324), in both widths: common prefixes, relative
+  paths, components and arguments, name and character classes, shortening to a
+  width or a count, the search along PATH, environment strings, content types and
+  empty folders. A folder cannot be made a system folder: the file layer keeps no
+  attributes for folders, and the call says so.
+- shlwapi's URL functions (P17, D1324), in both widths: canonical form, combining
+  (RFC 3986), escape sequences, file URLs and paths, parts, comparison, tests of
+  a URL's kind, guessing and repairing its scheme. `UrlHash` and `HashData` give
+  minwine's own values.
+- shlwapi's registry functions (P17, D1324), in both widths: values, paths and
+  Booleans by key and name, copying and deleting trees, and the user-specific keys
+  (`SHRegOpenUSKey` and the rest) that read the user's value before the machine's.
+- shlwapi's streams and threads (P17, D1324): `IStream` over memory
+  (`SHCreateMemStream`), files and registry values, the `IStream_*` helpers,
+  `SHCreateThread` with its flags, thread references, string conversions, and
+  shared memory within one process (`SHAllocShared`).
+- shlwapi's file associations (P17, D1324): commands, programs, names, icons, DDE
+  texts and other strings of a file type, scheme, class or program
+  (`AssocQueryString`, `AssocQueryKey`, `IQueryAssociations`), perceived types and
+  `AssocIsDangerous`, from the registry. The user's default programs do not exist.
+- shlwapi's message box that can be turned off (`SHMessageBoxCheck`),
+  `ShellMessageBox`, dates as the shell writes them (`SHFormatDateTime`), `QISearch`,
+  `ConnectToConnectionPoint` and small window helpers (P17, D1324).
+  `SHAutoComplete` is refused: there is no AutoComplete object.
+- the rest of Winsock (P17, D1325), in both widths: `WSAAccept` with its condition
+  function, `WSAConnectByList` and `WSAConnectByName`, `WSARecvFrom`, `WSASendTo` and
+  `WSASendMsg` in overlapped form, the protocol and provider lists, `GetAddrInfoEx`
+  with asynchronous lookups that can be cancelled, and `WSALookupService` for host
+  names, addresses and ports, and the lookups that answer by a window message
+  (`WSAAsyncGetServByName` and the rest). Registering a service, multipoint sockets and the
+  blocking hooks are refused.
 - ole32's structured storage and property sets (P14, D1318), in both widths: compound files on disk,
   in memory and over a program's `ILockBytes`, with transactions, copies and enumerators; the class,
   format and conversion stamps of embedded objects; `IPropertySetStorage` and `IPropertyStorage`, simple

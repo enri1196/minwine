@@ -494,8 +494,9 @@ pub use wincrypt::{
     CryptDecodePara, WinCertificate, WintrustData, WintrustFileInfo, WintrustSignatureSettings,
 };
 pub use winsock::{
-    AddrInfo, FD_SETSIZE, FdSet, HostEnt, InterfaceInfo, IpMreq, Ipv6Mreq, Linger, ProtoEnt, ServEnt, SockAddrIn,
-    SockAddrIn6, TimeVal, WsaBuf, WsaData, WsaNetworkEvents, WsaPollFd, WsaProtocolInfoW,
+    AddrInfo, AddrInfoEx, CsAddrInfo, FD_SETSIZE, FdSet, HostEnt, InterfaceInfo, IpMreq, Ipv6Mreq, Linger, ProtoEnt,
+    ServEnt, SockAddrIn, SockAddrIn6, SocketAddress, SocketAddressList, TimeVal, WsaBuf, WsaData, WsaMsg,
+    WsaNamespaceInfo, WsaNamespaceInfoEx, WsaNetworkEvents, WsaPollFd, WsaProtocolInfoW, WsaQuerySet,
 };
 pub use wow64::{
     ClientId32, Context32, EbpFrame32, ExceptionRecord32, FileIoCompletionInformation32, FloatingSaveArea,
