@@ -33,8 +33,9 @@ void entry(void) {
     SetLastError(0); expect("zero count",!GetStringTypeW(1,L"A",0,types) && GetLastError()==ERROR_INVALID_PARAMETER);
     SetLastError(0); expect("invalid information type",!GetStringTypeW(0,L"A",1,types) && GetLastError()==1004);
     // D206 moves CTYPE2/3 assertions to k32_classification_ctype_windows (native masks).
-    static const WCHAR outside[]={0x500,0}; types[0]=0xeeee;
-    SetLastError(0); expect("outside table",!GetStringTypeW(1,outside,1,types) && GetLastError()==120 && types[0]==0xeeee);
+    // Every unit has a CTYPE1 (D1332): a capital of Unicode 3.2, an unassigned one.
+    static const WCHAR any[]={0x500,0x378,0}; types[0]=types[1]=0xeeee;
+    expect("every unit",GetStringTypeW(1,any,2,types) && types[0]==0x301 && types[1]==0);
     const DWORD flags[]={0,LCID_INSTALLED,LCID_SUPPORTED,LCID_INSTALLED|LCID_ALTERNATE_SORTS,LCID_SUPPORTED|LCID_ALTERNATE_SORTS};
     for (unsigned i=0;i<sizeof flags/sizeof flags[0];i++) { calls=0; expect("enumeration",EnumSystemLocalesW(locale_cb,flags[i]) && calls==1); }
     calls=0; expect("no alternate sort",EnumSystemLocalesW(locale_cb,LCID_ALTERNATE_SORTS) && calls==0);

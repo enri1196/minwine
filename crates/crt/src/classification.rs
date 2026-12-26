@@ -1,6 +1,8 @@
-//! Retained CTYPE1/code pages (D177) and Windows-observed BMP CTYPE2/3 (D206).
+//! CTYPE1 (D1332), code pages (D177) and Windows-observed BMP CTYPE2/3 (D206).
 #[path = "casing_data.rs"]
 mod casing;
+#[path = "ctype1_data.rs"]
+mod ctype1_data;
 #[path = "ctype_data.rs"]
 mod ctype_data;
 #[path = "classification_data.rs"]
@@ -92,16 +94,19 @@ pub fn wctrans(name: &[u8]) -> u16 {
     }
 }
 
-/// None means outside the declared table, not an unclassified character.
+/// CTYPE1 mask of one UTF-16 unit; never `None` (D1332). The table is computed
+/// from Unicode; native run 51923981536 has the same mask for each unit up to
+/// U+00FF and the same number of units per mask, but for three units, not known
+/// which, that are letters there and only assigned here.
 pub fn ctype1(unit: u16) -> Option<u16> {
-    let i = data::CTYPE1.partition_point(|&(_, last, _)| last < unit);
-    data::CTYPE1.get(i).and_then(|&(first, _, mask)| (unit >= first).then_some(mask))
+    Some(observed_mask(ctype1_data::CTYPE1, unit))
 }
 
 /// The simple uppercase (`upper`) or lowercase mapping of `unit`, for
-/// LCMapString's case conversion (D178). None outside the declared table.
+/// LCMapString's case conversion (D178). None outside the ranges D177 declares.
 pub fn map_case(unit: u16, upper: bool) -> Option<u16> {
-    ctype1(unit)?;
+    let declared = data::CTYPE1.partition_point(|&(_, last, _)| last < unit);
+    data::CTYPE1.get(declared).filter(|&&(first, _, _)| unit >= first)?;
     let i = casing::CASE.partition_point(|&(c, _, _)| c < unit);
     Some(match casing::CASE.get(i) {
         Some(&(c, u, l)) if c == unit => {
@@ -125,72 +130,33 @@ pub fn class(c: u32) -> u32 {
     }
 }
 
-/// The class bits of the UTF-16 unit `c` in ucrtbase: above ASCII Unicode's
-/// properties, with every symbol as punctuation (partial: Windows uses its own
-/// NLS tables).
+/// The class bits of the UTF-16 unit `c` in ucrtbase: CTYPE1's (D1332; native
+/// run 51923981536 has 12 characters above ASCII, the rest is inferred). A
+/// symbol or a number above U+00FF has none.
 pub fn wide_class(c: u32) -> u32 {
-    if c <= 0x7f {
-        return class(c);
+    match u16::try_from(c) {
+        Ok(0..=0x7f) => class(c),
+        Ok(unit) => u32::from(ctype1(unit).unwrap_or(0) & 0x1ff),
+        Err(_) => 0,
     }
-    let m = unicode_class(c);
-    let numeric = char::from_u32(c).is_none_or(char::is_numeric);
-    u32::from(if m == 0 && !numeric && c != 0xad { ntcrt::PUNCT } else { m })
 }
 
-/// [`wide_class`] in msvcrt, which differs where ucrtbase's shows Unicode and
-/// nothing observed (D1323; inferred but where a run is named):
-///
-/// - Up to U+00FF the classes are ntdll's, [`ntcrt::wide_class`]: U+0085 is no
-///   space, and the superscript digits and the fractions are punctuation. But
-///   U+00AA and U+00BA are lower case, as `_mbctype` of code page 1252 has them
-///   (native run r3 of m11_os_twins_probe3, `mbcs-1252-mbctype`).
-/// - Above, a symbol has no class where [`ctype1`] can tell it from punctuation.
-///   Windows' CTYPE1 has none for U+20AC and U+0301 (run 42221195630), and by
-///   them U+02DC and U+2122 have none either. That table covers a few scripts
-///   and symbols only. For the units outside it, such as U+20BF and U+2192,
-///   nothing here tells a symbol from punctuation, so they are punctuation as in
-///   ucrtbase.
+/// [`wide_class`] in msvcrt: CTYPE1 too, but for five characters, in every
+/// locale (run 51923981536). A tab is blank, so `iswprint` has it.
 pub fn msvcrt_wide_class(c: u32) -> u32 {
-    if c == 0x09 {
-        return class(c);
-    }
-    if c <= 0xff {
-        let ordinal = if matches!(c, 0xaa | 0xba) { ntcrt::LOWER } else { 0 };
-        return u32::from(ntcrt::wide_class(c) | ordinal);
-    }
-    match u16::try_from(c).ok().and_then(ctype1) {
-        Some(mask) if wide_class(c) == u32::from(ntcrt::PUNCT) => u32::from(mask & ntcrt::PUNCT),
+    match c {
+        0x09 => u32::from(ntcrt::SPACE | ntcrt::CONTROL | ntcrt::BLANK),
+        0x85 => u32::from(ntcrt::CONTROL),
+        0xaa | 0xad | 0xb5 | 0xba => u32::from(ntcrt::PUNCT),
         _ => wide_class(c),
     }
-}
-
-/// The classes Unicode's properties give `c`, punctuation aside.
-fn unicode_class(c: u32) -> u16 {
-    use ntcrt::{BLANK, CONTROL, LETTER, LOWER, SPACE, UPPER};
-    let Some(ch) = char::from_u32(c) else { return 0 };
-    let mut m = 0;
-    if ch.is_uppercase() {
-        m |= LETTER | UPPER;
-    } else if ch.is_lowercase() {
-        m |= LETTER | LOWER;
-    } else if ch.is_alphabetic() {
-        m |= LETTER;
-    }
-    if ch.is_whitespace() {
-        m |= SPACE;
-        if matches!(ch, '\u{a0}' | '\u{3000}') {
-            m |= BLANK;
-        }
-    }
-    if ch.is_control() {
-        m |= CONTROL;
-    }
-    m
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    extern crate std;
+    use std::vec::Vec;
 
     #[test]
     fn wctype_names() {
@@ -206,9 +172,9 @@ mod tests {
         assert_eq!(wctype(b"alphanum"), 0);
     }
 
-    /// ASCII from `u8`'s own classes. Above it ucrtbase's and msvcrt's choices
-    /// (D1323); observed are only the case of U+00AA and that U+0301 and U+20AC
-    /// have no CTYPE1 class.
+    /// ASCII from `u8`'s own classes, but msvcrt's tab. Above it, those of
+    /// native run 51923981536 (`class.*` of m11_b_p16_ucrt_learn, `[classes]` of
+    /// the C runtime probe), U+0152, U+0416, U+2019, U+3000 and U+4E2D by Unicode.
     #[test]
     fn classes_of_the_c_runtimes() {
         type Is = fn(&u8) -> bool;
@@ -223,7 +189,8 @@ mod tests {
         ];
         for b in 0..0x80u8 {
             let c = u32::from(b);
-            assert_eq!([wide_class(c), msvcrt_wide_class(c)], [class(c); 2], "{b:#x}");
+            let msvcrt = class(c) | if b == 9 { 0x40 } else { 0 };
+            assert_eq!([wide_class(c), msvcrt_wide_class(c)], [class(c), msvcrt], "{b:#x}");
             for (bit, is) in IS {
                 assert_eq!(class(c) & bit != 0, is(&b), "{b:#x} {bit:#x}");
             }
@@ -235,22 +202,22 @@ mod tests {
             ('\u{85}', 0x28, 0x20),
             ('\u{a0}', 0x48, 0x48),
             ('\u{a3}', 0x10, 0x10),
-            ('\u{aa}', 0x102, 0x102),
-            ('\u{ad}', 0, 0),
-            ('\u{b2}', 0, 0x10),
-            ('\u{ba}', 0x102, 0x102),
-            ('\u{bd}', 0, 0x10),
+            ('\u{aa}', 0x112, 0x10),
+            ('\u{ad}', 0x30, 0x10),
+            ('\u{b2}', 0x14, 0x14),
+            ('\u{ba}', 0x112, 0x10),
+            ('\u{bd}', 0x10, 0x10),
             ('\u{d7}', 0x10, 0x10),
             ('\u{df}', 0x102, 0x102),
             ('\u{152}', 0x101, 0x101),
-            ('\u{2dc}', 0x10, 0),
-            ('\u{301}', 0x10, 0),
+            ('\u{2dc}', 0, 0),
+            ('\u{301}', 0, 0),
             ('\u{416}', 0x101, 0x101),
             ('\u{2019}', 0x10, 0x10),
-            ('\u{20ac}', 0x10, 0),
-            ('\u{20bf}', 0x10, 0x10),
-            ('\u{2122}', 0x10, 0),
-            ('\u{2192}', 0x10, 0x10),
+            ('\u{20ac}', 0, 0),
+            ('\u{20bf}', 0, 0),
+            ('\u{2122}', 0, 0),
+            ('\u{2192}', 0, 0),
             ('\u{3000}', 0x48, 0x48),
             ('\u{4e2d}', 0x100, 0x100),
         ] {
@@ -355,37 +322,40 @@ mod tests {
             assert_eq!(next, 65536);
         }
     }
+
+    /// Run 51923981536 of the text probe: "GetStringTypeW, CT_CTYPE1" has the
+    /// units from U+0080 to U+00FF, "CTYPE1 combinations" how many units have
+    /// each mask and which is the first.
     #[test]
-    fn unicode_and_boundaries() {
-        for (u, mask) in [
-            (0, 0x220),
-            (9, 0x268),
-            (32, 0x248),
-            (65, 0x381),
-            (103, 0x302),
-            (48, 0x284),
-            (0xe9, 0x302),
-            (0xc9, 0x301),
-            (0xa0, 0x248),
-            (0x3a9, 0x301),
-            (0x416, 0x301),
-            (0x4e2d, 0x300),
-            (0x301, 0x200),
-            (0x20ac, 0x200),
-            (0xd800, 0x200),
-            (0xdbff, 0x200),
-            (0xdc00, 0x200),
-            (0xdfff, 0x200),
-        ] {
+    fn ctype1_as_windows() {
+        let run = include_str!("../../../docs/m11-evidence/base-api-waves/r1/probes/m11_waves_text_probe-stdout.txt");
+        let line = |name: &str| run.lines().find_map(|l| l.strip_prefix(name)).unwrap();
+        let hex = |s: &str| u16::from_str_radix(s, 16).unwrap();
+        let all: Vec<u16> = (0..=u16::MAX).map(|u| ctype1(u).unwrap()).collect();
+        let latin: Vec<u16> = line("GetStringTypeW, CT_CTYPE1: ").split_whitespace().map(hex).collect();
+        assert_eq!(all[0x80..0x100], latin);
+        let mut units = 0;
+        for item in line("CTYPE1 combinations: ").split_terminator(';') {
+            let (mask, rest) = item.trim().split_once(": ").unwrap();
+            let (count, first) = rest.split_once(" from ").unwrap();
+            let (mask, count) = (hex(mask), count.parse::<usize>().unwrap());
+            // Three letters more, among the units that are only assigned here.
+            let ours = match mask {
+                0x300 => count - 3,
+                0x200 => count + 3,
+                _ => count,
+            };
+            assert_eq!(all.iter().filter(|&&m| m == mask).count(), ours, "{mask:#x}");
+            assert_eq!(all.iter().position(|&m| m == mask), Some(usize::from(hex(first))), "{mask:#x}");
+            units += count;
+        }
+        assert_eq!(units, 65536);
+        // Run 42221195630's own CTYPE1 samples.
+        for (u, mask) in [(9, 0x268), (0x20, 0x248), (0x30, 0x284), (0x41, 0x381), (0x301, 0x200), (0x3a9, 0x301)] {
             assert_eq!(ctype1(u), Some(mask), "U+{u:04X}");
         }
-        for u in [0x500, 0x20b0, 0x3000, 0xffff] {
-            assert_eq!(ctype1(u), None);
-        }
-        for (a, b) in data::CTYPE1.iter().zip(&data::CTYPE1[1..]) {
-            assert!(a.1 < b.0);
-        }
     }
+
     #[test]
     fn simple_case_mappings() {
         for (u, up, low) in [

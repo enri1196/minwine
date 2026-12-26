@@ -19,12 +19,34 @@ performed by the generator; the source file used in this session is kept in
 Unicode data licensing: https://www.unicode.org/license.txt .
 
 This is a bounded Unicode-category implementation, not a dump of Windows NLS
-classification data. Exact agreement for the other retained code units is
-unverified on Windows, and GetStringTypeW stays partial. Unsupported units
-fail visibly with error 120 before output writes. CTYPE2/3 and DBCS pages
-are not implemented. Surrogate units are assigned (DEFINED), individually;
+classification data. DBCS pages are not implemented. Surrogate units are assigned (DEFINED), individually;
 no supplementary scalar classification is promised. See D177 and its
 implementation/oracle addenda for the exact boundaries and known choices.
+
+Since D1332 this table only declares the units whose case `map_case` knows;
+CTYPE1 itself is the next section's.
+
+# CTYPE1 (D1332)
+
+`crates/crt/src/ctype1_data.rs` has Windows' CTYPE1 of every UTF-16 unit. It is
+computed from the same Unicode 16.0.0 `UnicodeData.txt` and from the CTYPE2 and
+CTYPE3 sweep of native run 42221195630
+(`tests/windows-observations/ctype/bmp-run-42221195630.txt`), which tells the
+assigned units and the letters; the rules and the exceptions are in the script.
+
+```sh
+python3 -I tools/nls/ctype1.py /path/to/UnicodeData.txt
+```
+
+Windows' table is that of Unicode 5.1. The script therefore lists the older
+category of the characters that changed it since, where CTYPE1 shows it; they
+come from comparing with
+https://www.unicode.org/Public/5.1.0/ucd/UnicodeData.txt (SHA-256
+`8bd83e9c4e339728ecd532c5b174de5beb9cb4bab5db14e44fcd03ccb2e2c1b5`), which the
+script does not read. The test `ctype1_as_windows` compares the table with
+native run 51923981536: every unit up to U+00FF, and the number of units and the
+first unit of each mask. Three units, not known which, are letters on Windows
+(0x300) and only assigned here (0x200).
 
 # Collation data (D185)
 
