@@ -1,7 +1,7 @@
 //! The mathematics functions' errors (D123, D1329): `crt::math` computes, and
 //! the calling runtime's `_matherr` function and `errno` get what went wrong.
 
-use crt::math::{Error, Format, Function, Outcome};
+use crt::math::{Error, Format, Function, Outcome, report};
 use guest_common::{intrinsics, ptr};
 
 use crate::errno::{self, EDOM, ERANGE};
@@ -12,21 +12,11 @@ use crate::runtime::Runtime;
 /// report names `name`, which ends with a NUL.
 pub fn run<R: Runtime>(st: R, format: Format, function: Function, args: [u64; 3], exponent: i32, name: &[u8]) -> u64 {
     let mut out = guest_common::math::evaluate(format, function, args, exponent);
-    // Microsoft documents a domain report for sqrt of a quiet NaN too.
-    if matches!(function, Function::Sqrt | Function::Logb | Function::Log | Function::Log10 | Function::Exp)
-        && format.is_nan(args[0])
-    {
+    if function == Function::Logb && format.is_nan(args[0]) {
         out.error = Error::Domain;
     }
-    // msvcrt's `atan` and `tanh` do too, and its `exp` of an infinity reports
-    // nothing (known only from Wine).
-    if R::LEGACY && matches!(function, Function::Atan | Function::Tanh) && format.is_nan(args[0]) {
-        out.error = Error::Domain;
-    }
-    if !R::LEGACY && function == Function::Exp && format.magnitude(args[0]) == format.infinity() {
-        out.error = Error::Domain;
-        out.flags |= crt::math::INVALID;
-    }
+    let runtime = report::Runtime { msvcrt: R::LEGACY, x86: cfg!(target_arch = "x86") };
+    report::settle(runtime, format, function, args, &mut out);
     // Microsoft specifies no errno error return for erf, including tiny results.
     if function == Function::Erf {
         out.error = Error::None;

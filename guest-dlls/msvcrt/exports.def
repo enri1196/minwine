@@ -632,7 +632,7 @@ _tempnam
 _finite = ucrtbase._finite
 _fpclass = ucrtbase._fpclass
 modf
-fabs = ucrtbase.fabs
+fabs
 _callnewh
 ; What d3dx9_43.dll and d3dx11_43.dll import besides, and _getdrives, which
 ; msvcr80.dll does (D1230): the descriptor table and the class exception. The

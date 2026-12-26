@@ -3,7 +3,7 @@
 //! same as ucrtbase's, so the two DLLs give the same results; `errno` and the
 //! `_matherr` function are msvcrt's.
 //!
-//! What has neither (`fabs`, `_chgsign`, `_copysign`, `_finite`, `_fpclass`,
+//! What has neither (`_chgsign`, `_copysign`, `_finite`, `_fpclass`,
 //! `abs`, `div`, the rotations) is forwarded to ucrtbase (D1150).
 
 use core::sync::atomic::{AtomicU64, Ordering};
@@ -106,6 +106,7 @@ math! {
     cos => Cos d1;
     cosh => Cosh d1;
     exp => Exp d1;
+    fabs => Fabs d1;
     floor => Floor d1;
     log => Log d1;
     log10 => Log10 d1;
