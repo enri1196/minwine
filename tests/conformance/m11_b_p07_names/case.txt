@@ -1,0 +1,7 @@
+# M11, D1305 (tests/guest-progs/m11_b_p07_names.c): the computer's names.
+# Self-checking, no goldens: it must exit 0 (D49).
+exe = m11_b_p07_names.exe
+since = M11
+oracle = no
+profiles = no-display
+timeout-seconds = 60

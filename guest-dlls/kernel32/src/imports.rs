@@ -127,6 +127,14 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
     fn GetGeoInfoW(location: i32, kind: u32, buf: Ptr, cch: i32, langid: u16) -> i32;
     fn GetNumberFormatW(lcid: u32, flags: u32, value: Ptr, fmt: Ptr, buf: Ptr, cch: i32) -> i32;
     fn GetCurrencyFormatW(lcid: u32, flags: u32, value: Ptr, fmt: Ptr, buf: Ptr, cch: i32) -> i32;
+    fn RegCreateKeyExW(key: SPtr, sub: Ptr, reserved: u32, class: Ptr, options: u32, access: u32, sa: Ptr, out: Ptr, disposition: Ptr) -> u32;
+    fn RegQueryValueExW(key: SPtr, name: Ptr, reserved: Ptr, kind: Ptr, data: Ptr, size: Ptr) -> u32;
+    fn RegSetValueExW(key: SPtr, name: Ptr, reserved: u32, kind: u32, data: Ptr, size: u32) -> u32;
+    fn RegCloseKey(key: SPtr) -> u32;
+    fn GetComputerNameExW(format: u32, buf: Ptr, size: Ptr) -> u32;
+    fn SetComputerNameExW(format: u32, name: Ptr) -> u32;
+    fn DnsHostnameToComputerNameExW(host: Ptr, out: Ptr, size: Ptr) -> u32;
+    fn GetNamedPipeClientComputerNameW(pipe: SPtr, out: Ptr, length: u32) -> u32;
     fn GetDurationFormatEx(name: Ptr, flags: u32, time: Ptr, total: u64, fmt: Ptr, buf: Ptr, cch: i32) -> i32;
 }
 

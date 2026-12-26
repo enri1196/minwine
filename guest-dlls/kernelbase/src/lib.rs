@@ -41,6 +41,7 @@ pub mod ansi;
 pub mod audit;
 mod base;
 pub mod beep;
+pub mod computername;
 pub mod console;
 mod copy;
 pub mod cpu;

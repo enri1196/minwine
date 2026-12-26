@@ -1234,3 +1234,23 @@ LZOpenFileW
 LZRead
 LZSeek
 LZStart
+; P07 (D1305): the computer's names. The first are code of kernel32's own, the
+; others kernelbase's (native run 49606840429).
+AddLocalAlternateComputerNameA
+AddLocalAlternateComputerNameW
+DnsHostnameToComputerNameA
+DnsHostnameToComputerNameW
+EnumerateLocalComputerNamesA
+EnumerateLocalComputerNamesW
+GetNamedPipeClientComputerNameA
+RemoveLocalAlternateComputerNameA
+RemoveLocalAlternateComputerNameW
+SetLocalPrimaryComputerNameA
+SetLocalPrimaryComputerNameW
+DnsHostnameToComputerNameExW = k32_DnsHostnameToComputerNameExW
+GetNamedPipeClientComputerNameW = k32_GetNamedPipeClientComputerNameW
+SetComputerNameA = k32_SetComputerNameA
+SetComputerNameEx2W = k32_SetComputerNameEx2W
+SetComputerNameExA = k32_SetComputerNameExA
+SetComputerNameExW = k32_SetComputerNameExW
+SetComputerNameW = k32_SetComputerNameW

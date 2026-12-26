@@ -78,6 +78,7 @@ pub mod case;
 pub mod claims;
 pub mod codepage;
 pub mod compress;
+pub mod computername;
 pub mod condition;
 pub mod console;
 pub mod cp1252;

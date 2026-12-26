@@ -1219,3 +1219,11 @@ DuplicateTokenEx
 ImpersonateAnonymousToken
 PrivilegeCheck
 SetTokenInformation
+; D1305: the computer's names (computername.rs).
+DnsHostnameToComputerNameExW
+GetNamedPipeClientComputerNameW
+SetComputerNameA
+SetComputerNameEx2W
+SetComputerNameExA
+SetComputerNameExW
+SetComputerNameW
