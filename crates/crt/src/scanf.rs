@@ -47,11 +47,13 @@ pub trait Scan {
     /// their letters mean nothing there.
     const FLOATS: bool = true;
     /// The floating-point conversions take decimal numbers only, as the C
-    /// runtimes before Visual Studio 2015 do (D1322).
+    /// runtimes before Visual Studio 2015 do (D1322); `%F`, `%a` and `%A` are
+    /// none, and a sign or a point that ends the input is the end of the input
+    /// (native run r1, 51923981536: `"."` by `%lf` is -1).
     const OLD_FLOATS: bool = false;
     /// msvcrt.dll's integers (D1328): `%hhd` stores a whole `int`, and a
-    /// `%p` field has hexadecimal digits but no `0x`. Both are known only
-    /// from Wine.
+    /// `%p` field has hexadecimal digits but no `0x`. A `0x` without a digit
+    /// after it is no number. All from native run r1 (51923981536).
     const MSVCRT_INTEGERS: bool = false;
     /// The format unit at index `i`; 0 ends the format.
     fn fmt(&self, i: usize) -> u32;
@@ -218,6 +220,7 @@ impl<S: Scan> State<'_, S> {
                 self.text(conv.to_ascii_lowercase(), suppress, width, wide)
             }
             b'd' | b'i' | b'u' | b'o' | b'x' | b'X' | b'p' => self.integer(conv, suppress, width, size),
+            b'F' | b'a' | b'A' if S::OLD_FLOATS => self.literal(u32::from(conv)),
             b'e' | b'E' | b'f' | b'F' | b'g' | b'G' | b'a' | b'A' if S::FLOATS => self.floating(suppress, width, size),
             // Same rule; the sizes and width before it are dropped.
             _ => self.literal(u32::from(conv)),
@@ -285,6 +288,23 @@ impl<S: Scan> State<'_, S> {
         self.s.commit(self.i);
     }
 
+    /// The input unit `k` places on, lower case.
+    fn lower(&self, width: usize, k: usize) -> u32 {
+        self.at(width, k) | 0x20
+    }
+
+    /// Why there is no number in a field of a runtime before Visual Studio
+    /// 2015 whose first `k` units could have begun one: the input ended there,
+    /// or it did not match.
+    fn no_number(&self, width: usize, k: usize) -> Stop {
+        if k < width && self.s.input(self.i + k).is_none() { Stop::Input } else { Stop::Matching }
+    }
+
+    /// 1 if the field begins with a sign.
+    fn sign(&self, width: usize) -> usize {
+        usize::from(matches!(u8::try_from(self.at(width, 0)), Ok(b'-' | b'+')))
+    }
+
     fn integer(&mut self, conv: u8, suppress: bool, width: usize, size: Size) -> Result<(), Stop> {
         self.skip_space();
         if self.s.input(self.i).is_none() {
@@ -297,6 +317,19 @@ impl<S: Scan> State<'_, S> {
             b'o' => (8, false),
             _ => (16, false),
         };
+        if S::MSVCRT_INTEGERS {
+            let k = self.sign(width);
+            let digit = |k| char::from_u32(self.at(width, k)).is_some_and(|c| c.is_ascii_hexdigit());
+            let prefix = matches!(conv, b'i' | b'x' | b'X')
+                && self.at(width, k) == u32::from(b'0')
+                && self.lower(width, k + 1) == u32::from(b'x');
+            if prefix && !digit(k + 2) {
+                return Err(self.no_number(width, k + 2));
+            }
+            if k == 1 && self.at(width, 1) == 0 {
+                return Err(self.no_number(width, 1));
+            }
+        }
         // 64-bit parsing: a narrower target keeps the low bits, as the
         // conversion's arithmetic does on Windows.
         let at = |k| self.at(width, k);
@@ -325,6 +358,13 @@ impl<S: Scan> State<'_, S> {
             return Err(Stop::Input);
         }
         let syntax = if S::OLD_FLOATS { strto::Syntax::Old { d_exponent: false } } else { strto::Syntax::C99 };
+        if S::OLD_FLOATS {
+            let sign = self.sign(width);
+            let k = sign + usize::from(self.at(width, sign) == u32::from(b'.'));
+            if k > 0 && self.at(width, k) == 0 {
+                return Err(self.no_number(width, k));
+            }
+        }
         let at = |k| self.at(width, k);
         let (bits, bytes, end) = if matches!(size, Size::Long | Size::LongLong | Size::LongDouble) {
             let r = strto::float_in::<f64>(at, syntax);
@@ -646,6 +686,16 @@ mod tests {
         assert_eq!((r, t.int(0, 8), t.int(1, 4)), (2, 0, 1));
         let (r, t) = old("001F", "%p");
         assert_eq!((r, t.int(0, 8)), (1, 31));
+        // Native run r1 (51923981536), section `scanf`.
+        assert_eq!(old("0x", "%i").0, EOF);
+        let (r, t) = old("0xg", "%x");
+        assert_eq!((r, t.mem[0]), (0, 0xee));
+        assert_eq!(old("089", "%i").0, 1);
+        assert_eq!(old("x", "%d").0, 0);
+        assert_eq!((old(".", "%lf").0, old("1.5", "%F").0, old("1.5", "%a").0), (EOF, 0, 0));
+        // As the point: a sign alone, and one that a width ends.
+        assert_eq!((old("-", "%d").0, old("-", "%f").0, old("-x", "%d").0, old("-", "%1d").0), (EOF, EOF, 0, 0));
+        assert_eq!(old("0x1f 2", "%4i%d").0, 2);
     }
 
     fn units(s: &str) -> Vec<u32> {

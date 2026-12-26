@@ -6,11 +6,12 @@
 //! functions here with a `va_list`. `%s` and `%c` take wide arguments, as in
 //! ucrtbase's wide functions by default.
 
-use crt::printf::{Config, STANDARD_SNPRINTF_BEHAVIOR, Unit};
+use crt::printf::{Config, Unit};
 use crt::scanf;
 use crt_text::printf::{common_vsprintf_s, common_vsprintf_with};
 use crt_text::scanf::common_vsscanf;
 use crt_text::time::*;
+use guest_common::ptr::{GuestPtr, Pod};
 use nt_types::{Ptr, wide};
 
 use super::{Msvcrt, Vc};
@@ -35,9 +36,7 @@ pub extern "C" fn swprintf_s_l_va(buf: Ptr, size: Ptr, format: Ptr, locale: Ptr,
 }
 
 /// `int _swprintf_c(wchar_t *buffer, size_t count, const wchar_t *format,
-/// ...)`: ISO C's `swprintf`. A text of `count` units or more is cut to
-/// `count - 1`, terminated, and the result negative (C99 7.24.2.3; what is
-/// left in the buffer is inferred).
+/// ...)`: ISO C's `swprintf`: see [`conforming`].
 pub extern "C" fn swprintf_c_va(buf: Ptr, count: Ptr, format: Ptr, va: Ptr) -> i32 {
     conforming::<u16>(Vc, wide(buf), wide(count), wide(format), wide(va))
 }
@@ -47,12 +46,18 @@ pub extern "C" fn swprintf_c_l_va(buf: Ptr, count: Ptr, format: Ptr, locale: Ptr
     conforming::<u16>(Msvcrt(wide(locale)), wide(buf), wide(count), wide(format), wide(va))
 }
 
-/// `count` 0 stores nothing.
-pub fn conforming<C: Unit>(st: Msvcrt, buf: u64, count: u64, format: u64, va: u64) -> i32 {
-    let mut cfg = config();
-    cfg.options |= STANDARD_SNPRINTF_BEHAVIOR;
-    let n = common_vsprintf_with::<C>(st, &cfg, buf, count, format, va);
-    if n >= 0 && n as u64 >= count { -1 } else { n }
+/// A text of `count` units or more gives -1: the first `count` are written, and
+/// then the first one becomes the NUL (native run r1, 51923981536). `count` 0
+/// stores nothing.
+pub fn conforming<C: Unit + Pod>(st: Msvcrt, buf: u64, count: u64, format: u64, va: u64) -> i32 {
+    let n = common_vsprintf_with::<C>(st, &config(), buf, count, format, va);
+    if n >= 0 && (n as u64) < count {
+        return n;
+    }
+    if buf != 0 && count != 0 {
+        GuestPtr::<C>::new(buf).write(C::default());
+    }
+    -1
 }
 
 /// `int _swprintf_p_l(wchar_t *buffer, size_t count, const wchar_t *format,

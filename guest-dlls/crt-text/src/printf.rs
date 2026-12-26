@@ -55,6 +55,9 @@ impl<S: Crt> Env for GuestEnv<S> {
     fn wide_to_mb(&self, c: u32) -> Option<([u8; 4], usize)> {
         locale::wide_to_mb_in(self.st, c)
     }
+    fn left_out(&mut self) {
+        errno::set_in(self.st, EILSEQ);
+    }
 }
 
 /// Copy `n` bytes that do not overlap. A few go one by one, as they were just

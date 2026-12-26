@@ -4,7 +4,8 @@
 //! The legacy options: three-digit exponents (`1.000000e+000`),
 //! infinities and NaNs spelled `1.#INF`, `1.#QNAN`, `1.#IND` and `1.#SNAN`
 //! (rounded as digits, so `%.2f` of infinity is `1.#J`), exact ties
-//! rounded away from zero, and `%n` allowed. The format language and the
+//! rounded away from zero. `%n` is refused: -1 with `EINVAL`, the text before
+//! it written (native run r1, 51923981536). The format language and the
 //! number of digits are those before Visual Studio 2015
 //! ([`printf::Config::msvcrt`], D1328). A `va_list` is a pointer to 8-byte slots on
 //! Win64, 4-byte ones on x86. `fprintf`, `sprintf`, `_snprintf`
@@ -43,7 +44,7 @@ pub fn checked() -> printf::Config {
     printf::Config {
         options: OPTIONS,
         mxcsr: crate::ptr::mxcsr(),
-        count_output: true,
+        count_output: false,
         msvcrt: true,
         lenient: false,
         positional: false,
@@ -267,8 +268,8 @@ macro_rules! forms {
 
 // Into the caller's buffer. The `_p` forms, `vswprintf` and `_vswprintf_l` go
 // by the bounded functions' rules; the last two have no count here, as
-// `swprintf`. The header's `_vswprintf_l` has one: that msvcrt.dll's export has
-// none is known only from Wine.
+// `swprintf`. The header's `_vswprintf_l` has one, msvcrt.dll's export has not
+// (native run r1, 51923981536).
 forms! {
     _vsnprintf_l(buf: Ptr, count: Ptr, format: Ptr, locale: Ptr, va: Ptr) =>
         bounded::<u8>(Msvcrt(locale), buf, count, format, va);
