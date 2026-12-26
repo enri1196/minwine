@@ -1,0 +1,489 @@
+[sharing]
+the second openings, in this order: direct RW alone, direct R alone, direct R deny write, direct R deny none, transacted RW alone, transacted RW deny write, transacted RW deny read, transacted RW deny none, transacted R alone, transacted R deny write, transacted R deny none, priority R, single writer, its reader; then CreateFile to read, to write, to read and write, all shared
+direct RW alone: 0: 80030020 80030020 80030020 800300ff 80030020 80030020 80030020 80030020 80030020 80030020 80030021 80030021 80030020 80030021 0 32 32
+direct R alone: 0: 80030020 80030020 80030021 800300ff 80030020 80030020 80030020 80030020 80030020 80030021 80030021 80030021 80030020 80030021 0 32 32
+direct R deny write: 0: 80030020 80030020 0 800300ff 80030020 80030020 80030020 80030020 80030020 0 0 0 80030020 0 0 32 32
+direct R deny none: 800300ff:
+transacted RW alone: 0: 80030020 80030020 80030020 800300ff 80030020 80030020 80030020 80030020 80030020 80030020 80030021 80030021 80030020 80030021 0 32 32
+transacted RW deny write: 0: 80030020 80030020 80030020 800300ff 80030020 80030020 80030020 80030020 80030020 80030020 0 0 80030020 0 0 32 32
+transacted RW deny read: 0: 80030020 80030020 80030020 800300ff 80030020 80030020 80030021 80030021 80030020 80030020 80030021 80030021 80030020 80030021 0 0 0
+transacted RW deny none: 0: 80030020 80030020 80030020 800300ff 80030020 80030020 80030021 0 80030020 80030020 0 0 80030020 0 0 0 0
+transacted R alone: 0: 80030020 80030020 80030021 800300ff 80030020 80030020 80030020 80030020 80030020 80030021 80030021 80030021 80030020 80030021 0 32 32
+transacted R deny write: 0: 80030020 80030020 0 800300ff 80030020 80030020 80030020 80030020 80030020 0 0 0 80030020 0 0 32 32
+transacted R deny none: 0: 80030021 80030020 0 800300ff 80030021 0 80030021 0 80030020 0 0 0 0 0 0 0 0
+priority R: 0: 80030021 80030020 0 800300ff 80030021 0 80030021 0 80030020 0 0 0 0 0 0 0 0
+single writer: 0: 80030020 80030020 80030020 800300ff 80030020 80030020 80030020 80030020 80030020 80030020 0 0 80030020 0 0 32 32
+its reader: 0: 80030021 80030020 0 800300ff 80030021 0 80030021 0 80030020 0 0 0 0 0 0 0 0
+[priority]
+the writer: 0
+the priority opening: 0
+a second priority opening: 0
+
+  stopped after its time
+[elements]
+-- in a direct storage
+the storage: 0
+mode 0: OpenStream: 800300ff, CreateStream: 800300ff, OpenStorage: 800300ff, CreateStorage: 800300ff
+mode 2: OpenStream: 800300ff, CreateStream: 800300ff, OpenStorage: 800300ff, CreateStorage: 800300ff
+mode 40: OpenStream: 800300ff, CreateStream: 800300ff, OpenStorage: 800300ff, CreateStorage: 800300ff
+mode 42: OpenStream: 800300ff, CreateStream: 800300ff, OpenStorage: 800300ff, CreateStorage: 800300ff
+mode 20: OpenStream: 80030001, CreateStream: 80030001, OpenStorage: 80030001, CreateStorage: 80030001
+mode 22: OpenStream: 800300ff, CreateStream: 800300ff, OpenStorage: 800300ff, CreateStorage: 800300ff
+mode 30: OpenStream: 800300ff, CreateStream: 800300ff, OpenStorage: 800300ff, CreateStorage: 800300ff
+mode 10: OpenStream: 0, CreateStream: 0, OpenStorage: 0, CreateStorage: 0
+mode 11: OpenStream: 0, CreateStream: 0, OpenStorage: 0, CreateStorage: 0
+mode 12: OpenStream: 0, CreateStream: 0, OpenStorage: 0, CreateStorage: 0
+mode 10012: OpenStream: 80030001, CreateStream: 80030001, OpenStorage: 0, CreateStorage: 0
+mode 10042: OpenStream: 80030001, CreateStream: 80030001, OpenStorage: 80030001, CreateStorage: 80030001
+mode 40000: OpenStream: 80030001, CreateStream: 80030001, OpenStorage: 80030001, CreateStorage: 80030001
+mode 4000012: OpenStream: 80030001, CreateStream: 80030001, OpenStorage: 80030001, CreateStorage: 80030001
+mode 8000012: OpenStream: 0, CreateStream: 0, OpenStorage: 0, CreateStorage: 0
+mode 20012: OpenStream: 800300ff, CreateStream: 80030001, OpenStorage: 800300ff, CreateStorage: 0
+mode 12: OpenStream: 0, CreateStream: 0, OpenStorage: 0, CreateStorage: 0
+a stream: 0
+the same while it is open: 80030005
+-- in a transacted storage
+the storage: 0
+mode 0: OpenStream: 800300ff, CreateStream: 800300ff, OpenStorage: 800300ff, CreateStorage: 800300ff
+mode 2: OpenStream: 800300ff, CreateStream: 800300ff, OpenStorage: 800300ff, CreateStorage: 800300ff
+mode 40: OpenStream: 800300ff, CreateStream: 800300ff, OpenStorage: 800300ff, CreateStorage: 800300ff
+mode 42: OpenStream: 800300ff, CreateStream: 800300ff, OpenStorage: 800300ff, CreateStorage: 800300ff
+mode 20: OpenStream: 80030001, CreateStream: 80030001, OpenStorage: 80030001, CreateStorage: 80030001
+mode 22: OpenStream: 800300ff, CreateStream: 800300ff, OpenStorage: 800300ff, CreateStorage: 800300ff
+mode 30: OpenStream: 800300ff, CreateStream: 800300ff, OpenStorage: 800300ff, CreateStorage: 800300ff
+mode 10: OpenStream: 0, CreateStream: 0, OpenStorage: 0, CreateStorage: 0
+mode 11: OpenStream: 0, CreateStream: 0, OpenStorage: 0, CreateStorage: 0
+mode 12: OpenStream: 0, CreateStream: 0, OpenStorage: 0, CreateStorage: 0
+mode 10012: OpenStream: 80030001, CreateStream: 80030001, OpenStorage: 0, CreateStorage: 0
+mode 10042: OpenStream: 80030001, CreateStream: 80030001, OpenStorage: 80030001, CreateStorage: 80030001
+mode 40000: OpenStream: 80030001, CreateStream: 80030001, OpenStorage: 80030001, CreateStorage: 80030001
+mode 4000012: OpenStream: 80030001, CreateStream: 80030001, OpenStorage: 80030001, CreateStorage: 80030001
+mode 8000012: OpenStream: 0, CreateStream: 0, OpenStorage: 0, CreateStorage: 0
+mode 20012: OpenStream: 800300ff, CreateStream: 80030001, OpenStorage: 800300ff, CreateStorage: 0
+mode 12: OpenStream: 0, CreateStream: 0, OpenStorage: 0, CreateStorage: 0
+a stream: 0
+the same while it is open: 80030005
+-- in a direct storage to read, deny write
+the storage: 0
+mode 0: OpenStream: 800300ff, CreateStream: 800300ff, OpenStorage: 800300ff, CreateStorage: 800300ff
+mode 2: OpenStream: 800300ff, CreateStream: 800300ff, OpenStorage: 800300ff, CreateStorage: 800300ff
+mode 40: OpenStream: 800300ff, CreateStream: 800300ff, OpenStorage: 800300ff, CreateStorage: 800300ff
+mode 42: OpenStream: 800300ff, CreateStream: 800300ff, OpenStorage: 800300ff, CreateStorage: 800300ff
+mode 20: OpenStream: 80030001, CreateStream: 80030001, OpenStorage: 80030001, CreateStorage: 80030001
+mode 22: OpenStream: 800300ff, CreateStream: 800300ff, OpenStorage: 800300ff, CreateStorage: 800300ff
+mode 30: OpenStream: 800300ff, CreateStream: 800300ff, OpenStorage: 800300ff, CreateStorage: 800300ff
+mode 10: OpenStream: 0, CreateStream: 80030005, OpenStorage: 0, CreateStorage: 80030005
+mode 11: OpenStream: 800300ff, CreateStream: 80030005, OpenStorage: 800300ff, CreateStorage: 80030005
+mode 12: OpenStream: 800300ff, CreateStream: 80030005, OpenStorage: 800300ff, CreateStorage: 80030005
+mode 10012: OpenStream: 80030001, CreateStream: 80030001, OpenStorage: 800300ff, CreateStorage: 80030005
+mode 10042: OpenStream: 80030001, CreateStream: 80030001, OpenStorage: 80030001, CreateStorage: 80030001
+mode 40000: OpenStream: 80030001, CreateStream: 80030001, OpenStorage: 80030001, CreateStorage: 80030001
+mode 4000012: OpenStream: 80030001, CreateStream: 80030001, OpenStorage: 80030001, CreateStorage: 80030001
+mode 8000012: OpenStream: 800300ff, CreateStream: 80030005, OpenStorage: 800300ff, CreateStorage: 80030005
+mode 20012: OpenStream: 800300ff, CreateStream: 80030001, OpenStorage: 800300ff, CreateStorage: 80030005
+mode 12: OpenStream: 800300ff, CreateStream: 80030005, OpenStorage: 800300ff, CreateStorage: 80030005
+a stream: 0
+the same while it is open: 80030005
+[other-file]
+text, to create, no STGM_CREATE: 1, open: 80030050, create: 80030050
+  on a byte array: is: 1, create: 80030050
+text, the same, transacted: 1, open: 80030050, create: 80030050
+  on a byte array: is: 1, create: 80030050
+text, STGM_CONVERT: 1, open: 80030050, create: 30200
+  "CONTENTS" type 2, 8 bytes
+  on a byte array: is: 1, create: 30200
+text, STGM_CREATE: 1, open: 80030050, create: 0
+  on a byte array: is: 1, create: 0
+an empty file, to create, no STGM_CREATE: 1, open: 80030050, create: 80030050
+  on a byte array: is: 1, create: 80030050
+an empty file, the same, transacted: 1, open: 80030050, create: 80030050
+  on a byte array: is: 1, create: 80030050
+an empty file, STGM_CONVERT: 1, open: 80030050, create: 0
+  on a byte array: is: 1, create: 0
+an empty file, STGM_CREATE: 1, open: 80030050, create: 0
+  on a byte array: is: 1, create: 0
+a compound file, to create, no STGM_CREATE: 0, open: 0, create: 80030050
+a compound file, the same, transacted: 0, open: 0, create: 80030050
+a compound file, STGM_CONVERT: 0, open: 0, create: 30200
+  "CONTENTS" type 2, 1536 bytes
+a compound file, STGM_CREATE: 0, open: 0, create: 0
+the header's first 8 bytes, to create, no STGM_CREATE: 0, open: 80030050, create: 80030050
+  on a byte array: is: 1, create: 80030050
+the header's first 8 bytes, the same, transacted: 0, open: 80030050, create: 80030050
+  on a byte array: is: 1, create: 80030050
+the header's first 8 bytes, STGM_CONVERT: 0, open: 80030050, create: 30200
+  "CONTENTS" type 2, 8 bytes
+  on a byte array: is: 1, create: 30200
+the header's first 8 bytes, STGM_CREATE: 0, open: 80030050, create: 0
+  on a byte array: is: 1, create: 0
+[streams]
+SetSize 2: 0
+SetSize 40: 0
+  40 bytes:
+    61 62 63 64 65 66 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+    00 00 00 00 00 00 00 00
+CopyTo without "X": 0
+  "size" type 2, 40 bytes
+  "below" type 1, 0 bytes
+    "x" type 2, 1 bytes
+    "y" type 2, 1 bytes
+CopyTo without "below": 0
+  "x" type 2, 1 bytes
+  "size" type 2, 40 bytes
+61 is 41: 0
+e9 is c9: 0
+ff is 178: 0
+df is 1e9e: 80030002
+131 is 49: 80030002
+130 is 69: 80030002
+1c6 is 1c4: 0
+1c6 is 1c5: 80030002
+3c3 is 3a3: 0
+3c2 is 3a3: 0
+436 is 416: 0
+561 is 531: 0
+10d0 is 1c90: 80030002
+17f is 53: 80030002
+212a is 6b: 80030002
+b5 is 39c: 80030002
+1e01 is 1e00: 0
+24d0 is 24b6: 0
+ff41 is ff21: 0
+2c61 is 2c60: 0
+a641 is a640: 80030002
+1d79 is a77d: 80030002
+ReadClassStm of nothing: 8003001e 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+ReadClassStm of 5 bytes: 8003001e 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+GetConvertStg without \1Ole: 80030002
+SetConvertStg TRUE: 0
+GetConvertStg: 0
+\1Ole: 0
+  20 bytes:
+    01 00 00 02 04 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+WriteClassStg of NULL: 80030009
+WriteClassStg to NULL: 80070057
+ReadClassStg of NULL: 80070057
+ReadClassStg to NULL: 80070057
+PropStgNameToFmtId of NULL: 800300fc
+PropStgNameToFmtId to NULL: 80070057
+PropStgNameToFmtId of a bad name: 0
+FmtIdToPropStgName of NULL: 80070057
+FmtIdToPropStgName to NULL: 80070057
+[propsets]
+mode 10, simple: Create: 800300ff, Open: 0
+mode 10, not simple: Create: 800300ff, Open: 0
+mode 11, simple: Create: 800300ff, Open: 80030005
+mode 11, not simple: Create: 800300ff, Open: 80030005
+mode 2, simple: Create: 800300ff, Open: 800300ff
+mode 2, not simple: Create: 800300ff, Open: 800300ff
+mode 42, simple: Create: 800300ff, Open: 800300ff
+mode 42, not simple: Create: 800300ff, Open: 800300ff
+mode 12, simple: Create: 0, Open: 0
+mode 12, not simple: Create: 0, Open: 0
+mode 10012, simple: Create: 0, Open: 0
+mode 10012, not simple: Create: 0, Open: 0
+mode 4000012, simple: Create: 800300ff, Open: 80030001
+mode 4000012, not simple: Create: 800300ff, Open: 80030001
+-- a set, Unicode
+Create: 0
+WriteMultiple: 0
+two names, from 100: 0
+Commit: 0
+  its stream: 0
+  336 bytes:
+    fe ff 00 00 0a 00 02 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 01 00 00 00 30 2c 1d 5a
+    41 7b 0f 4e 9a 11 22 33 44 55 66 77 30 00 00 00 20 01 00 00 0a 00 00 00 01 00 00 00 58 00 00 00
+    00 00 00 80 60 00 00 00 02 00 00 00 68 00 00 00 03 00 00 00 94 00 00 00 04 00 00 00 b0 00 00 00
+    05 00 00 00 c4 00 00 00 06 00 00 00 d8 00 00 00 00 00 00 00 e0 00 00 00 64 00 00 00 10 01 00 00
+    65 00 00 00 18 01 00 00 02 00 00 00 b0 04 00 00 13 00 00 00 09 04 00 00 1e 10 00 00 03 00 00 00
+    04 00 00 00 61 00 00 00 08 00 00 00 62 00 63 00 64 00 00 00 0c 00 00 00 65 00 66 00 67 00 68 00
+    69 00 00 00 1f 10 00 00 02 00 00 00 02 00 00 00 61 00 00 00 04 00 00 00 62 00 63 00 64 00 00 00
+    1e 00 00 00 0c 00 00 00 68 00 65 00 6c 00 6c 00 6f 00 00 00 1f 00 00 00 05 00 00 00 68 00 65 00
+    6c 00 6c 00 00 00 00 00 02 00 00 00 34 12 00 00 02 00 00 00 64 00 00 00 06 00 00 00 66 00 69 00
+    72 00 73 00 74 00 00 00 65 00 00 00 07 00 00 00 73 00 65 00 63 00 6f 00 6e 00 64 00 00 00 00 00
+    03 00 00 00 01 00 00 00 03 00 00 00 02 00 00 00
+Open: 0
+DeleteMultiple 100: 0
+ReadPropertyNames 100, 101: 0 "first" "second"
+propidNameFirst 0: 80030057
+propidNameFirst 1: 80030057
+propidNameFirst 2: 0
+propidNameFirst 7fffffff: 0
+propidNameFirst 80000000: 80070032
+propidNameFirst ffffffff: 0
+a name of 254 units: 0
+a name of 255 units: 0
+a name of 256 units: 0
+a name of 257 units: 0
+a name of 258 units: 0
+a name of 259 units: 0
+Delete: 0
+-- a set, ANSI
+Create: 0
+WriteMultiple: 0
+two names, from 100: 0
+Commit: 0
+  its stream: 0
+  312 bytes:
+    fe ff 00 00 0a 00 02 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 01 00 00 00 30 2c 1d 5a
+    41 7b 0f 4e 9a 11 22 33 44 55 66 77 30 00 00 00 08 01 00 00 0a 00 00 00 01 00 00 00 58 00 00 00
+    00 00 00 80 60 00 00 00 02 00 00 00 68 00 00 00 03 00 00 00 8c 00 00 00 04 00 00 00 a8 00 00 00
+    05 00 00 00 b8 00 00 00 06 00 00 00 cc 00 00 00 00 00 00 00 d4 00 00 00 64 00 00 00 f8 00 00 00
+    65 00 00 00 00 01 00 00 02 00 00 00 e4 04 00 00 13 00 00 00 09 04 00 00 1e 10 00 00 03 00 00 00
+    02 00 00 00 61 00 00 00 04 00 00 00 62 63 64 00 06 00 00 00 65 66 67 68 69 00 00 00 1f 10 00 00
+    02 00 00 00 02 00 00 00 61 00 00 00 04 00 00 00 62 00 63 00 64 00 00 00 1e 00 00 00 06 00 00 00
+    68 65 6c 6c 6f 00 00 00 1f 00 00 00 05 00 00 00 68 00 65 00 6c 00 6c 00 00 00 00 00 02 00 00 00
+    34 12 00 00 02 00 00 00 64 00 00 00 06 00 00 00 66 69 72 73 74 00 65 00 00 00 07 00 00 00 73 65
+    63 6f 6e 64 00 00 00 00 03 00 00 00 01 00 00 00 03 00 00 00 02 00 00 00
+Open: 0
+DeleteMultiple 100: 0
+ReadPropertyNames 100, 101: 0 "first" "second"
+propidNameFirst 0: 80030057
+propidNameFirst 1: 80030057
+propidNameFirst 2: 0
+propidNameFirst 7fffffff: 0
+propidNameFirst 80000000: 80070032
+propidNameFirst ffffffff: 0
+a name of 254 units: 0
+a name of 255 units: 0
+a name of 256 units: 0
+a name of 257 units: 0
+a name of 258 units: 0
+a name of 259 units: 0
+Delete: 0
+-- a set, case-sensitive
+Create: 0
+WriteMultiple: 0
+two names, from 100: 0
+Commit: 0
+  its stream: 0
+  352 bytes:
+    fe ff 01 00 0a 00 02 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 01 00 00 00 30 2c 1d 5a
+    41 7b 0f 4e 9a 11 22 33 44 55 66 77 30 00 00 00 30 01 00 00 0b 00 00 00 03 00 00 80 60 00 00 00
+    01 00 00 00 68 00 00 00 00 00 00 80 70 00 00 00 02 00 00 00 78 00 00 00 03 00 00 00 a4 00 00 00
+    04 00 00 00 c0 00 00 00 05 00 00 00 d4 00 00 00 06 00 00 00 e8 00 00 00 00 00 00 00 f0 00 00 00
+    64 00 00 00 20 01 00 00 65 00 00 00 28 01 00 00 13 00 00 00 01 00 00 00 02 00 00 00 b0 04 00 00
+    13 00 00 00 09 04 00 00 1e 10 00 00 03 00 00 00 04 00 00 00 61 00 00 00 08 00 00 00 62 00 63 00
+    64 00 00 00 0c 00 00 00 65 00 66 00 67 00 68 00 69 00 00 00 1f 10 00 00 02 00 00 00 02 00 00 00
+    61 00 00 00 04 00 00 00 62 00 63 00 64 00 00 00 1e 00 00 00 0c 00 00 00 68 00 65 00 6c 00 6c 00
+    6f 00 00 00 1f 00 00 00 05 00 00 00 68 00 65 00 6c 00 6c 00 00 00 00 00 02 00 00 00 34 12 00 00
+    02 00 00 00 64 00 00 00 06 00 00 00 66 00 69 00 72 00 73 00 74 00 00 00 65 00 00 00 07 00 00 00
+    73 00 65 00 63 00 6f 00 6e 00 64 00 00 00 00 00 03 00 00 00 01 00 00 00 03 00 00 00 02 00 00 00
+Open: 0
+DeleteMultiple 100: 0
+ReadPropertyNames 100, 101: 0 "first" "second"
+propidNameFirst 0: 80030057
+propidNameFirst 1: 80030057
+propidNameFirst 2: 0
+propidNameFirst 7fffffff: 0
+propidNameFirst 80000000: 80070032
+propidNameFirst ffffffff: 0
+a name of 254 units: 0
+a name of 255 units: 0
+a name of 256 units: 0
+a name of 257 units: 0
+a name of 258 units: 0
+a name of 259 units: 0
+Delete: 0
+-- sizes
+262144 bytes: WriteMultiple: 0, Commit: 0
+1048576 bytes: WriteMultiple: 0, Commit: 0
+1052672 bytes: WriteMultiple: 0, Commit: 0
+4194304 bytes: WriteMultiple: 80030070, Commit: 0
+-- the user's own properties without a summary
+Create: 0
+  "<5>DocumentSummaryInformation" type 2, 160 bytes
+  its stream: 0
+  160 bytes:
+    fe ff 00 00 0a 00 02 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 02 00 00 00 02 d5 cd d5
+    9c 2e 1b 10 93 97 08 00 2b 2c f9 ae 44 00 00 00 05 d5 cd d5 9c 2e 1b 10 93 97 08 00 2b 2c f9 ae
+    6c 00 00 00 28 00 00 00 02 00 00 00 01 00 00 00 18 00 00 00 00 00 00 80 20 00 00 00 02 00 00 00
+    e4 04 00 00 13 00 00 00 09 04 00 00 34 00 00 00 03 00 00 00 00 00 00 00 20 00 00 00 01 00 00 00
+    24 00 00 00 00 00 00 80 2c 00 00 00 00 00 00 00 02 00 00 00 e4 04 00 00 13 00 00 00 09 04 00 00
+the summary: 0
+[monikers]
+CreateAntiMoniker: 0
+CreateFileMoniker: 0
+in capitals: 0
+of three parts: 0
+CreateItemMoniker: 0
+CreateClassMoniker: 0
+file and item: 0
+two anti-monikers: 0
+the composite's inverse: 0
+anti: Hash: 0 80000001, comparison data: 0, 20 bytes 05 03 00 00 00 00 00 00 c0 00 00 00 00 00 00 46 01 00 00 00; with room for 4: 8007000e
+two anti: Hash: 0 0, comparison data: 0, 56 bytes 09 03 00 00 00 00 00 00 c0 00 00 00 00 00 00 46 05 03 00 00 00 00 00 00 c0 00 00 00 00 00 00 46 01 00 00 00 05 03 00 00 00 00 00 00 c0 00 00 00 00 00 00 46 01 00 00 00; with room for 4: 8007000e
+the inverse: Hash: 0 0, comparison data: 0, 56 bytes 09 03 00 00 00 00 00 00 c0 00 00 00 00 00 00 46 05 03 00 00 00 00 00 00 c0 00 00 00 00 00 00 46 01 00 00 00 05 03 00 00 00 00 00 00 c0 00 00 00 00 00 00 46 01 00 00 00; with room for 4: 8007000e
+file: Hash: 0 186e3, comparison data: 0, 34 bytes 03 03 00 00 00 00 00 00 c0 00 00 00 00 00 00 46 47 00 4f 00 4e 00 45 00 2e 00 54 00 58 00 54 00 00 00; with room for 4: 8007000e
+file in capitals: Hash: 0 186e3, comparison data: 0, 34 bytes 03 03 00 00 00 00 00 00 c0 00 00 00 00 00 00 46 47 00 4f 00 4e 00 45 00 2e 00 54 00 58 00 54 00 00 00; with room for 4: 8007000e
+file of three parts: Hash: 0 74ea82, comparison data: 0, 42 bytes 03 03 00 00 00 00 00 00 c0 00 00 00 00 00 00 46 41 00 5c 00 42 00 5c 00 47 00 4f 00 4e 00 45 00 2e 00 54 00 58 00 54 00 00 00; with room for 4: 8007000e
+item: Hash: 0 5f5, comparison data: 0, 28 bytes 04 03 00 00 00 00 00 00 c0 00 00 00 00 00 00 46 21 00 49 00 54 00 45 00 4d 00 00 00; with room for 4: 8007000e
+class: Hash: 0 5a1d2c30, comparison data: 0, 32 bytes 1a 03 00 00 00 00 00 00 c0 00 00 00 00 00 00 46 30 2c 1d 5a 41 7b 0f 4e 9a 11 22 33 44 55 66 77; with room for 4: 8007000e
+composite: Hash: 0 18316, comparison data: 0, 78 bytes 09 03 00 00 00 00 00 00 c0 00 00 00 00 00 00 46 03 03 00 00 00 00 00 00 c0 00 00 00 00 00 00 46 47 00 4f 00 4e 00 45 00 2e 00 54 00 58 00 54 00 00 00 04 03 00 00 00 00 00 00 c0 00 00 00 00 00 00 46 21 00 49 00 54 00 45 00 4d 00 00 00; with room for 4: 8007000e
+the file is the one in capitals: 0
+one anti is two: 1
+one anti is the inverse: 1
+two anti are the inverse: 0
+a missing file: BindToObject: 800401ea
+BindToStorage: 800300ff
+GetTimeOfLastChange: 800401e5
+IsRunning: 1
+GetClassFile, missing: 800401ea
+GetClassFile, empty: 800401e6
+MkParseDisplayName "gone.txt": 800401e4 0
+MkParseDisplayName "there.txt": 0 9, system moniker 2
+MkParseDisplayName "there.txt!Item": 800401e6 9, system moniker 2
+MkParseDisplayName "there.txt more": 800401e4 0
+MkParseDisplayName "there.txt\more": 800401e6 9, system moniker 2
+MkParseDisplayName "there.txt!A!B": 800401e6 9, system moniker 2
+MkParseDisplayName "clsid:5a1d2c30-7b41-4e0f-9a11-223344556677:": 0 43, system moniker 7
+MkParseDisplayName "clsid:nonsense": 800401e4 0
+MkParseDisplayName "!Item": 800401e4 0
+MkParseDisplayName "": 80070057 238
+MkParseDisplayName "@Minwine.Nobody!x": 800401f3 0
+MkParseDisplayName "Minwine.Nobody:x": 800401e4 0
+[calls]
+-- no apartment
+CoTestCancel: 80010117
+CoDisableCallCancellation, never enabled: 80010140
+CoEnableCallCancellation: 0
+CoCancelCall of itself: 8001011e
+CoTestCancel: 80010117
+CoDisableCallCancellation: 0
+CoDisableCallCancellation once more: 80010140
+CoLockObjectExternal, unlock without a lock: 800401f0
+CoLockObjectExternal, lock: 800401f0
+CoLockObjectExternal, unlock: 800401f0
+CoLockObjectExternal, unlock again: 800401f0
+CoRegisterMessageFilter: 80004021, the old one not written
+CoIsHandlerConnected of NULL: 0 error 12345
+CoIsHandlerConnected of an object: 1 error 12345
+CoGetPSClsid of IUnknown: 800401f0 ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee
+CoGetPSClsid of IClassFactory: 800401f0 ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee
+CoGetPSClsid of IStream: 800401f0 ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee
+CoGetPSClsid of IMarshal: 800401f0 ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee
+CoGetPSClsid of IDispatch: 800401f0 ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee
+CoGetPSClsid of IOleObject: 800401f0 ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee
+CoGetPSClsid of IDataObject: 800401f0 ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee
+CoGetPSClsid of IPersist: 800401f0 ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee
+CoGetPSClsid of an unknown one: 800401f0 ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee
+-- STA
+CoInitializeEx: 0
+CoTestCancel: 80010117
+CoDisableCallCancellation, never enabled: 80010140
+CoEnableCallCancellation: 0
+CoCancelCall of itself: 8001011e
+CoTestCancel: 80010117
+CoDisableCallCancellation: 0
+CoDisableCallCancellation once more: 80010140
+CoLockObjectExternal, unlock without a lock: 0
+CoLockObjectExternal, lock: 0
+CoLockObjectExternal, unlock: 0
+CoLockObjectExternal, unlock again: 0
+CoRegisterMessageFilter: 0, the old one NULL
+CoIsHandlerConnected of NULL: 0 error 12345
+CoIsHandlerConnected of an object: 1 error 12345
+CoGetPSClsid of IUnknown: 80040155 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+CoGetPSClsid of IClassFactory: 0 20 03 00 00 00 00 00 00 c0 00 00 00 00 00 00 46
+CoGetPSClsid of IStream: 0 20 03 00 00 00 00 00 00 c0 00 00 00 00 00 00 46
+CoGetPSClsid of IMarshal: 80040155 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+CoGetPSClsid of IDispatch: 0 20 04 02 00 00 00 00 00 c0 00 00 00 00 00 00 46
+CoGetPSClsid of IOleObject: 0 20 03 00 00 00 00 00 00 c0 00 00 00 00 00 00 46
+CoGetPSClsid of IDataObject: 0 20 03 00 00 00 00 00 00 c0 00 00 00 00 00 00 46
+CoGetPSClsid of IPersist: 0 20 03 00 00 00 00 00 00 c0 00 00 00 00 00 00 46
+CoGetPSClsid of an unknown one: 80040155 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+-- MTA
+CoInitializeEx: 0
+CoTestCancel: 80010117
+CoDisableCallCancellation, never enabled: 80010140
+CoEnableCallCancellation: 0
+CoCancelCall of itself: 8001011e
+CoTestCancel: 80010117
+CoDisableCallCancellation: 0
+CoDisableCallCancellation once more: 80010140
+CoLockObjectExternal, unlock without a lock: 0
+CoLockObjectExternal, lock: 0
+CoLockObjectExternal, unlock: 0
+CoLockObjectExternal, unlock again: 0
+CoRegisterMessageFilter: 80004021, the old one not written
+CoIsHandlerConnected of NULL: 0 error 12345
+CoIsHandlerConnected of an object: 1 error 12345
+CoGetPSClsid of IUnknown: 80040155 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+CoGetPSClsid of IClassFactory: 0 20 03 00 00 00 00 00 00 c0 00 00 00 00 00 00 46
+CoGetPSClsid of IStream: 0 20 03 00 00 00 00 00 00 c0 00 00 00 00 00 00 46
+CoGetPSClsid of IMarshal: 80040155 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+CoGetPSClsid of IDispatch: 0 20 04 02 00 00 00 00 00 c0 00 00 00 00 00 00 46
+CoGetPSClsid of IOleObject: 0 20 03 00 00 00 00 00 00 c0 00 00 00 00 00 00 46
+CoGetPSClsid of IDataObject: 0 20 03 00 00 00 00 00 00 c0 00 00 00 00 00 00 46
+CoGetPSClsid of IPersist: 0 20 03 00 00 00 00 00 00 c0 00 00 00 00 00 00 46
+CoGetPSClsid of an unknown one: 80040155 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+[embed]
+OleInitialize: 0
+OleCreate, class nobody registered, OLERENDER_NONE: 80040154
+OleCreate, OLERENDER_DRAW: 80040154
+the storage's class: 0 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+OleLoad of it: 0
+OleCreateDefaultHandler: 0
+DoVerb: 80040154
+Update: 80040154
+IsUpToDate: 80040005
+GetExtent: 80040007
+SetExtent: 80040005
+GetUserType: 0
+Close: 0
+Run: 80040154
+IsRunning: 0 error 12345
+GetData: 80040005
+IsDirty: 1
+SaveCompleted(NULL) without Save: 0
+InitNew: 0
+InitNew again: 800401f1
+HandsOffStorage: 0
+Save after it: 80070057
+SaveCompleted(NULL) after it: 0
+SaveCompleted: 0
+CreateOleAdviseHolder: 0
+EnumAdvise: 80004001, NULL
+a link object: 0
+GetUpdateOptions: 0 1
+GetSourceMoniker: 800401e3
+GetSourceDisplayName: 80004005
+GetBoundSource: 80004005
+BindToSource: 80004005
+BindIfRunning: 80004005
+Update: 80004005
+SetSourceDisplayName of a missing file: 800401e4
+[clipboard]
+OleInitialize: 0
+after OleInitialize
+  for messages:  a window of class "OleMainThreadWndClass"
+CreateDataCache: 0
+Cache CF_TEXT: 40170
+SetData: 0
+SetData for no entry: 80040007
+OleSetClipboard: 0
+after it
+  for messages:  a window of class "CLIPBRDWNDCLASS"
+  for messages:  a window of class "OleMainThreadWndClass"
+the clipboard's owner:
+  a window of class "CLIPBRDWNDCLASS"
+  "DataObject", 4 bytes
+  format 1  "", 4 bytes
+  "Ole Private Data", 120 bytes
+  format 16  "", 4 bytes
+  format 7  "", 4 bytes
+  format 13  "", 8 bytes
+OleIsCurrentClipboard: 0
+OleGetClipboard: 0
+the object itself: 0
+the wrapper's QueryGetData: 0
+its SetData: 0
+its DAdvise: 80040003
+its DUnadvise: 80040003
+its GetCanonicalFormatEtc: 0
+its EnumFormatEtc to set: 80004001
+its EnumFormatEtc to get: 0
+  format 1, aspect 1, index -1, media 1
+after OleUninitialize: text 1, formats 6
+the text: "abc"
+END

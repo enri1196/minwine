@@ -78,6 +78,9 @@ impl Memory for Guest {
             MEM_RELEASE,
         );
     }
+    fn highest(&self) -> u64 {
+        usize::MAX as u64
+    }
 }
 
 pub(crate) fn process_heap() -> u64 {
@@ -218,13 +221,18 @@ pub extern "system" fn RtlCreateHeap(
     create(flags, reserve)
 }
 
-/// A failed allocation sets the last error to `ERROR_NOT_ENOUGH_MEMORY`,
-/// as Windows' heap does.
-fn or_no_memory(p: Option<u64>) -> u64 {
-    p.unwrap_or_else(|| {
-        crate::misc::RtlSetLastWin32ErrorAndNtStatusFromNtStatus(NtStatus::NO_MEMORY.to_raw());
-        0
-    })
+/// A failed allocation: `STATUS_NO_MEMORY` raised when the heap or the call
+/// has `HEAP_GENERATE_EXCEPTIONS` (Learn, "HeapAlloc" and "HeapReAlloc"),
+/// else 0 with the last error `ERROR_NOT_ENOUGH_MEMORY`, as Windows' heap
+/// does. Called without the heap's lock: the program's handler runs, and may
+/// allocate or never return.
+#[cold]
+fn no_memory(raises: bool) -> u64 {
+    if raises {
+        crate::except::RtlRaiseStatus(NtStatus::NO_MEMORY.to_raw());
+    }
+    crate::misc::RtlSetLastWin32ErrorAndNtStatusFromNtStatus(NtStatus::NO_MEMORY.to_raw());
+    0
 }
 
 /// `PVOID RtlDestroyHeap(PVOID HeapHandle)`: NULL on success, the heap
@@ -255,7 +263,8 @@ pub extern "system" fn RtlAllocateHeap(h: SPtr, flags: u32, size: Ptr) -> u64 {
     if let Some(p) = cache_alloc(h, flags, size) {
         return p;
     }
-    or_no_memory(locked(h, flags, || Heap(h).alloc(&mut Guest, flags, size)))
+    locked(h, flags, || Heap(h).alloc(&mut Guest, flags, size))
+        .unwrap_or_else(|| no_memory(Heap(h).raises(&Guest, flags)))
 }
 
 /// `BOOLEAN RtlFreeHeap(PVOID HeapHandle, ULONG Flags, PVOID BaseAddress)`
@@ -453,7 +462,11 @@ pub extern "system" fn RtlReAllocateHeap(h: SPtr, flags: u32, p: Ptr, size: Ptr)
     let h = nt_types::wide_s(h);
     let p = nt_types::wide(p);
     let size = nt_types::wide(size);
-    or_no_memory(locked(h, flags, || Heap(h).realloc(&mut Guest, flags, p, size)))
+    // Only for a block of the heap: a pointer that is none is no lack of
+    // memory.
+    let of_heap = || locked(h, flags, || Heap(h).size(&Guest, p)).is_some();
+    locked(h, flags, || Heap(h).realloc(&mut Guest, flags, p, size))
+        .unwrap_or_else(|| no_memory(Heap(h).raises(&Guest, flags) && of_heap()))
 }
 
 /// `SIZE_T RtlSizeHeap(PVOID HeapHandle, ULONG Flags, PVOID BaseAddress)`:

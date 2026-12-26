@@ -591,11 +591,17 @@ fn lock_count(block: u64) -> u32 {
 // (`LocalBlock`, D682 item 1).
 guest_common::local_mem!(local_alloc, local_realloc, local_free);
 
+/// The heap block for `size` bytes (at least one) and the prefix's `extra`;
+/// `None` if no `SIZE_T` holds the sum.
+fn block_bytes(size: u64, extra: u64) -> Option<u64> {
+    size.max(1).checked_add(extra).filter(|&n| n <= usize::MAX as u64)
+}
+
 fn local_alloc(flags: u32, size: u64) -> u64 {
     let zero = if flags & LMEM_ZEROINIT != 0 { HEAP_ZERO_MEMORY } else { 0 };
     let moveable = flags & LMEM_MOVEABLE != 0;
     let extra = if moveable { PREFIX } else { 0 };
-    let p = imports::RtlAllocateHeap(base::process_heap(), zero, size.max(1).saturating_add(extra));
+    let p = block_bytes(size, extra).map_or(0, |n| imports::RtlAllocateHeap(base::process_heap(), zero, n));
     if p == 0 {
         base::set_error(err::NOT_ENOUGH_MEMORY);
         return 0;
@@ -637,7 +643,7 @@ fn local_realloc(h: u64, size: u64, flags: u32) -> u64 {
         Local::Moveable(b) => (b, PREFIX, lock_count(b) != 0 && flags & LMEM_MOVEABLE == 0),
     };
     let f = zero | if in_place { HEAP_REALLOC_IN_PLACE_ONLY } else { 0 };
-    let p = imports::RtlReAllocateHeap(base::process_heap(), f, block, size.max(1).saturating_add(extra));
+    let p = block_bytes(size, extra).map_or(0, |n| imports::RtlReAllocateHeap(base::process_heap(), f, block, n));
     if p == 0 {
         base::set_error(err::NOT_ENOUGH_MEMORY);
         return 0;
