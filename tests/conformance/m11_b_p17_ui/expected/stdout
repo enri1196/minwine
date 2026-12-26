@@ -9,6 +9,7 @@ disconnect: ok
 connect-none: ok
 menu: ok
 menu-none: ok
+menu-popup: ok
 date-default: ok
 date-long: ok
 date-long-short: ok

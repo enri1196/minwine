@@ -11,7 +11,40 @@ rfc ../g: ok
 rfc ../..: ok
 rfc ../../g: ok
 rfc g;x=1/../y: ok
+rfc ./: ok
+rfc ../: ok
+rfc ../../: ok
+rfc ../../../g: ok
+rfc ../../../../g: ok
+rfc g.: ok
+rfc .g: ok
+rfc g..: ok
+rfc ..g: ok
+rfc ./../g: ok
+rfc ./g/.: ok
+rfc g/./h: ok
+rfc g/../h: ok
+rfc g;x=1/./y: ok
+rfc g?y/./x: ok
+rfc g?y/../x: ok
+rfc g#s/./x: ok
+rfc g#s/../x: ok
+rfc http:g: ok
+rfc /./g: ok
+rfc /../g: ok
+help: ok
+help-up: ok
+help-root: ok
+help-part: ok
+rooted: ok
+rooted-up: ok
+rooted-root: ok
+rooted-host: ok
+rootless: ok
 dots: ok
+above: ok
+above-drive: ok
+one-slash: ok
 root: ok
 spaces: ok
 unsafe: ok
@@ -42,6 +75,9 @@ part-port: ok
 part-query: ok
 part-a: ok
 part-small: ok
+part-none: ok
+part-no-host: ok
+part-no-query: ok
 parse: ok
 parse-a: ok
 parse-bad: ok
@@ -49,6 +85,7 @@ is-url: ok
 is: ok
 is-directory: ok
 is-opaque: ok
+is-opaque-http: ok
 compare: ok
 location: ok
 hash: ok

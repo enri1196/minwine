@@ -133,18 +133,6 @@ exports! {
         PLATFORM_INTEGRATED
     }
 
-    /// `BOOL GUIDFromStringW(LPCWSTR psz, LPGUID pguid)`: the form in braces
-    /// alone. NULL is FALSE (inferred).
-    fn GUIDFromStringW(text: Ptr, out: Ptr) -> u32 {
-        guid_from_string(text, out, true)
-    }
-
-    /// `BOOL GUIDFromStringA(LPCSTR psz, LPGUID pguid)`, by its ordinal alone
-    /// (Learn).
-    fn GUIDFromStringA(text: Ptr, out: Ptr) -> u32 {
-        guid_from_string(text, out, false)
-    }
-
     /// `HRESULT SHAutoComplete(HWND hwndEdit, DWORD dwFlags)`: minwine has no
     /// AutoComplete object, so the edit control stays as it is and the call
     /// says so.
@@ -192,6 +180,21 @@ exports! {
         hr::S_OK
     }
 }
+
+/// `BOOL GUIDFromStringW(LPCWSTR psz, LPGUID pguid)`: the form in braces
+/// alone. NULL is FALSE (inferred).
+pub extern "system" fn GUIDFromStringW(text: Ptr, out: Ptr) -> u32 {
+    guid_from_string(wide(text), wide(out), true)
+}
+
+/// `BOOL GUIDFromStringA(LPCSTR psz, LPGUID pguid)`, by its ordinal alone
+/// (Learn).
+pub extern "system" fn GUIDFromStringA(text: Ptr, out: Ptr) -> u32 {
+    guid_from_string(wide(text), wide(out), false)
+}
+
+// At the ordinals that Learn states, 269 and 270.
+guest_common::own_entry! { GUIDFromStringA, GUIDFromStringW }
 
 /// Send a message to every top-level window, but do not wait for one that
 /// hangs. The time for each of the others is inferred, and "the return value is

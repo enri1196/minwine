@@ -8,12 +8,16 @@ str-none: ok
 str-i: ok
 rstr-i: ok
 rstr-i-end: ok
+rstr-i-over: ok
 spn: ok
 spn-none: ok
 cspn: ok
 cspn-all: ok
 cspn-i: ok
 pbrk: ok
+ncat: ok
+ncat-room: ok
+ncat-one: ok
 cpy: ok
 cat: ok
 cpyn: ok
@@ -49,6 +53,10 @@ size-gb: ok
 size-tb: ok
 size-ex: ok
 size-ex-cut: ok
+size-next: ok
+size-last: ok
+size-negative: ok
+kb-negative: ok
 kb: ok
 time: ok
 time-digits: ok

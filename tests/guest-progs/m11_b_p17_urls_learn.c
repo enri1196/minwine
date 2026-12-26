@@ -100,7 +100,7 @@ int main(void) {
     check("unescape-utf8", UrlUnescapeW(wcscpy(w, L"%C3%A9%E2%82%AC"), NULL, NULL, URL_UNESCAPE_INPLACE | URL_UNESCAPE_AS_UTF8) == S_OK
         && same_w(w, L"\xe9\x20ac"));
     n = 2048;
-    check("inferred part-empty", UrlGetPartW(L"http://box.test:/", w, &n, URL_PART_PORT, 0) == S_FALSE && same_w(w, L"") && n == 0);
+    check("inferred part-empty", UrlGetPartW(L"http://box.test:/", w, &n, URL_PART_PORT, 0) == S_OK && same_w(w, L"") && n == 0);
     n = 2048;
     check("part-other", UrlGetPartW(L"odd://pat@box/", w, &n, URL_PART_USERNAME, 0) == S_OK && same_w(w, L"pat"));
     n = 2048;

@@ -24,7 +24,10 @@ print more on `observe` lines, for a native run.
   function is asked, which Learn says of Windows too. A refused connection is
   closed with a reset. A deferred one waits in ws2_32: the next `accept` or
   `WSAAccept` takes it first and closing the listening socket refuses it, but
-  `select`, `WSAPoll` and `WSAEventSelect` do not show it. A value that is no
+  `select`, `WSAPoll` and `WSAEventSelect` do not show it. A condition function
+  that closes the listening socket and defers has nothing left to defer on: the
+  connection is refused and the call fails with `WSAENOTSOCK` (inferred), so that a
+  new socket with the same number never gets it. A value that is no
   answer is `WSAEINVAL` (Learn) and leaves the connection for the next call
   (inferred). The group is not used: minwine has no socket groups.
 - *`WSAConnectByList` and `WSAConnectByName`* try one address after the other. An
@@ -41,6 +44,11 @@ print more on `observe` lines, for a native run.
   ignores both addresses (Learn). `WSASendMsg` with control data is
   `WSAEOPNOTSUPP`: the host side takes none, and a datagram sent without what the
   program asked for would be a false success.
+- *Extension functions.* `WSAIoctl` still has none (D749): `AcceptEx`, `ConnectEx`,
+  `DisconnectEx` and `WSARecvMsg` are `WSAEOPNOTSUPP`, which the self-checking case
+  now shows. A program that gets `AcceptEx` goes on to a completion port, which a
+  socket cannot be bound to here, so handing it out would take a working fallback
+  away. Overlapped accepts and connects come with sockets on completion ports.
 - *`WSARecvDisconnect`* is `shutdown` of the receiving side. A buffer for
   disconnect data, which TCP does not have, is `WSAENOPROTOOPT`.
 - *`WSAEnumProtocols`* lists TCP and UDP for IPv4 and IPv6, the four kinds a
