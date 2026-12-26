@@ -550,7 +550,7 @@ fn list_of(c: &St, n: usize) -> u64 {
     let csidl = match node.kind {
         Kind::Desktop => CSIDL_DESKTOP,
         Kind::Computer => CSIDL_DRIVES,
-        _ => return k::ILCreateFromPathW(text::addr(&text::z(&node.path))),
+        _ => return wide(k::ILCreateFromPathW(text::addr(&text::z(&node.path)))),
     };
     let mut out: Ptr = 0;
     if k::SHGetFolderLocation(0, csidl, 0, 0, addr_of(&mut out)) != 0 {
@@ -599,7 +599,7 @@ fn ok(c: &St, h: u64) {
         let p = typed_path(&node.path, &typed);
         let there = if asked(c, BIF_BROWSEINCLUDEFILES) { file::exists(&p) } else { file::is_dir(&p) };
         if there {
-            answer = (k::ILCreateFromPathW(text::addr(&text::z(&p))), text::of(display(&p)));
+            answer = (wide(k::ILCreateFromPathW(text::addr(&text::z(&p)))), text::of(display(&p)));
         } else if asked(c, BIF_VALIDATE) {
             let refused = if c.borrow().ansi {
                 let mut a = text::to_a(&typed);

@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-1243 entries: 1230 active, 13 superseded.
+1244 entries: 1231 active, 13 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -1268,5 +1268,6 @@ is in `claude.md`, section "Decisions".
 | D1340 | M11: crypt32 is typed, and its tables lock in the open | active | M11 | — | — | [D1340-m11-crypt32-is-typed-and-its-tables-lock-in-the-open.md](D1340-m11-crypt32-is-typed-and-its-tables-lock-in-the-open.md) |
 | D1341 | M11: bcrypt is typed, and its objects are locked to be read | active | M11 | — | — | [D1341-m11-bcrypt-is-typed-and-its-objects-are-locked-to-be-read.md](D1341-m11-bcrypt-is-typed-and-its-objects-are-locked-to-be-read.md) |
 | D1342 | M11: bcrypt counts configuration writes, so no change is lost | active | M11 | — | — | [D1342-m11-bcrypt-counts-configuration-writes-so-no-change-is-lost.md](D1342-m11-bcrypt-counts-configuration-writes-so-no-change-is-lost.md) |
+| D1343 | M11: shell32 is typed, and its COM objects have methods | active | M11 | — | — | [D1343-m11-shell32-is-typed-and-its-com-objects-have-methods.md](D1343-m11-shell32-is-typed-and-its-com-objects-have-methods.md) |
 
 <!-- index:end -->

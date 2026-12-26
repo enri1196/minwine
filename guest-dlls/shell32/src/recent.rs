@@ -5,15 +5,17 @@
 //! (`limit jump-list`).
 
 use guest_common::field;
-use guest_common::ptr::{GuestPtr, addr_of};
 use nt_types::abi::{Plain, ShardAppIdInfo, ShellLinkHeader, Win32FileAttributeData, Win32FindDataW};
 use shell::known::{self, PathBuf, kf};
 use shell::lnk::{self, Link};
 use shell::text::BACKSLASH;
 
+use crate::com::IShellItem;
+use crate::handle::{HKEY_CLASSES_ROOT, Handle, Owned, Search};
+use crate::idl::{Pidl, ShellItem};
 use crate::imports as k;
-use crate::{User, Z, idl, read_wide, resolve, terminated, z};
-use nt_types::Ptr;
+use crate::ptr::{GuestPtr, start_of, start_of_mut};
+use crate::{User, Z, read_wide, resolve, terminated, z};
 
 const SHARD_PIDL: u32 = 1;
 const SHARD_PATHA: u32 = 2;
@@ -29,8 +31,6 @@ const FILE_ATTRIBUTE_DIRECTORY: u32 = 0x10;
 const GENERIC_READ: u32 = 0x8000_0000;
 const FILE_SHARE_READ: u32 = 1;
 const OPEN_EXISTING: u32 = 3;
-const INVALID_HANDLE_VALUE: u64 = u64::MAX;
-const HKCR: u64 = 0xFFFF_FFFF_8000_0000;
 const RRF_RT_REG_SZ: u32 = 0x02;
 const RRF_RT_REG_BINARY: u32 = 0x08;
 const RRF_RT_REG_DWORD: u32 = 0x10;
@@ -40,13 +40,16 @@ const FTA_NO_RECENT_DOCS: u32 = 0x0010_0000;
 const FOLDERID_RECENT: known::Guid =
     known::guid(0xAE50_C081, 0xEBD2, 0x438A, [0x86, 0x55, 0x8A, 0x09, 0x2E, 0x34, 0x98, 0x7A]);
 
+/// What `SHAddToRecentDocs`' `pv` points to: one of several things, as the
+/// flags say.
+pub enum RecentItem {}
+
 /// `void SHAddToRecentDocs(UINT uFlags, LPCVOID pv)` (D748).
 #[unsafe(no_mangle)]
-pub extern "system" fn SHAddToRecentDocs(flags: u32, pv: Ptr) {
-    let pv = nt_types::wide(pv);
+pub extern "system" fn SHAddToRecentDocs(flags: u32, pv: GuestPtr<RecentItem>) {
     // The function reports nothing: the caller's last error is kept.
     let saved = k::GetLastError();
-    if pv == 0 {
+    if pv.is_null() {
         clear();
     } else {
         let mut path = PathBuf::new();
@@ -59,24 +62,27 @@ pub extern "system" fn SHAddToRecentDocs(flags: u32, pv: Ptr) {
 
 /// The file-system path `pv` names in form `flags` (D748 §1); false for
 /// the forms that add nothing to the Recent folder.
-fn path_of(flags: u32, pv: u64, out: &mut PathBuf) -> bool {
+fn path_of(flags: u32, pv: GuestPtr<RecentItem>, out: &mut PathBuf) -> bool {
+    // A program's own item is not read.
+    let item_path =
+        |item: GuestPtr<IShellItem>, out: &mut PathBuf| ShellItem::of(item).is_some_and(|item| item.list().path(out));
+    let app = pv.cast::<ShardAppIdInfo>();
+    let app_item = || GuestPtr::<IShellItem>::new(nt_types::wide(field!(app, ShardAppIdInfo.item).read()));
     match flags {
-        SHARD_PATHW => read_wide(pv, out),
+        SHARD_PATHW => read_wide(pv.cast(), out),
         SHARD_PATHA => {
             let cap = (known::PATH_UNITS - 1) as i32;
-            let n = k::MultiByteToWideChar(CP_ACP, 0, pv, -1, addr_of(&mut out.u), cap);
+            let n = k::MultiByteToWideChar(CP_ACP, 0, pv.cast(), -1, start_of_mut(&mut out.u), cap);
             out.len = (n as usize).saturating_sub(1);
             n > 0
         }
-        SHARD_PIDL => idl::path_of(pv, out),
+        SHARD_PIDL => Pidl::of(pv).path(out),
         SHARD_APPIDINFOIDLIST => {
-            let pidl = field!(GuestPtr::<ShardAppIdInfo>::new(pv), ShardAppIdInfo.item).read();
-            pidl != 0 && idl::path_of(nt_types::wide(pidl), out)
+            let pidl = Pidl::of(app_item());
+            !pidl.is_null() && pidl.path(out)
         }
-        SHARD_SHELLITEM => idl::item_path(pv, out),
-        SHARD_APPIDINFO => {
-            idl::item_path(nt_types::wide(field!(GuestPtr::<ShardAppIdInfo>::new(pv), ShardAppIdInfo.item).read()), out)
-        }
+        SHARD_SHELLITEM => item_path(pv.cast(), out),
+        SHARD_APPIDINFO => item_path(app_item(), out),
         // SHARD_LINK and SHARD_APPIDINFOLINK: "not added to the Recent
         // folder" (Learn); anything else: nothing.
         _ => false,
@@ -100,7 +106,7 @@ fn join(folder: &PathBuf, name: &[u16], out: &mut PathBuf) -> bool {
 fn add(path: &mut PathBuf) {
     let mut full = PathBuf::new();
     let cap = (known::PATH_UNITS - 1) as u32;
-    let n = k::GetFullPathNameW(terminated(path), cap, addr_of(&mut full.u), 0) as usize;
+    let n = k::GetFullPathNameW(terminated(path), cap, start_of_mut(&mut full.u), GuestPtr::null()) as usize;
     if n == 0 || n >= cap as usize {
         return;
     }
@@ -108,7 +114,7 @@ fn add(path: &mut PathBuf) {
     let Some(t) = lnk::target_path(full.units()) else { return };
     full.len = t.len();
     let mut data = Win32FileAttributeData::default();
-    if k::GetFileAttributesExW(terminated(&mut full), GET_FILE_EX_INFO_STANDARD, addr_of(&mut data)) == 0 {
+    if k::GetFileAttributesExW(terminated(&mut full), GET_FILE_EX_INFO_STANDARD, GuestPtr::of(&mut data)) == 0 {
         return;
     }
     let dir = data.file_attributes & FILE_ATTRIBUTE_DIRECTORY != 0;
@@ -129,18 +135,19 @@ fn add(path: &mut PathBuf) {
     let _ = crate::link::save(full.units(), Link { working_dir: dir, ..Link::EMPTY }, terminated(&mut link));
 }
 
-/// The `n` UTF-16 units at `src` in the process code page at `dst` (room
-/// for `cap` bytes): the bytes written and whether every character was
-/// representable (`None` if the conversion failed).
-pub(crate) fn to_ansi(src: u64, n: usize, dst: u64, cap: usize) -> Option<(usize, bool)> {
-    if n == 0 {
+/// The UTF-16 units `src` in the process code page at `dst` (room for `cap`
+/// bytes): the bytes written and whether every character was representable
+/// (`None` if the conversion failed).
+pub(crate) fn to_ansi(src: &[u16], dst: GuestPtr<u8>, cap: usize) -> Option<(usize, bool)> {
+    if src.is_empty() {
         return Some((0, true));
     }
     // UTF-8 takes no used-default flag; it represents every character.
     let utf8 = k::GetACP() == CP_UTF8;
     let mut used = 0u32;
-    let used_at = if utf8 { 0 } else { addr_of(&mut used) };
-    let r = k::WideCharToMultiByte(CP_ACP, 0, src, n as i32, dst, cap as i32, 0, used_at);
+    let used_at = if utf8 { GuestPtr::null() } else { GuestPtr::of(&mut used) };
+    let (from, n) = (start_of(src), src.len() as i32);
+    let r = k::WideCharToMultiByte(CP_ACP, 0, from, n, dst, cap as i32, GuestPtr::null(), used_at);
     (r > 0).then_some((r as usize, used == 0))
 }
 
@@ -158,7 +165,15 @@ fn no_recent_docs(path: &[u16]) -> bool {
     // The extension's default value names its ProgID.
     let mut progid = [0u16; 256];
     let mut size = (2 * progid.len()) as u32;
-    let r = k::RegGetValueW(HKCR, key.ptr(), 0, RRF_RT_REG_SZ, 0, addr_of(&mut progid), addr_of(&mut size));
+    let r = k::RegGetValueW(
+        HKEY_CLASSES_ROOT,
+        key.ptr(),
+        GuestPtr::null(),
+        RRF_RT_REG_SZ,
+        GuestPtr::null(),
+        GuestPtr::of(&mut progid).cast(),
+        GuestPtr::of(&mut size),
+    );
     let n = progid.iter().position(|&c| c == 0).unwrap_or(0);
     if r != 0 || n == 0 {
         return false;
@@ -173,13 +188,13 @@ fn edit_flags(key: &mut Z) -> u32 {
     let mut v = [0u32; 4];
     let mut size = size_of::<[u32; 4]>() as u32;
     let r = k::RegGetValueW(
-        HKCR,
+        HKEY_CLASSES_ROOT,
         key.ptr(),
         name.ptr(),
         RRF_RT_REG_DWORD | RRF_RT_REG_BINARY,
-        0,
-        addr_of(&mut v),
-        addr_of(&mut size),
+        GuestPtr::null(),
+        GuestPtr::of(&mut v).cast(),
+        GuestPtr::of(&mut size),
     );
     if r == 0 && size >= 4 { v[0] } else { 0 }
 }
@@ -195,10 +210,7 @@ fn clear() {
         return;
     }
     let mut found = Win32FindDataW::default();
-    let h = k::FindFirstFileW(terminated(&mut pattern), addr_of(&mut found));
-    if h == INVALID_HANDLE_VALUE {
-        return;
-    }
+    let Some(search) = Search::first(terminated(&mut pattern), &mut found) else { return };
     loop {
         let n = found.file_name.iter().position(|&c| c == 0).unwrap_or(0);
         let name = &found.file_name[..n];
@@ -210,23 +222,20 @@ fn clear() {
         {
             k::DeleteFileW(terminated(&mut file));
         }
-        if k::FindNextFileW(h, addr_of(&mut found)) == 0 {
+        if !search.next(&mut found) {
             break;
         }
     }
-    k::FindClose(h);
 }
 
 /// Does the file at `path` start with a `ShellLinkHeader`?
 fn is_link_file(path: &mut PathBuf) -> bool {
-    let h = k::CreateFileW(terminated(path), GENERIC_READ, FILE_SHARE_READ, 0, OPEN_EXISTING, 0, 0);
-    if h == INVALID_HANDLE_VALUE {
-        return false;
-    }
+    let (security, template) = (GuestPtr::null(), Handle::NULL);
+    let h = k::CreateFileW(terminated(path), GENERIC_READ, FILE_SHARE_READ, security, OPEN_EXISTING, 0, template);
+    let Some(file) = Owned::file(h) else { return false };
     let mut head = [0u8; ShellLinkHeader::SIZE];
     let mut done = 0u32;
-    let ok = k::ReadFile(h, addr_of(&mut head), head.len() as u32, addr_of(&mut done), 0) != 0
-        && done as usize == head.len();
-    k::CloseHandle(h);
-    ok && lnk::is_shell_link(&head)
+    let (to, size) = (start_of_mut(&mut head), head.len() as u32);
+    let read = k::ReadFile(file.handle(), to, size, GuestPtr::of(&mut done), 0) != 0 && done == size;
+    read && lnk::is_shell_link(&head)
 }

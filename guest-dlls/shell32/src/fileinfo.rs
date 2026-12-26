@@ -7,20 +7,21 @@
 use core::mem::size_of;
 
 use guest_common::field;
-use guest_common::ptr::{GuestPtr, addr_of};
-use nt_types::Ptr;
 use shell::known::{self, PathBuf};
 use shell::text::{BACKSLASH, DOT};
 
+use crate::handle::{HIcon, HKEY_CLASSES_ROOT};
+use crate::idl::Pidl;
 use crate::imports as k;
-use crate::{idl, read_wide, terminated};
+use crate::ptr::{GuestPtr, GuestSlice, start_of_mut};
+use crate::{ansi_out, read_wide, terminated};
 
 nt_types::abi_struct! {
     #[layout(size = 696, x86 = 692, no_padding)]
     /// `SHFILEINFOW`.
     #[repr(C)]
-    struct FileInfoW {
-        icon: Ptr = 0 | 0,
+    pub struct FileInfoW {
+        icon: HIcon = 0 | 0,
         icon_index: i32 = 8 | 4,
         attributes: u32 = 12 | 8,
         display_name: [u16; 260] = 16 | 12,
@@ -32,8 +33,8 @@ nt_types::abi_struct! {
     #[layout(size = 360, x86 = 352, no_padding)]
     /// `SHFILEINFOA`.
     #[repr(C)]
-    struct FileInfoA {
-        icon: Ptr = 0 | 0,
+    pub struct FileInfoA {
+        icon: HIcon = 0 | 0,
         icon_index: i32 = 8 | 4,
         attributes: u32 = 12 | 8,
         display_name: [u8; 260] = 16 | 12,
@@ -57,7 +58,6 @@ const FILE_ATTRIBUTE_READONLY: u32 = 1;
 pub(crate) const FILE_ATTRIBUTE_HIDDEN: u32 = 2;
 const FILE_ATTRIBUTE_DIRECTORY: u32 = 0x10;
 const INVALID_FILE_ATTRIBUTES: u32 = u32::MAX;
-const HKCR: u64 = 0xFFFF_FFFF_8000_0000;
 const RRF_RT_REG_SZ: u32 = 2;
 
 /// `SFGAO_CANCOPY`, `CANMOVE`, `CANLINK`, `CANRENAME`, `CANDELETE` and
@@ -84,7 +84,9 @@ fn shell_attributes(a: u32) -> u32 {
 /// The default value of `HKEY_CLASSES_ROOT\key`, into `out`.
 fn class_default(key: &mut PathBuf, out: &mut PathBuf) -> bool {
     let mut size = (2 * (known::PATH_UNITS - 1)) as u32;
-    let r = k::RegGetValueW(HKCR, terminated(key), 0, RRF_RT_REG_SZ, 0, addr_of(&mut out.u), addr_of(&mut size));
+    let to = GuestPtr::of(&mut out.u).cast();
+    let (name, ty) = (GuestPtr::null(), GuestPtr::null());
+    let r = k::RegGetValueW(HKEY_CLASSES_ROOT, terminated(key), name, RRF_RT_REG_SZ, ty, to, GuestPtr::of(&mut size));
     out.len = 0;
     if r == 0 {
         out.len = out.u.iter().position(|&c| c == 0).unwrap_or(0);
@@ -122,24 +124,31 @@ struct Info {
     kind: PathBuf,
 }
 
-fn info(path: u64, attributes: u32, flags: u32, wide: bool, sized: bool) -> Option<Info> {
+/// What the caller names the item by.
+enum Named {
+    Wide(GuestPtr<u16>),
+    Ansi(GuestPtr<u8>),
+    /// `SHGFI_PIDL`.
+    List(Pidl),
+}
+
+fn info(item: Named, attributes: u32, flags: u32, sized: bool) -> Option<Info> {
     if flags & (SHGFI_ICON | SHGFI_ICONLOCATION | SHGFI_EXETYPE | SHGFI_SYSICONINDEX) != 0 || !sized {
         return None;
     }
     let mut name = PathBuf::new();
-    if flags & SHGFI_PIDL != 0 {
-        if !idl::path_of(path, &mut name) {
-            return None;
+    let read = match item {
+        Named::List(list) => list.path(&mut name),
+        Named::Wide(path) => !path.is_null() && read_wide(path, &mut name),
+        Named::Ansi(path) if path.is_null() => false,
+        Named::Ansi(path) => {
+            let n = k::MultiByteToWideChar(0, 0, path, -1, start_of_mut(&mut name.u), (known::PATH_UNITS - 1) as i32);
+            name.len = (n.max(1) - 1) as usize;
+            true
         }
-    } else if path == 0 {
+    };
+    if !read {
         return None;
-    } else if wide {
-        if !read_wide(path, &mut name) {
-            return None;
-        }
-    } else {
-        let n = k::MultiByteToWideChar(0, 0, path, -1, addr_of(&mut name.u), (known::PATH_UNITS - 1) as i32);
-        name.len = (n.max(1) - 1) as usize;
     }
     // Attributes the caller vouches for are not checked on the disk.
     let given = flags & SHGFI_USEFILEATTRIBUTES != 0 && flags & SHGFI_PIDL == 0;
@@ -157,55 +166,69 @@ fn info(path: u64, attributes: u32, flags: u32, wide: bool, sized: bool) -> Opti
     Some(r)
 }
 
+/// `s` with its NUL into the field `to`, cut to fit.
+fn put(to: GuestSlice<u16>, s: &mut PathBuf) {
+    let s = cut(s, to.len());
+    GuestSlice::new(to.ptr(), s.len()).copy_from(s);
+}
+
+/// [`put`] in the process code page.
+fn put_ansi(to: GuestSlice<u8>, s: &mut PathBuf) {
+    cut(s, to.len());
+    if !ansi_out(start_of_mut(&mut s.u), to.ptr(), to.len()) {
+        to.set(0, 0);
+    }
+}
+
 /// `DWORD_PTR SHGetFileInfoW(LPCWSTR pszPath, DWORD dwFileAttributes,
 /// SHFILEINFOW *psfi, UINT cbFileInfo, UINT uFlags)`: nonzero on success.
 #[unsafe(no_mangle)]
-pub extern "system" fn SHGetFileInfoW(path: Ptr, attributes: u32, out: Ptr, size: u32, flags: u32) -> u64 {
-    let out = GuestPtr::<FileInfoW>::new(nt_types::wide(out));
-    let sized = size as usize >= size_of::<FileInfoW>() && out.addr() != 0;
-    let Some(mut i) = info(nt_types::wide(path), attributes, flags, true, sized) else { return 0 };
+pub extern "system" fn SHGetFileInfoW(
+    path: GuestPtr<u16>,
+    attributes: u32,
+    out: GuestPtr<FileInfoW>,
+    size: u32,
+    flags: u32,
+) -> u64 {
+    let sized = size as usize >= size_of::<FileInfoW>() && !out.is_null();
+    let item = if flags & SHGFI_PIDL != 0 { Named::List(Pidl::of(path)) } else { Named::Wide(path) };
+    let Some(mut i) = info(item, attributes, flags, sized) else { return 0 };
     if flags & SHGFI_ATTRIBUTES != 0 {
         let f = field!(out, FileInfoW.attributes);
         let mask = if flags & SHGFI_ATTR_SPECIFIED != 0 { f.read() } else { u32::MAX };
         f.write(i.attributes & mask);
     }
     if flags & SHGFI_DISPLAYNAME != 0 {
-        let to = field!(out, FileInfoW.display_name).cast::<u16>();
-        for (n, &c) in cut(&mut i.display, 260).iter().enumerate() {
-            to.add(n).write(c);
-        }
+        put(field!(out, FileInfoW.display_name).into(), &mut i.display);
     }
     if flags & SHGFI_TYPENAME != 0 {
-        let to = field!(out, FileInfoW.type_name).cast::<u16>();
-        for (n, &c) in cut(&mut i.kind, 80).iter().enumerate() {
-            to.add(n).write(c);
-        }
+        put(field!(out, FileInfoW.type_name).into(), &mut i.kind);
     }
     1
 }
 
 /// `DWORD_PTR SHGetFileInfoA(...)`: as `W`, in the process code page.
 #[unsafe(no_mangle)]
-pub extern "system" fn SHGetFileInfoA(path: Ptr, attributes: u32, out: Ptr, size: u32, flags: u32) -> u64 {
-    let out = GuestPtr::<FileInfoA>::new(nt_types::wide(out));
-    let sized = size as usize >= size_of::<FileInfoA>() && out.addr() != 0;
-    let Some(mut i) = info(nt_types::wide(path), attributes, flags, false, sized) else { return 0 };
+pub extern "system" fn SHGetFileInfoA(
+    path: GuestPtr<u8>,
+    attributes: u32,
+    out: GuestPtr<FileInfoA>,
+    size: u32,
+    flags: u32,
+) -> u64 {
+    let sized = size as usize >= size_of::<FileInfoA>() && !out.is_null();
+    let item = if flags & SHGFI_PIDL != 0 { Named::List(Pidl::of(path)) } else { Named::Ansi(path) };
+    let Some(mut i) = info(item, attributes, flags, sized) else { return 0 };
     if flags & SHGFI_ATTRIBUTES != 0 {
         let f = field!(out, FileInfoA.attributes);
         let mask = if flags & SHGFI_ATTR_SPECIFIED != 0 { f.read() } else { u32::MAX };
         f.write(i.attributes & mask);
     }
-    let put = |s: &mut PathBuf, to: u64, cap: usize| {
-        cut(s, cap);
-        if k::WideCharToMultiByte(0, 0, addr_of(&mut s.u), -1, to, cap as i32, 0, 0) == 0 {
-            GuestPtr::<u8>::new(to).write(0);
-        }
-    };
     if flags & SHGFI_DISPLAYNAME != 0 {
-        put(&mut i.display, field!(out, FileInfoA.display_name).addr(), 260);
+        put_ansi(field!(out, FileInfoA.display_name).into(), &mut i.display);
     }
     if flags & SHGFI_TYPENAME != 0 {
-        put(&mut i.kind, field!(out, FileInfoA.type_name).addr(), 80);
+        put_ansi(field!(out, FileInfoA.type_name).into(), &mut i.kind);
     }
     1
 }

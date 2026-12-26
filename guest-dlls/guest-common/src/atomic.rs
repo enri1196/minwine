@@ -117,6 +117,14 @@ impl Atomic<Handle> {
     }
 }
 
+impl<T> Atomic<GuestPtr<T>> {
+    /// [`compare_exchange`](Atomic::<Handle>::compare_exchange) for a pointer
+    /// (D1343), as to a table that the first of several threads makes.
+    pub fn compare_exchange(&self, old: GuestPtr<T>, new: GuestPtr<T>) -> Result<(), GuestPtr<T>> {
+        ptr::cas_ptr_seen(self.word.addr(), old.addr(), new.addr()).map_err(GuestPtr::new)
+    }
+}
+
 impl<T> fmt::Debug for Atomic<T> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "Atomic({:#x})", self.word.load(core::sync::atomic::Ordering::Relaxed))

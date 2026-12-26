@@ -121,7 +121,7 @@ guest_common::imports! { "minwine_shell32", raw_shell32;
     fn SHGetFolderPathW(hwnd: SPtr, csidl: i32, token: SPtr, flags: u32, path: Ptr) -> u32;
     fn SHGetFolderLocation(hwnd: SPtr, csidl: i32, token: SPtr, reserved: u32, out: Ptr) -> u32;
     fn SHGetPathFromIDListW(list: Ptr, path: Ptr) -> u32;
-    fn ILCreateFromPathW(path: Ptr) -> u64;
+    fn ILCreateFromPathW(path: Ptr) -> nt_types::Ptr;
     fn ILGetSize(list: Ptr) -> u32;
     fn ILFree(list: Ptr) -> ();
 }

@@ -20,9 +20,10 @@
 //! minwine shows no UI and every file is visible, so ERROR_CANCELLED
 //! never comes.
 
+use crate::handle::Hwnd;
+use crate::ptr::{GuestPtr, start_of_mut};
 use crate::{imports as k, read_wide, terminated};
-use guest_common::ptr::addr_of;
-use nt_types::{Ptr, SPtr};
+use nt_types::abi::SecurityAttributes;
 use shell::known::PathBuf;
 use shell::text::BACKSLASH;
 
@@ -46,17 +47,17 @@ fn done() -> i32 {
 }
 
 /// CreateDirectoryW on the first `n` units of `p`: 0 or its error.
-fn make(p: &mut PathBuf, n: usize, sa: u64) -> u32 {
+fn make(p: &mut PathBuf, n: usize, sa: GuestPtr<SecurityAttributes>) -> u32 {
     let saved = p.u[n];
     p.u[n] = 0;
-    let ok = k::CreateDirectoryW(addr_of(&mut p.u), sa) != 0;
+    let ok = k::CreateDirectoryW(start_of_mut(&mut p.u), sa) != 0;
     p.u[n] = saved;
     if ok { 0 } else { k::GetLastError() }
 }
 
 /// The directory `p` and its missing parents: 0 or a Win32 error, an
 /// existing one's ERROR_ALREADY_EXISTS among them.
-pub(crate) fn make_all(p: &mut PathBuf, sa: u64) -> u32 {
+pub(crate) fn make_all(p: &mut PathBuf, sa: GuestPtr<SecurityAttributes>) -> u32 {
     let n = p.len;
     // The directory itself first: done, or there, or a parent missing.
     terminated(p);
@@ -85,12 +86,9 @@ pub(crate) fn make_all(p: &mut PathBuf, sa: u64) -> u32 {
 /// `int SHCreateDirectoryExW(HWND hwnd, LPCWSTR pszPath, const
 /// SECURITY_ATTRIBUTES *psa)`: ERROR_SUCCESS or a Win32 error code.
 #[unsafe(no_mangle)]
-pub extern "system" fn SHCreateDirectoryExW(_hwnd: SPtr, path: Ptr, sa: Ptr) -> i32 {
-    let _hwnd = nt_types::wide_s(_hwnd);
-    let path = nt_types::wide(path);
-    let sa = nt_types::wide(sa);
+pub extern "system" fn SHCreateDirectoryExW(_hwnd: Hwnd, path: GuestPtr<u16>, sa: GuestPtr<SecurityAttributes>) -> i32 {
     let mut p = PathBuf::new();
-    if path == 0 {
+    if path.is_null() {
         return fail(ERROR_BAD_PATHNAME);
     }
     if !read_wide(path, &mut p) || p.len >= MAX_UNITS {

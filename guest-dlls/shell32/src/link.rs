@@ -5,48 +5,51 @@
 //! reader and writer, and shell32's `DllGetClassObject`.
 //!
 //! The object lives in COM task memory: its interfaces are its first
-//! words, then the reference count and what the link holds, each string a
-//! COM task block of its own. The class is apartment-threaded, so nothing
-//! but the count is atomic. A link has no `IShellLinkDataList`
-//! here (`E_NOINTERFACE`), and a saved file has no ID
-//! list (D748); what a loaded file's ID list alone names is not read.
+//! words, then what the link holds, each string a COM task block of its own,
+//! and the reference count. A program holds a pointer to one of the four
+//! interfaces (`GuestPtr<IShellLinkA>`), which [`ShellLink::of`] turns into
+//! the object (D1343). The class is apartment-threaded, so nothing but the
+//! count is atomic. A link has no `IShellLinkDataList` here
+//! (`E_NOINTERFACE`), and a saved file has no ID list (D748); what a loaded
+//! file's ID list alone names is not read.
 
+use core::iter;
 use core::mem::{offset_of, size_of};
-use core::sync::atomic::{AtomicU64, Ordering};
 
+use guest_common::atomic::Atomic;
 use guest_common::field;
-use guest_common::ptr::{self, GuestPtr, GuestSlice, Pod, addr_of, fetch_add_u64, write_ptr};
+use nt_types::Ptr;
 use nt_types::abi::{
     Guid, IClassFactoryVtbl, IPersistFileVtbl, IPropertyStoreVtbl, IShellLinkVtbl, IUnknownVtbl, Plain, PropVariant,
     PropertyKey, Win32FileAttributeData, Win32FindDataW,
 };
-use nt_types::{Ptr, SPtr, wide};
 use shell::hr;
 use shell::known::{self, PathBuf};
 use shell::lnk::{self, Link, Property, Str, Target, Text, Value, Volume, vt};
 use shell::text::QUOTE;
 
-use crate::execute::widened;
+use crate::com::{
+    E_NOINTERFACE, IClassFactory, IID_IUNKNOWN, IPersistFile, IPropertyStore, IShellLinkA, IShellLinkW, IUnknown,
+    Vtable, f, give, ole_guid,
+};
+use crate::execute::Widened;
+use crate::handle::{Handle, Hwnd, Owned};
+use crate::idl::{IdList, Pidl};
 use crate::imports::{self as k, CoTaskBlock, LocalBlock, VirtualRegion};
+use crate::ptr::{self, GuestPtr, GuestSlice, start_of, start_of_mut};
 use crate::recent::to_ansi;
-use crate::{Z, idl, read_wide, terminated};
+use crate::{Z, read_wide, task_string, terminated};
 
-const E_NOINTERFACE: u32 = 0x8000_4002;
 const CLASS_E_NOAGGREGATION: u32 = 0x8004_0110;
 const CLASS_E_CLASSNOTAVAILABLE: u32 = 0x8004_0111;
 
-const fn guid(data1: u32, data2: u16, data3: u16, data4: [u8; 8]) -> Guid {
-    Guid { data1, data2, data3, data4 }
-}
-
-const OLE: [u8; 8] = [0xC0, 0, 0, 0, 0, 0, 0, 0x46];
-const IID_IUNKNOWN: Guid = guid(0, 0, 0, OLE);
-const IID_ICLASSFACTORY: Guid = guid(1, 0, 0, OLE);
-const IID_IPERSIST: Guid = guid(0x10C, 0, 0, OLE);
-const IID_IPERSISTFILE: Guid = guid(0x10B, 0, 0, OLE);
-const IID_IPROPERTYSTORE: Guid = guid(0x886D_8EEB, 0x8CF2, 0x4446, [0x8D, 0x02, 0xCD, 0xBA, 0x1D, 0xBD, 0xCF, 0x99]);
-const IID_ISHELLLINKA: Guid = guid(0x2_14EE, 0, 0, OLE);
-const IID_ISHELLLINKW: Guid = guid(0x2_14F9, 0, 0, OLE);
+const IID_ICLASSFACTORY: Guid = ole_guid(1);
+const IID_IPERSIST: Guid = ole_guid(0x10C);
+const IID_IPERSISTFILE: Guid = ole_guid(0x10B);
+const IID_IPROPERTYSTORE: Guid =
+    known::guid(0x886D_8EEB, 0x8CF2, 0x4446, [0x8D, 0x02, 0xCD, 0xBA, 0x1D, 0xBD, 0xCF, 0x99]);
+const IID_ISHELLLINKA: Guid = ole_guid(0x2_14EE);
+const IID_ISHELLLINKW: Guid = ole_guid(0x2_14F9);
 
 const GENERIC_READ: u32 = 0x8000_0000;
 const GENERIC_WRITE: u32 = 0x4000_0000;
@@ -54,7 +57,6 @@ const FILE_SHARE_READ: u32 = 1;
 const CREATE_ALWAYS: u32 = 2;
 const OPEN_EXISTING: u32 = 3;
 const FILE_ATTRIBUTE_NORMAL: u32 = 0x80;
-const INVALID_HANDLE_VALUE: u64 = u64::MAX;
 /// Room for a volume label (`MAX_PATH + 1`, Learn's `GetVolumeInformationW`).
 const LABEL_UNITS: usize = 261;
 /// The largest link file read.
@@ -66,20 +68,24 @@ const PROPERTIES: usize = 16;
 const VT_EMPTY: u16 = 0;
 const VT_I4: u16 = 3;
 const VT_BSTR: u16 = 8;
-/// `sizeof(WIN32_FIND_DATAA)`: the W form with its two names in bytes.
-const FIND_DATA_A: u64 = 320;
+/// A `WIN32_FIND_DATAA`: the W form with its two names in bytes.
+pub(crate) type FindDataA = [u8; 320];
 
 /// `HRESULT_FROM_WIN32(GetLastError())`.
 fn last_hr() -> u32 {
     match k::GetLastError() {
         0 => hr::E_FAIL,
-        e => 0x8007_0000 | (e & 0xFFFF),
+        e => of_win32(e),
     }
+}
+
+fn of_win32(e: u32) -> u32 {
+    0x8007_0000 | (e & 0xFFFF)
 }
 
 // ------------------------------------------------------------ the object
 
-/// The strings of a link, as indices of [`ShellLink::strings`].
+/// The strings of a link, as indices of [`LinkBlock::strings`].
 mod s {
     /// The target's full path.
     pub const PATH: usize = 0;
@@ -96,23 +102,25 @@ mod s {
 }
 
 nt_types::abi_struct! {
-    #[layout(size = 248, no_padding)]
-    /// The object: four interfaces (the vtables), the references, the
-    /// strings and the properties (COM task blocks, or 0; the properties'
-    /// are the first ones) and the numbers.
+    #[layout(size = 248, x86 = 248, no_padding)]
+    /// The object: four interfaces (the vtables), the strings and the
+    /// properties (COM task blocks of its own, or NULL; the properties' are the
+    /// first ones), the references and the numbers.
     #[repr(C)]
-    struct ShellLink {
-        link_w: u64 = 0,
-        link_a: u64 = 8,
-        persist: u64 = 16,
-        store: u64 = 24,
-        refs: u64 = 32,
-        strings: [u64; s::COUNT] = 40,
-        properties: [u64; PROPERTIES] = 104,
-        icon_index: i32 = 232,
-        show: u32 = 236,
-        hot_key: u32 = 240,
-        dirty: u32 = 244,
+    struct LinkBlock {
+        link_w: GuestPtr<IShellLinkVtbl> = 0 | 0,
+        link_a: GuestPtr<IShellLinkVtbl> = 8 | 4,
+        persist: GuestPtr<IPersistFileVtbl> = 16 | 8,
+        store: GuestPtr<IPropertyStoreVtbl> = 24 | 12,
+        strings: [GuestPtr<u16>; s::COUNT] = 32 | 16,
+        properties: [GuestPtr<Entry>; PROPERTIES] = 96 | 48,
+        refs: u32 = 224 | 112,
+        icon_index: i32 = 228 | 116,
+        show: u32 = 232 | 120,
+        hot_key: u32 = 236 | 124,
+        dirty: u32 = 240 | 128,
+        /// Keeps the block's size, from when a pointer took 8 bytes.
+        _pad: [u8; nt_types::pick(4, 116)] = 244 | 132,
     }
 }
 
@@ -128,156 +136,211 @@ nt_types::abi_struct! {
     }
 }
 
-fn link(o: u64) -> GuestPtr<ShellLink> {
-    GuestPtr::new(o)
-}
+/// A property of its own block; both are freed when dropped.
+struct OwnedEntry(CoTaskBlock);
 
-fn slot(o: u64, i: usize) -> GuestPtr<u64> {
-    field!(link(o), ShellLink.strings).cast::<u64>().add(i)
-}
-
-/// The address of string `i`, 0 without one.
-fn string(o: u64, i: usize) -> u64 {
-    slot(o, i).read()
-}
-
-/// The units of string `i`.
-fn units<'a>(o: u64, i: usize) -> &'a [u16] {
-    let at = string(o, i);
-    if at == 0 { &[] } else { ptr::units(at, ptr::wcslen(at)) }
-}
-
-/// Make string `i` the units `u`, none for no units; false without memory.
-fn set(o: u64, i: usize, u: impl Iterator<Item = u16> + Clone) -> bool {
-    let new = if u.clone().next().is_none() {
-        0
-    } else {
-        match CoTaskBlock::from_units(u) {
-            Some(b) => b.into_raw(),
-            None => return false,
+impl OwnedEntry {
+    /// `key` with a copy of `value`.
+    fn new(key: PropertyKey, value: &mut PropVariant) -> Result<OwnedEntry, u32> {
+        let block = CoTaskBlock::new_zeroed(size_of::<Entry>() as u64).ok_or(hr::E_OUTOFMEMORY)?;
+        let e = GuestPtr::<Entry>::new(block.addr());
+        field!(e, Entry.key).write(key);
+        match k::PropVariantCopy(field!(e, Entry.value), GuestPtr::of(value)) {
+            hr::S_OK => Ok(OwnedEntry(block)),
+            h => Err(h),
         }
-    };
-    drop(CoTaskBlock::from_raw(slot(o, i).read()));
-    slot(o, i).write(new);
-    true
-}
-
-/// [`set`] with the caller's NUL-terminated string (NULL clears), as a
-/// property's setter: the link is then dirty.
-fn put(o: u64, i: usize, at: u64) -> u32 {
-    let n = if at == 0 { 0 } else { ptr::wcslen(at) };
-    let given = GuestSlice::<u16>::new(GuestPtr::new(at), n);
-    if !set(o, i, (0..n).map(|j| given.get(j))) {
-        return hr::E_OUTOFMEMORY;
     }
-    dirty(o, true);
-    hr::S_OK
+
+    /// Take back what [`into_raw`](Self::into_raw) gave; `None` for NULL.
+    fn from_raw(e: GuestPtr<Entry>) -> Option<OwnedEntry> {
+        CoTaskBlock::from_raw(e.addr()).map(OwnedEntry)
+    }
+
+    fn into_raw(self) -> GuestPtr<Entry> {
+        let e = GuestPtr::new(self.0.addr());
+        core::mem::forget(self);
+        e
+    }
 }
 
-fn dirty(o: u64, yes: bool) {
-    field!(link(o), ShellLink.dirty).write(u32::from(yes));
+impl Drop for OwnedEntry {
+    fn drop(&mut self) {
+        k::PropVariantClear(field!(GuestPtr::<Entry>::new(self.0.addr()), Entry.value));
+    }
+}
+
+/// A link: what each interface's `this` is part of. It holds no reference;
+/// [`LinkRef`] does.
+#[derive(Clone, Copy)]
+struct ShellLink(GuestPtr<LinkBlock>);
+
+/// An interface of a [`ShellLink`]: where it stands in the object.
+trait Interface {
+    const AT: usize;
+}
+
+impl Interface for IShellLinkW {
+    const AT: usize = offset_of!(LinkBlock, link_w);
+}
+impl Interface for IShellLinkA {
+    const AT: usize = offset_of!(LinkBlock, link_a);
+}
+impl Interface for IPersistFile {
+    const AT: usize = offset_of!(LinkBlock, persist);
+}
+impl Interface for IPropertyStore {
+    const AT: usize = offset_of!(LinkBlock, store);
+}
+
+/// The object itself: its interfaces, its references and its fields.
+impl ShellLink {
+    /// The object that `this` is an interface of.
+    fn of<I: Interface>(this: GuestPtr<I>) -> ShellLink {
+        ShellLink(GuestPtr::new(this.addr() - I::AT as u64))
+    }
+
+    /// The program's pointer to its interface `I`.
+    fn interface<I: Interface>(self) -> GuestPtr<I> {
+        GuestPtr::new(self.0.addr() + I::AT as u64)
+    }
+
+    /// Interface `iid`, with a reference, into `out`; or NULL and the error.
+    fn query(self, iid: GuestPtr<Guid>, out: GuestPtr<GuestPtr<IUnknown>>) -> u32 {
+        if out.is_null() || iid.is_null() {
+            return hr::E_POINTER;
+        }
+        let interface: GuestPtr<IUnknown> = match iid.read() {
+            IID_IUNKNOWN | IID_ISHELLLINKW => self.interface::<IShellLinkW>().cast(),
+            IID_ISHELLLINKA => self.interface::<IShellLinkA>().cast(),
+            IID_IPERSIST | IID_IPERSISTFILE => self.interface::<IPersistFile>().cast(),
+            IID_IPROPERTYSTORE => self.interface::<IPropertyStore>().cast(),
+            _ => {
+                out.write(GuestPtr::null());
+                return E_NOINTERFACE;
+            }
+        };
+        self.add_ref();
+        out.write(interface);
+        hr::S_OK
+    }
+
+    fn add_ref(self) -> u32 {
+        field!(self.0, LinkBlock.refs).fetch_add(1).wrapping_add(1)
+    }
+
+    fn release(self) -> u32 {
+        let left = field!(self.0, LinkBlock.refs).fetch_sub(1).wrapping_sub(1);
+        if left == 0 {
+            self.clear_properties();
+            for i in 0..s::COUNT {
+                drop(CoTaskBlock::from_raw(self.string(i).addr()));
+            }
+            drop(CoTaskBlock::from_raw(self.0.addr()));
+        }
+        left
+    }
+
+    fn slot(self, i: usize) -> GuestPtr<GuestPtr<u16>> {
+        field!(self.0, LinkBlock.strings).cast::<GuestPtr<u16>>().add(i)
+    }
+
+    /// String `i` (one of [`s`]), NULL without one.
+    fn string(self, i: usize) -> GuestPtr<u16> {
+        self.slot(i).read()
+    }
+
+    /// The units of string `i`, until the string is [`set`](Self::set) again.
+    fn units<'a>(self, i: usize) -> &'a [u16] {
+        units_at(self.string(i))
+    }
+
+    /// Make string `i` the units `u`, none for no units; false without memory.
+    fn set(self, i: usize, u: impl Iterator<Item = u16> + Clone) -> bool {
+        let new = if u.clone().next().is_none() {
+            GuestPtr::null()
+        } else {
+            match task_string(u) {
+                Ok(s) => s,
+                Err(_) => return false,
+            }
+        };
+        drop(CoTaskBlock::from_raw(self.string(i).addr()));
+        self.slot(i).write(new);
+        true
+    }
+
+    /// [`set`](Self::set) with the caller's NUL-terminated string (NULL
+    /// clears), as a property's setter: the link is then dirty.
+    fn put(self, i: usize, given: GuestPtr<u16>) -> u32 {
+        let n = if given.is_null() { 0 } else { ptr::wcslen(given.addr()) };
+        if !self.set(i, GuestSlice::new(given, n).iter()) {
+            return hr::E_OUTOFMEMORY;
+        }
+        self.set_dirty(true);
+        hr::S_OK
+    }
+
+    fn set_dirty(self, yes: bool) {
+        field!(self.0, LinkBlock.dirty).write(u32::from(yes));
+    }
+}
+
+/// The units of the string at `s`, one of shell32's own; none for NULL.
+fn units_at<'a>(s: GuestPtr<u16>) -> &'a [u16] {
+    if s.is_null() { &[] } else { ptr::units(s.addr(), ptr::wcslen(s.addr())) }
 }
 
 /// Copy `from` to the caller's buffer of `cap` units, cut to fit, with a
 /// NUL.
-fn copy_out(from: &[u16], out: u64, cap: i32) -> u32 {
-    if out == 0 || cap <= 0 {
+fn copy_out(from: &[u16], out: GuestPtr<u16>, cap: i32) -> u32 {
+    if out.is_null() || cap <= 0 {
         return hr::E_INVALIDARG;
     }
-    let to = GuestPtr::<u16>::new(out);
     let n = from.len().min(cap as usize - 1);
-    for (i, &c) in from[..n].iter().enumerate() {
-        to.add(i).write(c);
-    }
-    to.add(n).write(0);
+    GuestSlice::new(out, n).copy_from(&from[..n]);
+    out.add(n).write(0);
     hr::S_OK
 }
 
 /// [`copy_out`] in the ANSI code page.
-fn copy_out_a(from: &[u16], out: u64, cap: i32) -> u32 {
-    if out == 0 || cap <= 0 {
+fn copy_out_a(from: &[u16], out: GuestPtr<u8>, cap: i32) -> u32 {
+    if out.is_null() || cap <= 0 {
         return hr::E_INVALIDARG;
     }
-    GuestPtr::<u8>::new(out).write(0);
+    out.write(0);
     if from.is_empty() {
         return hr::S_OK;
     }
     let room = 3 * from.len() + 1;
     let Some(b) = LocalBlock::new(room as u64) else { return hr::E_OUTOFMEMORY };
-    let Some((n, _)) = to_ansi(from.as_ptr() as u64, from.len(), b.addr(), room) else { return hr::E_FAIL };
+    let Some((n, _)) = to_ansi(from, GuestPtr::new(b.addr()), room) else { return hr::E_FAIL };
     let n = n.min(cap as usize - 1);
-    ptr::copy(out, b.addr(), n as u64);
-    GuestPtr::<u8>::new(out).add(n).write(0);
-    hr::S_OK
-}
-
-/// Set the target from the path at `at`: without quotes around it, its
-/// environment variables expanded (the raw form is kept for the file), and
-/// made a full path. A path to nothing is kept too.
-fn set_path(o: u64, at: u64) -> u32 {
-    let mut given = PathBuf::new();
-    if at != 0 && !read_wide(at, &mut given) {
-        return hr::E_INVALIDARG;
-    }
-    if let [QUOTE, inner @ .., QUOTE] = given.units() {
-        let n = inner.len();
-        given.u.copy_within(1..=n, 0);
-        given.len = n;
-    }
-    if given.len == 0 {
-        set(o, s::PATH, core::iter::empty());
-        set(o, s::RAW, core::iter::empty());
-        dirty(o, true);
-        return hr::S_OK;
-    }
-    let cap = known::PATH_UNITS as u32;
-    let mut expanded = PathBuf::new();
-    let n = k::ExpandEnvironmentStringsW(terminated(&mut given), addr_of(&mut expanded.u), cap) as usize;
-    if n == 0 || n > cap as usize {
-        return hr::E_INVALIDARG;
-    }
-    expanded.len = n - 1;
-    let varies = expanded.units() != given.units();
-    let mut full = PathBuf::new();
-    let n = k::GetFullPathNameW(terminated(&mut expanded), cap, addr_of(&mut full.u), 0) as usize;
-    if n == 0 || n >= cap as usize {
-        return last_hr();
-    }
-    full.len = n;
-    let raw = if varies { given.units() } else { &[] };
-    if !set(o, s::PATH, full.units().iter().copied()) || !set(o, s::RAW, raw.iter().copied()) {
-        return hr::E_OUTOFMEMORY;
-    }
-    dirty(o, true);
+    ptr::copy(out.addr(), b.addr(), n as u64);
+    out.add(n).write(0);
     hr::S_OK
 }
 
 // ------------------------------------------------------------ the file
 
 /// Read the file at `path`: its bytes and their number.
-fn read_file(path: u64) -> Result<(VirtualRegion, usize), u32> {
-    let h = k::CreateFileW(path, GENERIC_READ, FILE_SHARE_READ, 0, OPEN_EXISTING, 0, 0);
-    if h == INVALID_HANDLE_VALUE {
+fn read_file(path: GuestPtr<u16>) -> Result<(VirtualRegion, usize), u32> {
+    let (security, template) = (GuestPtr::null(), Handle::NULL);
+    let h = k::CreateFileW(path, GENERIC_READ, FILE_SHARE_READ, security, OPEN_EXISTING, 0, template);
+    let file = Owned::file(h).ok_or_else(last_hr)?;
+    let mut data = Win32FileAttributeData::default();
+    if k::GetFileAttributesExW(path, 0, GuestPtr::of(&mut data)) == 0 {
         return Err(last_hr());
     }
-    let r = (|| {
-        let mut data = Win32FileAttributeData::default();
-        if k::GetFileAttributesExW(path, 0, addr_of(&mut data)) == 0 {
-            return Err(last_hr());
-        }
-        let size = data.file_size_low;
-        if data.file_size_high != 0 || !(lnk::HEADER_SIZE..=MAX_FILE).contains(&size) {
-            return Err(hr::E_FAIL);
-        }
-        let region = VirtualRegion::commit(u64::from(size)).map_err(|_| hr::E_OUTOFMEMORY)?;
-        let mut done = 0u32;
-        if k::ReadFile(h, region.addr(), size, addr_of(&mut done), 0) == 0 {
-            return Err(last_hr());
-        }
-        Ok((region, done as usize))
-    })();
-    k::CloseHandle(h);
-    r
+    let size = data.file_size_low;
+    if data.file_size_high != 0 || !(lnk::HEADER_SIZE..=MAX_FILE).contains(&size) {
+        return Err(hr::E_FAIL);
+    }
+    let region = VirtualRegion::commit(u64::from(size)).map_err(|_| hr::E_OUTOFMEMORY)?;
+    let mut done = 0u32;
+    if k::ReadFile(file.handle(), GuestPtr::new(region.addr()), size, GuestPtr::of(&mut done), 0) == 0 {
+        return Err(last_hr());
+    }
+    Ok((region, done as usize))
 }
 
 /// Append `t`'s characters to `out`.
@@ -287,85 +350,131 @@ fn append(t: Text, out: &mut PathBuf) -> bool {
         Text::Ansi([]) => true,
         Text::Ansi(b) => {
             let room = known::PATH_UNITS - 1 - out.len;
-            let at = addr_of(&mut out.u) + 2 * out.len as u64;
-            let n = k::MultiByteToWideChar(0, 0, b.as_ptr() as u64, b.len() as i32, at, room as i32);
+            let at = start_of_mut(&mut out.u).add(out.len);
+            let n = k::MultiByteToWideChar(0, 0, start_of(b), b.len() as i32, at, room as i32);
             out.len += n.max(0) as usize;
             n > 0
         }
     }
 }
 
-fn set_text(o: u64, i: usize, t: Text) -> bool {
-    let mut p = PathBuf::new();
-    append(t, &mut p) && set(o, i, p.units().iter().copied())
-}
+/// Its target and its file.
+impl ShellLink {
+    /// Set the target from the path at `at`: without quotes around it, its
+    /// environment variables expanded (the raw form is kept for the file), and
+    /// made a full path. A path to nothing is kept too.
+    fn set_path(self, at: GuestPtr<u16>) -> u32 {
+        let mut given = PathBuf::new();
+        if !at.is_null() && !read_wide(at, &mut given) {
+            return hr::E_INVALIDARG;
+        }
+        if let [QUOTE, inner @ .., QUOTE] = given.units() {
+            let n = inner.len();
+            given.u.copy_within(1..=n, 0);
+            given.len = n;
+        }
+        if given.len == 0 {
+            self.set(s::PATH, iter::empty());
+            self.set(s::RAW, iter::empty());
+            self.set_dirty(true);
+            return hr::S_OK;
+        }
+        let cap = known::PATH_UNITS as u32;
+        let mut expanded = PathBuf::new();
+        let n = k::ExpandEnvironmentStringsW(terminated(&mut given), start_of_mut(&mut expanded.u), cap) as usize;
+        if n == 0 || n > cap as usize {
+            return hr::E_INVALIDARG;
+        }
+        expanded.len = n - 1;
+        let varies = expanded.units() != given.units();
+        let mut full = PathBuf::new();
+        let n =
+            k::GetFullPathNameW(terminated(&mut expanded), cap, start_of_mut(&mut full.u), GuestPtr::null()) as usize;
+        if n == 0 || n >= cap as usize {
+            return last_hr();
+        }
+        full.len = n;
+        let raw = if varies { given.units() } else { &[] };
+        if !self.set(s::PATH, full.units().iter().copied()) || !self.set(s::RAW, raw.iter().copied()) {
+            return hr::E_OUTOFMEMORY;
+        }
+        self.set_dirty(true);
+        hr::S_OK
+    }
 
-/// Fill the object from the link file at `path`.
-fn load(o: u64, path: u64) -> Result<(), u32> {
-    let (mut region, n) = read_file(path)?;
-    let r = lnk::read(&region.as_mut_bytes()[..n]).ok_or(hr::E_FAIL)?;
-    let mut target = PathBuf::new();
-    let whole = append(r.base, &mut target)
-        && (!r.network || r.suffix.is_empty() || target.push(shell::text::BACKSLASH))
-        && append(r.suffix, &mut target);
-    if !whole {
-        return Err(hr::E_FAIL);
+    /// Make string `i` the file's `t`.
+    fn set_text(self, i: usize, t: Text) -> bool {
+        let mut p = PathBuf::new();
+        append(t, &mut p) && self.set(i, p.units().iter().copied())
     }
-    let mut raw = PathBuf::new();
-    if !append(r.environment, &mut raw) {
-        return Err(hr::E_FAIL);
-    }
-    // The path with variables wins: it follows the prefix's folders.
-    let from = if raw.len != 0 { &mut raw } else { &mut target };
-    match set_path(o, terminated(from)) {
-        hr::S_OK => {}
-        e => return Err(e),
-    }
-    let strings = [
-        (s::NAME, r.name),
-        (s::RELATIVE, r.relative_path),
-        (s::DIR, r.working_dir),
-        (s::ARGS, r.arguments),
-        (s::ICON, r.icon_location),
-    ];
-    if !strings.into_iter().all(|(i, t)| set_text(o, i, t)) {
-        return Err(hr::E_OUTOFMEMORY);
-    }
-    clear_properties(o);
-    for p in lnk::properties(r.property_store) {
-        load_property(o, p)?;
-    }
-    field!(link(o), ShellLink.icon_index).write(r.header.icon_index);
-    field!(link(o), ShellLink.show).write(r.header.show_command);
-    field!(link(o), ShellLink.hot_key).write(u32::from(r.header.hot_key));
-    remember(o, path)
-}
 
-/// `path` is the object's file, and the object is as the file has it.
-fn remember(o: u64, path: u64) -> Result<(), u32> {
-    let mut given = PathBuf::new();
-    let mut full = PathBuf::new();
-    if !read_wide(path, &mut given) {
-        return Err(hr::E_INVALIDARG);
+    /// Fill the object from the link file at `path`.
+    fn load(self, path: GuestPtr<u16>) -> Result<(), u32> {
+        let (mut region, n) = read_file(path)?;
+        let r = lnk::read(&region.as_mut_bytes()[..n]).ok_or(hr::E_FAIL)?;
+        let mut target = PathBuf::new();
+        let whole = append(r.base, &mut target)
+            && (!r.network || r.suffix.is_empty() || target.push(shell::text::BACKSLASH))
+            && append(r.suffix, &mut target);
+        if !whole {
+            return Err(hr::E_FAIL);
+        }
+        let mut raw = PathBuf::new();
+        if !append(r.environment, &mut raw) {
+            return Err(hr::E_FAIL);
+        }
+        // The path with variables wins: it follows the prefix's folders.
+        let from = if raw.len != 0 { &mut raw } else { &mut target };
+        match self.set_path(terminated(from)) {
+            hr::S_OK => {}
+            e => return Err(e),
+        }
+        let strings = [
+            (s::NAME, r.name),
+            (s::RELATIVE, r.relative_path),
+            (s::DIR, r.working_dir),
+            (s::ARGS, r.arguments),
+            (s::ICON, r.icon_location),
+        ];
+        if !strings.into_iter().all(|(i, t)| self.set_text(i, t)) {
+            return Err(hr::E_OUTOFMEMORY);
+        }
+        self.clear_properties();
+        for p in lnk::properties(r.property_store) {
+            self.load_property(p)?;
+        }
+        field!(self.0, LinkBlock.icon_index).write(r.header.icon_index);
+        field!(self.0, LinkBlock.show).write(r.header.show_command);
+        field!(self.0, LinkBlock.hot_key).write(u32::from(r.header.hot_key));
+        self.remember(path)
     }
-    let cap = known::PATH_UNITS as u32;
-    let n = k::GetFullPathNameW(terminated(&mut given), cap, addr_of(&mut full.u), 0) as usize;
-    full.len = if n < cap as usize { n } else { 0 };
-    if !set(o, s::FILE, full.units().iter().copied()) {
-        return Err(hr::E_OUTOFMEMORY);
+
+    /// `path` is the object's file, and the object is as the file has it.
+    fn remember(self, path: GuestPtr<u16>) -> Result<(), u32> {
+        let mut given = PathBuf::new();
+        let mut full = PathBuf::new();
+        if !read_wide(path, &mut given) {
+            return Err(hr::E_INVALIDARG);
+        }
+        let cap = known::PATH_UNITS as u32;
+        let n = k::GetFullPathNameW(terminated(&mut given), cap, start_of_mut(&mut full.u), GuestPtr::null()) as usize;
+        full.len = if n < cap as usize { n } else { 0 };
+        if !self.set(s::FILE, full.units().iter().copied()) {
+            return Err(hr::E_OUTOFMEMORY);
+        }
+        self.set_dirty(false);
+        Ok(())
     }
-    dirty(o, false);
-    Ok(())
 }
 
 /// Write `link` to the file at `name`, with the target `path` when it is a
 /// drive path below the root ([`lnk::target_path`]) and what the disk says
 /// of it, if anything. A file left partly written is deleted (D748 §5).
-pub(crate) fn save(path: &[u16], link: Link, name: u64) -> Result<(), u32> {
+pub(crate) fn save(path: &[u16], link: Link, name: GuestPtr<u16>) -> Result<(), u32> {
     let mut z = PathBuf::new();
     let local = lnk::target_path(path).is_some_and(|t| t.iter().all(|&c| z.push(c)));
     let mut data = Win32FileAttributeData::default();
-    if local && k::GetFileAttributesExW(terminated(&mut z), 0, addr_of(&mut data)) == 0 {
+    if local && k::GetFileAttributesExW(terminated(&mut z), 0, GuestPtr::of(&mut data)) == 0 {
         data = Win32FileAttributeData::default();
     }
     // The volume: the drive root's type, serial and label.
@@ -375,8 +484,9 @@ pub(crate) fn save(path: &[u16], link: Link, name: u64) -> Result<(), u32> {
     if local {
         let mut root = Z::of(&[&z.units()[..3]]);
         drive_type = k::GetDriveTypeW(root.ptr());
-        let cap = LABEL_UNITS as u32;
-        if k::GetVolumeInformationW(root.ptr(), addr_of(&mut label), cap, addr_of(&mut serial), 0, 0, 0, 0) == 0 {
+        let (to, cap) = (start_of_mut(&mut label), LABEL_UNITS as u32);
+        let (null, system) = (GuestPtr::null(), GuestPtr::null());
+        if k::GetVolumeInformationW(root.ptr(), to, cap, GuestPtr::of(&mut serial), null, null, system, 0) == 0 {
             label[0] = 0;
         }
     }
@@ -392,11 +502,11 @@ pub(crate) fn save(path: &[u16], link: Link, name: u64) -> Result<(), u32> {
     // scratch region.
     let room = [z.len, label_len, env.len()].map(|n| 3 * n + 1);
     let mut scratch = VirtualRegion::commit(room.iter().sum::<usize>() as u64).map_err(|_| hr::E_OUTOFMEMORY)?;
-    let base = scratch.addr();
-    let (label_at, env_at) = (base + room[0] as u64, base + (room[0] + room[1]) as u64);
-    let path_a = to_ansi(addr_of(&mut z.u), z.len, base, room[0]).ok_or(hr::E_FAIL)?;
-    let label_a = to_ansi(addr_of(&mut label), label_len, label_at, room[1]).ok_or(hr::E_FAIL)?;
-    let env_a = to_ansi(env.as_ptr() as u64, env.len(), env_at, room[2]).ok_or(hr::E_FAIL)?;
+    let path_at = GuestPtr::<u8>::new(scratch.addr());
+    let (label_at, env_at) = (path_at.add(room[0]), path_at.add(room[0] + room[1]));
+    let path_a = to_ansi(z.units(), path_at, room[0]).ok_or(hr::E_FAIL)?;
+    let label_a = to_ansi(&label[..label_len], label_at, room[1]).ok_or(hr::E_FAIL)?;
+    let env_a = to_ansi(env, env_at, room[2]).ok_or(hr::E_FAIL)?;
     let (path_b, rest) = scratch.as_mut_bytes().split_at(room[0]);
     let (label_b, env_b) = rest.split_at(room[1]);
     let target = local.then(|| Target {
@@ -419,14 +529,13 @@ pub(crate) fn save(path: &[u16], link: Link, name: u64) -> Result<(), u32> {
     if lnk::write_link(&link, out.as_mut_bytes()) != Some(size) {
         return Err(hr::E_FAIL);
     }
-    let h = k::CreateFileW(name, GENERIC_WRITE, 0, 0, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, 0);
-    if h == INVALID_HANDLE_VALUE {
-        return Err(last_hr());
-    }
-    let mut done = 0u32;
-    let ok = k::WriteFile(h, out.addr(), size as u32, addr_of(&mut done), 0) != 0 && done as usize == size;
+    let (security, template) = (GuestPtr::null(), Handle::NULL);
+    let h = k::CreateFileW(name, GENERIC_WRITE, 0, security, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, template);
+    let file = Owned::file(h).ok_or_else(last_hr)?;
+    let (from, mut done) = (GuestPtr::new(out.addr()), 0u32);
+    let ok = k::WriteFile(file.handle(), from, size as u32, GuestPtr::of(&mut done), 0) != 0 && done as usize == size;
     let e = last_hr();
-    k::CloseHandle(h);
+    drop(file);
     if !ok {
         k::DeleteFileW(name);
         return Err(e);
@@ -436,602 +545,487 @@ pub(crate) fn save(path: &[u16], link: Link, name: u64) -> Result<(), u32> {
 
 // ------------------------------------------------------------ the methods
 
-/// One interface's entries of `IUnknown`: `$at` is where it stands in the
-/// object.
-macro_rules! unknown {
-    ($field:ident, $qi:ident, $add_ref:ident, $release:ident) => {
-        extern "system" fn $qi(this: Ptr, iid: Ptr, out: Ptr) -> u32 {
-            query(wide(this) - offset_of!(ShellLink, $field) as u64, wide(iid), wide(out))
-        }
-        extern "system" fn $add_ref(this: Ptr) -> u32 {
-            add_ref(wide(this) - offset_of!(ShellLink, $field) as u64)
-        }
-        extern "system" fn $release(this: Ptr) -> u32 {
-            release(wide(this) - offset_of!(ShellLink, $field) as u64)
-        }
-    };
+/// `IUnknown`'s methods, of each interface `I`.
+extern "system" fn query_interface<I: Interface>(
+    this: GuestPtr<I>,
+    iid: GuestPtr<Guid>,
+    out: GuestPtr<GuestPtr<IUnknown>>,
+) -> u32 {
+    ShellLink::of(this).query(iid, out)
 }
 
-unknown!(link_w, w_query_interface, w_add_ref, w_release);
-unknown!(link_a, a_query_interface, a_add_ref, a_release);
-unknown!(persist, p_query_interface, p_add_ref, p_release);
-unknown!(store, s_query_interface, s_add_ref, s_release);
-
-fn query(o: u64, iid: u64, out: u64) -> u32 {
-    if out == 0 || iid == 0 {
-        return hr::E_POINTER;
-    }
-    let at = match GuestPtr::<Guid>::new(iid).read() {
-        IID_IUNKNOWN | IID_ISHELLLINKW => offset_of!(ShellLink, link_w),
-        IID_ISHELLLINKA => offset_of!(ShellLink, link_a),
-        IID_IPERSIST | IID_IPERSISTFILE => offset_of!(ShellLink, persist),
-        IID_IPROPERTYSTORE => offset_of!(ShellLink, store),
-        _ => {
-            write_ptr(out, 0);
-            return E_NOINTERFACE;
-        }
-    };
-    add_ref(o);
-    write_ptr(out, o + at as u64);
-    hr::S_OK
+extern "system" fn add_ref<I: Interface>(this: GuestPtr<I>) -> u32 {
+    ShellLink::of(this).add_ref()
 }
 
-fn add_ref(o: u64) -> u32 {
-    (fetch_add_u64(field!(link(o), ShellLink.refs).addr(), 1) + 1) as u32
+extern "system" fn release<I: Interface>(this: GuestPtr<I>) -> u32 {
+    ShellLink::of(this).release()
 }
 
-fn release(o: u64) -> u32 {
-    let left = fetch_add_u64(field!(link(o), ShellLink.refs).addr(), u64::MAX) - 1;
-    if left == 0 {
-        clear_properties(o);
-        for i in 0..s::COUNT {
-            drop(CoTaskBlock::from_raw(slot(o, i).read()));
-        }
-        drop(CoTaskBlock::from_raw(o));
-    }
-    left as u32
+fn unknown<I: Interface>() -> IUnknownVtbl {
+    IUnknownVtbl { query_interface: f!(query_interface::<I>), add_ref: f!(add_ref::<I>), release: f!(release::<I>) }
 }
 
-/// The object of an `IShellLinkW` pointer, and of an `IShellLinkA` one.
-fn of_w(this: Ptr) -> u64 {
-    wide(this) - offset_of!(ShellLink, link_w) as u64
-}
-fn of_a(this: Ptr) -> u64 {
-    wide(this) - offset_of!(ShellLink, link_a) as u64
-}
-fn of_p(this: Ptr) -> u64 {
-    wide(this) - offset_of!(ShellLink, persist) as u64
-}
-
-fn of_s(this: Ptr) -> u64 {
-    wide(this) - offset_of!(ShellLink, store) as u64
-}
+// What `IShellLinkW` (`w_`) and `IShellLinkA` (`a_`) do alike is written once
+// for an interface `I`. String `S` is one of `s`.
 
 /// GetPath's string: S_FALSE's empty one when the link has no path.
-fn path_out<'a>(o: u64, flags: u32) -> (&'a [u16], u32) {
-    let raw = units(o, s::RAW);
-    let path = if flags & SLGP_RAWPATH != 0 && !raw.is_empty() { raw } else { units(o, s::PATH) };
+fn path_out<'a>(link: ShellLink, flags: u32) -> (&'a [u16], u32) {
+    let raw = link.units(s::RAW);
+    let path = if flags & SLGP_RAWPATH != 0 && !raw.is_empty() { raw } else { link.units(s::PATH) };
     (path, if path.is_empty() { hr::S_FALSE } else { hr::S_OK })
 }
 
-extern "system" fn w_get_path(this: Ptr, out: Ptr, cap: i32, data: Ptr, flags: u32) -> u32 {
-    let (path, r) = path_out(of_w(this), flags);
-    if wide(data) != 0 {
+extern "system" fn w_get_path(
+    this: GuestPtr<IShellLinkW>,
+    out: GuestPtr<u16>,
+    cap: i32,
+    data: GuestPtr<Win32FindDataW>,
+    flags: u32,
+) -> u32 {
+    let link = ShellLink::of(this);
+    let (path, r) = path_out(link, flags);
+    if !data.is_null() {
         // The target's find data; zeros when it is not there.
-        ptr::fill(wide(data), size_of::<Win32FindDataW>() as u64, 0);
-        let at = string(of_w(this), s::PATH);
-        if at != 0 {
-            k::FindClose(k::FindFirstFileW(at, wide(data)));
+        ptr::fill(data.addr(), size_of::<Win32FindDataW>() as u64, 0);
+        let target = link.string(s::PATH);
+        if !target.is_null() {
+            k::FindClose(k::FindFirstFileW(target, data));
         }
     }
-    match copy_out(path, wide(out), cap) {
+    match copy_out(path, out, cap) {
         hr::S_OK => r,
         e => e,
     }
 }
 
-extern "system" fn a_get_path(this: Ptr, out: Ptr, cap: i32, data: Ptr, flags: u32) -> u32 {
-    let (path, r) = path_out(of_a(this), flags);
-    if wide(data) != 0 {
-        ptr::fill(wide(data), FIND_DATA_A, 0);
-        let target = units(of_a(this), s::PATH);
+extern "system" fn a_get_path(
+    this: GuestPtr<IShellLinkA>,
+    out: GuestPtr<u8>,
+    cap: i32,
+    data: GuestPtr<FindDataA>,
+    flags: u32,
+) -> u32 {
+    let link = ShellLink::of(this);
+    let (path, r) = path_out(link, flags);
+    if !data.is_null() {
+        ptr::fill(data.addr(), size_of::<FindDataA>() as u64, 0);
+        let target = link.units(s::PATH);
         let room = 3 * target.len() + 1;
         let Some(b) = LocalBlock::new(room as u64) else { return hr::E_OUTOFMEMORY };
-        if copy_out_a(target, b.addr(), room as i32) == hr::S_OK && !target.is_empty() {
-            k::FindClose(k::FindFirstFileA(b.addr(), wide(data)));
+        let name = GuestPtr::<u8>::new(b.addr());
+        if copy_out_a(target, name, room as i32) == hr::S_OK && !target.is_empty() {
+            k::FindClose(k::FindFirstFileA(name, data));
         }
     }
-    match copy_out_a(path, wide(out), cap) {
+    match copy_out_a(path, out, cap) {
         hr::S_OK => r,
         e => e,
     }
 }
 
-/// The parts of a string property: the W and A getter and setter of
-/// string `$i`.
-macro_rules! property {
-    ($i:expr, $w_get:ident, $w_set:ident, $a_get:ident, $a_set:ident) => {
-        extern "system" fn $w_get(this: Ptr, out: Ptr, cap: i32) -> u32 {
-            copy_out(units(of_w(this), $i), wide(out), cap)
-        }
-        extern "system" fn $w_set(this: Ptr, text: Ptr) -> u32 {
-            put(of_w(this), $i, wide(text))
-        }
-        extern "system" fn $a_get(this: Ptr, out: Ptr, cap: i32) -> u32 {
-            copy_out_a(units(of_a(this), $i), wide(out), cap)
-        }
-        extern "system" fn $a_set(this: Ptr, text: Ptr) -> u32 {
-            from_ansi(text, |t| put(of_a(this), $i, t))
-        }
-    };
+extern "system" fn w_get_string<const S: usize>(this: GuestPtr<IShellLinkW>, out: GuestPtr<u16>, cap: i32) -> u32 {
+    copy_out(ShellLink::of(this).units(S), out, cap)
 }
 
-/// `f` with the ANSI string at `text` in UTF-16 (NULL stays NULL).
-fn from_ansi(text: Ptr, f: impl FnOnce(u64) -> u32) -> u32 {
-    match widened(wide(text)) {
-        Ok(b) => f(b.as_ref().map_or(0, LocalBlock::addr)),
-        Err(e) => 0x8007_0000 | (e & 0xFFFF),
+extern "system" fn w_set_string<const S: usize>(this: GuestPtr<IShellLinkW>, text: GuestPtr<u16>) -> u32 {
+    ShellLink::of(this).put(S, text)
+}
+
+extern "system" fn a_get_string<const S: usize>(this: GuestPtr<IShellLinkA>, out: GuestPtr<u8>, cap: i32) -> u32 {
+    copy_out_a(ShellLink::of(this).units(S), out, cap)
+}
+
+extern "system" fn a_set_string<const S: usize>(this: GuestPtr<IShellLinkA>, text: GuestPtr<u8>) -> u32 {
+    from_ansi(text, |text| ShellLink::of(this).put(S, text))
+}
+
+/// `f` with the ANSI string `text` in UTF-16 (NULL stays NULL).
+fn from_ansi(text: GuestPtr<u8>, f: impl FnOnce(GuestPtr<u16>) -> u32) -> u32 {
+    match Widened::of(text) {
+        Ok(wide) => f(wide.ptr()),
+        Err(e) => of_win32(e),
     }
 }
 
-property!(s::NAME, w_get_description, w_set_description, a_get_description, a_set_description);
-property!(s::DIR, w_get_directory, w_set_directory, a_get_directory, a_set_directory);
-property!(s::ARGS, w_get_arguments, w_set_arguments, a_get_arguments, a_set_arguments);
-
-/// The methods without a string, once for each interface.
-macro_rules! plain {
-    ($of:ident; $($name:ident($($arg:ident: $ty:ty),*) => $f:ident;)*) => {
-        $(extern "system" fn $name(this: Ptr $(, $arg: $ty)*) -> u32 {
-            $f($of(this) $(, $arg)*)
-        })*
-    };
-}
-
-plain! { of_w;
-    w_get_id_list(out: Ptr) => get_id_list;
-    w_set_id_list(pidl: Ptr) => set_id_list;
-    w_get_hotkey(out: Ptr) => get_hotkey;
-    w_set_hotkey(key: u16) => set_hotkey;
-    w_get_show(out: Ptr) => get_show;
-    w_set_show(show: i32) => set_show;
-    w_resolve(hwnd: SPtr, flags: u32) => resolve;
-}
-
-plain! { of_a;
-    a_get_id_list(out: Ptr) => get_id_list;
-    a_set_id_list(pidl: Ptr) => set_id_list;
-    a_get_hotkey(out: Ptr) => get_hotkey;
-    a_set_hotkey(key: u16) => set_hotkey;
-    a_get_show(out: Ptr) => get_show;
-    a_set_show(show: i32) => set_show;
-    a_resolve(hwnd: SPtr, flags: u32) => resolve;
-}
-
-fn get_id_list(o: u64, out: Ptr) -> u32 {
-    if wide(out) == 0 {
+extern "system" fn get_id_list<I: Interface>(this: GuestPtr<I>, out: GuestPtr<Pidl>) -> u32 {
+    if out.is_null() {
         return hr::E_POINTER;
     }
-    write_ptr(wide(out), 0);
+    out.write(Pidl::NULL);
+    let path = ShellLink::of(this).units(s::PATH);
     let mut p = PathBuf::new();
-    if units(o, s::PATH).is_empty() || !units(o, s::PATH).iter().all(|&c| p.push(c)) {
+    if path.is_empty() || !path.iter().all(|&c| p.push(c)) {
         return hr::S_FALSE;
     }
-    match idl::of_path(p) {
-        Ok(list) => {
-            // The caller's, for `ILFree`/`CoTaskMemFree`.
-            write_ptr(wide(out), list.into_raw());
-            hr::S_OK
-        }
-        Err(e) => e,
-    }
+    give(out, IdList::of_path(p).map(IdList::into_raw))
 }
 
-fn set_id_list(o: u64, pidl: Ptr) -> u32 {
+extern "system" fn set_id_list<I: Interface>(this: GuestPtr<I>, pidl: Pidl) -> u32 {
     let mut p = PathBuf::new();
-    if wide(pidl) == 0 || !idl::path_of(wide(pidl), &mut p) {
+    if pidl.is_null() || !pidl.path(&mut p) {
         return hr::E_INVALIDARG;
     }
-    set_path(o, terminated(&mut p))
+    ShellLink::of(this).set_path(terminated(&mut p))
 }
 
-fn get_hotkey(o: u64, out: Ptr) -> u32 {
-    GuestPtr::<u16>::new(wide(out)).write(field!(link(o), ShellLink.hot_key).read() as u16);
+extern "system" fn get_hotkey<I: Interface>(this: GuestPtr<I>, out: GuestPtr<u16>) -> u32 {
+    out.write(field!(ShellLink::of(this).0, LinkBlock.hot_key).read() as u16);
     hr::S_OK
 }
 
-fn set_hotkey(o: u64, key: u16) -> u32 {
-    field!(link(o), ShellLink.hot_key).write(u32::from(key));
-    dirty(o, true);
+extern "system" fn set_hotkey<I: Interface>(this: GuestPtr<I>, key: u16) -> u32 {
+    let link = ShellLink::of(this);
+    field!(link.0, LinkBlock.hot_key).write(u32::from(key));
+    link.set_dirty(true);
     hr::S_OK
 }
 
-fn get_show(o: u64, out: Ptr) -> u32 {
-    GuestPtr::<u32>::new(wide(out)).write(field!(link(o), ShellLink.show).read());
+extern "system" fn get_show<I: Interface>(this: GuestPtr<I>, out: GuestPtr<u32>) -> u32 {
+    out.write(field!(ShellLink::of(this).0, LinkBlock.show).read());
     hr::S_OK
 }
 
-fn set_show(o: u64, show: i32) -> u32 {
-    field!(link(o), ShellLink.show).write(show as u32);
-    dirty(o, true);
+extern "system" fn set_show<I: Interface>(this: GuestPtr<I>, show: u32) -> u32 {
+    let link = ShellLink::of(this);
+    field!(link.0, LinkBlock.show).write(show);
+    link.set_dirty(true);
     hr::S_OK
 }
 
 /// The target is there or it is not: a moved one is not looked for.
-fn resolve(o: u64, _hwnd: SPtr, _flags: u32) -> u32 {
-    let path = string(o, s::PATH);
-    if path == 0 || k::GetFileAttributesW(path) != crate::INVALID_FILE_ATTRIBUTES { hr::S_OK } else { last_hr() }
+extern "system" fn resolve<I: Interface>(this: GuestPtr<I>, _hwnd: Hwnd, _flags: u32) -> u32 {
+    let path = ShellLink::of(this).string(s::PATH);
+    if path.is_null() || k::GetFileAttributesW(path) != crate::INVALID_FILE_ATTRIBUTES { hr::S_OK } else { last_hr() }
 }
 
-extern "system" fn w_get_icon(this: Ptr, out: Ptr, cap: i32, index: Ptr) -> u32 {
-    GuestPtr::<i32>::new(wide(index)).write(field!(link(of_w(this)), ShellLink.icon_index).read());
-    copy_out(units(of_w(this), s::ICON), wide(out), cap)
+extern "system" fn w_get_icon(this: GuestPtr<IShellLinkW>, out: GuestPtr<u16>, cap: i32, index: GuestPtr<i32>) -> u32 {
+    let link = ShellLink::of(this);
+    index.write(field!(link.0, LinkBlock.icon_index).read());
+    copy_out(link.units(s::ICON), out, cap)
 }
 
-extern "system" fn w_set_icon(this: Ptr, path: Ptr, index: i32) -> u32 {
-    field!(link(of_w(this)), ShellLink.icon_index).write(index);
-    put(of_w(this), s::ICON, wide(path))
+extern "system" fn w_set_icon(this: GuestPtr<IShellLinkW>, path: GuestPtr<u16>, index: i32) -> u32 {
+    let link = ShellLink::of(this);
+    field!(link.0, LinkBlock.icon_index).write(index);
+    link.put(s::ICON, path)
 }
 
-extern "system" fn a_get_icon(this: Ptr, out: Ptr, cap: i32, index: Ptr) -> u32 {
-    GuestPtr::<i32>::new(wide(index)).write(field!(link(of_a(this)), ShellLink.icon_index).read());
-    copy_out_a(units(of_a(this), s::ICON), wide(out), cap)
+extern "system" fn a_get_icon(this: GuestPtr<IShellLinkA>, out: GuestPtr<u8>, cap: i32, index: GuestPtr<i32>) -> u32 {
+    let link = ShellLink::of(this);
+    index.write(field!(link.0, LinkBlock.icon_index).read());
+    copy_out_a(link.units(s::ICON), out, cap)
 }
 
-extern "system" fn a_set_icon(this: Ptr, path: Ptr, index: i32) -> u32 {
-    field!(link(of_a(this)), ShellLink.icon_index).write(index);
-    from_ansi(path, |t| put(of_a(this), s::ICON, t))
+extern "system" fn a_set_icon(this: GuestPtr<IShellLinkA>, path: GuestPtr<u8>, index: i32) -> u32 {
+    let link = ShellLink::of(this);
+    field!(link.0, LinkBlock.icon_index).write(index);
+    from_ansi(path, |path| link.put(s::ICON, path))
 }
 
-extern "system" fn w_set_relative(this: Ptr, path: Ptr, _reserved: u32) -> u32 {
-    put(of_w(this), s::RELATIVE, wide(path))
+extern "system" fn w_set_relative(this: GuestPtr<IShellLinkW>, path: GuestPtr<u16>, _reserved: u32) -> u32 {
+    ShellLink::of(this).put(s::RELATIVE, path)
 }
 
-extern "system" fn a_set_relative(this: Ptr, path: Ptr, _reserved: u32) -> u32 {
-    from_ansi(path, |t| put(of_a(this), s::RELATIVE, t))
+extern "system" fn a_set_relative(this: GuestPtr<IShellLinkA>, path: GuestPtr<u8>, _reserved: u32) -> u32 {
+    from_ansi(path, |path| ShellLink::of(this).put(s::RELATIVE, path))
 }
 
-extern "system" fn w_set_path(this: Ptr, path: Ptr) -> u32 {
-    set_path(of_w(this), wide(path))
+extern "system" fn w_set_path(this: GuestPtr<IShellLinkW>, path: GuestPtr<u16>) -> u32 {
+    ShellLink::of(this).set_path(path)
 }
 
-extern "system" fn a_set_path(this: Ptr, path: Ptr) -> u32 {
-    from_ansi(path, |t| set_path(of_a(this), t))
+extern "system" fn a_set_path(this: GuestPtr<IShellLinkA>, path: GuestPtr<u8>) -> u32 {
+    from_ansi(path, |path| ShellLink::of(this).set_path(path))
 }
 
-extern "system" fn p_get_class_id(_this: Ptr, out: Ptr) -> u32 {
-    GuestPtr::new(wide(out)).write(lnk::CLSID);
+extern "system" fn p_get_class_id(_this: GuestPtr<IPersistFile>, out: GuestPtr<Guid>) -> u32 {
+    out.write(lnk::CLSID);
     hr::S_OK
 }
 
-extern "system" fn p_is_dirty(this: Ptr) -> u32 {
-    if field!(link(of_p(this)), ShellLink.dirty).read() != 0 { hr::S_OK } else { hr::S_FALSE }
+extern "system" fn p_is_dirty(this: GuestPtr<IPersistFile>) -> u32 {
+    if field!(ShellLink::of(this).0, LinkBlock.dirty).read() != 0 { hr::S_OK } else { hr::S_FALSE }
 }
 
-extern "system" fn p_load(this: Ptr, file: Ptr, _mode: u32) -> u32 {
-    if wide(file) == 0 {
+extern "system" fn p_load(this: GuestPtr<IPersistFile>, file: GuestPtr<u16>, _mode: u32) -> u32 {
+    if file.is_null() {
         return hr::E_INVALIDARG;
     }
-    load(of_p(this), wide(file)).err().unwrap_or(hr::S_OK)
+    ShellLink::of(this).load(file).err().unwrap_or(hr::S_OK)
 }
 
 /// NULL saves to the object's own file. The name becomes the object's
 /// with `remember`.
-extern "system" fn p_save(this: Ptr, file: Ptr, keep: u32) -> u32 {
-    let o = of_p(this);
-    let own = wide(file) == 0;
-    let name = if own { string(o, s::FILE) } else { wide(file) };
-    if name == 0 {
+extern "system" fn p_save(this: GuestPtr<IPersistFile>, file: GuestPtr<u16>, remember: u32) -> u32 {
+    let link = ShellLink::of(this);
+    let own = file.is_null();
+    let name = if own { link.string(s::FILE) } else { file };
+    if name.is_null() {
         return hr::E_INVALIDARG;
     }
-    let raw = units(o, s::RAW);
+    let raw = link.units(s::RAW);
     let mut properties = [Property { format: lnk::CLSID, id: 0, value: Value::Bool(false) }; PROPERTIES];
     let mut n = 0;
-    for (p, e) in properties.iter_mut().zip(entries(o)) {
+    for (p, e) in properties.iter_mut().zip(link.entries()) {
         *p = to_save(e);
         n += 1;
     }
-    let link = Link {
+    let written = Link {
         properties: &properties[..n],
         target: None,
         environment: (!raw.is_empty()).then_some(Str { wide: raw, ansi: &[], exact: false }),
-        name: units(o, s::NAME),
-        relative_path: units(o, s::RELATIVE),
-        working_dir: units(o, s::DIR),
-        arguments: units(o, s::ARGS),
-        icon_location: units(o, s::ICON),
-        icon_index: field!(link(o), ShellLink.icon_index).read(),
-        show_command: field!(link(o), ShellLink.show).read(),
-        hot_key: field!(link(o), ShellLink.hot_key).read() as u16,
+        name: link.units(s::NAME),
+        relative_path: link.units(s::RELATIVE),
+        working_dir: link.units(s::DIR),
+        arguments: link.units(s::ARGS),
+        icon_location: link.units(s::ICON),
+        icon_index: field!(link.0, LinkBlock.icon_index).read(),
+        show_command: field!(link.0, LinkBlock.show).read(),
+        hot_key: field!(link.0, LinkBlock.hot_key).read() as u16,
     };
-    if let Err(e) = save(units(o, s::PATH), link, name) {
+    if let Err(e) = save(link.units(s::PATH), written, name) {
         return e;
     }
     if own {
-        dirty(o, false);
-    } else if keep != 0 {
-        return remember(o, name).err().unwrap_or(hr::S_OK);
+        link.set_dirty(false);
+    } else if remember != 0 {
+        return link.remember(name).err().unwrap_or(hr::S_OK);
     }
     hr::S_OK
 }
 
-extern "system" fn p_save_completed(_this: Ptr, _file: Ptr) -> u32 {
+extern "system" fn p_save_completed(_this: GuestPtr<IPersistFile>, _file: GuestPtr<u16>) -> u32 {
     hr::S_OK
 }
 
 /// The object's file, or without one S_FALSE and the prompt for one.
-extern "system" fn p_get_cur_file(this: Ptr, out: Ptr) -> u32 {
-    let file = units(of_p(this), s::FILE);
-    let copy = if file.is_empty() {
-        CoTaskBlock::from_units("*.lnk".bytes().map(u16::from))
-    } else {
-        CoTaskBlock::from_units(file.iter().copied())
-    };
-    let Some(b) = copy else { return hr::E_OUTOFMEMORY };
-    // The caller's, for `CoTaskMemFree`.
-    write_ptr(wide(out), b.into_raw());
-    if file.is_empty() { hr::S_FALSE } else { hr::S_OK }
+extern "system" fn p_get_cur_file(this: GuestPtr<IPersistFile>, out: GuestPtr<GuestPtr<u16>>) -> u32 {
+    let file = ShellLink::of(this).units(s::FILE);
+    let none = file.is_empty();
+    let copy = if none { task_string("*.lnk".encode_utf16()) } else { task_string(file.iter().copied()) };
+    match give(out, copy) {
+        hr::S_OK if none => hr::S_FALSE,
+        h => h,
+    }
 }
 
 // ------------------------------------------------------------ the properties
 
-fn entry(at: u64) -> GuestPtr<Entry> {
-    GuestPtr::new(at)
-}
-
-fn property_slot(o: u64, i: usize) -> GuestPtr<u64> {
-    field!(link(o), ShellLink.properties).cast::<u64>().add(i)
-}
-
-/// The properties' blocks.
-fn entries(o: u64) -> impl Iterator<Item = u64> {
-    (0..PROPERTIES).map(move |i| property_slot(o, i).read()).take_while(|&e| e != 0)
-}
-
-fn free_entry(e: u64) {
-    if e != 0 {
-        k::PropVariantClear(field!(entry(e), Entry.value).addr());
-        drop(CoTaskBlock::from_raw(e));
+/// Its properties.
+impl ShellLink {
+    fn property_slot(self, i: usize) -> GuestPtr<GuestPtr<Entry>> {
+        field!(self.0, LinkBlock.properties).cast::<GuestPtr<Entry>>().add(i)
     }
-}
 
-fn clear_properties(o: u64) {
-    for i in 0..PROPERTIES {
-        free_entry(property_slot(o, i).read());
-        property_slot(o, i).write(0);
+    /// The properties in order.
+    fn entries(self) -> impl Iterator<Item = GuestPtr<Entry>> {
+        (0..PROPERTIES).map(move |i| self.property_slot(i).read()).take_while(|e| !e.is_null())
+    }
+
+    fn clear_properties(self) {
+        for i in 0..PROPERTIES {
+            drop(OwnedEntry::from_raw(self.property_slot(i).read()));
+            self.property_slot(i).write(GuestPtr::null());
+        }
+    }
+
+    /// Set property `key` to `value`; an empty one takes the property out. A
+    /// BSTR is kept as the string these properties have, a signed number as an
+    /// unsigned one; another type is E_INVALIDARG.
+    fn set_property(self, key: PropertyKey, value: GuestPtr<PropVariant>) -> u32 {
+        let mut same = value.read();
+        match same.vt {
+            VT_EMPTY | vt::LPWSTR | vt::BOOL | vt::UI4 | vt::CLSID => {}
+            VT_BSTR => same.vt = vt::LPWSTR,
+            VT_I4 => same.vt = vt::UI4,
+            _ => return hr::E_INVALIDARG,
+        }
+        if matches!(same.vt, vt::LPWSTR | vt::CLSID) && same.value == 0 {
+            return hr::E_INVALIDARG;
+        }
+        let used = self.entries().count();
+        let at = self.entries().position(|e| field!(e, Entry.key).read() == key);
+        let new = if same.vt == VT_EMPTY {
+            None
+        } else {
+            match OwnedEntry::new(key, &mut same) {
+                Ok(e) => Some(e),
+                Err(h) => return h,
+            }
+        };
+        match (at, new) {
+            (Some(i), Some(new)) => {
+                drop(OwnedEntry::from_raw(self.property_slot(i).read()));
+                self.property_slot(i).write(new.into_raw());
+            }
+            (Some(i), None) => {
+                drop(OwnedEntry::from_raw(self.property_slot(i).read()));
+                for j in i..used {
+                    let last = j + 1 == PROPERTIES;
+                    let next = if last { GuestPtr::null() } else { self.property_slot(j + 1).read() };
+                    self.property_slot(j).write(next);
+                }
+            }
+            (None, Some(_)) if used == PROPERTIES => return hr::E_OUTOFMEMORY,
+            (None, Some(new)) => self.property_slot(used).write(new.into_raw()),
+            (None, None) => {}
+        }
+        self.set_dirty(true);
+        hr::S_OK
+    }
+
+    /// A property of the file; one of a type [`set_property`](Self::set_property)
+    /// does not take is left out.
+    fn load_property(self, (format, id, ty, b): lnk::ReadProperty) -> Result<(), u32> {
+        let word = || Some(u32::from_le_bytes(*b.first_chunk()?));
+        let mut v = PropVariant { vt: ty, ..PropVariant::default() };
+        // What the value points to until PropVariantCopy has copied it.
+        let mut text = PathBuf::new();
+        let mut guid;
+        match ty {
+            vt::LPWSTR => {
+                if !lnk::wide_value(b).is_some_and(|t| append(t, &mut text)) {
+                    return Err(hr::E_FAIL);
+                }
+                v.value = terminated(&mut text).arg();
+            }
+            vt::CLSID => {
+                guid = Guid::read_from(b).ok_or(hr::E_FAIL)?;
+                v.value = GuestPtr::of(&mut guid).arg();
+            }
+            vt::BOOL | vt::UI4 => v.value = word().ok_or(hr::E_FAIL)? as Ptr,
+            _ => return Ok(()),
+        }
+        match self.set_property(PropertyKey { fmtid: format, pid: id }, GuestPtr::of(&mut v)) {
+            hr::S_OK => Ok(()),
+            e => Err(e),
+        }
     }
 }
 
 /// The property as it is written to the file.
-fn to_save<'a>(e: u64) -> Property<'a> {
-    let key = field!(entry(e), Entry.key).read();
-    let v = field!(entry(e), Entry.value).read();
-    let at = wide(v.value);
+fn to_save<'a>(e: GuestPtr<Entry>) -> Property<'a> {
+    let key = field!(e, Entry.key).read();
+    let v = field!(e, Entry.value).read();
+    let number = nt_types::wide(v.value);
     let value = match v.vt {
-        vt::LPWSTR => Value::Wide(ptr::units(at, ptr::wcslen(at))),
-        vt::CLSID => Value::Clsid(GuestPtr::<Guid>::new(at).read()),
-        vt::BOOL => Value::Bool(wide(v.value) as u16 != 0),
-        _ => Value::U32(wide(v.value) as u32),
+        vt::LPWSTR => Value::Wide(units_at(GuestPtr::new(number))),
+        vt::CLSID => Value::Clsid(GuestPtr::<Guid>::new(number).read()),
+        vt::BOOL => Value::Bool(number as u16 != 0),
+        _ => Value::U32(number as u32),
     };
     Property { format: key.fmtid, id: key.pid, value }
 }
 
-/// Set property `key` to the `PROPVARIANT` at `value`; an empty one takes
-/// the property out. A BSTR is kept as the string these properties have,
-/// a signed number as an unsigned one; another type is E_INVALIDARG.
-fn set_property(o: u64, key: PropertyKey, value: u64) -> u32 {
-    let given = GuestPtr::<PropVariant>::new(value).read();
-    let mut same = given;
-    match given.vt {
-        VT_EMPTY | vt::LPWSTR | vt::BOOL | vt::UI4 | vt::CLSID => {}
-        VT_BSTR => same.vt = vt::LPWSTR,
-        VT_I4 => same.vt = vt::UI4,
-        _ => return hr::E_INVALIDARG,
-    }
-    if matches!(same.vt, vt::LPWSTR | vt::CLSID) && same.value == 0 {
-        return hr::E_INVALIDARG;
-    }
-    let used = entries(o).count();
-    let at = entries(o).position(|e| field!(entry(e), Entry.key).read() == key);
-    let new = if same.vt == VT_EMPTY {
-        0
-    } else {
-        let Some(b) = CoTaskBlock::new_zeroed(size_of::<Entry>() as u64) else { return hr::E_OUTOFMEMORY };
-        let e = entry(b.addr());
-        field!(e, Entry.key).write(key);
-        let r = k::PropVariantCopy(field!(e, Entry.value).addr(), addr_of(&mut same));
-        if r != hr::S_OK {
-            return r;
-        }
-        b.into_raw()
-    };
-    match at {
-        Some(i) if new != 0 => {
-            free_entry(property_slot(o, i).read());
-            property_slot(o, i).write(new);
-        }
-        Some(i) => {
-            free_entry(property_slot(o, i).read());
-            for j in i..used {
-                let next = if j + 1 < PROPERTIES { property_slot(o, j + 1).read() } else { 0 };
-                property_slot(o, j).write(next);
-            }
-        }
-        None if new != 0 && used == PROPERTIES => {
-            free_entry(new);
-            return hr::E_OUTOFMEMORY;
-        }
-        None => {
-            if new != 0 {
-                property_slot(o, used).write(new);
-            }
-        }
-    }
-    dirty(o, true);
-    hr::S_OK
-}
-
-/// A property of the file; one of a type [`set_property`] does not take is
-/// left out.
-fn load_property(o: u64, (format, id, ty, b): lnk::ReadProperty) -> Result<(), u32> {
-    let word = || Some(u32::from_le_bytes(*b.first_chunk()?));
-    let mut v = PropVariant { vt: ty, ..PropVariant::default() };
-    // What the value points to until PropVariantCopy has copied it.
-    let mut text = PathBuf::new();
-    let mut guid;
-    match ty {
-        vt::LPWSTR => {
-            if !lnk::wide_value(b).is_some_and(|t| append(t, &mut text)) {
-                return Err(hr::E_FAIL);
-            }
-            v.value = terminated(&mut text) as Ptr;
-        }
-        vt::CLSID => {
-            guid = Guid::read_from(b).ok_or(hr::E_FAIL)?;
-            v.value = addr_of(&mut guid) as Ptr;
-        }
-        vt::BOOL | vt::UI4 => v.value = word().ok_or(hr::E_FAIL)? as Ptr,
-        _ => return Ok(()),
-    }
-    match set_property(o, PropertyKey { fmtid: format, pid: id }, addr_of(&mut v)) {
-        hr::S_OK => Ok(()),
-        e => Err(e),
-    }
-}
-
-extern "system" fn s_get_count(this: Ptr, out: Ptr) -> u32 {
-    if wide(out) == 0 {
+extern "system" fn s_get_count(this: GuestPtr<IPropertyStore>, out: GuestPtr<u32>) -> u32 {
+    if out.is_null() {
         return hr::E_POINTER;
     }
-    GuestPtr::<u32>::new(wide(out)).write(entries(of_s(this)).count() as u32);
+    out.write(ShellLink::of(this).entries().count() as u32);
     hr::S_OK
 }
 
-extern "system" fn s_get_at(this: Ptr, i: u32, key: Ptr) -> u32 {
-    let Some(e) = entries(of_s(this)).nth(i as usize) else { return hr::E_INVALIDARG };
-    GuestPtr::new(wide(key)).write(field!(entry(e), Entry.key).read());
+extern "system" fn s_get_at(this: GuestPtr<IPropertyStore>, i: u32, key: GuestPtr<PropertyKey>) -> u32 {
+    let Some(e) = ShellLink::of(this).entries().nth(i as usize) else { return hr::E_INVALIDARG };
+    key.write(field!(e, Entry.key).read());
     hr::S_OK
 }
 
 /// A property the link does not have is S_OK and VT_EMPTY.
-extern "system" fn s_get_value(this: Ptr, key: Ptr, out: Ptr) -> u32 {
-    if wide(key) == 0 || wide(out) == 0 {
+extern "system" fn s_get_value(
+    this: GuestPtr<IPropertyStore>,
+    key: GuestPtr<PropertyKey>,
+    out: GuestPtr<PropVariant>,
+) -> u32 {
+    if key.is_null() || out.is_null() {
         return hr::E_POINTER;
     }
-    let key = GuestPtr::<PropertyKey>::new(wide(key)).read();
-    GuestPtr::new(wide(out)).write(PropVariant::default());
-    match entries(of_s(this)).find(|&e| field!(entry(e), Entry.key).read() == key) {
-        Some(e) => k::PropVariantCopy(wide(out), field!(entry(e), Entry.value).addr()),
+    let key = key.read();
+    out.write(PropVariant::default());
+    match ShellLink::of(this).entries().find(|&e| field!(e, Entry.key).read() == key) {
+        Some(e) => k::PropVariantCopy(out, field!(e, Entry.value)),
         None => hr::S_OK,
     }
 }
 
-extern "system" fn s_set_value(this: Ptr, key: Ptr, value: Ptr) -> u32 {
-    if wide(key) == 0 || wide(value) == 0 {
+extern "system" fn s_set_value(
+    this: GuestPtr<IPropertyStore>,
+    key: GuestPtr<PropertyKey>,
+    value: GuestPtr<PropVariant>,
+) -> u32 {
+    if key.is_null() || value.is_null() {
         return hr::E_POINTER;
     }
-    set_property(of_s(this), GuestPtr::new(wide(key)).read(), wide(value))
+    ShellLink::of(this).set_property(key.read(), value)
 }
 
 /// The properties reach the file with `IPersistFile::Save`.
-extern "system" fn s_commit(_this: Ptr) -> u32 {
+extern "system" fn s_commit(_this: GuestPtr<IPropertyStore>) -> u32 {
     hr::S_OK
 }
 
 // ------------------------------------------------------------ the class
 
-/// A method's address, for a vtable.
-macro_rules! f {
-    ($f:expr) => {
-        $f as *const () as Ptr
-    };
-}
-
-/// A vtable in COM task memory for the rest of the process, made once; 0
-/// without memory.
-fn vtable<V: Pod>(slot: &AtomicU64, make: impl FnOnce() -> V) -> u64 {
-    let v = slot.load(Ordering::Acquire);
-    if v != 0 {
-        return v;
-    }
-    let Some(t) = CoTaskBlock::new(size_of::<V>() as u64) else { return 0 };
-    GuestPtr::new(t.addr()).write(make());
-    match slot.compare_exchange(0, t.addr(), Ordering::AcqRel, Ordering::Acquire) {
-        Ok(_) => t.into_raw(),
-        Err(other) => other,
-    }
-}
-
-static LINK_W: AtomicU64 = AtomicU64::new(0);
-static LINK_A: AtomicU64 = AtomicU64::new(0);
-static PERSIST: AtomicU64 = AtomicU64::new(0);
-static STORE: AtomicU64 = AtomicU64::new(0);
-static FACTORY_VTBL: AtomicU64 = AtomicU64::new(0);
+static LINK_W: Vtable<IShellLinkVtbl> = Vtable::new();
+static LINK_A: Vtable<IShellLinkVtbl> = Vtable::new();
+static PERSIST: Vtable<IPersistFileVtbl> = Vtable::new();
+static STORE: Vtable<IPropertyStoreVtbl> = Vtable::new();
+static FACTORY_VTBL: Vtable<IClassFactoryVtbl> = Vtable::new();
 /// The class factory: one word, its vtable, never freed.
-static FACTORY: AtomicU64 = AtomicU64::new(0);
+static FACTORY: Atomic<GuestPtr<IClassFactoryVtbl>> = Atomic::zero();
 
 fn link_w_vtbl() -> IShellLinkVtbl {
     IShellLinkVtbl {
-        unknown: IUnknownVtbl {
-            query_interface: f!(w_query_interface),
-            add_ref: f!(w_add_ref),
-            release: f!(w_release),
-        },
+        unknown: unknown::<IShellLinkW>(),
         get_path: f!(w_get_path),
-        get_id_list: f!(w_get_id_list),
-        set_id_list: f!(w_set_id_list),
-        get_description: f!(w_get_description),
-        set_description: f!(w_set_description),
-        get_working_directory: f!(w_get_directory),
-        set_working_directory: f!(w_set_directory),
-        get_arguments: f!(w_get_arguments),
-        set_arguments: f!(w_set_arguments),
-        get_hotkey: f!(w_get_hotkey),
-        set_hotkey: f!(w_set_hotkey),
-        get_show_cmd: f!(w_get_show),
-        set_show_cmd: f!(w_set_show),
+        get_id_list: f!(get_id_list::<IShellLinkW>),
+        set_id_list: f!(set_id_list::<IShellLinkW>),
+        get_description: f!(w_get_string::<{ s::NAME }>),
+        set_description: f!(w_set_string::<{ s::NAME }>),
+        get_working_directory: f!(w_get_string::<{ s::DIR }>),
+        set_working_directory: f!(w_set_string::<{ s::DIR }>),
+        get_arguments: f!(w_get_string::<{ s::ARGS }>),
+        set_arguments: f!(w_set_string::<{ s::ARGS }>),
+        get_hotkey: f!(get_hotkey::<IShellLinkW>),
+        set_hotkey: f!(set_hotkey::<IShellLinkW>),
+        get_show_cmd: f!(get_show::<IShellLinkW>),
+        set_show_cmd: f!(set_show::<IShellLinkW>),
         get_icon_location: f!(w_get_icon),
         set_icon_location: f!(w_set_icon),
         set_relative_path: f!(w_set_relative),
-        resolve: f!(w_resolve),
+        resolve: f!(resolve::<IShellLinkW>),
         set_path: f!(w_set_path),
     }
 }
 
 fn link_a_vtbl() -> IShellLinkVtbl {
     IShellLinkVtbl {
-        unknown: IUnknownVtbl {
-            query_interface: f!(a_query_interface),
-            add_ref: f!(a_add_ref),
-            release: f!(a_release),
-        },
+        unknown: unknown::<IShellLinkA>(),
         get_path: f!(a_get_path),
-        get_id_list: f!(a_get_id_list),
-        set_id_list: f!(a_set_id_list),
-        get_description: f!(a_get_description),
-        set_description: f!(a_set_description),
-        get_working_directory: f!(a_get_directory),
-        set_working_directory: f!(a_set_directory),
-        get_arguments: f!(a_get_arguments),
-        set_arguments: f!(a_set_arguments),
-        get_hotkey: f!(a_get_hotkey),
-        set_hotkey: f!(a_set_hotkey),
-        get_show_cmd: f!(a_get_show),
-        set_show_cmd: f!(a_set_show),
+        get_id_list: f!(get_id_list::<IShellLinkA>),
+        set_id_list: f!(set_id_list::<IShellLinkA>),
+        get_description: f!(a_get_string::<{ s::NAME }>),
+        set_description: f!(a_set_string::<{ s::NAME }>),
+        get_working_directory: f!(a_get_string::<{ s::DIR }>),
+        set_working_directory: f!(a_set_string::<{ s::DIR }>),
+        get_arguments: f!(a_get_string::<{ s::ARGS }>),
+        set_arguments: f!(a_set_string::<{ s::ARGS }>),
+        get_hotkey: f!(get_hotkey::<IShellLinkA>),
+        set_hotkey: f!(set_hotkey::<IShellLinkA>),
+        get_show_cmd: f!(get_show::<IShellLinkA>),
+        set_show_cmd: f!(set_show::<IShellLinkA>),
         get_icon_location: f!(a_get_icon),
         set_icon_location: f!(a_set_icon),
         set_relative_path: f!(a_set_relative),
-        resolve: f!(a_resolve),
+        resolve: f!(resolve::<IShellLinkA>),
         set_path: f!(a_set_path),
     }
 }
 
 fn persist_vtbl() -> IPersistFileVtbl {
     IPersistFileVtbl {
-        unknown: IUnknownVtbl {
-            query_interface: f!(p_query_interface),
-            add_ref: f!(p_add_ref),
-            release: f!(p_release),
-        },
+        unknown: unknown::<IPersistFile>(),
         get_class_id: f!(p_get_class_id),
         is_dirty: f!(p_is_dirty),
         load: f!(p_load),
@@ -1043,11 +1037,7 @@ fn persist_vtbl() -> IPersistFileVtbl {
 
 fn store_vtbl() -> IPropertyStoreVtbl {
     IPropertyStoreVtbl {
-        unknown: IUnknownVtbl {
-            query_interface: f!(s_query_interface),
-            add_ref: f!(s_add_ref),
-            release: f!(s_release),
-        },
+        unknown: unknown::<IPropertyStore>(),
         get_count: f!(s_get_count),
         get_at: f!(s_get_at),
         get_value: f!(s_get_value),
@@ -1056,75 +1046,116 @@ fn store_vtbl() -> IPropertyStoreVtbl {
     }
 }
 
-/// A new, empty link with one reference, the caller's; 0 without memory.
-fn new_link() -> u64 {
-    let (w, a, p) = (vtable(&LINK_W, link_w_vtbl), vtable(&LINK_A, link_a_vtbl), vtable(&PERSIST, persist_vtbl));
-    let store = vtable(&STORE, store_vtbl);
-    let Some(b) = CoTaskBlock::new_zeroed(size_of::<ShellLink>() as u64) else { return 0 };
-    if w == 0 || a == 0 || p == 0 || store == 0 {
-        return 0;
+/// A reference to a link, released when dropped.
+pub(crate) struct LinkRef(ShellLink);
+
+impl Drop for LinkRef {
+    fn drop(&mut self) {
+        self.0.release();
     }
-    // The rest of the zeroed block is a link with nothing set.
-    let o = link(b.addr());
-    field!(o, ShellLink.link_w).write(w);
-    field!(o, ShellLink.link_a).write(a);
-    field!(o, ShellLink.persist).write(p);
-    field!(o, ShellLink.store).write(store);
-    field!(o, ShellLink.refs).write(1);
-    field!(o, ShellLink.show).write(lnk::SW_SHOWNORMAL);
-    b.into_raw()
 }
 
-extern "system" fn cf_query_interface(this: Ptr, iid: Ptr, out: Ptr) -> u32 {
-    if wide(out) == 0 || wide(iid) == 0 {
+impl LinkRef {
+    /// A new, empty link with this one reference; `None` without memory.
+    fn new() -> Option<LinkRef> {
+        let (link_w, link_a) = (LINK_W.get(link_w_vtbl)?, LINK_A.get(link_a_vtbl)?);
+        let (persist, store) = (PERSIST.get(persist_vtbl)?, STORE.get(store_vtbl)?);
+        let block = CoTaskBlock::new_zeroed(size_of::<LinkBlock>() as u64)?;
+        // The rest of the zeroed block is a link with nothing set.
+        let o = GuestPtr::<LinkBlock>::new(block.into_raw());
+        field!(o, LinkBlock.link_w).write(link_w);
+        field!(o, LinkBlock.link_a).write(link_a);
+        field!(o, LinkBlock.persist).write(persist);
+        field!(o, LinkBlock.store).write(store);
+        field!(o, LinkBlock.refs).write(1);
+        field!(o, LinkBlock.show).write(lnk::SW_SHOWNORMAL);
+        Some(LinkRef(ShellLink(o)))
+    }
+
+    /// The link file at `path`, for ShellExecute.
+    pub(crate) fn open(path: GuestPtr<u16>) -> Option<LinkRef> {
+        let link = LinkRef::new()?;
+        link.0.load(path).is_ok().then_some(link)
+    }
+
+    /// The target's path, NULL for none, until the link is dropped.
+    pub(crate) fn target(&self) -> GuestPtr<u16> {
+        self.0.string(s::PATH)
+    }
+
+    /// The arguments, NULL for none.
+    pub(crate) fn arguments(&self) -> GuestPtr<u16> {
+        self.0.string(s::ARGS)
+    }
+
+    /// The working directory, NULL for none.
+    pub(crate) fn directory(&self) -> GuestPtr<u16> {
+        self.0.string(s::DIR)
+    }
+
+    pub(crate) fn show(&self) -> i32 {
+        field!(self.0.0, LinkBlock.show).read() as i32
+    }
+}
+
+extern "system" fn cf_query_interface(
+    this: GuestPtr<IClassFactory>,
+    iid: GuestPtr<Guid>,
+    out: GuestPtr<GuestPtr<IClassFactory>>,
+) -> u32 {
+    if out.is_null() || iid.is_null() {
         return hr::E_POINTER;
     }
-    let known = matches!(GuestPtr::<Guid>::new(wide(iid)).read(), IID_IUNKNOWN | IID_ICLASSFACTORY);
-    write_ptr(wide(out), if known { wide(this) } else { 0 });
+    let known = matches!(iid.read(), IID_IUNKNOWN | IID_ICLASSFACTORY);
+    out.write(if known { this } else { GuestPtr::null() });
     if known { hr::S_OK } else { E_NOINTERFACE }
 }
 
-extern "system" fn cf_add_ref(_this: Ptr) -> u32 {
+extern "system" fn cf_add_ref(_this: GuestPtr<IClassFactory>) -> u32 {
     2
 }
 
-extern "system" fn cf_release(_this: Ptr) -> u32 {
+extern "system" fn cf_release(_this: GuestPtr<IClassFactory>) -> u32 {
     1
 }
 
-extern "system" fn cf_create_instance(_this: Ptr, outer: Ptr, iid: Ptr, out: Ptr) -> u32 {
-    if wide(out) == 0 {
+extern "system" fn cf_create_instance(
+    _this: GuestPtr<IClassFactory>,
+    outer: GuestPtr<IUnknown>,
+    iid: GuestPtr<Guid>,
+    out: GuestPtr<GuestPtr<IUnknown>>,
+) -> u32 {
+    if out.is_null() {
         return hr::E_POINTER;
     }
-    write_ptr(wide(out), 0);
-    if wide(outer) != 0 {
+    out.write(GuestPtr::null());
+    if !outer.is_null() {
         return CLASS_E_NOAGGREGATION;
     }
-    let o = new_link();
-    if o == 0 {
-        return hr::E_OUTOFMEMORY;
-    }
-    let r = query(o, wide(iid), wide(out));
-    release(o);
-    r
+    // The program's reference is `query`'s.
+    LinkRef::new().map_or(hr::E_OUTOFMEMORY, |link| link.0.query(iid, out))
 }
 
-extern "system" fn cf_lock_server(_this: Ptr, _lock: u32) -> u32 {
+extern "system" fn cf_lock_server(_this: GuestPtr<IClassFactory>, _lock: u32) -> u32 {
     hr::S_OK
 }
 
 /// `HRESULT DllGetClassObject(REFCLSID, REFIID, LPVOID *)`: the factory of
 /// `CLSID_ShellLink`, shell32's one class here.
 #[unsafe(no_mangle)]
-pub extern "system" fn DllGetClassObject(clsid: Ptr, iid: Ptr, out: Ptr) -> u32 {
-    if wide(out) == 0 || wide(clsid) == 0 {
+pub extern "system" fn DllGetClassObject(
+    clsid: GuestPtr<Guid>,
+    iid: GuestPtr<Guid>,
+    out: GuestPtr<GuestPtr<IClassFactory>>,
+) -> u32 {
+    if out.is_null() || clsid.is_null() {
         return hr::E_INVALIDARG;
     }
-    write_ptr(wide(out), 0);
-    if GuestPtr::<Guid>::new(wide(clsid)).read() != lnk::CLSID {
+    out.write(GuestPtr::null());
+    if clsid.read() != lnk::CLSID {
         return CLASS_E_CLASSNOTAVAILABLE;
     }
-    let v = vtable(&FACTORY_VTBL, || IClassFactoryVtbl {
+    let vtbl = FACTORY_VTBL.get(|| IClassFactoryVtbl {
         unknown: IUnknownVtbl {
             query_interface: f!(cf_query_interface),
             add_ref: f!(cf_add_ref),
@@ -1133,44 +1164,13 @@ pub extern "system" fn DllGetClassObject(clsid: Ptr, iid: Ptr, out: Ptr) -> u32 
         create_instance: f!(cf_create_instance),
         lock_server: f!(cf_lock_server),
     });
-    if v == 0 {
-        return hr::E_OUTOFMEMORY;
-    }
-    FACTORY.store(v, Ordering::Release);
-    cf_query_interface(FACTORY.as_ptr() as Ptr, iid, out)
+    let Some(vtbl) = vtbl else { return hr::E_OUTOFMEMORY };
+    FACTORY.store(vtbl);
+    cf_query_interface(GuestPtr::new(&raw const FACTORY as u64), iid, out)
 }
 
 /// `HRESULT DllCanUnloadNow(void)`: S_FALSE, always (as comdlg32's, D760).
 #[unsafe(no_mangle)]
 pub extern "system" fn DllCanUnloadNow() -> u32 {
     hr::S_FALSE
-}
-
-/// A link file loaded for ShellExecute, released when dropped.
-pub(crate) struct Loaded(u64);
-
-impl Drop for Loaded {
-    fn drop(&mut self) {
-        release(self.0);
-    }
-}
-
-impl Loaded {
-    pub(crate) fn open(path: u64) -> Option<Loaded> {
-        let o = new_link();
-        if o == 0 {
-            return None;
-        }
-        let l = Loaded(o);
-        load(o, path).is_ok().then_some(l)
-    }
-
-    /// The target, the arguments and the working directory, 0 for none.
-    pub(crate) fn strings(&self) -> [u64; 3] {
-        [s::PATH, s::ARGS, s::DIR].map(|i| string(self.0, i))
-    }
-
-    pub(crate) fn show(&self) -> i32 {
-        field!(link(self.0), ShellLink.show).read() as i32
-    }
 }
