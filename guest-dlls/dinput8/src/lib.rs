@@ -10,8 +10,11 @@
 core::arch::global_asm!(include_str!(concat!(env!("OUT_DIR"), "/forwarders.s")));
 
 use dinput_core::guid::{CLSID_DIRECTINPUT8, CLSID_DIRECTINPUTDEVICE8};
-use dinput_core::{Kind, base, factory};
+use dinput_core::ptr::GuestPtr;
+use dinput_core::{HModule, Kind, base, factory};
+use guest_common::com::IUnknown;
 use nt_types::Ptr;
+use nt_types::abi::Guid;
 
 const DLL_PROCESS_ATTACH: u32 = 1;
 
@@ -29,11 +32,13 @@ guest_common::own_entry! { DirectInput8Create, DllCanUnloadNow, DllGetClassObjec
 
 /// `HRESULT DirectInput8Create(HINSTANCE hinst, DWORD dwVersion, REFIID
 /// riidltf, LPVOID *ppvOut, LPUNKNOWN punkOuter)` (D460).
-pub extern "system" fn DirectInput8Create(hinst: Ptr, version: u32, iid: Ptr, out: Ptr, outer: Ptr) -> u32 {
-    let hinst = nt_types::wide(hinst);
-    let iid = nt_types::wide(iid);
-    let out = nt_types::wide(out);
-    let outer = nt_types::wide(outer);
+pub extern "system" fn DirectInput8Create(
+    hinst: HModule,
+    version: u32,
+    iid: GuestPtr<Guid>,
+    out: GuestPtr<GuestPtr<IUnknown>>,
+    outer: GuestPtr<IUnknown>,
+) -> u32 {
     factory::direct_input8_create(hinst, version, iid, out, outer)
 }
 
@@ -44,10 +49,11 @@ pub extern "system" fn DllCanUnloadNow() -> u32 {
 
 /// `HRESULT DllGetClassObject(REFCLSID, REFIID, LPVOID *)`:
 /// CLSID_DirectInput8 and CLSID_DirectInputDevice8.
-pub extern "system" fn DllGetClassObject(clsid: Ptr, iid: Ptr, out: Ptr) -> u32 {
-    let clsid = nt_types::wide(clsid);
-    let iid = nt_types::wide(iid);
-    let out = nt_types::wide(out);
+pub extern "system" fn DllGetClassObject(
+    clsid: GuestPtr<Guid>,
+    iid: GuestPtr<Guid>,
+    out: GuestPtr<GuestPtr<IUnknown>>,
+) -> u32 {
     factory::get_class_object(
         clsid,
         iid,

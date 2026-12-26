@@ -2,6 +2,7 @@
 //! (D1338). A value of one of these types is what the program or an import
 //! gave: nothing says that it names something until its table is asked.
 
+pub use guest_common::handle::HModule;
 use nt_types::{Ptr, narrow, wide};
 
 /// Declares handle types: pointer-sized, compared by value, 0 by default.
@@ -49,8 +50,6 @@ handles! {
     /// `HMMIO`: an open multimedia file, by the address of its block. What
     /// `mmioOpen` answers can also be TRUE or an error code (D1189).
     HMmio;
-    /// `HMODULE`: a loaded module, or NULL for the executable.
-    HModule;
     /// `HRSRC`: a resource that was found.
     HResource;
     /// `HGLOBAL`: a global memory block, or a loaded resource.

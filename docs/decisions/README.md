@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-1239 entries: 1226 active, 13 superseded.
+1240 entries: 1227 active, 13 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -1264,5 +1264,6 @@ is in `claude.md`, section "Decisions".
 | D1336 | M11: a kernel handle has a type, and dsound is typed | active | M11 | — | — | [D1336-m11-a-kernel-handle-has-a-type-and-dsound-is-typed.md](D1336-m11-a-kernel-handle-has-a-type-and-dsound-is-typed.md) |
 | D1337 | M11: atomic words in guest objects have types, and xaudio2_9 is typed (amends D1334) | active | M11 | — | — | [D1337-m11-atomic-words-in-guest-objects-have-types-and-xaudio2-9-is-typed-amends-d1334.md](D1337-m11-atomic-words-in-guest-objects-have-types-and-xaudio2-9-is-typed-amends-d1334.md) |
 | D1338 | M11: winmm is typed, its tables are statics and its worker takes closures (amends D505) | active | M11 | — | — | [D1338-m11-winmm-is-typed-its-tables-are-statics-and-its-worker-takes-closures-amends-d505.md](D1338-m11-winmm-is-typed-its-tables-are-statics-and-its-worker-takes-closures-amends-d505.md) |
+| D1339 | M11: dinput and dinput8 are typed, and HMODULE is shared | active | M11 | — | — | [D1339-m11-dinput-and-dinput8-are-typed-and-hmodule-is-shared.md](D1339-m11-dinput-and-dinput8-are-typed-and-hmodule-is-shared.md) |
 
 <!-- index:end -->

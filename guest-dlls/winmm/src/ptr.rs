@@ -6,7 +6,7 @@ use alloc::boxed::Box;
 
 pub use guest_common::ptr::*;
 
-use crate::handle::{HMidiOut, HMidiStream, HModule, HWaveIn, HWaveOut};
+use crate::handle::{HMidiOut, HMidiStream, HWaveIn, HWaveOut};
 use crate::imports::ProcessHeap;
 use crate::sound::Job;
 
@@ -19,8 +19,6 @@ unsafe impl Pod for HWaveIn {}
 unsafe impl Pod for HMidiOut {}
 // SAFETY: as above.
 unsafe impl Pod for HMidiStream {}
-// SAFETY: as above.
-unsafe impl Pod for HModule {}
 
 /// The address of `units`, for a function that only reads them.
 pub fn units(units: &[u16]) -> GuestPtr<u16> {

@@ -3,181 +3,158 @@
 //! dinput.dll). An object made by a class factory is uninitialized until
 //! Initialize (digest 3).
 
-use core::mem::size_of;
-use nt_types::{Ptr, SPtr};
+use nt_types::Ptr;
 
+use guest_common::com::IUnknown;
+use guest_common::handle::HModule;
+use guest_common::hwnd::Hwnd;
 use nt_types::abi::{DiDeviceInstanceA, DiDeviceInstanceW};
 use nt_types::window::dinput as sel;
 
 use crate::base::{
-    self, DEVICENOTREG, E_INVALIDARG, E_NOINTERFACE, E_POINTER, ERROR_NOACCESS, Guid, NOTINITIALIZED, S_OK,
-    UNSUPPORTED, call, code, high, read_guid,
+    self, DEVICENOTREG, E_INVALIDARG, E_NOINTERFACE, E_POINTER, Guid, NOTINITIALIZED, S_OK, UNSUPPORTED, call,
 };
 use crate::device;
 use crate::f;
 use crate::imports as k;
-use crate::obj::{self, Kind};
-use crate::ptr::{self, GuestPtr, addr_of, write_ptr};
+use crate::obj::{self, IDirectInput, IDirectInputDevice, Kind, Object};
+use crate::ptr::{self, GuestPtr};
+
 /// The device paths FindDevice converts from ANSI (units with the NUL).
 const PATH_UNITS: usize = 1024;
 
-/// An IDirectInput object, whether this is its W pointer, and whether it
-/// is initialized.
-fn di(this: u64) -> (u64, bool, bool) {
-    let (o, wide) = obj::split(this);
-    (o, wide, obj::state(o) != 0)
+/// The IDirectInput object that a method was called on.
+struct Called {
+    object: Object,
+    /// Through its W pointer.
+    wide: bool,
+    initialized: bool,
+}
+
+impl Called {
+    fn on(this: GuestPtr<IDirectInput>) -> Called {
+        let (object, wide) = Object::of(this);
+        Called { object, wide, initialized: object.state() != 0 }
+    }
 }
 
 /// A new IDirectInput object of `kind`: initialized with `version`, or
 /// not (`version` 0, a class factory's).
-pub fn new(kind: Kind, version: u32) -> u64 {
-    obj::new(kind, u32::from(version != 0), version)
+pub fn new(kind: Kind, version: u32) -> Option<Object> {
+    Object::new(kind, u32::from(version != 0), version)
+}
+
+/// Write the device that `made` gives to `out`: the method's HRESULT.
+fn give_device(out: GuestPtr<GuestPtr<IDirectInputDevice>>, made: Result<GuestPtr<IDirectInputDevice>, u32>) -> u32 {
+    match made {
+        Ok(device) => {
+            out.write(device);
+            S_OK
+        }
+        Err(hr) => hr,
+    }
 }
 
 /// `HRESULT CreateDevice(REFGUID, LPDIRECTINPUTDEVICE8 *, LPUNKNOWN)`: the
 /// device of the pointer's character set; an outer object is ignored (r2
 /// `cd8w-outer`).
-extern "system" fn create_device(this: Ptr, guid: Ptr, out: Ptr, _outer: Ptr) -> u32 {
-    let this = nt_types::wide(this);
-    let guid = nt_types::wide(guid);
-    let out = nt_types::wide(out);
-    let (o, wide, init) = di(this);
-    if out == 0 {
+extern "system" fn create_device(
+    this: GuestPtr<IDirectInput>,
+    guid: GuestPtr<Guid>,
+    out: GuestPtr<GuestPtr<IDirectInputDevice>>,
+    _outer: GuestPtr<IUnknown>,
+) -> u32 {
+    let Called { object, wide, initialized } = Called::on(this);
+    if out.is_null() {
         return E_POINTER;
     }
-    write_ptr(out, 0);
-    if !init {
+    out.write(GuestPtr::null());
+    if !initialized {
         return NOTINITIALIZED;
     }
-    if guid == 0 {
+    if guid.is_null() {
         return E_POINTER;
     }
-    match device::new_device(guid, obj::kind(o).legacy(), obj::version(o), wide) {
-        Ok(p) => {
-            write_ptr(out, p);
-            S_OK
-        }
-        Err(hr) => hr,
-    }
+    give_device(out, device::new_device(guid.read(), object.kind().legacy(), object.version(), wide))
 }
 
 /// `HRESULT CreateDeviceEx(REFGUID, REFIID, LPVOID *, LPUNKNOWN)`
 /// (IDirectInput7): a legacy device's interfaces only (r2 `cdex7-*`).
-extern "system" fn create_device_ex(this: Ptr, guid: Ptr, iid: Ptr, out: Ptr, _outer: Ptr) -> u32 {
-    let this = nt_types::wide(this);
-    let guid = nt_types::wide(guid);
-    let iid = nt_types::wide(iid);
-    let out = nt_types::wide(out);
-    let (o, _, init) = di(this);
-    if out == 0 {
+extern "system" fn create_device_ex(
+    this: GuestPtr<IDirectInput>,
+    guid: GuestPtr<Guid>,
+    iid: GuestPtr<Guid>,
+    out: GuestPtr<GuestPtr<IDirectInputDevice>>,
+    _outer: GuestPtr<IUnknown>,
+) -> u32 {
+    let Called { object, initialized, .. } = Called::on(this);
+    if out.is_null() {
         return E_POINTER;
     }
-    write_ptr(out, 0);
-    if iid == 0 {
+    out.write(GuestPtr::null());
+    if iid.is_null() {
         return E_POINTER;
     }
-    let Some(wide) = Kind::Dev.pointer_for(&read_guid(iid)) else { return E_NOINTERFACE };
-    if !init {
+    let Some(wide) = Kind::Dev.pointer_for(&iid.read()) else { return E_NOINTERFACE };
+    if !initialized {
         return NOTINITIALIZED;
     }
-    if guid == 0 {
+    if guid.is_null() {
         return E_POINTER;
     }
-    match device::new_device(guid, true, obj::version(o), wide) {
-        Ok(p) => {
-            write_ptr(out, p);
-            S_OK
-        }
-        Err(hr) => hr,
-    }
+    give_device(out, device::new_device(guid.read(), true, object.version(), wide))
 }
 
 /// `HRESULT EnumDevices(DWORD dwDevType, LPDIENUMDEVICESCALLBACK, LPVOID,
-/// DWORD dwFlags)`: the list a page at a time into this DLL's buffer,
-/// then the program's callback for each device, with no host lock held,
-/// until DIENUM_STOP (0) (digest 4).
-extern "system" fn enum_devices(this: Ptr, ty: u32, callback: Ptr, context: Ptr, flags: u32) -> u32 {
-    let this = nt_types::wide(this);
-    let callback = nt_types::wide(callback);
-    let context = nt_types::wide(context);
-    let (o, wide, init) = di(this);
-    if !init {
+/// DWORD dwFlags)`: the program's callback for each device, until
+/// DIENUM_STOP (digest 4).
+extern "system" fn enum_devices(this: GuestPtr<IDirectInput>, ty: u32, callback: Ptr, context: Ptr, flags: u32) -> u32 {
+    let Called { object, wide, initialized } = Called::on(this);
+    if !initialized {
         return NOTINITIALIZED;
     }
     if callback == 0 {
         return E_INVALIDARG;
     }
-    let legacy = obj::kind(o).legacy();
-    let size = if wide { size_of::<DiDeviceInstanceW>() } else { size_of::<DiDeviceInstanceA>() };
-    let mut buf = [0u8; 8 * size_of::<DiDeviceInstanceW>()];
-    let capacity = buf.len() / size;
-    let mut first = 0u32;
-    loop {
-        let at = buf.as_mut_ptr() as u64;
-        let r = call(&[
-            sel::ENUM,
-            u64::from(ty),
-            u64::from(flags),
-            u64::from(legacy),
-            u64::from(wide),
-            at,
-            u64::from(first),
-            capacity as u64,
-        ]);
-        let hr = code(r);
-        if hr != S_OK {
-            return hr;
-        }
-        let total = high(r.unwrap_or(0));
-        let n = total.saturating_sub(first).min(capacity as u32);
-        for i in 0..n {
-            if ptr::call2(callback, at + u64::from(i) * size as u64, context) as u32 == 0 {
-                return S_OK;
-            }
-        }
-        first += n;
-        if n == 0 || first >= total {
-            return S_OK;
-        }
+    let legacy = object.kind().legacy();
+    let devices = |records: u64, first: u32, capacity: u32| {
+        let list = [records, first.into(), capacity.into()];
+        call(&[sel::ENUM, ty.into(), flags.into(), legacy.into(), wide.into(), list[0], list[1], list[2]])
+    };
+    if wide {
+        base::enumerate::<DiDeviceInstanceW>(callback, context, |p| devices(p.records.addr(), p.first, p.capacity))
+    } else {
+        base::enumerate::<DiDeviceInstanceA>(callback, context, |p| devices(p.records.addr(), p.first, p.capacity))
     }
 }
 
 /// `HRESULT GetDeviceStatus(REFGUID)`.
-extern "system" fn get_device_status(this: Ptr, guid: Ptr) -> u32 {
-    let this = nt_types::wide(this);
-    let guid = nt_types::wide(guid);
-    let (_, _, init) = di(this);
-    if !init {
+extern "system" fn get_device_status(this: GuestPtr<IDirectInput>, guid: GuestPtr<Guid>) -> u32 {
+    if !Called::on(this).initialized {
         return NOTINITIALIZED;
     }
-    if guid == 0 {
+    if guid.is_null() {
         return E_POINTER;
     }
-    let mut g = read_guid(guid);
-    code(call(&[sel::STATUS, addr_of(&mut g)]))
+    let mut guid = guid.read();
+    call(&[sel::STATUS, ptr::addr_of(&mut guid)]).hr
 }
 
 /// `HRESULT RunControlPanel(HWND, DWORD)`: no control panel (D461).
-extern "system" fn run_control_panel(_this: Ptr, _hwnd: SPtr, _flags: u32) -> u32 {
+extern "system" fn run_control_panel(_this: GuestPtr<IDirectInput>, _hwnd: Hwnd, _flags: u32) -> u32 {
     UNSUPPORTED
 }
 
 /// `HRESULT Initialize(HINSTANCE, DWORD dwVersion)`: the creation rules;
 /// a failed call leaves an initialized object initialized (r2
 /// `init8-twice-*`).
-extern "system" fn initialize(this: Ptr, hinst: Ptr, version: u32) -> u32 {
-    let this = nt_types::wide(this);
-    let hinst = nt_types::wide(hinst);
-    let (o, _, _) = di(this);
-    if !base::is_module(hinst) {
-        return E_INVALIDARG;
+extern "system" fn initialize(this: GuestPtr<IDirectInput>, hinst: HModule, version: u32) -> u32 {
+    let object = Called::on(this).object;
+    if let Err(hr) = base::check_creation(object.kind().legacy(), hinst, version) {
+        return hr;
     }
-    let v = if obj::kind(o).legacy() { base::version_legacy(version) } else { base::version8(version) };
-    if v != S_OK {
-        return v;
-    }
-    obj::set_version(o, version);
-    obj::set_state(o, 1);
+    object.set_version(version);
+    object.set_state(1);
     S_OK
 }
 
@@ -185,45 +162,46 @@ extern "system" fn initialize(this: Ptr, hinst: Ptr, version: u32) -> u32 {
 /// pguidInstance)`: uninitialized, DIERR_DEVICENOTREG (r2
 /// `cf8-uninit-finddevice`). An A pointer's name is converted to UTF-16;
 /// the instance GUID is written into this DLL's buffer and copied on S_OK.
-extern "system" fn find_device(this: Ptr, class: Ptr, name: Ptr, out: Ptr) -> u32 {
-    let this = nt_types::wide(this);
-    let class = nt_types::wide(class);
-    let name = nt_types::wide(name);
-    let out = nt_types::wide(out);
-    let (_, wide, init) = di(this);
-    if !init {
+/// `name` is in the character set of `this`: bytes, or UTF-16 units.
+extern "system" fn find_device(
+    this: GuestPtr<IDirectInput>,
+    class: GuestPtr<Guid>,
+    name: GuestPtr<u8>,
+    out: GuestPtr<Guid>,
+) -> u32 {
+    let Called { wide, initialized, .. } = Called::on(this);
+    if !initialized {
         return DEVICENOTREG;
     }
-    let mut g = if class != 0 { read_guid(class) } else { Guid::default() };
-    let class_at = if class != 0 { addr_of(&mut g) } else { 0 };
+    let mut guid = if class.is_null() { Guid::default() } else { class.read() };
+    let class_at = if class.is_null() { GuestPtr::null() } else { GuestPtr::of(&mut guid) };
     let mut units = [0u16; PATH_UNITS];
-    let name_at = if name == 0 || wide {
-        name
+    let path = if name.is_null() || wide {
+        name.cast::<u16>()
     } else {
+        let converted = GuestPtr::of(&mut units).cast::<u16>();
         // CP_ACP; a name too long for the buffer converts to "" (no device
         // has such a path).
-        let n = k::MultiByteToWideChar(0, 0, name, -1, units.as_mut_ptr() as u64, PATH_UNITS as i32);
-        if n <= 0 {
-            units[0] = 0;
+        if k::MultiByteToWideChar(0, 0, name, -1, converted, PATH_UNITS as i32) <= 0 {
+            converted.write(0);
         }
-        units.as_mut_ptr() as u64
+        converted
     };
     let mut found = Guid::default();
-    let out_at = if out != 0 { addr_of(&mut found) } else { 0 };
-    let r = call(&[sel::FIND, class_at, name_at, out_at]);
-    if r == Err(ERROR_NOACCESS) {
+    let found_at = if out.is_null() { GuestPtr::null() } else { GuestPtr::of(&mut found) };
+    let find = call(&[sel::FIND, class_at.addr(), path.addr(), found_at.addr()]);
+    if find.unread {
         // The class GUID is a copy and an A name converted here: only a W
         // name is read where the caller's pointer points.
-        if wide && name != 0 {
-            base::touch(name, 2 * (ptr::wcslen(name) as u64 + 1));
+        if wide && !path.is_null() {
+            base::touch(path.cast(), 2 * (ptr::wcslen(path.addr()) + 1));
         }
         return E_POINTER;
     }
-    let hr = code(r);
-    if hr == S_OK && out != 0 {
-        GuestPtr::<Guid>::new(out).write(found);
+    if find.hr == S_OK && !out.is_null() {
+        out.write(found);
     }
-    hr
+    find.hr
 }
 
 /// `HRESULT EnumDevicesBySemantics(LPCTSTR, LPDIACTIONFORMAT,
@@ -231,20 +209,16 @@ extern "system" fn find_device(this: Ptr, class: Ptr, name: Ptr, out: Ptr) -> u3
 /// NULL format or callback or a bad flag, else DIERR_UNSUPPORTED with the
 /// restriction line (D461).
 extern "system" fn enum_devices_by_semantics(
-    this: Ptr,
-    _user: Ptr,
+    this: GuestPtr<IDirectInput>,
+    _user: GuestPtr<u8>,
     format: Ptr,
     callback: Ptr,
     _context: Ptr,
     flags: u32,
 ) -> u32 {
-    let this = nt_types::wide(this);
-    let format = nt_types::wide(format);
-    let callback = nt_types::wide(callback);
     /// DIEDBSFL_VALID.
     const VALID: u32 = 0x7110;
-    let (_, _, init) = di(this);
-    if !init {
+    if !Called::on(this).initialized {
         return NOTINITIALIZED;
     }
     if format == 0 || callback == 0 || flags & !VALID != 0 {
@@ -257,8 +231,13 @@ extern "system" fn enum_devices_by_semantics(
 /// `HRESULT ConfigureDevices(LPDICONFIGUREDEVICESCALLBACK,
 /// LPDICONFIGUREDEVICESPARAMS, DWORD, LPVOID)`: E_POINTER for NULL
 /// parameters (r2 `configure-null`), else DIERR_UNSUPPORTED; never any UI.
-extern "system" fn configure_devices(_this: Ptr, _callback: Ptr, params: Ptr, _flags: u32, _context: Ptr) -> u32 {
-    let params = nt_types::wide(params);
+extern "system" fn configure_devices(
+    _this: GuestPtr<IDirectInput>,
+    _callback: Ptr,
+    params: Ptr,
+    _flags: u32,
+    _context: Ptr,
+) -> u32 {
     if params == 0 {
         return E_POINTER;
     }
@@ -270,8 +249,8 @@ extern "system" fn configure_devices(_this: Ptr, _callback: Ptr, params: Ptr, _f
 pub fn methods8() -> [u64; 11] {
     [
         f!(obj::query_interface),
-        f!(obj::add_ref_this),
-        f!(obj::release_this),
+        f!(obj::add_ref),
+        f!(obj::release),
         f!(create_device),
         f!(enum_devices),
         f!(get_device_status),
@@ -288,8 +267,8 @@ pub fn methods8() -> [u64; 11] {
 pub fn methods7() -> [u64; 10] {
     [
         f!(obj::query_interface),
-        f!(obj::add_ref_this),
-        f!(obj::release_this),
+        f!(obj::add_ref),
+        f!(obj::release),
         f!(create_device),
         f!(enum_devices),
         f!(get_device_status),
