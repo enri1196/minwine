@@ -110,14 +110,15 @@ static void privileges(void) {
 static void text_tests(void) {
     static const WCHAR plain[] = L"Any text at all";
     static const char bytes[] = "Any text at all ";
+    // As native run 51923981536 answered (D1334): blanks are not ASCII16's.
     INT r = IS_TEXT_UNICODE_ASCII16;
-    check("text-ascii16", IsTextUnicode(plain, sizeof plain - 2, &r) && r == IS_TEXT_UNICODE_ASCII16);
+    check("text-ascii16", !IsTextUnicode(plain, sizeof plain - 2, &r) && r == 0);
     r = IS_TEXT_UNICODE_SIGNATURE;
     check("text-no-signature", !IsTextUnicode(plain, sizeof plain - 2, &r) && r == 0);
     r = IS_TEXT_UNICODE_SIGNATURE;
     check("text-signature", IsTextUnicode(L"\xFEFF" L"a", 4, &r) && r == IS_TEXT_UNICODE_SIGNATURE);
     r = IS_TEXT_UNICODE_REVERSE_SIGNATURE;
-    check("text-reversed", IsTextUnicode(L"\xFFFE\x6100", 4, &r) && r == IS_TEXT_UNICODE_REVERSE_SIGNATURE);
+    check("text-reversed", !IsTextUnicode(L"\xFFFE\x6100", 4, &r) && r == IS_TEXT_UNICODE_REVERSE_SIGNATURE);
     r = IS_TEXT_UNICODE_ODD_LENGTH | IS_TEXT_UNICODE_NULL_BYTES;
     IsTextUnicode(plain, 5, &r);
     check("text-odd-and-nulls", r == (IS_TEXT_UNICODE_ODD_LENGTH | IS_TEXT_UNICODE_NULL_BYTES));

@@ -272,16 +272,16 @@ static ULONG tests(const void *p, ULONG len, ULONG ask, BOOLEAN want) {
 }
 
 static void text_kinds(void) {
-    // Learn's IsTextUnicode, test by test.
+    // Learn's IsTextUnicode, test by test, as native run 51923981536 answered
+    // (D1334): a text with a blank is not ASCII, nor one without its
+    // terminator, and the tests of reversed text never make a text Unicode.
     const WCHAR words[] = L"two words";
-    EQUAL(tests(words, 18, IS_TEXT_UNICODE_ASCII16, TRUE), IS_TEXT_UNICODE_ASCII16);
+    EQUAL(tests(words, 18, IS_TEXT_UNICODE_ASCII16, FALSE), 0);
     EQUAL(tests(L"\x4E2D\x6587", 4, IS_TEXT_UNICODE_ASCII16, FALSE), 0);
     EQUAL(tests(words, 18, IS_TEXT_UNICODE_CONTROLS | IS_TEXT_UNICODE_SIGNATURE, TRUE), IS_TEXT_UNICODE_CONTROLS);
-    // "Nonzero if the data in the buffer passes the specified tests" (Learn):
-    // that this counts for a reversed text's tests alone is inferred.
-    EQUAL(tests("\0t\0w\0o\0 ", 8, IS_TEXT_UNICODE_REVERSE_ASCII16, TRUE), IS_TEXT_UNICODE_REVERSE_ASCII16);
-    EQUAL(tests(L"\xFFFEz", 4, IS_TEXT_UNICODE_REVERSE_SIGNATURE, TRUE), IS_TEXT_UNICODE_REVERSE_SIGNATURE);
-    // A text's terminator is no illegal character, nor ASCII (inferred).
+    EQUAL(tests("\0t\0w\0o\0 ", 8, IS_TEXT_UNICODE_REVERSE_ASCII16, FALSE), IS_TEXT_UNICODE_REVERSE_ASCII16);
+    EQUAL(tests(L"\xFFFEz", 4, IS_TEXT_UNICODE_REVERSE_SIGNATURE, FALSE), IS_TEXT_UNICODE_REVERSE_SIGNATURE);
+    // A text's terminator is no illegal character.
     EQUAL(tests(words, 20, IS_TEXT_UNICODE_ILLEGAL_CHARS | IS_TEXT_UNICODE_ASCII16, FALSE), 0);
     CHECK(RtlIsTextUnicode(words, 20, NULL));
     EQUAL(tests(L"z\xFFFF", 4, IS_TEXT_UNICODE_ILLEGAL_CHARS, FALSE), IS_TEXT_UNICODE_ILLEGAL_CHARS);

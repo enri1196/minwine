@@ -1,5 +1,5 @@
-//! Scripts and NLS versions (D1279), by their Learn pages. The data and the
-//! rules are `rtl::scripts`.
+//! Scripts and NLS versions (D1279, D1334), by their Learn pages and native
+//! run 51923981536 (probe `text`). The data and the rules are `rtl::scripts`.
 
 use guest_common::field;
 use guest_common::ptr::{self, GuestPtr};
@@ -47,15 +47,16 @@ pub extern "system" fn GetStringScripts(flags: u32, string: Ptr, n: i32, buf: Pt
 
 /// `BOOL VerifyScripts(DWORD dwFlags, LPCWSTR lpLocaleScripts, int
 /// cchLocaleScripts, LPCWSTR lpTestScripts, int cchTestScripts)` (Learn): a
-/// test list that is not in the locale's is FALSE with `ERROR_SUCCESS`. A
-/// counted list may include its terminator (inferred).
+/// test list that is not in the locale's is FALSE with `ERROR_SUCCESS`. An
+/// empty list is one; that a length of 0 is an empty list, and that a counted
+/// one may include its terminator, is inferred.
 #[unsafe(no_mangle)]
 pub extern "system" fn VerifyScripts(flags: u32, locale: Ptr, locale_n: i32, test: Ptr, test_n: i32) -> u32 {
     let (locale, test) = (nt_types::wide(locale), nt_types::wide(test));
     if flags & !VS_ALLOW_LATIN != 0 {
         return fail(err::INVALID_FLAGS);
     }
-    if locale == 0 || test == 0 || locale_n == 0 || test_n == 0 {
+    if locale == 0 || test == 0 {
         return fail(err::INVALID_PARAMETER);
     }
     let list = |at: u64, n: i32| units(at, n).take_while(|&c| c != 0);
@@ -158,8 +159,8 @@ fn current(which: Which, info: &NlsVersionInfoEx) -> bool {
 
 /// `DWORD IsValidNLSVersion(NLS_FUNCTION function, LPCWSTR lpLocaleName,
 /// LPNLSVERSIONINFOEX lpVersionInformation)` (Learn): the versions Windows
-/// keeps are many, minwine has the current one. FALSE for another version
-/// leaves `ERROR_SUCCESS` (inferred).
+/// keeps are many, minwine has the current one. The answer is the version's
+/// number; 0 for another version leaves `ERROR_SUCCESS`.
 #[unsafe(no_mangle)]
 pub extern "system" fn IsValidNLSVersion(function: u32, name: Ptr, info: Ptr) -> u32 {
     let which = which_ex_name(nt_types::wide(name));
@@ -167,7 +168,7 @@ pub extern "system" fn IsValidNLSVersion(function: u32, name: Ptr, info: Ptr) ->
         return fail(err::INVALID_PARAMETER);
     }
     match read(nt_types::wide(info)) {
-        Ok(i) if current(which, &i) => TRUE,
+        Ok(i) if current(which, &i) => i.nls_version,
         Ok(_) => fail(0),
         Err(e) => fail(e),
     }
@@ -175,16 +176,16 @@ pub extern "system" fn IsValidNLSVersion(function: u32, name: Ptr, info: Ptr) ->
 
 /// `BOOL IsNLSDefinedString(NLS_FUNCTION Function, DWORD dwFlags,
 /// LPNLSVERSIONINFO lpVersionInformation, LPCWSTR lpString, INT cchStr)`
-/// (Learn): FALSE with `ERROR_SUCCESS` (inferred) for a string with an
-/// undefined character. Another version than the current one is
-/// `ERROR_INVALID_PARAMETER` (inferred).
+/// (Learn): FALSE for a string with an undefined character leaves the last
+/// error as it was. No character is `ERROR_INVALID_PARAMETER`, and so
+/// (inferred) is another version than the current one.
 #[unsafe(no_mangle)]
 pub extern "system" fn IsNLSDefinedString(function: u32, flags: u32, info: Ptr, string: Ptr, n: i32) -> u32 {
     let (info, string) = (nt_types::wide(info), nt_types::wide(string));
     if function != COMPARE_STRING || flags != 0 {
         return fail(err::INVALID_FLAGS);
     }
-    if string == 0 || n < -1 {
+    if string == 0 || n < -1 || n == 0 {
         return fail(err::INVALID_PARAMETER);
     }
     if info != 0 {
@@ -194,5 +195,5 @@ pub extern "system" fn IsNLSDefinedString(function: u32, flags: u32, info: Ptr, 
             Err(e) => return fail(e),
         }
     }
-    if scripts::all_defined(units(string, n)) { TRUE } else { fail(0) }
+    scripts::all_defined(units(string, n)).into()
 }
