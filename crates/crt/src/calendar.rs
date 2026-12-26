@@ -262,18 +262,22 @@ pub fn mkgmtime(tm: &Tm) -> Option<(i64, Tm)> {
 
 /// Parse a `TZ` value: `tzn[+|-]hh[:mm[:ss]][dzn]` ("_tzset", Microsoft
 /// Learn). Returns the zone and the lengths of the standard and daylight
-/// names at the start and end of `tz`. `None` when there is no value. For
-/// msvcrt (`legacy`) whatever follows the difference is a daylight zone, not
-/// only a letter (known only from Wine).
+/// names at the start and end of `tz`. `None` when there is no value. The
+/// standard name is the first three characters whatever they are: `A5` is a
+/// zone of that name without a difference, `ABCDE5` one with the daylight name
+/// `DE5` (native run 51923981536, `[zones]`). For msvcrt (`legacy`) whatever
+/// follows the difference is a daylight zone, not only a letter (known only
+/// from Wine).
+///
+/// The rules are those of the United States without a daylight name too: a
+/// program that sets `_daylight` then has them (the same run). `dstbias` is the
+/// first value of `_dstbias`, which no `TZ` changes.
 pub fn parse_tz(tz: &[u8], legacy: bool) -> Option<(Zone, usize, core::ops::Range<usize>)> {
     if tz.is_empty() {
         return None;
     }
-    let mut i = 0;
-    while i < tz.len() && i < 3 && !matches!(tz[i], b'+' | b'-' | b'0'..=b'9') {
-        i += 1;
-    }
-    let name = i;
+    let name = tz.len().min(3);
+    let mut i = name;
     let neg = match tz.get(i) {
         Some(b'-') => {
             i += 1;
@@ -305,12 +309,7 @@ pub fn parse_tz(tz: &[u8], legacy: bool) -> Option<(Zone, usize, core::ops::Rang
     let timezone = if neg { -secs } else { secs };
     let dzn = i..tz.len().min(i + 3);
     let daylight = !dzn.is_empty() && (legacy || tz[dzn.start].is_ascii_alphabetic());
-    let zone = Zone {
-        timezone,
-        dstbias: if daylight { -3600 } else { 0 },
-        daylight,
-        rules: if daylight { Rules::Us } else { Rules::None },
-    };
+    let zone = Zone { timezone, dstbias: -3600, daylight, rules: Rules::Us };
     Some((zone, name, if daylight { dzn } else { i..i }))
 }
 
@@ -346,15 +345,19 @@ pub type Names<'a> = [&'a [u8]; 43];
 /// (D897): seven abbreviated days from Sunday, seven days, twelve
 /// abbreviated months, twelve months, AM, PM, the short date, the long
 /// date and the time picture.
-pub fn time_names(locale: TimeLocale) -> [&'static str; 43] {
+pub const fn time_names(locale: TimeLocale) -> [&'static str; 43] {
     let mut t = [""; 43];
-    for (i, d) in DAYS.iter().enumerate() {
-        t[i] = &d[..3];
-        t[7 + i] = d;
+    let mut i = 0;
+    while i < 7 {
+        t[i] = DAYS[i].split_at(3).0;
+        t[7 + i] = DAYS[i];
+        i += 1;
     }
-    for (i, m) in MONTHS.iter().enumerate() {
-        t[14 + i] = &m[..3];
-        t[26 + i] = m;
+    i = 0;
+    while i < 12 {
+        t[14 + i] = MONTHS[i].split_at(3).0;
+        t[26 + i] = MONTHS[i];
+        i += 1;
     }
     t[38] = "AM";
     t[39] = "PM";
@@ -368,6 +371,47 @@ pub fn time_names(locale: TimeLocale) -> [&'static str; 43] {
     t[41] = long;
     t[42] = time;
     t
+}
+
+/// The order in which msvcrt's `_Gettnames` block has the texts of
+/// [`time_names`]: each short name before its long one (native run 51923981536,
+/// `[tnames]`).
+pub const fn paired(i: usize) -> usize {
+    match i {
+        0..14 => i / 2 + 7 * (i % 2),
+        14..38 => 14 + (i - 14) / 2 + 12 * (i % 2),
+        _ => i,
+    }
+}
+
+/// The units of [`time_names`]'s texts, each with its NUL.
+pub const fn names_units(locale: TimeLocale) -> usize {
+    let names = time_names(locale);
+    let (mut n, mut i) = (0, 0);
+    while i < names.len() {
+        n += names[i].len() + 1;
+        i += 1;
+    }
+    n
+}
+
+/// [`time_names`]'s texts in UTF-16, one after the other, each with its NUL;
+/// `N` is [`names_units`].
+pub const fn wide_names<const N: usize>(locale: TimeLocale) -> [u16; N] {
+    let names = time_names(locale);
+    let mut out = [0; N];
+    let (mut n, mut i) = (0, 0);
+    while i < names.len() {
+        let text = names[i].as_bytes();
+        let mut c = 0;
+        while c < text.len() {
+            out[n + c] = text[c] as u16;
+            c += 1;
+        }
+        n += text.len() + 1;
+        i += 1;
+    }
+    out
 }
 
 /// `_Getdays`'s (`months` false) or `_Getmonths`'s text, each name after a
@@ -804,6 +848,20 @@ mod tests {
         let (z, _, d) = parse_tz(b"GST-1 x", true).unwrap();
         assert_eq!((z.daylight, d), (true, 5..7));
         assert!(!parse_tz(b"GST-1", true).unwrap().0.daylight);
+        // Native run 51923981536, `[zones]`.
+        for legacy in [false, true] {
+            for (tz, timezone, std, dst) in [
+                (&b"A5"[..], 0, 2, 2..2),
+                (b"ABC", 0, 3, 3..3),
+                (b"ABCDE5FGHIJ", 0, 3, 3..6),
+                (b"ABC5:30:15DEF", 19_815, 3, 10..13),
+                (b"XYZ-3:30QRS", -12_600, 3, 8..11),
+                (b"ABC5DEF,M3.2.0,M11.1.0", 18_000, 3, 4..7),
+            ] {
+                let (z, n, d) = parse_tz(tz, legacy).unwrap();
+                assert_eq!((z.timezone, z.daylight, n, d), (timezone, !dst.is_empty(), std, dst));
+            }
+        }
         let (pst, _, _) = parse_tz(b"PST8PDT", false).unwrap();
         // 2024-03-10 09:59:59 UTC is 01:59:59 PST; a second later 03:00 PDT.
         let before = localtime(1_710_064_799, &pst).unwrap();
@@ -922,6 +980,21 @@ mod tests {
 
     /// A program may give `_Strftime` a block with names and pictures of its own.
     #[test]
+    fn msvcrt_names_follow_the_native_run() {
+        // The block ends 263 bytes after its pointers on both widths.
+        assert_eq!(names_units(TimeLocale::C), 263);
+        let names = time_names(TimeLocale::C);
+        let order: [&str; 43] = core::array::from_fn(|i| names[paired(i)]);
+        assert_eq!(order[..4], ["Sun", "Sunday", "Mon", "Monday"]);
+        assert_eq!(order[12..18], ["Sat", "Saturday", "Jan", "January", "Feb", "February"]);
+        assert_eq!(order[36..], ["Dec", "December", "AM", "PM", "MM/dd/yy", "dddd, MMMM dd, yyyy", "HH:mm:ss"]);
+        let wide: [u16; names_units(TimeLocale::EnglishUs)] = wide_names(TimeLocale::EnglishUs);
+        for (text, name) in wide.split_inclusive(|&c| c == 0).zip(time_names(TimeLocale::EnglishUs)) {
+            assert!(text.iter().copied().eq(name.encode_utf16().chain([0])), "{name}");
+        }
+    }
+
+    #[test]
     fn strftime_uses_the_names_and_pictures_of_a_block() {
         let t = gmtime(1_159_081_383).unwrap(); // 2006-09-24 07:03:03, a Sunday
         let mut names = time_names(TimeLocale::C).map(str::as_bytes);
@@ -962,21 +1035,24 @@ mod tests {
 
     #[test]
     fn asctime_of_days_and_years_there_are_not() {
-        let mut t = Tm { mday: 31, mon: 5, year: 90, ..Tm::default() };
-        assert!(asctime(&t, false).is_some());
-        assert_eq!(asctime(&t, true), None);
-        t.mday = 30;
-        assert_eq!(asctime(&t, true), asctime(&t, false));
-        (t.mon, t.mday) = (1, 29);
-        assert_eq!(asctime(&t, true), None);
-        t.year = 104;
-        assert!(asctime(&t, true).is_some());
-        t.year = 11_423 - 1900;
-        assert_eq!(asctime(&t, false), None);
-        t.mday = 28;
-        assert_eq!(&asctime(&t, true).unwrap()[20..], b";423\n\0");
-        t.year = -1;
-        assert_eq!(asctime(&t, true), None);
+        for legacy in [false, true] {
+            let text = |t: &Tm| asctime(t, legacy);
+            let mut t = Tm { mday: 31, mon: 5, year: 90, ..Tm::default() };
+            assert_eq!(text(&t), None);
+            t.mday = 30;
+            assert!(text(&t).is_some());
+            (t.mon, t.mday) = (1, 29);
+            assert_eq!(text(&t), None);
+            t.year = 104;
+            assert!(text(&t).is_some());
+            (t.year, t.mday) = (10_000 - 1900, 28);
+            assert_eq!(&text(&t).unwrap()[20..], b":000\n\0");
+            t.year = -1;
+            assert_eq!(text(&t), None);
+            t.year = 113;
+            t.sec = 60;
+            assert_eq!(text(&t).is_some(), !legacy);
+        }
     }
 
     #[test]
@@ -1090,18 +1166,17 @@ mod tests {
 
 /// Fixed English asctime representation, including LF and NUL. yday/isdst do
 /// not affect this representation. Reject invalid fields before indexing.
-/// msvcrt (`legacy`) also rejects a day its month has not, and takes a year
-/// past 9999, whose thousands go on after `9` in ASCII (known only from Wine).
+/// A year past 9999 has thousands that go on after `9` in ASCII, and a day its
+/// month has not is refused; msvcrt (`legacy`) refuses a second of 60 too, which
+/// ucrtbase takes (native run 51923981536, `[asctime]`).
 pub fn asctime(tm: &Tm, legacy: bool) -> Option<[u8; 26]> {
-    if !(0..=59).contains(&tm.sec)
+    if !(0..=if legacy { 59 } else { 60 }).contains(&tm.sec)
         || !(0..=59).contains(&tm.min)
         || !(0..=23).contains(&tm.hour)
-        || !(1..=31).contains(&tm.mday)
         || !(0..=11).contains(&tm.mon)
         || !(0..=6).contains(&tm.wday)
         || tm.year < 0
-        || (tm.year > 8099 && !legacy)
-        || (legacy && i64::from(tm.mday) > month_days(i64::from(tm.year) + 1900, i64::from(tm.mon) + 1))
+        || !(1..=month_days(i64::from(tm.year) + 1900, i64::from(tm.mon) + 1)).contains(&i64::from(tm.mday))
     {
         return None;
     }
@@ -1138,8 +1213,7 @@ mod asctime_tests {
     }
     #[test]
     fn invalid_fields_never_index_or_truncate() {
-        for (field, value) in [(0, -1), (0, 60), (1, 60), (2, 24), (3, 0), (3, 32), (4, 12), (5, -1), (5, 8100), (6, 7)]
-        {
+        for (field, value) in [(0, -1), (0, 61), (1, 60), (2, 24), (3, 0), (3, 32), (4, 12), (5, -1), (6, 7)] {
             let mut a = [0, 0, 0, 1, 0, 0, 0, 0, 0];
             a[field] = value;
             assert_eq!(asctime(&Tm::from_array(a), false), None);

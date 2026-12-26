@@ -35,13 +35,20 @@ pub struct ZoneSlots {
 
 /// What `_tzset` keeps for itself: the daylight rules of `localtime` and
 /// `mktime` (before it, those of the United States), the two names, of 64
-/// bytes each, and whether it ran.
+/// bytes each, whether it ran, and the `TZ` it saw last.
 pub struct ZoneData {
     rules: [AtomicU64; 2],
     kind: AtomicI32,
     names: [[AtomicU64; 8]; 2],
     set: AtomicBool,
+    /// The bytes of the last `TZ` with its NUL, or an empty text when the zone is
+    /// the operating system's or the value is too long to keep.
+    seen: [AtomicU64; SEEN_WORDS],
 }
+
+/// A `TZ` of up to `8 * SEEN_WORDS - 1` bytes is remembered; a longer one is
+/// read again by each `_tzset`.
+const SEEN_WORDS: usize = 16;
 
 impl ZoneData {
     #[allow(clippy::new_without_default)]
@@ -51,6 +58,7 @@ impl ZoneData {
             kind: AtomicI32::new(1),
             names: [const { [const { AtomicU64::new(0) }; 8] }; 2],
             set: AtomicBool::new(false),
+            seen: [const { AtomicU64::new(0) }; SEEN_WORDS],
         }
     }
 }
@@ -312,31 +320,53 @@ pub fn from_os(st: impl Runtime) {
     }
 }
 
+/// The bytes of a `TZ` as [`ZoneData::seen`] keeps them; all 0 for one that is
+/// too long.
+fn seen(tz: &[u8]) -> [u64; SEEN_WORDS] {
+    let mut words = [0u64; SEEN_WORDS];
+    if tz.len() < 8 * SEEN_WORDS {
+        for (i, &c) in tz.iter().enumerate() {
+            words[i / 8] |= u64::from(c) << (8 * (i % 8));
+        }
+    }
+    words
+}
+
 /// `_tzset` of `st` (D888): `TZ` from `st`'s narrow environment table, or
 /// else the operating system's zone. The OS state's ignores a `TZ` the
 /// application's `_putenv` set and takes one `_o__putenv` set (r1
-/// `tz-os-tzset-after-app-tz`, `tz-os-tzset-after-os-tz-cst`). From a `TZ`
-/// msvcrt stores the first character of the daylight name in `_daylight`, 0 for
-/// none, and leaves `_dstbias` alone (known only from Wine).
+/// `tz-os-tzset-after-app-tz`, `tz-os-tzset-after-os-tz-cst`).
+///
+/// Native run 51923981536, `[zones]`, for both runtimes: with the `TZ` of the
+/// last `_tzset` it does nothing, so what the program stored in `_daylight` and
+/// `_dstbias` stays and counts. Another `TZ` sets `_timezone`, `_daylight` and
+/// the names and leaves `_dstbias` alone. msvcrt's `_daylight` is then the first
+/// character of the daylight name, 0 for none; ucrtbase's 1 or 0.
 pub fn tzset_in<R: Runtime>(st: R) {
     let slots = st.zone_slots();
     slots.tzname[0].store(name_addr(st, 0), Ordering::Relaxed);
     slots.tzname[1].store(name_addr(st, 1), Ordering::Relaxed);
     let tz = st.getenv(c"TZ".as_ptr() as u64);
-    let parsed = if tz == 0 { None } else { calendar::parse_tz(cstr(tz), R::LEGACY) };
-    match parsed {
+    let value = if tz == 0 { &[] } else { cstr(tz) };
+    let words = seen(value);
+    let last = &slots.data.seen;
+    if words[0] != 0 && last.iter().zip(words).all(|(a, b)| a.load(Ordering::Relaxed) == b) {
+        return;
+    }
+    match calendar::parse_tz(value, R::LEGACY) {
         Some((z, std, dst)) => {
-            let s = cstr(tz);
             let bias = slots.dstbias.load(Ordering::Relaxed);
-            store(st, &z);
+            store(st, &Zone { dstbias: i64::from(bias), ..z });
             if R::LEGACY {
-                slots.dstbias.store(bias, Ordering::Relaxed);
-                slots.daylight.store(s[dst.clone()].first().map_or(0, |&c| i32::from(c)), Ordering::Relaxed);
+                slots.daylight.store(value[dst.clone()].first().map_or(0, |&c| i32::from(c)), Ordering::Relaxed);
             }
-            set_name(st, 0, &s[..std]);
-            set_name(st, 1, &s[dst]);
+            set_name(st, 0, &value[..std]);
+            set_name(st, 1, &value[dst]);
         }
         None => from_os(st),
+    }
+    for (word, new) in last.iter().zip(words) {
+        word.store(new, Ordering::Relaxed);
     }
     slots.data.set.store(true, Ordering::Release);
 }
@@ -568,19 +598,34 @@ pub const TNAMES_ONE: u64 = 43;
 /// `timenames-C-gettnames-p-696 1494 w en-US`).
 pub const TNAMES_LOCALE: &[u8] = b"en-US";
 
-/// msvcrt's `_Gettnames` block (known only from Wine), then the strings.
+/// msvcrt's `_Gettnames` block, then the narrow strings (native run
+/// 51923981536, `[tnames]`; the names of the three numbers are inferred).
 #[repr(C)]
 struct LegacyNames {
     narrow: [Ptr; 43],
-    /// The language of the names: 9 (English) for "C", else the locale's id.
+    /// The language of the names, 0x409 for "C" too.
     language: u32,
     /// `CAL_GREGORIAN`.
     calendar: u32,
-    /// 1 or more in Wine, where it counts the block's users.
+    /// 1 in the run's blocks.
     users: u32,
+    /// Into the runtime's own tables, not the block.
     wide: [Ptr; 43],
 }
 const _: () = assert!(size_of::<LegacyNames>() == if PTR_BYTES == 8 { 0x2c0 } else { 0x164 });
+
+/// The texts msvcrt's wide pointers point to.
+static WIDE_C: [u16; calendar::names_units(TimeLocale::C)] = calendar::wide_names(TimeLocale::C);
+static WIDE_ENGLISH_US: [u16; calendar::names_units(TimeLocale::EnglishUs)] =
+    calendar::wide_names(TimeLocale::EnglishUs);
+
+/// `s` and its NUL at `at`; the address after it.
+fn put_name(at: u64, s: &[u8]) -> u64 {
+    ptr::write_bytes(GuestPtr::new(at), s);
+    let end = at + s.len() as u64;
+    ptr::write_u8(end, 0);
+    end + 1
+}
 
 /// The `_Gettnames` block of `st`'s `LC_TIME` locale, in a block `malloc`
 /// gives in `st` (freed with `free`, as the MSVC STL does): the layout r3
@@ -588,50 +633,62 @@ const _: () = assert!(size_of::<LegacyNames>() == if PTR_BYTES == 8 { 0x2c0 } el
 /// 1508 for en-US); msvcrt's is [`LegacyNames`]. 0 when it cannot be allocated.
 pub fn gettnames_in<R: Runtime>(st: R) -> u64 {
     let locale = st.time_locale(0);
+    if R::LEGACY {
+        return legacy_gettnames(st, locale);
+    }
     let names = calendar::time_names(locale);
-    let (head, wide_words, locale_name) = if R::LEGACY {
-        (size_of::<LegacyNames>() as u64, offset_of!(LegacyNames, wide) as u64, None)
-    } else {
-        (TNAMES_WORDS * PTR_BYTES, (TNAMES_ONE + 1) * PTR_BYTES, Some(TNAMES_LOCALE))
-    };
-    let narrow: u64 = names.iter().map(|n| n.len() as u64 + 1).sum();
-    let wide_at = (head + narrow).next_multiple_of(2);
-    let wide: u64 = names.iter().map(|n| 2 * (n.len() as u64 + 1)).sum();
-    let size = wide_at + wide + locale_name.map_or(0, |n| 2 * (n.len() as u64 + 1));
-    let b = st.alloc(size, false);
+    let head = TNAMES_WORDS * PTR_BYTES;
+    let units = calendar::names_units(locale) as u64;
+    let wide_at = (head + units).next_multiple_of(2);
+    let b = st.alloc(wide_at + 2 * (units + TNAMES_LOCALE.len() as u64 + 1), false);
     if b == 0 {
         return 0;
     }
     let mut at = b + head;
     for (i, n) in names.iter().enumerate() {
         ptr::write_ptr(b + PTR_BYTES * i as u64, at);
-        ptr::write_bytes(GuestPtr::new(at), n.as_bytes());
-        GuestPtr::<u8>::new(at).add(n.len()).write(0);
-        at += n.len() as u64 + 1;
+        at = put_name(at, n.as_bytes());
     }
-    if R::LEGACY {
-        let block = GuestPtr::<LegacyNames>::new(b);
-        field!(block, LegacyNames.language).write(if locale == TimeLocale::C { 9 } else { 0x409 });
-        field!(block, LegacyNames.calendar).write(1);
-        field!(block, LegacyNames.users).write(1);
-    } else {
-        ptr::write_ptr(b + PTR_BYTES * TNAMES_ONE, 1);
-    }
+    ptr::write_ptr(b + PTR_BYTES * TNAMES_ONE, 1);
     let mut at = b + wide_at;
-    let mut put_wide = |i: u64, n: &[u8]| {
-        ptr::write_ptr(b + wide_words + PTR_BYTES * i, at);
+    for (i, n) in names.iter().map(|n| n.as_bytes()).chain([TNAMES_LOCALE]).enumerate() {
+        ptr::write_ptr(b + PTR_BYTES * (TNAMES_ONE + 1 + i as u64), at);
         for &c in n {
             ptr::write_u16(at, u16::from(c));
             at += 2;
         }
         ptr::write_u16(at, 0);
         at += 2;
-    };
-    for (i, n) in names.iter().enumerate() {
-        put_wide(i as u64, n.as_bytes());
     }
-    if let Some(n) = locale_name {
-        put_wide(names.len() as u64, n);
+    b
+}
+
+/// msvcrt's block: the narrow texts in [`calendar::paired`]'s order, the last
+/// ending it.
+fn legacy_gettnames(st: impl Runtime, locale: TimeLocale) -> u64 {
+    let names = calendar::time_names(locale);
+    let head = size_of::<LegacyNames>() as u64;
+    let b = st.alloc(head + calendar::names_units(locale) as u64, false);
+    if b == 0 {
+        return 0;
+    }
+    let mut at = b + head;
+    for i in (0..names.len()).map(calendar::paired) {
+        ptr::write_ptr(b + PTR_BYTES * i as u64, at);
+        at = put_name(at, names[i].as_bytes());
+    }
+    let block = GuestPtr::<LegacyNames>::new(b);
+    field!(block, LegacyNames.language).write(0x409);
+    field!(block, LegacyNames.calendar).write(1);
+    field!(block, LegacyNames.users).write(1);
+    let wide = match locale {
+        TimeLocale::C => WIDE_C.as_ptr(),
+        TimeLocale::EnglishUs => WIDE_ENGLISH_US.as_ptr(),
+    };
+    let mut at = wide as u64;
+    for (i, n) in names.iter().enumerate() {
+        ptr::write_ptr(b + offset_of!(LegacyNames, wide) as u64 + PTR_BYTES * i as u64, at);
+        at += 2 * (n.len() as u64 + 1);
     }
     b
 }
