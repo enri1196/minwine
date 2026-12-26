@@ -38,7 +38,7 @@ fn fail(e: u32) -> u32 {
 }
 
 /// A name in UTF-16 units.
-struct Name {
+pub(crate) struct Name {
     units: [u16; MAX_NAME],
     len: usize,
 }
@@ -53,7 +53,7 @@ impl Name {
         n
     }
 
-    fn as_slice(&self) -> &[u16] {
+    pub(crate) fn as_slice(&self) -> &[u16] {
         &self.units[..self.len]
     }
 }
@@ -86,15 +86,15 @@ pub(crate) fn machine_domain() -> Option<Sid> {
 }
 
 /// An account found: its domain, name, use and SID.
-struct Found {
-    domain: Name,
-    name: Name,
-    use_: u8,
-    sid: Sid,
+pub(crate) struct Found {
+    pub(crate) domain: Name,
+    pub(crate) name: Name,
+    pub(crate) use_: u8,
+    pub(crate) sid: Sid,
 }
 
 /// The account of SID `s`: a well-known one, or one of the machine's.
-fn account_of_sid(s: &Sid) -> Option<Found> {
+pub(crate) fn account_of_sid(s: &Sid) -> Option<Found> {
     let bytes = &s.0[..s.1];
     if let Some(a) = rtl::account::by_sid(bytes) {
         return Some(Found { domain: Name::from_str(a.domain), name: Name::from_str(a.name), use_: a.use_, sid: *s });
@@ -144,7 +144,7 @@ fn same(a: &[u16], b: &[u16]) -> bool {
 /// The account named `name`: a well-known one, the user (alone or after
 /// the computer's name) or the computer (the machine's domain). Observed:
 /// `.\user` finds nothing.
-fn account_of_name(name: &[u16]) -> Option<Found> {
+pub(crate) fn account_of_name(name: &[u16]) -> Option<Found> {
     if let Some((s, a)) = rtl::account::by_name(name) {
         return Some(Found { domain: Name::from_str(a.domain), name: Name::from_str(a.name), use_: a.use_, sid: s });
     }

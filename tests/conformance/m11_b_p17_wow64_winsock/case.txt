@@ -1,0 +1,7 @@
+# M11, D1325: m11_b_p17_winsock in a 32-bit process, over the i686
+# ws2_32 (tests/guest-progs/m11_b_p17_wow64_winsock.c).
+exe = m11_b_p17_wow64_winsock.exe
+since = M11
+timeout-seconds = 60
+profiles = no-display
+golden-of = m11_b_p17_winsock

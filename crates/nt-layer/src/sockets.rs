@@ -75,6 +75,9 @@ struct State {
     failed: bool,
     /// The failed connect's error, until `SO_ERROR` reads it.
     connect_error: Option<u32>,
+    /// A connect failed while it was waited for: Linux answers the next one
+    /// with `ECONNABORTED` for it, and only then takes a new one (D1325).
+    stale: bool,
     bound: bool,
     /// The sending side was shut down here: a send is `WSAESHUTDOWN`
     /// (D1203), not the reset that the host's `EPIPE` means otherwise.
@@ -121,6 +124,7 @@ impl Socket {
                 phase: if k == kind::DGRAM { Phase::Datagram } else { Phase::Idle },
                 failed: false,
                 connect_error: None,
+                stale: false,
                 bound: false,
                 shut_send: false,
                 rcvtimeo: 0,
@@ -651,6 +655,7 @@ fn settle(s: &Socket, st: &mut State, raw: Option<u32>) -> Option<u32> {
         st.phase = Phase::Idle;
         st.failed = true;
         st.connect_error = Some(e);
+        st.stale = true;
         post_connected(s, st, e);
         return Some(e);
     }
@@ -970,7 +975,15 @@ impl ConnectOp {
         if let Some(sel) = st.select.as_mut() {
             sel.record.connecting();
         }
-        match sys::ip::connect(s.fd.as_fd(), &self.addr) {
+        // Only the answer that is owed is passed over, once: another error,
+        // or this one without a failed attempt before, is this connect's. The
+        // host descriptor never blocks, so neither call waits.
+        let owed = std::mem::take(&mut st.stale);
+        let mut r = sys::ip::connect(s.fd.as_fd(), &self.addr);
+        if owed && r.as_ref().is_err_and(|e| *e == we::errno::ECONNABORTED) {
+            r = sys::ip::connect(s.fd.as_fd(), &self.addr);
+        }
+        match r {
             Ok(()) => {
                 st.bound = true;
                 if st.phase == Phase::Idle {

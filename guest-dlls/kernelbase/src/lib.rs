@@ -20,6 +20,8 @@
 //! - [`security`]: read-only process tokens (D543);
 //! - [`secbase`]: access control lists, SIDs, security descriptors and
 //!   thread tokens; [`audit`]: the audit messages (M11, D1281);
+//! - [`shl_str`], [`shl_path`], [`shl_url`], [`shl_reg`]: shlwapi's string, path, URL
+//!   and registry functions (M11, D1324);
 //! - [`symlink`]: symbolic links (M11, D833); [`dosdev`]: DOS device names
 //!   and the volumes' names and mount points (M11, D1304);
 //! - [`procinfo`], [`residency`]: process and system information, code
@@ -81,6 +83,11 @@ pub mod residency;
 pub mod resource;
 pub mod secbase;
 pub mod security;
+pub mod shl_com;
+pub mod shl_path;
+pub mod shl_reg;
+pub mod shl_str;
+pub mod shl_url;
 pub mod shlwapi;
 pub mod string;
 pub mod symlink;

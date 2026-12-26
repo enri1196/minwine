@@ -1,5 +1,6 @@
 //! The window-message calls of Windows Sockets 1.1 (D1203):
-//! `WSAAsyncSelect`, `WSAAsyncGetHostByName` and `WSACancelAsyncRequest`.
+//! `WSAAsyncSelect`, `WSAAsyncGetHostByName` and the other lookups (D1325),
+//! and `WSACancelAsyncRequest`.
 //!
 //! `WSAAsyncSelect` is `WSAEventSelect` (D749 item 7) with one event of this
 //! DLL shared by every socket: a worker thread, started by the first call,
@@ -7,7 +8,7 @@
 //! per event. The record already gives an event once until the call that
 //! enables it again, which is the documented rule for the messages too.
 //! `WSAAsyncGetHostByName` runs `gethostbyname`'s lookup on a thread of its
-//! own.
+//! own; the others do the same with theirs.
 
 use alloc::boxed::Box;
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
@@ -18,11 +19,12 @@ use guest_common::sync::SpinLock;
 use nt_types::NtStatus;
 use nt_types::abi::Plain;
 use nt_types::socket::{self as ns, op};
+use winsock::database;
 use winsock::error::*;
 use winsock::events::{self, FD_ACCEPT, FD_CLOSE, FD_CONNECT, FD_OOB, FD_READ, FD_WRITE};
 
 use crate::imports::{self as im, ProcessHeap};
-use crate::names::{self, Bytes};
+use crate::names::{self, Bytes, Entry, HostAddress};
 use crate::{R, check, gate, int, ptr, started};
 
 /// The sockets with a selection at once; one more is `WSAENOBUFS`.
@@ -245,7 +247,50 @@ static ISSUED: AtomicU32 = AtomicU32::new(0);
 /// What a request's thread starts with.
 struct Job {
     id: u32,
-    name: Bytes,
+    /// Or the error its message brings.
+    question: R<Question>,
+}
+
+/// What a request asks. The two databases are in memory, so their entry is
+/// found by the call and only its delivery is left to the thread.
+enum Question {
+    /// The addresses of a name.
+    Host(Bytes),
+    Address(HostAddress),
+    Entry(Entry),
+}
+
+/// One lives at a time, on its request's own thread.
+#[allow(clippy::large_enum_variant)]
+enum Answer {
+    Host(names::Host),
+    Entry(Entry),
+}
+
+impl Question {
+    fn answer(self) -> R<Answer> {
+        match self {
+            Question::Host(name) => names::lookup(&name).map(Answer::Host),
+            Question::Address(a) => a.lookup().map(Answer::Host),
+            Question::Entry(e) => Ok(Answer::Entry(e)),
+        }
+    }
+}
+
+impl Answer {
+    fn size(&self) -> u64 {
+        match self {
+            Answer::Host(h) => h.size(),
+            Answer::Entry(e) => e.size(),
+        }
+    }
+
+    fn write(&self, base: u64) {
+        match self {
+            Answer::Host(h) => h.write(base),
+            Answer::Entry(e) => e.write(base),
+        }
+    }
 }
 
 static JOBS: Table<Box<Job, ProcessHeap>, MAX_REQUESTS> = Table::new();
@@ -260,10 +305,11 @@ fn retire(id: u32) -> Option<Request> {
 /// program may free it.
 extern "system" fn lookup(h: Ptr) -> u32 {
     let Some(job) = JOBS.remove(nt_types::wide(h)) else { return 0 };
-    let found = names::lookup(&job.name);
+    let Job { id, question } = *job;
+    let found = question.and_then(Question::answer);
     let (request, size, error) = {
         let mut slots = REQUESTS.lock();
-        let Some(slot) = slots.iter_mut().find(|r| r.is_some_and(|r| r.id == job.id)) else { return 0 };
+        let Some(slot) = slots.iter_mut().find(|r| r.is_some_and(|r| r.id == id)) else { return 0 };
         let Some(request) = slot.take() else { return 0 };
         match found {
             Ok(f) => {
@@ -294,19 +340,91 @@ extern "system" fn lookup(h: Ptr) -> u32 {
 /// run 51756426351, D1255): nobody gets the first one's message, and the
 /// second one's has the error (inferred).
 pub extern "system" fn WSAAsyncGetHostByName(hwnd: SPtr, msg: u32, name: Ptr, buf: Ptr, len: i32) -> u64 {
-    let hwnd = nt_types::wide_s(hwnd);
     let name = nt_types::wide(name);
+    ask(hwnd, msg, buf, len, || names::queried(name).map(|n| Ok(Question::Host(n))))
+}
+
+/// `HANDLE WSAAsyncGetHostByAddr(HWND hWnd, unsigned int wMsg, const char
+/// *addr, int len, int type, char *buf, int buflen)` (D1325):
+/// `gethostbyaddr` as a request. Learn has the message bring the error of an
+/// address that cannot be read, so this and the four calls below give a task
+/// handle for any argument.
+pub extern "system" fn WSAAsyncGetHostByAddr(
+    hwnd: SPtr,
+    msg: u32,
+    addr: Ptr,
+    addr_len: i32,
+    ty: i32,
+    buf: Ptr,
+    len: i32,
+) -> u64 {
+    let addr = nt_types::wide(addr);
+    ask(hwnd, msg, buf, len, || Ok(HostAddress::read(addr, addr_len, ty).map(Question::Address)))
+}
+
+/// A name or a protocol of a request: NULL, where one is needed, is
+/// `WSAEFAULT`.
+fn needed(name: u64) -> R<Bytes> {
+    if name == 0 { Err(WSAEFAULT) } else { names::c_string(name) }
+}
+
+/// `HANDLE WSAAsyncGetProtoByName(HWND hWnd, unsigned int wMsg, const char
+/// *name, char *buf, int buflen)` (D1325): `getprotobyname` as a request, a
+/// `protoent` in `buf`.
+pub extern "system" fn WSAAsyncGetProtoByName(hwnd: SPtr, msg: u32, name: Ptr, buf: Ptr, len: i32) -> u64 {
+    let name = nt_types::wide(name);
+    ask(hwnd, msg, buf, len, || {
+        Ok(needed(name).and_then(|n| Entry::protocol(database::protocol_by_name(&n))).map(Question::Entry))
+    })
+}
+
+/// `HANDLE WSAAsyncGetProtoByNumber(HWND hWnd, unsigned int wMsg, int number,
+/// char *buf, int buflen)` (D1325).
+pub extern "system" fn WSAAsyncGetProtoByNumber(hwnd: SPtr, msg: u32, number: i32, buf: Ptr, len: i32) -> u64 {
+    ask(hwnd, msg, buf, len, || Ok(Entry::protocol(database::protocol_by_number(number)).map(Question::Entry)))
+}
+
+/// `HANDLE WSAAsyncGetServByName(HWND hWnd, unsigned int wMsg, const char
+/// *name, const char *proto, char *buf, int buflen)` (D1325):
+/// `getservbyname` as a request, a `servent` in `buf`; a NULL `proto` is any.
+pub extern "system" fn WSAAsyncGetServByName(hwnd: SPtr, msg: u32, name: Ptr, proto: Ptr, buf: Ptr, len: i32) -> u64 {
+    let (name, proto) = (nt_types::wide(name), nt_types::wide(proto));
+    ask(hwnd, msg, buf, len, || {
+        let found = needed(name).and_then(|n| {
+            let proto = names::service_proto(proto)?;
+            Entry::service(database::service_by_name(&n, proto.as_deref()))
+        });
+        Ok(found.map(Question::Entry))
+    })
+}
+
+/// `HANDLE WSAAsyncGetServByPort(HWND hWnd, unsigned int wMsg, int port,
+/// const char *proto, char *buf, int buflen)` (D1325): the port in network
+/// order.
+pub extern "system" fn WSAAsyncGetServByPort(hwnd: SPtr, msg: u32, port: i32, proto: Ptr, buf: Ptr, len: i32) -> u64 {
+    let proto = nt_types::wide(proto);
+    ask(hwnd, msg, buf, len, || {
+        let found = names::service_proto(proto)
+            .and_then(|p| Entry::service(database::service_by_port(u16::from_be(port as u16), p.as_deref())));
+        Ok(found.map(Question::Entry))
+    })
+}
+
+/// Start a request. `read` copies the caller's arguments in: its outer error
+/// is this call's, its inner one the message's.
+fn ask(hwnd: SPtr, msg: u32, buf: Ptr, len: i32, read: impl FnOnce() -> R<R<Question>>) -> u64 {
+    let hwnd = nt_types::wide_s(hwnd);
     let buf = nt_types::wide(buf);
     crate::pointer(started().and_then(|()| {
         if hwnd == 0 { user32() } else { window(hwnd) }?;
-        let name = names::queried(name)?;
+        let question = read()?;
         let id = loop {
             let id = ISSUED.fetch_add(1, Ordering::AcqRel).wrapping_add(1);
             if id != 0 {
                 break id;
             }
         };
-        let job = guest_common::try_box!(Job { id, name }, ProcessHeap::new()).map_err(|_| WSAENOBUFS)?;
+        let job = guest_common::try_box!(Job { id, question }, ProcessHeap::new()).map_err(|_| WSAENOBUFS)?;
         let request = Request { id, to: Target { hwnd, msg }, buf, len };
         *REQUESTS.lock().iter_mut().find(|r| r.is_none()).ok_or(WSAEWOULDBLOCK)? = Some(request);
         pin();

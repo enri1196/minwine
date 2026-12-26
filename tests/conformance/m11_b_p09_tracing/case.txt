@@ -1,0 +1,11 @@
+# M11, D1308 (tests/guest-progs/m11_b_p09_tracing.c):
+# event tracing by Learn's contracts where no trace session runs: classic
+# providers, the controllers' and consumers' argument checks, sessions that
+# do not run.
+# "observe" lines are inferred rules, for a native run to settle.
+# Self-checking, no goldens: it must exit 0 (D49).
+exe = m11_b_p09_tracing.exe
+since = M11
+oracle = no
+profiles = no-display
+timeout-seconds = 60

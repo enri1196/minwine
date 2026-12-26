@@ -335,6 +335,229 @@ InitiateSystemShutdownA
 InitiateSystemShutdownExA
 InitiateSystemShutdownExW
 InitiateSystemShutdownW
+; P09, D1309: the hash helpers are ntdll's; the rest of the CryptoAPI.
+MD4Init = ntdll.MD4Init
+MD4Update = ntdll.MD4Update
+MD4Final = ntdll.MD4Final
+MD5Init = ntdll.MD5Init
+MD5Update = ntdll.MD5Update
+MD5Final = ntdll.MD5Final
+A_SHAInit = ntdll.A_SHAInit
+A_SHAUpdate = ntdll.A_SHAUpdate
+A_SHAFinal = ntdll.A_SHAFinal
+CryptContextAddRef
+CryptDeriveKey
+CryptDuplicateHash
+CryptDuplicateKey
+CryptEncrypt
+CryptEnumProviderTypesA
+CryptEnumProviderTypesW
+CryptEnumProvidersA
+CryptGenKey
+CryptGetDefaultProviderA
+CryptGetDefaultProviderW
+CryptGetKeyParam
+CryptHashSessionKey
+CryptImportKey
+CryptSetKeyParam
+CryptSetProvParam
+CryptSetProviderA
+CryptSetProviderExA
+CryptSetProviderExW
+CryptSetProviderW
+CryptSignHashA
+CryptVerifySignatureA
+CryptVerifySignatureW
+ChangeServiceConfigA
+ChangeServiceConfig2A
+ControlServiceExA
+ControlServiceExW
+CreateServiceA
+CreateServiceW
+EnumDependentServicesA
+EnumDependentServicesW
+EnumServicesStatusA
+EnumServicesStatusW
+EnumServicesStatusExA
+EnumServicesStatusExW
+GetServiceDisplayNameA
+GetServiceDisplayNameW
+GetServiceKeyNameA
+GetServiceKeyNameW
+LockServiceDatabase
+UnlockServiceDatabase
+NotifyServiceStatusChange
+NotifyServiceStatusChangeA
+NotifyServiceStatusChangeW
+QueryServiceConfigA
+QueryServiceConfig2A
+QueryServiceDynamicInformation
+QueryServiceLockStatusA
+QueryServiceLockStatusW
+QueryServiceObjectSecurity
+QueryServiceStatusEx
+RegisterServiceCtrlHandlerA
+RegisterServiceCtrlHandlerW
+RegisterServiceCtrlHandlerExA
+RegisterServiceCtrlHandlerExW
+SetServiceBits
+SetServiceObjectSecurity
+SetServiceStatus
+StartServiceCtrlDispatcherA
+WaitServiceState
+LsaOpenPolicy
+LsaOpenPolicySce
+LsaClose
+LsaFreeMemory
+LsaNtStatusToWinError
+LsaLookupNames
+LsaLookupNames2
+LsaLookupSids
+LsaLookupSids2
+LsaGetUserName
+LsaGetRemoteUserName
+LsaManageSidNameMapping
+LsaLookupPrivilegeValue
+LsaLookupPrivilegeName
+LsaLookupPrivilegeDisplayName
+LsaEnumeratePrivileges
+LsaAddAccountRights
+LsaRemoveAccountRights
+LsaEnumerateAccountRights
+LsaEnumerateAccountsWithUserRight
+LsaEnumerateAccounts
+LsaCreateAccount
+LsaOpenAccount
+LsaEnumeratePrivilegesOfAccount
+LsaAddPrivilegesToAccount
+LsaRemovePrivilegesFromAccount
+LsaGetSystemAccessAccount
+LsaSetSystemAccessAccount
+LsaDelete
+LsaQuerySecurityObject
+LsaSetSecurityObject
+LsaStorePrivateData
+LsaRetrievePrivateData
+LsaQueryInformationPolicy
+LsaSetInformationPolicy
+LsaQueryDomainInformationPolicy
+LsaSetDomainInformationPolicy
+LsaClearAuditLog
+CredWriteW
+CredWriteA
+CredReadW
+CredReadA
+CredDeleteW
+CredDeleteA
+CredEnumerateW
+CredEnumerateA
+CredFree
+CredRenameW
+CredRenameA
+CredFindBestCredentialW
+CredFindBestCredentialA
+CredGetSessionTypes
+CredWriteDomainCredentialsW
+CredWriteDomainCredentialsA
+CredReadDomainCredentialsW
+CredReadDomainCredentialsA
+CredGetTargetInfoW
+CredGetTargetInfoA
+CredMarshalCredentialW
+CredMarshalCredentialA
+CredUnmarshalCredentialW
+CredUnmarshalCredentialA
+CredIsMarshaledCredentialW
+CredIsMarshaledCredentialA
+CredProtectW
+CredProtectA
+CredUnprotectW
+CredUnprotectA
+CredIsProtectedW
+CredIsProtectedA
+RegisterEventSourceA
+OpenEventLogW
+OpenEventLogA
+OpenBackupEventLogW
+OpenBackupEventLogA
+CloseEventLog
+ReportEventA
+NotifyChangeEventLog
+ReadEventLogW
+ReadEventLogA
+GetNumberOfEventLogRecords
+GetOldestEventLogRecord
+GetEventLogInformation
+BackupEventLogW
+BackupEventLogA
+ClearEventLogW
+ClearEventLogA
+; Event tracing: a provider's functions are ntdll's (D1277, D1308).
+EventActivityIdControl = ntdll.EtwEventActivityIdControl
+EventWriteEx = ntdll.EtwEventWriteEx
+EventWriteString = ntdll.EtwEventWriteString
+GetTraceEnableFlags = ntdll.EtwGetTraceEnableFlags
+GetTraceEnableLevel = ntdll.EtwGetTraceEnableLevel
+GetTraceLoggerHandle = ntdll.EtwGetTraceLoggerHandle
+RegisterTraceGuidsW = ntdll.EtwRegisterTraceGuidsW
+UnregisterTraceGuids = ntdll.EtwUnregisterTraceGuids
+TraceMessageVa = ntdll.EtwTraceMessageVa
+CloseTrace
+ControlTraceA
+ControlTraceW
+CreateTraceInstanceId
+EnableTrace
+EnableTraceEx
+EnableTraceEx2
+EnumerateTraceGuids
+EnumerateTraceGuidsEx
+EventAccessControl
+EventAccessQuery
+EventAccessRemove
+FlushTraceA
+FlushTraceW
+OpenTraceA
+OpenTraceW
+ProcessTrace
+QueryAllTracesA
+QueryAllTracesW
+QueryTraceA
+QueryTraceW
+RegisterTraceGuidsA
+RemoveTraceCallback
+SetTraceCallback
+StartTraceA
+StartTraceW
+StopTraceA
+StopTraceW
+TraceEvent
+TraceEventInstance
+UpdateTraceA
+UpdateTraceW
+; Logons, shutdowns, encrypted files (D1308).
+AbortSystemShutdownA
+AbortSystemShutdownW
+CreateProcessAsUserA
+CreateProcessAsUserW
+CreateProcessWithLogonW
+CreateProcessWithTokenW
+DecryptFileA
+DecryptFileW
+EncryptFileA
+EncryptFileW
+FileEncryptionStatusA
+FileEncryptionStatusW
+GetCurrentHwProfileA
+GetCurrentHwProfileW
+InitiateShutdownA
+InitiateShutdownW
+LogonUserA
+LogonUserExA
+LogonUserExExW
+LogonUserExW
+LogonUserW
+PrivilegedServiceAuditAlarmA
+PrivilegedServiceAuditAlarmW
 ; D1301: tokens.
 AccessCheckByType = kernelbase.AccessCheckByType
 AccessCheckByTypeResultList = kernelbase.AccessCheckByTypeResultList

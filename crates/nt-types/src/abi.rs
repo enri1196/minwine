@@ -65,6 +65,7 @@ mod rawinput;
 mod registry;
 mod richedit;
 mod rtl;
+mod service;
 mod shell;
 mod symbols;
 mod user;
@@ -391,6 +392,10 @@ pub use rtl::{
     OsVersionInfoExW, RtlBalancedNode, RtlBitmap, RtlCriticalSection, RtlHeapUsage, RtlHeapWalkEntry, SlistHeader,
     function_table_type,
 };
+pub use service::{
+    Credential, CredentialAttribute, CredentialTargetInformation, EventTraceLogfileStart, EventTraceProperties,
+    HmacInfo, ServiceControlStatusReasonParams, ServiceFailureActions, ServiceNotify,
+};
 // Not yet ported to i686 (D1127): visible inside nt-types only.
 #[cfg(target_pointer_width = "32")]
 pub(crate) use rtl::{
@@ -489,8 +494,9 @@ pub use wincrypt::{
     CryptDecodePara, WinCertificate, WintrustData, WintrustFileInfo, WintrustSignatureSettings,
 };
 pub use winsock::{
-    AddrInfo, FD_SETSIZE, FdSet, HostEnt, InterfaceInfo, IpMreq, Ipv6Mreq, Linger, ProtoEnt, ServEnt, SockAddrIn,
-    SockAddrIn6, TimeVal, WsaBuf, WsaData, WsaNetworkEvents, WsaPollFd, WsaProtocolInfoW,
+    AddrInfo, AddrInfoEx, CsAddrInfo, FD_SETSIZE, FdSet, HostEnt, InterfaceInfo, IpMreq, Ipv6Mreq, Linger, ProtoEnt,
+    ServEnt, SockAddrIn, SockAddrIn6, SocketAddress, SocketAddressList, TimeVal, WsaBuf, WsaData, WsaMsg,
+    WsaNamespaceInfo, WsaNamespaceInfoEx, WsaNetworkEvents, WsaPollFd, WsaProtocolInfoW, WsaQuerySet,
 };
 pub use wow64::{
     ClientId32, Context32, EbpFrame32, ExceptionRecord32, FileIoCompletionInformation32, FloatingSaveArea,

@@ -594,6 +594,33 @@ fn dsa_malformed_blobs_follow_r1() {
     assert_eq!(imp(&mb, false, 0), field(l, "v1-magic"));
 }
 
+/// The CryptoAPI's short RSA keys work once they are made (D1309).
+#[test]
+fn capi_rsa_keys_from_384_bits() {
+    use asym::rsa::{self, Scheme};
+    let mut fill = test_fill();
+    let mut rng = Rng::new(&mut fill);
+    let s = handle("RSA");
+    for bits in [384, 392, 504, 512] {
+        let k = asym::generate_capi_rsa(&s, bits).unwrap();
+        let m = asym::finalize(&k, &mut rng).unwrap();
+        let k = Key { stage: Stage::Private, ..k };
+        let blob = asym::export(&k, &m, Blob::CapiPrivate).unwrap();
+        assert_eq!(blob.len(), crate::capi::blob::private_len(bits as usize));
+        let (k2, m2) = import("RSA", Blob::CapiPrivate, &blob, 0).unwrap();
+        assert_eq!((k2.bits, &m2), (bits, &m));
+        let (hash, scheme) = (pattern(20), Scheme::Pkcs1(Some(asym::Hash::Plain(crate::hash::HashAlg::Sha1))));
+        let sig = rsa::sign(&m2, scheme, &hash, &mut rng).unwrap();
+        assert_eq!(sig.len(), bits as usize / 8);
+        assert_eq!(rsa::verify(&m, scheme, &hash, &sig), Ok(()));
+    }
+    for bits in [0, 256, 376, 385, 16392] {
+        assert_eq!(asym::generate_capi_rsa(&s, bits), Err(INVALID_PARAMETER), "{bits}");
+    }
+    assert_eq!(asym::generate(&s, 384, 0), Err(INVALID_PARAMETER));
+    assert_eq!(asym::generate_capi_rsa(&handle("DSA"), 512), Err(INVALID_PARAMETER));
+}
+
 #[test]
 fn dsa_generation_and_parameters_round_trip() {
     let mut fill = test_fill();

@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-24
 - **Milestone:** M11
-- **Amended by:** D1255
+- **Amended by:** D1255, D1325
 - **Superseded by:** —
 
 **Decision.** ws2_32 exports `WSAAsyncSelect`, `WSAAsyncGetHostByName`, `WSACancelAsyncRequest` and `WSASendDisconnect`, in both widths. wsock32 forwards the first three at ordinals 101, 103 and 108, the ones BioShock imports. The ordinals are those native runs 48735496584 and 48747319914 listed. advapi32 exports `TraceMessage`. The rest follows Microsoft's documentation; no Windows run was made for this entry.

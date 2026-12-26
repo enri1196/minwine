@@ -1,0 +1,12 @@
+# M11, D1309 (tests/guest-progs/m11_b_p09_crypt.c):
+# advapi32's MD4, MD5 and SHA-1 helpers and the CryptoAPI's hashes, keys,
+# ciphers, blobs, signatures, key containers and providers, by Learn's
+# contracts and against RFC 1320, 1321, 2202, 6229 and 7515, FIPS 81 and
+# 180-2 and SP 800-38A.
+# "observe" lines are inferred rules, for a native run to settle.
+# Self-checking, no goldens: it must exit 0 (D49).
+exe = m11_b_p09_crypt.exe
+since = M11
+oracle = no
+profiles = no-display
+timeout-seconds = 60

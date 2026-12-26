@@ -1,0 +1,6 @@
+# M11, D1325 (tests/guest-progs/m11_b_p17_lookup.c): Winsock's name calls
+# by Learn's pages, where Wine agrees.
+exe = m11_b_p17_lookup.exe
+since = M11
+profiles = no-display
+timeout-seconds = 60

@@ -2,8 +2,7 @@
 ; Windows' ws2_32.dll 10.0.26100.9818 (docs/m9-evidence/task46-winsock/
 ; exports-26100.9818.txt). htonl/ntohl, htons/ntohs and
 ; freeaddrinfo/FreeAddrInfoW share one function each, as on Windows. Every
-; other ws2_32 export is absent (D54, D735): AcceptEx and its kind, the
-; WSAAsyncGet* lookups but the one below, and the rest. D914: WSARecv, WSASend and
+; other ws2_32 export is absent (D54, D735). D914: WSARecv, WSASend and
 ; WSAGetOverlappedResult, overlapped ones included. D1074: the protocol
 ; and service lookups, 53 to 56. D1075: WSAAddressToStringW and
 ; WSAStringToAddressW. D1203: WSASendDisconnect, WSAAsyncSelect,
@@ -76,3 +75,62 @@ getaddrinfo @192
 getnameinfo @193
 inet_ntop @194
 inet_pton @195
+; P17 (D1325)
+WSAAsyncGetHostByAddr @102
+WSAAsyncGetProtoByNumber @104
+WSAAsyncGetProtoByName @105
+WSAAsyncGetServByPort @106
+WSAAsyncGetServByName @107
+FreeAddrInfoEx @24
+FreeAddrInfoExW @25
+GetAddrInfoExA @27
+GetAddrInfoExCancel @28
+GetAddrInfoExOverlappedResult @29
+GetAddrInfoExW @30
+GetHostNameW @32
+InetPtonW @35
+SetAddrInfoExA @37
+SetAddrInfoExW @38
+WSAAccept @41
+WSAAddressToStringA @42
+WSAConnectByList @47
+WSAConnectByNameA @48
+WSAConnectByNameW @49
+WSADuplicateSocketA @58
+WSAEnumNameSpaceProvidersA @60
+WSAEnumNameSpaceProvidersExA @61
+WSAEnumNameSpaceProvidersExW @62
+WSAEnumNameSpaceProvidersW @63
+WSAEnumProtocolsA @65
+WSAEnumProtocolsW @66
+WSAGetQOSByName @69
+WSAGetServiceClassInfoA @70
+WSAGetServiceClassInfoW @71
+WSAGetServiceClassNameByClassIdA @72
+WSAGetServiceClassNameByClassIdW @73
+WSAHtonl @74
+WSAHtons @75
+WSAInstallServiceClassA @76
+WSAInstallServiceClassW @77
+WSAJoinLeaf @79
+WSALookupServiceBeginA @80
+WSALookupServiceBeginW @81
+WSALookupServiceEnd @82
+WSALookupServiceNextA @83
+WSALookupServiceNextW @84
+WSANSPIoctl @85
+WSANtohl @86
+WSANtohs @87
+WSARecvDisconnect @92
+WSARecvFrom @93
+WSARemoveServiceClass @94
+WSASendMsg @98
+WSASendTo @99
+WSASetBlockingHook @109
+WSAUnhookBlockingHook @110
+WSACancelBlockingCall @113
+WSAIsBlocking @114
+WSASetServiceA @117
+WSASetServiceW @118
+WSAStringToAddressA @121
+WSAUnadvertiseProvider @123

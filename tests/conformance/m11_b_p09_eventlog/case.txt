@@ -1,0 +1,11 @@
+# M11, D1308 (tests/guest-progs/m11_b_p09_eventlog.c):
+# the event log functions by Learn's contracts and its description of the
+# .evt file: events written, read in both directions, backed up, cleared
+# and waited for.
+# "observe" lines are inferred rules, for a native run to settle.
+# Self-checking, no goldens: it must exit 0 (D49).
+exe = m11_b_p09_eventlog.exe
+since = M11
+oracle = no
+profiles = no-display
+timeout-seconds = 60
