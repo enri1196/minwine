@@ -18,7 +18,9 @@
 //   time        strftime's conversions, _Gettnames' block and whether
 //               _Strftime reads the caller's, asctime of what is no date, TZ
 //   start-up    a second __getmainargs with wildcards, descriptors a child
-//               finds, handles not to be inherited, __pxcptinfoptrs
+//               finds, a malformed lpReserved2, handles not to be inherited,
+//               __pxcptinfoptrs
+//   streams     fgets with room for its NUL alone; the use of a closed stream
 //   memory      sizes next to the largest size_t, an alignment of 0
 //   classes, multibyte, locale  case and class above 0x7F, _setmbcp
 //   invalid     what a bad argument does: a code, or the end of the process
@@ -70,9 +72,22 @@ static void bits(double d) {
 
 // ---------------------------------------------------------------- arguments
 
-/// Each name twice: called as if it took no count, and with one.
+/// Which of the functions this is about there are.
+static void exports(void) {
+    static const char *const names[] = {"_vswprintf_l", "__vswprintf_l", "_swprintf_l", "__swprintf_l", "_vswprintf_c_l", "_vsnwprintf_l", "_swprintf_c_l", "_vswprintf_s_l", "_vsprintf_l", "_vsnprintf_l",
+                                        "vswprintf", "swprintf", "_vswprintf_c", "_swprintf_c", "_vswprintf", "_swprintf", "__swprintf", "__vswprintf", "_set_invalid_parameter_handler", "_invalid_parameter", "_create_locale"};
+    if (!start())
+        return;
+    for (int i = 0; i < COUNT(names); i++)
+        printf("msvcrt exports %s: %s\n", names[i], GetProcAddress(crt, names[i]) ? "yes" : "no");
+}
+
+/// Each name twice, each in a child: called as if it took no count, and with
+/// one. The right call gives 6 and "<1234>"; the wrong one reads the count as
+/// the format, or the format as the count and NULL as the format. What was not
+/// written is <5a5a>.
 static void arguments(void) {
-    static const char *const names[] = {"_vswprintf_l", "vswprintf", "swprintf"};
+    static const char *const names[] = {"_vswprintf_l", "vswprintf", "swprintf", "__vswprintf_l"};
     if (!start())
         return;
     const char *name = names[which / 2];
@@ -87,7 +102,7 @@ static void arguments(void) {
     // The arguments of a va_list are words one after another in both widths.
     ULONG_PTR list[4] = {1234, 0, 0, 0};
     int counted = which % 2, r = 0;
-    if (which / 2 == 0) {
+    if (which / 2 == 0 || which / 2 == 3) {
         if (counted)
             GUARD(r = ((int(__cdecl *)(WCHAR *, size_t, const WCHAR *, void *, void *))f)(out, 20, L"<%d>", NULL, list));
         else
@@ -208,6 +223,13 @@ static void print_floats(void) {
     say("%.1f|%.2f|%.2f|%.3f", 0.25, 0.125, 0.375, 1.0005);
     say("%.25f", 0.1);
     say("%.40f", 1.0 / 3);
+    say("%.30f", 0.1);
+    say("%.30f", 2.0 / 3);
+    say("%.25e", 0.1);
+    say("%.25e", 1.0 / 3);
+    say("%.25e|%.30f", 123456789.123456789, 123456789.123456789);
+    // 2^70: every digit is one of its value's.
+    say("%.0f|%.25e", 1180591620717411303424.0, 1180591620717411303424.0);
     say("%.20e|%.30g", 0.1, 0.1);
     say("%.0f", 1e23);
     say("%f", 1.7976931348623157e308);
@@ -354,6 +376,8 @@ static void scanning(void) {
     }
     in("12AB", "%p");
     in("0x12AB", "%p");
+    in("0x1f", "%p");
+    in("1f", "%p");
     in("00000000000012AB", "%p");
     in("300", "%hhd");
     in("-1", "%hhu");
@@ -998,6 +1022,157 @@ static void inheriting(void) {
     }
 }
 
+/// The start of a block for lpReserved2 as the C runtimes make it: how many
+/// descriptors, a byte of flags and a handle for each.
+static int block_of(BYTE *b, int count, int said, const BYTE *flags, const HANDLE *handles) {
+    memcpy(b, &said, 4);
+    memcpy(b + 4, flags, count);
+    memcpy(b + 4 + count, handles, count * sizeof(HANDLE));
+    return 4 + count + count * (int)sizeof(HANDLE);
+}
+static const char *const malformed[] = {"well formed", "the handles missing", "the last handle missing", "half of the last handle missing", "a count of 1000", "a count of -1", "2 bytes", "no bytes", "handles that are none",
+                                        "handles without the open flag", "a count of 0", "a count of 3000 with room for it"};
+
+/// The child of `reserved`: what it finds is written without a C runtime's
+/// descriptors, which are what is asked about.
+static void reserved_child(void) {
+    char line[200];
+    int n = sprintf(line, "  the child runs;");
+    if (start())
+        for (int m = 0; m < 2; m++) {
+            intptr_t(__cdecl * get)(int) = (void *)GetProcAddress(m ? ucrt : crt, "_get_osfhandle");
+            n += sprintf(line + n, " %s", m ? "ucrtbase" : "msvcrt");
+            for (int fd = 0; fd < 6; fd++) {
+                volatile intptr_t h = -1;
+                DWORD flags;
+                GUARD(h = get(fd));
+                n += sprintf(line + n, " %s", raised ? "!" : h == -1 ? "no" : h == -2 ? "none" : GetHandleInformation((HANDLE)h, &flags) ? "open" : "bad");
+            }
+        }
+    line[n++] = '\n';
+    DWORD done;
+    WriteFile(GetStdHandle(STD_OUTPUT_HANDLE), line, n, &done, NULL);
+    ExitProcess(0);
+}
+
+static void reserved(void) {
+    static BYTE block[3000 * 9 + 16];
+    static BYTE all_flags[3000];
+    static HANDLE all[3000];
+    SECURITY_ATTRIBUTES sa = {sizeof sa, NULL, TRUE};
+    // 0 to 2 are left to the standard handles; 3 and 4 are files.
+    HANDLE a = CreateFileA("a", GENERIC_READ | GENERIC_WRITE, 0, &sa, CREATE_ALWAYS, 0, NULL), b = CreateFileA("b", GENERIC_READ | GENERIC_WRITE, 0, &sa, CREATE_ALWAYS, 0, NULL);
+    for (int i = 0; i < 3000; i++)
+        all[i] = INVALID_HANDLE_VALUE;
+    all[3] = a, all[4] = b;
+    all_flags[3] = all_flags[4] = 1;
+    if (which == 8)
+        all[3] = (HANDLE)(ULONG_PTR)0x7770, all[4] = (HANDLE)(ULONG_PTR)0x7774;
+    if (which == 9)
+        all_flags[3] = all_flags[4] = 0;
+    int count = which == 11 ? 3000 : 5, size = block_of(block, count, which == 4 ? 1000 : which == 5 ? -1 : which == 10 ? 0 : count, all_flags, all);
+    size -= which == 1 ? 5 * (int)sizeof(HANDLE) : which == 2 ? (int)sizeof(HANDLE) : which == 3 ? (int)sizeof(HANDLE) / 2 : 0;
+    size = which == 6 ? 2 : which == 7 ? 0 : size;
+    char exe[MAX_PATH], line[MAX_PATH + 32];
+    GetModuleFileNameA(NULL, exe, sizeof exe);
+    sprintf(line, "\"%s\" -reserved 0", exe);
+    STARTUPINFOA si = {.cb = sizeof si, .dwFlags = STARTF_USESTDHANDLES, .cbReserved2 = (WORD)size, .lpReserved2 = block};
+    si.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
+    si.hStdOutput = GetStdHandle(STD_OUTPUT_HANDLE);
+    si.hStdError = GetStdHandle(STD_ERROR_HANDLE);
+    PROCESS_INFORMATION pi;
+    printf("%s, %d bytes\n", malformed[which], size);
+    if (!CreateProcessA(NULL, line, NULL, NULL, TRUE, 0, NULL, NULL, &si, &pi)) {
+        printf("  not started, error %lu\n", GetLastError());
+        return;
+    }
+    DWORD code = 0;
+    if (WaitForSingleObject(pi.hProcess, 8000)) {
+        TerminateProcess(pi.hProcess, 3);
+        printf("  stopped after 8 seconds\n");
+    } else {
+        GetExitCodeProcess(pi.hProcess, &code);
+        printf("  its exit code %lx\n", code);
+    }
+}
+
+// ---------------------------------------------------------------- streams
+
+static void __cdecl report_invalid(const wchar_t *a, const wchar_t *b, const wchar_t *c, unsigned d, uintptr_t e) {
+    (void)a, (void)b, (void)c, (void)d, (void)e;
+    printf("[the invalid parameter handler] ");
+}
+
+static const char *const uses[] = {"fgets, n 1", "fgets, n 0", "fgets, n -1", "fgets, n 1 at the end", "fgets, n 2", "fprintf", "fputc", "fclose", "fwrite", "fflush", "fgetc", "fseek", "_fileno", "fgetws, n 1"};
+/// One use a child, by msvcrt and by ucrtbase; from the sixth on the stream is closed.
+static void streams(void) {
+    if (!start())
+        return;
+    HMODULE from = which % 2 ? ucrt : crt;
+    int k = which / 2;
+    FILE *(__cdecl * op)(const char *, const char *) = (void *)GetProcAddress(from, "fopen");
+    int(__cdecl * cl)(FILE *) = (void *)GetProcAddress(from, "fclose");
+    int *(__cdecl * en)(void) = (void *)GetProcAddress(from, "_errno");
+    void *(__cdecl * set)(void *) = (void *)GetProcAddress(from, "_set_invalid_parameter_handler");
+    char name[8] = "fgets";
+    const char *f = k < 5 ? name : k == 13 ? "fgetws" : uses[k];
+    // ucrtbase has fprintf only as __stdio_common_vfprintf.
+    void *g = (void *)GetProcAddress(from, f);
+    printf("%s %s%s: ", which % 2 ? "ucrtbase" : "msvcrt", uses[k], k >= 5 && k < 13 ? " of a closed stream" : "");
+    if (!g || !op || !cl || !en) {
+        missing(f);
+        return;
+    }
+    if (set)
+        set((void *)report_invalid);
+    DWORD done;
+    HANDLE h = CreateFileA("t", GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, 0, NULL);
+    WriteFile(h, "xyz\n", k == 3 ? 0 : 4, &done, NULL);
+    CloseHandle(h);
+    FILE *s = op("t", "r+");
+    if (!s) {
+        printf("not opened\n");
+        return;
+    }
+    if (k >= 5 && k < 13)
+        cl(s);
+    char to[8] = "~~~~~~~";
+    WCHAR wide[8] = L"~~~~~~~";
+    long long v = 0;
+    *en() = 0;
+    if (k < 5) {
+        static const int n[] = {1, 0, -1, 1, 2};
+        GUARD(v = ((char *(__cdecl *)(char *, int, FILE *))g)(to, n[k], s) != NULL);
+    } else if (k == 5) {
+        GUARD(v = ((int(__cdecl *)(FILE *, const char *, ...))g)(s, "%d", 5));
+    } else if (k == 6) {
+        GUARD(v = ((int(__cdecl *)(int, FILE *))g)('a', s));
+    } else if (k == 8) {
+        GUARD(v = (long long)((size_t(__cdecl *)(const void *, size_t, size_t, FILE *))g)("ab", 1, 2, s));
+    } else if (k == 11) {
+        GUARD(v = ((int(__cdecl *)(FILE *, long, int))g)(s, 0, 0));
+    } else if (k == 13) {
+        GUARD(v = ((WCHAR * (__cdecl *)(WCHAR *, int, FILE *))g)(wide, 1, s) != NULL);
+    } else {
+        GUARD(v = ((int(__cdecl *)(FILE *))g)(s));
+    }
+    raised ? printf("exception %lx", raised) : printf("%lld", v);
+    printf(" errno %d ", *en());
+    if (k < 5)
+        put_a(to, 7);
+    if (k == 13)
+        put_w(wide, 7);
+    if (k < 5 || k == 13) {
+        int(__cdecl * next)(FILE *) = (void *)GetProcAddress(from, "fgetc");
+        int(__cdecl * end)(FILE *) = (void *)GetProcAddress(from, "feof");
+        if (next && end) {
+            printf(" feof %d", end(s) != 0);
+            printf(", the next character %d", next(s));
+        }
+    }
+    printf("\n");
+}
+
 static void **(__cdecl *infos)(void);
 static void *(__cdecl *resignal)(int, void *);
 static void __cdecl on_signal(int s) {
@@ -1254,11 +1429,12 @@ static void invalid(void) {
 }
 
 static const Section sections[] = {
-    {"args", arguments, 6, 0},          {"printf-numbers", print_numbers, 0, 0}, {"printf-floats", print_floats, 0, 0},    {"printf-text", print_text, 0, 0},
+    {"exports", exports, 0, 0},         {"args", arguments, 8, 0},          {"printf-numbers", print_numbers, 0, 0}, {"printf-floats", print_floats, 0, 0},    {"printf-text", print_text, 0, 0},
     {"printf-unknown", print_unknown, 0, 0}, {"printf-room", print_room, 0, 0},  {"scanf", scanning, 0, 0},                {"strtod", reading_floats, 0, 0},
     {"strtol", reading_integers, 0, 0}, {"ecvt", converting, 4, 0},              {"math", math_errors, 0, 0},              {"strftime", dates, 4 * (COUNT(conversions) - 1), 0},
     {"tnames", names_block, 0, 0},      {"asctime", asctimes, 2 * COUNT(impossible), 0}, {"zones", zones, 0, 0},           {"sizes", sizes, 0, 0},
     {"aligned", alignments, 24, 0},     {"mainargs", main_arguments, 0, 0},      {"spawn", spawned_descriptors, 0, 0},     {"-descriptors", child_descriptors, 0, 0},
+    {"reserved", reserved, COUNT(malformed), 0}, {"-reserved", reserved_child, 0, 0}, {"streams", streams, 2 * COUNT(uses), 6},
     {"inherit", inheriting, 0, 0},      {"signals", signals, 12, 0},             {"classes", classes, 0, 0},               {"multibyte", multibyte, 0, 0},
     {"locale", locales, 0, 0},          {"invalid", invalid, 25, 0},
 };

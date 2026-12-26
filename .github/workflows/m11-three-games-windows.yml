@@ -201,15 +201,19 @@ name: m11-three-games-windows
 # `waves`: jobs `waves` and `waves-cases` run instead of job `run`. Job `waves`
 # runs these observation programs, in both widths, each in its own step:
 #   m11_waves_crt_probe.exe  msvcrt.dll: printf, scanf, numbers, errno, times
-#                            and zones, sizes next to the largest, descriptors
+#                            and zones, sizes next to the largest, descriptors,
+#                            a closed stream
 #   m11_waves_gdi_probe.exe  gdi32 on memory DCs: kerning, widths, GetTransform,
 #                            paths, regions, blits, fonts (it needs
 #                            minwine-kern.ttf and minwine-test.ttf beside it)
 #   m11_waves_nt_probe.exe   ntdll: argument sizes of undocumented functions
 #                            (32-bit), trees, compression, atoms, addresses,
 #                            its C runtime
-#   m11_waves_token_probe.exe  access checks, access lists, restricted tokens
+#   m11_waves_token_probe.exe  access checks, access lists, restricted tokens,
+#                            what the CryptoAPI providers say of themselves
 #   m11_waves_text_probe.exe calendars, formats, scripts, shlwapi's copies
+#   m11_waves_ole_probe.exe  ole32: compound files, property sets, monikers,
+#                            embedding, the clipboard's window
 # Each of them runs its sections in child processes with a time limit, changes
 # no setting and removes its files. Job `waves-cases` runs the packages' own
 # conformance programs (m11_b_p*), each in a new folder with the cases' fonts
@@ -247,7 +251,7 @@ permissions:
 env:
   # Pinned toolchain for guest DLLs and test programs (same pin as ci.yml, D15).
   LLVM_MINGW_VERSION: "20261006"
-  PROBES: "m11_sysinfo_probe m11_nls_probe m11_filemem_probe m11_crt_probe m11_msgbox_probe m11_signature_probe m11_large_image_probe m11_exports_probe m11_msi_install_probe m11_msi_ordinals_probe m11_msi_custom_action m11_icacls_probe m11_rawsys_probe m11_keyedevent_probe m11_mapdll_probe m11_tfsyscall_probe m11_knowndlls_probe m11_pspc_ntcalls_probe m11_mfplat_probe m11_wow64_probe m11_wow64_probe_laa m11_k32_threads_probe m11_k32_procmem_probe m11_k32_files_probe m11_k32_text_probe m11_wow64_k32_procmem_probe m11_wow64_k32_files_probe m11_wow64_k32_text_probe m11_wow64_mfplat_probe m11_msvcp_observe m11_wow64_msvcp_observe m11_msvcp_imports m11_wow64_msvcp_imports m11_wow64_context_probe m11_wow64_context_probe64 m11_wow64_start_context m11_wow64_xstate m11_wow64_dbghelp m11_wow64_suspend m11_async_sockets m11_wow64_async_sockets m11_game_calls m11_wow64_game_calls m11_shell_folder m11_wow64_shell_folder m11_gdi_ansi m11_wow64_gdi_ansi m11_user_ansi m11_wow64_user_ansi m11_gameux m11_wow64_gameux m11_native_calls m11_wow64_native_calls m11_pool_closed m11_wow64_pool_closed m11_process_calls m11_wow64_process_calls m11_updown m11_wow64_updown m11_hotkey m11_wow64_hotkey m11_comboex m11_wow64_comboex m11_comctl_load m11_wow64_comctl_load m11_combo_keys m11_wow64_combo_keys m11_tls_free m11_wow64_tls_free m11_sendinput m11_wow64_sendinput m11_msvcrt_exception m11_wow64_msvcrt_exception m11_waves_crt_probe m11_wow64_waves_crt_probe m11_waves_gdi_probe m11_wow64_waves_gdi_probe m11_waves_nt_probe m11_wow64_waves_nt_probe m11_waves_token_probe m11_wow64_waves_token_probe m11_waves_text_probe m11_wow64_waves_text_probe"
+  PROBES: "m11_sysinfo_probe m11_nls_probe m11_filemem_probe m11_crt_probe m11_msgbox_probe m11_signature_probe m11_large_image_probe m11_exports_probe m11_msi_install_probe m11_msi_ordinals_probe m11_msi_custom_action m11_icacls_probe m11_rawsys_probe m11_keyedevent_probe m11_mapdll_probe m11_tfsyscall_probe m11_knowndlls_probe m11_pspc_ntcalls_probe m11_mfplat_probe m11_wow64_probe m11_wow64_probe_laa m11_k32_threads_probe m11_k32_procmem_probe m11_k32_files_probe m11_k32_text_probe m11_wow64_k32_procmem_probe m11_wow64_k32_files_probe m11_wow64_k32_text_probe m11_wow64_mfplat_probe m11_msvcp_observe m11_wow64_msvcp_observe m11_msvcp_imports m11_wow64_msvcp_imports m11_wow64_context_probe m11_wow64_context_probe64 m11_wow64_start_context m11_wow64_xstate m11_wow64_dbghelp m11_wow64_suspend m11_async_sockets m11_wow64_async_sockets m11_game_calls m11_wow64_game_calls m11_shell_folder m11_wow64_shell_folder m11_gdi_ansi m11_wow64_gdi_ansi m11_user_ansi m11_wow64_user_ansi m11_gameux m11_wow64_gameux m11_native_calls m11_wow64_native_calls m11_pool_closed m11_wow64_pool_closed m11_process_calls m11_wow64_process_calls m11_updown m11_wow64_updown m11_hotkey m11_wow64_hotkey m11_comboex m11_wow64_comboex m11_comctl_load m11_wow64_comctl_load m11_combo_keys m11_wow64_combo_keys m11_tls_free m11_wow64_tls_free m11_sendinput m11_wow64_sendinput m11_msvcrt_exception m11_wow64_msvcrt_exception m11_waves_crt_probe m11_wow64_waves_crt_probe m11_waves_gdi_probe m11_wow64_waves_gdi_probe m11_waves_nt_probe m11_wow64_waves_nt_probe m11_waves_token_probe m11_wow64_waves_token_probe m11_waves_text_probe m11_wow64_waves_text_probe m11_waves_ole_probe m11_wow64_waves_ole_probe"
   # The probes the run job runs: the input's subset, else all of them.
   RUN_PROBES: ${{ inputs.probes }}
   PROBE_SECONDS: ${{ inputs.seconds }}
@@ -508,6 +512,18 @@ jobs:
         timeout-minutes: 8
         shell: pwsh
         run: '& ([scriptblock]::Create($env:RUN_ONE)) m11_wow64_waves_text_probe (Resolve-Path binary).Path evidence 420'
+
+      - name: m11_waves_ole_probe
+        if: always()
+        timeout-minutes: 8
+        shell: pwsh
+        run: '& ([scriptblock]::Create($env:RUN_ONE)) m11_waves_ole_probe (Resolve-Path binary).Path evidence 420'
+
+      - name: m11_wow64_waves_ole_probe
+        if: always()
+        timeout-minutes: 8
+        shell: pwsh
+        run: '& ([scriptblock]::Create($env:RUN_ONE)) m11_wow64_waves_ole_probe (Resolve-Path binary).Path evidence 420'
 
       - name: Hash the outputs
         if: always()

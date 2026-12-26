@@ -21,9 +21,14 @@
 //   sidhash     RtlSidHashInitialize's words and what a lookup answers
 //   lists       sizes and revisions of lists; conditions' text and errors
 //   rids        RtlIsElevatedRid, RtlTestProtectedAccess
+//   providers   what the CryptoAPI providers say of themselves: their
+//               algorithms with sizes and long names, name, version, steps
+//   provider-keys  short RSA keys; the salt of a 40-bit RC2 and RC4 key
+//   services    which service types EnumServicesStatusEx takes
 #include "m11_waves.h"
 #include <aclapi.h>
 #include <sddl.h>
+#include <wincrypt.h>
 
 typedef LONG ST;
 
@@ -595,9 +600,170 @@ static void rids(void) {
             }
 }
 
+/// A context without a container: nothing is stored.
+static const struct {
+    const char *name;
+    DWORD type;
+} csps[] = {{MS_DEF_PROV_A, PROV_RSA_FULL}, {MS_ENHANCED_PROV_A, PROV_RSA_FULL}, {MS_STRONG_PROV_A, PROV_RSA_FULL}, {MS_ENH_RSA_AES_PROV_A, PROV_RSA_AES}, {NULL, PROV_RSA_FULL}, {NULL, PROV_RSA_AES}};
+static HCRYPTPROV csp(void) {
+    HCRYPTPROV p = 0;
+    printf("-- %s, type %lu\n", csps[which].name ? csps[which].name : "(no name)", csps[which].type);
+    PL("CryptAcquireContext", CryptAcquireContextA(&p, NULL, csps[which].name, csps[which].type, CRYPT_VERIFYCONTEXT));
+    return p;
+}
+static int lesser(int a, int b) { return a < b ? a : b; }
+
+static void providers(void) {
+    HCRYPTPROV p = csp();
+    if (!p)
+        return;
+    union {
+        BYTE raw[1024];
+        PROV_ENUMALGS a;
+        PROV_ENUMALGS_EX x;
+        DWORD d;
+    } u;
+    for (int ex = 0; ex < 2; ex++) {
+        DWORD flag = CRYPT_FIRST;
+        for (int i = 0; i < 64; i++, flag = 0) {
+            DWORD n = sizeof u;
+            memset(&u, 0xEE, sizeof u);
+            if (!P(ex ? "PP_ENUMALGS_EX" : "PP_ENUMALGS", CryptGetProvParam(p, ex ? PP_ENUMALGS_EX : PP_ENUMALGS, u.raw, &n, flag)) || !result) {
+                printf("\n");
+                break;
+            }
+            printf(", %lu bytes: ", n);
+            if (ex) {
+                printf("%x, default %lu, %lu to %lu bits, protocols %lx, name %lu ", u.x.aiAlgid, u.x.dwDefaultLen, u.x.dwMinLen, u.x.dwMaxLen, u.x.dwProtocols, u.x.dwNameLen);
+                put_a(u.x.szName, lesser(u.x.dwNameLen, 20));
+                printf(", long name %lu ", u.x.dwLongNameLen);
+                put_a(u.x.szLongName, lesser(u.x.dwLongNameLen, 40));
+            } else {
+                printf("%x, %lu bits, name %lu ", u.a.aiAlgid, u.a.dwBitLen, u.a.dwNameLen);
+                put_a(u.a.szName, lesser(u.a.dwNameLen, 20));
+            }
+            printf("\n");
+        }
+    }
+    static const struct {
+        const char *name;
+        DWORD param;
+        int text;
+    } asked[] = {{"PP_NAME", PP_NAME, 1}, {"PP_VERSION", PP_VERSION, 0}, {"PP_KEYX_KEYSIZE_INC", PP_KEYX_KEYSIZE_INC, 0}, {"PP_SIG_KEYSIZE_INC", PP_SIG_KEYSIZE_INC, 0}, {"PP_IMPTYPE", PP_IMPTYPE, 0}, {"PP_PROVTYPE", PP_PROVTYPE, 0}, {"PP_KEYSPEC", PP_KEYSPEC, 0}};
+    for (int i = 0; i < COUNT(asked); i++) {
+        DWORD n = 0;
+        P(asked[i].name, CryptGetProvParam(p, asked[i].param, NULL, &n, 0));
+        printf(", %lu bytes; ", n);
+        n = sizeof u;
+        memset(&u, 0, sizeof u);
+        P("read", CryptGetProvParam(p, asked[i].param, u.raw, &n, 0));
+        printf(", %lu bytes ", n);
+        if (asked[i].text)
+            put_a((char *)u.raw, lesser(n, 200));
+        else
+            printf("%lx", u.d);
+        printf("\n");
+    }
+    CryptReleaseContext(p, 0);
+}
+
+static void of_key(HCRYPTKEY k, int bytes) {
+    BYTE salt[64], text[16] = "12345678";
+    DWORD bits = 0, n = sizeof bits;
+    P("  KP_KEYLEN", CryptGetKeyParam(k, KP_KEYLEN, (BYTE *)&bits, &n, 0));
+    printf(", %lu\n", bits);
+    bits = 0, n = sizeof bits;
+    P("  KP_EFFECTIVE_KEYLEN", CryptGetKeyParam(k, KP_EFFECTIVE_KEYLEN, (BYTE *)&bits, &n, 0));
+    printf(", %lu\n", bits);
+    n = sizeof salt;
+    memset(salt, 0xEE, sizeof salt);
+    P("  KP_SALT", CryptGetKeyParam(k, KP_SALT, salt, &n, 0));
+    printf(", %lu bytes ", n);
+    // The salt of a key that is generated is a new one every time.
+    if (bytes && result && !raised)
+        put_bytes(salt, lesser(n, 64));
+    printf("\n");
+    if (bytes) {
+        n = 8;
+        P("  encrypts", CryptEncrypt(k, 0, FALSE, 0, text, &n, sizeof text));
+        printf(", %lu bytes ", n);
+        put_bytes(text, 8);
+        printf("\n");
+    }
+}
+static void provider_keys(void) {
+    HCRYPTPROV p = csp();
+    if (!p)
+        return;
+    char name[96];
+    static const DWORD sizes[] = {256, 376, 384, 392, 512, 520};
+    for (int spec = AT_KEYEXCHANGE; spec <= AT_SIGNATURE; spec++)
+        for (int i = 0; i < COUNT(sizes); i++) {
+            HCRYPTKEY k = 0;
+            DWORD bits = 0, n = sizeof bits;
+            sprintf(name, "CryptGenKey %s, %lu bits", spec == AT_KEYEXCHANGE ? "AT_KEYEXCHANGE" : "AT_SIGNATURE", sizes[i]);
+            P(name, CryptGenKey(p, spec, sizes[i] << 16, &k));
+            if (k) {
+                CryptGetKeyParam(k, KP_KEYLEN, (BYTE *)&bits, &n, 0);
+                printf(", KP_KEYLEN %lu", bits);
+                CryptDestroyKey(k);
+            }
+            printf("\n");
+        }
+    static const DWORD flags[] = {0, CRYPT_CREATE_SALT, CRYPT_NO_SALT, CRYPT_CREATE_SALT | CRYPT_NO_SALT};
+    static const char *const words[] = {"no flag", "CRYPT_CREATE_SALT", "CRYPT_NO_SALT", "both"};
+    for (int a = 0; a < 2; a++)
+        for (int length = 0; length < 2; length++)
+            for (int f = 0; f < COUNT(flags); f++)
+                for (int made = 0; made < 2; made++) {
+                    HCRYPTHASH h = 0;
+                    HCRYPTKEY k = 0;
+                    sprintf(name, "%s %s, %s, %s", made ? "CryptGenKey" : "CryptDeriveKey", a ? "RC4" : "RC2", length ? "no length" : "40 bits", words[f]);
+                    DWORD flag = flags[f] | (length ? 0 : 40 << 16);
+                    CryptCreateHash(p, CALG_MD5, 0, 0, &h);
+                    CryptHashData(h, (const BYTE *)"what the key is made of", 23, 0);
+                    PL(name, made ? CryptGenKey(p, a ? CALG_RC4 : CALG_RC2, flag, &k) : CryptDeriveKey(p, a ? CALG_RC4 : CALG_RC2, h, flag, &k));
+                    if (k) {
+                        of_key(k, !made);
+                        CryptDestroyKey(k);
+                    }
+                    CryptDestroyHash(h);
+                }
+    CryptReleaseContext(p, 0);
+}
+
+/// Which types are taken: neither names nor how many there are.
+static void services(void) {
+    static const DWORD types[] = {0x3FF, 0x30, 0x3F, 0x33F, 0xFF, 0x7FF, 0x400, 0x800, 0, 0xFFFFFFFF};
+    SC_HANDLE m = OpenSCManagerA(NULL, NULL, SC_MANAGER_ENUMERATE_SERVICE);
+    printf("the manager: %d\n", m != NULL);
+    BYTE *to = malloc(1 << 20);
+    if (!m || !to)
+        return;
+    DWORD of_programs = 0;
+    for (int i = 0; i < COUNT(types); i++) {
+        DWORD need = 0, n = 0, resume = 0;
+        char name[64];
+        sprintf(name, "EnumServicesStatusEx, type %lx", types[i]);
+        P(name, EnumServicesStatusExW(m, SC_ENUM_PROCESS_INFO, types[i], SERVICE_STATE_ALL, NULL, 0, &need, &n, &resume, NULL));
+        printf(", needs more %d; with room", need != 0);
+        need = n = resume = 0;
+        P("", EnumServicesStatusExW(m, SC_ENUM_PROCESS_INFO, types[i], SERVICE_STATE_ALL, to, 1 << 18, &need, &n, &resume, NULL));
+        printf(", some %d, needs more %d", n != 0, need != 0);
+        DWORD all = 0;
+        for (DWORD k = 0; result && !raised && k < n; k++)
+            all |= ((ENUM_SERVICE_STATUS_PROCESSW *)to)[k].ServiceStatusProcess.dwServiceType;
+        if (types[i] == 0x30)
+            of_programs = n;
+        printf(", the types of all together %lx%s\n", all, i > 1 && n > of_programs ? ", more than 30 gives" : "");
+    }
+    CloseServiceHandle(m);
+}
+
 static const Section sections[] = {
     {"check", check, 0, 0},   {"conditions", conditions, 0, 0}, {"entries", entries, 0, 0}, {"mandatory", mandatory, 0, 0}, {"filter", filter, 0, 0},
     {"linked", linked, 0, 0}, {"sidhash", sidhash, 0, 0},       {"lists", lists, 0, 0},     {"rids", rids, 0, 0},
+    {"providers", providers, COUNT(csps), 0}, {"provider-keys", provider_keys, COUNT(csps), 0}, {"services", services, 0, 0},
 };
 
 int main(int argc, char **argv) {
