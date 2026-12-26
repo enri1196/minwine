@@ -86,6 +86,11 @@ macro_rules! handle_types {
         impl $name {
             pub const NULL: $name = $name(0);
 
+            /// A handle that a field of a system structure holds.
+            pub const fn new(h: ::nt_types::Ptr) -> $name {
+                $name(h)
+            }
+
             /// A handle in the `u64` form of the imports and the host crates.
             pub const fn from_wide(h: u64) -> $name {
                 $name(::nt_types::narrow(h))
@@ -94,6 +99,11 @@ macro_rules! handle_types {
             /// The `u64` form.
             pub const fn wide(self) -> u64 {
                 ::nt_types::wide(self.0)
+            }
+
+            /// The pointer-sized form, for a field of a system structure.
+            pub const fn raw(self) -> ::nt_types::Ptr {
+                self.0
             }
 
             pub const fn is_null(self) -> bool {

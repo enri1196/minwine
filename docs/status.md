@@ -2430,6 +2430,8 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   before any `InitCommonControlsEx` (D1231).
 - Tab controls, toolbars, tooltips and headers of a 32-bit program whose item texts the
   parent gives when it is asked, `LPSTR_TEXTCALLBACK` (M11, D1347).
+- A tree view that its parent destroys while the tree view tells it of an item it deletes
+  (M11, D1348), in both widths. Before, the program ended there.
 - A combo box with an edit control takes its keys there (M11, D1235), in both widths: F4,
   the arrows, the page keys, ALT with an arrow, and RETURN and ESC while the list is open,
   which a dialog's buttons then do not get. The extended user interface works, and TAB in

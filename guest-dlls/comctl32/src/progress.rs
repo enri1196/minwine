@@ -2,19 +2,16 @@
 //! colours and state, and the classic look. The rules are
 //! `controls::progress`'s.
 
-use crate::ctl::{self, *};
-use crate::imports as im;
+use crate::ctl::*;
 use controls::progress::{self as pl, Progress};
 use controls::theme::Rect;
-use core::mem::size_of;
 use guest_common::field;
 use guest_common::ptr::GuestPtr;
-use nt_types::abi::PbRange;
-use nt_types::{Ptr, SPtr};
+use nt_types::abi::{CreateStructW, PbRange};
 
 /// "msctls_progress32".
 #[rustfmt::skip]
-const CLASS: [u16; 18] = [109, 115, 99, 116, 108, 115, 95, 112, 114, 111, 103, 114, 101, 115, 115, 51, 50, 0];
+const CLASS: &[u16] = & [109, 115, 99, 116, 108, 115, 95, 112, 114, 111, 103, 114, 101, 115, 115, 51, 50, 0];
 
 const PBM_SETRANGE: u32 = 0x401;
 const PBM_SETPOS: u32 = 0x402;
@@ -35,7 +32,7 @@ const PBM_GETSTATE: u32 = 0x411;
 const CLR_DEFAULT: u32 = 0xFF00_0000;
 const PBST_NORMAL: u32 = 1;
 const PBST_PAUSED: u32 = 3;
-const TIMER: u64 = 1;
+const TIMER: u32 = 1;
 /// PBM_SETMARQUEE's interval when it is given as 0 (Learn).
 const MARQUEE_MS: u32 = 30;
 const WS_EX_STATICEDGE: u32 = 0x2_0000;
@@ -45,7 +42,7 @@ nt_types::abi_struct! {
     /// The progress bar's block: reached through the window's extra bytes
     /// and copied field by field, as the other controls' are.
     #[repr(C)]
-    struct Bar {
+    pub(crate) struct Bar {
         common: ControlCommon = 0,
         min: i32 = 32,
         max: i32 = 36,
@@ -57,161 +54,148 @@ nt_types::abi_struct! {
         state: u32 = 56,
         /// The marquee's steps so far.
         tick: u32 = 60,
-        /// 1 while the marquee moves.
-        moving: u64 = 64,
+        /// The marquee moves.
+        moving: Slot<bool> = 64,
     }
 }
 
-type Block = GuestPtr<Bar>;
-
-fn load(b: Block) -> Progress {
-    Progress {
-        min: field!(b, Bar.min).read(),
-        max: field!(b, Bar.max).read(),
-        pos: field!(b, Bar.pos).read(),
-        step: field!(b, Bar.step).read(),
-    }
-}
-
-fn store(b: Block, p: Progress) {
-    field!(b, Bar.min).write(p.min);
-    field!(b, Bar.max).write(p.max);
-    field!(b, Bar.pos).write(p.pos);
-    field!(b, Bar.step).write(p.step);
-}
-
-/// Change the numbers and show them at once: a program that is working does
-/// not get to its message loop.
-fn change(h: u64, b: Block, f: impl FnOnce(&mut Progress) -> i32) -> u64 {
-    let mut p = load(b);
-    let was = p;
-    let old = f(&mut p);
-    store(b, p);
-    if p != was {
-        im::InvalidateRect(h, 0, 0);
-        im::UpdateWindow(h);
-    }
-    u64::from(old as u32)
-}
-
-fn paint(h: u64, b: Block, hdc: u64) {
-    let c = ctl::client(h);
-    let style = ctl::style(h);
-    let (bar, back) = (field!(b, Bar.bar).read(), field!(b, Bar.back).read());
-    if back == CLR_DEFAULT {
-        ctl::fill(hdc, c, COLOR_BTNFACE);
-    } else {
-        ctl::fill_rgb(hdc, c, back);
-    }
-    let r = Rect { l: c.l + 1, t: c.t + 1, r: c.r - 1, b: c.b - 1 };
-    let part = |r: Rect| {
-        if bar == CLR_DEFAULT {
-            ctl::fill(hdc, r, COLOR_HIGHLIGHT);
-        } else {
-            ctl::fill_rgb(hdc, r, bar);
+impl Ctl<Bar> {
+    fn load(self) -> Progress {
+        Progress {
+            min: get!(self, Bar.min),
+            max: get!(self, Bar.max),
+            pos: get!(self, Bar.pos),
+            step: get!(self, Bar.step),
         }
-    };
-    let vertical = style & pl::PBS_VERTICAL != 0;
-    if style & pl::PBS_MARQUEE != 0 {
-        part(pl::marquee(r, vertical, field!(b, Bar.tick).read()));
-        return;
     }
-    let done = load(b).done(if vertical { r.height() } else { r.width() });
-    pl::parts(r, style, done).for_each(part);
-}
 
-pub(crate) fn register() -> bool {
-    let p: extern "system" fn(SPtr, u32, Ptr, SPtr) -> u64 = proc;
-    ctl::register_class(&CLASS, 0x3, p as usize as u64, 32512, 0)
-}
+    fn store(self, p: Progress) {
+        set!(self, Bar.min, p.min);
+        set!(self, Bar.max, p.max);
+        set!(self, Bar.pos, p.pos);
+        set!(self, Bar.step, p.step);
+    }
 
-extern "system" fn proc(h: SPtr, m: u32, wp: Ptr, lp: SPtr) -> u64 {
-    let h = nt_types::wide_s(h);
-    let wp = nt_types::wide(wp);
-    let lp = nt_types::wide_s(lp);
-    if m == WM_NCCREATE {
-        if !ctl::create_block(h, lp, (size_of::<Bar>() / 8) as u64) {
-            return 0;
+    /// Change the numbers and show them at once: a program that is working does
+    /// not get to its message loop.
+    fn change(self, f: impl FnOnce(&mut Progress) -> i32) -> LResult {
+        let mut p = self.load();
+        let was = p;
+        let old = f(&mut p);
+        self.store(p);
+        if p != was {
+            self.redraw_over();
+            self.update();
         }
-        let b = Block::new(ctl::block(h));
-        store(b, Progress::default());
-        field!(b, Bar.bar).write(CLR_DEFAULT);
-        field!(b, Bar.back).write(CLR_DEFAULT);
-        field!(b, Bar.state).write(PBST_NORMAL);
+        LResult::from(old as u32)
+    }
+
+    fn paint(self, dc: HDc) {
+        let c = self.client();
+        let style = self.style();
+        let fill = |r: Rect, rgb: u32, default: i32| {
+            if rgb == CLR_DEFAULT { dc.fill(r, default) } else { dc.fill_rgb(r, rgb) }
+        };
+        fill(c, get!(self, Bar.back), COLOR_BTNFACE);
+        let r = Rect { l: c.l + 1, t: c.t + 1, r: c.r - 1, b: c.b - 1 };
+        let bar = get!(self, Bar.bar);
+        let part = |r: Rect| fill(r, bar, COLOR_HIGHLIGHT);
+        let vertical = style & pl::PBS_VERTICAL != 0;
+        if style & pl::PBS_MARQUEE != 0 {
+            part(pl::marquee(r, vertical, get!(self, Bar.tick)));
+            return;
+        }
+        let done = self.load().done(if vertical { r.height() } else { r.width() });
+        pl::parts(r, style, done).for_each(part);
+    }
+
+    /// Set the colour at `place`; the one before.
+    fn colour(self, place: GuestPtr<u32>, rgb: u32) -> LResult {
+        let old = place.swap(rgb);
+        self.redraw();
+        LResult::from(old)
+    }
+}
+
+impl Control for Bar {
+    const CLASS: &'static [u16] = CLASS;
+    const STYLE: u32 = 0x3;
+
+    fn begin(c: Ctl<Bar>, _made: GuestPtr<CreateStructW>) {
+        c.store(Progress::default());
+        set!(c, Bar.bar, CLR_DEFAULT);
+        set!(c, Bar.back, CLR_DEFAULT);
+        set!(c, Bar.state, PBST_NORMAL);
         // The thin sunken edge progress bars have on Windows (memory).
-        let ex = im::GetWindowLongW(h, GWL_EXSTYLE);
-        im::SetWindowLongPtrW(h, GWL_EXSTYLE, u64::from(ex | WS_EX_STATICEDGE));
-        return im::DefWindowProcW(h, m, wp, lp);
+        c.set_ex_style(c.ex_style() | WS_EX_STATICEDGE);
     }
-    let b = Block::new(ctl::block(h));
-    if b.is_null() {
-        return im::DefWindowProcW(h, m, wp, lp);
-    }
-    let colour = |f: GuestPtr<u32>| {
-        let old = f.read();
-        f.write(lp as u32);
-        ctl::redraw(h);
-        u64::from(old)
-    };
-    match m {
-        WM_PAINT | WM_PRINTCLIENT => ctl::paint(h, wp, |hdc| paint(h, b, hdc)),
-        // Painting covers the whole client area.
-        WM_ERASEBKGND => 1,
-        WM_TIMER if wp == TIMER => {
-            let t = field!(b, Bar.tick);
-            t.write(t.read().wrapping_add(1));
-            im::InvalidateRect(h, 0, 0);
-            0
-        }
-        PBM_SETRANGE | PBM_SETRANGE32 => {
-            let (min, max) = if m == PBM_SETRANGE {
-                (i32::from(lp as u16), i32::from((lp >> 16) as u16))
-            } else {
-                (wp as u32 as i32, lp as u32 as i32)
-            };
-            let old = load(b);
-            change(h, b, |p| {
-                p.set_range(min, max);
-                0
-            });
-            ctl::pack(old.min, old.max)
-        }
-        PBM_GETRANGE => {
-            let p = load(b);
-            if lp != 0 {
-                GuestPtr::<PbRange>::new(lp).write(PbRange { low: p.min, high: p.max });
+
+    fn message(c: Ctl<Bar>, m: Message) -> Alive<LResult> {
+        let Message { wp, lp, .. } = m;
+        Ok(match m.id {
+            WM_PAINT | WM_PRINTCLIENT => {
+                return c.painted(wp, |dc| {
+                    c.paint(dc);
+                    Ok(())
+                });
             }
-            u64::from(if wp & 0xFFFF_FFFF != 0 { p.min } else { p.max } as u32)
-        }
-        PBM_SETPOS => change(h, b, |p| p.set(wp as u32 as i32)),
-        PBM_DELTAPOS => change(h, b, |p| p.advance(wp as u32 as i32)),
-        PBM_STEPIT => change(h, b, Progress::step),
-        PBM_GETPOS => u64::from(field!(b, Bar.pos).read() as u32),
-        PBM_SETSTEP => change(h, b, |p| core::mem::replace(&mut p.step, wp as u32 as i32)),
-        PBM_GETSTEP => u64::from(field!(b, Bar.step).read() as u32),
-        PBM_SETBARCOLOR => colour(field!(b, Bar.bar)),
-        CCM_SETBKCOLOR => colour(field!(b, Bar.back)),
-        PBM_GETBARCOLOR => u64::from(field!(b, Bar.bar).read()),
-        PBM_GETBKCOLOR => u64::from(field!(b, Bar.back).read()),
-        PBM_SETMARQUEE => {
-            let on = wp & 0xFFFF_FFFF != 0;
-            field!(b, Bar.moving).write(u64::from(on));
-            if on {
-                im::SetTimer(h, TIMER, if lp as u32 == 0 { MARQUEE_MS } else { lp as u32 }, 0);
-            } else {
-                im::KillTimer(h, TIMER);
+            // Painting covers the whole client area.
+            WM_ERASEBKGND => LResult::TRUE,
+            WM_TIMER if wp == WParam::number(TIMER.into()) => {
+                set!(c, Bar.tick, get!(c, Bar.tick).wrapping_add(1));
+                c.redraw_over();
+                LResult::ZERO
             }
-            1
-        }
-        // The classic look has one colour for every state.
-        PBM_SETSTATE => {
-            let old = field!(b, Bar.state).read();
-            if (PBST_NORMAL..=PBST_PAUSED).contains(&(wp as u32)) {
-                field!(b, Bar.state).write(wp as u32);
+            PBM_SETRANGE | PBM_SETRANGE32 => {
+                let (min, max) = if m.id == PBM_SETRANGE {
+                    (i32::from(lp.low()), i32::from(lp.high()))
+                } else {
+                    (wp.int(), lp.int())
+                };
+                let old = c.load();
+                c.change(|p| {
+                    p.set_range(min, max);
+                    0
+                });
+                LResult::pair(old.min, old.max)
             }
-            u64::from(old)
-        }
-        PBM_GETSTATE => u64::from(field!(b, Bar.state).read()),
-        _ => ctl::default(h, m, wp, lp),
+            PBM_GETRANGE => {
+                let p = c.load();
+                if !lp.is_zero() {
+                    lp.ptr().write(PbRange { low: p.min, high: p.max });
+                }
+                LResult::from(if wp.is_true() { p.min } else { p.max } as u32)
+            }
+            PBM_SETPOS => c.change(|p| p.set(wp.int())),
+            PBM_DELTAPOS => c.change(|p| p.advance(wp.int())),
+            PBM_STEPIT => c.change(Progress::step),
+            PBM_GETPOS => LResult::from(get!(c, Bar.pos) as u32),
+            PBM_SETSTEP => c.change(|p| core::mem::replace(&mut p.step, wp.int())),
+            PBM_GETSTEP => LResult::from(get!(c, Bar.step) as u32),
+            PBM_SETBARCOLOR => c.colour(field!(c.block, Bar.bar), lp.uint()),
+            CCM_SETBKCOLOR => c.colour(field!(c.block, Bar.back), lp.uint()),
+            PBM_GETBARCOLOR => LResult::from(get!(c, Bar.bar)),
+            PBM_GETBKCOLOR => LResult::from(get!(c, Bar.back)),
+            PBM_SETMARQUEE => {
+                let on = wp.is_true();
+                set!(c, Bar.moving, on);
+                if on {
+                    c.set_timer(TIMER, if lp.is_true() { lp.uint() } else { MARQUEE_MS });
+                } else {
+                    c.kill_timer(TIMER);
+                }
+                LResult::TRUE
+            }
+            // The classic look has one colour for every state.
+            PBM_SETSTATE => {
+                let old = get!(c, Bar.state);
+                if (PBST_NORMAL..=PBST_PAUSED).contains(&wp.uint()) {
+                    set!(c, Bar.state, wp.uint());
+                }
+                LResult::from(old)
+            }
+            PBM_GETSTATE => LResult::from(get!(c, Bar.state)),
+            _ => c.default(m),
+        })
     }
 }

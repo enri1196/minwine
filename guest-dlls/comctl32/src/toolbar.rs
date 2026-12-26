@@ -3,22 +3,24 @@
 //! TB_ADDBITMAP and TB_ADDSTRING, the size messages, hot tracking, custom
 //! draw, tooltips and the classic (flat or raised) look.
 
-use crate::ctl::{self, *};
-use crate::imagelist as il;
-use crate::imports as im;
+use controls::tabs::contains;
 use controls::theme::Rect;
 use controls::toolbar::{self as tb, Metrics};
 use core::mem::size_of;
 use guest_common::field;
-use guest_common::ptr::{self, GuestPtr, GuestSlice};
+use guest_common::ptr::{GuestPtr, start_of, start_of_mut, wide_str};
+use nt_types::Ptr;
 use nt_types::abi::{
-    self, NmHdr, NmTbCustomDraw, NmTbDispInfoW, NmTbGetInfoTipW, NmTbHotItem, NmToolTipsCreated, NmToolbarW,
-    NmTtDispInfoW, Point, Size, TbAddBitmap, TbButton, TbButtonInfoW, TbInsertMark, TbMetrics,
+    self, CreateStructW, NmHdr, NmTbCustomDraw, NmTbDispInfoW, NmTbGetInfoTipW, NmTbHotItem, NmToolTipsCreated,
+    NmToolbarW, NmTtDispInfoW, Point, Size, TbAddBitmap, TbButton, TbButtonInfoW, TbInsertMark, TbMetrics,
 };
-use nt_types::{Ptr, SPtr};
+
+use crate::ctl::*;
+use crate::imagelist as il;
+use crate::imports as im;
 
 /// "ToolbarWindow32".
-pub(crate) const CLASS: [u16; 16] = [84, 111, 111, 108, 98, 97, 114, 87, 105, 110, 100, 111, 119, 51, 50, 0];
+pub(crate) const CLASS: &[u16] = &[84, 111, 111, 108, 98, 97, 114, 87, 105, 110, 100, 111, 119, 51, 50, 0];
 
 const TB_ENABLEBUTTON: u32 = 0x401;
 const TB_CHECKBUTTON: u32 = 0x402;
@@ -132,126 +134,139 @@ const TBIF_COMMAND: u32 = 0x20;
 const TBIF_SIZE: u32 = 0x40;
 const TBIF_BYINDEX: u32 = 0x8000_0000;
 
-const TBCDRF_NOEDGES: u64 = 0x1_0000;
-const TBCDRF_HILITEHOTTRACK: u64 = 0x2_0000;
-const TBCDRF_NOOFFSET: u64 = 0x4_0000;
-const TBCDRF_NOETCHEDEFFECT: u64 = 0x10_0000;
-const TBCDRF_NOBACKGROUND: u64 = 0x40_0000;
-const TBCDRF_USECDCOLORS: u64 = 0x80_0000;
+const TBCDRF_NOEDGES: u32 = 0x1_0000;
+const TBCDRF_HILITEHOTTRACK: u32 = 0x2_0000;
+const TBCDRF_NOOFFSET: u32 = 0x4_0000;
+const TBCDRF_NOETCHEDEFFECT: u32 = 0x10_0000;
+const TBCDRF_NOBACKGROUND: u32 = 0x40_0000;
+const TBCDRF_USECDCOLORS: u32 = 0x80_0000;
 
 const I_IMAGECALLBACK: i32 = -1;
-const HINST_COMMCTRL: u64 = u64::MAX;
+const HINST_COMMCTRL: Ptr = Ptr::MAX;
 
 /// NMTBDISPINFO's TBNF_IMAGE and TBNF_DI_SETITEM.
 const TBNF_IMAGE: u32 = 0x1;
 const TBNF_DI_SETITEM: u32 = 0x1000_0000;
 
+/// COLOR_3DLIGHT, a checked button's face.
+const COLOR_3DLIGHT: i32 = 22;
+
+/// The hot item changes for the mouse, or to none (HICF_*).
+const HICF_MOUSE: u32 = 0x1;
+const HICF_LEAVING: u32 = 0x20;
+
 nt_types::abi_struct! {
-    // Before, in slots after `S_FIRST` 4: `BUTTONS` + 0, `STRINGS` + 3 and
-    // `TOOLS` + 6 (3 slots each), `S_BTNSIZE` + 9, `S_BMPSIZE` + 10,
-    // `S_PADDING` + 11, `S_EXSTYLE` + 12, `S_IL` + 13, `S_IL_HOT` + 14,
-    // `S_IL_DIS` + 15, `S_IL_PRESSED` + 16, `S_IL_OWN` + 17, `S_TIP` + 18,
-    // `S_OWN_TIP` + 19, `S_HOT` + 20, `S_PRESSED` + 21, `S_ARROW` + 22,
-    // `S_INDENT` + 23, `S_SPACING` + 24, `S_ROWS` + 25, `S_STRUCT` + 26,
-    // `S_TEXTROWS` + 27, `S_DTFLAGS` + 28, `S_ANCHOR` + 29, `S_INSERTMARK` +
-    // 30, `S_INSERTCLR` + 31, `S_BUTTONWIDTH` + 32, `S_BARPAD` + 33,
-    // `S_NOTED` + 34, `S_SIZING` + 35 and `SLOTS` + 36.
     #[layout(size = 320, no_padding)]
-    /// The toolbar's block (`ctl.rs`): [`ControlCommon`], then the toolbar's
-    /// own fields in 8-byte slots as before. A program can reach it through
-    /// the window's extra bytes, so its size stays (D688 rule 3). It is
-    /// reached through `GuestPtr` projections and each field is read again
-    /// where it is used (D688 rule 1): the notifications and NM_CUSTOMDRAW go
-    /// to the parent, which may send messages back or destroy the toolbar.
+    /// The toolbar's block: [`ControlCommon`], then the toolbar's own fields in
+    /// 8-byte slots. A program can reach it through the window's extra bytes,
+    /// so its size stays (D688 rule 3).
     #[repr(C)]
-    struct Toolbar {
+    pub(crate) struct Toolbar {
         common: ControlCommon = 0,
-        /// The buttons ([`Button`]).
         buttons: ItemSlots = 32,
-        /// TB_ADDSTRING's strings: heap copies ([`ctl::dup`]).
+        /// TB_ADDSTRING's strings.
         strings: ItemSlots = 56,
         /// The tooltip's tools: their command ids.
         tools: ItemSlots = 80,
-        btn_size: u64 = 104,
-        bmp_size: u64 = 112,
-        padding: u64 = 120,
-        ex_style: u64 = 128,
-        il: u64 = 136,
-        il_hot: u64 = 144,
-        il_dis: u64 = 152,
-        il_pressed: u64 = 160,
+        btn_size: Slot<Pair> = 104,
+        bmp_size: Slot<Pair> = 112,
+        padding: Slot<Pair> = 120,
+        ex_style: Slot<u32> = 128,
+        images: Slot<HImageList> = 136,
+        hot_images: Slot<HImageList> = 144,
+        disabled_images: Slot<HImageList> = 152,
+        pressed_images: Slot<HImageList> = 160,
         /// The image list TB_ADDBITMAP made (destroyed with the toolbar).
-        il_own: u64 = 168,
-        tip: u64 = 176,
-        own_tip: u64 = 184,
-        /// The hot button as i64 (-1: none).
-        hot: u64 = 192,
-        /// The button the left button went down on, index + 1, and whether its
-        /// arrow part.
-        pressed: u64 = 200,
-        arrow: u64 = 208,
-        indent: u64 = 216,
-        spacing: u64 = 224,
-        rows: u64 = 232,
+        own_images: Slot<HImageList> = 168,
+        tip: Slot<Tip> = 176,
+        own_tip: Slot<bool> = 184,
+        /// The hot button.
+        hot: Slot<Option<usize>> = 192,
+        /// The button the left button went down on, and whether its arrow
+        /// part.
+        pressed: Slot<Option<usize>> = 200,
+        arrow: Slot<bool> = 208,
+        indent: Slot<i32> = 216,
+        spacing: Slot<Pair> = 224,
+        rows: Slot<u32> = 232,
         /// TB_BUTTONSTRUCTSIZE (0: TBBUTTON's).
-        button_struct: u64 = 240,
-        /// TB_SETMAXTEXTROWS + 1 (0: the default, one row).
-        text_rows: u64 = 248,
-        /// TB_SETDRAWTEXTFLAGS: the mask in the high half, the flags in the low.
-        dt_flags: u64 = 256,
-        anchor: u64 = 264,
-        insert_mark: u64 = 272,
-        insert_clr: u64 = 280,
-        button_width: u64 = 288,
-        bar_pad: u64 = 296,
-        noted: u64 = 304,
+        button_struct: Slot<usize> = 240,
+        /// TB_SETMAXTEXTROWS (none: the default, one row).
+        text_rows: Slot<Option<u32>> = 248,
+        dt_flags: Slot<TextFlags> = 256,
+        anchor: Slot<bool> = 264,
+        insert_mark: Slot<InsertMark> = 272,
+        insert_clr: Slot<u32> = 280,
+        button_width: Slot<u32> = 288,
+        bar_pad: Slot<Pair> = 296,
+        /// What the log has said is missing.
+        noted: Slot<u32> = 304,
         /// TB_AUTOSIZE is under way (its own WM_SIZE does not size again).
-        sizing: u64 = 312,
+        sizing: Slot<bool> = 312,
     }
 }
 
-type Block = GuestPtr<Toolbar>;
+/// Two signed 16-bit numbers that a message set, or none: 0 is none too, but
+/// for TB_SETMETRICS, whose zeros count.
+#[derive(Clone, Copy)]
+pub(crate) struct Pair(u64);
 
-/// Field `$f` of block `$b`; 0 without a block (as `ctl::get`).
-macro_rules! get {
-    ($b:expr, $f:ident) => {{
-        let b: Block = $b;
-        if b.is_null() { 0 } else { field!(b, Toolbar.$f).read() }
-    }};
+impl Word for Pair {
+    fn from_word(w: u64) -> Pair {
+        Pair(w)
+    }
+    fn word(self) -> u64 {
+        self.0
+    }
 }
 
-/// Set field `$f` of block `$b`; nothing without a block (as `ctl::set`).
-macro_rules! set {
-    ($b:expr, $f:ident, $v:expr) => {{
-        let b: Block = $b;
-        let v: u64 = $v;
-        if !b.is_null() {
-            field!(b, Toolbar.$f).write(v);
-        }
-    }};
+impl Pair {
+    fn given(lp: LParam) -> Pair {
+        Pair(lp.uint().into())
+    }
+
+    fn metric((x, y): (i32, i32)) -> Pair {
+        Pair(LResult::pair(x, y).wide() & 0xFFFF_FFFF | 1 << 40)
+    }
+
+    fn or(self, default: (i32, i32)) -> (i32, i32) {
+        if self.0 == 0 { default } else { LParam::number(self.0 as u32 as u64).point() }
+    }
 }
 
-/// Field `f` (a projection of block `b`, chosen at run time); 0 without a
-/// block, as [`get!`].
-fn get_at(b: Block, f: GuestPtr<u64>) -> u64 {
-    if b.is_null() { 0 } else { f.read() }
+/// TB_SETDRAWTEXTFLAGS: the `DT_*` flags `flags` replace the toolbar's own of
+/// `mask`.
+#[derive(Clone, Copy)]
+pub(crate) struct TextFlags {
+    mask: u32,
+    flags: u32,
 }
 
-/// Set field `f` of block `b`; nothing without a block, as [`set!`].
-fn set_at(b: Block, f: GuestPtr<u64>, v: u64) {
-    if !b.is_null() {
-        f.write(v);
+impl Word for TextFlags {
+    fn from_word(w: u64) -> TextFlags {
+        TextFlags { mask: (w >> 32) as u32, flags: w as u32 }
+    }
+    fn word(self) -> u64 {
+        u64::from(self.mask) << 32 | u64::from(self.flags)
+    }
+}
+
+/// TB_SETINSERTMARK's TBINSERTMARK; all zero is no button.
+#[derive(Clone, Copy)]
+pub(crate) struct InsertMark(TbInsertMark);
+
+impl Word for InsertMark {
+    fn from_word(w: u64) -> InsertMark {
+        InsertMark(TbInsertMark { button: (w as i32).wrapping_sub(1), flags: (w >> 32) as u32 })
+    }
+    fn word(self) -> u64 {
+        u64::from(self.0.button.wrapping_add(1) as u32) | u64::from(self.0.flags) << 32
     }
 }
 
 nt_types::abi_struct! {
-    // Before: `B_BITMAP` 0, `B_ID` 4, `B_STATE` 8, `B_STYLE` 9, `B_DATA` 16,
-    // `B_STRING` 24, `B_TEXT` 32, `B_CX` 40, `B_RECT` 44 and `BUTTON` 64.
     #[layout(size = 64, no_padding)]
-    /// A button (64 bytes): an item of the buttons' items block, which is
-    /// comctl32's own. Its first 32 bytes are TBBUTTON's layout, of which the
-    /// reserved bytes are never written (zero); [`tbbutton`] gives a program
-    /// the TBBUTTON with them zero, as before.
+    /// A button: an item of the buttons' items block, which is comctl32's own.
     #[repr(C)]
     #[derive(Clone, Copy)]
     pub(crate) struct Button {
@@ -266,12 +281,12 @@ nt_types::abi_struct! {
         /// Never written: zero.
         _reserved: [u8; 6] = 10,
         /// dwData.
-        data: u64 = 16,
+        data: Slot<LParam> = 16,
         /// iString as given: a string pool index, or a string ([`Button::text`]
         /// keeps a copy).
-        string: u64 = 24,
-        /// The button's own text (a copy), else 0 and the string pool's.
-        text: u64 = 32,
+        string: Slot<Ptr> = 24,
+        /// The button's own text, else none and the string pool's.
+        text: Slot<ItemText> = 32,
         /// TBBUTTONINFO's cx (0: none).
         cx: u32 = 40,
         rect: abi::Rect = 44,
@@ -280,1512 +295,1411 @@ nt_types::abi_struct! {
     }
 }
 
-type At = GuestPtr<Button>;
-
-fn block(h: u64) -> Block {
-    Block::new(ctl::block(h))
-}
-
-/// The buttons (of a block there is: an index the caller checked).
-fn buttons(b: Block) -> Items<Button> {
-    Items::new(field!(b, Toolbar.buttons))
-}
-
-/// How many buttons there are; 0 without a block.
-fn count(b: Block) -> usize {
-    if b.is_null() { 0 } else { buttons(b).len() }
-}
-
-/// The string pool (of a block there is).
-fn strings(b: Block) -> Items<u64> {
-    Items::new(field!(b, Toolbar.strings))
-}
-
-/// How many strings the pool has; 0 without a block.
-fn string_count(b: Block) -> usize {
-    if b.is_null() { 0 } else { strings(b).len() }
-}
-
-/// The tooltip's tools (of a block there is).
-fn tools(b: Block) -> Items<u64> {
-    Items::new(field!(b, Toolbar.tools))
-}
-
-fn pair(v: u64, default: (i32, i32)) -> (i32, i32) {
-    if v == 0 { default } else { (v as u16 as i16 as i32, (v >> 16) as u16 as i16 as i32) }
-}
-
-fn state(at: At) -> u8 {
-    field!(at, Button.state).read()
-}
-
-fn set_state(at: At, v: u8) {
-    field!(at, Button.state).write(v);
-}
-
-fn bstyle(at: At) -> u8 {
-    field!(at, Button.style).read()
-}
-
-/// The button's command id.
-fn cmd(at: At) -> u32 {
-    field!(at, Button.id).read()
-}
-
-fn data(at: At) -> u64 {
-    field!(at, Button.data).read()
-}
-
-fn rect(b: Block, i: usize) -> Rect {
-    ctl::read_rect(field!(buttons(b).at(i), Button.rect).addr())
-}
-
-fn abi_rect(r: Rect) -> abi::Rect {
-    abi::Rect { left: r.l, top: r.t, right: r.r, bottom: r.b }
-}
-
-/// The TBBUTTON of button `at`, as TB_GETBUTTON and NMTOOLBAR give it: its
-/// fields, the reserved bytes zero.
-fn tbbutton(at: At) -> TbButton {
-    TbButton {
-        bitmap: field!(at, Button.bitmap).read(),
-        id_command: cmd(at) as i32,
-        state: state(at),
-        style: bstyle(at),
-        reserved: Default::default(),
-        data: nt_types::narrow(data(at)),
-        string: nt_types::narrow(field!(at, Button.string).read()),
+impl Button {
+    fn is(&self, state: u8) -> bool {
+        self.state & state != 0
     }
-}
 
-/// Button `i`'s text: its own, or the string pool's entry iString.
-fn text(b: Block, i: usize) -> u64 {
-    let at = buttons(b).at(i);
-    let own = field!(at, Button.text).read();
-    if own != 0 {
-        return own;
+    fn has(&self, style: u8) -> bool {
+        self.style & style != 0
     }
-    let s = field!(at, Button.string).read() as i64;
-    let pool = strings(b);
-    if s >= 0 && (s as usize) < pool.len() { pool.at(s as usize).read() } else { 0 }
-}
 
-fn bitmap_size(b: Block) -> (i32, i32) {
-    let l = get!(b, il);
-    if l != 0 {
-        let (mut cx, mut cy) = (0i32, 0i32);
-        if il::ImageList_GetIconSize(
-            nt_types::narrow(l),
-            nt_types::narrow(ptr::addr_of(&mut cx)),
-            nt_types::narrow(ptr::addr_of(&mut cy)),
-        ) != 0
-        {
-            return (cx, cy);
+    fn rect(&self) -> Rect {
+        from_abi(self.rect)
+    }
+
+    fn hidden(&self) -> bool {
+        self.is(tb::TBSTATE_HIDDEN)
+    }
+
+    /// Can it be pressed?
+    fn usable(&self) -> bool {
+        !self.has(tb::BTNS_SEP) && self.is(tb::TBSTATE_ENABLED)
+    }
+
+    /// The program's TBBUTTON, whose string is copied when it is a pointer
+    /// rather than an index.
+    fn given(t: TbButton, ansi: bool) -> Button {
+        let s = t.string;
+        let is_pointer = s > 0xFFFF && s as i64 > 0;
+        let text = if is_pointer { ItemText::copy(GuestPtr::new(nt_types::wide(s)), ansi) } else { ItemText::NONE };
+        Button {
+            bitmap: t.bitmap,
+            id: t.id_command as u32,
+            state: t.state,
+            style: t.style,
+            _reserved: [0; 6],
+            data: Slot::new(LParam::new(t.data)),
+            string: Slot::new(s),
+            text: Slot::new(text),
+            cx: 0,
+            rect: abi::Rect::default(),
+            _pad: 0,
         }
     }
-    pair(get!(b, bmp_size), tb::BITMAP_SIZE)
-}
 
-fn labels_on(b: Block) -> bool {
-    get!(b, text_rows) != 1
-}
-
-/// The widest label shown and the text height.
-fn label_size(h: u64, b: Block, m: &Metrics) -> (i32, i32) {
-    if !labels_on(b) {
-        return (0, 0);
-    }
-    let font = ctl::font(b.addr());
-    let mut w = 0;
-    for i in 0..count(b) {
-        let bt = button_of(h, b, i, false);
-        if tb::shows_text(m, &tb::Button { text: 1, ..bt }) {
-            let s = text(b, i);
-            w = w.max(ctl::extent(h, font, s, ctl::len(s)).0);
+    /// Its TBBUTTON, as TB_GETBUTTON and NMTOOLBAR give it: the reserved bytes
+    /// zero.
+    fn tbbutton(&self) -> TbButton {
+        TbButton {
+            bitmap: self.bitmap,
+            id_command: self.id as i32,
+            state: self.state,
+            style: self.style,
+            reserved: Default::default(),
+            data: self.data.get().raw(),
+            string: self.string.get(),
         }
     }
-    if w == 0 { (0, 0) } else { (w, ctl::font_height(h, font)) }
 }
 
-/// Button `i` as the layout sees it (`measure`: its label's width).
-fn button_of(h: u64, b: Block, i: usize, measure: bool) -> tb::Button {
-    let at = buttons(b).at(i);
-    let s = text(b, i);
-    let w = if measure && labels_on(b) && ctl::len(s) > 0 {
-        ctl::extent(h, ctl::font(b.addr()), s, ctl::len(s)).0.max(1)
-    } else {
-        0
-    };
-    tb::Button {
-        style: bstyle(at),
-        state: state(at),
-        bitmap: field!(at, Button.bitmap).read(),
-        cx: field!(at, Button.cx).read() as i32,
-        text: w,
+/// `CDDS_ITEM` stages of a toolbar's NM_CUSTOMDRAW: the button as it is asked
+/// about, and the answer.
+struct Stage {
+    item: Drawn,
+    answer: u32,
+}
+
+impl Stage {
+    fn says(&self, flag: u32) -> bool {
+        self.answer & flag != 0
     }
 }
 
-fn metrics(h: u64, b: Block) -> Metrics {
-    let mut m = Metrics {
-        width: ctl::client(h).width(),
-        style: ctl::style(h),
-        ex_style: get!(b, ex_style) as u32,
-        button: (0, 0),
-        bitmap: bitmap_size(b),
-        padding: pair(get!(b, padding), tb::PADDING),
-        indent: get!(b, indent) as i32,
-        spacing: pair(get!(b, spacing), (0, 0)),
-        labels: labels_on(b),
-    };
-    let label = label_size(h, b, &m);
-    m.button = tb::button_size(
-        pair(get!(b, btn_size), tb::BUTTON_SIZE),
-        m.bitmap,
-        m.padding,
-        m.style & tb::TBSTYLE_LIST != 0,
-        label,
-    );
-    m
-}
+impl Ctl<Toolbar> {
+    fn buttons(self) -> Items<Button> {
+        Items::new(field!(self.block, Toolbar.buttons))
+    }
 
-/// Lay the buttons out again, and the tooltip's tools (one a shown
-/// button, its id the command id).
-fn relayout(h: u64, b: Block) {
-    let m = metrics(h, b);
-    let (rows, _, _) = tb::layout(&m, count(b), &|i| button_of(h, b, i, true), &mut |i, r| {
-        ctl::write_rect(field!(buttons(b).at(i), Button.rect).addr(), r)
-    });
-    set!(b, rows, u64::from(rows));
-    let tip = get!(b, tip);
-    if tip != 0 {
-        let t = tools(b);
-        for k in 0..t.len() {
-            ctl::del_tool(tip, h, t.at(k).read());
+    fn strings(self) -> Items<Slot<ItemText>> {
+        Items::new(field!(self.block, Toolbar.strings))
+    }
+
+    fn tools(self) -> Items<u32> {
+        Items::new(field!(self.block, Toolbar.tools))
+    }
+
+    /// A button's text: its own, or the string pool's entry iString.
+    fn text(self, button: &Button) -> ItemText {
+        let own = button.text.get();
+        if !own.is_none() {
+            return own;
         }
-        t.clear();
-        let a = buttons(b);
-        for i in 0..a.len() {
-            let at = a.at(i);
-            if bstyle(at) & tb::BTNS_SEP != 0 || state(at) & tb::TBSTATE_HIDDEN != 0 {
+        let s = nt_types::wide(button.string.get()) as usize;
+        self.strings().get(s).map_or(ItemText::NONE, |s| s.get())
+    }
+
+    fn bitmap_size(self) -> (i32, i32) {
+        match get!(self, Toolbar.images).image_size() {
+            (0, 0) => get!(self, Toolbar.bmp_size).or(tb::BITMAP_SIZE),
+            size => size,
+        }
+    }
+
+    fn padding(self) -> (i32, i32) {
+        get!(self, Toolbar.padding).or(tb::PADDING)
+    }
+
+    fn labels_on(self) -> bool {
+        get!(self, Toolbar.text_rows) != Some(0)
+    }
+
+    /// The widest label shown and the text height.
+    fn label_size(self, m: &Metrics) -> (i32, i32) {
+        if !self.labels_on() {
+            return (0, 0);
+        }
+        let font = self.font();
+        let widths = self.buttons().places().map(GuestPtr::read).map(|button| {
+            let shown = tb::shows_text(m, &tb::Button { text: 1, ..self.measured(&button, false) });
+            if shown { self.extent(font, self.text(&button).chars()).0 } else { 0 }
+        });
+        match widths.fold(0, i32::max) {
+            0 => (0, 0),
+            w => (w, self.font_height(font)),
+        }
+    }
+
+    /// A button as the layout sees it (`label`: with its label's width).
+    fn measured(self, button: &Button, label: bool) -> tb::Button {
+        let s = self.text(button).chars();
+        let measure = label && self.labels_on() && !s.is_empty();
+        tb::Button {
+            style: button.style,
+            state: button.state,
+            bitmap: button.bitmap,
+            cx: button.cx as i32,
+            text: if measure { self.extent(self.font(), s).0.max(1) } else { 0 },
+        }
+    }
+
+    fn metrics(self) -> Metrics {
+        let mut m = Metrics {
+            width: self.client().width(),
+            style: self.style(),
+            ex_style: get!(self, Toolbar.ex_style),
+            button: (0, 0),
+            bitmap: self.bitmap_size(),
+            padding: self.padding(),
+            indent: get!(self, Toolbar.indent),
+            spacing: get!(self, Toolbar.spacing).or((0, 0)),
+            labels: self.labels_on(),
+        };
+        let label = self.label_size(&m);
+        let size = get!(self, Toolbar.btn_size).or(tb::BUTTON_SIZE);
+        m.button = tb::button_size(size, m.bitmap, m.padding, m.style & tb::TBSTYLE_LIST != 0, label);
+        m
+    }
+
+    /// The rows, width and height of the buttons laid out as `m` says; `put`
+    /// gets each button's place.
+    fn laid_out(self, m: &Metrics, put: &mut dyn FnMut(usize, Rect)) -> (u32, i32, i32) {
+        let buttons = self.buttons();
+        tb::layout(m, buttons.len(), &|i| self.measured(&buttons.at(i).read(), true), put)
+    }
+
+    /// Lay the buttons out again, and the tooltip's tools (one a shown
+    /// button, its id the command id).
+    fn relayout(self) -> Alive {
+        let buttons = self.buttons();
+        let (rows, _, _) =
+            self.laid_out(&self.metrics(), &mut |i, r| field!(buttons.at(i), Button.rect).set(to_abi(r)));
+        set!(self, Toolbar.rows, rows);
+        let tip = get!(self, Toolbar.tip);
+        if tip.is_none() {
+            return Ok(());
+        }
+        for k in 0.. {
+            let Some(id) = self.tools().get(k) else { break };
+            tip.remove_tool(self.window, id.into());
+            self.alive()?;
+        }
+        self.tools().clear();
+        for i in 0.. {
+            let Some(button) = self.buttons().get(i) else { break };
+            if button.has(tb::BTNS_SEP) || button.hidden() {
                 continue;
             }
-            let id = u64::from(cmd(at));
-            ctl::set_tool(tip, h, id, rect(b, i), true);
-            if let Some(p) = t.insert(t.len()) {
-                p.write(id);
+            tip.add_tool(self.window, button.id.into(), button.rect());
+            self.alive()?;
+            if let Some(at) = self.tools().insert(self.tools().len()) {
+                at.write(button.id);
             }
         }
+        Ok(())
     }
-}
 
-fn changed(h: u64, b: Block) {
-    relayout(h, b);
-    ctl::redraw(h);
-}
-
-fn index_of(b: Block, id: u64) -> Option<usize> {
-    (0..count(b)).find(|&i| cmd(buttons(b).at(i)) == id as u32)
-}
-
-/// TB_AUTOSIZE: unless CCS_NORESIZE, the height of the rows and, unless
-/// CCS_NOPARENTALIGN, the parent's width at its top or bottom (Learn,
-/// "Common Control Styles").
-fn autosize(h: u64, b: Block) {
-    if get!(b, sizing) != 0 {
-        return;
+    fn changed(self) -> Alive {
+        self.relayout()?;
+        self.redraw();
+        Ok(())
     }
-    set!(b, sizing, 1);
-    fit(h, b);
-    set!(b, sizing, 0);
-}
 
-fn fit(h: u64, b: Block) {
-    relayout(h, b);
-    let style = ctl::style(h);
-    if style & tb::CCS_NORESIZE != 0 {
-        return;
+    /// The button with the command id `id`.
+    fn index_of(self, id: u32) -> Option<usize> {
+        self.buttons().places().position(|at| field!(at, Button.id).get() == id)
     }
-    let m = metrics(h, b);
-    let ch = tb::height(&m, get!(b, rows) as u32);
-    let mut r = [0i32, 0, 0, ch];
-    im::AdjustWindowRectEx(ptr::addr_of(&mut r), style, 0, im::GetWindowLongW(h, GWL_EXSTYLE));
-    let wh = r[3] - r[1];
-    let parent = im::GetParent(h);
-    if style & tb::CCS_NOPARENTALIGN != 0 || parent == 0 {
-        let mut w = [0i32; 4];
-        im::GetWindowRect(h, ptr::addr_of(&mut w));
-        // SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE.
-        im::SetWindowPos(h, 0, 0, 0, w[2] - w[0], wh, 0x2 | 0x4 | 0x10);
-    } else {
-        let pc = ctl::client(parent);
-        let y = if style & 3 == 3 { pc.b - wh } else { 0 };
-        im::SetWindowPos(h, 0, 0, y, pc.width(), wh, 0x4 | 0x10);
-    }
-    relayout(h, b);
-}
 
-// ------------------------------------------------------------ buttons in and out
+    /// The place of the button with the command id in wParam.
+    fn named(self, wp: WParam) -> Option<GuestPtr<Button>> {
+        self.index_of(wp.uint()).map(|i| self.buttons().at(i))
+    }
 
-/// The program's TBBUTTON at `p` into the new button at `at`: its fields
-/// (not the reserved bytes), as before.
-fn read_tbbutton(at: At, p: GuestPtr<TbButton>, ansi: bool) {
-    let t = p.read();
-    field!(at, Button.bitmap).write(t.bitmap);
-    field!(at, Button.id).write(t.id_command as u32);
-    set_state(at, t.state);
-    field!(at, Button.style).write(t.style);
-    field!(at, Button.data).write(nt_types::wide(t.data));
-    let s = t.string;
-    field!(at, Button.string).write(nt_types::wide(s));
-    // A pointer rather than an index: the button keeps a copy.
-    if s > 0xFFFF && s as i64 > 0 {
-        field!(at, Button.text).write(ctl::dup(nt_types::wide(s), ansi));
-    }
-}
-
-/// The stride of a program's TBBUTTON array (TB_BUTTONSTRUCTSIZE).
-fn struct_size(b: Block) -> u64 {
-    match get!(b, button_struct) {
-        0 => size_of::<TbButton>() as u64,
-        n => n,
-    }
-}
-
-fn insert(h: u64, b: Block, at_index: usize, n: usize, array: u64, ansi: bool) -> u64 {
-    if array == 0 {
-        return 0;
-    }
-    let a = buttons(b);
-    let size = struct_size(b) as usize;
-    for k in 0..n {
-        let Some(at) = a.insert(at_index + k) else { return 0 };
-        read_tbbutton(at, GuestPtr::<u8>::new(array).add(size * k).cast(), ansi);
-    }
-    // The hot and pressed indexes move.
-    let hot = get!(b, hot) as i64;
-    if hot >= at_index as i64 {
-        set!(b, hot, (hot + n as i64) as u64);
-    }
-    set!(b, pressed, 0);
-    changed(h, b);
-    1
-}
-
-fn delete(h: u64, b: Block, i: usize) -> u64 {
-    if i >= count(b) {
-        return 0;
-    }
-    let a = buttons(b);
-    // TBN_DELETINGBUTTON is not sent (D440); the button's copy goes.
-    ctl::free_text(field!(a.at(i), Button.text).read());
-    a.remove(i);
-    set!(b, hot, u64::MAX);
-    set!(b, pressed, 0);
-    changed(h, b);
-    1
-}
-
-/// TB_ADDSTRING: a resource string (its first character separates the
-/// strings), or a list of strings ending with an empty one; the index of
-/// the first (Learn).
-fn add_strings(b: Block, inst: u64, p: u64, ansi: bool) -> u64 {
-    let first = string_count(b) as u64;
-    if inst != 0 {
-        let mut buf = [0u16; 1024];
-        let n = im::LoadStringW(inst, p as u32, buf.as_mut_ptr() as u64, 1024);
-        if n <= 1 {
-            return u64::MAX;
+    /// TB_AUTOSIZE: unless CCS_NORESIZE, the height of the rows and, unless
+    /// CCS_NOPARENTALIGN, the parent's width at its top or bottom (Learn,
+    /// "Common Control Styles").
+    fn autosize(self) -> Alive {
+        if field!(self.block, Toolbar.sizing).swap(true) {
+            return Ok(());
         }
-        let n = n as usize;
-        let sep = buf[0];
-        let mut start = 1;
-        let pool = strings(b);
-        for k in 1..=n {
-            if k == n || buf[k] == sep {
-                let mut piece = [0u16; 1024];
-                piece[..k - start].copy_from_slice(&buf[start..k]);
-                if let Some(at) = pool.insert(pool.len()) {
-                    at.write(ctl::dup(piece.as_ptr() as u64, false));
-                }
-                start = k + 1;
+        self.fit()?;
+        set!(self, Toolbar.sizing, false);
+        Ok(())
+    }
+
+    fn fit(self) -> Alive {
+        self.relayout()?;
+        if self.has(tb::CCS_NORESIZE) {
+            return Ok(());
+        }
+        let rows = tb::height(&self.metrics(), get!(self, Toolbar.rows));
+        let height = self.window_size(Rect { l: 0, t: 0, r: 0, b: rows }).height();
+        let parent = self.parent_window();
+        if self.has(tb::CCS_NOPARENTALIGN) || parent.is_null() {
+            // SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE.
+            self.place(Hwnd::NULL, Rect { l: 0, t: 0, r: self.bounds().width(), b: height }, 0x2 | 0x4 | 0x10);
+        } else {
+            let c = parent.client();
+            // CCS_BOTTOM.
+            let t = if self.style() & 3 == 3 { c.b - height } else { 0 };
+            self.place(Hwnd::NULL, Rect { l: 0, t, r: c.width(), b: t + height }, 0x4 | 0x10);
+        }
+        self.alive()?;
+        self.relayout()
+    }
+
+    // -------------------------------------------------------- buttons in and out
+
+    /// `n` TBBUTTONs of the program's `array` in before button `i`, each
+    /// TB_BUTTONSTRUCTSIZE bytes after the one before.
+    fn insert(self, i: usize, n: usize, array: GuestPtr<TbButton>, ansi: bool) -> Alive<bool> {
+        if array.is_null() {
+            return Ok(false);
+        }
+        let stride = match get!(self, Toolbar.button_struct) {
+            0 => size_of::<TbButton>(),
+            n => n,
+        };
+        for k in 0..n {
+            let Some(at) = self.buttons().insert(i + k) else { return Ok(false) };
+            at.write(Button::given(array.cast::<u8>().add(stride * k).cast().read(), ansi));
+        }
+        // The hot and pressed indexes move.
+        let hot = get!(self, Toolbar.hot);
+        set!(self, Toolbar.hot, hot.map(|h| if h >= i { h + n } else { h }));
+        set!(self, Toolbar.pressed, None);
+        self.changed()?;
+        Ok(true)
+    }
+
+    fn delete(self, i: usize) -> Alive<bool> {
+        let Some(button) = self.buttons().get(i) else { return Ok(false) };
+        // TBN_DELETINGBUTTON is not sent (D440); the button's copy goes.
+        self.buttons().remove(i);
+        button.text.get().free();
+        set!(self, Toolbar.hot, None);
+        set!(self, Toolbar.pressed, None);
+        self.changed()?;
+        Ok(true)
+    }
+
+    /// `s` for the end of the string pool.
+    fn add_string(self, s: ItemText) {
+        match self.strings().insert(self.strings().len()) {
+            Some(at) => at.set(s),
+            None => s.free(),
+        }
+    }
+
+    /// TB_ADDSTRING: a resource string (its first character separates the
+    /// strings), or a list of strings ending with an empty one; the index of
+    /// the first (Learn).
+    fn add_strings(self, module: HModule, lp: LParam, ansi: bool) -> Option<usize> {
+        let first = self.strings().len();
+        if !module.is_null() {
+            let mut buf = [0u16; 1024];
+            let n = im::LoadStringW(module, lp.uint(), start_of_mut(&mut buf), 1024);
+            let (sep, rest) = buf.get(..usize::try_from(n).ok()?)?.split_first()?;
+            if rest.is_empty() {
+                return None;
             }
+            for piece in rest.split(|c| c == sep) {
+                self.add_string(ItemText::of(piece));
+            }
+            return Some(first);
         }
-        return first;
-    }
-    if p == 0 {
-        return u64::MAX;
-    }
-    let pool = strings(b);
-    let mut s = p;
-    loop {
-        let (n, unit) = if ansi { (ptr::strlen(s), 1) } else { (ptr::wcslen(s), 2) };
-        if n == 0 {
-            break;
+        let mut s: GuestPtr<u16> = lp.ptr();
+        if s.is_null() {
+            return None;
         }
-        if let Some(at) = pool.insert(pool.len()) {
-            at.write(ctl::dup(s, ansi));
+        loop {
+            // The string's length, its NUL included.
+            let len = 1 + if ansi { guest_common::ptr::strlen(s.addr()) } else { wide_str(s).len() };
+            if len == 1 {
+                return Some(first);
+            }
+            self.add_string(ItemText::copy(s, ansi));
+            s = if ansi { s.cast::<u8>().add(len).cast() } else { s.add(len) };
         }
-        s += unit * (n as u64 + 1);
     }
-    first
-}
 
-/// TB_ADDBITMAP: images from a bitmap handle (hInst NULL, nID the
-/// HBITMAP) into the toolbar's own image list; the index of the first.
-fn add_bitmap(h: u64, b: Block, count: u64, p: u64) -> u64 {
-    if p == 0 {
-        return u64::MAX;
+    /// The log says once that the toolbar lacks `what`.
+    fn note(self, bit: u32, words: &[&[u8]]) {
+        let noted = field!(self.block, Toolbar.noted);
+        if noted.get() & bit == 0 {
+            noted.set(noted.get() | bit);
+            crate::log(words);
+        }
     }
-    let TbAddBitmap { hinst: inst, id } = GuestPtr::<TbAddBitmap>::new(p).read();
-    if inst != 0 {
-        // HINST_COMMCTRL's standard bitmaps and a module's bitmap resource
-        // are not drawn (D440).
-        if get!(b, noted) & 1 == 0 {
-            set!(b, noted, get!(b, noted) | 1);
-            let what: &[u8] = if inst == nt_types::narrow(HINST_COMMCTRL) {
+
+    fn limited(self, bit: u32, what: &[u8]) {
+        self.note(bit, &[b"comctl32: toolbar ", what, b" is not implemented (D440)"]);
+    }
+
+    /// TB_ADDBITMAP: `count` images from a bitmap handle (hInst NULL, nID the
+    /// HBITMAP) into the toolbar's own image list; the index of the first.
+    fn add_bitmap(self, count: i32, from: TbAddBitmap) -> Alive<i32> {
+        let is_bitmap = from.hinst == 0;
+        if !is_bitmap {
+            // HINST_COMMCTRL's standard bitmaps and a module's bitmap resource
+            // are not drawn (D440).
+            let what: &[u8] = if from.hinst == HINST_COMMCTRL {
                 b"the standard bitmaps (HINST_COMMCTRL)"
             } else {
                 b"a bitmap resource"
             };
-            crate::log(&[b"comctl32: toolbar TB_ADDBITMAP of ", what, b" adds blank images (D440)"]);
+            self.note(1, &[b"comctl32: toolbar TB_ADDBITMAP of ", what, b" adds blank images (D440)"]);
         }
-    }
-    let (bw, bh) = bitmap_size(b);
-    let mut list = get!(b, il_own);
-    if list == 0 {
-        list = il::ImageList_Create(bw, bh, 0x20 | 0x1, 8, 8);
-        set!(b, il_own, list);
-        if get!(b, il) == 0 {
-            set!(b, il, list);
+        let (cx, cy) = self.bitmap_size();
+        let mut images = get!(self, Toolbar.own_images);
+        if images.is_null() {
+            // ILC_COLOR32 | ILC_MASK.
+            images = il::ImageList_Create(cx, cy, 0x20 | 0x1, 8, 8);
+            set!(self, Toolbar.own_images, images);
+            if get!(self, Toolbar.images).is_null() {
+                set!(self, Toolbar.images, images);
+            }
         }
-    }
-    let first = il::ImageList_GetImageCount(nt_types::narrow(list)).max(0) as u64;
-    if inst == 0 && id != 0 {
-        il::ImageList_AddMasked(nt_types::narrow(list), id, 0xC0C0C0);
-    } else {
-        // Blank images keep the indexes the program counts on.
-        let blank = im::CreateBitmap(bw * count.max(1) as i32, bh, 1, 32, 0);
-        il::ImageList_Add(nt_types::narrow(list), nt_types::narrow(blank), 0);
-        im::DeleteObject(blank);
-    }
-    changed(h, b);
-    first
-}
-
-fn set_state_bit(h: u64, b: Block, id: u64, bit: u8, on: bool) -> u64 {
-    let Some(i) = index_of(b, id) else { return 0 };
-    let at = buttons(b).at(i);
-    let old = state(at);
-    let new = if on { old | bit } else { old & !bit };
-    // Checking a button of a check group unchecks its group's others.
-    if bit == tb::TBSTATE_CHECKED && on && bstyle(at) & tb::BTNS_GROUP != 0 {
-        uncheck_group(b, i);
-    }
-    set_state(at, new);
-    if (old ^ new) & tb::TBSTATE_HIDDEN != 0 {
-        changed(h, b);
-    } else {
-        ctl::redraw_rect(h, rect(b, i));
-    }
-    1
-}
-
-/// The group of check button `i` (adjacent BTNS_GROUP buttons): every
-/// other button unchecked.
-fn uncheck_group(b: Block, i: usize) {
-    let a = buttons(b);
-    let in_group = |k: usize| bstyle(a.at(k)) & tb::BTNS_GROUP != 0 && bstyle(a.at(k)) & tb::BTNS_SEP == 0;
-    let mut lo = i;
-    while lo > 0 && in_group(lo - 1) {
-        lo -= 1;
-    }
-    let mut hi = i;
-    while hi + 1 < a.len() && in_group(hi + 1) {
-        hi += 1;
-    }
-    for k in (lo..=hi).filter(|&k| k != i) {
-        let at = a.at(k);
-        set_state(at, state(at) & !tb::TBSTATE_CHECKED);
-    }
-}
-
-fn is_state(b: Block, id: u64, bit: u8) -> u64 {
-    match index_of(b, id) {
-        Some(i) => u64::from(state(buttons(b).at(i)) & bit != 0),
-        None => 0,
-    }
-}
-
-type Info = GuestPtr<TbButtonInfoW>;
-
-/// TBBUTTONINFO's button: by index under TBIF_BYINDEX, else by command.
-fn info_index(b: Block, wp: u64, p: Info) -> Option<usize> {
-    if p.is_null() || field!(p, TbButtonInfoW.cb_size).read() < size_of::<TbButtonInfoW>() as u32 {
-        return None;
-    }
-    let mask = field!(p, TbButtonInfoW.mask).read();
-    if mask & TBIF_BYINDEX != 0 { ((wp as usize) < count(b)).then_some(wp as usize) } else { index_of(b, wp) }
-}
-
-/// The fields the mask names, each its own store as before (D688 rule
-/// 10).
-fn get_info(b: Block, i: usize, p: Info, ansi: bool) {
-    let at = buttons(b).at(i);
-    let mask = field!(p, TbButtonInfoW.mask).read();
-    if mask & TBIF_COMMAND != 0 {
-        field!(p, TbButtonInfoW.id_command).write(cmd(at) as i32);
-    }
-    if mask & TBIF_IMAGE != 0 {
-        field!(p, TbButtonInfoW.image).write(field!(at, Button.bitmap).read());
-    }
-    if mask & TBIF_STATE != 0 {
-        field!(p, TbButtonInfoW.state).write(state(at));
-    }
-    if mask & TBIF_STYLE != 0 {
-        field!(p, TbButtonInfoW.style).write(bstyle(at));
-    }
-    if mask & TBIF_SIZE != 0 {
-        field!(p, TbButtonInfoW.cx).write(rect(b, i).width() as u16);
-    }
-    if mask & TBIF_LPARAM != 0 {
-        field!(p, TbButtonInfoW.lparam).write(nt_types::narrow(data(at)));
-    }
-    if mask & TBIF_TEXT != 0 {
-        ctl::put(
-            nt_types::wide(field!(p, TbButtonInfoW.text).read()),
-            field!(p, TbButtonInfoW.cch_text).read(),
-            text(b, i),
-            ansi,
-        );
-    }
-}
-
-fn set_info(h: u64, b: Block, i: usize, p: Info, ansi: bool) {
-    let at = buttons(b).at(i);
-    let mask = field!(p, TbButtonInfoW.mask).read();
-    if mask & TBIF_COMMAND != 0 {
-        field!(at, Button.id).write(field!(p, TbButtonInfoW.id_command).read() as u32);
-    }
-    if mask & TBIF_IMAGE != 0 {
-        field!(at, Button.bitmap).write(field!(p, TbButtonInfoW.image).read());
-    }
-    if mask & TBIF_STATE != 0 {
-        set_state(at, field!(p, TbButtonInfoW.state).read());
-    }
-    if mask & TBIF_STYLE != 0 {
-        field!(at, Button.style).write(field!(p, TbButtonInfoW.style).read());
-    }
-    if mask & TBIF_SIZE != 0 {
-        field!(at, Button.cx).write(u32::from(field!(p, TbButtonInfoW.cx).read()));
-    }
-    if mask & TBIF_LPARAM != 0 {
-        field!(at, Button.data).write(nt_types::wide(field!(p, TbButtonInfoW.lparam).read()));
-    }
-    if mask & TBIF_TEXT != 0 {
-        ctl::free_text(field!(at, Button.text).read());
-        field!(at, Button.text).write(ctl::dup(nt_types::wide(field!(p, TbButtonInfoW.text).read()), ansi));
-    }
-    changed(h, b);
-}
-
-// ------------------------------------------------------------ drawing
-
-fn custom_state(b: Block, i: usize, at: At) -> u32 {
-    let s = state(at);
-    let mut v = 0;
-    if s & tb::TBSTATE_CHECKED != 0 {
-        v |= CDIS_CHECKED;
-    }
-    if s & tb::TBSTATE_PRESSED != 0 {
-        v |= CDIS_SELECTED;
-    }
-    if s & tb::TBSTATE_ENABLED == 0 {
-        v |= CDIS_DISABLED;
-    }
-    if s & tb::TBSTATE_INDETERMINATE != 0 {
-        v |= CDIS_INDETERMINATE;
-    }
-    if s & tb::TBSTATE_MARKED != 0 {
-        v |= CDIS_MARKED;
-    }
-    if get!(b, hot) == i as u64 {
-        v |= CDIS_HOT;
-    }
-    v
-}
-
-/// The image index of button `i`: its iBitmap, or what TBN_GETDISPINFO
-/// answers for I_IMAGECALLBACK.
-fn image_of(h: u64, b: Block, i: usize) -> i32 {
-    let at = buttons(b).at(i);
-    let img = field!(at, Button.bitmap).read();
-    if img != I_IMAGECALLBACK {
-        return img;
-    }
-    let mut nm = NmTbDispInfoW {
-        mask: TBNF_IMAGE,
-        id_command: cmd(at) as i32,
-        lparam: nt_types::narrow(data(at)),
-        image: -1,
-        ..Default::default()
-    };
-    let p = GuestPtr::of(&mut nm);
-    ctl::notify(h, p.addr(), TBN_GETDISPINFOW);
-    let got = field!(p, NmTbDispInfoW.image).read();
-    // The button found again: the parent may have added or removed
-    // buttons while it answered, moving them.
-    if field!(p, NmTbDispInfoW.mask).read() & TBNF_DI_SETITEM != 0 && i < count(b) {
-        field!(buttons(b).at(i), Button.bitmap).write(got);
-    }
-    got
-}
-
-type Cd = GuestPtr<NmTbCustomDraw>;
-
-fn draw_button(h: u64, b: Block, hdc: u64, m: &Metrics, i: usize, nm: Cd, item_draw: bool) {
-    let at = buttons(b).at(i);
-    let r = rect(b, i);
-    let (s, st) = (state(at), bstyle(at));
-    if s & tb::TBSTATE_HIDDEN != 0 || r.is_empty() {
-        return;
-    }
-    let flat = m.style & tb::TBSTYLE_FLAT != 0;
-    if st & tb::BTNS_SEP != 0 {
-        if flat {
-            let x = r.l + r.width() / 2 - 1;
-            ctl::line(hdc, x, r.t + 1, x, r.b - 1, COLOR_BTNSHADOW);
-            ctl::line(hdc, x + 1, r.t + 1, x + 1, r.b - 1, COLOR_BTNHIGHLIGHT);
-        }
-        return;
-    }
-    let cstate = custom_state(b, i, at);
-    let (id0, data0) = (cmd(at), data(at));
-    // NMTBCUSTOMDRAW's colours, filled with the defaults first: field
-    // stores, the rest keeping what the stage before left (D688 rule 10).
-    field!(nm, NmTbCustomDraw.clr_text).write(im::GetSysColor(COLOR_BTNTEXT));
-    field!(nm, NmTbCustomDraw.clr_text_highlight).write(im::GetSysColor(COLOR_HIGHLIGHTTEXT));
-    field!(nm, NmTbCustomDraw.clr_btn_face).write(im::GetSysColor(COLOR_BTNFACE));
-    field!(nm, NmTbCustomDraw.clr_btn_highlight).write(im::GetSysColor(COLOR_BTNHIGHLIGHT));
-    field!(nm, NmTbCustomDraw.clr_highlight_hot_track).write(im::GetSysColor(COLOR_HIGHLIGHT));
-    field!(nm, NmTbCustomDraw.string_bk_mode).write(TRANSPARENT);
-    let mut answer = 0;
-    if item_draw {
-        answer = ctl::custom_draw(h, nm.addr(), CDDS_ITEM | CDDS_PREPAINT, hdc, r, u64::from(id0), cstate, data0);
-        if answer & CDRF_SKIPDEFAULT != 0 {
-            return;
-        }
-    }
-    let enabled = s & tb::TBSTATE_ENABLED != 0;
-    let pressed = s & tb::TBSTATE_PRESSED != 0;
-    let checked = s & tb::TBSTATE_CHECKED != 0;
-    let hot = cstate & CDIS_HOT != 0 && enabled;
-    let bt = button_of(h, b, i, true);
-    let split = tb::split_arrow(m, &bt);
-    let face = if split { Rect { r: r.r - tb::DROPDOWN, ..r } } else { r };
-    if answer & TBCDRF_USECDCOLORS != 0 && answer & TBCDRF_NOBACKGROUND == 0 {
-        let c = if hot && answer & TBCDRF_HILITEHOTTRACK != 0 {
-            field!(nm, NmTbCustomDraw.clr_highlight_hot_track).read()
+        let first = images.count();
+        let bitmap = HBitmap::from_wide(nt_types::wide(from.id));
+        if is_bitmap && !bitmap.is_null() {
+            il::ImageList_AddMasked(images, bitmap, 0xC0C0C0);
         } else {
-            field!(nm, NmTbCustomDraw.clr_btn_face).read()
+            // Blank images keep the indexes the program counts on.
+            let blank = Own::new(im::CreateBitmap(cx * count, cy, 1, 32, GuestPtr::null()));
+            il::ImageList_Add(images, blank.get(), HBitmap::NULL);
+        }
+        self.changed()?;
+        Ok(first)
+    }
+
+    /// The button at `at` is in the `TBSTATE_*` `state` from now on.
+    fn set_state(self, at: GuestPtr<Button>, state: u8) -> Alive {
+        let old = field!(at, Button.state).swap(state);
+        if (old ^ state) & tb::TBSTATE_HIDDEN != 0 {
+            return self.changed();
+        }
+        self.redraw_rect(at.read().rect());
+        Ok(())
+    }
+
+    /// TB_CHECKBUTTON and the others: one state of the button that wParam
+    /// names, as lParam says.
+    fn set_state_bit(self, wp: WParam, bit: u8, lp: LParam) -> Alive<LResult> {
+        let Some(i) = self.index_of(wp.uint()) else { return Ok(LResult::ZERO) };
+        let at = self.buttons().at(i);
+        let button = at.read();
+        let on = lp.low() != 0;
+        // Checking a button of a check group unchecks its group's others.
+        if on && bit == tb::TBSTATE_CHECKED && button.has(tb::BTNS_GROUP) {
+            self.uncheck_group(i);
+        }
+        self.set_state(at, if on { button.state | bit } else { button.state & !bit })?;
+        Ok(LResult::TRUE)
+    }
+
+    /// The group of check button `i` (adjacent BTNS_GROUP buttons): every
+    /// other button unchecked.
+    fn uncheck_group(self, i: usize) {
+        let buttons = self.buttons();
+        let in_group = |k: &usize| {
+            let button = buttons.at(*k).read();
+            button.has(tb::BTNS_GROUP) && !button.has(tb::BTNS_SEP)
         };
-        ctl::fill_rgb(hdc, r, c);
-    } else if checked && !pressed && !hot && answer & TBCDRF_NOBACKGROUND == 0 {
-        ctl::fill(hdc, face, 22);
-    }
-    if answer & TBCDRF_NOEDGES == 0 {
-        if pressed && !(split && get!(b, arrow) != 0) || checked {
-            ctl::edge(hdc, face, if flat { BDR_SUNKENOUTER } else { EDGE_SUNKEN }, BF_RECT);
-        } else if !flat {
-            ctl::edge(hdc, face, EDGE_RAISED, BF_RECT | BF_SOFT);
-        } else if hot {
-            ctl::edge(hdc, face, 0x4, BF_RECT);
-        }
-        if split {
-            let arrow = tb::arrow_part(r);
-            let down = pressed && get!(b, arrow) != 0;
-            if down {
-                ctl::edge(hdc, arrow, if flat { BDR_SUNKENOUTER } else { EDGE_SUNKEN }, BF_RECT);
-            } else if !flat {
-                ctl::edge(hdc, arrow, EDGE_RAISED, BF_RECT | BF_SOFT);
-            } else if hot {
-                ctl::edge(hdc, arrow, 0x4, BF_RECT);
-            }
+        let before = (0..i).rev().take_while(in_group);
+        let after = (i + 1..buttons.len()).take_while(in_group);
+        for k in before.chain(after) {
+            let state = field!(buttons.at(k), Button.state);
+            state.set(state.get() & !tb::TBSTATE_CHECKED);
         }
     }
-    let offset = (pressed || checked) && answer & TBCDRF_NOOFFSET == 0;
-    let content_r = if st & tb::BTNS_WHOLEDROPDOWN != 0 { Rect { r: r.r - tb::DROPDOWN, ..r } } else { face };
-    let shows = tb::shows_text(m, &bt);
-    let font = ctl::font(b.addr());
-    let text_h = if shows { ctl::font_height(h, font) } else { 0 };
-    let (img_r, text_r) = tb::content(m, content_r, shows, text_h, offset);
-    let img = image_of(h, b, i);
-    if img >= 0 {
-        let list = if !enabled && get!(b, il_dis) != 0 {
-            get!(b, il_dis)
-        } else if pressed && get!(b, il_pressed) != 0 {
-            get!(b, il_pressed)
-        } else if hot && get!(b, il_hot) != 0 {
-            get!(b, il_hot)
-        } else {
-            get!(b, il)
+
+    /// Is the button that wParam names in `state`?
+    fn is_state(self, wp: WParam, state: u8) -> LResult {
+        self.named(wp).is_some_and(|at| at.read().is(state)).into()
+    }
+
+    /// TBBUTTONINFO's button: by index under TBIF_BYINDEX, else by command.
+    fn info_button(self, wp: WParam, info: GuestPtr<TbButtonInfoW>) -> Option<usize> {
+        if info.is_null() || field!(info, TbButtonInfoW.cb_size).read() < size_of::<TbButtonInfoW>() as u32 {
+            return None;
+        }
+        if field!(info, TbButtonInfoW.mask).read() & TBIF_BYINDEX == 0 {
+            return self.index_of(wp.uint());
+        }
+        Some(wp.wide() as usize).filter(|&i| i < self.buttons().len())
+    }
+
+    /// The fields of `info` that its mask names, from button `i`, each its own
+    /// store (D688 rule 10).
+    fn get_info(self, i: usize, info: GuestPtr<TbButtonInfoW>, ansi: bool) {
+        let button = self.buttons().at(i).read();
+        let mask = field!(info, TbButtonInfoW.mask).read();
+        let asks = |bit: u32| mask & bit != 0;
+        if asks(TBIF_COMMAND) {
+            field!(info, TbButtonInfoW.id_command).write(button.id as i32);
+        }
+        if asks(TBIF_IMAGE) {
+            field!(info, TbButtonInfoW.image).write(button.bitmap);
+        }
+        if asks(TBIF_STATE) {
+            field!(info, TbButtonInfoW.state).write(button.state);
+        }
+        if asks(TBIF_STYLE) {
+            field!(info, TbButtonInfoW.style).write(button.style);
+        }
+        if asks(TBIF_SIZE) {
+            field!(info, TbButtonInfoW.cx).write(button.rect().width() as u16);
+        }
+        if asks(TBIF_LPARAM) {
+            field!(info, TbButtonInfoW.lparam).write(button.data.get().raw());
+        }
+        if asks(TBIF_TEXT) {
+            let at = GuestPtr::new(nt_types::wide(field!(info, TbButtonInfoW.text).read()));
+            self.text(&button).put(Buffer { at, max: field!(info, TbButtonInfoW.cch_text).read(), ansi });
+        }
+    }
+
+    /// Button `i` as `info` says, the fields its mask names.
+    fn set_info(self, i: usize, info: GuestPtr<TbButtonInfoW>, ansi: bool) -> Alive {
+        let at = self.buttons().at(i);
+        let mask = field!(info, TbButtonInfoW.mask).read();
+        let has = |bit: u32| mask & bit != 0;
+        if has(TBIF_COMMAND) {
+            field!(at, Button.id).set(field!(info, TbButtonInfoW.id_command).read() as u32);
+        }
+        if has(TBIF_IMAGE) {
+            field!(at, Button.bitmap).set(field!(info, TbButtonInfoW.image).read());
+        }
+        if has(TBIF_STATE) {
+            field!(at, Button.state).set(field!(info, TbButtonInfoW.state).read());
+        }
+        if has(TBIF_STYLE) {
+            field!(at, Button.style).set(field!(info, TbButtonInfoW.style).read());
+        }
+        if has(TBIF_SIZE) {
+            field!(at, Button.cx).set(field!(info, TbButtonInfoW.cx).read().into());
+        }
+        if has(TBIF_LPARAM) {
+            field!(at, Button.data).set(LParam::new(field!(info, TbButtonInfoW.lparam).read()));
+        }
+        if has(TBIF_TEXT) {
+            let text = GuestPtr::new(nt_types::wide(field!(info, TbButtonInfoW.text).read()));
+            field!(at, Button.text).swap(ItemText::copy(text, ansi)).free();
+        }
+        self.changed()
+    }
+
+    // -------------------------------------------------------- drawing
+
+    /// Button `i`'s `CDIS_*`.
+    fn draw_state(self, i: usize, button: &Button) -> u32 {
+        [
+            (button.is(tb::TBSTATE_CHECKED), CDIS_CHECKED),
+            (button.is(tb::TBSTATE_PRESSED), CDIS_SELECTED),
+            (!button.is(tb::TBSTATE_ENABLED), CDIS_DISABLED),
+            (button.is(tb::TBSTATE_INDETERMINATE), CDIS_INDETERMINATE),
+            (button.is(tb::TBSTATE_MARKED), CDIS_MARKED),
+            (get!(self, Toolbar.hot) == Some(i), CDIS_HOT),
+        ]
+        .into_iter()
+        .fold(0, |a, (on, bit)| if on { a | bit } else { a })
+    }
+
+    /// The image index of button `i`: its iBitmap, or what TBN_GETDISPINFO
+    /// answers for I_IMAGECALLBACK.
+    fn image_of(self, i: usize) -> Alive<Option<i32>> {
+        let Some(button) = self.buttons().get(i) else { return Ok(None) };
+        if button.bitmap != I_IMAGECALLBACK {
+            return Ok(Some(button.bitmap).filter(|&i| i >= 0));
+        }
+        let mut nm = NmTbDispInfoW {
+            mask: TBNF_IMAGE,
+            id_command: button.id as i32,
+            lparam: button.data.get().raw(),
+            image: -1,
+            ..Default::default()
         };
-        if list != 0 {
-            il::ImageList_Draw(nt_types::narrow(list), img & 0xFFFF, nt_types::narrow(hdc), img_r.l, img_r.t, 1);
+        self.notify(&mut nm, TBN_GETDISPINFOW)?;
+        // The button found again: the parent may have added or removed
+        // buttons while it answered, moving them.
+        if nm.mask & TBNF_DI_SETITEM != 0
+            && let Some(at) = self.buttons().find(i)
+        {
+            field!(at, Button.bitmap).set(nm.image);
+        }
+        Ok(Some(nm.image).filter(|&i| i >= 0))
+    }
+
+    /// The image list for a button that is `pressed`, `hot` or not `enabled`.
+    fn images_for(self, enabled: bool, pressed: bool, hot: bool) -> HImageList {
+        let first = [
+            (!enabled, get!(self, Toolbar.disabled_images)),
+            (pressed, get!(self, Toolbar.pressed_images)),
+            (hot, get!(self, Toolbar.hot_images)),
+        ];
+        first.into_iter().find(|(is, l)| *is && !l.is_null()).map_or(get!(self, Toolbar.images), |(_, l)| l)
+    }
+
+    fn draw_button(self, dc: HDc, m: &Metrics, i: usize, nm: &mut NmTbCustomDraw, ask: bool) -> Alive {
+        let Some(button) = self.buttons().get(i) else { return Ok(()) };
+        let r = button.rect();
+        if button.hidden() || r.is_empty() {
+            return Ok(());
+        }
+        let flat = m.style & tb::TBSTYLE_FLAT != 0;
+        if button.has(tb::BTNS_SEP) {
+            if flat {
+                let x = r.l + r.width() / 2 - 1;
+                dc.line(x, r.t + 1, x, r.b - 1, COLOR_BTNSHADOW);
+                dc.line(x + 1, r.t + 1, x + 1, r.b - 1, COLOR_BTNHIGHLIGHT);
+            }
+            return Ok(());
+        }
+        let state = self.draw_state(i, &button);
+        let about = |button: &Button| Drawn { item: button.id.into(), state, data: button.data.get() };
+        // NMTBCUSTOMDRAW's colours, filled with the defaults first; the rest
+        // keeps what the stage before left (D688 rule 10).
+        nm.clr_text = sys_color(COLOR_BTNTEXT);
+        nm.clr_text_highlight = sys_color(COLOR_HIGHLIGHTTEXT);
+        nm.clr_btn_face = sys_color(COLOR_BTNFACE);
+        nm.clr_btn_highlight = sys_color(COLOR_BTNHIGHLIGHT);
+        nm.clr_highlight_hot_track = sys_color(COLOR_HIGHLIGHT);
+        nm.string_bk_mode = TRANSPARENT;
+        let mut stage = Stage { item: about(&button), answer: 0 };
+        if ask {
+            stage.answer = self.custom_draw(nm, CDDS_ITEM | CDDS_PREPAINT, dc, r, stage.item)?;
+            if stage.says(CDRF_SKIPDEFAULT) {
+                return Ok(());
+            }
+        }
+        // The button found again by its index after each send: the parent may
+        // have moved or removed buttons, and a removed one has no text.
+        let gone = Button { text: Slot::new(ItemText::NONE), ..button };
+        let measured = self.measured(&self.buttons().get(i).unwrap_or(gone), true);
+        let split = tb::split_arrow(m, &measured);
+        let look = Look {
+            r,
+            face: if split { Rect { r: r.r - tb::DROPDOWN, ..r } } else { r },
+            flat,
+            beside: m.style & tb::TBSTYLE_LIST != 0,
+            split,
+            whole_arrow: button.has(tb::BTNS_WHOLEDROPDOWN),
+            enabled: button.is(tb::TBSTATE_ENABLED),
+            pressed: button.is(tb::TBSTATE_PRESSED),
+            checked: button.is(tb::TBSTATE_CHECKED),
+            hot: state & CDIS_HOT != 0 && button.is(tb::TBSTATE_ENABLED),
+            arrow_pressed: button.is(tb::TBSTATE_PRESSED) && get!(self, Toolbar.arrow),
+        };
+        look.draw_frame(dc, nm, &stage);
+        let shows = tb::shows_text(m, &measured);
+        let text_h = if shows { self.font_height(self.font()) } else { 0 };
+        let offset = (look.pressed || look.checked) && !stage.says(TBCDRF_NOOFFSET);
+        let inside = if look.whole_arrow { Rect { r: r.r - tb::DROPDOWN, ..r } } else { look.face };
+        let (img_r, text_r) = tb::content(m, inside, shows, text_h, offset);
+        if let Some(img) = self.image_of(i)? {
+            self.images_for(look.enabled, look.pressed, look.hot).draw(img & 0xFFFF, dc, img_r.l, img_r.t);
+        }
+        let now = self.buttons().get(i).unwrap_or(gone);
+        if shows {
+            self.draw_label(dc, &now, &look, text_r, nm, &stage);
+        }
+        look.draw_arrow(dc);
+        if stage.says(CDRF_NOTIFYPOSTPAINT) {
+            self.custom_draw(nm, CDDS_ITEM | CDDS_POSTPAINT, dc, r, about(&now))?;
+        }
+        Ok(())
+    }
+
+    fn draw_label(self, dc: HDc, button: &Button, look: &Look, r: Rect, nm: &NmTbCustomDraw, stage: &Stage) {
+        let label = self.text(button).chars();
+        let align = if look.beside { DT_VCENTER } else { DT_CENTER };
+        let prefix = if button.has(tb::BTNS_NOPREFIX) { DT_NOPREFIX } else { 0 };
+        let own = get!(self, Toolbar.dt_flags);
+        let format = (DT_SINGLELINE | DT_END_ELLIPSIS | align | prefix) & !own.mask | own.flags & own.mask;
+        if look.enabled {
+            let highlight = look.hot && stage.says(TBCDRF_HILITEHOTTRACK);
+            dc.text(r, label, format, if highlight { nm.clr_text_highlight } else { nm.clr_text });
+        } else if stage.says(TBCDRF_NOETCHEDEFFECT) {
+            dc.text(r, label, format, sys_color(COLOR_GRAYTEXT));
+        } else {
+            dc.text_disabled(r, label, format);
         }
     }
-    if shows {
-        let s = text(b, i);
-        let mut format = DT_SINGLELINE | DT_END_ELLIPSIS;
-        format |= if m.style & tb::TBSTYLE_LIST != 0 { DT_VCENTER } else { DT_CENTER };
-        if st & tb::BTNS_NOPREFIX != 0 {
-            format |= DT_NOPREFIX;
+
+    fn paint(self, dc: HDc) -> Alive {
+        let m = self.metrics();
+        let c = self.client();
+        let mut nm = NmTbCustomDraw::default();
+        let first = self.custom_draw(&mut nm, CDDS_PREPAINT, dc, c, Drawn::ALL)?;
+        if first & CDRF_SKIPDEFAULT != 0 {
+            return Ok(());
         }
-        let dt = get!(b, dt_flags);
-        let mask = (dt >> 32) as u32;
-        format = (format & !mask) | (dt as u32 & mask);
-        if enabled {
-            let c = if hot && answer & TBCDRF_HILITEHOTTRACK != 0 {
-                field!(nm, NmTbCustomDraw.clr_text_highlight).read()
+        let _font = dc.select(self.font());
+        if m.style & tb::CCS_NODIVIDER == 0 {
+            dc.line(0, 0, c.r, 0, COLOR_BTNSHADOW);
+            dc.line(0, 1, c.r, 1, COLOR_BTNHIGHLIGHT);
+        }
+        for i in 0..self.buttons().len() {
+            self.draw_button(dc, &m, i, &mut nm, first & CDRF_NOTIFYITEMDRAW != 0)?;
+        }
+        if first & CDRF_NOTIFYPOSTPAINT != 0 {
+            self.custom_draw(&mut nm, CDDS_POSTPAINT, dc, c, Drawn::ALL)?;
+        }
+        Ok(())
+    }
+
+    /// WM_ERASEBKGND: TBSTYLE_CUSTOMERASE's CDDS_PREERASE first; the
+    /// parent's background under TBSTYLE_TRANSPARENT, else the button face.
+    fn erase(self, dc: HDc) -> Alive {
+        let c = self.client();
+        let mut nm = NmTbCustomDraw::default();
+        let answer = if self.has(tb::TBSTYLE_CUSTOMERASE) {
+            self.custom_draw(&mut nm, CDDS_PREERASE, dc, c, Drawn::ALL)?
+        } else {
+            0
+        };
+        if answer & CDRF_SKIPDEFAULT == 0 {
+            if self.has(tb::TBSTYLE_TRANSPARENT) {
+                dc.parent_background(self.window);
             } else {
-                field!(nm, NmTbCustomDraw.clr_text).read()
-            };
-            ctl::text(hdc, text_r, s, ctl::len(s), format, c);
-        } else if answer & TBCDRF_NOETCHEDEFFECT != 0 {
-            ctl::text(hdc, text_r, s, ctl::len(s), format, im::GetSysColor(COLOR_GRAYTEXT));
-        } else {
-            ctl::text_disabled(hdc, text_r, s, ctl::len(s), format);
-        }
-    }
-    let ink = if enabled { COLOR_BTNTEXT } else { COLOR_GRAYTEXT };
-    if split {
-        let a = tb::arrow_part(r);
-        let d = i32::from(pressed && get!(b, arrow) != 0);
-        ctl::down_arrow(hdc, a.l + a.width() / 2 + d, a.t + a.height() / 2 + d, ink);
-    } else if st & tb::BTNS_WHOLEDROPDOWN != 0 {
-        ctl::down_arrow(hdc, r.r - tb::DROPDOWN / 2, r.t + r.height() / 2, ink);
-    }
-    if answer & CDRF_NOTIFYPOSTPAINT != 0 {
-        // The button found again by its index: the item stage and
-        // TBN_GETDISPINFO went to the parent, which may have moved or
-        // removed buttons (before, the address from before them was read).
-        let (id, data) = buttons(b).get(i).map_or((id0, data0), |bt| (bt.id, bt.data));
-        ctl::custom_draw(h, nm.addr(), CDDS_ITEM | CDDS_POSTPAINT, hdc, r, u64::from(id), cstate, data);
-    }
-}
-
-fn paint(h: u64, b: Block, hdc: u64) {
-    let m = metrics(h, b);
-    let c = ctl::client(h);
-    let mut nm = NmTbCustomDraw::default();
-    let p = GuestPtr::of(&mut nm);
-    let first = ctl::custom_draw(h, p.addr(), CDDS_PREPAINT, hdc, c, 0, 0, 0);
-    if first & CDRF_SKIPDEFAULT != 0 {
-        return;
-    }
-    let old = im::SelectObject(hdc, ctl::font(b.addr()));
-    if m.style & tb::CCS_NODIVIDER == 0 {
-        ctl::line(hdc, 0, 0, c.r, 0, COLOR_BTNSHADOW);
-        ctl::line(hdc, 0, 1, c.r, 1, COLOR_BTNHIGHLIGHT);
-    }
-    for i in 0..count(b) {
-        draw_button(h, b, hdc, &m, i, p, first & CDRF_NOTIFYITEMDRAW != 0);
-    }
-    if first & CDRF_NOTIFYPOSTPAINT != 0 {
-        ctl::custom_draw(h, p.addr(), CDDS_POSTPAINT, hdc, c, 0, 0, 0);
-    }
-    im::SelectObject(hdc, old);
-}
-
-/// WM_ERASEBKGND: TBSTYLE_CUSTOMERASE's CDDS_PREERASE first; the
-/// parent's background under TBSTYLE_TRANSPARENT, else the button face.
-fn erase(h: u64, b: Block, hdc: u64) -> u64 {
-    let c = ctl::client(h);
-    let style = ctl::style(h);
-    let mut nm = NmTbCustomDraw::default();
-    let p = GuestPtr::of(&mut nm).addr();
-    let mut answer = 0;
-    if style & tb::TBSTYLE_CUSTOMERASE != 0 {
-        answer = ctl::custom_draw(h, p, CDDS_PREERASE, hdc, c, 0, 0, 0);
-    }
-    if answer & CDRF_SKIPDEFAULT == 0 {
-        if style & tb::TBSTYLE_TRANSPARENT != 0 {
-            ctl::parent_background(h, hdc);
-        } else {
-            ctl::fill(hdc, c, COLOR_BTNFACE);
-        }
-    }
-    if answer & CDRF_NOTIFYPOSTERASE != 0 {
-        ctl::custom_draw(h, p, CDDS_POSTERASE, hdc, c, 0, 0, 0);
-    }
-    let _ = b;
-    1
-}
-
-// ------------------------------------------------------------ input
-
-/// The shown, enabled, non-separator button at a point.
-fn button_at(b: Block, x: i32, y: i32) -> Option<usize> {
-    (0..count(b)).find(|&i| {
-        let at = buttons(b).at(i);
-        state(at) & tb::TBSTATE_HIDDEN == 0 && controls::tabs::contains(rect(b, i), x, y)
-    })
-}
-
-fn usable(b: Block, i: usize) -> bool {
-    let at = buttons(b).at(i);
-    bstyle(at) & tb::BTNS_SEP == 0 && state(at) & tb::TBSTATE_ENABLED != 0
-}
-
-fn set_hot(h: u64, b: Block, new: i64, flags: u32) {
-    let old = get!(b, hot) as i64;
-    if old == new {
-        return;
-    }
-    // NMTBHOTITEM: idOld, idNew, dwFlags; nonzero keeps the old one.
-    let id = |i: i64| if i >= 0 && (i as usize) < count(b) { cmd(buttons(b).at(i as usize)) } else { 0 };
-    let mut nm = NmTbHotItem {
-        id_old: id(old) as i32,
-        id_new: id(new) as i32,
-        flags: flags | if new < 0 { 0x20 } else { 0 },
-        ..Default::default()
-    };
-    if ctl::notify(h, GuestPtr::of(&mut nm).addr(), TBN_HOTITEMCHANGE) != 0 {
-        return;
-    }
-    set!(b, hot, new as u64);
-    for i in [old, new] {
-        if i >= 0 && (i as usize) < count(b) {
-            ctl::redraw_rect(h, rect(b, i as usize));
-        }
-    }
-}
-
-/// TBN_DROPDOWN for button `i`; the answer (TBDDRET_*). The NMTOOLBAR has
-/// the button's TBBUTTON (its reserved bytes zero) and rectangle, every
-/// other byte zero, as the zeroed buffer before had them.
-fn dropdown(h: u64, b: Block, i: usize) -> u64 {
-    let at = buttons(b).at(i);
-    let mut nm = NmToolbarW {
-        item: cmd(at) as i32,
-        button: tbbutton(at),
-        rc_button: abi_rect(rect(b, i)),
-        ..Default::default()
-    };
-    ctl::notify(h, GuestPtr::of(&mut nm).addr(), TBN_DROPDOWN)
-}
-
-fn press(h: u64, b: Block, x: i32, y: i32) {
-    let Some(i) = button_at(b, x, y).filter(|&i| usable(b, i)) else { return };
-    let at = buttons(b).at(i);
-    let (id0, data0) = (cmd(at), data(at));
-    let m = metrics(h, b);
-    let bt = button_of(h, b, i, false);
-    let on_arrow = tb::split_arrow(&m, &bt) && x >= tb::arrow_part(rect(b, i)).l;
-    let whole =
-        bt.style & tb::BTNS_DROPDOWN != 0 && !tb::split_arrow(&m, &bt) || bt.style & tb::BTNS_WHOLEDROPDOWN != 0;
-    if on_arrow || whole {
-        set_state(at, state(at) | tb::TBSTATE_PRESSED);
-        set!(b, arrow, u64::from(on_arrow));
-        ctl::redraw_rect(h, rect(b, i));
-        im::UpdateWindow(h);
-        let r = dropdown(h, b, i);
-        // TBDDRET_TREATPRESSED: a press of the button itself.
-        if r != 2 || on_arrow {
-            set!(b, arrow, 0);
-            if i < count(b) {
-                let at = buttons(b).at(i);
-                set_state(at, state(at) & !tb::TBSTATE_PRESSED);
-                ctl::redraw_rect(h, rect(b, i));
+                dc.fill(c, COLOR_BTNFACE);
             }
-            return;
         }
-        set!(b, arrow, 0);
+        if answer & CDRF_NOTIFYPOSTERASE != 0 {
+            self.custom_draw(&mut nm, CDDS_POSTERASE, dc, c, Drawn::ALL)?;
+        }
+        Ok(())
     }
-    // The button found again by its index: WM_PAINT's custom draw and
-    // TBN_DROPDOWN went to the parent, which may have moved or removed
-    // buttons (before, the address from before them was read).
-    let (id, data) = buttons(b).get(i).map_or((id0, data0), |bt| (bt.id, bt.data));
-    ctl::notify_mouse(h, NM_LDOWN, u64::from(id), data, (x, y), 0);
-    if i >= count(b) {
-        return;
-    }
-    let at = buttons(b).at(i);
-    set_state(at, state(at) | tb::TBSTATE_PRESSED);
-    set!(b, pressed, i as u64 + 1);
-    im::SetCapture(h);
-    ctl::redraw_rect(h, rect(b, i));
-}
 
-fn release(h: u64, b: Block, x: i32, y: i32) {
-    let p = get!(b, pressed) as usize;
-    if p == 0 {
-        return;
-    }
-    set!(b, pressed, 0);
-    if im::GetCapture() == h {
-        im::ReleaseCapture();
-    }
-    if p > count(b) {
-        return;
-    }
-    let i = p - 1;
-    let at = buttons(b).at(i);
-    set_state(at, state(at) & !tb::TBSTATE_PRESSED);
-    ctl::redraw_rect(h, rect(b, i));
-    if !controls::tabs::contains(rect(b, i), x, y) || !usable(b, i) {
-        return;
-    }
-    let st = bstyle(at);
-    if st & tb::BTNS_CHECK != 0 {
-        let checked = state(at) & tb::TBSTATE_CHECKED != 0;
-        if st & tb::BTNS_GROUP != 0 {
-            if !checked {
-                uncheck_group(b, i);
-                set_state(at, state(at) | tb::TBSTATE_CHECKED);
-            }
-        } else {
-            set_state(at, state(at) ^ tb::TBSTATE_CHECKED);
-        }
-        ctl::redraw(h);
-    }
-    let id = cmd(at);
-    ctl::notify_mouse(h, NM_CLICK, u64::from(id), data(at), (x, y), 0);
-    // WM_COMMAND with BN_CLICKED to the parent (or TB_SETPARENT's window).
-    let parent = common(b.addr(), cc::parent);
-    if parent != 0 {
-        im::SendMessageW(parent, WM_COMMAND, u64::from(id & 0xFFFF), h);
-    }
-}
+    // -------------------------------------------------------- input
 
-/// The tooltip asks for a button's text: the parent's answer to
-/// TTN_GETDISPINFO, else TBN_GETINFOTIP's, else the button's label (a
-/// label not shown is the button's tooltip, Learn's
-/// TBSTYLE_EX_MIXEDBUTTONS). `lpszText` and `szText` are at the same
-/// offsets in NMTTDISPINFOA and NMTTDISPINFOW, so the W form reaches both.
-fn tip_text(h: u64, b: Block, wp: u64, lp: u64, ansi: bool) -> u64 {
-    let r = ctl::forward(h, WM_NOTIFY, wp, lp);
-    let di = GuestPtr::<NmTtDispInfoW>::new(lp);
-    let given = field!(di, NmTtDispInfoW.text).read();
-    let buf = field!(di, NmTtDispInfoW.sz_text).addr();
-    let empty = |p: u64| p == 0 || if ansi { ptr::read_u8(p) == 0 } else { ptr::read_u16(p) == 0 };
-    if !(empty(nt_types::wide(given)) && empty(buf)) && given != nt_types::narrow(TEXT_CALLBACK) {
-        return r;
+    /// The shown button at a point, and its index.
+    fn button_at(self, (x, y): (i32, i32)) -> Option<(usize, Button)> {
+        let buttons = self.buttons().places().map(GuestPtr::read).enumerate();
+        buttons.into_iter().find(|(_, b)| !b.hidden() && contains(b.rect(), x, y))
     }
-    let id = field!(field!(di, NmTtDispInfoW.hdr), NmHdr.id_from).read();
-    let Some(i) = index_of(b, nt_types::wide(id)) else { return r };
-    let at = buttons(b).at(i);
-    let mut tip = [0u16; 80];
-    let mut nm = NmTbGetInfoTipW {
-        text: nt_types::narrow(tip.as_mut_ptr() as u64),
-        cch_text_max: 80,
-        item: cmd(at) as i32,
-        lparam: nt_types::narrow(data(at)),
-        ..Default::default()
-    };
-    ctl::notify(h, GuestPtr::of(&mut nm).addr(), TBN_GETINFOTIPW);
-    let src = if tip[0] != 0 { tip.as_ptr() as u64 } else { text(b, i) };
-    if ctl::len(src) > 0 {
-        ctl::put(buf, 80, src, ansi);
-        field!(di, NmTtDispInfoW.text).write(nt_types::narrow(buf));
-    }
-    r
-}
 
-pub(crate) fn register() -> bool {
-    let p = proc as extern "system" fn(nt_types::SPtr, u32, nt_types::Ptr, nt_types::SPtr) -> u64;
-    ctl::register_class(&CLASS, 0x8, p as usize as u64, 32512, 0)
-}
-
-fn limited(b: Block, bit: u64, what: &[u8]) {
-    if get!(b, noted) & bit == 0 {
-        set!(b, noted, get!(b, noted) | bit);
-        crate::log(&[b"comctl32: toolbar ", what, b" is not implemented (D440)"]);
+    /// The hot button is `new`, unless the parent objects to
+    /// TBN_HOTITEMCHANGE.
+    fn set_hot(self, new: Option<usize>, flags: u32) -> Alive {
+        let old = get!(self, Toolbar.hot);
+        if old == new {
+            return Ok(());
+        }
+        let button = |i: Option<usize>| self.buttons().get(i?);
+        let id = |i| button(i).map_or(0, |b| b.id as i32);
+        let mut nm = NmTbHotItem {
+            id_old: id(old),
+            id_new: id(new),
+            flags: flags | if new.is_none() { HICF_LEAVING } else { 0 },
+            ..Default::default()
+        };
+        if !self.notify(&mut nm, TBN_HOTITEMCHANGE)?.is_zero() {
+            return Ok(());
+        }
+        set!(self, Toolbar.hot, new);
+        [old, new].into_iter().filter_map(button).for_each(|b| self.redraw_rect(b.rect()));
+        Ok(())
     }
-}
 
-extern "system" fn proc(h: SPtr, m: u32, wp: Ptr, lp: SPtr) -> u64 {
-    let h = nt_types::wide_s(h);
-    let wp = nt_types::wide(wp);
-    let lp = nt_types::wide_s(lp);
-    let b = block(h);
-    if !b.is_null() && (WM_MOUSEFIRST..=WM_MOUSELAST).contains(&m) {
-        ctl::relay(get!(b, tip), h, m, wp, lp);
+    /// TBN_DROPDOWN for `button`; the answer (TBDDRET_*). The NMTOOLBAR has
+    /// the button's TBBUTTON and rectangle, every other byte zero.
+    fn dropdown(self, button: &Button) -> Alive<LResult> {
+        let mut nm = NmToolbarW {
+            item: button.id as i32,
+            button: button.tbbutton(),
+            rc_button: button.rect,
+            ..Default::default()
+        };
+        self.notify(&mut nm, TBN_DROPDOWN)
     }
-    match m {
-        WM_NCCREATE => {
-            if !ctl::create_block(h, lp, (size_of::<Toolbar>() / 8) as u64) {
-                return 0;
+
+    /// Button `i` looks pressed, or not any more; false without such a button.
+    fn show_pressed(self, i: usize, pressed: bool) -> bool {
+        let Some(at) = self.buttons().find(i) else { return false };
+        let button = at.read();
+        let others = button.state & !tb::TBSTATE_PRESSED;
+        field!(at, Button.state).set(others | if pressed { tb::TBSTATE_PRESSED } else { 0 });
+        self.redraw_rect(button.rect());
+        true
+    }
+
+    fn press(self, pt: (i32, i32)) -> Alive {
+        let Some((i, button)) = self.button_at(pt).filter(|(_, b)| b.usable()) else { return Ok(()) };
+        let split = tb::split_arrow(&self.metrics(), &self.measured(&button, false));
+        let on_arrow = split && pt.0 >= tb::arrow_part(button.rect()).l;
+        let whole = button.has(tb::BTNS_DROPDOWN) && !split || button.has(tb::BTNS_WHOLEDROPDOWN);
+        if on_arrow || whole {
+            set!(self, Toolbar.arrow, on_arrow);
+            self.show_pressed(i, true);
+            self.update();
+            self.alive()?;
+            let button = self.buttons().get(i).unwrap_or(button);
+            let answer = self.dropdown(&button)?;
+            set!(self, Toolbar.arrow, false);
+            // TBDDRET_TREATPRESSED: a press of the button itself.
+            if answer.wide() != 2 || on_arrow {
+                self.show_pressed(i, false);
+                return Ok(());
             }
-            let b = block(h);
-            set!(b, hot, u64::MAX);
-            im::DefWindowProcW(h, m, wp, lp)
         }
-        WM_CREATE => {
-            if ctl::style(h) & tb::TBSTYLE_TOOLTIPS != 0 {
-                let tip = ctl::make_tooltip(h);
-                set!(b, tip, tip);
-                set!(b, own_tip, 1);
-                let mut nm = NmToolTipsCreated { hwnd_tooltips: nt_types::narrow(tip), ..Default::default() };
-                ctl::notify(h, GuestPtr::of(&mut nm).addr(), NM_TOOLTIPSCREATED);
-            }
-            autosize(h, b);
-            0
+        // The button found again by its index: WM_PAINT's custom draw and
+        // TBN_DROPDOWN went to the parent, which may have moved or removed
+        // buttons.
+        let button = self.buttons().get(i).unwrap_or(button);
+        self.notify_button(NM_LDOWN, Some(&button), pt)?;
+        if self.buttons().find(i).is_none() {
+            return Ok(());
         }
-        WM_DESTROY => {
-            if get!(b, own_tip) != 0 && get!(b, tip) != 0 {
-                im::DestroyWindow(get!(b, tip));
-            }
-            set!(b, tip, 0);
-            if !b.is_null() {
-                let a = buttons(b);
-                for i in 0..a.len() {
-                    ctl::free_text(field!(a.at(i), Button.text).read());
-                }
-                a.clear();
-                let pool = strings(b);
-                for i in 0..pool.len() {
-                    ctl::free_text(pool.at(i).read());
-                }
-                pool.clear();
-                tools(b).clear();
-            }
-            if get!(b, il_own) != 0 {
-                il::ImageList_Destroy(nt_types::narrow(get!(b, il_own)));
-            }
-            0
+        set!(self, Toolbar.pressed, Some(i));
+        self.capture();
+        self.alive()?;
+        self.show_pressed(i, true);
+        Ok(())
+    }
+
+    /// NM_CLICK and the others about `button`, or none.
+    fn notify_button(self, code: i32, button: Option<&Button>, pt: (i32, i32)) -> Alive {
+        let (item, data) = button.map_or((u64::MAX, LParam::ZERO), |b| (b.id.into(), b.data.get()));
+        self.notify_mouse(code, Mouse { item, data, pt, hit: 0 })?;
+        Ok(())
+    }
+
+    /// The left button is up: a click of button `i` when it is still there.
+    fn release(self, i: usize, pt: (i32, i32)) -> Alive {
+        set!(self, Toolbar.pressed, None);
+        if self.has_capture() {
+            im::ReleaseCapture();
+            self.alive()?;
         }
-        WM_NCDESTROY => {
-            let r = im::DefWindowProcW(h, m, wp, lp);
-            ctl::destroy_block(h);
-            r
+        self.show_pressed(i, false);
+        let Some(at) = self.buttons().find(i) else { return Ok(()) };
+        let button = at.read();
+        if !contains(button.rect(), pt.0, pt.1) || !button.usable() {
+            return Ok(());
         }
-        WM_PAINT | WM_PRINTCLIENT => ctl::paint(h, wp, |hdc| paint(h, b, hdc)),
-        WM_ERASEBKGND => erase(h, b, wp),
-        WM_SIZE => {
-            // A WM_SIZE of no size (sent by the parent) sizes the toolbar.
-            if lp == 0 {
-                autosize(h, b);
+        if button.has(tb::BTNS_CHECK) {
+            // One button of a group stays checked.
+            let grouped = button.has(tb::BTNS_GROUP);
+            if grouped && !button.is(tb::TBSTATE_CHECKED) {
+                self.uncheck_group(i);
+            }
+            let checked = if grouped { button.state | tb::TBSTATE_CHECKED } else { button.state ^ tb::TBSTATE_CHECKED };
+            field!(at, Button.state).set(checked);
+            self.redraw();
+        }
+        self.notify_button(NM_CLICK, Some(&button), pt)?;
+        // WM_COMMAND with BN_CLICKED to the parent (or TB_SETPARENT's window).
+        let click = WParam::pair(button.id as u16, 0);
+        self.forward(Message::new(WM_COMMAND, click, LParam::window(self.window)))?;
+        self.alive()
+    }
+
+    fn mouse_move(self, pt: (i32, i32)) -> Alive {
+        if let Some(i) = get!(self, Toolbar.pressed)
+            && let Some(button) = self.buttons().get(i)
+        {
+            // The pressed look follows the cursor in and out.
+            let inside = contains(button.rect(), pt.0, pt.1);
+            if inside != button.is(tb::TBSTATE_PRESSED) {
+                self.show_pressed(i, inside);
+            }
+        }
+        if self.has(tb::TBSTYLE_FLAT) || get!(self, Toolbar.hot).is_some() {
+            let new = self.button_at(pt).filter(|(_, b)| b.usable()).map(|(i, _)| i);
+            self.set_hot(new, HICF_MOUSE)?;
+            self.track_leave();
+        }
+        Ok(())
+    }
+
+    /// The tooltip asks for a button's text: the parent's answer to
+    /// TTN_GETDISPINFO, else TBN_GETINFOTIP's, else the button's label (a
+    /// label not shown is the button's tooltip, Learn's
+    /// TBSTYLE_EX_MIXEDBUTTONS). `lpszText` and `szText` are at the same
+    /// offsets in NMTTDISPINFOA and NMTTDISPINFOW, so the W form reaches both.
+    fn tip_text(self, m: Message, ansi: bool) -> Alive<LResult> {
+        let answer = self.forward(m)?;
+        self.alive()?;
+        let info: GuestPtr<NmTtDispInfoW> = m.lp.ptr();
+        let given = GuestPtr::<u16>::new(nt_types::wide(field!(info, NmTtDispInfoW.text).read()));
+        let buf: GuestPtr<u16> = field!(info, NmTtDispInfoW.sz_text).cast();
+        let has_text = |p: GuestPtr<u16>| !p.is_null() && if ansi { p.cast::<u8>().read() != 0 } else { p.read() != 0 };
+        if given != TEXT_CALLBACK && (has_text(given) || has_text(buf)) {
+            return Ok(answer);
+        }
+        let id = field!(field!(info, NmTtDispInfoW.hdr), NmHdr.id_from).read();
+        let Some(i) = self.index_of(nt_types::wide(id) as u32) else { return Ok(answer) };
+        let button = self.buttons().at(i).read();
+        let mut tip = [0u16; 80];
+        let mut nm = NmTbGetInfoTipW {
+            text: start_of_mut(&mut tip).arg(),
+            cch_text_max: 80,
+            item: button.id as i32,
+            lparam: button.data.get().raw(),
+            ..Default::default()
+        };
+        self.notify(&mut nm, TBN_GETINFOTIPW)?;
+        let tip = wide_str(start_of(&tip));
+        let label = self.buttons().get(i).map_or(ItemText::NONE, |b| self.text(&b)).chars();
+        let text = if tip.is_empty() { label } else { tip };
+        if !text.is_empty() {
+            Buffer { at: buf, max: 80, ansi }.put(text);
+            field!(info, NmTtDispInfoW.text).write(buf.arg());
+        }
+        Ok(answer)
+    }
+
+    // -------------------------------------------------------- messages
+
+    fn made(self) -> Alive {
+        if self.has(tb::TBSTYLE_TOOLTIPS) {
+            let tip = Tip::make(self.window);
+            set!(self, Toolbar.tip, tip);
+            set!(self, Toolbar.own_tip, true);
+            let mut nm = NmToolTipsCreated { hwnd_tooltips: tip.hwnd().raw(), ..Default::default() };
+            self.notify(&mut nm, NM_TOOLTIPSCREATED)?;
+        }
+        self.autosize()
+    }
+
+    /// WM_DESTROY: everything the toolbar owns goes.
+    fn empty(self) -> Alive {
+        let tip = field!(self.block, Toolbar.tip).swap(Tip::NONE);
+        if get!(self, Toolbar.own_tip) && !tip.is_none() {
+            tip.destroy();
+            self.alive()?;
+        }
+        self.buttons().places().for_each(|at| field!(at, Button.text).get().free());
+        self.buttons().clear();
+        self.strings().places().for_each(|at| at.get().free());
+        self.strings().clear();
+        self.tools().clear();
+        let images = get!(self, Toolbar.own_images);
+        if !images.is_null() {
+            images.destroy();
+        }
+        Ok(())
+    }
+
+    /// TB_GETITEMDROPDOWNRECT: where button `i`'s arrow is.
+    fn drop_rect(self, i: usize) -> Option<Rect> {
+        let button = self.buttons().get(i)?;
+        if !button.has(tb::BTNS_DROPDOWN | tb::BTNS_WHOLEDROPDOWN) {
+            return None;
+        }
+        let split = tb::split_arrow(&self.metrics(), &self.measured(&button, false));
+        let r = button.rect();
+        Some(if split || button.has(tb::BTNS_WHOLEDROPDOWN) { tb::arrow_part(r) } else { r })
+    }
+
+    /// The buttons' size on one line, for TB_GETMAXSIZE and TB_GETIDEALSIZE.
+    fn ideal_size(self) -> (i32, i32) {
+        let mut m = self.metrics();
+        m.style &= !tb::TBSTYLE_WRAPABLE;
+        m.width = i32::MAX / 2;
+        let (_, w, h) = self.laid_out(&m, &mut |_, _| {});
+        (w, h)
+    }
+
+    /// TB_MAPACCELERATOR: the command of the button whose label has `ch` after
+    /// an ampersand.
+    fn accelerator(self, ch: u16) -> Option<u32> {
+        let ch = ch | 0x20;
+        self.buttons().places().map(GuestPtr::read).find_map(|button| {
+            let s = self.text(&button).chars();
+            let marks = (1..s.len()).any(|k| s.get(k - 1) == u16::from(b'&') && s.get(k) | 0x20 == ch);
+            marks.then_some(button.id)
+        })
+    }
+
+    /// TB_GETMETRICS and TB_SETMETRICS: the three pairs that TBMETRICS' mask
+    /// names, each a field.
+    fn use_metrics(self, tm: GuestPtr<TbMetrics>, set: bool) -> Alive {
+        let mask = field!(tm, TbMetrics.mask).read();
+        let of = |bit, own, default, cx, cy| (mask & bit != 0).then_some((own, default, cx, cy));
+        let pairs = [
+            of(
+                1,
+                field!(self.block, Toolbar.padding),
+                tb::PADDING,
+                field!(tm, TbMetrics.cx_pad),
+                field!(tm, TbMetrics.cy_pad),
+            ),
+            of(
+                2,
+                field!(self.block, Toolbar.bar_pad),
+                (0, 0),
+                field!(tm, TbMetrics.cx_bar_pad),
+                field!(tm, TbMetrics.cy_bar_pad),
+            ),
+            of(
+                4,
+                field!(self.block, Toolbar.spacing),
+                (0, 0),
+                field!(tm, TbMetrics.cx_button_spacing),
+                field!(tm, TbMetrics.cy_button_spacing),
+            ),
+        ];
+        for (own, default, cx, cy) in pairs.into_iter().flatten() {
+            if set {
+                own.set(Pair::metric((cx.read(), cy.read())));
             } else {
-                relayout(h, b);
+                let (x, y) = own.get().or(default);
+                cx.write(x);
+                cy.write(y);
             }
-            0
         }
-        WM_STYLECHANGED => {
-            changed(h, b);
-            0
+        if set { self.changed() } else { Ok(()) }
+    }
+
+    /// The place of the image list that a message sets or gets.
+    fn list(self, id: u32) -> GuestPtr<Slot<HImageList>> {
+        match id {
+            TB_SETIMAGELIST | TB_GETIMAGELIST => field!(self.block, Toolbar.images),
+            TB_SETHOTIMAGELIST | TB_GETHOTIMAGELIST => field!(self.block, Toolbar.hot_images),
+            TB_SETDISABLEDIMAGELIST | TB_GETDISABLEDIMAGELIST => field!(self.block, Toolbar.disabled_images),
+            _ => field!(self.block, Toolbar.pressed_images),
         }
-        WM_SETFONT => {
-            set_common(b.addr(), cc::font, wp);
-            changed(h, b);
-            0
+    }
+}
+
+/// How a button is drawn.
+struct Look {
+    r: Rect,
+    /// `r` without the drop-down arrow's part.
+    face: Rect,
+    flat: bool,
+    /// The label is beside the image (TBSTYLE_LIST), not under it.
+    beside: bool,
+    split: bool,
+    whole_arrow: bool,
+    enabled: bool,
+    pressed: bool,
+    checked: bool,
+    hot: bool,
+    arrow_pressed: bool,
+}
+
+impl Look {
+    /// One of its edges: `down`, up, or none for a flat one that is not hot.
+    fn draw_edge(&self, dc: HDc, r: Rect, down: bool) {
+        if down {
+            dc.edge(r, if self.flat { BDR_SUNKENOUTER } else { EDGE_SUNKEN }, BF_RECT);
+        } else if !self.flat {
+            dc.edge(r, EDGE_RAISED, BF_RECT | BF_SOFT);
+        } else if self.hot {
+            dc.edge(r, BDR_RAISEDINNER, BF_RECT);
         }
-        WM_GETFONT => common(b.addr(), cc::font),
-        WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => {
-            let (x, y) = ctl::point(lp);
-            press(h, b, x, y);
-            0
-        }
-        WM_LBUTTONUP => {
-            let (x, y) = ctl::point(lp);
-            let had = get!(b, pressed) != 0;
-            release(h, b, x, y);
-            if had {
-                ctl::notify_code(h, NM_RELEASEDCAPTURE);
+    }
+
+    /// Its background and its edges, as the item stage asks.
+    fn draw_frame(&self, dc: HDc, nm: &NmTbCustomDraw, stage: &Stage) {
+        if !stage.says(TBCDRF_NOBACKGROUND) {
+            if stage.says(TBCDRF_USECDCOLORS) {
+                let highlight = self.hot && stage.says(TBCDRF_HILITEHOTTRACK);
+                dc.fill_rgb(self.r, if highlight { nm.clr_highlight_hot_track } else { nm.clr_btn_face });
+            } else if self.checked && !self.pressed && !self.hot {
+                dc.fill(self.face, COLOR_3DLIGHT);
             }
-            0
         }
-        WM_RBUTTONUP => {
-            let (x, y) = ctl::point(lp);
-            let (id, data) = match button_at(b, x, y) {
-                Some(i) => {
-                    let at = buttons(b).at(i);
-                    (u64::from(cmd(at)), data(at))
-                }
-                None => (u64::MAX, 0),
-            };
-            ctl::notify_mouse(h, NM_RCLICK, id, data, (x, y), 0);
-            0
-        }
-        WM_MOUSEMOVE => {
-            let (x, y) = ctl::point(lp);
-            let p = get!(b, pressed) as usize;
-            if p != 0 && p <= count(b) {
-                // The pressed look follows the cursor in and out.
-                let at = buttons(b).at(p - 1);
-                let inside = controls::tabs::contains(rect(b, p - 1), x, y);
-                let s = state(at);
-                let n = if inside { s | tb::TBSTATE_PRESSED } else { s & !tb::TBSTATE_PRESSED };
-                if n != s {
-                    set_state(at, n);
-                    ctl::redraw_rect(h, rect(b, p - 1));
-                }
+        if !stage.says(TBCDRF_NOEDGES) {
+            let on_arrow = self.split && self.arrow_pressed;
+            self.draw_edge(dc, self.face, self.pressed && !on_arrow || self.checked);
+            if self.split {
+                self.draw_edge(dc, tb::arrow_part(self.r), self.arrow_pressed);
             }
-            if ctl::style(h) & tb::TBSTYLE_FLAT != 0 || get!(b, hot) as i64 >= 0 {
-                let new = button_at(b, x, y).filter(|&i| usable(b, i)).map_or(-1, |i| i as i64);
-                set_hot(h, b, new, 1);
-                ctl::track_leave(h);
-            }
-            0
         }
-        WM_MOUSELEAVE => {
-            if get!(b, pressed) == 0 {
-                set_hot(h, b, -1, 1);
-            }
-            0
+    }
+
+    fn draw_arrow(&self, dc: HDc) {
+        let ink = if self.enabled { COLOR_BTNTEXT } else { COLOR_GRAYTEXT };
+        if self.split {
+            let a = tb::arrow_part(self.r);
+            let d = i32::from(self.arrow_pressed);
+            dc.down_arrow(a.l + a.width() / 2 + d, a.t + a.height() / 2 + d, ink);
+        } else if self.whole_arrow {
+            dc.down_arrow(self.r.r - tb::DROPDOWN / 2, self.r.t + self.r.height() / 2, ink);
         }
-        WM_CAPTURECHANGED => {
-            let p = get!(b, pressed) as usize;
-            if p != 0 && lp != h {
-                set!(b, pressed, 0);
-                if p <= count(b) {
-                    let at = buttons(b).at(p - 1);
-                    set_state(at, state(at) & !tb::TBSTATE_PRESSED);
-                    ctl::redraw_rect(h, rect(b, p - 1));
-                }
+    }
+}
+
+/// An index answered, -1 for none.
+fn index(i: Option<usize>) -> LResult {
+    LResult::signed(i.map_or(-1, |i| i as i32))
+}
+
+impl Control for Toolbar {
+    const CLASS: &'static [u16] = CLASS;
+    const STYLE: u32 = 0x8;
+
+    fn begin(c: Ctl<Toolbar>, _made: GuestPtr<CreateStructW>) {
+        set!(c, Toolbar.hot, None);
+        set!(c, Toolbar.pressed, None);
+    }
+
+    fn message(c: Ctl<Toolbar>, m: Message) -> Alive<LResult> {
+        get!(c, Toolbar.tip).relay(c.window, m);
+        c.alive()?;
+        let Message { wp, lp, .. } = m;
+        // The button that wParam's index names, where it names one.
+        let i = wp.wide() as usize;
+        let button = c.buttons().find(i);
+        Ok(match m.id {
+            WM_CREATE => {
+                c.made()?;
+                LResult::ZERO
             }
-            0
-        }
-        WM_NOTIFY => {
-            let hdr = GuestPtr::<NmHdr>::new(lp);
-            let code = field!(hdr, NmHdr.code).read() as i32;
-            if lp != 0
-                && nt_types::wide_s(field!(hdr, NmHdr.hwnd_from).read()) == get!(b, tip)
-                && (code == TTN_GETDISPINFOW || code == TTN_GETDISPINFOA)
-            {
-                return tip_text(h, b, wp, lp, code == TTN_GETDISPINFOA);
+            WM_DESTROY => {
+                c.empty()?;
+                LResult::ZERO
             }
-            ctl::forward(h, m, wp, lp)
-        }
-        WM_NOTIFYFORMAT => ctl::notify_format(h, b.addr(), lp),
-        TB_ENABLEBUTTON => set_state_bit(h, b, wp, tb::TBSTATE_ENABLED, lp & 0xFFFF != 0),
-        TB_CHECKBUTTON => set_state_bit(h, b, wp, tb::TBSTATE_CHECKED, lp & 0xFFFF != 0),
-        TB_PRESSBUTTON => set_state_bit(h, b, wp, tb::TBSTATE_PRESSED, lp & 0xFFFF != 0),
-        TB_HIDEBUTTON => set_state_bit(h, b, wp, tb::TBSTATE_HIDDEN, lp & 0xFFFF != 0),
-        TB_INDETERMINATE => set_state_bit(h, b, wp, tb::TBSTATE_INDETERMINATE, lp & 0xFFFF != 0),
-        TB_MARKBUTTON => set_state_bit(h, b, wp, tb::TBSTATE_MARKED, lp & 0xFFFF != 0),
-        TB_ISBUTTONENABLED => is_state(b, wp, tb::TBSTATE_ENABLED),
-        TB_ISBUTTONCHECKED => is_state(b, wp, tb::TBSTATE_CHECKED),
-        TB_ISBUTTONPRESSED => is_state(b, wp, tb::TBSTATE_PRESSED),
-        TB_ISBUTTONHIDDEN => is_state(b, wp, tb::TBSTATE_HIDDEN),
-        TB_ISBUTTONINDETERMINATE => is_state(b, wp, tb::TBSTATE_INDETERMINATE),
-        TB_ISBUTTONHIGHLIGHTED => is_state(b, wp, tb::TBSTATE_MARKED),
-        TB_SETSTATE => match index_of(b, wp) {
-            Some(i) => {
-                let at = buttons(b).at(i);
-                let hidden = (state(at) ^ lp as u8) & tb::TBSTATE_HIDDEN != 0;
-                set_state(at, lp as u8);
-                if hidden {
-                    changed(h, b);
+            WM_PAINT | WM_PRINTCLIENT => return c.painted(wp, |dc| c.paint(dc)),
+            WM_ERASEBKGND => {
+                // It is erased even if the toolbar ended meanwhile.
+                let _ = c.erase(HDc::from_wide(wp.wide()));
+                LResult::TRUE
+            }
+            WM_SIZE => {
+                // A WM_SIZE of no size (sent by the parent) sizes the toolbar.
+                if lp.is_zero() {
+                    c.autosize()?
                 } else {
-                    ctl::redraw_rect(h, rect(b, i));
+                    c.relayout()?
                 }
-                1
+                LResult::ZERO
             }
-            None => 0,
-        },
-        TB_GETSTATE => match index_of(b, wp) {
-            Some(i) => u64::from(state(buttons(b).at(i))),
-            None => u64::MAX,
-        },
-        TB_ADDBITMAP => add_bitmap(h, b, wp, lp),
-        TB_ADDBUTTONSA | TB_ADDBUTTONSW => insert(h, b, count(b), wp as usize, lp, m == TB_ADDBUTTONSA),
-        TB_INSERTBUTTONA | TB_INSERTBUTTONW => {
-            let i = wp as i32;
-            let at = if i < 0 { count(b) } else { (i as usize).min(count(b)) };
-            insert(h, b, at, 1, lp, m == TB_INSERTBUTTONA)
-        }
-        TB_DELETEBUTTON => delete(h, b, wp as usize),
-        TB_GETBUTTON => {
-            if wp as usize >= count(b) || lp == 0 {
-                return 0;
+            WM_STYLECHANGED => {
+                c.changed()?;
+                LResult::ZERO
             }
-            // The whole TBBUTTON, as the zero fill and field stores before
-            // left it.
-            GuestPtr::<TbButton>::new(lp).write(tbbutton(buttons(b).at(wp as usize)));
-            1
-        }
-        TB_BUTTONCOUNT => count(b) as u64,
-        TB_COMMANDTOINDEX => index_of(b, wp).map_or(u64::MAX, |i| i as u64),
-        TB_ADDSTRINGA | TB_ADDSTRINGW => {
-            let r = add_strings(b, wp, lp, m == TB_ADDSTRINGA);
-            changed(h, b);
-            r
-        }
-        TB_GETITEMRECT => {
-            let i = wp as usize;
-            if i >= count(b) || state(buttons(b).at(i)) & tb::TBSTATE_HIDDEN != 0 {
-                return 0;
+            WM_SETFONT => {
+                c.set_font(HFont::from_wide(wp.wide()));
+                c.changed()?;
+                LResult::ZERO
             }
-            if lp != 0 {
-                ctl::write_rect(lp, rect(b, i));
+            WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => {
+                c.press(lp.point())?;
+                LResult::ZERO
             }
-            1
-        }
-        TB_GETRECT => match index_of(b, wp) {
-            Some(i) if state(buttons(b).at(i)) & tb::TBSTATE_HIDDEN == 0 => {
-                if lp != 0 {
-                    ctl::write_rect(lp, rect(b, i));
+            WM_LBUTTONUP => {
+                if let Some(i) = get!(c, Toolbar.pressed) {
+                    c.release(i, lp.point())?;
+                    c.notify_code(NM_RELEASEDCAPTURE)?;
                 }
-                1
+                LResult::ZERO
             }
-            _ => 0,
-        },
-        TB_GETITEMDROPDOWNRECT => {
-            let i = wp as usize;
-            if i >= count(b) || lp == 0 {
-                return 0;
+            WM_RBUTTONUP => {
+                let hit = c.button_at(lp.point());
+                c.notify_button(NM_RCLICK, hit.as_ref().map(|(_, b)| b), lp.point())?;
+                LResult::ZERO
             }
-            let bt = button_of(h, b, i, false);
-            let mt = metrics(h, b);
-            if bt.style & (tb::BTNS_DROPDOWN | tb::BTNS_WHOLEDROPDOWN) == 0 {
-                return 0;
+            WM_MOUSEMOVE => {
+                c.mouse_move(lp.point())?;
+                LResult::ZERO
             }
-            let r = rect(b, i);
-            let a =
-                if tb::split_arrow(&mt, &bt) || bt.style & tb::BTNS_WHOLEDROPDOWN != 0 { tb::arrow_part(r) } else { r };
-            ctl::write_rect(lp, a);
-            1
-        }
-        TB_BUTTONSTRUCTSIZE => {
-            set!(b, button_struct, wp);
-            0
-        }
-        TB_SETBUTTONSIZE => {
-            set!(b, btn_size, lp & 0xFFFF_FFFF);
-            changed(h, b);
-            1
-        }
-        TB_SETBITMAPSIZE => {
-            set!(b, bmp_size, lp & 0xFFFF_FFFF);
-            changed(h, b);
-            1
-        }
-        TB_GETBUTTONSIZE => {
-            let mt = metrics(h, b);
-            ctl::pack(mt.button.0, mt.button.1) & 0xFFFF_FFFF
-        }
-        TB_AUTOSIZE => {
-            autosize(h, b);
-            0
-        }
-        TB_GETTOOLTIPS => get!(b, tip),
-        TB_SETTOOLTIPS => {
-            if !b.is_null() {
-                tools(b).clear();
-            }
-            set!(b, tip, wp);
-            set!(b, own_tip, 0);
-            relayout(h, b);
-            0
-        }
-        TB_SETPARENT => {
-            let old = common(b.addr(), cc::parent);
-            set_common(b.addr(), cc::parent, wp);
-            old
-        }
-        TB_SETROWS => {
-            limited(b, 2, b"TB_SETROWS");
-            if lp != 0 {
-                let mut w = [0i32; 4];
-                im::GetWindowRect(h, ptr::addr_of(&mut w));
-                ctl::write_rect(lp, Rect { l: w[0], t: w[1], r: w[2], b: w[3] });
-            }
-            0
-        }
-        TB_GETROWS => get!(b, rows).max(1),
-        TB_SETCMDID => {
-            if (wp as usize) < count(b) {
-                field!(buttons(b).at(wp as usize), Button.id).write(lp as u32);
-                relayout(h, b);
-                1
-            } else {
-                0
-            }
-        }
-        TB_CHANGEBITMAP => match index_of(b, wp) {
-            Some(i) => {
-                field!(buttons(b).at(i), Button.bitmap).write(lp as i32);
-                ctl::redraw_rect(h, rect(b, i));
-                1
-            }
-            None => 0,
-        },
-        TB_GETBITMAP => index_of(b, wp).map_or(0, |i| u64::from(field!(buttons(b).at(i), Button.bitmap).read() as u32)),
-        TB_GETBUTTONTEXTA | TB_GETBUTTONTEXTW => match index_of(b, wp) {
-            Some(i) => {
-                let s = text(b, i);
-                if lp != 0 {
-                    ctl::put(lp, 0x7FFF, s, m == TB_GETBUTTONTEXTA) as u64
-                } else if m == TB_GETBUTTONTEXTA {
-                    im::WideCharToMultiByte(0, 0, s, ctl::len(s) as i32, 0, 0, 0, 0).max(0) as u64
-                } else {
-                    ctl::len(s) as u64
+            WM_MOUSELEAVE => {
+                if get!(c, Toolbar.pressed).is_none() {
+                    c.set_hot(None, HICF_MOUSE)?;
                 }
+                LResult::ZERO
             }
-            None => u64::MAX,
-        },
-        TB_SETINDENT => {
-            set!(b, indent, wp & 0xFFFF_FFFF);
-            changed(h, b);
-            1
-        }
-        TB_SETIMAGELIST | TB_SETHOTIMAGELIST | TB_SETDISABLEDIMAGELIST | TB_SETPRESSEDIMAGELIST => {
-            let f = match m {
-                TB_SETIMAGELIST => field!(b, Toolbar.il),
-                TB_SETHOTIMAGELIST => field!(b, Toolbar.il_hot),
-                TB_SETDISABLEDIMAGELIST => field!(b, Toolbar.il_dis),
-                _ => field!(b, Toolbar.il_pressed),
-            };
-            let old = get_at(b, f);
-            set_at(b, f, lp);
-            changed(h, b);
-            old
-        }
-        TB_GETIMAGELIST => get!(b, il),
-        TB_GETHOTIMAGELIST => get!(b, il_hot),
-        TB_GETDISABLEDIMAGELIST => get!(b, il_dis),
-        TB_GETPRESSEDIMAGELIST => get!(b, il_pressed),
-        TB_GETIMAGELISTCOUNT => u64::from(get!(b, il) != 0),
-        TB_SETSTYLE => {
-            im::SetWindowLongPtrW(h, GWL_STYLE, lp & 0xFFFF_FFFF);
-            changed(h, b);
-            0
-        }
-        TB_GETSTYLE => u64::from(ctl::style(h)),
-        TB_SETBUTTONWIDTH => {
-            set!(b, button_width, lp & 0xFFFF_FFFF);
-            1
-        }
-        TB_SETMAXTEXTROWS => {
-            set!(b, text_rows, wp + 1);
-            changed(h, b);
-            1
-        }
-        TB_GETTEXTROWS => match get!(b, text_rows) {
-            0 => 1,
-            n => n - 1,
-        },
-        TB_GETOBJECT => 0x8000_4002, // E_NOINTERFACE
-        TB_GETBUTTONINFOA | TB_GETBUTTONINFOW => match info_index(b, wp, Info::new(lp)) {
-            Some(i) => {
-                get_info(b, i, Info::new(lp), m == TB_GETBUTTONINFOA);
-                i as u64
+            WM_CAPTURECHANGED => {
+                if let Some(i) = get!(c, Toolbar.pressed)
+                    && lp != LParam::window(c.window)
+                {
+                    set!(c, Toolbar.pressed, None);
+                    c.show_pressed(i, false);
+                }
+                LResult::ZERO
             }
-            None => u64::MAX,
-        },
-        TB_SETBUTTONINFOA | TB_SETBUTTONINFOW => match info_index(b, wp, Info::new(lp)) {
-            Some(i) => {
-                set_info(h, b, i, Info::new(lp), m == TB_SETBUTTONINFOA);
-                1
-            }
-            None => 0,
-        },
-        TB_HITTEST => {
-            if lp == 0 {
-                return u64::MAX;
-            }
-            let Point { x, y } = GuestPtr::<Point>::new(lp).read();
-            // A button's index; a separator's index negated; -1 elsewhere
-            // (Learn).
-            match button_at(b, x, y) {
-                Some(i) if bstyle(buttons(b).at(i)) & tb::BTNS_SEP != 0 => (-(i as i64)) as u64,
-                Some(i) => i as u64,
-                None => u64::MAX,
-            }
-        }
-        TB_SETDRAWTEXTFLAGS => {
-            // The mask says which of the flags replace the toolbar's own.
-            let old = get!(b, dt_flags) as u32;
-            set!(b, dt_flags, ((wp & 0xFFFF_FFFF) << 32) | (lp & wp & 0xFFFF_FFFF));
-            u64::from(old)
-        }
-        TB_GETHOTITEM => get!(b, hot) as i64 as i32 as i64 as u64,
-        TB_SETHOTITEM | TB_SETHOTITEM2 => {
-            let old = get!(b, hot);
-            let i = wp as i32 as i64;
-            let i = if i >= 0 && (i as usize) < count(b) && usable(b, i as usize) { i } else { -1 };
-            set_hot(h, b, i, if m == TB_SETHOTITEM2 { lp as u32 } else { 0 });
-            old as i64 as i32 as i64 as u64
-        }
-        TB_SETANCHORHIGHLIGHT => {
-            let old = get!(b, anchor);
-            set!(b, anchor, u64::from(wp != 0));
-            old
-        }
-        TB_GETANCHORHIGHLIGHT => get!(b, anchor),
-        TB_MAPACCELERATORA | TB_MAPACCELERATORW => {
-            let ch = wp as u16 | 0x20;
-            for i in 0..count(b) {
-                let s = text(b, i);
-                let n = ctl::len(s);
-                let w = GuestSlice::new(GuestPtr::<u16>::new(s), n);
-                for k in 0..n.saturating_sub(1) {
-                    if w.get(k) == u16::from(b'&') && w.get(k + 1) | 0x20 == ch {
-                        if lp != 0 {
-                            ptr::write_u32(lp, cmd(buttons(b).at(i)));
-                        }
-                        return 1;
+            WM_NOTIFY => {
+                if !lp.is_zero() {
+                    let nm = lp.ptr::<NmHdr>().read();
+                    let code = nm.code as i32;
+                    let asks = code == TTN_GETDISPINFOW || code == TTN_GETDISPINFOA;
+                    if asks && Hwnd::new(nm.hwnd_from) == get!(c, Toolbar.tip).hwnd() {
+                        return c.tip_text(m, code == TTN_GETDISPINFOA);
                     }
                 }
+                return c.forward(m);
             }
-            0
-        }
-        TB_GETINSERTMARK => {
-            if lp != 0 {
-                let v = get!(b, insert_mark);
-                let i = if v == 0 { -1 } else { (v as u32 as i32) - 1 };
-                GuestPtr::<TbInsertMark>::new(lp).write(TbInsertMark { button: i, flags: (v >> 32) as u32 });
-            }
-            0
-        }
-        TB_SETINSERTMARK => {
-            if lp != 0 {
-                let mark = GuestPtr::<TbInsertMark>::new(lp).read();
-                let v = u64::from((mark.button + 1) as u32) | (u64::from(mark.flags) << 32);
-                set!(b, insert_mark, v);
-            }
-            0
-        }
-        TB_INSERTMARKHITTEST => 0,
-        TB_SETINSERTMARKCOLOR => {
-            let old = get!(b, insert_clr);
-            set!(b, insert_clr, lp & 0xFFFF_FFFF);
-            old
-        }
-        TB_GETINSERTMARKCOLOR => get!(b, insert_clr),
-        TB_MOVEBUTTON => {
-            let n = count(b);
-            if wp as usize >= n || lp as usize >= n {
-                return 0;
-            }
-            buttons(b).shift(wp as usize, lp as usize);
-            changed(h, b);
-            1
-        }
-        TB_GETMAXSIZE | TB_GETIDEALSIZE => {
-            if lp == 0 {
-                return 0;
-            }
-            let mut mt = metrics(h, b);
-            mt.style &= !tb::TBSTYLE_WRAPABLE;
-            mt.width = i32::MAX / 2;
-            let (_, w, hh) = tb::layout(&mt, count(b), &|i| button_of(h, b, i, true), &mut |_, _| {});
-            // Field stores: TB_GETIDEALSIZE writes the one it is asked for.
-            let size = GuestPtr::<Size>::new(lp);
-            if m == TB_GETIDEALSIZE && wp != 0 {
-                field!(size, Size.cy).write(hh);
-            } else if m == TB_GETIDEALSIZE {
-                field!(size, Size.cx).write(w);
-            } else {
-                field!(size, Size.cx).write(w);
-                field!(size, Size.cy).write(hh);
-            }
-            1
-        }
-        TB_SETEXTENDEDSTYLE => {
-            let old = get!(b, ex_style);
-            let mask = if wp == 0 { 0xFFFF_FFFF } else { wp };
-            set!(b, ex_style, (old & !mask) | (lp & mask));
-            changed(h, b);
-            old
-        }
-        TB_GETEXTENDEDSTYLE => get!(b, ex_style),
-        TB_GETPADDING => {
-            let (px, py) = pair(get!(b, padding), tb::PADDING);
-            ctl::pack(px, py) & 0xFFFF_FFFF
-        }
-        TB_SETPADDING => {
-            let (px, py) = pair(get!(b, padding), tb::PADDING);
-            set!(b, padding, lp & 0xFFFF_FFFF);
-            changed(h, b);
-            ctl::pack(px, py) & 0xFFFF_FFFF
-        }
-        TB_GETMETRICS | TB_SETMETRICS => {
-            // TBMETRICS: the three pairs the mask names, each a field.
-            if lp == 0 {
-                return 0;
-            }
-            let tm = GuestPtr::<TbMetrics>::new(lp);
-            let mask = field!(tm, TbMetrics.mask).read();
-            let fields = [
-                (
-                    1u32,
-                    field!(b, Toolbar.padding),
-                    tb::PADDING,
-                    field!(tm, TbMetrics.cx_pad),
-                    field!(tm, TbMetrics.cy_pad),
-                ),
-                (
-                    2,
-                    field!(b, Toolbar.bar_pad),
-                    (0, 0),
-                    field!(tm, TbMetrics.cx_bar_pad),
-                    field!(tm, TbMetrics.cy_bar_pad),
-                ),
-                (
-                    4,
-                    field!(b, Toolbar.spacing),
-                    (0, 0),
-                    field!(tm, TbMetrics.cx_button_spacing),
-                    field!(tm, TbMetrics.cy_button_spacing),
-                ),
-            ];
-            for (bit, slot, default, cx, cy) in fields {
-                if mask & bit == 0 {
-                    continue;
+            TB_ENABLEBUTTON => c.set_state_bit(wp, tb::TBSTATE_ENABLED, lp)?,
+            TB_CHECKBUTTON => c.set_state_bit(wp, tb::TBSTATE_CHECKED, lp)?,
+            TB_PRESSBUTTON => c.set_state_bit(wp, tb::TBSTATE_PRESSED, lp)?,
+            TB_HIDEBUTTON => c.set_state_bit(wp, tb::TBSTATE_HIDDEN, lp)?,
+            TB_INDETERMINATE => c.set_state_bit(wp, tb::TBSTATE_INDETERMINATE, lp)?,
+            TB_MARKBUTTON => c.set_state_bit(wp, tb::TBSTATE_MARKED, lp)?,
+            TB_ISBUTTONENABLED => c.is_state(wp, tb::TBSTATE_ENABLED),
+            TB_ISBUTTONCHECKED => c.is_state(wp, tb::TBSTATE_CHECKED),
+            TB_ISBUTTONPRESSED => c.is_state(wp, tb::TBSTATE_PRESSED),
+            TB_ISBUTTONHIDDEN => c.is_state(wp, tb::TBSTATE_HIDDEN),
+            TB_ISBUTTONINDETERMINATE => c.is_state(wp, tb::TBSTATE_INDETERMINATE),
+            TB_ISBUTTONHIGHLIGHTED => c.is_state(wp, tb::TBSTATE_MARKED),
+            TB_SETSTATE => match c.named(wp) {
+                Some(at) => {
+                    c.set_state(at, lp.uint() as u8)?;
+                    LResult::TRUE
                 }
-                if m == TB_GETMETRICS {
-                    let (x, y) = pair(get_at(b, slot), default);
-                    cx.write(x);
-                    cy.write(y);
-                } else {
-                    let (x, y) = (cx.read(), cy.read());
-                    set_at(b, slot, ctl::pack(x, y) & 0xFFFF_FFFF | if x == 0 && y == 0 { 1 << 40 } else { 0 });
+                None => LResult::ZERO,
+            },
+            TB_GETSTATE => LResult::signed(c.named(wp).map_or(-1, |at| at.read().state.into())),
+            TB_ADDBITMAP if lp.is_zero() => index(None),
+            TB_ADDBITMAP => LResult::signed(c.add_bitmap(wp.int().max(1), lp.ptr().read())?),
+            TB_ADDBUTTONSA | TB_ADDBUTTONSW => c.insert(c.buttons().len(), i, lp.ptr(), m.id == TB_ADDBUTTONSA)?.into(),
+            TB_INSERTBUTTONA | TB_INSERTBUTTONW => {
+                let n = c.buttons().len();
+                let i = usize::try_from(wp.int()).map_or(n, |i| i.min(n));
+                c.insert(i, 1, lp.ptr(), m.id == TB_INSERTBUTTONA)?.into()
+            }
+            TB_DELETEBUTTON => c.delete(i)?.into(),
+            TB_GETBUTTON => match button {
+                Some(at) if !lp.is_zero() => {
+                    lp.ptr().write(at.read().tbbutton());
+                    LResult::TRUE
+                }
+                _ => LResult::ZERO,
+            },
+            TB_BUTTONCOUNT => LResult::number(c.buttons().len() as u64),
+            TB_COMMANDTOINDEX => index(c.index_of(wp.uint())),
+            TB_ADDSTRINGA | TB_ADDSTRINGW => {
+                let first = c.add_strings(HModule::from_wide(wp.wide()), lp, m.id == TB_ADDSTRINGA);
+                c.changed()?;
+                index(first)
+            }
+            TB_GETITEMRECT | TB_GETRECT => {
+                let at = if m.id == TB_GETRECT { c.named(wp) } else { button };
+                let Some(button) = at.map(GuestPtr::read).filter(|b| !b.hidden()) else { return Ok(LResult::ZERO) };
+                if !lp.is_zero() {
+                    lp.ptr().write(button.rect);
+                }
+                LResult::TRUE
+            }
+            TB_GETITEMDROPDOWNRECT => match c.drop_rect(i) {
+                Some(r) if !lp.is_zero() => {
+                    lp.ptr().write(to_abi(r));
+                    LResult::TRUE
+                }
+                _ => LResult::ZERO,
+            },
+            TB_BUTTONSTRUCTSIZE => {
+                set!(c, Toolbar.button_struct, i);
+                LResult::ZERO
+            }
+            TB_SETBUTTONSIZE => {
+                set!(c, Toolbar.btn_size, Pair::given(lp));
+                c.changed()?;
+                LResult::TRUE
+            }
+            TB_SETBITMAPSIZE => {
+                set!(c, Toolbar.bmp_size, Pair::given(lp));
+                c.changed()?;
+                LResult::TRUE
+            }
+            TB_GETBUTTONSIZE => {
+                let (w, h) = c.metrics().button;
+                LResult::pair(w, h)
+            }
+            TB_AUTOSIZE => {
+                c.autosize()?;
+                LResult::ZERO
+            }
+            TB_GETTOOLTIPS => LResult::window(get!(c, Toolbar.tip).hwnd()),
+            TB_SETTOOLTIPS => {
+                c.tools().clear();
+                set!(c, Toolbar.tip, Tip::new(wp.to_window()));
+                set!(c, Toolbar.own_tip, false);
+                c.relayout()?;
+                LResult::ZERO
+            }
+            TB_SETPARENT => LResult::window(c.notify_to(wp.to_window())),
+            TB_SETROWS => {
+                c.limited(2, b"TB_SETROWS");
+                if !lp.is_zero() {
+                    lp.ptr().write(to_abi(c.bounds()));
+                }
+                LResult::ZERO
+            }
+            TB_GETROWS => LResult::from(get!(c, Toolbar.rows).max(1)),
+            TB_SETCMDID => {
+                let Some(at) = button else { return Ok(LResult::ZERO) };
+                field!(at, Button.id).set(lp.uint());
+                c.relayout()?;
+                LResult::TRUE
+            }
+            TB_CHANGEBITMAP => {
+                let Some(at) = c.named(wp) else { return Ok(LResult::ZERO) };
+                field!(at, Button.bitmap).set(lp.int());
+                c.redraw_rect(at.read().rect());
+                LResult::TRUE
+            }
+            TB_GETBITMAP => LResult::from(c.named(wp).map_or(0, |at| at.read().bitmap as u32)),
+            TB_GETBUTTONTEXTA | TB_GETBUTTONTEXTW => {
+                let Some(at) = c.named(wp) else { return Ok(index(None)) };
+                let text = c.text(&at.read());
+                let ansi = m.id == TB_GETBUTTONTEXTA;
+                let to = Buffer { at: lp.ptr(), max: 0x7FFF, ansi };
+                LResult::number(if lp.is_zero() { text.units(ansi) } else { text.put(to) } as u64)
+            }
+            TB_SETINDENT => {
+                set!(c, Toolbar.indent, wp.int());
+                c.changed()?;
+                LResult::TRUE
+            }
+            TB_SETIMAGELIST | TB_SETHOTIMAGELIST | TB_SETDISABLEDIMAGELIST | TB_SETPRESSEDIMAGELIST => {
+                let old = c.list(m.id).swap(HImageList::from_wide(lp.wide()));
+                c.changed()?;
+                LResult::number(old.wide())
+            }
+            TB_GETIMAGELIST | TB_GETHOTIMAGELIST | TB_GETDISABLEDIMAGELIST | TB_GETPRESSEDIMAGELIST => {
+                LResult::number(c.list(m.id).get().wide())
+            }
+            TB_GETIMAGELISTCOUNT => (!get!(c, Toolbar.images).is_null()).into(),
+            TB_SETSTYLE => {
+                c.set_style(lp.uint());
+                c.alive()?;
+                c.changed()?;
+                LResult::ZERO
+            }
+            TB_GETSTYLE => LResult::from(c.style()),
+            TB_SETBUTTONWIDTH => {
+                set!(c, Toolbar.button_width, lp.uint());
+                LResult::TRUE
+            }
+            TB_SETMAXTEXTROWS => {
+                set!(c, Toolbar.text_rows, Some(wp.uint()));
+                c.changed()?;
+                LResult::TRUE
+            }
+            TB_GETTEXTROWS => LResult::from(get!(c, Toolbar.text_rows).unwrap_or(1)),
+            // E_NOINTERFACE.
+            TB_GETOBJECT => LResult::from(0x8000_4002),
+            TB_GETBUTTONINFOA | TB_GETBUTTONINFOW => {
+                let i = c.info_button(wp, lp.ptr());
+                if let Some(i) = i {
+                    c.get_info(i, lp.ptr(), m.id == TB_GETBUTTONINFOA);
+                }
+                index(i)
+            }
+            TB_SETBUTTONINFOA | TB_SETBUTTONINFOW => {
+                let Some(i) = c.info_button(wp, lp.ptr()) else { return Ok(LResult::ZERO) };
+                c.set_info(i, lp.ptr(), m.id == TB_SETBUTTONINFOA)?;
+                LResult::TRUE
+            }
+            TB_HITTEST if lp.is_zero() => index(None),
+            TB_HITTEST => {
+                let pt = lp.ptr::<Point>().read();
+                // A button's index; a separator's index negated; -1 elsewhere
+                // (Learn).
+                match c.button_at((pt.x, pt.y)) {
+                    Some((i, button)) if button.has(tb::BTNS_SEP) => LResult::signed(-(i as i32)),
+                    hit => index(hit.map(|(i, _)| i)),
                 }
             }
-            if m == TB_SETMETRICS {
-                changed(h, b);
+            TB_SETDRAWTEXTFLAGS => {
+                let new = TextFlags { mask: wp.uint(), flags: lp.uint() & wp.uint() };
+                LResult::from(field!(c.block, Toolbar.dt_flags).swap(new).flags)
             }
-            0
-        }
-        TB_GETSTRINGA | TB_GETSTRINGW => {
-            let (max, i) = (wp as u16 as i32, (wp >> 16) as u16 as usize);
-            if i >= string_count(b) {
-                return u64::MAX;
+            TB_GETHOTITEM => index(get!(c, Toolbar.hot)),
+            TB_SETHOTITEM | TB_SETHOTITEM2 => {
+                let old = get!(c, Toolbar.hot);
+                let new = usize::try_from(wp.int()).ok();
+                let new = new.filter(|&i| c.buttons().get(i).is_some_and(|b| b.usable()));
+                // The old one is the answer even if the toolbar ended meanwhile.
+                let _ = c.set_hot(new, if m.id == TB_SETHOTITEM2 { lp.uint() } else { 0 });
+                index(old)
             }
-            let s = strings(b).at(i).read();
-            if lp == 0 {
-                return ctl::len(s) as u64;
+            TB_SETANCHORHIGHLIGHT => field!(c.block, Toolbar.anchor).swap(!wp.is_zero()).into(),
+            TB_GETANCHORHIGHLIGHT => get!(c, Toolbar.anchor).into(),
+            TB_MAPACCELERATORA | TB_MAPACCELERATORW => match c.accelerator(wp.low()) {
+                Some(id) => {
+                    if !lp.is_zero() {
+                        lp.ptr().write(id);
+                    }
+                    LResult::TRUE
+                }
+                None => LResult::ZERO,
+            },
+            TB_GETINSERTMARK => {
+                if !lp.is_zero() {
+                    lp.ptr().write(get!(c, Toolbar.insert_mark).0);
+                }
+                LResult::ZERO
             }
-            ctl::put(lp, max, s, m == TB_GETSTRINGA) as u64
-        }
-        TB_SETBOUNDINGSIZE => 0,
-        TB_SETLISTGAP => 0,
-        TB_LOADIMAGES => {
-            limited(b, 4, b"TB_LOADIMAGES (the standard images)");
-            0
-        }
-        TB_REPLACEBITMAP => {
-            limited(b, 8, b"TB_REPLACEBITMAP");
-            0
-        }
-        TB_SAVERESTOREA | TB_SAVERESTOREW => {
-            limited(b, 16, b"TB_SAVERESTORE");
-            0
-        }
-        TB_CUSTOMIZE => {
-            limited(b, 32, b"TB_CUSTOMIZE (the customization dialog)");
-            0
-        }
-        CCM_SETUNICODEFORMAT | CCM_GETUNICODEFORMAT => 1,
-        CCM_GETVERSION => {
-            if crate::v6() {
-                6
-            } else {
-                5
+            TB_SETINSERTMARK => {
+                if !lp.is_zero() {
+                    set!(c, Toolbar.insert_mark, InsertMark(lp.ptr().read()));
+                }
+                LResult::ZERO
             }
-        }
-        CCM_SETWINDOWTHEME => 0,
-        _ => im::DefWindowProcW(h, m, wp, lp),
+            TB_INSERTMARKHITTEST => LResult::ZERO,
+            TB_SETINSERTMARKCOLOR => LResult::from(field!(c.block, Toolbar.insert_clr).swap(lp.uint())),
+            TB_GETINSERTMARKCOLOR => LResult::from(get!(c, Toolbar.insert_clr)),
+            TB_MOVEBUTTON => {
+                let to = lp.wide() as usize;
+                if button.is_none() || to >= c.buttons().len() {
+                    return Ok(LResult::ZERO);
+                }
+                c.buttons().shift(i, to);
+                c.changed()?;
+                LResult::TRUE
+            }
+            TB_GETMAXSIZE | TB_GETIDEALSIZE => {
+                if lp.is_zero() {
+                    return Ok(LResult::ZERO);
+                }
+                let (cx, cy) = c.ideal_size();
+                // Field stores: TB_GETIDEALSIZE writes the one it is asked for.
+                let size: GuestPtr<Size> = lp.ptr();
+                let ideal = m.id == TB_GETIDEALSIZE;
+                if !ideal || wp.is_zero() {
+                    field!(size, Size.cx).write(cx);
+                }
+                if !ideal || !wp.is_zero() {
+                    field!(size, Size.cy).write(cy);
+                }
+                LResult::TRUE
+            }
+            TB_SETEXTENDEDSTYLE => {
+                let old = get!(c, Toolbar.ex_style);
+                let mask = if wp.is_zero() { u32::MAX } else { wp.uint() };
+                set!(c, Toolbar.ex_style, (old & !mask) | (lp.uint() & mask));
+                c.changed()?;
+                LResult::from(old)
+            }
+            TB_GETEXTENDEDSTYLE => LResult::from(get!(c, Toolbar.ex_style)),
+            TB_GETPADDING => {
+                let (x, y) = c.padding();
+                LResult::pair(x, y)
+            }
+            TB_SETPADDING => {
+                let (x, y) = c.padding();
+                set!(c, Toolbar.padding, Pair::given(lp));
+                c.changed()?;
+                LResult::pair(x, y)
+            }
+            TB_GETMETRICS | TB_SETMETRICS => {
+                if !lp.is_zero() {
+                    c.use_metrics(lp.ptr(), m.id == TB_SETMETRICS)?;
+                }
+                LResult::ZERO
+            }
+            TB_GETSTRINGA | TB_GETSTRINGW => {
+                let Some(s) = c.strings().get(wp.high().into()) else { return Ok(index(None)) };
+                let to = Buffer { at: lp.ptr(), max: wp.low().into(), ansi: m.id == TB_GETSTRINGA };
+                LResult::number(if lp.is_zero() { s.get().chars().len() } else { s.get().put(to) } as u64)
+            }
+            TB_SETBOUNDINGSIZE | TB_SETLISTGAP => LResult::ZERO,
+            TB_LOADIMAGES => {
+                c.limited(4, b"TB_LOADIMAGES (the standard images)");
+                LResult::ZERO
+            }
+            TB_REPLACEBITMAP => {
+                c.limited(8, b"TB_REPLACEBITMAP");
+                LResult::ZERO
+            }
+            TB_SAVERESTOREA | TB_SAVERESTOREW => {
+                c.limited(16, b"TB_SAVERESTORE");
+                LResult::ZERO
+            }
+            TB_CUSTOMIZE => {
+                c.limited(32, b"TB_CUSTOMIZE (the customization dialog)");
+                LResult::ZERO
+            }
+            CCM_SETUNICODEFORMAT | CCM_GETUNICODEFORMAT => LResult::TRUE,
+            WM_NCDESTROY | WM_GETFONT | WM_NOTIFYFORMAT | CCM_GETVERSION | CCM_SETWINDOWTHEME => c.default(m),
+            _ => c.default_proc(m),
+        })
     }
 }

@@ -7,20 +7,18 @@
 //! Windows' rebar does: a toolbar in a band reports to the rebar's
 //! parent).
 
-use crate::ctl::{self, *};
-use crate::imagelist as il;
-use crate::imports as im;
 use controls::rebar::{self as rl, Metrics};
+use controls::tabs::contains;
 use controls::theme::Rect;
-use core::mem::offset_of;
-use core::mem::size_of;
+use core::mem::{offset_of, size_of};
 use guest_common::field;
-use guest_common::ptr::{self, GuestPtr};
+use guest_common::ptr::GuestPtr;
 use nt_types::abi::{self, NmCustomDraw, NmRebar, NmRebarChevron, RbHitTestInfo, RebarBandInfoW, RebarInfo};
-use nt_types::{Ptr, SPtr};
+
+use crate::ctl::*;
 
 /// "ReBarWindow32".
-pub(crate) const CLASS: [u16; 14] = [82, 101, 66, 97, 114, 87, 105, 110, 100, 111, 119, 51, 50, 0];
+pub(crate) const CLASS: &[u16] = &[82, 101, 66, 97, 114, 87, 105, 110, 100, 111, 119, 51, 50, 0];
 
 const RB_INSERTBANDA: u32 = 0x401;
 const RB_DELETEBAND: u32 = 0x402;
@@ -95,86 +93,36 @@ const RBHT_CHEVRON: u32 = 8;
 
 const STATE_SYSTEM_PRESSED: u32 = 0x8;
 const STATE_SYSTEM_HOTTRACKED: u32 = 0x80;
-const CLR_NONE: u64 = 0xFFFF_FFFF;
-const CLR_DEFAULT: u64 = 0xFF00_0000;
+const CLR_NONE: u32 = 0xFFFF_FFFF;
+const CLR_DEFAULT: u32 = 0xFF00_0000;
 
 nt_types::abi_struct! {
-    // Before, in slots after `S_FIRST` 4: `BANDS` + 0 (3 slots), `S_HIML` +
-    // 3, `S_BK` + 4, `S_FG` + 5, `S_HEIGHT` + 6, `S_ROWS` + 7, `S_TIP` + 8,
-    // `S_EXSTYLE` + 9, `S_PALETTE` + 10, `S_HOT` + 11, `S_SIZING` + 12 and
-    // `SLOTS` + 13.
     #[layout(size = 136, no_padding)]
-    /// The rebar's block (`ctl.rs`): [`ControlCommon`], then the rebar's own
-    /// fields in 8-byte slots as before. A program can reach it through the
-    /// window's extra bytes, so its size stays (D688 rule 3). It is reached
-    /// through `GuestPtr` projections and each field is read again where it is
-    /// used (D688 rule 1): RBN_* and NM_CUSTOMDRAW go to the parent, and the
-    /// bands' children get messages when they are moved, shown or hidden; the
-    /// program may send messages back or destroy the rebar while they run.
+    /// The rebar's block: [`ControlCommon`], then the rebar's own fields in
+    /// 8-byte slots. A program can reach it through the window's extra bytes,
+    /// so its size stays (D688 rule 3).
     #[repr(C)]
-    struct Rebar {
+    pub(crate) struct Rebar {
         common: ControlCommon = 0,
-        /// The bands ([`Band`]).
         bands: ItemSlots = 32,
-        himl: u64 = 56,
-        /// Colours with bit 32 set when set.
-        bk: u64 = 64,
-        fg: u64 = 72,
-        height: u64 = 80,
-        rows: u64 = 88,
-        tip: u64 = 96,
-        ex_style: u64 = 104,
-        palette: u64 = 112,
-        /// The band whose chevron is hot, index + 1.
-        hot: u64 = 120,
-        sizing: u64 = 128,
-    }
-}
-
-type Block = GuestPtr<Rebar>;
-
-/// Field `$f` of block `$b`; 0 without a block (as the slot reads were).
-macro_rules! get {
-    ($b:expr, $f:ident) => {{
-        let b: Block = $b;
-        if b.is_null() { 0 } else { field!(b, Rebar.$f).read() }
-    }};
-}
-
-/// Set field `$f` of block `$b`; nothing without a block (as the slot
-/// writes were).
-macro_rules! set {
-    ($b:expr, $f:ident, $v:expr) => {{
-        let b: Block = $b;
-        let v: u64 = $v;
-        if !b.is_null() {
-            field!(b, Rebar.$f).write(v);
-        }
-    }};
-}
-
-/// Field `f` (a projection of block `b`, chosen at run time); 0 without a
-/// block, as [`get!`].
-fn get_at(b: Block, f: GuestPtr<u64>) -> u64 {
-    if b.is_null() { 0 } else { f.read() }
-}
-
-/// Set field `f` of block `b`; nothing without a block, as [`set!`].
-fn set_at(b: Block, f: GuestPtr<u64>, v: u64) {
-    if !b.is_null() {
-        f.write(v);
+        images: Slot<HImageList> = 56,
+        /// The colours that were set.
+        bk: Slot<Option<u32>> = 64,
+        fg: Slot<Option<u32>> = 72,
+        height: Slot<i32> = 80,
+        rows: Slot<u32> = 88,
+        tip: Slot<Tip> = 96,
+        ex_style: Slot<u32> = 104,
+        palette: Slot<HPalette> = 112,
+        /// The band whose chevron is hot.
+        hot: Slot<Option<usize>> = 120,
+        sizing: Slot<bool> = 128,
     }
 }
 
 nt_types::abi_struct! {
-    // Before: `D_STYLE` 0, `D_FORE` 4, `D_BACK` 8, `D_FLAGS` 12, `D_TEXT` 16,
-    // `D_IMAGE` 24, `D_CHILD` 32, `D_MINCX` 40, `D_MINCY` 44, `D_CX` 48,
-    // `D_CY` 52, `D_MAXCY` 56, `D_INTEGRAL` 60, `D_IDEAL` 64, `D_HEADER` 68,
-    // `D_BITMAP` 72, `D_ID` 80, `D_CHEVSTATE` 84, `D_LPARAM` 88, `D_RECT` 96,
-    // `D_CHILDRECT` 112, `D_CHEVRON` 128, `D_HASCHEV` 144 and `BAND` 152.
     #[layout(size = 152, no_padding)]
-    /// A band (152 bytes): an item of the bands' items block, which is
-    /// comctl32's own.
+    /// A band: an item of the bands' items block, which is comctl32's own.
     #[repr(C)]
     #[derive(Clone, Copy)]
     pub(crate) struct Band {
@@ -184,16 +132,15 @@ nt_types::abi_struct! {
         fore: u32 = 4,
         /// clrBack.
         back: u32 = 8,
-        /// Our flags: bit 0 the colours were set, bit 1 cxHeader was set.
+        /// [`COLORS_SET`], [`HEADER_SET`].
         flags: u32 = 12,
-        /// The band's text (a copy, [`ctl::dup`]).
-        text: u64 = 16,
+        text: Slot<ItemText> = 16,
         /// iImage.
         image: i32 = 24,
         /// Never written: zero.
         _pad0: u32 = 28,
         /// hwndChild.
-        child: u64 = 32,
+        child: Slot<Hwnd> = 32,
         min_cx: u32 = 40,
         min_cy: u32 = 44,
         cx: u32 = 48,
@@ -203,15 +150,15 @@ nt_types::abi_struct! {
         integral: u32 = 60,
         /// cxIdeal.
         ideal: u32 = 64,
-        /// cxHeader as set (flags bit 1).
+        /// cxHeader ([`HEADER_SET`]).
         header: u32 = 68,
         /// hbmBack.
-        bitmap: u64 = 72,
+        bitmap: Slot<HBitmap> = 72,
         /// wID.
         id: u32 = 80,
         /// uChevronState.
         chev_state: u32 = 84,
-        lparam: u64 = 88,
+        lparam: Slot<LParam> = 88,
         /// The band's place, its child's and its chevron's (when `has_chev`).
         rect: abi::Rect = 96,
         child_rect: abi::Rect = 112,
@@ -222,149 +169,27 @@ nt_types::abi_struct! {
     }
 }
 
-type At = GuestPtr<Band>;
+/// [`Band::flags`]: the program gave the band its colours, or its header's
+/// width.
+const COLORS_SET: u32 = 1;
+const HEADER_SET: u32 = 2;
 
-/// REBARBANDINFO in the program's memory.
-type Info = GuestPtr<RebarBandInfoW>;
-
-fn block(h: u64) -> Block {
-    Block::new(ctl::block(h))
-}
-
-/// The bands (of a block there is: an index the caller checked).
-fn bands(b: Block) -> Items<Band> {
-    Items::new(field!(b, Rebar.bands))
-}
-
-/// How many bands there are; 0 without a block.
-fn count(b: Block) -> usize {
-    if b.is_null() { 0 } else { bands(b).len() }
-}
-
-fn style(at: At) -> u32 {
-    field!(at, Band.style).read()
-}
-
-fn rect(p: GuestPtr<abi::Rect>) -> Rect {
-    ctl::read_rect(p.addr())
-}
-
-fn set_rect(p: GuestPtr<abi::Rect>, r: Rect) {
-    ctl::write_rect(p.addr(), r);
-}
-
-/// The band's header text and image width.
-fn header_width(h: u64, b: Block, at: At) -> i32 {
-    if field!(at, Band.flags).read() & 2 != 0 {
-        return field!(at, Band.header).read() as i32;
+impl Band {
+    fn is(&self, style: u32) -> bool {
+        self.style & style != 0
     }
-    let s = field!(at, Band.text).read();
-    let mut w = 0;
-    if ctl::len(s) > 0 {
-        w += ctl::extent(h, ctl::font(b.addr()), s, ctl::len(s)).0;
-    }
-    let img = field!(at, Band.image).read();
-    let himl = get!(b, himl);
-    if img >= 0 && himl != 0 {
-        let (mut cx, mut cy) = (0i32, 0i32);
-        il::ImageList_GetIconSize(
-            nt_types::narrow(himl),
-            nt_types::narrow(ptr::addr_of(&mut cx)),
-            nt_types::narrow(ptr::addr_of(&mut cy)),
-        );
-        w += cx + if w > 0 { 2 } else { 0 };
-    }
-    w
-}
 
-fn band_of(h: u64, b: Block, i: usize) -> rl::Band {
-    let at = bands(b).at(i);
-    rl::Band {
-        style: style(at),
-        cx: field!(at, Band.cx).read() as i32,
-        min_cx: field!(at, Band.min_cx).read() as i32,
-        min_cy: field!(at, Band.min_cy).read() as i32,
-        max_cy: field!(at, Band.max_cy).read() as i32,
-        cy: field!(at, Band.cy).read() as i32,
-        ideal: field!(at, Band.ideal).read() as i32,
-        header: header_width(h, b, at),
-        has_child: field!(at, Band.child).read() != 0,
+    fn has(&self, flag: u32) -> bool {
+        self.flags & flag != 0
     }
-}
 
-fn metrics(h: u64, b: Block) -> Metrics {
-    let a = bands(b);
-    let shown = (0..count(b)).filter(|&i| style(a.at(i)) & rl::RBBS_HIDDEN == 0).count();
-    Metrics { width: ctl::client(h).width(), style: ctl::style(h), shown }
-}
+    fn rect(&self) -> Rect {
+        from_abi(self.rect)
+    }
 
-/// Lay the bands out, move their children, and fit the rebar's height
-/// (RBN_HEIGHTCHANGE when it changed).
-fn relayout(h: u64, b: Block) {
-    let m = metrics(h, b);
-    let a = bands(b);
-    for i in 0..count(b) {
-        field!(a.at(i), Band.has_chev).write(0);
+    fn chevron(&self) -> Option<Rect> {
+        (self.has_chev != 0).then(|| from_abi(self.chevron))
     }
-    let (height, rows) = rl::layout(&m, count(b), &|i| band_of(h, b, i), &mut |i, p| {
-        let at = a.at(i);
-        set_rect(field!(at, Band.rect), p.band);
-        set_rect(field!(at, Band.child_rect), p.child);
-        if let Some(c) = p.chevron {
-            set_rect(field!(at, Band.chevron), c);
-            field!(at, Band.has_chev).write(1);
-        }
-    });
-    set!(b, rows, u64::from(rows));
-    // The count as the loop starts, each band's place read again after the
-    // child before was moved (it got messages), as before.
-    for i in 0..count(b) {
-        let at = a.at(i);
-        let child = field!(at, Band.child).read();
-        if child == 0 {
-            continue;
-        }
-        if style(at) & rl::RBBS_HIDDEN != 0 {
-            im::ShowWindow(child, 0);
-            continue;
-        }
-        let r = rect(field!(at, Band.child_rect));
-        // SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW.
-        im::SetWindowPos(child, 0, r.l, r.t, r.width().max(0), r.height().max(0), 0x4 | 0x10 | 0x40);
-    }
-    let old = get!(b, height) as i32;
-    set!(b, height, height as u64);
-    if old != height && get!(b, sizing) == 0 {
-        set!(b, sizing, 1);
-        fit(h, b, height);
-        set!(b, sizing, 0);
-        ctl::notify_code(h, RBN_HEIGHTCHANGE);
-    }
-    ctl::redraw(h);
-}
-
-/// The rebar takes its bands' height: at its place with
-/// CCS_NOPARENTALIGN, else at the parent's top (or bottom) across it;
-/// CCS_NORESIZE keeps its size.
-fn fit(h: u64, b: Block, height: i32) {
-    let style = ctl::style(h);
-    if style & 0x4 != 0 {
-        return;
-    }
-    let mut r = [0i32, 0, 0, height];
-    im::AdjustWindowRectEx(ptr::addr_of(&mut r), style, 0, im::GetWindowLongW(h, GWL_EXSTYLE));
-    let wh = r[3] - r[1];
-    let parent = im::GetParent(h);
-    if style & 0x8 != 0 || parent == 0 {
-        let mut w = [0i32; 4];
-        im::GetWindowRect(h, ptr::addr_of(&mut w));
-        im::SetWindowPos(h, 0, 0, 0, w[2] - w[0], wh, 0x2 | 0x4 | 0x10);
-    } else {
-        let pc = ctl::client(parent);
-        let y = if style & 3 == 3 { pc.b - wh } else { 0 };
-        im::SetWindowPos(h, 0, 0, y, pc.width(), wh, 0x4 | 0x10);
-    }
-    let _ = b;
 }
 
 /// The bytes of a `REBARBANDINFOW` up to the end of a 4-byte field (or the
@@ -381,398 +206,556 @@ macro_rules! ends {
     };
 }
 
-/// REBARBANDINFO's fields under its mask into band `i` (fields past
-/// cbSize are not read).
-fn set_band(h: u64, b: Block, i: usize, p: u64, ansi: bool) {
-    let p = Info::new(p);
-    let size = field!(p, RebarBandInfoW.cb_size).read();
-    let mask = field!(p, RebarBandInfoW.mask).read();
-    let has = |end: u32| size >= end;
-    let mut at = bands(b).at(i);
-    if mask & RBBIM_STYLE != 0 {
-        field!(at, Band.style).write(field!(p, RebarBandInfoW.style).read());
-    }
-    if mask & RBBIM_COLORS != 0 {
-        field!(at, Band.fore).write(field!(p, RebarBandInfoW.clr_fore).read());
-        field!(at, Band.back).write(field!(p, RebarBandInfoW.clr_back).read());
-        let flags = field!(at, Band.flags);
-        flags.write(flags.read() | 1);
-    }
-    if mask & RBBIM_TEXT != 0 {
-        let text = field!(at, Band.text);
-        ctl::free_text(text.read());
-        text.write(ctl::dup(nt_types::wide(field!(p, RebarBandInfoW.text).read()), ansi));
-    }
-    if mask & RBBIM_IMAGE != 0 {
-        field!(at, Band.image).write(field!(p, RebarBandInfoW.image).read());
-    }
-    if mask & RBBIM_CHILD != 0 {
-        let old = field!(at, Band.child).read();
-        let child = field!(p, RebarBandInfoW.hwnd_child).read();
-        if old != 0 && old != nt_types::wide(child) {
-            im::ShowWindow(old, 0);
+/// A program's REBARBANDINFO: what its mask and its cbSize let be used.
+#[derive(Clone, Copy)]
+struct Info {
+    at: GuestPtr<RebarBandInfoW>,
+    size: u32,
+    mask: u32,
+}
+
+impl Info {
+    /// The one at `at`, of REBARBANDINFO_V3_SIZE (through wID) at least.
+    fn at(at: GuestPtr<RebarBandInfoW>) -> Option<Info> {
+        if at.is_null() {
+            return None;
         }
-        // The band found again by its index after each call that sends the
-        // child messages: the program may have moved or removed bands
-        // meanwhile (before, the address from before them was written).
-        if i >= count(b) {
-            return;
-        }
-        field!(bands(b).at(i), Band.child).write(nt_types::wide(child));
-        if child != 0 && im::GetParent(nt_types::wide(child)) != h {
-            im::SetParent(nt_types::wide(child), h);
-        }
-        if i >= count(b) {
-            return;
-        }
-        at = bands(b).at(i);
+        let size = field!(at, RebarBandInfoW.cb_size).read();
+        (size >= ends!(id)).then(|| Info { at, size, mask: field!(at, RebarBandInfoW.mask).read() })
     }
-    if mask & RBBIM_CHILDSIZE != 0 {
-        field!(at, Band.min_cx).write(field!(p, RebarBandInfoW.cx_min_child).read());
-        field!(at, Band.min_cy).write(field!(p, RebarBandInfoW.cy_min_child).read());
-        if has(ends!(cy_integral)) {
-            field!(at, Band.cy).write(field!(p, RebarBandInfoW.cy_child).read());
-            field!(at, Band.max_cy).write(field!(p, RebarBandInfoW.cy_max_child).read());
-            field!(at, Band.integral).write(field!(p, RebarBandInfoW.cy_integral).read());
-        }
+
+    /// Is the field of `RBBIM_*` bit `bit` asked for?
+    fn asks(self, bit: u32) -> bool {
+        self.mask & bit != 0
     }
-    if mask & RBBIM_SIZE != 0 {
-        field!(at, Band.cx).write(field!(p, RebarBandInfoW.cx).read());
+
+    /// The same for one that ends at `end`, which a smaller cbSize lacks.
+    fn asks_to(self, bit: u32, end: u32) -> bool {
+        self.asks(bit) && self.size >= end
     }
-    if mask & RBBIM_BACKGROUND != 0 {
-        field!(at, Band.bitmap).write(nt_types::wide(field!(p, RebarBandInfoW.hbm_back).read()));
-    }
-    if mask & RBBIM_ID != 0 {
-        field!(at, Band.id).write(field!(p, RebarBandInfoW.id).read());
-    }
-    if mask & RBBIM_IDEALSIZE != 0 && has(ends!(cx_ideal)) {
-        field!(at, Band.ideal).write(field!(p, RebarBandInfoW.cx_ideal).read());
-    }
-    if mask & RBBIM_LPARAM != 0 && has(ends!(lparam)) {
-        field!(at, Band.lparam).write(nt_types::wide(field!(p, RebarBandInfoW.lparam).read()));
-    }
-    if mask & RBBIM_HEADERSIZE != 0 && has(ends!(cx_header)) {
-        field!(at, Band.header).write(field!(p, RebarBandInfoW.cx_header).read());
-        let flags = field!(at, Band.flags);
-        flags.write(flags.read() | 2);
+
+    fn text(self) -> GuestPtr<u16> {
+        GuestPtr::new(nt_types::wide(field!(self.at, RebarBandInfoW.text).read()))
     }
 }
 
-/// Band `i`'s fields under REBARBANDINFO's mask, each a field store
-/// (fields past cbSize are not written).
-fn get_band(h: u64, b: Block, i: usize, p: u64, ansi: bool) {
-    let p = Info::new(p);
-    let at = bands(b).at(i);
-    let size = field!(p, RebarBandInfoW.cb_size).read();
-    let mask = field!(p, RebarBandInfoW.mask).read();
-    let has = |end: u32| size >= end;
-    if mask & RBBIM_STYLE != 0 {
-        field!(p, RebarBandInfoW.style).write(style(at));
-    }
-    if mask & RBBIM_COLORS != 0 {
-        let set_c = field!(at, Band.flags).read() & 1 != 0;
-        let fore = if set_c { field!(at, Band.fore).read() } else { im::GetSysColor(COLOR_BTNTEXT) };
-        field!(p, RebarBandInfoW.clr_fore).write(fore);
-        let back = if set_c { field!(at, Band.back).read() } else { im::GetSysColor(COLOR_BTNFACE) };
-        field!(p, RebarBandInfoW.clr_back).write(back);
-    }
-    if mask & RBBIM_TEXT != 0 {
-        let (dst, max) = (field!(p, RebarBandInfoW.text).read(), field!(p, RebarBandInfoW.cch).read() as i32);
-        ctl::put(nt_types::wide(dst), max, field!(at, Band.text).read(), ansi);
-    }
-    if mask & RBBIM_IMAGE != 0 {
-        field!(p, RebarBandInfoW.image).write(field!(at, Band.image).read());
-    }
-    if mask & RBBIM_CHILD != 0 {
-        field!(p, RebarBandInfoW.hwnd_child).write(nt_types::narrow(field!(at, Band.child).read()));
-    }
-    if mask & RBBIM_CHILDSIZE != 0 {
-        field!(p, RebarBandInfoW.cx_min_child).write(field!(at, Band.min_cx).read());
-        field!(p, RebarBandInfoW.cy_min_child).write(field!(at, Band.min_cy).read());
-        if has(ends!(cy_integral)) {
-            field!(p, RebarBandInfoW.cy_child).write(field!(at, Band.cy).read());
-            field!(p, RebarBandInfoW.cy_max_child).write(field!(at, Band.max_cy).read());
-            field!(p, RebarBandInfoW.cy_integral).write(field!(at, Band.integral).read());
-        }
-    }
-    if mask & RBBIM_SIZE != 0 {
-        let r = rect(field!(at, Band.rect));
-        let cx = if r.is_empty() { field!(at, Band.cx).read() } else { r.width() as u32 };
-        field!(p, RebarBandInfoW.cx).write(cx);
-    }
-    if mask & RBBIM_BACKGROUND != 0 {
-        field!(p, RebarBandInfoW.hbm_back).write(nt_types::narrow(field!(at, Band.bitmap).read()));
-    }
-    if mask & RBBIM_ID != 0 {
-        field!(p, RebarBandInfoW.id).write(field!(at, Band.id).read());
-    }
-    if mask & RBBIM_IDEALSIZE != 0 && has(ends!(cx_ideal)) {
-        field!(p, RebarBandInfoW.cx_ideal).write(field!(at, Band.ideal).read());
-    }
-    if mask & RBBIM_LPARAM != 0 && has(ends!(lparam)) {
-        field!(p, RebarBandInfoW.lparam).write(nt_types::narrow(field!(at, Band.lparam).read()));
-    }
-    if mask & RBBIM_HEADERSIZE != 0 && has(ends!(cx_header)) {
-        let m = metrics(h, b);
-        field!(p, RebarBandInfoW.cx_header).write(rl::header(&m, &band_of(h, b, i)) as u32);
-    }
-    if mask & RBBIM_CHEVRONLOCATION != 0 && has(ends!(rc_chevron_location)) {
-        let r = if field!(at, Band.has_chev).read() != 0 { rect(field!(at, Band.chevron)) } else { Rect::default() };
-        set_rect(field!(p, RebarBandInfoW.rc_chevron_location), r);
-    }
-    if mask & RBBIM_CHEVRONSTATE != 0 && has(ends!(chevron_state)) {
-        field!(p, RebarBandInfoW.chevron_state).write(field!(at, Band.chev_state).read());
-    }
-}
-
-fn valid_info(p: u64) -> bool {
-    // REBARBANDINFO_V3_SIZE (through wID) at least.
-    p != 0 && field!(Info::new(p), RebarBandInfoW.cb_size).read() >= ends!(id)
-}
-
-fn insert(h: u64, b: Block, i: i64, p: u64, ansi: bool) -> u64 {
-    if !valid_info(p) {
-        return 0;
-    }
-    let a = bands(b);
-    let at_index = if i < 0 { a.len() } else { (i as usize).min(a.len()) };
-    let Some(at) = a.insert(at_index) else { return 0 };
-    field!(at, Band.image).write(-1);
-    set_band(h, b, at_index, p, ansi);
-    relayout(h, b);
-    1
-}
-
-/// RB_DELETEBAND: RBN_DELETINGBAND, the band out (its child hidden, not
-/// destroyed), RBN_DELETEDBAND. NMREBAR's fields as comctl32 6.16 fills
-/// them (D711, run ctl-defects r1): RBN_DELETINGBAND with RBNM_ID |
-/// RBNM_STYLE | RBNM_LPARAM, the index, the style, the id and the lParam;
-/// RBN_DELETEDBAND with RBNM_ID, uBand 0 (the run deleted index 1) and
-/// the id, the style and the lParam zero.
-fn delete(h: u64, b: Block, i: usize) -> u64 {
-    if i >= count(b) {
-        return 0;
-    }
-    let at = bands(b).at(i);
-    let mut nm = NmRebar {
-        mask: RBNM_ID | RBNM_STYLE | RBNM_LPARAM,
-        band: i as u32,
-        style: style(at),
-        id: field!(at, Band.id).read(),
-        lparam: nt_types::narrow(field!(at, Band.lparam).read()),
-        ..NmRebar::default()
+/// Copy fields from one structure into another, in the order given.
+macro_rules! copy {
+    ($from:expr, $from_t:ident => $to:expr, $to_t:ident: $($a:ident => $b:ident),*) => {
+        $( field!($to, $to_t.$b).write(field!($from, $from_t.$a).read()); )*
     };
-    ctl::notify(h, GuestPtr::of(&mut nm).addr(), RBN_DELETINGBAND);
-    // The band found again by its index after each send: the parent, and
-    // then the child as it is hidden, may have moved or removed bands
-    // (before, the address from before them was read).
-    if i < count(b) {
-        let child = field!(bands(b).at(i), Band.child).read();
-        if child != 0 {
-            im::ShowWindow(child, 0);
-        }
-    }
-    if i < count(b) {
-        ctl::free_text(field!(bands(b).at(i), Band.text).read());
-    }
-    // The id of the band that goes out (minwine's choice when the parent
-    // changed the bands: the run's parent did not).
-    let id = if i < count(b) { field!(bands(b).at(i), Band.id).read() } else { 0 };
-    bands(b).remove(i);
-    // uBand 0, as the run shows for index 1 (D711 records it, not why).
-    let mut nm = NmRebar { mask: RBNM_ID, band: 0, id, ..NmRebar::default() };
-    ctl::notify(h, GuestPtr::of(&mut nm).addr(), RBN_DELETEDBAND);
-    set!(b, hot, 0);
-    relayout(h, b);
-    1
 }
 
-fn index_of(b: Block, id: u64) -> Option<usize> {
-    let a = bands(b);
-    (0..count(b)).find(|&i| field!(a.at(i), Band.id).read() == id as u32)
-}
+impl Ctl<Rebar> {
+    fn bands(self) -> Items<Band> {
+        Items::new(field!(self.block, Rebar.bands))
+    }
 
-fn hit(h: u64, b: Block, x: i32, y: i32) -> (Option<usize>, u32) {
-    let a = bands(b);
-    let m = metrics(h, b);
-    for i in 0..count(b) {
-        let at = a.at(i);
-        if style(at) & rl::RBBS_HIDDEN != 0 {
-            continue;
+    fn bk(self) -> Option<u32> {
+        colour(get!(self, Rebar.bk))
+    }
+
+    fn fg(self) -> Option<u32> {
+        colour(get!(self, Rebar.fg))
+    }
+
+    /// The image that a band's header shows, if there is one.
+    fn image(self, band: &Band) -> Option<(HImageList, i32)> {
+        let images = get!(self, Rebar.images);
+        (band.image >= 0 && !images.is_null()).then_some((images, band.image))
+    }
+
+    /// The band's header text and image width.
+    fn header_width(self, band: &Band) -> i32 {
+        if band.has(HEADER_SET) {
+            return band.header as i32;
         }
-        let r = rect(field!(at, Band.rect));
-        if !controls::tabs::contains(r, x, y) {
-            continue;
+        let text = band.text.get().chars();
+        let w = if text.is_empty() { 0 } else { self.extent(self.font(), text).0 };
+        match self.image(band) {
+            Some((images, _)) => w + images.image_size().0 + if w > 0 { 2 } else { 0 },
+            None => w,
         }
-        if field!(at, Band.has_chev).read() != 0 && controls::tabs::contains(rect(field!(at, Band.chevron)), x, y) {
-            return (Some(i), RBHT_CHEVRON);
+    }
+
+    /// A band as the layout sees it.
+    fn measured(self, band: &Band) -> rl::Band {
+        rl::Band {
+            style: band.style,
+            cx: band.cx as i32,
+            min_cx: band.min_cx as i32,
+            min_cy: band.min_cy as i32,
+            max_cy: band.max_cy as i32,
+            cy: band.cy as i32,
+            ideal: band.ideal as i32,
+            header: self.header_width(band),
+            has_child: !band.child.get().is_null(),
         }
-        let band = band_of(h, b, i);
-        let g = if rl::gripper(&m, &band) { rl::GRIPPER } else { 0 };
-        let flags = if x < r.l + g {
-            RBHT_GRABBER
-        } else if x < r.l + rl::header(&m, &band) {
-            RBHT_CAPTION
+    }
+
+    fn metrics(self) -> Metrics {
+        let shown = self.bands().places().filter(|at| !at.read().is(rl::RBBS_HIDDEN)).count();
+        Metrics { width: self.client().width(), style: self.style(), shown }
+    }
+
+    /// Lay the bands out, move their children, and fit the rebar's height
+    /// (RBN_HEIGHTCHANGE when it changed).
+    fn relayout(self) -> Alive {
+        let bands = self.bands();
+        let n = bands.len();
+        bands.places().for_each(|at| field!(at, Band.has_chev).set(0));
+        let (height, rows) =
+            rl::layout(&self.metrics(), n, &|i| self.measured(&bands.at(i).read()), &mut |i, placed| {
+                let at = bands.at(i);
+                field!(at, Band.rect).set(to_abi(placed.band));
+                field!(at, Band.child_rect).set(to_abi(placed.child));
+                if let Some(c) = placed.chevron {
+                    field!(at, Band.chevron).set(to_abi(c));
+                    field!(at, Band.has_chev).set(1);
+                }
+            });
+        set!(self, Rebar.rows, rows);
+        // Each band read again after the child before was moved (it got
+        // messages).
+        for i in 0..n {
+            let Some(band) = self.bands().get(i) else { break };
+            self.move_child(&band)?;
+        }
+        if field!(self.block, Rebar.height).swap(height) != height && !get!(self, Rebar.sizing) {
+            set!(self, Rebar.sizing, true);
+            self.fit(height);
+            self.alive()?;
+            set!(self, Rebar.sizing, false);
+            self.notify_code(RBN_HEIGHTCHANGE)?;
+        }
+        self.redraw();
+        Ok(())
+    }
+
+    fn move_child(self, band: &Band) -> Alive {
+        let child = band.child.get();
+        if child.is_null() {
+            return Ok(());
+        }
+        if band.is(rl::RBBS_HIDDEN) {
+            child.show(0);
         } else {
-            RBHT_CLIENT
+            let r = from_abi(band.child_rect);
+            let r = Rect { r: r.l + r.width().max(0), b: r.t + r.height().max(0), ..r };
+            // SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW.
+            child.place(Hwnd::NULL, r, 0x4 | 0x10 | 0x40);
+        }
+        self.alive()
+    }
+
+    /// The rebar takes its bands' height: at its place with
+    /// CCS_NOPARENTALIGN, else at the parent's top (or bottom) across it;
+    /// CCS_NORESIZE keeps its size.
+    fn fit(self, height: i32) {
+        const CCS_BOTTOM: u32 = 0x3;
+        const CCS_NORESIZE: u32 = 0x4;
+        const CCS_NOPARENTALIGN: u32 = 0x8;
+        if self.has(CCS_NORESIZE) {
+            return;
+        }
+        let height = self.window_size(Rect { l: 0, t: 0, r: 0, b: height }).height();
+        let parent = self.parent_window();
+        if self.has(CCS_NOPARENTALIGN) || parent.is_null() {
+            // SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE.
+            self.place(Hwnd::NULL, Rect { l: 0, t: 0, r: self.bounds().width(), b: height }, 0x2 | 0x4 | 0x10);
+        } else {
+            let c = parent.client();
+            let t = if self.style() & CCS_BOTTOM == CCS_BOTTOM { c.b - height } else { 0 };
+            self.place(Hwnd::NULL, Rect { l: 0, t, r: c.width(), b: t + height }, 0x4 | 0x10);
+        }
+    }
+
+    /// The fields `info` asks for into band `i`.
+    fn set_band(self, i: usize, info: Info, ansi: bool) -> Alive {
+        let p = info.at;
+        let mut at = self.bands().at(i);
+        let set_flag = |flag: u32| {
+            let flags = field!(self.bands().at(i), Band.flags);
+            flags.set(flags.get() | flag);
         };
-        return (Some(i), flags);
-    }
-    (None, RBHT_NOWHERE)
-}
-
-fn chevron(h: u64, b: Block, i: usize, app: u64) {
-    if i >= count(b) || field!(bands(b).at(i), Band.has_chev).read() == 0 {
-        return;
-    }
-    let at = bands(b).at(i);
-    let state = field!(at, Band.chev_state);
-    state.write(state.read() | STATE_SYSTEM_PRESSED);
-    ctl::redraw(h);
-    let mut nm = NmRebarChevron {
-        band: i as u32,
-        id: field!(at, Band.id).read(),
-        lparam: nt_types::narrow(field!(at, Band.lparam).read()),
-        rc: field!(at, Band.chevron).read(),
-        lparam_nm: nt_types::narrow(app),
-        ..NmRebarChevron::default()
-    };
-    ctl::notify(h, GuestPtr::of(&mut nm).addr(), RBN_CHEVRONPUSHED);
-    if i < count(b) {
-        let state = field!(bands(b).at(i), Band.chev_state);
-        state.write(state.read() & !STATE_SYSTEM_PRESSED);
-        ctl::redraw(h);
-    }
-}
-
-// ------------------------------------------------------------ drawing
-
-fn colour(v: u64) -> Option<u32> {
-    (v >> 32 != 0 && v as u32 != CLR_NONE as u32 && v as u32 != CLR_DEFAULT as u32).then_some(v as u32)
-}
-
-fn draw_band(h: u64, b: Block, hdc: u64, m: &Metrics, i: usize) {
-    let at = bands(b).at(i);
-    let style = style(at);
-    if style & rl::RBBS_HIDDEN != 0 {
-        return;
-    }
-    let r = rect(field!(at, Band.rect));
-    let bitmap = field!(at, Band.bitmap).read();
-    let flags = field!(at, Band.flags).read();
-    if bitmap != 0 {
-        let brush = im::CreatePatternBrush(bitmap);
-        let mut a = ctl::arr(r);
-        im::FillRect(hdc, ptr::addr_of(&mut a), brush);
-        im::DeleteObject(brush);
-    } else if flags & 1 != 0 {
-        ctl::fill_rgb(hdc, r, field!(at, Band.back).read());
-    }
-    let band = band_of(h, b, i);
-    let mut x = r.l;
-    if rl::gripper(m, &band) {
-        let g = Rect { l: r.l + 2, t: r.t + 2, r: r.l + 5, b: r.b - 2 };
-        ctl::edge(hdc, g, 0x4, BF_RECT);
-        x += rl::GRIPPER;
-    }
-    let s = field!(at, Band.text).read();
-    if band.header > 0 && style & rl::RBBS_HIDETITLE == 0 {
-        x += rl::HEADER_MARGIN;
-        let img = field!(at, Band.image).read();
-        let himl = get!(b, himl);
-        if img >= 0 && himl != 0 {
-            let (mut cx, mut cy) = (0i32, 0i32);
-            il::ImageList_GetIconSize(
-                nt_types::narrow(himl),
-                nt_types::narrow(ptr::addr_of(&mut cx)),
-                nt_types::narrow(ptr::addr_of(&mut cy)),
-            );
-            il::ImageList_Draw(nt_types::narrow(himl), img, nt_types::narrow(hdc), x, r.t + (r.height() - cy) / 2, 1);
-            x += cx + 2;
+        if info.asks(RBBIM_STYLE) {
+            copy!(p, RebarBandInfoW => at, Band: style => style);
         }
-        if ctl::len(s) > 0 {
-            let fg = if field!(at, Band.flags).read() & 1 != 0 {
-                field!(at, Band.fore).read()
-            } else {
-                colour(get!(b, fg)).unwrap_or(im::GetSysColor(COLOR_BTNTEXT))
+        if info.asks(RBBIM_COLORS) {
+            copy!(p, RebarBandInfoW => at, Band: clr_fore => fore, clr_back => back);
+            set_flag(COLORS_SET);
+        }
+        if info.asks(RBBIM_TEXT) {
+            field!(at, Band.text).swap(ItemText::copy(info.text(), ansi)).free();
+        }
+        if info.asks(RBBIM_IMAGE) {
+            copy!(p, RebarBandInfoW => at, Band: image => image);
+        }
+        if info.asks(RBBIM_CHILD) {
+            // The band found again by its index after each call that sends the
+            // child messages: the program may have moved or removed bands
+            // meanwhile.
+            at = match self.set_child(i, Hwnd::new(field!(p, RebarBandInfoW.hwnd_child).read()))? {
+                Some(at) => at,
+                None => return Ok(()),
             };
-            let tr = Rect { l: x, t: r.t, r: r.l + rl::header(m, &band), b: r.b };
-            ctl::text(hdc, tr, s, ctl::len(s), DT_SINGLELINE | DT_VCENTER, fg);
+        }
+        if info.asks(RBBIM_CHILDSIZE) {
+            copy!(p, RebarBandInfoW => at, Band: cx_min_child => min_cx, cy_min_child => min_cy);
+        }
+        if info.asks_to(RBBIM_CHILDSIZE, ends!(cy_integral)) {
+            copy!(p, RebarBandInfoW => at, Band: cy_child => cy, cy_max_child => max_cy, cy_integral => integral);
+        }
+        if info.asks(RBBIM_SIZE) {
+            copy!(p, RebarBandInfoW => at, Band: cx => cx);
+        }
+        if info.asks(RBBIM_BACKGROUND) {
+            let bitmap = field!(p, RebarBandInfoW.hbm_back).read();
+            field!(at, Band.bitmap).set(HBitmap::from_wide(nt_types::wide(bitmap)));
+        }
+        if info.asks(RBBIM_ID) {
+            copy!(p, RebarBandInfoW => at, Band: id => id);
+        }
+        if info.asks_to(RBBIM_IDEALSIZE, ends!(cx_ideal)) {
+            copy!(p, RebarBandInfoW => at, Band: cx_ideal => ideal);
+        }
+        if info.asks_to(RBBIM_LPARAM, ends!(lparam)) {
+            field!(at, Band.lparam).set(LParam::new(field!(p, RebarBandInfoW.lparam).read()));
+        }
+        if info.asks_to(RBBIM_HEADERSIZE, ends!(cx_header)) {
+            copy!(p, RebarBandInfoW => at, Band: cx_header => header);
+            set_flag(HEADER_SET);
+        }
+        Ok(())
+    }
+
+    /// Band `i` holds the window `child`, which becomes the rebar's child: the
+    /// band's place, if it is there still.
+    fn set_child(self, i: usize, child: Hwnd) -> Alive<Option<GuestPtr<Band>>> {
+        let old = field!(self.bands().at(i), Band.child).get();
+        if !old.is_null() && old != child {
+            old.show(0);
+            self.alive()?;
+        }
+        let Some(at) = self.bands().find(i) else { return Ok(None) };
+        field!(at, Band.child).set(child);
+        if !child.is_null() && child.parent_window() != self.window {
+            child.set_parent(self.window);
+            self.alive()?;
+        }
+        Ok(self.bands().find(i))
+    }
+
+    /// The fields `info` asks for from band `i`, each a field store.
+    fn get_band(self, i: usize, info: Info, ansi: bool) {
+        let p = info.at;
+        let at = self.bands().at(i);
+        let band = at.read();
+        if info.asks(RBBIM_STYLE) {
+            copy!(at, Band => p, RebarBandInfoW: style => style);
+        }
+        if info.asks(RBBIM_COLORS) {
+            let or = |own: u32, default: i32| if band.has(COLORS_SET) { own } else { sys_color(default) };
+            field!(p, RebarBandInfoW.clr_fore).write(or(band.fore, COLOR_BTNTEXT));
+            field!(p, RebarBandInfoW.clr_back).write(or(band.back, COLOR_BTNFACE));
+        }
+        if info.asks(RBBIM_TEXT) {
+            let max = field!(p, RebarBandInfoW.cch).read() as i32;
+            band.text.get().put(Buffer { at: info.text(), max, ansi });
+        }
+        if info.asks(RBBIM_IMAGE) {
+            copy!(at, Band => p, RebarBandInfoW: image => image);
+        }
+        if info.asks(RBBIM_CHILD) {
+            field!(p, RebarBandInfoW.hwnd_child).write(band.child.get().raw());
+        }
+        if info.asks(RBBIM_CHILDSIZE) {
+            copy!(at, Band => p, RebarBandInfoW: min_cx => cx_min_child, min_cy => cy_min_child);
+        }
+        if info.asks_to(RBBIM_CHILDSIZE, ends!(cy_integral)) {
+            copy!(at, Band => p, RebarBandInfoW: cy => cy_child, max_cy => cy_max_child, integral => cy_integral);
+        }
+        if info.asks(RBBIM_SIZE) {
+            let r = band.rect();
+            field!(p, RebarBandInfoW.cx).write(if r.is_empty() { band.cx } else { r.width() as u32 });
+        }
+        if info.asks(RBBIM_BACKGROUND) {
+            field!(p, RebarBandInfoW.hbm_back).write(band.bitmap.get().raw());
+        }
+        if info.asks(RBBIM_ID) {
+            copy!(at, Band => p, RebarBandInfoW: id => id);
+        }
+        if info.asks_to(RBBIM_IDEALSIZE, ends!(cx_ideal)) {
+            copy!(at, Band => p, RebarBandInfoW: ideal => cx_ideal);
+        }
+        if info.asks_to(RBBIM_LPARAM, ends!(lparam)) {
+            field!(p, RebarBandInfoW.lparam).write(band.lparam.get().raw());
+        }
+        if info.asks_to(RBBIM_HEADERSIZE, ends!(cx_header)) {
+            let header = rl::header(&self.metrics(), &self.measured(&band));
+            field!(p, RebarBandInfoW.cx_header).write(header as u32);
+        }
+        if info.asks_to(RBBIM_CHEVRONLOCATION, ends!(rc_chevron_location)) {
+            field!(p, RebarBandInfoW.rc_chevron_location).write(to_abi(band.chevron().unwrap_or_default()));
+        }
+        if info.asks_to(RBBIM_CHEVRONSTATE, ends!(chevron_state)) {
+            copy!(at, Band => p, RebarBandInfoW: chev_state => chevron_state);
         }
     }
-    if style & rl::RBBS_CHILDEDGE != 0 {
-        let c = rect(field!(at, Band.child_rect));
-        ctl::edge(hdc, Rect { l: c.l - 1, t: c.t - 1, r: c.r + 1, b: c.b + 1 }, BDR_SUNKENOUTER, BF_TOP | BF_BOTTOM);
+
+    /// RB_INSERTBAND: at `i`, or at the end when it is negative.
+    fn insert(self, i: i32, info: Info, ansi: bool) -> Alive<bool> {
+        let bands = self.bands();
+        let i = usize::try_from(i).map_or(bands.len(), |i| i.min(bands.len()));
+        let Some(at) = bands.insert(i) else { return Ok(false) };
+        field!(at, Band.image).set(-1);
+        self.set_band(i, info, ansi)?;
+        self.relayout()?;
+        Ok(true)
     }
-    if field!(at, Band.has_chev).read() != 0 {
-        let c = rect(field!(at, Band.chevron));
-        let st = field!(at, Band.chev_state).read();
-        if st & STATE_SYSTEM_PRESSED != 0 {
-            ctl::edge(hdc, c, BDR_SUNKENOUTER, BF_RECT);
-        } else if st & STATE_SYSTEM_HOTTRACKED != 0 {
-            ctl::edge(hdc, c, 0x4, BF_RECT);
+
+    /// RB_DELETEBAND: RBN_DELETINGBAND, the band out (its child hidden, not
+    /// destroyed), RBN_DELETEDBAND. NMREBAR's fields as comctl32 6.16 fills
+    /// them (D711, run ctl-defects r1): RBN_DELETINGBAND with RBNM_ID |
+    /// RBNM_STYLE | RBNM_LPARAM, the index, the style, the id and the lParam;
+    /// RBN_DELETEDBAND with RBNM_ID, uBand 0 (the run deleted index 1) and
+    /// the id, the style and the lParam zero.
+    fn delete(self, i: usize) -> Alive<bool> {
+        let Some(band) = self.bands().get(i) else { return Ok(false) };
+        let mut nm = NmRebar {
+            mask: RBNM_ID | RBNM_STYLE | RBNM_LPARAM,
+            band: i as u32,
+            style: band.style,
+            id: band.id,
+            lparam: band.lparam.get().raw(),
+            ..NmRebar::default()
+        };
+        self.notify(&mut nm, RBN_DELETINGBAND)?;
+        // The band found again by its index after each send: the parent, and
+        // then the child as it is hidden, may have moved or removed bands.
+        if let Some(band) = self.bands().get(i)
+            && !band.child.get().is_null()
+        {
+            band.child.get().show(0);
+            self.alive()?;
         }
-        // The chevron: two small right-pointing arrows.
-        let (cx, cy) = (c.l + c.width() / 2 - 3, c.t + 6);
-        for k in 0..2 {
-            let x0 = cx + 4 * k;
-            for d in 0..3 {
-                ctl::fill(hdc, Rect { l: x0 + d, t: cy + d, r: x0 + d + 1, b: cy + d + 1 }, COLOR_BTNTEXT);
-                ctl::fill(hdc, Rect { l: x0 + d, t: cy + 4 - d, r: x0 + d + 1, b: cy + 5 - d }, COLOR_BTNTEXT);
+        // The id of the band that goes out (minwine's choice when the parent
+        // changed the bands: the run's parent did not).
+        let gone = self.bands().get(i);
+        self.bands().remove(i);
+        if let Some(band) = gone {
+            band.text.get().free();
+        }
+        // uBand 0, as the run shows for index 1 (D711 records it, not why).
+        let mut nm = NmRebar { mask: RBNM_ID, band: 0, id: gone.map_or(0, |b| b.id), ..NmRebar::default() };
+        self.notify(&mut nm, RBN_DELETEDBAND)?;
+        set!(self, Rebar.hot, None);
+        self.relayout()?;
+        Ok(true)
+    }
+
+    /// The band at a point, and `RBHT_*`.
+    fn hit(self, (x, y): (i32, i32)) -> (Option<usize>, u32) {
+        let m = self.metrics();
+        for (i, at) in self.bands().places().enumerate() {
+            let band = at.read();
+            let r = band.rect();
+            if band.is(rl::RBBS_HIDDEN) || !contains(r, x, y) {
+                continue;
+            }
+            if band.chevron().is_some_and(|c| contains(c, x, y)) {
+                return (Some(i), RBHT_CHEVRON);
+            }
+            let measured = self.measured(&band);
+            let gripper = if rl::gripper(&m, &measured) { rl::GRIPPER } else { 0 };
+            let part = if x < r.l + gripper {
+                RBHT_GRABBER
+            } else if x < r.l + rl::header(&m, &measured) {
+                RBHT_CAPTION
+            } else {
+                RBHT_CLIENT
+            };
+            return (Some(i), part);
+        }
+        (None, RBHT_NOWHERE)
+    }
+
+    /// The band whose chevron is at a point.
+    fn chevron_at(self, at: (i32, i32)) -> Option<usize> {
+        match self.hit(at) {
+            (Some(i), RBHT_CHEVRON) => Some(i),
+            _ => None,
+        }
+    }
+
+    /// Band `i`'s chevron is in `STATE_SYSTEM_*` `state`, or not any more;
+    /// false without such a band.
+    fn mark_chevron(self, i: Option<usize>, state: u32, on: bool) -> bool {
+        let Some(at) = i.and_then(|i| self.bands().find(i)) else { return false };
+        let place = field!(at, Band.chev_state);
+        let others = place.get() & !state;
+        place.set(if on { others | state } else { others });
+        true
+    }
+
+    /// The chevron of band `i` is pushed: RBN_CHEVRONPUSHED with the program's
+    /// `app`.
+    fn push_chevron(self, i: usize, app: LParam) -> Alive {
+        let Some(band) = self.bands().get(i).filter(|b| b.has_chev != 0) else { return Ok(()) };
+        self.mark_chevron(Some(i), STATE_SYSTEM_PRESSED, true);
+        self.redraw();
+        let mut nm = NmRebarChevron {
+            band: i as u32,
+            id: band.id,
+            lparam: band.lparam.get().raw(),
+            rc: band.chevron,
+            lparam_nm: app.raw(),
+            ..NmRebarChevron::default()
+        };
+        self.notify(&mut nm, RBN_CHEVRONPUSHED)?;
+        if self.mark_chevron(Some(i), STATE_SYSTEM_PRESSED, false) {
+            self.redraw();
+        }
+        Ok(())
+    }
+
+    /// The hot chevron is band `hot`'s.
+    fn set_hot(self, hot: Option<usize>) -> bool {
+        let old = field!(self.block, Rebar.hot).swap(hot);
+        if old == hot {
+            return false;
+        }
+        self.mark_chevron(old, STATE_SYSTEM_HOTTRACKED, false);
+        self.mark_chevron(hot, STATE_SYSTEM_HOTTRACKED, true);
+        self.redraw();
+        true
+    }
+
+    // -------------------------------------------------------- drawing
+
+    fn draw_band(self, dc: HDc, m: &Metrics, band: &Band) {
+        if band.is(rl::RBBS_HIDDEN) {
+            return;
+        }
+        let r = band.rect();
+        if !band.bitmap.get().is_null() {
+            dc.fill_with(r, Own::pattern(band.bitmap.get()).get());
+        } else if band.has(COLORS_SET) {
+            dc.fill_rgb(r, band.back);
+        }
+        let measured = self.measured(band);
+        let mut x = r.l;
+        if rl::gripper(m, &measured) {
+            dc.edge(Rect { l: r.l + 2, t: r.t + 2, r: r.l + 5, b: r.b - 2 }, BDR_RAISEDINNER, BF_RECT);
+            x += rl::GRIPPER;
+        }
+        if measured.header > 0 && !band.is(rl::RBBS_HIDETITLE) {
+            x += rl::HEADER_MARGIN;
+            if let Some((images, i)) = self.image(band) {
+                let (cx, cy) = images.image_size();
+                images.draw(i, dc, x, r.t + (r.height() - cy) / 2);
+                x += cx + 2;
+            }
+            let own = band.has(COLORS_SET).then_some(band.fore);
+            let fg = own.or(self.fg()).unwrap_or_else(|| sys_color(COLOR_BTNTEXT));
+            let title = Rect { l: x, t: r.t, r: r.l + rl::header(m, &measured), b: r.b };
+            dc.text(title, band.text.get().chars(), DT_SINGLELINE | DT_VCENTER, fg);
+        }
+        if band.is(rl::RBBS_CHILDEDGE) {
+            let c = from_abi(band.child_rect);
+            let around = Rect { l: c.l - 1, t: c.t - 1, r: c.r + 1, b: c.b + 1 };
+            dc.edge(around, BDR_SUNKENOUTER, BF_TOP | BF_BOTTOM);
+        }
+        if let Some(c) = band.chevron() {
+            draw_chevron(dc, c, band.chev_state);
+        }
+    }
+
+    fn paint(self, dc: HDc) -> Alive {
+        let c = self.client();
+        let mut nm = NmCustomDraw::default();
+        let first = self.custom_draw(&mut nm, CDDS_PREPAINT, dc, c, Drawn::ALL)?;
+        if first & CDRF_SKIPDEFAULT != 0 {
+            return Ok(());
+        }
+        let _font = dc.select(self.font());
+        let m = self.metrics();
+        for i in 0..self.bands().len() {
+            let Some(band) = self.bands().get(i) else { break };
+            let r = band.rect();
+            let about = |band: &Band| Drawn { item: i as u64, state: 0, data: band.lparam.get() };
+            let answer = if first & CDRF_NOTIFYITEMDRAW != 0 {
+                self.custom_draw(&mut nm, CDDS_ITEM | CDDS_PREPAINT, dc, r, about(&band))?
+            } else {
+                0
+            };
+            // The band found again by its index: the item stage went to the
+            // parent, which may have moved or removed bands.
+            let now = self.bands().get(i);
+            if answer & CDRF_SKIPDEFAULT == 0
+                && let Some(now) = &now
+            {
+                self.draw_band(dc, &m, now);
+            }
+            let band = now.unwrap_or(band);
+            if m.style & rl::RBS_BANDBORDERS != 0 && !band.is(rl::RBBS_HIDDEN) {
+                // The etched lines after a band and under its row.
+                if r.r < c.r {
+                    dc.edge(Rect { l: r.r, t: r.t, r: r.r + rl::BORDER, b: r.b }, EDGE_ETCHED, BF_LEFT);
+                }
+                if r.b < c.b {
+                    dc.edge(Rect { l: r.l, t: r.b, r: r.r + rl::BORDER, b: r.b + rl::BORDER }, EDGE_ETCHED, BF_TOP);
+                }
+            }
+            if answer & CDRF_NOTIFYPOSTPAINT != 0 {
+                self.custom_draw(&mut nm, CDDS_ITEM | CDDS_POSTPAINT, dc, r, about(&band))?;
             }
         }
+        if first & CDRF_NOTIFYPOSTPAINT != 0 {
+            self.custom_draw(&mut nm, CDDS_POSTPAINT, dc, c, Drawn::ALL)?;
+        }
+        Ok(())
+    }
+
+    // -------------------------------------------------------- messages
+
+    /// RB_MINIMIZEBAND, RB_MAXIMIZEBAND (`ideal`: to its ideal width, if it
+    /// has one).
+    fn resize_band(self, at: GuestPtr<Band>, minimize: bool, ideal: bool) -> Alive {
+        let band = self.measured(&at.read());
+        let m = self.metrics();
+        let cx = if minimize {
+            rl::min_width(&m, &band)
+        } else if ideal && band.ideal > 0 {
+            rl::header(&m, &band) + band.ideal
+        } else {
+            m.width
+        };
+        field!(at, Band.cx).set(cx as u32);
+        self.relayout()
     }
 }
 
-fn paint(h: u64, b: Block, hdc: u64) {
-    let c = ctl::client(h);
-    let mut nm = NmCustomDraw::default();
-    let p = GuestPtr::of(&mut nm).addr();
-    let first = ctl::custom_draw(h, p, CDDS_PREPAINT, hdc, c, 0, 0, 0);
-    if first & CDRF_SKIPDEFAULT != 0 {
-        return;
-    }
-    let old = im::SelectObject(hdc, ctl::font(b.addr()));
-    let m = metrics(h, b);
-    let borders = m.style & rl::RBS_BANDBORDERS != 0;
-    for i in 0..count(b) {
-        let at = bands(b).at(i);
-        let r = rect(field!(at, Band.rect));
-        let (style0, lparam0) = (style(at), field!(at, Band.lparam).read());
-        let mut answer = 0;
-        if first & CDRF_NOTIFYITEMDRAW != 0 {
-            answer = ctl::custom_draw(h, p, CDDS_ITEM | CDDS_PREPAINT, hdc, r, i as u64, 0, lparam0);
-        }
-        // The band found again by its index: the item stage went to the
-        // parent, which may have moved or removed bands (before, the
-        // address from before it was read).
-        let now = bands(b).get(i);
-        if answer & CDRF_SKIPDEFAULT == 0 && now.is_some() {
-            draw_band(h, b, hdc, &m, i);
-        }
-        let (style, lparam) = now.map_or((style0, lparam0), |d| (d.style, d.lparam));
-        if borders && style & rl::RBBS_HIDDEN == 0 {
-            // The etched lines after a band and under its row.
-            if r.r < c.r {
-                ctl::edge(hdc, Rect { l: r.r, t: r.t, r: r.r + rl::BORDER, b: r.b }, EDGE_ETCHED, BF_LEFT);
-            }
-            if r.b < c.b {
-                ctl::edge(hdc, Rect { l: r.l, t: r.b, r: r.r + rl::BORDER, b: r.b + rl::BORDER }, EDGE_ETCHED, BF_TOP);
-            }
-        }
-        if answer & CDRF_NOTIFYPOSTPAINT != 0 {
-            ctl::custom_draw(h, p, CDDS_ITEM | CDDS_POSTPAINT, hdc, r, i as u64, 0, lparam);
-        }
-    }
-    if first & CDRF_NOTIFYPOSTPAINT != 0 {
-        ctl::custom_draw(h, p, CDDS_POSTPAINT, hdc, c, 0, 0, 0);
-    }
-    im::SelectObject(hdc, old);
+/// A colour that a program set, unless it means the default one.
+fn colour(set: Option<u32>) -> Option<u32> {
+    set.filter(|&c| c != CLR_NONE && c != CLR_DEFAULT)
 }
 
-pub(crate) fn register() -> bool {
-    let p = proc as extern "system" fn(nt_types::SPtr, u32, nt_types::Ptr, nt_types::SPtr) -> u64;
-    ctl::register_class(&CLASS, 0x8, p as usize as u64, 32512, 0)
+/// The chevron: its edge, and two small right-pointing arrows.
+fn draw_chevron(dc: HDc, r: Rect, state: u32) {
+    if state & STATE_SYSTEM_PRESSED != 0 {
+        dc.edge(r, BDR_SUNKENOUTER, BF_RECT);
+    } else if state & STATE_SYSTEM_HOTTRACKED != 0 {
+        dc.edge(r, BDR_RAISEDINNER, BF_RECT);
+    }
+    let (x, y) = (r.l + r.width() / 2 - 3, r.t + 6);
+    let dot = |x: i32, y: i32| dc.fill(Rect { l: x, t: y, r: x + 1, b: y + 1 }, COLOR_BTNTEXT);
+    for x in [x, x + 4] {
+        for d in 0..3 {
+            dot(x + d, y + d);
+            dot(x + d, y + 4 - d);
+        }
+    }
 }
 
 fn limited(what: &[u8]) {
@@ -782,289 +765,230 @@ fn limited(what: &[u8]) {
     }
 }
 
-extern "system" fn proc(h: SPtr, m: u32, wp: Ptr, lp: SPtr) -> u64 {
-    let h = nt_types::wide_s(h);
-    let wp = nt_types::wide(wp);
-    let lp = nt_types::wide_s(lp);
-    let b = block(h);
-    match m {
-        WM_NCCREATE => {
-            if !ctl::create_block(h, lp, (size_of::<Rebar>() / 8) as u64) {
-                return 0;
+/// A program's REBARINFO, if its size is right.
+fn bar_info(lp: LParam) -> Option<GuestPtr<RebarInfo>> {
+    let p: GuestPtr<RebarInfo> = lp.ptr();
+    (!p.is_null() && field!(p, RebarInfo.cb_size).read() >= size_of::<RebarInfo>() as u32).then_some(p)
+}
+
+impl Control for Rebar {
+    const CLASS: &'static [u16] = CLASS;
+    const STYLE: u32 = 0x8;
+
+    fn begin(c: Ctl<Rebar>, _made: GuestPtr<abi::CreateStructW>) {
+        set!(c, Rebar.hot, None);
+    }
+
+    fn message(c: Ctl<Rebar>, m: Message) -> Alive<LResult> {
+        let Message { wp, lp, .. } = m;
+        // The band that wParam names, where it names one.
+        let i = wp.wide() as usize;
+        let band = c.bands().find(i);
+        Ok(match m.id {
+            WM_CREATE | WM_STYLECHANGED => {
+                c.relayout()?;
+                LResult::ZERO
             }
-            im::DefWindowProcW(h, m, wp, lp)
-        }
-        WM_CREATE => {
-            relayout(h, b);
-            0
-        }
-        WM_DESTROY => {
-            if !b.is_null() {
-                let a = bands(b);
-                for i in 0..a.len() {
-                    ctl::free_text(field!(a.at(i), Band.text).read());
+            WM_DESTROY => {
+                c.bands().places().for_each(|at| field!(at, Band.text).get().free());
+                c.bands().clear();
+                LResult::ZERO
+            }
+            WM_SIZE => {
+                if !get!(c, Rebar.sizing) {
+                    c.relayout()?;
                 }
-                a.clear();
+                LResult::ZERO
             }
-            0
-        }
-        WM_NCDESTROY => {
-            let r = im::DefWindowProcW(h, m, wp, lp);
-            ctl::destroy_block(h);
-            r
-        }
-        WM_SIZE => {
-            if get!(b, sizing) == 0 {
-                relayout(h, b);
+            WM_PAINT | WM_PRINTCLIENT => return c.painted(wp, |dc| c.paint(dc)),
+            WM_ERASEBKGND => {
+                let dc = HDc::from_wide(wp.wide());
+                match c.bk() {
+                    Some(bk) => dc.fill_rgb(c.client(), bk),
+                    None => dc.fill(c.client(), COLOR_BTNFACE),
+                }
+                LResult::TRUE
             }
-            0
-        }
-        WM_STYLECHANGED => {
-            relayout(h, b);
-            0
-        }
-        WM_PAINT | WM_PRINTCLIENT => ctl::paint(h, wp, |hdc| paint(h, b, hdc)),
-        WM_ERASEBKGND => {
-            match colour(get!(b, bk)) {
-                Some(c) => ctl::fill_rgb(wp, ctl::client(h), c),
-                None => ctl::fill(wp, ctl::client(h), COLOR_BTNFACE),
+            WM_SETFONT => {
+                c.set_font(HFont::from_wide(wp.wide()));
+                c.relayout()?;
+                LResult::ZERO
             }
-            1
-        }
-        WM_SETFONT => {
-            set_common(b.addr(), cc::font, wp);
-            relayout(h, b);
-            0
-        }
-        WM_GETFONT => common(b.addr(), cc::font),
-        // The children's notifications and commands go to the parent.
-        WM_NOTIFY | WM_COMMAND => ctl::forward(h, m, wp, lp),
-        WM_NOTIFYFORMAT => ctl::notify_format(h, b.addr(), lp),
-        WM_LBUTTONDOWN => {
-            let (x, y) = ctl::point(lp);
-            if let (Some(i), RBHT_CHEVRON) = hit(h, b, x, y) {
-                chevron(h, b, i, 0);
+            // The children's notifications and commands go to the parent.
+            WM_NOTIFY | WM_COMMAND => return c.forward(m),
+            WM_LBUTTONDOWN => {
+                if let Some(i) = c.chevron_at(lp.point()) {
+                    c.push_chevron(i, LParam::ZERO)?;
+                }
+                LResult::ZERO
             }
-            0
-        }
-        WM_MOUSEMOVE => {
-            let (x, y) = ctl::point(lp);
-            let hot = match hit(h, b, x, y) {
-                (Some(i), RBHT_CHEVRON) => i as u64 + 1,
-                _ => 0,
-            };
-            let old = get!(b, hot);
-            if hot != old {
-                for (k, on) in [(old, false), (hot, true)] {
-                    if k != 0 && (k as usize) <= count(b) {
-                        let state = field!(bands(b).at(k as usize - 1), Band.chev_state);
-                        let s = state.read();
-                        state.write(if on { s | STATE_SYSTEM_HOTTRACKED } else { s & !STATE_SYSTEM_HOTTRACKED });
+            WM_MOUSEMOVE => {
+                if c.set_hot(c.chevron_at(lp.point())) {
+                    c.track_leave();
+                }
+                LResult::ZERO
+            }
+            WM_MOUSELEAVE => {
+                c.set_hot(None);
+                LResult::ZERO
+            }
+            RB_INSERTBANDA | RB_INSERTBANDW => match Info::at(lp.ptr()) {
+                Some(info) => c.insert(wp.int(), info, m.id == RB_INSERTBANDA)?.into(),
+                None => LResult::ZERO,
+            },
+            // A rebar that ended meanwhile took the band with it.
+            RB_DELETEBAND => c.delete(i).unwrap_or(true).into(),
+            RB_GETBARINFO => match bar_info(lp) {
+                Some(info) => {
+                    field!(info, RebarInfo.himl).write(get!(c, Rebar.images).raw());
+                    LResult::TRUE
+                }
+                None => LResult::ZERO,
+            },
+            RB_SETBARINFO => match bar_info(lp) {
+                Some(info) => {
+                    // RBIM_IMAGELIST.
+                    if field!(info, RebarInfo.mask).read() & 1 != 0 {
+                        let images = field!(info, RebarInfo.himl).read();
+                        set!(c, Rebar.images, HImageList::from_wide(nt_types::wide(images)));
                     }
+                    c.relayout()?;
+                    LResult::TRUE
                 }
-                set!(b, hot, hot);
-                ctl::redraw(h);
-                ctl::track_leave(h);
+                None => LResult::ZERO,
+            },
+            RB_SETBANDINFOA | RB_SETBANDINFOW => match Info::at(lp.ptr()) {
+                Some(info) if band.is_some() => {
+                    c.set_band(i, info, m.id == RB_SETBANDINFOA)?;
+                    c.relayout()?;
+                    LResult::TRUE
+                }
+                _ => LResult::ZERO,
+            },
+            RB_GETBANDINFOA | RB_GETBANDINFOW => match Info::at(lp.ptr()) {
+                Some(info) if band.is_some() => {
+                    c.get_band(i, info, m.id == RB_GETBANDINFOA);
+                    LResult::TRUE
+                }
+                _ => LResult::ZERO,
+            },
+            RB_SETPARENT => LResult::window(c.notify_to(wp.to_window())),
+            RB_HITTEST if lp.is_zero() => LResult::signed(-1),
+            RB_HITTEST => {
+                let hit: GuestPtr<RbHitTestInfo> = lp.ptr();
+                let pt = field!(hit, RbHitTestInfo.pt).read();
+                let (i, flags) = c.hit((pt.x, pt.y));
+                let i = i.map_or(-1, |i| i as i32);
+                field!(hit, RbHitTestInfo.flags).write(flags);
+                field!(hit, RbHitTestInfo.band).write(i);
+                LResult::signed(i)
             }
-            0
-        }
-        WM_MOUSELEAVE => {
-            let hot = get!(b, hot) as usize;
-            if hot != 0 && hot <= count(b) {
-                let state = field!(bands(b).at(hot - 1), Band.chev_state);
-                state.write(state.read() & !STATE_SYSTEM_HOTTRACKED);
-                ctl::redraw(h);
+            RB_GETRECT => match band {
+                Some(at) if !lp.is_zero() => {
+                    lp.ptr().write(field!(at, Band.rect).read());
+                    LResult::TRUE
+                }
+                _ => LResult::ZERO,
+            },
+            RB_GETBANDCOUNT => LResult::number(c.bands().len() as u64),
+            RB_GETROWCOUNT => LResult::from(get!(c, Rebar.rows)),
+            RB_GETROWHEIGHT => LResult::signed(band.map_or(0, |at| at.read().rect().height())),
+            RB_IDTOINDEX => match c.bands().places().position(|at| field!(at, Band.id).read() == wp.uint()) {
+                Some(i) => LResult::signed(i as i32),
+                None => LResult::signed(-1),
+            },
+            RB_GETTOOLTIPS => LResult::window(get!(c, Rebar.tip).hwnd()),
+            RB_SETTOOLTIPS => {
+                set!(c, Rebar.tip, Tip::new(wp.to_window()));
+                LResult::ZERO
             }
-            set!(b, hot, 0);
-            0
-        }
-        RB_INSERTBANDA | RB_INSERTBANDW => insert(h, b, wp as i32 as i64, lp, m == RB_INSERTBANDA),
-        RB_DELETEBAND => delete(h, b, wp as usize),
-        RB_GETBARINFO => {
-            let ri = GuestPtr::<RebarInfo>::new(lp);
-            if !ri.is_null() && field!(ri, RebarInfo.cb_size).read() >= size_of::<RebarInfo>() as u32 {
-                field!(ri, RebarInfo.himl).write(nt_types::narrow(get!(b, himl)));
-                1
-            } else {
-                0
+            RB_SETBKCOLOR | RB_SETTEXTCOLOR => {
+                let place = if m.id == RB_SETBKCOLOR { field!(c.block, Rebar.bk) } else { field!(c.block, Rebar.fg) };
+                let old = place.swap(Some(lp.uint()));
+                c.redraw();
+                LResult::from(old.unwrap_or(CLR_NONE))
             }
-        }
-        RB_SETBARINFO => {
-            let ri = GuestPtr::<RebarInfo>::new(lp);
-            if ri.is_null() || field!(ri, RebarInfo.cb_size).read() < size_of::<RebarInfo>() as u32 {
-                return 0;
+            RB_GETBKCOLOR => LResult::from(c.bk().unwrap_or(CLR_NONE)),
+            RB_GETTEXTCOLOR => LResult::from(c.fg().unwrap_or(CLR_NONE)),
+            RB_SIZETORECT => {
+                if !lp.is_zero() {
+                    // SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE.
+                    let r = from_abi(lp.ptr().read());
+                    c.place(Hwnd::NULL, Rect { l: 0, t: 0, r: r.width(), b: r.height() }, 0x2 | 0x4 | 0x10);
+                    c.alive()?;
+                }
+                c.relayout()?;
+                LResult::TRUE
             }
-            if field!(ri, RebarInfo.mask).read() & 1 != 0 {
-                set!(b, himl, nt_types::wide(field!(ri, RebarInfo.himl).read()));
+            RB_GETBARHEIGHT => LResult::signed(get!(c, Rebar.height)),
+            RB_MINIMIZEBAND | RB_MAXIMIZEBAND => {
+                if let Some(at) = band {
+                    c.resize_band(at, m.id == RB_MINIMIZEBAND, !lp.is_zero())?;
+                }
+                LResult::ZERO
             }
-            relayout(h, b);
-            1
-        }
-        RB_SETBANDINFOA | RB_SETBANDINFOW => {
-            if !valid_info(lp) || wp as usize >= count(b) {
-                return 0;
+            RB_GETBANDBORDERS => {
+                if let Some(at) = band
+                    && !lp.is_zero()
+                {
+                    let band = c.measured(&at.read());
+                    let edge = if band.style & rl::RBBS_CHILDEDGE != 0 { rl::CHILD_EDGE } else { 0 };
+                    let header = rl::header(&c.metrics(), &band);
+                    lp.ptr().write(to_abi(Rect { l: header, t: edge, r: 0, b: edge }));
+                }
+                LResult::ZERO
             }
-            set_band(h, b, wp as usize, lp, m == RB_SETBANDINFOA);
-            relayout(h, b);
-            1
-        }
-        RB_GETBANDINFOA | RB_GETBANDINFOW => {
-            if !valid_info(lp) || wp as usize >= count(b) {
-                return 0;
+            RB_SHOWBAND => {
+                let Some(at) = band else { return Ok(LResult::ZERO) };
+                let style = field!(at, Band.style);
+                let others = style.get() & !rl::RBBS_HIDDEN;
+                style.set(others | if lp.is_zero() { rl::RBBS_HIDDEN } else { 0 });
+                c.relayout()?;
+                LResult::TRUE
             }
-            get_band(h, b, wp as usize, lp, m == RB_GETBANDINFOA);
-            1
-        }
-        RB_SETPARENT => {
-            let old = common(b.addr(), cc::parent);
-            set_common(b.addr(), cc::parent, wp);
-            old
-        }
-        RB_HITTEST => {
-            let ht = GuestPtr::<RbHitTestInfo>::new(lp);
-            if ht.is_null() {
-                return u64::MAX;
+            RB_SETPALETTE => {
+                LResult::number(field!(c.block, Rebar.palette).swap(HPalette::from_wide(lp.wide())).wide())
             }
-            let pt = field!(ht, RbHitTestInfo.pt).read();
-            let (i, flags) = hit(h, b, pt.x, pt.y);
-            field!(ht, RbHitTestInfo.flags).write(flags);
-            let i = i.map_or(-1, |i| i as i32);
-            field!(ht, RbHitTestInfo.band).write(i);
-            i as i64 as u64
-        }
-        RB_GETRECT => {
-            if wp as usize >= count(b) || lp == 0 {
-                return 0;
+            RB_GETPALETTE => LResult::number(get!(c, Rebar.palette).wide()),
+            RB_MOVEBAND => {
+                let to = lp.wide() as usize;
+                if band.is_none() || to >= c.bands().len() {
+                    return Ok(LResult::ZERO);
+                }
+                c.bands().shift(i, to);
+                c.relayout()?;
+                LResult::TRUE
             }
-            ctl::write_rect(lp, rect(field!(bands(b).at(wp as usize), Band.rect)));
-            1
-        }
-        RB_GETBANDCOUNT => count(b) as u64,
-        RB_GETROWCOUNT => get!(b, rows),
-        RB_GETROWHEIGHT => {
-            if wp as usize >= count(b) {
-                return 0;
+            RB_GETBANDMARGINS => {
+                if !lp.is_zero() {
+                    lp.ptr().write(abi::Rect::default());
+                }
+                LResult::ZERO
             }
-            rect(field!(bands(b).at(wp as usize), Band.rect)).height() as u64
-        }
-        RB_IDTOINDEX => index_of(b, wp).map_or(u64::MAX, |i| i as u64),
-        RB_GETTOOLTIPS => get!(b, tip),
-        RB_SETTOOLTIPS => {
-            set!(b, tip, wp);
-            0
-        }
-        RB_SETBKCOLOR | RB_SETTEXTCOLOR => {
-            let f = if m == RB_SETBKCOLOR { field!(b, Rebar.bk) } else { field!(b, Rebar.fg) };
-            let old = get_at(b, f);
-            set_at(b, f, (lp & 0xFFFF_FFFF) | 1 << 32);
-            ctl::redraw(h);
-            if old >> 32 != 0 { old & 0xFFFF_FFFF } else { CLR_NONE }
-        }
-        RB_GETBKCOLOR => colour(get!(b, bk)).map_or(CLR_NONE, u64::from),
-        RB_GETTEXTCOLOR => colour(get!(b, fg)).map_or(CLR_NONE, u64::from),
-        RB_SIZETORECT => {
-            if lp != 0 {
-                let r = ctl::read_rect(lp);
-                im::SetWindowPos(h, 0, 0, 0, r.width(), r.height(), 0x2 | 0x4 | 0x10);
+            RB_SETEXTENDEDSTYLE => {
+                let old = get!(c, Rebar.ex_style);
+                let mask = if wp.is_zero() { u32::MAX } else { wp.uint() };
+                set!(c, Rebar.ex_style, (old & !mask) | (lp.uint() & mask));
+                LResult::from(old)
             }
-            relayout(h, b);
-            1
-        }
-        RB_GETBARHEIGHT => get!(b, height),
-        RB_MINIMIZEBAND | RB_MAXIMIZEBAND => {
-            let i = wp as usize;
-            if i >= count(b) {
-                return 0;
+            RB_GETEXTENDEDSTYLE => LResult::from(get!(c, Rebar.ex_style)),
+            RB_PUSHCHEVRON => {
+                c.push_chevron(i, lp)?;
+                LResult::ZERO
             }
-            let at = bands(b).at(i);
-            let band = band_of(h, b, i);
-            let mt = metrics(h, b);
-            let cx = if m == RB_MINIMIZEBAND {
-                rl::min_width(&mt, &band)
-            } else if lp != 0 && band.ideal > 0 {
-                rl::header(&mt, &band) + band.ideal
-            } else {
-                mt.width
-            };
-            field!(at, Band.cx).write(cx as u32);
-            relayout(h, b);
-            0
-        }
-        RB_GETBANDBORDERS => {
-            let i = wp as usize;
-            if i >= count(b) || lp == 0 {
-                return 0;
+            RB_SETBANDWIDTH => {
+                let Some(at) = band else { return Ok(LResult::ZERO) };
+                field!(at, Band.cx).set(lp.uint());
+                c.relayout()?;
+                LResult::TRUE
             }
-            let band = band_of(h, b, i);
-            let edge = if band.style & rl::RBBS_CHILDEDGE != 0 { rl::CHILD_EDGE } else { 0 };
-            ctl::write_rect(lp, Rect { l: rl::header(&metrics(h, b), &band), t: edge, r: 0, b: edge });
-            0
-        }
-        RB_SHOWBAND => {
-            let i = wp as usize;
-            if i >= count(b) {
-                return 0;
+            RB_BEGINDRAG | RB_ENDDRAG | RB_DRAGMOVE => {
+                limited(b"RB_BEGINDRAG, RB_DRAGMOVE and RB_ENDDRAG");
+                LResult::ZERO
             }
-            let f = field!(bands(b).at(i), Band.style);
-            let s = f.read();
-            f.write(if lp != 0 { s & !rl::RBBS_HIDDEN } else { s | rl::RBBS_HIDDEN });
-            relayout(h, b);
-            1
-        }
-        RB_SETPALETTE => {
-            let old = get!(b, palette);
-            set!(b, palette, lp);
-            old
-        }
-        RB_GETPALETTE => get!(b, palette),
-        RB_MOVEBAND => {
-            let n = count(b);
-            if wp as usize >= n || lp as usize >= n {
-                return 0;
-            }
-            bands(b).shift(wp as usize, lp as usize);
-            relayout(h, b);
-            1
-        }
-        RB_GETBANDMARGINS => {
-            if lp != 0 {
-                ptr::fill(lp, 16, 0);
-            }
-            0
-        }
-        RB_SETEXTENDEDSTYLE => {
-            let old = get!(b, ex_style);
-            let mask = if wp == 0 { 0xFFFF_FFFF } else { wp };
-            set!(b, ex_style, (old & !mask) | (lp & mask));
-            old
-        }
-        RB_GETEXTENDEDSTYLE => get!(b, ex_style),
-        RB_PUSHCHEVRON => {
-            chevron(h, b, wp as usize, lp);
-            0
-        }
-        RB_SETBANDWIDTH => {
-            let i = wp as usize;
-            if i >= count(b) {
-                return 0;
-            }
-            field!(bands(b).at(i), Band.cx).write(lp as u32);
-            relayout(h, b);
-            1
-        }
-        RB_BEGINDRAG | RB_ENDDRAG | RB_DRAGMOVE => {
-            limited(b"RB_BEGINDRAG, RB_DRAGMOVE and RB_ENDDRAG");
-            0
-        }
-        CCM_SETUNICODEFORMAT | CCM_GETUNICODEFORMAT => 1,
-        CCM_GETVERSION => {
-            if crate::v6() {
-                6
-            } else {
-                5
-            }
-        }
-        CCM_SETWINDOWTHEME => 0,
-        _ => im::DefWindowProcW(h, m, wp, lp),
+            CCM_SETUNICODEFORMAT | CCM_GETUNICODEFORMAT => LResult::TRUE,
+            WM_NCDESTROY | WM_GETFONT | WM_NOTIFYFORMAT | CCM_GETVERSION | CCM_SETWINDOWTHEME => c.default(m),
+            _ => c.default_proc(m),
+        })
     }
 }

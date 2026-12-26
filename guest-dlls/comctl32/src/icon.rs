@@ -8,185 +8,154 @@
 //! through user32's CreateIconFromResourceEx, DIBs and PNG images alike
 //! (D441).
 
-use crate::imports::{self as im, HeapBlock};
 use controls::icons::{self, DirHeader, FileEntry, GroupEntry, Image};
 use guest_common::field;
 use guest_common::ptr::{self, GuestPtr};
-use nt_types::Ptr;
 use nt_types::abi::BitmapInfoHeader;
 
+use crate::data::{Bytes, ERROR_INVALID_DATA, File};
+use crate::handle::{HIcon, HModule, Handle};
+use crate::imports as im;
+
+const S_OK: u32 = 0;
+const E_FAIL: u32 = 0x8000_4005;
 const E_INVALIDARG: u32 = 0x8007_0057;
 const IMAGE_ICON: u32 = 1;
-const RT_ICON: u64 = 3;
-const RT_GROUP_ICON: u64 = 14;
-const GENERIC_READ: u32 = 0x8000_0000;
-const FILE_SHARE_READ: u32 = 1;
-const OPEN_EXISTING: u32 = 3;
-const INVALID_HANDLE: u64 = u64::MAX;
-const ERROR_INVALID_DATA: u32 = 13;
+const RT_ICON: GuestPtr<u16> = GuestPtr::new(3);
+const RT_GROUP_ICON: GuestPtr<u16> = GuestPtr::new(14);
 /// The largest icon file read (4 MB).
 const MAX_FILE: u64 = 4 << 20;
 
 fn hresult_from_last_error() -> u32 {
     match ptr::last_error() {
-        0 => 0x8000_4005, // E_FAIL
+        0 => E_FAIL,
         e if e & 0xFFFF_0000 != 0 => e,
         e => 0x8007_0000 | (e & 0xFFFF),
     }
 }
 
-/// An image's colour depth from its own header: a DIB's bit count, 32
-/// for a PNG image (always decoded to 32 bpp with alpha, D441).
-fn image_of(bits: u64, size: u64, w: u32, h: u32) -> Image {
-    let png = size >= 8 && ptr::read_u32(bits) == 0x474E_5089;
-    let header = GuestPtr::<BitmapInfoHeader>::new(bits);
-    let depth = if !png && size >= 16 { field!(header, BitmapInfoHeader.bit_count).read() } else { 32 };
+/// An image's size, and its colour depth from its own header: a DIB's bit
+/// count, 32 for a PNG image (always decoded to 32 bpp with alpha, D441).
+fn image_of(bits: Bytes, (w, h): (u32, u32)) -> Image {
+    let png = bits.len >= 8 && bits.at.cast::<u32>().read() == 0x474E_5089;
+    let depth = if !png && bits.len >= 16 {
+        field!(bits.at.cast::<BitmapInfoHeader>(), BitmapInfoHeader.bit_count).read()
+    } else {
+        32
+    };
     Image { w, h, bits: depth, missing: false }
 }
 
 /// A missing image: never chosen.
 const MISSING: Image = Image { w: 0, h: 0, bits: 0, missing: true };
 
-fn make(bits: u64, size: u32, cx: i32, cy: i32) -> u64 {
-    im::CreateIconFromResourceEx(bits, size, 1, 0x0003_0000, cx, cy, 0)
+/// An icon of `size` from an image of an icon.
+fn make(bits: Bytes, (cx, cy): (i32, i32)) -> HIcon {
+    im::CreateIconFromResourceEx(bits.at, bits.len as u32, 1, 0x0003_0000, cx, cy, 0)
+}
+
+/// The image for `size` of the `n` that `image` tells of.
+fn choose(n: usize, image: impl Fn(usize) -> Image, (cx, cy): (i32, i32)) -> Option<usize> {
+    icons::scale_down_choice(n, image, cx as u32, cy as u32)
+}
+
+/// A directory's header and how many of its entries, each `entry` bytes, are
+/// in `dir`: parsed from copies (D688 rule 12).
+fn directory(dir: Bytes, entry: usize) -> Option<(DirHeader, usize)> {
+    let head = size_of::<DirHeader>();
+    let there = !dir.at.is_null() && dir.len >= head as u64;
+    let header = there.then(|| DirHeader::parse(&dir.at.cast::<[u8; size_of::<DirHeader>()]>().read()))??;
+    let room = (dir.len - head as u64) / entry as u64;
+    (header.ty == DirHeader::ICON).then_some((header, u64::from(header.count).min(room) as usize))
 }
 
 /// A module's RT_GROUP_ICON `name`.
-fn from_module(module: u64, name: u64, cx: i32, cy: i32) -> u64 {
-    let res = im::FindResourceW(module, name, RT_GROUP_ICON);
-    if res == 0 {
-        return 0;
-    }
-    let dir = im::LockResource(im::LoadResource(module, res));
-    let len = u64::from(im::SizeofResource(module, res));
-    // The group directory, parsed from copies of its header and entries
-    // (D688 rule 12), each within the resource's `len` bytes.
-    let header = GuestPtr::<[u8; size_of::<DirHeader>()]>::new(dir);
-    let head = (dir != 0 && len >= size_of::<DirHeader>() as u64)
-        .then(|| DirHeader::parse(&header.read()))
-        .flatten()
-        .filter(|h| h.ty == DirHeader::ICON);
-    let Some(head) = head else {
+fn from_module(module: HModule, name: GuestPtr<u16>, size: (i32, i32)) -> Option<HIcon> {
+    const ENTRY: usize = size_of::<GroupEntry>();
+    let dir = Bytes::resource(module, name, RT_GROUP_ICON)?;
+    let Some((_, n)) = directory(dir, ENTRY) else {
         ptr::set_last_error(ERROR_INVALID_DATA);
-        return 0;
+        return None;
     };
-    let room = (len - size_of::<DirHeader>() as u64) / size_of::<GroupEntry>() as u64;
-    let n = u64::from(head.count).min(room) as usize;
-    let entries = header.add(1).cast::<[u8; size_of::<GroupEntry>()]>();
+    let entries = dir.at.add(size_of::<DirHeader>()).cast::<[u8; ENTRY]>();
     let entry = |i: usize| GroupEntry::parse(&entries.add(i).read()).unwrap_or_default();
-    let image_res = |i: usize| im::FindResourceW(module, u64::from(entry(i).id), RT_ICON);
-    let image = |i: usize| {
-        let (w, h) = entry(i).icon_size();
-        let r = image_res(i);
-        if r == 0 {
-            return MISSING;
-        }
-        let bits = im::LockResource(im::LoadResource(module, r));
-        image_of(bits, u64::from(im::SizeofResource(module, r)), w, h)
-    };
-    let Some(i) = icons::scale_down_choice(n, image, cx as u32, cy as u32) else {
+    let bits = |i: usize| Bytes::resource(module, GuestPtr::new(entry(i).id.into()), RT_ICON);
+    let image = |i: usize| bits(i).map_or(MISSING, |b| image_of(b, entry(i).icon_size()));
+    let Some(i) = choose(n, image, size) else {
         // No entry, or none whose RT_ICON exists (FindResource's error
         // stays).
         if n == 0 {
             ptr::set_last_error(ERROR_INVALID_DATA);
         }
-        return 0;
+        return None;
     };
-    let r = image_res(i);
-    if r == 0 {
-        return 0;
-    }
-    make(im::LockResource(im::LoadResource(module, r)), im::SizeofResource(module, r), cx, cy)
+    Some(make(bits(i)?, size))
 }
 
 /// A `.ico` file.
-fn from_file(name: u64, cx: i32, cy: i32) -> u64 {
-    let f = im::CreateFileW(name, GENERIC_READ, FILE_SHARE_READ, 0, OPEN_EXISTING, 0, 0);
-    if f == INVALID_HANDLE || f == 0 {
-        return 0;
-    }
-    let mut size = 0u64;
-    let ok = im::GetFileSizeEx(f, ptr::addr_of(&mut size)) != 0;
-    if !ok || !(6..=MAX_FILE).contains(&size) {
-        im::CloseHandle(f);
-        ptr::set_last_error(ERROR_INVALID_DATA);
-        return 0;
-    }
-    let Some(file) = HeapBlock::new_zeroed(size) else {
-        im::CloseHandle(f);
-        ptr::set_last_error(8);
-        return 0;
+fn from_file(name: GuestPtr<u16>, size: (i32, i32)) -> Option<HIcon> {
+    let file = match File::read(name, 6..=MAX_FILE) {
+        Ok(file) => file,
+        Err(error) => {
+            ptr::set_last_error(error);
+            return None;
+        }
     };
-    let buf = file.addr();
-    let mut got = 0u32;
-    let read = im::ReadFile(f, buf, size as u32, ptr::addr_of(&mut got), 0) != 0 && u64::from(got) == size;
-    im::CloseHandle(f);
-    let icon = if read { from_ico(buf, size, cx, cy) } else { 0 };
-    if !read {
+    let icon = from_ico(file.bytes(), size);
+    if icon.is_none() {
         ptr::set_last_error(ERROR_INVALID_DATA);
     }
     icon
 }
 
 /// An ICONDIR in memory: ICONDIRENTRY is width, height, colours,
-/// reserved, planes, bit count, bytes, offset (16 bytes).
-fn from_ico(buf: u64, size: u64, cx: i32, cy: i32) -> u64 {
-    // The file's directory, parsed from copies of its header and entries
-    // (D688 rule 12); the caller read at least the header's 6 bytes.
-    let header = GuestPtr::<[u8; size_of::<DirHeader>()]>::new(buf);
-    let head = DirHeader::parse(&header.read()).filter(|h| h.reserved == 0 && h.ty == DirHeader::ICON);
-    let Some(head) = head else {
-        ptr::set_last_error(ERROR_INVALID_DATA);
-        return 0;
-    };
-    let room = (size - size_of::<DirHeader>() as u64) / size_of::<FileEntry>() as u64;
-    let n = u64::from(head.count).min(room) as usize;
-    let entries = header.add(1).cast::<[u8; size_of::<FileEntry>()]>();
+/// reserved, planes, bit count, bytes, offset (16 bytes). `None` for no such
+/// thing.
+fn from_ico(file: Bytes, size: (i32, i32)) -> Option<HIcon> {
+    const ENTRY: usize = size_of::<FileEntry>();
+    let (_, n) = directory(file, ENTRY).filter(|(h, _)| h.reserved == 0)?;
+    let entries = file.at.add(size_of::<DirHeader>()).cast::<[u8; ENTRY]>();
     let entry = |i: usize| FileEntry::parse(&entries.add(i).read()).unwrap_or_default();
-    let span = |i: usize| entry(i).span(size);
-    let image = |i: usize| {
-        let (w, h) = entry(i).size();
-        match span(i) {
-            Some((off, len)) => image_of(buf + off, len, w, h),
-            None => MISSING,
-        }
-    };
-    let Some((off, len)) = icons::scale_down_choice(n, image, cx as u32, cy as u32).and_then(span) else {
-        ptr::set_last_error(ERROR_INVALID_DATA);
-        return 0;
-    };
-    make(buf + off, len as u32, cx, cy)
+    let bits = |i: usize| entry(i).span(file.len).map(|(from, len)| file.part(from, len));
+    let image = |i: usize| bits(i).map_or(MISSING, |b| image_of(b, entry(i).size()));
+    Some(make(bits(choose(n, image, size)?)?, size))
 }
 
 /// `HRESULT LoadIconWithScaleDown(HINSTANCE hinst, PCWSTR pszName, int cx,
 /// int cy, HICON *phico)`: S_OK and a new icon of cx by cy, or the error
 /// as an HRESULT with `*phico` NULL. A NULL `phico` or name is
 /// E_INVALIDARG.
-pub extern "system" fn LoadIconWithScaleDown(module: Ptr, name: Ptr, cx: i32, cy: i32, out: Ptr) -> u32 {
-    let module = nt_types::wide(module);
-    let name = nt_types::wide(name);
-    let out = nt_types::wide(out);
-    if out == 0 {
+pub extern "system" fn LoadIconWithScaleDown(
+    module: HModule,
+    name: GuestPtr<u16>,
+    cx: i32,
+    cy: i32,
+    out: GuestPtr<HIcon>,
+) -> u32 {
+    if out.is_null() {
         return E_INVALIDARG;
     }
-    ptr::write_ptr(out, 0);
-    if name == 0 {
+    out.write(HIcon::NULL);
+    if name.is_null() {
         return E_INVALIDARG;
     }
     // A size of 0 is the system's icon size (SM_CXICON at 96 DPI).
-    let (cx, cy) = (if cx > 0 { cx } else { 32 }, if cy > 0 { cy } else { 32 });
-    let icon = if module != 0 {
-        from_module(module, name, cx, cy)
-    } else if name > 0xFFFF {
-        from_file(name, cx, cy)
+    let size = (if cx > 0 { cx } else { 32 }, if cy > 0 { cy } else { 32 });
+    let icon = if !module.is_null() {
+        from_module(module, name, size)
+    } else if name.addr() > 0xFFFF {
+        from_file(name, size)
     } else {
         // A system icon: a new copy at the size asked, not the shared one.
-        let shared = im::LoadIconW(0, name);
-        if shared == 0 { 0 } else { im::CopyImage(shared, IMAGE_ICON, cx, cy, 0) }
+        let shared = im::LoadIconW(HModule::NULL, name);
+        let copy = || im::CopyImage(Handle::from_wide(shared.wide()), IMAGE_ICON, size.0, size.1, 0);
+        (!shared.is_null()).then(|| HIcon::from_wide(copy().wide()))
     };
-    if icon == 0 {
-        return hresult_from_last_error();
+    match icon.filter(|i| !i.is_null()) {
+        Some(icon) => {
+            out.write(icon);
+            S_OK
+        }
+        None => hresult_from_last_error(),
     }
-    ptr::write_ptr(out, icon);
-    0
 }

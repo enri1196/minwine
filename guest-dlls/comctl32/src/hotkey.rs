@@ -3,16 +3,15 @@
 //!
 //! The rules and the text are `controls::hotkey`'s.
 
-use crate::ctl::{self, *};
-use crate::imports as im;
 use controls::hotkey::{self as hk, Press};
-use core::mem::size_of;
-use guest_common::field;
-use guest_common::ptr::{self, GuestPtr};
-use nt_types::{Ptr, SPtr};
+use controls::theme::Rect;
+use guest_common::ptr::{GuestSlice, start_of, start_of_mut};
+
+use crate::ctl::*;
+use crate::imports as im;
 
 /// "msctls_hotkey32".
-const CLASS: [u16; 16] = [109, 115, 99, 116, 108, 115, 95, 104, 111, 116, 107, 101, 121, 51, 50, 0];
+const CLASS: &[u16] = &[109, 115, 99, 116, 108, 115, 95, 104, 111, 116, 107, 101, 121, 51, 50, 0];
 
 const WM_ENABLE: u32 = 0x0A;
 const WM_KEYUP: u32 = 0x101;
@@ -25,7 +24,7 @@ const HKM_SETHOTKEY: u32 = 0x401;
 const HKM_GETHOTKEY: u32 = 0x402;
 const HKM_SETRULES: u32 = 0x403;
 
-const EN_CHANGE: u64 = 0x300;
+const EN_CHANGE: u16 = 0x300;
 const WS_EX_CLIENTEDGE: u32 = 0x200;
 
 /// Between the edge and the text.
@@ -33,217 +32,233 @@ const MARGIN: i32 = 2;
 
 nt_types::abi_struct! {
     #[layout(size = 56, no_padding)]
-    /// The control's block (`ctl.rs`), reached as the trackbar's is.
+    /// The control's block, reached as the trackbar's is.
     #[repr(C)]
-    struct Control {
+    pub(crate) struct HotKey {
         common: ControlCommon = 0,
-        /// HKM_GETHOTKEY's value: the key, and the `HOTKEYF_*` above it.
-        key: u64 = 32,
+        /// HKM_GETHOTKEY's value.
+        key: Slot<Key> = 32,
         /// HKM_SETRULES' `HKCOMB_*` and `HOTKEYF_*`.
-        invalid: u64 = 40,
-        default: u64 = 48,
+        invalid: Slot<u32> = 40,
+        default: Slot<u32> = 48,
     }
 }
 
-type Block = GuestPtr<Control>;
+/// A hot key: the virtual key, and the `HOTKEYF_*` above it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Key(u16);
 
-macro_rules! get {
-    ($b:expr, $f:ident) => {
-        field!($b, Control.$f).read()
-    };
-}
+impl Key {
+    const NONE: Key = Key(0);
 
-macro_rules! set {
-    ($b:expr, $f:ident, $v:expr) => {
-        field!($b, Control.$f).write($v)
-    };
-}
+    fn new(vk: u8, flags: u8) -> Key {
+        Key(u16::from(flags) << 8 | u16::from(vk))
+    }
 
-fn block(h: u64) -> Block {
-    Block::new(ctl::block(h))
-}
+    fn vk(self) -> u8 {
+        self.0 as u8
+    }
 
-/// The font: WM_SETFONT's, else the system font (Learn).
-fn font(b: Block) -> u64 {
-    match common(b.addr(), cc::font) {
-        0 => im::GetStockObject(13),
-        f => f,
+    fn flags(self) -> u8 {
+        (self.0 >> 8) as u8
     }
 }
 
-/// The text the control shows, and its length.
-fn text(b: Block) -> ([u16; hk::TEXT], usize) {
-    let (vk, flags) = (get!(b, key) as u8, (get!(b, key) >> 8) as u8);
-    let mut name = [0u16; hk::NAME];
-    let n = if vk != 0 {
-        // MAPVK_VK_TO_VSC; the scan code as WM_KEYDOWN's lParam has it.
-        let extended = u32::from(flags & hk::HOTKEYF_EXT != 0) << 24;
-        let scan = im::MapVirtualKeyW(vk.into(), 0) & 0xFF;
-        im::GetKeyNameTextW((scan << 16 | extended) as i32, ptr::addr_of(&mut name), name.len() as i32)
-    } else {
-        0
-    };
-    let mut out = [0u16; hk::TEXT];
-    let len = hk::text(flags, &name[..n.max(0) as usize], &mut out);
-    (out, len)
-}
-
-/// The caret after the text.
-fn place_caret(h: u64) {
-    let b = block(h);
-    if im::GetFocus() == h {
-        let (mut t, n) = text(b);
-        let (width, height) = ctl::extent(h, font(b), ptr::addr_of(&mut t), n);
-        im::SetCaretPos(MARGIN + width, (ctl::client(h).height() - height) / 2);
+impl Word for Key {
+    fn from_word(w: u64) -> Key {
+        Key(w as u16)
+    }
+    fn word(self) -> u64 {
+        self.0.into()
     }
 }
 
-fn show(h: u64) {
-    ctl::redraw(h);
-    place_caret(h);
+/// The text of a hot key.
+struct KeyText {
+    units: [u16; hk::TEXT],
+    len: usize,
 }
 
-/// The user's hot key: EN_CHANGE when it is another one (Learn).
-fn change(h: u64, key: u16) {
-    let b = block(h);
-    if get!(b, key) != u64::from(key) {
-        set!(b, key, key.into());
-        show(h);
-        let id = u64::from(im::GetDlgCtrlID(h) as u16);
-        ctl::forward(h, WM_COMMAND, id | EN_CHANGE << 16, h);
+impl KeyText {
+    fn new(key: Key) -> KeyText {
+        let mut name = [0u16; hk::NAME];
+        let n = if key.vk() != 0 {
+            // MAPVK_VK_TO_VSC; the scan code as WM_KEYDOWN's lParam has it.
+            let extended = u32::from(key.flags() & hk::HOTKEYF_EXT != 0) << 24;
+            let scan = im::MapVirtualKeyW(key.vk().into(), 0) & 0xFF;
+            im::GetKeyNameTextW((scan << 16 | extended) as i32, start_of_mut(&mut name), name.len() as i32)
+        } else {
+            0
+        };
+        let mut units = [0u16; hk::TEXT];
+        let len = hk::text(key.flags(), &name[..n.max(0) as usize], &mut units);
+        KeyText { units, len }
+    }
+
+    fn chars(&self) -> GuestSlice<u16> {
+        GuestSlice::new(start_of(&self.units), self.len)
     }
 }
 
 /// The modifiers held, from the thread's key state (inferred); not from their
 /// messages, which leave no modifier in the hot key when the keys are up (run
 /// 51756426351, `a modifier alone 0x0`, D1233).
-fn held() -> u8 {
+fn modifiers() -> u8 {
     [(0x10, hk::HOTKEYF_SHIFT), (0x11, hk::HOTKEYF_CONTROL), (0x12, hk::HOTKEYF_ALT)]
         .into_iter()
-        .filter(|&(vk, _)| ctl::held(vk))
+        .filter(|&(vk, _)| held(vk))
         .fold(0, |a, (_, bit)| a | bit)
 }
 
-/// A key goes down; false when it is DefWindowProc's as well.
-fn key_down(h: u64, wp: u64, lp: u64) -> bool {
-    let b = block(h);
-    let ruled = |mods| hk::ruled(mods, get!(b, invalid) as u32, get!(b, default) as u8);
-    match hk::press(wp as u8) {
-        Press::Modifier(_) => {
-            change(h, u16::from(ruled(held())) << 8);
-            true
-        }
-        Press::Passed => {
-            // No hot key any more (inferred).
-            change(h, 0);
-            false
-        }
-        Press::Key => {
-            let extended = if lp >> 24 & 1 != 0 { hk::HOTKEYF_EXT } else { 0 };
-            change(h, u16::from(ruled(held()) | extended) << 8 | wp as u8 as u16);
-            true
+impl Ctl<HotKey> {
+    /// The font: WM_SETFONT's, else the system font (Learn).
+    fn key_font(self) -> HFont {
+        self.own_font().unwrap_or_else(|| HFont::from_wide(im::GetStockObject(13).wide()))
+    }
+
+    /// The caret after the text.
+    fn place_caret(self) {
+        if self.has_focus() {
+            let text = KeyText::new(get!(self, HotKey.key));
+            let (width, height) = self.extent(self.key_font(), text.chars());
+            im::SetCaretPos(MARGIN + width, (self.client().height() - height) / 2);
         }
     }
-}
 
-fn key_up(h: u64, wp: u64) -> bool {
-    let b = block(h);
-    match hk::press(wp as u8) {
-        Press::Modifier(_) => {
-            change(h, hk::released(get!(b, key) as u16, held(), get!(b, invalid) as u32, get!(b, default) as u8));
-            true
-        }
-        Press::Passed => false,
-        Press::Key => true,
+    fn make_caret(self) {
+        im::CreateCaret(self.window, HBitmap::NULL, 0, self.font_height(self.key_font()));
+        self.place_caret();
+        im::ShowCaret(self.window);
     }
-}
 
-fn paint(h: u64, hdc: u64) {
-    let b = block(h);
-    let enabled = ctl::style(h) & WS_DISABLED == 0;
-    let c = ctl::client(h);
-    ctl::fill(hdc, c, if enabled { COLOR_WINDOW } else { COLOR_BTNFACE });
-    let (mut t, n) = text(b);
-    let old = im::SelectObject(hdc, font(b));
-    let color = im::GetSysColor(if enabled { COLOR_WINDOWTEXT } else { COLOR_GRAYTEXT });
-    let r = controls::theme::Rect { l: c.l + MARGIN, ..c };
-    ctl::text(hdc, r, ptr::addr_of(&mut t), n, DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX, color);
-    im::SelectObject(hdc, old);
-}
+    /// Show the hot key `key`.
+    fn show(self, key: Key) {
+        set!(self, HotKey.key, key);
+        self.redraw();
+        self.place_caret();
+    }
 
-fn make_caret(h: u64) {
-    im::CreateCaret(h, 0, 0, ctl::font_height(h, font(block(h))));
-    place_caret(h);
-    im::ShowCaret(h);
-}
+    /// The user's hot key: EN_CHANGE when it is another one (Learn).
+    fn change(self, key: Key) -> Alive {
+        if get!(self, HotKey.key) != key {
+            self.show(key);
+            self.command(EN_CHANGE)?;
+        }
+        self.alive()
+    }
 
-pub(crate) fn register() -> bool {
-    let p = proc as extern "system" fn(SPtr, u32, Ptr, SPtr) -> u64;
-    ctl::register_class(&CLASS, 0, p as usize as u64, 32512, 0)
-}
+    /// The modifiers held, as HKM_SETRULES allows them.
+    fn ruled(self) -> u8 {
+        hk::ruled(modifiers(), get!(self, HotKey.invalid), get!(self, HotKey.default) as u8)
+    }
 
-extern "system" fn proc(h: SPtr, m: u32, wp: Ptr, lp: SPtr) -> u64 {
-    let h = nt_types::wide_s(h);
-    let wp = nt_types::wide(wp);
-    let lp = nt_types::wide_s(lp);
-    let b = block(h);
-    if b.is_null() {
-        if m == WM_NCCREATE {
-            // A sunken edge (inferred).
-            let ex = im::GetWindowLongPtrW(h, GWL_EXSTYLE);
-            im::SetWindowLongPtrW(h, GWL_EXSTYLE, ex | u64::from(WS_EX_CLIENTEDGE));
-            if !ctl::create_block(h, lp, (size_of::<Control>() / 8) as u64) {
-                return 0;
+    /// A key goes down; false when it is DefWindowProc's as well.
+    fn key_down(self, wp: WParam, lp: LParam) -> Alive<bool> {
+        let vk = wp.low() as u8;
+        match hk::press(vk) {
+            Press::Modifier(_) => {
+                self.change(Key::new(0, self.ruled()))?;
+                Ok(true)
+            }
+            Press::Passed => {
+                // No hot key any more (inferred).
+                self.change(Key::NONE)?;
+                Ok(false)
+            }
+            Press::Key => {
+                let extended = if lp.high() >> 8 & 1 != 0 { hk::HOTKEYF_EXT } else { 0 };
+                self.change(Key::new(vk, self.ruled() | extended))?;
+                Ok(true)
             }
         }
-        return im::DefWindowProcW(h, m, wp, lp);
     }
-    match m {
-        WM_CREATE | WM_CHAR | WM_SYSCHAR => 0,
-        WM_ERASEBKGND => 1,
-        WM_PAINT | WM_PRINTCLIENT => ctl::paint(h, wp, |hdc| paint(h, hdc)),
-        WM_GETDLGCODE => 0x81, // DLGC_WANTCHARS | DLGC_WANTARROWS
-        WM_LBUTTONDOWN => {
-            im::SetFocus(h);
-            0
-        }
-        WM_SETFOCUS => {
-            make_caret(h);
-            0
-        }
-        WM_KILLFOCUS => {
-            // The releases go to another window: a modifier alone goes now.
-            im::DestroyCaret();
-            if get!(b, key) & 0xFF == 0 {
-                change(h, 0);
+
+    fn key_up(self, wp: WParam) -> Alive<bool> {
+        match hk::press(wp.low() as u8) {
+            Press::Modifier(_) => {
+                let (invalid, default) = (get!(self, HotKey.invalid), get!(self, HotKey.default) as u8);
+                self.change(Key(hk::released(get!(self, HotKey.key).0, modifiers(), invalid, default)))?;
+                Ok(true)
             }
-            0
+            Press::Passed => Ok(false),
+            Press::Key => Ok(true),
         }
-        WM_ENABLE => {
-            ctl::redraw(h);
-            0
-        }
-        WM_SETFONT => {
-            let r = ctl::default(h, m, wp, lp);
-            if im::GetFocus() == h {
+    }
+
+    fn paint(self, dc: HDc) {
+        let enabled = !self.has(WS_DISABLED);
+        let c = self.client();
+        dc.fill(c, if enabled { COLOR_WINDOW } else { COLOR_BTNFACE });
+        let text = KeyText::new(get!(self, HotKey.key));
+        let _font = dc.select(self.key_font());
+        let color = sys_color(if enabled { COLOR_WINDOWTEXT } else { COLOR_GRAYTEXT });
+        dc.text(Rect { l: c.l + MARGIN, ..c }, text.chars(), DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX, color);
+    }
+}
+
+impl Control for HotKey {
+    const CLASS: &'static [u16] = CLASS;
+    const STYLE: u32 = 0;
+
+    fn prepare(window: Hwnd) {
+        // A sunken edge (inferred).
+        window.set_ex_style(window.ex_style() | WS_EX_CLIENTEDGE);
+    }
+
+    fn message(c: Ctl<HotKey>, m: Message) -> Alive<LResult> {
+        let Message { wp, lp, .. } = m;
+        Ok(match m.id {
+            WM_CREATE | WM_CHAR | WM_SYSCHAR => LResult::ZERO,
+            WM_ERASEBKGND => LResult::TRUE,
+            WM_PAINT | WM_PRINTCLIENT => {
+                return c.painted(wp, |dc| {
+                    c.paint(dc);
+                    Ok(())
+                });
+            }
+            // DLGC_WANTCHARS | DLGC_WANTARROWS.
+            WM_GETDLGCODE => LResult::from(0x81),
+            WM_LBUTTONDOWN => {
+                c.focus();
+                LResult::ZERO
+            }
+            WM_SETFOCUS => {
+                c.make_caret();
+                LResult::ZERO
+            }
+            WM_KILLFOCUS => {
+                // The releases go to another window: a modifier alone goes now.
                 im::DestroyCaret();
-                make_caret(h);
+                if get!(c, HotKey.key).vk() == 0 {
+                    c.change(Key::NONE)?;
+                }
+                LResult::ZERO
             }
-            r
-        }
-        WM_KEYDOWN | WM_SYSKEYDOWN if key_down(h, wp, lp) => 0,
-        WM_KEYUP | WM_SYSKEYUP if key_up(h, wp) => 0,
-        HKM_SETHOTKEY => {
-            set!(b, key, wp & 0xFFFF);
-            show(h);
-            0
-        }
-        HKM_GETHOTKEY => get!(b, key),
-        HKM_SETRULES => {
-            set!(b, invalid, wp & 0xFFFF);
-            set!(b, default, lp & 0xFF);
-            0
-        }
-        _ => ctl::default(h, m, wp, lp),
+            WM_ENABLE => {
+                c.redraw();
+                LResult::ZERO
+            }
+            WM_SETFONT => {
+                let r = c.default(m);
+                if c.has_focus() {
+                    im::DestroyCaret();
+                    c.make_caret();
+                }
+                r
+            }
+            WM_KEYDOWN | WM_SYSKEYDOWN if c.key_down(wp, lp)? => LResult::ZERO,
+            WM_KEYUP | WM_SYSKEYUP if c.key_up(wp)? => LResult::ZERO,
+            HKM_SETHOTKEY => {
+                c.show(Key(wp.low()));
+                LResult::ZERO
+            }
+            HKM_GETHOTKEY => LResult::from(u32::from(get!(c, HotKey.key).0)),
+            HKM_SETRULES => {
+                set!(c, HotKey.invalid, wp.low().into());
+                set!(c, HotKey.default, u32::from(lp.low() as u8));
+                LResult::ZERO
+            }
+            _ => c.default(m),
+        })
     }
 }

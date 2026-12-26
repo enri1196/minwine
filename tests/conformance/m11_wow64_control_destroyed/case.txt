@@ -1,0 +1,7 @@
+# M11, D1348, self-checking (tests/guest-progs/m11_wow64_control_destroyed.c):
+# m11_control_destroyed built for x86. No goldens: it must exit 0 (D49).
+exe = m11_wow64_control_destroyed.exe
+since = M11
+oracle = no
+profiles = nested-wayland physical-desktop
+timeout-seconds = 60

@@ -6,18 +6,19 @@
 //! The rules and the layout are `controls::trackbar`'s; this file holds
 //! the window procedure, the block and the drawing.
 
-use crate::ctl::{self, *};
-use crate::imports as im;
 use controls::theme::Rect;
 use controls::trackbar::{self as tl, Hit, Layout, Point};
 use core::mem::size_of;
 use guest_common::field;
-use guest_common::ptr::{self, GuestPtr};
+use guest_common::ptr::{GuestPtr, start_of};
 use nt_types::abi::{NmCustomDraw, NmTrbThumbPosChanging, TtToolInfoW};
-use nt_types::{Ptr, SPtr};
+
+use crate::ctl::*;
+use crate::imports as im;
+use crate::tip::TTM_ADDTOOLW;
 
 /// "msctls_trackbar32".
-pub(crate) const CLASS: [u16; 18] = [109, 115, 99, 116, 108, 115, 95, 116, 114, 97, 99, 107, 98, 97, 114, 51, 50, 0];
+pub(crate) const CLASS: &[u16] = &[109, 115, 99, 116, 108, 115, 95, 116, 114, 97, 99, 107, 98, 97, 114, 51, 50, 0];
 
 const WM_ENABLE: u32 = 0x0A;
 const WM_KEYUP: u32 = 0x101;
@@ -70,469 +71,529 @@ const TTM_UPDATETIPTEXTW: u32 = 0x439;
 const TIP_FLAGS: u32 = 0x1 | 0x20 | 0x80;
 
 const COLOR_3DDKSHADOW: i32 = 21;
-const TIMER_PAGE: u64 = 1;
+const TIMER_PAGE: u32 = 1;
 /// The page repeat's interval while the button is held (D743, inferred).
 const REPEAT_MS: u32 = 100;
 
-/// `tracking`: no button held; a drag of the slider (no TB_THUMBTRACK
-/// sent yet, or one sent); a page repeat.
-const T_NONE: u64 = 0;
-const T_DRAG: u64 = 1;
-const T_DRAGGED: u64 = 2;
-const T_PAGE: u64 = 3;
+/// What the button that is held does.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Tracking {
+    Nothing,
+    /// Drags the slider, TB_THUMBTRACK not sent yet.
+    Drag,
+    /// The same, TB_THUMBTRACK sent.
+    Dragged,
+    /// Pages again and again, the cursor before or after the slider.
+    PageUp,
+    PageDown,
+}
+
+impl Tracking {
+    fn drags(self) -> bool {
+        matches!(self, Tracking::Drag | Tracking::Dragged)
+    }
+}
+
+impl Word for Tracking {
+    fn from_word(w: u64) -> Tracking {
+        match w {
+            1 => Tracking::Drag,
+            2 => Tracking::Dragged,
+            3 => Tracking::PageUp,
+            4 => Tracking::PageDown,
+            _ => Tracking::Nothing,
+        }
+    }
+    fn word(self) -> u64 {
+        self as u64
+    }
+}
 
 nt_types::abi_struct! {
     #[layout(size = 192, no_padding)]
-    /// The trackbar's block (`ctl.rs`): [`ControlCommon`], then the
-    /// trackbar's own fields in 8-byte slots (positions as `i32`s in the
-    /// slots' low halves). A program can reach it through the window's
-    /// extra bytes; it is reached through `GuestPtr` projections and each
-    /// field is read again where it is used (D688 rule 1): the
-    /// notifications go to the parent, which may send messages back or
-    /// destroy the control.
+    /// The trackbar's block: [`ControlCommon`], then the trackbar's own fields
+    /// in 8-byte slots. A program can reach it through the window's extra
+    /// bytes, so its size stays (D688 rule 3).
     #[repr(C)]
-    struct Trackbar {
+    pub(crate) struct Trackbar {
         common: ControlCommon = 0,
-        min: u64 = 32,
-        max: u64 = 40,
-        pos: u64 = 48,
-        line: u64 = 56,
-        page: u64 = 64,
-        freq: u64 = 72,
-        sel_start: u64 = 80,
-        sel_end: u64 = 88,
+        min: Slot<i32> = 32,
+        max: Slot<i32> = 40,
+        pos: Slot<i32> = 48,
+        line: Slot<i32> = 56,
+        page: Slot<i32> = 64,
+        freq: Slot<i32> = 72,
+        sel_start: Slot<i32> = 80,
+        sel_end: Slot<i32> = 88,
         /// TBM_SETTHUMBLENGTH's length (0: the default).
-        thumb_len: u64 = 96,
-        /// The interior tick marks (`u32` positions): TBM_GETPTICS' array.
+        thumb_len: Slot<i32> = 96,
+        /// The interior tick marks (`i32` positions): TBM_GETPTICS' array.
         tics: ItemSlots = 104,
-        /// `T_*`.
-        tracking: u64 = 128,
-        /// A drag: the cursor's distance from the slider's centre. A page
-        /// repeat: 1 before the slider, 2 after it.
-        grab: u64 = 136,
+        tracking: Slot<Tracking> = 128,
+        /// A drag: the cursor's distance from the slider's centre.
+        grab: Slot<i32> = 136,
         /// The tooltip (TBS_TOOLTIPS' or TBM_SETTOOLTIPS').
-        tip: u64 = 144,
-        /// 1 when the tooltip is the trackbar's own.
-        own_tip: u64 = 152,
-        /// TBM_SETTIPSIDE's side, plus 1 (0: the default).
-        tip_side: u64 = 160,
+        tip: Slot<Tip> = 144,
+        /// The tooltip is the trackbar's own.
+        own_tip: Slot<bool> = 152,
+        /// TBM_SETTIPSIDE's side.
+        tip_side: Slot<Option<u32>> = 160,
         /// TBM_SETBUDDY's windows, left or above and right or below.
-        buddy_before: u64 = 168,
-        buddy_after: u64 = 176,
+        buddy_before: Slot<Hwnd> = 168,
+        buddy_after: Slot<Hwnd> = 176,
         /// Never written: zero.
         _rest: u64 = 184,
     }
 }
 
-type Block = GuestPtr<Trackbar>;
-
-macro_rules! get {
-    ($b:expr, $f:ident) => {{
-        let b: Block = $b;
-        if b.is_null() { 0 } else { field!(b, Trackbar.$f).read() }
-    }};
-}
-
-macro_rules! set {
-    ($b:expr, $f:ident, $v:expr) => {{
-        let b: Block = $b;
-        let v: u64 = $v;
-        if !b.is_null() {
-            field!(b, Trackbar.$f).write(v);
-        }
-    }};
-}
-
-/// An `i32` field.
-macro_rules! geti {
-    ($b:expr, $f:ident) => {
-        get!($b, $f) as u32 as i32
-    };
-}
-
-macro_rules! seti {
-    ($b:expr, $f:ident, $v:expr) => {{
-        let v: i32 = $v;
-        set!($b, $f, u64::from(v as u32))
-    }};
-}
-
-fn block(h: u64) -> Block {
-    Block::new(ctl::block(h))
-}
-
-fn tics(b: Block) -> Items<u32> {
-    Items::new(field!(b, Trackbar.tics))
-}
-
-fn tic_count(b: Block) -> usize {
-    if b.is_null() { 0 } else { tics(b).len() }
-}
-
-fn layout(h: u64, b: Block) -> Layout {
-    let c = ctl::client(h);
-    Layout {
-        style: ctl::style(h),
-        width: c.width(),
-        height: c.height(),
-        min: geti!(b, min),
-        max: geti!(b, max),
-        fixed_length: geti!(b, thumb_len),
+impl Ctl<Trackbar> {
+    fn tics(self) -> Items<i32> {
+        Items::new(field!(self.block, Trackbar.tics))
     }
-}
 
-fn pos(b: Block) -> i32 {
-    geti!(b, pos)
-}
-
-/// TBS_AUTOTICKS' marks again (D743): the array replaced.
-fn auto_tics(h: u64, b: Block) {
-    if b.is_null() || ctl::style(h) & tl::TBS_AUTOTICKS == 0 {
-        return;
+    fn vertical(self) -> bool {
+        self.has(tl::TBS_VERT)
     }
-    let a = tics(b);
-    a.clear();
-    for p in tl::auto_tics(geti!(b, min), geti!(b, max), geti!(b, freq)) {
-        match a.insert(a.len()) {
-            Some(at) => at.write(p as u32),
-            None => break,
+
+    fn layout(self) -> Layout {
+        let c = self.client();
+        Layout {
+            style: self.style(),
+            width: c.width(),
+            height: c.height(),
+            min: get!(self, Trackbar.min),
+            max: get!(self, Trackbar.max),
+            fixed_length: get!(self, Trackbar.thumb_len),
         }
     }
-}
 
-/// A new range: the position clamped into it (Learn), the page size a
-/// fifth of it and the automatic marks again (D743).
-fn set_range(h: u64, b: Block, min: i32, max: i32, redraw: bool) {
-    seti!(b, min, min);
-    seti!(b, max, max);
-    seti!(b, pos, tl::clamp(pos(b), min, max));
-    seti!(b, page, tl::default_page(min, max));
-    auto_tics(h, b);
-    if redraw {
-        ctl::redraw(h);
+    fn pos(self) -> i32 {
+        get!(self, Trackbar.pos)
     }
-}
 
-// ------------------------------------------------------------ notifications
-
-/// WM_HSCROLL, or WM_VSCROLL under TBS_VERT, to the parent: the code, the
-/// position in the high word for TB_THUMBTRACK and TB_THUMBPOSITION, the
-/// trackbar in lParam (Learn).
-fn scroll(h: u64, code: u32, at: i32) {
-    let parent = common(ctl::block(h), cc::parent);
-    if parent == 0 {
-        return;
+    /// TBS_AUTOTICKS' marks again (D743): the array replaced.
+    fn auto_tics(self) {
+        if !self.has(tl::TBS_AUTOTICKS) {
+            return;
+        }
+        let a = self.tics();
+        a.clear();
+        let marks = tl::auto_tics(get!(self, Trackbar.min), get!(self, Trackbar.max), get!(self, Trackbar.freq));
+        for p in marks {
+            match a.insert(a.len()) {
+                Some(at) => at.write(p),
+                None => break,
+            }
+        }
     }
-    let m = if ctl::style(h) & tl::TBS_VERT != 0 { WM_VSCROLL } else { WM_HSCROLL };
-    let high = if code == tl::TB_THUMBTRACK || code == tl::TB_THUMBPOSITION { u64::from(at as u16) << 16 } else { 0 };
-    im::SendMessageW(parent, m, u64::from(code) | high, h);
-}
 
-/// A move the user causes: TRBN_THUMBPOSCHANGING first under
-/// TBS_NOTIFYBEFOREMOVE (a nonzero answer keeps the slider and sends
-/// nothing more, D743), then the position and the scroll notification.
-fn user_move(h: u64, code: u32, to: i32) -> bool {
-    if ctl::style(h) & tl::TBS_NOTIFYBEFOREMOVE != 0 {
-        let mut nm = NmTrbThumbPosChanging { pos: to as u32, reason: code as i32, ..NmTrbThumbPosChanging::default() };
-        if ctl::notify(h, GuestPtr::of(&mut nm).addr(), TRBN_THUMBPOSCHANGING) != 0 {
+    /// A new range: the position clamped into it (Learn), the page size a
+    /// fifth of it and the automatic marks again (D743).
+    fn set_range(self, min: i32, max: i32, redraw: bool) {
+        set!(self, Trackbar.min, min);
+        set!(self, Trackbar.max, max);
+        set!(self, Trackbar.pos, tl::clamp(self.pos(), min, max));
+        set!(self, Trackbar.page, tl::default_page(min, max));
+        self.auto_tics();
+        self.redraw_if(redraw);
+    }
+
+    fn redraw_if(self, yes: bool) {
+        if yes {
+            self.redraw();
+        }
+    }
+
+    // -------------------------------------------------------- notifications
+
+    /// WM_HSCROLL, or WM_VSCROLL under TBS_VERT, to the parent: the code, the
+    /// position in the high word for TB_THUMBTRACK and TB_THUMBPOSITION, the
+    /// trackbar in lParam (Learn).
+    fn scroll(self, code: u32, at: i32) -> Alive {
+        let id = if self.vertical() { WM_VSCROLL } else { WM_HSCROLL };
+        let at = if code == tl::TB_THUMBTRACK || code == tl::TB_THUMBPOSITION { at as u16 } else { 0 };
+        self.forward(Message::new(id, WParam::pair(code as u16, at), LParam::window(self.window)))?;
+        self.alive()
+    }
+
+    /// A move the user causes: TRBN_THUMBPOSCHANGING first under
+    /// TBS_NOTIFYBEFOREMOVE (a nonzero answer keeps the slider and sends
+    /// nothing more, D743), then the position and the scroll notification.
+    fn user_move(self, code: u32, to: i32) -> Alive<bool> {
+        if self.has(tl::TBS_NOTIFYBEFOREMOVE) {
+            let mut nm =
+                NmTrbThumbPosChanging { pos: to as u32, reason: code as i32, ..NmTrbThumbPosChanging::default() };
+            if !self.notify(&mut nm, TRBN_THUMBPOSCHANGING)?.is_zero() {
+                return Ok(false);
+            }
+        }
+        if field!(self.block, Trackbar.pos).swap(to) != to {
+            self.redraw();
+        }
+        self.scroll(code, to)?;
+        Ok(true)
+    }
+
+    /// A step by code: where it goes from the position now.
+    fn step(self, code: u32) -> Alive {
+        let (min, max) = (get!(self, Trackbar.min), get!(self, Trackbar.max));
+        let to = tl::step(code, self.pos(), min, max, get!(self, Trackbar.line), get!(self, Trackbar.page));
+        self.user_move(code, to)?;
+        Ok(())
+    }
+
+    // -------------------------------------------------------- the mouse
+
+    fn press(self, (x, y): (i32, i32)) -> Alive {
+        if !self.has_focus() {
+            self.focus();
+            self.alive()?;
+        }
+        if !self.is_enabled() {
+            return Ok(());
+        }
+        let l = self.layout();
+        let hit = l.hit(self.pos(), x, y);
+        if hit == Hit::Thumb {
+            set!(self, Trackbar.tracking, Tracking::Drag);
+            set!(self, Trackbar.grab, l.along_of(x, y) - l.coord(self.pos()));
+            self.capture();
+            self.alive()?;
+            self.show_tip()?;
+            self.redraw();
+            return Ok(());
+        }
+        let (tracking, code) =
+            if hit == Hit::Before { (Tracking::PageUp, tl::TB_PAGEUP) } else { (Tracking::PageDown, tl::TB_PAGEDOWN) };
+        set!(self, Trackbar.tracking, tracking);
+        self.capture();
+        self.alive()?;
+        self.step(code)?;
+        self.set_timer(TIMER_PAGE, REPEAT_MS);
+        Ok(())
+    }
+
+    fn drag(self, (x, y): (i32, i32)) -> Alive {
+        if !get!(self, Trackbar.tracking).drags() {
+            return Ok(());
+        }
+        let l = self.layout();
+        let to = l.pos_at(l.along_of(x, y) - get!(self, Trackbar.grab));
+        if to != self.pos() && self.user_move(tl::TB_THUMBTRACK, to)? {
+            set!(self, Trackbar.tracking, Tracking::Dragged);
+            self.show_tip()?;
+        }
+        Ok(())
+    }
+
+    /// The page repeat: another page while the slider has not reached the
+    /// cursor (D743, inferred).
+    fn repeat(self) -> Alive {
+        let (want, code) = match get!(self, Trackbar.tracking) {
+            Tracking::PageUp => (Hit::Before, tl::TB_PAGEUP),
+            Tracking::PageDown => (Hit::After, tl::TB_PAGEDOWN),
+            _ => {
+                self.kill_timer(TIMER_PAGE);
+                return Ok(());
+            }
+        };
+        let (x, y) = self.cursor();
+        if self.layout().hit(self.pos(), x, y) == want { self.step(code) } else { Ok(()) }
+    }
+
+    /// The button released or the capture lost: TB_THUMBPOSITION after a drag
+    /// that sent TB_THUMBTRACK, TB_ENDTRACK always (Learn), then
+    /// NM_RELEASEDCAPTURE.
+    fn end_track(self) -> Alive {
+        let was = field!(self.block, Trackbar.tracking).swap(Tracking::Nothing);
+        if was == Tracking::Nothing {
+            return Ok(());
+        }
+        self.kill_timer(TIMER_PAGE);
+        self.hide_tip()?;
+        if was == Tracking::Dragged {
+            self.scroll(tl::TB_THUMBPOSITION, self.pos())?;
+        }
+        self.scroll(tl::TB_ENDTRACK, 0)?;
+        self.notify_code(NM_RELEASEDCAPTURE)?;
+        self.redraw();
+        Ok(())
+    }
+
+    // -------------------------------------------------------- the tooltip
+
+    /// The trackbar as a tool of its tooltip, with the NUL-terminated `text`.
+    fn tool(self, text: &[u16]) -> TtToolInfoW {
+        TtToolInfoW {
+            cb_size: size_of::<TtToolInfoW>() as u32,
+            flags: TIP_FLAGS,
+            hwnd: self.window.raw(),
+            id: self.window.raw(),
+            text: start_of(text).arg(),
+            ..TtToolInfoW::default()
+        }
+    }
+
+    /// Say something about the trackbar to its tooltip, which may ask the
+    /// trackbar's parent.
+    fn tell_tip(self, id: u32, wp: WParam, mut tool: TtToolInfoW) -> Alive<LResult> {
+        let answer = get!(self, Trackbar.tip).send(id, wp, LParam::at(GuestPtr::of(&mut tool)));
+        self.alive()?;
+        Ok(answer)
+    }
+
+    /// Show the position by `tip`.
+    fn set_tip(self, tip: Tip) -> Alive {
+        set!(self, Trackbar.tip, tip);
+        if !tip.is_none() {
+            self.tell_tip(TTM_ADDTOOLW, WParam::ZERO, self.tool(&[0]))?;
+        }
+        Ok(())
+    }
+
+    fn has_tip(self) -> bool {
+        self.has(tl::TBS_TOOLTIPS) && !get!(self, Trackbar.tip).is_none()
+    }
+
+    /// TBM_SETTIPSIDE's side, or the default one.
+    fn tip_side(self) -> u32 {
+        get!(self, Trackbar.tip_side).unwrap_or(if self.vertical() { tl::TBTS_LEFT } else { tl::TBTS_TOP })
+    }
+
+    /// The position tooltip while the slider is dragged (Learn, "Trackbar
+    /// Tooltips"): a tracking tip beside the slider, on TBM_SETTIPSIDE's side.
+    fn show_tip(self) -> Alive {
+        if !self.has_tip() {
+            return Ok(());
+        }
+        let text = decimal(self.pos());
+        self.tell_tip(TTM_UPDATETIPTEXTW, WParam::ZERO, self.tool(&text))?;
+        let size = self.tell_tip(TTM_GETBUBBLESIZE, WParam::ZERO, self.tool(&text))?.uint();
+        let (w, h) = ((size & 0xFFFF) as i32, (size >> 16) as i32);
+        let t = self.rect_in(Hwnd::NULL, self.layout().thumb(self.pos()));
+        let (cx, cy) = ((t.l + t.r) / 2, (t.t + t.b) / 2);
+        let (x, y) = match self.tip_side() {
+            tl::TBTS_LEFT => (t.l - w - 2, cy - h / 2),
+            tl::TBTS_RIGHT => (t.r + 2, cy - h / 2),
+            tl::TBTS_BOTTOM => (cx - w / 2, t.b + 2),
+            _ => (cx - w / 2, t.t - h - 2),
+        };
+        get!(self, Trackbar.tip).send(TTM_TRACKPOSITION, WParam::ZERO, LParam::pair(x, y));
+        self.alive()?;
+        self.tell_tip(TTM_TRACKACTIVATE, WParam::number(1), self.tool(&text))?;
+        Ok(())
+    }
+
+    fn hide_tip(self) -> Alive {
+        if self.has_tip() {
+            let tool = TtToolInfoW { text: 0, ..self.tool(&[]) };
+            self.tell_tip(TTM_TRACKACTIVATE, WParam::ZERO, tool)?;
+        }
+        Ok(())
+    }
+
+    /// The tooltip goes if it is the trackbar's own.
+    fn drop_tip(self) {
+        let tip = get!(self, Trackbar.tip);
+        if get!(self, Trackbar.own_tip) && !tip.is_none() {
+            tip.destroy();
+        }
+    }
+
+    // -------------------------------------------------------- buddies
+
+    /// The buddies moved beside the trackbar, centred on it across the
+    /// channel's direction (D743, inferred).
+    fn place_buddies(self) -> Alive {
+        let vertical = self.vertical();
+        for before in [true, false] {
+            let buddy = if before { get!(self, Trackbar.buddy_before) } else { get!(self, Trackbar.buddy_after) };
+            if buddy.is_null() || !buddy.exists() {
+                continue;
+            }
+            let t = self.bounds_in(buddy.parent_window());
+            let r = buddy.bounds();
+            let (l, t) = match (vertical, before) {
+                (false, true) => (t.l - r.width(), t.t + (t.height() - r.height()) / 2),
+                (false, false) => (t.r, t.t + (t.height() - r.height()) / 2),
+                (true, true) => (t.l + (t.width() - r.width()) / 2, t.t - r.height()),
+                (true, false) => (t.l + (t.width() - r.width()) / 2, t.b),
+            };
+            // SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE.
+            buddy.place(Hwnd::NULL, Rect { l, t, r: l, b: t }, 0x1 | 0x4 | 0x10);
+            self.alive()?;
+        }
+        Ok(())
+    }
+
+    // -------------------------------------------------------- drawing
+
+    /// The background: the parent's under TBS_TRANSPARENTBKGND (Learn), else
+    /// the brush the parent answers WM_CTLCOLORSTATIC with, the button face
+    /// when it answers none (D743, inferred).
+    fn background(self, dc: HDc) -> Alive {
+        let c = self.client();
+        if self.has(tl::TBS_TRANSPARENTBKGND) {
+            dc.parent_background(self.window);
+            return self.alive();
+        }
+        let ask = Message::new(WM_CTLCOLORSTATIC, WParam::number(dc.wide()), LParam::window(self.window));
+        let brush = HBrush::from_wide(self.forward(ask)?.wide());
+        if brush.is_null() {
+            dc.fill(c, COLOR_BTNFACE)
+        } else {
+            dc.fill_with(c, brush)
+        }
+        self.alive()
+    }
+
+    /// The selection, if there is one to show.
+    fn selection(self) -> Option<(i32, i32)> {
+        let (s, e) = (get!(self, Trackbar.sel_start), get!(self, Trackbar.sel_end));
+        (self.has(tl::TBS_ENABLESELRANGE) && e > s).then_some((s, e))
+    }
+
+    fn draw_channel(self, dc: HDc, l: &Layout) {
+        let r = l.channel();
+        dc.fill(r, COLOR_BTNHIGHLIGHT);
+        dc.edge(r, EDGE_SUNKEN, BF_RECT);
+        if let Some((s, e)) = self.selection() {
+            let mid = if l.vertical() { (r.l + r.r) / 2 } else { (r.t + r.b) / 2 };
+            dc.fill(l.rect(l.coord(s), l.coord(e) + 1, mid - 1, mid + 1), COLOR_HIGHLIGHT);
+        }
+    }
+
+    fn draw_tics(self, dc: HDc, l: &Layout) {
+        let mark = |p: i32| l.tic(p).into_iter().flatten().for_each(|r| dc.fill(r, COLOR_BTNTEXT));
+        mark(l.min);
+        self.tics().places().for_each(|at| mark(at.read()));
+        mark(l.max);
+        let ends = self.selection().map(|(s, e)| [s, e]).into_iter().flatten();
+        for p in ends {
+            for (i, r) in l.tic(p).into_iter().enumerate() {
+                if let Some(r) = r {
+                    triangle(dc, l, r, i == 0);
+                }
+            }
+        }
+    }
+
+    /// The slider's `CDIS_*`.
+    fn thumb_state(self) -> u32 {
+        [
+            (get!(self, Trackbar.tracking).drags(), CDIS_SELECTED),
+            (!self.is_enabled(), CDIS_DISABLED),
+            (self.has_focus(), CDIS_FOCUS),
+        ]
+        .into_iter()
+        .fold(0, |a, (on, bit)| if on { a | bit } else { a })
+    }
+
+    fn paint(self, dc: HDc) -> Alive {
+        self.background(dc)?;
+        let mut nm = NmCustomDraw::default();
+        let c = self.client();
+        let first = self.custom_draw(&mut nm, CDDS_PREPAINT, dc, c, Drawn::ALL)?;
+        if first & CDRF_SKIPDEFAULT != 0 {
+            return Ok(());
+        }
+        for item in [tl::TBCD_CHANNEL, tl::TBCD_TICS, tl::TBCD_THUMB] {
+            // The layout again after each stage the parent saw (it may change
+            // the trackbar).
+            let l = self.layout();
+            let (r, state) = match item {
+                tl::TBCD_CHANNEL => (l.channel(), 0),
+                tl::TBCD_TICS if self.has(tl::TBS_NOTICKS) => continue,
+                tl::TBCD_TICS => (l.client(), 0),
+                _ if self.has(tl::TBS_NOTHUMB) => continue,
+                _ => (l.thumb(self.pos()), self.thumb_state()),
+            };
+            let drawn = Drawn { item, state, data: LParam::ZERO };
+            let answer = if first & CDRF_NOTIFYITEMDRAW != 0 {
+                self.custom_draw(&mut nm, CDDS_ITEM | CDDS_PREPAINT, dc, r, drawn)?
+            } else {
+                0
+            };
+            if answer & CDRF_SKIPDEFAULT == 0 {
+                let l = self.layout();
+                match item {
+                    tl::TBCD_CHANNEL => self.draw_channel(dc, &l),
+                    tl::TBCD_TICS => self.draw_tics(dc, &l),
+                    _ => draw_thumb(dc, &l, l.thumb(self.pos())),
+                }
+            }
+            if answer & CDRF_NOTIFYPOSTPAINT != 0 {
+                self.custom_draw(&mut nm, CDDS_ITEM | CDDS_POSTPAINT, dc, r, drawn)?;
+            }
+        }
+        // A focus rectangle, unless the keyboard cues hide it (UISF_HIDEFOCUS).
+        if self.has_focus() && self.ask(WM_QUERYUISTATE).uint() & 1 == 0 {
+            dc.focus_rect(self.client());
+        }
+        if first & CDRF_NOTIFYPOSTPAINT != 0 {
+            self.custom_draw(&mut nm, CDDS_POSTPAINT, dc, c, Drawn::ALL)?;
+        }
+        Ok(())
+    }
+
+    // -------------------------------------------------------- messages
+
+    /// WM_CREATE: the defaults Learn's row for it names (D743).
+    fn made(self) -> Alive {
+        set!(self, Trackbar.line, 1);
+        set!(self, Trackbar.freq, 1);
+        self.set_range(tl::DEFAULT_MIN, tl::DEFAULT_MAX, false);
+        if self.has(tl::TBS_TOOLTIPS) {
+            let tip = Tip::make(self.window);
+            set!(self, Trackbar.own_tip, true);
+            self.set_tip(tip)?;
+        }
+        Ok(())
+    }
+
+    /// TBM_SETPOS and TBM_SETPOSNOTIFY.
+    fn set_pos(self, to: i32, redraw: bool) -> (i32, bool) {
+        let to = tl::clamp(to, get!(self, Trackbar.min), get!(self, Trackbar.max));
+        let moved = field!(self.block, Trackbar.pos).swap(to) != to;
+        self.redraw_if(moved && redraw);
+        (to, moved)
+    }
+
+    /// TBM_SETTIC: another mark at `at`.
+    fn set_tic(self, at: i32) -> bool {
+        if at < get!(self, Trackbar.min) || at > get!(self, Trackbar.max) {
             return false;
         }
+        let Some(mark) = self.tics().insert(self.tics().len()) else { return false };
+        mark.write(at);
+        self.redraw();
+        true
     }
-    let b = block(h);
-    if b.is_null() {
-        return false;
-    }
-    if to != pos(b) {
-        seti!(b, pos, to);
-        ctl::redraw(h);
-    }
-    scroll(h, code, to);
-    true
-}
 
-/// A step by code: where it goes from the position now.
-fn step(h: u64, code: u32) {
-    let b = block(h);
-    if b.is_null() {
-        return;
-    }
-    let to = tl::step(code, pos(b), geti!(b, min), geti!(b, max), geti!(b, line), geti!(b, page));
-    user_move(h, code, to);
-}
-
-// ------------------------------------------------------------ the mouse
-
-fn press(h: u64, b: Block, lp: u64) {
-    if im::GetFocus() != h {
-        im::SetFocus(h);
-    }
-    let b2 = block(h);
-    if b2.is_null() || b2.addr() != b.addr() || im::IsWindowEnabled(h) == 0 {
-        return;
-    }
-    let (x, y) = ctl::point(lp);
-    let l = layout(h, b);
-    match l.hit(pos(b), x, y) {
-        Hit::Thumb => {
-            set!(b, tracking, T_DRAG);
-            set!(b, grab, u64::from((l.along_of(x, y) - l.coord(pos(b))) as u32));
-            im::SetCapture(h);
-            show_tip(h, b);
-            ctl::redraw(h);
-        }
-        side => {
-            set!(b, tracking, T_PAGE);
-            set!(b, grab, if side == Hit::Before { 1 } else { 2 });
-            im::SetCapture(h);
-            step(h, if side == Hit::Before { tl::TB_PAGEUP } else { tl::TB_PAGEDOWN });
-            im::SetTimer(h, TIMER_PAGE, REPEAT_MS, 0);
-        }
-    }
-}
-
-fn drag(h: u64, b: Block, lp: u64) {
-    let t = get!(b, tracking);
-    if t != T_DRAG && t != T_DRAGGED {
-        return;
-    }
-    let (x, y) = ctl::point(lp);
-    let l = layout(h, b);
-    let to = l.pos_at(l.along_of(x, y) - geti!(b, grab));
-    if to != pos(b) && user_move(h, tl::TB_THUMBTRACK, to) {
-        set!(block(h), tracking, T_DRAGGED);
-        show_tip(h, block(h));
-    }
-}
-
-/// The page repeat: another page while the slider has not reached the
-/// cursor (D743, inferred).
-fn repeat(h: u64, b: Block) {
-    if get!(b, tracking) != T_PAGE {
-        im::KillTimer(h, TIMER_PAGE);
-        return;
-    }
-    let (x, y) = ctl::cursor_in(h);
-    let want = if get!(b, grab) == 1 { Hit::Before } else { Hit::After };
-    if layout(h, b).hit(pos(b), x, y) == want {
-        step(h, if want == Hit::Before { tl::TB_PAGEUP } else { tl::TB_PAGEDOWN });
-    }
-}
-
-/// The button released or the capture lost: TB_THUMBPOSITION after a drag
-/// that sent TB_THUMBTRACK, TB_ENDTRACK always (Learn), then
-/// NM_RELEASEDCAPTURE.
-fn end_track(h: u64, b: Block) {
-    let t = get!(b, tracking);
-    if t == T_NONE {
-        return;
-    }
-    set!(b, tracking, T_NONE);
-    im::KillTimer(h, TIMER_PAGE);
-    hide_tip(h, b);
-    if t == T_DRAGGED {
-        scroll(h, tl::TB_THUMBPOSITION, pos(block(h)));
-    }
-    scroll(h, tl::TB_ENDTRACK, 0);
-    ctl::notify_code(h, NM_RELEASEDCAPTURE);
-    ctl::redraw(h);
-}
-
-// ------------------------------------------------------------ the tooltip
-
-fn tool(h: u64, text: u64) -> TtToolInfoW {
-    TtToolInfoW {
-        cb_size: size_of::<TtToolInfoW>() as u32,
-        flags: TIP_FLAGS,
-        hwnd: nt_types::narrow(h),
-        id: nt_types::narrow(h),
-        text: nt_types::narrow(text),
-        ..TtToolInfoW::default()
-    }
-}
-
-fn add_tool(tip: u64, h: u64) {
-    if tip == 0 {
-        return;
-    }
-    let empty = [0u16; 1];
-    let mut ti = tool(h, empty.as_ptr() as u64);
-    im::SendMessageW(tip, TTM_ADDTOOLW, 0, GuestPtr::of(&mut ti).addr());
-}
-
-/// The position tooltip while the slider is dragged (Learn, "Trackbar
-/// Tooltips"): a tracking tip beside the slider, on TBM_SETTIPSIDE's side.
-fn show_tip(h: u64, b: Block) {
-    let tip = get!(b, tip);
-    if tip == 0 || ctl::style(h) & tl::TBS_TOOLTIPS == 0 {
-        return;
-    }
-    let mut text = [0u16; 12];
-    decimal(pos(b), &mut text);
-    let mut ti = tool(h, text.as_ptr() as u64);
-    let tp = GuestPtr::of(&mut ti).addr();
-    im::SendMessageW(tip, TTM_UPDATETIPTEXTW, 0, tp);
-    let size = im::SendMessageW(tip, TTM_GETBUBBLESIZE, 0, tp);
-    let (w, hh) = (i32::from(size as u16), i32::from((size >> 16) as u16));
-    let l = layout(h, b);
-    let t = l.thumb(pos(b));
-    let mut pts = [t.l, t.t, t.r, t.b];
-    im::MapWindowPoints(h, 0, ptr::addr_of(&mut pts), 2);
-    let (cx, cy) = ((pts[0] + pts[2]) / 2, (pts[1] + pts[3]) / 2);
-    let side = match get!(b, tip_side) {
-        0 if l.vertical() => tl::TBTS_LEFT,
-        0 => tl::TBTS_TOP,
-        s => s as u32 - 1,
-    };
-    let (x, y) = match side {
-        tl::TBTS_LEFT => (pts[0] - w - 2, cy - hh / 2),
-        tl::TBTS_RIGHT => (pts[2] + 2, cy - hh / 2),
-        tl::TBTS_BOTTOM => (cx - w / 2, pts[3] + 2),
-        _ => (cx - w / 2, pts[1] - hh - 2),
-    };
-    im::SendMessageW(tip, TTM_TRACKPOSITION, 0, ctl::pack(x, y));
-    im::SendMessageW(tip, TTM_TRACKACTIVATE, 1, tp);
-}
-
-fn hide_tip(h: u64, b: Block) {
-    let tip = get!(b, tip);
-    if tip == 0 || ctl::style(h) & tl::TBS_TOOLTIPS == 0 {
-        return;
-    }
-    let mut ti = tool(h, 0);
-    im::SendMessageW(tip, TTM_TRACKACTIVATE, 0, GuestPtr::of(&mut ti).addr());
-}
-
-/// `v` in decimal into `out`, NUL-terminated.
-fn decimal(v: i32, out: &mut [u16; 12]) {
-    let mut digits = [0u16; 11];
-    let mut n = 0;
-    let mut u = (v as i64).unsigned_abs();
-    loop {
-        digits[n] = b'0' as u16 + (u % 10) as u16;
-        n += 1;
-        u /= 10;
-        if u == 0 {
-            break;
-        }
-    }
-    let mut k = 0;
-    if v < 0 {
-        out[0] = b'-' as u16;
-        k = 1;
-    }
-    for i in (0..n).rev() {
-        out[k] = digits[i];
-        k += 1;
-    }
-    out[k] = 0;
-}
-
-// ------------------------------------------------------------ buddies
-
-/// The buddies moved beside the trackbar, centred on it across the
-/// channel's direction (D743, inferred).
-fn place_buddies(h: u64, b: Block) {
-    let vertical = ctl::style(h) & tl::TBS_VERT != 0;
-    for (buddy, before) in [(get!(b, buddy_before), true), (get!(b, buddy_after), false)] {
-        if buddy == 0 || im::IsWindow(buddy) == 0 {
-            continue;
-        }
-        let parent = im::GetParent(buddy);
-        let mut t = [0i32; 4];
-        im::GetWindowRect(h, ptr::addr_of(&mut t));
-        im::MapWindowPoints(0, parent, ptr::addr_of(&mut t), 2);
-        let mut r = [0i32; 4];
-        im::GetWindowRect(buddy, ptr::addr_of(&mut r));
-        let (bw, bh) = (r[2] - r[0], r[3] - r[1]);
-        let (x, y) = match (vertical, before) {
-            (false, true) => (t[0] - bw, t[1] + (t[3] - t[1] - bh) / 2),
-            (false, false) => (t[2], t[1] + (t[3] - t[1] - bh) / 2),
-            (true, true) => (t[0] + (t[2] - t[0] - bw) / 2, t[1] - bh),
-            (true, false) => (t[0] + (t[2] - t[0] - bw) / 2, t[3]),
-        };
-        // SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE.
-        im::SetWindowPos(buddy, 0, x, y, 0, 0, 0x1 | 0x4 | 0x10);
-    }
-}
-
-// ------------------------------------------------------------ drawing
-
-/// The background: the parent's under TBS_TRANSPARENTBKGND (Learn), else
-/// the brush the parent answers WM_CTLCOLORSTATIC with, the button face
-/// when it answers none (D743, inferred).
-fn background(h: u64, hdc: u64) {
-    let c = ctl::client(h);
-    if ctl::style(h) & tl::TBS_TRANSPARENTBKGND != 0 {
-        ctl::parent_background(h, hdc);
-        return;
-    }
-    let parent = common(ctl::block(h), cc::parent);
-    let brush = if parent != 0 { im::SendMessageW(parent, WM_CTLCOLORSTATIC, hdc, h) } else { 0 };
-    if brush != 0 {
-        let mut a = ctl::arr(c);
-        im::FillRect(hdc, ptr::addr_of(&mut a), brush);
-    } else {
-        ctl::fill(hdc, c, COLOR_BTNFACE);
-    }
-}
-
-fn draw_channel(h: u64, b: Block, hdc: u64, l: &Layout) {
-    let r = l.channel();
-    ctl::fill(hdc, r, COLOR_BTNHIGHLIGHT);
-    ctl::edge(hdc, r, EDGE_SUNKEN, BF_RECT);
-    if ctl::style(h) & tl::TBS_ENABLESELRANGE != 0 {
-        let (s, e) = (geti!(b, sel_start), geti!(b, sel_end));
-        if e > s {
-            let (a0, a1) = (l.coord(s), l.coord(e) + 1);
-            let mid = if l.vertical() { (r.l + r.r) / 2 } else { (r.t + r.b) / 2 };
-            ctl::fill(hdc, l.rect(a0, a1, mid - 1, mid + 1), COLOR_HIGHLIGHT);
-        }
+    /// TBM_SETBUDDY's place for the buddy on one side.
+    fn buddy(self, before: bool) -> GuestPtr<Slot<Hwnd>> {
+        if before { field!(self.block, Trackbar.buddy_before) } else { field!(self.block, Trackbar.buddy_after) }
     }
 }
 
 /// A selection end's triangle on the tick-mark side of `tic`.
-fn triangle(hdc: u64, l: &Layout, tic: Rect, before: bool) {
+fn triangle(dc: HDc, l: &Layout, tic: Rect, before: bool) {
     let (a, c0, c1) = if l.vertical() { (tic.t, tic.l, tic.r) } else { (tic.l, tic.t, tic.b) };
     for k in 0..(c1 - c0) {
         // Widest next to the slider.
         let w = if before { k } else { c1 - c0 - 1 - k };
-        ctl::fill(hdc, l.rect(a - w, a + w + 1, c0 + k, c0 + k + 1), COLOR_BTNTEXT);
-    }
-}
-
-fn draw_tics(h: u64, b: Block, hdc: u64, l: &Layout) {
-    let sel = ctl::style(h) & tl::TBS_ENABLESELRANGE != 0;
-    let (s, e) = (geti!(b, sel_start), geti!(b, sel_end));
-    let mark = |p: i32| {
-        for r in l.tic(p).into_iter().flatten() {
-            ctl::fill(hdc, r, COLOR_BTNTEXT);
-        }
-    };
-    mark(l.min);
-    let a = tics(b);
-    for i in 0..tic_count(b) {
-        mark(a.at(i).read() as i32);
-    }
-    mark(l.max);
-    if sel && e > s {
-        for p in [s, e] {
-            for (i, r) in l.tic(p).into_iter().enumerate() {
-                if let Some(r) = r {
-                    triangle(hdc, l, r, i == 0);
-                }
-            }
-        }
+        dc.fill(l.rect(a - w, a + w + 1, c0 + k, c0 + k + 1), COLOR_BTNTEXT);
     }
 }
 
 /// The slider: the button face with a raised edge, pointing toward its
 /// tick marks unless TBS_BOTH.
-fn draw_thumb(hdc: u64, l: &Layout, t: Rect) {
+fn draw_thumb(dc: HDc, l: &Layout, t: Rect) {
     let vertical = l.vertical();
     let (a0, a1, c0, c1) = if vertical { (t.t, t.b, t.l, t.r) } else { (t.l, t.r, t.t, t.b) };
     let Some(point) = l.points() else {
-        ctl::fill(hdc, t, COLOR_BTNFACE);
-        ctl::edge(hdc, t, EDGE_RAISED, BF_RECT);
+        dc.fill(t, COLOR_BTNFACE);
+        dc.edge(t, EDGE_RAISED, BF_RECT);
         return;
     };
     let p = ((a1 - a0) / 2).min((c1 - c0) / 2).max(0);
@@ -542,8 +603,8 @@ fn draw_thumb(hdc: u64, l: &Layout, t: Rect) {
         (Point::After, true) => (l.rect(a0, a1, c0, c1 - p), BF_LEFT | BF_TOP | BF_BOTTOM),
         (Point::Before, true) => (l.rect(a0, a1, c0 + p, c1), BF_TOP | BF_RIGHT | BF_BOTTOM),
     };
-    ctl::fill(hdc, body, COLOR_BTNFACE);
-    ctl::edge(hdc, body, EDGE_RAISED, open);
+    dc.fill(body, COLOR_BTNFACE);
+    dc.edge(body, EDGE_RAISED, open);
     // The point, a row at a time: its first pixel lit, its last dark.
     for k in 0..p {
         let c = if point == Point::After { c1 - p + k } else { c0 + p - 1 - k };
@@ -551,394 +612,233 @@ fn draw_thumb(hdc: u64, l: &Layout, t: Rect) {
         if e <= s {
             break;
         }
-        ctl::fill(hdc, l.rect(s, e, c, c + 1), COLOR_BTNFACE);
-        ctl::fill(hdc, l.rect(s, s + 1, c, c + 1), COLOR_BTNHIGHLIGHT);
-        ctl::fill(hdc, l.rect(e - 1, e, c, c + 1), COLOR_3DDKSHADOW);
+        dc.fill(l.rect(s, e, c, c + 1), COLOR_BTNFACE);
+        dc.fill(l.rect(s, s + 1, c, c + 1), COLOR_BTNHIGHLIGHT);
+        dc.fill(l.rect(e - 1, e, c, c + 1), COLOR_3DDKSHADOW);
     }
 }
 
-fn paint(h: u64, hdc: u64) {
-    let b = block(h);
-    if b.is_null() {
-        return;
-    }
-    background(h, hdc);
-    let mut nm = NmCustomDraw::default();
-    let p = GuestPtr::of(&mut nm).addr();
-    let c = ctl::client(h);
-    let first = ctl::custom_draw(h, p, CDDS_PREPAINT, hdc, c, 0, 0, 0);
-    if first & CDRF_SKIPDEFAULT != 0 {
-        return;
-    }
-    for item in [tl::TBCD_CHANNEL, tl::TBCD_TICS, tl::TBCD_THUMB] {
-        // The block and the layout read again after each stage the parent
-        // saw (it may change or destroy the trackbar).
-        let b = block(h);
-        if b.is_null() {
-            return;
-        }
-        let style = ctl::style(h);
-        let l = layout(h, b);
-        let (r, state) = match item {
-            tl::TBCD_CHANNEL => (l.channel(), 0),
-            tl::TBCD_TICS if style & tl::TBS_NOTICKS != 0 => continue,
-            tl::TBCD_TICS => (l.client(), 0),
-            _ if style & tl::TBS_NOTHUMB != 0 => continue,
-            _ => {
-                let t = get!(b, tracking);
-                let mut s = 0;
-                if t == T_DRAG || t == T_DRAGGED {
-                    s |= CDIS_SELECTED;
-                }
-                if im::IsWindowEnabled(h) == 0 {
-                    s |= CDIS_DISABLED;
-                }
-                if im::GetFocus() == h {
-                    s |= CDIS_FOCUS;
-                }
-                (l.thumb(pos(b)), s)
-            }
-        };
-        let answer = if first & CDRF_NOTIFYITEMDRAW != 0 {
-            ctl::custom_draw(h, p, CDDS_ITEM | CDDS_PREPAINT, hdc, r, item, state, 0)
-        } else {
-            0
-        };
-        let b = block(h);
-        if b.is_null() {
-            return;
-        }
-        if answer & CDRF_SKIPDEFAULT == 0 {
-            let l = layout(h, b);
-            match item {
-                tl::TBCD_CHANNEL => draw_channel(h, b, hdc, &l),
-                tl::TBCD_TICS => draw_tics(h, b, hdc, &l),
-                _ => draw_thumb(hdc, &l, l.thumb(pos(b))),
-            }
-        }
-        if answer & CDRF_NOTIFYPOSTPAINT != 0 {
-            ctl::custom_draw(h, p, CDDS_ITEM | CDDS_POSTPAINT, hdc, r, item, state, 0);
+/// `v` in decimal, NUL-terminated.
+fn decimal(v: i32) -> [u16; 12] {
+    let mut digits = [0u16; 11];
+    let mut n = 0;
+    let mut u = v.unsigned_abs();
+    loop {
+        digits[n] = b'0' as u16 + (u % 10) as u16;
+        n += 1;
+        u /= 10;
+        if u == 0 {
+            break;
         }
     }
-    // A focus rectangle, unless the keyboard cues hide it (UISF_HIDEFOCUS).
-    if im::GetFocus() == h && im::SendMessageW(h, WM_QUERYUISTATE, 0, 0) & 1 == 0 {
-        let mut a = ctl::arr(ctl::client(h));
-        im::DrawFocusRect(hdc, ptr::addr_of(&mut a));
+    if v < 0 {
+        digits[n] = b'-' as u16;
+        n += 1;
     }
-    if first & CDRF_NOTIFYPOSTPAINT != 0 {
-        ctl::custom_draw(h, p, CDDS_POSTPAINT, hdc, c, 0, 0, 0);
-    }
+    let mut out = [0u16; 12];
+    out.iter_mut().zip(digits[..n].iter().rev()).for_each(|(o, &d)| *o = d);
+    out
 }
 
-// ------------------------------------------------------------ the class
+impl Control for Trackbar {
+    const CLASS: &'static [u16] = CLASS;
+    // CS_DBLCLKS (D743, as D440's classes).
+    const STYLE: u32 = 0x8;
 
-pub(crate) fn register() -> bool {
-    let p = proc as extern "system" fn(nt_types::SPtr, u32, nt_types::Ptr, nt_types::SPtr) -> u64;
-    // CS_DBLCLKS | CS_GLOBALCLASS (D743, as D440's classes).
-    ctl::register_class(&CLASS, 0x8, p as usize as u64, 32512, 0)
-}
-
-fn redraw_if(h: u64, wp: u64) {
-    if wp & 0xFFFF_FFFF != 0 {
-        ctl::redraw(h);
-    }
-}
-
-extern "system" fn proc(h: SPtr, m: u32, wp: Ptr, lp: SPtr) -> u64 {
-    let h = nt_types::wide_s(h);
-    let wp = nt_types::wide(wp);
-    let lp = nt_types::wide_s(lp);
-    let b = block(h);
-    match m {
-        WM_NCCREATE => {
-            if !ctl::create_block(h, lp, (size_of::<Trackbar>() / 8) as u64) {
-                return 0;
+    fn message(c: Ctl<Trackbar>, m: Message) -> Alive<LResult> {
+        let Message { wp, lp, .. } = m;
+        Ok(match m.id {
+            WM_CREATE => {
+                c.made()?;
+                LResult::ZERO
             }
-            im::DefWindowProcW(h, m, wp, lp)
-        }
-        WM_CREATE => {
-            // The defaults Learn's WM_CREATE row names (D743).
-            seti!(b, line, 1);
-            seti!(b, freq, 1);
-            set_range(h, b, tl::DEFAULT_MIN, tl::DEFAULT_MAX, false);
-            if ctl::style(h) & tl::TBS_TOOLTIPS != 0 {
-                let tip = ctl::make_tooltip(h);
-                set!(b, tip, tip);
-                set!(b, own_tip, 1);
-                add_tool(tip, h);
+            WM_DESTROY => {
+                c.drop_tip();
+                set!(c, Trackbar.tip, Tip::NONE);
+                c.tics().clear();
+                LResult::ZERO
             }
-            0
-        }
-        WM_DESTROY => {
-            if get!(b, own_tip) != 0 && get!(b, tip) != 0 {
-                im::DestroyWindow(get!(b, tip));
+            WM_PAINT | WM_PRINTCLIENT => return c.painted(wp, |dc| c.paint(dc)),
+            WM_ERASEBKGND => {
+                c.background(HDc::from_wide(wp.wide()))?;
+                LResult::TRUE
             }
-            set!(b, tip, 0);
-            if !b.is_null() {
-                tics(b).clear();
+            WM_SIZE => {
+                c.place_buddies()?;
+                c.redraw();
+                LResult::ZERO
             }
-            0
-        }
-        WM_NCDESTROY => {
-            let r = im::DefWindowProcW(h, m, wp, lp);
-            ctl::destroy_block(h);
-            r
-        }
-        WM_PAINT | WM_PRINTCLIENT => ctl::paint(h, wp, |hdc| paint(h, hdc)),
-        WM_ERASEBKGND => {
-            background(h, wp);
-            1
-        }
-        WM_SIZE => {
-            place_buddies(h, b);
-            ctl::redraw(h);
-            0
-        }
-        WM_STYLECHANGED => {
-            auto_tics(h, b);
-            ctl::redraw(h);
-            0
-        }
-        WM_ENABLE | WM_SETFOCUS | WM_KILLFOCUS => {
-            ctl::redraw(h);
-            0
-        }
-        WM_SETFONT => {
-            set_common(b.addr(), cc::font, wp);
-            0
-        }
-        WM_GETFONT => common(b.addr(), cc::font),
-        WM_GETDLGCODE => 0x1, // DLGC_WANTARROWS (Learn)
-        WM_KEYDOWN => {
-            if im::IsWindowEnabled(h) != 0
-                && let Some(code) = tl::key_code(wp as u32, ctl::style(h))
-            {
-                step(h, code);
+            WM_STYLECHANGED => {
+                c.auto_tics();
+                c.redraw();
+                LResult::ZERO
             }
-            0
-        }
-        WM_KEYUP => {
-            if tl::key_code(wp as u32, ctl::style(h)).is_some() {
-                scroll(h, tl::TB_ENDTRACK, 0);
+            WM_ENABLE | WM_SETFOCUS | WM_KILLFOCUS => {
+                c.redraw();
+                LResult::ZERO
             }
-            0
-        }
-        WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => {
-            press(h, b, lp);
-            0
-        }
-        WM_MOUSEMOVE => {
-            drag(h, b, lp);
-            0
-        }
-        WM_TIMER if wp == TIMER_PAGE => {
-            repeat(h, b);
-            0
-        }
-        WM_LBUTTONUP => {
-            if get!(b, tracking) != T_NONE {
-                end_track(h, b);
-                if im::GetCapture() == h {
-                    im::ReleaseCapture();
+            WM_SETFONT => {
+                c.set_font(HFont::from_wide(wp.wide()));
+                LResult::ZERO
+            }
+            // DLGC_WANTARROWS (Learn).
+            WM_GETDLGCODE => LResult::from(0x1),
+            WM_KEYDOWN => {
+                if c.is_enabled()
+                    && let Some(code) = tl::key_code(wp.uint(), c.style())
+                {
+                    c.step(code)?;
                 }
+                LResult::ZERO
             }
-            0
-        }
-        WM_CAPTURECHANGED => {
-            end_track(h, b);
-            0
-        }
-        WM_NOTIFY => ctl::forward(h, m, wp, lp),
-        WM_NOTIFYFORMAT => ctl::notify_format(h, b.addr(), lp),
-        TBM_GETPOS => u64::from(pos(b) as u32),
-        TBM_GETRANGEMIN => u64::from(geti!(b, min) as u32),
-        TBM_GETRANGEMAX => u64::from(geti!(b, max) as u32),
-        TBM_SETPOS | TBM_SETPOSNOTIFY => {
-            if b.is_null() {
-                return 0;
-            }
-            let to = tl::clamp(lp as u32 as i32, geti!(b, min), geti!(b, max));
-            let moved = to != pos(b);
-            seti!(b, pos, to);
-            if m == TBM_SETPOSNOTIFY {
-                if moved {
-                    ctl::redraw(h);
+            WM_KEYUP => {
+                if tl::key_code(wp.uint(), c.style()).is_some() {
+                    c.scroll(tl::TB_ENDTRACK, 0)?;
                 }
-                scroll(h, tl::TB_THUMBPOSITION, to);
-            } else if wp & 0xFFFF_FFFF != 0 && moved {
-                ctl::redraw(h);
+                LResult::ZERO
             }
-            0
-        }
-        TBM_SETRANGE => {
-            if !b.is_null() {
-                set_range(h, b, i32::from(lp as u16), i32::from((lp >> 16) as u16), wp & 0xFFFF_FFFF != 0);
+            WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => {
+                c.press(lp.point())?;
+                LResult::ZERO
             }
-            0
-        }
-        TBM_SETRANGEMIN | TBM_SETRANGEMAX => {
-            if !b.is_null() {
-                let v = lp as u32 as i32;
-                let (min, max) = if m == TBM_SETRANGEMIN { (v, geti!(b, max)) } else { (geti!(b, min), v) };
-                set_range(h, b, min, max, wp & 0xFFFF_FFFF != 0);
+            WM_MOUSEMOVE => {
+                c.drag(lp.point())?;
+                LResult::ZERO
             }
-            0
-        }
-        TBM_SETLINESIZE | TBM_SETPAGESIZE => {
-            let old = if m == TBM_SETLINESIZE { get!(b, line) } else { get!(b, page) };
-            if m == TBM_SETLINESIZE {
-                seti!(b, line, lp as u32 as i32);
-            } else {
-                seti!(b, page, lp as u32 as i32);
+            WM_TIMER if wp == WParam::number(TIMER_PAGE.into()) => {
+                c.repeat()?;
+                LResult::ZERO
             }
-            old & 0xFFFF_FFFF
-        }
-        TBM_GETLINESIZE => get!(b, line) & 0xFFFF_FFFF,
-        TBM_GETPAGESIZE => get!(b, page) & 0xFFFF_FFFF,
-        TBM_SETTIC => {
-            let v = lp as u32 as i32;
-            if b.is_null() || v < geti!(b, min) || v > geti!(b, max) {
-                return 0;
-            }
-            match tics(b).insert(tic_count(b)) {
-                Some(at) => {
-                    at.write(v as u32);
-                    ctl::redraw(h);
-                    1
+            WM_LBUTTONUP => {
+                if get!(c, Trackbar.tracking) != Tracking::Nothing {
+                    c.end_track()?;
+                    if c.has_capture() {
+                        im::ReleaseCapture();
+                    }
                 }
-                None => 0,
+                LResult::ZERO
             }
-        }
-        TBM_GETTIC => {
-            let i = wp as usize;
-            if i < tic_count(b) { u64::from(tics(b).at(i).read()) } else { u64::MAX }
-        }
-        TBM_GETTICPOS => {
-            let i = wp as usize;
-            if i < tic_count(b) {
-                let v = tics(b).at(i).read() as i32;
-                u64::from(layout(h, b).coord(v) as u32)
-            } else {
-                u64::MAX
+            WM_CAPTURECHANGED => {
+                c.end_track()?;
+                LResult::ZERO
             }
-        }
-        TBM_GETNUMTICS => tl::num_tics(ctl::style(h), tic_count(b)) as u64,
-        TBM_GETPTICS => {
-            if tic_count(b) == 0 {
-                0
-            } else {
-                tics(b).base()
+            WM_NOTIFY => return c.forward(m),
+            TBM_GETPOS => LResult::from(c.pos() as u32),
+            TBM_GETRANGEMIN => LResult::from(get!(c, Trackbar.min) as u32),
+            TBM_GETRANGEMAX => LResult::from(get!(c, Trackbar.max) as u32),
+            TBM_SETPOS => {
+                c.set_pos(lp.int(), wp.is_true());
+                LResult::ZERO
             }
-        }
-        TBM_CLEARTICS => {
-            if !b.is_null() {
-                tics(b).clear();
+            TBM_SETPOSNOTIFY => {
+                let (to, _) = c.set_pos(lp.int(), true);
+                c.scroll(tl::TB_THUMBPOSITION, to)?;
+                LResult::ZERO
             }
-            redraw_if(h, wp);
-            0
-        }
-        TBM_SETTICFREQ => {
-            if ctl::style(h) & tl::TBS_AUTOTICKS != 0 {
-                seti!(b, freq, wp as u32 as i32);
-                auto_tics(h, b);
-                ctl::redraw(h);
+            TBM_SETRANGE => {
+                c.set_range(lp.low().into(), lp.high().into(), wp.is_true());
+                LResult::ZERO
             }
-            0
-        }
-        TBM_SETSEL | TBM_SETSELSTART | TBM_SETSELEND => {
-            if ctl::style(h) & tl::TBS_ENABLESELRANGE == 0 {
-                return 0;
+            TBM_SETRANGEMIN => {
+                c.set_range(lp.int(), get!(c, Trackbar.max), wp.is_true());
+                LResult::ZERO
             }
-            match m {
-                TBM_SETSEL => {
-                    seti!(b, sel_start, i32::from(lp as u16));
-                    seti!(b, sel_end, i32::from((lp >> 16) as u16));
+            TBM_SETRANGEMAX => {
+                c.set_range(get!(c, Trackbar.min), lp.int(), wp.is_true());
+                LResult::ZERO
+            }
+            TBM_SETLINESIZE => LResult::from(field!(c.block, Trackbar.line).swap(lp.int()) as u32),
+            TBM_SETPAGESIZE => LResult::from(field!(c.block, Trackbar.page).swap(lp.int()) as u32),
+            TBM_GETLINESIZE => LResult::from(get!(c, Trackbar.line) as u32),
+            TBM_GETPAGESIZE => LResult::from(get!(c, Trackbar.page) as u32),
+            TBM_SETTIC => c.set_tic(lp.int()).into(),
+            TBM_GETTIC => match c.tics().get(wp.wide() as usize) {
+                Some(at) => LResult::from(at as u32),
+                None => LResult::signed(-1),
+            },
+            TBM_GETTICPOS => match c.tics().get(wp.wide() as usize) {
+                Some(at) => LResult::from(c.layout().coord(at) as u32),
+                None => LResult::signed(-1),
+            },
+            TBM_GETNUMTICS => LResult::number(tl::num_tics(c.style(), c.tics().len()) as u64),
+            TBM_GETPTICS if c.tics().is_empty() => LResult::ZERO,
+            TBM_GETPTICS => LResult::at(c.tics().base()),
+            TBM_CLEARTICS => {
+                c.tics().clear();
+                c.redraw_if(wp.is_true());
+                LResult::ZERO
+            }
+            TBM_SETTICFREQ => {
+                if c.has(tl::TBS_AUTOTICKS) {
+                    set!(c, Trackbar.freq, wp.int());
+                    c.auto_tics();
+                    c.redraw();
                 }
-                TBM_SETSELSTART => seti!(b, sel_start, lp as u32 as i32),
-                _ => seti!(b, sel_end, lp as u32 as i32),
+                LResult::ZERO
             }
-            redraw_if(h, wp);
-            0
-        }
-        TBM_GETSELSTART => get!(b, sel_start) & 0xFFFF_FFFF,
-        TBM_GETSELEND => get!(b, sel_end) & 0xFFFF_FFFF,
-        TBM_CLEARSEL => {
-            seti!(b, sel_start, 0);
-            seti!(b, sel_end, 0);
-            redraw_if(h, wp);
-            0
-        }
-        TBM_GETTHUMBRECT => {
-            if lp != 0 && !b.is_null() {
-                ctl::write_rect(lp, layout(h, b).thumb(pos(b)));
+            TBM_SETSEL | TBM_SETSELSTART | TBM_SETSELEND => {
+                if !c.has(tl::TBS_ENABLESELRANGE) {
+                    return Ok(LResult::ZERO);
+                }
+                match m.id {
+                    TBM_SETSEL => {
+                        set!(c, Trackbar.sel_start, lp.low().into());
+                        set!(c, Trackbar.sel_end, lp.high().into());
+                    }
+                    TBM_SETSELSTART => set!(c, Trackbar.sel_start, lp.int()),
+                    _ => set!(c, Trackbar.sel_end, lp.int()),
+                }
+                c.redraw_if(wp.is_true());
+                LResult::ZERO
             }
-            0
-        }
-        TBM_GETCHANNELRECT => {
-            if lp != 0 && !b.is_null() {
-                ctl::write_rect(lp, layout(h, b).channel());
+            TBM_GETSELSTART => LResult::from(get!(c, Trackbar.sel_start) as u32),
+            TBM_GETSELEND => LResult::from(get!(c, Trackbar.sel_end) as u32),
+            TBM_CLEARSEL => {
+                set!(c, Trackbar.sel_start, 0);
+                set!(c, Trackbar.sel_end, 0);
+                c.redraw_if(wp.is_true());
+                LResult::ZERO
             }
-            0
-        }
-        TBM_SETTHUMBLENGTH => {
-            if ctl::style(h) & tl::TBS_FIXEDLENGTH != 0 {
-                seti!(b, thumb_len, wp as u32 as i32);
-                ctl::redraw(h);
+            TBM_GETTHUMBRECT | TBM_GETCHANNELRECT => {
+                let l = c.layout();
+                if !lp.is_zero() {
+                    lp.ptr().write(to_abi(if m.id == TBM_GETTHUMBRECT { l.thumb(c.pos()) } else { l.channel() }));
+                }
+                LResult::ZERO
             }
-            0
-        }
-        TBM_GETTHUMBLENGTH => u64::from(layout(h, b).thumb_length() as u32),
-        TBM_SETTOOLTIPS => {
-            if get!(b, own_tip) != 0 && get!(b, tip) != 0 && get!(b, tip) != wp {
-                im::DestroyWindow(get!(b, tip));
+            TBM_SETTHUMBLENGTH => {
+                if c.has(tl::TBS_FIXEDLENGTH) {
+                    set!(c, Trackbar.thumb_len, wp.int());
+                    c.redraw();
+                }
+                LResult::ZERO
             }
-            set!(b, own_tip, 0);
-            set!(b, tip, wp);
-            add_tool(wp, h);
-            0
-        }
-        TBM_GETTOOLTIPS => {
-            if ctl::style(h) & tl::TBS_TOOLTIPS == 0 {
-                0
-            } else {
-                get!(b, tip)
+            TBM_GETTHUMBLENGTH => LResult::from(c.layout().thumb_length() as u32),
+            TBM_SETTOOLTIPS => {
+                let tip = Tip::new(wp.to_window());
+                if get!(c, Trackbar.tip) != tip {
+                    c.drop_tip();
+                }
+                set!(c, Trackbar.own_tip, false);
+                c.set_tip(tip)?;
+                LResult::ZERO
             }
-        }
-        TBM_SETTIPSIDE => {
-            let old = match get!(b, tip_side) {
-                0 if ctl::style(h) & tl::TBS_VERT != 0 => tl::TBTS_LEFT,
-                0 => tl::TBTS_TOP,
-                s => s as u32 - 1,
-            };
-            set!(b, tip_side, (wp & 3) + 1);
-            u64::from(old)
-        }
-        TBM_SETBUDDY => {
-            let old = if wp & 0xFFFF_FFFF != 0 { get!(b, buddy_before) } else { get!(b, buddy_after) };
-            if wp & 0xFFFF_FFFF != 0 {
-                set!(b, buddy_before, lp);
-            } else {
-                set!(b, buddy_after, lp);
+            TBM_GETTOOLTIPS if c.has(tl::TBS_TOOLTIPS) => LResult::window(get!(c, Trackbar.tip).hwnd()),
+            TBM_GETTOOLTIPS => LResult::ZERO,
+            TBM_SETTIPSIDE => {
+                let old = c.tip_side();
+                set!(c, Trackbar.tip_side, Some(wp.uint() & 3));
+                LResult::from(old)
             }
-            place_buddies(h, b);
-            old
-        }
-        TBM_GETBUDDY => {
-            if wp & 0xFFFF_FFFF != 0 {
-                get!(b, buddy_before)
-            } else {
-                get!(b, buddy_after)
+            TBM_SETBUDDY => {
+                let old = c.buddy(wp.is_true()).swap(Hwnd::from_wide(lp.wide()));
+                c.place_buddies()?;
+                LResult::window(old)
             }
-        }
-        CCM_SETUNICODEFORMAT | CCM_GETUNICODEFORMAT => 1,
-        CCM_GETVERSION => {
-            if crate::v6() {
-                6
-            } else {
-                5
-            }
-        }
-        CCM_SETWINDOWTHEME => 0,
-        _ => im::DefWindowProcW(h, m, wp, lp),
+            TBM_GETBUDDY => LResult::window(c.buddy(wp.is_true()).get()),
+            CCM_SETUNICODEFORMAT | CCM_GETUNICODEFORMAT => LResult::TRUE,
+            WM_NCDESTROY | WM_GETFONT | WM_NOTIFYFORMAT | CCM_GETVERSION | CCM_SETWINDOWTHEME => c.default(m),
+            _ => c.default_proc(m),
+        })
     }
 }
