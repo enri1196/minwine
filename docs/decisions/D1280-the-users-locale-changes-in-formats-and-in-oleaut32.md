@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-24
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1320
 - **Superseded by:** —
 
 This amends D1279, after the review of package P06. Where the user's changes

@@ -2580,3 +2580,10 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   Objects of servers in other processes stay unloaded (`REGDB_E_CLASSNOTREG`), OLE data on the
   clipboard and running objects are seen within their process only, and metafile pictures
   are kept but not drawn until gdi32 has metafiles.
+- oleaut32's Automation (P15, D1320, D1321), in both widths: conversions, arithmetic, comparison,
+  dates, number parsing and Visual Basic formats, which follow the user's locale; every safe array
+  function, records included; name hashes, colours, cursors and active objects of the same process;
+  the standard font and picture (BMP, GIF, ICO and CUR files; no JPEG, PNG or metafiles); type
+  libraries read, made, saved and registered; calls through type information (`DispInvoke`,
+  `DispCallFunc`, `CreateStdDispatch`); `IRecordInfo`; property frames. Only the Gregorian calendar
+  is there, and files of 16-bit Automation are refused.

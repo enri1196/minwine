@@ -396,6 +396,9 @@ impl<A: Alloc, C: CodePage<A>> File<'_, A, C> {
                 }
                 data[0] = next;
             }
+            // How a file has the interface that a dispinterface stands for,
+            // besides `IDispatch`, is not known.
+            kind::INTERFACE | kind::DISPATCH if t.bases.len() > 1 => return Err(hr::TYPE_E_UNSUPFORMAT),
             kind::INTERFACE | kind::DISPATCH => {
                 data = [t.bases.first().map_or(NONE, |b| self.href(b.target)), pair(t.depth, t.inherited)];
             }

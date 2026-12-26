@@ -418,6 +418,16 @@ fn a_place_of_its_own() {
 }
 
 #[test]
+fn nothing_is_left_out_of_a_file_unsaid() {
+    let mut l = shop();
+    let t = l.types.iter_mut().find(|t| t.kind == kind::INTERFACE).unwrap();
+    for _ in t.bases.len()..2 {
+        t.bases.push(Base { target: Target::Import(0), flags: 0, custom: list([]) });
+    }
+    same!(write::write(&System, &Latin, &l).unwrap_err(), hr::TYPE_E_UNSUPFORMAT);
+}
+
+#[test]
 fn files_that_are_not_right() {
     same!(read(b"").unwrap_err(), hr::TYPE_E_CANTLOADLIBRARY);
     same!(read(b"MZ\0\0 and more").unwrap_err(), hr::TYPE_E_CANTLOADLIBRARY);
