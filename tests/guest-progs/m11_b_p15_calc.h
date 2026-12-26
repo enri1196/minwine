@@ -5,9 +5,23 @@
 #define COBJMACROS
 #include <windows.h>
 #include <oleauto.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
 #include "m11_b_p15_sampler.h"
+
+// What was printed since it was last emptied.
+static char said[1024];
+
+static void say(const char *form, ...) {
+    char s[512];
+    va_list a;
+    va_start(a, form);
+    vsnprintf(s, sizeof s, form, a);
+    va_end(a);
+    printf("%s", s);
+    strncat(said, s, sizeof said - strlen(said) - 1);
+}
 
 typedef struct {
     LONG X, Y;
@@ -40,40 +54,40 @@ typedef struct {
 static void show_variant(const VARIANT *v) {
     VARTYPE t = V_VT(v);
     if (t & VT_BYREF) {
-        printf("byref %x", t & ~VT_BYREF);
+        say("byref %x", t & ~VT_BYREF);
         return;
     }
     if (t & VT_ARRAY) {
         LONG l = 0, u = -1;
         SafeArrayGetLBound(V_ARRAY(v), 1, &l);
         SafeArrayGetUBound(V_ARRAY(v), 1, &u);
-        printf("array %x [%ld..%ld]", t & ~VT_ARRAY, l, u);
+        say("array %x [%ld..%ld]", t & ~VT_ARRAY, l, u);
         return;
     }
     switch (t) {
-    case VT_EMPTY: printf("empty"); break;
-    case VT_NULL: printf("null"); break;
-    case VT_I2: printf("I2 %d", V_I2(v)); break;
-    case VT_I4: printf("I4 %ld", (long)V_I4(v)); break;
-    case VT_I8: printf("I8 %lld", V_I8(v)); break;
-    case VT_UI1: printf("UI1 %d", V_UI1(v)); break;
-    case VT_UI2: printf("UI2 %d", V_UI2(v)); break;
-    case VT_UI4: printf("UI4 %lu", (unsigned long)V_UI4(v)); break;
-    case VT_R4: printf("R4 %g", V_R4(v)); break;
-    case VT_R8: printf("R8 %g", V_R8(v)); break;
-    case VT_CY: printf("CY %lld", V_CY(v).int64); break;
-    case VT_DATE: printf("DATE %g", V_DATE(v)); break;
-    case VT_BOOL: printf("BOOL %d", V_BOOL(v)); break;
-    case VT_ERROR: printf("ERROR %lx", (unsigned long)V_ERROR(v)); break;
+    case VT_EMPTY: say("empty"); break;
+    case VT_NULL: say("null"); break;
+    case VT_I2: say("I2 %d", V_I2(v)); break;
+    case VT_I4: say("I4 %ld", (long)V_I4(v)); break;
+    case VT_I8: say("I8 %lld", V_I8(v)); break;
+    case VT_UI1: say("UI1 %d", V_UI1(v)); break;
+    case VT_UI2: say("UI2 %d", V_UI2(v)); break;
+    case VT_UI4: say("UI4 %lu", (unsigned long)V_UI4(v)); break;
+    case VT_R4: say("R4 %g", V_R4(v)); break;
+    case VT_R8: say("R8 %g", V_R8(v)); break;
+    case VT_CY: say("CY %lld", V_CY(v).int64); break;
+    case VT_DATE: say("DATE %g", V_DATE(v)); break;
+    case VT_BOOL: say("BOOL %d", V_BOOL(v)); break;
+    case VT_ERROR: say("ERROR %lx", (unsigned long)V_ERROR(v)); break;
     case VT_BSTR:
-        if (V_BSTR(v)) printf("BSTR '%ls'", V_BSTR(v));
-        else printf("BSTR none");
+        if (V_BSTR(v)) say("BSTR '%ls'", V_BSTR(v));
+        else say("BSTR none");
         break;
-    case VT_DECIMAL: printf("DECIMAL %lu %lu scale %d sign %x", (unsigned long)V_DECIMAL(v).Hi32, (unsigned long)V_DECIMAL(v).Lo32, V_DECIMAL(v).scale, V_DECIMAL(v).sign); break;
-    case VT_DISPATCH: printf("DISPATCH %s", V_DISPATCH(v) ? "one" : "none"); break;
-    case VT_UNKNOWN: printf("UNKNOWN %s", V_UNKNOWN(v) ? "one" : "none"); break;
-    case VT_RECORD: printf("RECORD"); break;
-    default: printf("type %x", t);
+    case VT_DECIMAL: say("DECIMAL %lu %lu scale %d sign %x", (unsigned long)V_DECIMAL(v).Hi32, (unsigned long)V_DECIMAL(v).Lo32, V_DECIMAL(v).scale, V_DECIMAL(v).sign); break;
+    case VT_DISPATCH: say("DISPATCH %s", V_DISPATCH(v) ? "one" : "none"); break;
+    case VT_UNKNOWN: say("UNKNOWN %s", V_UNKNOWN(v) ? "one" : "none"); break;
+    case VT_RECORD: say("RECORD"); break;
+    default: say("type %x", t);
     }
 }
 
@@ -105,7 +119,7 @@ static HRESULT STDMETHODCALLTYPE calc_info(Calc *t, UINT i, LCID l, ITypeInfo **
 static HRESULT STDMETHODCALLTYPE calc_ids(Calc *t, REFIID iid, LPOLESTR *names, UINT n, LCID l, DISPID *ids) { return DISP_E_UNKNOWNNAME; }
 
 static HRESULT STDMETHODCALLTYPE calc_invoke(Calc *t, DISPID id, REFIID iid, LCID l, WORD flags, DISPPARAMS *p, VARIANT *r, EXCEPINFO *x, UINT *e) {
-    printf("  Invoke(%ld, %s, flags %x, %u and %u arguments)\n", (long)id, IsEqualGUID(iid, &IID_NULL) ? "no iid" : "an iid", flags, p->cArgs, p->cNamedArgs);
+    say("  Invoke(%ld, %s, flags %x, %u and %u arguments)\n", (long)id, IsEqualGUID(iid, &IID_NULL) ? "no iid" : "an iid", flags, p->cArgs, p->cNamedArgs);
     if (r) {
         V_VT(r) = VT_I4;
         V_I4(r) = 1000 + id;
@@ -114,7 +128,7 @@ static HRESULT STDMETHODCALLTYPE calc_invoke(Calc *t, DISPID id, REFIID iid, LCI
 }
 
 static HRESULT STDMETHODCALLTYPE get_Value(Calc *t, VARIANT *r) {
-    printf("  get Value\n");
+    say("  get Value\n");
     V_VT(r) = VT_BSTR;
     V_BSTR(r) = SysAllocString(L"the value");
     return S_OK;
@@ -122,26 +136,26 @@ static HRESULT STDMETHODCALLTYPE get_Value(Calc *t, VARIANT *r) {
 
 static HRESULT STDMETHODCALLTYPE get_Item(Calc *t, LONG i, BSTR *r) {
     WCHAR s[32];
-    printf("  get Item(%ld)\n", (long)i);
+    say("  get Item(%ld)\n", (long)i);
     swprintf(s, 32, L"item %ld", (long)i);
     *r = SysAllocString(s);
     return S_OK;
 }
 
 static HRESULT STDMETHODCALLTYPE put_Item(Calc *t, LONG i, BSTR s) {
-    printf("  put Item(%ld, '%ls')\n", (long)i, or_none(s));
+    say("  put Item(%ld, '%ls')\n", (long)i, or_none(s));
     return S_OK;
 }
 
 static HRESULT STDMETHODCALLTYPE Call(Calc *t, LONG needed, LONG number, BSTR text, VARIANT any) {
-    printf("  Call(%ld, %ld, '%ls', ", (long)needed, (long)number, or_none(text));
+    say("  Call(%ld, %ld, '%ls', ", (long)needed, (long)number, or_none(text));
     show_variant(&any);
-    printf(")\n");
+    say(")\n");
     return S_OK;
 }
 
 static HRESULT STDMETHODCALLTYPE Local(Calc *t, SHORT s, LONG l, LONG *r) {
-    printf("  Local(%d, %lx)\n", s, (unsigned long)l);
+    say("  Local(%d, %lx)\n", s, (unsigned long)l);
     *r = s * 2;
     return S_OK;
 }
@@ -150,24 +164,24 @@ static HRESULT STDMETHODCALLTYPE Sum(Calc *t, LONG start, SAFEARRAY *more, doubl
     LONG l = 0, u = -1;
     double all = start;
     HRESULT a = SafeArrayGetLBound(more, 1, &l), b = SafeArrayGetUBound(more, 1, &u);
-    printf("  Sum(%ld, %u dims, %lx %lx, %ld..%ld:", (long)start, SafeArrayGetDim(more), (unsigned long)a, (unsigned long)b, (long)l, (long)u);
+    say("  Sum(%ld, %u dims, %lx %lx, %ld..%ld:", (long)start, SafeArrayGetDim(more), (unsigned long)a, (unsigned long)b, (long)l, (long)u);
     for (LONG i = l; i <= u; i++) {
         VARIANT v, d;
         VariantInit(&v);
         VariantInit(&d);
         SafeArrayGetElement(more, &i, &v);
-        printf(" ");
+        say(" ");
         show_variant(&v);
         if (!VariantChangeType(&d, &v, 0, VT_R8)) all += V_R8(&d);
         VariantClear(&v);
     }
-    printf(")\n");
+    say(")\n");
     *r = all;
     return S_OK;
 }
 
 static HRESULT STDMETHODCALLTYPE Fail(Calc *t, LONG with) {
-    printf("  Fail(%lx)\n", (unsigned long)with);
+    say("  Fail(%lx)\n", (unsigned long)with);
     if (with & 1) {
         ICreateErrorInfo *c;
         IErrorInfo *e;
@@ -185,9 +199,9 @@ static HRESULT STDMETHODCALLTYPE Fail(Calc *t, LONG with) {
 }
 
 static HRESULT STDMETHODCALLTYPE Change(Calc *t, LONG *n, BSTR *s, VARIANT *v) {
-    printf("  Change(%ld, '%ls', ", (long)*n, or_none(*s));
+    say("  Change(%ld, '%ls', ", (long)*n, or_none(*s));
     show_variant(v);
-    printf(")\n");
+    say(")\n");
     *n += 1;
     SysReAllocString(s, L"changed");
     VariantClear(v);
@@ -197,50 +211,50 @@ static HRESULT STDMETHODCALLTYPE Change(Calc *t, LONG *n, BSTR *s, VARIANT *v) {
 }
 
 static HRESULT STDMETHODCALLTYPE get_Parent(Calc *t, IDispatch **r) {
-    printf("  get Parent\n");
+    say("  get Parent\n");
     *r = (IDispatch *)t;
     calc_add(t);
     return S_OK;
 }
 
 static HRESULT STDMETHODCALLTYPE putref_Parent(Calc *t, IDispatch *p) {
-    printf("  putref Parent(%s)\n", !p ? "none" : p == (IDispatch *)t ? "itself" : "another");
+    say("  putref Parent(%s)\n", !p ? "none" : p == (IDispatch *)t ? "itself" : "another");
     return S_OK;
 }
 
 static HRESULT STDMETHODCALLTYPE get_Shade(Calc *t, LONG *r) {
-    printf("  get Shade\n");
+    say("  get Shade\n");
     *r = -5;
     return S_OK;
 }
 
 static HRESULT STDMETHODCALLTYPE put_Shade(Calc *t, LONG v) {
-    printf("  put Shade(%ld)\n", (long)v);
+    say("  put Shade(%ld)\n", (long)v);
     return S_OK;
 }
 
 static HRESULT STDMETHODCALLTYPE Turn(Calc *t, Rec *from, Point *r) {
-    printf("  Turn(%d, %ld, %ld)\n", from ? from->Small : -1, from ? (long)from->Where.X : -1, from ? (long)from->Where.Y : -1);
+    say("  Turn(%d, %ld, %ld)\n", from ? from->Small : -1, from ? (long)from->Where.X : -1, from ? (long)from->Where.Y : -1);
     r->X = from ? from->Where.Y : 0;
     r->Y = from ? -from->Where.X : 0;
     return S_OK;
 }
 
 static HRESULT STDMETHODCALLTYPE Mixed(Calc *t, BYTE b, float s, double d, CY m, DATE day, VARIANT_BOOL f, DECIMAL x, VARIANT any, float *r) {
-    printf("  Mixed(%d, %g, %g, %lld, %g, %d, %lu %lu/%d/%x, ", b, s, d, m.int64, day, f, (unsigned long)x.Hi32, (unsigned long)x.Lo32, x.scale, x.sign);
+    say("  Mixed(%d, %g, %g, %lld, %g, %d, %lu %lu/%d/%x, ", b, s, d, m.int64, day, f, (unsigned long)x.Hi32, (unsigned long)x.Lo32, x.scale, x.sign);
     show_variant(&any);
-    printf(")\n");
+    say(")\n");
     *r = 0.5f;
     return S_OK;
 }
 
 static HRESULT STDMETHODCALLTYPE Meet(Calc *t, IUnknown *face, IUnknown *thing) {
-    printf("  Meet(%s, %s)\n", face ? "a face" : "none", thing ? "a thing" : "none");
+    say("  Meet(%s, %s)\n", face ? "a face" : "none", thing ? "a thing" : "none");
     return S_OK;
 }
 
 static HRESULT STDMETHODCALLTYPE Extra(Calc *t, LONG n, LONG *r) {
-    printf("  Extra(%ld)\n", (long)n);
+    say("  Extra(%ld)\n", (long)n);
     *r = n + 1;
     return S_OK;
 }
@@ -277,7 +291,7 @@ static ITypeLib *sampler(void) {
     WriteFile(file, SAMPLER, sizeof SAMPLER, &done, NULL);
     CloseHandle(file);
     HRESULT hr = LoadTypeLibEx(path, REGKIND_NONE, &l);
-    if (hr) printf("load: %lx\n", (unsigned long)hr);
+    if (hr) say("load: %lx\n", (unsigned long)hr);
     DeleteFileW(path);
     return l;
 }
@@ -285,7 +299,7 @@ static ITypeLib *sampler(void) {
 static ITypeInfo *type_of(ITypeLib *l, const GUID *g) {
     ITypeInfo *t = NULL;
     HRESULT hr = ITypeLib_GetTypeInfoOfGuid(l, g, &t);
-    if (hr) printf("type: %lx\n", (unsigned long)hr);
+    if (hr) say("type: %lx\n", (unsigned long)hr);
     return t;
 }
 

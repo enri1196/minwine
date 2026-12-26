@@ -410,7 +410,9 @@ pub fn invoke(
         Ok(None) => OK,
         Ok(Some(e)) => raise(e, exception),
         Err((e, i)) => {
-            if let (Some(i), true) = (i, wrong != 0) {
+            // Learn: only these two errors say which argument it is.
+            let says = matches!(e, hr::DISP_E_TYPEMISMATCH | hr::DISP_E_PARAMNOTFOUND);
+            if let (Some(i), true) = (i, says && wrong != 0) {
                 write_u32(wrong, i);
             }
             Err(e)
@@ -590,7 +592,7 @@ pub extern "system" fn DispGetParam(params: Ptr, position: u32, to: u16, out: Pt
         };
         let from = GuestPtr::<Variant>::new(wide(p.args)).add(at as usize).addr();
         let r = VariantChangeTypeEx(out, narrow(from), USER_LOCALE, 0, to);
-        if r != hr::S_OK && wrong != 0 {
+        if r == hr::DISP_E_TYPEMISMATCH && wrong != 0 {
             write_u32(wide(wrong), at);
         }
         object::check(r)

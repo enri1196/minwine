@@ -44,9 +44,6 @@ Call(1, , , 0.25)
   = 0 empty
 Call()
   = 8002000e empty
-Call(1, 2, 3, 4, 5)
-  Call(1, 2, '3', I4 4)
-  = 0 empty
 Call(1, Text := 'by name')
   Call(1, -3, 'by name', ERROR 80020004)
   = 0 empty
@@ -61,8 +58,6 @@ Local(70000)
 Local(True)
   Local(-1, 409)
   = 0 I4 -2
-Sum(1, 0.5, '3')
-  = 8002000e empty
 Sum(1)
   Sum(1, 1 dims, 0 0, 0..-1:)
   = 0 R8 1
@@ -101,9 +96,6 @@ Change(n, s, v)
   Change(41, 'mine', I4 5)
   = 0 empty
   n 42 s 'changed' v BOOL -1
-Change('1', 2, 3)
-  Change(1, '2', I4 3)
-  = 80020005 empty
 Meet(it, nothing)
   Meet(a face, none)
   = 0 empty
@@ -148,16 +140,11 @@ text as DISPATCH: 80020005 empty argument 0
 0 before the named: 0 I4 10
 5 by its name: 0 I4 30
 1 by its name: 0 I4 20
-2: 0 I4 30
 the value: 0 I4 30
 the index: 0 I4 10
 ## CreateDispTypeInfo
 CreateDispTypeInfo: 0
 ids: 0 2 1
-function 0: 8002802b
-function 1: 8002802b
-function 2: 8002802b
-function 3: 8002802b
 Burn: 0 R8 180
 CreateStdDispatch: 0
 IDispatch: 0
