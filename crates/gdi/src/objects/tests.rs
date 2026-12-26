@@ -1002,3 +1002,52 @@ fn d1200_extents_scale_a_dc_and_its_objects_have_types() {
     assert_eq!(g.current_object(dc, 8), Err(err::INVALID_PARAMETER));
     assert_eq!(g.current_object(0x1234, 1), Err(err::INVALID_HANDLE));
 }
+
+/// A metafile's bytes may ask for any rectangle: what no surface has of it
+/// costs neither time nor memory, and what a bitmap has is drawn right.
+#[test]
+fn p11_blits_of_two_billion_pixels_cost_what_the_bitmaps_have() {
+    const HUGE: i32 = i32::MAX;
+    let m = VecMemory::new();
+    let mut hdr = [0u8; 40];
+    for (at, v) in [(0, 40u32), (4, 4), (8, 4), (12, 1 | 32 << 16)] {
+        hdr[at..at + 4].copy_from_slice(&v.to_le_bytes());
+    }
+    m.map_bytes(0x1000, &hdr).map_bytes(0x2000, &[7u8; 64]);
+    let mut g = Gdi::new();
+    let mut dc_of = |value: u8| {
+        let dc = g.create_compatible_dc(0, TID).unwrap();
+        let bits: Vec<u8> = (0..8u8 * 8).flat_map(|i| [i | value, 0, 0, 0]).collect();
+        let bm = g.create_bitmap(8, 8, 1, 32, Some(&bits)).unwrap();
+        g.select(dc, bm).unwrap();
+        dc
+    };
+    let (to, from) = (dc_of(0x80), dc_of(0));
+    let px = |g: &Gdi, x: usize, y: usize| {
+        g.bitmap_bits(&m, g.dc(to).unwrap().bitmap, Some(u32::MAX)).unwrap().1[4 * (y * 8 + x)]
+    };
+    for stretch in [false, true] {
+        // From (1, 2) on, the destination past both bitmaps.
+        g.stretch_blt(&m, &NoFrames, to, (3, 4, HUGE, HUGE), from, (1, 2, HUGE, HUGE), rop::SRCCOPY, stretch).unwrap();
+        assert_eq!((px(&g, 3, 4), px(&g, 7, 7), px(&g, 2, 4)), (17, 45, 0x80 | 34));
+    }
+    // A pixel for each two hundred million: the first.
+    g.stretch_blt(&m, &NoFrames, to, (0, 0, HUGE, HUGE), from, (5, 5, 4, 4), rop::SRCCOPY, true).unwrap();
+    assert_eq!((px(&g, 0, 0), px(&g, 7, 7)), (45, 45));
+    // Shrunk to almost nothing: the source pixels there are, ANDed.
+    g.stretch_blt(&m, &NoFrames, to, (0, 0, 2, 2), from, (0, 0, HUGE, HUGE), rop::SRCCOPY, true).unwrap();
+    assert_eq!((px(&g, 0, 0), px(&g, 1, 1), px(&g, 2, 2)), (0, 45, 45));
+    for (x, w) in [(i32::MIN, HUGE), (HUGE, -HUGE), (0, i32::MIN), (HUGE, HUGE), (-1, HUGE), (i32::MIN, i32::MIN)] {
+        for (sx, sw) in [(0, 8), (i32::MIN, HUGE), (HUGE, i32::MIN), (4, -HUGE), (HUGE, HUGE)] {
+            for stretch in [false, true] {
+                let _ = g.stretch_blt(&m, &NoFrames, to, (x, x, w, w), from, (sx, sx, sw, sw), rop::SRCCOPY, stretch);
+            }
+            let _ =
+                g.stretch_dibits(&m, &NoFrames, to, (x, x, w, w), (sx, sx, sw, sw), 0x2000, 0x1000, 0, rop::SRCCOPY);
+            let _ = g.set_dibits(&m, &NoFrames, to, (x, x, w, w), (sx, sx), 0, 4, 0x2000, 0x1000, 0);
+            let _ = g.alpha_blend(&m, &NoFrames, to, (x, x, w, w), from, (0, 0, 8, 8), 0xFF_0000);
+            let _ = g.transparent_blt(&m, &NoFrames, to, (x, x, w, w), from, (0, 0, 8, 8), 0);
+            let _ = g.pat_blt(to, &m, &NoFrames, x, x, w, w, 0x00F0_0021);
+        }
+    }
+}

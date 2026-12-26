@@ -563,10 +563,11 @@ impl Gdi {
         if dr.is_empty() || sr.is_empty() {
             return Ok(());
         }
+        let to = (dr.left, dr.top, dr.width(), dr.height());
         let plan = if (dr.width(), dr.height()) == (sr.width(), sr.height()) {
-            Plan::copy(dr.left, dr.top, dr.width(), dr.height(), sr.left, sr.top)
+            Plan::copy_in(&self.reach(&dd, &sd), to, (sr.left, sr.top))
         } else {
-            Plan::stretch(dr.left, dr.top, dr.width(), dr.height(), sr.left, sr.top, sr.width(), sr.height(), false)
+            Plan::stretch_in(&self.reach(&dd, &sd), to, (sr.left, sr.top, sr.width(), sr.height()), false)
         }
         .with_mode(blit::stretch_mode::COLORONCOLOR);
         let g =
@@ -617,10 +618,11 @@ impl Gdi {
         if dr.is_empty() || sr.is_empty() {
             return Ok(());
         }
+        let to = (dr.left, dr.top, dr.width(), dr.height());
         let plan = if (dr.width(), dr.height()) == (sr.width(), sr.height()) {
-            Plan::copy(dr.left, dr.top, dr.width(), dr.height(), sr.left, sr.top)
+            Plan::copy_in(&self.reach(&dd, &sd), to, (sr.left, sr.top))
         } else {
-            Plan::stretch(dr.left, dr.top, dr.width(), dr.height(), sr.left, sr.top, sr.width(), sr.height(), false)
+            Plan::stretch_in(&self.reach(&dd, &sd), to, (sr.left, sr.top, sr.width(), sr.height()), false)
         }
         .with_mode(blit::stretch_mode::COLORONCOLOR);
         let mut g =

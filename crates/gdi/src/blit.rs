@@ -212,16 +212,35 @@ impl Plan {
     /// height moves both rectangles' origins (run r1,
     /// bitblt-negative-width), it does not mirror.
     pub fn copy(x: i32, y: i32, w: i32, h: i32, sx: i32, sy: i32) -> Plan {
-        let (x, sx, w) =
-            if w < 0 { (x.saturating_add(w), sx.saturating_add(w), w.saturating_neg()) } else { (x, sx, w) };
-        let (y, sy, h) =
-            if h < 0 { (y.saturating_add(h), sy.saturating_add(h), h.saturating_neg()) } else { (y, sy, h) };
+        Plan::copy_in(&Reach::ALL, (x, y, w, h), (sx, sy))
+    }
+
+    /// [`Plan::copy`] for what `reach` leaves of the destination.
+    pub fn copy_in(reach: &Reach, (x, y, w, h): (i32, i32, i32, i32), (sx, sy): (i32, i32)) -> Plan {
+        let whole = Plan::copied(x, y, w, h);
+        let dest = part(whole, reach);
+        let from = |s: i32, n: i32| if n < 0 { s.saturating_add(n) } else { s };
+        let axis = |lo: i32, hi: i32, off: i64| {
+            Axis::singles(
+                (lo..hi).map(|i| (i64::from(i) + off).clamp(i32::MIN.into(), i32::MAX.into()) as i32).collect(),
+            )
+        };
         Plan {
-            dest: Rect::new(x, y, x.saturating_add(w), y.saturating_add(h)),
-            cols: Axis::singles((0..w).map(|i| sx.saturating_add(i)).collect()),
-            rows: Axis::singles((0..h).map(|i| sy.saturating_add(i)).collect()),
+            dest,
+            cols: axis(dest.left, dest.right, i64::from(from(sx, w)) - i64::from(whole.left)),
+            rows: axis(dest.top, dest.bottom, i64::from(from(sy, h)) - i64::from(whole.top)),
             mode: stretch_mode::BLACKONWHITE,
         }
+    }
+
+    /// Where [`Plan::copy`] copies to.
+    pub fn copied(x: i32, y: i32, w: i32, h: i32) -> Rect {
+        let axis = |at: i32, n: i32| {
+            let start = if n < 0 { at.saturating_add(n) } else { at };
+            (start, start.saturating_add(n.saturating_abs()))
+        };
+        let ((l, r), (t, b)) = (axis(x, w), axis(y, h));
+        Rect::new(l, t, r, b)
     }
 
     /// The same plan with stretch mode `mode`.
@@ -244,15 +263,28 @@ impl Plan {
     /// stretchdib-groups-*).
     #[allow(clippy::too_many_arguments)]
     pub fn stretch(x: i32, y: i32, w: i32, h: i32, sx: i32, sy: i32, sw: i32, sh: i32, one_pixel_rule: bool) -> Plan {
+        Plan::stretch_in(&Reach::ALL, (x, y, w, h), (sx, sy, sw, sh), one_pixel_rule)
+    }
+
+    /// [`Plan::stretch`] for what `reach` leaves of the destination and the
+    /// source.
+    pub fn stretch_in(
+        reach: &Reach,
+        (x, y, w, h): (i32, i32, i32, i32),
+        (sx, sy, sw, sh): (i32, i32, i32, i32),
+        one_pixel_rule: bool,
+    ) -> Plan {
         if w == 0 || h == 0 || sw == 0 || sh == 0 {
             return Plan { dest: Rect::new(x, y, x, y), cols: Axis::default(), rows: Axis::default(), mode: 1 };
         }
         // The width shrinking by more than one pixel (the ANDing path)
         // turns the vertical rule off.
         let shrinks_x = w.unsigned_abs() + 1 < sw.unsigned_abs();
-        let (dx, dw, cols) = axis_plan(x, w, sx, sw, one_pixel_rule);
-        let (dy, dh, rows) = axis_plan(y, h, sy, sh, one_pixel_rule && !shrinks_x);
-        Plan { dest: Rect::new(dx, dy, dx.saturating_add(dw), dy.saturating_add(dh)), cols, rows, mode: 1 }
+        let (to, from) = (&reach.to, &reach.from);
+        let (l, r, cols) = axis_plan((x, w), (sx, sw), one_pixel_rule, (to.left, to.right), (from.left, from.right));
+        let rule = one_pixel_rule && !shrinks_x;
+        let (t, b, rows) = axis_plan((y, h), (sy, sh), rule, (to.top, to.bottom), (from.top, from.bottom));
+        Plan { dest: Rect::new(l, t, r, b), cols, rows, mode: 1 }
     }
 
     /// The same plan reading a source moved by (`dx`, `dy`): a window DC's
@@ -267,19 +299,59 @@ impl Plan {
     }
 }
 
-/// One axis of a stretch: destination start and length, and the source
-/// coordinates of each destination pixel in order.
-fn axis_plan(d: i32, dn: i32, s: i32, sn: i32, one_pixel_rule: bool) -> (i32, i32, Axis) {
-    let (dstart, dlen, drev) =
-        if dn < 0 { (d.saturating_add(dn).saturating_add(1), dn.saturating_neg(), true) } else { (d, dn, false) };
-    let (sstart, slen, srev) =
-        if sn < 0 { (s.saturating_add(sn).saturating_add(1), sn.saturating_neg(), true) } else { (s, sn, false) };
+/// What a plan need not look beyond: where the destination can be drawn on,
+/// and where the source has pixels. A program may ask for 2 billion pixels
+/// each way of which a bitmap has a hundred; only these are planned.
+#[derive(Clone, Copy, Debug)]
+pub struct Reach {
+    pub to: Rect,
+    pub from: Rect,
+}
+
+impl Reach {
+    pub const ALL: Reach = {
+        let all = Rect { left: i32::MIN, top: i32::MIN, right: i32::MAX, bottom: i32::MAX };
+        Reach { to: all, from: all }
+    };
+}
+
+/// The part of `whole` in `reach`; an empty one is at `whole`'s origin.
+fn part(whole: Rect, reach: &Reach) -> Rect {
+    let r = whole.intersect(&reach.to);
+    if r.is_empty() { Rect::new(whole.left, whole.top, whole.left, whole.top) } else { r }
+}
+
+/// One axis of a stretch: destination start and end, and the source
+/// coordinates of each destination pixel in order, all within the two
+/// ranges.
+fn axis_plan(
+    (d, dn): (i32, i32),
+    (s, sn): (i32, i32),
+    one_pixel_rule: bool,
+    to: (i32, i32),
+    from: (i32, i32),
+) -> (i32, i32, Axis) {
+    let forward = |at: i32, n: i32| {
+        if n < 0 { (at.saturating_add(n).saturating_add(1), n.saturating_neg(), true) } else { (at, n, false) }
+    };
+    let ((dstart, dlen, drev), (sstart, slen, srev)) = (forward(d, dn), forward(s, sn));
     let mirror = drev != srev;
+    let (start, end) = (dstart.max(to.0), dstart.saturating_add(dlen).min(to.1));
+    if start >= end {
+        return (dstart, dstart, Axis::default());
+    }
+    // Indices along the two, and back.
+    let index = |v: i64, n: i32| v.clamp(0, n.into()) as u32;
+    let (d0, s0, last) = (i64::from(dstart), i64::from(sstart), i64::from(sstart) + i64::from(slen));
+    let part = index(i64::from(start) - d0, dlen)..index(i64::from(end) - d0, dlen);
+    let (lo, hi) = (i64::from(from.0), i64::from(from.1));
+    let source = if mirror { (last - hi, last - lo) } else { (lo - s0, hi - s0) };
+    let source = index(source.0, slen)..index(source.1, slen);
     // [`stretch::axis`] with the rule, [`stretch::general`] without, flat.
-    let (coords, ends) = stretch::flat(slen as u32, dlen as u32, !mirror && one_pixel_rule);
-    let coords =
-        coords.into_iter().map(|i| if mirror { sstart + slen - 1 - i as i32 } else { sstart + i as i32 }).collect();
-    (dstart, dlen, Axis { coords, ends })
+    let (coords, ends) = stretch::flat(slen as u32, dlen as u32, !mirror && one_pixel_rule, part, source);
+    let at = |i: u32| if mirror { last - 1 - i64::from(i) } else { s0 + i64::from(i) };
+    let coords = coords.into_iter().map(|i| at(i).clamp(i32::MIN.into(), i32::MAX.into()) as i32).collect();
+    (start, end, Axis { coords, ends })
 }
 
 /// A source gathered in the destination's raw format over `area`.

@@ -550,7 +550,7 @@ impl Gdi {
         info: u64,
         usage: u32,
     ) -> Result<u32, Failed> {
-        self.bitmap(hbm).ok_or(0u32)?;
+        let to = self.bitmap(hbm).ok_or(0u32)?.layout.bounds();
         if bits == 0 {
             return Err(0);
         }
@@ -558,7 +558,7 @@ impl Gdi {
         let info = Info::read(mem, info).map_err(|_| 0u32)?;
         let (layout, pixel) = dib::transfer(&info, usage, &palette).ok_or(0u32)?;
         let (w, h) = (layout.width as i32, layout.height as i32);
-        let Some((plan, part, n)) = dib_scans(layout, (0, 0, w, h), (0, 0), start, lines) else { return Ok(0) };
+        let Some((plan, part, n)) = dib_scans(layout, to, (0, 0, w, h), (0, 0), start, lines) else { return Ok(0) };
         let g = GuestBits { mem, base: bits, len: part.size() };
         let b = self.bitmap(hbm).expect("checked");
         let dst = b.pixel.clone();

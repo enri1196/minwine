@@ -9,7 +9,7 @@
 //! section's bits are guest memory gdi32 allocated; every other bitmap's
 //! are owned here.
 
-use crate::blit::{self, Brush, Gather, Gathered, Plan, Source, Surface};
+use crate::blit::{self, Brush, Gather, Gathered, Plan, Reach, Source, Surface};
 use crate::dib::{self, Info, Section};
 use crate::format::{DEFAULT_PALETTE, Fault, GuestBits, Layout, Pixel, VGA_PALETTE, ddb_stride, dib_stride};
 use crate::rect::Rect;
@@ -1157,6 +1157,12 @@ impl Gdi {
     /// Where shapes may draw on `dc`, in its coordinates, at most: what the
     /// rasterizer bounds its work by (D438).
     pub(crate) fn limit(&self, dc: &Dc) -> Rect {
+        let clips = [&dc.clip, &dc.more.meta].into_iter().flatten();
+        clips.fold(self.surface(dc), |r, c| r.intersect(&c.bounds()))
+    }
+
+    /// The part of `dc`'s surface that can be seen, whatever its clip.
+    fn surface(&self, dc: &Dc) -> Rect {
         const FAR: i32 = 1 << 20;
         let mut r = match &dc.kind {
             DcKind::Memory => self.dc_bounds(dc),
@@ -1167,10 +1173,19 @@ impl Gdi {
                 r = r.intersect(&v.bounds());
             }
         }
-        for c in [&dc.clip, &dc.more.meta].into_iter().flatten() {
-            r = r.intersect(&c.bounds());
-        }
         r
+    }
+
+    /// What a blit onto `to` from `from` need not look beyond. The clip is not
+    /// in it: source bits that cannot be read fail a call that would not
+    /// have drawn them.
+    pub(crate) fn reach(&self, to: &Dc, from: &Dc) -> Reach {
+        const FAR: i32 = 1 << 20;
+        let from = match from.kind {
+            DcKind::Memory => self.dc_bounds(from),
+            _ => Rect::new(-FAR, -FAR, FAR, FAR),
+        };
+        Reach { to: self.surface(to), from }
     }
 
     /// A COLORREF as RGB in `dc`: a PALETTEINDEX through its palette, an
@@ -1487,7 +1502,7 @@ impl Gdi {
         if rop::uses_source(r) {
             return Err(0);
         }
-        let area = Plan::copy(x, y, w, h, 0, 0).dest;
+        let area = Plan::copied(x, y, w, h);
         if dc.map.axis_aligned() {
             let area = Self::device_rect(dc, area);
             return self.draw(hdc, mem, frames, area, r, None, None);
@@ -1600,7 +1615,9 @@ impl Gdi {
         if rop::uses_source(r) && !self.is_dc(src) {
             return Err(0);
         }
-        let smap = self.dc(src).filter(|_| rop::uses_source(r)).map_or(Mapping::default(), |d| d.map);
+        let sm = self.dc(src).filter(|_| rop::uses_source(r));
+        let smap = sm.map_or(Mapping::default(), |d| d.map);
+        let reach = &self.reach(dm, sm.unwrap_or(dm));
         // Logical to device (D438): a translation keeps the call's own
         // rules; scaling maps both rectangles' corners, and extents that
         // then differ stretch.
@@ -1608,7 +1625,11 @@ impl Gdi {
             (Some((tx, ty)), Some((ux, uy))) => {
                 let (x, y, sx, sy) =
                     (x.saturating_add(tx), y.saturating_add(ty), sx.saturating_add(ux), sy.saturating_add(uy));
-                if stretch { Plan::stretch(x, y, w, h, sx, sy, sw, sh, true) } else { Plan::copy(x, y, w, h, sx, sy) }
+                if stretch {
+                    Plan::stretch_in(reach, (x, y, w, h), (sx, sy, sw, sh), true)
+                } else {
+                    Plan::copy_in(reach, (x, y, w, h), (sx, sy))
+                }
             }
             _ => {
                 let (dx0, dy0) = dmap.to_device(x, y);
@@ -1616,11 +1637,12 @@ impl Gdi {
                 let (sw, sh) = if stretch { (sw, sh) } else { (w, h) };
                 let (sx0, sy0) = smap.to_device(sx, sy);
                 let (sx1, sy1) = smap.to_device(sx.saturating_add(sw), sy.saturating_add(sh));
-                let (dw, dh, sw, sh) = (dx1 - dx0, dy1 - dy0, sx1 - sx0, sy1 - sy0);
+                let len = |a: i32, b: i32| b.saturating_sub(a);
+                let (dw, dh, sw, sh) = (len(dx0, dx1), len(dy0, dy1), len(sx0, sx1), len(sy0, sy1));
                 if !stretch && (dw, dh) == (sw, sh) {
-                    Plan::copy(dx0, dy0, dw, dh, sx0, sy0)
+                    Plan::copy_in(reach, (dx0, dy0, dw, dh), (sx0, sy0))
                 } else {
-                    Plan::stretch(dx0, dy0, dw, dh, sx0, sy0, sw, sh, true)
+                    Plan::stretch_in(reach, (dx0, dy0, dw, dh), (sx0, sy0, sw, sh), true)
                 }
             }
         }
@@ -1654,7 +1676,10 @@ impl Gdi {
         let palette = self.dc_palette(hdc).unwrap_or_else(|| DEFAULT_PALETTE.to_vec());
         let info = Info::read(mem, info).map_err(|_| 0u32)?;
         let (layout, pixel) = dib::transfer(&info, usage, &palette).ok_or(0u32)?;
-        let Some((plan, part, n)) = dib_scans(layout, (x, y, w, h), (xs, ys), start, lines) else { return Ok(0) };
+        let to = self.surface(dc);
+        let Some((plan, part, n)) = dib_scans(layout, to, (x, y, w, h), (xs, ys), start, lines) else {
+            return Ok(0);
+        };
         let bits_len = part.size();
         let g = GuestBits { mem, base: bits, len: bits_len };
         let f = |gdi: &Gdi, px: &Pixel, area: Rect| {
@@ -1685,7 +1710,7 @@ impl Gdi {
         rop_code: u32,
     ) -> Result<u32, Failed> {
         let dc = self.dc(hdc).ok_or(err::INVALID_HANDLE)?;
-        let (map, mode) = (dc.map, dc.stretch_mode as u8);
+        let (map, mode, to) = (dc.map, dc.stretch_mode as u8, self.surface(dc));
         if bits == 0 || info == 0 {
             return Err(0);
         }
@@ -1701,7 +1726,7 @@ impl Gdi {
             None => {
                 let (x0, y0) = map.to_device(x, y);
                 let (x1, y1) = map.to_device(x.saturating_add(w), y.saturating_add(h));
-                (x0, y0, x1 - x0, y1 - y0)
+                (x0, y0, x1.saturating_sub(x0), y1.saturating_sub(y0))
             }
         };
         if w == 0 || h == 0 {
@@ -1710,8 +1735,9 @@ impl Gdi {
         let r = rop::index(rop_code);
         // Source y counts from the bottom of the DIB, whatever its row
         // order (run r1, stretchdib-13).
-        let top = layout.height as i32 - ys - hs;
-        let plan = Plan::stretch(x, y, w, h, xs, top, ws, hs, false).with_mode(mode);
+        let top = (layout.height as i32).saturating_sub(ys).saturating_sub(hs);
+        let reach = Reach { to, from: layout.bounds() };
+        let plan = Plan::stretch_in(&reach, (x, y, w, h), (xs, top, ws, hs), false).with_mode(mode);
         if !rop::uses_source(r) {
             self.draw(hdc, mem, frames, plan.dest, r, None, None)?;
             return Ok(1);
@@ -1833,9 +1859,11 @@ impl Gdi {
 
 /// SetDIBitsToDevice's (and SetDIBits') plan for scans `start..start +
 /// lines` of a DIB laid out as `layout`: the plan, the layout of the scans
-/// the buffer holds, and how many; `None` when there are none.
+/// the buffer holds, and how many; `None` when there are none. Only the
+/// destination in `to` is planned.
 pub(crate) fn dib_scans(
     layout: Layout,
+    to: Rect,
     (x, y, w, h): (i32, i32, i32, i32),
     (xs, ys): (i32, i32),
     start: u32,
@@ -1852,10 +1880,10 @@ pub(crate) fn dib_scans(
     let part = Layout { height: n, ..layout };
     let shift = (full - n - start) as i32;
     // Source y counts from the bottom of the DIB (run r1, setdibits-4).
-    let top = full as i32 - ys - h;
-    let mut plan = Plan::copy(x, y, w, h, xs, top);
+    let top = (full as i32).saturating_sub(ys).saturating_sub(h);
+    let mut plan = Plan::copy_in(&Reach { to, ..Reach::ALL }, (x, y, w, h), (xs, top));
     for v in plan.rows.coords_mut() {
-        *v -= shift;
+        *v = v.saturating_sub(shift);
     }
     Some((plan, part, n))
 }
