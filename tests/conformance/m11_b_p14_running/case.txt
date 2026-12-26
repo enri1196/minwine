@@ -1,0 +1,11 @@
+# M11 (tests/guest-progs/m11_b_p14_running.c):
+# Bind contexts, the running object table, the class of a file, display
+# names, objects made from files and storages, and what the registry says of
+# a class.
+# Self-checking: it must exit 0 (D49). Rules that the decision marks inferred are
+# checked as minwine's own answers.
+exe = m11_b_p14_running.exe
+since = M11
+oracle = no
+profiles = no-display
+timeout-seconds = 60

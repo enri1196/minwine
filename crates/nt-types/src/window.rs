@@ -1840,6 +1840,8 @@ pub mod relation {
     pub const FROM_DC: u64 = 10;
 }
 
+pub mod gdi_ext;
+
 /// [`GDI_TEXT`] selectors (D385). Strings are UTF-16 with a count of units.
 pub mod gdi_text {
     /// `[LOGFONTW*]`: CreateFontIndirectW.
