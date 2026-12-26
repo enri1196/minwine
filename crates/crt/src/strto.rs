@@ -102,8 +102,8 @@ fn sext(v: u64, bits: u32) -> u64 {
 
 /// The result of a floating-point conversion.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Float {
-    pub value: f64,
+pub struct Float<T = f64> {
+    pub value: T,
     /// Units consumed; 0 if there was no number.
     pub end: usize,
     /// The value overflowed to infinity or underflowed to zero.
@@ -114,9 +114,61 @@ pub struct Float {
 /// sticky digit: more than enough to round any double correctly.
 const KEEP: usize = 800;
 
+/// How a floating-point number may be written (D1322).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Syntax {
+    /// C99's: decimal and hexadecimal numbers, infinities and NaNs.
+    C99,
+    /// The C runtimes' before Visual Studio 2015 (Learn, "Microsoft Visual C++
+    /// change history 2003 - 2015"): decimal numbers only.
+    Old {
+        /// `d` and `D` start an exponent as `e` and `E` do: `strtod`'s
+        /// documented form, `[{d | D | e | E}[sign]digits]`; `scanf`'s has
+        /// `e` and `E` only.
+        d_exponent: bool,
+    },
+}
+
+/// `double` or `float`, as a conversion rounds to it.
+pub trait Real: Copy + PartialEq + core::str::FromStr + core::ops::Neg<Output = Self> {
+    const ZERO: Self;
+    const INFINITY: Self;
+    const NAN: Self;
+    /// The bits of the significand, the first one included, and the largest
+    /// exponent.
+    const DIGITS: u32;
+    const MAX_EXP: i64;
+    fn from_low_bits(bits: u64) -> Self;
+}
+
+macro_rules! real {
+    ($t:ident, $bits:ident) => {
+        impl Real for $t {
+            const ZERO: Self = 0.0;
+            const INFINITY: Self = $t::INFINITY;
+            const NAN: Self = $t::NAN;
+            const DIGITS: u32 = $t::MANTISSA_DIGITS;
+            const MAX_EXP: i64 = $t::MAX_EXP as i64 - 1;
+            fn from_low_bits(bits: u64) -> Self {
+                $t::from_bits(bits as $bits)
+            }
+        }
+    };
+}
+real!(f64, u64);
+real!(f32, u32);
+
 /// Parse a floating-point number.
 pub fn float(at: impl Fn(usize) -> u32) -> Float {
-    let none = Float { value: 0.0, end: 0, range: false };
+    float_in(at, Syntax::C99)
+}
+
+/// [`float`] in the given syntax.
+///
+/// The text is rounded once, to `T`: by way of the `double` a number next to
+/// the middle of two floats can become that middle and go to the wrong one.
+pub fn float_in<T: Real>(at: impl Fn(usize) -> u32, syntax: Syntax) -> Float<T> {
+    let none = Float { value: T::ZERO, end: 0, range: false };
     let mut i = 0;
     while is_space(at(i)) {
         i += 1;
@@ -126,13 +178,14 @@ pub fn float(at: impl Fn(usize) -> u32) -> Float {
         neg = at(i) == u32::from(b'-');
         i += 1;
     }
-    let sign = |v: f64| if neg { -v } else { v };
+    let sign = |v: T| if neg { -v } else { v };
     let word = |w: &[u8], from: usize| w.iter().enumerate().all(|(k, &c)| lower(at(from + k)) == u32::from(c));
-    if word(b"inf", i) {
+    let c99 = syntax == Syntax::C99;
+    if c99 && word(b"inf", i) {
         let end = if word(b"infinity", i) { i + 8 } else { i + 3 };
-        return Float { value: sign(f64::INFINITY), end, range: false };
+        return Float { value: sign(T::INFINITY), end, range: false };
     }
-    if word(b"nan", i) {
+    if c99 && word(b"nan", i) {
         let mut end = i + 3;
         if at(end) == u32::from(b'(') {
             let mut k = end + 1;
@@ -143,18 +196,92 @@ pub fn float(at: impl Fn(usize) -> u32) -> Float {
                 end = k + 1;
             }
         }
-        return Float { value: sign(f64::NAN), end, range: false };
+        return Float { value: sign(T::NAN), end, range: false };
     }
-    if at(i) == u32::from(b'0') && lower(at(i + 1)) == u32::from(b'x') {
-        if let Some(r) = hex(&at, i + 2) {
+    if c99 && at(i) == u32::from(b'0') && lower(at(i + 1)) == u32::from(b'x') {
+        if let Some(r) = hex::<T>(&at, i + 2) {
             return Float { value: sign(r.value), ..r };
         }
         // "0x" without hex digits: the "0" is the number.
-        return Float { value: sign(0.0), end: i + 1, range: false };
+        return Float { value: sign(T::ZERO), end: i + 1, range: false };
     }
-    // Decimal: the significant digits (up to KEEP, then one sticky digit)
-    // as an integer, and the power of ten that scales it.
+    let Some(d) = decimal(&at, i, neg, syntax) else { return none };
+    if d.n == 0 {
+        return Float { value: sign(T::ZERO), end: d.end, range: false };
+    }
+    // Room for "e-" and the exponent, which is below 10^10.
     let mut buf = [0u8; KEEP + 32];
+    buf[..d.n].copy_from_slice(d.digits());
+    let mut n = d.n;
+    buf[n] = b'e';
+    n += 1;
+    let mut e = [0u8; 24];
+    let mut k = 0;
+    let mut v = d.exp.unsigned_abs();
+    loop {
+        e[k] = b'0' + (v % 10) as u8;
+        v /= 10;
+        k += 1;
+        if v == 0 {
+            break;
+        }
+    }
+    if d.exp < 0 {
+        buf[n] = b'-';
+        n += 1;
+    }
+    while k > 0 {
+        k -= 1;
+        buf[n] = e[k];
+        n += 1;
+    }
+    let text = core::str::from_utf8(&buf[..n]).unwrap_or("0");
+    let value: T = text.parse().unwrap_or(T::ZERO);
+    let range = value == T::INFINITY || value == T::ZERO;
+    Float { value: sign(value), end: d.end, range }
+}
+
+/// A decimal number as it was written: its digits as an integer, times
+/// 10^`exp`.
+#[derive(Clone, Debug)]
+pub struct Decimal {
+    buf: [u8; KEEP + 1],
+    n: usize,
+    pub exp: i64,
+    pub neg: bool,
+    /// Units consumed.
+    pub end: usize,
+}
+
+impl Decimal {
+    /// The significant digits, the first one not 0; none for zero.
+    pub fn digits(&self) -> &[u8] {
+        &self.buf[..self.n]
+    }
+}
+
+/// The decimal number [`float_in`] would read, or `None` if it reads another
+/// kind or nothing.
+pub fn decimal_in(at: &impl Fn(usize) -> u32, syntax: Syntax) -> Option<Decimal> {
+    let mut i = 0;
+    while is_space(at(i)) {
+        i += 1;
+    }
+    let neg = at(i) == u32::from(b'-');
+    if neg || at(i) == u32::from(b'+') {
+        i += 1;
+    }
+    if syntax == Syntax::C99 && at(i) == u32::from(b'0') && lower(at(i + 1)) == u32::from(b'x') {
+        return None;
+    }
+    decimal(at, i, neg, syntax)
+}
+
+/// The decimal number at `i`, after its sign: the significant digits (up to
+/// [`KEEP`], then one sticky digit) as an integer, and the power of ten that
+/// scales it.
+fn decimal(at: &impl Fn(usize) -> u32, mut i: usize, neg: bool, syntax: Syntax) -> Option<Decimal> {
+    let mut buf = [0u8; KEEP + 1];
     let mut n = 0;
     let mut dexp: i64 = 0;
     let mut sticky = false;
@@ -189,9 +316,8 @@ pub fn float(at: impl Fn(usize) -> u32) -> Float {
         }
     }
     if !any {
-        return none;
+        return None;
     }
-    let zeros_only = n == 0;
     if sticky {
         // Past the kept digits only "nonzero or not" matters.
         buf[n] = b'1';
@@ -199,7 +325,8 @@ pub fn float(at: impl Fn(usize) -> u32) -> Float {
         dexp -= 1;
     }
     let mut exp: i64 = 0;
-    if lower(at(i)) == u32::from(b'e') {
+    let mark = lower(at(i));
+    if mark == u32::from(b'e') || (mark == u32::from(b'd') && syntax == (Syntax::Old { d_exponent: true })) {
         let mut k = i + 1;
         let mut eneg = false;
         if at(k) == u32::from(b'-') || at(k) == u32::from(b'+') {
@@ -216,40 +343,11 @@ pub fn float(at: impl Fn(usize) -> u32) -> Float {
             i = k;
         }
     }
-    if zeros_only {
-        return Float { value: sign(0.0), end: i, range: false };
-    }
-    let exp = exp + dexp;
-    buf[n] = b'e';
-    n += 1;
-    let mut e = [0u8; 24];
-    let mut k = 0;
-    let mut v = exp.unsigned_abs();
-    loop {
-        e[k] = b'0' + (v % 10) as u8;
-        v /= 10;
-        k += 1;
-        if v == 0 {
-            break;
-        }
-    }
-    if exp < 0 {
-        buf[n] = b'-';
-        n += 1;
-    }
-    while k > 0 {
-        k -= 1;
-        buf[n] = e[k];
-        n += 1;
-    }
-    let text = core::str::from_utf8(&buf[..n]).unwrap_or("0");
-    let value: f64 = text.parse().unwrap_or(0.0);
-    let range = value.is_infinite() || (value == 0.0 && !zeros_only);
-    Float { value: sign(value), end: i, range }
+    Some(Decimal { buf, n, exp: exp + dexp, neg, end: i })
 }
 
 /// A hexadecimal float after the "0x" at `i`, or `None` without digits.
-fn hex(at: &impl Fn(usize) -> u32, mut i: usize) -> Option<Float> {
+fn hex<T: Real>(at: &impl Fn(usize) -> u32, mut i: usize) -> Option<Float<T>> {
     let mut mant: u64 = 0;
     let mut exp: i64 = 0;
     let mut sticky = false;
@@ -299,31 +397,33 @@ fn hex(at: &impl Fn(usize) -> u32, mut i: usize) -> Option<Float> {
         }
     }
     let nonzero = mant != 0 || sticky;
-    let value = compose(mant, exp, sticky);
-    Some(Float { value, end: i, range: value.is_infinite() || (value == 0.0 && nonzero) })
+    let value: T = compose(mant, exp, sticky);
+    Some(Float { value, end: i, range: value == T::INFINITY || (value == T::ZERO && nonzero) })
 }
 
 /// `mant * 2^exp` (plus a sticky bit below `mant`), rounded to nearest
 /// even, with subnormals and overflow.
-fn compose(mant: u64, exp: i64, sticky: bool) -> f64 {
+fn compose<T: Real>(mant: u64, exp: i64, sticky: bool) -> T {
     if mant == 0 {
-        return 0.0;
+        return T::ZERO;
     }
+    let digits = i64::from(T::DIGITS);
+    let min_exp = 1 - T::MAX_EXP;
     // Normalize so bit 63 is set.
     let shift = mant.leading_zeros();
     let m = mant << shift;
     // Value = m * 2^(e - 63).
     let e = exp + 63 - i64::from(shift);
-    if e > 1023 {
-        return f64::INFINITY;
+    if e > T::MAX_EXP {
+        return T::INFINITY;
     }
-    // Bits to keep: 53 for normals, fewer for subnormals.
-    let keep: i64 = if e >= -1022 { 53 } else { 53 - (-1022 - e) };
+    // Bits to keep: all the digits for normals, fewer for subnormals.
+    let keep = if e >= min_exp { digits } else { digits - (min_exp - e) };
     if keep <= 0 {
         // Below half the smallest subnormal, or exactly half: rounds to 0
         // unless above half.
         let half = keep == 0 && (m > 1 << 63 || (m == 1 << 63 && sticky));
-        return if half { f64::from_bits(1) } else { 0.0 };
+        return T::from_low_bits(half.into());
     }
     let drop = 64 - keep as u32;
     let kept = m >> drop;
@@ -331,20 +431,20 @@ fn compose(mant: u64, exp: i64, sticky: bool) -> f64 {
     let halfway = 1u64 << (drop - 1);
     let up = rem > halfway || (rem == halfway && (sticky || kept & 1 == 1));
     let mut k = kept + u64::from(up);
-    if keep < 53 {
-        // A subnormal's bits are its value in units of 2^-1074; a carry
-        // into bit 52 is the smallest normal, which has the same bits.
-        return f64::from_bits(k);
+    if keep < digits {
+        // A subnormal's bits are its value in units of the smallest one; a
+        // carry out of them is the smallest normal, which has the same bits.
+        return T::from_low_bits(k);
     }
     let mut e = e;
-    if k >> 53 != 0 {
+    if k >> digits != 0 {
         k >>= 1;
         e += 1;
-        if e > 1023 {
-            return f64::INFINITY;
+        if e > T::MAX_EXP {
+            return T::INFINITY;
         }
     }
-    f64::from_bits(((e + 1023) as u64) << 52 | (k & ((1u64 << 52) - 1)))
+    T::from_low_bits(((e + T::MAX_EXP) as u64) << (digits - 1) | (k & ((1u64 << (digits - 1)) - 1)))
 }
 
 #[cfg(test)]
@@ -396,6 +496,76 @@ mod tests {
     fn d(s: &str) -> (f64, usize, bool) {
         let r = float(at(s));
         (r.value, r.end, r.range)
+    }
+
+    /// The old grammar (Learn's `strtod` page before Visual Studio 2015):
+    /// decimal numbers, `d` an exponent mark where asked for.
+    /// Halfway cases of my own: a float has 24 bits, so 2^24 + 1 is the middle
+    /// of two, 1 + 2^-24 too, and 2^-150 is half the smallest one.
+    #[test]
+    fn floats_round_once() {
+        let bits = |s: &str| {
+            let r = float_in::<f32>(at(s), Syntax::C99);
+            assert_eq!(r.end, s.len(), "{s}");
+            (r.value.to_bits(), r.range)
+        };
+        for (s, want) in [
+            // Exactly the middle goes to the even one, a little more goes up.
+            ("16777217", 0x4b80_0000),
+            ("16777217.000000000000000000001", 0x4b80_0001),
+            ("16777219", 0x4b80_0002),
+            ("16777218.999999999999999999999", 0x4b80_0001),
+            ("1.000000059604644775390625", 0x3f80_0000),
+            ("1.0000000596046447753906250000000001", 0x3f80_0001),
+            ("1.00000017881393432617187499", 0x3f80_0001),
+            ("1.000000178813934326171875", 0x3f80_0002),
+            ("0x1.000001p0", 0x3f80_0000),
+            ("0x1.00000100000000001p0", 0x3f80_0001),
+            ("0x1.000003p0", 0x3f80_0002),
+            ("-0x1.000002fffffffffffp0", 0xbf80_0001),
+            // The largest float is (2 - 2^-23) 2^127; the middle to 2^128 is out.
+            ("0x1.fffffefffffffffp127", 0x7f7f_ffff),
+            ("340282356779733661637539395458142568447", 0x7f7f_ffff),
+            // Subnormal: 2^-149, 2^-126 less one unit, and the middle above 2^-149.
+            ("0x1p-149", 1),
+            ("0x1.8p-149", 2),
+            ("0x1.7fffffffffffffffp-149", 1),
+            ("0x1.000000000000001p-150", 1),
+            ("1.4e-45", 1),
+            ("0x0.fffffep-126", 0x007f_ffff),
+            ("0x0.ffffffp-126", 0x0080_0000),
+        ] {
+            assert_eq!(bits(s), (want, false), "{s}");
+        }
+        for (s, want) in [
+            ("0x1.ffffffp127", 0x7f80_0000),
+            ("340282356779733661637539395458142568448", 0x7f80_0000),
+            ("-1e39", 0xff80_0000),
+            ("0x1p-150", 0),
+            ("-7e-46", 0x8000_0000),
+        ] {
+            assert_eq!(bits(s), (want, true), "{s}");
+        }
+    }
+
+    #[test]
+    fn old_floats() {
+        let old = |s: &str, d_exponent| {
+            let r = float_in(at(s), Syntax::Old { d_exponent });
+            (r.value, r.end, r.range)
+        };
+        assert_eq!(old(" -12.75E-1;", true), (-1.275, 10, false));
+        assert_eq!(old("3d2", true), (300.0, 3, false));
+        assert_eq!(old("3D+2", true), (300.0, 4, false));
+        assert_eq!(old("3d2", false), (3.0, 1, false));
+        assert_eq!(old("3d", true), (3.0, 1, false));
+        assert_eq!(d("3d2"), (3.0, 1, false));
+        assert_eq!(old("0x20", true), (0.0, 1, false));
+        assert_eq!(old("infinity", true), (0.0, 0, false));
+        assert_eq!(old("+nan", true), (0.0, 0, false));
+        assert_eq!(old("8e400", true), (f64::INFINITY, 5, true));
+        assert_eq!(old("-8e400", true), (f64::NEG_INFINITY, 6, true));
+        assert_eq!(old("8e-400", true), (0.0, 6, true));
     }
 
     #[test]

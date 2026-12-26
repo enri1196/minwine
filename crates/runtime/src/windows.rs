@@ -1397,7 +1397,7 @@ impl<H: Host> Runtime<H> {
         if show == 0 {
             w.style &= !0x1000_0000;
             // A hidden window keeps no update region (D336).
-            w.validate(None);
+            w.validate_all();
             w.internal = false;
             w.frame = false;
         } else {

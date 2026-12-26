@@ -1982,7 +1982,7 @@ impl<H: Host> Runtime<H> {
             } else if flags & SWP_HIDEWINDOW != 0 && was_visible {
                 w.visible = false;
                 w.style &= !WS_VISIBLE;
-                w.validate(None);
+                w.validate_all();
                 w.internal = false;
                 w.frame = false;
                 native.show = Some(false);
@@ -1999,7 +1999,7 @@ impl<H: Host> Runtime<H> {
             }
             let redraw = w.visible && flags & SWP_NOREDRAW == 0;
             if !redraw {
-                w.validate(None);
+                w.validate_all();
             }
             // SWP_NOCOPYBITS: none of the old client is kept (run r2,
             // spw-update-nocopybits).
@@ -2244,10 +2244,12 @@ impl<H: Host> Runtime<H> {
                 let g = |r: Rect| gdi::rect::Rect::new(r.left, r.top, r.right, r.bottom);
                 let mut area = gdi::region::Region::new();
                 if was_visible && (nr != p.old_rect || !now_visible) {
-                    area = area.union_rect(g(p.old_rect));
+                    area = gdi::region::Region::from_rect(g(p.old_rect));
                 }
                 if now_visible && (nr != p.old_rect || !was_visible) {
-                    area = area.union_rect(g(nr));
+                    // Two rectangles: this is never refused.
+                    let both = g(p.old_rect).union(&g(nr));
+                    area = area.union_rect(g(nr)).unwrap_or_else(|_| gdi::region::Region::from_rect(both));
                 }
                 let parent = windows.get(hwnd).map_or(0, |w| w.parent);
                 if !area.is_empty()

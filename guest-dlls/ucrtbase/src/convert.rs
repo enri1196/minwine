@@ -5,41 +5,13 @@
 //! the floating-point ones have none yet, as each state's decimal point
 //! differs natively.
 
-use crt::strto;
 use guest_common::ptr::{self, GuestPtr};
+// The cores this DLL shares with msvcrt.dll (D1322).
+pub(crate) use crt_text::convert::*;
 use nt_types::Ptr;
 
 use crate::errno::{self, EINVAL, ERANGE, State};
 use crate::invalid;
-
-fn at8(s: u64) -> impl Fn(usize) -> u32 {
-    move |i| u32::from(GuestPtr::<u8>::new(s).add(i).read())
-}
-
-fn at16(s: u64) -> impl Fn(usize) -> u32 {
-    move |i| u32::from(GuestPtr::<u16>::new(s).add(i).read())
-}
-
-fn integer(st: State, s: u64, end: u64, base: i32, signed: bool, bits: u32, wide: bool) -> u64 {
-    if end != 0 {
-        ptr::write_ptr(end, s);
-    }
-    if s == 0 || base == 1 || !(0..=36).contains(&base) {
-        return invalid::fail_in(st, 0);
-    }
-    let r = if wide {
-        strto::int(at16(s), base as u32, signed, bits)
-    } else {
-        strto::int(at8(s), base as u32, signed, bits)
-    };
-    if end != 0 && r.end > 0 {
-        ptr::write_ptr(end, s + r.end as u64 * if wide { 2 } else { 1 });
-    }
-    if r.overflow {
-        errno::set_in(st, ERANGE);
-    }
-    r.value
-}
 
 /// The `strto*` exports; an entry with `/ _o_name` also gets its OS-mode
 /// twin (D154, D887).
@@ -79,18 +51,6 @@ strtoi! {
     _wcstoui64 / _o__wcstoui64: u64, false, 64, true;
 }
 
-fn atoi_in(st: State, s: u64) -> i32 {
-    integer(st, s, 0, 10, true, 32, false) as i32
-}
-
-fn atoll_in(st: State, s: u64) -> i64 {
-    integer(st, s, 0, 10, true, 64, false) as i64
-}
-
-fn wtoi_in(st: State, s: u64) -> i32 {
-    integer(st, s, 0, 10, true, 32, true) as i32
-}
-
 twin! {
     /// `int atoi(const char *s)`
     atoi, _o_atoi => atoi_in(s: Ptr) -> i32
@@ -121,10 +81,6 @@ twin! {
     _wtol, _o__wtol => wtoi_in(s: Ptr) -> i32
 }
 
-fn wtoi64_in(st: State, s: u64) -> i64 {
-    integer(st, s, 0, 10, true, 64, true) as i64
-}
-
 twin! {
     /// `__int64 _wtoi64(const wchar_t *s)` (D892): `_atoi64` in UTF-16
     /// units; saturated with `ERANGE`, NULL an invalid parameter (0).
@@ -136,26 +92,14 @@ twin! {
 // has uses '.' and the "C" spaces (D889), so the locale is not read and each
 // is its plain function; the twins report in the OS state.
 
-fn strtol_l_in(st: State, s: u64, end: u64, base: i32, _locale: u64) -> i32 {
-    integer(st, s, end, base, true, 32, false) as i32
-}
-
 twin! {
     /// `long _strtol_l(const char *s, char **end, int base, _locale_t locale)`
     _strtol_l, _o__strtol_l => strtol_l_in(s: Ptr, end: Ptr, base: i32, locale: Ptr) -> i32
 }
 
-fn strtod_l_in(st: State, s: u64, end: u64, _locale: u64) -> f64 {
-    floating(st, s, end, false)
-}
-
 twin! {
     /// `double _strtod_l(const char *s, char **end, _locale_t locale)`
     _strtod_l, _o__strtod_l => strtod_l_in(s: Ptr, end: Ptr, locale: Ptr) -> f64
-}
-
-fn strtof_l_in(st: State, s: u64, end: u64, _locale: u64) -> f32 {
-    strtof_in(st, s, end)
 }
 
 twin! {
@@ -281,34 +225,9 @@ twin_l! {
     _atoldbl_l, _o__atoldbl_l => atoldbl_in(value: Ptr, s: Ptr) -> i32
 }
 
-/// The floating conversions. The decimal point is '.' in every locale ours
-/// has ("C" and English), so they read no locale (D889: r1
-/// `locale-os-strtod-1,5-x10` 10 in the OS state's "C"); the twins report
-/// through the OS state's errno and handler.
-fn floating(st: State, s: u64, end: u64, wide: bool) -> f64 {
-    if end != 0 {
-        ptr::write_ptr(end, s);
-    }
-    if s == 0 {
-        return invalid::fail_in(st, 0.0);
-    }
-    let r = if wide { strto::float(at16(s)) } else { strto::float(at8(s)) };
-    if end != 0 && r.end > 0 {
-        ptr::write_ptr(end, s + r.end as u64 * if wide { 2 } else { 1 });
-    }
-    if r.range {
-        errno::set_in(st, ERANGE);
-    }
-    r.value
-}
-
 twin! {
     /// `double strtod(const char *s, char **end)`
     strtod, _o_strtod => strtod_in(s: Ptr, end: Ptr) -> f64
-}
-
-fn strtod_in(st: State, s: u64, end: u64) -> f64 {
-    floating(st, s, end, false)
 }
 
 twin! {
@@ -317,22 +236,9 @@ twin! {
     strtof, _o_strtof => strtof_in(s: Ptr, end: Ptr) -> f32
 }
 
-fn strtof_in(st: State, s: u64, end: u64) -> f32 {
-    let d = floating(st, s, end, false);
-    let f = d as f32;
-    if f.is_infinite() && d.is_finite() {
-        errno::set_in(st, ERANGE);
-    }
-    f
-}
-
 twin! {
     /// `double atof(const char *s)`
     atof, _o_atof => atof_in(s: Ptr) -> f64
-}
-
-fn atof_in(st: State, s: u64) -> f64 {
-    floating(st, s, 0, false)
 }
 
 twin! {
@@ -340,77 +246,9 @@ twin! {
     wcstod, _o_wcstod => wcstod_in(s: Ptr, end: Ptr) -> f64
 }
 
-fn wcstod_in(st: State, s: u64, end: u64) -> f64 {
-    floating(st, s, end, true)
-}
-
 twin! {
     /// `double _wtof(const wchar_t *s)`
     _wtof, _o__wtof => wtof_in(s: Ptr) -> f64
-}
-
-fn wtof_in(st: State, s: u64) -> f64 {
-    floating(st, s, 0, true)
-}
-
-/// Write `v` in `radix` to `buf`, with a minus sign when `neg`; a bad
-/// buffer or radix is `st`'s `EINVAL` and invalid parameter.
-fn to_text(st: State, mut v: u64, neg: bool, buf: u64, radix: i32) -> u64 {
-    if buf == 0 || !(2..=36).contains(&radix) {
-        if buf != 0 {
-            ptr::write_u8(buf, 0);
-        }
-        errno::set_in(st, EINVAL);
-        invalid::parameter_for(st);
-        return buf;
-    }
-    let mut tmp = [0u8; 66];
-    let mut n = 0;
-    loop {
-        let d = (v % radix as u64) as u8;
-        tmp[n] = if d < 10 { b'0' + d } else { b'a' + d - 10 };
-        n += 1;
-        v /= radix as u64;
-        if v == 0 {
-            break;
-        }
-    }
-    let mut p = buf;
-    if neg {
-        ptr::write_u8(p, b'-');
-        p += 1;
-    }
-    while n > 0 {
-        n -= 1;
-        ptr::write_u8(p, tmp[n]);
-        p += 1;
-    }
-    ptr::write_u8(p, 0);
-    buf
-}
-
-fn itoa_in(st: State, value: i32, buf: u64, radix: i32) -> u64 {
-    if radix == 10 && value < 0 {
-        to_text(st, u64::from(value.unsigned_abs()), true, buf, radix)
-    } else {
-        to_text(st, u64::from(value as u32), false, buf, radix)
-    }
-}
-
-fn ultoa_in(st: State, value: u32, buf: u64, radix: i32) -> u64 {
-    to_text(st, u64::from(value), false, buf, radix)
-}
-
-fn i64toa_in(st: State, value: i64, buf: u64, radix: i32) -> u64 {
-    if radix == 10 && value < 0 {
-        to_text(st, value.unsigned_abs(), true, buf, radix)
-    } else {
-        to_text(st, value as u64, false, buf, radix)
-    }
-}
-
-fn ui64toa_in(st: State, value: u64, buf: u64, radix: i32) -> u64 {
-    to_text(st, value, false, buf, radix)
 }
 
 twin! {
@@ -438,92 +276,10 @@ twin! {
     _ui64toa, _o__ui64toa => ui64toa_in(value: u64, buf: Ptr, radix: i32) -> u64
 }
 
-/// [`to_text`] in UTF-16 units (D892): a bad buffer or radix is `st`'s
-/// `EINVAL` and invalid parameter, an empty string left when there is a
-/// buffer.
-fn to_wide_text(st: State, v: u64, neg: bool, buf: u64, radix: i32) -> u64 {
-    let out = GuestPtr::<u16>::new(buf);
-    if buf == 0 || !(2..=36).contains(&radix) {
-        if buf != 0 {
-            out.write(0);
-        }
-        errno::set_in(st, EINVAL);
-        invalid::parameter_for(st);
-        return buf;
-    }
-    let mut text = [0u8; 66];
-    let n = crt::secure::int_text(v, neg, radix as u32, &mut text);
-    for (i, &c) in text[..n].iter().enumerate() {
-        out.add(i).write(u16::from(c));
-    }
-    out.add(n).write(0);
-    buf
-}
-
-fn itow_in(st: State, value: i32, buf: u64, radix: i32) -> u64 {
-    if radix == 10 && value < 0 {
-        to_wide_text(st, u64::from(value.unsigned_abs()), true, buf, radix)
-    } else {
-        to_wide_text(st, u64::from(value as u32), false, buf, radix)
-    }
-}
-
 twin! {
     /// `wchar_t *_itow(int value, wchar_t *buffer, int radix)` (D892):
     /// `_itoa` in UTF-16 units, negative only in base 10.
     _itow, _o__itow => itow_in(value: i32, buf: Ptr, radix: i32) -> u64
-}
-
-/// The `_s` forms of `_itoa` and friends: `errno_t` with a buffer size.
-/// A NULL buffer, a zero size or a radix outside 2 to 36 is `EINVAL`, a
-/// buffer too small for the digits and terminator `ERANGE`; both report an
-/// invalid parameter and leave an empty string when there is a buffer
-/// ("_itoa_s, _itow_s functions", Microsoft Learn).
-fn to_text_s(st: State, v: u64, neg: bool, buf: u64, size: u64, radix: i32) -> i32 {
-    if buf == 0 || size == 0 {
-        return invalid::fail_in(st, EINVAL);
-    }
-    ptr::write_u8(buf, 0);
-    if !(2..=36).contains(&radix) {
-        return invalid::fail_in(st, EINVAL);
-    }
-    let mut digits = 1u64;
-    let mut x = v / radix as u64;
-    while x > 0 {
-        digits += 1;
-        x /= radix as u64;
-    }
-    if digits + u64::from(neg) + 1 > size {
-        invalid::parameter_for(st);
-        errno::set_in(st, ERANGE);
-        return ERANGE;
-    }
-    to_text(st, v, neg, buf, radix);
-    0
-}
-
-fn itoa_s_in(st: State, value: i32, buf: u64, size: u64, radix: i32) -> i32 {
-    if radix == 10 && value < 0 {
-        to_text_s(st, u64::from(value.unsigned_abs()), true, buf, size, radix)
-    } else {
-        to_text_s(st, u64::from(value as u32), false, buf, size, radix)
-    }
-}
-
-fn i64toa_s_in(st: State, value: i64, buf: u64, size: u64, radix: i32) -> i32 {
-    if radix == 10 && value < 0 {
-        to_text_s(st, value.unsigned_abs(), true, buf, size, radix)
-    } else {
-        to_text_s(st, value as u64, false, buf, size, radix)
-    }
-}
-
-fn ui64toa_s_in(st: State, value: u64, buf: u64, size: u64, radix: i32) -> i32 {
-    to_text_s(st, value, false, buf, size, radix)
-}
-
-fn ui64tow_s_in(st: State, value: u64, buf: u64, size: u64, radix: i32) -> i32 {
-    to_wide_text_s(st, value, false, buf, size, radix)
 }
 
 twin! {
@@ -546,44 +302,6 @@ twin! {
     /// size, int radix)` (D796): `_ui64toa_s` in UTF-16 units, `size` counted
     /// in them ("_itoa_s, _itow_s functions", Microsoft Learn).
     _ui64tow_s, _o__ui64tow_s => ui64tow_s_in(value: u64, buf: Ptr, size: Ptr, radix: i32) -> i32
-}
-
-/// The wide `_s` forms (D796, D865): `crt::secure::int_text_s`'s checks and
-/// `crt::secure::int_text`'s digits, in UTF-16 units, `size` counted in
-/// them ("_itoa_s, _itow_s functions", Microsoft Learn).
-fn to_wide_text_s(st: State, v: u64, neg: bool, buf: u64, size: u64, radix: i32) -> i32 {
-    let mut text = [0u8; 66];
-    let len = if (2..=36).contains(&radix) { crt::secure::int_text(v, neg, radix as u32, &mut text) } else { 0 };
-    let out = GuestPtr::<u16>::new(buf);
-    match crt::secure::int_text_s(buf != 0, size, radix, len as u64) {
-        crt::secure::Outcome::Write { n, .. } => {
-            for (i, &c) in text[..n as usize].iter().enumerate() {
-                out.add(i).write(u16::from(c));
-            }
-            out.add(n as usize).write(0);
-            0
-        }
-        crt::secure::Outcome::Fail { errno: e, clear } => {
-            if clear {
-                out.write(0);
-            }
-            invalid::parameter_for(st);
-            errno::set_in(st, e);
-            e
-        }
-    }
-}
-
-fn itow_s_in(st: State, value: i32, buf: u64, size: u64, radix: i32) -> i32 {
-    if radix == 10 && value < 0 {
-        to_wide_text_s(st, u64::from(value.unsigned_abs()), true, buf, size, radix)
-    } else {
-        to_wide_text_s(st, u64::from(value as u32), false, buf, size, radix)
-    }
-}
-
-fn ultow_s_in(st: State, value: u32, buf: u64, size: u64, radix: i32) -> i32 {
-    to_wide_text_s(st, u64::from(value), false, buf, size, radix)
 }
 
 twin! {
@@ -613,10 +331,6 @@ twin! {
     _ltoa_s, _o__ltoa_s => itoa_s_in(value: i32, buf: Ptr, size: Ptr, radix: i32) -> i32
 }
 
-fn ultoa_s_in(st: State, value: u32, buf: u64, size: u64, radix: i32) -> i32 {
-    to_text_s(st, u64::from(value), false, buf, size, radix)
-}
-
 twin! {
     /// `errno_t _ultoa_s(unsigned long value, char *buffer, size_t size, int
     /// radix)` (D894)
@@ -629,21 +343,9 @@ twin! {
     _ltow, _o__ltow => itow_in(value: i32, buf: Ptr, radix: i32) -> u64
 }
 
-fn ultow_in(st: State, value: u32, buf: u64, radix: i32) -> u64 {
-    to_wide_text(st, u64::from(value), false, buf, radix)
-}
-
 twin! {
     /// `wchar_t *_ultow(unsigned long value, wchar_t *buffer, int radix)` (D894)
     _ultow, _o__ultow => ultow_in(value: u32, buf: Ptr, radix: i32) -> u64
-}
-
-fn i64tow_in(st: State, value: i64, buf: u64, radix: i32) -> u64 {
-    if radix == 10 && value < 0 {
-        to_wide_text(st, value.unsigned_abs(), true, buf, radix)
-    } else {
-        to_wide_text(st, value as u64, false, buf, radix)
-    }
 }
 
 twin! {
@@ -652,22 +354,10 @@ twin! {
     _i64tow, _o__i64tow => i64tow_in(value: i64, buf: Ptr, radix: i32) -> u64
 }
 
-fn ui64tow_in(st: State, value: u64, buf: u64, radix: i32) -> u64 {
-    to_wide_text(st, value, false, buf, radix)
-}
-
 twin! {
     /// `wchar_t *_ui64tow(unsigned __int64 value, wchar_t *buffer, int radix)`
     /// (D894)
     _ui64tow, _o__ui64tow => ui64tow_in(value: u64, buf: Ptr, radix: i32) -> u64
-}
-
-fn i64tow_s_in(st: State, value: i64, buf: u64, size: u64, radix: i32) -> i32 {
-    if radix == 10 && value < 0 {
-        to_wide_text_s(st, value.unsigned_abs(), true, buf, size, radix)
-    } else {
-        to_wide_text_s(st, value as u64, false, buf, size, radix)
-    }
 }
 
 twin! {
@@ -679,15 +369,6 @@ twin! {
 twin! {
     /// `long long _wtoll(const wchar_t *s)` (D894): `_wtoi64`.
     _wtoll, _o__wtoll => wtoi64_in(s: Ptr) -> i64
-}
-
-fn wcstof_in(st: State, s: u64, end: u64) -> f32 {
-    let d = floating(st, s, end, true);
-    let f = d as f32;
-    if f.is_infinite() && d.is_finite() {
-        errno::set_in(st, ERANGE);
-    }
-    f
 }
 
 twin! {
@@ -703,94 +384,14 @@ twin! {
 // and returns 0. They report through their return value, not `errno`
 // (inferred). A NULL pointer is an invalid parameter, `EINVAL` (inferred).
 
-const OVERFLOW: i32 = 3;
-const UNDERFLOW: i32 = 4;
-
-/// The double `s` spells, with `strtod`'s range flag.
-fn parse_value(s: u64) -> (f64, bool) {
-    let r = strto::float(at8(s));
-    (r.value, r.range)
-}
-
-fn atodbl_in(st: State, value: u64, s: u64) -> i32 {
-    if value == 0 || s == 0 {
-        return invalid::fail_in(st, EINVAL);
-    }
-    let (d, range) = parse_value(s);
-    ptr::write_u64(value, d.to_bits());
-    if d.is_infinite() && range {
-        OVERFLOW
-    } else if range {
-        UNDERFLOW
-    } else {
-        0
-    }
-}
-
 twin! {
     /// `int _atodbl(_CRT_DOUBLE *value, char *str)` (D894)
     _atodbl, _o__atodbl => atodbl_in(value: Ptr, s: Ptr) -> i32
 }
 
-fn atoflt_in(st: State, value: u64, s: u64) -> i32 {
-    if value == 0 || s == 0 {
-        return invalid::fail_in(st, EINVAL);
-    }
-    let (d, range) = parse_value(s);
-    let f = d as f32;
-    ptr::write_u32(value, f.to_bits());
-    if f.is_infinite() && (d.is_finite() || range) {
-        OVERFLOW
-    } else if (f == 0.0 && d != 0.0) || (range && d == 0.0) {
-        UNDERFLOW
-    } else {
-        0
-    }
-}
-
 twin! {
     /// `int _atoflt(_CRT_FLOAT *value, const char *str)` (D894)
     _atoflt, _o__atoflt => atoflt_in(value: Ptr, s: Ptr) -> i32
-}
-
-/// `d` in the x87 80-bit extended format: the 64-bit significand, then the
-/// sign and 15-bit exponent; exact, since every double is one.
-fn extended(d: f64) -> (u64, u16) {
-    let bits = d.to_bits();
-    let sign = ((bits >> 63) as u16) << 15;
-    let exp = ((bits >> 52) & 0x7ff) as i32;
-    let frac = bits & ((1u64 << 52) - 1);
-    let (e, m) = match exp {
-        0 if frac == 0 => (0u16, 0u64),
-        0 => {
-            // A subnormal double: normalize it.
-            let shift = frac.leading_zeros() as i32;
-            (((-1022 - (shift - 11)) + 16383) as u16, frac << shift)
-        }
-        0x7ff => (0x7fff, (1u64 << 63) | (frac << 11)),
-        _ => ((exp - 1023 + 16383) as u16, (1u64 << 63) | (frac << 11)),
-    };
-    (m, sign | e)
-}
-
-fn atoldbl_in(st: State, value: u64, s: u64) -> i32 {
-    if value == 0 || s == 0 {
-        return invalid::fail_in(st, EINVAL);
-    }
-    let (d, range) = parse_value(s);
-    // `_LDOUBLE` is ten bytes, so its two parts go in as its bytes.
-    let (m, se) = extended(d);
-    let out = GuestPtr::<u8>::new(value);
-    for (i, b) in m.to_le_bytes().into_iter().chain(se.to_le_bytes()).enumerate() {
-        out.add(i).write(b);
-    }
-    if d.is_infinite() && range {
-        OVERFLOW
-    } else if range {
-        UNDERFLOW
-    } else {
-        0
-    }
 }
 
 twin! {

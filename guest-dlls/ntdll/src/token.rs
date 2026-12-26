@@ -1,8 +1,6 @@
 //! Tokens and privileges (M11, D1273): the parts of a token the security
 //! functions ask for, membership, impersonation of the process itself, and
-//! privileges, over the token calls. What the NT layer answers of a token
-//! is its limit: the groups and privileges are not listed, and privileges
-//! change on the process token alone (D798, D909).
+//! privileges, over the token calls (D1300).
 
 use guest_common::field;
 use guest_common::sync::SpinLock;
@@ -12,7 +10,7 @@ use rtl::{acl, descriptor, sid};
 
 use crate::heap::HeapBlock;
 use crate::ptr::{self, GuestPtr, read_u32, write_u8, write_u32};
-use crate::secabi::{Privilege, PrivilegeSet, TokenPrivileges, TokenStatistics};
+use crate::secabi::{Privilege, PrivilegeSet, SidEntry, TokenPrivileges, TokenStatistics};
 use crate::secdesc::code;
 use crate::stubs;
 
@@ -21,13 +19,17 @@ const TOKEN_ADJUST_PRIVILEGES: u32 = 0x20;
 const TOKEN_QUERY: u32 = 0x08;
 /// `TOKEN_INFORMATION_CLASS`.
 const USER: u32 = 1;
+const GROUPS: u32 = 2;
 const OWNER: u32 = 4;
 const PRIMARY_GROUP: u32 = 5;
 const DEFAULT_DACL: u32 = 6;
 const TYPE: u32 = 8;
 const STATISTICS: u32 = 10;
-const ELEVATION: u32 = 20;
 const INTEGRITY_LEVEL: u32 = 25;
+/// `SE_GROUP_ENABLED`, `SE_GROUP_OWNER`, `SE_GROUP_USE_FOR_DENY_ONLY`.
+const GROUP_ENABLED: u32 = 4;
+const GROUP_OWNER: u32 = 8;
+const GROUP_DENY_ONLY: u32 = 0x10;
 /// `SE_PRIVILEGE_ENABLED`, `SE_PRIVILEGE_REMOVED`.
 const ENABLED: u32 = 2;
 const REMOVED: u32 = 4;
@@ -85,9 +87,9 @@ impl Token {
         }
     }
 
-    /// The process's, to ask for its defaults and change its privileges.
+    /// The process's, to ask for its defaults and check its privileges.
     pub(crate) fn for_defaults() -> Result<Token, NtStatus> {
-        Token::process(TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY)
+        Token::process(TOKEN_QUERY)
     }
 
     pub(crate) fn handle(&self) -> Ptr {
@@ -121,10 +123,6 @@ impl Token {
         self.query(class).map(|b| read_u32(b.addr()))
     }
 
-    pub(crate) fn elevated(&self) -> Result<bool, NtStatus> {
-        self.number(ELEVATION).map(|e| e != 0)
-    }
-
     /// The token's modification LUID.
     pub(crate) fn modified(&self) -> Result<u64, NtStatus> {
         self.query(STATISTICS).map(|b| GuestPtr::<TokenStatistics>::new(b.addr()).read().modified_id)
@@ -136,21 +134,34 @@ impl Token {
         Ok(crate::sid::at(ptr::read_ptr(b.addr())).and_then(sid::label_level).unwrap_or(0))
     }
 
-    /// Is `s` the token's user, or one of the enabled groups the token is
-    /// known to have (`rtl::sid::is_enabled_group`, as `CheckTokenMembership`
-    /// answers)?
-    fn is_member(&self, s: &[u8]) -> Result<bool, NtStatus> {
+    /// The attributes of `s` in the token; the user counts as an enabled
+    /// group unless it is for denying only.
+    fn attributes_of(&self, s: &[u8]) -> Result<Option<u32>, NtStatus> {
+        let entry = |p: GuestPtr<SidEntry>| {
+            let e = p.read();
+            (crate::sid::at(wide(e.sid)) == Some(s)).then_some(e.attributes)
+        };
         let user = self.query(USER)?;
-        Ok(crate::sid::at(ptr::read_ptr(user.addr())) == Some(s) || sid::is_enabled_group(s, self.elevated()?))
+        if let Some(a) = entry(GuestPtr::new(user.addr())) {
+            return Ok(Some(if a & GROUP_DENY_ONLY == 0 { a | GROUP_ENABLED } else { a }));
+        }
+        let groups = self.query(GROUPS)?;
+        // TOKEN_GROUPS: the count, then the entries at a pointer's alignment.
+        let first = GuestPtr::<SidEntry>::new(groups.addr() + size_of::<Ptr>() as u64);
+        Ok((0..read_u32(groups.addr()) as usize).find_map(|i| entry(first.add(i))))
+    }
+
+    /// Is `s` the token's user or one of its enabled groups?
+    fn is_member(&self, s: &[u8]) -> Result<bool, NtStatus> {
+        Ok(self.attributes_of(s)?.is_some_and(|a| a & GROUP_ENABLED != 0))
     }
 
     /// May the client own an object as `s`: its user, its default owner, or
-    /// Administrators when that group is enabled (the one group Windows
-    /// marks `SE_GROUP_OWNER`; inferred).
+    /// a group that is `SE_GROUP_OWNER`?
     pub(crate) fn may_own(&self, s: &[u8]) -> bool {
         self.query(USER).is_ok_and(|b| crate::sid::at(ptr::read_ptr(b.addr())) == Some(s))
             || self.query(OWNER).is_ok_and(|b| crate::sid::at(ptr::read_ptr(b.addr())) == Some(s))
-            || (s == sid::BUILTIN_ADMINISTRATORS && self.elevated() == Ok(true))
+            || self.attributes_of(s).is_ok_and(|a| a.is_some_and(|a| a & GROUP_OWNER != 0))
     }
 
     /// Give every one of the `n` privileges of `state` (a
@@ -164,22 +175,12 @@ impl Token {
         check(s).map(|()| NtStatus(s))
     }
 
-    /// Is `privilege` held and enabled? Asked through `NtAdjustPrivilegesToken`
-    /// without changing anything (`rtl::privilege::is_enabled`). That call
-    /// needs `TOKEN_ADJUST_PRIVILEGES`, where Windows' own check needs only
-    /// `TOKEN_QUERY`: for a handle that can be queried but not adjusted the
-    /// answer is not known, `STATUS_NOT_IMPLEMENTED`, until the NT layer
-    /// has `NtPrivilegeCheck` or answers `TokenPrivileges`.
+    /// Is `privilege` held and enabled (`NtPrivilegeCheck`)?
     pub(crate) fn has_enabled(&self, privilege: u32) -> Result<bool, NtStatus> {
-        /// The size of a `TOKEN_PRIVILEGES` of none.
-        const COUNT: u32 = privileges_size(0);
-        let mut new = one_privilege(privilege, ENABLED);
-        let (mut old, mut need) = (0u32, 0u32);
-        let s = stubs::NtAdjustPrivilegesToken(self.handle, 0, out(&mut new), COUNT, out(&mut old), out(&mut need));
-        match rtl::privilege::is_enabled(NtStatus(s)) {
-            Err(NtStatus::ACCESS_DENIED) if self.number(TYPE).is_ok() => Err(NtStatus::NOT_IMPLEMENTED),
-            r => r,
-        }
+        let mut set = PrivilegeSet { count: 1, control: 0, first: privilege_with(privilege, 0) };
+        let mut yes = 0u8;
+        check(crate::ntbase::token::NtPrivilegeCheck(self.handle, out(&mut set), out(&mut yes)))?;
+        Ok(yes != 0)
     }
 
     /// The defaults a new object takes.
@@ -477,8 +478,7 @@ pub extern "system" fn RtlQueryTokenHostIdAsUlong64(token: Ptr, id: Ptr) -> u32 
 /// `RtlNewSecurityGrantedAccess`: the access asked for with its generic
 /// rights mapped, less `ACCESS_SYSTEM_SECURITY` when the token has
 /// `SeSecurityPrivilege` enabled, which is then in the `PRIVILEGE_SET`
-/// (20 bytes, with room for one). Without it, `STATUS_PRIVILEGE_NOT_HELD`;
-/// when the token does not tell ([`Token::has_enabled`]), its error.
+/// (20 bytes, with room for one). Without it, `STATUS_PRIVILEGE_NOT_HELD`.
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlNewSecurityGrantedAccess(
     desired: u32,
@@ -501,7 +501,7 @@ pub extern "system" fn RtlNewSecurityGrantedAccess(
         }
         ptr::fill(wide(set), SET_SIZE.into(), 0);
         if mapped & SYSTEM_SECURITY != 0 {
-            if !Token::or_effective(token, TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY)?.has_enabled(SECURITY)? {
+            if !Token::or_effective(token, TOKEN_QUERY)?.has_enabled(SECURITY)? {
                 return Err(NtStatus::PRIVILEGE_NOT_HELD);
             }
             let first = privilege_with(SECURITY, USED_FOR_ACCESS);

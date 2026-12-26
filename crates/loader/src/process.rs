@@ -389,6 +389,7 @@ pub fn peb(info: &PebInfo) -> Vec<u8> {
         image_subsystem: info.subsystem as u32,
         image_subsystem_major_version: info.subsystem_version.0 as u32,
         image_subsystem_minor_version: info.subsystem_version.1 as u32,
+        session_id: nt_types::sync::SESSION_ID,
         ..Peb::default()
     }
     .write_to(&mut b);

@@ -254,6 +254,38 @@ a retired number stays as a `reserved (retired <name>)` row.
 | 203 | NtSetInformationVirtualMemory | Local | 6 |
 | 204 | NtTerminateJobObject | Broker | 2 |
 | 205 | MinwineAdviseVirtualMemory | Local | 3 |
+| 220 | NtDuplicateToken | Broker | 6 |
+| 221 | NtSetInformationToken | Broker | 4 |
+| 222 | NtFilterToken | Broker | 6 |
+| 223 | NtAdjustGroupsToken | Broker | 6 |
+| 224 | NtPrivilegeCheck | Broker | 3 |
+| 225 | NtAccessCheckByType | Broker | 11 |
+| 226 | NtAccessCheckByTypeResultList | Broker | 11 |
+| 227 | NtCompareTokens | Broker | 3 |
+| 228 | NtImpersonateAnonymousToken | Broker | 1 |
+| 229 | NtCreateDirectoryObjectEx | Broker | 5 |
+| 230 | NtCreateSymbolicLinkObject | Broker | 4 |
+| 231 | NtMakeTemporaryObject | Broker | 1 |
+| 232 | NtMakePermanentObject | Broker | 1 |
+| 233 | NtSetInformationSymbolicLink | Broker | 4 |
+| 234 | NtCreatePrivateNamespace | Broker | 4 |
+| 235 | NtOpenPrivateNamespace | Broker | 4 |
+| 236 | NtDeletePrivateNamespace | Broker | 1 |
+| 237 | NtCompareObjects | Broker | 2 |
+| 238 | NtSuspendProcess | Broker | 1 |
+| 239 | NtResumeProcess | Broker | 1 |
+| 240 | NtCreateProcessStateChange | Broker | 5 |
+| 241 | NtChangeProcessState | Broker | 6 |
+| 242 | NtCreateThreadStateChange | Broker | 5 |
+| 243 | NtChangeThreadState | Broker | 6 |
+| 244 | NtQueryEaFile | Broker | 9 |
+| 245 | NtSetEaFile | Broker | 4 |
+| 246 | NtCreateMailslotFile | Broker | 8 |
+| 247 | NtAllocateReserveObject | Broker | 3 |
+| 248 | NtExtendSection | Broker | 2 |
+| 249 | NtOpenSession | Broker | 3 |
+| 250 | NtNotifyChangeSession | Broker | 8 |
+| 251 | NtAcquireProcessActivityReference | Broker | 3 |
 
 Number 162 (`MinwineSteam`, D787) is retired (D837): it is not in the
 table, decodes as unknown, and is never reused.
@@ -2104,7 +2136,7 @@ guests.
   `SOCK_SEQPACKET` socketpair carries a 32-byte hello (`MWBOOT\0\1`, protocol
   version 2 since D328, 3 since D651, 4 since D655, 5 since D662, 6 since D674, 7 since D837, descriptor count, metadata length) with `SCM_RIGHTS`
   descriptors in batches of at most 253; descriptor 0 is a memfd sealed with
-  `SHRINK|GROW|WRITE|SEAL` holding the metadata (`MWBOOTMD`, version 8,
+  `SHRINK|GROW|WRITE|SEAL` holding the metadata (`MWBOOTMD`, version 9 since D1301,
   tagged critical sections: process ids and flags (since D662 the child's
   initial `ConsoleFlags`, bit 0 only, after the thread flags), image, command line,
   environment, current directory, prefix, standard handles, family, handle
@@ -2128,7 +2160,10 @@ guests.
   last two since D277); an inheritable process or thread handle, a file
   associated with a port and a file with delete-on-close pending end the
   export with `STATUS_NOT_SUPPORTED` (D276).
-  `NtCreateFile` records `OBJ_INHERIT` (D274). An anonymous pipe end transfers
+  `NtCreateFile` records `OBJ_INHERIT` (D274). Since D1301 kinds 16 to 22 are a
+  token, directory, link, `\KnownDlls` object, session, activity reference and
+  mailslot: an id shared by the handles of one object, descriptors, and the
+  object's own bytes (`inherit/objects.rs`). An anonymous pipe end transfers
   as record kind 12 (D282): descriptor index `u32`; opened access, share
   access, mode `u32`; flags `u32` (bit 1 asynchronous); end `u32` (1 server,
   0 client); direction `u32` (0 the server reads); inbound quota, outbound
@@ -7431,7 +7466,7 @@ symbolic links in the security calls, are D1282's.
   `STATUS_CANNOT_IMPERSONATE` (0xC000010D, Win32 error 1368).
 ## P01 (D1271, D1272): the thread's `errno` in ntdll
 
-`TebBlock.crt_errno`, at 0x1940 from the TEB (0x1080 from a TEB32), is the
+`TebBlock.crt_errno`, at 0x1948 from the TEB (0x1088 from a TEB32), is the
 thread's `int` that `ntdll!_errno` returns the address of: 0 in a new thread,
 and written by no function of ntdll. It takes no TLS index.
 ## M11 the containers of ntdll (P03, D1275)
@@ -7461,3 +7496,106 @@ No new call. The structures programs embed keep the layouts of `wdm.h`,
 
 An atom table starts with the signature `Atom`; the rest of it, and all of a
 block lookaside, is private.
+
+## M11 tokens and object names (P05, D1300)
+
+Calls 220 to 237. Numbers 206 to 219 are kept for another package.
+
+- **Tokens** (220 to 228): `NtDuplicateToken`, `NtSetInformationToken`,
+  `NtFilterToken`, `NtAdjustGroupsToken`, `NtPrivilegeCheck`,
+  `NtAccessCheckByType`, `NtAccessCheckByTypeResultList`, `NtCompareTokens` and
+  `NtImpersonateAnonymousToken`, with `ntseapi.h`'s arguments. A 32-bit
+  program's `TOKEN_GROUPS`, `TOKEN_OWNER` and the like are widened on the way
+  in and narrowed on the way out, sizes included.
+- **Names** (229 to 237): `NtCreateDirectoryObjectEx`,
+  `NtCreateSymbolicLinkObject`, `NtMakeTemporaryObject`,
+  `NtMakePermanentObject`, `NtSetInformationSymbolicLink`,
+  `NtCreatePrivateNamespace`, `NtOpenPrivateNamespace`,
+  `NtDeletePrivateNamespace` and `NtCompareObjects`.
+  `NtCreateDirectoryObject` has no number: it is the `Ex` form with neither a
+  shadow directory nor flags. The boundary descriptor has the same layout in
+  both widths.
+- **In the family region** (no layout change) a directory, link or namespace is
+  an event whose first state word is not 0: 1 for a link, whose target follows
+  its name in the catalog entry with its length in the second word, else the
+  directory's instance number. What is in such a directory has the catalog name
+  `\*<instance in hex>\<name>`.
+- **`RootDirectory`** in the `OBJECT_ATTRIBUTES` of every named object may be
+  a directory's handle, a private namespace's included.
+
+## M11 processes suspended and more NT calls (P05, D1301)
+
+- **Processes** (238 to 243): `NtSuspendProcess`, `NtResumeProcess`,
+  `NtCreateProcessStateChange`, `NtChangeProcessState`,
+  `NtCreateThreadStateChange` and `NtChangeThreadState`, with phnt's arguments.
+- **Atoms** have no number: `NtAddAtom`, `NtAddAtomEx`, `NtFindAtom`,
+  `NtDeleteAtom` and `NtQueryInformationAtom` go to the global atom table's
+  operation of `MinwineWindow`.
+- **Files** (244 to 246, 248): `NtQueryEaFile`, `NtSetEaFile`,
+  `NtCreateMailslotFile` and `NtExtendSection`. `NtCreateFile` takes a
+  `FILE_FULL_EA_INFORMATION` list in its last two arguments and opens a
+  mailslot's client by `\??\MAILSLOT\<name>`. `FileMailslotQueryInformation`
+  (26) and `FileMailslotSetInformation` (27) are answered for a mailslot.
+- **Objects** (247, 249 to 251): `NtAllocateReserveObject`, whose handles
+  `NtQueueApcThreadEx` and `NtSetIoCompletionEx` take, `NtOpenSession`,
+  `NtNotifyChangeSession` and `NtAcquireProcessActivityReference`.
+- 37 more calls have no number: ntdll makes them of others
+  (`guest-dlls/ntdll/src/ntbase`), or answers a refusal itself.
+
+## M11 gdi32's regions, paths, palettes and fonts (P10, D1310)
+
+No new NT call. `GDI_DC` (109) and `GDI_TEXT` (101) have more selectors
+(`nt_types::window::gdi_ext`). A coordinate, count or flag is the low half of
+its slot; FLOATs travel as their bits; `XFORM`, `RGNDATA`, `PALETTEENTRY`,
+`POINT` and `COLORADJUSTMENT` in guest memory are Windows' own layouts. "OK"
+marks a value that has `gdi_dc::OK` (bit 32) set on success.
+
+| `GDI_DC` | arguments |
+|---|---|
+| 51 LP_TO_DP | `[hdc, points*, count]`, in place |
+| 52 MODIFY_WORLD | `[hdc, mode, xform*]` |
+| 53 GET_TRANSFORM | `[hdc, which, xform*]`: `which` is 0x203 world to page, 0x304 page to device, 0x204 world to device, 0x402 device to world |
+| 54 COMBINE_XFORM | `[out*, a*, b*]`: `a`, then `b` |
+| 55 POLY_RGN | `[points*, counts*, polygons, mode]`: the region |
+| 56 SET_RECT_RGN | `[hrgn, l, t, r, b]` |
+| 57 OFFSET_RGN | `[hrgn, x, y]`: the region's type |
+| 58 EQUAL_RGN | `[a, b]` |
+| 59 RECT_IN_RGN | `[hrgn, l, t, r, b]` |
+| 60 RGN_DATA | `[hrgn, size, data*]`: the size, or the bytes written |
+| 61 EXT_RGN | `[xform*, size, data*]`: the region |
+| 62 OFFSET_CLIP | `[hdc, x, y]`: the clip's type |
+| 63 RANDOM_RGN | `[hdc, hrgn, which]`: OK, 1 or 0 |
+| 64 SET_META | `[hdc]`: the region's type |
+| 65 NEAREST_COLOR | `[hdc, color]`: OK, the colour |
+| 66 BOUNDS | `[hdc, set, rect*, flags]`: the flags |
+| 67 COLOR_ADJUST | `[hdc, adjustment*, set]` |
+| 68 VALUE | `[hdc, which, set, value]`: OK, the value before; `which` is 0 the arc direction, 1 the miter limit, 2 the character extra, 3 the mapper flags; 4 the justification, only set, whose number of breaks is one more argument |
+| 69 PATH | `[hdc, op, mode]`: `op` is 0 begin, 1 end, 2 abort, 3 close the figure, 4 flatten, 5 widen, 6 stroke, 7 fill, 8 both, 9 to a region, 10 to the clip |
+| 70 GET_PATH | `[hdc, points*, types*, count]`: OK, the points |
+| 71 BEZIER | `[hdc, points*, count, to]` |
+| 72 POLYLINE_TO | `[hdc, points*, count]` |
+| 73 POLY_DRAW | `[hdc, points*, types*, count]` |
+| 74 POLY_POLY | `[hdc, points*, counts*, polygons, closed]` |
+| 75 ARC_TO | `[hdc, l, t, r, b, x1, y1, x2, y2]` |
+| 76 ANGLE_ARC | `[hdc, x, y, radius, start, sweep]` |
+| 77 SET_PALETTE | `[hpal, start, count, entries*, animate]`: the entries set |
+| 78 RESIZE_PALETTE | `[hpal, count]` |
+| 79 NEAREST_INDEX | `[hpal, color]`: OK, the index |
+| 80 SET_BITMAP_BITS | `[hbitmap, count, bits*]`: the bytes used |
+| 81 BITMAP_DIMENSION | `[hbitmap, set, w, h, size*]` |
+| 82 DIB_PATTERN | `[info*, bits*, usage]`: the brush |
+| 83 PLG_BLT | `[dst, points*, src, sx, sy, sw, sh, mask, mx, my]` |
+
+| `GDI_TEXT` | arguments |
+|---|---|
+| 10 CHAR_WIDTHS | `[hdc, first, count, codes*, out*, kind]`: `count` numbers from `first` on, or at `codes`; `kind` has the bits 1 glyph indices, 2 `ABC` or `ABCFLOAT`, 4 FLOATs |
+| 11 KERNING | `[hdc, count, pairs*]`: the number of pairs |
+| 12 FONT_DATA | `[hdc, table, offset, buffer*, size]`: OK, the bytes |
+| 13 UNICODE_RANGES | `[hdc, set*]`: the size of the GLYPHSET |
+| 14 FACE | `[hdc, buffer*, capacity]`: UTF-16 units with the NUL |
+| 15 CHARSET | `[hdc, signature*]`: OK, the character set |
+| 16 ADD_MEMORY | `[data*, size, count*]`: the handle |
+| 17 REMOVE_MEMORY | `[handle]` |
+| 18 ADD_FILE | `[path*, units, flags, data*, size]`: the faces added |
+| 19 REMOVE_FILE | `[path*, units, flags]` |
+| 20 EXTENT_GLYPHS | `[hdc, glyphs*, count, max_extent, fit*, dx*, size*]` |

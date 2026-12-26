@@ -1156,6 +1156,18 @@ K32InitializeProcessForWsWatch = k32_K32InitializeProcessForWsWatch
 K32QueryWorkingSet = k32_K32QueryWorkingSet
 K32QueryWorkingSetEx = k32_K32QueryWorkingSetEx
 Toolhelp32ReadProcessMemory
+CheckTokenMembershipEx = k32_CheckTokenMembershipEx
+AddIntegrityLabelToBoundaryDescriptor = k32_AddIntegrityLabelToBoundaryDescriptor
+AddSIDToBoundaryDescriptor = k32_AddSIDToBoundaryDescriptor
+ClosePrivateNamespace = k32_ClosePrivateNamespace
+CreateBoundaryDescriptorA = k32_CreateBoundaryDescriptorA
+CreateBoundaryDescriptorW = k32_CreateBoundaryDescriptorW
+CreatePrivateNamespaceA = k32_CreatePrivateNamespaceA
+CreatePrivateNamespaceW = k32_CreatePrivateNamespaceW
+DeleteBoundaryDescriptor = k32_DeleteBoundaryDescriptor
+OpenPrivateNamespaceA = k32_OpenPrivateNamespaceA
+OpenPrivateNamespaceW = k32_OpenPrivateNamespaceW
+AddResourceAttributeAce = k32_AddResourceAttributeAce
 ; P06 (D1279): the calendar functions, kernel32's own (calendar.rs).
 AdjustCalendarDate
 CompareCalendarDates

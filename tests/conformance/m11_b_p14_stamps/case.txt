@@ -1,0 +1,10 @@
+# M11, D1318 (tests/guest-progs/m11_b_p14_stamps.c):
+# class, user type, format and convert bit in an object's storage; classes
+# and texts in streams.
+# Self-checking: it must exit 0 (D49). Rules that D1318 marks inferred are
+# checked as minwine's own answers.
+exe = m11_b_p14_stamps.exe
+since = M11
+oracle = no
+profiles = no-display
+timeout-seconds = 60

@@ -7,7 +7,7 @@ const SCRATCH: u64 = 0x10_0000;
 const SCRATCH_LEN: u64 = 0x1_0000;
 const IOSB32: u64 = 0x2_0000;
 const BUF: u64 = 0x3_0000;
-const OUT: u64 = 0x4_0000;
+pub(super) const OUT: u64 = 0x4_0000;
 /// Named slots past [`OUT`]: an x86 `OBJECT_ATTRIBUTES`, a size, and the
 /// x86 return lengths.
 const OA_AT: u64 = OUT + 0x40;
@@ -16,7 +16,7 @@ const RET_AT: u64 = OUT + 0x100;
 const RET8_AT: u64 = OUT + 8;
 const RET_FAR: u64 = OUT + 0x800;
 
-const CTX: Ctx = Ctx {
+pub(super) const CTX: Ctx = Ctx {
     scratch: SCRATCH,
     scratch_len: SCRATCH_LEN,
     peb64: 0x7F00_0000,
@@ -26,7 +26,7 @@ const CTX: Ctx = Ctx {
     fs_redirect: true,
 };
 
-fn mem() -> VecMemory {
+pub(super) fn mem() -> VecMemory {
     let m = VecMemory::new();
     m.map(SCRATCH, SCRATCH_LEN as usize);
     m.map(IOSB32, 8);
@@ -35,7 +35,7 @@ fn mem() -> VecMemory {
     m
 }
 
-fn rd(m: &VecMemory, at: u64, n: usize) -> Vec<u8> {
+pub(super) fn rd(m: &VecMemory, at: u64, n: usize) -> Vec<u8> {
     let mut b = vec![0u8; n];
     m.read(at, &mut b).unwrap();
     b
@@ -45,7 +45,7 @@ fn write_call(iosb: u64) -> RawCall {
     RawCall::new(Sysno::NtWriteFile, &[Handle::STD_OUTPUT.0, 0, 0, 0, iosb, BUF, 5, 0, 0])
 }
 
-fn tr(nr: Sysno, args: &[u64], m: &VecMemory) -> Result<Translated, NtStatus> {
+pub(super) fn tr(nr: Sysno, args: &[u64], m: &VecMemory) -> Result<Translated, NtStatus> {
     translate(nr, &RawCall::new(nr, args), &CTX, m)
 }
 
@@ -331,8 +331,8 @@ fn restricting_sids_are_token_groups() {
     // Asked for the length alone, the handler sees no room.
     let t = tr(Sysno::NtQueryInformationToken, &[0x44, 11, 0, 0, RET_FAR], &m).unwrap();
     assert_eq!((t.call.args[2], t.call.args[3]), (0, 0));
-    // `TokenGroupsAndPrivileges` is another shape.
-    let e = tr(Sysno::NtQueryInformationToken, &[0x44, 13, OUT, 0x40, RET_FAR], &m).unwrap_err();
+    // `TokenAccessInformation` is another shape.
+    let e = tr(Sysno::NtQueryInformationToken, &[0x44, 22, OUT, 0x40, RET_FAR], &m).unwrap_err();
     assert_eq!(e, NtStatus::NOT_IMPLEMENTED);
 }
 

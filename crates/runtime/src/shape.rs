@@ -383,7 +383,8 @@ impl<H: Host> Runtime<H> {
             let _ = self.redraw_one(hwnd, None, RDW_INVALIDATE | RDW_ERASE | RDW_FRAME | RDW_ALLCHILDREN);
             if let Some((p, b)) = before {
                 let a = after.map_or_else(Region::new, |(_, a)| a);
-                let uncovered = b.subtract(&a);
+                // Past the limit (D1310) all it covered is redrawn.
+                let uncovered = b.subtract(&a).unwrap_or(b);
                 if !uncovered.is_empty() {
                     let _ = self.redraw_one(p, Some(&uncovered), RDW_INVALIDATE | RDW_ERASE);
                 }

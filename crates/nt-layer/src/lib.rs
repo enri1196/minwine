@@ -445,8 +445,8 @@ pub struct NtLayer {
     serving: Arc<Serving>,
     /// The children this process created, in creation order (D278).
     children: Vec<std::sync::Weak<process::ChildProcess>>,
-    /// The process token's privileges (D798).
-    pub(crate) privileges: tokens::Privileges,
+    /// The process's token (D798, D1300).
+    pub(crate) tokens: tokens::Tokens,
     /// The process token is an elevated one (D1138).
     elevated: bool,
     /// The job this process is in (D798): the children it creates join it.
@@ -580,7 +580,7 @@ impl NtLayer {
             exiting: None,
             serving: Arc::default(),
             children: Vec::new(),
-            privileges: tokens::Privileges::default(),
+            tokens: tokens::Tokens::default(),
             elevated: false,
             own_job: None,
             settings: procinfo::Settings::default(),
@@ -650,24 +650,34 @@ impl NtLayer {
         threads::queue_apc(self, ctx, thread, apc)
     }
 
+    /// [`Self::queue_user_apc`] with a reserve object, whose APC's source
+    /// [`Self::check_apc_reserve`] gave: one still queued is not queued again.
+    /// `STATUS_INVALID_PARAMETER_2` for that is inferred from what phnt has
+    /// for a completion packet (D1301).
+    pub fn queue_reserved_apc(
+        &mut self,
+        ctx: &CallCtx,
+        thread: Handle,
+        source: u64,
+        apc: threads::UserApc,
+    ) -> Result<(), NtStatus> {
+        threads::queue_reserved_apc(self, ctx, thread, source, apc)
+    }
+
     /// `NtQueueApcThreadEx`'s `UserApcReserveHandle` (D349, apc-ex probe
     /// run r2), after the thread's own checks: NULL queues as
     /// `NtQueueApcThread` does; `QUEUE_USER_APC_FLAGS_SPECIAL_USER_APC` (1)
     /// asks for an APC that interrupts a running thread, which minwine cannot
-    /// do (`STATUS_NOT_SUPPORTED`); anything else must be a reserve object,
-    /// of which minwine makes none: a handle that names nothing is
-    /// `STATUS_INVALID_HANDLE`, any other object or pseudo handle
+    /// do (`STATUS_NOT_SUPPORTED`); anything else must be a reserve object
+    /// for an APC (D1301), whose APC's source is given: a handle that names
+    /// nothing is `STATUS_INVALID_HANDLE`, any other object or pseudo handle
     /// `STATUS_OBJECT_TYPE_MISMATCH`.
-    pub fn check_apc_reserve(&mut self, ctx: &CallCtx, thread: Handle, reserve: u64) -> Result<(), NtStatus> {
+    pub fn check_apc_reserve(&mut self, ctx: &CallCtx, thread: Handle, reserve: u64) -> Result<Option<u64>, NtStatus> {
         threads::check_apc_target(self, ctx, thread)?;
         match reserve {
-            0 => Ok(()),
+            0 => Ok(None),
             1 => Err(NtStatus::NOT_SUPPORTED),
-            r if Handle(r).is_pseudo() => Err(NtStatus::OBJECT_TYPE_MISMATCH),
-            r => {
-                self.handles.get(Handle(r))?;
-                Err(NtStatus::OBJECT_TYPE_MISMATCH)
-            }
+            r => base::reserve::apc_source(self, Handle(r)).map(Some),
         }
     }
 
@@ -814,6 +824,7 @@ impl NtLayer {
     /// Not reachable from guest calls.
     pub fn set_elevated(&mut self, elevated: bool) {
         self.elevated = elevated;
+        tokens::forget(self);
     }
 
     /// Whether the process token is an elevated one (D1138).
@@ -1710,7 +1721,7 @@ impl NtLayer {
                 tokens::open(self, process, access, attributes, handle_out)
             }
             NtRequest::QueryInformationToken { token, class, buffer, length, return_length } => {
-                tokens::query(self, token, class, buffer.addr(), length, return_length)
+                tokens::query(self, ctx, token, class, buffer.addr(), length, return_length)
             }
             NtRequest::QuerySystemInformation { class, buffer, length, return_length }
                 if class == nt_types::memory::SYSTEM_PROCESS_INFORMATION =>
@@ -1812,6 +1823,11 @@ impl NtLayer {
             NtRequest::OpenThreadToken { thread, access, open_as_self: _, attributes, handle_out } => {
                 tokens::open_thread(self, ctx, thread, access, attributes, handle_out)
             }
+            NtRequest::Token(r) => tokens::dispatch(self, ctx, r),
+            NtRequest::Base(r) => match threads::control::split(base::dispatch(self, ctx, r)) {
+                Ok(r) => r,
+                Err(op) => return Handled::Block(Blocking::Thread(op)),
+            },
             NtRequest::ImpersonateThread { server, client, level } => {
                 tokens::impersonate_thread(self, ctx, server, client, level)
             }
@@ -2047,6 +2063,13 @@ impl NtLayer {
             self.registry.closing(k);
             registry::hivefile::closed(self, k);
         }
+        // The last handle of a base object may undo what was done with it
+        // (D1301).
+        if let Object::Base(o) = &e.object
+            && !self.handles.contains_base(o)
+        {
+            base::closing(self, o);
+        }
         // The last handle of a socket wakes the calls waiting on it with
         // WSAEINTR (D749 item 3).
         if let Object::Socket(s) = &e.object
@@ -2073,6 +2096,8 @@ impl NtLayer {
             }
             // A named pipe end stops serving at once (D284).
             named::closing(f);
+            // And a mailslot (D1301).
+            base::mailslot::closing(self, f);
             // A watched directory's waiting requests end with
             // STATUS_NOTIFY_CLEANUP (D297).
             dirnotify::closing(f);
@@ -2248,6 +2273,19 @@ impl NtLayer {
         if access & acc::MAXIMUM_ALLOWED != 0 {
             access = (access & !acc::MAXIMUM_ALLOWED) | acc::FILE_ALL_ACCESS;
         }
+        // Only a file or directory of the drives keeps extended attributes
+        // (D1301).
+        let ea = if cf.ea.is_empty() { None } else { Some(base::ea::list(&cf.ea).map_err(|(s, _)| s)?) };
+        if ea.is_some() {
+            let object = &cf.object;
+            let name = object.name.as_deref().unwrap_or_default();
+            let pipe = named::absolute_pipe_name(name).is_some() || base::mailslot::absolute_name(name).is_some();
+            let under = object.root == Handle::NULL
+                || matches!(&self.handles.get(object.root)?.object, Object::File(f) if f.is_dir);
+            if pipe || !under {
+                return Err(NtStatus::EAS_NOT_SUPPORTED);
+            }
+        }
         let by_id = if o & opt::FILE_OPEN_BY_FILE_ID != 0 { Some(self.id_target(&cf)?) } else { None };
         // Relative to a pipe end or the pipe root (D282): the client end of
         // an anonymous pipe, or a named pipe (D284).
@@ -2265,6 +2303,14 @@ impl NtLayer {
             let name = name.to_vec();
             return named::open_client(self, &cf, &name, access);
         }
+        // The client end of a mailslot (D1301).
+        if by_id.is_none()
+            && cf.object.root == Handle::NULL
+            && let Some(name) = cf.object.name.as_deref().and_then(base::mailslot::absolute_name)
+        {
+            let name = name.to_vec();
+            return base::mailslot::open(self, &cf, &name, access);
+        }
         // A file reopened through its own handle (ReOpenFile, D833): its
         // current name, and the identity the new open must find there.
         // An open by file id (D1120) finds the file the same way.
@@ -2279,8 +2325,13 @@ impl NtLayer {
         };
 
         let (object, information) = match path {
-            NtPath::NullDevice => (Object::NullDevice, nt_types::file::created::FILE_OPENED),
-            NtPath::NamedPipeRoot => (Object::NamedPipeRoot, nt_types::file::created::FILE_OPENED),
+            path if ea.is_some() && !matches!(path, NtPath::File { .. }) => return Err(NtStatus::EAS_NOT_SUPPORTED),
+            NtPath::NullDevice => {
+                (Object::NullDevice(crate::handles::DeviceFile::new()), nt_types::file::created::FILE_OPENED)
+            }
+            NtPath::NamedPipeRoot => {
+                (Object::NamedPipeRoot(crate::handles::DeviceFile::new()), nt_types::file::created::FILE_OPENED)
+            }
             // Every disposition opens it; Information is 0 (D575 item 2).
             NtPath::CngDevice => (cng::open(access, o)?, 0),
             // Any disposition and share mode (D651 item 2); Information 0,
@@ -2319,7 +2370,9 @@ impl NtLayer {
                     non_directory: o & opt::FILE_NON_DIRECTORY_FILE != 0,
                     read: access & (acc::FILE_READ_DATA | acc::FILE_EXECUTE) != 0,
                     write: access & (acc::FILE_WRITE_DATA | acc::FILE_APPEND_DATA) != 0,
-                    keep_name: access & acc::DELETE != 0,
+                    // The file made is deleted again when its extended
+                    // attributes cannot be stored.
+                    keep_name: access & acc::DELETE != 0 || ea.is_some(),
                 };
                 // Every open of a file of the drives is in the prefix's share
                 // catalog, or fails (D293, D294 point 4).
@@ -2412,6 +2465,21 @@ impl NtLayer {
                         let _ = sys::fs::set_sparse(std::os::fd::AsFd::as_fd(&opened.file), false);
                     }
                 }
+                if opened.information == nt_types::file::created::FILE_OPENED {
+                    if o & opt::FILE_NO_EA_KNOWLEDGE != 0 && base::ea::needs_knowledge(&opened.file) {
+                        return Err(NtStatus::ACCESS_DENIED);
+                    }
+                } else if let Err(s) = base::ea::made(&opened.file, opened.information, ea.as_deref()) {
+                    if opened.information == nt_types::file::created::FILE_CREATED
+                        && let Some(path) = opened.host.as_ref().and_then(crate::share::host_path)
+                    {
+                        let path = std::path::PathBuf::from(
+                            <std::ffi::OsString as std::os::unix::ffi::OsStringExt>::from_vec(path),
+                        );
+                        let _ = if opened.is_dir { std::fs::remove_dir(path) } else { std::fs::remove_file(path) };
+                    }
+                    return Err(s);
+                }
                 // A file this call made gets its read-only attribute now;
                 // the handle keeps the access it was opened with, as on
                 // Windows.
@@ -2432,7 +2500,8 @@ impl NtLayer {
                     | opt::FILE_SYNCHRONOUS_IO_NONALERT
                     | opt::FILE_DELETE_ON_CLOSE;
                 let io = self.io_locks.for_key((meta.dev(), meta.ino()));
-                let mut object = FileObject::new(opened.file, path, opened.is_dir, o & kept, opened.host);
+                let host = opened.host.filter(|_| ea.is_none() || access & acc::DELETE != 0);
+                let mut object = FileObject::new(opened.file, path, opened.is_dir, o & kept, host);
                 object.overlay = opened.overlay;
                 object.opened_access = access;
                 object.share_access = cf.share_access;
@@ -2520,6 +2589,7 @@ mod tests;
 
 pub mod accels;
 pub mod atoms;
+pub mod base;
 pub mod clipboard;
 pub mod cursors;
 pub mod dinput;

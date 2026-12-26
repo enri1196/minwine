@@ -128,7 +128,7 @@ const LISTENING: u32 = 1;
 const CONNECTED: u32 = 2;
 const DISCONNECTED: u32 = 3;
 
-fn host(e: &std::io::Error) -> NtStatus {
+pub(crate) fn host(e: &std::io::Error) -> NtStatus {
     match e.raw_os_error() {
         Some(23 | 24) => NtStatus::TOO_MANY_OPENED_FILES,
         Some(13 | 1 | 30) => NtStatus::ACCESS_DENIED,
@@ -815,7 +815,7 @@ pub fn key(name: &[u16]) -> String {
     format!("{h:032x}")
 }
 
-fn starts_with_fold(name: &[u16], prefix: &str) -> bool {
+pub(crate) fn starts_with_fold(name: &[u16], prefix: &str) -> bool {
     name.len() >= prefix.len()
         && name.iter().zip(prefix.encode_utf16()).all(|(&a, b)| rtl::case::upcase(a) == rtl::case::upcase(b))
 }
@@ -1928,8 +1928,8 @@ pub(crate) fn prepare_wait(
         return Err(NtStatus::OBJECT_TYPE_MISMATCH);
     }
     match &b.handles.get(h)?.object {
-        Object::NamedPipeRoot => {}
-        Object::File(_) | Object::StdStream(_) | Object::NullDevice | Object::CngDevice(_) | Object::Console(_) => {
+        Object::NamedPipeRoot(_) => {}
+        Object::File(_) | Object::StdStream(_) | Object::NullDevice(_) | Object::CngDevice(_) | Object::Console(_) => {
             return Err(NtStatus::INVALID_PARAMETER);
         }
         _ => return Err(NtStatus::OBJECT_TYPE_MISMATCH),

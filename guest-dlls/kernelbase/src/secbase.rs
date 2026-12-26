@@ -6,7 +6,6 @@
 //! into the last error. A bad pointer faults, as in ntdll.
 
 use guest_common::ptr::{self, GuestPtr};
-use nt_types::abi::ObjectBasicInformation;
 use nt_types::file::pipe::FSCTL_PIPE_IMPERSONATE;
 use nt_types::{Handle, NtStatus, Ptr, SPtr, wide, wide_s};
 use rtl::{descriptor, sid};
@@ -17,7 +16,6 @@ use crate::imports::{self, HeapBlock};
 const INVALID_DATA: u32 = 13;
 const INVALID_PARAMETER: u32 = 87;
 const INSUFFICIENT_BUFFER: u32 = 122;
-const ACCESS_DENIED: u32 = 5;
 const NON_ACCOUNT_SID: u32 = 1257;
 const NON_DOMAIN_SID: u32 = 1258;
 const INVALID_SID: u32 = 1337;
@@ -319,8 +317,7 @@ const TOKEN_TYPE: u32 = 8;
 const TOKEN_IMPERSONATION_LEVEL: u32 = 9;
 const TOKEN_RESTRICTED_SIDS: u32 = 11;
 const TOKEN_PRIMARY: u32 = 1;
-/// `TOKEN_DUPLICATE`, `SecurityImpersonation`.
-const TOKEN_DUPLICATE: u32 = 2;
+/// `SecurityImpersonation`.
 const SECURITY_IMPERSONATION: u32 = 2;
 
 /// `BOOL SetThreadToken(PHANDLE Thread, HANDLE Token)`: NULL `Thread` is the
@@ -341,30 +338,23 @@ fn token_number(token: u64, class: u32) -> Result<u32, u32> {
     if NtStatus(s).is_success() { Ok(v) } else { Err(s) }
 }
 
-/// The rights of handle `h`.
-fn granted(h: u64) -> Result<u32, u32> {
-    const OBJECT_BASIC_INFORMATION: u32 = 0;
-    let mut info = ObjectBasicInformation::default();
-    let (at, size) = (ptr::addr_of(&mut info), size_of::<ObjectBasicInformation>() as u32);
-    let s = imports::NtQueryObject(h, OBJECT_BASIC_INFORMATION, at, size, 0);
-    if NtStatus(s).is_success() { Ok(info.granted_access) } else { Err(s) }
-}
-
 /// An impersonation token is given to the thread as it is; below
 /// `SecurityImpersonation` it is `ERROR_BAD_IMPERSONATION_LEVEL` (Learn; the
 /// code is inferred). A primary token's handle needs `TOKEN_QUERY` and
-/// `TOKEN_DUPLICATE` (Learn). Windows then duplicates it; every token here is
-/// the prefix's one user, so the thread impersonates its own process
-/// (`ImpersonateSelf`), which gives the same identity.
+/// `TOKEN_DUPLICATE`: the thread gets an impersonation token made of it
+/// (Learn).
 #[unsafe(no_mangle)]
 pub extern "system" fn ImpersonateLoggedOnUser(token: SPtr) -> u32 {
     let h = wide_s(token);
     match token_number(h, TOKEN_TYPE) {
         Err(s) => bool_of(s),
-        Ok(TOKEN_PRIMARY) => match granted(h) {
+        Ok(TOKEN_PRIMARY) => match crate::tokens::to_impersonate(token, SECURITY_IMPERSONATION) {
             Err(s) => bool_of(s),
-            Ok(a) if a & TOKEN_DUPLICATE == 0 => fail(ACCESS_DENIED),
-            Ok(_) => crate::security::ImpersonateSelf(SECURITY_IMPERSONATION),
+            Ok(copy) => {
+                let done = SetThreadToken(0, copy as SPtr);
+                crate::base::close(copy);
+                done
+            }
         },
         Ok(_) => match token_number(h, TOKEN_IMPERSONATION_LEVEL) {
             Err(s) => bool_of(s),

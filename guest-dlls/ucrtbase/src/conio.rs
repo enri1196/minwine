@@ -591,7 +591,7 @@ fn vcprintf_with<C: Unit>(state: State, format: u64, va: u64, cfg: &Config) -> i
         return fail_in(state, -1);
     }
     locked(|| {
-        let mut env = GuestEnv::new(va);
+        let mut env = GuestEnv::new_in(State::App, va);
         if C::WIDE {
             let mut sink = WideSink { buf: [0; 256], n: 0, failed: false };
             let r = printf::format::<u16, _, _>(format, &mut env, &mut sink, cfg);
