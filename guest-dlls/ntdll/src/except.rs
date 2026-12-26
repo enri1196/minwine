@@ -1669,7 +1669,10 @@ extern "system" fn tls_callback_handler(record: u64, frame: u64, context: u64, _
         line[n..n + part.len()].copy_from_slice(part);
         n += part.len();
     }
-    stubs::minwine_log(&line[..n]);
+    // A debugger's own breakpoint is no callback's (D1326).
+    if !ptr::is_guarded_break(nt_types::wide(field!(r, ExceptionRecord.exception_address).read())) {
+        stubs::minwine_log(&line[..n]);
+    }
     RtlUnwindEx(frame, ptr::tls_callback_done(), record, 0, context, 0);
     disp::CONTINUE_SEARCH
 }

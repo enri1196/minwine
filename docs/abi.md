@@ -286,6 +286,13 @@ a retired number stays as a `reserved (retired <name>)` row.
 | 249 | NtOpenSession | Broker | 3 |
 | 250 | NtNotifyChangeSession | Broker | 8 |
 | 251 | NtAcquireProcessActivityReference | Broker | 3 |
+| 260 | NtCreateDebugObject | Broker | 4 |
+| 261 | NtDebugActiveProcess | Broker | 2 |
+| 262 | NtDebugContinue | Broker | 3 |
+| 263 | NtRemoveProcessDebug | Broker | 2 |
+| 264 | NtSetInformationDebugObject | Broker | 5 |
+| 265 | NtWaitForDebugEvent | Broker | 4 |
+| 266 | MinwineDebugReport | Local | 3 |
 
 Number 162 (`MinwineSteam`, D787) is retired (D837): it is not in the
 table, decodes as unknown, and is never reused.
@@ -2136,7 +2143,7 @@ guests.
   `SOCK_SEQPACKET` socketpair carries a 32-byte hello (`MWBOOT\0\1`, protocol
   version 2 since D328, 3 since D651, 4 since D655, 5 since D662, 6 since D674, 7 since D837, descriptor count, metadata length) with `SCM_RIGHTS`
   descriptors in batches of at most 253; descriptor 0 is a memfd sealed with
-  `SHRINK|GROW|WRITE|SEAL` holding the metadata (`MWBOOTMD`, version 9 since D1301,
+  `SHRINK|GROW|WRITE|SEAL` holding the metadata (`MWBOOTMD`, version 9 since D1301, 10 since D1326,
   tagged critical sections: process ids and flags (since D662 the child's
   initial `ConsoleFlags`, bit 0 only, after the thread flags), image, command line,
   environment, current directory, prefix, standard handles, family, handle
@@ -2144,7 +2151,9 @@ guests.
   data, section 11, "M9 CreateProcess" below; since D837 the host setup,
   section 12 `HOST`: a `u32` count and that many extension ids, then a
   `u32` count of export redirects, each two UTF-16 paths (a `u32` unit
-  count, then the units), the module's and the target's), descriptor 1 the family
+  count, then the units), the module's and the target's; since D1326 the
+  debugger the child comes to, section 13 `DEBUG`: the debugger's Windows and
+  host process ids, `u32`, and a `u64` nonce), descriptor 1 the family
   arena, the rest one per file object,
   directory or section backing. The child answers `MWBOOTOK` and an
   NTSTATUS. Strings are UTF-16 units copied as they are (lossless). The
@@ -2172,9 +2181,10 @@ guests.
   handle does not transfer.
 - **The family arena (D272, D276, D277; `crates/nt-layer/src/family.rs`).**
   Since D537 it is the prefix object region, `<prefix>/run/objects`
-  (`MWFAMLY9`, layout version 9: a member slot's word 16 is its creator's
-  Windows process id, 0 for a root, not the creator's slot, which another
-  process may have by then; header words 160 to 184 (D1067) hold
+  (`MWFAMLYA`, layout version 10: since D1326 a table names the debugger of
+  each member, "M11 debugging" below; since 9 a member slot's word 16 is its
+  creator's Windows process id, 0 for a root, not the creator's slot, which
+  another process may have by then; header words 160 to 184 (D1067) hold
   the marks of the member, object, waiter, association, name, window and
   posted-record tables, the end of the part in use, where every walk of the
   table stops; since D655 a member slot is 40 bytes, its
@@ -7601,3 +7611,32 @@ marks a value that has `gdi_dc::OK` (bit 32) set on success.
 | 18 ADD_FILE | `[path*, units, flags, data*, size]`: the faces added |
 | 19 REMOVE_FILE | `[path*, units, flags]` |
 | 20 EXTENT_GLYPHS | `[hdc, glyphs*, count, max_extent, fit*, dx*, size*]` |
+
+## M11 debugging (P18, D1326)
+
+- **Calls 260 to 265** are phnt's debug object calls. `NtWaitForDebugEvent`
+  answers the x64 `DBGUI_WAIT_STATE_CHANGE` (184 bytes) for either width; the
+  32-bit ntdll gives its caller the x86 one.
+- **`MinwineDebugReport` (266)** `(EXCEPTION_RECORD *, CONTEXT *, flags)`: ntdll's
+  exception dispatcher tells the debugger of an exception and waits until it is
+  continued. Flags: bit 0 the first chance; bit 1 the thread is past the `INT3`
+  that raised it. `DBG_CONTINUE`: the thread goes on with the context, which the
+  debugger may have changed; anything else: it was not dealt with. ntdll calls it
+  only when bit `DEBUGGED` of `minwine_flags` in `KUSER_SHARED_DATA` is set.
+- **`minwine_debug_string`** `(code, ULONG_PTR *parameters, count)`: a private
+  export of ntdll for kernelbase's `OutputDebugString`: TRUE if a debugger took
+  the string.
+- **`ThreadWow64Context` (29)** of `NtQueryInformationThread` and
+  `NtSetInformationThread`: a `WOW64_CONTEXT` of a 32-bit debuggee's thread. Any
+  other thread is `STATUS_NOT_IMPLEMENTED`.
+- **`TEB.DbgSsReserved`**: `[1]` is the thread's debug object, `[0]` kernelbase's
+  list of the handles that came with events.
+- **The connection** (`crates/nt-layer/src/debug/wire.rs`). The debugger listens
+  on the abstract stream socket `minwine-debug-<its host pid>-<nonce, 16 hexadecimal
+  digits>`, takes peers of its own user only, and has one connection for each
+  debuggee. A frame is a 64-byte head (`u32` operation, `u32` thread id or status,
+  `u32` data length, 4 unused bytes, six `u64` arguments) and at most 1 MiB of data.
+- **The debuggers' table** of the family arena has an entry for each member: a bell
+  its owner thread sleeps on, a state (0 none, 1 asked to come, 2 debugged and its
+  children too, 3 debugged alone) and the debugger's Windows and host process ids
+  and nonce.

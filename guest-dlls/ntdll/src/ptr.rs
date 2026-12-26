@@ -248,6 +248,11 @@ mod x64 {
         unsafe { minwine_call_tls_callback(DbgBreakPoint, 0, 0, 0) }
     }
 
+    /// Is `address` [`guarded_break`]'s breakpoint?
+    pub fn is_guarded_break(address: u64) -> bool {
+        address == DbgBreakPoint as *const () as usize as u64
+    }
+
     /// The caller's context (D1326). Always inlined, so that it is that of the
     /// function that calls this.
     #[inline(always)]
