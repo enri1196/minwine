@@ -265,23 +265,23 @@ pub fn file_name<H: Host>(
 /// `MemoryMappedFilenameInformation`'s answer: the path `units`, behind its
 /// `UNICODE_STRING`.
 pub(crate) fn name_answer(mem: &dyn GuestMemory, units: &[u16], a: Answer) -> Result<NtStatus, NtStatus> {
-        let bytes = u16::try_from(2 * units.len()).ok().filter(|n| *n < u16::MAX - 1).ok_or(NtStatus::NAME_TOO_LONG)?;
-        let needed = UNICODE_STRING + u64::from(bytes) + 2;
-        if a.length < needed {
-            if let Some(rl) = a.return_length {
-                mem.write_u64(rl.addr(), needed)?;
-            }
-            let short = a.length < UNICODE_STRING;
-            return Err(if short { NtStatus::INFO_LENGTH_MISMATCH } else { NtStatus::BUFFER_OVERFLOW });
+    let bytes = u16::try_from(2 * units.len()).ok().filter(|n| *n < u16::MAX - 1).ok_or(NtStatus::NAME_TOO_LONG)?;
+    let needed = UNICODE_STRING + u64::from(bytes) + 2;
+    if a.length < needed {
+        if let Some(rl) = a.return_length {
+            mem.write_u64(rl.addr(), needed)?;
         }
-        let mut data = to_bytes(&UnicodeString {
-            length: bytes,
-            maximum_length: bytes + 2,
-            buffer: BuffPtr::new(a.buffer + UNICODE_STRING),
-        });
-        data.extend(units.iter().flat_map(|u| u.to_le_bytes()));
-        data.extend([0, 0]);
-        Ok(a.reply(mem, NtStatus::SUCCESS, data, needed))
+        let short = a.length < UNICODE_STRING;
+        return Err(if short { NtStatus::INFO_LENGTH_MISMATCH } else { NtStatus::BUFFER_OVERFLOW });
+    }
+    let mut data = to_bytes(&UnicodeString {
+        length: bytes,
+        maximum_length: bytes + 2,
+        buffer: BuffPtr::new(a.buffer + UNICODE_STRING),
+    });
+    data.extend(units.iter().flat_map(|u| u.to_le_bytes()));
+    data.extend([0, 0]);
+    Ok(a.reply(mem, NtStatus::SUCCESS, data, needed))
 }
 
 #[cfg(test)]

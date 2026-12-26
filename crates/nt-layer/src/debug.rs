@@ -150,7 +150,8 @@ impl DebugObject {
     }
 
     fn changed(&self, s: &State) {
-        let _ = if s.next().is_some() { self.engine.set_event(&self.ready) } else { self.engine.reset_event(&self.ready) };
+        let _ =
+            if s.next().is_some() { self.engine.set_event(&self.ready) } else { self.engine.reset_event(&self.ready) };
     }
 
     fn push(&self, link: &Arc<Link>, message: Message) {
@@ -219,24 +220,9 @@ impl DebugObject {
 /// A debug call that waits for a debuggee, without the NT layer's lock.
 #[derive(Debug)]
 pub enum DebugOp {
-    Wait {
-        object: Arc<DebugObject>,
-        tid: u32,
-        alertable: bool,
-        timeout: Timeout,
-        out: GuestPtr<WaitStateChange>,
-    },
-    Attach {
-        object: Arc<DebugObject>,
-        engine: Engine,
-        pid: u32,
-        member: MemberRef,
-        own_pid: u32,
-    },
-    Detach {
-        object: Arc<DebugObject>,
-        link: Arc<Link>,
-    },
+    Wait { object: Arc<DebugObject>, tid: u32, alertable: bool, timeout: Timeout, out: GuestPtr<WaitStateChange> },
+    Attach { object: Arc<DebugObject>, engine: Engine, pid: u32, member: MemberRef, own_pid: u32 },
+    Detach { object: Arc<DebugObject>, link: Arc<Link> },
     Thread(threads::ThreadOp),
 }
 
@@ -545,6 +531,12 @@ impl NtLayer {
     /// The debuggee `pid`, if this process debugs it.
     pub(crate) fn debuggee(&self, pid: u32) -> Option<Arc<Link>> {
         self.debug_objects.iter().filter_map(Weak::upgrade).find_map(|d| d.link(pid))
+    }
+
+    /// Every debuggee of this process.
+    fn debuggees(&self) -> impl Iterator<Item = Arc<Link>> {
+        let objects = self.debug_objects.iter().filter_map(Weak::upgrade);
+        objects.flat_map(|d| lock(&d.state).links.clone())
     }
 
     /// The debuggee behind the process handle `h`, whose memory or threads a

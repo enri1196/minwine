@@ -10,11 +10,13 @@ use core::sync::atomic::{AtomicU64, Ordering};
 
 use guest_common::field;
 use guest_common::ptr::{self, GuestPtr, addr_of, read_u32, write_ptr, write_u32, write_u64};
-#[cfg(not(target_arch = "x86"))]
-use nt_types::abi::Context;
 #[cfg(target_arch = "x86")]
 use nt_types::abi::Context32 as Context;
+#[cfg(not(target_arch = "x86"))]
+use nt_types::abi::{Context, Context32};
 use nt_types::abi::{ExceptionRecord, XmmSaveArea32, disposition as disp};
+#[cfg(not(target_arch = "x86"))]
+use nt_types::sync::thread as th;
 use nt_types::{Handle, NtStatus};
 
 use crate::base::{self, FALSE, TRUE, err};
@@ -186,15 +188,21 @@ pub extern "system" fn SetThreadContext(thread: SPtr, context: Ptr) -> u32 {
 }
 
 /// `BOOL Wow64GetThreadContext(HANDLE hThread, PWOW64_CONTEXT lpContext)`: in
-/// a 32-bit program `GetThreadContext` (D1191). A 64-bit program's own
-/// threads have no 32-bit registers, and it cannot reach another process's
-/// (D278): it gets [`no_wow64_context`].
+/// a 32-bit program `GetThreadContext` (D1191). A 64-bit program has it of the
+/// threads of a 32-bit program it debugs (D1326); no other thread it can reach
+/// has 32-bit registers: [`no_wow64_context`].
 #[unsafe(no_mangle)]
 pub extern "system" fn Wow64GetThreadContext(thread: SPtr, context: Ptr) -> u32 {
     #[cfg(target_arch = "x86")]
     return GetThreadContext(thread, context);
     #[cfg(not(target_arch = "x86"))]
-    no_wow64_context(thread, context)
+    {
+        let (class, size) = (th::WOW64_CONTEXT, size_of::<Context32>() as u32);
+        match NtStatus(imports::NtQueryInformationThread(nt_types::wide_s(thread), class, context, size, 0)) {
+            NtStatus::NOT_IMPLEMENTED => no_wow64_context(thread),
+            s => base::bool_of(s.to_raw()),
+        }
+    }
 }
 
 /// `BOOL Wow64SetThreadContext(HANDLE hThread, const WOW64_CONTEXT *lpContext)`:
@@ -205,14 +213,20 @@ pub extern "system" fn Wow64SetThreadContext(thread: SPtr, context: Ptr) -> u32 
     #[cfg(target_arch = "x86")]
     return SetThreadContext(thread, context);
     #[cfg(not(target_arch = "x86"))]
-    no_wow64_context(thread, context)
+    {
+        let (class, size) = (th::WOW64_CONTEXT, size_of::<Context32>() as u32);
+        match NtStatus(imports::NtSetInformationThread(nt_types::wide_s(thread), class, context, size)) {
+            NtStatus::NOT_IMPLEMENTED => no_wow64_context(thread),
+            s => base::bool_of(s.to_raw()),
+        }
+    }
 }
 
 /// The error of a 64-bit program's `Wow64GetThreadContext`: what a
 /// `GetThreadContext` of the thread fails with, else
 /// `ERROR_INVALID_PARAMETER` (inferred, D1191).
 #[cfg(not(target_arch = "x86"))]
-fn no_wow64_context(thread: SPtr, _context: Ptr) -> u32 {
+fn no_wow64_context(thread: SPtr) -> u32 {
     // No part is selected: the call only looks at the handle.
     let mut nothing = Context { context_flags: Context::AMD64, ..Context::default() };
     let s = imports::NtGetContextThread(nt_types::wide_s(thread), addr_of(&mut nothing));

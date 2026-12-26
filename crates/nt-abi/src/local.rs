@@ -1322,9 +1322,7 @@ pub fn decode(call: &RawCall, mem: &dyn GuestMemory) -> Result<LocalRequest, NtS
             granularity: a[6],
         }),
         Sysno::NtResetWriteWatch => Ok(LocalRequest::ResetWriteWatch { process: Handle(a[0]), base: a[1], size: a[2] }),
-        Sysno::MinwineDebugReport => {
-            Ok(LocalRequest::DebugReport { record: a[0], context: a[1], how: a[2] as u32 })
-        }
+        Sysno::MinwineDebugReport => Ok(LocalRequest::DebugReport { record: a[0], context: a[1], how: a[2] as u32 }),
         // D988: nothing is read here; the checks are the runtime's
         // (`runtime::local::read_virtual_memory`).
         Sysno::NtReadVirtualMemory => Ok(LocalRequest::ReadVirtualMemory {

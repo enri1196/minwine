@@ -131,16 +131,26 @@ fn nt_name(query: impl FnOnce(u64, u32) -> u32) -> Option<(HeapBlock, u64, u32)>
     Some((block, name.buffer.addr(), u32::from(name.length) / 2))
 }
 
-/// The name of the file mapped at `address`.
+/// The name of the file mapped at `address` of the calling process or of one
+/// it debugs (D1326).
 fn mapped_name(h: u64, address: u64) -> Option<(HeapBlock, u64, u32)> {
-    if let Err(e) = own_with(h, PROCESS_QUERY_INFORMATION) {
-        fail(e);
-        return None;
-    }
-    nt_name(|buffer, length| {
+    let of = match own_with(h, PROCESS_QUERY_INFORMATION) {
+        Ok(()) => u64::MAX,
+        Err(err::NOT_SUPPORTED) if granted(h) & PROCESS_QUERY_INFORMATION != 0 => h,
+        Err(e) => {
+            fail(e);
+            return None;
+        }
+    };
+    let name = nt_name(|buffer, length| {
         let class = MEMORY_MAPPED_FILENAME_INFORMATION;
-        imports::NtQueryVirtualMemory(u64::MAX, address, class, buffer, length.into(), 0)
-    })
+        imports::NtQueryVirtualMemory(of, address, class, buffer, length.into(), 0)
+    });
+    if of == h && name.is_none() && ptr::last_error() == err::INVALID_HANDLE {
+        // A process this one does not debug.
+        fail(err::NOT_SUPPORTED);
+    }
+    name
 }
 
 /// Copy `units` characters of `SIZE` bytes from `text` to `out` (`size`

@@ -295,7 +295,10 @@ fn a_debug_section_round_trips_and_is_checked() {
     b.debugger = Some(DebuggerPlace { pid: 8, host_pid: 0x1234, nonce: 0xFEDC_BA98_7654_3210 });
     let good = encode(&b);
     assert_eq!(decode(&good, 6).unwrap(), b);
-    let (sec, t) = { let s = sections(&good); (s.last().unwrap().0, s.last().unwrap().1) };
+    let (sec, t) = {
+        let s = sections(&good);
+        (s.last().unwrap().0, s.last().unwrap().1)
+    };
     assert_eq!(t, tag::DEBUG);
     let patch = |at: usize, v: &[u8]| {
         let mut m = good.clone();
@@ -549,7 +552,8 @@ fn header_versions_and_sections_are_checked() {
     assert_eq!(malformed(patch(8, &6u16.to_le_bytes())), "unsupported metadata version");
     assert_eq!(malformed(patch(8, &7u16.to_le_bytes())), "unsupported metadata version");
     assert_eq!(malformed(patch(8, &8u16.to_le_bytes())), "unsupported metadata version");
-    assert_eq!(malformed(patch(8, &10u16.to_le_bytes())), "unsupported metadata version");
+    assert_eq!(malformed(patch(8, &9u16.to_le_bytes())), "unsupported metadata version");
+    assert_eq!(malformed(patch(8, &11u16.to_le_bytes())), "unsupported metadata version");
     assert_eq!(malformed(patch(16, &1u64.to_le_bytes())), "length does not match");
     let secs = sections(&good);
     assert_eq!(secs.len(), 9);

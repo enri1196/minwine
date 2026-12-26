@@ -93,11 +93,8 @@ impl ThreadOp {
             }
             Then::Open(wanted) => {
                 let mut tids = m.data.as_chunks::<4>().0.iter().map(|&t| u32::from_le_bytes(t));
-                let found = if wanted.next {
-                    tids.filter(|&t| t > wanted.tid).min()
-                } else {
-                    tids.find(|&t| t == wanted.tid)
-                };
+                let found =
+                    if wanted.next { tids.filter(|&t| t > wanted.tid).min() } else { tids.find(|&t| t == wanted.tid) };
                 let missing = if wanted.next { NtStatus::NO_MORE_ENTRIES } else { NtStatus::INVALID_CID };
                 match found.ok_or(missing).and_then(|t| self.link.thread(t)) {
                     Ok(thread) => {
@@ -115,12 +112,7 @@ impl Found {
         let Found { thread, wanted } = self;
         let object = Object::Base(Arc::new(BaseObject::RemoteThread(thread)));
         let handle = b.handles.insert_entry(new_entry(object, wanted.access, wanted.attributes))?;
-        Ok(NtReply::Handle {
-            status: NtStatus::SUCCESS,
-            handle,
-            handle_out: wanted.handle_out,
-            extra: Vec::new(),
-        })
+        Ok(NtReply::Handle { status: NtStatus::SUCCESS, handle, handle_out: wanted.handle_out, extra: Vec::new() })
     }
 }
 
@@ -164,9 +156,7 @@ pub(crate) fn intercept(b: &NtLayer, r: &NtRequest) -> Option<Handled> {
         | NtRequest::Debug(DebugRequest::GetContext32 { thread, .. } | DebugRequest::SetContext32 { thread, .. }) => {
             thread_call(b, *thread, r)
         }
-        NtRequest::GetNextThread { process, thread, access, attributes, flags, handle_out }
-            if !process.is_pseudo() =>
-        {
+        NtRequest::GetNextThread { process, thread, access, attributes, flags, handle_out } if !process.is_pseudo() => {
             next_thread(b, *process, *thread, *access, *attributes, *flags, *handle_out)
         }
         NtRequest::Base(BaseRequest::SuspendProcess { process, resume }) if !process.is_pseudo() => {
@@ -270,12 +260,15 @@ fn ended(t: &RemoteThread, code: u32, r: &NtRequest) -> Result<NtReply, NtStatus
             let outputs = previous.map(|p| Output::u32(p, 0)).into_iter().collect();
             Ok(NtReply::Out { status: NtStatus::SUCCESS, outputs })
         }
-        NtRequest::GetContextThread { .. } | NtRequest::SetContextThread { .. } | NtRequest::Debug(_) => Err(NtStatus::UNSUCCESSFUL),
+        NtRequest::GetContextThread { .. } | NtRequest::SetContextThread { .. } | NtRequest::Debug(_) => {
+            Err(NtStatus::UNSUCCESSFUL)
+        }
         _ => Err(NtStatus::THREAD_IS_TERMINATING),
     }
 }
 
-/// `NtOpenThread` of thread `tid` of another process, `pid`: `None` if this
+/// `NtOpenThread` of thread `tid` of another process, `pid`, or with only the
+/// thread's id (`OpenThread`), which is unique in the prefix: `None` if this
 /// process does not debug it.
 pub(crate) fn open_thread(
     b: &NtLayer,
@@ -285,8 +278,12 @@ pub(crate) fn open_thread(
     attributes: u32,
     handle_out: GuestPtr<Handle>,
 ) -> Option<Handled> {
-    let link = b.debuggee(u32::try_from(pid).ok()?)?;
     let tid = u32::try_from(tid).ok()?;
+    let link = match u32::try_from(pid).ok()? {
+        0 if b.threads.find(tid).is_some() => return None,
+        0 => b.debuggees().find(|l| l.knows(tid))?,
+        pid => b.debuggee(pid)?,
+    };
     let access = th::with_implied(th::MAPPING.map(access));
     let wanted = Wanted { tid, next: false, access, attributes: attributes & OBJ_INHERIT, handle_out };
     Some(block(link, Message::new(op::THREADS, 0, &[]), Then::Open(wanted)))

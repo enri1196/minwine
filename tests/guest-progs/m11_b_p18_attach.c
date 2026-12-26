@@ -122,14 +122,15 @@ static void ends(BOOL kill) {
 
 /// The end of the whole debugger takes its debuggee along.
 static void debugger_dies(void) {
-    HANDLE pid = event_of("pid");
+    // Its own: the debuggee waits for `go_`.
+    HANDLE pid = event_of("pid"), end = event_of("end");
     check("middle", start("middle", 0));
     HANDLE map = CreateFileMappingA(INVALID_HANDLE_VALUE, NULL, PAGE_READWRITE, 0, 4096, EVENT_NAME "_map");
     volatile DWORD *view = MapViewOfFile(map, FILE_MAP_WRITE, 0, 0, 4096);
     check("middle-pid", WaitForSingleObject(pid, WAIT_MS) == WAIT_OBJECT_0);
     HANDLE inner = OpenProcess(SYNCHRONIZE | PROCESS_QUERY_INFORMATION, FALSE, *view);
     check("inner", inner != NULL);
-    SetEvent(go_);
+    SetEvent(end);
     is("middle-exit", finish(), 0);
     DWORD code = 0;
     check("inner-ends", WaitForSingleObject(inner, WAIT_MS) == WAIT_OBJECT_0 && GetExitCodeProcess(inner, &code));
@@ -142,9 +143,9 @@ static int middle(void) {
     volatile DWORD *view = MapViewOfFile(map, FILE_MAP_WRITE, 0, 0, 4096);
     if (debugger((void *)1)) return 1;
     *view = child_.dwProcessId;
+    HANDLE end = event_of("end");
     SetEvent(event_of("pid"));
-    WaitForSingleObject(go_, WAIT_MS);
-    return 0;
+    return WaitForSingleObject(end, WAIT_MS) != WAIT_OBJECT_0;
 }
 
 static void refusals(void) {

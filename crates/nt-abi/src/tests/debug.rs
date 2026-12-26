@@ -94,18 +94,7 @@ fn a_wow64_context_has_its_size_and_flags() {
     assert_eq!(get(FAR, size, 0), Err(NtStatus::ACCESS_VIOLATION));
     let set = debug(Sysno::NtSetInformationThread, &[4, class, at, size], &m);
     assert!(matches!(set, Ok(DebugRequest::SetContext32 { thread: Handle(4), .. })));
-    // The x64 CONTEXT's flags are not this one's.
-    m.write_u32(at, 0x10_0003).unwrap();
+    // There is no room for the extended state (D1190).
+    m.write_u32(at, 0x1_0040).unwrap();
     assert_eq!(get(at, size, 0), Err(NtStatus::INVALID_PARAMETER));
-}
-
-/// The x86 forms: a `CLIENT_ID` of 32-bit words, a 4-byte handle.
-#[test]
-fn a_32_bit_debugger_has_its_own_pointers() {
-    let m = mem();
-    m.write(OUT, &[8u32.to_le_bytes(), 12u32.to_le_bytes()].concat()).unwrap();
-    let call = RawCall::new(Sysno::NtDebugContinue, &[4, OUT, 0x1_0002]);
-    let Ok(NtRequest::Debug(r)) = d32(call, &m) else { panic!() };
-    let want = DebugRequest::Continue { debug: Handle(4), process_id: 8, thread_id: 12, status: NtStatus(0x1_0002) };
-    assert_eq!(r, want);
 }

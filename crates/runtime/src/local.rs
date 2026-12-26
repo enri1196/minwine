@@ -594,7 +594,12 @@ pub(crate) fn free<H: Host>(vm: &mut Vm<H>, base: u64, size: u64, free_type: u32
     Ok((start, end - start))
 }
 
-pub(crate) fn protect_range<H: Host>(vm: &mut Vm<H>, base: u64, size: u64, new: u32) -> Result<(u64, u64, u32), NtStatus> {
+pub(crate) fn protect_range<H: Host>(
+    vm: &mut Vm<H>,
+    base: u64,
+    size: u64,
+    new: u32,
+) -> Result<(u64, u64, u32), NtStatus> {
     // A size of 0 still names the page holding `base`.
     let (start, end) = page_bounds(base, size.max(1)).ok_or(NtStatus::INVALID_PARAMETER)?;
     let (rb, rs, kind) = vm.region_at(start).ok_or(NtStatus::INVALID_PARAMETER)?;

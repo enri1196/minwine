@@ -234,14 +234,12 @@ impl<H: Host> Runtime<H> {
         if let Built::Runs(peb) = built {
             // Its own thread: the owner thread goes on serving.
             let rt = self.clone();
-            std::thread::Builder::new()
-                .name("minwine-attach".into())
-                .spawn(move || {
-                    rt.host_thread(|| match sys::signals::install_fault_handlers() {
-                        Ok(_alt) => rt.report_running(&agent, peb),
-                        Err(_) => agent.conn.close(),
-                    });
-                })?;
+            std::thread::Builder::new().name("minwine-attach".into()).spawn(move || {
+                rt.host_thread(|| match sys::signals::install_fault_handlers() {
+                    Ok(_alt) => rt.report_running(&agent, peb),
+                    Err(_) => agent.conn.close(),
+                });
+            })?;
         }
         Ok(())
     }

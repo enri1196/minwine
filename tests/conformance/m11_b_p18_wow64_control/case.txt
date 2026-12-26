@@ -1,0 +1,7 @@
+# M11, D1326 (tests/guest-progs/m11_b_p18_wow64_control.c): breakpoints, steps, memory and threads of a debuggee. Built for x86.
+# Self-checking, no goldens: it must exit 0 (D49).
+exe = m11_b_p18_wow64_control.exe
+since = M11
+oracle = no
+profiles = no-display
+timeout-seconds = 60

@@ -1653,9 +1653,7 @@ impl<H: Host> Runtime<H> {
                 status(match class & !MEMORY_WORKING_SET_X86 {
                     MEMORY_WORKING_SET_INFORMATION => ws::query(&self.vm, mem, process, width, answer),
                     MEMORY_WORKING_SET_EX_INFORMATION => ws::query_ex(&self.vm, mem, process, width, answer),
-                    _ => {
-                        ws::file_name(&self.vm, mem, (process, address), |what| self.mapped_name(what), answer)
-                    }
+                    _ => ws::file_name(&self.vm, mem, (process, address), |what| self.mapped_name(what), answer),
                 })
             }
             // D730: the outputs are probed and written outside the VA

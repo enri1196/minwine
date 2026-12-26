@@ -46,10 +46,10 @@ static BOOL start_exe(const char *exe, const char *role, DWORD flags) {
     return CreateProcessA(NULL, line, NULL, NULL, FALSE, flags, NULL, NULL, &si, &child_);
 }
 
-static BOOL start(const char *role, DWORD flags) { return start_exe(NULL, role, flags); }
+__attribute__((unused)) static BOOL start(const char *role, DWORD flags) { return start_exe(NULL, role, flags); }
 
 /// Close the child's handles, whose end is waited for: its exit code.
-static DWORD finish(void) {
+__attribute__((unused)) static DWORD finish(void) {
     DWORD code = 0xDEADBEEF;
     if (WaitForSingleObject(child_.hProcess, WAIT_MS) == WAIT_OBJECT_0) GetExitCodeProcess(child_.hProcess, &code);
     else TerminateProcess(child_.hProcess, 0x7FFD);
@@ -99,14 +99,14 @@ static BOOL until(DEBUG_EVENT *e, DWORD code) {
 }
 
 /// From a new process to its initial breakpoint, which is left to continue.
-static BOOL to_breakpoint(DEBUG_EVENT *e) {
+__attribute__((unused)) static BOOL to_breakpoint(DEBUG_EVENT *e) {
     if (!until(e, CREATE_PROCESS_DEBUG_EVENT)) return FALSE;
     CloseHandle(e->u.CreateProcessInfo.hFile);
     go_on(e, DBG_CONTINUE);
     return until(e, EXCEPTION_DEBUG_EVENT);
 }
 
-static BOOL exception_is(const DEBUG_EVENT *e, DWORD code, DWORD first) {
+__attribute__((unused)) static BOOL exception_is(const DEBUG_EVENT *e, DWORD code, DWORD first) {
     const EXCEPTION_DEBUG_INFO *x = &e->u.Exception;
     BOOL is = e->dwDebugEventCode == EXCEPTION_DEBUG_EVENT;
     if (is && x->ExceptionRecord.ExceptionCode == code && x->dwFirstChance == first) return TRUE;

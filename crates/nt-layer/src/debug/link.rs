@@ -177,15 +177,15 @@ impl Link {
             return Ok(t.clone());
         }
         let exited = self.engine.create_event(true, false).map_err(|_| NtStatus::INSUFFICIENT_RESOURCES)?;
-        let t = Arc::new(RemoteThread {
-            pid: self.pid,
-            tid,
-            link: Arc::downgrade(self),
-            exited,
-            code: Mutex::new(None),
-        });
+        let t =
+            Arc::new(RemoteThread { pid: self.pid, tid, link: Arc::downgrade(self), exited, code: Mutex::new(None) });
         threads.insert(tid, t.clone());
         Ok(t)
+    }
+
+    /// Was its thread `tid` told of?
+    pub(super) fn knows(&self, tid: u32) -> bool {
+        lock(&self.threads).contains_key(&tid)
     }
 
     /// Its thread `tid` has ended.

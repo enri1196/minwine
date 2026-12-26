@@ -193,7 +193,8 @@ mod tests {
         let n = narrow32(&change(state::LOAD_DLL, &dll));
         assert_eq!(n[3..8], [0x4C, 0x7000_0000, 5, 6, 0x1234]);
         assert_eq!(widen32(&n), change(state::LOAD_DLL, &dll));
-        for (s, i) in [(state::CREATE_THREAD, &[1u64, 2, 3][..]), (state::EXIT_THREAD, &[9]), (state::UNLOAD_DLL, &[9])] {
+        for (s, i) in [(state::CREATE_THREAD, &[1u64, 2, 3][..]), (state::EXIT_THREAD, &[9]), (state::UNLOAD_DLL, &[9])]
+        {
             assert_eq!(widen32(&narrow32(&change(s, i))), change(s, i));
         }
         assert_eq!(narrow32(&change(state::IDLE, &[1, 2]))[3..], [0; 21]);

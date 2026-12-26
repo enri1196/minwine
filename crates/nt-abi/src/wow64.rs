@@ -909,6 +909,8 @@ fn finish_one(f: &Fixup, status: NtStatus, ctx: &Ctx, mem: &dyn GuestMemory) -> 
 }
 
 #[cfg(test)]
+mod debug_tests;
+#[cfg(test)]
 mod native_tests;
 #[cfg(test)]
 mod tests;
