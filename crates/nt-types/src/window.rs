@@ -100,6 +100,10 @@ pub const ERASE_NOW: u32 = 42;
 /// `[hwnd]`: does UpdateWindow have a WM_PAINT to send?
 pub const PAINT_PENDING: u32 = 43;
 /// `[index]`: GetStockObject.
+/// With `[index, 2, color]` COLOR_* `index` is `color` from now on
+/// (SetSysColors); `[what, 3]` counts the process's objects for
+/// GetGuiResources: 0 GDI ones, 1 USER ones, 2 and 4 the most of each so far
+/// (D1314).
 pub const GDI_STOCK: u32 = 44;
 /// `[hdc]`: CreateCompatibleDC.
 pub const GDI_CREATE_DC: u32 = 45;
@@ -1516,6 +1520,10 @@ pub mod mouse {
     pub const SEND_INPUT: u64 = 17;
     /// Is input held for a low-level hook (D442)? 1 or 0.
     pub const HELD: u64 = 18;
+    /// `[set, on]`: SwapMouseButton for this process: with `set`, whether the
+    /// left and right buttons change places in its messages; the setting
+    /// before (D1314).
+    pub const SWAP: u64 = 19;
     pub const SEND_HELD: u64 = 1 << 16;
     pub const SEND_MAX: usize = 16;
     /// The hover timer's id on the tracked window (consumed by retrieval
@@ -1895,7 +1903,13 @@ pub mod note {
     pub const CONTROL_DPI: u64 = 2;
     /// The DPI_HOSTING_BEHAVIOR of the thread that made the window.
     pub const DPI_HOSTING: u64 = 3;
-    pub const COUNT: usize = 4;
+    /// SetWindowFeedbackSetting's answers: bit 2n that FEEDBACK_TYPE n + 1 is
+    /// configured, bit 2n + 1 its value.
+    pub const FEEDBACK: u64 = 4;
+    /// FlashWindow left the caption in the other state (1), and the window was
+    /// active then (2).
+    pub const FLASHED: u64 = 5;
+    pub const COUNT: usize = 6;
 }
 
 pub mod gdi_ext;

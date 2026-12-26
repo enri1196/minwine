@@ -42,6 +42,7 @@ mod query;
 mod rawinput;
 mod rect;
 mod scroll;
+mod settings;
 mod shape;
 mod shutdown;
 mod state;
@@ -487,6 +488,7 @@ pub extern "system" fn CreateWindowExW(
         let place = [x, y, width, height];
         return mdi::create_child(parent, class, title, style, ex_style, place, instance, param);
     }
+    let ex_style = settings::with_layout(ex_style, parent);
     let loaded = class_menu(style, menu, class, instance);
     let mut cs = create_struct(ex_style, class, title, style, x, y, width, height, parent, loaded.0, instance, param);
     created(create(ptr::addr_of(&mut cs)), loaded)
@@ -549,6 +551,7 @@ pub extern "system" fn CreateWindowExA(
         let place = [x, y, width, height];
         return mdi::create_child(parent, c, t, style, ex_style, place, instance, param);
     }
+    let ex_style = settings::with_layout(ex_style, parent);
     let loaded = class_menu(style, menu, c, instance);
     let mut cs = create_struct(ex_style, c, t, style, x, y, width, height, parent, loaded.0, instance, param);
     created(create(ptr::addr_of(&mut cs)), loaded)

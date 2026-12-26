@@ -10,6 +10,7 @@ guest_common::imports! { "minwine_ntdll", raw_ntdll;
     fn NtTestAlert() -> u32;
     fn NtOpenProcessToken(process: SPtr, access: u32, token: Ptr) -> u32;
     fn NtClose(h: SPtr) -> u32;
+    fn RtlImpersonateSelf(level: u32) -> u32;
     fn RtlNewSecurityObject(parent: Ptr, creator: Ptr, out: Ptr, container: u8, token: Ptr, mapping: Ptr) -> u32;
     fn RtlQuerySecurityObject(object: Ptr, info: u32, out: Ptr, length: u32, need: Ptr) -> u32;
     fn RtlSetSecurityObject(info: u32, change: Ptr, object: Ptr, mapping: Ptr, token: Ptr) -> u32;

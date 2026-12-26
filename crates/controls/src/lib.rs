@@ -36,7 +36,8 @@
 //!   ComboBoxEx puts an item's image (D1224);
 //! - [`richedit`]: an RTF document's text and RichEdit's positions (D1144);
 //! - [`mdi`]: where an MDI client puts its children and what its window menu
-//!   calls them, and [`caption`]: the title bar of a child window (D1314).
+//!   calls them, and [`caption`]: the title bar of a child window; [`popup`]: where a pop-up
+//!   window goes; [`proximity`]: how well a touch meets a control (D1314).
 
 #![no_std]
 
@@ -56,7 +57,9 @@ pub mod listbox;
 pub mod listview;
 pub mod mdi;
 pub mod pointers;
+pub mod popup;
 pub mod progress;
+pub mod proximity;
 pub mod rebar;
 pub mod richedit;
 pub mod scroll;

@@ -679,10 +679,11 @@ pub(crate) fn default_icon(hwnd: u64, which: u64, set: bool, value: u64) -> u64 
 
 // ------------------------------------------------------------ the caret
 
-/// GetCaretBlinkTime: 530 ms (run r3 caret-blink-time).
+/// GetCaretBlinkTime: 530 ms (run r3 caret-blink-time) until
+/// SetCaretBlinkTime; INFINITE for a caret that does not blink (Learn).
 #[unsafe(no_mangle)]
 pub extern "system" fn GetCaretBlinkTime() -> u32 {
-    530
+    crate::settings::caret_time()
 }
 
 const DSTINVERT: u64 = 0x0055_0009;
@@ -721,7 +722,9 @@ fn caret_timer(hwnd: u64, on: bool) {
         return;
     }
     if on {
-        call_e(op::SET_TIMER, &[hwnd, c::CARET_TIMER, u64::from(GetCaretBlinkTime()), 0]);
+        if GetCaretBlinkTime() != u32::MAX {
+            call_e(op::SET_TIMER, &[hwnd, c::CARET_TIMER, u64::from(GetCaretBlinkTime()), 0]);
+        }
     } else {
         call_e(op::KILL_TIMER, &[hwnd, c::CARET_TIMER]);
     }

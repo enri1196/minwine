@@ -216,6 +216,13 @@ impl Cursors {
         Ok(&self.slots[i].value.as_ref().expect("live").image)
     }
 
+    /// The cursors and icons of the program, without the system's: now, and at
+    /// most (D1314).
+    pub fn tally(&self) -> (usize, usize) {
+        let own = |n: usize| n - self.system.len().min(n);
+        (own(self.slots.iter().filter(|s| s.value.is_some()).count()), own(self.slots.len()))
+    }
+
     pub fn origin(&self, h: u64) -> Result<Option<&Origin>, u32> {
         let i = self.index(h).ok_or(INVALID_CURSOR)?;
         Ok(self.slots[i].value.as_ref().and_then(|o| o.origin.as_ref()))
@@ -1102,7 +1109,9 @@ mod tests {
         assert_eq!(c.system_id(arrow), Some(32512));
 
         let image = Image { hot: (3, 5), ..system_icon(32513).unwrap() };
+        assert_eq!(c.tally(), (0, 0), "the system's do not count");
         let own = c.create(image.clone(), false).unwrap();
+        assert_eq!(c.tally(), (1, 1));
         assert_eq!(c.origin(own).unwrap(), None);
         let from = Origin { module: 0x1_4000_0000, id: 0, name: "BOX".encode_utf16().collect() };
         c.set_origin(own, from.clone()).unwrap();
@@ -1115,6 +1124,7 @@ mod tests {
         assert_eq!(c.get(arrow).unwrap(), &Image { icon: false, ..image });
         assert_eq!((c.native, c.system_id(arrow)), (None, None), "it is drawn from its image now");
         assert_eq!(c.get(own), Err(INVALID_CURSOR), "the given cursor is destroyed");
+        assert_eq!(c.tally(), (0, 1));
         assert_eq!(c.replace_system(32512, own), Err(INVALID_CURSOR));
         assert_eq!(c.replace_system(32512, arrow), Ok(arrow));
         assert_eq!(c.origin(own), Err(INVALID_CURSOR));

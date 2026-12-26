@@ -584,23 +584,31 @@ pub extern "system" fn ChangeWindowMessageFilter(_message: u32, flag: u32) -> u3
     1
 }
 
-/// `BOOL FlashWindow(HWND, BOOL invert)` (D1201): FlashWindowEx for the
-/// caption once, or to the window's own state; nonzero when the caption was
-/// drawn as active before the call (Learn).
+/// `BOOL FlashWindow(HWND, BOOL invert)`: the caption goes to the other state,
+/// told by WM_NCACTIVATE, or back to the window's own with `invert` FALSE;
+/// nonzero when it was drawn as active before the call (Learn). A change of the
+/// activation since draws the caption anew, so that it starts from the window's
+/// state again (inferred). The compositor is asked for attention, as the
+/// taskbar's button flashes.
 #[unsafe(no_mangle)]
 pub extern "system" fn FlashWindow(hwnd: SPtr, invert: u32) -> u32 {
+    const WM_NCACTIVATE: u32 = 0x86;
+    const FLASHW_TRAY: u64 = 2;
     if crate::state::IsWindow(hwnd) == 0 {
         ptr::set_last_error(1400);
         return 0;
     }
+    let h = nt_types::wide_s(hwnd);
     let active = GetActiveWindow() == GetAncestor(hwnd, 2);
-    let mut info = FlashWInfo {
-        cb_size: size_of::<FlashWInfo>() as u32,
-        hwnd,
-        flags: u32::from(invert != 0),
-        count: 1,
-        ..FlashWInfo::default()
-    };
-    FlashWindowEx(nt_types::narrow(ptr::addr_of(&mut info)));
-    u32::from(active)
+    let now = u32::from(active) << 1;
+    // Another process keeps its windows' notes: 0 for them.
+    let (kept, _) = crate::query::note(h, op::note::FLASHED, 0, 0);
+    let flashed = kept & 1 != 0 && kept & 2 == now;
+    let flash = invert != 0 && !flashed;
+    crate::query::note(h, op::note::FLASHED, 3, now | u32::from(flash));
+    if invert != 0 || flashed {
+        SendMessageW(hwnd, WM_NCACTIVATE, nt_types::narrow(u64::from(active != flash)), 0);
+    }
+    call_e(op::FOCUS, &[f::FLASH, h, if invert != 0 { FLASHW_TRAY } else { 0 }]);
+    u32::from(active != flashed)
 }

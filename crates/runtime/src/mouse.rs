@@ -437,6 +437,7 @@ pub(crate) fn record_at(
     errors: &mut Vec<String>,
 ) {
     let Some((tid, root, captured)) = route(ui, id) else { return };
+    let kind = ui.mouse.told(kind);
     let p = Pointer { kind, root, captured, x: ui.mouse.x, y: ui.mouse.y, buttons: ui.mouse.mk(), replay: false };
     let m = Message {
         hwnd: root,
@@ -506,8 +507,8 @@ pub(crate) fn post_leaves(ui: &mut Desktop, left: Vec<(u32, u64, bool)>, now: u6
 /// exclusive DirectInput mouse): the key state follows (D431).
 pub(crate) fn unseen_button(ui: &mut Desktop, id: u64, button: u8, down: bool) {
     let Some((tid, ..)) = route(ui, id) else { return };
-    let p =
-        Pointer { kind: Kind::Button(button, down), root: id, captured: false, x: 0, y: 0, buttons: 0, replay: false };
+    let kind = ui.mouse.told(Kind::Button(button, down));
+    let p = Pointer { kind, root: id, captured: false, x: 0, y: 0, buttons: 0, replay: false };
     let m = Message { message: p.base(), wparam: p.wparam(), ..Message::default() };
     ui.input.key_removed(tid, &m);
 }
@@ -631,6 +632,14 @@ impl<H: Host> Runtime<H> {
             sel::SET_DOUBLE_TIME => {
                 lock(&self.windows).mouse.set_double_time(a[1] as u32);
                 Ok(1)
+            }
+            sel::SWAP => {
+                let mut ui = lock(&self.windows);
+                let old = ui.mouse.swapped;
+                if a[1] != 0 {
+                    ui.mouse.swapped = a[2] != 0;
+                }
+                Ok(u64::from(old))
             }
             sel::TRACK => self.track(a[1], a[2] as u32, a[3] as u32),
             sel::GET_POS => self.get_pos(a[1], a[2] != 0),

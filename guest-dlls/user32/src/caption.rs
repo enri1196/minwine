@@ -380,7 +380,7 @@ pub(crate) fn system_menu(h: u64, x: i32, y: i32) {
 
 /// Messages while child `h` has the capture, until `f` says that it is over
 /// (false: ended from outside, by a lost capture or WM_QUIT).
-fn capture_loop(h: u64, mut f: impl FnMut(&Msg) -> Option<bool>) -> bool {
+pub(crate) fn capture_loop(h: u64, mut f: impl FnMut(&Msg) -> Option<bool>) -> bool {
     crate::focus::SetCapture(narrow(h));
     let mut m = Msg::default();
     let at = GuestPtr::of(&mut m);

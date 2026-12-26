@@ -252,8 +252,10 @@ impl<H: Host> Runtime<H> {
             if *separator || text.is_empty() {
                 continue;
             }
-            let color = gdi::objects::SYS_COLORS[if *gray { GRAYTEXT } else { MENUTEXT }];
-            lock(&self.gdi).text_state(hdc, state::TEXT_COLOR, Some(color))?;
+            let mut g = lock(&self.gdi);
+            let color = g.sys_color(if *gray { GRAYTEXT } else { MENUTEXT });
+            g.text_state(hdc, state::TEXT_COLOR, Some(color))?;
+            drop(g);
             self.draw_label(hdc, &font, (band.left + left + ITEM_PAD, y), band, text)?;
         }
         lock(&self.gdi).text_state(hdc, state::TEXT_COLOR, Some(old_color))?;
@@ -322,14 +324,17 @@ impl<H: Host> Runtime<H> {
                 let fr = self.rt_frames();
                 lock(&self.gdi).fill_rect(hdc, &*self.mem, &fr, row, SELECTED_BRUSH)?;
             }
-            let color = gdi::objects::SYS_COLORS[if gray {
+            let index = if gray {
                 GRAYTEXT
             } else if i == selected {
                 HIGHLIGHTTEXT
             } else {
                 MENUTEXT
-            }];
-            lock(&self.gdi).text_state(hdc, state::TEXT_COLOR, Some(color))?;
+            };
+            let mut g = lock(&self.gdi);
+            let color = g.sys_color(index);
+            g.text_state(hdc, state::TEXT_COLOR, Some(color))?;
+            drop(g);
             let y = row.top + (row.height() - font.metrics.height) / 2;
             let t = it.text.as_deref().unwrap_or(&[]);
             let (label, _) = nt_layer::menus::label(t);

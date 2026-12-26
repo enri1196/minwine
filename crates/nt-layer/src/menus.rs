@@ -200,6 +200,12 @@ impl Menus {
         self.wow64 = true;
     }
 
+    /// The menus there are, and were at most: a slot is used again before a
+    /// new one is added (D1314).
+    pub fn tally(&self) -> (usize, usize) {
+        (self.slots.iter().filter(|s| s.value.is_some()).count(), self.slots.len())
+    }
+
     /// CreateMenu (`popup` false) and CreatePopupMenu.
     pub fn create(&mut self, popup: bool) -> Result<u64> {
         let i = self.slots.iter().position(|s| s.value.is_none()).unwrap_or(self.slots.len());

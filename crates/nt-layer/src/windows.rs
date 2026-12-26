@@ -694,6 +694,8 @@ pub struct Windows {
     /// or its descendants was handed out while it was locked.
     pub locked: u64,
     pub lock_drawn: bool,
+    /// How many windows there are, and were at most (GetGuiResources, D1314).
+    alive: (usize, usize),
     /// The prefix region (D537, D538): every HWND is allocated in its
     /// window table, so HWNDs are unique in the prefix. `None` without one.
     pub region: Option<std::sync::Arc<crate::family::Family>>,
@@ -925,6 +927,8 @@ impl Windows {
         let s = &mut self.windows[i];
         s.generation = generation;
         s.value = Some(w);
+        self.alive.0 += 1;
+        self.alive.1 = self.alive.1.max(self.alive.0);
         let hwnd = hwnd_of(i, generation);
         // A new top-level window goes to the top of its band (D366, run r3
         // own-top-zorder); it owns nothing yet.
@@ -1045,6 +1049,7 @@ impl Windows {
             }
         }
         let w = self.windows[i].value.take().expect("live");
+        self.alive.0 -= 1;
         if let Some(slot) = self.class_slot(w.class) {
             self.classes[slot].value.as_mut().expect("retained class").live -= 1;
         }
@@ -2634,6 +2639,14 @@ pub struct Desktop {
 }
 
 impl Desktop {
+    /// The process's USER objects, now and at most so far (GetGuiResources,
+    /// D1314): windows, menus, cursors and icons. The most is the sum of what
+    /// each kind had at most.
+    pub fn tally(&self) -> (usize, usize) {
+        let all = [self.windows.alive, self.menus.tally(), self.cursors.tally()];
+        all.iter().fold((0, 0), |a, b| (a.0 + b.0, a.1 + b.1))
+    }
+
     /// The process runs 32-bit code: its handles fit 32 bits (D1134).
     pub fn set_wow64(&mut self) {
         self.menus.set_wow64();

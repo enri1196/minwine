@@ -209,8 +209,13 @@ fn screen(ds: &DisplayState, view: View) -> Screen {
 /// since horizontal axis events can come from any wl_pointer, and 0
 /// without one (the runner's table has 0 for the horizontal wheel, r1
 /// `sm-mousehwheelpresent 0`). `None` for another metric.
-fn mouse_metric(index: i32, present: bool) -> Option<i32> {
-    matches!(index, 75 | 91).then_some(i32::from(present))
+fn mouse_metric(index: i32, mouse: &nt_layer::mouse::Mouse) -> Option<i32> {
+    match index {
+        75 | 91 => Some(i32::from(mouse.present)),
+        // SM_SWAPBUTTON (D1314).
+        23 => Some(i32::from(mouse.swapped)),
+        _ => None,
+    }
 }
 
 /// SystemParametersInfo's mouse queries (D429, D430): the values written
@@ -1024,7 +1029,7 @@ impl<H: Host> Runtime<H> {
         if e != 0 {
             return Err(e);
         }
-        Ok(u64::from(mouse_metric(a[0] as i32, ui.mouse.present).unwrap_or(v) as u32))
+        Ok(u64::from(mouse_metric(a[0] as i32, &ui.mouse).unwrap_or(v) as u32))
     }
 
     /// `[record*, style, menu, ex, dpi, for_dpi]`: the frame's thickness on
@@ -2900,11 +2905,10 @@ mod tests {
     fn the_wheel_metrics_follow_sdls_mouse() {
         // D429: both wheels while SDL has a mouse (r1 had 0 for the
         // horizontal one: the runner's mouse has none), neither without.
-        assert_eq!(mouse_metric(75, true), Some(1));
-        assert_eq!(mouse_metric(91, true), Some(1));
-        assert_eq!(mouse_metric(75, false), Some(0));
-        assert_eq!(mouse_metric(91, false), Some(0));
-        assert_eq!(mouse_metric(19, true), None);
+        let mut mouse = nt_layer::mouse::Mouse::default();
+        assert_eq!([75, 91, 23, 19].map(|i| mouse_metric(i, &mouse)), [Some(1), Some(1), Some(0), None]);
+        (mouse.present, mouse.swapped) = (false, true);
+        assert_eq!([75, 91, 23, 19].map(|i| mouse_metric(i, &mouse)), [Some(0), Some(0), Some(1), None]);
     }
 
     #[test]

@@ -9,7 +9,7 @@ use crate::rect::Rc;
 use crate::{call_e, ptr};
 use guest_common::field;
 use nt_types::abi::{DrawTextParams, TextMetricW};
-use nt_types::window::{self as op, SYS_COLORS, gdi_text as t};
+use nt_types::window::{self as op, gdi_text as t};
 use nt_types::{Ptr, SPtr};
 
 const COLOR_WINDOW: u64 = 5;
@@ -28,8 +28,8 @@ const DSTINVERT: u64 = 0x0055_0009;
 /// 0 with ERROR_INVALID_PARAMETER (help-syscolor-bad).
 #[unsafe(no_mangle)]
 pub extern "system" fn GetSysColor(index: i32) -> u32 {
-    match usize::try_from(index).ok().filter(|&i| i <= 30) {
-        Some(i) => SYS_COLORS[i],
+    match crate::settings::color(index) {
+        Some(color) => color,
         None => {
             ptr::set_last_error(87);
             0
@@ -816,8 +816,8 @@ pub extern "system" fn DrawTextExW(hdc: SPtr, text: Ptr, count: i32, rc: Ptr, fo
 pub(crate) fn default_ctlcolor(message: u32, hdc: u64) -> u64 {
     let window = matches!(message, 0x133 | 0x134);
     let back = if window { COLOR_WINDOW } else { COLOR_3DFACE };
-    let _ = call_e(op::GDI_TEXT, &[t::STATE, hdc, 0, 1, u64::from(SYS_COLORS[COLOR_WINDOWTEXT as usize])]);
-    let _ = call_e(op::GDI_TEXT, &[t::STATE, hdc, 1, 1, u64::from(SYS_COLORS[back as usize])]);
+    let _ = call_e(op::GDI_TEXT, &[t::STATE, hdc, 0, 1, u64::from(GetSysColor(COLOR_WINDOWTEXT as i32))]);
+    let _ = call_e(op::GDI_TEXT, &[t::STATE, hdc, 1, 1, u64::from(GetSysColor(back as i32))]);
     let brush = if message == 0x137 { 0 } else { back };
     GetSysColorBrush(brush as i32)
 }

@@ -494,6 +494,7 @@ wsprintfW
 wvsprintfA
 wvsprintfW
 ; P12 (D1314): MDI, layered windows, dialog lists, window queries, input and hosts of small state calls
+AllowForegroundActivation
 AnyPopup
 ArrangeIconicWindows
 BroadcastSystemMessage = BroadcastSystemMessageA
@@ -501,6 +502,7 @@ BroadcastSystemMessageA
 BroadcastSystemMessageExA
 BroadcastSystemMessageExW
 BroadcastSystemMessageW
+CalculatePopupWindowPosition
 CascadeChildWindows
 CascadeWindows
 ChangeMenuA
@@ -522,25 +524,34 @@ DlgDirSelectComboBoxExA
 DlgDirSelectComboBoxExW
 DlgDirSelectExA
 DlgDirSelectExW
+DragDetect
+DrawAnimatedRects
 DrawCaption
 DrawStateA
+EndDeferWindowPosEx
 EndTask
 EnumDisplaySettingsExA
+EvaluateProximityToPolygon
+EvaluateProximityToRect
 ExcludeUpdateRgn
 GetAltTabInfo = GetAltTabInfoA
 GetAltTabInfoA
 GetAltTabInfoW
+GetAutoRotationState
 GetClassWord
 GetCurrentInputMessageSource
 GetCursorFrameInfo
 GetDialogControlDpiChangeBehavior
 GetDialogDpiChangeBehavior
+GetDisplayAutoRotationPreferences
 GetDpiAwarenessContextForProcess
+GetGuiResources
 GetGUIThreadInfo
 GetIconInfoExA
 GetIconInfoExW
 GetMenuContextHelpId
 GetPriorityClipboardFormat
+GetProcessDefaultLayout
 GetSendMessageReceiver
 GetSystemDpiForProcess
 GetTabbedTextExtentA
@@ -553,6 +564,7 @@ GetUpdatedClipboardFormats
 GetUserObjectInformationA
 GetUserObjectSecurity
 GetWindowDpiHostingBehavior
+GetWindowFeedbackSetting
 GetWindowModuleFileName = GetWindowModuleFileNameA
 GetWindowModuleFileNameA
 GetWindowModuleFileNameW
@@ -561,6 +573,7 @@ GetWindowWord
 GrayStringA
 GrayStringW
 HiliteMenuItem
+ImpersonateDdeClientWindow
 InternalGetWindowText
 InvertRect
 IsCharAlphaA
@@ -579,6 +592,7 @@ LoadCursorFromFileA
 LoadKeyboardLayoutEx
 LoadMenuIndirectA
 LoadMenuIndirectW
+LockWorkStation
 LogicalToPhysicalPoint
 MessageBoxTimeoutA
 MessageBoxTimeoutW
@@ -598,20 +612,28 @@ RegisterPowerSettingNotification
 RegisterSuspendResumeNotification
 ScrollChildren
 ScrollDC
+SetCaretBlinkTime
 SetClassWord
 SetCoalescableTimer
 SetDialogControlDpiChangeBehavior
 SetDialogDpiChangeBehavior
+SetDisplayAutoRotationPreferences
 SetLastErrorEx
 SetMenuContextHelpId
 SetMessageExtraInfo
+SetMessageQueue
+SetProcessDefaultLayout
+SetSysColors
 SetSystemCursor
 SetThreadDpiHostingBehavior
 SetUserObjectInformationA
 SetUserObjectInformationW
 SetUserObjectSecurity
+SetWindowFeedbackSetting
 SetWindowRgnEx
 SetWindowWord
+SoundSentry
+SwapMouseButton
 SwitchToThisWindow
 TabbedTextOutA
 TabbedTextOutW

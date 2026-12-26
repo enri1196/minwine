@@ -519,6 +519,12 @@ impl<H: Host> Runtime<H> {
             })(),
             // `[index, kind]`: GetStockObject, or GetSysColorBrush (kind 1).
             op::GDI_STOCK if a[1] == 1 => Ok(lock(&self.gdi).sys_color_brush(a[0] as i32)),
+            op::GDI_STOCK if a[1] == 2 => Ok(u64::from(lock(&self.gdi).set_sys_color(a[0] as usize, a[2] as u32))),
+            op::GDI_STOCK if a[1] == 3 => {
+                let (now, most) =
+                    if a[0] & 1 == 0 && a[0] != 4 { lock(&self.gdi).tally() } else { lock(&self.windows).tally() };
+                Ok(if a[0] >= 2 { most } else { now } as u64)
+            }
             op::GDI_STOCK => Ok(lock(&self.gdi).stock(a[0] as i32)),
             op::GDI_CREATE_DC => lock(&self.gdi).create_compatible_dc(a[0], tid),
             op::GDI_DELETE_DC => (|| {
