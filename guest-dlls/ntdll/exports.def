@@ -14,7 +14,9 @@
 ; fifth: the runtime tells it of each DLL loaded and unloaded, for
 ; LdrRegisterDllNotification (D1277). minwine_dll_directories is a sixth:
 ; kernelbase's LoadLibraryEx has LdrGetDllPath's directories from it as a
-; list, for a data file (D1277). Each `ZwX = NtX` line is also
+; list, for a data file (D1277). minwine_dos_devices is a seventh: kernelbase
+; and kernel32 ask it for the DOS device names programs define and the mounted
+; folders (D1304). Each `ZwX = NtX` line is also
 ; a system call export (D1029): guest-build gives both names one 32-byte
 ; stub of Windows' shape, `mov r10, rcx; mov eax, N`, then a jump to the Rust
 ; function NtX, numbered in byte order of the Zw* names (D953's numbers).
@@ -549,6 +551,7 @@ minwine_call_init_routine
 minwine_call_tls_callback
 minwine_dll_directories
 minwine_dll_notification
+minwine_dos_devices
 minwine_raw_syscall
 minwine_report_unhandled
 ZwAdjustPrivilegesToken = NtAdjustPrivilegesToken
@@ -1643,3 +1646,6 @@ LdrInitShimEngineDynamic
 RtlApplicationVerifierStop
 RtlNtdllName DATA
 RtlOsDeploymentState
+; P07 (D1304): a volume's label.
+NtSetVolumeInformationFile
+ZwSetVolumeInformationFile = NtSetVolumeInformationFile

@@ -1,4 +1,5 @@
-//! The extended attributes of a file and mailslots (D1301): `ntioapi.h`'s
+//! The extended attributes of a file and mailslots (D1301), and volumes
+//! (D1304): `ntioapi.h`'s
 //! prototypes over the gate.
 
 use nt_types::{Ptr, SPtr, Sysno, wide, wide_s};
@@ -69,4 +70,34 @@ pub extern "system" fn NtCreateMailslotFile(
         wide(timeout),
     ];
     call(Sysno::NtCreateMailslotFile, &args)
+}
+
+/// `NTSTATUS NtSetVolumeInformationFile(HANDLE FileHandle, PIO_STATUS_BLOCK
+/// IoStatusBlock, PVOID FsInformation, ULONG Length, FS_INFORMATION_CLASS
+/// FsInformationClass)`
+#[unsafe(no_mangle)]
+pub extern "system" fn NtSetVolumeInformationFile(
+    file: SPtr,
+    io_status: Ptr,
+    info: Ptr,
+    length: u32,
+    class: u32,
+) -> u32 {
+    let args = [wide_s(file), wide(io_status), wide(info), length.into(), class.into()];
+    call(Sysno::NtSetVolumeInformationFile, &args)
+}
+
+/// minwine's private export: the DOS device names programs define and the
+/// mounted folders (`nt_types::volume`; D1304), for kernelbase and kernel32.
+#[unsafe(no_mangle)]
+pub extern "system" fn minwine_dos_devices(
+    op: u32,
+    name: Ptr,
+    target: Ptr,
+    list: Ptr,
+    length: u32,
+    needed: Ptr,
+) -> u32 {
+    let args = [op.into(), wide(name), wide(target), wide(list), length.into(), wide(needed)];
+    call(Sysno::MinwineDosDevices, &args)
 }

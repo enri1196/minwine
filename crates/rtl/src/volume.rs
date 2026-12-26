@@ -2,7 +2,7 @@
 //! `GetVolumeNameForVolumeMountPointW` and `GetVolumePathNamesForVolumeNameW`.
 //!
 //! minwine has two drives, C: and Z: (D97), each its own volume, and no
-//! mount manager. Each drive's volume GUID is derived from its letter, so it
+//! mount manager (mounted folders: D1304). Each drive's volume GUID is derived from its letter, so it
 //! is the same in every call, process and prefix: two FNV-1a 64 passes over
 //! `<letter>:minwine-volume`, shaped as a version 4, RFC 4122 variant GUID.
 //! The path is Learn's form, `\\?\Volume{GUID}\`, with lowercase digits as

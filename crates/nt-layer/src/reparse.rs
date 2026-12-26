@@ -307,7 +307,7 @@ fn get(vfs: &Vfs, f: &FileObject, output_length: u32) -> Result<Vec<u8>, NtStatu
 /// point needs a directory; a file with data is `STATUS_NOT_SUPPORTED`
 /// (minwine's: the host cannot keep both), a directory with entries
 /// `STATUS_DIRECTORY_NOT_EMPTY`; an absolute target outside the drives is
-/// `STATUS_NOT_SUPPORTED` (minwine's).
+/// `STATUS_NOT_SUPPORTED` (minwine's), as is a volume mounted on Z:.
 fn set(b: &mut NtLayer, f: &FileObject, access: Access, input: &[u8]) -> Result<(), NtStatus> {
     if access.0 & (acc::FILE_WRITE_DATA | acc::FILE_WRITE_ATTRIBUTES) == 0 {
         return Err(NtStatus::ACCESS_DENIED);
@@ -344,6 +344,10 @@ fn set(b: &mut NtLayer, f: &FileObject, access: Access, input: &[u8]) -> Result<
             true => Kind::Volume,
             false => Kind::Junction,
         };
+        // Mount points are the prefix's: none is made among the host's files.
+        if kind == Kind::Volume && f.nt_path().root() != Some(Root::C) {
+            return Err(NtStatus::NOT_SUPPORTED);
+        }
         let host = b.vfs.host_path(&path)?;
         Link { kind, directory: f.is_dir, body: host.strip_prefix(b"/").unwrap_or(&host).to_vec() }
     };
