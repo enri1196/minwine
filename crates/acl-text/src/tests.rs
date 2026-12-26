@@ -315,7 +315,7 @@ fn dacl_text(fake: &Fake, path: &str) -> String {
     sd.extend(20u32.to_le_bytes());
     sd.extend(&o.dacl);
     let mut out = Vec::new();
-    rtl::sddl::format(&sd, engine::DACL, None, &mut |u| out.push(u)).unwrap();
+    rtl::sddl::format(&sd, engine::DACL, None, &mut [0], &mut |u| out.push(u)).unwrap();
     String::from_utf16(&out).unwrap()
 }
 

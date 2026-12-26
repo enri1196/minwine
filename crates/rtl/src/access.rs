@@ -16,38 +16,43 @@
 //!   owner's; an owner held for denying only is denied by it still.
 //! - The entries are read in order; an inherit-only entry is skipped. A
 //!   deny entry for a right not yet granted denies; an allow entry grants
-//!   its rights. Generic rights in an entry are mapped with the call's
-//!   mapping (inferred). An entry that would grant or deny and whose SID
-//!   cannot be read spoils the list (`STATUS_INVALID_ACL`, inferred).
-//! - What cannot be worked out never grants ([`effect`]; `limit
-//!   access-check-aces`): the condition of a callback entry is not evaluated,
-//!   so an allow entry with one does not grant and a deny entry denies
-//!   ([MS-DTYP] 2.4.4.17.3's UNKNOWN).
+//!   its rights. Generic rights in an entry are rights of their own: they are
+//!   not mapped, and `MAXIMUM_ALLOWED` gives them back (run 51923981536,
+//!   D1331). An entry that would grant or deny and whose SID cannot be read
+//!   spoils the list (`STATUS_INVALID_ACL`, inferred).
+//! - The condition of a callback entry is worked out
+//!   ([`condition::truth`]); an allow entry grants when it holds, a deny
+//!   entry denies unless it does not hold, so one that cannot be worked out
+//!   denies and never grants ([MS-DTYP] 2.4.4.17.3, observed in that run).
 //! - An object entry with a type applies to that node of the tree and what is
 //!   below it, and to nothing when the type is not in the tree (Learn's
 //!   `AccessCheckByType`). A node all of whose children are allowed a right
 //!   is allowed it; one with a denied child is denied it. In a check that is
-//!   given no types such an entry does not grant, and does deny (inferred).
+//!   given no types such an entry does not grant, and does deny (D1331).
 //! - An entry for S-1-5-10 (`PRINCIPAL_SELF`) is one for the principal's SID,
 //!   when the call gives one.
 //! - A group held for denying only counts for deny entries only. A token with
 //!   restricting SIDs must be allowed twice, by its groups and by those SIDs
 //!   (Learn's "Restricted Tokens"); a write-restricted one the second time
-//!   for the rights only the mapping's `GENERIC_WRITE` has (inferred).
+//!   for the rights only the mapping's `GENERIC_WRITE` has, and for `DELETE`,
+//!   `WRITE_DAC` and `WRITE_OWNER` (D1331).
 //! - Before any of that, a token whose integrity level is below the object's
 //!   is allowed only what the object's mandatory label leaves it (Learn's
 //!   "Mandatory Integrity Control"; [MS-DTYP] 2.5.3.3): without
 //!   `NO_WRITE_UP`'s write access what the mapping's `GENERIC_READ` and
-//!   `GENERIC_EXECUTE` have, and so on. An object without a label is one of
-//!   the medium level with `NO_WRITE_UP`. A label that forbids nothing leaves
+//!   `GENERIC_EXECUTE` have, and so on; where reading or running is left, so
+//!   are `READ_CONTROL` and `SYNCHRONIZE` (D1331). An object without a label is
+//!   one of the medium level with `NO_WRITE_UP`. A label that forbids nothing leaves
 //!   everything (inferred: [MS-DTYP] still refuses writing there).
 //! - `MAXIMUM_ALLOWED` collects every right allowed before it is denied.
 //!
-//! Inferred, not in Learn: a desired access of 0 without `MAXIMUM_ALLOWED`
-//! is denied; `MAXIMUM_ALLOWED` that ends with no right is denied.
+//! Not in Learn, observed (D1331): a desired access of 0 without
+//! `MAXIMUM_ALLOWED` is denied; `MAXIMUM_ALLOWED` that ends with no right is
+//! denied.
 
 use crate::acl;
-use crate::secdesc::{Mapping, map_generic};
+use crate::condition;
+use crate::secdesc::Mapping;
 use crate::sid;
 use nt_types::abi::{AccessAllowedAce, AceHeader, Acl, Plain, SecurityDescriptorRelative};
 
@@ -56,9 +61,11 @@ pub const ACCESS_DENIED: u32 = 0xC000_0022;
 pub const PRIVILEGE_NOT_HELD: u32 = 0xC000_0061;
 
 /// Access rights (`winnt.h`).
+pub const DELETE: u32 = 0x0001_0000;
 pub const READ_CONTROL: u32 = 0x0002_0000;
 pub const WRITE_DAC: u32 = 0x0004_0000;
 pub const WRITE_OWNER: u32 = 0x0008_0000;
+pub const SYNCHRONIZE: u32 = 0x0010_0000;
 pub const ACCESS_SYSTEM_SECURITY: u32 = 0x0100_0000;
 pub const MAXIMUM_ALLOWED: u32 = 0x0200_0000;
 const GENERIC: u32 = 0xF000_0000;
@@ -69,7 +76,10 @@ const SE_SACL_PRESENT: u16 = 0x0010;
 const SE_SELF_RELATIVE: u16 = 0x8000;
 /// `INHERIT_ONLY_ACE`.
 pub(crate) const INHERIT_ONLY: u8 = 0x08;
-/// `ACCESS_DENIED_CALLBACK_ACE_TYPE`, `ACCESS_DENIED_CALLBACK_OBJECT_ACE_TYPE`.
+/// `ACCESS_ALLOWED_CALLBACK_ACE_TYPE`, `ACCESS_DENIED_CALLBACK_ACE_TYPE` and
+/// their forms with object types.
+const ALLOWED_CALLBACK: u8 = 0x09;
+const ALLOWED_CALLBACK_OBJECT: u8 = 0x0B;
 const DENIED_CALLBACK: u8 = 0x0A;
 const DENIED_CALLBACK_OBJECT: u8 = 0x0C;
 /// `SYSTEM_MANDATORY_LABEL_NO_WRITE_UP`, `_NO_READ_UP`, `_NO_EXECUTE_UP`.
@@ -169,7 +179,9 @@ pub struct Node {
     pub level: u16,
     /// `None` in the one node of a check that is given no types.
     pub object_type: Option<[u8; GUID]>,
-    /// The access granted, and `STATUS_SUCCESS` or why it is none.
+    /// The access granted, and `STATUS_SUCCESS` or why it is not all that was
+    /// asked for: `AccessCheckByTypeResultList` then gives the part of it that
+    /// would be granted, the other checks 0 (run 51923981536, D1331).
     pub granted: u32,
     pub status: u32,
     /// What the entries read so far allow and deny.
@@ -233,7 +245,7 @@ fn deny(nodes: &mut [Node], i: usize, mask: u32) {
 /// Does an entry of the type `ty` allow (`true`), deny, or neither?
 fn allows(ty: u8) -> Option<bool> {
     match ty {
-        acl::ACCESS_ALLOWED_ACE_TYPE | acl::ALLOWED_OBJECT => Some(true),
+        acl::ACCESS_ALLOWED_ACE_TYPE | acl::ALLOWED_OBJECT | ALLOWED_CALLBACK | ALLOWED_CALLBACK_OBJECT => Some(true),
         acl::ACCESS_DENIED | acl::DENIED_OBJECT | DENIED_CALLBACK | DENIED_CALLBACK_OBJECT => Some(false),
         _ => None,
     }
@@ -245,10 +257,23 @@ fn object_type(ace: &[u8]) -> Option<&[u8]> {
     if typed { ace.get(12..12 + GUID) } else { None }
 }
 
-/// What an entry of a DACL does in a check without object types: grants
-/// (`Some(true)`), denies (`Some(false)`) or nothing.
-pub(crate) fn effect(ace: &[u8]) -> Option<bool> {
-    allows(*ace.first()?).filter(|yes| !yes || object_type(ace).is_none())
+/// Does the entry `ace` have a condition ([MS-DTYP] 2.4.4.17)?
+pub(crate) fn conditional(ty: u8) -> bool {
+    matches!(ty, ALLOWED_CALLBACK | ALLOWED_CALLBACK_OBJECT | DENIED_CALLBACK | DENIED_CALLBACK_OBJECT)
+}
+
+/// What the entry `ace` of a DACL does for a token of the SIDs `holds`
+/// accepts: grants (`Some(true)`), denies (`Some(false)`) or, by its type or
+/// its condition, nothing.
+fn effect(ace: &[u8], holds: Holds<'_>) -> Option<bool> {
+    let yes = allows(*ace.first()?)?;
+    if conditional(ace[0]) {
+        let after = acl::sid_offset(ace)? + acl::sid_of(ace)?.len();
+        let truth = condition::truth(ace.get(after..)?, &|s| holds(s, false));
+        // An unknown condition grants nothing and denies.
+        return (truth.unwrap_or(!yes)).then_some(yes);
+    }
+    Some(yes)
 }
 
 /// The verdict of `AccessCheck` on the self-relative descriptor `sd` for a
@@ -307,13 +332,13 @@ pub fn check_tree(
         }
     } else {
         let aces = entries(sd, dacl)?;
-        pass(&aces, client.holds, owner, principal, m, nodes);
+        pass(&aces, client.holds, owner, principal, nodes);
         if let Some(restricting) = client.restricting {
-            let write = m.write & !(m.read | m.execute);
+            let write = m.write & !(m.read | m.execute) | DELETE | WRITE_DAC | WRITE_OWNER;
             for n in &mut *nodes {
                 n.granted = n.allowed;
             }
-            pass(&aces, restricting, owner, principal, m, nodes);
+            pass(&aces, restricting, owner, principal, nodes);
             let unchecked = if client.write_only { !write } else { 0 };
             for n in &mut *nodes {
                 n.granted &= n.allowed | unchecked;
@@ -333,7 +358,7 @@ pub fn check_tree(
         let nothing = if max { n.granted == 0 } else { want == 0 };
         let denied = want & !n.granted != 0 || (nothing && privileged == 0);
         (n.granted, n.status) = match denied {
-            true => (0, ACCESS_DENIED),
+            true => (n.granted & want, ACCESS_DENIED),
             false => ((if max { n.granted | want } else { want }) | privileged, 0),
         };
     }
@@ -353,7 +378,10 @@ fn mandatory(sd: &[u8], control: u16, sacl: usize, level: u32, m: &Mapping) -> u
     if level >= object || refused.iter().all(|(p, _)| policy & p == 0) {
         return !0;
     }
-    refused.iter().filter(|(p, _)| policy & p == 0).fold(0, |all, (_, rights)| all | rights)
+    let left = refused.iter().filter(|(p, _)| policy & p == 0).fold(0, |all, (_, rights)| all | rights);
+    // Observed with both left; that one is enough is inferred.
+    let looks = policy & (NO_READ_UP | NO_EXECUTE_UP) != NO_READ_UP | NO_EXECUTE_UP;
+    left | if looks { READ_CONTROL | SYNCHRONIZE } else { 0 }
 }
 
 /// What the entries allow the SIDs `holds` accepts, in each node.
@@ -362,7 +390,6 @@ fn pass<'a>(
     holds: Holds<'_>,
     owner: &[u8],
     principal: Option<&[u8]>,
-    m: &Mapping,
     nodes: &mut [Node],
 ) {
     let is_owner = holds(owner, false);
@@ -374,8 +401,10 @@ fn pass<'a>(
     // A check without types has one node, which every entry that counts reaches.
     let typed = nodes.first().is_some_and(|n| n.object_type.is_some());
     for e in aces.clone() {
-        let what = if typed { e.ace.first().and_then(|ty| allows(*ty)) } else { effect(e.ace) };
-        let Some(allows) = what else { continue };
+        // Without types, an allow entry for one of them grants nothing.
+        let Some(allows) = effect(e.ace, holds).filter(|&yes| typed || !yes || object_type(e.ace).is_none()) else {
+            continue;
+        };
         let sid = if e.sid == PRINCIPAL_SELF { principal.unwrap_or(e.sid) } else { e.sid };
         if e.flags & INHERIT_ONLY != 0 || !holds(if sid == OWNER_RIGHTS { owner } else { sid }, !allows) {
             continue;
@@ -385,8 +414,7 @@ fn pass<'a>(
             _ => Some(0),
         };
         let Some(i) = node else { continue };
-        let mask = map_generic(e.mask, m);
-        if allows { allow(nodes, i, mask) } else { deny(nodes, i, mask) }
+        if allows { allow(nodes, i, e.mask) } else { deny(nodes, i, e.mask) }
     }
 }
 
@@ -537,6 +565,43 @@ mod tests {
         }
     }
 
+    /// The answers of run 51923981536 for conditional entries, to its token
+    /// of Everyone (probe `token`, section `conditions`).
+    #[test]
+    fn a_condition_decides_what_its_entry_does() {
+        let of = |dacl: &str, desired: u32| {
+            let text: Vec<u16> = alloc::format!("O:SYG:SYD:{dacl}").encode_utf16().collect();
+            let at = |i: usize| text[i];
+            let mut b = vec![0; crate::sddl::convert(&at, text.len(), &mut |_, _| {}).unwrap()];
+            crate::sddl::convert(&at, text.len(), &mut |o, x| b[o..o + x.len()].copy_from_slice(x)).unwrap();
+            check_of(&b, desired).unwrap()
+        };
+        let no = Err(ACCESS_DENIED);
+        for (condition, granted) in [
+            ("(1 == 1)", None),
+            ("(Member_of {SID(WD)})", Some(3)),
+            ("(Member_of {SID(PS)})", None),
+            ("(!(Member_of {SID(PS)}))", Some(3)),
+            ("(Member_of_Any {SID(PS), SID(WD)})", Some(3)),
+            ("(@User.minwine == 5)", None),
+            ("(!(@User.minwine == 5))", None),
+            ("(Exists minwine)", None),
+            ("(@User.minwine == 5 || Member_of {SID(WD)})", Some(3)),
+        ] {
+            let dacl = alloc::format!("(XA;;0x3;;;WD;{condition})");
+            assert_eq!(of(&dacl, MAXIMUM_ALLOWED), granted.ok_or(ACCESS_DENIED), "{condition}");
+            assert_eq!(of(&dacl, 2), granted.map(|_| 2).ok_or(ACCESS_DENIED), "{condition}");
+        }
+        for (condition, granted) in
+            [("(@User.minwine == 5)", 2), ("(Member_of {SID(WD)})", 2), ("(Member_of {SID(PS)})", 3)]
+        {
+            let dacl = alloc::format!("(XD;;0x1;;;WD;{condition})(A;;0x3;;;WD)");
+            assert_eq!(of(&dacl, MAXIMUM_ALLOWED), Ok(granted), "{condition}");
+        }
+        // Generic rights are not mapped.
+        assert_eq!((of("(A;;GR;;;WD)", 1), of("(A;;GR;;;WD)", MAXIMUM_ALLOWED)), (no, Ok(0x8000_0000)));
+    }
+
     #[test]
     fn an_entry_whose_sid_cannot_be_read_spoils_the_list() {
         let mut wrong = EVERYONE;
@@ -551,9 +616,8 @@ mod tests {
     }
 
     #[test]
-    fn generic_entries_map_and_generic_requests_fail() {
+    fn generic_requests_fail() {
         let d = sd(&SYSTEM, Some(&[(ALLOWED, 0, 0x8000_0000, &USER)]));
-        assert_eq!(check_of(&d, FILE_MAPPING.read), Ok(Ok(FILE_MAPPING.read)));
         assert_eq!(check_of(&d, 0x8000_0000), Err(Error::GenericNotMapped));
     }
 
@@ -648,6 +712,8 @@ mod tests {
         let d = with_entries(&[object_ace(DENIED_OBJECT, 1, 4, &USER), object_ace(ALLOWED_OBJECT, 1, 1, &USER)]);
         assert_eq!(on_tree(&d, &me, 1), [no, no, yes, no, yes]);
         assert_eq!(on_tree(&d, &me, MAXIMUM_ALLOWED), [no, no, yes, no, yes]);
+        // What was asked is not all there: the part that is.
+        assert_eq!(on_tree(&d, &me, 3)[2], (1, ACCESS_DENIED));
         // A type that is not in the tree, or no tree at all.
         let d = with_entries(&[object_ace(ALLOWED_OBJECT, 1, 9, &USER)]);
         assert_eq!(on_tree(&d, &me, 1), [no; 5]);
@@ -743,6 +809,9 @@ mod tests {
         // Restricted for writing only.
         let w = Client { write_only: true, ..r };
         assert_eq!((one(&allows(&USER), &w, 1), one(&allows(&USER), &w, 2)), ((1, 0), (0, ACCESS_DENIED)));
+        let all = sd(&SYSTEM, Some(&[(ALLOWED, 0, 0x1F01FF, &USER)]));
+        let left = 0x1F01FF & !(FILE_MAPPING.write & !(FILE_MAPPING.read | FILE_MAPPING.execute)) & !0xD_0000;
+        assert_eq!(one(&all, &w, MAXIMUM_ALLOWED), (left, 0));
     }
 
     /// `d` with a SACL of one mandatory label: flags, policy and level.
@@ -761,7 +830,6 @@ mod tests {
     fn a_lower_token_gets_what_the_label_leaves_it() {
         const LOW: u32 = 0x1000;
         const HIGH: u32 = 0x3000;
-        const DELETE: u32 = 0x0001_0000;
         let all = || sd(&USER, Some(&[(ALLOWED, 0, 0x1F01FF, &USER)]));
         let run = |d: &[u8], level: u32, desired: u32| {
             let mut n = [Node::default()];

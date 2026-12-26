@@ -876,7 +876,9 @@ impl<S: System> Run<'_, '_, S> {
         let mut text = [0u16; 2048];
         let mut tn = 0;
         let sys = &mut *self.sys;
-        let r = rtl::sddl::format(&sd[..n], DACL | LABEL, domain, &mut |u| {
+        // Room for conditions of 256 tokens; a longer one is refused.
+        let mut words = [0u32; 256 * rtl::condition::WORDS];
+        let r = rtl::sddl::format(&sd[..n], DACL | LABEL, domain, &mut words, &mut |u| {
             text[tn] = u;
             tn += 1;
             if tn == text.len() {

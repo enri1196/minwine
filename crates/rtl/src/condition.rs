@@ -1,11 +1,16 @@
 //! The condition of a conditional ACE, between its text and the bytes that
-//! follow the entry's SID (M11, D1281): `AddConditionalAce` and
-//! `GetStringConditionFromBinary`.
+//! follow the entry's SID (M11, D1281, D1331): `AddConditionalAce`,
+//! `GetStringConditionFromBinary` and the `XA`, `XD`, `XU` and `ZA` entries of
+//! a descriptor string; and what it says of a token ([`truth`]).
 //!
 //! The text is `cond-expr` of \[MS-DTYP\] 2.5.1.1 and Learn's "Security
 //! Descriptor Definition Language for Conditional ACEs"; the bytes are the
-//! postfix tokens of \[MS-DTYP\] 2.4.4.17.4 to 2.4.4.17.8. A condition is
-//! translated here, not evaluated (`access`).
+//! postfix tokens of \[MS-DTYP\] 2.4.4.17.4 to 2.4.4.17.8.
+//!
+//! Observed (native run 51923981536, section `lists`): the text stands in
+//! parentheses; `Exists` takes no `@User.` attribute; whatever is malformed is
+//! `ERROR_INVALID_ACL`; the text written back has every operand of an operator
+//! in parentheses, prefixes in upper case and hexadecimal digits in lower case.
 
 use crate::sddl::{self, Error};
 use crate::sidstr;
@@ -25,8 +30,9 @@ const NOT: u8 = 0xA2;
 const AND: u8 = 0xA0;
 const OR: u8 = 0xA1;
 
-/// The prefixes of attribute names and their tokens.
-const PREFIXES: [(&str, u8); 3] = [("@User.", 0xF9), ("@Resource.", RESOURCE), ("@Device.", DEVICE)];
+/// The prefixes of attribute names and their tokens, as they are written back
+/// (`@USER.` observed, the others inferred from it).
+const PREFIXES: [(&str, u8); 3] = [("@USER.", 0xF9), ("@RESOURCE.", RESOURCE), ("@DEVICE.", DEVICE)];
 
 /// Between an attribute and one value (2.4.4.17.6); `<=` before `<`.
 const ORDERS: [(&str, u8); 4] = [("<=", 0x83), (">=", 0x85), ("<", 0x82), (">", 0x84)];
@@ -70,7 +76,10 @@ fn digit(u: u16, radix: u32) -> Option<u32> {
 }
 
 struct Parser<'a> {
-    text: &'a [u16],
+    /// The text's units, of which `pos..end` are still to be read.
+    at: &'a dyn Fn(usize) -> u16,
+    pos: usize,
+    end: usize,
     put: &'a mut dyn FnMut(usize, &[u8]),
     len: usize,
     depth: u32,
@@ -78,7 +87,28 @@ struct Parser<'a> {
 
 type Parsed = Result<(), Error>;
 
-impl<'a> Parser<'a> {
+impl Parser<'_> {
+    /// The unit `i` after the next one.
+    fn unit(&self, i: usize) -> Option<u16> {
+        self.pos.checked_add(i).filter(|&i| i < self.end).map(self.at)
+    }
+
+    /// How many of the next units `is` accepts, up to the first it does not.
+    fn run(&self, is: impl Fn(u16) -> bool) -> usize {
+        (self.pos..self.end).take_while(|&i| is((self.at)(i))).count()
+    }
+
+    /// Where the next `c` is.
+    fn find(&self, c: u8) -> Option<usize> {
+        let n = self.run(|u| u != u16::from(c));
+        (self.pos + n < self.end).then_some(n)
+    }
+
+    /// Pass over `n` units.
+    fn skip(&mut self, n: usize) {
+        self.pos += n;
+    }
+
     fn emit(&mut self, b: &[u8]) {
         (self.put)(self.len, b);
         self.len += b.len();
@@ -98,27 +128,21 @@ impl<'a> Parser<'a> {
         self.len - 4
     }
 
-    fn units(&mut self, n: usize) -> &'a [u16] {
-        let (taken, rest) = self.text.split_at(n);
-        self.text = rest;
-        taken
-    }
-
     fn spaces(&mut self) {
-        let n = self.text.iter().take_while(|&&u| space(u)).count();
-        self.units(n);
+        self.skip(self.run(space));
     }
 
     /// Is `s`, in either case, next? ABNF's strings have no case.
     fn sees(&self, s: &str) -> bool {
-        let same = |(b, &u): (u8, &u16)| u8::try_from(u).is_ok_and(|u| u.eq_ignore_ascii_case(&b));
-        self.text.len() >= s.len() && s.bytes().zip(self.text).all(same)
+        s.bytes()
+            .enumerate()
+            .all(|(i, b)| self.unit(i).and_then(|u| u8::try_from(u).ok()).is_some_and(|u| u.eq_ignore_ascii_case(&b)))
     }
 
     fn eat(&mut self, s: &str) -> bool {
         let there = self.sees(s);
         if there {
-            self.units(s.len());
+            self.skip(s.len());
         }
         there
     }
@@ -133,7 +157,7 @@ impl<'a> Parser<'a> {
 
     /// The operator of `table` whose name is the whole next word.
     fn sees_word(&self, table: &[(&str, u8)]) -> Option<(usize, u8)> {
-        let n = self.text.iter().take_while(|&&u| simple(u)).count();
+        let n = self.run(simple);
         table.iter().find(|(s, _)| s.len() == n && self.sees(s)).map(|&(_, token)| (n, token))
     }
 
@@ -181,11 +205,11 @@ impl<'a> Parser<'a> {
         // An operator's name is an attribute's unless its operand follows.
         // The grammar has a space before the operand; Learn and 2.4.4.17.9
         // also write `Member_of{...}`.
-        let after = |p: &Self, n: usize| p.text[n..].iter().position(|&u| !space(u)).map(|gap| (gap, p.text[n + gap]));
+        let after = |p: &Self, n: usize| (n..).map_while(|i| Some((i - n, p.unit(i)?))).find(|&(_, u)| !space(u));
         if let Some((n, token)) = self.sees_word(&MEMBERS)
             && after(self, n).is_some_and(|(_, u)| u == u16::from(b'{'))
         {
-            self.units(n);
+            self.skip(n);
             self.spaces();
             self.list(Self::sid)?;
             self.emit(&[token]);
@@ -194,9 +218,12 @@ impl<'a> Parser<'a> {
         if let Some((n, token)) = self.sees_word(&EXISTS)
             && after(self, n).is_some_and(|(gap, u)| gap != 0 && (simple(u) || u == u16::from(b'@')))
         {
-            self.units(n);
+            self.skip(n);
             self.spaces();
-            self.attribute()?;
+            // Only one of the object's or a local one (MS-DTYP 2.4.4.17.7).
+            if !matches!(self.attribute()?, LOCAL | RESOURCE) {
+                return Err(Error::Syntax);
+            }
             self.emit(&[token]);
             return Ok(());
         }
@@ -207,7 +234,7 @@ impl<'a> Parser<'a> {
         } else if let Some(token) = self.eat_of(&EQUALS) {
             (token, true)
         } else if let Some((n, token)) = self.sees_word(&SETS) {
-            self.units(n);
+            self.skip(n);
             (token, true)
         } else {
             // The attribute alone.
@@ -243,59 +270,65 @@ impl<'a> Parser<'a> {
 
     fn sid(&mut self) -> Parsed {
         self.expect("SID(")?;
-        let n = self.text.iter().position(|&u| u == u16::from(b')')).ok_or(Error::Syntax)?;
-        let (sid, len) = sidstr::parse(self.units(n), None).map_err(|_| Error::InvalidSid)?;
+        let n = self.find(b')').ok_or(Error::Syntax)?;
+        // The longest string of a SID has fewer units.
+        let mut text = [0; 192];
+        let text = text.get_mut(..n).ok_or(Error::InvalidSid)?;
+        (0..n).for_each(|i| text[i] = (self.at)(self.pos + i));
+        self.skip(n);
+        let (sid, len) = sidstr::parse(text, None).map_err(|_| Error::InvalidSid)?;
         self.expect(")")?;
         let at = self.open(SID);
         self.emit(&sid[..len]);
         self.close(at)
     }
 
-    /// `attr-name`: its prefix is in the token, the rest is the string.
-    fn attribute(&mut self) -> Parsed {
+    /// `attr-name`: its prefix is in the token, which is given back, the rest
+    /// is the string.
+    fn attribute(&mut self) -> Result<u8, Error> {
         let token = self.eat_of(&PREFIXES).unwrap_or(LOCAL);
         let at = self.open(token);
-        while let Some(&u) = self.text.first() {
+        while let Some(u) = self.unit(0) {
             let mut unit = u;
             if token == LOCAL {
                 if !(simple(u) || (u == u16::from(b'@') && self.len != at + 4)) {
                     break;
                 }
             } else if u == u16::from(b'%') {
-                let digits = self.text.get(1..5).ok_or(Error::Syntax)?;
-                let number = digits.iter().try_fold(0, |v, &d| Some(v << 4 | digit(d, 16)?));
+                let number = (1..5).try_fold(0, |v, i| Some(v << 4 | digit(self.unit(i)?, 16)?));
                 unit = number.filter(|&v| v != 0).ok_or(Error::Syntax)? as u16;
-                self.units(4);
+                self.skip(4);
             } else if !prefixed(u) {
                 break;
             }
-            self.units(1);
+            self.skip(1);
             self.emit(&unit.to_le_bytes());
         }
-        if self.len == at + 4 { Err(Error::Syntax) } else { self.close(at) }
+        if self.len == at + 4 {
+            return Err(Error::Syntax);
+        }
+        self.close(at).map(|()| token)
     }
 
     fn value(&mut self) -> Parsed {
         if self.eat("\"") {
             let at = self.open(STRING);
-            let n = self.text.iter().position(|&u| u == u16::from(b'"')).ok_or(Error::Syntax)?;
-            for i in 0..n {
-                self.emit(&self.text[i].to_le_bytes());
+            let n = self.find(b'"').ok_or(Error::Syntax)?;
+            for i in self.pos..self.pos + n {
+                self.emit(&(self.at)(i).to_le_bytes());
             }
-            self.units(n + 1);
+            self.skip(n + 1);
             self.close(at)
         } else if self.sees("#") {
             // Learn: a `#` after the first is a 0, and so is the first when
             // the digits after it are odd in number.
-            let hash = u16::from(b'#');
-            let n = self.text.iter().take_while(|&&u| u == hash || digit(u, 16).is_some()).count();
-            let run = self.units(n);
-            let digits = if n.is_multiple_of(2) { run } else { &run[1..] };
+            let n = self.run(|u| u == u16::from(b'#') || digit(u, 16).is_some());
             let at = self.open(OCTETS);
-            for pair in digits.as_chunks::<2>().0 {
-                let [high, low] = pair.map(|u| digit(u, 16).unwrap_or(0) as u8);
+            for i in (n % 2..n).step_by(2) {
+                let [high, low] = [i, i + 1].map(|i| digit((self.at)(self.pos + i), 16).unwrap_or(0) as u8);
                 self.emit(&[high << 4 | low]);
             }
+            self.skip(n);
             self.close(at)
         } else {
             self.integer()
@@ -305,7 +338,7 @@ impl<'a> Parser<'a> {
     /// `int-64`, stored with its sign and base for the way back.
     fn integer(&mut self) -> Parsed {
         let sign = self.eat_of(&[("+", 1), ("-", 2)]).unwrap_or(3);
-        let octal = matches!(self.text, [z, d, ..] if *z == u16::from(b'0') && digit(*d, 10).is_some());
+        let octal = self.sees("0") && self.unit(1).is_some_and(|d| digit(d, 10).is_some());
         let (radix, base) = if self.eat("0x") {
             (16, 3)
         } else if octal {
@@ -313,11 +346,10 @@ impl<'a> Parser<'a> {
         } else {
             (10, 2)
         };
-        let n = self.text.iter().take_while(|&&u| digit(u, 16).is_some()).count();
-        let size = self
-            .units(n)
-            .iter()
-            .try_fold(0u64, |v, &u| v.checked_mul(radix.into())?.checked_add(digit(u, radix)?.into()));
+        let n = self.run(|u| digit(u, 16).is_some());
+        let size = (self.pos..self.pos + n)
+            .try_fold(0u64, |v, i| v.checked_mul(radix.into())?.checked_add(digit((self.at)(i), radix)?.into()));
+        self.skip(n);
         let value = size.filter(|_| n != 0).and_then(|v| {
             let v = i128::from(v);
             i64::try_from(if sign == 2 { -v } else { v }).ok()
@@ -329,20 +361,49 @@ impl<'a> Parser<'a> {
     }
 }
 
-/// The bytes of the condition `text` through `put(offset, bytes)`, and how
+/// The bytes of the condition in `text` through `put(offset, bytes)`, and how
 /// many; the zeroes that fill the entry up are not among them. A SID that is
-/// none is `InvalidSid`, anything else the grammar lacks `Syntax`.
+/// none is `InvalidSid`, anything else the grammar lacks `InvalidAcl`.
 pub fn parse(text: &[u16], put: &mut dyn FnMut(usize, &[u8])) -> Result<usize, Error> {
-    let mut p = Parser { text, put, len: 0, depth: 0 };
-    p.emit(&SIGNATURE);
-    p.expr()?;
-    if p.text.is_empty() { Ok(p.len) } else { Err(Error::Syntax) }
+    parse_at(&|i| text[i], 0..text.len(), put)
 }
 
-/// Where [`format`] keeps [`WORDS`] numbers for each token.
+/// [`parse`], of the units `text` of a longer string. It starts with a
+/// parenthesis: `a == 5` is refused (observed). That the parenthesis need not
+/// close at the end is inferred, from \[MS-DTYP\] 2.4.4.17.9's examples.
+pub fn parse_at(
+    at: &dyn Fn(usize) -> u16,
+    text: core::ops::Range<usize>,
+    put: &mut dyn FnMut(usize, &[u8]),
+) -> Result<usize, Error> {
+    let mut p = Parser { at, pos: text.start, end: text.end, put, len: 0, depth: 0 };
+    let mut whole = || {
+        p.emit(&SIGNATURE);
+        p.spaces();
+        if !p.sees("(") {
+            return Err(Error::Syntax);
+        }
+        p.expr()?;
+        if p.pos == p.end { Ok(p.len) } else { Err(Error::Syntax) }
+    };
+    whole().map_err(|e| if e == Error::Syntax { Error::InvalidAcl } else { e })
+}
+
+/// Where [`format`] keeps [`WORDS`] numbers for each token. Without room for
+/// number `i`, `set` gives `None` and the condition is refused.
 pub trait Scratch {
     fn get(&self, i: usize) -> u32;
-    fn set(&mut self, i: usize, v: u32);
+    fn set(&mut self, i: usize, v: u32) -> Option<()>;
+}
+
+impl<const N: usize> Scratch for [u32; N] {
+    fn get(&self, i: usize) -> u32 {
+        self[i]
+    }
+
+    fn set(&mut self, i: usize, v: u32) -> Option<()> {
+        self.get_mut(i).map(|w| *w = v)
+    }
 }
 
 /// Of a token: where it is, the first token of the expression it ends, and
@@ -397,8 +458,8 @@ impl Tree<'_> {
         self.words.get(token * WORDS + which) as usize
     }
 
-    fn set(&mut self, token: usize, which: usize, v: usize) {
-        self.words.set(token * WORDS + which, v as u32);
+    fn set(&mut self, token: usize, which: usize, v: usize) -> Option<()> {
+        self.words.set(token * WORDS + which, v as u32)
     }
 
     fn token(&self, i: usize) -> &[u8] {
@@ -435,7 +496,7 @@ impl Tree<'_> {
                 let mut start = i;
                 for _ in 0..if op == NOT { 1 } else { 2 } {
                     let operand = start.checked_sub(1).filter(|&o| self.logical(o))?;
-                    self.set(operand, PARENT, i);
+                    self.set(operand, PARENT, i)?;
                     start = self.word(operand, START);
                 }
                 Some(start)
@@ -449,9 +510,9 @@ impl Tree<'_> {
         while let Some(rest) = self.bytes.get(at..).filter(|rest| rest.iter().any(|&b| b != 0)) {
             let size = token_size(rest)?;
             let first = rest[0];
-            self.set(n, AT, at);
+            self.set(n, AT, at)?;
             let start = if (0x80..LOCAL).contains(&first) { self.operator(n, first)? } else { n };
-            self.set(n, START, start);
+            self.set(n, START, start)?;
             at += size;
             n += 1;
         }
@@ -471,7 +532,7 @@ fn write_number(out: Out, mut v: u64, radix: u32, digits: usize) {
     let mut n = b.len();
     while v != 0 || b.len() - n < digits {
         n -= 1;
-        b[n] = b"0123456789ABCDEF"[(v % u64::from(radix)) as usize];
+        b[n] = b"0123456789abcdef"[(v % u64::from(radix)) as usize];
         v /= u64::from(radix);
     }
     b[n..].iter().for_each(|&d| out(d.into()));
@@ -571,30 +632,19 @@ impl Tree<'_> {
         write_operand(out, self.token(i - 1))
     }
 
-    /// The whole expression in parentheses, as a descriptor string has it.
-    /// Others are written only where the order of the operators needs them.
+    /// The expression and each operand of `&&`, `||` and `!` in parentheses
+    /// (observed).
     fn write(&self, out: Out, root: usize) -> Option<()> {
         let op = |i: usize| self.token(i)[0];
-        // Of an operand of `parent`: are parentheses its own to write?
-        let own = |i: usize| {
-            let parent = self.word(i, PARENT);
-            matches!(op(i), AND | OR)
-                && i != root
-                && op(parent) != NOT
-                && ((op(i), op(parent)) == (OR, AND) || (op(i) == op(parent) && i + 1 == parent))
-        };
-        write(out, "(");
         let mut i = root;
         loop {
             // Down to the leftmost term of the expression that `i` ends.
             loop {
+                write(out, "(");
                 match op(i) {
-                    AND | OR => {
-                        write(out, if own(i) { "(" } else { "" });
-                        i = self.word(i - 1, START) - 1;
-                    }
+                    AND | OR => i = self.word(i - 1, START) - 1,
                     NOT => {
-                        write(out, "!(");
+                        write(out, "!");
                         i -= 1;
                     }
                     _ => break,
@@ -603,19 +653,15 @@ impl Tree<'_> {
             self.write_term(out, i)?;
             // Up, until an operator still lacks its right operand.
             loop {
+                write(out, ")");
                 if i == root {
-                    write(out, ")");
                     return Some(());
                 }
                 let parent = self.word(i, PARENT);
-                match op(parent) {
-                    NOT => write(out, ")"),
-                    token if i + 1 != parent => {
-                        write(out, if token == AND { " && " } else { " || " });
-                        i = parent - 1;
-                        break;
-                    }
-                    _ => write(out, if own(parent) { ")" } else { "" }),
+                if op(parent) != NOT && i + 1 != parent {
+                    write(out, if op(parent) == AND { " && " } else { " || " });
+                    i = parent - 1;
+                    break;
                 }
                 i = parent;
             }
@@ -626,8 +672,7 @@ impl Tree<'_> {
 /// The text of the condition `bytes`, as [`parse`] reads it. `words` has room
 /// for [`WORDS`] numbers for each byte. Bytes that are no condition, or one
 /// the text has no way to say, are refused; part of the text may be written
-/// by then. The spacing, and the parentheses around the whole, are minwine's
-/// choice: Windows' are not documented.
+/// by then.
 pub fn format(bytes: &[u8], words: &mut dyn Scratch, out: &mut dyn FnMut(u16)) -> Result<(), Error> {
     let bytes = bytes.strip_prefix(&SIGNATURE).ok_or(Error::Syntax)?;
     let mut tree = Tree { bytes, words };
@@ -635,10 +680,98 @@ pub fn format(bytes: &[u8], words: &mut dyn Scratch, out: &mut dyn FnMut(u16)) -
     tree.write(out, root).ok_or(Error::Syntax)
 }
 
+/// Room for the operands that wait for their operator in [`truth`]: minwine's
+/// own limit. A condition that needs more is not decided.
+const WAITING: usize = 256;
+
+#[derive(Clone, Copy)]
+enum Item<'a> {
+    Operand(&'a [u8]),
+    Truth(Option<bool>),
+}
+
+/// What the condition `bytes` (its signature first) says of a token that holds
+/// the SIDs `holds` accepts, by \[MS-DTYP\] 2.4.4.17.5 to 2.4.4.17.7; `None` is
+/// its UNKNOWN, also for bytes that are no condition.
+///
+/// No token here has claims and no object's attributes are looked up, so a
+/// comparison is never decided (observed for `@User.` attributes and for `!` and
+/// `||` of one). A local attribute does not exist (observed: `Exists` of one does
+/// not grant); whether one of the object's does is not decided (`limit
+/// resource-attributes`). The token has no device: no SID is among its device's
+/// (inferred).
+pub fn truth(bytes: &[u8], holds: &dyn Fn(&[u8]) -> bool) -> Option<bool> {
+    let mut rest = bytes.strip_prefix(&SIGNATURE)?;
+    let mut items = [Item::Truth(None); WAITING];
+    let mut n = 0;
+    while rest.iter().any(|&b| b != 0) {
+        let (token, after) = rest.split_at(token_size(rest)?);
+        rest = after;
+        let op = token[0];
+        let mut pop = || {
+            n = usize::checked_sub(n, 1)?;
+            Some(items[n])
+        };
+        let logical = |item: Item| match item {
+            Item::Truth(t) => Some(t),
+            // An attribute alone: it has no value.
+            Item::Operand(b) => (b[0] >= LOCAL).then_some(None),
+        };
+        let item = match op {
+            AND | OR => {
+                let (right, left) = (logical(pop()?)?, logical(pop()?)?);
+                let decides = Some(op == OR);
+                Item::Truth(if left == decides || right == decides { decides } else { left.and(right) })
+            }
+            NOT => Item::Truth(logical(pop()?)?.map(|t| !t)),
+            0x87 | 0x8D => match pop()? {
+                Item::Operand(b) if b[0] == LOCAL => Item::Truth(Some(op == 0x8D)),
+                Item::Operand(b) if b[0] > LOCAL => Item::Truth(None),
+                _ => return None,
+            },
+            0x89..=0x8C | 0x90..=0x93 => {
+                let Item::Operand(sids) = pop()? else { return None };
+                // The four forms and, from 0x90, their opposites.
+                let (form, not) = if op >= 0x90 { (op - 0x90, true) } else { (op - 0x89, false) };
+                let (device, any) = (form & 1 != 0, form & 2 != 0);
+                Item::Truth(member(sids, &|s| !device && holds(s), any).map(|t| t != not))
+            }
+            0x80..=0x8F => {
+                pop()?;
+                pop()?;
+                Item::Truth(None)
+            }
+            _ => Item::Operand(token),
+        };
+        *items.get_mut(n)? = item;
+        n += 1;
+    }
+    match items[0] {
+        Item::Truth(t) if n == 1 => t,
+        _ => None,
+    }
+}
+
+/// Is every SID of the operand `sids`, or with `any` one of them, one `holds`
+/// accepts?
+fn member(sids: &[u8], holds: &dyn Fn(&[u8]) -> bool, any: bool) -> Option<bool> {
+    let is = |b: &[u8]| -> Option<bool> { (b[0] == SID).then(|| data(b).is_some_and(|s| holds(s))) };
+    if sids[0] == SID {
+        return is(sids);
+    }
+    if sids[0] != COMPOSITE {
+        return None;
+    }
+    let mut all = elements(sids)?.map(is).peekable();
+    all.peek()?;
+    all.try_fold(!any, |so_far, one| Some(if any { so_far || one? } else { so_far && one? }))
+}
+
 #[cfg(test)]
 mod tests {
     extern crate std;
     use super::*;
+    use std::borrow::ToOwned;
     use std::string::String;
     use std::vec::Vec;
 
@@ -646,8 +779,8 @@ mod tests {
         fn get(&self, i: usize) -> u32 {
             self[i]
         }
-        fn set(&mut self, i: usize, v: u32) {
-            self[i] = v;
+        fn set(&mut self, i: usize, v: u32) -> Option<()> {
+            self.get_mut(i).map(|w| *w = v)
         }
     }
 
@@ -694,6 +827,8 @@ mod tests {
         assert_eq!(text(&dump).unwrap(), "(Title == \"VP\")");
         let padded = [&dump[..], &[0; 3]].concat();
         assert_eq!(text(&padded).unwrap(), "(Title == \"VP\")");
+        // Three tokens, without room for the third.
+        assert_eq!(format(&dump, &mut [0; 2 * WORDS], &mut |_| {}), Err(Error::Syntax));
     }
 
     /// The postfix order of its second and third examples.
@@ -717,24 +852,90 @@ mod tests {
         ];
         assert_eq!(b, want.concat());
         let s = "(@User.clearanceLevel>=@Resource.requiredClearance) || (Member_of{SID(BA)})";
-        assert_eq!(back(s), "(@User.clearanceLevel >= @Resource.requiredClearance || Member_of {SID(BA)})");
+        assert_eq!(back(s), "((@USER.clearanceLevel >= @RESOURCE.requiredClearance) || (Member_of {SID(BA)}))");
     }
 
     #[test]
-    fn precedence_is_kept_and_needless_parentheses_go() {
+    fn precedence_is_kept_and_every_operand_has_parentheses() {
         for (s, want) in [
-            ("a||b&&c", "(a || b && c)"),
-            ("(a||b)&&c", "((a || b) && c)"),
-            ("a&&(b||c)", "(a && (b || c))"),
-            ("(a||b)||c", "(a || b || c)"),
-            ("a||(b||c)", "(a || (b || c))"),
-            ("a && ( b && c ) && d", "(a && (b && c) && d)"),
-            ("!a&&b", "(!(a) && b)"),
-            ("!(a&&b)||c", "(!(a && b) || c)"),
-            ("! !a==1", "(!(!(a == 1)))"),
+            ("(a||b&&c)", "((a) || ((b) && (c)))"),
+            ("((a||b)&&c)", "(((a) || (b)) && (c))"),
+            ("(a&&(b||c))", "((a) && ((b) || (c)))"),
+            ("(a||b)||c", "(((a) || (b)) || (c))"),
+            ("(a||(b||c))", "((a) || ((b) || (c)))"),
+            ("(a && ( b && c ) && d)", "(((a) && ((b) && (c))) && (d))"),
+            ("(!(a&&b)||c)", "((!((a) && (b))) || (c))"),
+            ("(! !a==1)", "(!(!(a == 1)))"),
         ] {
             assert_eq!(back(s), want);
         }
+    }
+
+    /// Native run 51923981536, section `lists`: the condition given, and the
+    /// text a descriptor string has it back in.
+    #[test]
+    fn conditions_come_back_as_windows_writes_them() {
+        for (s, want) in [
+            ("(Member_of {SID(WD)})", "(Member_of {SID(WD)})"),
+            ("(@User.a == 5)", "(@USER.a == 5)"),
+            ("(@User.a == \"x\")", "(@USER.a == \"x\")"),
+            ("(a == 5 && b != 6)", "((a == 5) && (b != 6))"),
+            ("(a Contains {1, 2})", "(a Contains {1, 2})"),
+            ("(Exists a)", "(Exists a)"),
+            ("(!(Exists a))", "(!(Exists a))"),
+            ("(a == #1234)", "(a == #1234)"),
+            ("(a == 0x1F)", "(a == 0x1f)"),
+            ("(a == 017)", "(a == 017)"),
+            ("(a == -5)", "(a == -5)"),
+            ("(a > 5 || !b)", "((a > 5) || (!(b)))"),
+        ] {
+            assert_eq!(back(s), want);
+        }
+        for s in ["(a", "", "a == 5", "(5 == a)", "(@Bad.a == 5)", "(%0061 == 1)", "(Exists @User.minwine)"] {
+            assert_eq!(bytes(s), Err(Error::InvalidAcl), "{s}");
+        }
+        // A digit starts the name of a local attribute.
+        assert_eq!(back("(1 == 1)"), "(1 == 1)");
+    }
+
+    /// The same run, section `conditions`: which conditions let an entry that
+    /// allows grant, for a token that holds Everyone and no claim.
+    #[test]
+    fn what_a_condition_says() {
+        let everyone = [1, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0];
+        let says = |s: &str| truth(&bytes(s).unwrap(), &|sid| sid == everyone);
+        for (s, want) in [
+            ("(1 == 1)", None),
+            ("(Member_of {SID(WD)})", Some(true)),
+            ("(Member_of {SID(PS)})", Some(false)),
+            ("(!(Member_of {SID(PS)}))", Some(true)),
+            ("(Member_of_Any {SID(PS), SID(WD)})", Some(true)),
+            ("(@User.minwine == 5)", None),
+            ("(!(@User.minwine == 5))", None),
+            ("(Exists minwine)", Some(false)),
+            ("(@User.minwine == 5 || Member_of {SID(WD)})", Some(true)),
+            // From here on by MS-DTYP's tables.
+            ("(@User.minwine == 5 && Member_of {SID(WD)})", None),
+            ("(@User.minwine == 5 && Member_of {SID(PS)})", Some(false)),
+            ("(Member_of {SID(PS)} || a)", None),
+            ("(Member_of {SID(WD), SID(PS)})", Some(false)),
+            ("(Not_Member_of {SID(WD), SID(PS)})", Some(true)),
+            ("(Not_Member_of_Any {SID(WD), SID(PS)})", Some(false)),
+            ("(Device_Member_of {SID(WD)})", Some(false)),
+            ("(Not_Device_Member_of_Any {SID(WD)})", Some(true)),
+            ("(Not_Exists a)", Some(true)),
+            ("(Exists @Resource.a)", None),
+        ] {
+            assert_eq!(says(s), want, "{s}");
+        }
+        let good = bytes("(Member_of {SID(WD)})").unwrap();
+        assert_eq!(truth(&[&good[..], &[0; 3]].concat(), &|_| true), Some(true), "the filled up entry");
+        for bad in [&good[1..], &good[..good.len() - 1], &[&good[..], &[0xA0]].concat(), &[], b"artx", b"artx\xFF"] {
+            assert_eq!(truth(bad, &|_| true), None, "{bad:X?}");
+        }
+        // More operands wait than there is room for.
+        let deep = [&b"artx"[..], &string(0xF8, "a").repeat(WAITING + 1), &[0xA1; WAITING]].concat();
+        assert_eq!(truth(&deep, &|_| true), None);
     }
 
     #[test]
@@ -743,28 +944,28 @@ mod tests {
             assert!(token_size(&[*token]) == Some(1));
         }
         for (name, token) in ORDERS.iter().chain(&EQUALS).chain(&SETS) {
-            let t = back(&std::format!("x {} @resource.y", name.to_uppercase()));
-            assert_eq!(t, std::format!("(x {name} @Resource.y)"));
+            let t = back(&std::format!("(x {} @resource.y)", name.to_uppercase()));
+            assert_eq!(t, std::format!("(x {name} @RESOURCE.y)"));
             assert_eq!(bytes(&t).unwrap().last(), Some(token));
         }
         for (name, _) in MEMBERS {
             assert_eq!(
-                back(&std::format!("{name} {{SID(S-1-5-32-546),SID(WD)}}")),
+                back(&std::format!("({name} {{SID(S-1-5-32-546),SID(WD)}})")),
                 std::format!("({name} {{SID(BG), SID(WD)}})")
             );
         }
         for (name, _) in EXISTS {
-            assert_eq!(back(&std::format!("{name} @device.k")), std::format!("({name} @Device.k)"));
+            assert_eq!(back(&std::format!("({name} @resource.k)")), std::format!("({name} @RESOURCE.k)"));
         }
         for v in
-            ["7", "+7", "-7", "0", "017", "-0x1F", "0x7FFFFFFFFFFFFFFF", "-9223372036854775808", "\"\"", "#", "#00FF"]
+            ["7", "+7", "-7", "0", "017", "-0x1f", "0x7fffffffffffffff", "-9223372036854775808", "\"\"", "#", "#00ff"]
         {
-            assert_eq!(back(&std::format!("n=={v}")), std::format!("(n == {v})"));
+            assert_eq!(back(&std::format!("(n=={v})")), std::format!("(n == {v})"));
         }
-        assert_eq!(back("n==#1#2"), "(n == #0102)", "Learn's reading of # and of an odd run");
-        assert_eq!(back("n=={1 , \"b\",#0a}"), "(n == {1, \"b\", #0A})");
-        assert_eq!(back("@User.a%0028b%00e9-$ < 3"), "(@User.a%0028b\u{e9}-$ < 3)");
-        assert_eq!(back("Exists || Member_of == 1"), "(Exists || Member_of == 1)", "names, without operands");
+        assert_eq!(back("(n==#1#2)"), "(n == #0102)", "Learn's reading of # and of an odd run");
+        assert_eq!(back("(n=={1 , \"b\",#0A})"), "(n == {1, \"b\", #0a})");
+        assert_eq!(back("(@User.a%0028b%00e9-$ < 3)"), "(@USER.a%0028b\u{e9}-$ < 3)");
+        assert_eq!(back("(Exists || Member_of == 1)"), "((Exists) || (Member_of == 1))", "names, without operands");
     }
 
     #[test]
@@ -774,11 +975,12 @@ mod tests {
             "",
             " ",
             "()",
+            "Exists @Device.a",
             "a &&",
             "|| a",
             "a b",
             "(a",
-            "a)",
+            "a) b",
             "a = 1",
             "1 ==",
             "a == ",
@@ -802,18 +1004,19 @@ mod tests {
             "a & b",
             deep.as_str(),
         ] {
-            assert_eq!(bytes(s), Err(Error::Syntax), "{s}");
+            assert_eq!(bytes(s), Err(Error::InvalidAcl), "{s}");
+            assert_eq!(bytes(&std::format!("({s})")), Err(Error::InvalidAcl), "({s})");
         }
-        assert_eq!(bytes("Member_of {SID(ZZ)}"), Err(Error::InvalidSid));
+        assert_eq!(bytes("(Member_of {SID(ZZ)})"), Err(Error::InvalidSid));
     }
 
     #[test]
     fn bytes_that_are_no_condition_are_refused() {
-        let good = bytes("Member_of {SID(BA)} && @User.a == {1, 2} || !b").unwrap();
+        let good = bytes("(Member_of {SID(BA)} && @User.a == {1, 2} || !b)").unwrap();
         assert!(text(&good).is_ok());
         // Only what ends after `Member_of` and after `&&` is whole itself.
         let whole: Vec<String> = (0..good.len()).filter_map(|n| text(&good[..n]).ok()).collect();
-        assert_eq!(whole, ["(Member_of {SID(BA)})", "(Member_of {SID(BA)} && @User.a == {1, 2})"]);
+        assert_eq!(whole, ["(Member_of {SID(BA)})", "((Member_of {SID(BA)}) && (@USER.a == {1, 2}))"]);
         let of = |parts: &[&[u8]]| text(&[b"artx", parts.concat().as_slice()].concat());
         let (a, one) = (string(0xF8, "a"), int(1, 3, 2));
         assert!(of(&[&a, &one, &[0x80]]).is_ok());
@@ -841,10 +1044,11 @@ mod tests {
         assert_eq!(text(b"arty"), Err(Error::Syntax));
     }
 
-    /// A chain as long as an entry holds does not recurse.
+    /// A chain as long as an entry holds does not recurse. Its text nests
+    /// deeper than [`DEPTH`], so it is not read again.
     #[test]
-    fn a_long_chain_goes_both_ways() {
-        let s = "a && ".repeat(8000) + "a";
-        assert_eq!(back(&s).len(), s.len() + 2);
+    fn a_long_chain_is_read_and_written() {
+        let s = "(".to_owned() + &"a && ".repeat(8000) + "a)";
+        assert_eq!(text(&bytes(&s).unwrap()).unwrap().len(), "(a)".len() + 8000 * "( && (a))".len());
     }
 }
