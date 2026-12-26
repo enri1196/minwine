@@ -1,0 +1,36 @@
+empty-length: ok
+control-not-of-interest: ok
+control-present-bit: ok
+control-swap: ok
+attributes: ok
+rm-none: ok
+rm-set: ok
+rm-cleared: ok
+no-dacl: ok
+observe no-dacl-writes: 0x0
+bad-revision: ok
+to-relative-of-relative: ok
+make-relative-of-relative: FAIL
+make-relative-short: ok
+valid-relative: ok
+valid-relative-short: ok
+copy: ok
+valid-relative-required: ok
+observe valid-relative-no-dacl: 0x1
+absolute-in-place-short: FAIL
+absolute-in-place: ok
+absolute-in-place-twice: ok
+replace: ok
+replaced: ok
+replace-longer: ok
+replaced-longer: ok
+observe replace-shorter: 0x0
+replace-shorter-kept: FAIL
+boundary: ok
+boundary-names: ok
+boundary-flags: ok
+boundary-sid: FAIL
+boundary-bad-sid: FAIL
+boundary-label: ok
+observe boundary-label-of-a-sid: 0xffffffffc000022a
+observe boundary-second-label: 0xffffffffc000022a

@@ -1,0 +1,31 @@
+relative-valid: ok
+relative-cut: ok
+relative-no-part: FAIL
+absolute-parts: ok
+pipe-no-client: ok
+observe pipe-no-client-error: 0x558
+pipe-nothing-read: ok
+pipe-read: ok
+pipe-client: ok
+pipe-reverted: ok
+pipe-client-end: ok
+observe pipe-client-end-error: 0x1
+pipe-bad-handle: ok
+rename: ok
+rename-taken: ok
+rename-missing: ok
+rename-self: ok
+reflection: ok
+save: FAIL
+load: FAIL
+observe unload-open: 0x522
+unload: FAIL
+unload-again: ok
+load-a: FAIL
+not-a-hive: ok
+zones-end: FAIL
+zone: FAIL
+zone-years: FAIL
+zone-none: ok
+trusted: FAIL
+FAILED

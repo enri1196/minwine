@@ -1,0 +1,56 @@
+trustee-name: ok
+trustee-sid: FAIL
+trustee-type: ok
+trustee-objects-sid: ok
+trustee-objects-sid-name: ok
+trustee-objects-both: ok
+trustee-objects-name: ok
+trustee-objects-name-name: ok
+trustee-objects-name-a: ok
+impersonate-trustee: ok
+impersonate-access: ok
+impersonate-a: ok
+explicit: ok
+explicit-round: ok
+explicit-a: ok
+explicit-object: ok
+explicit-object-guid: ok
+explicit-object-round: ok
+explicit-object-merge: ok
+explicit-audit: ok
+observe explicit-audit-both: 0x4
+observe explicit-empty: 0x0
+explicit-empty-count: ok
+explicit-bad: FAIL
+effective: FAIL
+effective-a: FAIL
+effective-deny: FAIL
+observe effective-of-system: 0x0
+effective-inherited-deny: FAIL
+audited: FAIL
+audited-a: FAIL
+effective-conditional: FAIL
+effective-user: FAIL
+effective-conditional-user: FAIL
+parts: ok
+parts-owner: ok
+parts-group: ok
+parts-access: FAIL
+parts-audit: ok
+parts-a: FAIL
+observe parts-no-name: 0x0
+observe parts-count-alone: 0x57
+condition: ok
+observe condition-length: 0x40
+condition-entry: ok
+condition-bytes: ok
+condition-deny: FAIL
+condition-type: ok
+condition-bad: ok
+observe condition-bad-error: 0x538
+condition-room: ok
+condition-text: ok
+observe condition-text: (Title == "VP")
+condition-round: ok
+condition-not-one: ok
+FAILED

@@ -647,3 +647,70 @@ fn a_table_is_walked_only_up_to_its_highest_entry() {
     let next = f.create_object(&g, event(false)).unwrap();
     assert_eq!(next.slot, mine.slot + 1);
 }
+
+/// A child of `creator` with Windows process id `pid`, as another process
+/// would be it.
+fn child_of(creator: &Family, pid: u32) -> (Family, u32) {
+    let i = creator.reserve_member(pid).unwrap();
+    let f = Family::attach(creator.fd().try_clone_to_owned().unwrap(), i).unwrap();
+    creator.release_reservation(i);
+    (f, i)
+}
+
+/// Every member here is this test's process, so all of them started in the
+/// same clock tick: only the ids say who created whom.
+#[test]
+fn ending_a_tree_marks_every_descendant_however_soon_it_was_created() {
+    let f = Family::create(8, 12).unwrap();
+    let (root, _) = child_of(&f, 16);
+    let (child, c) = child_of(&root, 20);
+    let (grandchild, gc) = child_of(&child, 24);
+    let (spared, s) = child_of(&root, 28);
+    let (_under_spared, us) = child_of(&spared, 32);
+    let (_other, o) = child_of(&f, 36);
+    let slots = |v: Vec<MemberRef>| v.iter().map(|m| (m.index, m.parent_pid)).collect::<Vec<_>>();
+    assert_eq!(slots(f.children_of(16)), [(c, 16), (s, 16)]);
+    let keep = f.live_member_of_pid(28).unwrap();
+
+    let ended = f.end_tree(&[16], &[keep], 0xDEAD);
+    assert_eq!(slots(ended.clone()), [(c, 16), (gc, 20)], "not the root, the spared one, its child or another's");
+    assert!(ended.iter().all(|m| f.member_exit_code(m) == Some(0xDEAD)));
+    let code = |pid| f.member_exit_code(&f.live_member_of_pid(pid).unwrap());
+    assert_eq!((code(16), code(28), code(32), code(36)), (Some(0xDEAD), None, None, None));
+    assert_eq!((f.member_info(us), f.member_info(o)), (Some((32, true)), Some((36, true))));
+
+    // What was marked creates nothing more, by itself or as a named parent.
+    assert_eq!(grandchild.reserve_member(40).err(), Some(NtStatus::PROCESS_IS_TERMINATING));
+    let i = f.reserve_member(44).unwrap();
+    assert_eq!(f.set_parent(i, &ended[0]), Err(NtStatus::PROCESS_IS_TERMINATING));
+    assert!(f.end_tree(&[99], &[], 1).is_empty(), "no such process");
+}
+
+/// A creation that was under way when its creator was ended: the slot is
+/// reserved, the process not up yet.
+#[test]
+fn a_child_on_its_way_does_not_outlive_an_ended_creator() {
+    let f = Family::create(8, 12).unwrap();
+    let (root, _) = child_of(&f, 16);
+    let i = root.reserve_member(20).unwrap();
+    assert!(f.end_tree(&[16], &[], 3).is_empty(), "no process to kill yet");
+    let late = Family::attach(f.fd().try_clone_to_owned().unwrap(), i);
+    assert_eq!(late.err(), Some(NtStatus::PROCESS_IS_TERMINATING));
+}
+
+/// A slot is used again, a process id is not.
+#[test]
+fn a_new_process_in_a_creators_slot_has_none_of_its_children() {
+    let f = Family::create(8, 12).unwrap();
+    let (first, slot) = child_of(&f, 16);
+    let (orphan, _) = child_of(&first, 20);
+    drop(first);
+    f.sweep();
+    let (_second, again) = child_of(&f, 24);
+    assert_eq!(again, slot);
+    assert!(f.children_of(24).is_empty());
+    assert!(f.end_tree(&[24], &[], 1).is_empty());
+    let left = f.live_member_of_pid(20).unwrap();
+    assert_eq!((left.parent_pid, orphan.parent_pid()), (16, Some(16)), "its creator is the one that ended");
+    assert!(f.live_members().iter().any(|(pid, parent, _)| (*pid, *parent) == (20, 16)));
+}

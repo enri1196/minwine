@@ -1,0 +1,87 @@
+object-allowed: ok
+object-denied: ok
+object-audit: ok
+object-none: ok
+ace-fits: ok
+ace-full: ok
+ace-bad-sid: ok
+ace-revision: ok
+add-full: ok
+get-past-end: ok
+delete-past-end: ok
+free-of-full: ok
+acl-set-revision: ok
+invalid-acl: FAIL
+free-of-invalid: ok
+observe free-of-invalid-error: 0x538
+domain-builtin: ok
+domain-mixed: ok
+domain-none: ok
+well-known-any-domain: ok
+well-known-bad: ok
+account-domain-short: ok
+account-domain-other: ok
+observe account-domain-other-error: 0x4e9
+account-domain-null: ok
+observe account-domain-null-error: 0x57
+observe account-domain-null-size: 0x18
+query-masks: ok
+set-masks: ok
+rm-none: ok
+rm-set: ok
+rm-get: ok
+rm-gone: ok
+control-other-bits: ok
+invalid-descriptor: FAIL
+control-revision: ok
+relative-of-relative: ok
+new: ok
+get-size: ok
+get: ok
+set: ok
+set-ex: ok
+destroy: ok
+new-ex: ok
+convert: ok
+new-multiple: ok
+new-other-owner: ok
+file-set: ok
+file-get: ok
+file-missing: ok
+kernel-set: ok
+kernel-size: ok
+kernel-get: ok
+kernel-no-right: ok
+link: ok
+observe link-set: 0x1
+observe link-set-error: 0x0
+link-target-kept: ok
+  entry 0 is 120089 for 18
+link-get: ok
+kernel-bad-handle: ok
+  error 57005, not 0
+restricted-no: FAIL
+restricted-bad-handle: ok
+impersonate-no-duplicate: ok
+  error 5, not 1349
+thread-primary: ok
+impersonate-low: FAIL
+observe impersonate-low-error: 0x0
+reverted: ok
+impersonate: FAIL
+thread-none: ok
+thread-given: ok
+check-plain: ok
+check-conditional: ok
+observe check-object: 0x1
+audit-check: ok
+audit-check-type: ok
+  error 87, not 1314
+audit-check-list: FAIL
+  error 87, not 1314
+audit-check-handle: FAIL
+audit-open: ok
+audit-close: ok
+audit-delete: ok
+audit-privilege: ok
+FAILED

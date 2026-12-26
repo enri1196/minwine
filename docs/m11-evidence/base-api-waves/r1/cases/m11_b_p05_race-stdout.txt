@@ -1,0 +1,48 @@
+directory: 1000 of 1000 without a handle, error 0xc000003a
+symbolic link: 1000 of 1000 without a handle, error 0xc000003a
+directory: 1000 of 1000 without a handle, error 0xc000003a
+symbolic link: 1000 of 1000 without a handle, error 0xc000003a
+directory: 1000 of 1000 without a handle, error 0xc000003a
+symbolic link: 1000 of 1000 without a handle, error 0xc000003a
+directory: 1000 of 1000 without a handle, error 0xc000003a
+symbolic link: 1000 of 1000 without a handle, error 0xc000003a
+a racer: FAIL
+a racer: FAIL
+a racer: FAIL
+a racer: FAIL
+40 of 40, the first made 0 and taken 0 times: directory: FAIL
+40 of 40, the first made 0 and taken 0 times: symbolic link: FAIL
+20 of 40, the first made 0 and taken 0 times: event: FAIL
+private namespace: ok
+mailslot: ok
+section: ok
+a namespace with an event: ok
+status 0xc000003a, not 0x00000000: make_directory(&d, LOCAL L"\\p05race kept"): FAIL
+status 0xc000003b, not 0x00000000: make_event(&e, d, L"e"): FAIL
+status 0xc000003a, not 0x00000000: make_link(&l, LOCAL L"\\p05race to", LOCAL L"\\p05race kept"): FAIL
+a long name: ok
+keeper: opened: ok
+status 0xc000003a, not 0x00000000: open_event(&o, NULL, LOCAL L"\\p05race to\\e"): FAIL
+keeper: through the link of the other: FAIL
+keeper: a long name: ok
+keeper: the old one's event: ok
+keeper: the new one: ok
+keeper: is not the old one: ok
+keeper: is empty: ok
+keeper: has what was made since: ok
+keeper failures: 2
+the link led there: FAIL
+open_event(&o, NULL, LOCAL L"\\p05race to\\e"): ok
+destroy: ok
+not found: ok
+made again: ok
+empty: ok
+an event in it: ok
+the old event is the keeper's: ok
+the keeper: FAIL
+open_event(&o, NULL, LOCAL L"\\p05race kept\\e"): ok
+status 0xc000003a, not 0x00000000: make_directory(&d, LOCAL L"\\p05race kept"): FAIL
+status 0xc000003b, not 0xc0000034: open_event(&o, d, L"e"): FAIL
+status 0xc000003b, not 0x00000000: make_event(&x, d, L"e"): FAIL
+status 0xc0000008, not 0xc00001ac: NT(ST, NtCompareObjects, HANDLE, HANDLE)(x, e): FAIL
+failures: 16
