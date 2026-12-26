@@ -42,7 +42,11 @@ Learn's `CreateServiceW` lists. D880's rule that no service exists
 | `services-notify` | only this process's changes are told |
 
 `SERVICE_TYPE_ALL` is 0x3FF, as in the SDK's `winnt.h`, so a program may list
-with `SERVICE_PKG_SERVICE` (0x200). No service has that type here, and
+with `SERVICE_PKG_SERVICE` (0x200). Windows run 51923981536 takes 0x30, 0x3F,
+0xFF, 0x33F and 0x3FF, and refuses 0, 0x400, 0x7FF, 0x800 and 0xFFFFFFFF with
+`ERROR_INVALID_PARAMETER`
+(`docs/m11-evidence/base-api-waves/r1/probes/m11_waves_token_probe-stdout.txt`,
+section `services`), as minwine does. No service has the type 0x200 here, and
 `CreateService` refuses it (inferred: its page does not have it).
 
 Inferred: another computer is `RPC_S_SERVER_UNAVAILABLE`; the queried path has

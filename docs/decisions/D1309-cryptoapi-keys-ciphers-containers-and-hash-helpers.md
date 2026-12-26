@@ -14,7 +14,10 @@ creates and deletes key containers. The rules of the earlier entries that no
 key exists (D747 section 2, D904) and that no container does (D738 item 6)
 no longer apply. Decided by the agent that built the package P09, and flagged
 for review in the pull request. Where a rule says *inferred*, no source states
-it and a native run should settle it.
+it and a native run should settle it. *The native run* is run 51923981536 on
+Windows Server 2025, the sections `providers` and `provider-keys` of
+`docs/m11-evidence/base-api-waves/r1/probes/m11_waves_token_probe-stdout.txt`
+(the 32-bit program printed the same).
 
 ## Where the parts are
 
@@ -23,7 +26,9 @@ it and a native run should settle it.
   RC4, DES, 3DES, AES, MD2 to SHA-512. No dependency is added.
 - RSA is bcrypt.dll's, loaded at the first use with `LoadLibraryExW` from
   System32. advapi32 has no allocator for big numbers (D682 item 3) and its
-  import table stays as it was.
+  import table stays as it was. `CryptGenKey` calls bcrypt.dll's private export
+  `minwine_generate_rsa_key`, as `BCryptGenerateKeyPair` makes no pair under
+  512 bits and the CryptoAPI does.
 - `MD4*`, `MD5*` and `A_SHA*` are forwarders to ntdll (D971, D1275).
 
 ## Containers
@@ -51,9 +56,7 @@ under `Cryptography\Providers\Type nnn` for the user and
 | limit | what is missing |
 |---|---|
 | `crypt-types` | provider types other than `PROV_RSA_FULL` and `PROV_RSA_AES`: `NTE_PROV_TYPE_NOT_DEF` |
-| `crypt-hash-algs` | `CALG_MAC` and the TLS hashes: `NTE_BAD_ALGID` |
-| `capi-rsa-384` | RSA pairs of 384 to 504 bits, which Learn's tables allow and bcrypt does not make: `ERROR_INVALID_PARAMETER` |
-| `capi-alg-names` | the names `PP_ENUMALGS` and `PP_ENUMALGS_EX` give are not known to be Windows' |
+| `crypt-hash-algs` | `CALG_MAC`, although `PP_ENUMALGS` lists it as Windows does, and the TLS hashes: `NTE_BAD_ALGID` |
 | `capi-user-protected` | `CRYPT_USER_PROTECTED` asks a person: `NTE_SILENT_CONTEXT`, or `ERROR_NOT_SUPPORTED` |
 | `capi-cfb-bits` | OFB, CTS, and a CFB feedback other than 8 bits: `NTE_BAD_DATA` |
 | `capi-long-hmac-key` | HMAC keys over 1024 bytes |
@@ -61,21 +64,33 @@ under `Cryptography\Providers\Type nnn` for the user and
 | `capi-sign-formats` | `CRYPT_X931_FORMAT` and `CRYPT_TYPE2_FORMAT`: `ERROR_NOT_SUPPORTED` |
 | `capi-prov-params` | provider parameters outside those the rows name: `NTE_BAD_TYPE` |
 
+## What the native run shows
+
+- `PP_ENUMALGS` and `PP_ENUMALGS_EX` list the algorithms of each provider in
+  Windows' order, with its names ("SHA-1", "SSL3 SHAMD5", "3DES TWO KEY",
+  "AES 128"), long names, sizes and `dwProtocols` (the signing flag for a hash
+  that can be signed; IPsec and signing for RSA). A test of `cng` compares
+  every line of the run with the tables.
+- `CryptGenKey` makes RSA pairs from 384 bits, in steps of 8. 256 and 376 bits
+  are `NTE_BAD_FLAGS`.
+- A 40-bit RC2 or RC4 key made without a flag has an 11-byte zero salt with
+  every provider, and none with `CRYPT_NO_SALT`. `CRYPT_CREATE_SALT`, also
+  beside `CRYPT_NO_SALT`, makes an 11-byte salt with the Base and the Strong
+  provider, for a 128-bit key too. A derived key's is the hash's bytes after
+  the key's, then zeros. With the Enhanced and the AES provider the flag makes
+  none, and a 40-bit key then has none either.
+- Without a length the Base provider's RC2 and RC4 keys have 40 bits, the
+  others' 128 and no salt unless one is made.
+- An RC2 key's effective length is its length unless `KP_EFFECTIVE_KEYLEN`
+  sets it. Asked of an RC4 key it is `NTE_BAD_KEY`.
+
 ## Inferred rules
 
-- `PP_ENUMALGS` lists the ciphers, then the hashes, then the public-key
-  algorithms, an order of minwine's own. The names are those of the table in
-  [Learn's `CryptGetProvParam`](https://learn.microsoft.com/en-us/windows/win32/api/wincrypt/nf-wincrypt-cryptgetprovparam)
-  or of the `CALG_` constant, and the long name is the same as the short one.
-  `m11_b_p09_crypt` prints them, so a native run settles the names, the order
-  and `dwProtocols`, which is 0 here.
-- The key sizes are those of Learn's provider tables. The least RSA size
-  listed is their 384, although `CryptGenKey` makes none under 512.
-- An RC2 key's effective length is its length unless `KP_EFFECTIVE_KEYLEN`
-  sets it.
-- A 40-bit RC2 or RC4 key has an 11-byte zero salt with every provider, unless
-  `CRYPT_NO_SALT` is given
-  ([Learn, "Salt Value Functionality"](https://learn.microsoft.com/en-us/windows/win32/seccrypto/salt-value-functionality)).
+- Every length outside the range that `PP_ENUMALGS_EX` gives is
+  `NTE_BAD_FLAGS`, a session key's too: the run has only RSA sizes under the
+  least. The Base provider's exchange pairs thus end at 1024 bits.
+- `KP_EFFECTIVE_KEYLEN` of the ciphers other than RC2 and RC4 is `NTE_BAD_KEY`
+  too.
 - `KP_PERMISSIONS` is encrypt, decrypt, read, write, MAC and the two key
   exchange bits, and export when the key is exportable.
 - An HMAC used before `HP_HMAC_INFO` is `NTE_BAD_HASH_STATE`.

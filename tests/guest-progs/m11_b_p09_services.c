@@ -211,8 +211,14 @@ static void enumeration(void) {
     check("enum.none", EnumServicesStatusExW(scm, SC_ENUM_PROCESS_INFO, SERVICE_DRIVER, SERVICE_STATE_ALL, u.b, sizeof u, &need, &got, NULL, L"P09 group") && got == 0);
     check("enum.level", FAILS(EnumServicesStatusExW(scm, 1, SERVICE_WIN32, SERVICE_STATE_ALL, u.b, sizeof u, &need, &got, NULL, NULL), ERROR_INVALID_LEVEL));
     check("enum.type", FAILS(EnumServicesStatusW(scm, 0, SERVICE_STATE_ALL, u.list, sizeof u, &need, &got, NULL), ERROR_INVALID_PARAMETER));
-    // SERVICE_TYPE_ALL, with SERVICE_PKG_SERVICE, by the number: an older
-    // header has fewer bits in it.
+    // Windows run 51923981536: bits of SERVICE_TYPE_ALL, with
+    // SERVICE_PKG_SERVICE, are taken, by the numbers as an older header has
+    // fewer; no bit and any other bit are not.
+    static const DWORD taken[] = {0x30, 0x3F, 0xFF, 0x33F, 0x3FF}, refused[] = {0, 0x400, 0x7FF, 0x800, 0xFFFFFFFF};
+    for (int i = 0; i < 5; i++) {
+        check("enum.type-taken", FAILS(EnumServicesStatusExW(scm, SC_ENUM_PROCESS_INFO, taken[i], SERVICE_STATE_ALL, NULL, 0, &need, &got, NULL, NULL), ERROR_MORE_DATA) && need);
+        check("enum.type-refused", FAILS(EnumServicesStatusExW(scm, SC_ENUM_PROCESS_INFO, refused[i], SERVICE_STATE_ALL, NULL, 0, &need, &got, NULL, NULL), ERROR_INVALID_PARAMETER));
+    }
     check("enum.all-types", EnumServicesStatusExW(scm, SC_ENUM_PROCESS_INFO, 0x3FF, SERVICE_STATE_ALL, u.b, sizeof u, &need, &got, NULL, L"P09 group") && got == 2);
     check("enum.type-unknown", FAILS(EnumServicesStatusExW(scm, SC_ENUM_PROCESS_INFO, 0x400, SERVICE_STATE_ALL, u.b, sizeof u, &need, &got, NULL, NULL), ERROR_INVALID_PARAMETER));
     check("enum.ansi", EnumServicesStatusExA(scm, SC_ENUM_PROCESS_INFO, SERVICE_WIN32_OWN_PROCESS, SERVICE_INACTIVE, u.b, sizeof u, &need, &got, NULL, "p09 GROUP") && got == 2 && strstr(((ENUM_SERVICE_STATUS_PROCESSA *)u.b)[0].lpServiceName, "minwine-p09-"));

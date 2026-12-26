@@ -104,8 +104,7 @@ impl Drop for Key {
 }
 
 /// The RSA key of a `PUBLICKEYBLOB` or `PRIVATEKEYBLOB`: `NTE_BAD_DATA` when
-/// bcrypt does not take it (its numbers do not make a key, or it is shorter
-/// than 512 bits).
+/// bcrypt does not take it (its numbers do not make a key).
 fn import(b: &[u8]) -> Result<Key, u32> {
     let info = blob::rsa(b)?;
     let mut public;
@@ -138,10 +137,10 @@ pub fn check_private(b: &[u8]) -> Result<(), u32> {
 
 /// A new RSA key pair of `bits` as a `PRIVATEKEYBLOB` for `alg`.
 pub fn generate(bits: u32, alg: u32) -> Result<Secret, u32> {
-    let f = BCRYPT.export(b"BCryptGenerateKeyPair\0")?;
+    // BCryptGenerateKeyPair makes none under 512 bits.
+    let f = BCRYPT.export(b"minwine_generate_rsa_key\0")?;
     let mut h = 0u64;
-    let s =
-        GuestFn::<extern "system" fn(P, P, u32, u32) -> u32>::new(f).call((n(RSA_ALG), n(addr_of(&mut h)), bits, 0));
+    let s = GuestFn::<extern "system" fn(P, u32) -> u32>::new(f).call((n(addr_of(&mut h)), bits));
     check(s, capi::NTE_FAIL)?;
     let key = Key(h);
     let f = BCRYPT.export(b"BCryptFinalizeKeyPair\0")?;

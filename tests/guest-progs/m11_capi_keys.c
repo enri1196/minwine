@@ -151,8 +151,8 @@ static void prov_params(void) {
     expect("bad context", err_of(CryptGetProvParam(0x1234, PP_NAME, (BYTE *)name, &cb, 0)), NTE_BAD_UID);
     expect("null length", err_of(CryptGetProvParam(base, PP_NAME, (BYTE *)name, NULL, 0)), ERROR_INVALID_PARAMETER);
 
-    // The algorithms of a PROV_RSA_AES context (D1309: Learn's sample's
-    // order, ciphers first), a PROV_RSA_FULL one without AES and SHA-2.
+    // The algorithms of a PROV_RSA_AES context (D1309: Windows'
+    // order, run 51923981536), a PROV_RSA_FULL one without AES and SHA-2.
     PROV_ENUMALGS alg;
     cb = 0;
     expect("algs size ok", CryptGetProvParam(aes, PP_ENUMALGS, NULL, &cb, CRYPT_FIRST), 1);

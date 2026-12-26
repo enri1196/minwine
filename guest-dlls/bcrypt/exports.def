@@ -11,7 +11,8 @@
 ; (D639 item 4): the 60 names 26100's bcrypt.dll exports. The six
 ; Get*Interface names 26100 does not export stay absent for good (D635 item
 ; 1, D639 item 1): a static import gets the loader's fail-closed thunk and
-; GetProcAddress returns NULL.
+; GetProcAddress returns NULL. minwine_generate_rsa_key is minwine's own, for
+; advapi32's CryptGenKey (D1309).
 LIBRARY bcrypt.dll
 EXPORTS
 BCryptAddContextFunction
@@ -74,3 +75,4 @@ BCryptSignHash
 BCryptUnregisterConfigChangeNotify
 BCryptUnregisterProvider
 BCryptVerifySignature
+minwine_generate_rsa_key

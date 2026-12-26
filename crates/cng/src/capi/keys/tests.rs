@@ -4,6 +4,8 @@
 //! hash crates directly.
 
 use super::*;
+use std::format;
+use std::string::String;
 use std::vec::Vec;
 
 fn unhex(s: &str) -> Vec<u8> {
@@ -12,7 +14,10 @@ fn unhex(s: &str) -> Vec<u8> {
 }
 
 const NO: &[u8; 11] = &[0; 11];
-const STRONG_P: usize = 2;
+const STRONG_P: usize = STRONG_PROVIDER;
+/// What Windows Server 2025 says of its providers (native run 51923981536).
+const NATIVE: &str =
+    include_str!("../../../../../docs/m11-evidence/base-api-waves/r1/probes/m11_waves_token_probe-stdout.txt");
 
 fn key(alg: u32, k: &str, flags: u32) -> Session {
     Session::new(AES_PROVIDER, alg, &unhex(k), flags, NO).unwrap()
@@ -124,8 +129,61 @@ fn salts() {
     assert_eq!(a.param(KP_SALT).unwrap().as_slice(), &[9; 3]);
     assert_eq!(a.set_salt(&[0; 17]), Err(NTE_BAD_DATA));
     assert_eq!(key(CALG_DES, "0123456789abcdef", 0).set_salt(&[1]), Err(NTE_BAD_TYPE));
-    let s = Session::new(STRONG_P, CALG_RC2, &[1; 5], CRYPT_CREATE_SALT, &[3; 11]).unwrap();
-    assert_eq!(s.param(KP_SALT).unwrap().as_slice(), &[3; 11]);
+}
+
+/// The RC2 and RC4 keys of native run 51923981536 (`provider-keys`), by
+/// provider, length and salt flag: every derived key's lengths, salt and first
+/// block, and the length of every generated key's salt.
+#[test]
+fn salts_of_the_native_run() {
+    use digest::Digest;
+    let section = NATIVE.split("[provider-keys]").nth(1).unwrap().split("[services]").next().unwrap();
+    let hash = md5::Md5::digest(b"what the key is made of");
+    let bytes = |b: &[u8]| b.iter().map(|b| format!("{b:02x}")).collect::<Vec<_>>().join(" ");
+    let mut seen = 0;
+    for (p, (name, _)) in PROVIDERS.iter().enumerate() {
+        let part = section.split("-- ").find(|s| s.starts_with(name)).unwrap();
+        let lines: Vec<&str> = part.lines().map(str::trim_end).collect();
+        for (alg_name, alg) in [("RC2", CALG_RC2), ("RC4", CALG_RC4)] {
+            for (length, bits) in [("40 bits", 40), ("no length", 0)] {
+                for (flag, flags) in [
+                    ("no flag", 0),
+                    ("CRYPT_CREATE_SALT", CRYPT_CREATE_SALT),
+                    ("CRYPT_NO_SALT", CRYPT_NO_SALT),
+                    ("both", CRYPT_CREATE_SALT | CRYPT_NO_SALT),
+                ] {
+                    let of = |call: &str| {
+                        let head = format!("{call} {alg_name}, {length}, {flag}: 1 error 12345");
+                        let at = lines.iter().position(|l| *l == head).unwrap();
+                        lines[at + 1..].iter().take_while(|l| l.starts_with("  ")).copied().collect::<Vec<_>>()
+                    };
+                    let flags = flags | bits << 16;
+                    let mut k = Session::derive(p, alg, flags, CALG_MD5, &hash).unwrap();
+                    let salt = k.param(KP_SALT).unwrap();
+                    let mut b = *b"12345678";
+                    let effective = match k.param(KP_EFFECTIVE_KEYLEN) {
+                        Ok(v) => format!("1 error 12345, {}", u32::from_le_bytes(v.as_slice().try_into().unwrap())),
+                        Err(e) => format!("0 error {e}, 0"),
+                    };
+                    let keylen = k.key().len() * 8;
+                    k.run(Dir::Encrypt, &mut b).unwrap();
+                    let got = [
+                        format!("  KP_KEYLEN: 1 error 12345, {keylen}"),
+                        format!("  KP_EFFECTIVE_KEYLEN: {effective}"),
+                        format!("  KP_SALT: 1 error 12345, {} bytes {}", salt.len, bytes(salt.as_slice())),
+                        format!("  encrypts: 1 error 12345, 8 bytes {}", bytes(&b)),
+                    ];
+                    let got: Vec<&str> = got.iter().map(|l| l.trim_end()).collect();
+                    assert_eq!(got, of("CryptDeriveKey"), "{name}");
+                    let k = Session::generate(p, alg, flags, |b| b.fill(3)).unwrap();
+                    let n = k.param(KP_SALT).unwrap().len;
+                    assert!(of("CryptGenKey").contains(&&*format!("  KP_SALT: 1 error 12345, {n} bytes")));
+                    seen += 1;
+                }
+            }
+        }
+    }
+    assert_eq!(seen, 64);
 }
 
 #[test]
@@ -133,28 +191,38 @@ fn lengths_by_provider() {
     let l = |p, a, b| key_bytes(p, a, b);
     assert_eq!(l(BASE_PROVIDER, CALG_RC4, 0), Ok(5));
     assert_eq!(l(BASE_PROVIDER, CALG_RC2, 56), Ok(7));
-    assert_eq!(l(BASE_PROVIDER, CALG_RC2, 128), Err(ERROR_INVALID_PARAMETER));
+    assert_eq!(l(BASE_PROVIDER, CALG_RC2, 128), Err(NTE_BAD_FLAGS));
     assert_eq!(l(BASE_PROVIDER, CALG_3DES, 0), Err(NTE_BAD_ALGID));
     assert_eq!(l(STRONG_P, CALG_RC4, 0), Ok(16));
-    assert_eq!(l(STRONG_P, CALG_RC4, 41), Err(ERROR_INVALID_PARAMETER));
-    assert_eq!(l(STRONG_P, CALG_RC4, 32), Err(ERROR_INVALID_PARAMETER));
+    assert_eq!(l(STRONG_P, CALG_RC4, 41), Err(NTE_BAD_FLAGS));
+    assert_eq!(l(STRONG_P, CALG_RC4, 32), Err(NTE_BAD_FLAGS));
     assert_eq!(l(STRONG_P, CALG_AES_128, 0), Err(NTE_BAD_ALGID));
     assert_eq!(l(AES_PROVIDER, CALG_AES_192, 0), Ok(24));
-    assert_eq!(l(AES_PROVIDER, CALG_AES_192, 128), Err(ERROR_INVALID_PARAMETER));
+    assert_eq!(l(AES_PROVIDER, CALG_AES_192, 128), Err(NTE_BAD_FLAGS));
     for b in [0, 56, 64] {
         assert_eq!(l(STRONG_P, CALG_DES, b), Ok(8));
     }
-    assert_eq!(l(STRONG_P, CALG_DES, 40), Err(ERROR_INVALID_PARAMETER));
+    assert_eq!(l(STRONG_P, CALG_DES, 40), Err(NTE_BAD_FLAGS));
     assert_eq!(l(STRONG_P, CALG_3DES, 168), Ok(24));
     assert_eq!(l(STRONG_P, CALG_3DES_112, 0), Ok(16));
     // Hashes and RSA are no session keys.
     assert_eq!(l(STRONG_P, CALG_SHA1, 0), Err(NTE_BAD_ALGID));
     assert_eq!(l(STRONG_P, CALG_RSA_KEYX, 0), Err(NTE_BAD_ALGID));
     assert_eq!(l(STRONG_P, 0, 0), Err(NTE_BAD_ALGID));
-    assert_eq!((rsa_bits(0, 0), rsa_bits(2, 0), rsa_bits(2, 2048)), (Ok(512), Ok(1024), Ok(2048)));
-    for b in [1, 384, 513, 16392, 0xFFFF] {
-        assert_eq!(rsa_bits(2, b), Err(ERROR_INVALID_PARAMETER));
+    let r = |p, b| rsa_bits(p, CALG_RSA_KEYX, b);
+    assert_eq!((r(0, 0), r(2, 0), r(2, 2048)), (Ok(512), Ok(1024), Ok(2048)));
+    for p in 0..4 {
+        // Native run 51923981536, `provider-keys`.
+        for alg in [CALG_RSA_KEYX, CALG_RSA_SIGN] {
+            assert_eq!([384, 392, 512, 520].map(|b| rsa_bits(p, alg, b)), [Ok(384), Ok(392), Ok(512), Ok(520)]);
+            assert_eq!([256, 376].map(|b| rsa_bits(p, alg, b)), [Err(NTE_BAD_FLAGS); 2]);
+        }
+        for b in [1, 513, 16392, 0xFFFF] {
+            assert_eq!(r(p, b), Err(NTE_BAD_FLAGS));
+        }
     }
+    assert_eq!((r(0, 1032), rsa_bits(0, CALG_RSA_SIGN, 1032)), (Err(NTE_BAD_FLAGS), Ok(1032)));
+    assert_eq!(rsa_bits(0, 0x2203, 1024), Err(NTE_BAD_ALGID));
     assert_eq!(check_flags(0x0080_0001, true), Ok(()));
     assert_eq!(check_flags(0x20, false), Err(NTE_BAD_FLAGS));
     assert_eq!(check_flags(CRYPT_USER_PROTECTED, true), Err(NTE_SILENT_CONTEXT));
@@ -178,7 +246,7 @@ fn derived_keys_follow_learns_steps() {
     use digest::Digest;
     let sha1 = sha1::Sha1::digest(b"password");
     // The first bytes of the value, and the salt from the ones after.
-    let k = Session::derive(STRONG_P, CALG_RC4, 40 << 16 | CRYPT_CREATE_SALT, CALG_SHA1, &sha1).unwrap();
+    let k = Session::derive(BASE_PROVIDER, CALG_RC4, 40 << 16 | CRYPT_CREATE_SALT, CALG_SHA1, &sha1).unwrap();
     assert_eq!(k.key(), &sha1[..5]);
     assert_eq!(k.param(KP_SALT).unwrap().as_slice(), &sha1[5..16]);
     // 3DES from SHA-1: the two padded hashes.
@@ -232,6 +300,7 @@ fn parameters() {
     assert!(k.permits(PERM_ENCRYPT) && !k.permits(PERM_DECRYPT));
     let r = key(CALG_RC4, "0102030405", 0);
     assert_eq!((get(&r, KP_BLOCKLEN), get(&r, KP_MODE)), (Ok(0), Err(NTE_BAD_TYPE)));
+    assert_eq!(get(&r, KP_EFFECTIVE_KEYLEN), Err(NTE_BAD_KEY));
     let mut b = Session::new(BASE_PROVIDER, CALG_RC2, &[1; 5], 0, NO).unwrap();
     assert_eq!(b.set_param(KP_EFFECTIVE_KEYLEN, &41u32.to_le_bytes()), Err(NTE_BAD_DATA));
     assert_eq!(Session::new(0, CALG_RC2, &[], 0, NO).err(), Some(NTE_BAD_LEN));
@@ -267,15 +336,30 @@ fn padding() {
     }
 }
 
+/// Every provider's list is the one Windows Server 2025 gives, line by line
+/// (native run 51923981536).
 #[test]
 fn providers_algorithms() {
-    let ids = |p| (0..).map_while(|i| provider_algs(p, i)).map(|a| a.alg).collect::<Vec<_>>();
-    assert_eq!(ids(0).len(), 11);
-    assert!(!ids(0).contains(&CALG_3DES));
-    assert_eq!(ids(1), ids(2));
-    assert_eq!(ids(3).len(), 19);
-    assert!(ids(3).contains(&CALG_AES_256));
-    for a in (0..).map_while(|i| provider_algs(3, i)) {
-        assert!(a.name.len() < 20, "{a:?}");
+    let section = NATIVE.split("[providers]").nth(1).unwrap().split("[provider-keys]").next().unwrap();
+    for (p, (name, _)) in PROVIDERS.iter().enumerate() {
+        let part = section.split("-- ").find(|s| s.starts_with(name)).unwrap();
+        let lines = |head: &str| part.lines().filter(|l| l.starts_with(head)).map(str::trim_end).collect::<Vec<_>>();
+        let list = || (0..).map_while(|i| provider_algs(p, i));
+        let short = list().map(|a| {
+            let n = a.name.len() + 1;
+            format!("PP_ENUMALGS: 1 error 12345, 32 bytes: {:x}, {} bits, name {n} \"{}<0>\"", a.alg, a.bits, a.name)
+        });
+        let mut short: Vec<String> = short.collect();
+        short.push("PP_ENUMALGS: 0 error 259".into());
+        assert_eq!(short, lines("PP_ENUMALGS: "));
+        let long = list().map(|a| {
+            format!(
+                "PP_ENUMALGS_EX: 1 error 12345, 88 bytes: {:x}, default {}, {} to {} bits, protocols {:x}, name {} \"{}<0>\", long name {} \"{}<0>\"",
+                a.alg, a.bits, a.min, a.max, a.protocols, a.name.len() + 1, a.name, a.long.len() + 1, a.long
+            )
+        });
+        let mut long: Vec<String> = long.collect();
+        long.push("PP_ENUMALGS_EX: 0 error 259".into());
+        assert_eq!(long, lines("PP_ENUMALGS_EX: "));
     }
 }

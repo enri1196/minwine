@@ -827,15 +827,17 @@ pub fn fits(buffer: bool, capacity: u32, len: usize) -> Result<bool, u32> {
 }
 
 /// An algorithm `PP_ENUMALGS` and `PP_ENUMALGS_EX` list: its id, its
-/// default, least and most bits, and its name, the short one and the long
-/// (`limit capi-alg-names`).
+/// default, least and most bits, the protocols it is for, and its short and
+/// long name.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AlgInfo {
     pub alg: u32,
     pub bits: u32,
     pub min: u32,
     pub max: u32,
+    pub protocols: u32,
     pub name: &'static str,
+    pub long: &'static str,
 }
 
 /// A `CryptGetProvParam` value.
@@ -865,8 +867,7 @@ nt_types::abi_struct! {
 
 nt_types::abi_struct! {
     #[layout(size = 88, no_padding, plain)]
-    /// `PROV_ENUMALGS_EX` (Learn). `dwProtocols` is 0: Learn names the
-    /// protocol flags but not which algorithm has which.
+    /// `PROV_ENUMALGS_EX` (Learn).
     #[repr(C)]
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub struct ProvEnumAlgsEx {
@@ -910,11 +911,11 @@ impl ProvValue {
                     default_len: a.bits,
                     min_len: a.min,
                     max_len: a.max,
-                    protocols: 0,
+                    protocols: a.protocols,
                     name_len: a.name.len() as u32 + 1,
                     name: put(a.name),
-                    long_name_len: a.name.len() as u32 + 1,
-                    long_name: put(a.name),
+                    long_name_len: a.long.len() as u32 + 1,
+                    long_name: put(a.long),
                 };
                 v.write_to(&mut out);
                 return (out, ProvEnumAlgsEx::SIZE);
@@ -1059,21 +1060,19 @@ mod tests {
         while alg(&mut c, aes, 0, true).is_ok() {
             n += 1;
         }
-        assert_eq!((n, alg(&mut c, aes, 0, true)), (19, Err(ERROR_NO_MORE_ITEMS)));
+        assert_eq!((n, alg(&mut c, aes, 0, true)), (20, Err(ERROR_NO_MORE_ITEMS)));
         assert_eq!(c.prov_param(aes, PP_SIG_KEYSIZE_INC, 0, true), Ok(ProvValue::Dword(8)));
         let sha1 = keys::provider_algs(0, 3).unwrap();
         let (bytes, len) = ProvValue::Alg(sha1).bytes();
         assert_eq!(len, PROV_ENUMALGS_SIZE);
-        assert_eq!(&bytes[..12], &[4, 0x80, 0, 0, 160, 0, 0, 0, 4, 0, 0, 0]);
-        assert_eq!(&bytes[12..16], b"SHA\0");
+        assert_eq!(&bytes[..12], &[4, 0x80, 0, 0, 160, 0, 0, 0, 6, 0, 0, 0]);
+        assert_eq!(&bytes[12..18], b"SHA-1\0");
         let (bytes, len) = ProvValue::AlgEx(sha1).bytes();
-        assert_eq!((len, &bytes[24..28], bytes[44]), (88, &b"SHA\0"[..], 4));
-        assert_eq!(&bytes[48..52], b"SHA\0");
-        // The RSA keys' lengths are Learn's, longer than minwine makes them at
-        // the low end (`limit capi-rsa-384`).
+        assert_eq!((len, bytes[16], &bytes[24..30], bytes[44]), (88, 0x20, &b"SHA-1\0"[..], 30));
+        assert_eq!(&bytes[48..78], b"Secure Hash Algorithm (SHA-1)\0");
         let rsa = |p: usize, at: usize| keys::provider_algs(p, at).map(|a| (a.bits, a.min, a.max));
-        assert_eq!((rsa(0, 8), rsa(0, 9)), (Some((512, 384, 16384)), Some((512, 384, 1024))));
-        assert_eq!((rsa(1, 10), rsa(3, 11)), (Some((1024, 384, 16384)), Some((1024, 384, 16384))));
+        assert_eq!((rsa(0, 9), rsa(0, 10)), (Some((512, 384, 16384)), Some((512, 384, 1024))));
+        assert_eq!((rsa(1, 11), rsa(3, 15)), (Some((1024, 384, 16384)), Some((1024, 384, 16384))));
         let (n, len) = ProvValue::Name("ab").bytes();
         assert_eq!(&n[..len], b"ab\0");
         let (d, len) = ProvValue::Dword(7).bytes();

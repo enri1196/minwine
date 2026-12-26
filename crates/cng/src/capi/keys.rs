@@ -77,61 +77,93 @@ const SALT_40: usize = 11;
 /// The largest block.
 pub const MAX_BLOCK: usize = 16;
 
-const fn info(alg: u32, d: [u32; 3], name: &'static str) -> AlgInfo {
-    AlgInfo { alg, bits: d[0], min: d[1], max: d[2], name }
+const fn info(alg: u32, d: [u32; 3], name: &'static str, long: &'static str) -> AlgInfo {
+    AlgInfo { alg, bits: d[0], min: d[1], max: d[2], protocols: 0, name, long }
 }
 
-/// The algorithms of the providers, with the lengths of Learn's "Provider
-/// Algorithms" pages. The order is minwine's. The names are those of the
-/// table on `CryptGetProvParam`'s page where it has the algorithm, else the
-/// `CALG_` constant's: Windows' own are not documented (`limit
-/// capi-alg-names`). `CALG_MAC` is listed by Windows and not here (`limit
-/// crypt-hash-algs`).
+/// A hash: one length, and with `signing` `CRYPT_FLAG_SIGNING`.
+const fn hash(alg: u32, bits: u32, signing: bool, name: &'static str, long: &'static str) -> AlgInfo {
+    let protocols = if signing { CRYPT_FLAG_SIGNING } else { 0 };
+    AlgInfo { protocols, ..info(alg, [bits; 3], name, long) }
+}
+
+/// An RSA algorithm, `CRYPT_FLAG_SIGNING | CRYPT_FLAG_IPSEC`.
+const fn public(alg: u32, d: [u32; 3], name: &'static str, long: &'static str) -> AlgInfo {
+    AlgInfo { protocols: CRYPT_FLAG_SIGNING | CRYPT_FLAG_IPSEC, ..info(alg, d, name, long) }
+}
+
+/// `PROV_ENUMALGS_EX`'s `dwProtocols`.
+const CRYPT_FLAG_SIGNING: u32 = 0x20;
+const CRYPT_FLAG_IPSEC: u32 = 0x10;
+
+// The algorithms of the providers: the order, lengths, names and protocols
+// are those the four providers of Windows Server 2025 list (native run
+// 51923981536, `m11_waves_token_probe`, section `providers`). `CALG_MAC` is
+// listed too, though no hash of it can be made here (`limit
+// crypt-hash-algs`).
+const RC2_LONG: &str = "RSA Data Security's RC2";
+const RC4_LONG: &str = "RSA Data Security's RC4";
+const DES: AlgInfo = info(CALG_DES, [56; 3], "DES", "Data Encryption Standard (DES)");
+const TDES_112: AlgInfo = info(CALG_3DES_112, [112; 3], "3DES TWO KEY", "Two Key Triple DES");
+const TDES: AlgInfo = info(CALG_3DES, [168; 3], "3DES", "Three Key Triple DES");
+const SHA1: AlgInfo = hash(CALG_SHA1, 160, true, "SHA-1", "Secure Hash Algorithm (SHA-1)");
+const MD2: AlgInfo = hash(CALG_MD2, 128, true, "MD2", "Message Digest 2 (MD2)");
+const MD4: AlgInfo = hash(CALG_MD4, 128, true, "MD4", "Message Digest 4 (MD4)");
+const MD5: AlgInfo = hash(CALG_MD5, 128, true, "MD5", "Message Digest 5 (MD5)");
+const SHAMD5: AlgInfo = hash(CALG_SSL3_SHAMD5, 288, false, "SSL3 SHAMD5", "SSL3 SHAMD5");
+const MAC: AlgInfo = hash(CALG_MAC, 0, false, "MAC", "Message Authentication Code");
+const HMAC: AlgInfo = hash(CALG_HMAC, 0, false, "HMAC", "Hugo's MAC (HMAC)");
+const SIGN: &str = "RSA Signature";
+const KEYX: &str = "RSA Key Exchange";
+
 const BASE: [AlgInfo; 12] = [
-    info(CALG_RC2, [40, 40, 56], "RC2"),
-    info(CALG_RC4, [40, 40, 56], "RC4"),
-    info(CALG_DES, [56, 56, 56], "DES"),
+    info(CALG_RC2, [40, 40, 56], "RC2", RC2_LONG),
+    info(CALG_RC4, [40, 40, 56], "RC4", RC4_LONG),
+    DES,
     SHA1,
     MD2,
     MD4,
     MD5,
     SHAMD5,
-    info(CALG_RSA_SIGN, [512, 384, 16384], "RSA_SIGN"),
-    info(CALG_RSA_KEYX, [512, 384, 1024], "RSA_KEYX"),
+    MAC,
+    public(CALG_RSA_SIGN, [512, 384, 16384], "RSA_SIGN", SIGN),
+    public(CALG_RSA_KEYX, [512, 384, 1024], "RSA_KEYX", KEYX),
     HMAC,
-    info(0, [0; 3], ""),
 ];
-const STRONG: [AlgInfo; 20] = [
-    info(CALG_RC2, [128, 40, 128], "RC2"),
-    info(CALG_RC4, [128, 40, 128], "RC4"),
-    info(CALG_DES, [56, 56, 56], "DES"),
-    info(CALG_3DES_112, [112, 112, 112], "3DES_112"),
-    info(CALG_3DES, [168, 168, 168], "3DES"),
+const RC2_128: AlgInfo = info(CALG_RC2, [128, 40, 128], "RC2", RC2_LONG);
+const RC4_128: AlgInfo = info(CALG_RC4, [128, 40, 128], "RC4", RC4_LONG);
+const RSA_SIGN: AlgInfo = public(CALG_RSA_SIGN, [1024, 384, 16384], "RSA_SIGN", SIGN);
+const RSA_KEYX: AlgInfo = public(CALG_RSA_KEYX, [1024, 384, 16384], "RSA_KEYX", KEYX);
+/// The Enhanced and the Strong provider.
+const STRONG: [AlgInfo; 14] =
+    [RC2_128, RC4_128, DES, TDES_112, TDES, SHA1, MD2, MD4, MD5, SHAMD5, MAC, RSA_SIGN, RSA_KEYX, HMAC];
+const AES: [AlgInfo; 20] = [
+    RC2_128,
+    RC4_128,
+    DES,
+    TDES_112,
+    TDES,
     SHA1,
+    hash(CALG_SHA_256, 256, true, "SHA-256", "Secure Hash Algorithm 256 (SHA-256)"),
+    hash(CALG_SHA_384, 384, true, "SHA-384", "Secure Hash Algorithm 384 (SHA-384)"),
+    hash(CALG_SHA_512, 512, true, "SHA-512", "Secure Hash Algorithm 512 (SHA-512)"),
     MD2,
     MD4,
     MD5,
     SHAMD5,
-    info(CALG_RSA_SIGN, [1024, 384, 16384], "RSA_SIGN"),
-    info(CALG_RSA_KEYX, [1024, 384, 16384], "RSA_KEYX"),
+    MAC,
+    RSA_SIGN,
+    RSA_KEYX,
     HMAC,
-    info(CALG_AES_128, [128, 128, 128], "AES_128"),
-    info(CALG_AES_192, [192, 192, 192], "AES_192"),
-    info(CALG_AES_256, [256, 256, 256], "AES_256"),
-    info(CALG_SHA_256, [256, 256, 256], "SHA_256"),
-    info(CALG_SHA_384, [384, 384, 384], "SHA_384"),
-    info(CALG_SHA_512, [512, 512, 512], "SHA_512"),
-    info(0, [0; 3], ""),
+    info(CALG_AES_128, [128; 3], "AES 128", "Advanced Encryption Standard 128-bit"),
+    info(CALG_AES_192, [192; 3], "AES 192", "Advanced Encryption Standard 192-bit"),
+    info(CALG_AES_256, [256; 3], "AES 256", "Advanced Encryption Standard 256-bit"),
 ];
-const SHA1: AlgInfo = info(CALG_SHA1, [160, 160, 160], "SHA");
-const MD2: AlgInfo = info(CALG_MD2, [128, 128, 128], "MD2");
-const MD4: AlgInfo = info(CALG_MD4, [128, 128, 128], "MD4");
-const MD5: AlgInfo = info(CALG_MD5, [128, 128, 128], "MD5");
-const SHAMD5: AlgInfo = info(CALG_SSL3_SHAMD5, [288, 288, 288], "SSL3_SHAMD5");
-const HMAC: AlgInfo = info(CALG_HMAC, [0, 0, 0], "HMAC");
 
 /// The index of the Base provider in the providers' table.
 const BASE_PROVIDER: usize = 0;
+/// The index of the Strong provider.
+const STRONG_PROVIDER: usize = 2;
 /// The index of the AES provider.
 const AES_PROVIDER: usize = 3;
 
@@ -139,10 +171,10 @@ const AES_PROVIDER: usize = 3;
 pub fn provider_algs(provider: usize, at: usize) -> Option<AlgInfo> {
     let list: &[AlgInfo] = match provider {
         BASE_PROVIDER => &BASE,
-        AES_PROVIDER => &STRONG,
-        _ => &STRONG[..13],
+        AES_PROVIDER => &AES,
+        _ => &STRONG,
     };
-    list.get(at).copied().filter(|a| a.alg != 0)
+    list.get(at).copied()
 }
 
 fn find(provider: usize, alg: u32) -> Option<AlgInfo> {
@@ -168,8 +200,8 @@ pub const fn block_len(alg: u32) -> usize {
 
 /// The bytes a new session key of `alg` has on `provider` when the call asks
 /// for `bits` (0: the default): `NTE_BAD_ALGID` for an algorithm the
-/// provider does not have, `ERROR_INVALID_PARAMETER` for a length it does
-/// not take (Learn, `CryptGenKey`). The DES family's keys have 8, 16 or 24
+/// provider does not have, `NTE_BAD_FLAGS` for a length it does not take
+/// (inferred from RSA's, [`rsa_bits`]). The DES family's keys have 8, 16 or 24
 /// bytes with their parity bits, and take their length with or without them.
 pub fn key_bytes(provider: usize, alg: u32, bits: u32) -> Result<usize, u32> {
     let a = find(provider, alg).filter(|_| is_cipher(alg)).ok_or(NTE_BAD_ALGID)?;
@@ -181,11 +213,11 @@ pub fn key_bytes(provider: usize, alg: u32, bits: u32) -> Result<usize, u32> {
     };
     if with_parity != 0 {
         let ok = bits == 0 || bits == a.bits || bits == with_parity;
-        return if ok { Ok(with_parity as usize / 8) } else { Err(ERROR_INVALID_PARAMETER) };
+        return if ok { Ok(with_parity as usize / 8) } else { Err(NTE_BAD_FLAGS) };
     }
     let bits = if bits == 0 { a.bits } else { bits };
     if !(a.min..=a.max).contains(&bits) || !bits.is_multiple_of(8) {
-        return Err(ERROR_INVALID_PARAMETER);
+        return Err(NTE_BAD_FLAGS);
     }
     Ok(bits as usize / 8)
 }
@@ -200,13 +232,15 @@ pub fn padded_len(n: u32, block: u32) -> Result<u32, u32> {
     (n / block).checked_add(1).and_then(|blocks| blocks.checked_mul(block)).ok_or(NTE_BAD_LEN)
 }
 
-/// The modulus bits of a new RSA key on `provider` when the call asks for
-/// `bits` (0: the default). bcrypt makes keys of 512 bits and more, where
-/// Learn's least is 384 (`limit capi-rsa-384`).
-pub fn rsa_bits(provider: usize, bits: u32) -> Result<u32, u32> {
-    let default = if provider == BASE_PROVIDER { 512 } else { 1024 };
-    let bits = if bits == 0 { default } else { bits };
-    if (512..=16384).contains(&bits) && bits.is_multiple_of(8) { Ok(bits) } else { Err(ERROR_INVALID_PARAMETER) }
+/// The modulus bits of a new RSA key of `alg` on `provider` when the call
+/// asks for `bits` (0: the default): from the least to the most that
+/// `PP_ENUMALGS_EX` lists, in steps of 8. Any other is `NTE_BAD_FLAGS` (native
+/// run 51923981536, `provider-keys`: 256 and 376 bits, while 384, 392, 512
+/// and 520 are made; the most is inferred).
+pub fn rsa_bits(provider: usize, alg: u32, bits: u32) -> Result<u32, u32> {
+    let a = find(provider, alg).ok_or(NTE_BAD_ALGID)?;
+    let bits = if bits == 0 { a.bits } else { bits };
+    if (a.min..=a.max).contains(&bits) && bits.is_multiple_of(8) { Ok(bits) } else { Err(NTE_BAD_FLAGS) }
 }
 
 /// The flags of `CryptGenKey`, `CryptDeriveKey` and `CryptImportKey` other
@@ -303,10 +337,13 @@ impl KeyValue {
 
 impl Session {
     /// A key of `alg` made of `key`, `flags` those of `CryptGenKey`. A
-    /// 40-bit key gets 11 zero bytes of salt unless `CRYPT_NO_SALT` is
-    /// given, any other key none (Learn). `CRYPT_CREATE_SALT` gives it `salt`
-    /// instead of zeros. RC2's effective length starts as the key's length
-    /// (inferred).
+    /// 40-bit RC2 or RC4 key without a salt flag has 11 zero bytes of salt,
+    /// with `CRYPT_NO_SALT` none, a longer one none. `CRYPT_CREATE_SALT` gives
+    /// an RC2 or RC4 key of the Base and the Strong provider `salt`,
+    /// `CRYPT_NO_SALT` or not; with the Enhanced and the AES provider it gives
+    /// none, to a 40-bit key either. RC2's effective length starts as the
+    /// key's. All as native run 51923981536 has it (`provider-keys`: 40 and
+    /// 128 bits; other lengths are inferred).
     pub fn new(provider: usize, alg: u32, key: &[u8], flags: u32, salt: &[u8; SALT_40]) -> Result<Session, u32> {
         if key.is_empty() || key.len() > MAX_KEY {
             return Err(NTE_BAD_LEN);
@@ -327,10 +364,12 @@ impl Session {
             used: 0,
         };
         s.key[..key.len()].copy_from_slice(key);
-        if matches!(alg, CALG_RC2 | CALG_RC4) && key.len() == 5 && flags & CRYPT_NO_SALT == 0 {
-            s.salt_len = SALT_40;
-            if flags & CRYPT_CREATE_SALT != 0 {
+        if matches!(alg, CALG_RC2 | CALG_RC4) {
+            if flags & CRYPT_CREATE_SALT != 0 && matches!(provider, BASE_PROVIDER | STRONG_PROVIDER) {
+                s.salt_len = SALT_40;
                 s.salt[..SALT_40].copy_from_slice(salt);
+            } else if flags & (CRYPT_CREATE_SALT | CRYPT_NO_SALT) == 0 && key.len() == 5 {
+                s.salt_len = SALT_40;
             }
         }
         Ok(s)
@@ -356,7 +395,7 @@ impl Session {
     /// from a hash outside the SHA-2 family, and for any key longer than the
     /// value, the first bytes of `Hash(0x36.. ^ value) || Hash(0x5C.. ^
     /// value)`. `CRYPT_CREATE_SALT` takes the salt from the bytes after the
-    /// key's.
+    /// key's, and zeros where none are left (native run 51923981536).
     pub fn derive(provider: usize, alg: u32, flags: u32, hash_alg: u32, value: &[u8]) -> Result<Session, u32> {
         let n = key_bytes(provider, alg, flags >> 16)?;
         let sha2 = matches!(hash_alg, CALG_SHA_256 | CALG_SHA_384 | CALG_SHA_512);
@@ -411,7 +450,9 @@ impl Session {
     }
 
     /// `CryptGetKeyParam` (Learn): `NTE_BAD_TYPE` for a parameter the key
-    /// does not have.
+    /// does not have, but `NTE_BAD_KEY` for the effective length of a key
+    /// that is not RC2's (native run 51923981536, an RC4 key; the others
+    /// inferred).
     pub fn param(&self, param: u32) -> Result<KeyValue, u32> {
         let block = self.block();
         Ok(match param {
@@ -425,6 +466,7 @@ impl Session {
             KP_MODE if block != 0 => KeyValue::dword(self.mode),
             KP_MODE_BITS if block != 0 => KeyValue::dword(8),
             KP_EFFECTIVE_KEYLEN if self.alg == CALG_RC2 => KeyValue::dword(self.effective),
+            KP_EFFECTIVE_KEYLEN => return Err(NTE_BAD_KEY),
             _ => return Err(NTE_BAD_TYPE),
         })
     }

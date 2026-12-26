@@ -6,7 +6,10 @@
 // RFC 1320 (MD4), RFC 1321 (MD5), FIPS 180-2 (SHA-1, SHA-384), RFC 2202
 // (HMAC), SP 800-38A (AES), FIPS 81 (DES), RFC 6229 (RC4) and RFC 7515
 // appendix A.2 (an RSA signature). Key containers are made, reopened and
-// deleted. "observe" lines are inferred rules for a native run.
+// deleted. `native` has the rules and values of Windows run 51923981536
+// (docs/m11-evidence/base-api-waves/r1/probes/m11_waves_token_probe-stdout.txt,
+// sections `providers` and `provider-keys`). "observe" lines are inferred
+// rules for a native run.
 #include "m11_b_p09.h"
 #include <wincrypt.h>
 #include "m11_b_p09_rsa.h"
@@ -236,19 +239,106 @@ static void at_once(void) {
     check("contexts-at-once", lost == 0);
 }
 
-/// The names and lengths Learn does not have, for a native run.
-static void algorithms(const char *provider, DWORD type) {
+/// The algorithms, sizes and salts that the native run shows: `count`
+/// algorithms, `base` for the provider with 40-bit keys, `salting` for those
+/// that make salts.
+static void native(const char *provider, DWORD type, int count, int base, int salting) {
     HCRYPTPROV p = 0;
-    PROV_ENUMALGS_EX x;
-    DWORD n = sizeof x;
-    if (!CryptAcquireContextA(&p, NULL, provider, type, CRYPT_VERIFYCONTEXT))
-        return;
-    for (DWORD f = CRYPT_FIRST; CryptGetProvParam(p, PP_ENUMALGS_EX, (BYTE *)&x, &n, f); f = 0, n = sizeof x)
-        printf("observe alg-ex 0x%x: %lu %lu %lu 0x%lx \"%s\" %lu \"%s\" %lu\n", x.aiAlgid, x.dwDefaultLen, x.dwMinLen, x.dwMaxLen, x.dwProtocols, x.szName, x.dwNameLen, x.szLongName, x.dwLongNameLen);
+    static PROV_ENUMALGS_EX of_ex[32];
     PROV_ENUMALGS a;
+    DWORD n = sizeof of_ex[0], v;
+    if (!CryptAcquireContextA(&p, NULL, provider, type, CRYPT_VERIFYCONTEXT)) {
+        check("native.acquire", 0);
+        return;
+    }
+    int seen = 0, same = 1, md5 = 0, signs = 0, mac = 0;
+    // One list after the other, as in the run.
+    for (DWORD f = CRYPT_FIRST; seen < 32 && CryptGetProvParam(p, PP_ENUMALGS_EX, (BYTE *)&of_ex[seen], &n, f); f = 0, n = sizeof of_ex[0]) {
+        const PROV_ENUMALGS_EX *x = &of_ex[seen++];
+        md5 |= x->aiAlgid == CALG_MD5 && !strcmp(x->szName, "MD5") && !strcmp(x->szLongName, "Message Digest 5 (MD5)") && x->dwProtocols & CRYPT_FLAG_SIGNING;
+        signs |= x->aiAlgid == CALG_RSA_SIGN && !strcmp(x->szName, "RSA_SIGN") && x->dwMinLen == 384 && x->dwMaxLen == 16384;
+        mac |= x->aiAlgid == CALG_MAC && !strcmp(x->szName, "MAC");
+    }
+    check("native.algorithms", seen == count && GetLastError() == ERROR_NO_MORE_ITEMS);
+    int others = 0;
     n = sizeof a;
-    for (DWORD f = CRYPT_FIRST; CryptGetProvParam(p, PP_ENUMALGS, (BYTE *)&a, &n, f); f = 0, n = sizeof a)
-        printf("observe alg 0x%x: %lu \"%s\" %lu\n", a.aiAlgid, a.dwBitLen, a.szName, a.dwNameLen);
+    for (DWORD f = CRYPT_FIRST; others < 32 && CryptGetProvParam(p, PP_ENUMALGS, (BYTE *)&a, &n, f); f = 0, n = sizeof a) {
+        const PROV_ENUMALGS_EX *x = &of_ex[others++];
+        same &= a.aiAlgid == x->aiAlgid && a.dwBitLen == x->dwDefaultLen && !strcmp(a.szName, x->szName);
+    }
+    check("native.algorithms-both", same && others == count);
+    check("native.algorithms-names", md5 && signs && mac);
+
+    static const struct {
+        DWORD bits, made;
+    } sizes[] = {{256, 0}, {376, 0}, {384, 1}, {392, 1}, {512, 1}, {520, 1}};
+    for (int spec = AT_KEYEXCHANGE; spec <= AT_SIGNATURE; spec++)
+        for (int i = 0; i < 6; i++) {
+            HCRYPTKEY k = 0;
+            BOOL made = CryptGenKey(p, spec, sizes[i].bits << 16, &k);
+            if (!sizes[i].made) {
+                check("native.rsa-short", !made && GetLastError() == (DWORD)NTE_BAD_FLAGS);
+                continue;
+            }
+            n = sizeof v;
+            check("native.rsa", made && CryptGetKeyParam(k, KP_KEYLEN, (BYTE *)&v, &n, 0) && v == sizes[i].bits);
+            // The pair works: the shortest signs with MD5, or encrypts.
+            BYTE b[128] = "a";
+            if (spec == AT_KEYEXCHANGE) {
+                n = 1;
+                check("native.rsa-encrypts", CryptEncrypt(k, 0, TRUE, 0, b, &n, sizeof b) && n == sizes[i].bits / 8 && CryptDecrypt(k, 0, TRUE, 0, b, &n) && n == 1 && b[0] == 'a');
+            } else {
+                HCRYPTHASH h = 0;
+                CryptCreateHash(p, CALG_MD5, 0, 0, &h);
+                CryptHashData(h, b, 1, 0);
+                n = sizeof b;
+                check("native.rsa-signs", CryptSignHashA(h, spec, NULL, 0, b, &n) && n == sizes[i].bits / 8 && CryptVerifySignatureA(h, b, n, k, NULL, 0));
+                CryptDestroyHash(h);
+            }
+            CryptDestroyKey(k);
+        }
+
+    // Keys derived from one hash, by flag: 40 bits without a flag have a zero
+    // salt; the Base and the Strong provider make one, of the hash's bytes
+    // after the key's.
+    static const DWORD flags[] = {0, CRYPT_CREATE_SALT, CRYPT_NO_SALT, CRYPT_CREATE_SALT | CRYPT_NO_SALT};
+    enum { ZERO, MADE, NONE, LONG_NONE, LONG_MADE };
+    static const char *const salts[] = {"0000000000000000000000", "e2c35c554000da1ed609a0", "", "", "0000000000000000000000"};
+    static const struct {
+        ALG_ID alg;
+        const char *text[5];
+    } of[] = {{CALG_RC2, {"07c32c5107d209e6", "cb4171790fcc89a5", "e0214c648a73b15e", "664352ebed4f67d1", "21a1e1d0cf198141"}},
+              {CALG_RC4, {"c7dd65e951b9b771", "66ad5c2b2440df36", "d3b42b7c53cb8d73", "66ad5c2b2440df36", "096cb3d3735dafed"}}};
+    for (int i = 0; i < 2; i++)
+        for (int f = 0; f < 4; f++)
+            for (int length = 0; length < 2; length++) {
+                HCRYPTHASH h = 0;
+                HCRYPTKEY k = 0;
+                int is_long = !length && !base, makes = salting && f & 1;
+                int what = is_long ? makes ? LONG_MADE : LONG_NONE : makes ? MADE : f ? NONE : ZERO;
+                const char *salt = salts[what];
+                BYTE b[64] = "12345678";
+                CryptCreateHash(p, CALG_MD5, 0, 0, &h);
+                CryptHashData(h, (const BYTE *)"what the key is made of", 23, 0);
+                check("native.derive", CryptDeriveKey(p, of[i].alg, h, flags[f] | (length ? 40 << 16 : 0), &k));
+                n = 8;
+                check("native.derive-encrypts", CryptEncrypt(k, 0, FALSE, 0, b, &n, sizeof b) && is_hex(b, 8, of[i].text[what]));
+                n = sizeof b;
+                check("native.derive-salt", CryptGetKeyParam(k, KP_SALT, b, &n, 0) && n == strlen(salt) / 2 && is_hex(b, n, salt));
+                DWORD bits = is_long ? 128 : 40;
+                n = sizeof v;
+                check("native.derive-bits", CryptGetKeyParam(k, KP_KEYLEN, (BYTE *)&v, &n, 0) && v == bits);
+                n = sizeof v;
+                BOOL ok = CryptGetKeyParam(k, KP_EFFECTIVE_KEYLEN, (BYTE *)&v, &n, 0);
+                check("native.derive-effective", of[i].alg == CALG_RC2 ? ok && v == bits : !ok && GetLastError() == (DWORD)NTE_BAD_KEY);
+                CryptDestroyKey(k);
+                // The salt of a generated key has the same length.
+                CryptGenKey(p, of[i].alg, flags[f] | (length ? 40 << 16 : 0), &k);
+                n = sizeof b;
+                check("native.generate-salt", CryptGetKeyParam(k, KP_SALT, b, &n, 0) && n == strlen(salt) / 2);
+                CryptDestroyKey(k);
+                CryptDestroyHash(h);
+            }
     CryptReleaseContext(p, 0);
 }
 
@@ -322,7 +412,7 @@ static void hashes(HCRYPTPROV p) {
         CryptDestroyHash(x);
     }
     check("derive-3des-value", !memcmp(key, want, 24));
-    check("derive-bad-length", FAILS(CryptDeriveKey(p, CALG_RC4, h, 200 << 16, &k), ERROR_INVALID_PARAMETER));
+    check("derive-bad-length", FAILS(CryptDeriveKey(p, CALG_RC4, h, 200 << 16, &k), NTE_BAD_FLAGS));
     check("derive-bad-alg", FAILS(CryptDeriveKey(p, CALG_SHA1, h, 0, &k), NTE_BAD_ALGID));
     CryptDestroyKey(k);
     CryptDestroyHash(h);
@@ -525,9 +615,10 @@ int main(void) {
     CryptReleaseContext(p, 0);
     at_once();
     providers();
-    algorithms(MS_DEF_PROV_A, PROV_RSA_FULL);
-    algorithms(MS_STRONG_PROV_A, PROV_RSA_FULL);
-    algorithms(MS_ENH_RSA_AES_PROV_A, PROV_RSA_AES);
+    native(MS_DEF_PROV_A, PROV_RSA_FULL, 12, 1, 1);
+    native(MS_ENHANCED_PROV_A, PROV_RSA_FULL, 14, 0, 0);
+    native(MS_STRONG_PROV_A, PROV_RSA_FULL, 14, 0, 1);
+    native(MS_ENH_RSA_AES_PROV_A, PROV_RSA_AES, 20, 0, 0);
     containers();
     return finish();
 }

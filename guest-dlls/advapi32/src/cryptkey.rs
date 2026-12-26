@@ -150,8 +150,8 @@ pub extern "system" fn CryptGenKey(prov: Ptr, alg: u32, flags: u32, out: Ptr) ->
                 return Ok(());
             }
         };
-        let bits = keys::rsa_bits(provider, flags >> 16)?;
-        let blob = engine::generate(bits, rsa_alg(spec))?;
+        let alg = rsa_alg(spec);
+        let blob = engine::generate(keys::rsa_bits(provider, alg, flags >> 16)?, alg)?;
         let exportable = flags & (keys::CRYPT_EXPORTABLE | keys::CRYPT_ARCHIVABLE) != 0;
         keyset::set_pair(prov, spec, &blob, exportable)?;
         write_ptr(out, add(prov, rsa(blob, exportable)?)?);
