@@ -1,0 +1,70 @@
+twins: ok
+status 0xc000003a, not 0x00000000: make_directory(&d, NULL, LOCAL L"\\p05dir"): FAIL
+status 0xc000003a, not 0xc0000035: make_directory(&o, NULL, LOCAL L"\\p05dir"): FAIL
+status 0xc000003b, not 0x00000000: make_directory(&sub, d, L"sub"): FAIL
+status 0xc000003b, not 0x00000000: make_event(&e, d, L"e"): FAIL
+status 0xc000003a, not 0x00000000: open_event(&o, NULL, LOCAL L"\\p05dir\\e"): FAIL
+status 0xc0000008, not 0x00000000: same(e, o): FAIL
+status 0xc0000008, not 0xc00001ac: same(e, d): FAIL
+same(e, STALE_HANDLE): ok
+open_event(&o, NULL, LOCAL L"\\p05none\\e"): ok
+status 0xc000003b, not 0xc0000034: open_event(&o, d, L"none"): FAIL
+status 0xc0000034, not 0xc000003b: open_event(&o, d, L"\\e"): FAIL
+status 0xc000003b, not 0xc0000024: open_event(&o, e, L"x"): FAIL
+status 0xc000003b, not 0x00000000: make_link(&l, d, L"link", LOCAL L"\\p05dir\\sub"): FAIL
+status 0xc000003b, not 0x00000000: make_event(&in, d, L"link\\inner"): FAIL
+status 0xc000003b, not 0x00000000: open_event(&o, sub, L"inner"): FAIL
+status 0xc0000008, not 0x00000000: same(in, o): FAIL
+status 0xc0000008, not 0x00000000: NT(ST, NtQuerySymbolicLinkObject, HANDLE, UNICODE_STRING *, ULONG *)(l, &us, &need): FAIL
+link target: FAIL
+make_link(&o, d, L"none", L""): ok
+observe SetInformationSymbolicLink: 0xc0000008
+NT(ST, NtCreateDirectoryObject, HANDLE *, ACCESS_MASK, OBJECT_ATTRIBUTES *)(&u, 0xF000F, NULL): ok
+make_event(&x, u, L"e"): ok
+status 0xc0000008, not 0xc00001ac: same(x, e): FAIL
+status 0xc0000008, not 0x00000000: NT(ST, NtMakeTemporaryObject, HANDLE)(d): FAIL
+NT(ST, NtMakeTemporaryObject, HANDLE)(STALE_HANDLE): ok
+NT(ST, NtMakePermanentObject, HANDLE)(d): ok
+status 0xc00000f3, not 0xc000000d: NT(ST, NtCreateDirectoryObjectEx, HANDLE *, ACCESS_MASK, OBJECT_ATTRIBUTES *, HANDLE, ULONG)(&o, 0xF000F, at(&n, NULL, LOCAL L"\\p05bad"), NULL, 0x80): FAIL
+NT(ST, NtCreateDirectoryObject, HANDLE *, ACCESS_MASK, OBJECT_ATTRIBUTES *)(NULL, 3, NULL): ok
+Win32 name through a directory: FAIL
+everyone: ok
+add SID: ok
+add label: ok
+create namespace: ok
+create in it: ok
+create in it again: ok
+not in the session: ok
+no such alias: ok
+a mapping in it: ok
+it exists: ok
+observe alias twice: 0x34
+open it here: ok
+close an alias: ok
+the alias is gone: ok
+close it twice: ok
+everyone: ok
+add SID: ok
+add label: ok
+child opens the namespace: ok
+child opens the event: ok
+child sets the event: ok
+child does not own it: ok
+status 0xc000003a, not 0x00000000: open_event(&d, NULL, LOCAL L"\\p05dir\\e"): FAIL
+start child: ok
+child: FAIL
+the child's event: ok
+not made: ok
+observe opening none: 0x3
+not in the boundary: ok
+no name: FAIL
+no SID: ok
+no boundary: FAIL
+NT(ST, NtDeletePrivateNamespace, HANDLE)(STALE_HANDLE): ok
+destroy: ok
+destroyed: ok
+a new one: ok
+NT(ST, NtOpenPrivateNamespace, HANDLE *, ACCESS_MASK, OBJECT_ATTRIBUTES *, void *)(&raw, 3, NULL, b): ok
+NT(ST, NtOpenPrivateNamespace, HANDLE *, ACCESS_MASK, OBJECT_ATTRIBUTES *, void *)(NULL, 3, NULL, b): ok
+same(fresh, raw): ok
+failures: 23

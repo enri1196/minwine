@@ -1,0 +1,60 @@
+twins: ok
+file: ok
+NtQueryEaFile(f, &io, got, sizeof got, FALSE, NULL, 0, NULL, FALSE): ok
+NtSetEaFile(f, &io, buffer, n): ok
+NtQueryEaFile(f, &io, got, sizeof got, FALSE, NULL, 0, NULL, FALSE): ok
+both: ok
+their length: ok
+NtQueryEaFile(f, &io, got, sizeof got, FALSE, NULL, 0, NULL, FALSE): ok
+NtQueryInformationFile(f, &io, &size, sizeof size, 7): ok
+observe FileEaInformation: 0x28
+NtQueryEaFile(g, &io, got, sizeof got, TRUE, NULL, 0, NULL, FALSE): ok
+the first: ok
+NtQueryEaFile(g, &io, got, sizeof got, TRUE, NULL, 0, NULL, FALSE): ok
+the second: ok
+NtQueryEaFile(g, &io, got, sizeof got, TRUE, NULL, 0, NULL, TRUE): ok
+the first again: ok
+NtQueryEaFile(g, &io, got, 20, FALSE, NULL, 0, NULL, TRUE): ok
+only the first: ok
+NtQueryEaFile(g, &io, got, 8, FALSE, NULL, 0, NULL, TRUE): ok
+NtSetEaFile(g, &io, buffer, n): ok
+NtQueryEaFile(f, &io, got, sizeof got, FALSE, ask, 11, NULL, FALSE): ok
+by name: ok
+observe a name the file has not: 0x0
+NtQueryEaFile(f, &io, got, sizeof got, FALSE, NULL, 0, &index, FALSE): ok
+by index: ok
+NtQueryEaFile(f, &io, got, sizeof got, FALSE, NULL, 0, &index, FALSE): ok
+NtSetEaFile(f, &io, buffer, n): ok
+NtQueryEaFile(f, &io, got, sizeof got, FALSE, NULL, 0, NULL, TRUE): ok
+one is left: ok
+NtSetEaFile(f, &io, buffer, n): ok
+the offset of the bad one: ok
+NtSetEaFile(f, &io, buffer, n): ok
+NtSetEaFile(f, &io, (char *)buffer + 2, n): ok
+status 0xc00000e8, not 0xc0000005: NtSetEaFile(f, &io, NULL, n): FAIL
+NtSetEaFile(STALE_HANDLE, &io, buffer, n): ok
+name: ok
+NtCreateFile(&f, access, &oa, &io, NULL, 0x80, 7, 2, 0x20, buffer, n): ok
+NtQueryEaFile(f, &io, got, sizeof got, FALSE, NULL, 0, NULL, FALSE): ok
+made with it: ok
+NtCreateFile(&f, access, &oa, &io, NULL, 0x80, 7, 1, 0x220, NULL, 0): ok
+NtCreateFile(&f, access, &oa, &io, NULL, 0x80, 7, 5, 0x20, NULL, 0): ok
+NtQueryEaFile(f, &io, got, sizeof got, FALSE, NULL, 0, NULL, FALSE): ok
+NtCreateFile(&f, access, &oa, &io, NULL, 0x80, 7, 2, 0x20, buffer, n): ok
+no file then: ok
+NtCreateSection(&m, SECTION_ALL_ACCESS, NULL, &size, PAGE_READWRITE, SEC_COMMIT, f): ok
+a section: ok
+no view past it: ok
+NtExtendSection(m, &size): ok
+its size: ok
+the file's: ok
+a view of all: ok
+the old view is as it was: ok
+one file: ok
+NtExtendSection(m, &size): ok
+it does not shrink: FAIL
+NtExtendSection(weak, &size): ok
+NtCreateSection(&m, SECTION_ALL_ACCESS, NULL, &size, PAGE_READWRITE, SEC_COMMIT, NULL): ok
+observe a section of the pagefile: 0xc0000087
+NtExtendSection(m, NULL): ok
+failures: 2
