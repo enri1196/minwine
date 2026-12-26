@@ -1,0 +1,81 @@
+//! Words of guest memory that several threads use at once (D1337): `load`,
+//! `store` and `fetch_add` on the [`GuestPtr`] to one, as std's atomics have
+//! them, sequentially consistent. The word keeps its type, so the client in
+//! an object is loaded as a `GuestPtr<IAudioClient>`.
+//!
+//! They are for an object that the program holds, whose fields a DLL's
+//! threads share: no Rust reference to it may exist (D688 rule 1), so its
+//! fields cannot be std's atomics. A field that is written once, before
+//! another thread has the object, needs no more than `read` and `write`.
+
+use crate::handle::Handle;
+use crate::ptr::{self, GuestPtr, Pod};
+
+/// A type that one instruction loads or stores. Its address must be a
+/// multiple of its size, as every field's of a `#[repr(C)]` struct is.
+pub trait Word: Pod {
+    #[doc(hidden)]
+    fn load_at(addr: u64) -> Self;
+    #[doc(hidden)]
+    fn store_at(addr: u64, v: Self);
+}
+
+impl Word for u32 {
+    fn load_at(addr: u64) -> u32 {
+        ptr::load_u32(addr)
+    }
+    fn store_at(addr: u64, v: u32) {
+        ptr::store_u32(addr, v);
+    }
+}
+
+impl Word for f32 {
+    fn load_at(addr: u64) -> f32 {
+        f32::from_bits(ptr::load_u32(addr))
+    }
+    fn store_at(addr: u64, v: f32) {
+        ptr::store_u32(addr, v.to_bits());
+    }
+}
+
+impl<T> Word for GuestPtr<T> {
+    fn load_at(addr: u64) -> GuestPtr<T> {
+        GuestPtr::new(ptr::load_ptr(addr))
+    }
+    fn store_at(addr: u64, v: GuestPtr<T>) {
+        ptr::store_ptr(addr, v.addr());
+    }
+}
+
+impl Word for Handle {
+    fn load_at(addr: u64) -> Handle {
+        Handle::from_wide(ptr::load_ptr(addr))
+    }
+    fn store_at(addr: u64, v: Handle) {
+        ptr::store_ptr(addr, v.wide());
+    }
+}
+
+impl<T: Word> GuestPtr<T> {
+    /// The word, by one atomic load.
+    pub fn load(self) -> T {
+        T::load_at(self.addr())
+    }
+
+    /// `v` into the word, by one atomic store.
+    pub fn store(self, v: T) {
+        T::store_at(self.addr(), v);
+    }
+}
+
+impl GuestPtr<u32> {
+    /// Add `n` to the word, wrapping, and give what it held before.
+    pub fn fetch_add(self, n: u32) -> u32 {
+        ptr::fetch_add_u32(self.addr(), n)
+    }
+
+    /// Take `n` from the word, wrapping, and give what it held before.
+    pub fn fetch_sub(self, n: u32) -> u32 {
+        ptr::fetch_add_u32(self.addr(), n.wrapping_neg())
+    }
+}

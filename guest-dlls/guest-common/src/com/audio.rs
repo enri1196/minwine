@@ -1,6 +1,6 @@
 //! The Core Audio interfaces (D1335): the ones mmdevapi.dll calls on the
 //! program's objects, and those it hands out, with the arguments of the
-//! methods that dsound.dll calls on them (D1336). The
+//! methods that dsound.dll (D1336) and xaudio2_9.dll (D1337) call on them. The
 //! order of the methods and their arguments are Microsoft's: its `windows`
 //! crate 0.62.2, generated from the SDK's headers (D1334).
 
@@ -39,14 +39,15 @@ interface! {
 
     /// `IActivateAudioInterfaceAsyncOperation` (`mmdeviceapi.h`).
     IActivateAudioInterfaceAsyncOperation(IActivateAudioInterfaceAsyncOperationVtbl): IUnknown {
-        3 => get_activate_result;
+        // `out` gets the activated interface, which the call named.
+        3 => get_activate_result(result: GuestPtr<u32>, out: GuestPtr<GuestPtr<IUnknown>>);
     }
 
     /// `IMMDeviceEnumerator` (`mmdeviceapi.h`).
     IMMDeviceEnumerator(IMMDeviceEnumeratorVtbl): IUnknown {
         3 => enum_audio_endpoints;
         4 => get_default_audio_endpoint(flow: u32, role: u32, device: GuestPtr<GuestPtr<IMMDevice>>);
-        5 => get_device;
+        5 => get_device(id: GuestPtr<u16>, device: GuestPtr<GuestPtr<IMMDevice>>);
         6 => register_endpoint_notification_callback;
         7 => unregister_endpoint_notification_callback;
     }

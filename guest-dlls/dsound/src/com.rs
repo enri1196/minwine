@@ -6,7 +6,7 @@
 
 use core::sync::atomic::{AtomicU64, Ordering};
 
-use guest_common::com::{Guid, IAudioClient, IMMDeviceEnumerator, IUnknown};
+use guest_common::com::{Guid, IAudioClient, IMMDeviceEnumerator, IUnknown, given, guid_at};
 use guest_common::heap::{Block, Family};
 use wasapi::guid as g;
 use wasapi::hr;
@@ -59,22 +59,6 @@ fn combase(name: &core::ffi::CStr) -> u64 {
     let mut dll: [u16; 24] = wide("combase.dll");
     let module = k::LoadLibraryW(GuestPtr::of(&mut dll).cast());
     if module == 0 { 0 } else { k::GetProcAddress(module, GuestPtr::new(name.as_ptr() as u64)) }
-}
-
-/// The address of a constant GUID, for a method that only reads it.
-pub fn guid_at(g: &'static Guid) -> GuestPtr<Guid> {
-    GuestPtr::new(g.as_ptr() as u64)
-}
-
-/// `o` when the call that gave it answered `h`, a success, and gave one.
-fn given<T>(h: u32, o: GuestPtr<T>) -> Result<GuestPtr<T>, u32> {
-    if h != hr::S_OK {
-        Err(h)
-    } else if o.is_null() {
-        Err(hr::E_FAIL)
-    } else {
-        Ok(o)
-    }
 }
 
 /// This thread's MTA and a device enumerator.

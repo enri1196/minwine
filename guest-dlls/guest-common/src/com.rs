@@ -19,8 +19,10 @@ use crate::ptr::{Arg32, Arg64, GuestFn, GuestPtr};
 
 mod audio;
 mod mf;
+mod xaudio2;
 pub use audio::*;
 pub use mf::*;
+pub use xaudio2::*;
 
 /// A GUID in its in-memory byte order.
 pub type Guid = [u8; 16];
@@ -137,6 +139,25 @@ impl<I: Interface> GuestPtr<I> {
     }
 }
 
+const S_OK: u32 = 0;
+const E_FAIL: u32 = 0x8000_4005;
+
+/// A constant GUID, for a method that only reads it.
+pub fn guid_at(g: &'static Guid) -> GuestPtr<Guid> {
+    GuestPtr::new(g.as_ptr() as u64)
+}
+
+/// `o` when the call that gave it answered `h`, a success, and gave one.
+pub fn given<T>(h: u32, o: GuestPtr<T>) -> Result<GuestPtr<T>, u32> {
+    if h != S_OK {
+        Err(h)
+    } else if o.is_null() {
+        Err(E_FAIL)
+    } else {
+        Ok(o)
+    }
+}
+
 /// Declares COM interfaces from the SDK's method lists:
 ///
 /// ```ignore
@@ -152,15 +173,20 @@ impl<I: Interface> GuestPtr<I> {
 /// Each line is a method, in the SDK's order, after those of the base
 /// interface. Its number is its place in the vtable, which a compile-time
 /// assertion checks against where the list puts it, so neither can be wrong
-/// alone. A method returns an `HRESULT`.
+/// alone. A method returns an `HRESULT`, or what `-> type` says after its
+/// arguments.
 ///
 /// A method that no DLL calls can be listed by its name alone, which keeps
 /// its place; it cannot be called until its arguments are written.
+///
+/// A list without a base interface is of a class that only looks like one
+/// (`IXAudio2VoiceCallback`): its table starts with its own methods, and a
+/// `GuestPtr` to it has none of `IUnknown`'s.
 macro_rules! interface {
     ($(
         $(#[$doc:meta])*
-        $name:ident($vtbl:ident): $base:ident {
-            $( $slot:literal => $method:ident $( ( $($arg:ident: $ty:ty),* $(,)? ) )? ; )*
+        $name:ident($vtbl:ident) $(: $base:ident)? {
+            $( $slot:literal => $method:ident $( ( $($arg:ident: $ty:ty),* $(,)? ) $( -> $ret:ty )? )? ; )*
         }
     )*) => { $(
         $(#[$doc])*
@@ -173,7 +199,7 @@ macro_rules! interface {
         #[repr(C)]
         #[derive(Clone, Copy)]
         pub struct $vtbl {
-            pub base: <$base as $crate::com::Interface>::Vtbl,
+            $( pub base: <$base as $crate::com::Interface>::Vtbl, )?
             $( pub $method: nt_types::Ptr, )*
         }
 
@@ -182,21 +208,23 @@ macro_rules! interface {
             concat!(stringify!($name), "::", stringify!($method), " is not at the place its number says"),
         ); )*
 
-        impl $crate::com::Interface for $name {
-            type Vtbl = $vtbl;
-        }
+        $(
+            impl $crate::com::Interface for $name {
+                type Vtbl = $vtbl;
+            }
 
-        impl $crate::com::Derived for $name {
-            type Base = $base;
-        }
+            impl $crate::com::Derived for $name {
+                type Base = $base;
+            }
+        )?
 
         impl $crate::ptr::GuestPtr<$name> {
             $( $(
                 #[doc = concat!("`", stringify!($name), "`'s method ", stringify!($slot), ".")]
-                pub fn $method(self $(, $arg: $ty)*) -> u32 {
+                pub fn $method(self $(, $arg: $ty)*) -> $crate::com::returned!($( $ret )?) {
                     type Method = extern "system" fn(
                         $crate::ptr::GuestPtr<$name> $(, <$ty as $crate::com::Arg>::Passed)*
-                    ) -> u32;
+                    ) -> $crate::com::returned!($( $ret )?);
                     let vtbl = $crate::field!(self, $name.vtbl).read();
                     let f = $crate::field!(vtbl, $vtbl.$method).read();
                     $crate::ptr::GuestFn::<Method>::new(nt_types::wide(f))
@@ -207,3 +235,15 @@ macro_rules! interface {
     )* };
 }
 use interface;
+
+/// What a method of [`interface!`] returns: an `HRESULT` when its list says
+/// nothing.
+macro_rules! returned {
+    () => {
+        u32
+    };
+    ($ret:ty) => {
+        $ret
+    };
+}
+use returned;

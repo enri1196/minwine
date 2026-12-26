@@ -1243,6 +1243,9 @@ unsafe impl<T> Pod for nt_types::abi::BuffPtr<T> {}
 // `BuffPtr` is.
 unsafe impl<T> Pod for GuestPtr<T> {}
 
+// SAFETY: a `#[repr(transparent)]` `SPtr`.
+unsafe impl Pod for crate::handle::Handle {}
+
 /// The address of a `T` in guest memory, with the type it points to. It is
 /// pointer-sized, 8 bytes or 4, so an export or a method takes it as an
 /// argument directly (D1332); [`addr`](Self::addr) gives the `u64` that the

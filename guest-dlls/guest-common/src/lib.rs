@@ -16,6 +16,8 @@
 //!   semaphores (D421), over the arena's fixed address.
 //! - [`heap`]: minwine's allocators (`ProcessHeap`, `SecretHeap`) and the
 //!   owner of a block the guest will free (`HeapBlock`), D682.
+//! - [`atomic`]: `load`, `store` and `fetch_add` on the words of guest memory
+//!   that threads share (D1337).
 //! - [`handle`]: a kernel object's handle as a type of its own (D1336);
 //!   [`hwnd`]: a window handle (D1330).
 //! - [`log`]: minwine's own log lines (D66).
@@ -30,6 +32,7 @@
 
 #![no_std]
 
+pub mod atomic;
 pub mod com;
 pub mod dllversion;
 pub mod fastsync;

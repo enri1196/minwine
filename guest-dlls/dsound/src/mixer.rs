@@ -23,7 +23,7 @@ use ds::flags::*;
 use ds::format::MAX_CHANNELS;
 use ds::gain;
 use ds::mix::{self, MAX_OUT, Source};
-use guest_common::com::{IAudioClient, IAudioRenderClient, IMMDeviceEnumerator};
+use guest_common::com::{IAudioClient, IAudioRenderClient, IMMDeviceEnumerator, guid_at};
 use guest_common::field;
 use nt_types::Ptr;
 use nt_types::abi::{Plain, WaveFormatEx, WaveFormatExtensible};
@@ -32,7 +32,7 @@ use wasapi::hr::{AUDCLNT_E_DEVICE_INVALIDATED, E_FAIL, S_OK};
 
 use crate::Handle;
 use crate::base;
-use crate::com::{self, CoTaskBlock, guid_at};
+use crate::com::{self, CoTaskBlock};
 use crate::imports as k;
 use crate::ptr::{self, GuestPtr};
 use crate::state::{Buffer, STATE, State};
