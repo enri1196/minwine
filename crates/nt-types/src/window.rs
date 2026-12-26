@@ -1487,6 +1487,14 @@ pub mod mouse {
     pub const SEND_INPUT: u64 = 17;
     /// Is input held for a low-level hook (D442)? 1 or 0.
     pub const HELD: u64 = 18;
+    /// `[x, y, time, MovePoint out*, count, high]`: GetMouseMovePointsEx
+    /// (D1317): the newest kept point at (`x`, `y`) and, unless 0, `time`, then
+    /// the older ones, at most `count`; their number. `high` 1 has them in
+    /// 0 to 65535 over the virtual screen. ERROR_POINT_NOT_FOUND (1171)
+    /// without such a point.
+    pub const HISTORY: u64 = 20;
+    /// `[block]`: BlockInput (D1317) by the calling thread.
+    pub const BLOCK: u64 = 21;
     pub const SEND_HELD: u64 = 1 << 16;
     pub const SEND_MAX: usize = 16;
     /// The hover timer's id on the tracked window (consumed by retrieval
@@ -1507,6 +1515,22 @@ crate::abi_struct! {
         pub hwnd: u64 = 8,
         /// The hover time; 0 for none.
         pub hover: u64 = 16,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 24, no_padding, plain)]
+    /// One point of [`mouse::HISTORY`]'s answer (D1317), in one layout for both
+    /// widths: MOUSEMOVEPOINT's on x64. Written by runtime `mouse.rs`, read by
+    /// user32 `pointer.rs`.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct MovePoint {
+        pub x: i32 = 0,
+        pub y: i32 = 4,
+        pub time: u32 = 8,
+        pub reserved: u32 = 12,
+        pub extra: u64 = 16,
     }
 }
 

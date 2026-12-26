@@ -827,7 +827,7 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   WH_FOREGROUNDIDLE; WH_KEYBOARD_LL and WH_MOUSE_LL in the installing
   thread, holding the process's own input until they answer (1000 ms).
   Journaling hooks fail as on Windows 11; WH_SHELL and WH_DEBUG are never
-  called; no SetWinEventHook.
+  called. SetWinEventHook came with D1316.
 - Layered windows, window regions, GetDCEx and InvalidateRgn (M9 Task 46,
   D443): GetDCEx with every DCX_* flag (GetDC and GetWindowDC go through
   it; CS_PARENTDC honoured; the DCX_INTERSECTRGN/EXCLUDERGN region deleted
@@ -2580,3 +2580,11 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   Objects of servers in other processes stay unloaded (`REGDB_E_CLASSNOTREG`), OLE data on the
   clipboard and running objects are seen within their process only, and metafile pictures
   are kept but not drawn until gdi32 has metafiles.
+- user32's Dynamic Data Exchange, WinEvents, desktops and pointer functions (P13, D1316, D1317), in both
+  widths: DDE and its management library between the threads and processes of a prefix (not a
+  monitor, no bitmap or metafile data between processes); `SetWinEventHook` for the events windows,
+  menus, scroll bars, dialogs and the foreground raise, and a program's own; shell hook windows;
+  `CallMsgFilter`; named window stations and desktops, of which only `WinSta0\Default` has windows and
+  input (`SetThreadDesktop` and `SwitchDesktop` fail for the others); touch, pointer and gesture
+  functions as on a PC without a touch screen; `GetMouseMovePointsEx`; `BlockInput` for the program's own
+  windows, never the host's input.

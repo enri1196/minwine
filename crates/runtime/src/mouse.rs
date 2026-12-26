@@ -10,7 +10,7 @@ use nt_layer::mouse::{Kind, Pointer};
 use nt_layer::rawinput::Kind as RawKind;
 use nt_layer::windows::Desktop;
 use nt_types::abi::Point;
-use nt_types::window::{TrackState, mouse as sel};
+use nt_types::window::{MovePoint, TrackState, mouse as sel};
 use platform::video::{Command as Video, WindowEvent};
 
 type R = std::result::Result<u64, u32>;
@@ -542,6 +542,7 @@ pub(crate) fn pointer_event(ui: &mut Desktop, e: &WindowEvent, now: u64, errors:
                 at(ui, id, x, y);
             }
             ui.mouse.over = id;
+            ui.mouse.stepped(now as u32, extra_of(source));
             // Raw input first (D431): SDL relative mode's unaccelerated
             // deltas, else the absolute place.
             ui.raw.relative = relative;
@@ -649,6 +650,8 @@ impl<H: Host> Runtime<H> {
                 self.release_held();
                 Ok(u64::from(lock(&self.windows).hooks.holding()))
             }
+            sel::HISTORY => self.history((a[1] as i32, a[2] as i32), a[3] as u32, a[4], a[5] as usize, a[6] != 0),
+            sel::BLOCK => lock(&self.windows).input.block(self.tid(), a[1] != 0).map(|()| 1),
             sel::TRACK_QUERY => {
                 let tid = self.tid();
                 let t = lock(&self.windows).mouse.tracks.get(&tid).copied();
@@ -691,6 +694,44 @@ impl<H: Host> Runtime<H> {
             );
         }
         self.write_point(at, x, y)
+    }
+
+    /// GetMouseMovePointsEx (D1317), in the caller's view: coordinates in
+    /// their low 16 bits (Learn's example takes a negative one back from
+    /// those).
+    fn history(&self, at: (i32, i32), time: u32, out: u64, n: usize, high: bool) -> R {
+        const ERROR_POINT_NOT_FOUND: u32 = 1171;
+        let steps = {
+            let ui = lock(&self.windows);
+            let view = self.caller_view(&ui, false);
+            let s = ui.display.topology.virtual_screen(view);
+            let steps = ui
+                .mouse
+                .trail
+                .up_to(at, time, n.min(nt_layer::mouse_trail::KEPT), |x, y| {
+                    ui.display.topology.point(View::Physical, view, x, y)
+                })
+                .ok_or(ERROR_POINT_NOT_FOUND)?;
+            let place = |x: i32, y: i32| {
+                if high {
+                    nt_layer::rawinput::normalized(x, y, s.left, s.top, s.width(), s.height())
+                } else {
+                    (x & 0xFFFF, y & 0xFFFF)
+                }
+            };
+            let point = |s: nt_layer::mouse_trail::Step| {
+                let (x, y) = place(s.x, s.y);
+                MovePoint { x, y, time: s.time, reserved: 0, extra: s.extra }
+            };
+            steps.into_iter().map(point).collect::<Vec<_>>()
+        };
+        let out = GuestPtr::<MovePoint>::new(out);
+        for (i, p) in steps.iter().enumerate() {
+            self.mem
+                .write_pod(GuestPtr::new(out.addr() + (i * size_of::<MovePoint>()) as u64), p)
+                .map_err(|_| 998u32)?;
+        }
+        Ok(steps.len() as u64)
     }
 
     /// SetCursorPos (D432, r1 `cursor-*`): clamped to the clip and the

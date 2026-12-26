@@ -1,11 +1,7 @@
-//! The process's window station, touch registration and window display
-//! affinity (D905, Clair Obscur's imports).
+//! What a window station or desktop answers, touch registration and window
+//! display affinity (D905, Clair Obscur's imports).
 //!
-//! - minwine has one interactive window station, `WinSta0`, visible
-//!   (`WSF_VISIBLE`), as a desktop session on Windows has. It is not an NT
-//!   object of its own: its handle is an event's, made once (`limit
-//!   user32-winsta`: NtQueryObject names it an event, and no desktop,
-//!   OpenWindowStation or SetProcessWindowStation exists).
+//! - The window stations and desktops themselves are in `desktop.rs` (D1317).
 //! - No touch digitizer is modelled: a window may register for touch, and
 //!   no WM_TOUCH or touch-input handle is ever made.
 //! - A window's display affinity is kept and read back; minwine has no
@@ -17,114 +13,28 @@ use nt_types::Ptr;
 use nt_types::SPtr;
 
 use crate::imports as k;
-use crate::ptr::{self, GuestPtr};
+use crate::ptr;
 use crate::state::{GetWindowThreadProcessId, IsWindow};
-use nt_types::abi::Plain;
 
 const ERROR_ACCESS_DENIED: u32 = 5;
 const ERROR_INVALID_HANDLE: u32 = 6;
 const ERROR_NOT_ENOUGH_MEMORY: u32 = 8;
-const ERROR_NOT_SUPPORTED: u32 = 50;
 const ERROR_INVALID_PARAMETER: u32 = 87;
-const ERROR_INSUFFICIENT_BUFFER: u32 = 122;
 
 fn fail(e: u32) -> u32 {
     ptr::set_last_error(e);
     0
 }
 
-// ------------------------------------------------------------ the window station
-
-/// The process's window station handle (0: not made yet).
-static STATION: AtomicU64 = AtomicU64::new(0);
-
-/// `HWINSTA GetProcessWindowStation(void)`: the handle of `WinSta0`, the
-/// same at every call; the caller does not close it (Learn). NULL with the
-/// error when the handle cannot be made.
-#[unsafe(no_mangle)]
-pub extern "system" fn GetProcessWindowStation() -> u64 {
-    let h = STATION.load(Ordering::Acquire);
-    if h != 0 {
-        return h;
-    }
-    // A manual-reset event, never signalled: a handle value of this
-    // process's table that nothing else can be given (D905).
-    let made = k::CreateEventW(0, 1, 0, 0);
-    if made == 0 {
-        return 0;
-    }
-    match STATION.compare_exchange(0, made, Ordering::AcqRel, Ordering::Acquire) {
-        Ok(_) => made,
-        Err(first) => {
-            k::CloseHandle(made);
-            first
-        }
-    }
-}
-
-/// `UOI_*` indexes.
-const UOI_FLAGS: u32 = 1;
-const UOI_NAME: u32 = 2;
-const UOI_TYPE: u32 = 3;
-const UOI_USER_SID: u32 = 4;
-/// `WSF_VISIBLE`: the window station has visible display surfaces.
-const WSF_VISIBLE: u32 = 1;
-
-nt_types::abi_struct! {
-    #[layout(size = 12, no_padding, plain)]
-    /// `USEROBJECTFLAGS` (`winuser.h`): GetUserObjectInformationW's
-    /// `UOI_FLAGS` answer.
-    #[repr(C)]
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-    struct UserObjectFlags {
-        inherit: u32 = 0,
-        reserved: u32 = 4,
-        flags: u32 = 8,
-    }
-}
+// ------------------------------------------------------------ information
 
 /// `BOOL GetUserObjectInformationW(HANDLE hObj, int nIndex, PVOID pvInfo,
-/// DWORD nLength, LPDWORD lpnLengthNeeded)` (D905) for the window station:
-/// `UOI_FLAGS` (a USEROBJECTFLAGS of `WSF_VISIBLE`, not inheritable),
-/// `UOI_NAME` "WinSta0" and `UOI_TYPE` "WindowStation", with Learn's size
-/// rule: a buffer shorter than the data is ERROR_INSUFFICIENT_BUFFER with
-/// the size needed in `lpnLengthNeeded` (optional). Any other handle is
-/// ERROR_INVALID_HANDLE (minwine has no desktop objects); `UOI_USER_SID`
-/// (the logon session's SID, not modelled) is ERROR_NOT_SUPPORTED, and the
-/// desktop-only and unknown indexes ERROR_INVALID_PARAMETER (inferred).
+/// DWORD nLength, LPDWORD lpnLengthNeeded)` (D905): of a window station or a
+/// desktop (`desktop.rs`, D1317).
 #[unsafe(no_mangle)]
 pub extern "system" fn GetUserObjectInformationW(h: SPtr, index: i32, info: Ptr, length: u32, needed: Ptr) -> u32 {
-    let h = nt_types::wide_s(h);
-    let info = nt_types::wide(info);
-    let needed = nt_types::wide(needed);
-    let station = STATION.load(Ordering::Acquire);
-    if h == 0 || h != station {
-        return fail(ERROR_INVALID_HANDLE);
-    }
-    let mut data = [0u8; 28];
-    let size = match index as u32 {
-        UOI_FLAGS => {
-            UserObjectFlags { flags: WSF_VISIBLE, ..UserObjectFlags::default() }.write_to(&mut data);
-            UserObjectFlags::SIZE
-        }
-        UOI_NAME | UOI_TYPE => {
-            let s: &[u8] = if index as u32 == UOI_NAME { b"WinSta0" } else { b"WindowStation" };
-            for (i, &c) in s.iter().enumerate() {
-                data[2 * i] = c;
-            }
-            2 * (s.len() + 1)
-        }
-        UOI_USER_SID => return fail(ERROR_NOT_SUPPORTED),
-        _ => return fail(ERROR_INVALID_PARAMETER),
-    };
-    if needed != 0 {
-        ptr::write_u32(needed, size as u32);
-    }
-    if (length as usize) < size {
-        return fail(ERROR_INSUFFICIENT_BUFFER);
-    }
-    ptr::write_bytes(GuestPtr::new(info), &data[..size]);
-    1
+    let (h, info, needed) = (nt_types::wide_s(h), nt_types::wide(info), nt_types::wide(needed));
+    crate::desktop::information(h, index as u32, info, length, needed, false)
 }
 
 // ------------------------------------------------------------ touch
@@ -135,7 +45,7 @@ const TWF_ALL: u32 = 0x1 | 0x2;
 /// A window of this process, else the error: ERROR_INVALID_WINDOW_HANDLE
 /// for no window (GetWindowThreadProcessId's), ERROR_ACCESS_DENIED for
 /// another process's (inferred).
-fn own_window(hwnd: u64) -> Result<(), u32> {
+pub(crate) fn own_window(hwnd: u64) -> Result<(), u32> {
     let mut pid = 0u32;
     if GetWindowThreadProcessId(nt_types::narrow(hwnd), nt_types::narrow(ptr::addr_of(&mut pid))) == 0 {
         return Err(ptr::last_error());
@@ -160,7 +70,8 @@ pub extern "system" fn RegisterTouchWindow(hwnd: SPtr, flags: u32) -> u32 {
     if flags & !TWF_ALL != 0 {
         return fail(ERROR_INVALID_PARAMETER);
     }
-    1
+    // For IsTouchWindow (D1317).
+    crate::pointer::touch_registered(hwnd, flags).map_or_else(fail, |()| 1)
 }
 
 /// `BOOL GetTouchInputInfo(HTOUCHINPUT hTouchInput, UINT cInputs,

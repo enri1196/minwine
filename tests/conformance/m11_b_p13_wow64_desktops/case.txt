@@ -1,0 +1,6 @@
+# M11 (P13): window stations and desktops (D1317), from a 32-bit program
+exe = m11_b_p13_wow64_desktops.exe
+since = M11
+oracle = no
+profiles = nested-wayland
+timeout-seconds = 60

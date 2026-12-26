@@ -1,0 +1,6 @@
+# M11 (P13): GetMouseMovePointsEx and BlockInput (D1317)
+exe = m11_b_p13_input.exe
+since = M11
+oracle = no
+profiles = nested-wayland
+timeout-seconds = 60

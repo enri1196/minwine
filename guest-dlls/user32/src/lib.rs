@@ -16,6 +16,7 @@ mod cursor;
 mod dde;
 mod ddeconv;
 mod ddeml;
+mod desktop;
 mod devnotify;
 mod dialog;
 mod display_config;
@@ -35,6 +36,7 @@ mod mdi;
 mod menu;
 mod mouse;
 mod msgbox;
+mod pointer;
 mod proc;
 mod props;
 mod ptr;
@@ -616,6 +618,7 @@ fn ncdestroy_post(hwnd: u64) {
     kernel_send(hwnd, 0x82, 0, 0);
     winevents::window(we::event::DESTROY, hwnd, we::shell::WINDOW_DESTROYED);
     winevents::destroyed(hwnd);
+    pointer::destroyed(hwnd);
 }
 
 /// DestroyWindow (D366, run r3 own-destroy-owner-trace,

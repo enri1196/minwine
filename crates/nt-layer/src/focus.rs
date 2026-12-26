@@ -170,6 +170,8 @@ pub struct Input {
     /// pointer event the process's surfaces received; before the first,
     /// the time of the first query.
     pub last_input: Option<u64>,
+    /// The thread that blocked the mouse and the keyboard (BlockInput, D1317).
+    pub blocked: Option<u32>,
     /// The restriction rows already logged (D376: once per process and kind).
     noted: Vec<String>,
     /// Windows shown without activation, until when (ms) a native focus on
@@ -213,6 +215,7 @@ impl Default for Input {
             native_window: 0,
             keyboard: false,
             last_input: None,
+            blocked: None,
             noted: Vec::new(),
             quiet: Vec::new(),
             asked: Vec::new(),
@@ -1014,8 +1017,23 @@ impl Input {
         true
     }
 
+    /// BlockInput for thread `tid` (Learn): only the thread that blocked input
+    /// can unblock it. ERROR_ACCESS_DENIED when it is blocked already or is
+    /// another thread's to unblock (inferred); unblocking what is not blocked
+    /// succeeds (inferred).
+    pub fn block(&mut self, tid: u32, block: bool) -> Result<(), u32> {
+        const ERROR_ACCESS_DENIED: u32 = 5;
+        if self.blocked.is_some_and(|t| block || t != tid) {
+            return Err(ERROR_ACCESS_DENIED);
+        }
+        self.blocked = block.then_some(tid);
+        Ok(())
+    }
+
     /// A thread ended: its links and its own state go.
     pub fn end_thread(&mut self, tid: u32) {
+        // Learn: the system unblocks input when the thread exits.
+        self.blocked = self.blocked.filter(|t| *t != tid);
         self.links.retain(|(a, b)| *a != tid && *b != tid);
         if let Some(s) = self.group.remove(&tid)
             && !self.group.values().any(|x| *x == s)

@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-16
 - **Milestone:** M11
-- **Amended by:** D1092, D1201, D1208
+- **Amended by:** D1092, D1201, D1208, D1317
 - **Superseded by:** —
 
 **Decision.** Clair Obscur: Expedition 33 (Unreal Engine, a target

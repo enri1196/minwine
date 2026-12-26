@@ -177,6 +177,20 @@ pub(crate) fn release_held(ui: &mut Desktop, now: u64) -> Vec<String> {
     }
 }
 
+/// Is `e` the user's keyboard or pointer input?
+fn physical_input(e: &Event) -> bool {
+    let Event::Window(e) = e else { return false };
+    matches!(
+        e,
+        WindowEvent::Key { reset: false, .. }
+            | WindowEvent::PointerMotion { .. }
+            | WindowEvent::PointerButton { .. }
+            | WindowEvent::PointerWheel { .. }
+            | WindowEvent::Text { .. }
+            | WindowEvent::Editing { .. }
+    )
+}
+
 /// [`post_events`]'s body; with `hold`, an input event low-level hooks
 /// must see first, and every event behind one, is held (D442).
 pub(crate) fn deliver_events(ui: &mut Desktop, events: Vec<Event>, now: u64, hold: bool) -> Vec<String> {
@@ -195,6 +209,12 @@ pub(crate) fn deliver_events(ui: &mut Desktop, events: Vec<Event>, now: u64, hol
             && hold
             && crate::mouse::injected_echo(ui, w, now)
         {
+            continue;
+        }
+        // BlockInput (D1317): the user's keys and pointer reach no window, no
+        // hook and no key state of the process; SendInput's do. The host's
+        // input goes on: only what this process would do with it is left out.
+        if hold && ui.input.blocked.is_some() && physical_input(&e) {
             continue;
         }
         // GetLastInputInfo's time: a key or pointer event (D798), whatever

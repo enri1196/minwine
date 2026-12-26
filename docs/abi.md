@@ -4386,7 +4386,7 @@ The retrieval steps change as follows (operations 8 and 9):
   removed.
 
 user32 exports SetWindowsHookExW, SetWindowsHookExA, UnhookWindowsHookEx,
-CallNextHookEx and NotifyWinEvent; it calls the hook procedures under the
+CallNextHookEx and NotifyWinEvent (WinEvent hooks: D1316); it calls the hook procedures under the
 kernel-callback guard (D329), and converts the text they see (D1085).
 
 ## M9 layered windows, window regions and GetDCEx (D443)
@@ -7612,3 +7612,17 @@ global memory as bytes. The receiving user32 makes atoms and blocks of its own f
 The window table's style bits have bit 3 (`WS_PUB_UNICODE`): the window's character set, which
 IsWindowUnicode answers for another process's window. A process's windows leave the table when another
 process asks for windows after its end, not at the next sweep.
+
+## user32: WinEvents between processes, the mouse's history and BlockInput (M11, P13, D1316, D1317)
+
+Each thread with a WinEvent hook or a shell hook window has a message-only window of class
+`MinwineWinEvents`. Private message `0x7FFF_000F` (`private::WIN_EVENT`) brings it an event
+(`nt_types::winevent::Event`). Within the process, `wParam` is the hook and `lParam` a heap block the
+receiver frees; from another process `wParam` is 0 and `lParam` a COPYDATASTRUCT the host copies (D540).
+
+Two more selectors of operation MOUSE (`nt_types::window::mouse`):
+
+| selector | arguments and answer |
+|---|---|
+| 20 HISTORY | `[point*, out*, count, high_resolution]`: the points written; `MovePoint` is 24 bytes in either width |
+| 21 BLOCK | `[on]`: the calling thread blocks or unblocks the process's input |
