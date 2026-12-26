@@ -3,11 +3,10 @@
 
 use alloc::vec::Vec;
 
-use guest_common::ptr::{self, GuestPtr, GuestSlice};
-
 use crate::host::{self, Bytes};
 use crate::imports::{self as k, ProcessHeap};
-use crate::{ERROR_INVALID_PARAMETER, ERROR_MORE_DATA, ERROR_NOT_ENOUGH_MEMORY, ERROR_SUCCESS};
+use crate::ptr::{self, GuestPtr, GuestSlice, Pod, start_of, start_of_mut};
+use crate::{ERROR_INVALID_PARAMETER, ERROR_MORE_DATA, ERROR_NOT_ENOUGH_MEMORY};
 
 pub(crate) type Wide = Vec<u16, ProcessHeap>;
 
@@ -25,38 +24,90 @@ pub(crate) fn copy(w: &[u16]) -> Option<Wide> {
     Some(out)
 }
 
-/// The NUL-terminated UTF-16 string at `addr`; `None` for NULL or with no
-/// room.
-pub(crate) fn wide_in(addr: u64) -> Option<Wide> {
-    if addr == 0 {
-        return None;
-    }
-    let src = ptr::wide_str(GuestPtr::new(addr));
+/// `n` zero units, for a function that fills them in.
+pub(crate) fn room(n: usize) -> Option<Wide> {
     let mut out = wide();
-    out.try_reserve_exact(src.len()).ok()?;
-    out.resize(src.len(), 0);
-    src.read_into(&mut out);
+    out.try_reserve_exact(n).ok()?;
+    out.resize(n, 0);
     Some(out)
 }
 
-/// The NUL-terminated ANSI string at `addr`, in UTF-16 through the ANSI
-/// code page; `None` for NULL or with no room.
-pub(crate) fn ansi_in(addr: u64) -> Option<Wide> {
-    if addr == 0 {
-        return None;
+/// A character of a program's strings: `u16` for a W function, UTF-16, and
+/// `u8` for an A function, in the ANSI code page. What the two do alike is
+/// one function over either (D1350).
+pub(crate) trait Char: Pod {
+    /// The ASCII character `c`.
+    fn of(c: u8) -> Self;
+
+    /// The NUL-terminated string at `at`, which is not NULL, in UTF-16.
+    fn read(at: GuestPtr<Self>) -> Result<Wide, u32>;
+
+    /// `f` on `s` in this character set.
+    fn encoded<R>(s: &[u16], f: impl FnOnce(&[Self]) -> R) -> Result<R, u32>;
+}
+
+impl Char for u16 {
+    fn of(c: u8) -> u16 {
+        u16::from(c)
     }
-    let n = ptr::strlen(addr);
-    if n == 0 {
-        return Some(wide());
+
+    fn read(at: GuestPtr<u16>) -> Result<Wide, u32> {
+        let src = ptr::wide_str(at);
+        let mut out = room(src.len()).ok_or(ERROR_NOT_ENOUGH_MEMORY)?;
+        src.read_into(&mut out);
+        Ok(out)
     }
-    let len = i32::try_from(n).ok()?;
-    let need = k::MultiByteToWideChar(CP_ACP, 0, addr, len, 0, 0);
-    let mut out = wide();
-    out.try_reserve_exact(usize::try_from(need).ok()?).ok()?;
-    out.resize(need as usize, 0);
-    let got = k::MultiByteToWideChar(CP_ACP, 0, addr, len, out.as_mut_ptr() as u64, need);
-    out.truncate(usize::try_from(got).ok()?);
-    Some(out)
+
+    fn encoded<R>(s: &[u16], f: impl FnOnce(&[u16]) -> R) -> Result<R, u32> {
+        Ok(f(s))
+    }
+}
+
+impl Char for u8 {
+    fn of(c: u8) -> u8 {
+        c
+    }
+
+    fn read(at: GuestPtr<u8>) -> Result<Wide, u32> {
+        let n = ptr::strlen(at.addr());
+        if n == 0 {
+            return Ok(wide());
+        }
+        let len = i32::try_from(n).map_err(|_| ERROR_NOT_ENOUGH_MEMORY)?;
+        let need = k::MultiByteToWideChar(CP_ACP, 0, at, len, GuestPtr::null(), 0);
+        let mut out = usize::try_from(need).ok().and_then(room).ok_or(ERROR_NOT_ENOUGH_MEMORY)?;
+        let got = k::MultiByteToWideChar(CP_ACP, 0, at, len, start_of_mut(&mut out), need);
+        out.truncate(usize::try_from(got).map_err(|_| ERROR_NOT_ENOUGH_MEMORY)?);
+        Ok(out)
+    }
+
+    fn encoded<R>(s: &[u16], f: impl FnOnce(&[u8]) -> R) -> Result<R, u32> {
+        let mut ansi = host::bytes();
+        if !s.is_empty() {
+            let len = i32::try_from(s.len()).map_err(|_| ERROR_NOT_ENOUGH_MEMORY)?;
+            let convert = |out: GuestPtr<u8>, room: i32| {
+                k::WideCharToMultiByte(CP_ACP, 0, start_of(s), len, out, room, GuestPtr::null(), GuestPtr::null())
+            };
+            let need = convert(GuestPtr::null(), 0);
+            let units = usize::try_from(need).map_err(|_| ERROR_NOT_ENOUGH_MEMORY)?;
+            ansi.try_reserve_exact(units).map_err(|_| ERROR_NOT_ENOUGH_MEMORY)?;
+            ansi.resize(units, 0);
+            let got = convert(start_of_mut(&mut ansi), need);
+            ansi.truncate(usize::try_from(got).unwrap_or(0));
+        }
+        Ok(f(&ansi))
+    }
+}
+
+/// The program's NUL-terminated string at `at`, in UTF-16; NULL is
+/// `ERROR_INVALID_PARAMETER`.
+pub(crate) fn text_in<C: Char>(at: GuestPtr<C>) -> Result<Wide, u32> {
+    if at.is_null() { Err(ERROR_INVALID_PARAMETER) } else { C::read(at) }
+}
+
+/// [`text_in`] where NULL is no string.
+pub(crate) fn text_or_none<C: Char>(at: GuestPtr<C>) -> Result<Option<Wide>, u32> {
+    if at.is_null() { Ok(None) } else { C::read(at).map(Some) }
 }
 
 /// UTF-16 as UTF-8, an unpaired surrogate as U+FFFD.
@@ -109,62 +160,45 @@ pub(crate) fn decimal(n: i32) -> Option<Wide> {
     Some(out)
 }
 
-/// Learn's protocol for `n` units of text at `src` (the caller's
-/// `szValueBuf` and `pcchValueBuf`, in units of `size` bytes): with room
-/// for the text and its NUL, both, the count without the NUL back; with
-/// less, `ERROR_MORE_DATA`, the count needed (without the NUL) back, and
-/// as much as fits written with a NUL (inferred); with no buffer, the
-/// count back and `ERROR_SUCCESS` (inferred: Learn says only not to rely
-/// on it). A NULL count is `ERROR_INVALID_PARAMETER`.
-fn out_units(n: usize, size: u64, buf: u64, count: u64, write: impl Fn(u64, usize)) -> u32 {
-    if count == 0 {
-        return ERROR_INVALID_PARAMETER;
-    }
-    let count = GuestPtr::<u32>::new(count);
-    let room = count.read() as usize;
-    count.write(n as u32);
-    if buf == 0 {
-        return ERROR_SUCCESS;
-    }
-    if room > n {
-        write(buf, n);
-        write_nul(buf + n as u64 * size, size);
-        return ERROR_SUCCESS;
-    }
-    if room > 0 {
-        write(buf, room - 1);
-        write_nul(buf + (room as u64 - 1) * size, size);
-    }
-    ERROR_MORE_DATA
+/// Where a function gives a text back: the program's `szValueBuf` and
+/// `pcchValueBuf`, the room and then the length in units of `C`.
+#[derive(Clone, Copy)]
+pub(crate) struct TextOut<C> {
+    pub(crate) buf: GuestPtr<C>,
+    pub(crate) count: GuestPtr<u32>,
 }
 
-fn write_nul(at: u64, size: u64) {
-    if size == 2 {
-        ptr::write_u16(at, 0);
-    } else {
-        ptr::write_u8(at, 0);
+impl<C: Char> TextOut<C> {
+    /// A buffer without a count is `ERROR_INVALID_PARAMETER`, which some
+    /// functions answer before they look for the text.
+    pub(crate) fn check(self) -> Result<(), u32> {
+        if !self.buf.is_null() && self.count.is_null() { Err(ERROR_INVALID_PARAMETER) } else { Ok(()) }
     }
-}
 
-/// [`out_units`] for UTF-16 text.
-pub(crate) fn out_w(s: &[u16], buf: u64, count: u64) -> u32 {
-    out_units(s.len(), 2, buf, count, |at, n| GuestSlice::new(GuestPtr::new(at), n).copy_from(&s[..n]))
-}
+    /// Learn's protocol: with room for the text and its NUL, both, the count
+    /// without the NUL back; with less, `ERROR_MORE_DATA`, the count needed
+    /// (without the NUL) back, and as much as fits written with a NUL
+    /// (inferred); with no buffer, the count back and success (inferred:
+    /// Learn says only not to rely on it). A NULL count is
+    /// `ERROR_INVALID_PARAMETER`.
+    pub(crate) fn write(self, s: &[u16]) -> Result<(), u32> {
+        C::encoded(s, |units| self.write_units(units))?
+    }
 
-/// [`out_units`] for the text in the ANSI code page, counted in bytes.
-pub(crate) fn out_a(s: &[u16], buf: u64, count: u64) -> u32 {
-    let mut ansi = host::bytes();
-    if !s.is_empty() {
-        let Ok(len) = i32::try_from(s.len()) else { return ERROR_NOT_ENOUGH_MEMORY };
-        let src = s.as_ptr() as u64;
-        let need = k::WideCharToMultiByte(CP_ACP, 0, src, len, 0, 0, 0, 0);
-        let Ok(need) = usize::try_from(need) else { return ERROR_NOT_ENOUGH_MEMORY };
-        if ansi.try_reserve_exact(need).is_err() {
-            return ERROR_NOT_ENOUGH_MEMORY;
+    fn write_units(self, s: &[C]) -> Result<(), u32> {
+        if self.count.is_null() {
+            return Err(ERROR_INVALID_PARAMETER);
         }
-        ansi.resize(need, 0);
-        let got = k::WideCharToMultiByte(CP_ACP, 0, src, len, ansi.as_mut_ptr() as u64, need as i32, 0, 0);
-        ansi.truncate(usize::try_from(got).unwrap_or(0));
+        let room = self.count.read() as usize;
+        self.count.write(s.len() as u32);
+        if self.buf.is_null() {
+            return Ok(());
+        }
+        if room > 0 {
+            let n = s.len().min(room - 1);
+            GuestSlice::new(self.buf, n).copy_from(&s[..n]);
+            self.buf.add(n).write(C::of(0));
+        }
+        if room > s.len() { Ok(()) } else { Err(ERROR_MORE_DATA) }
     }
-    out_units(ansi.len(), 1, buf, count, |at, n| ptr::write_bytes(GuestPtr::new(at), &ansi[..n]))
 }

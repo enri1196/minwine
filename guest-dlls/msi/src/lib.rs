@@ -11,9 +11,9 @@
 //! is absent (D54).
 //!
 //! An `MSIHANDLE` is 32 bits, so the handles are small integers of this
-//! DLL's own table (one table for databases, views, records and summary
-//! information, as on Windows; never 0), not guest-common's address-keyed
-//! one.
+//! DLL's own table (`object`; one table for databases, views, records and
+//! summary information, as on Windows; never 0), not guest-common's
+//! address-keyed one.
 
 #![no_std]
 #![allow(non_snake_case)]
@@ -21,27 +21,28 @@
 extern crate alloc;
 
 mod driven;
+mod handle;
 mod host;
 mod imports;
 mod install;
+mod object;
+mod ptr;
 mod server;
 mod session;
 mod text;
 
-use alloc::vec::Vec;
 use nt_types::Ptr;
-
-use guest_common::ptr::{self, GuestPtr};
-use guest_common::sync::SpinLock;
-use imports::{self as k, ProcessHeap};
-use nt_types::abi::Plain;
+use nt_types::abi::{FileTime, Plain};
 use nt_types::msi::{
-    ColumnRecord, ExecuteRequest, FetchRequest, RowsHeader, SummaryEntry, SummaryHeader, ValueHeader, ViewHeader,
-    column_flags, column_kind, op, reason, value_tag, vt,
+    ColumnRecord, ExecuteRequest, FetchRequest, RowsHeader, ValueHeader, ViewHeader, column_flags, column_kind, op,
+    reason, value_tag, vt,
 };
 
-use host::Bytes;
-use text::Wide;
+use handle::MsiHandle;
+use host::{Bytes, Columns, Package};
+use object::{Field, OBJECTS, Object, Record, Row, Stream, View, ViewState, hand_out, insert};
+use ptr::{GuestPtr, GuestSlice};
+use text::{Char, TextOut, Wide, text_in, text_or_none};
 
 #[cfg(windows)]
 core::arch::global_asm!(include_str!(concat!(env!("OUT_DIR"), "/forwarders.s")));
@@ -158,6 +159,16 @@ const ERROR_FUNCTION_FAILED: u32 = 1627;
 const ERROR_INVALID_TABLE: u32 = 1628;
 const ERROR_INVALID_DATATYPE: u32 = 1804;
 
+/// What an export returns for `r`: `ERROR_SUCCESS` or the error.
+fn code(r: Result<(), u32>) -> u32 {
+    r.err().unwrap_or(ERROR_SUCCESS)
+}
+
+/// The outcome that the Windows error `code` says.
+fn result(code: u32) -> Result<(), u32> {
+    if code == ERROR_SUCCESS { Ok(()) } else { Err(code) }
+}
+
 /// `HRESULT DllGetVersion(DLLVERSIONINFO *)`: Windows Installer 5.0, as the
 /// `VersionMsi` property says (run 49606840429), of build 26100 (inferred:
 /// Learn, "Released Versions of Windows Installer", gives each release its
@@ -184,269 +195,51 @@ const MSICOLINFO_NAMES: u32 = 0;
 const MSICOLINFO_TYPES: u32 = 1;
 /// The most fields `MsiCreateRecord` makes (Learn: 65535).
 const MAX_FIELDS: u32 = 65535;
-/// The live handles one process may hold.
-const SLOTS: usize = 4096;
-
-/// One field of a record.
-enum Field {
-    Null,
-    Int(i32),
-    Str(Wide),
-    /// A stream column's value: the package's stream of that name, read
-    /// from `at` on by `MsiRecordReadStream`.
-    Stream {
-        package: u64,
-        name: Bytes,
-        at: u64,
-    },
-}
-
-/// A record: field 0, then fields 1 to its count.
-struct Record {
-    fields: Vec<Field, ProcessHeap>,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum ViewState {
-    Prepared,
-    /// Executed: `total` rows, `next` the next to fetch.
-    Executed {
-        total: u32,
-        next: u32,
-    },
-}
-
-struct View {
-    package: u64,
-    id: u32,
-    markers: u32,
-    /// PREPARE's column records and names.
-    columns: Bytes,
-    count: u32,
-    state: ViewState,
-}
-
-enum Object {
-    Database {
-        package: u64,
-    },
-    View(View),
-    Record(Record),
-    /// SUMMARY's answer after its outcome.
-    Summary {
-        answer: Bytes,
-    },
-    /// A DLL custom action's `hInstall` (D930): the install's package and,
-    /// while the action runs, its state; in a custom action server the
-    /// link to the process that has it (D1151). Or a session a program
-    /// opened (D1198), with its state except while an action runs.
-    Session {
-        package: u64,
-        state: Option<session::Install>,
-        link: Option<server::Link>,
-        /// The package's path, for a session of `MsiOpenPackage`.
-        opened: Option<Bytes>,
-    },
-}
-
-impl Object {
-    /// The host package this object keeps open.
-    fn package(&self) -> Option<u64> {
-        match self {
-            Object::Database { package } | Object::Session { package, .. } => Some(*package),
-            Object::View(v) => Some(v.package),
-            Object::Record(_) | Object::Summary { .. } => None,
-        }
-    }
-
-    /// Whether it keeps `package` open, its record's streams included.
-    fn holds(&self, package: u64) -> bool {
-        match self {
-            Object::Record(r) => {
-                r.fields.iter().any(|f| matches!(f, Field::Stream { package: p, .. } if *p == package))
-            }
-            o => o.package() == Some(package),
-        }
-    }
-}
-
-static OBJECTS: SpinLock<[Option<Object>; SLOTS]> = SpinLock::new([const { None }; SLOTS]);
-
-/// Register `o`; its handle, 0 when the table is full.
-fn insert(o: Object) -> u32 {
-    let mut slots = OBJECTS.lock();
-    match slots.iter().position(Option::is_none) {
-        Some(i) => {
-            slots[i] = Some(o);
-            i as u32 + 1
-        }
-        None => 0,
-    }
-}
-
-/// `f` on the object behind `h`; `None` if `h` is not live.
-fn with<R>(h: u32, f: impl FnOnce(&mut Object) -> R) -> Option<R> {
-    let i = (h as usize).checked_sub(1)?;
-    let mut slots = OBJECTS.lock();
-    slots.get_mut(i)?.as_mut().map(f)
-}
-
-fn with_record<R>(h: u32, f: impl FnOnce(&mut Record) -> R) -> Option<R> {
-    with(h, |o| match o {
-        Object::Record(r) => Some(f(r)),
-        _ => None,
-    })
-    .flatten()
-}
-
-fn database(h: u32) -> Option<u64> {
-    with(h, |o| match o {
-        Object::Database { package } => Some(*package),
-        _ => None,
-    })
-    .flatten()
-}
-
-/// Close handle `h`: drop its object and, when nothing else holds its
-/// package, the host's package. False if `h` is not live.
-fn close(h: u32) -> bool {
-    let Some(i) = (h as usize).checked_sub(1) else { return false };
-    let (object, orphan) = {
-        let mut slots = OBJECTS.lock();
-        // A session closes when its action returns, not by handle (D930);
-        // one a program opened, by handle, when no action runs in it.
-        if let Some(Some(Object::Session { state, opened, .. })) = slots.get(i)
-            && (opened.is_none() || state.is_none())
-        {
-            return true;
-        }
-        let Some(object) = slots.get_mut(i).and_then(Option::take) else { return false };
-        let mut packages: Vec<u64, ProcessHeap> = Vec::new_in(ProcessHeap::new());
-        if let Some(p) = object.package() {
-            let _ = packages.try_reserve(1).map(|()| packages.push(p));
-        }
-        if let Object::Record(r) = &object {
-            for f in r.fields.iter() {
-                if let Field::Stream { package, .. } = f
-                    && !packages.contains(package)
-                    && packages.try_reserve(1).is_ok()
-                {
-                    packages.push(*package);
-                }
-            }
-        }
-        packages.retain(|p| !slots.iter().flatten().any(|o| o.holds(*p)));
-        (object, packages)
-    };
-    if let Object::View(v) = &object {
-        // The view's host state goes even while the package stays.
-        let _ = host::call(v.package, op::FINISH, &v.id.to_le_bytes(), host::OUTCOME_ONLY);
-    }
-    drop(object);
-    for p in orphan {
-        let _ = host::call(p, op::CLOSE, &[], host::OUTCOME_ONLY);
-    }
-    true
-}
-
-/// End session `h`: its slot freed, its state back. The install's package
-/// stays open: the install holds it.
-fn close_session(h: u32) -> Option<session::Install> {
-    let i = (h as usize).checked_sub(1)?;
-    let mut slots = OBJECTS.lock();
-    match slots.get_mut(i)?.take() {
-        Some(Object::Session { state, .. }) => state,
-        other => {
-            slots[i] = other;
-            None
-        }
-    }
-}
-
-/// The package of a stream field being replaced, to [`release`] after.
-fn stream_package(f: &Field) -> Option<u64> {
-    match f {
-        Field::Stream { package, .. } => Some(*package),
-        _ => None,
-    }
-}
-
-/// Close the host's `package` when no handle holds it any more.
-fn release(package: Option<u64>) {
-    let Some(p) = package else { return };
-    let held = OBJECTS.lock().iter().flatten().any(|o| o.holds(p));
-    if !held {
-        let _ = host::call(p, op::CLOSE, &[], host::OUTCOME_ONLY);
-    }
-}
-
-fn new_record(count: u32) -> Option<Record> {
-    let mut fields = Vec::new_in(ProcessHeap::new());
-    fields.try_reserve_exact(count as usize + 1).ok()?;
-    for _ in 0..=count {
-        fields.push(Field::Null);
-    }
-    Some(Record { fields })
-}
-
-/// Store `o` and write its handle to `out`; the error of a full table.
-fn hand_out(o: Object, out: GuestPtr<u32>) -> u32 {
-    let h = insert(o);
-    if h == 0 {
-        return ERROR_NOT_ENOUGH_MEMORY;
-    }
-    out.write(h);
-    ERROR_SUCCESS
-}
 
 // ---------------------------------------------------------------- handles
 
 /// `UINT MsiCloseHandle(MSIHANDLE hAny)`. Closing 0 succeeds (inferred);
 /// any other handle that is not live is `ERROR_INVALID_HANDLE`.
-pub extern "system" fn MsiCloseHandle(h: u32) -> u32 {
-    if h == 0 || close(h) { ERROR_SUCCESS } else { ERROR_INVALID_HANDLE }
+pub extern "system" fn MsiCloseHandle(h: MsiHandle) -> u32 {
+    if h.is_null() { ERROR_SUCCESS } else { code(object::close(h)) }
 }
 
-/// `UINT MsiCloseAllHandles()`: closes every handle; the number that were
-/// open (Learn).
+/// `UINT MsiCloseAllHandles()`: closes every handle that the calling thread
+/// made, and "does not affect handles allocated by other threads, such as the
+/// install handle passed to custom actions" (Learn); how many there were.
 pub extern "system" fn MsiCloseAllHandles() -> u32 {
-    let mut n = 0;
-    for h in 1..=SLOTS as u32 {
-        if close(h) {
-            n += 1;
-        }
-    }
-    n
+    object::close_own()
 }
 
 // --------------------------------------------------------------- database
 
-/// `MSIDBOPEN_PATCHFILE` in a W call's `szPersist` (`32 /
-/// sizeof(WCHAR)`); 32 in an A call's.
-const PATCHFILE_W: u64 = 16;
-const PATCHFILE_A: u64 = 32;
+/// `MSIDBOPEN_PATCHFILE` in bytes: `szPersist` has it in units of the
+/// function's characters.
+const PATCHFILE: u64 = 32;
+
 /// Below this, `szPersist` is a mode, not a pointer (inferred: the modes
 /// are 0 to 4, plus the patch flag).
 const MODE_LIMIT: u64 = 0x10000;
 
-fn open_database(path: Option<Wide>, persist: u64, patch_flag: u64, out: u64) -> u32 {
-    let (Some(path), true) = (path, out != 0) else { return ERROR_INVALID_PARAMETER };
-    if persist >= MODE_LIMIT {
-        guest_common::log::log(&[b"msi: MsiOpenDatabase to an output file is not implemented (D924)"]);
-        return ERROR_CALL_NOT_IMPLEMENTED;
+fn open_database<C: Char>(path: GuestPtr<C>, persist: GuestPtr<C>, out: GuestPtr<MsiHandle>) -> Result<(), u32> {
+    let path = text_in(path)?;
+    if out.is_null() {
+        return Err(ERROR_INVALID_PARAMETER);
     }
-    match persist & !patch_flag {
+    let mode = persist.addr();
+    if mode >= MODE_LIMIT {
+        guest_common::log::log(&[b"msi: MsiOpenDatabase to an output file is not implemented (D924)"]);
+        return Err(ERROR_CALL_NOT_IMPLEMENTED);
+    }
+    match mode & !(PATCHFILE / size_of::<C>() as u64) {
         0 => {}
         1..=4 => {
             guest_common::log::log(&[b"msi: MsiOpenDatabase opens read-only only (D924); a write mode was asked"]);
-            return ERROR_CALL_NOT_IMPLEMENTED;
+            return Err(ERROR_CALL_NOT_IMPLEMENTED);
         }
-        _ => return ERROR_INVALID_PARAMETER,
+        _ => return Err(ERROR_INVALID_PARAMETER),
     }
-    match host::open(&path) {
-        Ok(package) => hand_out(Object::Database { package }, GuestPtr::new(out)),
-        Err(e) => e,
-    }
+    hand_out(Object::Database(Package::open(&path)?), out)
 }
 
 /// `UINT MsiOpenDatabaseW(LPCWSTR szDatabasePath, LPCWSTR szPersist,
@@ -454,117 +247,84 @@ fn open_database(path: Option<Wide>, persist: u64, patch_flag: u64, out: u64) ->
 /// `MSIDBOPEN_PATCHFILE`; every other mode `ERROR_CALL_NOT_IMPLEMENTED`
 /// (D924). A file that does not open, or is no package,
 /// `ERROR_OPEN_FAILED` (inferred).
-pub extern "system" fn MsiOpenDatabaseW(path: Ptr, persist: Ptr, out: Ptr) -> u32 {
-    let path = nt_types::wide(path);
-    let persist = nt_types::wide(persist);
-    let out = nt_types::wide(out);
-    open_database(text::wide_in(path), persist, PATCHFILE_W, out)
+pub extern "system" fn MsiOpenDatabaseW(path: GuestPtr<u16>, persist: GuestPtr<u16>, out: GuestPtr<MsiHandle>) -> u32 {
+    code(open_database(path, persist, out))
 }
 
 /// `MsiOpenDatabaseA`: [`MsiOpenDatabaseW`] with ANSI strings.
-pub extern "system" fn MsiOpenDatabaseA(path: Ptr, persist: Ptr, out: Ptr) -> u32 {
-    let path = nt_types::wide(path);
-    let persist = nt_types::wide(persist);
-    let out = nt_types::wide(out);
-    open_database(text::ansi_in(path), persist, PATCHFILE_A, out)
+pub extern "system" fn MsiOpenDatabaseA(path: GuestPtr<u8>, persist: GuestPtr<u8>, out: GuestPtr<MsiHandle>) -> u32 {
+    code(open_database(path, persist, out))
 }
 
 /// `MSIDBSTATE MsiGetDatabaseState(MSIHANDLE hDatabase)`: always
 /// `MSIDBSTATE_READ`, the database being read-only (D924).
-pub extern "system" fn MsiGetDatabaseState(h: u32) -> i32 {
-    if database(h).is_some() { MSIDBSTATE_READ } else { MSIDBSTATE_ERROR }
+pub extern "system" fn MsiGetDatabaseState(h: MsiHandle) -> i32 {
+    if OBJECTS.lock().database(h).is_ok() { MSIDBSTATE_READ } else { MSIDBSTATE_ERROR }
 }
 
-/// Table `table`'s columns from the host: the column records and names,
-/// or `None` when the package has no such table.
-fn table_columns(package: u64, table: &[u8]) -> Result<Option<(u32, Bytes)>, u32> {
-    let mut input = host::bytes();
-    if !host::push_str(&mut input, table) {
-        return Err(ERROR_NOT_ENOUGH_MEMORY);
+fn primary_keys<C: Char>(h: MsiHandle, table: GuestPtr<C>, out: GuestPtr<MsiHandle>) -> Result<(), u32> {
+    let table = text_in(table);
+    let package = OBJECTS.lock().database(h)?.clone();
+    let table = table?;
+    if out.is_null() {
+        return Err(ERROR_INVALID_PARAMETER);
     }
-    let (outcome, rest) = host::call(package, op::COLUMNS, &input, 4096)?;
-    match outcome.reason {
-        reason::OK => {}
-        reason::NO_TABLE => return Ok(None),
-        _ => return Err(ERROR_FUNCTION_FAILED),
-    }
-    let count = u32::read_from(&rest).ok_or(ERROR_FUNCTION_FAILED)?;
-    let mut columns = host::bytes();
-    if columns.try_reserve_exact(rest.len() - 4).is_err() {
-        return Err(ERROR_NOT_ENOUGH_MEMORY);
-    }
-    columns.extend_from_slice(&rest[4..]);
-    Ok(Some((count, columns)))
-}
-
-/// Each column record and its name, of `count` in `bytes`.
-fn each_column(bytes: &[u8], count: u32, mut f: impl FnMut(&ColumnRecord, &[u8])) -> bool {
-    let mut at = 0usize;
-    for _ in 0..count {
-        let Some(c) = bytes.get(at..).and_then(ColumnRecord::read_from) else { return false };
-        at += ColumnRecord::SIZE;
-        let Some(name) = bytes.get(at..at + c.name_len as usize) else { return false };
-        f(&c, name);
-        at += c.name_len as usize;
-    }
-    true
-}
-
-fn primary_keys(h: u32, table: Option<Wide>, out: u64) -> u32 {
-    let Some(package) = database(h) else { return ERROR_INVALID_HANDLE };
-    let (Some(table), true) = (table, out != 0) else { return ERROR_INVALID_PARAMETER };
-    let Some(name) = text::utf8_of(&table) else { return ERROR_NOT_ENOUGH_MEMORY };
-    let (count, columns) = match table_columns(package, &name) {
-        Ok(Some(c)) => c,
-        Ok(None) => return ERROR_INVALID_TABLE,
-        Err(e) => return e,
-    };
+    let name = text::utf8_of(&table).ok_or(ERROR_NOT_ENOUGH_MEMORY)?;
+    let columns = package.columns(&name)?.ok_or(ERROR_INVALID_TABLE)?;
+    let is_key = |c: &ColumnRecord| c.flags & column_flags::PRIMARY_KEY != 0;
     let mut keys = 0u32;
-    each_column(&columns, count, |c, _| keys += u32::from(c.flags & column_flags::PRIMARY_KEY != 0));
-    let Some(mut record) = new_record(keys) else { return ERROR_NOT_ENOUGH_MEMORY };
-    record.fields[0] = Field::Str(table);
-    let mut i = 1;
-    let mut ok = true;
-    each_column(&columns, count, |c, n| {
-        if c.flags & column_flags::PRIMARY_KEY != 0 {
-            match text::wide_of_utf8(n) {
-                Some(w) => record.fields[i] = Field::Str(w),
-                None => ok = false,
-            }
-            i += 1;
+    columns.each(|c, _| keys += u32::from(is_key(c)));
+    let mut record = Record::new(keys)?;
+    record.set(0, Field::Str(table))?;
+    fill(&mut record, &columns, |c, name| is_key(c).then(|| text::wide_of_utf8(name)))?;
+    hand_out(Object::Record(record), out)
+}
+
+/// Fill `record`'s fields, from the first, with the texts that `f` has for the
+/// columns; a column it has none for takes no field.
+fn fill(
+    record: &mut Record,
+    columns: &Columns,
+    mut f: impl FnMut(&ColumnRecord, &[u8]) -> Option<Option<Wide>>,
+) -> Result<(), u32> {
+    let mut i = 0;
+    let mut done = Ok(());
+    columns.each(|c, name| {
+        let Some(text) = f(c, name) else { return };
+        i += 1;
+        if let Err(e) = text.ok_or(ERROR_NOT_ENOUGH_MEMORY).and_then(|w| record.set(i, Field::Str(w))) {
+            done = Err(e);
         }
     });
-    if !ok {
-        return ERROR_NOT_ENOUGH_MEMORY;
-    }
-    hand_out(Object::Record(record), GuestPtr::new(out))
+    done
 }
 
 /// `UINT MsiDatabaseGetPrimaryKeysW(MSIHANDLE hDatabase, LPCWSTR
 /// szTableName, MSIHANDLE *phRecord)`: a record of the key columns' names,
 /// field 0 the table's name (Learn). A table the package lacks is
 /// `ERROR_INVALID_TABLE`.
-pub extern "system" fn MsiDatabaseGetPrimaryKeysW(h: u32, table: Ptr, out: Ptr) -> u32 {
-    let table = nt_types::wide(table);
-    let out = nt_types::wide(out);
-    primary_keys(h, text::wide_in(table), out)
+pub extern "system" fn MsiDatabaseGetPrimaryKeysW(h: MsiHandle, table: GuestPtr<u16>, out: GuestPtr<MsiHandle>) -> u32 {
+    code(primary_keys(h, table, out))
 }
 
 /// `MsiDatabaseGetPrimaryKeysA`: [`MsiDatabaseGetPrimaryKeysW`] with an
 /// ANSI name.
-pub extern "system" fn MsiDatabaseGetPrimaryKeysA(h: u32, table: Ptr, out: Ptr) -> u32 {
-    let table = nt_types::wide(table);
-    let out = nt_types::wide(out);
-    primary_keys(h, text::ansi_in(table), out)
+pub extern "system" fn MsiDatabaseGetPrimaryKeysA(h: MsiHandle, table: GuestPtr<u8>, out: GuestPtr<MsiHandle>) -> u32 {
+    code(primary_keys(h, table, out))
 }
 
-fn is_table_persistent(h: u32, table: Option<Wide>) -> u32 {
-    let Some(package) = database(h) else { return MSICONDITION_ERROR };
-    let Some(table) = table else { return MSICONDITION_ERROR };
-    let Some(name) = text::utf8_of(&table) else { return MSICONDITION_ERROR };
-    match table_columns(package, &name) {
-        Ok(Some(_)) => MSICONDITION_TRUE,
-        Ok(None) => MSICONDITION_NONE,
+fn is_table_persistent<C: Char>(h: MsiHandle, table: GuestPtr<C>) -> Result<bool, u32> {
+    let table = text_in(table)?;
+    let package = OBJECTS.lock().database(h)?.clone();
+    let name = text::utf8_of(&table).ok_or(ERROR_NOT_ENOUGH_MEMORY)?;
+    Ok(package.columns(&name)?.is_some())
+}
+
+/// The `MSICONDITION` of [`is_table_persistent`]'s answer.
+fn condition(persistent: Result<bool, u32>) -> u32 {
+    match persistent {
+        Ok(true) => MSICONDITION_TRUE,
+        Ok(false) => MSICONDITION_NONE,
         Err(_) => MSICONDITION_ERROR,
     }
 }
@@ -573,104 +333,71 @@ fn is_table_persistent(h: u32, table: Option<Wide>) -> u32 {
 /// LPCWSTR szTableName)`: `MSICONDITION_TRUE` for a table of the package
 /// (a read-only database has no temporary tables), `MSICONDITION_NONE` for
 /// none, `MSICONDITION_ERROR` for a bad handle or name (Learn).
-pub extern "system" fn MsiDatabaseIsTablePersistentW(h: u32, table: Ptr) -> u32 {
-    let table = nt_types::wide(table);
-    is_table_persistent(h, text::wide_in(table))
+pub extern "system" fn MsiDatabaseIsTablePersistentW(h: MsiHandle, table: GuestPtr<u16>) -> u32 {
+    condition(is_table_persistent(h, table))
 }
 
 /// `MsiDatabaseIsTablePersistentA`: [`MsiDatabaseIsTablePersistentW`] with
 /// an ANSI name.
-pub extern "system" fn MsiDatabaseIsTablePersistentA(h: u32, table: Ptr) -> u32 {
-    let table = nt_types::wide(table);
-    is_table_persistent(h, text::ansi_in(table))
+pub extern "system" fn MsiDatabaseIsTablePersistentA(h: MsiHandle, table: GuestPtr<u8>) -> u32 {
+    condition(is_table_persistent(h, table))
 }
 
 // ------------------------------------------------------------------ views
 
-fn open_view(h: u32, sql: Option<Wide>, out: u64) -> u32 {
-    let Some(package) = database(h) else { return ERROR_INVALID_HANDLE };
-    let (Some(sql), true) = (sql, out != 0) else { return ERROR_INVALID_PARAMETER };
-    let Some(sql) = text::utf8_of(&sql) else { return ERROR_NOT_ENOUGH_MEMORY };
+fn open_view<C: Char>(h: MsiHandle, sql: GuestPtr<C>, out: GuestPtr<MsiHandle>) -> Result<(), u32> {
+    let sql = text_in(sql);
+    let package = OBJECTS.lock().database(h)?.clone();
+    let sql = sql?;
+    if out.is_null() {
+        return Err(ERROR_INVALID_PARAMETER);
+    }
+    let sql = text::utf8_of(&sql).ok_or(ERROR_NOT_ENOUGH_MEMORY)?;
     let mut input = host::bytes();
     if !host::push_str(&mut input, &sql) {
-        return ERROR_NOT_ENOUGH_MEMORY;
+        return Err(ERROR_NOT_ENOUGH_MEMORY);
     }
-    let (outcome, rest) = match host::call(package, op::PREPARE, &input, 4096) {
-        Ok(r) => r,
-        Err(e) => return e,
-    };
+    let (outcome, rest) = package.call(op::PREPARE, &input, 4096)?;
     match outcome.reason {
         reason::OK => {}
-        reason::BAD_QUERY | reason::NO_TABLE => return ERROR_BAD_QUERY_SYNTAX,
-        _ => return ERROR_FUNCTION_FAILED,
+        reason::BAD_QUERY | reason::NO_TABLE => return Err(ERROR_BAD_QUERY_SYNTAX),
+        _ => return Err(ERROR_FUNCTION_FAILED),
     }
-    let Some(header) = ViewHeader::read_from(&rest) else { return ERROR_FUNCTION_FAILED };
-    let mut columns = host::bytes();
-    if columns.try_reserve_exact(rest.len() - ViewHeader::SIZE).is_err() {
-        return ERROR_NOT_ENOUGH_MEMORY;
-    }
-    columns.extend_from_slice(&rest[ViewHeader::SIZE..]);
-    let view = View {
+    let header = ViewHeader::read_from(&rest).ok_or(ERROR_FUNCTION_FAILED)?;
+    let mut view = View {
         package,
         id: header.view,
         markers: header.markers,
-        columns,
-        count: header.count,
+        columns: Columns { count: header.count, records: host::bytes() },
         state: ViewState::Prepared,
     };
-    let h = insert(Object::View(view));
-    if h == 0 {
-        let _ = host::call(package, op::FINISH, &header.view.to_le_bytes(), host::OUTCOME_ONLY);
-        return ERROR_NOT_ENOUGH_MEMORY;
-    }
-    GuestPtr::<u32>::new(out).write(h);
-    ERROR_SUCCESS
+    view.columns.records = host::bytes_of(&rest[ViewHeader::SIZE..])?;
+    hand_out(Object::View(view), out)
 }
 
 /// `UINT MsiDatabaseOpenViewW(MSIHANDLE hDatabase, LPCWSTR szQuery,
 /// MSIHANDLE *phView)`: the query prepared on the host (D923). A query
 /// outside the documented SELECT form, or on a table the package lacks,
 /// is `ERROR_BAD_QUERY_SYNTAX`.
-pub extern "system" fn MsiDatabaseOpenViewW(h: u32, sql: Ptr, out: Ptr) -> u32 {
-    let sql = nt_types::wide(sql);
-    let out = nt_types::wide(out);
-    open_view(h, text::wide_in(sql), out)
+pub extern "system" fn MsiDatabaseOpenViewW(h: MsiHandle, sql: GuestPtr<u16>, out: GuestPtr<MsiHandle>) -> u32 {
+    code(open_view(h, sql, out))
 }
 
 /// `MsiDatabaseOpenViewA`: [`MsiDatabaseOpenViewW`] with ANSI SQL.
-pub extern "system" fn MsiDatabaseOpenViewA(h: u32, sql: Ptr, out: Ptr) -> u32 {
-    let sql = nt_types::wide(sql);
-    let out = nt_types::wide(out);
-    open_view(h, text::ansi_in(sql), out)
+pub extern "system" fn MsiDatabaseOpenViewA(h: MsiHandle, sql: GuestPtr<u8>, out: GuestPtr<MsiHandle>) -> u32 {
+    code(open_view(h, sql, out))
 }
 
-/// The view behind `h`, copied: (package, id, markers, state).
-fn view_of(h: u32) -> Option<(u64, u32, u32, ViewState)> {
-    with(h, |o| match o {
-        Object::View(v) => Some((v.package, v.id, v.markers, v.state)),
-        _ => None,
-    })
-    .flatten()
-}
-
-fn set_state(h: u32, state: ViewState) {
-    with(h, |o| {
-        if let Object::View(v) = o {
-            v.state = state;
-        }
-    });
-}
-
-/// `EXECUTE`'s or `INSERT`'s input for `view`: fields 1 to `count` of
+/// `EXECUTE`'s or `INSERT`'s input for view `id`: fields 1 to `count` of
 /// `record`, or `count` nulls for no record. A field the record lacks is
 /// null; a stream field is `ERROR_FUNCTION_FAILED`.
-fn values_input(view: u32, record: u32, count: u32) -> Result<Bytes, u32> {
+fn values_input(id: u32, record: MsiHandle, count: u32) -> Result<Bytes, u32> {
     let mut input = host::bytes();
     if input.try_reserve(ExecuteRequest::SIZE).is_err() {
         return Err(ERROR_NOT_ENOUGH_MEMORY);
     }
     input.resize(ExecuteRequest::SIZE, 0);
-    ExecuteRequest { view, count }.write_to(&mut input);
+    ExecuteRequest { view: id, count }.write_to(&mut input);
     let mut push = |field: Option<&Field>| {
         let ok = match field {
             None | Some(Field::Null) => host::push_value(&mut input, value_tag::NULL, 0, &[]),
@@ -679,15 +406,16 @@ fn values_input(view: u32, record: u32, count: u32) -> Result<Bytes, u32> {
                 Some(s) => host::push_value(&mut input, value_tag::STRING, s.len() as u32, &s),
                 None => false,
             },
-            Some(Field::Stream { .. }) => return Err(ERROR_FUNCTION_FAILED),
+            Some(Field::Stream(_)) => return Err(ERROR_FUNCTION_FAILED),
         };
         if ok { Ok(()) } else { Err(ERROR_NOT_ENOUGH_MEMORY) }
     };
-    if record == 0 {
+    if record.is_null() {
         (0..count).try_for_each(|_| push(None))?;
     } else {
-        with_record(record, |r| (1..=count as usize).try_for_each(|n| push(r.fields.get(n))))
-            .ok_or(ERROR_INVALID_HANDLE)??;
+        let mut objects = OBJECTS.lock();
+        let record = objects.record(record)?;
+        (1..=count).try_for_each(|n| push(record.get(n)))?;
     }
     Ok(input)
 }
@@ -699,37 +427,44 @@ fn values_input(view: u32, record: u32, count: u32) -> Result<Bytes, u32> {
 /// be closed first: `ERROR_FUNCTION_FAILED` (Learn's rule; the code
 /// inferred). A stream field as a value is `ERROR_FUNCTION_FAILED`
 /// (inferred).
-pub extern "system" fn MsiViewExecute(h: u32, record: u32) -> u32 {
-    let Some((package, id, markers, state)) = view_of(h) else { return ERROR_INVALID_HANDLE };
-    if let ViewState::Executed { total, next } = state
-        && next < total
+pub extern "system" fn MsiViewExecute(h: MsiHandle, record: MsiHandle) -> u32 {
+    code(execute(h, record))
+}
+
+fn execute(h: MsiHandle, record: MsiHandle) -> Result<(), u32> {
+    let (package, id, markers) = {
+        let mut objects = OBJECTS.lock();
+        let view = objects.view(h)?;
+        if let ViewState::Executed { total, next } = view.state
+            && next < total
+        {
+            return Err(ERROR_FUNCTION_FAILED);
+        }
+        (view.package.clone(), view.id, view.markers)
+    };
+    let input = values_input(id, record, markers)?;
+    let (outcome, rest) = package.call(op::EXECUTE, &input, host::OUTCOME_ONLY + 4)?;
+    let (reason::OK, Some(total)) = (outcome.reason, u32::read_from(&rest)) else {
+        return Err(ERROR_FUNCTION_FAILED);
+    };
+    // The handle may be another view's by now.
+    if let Ok(view) = OBJECTS.lock().view(h)
+        && view.id == id
+        && view.package == package
     {
-        return ERROR_FUNCTION_FAILED;
+        view.state = ViewState::Executed { total, next: 0 };
     }
-    let input = match values_input(id, record, markers) {
-        Ok(input) => input,
-        Err(e) => return e,
-    };
-    let (outcome, rest) = match host::call(package, op::EXECUTE, &input, host::OUTCOME_ONLY + 4) {
-        Ok(r) => r,
-        Err(e) => return e,
-    };
-    let total = match (outcome.reason, u32::read_from(&rest)) {
-        (reason::OK, Some(total)) => total,
-        _ => return ERROR_FUNCTION_FAILED,
-    };
-    set_state(h, ViewState::Executed { total, next: 0 });
-    ERROR_SUCCESS
+    Ok(())
 }
 
 /// A record of one row of `count` values from the host.
-fn decode_row(package: u64, bytes: &[u8], count: u32) -> Option<Record> {
-    let mut record = new_record(count)?;
+fn decode_row(package: &Package, bytes: &[u8], count: u32) -> Option<Record> {
+    let mut record = Record::new(count).ok()?;
     let mut at = 0usize;
-    for slot in record.fields.iter_mut().skip(1) {
+    for i in 1..=count {
         let v = ValueHeader::read_from(bytes.get(at..)?)?;
         at += ValueHeader::SIZE;
-        *slot = match v.tag {
+        let value = match v.tag {
             value_tag::NULL => Field::Null,
             value_tag::INT => Field::Int(v.value as i32),
             value_tag::STRING | value_tag::STREAM => {
@@ -738,14 +473,12 @@ fn decode_row(package: u64, bytes: &[u8], count: u32) -> Option<Record> {
                 if v.tag == value_tag::STRING {
                     Field::Str(text::wide_of_utf8(s)?)
                 } else {
-                    let mut name = host::bytes();
-                    name.try_reserve_exact(s.len()).ok()?;
-                    name.extend_from_slice(s);
-                    Field::Stream { package, name, at: 0 }
+                    Field::Stream(Stream { package: package.clone(), name: host::bytes_of(s).ok()?, at: 0 })
                 }
             }
             _ => return None,
         };
+        record.set(i, value).ok()?;
     }
     Some(record)
 }
@@ -754,48 +487,46 @@ fn decode_row(package: u64, bytes: &[u8], count: u32) -> Option<Record> {
 /// of the next row; `ERROR_NO_MORE_ITEMS` after the last, and
 /// `ERROR_FUNCTION_FAILED` before `MsiViewExecute` (Learn). Rows come one
 /// per host call.
-pub extern "system" fn MsiViewFetch(h: u32, out: Ptr) -> u32 {
-    let out = nt_types::wide(out);
-    let Some((package, id, _, state)) = view_of(h) else { return ERROR_INVALID_HANDLE };
-    if out == 0 {
-        return ERROR_INVALID_PARAMETER;
+pub extern "system" fn MsiViewFetch(h: MsiHandle, out: GuestPtr<MsiHandle>) -> u32 {
+    code(fetch(h, out))
+}
+
+fn fetch(h: MsiHandle, out: GuestPtr<MsiHandle>) -> Result<(), u32> {
+    let row = {
+        let mut objects = OBJECTS.lock();
+        let view = objects.view(h)?;
+        if out.is_null() {
+            return Err(ERROR_INVALID_PARAMETER);
+        }
+        view.take_row()?
+    };
+    let fetched = fetch_row(&row).and_then(|record| hand_out(Object::Record(record), out));
+    if fetched.is_err()
+        && let Ok(view) = OBJECTS.lock().view(h)
+        && view.id == row.view
+        && view.package == row.package
+    {
+        view.put_back(&row);
     }
-    let ViewState::Executed { total, next } = state else { return ERROR_FUNCTION_FAILED };
-    if next >= total {
-        return ERROR_NO_MORE_ITEMS;
-    }
-    let count = with(h, |o| match o {
-        Object::View(v) => v.count,
-        _ => 0,
-    })
-    .unwrap_or(0);
+    fetched
+}
+
+/// The record of `row`, from the host.
+fn fetch_row(row: &Row) -> Result<Record, u32> {
     let mut input = [0u8; FetchRequest::SIZE];
-    FetchRequest { view: id, first: next, max: 1, reserved: 0 }.write_to(&mut input);
-    let (outcome, rest) = match host::call(package, op::FETCH, &input, 4096) {
-        Ok(r) => r,
-        Err(e) => return e,
-    };
-    let header = match (outcome.reason, RowsHeader::read_from(&rest)) {
-        (reason::OK, Some(h)) if h.count == 1 => h,
-        _ => return ERROR_FUNCTION_FAILED,
-    };
-    let _ = header;
-    let Some(record) = decode_row(package, &rest[RowsHeader::SIZE..], count) else { return ERROR_FUNCTION_FAILED };
-    let r = hand_out(Object::Record(record), GuestPtr::new(out));
-    if r == ERROR_SUCCESS {
-        set_state(h, ViewState::Executed { total, next: next + 1 });
+    FetchRequest { view: row.view, first: row.index, max: 1, reserved: 0 }.write_to(&mut input);
+    let (outcome, rest) = row.package.call(op::FETCH, &input, 4096)?;
+    match (outcome.reason, RowsHeader::read_from(&rest)) {
+        (reason::OK, Some(header)) if header.count == 1 => {}
+        _ => return Err(ERROR_FUNCTION_FAILED),
     }
-    r
+    decode_row(&row.package, &rest[RowsHeader::SIZE..], row.columns).ok_or(ERROR_FUNCTION_FAILED)
 }
 
 /// `UINT MsiViewClose(MSIHANDLE hView)`: releases the result set; the view
 /// can execute again (Learn). A view not executed closes too (inferred).
-pub extern "system" fn MsiViewClose(h: u32) -> u32 {
-    if view_of(h).is_none() {
-        return ERROR_INVALID_HANDLE;
-    }
-    set_state(h, ViewState::Prepared);
-    ERROR_SUCCESS
+pub extern "system" fn MsiViewClose(h: MsiHandle) -> u32 {
+    code(OBJECTS.lock().view(h).map(|view| view.state = ViewState::Prepared))
 }
 
 /// `UINT MsiViewModify(MSIHANDLE hView, MSIMODIFY eModifyMode, MSIHANDLE
@@ -805,33 +536,35 @@ pub extern "system" fn MsiViewClose(h: u32) -> u32 {
 /// (its primary key is there already, Learn) is `ERROR_FUNCTION_FAILED`; the
 /// other modes write the database, or read it back, and are
 /// `ERROR_CALL_NOT_IMPLEMENTED` (D924).
-pub extern "system" fn MsiViewModify(h: u32, mode: i32, record: u32) -> u32 {
-    let Some((package, id, _, _)) = view_of(h) else { return ERROR_INVALID_HANDLE };
+pub extern "system" fn MsiViewModify(h: MsiHandle, mode: i32, record: MsiHandle) -> u32 {
+    code(modify(h, mode, record))
+}
+
+fn modify(h: MsiHandle, mode: i32, record: MsiHandle) -> Result<(), u32> {
+    let (package, id) = {
+        let mut objects = OBJECTS.lock();
+        let view = objects.view(h)?;
+        (view.package.clone(), view.id)
+    };
     if !(MSIMODIFY_SEEK..=MSIMODIFY_VALIDATE_DELETE).contains(&mode) {
-        return ERROR_INVALID_PARAMETER;
+        return Err(ERROR_INVALID_PARAMETER);
     }
     if mode != MSIMODIFY_INSERT_TEMPORARY {
         guest_common::log::log(&[b"msi: MsiViewModify adds temporary rows only (D1197); another mode was asked"]);
-        return ERROR_CALL_NOT_IMPLEMENTED;
+        return Err(ERROR_CALL_NOT_IMPLEMENTED);
     }
-    let Some(count) = with_record(record, |r| r.fields.len() as u32 - 1) else { return ERROR_INVALID_HANDLE };
-    let input = match values_input(id, record, count) {
-        Ok(input) => input,
-        Err(e) => return e,
-    };
-    match host::call(package, op::INSERT, &input, host::OUTCOME_ONLY) {
-        Ok((outcome, _)) if outcome.reason == reason::OK => ERROR_SUCCESS,
-        Ok(_) => ERROR_FUNCTION_FAILED,
-        Err(e) => e,
-    }
+    let count = OBJECTS.lock().record(record)?.count();
+    let input = values_input(id, record, count)?;
+    let (outcome, _) = package.call(op::INSERT, &input, host::OUTCOME_ONLY)?;
+    if outcome.reason == reason::OK { Ok(()) } else { Err(ERROR_FUNCTION_FAILED) }
 }
 
 /// `MSIHANDLE MsiGetLastErrorRecord()`: always 0, which Learn gives for no
 /// error to report: minwine keeps no error record, so a program that asks
 /// after a failure learns nothing more (D1197).
-pub extern "system" fn MsiGetLastErrorRecord() -> u32 {
+pub extern "system" fn MsiGetLastErrorRecord() -> MsiHandle {
     guest_common::log::log(&[b"msi: MsiGetLastErrorRecord has no record to give (D1197)"]);
-    0
+    MsiHandle::NULL
 }
 
 /// A column's `MSICOLINFO_TYPES` text: its type letter, upper case when
@@ -868,218 +601,128 @@ fn type_text(c: &ColumnRecord) -> Option<Wide> {
 /// `UINT MsiViewGetColumnInfo(MSIHANDLE hView, MSICOLINFO eColumnInfo,
 /// MSIHANDLE *phRecord)`: a record of the selected columns' names or type
 /// texts (Learn).
-pub extern "system" fn MsiViewGetColumnInfo(h: u32, info: u32, out: Ptr) -> u32 {
-    let out = nt_types::wide(out);
-    let built = with(h, |o| {
-        let Object::View(v) = o else { return Err(ERROR_INVALID_HANDLE) };
-        if info != MSICOLINFO_NAMES && info != MSICOLINFO_TYPES {
+pub extern "system" fn MsiViewGetColumnInfo(h: MsiHandle, info: u32, out: GuestPtr<MsiHandle>) -> u32 {
+    code(column_info(h, info, out))
+}
+
+fn column_info(h: MsiHandle, info: u32, out: GuestPtr<MsiHandle>) -> Result<(), u32> {
+    let record = {
+        let mut objects = OBJECTS.lock();
+        let columns = &objects.view(h)?.columns;
+        if (info != MSICOLINFO_NAMES && info != MSICOLINFO_TYPES) || out.is_null() {
             return Err(ERROR_INVALID_PARAMETER);
         }
-        if out == 0 {
-            return Err(ERROR_INVALID_PARAMETER);
-        }
-        let mut record = new_record(v.count).ok_or(ERROR_NOT_ENOUGH_MEMORY)?;
-        let mut i = 1;
-        let mut ok = true;
-        each_column(&v.columns, v.count, |c, name| {
-            let text = if info == MSICOLINFO_NAMES { text::wide_of_utf8(name) } else { type_text(c) };
-            match text {
-                Some(w) => record.fields[i] = Field::Str(w),
-                None => ok = false,
-            }
-            i += 1;
-        });
-        if ok { Ok(record) } else { Err(ERROR_NOT_ENOUGH_MEMORY) }
-    });
-    match built {
-        None => ERROR_INVALID_HANDLE,
-        Some(Err(e)) => e,
-        Some(Ok(record)) => hand_out(Object::Record(record), GuestPtr::new(out)),
-    }
+        let mut record = Record::new(columns.count)?;
+        fill(&mut record, columns, |c, name| {
+            Some(if info == MSICOLINFO_NAMES { text::wide_of_utf8(name) } else { type_text(c) })
+        })?;
+        record
+    };
+    hand_out(Object::Record(record), out)
 }
 
 // ---------------------------------------------------------------- records
 
 /// `MSIHANDLE MsiCreateRecord(UINT cParams)`: a record of `cParams` null
 /// fields, field 0 included; 0 past 65535 fields (Learn) or with no room.
-pub extern "system" fn MsiCreateRecord(count: u32) -> u32 {
+pub extern "system" fn MsiCreateRecord(count: u32) -> MsiHandle {
     if count > MAX_FIELDS {
-        return 0;
+        return MsiHandle::NULL;
     }
-    match new_record(count) {
-        Some(r) => insert(Object::Record(r)),
-        None => 0,
-    }
+    Record::new(count).and_then(|r| insert(Object::Record(r))).unwrap_or(MsiHandle::NULL)
 }
 
 /// `UINT MsiRecordGetFieldCount(MSIHANDLE hRecord)`: the count, or
 /// `(UINT)-1` for a handle that is not a record (Learn).
-pub extern "system" fn MsiRecordGetFieldCount(h: u32) -> u32 {
-    with_record(h, |r| r.fields.len() as u32 - 1).unwrap_or(u32::MAX)
+pub extern "system" fn MsiRecordGetFieldCount(h: MsiHandle) -> u32 {
+    OBJECTS.lock().record(h).map_or(u32::MAX, |r| r.count())
 }
 
 /// `BOOL MsiRecordIsNull(MSIHANDLE hRecord, UINT iField)`: TRUE for a
 /// null field or one past the count, FALSE for a bad handle (Learn).
-pub extern "system" fn MsiRecordIsNull(h: u32, field: u32) -> u32 {
-    with_record(h, |r| u32::from(matches!(r.fields.get(field as usize), None | Some(Field::Null)))).unwrap_or(0)
-}
-
-/// The integer a string field holds: optional sign, then decimal digits
-/// only, within `i32` (inferred).
-fn parse_int(w: &[u16]) -> Option<i32> {
-    let (negative, digits) = match w.first() {
-        Some(&c) if c == u16::from(b'-') => (true, &w[1..]),
-        Some(&c) if c == u16::from(b'+') => (false, &w[1..]),
-        _ => (false, w),
-    };
-    if digits.is_empty() {
-        return None;
-    }
-    let mut n: i64 = 0;
-    for &c in digits {
-        let d = c.checked_sub(u16::from(b'0')).filter(|d| *d <= 9)?;
-        n = n * 10 + i64::from(d);
-        if n > i64::from(u32::MAX) {
-            return None;
-        }
-    }
-    i32::try_from(if negative { -n } else { n }).ok()
+pub extern "system" fn MsiRecordIsNull(h: MsiHandle, field: u32) -> u32 {
+    OBJECTS.lock().record(h).map_or(0, |r| u32::from(r.is_null(field)))
 }
 
 /// `int MsiRecordGetInteger(MSIHANDLE hRecord, UINT iField)`: the integer,
 /// a string field's integer value, else `MSI_NULL_INTEGER` (Learn).
-pub extern "system" fn MsiRecordGetInteger(h: u32, field: u32) -> i32 {
-    with_record(h, |r| match r.fields.get(field as usize) {
-        Some(Field::Int(i)) => *i,
-        Some(Field::Str(w)) => parse_int(w).unwrap_or(MSI_NULL_INTEGER),
-        _ => MSI_NULL_INTEGER,
-    })
-    .unwrap_or(MSI_NULL_INTEGER)
+pub extern "system" fn MsiRecordGetInteger(h: MsiHandle, field: u32) -> i32 {
+    OBJECTS.lock().record(h).map_or(MSI_NULL_INTEGER, |r| r.integer(field))
 }
 
 /// `UINT MsiRecordSetInteger(MSIHANDLE hRecord, UINT iField, int iValue)`:
 /// `MSI_NULL_INTEGER` sets null; a field past the count is
 /// `ERROR_INVALID_PARAMETER` (Learn).
-pub extern "system" fn MsiRecordSetInteger(h: u32, field: u32, value: i32) -> u32 {
-    let (r, old) = with_record(h, |r| match r.fields.get_mut(field as usize) {
-        Some(f) => {
-            let old = stream_package(f);
-            *f = if value == MSI_NULL_INTEGER { Field::Null } else { Field::Int(value) };
-            (ERROR_SUCCESS, old)
-        }
-        None => (ERROR_INVALID_PARAMETER, None),
-    })
-    .unwrap_or((ERROR_INVALID_HANDLE, None));
-    release(old);
-    r
+pub extern "system" fn MsiRecordSetInteger(h: MsiHandle, field: u32, value: i32) -> u32 {
+    code(set_field(h, field, if value == MSI_NULL_INTEGER { Field::Null } else { Field::Int(value) }))
 }
 
-fn set_string(h: u32, field: u32, value: u64, ansi: bool) -> u32 {
-    // Read the text before the table is locked: the conversion calls
-    // kernelbase.
-    let text = if value == 0 {
-        None
-    } else {
-        match if ansi { text::ansi_in(value) } else { text::wide_in(value) } {
-            Some(w) => Some(w),
-            None => return ERROR_NOT_ENOUGH_MEMORY,
-        }
+/// Put `value` in field `field` of record `h`.
+fn set_field(h: MsiHandle, field: u32, value: Field) -> Result<(), u32> {
+    let old = OBJECTS.lock().record(h)?.set(field, value)?;
+    // A stream may have the last of its package: dropped unlocked.
+    drop(old);
+    Ok(())
+}
+
+fn set_string<C: Char>(h: MsiHandle, field: u32, value: GuestPtr<C>) -> Result<(), u32> {
+    // An empty or NULL string is a null field (inferred: Windows
+    // Installer has no empty strings).
+    let value = match text_or_none(value)? {
+        Some(w) if !w.is_empty() => Field::Str(w),
+        _ => Field::Null,
     };
-    let (r, old) = with_record(h, |r| match r.fields.get_mut(field as usize) {
-        Some(f) => {
-            let old = stream_package(f);
-            // An empty or NULL string is a null field (inferred: Windows
-            // Installer has no empty strings).
-            *f = match text {
-                Some(w) if !w.is_empty() => Field::Str(w),
-                _ => Field::Null,
-            };
-            (ERROR_SUCCESS, old)
-        }
-        None => (ERROR_INVALID_PARAMETER, None),
-    })
-    .unwrap_or((ERROR_INVALID_HANDLE, None));
-    release(old);
-    r
+    set_field(h, field, value)
 }
 
 /// `UINT MsiRecordSetStringW(MSIHANDLE hRecord, UINT iField, LPCWSTR
 /// szValue)`.
-pub extern "system" fn MsiRecordSetStringW(h: u32, field: u32, value: Ptr) -> u32 {
-    let value = nt_types::wide(value);
-    set_string(h, field, value, false)
+pub extern "system" fn MsiRecordSetStringW(h: MsiHandle, field: u32, value: GuestPtr<u16>) -> u32 {
+    code(set_string(h, field, value))
 }
 
 /// `MsiRecordSetStringA`: [`MsiRecordSetStringW`] with an ANSI string.
-pub extern "system" fn MsiRecordSetStringA(h: u32, field: u32, value: Ptr) -> u32 {
-    let value = nt_types::wide(value);
-    set_string(h, field, value, true)
+pub extern "system" fn MsiRecordSetStringA(h: MsiHandle, field: u32, value: GuestPtr<u8>) -> u32 {
+    code(set_string(h, field, value))
 }
 
-/// A field's text: a string as it is, an integer in decimal, null and a
-/// field past the count empty; a stream `ERROR_INVALID_DATATYPE`
-/// (inferred).
-fn field_text(h: u32, field: u32) -> Result<Wide, u32> {
-    with_record(h, |r| match r.fields.get(field as usize) {
-        None | Some(Field::Null) => Ok(text::wide()),
-        Some(Field::Str(w)) => text::copy(w).ok_or(ERROR_NOT_ENOUGH_MEMORY),
-        Some(Field::Int(i)) => text::decimal(*i).ok_or(ERROR_NOT_ENOUGH_MEMORY),
-        Some(Field::Stream { .. }) => Err(ERROR_INVALID_DATATYPE),
-    })
-    .unwrap_or(Err(ERROR_INVALID_HANDLE))
+fn get_string<C: Char>(h: MsiHandle, field: u32, out: TextOut<C>) -> Result<(), u32> {
+    let text = OBJECTS.lock().record(h)?.text(field)?;
+    out.write(&text)
 }
 
 /// `UINT MsiRecordGetStringW(MSIHANDLE hRecord, UINT iField, LPWSTR
 /// szValueBuf, LPDWORD pcchValueBuf)`: Learn's `ERROR_MORE_DATA` protocol
-/// ([`text::out_w`]).
-pub extern "system" fn MsiRecordGetStringW(h: u32, field: u32, buf: Ptr, count: Ptr) -> u32 {
-    let buf = nt_types::wide(buf);
-    let count = nt_types::wide(count);
-    match field_text(h, field) {
-        Ok(w) => text::out_w(&w, buf, count),
-        Err(e) => e,
-    }
+/// ([`TextOut::write`]).
+pub extern "system" fn MsiRecordGetStringW(h: MsiHandle, field: u32, buf: GuestPtr<u16>, count: GuestPtr<u32>) -> u32 {
+    code(get_string(h, field, TextOut { buf, count }))
 }
 
 /// `MsiRecordGetStringA`: [`MsiRecordGetStringW`] in ANSI, counted in
 /// bytes.
-pub extern "system" fn MsiRecordGetStringA(h: u32, field: u32, buf: Ptr, count: Ptr) -> u32 {
-    let buf = nt_types::wide(buf);
-    let count = nt_types::wide(count);
-    match field_text(h, field) {
-        Ok(w) => text::out_a(&w, buf, count),
-        Err(e) => e,
-    }
-}
-
-/// The size of stream `name` of `package`.
-fn stream_size(package: u64, name: &[u8]) -> Option<u64> {
-    let (outcome, rest) = host::stream_chunk(package, name, 0, 0).ok()?;
-    (outcome.reason == reason::OK).then(|| u64::read_from(&rest)).flatten()
+pub extern "system" fn MsiRecordGetStringA(h: MsiHandle, field: u32, buf: GuestPtr<u8>, count: GuestPtr<u32>) -> u32 {
+    code(get_string(h, field, TextOut { buf, count }))
 }
 
 /// `UINT MsiRecordDataSize(MSIHANDLE hRecord, UINT iField)`: 0 for null,
 /// `sizeof(int)` for an integer, a string's length in characters, a
 /// stream's size in bytes; 0 for a bad handle (Learn).
-pub extern "system" fn MsiRecordDataSize(h: u32, field: u32) -> u32 {
-    let found = with_record(h, |r| match r.fields.get(field as usize) {
-        None | Some(Field::Null) => Ok(0),
-        Some(Field::Int(_)) => Ok(4),
-        Some(Field::Str(w)) => Ok(w.len() as u32),
-        Some(Field::Stream { package, name, .. }) => {
-            let mut copy = host::bytes();
-            if copy.try_reserve_exact(name.len()).is_err() {
-                return Ok(0);
-            }
-            copy.extend_from_slice(name);
-            Err((*package, copy))
+pub extern "system" fn MsiRecordDataSize(h: MsiHandle, field: u32) -> u32 {
+    data_size(h, field).unwrap_or(0)
+}
+
+fn data_size(h: MsiHandle, field: u32) -> Result<u32, u32> {
+    let (package, name) = {
+        let mut objects = OBJECTS.lock();
+        match objects.record(h)?.get(field) {
+            None | Some(Field::Null) => return Ok(0),
+            Some(Field::Int(_)) => return Ok(4),
+            Some(Field::Str(w)) => return Ok(w.len() as u32),
+            Some(Field::Stream(s)) => (s.package.clone(), host::bytes_of(&s.name)?),
         }
-    });
-    match found {
-        None => 0,
-        Some(Ok(n)) => n,
-        Some(Err((package, name))) => stream_size(package, &name).map_or(0, |n| n.min(u64::from(u32::MAX)) as u32),
-    }
+    };
+    let size = package.stream_size(&name).ok_or(ERROR_FUNCTION_FAILED)?;
+    Ok(size.min(u64::from(u32::MAX)) as u32)
 }
 
 /// `UINT MsiRecordReadStream(MSIHANDLE hRecord, UINT iField, char
@@ -1087,220 +730,164 @@ pub extern "system" fn MsiRecordDataSize(h: u32, field: u32) -> u32 {
 /// stream, at most `*pcbDataBuf`, their count back; with none, the bytes
 /// left (Learn). A field that is not a stream is `ERROR_INVALID_DATATYPE`
 /// (inferred).
-pub extern "system" fn MsiRecordReadStream(h: u32, field: u32, buf: Ptr, count: Ptr) -> u32 {
-    let buf = nt_types::wide(buf);
-    let count = nt_types::wide(count);
-    if count == 0 {
-        return ERROR_INVALID_PARAMETER;
+pub extern "system" fn MsiRecordReadStream(h: MsiHandle, field: u32, buf: GuestPtr<u8>, count: GuestPtr<u32>) -> u32 {
+    code(read_stream(h, field, buf, count))
+}
+
+fn read_stream(h: MsiHandle, field: u32, buf: GuestPtr<u8>, count: GuestPtr<u32>) -> Result<(), u32> {
+    if count.is_null() {
+        return Err(ERROR_INVALID_PARAMETER);
     }
-    let found = with_record(h, |r| match r.fields.get(field as usize) {
-        Some(Field::Stream { package, name, at }) => {
-            let mut copy = host::bytes();
-            copy.try_reserve_exact(name.len()).map_err(|_| ERROR_NOT_ENOUGH_MEMORY)?;
-            copy.extend_from_slice(name);
-            Ok((*package, copy, *at))
-        }
-        _ => Err(ERROR_INVALID_DATATYPE),
-    });
-    let (package, name, at) = match found {
-        None => return ERROR_INVALID_HANDLE,
-        Some(Err(e)) => return e,
-        Some(Ok(s)) => s,
+    let (package, name, start) = {
+        let mut objects = OBJECTS.lock();
+        let stream = objects.record(h)?.stream(field)?;
+        (stream.package.clone(), host::bytes_of(&stream.name)?, stream.at)
     };
-    let count = GuestPtr::<u32>::new(count);
-    let Some(size) = stream_size(package, &name) else { return ERROR_FUNCTION_FAILED };
-    let left = size.saturating_sub(at);
-    if buf == 0 {
-        count.write(left.min(u64::from(u32::MAX)) as u32);
-        return ERROR_SUCCESS;
+    let size = package.stream_size(&name).ok_or(ERROR_FUNCTION_FAILED)?;
+    if buf.is_null() {
+        count.write(size.saturating_sub(start).min(u64::from(u32::MAX)) as u32);
+        return Ok(());
     }
-    let want = u64::from(count.read()).min(left);
-    let mut done = 0u64;
-    while done < want {
-        let room = (want - done).min(host::CHUNK);
-        let (outcome, rest) = match host::stream_chunk(package, &name, at + done, room as usize) {
-            Ok(r) => r,
-            Err(e) => return e,
-        };
+    let room = u64::from(count.read());
+    // These bytes are this call's: another one goes on behind them (D1350).
+    let (at, want) = {
+        let mut objects = OBJECTS.lock();
+        let stream = objects.record(h)?.stream(field)?;
+        let (at, want) = (stream.at, room.min(size.saturating_sub(stream.at)));
+        stream.at += want;
+        (at, want)
+    };
+    let read = copy_stream(&package, &name, at, GuestSlice::new(buf, want as usize));
+    match read {
+        Ok(()) => count.write(want as u32),
+        // Give them back, unless another call went on.
+        Err(_) => {
+            if let Ok(record) = OBJECTS.lock().record(h)
+                && let Ok(stream) = record.stream(field)
+                && stream.at == at + want
+            {
+                stream.at = at;
+            }
+        }
+    }
+    read
+}
+
+/// The bytes of stream `name` from `at`, to fill `out`.
+fn copy_stream(package: &Package, name: &[u8], at: u64, out: GuestSlice<u8>) -> Result<(), u32> {
+    let mut done = 0;
+    while done < out.len() {
+        let room = (out.len() - done).min(host::CHUNK as usize);
+        let (outcome, rest) = package.stream_chunk(name, at + done as u64, room)?;
         let data = rest.get(8..).unwrap_or(&[]);
         if outcome.reason != reason::OK || data.is_empty() {
-            return ERROR_FUNCTION_FAILED;
+            return Err(ERROR_FUNCTION_FAILED);
         }
-        let take = (data.len() as u64).min(want - done);
-        ptr::write_bytes(GuestPtr::new(buf + done), &data[..take as usize]);
+        let take = data.len().min(out.len() - done);
+        GuestSlice::new(out.ptr().add(done), take).copy_from(&data[..take]);
         done += take;
     }
-    with_record(h, |r| {
-        if let Some(Field::Stream { at: pos, .. }) = r.fields.get_mut(field as usize) {
-            *pos = at + done;
-        }
-    });
-    count.write(done as u32);
-    ERROR_SUCCESS
+    Ok(())
 }
 
 /// `UINT MsiRecordClearData(MSIHANDLE hRecord)`: every field null (Learn).
-pub extern "system" fn MsiRecordClearData(h: u32) -> u32 {
-    let cleared = with_record(h, |r| {
-        let mut packages: Vec<u64, ProcessHeap> = Vec::new_in(ProcessHeap::new());
-        for f in r.fields.iter_mut() {
-            if let Some(p) = stream_package(f)
-                && !packages.contains(&p)
-                && packages.try_reserve(1).is_ok()
-            {
-                packages.push(p);
-            }
-            *f = Field::Null;
-        }
-        packages
-    });
-    let Some(packages) = cleared else { return ERROR_INVALID_HANDLE };
-    for p in packages {
-        release(Some(p));
-    }
-    ERROR_SUCCESS
+pub extern "system" fn MsiRecordClearData(h: MsiHandle) -> u32 {
+    let package = OBJECTS.lock().record(h).map(Record::clear);
+    code(package.map(drop))
 }
 
 // ---------------------------------------------------- summary information
 
-fn get_summary(h: u32, path: Option<Option<Wide>>, out: u64) -> u32 {
-    if out == 0 {
-        return ERROR_INVALID_PARAMETER;
+fn get_summary<C: Char>(h: MsiHandle, path: GuestPtr<C>, out: GuestPtr<MsiHandle>) -> Result<(), u32> {
+    let path = h.is_null().then(|| text_in(path));
+    if out.is_null() {
+        return Err(ERROR_INVALID_PARAMETER);
     }
-    let (package, opened) = if h != 0 {
-        match database(h) {
-            Some(p) => (p, false),
-            None => return ERROR_INVALID_HANDLE,
-        }
-    } else {
-        let Some(Some(path)) = path else { return ERROR_INVALID_PARAMETER };
-        match host::open(&path) {
-            Ok(p) => (p, true),
-            Err(e) => return e,
-        }
+    let package = match path {
+        Some(path) => Package::open(&path?)?,
+        None => OBJECTS.lock().database(h)?.clone(),
     };
-    let answer = host::call(package, op::SUMMARY, &[], 4096);
-    if opened {
-        let _ = host::call(package, op::CLOSE, &[], host::OUTCOME_ONLY);
-    }
-    let answer = match answer {
-        Ok((o, rest)) if o.reason == reason::OK => rest,
-        Ok(_) => return ERROR_FUNCTION_FAILED,
-        Err(e) => return e,
-    };
-    hand_out(Object::Summary { answer }, GuestPtr::new(out))
+    let summary = package.summary()?.ok_or(ERROR_FUNCTION_FAILED)?;
+    hand_out(Object::Summary(summary), out)
 }
 
 /// `UINT MsiGetSummaryInformationW(MSIHANDLE hDatabase, LPCWSTR
 /// szDatabasePath, UINT uiUpdateCount, MSIHANDLE *phSummaryInfo)`: the
 /// database's, or with `hDatabase` 0 the package at the path's (Learn).
 /// The update count is accepted; no property can be set (D924).
-pub extern "system" fn MsiGetSummaryInformationW(h: u32, path: Ptr, _updates: u32, out: Ptr) -> u32 {
-    let path = nt_types::wide(path);
-    let out = nt_types::wide(out);
-    get_summary(h, (h == 0).then(|| text::wide_in(path)), out)
+pub extern "system" fn MsiGetSummaryInformationW(
+    h: MsiHandle,
+    path: GuestPtr<u16>,
+    _updates: u32,
+    out: GuestPtr<MsiHandle>,
+) -> u32 {
+    code(get_summary(h, path, out))
 }
 
 /// `MsiGetSummaryInformationA`: [`MsiGetSummaryInformationW`] with an ANSI
 /// path.
-pub extern "system" fn MsiGetSummaryInformationA(h: u32, path: Ptr, _updates: u32, out: Ptr) -> u32 {
-    let path = nt_types::wide(path);
-    let out = nt_types::wide(out);
-    get_summary(h, (h == 0).then(|| text::ansi_in(path)), out)
+pub extern "system" fn MsiGetSummaryInformationA(
+    h: MsiHandle,
+    path: GuestPtr<u8>,
+    _updates: u32,
+    out: GuestPtr<MsiHandle>,
+) -> u32 {
+    code(get_summary(h, path, out))
 }
 
 /// `UINT MsiSummaryInfoGetPropertyCount(MSIHANDLE hSummaryInfo, PUINT
 /// puiPropertyCount)`.
-pub extern "system" fn MsiSummaryInfoGetPropertyCount(h: u32, out: Ptr) -> u32 {
-    let out = nt_types::wide(out);
-    let count = with(h, |o| match o {
-        Object::Summary { answer } => SummaryHeader::read_from(answer).map(|s| s.count),
-        _ => None,
-    })
-    .flatten();
-    match (count, out) {
-        (None, _) => ERROR_INVALID_HANDLE,
-        (Some(_), 0) => ERROR_INVALID_PARAMETER,
-        (Some(n), out) => {
-            GuestPtr::<u32>::new(out).write(n);
-            ERROR_SUCCESS
-        }
-    }
+pub extern "system" fn MsiSummaryInfoGetPropertyCount(h: MsiHandle, out: GuestPtr<u32>) -> u32 {
+    code(property_count(h, out))
 }
 
-/// A summary property: its entry and, for a string, its text.
-fn summary_entry(h: u32, pid: u32) -> Option<Option<(SummaryEntry, Wide)>> {
-    with(h, |o| {
-        let Object::Summary { answer } = o else { return None };
-        let header = SummaryHeader::read_from(answer)?;
-        let mut at = SummaryHeader::SIZE;
-        for _ in 0..header.count {
-            let e = SummaryEntry::read_from(answer.get(at..)?)?;
-            at += SummaryEntry::SIZE;
-            let text = if e.vt == vt::LPSTR {
-                let s = answer.get(at..at + e.value as usize)?;
-                at += e.value as usize;
-                Some(s)
-            } else {
-                None
-            };
-            if e.pid == pid {
-                let w = match text {
-                    Some(s) => text::wide_of_utf8(s)?,
-                    None => text::wide(),
-                };
-                return Some(Some((e, w)));
-            }
-        }
-        Some(None)
-    })
-    .flatten()
+fn property_count(h: MsiHandle, out: GuestPtr<u32>) -> Result<(), u32> {
+    let count = OBJECTS.lock().summary(h)?.count().ok_or(ERROR_FUNCTION_FAILED)?;
+    if out.is_null() {
+        return Err(ERROR_INVALID_PARAMETER);
+    }
+    out.write(count);
+    Ok(())
 }
 
 /// `MsiSummaryInfoGetProperty`'s output pointers.
-struct PropertyOut {
-    kind: u64,
-    int: u64,
-    time: u64,
-    buf: u64,
-    count: u64,
+struct PropertyOut<C> {
+    kind: GuestPtr<u32>,
+    int: GuestPtr<i32>,
+    time: GuestPtr<FileTime>,
+    text: TextOut<C>,
 }
 
-fn summary_property(h: u32, pid: u32, o: PropertyOut, ansi: bool) -> u32 {
-    let PropertyOut { kind, int, time, buf, count } = o;
+fn summary_property<C: Char>(h: MsiHandle, pid: u32, out: PropertyOut<C>) -> Result<(), u32> {
     if pid > 19 {
-        return ERROR_UNKNOWN_PROPERTY;
+        return Err(ERROR_UNKNOWN_PROPERTY);
     }
-    let Some(found) = summary_entry(h, pid) else { return ERROR_INVALID_HANDLE };
-    let put = |p: u64, v: u32| {
-        if p != 0 {
-            GuestPtr::<u32>::new(p).write(v);
+    let found = {
+        let mut objects = OBJECTS.lock();
+        match objects.summary(h)?.property(pid)? {
+            Some((e, s)) => Some((e, text::wide_of_utf8(s).ok_or(ERROR_NOT_ENOUGH_MEMORY)?)),
+            None => None,
         }
     };
-    match found {
+    if !out.kind.is_null() {
         // An absent property is VT_EMPTY (Learn).
-        None => {
-            put(kind, 0);
-            ERROR_SUCCESS
-        }
-        Some((e, w)) => {
-            put(kind, e.vt);
-            match e.vt {
-                vt::I2 | vt::I4 => {
-                    put(int, e.value as u32);
-                    ERROR_SUCCESS
-                }
-                vt::FILETIME => {
-                    if time != 0 {
-                        GuestPtr::<u64>::new(time).write(e.value);
-                    }
-                    ERROR_SUCCESS
-                }
-                _ if ansi => text::out_a(&w, buf, count),
-                _ => text::out_w(&w, buf, count),
+        out.kind.write(found.as_ref().map_or(0, |(e, _)| e.vt));
+    }
+    let Some((e, text)) = found else { return Ok(()) };
+    match e.vt {
+        vt::I2 | vt::I4 => {
+            if !out.int.is_null() {
+                out.int.write(e.value as i32);
             }
         }
+        vt::FILETIME => {
+            if !out.time.is_null() {
+                out.time.write(FileTime::from_ticks(e.value));
+            }
+        }
+        _ => return out.text.write(&text),
     }
+    Ok(())
 }
 
 /// `UINT MsiSummaryInfoGetPropertyW(MSIHANDLE hSummaryInfo, UINT uiProperty,
@@ -1309,51 +896,26 @@ fn summary_property(h: u32, pid: u32, o: PropertyOut, ansi: bool) -> u32 {
 /// one the package lacks; a property id past 19 is
 /// `ERROR_UNKNOWN_PROPERTY` (Learn).
 pub extern "system" fn MsiSummaryInfoGetPropertyW(
-    h: u32,
+    h: MsiHandle,
     pid: u32,
-    kind: Ptr,
-    int: Ptr,
-    time: Ptr,
-    buf: Ptr,
-    count: Ptr,
+    kind: GuestPtr<u32>,
+    int: GuestPtr<i32>,
+    time: GuestPtr<FileTime>,
+    buf: GuestPtr<u16>,
+    count: GuestPtr<u32>,
 ) -> u32 {
-    let kind = nt_types::wide(kind);
-    let int = nt_types::wide(int);
-    let time = nt_types::wide(time);
-    let buf = nt_types::wide(buf);
-    let count = nt_types::wide(count);
-    summary_property(h, pid, PropertyOut { kind, int, time, buf, count }, false)
+    code(summary_property(h, pid, PropertyOut { kind, int, time, text: TextOut { buf, count } }))
 }
 
 /// `MsiSummaryInfoGetPropertyA`: [`MsiSummaryInfoGetPropertyW`] in ANSI.
 pub extern "system" fn MsiSummaryInfoGetPropertyA(
-    h: u32,
+    h: MsiHandle,
     pid: u32,
-    kind: Ptr,
-    int: Ptr,
-    time: Ptr,
-    buf: Ptr,
-    count: Ptr,
+    kind: GuestPtr<u32>,
+    int: GuestPtr<i32>,
+    time: GuestPtr<FileTime>,
+    buf: GuestPtr<u8>,
+    count: GuestPtr<u32>,
 ) -> u32 {
-    let kind = nt_types::wide(kind);
-    let int = nt_types::wide(int);
-    let time = nt_types::wide(time);
-    let buf = nt_types::wide(buf);
-    let count = nt_types::wide(count);
-    summary_property(h, pid, PropertyOut { kind, int, time, buf, count }, true)
-}
-
-/// The file behind a path, opened for reading as `MsiOpenDatabase` reads
-/// it; the handle, or `None`.
-fn open_file(path: &[u16]) -> Option<u64> {
-    const GENERIC_READ: u32 = 0x8000_0000;
-    const FILE_SHARE_READ: u32 = 1;
-    const OPEN_EXISTING: u32 = 3;
-    const INVALID_HANDLE_VALUE: u64 = u64::MAX;
-    let mut z = text::wide();
-    z.try_reserve_exact(path.len() + 1).ok()?;
-    z.extend_from_slice(path);
-    z.push(0);
-    let h = k::CreateFileW(z.as_ptr() as u64, GENERIC_READ, FILE_SHARE_READ, 0, OPEN_EXISTING, 0, 0);
-    (h != INVALID_HANDLE_VALUE && h != 0).then_some(h)
+    code(summary_property(h, pid, PropertyOut { kind, int, time, text: TextOut { buf, count } }))
 }

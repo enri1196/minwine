@@ -4023,9 +4023,10 @@ The rest of msi is absent (D54).
 - **Handles** are small integers from 1, in one table of 4096 for
   databases, views, records and summary information. They are not the
   addresses guest-common's table hands out, since an `MSIHANDLE` is 32
-  bits. A database holds its host package id. The package is closed on
-  the host when the last handle that needs it closes: the database, a
-  view, or a record with a stream field.
+  bits. The package is closed on the host when nothing uses it any more
+  (D1350): no database, view, record with a stream field or session, no
+  call that is reading it, and no install that is running from it.
+  `MsiCloseAllHandles` closes the handles that its thread made.
 - **Read-only** (D924). `szPersist` must be `MSIDBOPEN_READONLY`, with or
   without `MSIDBOPEN_PATCHFILE` (16 in the W form, 32 in the A form).
   Every write mode, and an output path, is `ERROR_CALL_NOT_IMPLEMENTED`

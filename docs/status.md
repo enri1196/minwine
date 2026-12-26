@@ -2317,6 +2317,11 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
 - C++ streams whose `exceptions()` make them throw (M11, D1349), in both widths: the
   stream's buffer is unlocked when a read, a write or a flush throws, so other threads
   can go on using the stream. Before, they waited without end.
+- Windows Installer in programs with several threads (M11, D1350), in both widths:
+  threads that share a view or a stream each get their own rows and parts,
+  `MsiCloseAllHandles` leaves other threads' handles open, and an install keeps its
+  package whatever other threads or a custom action's leaked handles do. Cases
+  `m11_msi_threads` and `m11_wow64_msi_threads`.
 - 32-bit programs, the C runtimes (M11, D1150): `ucrtbase.dll`,
   `vcruntime140.dll` and `msvcrt.dll`, the last with the names Visual C++ 6
   programs import. The x86 compilers' `__try` and C++ exceptions, the x87

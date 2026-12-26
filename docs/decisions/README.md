@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-1250 entries: 1237 active, 13 superseded.
+1251 entries: 1238 active, 13 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -1275,5 +1275,6 @@ is in `claude.md`, section "Decisions".
 | D1347 | M11: comctl32 knows a callback text in a 32-bit program | active | M11 | — | — | [D1347-m11-comctl32-knows-a-callback-text-in-a-32-bit-program.md](D1347-m11-comctl32-knows-a-callback-text-in-a-32-bit-program.md) |
 | D1348 | M11: comctl32 is typed, and its controls notice when they end | active | M11 | — | — | [D1348-m11-comctl32-is-typed-and-its-controls-notice-when-they-end.md](D1348-m11-comctl32-is-typed-and-its-controls-notice-when-they-end.md) |
 | D1349 | M11: msvcp140 is typed, and a stream function that throws unlocks its buffer | active | M11 | — | — | [D1349-m11-msvcp140-is-typed-and-a-stream-function-that-throws-unlocks-its-buffer.md](D1349-m11-msvcp140-is-typed-and-a-stream-function-that-throws-unlocks-its-buffer.md) |
+| D1350 | M11: msi is typed, and a package stays open while something uses it | active | M11 | — | — | [D1350-m11-msi-is-typed-and-a-package-stays-open-while-something-uses-it.md](D1350-m11-msi-is-typed-and-a-package-stays-open-while-something-uses-it.md) |
 
 <!-- index:end -->

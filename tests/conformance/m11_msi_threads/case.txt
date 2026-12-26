@@ -1,0 +1,21 @@
+# D1350, self-checking (tests/guest-progs/m11_msi_threads.c): msi.dll's
+# objects used by several threads at once. Eight threads fetch the 180 rows of
+# one view and read one Binary stream in parts: each row and each part goes to
+# one of them, once. MsiCloseAllHandles closes the calling thread's handles
+# only (Learn). MsiOpenPackage in another thread does not take the running
+# install's database from its custom action (MsiGetActiveDatabase), and closing
+# the handles that a custom action leaked does not close the package that is
+# being installed. No golden: no native run yet, and Wine was not run as the
+# oracle.
+#
+# package.msi is m11_msi_database's and ca.msi m11_msi_custom_action's
+# (`MSI_WRITE_FIXTURES=1 cargo test -p msi-package fixtures` writes them; a
+# plain `cargo test -p msi-package` fails if they are stale).
+exe = m11_msi_threads.exe
+files = m11_msi_ca_exe.exe
+since = M11
+oracle = no
+timeout-seconds = 60
+profiles = no-display
+input = package.msi package.msi
+input = ca.msi ca.msi

@@ -137,23 +137,25 @@ fn zero_root_times(bytes: &mut [u8]) {
     bytes[root + 100..root + 116].fill(0);
 }
 
-fn path() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/conformance/m11_msi_database/package.msi")
+/// The conformance cases that read [`package`] as their package.msi.
+fn paths() -> [PathBuf; 4] {
+    ["m11_msi_database", "m11_wow64_msi_database", "m11_msi_threads", "m11_wow64_msi_threads"].map(|case| {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(format!("../../tests/conformance/{case}/package.msi"))
+    })
 }
 
 #[test]
 fn guest_case_fixtures() {
     let built = package();
     assert_eq!(built, package(), "the package must be the same on every build");
-    if std::env::var_os("MSI_WRITE_FIXTURES").is_some() {
-        std::fs::write(path(), &built).unwrap();
-        return;
+    for path in paths() {
+        if std::env::var_os("MSI_WRITE_FIXTURES").is_some() {
+            std::fs::write(path, &built).unwrap();
+            continue;
+        }
+        let have = std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+        assert!(have == built, "{} differs: MSI_WRITE_FIXTURES=1 cargo test -p msi-package fixtures", path.display());
     }
-    let have = std::fs::read(path()).unwrap_or_else(|e| panic!("{}: {e}", path().display()));
-    assert!(
-        have == built,
-        "package.msi differs from what the test makes: MSI_WRITE_FIXTURES=1 cargo test -p msi-package fixtures"
-    );
 }
 
 /// The queries m11_msi_database.c runs, and what it expects of them.
@@ -878,13 +880,15 @@ fn ca_case_path(case: &str) -> PathBuf {
 
 #[test]
 fn ca_fixture() {
-    // The program's width in the case's name, then the DLL's: the last two
-    // run it in the msiexec.exe of its own width (D1151).
+    // The program's width in the case's name, then the DLL's: `_dll32` and
+    // `_dll64` run it in the msiexec.exe of its own width (D1151).
     for (case, dll) in [
         ("m11_msi_custom_action", CA_DLL),
         ("m11_wow64_msi_custom_action", CA_DLL32),
         ("m11_msi_custom_action_dll32", CA_DLL32),
         ("m11_wow64_msi_custom_action_dll64", CA_DLL),
+        ("m11_msi_threads", CA_DLL),
+        ("m11_wow64_msi_threads", CA_DLL32),
     ] {
         let built = ca_package(dll);
         assert_eq!(built, ca_package(dll), "the package must be the same on every build");
