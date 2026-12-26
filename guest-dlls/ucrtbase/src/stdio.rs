@@ -15,6 +15,7 @@
 use core::sync::atomic::{AtomicI32, AtomicU32, AtomicU64, Ordering};
 use guest_common::sync::AtomicPointer;
 use nt_types::Ptr;
+use nt_types::abi::SecurityAttributes;
 
 use guest_common::ptr::{self, GuestPtr};
 use guest_common::sync::CriticalSectionStorage;
@@ -467,13 +468,33 @@ impl Stream {
 
 /// The stream a `FILE *` names: one of ours, in use.
 pub fn stream(file: u64) -> Option<&'static Stream> {
+    slot(file).filter(|s| s.flags() & IN_USE != 0)
+}
+
+/// The slot at `file`, in use or not.
+fn slot(file: u64) -> Option<&'static Stream> {
     let base = STREAMS.as_ptr() as u64;
     let size = core::mem::size_of::<Stream>() as u64;
     if file < base || !(file - base).is_multiple_of(size) || (file - base) / size >= MAX_STREAMS as u64 {
         return None;
     }
-    let s = &STREAMS[((file - base) / size) as usize];
-    (s.flags() & IN_USE != 0).then_some(s)
+    Some(&STREAMS[((file - base) / size) as usize])
+}
+
+/// `file` is the `FILE` of a closed stream. That is no invalid parameter: a
+/// call on it fails, or does nothing, with an `errno` of its own (native run
+/// r1, 51923981536, section `streams`).
+fn is_closed(file: u64) -> bool {
+    slot(file).is_some_and(|s| s.flags() & IN_USE == 0)
+}
+
+/// Whether `file` is a closed stream, with `e` in `st`'s `errno` if it is.
+fn refused(st: State, file: u64, e: i32) -> bool {
+    let closed = is_closed(file);
+    if closed {
+        errno::set_in(st, e);
+    }
+    closed
 }
 
 /// The stream for `file`, or an invalid parameter.
@@ -481,10 +502,12 @@ pub fn checked(file: u64) -> Option<&'static Stream> {
     checked_in(State::App, file)
 }
 
-/// [`checked`] reporting in `st` (D154).
+/// [`checked`] reporting in `st` (D154). A closed stream is `None` without an
+/// error: `fclose`, `fgetc` and `_fileno` of one leave `errno` alone (r1), and
+/// the calls that were not observed are taken to do so too.
 fn checked_in(st: State, file: u64) -> Option<&'static Stream> {
     let s = stream(file);
-    if s.is_none() {
+    if s.is_none() && !is_closed(file) {
         invalid::parameter_for(st);
         errno::set_in(st, EINVAL);
     }
@@ -504,6 +527,12 @@ pub(crate) fn with_in<T>(st: State, file: u64, fail: T, f: impl FnOnce(&Stream) 
     s.end_call_in(st);
     s.unlock();
     r
+}
+
+/// [`with_in`] for a call that writes: a closed stream is `EBADF` (r1:
+/// `fputc`, `fwrite`).
+pub(crate) fn write_with_in<T>(st: State, file: u64, fail: T, f: impl FnOnce(&Stream) -> T) -> T {
+    if refused(st, file, EBADF) { fail } else { with_in(st, file, fail, f) }
 }
 
 /// [`with_in`] when `locked`, else the `_nolock` form (D894): the stream
@@ -636,7 +665,7 @@ fn fwrite_in(st: State, buffer: u64, size: u64, count: u64, file: u64) -> u64 {
     if buffer == 0 {
         return invalid::fail_in(st, 0);
     }
-    with_in(st, file, 0, |s| s.write_in(st, buffer, total) / size)
+    write_with_in(st, file, 0, |s| s.write_in(st, buffer, total) / size)
 }
 
 twin! {
@@ -665,7 +694,7 @@ fn fputs_in(st: State, text: u64, file: u64) -> i32 {
         return invalid::fail_in(st, EOF);
     }
     let n = ptr::strlen(text) as u64;
-    with_in(st, file, EOF, |s| if s.write_in(st, text, n) == n { 0 } else { EOF })
+    write_with_in(st, file, EOF, |s| if s.write_in(st, text, n) == n { 0 } else { EOF })
 }
 
 twin! {
@@ -681,7 +710,7 @@ fn puts_in(st: State, text: u64) -> i32 {
         return invalid::fail_in(st, EOF);
     }
     let n = ptr::strlen(text) as u64;
-    with_in(st, __acrt_iob_func(1), EOF, |s| {
+    write_with_in(st, __acrt_iob_func(1), EOF, |s| {
         if s.write_in(st, text, n) == n && s.write_byte_in(st, b'\n') { 0 } else { EOF }
     })
 }
@@ -692,7 +721,7 @@ twin! {
 }
 
 fn fputc_in(st: State, c: i32, file: u64) -> i32 {
-    with_in(st, file, EOF, |s| if s.write_byte_in(st, c as u8) { i32::from(c as u8) } else { EOF })
+    write_with_in(st, file, EOF, |s| if s.write_byte_in(st, c as u8) { i32::from(c as u8) } else { EOF })
 }
 
 twin! {
@@ -706,6 +735,9 @@ twin! {
 }
 
 fn fputc_nolock_in(st: State, c: i32, file: u64) -> i32 {
+    if refused(st, file, EBADF) {
+        return EOF;
+    }
     match checked_in(st, file) {
         Some(s) if s.write_byte_in(st, c as u8) => i32::from(c as u8),
         _ => EOF,
@@ -760,12 +792,17 @@ twin! {
 
 twin! {
     /// `char *fgets(char *buffer, int n, FILE *stream)`: up to `n - 1` bytes,
-    /// through the first newline; NULL if nothing was read.
+    /// through the first newline; NULL if nothing was read. An `n` of 1 stores
+    /// an empty string and reads nothing, one of 0 gives NULL without an error,
+    /// and a negative one is an invalid parameter (native run r1, 51923981536).
     fgets, _o_fgets => fgets_in(buffer: Ptr, n: i32, file: Ptr) -> u64
 }
 
 fn fgets_in(st: State, buffer: u64, n: i32, file: u64) -> u64 {
-    if buffer == 0 || n <= 0 {
+    if n == 0 {
+        return 0;
+    }
+    if buffer == 0 || n < 0 {
         return invalid::fail_in(st, 0);
     }
     let out = GuestPtr::<u8>::new(buffer);
@@ -783,7 +820,7 @@ fn fgets_in(st: State, buffer: u64, n: i32, file: u64) -> u64 {
                 None => break,
             }
         }
-        if i == 0 {
+        if i == 0 && n > 1 {
             return 0;
         }
         out.add(i as usize).write(0);
@@ -823,7 +860,7 @@ const WEOF: u16 = 0xffff;
 // `fputwc`, `putwc`, `getwc`, `fgetwc` and `ungetwc` were aliases.
 
 fn fputwc_in(st: State, c: u16, file: u64) -> u16 {
-    with_in(st, file, WEOF, |s| put_wide(st, s, c))
+    write_with_in(st, file, WEOF, |s| put_wide(st, s, c))
 }
 
 twin! {
@@ -854,7 +891,7 @@ fn fputws_in(st: State, text: u64, file: u64) -> i32 {
         return invalid::fail_in(st, EOF);
     }
     let p = GuestPtr::<u16>::new(text);
-    with_in(st, file, EOF, |s| {
+    write_with_in(st, file, EOF, |s| {
         let mut i = 0usize;
         loop {
             let c = p.add(i).read();
@@ -937,7 +974,10 @@ fn get_wide(st: State, s: &Stream) -> u16 {
 }
 
 fn fgetws_in(st: State, buffer: u64, n: i32, file: u64) -> u64 {
-    if buffer == 0 || n <= 0 {
+    if n == 0 {
+        return 0;
+    }
+    if buffer == 0 || n < 0 {
         return invalid::fail_in(st, 0);
     }
     let out = GuestPtr::<u16>::new(buffer);
@@ -954,7 +994,7 @@ fn fgetws_in(st: State, buffer: u64, n: i32, file: u64) -> u64 {
                 break;
             }
         }
-        if i == 0 {
+        if i == 0 && n > 1 {
             return 0;
         }
         out.add(i as usize).write(0);
@@ -966,8 +1006,8 @@ twin! {
     /// `wchar_t *fgetws(wchar_t *str, int numChars, FILE *stream)` (D865, Learn
     /// "fgets, fgetws"): up to `numChars - 1` characters as `getwc` reads them,
     /// through the first newline, under one lock; NULL when nothing was read.
-    /// A NULL string or stream, or `numChars <= 0`, is an invalid parameter
-    /// (`EINVAL`, NULL).
+    /// A NULL string or stream, or a negative `numChars`, is an invalid
+    /// parameter (`EINVAL`, NULL); 0 and 1 are as for `fgets`.
     fgetws, _o_fgetws => fgetws_in(buffer: Ptr, n: i32, file: Ptr) -> u64
 }
 
@@ -1004,6 +1044,9 @@ twin! {
 fn fflush_in(st: State, file: u64) -> i32 {
     if file == 0 {
         return if flush_all_in(st) { 0 } else { EOF };
+    }
+    if is_closed(file) {
+        return 0;
     }
     with_in(st, file, EOF, |s| if s.flush_in(st) { 0 } else { EOF })
 }
@@ -1201,6 +1244,9 @@ fn fseek_core(st: State, file: u64, offset: i64, origin: i32, locked: bool) -> i
     if !(0..=2).contains(&origin) {
         return invalid::fail_in(st, -1);
     }
+    if refused(st, file, EINVAL) {
+        return -1;
+    }
     run_in(st, file, -1, locked, |s| {
         // A relative seek counts from the position the program sees.
         let mut offset = offset;
@@ -1241,6 +1287,10 @@ fn ftelli64_in(st: State, file: u64) -> i64 {
 }
 
 fn ftell_core(st: State, file: u64, locked: bool) -> i64 {
+    // Inferred from `fseek`'s.
+    if refused(st, file, EINVAL) {
+        return -1;
+    }
     run_in(st, file, -1, locked, |s| {
         let pos = lowio::lseeki64_in(st, s.fd(), 0, 1);
         if pos < 0 {
@@ -1358,6 +1408,9 @@ fn fwrite_nolock_in(st: State, buffer: u64, size: u64, count: u64, file: u64) ->
     if buffer == 0 {
         return invalid::fail_in(st, 0);
     }
+    if refused(st, file, EBADF) {
+        return 0;
+    }
     run_in(st, file, 0, false, |s| s.write_in(st, buffer, total) / size)
 }
 
@@ -1444,6 +1497,9 @@ fn fflush_nolock_in(st: State, file: u64) -> i32 {
     if file == 0 {
         // Inferred: NULL flushes every stream, as `fflush(NULL)`.
         return if flush_all_in(st) { 0 } else { EOF };
+    }
+    if is_closed(file) {
+        return 0;
     }
     run_in(st, file, EOF, false, |s| if s.flush_in(st) { 0 } else { EOF })
 }
@@ -1532,6 +1588,9 @@ twin! {
 }
 
 fn putwc_nolock_in(st: State, c: u16, file: u64) -> u16 {
+    if refused(st, file, EBADF) {
+        return WEOF;
+    }
     run_in(st, file, WEOF, false, |s| put_wide(st, s, c))
 }
 
@@ -1601,7 +1660,7 @@ twin! {
 }
 
 fn putw_in(st: State, value: i32, file: u64) -> i32 {
-    with_in(st, file, EOF, |s| {
+    write_with_in(st, file, EOF, |s| {
         let mut word = value;
         if s.write_in(st, ptr::addr_of(&mut word), 4) == 4 { value } else { EOF }
     })
@@ -1618,7 +1677,7 @@ fn putws_in(st: State, text: u64) -> i32 {
         return invalid::fail_in(st, i32::from(WEOF));
     }
     let p = GuestPtr::<u16>::new(text);
-    with_in(st, __acrt_iob_func(1), i32::from(WEOF), |s| {
+    write_with_in(st, __acrt_iob_func(1), i32::from(WEOF), |s| {
         let mut i = 0usize;
         loop {
             let c = p.add(i).read();
@@ -1796,6 +1855,8 @@ struct Mode {
     disposition: u32,
     append: bool,
     text: bool,
+    /// `N`: a child does not get the file.
+    private: bool,
 }
 
 /// Parse a mode string (`r`, `w`, `a`, then `+`, `b`, `t`, `x`, and the
@@ -1804,11 +1865,39 @@ struct Mode {
 /// takes `st`'s `_fmode` (D888: the OS state has its own).
 fn parse_mode(st: State, get: impl Fn(usize) -> u32) -> Option<Mode> {
     let (mut m, rest) = match get(0) as u8 {
-        b'r' => (Mode { flags: READ, access: GENERIC_READ, disposition: OPEN_EXISTING, append: false, text: true }, 1),
-        b'w' => {
-            (Mode { flags: WRITE, access: GENERIC_WRITE, disposition: CREATE_ALWAYS, append: false, text: true }, 1)
-        }
-        b'a' => (Mode { flags: WRITE, access: GENERIC_WRITE, disposition: OPEN_ALWAYS, append: true, text: true }, 1),
+        b'r' => (
+            Mode {
+                flags: READ,
+                access: GENERIC_READ,
+                disposition: OPEN_EXISTING,
+                append: false,
+                text: true,
+                private: false,
+            },
+            1,
+        ),
+        b'w' => (
+            Mode {
+                flags: WRITE,
+                access: GENERIC_WRITE,
+                disposition: CREATE_ALWAYS,
+                append: false,
+                text: true,
+                private: false,
+            },
+            1,
+        ),
+        b'a' => (
+            Mode {
+                flags: WRITE,
+                access: GENERIC_WRITE,
+                disposition: OPEN_ALWAYS,
+                append: true,
+                text: true,
+                private: false,
+            },
+            1,
+        ),
         _ => return None,
     };
     m.text = crate::startup::fmode_in(st) & O_BINARY == 0;
@@ -1831,7 +1920,8 @@ fn parse_mode(st: State, get: impl Fn(usize) -> u32) -> Option<Mode> {
                 m.disposition = CREATE_NEW;
             }
             c if c == u32::from(b' ') => {}
-            c if b"cnNSRTD".iter().any(|&h| u32::from(h) == c) => {}
+            c if c == u32::from(b'N') => m.private = true,
+            c if b"cnSRTD".iter().any(|&h| u32::from(h) == c) => {}
             _ => return None,
         }
         i += 1;
@@ -1840,14 +1930,21 @@ fn parse_mode(st: State, get: impl Fn(usize) -> u32) -> Option<Mode> {
 }
 
 /// Open the wide path `path` with `mode` and the sharing `share`: a new
-/// descriptor, or -1 with the OS error recorded in `st`.
+/// descriptor, or -1 with the OS error recorded in `st`. A child inherits the
+/// handle unless the mode has `N` (native run r1, 51923981536, section
+/// `inherit`).
 fn open_fd(st: State, path: u64, mode: &Mode, share: u32) -> i32 {
-    let h = CreateFileW(path, mode.access, share, 0, mode.disposition, FILE_ATTRIBUTE_NORMAL, 0);
+    let mut sa = SecurityAttributes {
+        length: size_of::<SecurityAttributes>() as u32,
+        inherit_handle: (!mode.private).into(),
+        ..SecurityAttributes::default()
+    };
+    let h = CreateFileW(path, mode.access, share, ptr::addr_of(&mut sa), mode.disposition, FILE_ATTRIBUTE_NORMAL, 0);
     if h == u64::MAX {
         lowio::set_os_error_in(st, GetLastError());
         return -1;
     }
-    let mut f = 0;
+    let mut f = if mode.private { lowio::FNOINHERIT } else { 0 };
     if mode.append {
         f |= lowio::FAPPEND;
     }

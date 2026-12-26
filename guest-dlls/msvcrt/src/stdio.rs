@@ -485,7 +485,9 @@ impl Stream {
     fn start_reading(self) -> bool {
         let f = self.flag();
         if f & (IOREAD | IORW) == 0 {
-            return self.refuse();
+            // Reading a closed stream is no error of its own (native run r1,
+            // 51923981536, section `streams`: `fgetc`).
+            return self.is_open() && self.refuse();
         }
         if f & IOWRT != 0 {
             // An update stream turning from writing: write out first.
@@ -581,6 +583,11 @@ impl Stream {
 
     /// The position the program sees, or -1.
     pub fn tell(self) -> i64 {
+        // Inferred from `seek`'s.
+        if !self.is_open() {
+            errno::set(EINVAL);
+            return -1;
+        }
         let fd = self.fd();
         let mut pos = lowio::_lseeki64(fd, 0, 1);
         if pos < 0 {
@@ -600,9 +607,10 @@ impl Stream {
         }
     }
 
-    /// `fseek` under the lock: 0 or -1.
+    /// `fseek` under the lock: 0 or -1, with `EINVAL` for a closed stream
+    /// (r1).
     pub fn seek(self, offset: i64, origin: i32) -> i32 {
-        if !(0..=2).contains(&origin) {
+        if !(0..=2).contains(&origin) || !self.is_open() {
             errno::set(EINVAL);
             return -1;
         }
@@ -625,11 +633,11 @@ impl Stream {
     }
 
     /// Flush, free the buffer and close the descriptor; the stream is
-    /// then unused (`_flag` 0). False if it was not open, or the flush or
-    /// the close failed.
+    /// then unused (`_flag` 0), its `_file` as it was. False if it was not
+    /// open, which leaves `errno` alone (r1), or the flush or the close
+    /// failed.
     fn close(self) -> bool {
         if !self.is_open() {
-            errno::set(EINVAL);
             return false;
         }
         let mut ok = self.flag() & IOWRT == 0 || self.flush();
@@ -1025,12 +1033,17 @@ pub extern "C" fn _filbuf(file: Ptr) -> i32 {
 }
 
 /// `char *fgets(char *buffer, int n, FILE *stream)`: up to `n - 1` bytes,
-/// through the first newline; NULL if the stream had nothing.
+/// through the first newline; NULL if the stream had nothing. An `n` of 0 is
+/// NULL without an error, one of 1 an empty string (native run r1,
+/// 51923981536).
 #[unsafe(no_mangle)]
 pub extern "C" fn fgets(buffer: Ptr, n: i32, file: Ptr) -> u64 {
     let buffer = nt_types::wide(buffer);
     let file = nt_types::wide(file);
-    if buffer == 0 || n <= 0 {
+    if n == 0 {
+        return 0;
+    }
+    if buffer == 0 || n < 0 {
         errno::set(EINVAL);
         return 0;
     }

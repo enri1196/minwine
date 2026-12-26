@@ -178,8 +178,8 @@ pub fn init() -> bool {
 
 /// Install the descriptors that the creator passed in `lpReserved2`
 /// (`crt::fdinherit`), by ucrtbase's rules (D674 item 7): Learn says that a
-/// child of `_spawn` inherits the open files. That msvcrt.dll reads the same
-/// table is known only from Wine. Those past [`MAX_DESCRIPTORS`], or past what
+/// child of `_spawn` inherits the open files, and native run r1 (51923981536)
+/// shows msvcrt.dll reading the same table. Those past [`MAX_DESCRIPTORS`], or past what
 /// the heap has room for, stay closed.
 fn inherit() {
     use crt::fdinherit::Table;
@@ -203,7 +203,7 @@ fn inherit() {
 
 fn install(table: &crt::fdinherit::Table) {
     for fd in 0..table.count().min(MAX_DESCRIPTORS) {
-        if let Some(e) = table.get(fd)
+        if let Some(e) = table.get(fd, |h| GetFileType(h) != 0)
             && grow(fd as u32 + 1)
         {
             fill(fd as i32, e.handle, u32::from(e.flags));

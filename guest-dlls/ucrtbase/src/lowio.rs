@@ -90,8 +90,8 @@ pub fn init() {
 
 /// Install the descriptors the creator passed (D674 item 7): the table in
 /// `STARTUPINFO.cbReserved2` bytes at `lpReserved2` (`crt::fdinherit`),
-/// read when it is one. Each open entry with a handle other than NULL and
-/// -1 is installed at its index with its flags (`crt::fdinherit::KEPT`:
+/// what is missing being zero. Each open entry with a handle of a known file
+/// type, or a pipe's, is installed at its index with its flags (`crt::fdinherit::KEPT`:
 /// `FCRLF` and `FNOINHERIT` are dropped, so an installed descriptor is
 /// inheritable again, as its handle is); the rest stay closed. Indices
 /// past the table's capacity are not read.
@@ -109,7 +109,7 @@ fn inherit() {
     let Some(copy) = guest_common::to_vec_in!(bytes, ProcessHeap::new()) else { return };
     let Some(table) = Table::parse(&copy) else { return };
     for fd in 0..table.count().min(MAX_FDS) {
-        if let Some(e) = table.get(fd) {
+        if let Some(e) = table.get(fd, |h| GetFileType(h) != 0) {
             install(fd as i32, e.handle, u32::from(e.flags));
         }
     }

@@ -135,11 +135,15 @@ pub extern "C" fn _putw(value: i32, file: Ptr) -> i32 {
 // ------------------------------------------------------------------ lines
 
 /// `wchar_t *fgetws(wchar_t *str, int n, FILE *stream)`: up to `n - 1`
-/// characters, through the first newline; NULL if the stream had nothing.
+/// characters, through the first newline; NULL if the stream had nothing. An
+/// `n` of 0 or 1 is as for `fgets`.
 #[unsafe(no_mangle)]
 pub extern "C" fn fgetws(str: Ptr, n: i32, file: Ptr) -> u64 {
     let str = wide(str);
-    if str == 0 || n <= 0 {
+    if n == 0 {
+        return 0;
+    }
+    if str == 0 || n < 0 {
         errno::set(EINVAL);
         return 0;
     }

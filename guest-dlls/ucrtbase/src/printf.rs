@@ -99,7 +99,7 @@ fn vfprintf_with(st: State, file: u64, format: u64, va: u64, cfg: &Config) -> i3
     if file == 0 || format == 0 {
         return invalid::fail_in(st, -1);
     }
-    stdio::with_in(st, file, -1, |s| {
+    stdio::write_with_in(st, file, -1, |s| {
         let failed = s.failed();
         let r = printf::format::<u8, _, _>(format, &mut GuestEnv::new_in(st, va), &mut StreamOut { s, st }, cfg);
         let n = to_result(st, r);
@@ -122,7 +122,7 @@ fn vfwprintf_with(st: State, file: u64, format: u64, va: u64, cfg: &Config) -> i
     if file == 0 || format == 0 {
         return invalid::fail_in(st, -1);
     }
-    stdio::with_in(st, file, -1, |s| {
+    stdio::write_with_in(st, file, -1, |s| {
         let failed = s.failed();
         let mut out = WideStreamOut { s, st, unmappable: false };
         let r = printf::format::<u16, _, _>(format, &mut GuestEnv::new_in(st, va), &mut out, cfg);
