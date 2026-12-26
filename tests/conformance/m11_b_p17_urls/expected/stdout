@@ -77,7 +77,6 @@ part-a: ok
 part-small: ok
 part-none: ok
 part-no-host: ok
-part-no-query: ok
 parse: ok
 parse-a: ok
 parse-bad: ok

@@ -1,8 +1,11 @@
 // level: crt
 // link: shlwapi
 //
-// M11, D1324: shlwapi's URL functions where Learn and Wine differ, Learn's
-// UrlFixup program, and what minwine infers where Learn is silent. The
+// M11, D1324: shlwapi's URL functions where Windows, Learn and Wine differ,
+// Learn's UrlFixup program, and what minwine infers where Learn is silent.
+// native() holds what the probe of run 51923981536 (Windows Server 2025, both
+// widths) shows, with other hosts:
+// docs/m11-evidence/base-api-waves/r1/probes/m11_waves_text_probe-stdout.txt. The
 // "observe" lines, and every check whose name begins "inferred", are for a
 // native run to confirm.
 #define _WIN32_IE 0x0700
@@ -40,11 +43,62 @@ static void fixup(const char *name, const WCHAR *url, const WCHAR *want) {
     check(name, want ? hr == S_OK && same_w(w, want) : hr == S_FALSE);
 }
 
+/// `UrlGetPart` with both flags: the result, and the text when it is one.
+static void part(const char *name, const char *url, DWORD part, HRESULT hr, const char *bare, const char *kept) {
+    int ok = 1;
+    for (DWORD flags = 0; flags <= URL_PARTFLAG_KEEPSCHEME; flags++) {
+        const char *want = flags ? kept : bare;
+        n = 2048;
+        HRESULT got = UrlGetPartA(url, a, &n, part, flags);
+        ok &= got == (want && !*want ? S_FALSE : hr) && (want ? same_a(a, want) && n == strlen(want) : n == 2048);
+    }
+    check(name, ok);
+}
+
+static void native(void) {
+    // RFC 3986 has the base itself here.
+    combine("native empty", L"http://box.test/one/two", L"", L"http://box.test/one/");
+    combine("native above a host", L"http://box.test", L"../two", L"http://box.test/two");
+    combine("native above the root", L"http://box.test/one/two", L"../../../three", L"http://box.test/three");
+    combine("native rooted dots", L"http://box.test/one", L"/../two", L"http://box.test/../two");
+    combine("native host dots", L"http://box.test/one", L"//cup.test/../two", L"http://cup.test/../two");
+    combine("native after opaque", L"mailto:pat", L"rick", L"mailto:patrick");
+    WCHAR own[] = L"http:../one";
+    canon("native http up", own, 0, L"http:one");
+    canon("native http plain", own, URL_DONT_SIMPLIFY, L"http:../one");
+    canon("native up", L"../one", 0, L"../one");
+    canon("native rooted up", L"/../one", 0, L"/../one");
+    canon("native other scheme", L"odd://box.test/../one", 0, L"odd://box.test/../one");
+    part("native part host", "http://pat:pw@box.test:81/a?q", URL_PART_HOSTNAME, S_OK, "box.test", "http:box.test");
+    part("native part port", "http://pat:pw@box.test:81/a?q", URL_PART_PORT, S_OK, "81", "http:81");
+    part("native part query", "http://pat:pw@box.test:81/a?q", URL_PART_QUERY, S_OK, "q", "q");
+    part("native part scheme", "http://box.test/a", URL_PART_SCHEME, S_OK, "http", "http");
+    part("native part no query", "http://box.test/a", URL_PART_QUERY, S_OK, "", "");
+    part("native part empty query", "http://box.test/a?", URL_PART_QUERY, S_OK, "", "");
+    part("native part no scheme", "one/two", URL_PART_SCHEME, S_OK, "", "");
+    part("native part no name", "http://:81/", URL_PART_HOSTNAME, S_OK, "", "http:");
+    part("native part file host", "file:///D:/a", URL_PART_HOSTNAME, S_OK, "", "");
+    part("native part none", "http://box.test/", URL_PART_PORT, E_INVALIDARG, NULL, NULL);
+    part("native part file port", "file:///D:/a", URL_PART_PORT, E_FAIL, NULL, NULL);
+    part("native part no host", "http:one", URL_PART_HOSTNAME, E_FAIL, NULL, NULL);
+    part("native part 0", "http://box.test/", 0, E_INVALIDARG, NULL, NULL);
+    part("native part 7", "http://box.test/", 7, E_UNEXPECTED, NULL, NULL);
+    // Learn: "a scheme that is not followed by two slashes".
+    check("native opaque", UrlIsOpaqueA("mailto:pat") && UrlIsOpaqueW(L"about:blank") && UrlIsA("javascript:a", URLIS_OPAQUE));
+    check("native not opaque", !UrlIsOpaqueA("news:a") && !UrlIsOpaqueW(L"odd:one") && !UrlIsA("file:one", URLIS_OPAQUE));
+    // The answer is 4, not TRUE.
+    check("native no history", UrlIsA("about:blank", URLIS_NOHISTORY) == 4 && UrlIsW(L"javascript:a", URLIS_NOHISTORY) == 4
+        && !UrlIsA("mailto:pat", URLIS_NOHISTORY));
+    check("native not appliable", !UrlIsA("http://box.test", URLIS_APPLIABLE) && !UrlIsW(L"about:blank", URLIS_APPLIABLE));
+    check("native directory", UrlIsA("http://box.test", URLIS_DIRECTORY) == TRUE && !UrlIsA("http:box", URLIS_DIRECTORY));
+}
+
 int main(void) {
+    native();
     const WCHAR *base = L"http://a/b/c/d;p?q";
     combine("rfc query", base, L"?y", L"http://a/b/c/d;p?y");
     combine("rfc fragment", base, L"#s", L"http://a/b/c/d;p?q#s");
-    combine("rfc empty", base, L"", L"http://a/b/c/d;p?q");
+    combine("inferred empty query", base, L"", L"http://a/b/c/");
     combine("rfc host", base, L"//g", L"http://g/");
     combine("rfc dots in query", base, L"g?y/../x", L"http://a/b/c/g?y/../x");
     combine("rfc other scheme", base, L"other:x", L"other:x");
@@ -52,17 +106,15 @@ int main(void) {
     combine("inferred help query", L"mk:@MSITStore:D:\\guide.chm::/a/b.htm", L"?q", L"mk:@MSITStore:D:\\guide.chm::/a/b.htm?q");
     combine("inferred own scheme", L"odd:/one/two", L"odd:three", L"odd:/one/three");
     combine("inferred no root", L"odd:one/two", L"three", L"odd:one/three");
-    // Learn: "a scheme that is not followed by two slashes".
-    check("opaque", UrlIsOpaqueW(L"odd:/one") && UrlIsOpaqueA("odd:one") && UrlIsOpaqueW(L"mk:@MSITStore:D:\\guide.chm::/a"));
-    observe("opaque http", UrlIsOpaqueW(L"http:box"));
-    observe("opaque file", UrlIsOpaqueW(L"file:box"));
-    observe("opaque other", UrlIsOpaqueW(L"odd:one"));
+    check("inferred opaque", UrlIsOpaqueW(L"vbscript:a") && !UrlIsOpaqueW(L"mk:@MSITStore:D:\\guide.chm::/a"));
+    observe("opaque mk", UrlIsOpaqueW(L"mk:@MSITStore:D:\\guide.chm::/a"));
+    observe("opaque vbscript", UrlIsOpaqueW(L"vbscript:a"));
+    observe("opaque res", UrlIsOpaqueW(L"res:a"));
+    observe("opaque shell", UrlIsOpaqueW(L"shell:a"));
+    combine("inferred dots in base", L"http://box.test/../one/two", L"three", L"http://box.test/one/three");
     n = 2048;
-    UrlCombineW(base, L"/../g", w, &n, 0);
-    observe_text("dots first", w);
-    n = 2048;
-    UrlCombineW(base, L"../../../g", w, &n, 0);
-    observe_text("above the root", w);
+    UrlCombineW(L"http://box.test/../one/two", L"three", w, &n, 0);
+    observe_text("dots in base", w);
     n = 2048;
     UrlCombineW(L"odd:/one/two", L"../../three", w, &n, 0);
     observe_text("above another root", w);
@@ -100,16 +152,9 @@ int main(void) {
     check("unescape-utf8", UrlUnescapeW(wcscpy(w, L"%C3%A9%E2%82%AC"), NULL, NULL, URL_UNESCAPE_INPLACE | URL_UNESCAPE_AS_UTF8) == S_OK
         && same_w(w, L"\xe9\x20ac"));
     n = 2048;
-    check("inferred part-empty", UrlGetPartW(L"http://box.test:/", w, &n, URL_PART_PORT, 0) == S_OK && same_w(w, L"") && n == 0);
+    check("inferred part-empty", UrlGetPartW(L"http://box.test:/", w, &n, URL_PART_PORT, 0) == S_FALSE && same_w(w, L"") && n == 0);
     n = 2048;
     check("part-other", UrlGetPartW(L"odd://pat@box/", w, &n, URL_PART_USERNAME, 0) == S_OK && same_w(w, L"pat"));
-    n = 2048;
-    observe("part none", UrlGetPartW(L"http://box.test/", w, &n, URL_PART_PORT, 0));
-    n = 2048;
-    observe("part no host", UrlGetPartW(L"mailto:pat@box.test", w, &n, URL_PART_PORT, 0));
-    n = 2048;
-    check("inferred part-keep", UrlGetPartW(L"http://box.test/", w, &n, URL_PART_HOSTNAME, URL_PARTFLAG_KEEPSCHEME) == S_OK
-        && same_w(w, L"http:box.test"));
     n = 2048;
     check("apply-force", UrlApplySchemeW(L"box.test:8080", w, &n, URL_APPLY_DEFAULT) == S_FALSE);
     n = 2048;
@@ -117,7 +162,7 @@ int main(void) {
         && same_w(w, L"http://box.test:8080"));
     check("appliable", UrlIsW(L"www.box.test", URLIS_APPLIABLE) && !UrlIsA("box", URLIS_APPLIABLE));
     observe("no history about", UrlIsNoHistoryW(L"about:blank"));
-    observe("no history mailto", UrlIsNoHistoryW(L"mailto:pat@box.test"));
+    observe("no history vbscript", UrlIsNoHistoryW(L"vbscript:a"));
 
     PARSEDURLA q = {sizeof q};
     check("parse-file", ParseURLA("file://D:\\a.map", &q) == S_OK && q.cchSuffix == 8 && q.nScheme == URL_SCHEME_FILE);

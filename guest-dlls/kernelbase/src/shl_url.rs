@@ -194,27 +194,28 @@ fn applied(t: &[u16], flags: u32) -> Option<Units> {
     Some(url)
 }
 
-/// `URLIS`.
-fn is(t: &[u16], what: u32) -> bool {
-    match what {
+/// `URLIS`: not 0 for yes, and 4 for a URL without history, as Windows answers
+/// (run 51923981536).
+fn is(t: &[u16], what: u32) -> u32 {
+    let yes = match what {
         0 => urls::is_url(t),
         1 => urls::is_opaque(t),
-        // Learn does not name them; the schemes whose URLs do something
-        // rather than show something (inferred).
-        2 => urls::has_scheme(t, &["javascript", "vbscript", "mailto"]),
+        2 if urls::has_scheme(t, &urls::NO_HISTORY) => return 4,
         3 => urls::has_scheme(t, &["file"]),
-        4 => urls::is_url(t) || applied(t, apply::GUESSSCHEME | apply::GUESSFILE).is_some(),
+        // A URL has its scheme already (run 51923981536).
+        4 => applied(t, apply::GUESSSCHEME | apply::GUESSFILE).is_some(),
         5 => urls::is_directory(t),
         6 => urls::has_query(t),
         _ => false,
-    }
+    };
+    u32::from(yes)
 }
 
 fn url_is(p: u64, what: u32, wide: bool) -> u32 {
     if p == 0 {
         return FALSE;
     }
-    u32::from(units(p, wide).is_some_and(|t| is(&t, what)))
+    units(p, wide).map_or(FALSE, |t| is(&t, what))
 }
 
 /// `PARSEDURLA` and `PARSEDURLW`.
@@ -312,22 +313,23 @@ exports_aw! {
         applied(&t, flags).map_or(hr::S_FALSE, |u| answer(&u, out, pcch, wide, false))
     }
     /// `HRESULT UrlGetPart(PCTSTR pszIn, PTSTR pszOut, DWORD *pcchOut, DWORD
-    /// dwPart, DWORD dwFlags)`: a part that is empty is an empty string, one
-    /// that is missing an error ([`urls::part`]); an unknown part is
-    /// `E_INVALIDARG` (inferred).
+    /// dwPart, DWORD dwFlags)`: an empty answer is `S_FALSE`, a part that is
+    /// missing an error ([`urls::part`]); part 0 is `E_INVALIDARG`, one after
+    /// the query `E_UNEXPECTED` (all in run 51923981536).
     fn UrlGetPartA/UrlGetPartW(url: Ptr, out: Ptr, pcch: Ptr, part: u32, flags: u32; wide) -> u32 {
         const KEEPSCHEME: u32 = 1;
-        let Some(which) = Part::from_number(part) else { return hr::E_INVALIDARG };
-        if url == 0 || out == 0 || pcch == 0 {
+        if url == 0 || out == 0 || pcch == 0 || part == 0 {
             return hr::E_INVALIDARG;
         }
+        let Some(which) = Part::from_number(part) else { return hr::E_UNEXPECTED };
         let Some(t) = units(url, wide) else { return hr::E_OUTOFMEMORY };
         let (found, scheme) = match urls::part(&t, which) {
             Ok(p) => p,
             Err(e) => return e,
         };
-        if flags & KEEPSCHEME == 0 || found.is_empty() || which == Part::Scheme || scheme.is_empty() {
-            return answer(found, out, pcch, wide, false);
+        if flags & KEEPSCHEME == 0 || scheme.is_empty() {
+            let r = answer(found, out, pcch, wide, false);
+            return if r == hr::S_OK && found.is_empty() { hr::S_FALSE } else { r };
         }
         let colon = [u16::from(b':')];
         match text(scheme.iter().chain(&colon).chain(found).copied()) {

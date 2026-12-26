@@ -3,9 +3,9 @@
 //! with a number of digits, from the tables of Learn's pages. The words are
 //! English, minwine's one language; the separators are the caller's.
 
-/// The units of a size after bytes. A KB is 1024 bytes: Learn says that
-/// Windows 10 counts in thousands, but its tables of the W and Ex forms
-/// ("23506: 22.9 KB") do not.
+/// The units of a size after bytes. A KB is 1024 bytes in Learn's tables and on
+/// Windows (run 51923981536); Learn's remark that Windows 10 counts in thousands
+/// does not hold for these functions.
 const UNITS: [&str; 7] = [" bytes", " KB", " MB", " GB", " TB", " PB", " EB"];
 
 fn text(s: &str, push: &mut impl FnMut(u16)) {
@@ -32,8 +32,8 @@ fn decimal(v: u64, width: usize, thousands: Option<&[u16]>, push: &mut impl FnMu
 
 /// `value` with three significant digits, the rest dropped or, with `round`,
 /// rounded to the nearest. The unit is the largest it fills, or the next one
-/// from 1000 on, so that there are never four digits: 1000 KB are "0.97 MB"
-/// (known only from Wine's behaviour). Bytes go to 1023.
+/// from 1000 on, so that there are never four digits: 1000 KB are "0.97 MB".
+/// Bytes go to 1023 (run 51923981536).
 pub fn byte_size(value: u64, round: bool, point: &[u16], mut push: impl FnMut(u16)) {
     let push = &mut push;
     let mut unit = (value.checked_ilog2().unwrap_or(0) / 10) as usize;
@@ -66,8 +66,8 @@ pub fn byte_size(value: u64, round: bool, point: &[u16], mut push: impl FnMut(u1
     text(UNITS[unit], push);
 }
 
-/// [`byte_size`] of a signed value: a negative one is bytes with a sign (known
-/// only from Wine's behaviour).
+/// [`byte_size`] of a signed value: a negative one is bytes with a sign (run
+/// 51923981536).
 pub fn signed_byte_size(value: i64, point: &[u16], mut push: impl FnMut(u16)) {
     if value >= 0 {
         return byte_size(value as u64, false, point, push);
@@ -77,29 +77,28 @@ pub fn signed_byte_size(value: i64, point: &[u16], mut push: impl FnMut(u16)) {
     text(UNITS[0], &mut push);
 }
 
-/// `value` in whole KB, a part of one counting as one (inferred), its digits
-/// grouped (inferred). A negative value is no KB (inferred; Wine agrees down to
-/// -1023 bytes and fails below).
+/// `value` in whole KB, a part of one counting as one, its digits grouped. A
+/// negative count is in parentheses, and the sum that rounds up wraps, so the
+/// largest values come out negative too (run 51923981536).
 pub fn kb_size(value: i64, thousands: &[u16], mut push: impl FnMut(u16)) {
-    decimal((value.max(0) as u64).div_ceil(1024), 1, Some(thousands), &mut push);
+    let kb = value.wrapping_add(1023) / 1024;
+    text(if kb < 0 { "(" } else { "" }, &mut push);
+    decimal(kb.unsigned_abs(), 1, Some(thousands), &mut push);
+    text(if kb < 0 { ")" } else { "" }, &mut push);
     text(UNITS[1], &mut push);
 }
 
 /// `StrFromTimeInterval`: hours, minutes and seconds with `digits`
-/// significant digits in all, each after a space as in the output Learn
-/// prints; the fields that no digit is left for are not written, nor those
-/// that are zero before the first (inferred, with "0 sec" for no time).
-/// Learn has no word for hours in its example: "hr" is inferred. Part of a
-/// second does not count ("Fractions of seconds are ignored", Learn; Wine
-/// rounds to the nearest second).
+/// significant digits in all, each after a space; the fields that no digit is
+/// left for are not written, nor hours and minutes that are zero. The time is
+/// rounded to the nearest second, and the sum that does so wraps (all in run
+/// 51923981536; Learn says "Fractions of seconds are ignored").
 pub fn time_interval(ms: u32, digits: i32, mut push: impl FnMut(u16)) {
-    let seconds = ms / 1000;
+    let seconds = ms.wrapping_add(500) / 1000;
     let fields = [(seconds / 3600, " hr"), (seconds / 60 % 60, " min"), (seconds % 60, " sec")];
     let mut left = digits.max(0) as u32;
-    let mut started = false;
     for (i, (value, name)) in fields.into_iter().enumerate() {
-        started |= value != 0 || i + 1 == fields.len();
-        if !started || left == 0 {
+        if (value == 0 && i + 1 < fields.len()) || left == 0 {
             continue;
         }
         let len = value.checked_ilog10().unwrap_or(0) + 1;
@@ -180,8 +179,9 @@ mod tests {
         assert_eq!(kb(1024), "1 KB");
         assert_eq!(kb(1025), "2 KB");
         assert_eq!(kb(1000 << 10), "1,000 KB");
-        assert_eq!(kb(i64::MAX), "9,007,199,254,740,992 KB");
-        assert_eq!([kb(-1), kb(-70_000), kb(i64::MIN)], ["0 KB", "0 KB", "0 KB"]);
+        assert_eq!([kb(-1), kb(-2046), kb(-2047), kb(-70_000)], ["0 KB", "0 KB", "(1) KB", "(67) KB"]);
+        // The sum wraps.
+        assert_eq!(kb(i64::MAX), "(9,007,199,254,740,991) KB");
     }
 
     #[test]
@@ -191,12 +191,16 @@ mod tests {
         assert_eq!([t(34000, 3), t(34000, 2), t(34000, 1)], [" 34 sec", " 34 sec", " 30 sec"]);
         assert_eq!([t(74000, 3), t(74000, 2), t(74000, 1)], [" 1 min 14 sec", " 1 min 10 sec", " 1 min"]);
         assert_eq!(t(34000, 30), " 34 sec");
-        // No days, no fractions.
-        assert_eq!(t(u32::MAX, 9), " 1193 hr 2 min 47 sec");
-        assert_eq!(t(u32::MAX, 2), " 1100 hr");
-        assert_eq!(t(1999, 3), " 1 sec");
-        assert_eq!(t(999, 3), " 0 sec");
-        assert_eq!(t(3_600_000, 5), " 1 hr 0 min 0 sec");
+        // No days.
+        assert_eq!(t(4_294_960_000, 9), " 1193 hr 2 min 40 sec");
+        assert_eq!(t(4_294_960_000, 2), " 1100 hr");
+        // To the nearest second, in 32 bits.
+        assert_eq!([t(1499, 3), t(1500, 3), t(499, 3)], [" 1 sec", " 2 sec", " 0 sec"]);
+        assert_eq!([t(u32::MAX, 3), t(u32::MAX - 499, 3)], [" 0 sec", " 0 sec"]);
+        assert_eq!(t(u32::MAX - 500, 2), " 1100 hr");
+        // Minutes that are zero take no digit.
+        assert_eq!([t(3_600_000, 5), t(3_600_000, 2)], [" 1 hr 0 sec", " 1 hr 0 sec"]);
+        assert_eq!([t(3_661_000, 2), t(120_000, 2)], [" 1 hr 1 min", " 2 min 0 sec"]);
         assert_eq!(t(5000, 0), "");
         assert_eq!(t(5000, -1), "");
     }

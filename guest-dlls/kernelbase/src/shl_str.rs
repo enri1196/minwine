@@ -150,8 +150,7 @@ exports_aw! {
     /// `PTSTR StrStrI(PCTSTR pszFirst, PCTSTR pszSrch)`
     fn StrStrIA/StrStrIW(t: Ptr, s: Ptr; wide) -> u64 { find(t, s, None, wide, true) }
     /// `PTSTR StrRStrI(PCTSTR pszSource, PCTSTR pszLast, PCTSTR pszSrch)`: the
-    /// last occurrence that ends before `pszLast` (inferred; Learn says
-    /// that the character there "is not included in the search").
+    /// last occurrence that starts before `pszLast` ([`strs::rfind_str`]).
     fn StrRStrIA/StrRStrIW(t: Ptr, end: Ptr, s: Ptr; wide) -> u64 {
         if t == 0 || s == 0 {
             return 0;
@@ -194,14 +193,16 @@ exports_aw! {
         u32::from(t != 0 && set != 0 && strs::trim(&mut g(t, wide), &g(set, wide)))
     }
     /// `int StrToInt(PCTSTR pszSrc)`: 0 without a number (Learn).
-    fn StrToIntA/StrToIntW(t: Ptr; wide) -> i32 { number(t, false, wide).unwrap_or(0) as i32 }
+    fn StrToIntA/StrToIntW(t: Ptr; wide) -> i32 {
+        if t == 0 { 0 } else { strs::to_int_plain(&g(t, wide)).unwrap_or(0) as i32 }
+    }
     /// `BOOL StrToIntEx(PCTSTR pszString, STIF_FLAGS dwFlags, int *piRet)`
     fn StrToIntExA/StrToIntExW(t: Ptr, flags: u32, out: Ptr; wide) -> u32 {
         let n = number(t, flags & STIF_SUPPORT_HEX != 0, wide);
         if out == 0 {
             return FALSE;
         }
-        // Without a number the result is 0 (inferred).
+        // Without a number the result is 0 (run 51923981536).
         ptr::write_u32(out, n.unwrap_or(0) as u32);
         u32::from(n.is_some())
     }

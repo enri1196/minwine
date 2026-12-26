@@ -11,8 +11,12 @@ Microsoft documents, family by family. Decided by the agent building the package
 flagged for review in the pull request.
 
 The sources are Microsoft Learn and the SDK's prototypes. No Wine or ReactOS
-source or test was opened; Wine ran as the test oracle. *Inferred* marks a rule
-no source states; a native run should settle it, and
+source or test was opened; Wine ran as the test oracle. *Native* marks a rule that
+Windows Server 2025 showed in both widths, in run 51923981536
+(`docs/m11-evidence/base-api-waves/r1/probes/m11_waves_text_probe-stdout.txt` and
+its `m11_wow64_` twin, sections `shlwapi` and `shell`); it goes before Learn, and
+minwine's output of these two sections is the same line for line. *Inferred* marks
+a rule no source states; a native run should settle it, and
 the `tests/guest-progs/m11_b_p17_*_learn.c` programs print several on `observe`
 lines ("For a native run" below).
 
@@ -44,20 +48,23 @@ lines ("For a native run" below).
 
 - *Searches.* The terminator is never found, an empty or NULL search string is
   not found (inferred). `StrRStrI`'s occurrence starts before `pszLast` and may
-  go on past it: Learn has the search "stop with the preceding character", and
-  this reading of it is known only from Wine's behaviour.
+  go on past it (native).
   Case is ignored through the upper-case table; in a UTF-8 process only ASCII is
   folded in the A forms.
-- *Copies.* `StrCpyN`, `StrCatBuff` and `StrCatChain` always end with a
-  terminator, a full buffer is left alone, a NULL source copies nothing or an
-  empty string (inferred). `StrNCat` counts the terminator in `cchMax`, so it
-  appends at most `cchMax - 1` characters. Learn calls `cchMax` "the number of
-  characters to be appended", which reads as one more; Wine counts the
-  terminator. The two cannot be told apart without a native run, so the safe
-  reading is taken: a program that passes the room left in its buffer never has a
-  character written past it.
-- *Numbers.* `StrToInt` takes blanks and a `+` before the digits, as Learn's
-  grammar says; Wine takes them in `StrToIntEx` alone.
+- *Copies* (native). `StrNCat` counts the terminator in `cchMax`: it writes at most
+  `cchMax - 1` characters and then the terminator, though Learn calls `cchMax` "the
+  number of characters to be appended". `StrCatBuff` and `StrCpyN` write within
+  `cch` units in the same way, characters first and the terminator last, and
+  nothing else in the buffer changes. A count of 0 or less, or a text that fills the
+  buffer already, writes nothing. The run put each buffer before a page without
+  access: a fault comes exactly where one more unit is needed, and what precedes it
+  is written. `StrCatChainW` at the end of the buffer ends the text in the last
+  unit; further on it does nothing. A text longer than the buffer is ended there
+  too, and a NULL source copies nothing or an empty string (both inferred).
+- *Numbers* (native). `StrToInt` takes digits after at most a `-`: 0 for a text that
+  begins with a blank or a `+`, against Learn's grammar. `StrToIntEx` and
+  `StrToInt64Ex` take both. With `STIF_SUPPORT_HEX`, `0x` without a digit is no
+  number. No number writes 0, and one too large keeps its low bits.
 - *Comparisons.* `StrCmp`, `StrCmpI`, `StrCmpN(I)` and `StrIsIntlEqual` are
   `CompareString`'s in the thread's locale; the `C` forms return the difference of
   the first units that differ (Learn), ignoring the case of ASCII letters alone.
@@ -65,18 +72,20 @@ lines ("For a native run" below).
   (inferred). NULL sorts before every string (inferred).
 - *White space* for `IsCharSpace` is `GetStringType`'s `C1_SPACE`; before a number
   it is the C locale's (inferred).
-- *Sizes.* Learn's remarks say that Windows 10 counts in thousands, but the
-  tables of the same pages (23506 is "22.9 KB") count in 1024s; the tables are
-  followed, and Wine agrees with them. Which one Windows 11 does is not observed.
-  Three digits, the rest dropped or, with the Ex flag, rounded. Known only from
-  Wine's behaviour: from 1000 of a unit on the next one is used ("0.99 MB", not
-  1023 KB), and a negative size is bytes with a sign. The Ex form's value is
-  unsigned, as its type is (Wine gives it a sign). A buffer too small is NULL or
-  `ERROR_INSUFFICIENT_BUFFER` with nothing written (inferred). `StrFormatKBSize`
-  rounds up and groups its digits, and a negative size is "0 KB" (inferred).
-- *Times.* Each field follows a space, as in the output Learn prints. "hr",
-  " 0 sec" for no time and the cut in a small buffer are inferred. Part of a
-  second is dropped: "Fractions of seconds are ignored" (Learn). Wine rounds.
+- *Sizes* (native). A unit is 1024 of the one before, as in the tables of Learn's
+  pages and against their remark that Windows 10 counts in thousands.
+  Three digits, the rest dropped or, with the Ex flag, rounded. From 1000 of a unit
+  on the next one is used ("0.99 MB", not 1023 KB); bytes go to 1023. A negative
+  size is bytes with a sign, but the Ex form's value is unsigned.
+  `StrFormatKBSize` adds 1023 and divides by 1024, groups the digits and puts a
+  negative count in parentheses: -1048576 is "(1,023) KB", -1024 is "0 KB", and the
+  largest value wraps to "(9,007,199,254,740,991) KB". A buffer too small is NULL or
+  `ERROR_INSUFFICIENT_BUFFER` with nothing written (inferred).
+- *Times* (native). Each field follows a space. The time is rounded to the nearest
+  second, though Learn says "Fractions of seconds are ignored", in 32 bits, so that
+  the last half second of a `DWORD` is " 0 sec". Hours and minutes that are zero are
+  left out and take no digit: an hour is " 1 hr 0 sec". The cut in a small buffer
+  is inferred.
 - *`wnsprintf`.* `wsprintf`'s formats without `%p`. A text that is cut ends with a
   terminator and returns -1 (inferred). Learn allows only the flag `-`; `0` and
   `#` work too (inferred).
@@ -130,19 +139,28 @@ lines ("For a native run" below).
   work on bytes, as escape sequences do, and go through UTF-16 only for the
   UTF-8 flags.
 - *Combining* is RFC 3986's resolution (section 5.2.2, tested with its examples),
-  with Learn's exceptions: a scheme has two characters or more, and a path that
-  begins with `/../` or `/./` stays exactly as it is. Learn says the latter of
-  `UrlCanonicalize`; that it holds for the path `UrlCombine` made, against the
-  RFC's `/./g` and `/../g`, is inferred, and Wine does so. A `..` further on that
-  goes above the root is dropped (RFC 3986, 5.2.4), for every scheme; a path
-  without a root keeps it (inferred). A scheme equal to the base's without
-  slashes is relative, and a rooted path stays on the base's drive (inferred).
+  but for these. A scheme has two characters or more (Learn). A rooted path that
+  begins with `/../` stays exactly as it is, in `UrlCombine` too (native; `/./` by
+  Learn's page of `UrlCanonicalize`), while the path that `UrlCombine` merges from
+  the base's folder and a relative one loses such dots: `http://a` and `../b` are
+  `http://a/b` (native; that dots of the base itself go too is inferred). An empty
+  relative text is the base's folder, not the base (native; that the base's query
+  goes with it is inferred). A path after an opaque base is appended to it: `mailto:a`
+  and `b` are `mailto:ab` (native).
+- *Dots.* A `..` further on that goes above the root is dropped (RFC 3986, 5.2.4;
+  native). `http:../a`, without slashes, is `http:a`, while `../a` and `/../a` stay
+  (native; the other schemes that name a host are taken to do as `http`). A path
+  without a root and scheme keeps a `..` that goes above its start (inferred). A
+  scheme equal to the base's without slashes is relative (native for `http:`), and a
+  rooted path stays on the base's drive (inferred).
 - *A base without two slashes* (`odd:/one/two`) is resolved by the RFC too. In a
   help file's `mk:@MSITStore:D:\x.chm::/a/b.htm` the root is after the `::`, which is
   known only from Wine's behaviour.
-- *Opaque* is a URL whose scheme is not followed by two slashes (Learn), but not
-  one of `http`, `https`, `ftp`, `gopher` and `file`: that is known only from
-  Wine's behaviour, which has more such schemes still.
+- *Opaque* is a URL of a scheme on a list: `mailto`, `about` and `javascript`
+  (native). Learn has any URL whose scheme is not followed by two slashes, but
+  `http:x`, `file:a`, `news:a` and a scheme that Windows does not know are not
+  (native). `vbscript` is taken with `javascript`, and the schemes that were not
+  asked for, `mk` among them, are not opaque (inferred).
 - *Canonical form.* Scheme and host in lower case, `/` for a host alone, blanks
   around the URL and tabs and line ends in it removed (RFC 3986, 6.2, and
   inferred). A port is kept. A DOS path becomes its file URL.
@@ -155,11 +173,15 @@ lines ("For a native run" below).
   `UrlCreateFromPath` refuses `\\?\` with `E_INVALIDARG` (Learn: not supported; the
   error inferred). `PathCreateFromUrl` decodes a sequence to one Latin-1 unit and
   drops the query and the fragment (inferred).
-- *Parts.* A user, password or port that is not there is `E_INVALIDARG`, and
-  `E_FAIL` where the URL names no server; a missing scheme or query, and a part that
-  is empty, is `S_OK` and an empty string. Learn has only `S_OK` and "a COM error
-  value"; the rest is known only from Wine's behaviour. `UrlGetLocation` finds the
-  first `?` or `#` (Learn); Wine looks for `#` alone. `ParseURL`'s suffix of `file://D:\a` has no slashes, as Learn prints.
+- *Parts* (native). A user, password or port that is not there is `E_INVALIDARG`, and
+  `E_FAIL` where the URL names no server or is a file's; a missing scheme or query,
+  and a part that is empty, is `S_FALSE` and an empty string. Part 0 is
+  `E_INVALIDARG`, one after the query `E_UNEXPECTED`. `URL_PARTFLAG_KEEPSCHEME` puts
+  the scheme before a host, user, password or port, also before an empty host, but
+  not before a query nor for a file URL without a host.
+- *Questions.* `UrlIs` answers 4, not 1, for `URLIS_NOHISTORY`. A URL with a scheme is
+  not appliable, and one of a host alone is a directory (all native).
+- *Locations.* `UrlGetLocation` finds the first `?` or `#` (Learn); Wine looks for `#` alone. `ParseURL`'s suffix of `file://D:\a` has no slashes, as Learn prints.
 - *Hashes.* Learn does not name the function of `HashData` and `UrlHash`, so the
   values are minwine's own (FNV-1a and SplitMix64) and differ from Windows'. A
   native run could settle it only by a table of outputs, which is not proposed.
@@ -169,7 +191,8 @@ lines ("For a native run" below).
 - *`UrlFixupW`* takes the first scheme of `URL_SCHEME` with the same first letter
   and at most two edits, or any with one edit. The distances are inferred from
   Learn's program, whose eight results all come out.
-- *No history* is `javascript:`, `vbscript:` and `mailto:` (inferred).
+- *No history* is `about:` and `javascript:`, and not `mailto:` (native, of `UrlIs`);
+  `vbscript:`, and that `UrlIsNoHistory` answers as `UrlIs` does, is inferred.
 
 ## Registry
 
@@ -302,20 +325,22 @@ This replaces D740 item 5, which had `AssocQueryStringW` for
 
 ## For a native run
 
-1. `StrNCat`: whether `cchMax` counts the terminator. `StrRStrI` for an
-   occurrence across `pszLast`; `StrToInt` of `" 7"` and `"+7"`.
-2. `StrFormatByteSize(W/64/Ex)`: units of 1000 or of 1024; 1023 KB; a negative
-   size, in KB too; `StrFromTimeInterval` of 34500 ms.
+Run 51923981536 answered the first questions about strings, sizes, times and URLs.
+These are left:
+
+1. `StrCatChainW` for a text longer than its buffer.
+2. `StrFormatByteSize` and `StrFromTimeInterval` with a buffer too small.
 3. `PathRelativePathTo` for the same folder; `PathIsSameRoot` for two bare
    shares; `PathCompactPathEx` with exactly the room needed.
 4. `PathGetCharType` for `/`, `:`, `+`, a space and `0xE9`.
 5. `PathFindOnPath`'s order, and what `PathSearchAndQualify` does with a name
    that is nowhere.
 6. `UrlCanonicalize` with `URL_ESCAPE_UNSAFE` for an apostrophe, a backquote and
-   a space in the query; `:80`; `UrlCombine` above the root, for a scheme Windows
-   does not know too, and with `/../g`; pages of an `mk:@MSITStore:` file.
-7. `UrlGetPart` for a part that is not there and with `URL_PARTFLAG_KEEPSCHEME`;
-   `UrlIsOpaque` of `http:x`, `file:x` and `odd:x`; `PathUndecorate` of `a[]`; which schemes `UrlIsNoHistory` knows.
+   a space in the query; `:80`; `UrlCombine` of a base whose own path begins with
+   `/../`, of an opaque base with a query, of an empty text after a base with a
+   query, and of `odd:one/two`; pages of an `mk:@MSITStore:` file.
+7. `UrlIsOpaque` of `vbscript:`, `mk:`, `res:` and `shell:`; `UrlIsNoHistory` itself;
+   `PathUndecorate` of `a[]`.
 8. `SHRegGetBoolValueFromHKCUHKLM` with a value of 0 and a default of 0, and
    `SHRegGetIntW` of a `REG_DWORD`.
 9. `SHRegWriteUSValue` and `SHRegSetUSValue` for a key that is not there, and

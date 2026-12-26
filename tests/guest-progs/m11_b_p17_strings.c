@@ -19,8 +19,8 @@ static void searches(void) {
     check("str-i", AT(StrStrIW(w, L"GREEN"), w) == 4 && AT(StrStrIA(a, ", red"), a) == 9);
     check("rstr-i", AT(StrRStrIW(w, NULL, L"red"), w) == 11 && AT(StrRStrIA(a, NULL, "gReEn"), a) == 15);
     check("rstr-i-end", AT(StrRStrIW(w, w + 11, L"red"), w) == 0 && AT(StrRStrIA(a, a + 11, "GREEN"), a) == 4);
-    // Known only from Wine's behaviour: an occurrence counts by where it
-    // starts, and may go on past the end.
+    // An occurrence counts by where it starts, and may go on past the end
+    // (run 51923981536).
     check("rstr-i-over", AT(StrRStrIW(w, w + 12, L"red"), w) == 11 && AT(StrRStrIA(a, a + 1, "RED"), a) == 0);
     check("spn", StrSpnW(w, L"deR") == 3 && StrSpnA(a, "gRed ") == 5);
     check("spn-none", StrSpnW(w, L"x") == 0 && StrSpnA("", "x") == 0);
@@ -31,8 +31,8 @@ static void searches(void) {
 }
 
 static void copies(void) {
-    // The terminator counts in cchMax: Learn's words read otherwise, and this
-    // is known only from Wine's behaviour.
+    // The terminator counts in cchMax (run 51923981536; Learn's words read
+    // otherwise).
     WCHAR wb[12] = L"forty";
     char ab[9] = "fifth";
     check("ncat", StrNCatW(wb, L"-eight!", 7) == wb && same_w(wb, L"forty-eight"));
@@ -115,8 +115,8 @@ static void formats(void) {
         && same_w(w, L"2.00 GB"));
     check("size-ex-cut", StrFormatByteSizeEx(2147483647, SFBS_FLAGS_TRUNCATE_UNDISPLAYED_DECIMAL_DIGITS, w, 64) == S_OK
         && same_w(w, L"1.99 GB"));
-    // Known only from Wine's behaviour: 1000 of a unit are the next one's, and
-    // a negative size is bytes.
+    // 1000 of a unit are the next one's, and a negative size is bytes (run
+    // 51923981536).
     check("size-next", same_w(StrFormatByteSizeW(1000 << 10, w, 64), L"0.97 MB")
         && same_a(StrFormatByteSize64A(1023LL << 30, a, 64), "0.99 TB"));
     check("size-last", same_w(StrFormatByteSizeW(999 << 10, w, 64), L"999 KB") && same_w(StrFormatByteSizeW(1023, w, 64), L"1023 bytes"));

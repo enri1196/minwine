@@ -137,14 +137,20 @@ pub fn is_url(t: &[u16]) -> bool {
 /// path `/` (RFC 3986, 6.2.3).
 const HOSTS: [&str; 4] = ["http", "https", "ftp", "gopher"];
 
-/// Learn: "a URL that has a scheme that is not followed by two slashes". The
-/// schemes of [`HOSTS`] and `file` never are, whatever follows them (known
-/// only from Wine's behaviour).
+/// The schemes whose URLs are opaque: a list, against Learn's "a URL that has a
+/// scheme that is not followed by two slashes", for `news:a` and a scheme that
+/// Windows does not know are not opaque there (run 51923981536). `vbscript` is
+/// inferred from `javascript`; other schemes were not asked for.
+const OPAQUE: [&str; 4] = ["mailto", "about", "javascript", "vbscript"];
+
+/// The schemes whose URLs leave no history: `about` and `javascript`, and not
+/// `mailto` (run 51923981536); `vbscript` is inferred.
+pub const NO_HISTORY: [&str; 3] = ["about", "javascript", "vbscript"];
+
+/// Is its scheme one of [`OPAQUE`], without two slashes after it (Learn)?
 pub fn is_opaque(t: &[u16]) -> bool {
     let (_, at) = url::scheme(t);
-    at != 0
-        && !(t.at(at) == SLASH && t.at(at + 1) == SLASH)
-        && !HOSTS.iter().chain(&["file"]).any(|s| named(t, at - 1, s))
+    has_scheme(t, &OPAQUE) && !(t.at(at) == SLASH && t.at(at + 1) == SLASH)
 }
 
 /// Is its scheme one of these?
@@ -170,10 +176,11 @@ pub fn location(t: &(impl Text + ?Sized)) -> Option<usize> {
     }
 }
 
-/// Does the path of the URL end with a slash?
+/// Does the path of the URL end with a slash? One of a host alone is `/` (run
+/// 51923981536, for `http`).
 pub fn is_directory(t: &[u16]) -> bool {
-    let end = extra(t, 0);
-    end > 0 && t[end - 1] == SLASH
+    let (end, p) = (extra(t, 0), split(t));
+    (end > 0 && t[end - 1] == SLASH) || (p.has_root() && p.authority.is_some() && p.path_is_empty())
 }
 
 pub fn has_query(t: &[u16]) -> bool {
@@ -186,7 +193,7 @@ pub fn has_query(t: &[u16]) -> bool {
 struct Parts<'a> {
     /// Without its colon, empty for none.
     scheme: &'a [u16],
-    /// Two slashes do not follow the scheme, and it is not one that wants them.
+    /// [`is_opaque`].
     opaque: bool,
     /// There is no hierarchy: `path` is all of the rest, extra parts included.
     whole: bool,
@@ -195,6 +202,8 @@ struct Parts<'a> {
     root: usize,
     /// Is a backslash a slash?
     dos: bool,
+    /// Is the path made of the base's folder and a relative path?
+    merged: bool,
     authority: Option<&'a [u16]>,
     path: [&'a [u16]; 2],
     query: Option<&'a [u16]>,
@@ -224,8 +233,9 @@ fn split(t: &[u16]) -> Parts<'_> {
     let sep = |i: usize| t.at(i) == SLASH || (p.dos && t.at(i) == BACKSLASH);
     let double = sep(at) && sep(at + 1);
     let end = extra(t, at);
-    if at != 0 && !double && s != Scheme::File {
-        p.opaque = !p.has_root();
+    p.opaque = is_opaque(t);
+    // A path without a slash after `http:` is still a path.
+    if at != 0 && !double && s != Scheme::File && !p.has_root() {
         if named(p.scheme, p.scheme.len(), "mk") {
             p.root = t[at..end].windows(2).position(|w| w == [COLON; 2]).map_or(0, |i| i + 2);
         }
@@ -271,12 +281,11 @@ fn split(t: &[u16]) -> Parts<'_> {
 }
 
 /// Learn's "." and ".." as navigation, in place: what is left of the path. A
-/// path that begins with one of them stays exactly as it is (Learn, of
-/// `UrlCanonicalize`; that `UrlCombine` does the same with the path it made is
-/// inferred, and against RFC 3986). A ".." above the root goes (RFC 3986,
-/// 5.2.4); one above a path without a root stays, for its base is not known
-/// yet (inferred). A drive is not left.
-fn simplify(p: &mut [u16]) -> usize {
+/// path that begins with one of them stays exactly as it is (Learn, and run
+/// 51923981536), unless it is `whole`: then nothing is above its start. A ".."
+/// above the root goes (RFC 3986, 5.2.4, and the run); one above a path without
+/// a root stays, for its base is not known yet (inferred). A drive is not left.
+fn simplify(p: &mut [u16], whole: bool) -> usize {
     let n = p.len();
     let root = if p.at(0) == SLASH && is_drive(p, 1) { 3 } else { 0 };
     let start = root + usize::from(p.at(root) == SLASH);
@@ -286,7 +295,7 @@ fn simplify(p: &mut [u16]) -> usize {
         _ => 0,
     };
     let end_of = |p: &[u16], from: usize| (from..n).find(|&i| p[i] == SLASH).unwrap_or(n);
-    if start >= n || dots(p, start, end_of(p, start)) != 0 {
+    if start >= n || (!whole && dots(p, start, end_of(p, start)) != 0) {
         return n;
     }
     let (mut read, mut write, mut depth) = (start, start, 0);
@@ -294,7 +303,7 @@ fn simplify(p: &mut [u16]) -> usize {
         let end = end_of(p, read);
         match dots(p, read, end) {
             1 => {}
-            2 if depth == 0 && start != 0 => {}
+            2 if depth == 0 && (whole || start != 0) => {}
             2 if depth > 0 => {
                 depth -= 1;
                 // Back over the slash and the folder before it.
@@ -388,7 +397,12 @@ fn write(p: &Parts<'_>, flags: u32, scratch: &mut [u16], out: &mut Out<'_>) {
     let plain = flags & URL_DONT_SIMPLIFY != 0
         || (flags & URL_PLUGGABLE_PROTOCOL != 0 && !SCHEMES.iter().any(|s| named(p.scheme, p.scheme.len(), s)));
     let root = p.root.min(n);
-    let n = if plain { n } else { root + simplify(&mut path[root..]) };
+    // Windows does not keep the dots before a path that it merged itself
+    // (`http://a` and `../b`), nor those of `http:../a` (run 51923981536). A
+    // merged path without a root keeps them (inferred).
+    let rooted = path.at(root) == SLASH;
+    let whole = if rooted { p.merged } else { p.has_root() };
+    let n = if plain { n } else { root + simplify(&mut path[root..], whole) };
     escaped(out, &scratch[..n], flags, p.opaque);
     let flags = if flags & URL_DONT_ESCAPE_EXTRA_INFO != 0 { 0 } else { flags };
     if let Some(q) = p.query {
@@ -485,9 +499,11 @@ pub fn clean(t: &[u16], flags: u32, path: bool, scratch: &mut [u16], out: &mut [
 /// `UrlCombine` of two [`clean`] URLs, and `UrlCanonicalize` with an empty
 /// `base`: RFC 3986, 5.2.2 (not strict: a scheme that is the base's own does
 /// not make a URL absolute when no slashes follow it, but for a base without a
-/// hierarchy), then the canonical form. A help file's page is relative to the
-/// pages of its file (known only from Wine's behaviour). `scratch` has room for
-/// both.
+/// hierarchy), then the canonical form. Windows departs from the RFC twice (run
+/// 51923981536): an empty text is the base's folder, and a path after an opaque
+/// base is appended to it (`mailto:a` and `b` are `mailto:ab`). A help file's
+/// page is relative to the pages of its file (known only from Wine's
+/// behaviour). `scratch` has room for both.
 pub fn combine(base: &[u16], relative: &[u16], flags: u32, scratch: &mut [u16], out: &mut [u16]) -> usize {
     let mut out = Out { buf: out, n: 0 };
     let b = split(base);
@@ -502,6 +518,11 @@ pub fn combine(base: &[u16], relative: &[u16], flags: u32, scratch: &mut [u16], 
         write(&r, flags, scratch, &mut out);
         return out.n;
     }
+    if b.opaque && r.authority.is_none() && (relative.is_empty() || !r.path_is_empty()) {
+        let u = Parts { path: [b.path[0], relative], ..b };
+        write(&u, flags, scratch, &mut out);
+        return out.n;
+    }
     let mut u = b;
     u.fragment = r.fragment;
     let sep = |c: u16| c == SLASH || (b.dos && c == BACKSLASH);
@@ -511,8 +532,8 @@ pub fn combine(base: &[u16], relative: &[u16], flags: u32, scratch: &mut [u16], 
         let end = extra(all, 0);
         let end = match (r.path_is_empty(), r.query) {
             (true, Some(_)) => end,
-            (true, None) => all.iter().position(|&c| c == HASH).unwrap_or(all.len()),
-            (false, _) => folder(&all[..end]),
+            (true, None) if !relative.is_empty() => all.iter().position(|&c| c == HASH).unwrap_or(all.len()),
+            _ => folder(&all[..end]),
         };
         u.path = [&all[..end], r.path[0]];
         u.query = r.query;
@@ -521,11 +542,12 @@ pub fn combine(base: &[u16], relative: &[u16], flags: u32, scratch: &mut [u16], 
     }
     if r.authority.is_some() {
         u = Parts { scheme: b.scheme, dos: b.dos, ..r };
-    } else if r.path_is_empty() {
+    } else if r.path_is_empty() && !relative.is_empty() {
         u.query = r.query.or(b.query);
     } else {
         u.query = r.query;
         u.whole = false;
+        u.merged = !sep(r.path[0].at(0));
         let [head, tail] = b.path;
         if sep(r.path[0].at(0)) {
             // A rooted path stays on the base's drive (inferred).
@@ -594,7 +616,7 @@ pub fn from_path(t: &[u16], scratch: &mut [u16], out: &mut [u16]) -> Option<usiz
     } else {
         0
     };
-    let n = skip + simplify(&mut scratch[skip..n]);
+    let n = skip + simplify(&mut scratch[skip..n], false);
     for (i, &c) in scratch[..n].iter().enumerate() {
         match c {
             PIPE if i == 1 && skip == 2 => out.push(COLON),
@@ -651,11 +673,12 @@ impl Part {
     }
 }
 
-/// `UrlGetPart`: the part of the URL and its scheme. The part is empty when
+/// `UrlGetPart`: the part of the URL and the scheme that
+/// `URL_PARTFLAG_KEEPSCHEME` puts before it, empty for none: a scheme, a query
+/// and the host that a file URL does not name get none. The part is empty when
 /// its place in the URL is, and when there is no scheme, host or query. A user,
 /// a password or a port that is not there is `E_INVALIDARG`, and `E_FAIL` in a
-/// URL that cannot have them. (Learn says only "a COM error value"; which part
-/// is an error and which error are known only from Wine's behaviour.)
+/// URL that cannot have them (all in run 51923981536).
 pub fn part(t: &[u16], which: Part) -> Result<(&[u16], &[u16]), u32> {
     use crate::hr::{E_FAIL, E_INVALIDARG};
     let p = split(t);
@@ -681,7 +704,8 @@ pub fn part(t: &[u16], which: Part) -> Result<(&[u16], &[u16]), u32> {
         Part::Port => port.map(|i| &server[i + 1..]),
         Part::Query => Some(p.query.unwrap_or(&[])),
     };
-    found.map(|v| (v, p.scheme)).ok_or(E_INVALIDARG)
+    let bare = !of_host || (p.is_file() && authority.is_empty());
+    found.map(|v| (v, if bare { &[][..] } else { p.scheme })).ok_or(E_INVALIDARG)
 }
 
 /// `UrlCompare`: the difference of the first units that differ; with
@@ -823,7 +847,9 @@ mod tests {
             ("#s", "http://a/b/c/d;p?q#s"),
             ("g#s", "http://a/b/c/g#s"),
             (";x", "http://a/b/c/;x"),
-            ("", "http://a/b/c/d;p?q"),
+            // The RFC has the base itself for an empty reference; Windows its
+            // folder.
+            ("", "http://a/b/c/"),
             (".", "http://a/b/c/"),
             ("..", "http://a/b/"),
             ("../..", "http://a/"),
@@ -893,9 +919,24 @@ mod tests {
             ("/a/../../b", "/b"),
             ("a/../../b", "../b"),
             ("odd:a/../../b", "odd:a/../../b"),
-            ("http:a/../b", "http:a/../b"),
+            ("http:a/../b", "http:b"),
+            ("http:../../a", "http:a"),
+            ("http:./a?../b", "http:a?../b"),
+            ("../a/../b", "../a/../b"),
         ] {
             assert_eq!(canon(s, 0), want, "{s}");
+        }
+        assert_eq!(canon("http:../../a", URL_DONT_SIMPLIFY), "http:../../a");
+        // Dots that a merged path begins with go, those of a rooted one stay.
+        for (b, r, want) in [
+            ("http://h", "../../c", "http://h/c"),
+            ("http://h/a", "./c", "http://h/c"),
+            ("http://h/../a/b", "c", "http://h/a/c"),
+            ("http://h/a", "/../c", "http://h/../c"),
+            ("http://h/a", "//k/./c", "http://k/./c"),
+            ("a/b", "../../c", "../c"),
+        ] {
+            assert_eq!(join(b, r, 0), want, "{b} {r}");
         }
     }
 
@@ -925,7 +966,7 @@ mod tests {
             ("odd:/one/two#a", "#b", "odd:/one/two#b"),
             ("odd:one/two?a#b", "five", "odd:one/five"),
             ("odd:one/two?a#b", "?c", "odd:one/two?c"),
-            ("odd:one/two?a#b", "", "odd:one/two?a"),
+            ("odd:one/two?a#b", "", "odd:one/"),
             ("odd:one", "/five", "odd:/five"),
             ("odd:one", "odd:two/three", "odd:two/three"),
             ("odd:one", "gg:x", "gg:x"),
@@ -933,7 +974,8 @@ mod tests {
         ] {
             assert_eq!(join(b, r, 0), want, "{b} {r}");
         }
-        assert_eq!(canon("odd:/a b?c d#e f", URL_ESCAPE_SPACES_ONLY), "odd:/a b?c d#e f");
+        assert_eq!(canon("odd:/a b?c d#e f", URL_ESCAPE_SPACES_ONLY), "odd:/a%20b?c%20d#e%20f");
+        assert_eq!(canon("about:a b?c d#e f", URL_ESCAPE_SPACES_ONLY), "about:a b?c d#e f");
         assert_eq!(canon("odd:/a b?c d#e f", URL_ESCAPE_UNSAFE), "odd:/a%20b?c%20d#e%20f");
         assert_eq!(canon("odd:a#b", URL_ESCAPE_UNSAFE), "odd:a%23b");
     }
@@ -958,7 +1000,10 @@ mod tests {
         assert_eq!(join("http://h/a", "D:\\x", 0), "file:///D:/x");
         assert_eq!(join("http://h/a", "\\\\box\\x", 0), "http://box/x");
         assert_eq!(join("mailto:me#a", "#b", 0), "mailto:me#b");
-        assert_eq!(join("mailto:me", "x/y", 0), "mailto:x/y");
+        assert_eq!(join("mailto:me", "x/y", 0), "mailto:mex/y");
+        assert_eq!(join("about:one/two?a", "../b?c#d", 0), "about:one/two?a../b?c#d");
+        assert_eq!(join("mailto:me", "", 0), "mailto:me");
+        assert_eq!(join("file:///D:/a/b?c", "", 0), "file:///D:/a/");
     }
 
     #[test]
@@ -1039,14 +1084,31 @@ mod tests {
         ] {
             same(p(s, which), "");
         }
+        let before = |s: &str, which| part(&w(s), which).map(|(_, b)| String::from_utf16(b).unwrap());
+        for (s, which, want) in [
+            ("http://h:1/?q", Part::HostName, "http"),
+            ("http://:1/", Part::HostName, "http"),
+            ("http://h:1/?q", Part::Port, "http"),
+            ("http://h:1/?q", Part::Query, ""),
+            ("http://h:1/?q", Part::Scheme, ""),
+            ("file:///D:/a", Part::HostName, ""),
+            ("file://h/a", Part::HostName, "file"),
+        ] {
+            same(before(s, which), want);
+        }
         assert_eq!(parse(&w("file://C:\\AUTOEXEC.BAT")), Some((4, 7, 9)));
         assert_eq!(parse(&w("file:///D:/a")), Some((4, 8, 9)));
         assert_eq!(parse(&w("knownfolder:x")), Some((11, 12, 26)));
         assert_eq!(parse(&w("odd:x")), Some((3, 4, 0)));
         assert_eq!(parse(&w("D:\\a")), None);
         assert!(is_opaque(&w("mailto:x")) && !is_opaque(&w("http://x")) && !is_opaque(&w("x")));
-        assert!(is_opaque(&w("odd:/x")) && !is_opaque(&w("HTTPS:x")) && !is_opaque(&w("file:x")));
+        for s in ["odd:x", "news:x", "odd:/x", "HTTPS:x", "file:x", "mailto://x"] {
+            assert!(!is_opaque(&w(s)), "{s}");
+        }
+        assert!(is_opaque(&w("ABOUT:x")) && is_opaque(&w("javascript:x")));
         assert!(is_directory(&w("http://x/a/?q")) && !is_directory(&w("http://x/a")));
+        assert!(is_directory(&w("https://x")) && is_directory(&w("http://x?q")));
+        assert!(!is_directory(&w("http:x")) && !is_directory(&w("odd://x")) && !is_directory(&w("")));
         assert!(has_query(&w("a?b")) && !has_query(&w("a#b?c")));
         assert_eq!(location(&w("a#b?c")[..]), Some(1));
         assert_eq!(compare(&w("http://a/"), &w("http://a"), true), 0);

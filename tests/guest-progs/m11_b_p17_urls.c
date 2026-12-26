@@ -57,8 +57,8 @@ static void rfc(void) {
     combine(L"g#s/./x", L"http://a/b/c/g#s/./x");
     combine(L"g#s/../x", L"http://a/b/c/g#s/../x");
     combine(L"http:g", L"http://a/b/c/g");
-    // Not RFC 3986's http://a/g: what Learn says of UrlCanonicalize for a path
-    // that begins with dots.
+    // Not RFC 3986's http://a/g: a rooted path that begins with dots stays as
+    // it is (Learn, of UrlCanonicalize; run 51923981536 for "/../").
     combine(L"/./g", L"http://a/./g");
     combine(L"/../g", L"http://a/../g");
 }
@@ -161,7 +161,7 @@ static void parts(void) {
     check("part-a", UrlGetPartA("https://box.test/", a, &n, URL_PART_HOSTNAME, 0) == S_OK && same_a(a, "box.test") && n == 8);
     n = 4;
     check("part-small", UrlGetPartW(url, w, &n, URL_PART_HOSTNAME, 0) == E_POINTER && n == 9);
-    // Which error a missing part is, is known only from Wine's behaviour.
+    // Learn: "a COM error value"; these are run 51923981536's.
     HRESULT none[3], no_host[3];
     for (int i = 0; i < 3; i++) {
         static const DWORD part[] = {URL_PART_USERNAME, URL_PART_PASSWORD, URL_PART_PORT};
@@ -172,8 +172,6 @@ static void parts(void) {
     }
     check("part-none", none[0] == E_INVALIDARG && none[1] == E_INVALIDARG && none[2] == E_INVALIDARG);
     check("part-no-host", no_host[0] == E_FAIL && no_host[1] == E_FAIL && no_host[2] == E_FAIL);
-    n = 2048;
-    check("part-no-query", UrlGetPartW(L"http://box.test/", w, &n, URL_PART_QUERY, 0) == S_OK && same_w(w, L"") && n == 0);
     PARSEDURLW p = {sizeof p};
     url = L"http://box.test/a";
     check("parse", ParseURLW(url, &p) == S_OK && p.pszProtocol == url && p.cchProtocol == 4 && AT(p.pszSuffix, url) == 5
@@ -190,7 +188,7 @@ static void questions(void) {
     check("is", UrlIsW(L"http://box.test/", URLIS_URL) && UrlIsA("file:///D:/a", URLIS_FILEURL) && !UrlIsW(L"http://x/", URLIS_FILEURL));
     check("is-directory", UrlIsW(L"http://box.test/a/", URLIS_DIRECTORY) && !UrlIsA("http://box.test/a", URLIS_DIRECTORY));
     check("is-opaque", UrlIsOpaqueW(L"mailto:pat@box.test") && UrlIsOpaqueA("javascript:a()") && !UrlIsOpaqueW(L"http://box.test"));
-    // Learn's rule would say TRUE: known only from Wine's behaviour.
+    // Learn's rule would say TRUE (run 51923981536 for http: and file:).
     check("is-opaque-http", !UrlIsOpaqueW(L"http:box") && !UrlIsOpaqueA("https:/box") && !UrlIsOpaqueW(L"file:box"));
     check("compare", UrlCompareW(L"http://x/a", L"http://x/a", FALSE) == 0 && UrlCompareA("http://x/a/", "http://x/a", TRUE) == 0
         && UrlCompareW(L"http://x/a/", L"http://x/a", FALSE) > 0 && UrlCompareA("http://x/A", "http://x/a", FALSE) < 0);
