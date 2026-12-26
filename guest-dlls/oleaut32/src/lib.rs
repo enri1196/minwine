@@ -20,6 +20,7 @@ mod convert;
 mod dispatch;
 mod font;
 mod format;
+mod frame;
 mod grid;
 mod imports;
 mod late;
@@ -81,6 +82,8 @@ guest_common::own_entry! {
     DllRegisterServer => class::DllRegisterServer,
     DllUnregisterServer => class::DllUnregisterServer,
     OleCreateFontIndirect => font::OleCreateFontIndirect,
+    OleCreatePropertyFrame => frame::OleCreatePropertyFrame,
+    OleCreatePropertyFrameIndirect => frame::OleCreatePropertyFrameIndirect,
     OleCreatePictureIndirect => picture::OleCreatePictureIndirect,
     OleLoadPicture => picture::OleLoadPicture,
     OleLoadPictureEx => picture::OleLoadPictureEx,

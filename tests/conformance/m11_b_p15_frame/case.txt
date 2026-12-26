@@ -1,0 +1,11 @@
+# M11 (tests/guest-progs/m11_b_p15_frame.c):
+# OleCreatePropertyFrame and OleCreatePropertyFrameIndirect with two property
+# pages of the program's own, which press the frame's buttons themselves
+# (D1321).
+# Self-checking: it must exit 0 (D49). Rules that the decision marks inferred are
+# checked as minwine's own answers.
+exe = m11_b_p15_frame.exe
+since = M11
+oracle = no
+profiles = nested-wayland physical-desktop
+timeout-seconds = 60

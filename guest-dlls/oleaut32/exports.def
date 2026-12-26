@@ -81,6 +81,8 @@ LHashValOfNameSysA @1019
 LoadTypeLibEx @1022
 OleCreateFontIndirect @1024
 OleCreatePictureIndirect @1025
+OleCreatePropertyFrame @1026
+OleCreatePropertyFrameIndirect @1027
 OleIconToCursor @1028
 OleLoadPicture @1029
 OleLoadPictureEx @1030

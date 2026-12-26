@@ -82,6 +82,39 @@ pub mod user32 {
         fn ReleaseDC(window: SPtr, dc: SPtr) -> i32;
         fn CopyImage(h: SPtr, kind: u32, cx: i32, cy: i32, flags: u32) -> SPtr;
         fn GetSysColor(index: i32) -> u32;
+        // The property frame's.
+        fn ClientToScreen(window: SPtr, point: Ptr) -> u32;
+        fn CreateDialogIndirectParamW(module: Ptr, template: Ptr, owner: SPtr, proc_: Ptr, param: SPtr) -> SPtr;
+        fn DestroyWindow(window: SPtr) -> u32;
+        fn DispatchMessageW(m: Ptr) -> SPtr;
+        fn EnableWindow(window: SPtr, on: u32) -> u32;
+        fn GetAncestor(window: SPtr, which: u32) -> SPtr;
+        fn GetClientRect(window: SPtr, out: Ptr) -> u32;
+        fn GetDlgItem(window: SPtr, id: i32) -> SPtr;
+        fn GetMessageW(m: Ptr, window: SPtr, first: u32, last: u32) -> i32;
+        fn GetWindowLongPtrW(window: SPtr, i: i32) -> SPtr;
+        fn GetWindowLongW(window: SPtr, i: i32) -> SPtr;
+        fn GetWindowRect(window: SPtr, out: Ptr) -> u32;
+        fn IsDialogMessageW(window: SPtr, m: Ptr) -> u32;
+        fn IsWindow(window: SPtr) -> u32;
+        fn IsWindowEnabled(window: SPtr) -> u32;
+        fn MapDialogRect(window: SPtr, rect: Ptr) -> u32;
+        fn PostMessageW(window: SPtr, message: u32, w: Ptr, l: SPtr) -> u32;
+        fn PostQuitMessage(code: i32) -> ();
+        fn SendMessageW(window: SPtr, message: u32, w: Ptr, l: SPtr) -> SPtr;
+        fn SetWindowLongPtrW(window: SPtr, i: i32, v: SPtr) -> SPtr;
+        fn SetWindowLongW(window: SPtr, i: i32, v: SPtr) -> SPtr;
+        fn SetWindowPos(window: SPtr, after: SPtr, x: i32, y: i32, cx: i32, cy: i32, flags: u32) -> u32;
+        fn ShowWindow(window: SPtr, how: i32) -> u32;
+        fn SystemParametersInfoW(what: u32, n: u32, out: Ptr, ini: u32) -> u32;
+        fn TranslateMessage(m: Ptr) -> u32;
+    }
+}
+
+pub mod comctl32 {
+    use nt_types::Ptr;
+    late! { "comctl32.dll";
+        fn InitCommonControlsEx(classes: Ptr) -> u32;
     }
 }
 

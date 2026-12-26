@@ -321,9 +321,10 @@ pub use ole::{
 pub use automation::{
     ArrayDesc, ConnectData, CustData, CustDataItem, Decimal, DispParams, ElemDesc, ExcepInfo, FontDesc, FuncDesc,
     IConnectionPointContainerVtbl, IConnectionPointVtbl, ICreateTypeInfo2Vtbl, ICreateTypeLib2Vtbl, IDispatchVtbl,
-    IErrorInfoVtbl, IFontVtbl, IPictureVtbl, IPropertyNotifySinkVtbl, IRecordInfoVtbl, ITypeCompVtbl, ITypeInfo2Vtbl,
-    ITypeLib2Vtbl, InterfaceData, MethodData, NumParse, ParamData, ParamDesc, ParamDescEx, PictDesc, TlibAttr,
-    TypeAttr, TypeDesc, Udate, VarDesc,
+    IErrorInfoVtbl, IFontVtbl, IPerPropertyBrowsingVtbl, IPictureVtbl, IPropertyNotifySinkVtbl, IPropertyPage2Vtbl,
+    IPropertyPageSiteVtbl, IRecordInfoVtbl, ITypeCompVtbl, ITypeInfo2Vtbl, ITypeLib2Vtbl, InterfaceData, MethodData,
+    NumParse, OcpfiParams, ParamData, ParamDesc, ParamDescEx, PictDesc, PropPageInfo, TlibAttr, TypeAttr, TypeDesc,
+    Udate, VarDesc,
 };
 #[cfg(target_pointer_width = "32")]
 pub use ole::{IPropertyStoreVtbl, PropVariant, PropertyKey, Variant};

@@ -395,7 +395,7 @@ const HKEY_CURRENT_USER: u64 = 0xFFFF_FFFF_8000_0001;
 const USER_CLASSES: &str = "Software\\Classes\\";
 
 /// An open key.
-struct Key(u64);
+pub struct Key(u64);
 impl Drop for Key {
     fn drop(&mut self) {
         k::RegCloseKey(self.0);
@@ -403,7 +403,7 @@ impl Drop for Key {
 }
 
 impl Key {
-    fn open(root: u64, name: &[u16]) -> Option<Key> {
+    pub fn open(root: u64, name: &[u16]) -> Option<Key> {
         let name = with_nul(name).ok()?;
         let mut h: Ptr = 0;
         let r = k::RegOpenKeyExW(root, name.as_ptr() as u64, 0, KEY_READ, addr_of(&mut h));
@@ -420,7 +420,7 @@ impl Key {
     }
 
     /// Its text.
-    fn value(&self) -> Option<Vector<u16>> {
+    pub fn value(&self) -> Option<Vector<u16>> {
         const REG_SZ: u32 = 1;
         const REG_EXPAND_SZ: u32 = 2;
         let (mut kind, mut n) = (0u32, 0u32);

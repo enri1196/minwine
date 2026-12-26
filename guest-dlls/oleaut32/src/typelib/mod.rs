@@ -18,7 +18,7 @@ pub use create::{CreateTypeLib, CreateTypeLib2};
 pub use custom::ClearCustData;
 pub use invoke::{DispCallFunc, DispGetIDsOfNames, DispGetParam, DispInvoke};
 pub use load::{
-    LoadRegTypeLib, LoadTypeLib, LoadTypeLibEx, QueryPathOfRegTypeLib, RegisterTypeLib, RegisterTypeLibForUser,
+    Key, LoadRegTypeLib, LoadTypeLib, LoadTypeLibEx, QueryPathOfRegTypeLib, RegisterTypeLib, RegisterTypeLibForUser,
     UnRegisterTypeLib, UnRegisterTypeLibForUser,
 };
 pub use record::{GetRecordInfoFromGuids, GetRecordInfoFromTypeInfo};

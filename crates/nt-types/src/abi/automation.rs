@@ -3,7 +3,7 @@
 //! interface each derives from first. A slot is a method's address, 8 bytes
 //! on x64 and 4 on x86.
 
-use super::{Guid, SafeArrayBound, SystemTime, Variant};
+use super::{Guid, SafeArrayBound, Size, SystemTime, Variant};
 
 crate::abi_struct! {
     #[layout(size = 56, x86 = 0x1c, no_padding, plain)]
@@ -664,5 +664,101 @@ crate::abi_struct! {
     pub struct CustDataItem {
         pub guid: Guid = 0 | 0x0,
         pub value: Variant = 16 | 0x10,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 56, x86 = 0x1c, no_padding, plain)]
+    /// `IPropertyPageSite`'s vtable (`ocidl.h`).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct IPropertyPageSiteVtbl {
+        pub query_interface: crate::Ptr = 0 | 0x0,
+        pub add_ref: crate::Ptr = 8 | 0x4,
+        pub release: crate::Ptr = 16 | 0x8,
+        pub on_status_change: crate::Ptr = 24 | 0xc,
+        pub get_locale_id: crate::Ptr = 32 | 0x10,
+        pub get_page_container: crate::Ptr = 40 | 0x14,
+        pub translate_accelerator: crate::Ptr = 48 | 0x18,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 120, x86 = 0x3c, no_padding, plain)]
+    /// `IPropertyPage2`'s vtable (`ocidl.h`); `IPropertyPage`'s is all but its last.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct IPropertyPage2Vtbl {
+        pub query_interface: crate::Ptr = 0 | 0x0,
+        pub add_ref: crate::Ptr = 8 | 0x4,
+        pub release: crate::Ptr = 16 | 0x8,
+        pub set_page_site: crate::Ptr = 24 | 0xc,
+        pub activate: crate::Ptr = 32 | 0x10,
+        pub deactivate: crate::Ptr = 40 | 0x14,
+        pub get_page_info: crate::Ptr = 48 | 0x18,
+        pub set_objects: crate::Ptr = 56 | 0x1c,
+        pub show: crate::Ptr = 64 | 0x20,
+        pub move_to: crate::Ptr = 72 | 0x24,
+        pub is_page_dirty: crate::Ptr = 80 | 0x28,
+        pub apply: crate::Ptr = 88 | 0x2c,
+        pub help: crate::Ptr = 96 | 0x30,
+        pub translate_accelerator: crate::Ptr = 104 | 0x34,
+        pub edit_property: crate::Ptr = 112 | 0x38,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 56, x86 = 0x1c, no_padding, plain)]
+    /// `IPerPropertyBrowsing`'s vtable (`ocidl.h`).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct IPerPropertyBrowsingVtbl {
+        pub query_interface: crate::Ptr = 0 | 0x0,
+        pub add_ref: crate::Ptr = 8 | 0x4,
+        pub release: crate::Ptr = 16 | 0x8,
+        pub get_display_string: crate::Ptr = 24 | 0xc,
+        pub map_property_to_page: crate::Ptr = 32 | 0x10,
+        pub get_predefined_strings: crate::Ptr = 40 | 0x14,
+        pub get_predefined_value: crate::Ptr = 48 | 0x18,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 48, x86 = 0x1c, no_padding, plain)]
+    /// `PROPPAGEINFO` (`ocidl.h`).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct PropPageInfo {
+        pub cb: u32 = 0 | 0x0,
+        pub _pad0: [u8; crate::pick(4, 0)] = 4 | 0x4,
+        pub title: crate::Ptr = 8 | 0x4,
+        pub size: Size = 16 | 0x8,
+        pub doc_string: crate::Ptr = 24 | 0x10,
+        pub help_file: crate::Ptr = 32 | 0x14,
+        pub help_context: u32 = 40 | 0x18,
+        pub _pad1: [u8; crate::pick(4, 0)] = 44 | 0x1c,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 72, x86 = 0x2c, no_padding, plain)]
+    /// `OCPFIPARAMS` (`olectl.h`).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct OcpfiParams {
+        pub size: u32 = 0 | 0x0,
+        pub _pad0: [u8; crate::pick(4, 0)] = 4 | 0x4,
+        pub owner: crate::SPtr = 8 | 0x4,
+        pub x: i32 = 16 | 0x8,
+        pub y: i32 = 20 | 0xc,
+        pub caption: crate::Ptr = 24 | 0x10,
+        pub object_count: u32 = 32 | 0x14,
+        pub _pad1: [u8; crate::pick(4, 0)] = 36 | 0x18,
+        pub objects: crate::Ptr = 40 | 0x18,
+        pub page_count: u32 = 48 | 0x1c,
+        pub _pad2: [u8; crate::pick(4, 0)] = 52 | 0x20,
+        pub pages: crate::Ptr = 56 | 0x20,
+        pub lcid: u32 = 64 | 0x24,
+        pub initial_property: i32 = 68 | 0x28,
     }
 }
