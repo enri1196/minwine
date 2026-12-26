@@ -3,7 +3,7 @@
 //! `exports.def`.
 //!
 //! Each import gets a safe wrapper of the same name: the arguments are
-//! integers and guest pointers (numbers). On a host `cargo check` there is
+//! integers, handles and guest pointers. On a host `cargo check` there is
 //! nothing to link, so the wrappers are compiled to a fail-fast there.
 
 guest_common::imports! { "minwine_ntdll", raw_ntdll;
@@ -12,48 +12,113 @@ guest_common::imports! { "minwine_ntdll", raw_ntdll;
 }
 
 guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
-    fn CreateFileW(name: Ptr, access: u32, share: u32, sa: Ptr, disposition: u32, flags: u32, template: SPtr) -> u64;
-    fn GetFileSizeEx(file: SPtr, size: Ptr) -> u32;
-    fn ReadFile(file: SPtr, buffer: Ptr, len: u32, read: Ptr, overlapped: Ptr) -> u32;
-    fn CloseHandle(handle: SPtr) -> u32;
-    fn WideCharToMultiByte(cp: u32, flags: u32, wide: Ptr, n: i32, out: Ptr, cb: i32, default: Ptr, used: Ptr) -> i32;
-    fn MultiByteToWideChar(cp: u32, flags: u32, s: Ptr, n: i32, wide: Ptr, cch: i32) -> i32;
-    fn RegOpenKeyExW(key: SPtr, sub: Ptr, options: u32, access: u32, out: Ptr) -> u32;
-    fn RegEnumKeyExW(key: SPtr, index: u32, name: Ptr, cch: Ptr, reserved: Ptr, class: Ptr, cch_class: Ptr, time: Ptr) -> u32;
-    fn RegQueryValueExW(key: SPtr, name: Ptr, reserved: Ptr, ty: Ptr, data: Ptr, cb: Ptr) -> u32;
-    fn RegCloseKey(key: SPtr) -> u32;
-    fn GetSystemTimeAsFileTime(out: Ptr) -> ();
+    fn CreateFileW(
+        name: (crate::ptr::GuestPtr<u16>), access: u32, share: u32, sa: Ptr, disposition: u32, flags: u32,
+        template: (crate::handle::Handle),
+    ) -> u64;
+    fn GetFileSizeEx(file: (crate::handle::Handle), size: (crate::ptr::GuestPtr<u64>)) -> u32;
+    fn ReadFile(
+        file: (crate::handle::Handle), buffer: (crate::ptr::GuestPtr<u8>), len: u32,
+        read: (crate::ptr::GuestPtr<u32>), overlapped: Ptr,
+    ) -> u32;
+    fn CloseHandle(handle: (crate::handle::Handle)) -> u32;
+    fn WideCharToMultiByte(
+        cp: u32, flags: u32, wide: (crate::ptr::GuestPtr<u16>), n: i32, out: (crate::ptr::GuestPtr<u8>), cb: i32,
+        default: (crate::ptr::GuestPtr<u8>), used: (crate::ptr::GuestPtr<u32>),
+    ) -> i32;
+    fn MultiByteToWideChar(
+        cp: u32, flags: u32, s: (crate::ptr::GuestPtr<u8>), n: i32, wide: (crate::ptr::GuestPtr<u16>), cch: i32,
+    ) -> i32;
+    fn RegOpenKeyExW(
+        key: (crate::handle::Handle), sub: (crate::ptr::GuestPtr<u16>), options: u32, access: u32,
+        out: (crate::ptr::GuestPtr<crate::handle::Handle>),
+    ) -> u32;
+    fn RegEnumKeyExW(
+        key: (crate::handle::Handle), index: u32, name: (crate::ptr::GuestPtr<u16>),
+        cch: (crate::ptr::GuestPtr<u32>), reserved: Ptr, class: (crate::ptr::GuestPtr<u16>),
+        cch_class: (crate::ptr::GuestPtr<u32>), time: (crate::ptr::GuestPtr<nt_types::abi::FileTime>),
+    ) -> u32;
+    fn RegQueryValueExW(
+        key: (crate::handle::Handle), name: (crate::ptr::GuestPtr<u16>), reserved: Ptr,
+        ty: (crate::ptr::GuestPtr<u32>), data: (crate::ptr::GuestPtr<u8>), cb: (crate::ptr::GuestPtr<u32>),
+    ) -> u32;
+    fn RegCloseKey(key: (crate::handle::Handle)) -> u32;
+    fn GetSystemTimeAsFileTime(out: (crate::ptr::GuestPtr<nt_types::abi::FileTime>)) -> ();
     // D959 to D961: DPAPI's key files, secrets and output blocks.
-    fn RegGetValueW(key: SPtr, sub: Ptr, value: Ptr, flags: u32, ty: Ptr, data: Ptr, cb: Ptr) -> u32;
-    fn RegCreateKeyExW(key: SPtr, sub: Ptr, reserved: u32, class: Ptr, options: u32, access: u32, sa: Ptr, out: Ptr, disposition: Ptr) -> u32;
-    fn RegSetValueExW(key: SPtr, name: Ptr, reserved: u32, ty: u32, data: Ptr, cb: u32) -> u32;
+    fn RegGetValueW(
+        key: (crate::handle::Handle), sub: (crate::ptr::GuestPtr<u16>), value: (crate::ptr::GuestPtr<u16>), flags: u32,
+        ty: (crate::ptr::GuestPtr<u32>), data: (crate::ptr::GuestPtr<u16>), cb: (crate::ptr::GuestPtr<u32>),
+    ) -> u32;
+    fn RegCreateKeyExW(
+        key: (crate::handle::Handle), sub: (crate::ptr::GuestPtr<u16>), reserved: u32,
+        class: (crate::ptr::GuestPtr<u16>), options: u32, access: u32, sa: Ptr,
+        out: (crate::ptr::GuestPtr<crate::handle::Handle>), disposition: (crate::ptr::GuestPtr<u32>),
+    ) -> u32;
+    fn RegSetValueExW(
+        key: (crate::handle::Handle), name: (crate::ptr::GuestPtr<u16>), reserved: u32, ty: u32,
+        data: (crate::ptr::GuestPtr<u8>), cb: u32,
+    ) -> u32;
     fn Sleep(ms: u32) -> ();
-    fn CreateDirectoryW(path: Ptr, sa: Ptr) -> u32;
-    fn WriteFile(file: SPtr, buffer: Ptr, len: u32, written: Ptr, overlapped: Ptr) -> u32;
-    fn FlushFileBuffers(file: SPtr) -> u32;
-    fn DeleteFileW(path: Ptr) -> u32;
-    fn MoveFileExW(from: Ptr, to: Ptr, flags: u32) -> u32;
+    fn CreateDirectoryW(path: (crate::ptr::GuestPtr<u16>), sa: Ptr) -> u32;
+    fn WriteFile(
+        file: (crate::handle::Handle), buffer: (crate::ptr::GuestPtr<u8>), len: u32,
+        written: (crate::ptr::GuestPtr<u32>), overlapped: Ptr,
+    ) -> u32;
+    fn FlushFileBuffers(file: (crate::handle::Handle)) -> u32;
+    fn DeleteFileW(path: (crate::ptr::GuestPtr<u16>)) -> u32;
+    fn MoveFileExW(from: (crate::ptr::GuestPtr<u16>), to: (crate::ptr::GuestPtr<u16>), flags: u32) -> u32;
     fn LocalAlloc(flags: u32, bytes: Ptr) -> u64;
     fn LocalFree(mem: Ptr) -> u64;
-    fn OpenProcessToken(process: SPtr, access: u32, token: Ptr) -> u32;
-    fn GetTokenInformation(token: SPtr, class: u32, info: Ptr, len: u32, ret: Ptr) -> u32;
-    fn GetSystemDirectoryW(buffer: Ptr, size: u32) -> u32;
+    fn OpenProcessToken(
+        process: (crate::handle::Handle), access: u32, token: (crate::ptr::GuestPtr<crate::handle::Handle>),
+    ) -> u32;
+    fn GetTokenInformation(
+        token: (crate::handle::Handle), class: u32, info: (crate::ptr::GuestPtr<u8>), len: u32,
+        ret: (crate::ptr::GuestPtr<u32>),
+    ) -> u32;
+    fn GetSystemDirectoryW(buffer: (crate::ptr::GuestPtr<u16>), size: u32) -> u32;
 }
 
 guest_common::imports! { "minwine_bcrypt", raw_bcrypt;
-    fn BCryptCreateHash(alg: Ptr, out: Ptr, object: Ptr, cb_object: u32, secret: Ptr, cb_secret: u32, flags: u32) -> u32;
-    fn BCryptHashData(hash: Ptr, data: Ptr, len: u32, flags: u32) -> u32;
-    fn BCryptFinishHash(hash: Ptr, out: Ptr, len: u32, flags: u32) -> u32;
-    fn BCryptDestroyHash(hash: Ptr) -> u32;
-    fn BCryptImportKeyPair(alg: Ptr, import: Ptr, blob_type: Ptr, key: Ptr, input: Ptr, len: u32, flags: u32) -> u32;
-    fn BCryptVerifySignature(key: Ptr, padding: Ptr, hash: Ptr, cb_hash: u32, sig: Ptr, cb_sig: u32, flags: u32) -> u32;
-    fn BCryptDestroyKey(key: Ptr) -> u32;
-    fn BCryptGenRandom(alg: Ptr, buffer: Ptr, len: u32, flags: u32) -> u32;
+    fn BCryptCreateHash(
+        alg: (crate::handle::HBcryptAlg), out: (crate::ptr::GuestPtr<crate::handle::HBcryptHash>),
+        object: (crate::ptr::GuestPtr<u8>), cb_object: u32, secret: (crate::ptr::GuestPtr<u8>), cb_secret: u32,
+        flags: u32,
+    ) -> u32;
+    fn BCryptHashData(
+        hash: (crate::handle::HBcryptHash), data: (crate::ptr::GuestPtr<u8>), len: u32, flags: u32,
+    ) -> u32;
+    fn BCryptFinishHash(
+        hash: (crate::handle::HBcryptHash), out: (crate::ptr::GuestPtr<u8>), len: u32, flags: u32,
+    ) -> u32;
+    fn BCryptDestroyHash(hash: (crate::handle::HBcryptHash)) -> u32;
+    fn BCryptImportKeyPair(
+        alg: (crate::handle::HBcryptAlg), import: (crate::handle::HBcryptKey), blob_type: (crate::ptr::GuestPtr<u16>),
+        key: (crate::ptr::GuestPtr<crate::handle::HBcryptKey>), input: (crate::ptr::GuestPtr<u8>), len: u32,
+        flags: u32,
+    ) -> u32;
+    fn BCryptVerifySignature(
+        key: (crate::handle::HBcryptKey), padding: Ptr, hash: (crate::ptr::GuestPtr<u8>), cb_hash: u32,
+        sig: (crate::ptr::GuestPtr<u8>), cb_sig: u32, flags: u32,
+    ) -> u32;
+    fn BCryptDestroyKey(key: (crate::handle::HBcryptKey)) -> u32;
+    fn BCryptGenRandom(
+        alg: (crate::handle::HBcryptAlg), buffer: (crate::ptr::GuestPtr<u8>), len: u32, flags: u32,
+    ) -> u32;
     // D1027: CryptHashCertificate2's algorithm by name.
-    fn BCryptOpenAlgorithmProvider(out: Ptr, alg_id: Ptr, implementation: Ptr, flags: u32) -> u32;
-    fn BCryptGetProperty(object: Ptr, property: Ptr, out: Ptr, cb: u32, result: Ptr, flags: u32) -> u32;
-    fn BCryptCloseAlgorithmProvider(alg: Ptr, flags: u32) -> u32;
-    fn BCryptHash(alg: Ptr, secret: Ptr, cb_secret: u32, input: Ptr, cb_input: u32, out: Ptr, cb_out: u32) -> u32;
+    fn BCryptOpenAlgorithmProvider(
+        out: (crate::ptr::GuestPtr<crate::handle::HBcryptAlg>), alg_id: (crate::ptr::GuestPtr<u16>),
+        implementation: (crate::ptr::GuestPtr<u16>), flags: u32,
+    ) -> u32;
+    fn BCryptGetProperty(
+        object: (crate::handle::HBcryptAlg), property: (crate::ptr::GuestPtr<u16>), out: (crate::ptr::GuestPtr<u32>),
+        cb: u32, result: (crate::ptr::GuestPtr<u32>), flags: u32,
+    ) -> u32;
+    fn BCryptCloseAlgorithmProvider(alg: (crate::handle::HBcryptAlg), flags: u32) -> u32;
+    fn BCryptHash(
+        alg: (crate::handle::HBcryptAlg), secret: (crate::ptr::GuestPtr<u8>), cb_secret: u32,
+        input: (crate::ptr::GuestPtr<u8>), cb_input: u32, out: (crate::ptr::GuestPtr<u8>), cb_out: u32,
+    ) -> u32;
 }
 
 guest_common::process_heap!(RtlAllocateHeap, RtlFreeHeap);

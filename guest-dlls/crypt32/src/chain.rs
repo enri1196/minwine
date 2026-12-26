@@ -12,8 +12,6 @@
 
 use alloc::boxed::Box;
 use alloc::vec::Vec;
-use nt_types::Ptr;
-use nt_types::SPtr;
 use nt_types::wide;
 
 use certs::cert::Cert;
@@ -25,15 +23,17 @@ use certs::layout::{
 use certs::policy;
 use certs::roots::{self, Anchor, Usages};
 use certs::status;
-use guest_common::handles::Table;
-use guest_common::ptr::{self, GuestPtr, addr_of};
-use nt_types::abi::Plain;
+use guest_common::field;
+use guest_common::handles::HandleTable;
+use nt_types::abi::{CertContext, FileTime, Plain};
 
-use crate::imports::{self as k, HeapBlock, ProcessHeap};
+use crate::context::{CertRef, Context};
+use crate::handle::{HCertChainEngine, HCertStore};
+use crate::imports::{HeapBlock, ProcessHeap};
+use crate::ptr::{self, GuestPtr, read_struct, read_text};
 use crate::write::create_context;
 use crate::{
-    Bcrypt, CURRENT_USER, Entry, LOCAL_MACHINE, STORES, context_cert, copy_slice, fail, release, system_store,
-    wide_name,
+    Bcrypt, CURRENT_USER, Entry, LOCAL_MACHINE, STORES, answer, copy_slice, fail, now, system_store, wide_name,
 };
 
 const HCCE_LOCAL_MACHINE: u64 = 1;
@@ -59,10 +59,10 @@ struct Engine {
     others: Vec<Entry, ProcessHeap>,
 }
 
-static ENGINES: Table<Box<Engine, ProcessHeap>, 32> = Table::new();
+static ENGINES: HandleTable<Box<Engine, ProcessHeap>, 32, HCertChainEngine> = HandleTable::new();
 
-/// Chain blocks handed out, by their `CERT_CHAIN_CONTEXT` address.
-static CHAINS: Table<HeapBlock, 256> = Table::new();
+/// Chain blocks handed out, by their `CERT_CHAIN_CONTEXT`.
+static CHAINS: HandleTable<HeapBlock, 256, GuestPtr<CertChainContext>> = HandleTable::new();
 
 type Entries = Vec<Entry, ProcessHeap>;
 
@@ -74,25 +74,20 @@ fn entries() -> Entries {
 fn append(out: &mut Entries, src: &[Entry]) -> Option<()> {
     out.try_reserve(src.len()).ok()?;
     for e in src {
-        let mut props = Vec::new_in(ProcessHeap::new());
-        props.try_reserve_exact(e.props.len()).ok()?;
-        for (id, v) in &e.props {
-            props.push((*id, copy_slice(v)?));
-        }
-        out.push(Entry { cert: copy_slice(&e.cert)?, props, gone: e.gone });
+        out.push(Entry { cert: copy_slice(&e.cert)?, props: e.copy_props()?, gone: e.gone });
     }
     Some(())
 }
 
-/// The live certificates of store `h`, copied: `None` if `h` is no store
-/// (`Some(None)` without memory).
-fn store_entries(h: u64) -> Option<Option<Entries>> {
-    STORES.with(h, |s| {
-        let mut out = entries();
-        append(&mut out, &s.certs)?;
-        out.retain(|e| !e.gone);
-        Some(out)
-    })
+/// The live certificates of store `h`, copied: `E_INVALIDARG` if `h` is no
+/// store.
+fn store_entries(h: HCertStore) -> Result<Entries, u32> {
+    let mut stores = STORES.lock();
+    let s = stores.get(h).ok_or(status::E_INVALIDARG)?;
+    let mut out = entries();
+    append(&mut out, &s.certs).ok_or(status::ERROR_NOT_ENOUGH_MEMORY)?;
+    out.retain(|e| !e.gone);
+    Ok(out)
 }
 
 /// The system store `name` (ASCII) at `location`.
@@ -129,84 +124,70 @@ fn default_engine(location: u32) -> Engine {
 /// A `cbSize` below Windows 7's first form, a NULL argument or a handle
 /// that is no store is `E_INVALIDARG` (inferred).
 #[unsafe(no_mangle)]
-pub extern "system" fn CertCreateCertificateChainEngine(config: Ptr, out: Ptr) -> i32 {
-    let config = nt_types::wide(config);
-    let out = nt_types::wide(out);
-    if config == 0 || out == 0 {
+pub extern "system" fn CertCreateCertificateChainEngine(
+    config: GuestPtr<CertChainEngineConfig>,
+    out: GuestPtr<HCertChainEngine>,
+) -> i32 {
+    if config.is_null() || out.is_null() {
         return fail(status::E_INVALIDARG, 0);
     }
+    answer(create_engine(config).map(|engine| out.write(engine)))
+}
+
+fn create_engine(config: GuestPtr<CertChainEngineConfig>) -> Result<HCertChainEngine, u32> {
     let mut raw = [0u8; CertChainEngineConfig::SIZE];
-    let cb = GuestPtr::<u32>::new(config).read();
+    let cb = field!(config, CertChainEngineConfig.cb_size).read();
     if cb < ENGINE_CONFIG_V1 {
-        return fail(status::E_INVALIDARG, 0);
+        return Err(status::E_INVALIDARG);
     }
     let n = (cb as usize).min(raw.len());
-    ptr::read_bytes_into(GuestPtr::new(config), &mut raw[..n]);
-    let Some(c) = CertChainEngineConfig::read_from(&raw) else { return fail(status::E_INVALIDARG, 0) };
+    ptr::read_bytes_into(config.cast(), &mut raw[..n]);
+    let c = CertChainEngineConfig::read_from(&raw).ok_or(status::E_INVALIDARG)?;
     let location = if c.dw_flags & CERT_CHAIN_USE_LOCAL_MACHINE_STORE != 0 { LOCAL_MACHINE } else { CURRENT_USER };
-    let from = |h: u64| match store_entries(h) {
-        None => Err(status::E_INVALIDARG),
-        Some(None) => Err(status::ERROR_NOT_ENOUGH_MEMORY),
-        Some(Some(e)) => Ok(e),
-    };
-    let made = (|| -> Result<Engine, u32> {
-        let mut e = default_engine(location);
-        if c.h_exclusive_root != 0 {
-            e.roots = from(nt_types::wide(c.h_exclusive_root))?;
-            e.exclusive = true;
-        } else if c.h_restricted_root != 0 {
-            let restricted = from(nt_types::wide(c.h_restricted_root))?;
-            e.roots.retain(|r| restricted.iter().any(|x| x.cert == r.cert));
-        }
-        if c.h_restricted_other != 0 {
-            e.others = from(nt_types::wide(c.h_restricted_other))?;
-        }
-        for i in 0..c.c_additional_store.min(64) as u64 {
-            let h = ptr::read_ptr(wide(c.rgh_additional_store) + ptr::PTR_BYTES * i);
-            let add = from(h)?;
-            append(&mut e.others, &add).ok_or(status::ERROR_NOT_ENOUGH_MEMORY)?;
-        }
-        Ok(e)
-    })();
-    let e = match made {
-        Ok(e) => e,
-        Err(err) => return fail(err, 0),
-    };
-    let Ok(b) = guest_common::try_box!(e, ProcessHeap::new()) else { return fail(status::ERROR_NOT_ENOUGH_MEMORY, 0) };
-    match ENGINES.insert(b) {
-        Ok(h) => {
-            ptr::write_ptr(out, h);
-            1
-        }
-        Err(_) => fail(status::ERROR_NOT_ENOUGH_MEMORY, 0),
+    let from = |h| store_entries(HCertStore::from_wide(wide(h)));
+    let mut e = default_engine(location);
+    if c.h_exclusive_root != 0 {
+        e.roots = from(c.h_exclusive_root)?;
+        e.exclusive = true;
+    } else if c.h_restricted_root != 0 {
+        let restricted = from(c.h_restricted_root)?;
+        e.roots.retain(|r| restricted.iter().any(|x| x.cert == r.cert));
     }
+    if c.h_restricted_other != 0 {
+        e.others = from(c.h_restricted_other)?;
+    }
+    let additional = GuestPtr::<HCertStore>::new(wide(c.rgh_additional_store));
+    for i in 0..c.c_additional_store.min(64) as usize {
+        let add = store_entries(additional.add(i).read())?;
+        append(&mut e.others, &add).ok_or(status::ERROR_NOT_ENOUGH_MEMORY)?;
+    }
+    let b = guest_common::try_box!(e, ProcessHeap::new()).map_err(|_| status::ERROR_NOT_ENOUGH_MEMORY)?;
+    ENGINES.insert(b).map_err(|_| status::ERROR_NOT_ENOUGH_MEMORY)
 }
 
 /// `VOID CertFreeCertificateChainEngine(HCERTCHAINENGINE hChainEngine)`:
 /// the default engines and a handle that is no engine are left alone.
 #[unsafe(no_mangle)]
-pub extern "system" fn CertFreeCertificateChainEngine(engine: SPtr) {
-    let engine = nt_types::wide_s(engine);
-    if engine > HCCE_SERIAL_LOCAL_MACHINE {
+pub extern "system" fn CertFreeCertificateChainEngine(engine: HCertChainEngine) {
+    if engine.wide() > HCCE_SERIAL_LOCAL_MACHINE {
         drop(ENGINES.remove(engine));
     }
 }
 
 /// Engine `h`'s certificates, copied: `None` if `h` is no engine.
-fn engine_of(h: u64) -> Option<Engine> {
-    match h {
-        0 => Some(default_engine(CURRENT_USER)),
-        HCCE_LOCAL_MACHINE | HCCE_SERIAL_LOCAL_MACHINE => Some(default_engine(LOCAL_MACHINE)),
-        _ => ENGINES
-            .with(h, |e| {
-                let mut roots = entries();
-                let mut others = entries();
-                append(&mut roots, &e.roots)?;
-                append(&mut others, &e.others)?;
-                Some(Engine { roots, exclusive: e.exclusive, others })
-            })
-            .flatten(),
+fn engine_of(h: HCertChainEngine) -> Option<Engine> {
+    match h.wide() {
+        0 => return Some(default_engine(CURRENT_USER)),
+        HCCE_LOCAL_MACHINE | HCCE_SERIAL_LOCAL_MACHINE => return Some(default_engine(LOCAL_MACHINE)),
+        _ => {}
     }
+    let mut roots = entries();
+    let mut others = entries();
+    let mut engines = ENGINES.lock();
+    let e = engines.get(h)?;
+    append(&mut roots, &e.roots)?;
+    append(&mut others, &e.others)?;
+    Some(Engine { roots, exclusive: e.exclusive, others })
 }
 
 /// A trusted root of a root store's entry: all usages, or its
@@ -237,30 +218,20 @@ fn requested(
     if n > MAX_USAGES || (n != 0 && head.rgpsz_usage_identifier == 0) {
         return Err(status::E_INVALIDARG);
     }
+    let usages = GuestPtr::<GuestPtr<u8>>::new(wide(head.rgpsz_usage_identifier));
     for i in 0..n {
-        let p = ptr::read_ptr(wide(head.rgpsz_usage_identifier) + ptr::PTR_BYTES * i as u64);
-        if p == 0 {
+        let p = usages.add(i).read();
+        if p.is_null() {
             return Err(status::E_INVALIDARG);
         }
-        let len = ptr::strlen(p).min(63);
         let mut dotted = [0u8; 63];
-        ptr::read_bytes_into(GuestPtr::new(p), &mut dotted[..len]);
         let mut buf = [0u8; 64];
-        let Some(o) = certs::name::encode_dotted(&dotted[..len], &mut buf) else { return Err(status::E_INVALIDARG) };
+        let o = certs::name::encode_dotted(read_text(p, &mut dotted), &mut buf).ok_or(status::E_INVALIDARG)?;
         let l = o.len();
         bufs[i][..l].copy_from_slice(o);
         lens[i] = l;
     }
     Ok((or, n))
-}
-
-/// Release the contexts a chain holds.
-fn release_all(ctxs: &[u64]) {
-    for &c in ctxs {
-        if c != 0 {
-            release(c);
-        }
-    }
 }
 
 /// `BOOL CertGetCertificateChain(HCERTCHAINENGINE hChainEngine,
@@ -279,66 +250,52 @@ fn release_all(ctxs: &[u64]) {
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn CertGetCertificateChain(
-    engine: SPtr,
-    ctx: Ptr,
-    time: Ptr,
-    additional: Ptr,
-    para: Ptr,
+    engine: HCertChainEngine,
+    ctx: GuestPtr<CertContext>,
+    time: GuestPtr<FileTime>,
+    additional: HCertStore,
+    para: GuestPtr<CertChainParaHead>,
     flags: u32,
-    reserved: Ptr,
-    out: Ptr,
+    reserved: GuestPtr<u8>,
+    out: GuestPtr<GuestPtr<CertChainContext>>,
 ) -> i32 {
-    let engine = nt_types::wide_s(engine);
-    let ctx = nt_types::wide(ctx);
-    let time = nt_types::wide(time);
-    let additional = nt_types::wide(additional);
-    let para = nt_types::wide(para);
-    let reserved = nt_types::wide(reserved);
-    let out = nt_types::wide(out);
-    if out == 0 || ctx == 0 || para == 0 || reserved != 0 {
+    if out.is_null() || ctx.is_null() || para.is_null() || !reserved.is_null() {
         return fail(status::E_INVALIDARG, 0);
     }
-    ptr::write_ptr(out, 0);
-    let mut raw = [0u8; CertChainParaHead::SIZE];
-    let cb = GuestPtr::<u32>::new(para).read();
-    if (cb as usize) < CertChainParaHead::SIZE {
-        return fail(status::E_INVALIDARG, 0);
+    out.write(GuestPtr::null());
+    answer(chain_of(engine, ctx, time, additional, para, flags).map(|chain| out.write(chain)))
+}
+
+/// `CertGetCertificateChain`'s chain, its arguments checked for NULL.
+fn chain_of(
+    engine: HCertChainEngine,
+    ctx: GuestPtr<CertContext>,
+    time: GuestPtr<FileTime>,
+    additional: HCertStore,
+    para: GuestPtr<CertChainParaHead>,
+    flags: u32,
+) -> Result<GuestPtr<CertChainContext>, u32> {
+    const NO_MEMORY: u32 = status::ERROR_NOT_ENOUGH_MEMORY;
+    if (field!(para, CertChainParaHead.cb_size).read() as usize) < CertChainParaHead::SIZE {
+        return Err(status::E_INVALIDARG);
     }
-    ptr::read_bytes_into(GuestPtr::new(para), &mut raw);
-    let Some(head) = CertChainParaHead::read_from(&raw) else { return fail(status::E_INVALIDARG, 0) };
+    let head = read_struct(para).ok_or(status::E_INVALIDARG)?;
     let mut bufs = [[0u8; 64]; MAX_USAGES];
     let mut lens = [0usize; MAX_USAGES];
-    let (or, n_usages) = match requested(&head, &mut bufs, &mut lens) {
-        Ok(r) => r,
-        Err(e) => return fail(e, 0),
-    };
+    let (or, n_usages) = requested(&head, &mut bufs, &mut lens)?;
     let wanted_store: [&[u8]; MAX_USAGES] = core::array::from_fn(|i| &bufs[i][..lens[i]]);
     let wanted = &wanted_store[..n_usages];
-    let Some(eng) = engine_of(engine) else { return fail(status::E_INVALIDARG, 0) };
-    let Some(der) = context_cert(ctx) else { return fail(status::E_INVALIDARG, 0) };
-    let Ok(leaf) = Cert::parse(&der) else { return fail(status::CRYPT_E_ASN1_BADTAG, 0) };
-    let extra = if additional == 0 {
-        entries()
-    } else {
-        match store_entries(additional) {
-            None => return fail(status::E_INVALIDARG, 0),
-            Some(None) => return fail(status::ERROR_NOT_ENOUGH_MEMORY, 0),
-            Some(Some(e)) => e,
-        }
-    };
-    let ft = if time != 0 {
-        GuestPtr::<u64>::new(time).read()
-    } else {
-        let mut ft = 0u64;
-        k::GetSystemTimeAsFileTime(addr_of(&mut ft));
-        ft
-    };
+    let eng = engine_of(engine).ok_or(status::E_INVALIDARG)?;
+    let der = ctx.certificate().ok_or(status::E_INVALIDARG)?;
+    let leaf = Cert::parse(&der).map_err(|_| status::CRYPT_E_ASN1_BADTAG)?;
+    let extra = if additional.is_null() { entries() } else { store_entries(additional)? };
+    let time = if time.is_null() { now() } else { time.read() };
     let mut anchors: Vec<Anchor<'_>, ProcessHeap> = Vec::new_in(ProcessHeap::new());
     let mut bag: Vec<Cert<'_>, ProcessHeap> = Vec::new_in(ProcessHeap::new());
     if anchors.try_reserve(eng.roots.len() + roots::PINNED.len()).is_err()
         || bag.try_reserve(extra.len() + eng.others.len()).is_err()
     {
-        return fail(status::ERROR_NOT_ENOUGH_MEMORY, 0);
+        return Err(NO_MEMORY);
     }
     anchors.extend(eng.roots.iter().filter_map(anchor_of));
     if !eng.exclusive {
@@ -348,7 +305,7 @@ pub extern "system" fn CertGetCertificateChain(
     }
     bag.extend(extra.iter().chain(eng.others.iter()).filter_map(|e| Cert::parse(&e.cert).ok()));
     let mut cng = certs::bcrypt::Cng::<Bcrypt>::new();
-    let want = Want { time: certs::asn1::unix_of_filetime(ft), purpose: None };
+    let want = Want { time: certs::asn1::unix_of_filetime(time.ticks()), purpose: None };
     let mut built = chain::build(&mut cng, &leaf, bag.iter().copied(), &anchors, want);
     policy::apply_usage(&mut built, wanted, or);
     policy::apply_revocation(&mut built, flags);
@@ -358,13 +315,11 @@ pub extern "system" fn CertGetCertificateChain(
     }
     // The elements' contexts: the leaf's own, the rest made with their
     // store entries' properties (a root's usage list).
-    let mut ctxs: Vec<u64, ProcessHeap> = Vec::new_in(ProcessHeap::new());
-    if ctxs.try_reserve_exact(n).is_err() {
-        return fail(status::ERROR_NOT_ENOUGH_MEMORY, 0);
-    }
+    let mut ctxs: Vec<CertRef, ProcessHeap> = Vec::new_in(ProcessHeap::new());
+    ctxs.try_reserve_exact(n).map_err(|_| NO_MEMORY)?;
     for (i, el) in built.elements().iter().enumerate() {
         let c = if i == 0 {
-            crate::CertDuplicateCertificateContext(nt_types::narrow(ctx))
+            ctx.duplicate()
         } else {
             let props = eng
                 .roots
@@ -372,31 +327,15 @@ pub extern "system" fn CertGetCertificateChain(
                 .chain(extra.iter())
                 .chain(eng.others.iter())
                 .find(|e| e.cert.as_slice() == el.cert.raw)
-                .and_then(|e| {
-                    let mut p = Vec::new_in(ProcessHeap::new());
-                    p.try_reserve_exact(e.props.len()).ok()?;
-                    for (id, v) in &e.props {
-                        p.push((*id, copy_slice(v)?));
-                    }
-                    Some(p)
-                })
+                .and_then(Entry::copy_props)
                 .unwrap_or_else(|| Vec::new_in(ProcessHeap::new()));
-            match copy_slice(el.cert.raw).and_then(|d| create_context(d, props, None)) {
-                Some(c) => c,
-                None => {
-                    release_all(&ctxs);
-                    return fail(status::ERROR_NOT_ENOUGH_MEMORY, 0);
-                }
-            }
+            copy_slice(el.cert.raw).and_then(|d| create_context(d, props, None)).ok_or(NO_MEMORY)?
         };
         ctxs.push(c);
     }
     // Each element's application usage.
     let mut usage_lists: Vec<Option<Vec<&[u8], ProcessHeap>>, ProcessHeap> = Vec::new_in(ProcessHeap::new());
-    if usage_lists.try_reserve_exact(n).is_err() {
-        release_all(&ctxs);
-        return fail(status::ERROR_NOT_ENOUGH_MEMORY, 0);
-    }
+    usage_lists.try_reserve_exact(n).map_err(|_| NO_MEMORY)?;
     for i in 0..n {
         let mut v: Vec<&[u8], ProcessHeap> = Vec::new_in(ProcessHeap::new());
         let mut ok = true;
@@ -408,80 +347,66 @@ pub extern "system" fn CertGetCertificateChain(
             }
         });
         if !ok {
-            release_all(&ctxs);
-            return fail(status::ERROR_NOT_ENOUGH_MEMORY, 0);
+            return Err(NO_MEMORY);
         }
         usage_lists.push(some.then_some(v));
     }
     let mut items: Vec<ChainItem<'_>, ProcessHeap> = Vec::new_in(ProcessHeap::new());
-    if items.try_reserve_exact(n).is_err() {
-        release_all(&ctxs);
-        return fail(status::ERROR_NOT_ENOUGH_MEMORY, 0);
-    }
+    items.try_reserve_exact(n).map_err(|_| NO_MEMORY)?;
     for (i, el) in built.elements().iter().enumerate() {
-        items.push(ChainItem { ctx: ctxs[i], error: el.error, info: el.info, usage: usage_lists[i].as_deref() });
+        items.push(ChainItem {
+            ctx: ctxs[i].context().addr(),
+            error: el.error,
+            info: el.info,
+            usage: usage_lists[i].as_deref(),
+        });
     }
     let size = layout::chain_context_size(&items);
-    let Some(block) = HeapBlock::new(size as u64) else {
-        release_all(&ctxs);
-        return fail(status::ERROR_NOT_ENOUGH_MEMORY, 0);
-    };
-    let Some(mut buf) = crate::bytes(size) else {
-        release_all(&ctxs);
-        return fail(status::ERROR_NOT_ENOUGH_MEMORY, 0);
-    };
+    let block = HeapBlock::new(size as u64).ok_or(NO_MEMORY)?;
+    let mut buf = crate::bytes(size).ok_or(NO_MEMORY)?;
     layout::write_chain_context(&items, (built.error(), built.info()), flags, block.addr(), &mut buf);
     ptr::write_bytes(GuestPtr::new(block.addr()), &buf);
-    match CHAINS.insert(block) {
-        Ok(h) => {
-            ptr::write_ptr(out, h);
-            1
-        }
-        Err(b) => {
-            drop(b);
-            release_all(&ctxs);
-            fail(status::ERROR_NOT_ENOUGH_MEMORY, 0)
-        }
+    let chain = CHAINS.insert(block).map_err(|_| NO_MEMORY)?;
+    // The chain holds the references now.
+    for c in ctxs {
+        let _ = c.into_raw();
     }
+    Ok(chain)
 }
 
-/// The structure `T` at `addr` (its `T::SIZE` bytes, at most 96).
-pub(crate) fn read_struct<T: Plain>(addr: u64) -> Option<T> {
-    let mut raw = [0u8; 96];
-    let n = T::SIZE.min(raw.len());
-    ptr::read_bytes_into(GuestPtr::new(addr), &mut raw[..n]);
-    T::read_from(&raw[..n])
-}
-
-/// The elements of chain block `chain` (ours): each one's context and
-/// error bits.
-fn chain_elements(chain: u64, mut f: impl FnMut(usize, &CertChainElement)) {
-    let Some(c) = read_struct::<CertChainContext>(chain) else { return };
+/// The elements of `chain` (one of ours): each one's context and error bits.
+fn chain_elements(chain: GuestPtr<CertChainContext>, mut f: impl FnMut(usize, &CertChainElement)) {
+    let Some(c) = read_struct(chain) else { return };
     if c.c_chain == 0 {
         return;
     }
-    let simple_at = ptr::read_ptr(wide(c.rgp_chain));
-    let Some(simple) = read_struct::<CertSimpleChain>(simple_at) else { return };
-    for i in 0..simple.c_element as u64 {
-        let at = ptr::read_ptr(wide(simple.rgp_element) + ptr::PTR_BYTES * i);
-        if let Some(e) = read_struct::<CertChainElement>(at) {
-            f(i as usize, &e);
+    let simple = GuestPtr::<GuestPtr<CertSimpleChain>>::new(wide(c.rgp_chain)).read();
+    let Some(simple) = read_struct(simple) else { return };
+    let elements = GuestPtr::<GuestPtr<CertChainElement>>::new(wide(simple.rgp_element));
+    for i in 0..simple.c_element as usize {
+        if let Some(e) = read_struct(elements.add(i).read()) {
+            f(i, &e);
         }
     }
+}
+
+/// The context of a chain's element.
+fn context_of(e: &CertChainElement) -> GuestPtr<CertContext> {
+    GuestPtr::new(wide(e.p_cert_context))
 }
 
 /// `VOID CertFreeCertificateChain(PCCERT_CHAIN_CONTEXT pChainContext)`:
 /// the block and its elements' contexts; NULL or a chain that is not ours
 /// is left alone.
 #[unsafe(no_mangle)]
-pub extern "system" fn CertFreeCertificateChain(chain: Ptr) {
-    let chain = nt_types::wide(chain);
+pub extern "system" fn CertFreeCertificateChain(chain: GuestPtr<CertChainContext>) {
     if !CHAINS.contains(chain) {
         return;
     }
     chain_elements(chain, |_, e| {
-        if e.p_cert_context != 0 {
-            release(nt_types::wide(e.p_cert_context));
+        let ctx = context_of(e);
+        if !ctx.is_null() {
+            drop(CertRef::from_raw(ctx));
         }
     });
     drop(CHAINS.remove(chain));
@@ -499,39 +424,40 @@ pub extern "system" fn CertFreeCertificateChain(chain: Ptr) {
 /// crypt32-chain-policies`); a chain that is not ours or a NULL status
 /// `E_INVALIDARG` (inferred).
 #[unsafe(no_mangle)]
-pub extern "system" fn CertVerifyCertificateChainPolicy(oid: Ptr, chain: Ptr, para: Ptr, out: Ptr) -> i32 {
-    let oid = nt_types::wide(oid);
-    let chain = nt_types::wide(chain);
-    let para = nt_types::wide(para);
-    let out = nt_types::wide(out);
-    if out == 0 || !CHAINS.contains(chain) {
+pub extern "system" fn CertVerifyCertificateChainPolicy(
+    oid: GuestPtr<u8>,
+    chain: GuestPtr<CertChainContext>,
+    para: GuestPtr<CertChainPolicyPara>,
+    out: GuestPtr<CertChainPolicyStatus>,
+) -> i32 {
+    if out.is_null() || !CHAINS.contains(chain) {
         return fail(status::E_INVALIDARG, 0);
     }
-    let ssl = match oid {
+    let ssl = match oid.addr() {
         CERT_CHAIN_POLICY_BASE => false,
         CERT_CHAIN_POLICY_SSL => true,
         _ => return fail(status::ERROR_NOT_SUPPORTED, 0),
     };
-    let p = if para == 0 { None } else { read_struct::<CertChainPolicyPara>(para) }.unwrap_or_default();
+    let p = if para.is_null() { None } else { read_struct(para) }.unwrap_or_default();
     let mut pflags = p.dw_flags;
     let mut name_check = None;
     if ssl && p.pv_extra_policy_para != 0 {
-        let x = read_struct::<SslExtraPolicyPara>(nt_types::wide(p.pv_extra_policy_para)).unwrap_or_default();
+        let x = read_struct(GuestPtr::<SslExtraPolicyPara>::new(wide(p.pv_extra_policy_para))).unwrap_or_default();
         pflags |= policy::ssl_flags(x.fdw_checks);
         if x.dw_auth_type == AUTHTYPE_SERVER
             && x.pwsz_server_name != 0
             && x.fdw_checks & policy::ssl_checks::IGNORE_CERT_CN_INVALID == 0
             && p.dw_flags & IGNORE_INVALID_NAME == 0
         {
-            name_check = Some(x.pwsz_server_name);
+            name_check = Some(GuestPtr::<u16>::new(wide(x.pwsz_server_name)));
         }
     }
     let mut errors = [0u32; 16];
     let mut n = 0usize;
-    let mut leaf_ctx = 0u64;
+    let mut leaf_ctx = GuestPtr::null();
     chain_elements(chain, |i, e| {
         if i == 0 {
-            leaf_ctx = nt_types::wide(e.p_cert_context);
+            leaf_ctx = context_of(e);
         }
         if n < errors.len() {
             errors[n] = e.error_status;
@@ -542,8 +468,8 @@ pub extern "system" fn CertVerifyCertificateChainPolicy(oid: Ptr, chain: Ptr, pa
     if verdict.is_none()
         && let Some(server) = name_check
     {
-        let name = wide_name(nt_types::wide(server));
-        let der = context_cert(leaf_ctx);
+        let name = wide_name(server);
+        let der = leaf_ctx.certificate();
         let matched = match (name, der.as_deref().map(Cert::parse)) {
             (Some(nm), Some(Ok(c))) => policy::ssl_name_matches(&c, &nm),
             _ => false,
@@ -558,9 +484,8 @@ pub extern "system" fn CertVerifyCertificateChainPolicy(oid: Ptr, chain: Ptr, pa
     };
     // `CERT_CHAIN_POLICY_STATUS`'s `dwError`, `lChainIndex` and
     // `lElementIndex`; `cbSize` and `pvExtraPolicyStatus` are the caller's.
-    let st = GuestPtr::<CertChainPolicyStatus>::new(out);
-    guest_common::field!(st, CertChainPolicyStatus.dw_error).write(err);
-    guest_common::field!(st, CertChainPolicyStatus.l_chain_index).write(ci);
-    guest_common::field!(st, CertChainPolicyStatus.l_element_index).write(ei);
+    field!(out, CertChainPolicyStatus.dw_error).write(err);
+    field!(out, CertChainPolicyStatus.l_chain_index).write(ci);
+    field!(out, CertChainPolicyStatus.l_element_index).write(ei);
     1
 }

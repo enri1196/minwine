@@ -3,40 +3,8 @@
 //! gave: nothing says that it names something until its table is asked.
 
 pub use guest_common::handle::HModule;
-use nt_types::{Ptr, narrow, wide};
 
-/// Declares handle types: pointer-sized, compared by value, 0 by default.
-macro_rules! handles {
-    ($( $(#[$doc:meta])* $name:ident; )*) => { $(
-        $(#[$doc])*
-        #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-        #[repr(transparent)]
-        pub struct $name(Ptr);
-
-        impl $name {
-            pub const NULL: $name = $name(0);
-
-            /// A handle in the `u64` form of the imports and `crates/winmm`.
-            pub const fn from_wide(h: u64) -> $name {
-                $name(narrow(h))
-            }
-
-            /// The `u64` form.
-            pub const fn wide(self) -> u64 {
-                wide(self.0)
-            }
-
-            pub const fn is_null(self) -> bool {
-                self.0 == 0
-            }
-        }
-
-        #[cfg(target_arch = "x86")]
-        impl crate::ptr::Arg32 for $name {}
-    )* };
-}
-
-handles! {
+guest_common::handle_types! {
     /// `HWAVEOUT`: an open stream, by the address of its block. Most
     /// functions that take one take a device's number in its place.
     HWaveOut;

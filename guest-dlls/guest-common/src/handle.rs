@@ -1,5 +1,6 @@
 //! [`Handle`]: a kernel object's handle as a type of its own (D1336), and
-//! [`HModule`], a loaded module's (D1339).
+//! [`HModule`], a loaded module's (D1339). [`handle_types!`](crate::handle_types)
+//! declares a DLL's own handles (D1340).
 
 use nt_types::{Ptr, SPtr, narrow, wide, wide_s};
 
@@ -67,3 +68,50 @@ impl HModule {
 
 #[cfg(target_arch = "x86")]
 impl crate::ptr::Arg32 for HModule {}
+
+/// `handle_types! { /// doc  HName; … }`: a type for each kind of handle a
+/// DLL hands out or passes on that is not a kernel object's: pointer-sized,
+/// compared by value, NULL by default. A value of one is what the program or
+/// an import gave: nothing says that it names something until its table is
+/// asked. To read or write one through a `GuestPtr`, implement `Pod` for it
+/// in the DLL's `ptr.rs`.
+#[macro_export]
+macro_rules! handle_types {
+    ($( $(#[$doc:meta])* $name:ident; )*) => { $(
+        $(#[$doc])*
+        #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+        #[repr(transparent)]
+        pub struct $name(::nt_types::Ptr);
+
+        impl $name {
+            pub const NULL: $name = $name(0);
+
+            /// A handle in the `u64` form of the imports and the host crates.
+            pub const fn from_wide(h: u64) -> $name {
+                $name(::nt_types::narrow(h))
+            }
+
+            /// The `u64` form.
+            pub const fn wide(self) -> u64 {
+                ::nt_types::wide(self.0)
+            }
+
+            pub const fn is_null(self) -> bool {
+                self.0 == 0
+            }
+        }
+
+        impl $crate::handles::Key for $name {
+            fn from_wide(h: u64) -> $name {
+                $name::from_wide(h)
+            }
+
+            fn wide(self) -> u64 {
+                $name::wide(self)
+            }
+        }
+
+        #[cfg(target_arch = "x86")]
+        impl $crate::ptr::Arg32 for $name {}
+    )* };
+}

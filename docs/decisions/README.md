@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-1240 entries: 1227 active, 13 superseded.
+1241 entries: 1228 active, 13 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -1265,5 +1265,6 @@ is in `claude.md`, section "Decisions".
 | D1337 | M11: atomic words in guest objects have types, and xaudio2_9 is typed (amends D1334) | active | M11 | — | — | [D1337-m11-atomic-words-in-guest-objects-have-types-and-xaudio2-9-is-typed-amends-d1334.md](D1337-m11-atomic-words-in-guest-objects-have-types-and-xaudio2-9-is-typed-amends-d1334.md) |
 | D1338 | M11: winmm is typed, its tables are statics and its worker takes closures (amends D505) | active | M11 | — | — | [D1338-m11-winmm-is-typed-its-tables-are-statics-and-its-worker-takes-closures-amends-d505.md](D1338-m11-winmm-is-typed-its-tables-are-statics-and-its-worker-takes-closures-amends-d505.md) |
 | D1339 | M11: dinput and dinput8 are typed, and HMODULE is shared | active | M11 | — | — | [D1339-m11-dinput-and-dinput8-are-typed-and-hmodule-is-shared.md](D1339-m11-dinput-and-dinput8-are-typed-and-hmodule-is-shared.md) |
+| D1340 | M11: crypt32 is typed, and its tables lock in the open | active | M11 | — | — | [D1340-m11-crypt32-is-typed-and-its-tables-lock-in-the-open.md](D1340-m11-crypt32-is-typed-and-its-tables-lock-in-the-open.md) |
 
 <!-- index:end -->

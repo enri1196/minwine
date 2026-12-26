@@ -12,10 +12,12 @@
 //! it while another thread uses it. Nothing here turns a guest value back
 //! into a pointer.
 
+use core::marker::PhantomData;
 use core::ops::Deref;
 
 use crate::heap::{Block, Family};
-use crate::sync::SpinLock;
+use crate::ptr::GuestPtr;
+use crate::sync::{SpinGuard, SpinLock};
 
 /// An owner of an object at a stable address, which is its handle.
 pub trait Owner {
@@ -102,5 +104,92 @@ impl<O: Owner, const N: usize> Table<O, N> {
         let mut slots = self.slots.lock();
         let i = Self::slot(&slots, h)?;
         slots[i].take()
+    }
+}
+
+/// What a [`HandleTable`]'s handles are to the DLL: a type of
+/// [`handle_types!`](crate::handle_types), or a `GuestPtr` to the block that
+/// the program reads through its handle.
+pub trait Key: Copy {
+    fn from_wide(h: u64) -> Self;
+    fn wide(self) -> u64;
+}
+
+impl<T> Key for GuestPtr<T> {
+    fn from_wide(h: u64) -> GuestPtr<T> {
+        GuestPtr::new(h)
+    }
+
+    fn wide(self) -> u64 {
+        self.addr()
+    }
+}
+
+/// A [`Table`] whose handles are of the type `H`, and which is locked in the
+/// open: `let mut stores = STORES.lock();`, then `stores.get(store)` (D1340).
+pub struct HandleTable<O, const N: usize, H> {
+    table: Table<O, N>,
+    handle: PhantomData<fn(H) -> H>,
+}
+
+impl<O, const N: usize, H> core::fmt::Debug for HandleTable<O, N, H> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str("handles::HandleTable")
+    }
+}
+
+impl<O, const N: usize, H> Default for HandleTable<O, N, H> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl<O, const N: usize, H> HandleTable<O, N, H> {
+    pub const fn new() -> HandleTable<O, N, H> {
+        HandleTable { table: Table::new(), handle: PhantomData }
+    }
+}
+
+impl<O: Owner, const N: usize, H: Key> HandleTable<O, N, H> {
+    /// As [`Table::insert`].
+    pub fn insert(&self, owner: O) -> Result<H, O> {
+        self.table.insert(owner).map(H::from_wide)
+    }
+
+    pub fn contains(&self, h: H) -> bool {
+        self.table.contains(h.wide())
+    }
+
+    /// As [`Table::remove`].
+    pub fn remove(&self, h: H) -> Option<O> {
+        self.table.remove(h.wide())
+    }
+
+    /// Lock the table, to reach its objects by their handles.
+    pub fn lock(&self) -> Locked<'_, O, N, H> {
+        Locked { slots: self.table.slots.lock(), handle: PhantomData }
+    }
+}
+
+/// A locked [`HandleTable`]. No other thread reaches or removes an object
+/// until this drops, so keep it short: no call into the program, no wait, and
+/// nothing that locks the table again.
+#[must_use = "the table is unlocked when the guard drops"]
+pub struct Locked<'a, O, const N: usize, H> {
+    slots: SpinGuard<'a, [Option<O>; N]>,
+    handle: PhantomData<fn(H) -> H>,
+}
+
+impl<O, const N: usize, H> core::fmt::Debug for Locked<'_, O, N, H> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str("handles::Locked")
+    }
+}
+
+impl<O: Owner, const N: usize, H: Key> Locked<'_, O, N, H> {
+    /// The object behind `h`, or `None` if `h` is not live.
+    pub fn get(&mut self, h: H) -> Option<&mut O> {
+        let i = Table::<O, N>::slot(&self.slots, h.wide())?;
+        self.slots[i].as_mut()
     }
 }

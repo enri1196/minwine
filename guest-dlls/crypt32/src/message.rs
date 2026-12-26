@@ -11,14 +11,16 @@ use certs::cert::Cert;
 use certs::message::{self, Decoded, Give, Message, give};
 use certs::pkcs7::{IndirectData, SignedData};
 use certs::{asn1, layout, status};
-use guest_common::ptr::{self, GuestPtr, addr_of};
-use nt_types::abi::{CertContext, CertInfo, CertPublicKeyInfo, CryptBlob, CryptDecodePara, Plain};
+use guest_common::field;
+use nt_types::abi::{CertContext, CertInfo, CertPublicKeyInfo, CryptBlob, CryptDecodePara, FileTime, Plain};
 
-use crate::chain::read_struct;
+use crate::context::{CertRef, Context};
+use crate::handle::{HBcryptAlg, HCertStore, HCryptMsg, HCryptProv};
 use crate::imports::{self as k, HeapBlock, LocalBlock, ProcessHeap};
+use crate::ptr::{self, GuestFn, GuestPtr, GuestSlice, read_struct, read_text, start_of, start_of_mut};
 use crate::{
-    Bcrypt, Bytes, CertCloseStore, CertFreeCertificateContext, Entry, Kind, MSGS, Msg, STORES, bytes, context_cert,
-    copy_in, copy_slice, fail, install,
+    Bcrypt, Bytes, CertCloseStore, Entry, Kind, MAX_BLOB, MSGS, Msg, STORES, answer, bytes, copy_blob, copy_in,
+    copy_slice, fail, install, now, subject_of,
 };
 
 /// `PKCS_7_ASN_ENCODING`.
@@ -56,6 +58,14 @@ nt_types::abi_struct! {
     }
 }
 
+/// `PFN_CRYPT_GET_SIGNER_CERTIFICATE`: a function of the program's that finds
+/// the signer's certificate, whose context is the caller's to free.
+type PfnGetSignerCertificate =
+    extern "system" fn(arg: Ptr, encoding: u32, signer: GuestPtr<CertInfo>, store: HCertStore) -> GuestPtr<CertContext>;
+
+/// `PFN_CRYPT_ALLOC`: a function of the program's that allocates `cb` bytes.
+type PfnCryptAlloc = extern "system" fn(cb: Ptr) -> GuestPtr<u8>;
+
 /// A copy of each of `sd`'s certificates, as a store's entries.
 fn entries(sd: &SignedData<'_>) -> Result<Vec<Entry, ProcessHeap>, u32> {
     let mut certs = Vec::new_in(ProcessHeap::new());
@@ -69,7 +79,7 @@ fn entries(sd: &SignedData<'_>) -> Result<Vec<Entry, ProcessHeap>, u32> {
 
 /// The message's certificates as a memory store (the message's own store,
 /// `hMsgCertStore` of the callback): its handle.
-fn message_store(m: &Message<'_>) -> Result<u64, u32> {
+fn message_store(m: &Message<'_>) -> Result<HCertStore, u32> {
     install(entries(&m.sd)?, Kind::Memory).ok_or(status::ERROR_NOT_ENOUGH_MEMORY)
 }
 
@@ -80,19 +90,12 @@ fn message_store(m: &Message<'_>) -> Result<u64, u32> {
 /// names both the message's and the certificates'; one without both, or a
 /// NULL `pvPara`, is `E_INVALIDARG` (inferred). A blob that is not a signed
 /// message fails as `CryptMsgUpdate` does ([`decode_signed`]).
-pub(crate) fn pkcs7_store_entries(encoding: u32, para: u64) -> Result<Vec<Entry, ProcessHeap>, u32> {
-    if encoding & (X509_ASN_ENCODING | PKCS_7_ASN_ENCODING) != X509_ASN_ENCODING | PKCS_7_ASN_ENCODING || para == 0 {
+pub(crate) fn pkcs7_store_entries(encoding: u32, para: GuestPtr<CryptBlob>) -> Result<Vec<Entry, ProcessHeap>, u32> {
+    if encoding & (X509_ASN_ENCODING | PKCS_7_ASN_ENCODING) != X509_ASN_ENCODING | PKCS_7_ASN_ENCODING || para.is_null()
+    {
         return Err(status::E_INVALIDARG);
     }
-    let b = GuestPtr::<CryptBlob>::new(para).read();
-    let n = b.cb_data as usize;
-    if n > MAX_MESSAGE {
-        return Err(status::ERROR_NOT_ENOUGH_MEMORY);
-    }
-    if n != 0 && b.pb_data == 0 {
-        return Err(status::E_INVALIDARG);
-    }
-    let blob = copy_in(nt_types::wide(b.pb_data), n).ok_or(status::ERROR_NOT_ENOUGH_MEMORY)?;
+    let blob = copy_blob(para.read(), MAX_MESSAGE, status::ERROR_NOT_ENOUGH_MEMORY)?;
     entries(&decode_signed(&blob)?)
 }
 
@@ -132,62 +135,64 @@ pub extern "system" fn CryptMsgOpenToDecode(
     encoding: u32,
     flags: u32,
     msg_type: u32,
-    _prov: Ptr,
-    recipient: Ptr,
+    _prov: HCryptProv,
+    recipient: GuestPtr<CertInfo>,
     stream: Ptr,
-) -> u64 {
-    let recipient = nt_types::wide(recipient);
-    let stream = nt_types::wide(stream);
-    if encoding & PKCS_7_ASN_ENCODING == 0 || recipient != 0 {
-        return fail(status::E_INVALIDARG, 0);
+) -> HCryptMsg {
+    let none = HCryptMsg::NULL;
+    if encoding & PKCS_7_ASN_ENCODING == 0 || !recipient.is_null() {
+        return fail(status::E_INVALIDARG, none);
     }
     match msg_type {
         0 => {}
-        1..=5 => return fail(status::ERROR_NOT_SUPPORTED, 0),
-        _ => return fail(status::CRYPT_E_INVALID_MSG_TYPE, 0),
+        1..=5 => return fail(status::ERROR_NOT_SUPPORTED, none),
+        _ => return fail(status::CRYPT_E_INVALID_MSG_TYPE, none),
     }
     if stream != 0 || flags & CMSG_DETACHED_FLAG != 0 {
-        return fail(status::ERROR_NOT_SUPPORTED, 0);
+        return fail(status::ERROR_NOT_SUPPORTED, none);
     }
     let m = Msg { data: Vec::new_in(ProcessHeap::new()), ready: false, finished: false };
     match guest_common::try_box!(m, ProcessHeap::new()).ok().and_then(|b| MSGS.insert(b).ok()) {
         Some(h) => h,
-        None => fail(status::ERROR_NOT_ENOUGH_MEMORY, 0),
+        None => fail(status::ERROR_NOT_ENOUGH_MEMORY, none),
     }
 }
 
-/// The work of `CryptMsgUpdate` on a live message.
-fn update(m: &mut Msg, pb: u64, cb: u32, last: bool) -> Result<(), u32> {
-    if m.finished {
-        // After the final update, more data is an error (inferred status).
-        return Err(status::CRYPT_E_MSG_ERROR);
-    }
-    let n = cb as usize;
-    if n != 0 && pb == 0 {
-        return Err(status::E_INVALIDARG);
-    }
-    if m.data.len() + n > MAX_MESSAGE {
-        return Err(status::ERROR_NOT_ENOUGH_MEMORY);
-    }
-    if n != 0 {
-        let part = copy_in(pb, n).ok_or(status::ERROR_NOT_ENOUGH_MEMORY)?;
-        m.data.try_reserve(n).map_err(|_| status::ERROR_NOT_ENOUGH_MEMORY)?;
-        m.data.extend_from_slice(&part);
-    }
-    if !last {
-        return Ok(());
-    }
-    m.finished = true;
-    let decoded = decode_signed(&m.data).and_then(|sd| copy_slice(sd.raw).ok_or(status::ERROR_NOT_ENOUGH_MEMORY));
-    match decoded {
-        Ok(ci) => {
-            m.data = ci;
-            m.ready = true;
-            Ok(())
+impl Msg {
+    /// The work of `CryptMsgUpdate`.
+    fn update(&mut self, part: GuestSlice<u8>, last: bool) -> Result<(), u32> {
+        if self.finished {
+            // After the final update, more data is an error (inferred status).
+            return Err(status::CRYPT_E_MSG_ERROR);
         }
-        Err(e) => {
-            m.data = Vec::new_in(ProcessHeap::new());
-            Err(e)
+        let n = part.len();
+        if n != 0 && part.ptr().is_null() {
+            return Err(status::E_INVALIDARG);
+        }
+        if self.data.len() + n > MAX_MESSAGE {
+            return Err(status::ERROR_NOT_ENOUGH_MEMORY);
+        }
+        if n != 0 {
+            let part = copy_in(part).ok_or(status::ERROR_NOT_ENOUGH_MEMORY)?;
+            self.data.try_reserve(n).map_err(|_| status::ERROR_NOT_ENOUGH_MEMORY)?;
+            self.data.extend_from_slice(&part);
+        }
+        if !last {
+            return Ok(());
+        }
+        self.finished = true;
+        let decoded =
+            decode_signed(&self.data).and_then(|sd| copy_slice(sd.raw).ok_or(status::ERROR_NOT_ENOUGH_MEMORY));
+        match decoded {
+            Ok(ci) => {
+                self.data = ci;
+                self.ready = true;
+                Ok(())
+            }
+            Err(e) => {
+                self.data = Vec::new_in(ProcessHeap::new());
+                Err(e)
+            }
         }
     }
 }
@@ -202,32 +207,29 @@ fn update(m: &mut Msg, pb: u64, cb: u32, last: bool) -> Result<(), u32> {
 /// (D954 rule 2). A handle that is not a live message, or one from
 /// `CryptQueryObject`, is `E_INVALIDARG` / `CRYPT_E_MSG_ERROR` (inferred).
 #[unsafe(no_mangle)]
-pub extern "system" fn CryptMsgUpdate(msg: Ptr, pb: Ptr, cb: u32, last: i32) -> i32 {
-    let msg = nt_types::wide(msg);
-    let pb = nt_types::wide(pb);
-    match MSGS.with(msg, |m| update(m, pb, cb, last != 0)) {
-        None => fail(status::E_INVALIDARG, 0),
-        Some(Err(e)) => fail(e, 0),
-        Some(Ok(())) => 1,
-    }
+pub extern "system" fn CryptMsgUpdate(msg: HCryptMsg, pb: GuestPtr<u8>, cb: u32, last: i32) -> i32 {
+    let updated = {
+        let mut msgs = MSGS.lock();
+        match msgs.get(msg) {
+            Some(m) => m.update(GuestSlice::new(pb, cb as usize), last != 0),
+            None => Err(status::E_INVALIDARG),
+        }
+    };
+    answer(updated)
 }
 
 /// The signer's certificate context: the default lookup in the message's
 /// store, or the caller's `pfnGetSignerCertificate(pvGetArg,
 /// dwCertEncodingType, pSignerId, hMsgCertStore)` with a `CERT_INFO` that
 /// holds the signer's issuer and serial number (Learn).
-fn signer_context(m: &Message<'_>, para: &CryptVerifyMessagePara, store: u64) -> Result<u64, u32> {
+fn signer_context(m: &Message<'_>, para: &CryptVerifyMessagePara, store: HCertStore) -> Result<CertRef, u32> {
     if para.pfn_get_signer_certificate == 0 {
         // Learn: without a callback the certificate comes from the
         // message's store; none there is `CRYPT_E_NOT_FOUND`, the error of
         // `CertGetSubjectCertificateFromStore` (inferred, D954 rule 5).
         let i = m.signer_cert_index().ok_or(status::CRYPT_E_NOT_FOUND)?;
-        let ctx = STORES.with(store, |s| {
-            let c = s.context(i, store)?;
-            s.refs[i] += 1;
-            Some(c)
-        });
-        return ctx.flatten().ok_or(status::ERROR_NOT_ENOUGH_MEMORY);
+        let mut stores = STORES.lock();
+        return stores.get(store).and_then(|s| s.reference(i, store)).ok_or(status::ERROR_NOT_ENOUGH_MEMORY);
     }
     let (issuer, serial) = m.issuer_serial().unwrap_or((&[], &[]));
     let issuer = copy_slice(issuer).ok_or(status::ERROR_NOT_ENOUGH_MEMORY)?;
@@ -238,60 +240,44 @@ fn signer_context(m: &Message<'_>, para: &CryptVerifyMessagePara, store: u64) ->
         pb_data: if b.is_empty() { 0 } else { nt_types::narrow(b.as_ptr() as u64) },
     };
     let mut info = CertInfo { issuer: blob(&issuer), serial_number: blob(&serial), ..CertInfo::default() };
-    let ctx = ptr::call4(
-        nt_types::wide(para.pfn_get_signer_certificate),
-        nt_types::wide(para.pv_get_arg),
-        u64::from(para.dw_msg_and_cert_encoding_type),
-        addr_of(&mut info),
-        store,
-    );
+    let find = GuestFn::<PfnGetSignerCertificate>::new(wide(para.pfn_get_signer_certificate));
+    let ctx = find.call((para.pv_get_arg, para.dw_msg_and_cert_encoding_type, GuestPtr::of(&mut info), store));
     // The callback's own last error stands when it finds nothing
     // (inferred).
-    if ctx == 0 { Err(ptr::last_error()) } else { Ok(ctx) }
+    if ctx.is_null() { Err(ptr::last_error()) } else { Ok(CertRef::from_raw(ctx)) }
 }
 
 /// The check of `CryptVerifyMessageSignature`, up to the signer's verified
 /// context.
-fn verify(para: u64, index: u32, pb: u64, cb: u32) -> Result<(Bytes, u64), u32> {
+fn verify(para: GuestPtr<CryptVerifyMessagePara>, index: u32, signed: GuestSlice<u8>) -> Result<(Bytes, CertRef), u32> {
     // Learn: a wrong `cbSize` or a message encoding other than PKCS #7 is
     // `E_INVALIDARG` (a NULL `pVerifyPara` too, inferred).
-    if para == 0 {
+    if para.is_null() {
         return Err(status::E_INVALIDARG);
     }
-    let mut raw = [0u8; CryptVerifyMessagePara::SIZE];
-    ptr::read_bytes_into(GuestPtr::new(para), &mut raw);
-    let p = CryptVerifyMessagePara::read_from(&raw).ok_or(status::E_INVALIDARG)?;
+    let p = read_struct(para).ok_or(status::E_INVALIDARG)?;
     if p.cb_size as usize != CryptVerifyMessagePara::SIZE
         || p.dw_msg_and_cert_encoding_type & CMSG_ENCODING_MASK != PKCS_7_ASN_ENCODING
     {
         return Err(status::E_INVALIDARG);
     }
-    let n = cb as usize;
-    if n > MAX_MESSAGE {
+    if signed.len() > MAX_MESSAGE {
         return Err(status::ERROR_NOT_ENOUGH_MEMORY);
     }
-    let blob = if n == 0 || pb == 0 { Some(Vec::new_in(ProcessHeap::new())) } else { copy_in(pb, n) };
+    let blob = if signed.ptr().is_null() { Some(Vec::new_in(ProcessHeap::new())) } else { copy_in(signed) };
     let blob = blob.ok_or(status::ERROR_NOT_ENOUGH_MEMORY)?;
     let m = message::decode(&blob, index)?;
     let store = message_store(&m)?;
     let ctx = signer_context(&m, &p, store);
     // The store lives on while the signer's context does.
-    CertCloseStore(nt_types::narrow(store), 0);
+    CertCloseStore(store, 0);
     let ctx = ctx?;
-    let checked = (|| {
-        let der = context_cert(ctx).ok_or(status::E_INVALIDARG)?;
-        let cert = Cert::parse(&der).map_err(|_| status::CRYPT_E_ASN1_BADTAG)?;
-        let mut cng = certs::bcrypt::Cng::<Bcrypt>::new();
-        m.verify(&mut cng, &cert)?;
-        copy_slice(m.content()).ok_or(status::ERROR_NOT_ENOUGH_MEMORY)
-    })();
-    match checked {
-        Ok(content) => Ok((content, ctx)),
-        Err(e) => {
-            CertFreeCertificateContext(nt_types::narrow(ctx));
-            Err(e)
-        }
-    }
+    let der = ctx.context().certificate().ok_or(status::E_INVALIDARG)?;
+    let cert = Cert::parse(&der).map_err(|_| status::CRYPT_E_ASN1_BADTAG)?;
+    let mut cng = certs::bcrypt::Cng::<Bcrypt>::new();
+    m.verify(&mut cng, &cert)?;
+    let content = copy_slice(m.content()).ok_or(status::ERROR_NOT_ENOUGH_MEMORY)?;
+    Ok((content, ctx))
 }
 
 /// `BOOL CryptVerifyMessageSignature(PCRYPT_VERIFY_MESSAGE_PARA pVerifyPara,
@@ -305,48 +291,40 @@ fn verify(para: u64, index: u32, pb: u64, cb: u32) -> Result<(Bytes, u64), u32> 
 /// `*ppSignerCert` NULL (inferred, D954 rule 6).
 #[unsafe(no_mangle)]
 pub extern "system" fn CryptVerifyMessageSignature(
-    para: Ptr,
+    para: GuestPtr<CryptVerifyMessagePara>,
     index: u32,
-    pb: Ptr,
+    pb: GuestPtr<u8>,
     cb: u32,
-    out: Ptr,
-    pcb: Ptr,
-    signer: Ptr,
+    out: GuestPtr<u8>,
+    pcb: GuestPtr<u32>,
+    signer: GuestPtr<GuestPtr<CertContext>>,
 ) -> i32 {
-    let para = nt_types::wide(para);
-    let pb = nt_types::wide(pb);
-    let out = nt_types::wide(out);
-    let pcb = nt_types::wide(pcb);
-    let signer = nt_types::wide(signer);
-    if signer != 0 {
-        ptr::write_ptr(signer, 0);
+    if !signer.is_null() {
+        signer.write(GuestPtr::null());
     }
-    let r = verify(para, index, pb, cb);
-    let (content, ctx) = match r {
+    let (content, ctx) = match verify(para, index, GuestSlice::new(pb, cb as usize)) {
         Ok(v) => v,
         Err(e) => {
-            if pcb != 0 {
-                ptr::write_u32(pcb, 0);
+            if !pcb.is_null() {
+                pcb.write(0);
             }
             return fail(e, 0);
         }
     };
-    if pcb != 0 {
-        let g = give(ptr::read_u32(pcb), out != 0, content.len());
-        ptr::write_u32(pcb, content.len() as u32);
+    if !pcb.is_null() {
+        let g = give(pcb.read(), !out.is_null(), content.len());
+        pcb.write(content.len() as u32);
         match g {
             Give::SizeOnly => {}
-            Give::Write => ptr::write_bytes(GuestPtr::new(out), &content),
+            Give::Write => ptr::write_bytes(out, &content),
             Give::MoreData => {
-                CertFreeCertificateContext(nt_types::narrow(ctx));
+                drop(ctx);
                 return fail(status::ERROR_MORE_DATA, 0);
             }
         }
     }
-    if signer != 0 {
-        ptr::write_ptr(signer, ctx);
-    } else {
-        CertFreeCertificateContext(nt_types::narrow(ctx));
+    if !signer.is_null() {
+        signer.write(ctx.into_raw());
     }
     1
 }
@@ -354,15 +332,14 @@ pub extern "system" fn CryptVerifyMessageSignature(
 /// `LPVOID CryptMemAlloc(ULONG cbSize)` (Learn): a process-heap block,
 /// zeroed (inferred), that `CryptMemFree` frees.
 #[unsafe(no_mangle)]
-pub extern "system" fn CryptMemAlloc(cb: u32) -> u64 {
-    HeapBlock::new_zeroed(u64::from(cb)).map_or(0, HeapBlock::into_raw)
+pub extern "system" fn CryptMemAlloc(cb: u32) -> GuestPtr<u8> {
+    HeapBlock::new_zeroed(u64::from(cb)).map_or(GuestPtr::null(), |b| GuestPtr::new(b.into_raw()))
 }
 
 /// `void CryptMemFree(LPVOID pv)` (Learn): NULL is ignored.
 #[unsafe(no_mangle)]
-pub extern "system" fn CryptMemFree(pv: Ptr) {
-    let pv = nt_types::wide(pv);
-    drop(HeapBlock::from_raw(pv));
+pub extern "system" fn CryptMemFree(pv: GuestPtr<u8>) {
+    drop(HeapBlock::from_raw(pv.addr()));
 }
 
 /// `LONG CertVerifyTimeValidity(LPFILETIME pTimeToVerify, PCERT_INFO
@@ -370,17 +347,9 @@ pub extern "system" fn CryptMemFree(pv: Ptr) {
 /// a NULL time is now. Both ends are within (inferred from Learn's
 /// "before" and "after").
 #[unsafe(no_mangle)]
-pub extern "system" fn CertVerifyTimeValidity(time: Ptr, info: Ptr) -> i32 {
-    let time = nt_types::wide(time);
-    let info = nt_types::wide(info);
-    let now = if time == 0 {
-        let mut ft = 0u64;
-        k::GetSystemTimeAsFileTime(addr_of(&mut ft));
-        ft
-    } else {
-        ptr::read_u64(time)
-    };
-    let i = GuestPtr::<CertInfo>::new(info).read();
+pub extern "system" fn CertVerifyTimeValidity(time: GuestPtr<FileTime>, info: GuestPtr<CertInfo>) -> i32 {
+    let now = if time.is_null() { now() } else { time.read() }.ticks();
+    let i = info.read();
     if now < i.not_before.ticks() {
         -1
     } else if now > i.not_after.ticks() {
@@ -495,25 +464,22 @@ fn log_unsupported(ty: StructType<'_>) {
     ]);
 }
 
-/// The value `CryptDecodeObject(Ex)` decodes: `encoding`, the struct type
-/// at `struct_type` and the `cb` bytes at `pb`.
-fn decode_object(encoding: u32, struct_type: u64, pb: u64, cb: u32) -> Result<Value, u32> {
+/// The value `CryptDecodeObject(Ex)` decodes: `encoded`, by `encoding` and
+/// the struct type, a small number or an OID's text.
+fn decode_object(encoding: u32, struct_type: GuestPtr<u8>, encoded: GuestSlice<u8>) -> Result<Value, u32> {
     if encoding & (X509_ASN_ENCODING | PKCS_7_ASN_ENCODING) == 0 {
         return Err(status::ERROR_FILE_NOT_FOUND);
     }
     let mut oid = [0u8; 64];
-    let ty = if struct_type >> 16 == 0 {
-        StructType::Number(struct_type)
+    let ty = if struct_type.addr() >> 16 == 0 {
+        StructType::Number(struct_type.addr())
     } else {
-        let n = ptr::strlen(struct_type).min(oid.len());
-        ptr::read_bytes_into(GuestPtr::new(struct_type), &mut oid[..n]);
-        StructType::Oid(&oid[..n])
+        StructType::Oid(read_text(struct_type, &mut oid))
     };
-    let n = cb as usize;
-    if n > crate::MAX_BLOB || (n != 0 && pb == 0) {
+    if encoded.len() > MAX_BLOB || (!encoded.is_empty() && encoded.ptr().is_null()) {
         return Err(status::E_INVALIDARG);
     }
-    let der = copy_in(pb, n).ok_or(status::ERROR_NOT_ENOUGH_MEMORY)?;
+    let der = copy_in(encoded).ok_or(status::ERROR_NOT_ENOUGH_MEMORY)?;
     match decode_value(ty, &der) {
         Some(r) => r,
         None => {
@@ -534,32 +500,28 @@ fn decode_object(encoding: u32, struct_type: u64, pb: u64, cb: u32) -> Result<Va
 #[unsafe(no_mangle)]
 pub extern "system" fn CryptDecodeObject(
     encoding: u32,
-    struct_type: Ptr,
-    pb: Ptr,
+    struct_type: GuestPtr<u8>,
+    pb: GuestPtr<u8>,
     cb: u32,
     _flags: u32,
-    out: Ptr,
-    pcb: Ptr,
+    out: GuestPtr<u8>,
+    pcb: GuestPtr<u32>,
 ) -> i32 {
-    let struct_type = nt_types::wide(struct_type);
-    let pb = nt_types::wide(pb);
-    let out = nt_types::wide(out);
-    let pcb = nt_types::wide(pcb);
-    if pcb == 0 {
+    if pcb.is_null() {
         return fail(status::E_INVALIDARG, 0);
     }
-    let value = match decode_object(encoding, struct_type, pb, cb) {
+    let value = match decode_object(encoding, struct_type, GuestSlice::new(pb, cb as usize)) {
         Ok(v) => v,
         Err(e) => return fail(e, 0),
     };
     let size = value.size();
-    let g = give(ptr::read_u32(pcb), out != 0, size);
-    ptr::write_u32(pcb, size as u32);
+    let g = give(pcb.read(), !out.is_null(), size);
+    pcb.write(size as u32);
     match g {
         Give::SizeOnly => 1,
-        Give::Write => match value.at(out) {
+        Give::Write => match value.at(out.addr()) {
             Some(b) => {
-                ptr::write_bytes(GuestPtr::new(out), &b);
+                ptr::write_bytes(out, &b);
                 1
             }
             None => fail(status::ERROR_NOT_ENOUGH_MEMORY, 0),
@@ -587,67 +549,54 @@ const CRYPT_DECODE_ALLOC_FLAG: u32 = 0x8000;
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn CryptDecodeObjectEx(
     encoding: u32,
-    struct_type: Ptr,
-    pb: Ptr,
+    struct_type: GuestPtr<u8>,
+    pb: GuestPtr<u8>,
     cb: u32,
     flags: u32,
-    para: Ptr,
-    out: Ptr,
-    pcb: Ptr,
+    para: GuestPtr<CryptDecodePara>,
+    out: GuestPtr<u8>,
+    pcb: GuestPtr<u32>,
 ) -> i32 {
-    let struct_type = nt_types::wide(struct_type);
-    let pb = nt_types::wide(pb);
-    let para = nt_types::wide(para);
-    let out = nt_types::wide(out);
-    let pcb = nt_types::wide(pcb);
     if flags & CRYPT_DECODE_ALLOC_FLAG == 0 {
-        return CryptDecodeObject(
-            encoding,
-            nt_types::narrow(struct_type),
-            nt_types::narrow(pb),
-            cb,
-            flags,
-            nt_types::narrow(out),
-            nt_types::narrow(pcb),
-        );
+        return CryptDecodeObject(encoding, struct_type, pb, cb, flags, out, pcb);
     }
-    if pcb == 0 || out == 0 {
+    // With the flag, `pvStructInfo` is where the new block's address goes.
+    let out: GuestPtr<GuestPtr<u8>> = out.cast();
+    if pcb.is_null() || out.is_null() {
         return fail(status::E_INVALIDARG, 0);
     }
-    let value = match decode_object(encoding, struct_type, pb, cb) {
+    let value = match decode_object(encoding, struct_type, GuestSlice::new(pb, cb as usize)) {
         Ok(v) => v,
         Err(e) => return fail(e, 0),
     };
     // `pfnAlloc` counts when `cbSize` reaches past it (it ends at 16).
-    let para = GuestPtr::<CryptDecodePara>::new(para);
     let alloc = if para.is_null()
-        || guest_common::field!(para, CryptDecodePara.cb_size).read()
-            < core::mem::offset_of!(CryptDecodePara, pfn_free) as u32
+        || field!(para, CryptDecodePara.cb_size).read() < core::mem::offset_of!(CryptDecodePara, pfn_free) as u32
     {
         0
     } else {
-        guest_common::field!(para, CryptDecodePara.pfn_alloc).read()
+        field!(para, CryptDecodePara.pfn_alloc).read()
     };
     let size = value.size();
     let block = if alloc != 0 {
-        ptr::call1(nt_types::wide(alloc), size as u64)
+        GuestFn::<PfnCryptAlloc>::new(wide(alloc)).call((size as Ptr,))
     } else {
-        LocalBlock::new(size as u64).map_or(0, LocalBlock::into_raw)
+        GuestPtr::new(LocalBlock::new(size as u64).map_or(0, LocalBlock::into_raw))
     };
-    if block == 0 {
+    if block.is_null() {
         return fail(status::ERROR_NOT_ENOUGH_MEMORY, 0);
     }
     // The value as it reads at the block's address (D1027: a
     // `SIP_INDIRECT_DATA` points into its own block).
-    let Some(bytes) = value.at(block) else {
+    let Some(bytes) = value.at(block.addr()) else {
         if alloc == 0 {
-            drop(LocalBlock::from_raw(block));
+            drop(LocalBlock::from_raw(block.addr()));
         }
         return fail(status::ERROR_NOT_ENOUGH_MEMORY, 0);
     };
-    ptr::write_bytes(GuestPtr::new(block), &bytes);
-    ptr::write_ptr(out, block);
-    ptr::write_u32(pcb, size as u32);
+    ptr::write_bytes(block, &bytes);
+    out.write(block);
+    pcb.write(size as u32);
     1
 }
 
@@ -665,8 +614,6 @@ const CMSG_VERIFY_SIGNER_PUBKEY: u32 = 1;
 const CMSG_VERIFY_SIGNER_CERT: u32 = 2;
 const CMSG_VERIFY_SIGNER_CHAIN: u32 = 3;
 const CMSG_VERIFY_SIGNER_NULL: u32 = 4;
-/// `CERT_INFO.SubjectPublicKeyInfo`'s offset.
-const CERT_INFO_SPKI: u64 = core::mem::offset_of!(nt_types::abi::CertInfo, subject_public_key_info) as u64;
 
 /// `n` in decimal, for a log line.
 fn decimal(mut n: u64, buf: &mut [u8; 20]) -> &[u8] {
@@ -682,40 +629,36 @@ fn decimal(mut n: u64, buf: &mut [u8; 20]) -> &[u8] {
     &buf[at..]
 }
 
+/// `p`, or `E_INVALIDARG` for NULL.
+fn given<T>(p: GuestPtr<T>) -> Result<GuestPtr<T>, u32> {
+    if p.is_null() { Err(status::E_INVALIDARG) } else { Ok(p) }
+}
+
 /// The `CERT_PUBLIC_KEY_INFO` at `p`, copied in: its algorithm's dotted
 /// OID, the parameters' and the key's octets and the key's unused bits. A
 /// NULL pointer is `E_INVALIDARG`, a missing or overlong OID
 /// `CRYPT_E_UNKNOWN_ALGO`, a blob past `MAX_BLOB` or NULL with a size
 /// `E_INVALIDARG` (all inferred).
-fn key_info(p: u64) -> Result<([u8; 64], usize, Bytes, u32, Bytes), u32> {
-    if p == 0 {
-        return Err(status::E_INVALIDARG);
-    }
-    let info = read_struct::<CertPublicKeyInfo>(p).ok_or(status::E_INVALIDARG)?;
-    let a = info.algorithm.psz_obj_id;
+fn key_info(p: GuestPtr<CertPublicKeyInfo>) -> Result<([u8; 64], usize, Bytes, u32, Bytes), u32> {
+    let info = read_struct(given(p)?).ok_or(status::E_INVALIDARG)?;
+    let oid = GuestPtr::<u8>::new(wide(info.algorithm.psz_obj_id));
     let mut dotted = [0u8; 64];
-    if a == 0 {
+    if oid.is_null() {
         return Err(status::CRYPT_E_UNKNOWN_ALGO);
     }
-    let n = ptr::strlen(nt_types::wide(a));
+    let n = ptr::strlen(oid.addr());
     if n >= dotted.len() {
         return Err(status::CRYPT_E_UNKNOWN_ALGO);
     }
-    ptr::read_bytes_into(GuestPtr::new(nt_types::wide(a)), &mut dotted[..n]);
-    let blob = |b: CryptBlob| {
-        let len = b.cb_data as usize;
-        if len > crate::MAX_BLOB || (len != 0 && b.pb_data == 0) {
-            return Err(status::E_INVALIDARG);
-        }
-        copy_in(nt_types::wide(b.pb_data), len).ok_or(status::ERROR_NOT_ENOUGH_MEMORY)
-    };
+    ptr::read_bytes_into(oid, &mut dotted[..n]);
+    let blob = |b| copy_blob(b, MAX_BLOB, status::E_INVALIDARG);
     let params = blob(info.algorithm.parameters)?;
     let key = blob(CryptBlob { cb_data: info.public_key.cb_data, pb_data: info.public_key.pb_data })?;
     Ok((dotted, n, params, info.public_key.c_unused_bits, key))
 }
 
 /// Check signer `index` of `sd` with the `CERT_PUBLIC_KEY_INFO` at `spki`.
-fn verify_with_info(sd: SignedData<'_>, index: usize, spki: u64) -> Result<(), u32> {
+fn verify_with_info(sd: SignedData<'_>, index: usize, spki: GuestPtr<CertPublicKeyInfo>) -> Result<(), u32> {
     let signer = sd.signer(index).ok_or(status::CRYPT_E_INVALID_INDEX)?;
     let (dotted, n, params, unused, key_bytes) = key_info(spki)?;
     let mut buf = [0u8; 64];
@@ -724,32 +667,32 @@ fn verify_with_info(sd: SignedData<'_>, index: usize, spki: u64) -> Result<(), u
     Message { sd, signer }.verify_key(&mut cng, key)
 }
 
-/// The `CERT_PUBLIC_KEY_INFO` address `CMSG_CTRL_VERIFY_SIGNATURE_EX`'s
+/// The `CERT_PUBLIC_KEY_INFO` that `CMSG_CTRL_VERIFY_SIGNATURE_EX`'s
 /// signer names: the key itself, a certificate context's `CERT_INFO`, or
 /// a chain context's first element's. A NULL or empty one is
 /// `E_INVALIDARG` (inferred).
-fn signer_key(ty: u32, signer: u64) -> Result<u64, u32> {
-    let nonzero = |v: u64| if v == 0 { Err(status::E_INVALIDARG) } else { Ok(v) };
-    let cert_spki = |ctx: u64| -> Result<u64, u32> {
-        let ctx = GuestPtr::<CertContext>::new(nonzero(ctx)?).read();
-        Ok(nonzero(nt_types::wide(ctx.p_cert_info))? + CERT_INFO_SPKI)
+fn signer_key(ty: u32, signer: GuestPtr<u8>) -> Result<GuestPtr<CertPublicKeyInfo>, u32> {
+    let key_of = |ctx: GuestPtr<CertContext>| {
+        let info = given(GuestPtr::<CertInfo>::new(wide(given(ctx)?.read().p_cert_info)))?;
+        Ok(field!(info, CertInfo.subject_public_key_info))
     };
     match ty {
-        CMSG_VERIFY_SIGNER_PUBKEY => nonzero(signer),
-        CMSG_VERIFY_SIGNER_CERT => cert_spki(signer),
+        CMSG_VERIFY_SIGNER_PUBKEY => given(signer.cast()),
+        CMSG_VERIFY_SIGNER_CERT => key_of(signer.cast()),
         CMSG_VERIFY_SIGNER_CHAIN => {
-            let chain = read_struct::<layout::CertChainContext>(nonzero(signer)?).ok_or(status::E_INVALIDARG)?;
+            let chain = given(signer.cast::<layout::CertChainContext>())?;
+            let chain = read_struct(chain).ok_or(status::E_INVALIDARG)?;
             if chain.c_chain == 0 {
                 return Err(status::E_INVALIDARG);
             }
-            let simple = ptr::read_ptr(nonzero(wide(chain.rgp_chain))?);
-            let simple = read_struct::<layout::CertSimpleChain>(nonzero(simple)?).ok_or(status::E_INVALIDARG)?;
+            let simple = given(GuestPtr::<GuestPtr<layout::CertSimpleChain>>::new(wide(chain.rgp_chain)))?.read();
+            let simple = read_struct(given(simple)?).ok_or(status::E_INVALIDARG)?;
             if simple.c_element == 0 {
                 return Err(status::E_INVALIDARG);
             }
-            let element = ptr::read_ptr(nonzero(wide(simple.rgp_element))?);
-            let element = read_struct::<layout::CertChainElement>(nonzero(element)?).ok_or(status::E_INVALIDARG)?;
-            cert_spki(nt_types::wide(element.p_cert_context))
+            let element = given(GuestPtr::<GuestPtr<layout::CertChainElement>>::new(wide(simple.rgp_element)))?.read();
+            let element = read_struct(given(element)?).ok_or(status::E_INVALIDARG)?;
+            key_of(GuestPtr::new(wide(element.p_cert_context)))
         }
         _ => Err(status::E_INVALIDARG),
     }
@@ -782,43 +725,30 @@ fn signer_key(ty: u32, signer: u64) -> Result<u64, u32> {
 /// `CryptMsgGetParam`'s). `dwFlags` is ignored (Learn: it matters only for
 /// decryption).
 #[unsafe(no_mangle)]
-pub extern "system" fn CryptMsgControl(msg: Ptr, _flags: u32, ctrl: u32, para: Ptr) -> i32 {
-    let msg = nt_types::wide(msg);
-    let para = nt_types::wide(para);
-    let data = match crate::msg_bytes(msg) {
-        None => return fail(status::E_INVALIDARG, 0),
-        Some(Err(e)) => return fail(e, 0),
-        Some(Ok(d)) => d,
+pub extern "system" fn CryptMsgControl(msg: HCryptMsg, _flags: u32, ctrl: u32, para: GuestPtr<u8>) -> i32 {
+    let data = match msg.bytes() {
+        Ok(d) => d,
+        Err(e) => return fail(e, 0),
     };
     let Ok(sd) = SignedData::parse(&data) else { return fail(status::CRYPT_E_ASN1_BADTAG, 0) };
     let r = match ctrl {
         CMSG_CTRL_VERIFY_SIGNATURE => {
-            if para == 0 {
+            let info: GuestPtr<CertInfo> = para.cast();
+            if info.is_null() {
                 return fail(status::E_INVALIDARG, 0);
             }
-            let info = GuestPtr::<CertInfo>::new(para).read();
-            let blob = |b: CryptBlob| {
-                let len = b.cb_data as usize;
-                if len > crate::MAX_BLOB || (len != 0 && b.pb_data == 0) {
-                    return None;
-                }
-                copy_in(nt_types::wide(b.pb_data), len)
-            };
-            let (Some(issuer), Some(mut serial)) = (blob(info.issuer), blob(info.serial_number)) else {
-                return fail(status::E_INVALIDARG, 0);
-            };
-            // `CERT_INFO`'s serial is little-endian.
-            serial.reverse();
+            let Some((issuer, serial)) = subject_of(&info.read()) else { return fail(status::E_INVALIDARG, 0) };
             match message::signer_index(&sd, &issuer, &serial) {
-                Some(i) => verify_with_info(sd, i, para + CERT_INFO_SPKI),
+                Some(i) => verify_with_info(sd, i, field!(info, CertInfo.subject_public_key_info)),
                 None => Err(status::CRYPT_E_SIGNER_NOT_FOUND),
             }
         }
         CMSG_CTRL_VERIFY_SIGNATURE_EX => {
-            if para == 0 || ptr::read_u32(para) < layout::CmsgCtrlVerifySignatureExPara::SIZE as u32 {
+            let para: GuestPtr<layout::CmsgCtrlVerifySignatureExPara> = para.cast();
+            if para.is_null() || para.cast::<u32>().read() < layout::CmsgCtrlVerifySignatureExPara::SIZE as u32 {
                 return fail(status::E_INVALIDARG, 0);
             }
-            let Some(p) = read_struct::<layout::CmsgCtrlVerifySignatureExPara>(para) else {
+            let Some(p) = read_struct(para) else {
                 return fail(status::E_INVALIDARG, 0);
             };
             if p.dw_signer_type == CMSG_VERIFY_SIGNER_NULL {
@@ -827,7 +757,7 @@ pub extern "system" fn CryptMsgControl(msg: Ptr, _flags: u32, ctrl: u32, para: P
                 ]);
                 return fail(status::ERROR_NOT_SUPPORTED, 0);
             }
-            signer_key(p.dw_signer_type, nt_types::wide(p.pv_signer))
+            signer_key(p.dw_signer_type, GuestPtr::new(wide(p.pv_signer)))
                 .and_then(|spki| verify_with_info(sd, p.dw_signer_index as usize, spki))
         }
         2 | 5..=18 | 20..=CMSG_CTRL_LAST => {
@@ -841,10 +771,7 @@ pub extern "system" fn CryptMsgControl(msg: Ptr, _flags: u32, ctrl: u32, para: P
         }
         _ => Err(status::CRYPT_E_CONTROL_TYPE),
     };
-    match r {
-        Ok(()) => 1,
-        Err(e) => fail(e, 0),
-    }
+    answer(r)
 }
 
 /// `BOOL CryptHashCertificate2(LPCWSTR pwszCNGHashAlgid, DWORD dwFlags,
@@ -860,37 +787,33 @@ pub extern "system" fn CryptMsgControl(msg: Ptr, _flags: u32, ctrl: u32, para: P
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn CryptHashCertificate2(
-    alg_id: Ptr,
+    alg_id: GuestPtr<u16>,
     _flags: u32,
     _reserved: Ptr,
-    pb: Ptr,
+    pb: GuestPtr<u8>,
     cb: u32,
-    out: Ptr,
-    pcb: Ptr,
+    out: GuestPtr<u8>,
+    pcb: GuestPtr<u32>,
 ) -> i32 {
-    let alg_id = nt_types::wide(alg_id);
-    let pb = nt_types::wide(pb);
-    let out = nt_types::wide(out);
-    let pcb = nt_types::wide(pcb);
-    if pcb == 0 || (cb != 0 && pb == 0) {
+    if pcb.is_null() || (cb != 0 && pb.is_null()) {
         return fail(status::E_INVALIDARG, 0);
     }
-    let mut alg = 0u64;
-    let st = k::BCryptOpenAlgorithmProvider(addr_of(&mut alg), alg_id, 0, 0);
+    let mut alg = HBcryptAlg::NULL;
+    let st = k::BCryptOpenAlgorithmProvider(GuestPtr::of(&mut alg), alg_id, GuestPtr::null(), 0);
     if st != 0 {
         return fail(st, 0);
     }
     let r = (|| {
         let mut len = 0u32;
         let mut got = 0u32;
-        let name: &[u16] = &BCRYPT_HASH_LENGTH;
-        let st = k::BCryptGetProperty(alg, name.as_ptr() as u64, addr_of(&mut len), 4, addr_of(&mut got), 0);
+        let name = start_of(&BCRYPT_HASH_LENGTH);
+        let st = k::BCryptGetProperty(alg, name, GuestPtr::of(&mut len), 4, GuestPtr::of(&mut got), 0);
         if st != 0 {
             return Err(st);
         }
-        let have = ptr::read_u32(pcb);
-        ptr::write_u32(pcb, len);
-        if out == 0 {
+        let have = pcb.read();
+        pcb.write(len);
+        if out.is_null() {
             return Ok(());
         }
         if have < len {
@@ -898,18 +821,15 @@ pub extern "system" fn CryptHashCertificate2(
         }
         let mut digest = [0u8; 64];
         let d = digest.get_mut(..len as usize).ok_or(status::NTE_BAD_ALGID)?;
-        let st = k::BCryptHash(alg, 0, 0, pb, cb, d.as_mut_ptr() as u64, len);
+        let st = k::BCryptHash(alg, GuestPtr::null(), 0, pb, cb, start_of_mut(d), len);
         if st != 0 {
             return Err(st);
         }
-        ptr::write_bytes(GuestPtr::new(out), d);
+        ptr::write_bytes(out, d);
         Ok(())
     })();
     k::BCryptCloseAlgorithmProvider(alg, 0);
-    match r {
-        Ok(()) => 1,
-        Err(e) => fail(e, 0),
-    }
+    answer(r)
 }
 
 /// `BCRYPT_HASH_LENGTH`, `L"HashDigestLength"` with its NUL.
