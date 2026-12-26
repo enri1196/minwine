@@ -46,10 +46,11 @@ mod shutdown;
 mod state;
 mod station;
 mod text;
+mod winevents;
 
 use guest_common::field;
 use imports::{self as k, HeapBlock};
-use nt_types::{Ptr, SPtr};
+use nt_types::{Ptr, SPtr, winevent as we};
 use nt_types::{
     RawCall, Sysno,
     abi::{CbtCreateWnd, CreateStructW, MinMaxInfo, Msg, PaintStruct, Rect, WndClassExW, WndClassW},
@@ -121,6 +122,8 @@ fn serve(r: &Record) -> Receipt {
             } else if message == nt_types::window::private::DDE {
                 // From another process (P13, D1316).
                 dde::arrived(r.hwnd, r.wparam, r.lparam)
+            } else if message == nt_types::window::private::WIN_EVENT {
+                winevents::arrived(r.hwnd, r.wparam, r.lparam)
             } else if message >= nt_types::window::private::FIRST {
                 in_window_context_unless(same_dpi(r), r.hwnd, || {
                     geometry::serve_private(r.hwnd, message, r.wparam, r.lparam)
@@ -419,6 +422,7 @@ fn create(cs: u64) -> u64 {
     if field!(at, CreateStructW.style).read() as u32 & WS_CHILD != 0 {
         parent_notify(h, 0x01);
     }
+    winevents::window(we::event::CREATE, h, we::shell::WINDOW_CREATED);
     // WS_MAXIMIZE or WS_MINIMIZE, then WS_VISIBLE's ShowWindow, whose
     // WM_NCPAINT and WM_ERASEBKGND come before it returns (Task 24 run r1,
     // nobrush-trace).
@@ -610,6 +614,8 @@ fn ncdestroy_post(hwnd: u64) {
         }
     }
     kernel_send(hwnd, 0x82, 0, 0);
+    winevents::window(we::event::DESTROY, hwnd, we::shell::WINDOW_DESTROYED);
+    winevents::destroyed(hwnd);
 }
 
 /// DestroyWindow (D366, run r3 own-destroy-owner-trace,
@@ -670,7 +676,13 @@ fn default_proc(hwnd: u64, message: u32, wparam: u64, lparam: u64, ansi: bool) -
             state::default_nccreate(hwnd, lparam, ansi);
             1
         }
-        proc::WM_SETTEXT => state::default_settext(hwnd, lparam, ansi),
+        proc::WM_SETTEXT => {
+            let v = state::default_settext(hwnd, lparam, ansi);
+            if v != 0 {
+                winevents::window(we::event::NAME_CHANGE, hwnd, we::shell::REDRAW);
+            }
+            v
+        }
         proc::WM_GETTEXT => state::default_gettext(hwnd, wparam, lparam, ansi),
         0x0E => state::default_gettextlength(hwnd, ansi),
         // BeginPaint and EndPaint validate (Task 23 run r1, paint-validated).

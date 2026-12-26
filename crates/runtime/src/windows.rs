@@ -1727,7 +1727,9 @@ impl<H: Host> Runtime<H> {
             let w = ui.windows.get(hwnd)?;
             (w.owner, w.proc, proc_flags(w.unicode) | crate::geometry::same_dpi_flag(&ui.display, w, ctx.tid))
         };
-        if owner == ctx {
+        // A WinEvent waits for the thread's message loop, whoever raised it (P13,
+        // D1316).
+        if owner == ctx && message != private::WIN_EVENT {
             self.write_record(
                 out,
                 &MessageRecord {
@@ -1799,8 +1801,9 @@ impl<H: Host> Runtime<H> {
             return Err(Error::Win(SYNC_ONLY));
         }
         // WM_COPYDATA: dwData goes as the record's lParam, the bytes through
-        // the region's data pool. user32's DDE messages too (D1316).
-        let data = if matches!(message, WM_COPYDATA | private::DDE) && lp != 0 {
+        // the region's data pool. user32's DDE messages and WinEvents too
+        // (D1316).
+        let data = if matches!(message, WM_COPYDATA | private::DDE | private::WIN_EVENT) && lp != 0 {
             let mut head = vec![0u8; CopyDataStruct::SIZE];
             if self.is_wow64() {
                 let x86 = model::bytes(&*self.mem, lp, CopyDataStruct::X86_SIZE)?;

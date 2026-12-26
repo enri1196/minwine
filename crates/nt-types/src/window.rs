@@ -2530,6 +2530,12 @@ pub mod private {
     /// COPYDATASTRUCT, whose data crosses: `dwData` one of [`super::dde`],
     /// the data a record of `crates/dde`.
     pub const DDE: u32 = 0x7FFF_000E;
+    /// P13 (D1316): a WinEvent for the thread that hooked it, sent to its
+    /// message-only window. From a window of the process wParam is the hook
+    /// and lParam a heap block with a [`crate::winevent::Event`], the
+    /// receiver's to free; from another process wParam is 0 and lParam a
+    /// COPYDATASTRUCT whose data is one.
+    pub const WIN_EVENT: u32 = 0x7FFF_000F;
     /// The first private message number.
     pub const FIRST: u32 = 0x7FFF_0000;
 }

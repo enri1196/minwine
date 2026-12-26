@@ -12,7 +12,7 @@ use core::sync::atomic::{AtomicU64, Ordering};
 use guest_common::field;
 use nt_types::abi::{CreateStructW, Point, WndClassExW, WndClassW};
 use nt_types::window::{self as op, class, query as q, text as t};
-use nt_types::{Ptr, SPtr};
+use nt_types::{Ptr, SPtr, winevent as we};
 
 const WM_ENABLE: u32 = 0x0A;
 const WM_SETTEXT: u32 = 0x0C;
@@ -83,6 +83,7 @@ pub extern "system" fn EnableWindow(hwnd: SPtr, enable: u32) -> u32 {
             return u32::from(was_disabled);
         }
         SendMessageW(nt_types::narrow(hwnd), WM_ENABLE, nt_types::narrow(u64::from(enable)), 0);
+        crate::winevents::raise(we::event::STATE_CHANGE, hwnd, we::objid::WINDOW);
     }
     u32::from(was_disabled)
 }
@@ -129,6 +130,7 @@ pub extern "system" fn SetParent(hwnd: SPtr, parent: SPtr) -> u64 {
     if parent != 0 && parent != desktop && child {
         crate::geometry::set_window_pos(hwnd, 0, at.x, at.y, 0, 0, 0x5, 0);
     }
+    crate::winevents::raise(we::event::PARENT_CHANGE, hwnd, we::objid::WINDOW);
     old
 }
 

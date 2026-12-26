@@ -10,7 +10,7 @@ use crate::{call, call_e, ptr};
 use controls::icons::{DirHeader, FileEntry, GroupEntry};
 use nt_types::abi::Plain;
 use nt_types::window::{self as op, CaretRecord, cursor as c};
-use nt_types::{Ptr, SPtr};
+use nt_types::{Ptr, SPtr, winevent as we};
 
 const IMAGE_BITMAP: u32 = 0;
 const IMAGE_ICON: u32 = 1;
@@ -597,7 +597,8 @@ pub(crate) fn is_image(h: u64) -> bool {
 /// MessageBeep: no sound device is used; TRUE with ERROR_NOT_SUPPORTED, as
 /// Windows answers without one (D374, run r3 cur-wm-setcursor-error).
 #[unsafe(no_mangle)]
-pub extern "system" fn MessageBeep(_kind: u32) -> u32 {
+pub extern "system" fn MessageBeep(kind: u32) -> u32 {
+    crate::winevents::raise_child(we::event::SOUND, 0, we::objid::SOUND, kind as i32);
     ptr::set_last_error(50);
     1
 }
@@ -705,6 +706,11 @@ fn caret_timer(hwnd: u64, on: bool) {
     }
 }
 
+/// A WinEvent about the caret of window `hwnd` (D1316).
+fn caret_event(event: u32, hwnd: u64) {
+    crate::winevents::raise(event, hwnd, we::objid::CARET);
+}
+
 /// CreateCaret: the previous caret is erased and goes; the new one starts
 /// hidden, blinking on its window's internal timer (D369).
 #[unsafe(no_mangle)]
@@ -716,6 +722,7 @@ pub extern "system" fn CreateCaret(hwnd: SPtr, bitmap: SPtr, w: i32, h: i32) -> 
     if ok != 0 {
         caret_timer(old, false);
         caret_timer(hwnd, true);
+        caret_event(we::event::CREATE, hwnd);
     }
     ok
 }
@@ -726,6 +733,7 @@ pub extern "system" fn DestroyCaret() -> u32 {
     let ok = cur(c::CARET_DESTROY, &[]) as u32;
     if ok != 0 {
         caret_timer(hwnd, false);
+        caret_event(we::event::DESTROY, hwnd);
     }
     ok
 }
@@ -736,7 +744,8 @@ pub extern "system" fn ShowCaret(hwnd: SPtr) -> u32 {
     let hwnd = nt_types::wide_s(hwnd);
     let ok = cur(c::CARET_SHOW, &[hwnd, 1]) as u32;
     if ok != 0 {
-        caret_paint(CARET_DRAW, 0);
+        let on = caret_paint(CARET_DRAW, 0);
+        caret_event(we::event::SHOW, on);
     }
     ok
 }
@@ -747,7 +756,8 @@ pub extern "system" fn HideCaret(hwnd: SPtr) -> u32 {
     let hwnd = nt_types::wide_s(hwnd);
     let ok = cur(c::CARET_SHOW, &[hwnd, 0]) as u32;
     if ok != 0 {
-        caret_paint(CARET_ERASE, 0);
+        let on = caret_paint(CARET_ERASE, 0);
+        caret_event(we::event::HIDE, on);
     }
     ok
 }
@@ -758,7 +768,8 @@ pub extern "system" fn SetCaretPos(x: i32, y: i32) -> u32 {
     caret_paint(CARET_ERASE, 0);
     let ok = cur(c::CARET_SET_POS, &[x as i64 as u64, y as i64 as u64]) as u32;
     if ok != 0 {
-        caret_paint(CARET_DRAW, 0);
+        let on = caret_paint(CARET_DRAW, 0);
+        caret_event(we::event::LOCATION_CHANGE, on);
     }
     ok
 }

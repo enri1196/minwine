@@ -530,3 +530,15 @@ FreeDDElParam
 PackDDElParam
 ReuseDDElParam
 UnpackDDElParam
+; P13 (D1316): hooks, WinEvents and shell hook windows
+CallMsgFilter = CallMsgFilterA
+CallMsgFilterA
+CallMsgFilterW
+DeregisterShellHookWindow
+IsWinEventHookInstalled
+RegisterShellHookWindow
+SetWinEventHook
+SetWindowsHookA
+SetWindowsHookW
+UnhookWinEvent
+UnhookWindowsHook

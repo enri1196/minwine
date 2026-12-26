@@ -10,7 +10,7 @@ use crate::{SendMessageW, call, call_e, ptr};
 use guest_common::field;
 use nt_types::abi::{CbtActivateStruct, FlashWInfo, Point, Rect, WindowInfo, WindowPos};
 use nt_types::window::{self as op, FocusStep, focus as f, relation as rel};
-use nt_types::{Ptr, SPtr};
+use nt_types::{Ptr, SPtr, winevent as we};
 
 const WM_WINDOWPOSCHANGING: u32 = 0x46;
 const WM_WINDOWPOSCHANGED: u32 = 0x47;
@@ -46,6 +46,7 @@ pub(crate) fn send_steps(id: u64) {
                     nt_types::narrow(r.wparam),
                     nt_types::narrow(r.lparam),
                 );
+                crate::winevents::focus_sent(r.hwnd, r.message as u32, r.wparam);
             }
             f::STEP_ZTOP => {
                 let hwnd = r.hwnd;
@@ -53,6 +54,7 @@ pub(crate) fn send_steps(id: u64) {
                 if call_e(op::FOCUS, &[f::ZORDER, hwnd, r.nested]).0 != 0 {
                     field!(wpos, WindowPos.flags).write(ZTOP_CHANGED);
                     SendMessageW(nt_types::narrow(hwnd), WM_WINDOWPOSCHANGED, 0, nt_types::narrow(wpos.addr()));
+                    crate::winevents::moved(hwnd, ZTOP_CHANGED);
                 }
             }
             _ => return,
@@ -165,6 +167,9 @@ pub extern "system" fn SetCapture(hwnd: SPtr) -> u64 {
         return 0;
     }
     send_steps(plan);
+    if hwnd != 0 && hwnd != v {
+        crate::winevents::raise(we::event::CAPTURE_START, hwnd, we::objid::WINDOW);
+    }
     v
 }
 
@@ -278,6 +283,9 @@ pub extern "system" fn FlashWindowEx(info: Ptr) -> u32 {
     if flags & 1 != 0 {
         let active = GetActiveWindow() == GetAncestor(hwnd, 2);
         SendMessageW(hwnd, WM_NCACTIVATE, nt_types::narrow(u64::from(active)), 0);
+    }
+    if flags & 3 != 0 {
+        crate::winevents::window(0, nt_types::wide_s(hwnd), we::shell::FLASH);
     }
     let (v, e) = call_e(op::FOCUS, &[f::FLASH, nt_types::wide_s(hwnd), u64::from(flags)]);
     if e != 0 {

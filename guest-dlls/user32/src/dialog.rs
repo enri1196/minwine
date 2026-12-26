@@ -19,7 +19,7 @@ use core::mem::size_of;
 use guest_common::field;
 use nt_types::abi::{LogFontW, Msg, TextMetricW};
 use nt_types::window::{self as op, gdi_text as t};
-use nt_types::{Ptr, SPtr};
+use nt_types::{Ptr, SPtr, winevent as we};
 
 const WM_NULL: u32 = 0x00;
 const WM_ACTIVATE: u32 = 0x06;
@@ -1180,6 +1180,7 @@ pub(crate) fn modal(inst: u64, tpl: u64, owner: u64, proc: u64, param: u64, ansi
                 i.flags |= SHOWN;
                 save(h, &i);
                 show(h);
+                crate::winevents::raise(we::event::DIALOG_START, h, we::objid::WINDOW);
                 crate::UpdateWindow(nt_types::narrow(h));
                 continue;
             }
@@ -1208,6 +1209,7 @@ pub(crate) fn modal(inst: u64, tpl: u64, owner: u64, proc: u64, param: u64, ansi
     {
         crate::state::EnableWindow(nt_types::narrow(i.owner), 1);
     }
+    crate::winevents::raise(we::event::DIALOG_END, h, we::objid::WINDOW);
     crate::DestroyWindow(nt_types::narrow(h));
     if let Some(code) = quit {
         // WM_QUIT ends the dialog and goes back to the caller's loop.

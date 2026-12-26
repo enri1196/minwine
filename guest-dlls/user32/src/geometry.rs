@@ -14,7 +14,7 @@ use nt_types::abi::{MinMaxInfo, Msg, NcCalcSizeParams, Rect, Size, WindowPlaceme
 use nt_types::window::{
     self as op, DpiChange, FrameSides, MonitorEntry, MoveSize, ShowPlan, ShowStep, dpi as sel, pos, private, show,
 };
-use nt_types::{Ptr, SPtr};
+use nt_types::{Ptr, SPtr, winevent as we};
 
 const WM_MOVE: u32 = 0x03;
 const WM_SIZE: u32 = 0x05;
@@ -583,6 +583,7 @@ impl Pos {
         if self.committed & pos::CHANGED != 0 {
             let wp = self.wp();
             notify(self.hwnd, WM_WINDOWPOSCHANGED, 0, wp.addr());
+            crate::winevents::moved(self.hwnd, field!(wp, WindowPos.flags).read());
         }
     }
 }
@@ -725,6 +726,7 @@ pub(crate) fn show_window(hwnd: u64, cmd: u32, source: u64) -> u32 {
     }
     if bits & show::SETPOS != 0 && minimizing {
         crate::focus::plan_of(nt_types::window::focus::DROP_FOCUS, hwnd, 0);
+        crate::winevents::raise(we::event::MINIMIZE_START, hwnd, we::objid::WINDOW);
     }
     if bits & show::SETPOS != 0 {
         let src = source | pos::FROM_SHOW;
@@ -736,6 +738,7 @@ pub(crate) fn show_window(hwnd: u64, cmd: u32, source: u64) -> u32 {
     if bits & show::QUERYOPEN != 0 && bits & show::SETPOS != 0 {
         owned_show(hwnd);
         crate::focus::plan_of(nt_types::window::focus::RESTORED, hwnd, 0);
+        crate::winevents::raise(we::event::MINIMIZE_END, hwnd, we::objid::WINDOW);
     }
     old as u32
 }

@@ -11,7 +11,7 @@ use controls::scroll::{self as sb, Bar};
 use guest_common::field;
 use nt_types::abi::{Msg, ScrollBarInfo, ScrollInfo};
 use nt_types::window::{self as op, ScrollState, scroll as sel};
-use nt_types::{Ptr, SPtr};
+use nt_types::{Ptr, SPtr, winevent as we};
 
 const SB_HORZ: u32 = 0;
 const SB_VERT: u32 = 1;
@@ -642,6 +642,13 @@ fn track(owner: u64, bar_id: u32, r: Rc, vertical: bool, at: (i32, i32), notify:
         crate::SendMessageW(nt_types::narrow(notify), msg, nt_types::narrow(wp), nt_types::narrow(control));
     };
     let grab = along(at.0, at.1) - p.thumb.0;
+    // A scroll bar control is an object of its own (inferred).
+    let object = match (client, vertical) {
+        (true, _) => we::objid::CLIENT,
+        (false, true) => we::objid::VSCROLL,
+        (false, false) => we::objid::HSCROLL,
+    };
+    crate::winevents::raise(we::event::SCROLLING_START, owner, object);
     // The capture first; the thumb's press tells SB_THUMBTRACK at the
     // position and takes the capture again (run r5 `t-sb-ctl-thumb-drag`:
     // `P.vscroll:5,0,S1 S1.capchg:S1`, `t-sb-win-thumb-drag`, D449).
@@ -732,6 +739,7 @@ fn track(owner: u64, bar_id: u32, r: Rc, vertical: bool, at: (i32, i32), notify:
         send(SB_THUMBPOSITION, tracked);
     }
     send(SB_ENDSCROLL, 0);
+    crate::winevents::raise(we::event::SCROLLING_END, owner, object);
 }
 
 /// DefWindowProc's WM_NCHITTEST over a window's bars: HTVSCROLL (7) or
