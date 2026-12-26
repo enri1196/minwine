@@ -2,8 +2,8 @@
 //! `ReadEventLog` and its companions read. minwine has no event log service:
 //! the functions keep the logs themselves, as `.evt` files
 //! (`rtl::eventlog`) in the prefix's `Windows\minwine\EventLog`. A log is
-//! locked by opening its file alone. Every event is a line of minwine's own
-//! log too (D66).
+//! locked by opening a file beside it alone, so that the log itself can be
+//! replaced at once. Every event is a line of minwine's own log too (D66).
 //!
 //! `limit eventlog-size`: a log holds 1 MB, Learn's default, and drops its
 //! oldest events when it is full. `limit eventlog-notify`:
@@ -176,10 +176,18 @@ fn log_of_source(source: &[u16]) -> LogName {
         .unwrap_or(LogName::ascii(APPLICATION))
 }
 
-/// How often a log was cleared: a handle from before cannot read it.
+/// How often a log was cleared or started again: a handle from before cannot
+/// read it.
 fn cleared(log: &LogName) -> u32 {
     let k = Key::open(HKLM, &[Part::Text(STATE), Part::Units(log.get())], false);
     k.ok().and_then(|k| k.dword("Cleared")).unwrap_or(0)
+}
+
+/// End the reading of a log, which the caller has locked, by the handles
+/// there are.
+fn count_cleared(log: &LogName) -> R<()> {
+    let n = cleared(log).wrapping_add(1);
+    Key::create(HKLM, &[Part::Text(STATE), Part::Units(log.get())])?.0.set_dword("Cleared", n)
 }
 
 // ---------------------------------------------------------------------------
@@ -189,6 +197,7 @@ const GENERIC_READ: u32 = 0x8000_0000;
 const GENERIC_WRITE: u32 = 0x4000_0000;
 const SHARE_READ: u32 = 1;
 const CREATE_NEW: u32 = 1;
+const CREATE_ALWAYS: u32 = 2;
 const OPEN_EXISTING: u32 = 3;
 const OPEN_ALWAYS: u32 = 4;
 /// The longest backup file read.
@@ -211,11 +220,13 @@ impl File {
         }
     }
 
-    /// The file for this handle alone, which is the log's lock: tried again
-    /// while another has it, for a few seconds.
-    fn alone(path: &[u16], access: u32, how: u32) -> R<File> {
+    /// The lock of the log at `path`, until it is dropped: a file beside the
+    /// log, open for this handle alone. Tried again while another has it,
+    /// for a few seconds.
+    fn lock(path: &[u16]) -> R<File> {
+        let path = beside(path, "lock")?;
         for _ in 0..3000 {
-            match File::open(path, access, 0, how) {
+            match File::open(&path, GENERIC_WRITE, 0, OPEN_ALWAYS) {
                 Err(ERROR_SHARING_VIOLATION) => k::Sleep(1),
                 r => return r,
             }
@@ -259,8 +270,8 @@ impl File {
         if done as usize == b.len() { Ok(()) } else { Err(ERROR_LOG_FILE_FULL) }
     }
 
-    /// Make the file a log of `records`.
-    fn replace(&self, h: &Header, records: &[&[u8]]) -> R<()> {
+    /// Make the new file a log of `records`.
+    fn fill(&self, h: &Header, records: &[&[u8]]) -> R<()> {
         let mut v = store::new_bytes();
         let n: usize = records.iter().map(|r| r.len()).sum();
         v.try_reserve_exact(format::HEADER + n + format::END).map_err(|_| NO_MEMORY)?;
@@ -268,9 +279,35 @@ impl File {
         records.iter().for_each(|r| v.extend_from_slice(r));
         v.extend_from_slice(&h.end_record());
         self.write(0, &v)?;
-        if k::SetEndOfFile(self.0) == 0 { Err(k::GetLastError()) } else { Ok(()) }
+        if k::FlushFileBuffers(self.0) == 0 { Err(k::GetLastError()) } else { Ok(()) }
     }
 }
+
+/// The path of the file beside the log at `path` that has the extension
+/// `ext`, with a NUL.
+fn beside(path: &[u16], ext: &str) -> R<Units> {
+    let stem = &path[..path.len() - EXTENSION.len()];
+    let mut p = store::new_units();
+    p.try_reserve_exact(stem.len() + ext.len() + 1).map_err(|_| NO_MEMORY)?;
+    p.extend_from_slice(stem);
+    p.extend(ext.bytes().chain([0]).map(u16::from));
+    Ok(p)
+}
+
+/// Make the log at `path`, which the caller has locked, one of `records`: a
+/// new file takes its place, so that a program that ends midway leaves the
+/// old log or the new one.
+fn rewrite(path: &[u16], h: &Header, records: &[&[u8]]) -> R<()> {
+    /// `MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH`.
+    const REPLACE: u32 = 1 | 8;
+    let new = beside(path, "new")?;
+    File::open(&new, GENERIC_WRITE, 0, CREATE_ALWAYS)?.fill(h, records)?;
+    let moved = k::MoveFileExW(new.as_ptr() as u64, path.as_ptr() as u64, REPLACE);
+    if moved == 0 { Err(k::GetLastError()) } else { Ok(()) }
+}
+
+/// What the path of a log's file ends with.
+const EXTENSION: &str = "evt\0";
 
 /// The path of a log's file, with a NUL, its folders made. A name with other
 /// than letters, digits, spaces, `-` and `_` becomes a hash.
@@ -296,7 +333,8 @@ fn path_of(log: &LogName) -> R<Units> {
     } else {
         p.extend_from_slice(&store::hashed(log.get()).ok_or(NO_MEMORY)?);
     }
-    p.extend(".evt\0".bytes().map(u16::from));
+    p.push(b'.'.into());
+    p.extend(EXTENSION.bytes().map(u16::from));
     Ok(p)
 }
 
@@ -319,10 +357,15 @@ impl Loaded {
         Ok(Loaded { header, bytes })
     }
 
-    /// The log file open as `f`; one just made is empty.
-    fn from(f: &File) -> R<Loaded> {
-        let b = f.all()?;
-        if b.is_empty() { Ok(Loaded::empty()) } else { Loaded::new(&b) }
+    /// The log at `path`, which the caller has locked; `None` for one that
+    /// is not there yet, or has nothing in it.
+    fn at(path: &[u16]) -> R<Option<Loaded>> {
+        let b = match File::open(path, GENERIC_READ, SHARE_READ, OPEN_EXISTING) {
+            Ok(f) => f.all()?,
+            Err(ERROR_FILE_NOT_FOUND) => return Ok(None),
+            Err(e) => return Err(e),
+        };
+        if b.is_empty() { Ok(None) } else { Loaded::new(&b).map(Some) }
     }
 
     fn empty() -> Loaded {
@@ -339,41 +382,48 @@ fn load(o: &Open) -> R<Loaded> {
         let l = Loaded::new(&File::open(&o.name.0, GENERIC_READ, SHARE_READ, OPEN_EXISTING)?.all()?)?;
         return if l.header.is_dirty() { Err(ERROR_EVENTLOG_FILE_CORRUPT) } else { Ok(l) };
     }
+    let path = path_of(&o.log)?;
+    let _lock = File::lock(&path)?;
     if cleared(&o.log) != o.cleared {
         return Err(ERROR_EVENTLOG_FILE_CHANGED);
     }
-    match File::alone(&path_of(&o.log)?, GENERIC_READ, OPEN_EXISTING) {
-        Ok(f) => Loaded::from(&f),
-        Err(ERROR_FILE_NOT_FOUND) => Ok(Loaded::empty()),
-        Err(e) => Err(e),
-    }
+    Ok(Loaded::at(&path)?.unwrap_or_else(Loaded::empty))
+}
+
+/// The log an event is added to: `None` for a new one, and for one that is
+/// damaged or has no record number left, which is started again. Any other
+/// error leaves the log as it is.
+fn to_append(log: &LogName, path: &[u16]) -> R<Option<Loaded>> {
+    let why: &[u8] = match Loaded::at(path) {
+        Ok(Some(l)) if l.header.next == u32::MAX => b"event log: a log without a record number left is started again",
+        Ok(Some(l)) if !l.log()?.is_sound() => b"event log: a log with a damaged record is started again",
+        Err(ERROR_EVENTLOG_FILE_CORRUPT) => b"event log: a damaged log is started again",
+        r => return r,
+    };
+    guest_common::log::log(&[why]);
+    count_cleared(log)?;
+    Ok(None)
 }
 
 /// Add an event to a log.
 fn append(log: &LogName, r: &Record) -> R<()> {
-    let f = File::alone(&path_of(log)?, GENERIC_READ | GENERIC_WRITE, OPEN_ALWAYS)?;
-    let size = f.size()?;
-    let header =
-        if size == 0 { Header::EMPTY } else { Header::parse(&f.read(0, format::HEADER)?).unwrap_or(Header::EMPTY) };
-    let whole = !header.wraps() && u64::from(header.end) + format::END as u64 <= size;
-    let fresh = size == 0 || header == Header::EMPTY;
-    let record = |number| -> R<Bytes> {
-        let mut v = store::new_bytes();
-        v.try_reserve_exact(r.len(false) + format::END).map_err(|_| NO_MEMORY)?;
-        Record { number, ..*r }.put(false, &mut |b| v.extend_from_slice(b));
-        Ok(v)
+    let path = path_of(log)?;
+    let _lock = File::lock(&path)?;
+    let (old, there) = match to_append(log, &path)? {
+        Some(l) => (l, true),
+        None => (Loaded::empty(), false),
     };
-    let mut b = record(header.next)?;
-    if let Some(h) = header.with(b.len()).filter(|_| whole && !fresh) {
+    let mut b = store::new_bytes();
+    b.try_reserve_exact(r.len(false) + format::END).map_err(|_| NO_MEMORY)?;
+    Record { number: old.header.next, ..*r }.put(false, &mut |part| b.extend_from_slice(part));
+    let more = old.header.with(b.len()).filter(|_| there && !old.header.wraps());
+    if let Some(h) = more {
         // The header last: until then the file is the log it was.
         b.extend_from_slice(&h.end_record());
-        f.write(header.end, &b)?;
+        let f = File::open(&path, GENERIC_WRITE, SHARE_READ, OPEN_EXISTING)?;
+        f.write(old.header.end, &b)?;
         return f.write(0, &h.bytes());
     }
-    let old = Loaded::from(&f).unwrap_or_else(|_| {
-        guest_common::log::log(&[b"event log: a damaged log is started again"]);
-        Loaded::empty()
-    });
     let log = old.log()?;
     let (n, gone) = log.drop_for(b.len()).ok_or(ERROR_LOG_FILE_FULL)?;
     let kept = &old.bytes[gone..];
@@ -383,8 +433,7 @@ fn append(log: &LogName, r: &Record) -> R<()> {
         h.oldest = old.header.oldest + n;
         h.end += kept.len() as u32;
     }
-    let b = if h.next == header.next { b } else { record(h.next)? };
-    f.replace(&h.with(b.len()).ok_or(ERROR_LOG_FILE_FULL)?, &[kept, &b])
+    rewrite(&path, &h.with(b.len()).ok_or(ERROR_LOG_FILE_FULL)?, &[kept, &b])
 }
 
 // ---------------------------------------------------------------------------
@@ -859,7 +908,7 @@ fn back_up(l: &Loaded, file: Ptr, ansi: bool) -> R<()> {
         oldest: l.header.oldest,
         ..Header::EMPTY
     };
-    f.replace(&h, &[&l.bytes])
+    f.fill(&h, &[&l.bytes])
 }
 
 /// `BOOL BackupEventLogW(HANDLE hEventLog, LPCWSTR lpBackupFileName)`
@@ -880,17 +929,17 @@ fn clear(h: SPtr, file: Ptr, ansi: bool) -> R<()> {
     if o.kind == Kind::Backup {
         return Err(ERROR_INVALID_HANDLE);
     }
+    // The lock is held from the copy to the end: no event is lost.
+    let path = path_of(&o.log)?;
+    let _lock = File::lock(&path)?;
     if cleared(&o.log) != o.cleared {
         return Err(ERROR_EVENTLOG_FILE_CHANGED);
     }
-    // The lock is held from the copy to the end: no event is lost.
-    let f = File::alone(&path_of(&o.log)?, GENERIC_READ | GENERIC_WRITE, OPEN_ALWAYS)?;
     if file != 0 {
-        back_up(&Loaded::from(&f)?, file, ansi)?;
+        back_up(&Loaded::at(&path)?.unwrap_or_else(Loaded::empty), file, ansi)?;
     }
-    f.replace(&Header::EMPTY, &[])?;
-    let (k, _) = Key::create(HKLM, &[Part::Text(STATE), Part::Units(o.log.get())])?;
-    k.set_dword("Cleared", o.cleared.wrapping_add(1))
+    rewrite(&path, &Header::EMPTY, &[])?;
+    count_cleared(&o.log)
 }
 
 /// `BOOL ClearEventLogW(HANDLE hEventLog, LPCWSTR lpBackupFileName)`

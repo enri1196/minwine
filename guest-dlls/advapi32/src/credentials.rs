@@ -822,9 +822,7 @@ fn protect(p: Ptr, count: u32, out: Ptr, room: Ptr, ty: Ptr, ansi: bool) -> u32 
         if count == 0 || count > MAX_PLAIN {
             return Err(ERROR_INVALID_PARAMETER);
         }
-        let s = store::chars(wide(p), ansi, count as usize)?;
-        let mut plain = engine::secret(2 * s.len()).ok_or(NO_MEMORY)?;
-        plain.as_chunks_mut::<2>().0.iter_mut().zip(&s).for_each(|(b, u)| *b = u.to_le_bytes());
+        let plain = store::secret_chars(wide(p), ansi, count as usize)?;
         let closed = engine::protect(&plain, false, false).ok_or(ERROR_INVALID_DATA)?;
         fits(out, room, rules::text_len(closed.len()) + 1)?;
         put(Marshaled::PROTECTED, &closed, ansi, wide(out));

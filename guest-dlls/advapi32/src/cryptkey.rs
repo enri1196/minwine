@@ -39,7 +39,8 @@ struct Key {
 
 type Owner = Box<Key, SecretHeap>;
 
-/// The process's keys; a handle is the key's address.
+/// The process's keys; a handle is the key's address. Taken after the
+/// contexts' lock when both are held.
 static KEYS: Table<Owner, 1024> = Table::new();
 
 /// Run `f` on live key `h` (no wait, no program memory): `NTE_BAD_KEY` for
@@ -54,8 +55,22 @@ fn with<R>(h: u64, f: impl FnOnce(&mut Kind) -> Result<R, u32>) -> Result<R, u32
 
 fn add(ctx: u64, kind: Kind) -> Result<u64, u32> {
     let stamp = crypt::contexts(|c| c.stamp(ctx)).ok_or(capi::NTE_BAD_UID)?;
-    let b = guest_common::try_box!(Key { ctx, stamp, kind }, SecretHeap::new()).map_err(|_| capi::NTE_NO_MEMORY)?;
-    KEYS.insert(b).map_err(|_| capi::NTE_NO_MEMORY)
+    insert(Key { ctx, stamp, kind })
+}
+
+/// `key`'s handle. A full table first loses the keys of released contexts,
+/// the one released longest ago first, which the program should have
+/// destroyed (Learn, `CryptReleaseContext`).
+fn insert(key: Key) -> Result<u64, u32> {
+    let mut b = guest_common::try_box!(key, SecretHeap::new()).map_err(|_| capi::NTE_NO_MEMORY)?;
+    loop {
+        b = match KEYS.insert(b) {
+            Ok(h) => return Ok(h),
+            Err(b) => b,
+        };
+        let dead = crypt::contexts(|c| KEYS.remove_least(|k| (c.stamp(k.ctx) != Some(k.stamp)).then_some(k.stamp)));
+        drop(dead.ok_or(capi::NTE_NO_MEMORY)?);
+    }
 }
 
 fn rsa(blob: Secret, exportable: bool) -> Result<Kind, u32> {
@@ -196,14 +211,16 @@ pub extern "system" fn CryptDuplicateKey(key: Ptr, reserved: Ptr, flags: u32, ou
         return fail(capi::ERROR_INVALID_PARAMETER);
     }
     done((|| {
-        let ctx = KEYS.with(key, |k| k.ctx).ok_or(capi::NTE_BAD_KEY)?;
+        // The copy ends with the key's context, not with the next one in its
+        // slot.
+        let (ctx, stamp) = KEYS.with(key, |k| (k.ctx, k.stamp)).ok_or(capi::NTE_BAD_KEY)?;
         let kind = with(key, |k| {
             Ok(match k {
                 Kind::Session(s) => Kind::Session(s.clone()),
                 Kind::Rsa(r) => Kind::Rsa(Rsa { blob: engine::copy(&r.blob).ok_or(capi::NTE_NO_MEMORY)?, ..*r }),
             })
         })?;
-        write_ptr(out, add(ctx, kind)?);
+        write_ptr(out, insert(Key { ctx, stamp, kind })?);
         Ok(())
     })())
 }
@@ -313,10 +330,9 @@ pub extern "system" fn CryptEncrypt(key: Ptr, hash: Ptr, last: u32, flags: u32, 
                 if block != 0 && last == 0 && !n.is_multiple_of(block) {
                     return Err(capi::NTE_BAD_DATA);
                 }
-                let out = if block != 0 && last != 0 { (n / block + 1) * block } else { n };
-                let out32 = u32::try_from(out).map_err(|_| capi::NTE_BAD_LEN)?;
-                if data == 0 || size < out32 {
-                    write_u32(len, out32);
+                let out = if last != 0 { keys::padded_len(n as u32, block as u32)? } else { n as u32 };
+                if data == 0 || size < out {
+                    write_u32(len, out);
                     return if data == 0 { Ok(()) } else { Err(capi::ERROR_MORE_DATA) };
                 }
                 let r = stream(key, hash, last != 0, Dir::Encrypt, data, n, block)?;

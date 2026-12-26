@@ -180,6 +180,39 @@ static void full(HANDLE src) {
     CloseEventLog(h);
 }
 
+/// Only minwine keeps the log where this program can damage it: a damaged one
+/// is started again by the next event (D1308).
+static void broken(HANDLE src) {
+    static const struct {
+        const char *what;
+        DWORD at, value;
+        int cut;
+    } how[] = {{"broken.header", 4, 0, 0},     {"broken.end", 20, 0xFFFFFFF0, 0}, {"broken.length", 48, 60, 0},
+               {"broken.number", 48 + 8, 9, 0}, {"broken.strings", 48 + 36, 0xFFFFFFFF, 0}, {"broken.sid", 48 + 40, 0x7FFFFFFF, 0},
+               {"broken.data", 48 + 48, 0xFFFFFFFF, 0}, {"broken.cut", 0, 48, 1}};
+    WCHAR path[MAX_PATH];
+    DWORD n, count;
+    GetSystemWindowsDirectoryW(path, MAX_PATH);
+    lstrcatW(path, L"\\minwine\\EventLog\\" LOG L".evt");
+    if (GetFileAttributesW(path) == INVALID_FILE_ATTRIBUTES)
+        return;
+    for (int i = 0; i < 8; i++) {
+        const WCHAR *two[] = {L"one", L"two"};
+        ReportEventW(src, EVENTLOG_WARNING_TYPE, 0, 20, NULL, 2, 5, two, "12345");
+        HANDLE f = CreateFileW(path, GENERIC_WRITE, 0, NULL, OPEN_EXISTING, 0, NULL);
+        SetFilePointer(f, how[i].at + how[i].cut * how[i].value, NULL, FILE_BEGIN);
+        int ok = how[i].cut ? SetEndOfFile(f) : WriteFile(f, &how[i].value, 4, &n, NULL);
+        CloseHandle(f);
+        ok = ok && ReportEventW(src, EVENTLOG_WARNING_TYPE, 0, 30 + i, NULL, 2, 5, two, "12345");
+        HANDLE h = OpenEventLogW(NULL, LOG);
+        ok = ok && GetNumberOfEventLogRecords(h, &count) && count == 1 && ReadEventLogW(h, FORWARDS, 0, buf, sizeof buf, &got, &need) && first()->EventID == 30u + i && !lstrcmpW(joined(first()), L"one|two");
+        if (!ok)
+            printf("  error %lu, %lu events\n", GetLastError(), count);
+        check(how[i].what, ok);
+        CloseEventLog(h);
+    }
+}
+
 int main(void) {
     HKEY key;
     PSID sid = NULL;
@@ -217,6 +250,7 @@ int main(void) {
     notified(src);
     cleared(src);
     full(src);
+    broken(src);
     DeregisterEventSource(src);
     DeleteFileW(backup);
     LocalFree(sid);

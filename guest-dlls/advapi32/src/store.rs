@@ -7,7 +7,8 @@ use alloc::vec::Vec;
 use guest_common::ptr::{self, GuestPtr, GuestSlice, PTR_BYTES, addr_of};
 
 use crate::Sub;
-use crate::imports::{self as k, LocalBlock, ProcessHeap};
+use crate::engine::{self, Secret};
+use crate::imports::{self as k, LocalBlock, ProcessHeap, SecretHeap};
 use crate::keyset::{self, Part};
 
 pub type Units = Vec<u16, ProcessHeap>;
@@ -66,6 +67,13 @@ pub fn chars(p: u64, ansi: bool, n: usize) -> Result<Units, u32> {
     let mut v = new_units();
     v.try_reserve_exact(n).map_err(|_| NO_MEMORY)?;
     v.extend((0..n).map(|i| unit(p, i, ansi)));
+    Ok(v)
+}
+
+/// The same for a text that is a secret, as UTF-16 bytes.
+pub fn secret_chars(p: u64, ansi: bool, n: usize) -> Result<Secret, u32> {
+    let mut v = engine::secret(2 * n).ok_or(NO_MEMORY)?;
+    v.as_chunks_mut::<2>().0.iter_mut().enumerate().for_each(|(i, b)| *b = unit(p, i, ansi).to_le_bytes());
     Ok(v)
 }
 
@@ -319,10 +327,11 @@ pub fn delete_tree(root: u64, path: &[Part]) -> Result<(), u32> {
 /// An answer of structures and the strings and data they point to, made
 /// before anything is written: the structures come first, what they point to
 /// after them, as Windows packs them. Without memory it is `failed` and has
-/// no size.
+/// no size. Its buffers are wiped: an answer may hold a credential's or an LSA
+/// secret.
 pub struct Pack {
-    head: Bytes,
-    tail: Bytes,
+    head: Secret,
+    tail: Secret,
     /// Where in `head` a pointer is, and what it points to.
     links: Vec<(usize, Target), ProcessHeap>,
     ansi: bool,
@@ -347,10 +356,11 @@ impl Pack {
     /// `ansi`: strings are written in code page 1252.
     pub fn new(ansi: bool) -> Pack {
         let links = Vec::new_in(ProcessHeap::new());
-        Pack { head: new_bytes(), tail: new_bytes(), links, ansi, failed: false }
+        let bytes = || Vec::new_in(SecretHeap::new());
+        Pack { head: bytes(), tail: bytes(), links, ansi, failed: false }
     }
 
-    fn add(v: &mut Bytes, failed: &mut bool, b: &[u8]) {
+    fn add(v: &mut Secret, failed: &mut bool, b: &[u8]) {
         if v.try_reserve(b.len()).is_err() {
             *failed = true;
         } else {

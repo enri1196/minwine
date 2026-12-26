@@ -30,8 +30,11 @@ pub const WIN32: u32 = 0x30;
 const USER_SERVICE: u32 = 0x40;
 const USER_INSTANCE: u32 = 0x80;
 pub const INTERACTIVE: u32 = 0x100;
-/// `SERVICE_TYPE_ALL`.
-pub const TYPE_ALL: u32 = DRIVER | ADAPTER | WIN32 | USER_SERVICE | USER_INSTANCE | INTERACTIVE;
+/// `SERVICE_PKG_SERVICE`: a packaged application's, which only the system's
+/// deployment makes (inferred: `CreateService`'s page does not list it).
+const PKG_SERVICE: u32 = 0x200;
+/// `SERVICE_TYPE_ALL` (`winnt.h`).
+pub const TYPE_ALL: u32 = DRIVER | ADAPTER | WIN32 | USER_SERVICE | USER_INSTANCE | INTERACTIVE | PKG_SERVICE;
 
 pub const DISABLED: u32 = 4;
 
@@ -226,6 +229,7 @@ mod tests {
 
     #[test]
     fn types_and_starts() {
+        assert_eq!(TYPE_ALL, 0x3FF);
         assert!(valid_config(0x10, 3, 1, true) && valid_config(0x20, 2, 0, false));
         assert!(valid_config(1, 0, 3, false) && valid_config(2, 1, 1, false));
         assert!(valid_config(0x110, 3, 1, true), "interactive as LocalSystem");
@@ -281,7 +285,7 @@ mod tests {
 
     #[test]
     fn statuses() {
-        assert!(valid_status(0x10, 4, 1) && valid_status(0x120, 1, 0));
+        assert!(valid_status(0x10, 4, 1) && valid_status(0x120, 1, 0) && valid_status(0x210, 4, 1));
         assert!(!valid_status(0, 4, 1) && !valid_status(0x10, 0, 0) && !valid_status(0x10, 8, 0));
         assert!(!valid_status(0x1000, 4, 0) && !valid_status(0x10, 4, 0x8000_0000));
     }

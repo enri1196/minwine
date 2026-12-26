@@ -46,9 +46,11 @@ pub struct Set {
     cursor: u32,
 }
 
-/// The containers of the live contexts, by context slot. Taken after no
-/// other lock.
-static SETS: SpinLock<[Option<Box<Set, ProcessHeap>>; capi::SLOTS]> = SpinLock::new([const { None }; capi::SLOTS]);
+type Owned = Box<Set, ProcessHeap>;
+
+/// The containers of the live contexts, by context slot. Taken after the
+/// contexts' lock when both are held.
+static SETS: SpinLock<[Option<Owned>; capi::SLOTS]> = SpinLock::new([const { None }; capi::SLOTS]);
 
 fn with<R>(ctx: u64, f: impl FnOnce(&mut Set) -> R) -> Result<R, u32> {
     let i = Contexts::slot(ctx).ok_or(capi::NTE_BAD_UID)?;
@@ -169,12 +171,11 @@ pub fn attach(ctx: u64, name: Option<Units>, machine: bool, silent: bool) -> Res
     Ok(())
 }
 
-/// The context is gone.
-pub fn detach(ctx: u64) {
-    if let Some(i) = Contexts::slot(ctx) {
-        let old = SETS.with(|s| s[i].take());
-        drop(old);
-    }
+/// Take the set of a context that goes, under the contexts' lock: the slot
+/// may be the next context's as soon as that lock is free. The caller drops
+/// the set after it.
+pub fn detach(ctx: u64) -> Option<Owned> {
+    Contexts::slot(ctx).and_then(|i| SETS.with(|s| s[i].take()))
 }
 
 pub fn silent(ctx: u64) -> bool {

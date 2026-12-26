@@ -77,56 +77,58 @@ const SALT_40: usize = 11;
 /// The largest block.
 pub const MAX_BLOCK: usize = 16;
 
-const fn info(alg: u32, d: [u32; 3], name: &'static str, long: &'static str) -> AlgInfo {
-    AlgInfo { alg, bits: d[0], min: d[1], max: d[2], name, long }
+const fn info(alg: u32, d: [u32; 3], name: &'static str) -> AlgInfo {
+    AlgInfo { alg, bits: d[0], min: d[1], max: d[2], name }
 }
 
-/// The algorithms of the providers, in the order Learn's "Enumerating CSP
-/// providers and their algorithms" sample prints them; the AES provider's
-/// own after them (inferred). `CALG_MAC` is listed by Windows and not here
-/// (`limit crypt-hash-algs`).
+/// The algorithms of the providers, with the lengths of Learn's "Provider
+/// Algorithms" pages. The order is minwine's. The names are those of the
+/// table on `CryptGetProvParam`'s page where it has the algorithm, else the
+/// `CALG_` constant's: Windows' own are not documented (`limit
+/// capi-alg-names`). `CALG_MAC` is listed by Windows and not here (`limit
+/// crypt-hash-algs`).
 const BASE: [AlgInfo; 12] = [
-    info(CALG_RC2, [40, 40, 56], "RC2", "RSA Data Security's RC2"),
-    info(CALG_RC4, [40, 40, 56], "RC4", "RSA Data Security's RC4"),
-    info(CALG_DES, [56, 56, 56], "DES", "Data Encryption Standard (DES)"),
+    info(CALG_RC2, [40, 40, 56], "RC2"),
+    info(CALG_RC4, [40, 40, 56], "RC4"),
+    info(CALG_DES, [56, 56, 56], "DES"),
     SHA1,
     MD2,
     MD4,
     MD5,
     SHAMD5,
-    info(CALG_RSA_SIGN, [512, 512, 16384], "RSA_SIGN", "RSA Signature"),
-    info(CALG_RSA_KEYX, [512, 512, 1024], "RSA_KEYX", "RSA Key Exchange"),
+    info(CALG_RSA_SIGN, [512, 384, 16384], "RSA_SIGN"),
+    info(CALG_RSA_KEYX, [512, 384, 1024], "RSA_KEYX"),
     HMAC,
-    info(0, [0; 3], "", ""),
+    info(0, [0; 3], ""),
 ];
 const STRONG: [AlgInfo; 20] = [
-    info(CALG_RC2, [128, 40, 128], "RC2", "RSA Data Security's RC2"),
-    info(CALG_RC4, [128, 40, 128], "RC4", "RSA Data Security's RC4"),
-    info(CALG_DES, [56, 56, 56], "DES", "Data Encryption Standard (DES)"),
-    info(CALG_3DES_112, [112, 112, 112], "3DES TWO KEY", "Two Key Triple DES"),
-    info(CALG_3DES, [168, 168, 168], "3DES", "Three Key Triple DES"),
+    info(CALG_RC2, [128, 40, 128], "RC2"),
+    info(CALG_RC4, [128, 40, 128], "RC4"),
+    info(CALG_DES, [56, 56, 56], "DES"),
+    info(CALG_3DES_112, [112, 112, 112], "3DES_112"),
+    info(CALG_3DES, [168, 168, 168], "3DES"),
     SHA1,
     MD2,
     MD4,
     MD5,
     SHAMD5,
-    info(CALG_RSA_SIGN, [1024, 512, 16384], "RSA_SIGN", "RSA Signature"),
-    info(CALG_RSA_KEYX, [1024, 512, 16384], "RSA_KEYX", "RSA Key Exchange"),
+    info(CALG_RSA_SIGN, [1024, 384, 16384], "RSA_SIGN"),
+    info(CALG_RSA_KEYX, [1024, 384, 16384], "RSA_KEYX"),
     HMAC,
-    info(CALG_AES_128, [128, 128, 128], "AES 128", "Advanced Encryption Standard (AES)"),
-    info(CALG_AES_192, [192, 192, 192], "AES 192", "Advanced Encryption Standard (AES)"),
-    info(CALG_AES_256, [256, 256, 256], "AES 256", "Advanced Encryption Standard (AES)"),
-    info(CALG_SHA_256, [256, 256, 256], "SHA-256", "Secure Hash Algorithm (SHA-256)"),
-    info(CALG_SHA_384, [384, 384, 384], "SHA-384", "Secure Hash Algorithm (SHA-384)"),
-    info(CALG_SHA_512, [512, 512, 512], "SHA-512", "Secure Hash Algorithm (SHA-512)"),
-    info(0, [0; 3], "", ""),
+    info(CALG_AES_128, [128, 128, 128], "AES_128"),
+    info(CALG_AES_192, [192, 192, 192], "AES_192"),
+    info(CALG_AES_256, [256, 256, 256], "AES_256"),
+    info(CALG_SHA_256, [256, 256, 256], "SHA_256"),
+    info(CALG_SHA_384, [384, 384, 384], "SHA_384"),
+    info(CALG_SHA_512, [512, 512, 512], "SHA_512"),
+    info(0, [0; 3], ""),
 ];
-const SHA1: AlgInfo = info(CALG_SHA1, [160, 160, 160], "SHA-1", "Secure Hash Algorithm (SHA-1)");
-const MD2: AlgInfo = info(CALG_MD2, [128, 128, 128], "MD2", "Message Digest 2 (MD2)");
-const MD4: AlgInfo = info(CALG_MD4, [128, 128, 128], "MD4", "Message Digest 4 (MD4)");
-const MD5: AlgInfo = info(CALG_MD5, [128, 128, 128], "MD5", "Message Digest 5 (MD5)");
-const SHAMD5: AlgInfo = info(CALG_SSL3_SHAMD5, [288, 288, 288], "SSL3 SHAMD5", "SSL3 SHAMD5");
-const HMAC: AlgInfo = info(CALG_HMAC, [0, 0, 0], "HMAC", "Hugo's MAC (HMAC)");
+const SHA1: AlgInfo = info(CALG_SHA1, [160, 160, 160], "SHA");
+const MD2: AlgInfo = info(CALG_MD2, [128, 128, 128], "MD2");
+const MD4: AlgInfo = info(CALG_MD4, [128, 128, 128], "MD4");
+const MD5: AlgInfo = info(CALG_MD5, [128, 128, 128], "MD5");
+const SHAMD5: AlgInfo = info(CALG_SSL3_SHAMD5, [288, 288, 288], "SSL3_SHAMD5");
+const HMAC: AlgInfo = info(CALG_HMAC, [0, 0, 0], "HMAC");
 
 /// The index of the Base provider in the providers' table.
 const BASE_PROVIDER: usize = 0;
@@ -186,6 +188,16 @@ pub fn key_bytes(provider: usize, alg: u32, bits: u32) -> Result<usize, u32> {
         return Err(ERROR_INVALID_PARAMETER);
     }
     Ok(bits as usize / 8)
+}
+
+/// The length of `n` bytes once they are padded to blocks of `block` (0 for
+/// RC4, which has none): at least one byte is added. `NTE_BAD_LEN` when it is
+/// no `DWORD`.
+pub fn padded_len(n: u32, block: u32) -> Result<u32, u32> {
+    if block == 0 {
+        return Ok(n);
+    }
+    (n / block).checked_add(1).and_then(|blocks| blocks.checked_mul(block)).ok_or(NTE_BAD_LEN)
 }
 
 /// The modulus bits of a new RSA key on `provider` when the call asks for

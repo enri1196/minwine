@@ -512,6 +512,8 @@ enum Value {
 struct Hash {
     /// The context it was made on; 0 once that context is released (§7).
     ctx: u64,
+    /// Which release of a context that was ([`Hashes::releases`]).
+    released: u32,
     alg: u32,
     len: u8,
     value: Value,
@@ -582,6 +584,8 @@ impl Slot {
 /// slot, never a pointer.
 pub struct Hashes {
     slots: [Slot; HASH_SLOTS],
+    /// The contexts released so far.
+    releases: u32,
 }
 
 impl Default for Hashes {
@@ -598,7 +602,7 @@ impl core::fmt::Debug for Hashes {
 
 impl Hashes {
     pub const fn new() -> Hashes {
-        Hashes { slots: [const { Slot::Free }; HASH_SLOTS] }
+        Hashes { slots: [const { Slot::Free }; HASH_SLOTS], releases: 0 }
     }
 
     fn slot(h: u64) -> Option<usize> {
@@ -634,13 +638,32 @@ impl Hashes {
             Some(r) => Value::Running(r),
             None => Value::Keyed(key),
         };
-        self.place(Hash { ctx, alg, len: len as u8, value })
+        self.place(Hash { ctx, released: 0, alg, len: len as u8, value })
     }
 
+    /// A slot for `h`: a free one, else that of the hash orphaned longest
+    /// ago, which the program should have destroyed before it released the
+    /// context (Learn, `CryptReleaseContext`).
     fn place(&mut self, h: Hash) -> Result<u64, u32> {
-        let i = self.slots.iter().position(Slot::is_free).ok_or(NTE_NO_MEMORY)?;
+        let i = match self.slots.iter().position(Slot::is_free) {
+            Some(i) => i,
+            None => {
+                let orphan = |(i, s): (usize, &mut Slot)| s.as_mut().filter(|h| h.ctx == 0).map(|h| (h.released, i));
+                let (_, i) = self.slots.iter_mut().enumerate().filter_map(orphan).min().ok_or(NTE_NO_MEMORY)?;
+                self.empty(i);
+                i
+            }
+        };
         self.slots[i] = Slot::Live(h);
         Ok(HASH_BASE + 16 * i as u64)
+    }
+
+    /// Free slot `i`, its value wiped.
+    fn empty(&mut self, i: usize) {
+        if let Slot::Live(Hash { value: Value::Done(v), .. }) = &mut self.slots[i] {
+            v.zeroize();
+        }
+        self.slots[i] = Slot::Free;
     }
 
     /// `CryptDuplicateHash`: another hash in the same state.
@@ -776,18 +799,17 @@ impl Hashes {
     /// `CryptDestroyHash` (D747 §6): an orphaned hash is freed too.
     pub fn destroy(&mut self, h: u64) -> Result<(), u32> {
         let i = Self::slot(h).filter(|&i| !self.slots[i].is_free()).ok_or(NTE_BAD_HASH)?;
-        if let Slot::Live(Hash { value: Value::Done(v), .. }) = &mut self.slots[i] {
-            v.zeroize();
-        }
-        self.slots[i] = Slot::Free;
+        self.empty(i);
         Ok(())
     }
 
     /// `CryptReleaseContext` of `ctx`: its hashes are orphaned (D747 §7).
     pub fn orphan(&mut self, ctx: u64) {
+        self.releases = self.releases.wrapping_add(1);
         for hash in self.slots.iter_mut().filter_map(Slot::as_mut) {
             if hash.ctx == ctx {
                 hash.ctx = 0;
+                hash.released = self.releases;
             }
         }
     }
@@ -805,8 +827,8 @@ pub fn fits(buffer: bool, capacity: u32, len: usize) -> Result<bool, u32> {
 }
 
 /// An algorithm `PP_ENUMALGS` and `PP_ENUMALGS_EX` list: its id, its
-/// default, least and most bits, its short and its long name, and the
-/// protocols it serves (`CRYPT_FLAG_*`).
+/// default, least and most bits, and its name, the short one and the long
+/// (`limit capi-alg-names`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AlgInfo {
     pub alg: u32,
@@ -814,7 +836,6 @@ pub struct AlgInfo {
     pub min: u32,
     pub max: u32,
     pub name: &'static str,
-    pub long: &'static str,
 }
 
 /// A `CryptGetProvParam` value.
@@ -892,8 +913,8 @@ impl ProvValue {
                     protocols: 0,
                     name_len: a.name.len() as u32 + 1,
                     name: put(a.name),
-                    long_name_len: a.long.len() as u32 + 1,
-                    long_name: put(a.long),
+                    long_name_len: a.name.len() as u32 + 1,
+                    long_name: put(a.name),
                 };
                 v.write_to(&mut out);
                 return (out, ProvEnumAlgsEx::SIZE);
@@ -1043,11 +1064,16 @@ mod tests {
         let sha1 = keys::provider_algs(0, 3).unwrap();
         let (bytes, len) = ProvValue::Alg(sha1).bytes();
         assert_eq!(len, PROV_ENUMALGS_SIZE);
-        assert_eq!(&bytes[..12], &[4, 0x80, 0, 0, 160, 0, 0, 0, 6, 0, 0, 0]);
-        assert_eq!(&bytes[12..18], b"SHA-1\0");
+        assert_eq!(&bytes[..12], &[4, 0x80, 0, 0, 160, 0, 0, 0, 4, 0, 0, 0]);
+        assert_eq!(&bytes[12..16], b"SHA\0");
         let (bytes, len) = ProvValue::AlgEx(sha1).bytes();
-        assert_eq!((len, &bytes[24..30], bytes[44]), (88, &b"SHA-1\0"[..], 30));
-        assert_eq!(&bytes[48..78], b"Secure Hash Algorithm (SHA-1)\0");
+        assert_eq!((len, &bytes[24..28], bytes[44]), (88, &b"SHA\0"[..], 4));
+        assert_eq!(&bytes[48..52], b"SHA\0");
+        // The RSA keys' lengths are Learn's, longer than minwine makes them at
+        // the low end (`limit capi-rsa-384`).
+        let rsa = |p: usize, at: usize| keys::provider_algs(p, at).map(|a| (a.bits, a.min, a.max));
+        assert_eq!((rsa(0, 8), rsa(0, 9)), (Some((512, 384, 16384)), Some((512, 384, 1024))));
+        assert_eq!((rsa(1, 10), rsa(3, 11)), (Some((1024, 384, 16384)), Some((1024, 384, 16384))));
         let (n, len) = ProvValue::Name("ab").bytes();
         assert_eq!(&n[..len], b"ab\0");
         let (d, len) = ProvValue::Dword(7).bytes();
@@ -1400,5 +1426,33 @@ mod tests {
         assert_eq!(t.check_data(other, 0), Ok(()));
         assert_eq!(c.kind(q), Some(PROV_RSA_FULL));
         assert_eq!(c.kind(0), None);
+    }
+
+    /// Hashes a program never destroys do not use the table up: with every
+    /// slot taken the one orphaned first makes room, a live one never.
+    #[test]
+    fn orphans_make_room() {
+        let new = |t: &mut Hashes, ctx| t.create(ctx, Some(PROV_RSA_FULL), CALG_MD5, 0, false, 0);
+        let (one, two, three) = (HANDLE_BASE, HANDLE_BASE + 16, HANDLE_BASE + 32);
+        let mut t = Hashes::new();
+        let first: std::vec::Vec<u64> = [two, one, three].map(|p| new(&mut t, p).unwrap()).to_vec();
+        for _ in 3..HASH_SLOTS {
+            new(&mut t, three).unwrap();
+        }
+        assert_eq!(new(&mut t, three), Err(NTE_NO_MEMORY));
+        t.orphan(one);
+        t.orphan(two);
+        assert_eq!(t.check_data(first[1], 0), Err(NTE_BAD_UID));
+        assert_eq!(new(&mut t, three), Ok(first[1]));
+        assert_eq!(t.check_data(first[1], 0), Ok(()));
+        assert_eq!(t.check_data(first[0], 0), Err(NTE_BAD_UID));
+        assert_eq!(t.duplicate(first[1]), Ok(first[0]));
+        assert_eq!(new(&mut t, three), Err(NTE_NO_MEMORY));
+        // Far more than the table holds, a context at a time.
+        t.orphan(three);
+        for _ in 0..4 * HASH_SLOTS {
+            new(&mut t, one).unwrap();
+            t.orphan(one);
+        }
     }
 }

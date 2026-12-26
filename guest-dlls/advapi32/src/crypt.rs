@@ -114,19 +114,19 @@ pub extern "system" fn CryptAcquireContextA(out: Ptr, container: Ptr, provider: 
 #[unsafe(no_mangle)]
 pub extern "system" fn CryptReleaseContext(h: SPtr, flags: u32) -> u32 {
     let h = nt_types::wide_s(h);
-    // Its hashes are orphaned with it (D747 §7): contexts, then hashes.
-    let gone = contexts(|c| {
-        let gone = c.release(h);
-        if gone == Some(true) {
+    // Its hashes are orphaned with it (D747 §7) and its key set leaves the
+    // slot before the lock does: the next context may take the slot at once.
+    let released = contexts(|c| {
+        let last = c.release(h)?;
+        if last {
             hashes(|t| t.orphan(h));
         }
-        gone
+        Some(last.then(|| keyset::detach(h)))
     });
-    match gone {
-        None => return fail(capi::NTE_BAD_UID),
-        Some(true) => keyset::detach(h),
-        Some(false) => {}
+    if released.is_none() {
+        return fail(capi::NTE_BAD_UID);
     }
+    drop(released);
     if flags != 0 { fail(capi::NTE_BAD_FLAGS) } else { 1 }
 }
 

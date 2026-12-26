@@ -257,6 +257,14 @@ fn padding() {
     }
     assert_eq!(unpad(&[1, 1, 1, 1, 1, 1, 2, 3]), Err(NTE_BAD_DATA));
     assert_eq!(unpad(&[]), Err(NTE_BAD_DATA));
+    // The length asked for is the program's.
+    for (n, block, out) in [(0, 8, 8), (7, 8, 8), (8, 8, 16), (15, 16, 16), (u32::MAX, 0, u32::MAX)] {
+        assert_eq!(padded_len(n, block), Ok(out), "{n} {block}");
+    }
+    assert_eq!(padded_len(0xFFFF_FFF7, 8), Ok(0xFFFF_FFF8));
+    for (n, block) in [(0xFFFF_FFF8, 8), (0xFFFF_FFF0, 16), (u32::MAX, 8), (u32::MAX, 16)] {
+        assert_eq!(padded_len(n, block), Err(NTE_BAD_LEN), "{n:#x} {block}");
+    }
 }
 
 #[test]
@@ -268,6 +276,6 @@ fn providers_algorithms() {
     assert_eq!(ids(3).len(), 19);
     assert!(ids(3).contains(&CALG_AES_256));
     for a in (0..).map_while(|i| provider_algs(3, i)) {
-        assert!(a.name.len() < 20 && a.long.len() < 40, "{a:?}");
+        assert!(a.name.len() < 20, "{a:?}");
     }
 }

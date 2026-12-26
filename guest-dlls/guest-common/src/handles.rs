@@ -103,4 +103,13 @@ impl<O: Owner, const N: usize> Table<O, N> {
         let i = Self::slot(&slots, h)?;
         slots[i].take()
     }
+
+    /// Unregister the owner for which `key` gives the least value, `None`
+    /// for one that stays (as short as [`with`](Self::with)'s `f`): room in
+    /// a full table, from objects the program can no longer use.
+    pub fn remove_least(&self, key: impl Fn(&O) -> Option<u32>) -> Option<O> {
+        let mut slots = self.slots.lock();
+        let least = slots.iter().enumerate().filter_map(|(i, s)| Some((key(s.as_ref()?)?, i))).min();
+        slots[least?.1].take()
+    }
 }

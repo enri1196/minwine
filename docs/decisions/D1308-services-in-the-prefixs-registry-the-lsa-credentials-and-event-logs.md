@@ -41,6 +41,10 @@ Learn's `CreateServiceW` lists. D880's rule that no service exists
 | `services-delete` | the key goes at once; only this process knows that the name is marked for deletion |
 | `services-notify` | only this process's changes are told |
 
+`SERVICE_TYPE_ALL` is 0x3FF, as in the SDK's `winnt.h`, so a program may list
+with `SERVICE_PKG_SERVICE` (0x200). No service has that type here, and
+`CreateService` refuses it (inferred: its page does not have it).
+
 Inferred: another computer is `RPC_S_SERVER_UNAVAILABLE`; the queried path has
 its variables expanded; a tag without a group is `ERROR_INVALID_PARAMETER`;
 `NotifyServiceStatusChange` without a suffix is the W form; `WaitServiceState`,
@@ -105,6 +109,8 @@ certificate credential is not stored at all.
 - The text forms of `CredMarshalCredential` and `CredProtect` are minwine's
   own: `@@`, a letter and base64url. Learn calls them opaque and does not
   document them. A text made on Windows is not read here, nor the reverse.
+- advapi32 wipes its own copies of a decrypted secret, an LSA secret's too,
+  before their memory is free. The copy the program gets is the program's.
 
 | limit | what is missing |
 |---|---|
@@ -131,9 +137,20 @@ event is only a line of minwine's log; that line is still written. There is
 no service, so advapi32 keeps the files: `Windows\minwine\EventLog\<log>.evt`
 (a hash for a name with other characters than letters, digits, `-`, `_` and
 spaces), in the event log file format that Learn documents. The program that
-reads or writes a log has its file open alone, which is the lock. The times a
-log was cleared are counted in `HKLM\SOFTWARE\minwine\EventLog\<log>`: a
-handle from before the last time cannot read it.
+reads or writes a log has `<log>.lock` beside it open alone, which is the
+lock. The times a log was cleared or started again are counted in
+`HKLM\SOFTWARE\minwine\EventLog\<log>`: a handle from before the last time
+cannot read it.
+
+**What a program that ends midway leaves.** Clearing a log, dropping its
+oldest events and starting it again write `<log>.new`, flush it and rename it
+over the log, so the old log or the new one is there. An event is added in
+place, the record first and the header last, so the log has it or does not.
+An added event is not flushed: after a power loss the log may be damaged.
+
+**A damaged log is started again** by the next event, with a line in minwine's
+log. The whole log is checked before an event is added: the header, the
+chain of records and what each record's offsets and lengths point at.
 
 A source belongs to the log under `Services\EventLog` that has its key, else
 to the Application log, as Learn says.
@@ -156,8 +173,7 @@ else `RPC_S_INVALID_BOUND`; the Security log and a backup cannot be written,
 record again; the oldest record of an empty log is 0; a log read after it was
 cleared is `ERROR_EVENTLOG_FILE_CHANGED`, and its numbers start at 1 again; a
 backup over a file that is there is `ERROR_ALREADY_EXISTS`; a damaged file is
-`ERROR_EVENTLOG_FILE_CORRUPT`, and a damaged log is started again with a line
-in minwine's log; an event written with a log's own handle has the log for
+`ERROR_EVENTLOG_FILE_CORRUPT`; an event written with a log's own handle has the log for
 its source; reading without a direction goes forwards; no privilege is
 checked.
 

@@ -105,8 +105,9 @@ impl Header {
     /// The header with one more record of `len` bytes; `None` when the file
     /// would be longer than [`MAX_LOG`] or no number is left.
     pub fn with(&self, len: usize) -> Option<Header> {
-        let end = self.end as usize + len;
-        if end + END > MAX_LOG {
+        // The end is a file's number, and an `usize` may have 32 bits.
+        let end = (self.end as usize).checked_add(len)?;
+        if end.checked_add(END)? > MAX_LOG {
             return None;
         }
         let oldest = if self.oldest == 0 { self.next } else { self.oldest };
@@ -157,6 +158,12 @@ impl<'a> Log<'a> {
             n += 1;
         }
         if n == log.count { Ok(log) } else { Err(Corrupt) }
+    }
+
+    /// Can every record be read? A log that has one that cannot is damaged,
+    /// although the others may still be read.
+    pub fn is_sound(&self) -> bool {
+        self.iter().all(|r| Record::parse(r).is_some())
     }
 
     /// The record of that number.
@@ -501,6 +508,16 @@ mod tests {
             assert!(Log::open(&bad, &h).is_err(), "{at}");
         }
         assert!(Log::open(&records[..records.len() / 2], &h).is_err(), "a record is missing");
+        // One record of a length that is right, and a bad offset in it.
+        assert!(Log::open(records, &h).unwrap().is_sound());
+        let mut bad = records.to_vec();
+        bad[36..40].copy_from_slice(&u32::MAX.to_le_bytes());
+        assert!(!Log::open(&bad, &h).unwrap().is_sound());
+        // The end is a number of the file.
+        for end in [MAX_LOG as u32, u32::MAX - 60, u32::MAX] {
+            assert_eq!(Header { end, ..h }.with(64), None);
+        }
+        assert_eq!(h.with(usize::MAX), None);
     }
 
     #[test]

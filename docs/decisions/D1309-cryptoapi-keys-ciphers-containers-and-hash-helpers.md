@@ -52,7 +52,8 @@ under `Cryptography\Providers\Type nnn` for the user and
 |---|---|
 | `crypt-types` | provider types other than `PROV_RSA_FULL` and `PROV_RSA_AES`: `NTE_PROV_TYPE_NOT_DEF` |
 | `crypt-hash-algs` | `CALG_MAC` and the TLS hashes: `NTE_BAD_ALGID` |
-| `capi-rsa-384` | RSA pairs shorter than 512 bits, which bcrypt does not make: `NTE_BAD_FLAGS` |
+| `capi-rsa-384` | RSA pairs of 384 to 504 bits, which Learn's tables allow and bcrypt does not make: `ERROR_INVALID_PARAMETER` |
+| `capi-alg-names` | the names `PP_ENUMALGS` and `PP_ENUMALGS_EX` give are not known to be Windows' |
 | `capi-user-protected` | `CRYPT_USER_PROTECTED` asks a person: `NTE_SILENT_CONTEXT`, or `ERROR_NOT_SUPPORTED` |
 | `capi-cfb-bits` | OFB, CTS, and a CFB feedback other than 8 bits: `NTE_BAD_DATA` |
 | `capi-long-hmac-key` | HMAC keys over 1024 bytes |
@@ -63,12 +64,18 @@ under `Cryptography\Providers\Type nnn` for the user and
 ## Inferred rules
 
 - `PP_ENUMALGS` lists the ciphers, then the hashes, then the public-key
-  algorithms, the order of Learn's sample output. `dwProtocols` of
-  `PP_ENUMALGS_EX` is 0. The key sizes are those of Learn's provider tables.
+  algorithms, an order of minwine's own. The names are those of the table in
+  [Learn's `CryptGetProvParam`](https://learn.microsoft.com/en-us/windows/win32/api/wincrypt/nf-wincrypt-cryptgetprovparam)
+  or of the `CALG_` constant, and the long name is the same as the short one.
+  `m11_b_p09_crypt` prints them, so a native run settles the names, the order
+  and `dwProtocols`, which is 0 here.
+- The key sizes are those of Learn's provider tables. The least RSA size
+  listed is their 384, although `CryptGenKey` makes none under 512.
 - An RC2 key's effective length is its length unless `KP_EFFECTIVE_KEYLEN`
   sets it.
-- A 40-bit key of the Base provider has an 11-byte zero salt, unless
-  `CRYPT_NO_SALT` is given.
+- A 40-bit RC2 or RC4 key has an 11-byte zero salt with every provider, unless
+  `CRYPT_NO_SALT` is given
+  ([Learn, "Salt Value Functionality"](https://learn.microsoft.com/en-us/windows/win32/seccrypto/salt-value-functionality)).
 - `KP_PERMISSIONS` is encrypt, decrypt, read, write, MAC and the two key
   exchange bits, and export when the key is exportable.
 - An HMAC used before `HP_HMAC_INFO` is `NTE_BAD_HASH_STATE`.
@@ -77,7 +84,9 @@ under `Cryptography\Providers\Type nnn` for the user and
   `NTE_BAD_TYPE`).
 - A container name of 260 or more units, or with `\`, is
   `NTE_BAD_KEYSET_PARAM`. A damaged container is `NTE_BAD_KEYSET`.
-- A key or hash of a released context is `NTE_BAD_UID`.
+- A key or hash of a released context is `NTE_BAD_UID`. It keeps its place
+  until all 1024 of the process are taken; then the ones of released contexts
+  make room for new ones.
 - 32-bit and 64-bit programs share the containers.
 
 ## Test vectors

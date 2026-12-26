@@ -156,6 +156,102 @@ static void ciphers(HCRYPTPROV p) {
     CryptDestroyKey(k);
 }
 
+/// Lengths near 2^32, whose rounding up must not wrap.
+static void lengths(HCRYPTPROV p) {
+    static const struct {
+        ALG_ID alg;
+        const char *key;
+    } of[] = {{CALG_AES_128, "2b7e151628aed2a6abf7158809cf4f3c"}, {CALG_DES, "0123456789abcdef"}};
+    BYTE b[32];
+    for (int i = 0; i < 2; i++) {
+        HCRYPTKEY k = plain_key(p, of[i].alg, of[i].key, 0);
+        for (DWORD n = 0xFFFFFFFF; n > 0xFFFFFFFD; n--) {
+            DWORD m = n;
+            check("length-size", FAILS(CryptEncrypt(k, 0, TRUE, 0, NULL, &m, 0), NTE_BAD_LEN));
+            m = n;
+            memset(b, 0x55, sizeof b);
+            check("length", FAILS(CryptEncrypt(k, 0, TRUE, 0, b, &m, 16), NTE_BAD_LEN));
+            check("length-untouched", b[0] == 0x55 && !memcmp(b, b + 1, sizeof b - 1));
+        }
+        CryptDestroyKey(k);
+    }
+}
+
+/// More keys and hashes than there is room for, left behind by contexts that
+/// are released: they make room for new ones.
+static void left_behind(HCRYPTPROV p) {
+    HCRYPTHASH mine = 0, h;
+    HCRYPTKEY own = plain_key(p, CALG_RC4, "0102030405", CRYPT_NO_SALT), k;
+    int ok = CryptCreateHash(p, CALG_SHA1, 0, 0, &mine) && CryptHashData(mine, (BYTE *)"abc", 3, 0);
+    for (int round = 0; ok && round < 12; round++) {
+        HCRYPTPROV q = 0;
+        ok = CryptAcquireContextA(&q, NULL, MS_ENH_RSA_AES_PROV_A, PROV_RSA_AES, CRYPT_VERIFYCONTEXT);
+        for (int i = 0; ok && i < 200; i++)
+            ok = CryptCreateHash(q, CALG_MD5, 0, 0, &h) && CryptHashData(h, (BYTE *)"abc", 3, 0) && CryptGenKey(q, CALG_RC4, 0, &k);
+        if (!ok)
+            printf("  round %d: error 0x%lx\n", round, GetLastError());
+        CryptReleaseContext(q, 0);
+    }
+    check("left-behind", ok);
+    // Those of a context that lives are still what they were.
+    BYTE b[20];
+    DWORD n = sizeof b;
+    check("left-behind.hash", CryptGetHashParam(mine, HP_HASHVAL, b, &n, 0) && is_hex(b, n, "a9993e364706816aba3e25717850c26c9cd0d89d"));
+    memset(b, 0, 5);
+    n = 5;
+    check("left-behind.key", CryptEncrypt(own, 0, TRUE, 0, b, &n, 5) && is_hex(b, 5, "b2396305f0"));
+    CryptDestroyHash(mine);
+    CryptDestroyKey(own);
+}
+
+/// A new context has its own set of pairs, whatever others are released at
+/// the same time.
+static volatile LONG lost;
+static DWORD WINAPI contexts_thread(void *end) {
+    while (GetTickCount() - (DWORD)(ULONG_PTR)end >= 0x80000000) {
+        HCRYPTPROV p = 0;
+        HCRYPTKEY k;
+        if (!CryptAcquireContextA(&p, NULL, MS_ENH_RSA_AES_PROV_A, PROV_RSA_AES, CRYPT_VERIFYCONTEXT)) {
+            InterlockedIncrement(&lost);
+            continue;
+        }
+        if (CryptGetUserKey(p, AT_KEYEXCHANGE, &k) || GetLastError() != (DWORD)NTE_NO_KEY)
+            InterlockedIncrement(&lost);
+        if (!CryptReleaseContext(p, 0))
+            InterlockedIncrement(&lost);
+    }
+    return 0;
+}
+
+static void at_once(void) {
+    HANDLE t[16];
+    DWORD end = GetTickCount() + 3000;
+    for (int i = 0; i < 16; i++)
+        t[i] = CreateThread(NULL, 0, contexts_thread, (void *)(ULONG_PTR)end, 0, NULL);
+    WaitForMultipleObjects(16, t, TRUE, 60000);
+    for (int i = 0; i < 16; i++)
+        CloseHandle(t[i]);
+    if (lost)
+        printf("  %ld calls failed\n", lost);
+    check("contexts-at-once", lost == 0);
+}
+
+/// The names and lengths Learn does not have, for a native run.
+static void algorithms(const char *provider, DWORD type) {
+    HCRYPTPROV p = 0;
+    PROV_ENUMALGS_EX x;
+    DWORD n = sizeof x;
+    if (!CryptAcquireContextA(&p, NULL, provider, type, CRYPT_VERIFYCONTEXT))
+        return;
+    for (DWORD f = CRYPT_FIRST; CryptGetProvParam(p, PP_ENUMALGS_EX, (BYTE *)&x, &n, f); f = 0, n = sizeof x)
+        printf("observe alg-ex 0x%x: %lu %lu %lu 0x%lx \"%s\" %lu \"%s\" %lu\n", x.aiAlgid, x.dwDefaultLen, x.dwMinLen, x.dwMaxLen, x.dwProtocols, x.szName, x.dwNameLen, x.szLongName, x.dwLongNameLen);
+    PROV_ENUMALGS a;
+    n = sizeof a;
+    for (DWORD f = CRYPT_FIRST; CryptGetProvParam(p, PP_ENUMALGS, (BYTE *)&a, &n, f); f = 0, n = sizeof a)
+        printf("observe alg 0x%x: %lu \"%s\" %lu\n", a.aiAlgid, a.dwBitLen, a.szName, a.dwNameLen);
+    CryptReleaseContext(p, 0);
+}
+
 static void hashes(HCRYPTPROV p) {
     BYTE b[128];
     DWORD n = sizeof b;
@@ -422,10 +518,16 @@ int main(void) {
     HCRYPTPROV p = 0;
     check("acquire", CryptAcquireContextA(&p, NULL, MS_ENH_RSA_AES_PROV_A, PROV_RSA_AES, CRYPT_VERIFYCONTEXT));
     ciphers(p);
+    lengths(p);
+    left_behind(p);
     hashes(p);
     signatures(p);
     CryptReleaseContext(p, 0);
+    at_once();
     providers();
+    algorithms(MS_DEF_PROV_A, PROV_RSA_FULL);
+    algorithms(MS_STRONG_PROV_A, PROV_RSA_FULL);
+    algorithms(MS_ENH_RSA_AES_PROV_A, PROV_RSA_AES);
     containers();
     return finish();
 }
