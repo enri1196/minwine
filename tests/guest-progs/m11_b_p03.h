@@ -137,6 +137,11 @@ __attribute__((unused)) static ULONG lcg(ULONG below) {
     return (lcg_state >> 16) % below;
 }
 
+// What a program printed is there when it ends early.
+__attribute__((constructor)) static void unbuffered(void) {
+    setvbuf(stdout, NULL, _IONBF, 0);
+}
+
 static int fails;
 
 // One line per check; the program's exit code is the number that failed.

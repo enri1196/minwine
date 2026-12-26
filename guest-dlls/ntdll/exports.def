@@ -1025,6 +1025,8 @@ RtlClearBitsEx
 RtlCompareExchangePointerMapping
 RtlCompressBuffer
 RtlComputeCrc32
+RtlCrc32
+RtlCrc64
 RtlContractHashTable
 RtlConvertExclusiveToShared
 RtlConvertSharedToExclusive
@@ -1041,6 +1043,7 @@ RtlDelete
 RtlDeleteAtomFromAtomTable
 RtlDeleteElementGenericTable
 RtlDeleteElementGenericTableAvl
+RtlDeleteElementGenericTableAvlEx
 RtlDeleteHashTable
 RtlDeleteNoSplay
 RtlDeleteResource

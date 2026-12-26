@@ -18,7 +18,9 @@ pub struct BalancedNode<P> {
     pub parent_value: P,
 }
 
-/// `RTL_RB_TREE`. Bit 0 of `min` says that the links are encoded.
+/// `RTL_RB_TREE`. Bit 0 of `min` says that the links are encoded: each link
+/// but a NULL one is kept XORed with the address of the structure it is in, the
+/// tree or the node (run r1, D1330). A node's colour is not.
 #[derive(Clone, Copy, Debug)]
 #[repr(C)]
 pub struct RbTree<P> {
@@ -277,10 +279,18 @@ fn rb_removed<T: Tree>(t: &mut T, n: u64) {
     }
 }
 
-/// `RTL_BALANCED_NODE`s below the root pointer at `root`.
+/// `RTL_BALANCED_NODE`s below the root pointer at `root`, the first word of
+/// the tree.
 struct Nodes<'a, M: Memory> {
     m: &'a mut M,
     root: At<M::Ptr>,
+    /// Are the links XORed with the address of what they are in?
+    encoded: bool,
+}
+
+/// A link in the structure at `owner`, from its value there or to it.
+fn coded(encoded: bool, owner: u64, link: u64) -> u64 {
+    if encoded && link != 0 { link ^ owner } else { link }
 }
 
 type Node<M> = BalancedNode<<M as Memory>::Ptr>;
@@ -302,10 +312,10 @@ impl<M: Memory> Nodes<'_, M> {
 
 impl<M: Memory> Tree for Nodes<'_, M> {
     fn child(&self, n: u64, right: bool) -> u64 {
-        self.m.ptr(Self::child_at(n, right))
+        coded(self.encoded, n, self.m.ptr(Self::child_at(n, right)))
     }
     fn parent(&self, n: u64) -> u64 {
-        self.m.ptr(field!(n, Node<M>, parent_value)) & !3
+        coded(self.encoded, n, self.m.ptr(field!(n, Node<M>, parent_value)) & !3)
     }
     fn mark(&self, n: u64) -> i8 {
         match self.m.ptr(field!(n, Node<M>, parent_value)) & 3 {
@@ -314,16 +324,20 @@ impl<M: Memory> Tree for Nodes<'_, M> {
         }
     }
     fn set_mark(&mut self, n: u64, mark: i8) {
-        let v = self.parent(n) | (mark as u64 & 3);
-        self.m.set_ptr(field!(n, Node<M>, parent_value), v);
+        let at = field!(n, Node<M>, parent_value);
+        let v = self.m.ptr(at) & !3 | (mark as u64 & 3);
+        self.m.set_ptr(at, v);
     }
     fn attach(&mut self, parent: u64, right: bool, n: u64) {
-        let slot = if parent == 0 { self.root } else { Self::child_at(parent, right) };
-        self.m.set_ptr(slot, n);
+        let (owner, slot) = match parent {
+            0 => (self.root.addr(), self.root),
+            p => (p, Self::child_at(p, right)),
+        };
+        self.m.set_ptr(slot, coded(self.encoded, owner, n));
         if n != 0 {
             let at = field!(n, Node<M>, parent_value);
             let mark = self.m.ptr(at) & 3;
-            self.m.set_ptr(at, parent | mark);
+            self.m.set_ptr(at, coded(self.encoded, n, parent) | mark);
         }
     }
 }
@@ -331,47 +345,46 @@ impl<M: Memory> Tree for Nodes<'_, M> {
 /// `RtlAvlInsertNodeEx`: hang `n` below `parent` (0 for an empty tree) in
 /// the tree whose root pointer is at `root`. Did the tree grow higher?
 pub fn avl_insert_node<M: Memory>(m: &mut M, root: u64, parent: u64, right: bool, n: u64) -> bool {
-    let mut t = Nodes { m, root: At::new(root) };
+    let mut t = Nodes { m, root: At::new(root), encoded: false };
     t.add(parent, right, n);
     avl_inserted(&mut t, n)
 }
 
 /// `RtlAvlRemoveNode`.
 pub fn avl_remove_node<M: Memory>(m: &mut M, root: u64, n: u64) {
-    avl_remove(&mut Nodes { m, root: At::new(root) }, n);
+    avl_remove(&mut Nodes { m, root: At::new(root), encoded: false }, n);
 }
 
-/// The first node of the tree at `tree`; `None` with encoded links.
-fn rb_min<M: Memory>(m: &M, tree: u64) -> Option<u64> {
+/// The first node of the tree at `tree`, and whether its links are encoded.
+fn rb_min<M: Memory>(m: &M, tree: u64) -> (u64, bool) {
     let min = m.ptr(field!(tree, RbTree<M::Ptr>, min));
-    (min & 1 == 0).then_some(min)
+    let encoded = min & 1 != 0;
+    (coded(encoded, tree, min & !1), encoded)
+}
+
+fn set_rb_min<M: Memory>(m: &mut M, tree: u64, n: u64, encoded: bool) {
+    let min = coded(encoded, tree, n) | u64::from(encoded);
+    m.set_ptr(field!(tree, RbTree<M::Ptr>, min), min);
 }
 
 /// `RtlRbInsertNodeEx`: hang `n` below `parent` (0 for an empty tree).
-/// False, and nothing changed, for a tree with encoded links.
-pub fn rb_insert_node<M: Memory>(m: &mut M, tree: u64, parent: u64, right: bool, n: u64) -> bool {
-    let Some(min) = rb_min(m, tree) else {
-        return false;
-    };
+pub fn rb_insert_node<M: Memory>(m: &mut M, tree: u64, parent: u64, right: bool, n: u64) {
+    let (min, encoded) = rb_min(m, tree);
     if parent == 0 || (parent == min && !right) {
-        m.set_ptr(field!(tree, RbTree<M::Ptr>, min), n);
+        set_rb_min(m, tree, n, encoded);
     }
-    let mut t = Nodes { m, root: field!(tree, RbTree<M::Ptr>, root) };
+    let mut t = Nodes { m, root: field!(tree, RbTree<M::Ptr>, root), encoded };
     t.add(parent, right, n);
     rb_inserted(&mut t, n);
-    true
 }
 
-/// `RtlRbRemoveNode`; false as in [`rb_insert_node`].
-pub fn rb_remove_node<M: Memory>(m: &mut M, tree: u64, n: u64) -> bool {
-    let Some(min) = rb_min(m, tree) else {
-        return false;
-    };
-    let mut t = Nodes { m, root: field!(tree, RbTree<M::Ptr>, root) };
+/// `RtlRbRemoveNode`.
+pub fn rb_remove_node<M: Memory>(m: &mut M, tree: u64, n: u64) {
+    let (min, encoded) = rb_min(m, tree);
+    let mut t = Nodes { m, root: field!(tree, RbTree<M::Ptr>, root), encoded };
     let next = if min == n { t.next(n) } else { min };
     rb_removed(&mut t, n);
-    t.m.set_ptr(field!(tree, RbTree<M::Ptr>, min), next);
-    true
+    set_rb_min(t.m, tree, next, encoded);
 }
 
 /// A pointer-keyed map over [`RbTree`], its nodes from the caller
@@ -442,24 +455,50 @@ mod tests {
         l + i32::from(!is_red(t, n))
     }
 
-    fn run<P: Word>(avl: bool) {
+    /// Where `key` is in the tree, or belongs.
+    fn find<P: Word>(t: &Nodes<'_, Fake<P>>, key: u64) -> Place {
+        let (mut parent, mut right) = (0, false);
+        let mut n = coded(t.encoded, t.root.addr(), t.m.ptr(t.root));
+        while n != 0 {
+            let k = t.m.ptr(field!(n, Mapping<P>, key));
+            if k == key {
+                return Place::At(n);
+            }
+            (parent, right) = (n, key > k);
+            n = t.child(n, right);
+        }
+        Place::Below { parent, right }
+    }
+
+    #[derive(Clone, Copy, PartialEq)]
+    enum Kind {
+        Avl,
+        Red,
+        Encoded,
+    }
+
+    fn run<P: Word>(kind: Kind) {
+        let (avl, encoded) = (kind == Kind::Avl, kind == Kind::Encoded);
         let mut m = Fake::<P>::default();
         let mut r = Lcg(11);
         let tree = m.alloc(2 * P::BYTES);
         m.fill(tree, 2 * P::BYTES, 0);
+        m.set_ptr(field!(tree, RbTree<P>, min), encoded.into());
         let mut live: Vec<(u64, u64)> = Vec::new();
         for step in 0..600 {
             if live.is_empty() || (step < 300) == (r.below(4) != 0) {
                 let key = u64::from(r.below(500));
                 let n = m.alloc(mapping_len::<P>());
                 m.set_ptr(field!(n, Mapping<P>, key), key);
-                match map_find(&m, tree, key) {
+                let place = find(&Nodes { m: &mut m, root: At::new(tree), encoded }, key);
+                assert!(encoded || place == map_find(&m, tree, key));
+                match place {
                     Place::At(there) => assert!(live.contains(&(key, there))),
                     Place::Below { parent, right } => {
                         if avl {
                             avl_insert_node(&mut m, tree, parent, right, n);
                         } else {
-                            assert!(rb_insert_node(&mut m, tree, parent, right, n));
+                            rb_insert_node(&mut m, tree, parent, right, n);
                         }
                         live.push((key, n));
                     }
@@ -469,37 +508,44 @@ mod tests {
                 if avl {
                     avl_remove_node(&mut m, tree, n);
                 } else {
-                    assert!(rb_remove_node(&mut m, tree, n));
+                    rb_remove_node(&mut m, tree, n);
                 }
             }
-            let root = m.ptr(field!(tree, RbTree<P>, root));
+            let root = coded(encoded, tree, m.ptr(field!(tree, RbTree<P>, root)));
             let mut keys = Vec::new();
-            verify(&Nodes { m: &mut m, root: At::new(tree) }, root, 0, avl, &mut keys);
+            verify(&Nodes { m: &mut m, root: At::new(tree), encoded }, root, 0, avl, &mut keys);
             live.sort_unstable();
             assert_eq!(keys, live.iter().map(|&(k, _)| k).collect::<Vec<_>>());
             if !avl {
-                let min = m.ptr(field!(tree, RbTree<P>, min));
-                assert_eq!(min, live.first().map_or(0, |&(_, n)| n));
+                let min = live.first().map_or(0, |&(_, n)| n);
+                assert_eq!(rb_min(&m, tree), (min, encoded));
             }
         }
     }
 
     #[test]
     fn random_trees_stay_balanced() {
-        for avl in [false, true] {
-            run::<u32>(avl);
-            run::<u64>(avl);
+        for kind in [Kind::Avl, Kind::Red, Kind::Encoded] {
+            run::<u32>(kind);
+            run::<u64>(kind);
         }
     }
 
+    /// The words Windows left in run r1: node 1, then node 0 on its left.
     #[test]
-    fn an_encoded_tree_is_refused() {
+    fn encoded_links_are_those_of_run_r1() {
         let mut m = Fake::<u64>::default();
-        let (tree, n) = (m.alloc(16), m.alloc(24));
+        let (tree, one, zero) = (m.alloc(16), m.alloc(24), m.alloc(24));
+        let words = |m: &Fake<u64>, at, n| (0..n).map(|i| m.get(At::<u64>::new(at).add(i))).collect::<Vec<_>>();
         m.set(At::<u64>::new(tree), 0);
         m.set(At::<u64>::new(tree).add(1), 1);
-        assert!(!rb_insert_node(&mut m, tree, 0, false, n));
-        assert!(!rb_remove_node(&mut m, tree, n));
-        assert_eq!((m.at(tree, 8), m.at(n, 1)), (&[0; 8][..], &[0xCC][..]));
+        rb_insert_node(&mut m, tree, 0, false, one);
+        assert_eq!((words(&m, tree, 2), words(&m, one, 3)), ([one ^ tree, one ^ tree | 1].into(), [0; 3].into()));
+        rb_insert_node(&mut m, tree, one, false, zero);
+        assert_eq!(words(&m, tree, 2), [one ^ tree, zero ^ tree | 1]);
+        assert_eq!((words(&m, one, 3), words(&m, zero, 3)), ([zero ^ one, 0, 0].into(), [0, 0, one ^ zero | 1].into()));
+        rb_remove_node(&mut m, tree, one);
+        rb_remove_node(&mut m, tree, zero);
+        assert_eq!(words(&m, tree, 2), [0, 1]);
     }
 }

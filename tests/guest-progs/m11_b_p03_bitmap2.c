@@ -4,7 +4,8 @@
 // P03 (D1275): the bitmap functions Wine lacks, or where it differs from
 // Learn or phnt, self-checking from those two: single bits, ranges, copies,
 // interlocked runs, RTL_BITMAP_EX (64-bit processes only) and RtlUdiv128;
-// and that RtlRandom and RtlUniform keep to the range Learn gives.
+// that RtlUniform keeps to the range Learn gives, and RtlRandom moves the
+// seed as RtlUniform does (its value may be above MAXLONG, run r1).
 
 #include "m11_b_p03.h"
 
@@ -94,14 +95,19 @@ static void numbers(void) {
                              0xFFFFFFFFFFFFFFFF && rest == 0xFFFFFFFFFFFFFFFE);
     check("no remainder wanted", RtlUdiv128(1, 0, 2, NULL) == 0x8000000000000000);
     for (int f = 0; f < 2; f++) {
-        ULONG seed = 1, seen = 0, low = 1;
+        ULONG seed = 1, same = 1, seen = 0, low = 1;
         for (int i = 0; i < 1000; i++) {
             ULONG before = seed, r = f ? RtlUniform(&seed) : RtlRandom(&seed);
-            low &= r < 0x7FFFFFFF && seed != before;
+            low &= (!f || r < 0x7FFFFFFF) && seed != before;
             seen |= r;
+            RtlUniform(&same);
+            low &= same == seed;
         }
-        check(f ? "uniform below MAXLONG, seed moves" : "random below MAXLONG, seed moves", low && seen == 0x7FFFFFFF);
+        check(f ? "uniform below MAXLONG, seed moves" : "random, seed moves",
+              low && (f ? seen == 0x7FFFFFFF : (seen & 0x7FFFFFFF) == 0x7FFFFFFF));
     }
+    ULONG seed = 12345;
+    check("uniform, a value of run r1", RtlUniform(&seed) == 0x7FFC9BC1 && seed == 0x7FFC9BC1);
 }
 
 #ifdef _WIN64
@@ -146,10 +152,21 @@ static void extended(void) {
 static void extended(void) {}
 #endif
 
+// Run r1 (D1330): RtlCrc32 is CRC-32C, and both go on from a value.
+static void checksums(void) {
+    static const char text[] = "123456789";
+    HMODULE nt = GetModuleHandleA("ntdll.dll");
+    ULONG(NTAPI * crc32)(const void *, SIZE_T, ULONG) = (void *)GetProcAddress(nt, "RtlCrc32");
+    ULONG64(NTAPI * crc64)(const void *, SIZE_T, ULONG64) = (void *)GetProcAddress(nt, "RtlCrc64");
+    check("crc32", crc32 && crc32(text, 9, 0) == 0xE3069283 && crc32(text, 9, ~0u) == 0xA71C05DF && crc32(text, 0, 7) == 7);
+    check("crc64", crc64 && crc64(text, 9, 0) == 0xAE8B14860A799888 && crc64(text, 9, ~0ull) == 0x87FF3F9B2B57C87B);
+}
+
 int main(void) {
     small();
     runs();
     numbers();
+    checksums();
     extended();
     return finish();
 }

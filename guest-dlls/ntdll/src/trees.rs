@@ -4,7 +4,6 @@
 
 use core::sync::atomic::AtomicU64;
 
-use guest_common::log::Once;
 use nt_types::status::NtStatus;
 use nt_types::{Ptr, wide};
 use rtl::balanced::{self, Mapping, Place};
@@ -57,11 +56,12 @@ pub extern "system" fn RtlRealPredecessor(links: Ptr) -> u64 {
     splay::neighbour(&Guest, wide(links), false)
 }
 
-/// `CHAR RtlAvlInsertNodeEx(PRTL_BALANCED_NODE *Root, PRTL_BALANCED_NODE Parent, BOOLEAN Right, PRTL_BALANCED_NODE Node)`:
-/// 1 when the tree grew higher (inferred).
+/// `VOID RtlAvlInsertNodeEx(PRTL_BALANCED_NODE *Root, PRTL_BALANCED_NODE Parent, BOOLEAN Right, PRTL_BALANCED_NODE Node)`:
+/// what Windows leaves in the result register is no answer (run r1, D1330),
+/// of this function and the three below.
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlAvlInsertNodeEx(root: Ptr, parent: Ptr, right: u8, node: Ptr) -> u8 {
-    balanced::avl_insert_node(&mut Guest, wide(root), wide(parent), right != 0, wide(node)) as u8
+pub extern "system" fn RtlAvlInsertNodeEx(root: Ptr, parent: Ptr, right: u8, node: Ptr) {
+    balanced::avl_insert_node(&mut Guest, wide(root), wide(parent), right != 0, wide(node));
 }
 
 /// `VOID RtlAvlRemoveNode(PRTL_BALANCED_NODE *Root, PRTL_BALANCED_NODE Node)`
@@ -70,31 +70,16 @@ pub extern "system" fn RtlAvlRemoveNode(root: Ptr, node: Ptr) {
     balanced::avl_remove_node(&mut Guest, wide(root), wide(node));
 }
 
-/// The changes of a red-black tree that were not made, each logged once.
-static REFUSED: Once = Once::new();
-
-/// Only a tree with encoded links is refused: their encoding is not
-/// documented.
-fn changed(done: bool, flag: u64, function: &[u8]) -> u8 {
-    if !done {
-        REFUSED.log(flag, &[b"ntdll.dll!", function, b": a red-black tree with encoded links is not supported"]);
-    }
-    done.into()
+/// `VOID RtlRbInsertNodeEx(PRTL_RB_TREE Tree, PRTL_BALANCED_NODE Parent, BOOLEAN Right, PRTL_BALANCED_NODE Node)`
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlRbInsertNodeEx(tree: Ptr, parent: Ptr, right: u8, node: Ptr) {
+    balanced::rb_insert_node(&mut Guest, wide(tree), wide(parent), right != 0, wide(node));
 }
 
-/// `BOOLEAN RtlRbInsertNodeEx(PRTL_RB_TREE Tree, PRTL_BALANCED_NODE Parent, BOOLEAN Right, PRTL_BALANCED_NODE Node)`:
-/// FALSE for a tree with encoded links.
+/// `VOID RtlRbRemoveNode(PRTL_RB_TREE Tree, PRTL_BALANCED_NODE Node)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlRbInsertNodeEx(tree: Ptr, parent: Ptr, right: u8, node: Ptr) -> u8 {
-    let done = balanced::rb_insert_node(&mut Guest, wide(tree), wide(parent), right != 0, wide(node));
-    changed(done, 1, b"RtlRbInsertNodeEx")
-}
-
-/// `BOOLEAN RtlRbRemoveNode(PRTL_RB_TREE Tree, PRTL_BALANCED_NODE Node)`:
-/// FALSE for a tree with encoded links.
-#[unsafe(no_mangle)]
-pub extern "system" fn RtlRbRemoveNode(tree: Ptr, node: Ptr) -> u8 {
-    changed(balanced::rb_remove_node(&mut Guest, wide(tree), wide(node)), 2, b"RtlRbRemoveNode")
+pub extern "system" fn RtlRbRemoveNode(tree: Ptr, node: Ptr) {
+    balanced::rb_remove_node(&mut Guest, wide(tree), wide(node));
 }
 
 /// `VOID PfxInitialize(PPREFIX_TABLE PrefixTable)`

@@ -21,7 +21,7 @@ use nt_types::abi::{Peb, RtlCriticalSection};
 
 use crate::ptr::{self, GuestPtr, read_ptr, read_u32, write_ptr, write_u32};
 use crate::sync;
-use nt_types::Ptr;
+use nt_types::{Ptr, SPtr};
 
 /// `DebugInfo` of a section without debug information.
 const NO_DEBUG_INFO: u64 = u64::MAX;
@@ -306,12 +306,12 @@ pub extern "system" fn RtlSetCriticalSectionSpinCount(c: Ptr, spin: u32) -> u32 
     old as u32
 }
 
-/// `HANDLE RtlQueryCriticalSectionOwner(HANDLE EventHandle)`: the owner of the section whose event is
-/// `EventHandle`. NULL: waiters sleep on an address here, so no event is a
-/// section's, and no list of sections is kept to look in. (The x86 import
-/// library of mingw-w64 has one argument, phnt two.)
+/// `HANDLE RtlQueryCriticalSectionOwner(HANDLE EventHandle, BOOLEAN
+/// AcquireLock)`: the owner of the section whose event is `EventHandle`. NULL:
+/// waiters sleep on an address here, so no event is a section's, and no list
+/// of sections is kept to look in. Two arguments on Windows (run r1, D1330).
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlQueryCriticalSectionOwner(_event: Ptr) -> u64 {
+pub extern "system" fn RtlQueryCriticalSectionOwner(_event: SPtr, _lock: u8) -> u64 {
     0
 }
 

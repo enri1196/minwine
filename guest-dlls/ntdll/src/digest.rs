@@ -1,11 +1,14 @@
-//! ntdll's MD4 and SHA-1 functions, CRC and the older random numbers
-//! (D1275) over [`rtl::md4`], [`rtl::sha1`] and [`rtl::crc`]. `MD5*` and `RtlRandomEx` are in `misc.rs`.
+//! ntdll's MD4 and SHA-1 functions, checksums (D1275) and random numbers
+//! (D1330) over [`rtl::md4`], [`rtl::sha1`], [`rtl::crc`] and [`rtl::random`].
+//! `MD5*` are in `misc.rs`.
+
+use core::sync::atomic::{AtomicU64, Ordering};
 
 use nt_types::{Ptr, wide};
 use rtl::md4::{self, Md4};
 use rtl::sha1::{self, Sha1};
 
-use crate::ptr::{GuestPtr, GuestSlice, bytes, write_bytes};
+use crate::ptr::{GuestPtr, GuestSlice, bytes, read_u32, write_bytes, write_u32};
 
 /// The state of a context: `N` bytes at `at`.
 fn state<const N: usize>(at: u64) -> [u8; N] {
@@ -70,17 +73,44 @@ pub extern "system" fn RtlComputeCrc32(partial: u32, buffer: Ptr, len: u32) -> u
     rtl::crc::crc32(partial, bytes(wide(buffer), len as usize))
 }
 
-/// `ULONG RtlRandom(PULONG Seed)`: `RtlRandomEx`'s sequence, whose
-/// implementation it shares on Windows (phnt).
+/// `DWORD RtlCrc32(const void *Buffer, size_t Size, DWORD InitialCrc)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlRandom(seed: Ptr) -> u32 {
-    crate::misc::RtlRandomEx(seed)
+pub extern "system" fn RtlCrc32(buffer: Ptr, size: Ptr, initial: u32) -> u32 {
+    rtl::crc::crc32c(initial, bytes(wide(buffer), wide(size) as usize))
 }
 
-/// `ULONG RtlUniform(PULONG Seed)`: "D. H. Lehmer's 1948 algorithm" says
-/// Learn, which `RtlRandomEx` here is too. The constants of Windows, and so
-/// its sequence, are not documented.
+/// `ULONGLONG RtlCrc64(const void *Buffer, size_t Size, ULONGLONG InitialCrc)`
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlCrc64(buffer: Ptr, size: Ptr, initial: u64) -> u64 {
+    rtl::crc::crc64(initial, bytes(wide(buffer), wide(size) as usize))
+}
+
+/// `ULONG RtlUniform(PULONG Seed)`: the next seed is the answer (run r1).
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlUniform(seed: Ptr) -> u32 {
-    crate::misc::RtlRandomEx(seed)
+    let next = rtl::random::uniform(read_u32(wide(seed)));
+    write_u32(wide(seed), next);
+    next
+}
+
+/// How many numbers this process has been given, from a place of its own.
+static RANDOM: AtomicU64 = AtomicU64::new(0);
+
+/// `ULONG RtlRandomEx(PULONG Seed)`: `*Seed` moves on as `RtlUniform`'s. The
+/// answer has all 32 bits and is another one for the same seed the next time,
+/// in run r1. How Windows makes it was not observed: ours mixes the seed with
+/// the process cookie and a count.
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlRandomEx(seed: Ptr) -> u32 {
+    let next = RtlUniform(seed);
+    let count = RANDOM.fetch_add(1, Ordering::Relaxed);
+    let place = u64::from(crate::process::cookie()) << 32 | u64::from(next);
+    rtl::random::mix(place.wrapping_add(rtl::random::mix(count ^ RANDOM.as_ptr() as u64))) as u32
+}
+
+/// `ULONG RtlRandom(PULONG Seed)`: `RtlRandomEx`, whose implementation it
+/// shares on Windows (phnt).
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlRandom(seed: Ptr) -> u32 {
+    RtlRandomEx(seed)
 }

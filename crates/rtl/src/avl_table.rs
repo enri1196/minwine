@@ -201,6 +201,12 @@ pub fn delete<M: Memory>(m: &mut M, r: &impl Routines<M>, table: u64, key: u64) 
     let Search::Found(n) = search(m, r, table, key) else {
         return false;
     };
+    delete_node(m, r, table, n);
+    true
+}
+
+/// `RtlDeleteElementGenericTableAvlEx`: [`delete`] of the node a lookup gave.
+pub fn delete_node<M: Memory>(m: &mut M, r: &impl Routines<M>, table: u64, n: u64) {
     let restart = field!(table, Table<M>, restart_key);
     if m.ptr(restart) == n {
         let before = neighbour(m, table, n, false);
@@ -213,7 +219,6 @@ pub fn delete<M: Memory>(m: &mut M, r: &impl Routines<M>, table: u64, key: u64) 
     m.set(deleted, m.get(deleted).wrapping_add(1));
     forget_order(m, table);
     r.free(m, table, n);
-    true
 }
 
 /// The node after (`next`) or before `n`, 0 at the end.
@@ -405,7 +410,13 @@ mod tests {
                     }
                 }
                 3 => {
-                    assert_eq!(delete(&mut m, &r, table, key), place.is_ok());
+                    match search(&mut m, &r, table, key) {
+                        Search::Found(n) if v % 2 == 0 => delete_node(&mut m, &r, table, n),
+                        found => {
+                            let there = matches!(found, Search::Found(_));
+                            assert_eq!((there, delete(&mut m, &r, table, key)), (place.is_ok(), place.is_ok()));
+                        }
+                    }
                     sorted.retain(|&i| i != v);
                 }
                 4 => {

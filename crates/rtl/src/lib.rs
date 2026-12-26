@@ -58,6 +58,7 @@
 //! - P08 (D1281): [`aclinfo`], what an ACL says to advapi32;
 //!   [`condition`], the text and bytes of a conditional entry; [`textuni`],
 //!   `IsTextUnicode`.
+//! - [`random`], `RtlUniform` and `RtlRandomEx` (D1330).
 
 #![no_std]
 
@@ -115,6 +116,7 @@ pub mod privilege;
 pub mod procparams;
 pub mod profile;
 pub mod protection;
+pub mod random;
 pub mod rawsys;
 pub mod regquery;
 pub mod reloc;

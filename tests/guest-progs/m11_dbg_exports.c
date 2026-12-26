@@ -106,10 +106,10 @@ static void rand_ex(void) {
     check("rand.present", r != NULL, 1);
     if (!r)
         return;
-    ULONG seed = 12345, before = seed;
-    ULONG v = r(&seed);
-    check("rand.below_maxlong", v < 0x7FFFFFFF, 1);
-    check("rand.seed_advanced", seed != before, 1);
+    // The value may be above MAXLONG (run r1, D1330).
+    ULONG seed = 12345;
+    r(&seed);
+    check("rand.seed_advanced", seed, 0x7FFC9BC1);
 }
 
 static void section(void) {
