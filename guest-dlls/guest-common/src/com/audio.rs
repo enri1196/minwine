@@ -1,11 +1,13 @@
 //! The Core Audio interfaces (D1335): the ones mmdevapi.dll calls on the
-//! program's objects, and by their methods' names those it hands out. The
+//! program's objects, and those it hands out, with the arguments of the
+//! methods that dsound.dll calls on them (D1336). The
 //! order of the methods and their arguments are Microsoft's: its `windows`
 //! crate 0.62.2, generated from the SDK's headers (D1334).
 
-use nt_types::abi::PropertyKey;
+use nt_types::abi::{PropertyKey, WaveFormatEx};
 
 use super::{Guid, IUnknown, interface};
+use crate::handle::Handle;
 use crate::ptr::GuestPtr;
 
 interface! {
@@ -40,6 +42,15 @@ interface! {
         3 => get_activate_result;
     }
 
+    /// `IMMDeviceEnumerator` (`mmdeviceapi.h`).
+    IMMDeviceEnumerator(IMMDeviceEnumeratorVtbl): IUnknown {
+        3 => enum_audio_endpoints;
+        4 => get_default_audio_endpoint(flow: u32, role: u32, device: GuestPtr<GuestPtr<IMMDevice>>);
+        5 => get_device;
+        6 => register_endpoint_notification_callback;
+        7 => unregister_endpoint_notification_callback;
+    }
+
     /// `IMMDeviceCollection` (`mmdeviceapi.h`).
     IMMDeviceCollection(IMMDeviceCollectionVtbl): IUnknown {
         3 => get_count;
@@ -48,7 +59,11 @@ interface! {
 
     /// `IMMDevice` (`mmdeviceapi.h`).
     IMMDevice(IMMDeviceVtbl): IUnknown {
-        3 => activate;
+        // The activation parameters are a `PROPVARIANT`; the last argument is
+        // the interface that `iid` names.
+        3 => activate(
+            iid: GuestPtr<Guid>, context: u32, params: GuestPtr<u8>, out: GuestPtr<GuestPtr<IUnknown>>,
+        );
         4 => open_property_store;
         5 => get_id;
         6 => get_state;
@@ -70,18 +85,21 @@ interface! {
 
     /// `IAudioClient` (`audioclient.h`).
     IAudioClient(IAudioClientVtbl): IUnknown {
-        3 => initialize;
-        4 => get_buffer_size;
+        3 => initialize(
+            share_mode: u32, flags: u32, duration: i64, periodicity: i64,
+            format: GuestPtr<WaveFormatEx>, session: GuestPtr<Guid>,
+        );
+        4 => get_buffer_size(frames: GuestPtr<u32>);
         5 => get_stream_latency;
-        6 => get_current_padding;
+        6 => get_current_padding(frames: GuestPtr<u32>);
         7 => is_format_supported;
-        8 => get_mix_format;
+        8 => get_mix_format(format: GuestPtr<GuestPtr<WaveFormatEx>>);
         9 => get_device_period;
-        10 => start;
-        11 => stop;
+        10 => start();
+        11 => stop();
         12 => reset;
-        13 => set_event_handle;
-        14 => get_service;
+        13 => set_event_handle(event: Handle);
+        14 => get_service(iid: GuestPtr<Guid>, out: GuestPtr<GuestPtr<IUnknown>>);
     }
 
     /// `IAudioClient2` (`audioclient.h`).
@@ -100,8 +118,8 @@ interface! {
 
     /// `IAudioRenderClient` (`audioclient.h`).
     IAudioRenderClient(IAudioRenderClientVtbl): IUnknown {
-        3 => get_buffer;
-        4 => release_buffer;
+        3 => get_buffer(frames: u32, data: GuestPtr<GuestPtr<u8>>);
+        4 => release_buffer(frames: u32, flags: u32);
     }
 
     /// `IAudioCaptureClient` (`audioclient.h`).

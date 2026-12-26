@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-1236 entries: 1223 active, 13 superseded.
+1237 entries: 1224 active, 13 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -1261,5 +1261,6 @@ is in `claude.md`, section "Decisions".
 | D1333 | M11: mfplat's objects keep what changes behind their lock (amends D1331) | active | M11 | — | — | [D1333-m11-mfplats-objects-keep-what-changes-behind-their-lock-amends-d1331.md](D1333-m11-mfplats-objects-keep-what-changes-behind-their-lock-amends-d1331.md) |
 | D1334 | M11: COM interfaces are types and their methods are called by name (amends D693 and D1332) | active | M11 | D1335 | — | [D1334-m11-com-interfaces-are-types-and-their-methods-are-called-by-name-amends-d693-and-d1332.md](D1334-m11-com-interfaces-are-types-and-their-methods-are-called-by-name-amends-d693-and-d1332.md) |
 | D1335 | M11: an SRW lock contains what it protects, and mmdevapi is typed (amends D1331 and D1334) | active | M11 | — | — | [D1335-m11-an-srw-lock-contains-what-it-protects-and-mmdevapi-is-typed-amends-d1331-and-d1334.md](D1335-m11-an-srw-lock-contains-what-it-protects-and-mmdevapi-is-typed-amends-d1331-and-d1334.md) |
+| D1336 | M11: a kernel handle has a type, and dsound is typed | active | M11 | — | — | [D1336-m11-a-kernel-handle-has-a-type-and-dsound-is-typed.md](D1336-m11-a-kernel-handle-has-a-type-and-dsound-is-typed.md) |
 
 <!-- index:end -->

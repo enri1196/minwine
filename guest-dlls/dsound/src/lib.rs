@@ -19,7 +19,12 @@
 
 extern crate alloc;
 
+use ds::guid::Guid;
+use guest_common::com::IUnknown;
+use guest_common::handle::Handle;
+use guest_common::ptr::{self, GuestPtr};
 use nt_types::Ptr;
+use state::DeviceObject;
 
 guest_common::explicit_allocators_only!();
 
@@ -36,18 +41,16 @@ pub mod device;
 pub mod factory;
 mod imports;
 pub mod mixer;
-pub mod ptr;
 pub mod state;
 
 const DLL_PROCESS_ATTACH: u32 = 1;
 
-/// The table and the vtables, made once at process attach; FALSE without
-/// memory.
+/// The vtables, made once at process attach; FALSE without memory.
 extern "system" fn dll_main(_instance: Ptr, reason: u32, _reserved: Ptr) -> u32 {
     if reason != DLL_PROCESS_ATTACH {
         return 1;
     }
-    u32::from(state::init() && device::init() && factory::init() && buffer::init())
+    u32::from(device::init() && factory::init() && buffer::init())
 }
 
 guest_common::dll_entry!(dll_main);
@@ -65,39 +68,41 @@ pub extern "system" fn DllCanUnloadNow() -> u32 {
 
 /// `HRESULT DllGetClassObject(REFCLSID, REFIID, LPVOID *)`: DirectSound's two
 /// classes.
-pub extern "system" fn DllGetClassObject(clsid: Ptr, iid: Ptr, out: Ptr) -> u32 {
-    factory::get_class_object(nt_types::wide(clsid), nt_types::wide(iid), nt_types::wide(out))
+pub extern "system" fn DllGetClassObject(
+    clsid: GuestPtr<Guid>,
+    iid: GuestPtr<Guid>,
+    out: GuestPtr<GuestPtr<IUnknown>>,
+) -> u32 {
+    factory::get_class_object(clsid, iid, out)
 }
 
 /// `HRESULT DirectSoundCreate(LPCGUID, LPDIRECTSOUND *, LPUNKNOWN)`: a
 /// device object that answers `IDirectSound`.
-pub extern "system" fn DirectSoundCreate(guid: Ptr, out: Ptr, outer: Ptr) -> u32 {
-    let guid = nt_types::wide(guid);
-    let out = nt_types::wide(out);
-    let outer = nt_types::wide(outer);
+pub extern "system" fn DirectSoundCreate(
+    guid: GuestPtr<Guid>,
+    out: GuestPtr<GuestPtr<DeviceObject>>,
+    outer: GuestPtr<IUnknown>,
+) -> u32 {
     device::create(guid, out, outer, false)
 }
 
 /// `HRESULT DirectSoundCreate8(LPCGUID, LPDIRECTSOUND8 *, LPUNKNOWN)`: a
 /// device object that answers `IDirectSound8` too, its buffers
 /// `IDirectSoundBuffer8`.
-pub extern "system" fn DirectSoundCreate8(guid: Ptr, out: Ptr, outer: Ptr) -> u32 {
-    let guid = nt_types::wide(guid);
-    let out = nt_types::wide(out);
-    let outer = nt_types::wide(outer);
+pub extern "system" fn DirectSoundCreate8(
+    guid: GuestPtr<Guid>,
+    out: GuestPtr<GuestPtr<DeviceObject>>,
+    outer: GuestPtr<IUnknown>,
+) -> u32 {
     device::create(guid, out, outer, true)
 }
 
 /// `HRESULT DirectSoundEnumerateA(LPDSENUMCALLBACKA, LPVOID)`.
 pub extern "system" fn DirectSoundEnumerateA(callback: Ptr, context: Ptr) -> u32 {
-    let callback = nt_types::wide(callback);
-    let context = nt_types::wide(context);
-    device::enumerate(callback, context, false)
+    device::enumerate(callback, &device::PRIMARY_A, &[0], context)
 }
 
 /// `HRESULT DirectSoundEnumerateW(LPDSENUMCALLBACKW, LPVOID)`.
 pub extern "system" fn DirectSoundEnumerateW(callback: Ptr, context: Ptr) -> u32 {
-    let callback = nt_types::wide(callback);
-    let context = nt_types::wide(context);
-    device::enumerate(callback, context, true)
+    device::enumerate(callback, &device::PRIMARY_W, &[0], context)
 }

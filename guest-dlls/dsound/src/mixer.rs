@@ -23,49 +23,38 @@ use ds::flags::*;
 use ds::format::MAX_CHANNELS;
 use ds::gain;
 use ds::mix::{self, MAX_OUT, Source};
+use guest_common::com::{IAudioClient, IAudioRenderClient, IMMDeviceEnumerator};
 use guest_common::field;
 use nt_types::Ptr;
-use nt_types::abi::{IAudioClientVtbl, IAudioRenderClientVtbl, Plain, WaveFormatEx, WaveFormatExtensible};
-use wasapi::hr::{AUDCLNT_E_DEVICE_INVALIDATED, S_OK};
+use nt_types::abi::{Plain, WaveFormatEx, WaveFormatExtensible};
+use wasapi::guid::IID_IAUDIORENDERCLIENT;
+use wasapi::hr::{AUDCLNT_E_DEVICE_INVALIDATED, E_FAIL, S_OK};
 
+use crate::Handle;
 use crate::base;
-use crate::com::{self, CoTaskBlock};
+use crate::com::{self, CoTaskBlock, guid_at};
 use crate::imports as k;
-use crate::ptr::{self, GuestPtr, call1, call2, call3, call9, vtbl};
-use crate::state::{Buffer, Device, State, with};
+use crate::ptr::{self, GuestPtr};
+use crate::state::{Buffer, STATE, State};
 
-const STREAM_FLAGS: u64 = 0x8000_0000 | 0x0800_0000 | 0x0004_0000;
+const AUDCLNT_SHAREMODE_SHARED: u32 = 0;
+const STREAM_FLAGS: u32 = 0x8000_0000 | 0x0800_0000 | 0x0004_0000;
 /// The endpoint buffer asked for: 40 ms, in 100-ns units (inferred:
 /// Windows' DirectSound latency on a shared-mode endpoint is not on file).
-const BUFFER_HNS: u64 = 400_000;
-const AUDCLNT_BUFFERFLAGS_SILENT: u64 = 2;
+const BUFFER_HNS: i64 = 400_000;
+const AUDCLNT_BUFFERFLAGS_SILENT: u32 = 2;
 /// The output frames rendered at once from a buffer.
 const CHUNK: usize = 256;
 /// The longest wait while the stream runs (ms).
 const POLL_MS: u32 = 50;
 const INFINITE: u32 = u32::MAX;
 
-fn ac(client: u64) -> GuestPtr<IAudioClientVtbl> {
-    vtbl::<IAudioClientVtbl>(client)
-}
-
-fn rc(render: u64) -> GuestPtr<IAudioRenderClientVtbl> {
-    vtbl::<IAudioRenderClientVtbl>(render)
-}
-
-/// The device of slot `slot` (the thread's own, alive while it runs).
-fn dev(st: &mut State, slot: usize) -> Option<&mut Device> {
-    st.devices.get_mut(slot)?.as_deref_mut()
-}
-
 /// Tell `create` how the start went (1 ready, 2 failed).
 fn ready(slot: usize, v: u32, h: u32) {
-    let event = with(|st| {
-        dev(st, slot).map_or(0, |d| {
-            d.ready = v;
-            d.ready_hr = h;
-            d.ready_event
-        })
+    let event = STATE.write().device_at(slot).map_or(Handle::NULL, |d| {
+        d.ready = v;
+        d.ready_hr = h;
+        d.ready_event
     });
     k::SetEvent(event);
 }
@@ -92,25 +81,37 @@ fn float_format(channels: u16, rate: u32) -> [u8; WaveFormatExtensible::SIZE] {
     b
 }
 
-/// The client in the endpoint's mix format: (client, render client,
-/// capacity, rate, stream channels, endpoint channels).
-fn open(enumerator: u64, buf_event: u64) -> Result<(u64, u64, u32, u32, u16, u16), u32> {
+/// The endpoint stream of a device.
+struct Stream {
+    client: GuestPtr<IAudioClient>,
+    render: GuestPtr<IAudioRenderClient>,
+    /// The endpoint buffer's frames.
+    capacity: u32,
+    rate: u32,
+    channels: u16,
+    /// The endpoint's own channel count.
+    endpoint_channels: u16,
+}
+
+/// `Err` unless `h` is a success.
+fn check(h: u32) -> Result<(), u32> {
+    if h == S_OK { Ok(()) } else { Err(h) }
+}
+
+/// The client in the endpoint's mix format.
+fn open(enumerator: GuestPtr<IMMDeviceEnumerator>, buf_event: Handle) -> Result<Stream, u32> {
     let client = com::activate_default(enumerator)?;
-    let fail = |h: u32, render: u64| {
-        com::release(render);
-        com::release(client);
-        Err(h)
-    };
-    let mut raw = 0u64;
-    let h = call2(
-        nt_types::wide(field!(ac(client), IAudioClientVtbl.get_mix_format).read()),
-        client,
-        ptr::addr_of(&mut raw),
-    ) as u32;
+    start_stream(client, buf_event).inspect_err(|_| client.release())
+}
+
+/// The stream of `client`, which stays the caller's on a failure.
+fn start_stream(client: GuestPtr<IAudioClient>, buf_event: Handle) -> Result<Stream, u32> {
+    let mut raw = GuestPtr::<WaveFormatEx>::null();
+    let h = client.get_mix_format(GuestPtr::of(&mut raw));
     // The format is this call's to free.
-    let Some(mix) = CoTaskBlock::from_raw(raw).filter(|_| h == S_OK) else {
-        return fail(if h == S_OK { wasapi::hr::E_FAIL } else { h }, 0);
-    };
+    let mix = CoTaskBlock::from_raw(raw.addr());
+    check(h)?;
+    let mix = mix.ok_or(E_FAIL)?;
     let format = GuestPtr::<WaveFormatEx>::new(mix.addr());
     let (endpoint_channels, rate) =
         (field!(format, WaveFormatEx.channels).read(), field!(format, WaveFormatEx.samples_per_sec).read());
@@ -122,44 +123,25 @@ fn open(enumerator: u64, buf_event: u64) -> Result<(u64, u64, u32, u32, u16, u16
         );
     }
     let channels = endpoint_channels.clamp(1, MAX_OUT as u16);
-    let fmt = float_format(channels, rate);
-    let init = field!(ac(client), IAudioClientVtbl.initialize).read();
-    #[cfg(not(target_pointer_width = "32"))]
-    let args = [client, 0, STREAM_FLAGS, BUFFER_HNS, 0, fmt.as_ptr() as u64, 0, 0, 0];
-    // The two REFERENCE_TIMEs take two stack slots each on x86.
-    #[cfg(target_pointer_width = "32")]
-    let args = [client, 0, STREAM_FLAGS, BUFFER_HNS, 0, 0, 0, fmt.as_ptr() as u64, 0];
-    let mut h = call9(nt_types::wide(init), args) as u32;
+    let mut fmt = float_format(channels, rate);
+    let fmt = GuestPtr::of(&mut fmt).cast();
+    check(client.initialize(AUDCLNT_SHAREMODE_SHARED, STREAM_FLAGS, BUFFER_HNS, 0, fmt, GuestPtr::null()))?;
     let mut capacity = 0u32;
-    if h == S_OK {
-        let get = field!(ac(client), IAudioClientVtbl.get_buffer_size).read();
-        h = call2(nt_types::wide(get), client, ptr::addr_of(&mut capacity)) as u32;
+    check(client.get_buffer_size(GuestPtr::of(&mut capacity)))?;
+    check(client.set_event_handle(buf_event))?;
+    let mut render = GuestPtr::<IAudioRenderClient>::null();
+    check(client.get_service(guid_at(&IID_IAUDIORENDERCLIENT), GuestPtr::of(&mut render).cast()))?;
+    if render.is_null() || capacity == 0 || rate == 0 {
+        render.release();
+        return Err(E_FAIL);
     }
-    if h == S_OK {
-        h = call2(nt_types::wide(field!(ac(client), IAudioClientVtbl.set_event_handle).read()), client, buf_event)
-            as u32;
-    }
-    let mut render = 0u64;
-    if h == S_OK {
-        let get = field!(ac(client), IAudioClientVtbl.get_service).read();
-        h = call3(
-            nt_types::wide(get),
-            client,
-            wasapi::guid::IID_IAUDIORENDERCLIENT.as_ptr() as u64,
-            ptr::addr_of(&mut render),
-        ) as u32;
-    }
-    if h != S_OK || render == 0 || capacity == 0 || rate == 0 {
-        return fail(if h == S_OK { wasapi::hr::E_FAIL } else { h }, render);
-    }
-    Ok((client, render, capacity, rate, channels, endpoint_channels))
+    Ok(Stream { client, render, capacity, rate, channels, endpoint_channels })
 }
 
 /// The thread of device slot `slot` (see the module docs).
 pub extern "system" fn thread(slot: Ptr) -> u32 {
-    let slot = nt_types::wide(slot);
     let slot = slot as usize;
-    let Some((wake, buf_event)) = with(|st| dev(st, slot).map(|d| (d.wake, d.buf_event))) else {
+    let Some((wake, buf_event)) = STATE.write().device_at(slot).map(|d| (d.wake, d.buf_event)) else {
         return 0;
     };
     let enumerator = match com::init() {
@@ -173,8 +155,8 @@ pub extern "system" fn thread(slot: Ptr) -> u32 {
             return 0;
         }
     };
-    let (client, render, capacity, rate, channels, endpoint_channels) = match open(enumerator, buf_event) {
-        Ok(x) => x,
+    let stream = match open(enumerator, buf_event) {
+        Ok(s) => s,
         Err(h) => {
             base::once(
                 2,
@@ -185,29 +167,27 @@ pub extern "system" fn thread(slot: Ptr) -> u32 {
             return 0;
         }
     };
-    with(|st| {
-        if let Some(d) = dev(st, slot) {
-            d.client = client;
-            d.render = render;
-            d.capacity = capacity;
-            d.rate = rate;
-            d.channels = channels;
-            d.endpoint_channels = endpoint_channels;
-        }
-    });
+    if let Some(d) = STATE.write().device_at(slot) {
+        d.client = stream.client;
+        d.render = stream.render;
+        d.capacity = stream.capacity;
+        d.rate = stream.rate;
+        d.channels = stream.channels;
+        d.endpoint_channels = stream.endpoint_channels;
+    }
     ready(slot, 1, S_OK);
     let mut started = false;
+    let mut handles = [wake, buf_event];
     loop {
-        let handles = [wake, buf_event].map(nt_types::narrow);
         let (n, ms) = if started { (2, POLL_MS) } else { (1, INFINITE) };
-        k::WaitForMultipleObjects(n, handles.as_ptr() as u64, 0, ms);
-        let (quit, lost, want) = with(|st| {
-            let Some(d) = dev(st, slot) else { return (true, false, false) };
-            let (quit, lost) = (d.quit, d.lost);
-            let want =
-                d.primary_playing || st.buffers.iter().flatten().any(|b| b.device == slot && b.playing && !b.primary);
-            (quit, lost, want)
-        });
+        k::WaitForMultipleObjects(n, GuestPtr::of(&mut handles).cast(), 0, ms);
+        let (quit, lost, want) = {
+            let state = STATE.read();
+            let Some(d) = state.devices.get(slot).and_then(|d| d.as_deref()) else { break };
+            let playing = |b: &Buffer| b.device == slot && b.playing && !b.primary;
+            let want = d.primary_playing || state.buffers.iter().flatten().any(|b| playing(b));
+            (d.quit, d.lost, want)
+        };
         if quit {
             break;
         }
@@ -216,16 +196,14 @@ pub extern "system" fn thread(slot: Ptr) -> u32 {
             continue;
         }
         if started || want {
-            fill(slot, client, render, capacity);
+            fill(slot, &stream);
         }
         if want && !started {
-            let h = call1(nt_types::wide(field!(ac(client), IAudioClientVtbl.start).read()), client) as u32;
+            let h = stream.client.start();
             if h == S_OK {
-                with(|st| {
-                    if let Some(d) = dev(st, slot) {
-                        d.started = true;
-                    }
-                });
+                if let Some(d) = STATE.write().device_at(slot) {
+                    d.started = true;
+                }
                 started = true;
             } else {
                 lost_if_invalidated(slot, h);
@@ -234,19 +212,17 @@ pub extern "system" fn thread(slot: Ptr) -> u32 {
     }
     // The device object went: its stream ends with the thread.
     if started {
-        call1(nt_types::wide(field!(ac(client), IAudioClientVtbl.stop).read()), client);
+        stream.client.stop();
     }
-    with(|st| {
-        if let Some(d) = dev(st, slot) {
-            d.client = 0;
-            d.render = 0;
-            d.started = false;
-            d.mix = Vec::new_in(crate::imports::ProcessHeap::new());
-            d.scratch = Vec::new_in(crate::imports::ProcessHeap::new());
-        }
-    });
-    com::release(render);
-    com::release(client);
+    if let Some(d) = STATE.write().device_at(slot) {
+        d.client = GuestPtr::null();
+        d.render = GuestPtr::null();
+        d.started = false;
+        d.mix = Vec::new_in(crate::imports::ProcessHeap::new());
+        d.scratch = Vec::new_in(crate::imports::ProcessHeap::new());
+    }
+    stream.render.release();
+    stream.client.release();
     com::uninit(enumerator);
     0
 }
@@ -260,48 +236,32 @@ fn lost_if_invalidated(slot: usize, h: u32) {
         return;
     }
     base::once(16, &[b"dsound: the render endpoint went; the device object mixes no more (D818)"]);
-    with(|st| {
-        if let Some(d) = dev(st, slot) {
-            d.lost = true;
-        }
-    });
+    if let Some(d) = STATE.write().device_at(slot) {
+        d.lost = true;
+    }
 }
 
 /// One pass: the endpoint's free frames, mixed.
-fn fill(slot: usize, client: u64, render: u64, capacity: u32) {
+fn fill(slot: usize, stream: &Stream) {
     let mut padding = 0u32;
-    let h = call2(
-        nt_types::wide(field!(ac(client), IAudioClientVtbl.get_current_padding).read()),
-        client,
-        ptr::addr_of(&mut padding),
-    ) as u32;
+    let h = stream.client.get_current_padding(GuestPtr::of(&mut padding));
     if h != S_OK {
         lost_if_invalidated(slot, h);
         return;
     }
-    let n = capacity.saturating_sub(padding);
+    let n = stream.capacity.saturating_sub(padding);
     if n == 0 {
         return;
     }
-    let mut data = 0u64;
-    let h = call3(
-        nt_types::wide(field!(rc(render), IAudioRenderClientVtbl.get_buffer).read()),
-        render,
-        u64::from(n),
-        ptr::addr_of(&mut data),
-    ) as u32;
-    if h != S_OK || data == 0 {
+    let mut data = GuestPtr::<u8>::null();
+    let h = stream.render.get_buffer(n, GuestPtr::of(&mut data));
+    if h != S_OK || data.is_null() {
         lost_if_invalidated(slot, h);
         return;
     }
-    let mixed = with(|st| mix_pass(st, slot, padding, n as usize, data));
+    let mixed = mix_pass(&mut STATE.write(), slot, padding, n as usize, data);
     let flags = if mixed { 0 } else { AUDCLNT_BUFFERFLAGS_SILENT };
-    call3(
-        nt_types::wide(field!(rc(render), IAudioRenderClientVtbl.release_buffer).read()),
-        render,
-        u64::from(n),
-        flags,
-    );
+    stream.render.release_buffer(n, flags);
 }
 
 /// Grow `v` to `len` elements of `zero`; false without memory.
@@ -318,7 +278,7 @@ fn ensure<T: Copy>(v: &mut Vec<T, crate::imports::ProcessHeap>, len: usize, zero
 /// Mix `n` frames into the endpoint's buffer at `data`, the endpoint
 /// holding `padding` frames before them; false when nothing was written
 /// (the frames go out silent).
-fn mix_pass(st: &mut State, slot: usize, padding: u32, n: usize, data: u64) -> bool {
+fn mix_pass(st: &mut State, slot: usize, padding: u32, n: usize, data: GuestPtr<u8>) -> bool {
     let State { devices, buffers, .. } = st;
     let Some(d) = devices.get_mut(slot).and_then(|d| d.as_deref_mut()) else { return false };
     d.mixed += n as u64;
@@ -346,11 +306,12 @@ fn mix_pass(st: &mut State, slot: usize, padding: u32, n: usize, data: u64) -> b
     let master = gain::gain(d.primary_volume);
     let (l, r) = if ch >= 2 { gain::pan_gains(d.primary_pan) } else { (1.0, 1.0) };
     let mut bytes = [0u8; 1024];
-    let mut at = data;
+    // The samples written.
+    let mut done = 0;
     for part in out.chunks(bytes.len() / 4) {
         for (i, s) in part.iter().enumerate() {
             // The channel, from the sample's place in the whole mix.
-            let c = ((at - data) as usize / 4 + i) % ch;
+            let c = (done + i) % ch;
             let side = match c {
                 0 => l,
                 1 => r,
@@ -359,9 +320,8 @@ fn mix_pass(st: &mut State, slot: usize, padding: u32, n: usize, data: u64) -> b
             let v = (s * master * side).clamp(-1.0, 1.0);
             bytes[i * 4..i * 4 + 4].copy_from_slice(&v.to_le_bytes());
         }
-        let len = part.len() * 4;
-        ptr::write_bytes(GuestPtr::new(at), &bytes[..len]);
-        at += len as u64;
+        ptr::write_bytes(data.add(done * 4), &bytes[..part.len() * 4]);
+        done += part.len();
     }
     true
 }
@@ -429,7 +389,7 @@ fn gather(b: &Buffer, span: usize, out: &mut [u8]) {
             }
         }
         let take = (frames - f).min(span - i);
-        ptr::read_bytes_into(GuestPtr::new(b.addr + (f * block) as u64), &mut out[i * block..(i + take) * block]);
+        ptr::read_bytes_into(b.sound.add(f * block), &mut out[i * block..(i + take) * block]);
         i += take;
         f += take;
     }

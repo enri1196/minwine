@@ -1,11 +1,18 @@
-//! The shared helpers: the log and the vtables.
+//! The shared helpers: a method's answer, the log and the vtables.
 
+use ds::hr::DS_OK;
 use guest_common::log::Once;
 pub use guest_common::log::log;
 use nt_types::abi::Plain;
 
 use crate::imports::HeapBlock;
 use crate::ptr::{self, GuestPtr};
+
+/// The `HRESULT` of a method whose body is `f`: `DS_OK`, or the failure that
+/// `f` returned with `?`.
+pub fn answer(f: impl FnOnce() -> Result<(), u32>) -> u32 {
+    f().err().unwrap_or(DS_OK)
+}
 
 /// Lines already written, by bit: 1 the mixing thread's failure, 2 no
 /// COM or endpoint, 4 a full device table, 8 a full buffer table, 16 a
@@ -30,4 +37,12 @@ pub fn vtable_of<V: Plain>(v: V) -> u64 {
         ptr::write_bytes(GuestPtr::new(b.addr()), &bytes[..n]);
         b.into_raw()
     })
+}
+
+/// Copy the struct `v` to the program's `at` (a bad pointer faults in the
+/// caller; never under the lock).
+pub fn put<V: Plain>(at: GuestPtr<V>, v: &V) {
+    let mut bytes = [0u8; 256];
+    v.write_to(&mut bytes[..V::SIZE]);
+    ptr::write_bytes(at.cast(), &bytes[..V::SIZE]);
 }

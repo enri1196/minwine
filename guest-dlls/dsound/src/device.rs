@@ -28,12 +28,15 @@ use ds::flags::*;
 use ds::format;
 use ds::guid::{self as dg, Guid};
 use ds::hr::*;
+use guest_common::com::IUnknown;
 use guest_common::field;
-use nt_types::abi::{DsCaps, IDirectSound8Vtbl, IUnknownVtbl, Plain};
+use nt_types::abi::{DsBufferDesc, DsCaps, IDirectSound8Vtbl, IUnknownVtbl, Plain};
 
+use crate::Handle;
+use crate::base::answer;
 use crate::imports::{self as k, ProcessHeap};
-use crate::ptr::{self, GuestPtr, GuestSlice, call4, write_ptr, write_u32};
-use crate::state::{self, Device, Object, with};
+use crate::ptr::{GuestFn, GuestPtr};
+use crate::state::{self, BufferObject, Device, DeviceObject, STATE};
 use crate::{base, buffer, f, mixer};
 
 static VTBL: AtomicU64 = AtomicU64::new(0);
@@ -68,13 +71,8 @@ pub fn init() -> bool {
     v != 0
 }
 
-/// The GUID at `addr`, copied in (a bad pointer faults in the caller).
-pub fn read_guid(addr: u64) -> Guid {
-    GuestPtr::<Guid>::new(addr).read()
-}
-
-fn close(h: u64) {
-    if h != 0 {
+fn close(h: Handle) {
+    if !h.is_null() {
         k::CloseHandle(h);
     }
 }
@@ -82,13 +80,18 @@ fn close(h: u64) {
 // ------------------------------------------------------------ creation
 
 /// `DirectSoundCreate` (`ds8` false) and `DirectSoundCreate8`.
-pub fn create(guid: u64, out: u64, outer: u64, ds8: bool) -> u32 {
-    if out == 0 {
+pub fn create(
+    guid: GuestPtr<Guid>,
+    out: GuestPtr<GuestPtr<DeviceObject>>,
+    outer: GuestPtr<IUnknown>,
+    ds8: bool,
+) -> u32 {
+    if out.is_null() {
         return DSERR_INVALIDPARAM;
     }
     // NULL until an object is made (inferred).
-    write_ptr(out, 0);
-    if outer != 0 {
+    out.write(GuestPtr::null());
+    if !outer.is_null() {
         return DSERR_NOAGGREGATION;
     }
     if !known_device(guid) {
@@ -103,129 +106,126 @@ pub fn create(guid: u64, out: u64, outer: u64, ds8: bool) -> u32 {
         drop_device(slot);
         return h;
     }
-    write_ptr(out, obj);
+    out.write(obj);
     DS_OK
 }
 
-/// Whether the device `guid` (0 for NULL) names is one of minwine's.
-fn known_device(guid: u64) -> bool {
-    let g = (guid != 0).then(|| read_guid(guid));
+/// Whether the device `guid` (or NULL) names is one of minwine's.
+fn known_device(guid: GuestPtr<Guid>) -> bool {
+    let g = (!guid.is_null()).then(|| guid.read());
     dg::device(g.as_ref()) == dg::Device::Default
 }
 
 /// `CoCreateInstance`'s object: no device yet, its mixing thread not started
 /// ([`initialize`]). Its pointer for `iid` at `out`.
-pub fn create_uninitialized(ds8: bool, iid: u64, out: u64) -> u32 {
+pub fn create_uninitialized(ds8: bool, iid: GuestPtr<Guid>, out: GuestPtr<GuestPtr<IUnknown>>) -> u32 {
     match make(ds8, false) {
         Ok((_, obj)) => {
-            let h = qi(nt_types::narrow(obj), nt_types::narrow(iid), nt_types::narrow(out));
-            release(nt_types::narrow(obj));
+            let h = qi(obj, iid, out);
+            release(obj);
             h
         }
         Err(h) => h,
     }
 }
 
+/// A new event, not set; NULL without memory.
+fn event(manual: bool) -> Handle {
+    Handle::from_wide(k::CreateEventW(0, manual.into(), 0, 0))
+}
+
 /// A device object with one reference and no thread: its slot and its COM
 /// block.
-fn make(ds8: bool, initialized: bool) -> Result<(usize, u64), u32> {
-    let wake = k::CreateEventW(0, 0, 0, 0);
-    let buf_event = k::CreateEventW(0, 0, 0, 0);
-    let ready_event = k::CreateEventW(0, 1, 0, 0);
-    if wake == 0 || buf_event == 0 || ready_event == 0 {
-        for h in [wake, buf_event, ready_event] {
-            close(h);
-        }
+fn make(ds8: bool, initialized: bool) -> Result<(usize, GuestPtr<DeviceObject>), u32> {
+    let events = [event(false), event(false), event(true)];
+    if events.iter().any(|h| h.is_null()) {
+        events.into_iter().for_each(close);
         return Err(DSERR_OUTOFMEMORY);
     }
-    let vt = VTBL.load(Ordering::Acquire);
-    let made = with(|st| {
-        let slot = st.devices.iter().position(Option::is_none)?;
-        let obj = state::new_object(vt, slot);
-        if obj == 0 {
-            return None;
-        }
-        let dev = Device {
-            obj,
-            refs: 1,
-            ds8,
-            initialized,
-            buffers: 0,
-            level: 0,
-            primary: None,
-            primary_format: format::primary_default(),
-            primary_playing: false,
-            primary_volume: 0,
-            primary_pan: 0,
-            client: 0,
-            render: 0,
-            capacity: 0,
-            rate: 0,
-            channels: 0,
-            endpoint_channels: 0,
-            started: false,
-            lost: false,
-            quit: false,
-            mixed: 0,
-            mix: alloc::vec::Vec::new_in(ProcessHeap::new()),
-            scratch: alloc::vec::Vec::new_in(ProcessHeap::new()),
-            thread: 0,
-            wake,
-            buf_event,
-            ready_event,
-            ready: 0,
-            ready_hr: 0,
-        };
-        match guest_common::try_box!(dev, ProcessHeap::new()) {
-            Ok(b) => {
-                st.devices[slot] = Some(b);
-                Some((slot, obj))
-            }
-            Err(_) => {
-                state::free_object(obj);
-                None
-            }
-        }
+    let [wake, buf_event, ready_event] = events;
+    let made = insert(Device {
+        obj: GuestPtr::null(),
+        refs: 1,
+        ds8,
+        initialized,
+        buffers: 0,
+        level: 0,
+        primary: None,
+        primary_format: format::primary_default(),
+        primary_playing: false,
+        primary_volume: 0,
+        primary_pan: 0,
+        client: GuestPtr::null(),
+        render: GuestPtr::null(),
+        capacity: 0,
+        rate: 0,
+        channels: 0,
+        endpoint_channels: 0,
+        started: false,
+        lost: false,
+        quit: false,
+        mixed: 0,
+        mix: alloc::vec::Vec::new_in(ProcessHeap::new()),
+        scratch: alloc::vec::Vec::new_in(ProcessHeap::new()),
+        thread: Handle::NULL,
+        wake,
+        buf_event,
+        ready_event,
+        ready: 0,
+        ready_hr: 0,
     });
     made.ok_or_else(|| {
         base::once(4, &[b"dsound: 16 device objects exist, or no memory; DirectSoundCreate refused (D818)"]);
-        for h in [wake, buf_event, ready_event] {
-            close(h);
-        }
+        events.into_iter().for_each(close);
         DSERR_OUTOFMEMORY
     })
+}
+
+/// Register `d`, its `obj` filled here: its slot and its COM block. `None`
+/// with every slot taken, or without memory.
+fn insert(mut d: Device) -> Option<(usize, GuestPtr<DeviceObject>)> {
+    let mut state = STATE.write();
+    let slot = state.devices.iter().position(Option::is_none)?;
+    let obj = state::new_object(VTBL.load(Ordering::Acquire), slot)?;
+    d.obj = obj;
+    match guest_common::try_box!(d, ProcessHeap::new()) {
+        Ok(b) => {
+            state.devices[slot] = Some(b);
+            Some((slot, obj))
+        }
+        Err(_) => {
+            state::free_object(obj);
+            None
+        }
+    }
 }
 
 /// Start the mixing thread of slot `slot` and wait until its client is up.
 /// On a failure the thread is gone and the entry is as before.
 fn start(slot: usize) -> u32 {
-    let Some(ready_event) = with(|st| st.devices[slot].as_deref().map(|d| d.ready_event)) else {
+    let Some(ready_event) = STATE.write().device_at(slot).map(|d| d.ready_event) else {
         return DSERR_UNINITIALIZED;
     };
-    let thread = k::CreateThread(0, 0, f!(mixer::thread), slot as u64, CREATE_SUSPENDED, 0);
-    if thread == 0 {
+    let thread = Handle::from_wide(k::CreateThread(0, 0, f!(mixer::thread), slot as u64, CREATE_SUSPENDED, 0));
+    if thread.is_null() {
         base::once(1, &[b"dsound: the mixing thread could not start; DirectSoundCreate failed (D818)"]);
         return DSERR_OUTOFMEMORY;
     }
-    let mut module = 0u64;
-    k::GetModuleHandleExW(PIN_FROM_ADDRESS, f!(mixer::thread), ptr::addr_of(&mut module));
+    let mut module: Ptr = 0;
+    k::GetModuleHandleExW(PIN_FROM_ADDRESS, f!(mixer::thread), GuestPtr::of(&mut module));
     k::SetThreadPriority(thread, THREAD_PRIORITY_HIGHEST);
-    with(|st| {
-        if let Some(d) = st.devices[slot].as_deref_mut() {
-            d.thread = thread;
-        }
-    });
+    if let Some(d) = STATE.write().device_at(slot) {
+        d.thread = thread;
+    }
     k::ResumeThread(thread);
     k::WaitForSingleObject(ready_event, INFINITE);
-    let ready = with(|st| st.devices[slot].as_deref().map_or(2, |d| d.ready));
+    let ready = STATE.write().device_at(slot).map_or(2, |d| d.ready);
     if ready != 1 {
         // The thread ended on its own.
         k::WaitForSingleObject(thread, QUIT_WAIT_MS);
-        with(|st| {
-            if let Some(d) = st.devices[slot].as_deref_mut() {
-                (d.thread, d.ready) = (0, 0);
-            }
-        });
+        if let Some(d) = STATE.write().device_at(slot) {
+            (d.thread, d.ready) = (Handle::NULL, 0);
+        }
         close(thread);
         k::ResetEvent(ready_event);
         return DSERR_NODRIVER;
@@ -235,215 +235,174 @@ fn start(slot: usize) -> u32 {
 
 /// Undo a creation that failed: the entry, its thread already gone.
 fn drop_device(slot: usize) {
-    let handles = with(|st| {
-        let d = st.devices[slot].as_deref_mut()?;
+    let events = {
+        let mut state = STATE.write();
+        let Some(d) = state.device_at(slot) else { return };
         d.refs = 0;
-        let h = [d.wake, d.buf_event, d.ready_event];
-        st.reap_device(slot);
-        Some(h)
-    });
-    for h in handles.into_iter().flatten() {
-        close(h);
-    }
+        let events = [d.wake, d.buf_event, d.ready_event];
+        state.reap_device(slot);
+        events
+    };
+    events.into_iter().for_each(close);
 }
 
 // ------------------------------------------------------------ IUnknown
 
-/// [`any`] for the methods a device object has only once it is initialized.
-fn on<R>(this: u64, f: impl FnOnce(&mut Device) -> Result<R, u32>) -> Result<R, u32> {
-    any(this, |d| if d.initialized { f(d) } else { Err(DSERR_UNINITIALIZED) })
-}
-
-/// Run `f` on the device `this` is under the lock; `DSERR_UNINITIALIZED`
-/// when it is not a live one.
-fn any<R>(this: u64, f: impl FnOnce(&mut Device) -> Result<R, u32>) -> Result<R, u32> {
-    with(|st| match st.device(this) {
-        Some(d) => f(d),
-        None => Err(DSERR_UNINITIALIZED),
-    })
-}
-
-fn answer(r: Result<(), u32>) -> u32 {
-    r.err().unwrap_or(DS_OK)
-}
-
-extern "system" fn qi(this: Ptr, iid: Ptr, out: Ptr) -> u32 {
-    let this = nt_types::wide(this);
-    let iid = nt_types::wide(iid);
-    let out = nt_types::wide(out);
-    if out == 0 {
+extern "system" fn qi(this: GuestPtr<DeviceObject>, iid: GuestPtr<Guid>, out: GuestPtr<GuestPtr<IUnknown>>) -> u32 {
+    if out.is_null() {
         return E_POINTER;
     }
-    let want = read_guid(iid);
-    let r = any(this, |d| {
+    let want = iid.read();
+    let h = answer(|| {
+        let mut state = STATE.write();
+        let d = state.any_device(this)?;
         let known =
             want == dg::IID_IUNKNOWN || want == dg::IID_IDIRECTSOUND || (d.ds8 && want == dg::IID_IDIRECTSOUND8);
-        if known {
-            d.refs += 1;
-            Ok(())
-        } else {
-            Err(DSERR_NOINTERFACE)
+        if !known {
+            return Err(DSERR_NOINTERFACE);
         }
-    });
-    write_ptr(out, if r.is_ok() { this } else { 0 });
-    answer(r)
-}
-
-extern "system" fn add_ref(this: Ptr) -> u32 {
-    let this = nt_types::wide(this);
-    any(this, |d| {
         d.refs += 1;
-        Ok(d.refs)
-    })
-    .unwrap_or(0)
+        Ok(())
+    });
+    out.write(if h == DS_OK { this.cast() } else { GuestPtr::null() });
+    h
 }
 
-extern "system" fn release(this: Ptr) -> u32 {
-    let this = nt_types::wide(this);
-    let r = any(this, |d| {
+extern "system" fn add_ref(this: GuestPtr<DeviceObject>) -> u32 {
+    let mut state = STATE.write();
+    let Ok(d) = state.any_device(this) else { return 0 };
+    d.refs += 1;
+    d.refs
+}
+
+extern "system" fn release(this: GuestPtr<DeviceObject>) -> u32 {
+    let (slot, thread, events) = {
+        let mut state = STATE.write();
+        let Ok(d) = state.any_device(this) else { return 0 };
         d.refs -= 1;
-        if d.refs == 0 {
-            d.quit = true;
+        if d.refs != 0 {
+            return d.refs;
         }
-        Ok((d.refs, d.wake, d.thread, d.buf_event, d.ready_event))
-    });
-    let Ok((refs, wake, thread, buf_event, ready_event)) = r else { return 0 };
-    if refs != 0 {
-        return refs;
-    }
+        d.quit = true;
+        (state::slot_of(this), d.thread, [d.wake, d.buf_event, d.ready_event])
+    };
     // The last reference: the thread ends (its client with it), then the
     // entry goes once no buffer names it.
-    let slot = state::slot_of(this);
+    let [wake, ..] = events;
     k::SetEvent(wake);
-    if thread != 0 && k::WaitForSingleObject(thread, QUIT_WAIT_MS) != 0 {
+    if !thread.is_null() && k::WaitForSingleObject(thread, QUIT_WAIT_MS) != 0 {
         base::log(&[b"dsound: a mixing thread did not end; its device object is kept (D818)"]);
         return 0;
     }
     close(thread);
-    for h in [wake, buf_event, ready_event] {
-        close(h);
+    events.into_iter().for_each(close);
+    let mut state = STATE.write();
+    if let Some(d) = state.device_at(slot) {
+        d.thread = Handle::NULL;
+        d.wake = Handle::NULL;
+        d.buf_event = Handle::NULL;
+        d.ready_event = Handle::NULL;
     }
-    with(|st| {
-        if let Some(d) = st.devices[slot].as_deref_mut() {
-            d.thread = 0;
-            d.wake = 0;
-            d.buf_event = 0;
-            d.ready_event = 0;
-        }
-        st.reap_device(slot);
-    });
+    state.reap_device(slot);
     0
 }
 
 // ------------------------------------------------------------ IDirectSound8
 
 /// `CreateSoundBuffer(LPCDSBUFFERDESC, LPDIRECTSOUNDBUFFER *, LPUNKNOWN)`.
-extern "system" fn create_sound_buffer(this: Ptr, desc: Ptr, out: Ptr, outer: Ptr) -> u32 {
-    let this = nt_types::wide(this);
-    let desc = nt_types::wide(desc);
-    let out = nt_types::wide(out);
-    let outer = nt_types::wide(outer);
-    if desc == 0 || out == 0 {
-        return DSERR_INVALIDPARAM;
-    }
-    if outer != 0 {
-        return DSERR_NOAGGREGATION;
-    }
-    if let Err(h) = on(this, |_| Ok(())) {
-        return h;
-    }
-    match buffer::create(this, desc) {
-        Ok(obj) => {
-            write_ptr(out, obj);
-            DS_OK
+extern "system" fn create_sound_buffer(
+    this: GuestPtr<DeviceObject>,
+    desc: GuestPtr<DsBufferDesc>,
+    out: GuestPtr<GuestPtr<BufferObject>>,
+    outer: GuestPtr<IUnknown>,
+) -> u32 {
+    answer(|| {
+        if desc.is_null() || out.is_null() {
+            return Err(DSERR_INVALIDPARAM);
         }
-        Err(h) => h,
-    }
+        if !outer.is_null() {
+            return Err(DSERR_NOAGGREGATION);
+        }
+        STATE.read().device(this)?;
+        out.write(buffer::create(this, desc)?);
+        Ok(())
+    })
 }
 
 /// `GetCaps(LPDSCAPS)`: `dwSize` must be 96.
-extern "system" fn get_caps(this: Ptr, caps: Ptr) -> u32 {
-    let this = nt_types::wide(this);
-    let caps = nt_types::wide(caps);
-    if caps == 0 {
-        return DSERR_INVALIDPARAM;
-    }
-    if let Err(h) = on(this, |_| Ok(())) {
-        return h;
-    }
-    if ptr::read_u32(caps) != DsCaps::SIZE as u32 {
-        return DSERR_INVALIDPARAM;
-    }
-    let mut b = [0u8; DsCaps::SIZE];
-    ds::caps::device().write_to(&mut b);
-    ptr::write_bytes(GuestPtr::new(caps), &b);
-    DS_OK
+extern "system" fn get_caps(this: GuestPtr<DeviceObject>, caps: GuestPtr<DsCaps>) -> u32 {
+    answer(|| {
+        if caps.is_null() {
+            return Err(DSERR_INVALIDPARAM);
+        }
+        STATE.read().device(this)?;
+        if field!(caps, DsCaps.size).read() != DsCaps::SIZE as u32 {
+            return Err(DSERR_INVALIDPARAM);
+        }
+        base::put(caps, &ds::caps::device());
+        Ok(())
+    })
 }
 
 /// `DuplicateSoundBuffer(LPDIRECTSOUNDBUFFER, LPDIRECTSOUNDBUFFER *)`.
-extern "system" fn duplicate_sound_buffer(this: Ptr, original: Ptr, out: Ptr) -> u32 {
-    let this = nt_types::wide(this);
-    let original = nt_types::wide(original);
-    let out = nt_types::wide(out);
-    if original == 0 || out == 0 {
-        return DSERR_INVALIDPARAM;
-    }
-    if let Err(h) = on(this, |_| Ok(())) {
-        return h;
-    }
-    match buffer::duplicate(this, original) {
-        Ok(obj) => {
-            write_ptr(out, obj);
-            DS_OK
+extern "system" fn duplicate_sound_buffer(
+    this: GuestPtr<DeviceObject>,
+    original: GuestPtr<BufferObject>,
+    out: GuestPtr<GuestPtr<BufferObject>>,
+) -> u32 {
+    answer(|| {
+        if original.is_null() || out.is_null() {
+            return Err(DSERR_INVALIDPARAM);
         }
-        Err(h) => h,
-    }
+        STATE.read().device(this)?;
+        out.write(buffer::duplicate(this, original)?);
+        Ok(())
+    })
 }
 
 /// `SetCooperativeLevel(HWND, DWORD)`.
-extern "system" fn set_cooperative_level(this: Ptr, _hwnd: SPtr, level: u32) -> u32 {
-    let this = nt_types::wide(this);
-    answer(on(this, |d| {
+extern "system" fn set_cooperative_level(this: GuestPtr<DeviceObject>, _hwnd: SPtr, level: u32) -> u32 {
+    answer(|| {
+        let mut state = STATE.write();
+        let d = state.device_mut(this)?;
         if !(DSSCL_NORMAL..=DSSCL_WRITEPRIMARY).contains(&level) {
             return Err(DSERR_INVALIDPARAM);
         }
         d.level = level;
         Ok(())
-    }))
+    })
 }
 
-extern "system" fn compact(this: Ptr) -> u32 {
-    let this = nt_types::wide(this);
-    answer(on(this, |d| if d.level >= DSSCL_PRIORITY { Ok(()) } else { Err(DSERR_PRIOLEVELNEEDED) }))
+extern "system" fn compact(this: GuestPtr<DeviceObject>) -> u32 {
+    answer(|| {
+        let state = STATE.read();
+        if state.device(this)?.level >= DSSCL_PRIORITY { Ok(()) } else { Err(DSERR_PRIOLEVELNEEDED) }
+    })
 }
 
-extern "system" fn get_speaker_config(this: Ptr, out: Ptr) -> u32 {
-    let this = nt_types::wide(this);
-    let out = nt_types::wide(out);
-    if out == 0 {
-        return DSERR_INVALIDPARAM;
-    }
-    match on(this, |d| Ok(ds::caps::speaker_config(d.endpoint_channels))) {
-        Ok(c) => {
-            write_u32(out, c);
-            DS_OK
+extern "system" fn get_speaker_config(this: GuestPtr<DeviceObject>, out: GuestPtr<u32>) -> u32 {
+    answer(|| {
+        if out.is_null() {
+            return Err(DSERR_INVALIDPARAM);
         }
-        Err(h) => h,
-    }
+        let channels = STATE.read().device(this)?.endpoint_channels;
+        out.write(ds::caps::speaker_config(channels));
+        Ok(())
+    })
 }
 
-extern "system" fn set_speaker_config(this: Ptr, _config: u32) -> u32 {
-    let this = nt_types::wide(this);
+extern "system" fn set_speaker_config(this: GuestPtr<DeviceObject>, _config: u32) -> u32 {
     base::once(512, &[b"dsound: SetSpeakerConfig changes nothing; the endpoint's speaker setup stands (D818)"]);
-    answer(on(this, |_| Ok(())))
+    answer(|| STATE.read().device(this).map(|_| ()))
 }
 
 /// `Initialize(LPCGUID)`: once, on an object from `CoCreateInstance`. A
 /// failed one leaves the object uninitialized, to be tried again.
-extern "system" fn initialize(this: Ptr, guid: Ptr) -> u32 {
-    let (this, guid) = (nt_types::wide(this), nt_types::wide(guid));
+extern "system" fn initialize(this: GuestPtr<DeviceObject>, guid: GuestPtr<Guid>) -> u32 {
     let known = known_device(guid);
-    let r = any(this, |d| {
+    let h = answer(|| {
+        let mut state = STATE.write();
+        let d = state.any_device(this)?;
         if d.initialized {
             return Err(DSERR_ALREADYINITIALIZED);
         }
@@ -451,79 +410,62 @@ extern "system" fn initialize(this: Ptr, guid: Ptr) -> u32 {
         d.initialized = known;
         if known { Ok(()) } else { Err(DSERR_NODRIVER) }
     });
-    if r.is_err() {
-        return answer(r);
+    if h != DS_OK {
+        return h;
     }
     let h = start(state::slot_of(this));
-    if h != DS_OK {
-        let _ = any(this, |d| {
-            d.initialized = false;
-            Ok(())
-        });
+    if h != DS_OK
+        && let Ok(d) = STATE.write().any_device(this)
+    {
+        d.initialized = false;
     }
     h
 }
 
-extern "system" fn verify_certification(this: Ptr, out: Ptr) -> u32 {
-    let this = nt_types::wide(this);
-    let out = nt_types::wide(out);
-    if out == 0 {
-        return DSERR_INVALIDPARAM;
-    }
-    match on(this, |_| Ok(())) {
-        Ok(()) => {
-            write_u32(out, DS_UNCERTIFIED);
-            DS_OK
+extern "system" fn verify_certification(this: GuestPtr<DeviceObject>, out: GuestPtr<u32>) -> u32 {
+    answer(|| {
+        if out.is_null() {
+            return Err(DSERR_INVALIDPARAM);
         }
-        Err(h) => h,
-    }
+        STATE.read().device(this)?;
+        out.write(DS_UNCERTIFIED);
+        Ok(())
+    })
 }
 
 // ------------------------------------------------------------ DirectSoundEnumerate
 
-/// "Primary Sound Driver", the name Windows gives the primary driver's
-/// entry, and its empty module name.
-const PRIMARY_A: &core::ffi::CStr = c"Primary Sound Driver";
-const PRIMARY_LEN: usize = 21;
+/// "Primary Sound Driver" and its NUL, the name Windows gives the primary
+/// driver's entry; its module name is empty.
+pub static PRIMARY_A: [u8; 21] = *PRIMARY;
+pub static PRIMARY_W: [u16; 21] = primary_w();
 
-const fn primary_w() -> [u16; PRIMARY_LEN] {
-    let a = PRIMARY_A.to_bytes_with_nul();
-    let mut w = [0u16; PRIMARY_LEN];
+const PRIMARY: &[u8; 21] = b"Primary Sound Driver\0";
+
+const fn primary_w() -> [u16; 21] {
+    let mut w = [0u16; 21];
     let mut i = 0;
-    while i < PRIMARY_LEN {
-        w[i] = a[i] as u16;
+    while i < w.len() {
+        w[i] = PRIMARY[i] as u16;
         i += 1;
     }
     w
 }
 
-static PRIMARY_W: [u16; PRIMARY_LEN] = primary_w();
-static EMPTY_W: [u16; 1] = [0];
+/// `LPDSENUMCALLBACKA` (`C` is `u8`) and `LPDSENUMCALLBACKW` (`u16`).
+type EnumCallback<C> =
+    extern "system" fn(guid: GuestPtr<Guid>, description: GuestPtr<C>, module: GuestPtr<C>, context: Ptr) -> u32;
 
 /// `DirectSoundEnumerateA/W(LPDSENUMCALLBACK, LPVOID)`: the primary
 /// driver's entry (NULL GUID), and no device entry (partial: Windows then
 /// gives one entry per render endpoint, with its GUID). The callback's
 /// FALSE ends the enumeration, which has nothing after anyway.
-pub fn enumerate(callback: u64, context: u64, wide: bool) -> u32 {
+pub fn enumerate<C>(callback: Ptr, description: &'static [C], module: &'static [C], context: Ptr) -> u32 {
     if callback == 0 {
         return DSERR_INVALIDPARAM;
     }
-    let (desc, module) = if wide {
-        (PRIMARY_W.as_ptr() as u64, EMPTY_W.as_ptr() as u64)
-    } else {
-        (PRIMARY_A.as_ptr() as u64, c"".as_ptr() as u64)
-    };
-    call4(callback, 0, desc, module, context);
+    let text = |s: &'static [C]| GuestPtr::<C>::new(s.as_ptr() as u64);
+    let callback = GuestFn::<EnumCallback<C>>::new(nt_types::wide(callback));
+    callback.call((GuestPtr::null(), text(description), text(module), context));
     DS_OK
-}
-
-/// Copy `bytes` to the program's `addr` (a bad pointer faults in the
-/// caller; never under the lock).
-pub fn put(addr: u64, bytes: &[u8]) {
-    GuestSlice::new(GuestPtr::<u8>::new(addr), bytes.len()).copy_from(bytes);
-}
-
-/// The vtable of the COM block `obj`.
-pub fn vtbl_of(obj: u64) -> u64 {
-    nt_types::wide(field!(GuestPtr::<Object>::new(obj), Object.vtbl).read())
 }

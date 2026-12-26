@@ -27,26 +27,28 @@
 //! and `IDirectSound3DListener` are not served (`E_NOINTERFACE`, logged;
 //! a `DSBCAPS_CTRL3D` buffer plays without 3D).
 
+use core::ffi::c_void;
 use core::sync::atomic::{AtomicU64, Ordering};
-use nt_types::Ptr;
 
 use ds::cursor;
 use ds::desc::{self, Kind};
 use ds::flags::*;
 use ds::format::{self, EXTENSIBLE_CB, Format, WAVE_FORMAT_EXTENSIBLE};
 use ds::gain;
-use ds::guid as dg;
+use ds::guid::{self as dg, Guid};
 use ds::hr::*;
 use ds::mix::{self, Voice};
+use guest_common::com::IUnknown;
 use guest_common::field;
 use nt_types::abi::{
     DsBufferDesc, DsbCaps, IDirectSoundBuffer8Vtbl, IUnknownVtbl, Plain, WaveFormatEx, WaveFormatExtensible,
 };
 
-use crate::device::{self, read_guid};
+use crate::Handle;
+use crate::base::answer;
 use crate::imports::{self as k, HeapBlock, ProcessHeap};
-use crate::ptr::{self, GuestPtr, write_ptr, write_u32};
-use crate::state::{self, Buffer, Data, Device, State, slot_of, with};
+use crate::ptr::{self, GuestPtr, Pod};
+use crate::state::{self, Buffer, BufferObject, Data, Device, DeviceObject, STATE, State, slot_of};
 use crate::{base, f};
 
 static VTBL: AtomicU64 = AtomicU64::new(0);
@@ -88,15 +90,15 @@ pub fn init() -> bool {
 
 // ------------------------------------------------------------ creation
 
-/// The format at the program's `addr`: its `WAVEFORMATEX`, and the
+/// The format at the program's `wfx`: its `WAVEFORMATEX`, and the
 /// `WAVEFORMATEXTENSIBLE` it starts when it says it is one.
-fn read_format(addr: u64) -> Result<Format, u32> {
+fn read_format(wfx: GuestPtr<WaveFormatEx>) -> Result<Format, u32> {
     let mut b = [0u8; WaveFormatExtensible::SIZE];
-    ptr::read_bytes_into(GuestPtr::new(addr), &mut b[..WaveFormatEx::SIZE]);
+    ptr::read_bytes_into(wfx.cast(), &mut b[..WaveFormatEx::SIZE]);
     let head = WaveFormatEx::read_from(&b).ok_or(DSERR_INVALIDPARAM)?;
     let (tag, cb) = (head.format_tag, head.cb_size);
     let ext = if tag == WAVE_FORMAT_EXTENSIBLE && cb >= EXTENSIBLE_CB {
-        ptr::read_bytes_into(GuestPtr::new(addr), &mut b);
+        ptr::read_bytes_into(wfx.cast(), &mut b);
         WaveFormatExtensible::read_from(&b)
     } else {
         None
@@ -106,24 +108,23 @@ fn read_format(addr: u64) -> Result<Format, u32> {
 
 /// `CreateSoundBuffer` of the device `this` with the description at
 /// `desc`: the new buffer's object.
-pub fn create(this: u64, desc: u64) -> Result<u64, u32> {
-    let p = GuestPtr::<DsBufferDesc>::new(desc);
-    let size = field!(p, DsBufferDesc.size).read();
+pub fn create(this: GuestPtr<DeviceObject>, desc: GuestPtr<DsBufferDesc>) -> Result<GuestPtr<BufferObject>, u32> {
+    let size = field!(desc, DsBufferDesc.size).read();
     if !desc::size_ok(size) {
         return Err(DSERR_INVALIDPARAM);
     }
     let d = DsBufferDesc {
         size,
-        flags: field!(p, DsBufferDesc.flags).read(),
-        buffer_bytes: field!(p, DsBufferDesc.buffer_bytes).read(),
-        reserved: field!(p, DsBufferDesc.reserved).read(),
-        wfx_format: field!(p, DsBufferDesc.wfx_format).read(),
+        flags: field!(desc, DsBufferDesc.flags).read(),
+        buffer_bytes: field!(desc, DsBufferDesc.buffer_bytes).read(),
+        reserved: field!(desc, DsBufferDesc.reserved).read(),
+        wfx_format: field!(desc, DsBufferDesc.wfx_format).read(),
         ..DsBufferDesc::default()
     };
     match desc::check(&d)? {
         Kind::Primary => primary(this, d.flags),
         Kind::Secondary => {
-            let fmt = read_format(nt_types::wide(d.wfx_format))?;
+            let fmt = read_format(GuestPtr::new(nt_types::wide(d.wfx_format)))?;
             desc::check_format(d.flags, d.buffer_bytes, &fmt)?;
             if d.flags & DSBCAPS_CTRL3D != 0 {
                 base::once(64, &[b"dsound: a DSBCAPS_CTRL3D buffer plays without 3D processing (D818)"]);
@@ -145,17 +146,14 @@ fn full() -> u32 {
 
 /// Register `b` (its `obj` filled here) at slot `slot`; its device counts
 /// it.
-fn insert(st: &mut State, slot: usize, mut b: Buffer) -> Result<u64, u32> {
-    let obj = state::new_object(VTBL.load(Ordering::Acquire), slot);
-    if obj == 0 {
-        return Err(full());
-    }
+fn insert(st: &mut State, slot: usize, mut b: Buffer) -> Result<GuestPtr<BufferObject>, u32> {
+    let obj = state::new_object(VTBL.load(Ordering::Acquire), slot).ok_or_else(full)?;
     b.obj = obj;
     let d = b.device;
     match guest_common::try_box!(b, ProcessHeap::new()) {
         Ok(boxed) => {
             st.buffers[slot] = Some(boxed);
-            if let Some(dev) = st.devices[d].as_deref_mut() {
+            if let Some(dev) = st.device_at(d) {
                 dev.buffers += 1;
             }
             Ok(obj)
@@ -167,73 +165,69 @@ fn insert(st: &mut State, slot: usize, mut b: Buffer) -> Result<u64, u32> {
     }
 }
 
-fn secondary(this: u64, flags: u32, bytes: u32, fmt: Format) -> Result<u64, u32> {
+fn secondary(this: GuestPtr<DeviceObject>, flags: u32, bytes: u32, fmt: Format) -> Result<GuestPtr<BufferObject>, u32> {
     let block = HeapBlock::new(u64::from(bytes)).ok_or_else(full)?;
     ptr::fill(block.addr(), u64::from(bytes), fmt.sample.silence());
-    with(|st| {
-        let ds8 = st.device(this).ok_or(DSERR_UNINITIALIZED)?.ds8;
-        let (slot, data) = free_slots(st).ok_or_else(full)?;
-        let b = Buffer {
-            obj: 0,
-            refs: 1,
-            device: slot_of(this),
-            primary: false,
-            ds8,
-            flags,
-            format: fmt,
-            data,
-            addr: block.addr(),
-            size: bytes,
-            voice: Voice::new(bytes / u32::from(fmt.block_align)),
-            playing: false,
-            lag: 0,
-            volume: 0,
-            pan: 0,
-            freq: fmt.rate,
-        };
-        let obj = insert(st, slot, b)?;
-        st.data[data] = Some(Data { block, refs: 1 });
-        Ok(obj)
-    })
+    let mut st = STATE.write();
+    let ds8 = st.any_device(this)?.ds8;
+    let (slot, data) = free_slots(&st).ok_or_else(full)?;
+    let b = Buffer {
+        obj: GuestPtr::null(),
+        refs: 1,
+        device: slot_of(this),
+        primary: false,
+        ds8,
+        flags,
+        format: fmt,
+        data,
+        sound: GuestPtr::new(block.addr()),
+        size: bytes,
+        voice: Voice::new(bytes / u32::from(fmt.block_align)),
+        playing: false,
+        lag: 0,
+        volume: 0,
+        pan: 0,
+        freq: fmt.rate,
+    };
+    let obj = insert(&mut st, slot, b)?;
+    st.data[data] = Some(Data { block, refs: 1 });
+    Ok(obj)
 }
 
 /// The primary buffer: the device's one object, made at the first call and
 /// given again, with a reference more, while it exists (inferred).
-fn primary(this: u64, flags: u32) -> Result<u64, u32> {
-    with(|st| {
-        let d = st.device(this).ok_or(DSERR_UNINITIALIZED)?;
-        let (ds8, existing, fmt, volume, pan) = (d.ds8, d.primary, d.primary_format, d.primary_volume, d.primary_pan);
-        if let Some(p) = existing
-            && let Some(b) = st.buffers[p].as_deref_mut()
-        {
-            b.refs += 1;
-            return Ok(b.obj);
-        }
-        let (slot, _) = free_slots(st).ok_or_else(full)?;
-        let b = Buffer {
-            obj: 0,
-            refs: 1,
-            device: slot_of(this),
-            primary: true,
-            ds8,
-            flags,
-            format: fmt,
-            data: usize::MAX,
-            addr: 0,
-            size: 0,
-            voice: Voice::new(0),
-            playing: false,
-            lag: 0,
-            volume,
-            pan,
-            freq: 0,
-        };
-        let obj = insert(st, slot, b)?;
-        if let Some(d) = st.device(this) {
-            d.primary = Some(slot);
-        }
-        Ok(obj)
-    })
+fn primary(this: GuestPtr<DeviceObject>, flags: u32) -> Result<GuestPtr<BufferObject>, u32> {
+    let mut st = STATE.write();
+    let d = st.any_device(this)?;
+    let (ds8, existing, fmt, volume, pan) = (d.ds8, d.primary, d.primary_format, d.primary_volume, d.primary_pan);
+    if let Some(p) = existing
+        && let Some(b) = st.buffers[p].as_deref_mut()
+    {
+        b.refs += 1;
+        return Ok(b.obj);
+    }
+    let (slot, _) = free_slots(&st).ok_or_else(full)?;
+    let b = Buffer {
+        obj: GuestPtr::null(),
+        refs: 1,
+        device: slot_of(this),
+        primary: true,
+        ds8,
+        flags,
+        format: fmt,
+        data: usize::MAX,
+        sound: GuestPtr::null(),
+        size: 0,
+        voice: Voice::new(0),
+        playing: false,
+        lag: 0,
+        volume,
+        pan,
+        freq: 0,
+    };
+    let obj = insert(&mut st, slot, b)?;
+    st.any_device(this)?.primary = Some(slot);
+    Ok(obj)
 }
 
 /// `DuplicateSoundBuffer` of `original` on the device `this`: a buffer on
@@ -241,66 +235,49 @@ fn primary(this: u64, flags: u32) -> Result<u64, u32> {
 /// volume, pan and frequency (Microsoft: "initially stopped", sharing the
 /// memory; the copied settings are inferred). Not the primary buffer, nor
 /// one with `DSBCAPS_CTRLFX` (`DSERR_INVALIDCALL`).
-pub fn duplicate(this: u64, original: u64) -> Result<u64, u32> {
-    if device::vtbl_of(original) != VTBL.load(Ordering::Acquire) {
+pub fn duplicate(
+    this: GuestPtr<DeviceObject>,
+    original: GuestPtr<BufferObject>,
+) -> Result<GuestPtr<BufferObject>, u32> {
+    if state::vtbl_of(original) != VTBL.load(Ordering::Acquire) {
         return Err(DSERR_INVALIDPARAM);
     }
-    let os = slot_of(original);
-    with(|st| {
-        st.device(this).ok_or(DSERR_UNINITIALIZED)?;
-        let o = st.buffers.get(os).and_then(|b| b.as_deref()).filter(|b| b.obj == original && b.refs != 0);
-        let o = o.ok_or(DSERR_INVALIDPARAM)?;
-        if o.primary || o.flags & DSBCAPS_CTRLFX != 0 {
-            return Err(DSERR_INVALIDCALL);
-        }
-        let mut voice = Voice::new(o.voice.frames);
-        voice.looping = false;
-        let b = Buffer {
-            obj: 0,
-            refs: 1,
-            device: o.device,
-            primary: false,
-            ds8: o.ds8,
-            flags: o.flags,
-            format: o.format,
-            data: o.data,
-            addr: o.addr,
-            size: o.size,
-            voice,
-            playing: false,
-            lag: 0,
-            volume: o.volume,
-            pan: o.pan,
-            freq: o.freq,
-        };
-        let data = b.data;
-        let slot = st.buffers.iter().position(Option::is_none).ok_or_else(full)?;
-        let obj = insert(st, slot, b)?;
-        if let Some(d) = st.data[data].as_mut() {
-            d.refs += 1;
-        }
-        Ok(obj)
-    })
+    let mut st = STATE.write();
+    st.any_device(this)?;
+    let (o, _) = st.buffer(original).map_err(|_| DSERR_INVALIDPARAM)?;
+    if o.primary || o.flags & DSBCAPS_CTRLFX != 0 {
+        return Err(DSERR_INVALIDCALL);
+    }
+    let mut voice = Voice::new(o.voice.frames);
+    voice.looping = false;
+    let b = Buffer {
+        obj: GuestPtr::null(),
+        refs: 1,
+        device: o.device,
+        primary: false,
+        ds8: o.ds8,
+        flags: o.flags,
+        format: o.format,
+        data: o.data,
+        sound: o.sound,
+        size: o.size,
+        voice,
+        playing: false,
+        lag: 0,
+        volume: o.volume,
+        pan: o.pan,
+        freq: o.freq,
+    };
+    let data = b.data;
+    let slot = st.buffers.iter().position(Option::is_none).ok_or_else(full)?;
+    let obj = insert(&mut st, slot, b)?;
+    if let Some(d) = st.data[data].as_mut() {
+        d.refs += 1;
+    }
+    Ok(obj)
 }
 
 // ------------------------------------------------------------ helpers
-
-/// Run `f` on the buffer `this` is and its device under the lock;
-/// `DSERR_UNINITIALIZED` when it is not a live buffer (inferred).
-fn on<R>(this: u64, f: impl FnOnce(&mut Buffer, &mut Device) -> Result<R, u32>) -> Result<R, u32> {
-    with(|st| {
-        let s = slot_of(this);
-        let State { devices, buffers, .. } = st;
-        let b = buffers.get_mut(s).and_then(|b| b.as_deref_mut()).filter(|b| b.obj == this && b.refs != 0);
-        let b = b.ok_or(DSERR_UNINITIALIZED)?;
-        let d = devices.get_mut(b.device).and_then(|d| d.as_deref_mut()).ok_or(DSERR_UNINITIALIZED)?;
-        f(b, d)
-    })
-}
-
-fn answer(r: Result<(), u32>) -> u32 {
-    r.err().unwrap_or(DS_OK)
-}
 
 /// The primary buffer's size in bytes: the endpoint buffer's length at the
 /// primary format's rate (inferred), 10 ms of it before the stream is up.
@@ -343,212 +320,206 @@ fn control(b: &Buffer, flag: u32) -> Result<(), u32> {
 
 // ------------------------------------------------------------ IUnknown
 
-extern "system" fn qi(this: Ptr, iid: Ptr, out: Ptr) -> u32 {
-    let this = nt_types::wide(this);
-    let iid = nt_types::wide(iid);
-    let out = nt_types::wide(out);
-    if out == 0 {
+extern "system" fn qi(this: GuestPtr<BufferObject>, iid: GuestPtr<Guid>, out: GuestPtr<GuestPtr<IUnknown>>) -> u32 {
+    if out.is_null() {
         return E_POINTER;
     }
-    let want = read_guid(iid);
-    let r = on(this, |b, _| {
+    let want = iid.read();
+    let h = answer(|| {
+        let mut state = STATE.write();
+        let (b, _) = state.buffer_mut(this)?;
         let known = want == dg::IID_IUNKNOWN
             || want == dg::IID_IDIRECTSOUNDBUFFER
             || (b.ds8 && !b.primary && want == dg::IID_IDIRECTSOUNDBUFFER8);
-        if known {
-            b.refs += 1;
-            Ok(())
-        } else {
-            Err(DSERR_NOINTERFACE)
+        if !known {
+            return Err(DSERR_NOINTERFACE);
         }
+        b.refs += 1;
+        Ok(())
     });
-    if r == Err(DSERR_NOINTERFACE) {
+    if h == DSERR_NOINTERFACE {
         if want == dg::IID_IDIRECTSOUNDNOTIFY {
             base::once(32, &[b"dsound: IDirectSoundNotify is not served (D818)"]);
         } else if want == dg::IID_IDIRECTSOUND3DBUFFER || want == dg::IID_IDIRECTSOUND3DLISTENER {
             base::once(64, &[b"dsound: IDirectSound3DBuffer and IDirectSound3DListener are not served (D818)"]);
         }
     }
-    write_ptr(out, if r.is_ok() { this } else { 0 });
-    answer(r)
+    out.write(if h == DS_OK { this.cast() } else { GuestPtr::null() });
+    h
 }
 
-extern "system" fn add_ref(this: Ptr) -> u32 {
-    let this = nt_types::wide(this);
-    on(this, |b, _| {
-        b.refs += 1;
-        Ok(b.refs)
-    })
-    .unwrap_or(0)
+extern "system" fn add_ref(this: GuestPtr<BufferObject>) -> u32 {
+    let mut state = STATE.write();
+    let Ok((b, _)) = state.buffer_mut(this) else { return 0 };
+    b.refs += 1;
+    b.refs
 }
 
-extern "system" fn release(this: Ptr) -> u32 {
-    let this = nt_types::wide(this);
-    with(|st| {
-        let s = slot_of(this);
-        let Some(b) = st.buffers.get_mut(s).and_then(|b| b.as_deref_mut()).filter(|b| b.obj == this && b.refs != 0)
-        else {
-            return 0;
-        };
-        b.refs -= 1;
-        if b.refs != 0 {
-            return b.refs;
+extern "system" fn release(this: GuestPtr<BufferObject>) -> u32 {
+    let mut st = STATE.write();
+    let Ok((b, _)) = st.buffer_mut(this) else { return 0 };
+    b.refs -= 1;
+    if b.refs != 0 {
+        return b.refs;
+    }
+    let s = slot_of(this);
+    let Some(b) = st.buffers[s].take() else { return 0 };
+    let d = b.device;
+    if b.primary {
+        if let Some(dev) = st.device_at(d)
+            && dev.primary == Some(s)
+        {
+            dev.primary = None;
         }
-        let Some(b) = st.buffers[s].take() else { return 0 };
-        let d = b.device;
-        if b.primary {
-            if let Some(dev) = st.devices[d].as_deref_mut()
-                && dev.primary == Some(s)
-            {
-                dev.primary = None;
-            }
-        } else if let Some(data) = st.data.get_mut(b.data).and_then(Option::as_mut) {
-            data.refs -= 1;
-            if data.refs == 0 {
-                // The block goes back to the heap.
-                st.data[b.data] = None;
-            }
+    } else if let Some(data) = st.data.get_mut(b.data).and_then(Option::as_mut) {
+        data.refs -= 1;
+        if data.refs == 0 {
+            // The block goes back to the heap.
+            st.data[b.data] = None;
         }
-        if let Some(dev) = st.devices[d].as_deref_mut() {
-            dev.buffers -= 1;
-        }
-        state::free_object(b.obj);
-        st.reap_device(d);
-        0
-    })
+    }
+    if let Some(dev) = st.device_at(d) {
+        dev.buffers -= 1;
+    }
+    state::free_object(b.obj);
+    st.reap_device(d);
+    0
 }
 
 // ------------------------------------------------------------ IDirectSoundBuffer
 
 /// `GetCaps(LPDSBCAPS)`: `dwSize` must be 20.
-extern "system" fn get_caps(this: Ptr, caps: Ptr) -> u32 {
-    let this = nt_types::wide(this);
-    let caps = nt_types::wide(caps);
-    if caps == 0 {
-        return DSERR_INVALIDPARAM;
-    }
-    let r = on(this, |b, d| {
-        let bytes = if b.primary { primary_size(d) } else { b.size };
-        Ok(DsbCaps {
-            size: DsbCaps::SIZE as u32,
-            flags: desc::reported(b.flags),
-            buffer_bytes: bytes,
-            ..Default::default()
-        })
-    });
-    let c = match r {
-        Ok(c) => c,
-        Err(h) => return h,
-    };
-    if ptr::read_u32(caps) != DsbCaps::SIZE as u32 {
-        return DSERR_INVALIDPARAM;
-    }
-    let mut out = [0u8; DsbCaps::SIZE];
-    c.write_to(&mut out);
-    device::put(caps, &out);
-    DS_OK
+extern "system" fn get_caps(this: GuestPtr<BufferObject>, caps: GuestPtr<DsbCaps>) -> u32 {
+    answer(|| {
+        if caps.is_null() {
+            return Err(DSERR_INVALIDPARAM);
+        }
+        let c = {
+            let state = STATE.read();
+            let (b, d) = state.buffer(this)?;
+            DsbCaps {
+                size: DsbCaps::SIZE as u32,
+                flags: desc::reported(b.flags),
+                buffer_bytes: if b.primary { primary_size(d) } else { b.size },
+                ..Default::default()
+            }
+        };
+        if field!(caps, DsbCaps.size).read() != DsbCaps::SIZE as u32 {
+            return Err(DSERR_INVALIDPARAM);
+        }
+        base::put(caps, &c);
+        Ok(())
+    })
 }
 
 /// `GetCurrentPosition(LPDWORD play, LPDWORD write)`; either may be NULL,
 /// not both (inferred).
-extern "system" fn get_current_position(this: Ptr, play: Ptr, write: Ptr) -> u32 {
-    let this = nt_types::wide(this);
-    let play = nt_types::wide(play);
-    let write = nt_types::wide(write);
-    if play == 0 && write == 0 {
-        return DSERR_INVALIDPARAM;
-    }
-    match on(this, |b, d| Ok(if b.primary { primary_cursors(d) } else { cursors(b, d) })) {
-        Ok((p, w)) => {
-            if play != 0 {
-                write_u32(play, p);
-            }
-            if write != 0 {
-                write_u32(write, w);
-            }
-            DS_OK
+extern "system" fn get_current_position(
+    this: GuestPtr<BufferObject>,
+    play: GuestPtr<u32>,
+    write: GuestPtr<u32>,
+) -> u32 {
+    answer(|| {
+        if play.is_null() && write.is_null() {
+            return Err(DSERR_INVALIDPARAM);
         }
-        Err(h) => h,
-    }
+        let (p, w) = {
+            let state = STATE.read();
+            let (b, d) = state.buffer(this)?;
+            if b.primary { primary_cursors(d) } else { cursors(b, d) }
+        };
+        if !play.is_null() {
+            play.write(p);
+        }
+        if !write.is_null() {
+            write.write(w);
+        }
+        Ok(())
+    })
 }
 
 /// `GetFormat(LPWAVEFORMATEX, DWORD size, LPDWORD written)`: with no
 /// format pointer, only the size it takes (Microsoft).
-extern "system" fn get_format(this: Ptr, wfx: Ptr, size: u32, written: Ptr) -> u32 {
-    let this = nt_types::wide(this);
-    let wfx = nt_types::wide(wfx);
-    let written = nt_types::wide(written);
-    if wfx == 0 && written == 0 {
-        return DSERR_INVALIDPARAM;
-    }
-    let fmt = match on(this, |b, d| Ok(if b.primary { d.primary_format } else { b.format })) {
-        Ok(f) => f,
-        Err(h) => return h,
-    };
-    let bytes = fmt.bytes();
-    if wfx != 0 {
-        if (size as usize) < bytes.len() {
-            return DSERR_INVALIDPARAM;
+extern "system" fn get_format(
+    this: GuestPtr<BufferObject>,
+    wfx: GuestPtr<WaveFormatEx>,
+    size: u32,
+    written: GuestPtr<u32>,
+) -> u32 {
+    answer(|| {
+        if wfx.is_null() && written.is_null() {
+            return Err(DSERR_INVALIDPARAM);
         }
-        device::put(wfx, bytes);
-    }
-    if written != 0 {
-        write_u32(written, bytes.len() as u32);
-    }
-    DS_OK
+        let fmt = {
+            let state = STATE.read();
+            let (b, d) = state.buffer(this)?;
+            if b.primary { d.primary_format } else { b.format }
+        };
+        let bytes = fmt.bytes();
+        if !wfx.is_null() {
+            if (size as usize) < bytes.len() {
+                return Err(DSERR_INVALIDPARAM);
+            }
+            ptr::write_bytes(wfx.cast(), bytes);
+        }
+        if !written.is_null() {
+            written.write(bytes.len() as u32);
+        }
+        Ok(())
+    })
 }
 
-fn get_i32(this: u64, out: u64, f: impl FnOnce(&Buffer, &Device) -> Result<i32, u32>) -> u32 {
-    if out == 0 {
-        return DSERR_INVALIDPARAM;
-    }
-    match on(this, |b, d| f(b, d)) {
-        Ok(v) => {
-            write_u32(out, v as u32);
-            DS_OK
+/// A method that stores one value at `out`: the one `f` takes from the
+/// buffer and its device.
+fn get<T: Pod>(
+    this: GuestPtr<BufferObject>,
+    out: GuestPtr<T>,
+    f: impl FnOnce(&Buffer, &Device) -> Result<T, u32>,
+) -> u32 {
+    answer(|| {
+        if out.is_null() {
+            return Err(DSERR_INVALIDPARAM);
         }
-        Err(h) => h,
-    }
+        let v = {
+            let state = STATE.read();
+            let (b, d) = state.buffer(this)?;
+            f(b, d)?
+        };
+        out.write(v);
+        Ok(())
+    })
 }
 
-extern "system" fn get_volume(this: Ptr, out: Ptr) -> u32 {
-    let this = nt_types::wide(this);
-    let out = nt_types::wide(out);
-    get_i32(this, out, |b, d| {
+extern "system" fn get_volume(this: GuestPtr<BufferObject>, out: GuestPtr<i32>) -> u32 {
+    get(this, out, |b, d| {
         control(b, DSBCAPS_CTRLVOLUME)?;
         Ok(if b.primary { d.primary_volume } else { b.volume })
     })
 }
 
-extern "system" fn get_pan(this: Ptr, out: Ptr) -> u32 {
-    let this = nt_types::wide(this);
-    let out = nt_types::wide(out);
-    get_i32(this, out, |b, d| {
+extern "system" fn get_pan(this: GuestPtr<BufferObject>, out: GuestPtr<i32>) -> u32 {
+    get(this, out, |b, d| {
         control(b, DSBCAPS_CTRLPAN)?;
         Ok(if b.primary { d.primary_pan } else { b.pan })
     })
 }
 
-extern "system" fn get_frequency(this: Ptr, out: Ptr) -> u32 {
-    let this = nt_types::wide(this);
-    let out = nt_types::wide(out);
-    get_i32(this, out, |b, _| {
+extern "system" fn get_frequency(this: GuestPtr<BufferObject>, out: GuestPtr<u32>) -> u32 {
+    get(this, out, |b, _| {
         if b.primary {
             return Err(DSERR_CONTROLUNAVAIL);
         }
         control(b, DSBCAPS_CTRLFREQUENCY)?;
-        Ok(b.freq as i32)
+        Ok(b.freq)
     })
 }
 
 /// `GetStatus(LPDWORD)`: playing and looping; `DSBSTATUS_LOCSOFTWARE` for a
 /// playing `DSBCAPS_LOCDEFER` buffer (Microsoft: set only for those). The
 /// primary buffer plays looping once `Play` started it (inferred).
-extern "system" fn get_status(this: Ptr, out: Ptr) -> u32 {
-    let this = nt_types::wide(this);
-    let out = nt_types::wide(out);
-    get_i32(this, out, |b, d| {
-        let s = if b.primary {
+extern "system" fn get_status(this: GuestPtr<BufferObject>, out: GuestPtr<u32>) -> u32 {
+    get(this, out, |b, d| {
+        Ok(if b.primary {
             if d.primary_playing { DSBSTATUS_PLAYING | DSBSTATUS_LOOPING } else { 0 }
         } else if b.playing {
             let looping = if b.voice.looping { DSBSTATUS_LOOPING } else { 0 };
@@ -556,95 +527,103 @@ extern "system" fn get_status(this: Ptr, out: Ptr) -> u32 {
             DSBSTATUS_PLAYING | looping | soft
         } else {
             0
-        };
-        Ok(s as i32)
+        })
     })
 }
 
-extern "system" fn initialize(this: Ptr, _ds: Ptr, _desc: Ptr) -> u32 {
-    let this = nt_types::wide(this);
-    answer(on(this, |_, _| Err(DSERR_ALREADYINITIALIZED)))
+extern "system" fn initialize(
+    this: GuestPtr<BufferObject>,
+    _device: GuestPtr<DeviceObject>,
+    _desc: GuestPtr<DsBufferDesc>,
+) -> u32 {
+    answer(|| {
+        STATE.read().buffer(this)?;
+        Err(DSERR_ALREADYINITIALIZED)
+    })
 }
 
 /// `Lock(DWORD offset, DWORD bytes, LPVOID *p1, LPDWORD n1, LPVOID *p2,
 /// LPDWORD n2, DWORD flags)`: pointers into the buffer's data. With no
 /// second pointer, only the first part (inferred).
 #[allow(clippy::too_many_arguments)]
-extern "system" fn lock(this: Ptr, offset: u32, bytes: u32, p1: Ptr, n1: Ptr, p2: Ptr, n2: Ptr, flags: u32) -> u32 {
-    let this = nt_types::wide(this);
-    let p1 = nt_types::wide(p1);
-    let n1 = nt_types::wide(n1);
-    let p2 = nt_types::wide(p2);
-    let n2 = nt_types::wide(n2);
-    if p1 == 0 || n1 == 0 {
-        return DSERR_INVALIDPARAM;
-    }
-    let r = on(this, |b, d| {
-        if b.primary {
-            if d.level < DSSCL_WRITEPRIMARY {
-                return Err(DSERR_PRIOLEVELNEEDED);
-            }
-            base::once(256, &[b"dsound: writing the primary buffer is not served (D818)"]);
-            return Err(DSERR_UNSUPPORTED);
+extern "system" fn lock(
+    this: GuestPtr<BufferObject>,
+    offset: u32,
+    bytes: u32,
+    p1: GuestPtr<GuestPtr<u8>>,
+    n1: GuestPtr<u32>,
+    p2: GuestPtr<GuestPtr<u8>>,
+    n2: GuestPtr<u32>,
+    flags: u32,
+) -> u32 {
+    answer(|| {
+        if p1.is_null() || n1.is_null() {
+            return Err(DSERR_INVALIDPARAM);
         }
-        let (_, w) = cursors(b, d);
-        Ok((b.addr, cursor::lock(b.size, offset, bytes, flags, w)?))
-    });
-    let (addr, reg) = match r {
-        Ok(x) => x,
-        Err(h) => return h,
-    };
-    write_ptr(p1, addr + u64::from(reg.first_offset));
-    write_u32(n1, reg.first_len);
-    if p2 != 0 {
-        write_ptr(p2, if reg.second_len != 0 { addr } else { 0 });
-    }
-    if n2 != 0 {
-        write_u32(n2, reg.second_len);
-    }
-    DS_OK
+        let (sound, reg) = {
+            let state = STATE.read();
+            let (b, d) = state.buffer(this)?;
+            if b.primary {
+                if d.level < DSSCL_WRITEPRIMARY {
+                    return Err(DSERR_PRIOLEVELNEEDED);
+                }
+                base::once(256, &[b"dsound: writing the primary buffer is not served (D818)"]);
+                return Err(DSERR_UNSUPPORTED);
+            }
+            let (_, w) = cursors(b, d);
+            (b.sound, cursor::lock(b.size, offset, bytes, flags, w)?)
+        };
+        p1.write(sound.add(reg.first_offset as usize));
+        n1.write(reg.first_len);
+        if !p2.is_null() {
+            p2.write(if reg.second_len != 0 { sound } else { GuestPtr::null() });
+        }
+        if !n2.is_null() {
+            n2.write(reg.second_len);
+        }
+        Ok(())
+    })
 }
 
 /// `Play(DWORD reserved, DWORD priority, DWORD flags)`. A nonzero reserved
 /// word is `DSERR_INVALIDPARAM` (inferred: the page says it must be 0).
-extern "system" fn play(this: Ptr, reserved: u32, priority: u32, flags: u32) -> u32 {
-    let this = nt_types::wide(this);
-    let r = on(this, |b, d| {
-        let defer = b.flags & DSBCAPS_LOCDEFER != 0;
-        if reserved != 0
-            || flags & !(DSBPLAY_LOOPING | DSBPLAY_DEFER_ONLY) != 0
-            || (!defer && (priority != 0 || flags & DSBPLAY_DEFER_ONLY != 0))
-        {
-            return Err(DSERR_INVALIDPARAM);
-        }
-        if b.primary {
-            if flags & DSBPLAY_LOOPING == 0 {
+extern "system" fn play(this: GuestPtr<BufferObject>, reserved: u32, priority: u32, flags: u32) -> u32 {
+    answer(|| {
+        let wake = {
+            let mut state = STATE.write();
+            let (b, d) = state.buffer_mut(this)?;
+            let defer = b.flags & DSBCAPS_LOCDEFER != 0;
+            if reserved != 0
+                || flags & !(DSBPLAY_LOOPING | DSBPLAY_DEFER_ONLY) != 0
+                || (!defer && (priority != 0 || flags & DSBPLAY_DEFER_ONLY != 0))
+            {
                 return Err(DSERR_INVALIDPARAM);
             }
-            d.primary_playing = true;
-        } else {
-            if !b.playing {
-                b.lag = 0;
+            if b.primary {
+                if flags & DSBPLAY_LOOPING == 0 {
+                    return Err(DSERR_INVALIDPARAM);
+                }
+                d.primary_playing = true;
+            } else {
+                if !b.playing {
+                    b.lag = 0;
+                }
+                b.playing = true;
+                b.voice.looping = flags & DSBPLAY_LOOPING != 0;
             }
-            b.playing = true;
-            b.voice.looping = flags & DSBPLAY_LOOPING != 0;
+            if d.quit { Handle::NULL } else { d.wake }
+        };
+        if !wake.is_null() {
+            k::SetEvent(wake);
         }
-        Ok(if d.quit { 0 } else { d.wake })
-    });
-    match r {
-        Ok(wake) => {
-            if wake != 0 {
-                k::SetEvent(wake);
-            }
-            DS_OK
-        }
-        Err(h) => h,
-    }
+        Ok(())
+    })
 }
 
-extern "system" fn set_current_position(this: Ptr, pos: u32) -> u32 {
-    let this = nt_types::wide(this);
-    answer(on(this, |b, _| {
+extern "system" fn set_current_position(this: GuestPtr<BufferObject>, pos: u32) -> u32 {
+    answer(|| {
+        let mut state = STATE.write();
+        let (b, _) = state.buffer_mut(this)?;
         if b.primary {
             return Err(DSERR_INVALIDCALL);
         }
@@ -652,38 +631,40 @@ extern "system" fn set_current_position(this: Ptr, pos: u32) -> u32 {
         b.voice.set_frame(frame);
         b.lag = 0;
         Ok(())
-    }))
+    })
 }
 
 /// `SetFormat(LPCWAVEFORMATEX)`: the primary buffer's format, kept for
 /// `GetFormat`; the mix stays in the endpoint's format (inferred: since
 /// Vista the primary format does not change the shared-mode stream).
-extern "system" fn set_format(this: Ptr, wfx: Ptr) -> u32 {
-    let this = nt_types::wide(this);
-    let wfx = nt_types::wide(wfx);
-    let level = match on(this, |b, d| if b.primary { Ok(d.level) } else { Err(DSERR_INVALIDCALL) }) {
-        Ok(l) => l,
-        Err(h) => return h,
-    };
-    if wfx == 0 {
-        return DSERR_INVALIDPARAM;
-    }
-    if level < DSSCL_PRIORITY {
-        return DSERR_PRIOLEVELNEEDED;
-    }
-    let fmt = match read_format(wfx) {
-        Ok(f) => f,
-        Err(h) => return h,
-    };
-    answer(on(this, |_, d| {
+extern "system" fn set_format(this: GuestPtr<BufferObject>, wfx: GuestPtr<WaveFormatEx>) -> u32 {
+    answer(|| {
+        let level = {
+            let state = STATE.read();
+            let (b, d) = state.buffer(this)?;
+            if !b.primary {
+                return Err(DSERR_INVALIDCALL);
+            }
+            d.level
+        };
+        if wfx.is_null() {
+            return Err(DSERR_INVALIDPARAM);
+        }
+        if level < DSSCL_PRIORITY {
+            return Err(DSERR_PRIOLEVELNEEDED);
+        }
+        let fmt = read_format(wfx)?;
+        let mut state = STATE.write();
+        let (_, d) = state.buffer_mut(this)?;
         d.primary_format = fmt;
         Ok(())
-    }))
+    })
 }
 
-extern "system" fn set_volume(this: Ptr, volume: i32) -> u32 {
-    let this = nt_types::wide(this);
-    answer(on(this, |b, d| {
+extern "system" fn set_volume(this: GuestPtr<BufferObject>, volume: i32) -> u32 {
+    answer(|| {
+        let mut state = STATE.write();
+        let (b, d) = state.buffer_mut(this)?;
         control(b, DSBCAPS_CTRLVOLUME)?;
         let v = gain::check_volume(volume)?;
         if b.primary {
@@ -691,12 +672,13 @@ extern "system" fn set_volume(this: Ptr, volume: i32) -> u32 {
         }
         b.volume = v;
         Ok(())
-    }))
+    })
 }
 
-extern "system" fn set_pan(this: Ptr, pan: i32) -> u32 {
-    let this = nt_types::wide(this);
-    answer(on(this, |b, d| {
+extern "system" fn set_pan(this: GuestPtr<BufferObject>, pan: i32) -> u32 {
+    answer(|| {
+        let mut state = STATE.write();
+        let (b, d) = state.buffer_mut(this)?;
         control(b, DSBCAPS_CTRLPAN)?;
         let p = gain::check_pan(pan)?;
         if b.primary {
@@ -704,27 +686,29 @@ extern "system" fn set_pan(this: Ptr, pan: i32) -> u32 {
         }
         b.pan = p;
         Ok(())
-    }))
+    })
 }
 
-extern "system" fn set_frequency(this: Ptr, freq: u32) -> u32 {
-    let this = nt_types::wide(this);
-    answer(on(this, |b, _| {
+extern "system" fn set_frequency(this: GuestPtr<BufferObject>, freq: u32) -> u32 {
+    answer(|| {
+        let mut state = STATE.write();
+        let (b, _) = state.buffer_mut(this)?;
         if b.primary {
             return Err(DSERR_CONTROLUNAVAIL);
         }
         control(b, DSBCAPS_CTRLFREQUENCY)?;
         b.freq = gain::check_frequency(freq, b.format.rate)?;
         Ok(())
-    }))
+    })
 }
 
 /// `Stop()`: the position goes back to the play cursor, what the endpoint
 /// played, so the frames mixed but not yet heard play again at the next
 /// `Play`.
-extern "system" fn stop(this: Ptr) -> u32 {
-    let this = nt_types::wide(this);
-    answer(on(this, |b, d| {
+extern "system" fn stop(this: GuestPtr<BufferObject>) -> u32 {
+    answer(|| {
+        let mut state = STATE.write();
+        let (b, d) = state.buffer_mut(this)?;
         if b.primary {
             d.primary_playing = false;
             return Ok(());
@@ -737,39 +721,44 @@ extern "system" fn stop(this: Ptr) -> u32 {
         b.playing = false;
         b.lag = 0;
         Ok(())
-    }))
+    })
 }
 
 /// `Unlock(LPVOID p1, DWORD n1, LPVOID p2, DWORD n2)`: each part must lie
 /// in the buffer's data (inferred).
-extern "system" fn unlock(this: Ptr, p1: Ptr, n1: u32, p2: Ptr, n2: u32) -> u32 {
-    let this = nt_types::wide(this);
-    let p1 = nt_types::wide(p1);
-    let p2 = nt_types::wide(p2);
-    answer(on(this, |b, _| {
+extern "system" fn unlock(this: GuestPtr<BufferObject>, p1: GuestPtr<u8>, n1: u32, p2: GuestPtr<u8>, n2: u32) -> u32 {
+    answer(|| {
+        let state = STATE.read();
+        let (b, _) = state.buffer(this)?;
         if b.primary {
             return Err(DSERR_INVALIDCALL);
         }
-        let end = b.addr + u64::from(b.size);
-        let inside = |p: u64, n: u32| p >= b.addr && p + u64::from(n) <= end;
-        if p1 == 0 || !inside(p1, n1) || (p2 != 0 && !inside(p2, n2)) {
+        let start = b.sound.addr();
+        let end = start + u64::from(b.size);
+        let inside = |p: GuestPtr<u8>, n: u32| p.addr() >= start && p.addr() + u64::from(n) <= end;
+        if p1.is_null() || !inside(p1, n1) || (!p2.is_null() && !inside(p2, n2)) {
             return Err(DSERR_INVALIDPARAM);
         }
         Ok(())
-    }))
+    })
 }
 
-extern "system" fn restore(this: Ptr) -> u32 {
-    let this = nt_types::wide(this);
-    answer(on(this, |_, _| Ok(())))
+extern "system" fn restore(this: GuestPtr<BufferObject>) -> u32 {
+    answer(|| STATE.read().buffer(this).map(|_| ()))
 }
 
 // ------------------------------------------------------------ IDirectSoundBuffer8
 
-extern "system" fn set_fx(this: Ptr, count: u32, descs: Ptr, _results: Ptr) -> u32 {
-    let this = nt_types::wide(this);
-    let descs = nt_types::wide(descs);
-    answer(on(this, |b, _| {
+/// `SetFX(DWORD count, LPDSEFFECTDESC, LPDWORD results)`.
+extern "system" fn set_fx(
+    this: GuestPtr<BufferObject>,
+    count: u32,
+    descs: GuestPtr<c_void>,
+    _results: GuestPtr<u32>,
+) -> u32 {
+    answer(|| {
+        let state = STATE.read();
+        let (b, _) = state.buffer(this)?;
         control(b, DSBCAPS_CTRLFX)?;
         if b.playing {
             return Err(DSERR_INVALIDCALL);
@@ -777,25 +766,40 @@ extern "system" fn set_fx(this: Ptr, count: u32, descs: Ptr, _results: Ptr) -> u
         if count == 0 {
             return Ok(());
         }
-        if descs == 0 {
+        if descs.is_null() {
             return Err(DSERR_INVALIDPARAM);
         }
         base::once(128, &[b"dsound: buffer effects (SetFX) are not served (D818)"]);
         Err(DSERR_UNSUPPORTED)
-    }))
+    })
 }
 
-extern "system" fn acquire_resources(this: Ptr, _flags: u32, _count: u32, _results: Ptr) -> u32 {
-    let this = nt_types::wide(this);
-    answer(on(this, |b, _| if b.flags & DSBCAPS_LOCDEFER != 0 { Ok(()) } else { Err(DSERR_INVALIDCALL) }))
+extern "system" fn acquire_resources(
+    this: GuestPtr<BufferObject>,
+    _flags: u32,
+    _count: u32,
+    _results: GuestPtr<u32>,
+) -> u32 {
+    answer(|| {
+        let state = STATE.read();
+        let (b, _) = state.buffer(this)?;
+        if b.flags & DSBCAPS_LOCDEFER != 0 { Ok(()) } else { Err(DSERR_INVALIDCALL) }
+    })
 }
 
-extern "system" fn get_object_in_path(this: Ptr, _guid: Ptr, _index: u32, _iid: Ptr, out: Ptr) -> u32 {
-    let this = nt_types::wide(this);
-    let out = nt_types::wide(out);
-    if out == 0 {
-        return DSERR_INVALIDPARAM;
-    }
-    write_ptr(out, 0);
-    answer(on(this, |_, _| Err(DSERR_OBJECTNOTFOUND)))
+extern "system" fn get_object_in_path(
+    this: GuestPtr<BufferObject>,
+    _class: GuestPtr<Guid>,
+    _index: u32,
+    _iid: GuestPtr<Guid>,
+    out: GuestPtr<GuestPtr<IUnknown>>,
+) -> u32 {
+    answer(|| {
+        if out.is_null() {
+            return Err(DSERR_INVALIDPARAM);
+        }
+        out.write(GuestPtr::null());
+        STATE.read().buffer(this)?;
+        Err(DSERR_OBJECTNOTFOUND)
+    })
 }

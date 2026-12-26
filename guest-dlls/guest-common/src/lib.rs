@@ -16,7 +16,8 @@
 //!   semaphores (D421), over the arena's fixed address.
 //! - [`heap`]: minwine's allocators (`ProcessHeap`, `SecretHeap`) and the
 //!   owner of a block the guest will free (`HeapBlock`), D682.
-//! - [`hwnd`]: a window handle as a type of its own (D1330).
+//! - [`handle`]: a kernel object's handle as a type of its own (D1336);
+//!   [`hwnd`]: a window handle (D1330).
 //! - [`log`]: minwine's own log lines (D66).
 //! - [`stdexcept`]: the `std::exception` message helpers vcruntime140
 //!   and ucrtbase export (D894).
@@ -32,6 +33,7 @@
 pub mod com;
 pub mod dllversion;
 pub mod fastsync;
+pub mod handle;
 pub mod handles;
 pub mod heap;
 pub mod hwnd;
