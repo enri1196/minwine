@@ -121,6 +121,5 @@ pub extern "system" fn CreateScalableFontResourceW(_hidden: u32, resource: Ptr, 
 #[unsafe(no_mangle)]
 pub extern "system" fn CreateScalableFontResourceA(hidden: u32, resource: Ptr, font: Ptr, path: Ptr) -> u32 {
     // Only the first name is looked at.
-    crate::ext_font::widen_z(resource)
-        .map_or(0, |w| CreateScalableFontResourceW(hidden, narrow(w.addr()), font, path))
+    crate::ext_font::widen_z(resource).map_or(0, |w| CreateScalableFontResourceW(hidden, narrow(w.addr()), font, path))
 }

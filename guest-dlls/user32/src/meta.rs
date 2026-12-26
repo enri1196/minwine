@@ -243,7 +243,8 @@ fn icon(a: &[u64]) -> (u64, u32) {
         gdi32::<Blend>(b"GdiAlphaBlend\0")
             .map(|f| f.call((h, to[0], to[1], to[2], to[3], narrow(black.hdc), 0, 0, w, high, OVER)))
     } else {
-        blt(h, to, white.hdc, from, SRCAND).and_then(|r| if r == 0 { None } else { blt(h, to, black.hdc, from, SRCINVERT) })
+        blt(h, to, white.hdc, from, SRCAND)
+            .and_then(|r| if r == 0 { None } else { blt(h, to, black.hdc, from, SRCINVERT) })
     };
     (ok.unwrap_or(0).into(), 0)
 }

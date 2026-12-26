@@ -9,8 +9,8 @@ use crate::imports::{self as k, ProcessHeap};
 use crate::picture::{Bytes, Canvas, List, Picture, SRCCOPY, append, list, owned, push, round, transform, zeroed};
 use crate::ptr;
 use crate::record::{
-    CLOCKWISE, GM_ADVANCED, OBJ_BRUSH, OBJ_FONT, OBJ_PEN, R2, Recorder, describe, dword, host, host_ok, i,
-    object, pt, region_data,
+    CLOCKWISE, GM_ADVANCED, OBJ_BRUSH, OBJ_FONT, OBJ_PEN, R2, Recorder, describe, dword, host, host_ok, i, object, pt,
+    region_data,
 };
 use crate::{raw, s};
 use metafile::emf::{ETO_CLIPPED, ETO_OPAQUE, ETO_PDY};
@@ -272,9 +272,7 @@ impl Recorder {
         }
         if how != How::Stroke && !counts.is_empty() {
             // Figures of one point have no polygon.
-            let single = |j: usize| {
-                types[j] & !CLOSE == MOVE_TO && (j + 1 == n || types[j + 1] & !CLOSE == MOVE_TO)
-            };
+            let single = |j: usize| types[j] & !CLOSE == MOVE_TO && (j + 1 == n || types[j + 1] & !CLOSE == MOVE_TO);
             let mut kept = list::<u8>();
             for j in (0..n).filter(|&j| !single(j)) {
                 append(&mut kept, &words[4 * j..4 * j + 4]);
@@ -290,11 +288,8 @@ impl Recorder {
                 }
             };
             turn(&mut self.w, WINDING);
-            let polygons = Op::PolyPoly {
-                closed: true,
-                counts: Ints::new(&counts, true),
-                points: Points::new(&kept, true),
-            };
+            let polygons =
+                Op::PolyPoly { closed: true, counts: Ints::new(&counts, true), points: Points::new(&kept, true) };
             wmf_record(&mut self.w, &polygons);
             turn(&mut self.w, mode);
         }
@@ -410,21 +405,24 @@ impl Recorder {
             let wide = |w: i64| word(round(w as f64 * by)).max(i32::from(w > 0));
             let own = pen == stock(19);
             let done = describe(pen, false, |o| {
-                self.wear(0, &match *o {
-                    Object::Pen { style, .. } if own => Object::Pen { style, width: 0, color: pen_color },
-                    Object::Pen { style, width, color } => Object::Pen { style, width: wide(width.into()), color },
-                    Object::ExtPen { style, width, color, .. } => {
-                        /// PS_GEOMETRIC, PS_STYLE_MASK and PS_USERSTYLE.
-                        const GEOMETRIC: u32 = 0x1_0000;
-                        const STYLE: u32 = 0xF;
-                        const DASH: u32 = 1;
-                        // A WMF's pens have the first seven styles.
-                        let line = Some(style & STYLE).filter(|&s| s <= 6).unwrap_or(DASH);
-                        let width = if style & GEOMETRIC != 0 { wide(width.into()) } else { 0 };
-                        Object::Pen { style: line, width, color }
-                    }
-                    _ => NULL_PEN,
-                });
+                self.wear(
+                    0,
+                    &match *o {
+                        Object::Pen { style, .. } if own => Object::Pen { style, width: 0, color: pen_color },
+                        Object::Pen { style, width, color } => Object::Pen { style, width: wide(width.into()), color },
+                        Object::ExtPen { style, width, color, .. } => {
+                            /// PS_GEOMETRIC, PS_STYLE_MASK and PS_USERSTYLE.
+                            const GEOMETRIC: u32 = 0x1_0000;
+                            const STYLE: u32 = 0xF;
+                            const DASH: u32 = 1;
+                            // A WMF's pens have the first seven styles.
+                            let line = Some(style & STYLE).filter(|&s| s <= 6).unwrap_or(DASH);
+                            let width = if style & GEOMETRIC != 0 { wide(width.into()) } else { 0 };
+                            Object::Pen { style: line, width, color }
+                        }
+                        _ => NULL_PEN,
+                    },
+                );
             });
             if done.is_none() {
                 self.w.fail();
@@ -557,11 +555,7 @@ impl Recorder {
     }
 
     fn shape(&mut self, op: &Op) {
-        self.dress(if matches!(op, Op::Arc(Arc::Arc, ..) | Op::Poly(Poly::Line, _)) {
-            How::Stroke
-        } else {
-            How::Both
-        });
+        self.dress(if matches!(op, Op::Arc(Arc::Arc, ..) | Op::Poly(Poly::Line, _)) { How::Stroke } else { How::Both });
         wmf_record(&mut self.w, op);
     }
 
@@ -676,9 +670,7 @@ impl Recorder {
                     l
                 };
                 if a[0] == x::PLG_BLT && points.len() == 3 {
-                    let far = |f: fn(P) -> i32| {
-                        f(points[1]).saturating_add(f(points[2])).saturating_sub(f(points[0]))
-                    };
+                    let far = |f: fn(P) -> i32| f(points[1]).saturating_add(f(points[2])).saturating_sub(f(points[0]));
                     let p = (far(|p| p.0), far(|p| p.1));
                     push(&mut points, p);
                 }
@@ -723,14 +715,17 @@ impl Recorder {
         let picture = Picture::of(c);
         let to = self.on_page(area);
         if let Some(dib) = picture.dib() {
-            wmf_record(&mut self.w, &Op::StretchDib {
-                at: (to[0], to[1]),
-                size: (word(to[2] - to[0]), word(to[3] - to[1])),
-                from: (0, 0),
-                from_size: (w, h),
-                rop: SRCCOPY,
-                dib,
-            });
+            wmf_record(
+                &mut self.w,
+                &Op::StretchDib {
+                    at: (to[0], to[1]),
+                    size: (word(to[2] - to[0]), word(to[3] - to[1])),
+                    from: (0, 0),
+                    from_size: (w, h),
+                    rop: SRCCOPY,
+                    dib,
+                },
+            );
         }
         r
     }

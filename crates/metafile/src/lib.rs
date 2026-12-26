@@ -38,6 +38,13 @@ pub use encode::{emf_record, wmf_record, wmf_region};
 pub use op::Op;
 pub use writer::Writer;
 
+/// The fields of a structure one after another at the start of `to`.
+fn lay_out(to: &mut [u8], fields: &[&[u8]]) {
+    for (to, from) in to.iter_mut().zip(fields.iter().copied().flatten()) {
+        *to = *from;
+    }
+}
+
 /// Little-endian fields of untrusted bytes: `None` past the end.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Fields<'a>(pub &'a [u8]);

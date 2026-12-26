@@ -8,8 +8,8 @@ use alloc::vec::Vec;
 use metafile::dib::{DIB_PAL_COLORS, DIB_RGB_COLORS, Dib};
 use metafile::op::P;
 use nt_types::abi::Bitmap;
-use nt_types::window::{self as op, PatternHead, gdi_dc as d, gdi_ext as x};
 use nt_types::narrow;
+use nt_types::window::{self as op, PatternHead, gdi_dc as d, gdi_ext as x};
 
 pub type List<T> = Vec<T, ProcessHeap>;
 pub type Bytes = List<u8>;
@@ -204,8 +204,7 @@ pub fn grab(src: u64, from: P, size: P, colors: [u32; 2]) -> Result<Picture, u32
     let (selected, _) = raw(op::GDI_DC, &[d::CURRENT_OBJECT, src, 7]);
     let mono = bitmap(selected).is_some_and(|b| b.planes == 1 && b.bits_pixel == 1);
     let c = Canvas::new(w, h, mono).ok_or(ERROR_NOT_ENOUGH_MEMORY)?;
-    let args =
-        [c.hdc, 0, 0, s(w), s(h), src, s(from.0), s(from.1), s(size.0), s(size.1), u64::from(SRCCOPY), 1];
+    let args = [c.hdc, 0, 0, s(w), s(h), src, s(from.0), s(from.1), s(size.0), s(size.1), u64::from(SRCCOPY), 1];
     /// COLORONCOLOR: no pixel is mixed from others.
     const COLORONCOLOR: i32 = 3;
     crate::dc::SetStretchBltMode(narrow(c.hdc), COLORONCOLOR);

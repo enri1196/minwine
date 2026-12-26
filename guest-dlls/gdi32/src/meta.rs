@@ -10,9 +10,9 @@ use crate::picture::{
     Bytes, ERROR_INVALID_HANDLE, ERROR_INVALID_PARAMETER, ERROR_NOT_ENOUGH_MEMORY, list, round, zeroed,
 };
 use crate::play::{self, HANDLE, Player};
-use crate::ptr;
-use crate::record::{self, Recorder, Reference};
+use crate::ptr::{self, GuestPtr};
 use crate::raw;
+use crate::record::{self, Recorder, Reference};
 use metafile::emf::{self, HEADER_3, Header, emr};
 use metafile::op::{Op, R, State};
 use metafile::{Fields, embed, wmf};
@@ -439,11 +439,12 @@ pub fn forget(hdc: u64) {
 
 /// How many characters a description has: up to two NULs, which count.
 fn described(at: u64) -> usize {
+    let unit = |n| GuestPtr::<u16>::new(at).add(n).read();
     let mut n = 0;
-    while ptr::read_u16(at + 2 * n) != 0 || ptr::read_u16(at + 2 * n + 2) != 0 {
+    while unit(n) != 0 || unit(n + 1) != 0 {
         n += 1;
     }
-    n as usize + 2
+    n + 2
 }
 
 /// `HDC CreateEnhMetaFileW(HDC, LPCWSTR file, const RECT *, LPCWSTR
@@ -485,12 +486,13 @@ pub extern "system" fn CreateEnhMetaFileW(hdc: SPtr, name: Ptr, frame: Ptr, abou
 
 #[unsafe(no_mangle)]
 pub extern "system" fn CreateEnhMetaFileA(hdc: SPtr, name: Ptr, frame: Ptr, about: Ptr) -> u64 {
-    let mut n = 0u64;
+    let mut n = 0;
     let at = wide(about);
+    let byte = |n| GuestPtr::<u8>::new(at).add(n).read();
     let wide_about = if at == 0 {
         None
     } else {
-        while ptr::read_u8(at + n) != 0 || ptr::read_u8(at + n + 1) != 0 {
+        while byte(n) != 0 || byte(n + 1) != 0 {
             n += 1;
         }
         match crate::text::widen(at, n as i32 + 2) {
@@ -758,7 +760,7 @@ pub extern "system" fn PlayEnhMetaFileRecord(hdc: SPtr, table: Ptr, rec: Ptr, co
     if at == 0 {
         return fail(ERROR_INVALID_PARAMETER);
     }
-    let size = ptr::read_u32(at + 4) as usize;
+    let [_, size] = GuestPtr::<[u32; 2]>::new(at).read().map(|v| v as usize);
     let op = if size < 8 { None } else { emf::decode(ptr::bytes(at, size)) };
     let Some(op) = op else { return fail(ERROR_INVALID_DATA) };
     play::play_record(wide_s(hdc), wide(table), count, false, &op).into()
@@ -885,7 +887,7 @@ fn pictured(pict: u64, hdc: u64) -> Option<(R, u32)> {
     if pict == 0 {
         return Some(([0, 0, round(whole.0), round(whole.1)], MM_ANISOTROPIC));
     }
-    let [mode, x, y] = [0, 4, 8].map(|at| ptr::read_u32(pict + at));
+    let [mode, x, y] = GuestPtr::<[u32; 3]>::new(pict).read();
     let (x, y) = (f64::from(x as i32), f64::from(y as i32));
     let size = match metric(mode) {
         Some(unit) => (x * unit, y * unit),

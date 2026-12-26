@@ -121,11 +121,7 @@ pub fn device(hdc: u64) -> (P, P) {
 impl Player {
     /// For a record played by itself, or a WMF.
     pub fn new(hdc: u64, table: u64, count: u32, wmf: bool, alone: bool) -> Player {
-        let before = if alone {
-            [0; 4]
-        } else {
-            [1, 2, 6, 5].map(|kind| host(&[d::CURRENT_OBJECT, hdc, kind]))
-        };
+        let before = if alone { [0; 4] } else { [1, 2, 6, 5].map(|kind| host(&[d::CURRENT_OBJECT, hdc, kind])) };
         Player { hdc, table, count, wmf, placed: None, stale: false, depth: 0, alone, before }
     }
 
@@ -334,12 +330,8 @@ impl Player {
             Op::Point(Point::ViewportExt, p) => dc::SetViewportExtEx(map, p.0, p.1, none) != 0,
             Op::Point(Point::OffsetWindowOrg, p) => dc::OffsetWindowOrgEx(map, p.0, p.1, none) != 0,
             Op::Point(Point::OffsetViewportOrg, p) => dc::OffsetViewportOrgEx(map, p.0, p.1, none) != 0,
-            Op::Scale { window: true, num, den } => {
-                dc::ScaleWindowExtEx(map, num.0, den.0, num.1, den.1, none) != 0
-            }
-            Op::Scale { window: false, num, den } => {
-                dc::ScaleViewportExtEx(map, num.0, den.0, num.1, den.1, none) != 0
-            }
+            Op::Scale { window: true, num, den } => dc::ScaleWindowExtEx(map, num.0, den.0, num.1, den.1, none) != 0,
+            Op::Scale { window: false, num, den } => dc::ScaleViewportExtEx(map, num.0, den.0, num.1, den.1, none) != 0,
             Op::World(m) => {
                 let mut m = *m;
                 dc::SetWorldTransform(map, narrow(ptr::addr_of(&mut m))) != 0
@@ -708,9 +700,8 @@ impl Player {
             let (w, h) = (size.0 as u32, size.1 as u32);
             let (bits, info) = (address(d.bits), address(d.info));
             let hdc = narrow(self.hdc);
-            return crate::SetDIBitsToDevice(
-                hdc, to.0, to.1, w, h, from.0, from.1, start, lines, bits, info, d.usage,
-            ) != 0;
+            return crate::SetDIBitsToDevice(hdc, to.0, to.1, w, h, from.0, from.1, start, lines, bits, info, d.usage)
+                != 0;
         };
         let (to, page) = (at(&p.recorded(), to), p.page);
         // The rows there are of those asked for, counted from the bottom.
@@ -725,7 +716,8 @@ impl Player {
         // The bits hold the band alone.
         let Some(mut info) = crate::picture::owned(d.info) else { return false };
         if !d.top_down && lines < d.height && d.info.len() >= 40 {
-            info[8..12].copy_from_slice(&lines.to_le_bytes());
+            // biHeight.
+            info.as_chunks_mut::<4>().0[2] = lines.to_le_bytes();
         }
         let Some(dib) = Dib::new(&info, d.bits, d.usage) else { return false };
         if !self.set_world(&page) {
@@ -799,7 +791,11 @@ impl Drop for Owned {
 enum Source {
     Canvas(Canvas),
     /// A device's bitmap, selected into the DC, and what was before.
-    Device { hdc: u64, before: u64, bitmap: Owned },
+    Device {
+        hdc: u64,
+        before: u64,
+        bitmap: Owned,
+    },
 }
 
 impl Source {

@@ -106,13 +106,13 @@ impl Header {
     }
 
     pub fn to_bytes(self) -> [u8; HEADER] {
+        let (size, max) = (self.size.to_le_bytes(), self.max_record.to_le_bytes());
+        // The type (in memory), this header's size in words, the version, the
+        // size, the objects, the largest record; no parameters.
+        let words = [1, 9, self.version].map(u16::to_le_bytes);
+        let fields = [words.as_flattened(), &size, &self.objects.to_le_bytes(), &max, &[0; 2]];
         let mut b = [0u8; HEADER];
-        b[..2].copy_from_slice(&1u16.to_le_bytes());
-        b[2..4].copy_from_slice(&9u16.to_le_bytes());
-        b[4..6].copy_from_slice(&self.version.to_le_bytes());
-        b[6..10].copy_from_slice(&self.size.to_le_bytes());
-        b[10..12].copy_from_slice(&self.objects.to_le_bytes());
-        b[12..16].copy_from_slice(&self.max_record.to_le_bytes());
+        crate::lay_out(&mut b, &fields);
         b
     }
 }

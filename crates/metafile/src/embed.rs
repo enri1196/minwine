@@ -82,20 +82,12 @@ impl<A: Allocator> Writer<A> {
         for piece in emf.chunks(PIECE) {
             left -= piece.len();
             let mut b = [0u8; ESCAPE_HEAD + PIECE];
-            b[12..14].copy_from_slice(&check_word(emf).to_le_bytes());
-            let fields = [
-                (0, ESCAPE_ID),
-                (4, 1),
-                (8, 0x1_0000),
-                (18, count),
-                (22, piece.len() as u32),
-                (26, left as u32),
-                (30, emf.len() as u32),
-            ];
-            for (at, v) in fields {
-                b[at..at + 4].copy_from_slice(&v.to_le_bytes());
-            }
-            b[ESCAPE_HEAD..][..piece.len()].copy_from_slice(piece);
+            // The identifier, the type and the version; the checksum; no flags,
+            // how many pieces, this one's size, what is left, the whole.
+            let first = [ESCAPE_ID, 1, 0x1_0000].map(u32::to_le_bytes);
+            let last = [0, count, piece.len() as u32, left as u32, emf.len() as u32].map(u32::to_le_bytes);
+            let fields = [first.as_flattened(), &check_word(emf).to_le_bytes(), last.as_flattened(), piece];
+            crate::lay_out(&mut b, &fields);
             crate::wmf_record(self, &Op::Escape(MFCOMMENT, &b[..ESCAPE_HEAD + piece.len()]));
         }
     }

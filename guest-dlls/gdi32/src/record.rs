@@ -40,6 +40,7 @@ const DC_PEN: usize = 19;
 /// An empty rectangle, both corners within.
 pub const NOTHING: R = [0, 0, -1, -1];
 pub const GM_ADVANCED: u32 = 2;
+const IDENTITY: Xform = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
 /// AD_*.
 pub const COUNTERCLOCKWISE: u32 = 1;
 pub const CLOCKWISE: u32 = 2;
@@ -331,10 +332,8 @@ pub fn describe<R>(h: u64, wide: bool, f: impl FnOnce(&Object) -> R) -> Option<R
         const SIZE: usize = 588;
         let mut b = zeroed(SIZE)?;
         let at = b.as_mut_ptr() as u64;
-        return (host(&[x::COLOR_SPACE_DATA, h, at, SIZE as u64]) != 0).then(|| f(&Object::ColorSpace {
-            wide: true,
-            data: &b,
-        }));
+        return (host(&[x::COLOR_SPACE_DATA, h, at, SIZE as u64]) != 0)
+            .then(|| f(&Object::ColorSpace { wide: true, data: &b }));
     }
     let b = object(h)?;
     Some(match kind {
@@ -494,11 +493,7 @@ impl Recorder {
         let n = self.reserve(h)?;
         let (wmf, w) = (self.wmf, &mut self.w);
         let made = describe(h, !wmf, |o| {
-            if wmf {
-                wmf_record(w, &Op::Create(None, *o))
-            } else {
-                emf_record(w, &Op::Create(Some(n), *o), NOTHING)
-            }
+            if wmf { wmf_record(w, &Op::Create(None, *o)) } else { emf_record(w, &Op::Create(Some(n), *o), NOTHING) }
         });
         if made != Some(true) {
             self.slots[n as usize] = 0;
@@ -534,11 +529,8 @@ impl Recorder {
         }
         // No handle has this value.
         let n = self.reserve(u64::MAX - 1 - u64::from(pen))?;
-        let o = if pen {
-            Object::Pen { style: 0, width: 0, color }
-        } else {
-            Object::Brush { style: 0, color, hatch: 0 }
-        };
+        let o =
+            if pen { Object::Pen { style: 0, width: 0, color } } else { Object::Brush { style: 0, color, hatch: 0 } };
         self.emit(&Op::Create((!self.wmf).then_some(n), o));
         self.dc_objects[usize::from(pen)] = Some((n, color));
         if let Some((was, _)) = was {
@@ -711,8 +703,8 @@ impl Recorder {
             d::WORLD => Op::World(read_xform(a[2])),
             x::MODIFY_WORLD => {
                 /// MWT_IDENTITY, which reads no XFORM.
-                const IDENTITY: u64 = 1;
-                let m = if a[2] == IDENTITY { [1.0, 0.0, 0.0, 1.0, 0.0, 0.0] } else { read_xform(a[3]) };
+                const MWT_IDENTITY: u64 = 1;
+                let m = if a[2] == MWT_IDENTITY { IDENTITY } else { read_xform(a[3]) };
                 Op::ModifyWorld(m, a[2] as u32)
             }
             d::SAVE => {
@@ -793,10 +785,12 @@ impl Recorder {
     pub fn way(&self) -> u32 {
         let value = |which| host_ok(&[x::VALUE, self.hdc, which, 0, 0]).unwrap_or(0);
         match (value(x::VALUE_PLAYED_DIRECTION), self.mode()) {
-            // Counterclockwise in logical space (Learn).
+            // In logical space (native run r1 of the base API packages,
+            // 51923981536): a transform that mirrors turns it round.
             (0, GM_ADVANCED) => {
-                let m = transform(self.hdc, x::WORLD_TO_DEVICE).unwrap_or([1.0; 6]);
-                if m[0] * m[3] - m[1] * m[2] < 0.0 { CLOCKWISE } else { COUNTERCLOCKWISE }
+                let m = transform(self.hdc, x::WORLD_TO_DEVICE).unwrap_or(IDENTITY);
+                let own = value(x::VALUE_ARC_DIRECTION);
+                if m[0] * m[3] - m[1] * m[2] < 0.0 { COUNTERCLOCKWISE + CLOCKWISE - own } else { own }
             }
             (0, _) => value(x::VALUE_ARC_DIRECTION),
             (played, _) => played,
@@ -1092,7 +1086,7 @@ pub fn advances(hdc: u64, text: u64, n: usize, out: &mut Bytes) -> bool {
         end(j).wrapping_sub(if j == 0 { 0 } else { end(j - 1) })
     };
     // The second half of a surrogate pair is no character.
-    let half = |j: usize| (0xDC00..0xE000).contains(&ptr::read_u16(text + 2 * j as u64));
+    let half = |j: usize| (0xDC00..0xE000).contains(&GuestPtr::<u16>::new(text).add(j).read());
     let mut start = 0;
     while start < n {
         let end = (start + 1..n).find(|&j| advance(j) != 0).unwrap_or(n);

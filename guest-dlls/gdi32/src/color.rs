@@ -16,7 +16,12 @@ const ERROR_INSUFFICIENT_BUFFER: u32 = 122;
 const ERROR_NOT_SUPPORTED: u32 = 50;
 const ERROR_PROFILE_NOT_FOUND: u32 = 2016;
 /// LOGCOLORSPACE: the fields before the file's name, and with it.
-const NAME: usize = 68;
+const NAME: usize = size_of::<Head>();
+/// Those fields: the signature, the version, the size, and what the colour
+/// space is.
+type Head = [u32; 17];
+/// The size's place among them.
+const HEAD_SIZE: usize = 2;
 const MAX_PATH: usize = 260;
 const SIZE_A: usize = NAME + MAX_PATH;
 const SIZE_W: usize = NAME + 2 * MAX_PATH;
@@ -34,22 +39,28 @@ pub fn create(b: &[u8], unicode: bool) -> u64 {
     const VERSION: u32 = 0x400;
     let mut w = [0u8; SIZE_W];
     let size = if unicode { SIZE_W } else { SIZE_A };
-    let f = Fields(b);
-    if f.u32(0) != Some(SIGNATURE) || f.u32(4) != Some(VERSION) || f.u32(8) != Some(size as u32) {
+    let Some(b) = b.get(..size) else { return fail(ERROR_INVALID_PARAMETER).into() };
+    let mut head = GuestPtr::<Head>::new(b.as_ptr() as u64).read();
+    if head[..=HEAD_SIZE] != [SIGNATURE, VERSION, size as u32] {
         return fail(ERROR_INVALID_PARAMETER).into();
     }
-    let Some(b) = b.get(..size) else { return fail(ERROR_INVALID_PARAMETER).into() };
     if unicode {
         w.copy_from_slice(b);
     } else {
-        w[..NAME].copy_from_slice(&b[..NAME]);
         let name = &b[NAME..];
         let n = name.iter().position(|&c| c == 0).unwrap_or(MAX_PATH - 1);
         let mut written = 0u32;
         let to = w[NAME..].as_mut_ptr() as u64;
-        k::RtlMultiByteToUnicodeN(to, 2 * MAX_PATH as u32 - 2, ptr::addr_of(&mut written), name.as_ptr() as u64, n as u32);
+        k::RtlMultiByteToUnicodeN(
+            to,
+            2 * MAX_PATH as u32 - 2,
+            ptr::addr_of(&mut written),
+            name.as_ptr() as u64,
+            n as u32,
+        );
     }
-    w[8..12].copy_from_slice(&(SIZE_W as u32).to_le_bytes());
+    head[HEAD_SIZE] = SIZE_W as u32;
+    GuestPtr::<Head>::new(ptr::addr_of(&mut w)).write(head);
     dc(x::COLOR_SPACE, &[ptr::addr_of(&mut w)])
 }
 
@@ -130,8 +141,9 @@ pub extern "system" fn GetLogColorSpaceA(h: SPtr, to: Ptr, size: u32) -> u32 {
     if dc(x::COLOR_SPACE_DATA, &[wide_s(h), ptr::addr_of(&mut w), SIZE_W as u64]) == 0 {
         return 0;
     }
-    a[..NAME].copy_from_slice(&w[..NAME]);
-    a[8..12].copy_from_slice(&(SIZE_A as u32).to_le_bytes());
+    let mut head = GuestPtr::<Head>::new(ptr::addr_of(&mut w)).read();
+    head[HEAD_SIZE] = SIZE_A as u32;
+    GuestPtr::<Head>::new(ptr::addr_of(&mut a)).write(head);
     let name = &w[NAME..];
     let n = name.as_chunks::<2>().0.iter().position(|c| *c == [0, 0]).unwrap_or(MAX_PATH - 1);
     let mut written = 0u32;
