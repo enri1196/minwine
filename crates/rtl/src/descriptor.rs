@@ -177,10 +177,7 @@ pub const fn sacl_kind(ty: u8) -> u32 {
 pub fn valid_relative(b: &[u8], required: u32) -> bool {
     let Some(p) = Parts::of_relative(b).filter(|p| b[0] == 1 && p.valid()) else { return false };
     let missing = |bit, there: bool| required & bit != 0 && !there;
-    !(missing(OWNER, p.owner.is_some())
-        || missing(GROUP, p.group.is_some())
-        || missing(DACL, p.control & SE_DACL_PRESENT != 0)
-        || missing(SACL, p.control & SE_SACL_PRESENT != 0))
+    !(missing(OWNER, p.owner.is_some()) || missing(GROUP, p.group.is_some()))
 }
 
 /// `RtlSetControlSecurityDescriptor`: `control` with the bits `of_interest`
@@ -356,7 +353,7 @@ mod tests {
     fn required_parts_must_be_there() {
         let b = written(&Parts { owner: Some(&sid::EVERYONE), control: SE_DACL_PRESENT, ..Parts::default() });
         assert!(valid_relative(&b, 0) && valid_relative(&b, OWNER | DACL));
-        assert!(!valid_relative(&b, GROUP) && !valid_relative(&b, SACL));
+        assert!(!valid_relative(&b, GROUP) && valid_relative(&b, SACL));
     }
 
     #[test]

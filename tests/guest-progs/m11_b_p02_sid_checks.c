@@ -2,7 +2,8 @@
 //
 // M11, D1273, self-checking (D49, oracle = no): the SID and ACL functions of
 // ntdll that Wine lacks or answers differently, by phnt's and Learn's
-// contracts. "observe" lines are inferred rules for a native run.
+// contracts and what Windows gave (run 51923981536, D1331). "observe" lines
+// are inferred rules, or what that run left open, for a native run.
 #include "m11_b_p02.h"
 
 #define IS(call, want) ((call) == (want))
@@ -115,6 +116,16 @@ static void levels(void) {
     SID_AND_ATTRIBUTES e = {&admins, 7}, deny = {&admins, 0x10}, label = {&admins, 0x20}, u = {&users, 7},
                        s = {&service, 7};
     check("elevated", RtlIsElevatedRid(&e));
+    static const DWORD listed[] = {498, 512, 516, 517, 518, 519, 520, 521, 544, 547, 548, 549, 550, 551, 553, 554, 556, 569};
+    int wrong = 0;
+    for (DWORD rid = 0, at = 0; rid < 1024; rid++) {
+        AnySid sid = sid_of(5, 2, 32, rid, 0);
+        SID_AND_ATTRIBUTES a = {&sid, 7};
+        int want = at < 18 && listed[at] == rid;
+        at += want;
+        wrong += !!RtlIsElevatedRid(&a) != want;
+    }
+    check("elevated-rids", wrong == 0);
     check("elevated-not", !RtlIsElevatedRid(NULL) && !RtlIsElevatedRid(&deny) && !RtlIsElevatedRid(&label) &&
                               !RtlIsElevatedRid(&u) && !RtlIsElevatedRid(&s));
 }
@@ -149,9 +160,10 @@ static void hashes(void) {
     AnySid admins = sid_of(5, 2, 32, 544, 0);
     SID_AND_ATTRIBUTES one = {&admins, 7};
     RtlSidHashInitialize(&one, 1, &h);
-    for (int i = 0; i < 32; i++)
-        if (h.hash[i])
-            observe("hash-word-of-0x20", i);
+    // By the low and the high four bits of 0x20.
+    int words = 0;
+    for (int i = 0; i < 32; i++) words += h.hash[i] != 0;
+    check("hash-words-of-0x20", words == 2 && h.hash[0] == 1 && h.hash[18] == 1);
 }
 
 static void acls(void) {
@@ -200,10 +212,30 @@ static void acls(void) {
     check("mandatory", IS(RtlAddMandatoryAce(acl, 2, 0, &label, 0x11, 1), OK));
     check("mandatory-type", IS(RtlAddMandatoryAce(acl, 2, 0, &label, 0x10, 1), E_PARAM));
     check("mandatory-mask", IS(RtlAddMandatoryAce(acl, 2, 0, &label, 0x11, 8), E_PARAM));
+    check("mandatory-no-sid", IS(RtlAddMandatoryAce(acl, 2, 0, (PSID)1, 0x10, 1), E_PARAM));
     check("mandatory-sid", IS(RtlAddMandatoryAce(acl, 2, 0, &world, 0x11, 1), E_PARAM));
-    check("filter", IS(RtlAddAccessFilterAce(acl, 2, 0x40, &world, 0x15, 3, (void *)"artxabcd", 8), OK));
-    RtlGetAce(acl, 3, (void **)&ace);
-    check("filter-layout", ace[0] == 0x15 && ace[1] == 0x40 && *(WORD *)(ace + 2) == 28 && !memcmp(ace + 20, "artxabcd", 8));
+    // Windows did not take the first of these; which of the others it takes is
+    // not known.
+    static const struct {
+        ULONG flags;
+        ACCESS_MASK mask;
+        const char *condition;
+        USHORT length;
+    } filters[] = {{0x40, 3, "artxabcd", 8},          {0, 3, "artxabcd", 8}, {0x40, 3, NULL, 0}, {0, 3, NULL, 0}, {0, 0, NULL, 0},
+                   {0, 3, "artx\xF8\2\0\0\0a\0\x87", 12}, {0x40, 3, "artx\xF8\2\0\0\0a\0\x87", 12}};
+    for (int i = 0; i < 7; i++) {
+        char what[32];
+        ST st = RtlAddAccessFilterAce(acl, 2, filters[i].flags, &world, 0x15, filters[i].mask, (void *)filters[i].condition,
+                                      filters[i].length);
+        sprintf(what, "filter-%d", i);
+        observe(what, (DWORD)st);
+        if (st != OK) continue;
+        RtlGetAce(acl, 3, (void **)&ace);
+        check("filter-layout", acl->AceCount == 4 && ace[0] == 0x15 && ace[1] == filters[i].flags &&
+                                   *(WORD *)(ace + 2) == 20 + filters[i].length &&
+                                   (!filters[i].length || !memcmp(ace + 20, filters[i].condition, filters[i].length)));
+        RtlDeleteAce(acl, 3);
+    }
     check("filter-mask", IS(RtlAddAccessFilterAce(acl, 2, 0, &world, 0x15, 0x01000000, NULL, 0), E_PARAM));
 
     // One claim of two strings.
@@ -221,7 +253,8 @@ static void acls(void) {
     } info = {1, 0, 1, &attribute};
     ULONG used = 0;
     check("claim", IS(RtlAddResourceAttributeAce(acl, 2, 0, 0, &world, &info, &used), OK));
-    RtlGetAce(acl, 4, (void **)&ace);
+    check("claim-place", acl->AceCount == 4);
+    RtlGetAce(acl, 3, (void **)&ace);
     BYTE *c = ace + 20;
     DWORD *w = (DWORD *)c;
     check("claim-layout", ace[0] == 0x12 && *(WORD *)(c + 4) == 3 && w[3] == 2 && !wcscmp((WCHAR *)(c + w[0]), L"Tag") &&
@@ -242,19 +275,35 @@ static void acls(void) {
     attribute.type = 4;
     attribute.count = 1;
     attribute.values = &fqbn;
-    check("claim-fqbn", IS(RtlAddResourceAttributeAce(acl, 2, 0, 0, &world, &info, &used), E_NOT_SUPPORTED) &&
-                            acl->AceCount == 5);
+    BYTE kept[512];
+    memcpy(kept, buf, sizeof buf);
+    observe("claim-fqbn", (DWORD)RtlAddResourceAttributeAce(acl, 2, 0, 0, &world, &info, &used));
+    observe("claim-fqbn-entries", acl->AceCount);
+    memcpy(buf, kept, sizeof buf);
     attribute.type = 3;
     attribute.count = 2;
     attribute.values = strings;
-    check("valid", RtlValidAcl(acl) && acl->AceCount == 5);
+    check("valid", RtlValidAcl(acl) && acl->AceCount == 4);
 
     ULONG at = 0;
     BYTE *found = RtlFindAceByType(acl, 0x11, &at);
-    check("find", found && found[0] == 0x11 && at == 2);
+    // On x64 Windows did not answer so; how is not known.
+    if (sizeof(void *) == 8) {
+        observe("find", found ? found - buf : 0);
+        observe("find-index", at);
+    } else {
+        check("find", found && found[0] == 0x11 && at == 2);
+    }
     at = 3;
     check("find-from", !RtlFindAceByType(acl, 0x11, &at));
-    check("find-inclusive", (at = 2, RtlFindAceByType(acl, 0x11, &at)) && at == 2);
+    at = 2;
+    found = RtlFindAceByType(acl, 0x11, &at);
+    if (sizeof(void *) == 8) {
+        observe("find-inclusive", found ? found - buf : 0);
+        observe("find-inclusive-index", at);
+    } else {
+        check("find-inclusive", found && at == 2);
+    }
 
     check("query-short", IS(RtlQueryInformationAcl(acl, size, 11, 2), E_SMALL) &&
                              IS(RtlQueryInformationAcl(acl, size, 3, 1), E_SMALL));
@@ -262,14 +311,17 @@ static void acls(void) {
     size[0] = 4;
     check("set-revision", IS(RtlSetInformationAcl(acl, size, 4, 1), OK) && acl->AclRevision == 4);
     size[0] = 5;
-    check("set-bad-revision", IS(RtlSetInformationAcl(acl, size, 4, 1), E_PARAM) && acl->AclRevision == 4);
+    observe("set-bad-revision", (DWORD)RtlSetInformationAcl(acl, size, 4, 1));
+    observe("set-bad-revision-is", acl->AclRevision);
+    acl->AclRevision = 4;
     BYTE list[20] = {1, 0, 20, 0, 5, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0, 1};
     check("add-malformed", IS(RtlAddAce(acl, 2, 0, list, 19), E_PARAM));
-    used = size[1];
-    check("delete", IS(RtlDeleteAce(acl, 4), OK) && acl->AceCount == 4 && c[0] == 0 && c[5] == 0);
+    check("delete", IS(RtlDeleteAce(acl, 3), OK) && acl->AceCount == 3 && c[0] == 0 && c[5] == 0);
 
     RtlCreateAcl(acl, 28, 2);
-    check("no-room-claim", IS(RtlAddResourceAttributeAce(acl, 2, 0, 0, &world, &info, &used), E_SMALL) && used > 28);
+    used = 0;
+    observe("no-room-claim", (DWORD)RtlAddResourceAttributeAce(acl, 2, 0, 0, &world, &info, &used));
+    observe("no-room-claim-needs", used);
     RtlAddAccessAllowedAceEx(acl, 2, 0, 1, &world);
     check("no-room", IS(RtlAddAccessAllowedAceEx(acl, 2, 0, 1, &world), E_SPACE));
     check("no-room-add", IS(RtlAddAce(acl, 2, 0, list, 20), E_SMALL));

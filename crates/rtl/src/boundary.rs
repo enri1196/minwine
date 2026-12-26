@@ -75,17 +75,18 @@ pub fn entries(b: &[u8]) -> impl Iterator<Item = (u32, &[u8])> {
 /// `RtlAddSIDToBoundaryDescriptor` and
 /// `RtlAddIntegrityLabelToBoundaryDescriptor`: the descriptor `b` with an
 /// entry of the type `ty` after the others, written whole through `put`;
-/// its size. A label is a SID of authority 16, and there is at most one
-/// (inferred: a second is `STATUS_INVALID_PARAMETER`); a SID already there
-/// is not added again (inferred).
+/// its size. There is at most one label: a second is
+/// `STATUS_DUPLICATE_OBJECTID`, before its SID is looked at (run 51923981536,
+/// D1331). A label is a SID of authority 16; a SID already there is not added
+/// again (both inferred).
 pub fn add(b: &[u8], ty: u32, sid: &[u8], put: &mut dyn FnMut(usize, &[u8])) -> Result<usize, NtStatus> {
     let sid = sid::first(sid).ok_or(NtStatus::INVALID_SID)?;
     let (items, total) = (word(b, 4), word(b, 8) as usize);
     let whole = word(b, 0) == VERSION && total == b.len() && entries(b).count() == items as usize;
-    if !whole || (ty == INTEGRITY_LABEL && sid::label_level(sid).is_none()) {
-        return Err(NtStatus::INVALID_PARAMETER);
+    if whole && ty == INTEGRITY_LABEL && entries(b).any(|(t, _)| t == ty) {
+        return Err(NtStatus::DUPLICATE_OBJECTID);
     }
-    if ty == INTEGRITY_LABEL && entries(b).any(|(t, _)| t == ty) {
+    if !whole || (ty == INTEGRITY_LABEL && sid::label_level(sid).is_none()) {
         return Err(NtStatus::INVALID_PARAMETER);
     }
     put(0, b);
@@ -126,7 +127,9 @@ mod tests {
         let all: Vec<_> = entries(&b).collect();
         assert_eq!(all, [(NAME, &b"a\0b\0c\0"[..]), (SID, &sid::EVERYONE[..]), (INTEGRITY_LABEL, &LOW[..])]);
         assert_eq!(written(|p| add(&b, SID, &sid::EVERYONE, p)).unwrap(), b, "there already");
-        assert_eq!(written(|p| add(&b, INTEGRITY_LABEL, &LOW, p)), Err(NtStatus::INVALID_PARAMETER));
+        for sid in [LOW, sid::EVERYONE] {
+            assert_eq!(written(|p| add(&b, INTEGRITY_LABEL, &sid, p)), Err(NtStatus::DUPLICATE_OBJECTID));
+        }
     }
 
     #[test]

@@ -343,7 +343,9 @@ pub extern "system" fn RtlSidHashInitialize(entries: Ptr, count: u32, hash: Ptr)
     if count != 0 && entries != 0 {
         (h.sid_count, h.sid_attr) = (count, entries);
         for i in 0..HASHED.min(count as usize) {
-            h.hash[sid::hash_slot(whole(wide(entry(entries, i).read().sid)))] |= 1 << i;
+            for slot in sid::hash_slots(whole(wide(entry(entries, i).read().sid))) {
+                h.hash[slot] |= 1 << i;
+            }
         }
     }
     GuestPtr::new(wide(hash)).write(h);
@@ -356,7 +358,7 @@ pub extern "system" fn RtlSidHashLookup(hash: Ptr, p: Ptr) -> u64 {
         return 0;
     }
     let h = GuestPtr::<SidHash>::new(wide(hash)).read();
-    let candidates = h.hash[sid::hash_slot(whole(wide(p)))];
+    let candidates = sid::hash_slots(whole(wide(p))).into_iter().fold(Ptr::MAX, |c, slot| c & h.hash[slot]);
     (0..h.sid_count as usize)
         .filter(|&i| i >= HASHED || candidates >> i & 1 != 0)
         .map(|i| entry(h.sid_attr, i))

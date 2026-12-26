@@ -4,8 +4,9 @@
 // M11, D1273, self-checking (D49, oracle = no): what Wine lacks of ntdll's
 // security descriptors or answers differently, boundary descriptors, and the
 // descriptors of a program's own objects (RtlNewSecurityObject and its kin),
-// by phnt's and Learn's contracts. "observe" lines are inferred rules for a
-// native run.
+// by phnt's and Learn's contracts and what Windows gave (run 51923981536,
+// D1331, up to the boundary descriptors: the program ended there). "observe"
+// lines are inferred rules, or what that run left open, for a native run.
 #include "m11_b_p02.h"
 #include <sddl.h>
 
@@ -106,8 +107,9 @@ static void descriptors(void) {
     n = sizeof buf;
     check("to-relative-of-relative", IS(RtlAbsoluteToSelfRelativeSD(rel, (SD)buf, &n), E_SD_FORMAT));
     n = sizeof buf;
-    check("make-relative-of-relative", IS(RtlMakeSelfRelativeSD(rel, (SD)buf, &n), OK) && n == len &&
+    check("make-relative-of-relative", IS(RtlMakeSelfRelativeSD(rel, (SD)buf, &n), OK) && n != len &&
                                            owner_of((SD)buf) == 18 && is((SD)buf, 0, 0, "0:0:3:0"));
+    observe("make-relative-length", n);
     n = len - 1;
     check("make-relative-short", IS(RtlMakeSelfRelativeSD(rel, (SD)copy, &n), E_SMALL) && n == len);
     check("valid-relative", RtlValidRelativeSecurityDescriptor((SD)buf, len, 0xF));
@@ -118,12 +120,16 @@ static void descriptors(void) {
     RtlFreeHeap(GetProcessHeap(), 0, twin);
     SD only = parse(L"O:SY");
     check("valid-relative-required", !RtlValidRelativeSecurityDescriptor(only, sd_length(only), 2));
-    observe("valid-relative-no-dacl", RtlValidRelativeSecurityDescriptor(only, sd_length(only), 4));
+    check("valid-relative-no-dacl", RtlValidRelativeSecurityDescriptor(only, sd_length(only), 4));
+    observe("valid-relative-no-sacl", RtlValidRelativeSecurityDescriptor(only, sd_length(only), 8));
     n = len;
     ST st = RtlSelfRelativeToAbsoluteSD2((SD)buf, &n);
     if (sizeof(void *) == 8) {
-        check("absolute-in-place-short", st == E_SMALL && n == len + 20 && (((SD)buf)->Control & SE_SELF_RELATIVE));
-        st = RtlSelfRelativeToAbsoluteSD2((SD)buf, &n);
+        // Windows' answer was not E_SMALL with this size.
+        observe("absolute-in-place-short", (DWORD)st);
+        observe("absolute-in-place-needs-more", n - len);
+        observe("absolute-in-place-still-relative", !!(((SD)buf)->Control & SE_SELF_RELATIVE));
+        if (st != OK) st = RtlSelfRelativeToAbsoluteSD2((SD)buf, &n);
     }
     check("absolute-in-place", st == OK && !(((SD)buf)->Control & SE_SELF_RELATIVE) && valid_sd(buf) &&
                                    owner_of((SD)buf) == 18 && is((SD)buf, 0, 0, "0:0:3:0") && is((SD)buf, 1, 0, "2:40:1:0"));
@@ -140,7 +146,7 @@ static void descriptors(void) {
     check("replaced", text && !wcscmp(text, L"O:S-1-5-21-7-8-9-500G:S-1-5-21-1-2-4-513D:(A;;CC;;;S-1-5-21-7-8-9-501)"
                                             L"(A;;CC;;;SY)"));
     // As many of a longer SID's sub-authorities as the old one has; the
-    // header stays, its authority too; a shorter one has too few.
+    // header stays, its authority too. A shorter one is taken as well.
     AnySid longer = sid_of(1, 5, 21, 60, 61);
     longer.sub[3] = 62;
     longer.sub[4] = 63;
@@ -152,8 +158,9 @@ static void descriptors(void) {
     memcpy(copy, many, len_many);
     AnySid was = sid_of(5, 4, 21, 60, 61), shorter = sid_of(5, 3, 21, 70, 71);
     was.sub[3] = 62;
-    observe("replace-shorter", (DWORD)RtlReplaceSidInSd(many, &was, &shorter, &n));
-    check("replace-shorter-kept", !memcmp(copy, many, len_many));
+    check("replace-shorter", IS(RtlReplaceSidInSd(many, &was, &shorter, &n), OK) && memcmp(copy, many, len_many));
+    ConvertSecurityDescriptorToStringSecurityDescriptorW(many, 1, 7, &text, NULL);
+    printf("observe replaced-shorter: %ls, %lu\n", text, n);
 }
 
 static void boundaries(void) {
@@ -169,14 +176,18 @@ static void boundaries(void) {
                           !memcmp(b + 6, L"abc", 6));
     check("boundary-names", !RtlCreateBoundaryDescriptor(&empty, 0) && !RtlCreateBoundaryDescriptor(&odd, 0));
     check("boundary-flags", !RtlCreateBoundaryDescriptor(&name, 2));
-    check("boundary-sid", IS(RtlAddSIDToBoundaryDescriptor(&b, &world), OK) && b[1] == 2 && b[2] == 56 && b[8] == 2 &&
-                              b[9] == 20 && !memcmp(b + 10, &world, 12));
-    check("boundary-bad-sid", IS(RtlAddSIDToBoundaryDescriptor(&b, &bad), E_SID) && b[1] == 2);
+    // One of the two was added, and not as this program said.
+    observe("boundary-sid", (DWORD)RtlAddSIDToBoundaryDescriptor(&b, &world));
+    for (int i = 1; i < 13; i++) observe("boundary-word", b[i]);
+    observe("boundary-bad-sid", (DWORD)RtlAddSIDToBoundaryDescriptor(&b, &bad));
+    observe("boundary-items", b[1]);
     check("boundary-label", IS(RtlAddIntegrityLabelToBoundaryDescriptor(&b, &low), OK) && b[1] == 3 && b[14] == 3);
-    observe("boundary-label-of-a-sid", RtlAddIntegrityLabelToBoundaryDescriptor(&b, &world));
-    observe("boundary-second-label", RtlAddIntegrityLabelToBoundaryDescriptor(&b, &low));
-    DWORD *none = NULL;
-    check("boundary-null", IS(RtlAddSIDToBoundaryDescriptor(&none, &world), E_PARAM));
+    check("boundary-second-label", IS(RtlAddIntegrityLabelToBoundaryDescriptor(&b, &world), (ST)0xC000022A) &&
+                                       IS(RtlAddIntegrityLabelToBoundaryDescriptor(&b, &low), (ST)0xC000022A));
+    RtlDeleteBoundaryDescriptor(b);
+    b = RtlCreateBoundaryDescriptor(&name, 0);
+    observe("boundary-label-of-a-sid", (DWORD)RtlAddIntegrityLabelToBoundaryDescriptor(&b, &world));
+    // No descriptor to add to is not asked: Windows faults.
     RtlDeleteBoundaryDescriptor(b);
 }
 

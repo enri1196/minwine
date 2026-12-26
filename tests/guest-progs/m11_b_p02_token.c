@@ -2,8 +2,9 @@
 // link: advapi32
 //
 // M11, D1273, self-checking (D49, oracle = no): ntdll's functions on tokens
-// and privileges, by Learn's and phnt's contracts. "observe" lines are
-// inferred rules, or what depends on the user, for a native run.
+// and privileges, by Learn's and phnt's contracts and what Windows gave
+// (run 51923981536, D1331). "observe" lines are inferred rules, or what
+// depends on the user, for a native run.
 #include "m11_b_p02.h"
 
 #define IS(call, want) ((call) == (want))
@@ -12,15 +13,24 @@
 #define SECURITY 8
 #define TIME_ZONE 34
 
-/// Is `privilege` enabled? The question RtlNewSecurityGrantedAccess asks of
-/// SeSecurityPrivilege: enabling it with no room for its previous state
-/// changes nothing, and fails if it is disabled.
+/// Is `privilege` enabled? -1 for one the token lacks.
 static int enabled(HANDLE token, DWORD privilege) {
+    static DWORD info[1024];
+    TOKEN_PRIVILEGES *p = (TOKEN_PRIVILEGES *)info;
+    DWORD n;
+    if (!GetTokenInformation(token, TokenPrivileges, info, sizeof info, &n)) return -1;
+    for (DWORD i = 0; i < p->PrivilegeCount; i++)
+        if (p->Privileges[i].Luid.LowPart == privilege) return !!(p->Privileges[i].Attributes & SE_PRIVILEGE_ENABLED);
+    return -1;
+}
+
+/// Enabling `privilege` with room for the count of its previous state alone:
+/// that of a disabled one does not fit, and nothing changes.
+static ST with_little_room(HANDLE token, DWORD privilege, DWORD *need) {
     TOKEN_PRIVILEGES new = {1, {{{privilege, 0}, SE_PRIVILEGE_ENABLED}}};
-    DWORD none = 9, need = 0;
-    ST st = NT(ST, NtAdjustPrivilegesToken, HANDLE, BOOLEAN, void *, ULONG, void *, ULONG *)(token, FALSE, &new, 4, &none,
-                                                                                             &need);
-    return st == OK ? 1 : st == E_SMALL ? 0 : -1;
+    DWORD none = 9;
+    return NT(ST, NtAdjustPrivilegesToken, HANDLE, BOOLEAN, void *, ULONG, void *, ULONG *)(token, FALSE, &new, 4, &none,
+                                                                                            need);
 }
 
 typedef ST(NTAPI *acquire_t)(ULONG *, ULONG, ULONG, void **);
@@ -79,13 +89,21 @@ int main(void) {
     RtlReleasePrivilege(state);
     RtlAdjustPrivilege(SHUTDOWN, FALSE, FALSE, &was);
     check("released", was == 0);
-    check("acquire-not-held", IS(RtlAcquirePrivilege(unheld, 2, 2, &state), E_NOT_HELD));
+    // Windows answers something else than STATUS_PRIVILEGE_NOT_HELD, and leaves
+    // the one that is held on.
+    state = NULL;
+    observe("acquire-not-held", (DWORD)RtlAcquirePrivilege(unheld, 2, 2, &state));
+    observe("acquire-not-held-state", state != NULL);
     RtlAdjustPrivilege(SHUTDOWN, FALSE, FALSE, &was);
-    check("acquire-undone", was == 0);
+    observe("acquire-not-held-left-on", was);
     HANDLE own = NULL;
     OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY | TOKEN_ADJUST_PRIVILEGES, &own);
-    check("ask-enabled", enabled(own, NOTIFY) == 1);
-    check("ask-disabled", enabled(own, SHUTDOWN) == 0 && enabled(own, SHUTDOWN) == 0);
+    DWORD need = 0;
+    check("ask-disabled", IS(with_little_room(own, SHUTDOWN, &need), E_SMALL) && enabled(own, SHUTDOWN) == 0);
+    observe("ask-disabled-needs", need);
+    need = 0;
+    observe("ask-enabled", (DWORD)with_little_room(own, NOTIFY, &need));
+    observe("ask-enabled-needs", need);
 
     // Two holders: the privilege goes off with the last one, whichever.
     for (int first = 0; first < 2; first++) {
@@ -160,8 +178,8 @@ int main(void) {
     yes = 9;
     check("untrusted-file", IS(RtlIsUntrustedObject(file, NULL, &yes), OK) && yes == 0);
     CloseHandle(file);
-    observe("untrusted-event", (DWORD)RtlIsUntrustedObject(CreateEventW(NULL, TRUE, FALSE, NULL), NULL, &yes));
-    observe("untrusted-nothing", (DWORD)RtlIsUntrustedObject(NULL, NULL, &yes));
+    check("untrusted-event", IS(RtlIsUntrustedObject(CreateEventW(NULL, TRUE, FALSE, NULL), NULL, &yes), OK));
+    check("untrusted-nothing", IS(RtlIsUntrustedObject(NULL, NULL, &yes), E_PARAM));
     check("untrusted-handle", RtlIsUntrustedObject((HANDLE)(ULONG_PTR)0x1230, NULL, &yes) < 0);
     ULONG64 id = 9;
     observe("host-id", (DWORD)RtlQueryTokenHostIdAsUlong64(process, &id));
@@ -169,7 +187,9 @@ int main(void) {
     // Tables.
     check("security-error", IS(RtlMapSecurityErrorToNtStatus(0), OK) &&
                                 IS(RtlMapSecurityErrorToNtStatus((LONG)0x8009030C), (ST)0xC000006D) &&
-                                IS(RtlMapSecurityErrorToNtStatus((LONG)0x80090321), E_SMALL));
+                                IS(RtlMapSecurityErrorToNtStatus((LONG)0x80090300), (ST)0xC000009A) &&
+                                IS(RtlMapSecurityErrorToNtStatus((LONG)0x8009030F), (ST)0xC0000022) &&
+                                IS(RtlMapSecurityErrorToNtStatus((LONG)0x80090321), (ST)0x80090321));
     for (LONG e = (LONG)0x80090300; e <= (LONG)0x80090369; e++) {
         char what[32];
         sprintf(what, "security-error-%lx", e);
@@ -178,13 +198,14 @@ int main(void) {
     check("protection", RtlTestProtectedAccess(0, 0) && !RtlTestProtectedAccess(0, 0x31) &&
                             RtlTestProtectedAccess(0x31, 0x31) && RtlTestProtectedAccess(0x62, 0x41) &&
                             !RtlTestProtectedAccess(0x41, 0x62));
+    static const unsigned dominated[9] = {0, 0x2, 0x4, 0x108, 0x110, 0x13E, 0x17E, 0x1FE, 0};
     for (int signer = 0; signer <= 8; signer++) {
         unsigned mask = 0;
         char what[32];
         for (int target = 0; target <= 8; target++)
             mask |= (unsigned)!!RtlTestProtectedAccess((UCHAR)(signer << 4 | 2), (UCHAR)(target << 4 | 2)) << target;
         sprintf(what, "protection-signer-%d", signer);
-        observe(what, mask);
+        check(what, mask == dominated[signer]);
     }
 
     // The access left to check, and the privilege used for the rest.

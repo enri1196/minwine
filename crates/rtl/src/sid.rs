@@ -323,18 +323,14 @@ pub fn service(name: impl Iterator<Item = u16>, base: u32) -> ([u8; length(MAX_S
 const USE_FOR_DENY_ONLY: u32 = 0x10;
 const GROUP_INTEGRITY: u32 = 0x20;
 
-/// The RIDs of the groups whose entry in Learn's "Security identifiers"
-/// says that members administer or change a domain, a directory, accounts or
-/// the machine: Domain Admins, Cert Publishers, Schema Admins, Enterprise
-/// Admins, Group Policy Creator Owners, the two Key Admins; BUILTIN's
-/// Administrators, Power Users, Account, Server, Print and Backup Operators,
-/// Network Configuration Operators and Hyper-V Administrators. Which RIDs
-/// Windows' own list has is documented nowhere (D1274).
-const ELEVATED_RIDS: [u32; 15] = [512, 517, 518, 519, 520, 526, 527, 544, 547, 548, 549, 550, 551, 556, 578];
+/// The RIDs from 0 to 1023 that Windows finds elevated, the same for a
+/// domain's SIDs and for BUILTIN's (run 51923981536, D1331).
+const ELEVATED_RIDS: [u32; 18] =
+    [498, 512, 516, 517, 518, 519, 520, 521, 544, 547, 548, 549, 550, 551, 553, 554, 556, 569];
 
 /// `RtlIsElevatedRid`: the last sub-authority is one of [`ELEVATED_RIDS`].
 /// A deny-only group, an integrity label and a SID of a service or virtual
-/// account base (80 to 111) are not (phnt's note; the list is inferred).
+/// account base (80 to 111) are not (phnt's note).
 pub fn is_elevated(sid: &[u8], attributes: u32) -> bool {
     let Some((_, subs, count)) = decode(sid).filter(|&(_, _, n)| n > 0) else { return false };
     attributes & (USE_FOR_DENY_ONLY | GROUP_INTEGRITY) == 0
@@ -352,15 +348,13 @@ pub fn string_capacity(header: &[u8; 8]) -> u32 {
 /// `SID_HASH_SIZE` (`winnt.h`): the words of a `SID_AND_ATTRIBUTES_HASH`.
 pub const HASH_SIZE: usize = 32;
 
-/// The word of the hash that has a bit for a SID: by its last
-/// sub-authority. `winnt.h` gives the structure alone, and phnt says which
-/// entries are in it, so the choice of the word is minwine's (D1274): a hash
-/// is good only for the ntdll that made it.
-pub fn hash_slot(sid: &[u8]) -> usize {
-    match sid.len() {
-        12.. => usize::from(sid[sid.len() - 4]) % HASH_SIZE,
-        _ => 0,
-    }
+/// The two words of the hash that have a bit for a SID: by the low and the
+/// high four bits of its last sub-authority's lowest byte, the second in the
+/// upper half (run 51923981536, D1331). A SID without a sub-authority goes by
+/// 0 (inferred).
+pub fn hash_slots(sid: &[u8]) -> [usize; 2] {
+    let b = if sid.len() < 12 { 0 } else { usize::from(sid[sid.len() - 4]) };
+    [b % 16, HASH_SIZE / 2 + b / 16]
 }
 
 /// `SECURITY_NT_NON_UNIQUE` and `SECURITY_BUILTIN_DOMAIN_RID`.
@@ -528,8 +522,8 @@ mod tests {
 
     #[test]
     fn hashes_and_capacities() {
-        assert_eq!((hash_slot(&of(5, &[32, 0x247])), hash_slot(&of(5, &[0x1F]))), (7, 31));
-        assert_eq!(hash_slot(&of(5, &[])), 0);
+        assert_eq!((hash_slots(&of(5, &[32, 0x247])), hash_slots(&of(5, &[18]))), ([7, 20], [2, 17]));
+        assert_eq!(hash_slots(&of(5, &[])), [0, 16]);
         assert_eq!(string_capacity(&[1, 2, 0, 0, 0, 0, 0, 5]), 28 + 44);
         assert_eq!(string_capacity(&[1, 15, 0, 1, 0, 0, 0, 5]), 36 + 330);
         for (s, h) in [(&EVERYONE[..], "S-1-1-0"), (&BUILTIN_ADMINISTRATORS, "S-1-5-32-544")] {

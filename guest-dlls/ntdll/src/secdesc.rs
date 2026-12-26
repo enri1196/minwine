@@ -255,10 +255,22 @@ fn make_relative(from: &Parts, out: Ptr, len: Ptr) -> u32 {
     NtStatus::SUCCESS.0
 }
 
-/// Either form is converted (phnt's note).
+/// Either form is converted (phnt's note). For one that is self-relative
+/// already the length is stored only when the buffer is short (run
+/// 51923981536, D1331; that it is left alone otherwise is inferred).
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlMakeSelfRelativeSD(p: Ptr, out: Ptr, len: Ptr) -> u32 {
-    parts(wide(p)).map_or_else(|e| e.0, |p| make_relative(&p, out, len))
+    let room = read_u32(wide(len));
+    parts(wide(p)).map_or_else(
+        |e| e.0,
+        |p| {
+            let s = make_relative(&p, out, len);
+            if s == 0 && p.control & SE_SELF_RELATIVE != 0 {
+                write_u32(wide(len), room);
+            }
+            s
+        },
+    )
 }
 
 /// A self-relative descriptor is `STATUS_BAD_DESCRIPTOR_FORMAT`.
@@ -372,7 +384,8 @@ pub extern "system" fn RtlCopySecurityDescriptor(p: Ptr, out: Ptr) -> u32 {
 /// many of `new`'s sub-authorities in their place: the owner's, the group's
 /// and the entries'. The SID there keeps its header, the authority too
 /// (phnt), so `new`'s is not used. A `new` with fewer sub-authorities than
-/// `old` is `STATUS_INVALID_SID` (inferred: phnt asks for enough of them).
+/// `old` is taken too (run 51923981536, D1331): what it has is replaced
+/// (inferred).
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlReplaceSidInSd(p: Ptr, old: Ptr, new: Ptr, changes: Ptr) -> u32 {
     let p = wide(p);
@@ -380,9 +393,6 @@ pub extern "system" fn RtlReplaceSidInSd(p: Ptr, old: Ptr, new: Ptr, changes: Pt
     let (Some(old), Some(new)) = (crate::sid::at(wide(old)), crate::sid::at(wide(new))) else {
         return NtStatus::INVALID_SID.0;
     };
-    if new.len() < old.len() {
-        return NtStatus::INVALID_SID.0;
-    }
     let from = match parts(p) {
         Err(e) => return e.0,
         Ok(from) if !from.valid() => return NtStatus::INVALID_SECURITY_DESCR.0,
@@ -390,7 +400,7 @@ pub extern "system" fn RtlReplaceSidInSd(p: Ptr, old: Ptr, new: Ptr, changes: Pt
     };
     let replace = |at: u64| {
         if at != 0 && crate::sid::at(at).is_some_and(|s| descriptor::has_prefix(s, old)) {
-            ptr::write_bytes(GuestPtr::new(at + 8), &new[8..old.len()]);
+            ptr::write_bytes(GuestPtr::new(at + 8), &new[8..old.len().min(new.len())]);
             write_u32(wide(changes), read_u32(wide(changes)) + 1);
         }
     };
