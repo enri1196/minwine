@@ -258,7 +258,11 @@ pub(crate) fn decode(nr: Sysno, a: &[u64], mem: &dyn GuestMemory) -> Result<NtRe
         Sysno::NtSetEaFile => BaseRequest::SetEa {
             file: Handle(a[0]),
             io_status: io_status_ptr(a[1])?,
-            list: ea_list(mem, a[2], a[3] as u32)?,
+            list: match a[2] {
+                // Not a fault (run 51923981536, D1331).
+                0 => return Err(NtStatus::INVALID_USER_BUFFER),
+                list => ea_list(mem, list, a[3] as u32)?,
+            },
         },
         Sysno::NtCreateMailslotFile => BaseRequest::CreateMailslot(CreateMailslot {
             handle_out: out_ptr(a[0], 8)?,

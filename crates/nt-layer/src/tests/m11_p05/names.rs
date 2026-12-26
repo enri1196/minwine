@@ -226,7 +226,7 @@ fn a_directory_needs_no_name() {
         ([UNMAPPED, all, 0, 0, 0], NtStatus::ACCESS_VIOLATION),
         ([OUT, all, UNMAPPED, 0, 0], NtStatus::ACCESS_VIOLATION),
         ([OUT, all, 0, 0, 1], NtStatus::PRIVILEGE_NOT_HELD),
-        ([OUT, all, 0, 0, 4], NtStatus::INVALID_PARAMETER),
+        ([OUT, all, 0, 0, 4], NtStatus::INVALID_PARAMETER_5),
         ([OUT, all, 0, STALE, 0], NtStatus::INVALID_HANDLE),
         ([OUT, all, 0, d, 0], NtStatus::NOT_IMPLEMENTED),
     ] {
@@ -294,7 +294,7 @@ fn a_private_namespace_is_known_by_its_boundary() {
     };
     let mut t = T::new("p05-private");
     let at = t.boundary("wall", &[(2, &WORLD), (3, &label(0x2000))]);
-    assert_eq!(t.namespace(OPEN, at).0, NtStatus::OBJECT_NAME_NOT_FOUND);
+    assert_eq!(t.namespace(OPEN, at).0, NtStatus::OBJECT_PATH_NOT_FOUND);
     let (s, n) = t.namespace(CREATE, at);
     assert_eq!(s, NtStatus::SUCCESS);
     assert_eq!(t.namespace(CREATE, at).0, NtStatus::OBJECT_NAME_COLLISION);
@@ -306,9 +306,9 @@ fn a_private_namespace_is_known_by_its_boundary() {
     // Other boundaries: another name, one more SID, one this user is not in,
     // a level above its own.
     let at = t.boundary("wal", &[(2, &WORLD)]);
-    assert_eq!(t.namespace(OPEN, at).0, NtStatus::OBJECT_NAME_NOT_FOUND);
+    assert_eq!(t.namespace(OPEN, at).0, NtStatus::OBJECT_PATH_NOT_FOUND);
     let at = t.boundary("wall", &[(2, &WORLD)]);
-    assert_eq!(t.namespace(OPEN, at).0, NtStatus::OBJECT_NAME_NOT_FOUND);
+    assert_eq!(t.namespace(OPEN, at).0, NtStatus::OBJECT_PATH_NOT_FOUND);
     let at = t.boundary("wall", &[(2, &SYSTEM)]);
     assert_eq!(t.namespace(CREATE, at).0, NtStatus::ACCESS_DENIED);
     let at = t.boundary("wall", &[(3, &label(0x4000))]);
@@ -316,7 +316,7 @@ fn a_private_namespace_is_known_by_its_boundary() {
     // Deleted: found no more, but still there.
     assert_eq!(t.nt(DELETE, &[n]), NtStatus::SUCCESS);
     let at = t.boundary("wall", &[(2, &WORLD), (3, &label(0x2000))]);
-    assert_eq!(t.namespace(OPEN, at).0, NtStatus::OBJECT_NAME_NOT_FOUND);
+    assert_eq!(t.namespace(OPEN, at).0, NtStatus::OBJECT_PATH_NOT_FOUND);
     assert_eq!(t.named_event(Sysno::NtOpenEvent, again, "x", 0).0, NtStatus::SUCCESS);
     // The next one of the boundary is another one, and deleting the old one
     // again leaves it.

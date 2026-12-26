@@ -28,6 +28,19 @@
         check(#call, got_ == (want));                                                                                  \
     } while (0)
 
+/// The directory of the names this session's programs share, and `tail` behind
+/// it. Run 51923981536 had no `\\Sessions\\1`: its programs ran in another session.
+static __attribute__((unused)) const WCHAR *local_name(const WCHAR *tail) {
+    static WCHAR names[16][128];
+    static LONG next;
+    WCHAR *name = names[InterlockedIncrement(&next) & 15];
+    DWORD id = 0;
+    ProcessIdToSessionId(GetCurrentProcessId(), &id);
+    if (id) swprintf(name, 128, L"\\Sessions\\%lu\\BaseNamedObjects%ls", (unsigned long)id, tail);
+    else swprintf(name, 128, L"\\BaseNamedObjects%ls", tail);
+    return name;
+}
+
 /// `Nt` and `Zw` name one call.
 static __attribute__((unused)) void twins(const char *const *names, int n) {
     for (int i = 0; i < n; i++) {

@@ -11,7 +11,6 @@
 // is inferred, for a native run.
 #include "m11_b_p05.h"
 
-#define LOCAL L"\\Sessions\\1\\BaseNamedObjects"
 #define PROCESSES 4
 #define NAMES 40
 #define CLOSED 1000
@@ -95,15 +94,15 @@ static int create(int kind, int i, HANDLE *h) {
     *h = NULL;
     switch (kind) {
     case 0:
-        swprintf(name, 80, LOCAL L"\\p05race dir %d", i);
+        swprintf(name, 80, L"%ls\\p05race dir %d", local_name(L""), i);
         s = make_directory(h, name);
         break;
     case 1:
-        swprintf(name, 80, LOCAL L"\\p05race link %d", i);
-        s = make_link(h, name, LOCAL);
+        swprintf(name, 80, L"%ls\\p05race link %d", local_name(L""), i);
+        s = make_link(h, name, local_name(L""));
         break;
     case 2:
-        swprintf(name, 80, LOCAL L"\\p05race event %d", i);
+        swprintf(name, 80, L"%ls\\p05race event %d", local_name(L""), i);
         if (i % 2) {
             // Win32's open the one that is there, and so always give a handle.
             const wchar_t *leaf = wcsrchr(name, L'\\') + 1;
@@ -157,8 +156,8 @@ static HANDLE either(BOOL link, const wchar_t *leaf) {
     wchar_t name[80];
     Named n, t;
     HANDLE h = NULL;
-    swprintf(name, 80, LOCAL L"\\%ls", leaf);
-    at(&t, NULL, LOCAL), at(&n, NULL, name)->Attributes = 0x80;
+    swprintf(name, 80, L"%ls\\%ls", local_name(L""), leaf);
+    at(&t, NULL, local_name(L"")), at(&n, NULL, name)->Attributes = 0x80;
     ST s = link ? NT(ST, NtCreateSymbolicLinkObject, HANDLE *, ACCESS_MASK, OBJECT_ATTRIBUTES *,
                      UNICODE_STRING *)(&h, 0xF0001, &n.oa, &t.us)
                 : NT(ST, NtCreateDirectoryObject, HANDLE *, ACCESS_MASK, OBJECT_ATTRIBUTES *)(&h, 0xF000F, &n.oa);
@@ -200,7 +199,7 @@ static int keeper(void) {
     HANDLE n = OpenPrivateNamespaceW(b, L"kept");
     e = OpenEventW(EVENT_ALL_ACCESS, FALSE, L"kept\\e");
     check("keeper: opened", n && e);
-    WANT(open_event(&o, NULL, LOCAL L"\\p05race to\\e"), OK);
+    WANT(open_event(&o, NULL, local_name(L"\\p05race to\\e")), OK);
     check("keeper: through the link of the other", SetEvent(o));
     CloseHandle(o);
     // A name of 255 characters, which the directory takes no room from.
@@ -257,9 +256,9 @@ static void again(const char *me) {
     HANDLE n = CreatePrivateNamespaceW(NULL, b, L"kept"), d, e, x, l, o;
     HANDLE in = CreateEventW(NULL, FALSE, FALSE, L"kept\\e");
     check("a namespace with an event", n && in);
-    WANT(make_directory(&d, LOCAL L"\\p05race kept"), OK);
+    WANT(make_directory(&d, local_name(L"\\p05race kept")), OK);
     WANT(make_event(&e, d, L"e"), OK);
-    WANT(make_link(&l, LOCAL L"\\p05race to", LOCAL L"\\p05race kept"), OK);
+    WANT(make_link(&l, local_name(L"\\p05race to"), local_name(L"\\p05race kept")), OK);
     wchar_t name[300] = L"kept\\";
     for (int i = 0; i < 255; i++) name[5 + i] = L'n';
     HANDLE wide = CreateEventW(NULL, FALSE, FALSE, name);
@@ -268,7 +267,7 @@ static void again(const char *me) {
     await(&all->step, 1);
     check("the link led there", WaitForSingleObject(e, 0) == WAIT_OBJECT_0);
     CloseHandle(l), CloseHandle(wide);
-    WANT(open_event(&o, NULL, LOCAL L"\\p05race to\\e"), E_PATH_NOT_FOUND);
+    WANT(open_event(&o, NULL, local_name(L"\\p05race to\\e")), E_PATH_NOT_FOUND);
 
     // The keeper still has the namespace, but nobody finds it any more.
     check("destroy", ClosePrivateNamespace(n, 1));
@@ -286,8 +285,8 @@ static void again(const char *me) {
 
     // The same for a directory, whose event lives on by its handle.
     CloseHandle(d);
-    WANT(open_event(&o, NULL, LOCAL L"\\p05race kept\\e"), E_PATH_NOT_FOUND);
-    WANT(make_directory(&d, LOCAL L"\\p05race kept"), OK);
+    WANT(open_event(&o, NULL, local_name(L"\\p05race kept\\e")), E_PATH_NOT_FOUND);
+    WANT(make_directory(&d, local_name(L"\\p05race kept")), OK);
     WANT(open_event(&o, d, L"e"), E_NAME_NOT_FOUND);
     WANT(make_event(&x, d, L"e"), OK);
     WANT(NT(ST, NtCompareObjects, HANDLE, HANDLE)(x, e), (ST)0xC00001AC);

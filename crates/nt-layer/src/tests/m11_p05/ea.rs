@@ -116,7 +116,7 @@ fn a_file_keeps_its_attributes() {
     assert_eq!(t.ea(h, 0x100, How::default()).0, NtStatus::NO_EAS_ON_FILE);
     assert_eq!(t.ea_size(h), 0);
     assert_eq!(t.set_ea(h, &full(&[(0, "one", b"first"), (NEED, "Two", b"2")])), NtStatus::SUCCESS);
-    assert_eq!(t.ea_size(h), 4 + (4 + 4 + 5) + (4 + 4 + 1));
+    assert_eq!(t.ea_size(h), (8 + 4 + 5 + 3) + (8 + 4 + 1 + 3));
     let both = full(&[(0, "ONE", b"first"), (NEED, "TWO", b"2")]);
     assert_eq!(t.ea(h, 0x100, How::default()), (NtStatus::SUCCESS, both.clone()));
     // The next one goes on, a restarted one does not.
@@ -265,7 +265,7 @@ fn extended_attributes_malicious_arguments() {
     for (iosb, at, length, want) in [
         (0, IN, n, fault),
         (IOSB + 4, IN, n, mis),
-        (IOSB, 0, n, fault),
+        (IOSB, 0, n, NtStatus::INVALID_USER_BUFFER),
         (IOSB, IN + 2, n, mis),
         (IOSB, UNMAPPED, n, fault),
         (IOSB, PAST, n, fault),

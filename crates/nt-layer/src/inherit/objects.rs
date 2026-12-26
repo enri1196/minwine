@@ -130,7 +130,6 @@ pub(super) fn export_base(b: &NtLayer, o: &Arc<BaseObject>, fds: &mut Fds) -> Re
             (kind::LINK, &l.marker)
         }
         BaseObject::Session => (kind::SESSION, &None),
-        BaseObject::Activity => (kind::ACTIVITY, &None),
         BaseObject::StateChange(_) | BaseObject::Reserve(_) => return Err(super::unsupported()),
     };
     let id = marker.as_ref().map(|m| b.engine.promote(m)).transpose()?;
@@ -193,7 +192,6 @@ pub(super) fn import(
                 Object::Base(names::inherited(b, BaseObject::Link(link), *id)?)
             }
             kind::SESSION => Object::Base(Arc::new(BaseObject::Session)),
-            kind::ACTIVITY => Object::Base(Arc::new(BaseObject::Activity)),
             kind::MAILSLOT => {
                 let &[socket, file] = own.as_slice() else { return Err(bad) };
                 let mut take = |i: u32| fds.get_mut(i as usize).and_then(Option::take).map(File::from).ok_or(bad);

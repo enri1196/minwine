@@ -53,7 +53,7 @@ fn a_running_process_of_the_family_is_not_suspended() {
     let s = t.new_handle(Sysno::NtCreateProcessStateChange, &[OUT, ALL, 0, ph.0, 0]);
     assert_eq!(t.nt(Sysno::NtChangeProcessState, &[s, ph.0, SUSPEND, 0, 0, 0]), NtStatus::NOT_SUPPORTED);
     // Nothing was suspended with it.
-    assert_eq!(t.nt(Sysno::NtChangeProcessState, &[s, ph.0, RESUME, 0, 0, 0]), NtStatus::UNSUCCESSFUL);
+    assert_eq!(t.nt(Sysno::NtChangeProcessState, &[s, ph.0, RESUME, 0, 0, 0]), NtStatus::INVALID_PARAMETER);
     c.terminate(1).unwrap();
     reap(&c);
 }
@@ -85,7 +85,7 @@ fn a_state_change_object_takes_its_suspensions_back() {
     assert_eq!(t.suspensions(th), 2);
     let e = t.an_event();
     for (a, want) in [
-        ([s, th.0, 2, 0, 0, 0], NtStatus::INVALID_PARAMETER),
+        ([s, th.0, 2, 0, 0, 0], NtStatus::SUCCESS),
         ([s, th.0, RESUME, INFO, 0, 0], NtStatus::INVALID_PARAMETER),
         ([s, th.0, RESUME, 0, 4, 0], NtStatus::INVALID_PARAMETER),
         ([s, th.0, RESUME, 0, 0, 1], NtStatus::INVALID_PARAMETER),

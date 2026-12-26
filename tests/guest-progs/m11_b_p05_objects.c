@@ -5,7 +5,7 @@
 // rules and the session calls): reserve objects, the session and activity
 // references. What a reserve for an APC answers is native run r2 of
 // m9_apc_ex_probe (docs/m9-evidence/task07-apc-ex-probe-r2-windows); the rest
-// is phnt's. "observe" lines are inferred rules, for a native run.
+// is phnt's and run 51923981536's (D1331). "observe" lines are inferred rules, for a native run.
 #include "m11_b_p05.h"
 
 #define E_PARAM_2 ((ST)0xC00000F0)
@@ -77,21 +77,22 @@ static void session(void) {
     us.Length = (USHORT)(2 * swprintf(name, 64, L"\\KernelObjects\\Session%lu", (unsigned long)id));
     InitializeObjectAttributes(&oa, &us, 0, NULL, NULL);
     WANT(NtOpenSession(&h, 1, &oa), OK);
+    // An administrator has it (that run).
     observe("the right to change it", (ULONG)NtOpenSession(&a, 2, &oa));
     LARGE_INTEGER now = {0};
     char payload[0x101] = {0};
-    WANT(NtNotifyChangeSession(h, 1, &now, 0, 3, 3, payload, sizeof payload), E_PARAM);
+    WANT(NtNotifyChangeSession(h, 1, &now, 0, 3, 3, payload, sizeof payload), (ST)0xC00000F4);
     WANT(NtNotifyChangeSession(h, 1, &now, 0, 3, 3, NULL, 0), E_DENIED);
     CloseHandle(h);
     name[us.Length / 2 - 1] = L'x';
     WANT(NtOpenSession(&h, 1, &oa), E_NAME_NOT_FOUND);
     WANT(NtOpenSession(NULL, 1, &oa), E_AV);
 
-    WANT(NtAcquireProcessActivityReference(&a, GetCurrentProcess(), 0), OK);
-    check("closed", a && CloseHandle(a));
-    observe("another activity", (ULONG)NtAcquireProcessActivityReference(&a, GetCurrentProcess(), 1));
-    WANT(NtAcquireProcessActivityReference(&a, STALE_HANDLE, 0), E_HANDLE_);
-    WANT(NtAcquireProcessActivityReference(&a, GetCurrentThread(), 0), E_TYPE);
+    // Refused to an administrator too, before the handle is looked at.
+    WANT(NtAcquireProcessActivityReference(&a, GetCurrentProcess(), 0), E_DENIED);
+    WANT(NtAcquireProcessActivityReference(&a, GetCurrentProcess(), 1), (ST)0xC00000F1);
+    WANT(NtAcquireProcessActivityReference(&a, STALE_HANDLE, 0), E_DENIED);
+    WANT(NtAcquireProcessActivityReference(&a, GetCurrentThread(), 0), E_DENIED);
 }
 
 int main(void) {

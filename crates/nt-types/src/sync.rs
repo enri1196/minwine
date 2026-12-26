@@ -238,15 +238,6 @@ pub mod session {
     pub const MAX_PAYLOAD: u32 = 0x100;
 }
 
-/// Process activity references (D1301), which have no rights of their own
-/// (inferred).
-pub mod activity_reference {
-    use super::*;
-    pub const ALL_ACCESS: u32 = STANDARD_RIGHTS_REQUIRED;
-    pub const MAPPING: Mapping =
-        Mapping { read: STANDARD_RIGHTS, write: STANDARD_RIGHTS, execute: STANDARD_RIGHTS, all: ALL_ACCESS };
-}
-
 /// Job objects (D798): `JOB_OBJECT_*` rights (`winnt.h`), the limit
 /// information classes and flags minwine reads. The generic mapping is
 /// inferred from the rights' names, not read from a native run.

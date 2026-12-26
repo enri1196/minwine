@@ -3,8 +3,8 @@
 //
 // M11, D1301, self-checking (D49, oracle = no): the extended attributes of a
 // file and a section made larger. The lists are written here by MS-FSCC 2.4.16
-// and 2.4.17, the statuses are Learn's (ZwQueryEaFile, ZwSetEaFile). "observe"
-// lines are inferred rules, for a native run.
+// and 2.4.17, the statuses are Learn's (ZwQueryEaFile, ZwSetEaFile) and run
+// 51923981536's (D1331). "observe" lines are inferred rules, for a native run.
 #include "m11_b_p05.h"
 
 #define E_BUFFER_TOO_SMALL ((ST)0xC0000023)
@@ -71,7 +71,7 @@ static void attributes(void) {
     check("their length", io.Information == got[0] + 8 + 6 + 5);
     WANT(NtQueryEaFile(f, &io, got, sizeof got, FALSE, NULL, 0, NULL, FALSE), S_NO_MORE_EAS);
     WANT(NtQueryInformationFile(f, &io, &size, sizeof size, 7), OK);
-    observe("FileEaInformation", size);
+    check("FileEaInformation", size == 0x28);
 
     // One at a time, from another handle; what does not fit.
     HANDLE g = open_file(GENERIC_READ, OPEN_EXISTING);
@@ -112,7 +112,7 @@ static void attributes(void) {
     buffer[0] = 0x100;
     WANT(NtSetEaFile(f, &io, buffer, n), S_EA_LIST);
     WANT(NtSetEaFile(f, &io, (char *)buffer + 2, n), E_MISALIGNED);
-    WANT(NtSetEaFile(f, &io, NULL, n), E_AV);
+    WANT(NtSetEaFile(f, &io, NULL, n), (ST)0xC00000E8);
     WANT(NtSetEaFile(STALE_HANDLE, &io, buffer, n), E_HANDLE_);
     CloseHandle(f);
 }
@@ -175,7 +175,9 @@ static void section(void) {
     UnmapViewOfFile(old);
     size.QuadPart = 1;
     WANT(NtExtendSection(m, &size), OK);
-    check("it does not shrink", size.QuadPart == 0x3000);
+    check("it does not shrink", GetFileSizeEx(f, &len) && len.QuadPart == 0x3000);
+    // Not 0x3000 on Windows.
+    observe("the size told", size.QuadPart);
     HANDLE weak = NULL;
     DuplicateHandle(GetCurrentProcess(), m, GetCurrentProcess(), &weak, SECTION_QUERY, FALSE, 0);
     WANT(NtExtendSection(weak, &size), E_DENIED);

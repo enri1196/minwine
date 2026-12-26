@@ -146,6 +146,7 @@ const TABLE: &[(u32, u32)] = &[
     (0xC000_0120, 995),   // CANCELLED -> ERROR_OPERATION_ABORTED
     (0xC000_0121, 5),     // CANNOT_DELETE -> ERROR_ACCESS_DENIED
     (0xC000_0123, 5),     // FILE_DELETED -> ERROR_ACCESS_DENIED
+    (0xC000_0128, 38),    // FILE_CLOSED -> ERROR_HANDLE_EOF (D1331)
     (0xC000_0129, 565),   // TOO_MANY_THREADS -> ERROR_TOO_MANY_THREADS
     (0xC000_012F, 216),   // INVALID_IMAGE_NOT_MZ -> ERROR_EXE_MACHINE_TYPE_MISMATCH (D281)
     (0xC000_0135, 126),   // DLL_NOT_FOUND -> ERROR_MOD_NOT_FOUND
@@ -227,6 +228,7 @@ mod tests {
         assert_eq!(dos_error(0xC000_0056), 5, "a delete pending (D292)");
         assert_eq!(dos_error(0xC000_005D), 1310, "a mandatory group disabled (D1301)");
         assert_eq!(dos_error(0xC000_02B3), 629, "a deny-only group enabled (D1301)");
+        assert_eq!(dos_error(0xC000_0128), 38, "a mailslot whose server went (D1331)");
         assert_eq!(dos_error(0x0000_010B), 745, "a notify request cleaned up (D297)");
         assert_eq!(dos_error(0x0000_010C), 1022, "a notify overflow (D297)");
         assert_eq!(dos_error(0xC007_0005), 5, "FACILITY_WIN32 error");
