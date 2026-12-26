@@ -425,6 +425,40 @@ pub struct Shape {
     /// A constant alpha the buffer carries, premultiplied (LWA_ALPHA when
     /// the compositor cannot apply it); 255 for none.
     pub alpha: u8,
+    /// A picture shown instead of the frame's pixels (UpdateLayeredWindow,
+    /// D1314).
+    pub picture: Option<Picture>,
+}
+
+/// Premultiplied ARGB in top-down rows, its top left at `at` of the frame.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Picture {
+    pub at: (i32, i32),
+    pub width: u32,
+    pub height: u32,
+    pub argb: Arc<Vec<u8>>,
+}
+
+impl Picture {
+    /// The picture in a transparent `w` x `h` frame.
+    fn frame(&self, w: usize, h: usize) -> Vec<u8> {
+        let mut out = vec![0u8; w * h * 4];
+        let left = self.at.0.clamp(0, w as i32) as usize;
+        let right = self.at.0.saturating_add_unsigned(self.width).clamp(0, w as i32) as usize;
+        for y in 0..h {
+            let sy = y as i64 - i64::from(self.at.1);
+            if !(0..i64::from(self.height)).contains(&sy) || left >= right {
+                continue;
+            }
+            let sx = (left as i64 - i64::from(self.at.0)) as usize;
+            let from = (sy as usize * self.width as usize + sx) * 4;
+            let n = (right - left) * 4;
+            if let Some(row) = self.argb.get(from..from + n) {
+                out[(y * w + left) * 4..][..n].copy_from_slice(row);
+            }
+        }
+        out
+    }
 }
 
 impl Shape {
@@ -432,7 +466,7 @@ impl Shape {
     /// carry `alpha`.
     pub fn argb(&self, f: &Frame) -> Vec<u8> {
         let (w, h) = (f.width as usize, f.height as usize);
-        let mut out = f.pixels.clone();
+        let mut out = self.picture.as_ref().map_or_else(|| f.pixels.clone(), |p| p.frame(w, h));
         let mut shown = vec![self.region.is_none(); w * h];
         if let Some(rects) = &self.region {
             for r in rects {
@@ -448,6 +482,10 @@ impl Shape {
             let rgb = u32::from_le_bytes([px[0], px[1], px[2], 0]);
             if !shown[i] || self.key == Some(rgb) {
                 px.copy_from_slice(&[0, 0, 0, 0]);
+            } else if self.picture.is_some() {
+                for c in px {
+                    *c = ((u32::from(*c) * a + 127) / 255) as u8;
+                }
             } else if a == 255 {
                 px[3] = 255;
             } else {
@@ -611,10 +649,23 @@ mod tests {
         let mut f = Frame::new(2, 2);
         // B, G, R, X: (0,0) red, (1,0) the key, (0,1) and (1,1) grey 200.
         f.pixels.copy_from_slice(&[0, 0, 255, 0, 1, 2, 3, 0, 200, 200, 200, 0, 200, 200, 200, 0]);
-        let s = Shape { key: Some(0x03_0201), region: Some(vec![[0, 0, 2, 1], [0, 1, 1, 2]]), alpha: 255 };
+        let s =
+            Shape { key: Some(0x03_0201), region: Some(vec![[0, 0, 2, 1], [0, 1, 1, 2]]), alpha: 255, picture: None };
         assert_eq!(s.argb(&f), [0, 0, 255, 255, 0, 0, 0, 0, 200, 200, 200, 255, 0, 0, 0, 0]);
-        let s = Shape { key: None, region: None, alpha: 128 };
+        let s = Shape { key: None, region: None, alpha: 128, picture: None };
         assert_eq!(&s.argb(&f)[..4], &[0, 0, 128, 128]);
+        // D1314: a picture replaces the frame's pixels, wherever it lies.
+        let picture =
+            |at, width, height, argb: &[u8]| Some(Picture { at, width, height, argb: Arc::new(argb.to_vec()) });
+        let two = [10, 20, 30, 40, 50, 60, 70, 80];
+        let s = Shape { key: None, region: None, alpha: 255, picture: picture((-1, 1), 2, 1, &two) };
+        assert_eq!(s.argb(&f), [0, 0, 0, 0, 0, 0, 0, 0, 50, 60, 70, 80, 0, 0, 0, 0]);
+        let s = Shape { key: None, region: Some(vec![[0, 0, 1, 1]]), alpha: 51, picture: picture((0, 0), 2, 1, &two) };
+        assert_eq!(s.argb(&f), [2, 4, 6, 8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+        for (at, w, h) in [((5, 5), 2, 1), ((i32::MAX, i32::MIN), 2, 1), ((0, 0), 2, 9)] {
+            let s = Shape { key: None, region: None, alpha: 255, picture: picture(at, w, h, &two[..4]) };
+            assert_eq!(s.argb(&f), [0; 16]);
+        }
     }
 
     /// D426: a frame knows since when it is dirty; a present cleans it.

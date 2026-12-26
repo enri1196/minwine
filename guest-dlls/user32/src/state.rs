@@ -141,7 +141,7 @@ pub extern "system" fn GetDlgItem(hwnd: SPtr, id: i32) -> u64 {
     call(op::CLASS, &[class::DLG_ITEM, hwnd, id as i64 as u64])
 }
 
-fn class_name(hwnd: u64, buf: u64, count: i32, ansi: bool) -> i32 {
+pub(crate) fn class_name(hwnd: u64, buf: u64, count: i32, ansi: bool) -> i32 {
     if !ansi {
         return call(op::CLASS, &[class::NAME, hwnd, buf, count.max(0) as u64]) as i32;
     }
@@ -372,7 +372,7 @@ pub(crate) fn default_gettextlength(hwnd: u64, ansi: bool) -> u64 {
 }
 
 /// A valid window of this process, else ERROR_INVALID_WINDOW_HANDLE.
-fn valid(hwnd: u64) -> bool {
+pub(crate) fn valid(hwnd: u64) -> bool {
     if call_e(op::QUERY, &[hwnd, q::IS_WINDOW]).0 == 0 {
         ptr::set_last_error(1400);
         return false;
@@ -436,7 +436,7 @@ fn get_text(hwnd: u64, buf: u64, count: i32, ansi: bool) -> i32 {
 }
 
 /// Is `hwnd` a window of another process (D538)?
-fn foreign(hwnd: u64) -> bool {
+pub(crate) fn foreign(hwnd: u64) -> bool {
     hwnd != crate::geometry::GetDesktopWindow()
         && call(op::QUERY, &[hwnd, q::PROCESS]) as u32 != crate::imports::GetCurrentProcessId()
 }
@@ -530,7 +530,7 @@ pub(crate) fn menu_name_for(value: u64, ansi: bool) -> u64 {
     if ansi && value > 0xFFFF { value + 2 * (ptr::wcslen(value) as u64 + 1) } else { value }
 }
 
-fn set_class_long(hwnd: u64, index: i32, value: u64, width: u64, ansi: bool) -> u64 {
+pub(crate) fn set_class_long(hwnd: u64, index: i32, value: u64, width: u64, ansi: bool) -> u64 {
     // A cursor or icon index with a value that is no such object keeps the
     // class's value and answers it, with the error (M9 Task 26, run r3
     // cur-class-set-garbage 0x10005 1402, icon-class-set-garbage).

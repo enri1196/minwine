@@ -982,6 +982,7 @@ pub extern "system" fn combo_proc(h: SPtr, m: u32, wp: Ptr, lp: SPtr) -> u64 {
     let h = nt_types::wide_s(h);
     let wp = nt_types::wide(wp);
     let lp = nt_types::wide_s(lp);
+    crate::query::told(h, m, crate::query::Control::ComboBox);
     match m {
         WM_NCCREATE => {
             if !create(h, lp) {
@@ -1366,8 +1367,8 @@ pub extern "system" fn combo_proc(h: SPtr, m: u32, wp: Ptr, lp: SPtr) -> u64 {
             }
         }
         CB_DIR => {
-            ptr::set_last_error(50);
-            CB_ERR
+            let Some(st) = load(h) else { return CB_ERR };
+            list_send(&st, controls::boxtext::LB_DIR, wp, lp)
         }
         CB_GETCOMBOBOXINFO => {
             let Some(st) = load(h) else { return 0 };
@@ -1399,6 +1400,7 @@ pub extern "system" fn combolbox_proc(h: SPtr, m: u32, wp: Ptr, lp: SPtr) -> u64
     let h = nt_types::wide_s(h);
     let wp = nt_types::wide(wp);
     let lp = nt_types::wide_s(lp);
+    crate::query::told(h, m, crate::query::Control::ComboLBox);
     let dropped = || {
         let c = list_combo(h);
         c != 0 && load(c).is_some_and(|s| s.flags & DROPPED != 0)

@@ -213,6 +213,19 @@ fn named(h: u64) -> Option<Named> {
     parts.next().is_none().then_some(Named { station, desktop })
 }
 
+/// What keeps the security descriptor of `h` apart from the others': its
+/// name, as the object has it, and whether it is a desktop.
+pub(crate) fn identity(h: u64) -> Option<(Units, bool)> {
+    let n = named(h)?;
+    let mut name = n.station;
+    if let Some(d) = &n.desktop {
+        name.try_reserve(d.len() + 1).ok()?;
+        name.push(u16::from(b'\\'));
+        name.extend_from_slice(d);
+    }
+    Some((name, n.desktop.is_some()))
+}
+
 /// The units of `us`.
 fn copy(us: UnicodeString) -> Option<Units> {
     let n = usize::from(us.length) / 2;
@@ -706,7 +719,7 @@ nt_types::abi_struct! {
     /// `USEROBJECTFLAGS` (`winuser.h`).
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-    struct UserObjectFlags {
+    pub(crate) struct UserObjectFlags {
         inherit: u32 = 0,
         reserved: u32 = 4,
         flags: u32 = 8,

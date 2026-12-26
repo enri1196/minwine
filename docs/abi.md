@@ -2172,7 +2172,9 @@ guests.
   handle does not transfer.
 - **The family arena (D272, D276, D277; `crates/nt-layer/src/family.rs`).**
   Since D537 it is the prefix object region, `<prefix>/run/objects`
-  (`MWFAMLY8`, layout version 8 since D1067: header words 160 to 184 hold
+  (`MWFAMLY9`, layout version 9: a member slot's word 16 is its creator's
+  Windows process id, 0 for a root, not the creator's slot, which another
+  process may have by then; header words 160 to 184 (D1067) hold
   the marks of the member, object, waiter, association, name, window and
   posted-record tables, the end of the part in use, where every walk of the
   table stops; since D655 a member slot is 40 bytes, its
@@ -7628,3 +7630,44 @@ Two more selectors of operation MOUSE (`nt_types::window::mouse`):
 |---|---|
 | 20 HISTORY | `[point*, out*, count, high_resolution]`: the points written; `MovePoint` is 24 bytes in either width |
 | 21 BLOCK | `[on]`: the calling thread blocks or unblocks the process's input |
+
+## M11 user32's windows, menus and settings (P12, D1314)
+
+There is no new NT call. Existing window operations have new selectors, all
+answered in the caller's process. A selector is the operation's first argument
+unless the table says otherwise.
+
+| operation | selector | arguments and answer |
+|---|---|---|
+| MESSAGE_INFO | 3 | `[3, value]`: SetMessageExtraInfo, the value before |
+| | 4 | `[4, convert]`: does the caller have a message queue? With `convert` it gets one |
+| | 5 | `[5, thread]`: 1 when a thread of this process with a queue has not looked for messages for five seconds |
+| | 6 | `[6]`: the last message's INPUT_MESSAGE_DEVICE_TYPE and, from bit 32, its INPUT_MESSAGE_ORIGIN_ID |
+| | 7 | `[7, thread]`: the window whose answer the thread's SendMessage waits for, or 0 |
+| | 8 | `[8, hwnd, setting]`: the window's thread gets the private message POWER |
+| GDI_STOCK | second argument 2 | `[index, 2, color]`: SetSysColors for one element |
+| | second argument 3 | `[what, 3]`: how many objects the process has: 0 GDI, 1 USER, 2 and 4 the most of each so far |
+| shape | 7 UPDATE | `[hwnd, bitmap, key, alpha, flags, left \| top << 32, right \| bottom << 32]`: UpdateLayeredWindow. `flags`: 1 the key counts, 2 the bitmap's alpha counts, 4 only the rectangle is new, 8 change nothing and say whether it may be updated, 16 `alpha` is new |
+| mouse | 19 SWAP | `[set, on]`: SwapMouseButton, the setting before |
+| focus | 19 THREAD_INPUT | `[thread, out*]`: a `ThreadInput` |
+| | 20 ATTACHED | `[thread]`: does it share its input state with the caller? 0 asks whether any thread does |
+| | 21 MOVE_SIZE | `[hwnd or 0]`: the caller moves or sizes this window, or none any more |
+| relation | 11 DESTROYING | is the window being destroyed? |
+| | 12 NOTE | `[which, mask, value]`: a number kept for a window of this process; the one before. `which`: 0 the system control it is, 1 DDC_* flags, 2 DCDC_* flags, 3 its DPI_HOSTING_BEHAVIOR, 4 feedback settings, 5 FlashWindow's state |
+| menu | LOAD | `[template*, 0, 1]`: LoadMenuIndirect, of a template whose size nobody gives |
+| clipboard | 31 FORMATS | `[formats*, capacity]`: GetUpdatedClipboardFormats, how many there are |
+| cursor | 21 ORIGIN | `[handle, 0, module, name]` sets where an image was loaded from; `[handle, 1, units*]` answers the module and writes the name (260 units); `[handle, 2]` answers the resource id, with bit 32 for a system image |
+| | 22 REPLACE | `[id, handle]`: SetSystemCursor |
+| dpi | 18 HOSTING | `[set, value]`: the thread's DPI_HOSTING_BEHAVIOR, the one before |
+| | 19 PROCESS_CONTEXT | the process's own DPI_AWARENESS_CONTEXT |
+| | 20 PROCESS_DPI | the system DPI at that context |
+
+`ThreadInput` is 72 bytes in both widths: the GUI_* flags (8 bytes), then the
+active window, the focus, the capture, the menu's owner, the window being moved
+or sized and the caret's window (8 bytes each), and the caret's RECT at 56.
+
+Private message `0x7FFF_000D` (POWER) goes to a window's thread, with the place
+of a registered power setting in user32's list as wParam; user32 takes it and
+sends the setting's value in a WM_POWERBROADCAST. Bit 31 of LB_DIR's and
+CB_DIR's wParam is user32's own: the path at lParam is a process-heap block that
+the list box frees, which lets DlgDirList post the message.

@@ -16,6 +16,7 @@ use nt_types::{Ptr, SPtr};
 
 use crate::imports::{self as k, HeapBlock, ProcessHeap};
 use crate::ptr::{self, GuestPtr};
+use crate::query::note;
 use crate::station::own_window;
 use crate::{call, call_e, focus, state};
 
@@ -170,39 +171,29 @@ nt_types::abi_struct! {
     }
 }
 
-/// What windows asked for.
-struct Table {
-    /// RegisterTouchWindow's windows and their `TWF_*` flags.
-    touch: Vec<(u64, u32), ProcessHeap>,
-    /// SetGestureConfig's settings.
-    gestures: Vec<(u64, GestureConfig), ProcessHeap>,
+/// SetGestureConfig's settings by window.
+type Gestures = Vec<(u64, GestureConfig), ProcessHeap>;
+
+static GESTURES: SpinLock<Option<Gestures>> = SpinLock::new(None);
+
+fn gestures<R>(f: impl FnOnce(&mut Gestures) -> R) -> R {
+    GESTURES.with(|t| f(t.get_or_insert_with(|| Vec::new_in(ProcessHeap::new()))))
 }
 
-static TABLE: SpinLock<Option<Table>> = SpinLock::new(None);
-
-fn table<R>(f: impl FnOnce(&mut Table) -> R) -> R {
-    TABLE.with(|t| {
-        let empty = || Table { touch: Vec::new_in(ProcessHeap::new()), gestures: Vec::new_in(ProcessHeap::new()) };
-        f(t.get_or_insert_with(empty))
-    })
-}
+/// The bit of [`note::TOUCH`] beside the `TWF_*` flags.
+const REGISTERED: u32 = 1 << 31;
 
 /// Window `hwnd` is registered for touch.
 pub(crate) fn touch_registered(hwnd: u64, flags: u32) -> Result<(), u32> {
-    table(|t| {
-        t.touch.retain(|w| w.0 != hwnd);
-        t.touch.try_reserve(1).map_err(|_| ERROR_NOT_ENOUGH_MEMORY)?;
-        t.touch.push((hwnd, flags));
-        Ok(())
-    })
+    match note(hwnd, op::note::TOUCH, u32::MAX, flags | REGISTERED) {
+        (_, 0) => Ok(()),
+        (_, e) => Err(e),
+    }
 }
 
 /// Window `hwnd` is being destroyed.
 pub(crate) fn destroyed(hwnd: u64) {
-    table(|t| {
-        t.touch.retain(|w| w.0 != hwnd);
-        t.gestures.retain(|g| g.0 != hwnd);
-    });
+    gestures(|t| t.retain(|g| g.0 != hwnd));
 }
 
 /// `BOOL UnregisterTouchWindow(HWND)`: TRUE for a window that was not
@@ -217,7 +208,7 @@ pub extern "system" fn UnregisterTouchWindow(hwnd: SPtr) -> u32 {
     if call_e(op::QUERY, &[hwnd, q::THREAD]).0 as u32 != k::GetCurrentThreadId() {
         return fail(ERROR_ACCESS_DENIED);
     }
-    table(|t| t.touch.retain(|w| w.0 != hwnd));
+    note(hwnd, op::note::TOUCH, u32::MAX, 0);
     1
 }
 
@@ -229,11 +220,11 @@ pub extern "system" fn IsTouchWindow(hwnd: SPtr, flags: Ptr) -> u32 {
     if let Err(e) = own_window(hwnd) {
         return fail(e);
     }
-    let found = table(|t| t.touch.iter().find(|w| w.0 == hwnd).map(|w| w.1));
+    let (kept, _) = note(hwnd, op::note::TOUCH, 0, 0);
     if flags != 0 {
-        ptr::write_u32(nt_types::wide(flags), found.unwrap_or(0));
+        ptr::write_u32(nt_types::wide(flags), kept & !REGISTERED);
     }
-    u32::from(found.is_some())
+    u32::from(kept & REGISTERED != 0)
 }
 
 // ------------------------------------------------------------ gestures
@@ -289,10 +280,10 @@ fn read_config(p: GuestPtr<GestureConfig>) -> GestureConfig {
 pub extern "system" fn SetGestureConfig(hwnd: SPtr, reserved: u32, count: u32, configs: Ptr, size: u32) -> u32 {
     let hwnd = nt_types::wide_s(hwnd);
     let set = |g: GestureConfig| -> Result<(), u32> {
-        table(|t| {
-            t.gestures.retain(|x| (x.0, x.1.id) != (hwnd, g.id));
-            t.gestures.try_reserve(1).map_err(|_| ERROR_NOT_ENOUGH_MEMORY)?;
-            t.gestures.push((hwnd, g));
+        gestures(|t| {
+            t.retain(|x| (x.0, x.1.id) != (hwnd, g.id));
+            t.try_reserve(1).map_err(|_| ERROR_NOT_ENOUGH_MEMORY)?;
+            t.push((hwnd, g));
             Ok(())
         })
     };
@@ -347,7 +338,7 @@ pub extern "system" fn GetGestureConfig(
             if !(GID_ZOOM..=GID_PRESSANDTAP).contains(&id) {
                 return Err(ERROR_INVALID_PARAMETER);
             }
-            let own = |h: u64| table(|t| t.gestures.iter().find(|g| (g.0, g.1.id) == (h, id)).map(|g| g.1));
+            let own = |h: u64| gestures(|t| t.iter().find(|g| (g.0, g.1.id) == (h, id)).map(|g| g.1));
             let mut h = hwnd;
             let mut found = own(h);
             while found.is_none() && flags & GCF_INCLUDE_ANCESTORS != 0 {

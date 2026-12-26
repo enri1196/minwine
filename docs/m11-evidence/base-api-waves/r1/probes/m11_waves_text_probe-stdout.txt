@@ -1,0 +1,1436 @@
+[calls]
+GetCalendarDaysInMonth(cal, year, month, era): 0 error 87
+GetCalendarDaysInMonth(cal, era, year, month): 0 error 87
+GetCalendarDaysInMonth(cal, year, month, era 0): 0 error 87
+GetCalendarDaysInMonth(Hebrew, year, month, era): 0 error 288
+GetCalendarDaysInMonth(Japanese, year, month, era 5): 31 error 0
+GetCalendarDaysInMonth(month 13): 0 error 87
+GetCalendarMonthsInYear(Hebrew, year, era): 13 error 0
+GetCalendarMonthsInYear(Hebrew, era, year): 0 error 87
+GetCalendarMonthsInYear(cal, year, era): 12 error 12345
+IsCalendarLeapYear(cal, year, era): 1 error 0
+IsCalendarLeapYear(cal, era, year): 0 error 87
+IsCalendarLeapMonth(Hebrew, year, month 6, era): 0 error 288
+IsCalendarLeapMonth(Hebrew, year, month 7, era): 0 error 288
+IsCalendarLeapMonth(Hebrew, era, year, month 6): 0 error 87
+IsCalendarLeapDay(cal, year, month, day, era): 0 error 87
+IsCalendarLeapDay(cal, era, year, month, day): 0 error 87
+IsCalendarLeapDay(the 28th): 0 error 87
+IsCalendarLeapDay(Hebrew, month 6, the 30th): 0 error 288
+IsCalendarLeapDay(Hijri, month 12, the 30th): 0 error 87
+ConvertNLSDayOfWeekToWin32DayOfWeek(0): 1 error 12345
+ConvertNLSDayOfWeekToWin32DayOfWeek(6): 0 error 12345
+ConvertNLSDayOfWeekToWin32DayOfWeek(7): -1 error 87
+CompareCalendarDates(28 February, 2 March): 1 error 0 gives -1, the other way: 1 error 0 gives 1, same day, other hour: 1 error 0 gives 0, the same day in the Hebrew calendar: 0 error 87 gives 777, without a result: 0 error 87
+GetCalendarDifferenceInDays(28 February, 2 March): 1 error 0 gives 3, the other way: 1 error 0 gives -3, same day, other hour: 1 error 0 gives 0, the same day in the Hebrew calendar: 0 error 87 gives 777, without a result: 0 error 87
+[shlwapi]
+StrNCatA of "cdefg" to "ab", -1: "ab<0>~~~~~~~" returns it 1
+StrCatBuffA of "cdefg" to "ab", -1: "ab<0>~~~~~~~" returns it 1
+StrNCatW of "cdefg" to "ab", -1: "ab<0>~~~~~~~" returns it 1
+StrCatBuffW of "cdefg" to "ab", -1: "ab<0>~~~~~~~" returns it 1
+StrCpyNW of "cdefg" to "ab", -1: "ab<0>~~~~~~~" returns it 1
+StrNCatA of "cdefg" to "ab", 0: "ab<0>~~~~~~~" returns it 1
+StrCatBuffA of "cdefg" to "ab", 0: "ab<0>~~~~~~~" returns it 1
+missing StrCpyNA
+missing StrNCpyA
+StrNCatW of "cdefg" to "ab", 0: "ab<0>~~~~~~~" returns it 1
+StrCatBuffW of "cdefg" to "ab", 0: "ab<0>~~~~~~~" returns it 1
+StrCpyNW of "cdefg" to "ab", 0: "ab<0>~~~~~~~" returns it 1
+missing StrNCpyW
+StrNCatA of "cdefg" to "ab", 1: "ab<0>~~~~~~~" returns it 1
+StrCatBuffA of "cdefg" to "ab", 1: "ab<0>~~~~~~~" returns it 1
+StrNCatW of "cdefg" to "ab", 1: "ab<0>~~~~~~~" returns it 1
+StrCatBuffW of "cdefg" to "ab", 1: "ab<0>~~~~~~~" returns it 1
+StrCpyNW of "cdefg" to "ab", 1: "<0>b<0>~~~~~~~" returns it 1
+StrNCatA of "cdefg" to "ab", 2: "abc<0>~~~~~~" returns it 1
+StrCatBuffA of "cdefg" to "ab", 2: "ab<0>~~~~~~~" returns it 1
+StrNCatW of "cdefg" to "ab", 2: "abc<0>~~~~~~" returns it 1
+StrCatBuffW of "cdefg" to "ab", 2: "ab<0>~~~~~~~" returns it 1
+StrCpyNW of "cdefg" to "ab", 2: "c<0><0>~~~~~~~" returns it 1
+StrNCatA of "cdefg" to "ab", 3: "abcd<0>~~~~~" returns it 1
+StrCatBuffA of "cdefg" to "ab", 3: "ab<0>~~~~~~~" returns it 1
+StrNCatW of "cdefg" to "ab", 3: "abcd<0>~~~~~" returns it 1
+StrCatBuffW of "cdefg" to "ab", 3: "ab<0>~~~~~~~" returns it 1
+StrCpyNW of "cdefg" to "ab", 3: "cd<0>~~~~~~~" returns it 1
+StrNCatA of "cdefg" to "ab", 4: "abcde<0>~~~~" returns it 1
+StrCatBuffA of "cdefg" to "ab", 4: "abc<0>~~~~~~" returns it 1
+StrNCatW of "cdefg" to "ab", 4: "abcde<0>~~~~" returns it 1
+StrCatBuffW of "cdefg" to "ab", 4: "abc<0>~~~~~~" returns it 1
+StrCpyNW of "cdefg" to "ab", 4: "cde<0>~~~~~~" returns it 1
+StrNCatA of "cdefg" to "ab", 5: "abcdef<0>~~~" returns it 1
+StrCatBuffA of "cdefg" to "ab", 5: "abcd<0>~~~~~" returns it 1
+StrNCatW of "cdefg" to "ab", 5: "abcdef<0>~~~" returns it 1
+StrCatBuffW of "cdefg" to "ab", 5: "abcd<0>~~~~~" returns it 1
+StrCpyNW of "cdefg" to "ab", 5: "cdef<0>~~~~~" returns it 1
+StrNCatA of "cdefg" to "ab", 6: "abcdefg<0>~~" returns it 1
+StrCatBuffA of "cdefg" to "ab", 6: "abcde<0>~~~~" returns it 1
+StrNCatW of "cdefg" to "ab", 6: "abcdefg<0>~~" returns it 1
+StrCatBuffW of "cdefg" to "ab", 6: "abcde<0>~~~~" returns it 1
+StrCpyNW of "cdefg" to "ab", 6: "cdefg<0>~~~~" returns it 1
+StrNCatA of "cdefg" to "ab", 7: "abcdefg<0>~~" returns it 1
+StrCatBuffA of "cdefg" to "ab", 7: "abcdef<0>~~~" returns it 1
+StrNCatW of "cdefg" to "ab", 7: "abcdefg<0>~~" returns it 1
+StrCatBuffW of "cdefg" to "ab", 7: "abcdef<0>~~~" returns it 1
+StrCpyNW of "cdefg" to "ab", 7: "cdefg<0>~~~~" returns it 1
+StrNCatA of "cdefg" to "ab", 8: "abcdefg<0>~~" returns it 1
+StrCatBuffA of "cdefg" to "ab", 8: "abcdefg<0>~~" returns it 1
+StrNCatW of "cdefg" to "ab", 8: "abcdefg<0>~~" returns it 1
+StrCatBuffW of "cdefg" to "ab", 8: "abcdefg<0>~~" returns it 1
+StrCpyNW of "cdefg" to "ab", 8: "cdefg<0>~~~~" returns it 1
+StrCatChainW, room 6 at 0: : 5 error 12345"cdefg<0>~~~~"
+StrCatChainW, room 6 at 1: : 5 error 12345"acdef<0>~~~~"
+StrCatChainW, room 6 at 2: : 5 error 12345"abcde<0>~~~~"
+StrCatChainW, room 6 at 3: : 5 error 12345"ab<0>cd<0>~~~~"
+StrCatChainW, room 6 at 4: : 5 error 12345"ab<0>~c<0>~~~~"
+StrCatChainW, room 6 at 5: : 5 error 12345"ab<0>~~<0>~~~~"
+StrCatChainW, room 6 at 6: : 5 error 12345"ab<0>~~<0>~~~~"
+StrCatChainW, room 6 at 7: : 7 error 12345"ab<0>~~~~~~~"
+StrCatChainW, room 6 at 8: : 8 error 12345"ab<0>~~~~~~~"
+StrCatChainW, room 6 at 9: : 9 error 12345"ab<0>~~~~~~~"
+[shell]
+StrNCatA, room for 4, count 1: "ab<0><0>"
+StrNCatA, room for 4, count 2: "abc<0>"
+StrNCatA, room for 4, count 3: exception c0000005 "abcd"
+StrNCatA, room for 4, count 4: exception c0000005 "abcd"
+StrNCatA, room for 4, count 5: exception c0000005 "abcd"
+StrNCatA, room for 5, count 1: "ab<0><0><0>"
+StrNCatA, room for 5, count 2: "abc<0><0>"
+StrNCatA, room for 5, count 3: "abcd<0>"
+StrNCatA, room for 5, count 4: exception c0000005 "abcde"
+StrNCatA, room for 5, count 5: exception c0000005 "abcde"
+StrNCatW, room for 4, count 1: "ab<0><0>"
+StrNCatW, room for 4, count 2: "abc<0>"
+StrNCatW, room for 4, count 3: exception c0000005 "abcd"
+StrNCatW, room for 4, count 4: exception c0000005 "abcd"
+StrNCatW, room for 4, count 5: exception c0000005 "abcd"
+StrNCatW, room for 5, count 1: "ab<0><0><0>"
+StrNCatW, room for 5, count 2: "abc<0><0>"
+StrNCatW, room for 5, count 3: "abcd<0>"
+StrNCatW, room for 5, count 4: exception c0000005 "abcde"
+StrNCatW, room for 5, count 5: exception c0000005 "abcde"
+StrCatBuffA, room for 4, count 1: "ab<0><0>"
+StrCatBuffA, room for 4, count 2: "ab<0><0>"
+StrCatBuffA, room for 4, count 3: "ab<0><0>"
+StrCatBuffA, room for 4, count 4: "abc<0>"
+StrCatBuffA, room for 4, count 5: exception c0000005 "abcd"
+StrCatBuffA, room for 5, count 1: "ab<0><0><0>"
+StrCatBuffA, room for 5, count 2: "ab<0><0><0>"
+StrCatBuffA, room for 5, count 3: "ab<0><0><0>"
+StrCatBuffA, room for 5, count 4: "abc<0><0>"
+StrCatBuffA, room for 5, count 5: "abcd<0>"
+StrCatBuffW, room for 4, count 1: "ab<0><0>"
+StrCatBuffW, room for 4, count 2: "ab<0><0>"
+StrCatBuffW, room for 4, count 3: "ab<0><0>"
+StrCatBuffW, room for 4, count 4: "abc<0>"
+StrCatBuffW, room for 4, count 5: exception c0000005 "abcd"
+StrCatBuffW, room for 5, count 1: "ab<0><0><0>"
+StrCatBuffW, room for 5, count 2: "ab<0><0><0>"
+StrCatBuffW, room for 5, count 3: "ab<0><0><0>"
+StrCatBuffW, room for 5, count 4: "abc<0><0>"
+StrCatBuffW, room for 5, count 5: "abcd<0>"
+StrCpyNW, room for 4, count 1: "<0>b<0><0>"
+StrCpyNW, room for 4, count 2: "c<0><0><0>"
+StrCpyNW, room for 4, count 3: "cd<0><0>"
+StrCpyNW, room for 4, count 4: "cde<0>"
+StrCpyNW, room for 4, count 5: exception c0000005 "cdef"
+StrCpyNW, room for 5, count 1: "<0>b<0><0><0>"
+StrCpyNW, room for 5, count 2: "c<0><0><0><0>"
+StrCpyNW, room for 5, count 3: "cd<0><0><0>"
+StrCpyNW, room for 5, count 4: "cde<0><0>"
+StrCpyNW, room for 5, count 5: "cdef<0>"
+0: ByteSizeW "0 bytes" 64A "0 bytes" A "0 bytes" KBSizeW "0 KB" KBSizeA "0 KB" Ex 1 0 "0 bytes" Ex 2 0 "0 bytes"
+1: ByteSizeW "1 bytes" 64A "1 bytes" A "1 bytes" KBSizeW "1 KB" KBSizeA "1 KB" Ex 1 0 "1 bytes" Ex 2 0 "1 bytes"
+999: ByteSizeW "999 bytes" 64A "999 bytes" A "999 bytes" KBSizeW "1 KB" KBSizeA "1 KB" Ex 1 0 "999 bytes" Ex 2 0 "999 bytes"
+1000: ByteSizeW "1000 bytes" 64A "1000 bytes" A "1000 bytes" KBSizeW "1 KB" KBSizeA "1 KB" Ex 1 0 "1000 bytes" Ex 2 0 "1000 bytes"
+1001: ByteSizeW "1001 bytes" 64A "1001 bytes" A "1001 bytes" KBSizeW "1 KB" KBSizeA "1 KB" Ex 1 0 "1001 bytes" Ex 2 0 "1001 bytes"
+1023: ByteSizeW "1023 bytes" 64A "1023 bytes" A "1023 bytes" KBSizeW "1 KB" KBSizeA "1 KB" Ex 1 0 "1023 bytes" Ex 2 0 "1023 bytes"
+1024: ByteSizeW "1.00 KB" 64A "1.00 KB" A "1.00 KB" KBSizeW "1 KB" KBSizeA "1 KB" Ex 1 0 "1.00 KB" Ex 2 0 "1.00 KB"
+1025: ByteSizeW "1.00 KB" 64A "1.00 KB" A "1.00 KB" KBSizeW "2 KB" KBSizeA "2 KB" Ex 1 0 "1.00 KB" Ex 2 0 "1.00 KB"
+10239: ByteSizeW "9.99 KB" 64A "9.99 KB" A "9.99 KB" KBSizeW "10 KB" KBSizeA "10 KB" Ex 1 0 "10.0 KB" Ex 2 0 "9.99 KB"
+10240: ByteSizeW "10.0 KB" 64A "10.0 KB" A "10.0 KB" KBSizeW "10 KB" KBSizeA "10 KB" Ex 1 0 "10.0 KB" Ex 2 0 "10.0 KB"
+102399: ByteSizeW "99.9 KB" 64A "99.9 KB" A "99.9 KB" KBSizeW "100 KB" KBSizeA "100 KB" Ex 1 0 "100 KB" Ex 2 0 "99.9 KB"
+102400: ByteSizeW "100 KB" 64A "100 KB" A "100 KB" KBSizeW "100 KB" KBSizeA "100 KB" Ex 1 0 "100 KB" Ex 2 0 "100 KB"
+1024000: ByteSizeW "0.97 MB" 64A "0.97 MB" A "0.97 MB" KBSizeW "1,000 KB" KBSizeA "1,000 KB" Ex 1 0 "0.98 MB" Ex 2 0 "0.97 MB"
+1023999: ByteSizeW "999 KB" 64A "999 KB" A "999 KB" KBSizeW "1,000 KB" KBSizeA "1,000 KB" Ex 1 0 "0.98 MB" Ex 2 0 "999 KB"
+1047552: ByteSizeW "0.99 MB" 64A "0.99 MB" A "0.99 MB" KBSizeW "1,023 KB" KBSizeA "1,023 KB" Ex 1 0 "1.00 MB" Ex 2 0 "0.99 MB"
+1048575: ByteSizeW "0.99 MB" 64A "0.99 MB" A "0.99 MB" KBSizeW "1,024 KB" KBSizeA "1,024 KB" Ex 1 0 "1.00 MB" Ex 2 0 "0.99 MB"
+1048576: ByteSizeW "1.00 MB" 64A "1.00 MB" A "1.00 MB" KBSizeW "1,024 KB" KBSizeA "1,024 KB" Ex 1 0 "1.00 MB" Ex 2 0 "1.00 MB"
+1048576000: ByteSizeW "0.97 GB" 64A "0.97 GB" A "0.97 GB" KBSizeW "1,024,000 KB" KBSizeA "1,024,000 KB" Ex 1 0 "0.98 GB" Ex 2 0 "0.97 GB"
+1048575999: ByteSizeW "999 MB" 64A "999 MB" A "999 MB" KBSizeW "1,024,000 KB" KBSizeA "1,024,000 KB" Ex 1 0 "0.98 GB" Ex 2 0 "999 MB"
+1073741823: ByteSizeW "0.99 GB" 64A "0.99 GB" A "0.99 GB" KBSizeW "1,048,576 KB" KBSizeA "1,048,576 KB" Ex 1 0 "1.00 GB" Ex 2 0 "0.99 GB"
+1073741824000: ByteSizeW "0.97 TB" 64A "0.97 TB" A "0 bytes" KBSizeW "1,048,576,000 KB" KBSizeA "1,048,576,000 KB" Ex 1 0 "0.98 TB" Ex 2 0 "0.97 TB"
+1098437885952: ByteSizeW "0.99 TB" 64A "0.99 TB" A "3.00 GB" KBSizeW "1,072,693,248 KB" KBSizeA "1,072,693,248 KB" Ex 1 0 "1.00 TB" Ex 2 0 "0.99 TB"
+1099511627776: ByteSizeW "1.00 TB" 64A "1.00 TB" A "0 bytes" KBSizeW "1,073,741,824 KB" KBSizeA "1,073,741,824 KB" Ex 1 0 "1.00 TB" Ex 2 0 "1.00 TB"
+1099511627776000: ByteSizeW "0.97 PB" 64A "0.97 PB" A "0 bytes" KBSizeW "1,073,741,824,000 KB" KBSizeA "1,073,741,824,000 KB" Ex 1 0 "0.98 PB" Ex 2 0 "0.97 PB"
+1125899906842624000: ByteSizeW "0.97 EB" 64A "0.97 EB" A "0 bytes" KBSizeW "1,099,511,627,776,000 KB" KBSizeA "1,099,511,627,776,000 KB" Ex 1 0 "0.98 EB" Ex 2 0 "0.97 EB"
+9223372036854775807: ByteSizeW "7.99 EB" 64A "7.99 EB" A "3.99 GB" KBSizeW "(9,007,199,254,740,991) KB" KBSizeA "(9,007,199,254,740,991) KB" Ex 1 0 "8.00 EB" Ex 2 0 "7.99 EB"
+-1: ByteSizeW "-1 bytes" 64A "-1 bytes" A "3.99 GB" KBSizeW "0 KB" KBSizeA "0 KB" Ex 1 0 "16.0 EB" Ex 2 0 "15.9 EB"
+-1000: ByteSizeW "-1000 bytes" 64A "-1000 bytes" A "3.99 GB" KBSizeW "0 KB" KBSizeA "0 KB" Ex 1 0 "16.0 EB" Ex 2 0 "15.9 EB"
+-1024: ByteSizeW "-1024 bytes" 64A "-1024 bytes" A "3.99 GB" KBSizeW "0 KB" KBSizeA "0 KB" Ex 1 0 "16.0 EB" Ex 2 0 "15.9 EB"
+-1048576: ByteSizeW "-1048576 bytes" 64A "-1048576 bytes" A "3.99 GB" KBSizeW "(1,023) KB" KBSizeA "(1,023) KB" Ex 1 0 "16.0 EB" Ex 2 0 "15.9 EB"
+1536: ByteSizeW "1.50 KB" 64A "1.50 KB" A "1.50 KB" KBSizeW "2 KB" KBSizeA "2 KB" Ex 1 0 "1.50 KB" Ex 2 0 "1.50 KB"
+1587: ByteSizeW "1.54 KB" 64A "1.54 KB" A "1.54 KB" KBSizeW "2 KB" KBSizeA "2 KB" Ex 1 0 "1.55 KB" Ex 2 0 "1.54 KB"
+1597: ByteSizeW "1.55 KB" 64A "1.55 KB" A "1.55 KB" KBSizeW "2 KB" KBSizeA "2 KB" Ex 1 0 "1.56 KB" Ex 2 0 "1.55 KB"
+12345678: ByteSizeW "11.7 MB" 64A "11.7 MB" A "11.7 MB" KBSizeW "12,057 KB" KBSizeA "12,057 KB" Ex 1 0 "11.8 MB" Ex 2 0 "11.7 MB"
+UrlCanonicalize http://shop.test/../a, flags 0: : 0 21 "http://shop.test/../a"
+UrlCanonicalize http://shop.test/../a, flags 8000000: : 0 21 "http://shop.test/../a"
+UrlCanonicalize http://shop.test/../a, flags 8000000: : 0 21 "http://shop.test/../a"
+UrlCanonicalize http://shop.test/../a, flags 20000000: : 0 21 "http://shop.test/../a"
+UrlCanonicalize http://shop.test/a/../../b, flags 0: : 0 18 "http://shop.test/b"
+UrlCanonicalize http://shop.test/a/../../b, flags 8000000: : 0 26 "http://shop.test/a/../../b"
+UrlCanonicalize http://shop.test/a/../../b, flags 8000000: : 0 26 "http://shop.test/a/../../b"
+UrlCanonicalize http://shop.test/a/../../b, flags 20000000: : 0 18 "http://shop.test/b"
+UrlCanonicalize http://shop.test/a/./b/.., flags 0: : 0 19 "http://shop.test/a/"
+UrlCanonicalize http://shop.test/a/./b/.., flags 8000000: : 0 25 "http://shop.test/a/./b/.."
+UrlCanonicalize http://shop.test/a/./b/.., flags 8000000: : 0 25 "http://shop.test/a/./b/.."
+UrlCanonicalize http://shop.test/a/./b/.., flags 20000000: : 0 19 "http://shop.test/a/"
+UrlCanonicalize http://shop.test/a/.., flags 0: : 0 17 "http://shop.test/"
+UrlCanonicalize http://shop.test/a/.., flags 8000000: : 0 21 "http://shop.test/a/.."
+UrlCanonicalize http://shop.test/a/.., flags 8000000: : 0 21 "http://shop.test/a/.."
+UrlCanonicalize http://shop.test/a/.., flags 20000000: : 0 17 "http://shop.test/"
+UrlCanonicalize http://shop.test/.., flags 0: : 0 19 "http://shop.test/.."
+UrlCanonicalize http://shop.test/.., flags 8000000: : 0 19 "http://shop.test/.."
+UrlCanonicalize http://shop.test/.., flags 8000000: : 0 19 "http://shop.test/.."
+UrlCanonicalize http://shop.test/.., flags 20000000: : 0 19 "http://shop.test/.."
+UrlCanonicalize http://shop.test/../../a?q=../x#../y, flags 0: : 0 36 "http://shop.test/../../a?q=../x#../y"
+UrlCanonicalize http://shop.test/../../a?q=../x#../y, flags 8000000: : 0 36 "http://shop.test/../../a?q=../x#../y"
+UrlCanonicalize http://shop.test/../../a?q=../x#../y, flags 8000000: : 0 36 "http://shop.test/../../a?q=../x#../y"
+UrlCanonicalize http://shop.test/../../a?q=../x#../y, flags 20000000: : 0 36 "http://shop.test/../../a?q=../x#../y"
+UrlCanonicalize ftp://shop.test/../a, flags 0: : 0 20 "ftp://shop.test/../a"
+UrlCanonicalize ftp://shop.test/../a, flags 8000000: : 0 20 "ftp://shop.test/../a"
+UrlCanonicalize ftp://shop.test/../a, flags 8000000: : 0 20 "ftp://shop.test/../a"
+UrlCanonicalize ftp://shop.test/../a, flags 20000000: : 0 20 "ftp://shop.test/../a"
+UrlCanonicalize file:///c:/../a, flags 0: : 0 15 "file:///c:/../a"
+UrlCanonicalize file:///c:/../a, flags 8000000: : 0 15 "file:///c:/../a"
+UrlCanonicalize file:///c:/../a, flags 8000000: : 0 15 "file:///c:/../a"
+UrlCanonicalize file:///c:/../a, flags 20000000: : 0 15 "file:///c:/../a"
+UrlCanonicalize file:///c:/x/../../a, flags 0: : 0 12 "file:///c:/a"
+UrlCanonicalize file:///c:/x/../../a, flags 8000000: : 0 20 "file:///c:/x/../../a"
+UrlCanonicalize file:///c:/x/../../a, flags 8000000: : 0 20 "file:///c:/x/../../a"
+UrlCanonicalize file:///c:/x/../../a, flags 20000000: : 0 12 "file:///c:/a"
+UrlCanonicalize file://host/share/../../a, flags 0: : 0 13 "file://host/a"
+UrlCanonicalize file://host/share/../../a, flags 8000000: : 0 25 "file://host/share/../../a"
+UrlCanonicalize file://host/share/../../a, flags 8000000: : 0 25 "file://host/share/../../a"
+UrlCanonicalize file://host/share/../../a, flags 20000000: : 0 13 "file://host/a"
+UrlCanonicalize x-own://shop.test/../a, flags 0: : 0 22 "x-own://shop.test/../a"
+UrlCanonicalize x-own://shop.test/../a, flags 8000000: : 0 22 "x-own://shop.test/../a"
+UrlCanonicalize x-own://shop.test/../a, flags 8000000: : 0 22 "x-own://shop.test/../a"
+UrlCanonicalize x-own://shop.test/../a, flags 20000000: : 0 22 "x-own://shop.test/../a"
+UrlCanonicalize ../a, flags 0: : 0 4 "../a"
+UrlCanonicalize ../a, flags 8000000: : 0 4 "../a"
+UrlCanonicalize ../a, flags 8000000: : 0 4 "../a"
+UrlCanonicalize ../a, flags 20000000: : 0 4 "../a"
+UrlCanonicalize /../a, flags 0: : 0 5 "/../a"
+UrlCanonicalize /../a, flags 8000000: : 0 5 "/../a"
+UrlCanonicalize /../a, flags 8000000: : 0 5 "/../a"
+UrlCanonicalize /../a, flags 20000000: : 0 5 "/../a"
+UrlCanonicalize http:../a, flags 0: : 0 6 "http:a"
+UrlCanonicalize http:../a, flags 8000000: : 0 9 "http:../a"
+UrlCanonicalize http:../a, flags 8000000: : 0 9 "http:../a"
+UrlCanonicalize http:../a, flags 20000000: : 0 6 "http:a"
+UrlCanonicalize http:x, flags 0: : 0 6 "http:x"
+UrlCanonicalize http:x, flags 8000000: : 0 6 "http:x"
+UrlCanonicalize http:x, flags 8000000: : 0 6 "http:x"
+UrlCanonicalize http:x, flags 20000000: : 0 6 "http:x"
+UrlCanonicalize HTTP://SHOP.test/A b, flags 0: : 0 20 "http://shop.test/A b"
+UrlCanonicalize HTTP://SHOP.test/A b, flags 8000000: : 0 20 "http://shop.test/A b"
+UrlCanonicalize HTTP://SHOP.test/A b, flags 8000000: : 0 20 "http://shop.test/A b"
+UrlCanonicalize HTTP://SHOP.test/A b, flags 20000000: : 0 22 "http://shop.test/A%20b"
+UrlCombine http://shop.test/a/b with "../../../c": : 0 18 "http://shop.test/c"
+UrlCombine http://shop.test/a/b with "../..": : 0 17 "http://shop.test/"
+UrlCombine http://shop.test/a/b/ with "..": : 0 19 "http://shop.test/a/"
+UrlCombine http://shop.test with "../c": : 0 18 "http://shop.test/c"
+UrlCombine http://shop.test/a with "/../c": : 0 21 "http://shop.test/../c"
+UrlCombine http://shop.test/a/b?q#f with "?r": : 0 22 "http://shop.test/a/b?r"
+UrlCombine http://shop.test/a/b?q#f with "#g": : 0 24 "http://shop.test/a/b?q#g"
+UrlCombine http://shop.test/a/b with "": : 0 19 "http://shop.test/a/"
+UrlCombine http://shop.test/a/b with "//other.test/../c": : 0 22 "http://other.test/../c"
+UrlCombine http://shop.test/a/b with "http:c": : 0 20 "http://shop.test/a/c"
+UrlCombine mailto:a with "b": : 0 9 "mailto:ab"
+UrlCombine file:///c:/a/b with "../../../c": : 0 12 "file:///c:/c"
+UrlGetPart 0 of http://shop.test/a, flags 0: : 80070057 64 "~~~"
+UrlGetPart 0 of http://shop.test/a, flags 1: : 80070057 64 "~~~"
+UrlGetPart 1 of http://shop.test/a, flags 0: : 0 4 "http"
+UrlGetPart 1 of http://shop.test/a, flags 1: : 0 4 "http"
+UrlGetPart 2 of http://shop.test/a, flags 0: : 0 9 "shop.test"
+UrlGetPart 2 of http://shop.test/a, flags 1: : 0 14 "http:shop.test"
+UrlGetPart 3 of http://shop.test/a, flags 0: : 80070057 64 "~~~"
+UrlGetPart 3 of http://shop.test/a, flags 1: : 80070057 64 "~~~"
+UrlGetPart 4 of http://shop.test/a, flags 0: : 80070057 64 "~~~"
+UrlGetPart 4 of http://shop.test/a, flags 1: : 80070057 64 "~~~"
+UrlGetPart 5 of http://shop.test/a, flags 0: : 80070057 64 "~~~"
+UrlGetPart 5 of http://shop.test/a, flags 1: : 80070057 64 "~~~"
+UrlGetPart 6 of http://shop.test/a, flags 0: : 1 0 ""
+UrlGetPart 6 of http://shop.test/a, flags 1: : 1 0 ""
+UrlGetPart 7 of http://shop.test/a, flags 0: : 8000ffff 64 "~~~"
+UrlGetPart 7 of http://shop.test/a, flags 1: : 8000ffff 64 "~~~"
+UrlGetPart 0 of http://me:pw@shop.test:81/a?q, flags 0: : 80070057 64 "~~~"
+UrlGetPart 0 of http://me:pw@shop.test:81/a?q, flags 1: : 80070057 64 "~~~"
+UrlGetPart 1 of http://me:pw@shop.test:81/a?q, flags 0: : 0 4 "http"
+UrlGetPart 1 of http://me:pw@shop.test:81/a?q, flags 1: : 0 4 "http"
+UrlGetPart 2 of http://me:pw@shop.test:81/a?q, flags 0: : 0 9 "shop.test"
+UrlGetPart 2 of http://me:pw@shop.test:81/a?q, flags 1: : 0 14 "http:shop.test"
+UrlGetPart 3 of http://me:pw@shop.test:81/a?q, flags 0: : 0 2 "me"
+UrlGetPart 3 of http://me:pw@shop.test:81/a?q, flags 1: : 0 7 "http:me"
+UrlGetPart 4 of http://me:pw@shop.test:81/a?q, flags 0: : 0 2 "pw"
+UrlGetPart 4 of http://me:pw@shop.test:81/a?q, flags 1: : 0 7 "http:pw"
+UrlGetPart 5 of http://me:pw@shop.test:81/a?q, flags 0: : 0 2 "81"
+UrlGetPart 5 of http://me:pw@shop.test:81/a?q, flags 1: : 0 7 "http:81"
+UrlGetPart 6 of http://me:pw@shop.test:81/a?q, flags 0: : 0 1 "q"
+UrlGetPart 6 of http://me:pw@shop.test:81/a?q, flags 1: : 0 1 "q"
+UrlGetPart 7 of http://me:pw@shop.test:81/a?q, flags 0: : 8000ffff 64 "~~~"
+UrlGetPart 7 of http://me:pw@shop.test:81/a?q, flags 1: : 8000ffff 64 "~~~"
+UrlGetPart 0 of http://:81/, flags 0: : 80070057 64 "~~~"
+UrlGetPart 0 of http://:81/, flags 1: : 80070057 64 "~~~"
+UrlGetPart 1 of http://:81/, flags 0: : 0 4 "http"
+UrlGetPart 1 of http://:81/, flags 1: : 0 4 "http"
+UrlGetPart 2 of http://:81/, flags 0: : 1 0 ""
+UrlGetPart 2 of http://:81/, flags 1: : 0 5 "http:"
+UrlGetPart 3 of http://:81/, flags 0: : 80070057 64 "~~~"
+UrlGetPart 3 of http://:81/, flags 1: : 80070057 64 "~~~"
+UrlGetPart 4 of http://:81/, flags 0: : 80070057 64 "~~~"
+UrlGetPart 4 of http://:81/, flags 1: : 80070057 64 "~~~"
+UrlGetPart 5 of http://:81/, flags 0: : 0 2 "81"
+UrlGetPart 5 of http://:81/, flags 1: : 0 7 "http:81"
+UrlGetPart 6 of http://:81/, flags 0: : 1 0 ""
+UrlGetPart 6 of http://:81/, flags 1: : 1 0 ""
+UrlGetPart 7 of http://:81/, flags 0: : 8000ffff 64 "~~~"
+UrlGetPart 7 of http://:81/, flags 1: : 8000ffff 64 "~~~"
+UrlGetPart 0 of http:x, flags 0: : 80070057 64 "~~~"
+UrlGetPart 0 of http:x, flags 1: : 80070057 64 "~~~"
+UrlGetPart 1 of http:x, flags 0: : 0 4 "http"
+UrlGetPart 1 of http:x, flags 1: : 0 4 "http"
+UrlGetPart 2 of http:x, flags 0: : 80004005 64 "~~~"
+UrlGetPart 2 of http:x, flags 1: : 80004005 64 "~~~"
+UrlGetPart 3 of http:x, flags 0: : 80004005 64 "~~~"
+UrlGetPart 3 of http:x, flags 1: : 80004005 64 "~~~"
+UrlGetPart 4 of http:x, flags 0: : 80004005 64 "~~~"
+UrlGetPart 4 of http:x, flags 1: : 80004005 64 "~~~"
+UrlGetPart 5 of http:x, flags 0: : 80004005 64 "~~~"
+UrlGetPart 5 of http:x, flags 1: : 80004005 64 "~~~"
+UrlGetPart 6 of http:x, flags 0: : 1 0 ""
+UrlGetPart 6 of http:x, flags 1: : 1 0 ""
+UrlGetPart 7 of http:x, flags 0: : 8000ffff 64 "~~~"
+UrlGetPart 7 of http:x, flags 1: : 8000ffff 64 "~~~"
+UrlGetPart 0 of file:///c:/a, flags 0: : 80070057 64 "~~~"
+UrlGetPart 0 of file:///c:/a, flags 1: : 80070057 64 "~~~"
+UrlGetPart 1 of file:///c:/a, flags 0: : 0 4 "file"
+UrlGetPart 1 of file:///c:/a, flags 1: : 0 4 "file"
+UrlGetPart 2 of file:///c:/a, flags 0: : 1 0 ""
+UrlGetPart 2 of file:///c:/a, flags 1: : 1 0 ""
+UrlGetPart 3 of file:///c:/a, flags 0: : 80004005 64 "~~~"
+UrlGetPart 3 of file:///c:/a, flags 1: : 80004005 64 "~~~"
+UrlGetPart 4 of file:///c:/a, flags 0: : 80004005 64 "~~~"
+UrlGetPart 4 of file:///c:/a, flags 1: : 80004005 64 "~~~"
+UrlGetPart 5 of file:///c:/a, flags 0: : 80004005 64 "~~~"
+UrlGetPart 5 of file:///c:/a, flags 1: : 80004005 64 "~~~"
+UrlGetPart 6 of file:///c:/a, flags 0: : 1 0 ""
+UrlGetPart 6 of file:///c:/a, flags 1: : 1 0 ""
+UrlGetPart 7 of file:///c:/a, flags 0: : 8000ffff 64 "~~~"
+UrlGetPart 7 of file:///c:/a, flags 1: : 8000ffff 64 "~~~"
+UrlGetPart 0 of mailto:a@b, flags 0: : 80070057 64 "~~~"
+UrlGetPart 0 of mailto:a@b, flags 1: : 80070057 64 "~~~"
+UrlGetPart 1 of mailto:a@b, flags 0: : 0 6 "mailto"
+UrlGetPart 1 of mailto:a@b, flags 1: : 0 6 "mailto"
+UrlGetPart 2 of mailto:a@b, flags 0: : 80004005 64 "~~~"
+UrlGetPart 2 of mailto:a@b, flags 1: : 80004005 64 "~~~"
+UrlGetPart 3 of mailto:a@b, flags 0: : 80004005 64 "~~~"
+UrlGetPart 3 of mailto:a@b, flags 1: : 80004005 64 "~~~"
+UrlGetPart 4 of mailto:a@b, flags 0: : 80004005 64 "~~~"
+UrlGetPart 4 of mailto:a@b, flags 1: : 80004005 64 "~~~"
+UrlGetPart 5 of mailto:a@b, flags 0: : 80004005 64 "~~~"
+UrlGetPart 5 of mailto:a@b, flags 1: : 80004005 64 "~~~"
+UrlGetPart 6 of mailto:a@b, flags 0: : 1 0 ""
+UrlGetPart 6 of mailto:a@b, flags 1: : 1 0 ""
+UrlGetPart 7 of mailto:a@b, flags 0: : 8000ffff 64 "~~~"
+UrlGetPart 7 of mailto:a@b, flags 1: : 8000ffff 64 "~~~"
+UrlGetPart 0 of a/b, flags 0: : 80070057 64 "~~~"
+UrlGetPart 0 of a/b, flags 1: : 80070057 64 "~~~"
+UrlGetPart 1 of a/b, flags 0: : 1 0 ""
+UrlGetPart 1 of a/b, flags 1: : 1 0 ""
+UrlGetPart 2 of a/b, flags 0: : 80004005 64 "~~~"
+UrlGetPart 2 of a/b, flags 1: : 80004005 64 "~~~"
+UrlGetPart 3 of a/b, flags 0: : 80004005 64 "~~~"
+UrlGetPart 3 of a/b, flags 1: : 80004005 64 "~~~"
+UrlGetPart 4 of a/b, flags 0: : 80004005 64 "~~~"
+UrlGetPart 4 of a/b, flags 1: : 80004005 64 "~~~"
+UrlGetPart 5 of a/b, flags 0: : 80004005 64 "~~~"
+UrlGetPart 5 of a/b, flags 1: : 80004005 64 "~~~"
+UrlGetPart 6 of a/b, flags 0: : 1 0 ""
+UrlGetPart 6 of a/b, flags 1: : 1 0 ""
+UrlGetPart 7 of a/b, flags 0: : 8000ffff 64 "~~~"
+UrlGetPart 7 of a/b, flags 1: : 8000ffff 64 "~~~"
+UrlGetPart 0 of ?q, flags 0: : 80070057 64 "~~~"
+UrlGetPart 0 of ?q, flags 1: : 80070057 64 "~~~"
+UrlGetPart 1 of ?q, flags 0: : 1 0 ""
+UrlGetPart 1 of ?q, flags 1: : 1 0 ""
+UrlGetPart 2 of ?q, flags 0: : 80004005 64 "~~~"
+UrlGetPart 2 of ?q, flags 1: : 80004005 64 "~~~"
+UrlGetPart 3 of ?q, flags 0: : 80004005 64 "~~~"
+UrlGetPart 3 of ?q, flags 1: : 80004005 64 "~~~"
+UrlGetPart 4 of ?q, flags 0: : 80004005 64 "~~~"
+UrlGetPart 4 of ?q, flags 1: : 80004005 64 "~~~"
+UrlGetPart 5 of ?q, flags 0: : 80004005 64 "~~~"
+UrlGetPart 5 of ?q, flags 1: : 80004005 64 "~~~"
+UrlGetPart 6 of ?q, flags 0: : 0 1 "q"
+UrlGetPart 6 of ?q, flags 1: : 0 1 "q"
+UrlGetPart 7 of ?q, flags 0: : 8000ffff 64 "~~~"
+UrlGetPart 7 of ?q, flags 1: : 8000ffff 64 "~~~"
+UrlGetPart 0 of http://shop.test/a?, flags 0: : 80070057 64 "~~~"
+UrlGetPart 0 of http://shop.test/a?, flags 1: : 80070057 64 "~~~"
+UrlGetPart 1 of http://shop.test/a?, flags 0: : 0 4 "http"
+UrlGetPart 1 of http://shop.test/a?, flags 1: : 0 4 "http"
+UrlGetPart 2 of http://shop.test/a?, flags 0: : 0 9 "shop.test"
+UrlGetPart 2 of http://shop.test/a?, flags 1: : 0 14 "http:shop.test"
+UrlGetPart 3 of http://shop.test/a?, flags 0: : 80070057 64 "~~~"
+UrlGetPart 3 of http://shop.test/a?, flags 1: : 80070057 64 "~~~"
+UrlGetPart 4 of http://shop.test/a?, flags 0: : 80070057 64 "~~~"
+UrlGetPart 4 of http://shop.test/a?, flags 1: : 80070057 64 "~~~"
+UrlGetPart 5 of http://shop.test/a?, flags 0: : 80070057 64 "~~~"
+UrlGetPart 5 of http://shop.test/a?, flags 1: : 80070057 64 "~~~"
+UrlGetPart 6 of http://shop.test/a?, flags 0: : 1 0 ""
+UrlGetPart 6 of http://shop.test/a?, flags 1: : 1 0 ""
+UrlGetPart 7 of http://shop.test/a?, flags 0: : 8000ffff 64 "~~~"
+UrlGetPart 7 of http://shop.test/a?, flags 1: : 8000ffff 64 "~~~"
+"http:x": UrlIsOpaque 0, UrlIs 1 0 0 0 0 0 0 0 0
+"http://x": UrlIsOpaque 0, UrlIs 1 0 0 0 0 1 0 0 0
+"mailto:a": UrlIsOpaque 1, UrlIs 1 1 0 0 0 0 0 0 0
+"news:a": UrlIsOpaque 0, UrlIs 1 0 0 0 0 0 0 0 0
+"x-own:a": UrlIsOpaque 0, UrlIs 1 0 0 0 0 0 0 0 0
+"file:a": UrlIsOpaque 0, UrlIs 1 0 0 1 0 0 0 0 0
+"about:blank": UrlIsOpaque 1, UrlIs 1 1 4 0 0 0 0 0 0
+"javascript:a": UrlIsOpaque 1, UrlIs 1 1 4 0 0 0 0 0 0
+"a": UrlIsOpaque 0, UrlIs 0 0 0 0 0 0 0 0 0
+"": UrlIsOpaque 0, UrlIs 0 0 0 0 0 0 0 0 0
+StrRStrI of bC in abcABCabc, last -1: 7
+StrRStrI of bC in abcABCabc, last 0: -1
+StrRStrI of bC in abcABCabc, last 1: -1
+StrRStrI of bC in abcABCabc, last 2: 1
+StrRStrI of bC in abcABCabc, last 3: 1
+StrRStrI of bC in abcABCabc, last 4: 1
+StrRStrI of bC in abcABCabc, last 5: 4
+StrRStrI of bC in abcABCabc, last 6: 4
+StrRStrI of bC in abcABCabc, last 7: 4
+StrRStrI of bC in abcABCabc, last 8: 7
+StrRStrI of bC in abcABCabc, last 9: 7
+StrFromTimeInterval 0: 0 "" 6 " 0 sec" 6 " 0 sec" 6 " 0 sec" 6 " 0 sec" 6 " 0 sec" 6 " 0 sec" 6 " 0 sec"
+StrFromTimeInterval 1: 0 "" 6 " 0 sec" 6 " 0 sec" 6 " 0 sec" 6 " 0 sec" 6 " 0 sec" 6 " 0 sec" 6 " 0 sec"
+StrFromTimeInterval 499: 0 "" 6 " 0 sec" 6 " 0 sec" 6 " 0 sec" 6 " 0 sec" 6 " 0 sec" 6 " 0 sec" 6 " 0 sec"
+StrFromTimeInterval 500: 0 "" 6 " 1 sec" 6 " 1 sec" 6 " 1 sec" 6 " 1 sec" 6 " 1 sec" 6 " 1 sec" 6 " 1 sec"
+StrFromTimeInterval 999: 0 "" 6 " 1 sec" 6 " 1 sec" 6 " 1 sec" 6 " 1 sec" 6 " 1 sec" 6 " 1 sec" 6 " 1 sec"
+StrFromTimeInterval 1000: 0 "" 6 " 1 sec" 6 " 1 sec" 6 " 1 sec" 6 " 1 sec" 6 " 1 sec" 6 " 1 sec" 6 " 1 sec"
+StrFromTimeInterval 1499: 0 "" 6 " 1 sec" 6 " 1 sec" 6 " 1 sec" 6 " 1 sec" 6 " 1 sec" 6 " 1 sec" 6 " 1 sec"
+StrFromTimeInterval 1500: 0 "" 6 " 2 sec" 6 " 2 sec" 6 " 2 sec" 6 " 2 sec" 6 " 2 sec" 6 " 2 sec" 6 " 2 sec"
+StrFromTimeInterval 9999: 0 "" 7 " 10 sec" 7 " 10 sec" 7 " 10 sec" 7 " 10 sec" 7 " 10 sec" 7 " 10 sec" 7 " 10 sec"
+StrFromTimeInterval 59499: 0 "" 7 " 50 sec" 7 " 59 sec" 7 " 59 sec" 7 " 59 sec" 7 " 59 sec" 7 " 59 sec" 7 " 59 sec"
+StrFromTimeInterval 59500: 0 "" 6 " 1 min" 12 " 1 min 0 sec" 12 " 1 min 0 sec" 12 " 1 min 0 sec" 12 " 1 min 0 sec" 12 " 1 min 0 sec" 12 " 1 min 0 sec"
+StrFromTimeInterval 59999: 0 "" 6 " 1 min" 12 " 1 min 0 sec" 12 " 1 min 0 sec" 12 " 1 min 0 sec" 12 " 1 min 0 sec" 12 " 1 min 0 sec" 12 " 1 min 0 sec"
+StrFromTimeInterval 60000: 0 "" 6 " 1 min" 12 " 1 min 0 sec" 12 " 1 min 0 sec" 12 " 1 min 0 sec" 12 " 1 min 0 sec" 12 " 1 min 0 sec" 12 " 1 min 0 sec"
+StrFromTimeInterval 61500: 0 "" 6 " 1 min" 12 " 1 min 2 sec" 12 " 1 min 2 sec" 12 " 1 min 2 sec" 12 " 1 min 2 sec" 12 " 1 min 2 sec" 12 " 1 min 2 sec"
+StrFromTimeInterval 3599500: 0 "" 5 " 1 hr" 11 " 1 hr 0 sec" 11 " 1 hr 0 sec" 11 " 1 hr 0 sec" 11 " 1 hr 0 sec" 11 " 1 hr 0 sec" 11 " 1 hr 0 sec"
+StrFromTimeInterval 3599999: 0 "" 5 " 1 hr" 11 " 1 hr 0 sec" 11 " 1 hr 0 sec" 11 " 1 hr 0 sec" 11 " 1 hr 0 sec" 11 " 1 hr 0 sec" 11 " 1 hr 0 sec"
+StrFromTimeInterval 3600000: 0 "" 5 " 1 hr" 11 " 1 hr 0 sec" 11 " 1 hr 0 sec" 11 " 1 hr 0 sec" 11 " 1 hr 0 sec" 11 " 1 hr 0 sec" 11 " 1 hr 0 sec"
+StrFromTimeInterval 3725999: 0 "" 5 " 1 hr" 11 " 1 hr 2 min" 17 " 1 hr 2 min 6 sec" 17 " 1 hr 2 min 6 sec" 17 " 1 hr 2 min 6 sec" 17 " 1 hr 2 min 6 sec" 17 " 1 hr 2 min 6 sec"
+StrFromTimeInterval 86400000: 0 "" 6 " 20 hr" 6 " 24 hr" 12 " 24 hr 0 sec" 12 " 24 hr 0 sec" 12 " 24 hr 0 sec" 12 " 24 hr 0 sec" 12 " 24 hr 0 sec"
+StrFromTimeInterval 4294967295: 0 "" 6 " 0 sec" 6 " 0 sec" 6 " 0 sec" 6 " 0 sec" 6 " 0 sec" 6 " 0 sec" 6 " 0 sec"
+"5": StrToInt 5 5, Ex 0: 1 5, 64 1 5, Ex 1: 1 5, 64 1 5
+" 5": StrToInt 0 0, Ex 0: 1 5, 64 1 5, Ex 1: 1 5, 64 1 5
+"<9>5": StrToInt 0 0, Ex 0: 1 5, 64 1 5, Ex 1: 1 5, 64 1 5
+"<a>5": StrToInt 0 0, Ex 0: 1 5, 64 1 5, Ex 1: 1 5, 64 1 5
+"+5": StrToInt 0 0, Ex 0: 1 5, 64 1 5, Ex 1: 1 5, 64 1 5
+"-5": StrToInt -5 -5, Ex 0: 1 -5, 64 1 -5, Ex 1: 1 -5, 64 1 -5
+" -5": StrToInt 0 0, Ex 0: 1 -5, 64 1 -5, Ex 1: 1 -5, 64 1 -5
+"- 5": StrToInt 0 0, Ex 0: 0 0, 64 0 0, Ex 1: 0 0, 64 0 0
+"+-5": StrToInt 0 0, Ex 0: 0 0, 64 0 0, Ex 1: 0 0, 64 0 0
+"--5": StrToInt 0 0, Ex 0: 0 0, 64 0 0, Ex 1: 0 0, 64 0 0
+"0x1F": StrToInt 0 0, Ex 0: 1 0, 64 1 0, Ex 1: 1 31, 64 1 31
+" 0x1F": StrToInt 0 0, Ex 0: 1 0, 64 1 0, Ex 1: 1 31, 64 1 31
+"-0x1F": StrToInt 0 0, Ex 0: 1 0, 64 1 0, Ex 1: 1 31, 64 1 31
+"+0x1F": StrToInt 0 0, Ex 0: 1 0, 64 1 0, Ex 1: 1 31, 64 1 31
+"0x": StrToInt 0 0, Ex 0: 1 0, 64 1 0, Ex 1: 0 0, 64 0 0
+"0X1f": StrToInt 0 0, Ex 0: 1 0, 64 1 0, Ex 1: 1 31, 64 1 31
+"5x": StrToInt 5 5, Ex 0: 1 5, 64 1 5, Ex 1: 1 5, 64 1 5
+"": StrToInt 0 0, Ex 0: 0 0, 64 0 0, Ex 1: 0 0, 64 0 0
+"x": StrToInt 0 0, Ex 0: 0 0, 64 0 0, Ex 1: 0 0, 64 0 0
+"4294967295": StrToInt -1 -1, Ex 0: 1 -1, 64 1 4294967295, Ex 1: 1 -1, 64 1 4294967295
+"2147483648": StrToInt -2147483648 -2147483648, Ex 0: 1 -2147483648, 64 1 2147483648, Ex 1: 1 -2147483648, 64 1 2147483648
+"99999999999": StrToInt 1215752191 1215752191, Ex 0: 1 1215752191, 64 1 99999999999, Ex 1: 1 1215752191, 64 1 99999999999
+"0xFFFFFFFFF": StrToInt 0 0, Ex 0: 1 0, 64 1 0, Ex 1: 1 -1, 64 1 68719476735
+[unicode]
+ASCII as UTF-16: no tests given: 1 error 12345; each alone 0/0 1/2 1/4 0/0 0/0 0/0 0/0 0/0 0/0 0/0 0/0 0/0 1/1000 0/0 0/0 0/0; ffffffff: 1/1006 ntdll 1/1006; ffff: 1/1006 ntdll 1/1006; f: 1/6 ntdll 1/6; f0: 0/0 ntdll 0/0; f00: 0/0 ntdll 0/0; 0: 0/0 ntdll 0/0
+the same reversed: no tests given: 0 error 12345; each alone 0/0 0/0 0/0 0/0 0/10 0/20 0/40 0/0 0/0 0/0 0/0 0/0 1/1000 0/0 0/0 0/0; ffffffff: 0/1070 ntdll 0/1070; ffff: 0/1070 ntdll 0/1070; f: 0/0 ntdll 0/0; f0: 0/70 ntdll 0/70; f00: 0/0 ntdll 0/0; 0: 0/0 ntdll 0/0
+ASCII: no tests given: 0 error 12345; each alone 0/0 0/0 0/0 0/0 0/0 0/0 0/0 0/0 0/0 0/0 0/0 0/0 0/0 0/0 0/0 0/0; ffffffff: 0/0 ntdll 0/0; ffff: 0/0 ntdll 0/0; f: 0/0 ntdll 0/0; f0: 0/0 ntdll 0/0; f00: 0/0 ntdll 0/0; 0: 0/0 ntdll 0/0
+ASCII, odd: no tests given: 0 error 12345; each alone 0/0 0/0 0/0 0/0 0/0 0/0 0/0 0/0 0/0 0/200 0/0 0/0 0/0 0/0 0/0 0/0; ffffffff: 0/200 ntdll 0/200; ffff: 0/200 ntdll 0/200; f: 0/0 ntdll 0/0; f0: 0/0 ntdll 0/0; f00: 0/200 ntdll 0/200; 0: 0/0 ntdll 0/0
+signature: no tests given: 1 error 12345; each alone 0/0 0/0 0/0 1/8 0/0 0/0 0/0 0/0 0/0 0/0 0/0 0/0 0/0 0/0 0/0 0/0; ffffffff: 1/8 ntdll 1/8; ffff: 1/8 ntdll 1/8; f: 1/8 ntdll 1/8; f0: 0/0 ntdll 0/0; f00: 0/0 ntdll 0/0; 0: 0/0 ntdll 0/0
+reversed signature: no tests given: 0 error 12345; each alone 0/0 0/0 0/0 0/0 0/0 0/0 0/0 0/80 0/100 0/0 0/0 0/0 1/1000 0/0 0/0 0/0; ffffffff: 0/1180 ntdll 0/1180; ffff: 0/1180 ntdll 0/1180; f: 0/0 ntdll 0/0; f0: 0/80 ntdll 0/80; f00: 0/100 ntdll 0/100; 0: 0/0 ntdll 0/0
+signature alone: no tests given: 1 error 12345; each alone 0/0 0/0 0/0 1/8 0/0 0/0 0/0 0/0 0/0 0/0 0/0 0/0 0/0 0/0 0/0 0/0; ffffffff: 1/8 ntdll 1/8; ffff: 1/8 ntdll 1/8; f: 1/8 ntdll 1/8; f0: 0/0 ntdll 0/0; f00: 0/0 ntdll 0/0; 0: 0/0 ntdll 0/0
+with U+FFFF: no tests given: 0 error 12345; each alone 0/0 0/0 0/0 0/0 0/0 0/0 0/0 0/0 0/100 0/0 0/0 0/0 1/1000 0/0 0/0 0/0; ffffffff: 0/1100 ntdll 0/1100; ffff: 0/1100 ntdll 0/1100; f: 0/0 ntdll 0/0; f0: 0/0 ntdll 0/0; f00: 0/100 ntdll 0/100; 0: 0/0 ntdll 0/0
+with U+0000: no tests given: 0 error 12345; each alone 0/0 1/2 0/0 0/0 0/0 0/0 0/0 0/0 0/100 0/0 0/0 0/0 1/1000 0/0 0/0 0/0; ffffffff: 0/1102 ntdll 0/1102; ffff: 0/1102 ntdll 0/1102; f: 1/2 ntdll 1/2; f0: 0/0 ntdll 0/0; f00: 0/100 ntdll 0/100; 0: 0/0 ntdll 0/0
+ends with U+0000: no tests given: 1 error 12345; each alone 1/1 1/2 0/0 0/0 0/0 0/0 0/0 0/0 0/0 0/0 0/0 0/0 1/1000 0/0 0/0 0/0; ffffffff: 1/1003 ntdll 1/1003; ffff: 1/1003 ntdll 1/1003; f: 1/3 ntdll 1/3; f0: 0/0 ntdll 0/0; f00: 0/0 ntdll 0/0; 0: 0/0 ntdll 0/0
+with a line end: no tests given: 1 error 12345; each alone 0/0 1/2 1/4 0/0 0/0 0/0 0/0 0/0 0/0 0/0 0/0 0/0 1/1000 0/0 0/0 0/0; ffffffff: 1/1006 ntdll 1/1006; ffff: 1/1006 ntdll 1/1006; f: 1/6 ntdll 1/6; f0: 0/0 ntdll 0/0; f00: 0/0 ntdll 0/0; 0: 0/0 ntdll 0/0
+with U+0A0D: no tests given: 0 error 12345; each alone 0/0 1/2 0/0 0/0 0/0 0/0 0/0 0/0 0/100 0/0 0/0 0/0 1/1000 0/0 0/0 0/0; ffffffff: 0/1102 ntdll 0/1102; ffff: 0/1102 ntdll 0/1102; f: 1/2 ntdll 1/2; f0: 0/0 ntdll 0/0; f00: 0/100 ntdll 0/100; 0: 0/0 ntdll 0/0
+with U+2028: no tests given: 1 error 12345; each alone 0/0 1/2 0/0 0/0 0/0 0/0 0/0 0/0 0/0 0/0 0/0 0/0 1/1000 0/0 0/0 0/0; ffffffff: 1/1002 ntdll 1/1002; ffff: 1/1002 ntdll 1/1002; f: 1/2 ntdll 1/2; f0: 0/0 ntdll 0/0; f00: 0/0 ntdll 0/0; 0: 0/0 ntdll 0/0
+Cyrillic: no tests given: 1 error 12345; each alone 0/0 1/2 0/0 0/0 0/0 0/0 0/0 0/0 0/0 0/0 0/0 0/0 0/0 0/0 0/0 0/0; ffffffff: 1/2 ntdll 1/2; ffff: 1/2 ntdll 1/2; f: 1/2 ntdll 1/2; f0: 0/0 ntdll 0/0; f00: 0/0 ntdll 0/0; 0: 0/0 ntdll 0/0
+Japanese: no tests given: 1 error 12345; each alone 0/0 1/2 0/0 0/0 0/0 0/0 0/0 0/0 0/0 0/0 0/0 0/0 0/0 0/0 0/0 0/0; ffffffff: 1/2 ntdll 1/2; ffff: 1/2 ntdll 1/2; f: 1/2 ntdll 1/2; f0: 0/0 ntdll 0/0; f00: 0/0 ntdll 0/0; 0: 0/0 ntdll 0/0
+one letter: no tests given: 0 error 12345; each alone 0/5 0/5 0/5 0/5 0/5 0/5 0/5 0/5 0/5 0/5 0/5 0/5 0/5 0/5 0/5 0/5; ffffffff: 0/5 ntdll 0/5; ffff: 0/5 ntdll 0/5; f: 0/5 ntdll 0/5; f0: 0/5 ntdll 0/5; f00: 0/5 ntdll 0/5; 0: 0/5 ntdll 0/5
+one byte: no tests given: 0 error 12345; each alone 0/5 0/5 0/5 0/5 0/5 0/5 0/5 0/5 0/5 0/5 0/5 0/5 0/5 0/5 0/5 0/5; ffffffff: 0/5 ntdll 0/5; ffff: 0/5 ntdll 0/5; f: 0/5 ntdll 0/5; f0: 0/5 ntdll 0/5; f00: 0/5 ntdll 0/5; 0: 0/5 ntdll 0/5
+nothing: no tests given: 0 error 12345; each alone 0/5 0/5 0/5 0/5 0/5 0/5 0/5 0/5 0/5 0/5 0/5 0/5 0/5 0/5 0/5 0/5; ffffffff: 0/5 ntdll 0/5; ffff: 0/5 ntdll 0/5; f: 0/5 ntdll 0/5; f0: 0/5 ntdll 0/5; f00: 0/5 ntdll 0/5; 0: 0/5 ntdll 0/5
+zeroes: no tests given: 0 error 12345; each alone 1/1 0/0 0/0 0/0 0/0 0/0 0/0 0/0 0/100 0/0 0/0 0/0 1/1000 0/0 0/0 0/0; ffffffff: 0/1101 ntdll 0/1101; ffff: 0/1101 ntdll 0/1101; f: 1/1 ntdll 1/1; f0: 0/0 ntdll 0/0; f00: 0/100 ntdll 0/100; 0: 0/0 ntdll 0/0
+eight letters of a small file: no tests given: 0 error 12345; each alone 0/0 0/0 0/0 0/0 0/0 0/0 0/0 0/0 0/0 0/0 0/0 0/0 0/0 0/0 0/0 0/0; ffffffff: 0/0 ntdll 0/0; ffff: 0/0 ntdll 0/0; f: 0/0 ntdll 0/0; f0: 0/0 ntdll 0/0; f00: 0/0 ntdll 0/0; 0: 0/0 ntdll 0/0
+ASCII with a NUL byte: no tests given: 1 error 12345; each alone 0/0 0/0 0/0 0/0 0/0 0/0 0/0 0/0 0/0 0/0 0/0 0/0 1/1000 0/0 0/0 0/0; ffffffff: 1/1000 ntdll 1/1000; ffff: 1/1000 ntdll 1/1000; f: 0/0 ntdll 0/0; f0: 0/0 ntdll 0/0; f00: 0/0 ntdll 0/0; 0: 0/0 ntdll 0/0
+[calendars]
+calendar 1: range: 1 error 12345 cal 1 era 1 1-1-1 weekday 1 0:0:0.0 to cal 1 era 1 9999-12-31 weekday 5 23:59:59.9999999
+  2024-2-29 : 0 error 87
+  1900-1-1 : 0 error 87
+  2019-4-30 : 0 error 87
+  2019-5-1 : 0 error 87
+  1868-1-1 : 0 error 87
+  2077-11-16 : 0 error 87
+  1601-1-1 : 0 error 87
+  9999-12-31 : 0 error 87
+  2023-2-30 : 0 error 87
+calendar 2: range: 1 error 12345 cal 2 era 1 1-1-1 weekday 1 0:0:0.0 to cal 2 era 1 9999-12-31 weekday 5 23:59:59.9999999
+  2024-2-29 : 0 error 87
+  1900-1-1 : 0 error 87
+  2019-4-30 : 0 error 87
+  2019-5-1 : 0 error 87
+  1868-1-1 : 0 error 87
+  2077-11-16 : 0 error 87
+  1601-1-1 : 0 error 87
+  9999-12-31 : 0 error 87
+  2023-2-30 : 0 error 87
+calendar 3: range: 1 error 0 cal 3 era 1 1-9-8 weekday 2 0:0:0.0 to cal 3 era 5 7981-12-31 weekday 5 23:59:59.9999999
+  2024-2-29 : 0 error 87
+  1900-1-1 : 0 error 87
+  2019-4-30 : 0 error 87
+  2019-5-1 : 0 error 87
+  1868-1-1 : 0 error 87
+  2077-11-16 : 0 error 87
+  1601-1-1 : 0 error 87
+  9999-12-31 : 0 error 87
+  2023-2-30 : 0 error 87
+calendar 4: range: 1 error 12345 cal 4 era 1 1-1-1 weekday 1 0:0:0.0 to cal 4 era 1 8088-12-31 weekday 5 23:59:59.9999999
+  2024-2-29 : 0 error 87
+  1900-1-1 : 0 error 87
+  2019-4-30 : 0 error 87
+  2019-5-1 : 0 error 87
+  1868-1-1 : 0 error 87
+  2077-11-16 : 0 error 87
+  1601-1-1 : 0 error 87
+  9999-12-31 : 0 error 87
+  2023-2-30 : 0 error 87
+calendar 5: range: 1 error 12345 cal 5 era 1 2334-1-1 weekday 1 0:0:0.0 to cal 5 era 1 12332-12-31 weekday 5 23:59:59.9999999
+  2024-2-29 : 0 error 87
+  1900-1-1 : 0 error 87
+  2019-4-30 : 0 error 87
+  2019-5-1 : 0 error 87
+  1868-1-1 : 0 error 87
+  2077-11-16 : 0 error 87
+  1601-1-1 : 0 error 87
+  9999-12-31 : 0 error 87
+  2023-2-30 : 0 error 87
+calendar 6: range: 1 error 12345 cal 6 era 1 1-1-1 weekday 4 0:0:0.0 to cal 6 era 1 9666-4-3 weekday 5 23:59:59.9999999
+  2024-2-29 : 1 error 0 cal 6 era 1 1445-8-20 weekday 0 13:14:15.1670000; back: 0 error 87 0-0-0 weekday 0 ms 0
+  1900-1-1 : 1 error 0 cal 6 era 1 1317-8-29 weekday 0 0:0:0.0; back: 0 error 87 0-0-0 weekday 0 ms 0
+  2019-4-30 : 1 error 0 cal 6 era 1 1440-8-25 weekday 0 0:0:0.0; back: 0 error 87 0-0-0 weekday 0 ms 0
+  2019-5-1 : 1 error 0 cal 6 era 1 1440-8-26 weekday 0 0:0:0.0; back: 0 error 87 0-0-0 weekday 0 ms 0
+  1868-1-1 : 1 error 0 cal 6 era 1 1284-9-7 weekday 0 0:0:0.0; back: 0 error 87 0-0-0 weekday 0 ms 0
+  2077-11-16 : 1 error 0 cal 6 era 1 1501-1-1 weekday 0 0:0:0.0; back: 0 error 87 0-0-0 weekday 0 ms 0
+  1601-1-1 : 1 error 0 cal 6 era 1 1009-6-26 weekday 0 0:0:0.0; back: 0 error 87 0-0-0 weekday 0 ms 0
+  9999-12-31 : 1 error 0 cal 6 era 1 9666-4-3 weekday 0 23:59:59.9990000; back: 0 error 87 0-0-0 weekday 0 ms 0
+  2023-2-30 : 1 error 0 cal 6 era 1 1444-8-10 weekday 0 0:0:0.0; back: 0 error 87 0-0-0 weekday 0 ms 0
+calendar 7: range: 1 error 12345 cal 7 era 1 544-1-1 weekday 1 0:0:0.0 to cal 7 era 1 10542-12-31 weekday 5 23:59:59.9999999
+  2024-2-29 : 0 error 87
+  1900-1-1 : 0 error 87
+  2019-4-30 : 0 error 87
+  2019-5-1 : 0 error 87
+  1868-1-1 : 0 error 87
+  2077-11-16 : 0 error 87
+  1601-1-1 : 0 error 87
+  9999-12-31 : 0 error 87
+  2023-2-30 : 0 error 87
+calendar 8: range: 1 error 12345 cal 8 era 1 5343-4-7 weekday 6 0:0:0.0 to cal 8 era 1 5999-13-29 weekday 0 23:59:59.9999999
+  2024-2-29 : 0 error 87
+  1900-1-1 : 0 error 87
+  2019-4-30 : 0 error 87
+  2019-5-1 : 0 error 87
+  1868-1-1 : 0 error 87
+  2077-11-16 : 0 error 87
+  1601-1-1 : 0 error 87
+  9999-12-31 : 0 error 87
+  2023-2-30 : 0 error 87
+calendar 9: range: 1 error 12345 cal 9 era 1 1-1-1 weekday 1 0:0:0.0 to cal 9 era 1 9999-12-31 weekday 5 23:59:59.9999999
+  2024-2-29 : 0 error 87
+  1900-1-1 : 0 error 87
+  2019-4-30 : 0 error 87
+  2019-5-1 : 0 error 87
+  1868-1-1 : 0 error 87
+  2077-11-16 : 0 error 87
+  1601-1-1 : 0 error 87
+  9999-12-31 : 0 error 87
+  2023-2-30 : 0 error 87
+calendar 10: range: 1 error 12345 cal 10 era 1 1-1-1 weekday 1 0:0:0.0 to cal 10 era 1 9999-12-31 weekday 5 23:59:59.9999999
+  2024-2-29 : 0 error 87
+  1900-1-1 : 0 error 87
+  2019-4-30 : 0 error 87
+  2019-5-1 : 0 error 87
+  1868-1-1 : 0 error 87
+  2077-11-16 : 0 error 87
+  1601-1-1 : 0 error 87
+  9999-12-31 : 0 error 87
+  2023-2-30 : 0 error 87
+calendar 11: range: 1 error 12345 cal 11 era 1 1-1-1 weekday 1 0:0:0.0 to cal 11 era 1 9999-12-31 weekday 5 23:59:59.9999999
+  2024-2-29 : 0 error 87
+  1900-1-1 : 0 error 87
+  2019-4-30 : 0 error 87
+  2019-5-1 : 0 error 87
+  1868-1-1 : 0 error 87
+  2077-11-16 : 0 error 87
+  1601-1-1 : 0 error 87
+  9999-12-31 : 0 error 87
+  2023-2-30 : 0 error 87
+calendar 12: range: 1 error 12345 cal 12 era 1 1-1-1 weekday 1 0:0:0.0 to cal 12 era 1 9999-12-31 weekday 5 23:59:59.9999999
+  2024-2-29 : 0 error 87
+  1900-1-1 : 0 error 87
+  2019-4-30 : 0 error 87
+  2019-5-1 : 0 error 87
+  1868-1-1 : 0 error 87
+  2077-11-16 : 0 error 87
+  1601-1-1 : 0 error 87
+  9999-12-31 : 0 error 87
+  2023-2-30 : 0 error 87
+calendar 13: range: 0 error 87
+  2024-2-29 : 0 error 87
+  1900-1-1 : 0 error 87
+  2019-4-30 : 0 error 87
+  2019-5-1 : 0 error 87
+  1868-1-1 : 0 error 87
+  2077-11-16 : 0 error 87
+  1601-1-1 : 0 error 87
+  9999-12-31 : 0 error 87
+  2023-2-30 : 0 error 87
+calendar 14: range: 0 error 87
+  2024-2-29 : 0 error 87
+  1900-1-1 : 0 error 87
+  2019-4-30 : 0 error 87
+  2019-5-1 : 0 error 87
+  1868-1-1 : 0 error 87
+  2077-11-16 : 0 error 87
+  1601-1-1 : 0 error 87
+  9999-12-31 : 0 error 87
+  2023-2-30 : 0 error 87
+calendar 15: range: 0 error 87
+  2024-2-29 : 0 error 87
+  1900-1-1 : 0 error 87
+  2019-4-30 : 0 error 87
+  2019-5-1 : 0 error 87
+  1868-1-1 : 0 error 87
+  2077-11-16 : 0 error 87
+  1601-1-1 : 0 error 87
+  9999-12-31 : 0 error 87
+  2023-2-30 : 0 error 87
+calendar 16: range: 0 error 87
+  2024-2-29 : 0 error 87
+  1900-1-1 : 0 error 87
+  2019-4-30 : 0 error 87
+  2019-5-1 : 0 error 87
+  1868-1-1 : 0 error 87
+  2077-11-16 : 0 error 87
+  1601-1-1 : 0 error 87
+  9999-12-31 : 0 error 87
+  2023-2-30 : 0 error 87
+calendar 17: range: 0 error 87
+  2024-2-29 : 0 error 87
+  1900-1-1 : 0 error 87
+  2019-4-30 : 0 error 87
+  2019-5-1 : 0 error 87
+  1868-1-1 : 0 error 87
+  2077-11-16 : 0 error 87
+  1601-1-1 : 0 error 87
+  9999-12-31 : 0 error 87
+  2023-2-30 : 0 error 87
+calendar 18: range: 0 error 87
+  2024-2-29 : 0 error 87
+  1900-1-1 : 0 error 87
+  2019-4-30 : 0 error 87
+  2019-5-1 : 0 error 87
+  1868-1-1 : 0 error 87
+  2077-11-16 : 0 error 87
+  1601-1-1 : 0 error 87
+  9999-12-31 : 0 error 87
+  2023-2-30 : 0 error 87
+calendar 19: range: 0 error 87
+  2024-2-29 : 0 error 87
+  1900-1-1 : 0 error 87
+  2019-4-30 : 0 error 87
+  2019-5-1 : 0 error 87
+  1868-1-1 : 0 error 87
+  2077-11-16 : 0 error 87
+  1601-1-1 : 0 error 87
+  9999-12-31 : 0 error 87
+  2023-2-30 : 0 error 87
+calendar 20: range: 0 error 87
+  2024-2-29 : 0 error 87
+  1900-1-1 : 0 error 87
+  2019-4-30 : 0 error 87
+  2019-5-1 : 0 error 87
+  1868-1-1 : 0 error 87
+  2077-11-16 : 0 error 87
+  1601-1-1 : 0 error 87
+  9999-12-31 : 0 error 87
+  2023-2-30 : 0 error 87
+calendar 21: range: 0 error 87
+  2024-2-29 : 0 error 87
+  1900-1-1 : 0 error 87
+  2019-4-30 : 0 error 87
+  2019-5-1 : 0 error 87
+  1868-1-1 : 0 error 87
+  2077-11-16 : 0 error 87
+  1601-1-1 : 0 error 87
+  9999-12-31 : 0 error 87
+  2023-2-30 : 0 error 87
+calendar 22: range: 1 error 12345 cal 22 era 1 1-1-1 weekday 5 0:0:0.0 to cal 22 era 1 9378-10-13 weekday 5 23:59:59.9999999
+  2024-2-29 : 1 error 12345 cal 22 era 1 1402-12-10 weekday 4 13:14:15.1670000; back: 1 error 12345 2024-2-29 weekday 4 ms 167
+  1900-1-1 : 1 error 12345 cal 22 era 1 1278-10-11 weekday 1 0:0:0.0; back: 1 error 12345 1900-1-1 weekday 1 ms 0
+  2019-4-30 : 1 error 12345 cal 22 era 1 1398-2-10 weekday 2 0:0:0.0; back: 1 error 12345 2019-4-30 weekday 2 ms 0
+  2019-5-1 : 1 error 12345 cal 22 era 1 1398-2-11 weekday 3 0:0:0.0; back: 1 error 12345 2019-5-1 weekday 3 ms 0
+  1868-1-1 : 1 error 12345 cal 22 era 1 1246-10-11 weekday 3 0:0:0.0; back: 1 error 12345 1868-1-1 weekday 3 ms 0
+  2077-11-16 : 1 error 12345 cal 22 era 1 1456-8-26 weekday 2 0:0:0.0; back: 1 error 12345 2077-11-16 weekday 2 ms 0
+  1601-1-1 : 1 error 12345 cal 22 era 1 979-10-11 weekday 1 0:0:0.0; back: 1 error 12345 1601-1-1 weekday 1 ms 0
+  9999-12-31 : 1 error 12345 cal 22 era 1 9378-10-13 weekday 5 23:59:59.9990000; back: 1 error 12345 9999-12-31 weekday 5 ms 999
+  2023-2-30 : 0 error 87
+calendar 23: range: 1 error 12345 cal 23 era 1 1318-1-1 weekday 1 0:0:0.0 to cal 23 era 1 1500-12-30 weekday 2 23:59:59.9999999
+  2024-2-29 : 0 error 87
+  1900-1-1 : 0 error 87
+  2019-4-30 : 0 error 87
+  2019-5-1 : 0 error 87
+  1868-1-1 : 0 error 87
+  2077-11-16 : 0 error 87
+  1601-1-1 : 0 error 87
+  9999-12-31 : 0 error 87
+  2023-2-30 : 0 error 87
+[calendar-errors]
+cal 1 era 1 2023-2-29 weekday 0 0:0:0.0: to system time: 0 error 87 0-0-0, weekday: 0 error 87 0, a day later: 0 error 87 cal 1 era 1 2023-2-29 weekday 0 0:0:0.0
+cal 1 era 1 2023-13-1 weekday 0 0:0:0.0: to system time: 0 error 87 0-0-0, weekday: 0 error 87 0, a day later: 0 error 87 cal 1 era 1 2023-13-1 weekday 0 0:0:0.0
+cal 1 era 1 2023-0-1 weekday 0 0:0:0.0: to system time: 0 error 87 0-0-0, weekday: 0 error 87 0, a day later: 0 error 87 cal 1 era 1 2023-0-1 weekday 0 0:0:0.0
+cal 1 era 1 10000-1-1 weekday 0 0:0:0.0: to system time: 0 error 87 0-0-0, weekday: 0 error 288 0, a day later: 0 error 288 cal 1 era 1 10000-1-1 weekday 0 0:0:0.0
+cal 1 era 1 1500-1-1 weekday 0 0:0:0.0: to system time: 0 error 87 0-0-0, weekday: 1 error 0 1, a day later: 0 error 87 cal 1 era 1 1500-1-1 weekday 0 0:0:0.0
+cal 1 era 1 1-1-1 weekday 0 0:0:0.0: to system time: 0 error 87 0-0-0, weekday: 1 error 0 1, a day later: 0 error 87 cal 1 era 1 1-1-1 weekday 0 0:0:0.0
+cal 1 era 1 0-1-1 weekday 0 0:0:0.0: to system time: 0 error 87 0-0-0, weekday: 0 error 288 0, a day later: 0 error 288 cal 1 era 1 0-1-1 weekday 0 0:0:0.0
+cal 1 era 0 2023-1-1 weekday 0 0:0:0.0: to system time: 0 error 87 0-0-0, weekday: 0 error 87 0, a day later: 0 error 87 cal 1 era 0 2023-1-1 weekday 0 0:0:0.0
+cal 1 era 2 2023-1-1 weekday 0 0:0:0.0: to system time: 0 error 87 0-0-0, weekday: 0 error 87 0, a day later: 0 error 87 cal 1 era 2 2023-1-1 weekday 0 0:0:0.0
+cal 1 era 1 2023-1-1 weekday 0 24:0:0.0: to system time: 0 error 87 0-0-0, weekday: 0 error 87 0, a day later: 0 error 87 cal 1 era 1 2023-1-1 weekday 0 24:0:0.0
+cal 1 era 1 2023-1-1 weekday 0 0:60:0.0: to system time: 0 error 87 0-0-0, weekday: 0 error 87 0, a day later: 0 error 87 cal 1 era 1 2023-1-1 weekday 0 0:60:0.0
+cal 1 era 1 2023-1-1 weekday 0 0:0:0.10000000: to system time: 0 error 87 0-0-0, weekday: 0 error 87 0, a day later: 0 error 87 cal 1 era 1 2023-1-1 weekday 0 0:0:0.10000000
+cal 1 era 1 2023-1-1 weekday 3 0:0:0.0: to system time: 0 error 87 0-0-0, weekday: 1 error 0 0, a day later: 0 error 87 cal 1 era 1 2023-1-1 weekday 3 0:0:0.0
+cal 1 era 1 23-1-1 weekday 0 0:0:0.0: to system time: 0 error 288 0-0-0, weekday: 1 error 0 0, a day later: 1 error 0 cal 1 era 1 23-1-2 weekday 1 0:0:0.0
+cal 3 era 5 32-1-1 weekday 0 0:0:0.0: to system time: 0 error 87 0-0-0, weekday: 1 error 0 6, a day later: 0 error 288 cal 3 era 5 32-1-1 weekday 0 0:0:0.0
+cal 3 era 4 32-1-1 weekday 0 0:0:0.0: to system time: 0 error 87 0-0-0, weekday: 1 error 0 3, a day later: 0 error 288 cal 3 era 4 32-1-1 weekday 0 0:0:0.0
+cal 3 era 0 6-1-1 weekday 0 0:0:0.0: to system time: 0 error 87 0-0-0, weekday: 0 error 288 0, a day later: 0 error 288 cal 3 era 0 6-1-1 weekday 0 0:0:0.0
+cal 3 era 6 6-1-1 weekday 0 0:0:0.0: to system time: 0 error 87 0-0-0, weekday: 0 error 288 0, a day later: 0 error 288 cal 3 era 6 6-1-1 weekday 0 0:0:0.0
+cal 99 era 1 2023-1-1 weekday 0 0:0:0.0: to system time: 0 error 87 0-0-0, weekday: 0 error 87 0, a day later: 0 error 87 cal 99 era 1 2023-1-1 weekday 0 0:0:0.0
+cal 8 era 1 5783-13-1 weekday 0 0:0:0.0: to system time: 0 error 87 0-0-0, weekday: 0 error 87 0, a day later: 0 error 87 cal 8 era 1 5783-13-1 weekday 0 0:0:0.0
+cal 23 era 1 1300-1-1 weekday 0 0:0:0.0: to system time: 0 error 87 0-0-0, weekday: 0 error 288 0, a day later: 0 error 288 cal 23 era 1 1300-1-1 weekday 0 0:0:0.0
+cal 0 era 1 2023-1-1 weekday 0 0:0:0.0: to system time: 0 error 87 0-0-0, weekday: 0 error 87 0, a day later: 0 error 87 cal 0 era 1 2023-1-1 weekday 0 0:0:0.0
+cal 1 era 1 2024-1-31 weekday 3 23:59:59.9999999, unit -1 by -1: 0 error 0 cal 1 era 1 2024-1-31 weekday 3 23:59:59.9999999
+cal 1 era 1 2024-1-31 weekday 3 23:59:59.9999999, unit -1 by 0: 0 error 0 cal 1 era 1 2024-1-31 weekday 3 23:59:59.9999999
+cal 1 era 1 2024-1-31 weekday 3 23:59:59.9999999, unit -1 by 1: 0 error 0 cal 1 era 1 2024-1-31 weekday 3 23:59:59.9999999
+cal 1 era 1 2024-1-31 weekday 3 23:59:59.9999999, unit 0 by -1: 0 error 0 cal 1 era 1 2024-1-31 weekday 3 23:59:59.9999999
+cal 1 era 1 2024-1-31 weekday 3 23:59:59.9999999, unit 0 by 0: 0 error 0 cal 1 era 1 2024-1-31 weekday 3 23:59:59.9999999
+cal 1 era 1 2024-1-31 weekday 3 23:59:59.9999999, unit 0 by 1: 0 error 0 cal 1 era 1 2024-1-31 weekday 3 23:59:59.9999999
+cal 1 era 1 2024-1-31 weekday 3 23:59:59.9999999, unit 1 by -1: 1 error 0 cal 1 era 1 2023-1-31 weekday 2 23:59:59.9999999
+cal 1 era 1 2024-1-31 weekday 3 23:59:59.9999999, unit 1 by 0: 1 error 0 cal 1 era 1 2024-1-31 weekday 3 23:59:59.9999999
+cal 1 era 1 2024-1-31 weekday 3 23:59:59.9999999, unit 1 by 1: 1 error 0 cal 1 era 1 2025-1-31 weekday 5 23:59:59.9999999
+cal 1 era 1 2024-1-31 weekday 3 23:59:59.9999999, unit 2 by -1: 1 error 0 cal 1 era 1 2023-12-31 weekday 0 23:59:59.9999999
+cal 1 era 1 2024-1-31 weekday 3 23:59:59.9999999, unit 2 by 0: 1 error 0 cal 1 era 1 2024-1-31 weekday 3 23:59:59.9999999
+cal 1 era 1 2024-1-31 weekday 3 23:59:59.9999999, unit 2 by 1: 1 error 0 cal 1 era 1 2024-2-29 weekday 4 23:59:59.9999999
+cal 1 era 1 2024-1-31 weekday 3 23:59:59.9999999, unit 3 by -1: 1 error 0 cal 1 era 1 2024-1-24 weekday 3 23:59:59.9999999
+cal 1 era 1 2024-1-31 weekday 3 23:59:59.9999999, unit 3 by 0: 1 error 0 cal 1 era 1 2024-1-31 weekday 3 23:59:59.9999999
+cal 1 era 1 2024-1-31 weekday 3 23:59:59.9999999, unit 3 by 1: 1 error 0 cal 1 era 1 2024-2-7 weekday 3 23:59:59.9999999
+cal 1 era 1 2024-1-31 weekday 3 23:59:59.9999999, unit 4 by -1: 1 error 0 cal 1 era 1 2024-1-30 weekday 2 23:59:59.9999999
+cal 1 era 1 2024-1-31 weekday 3 23:59:59.9999999, unit 4 by 0: 1 error 0 cal 1 era 1 2024-1-31 weekday 3 23:59:59.9999999
+cal 1 era 1 2024-1-31 weekday 3 23:59:59.9999999, unit 4 by 1: 1 error 0 cal 1 era 1 2024-2-1 weekday 4 23:59:59.9999999
+cal 1 era 1 2024-1-31 weekday 3 23:59:59.9999999, unit 5 by -1: 0 error 0 cal 1 era 1 2024-1-31 weekday 3 23:59:59.9999999
+cal 1 era 1 2024-1-31 weekday 3 23:59:59.9999999, unit 5 by 0: 0 error 0 cal 1 era 1 2024-1-31 weekday 3 23:59:59.9999999
+cal 1 era 1 2024-1-31 weekday 3 23:59:59.9999999, unit 5 by 1: 0 error 0 cal 1 era 1 2024-1-31 weekday 3 23:59:59.9999999
+cal 1 era 1 2024-1-31 weekday 3 23:59:59.9999999, unit 6 by -1: 0 error 0 cal 1 era 1 2024-1-31 weekday 3 23:59:59.9999999
+cal 1 era 1 2024-1-31 weekday 3 23:59:59.9999999, unit 6 by 0: 0 error 0 cal 1 era 1 2024-1-31 weekday 3 23:59:59.9999999
+cal 1 era 1 2024-1-31 weekday 3 23:59:59.9999999, unit 6 by 1: 0 error 0 cal 1 era 1 2024-1-31 weekday 3 23:59:59.9999999
+cal 1 era 1 2024-1-31 weekday 3 23:59:59.9999999, unit 7 by -1: 0 error 0 cal 1 era 1 2024-1-31 weekday 3 23:59:59.9999999
+cal 1 era 1 2024-1-31 weekday 3 23:59:59.9999999, unit 7 by 0: 0 error 0 cal 1 era 1 2024-1-31 weekday 3 23:59:59.9999999
+cal 1 era 1 2024-1-31 weekday 3 23:59:59.9999999, unit 7 by 1: 0 error 0 cal 1 era 1 2024-1-31 weekday 3 23:59:59.9999999
+cal 1 era 1 2024-1-31 weekday 3 23:59:59.9999999, unit 8 by -1: 0 error 0 cal 1 era 1 2024-1-31 weekday 3 23:59:59.9999999
+cal 1 era 1 2024-1-31 weekday 3 23:59:59.9999999, unit 8 by 0: 0 error 0 cal 1 era 1 2024-1-31 weekday 3 23:59:59.9999999
+cal 1 era 1 2024-1-31 weekday 3 23:59:59.9999999, unit 8 by 1: 0 error 0 cal 1 era 1 2024-1-31 weekday 3 23:59:59.9999999
+cal 1 era 1 2024-1-31 weekday 3 23:59:59.9999999, unit 9 by -1: 0 error 0 cal 1 era 1 2024-1-31 weekday 3 23:59:59.9999999
+cal 1 era 1 2024-1-31 weekday 3 23:59:59.9999999, unit 9 by 0: 0 error 0 cal 1 era 1 2024-1-31 weekday 3 23:59:59.9999999
+cal 1 era 1 2024-1-31 weekday 3 23:59:59.9999999, unit 9 by 1: 0 error 0 cal 1 era 1 2024-1-31 weekday 3 23:59:59.9999999
+cal 1 era 1 2024-2-29 weekday 4 0:0:0.0, unit -1 by -1: 0 error 0 cal 1 era 1 2024-2-29 weekday 4 0:0:0.0
+cal 1 era 1 2024-2-29 weekday 4 0:0:0.0, unit -1 by 0: 0 error 0 cal 1 era 1 2024-2-29 weekday 4 0:0:0.0
+cal 1 era 1 2024-2-29 weekday 4 0:0:0.0, unit -1 by 1: 0 error 0 cal 1 era 1 2024-2-29 weekday 4 0:0:0.0
+cal 1 era 1 2024-2-29 weekday 4 0:0:0.0, unit 0 by -1: 0 error 0 cal 1 era 1 2024-2-29 weekday 4 0:0:0.0
+cal 1 era 1 2024-2-29 weekday 4 0:0:0.0, unit 0 by 0: 0 error 0 cal 1 era 1 2024-2-29 weekday 4 0:0:0.0
+cal 1 era 1 2024-2-29 weekday 4 0:0:0.0, unit 0 by 1: 0 error 0 cal 1 era 1 2024-2-29 weekday 4 0:0:0.0
+cal 1 era 1 2024-2-29 weekday 4 0:0:0.0, unit 1 by -1: 1 error 0 cal 1 era 1 2023-2-28 weekday 2 0:0:0.0
+cal 1 era 1 2024-2-29 weekday 4 0:0:0.0, unit 1 by 0: 1 error 0 cal 1 era 1 2024-2-29 weekday 4 0:0:0.0
+cal 1 era 1 2024-2-29 weekday 4 0:0:0.0, unit 1 by 1: 1 error 0 cal 1 era 1 2025-2-28 weekday 5 0:0:0.0
+cal 1 era 1 2024-2-29 weekday 4 0:0:0.0, unit 2 by -1: 1 error 0 cal 1 era 1 2024-1-29 weekday 1 0:0:0.0
+cal 1 era 1 2024-2-29 weekday 4 0:0:0.0, unit 2 by 0: 1 error 0 cal 1 era 1 2024-2-29 weekday 4 0:0:0.0
+cal 1 era 1 2024-2-29 weekday 4 0:0:0.0, unit 2 by 1: 1 error 0 cal 1 era 1 2024-3-29 weekday 5 0:0:0.0
+cal 1 era 1 2024-2-29 weekday 4 0:0:0.0, unit 3 by -1: 1 error 0 cal 1 era 1 2024-2-22 weekday 4 0:0:0.0
+cal 1 era 1 2024-2-29 weekday 4 0:0:0.0, unit 3 by 0: 1 error 0 cal 1 era 1 2024-2-29 weekday 4 0:0:0.0
+cal 1 era 1 2024-2-29 weekday 4 0:0:0.0, unit 3 by 1: 1 error 0 cal 1 era 1 2024-3-7 weekday 4 0:0:0.0
+cal 1 era 1 2024-2-29 weekday 4 0:0:0.0, unit 4 by -1: 1 error 0 cal 1 era 1 2024-2-28 weekday 3 0:0:0.0
+cal 1 era 1 2024-2-29 weekday 4 0:0:0.0, unit 4 by 0: 1 error 0 cal 1 era 1 2024-2-29 weekday 4 0:0:0.0
+cal 1 era 1 2024-2-29 weekday 4 0:0:0.0, unit 4 by 1: 1 error 0 cal 1 era 1 2024-3-1 weekday 5 0:0:0.0
+cal 1 era 1 2024-2-29 weekday 4 0:0:0.0, unit 5 by -1: 0 error 0 cal 1 era 1 2024-2-29 weekday 4 0:0:0.0
+cal 1 era 1 2024-2-29 weekday 4 0:0:0.0, unit 5 by 0: 0 error 0 cal 1 era 1 2024-2-29 weekday 4 0:0:0.0
+cal 1 era 1 2024-2-29 weekday 4 0:0:0.0, unit 5 by 1: 0 error 0 cal 1 era 1 2024-2-29 weekday 4 0:0:0.0
+cal 1 era 1 2024-2-29 weekday 4 0:0:0.0, unit 6 by -1: 0 error 0 cal 1 era 1 2024-2-29 weekday 4 0:0:0.0
+cal 1 era 1 2024-2-29 weekday 4 0:0:0.0, unit 6 by 0: 0 error 0 cal 1 era 1 2024-2-29 weekday 4 0:0:0.0
+cal 1 era 1 2024-2-29 weekday 4 0:0:0.0, unit 6 by 1: 0 error 0 cal 1 era 1 2024-2-29 weekday 4 0:0:0.0
+cal 1 era 1 2024-2-29 weekday 4 0:0:0.0, unit 7 by -1: 0 error 0 cal 1 era 1 2024-2-29 weekday 4 0:0:0.0
+cal 1 era 1 2024-2-29 weekday 4 0:0:0.0, unit 7 by 0: 0 error 0 cal 1 era 1 2024-2-29 weekday 4 0:0:0.0
+cal 1 era 1 2024-2-29 weekday 4 0:0:0.0, unit 7 by 1: 0 error 0 cal 1 era 1 2024-2-29 weekday 4 0:0:0.0
+cal 1 era 1 2024-2-29 weekday 4 0:0:0.0, unit 8 by -1: 0 error 0 cal 1 era 1 2024-2-29 weekday 4 0:0:0.0
+cal 1 era 1 2024-2-29 weekday 4 0:0:0.0, unit 8 by 0: 0 error 0 cal 1 era 1 2024-2-29 weekday 4 0:0:0.0
+cal 1 era 1 2024-2-29 weekday 4 0:0:0.0, unit 8 by 1: 0 error 0 cal 1 era 1 2024-2-29 weekday 4 0:0:0.0
+cal 1 era 1 2024-2-29 weekday 4 0:0:0.0, unit 9 by -1: 0 error 0 cal 1 era 1 2024-2-29 weekday 4 0:0:0.0
+cal 1 era 1 2024-2-29 weekday 4 0:0:0.0, unit 9 by 0: 0 error 0 cal 1 era 1 2024-2-29 weekday 4 0:0:0.0
+cal 1 era 1 2024-2-29 weekday 4 0:0:0.0, unit 9 by 1: 0 error 0 cal 1 era 1 2024-2-29 weekday 4 0:0:0.0
+cal 3 era 4 31-4-30 weekday 2 0:0:0.0, unit -1 by -1: 0 error 0 cal 3 era 4 31-4-30 weekday 2 0:0:0.0
+cal 3 era 4 31-4-30 weekday 2 0:0:0.0, unit -1 by 0: 0 error 0 cal 3 era 4 31-4-30 weekday 2 0:0:0.0
+cal 3 era 4 31-4-30 weekday 2 0:0:0.0, unit -1 by 1: 0 error 0 cal 3 era 4 31-4-30 weekday 2 0:0:0.0
+cal 3 era 4 31-4-30 weekday 2 0:0:0.0, unit 0 by -1: 0 error 0 cal 3 era 4 31-4-30 weekday 2 0:0:0.0
+cal 3 era 4 31-4-30 weekday 2 0:0:0.0, unit 0 by 0: 0 error 0 cal 3 era 4 31-4-30 weekday 2 0:0:0.0
+cal 3 era 4 31-4-30 weekday 2 0:0:0.0, unit 0 by 1: 0 error 0 cal 3 era 4 31-4-30 weekday 2 0:0:0.0
+cal 3 era 4 31-4-30 weekday 2 0:0:0.0, unit 1 by -1: 1 error 0 cal 3 era 4 30-4-30 weekday 1 0:0:0.0
+cal 3 era 4 31-4-30 weekday 2 0:0:0.0, unit 1 by 0: 1 error 0 cal 3 era 4 31-4-30 weekday 2 0:0:0.0
+cal 3 era 4 31-4-30 weekday 2 0:0:0.0, unit 1 by 1: 1 error 0 cal 3 era 5 2-4-30 weekday 4 0:0:0.0
+cal 3 era 4 31-4-30 weekday 2 0:0:0.0, unit 2 by -1: 1 error 0 cal 3 era 4 31-3-30 weekday 6 0:0:0.0
+cal 3 era 4 31-4-30 weekday 2 0:0:0.0, unit 2 by 0: 1 error 0 cal 3 era 4 31-4-30 weekday 2 0:0:0.0
+cal 3 era 4 31-4-30 weekday 2 0:0:0.0, unit 2 by 1: 1 error 0 cal 3 era 5 1-5-30 weekday 4 0:0:0.0
+cal 3 era 4 31-4-30 weekday 2 0:0:0.0, unit 3 by -1: 1 error 0 cal 3 era 4 31-4-23 weekday 2 0:0:0.0
+cal 3 era 4 31-4-30 weekday 2 0:0:0.0, unit 3 by 0: 1 error 0 cal 3 era 4 31-4-30 weekday 2 0:0:0.0
+cal 3 era 4 31-4-30 weekday 2 0:0:0.0, unit 3 by 1: 1 error 0 cal 3 era 5 1-5-7 weekday 2 0:0:0.0
+cal 3 era 4 31-4-30 weekday 2 0:0:0.0, unit 4 by -1: 1 error 0 cal 3 era 4 31-4-29 weekday 1 0:0:0.0
+cal 3 era 4 31-4-30 weekday 2 0:0:0.0, unit 4 by 0: 1 error 0 cal 3 era 4 31-4-30 weekday 2 0:0:0.0
+cal 3 era 4 31-4-30 weekday 2 0:0:0.0, unit 4 by 1: 1 error 0 cal 3 era 5 1-5-1 weekday 3 0:0:0.0
+cal 3 era 4 31-4-30 weekday 2 0:0:0.0, unit 5 by -1: 0 error 0 cal 3 era 4 31-4-30 weekday 2 0:0:0.0
+cal 3 era 4 31-4-30 weekday 2 0:0:0.0, unit 5 by 0: 0 error 0 cal 3 era 4 31-4-30 weekday 2 0:0:0.0
+cal 3 era 4 31-4-30 weekday 2 0:0:0.0, unit 5 by 1: 0 error 0 cal 3 era 4 31-4-30 weekday 2 0:0:0.0
+cal 3 era 4 31-4-30 weekday 2 0:0:0.0, unit 6 by -1: 0 error 0 cal 3 era 4 31-4-30 weekday 2 0:0:0.0
+cal 3 era 4 31-4-30 weekday 2 0:0:0.0, unit 6 by 0: 0 error 0 cal 3 era 4 31-4-30 weekday 2 0:0:0.0
+cal 3 era 4 31-4-30 weekday 2 0:0:0.0, unit 6 by 1: 0 error 0 cal 3 era 4 31-4-30 weekday 2 0:0:0.0
+cal 3 era 4 31-4-30 weekday 2 0:0:0.0, unit 7 by -1: 0 error 0 cal 3 era 4 31-4-30 weekday 2 0:0:0.0
+cal 3 era 4 31-4-30 weekday 2 0:0:0.0, unit 7 by 0: 0 error 0 cal 3 era 4 31-4-30 weekday 2 0:0:0.0
+cal 3 era 4 31-4-30 weekday 2 0:0:0.0, unit 7 by 1: 0 error 0 cal 3 era 4 31-4-30 weekday 2 0:0:0.0
+cal 3 era 4 31-4-30 weekday 2 0:0:0.0, unit 8 by -1: 0 error 0 cal 3 era 4 31-4-30 weekday 2 0:0:0.0
+cal 3 era 4 31-4-30 weekday 2 0:0:0.0, unit 8 by 0: 0 error 0 cal 3 era 4 31-4-30 weekday 2 0:0:0.0
+cal 3 era 4 31-4-30 weekday 2 0:0:0.0, unit 8 by 1: 0 error 0 cal 3 era 4 31-4-30 weekday 2 0:0:0.0
+cal 3 era 4 31-4-30 weekday 2 0:0:0.0, unit 9 by -1: 0 error 0 cal 3 era 4 31-4-30 weekday 2 0:0:0.0
+cal 3 era 4 31-4-30 weekday 2 0:0:0.0, unit 9 by 0: 0 error 0 cal 3 era 4 31-4-30 weekday 2 0:0:0.0
+cal 3 era 4 31-4-30 weekday 2 0:0:0.0, unit 9 by 1: 0 error 0 cal 3 era 4 31-4-30 weekday 2 0:0:0.0
+cal 8 era 1 5784-6-30 weekday 0 0:0:0.0, unit -1 by -1: 0 error 0 cal 8 era 1 5784-6-30 weekday 0 0:0:0.0
+cal 8 era 1 5784-6-30 weekday 0 0:0:0.0, unit -1 by 0: 0 error 0 cal 8 era 1 5784-6-30 weekday 0 0:0:0.0
+cal 8 era 1 5784-6-30 weekday 0 0:0:0.0, unit -1 by 1: 0 error 0 cal 8 era 1 5784-6-30 weekday 0 0:0:0.0
+cal 8 era 1 5784-6-30 weekday 0 0:0:0.0, unit 0 by -1: 0 error 0 cal 8 era 1 5784-6-30 weekday 0 0:0:0.0
+cal 8 era 1 5784-6-30 weekday 0 0:0:0.0, unit 0 by 0: 0 error 0 cal 8 era 1 5784-6-30 weekday 0 0:0:0.0
+cal 8 era 1 5784-6-30 weekday 0 0:0:0.0, unit 0 by 1: 0 error 0 cal 8 era 1 5784-6-30 weekday 0 0:0:0.0
+cal 8 era 1 5784-6-30 weekday 0 0:0:0.0, unit 1 by -1: 1 error 0 cal 8 era 1 5783-6-29 weekday 3 0:0:0.0
+cal 8 era 1 5784-6-30 weekday 0 0:0:0.0, unit 1 by 0: 1 error 0 cal 8 era 1 5784-6-30 weekday 0 0:0:0.0
+cal 8 era 1 5784-6-30 weekday 0 0:0:0.0, unit 1 by 1: 1 error 0 cal 8 era 1 5785-6-29 weekday 6 0:0:0.0
+cal 8 era 1 5784-6-30 weekday 0 0:0:0.0, unit 2 by -1: 1 error 0 cal 8 era 1 5784-5-30 weekday 5 0:0:0.0
+cal 8 era 1 5784-6-30 weekday 0 0:0:0.0, unit 2 by 0: 1 error 0 cal 8 era 1 5784-6-30 weekday 0 0:0:0.0
+cal 8 era 1 5784-6-30 weekday 0 0:0:0.0, unit 2 by 1: 1 error 0 cal 8 era 1 5784-7-29 weekday 1 0:0:0.0
+cal 8 era 1 5784-6-30 weekday 0 0:0:0.0, unit 3 by -1: 1 error 0 cal 8 era 1 5784-6-23 weekday 0 0:0:0.0
+cal 8 era 1 5784-6-30 weekday 0 0:0:0.0, unit 3 by 0: 1 error 0 cal 8 era 1 5784-6-30 weekday 0 0:0:0.0
+cal 8 era 1 5784-6-30 weekday 0 0:0:0.0, unit 3 by 1: 1 error 0 cal 8 era 1 5784-7-7 weekday 0 0:0:0.0
+cal 8 era 1 5784-6-30 weekday 0 0:0:0.0, unit 4 by -1: 1 error 0 cal 8 era 1 5784-6-29 weekday 6 0:0:0.0
+cal 8 era 1 5784-6-30 weekday 0 0:0:0.0, unit 4 by 0: 1 error 0 cal 8 era 1 5784-6-30 weekday 0 0:0:0.0
+cal 8 era 1 5784-6-30 weekday 0 0:0:0.0, unit 4 by 1: 1 error 0 cal 8 era 1 5784-7-1 weekday 1 0:0:0.0
+cal 8 era 1 5784-6-30 weekday 0 0:0:0.0, unit 5 by -1: 0 error 0 cal 8 era 1 5784-6-30 weekday 0 0:0:0.0
+cal 8 era 1 5784-6-30 weekday 0 0:0:0.0, unit 5 by 0: 0 error 0 cal 8 era 1 5784-6-30 weekday 0 0:0:0.0
+cal 8 era 1 5784-6-30 weekday 0 0:0:0.0, unit 5 by 1: 0 error 0 cal 8 era 1 5784-6-30 weekday 0 0:0:0.0
+cal 8 era 1 5784-6-30 weekday 0 0:0:0.0, unit 6 by -1: 0 error 0 cal 8 era 1 5784-6-30 weekday 0 0:0:0.0
+cal 8 era 1 5784-6-30 weekday 0 0:0:0.0, unit 6 by 0: 0 error 0 cal 8 era 1 5784-6-30 weekday 0 0:0:0.0
+cal 8 era 1 5784-6-30 weekday 0 0:0:0.0, unit 6 by 1: 0 error 0 cal 8 era 1 5784-6-30 weekday 0 0:0:0.0
+cal 8 era 1 5784-6-30 weekday 0 0:0:0.0, unit 7 by -1: 0 error 0 cal 8 era 1 5784-6-30 weekday 0 0:0:0.0
+cal 8 era 1 5784-6-30 weekday 0 0:0:0.0, unit 7 by 0: 0 error 0 cal 8 era 1 5784-6-30 weekday 0 0:0:0.0
+cal 8 era 1 5784-6-30 weekday 0 0:0:0.0, unit 7 by 1: 0 error 0 cal 8 era 1 5784-6-30 weekday 0 0:0:0.0
+cal 8 era 1 5784-6-30 weekday 0 0:0:0.0, unit 8 by -1: 0 error 0 cal 8 era 1 5784-6-30 weekday 0 0:0:0.0
+cal 8 era 1 5784-6-30 weekday 0 0:0:0.0, unit 8 by 0: 0 error 0 cal 8 era 1 5784-6-30 weekday 0 0:0:0.0
+cal 8 era 1 5784-6-30 weekday 0 0:0:0.0, unit 8 by 1: 0 error 0 cal 8 era 1 5784-6-30 weekday 0 0:0:0.0
+cal 8 era 1 5784-6-30 weekday 0 0:0:0.0, unit 9 by -1: 0 error 0 cal 8 era 1 5784-6-30 weekday 0 0:0:0.0
+cal 8 era 1 5784-6-30 weekday 0 0:0:0.0, unit 9 by 0: 0 error 0 cal 8 era 1 5784-6-30 weekday 0 0:0:0.0
+cal 8 era 1 5784-6-30 weekday 0 0:0:0.0, unit 9 by 1: 0 error 0 cal 8 era 1 5784-6-30 weekday 0 0:0:0.0
+cal 6 era 1 1445-12-30 weekday 0 0:0:0.0, unit -1 by -1: 0 error 87 cal 6 era 1 1445-12-30 weekday 0 0:0:0.0
+cal 6 era 1 1445-12-30 weekday 0 0:0:0.0, unit -1 by 0: 0 error 87 cal 6 era 1 1445-12-30 weekday 0 0:0:0.0
+cal 6 era 1 1445-12-30 weekday 0 0:0:0.0, unit -1 by 1: 0 error 87 cal 6 era 1 1445-12-30 weekday 0 0:0:0.0
+cal 6 era 1 1445-12-30 weekday 0 0:0:0.0, unit 0 by -1: 0 error 87 cal 6 era 1 1445-12-30 weekday 0 0:0:0.0
+cal 6 era 1 1445-12-30 weekday 0 0:0:0.0, unit 0 by 0: 0 error 87 cal 6 era 1 1445-12-30 weekday 0 0:0:0.0
+cal 6 era 1 1445-12-30 weekday 0 0:0:0.0, unit 0 by 1: 0 error 87 cal 6 era 1 1445-12-30 weekday 0 0:0:0.0
+cal 6 era 1 1445-12-30 weekday 0 0:0:0.0, unit 1 by -1: 0 error 87 cal 6 era 1 1445-12-30 weekday 0 0:0:0.0
+cal 6 era 1 1445-12-30 weekday 0 0:0:0.0, unit 1 by 0: 0 error 87 cal 6 era 1 1445-12-30 weekday 0 0:0:0.0
+cal 6 era 1 1445-12-30 weekday 0 0:0:0.0, unit 1 by 1: 0 error 87 cal 6 era 1 1445-12-30 weekday 0 0:0:0.0
+cal 6 era 1 1445-12-30 weekday 0 0:0:0.0, unit 2 by -1: 0 error 87 cal 6 era 1 1445-12-30 weekday 0 0:0:0.0
+cal 6 era 1 1445-12-30 weekday 0 0:0:0.0, unit 2 by 0: 0 error 87 cal 6 era 1 1445-12-30 weekday 0 0:0:0.0
+cal 6 era 1 1445-12-30 weekday 0 0:0:0.0, unit 2 by 1: 0 error 87 cal 6 era 1 1445-12-30 weekday 0 0:0:0.0
+cal 6 era 1 1445-12-30 weekday 0 0:0:0.0, unit 3 by -1: 0 error 87 cal 6 era 1 1445-12-30 weekday 0 0:0:0.0
+cal 6 era 1 1445-12-30 weekday 0 0:0:0.0, unit 3 by 0: 0 error 87 cal 6 era 1 1445-12-30 weekday 0 0:0:0.0
+cal 6 era 1 1445-12-30 weekday 0 0:0:0.0, unit 3 by 1: 0 error 87 cal 6 era 1 1445-12-30 weekday 0 0:0:0.0
+cal 6 era 1 1445-12-30 weekday 0 0:0:0.0, unit 4 by -1: 0 error 87 cal 6 era 1 1445-12-30 weekday 0 0:0:0.0
+cal 6 era 1 1445-12-30 weekday 0 0:0:0.0, unit 4 by 0: 0 error 87 cal 6 era 1 1445-12-30 weekday 0 0:0:0.0
+cal 6 era 1 1445-12-30 weekday 0 0:0:0.0, unit 4 by 1: 0 error 87 cal 6 era 1 1445-12-30 weekday 0 0:0:0.0
+cal 6 era 1 1445-12-30 weekday 0 0:0:0.0, unit 5 by -1: 0 error 87 cal 6 era 1 1445-12-30 weekday 0 0:0:0.0
+cal 6 era 1 1445-12-30 weekday 0 0:0:0.0, unit 5 by 0: 0 error 87 cal 6 era 1 1445-12-30 weekday 0 0:0:0.0
+cal 6 era 1 1445-12-30 weekday 0 0:0:0.0, unit 5 by 1: 0 error 87 cal 6 era 1 1445-12-30 weekday 0 0:0:0.0
+cal 6 era 1 1445-12-30 weekday 0 0:0:0.0, unit 6 by -1: 0 error 87 cal 6 era 1 1445-12-30 weekday 0 0:0:0.0
+cal 6 era 1 1445-12-30 weekday 0 0:0:0.0, unit 6 by 0: 0 error 87 cal 6 era 1 1445-12-30 weekday 0 0:0:0.0
+cal 6 era 1 1445-12-30 weekday 0 0:0:0.0, unit 6 by 1: 0 error 87 cal 6 era 1 1445-12-30 weekday 0 0:0:0.0
+cal 6 era 1 1445-12-30 weekday 0 0:0:0.0, unit 7 by -1: 0 error 87 cal 6 era 1 1445-12-30 weekday 0 0:0:0.0
+cal 6 era 1 1445-12-30 weekday 0 0:0:0.0, unit 7 by 0: 0 error 87 cal 6 era 1 1445-12-30 weekday 0 0:0:0.0
+cal 6 era 1 1445-12-30 weekday 0 0:0:0.0, unit 7 by 1: 0 error 87 cal 6 era 1 1445-12-30 weekday 0 0:0:0.0
+cal 6 era 1 1445-12-30 weekday 0 0:0:0.0, unit 8 by -1: 0 error 87 cal 6 era 1 1445-12-30 weekday 0 0:0:0.0
+cal 6 era 1 1445-12-30 weekday 0 0:0:0.0, unit 8 by 0: 0 error 87 cal 6 era 1 1445-12-30 weekday 0 0:0:0.0
+cal 6 era 1 1445-12-30 weekday 0 0:0:0.0, unit 8 by 1: 0 error 87 cal 6 era 1 1445-12-30 weekday 0 0:0:0.0
+cal 6 era 1 1445-12-30 weekday 0 0:0:0.0, unit 9 by -1: 0 error 87 cal 6 era 1 1445-12-30 weekday 0 0:0:0.0
+cal 6 era 1 1445-12-30 weekday 0 0:0:0.0, unit 9 by 0: 0 error 87 cal 6 era 1 1445-12-30 weekday 0 0:0:0.0
+cal 6 era 1 1445-12-30 weekday 0 0:0:0.0, unit 9 by 1: 0 error 87 cal 6 era 1 1445-12-30 weekday 0 0:0:0.0
+cal 1 era 1 9999-12-31 weekday 5 0:0:0.0, unit -1 by -1: 0 error 0 cal 1 era 1 9999-12-31 weekday 5 0:0:0.0
+cal 1 era 1 9999-12-31 weekday 5 0:0:0.0, unit -1 by 0: 0 error 0 cal 1 era 1 9999-12-31 weekday 5 0:0:0.0
+cal 1 era 1 9999-12-31 weekday 5 0:0:0.0, unit -1 by 1: 0 error 0 cal 1 era 1 9999-12-31 weekday 5 0:0:0.0
+cal 1 era 1 9999-12-31 weekday 5 0:0:0.0, unit 0 by -1: 0 error 0 cal 1 era 1 9999-12-31 weekday 5 0:0:0.0
+cal 1 era 1 9999-12-31 weekday 5 0:0:0.0, unit 0 by 0: 0 error 0 cal 1 era 1 9999-12-31 weekday 5 0:0:0.0
+cal 1 era 1 9999-12-31 weekday 5 0:0:0.0, unit 0 by 1: 0 error 0 cal 1 era 1 9999-12-31 weekday 5 0:0:0.0
+cal 1 era 1 9999-12-31 weekday 5 0:0:0.0, unit 1 by -1: 1 error 0 cal 1 era 1 9998-12-31 weekday 4 0:0:0.0
+cal 1 era 1 9999-12-31 weekday 5 0:0:0.0, unit 1 by 0: 1 error 0 cal 1 era 1 9999-12-31 weekday 5 0:0:0.0
+cal 1 era 1 9999-12-31 weekday 5 0:0:0.0, unit 1 by 1: 0 error 288 cal 1 era 1 9999-12-31 weekday 5 0:0:0.0
+cal 1 era 1 9999-12-31 weekday 5 0:0:0.0, unit 2 by -1: 1 error 0 cal 1 era 1 9999-11-30 weekday 2 0:0:0.0
+cal 1 era 1 9999-12-31 weekday 5 0:0:0.0, unit 2 by 0: 1 error 0 cal 1 era 1 9999-12-31 weekday 5 0:0:0.0
+cal 1 era 1 9999-12-31 weekday 5 0:0:0.0, unit 2 by 1: 0 error 288 cal 1 era 1 9999-12-31 weekday 5 0:0:0.0
+cal 1 era 1 9999-12-31 weekday 5 0:0:0.0, unit 3 by -1: 1 error 0 cal 1 era 1 9999-12-24 weekday 5 0:0:0.0
+cal 1 era 1 9999-12-31 weekday 5 0:0:0.0, unit 3 by 0: 1 error 0 cal 1 era 1 9999-12-31 weekday 5 0:0:0.0
+cal 1 era 1 9999-12-31 weekday 5 0:0:0.0, unit 3 by 1: 0 error 288 cal 1 era 1 9999-12-31 weekday 5 0:0:0.0
+cal 1 era 1 9999-12-31 weekday 5 0:0:0.0, unit 4 by -1: 1 error 0 cal 1 era 1 9999-12-30 weekday 4 0:0:0.0
+cal 1 era 1 9999-12-31 weekday 5 0:0:0.0, unit 4 by 0: 1 error 0 cal 1 era 1 9999-12-31 weekday 5 0:0:0.0
+cal 1 era 1 9999-12-31 weekday 5 0:0:0.0, unit 4 by 1: 0 error 288 cal 1 era 1 9999-12-31 weekday 5 0:0:0.0
+cal 1 era 1 9999-12-31 weekday 5 0:0:0.0, unit 5 by -1: 0 error 0 cal 1 era 1 9999-12-31 weekday 5 0:0:0.0
+cal 1 era 1 9999-12-31 weekday 5 0:0:0.0, unit 5 by 0: 0 error 0 cal 1 era 1 9999-12-31 weekday 5 0:0:0.0
+cal 1 era 1 9999-12-31 weekday 5 0:0:0.0, unit 5 by 1: 0 error 0 cal 1 era 1 9999-12-31 weekday 5 0:0:0.0
+cal 1 era 1 9999-12-31 weekday 5 0:0:0.0, unit 6 by -1: 0 error 0 cal 1 era 1 9999-12-31 weekday 5 0:0:0.0
+cal 1 era 1 9999-12-31 weekday 5 0:0:0.0, unit 6 by 0: 0 error 0 cal 1 era 1 9999-12-31 weekday 5 0:0:0.0
+cal 1 era 1 9999-12-31 weekday 5 0:0:0.0, unit 6 by 1: 0 error 0 cal 1 era 1 9999-12-31 weekday 5 0:0:0.0
+cal 1 era 1 9999-12-31 weekday 5 0:0:0.0, unit 7 by -1: 0 error 0 cal 1 era 1 9999-12-31 weekday 5 0:0:0.0
+cal 1 era 1 9999-12-31 weekday 5 0:0:0.0, unit 7 by 0: 0 error 0 cal 1 era 1 9999-12-31 weekday 5 0:0:0.0
+cal 1 era 1 9999-12-31 weekday 5 0:0:0.0, unit 7 by 1: 0 error 0 cal 1 era 1 9999-12-31 weekday 5 0:0:0.0
+cal 1 era 1 9999-12-31 weekday 5 0:0:0.0, unit 8 by -1: 0 error 0 cal 1 era 1 9999-12-31 weekday 5 0:0:0.0
+cal 1 era 1 9999-12-31 weekday 5 0:0:0.0, unit 8 by 0: 0 error 0 cal 1 era 1 9999-12-31 weekday 5 0:0:0.0
+cal 1 era 1 9999-12-31 weekday 5 0:0:0.0, unit 8 by 1: 0 error 0 cal 1 era 1 9999-12-31 weekday 5 0:0:0.0
+cal 1 era 1 9999-12-31 weekday 5 0:0:0.0, unit 9 by -1: 0 error 0 cal 1 era 1 9999-12-31 weekday 5 0:0:0.0
+cal 1 era 1 9999-12-31 weekday 5 0:0:0.0, unit 9 by 0: 0 error 0 cal 1 era 1 9999-12-31 weekday 5 0:0:0.0
+cal 1 era 1 9999-12-31 weekday 5 0:0:0.0, unit 9 by 1: 0 error 0 cal 1 era 1 9999-12-31 weekday 5 0:0:0.0
+two-digit year's limit: 2 error 12345 calendar 1 2049
+two-digit year's limit: 2 error 12345 calendar 2 2049
+two-digit year's limit: 2 error 12345 calendar 3 99
+two-digit year's limit: 2 error 12345 calendar 4 99
+two-digit year's limit: 2 error 12345 calendar 5 4382
+two-digit year's limit: 2 error 12345 calendar 6 1451
+two-digit year's limit: 2 error 12345 calendar 7 2592
+two-digit year's limit: 2 error 12345 calendar 8 5810
+two-digit year's limit: 2 error 12345 calendar 9 2049
+two-digit year's limit: 2 error 12345 calendar 10 2049
+two-digit year's limit: 2 error 12345 calendar 11 2049
+two-digit year's limit: 2 error 12345 calendar 12 2049
+two-digit year's limit: 2 error 12345 calendar 13 2049
+two-digit year's limit: 2 error 12345 calendar 14 99
+two-digit year's limit: 2 error 12345 calendar 15 99
+two-digit year's limit: 2 error 12345 calendar 16 99
+two-digit year's limit: 2 error 12345 calendar 17 99
+two-digit year's limit: 2 error 12345 calendar 18 99
+two-digit year's limit: 2 error 12345 calendar 19 99
+two-digit year's limit: 2 error 12345 calendar 20 99
+two-digit year's limit: 2 error 12345 calendar 21 99
+two-digit year's limit: 2 error 12345 calendar 22 1429
+two-digit year's limit: 2 error 12345 calendar 23 1451
+[umalqura]
+1318 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1319 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1320 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1321 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1322 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1323 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1324 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1325 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1326 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1327 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1328 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1329 from 1911-1-1 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1330 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1331 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1332 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1333 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1334 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1335 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1336 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1337 from 1918-10-6 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1338 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1339 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1340 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1341 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1342 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1343 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1344 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1345 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1346 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1347 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1348 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1349 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1350 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1351 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1352 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1353 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1354 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1355 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1356 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1357 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1358 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1359 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1360 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1361 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1362 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1363 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1364 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1365 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1366 from 1946-11-24 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1367 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1368 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1369 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1370 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1371 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1372 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1373 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1374 from 1954-8-29 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1375 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1376 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1377 from 1957-7-28 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1378 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1379 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1380 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1381 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1382 from 1962-6-3 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1383 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1384 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1385 from 1965-5-2 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1386 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1387 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1388 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1389 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1390 from 1970-3-8 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1391 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1392 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1393 from 1973-2-4 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1394 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1395 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1396 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1397 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1398 from 1977-12-11 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1399 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1400 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1401 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1402 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1403 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1404 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1405 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1406 from 1985-9-15 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1407 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1408 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1409 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1410 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1411 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1412 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1413 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1414 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1415 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1416 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1417 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1418 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1419 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1420 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1421 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1422 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1423 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1424 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1425 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1426 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1427 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1428 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1429 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1430 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1431 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1432 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1433 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1434 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1435 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1436 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1437 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1438 from 2016-10-2 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1439 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1440 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1441 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1442 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1443 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1444 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1445 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1446 from 2024-7-7 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1447 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1448 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1449 from 2027-6-6 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1450 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1451 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1452 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1453 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1454 from 2032-4-11 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1455 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1456 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1457 from 2035-3-11 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1458 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1459 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1460 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1461 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1462 from 2040-1-15 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1463 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1464 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1465 from 2042-12-14 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1466 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1467 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1468 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1469 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1470 from 2047-10-20 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1471 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1472 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1473 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1474 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1475 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1476 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1477 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1478 from 2055-7-25 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1479 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1480 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1481 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1482 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1483 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1484 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1485 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1486 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1487 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1488 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1489 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1490 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1491 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1492 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1493 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1494 from 2071-2-1 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1495 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1496 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1497 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1498 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1499 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+1500 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87 error 87
+[formats]
+GetCalendarDateFormat 409, cal 1, no picture: 1 error 0 "2/29/2024"
+GetCalendarDateFormat 409, cal 1, "yyyy-MM-dd": 1 error 0 "2024-02-29"
+GetCalendarDateFormat 409, cal 1, "d dd ddd dddd": 1 error 0 "29 29 Thu Thursday"
+GetCalendarDateFormat 409, cal 1, "M MM MMM MMMM": 1 error 0 "2 02 Feb February"
+GetCalendarDateFormat 409, cal 1, "y yy yyyy yyyyy": 1 error 0 "24 24 2024 2024"
+GetCalendarDateFormat 409, cal 1, "g gg": 1 error 0 "A.D. A.D."
+GetCalendarDateFormat 409, cal 1, "'x''y' d": 1 error 0 "x'y 29"
+GetCalendarDateFormat 409, cal 1, "dd MMMM": 1 error 0 "29 February"
+GetCalendarDateFormat 409, cal 1, "HH:mm": 1 error 0 "HH:mm"
+GetCalendarDateFormat 409, cal 1, "": 1 error 0 ""
+GetCalendarDateFormat 409, cal 1, "MMMM": 1 error 0 "February"
+GetCalendarDateFormat 409, cal 3, no picture: 0 error 87 ""
+GetCalendarDateFormat 409, cal 3, "yyyy-MM-dd": 0 error 87 ""
+GetCalendarDateFormat 409, cal 3, "d dd ddd dddd": 0 error 87 ""
+GetCalendarDateFormat 409, cal 3, "M MM MMM MMMM": 0 error 87 ""
+GetCalendarDateFormat 409, cal 3, "y yy yyyy yyyyy": 0 error 87 ""
+GetCalendarDateFormat 409, cal 3, "g gg": 0 error 87 ""
+GetCalendarDateFormat 409, cal 3, "'x''y' d": 0 error 87 ""
+GetCalendarDateFormat 409, cal 3, "dd MMMM": 0 error 87 ""
+GetCalendarDateFormat 409, cal 3, "HH:mm": 0 error 87 ""
+GetCalendarDateFormat 409, cal 3, "": 0 error 87 ""
+GetCalendarDateFormat 409, cal 3, "MMMM": 0 error 87 ""
+GetCalendarDateFormat 409, cal 8, no picture: 0 error 87 ""
+GetCalendarDateFormat 409, cal 8, "yyyy-MM-dd": 0 error 87 ""
+GetCalendarDateFormat 409, cal 8, "d dd ddd dddd": 0 error 87 ""
+GetCalendarDateFormat 409, cal 8, "M MM MMM MMMM": 0 error 87 ""
+GetCalendarDateFormat 409, cal 8, "y yy yyyy yyyyy": 0 error 87 ""
+GetCalendarDateFormat 409, cal 8, "g gg": 0 error 87 ""
+GetCalendarDateFormat 409, cal 8, "'x''y' d": 0 error 87 ""
+GetCalendarDateFormat 409, cal 8, "dd MMMM": 0 error 87 ""
+GetCalendarDateFormat 409, cal 8, "HH:mm": 0 error 87 ""
+GetCalendarDateFormat 409, cal 8, "": 0 error 87 ""
+GetCalendarDateFormat 409, cal 8, "MMMM": 0 error 87 ""
+GetCalendarDateFormat 409, cal 6, no picture: 0 error 87 ""
+GetCalendarDateFormat 409, cal 6, "yyyy-MM-dd": 0 error 87 ""
+GetCalendarDateFormat 409, cal 6, "d dd ddd dddd": 0 error 87 ""
+GetCalendarDateFormat 409, cal 6, "M MM MMM MMMM": 0 error 87 ""
+GetCalendarDateFormat 409, cal 6, "y yy yyyy yyyyy": 0 error 87 ""
+GetCalendarDateFormat 409, cal 6, "g gg": 0 error 87 ""
+GetCalendarDateFormat 409, cal 6, "'x''y' d": 0 error 87 ""
+GetCalendarDateFormat 409, cal 6, "dd MMMM": 0 error 87 ""
+GetCalendarDateFormat 409, cal 6, "HH:mm": 0 error 87 ""
+GetCalendarDateFormat 409, cal 6, "": 0 error 87 ""
+GetCalendarDateFormat 409, cal 6, "MMMM": 0 error 87 ""
+GetCalendarDateFormat 409, cal 7, no picture: 0 error 87 ""
+GetCalendarDateFormat 409, cal 7, "yyyy-MM-dd": 0 error 87 ""
+GetCalendarDateFormat 409, cal 7, "d dd ddd dddd": 0 error 87 ""
+GetCalendarDateFormat 409, cal 7, "M MM MMM MMMM": 0 error 87 ""
+GetCalendarDateFormat 409, cal 7, "y yy yyyy yyyyy": 0 error 87 ""
+GetCalendarDateFormat 409, cal 7, "g gg": 0 error 87 ""
+GetCalendarDateFormat 409, cal 7, "'x''y' d": 0 error 87 ""
+GetCalendarDateFormat 409, cal 7, "dd MMMM": 0 error 87 ""
+GetCalendarDateFormat 409, cal 7, "HH:mm": 0 error 87 ""
+GetCalendarDateFormat 409, cal 7, "": 0 error 87 ""
+GetCalendarDateFormat 409, cal 7, "MMMM": 0 error 87 ""
+GetCalendarDateFormat 409, cal 1, no picture: 0 error 87 ""
+GetCalendarDateFormat 409, cal 1, "yyyy-MM-dd": 0 error 87 ""
+GetCalendarDateFormat 409, cal 1, "d dd ddd dddd": 0 error 87 ""
+GetCalendarDateFormat 409, cal 1, "M MM MMM MMMM": 0 error 87 ""
+GetCalendarDateFormat 409, cal 1, "y yy yyyy yyyyy": 0 error 87 ""
+GetCalendarDateFormat 409, cal 1, "g gg": 0 error 87 ""
+GetCalendarDateFormat 409, cal 1, "'x''y' d": 0 error 87 ""
+GetCalendarDateFormat 409, cal 1, "dd MMMM": 0 error 87 ""
+GetCalendarDateFormat 409, cal 1, "HH:mm": 0 error 87 ""
+GetCalendarDateFormat 409, cal 1, "": 0 error 87 ""
+GetCalendarDateFormat 409, cal 1, "MMMM": 0 error 87 ""
+GetCalendarDateFormat 411, cal 1, no picture: 1 error 0 "2024/02/29"
+GetCalendarDateFormat 411, cal 1, "yyyy-MM-dd": 1 error 0 "2024-02-29"
+GetCalendarDateFormat 411, cal 1, "d dd ddd dddd": 1 error 0 "29 29 <6728> <6728><66dc><65e5>"
+GetCalendarDateFormat 411, cal 1, "M MM MMM MMMM": 1 error 0 "2 02 2 2<6708>"
+GetCalendarDateFormat 411, cal 3, no picture: 1 error 0 "<4ee4><548c>6<5e74>2<6708>29<65e5>"
+GetCalendarDateFormat 411, cal 3, "yyyy-MM-dd": 1 error 0 "06-02-29"
+GetCalendarDateFormat 411, cal 3, "d dd ddd dddd": 1 error 0 "29 29 <6728> <6728><66dc><65e5>"
+GetCalendarDateFormat 411, cal 3, "M MM MMM MMMM": 1 error 0 "2 02 2 2<6708>"
+GetCalendarDateFormat 411, cal 8, no picture: 0 error 87 ""
+GetCalendarDateFormat 411, cal 8, "yyyy-MM-dd": 0 error 87 ""
+GetCalendarDateFormat 411, cal 8, "d dd ddd dddd": 0 error 87 ""
+GetCalendarDateFormat 411, cal 8, "M MM MMM MMMM": 0 error 87 ""
+GetCalendarDateFormat 411, cal 6, no picture: 0 error 87 ""
+GetCalendarDateFormat 411, cal 6, "yyyy-MM-dd": 0 error 87 ""
+GetCalendarDateFormat 411, cal 6, "d dd ddd dddd": 0 error 87 ""
+GetCalendarDateFormat 411, cal 6, "M MM MMM MMMM": 0 error 87 ""
+GetCalendarDateFormat 411, cal 7, no picture: 0 error 87 ""
+GetCalendarDateFormat 411, cal 7, "yyyy-MM-dd": 0 error 87 ""
+GetCalendarDateFormat 411, cal 7, "d dd ddd dddd": 0 error 87 ""
+GetCalendarDateFormat 411, cal 7, "M MM MMM MMMM": 0 error 87 ""
+GetCalendarDateFormat 411, cal 1, no picture: 0 error 87 ""
+GetCalendarDateFormat 411, cal 1, "yyyy-MM-dd": 0 error 87 ""
+GetCalendarDateFormat 411, cal 1, "d dd ddd dddd": 0 error 87 ""
+GetCalendarDateFormat 411, cal 1, "M MM MMM MMMM": 0 error 87 ""
+GetCalendarDateFormat 419, cal 1, no picture: 1 error 0 "29.02.2024"
+GetCalendarDateFormat 419, cal 1, "yyyy-MM-dd": 1 error 0 "2024-02-29"
+GetCalendarDateFormat 419, cal 1, "d dd ddd dddd": 1 error 0 "29 29 <427><442> <447><435><442><432><435><440><433>"
+GetCalendarDateFormat 419, cal 1, "M MM MMM MMMM": 1 error 0 "2 02 <444><435><432> <424><435><432><440><430><43b><44c>"
+GetCalendarDateFormat 419, cal 3, no picture: 0 error 87 ""
+GetCalendarDateFormat 419, cal 3, "yyyy-MM-dd": 0 error 87 ""
+GetCalendarDateFormat 419, cal 3, "d dd ddd dddd": 0 error 87 ""
+GetCalendarDateFormat 419, cal 3, "M MM MMM MMMM": 0 error 87 ""
+GetCalendarDateFormat 419, cal 8, no picture: 0 error 87 ""
+GetCalendarDateFormat 419, cal 8, "yyyy-MM-dd": 0 error 87 ""
+GetCalendarDateFormat 419, cal 8, "d dd ddd dddd": 0 error 87 ""
+GetCalendarDateFormat 419, cal 8, "M MM MMM MMMM": 0 error 87 ""
+GetCalendarDateFormat 419, cal 6, no picture: 0 error 87 ""
+GetCalendarDateFormat 419, cal 6, "yyyy-MM-dd": 0 error 87 ""
+GetCalendarDateFormat 419, cal 6, "d dd ddd dddd": 0 error 87 ""
+GetCalendarDateFormat 419, cal 6, "M MM MMM MMMM": 0 error 87 ""
+GetCalendarDateFormat 419, cal 7, no picture: 0 error 87 ""
+GetCalendarDateFormat 419, cal 7, "yyyy-MM-dd": 0 error 87 ""
+GetCalendarDateFormat 419, cal 7, "d dd ddd dddd": 0 error 87 ""
+GetCalendarDateFormat 419, cal 7, "M MM MMM MMMM": 0 error 87 ""
+GetCalendarDateFormat 419, cal 1, no picture: 0 error 87 ""
+GetCalendarDateFormat 419, cal 1, "yyyy-MM-dd": 0 error 87 ""
+GetCalendarDateFormat 419, cal 1, "d dd ddd dddd": 0 error 87 ""
+GetCalendarDateFormat 419, cal 1, "M MM MMM MMMM": 0 error 87 ""
+room 0: GetCalendarDateFormat: 0 error 122 "<0><0><0><0><0><0><0><0><0><0><0>"
+room 1: GetCalendarDateFormat: 0 error 122 "<0><0><0><0><0><0><0><0><0><0><0>"
+room 2: GetCalendarDateFormat: 0 error 122 "<0><0><0><0><0><0><0><0><0><0><0>"
+room 3: GetCalendarDateFormat: 0 error 122 "<0><0><0><0><0><0><0><0><0><0><0>"
+room 4: GetCalendarDateFormat: 0 error 122 "<0><0><0><0><0><0><0><0><0><0><0>"
+room 5: GetCalendarDateFormat: 0 error 122 "<0><0><0><0><0><0><0><0><0><0><0>"
+room 6: GetCalendarDateFormat: 0 error 122 "<0><0><0><0><0><0><0><0><0><0><0>"
+room 7: GetCalendarDateFormat: 0 error 122 "<0><0><0><0><0><0><0><0><0><0><0>"
+room 8: GetCalendarDateFormat: 0 error 122 "<0><0><0><0><0><0><0><0><0><0><0>"
+room 9: GetCalendarDateFormat: 0 error 122 "<0><0><0><0><0><0><0><0><0><0><0>"
+room 10: GetCalendarDateFormat: 0 error 122 "<0><0><0><0><0><0><0><0><0><0><0>"
+room 11: GetCalendarDateFormat: 1 error 0 "2024-02-29<0>"
+flags 1: GetCalendarDateFormat: 1 error 0 "2/29/2024"
+flags 2: GetCalendarDateFormat: 1 error 0 "Thursday, February 29, 2024"
+flags 4: GetCalendarDateFormat: 0 error 1004 ""
+flags 8: GetCalendarDateFormat: 1 error 0 "February 2024"
+flags 10: GetCalendarDateFormat: 1 error 0 "<200e>2/<200e>29/<200e>2024"
+flags 20: GetCalendarDateFormat: 1 error 0 "<200f>2/<200f>29/<200f>2024"
+flags 80000000: GetCalendarDateFormat: 1 error 0 "2/29/2024"
+no format GetDurationFormatEx: 8 error 12345 of 0 "0:00:00"
+no format GetDurationFormatEx: 9 error 12345 of 1234567890123 "34:17:36"
+no format GetDurationFormatEx: 8 error 12345 of 599999999 "0:00:59"
+no format GetDurationFormatEx: 10 error 12345 of 7812001234567 "217:00:00"
+"d:hh:mm:ss" GetDurationFormatEx: 11 error 12345 of 0 "0:00:00:00"
+"d:hh:mm:ss" GetDurationFormatEx: 11 error 12345 of 1234567890123 "1:10:17:36"
+"d:hh:mm:ss" GetDurationFormatEx: 11 error 12345 of 599999999 "0:00:00:59"
+"d:hh:mm:ss" GetDurationFormatEx: 11 error 12345 of 7812001234567 "9:01:00:00"
+"ss mm hh d" GetDurationFormatEx: 11 error 12345 of 0 "00 00 00 0"
+"ss mm hh d" GetDurationFormatEx: 11 error 12345 of 1234567890123 "36 17 10 1"
+"ss mm hh d" GetDurationFormatEx: 11 error 12345 of 599999999 "59 00 00 0"
+"ss mm hh d" GetDurationFormatEx: 11 error 12345 of 7812001234567 "00 00 01 9"
+"h:mm" GetDurationFormatEx: 5 error 12345 of 0 "0:00"
+"h:mm" GetDurationFormatEx: 6 error 12345 of 1234567890123 "34:17"
+"h:mm" GetDurationFormatEx: 5 error 12345 of 599999999 "0:00"
+"h:mm" GetDurationFormatEx: 7 error 12345 of 7812001234567 "217:00"
+"hh" GetDurationFormatEx: 3 error 12345 of 0 "00"
+"hh" GetDurationFormatEx: 3 error 12345 of 1234567890123 "34"
+"hh" GetDurationFormatEx: 3 error 12345 of 599999999 "00"
+"hh" GetDurationFormatEx: 4 error 12345 of 7812001234567 "217"
+"s.f" GetDurationFormatEx: 4 error 12345 of 0 "0.0"
+"s.f" GetDurationFormatEx: 9 error 12345 of 1234567890123 "123456.7"
+"s.f" GetDurationFormatEx: 5 error 12345 of 599999999 "59.9"
+"s.f" GetDurationFormatEx: 9 error 12345 of 7812001234567 "781200.1"
+"s.fff" GetDurationFormatEx: 6 error 12345 of 0 "0.000"
+"s.fff" GetDurationFormatEx: 11 error 12345 of 1234567890123 "123456.789"
+"s.fff" GetDurationFormatEx: 7 error 12345 of 599999999 "59.999"
+"s.fff" GetDurationFormatEx: 11 error 12345 of 7812001234567 "781200.123"
+"s.fffffffff" GetDurationFormatEx: 12 error 12345 of 0 "0.000000000"
+"s.fffffffff" GetDurationFormatEx: 17 error 12345 of 1234567890123 "123456.789012300"
+"s.fffffffff" GetDurationFormatEx: 13 error 12345 of 599999999 "59.999999900"
+"s.fffffffff" GetDurationFormatEx: 17 error 12345 of 7812001234567 "781200.123456700"
+"s.ffffffffff" GetDurationFormatEx: 12 error 12345 of 0 "0.000000000"
+"s.ffffffffff" GetDurationFormatEx: 17 error 12345 of 1234567890123 "123456.789012300"
+"s.ffffffffff" GetDurationFormatEx: 13 error 12345 of 599999999 "59.999999900"
+"s.ffffffffff" GetDurationFormatEx: 17 error 12345 of 7812001234567 "781200.123456700"
+"mm:ss 'min'" GetDurationFormatEx: 10 error 12345 of 0 "00:00 min"
+"mm:ss 'min'" GetDurationFormatEx: 12 error 12345 of 1234567890123 "2057:36 min"
+"mm:ss 'min'" GetDurationFormatEx: 10 error 12345 of 599999999 "00:59 min"
+"mm:ss 'min'" GetDurationFormatEx: 13 error 12345 of 7812001234567 "13020:00 min"
+"hhh" GetDurationFormatEx: 4 error 12345 of 0 "000"
+"hhh" GetDurationFormatEx: 4 error 12345 of 1234567890123 "034"
+"hhh" GetDurationFormatEx: 4 error 12345 of 599999999 "000"
+"hhh" GetDurationFormatEx: 4 error 12345 of 7812001234567 "217"
+"m'm'" GetDurationFormatEx: 3 error 12345 of 0 "0m"
+"m'm'" GetDurationFormatEx: 6 error 12345 of 1234567890123 "2057m"
+"m'm'" GetDurationFormatEx: 3 error 12345 of 599999999 "0m"
+"m'm'" GetDurationFormatEx: 7 error 12345 of 7812001234567 "13020m"
+"x" GetDurationFormatEx: 2 error 12345 of 0 "x"
+"x" GetDurationFormatEx: 2 error 12345 of 1234567890123 "x"
+"x" GetDurationFormatEx: 2 error 12345 of 599999999 "x"
+"x" GetDurationFormatEx: 2 error 12345 of 7812001234567 "x"
+"" GetDurationFormatEx: 1 error 12345 of 0 ""
+"" GetDurationFormatEx: 1 error 12345 of 1234567890123 ""
+"" GetDurationFormatEx: 1 error 12345 of 599999999 ""
+"" GetDurationFormatEx: 1 error 12345 of 7812001234567 ""
+"f" GetDurationFormatEx: 2 error 12345 of 0 "0"
+"f" GetDurationFormatEx: 8 error 12345 of 1234567890123 "1234567"
+"f" GetDurationFormatEx: 4 error 12345 of 599999999 "599"
+"f" GetDurationFormatEx: 8 error 12345 of 7812001234567 "7812001"
+"ss.ff d" GetDurationFormatEx: 8 error 12345 of 0 "00.00 0"
+"ss.ff d" GetDurationFormatEx: 8 error 12345 of 1234567890123 "36.78 1"
+"ss.ff d" GetDurationFormatEx: 8 error 12345 of 599999999 "59.99 0"
+"ss.ff d" GetDurationFormatEx: 8 error 12345 of 7812001234567 "00.12 9"
+GetDurationFormatEx of a SYSTEMTIME: 0 error 87""
+GetDurationFormatEx, flags 1: 0 error 1004
+GetDurationFormatEx, LOCALE_NOUSEROVERRIDE with a format: 0 error 1004
+GetDurationFormatEx, room 1: 0 error 122
+"en-US" EnumDateFormatsExEx 1: 1:"M/d/yyyy" 1:"M/d/yy" 1:"MM/dd/yy" 1:"MM/dd/yyyy" 1:"yy/MM/dd" 1:"yyyy-MM-dd" 1:"dd-MMM-yy" 2:"M/d/yyyy" 2:"M/d/yy" 2:"MM/dd/yy" 2:"MM/dd/yyyy": 1 error 12345, 11
+"en-US" EnumDateFormatsExEx 2: 1:"dddd, MMMM d, yyyy" 1:"MMMM d, yyyy" 1:"dddd, d MMMM, yyyy" 1:"d MMMM, yyyy" 2:"dddd, MMMM dd, yyyy" 2:"MMMM dd, yyyy": 1 error 12345, 6
+"en-US" EnumDateFormatsExEx 8: 1:"MMMM yyyy" 2:"MMMM, yyyy": 1 error 12345, 2
+"en-US" EnumDateFormatsExEx 10:: 0 error 1004, 0
+"en-US" EnumDateFormatsExEx 0: 1:"M/d/yyyy" 1:"M/d/yy" 1:"MM/dd/yy" 1:"MM/dd/yyyy" 1:"yy/MM/dd" 1:"yyyy-MM-dd" 1:"dd-MMM-yy" 2:"M/d/yyyy" 2:"M/d/yy" 2:"MM/dd/yy" 2:"MM/dd/yyyy": 1 error 12345, 11
+"en-US" EnumDateFormatsExEx 3:: 0 error 1004, 0
+"en-US" EnumTimeFormatsEx 0: 0:"h:mm:ss tt" 0:"hh:mm:ss tt" 0:"H:mm:ss" 0:"HH:mm:ss": 1 error 12345, 4
+"en-US" EnumTimeFormatsEx 2: 0:"h:mm tt" 0:"hh:mm tt" 0:"H:mm" 0:"HH:mm": 1 error 12345, 4
+"en-US" EnumTimeFormatsEx 1:: 0 error 1004, 0
+"de-DE" EnumDateFormatsExEx 1: 1:"dd.MM.yyyy" 1:"dd.MM.yy" 1:"yyyy-MM-dd" 1:"dd. MMM. yyyy": 1 error 12345, 4
+"de-DE" EnumDateFormatsExEx 2: 1:"dddd, d. MMMM yyyy" 1:"d. MMMM yyyy" 1:"d. MMM. yyyy": 1 error 12345, 3
+"de-DE" EnumDateFormatsExEx 8: 1:"MMMM yyyy": 1 error 12345, 1
+"de-DE" EnumDateFormatsExEx 10:: 0 error 1004, 0
+"de-DE" EnumDateFormatsExEx 0: 1:"dd.MM.yyyy" 1:"dd.MM.yy" 1:"yyyy-MM-dd" 1:"dd. MMM. yyyy": 1 error 12345, 4
+"de-DE" EnumDateFormatsExEx 3:: 0 error 1004, 0
+"de-DE" EnumTimeFormatsEx 0: 0:"HH:mm:ss" 0:"HH:mm:ss' Uhr'": 1 error 12345, 2
+"de-DE" EnumTimeFormatsEx 2: 0:"HH:mm" 0:"HH:mm' Uhr'": 1 error 12345, 2
+"de-DE" EnumTimeFormatsEx 1:: 0 error 1004, 0
+"ja-JP" EnumDateFormatsExEx 1: 1:"yyyy/MM/dd" 1:"yy/MM/dd" 1:"yy/M/d" 1:"yyyy/M/d" 1:"yyyy-MM-dd" 3:"ggy'<5e74>'M'<6708>'d'<65e5>'" 3:"ggy/M/d" 3:"ggy'<5e74>'M'<6708>'d'<65e5>('ddd')'" 3:"y/M/d" 3:"ggy/MM/dd" 3:"yyyy/MM/dd" 2:"M/d/yyyy" 2:"M/d/yy" 2:"MM/dd/yy" 2:"MM/dd/yyyy": 1 error 12345, 15
+"ja-JP" EnumDateFormatsExEx 2: 1:"yyyy'<5e74>'M'<6708>'d'<65e5>'" 1:"yyyy'<5e74>'MM'<6708>'dd'<65e5>'" 1:"yyyy'<5e74>'M'<6708>'d'<65e5> 'dddd" 1:"yyyy'<5e74>'MM'<6708>'dd'<65e5> 'dddd" 1:"yyyy'<5e74>'MMM'<6708>'d'<65e5>'" 1:"yyyy'<5e74>'MMM'<6708>'d'<65e5> 'dddd" 1:"yyyy'<5e74>'MMMMd'<65e5>'" 1:"yyyy'<5e74>'MMMMd'<65e5> 'dddd" 3:"ggy'<5e74>'M'<6708>'d'<65e5>'" 3:"ggy'<5e74>'M'<6708>'d'<65e5>' dddd" 3:"ggy'<5e74>'MM'<6708>'dd'<65e5>'" 3:"ggy'<5e74>'MM'<6708>'dd'<65e5>' dddd" 3:"ggy'<5e74>'MMM'<6708>'d'<65e5>'" 3:"ggy'<5e74>'MMM'<6708>'d'<65e5>' dddd" 3:"ggy'<5e74>'MMMMd'<65e5>'" 3:"ggy'<5e74>'MMMMd'<65e5>' dddd" 3:"ggy'<5e74>'M'<6708>'d'<65e5>('ddd')'" 3:"y'<5e74>'M'<6708>'d'<65e5>'" 2:"dddd, MMMM dd, yyyy" 2:"MMMM dd, yyyy": 1 error 12345, 20
+"ja-JP" EnumDateFormatsExEx 8: 1:"yyyy'<5e74>'M'<6708>'" 1:"yyyy'<5e74>'MMM'<6708>'" 1:"yyyy'<5e74>'MMMM" 3:"ggy'<5e74>'M'<6708>'" 2:"MMMM, yyyy": 1 error 12345, 5
+"ja-JP" EnumDateFormatsExEx 10:: 0 error 1004, 0
+"ja-JP" EnumDateFormatsExEx 0: 1:"yyyy/MM/dd" 1:"yy/MM/dd" 1:"yy/M/d" 1:"yyyy/M/d" 1:"yyyy-MM-dd" 3:"ggy'<5e74>'M'<6708>'d'<65e5>'" 3:"ggy/M/d" 3:"ggy'<5e74>'M'<6708>'d'<65e5>('ddd')'" 3:"y/M/d" 3:"ggy/MM/dd" 3:"yyyy/MM/dd" 2:"M/d/yyyy" 2:"M/d/yy" 2:"MM/dd/yy" 2:"MM/dd/yyyy": 1 error 12345, 15
+"ja-JP" EnumDateFormatsExEx 3:: 0 error 1004, 0
+"ja-JP" EnumTimeFormatsEx 0: 0:"H:mm:ss" 0:"HH:mm:ss" 0:"tt h:mm:ss" 0:"tt hh:mm:ss": 1 error 12345, 4
+"ja-JP" EnumTimeFormatsEx 2: 0:"H:mm" 0:"HH:mm" 0:"tt h:mm" 0:"tt hh:mm": 1 error 12345, 4
+"ja-JP" EnumTimeFormatsEx 1:: 0 error 1004, 0
+[scripts]
+"abc", flags 0: GetStringScripts: 6 error 12345 "Latn;", size 6
+"abc", flags 1: GetStringScripts: 6 error 12345 "Latn;", size 6
+"a<431>", flags 0: GetStringScripts: 11 error 12345 "Cyrl;Latn;", size 11
+"a<431>", flags 1: GetStringScripts: 11 error 12345 "Cyrl;Latn;", size 11
+"123", flags 0: GetStringScripts: 1 error 12345 "", size 1
+"123", flags 1: GetStringScripts: 6 error 12345 "Zyyy;", size 6
+"a1", flags 0: GetStringScripts: 6 error 12345 "Latn;", size 6
+"a1", flags 1: GetStringScripts: 11 error 12345 "Zyyy;Latn;", size 11
+"<3042><30a2><4e00>", flags 0: GetStringScripts: 16 error 12345 "Hani;Hira;Kana;", size 16
+"<3042><30a2><4e00>", flags 1: GetStringScripts: 16 error 12345 "Hani;Hira;Kana;", size 16
+"<301>", flags 0: GetStringScripts: 1 error 12345 "", size 1
+"<301>", flags 1: GetStringScripts: 6 error 12345 "Qaai;", size 6
+"", flags 0: GetStringScripts: 1 error 12345 "", size 1
+"", flags 1: GetStringScripts: 1 error 12345 "", size 1
+"<378>", flags 0: GetStringScripts: 6 error 12345 "Zzzz;", size 6
+"<378>", flags 1: GetStringScripts: 6 error 12345 "Zzzz;", size 6
+"<d83d><de00>", flags 0: GetStringScripts: 6 error 12345 "Zzzz;", size 6
+"<d83d><de00>", flags 1: GetStringScripts: 6 error 12345 "Zzzz;", size 6
+"<d800>", flags 0: GetStringScripts: 6 error 12345 "Zzzz;", size 6
+"<d800>", flags 1: GetStringScripts: 6 error 12345 "Zzzz;", size 6
+"<640>", flags 0: GetStringScripts: 1 error 12345 "", size 1
+"<640>", flags 1: GetStringScripts: 6 error 12345 "Zyyy;", size 6
+"<1100>", flags 0: GetStringScripts: 6 error 12345 "Hang;", size 6
+"<1100>", flags 1: GetStringScripts: 6 error 12345 "Hang;", size 6
+"<aa>", flags 0: GetStringScripts: 6 error 12345 "Latn;", size 6
+"<aa>", flags 1: GetStringScripts: 6 error 12345 "Latn;", size 6
+GetStringScripts, room 3: 0 error 122
+GetStringScripts, flags 8: 0 error 1004
+GetStringScripts of length 0: 1 error 12345
+VerifyScripts, Latn; of Latn;Cyrl;: 1 error 12345
+VerifyScripts, the other way: 0 error 0
+VerifyScripts, small letters: 0 error 87
+VerifyScripts, no semicolon: 0 error 87
+VerifyScripts of nothing: 1 error 12345
+VerifyScripts with nothing: 0 error 0
+VerifyScripts, VS_ALLOW_LATIN: 1 error 12345
+VerifyScripts, five letters: 0 error 87
+"en-US" GetNLSVersionEx: 1 error 0 version 60502 defined 60502 effective 409 custom 01 00 00 00 ee 57 5c 1e 00 b4 d0 00 0b b1 e1 1e
+"tr-TR" GetNLSVersionEx: 1 error 12345 version 60502 defined 60502 effective 41f custom 22 00 00 00 ee 57 5c 1e 00 b4 d0 00 0b b1 e1 1e
+"ja-JP" GetNLSVersionEx: 1 error 12345 version 60502 defined 60502 effective 411 custom 46 00 00 00 ee 57 5c 1e 00 b4 d0 00 0b b1 e1 1e
+"de-DE_phoneb" GetNLSVersionEx: 1 error 12345 version 60502 defined 60502 effective 10407 custom 3f 00 00 00 ee 57 5c 1e 00 b4 d0 00 0b b1 e1 1e
+"" GetNLSVersionEx: 1 error 12345 version 60502 defined 60502 effective 7f custom 01 00 00 00 ee 57 5c 1e 00 b4 d0 00 0b b1 e1 1e
+"xx-XX" GetNLSVersionEx: 1 error 12345 version 60502 defined 60502 effective 1000 custom 01 00 00 00 ee 57 5c 1e 00 b4 d0 00 0b b1 e1 1e
+"nope" GetNLSVersionEx: 0 error 87 version 0 defined 0 effective 0 custom 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+GetNLSVersionEx, the old size: 0 error 122
+GetNLSVersionEx, size 5: 0 error 122
+GetNLSVersionEx, function 2: 0 error 1004
+IsValidNLSVersion of its own: 394498 error 12345
+IsValidNLSVersion of another: 0 error 0
+"abc" IsNLSDefinedString: 1 error 12345
+"<378>" IsNLSDefinedString: 0 error 12345
+"<d800>" IsNLSDefinedString: 0 error 12345
+"<e000>" IsNLSDefinedString: 0 error 12345
+"<ffff>" IsNLSDefinedString: 0 error 12345
+"<d83d><de00>" IsNLSDefinedString: 1 error 12345
+"<20bf>" IsNLSDefinedString: 0 error 12345
+"<1c80>" IsNLSDefinedString: 0 error 12345
+"" IsNLSDefinedString: 0 error 87
+[types]
+GetStringTypeW, CT_CTYPE1: 220 220 220 220 220 228 220 220 220 220 220 220 220 220 220 220 220 220 220 220 220 220 220 220 220 220 220 220 220 220 220 220 248 210 210 210 210 210 210 210 210 210 312 210 210 230 210 210 210 210 214 214 210 312 210 210 210 214 312 210 210 210 210 210 301 301 301 301 301 301 301 301 301 301 301 301 301 301 301 301 301 301 301 301 301 301 301 210 301 301 301 301 301 301 301 302 302 302 302 302 302 302 302 302 302 302 302 302 302 302 302 302 302 302 302 302 302 302 302 210 302 302 302 302 302 302 302 302
+  above: 131:302 1c5:303 2b0:300 345:200 660:204 966:204 2028:208 2122:200 2160:300 2170:300 24d0:200 3000:248 4e00:300 d800:200 e000:200 feff:260 ff11:284 ffff:0 200b:220 180e:208 378:0 2dc:200; sum aba82446
+GetStringTypeW, CT_CTYPE2: 0 0 0 0 0 8 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 7 b 5 5 5 5 b b b b 1 b b 0 b b 5 5 3 3 b 1 b b b 3 1 b b b b b 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 b 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 b 1 1 1 1 1 1 1 1
+  above: 131:1 1c5:1 2b0:1 345:b 660:6 966:1 2028:a 2122:b 2160:1 2170:1 24d0:1 3000:a 4e00:1 d800:1 e000:1 feff:0 ff11:3 ffff:0 200b:0 180e:a 378:0 2dc:b; sum 564de843
+GetStringTypeW, CT_CTYPE3: 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 8 8 48 48 8 48 48 8 40a 8 8400 8 48 408 8 44a 8 8 0 0 40a 8008 8 a 40a 0 8400 8 0 0 0 8 8003 8003 8003 8003 8003 8003 8000 8003 8003 8003 8003 8003 8003 8003 8003 8003 8000 8003 8003 8003 8003 8003 8003 8 8003 8003 8003 8003 8003 8003 8000 8000 8003 8003 8003 8003 8003 8003 8000 8003 8003 8003 8003 8003 8003 8003 8003 8003 8000 8003 8003 8003 8003 8003 8003 8 8003 8003 8003 8003 8003 8003 8000 8003
+  above: 131:8002 1c5:8002 2b0:8402 345:3 660:0 966:0 2028:0 2122:8 2160:8000 2170:8000 24d0:8 3000:80 4e00:8100 d800:800 e000:0 feff:0 ff11:80 ffff:0 200b:0 180e:4 378:0 2dc:40a; sum e6500f36
+CTYPE1 combinations: 220: 91 from 0; 268: 1 from 9; 228: 5 from a; 248: 3 from 20; 210: 521 from 21; 284: 20 from 30; 381: 12 from 41; 301: 925 from 47; 382: 12 from 61; 302: 1201 from 67; 312: 3 from aa; 230: 1 from ad; 214: 3 from b2; 300: 45533 from 1bb; 303: 31 from 1c5; 200: 13174 from 2b9; 0: 3692 from 378; 204: 290 from 660; 208: 17 from 1680; 260: 1 from feff;
+END

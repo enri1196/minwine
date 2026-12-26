@@ -290,6 +290,93 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
+    #[layout(size = 72, x86 = 0x30, no_padding, plain)]
+    /// `GUITHREADINFO` (`winuser.h`, D1314): user32 `query.rs`
+    /// GetGUIThreadInfo, which writes it whole.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct GuiThreadInfo {
+        pub cb_size: u32 = 0 | 0x0,
+        pub flags: u32 = 4 | 0x4,
+        pub active: crate::SPtr = 8 | 0x8,
+        pub focus: crate::SPtr = 16 | 0xC,
+        pub capture: crate::SPtr = 24 | 0x10,
+        pub menu_owner: crate::SPtr = 32 | 0x14,
+        pub move_size: crate::SPtr = 40 | 0x18,
+        pub caret: crate::SPtr = 48 | 0x1C,
+        pub caret_rect: Rect = 56 | 0x20,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 80, x86 = 0x28)]
+    /// `UPDATELAYEREDWINDOWINFO` (`winuser.h`, D1314): user32 `layered.rs`
+    /// UpdateLayeredWindowIndirect, which reads it field by field.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct UpdateLayeredWindowInfo {
+        pub cb_size: u32 = 0 | 0x0,
+        pub dst_dc: crate::SPtr = 8 | 0x4,
+        pub dst: crate::Ptr = 16 | 0x8,
+        pub size: crate::Ptr = 24 | 0xC,
+        pub src_dc: crate::SPtr = 32 | 0x10,
+        pub src: crate::Ptr = 40 | 0x14,
+        pub key: u32 = 48 | 0x18,
+        pub blend: crate::Ptr = 56 | 0x1C,
+        pub flags: u32 = 64 | 0x20,
+        pub dirty: crate::Ptr = 72 | 0x24,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 32, x86 = 0x14)]
+    /// `BSMINFO` (`winuser.h`, D1314): user32 `broadcast.rs`
+    /// BroadcastSystemMessageEx.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct BsmInfo {
+        pub cb_size: u32 = 0 | 0x0,
+        pub desktop: crate::SPtr = 8 | 0x4,
+        pub hwnd: crate::SPtr = 16 | 0x8,
+        pub luid: [u32; 2] = 24 | 0xC,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 1080, x86 = 0x42C)]
+    /// `ICONINFOEXW` (`winuser.h`, D1314): user32 `cursor.rs`
+    /// GetIconInfoExW, which writes it field by field. The A form is 560
+    /// (0x22C) bytes, the two names of 260 bytes one after the other.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct IconInfoExW {
+        pub cb_size: u32 = 0 | 0x0,
+        pub icon: u32 = 4 | 0x4,
+        pub x_hotspot: u32 = 8 | 0x8,
+        pub y_hotspot: u32 = 12 | 0xC,
+        pub mask: crate::SPtr = 16 | 0x10,
+        pub color: crate::SPtr = 24 | 0x14,
+        pub res_id: u16 = 32 | 0x18,
+        pub mod_name: [u16; 260] = 34 | 0x1A,
+        pub res_name: [u16; 260] = 554 | 0x222,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 44, x86 = 0x2C, no_padding, plain)]
+    /// `TITLEBARINFO` (`winuser.h`, D1314): user32 `query.rs`
+    /// GetTitleBarInfo, which writes it whole.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct TitleBarInfo {
+        pub cb_size: u32 = 0 | 0x0,
+        pub title_bar: Rect = 4 | 0x4,
+        /// `rgstate`: the bar, reserved, minimize, maximize, help, close.
+        pub states: [u32; 6] = 20 | 0x14,
+    }
+}
+
+crate::abi_struct! {
     #[layout(size = 24, x86 = 0x14, no_padding, plain)]
     /// `CURSORINFO` (`winuser.h`, D798): user32 `cursor.rs` GetCursorInfo.
     #[repr(C)]

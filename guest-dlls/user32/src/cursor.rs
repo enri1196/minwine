@@ -24,8 +24,9 @@ const RT_GROUP_CURSOR: u64 = 12;
 const RT_GROUP_ICON: u64 = 14;
 /// SM_CXICON and SM_CXCURSOR at 96 DPI.
 const DEFAULT_SIZE: i32 = 32;
+const ERROR_FILE_NOT_FOUND: u32 = 2;
 
-fn cur(selector: u64, args: &[u64]) -> u64 {
+pub(crate) fn cur(selector: u64, args: &[u64]) -> u64 {
     let mut v = [0u64; 8];
     v[0] = selector;
     v[1..1 + args.len()].copy_from_slice(args);
@@ -135,7 +136,12 @@ pub(crate) fn from_module(module: u64, name: u64, icon: bool, cx: i32, cy: i32) 
     }
     let size = k::SizeofResource(module, image);
     let bits = k::LockResource(k::LoadResource(module, image));
-    CreateIconFromResourceEx(nt_types::narrow(bits), size, u32::from(icon), 0x0003_0000, cx, cy, 0)
+    let h = CreateIconFromResourceEx(nt_types::narrow(bits), size, u32::from(icon), 0x0003_0000, cx, cy, 0);
+    if h != 0 {
+        // For GetIconInfoEx (D1314).
+        call_e(op::CURSOR, &[c::ORIGIN, h, 0, module, name]);
+    }
+    h
 }
 
 fn load(module: u64, name: u64, icon: bool, ansi: bool) -> u64 {
@@ -453,6 +459,22 @@ pub extern "system" fn LoadCursorFromFileW(path: Ptr) -> u64 {
     h
 }
 
+/// LoadCursorFromFileA: the name in the ANSI code page (D1314). A name below
+/// 0x10000 was a system cursor's number once; no file has it.
+#[unsafe(no_mangle)]
+pub extern "system" fn LoadCursorFromFileA(path: Ptr) -> u64 {
+    let path = nt_types::wide(path);
+    if path >> 16 == 0 {
+        ptr::set_last_error(ERROR_FILE_NOT_FOUND);
+        return 0;
+    }
+    let Some(w) = crate::proc::a_to_w(path) else {
+        ptr::set_last_error(8);
+        return 0;
+    };
+    LoadCursorFromFileW(nt_types::narrow(w.addr()))
+}
+
 /// CopyImage of an icon or cursor: a new object at the size asked (run r3
 /// icon-copyimage other, icon-info-copy16).
 #[unsafe(no_mangle)]
@@ -658,10 +680,11 @@ pub(crate) fn default_icon(hwnd: u64, which: u64, set: bool, value: u64) -> u64 
 
 // ------------------------------------------------------------ the caret
 
-/// GetCaretBlinkTime: 530 ms (run r3 caret-blink-time).
+/// GetCaretBlinkTime: 530 ms (run r3 caret-blink-time) until
+/// SetCaretBlinkTime; INFINITE for a caret that does not blink (Learn).
 #[unsafe(no_mangle)]
 pub extern "system" fn GetCaretBlinkTime() -> u32 {
-    530
+    crate::settings::caret_time()
 }
 
 const DSTINVERT: u64 = 0x0055_0009;
@@ -700,7 +723,9 @@ fn caret_timer(hwnd: u64, on: bool) {
         return;
     }
     if on {
-        call_e(op::SET_TIMER, &[hwnd, c::CARET_TIMER, u64::from(GetCaretBlinkTime()), 0]);
+        if GetCaretBlinkTime() != u32::MAX {
+            call_e(op::SET_TIMER, &[hwnd, c::CARET_TIMER, u64::from(GetCaretBlinkTime()), 0]);
+        }
     } else {
         call_e(op::KILL_TIMER, &[hwnd, c::CARET_TIMER]);
     }

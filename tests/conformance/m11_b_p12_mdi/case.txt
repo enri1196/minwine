@@ -1,0 +1,6 @@
+# M11, D1314 (tests/guest-progs/m11_b_p12_mdi.c): the multiple-document interface and the arranging of windows, against Learn.
+# Self-checking, no goldens: it must exit 0 (D49).
+exe = m11_b_p12_mdi.exe
+since = M11
+oracle = no
+timeout-seconds = 60

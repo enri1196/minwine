@@ -122,6 +122,7 @@ pub(crate) fn register(instance: u64) {
     crate::listbox::register(instance);
     crate::combo::register(instance);
     crate::dialog::register(instance);
+    crate::mdi::register(instance);
 }
 
 pub(crate) fn send(h: u64, m: u32, wp: u64, lp: u64) -> u64 {
@@ -140,7 +141,7 @@ pub(crate) fn rect_of(h: u64) -> Rc {
 
 /// The window's text in a heap buffer, and its length: read as Windows'
 /// controls read theirs, with no WM_GETTEXT (run r3 traces show none).
-fn text_of(h: u64) -> Option<(HeapBlock, i32)> {
+pub(crate) fn text_of(h: u64) -> Option<(HeapBlock, i32)> {
     let n = crate::state::default_gettextlength(h, false);
     let b = crate::proc::buf(2 * (n + 1))?;
     ptr::write_u16(b.addr(), 0);
@@ -531,6 +532,7 @@ pub extern "system" fn button_proc(h: SPtr, m: u32, wp: Ptr, lp: SPtr) -> u64 {
     let h = nt_types::wide_s(h);
     let wp = nt_types::wide(wp);
     let lp = nt_types::wide_s(lp);
+    crate::query::told(h, m, crate::query::Control::Button);
     match m {
         WM_GETDLGCODE => dlgcode(style_of(h)),
         WM_PAINT => {
@@ -895,6 +897,7 @@ pub extern "system" fn static_proc(h: SPtr, m: u32, wp: Ptr, lp: SPtr) -> u64 {
     let h = nt_types::wide_s(h);
     let wp = nt_types::wide(wp);
     let lp = nt_types::wide_s(lp);
+    crate::query::told(h, m, crate::query::Control::Static);
     match m {
         WM_GETDLGCODE => DLGC_STATIC,
         WM_PAINT => {

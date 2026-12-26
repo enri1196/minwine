@@ -616,6 +616,8 @@ pub(crate) fn paint_nonclient(h: u64) {
             let mut b = r.abi();
             crate::draw::DrawEdge(nt_types::narrow(hdc), nt_types::narrow(ptr::addr_of(&mut b)), 0x2, 0xF);
         }
+        // Its title bar (D1314).
+        crate::caption::paint(h, hdc);
     }
     draw_window_bars(h, hdc);
     crate::ReleaseDC(nt_types::narrow(h), nt_types::narrow(hdc));
@@ -773,13 +775,13 @@ pub(crate) fn nc_button_down(h: u64, hit: u64, lp: u64) {
 
 // ------------------------------------------------------------ ScrollWindow
 
-fn intersect(a: Rc, b: Rc) -> Rc {
+pub(crate) fn intersect(a: Rc, b: Rc) -> Rc {
     Rc { l: a.l.max(b.l), t: a.t.max(b.t), r: a.r.min(b.r), b: a.b.min(b.b) }
 }
 
 /// The parts of `area` outside `moved` (`moved` inside `area`, one side
 /// each way at most): up to two rectangles.
-fn uncovered(area: Rc, moved: Rc) -> ([Rc; 2], usize) {
+pub(crate) fn uncovered(area: Rc, moved: Rc) -> ([Rc; 2], usize) {
     let mut out = [Rc::default(); 2];
     let mut n = 0;
     if moved.empty() {
@@ -842,7 +844,7 @@ pub extern "system" fn ScrollWindowEx(
     let client = Rc { l: cr[0], t: cr[1], r: cr[2], b: cr[3] };
     let area = if scroll != 0 { intersect(Rc::read(scroll), client) } else { client };
     let area = if clip != 0 { intersect(area, Rc::read(clip)) } else { area };
-    let moved = intersect(Rc { l: area.l + dx, t: area.t + dy, r: area.r + dx, b: area.b + dy }, area);
+    let moved = intersect(shifted(area, dx, dy), area);
     let pending = crate::GetUpdateRect(nt_types::narrow(h), 0, 0) != 0;
     if !moved.empty() && crate::state::IsWindowVisible(nt_types::narrow(h)) != 0 {
         // The caret is hidden meanwhile; the caller's last error stays (run
@@ -851,23 +853,7 @@ pub extern "system" fn ScrollWindowEx(
         crate::cursor::HideCaret(nt_types::narrow(h));
         let hdc = crate::GetDC(nt_types::narrow(h));
         if hdc != 0 {
-            let _ = call_e(
-                op::GDI_BLT,
-                &[
-                    hdc,
-                    moved.l as i64 as u64,
-                    moved.t as i64 as u64,
-                    (moved.r - moved.l) as i64 as u64,
-                    (moved.b - moved.t) as i64 as u64,
-                    hdc,
-                    (moved.l - dx) as i64 as u64,
-                    (moved.t - dy) as i64 as u64,
-                    0,
-                    0,
-                    0x00CC_0020,
-                    0,
-                ],
-            );
+            move_bits(hdc, moved, dx, dy);
             crate::ReleaseDC(nt_types::narrow(h), nt_types::narrow(hdc));
         }
         crate::cursor::ShowCaret(nt_types::narrow(h));
@@ -900,6 +886,24 @@ pub extern "system" fn ScrollWindowEx(
             );
         }
     }
+    report(&parts, n, rgn, update)
+}
+
+pub(crate) fn shifted(a: Rc, dx: i32, dy: i32) -> Rc {
+    Rc { l: a.l.saturating_add(dx), t: a.t.saturating_add(dy), r: a.r.saturating_add(dx), b: a.b.saturating_add(dy) }
+}
+
+/// The bits of `hdc` that come to `moved` from `dx`, `dy` before it.
+pub(crate) fn move_bits(hdc: u64, moved: Rc, dx: i32, dy: i32) -> bool {
+    let s = |v: i32| v as i64 as u64;
+    let (w, h) = (s(moved.r - moved.l), s(moved.b - moved.t));
+    let from = (s(moved.l.saturating_sub(dx)), s(moved.t.saturating_sub(dy)));
+    call_e(op::GDI_BLT, &[hdc, s(moved.l), s(moved.t), w, h, hdc, from.0, from.1, 0, 0, 0x00CC_0020, 0]).0 != 0
+}
+
+/// What a scroll uncovered, the first `n` of `parts`: into the region `rgn`
+/// and its bounds into `update`, unless they are 0; the region's kind.
+pub(crate) fn report(parts: &[Rc; 2], n: usize, rgn: u64, update: u64) -> i32 {
     let mut rects = [parts[0].abi(), parts[1].abi()];
     let kind = if rgn != 0 {
         call_e(op::SCROLL, &[sel::REGION, rgn, ptr::addr_of(&mut rects), n as u64]).0 as i32
@@ -996,6 +1000,7 @@ pub extern "system" fn scrollbar_proc(h: SPtr, m: u32, wp: Ptr, lp: SPtr) -> u64
     let h = nt_types::wide_s(h);
     let wp = nt_types::wide(wp);
     let lp = nt_types::wide_s(lp);
+    crate::query::told(h, m, crate::query::Control::ScrollBar);
     match m {
         // DLGC_WANTARROWS (run r3 ctl-dlgcode-scrollbar 0x1).
         WM_GETDLGCODE => 1,
@@ -1126,9 +1131,14 @@ pub extern "system" fn scrollbar_proc(h: SPtr, m: u32, wp: Ptr, lp: SPtr) -> u64
 /// stays shown, disabled when it cannot scroll), keeping the caller's last
 /// error.
 pub(crate) fn set_bar(h: u64, bar: u32, max: i32, page: u32, pos: i32, keep: bool) {
+    set_bar_range(h, bar, (0, max), page, pos, keep);
+}
+
+/// [`set_bar`], with a first position other than 0.
+pub(crate) fn set_bar_range(h: u64, bar: u32, (min, max): (i32, i32), page: u32, pos: i32, keep: bool) {
     let e = ptr::last_error();
     let mask = sb::SIF_RANGE | sb::SIF_PAGE | sb::SIF_POS | if keep { sb::SIF_DISABLENOSCROLL } else { 0 };
-    let mut si = info(mask, 0, max, page, pos);
+    let mut si = info(mask, min, max, page, pos);
     SetScrollInfo(nt_types::narrow(h), bar as i32, nt_types::narrow(GuestPtr::of(&mut si).addr()), 1);
     ptr::set_last_error(e);
 }

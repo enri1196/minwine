@@ -132,9 +132,21 @@ impl Image {
     }
 }
 
+/// The resource an image was loaded from (GetIconInfoEx, D1314).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Origin {
+    /// The module's base; 0 for a system image.
+    pub module: u64,
+    /// An integer resource's id, else 0.
+    pub id: u16,
+    /// The resource's name when it has no id.
+    pub name: Vec<u16>,
+}
+
 #[derive(Debug)]
 struct Object {
     image: Image,
+    origin: Option<Origin>,
     /// Shared (LR_SHARED, the system's): destroying it leaves it alive.
     shared: bool,
     /// Destroyed while it was the current cursor: it goes when it stops
@@ -156,6 +168,8 @@ pub struct Cursors {
     /// A WoW64 process's handles ([`Mark`]).
     wow64: bool,
     system: HashMap<(bool, u32), u64>,
+    /// System cursors that SetSystemCursor changed.
+    replaced: Vec<u64>,
     /// SetCursor's cursor (0: none).
     pub current: u64,
     /// ShowCursor's display count (0 with a mouse, D369).
@@ -186,7 +200,7 @@ impl Cursors {
             self.slots.push(Slot { generation: 1, value: None });
         }
         let s = &mut self.slots[i];
-        s.value = Some(Object { image, shared, doomed: false });
+        s.value = Some(Object { image, origin: None, shared, doomed: false });
         Ok(MARK.handle(self.wow64, i, s.generation))
     }
 
@@ -200,6 +214,48 @@ impl Cursors {
     pub fn get(&self, h: u64) -> Result<&Image, u32> {
         let i = self.index(h).ok_or(INVALID_CURSOR)?;
         Ok(&self.slots[i].value.as_ref().expect("live").image)
+    }
+
+    /// The cursors and icons of the program, without the system's: now, and at
+    /// most (D1314).
+    pub fn tally(&self) -> (usize, usize) {
+        let own = |n: usize| n - self.system.len().min(n);
+        (own(self.slots.iter().filter(|s| s.value.is_some()).count()), own(self.slots.len()))
+    }
+
+    pub fn origin(&self, h: u64) -> Result<Option<&Origin>, u32> {
+        let i = self.index(h).ok_or(INVALID_CURSOR)?;
+        Ok(self.slots[i].value.as_ref().and_then(|o| o.origin.as_ref()))
+    }
+
+    pub fn set_origin(&mut self, h: u64, origin: Origin) -> Result<(), u32> {
+        let i = self.index(h).ok_or(INVALID_CURSOR)?;
+        if let Some(o) = self.slots[i].value.as_mut() {
+            o.origin = Some(origin);
+        }
+        Ok(())
+    }
+
+    /// SetSystemCursor (Learn, D1314): the system cursor `id` takes the image
+    /// of `h`, which is destroyed; its handle.
+    pub fn replace_system(&mut self, id: u32, h: u64) -> Result<u64, u32> {
+        let image = self.get(h)?.clone();
+        let to = self.system(false, id)?;
+        if to == h {
+            return Ok(to);
+        }
+        let i = self.index(to).ok_or(INVALID_CURSOR)?;
+        if let Some(o) = self.slots[i].value.as_mut() {
+            o.image = Image { icon: false, ..image };
+        }
+        if !self.replaced.contains(&to) {
+            self.replaced.push(to);
+        }
+        if self.native.is_some_and(|(shown, _)| shown == to) {
+            self.native = None;
+        }
+        self.destroy(h)?;
+        Ok(to)
     }
 
     pub fn is_shared(&self, h: u64) -> bool {
@@ -262,8 +318,12 @@ impl Cursors {
         self.show_count < 0 || (self.chosen && self.current == 0)
     }
 
-    /// The system cursor id of a shared system cursor object.
+    /// The system cursor id of a shared system cursor object that still has
+    /// its own image.
     pub fn system_id(&self, h: u64) -> Option<u32> {
+        if self.replaced.contains(&h) {
+            return None;
+        }
         self.system.iter().find(|((icon, _), v)| !icon && **v == h).map(|((_, id), _)| *id)
     }
 
@@ -279,6 +339,7 @@ impl Cursors {
             RESOURCE_NAME_NOT_FOUND
         })?;
         let h = self.create(image, true)?;
+        self.set_origin(h, Origin { id: id as u16, ..Origin::default() })?;
         self.system.insert((icon, id), h);
         Ok(h)
     }
@@ -1038,5 +1099,35 @@ mod tests {
         assert!(decode_dib(&[12, 0, 0, 0, 1, 0, 1, 0, 1, 0, 24]).is_none(), "a short header");
         assert!(decode_dib(&info(1, 1, 24, 0)[..39]).is_none(), "a short header");
         assert!(decode_dib(&[20, 0, 0, 0, 1, 0, 1, 0, 1, 0, 24, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]).is_none());
+    }
+
+    #[test]
+    fn origins_and_replaced_system_cursors() {
+        let mut c = Cursors::default();
+        let arrow = c.system(false, 32512).unwrap();
+        assert_eq!(c.origin(arrow).unwrap(), Some(&Origin { module: 0, id: 32512, name: Vec::new() }));
+        assert_eq!(c.system_id(arrow), Some(32512));
+
+        let image = Image { hot: (3, 5), ..system_icon(32513).unwrap() };
+        assert_eq!(c.tally(), (0, 0), "the system's do not count");
+        let own = c.create(image.clone(), false).unwrap();
+        assert_eq!(c.tally(), (1, 1));
+        assert_eq!(c.origin(own).unwrap(), None);
+        let from = Origin { module: 0x1_4000_0000, id: 0, name: "BOX".encode_utf16().collect() };
+        c.set_origin(own, from.clone()).unwrap();
+        assert_eq!(c.origin(own).unwrap(), Some(&from));
+
+        c.native = Some((arrow, true));
+        assert_eq!(c.replace_system(1, own), Err(RESOURCE_NAME_NOT_FOUND));
+        assert!(c.get(own).is_ok(), "a refused cursor stays");
+        assert_eq!(c.replace_system(32512, own), Ok(arrow));
+        assert_eq!(c.get(arrow).unwrap(), &Image { icon: false, ..image });
+        assert_eq!((c.native, c.system_id(arrow)), (None, None), "it is drawn from its image now");
+        assert_eq!(c.get(own), Err(INVALID_CURSOR), "the given cursor is destroyed");
+        assert_eq!(c.tally(), (0, 1));
+        assert_eq!(c.replace_system(32512, own), Err(INVALID_CURSOR));
+        assert_eq!(c.replace_system(32512, arrow), Ok(arrow));
+        assert_eq!(c.origin(own), Err(INVALID_CURSOR));
+        assert_eq!(c.set_origin(own, from), Err(INVALID_CURSOR));
     }
 }

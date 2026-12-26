@@ -9,6 +9,8 @@ extern crate alloc;
 guest_common::explicit_allocators_only!();
 
 mod accel;
+mod broadcast;
+mod caption;
 mod clipboard;
 mod combo;
 mod controls;
@@ -19,7 +21,9 @@ mod ddeml;
 mod desktop;
 mod devnotify;
 mod dialog;
+mod dirlist;
 mod display_config;
+mod dpihost;
 mod draw;
 mod drawstate;
 mod edit;
@@ -27,11 +31,14 @@ mod focus;
 mod geometry;
 mod hooks;
 mod iconfile;
+mod iconinfo;
 mod idle;
 mod imports;
 mod inject;
 mod keyboard;
+mod layered;
 mod listbox;
+mod mask;
 mod mdi;
 mod menu;
 mod mouse;
@@ -40,13 +47,17 @@ mod pointer;
 mod proc;
 mod props;
 mod ptr;
+mod query;
 mod rawinput;
 mod rect;
 mod scroll;
+mod settings;
 mod shape;
 mod shutdown;
 mod state;
 mod station;
+mod surface;
+mod tabbed;
 mod text;
 mod winevents;
 
@@ -489,6 +500,11 @@ pub extern "system" fn CreateWindowExW(
     let instance = nt_types::wide(instance);
     let param = nt_types::wide(param);
     // CREATESTRUCTW stays on this Windows thread's guest stack until callbacks return.
+    if ex_style & mdi::WS_EX_MDICHILD != 0 && mdi::is_client(parent) {
+        let place = [x, y, width, height];
+        return mdi::create_child(parent, class, title, style, ex_style, place, instance, param);
+    }
+    let ex_style = settings::with_layout(ex_style, parent);
     let loaded = class_menu(style, menu, class, instance);
     let mut cs = create_struct(ex_style, class, title, style, x, y, width, height, parent, loaded.0, instance, param);
     created(create(ptr::addr_of(&mut cs)), loaded)
@@ -547,6 +563,11 @@ pub extern "system" fn CreateWindowExA(
     let title_w = if title != 0 { proc::a_to_w(title) } else { None };
     let c = class_w.as_ref().map_or(class, |b| b.addr());
     let t = title_w.as_ref().map_or(0, |b| b.addr());
+    if ex_style & mdi::WS_EX_MDICHILD != 0 && mdi::is_client(parent) {
+        let place = [x, y, width, height];
+        return mdi::create_child(parent, c, t, style, ex_style, place, instance, param);
+    }
+    let ex_style = settings::with_layout(ex_style, parent);
     let loaded = class_menu(style, menu, c, instance);
     let mut cs = create_struct(ex_style, c, t, style, x, y, width, height, parent, loaded.0, instance, param);
     created(create(ptr::addr_of(&mut cs)), loaded)
@@ -681,6 +702,7 @@ fn default_proc(hwnd: u64, message: u32, wparam: u64, lparam: u64, ansi: bool) -
         }
         proc::WM_SETTEXT => {
             let v = state::default_settext(hwnd, lparam, ansi);
+            caption::repaint(hwnd, None);
             if v != 0 {
                 winevents::window(we::event::NAME_CHANGE, hwnd, we::shell::REDRAW);
             }
@@ -773,6 +795,14 @@ fn default_proc(hwnd: u64, message: u32, wparam: u64, lparam: u64, ansi: bool) -
         0xA1 if wparam == 5 => {
             SendMessageW(nt_types::narrow(hwnd), 0x112, nt_types::narrow(0xF090 | wparam), nt_types::narrow(lparam));
             0
+        }
+        // The frame of a child that user32 draws (D1314).
+        0xA1 if caption::button_down(hwnd, wparam, lparam) => 0,
+        0xA3 if caption::double_click(hwnd, wparam, lparam) => 0,
+        0x86 => {
+            // TRUE lets the change go on (Learn, WM_NCACTIVATE).
+            caption::repaint(hwnd, Some(wparam != 0));
+            1
         }
         // The keyboard cues' UI state (M9 Task 26, D397).
         0x127 => dialog::change_ui_state(hwnd, wparam),
@@ -1256,7 +1286,7 @@ fn dispatch(msg: u64, ansi: bool) -> u64 {
     match r.kind {
         // TIMERPROC(hwnd, WM_TIMER, id, time); an exception is swallowed.
         rec::TIMER => proc::call4(
-            Guard::Swallow,
+            station::timer_guard(),
             r.proc,
             nt_types::wide_s(hwnd),
             u64::from(message),
@@ -1568,6 +1598,20 @@ pub extern "system" fn GetMessageExtraInfo() -> u64 {
     call(op::MESSAGE_INFO, &[2])
 }
 
+/// `LPARAM SetMessageExtraInfo(LPARAM lParam)`: the thread's value, which
+/// GetMessageExtraInfo answers until the next message; the one before.
+#[unsafe(no_mangle)]
+pub extern "system" fn SetMessageExtraInfo(value: SPtr) -> u64 {
+    call(op::MESSAGE_INFO, &[3, nt_types::wide_s(value)])
+}
+
+/// `void SetLastErrorEx(DWORD dwErrCode, DWORD dwType)`: SetLastError; the
+/// type is ignored (Learn).
+#[unsafe(no_mangle)]
+pub extern "system" fn SetLastErrorEx(error: u32, _kind: u32) {
+    ptr::set_last_error(error);
+}
+
 // ------------------------------------------------------------ timers
 
 #[unsafe(no_mangle)]
@@ -1576,6 +1620,25 @@ pub extern "system" fn SetTimer(hwnd: SPtr, id: Ptr, elapse: u32, proc: Ptr) -> 
     let id = nt_types::wide(id);
     let proc = nt_types::wide(proc);
     call(op::SET_TIMER, &[hwnd, id, u64::from(elapse), proc])
+}
+
+/// `UINT_PTR SetCoalescableTimer(HWND, UINT_PTR id, UINT elapse, TIMERPROC,
+/// ULONG tolerance)` (D1314): SetTimer, which may fire up to `tolerance` later
+/// to save power. Here it fires on time, which every tolerance allows. Learn:
+/// a tolerance past 0x7FFFFFF5 other than TIMERV_NO_COALESCING, or a sum past
+/// 0x7FFFFFFF, is ERROR_INVALID_PARAMETER.
+#[unsafe(no_mangle)]
+pub extern "system" fn SetCoalescableTimer(hwnd: SPtr, id: Ptr, elapse: u32, proc: Ptr, tolerance: u32) -> u64 {
+    const NO_COALESCING: u32 = u32::MAX;
+    const LONGEST: u32 = 0x7FFF_FFFF;
+    let most = LONGEST - 10;
+    if tolerance != NO_COALESCING
+        && (tolerance > most || elapse.checked_add(tolerance).is_none_or(|t| tolerance != 0 && t > LONGEST))
+    {
+        ptr::set_last_error(87);
+        return 0;
+    }
+    SetTimer(hwnd, id, elapse, proc)
 }
 
 #[unsafe(no_mangle)]

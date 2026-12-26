@@ -35,13 +35,14 @@ use sys::shm::SharedMap;
 
 use crate::sync::{MutexState, SyncError};
 
-/// `MWFAMLY8`: the arena with the window table (D538), the members' image
+/// `MWFAMLY9`: the arena with the window table (D538), the members' image
 /// paths (D543), inbox lists (D548), inbox doorbells (D600), the members'
 /// console descriptors (D655) and the tables' marks (D1067).
-const MAGIC: u64 = u64::from_le_bytes(*b"MWFAMLY8");
+const MAGIC: u64 = u64::from_le_bytes(*b"MWFAMLY9");
 /// The arena layout version (D272; 2 since D276/D277, 3 since D538, 4 since
-/// D543, 5 since D548, 6 since D600, 7 since D655, 8 since D1067).
-pub const VERSION: u32 = 8;
+/// D543, 5 since D548, 6 since D600, 7 since D655, 8 since D1067, 9 since a
+/// member names its creator by id).
+pub const VERSION: u32 = 9;
 /// Windows in the prefix at once (D538): the window table's entries.
 pub const WINDOW_CAP: usize = 16384;
 /// The window slot never allocated: slot 15 with generation 1 is
@@ -118,6 +119,9 @@ nt_types::abi_struct! {
         generation: u32 = 4,
         pid: u32 = 8,
         host_pid: u32 = 12,
+        /// The Windows process id of its creator, 0 for a root member. An id,
+        /// not the creator's slot: ids are never used again, so it names the
+        /// same process after that one has ended and its slot has another.
         parent: u32 = 16,
         exit_code: u32 = 20,
         exit_set: u32 = 24,
@@ -939,14 +943,6 @@ pub struct MemberRef {
     pub parent_pid: u32,
 }
 
-/// A live member with its host process's start time in clock ticks: what
-/// orders a creator and its children (D1113).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Started {
-    pub member: MemberRef,
-    pub ticks: u64,
-}
-
 impl Family {
     /// A new arena with this process as member 0. `pid` is its Windows
     /// process id; `next_id` the next id its own allocator would give.
@@ -970,7 +966,7 @@ impl Family {
         f.raise(T_MEMBERS, 0);
         f.map.u32_at(m + M_PID).store(pid, Ordering::Relaxed);
         f.map.u32_at(m + M_HOST_PID).store(sys::shm::host_pid(), Ordering::Relaxed);
-        f.map.u32_at(m + M_PARENT).store(NO_MEMBER, Ordering::Relaxed);
+        f.map.u32_at(m + M_PARENT).store(0, Ordering::Relaxed);
         f.map.u32_at(m + M_STATE).store(LIVE, Ordering::Release);
         Ok(f)
     }
@@ -1053,7 +1049,7 @@ impl Family {
             f.raise(T_MEMBERS, i as usize);
             f.put(m + M_PID, next as u32);
             f.put(m + M_HOST_PID, sys::shm::host_pid());
-            f.put(m + M_PARENT, NO_MEMBER);
+            f.put(m + M_PARENT, 0);
             f.put(m + M_EXIT_CODE, 0);
             f.put(m + M_EXIT_SET, 0);
             f.put(m + M_CONSOLE_RECORD, 0);
@@ -1113,7 +1109,11 @@ impl Family {
             drop(g);
             return Err(bad);
         }
-        // The creator, read while it is still in its slot.
+        // A job that ended its creator meanwhile ended it too (`end_tree`).
+        if f.get(m + M_EXIT_SET) != 0 {
+            drop(g);
+            return Err(NtStatus::PROCESS_IS_TERMINATING);
+        }
         let _ = f.parent.set(f.parent_pid_locked(&g));
         f.map.u32_at(m + M_HOST_PID).store(sys::shm::host_pid(), Ordering::Relaxed);
         f.map.u32_at(m + M_STATE).store(LIVE, Ordering::Release);
@@ -1238,9 +1238,15 @@ impl Family {
     /// Reserve a member slot for a child about to be created, with its
     /// Windows process id. This member's description holds the child's
     /// reservation byte until [`release_reservation`](Self::release_reservation)
-    /// or [`abort_member`](Self::abort_member).
+    /// or [`abort_member`](Self::abort_member). A member that
+    /// [`end_tree`](Self::end_tree) marked creates no more:
+    /// `STATUS_PROCESS_IS_TERMINATING`.
     pub fn reserve_member(&self, pid: u32) -> Result<u32, NtStatus> {
         let g = self.lock();
+        let own = self.member_off(self.member);
+        if self.get(own + M_EXIT_SET) != 0 {
+            return Err(NtStatus::PROCESS_IS_TERMINATING);
+        }
         let i = (0..MEMBER_CAP as u32)
             .find(|&i| self.get(self.member_off(i) + M_STATE) == FREE)
             .ok_or(NtStatus::INSUFFICIENT_RESOURCES)?;
@@ -1254,7 +1260,7 @@ impl Family {
         self.raise(T_MEMBERS, i as usize);
         self.put(m + M_PID, pid);
         self.put(m + M_HOST_PID, 0);
-        self.put(m + M_PARENT, self.member);
+        self.put(m + M_PARENT, self.get(own + M_PID));
         self.put(m + M_EXIT_CODE, 0);
         self.put(m + M_EXIT_SET, 0);
         self.put(m + M_CONSOLE_RECORD, 0);
@@ -1271,62 +1277,100 @@ impl Family {
     /// console attach and the process list report from then on.
     pub fn set_parent(&self, i: u32, parent: &MemberRef) -> Result<(), NtStatus> {
         let _g = self.lock();
+        let p = self.member_off(parent.index);
         if self.get(self.member_off(i) + M_STATE) != RESERVED
-            || self.get(self.member_off(parent.index) + M_GEN) != parent.generation
+            || self.get(p + M_GEN) != parent.generation
+            || self.get(p + M_EXIT_SET) != 0
         {
             return Err(NtStatus::PROCESS_IS_TERMINATING);
         }
-        self.put(self.member_off(i) + M_PARENT, parent.index);
+        self.put(self.member_off(i) + M_PARENT, self.get(p + M_PID));
         Ok(())
     }
 
-    /// The live members whose creator is one of `parents` (D1113). A slot is
-    /// reused, so the creator must still hold the slot generation it had,
-    /// and the child must have started after it.
-    pub fn children_of(&self, parents: &[Started]) -> Vec<Started> {
-        let live: Vec<(MemberRef, u32)> = {
-            let _g = self.lock();
-            let same = |p: &Started| self.get(self.member_off(p.member.index) + M_GEN) == p.member.generation;
-            (0..self.used(T_MEMBERS) as u32)
-                .filter(|&i| i != self.member && self.get(self.member_off(i) + M_STATE) == LIVE)
-                .filter_map(|i| {
-                    let m = self.member_off(i);
-                    let parent = self.get(m + M_PARENT);
-                    parents.iter().find(|p| p.member.index == parent && same(p))?;
-                    let r = MemberRef {
-                        index: i,
-                        generation: self.get(m + M_GEN),
-                        host_pid: self.get(m + M_HOST_PID) as i32,
-                        parent_pid: self.get(self.member_off(parent) + M_PID),
-                    };
-                    Some((r, parent))
-                })
-                .collect()
-        };
-        live.into_iter()
-            .filter_map(|(member, parent)| {
-                let ticks = sys::process::live_start_ticks(member.host_pid)?;
-                let p = parents.iter().find(|p| p.member.index == parent)?;
-                (ticks > p.ticks).then_some(Started { member, ticks })
-            })
+    /// The members, reserved ones included, whose creator has the Windows
+    /// process id `pid`: their slots.
+    fn children_slots(&self, _g: &Guard<'_>, pid: u32) -> impl Iterator<Item = u32> {
+        (0..self.used(T_MEMBERS) as u32).filter(move |&i| {
+            let m = self.member_off(i);
+            pid != 0 && self.get(m + M_STATE) != FREE && self.get(m + M_PARENT) == pid
+        })
+    }
+
+    /// The member in slot `i`.
+    fn member_ref(&self, _g: &Guard<'_>, i: u32) -> MemberRef {
+        let m = self.member_off(i);
+        MemberRef {
+            index: i,
+            generation: self.get(m + M_GEN),
+            host_pid: self.get(m + M_HOST_PID) as i32,
+            parent_pid: self.get(m + M_PARENT),
+        }
+    }
+
+    /// The live members the process `pid` created (D1113).
+    pub fn children_of(&self, pid: u32) -> Vec<MemberRef> {
+        let g = self.lock();
+        self.children_slots(&g, pid)
+            .filter(|&i| self.get(self.member_off(i) + M_STATE) == LIVE)
+            .map(|i| self.member_ref(&g, i))
             .collect()
     }
 
-    /// End member `r`, a process of a job being terminated (D1113), with
-    /// `code` as its exit code: only while it still holds its slot, and
-    /// never this process.
-    pub fn kill_member(&self, r: &MemberRef, code: u32) {
-        let Ok(pidfd) = sys::process::pidfd_open(r.host_pid) else { return };
-        if r.host_pid == std::process::id() as i32 || r.index == self.member || !self.member_still_live(r) {
-            return;
-        }
-        {
-            let _g = self.lock();
-            let m = self.member_off(r.index);
-            if self.get(m + M_GEN) == r.generation && self.get(m + M_EXIT_SET) == 0 {
+    /// The processes `roots` (Windows process ids) and all that descend from
+    /// them are being ended with `code` (D1113): mark them so, and return the
+    /// live ones to kill, the roots left out. `spared` and what those created
+    /// are not touched, nor is this process.
+    ///
+    /// Under one hold of the lock, before anything is killed. A creator needs
+    /// the lock to reserve its child's slot, and once marked it is refused, so
+    /// no child appears after it was looked for; and a creator that is dead
+    /// has its slot freed by whichever member sweeps first. A child still on
+    /// its way (its slot reserved) is marked too: [`attach`](Self::attach)
+    /// refuses it.
+    pub fn end_tree(&self, roots: &[u32], spared: &[MemberRef], code: u32) -> Vec<MemberRef> {
+        let g = self.lock();
+        let mark = |i: u32| {
+            let m = self.member_off(i);
+            if self.get(m + M_EXIT_SET) == 0 {
                 self.put(m + M_EXIT_CODE, code);
                 self.w32(m + M_EXIT_SET).store(1, Ordering::Release);
             }
+        };
+        let of_pid = |pid: &u32| {
+            (0..self.used(T_MEMBERS) as u32).find(|&i| {
+                let m = self.member_off(i);
+                i != self.member && self.get(m + M_STATE) != FREE && self.get(m + M_PID) == *pid
+            })
+        };
+        // Every member met, the roots first; each one's children are looked
+        // for once.
+        let mut met: Vec<u32> = roots.iter().filter_map(of_pid).collect();
+        let of_roots = met.len();
+        let mut at = 0;
+        while let Some(&i) = met.get(at) {
+            mark(i);
+            for c in self.children_slots(&g, self.get(self.member_off(i) + M_PID)) {
+                let kept = spared.iter().any(|s| (s.index, s.generation) == (c, self.get(self.member_off(c) + M_GEN)));
+                if c != self.member && !kept && !met.contains(&c) {
+                    met.push(c);
+                }
+            }
+            at += 1;
+        }
+        met[of_roots..]
+            .iter()
+            .filter(|&&i| self.get(self.member_off(i) + M_STATE) == LIVE)
+            .map(|&i| self.member_ref(&g, i))
+            .collect()
+    }
+
+    /// End member `r`, which [`end_tree`](Self::end_tree) marked with its
+    /// exit code: only while it still holds its slot, and never this process.
+    pub fn kill_member(&self, r: &MemberRef) {
+        let Ok(pidfd) = sys::process::pidfd_open(r.host_pid) else { return };
+        if r.host_pid == std::process::id() as i32 || r.index == self.member || !self.member_still_live(r) {
+            return;
         }
         let _ = sys::process::pidfd_kill(pidfd.as_fd());
     }
@@ -1465,20 +1509,12 @@ impl Family {
     /// `NtOpenProcess` (D534): its index, slot generation, host pid and
     /// parent's Windows process id (0 for the root).
     pub fn live_member_of_pid(&self, pid: u32) -> Option<MemberRef> {
-        let _g = self.lock();
+        let g = self.lock();
         let i = (0..self.used(T_MEMBERS) as u32).find(|&i| {
             let m = self.member_off(i);
             i != self.member && self.get(m + M_STATE) == LIVE && self.get(m + M_PID) == pid
         })?;
-        let m = self.member_off(i);
-        let parent = self.get(m + M_PARENT);
-        let parent_pid = if (parent as usize) < MEMBER_CAP { self.get(self.member_off(parent) + M_PID) } else { 0 };
-        Some(MemberRef {
-            index: i,
-            generation: self.get(m + M_GEN),
-            host_pid: self.get(m + M_HOST_PID) as i32,
-            parent_pid,
-        })
+        Some(self.member_ref(&g, i))
     }
 
     /// Is the member `r` names still in its slot and alive (holding its
@@ -1537,8 +1573,7 @@ impl Family {
 
     /// [`Family::parent_pid`] read from the region, its lock held.
     fn parent_pid_locked(&self, _g: &Guard<'_>) -> Option<u32> {
-        let parent = self.get(self.member_off(self.member) + M_PARENT);
-        ((parent as usize) < MEMBER_CAP).then(|| self.get(self.member_off(parent) + M_PID))
+        Some(self.get(self.member_off(self.member) + M_PARENT)).filter(|&pid| pid != 0)
     }
 
     /// The live members, this one included, in slot order (D832, for
@@ -1553,8 +1588,7 @@ impl Family {
             if self.get(m + M_STATE) != LIVE {
                 continue;
             }
-            let parent = self.get(m + M_PARENT);
-            let parent_pid = if (parent as usize) < MEMBER_CAP { self.get(self.member_off(parent) + M_PID) } else { 0 };
+            let parent_pid = self.get(m + M_PARENT);
             let o = self.image_off(i);
             let n = if self.get(o + IM_LONG) != 0 { 0 } else { (self.get(o + IM_LEN) as usize).min(IMAGE_UNITS) };
             let image = (0..n)

@@ -61,7 +61,8 @@ WinEvent hooks out and left SetWindowsHookA/W unexported.
   showing, hiding, order, focus, state (enabled or not), place, text and
   parent; the caret's creation, end, showing, hiding and place; and what
   programs give NotifyWinEvent.
-- **Not raised:** the move/size loop, drag and drop, context help, Alt+Tab,
+- **Not raised:** the move/size loop of a top-level window (the compositor
+  runs it; a child's raises both events), drag and drop, context help, Alt+Tab,
   the desktop switch, cloaking, alerts, the cursor, and changes of
   value, selection and state inside controls. WH_SHELL hooks are still never
   called (D442).

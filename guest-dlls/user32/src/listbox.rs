@@ -127,7 +127,6 @@ const WS_DISABLED: u32 = 0x0800_0000;
 const LB_ERR: u64 = u64::MAX;
 const LB_ERRSPACE: u64 = u64::MAX - 1;
 const INVALID_INDEX: u32 = 1413;
-const NOT_SUPPORTED: u32 = 50;
 const COLOR_HIGHLIGHT: i32 = 13;
 const COLOR_HIGHLIGHTTEXT: i32 = 14;
 const COLOR_GRAYTEXT: i32 = 17;
@@ -1286,6 +1285,7 @@ pub extern "system" fn listbox_proc(h: SPtr, m: u32, wp: Ptr, lp: SPtr) -> u64 {
     let h = nt_types::wide_s(h);
     let wp = nt_types::wide(wp);
     let lp = nt_types::wide_s(lp);
+    crate::query::told(h, m, crate::query::Control::ListBox);
     match m {
         WM_CREATE => {
             if !create(h) {
@@ -1834,12 +1834,11 @@ pub extern "system" fn listbox_proc(h: SPtr, m: u32, wp: Ptr, lp: SPtr) -> u64 {
             0
         }
         LB_GETLISTBOXINFO => load(h).map_or(0, |s| u64::from(visible(h, &s))),
-        // A directory listing is not provided: LB_ERR and
-        // ERROR_NOT_SUPPORTED (D396).
-        LB_DIR | LB_ADDFILE => {
-            ptr::set_last_error(NOT_SUPPORTED);
-            LB_ERR
-        }
+        // A directory list (D1314). A box without strings has no place for
+        // the names (inferred).
+        LB_DIR | LB_ADDFILE if !has_strings(style_of(h)) => LB_ERR,
+        LB_DIR => crate::dirlist::lb_dir(wp, lp, |name| insert(h, None, name)),
+        LB_ADDFILE => crate::dirlist::lb_addfile(lp, |name| insert(h, None, name)),
         _ => crate::DefWindowProcW(nt_types::narrow(h), m, nt_types::narrow(wp), nt_types::narrow(lp)),
     }
 }

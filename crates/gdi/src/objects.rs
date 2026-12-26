@@ -370,6 +370,8 @@ pub struct Gdi {
     /// GetSysColorBrush's brushes, made at their first need (M9 Task 26,
     /// D387): stock objects, which DeleteObject leaves alive.
     sys_brushes: [Handle; 31],
+    /// The system colours of this process (SetSysColors, D1314).
+    sys_colors: [u32; SYS_COLORS.len()],
     /// The buffer a same-format copy reads its source into, kept for the
     /// next (D741).
     copy_buf: std::sync::Mutex<Vec<u8>>,
@@ -392,6 +394,7 @@ impl Gdi {
             free: Vec::new(),
             stock: [0; 22],
             sys_brushes: [0; 31],
+            sys_colors: SYS_COLORS,
             copy_buf: Default::default(),
         };
         let brushes = [(0, 0xFFFFFF), (0, 0xC0C0C0), (0, 0x808080), (0, 0x404040), (0, 0), (1, 0)];
@@ -488,9 +491,33 @@ impl Gdi {
     pub fn sys_color_brush(&mut self, i: i32) -> Handle {
         let Some(slot) = usize::try_from(i).ok().filter(|&i| i < 31) else { return 0 };
         if self.sys_brushes[slot] == 0 {
-            self.sys_brushes[slot] = self.add_stock(Object::Brush(BrushObj::solid(SYS_COLORS[slot])));
+            self.sys_brushes[slot] = self.add_stock(Object::Brush(BrushObj::solid(self.sys_colors[slot])));
         }
         self.sys_brushes[slot]
+    }
+
+    /// System colour `i`, 0 for none.
+    pub fn sys_color(&self, i: usize) -> u32 {
+        self.sys_colors.get(i).copied().unwrap_or(0)
+    }
+
+    /// SetSysColors for one colour (D1314): GetSysColorBrush's brush keeps its
+    /// handle and has the new colour. False for no such colour.
+    pub fn set_sys_color(&mut self, i: usize, color: u32) -> bool {
+        let Some(&brush) = self.sys_brushes.get(i) else { return false };
+        self.sys_colors[i] = color;
+        if let Some(at) = self.index(brush) {
+            self.slots[at].obj = Some(Object::Brush(BrushObj::solid(color)));
+        }
+        true
+    }
+
+    /// The objects the process made, now and at most so far (GetGuiResources,
+    /// D1314): a slot is used again before a new one is added, so there are as
+    /// many as there ever were objects at once.
+    pub fn tally(&self) -> (usize, usize) {
+        let made = self.slots.iter().filter(|s| !s.stock);
+        (made.clone().filter(|s| s.obj.is_some()).count(), made.count())
     }
 
     pub fn stock(&self, i: i32) -> Handle {
@@ -1516,7 +1543,7 @@ impl Gdi {
     ) -> Result<(), Failed> {
         let dc = self.dc(hdc).ok_or(err::INVALID_HANDLE)?.clone();
         let b = if (1..=31).contains(&brush) {
-            Brush::Solid(colorref_rgb(SYS_COLORS[brush as usize - 1]))
+            Brush::Solid(colorref_rgb(self.sys_colors[brush as usize - 1]))
         } else {
             match self.brush_of(brush) {
                 Some(b) => self.realize_brush(&dc, &b),

@@ -158,6 +158,12 @@ int main(int argc, char **argv) {
     ShowWindow(w, SW_MINIMIZE), ShowWindow(w, SW_RESTORE), pump();
     show_seen("observe minimize");
     check("minimize", place(EVENT_SYSTEM_MINIMIZESTART, w) && place(EVENT_SYSTEM_MINIMIZEEND, w) > place(EVENT_SYSTEM_MINIMIZESTART, w));
+    HWND bar = window(0, WS_CHILD | WS_CAPTION | WS_VISIBLE, w);
+    count = 0;
+    PostMessageW(bar, WM_KEYDOWN, VK_RETURN, 0), SendMessageW(bar, WM_SYSCOMMAND, SC_MOVE, 0), pump();
+    show_seen("observe move");
+    check("move", place(EVENT_SYSTEM_MOVESIZESTART, bar) && place(EVENT_SYSTEM_MOVESIZEEND, bar) > place(EVENT_SYSTEM_MOVESIZESTART, bar));
+    DestroyWindow(bar);
     HWND child = window(0, WS_CHILD | WS_VISIBLE, w), other = window(0, WS_OVERLAPPEDWINDOW, NULL);
     count = 0;
     SetParent(child, other), pump();
@@ -227,7 +233,8 @@ int main(int argc, char **argv) {
         CloseHandle(pi.hThread), p = pi.hProcess;
     } else p = again("peer");
     check("peer", p && WaitForSingleObject(ready, 20000) == WAIT_OBJECT_0);
-    pump();
+    // Another process's events come some time after it raised them.
+    for (int i = 0; i < 100 && !(count && seen[count - 1].event == 0x4243); i++) run_for(20, NULL);
     HWND them = FindWindowW(L"P13 events", L"heard");
     check("peer-hears", them != NULL);
     DWORD far_pid = 0, far_tid = GetWindowThreadProcessId(them, &far_pid);
@@ -242,7 +249,7 @@ int main(int argc, char **argv) {
     check("shell-bad-window", !RegisterShellHookWindow(NULL) && GetLastError() == ERROR_INVALID_WINDOW_HANDLE);
     count = 0;
     SetEvent(next), WaitForSingleObject(p, 20000), CloseHandle(p);
-    run_for(100, NULL);
+    for (int i = 0; i < 100 && !(destroyed && count && seen[count - 1].event == EVENT_OBJECT_DESTROY); i++) run_for(20, NULL);
     show_seen("observe peer");
     check("peer-destroy", raised(EVENT_OBJECT_SHOW, them, OBJID_WINDOW) == 1 && raised(EVENT_OBJECT_DESTROY, them, OBJID_WINDOW) == 1);
     check("peer-shell", flashed == 1 && destroyed == 1 && !created);

@@ -205,6 +205,10 @@ pub struct Mouse {
     /// The buttons that went down since GetAsyncKeyState last asked for them
     /// (D1263).
     pressed: u8,
+    /// SwapMouseButton: the left and right buttons change places in the
+    /// messages; [`Mouse::down`] stays the hand's (Learn on GetAsyncKeyState,
+    /// D1314).
+    pub swapped: bool,
     /// A mouse is present.
     pub present: bool,
     /// GetDoubleClickTime (D429: 500 at the start).
@@ -251,6 +255,7 @@ impl Default for Mouse {
             over: 0,
             down: 0,
             pressed: 0,
+            swapped: false,
             present: true,
             double_time: 500,
             last: None,
@@ -276,7 +281,21 @@ impl Mouse {
 
     /// The MK_* flags of the buttons down now.
     pub fn mk(&self) -> u64 {
-        BUTTONS.iter().enumerate().filter(|(i, _)| self.down & (1 << i) != 0).fold(0, |a, (_, b)| a | b.1)
+        let down = |i: usize| self.down & (1 << self.meant(i as u8)) != 0;
+        BUTTONS.iter().enumerate().filter(|(i, _)| down(*i)).fold(0, |a, (_, b)| a | b.1)
+    }
+
+    /// The button that messages name for `button`, and the other way round.
+    fn meant(&self, button: u8) -> u8 {
+        if self.swapped && button < 2 { 1 - button } else { button }
+    }
+
+    /// `kind` as messages tell it, with the buttons swapped or not.
+    pub fn told(&self, kind: Kind) -> Kind {
+        match kind {
+            Kind::Button(b, down) => Kind::Button(self.meant(b), down),
+            other => other,
+        }
     }
 
     /// SDL's button event: the asynchronous state follows at once (r1
@@ -578,6 +597,18 @@ mod tests {
             m.set_double_time(set);
             assert_eq!(m.double_time, got);
         }
+    }
+
+    #[test]
+    fn swapped_buttons_change_places_in_messages_only() {
+        let mut m = Mouse { swapped: true, ..Mouse::default() };
+        m.button(0, true);
+        assert_eq!((m.mk(), m.async_key(BUTTONS[0].0)), (MK_RBUTTON, Some((true, true))));
+        assert_eq!(m.told(Kind::Button(0, true)), Kind::Button(1, true));
+        assert_eq!(m.told(Kind::Button(1, false)), Kind::Button(0, false));
+        assert_eq!([m.told(Kind::Button(2, true)), m.told(Kind::Move)], [Kind::Button(2, true), Kind::Move]);
+        m.swapped = false;
+        assert_eq!((m.mk(), m.told(Kind::Button(0, true))), (MK_LBUTTON, Kind::Button(0, true)));
     }
 
     #[test]

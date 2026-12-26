@@ -12,6 +12,8 @@ pub mod event {
     pub const MENU_POPUP_END: u32 = 0x7;
     pub const CAPTURE_START: u32 = 0x8;
     pub const CAPTURE_END: u32 = 0x9;
+    pub const MOVE_SIZE_START: u32 = 0xA;
+    pub const MOVE_SIZE_END: u32 = 0xB;
     pub const DIALOG_START: u32 = 0x10;
     pub const DIALOG_END: u32 = 0x11;
     pub const SCROLLING_START: u32 = 0x12;

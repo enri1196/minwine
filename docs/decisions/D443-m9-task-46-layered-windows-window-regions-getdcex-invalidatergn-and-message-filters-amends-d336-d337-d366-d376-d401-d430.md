@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-25
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D1314
 - **Superseded by:** —
 
 user32 exports SetLayeredWindowAttributes, GetDCEx, InvalidateRgn,

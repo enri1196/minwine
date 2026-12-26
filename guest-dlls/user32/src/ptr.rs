@@ -55,6 +55,18 @@ unsafe impl Pod for crate::geometry::DeferEntry {}
 // (hooks.rs asserts it); every bit pattern of each field is a value.
 unsafe impl Pod for crate::hooks::HookForward {}
 
+// SAFETY: `#[repr(C)]`: a handle, a `u32` and named padding (mdi.rs asserts
+// it); every bit pattern of each field is a value.
+unsafe impl Pod for crate::mdi::ClientCreateStruct {}
+
+// SAFETY: `#[repr(C)]`: pointers, `i32`/`u32`s and named padding (mdi.rs asserts
+// it); every bit pattern of each field is a value.
+unsafe impl Pod for crate::mdi::MdiCreateStruct {}
+
+// SAFETY: `#[repr(C)]`: five `u64`s and four `u32`s, 56 bytes with no padding
+// (mdi.rs asserts it); every bit pattern of each field is a value.
+unsafe impl Pod for crate::mdi::Client {}
+
 /// The edit control's text as a Rust slice: D688 rule 7's named hot path,
 /// "the edit control's text in the program's LOCAL block", which
 /// `controls::edit` walks on every key, paint and layout. Only for

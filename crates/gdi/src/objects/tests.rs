@@ -266,6 +266,32 @@ fn coverage_on_a_dib_section() {
 /// M9 Task 26 (D387): GetSysColorBrush's shared brushes (run r3
 /// help-syscolorbrush-*).
 #[test]
+fn a_changed_system_colour_changes_its_brush() {
+    let mut g = Gdi::new();
+    let brush = g.sys_color_brush(5);
+    assert!(g.set_sys_color(5, 0x0012_3456) && g.set_sys_color(15, 7));
+    assert_eq!((g.sys_color_brush(5), g.sys_color(5), g.sys_color(99)), (brush, 0x0012_3456, 0));
+    assert_eq!(g.object_bytes(brush, 16, true, false).unwrap().1[4..8], 0x0012_3456u32.to_le_bytes());
+    let later = g.sys_color_brush(15);
+    assert_eq!(g.object_bytes(later, 16, true, false).unwrap().1[4..8], 7u32.to_le_bytes());
+    assert!(!g.set_sys_color(31, 0));
+}
+
+#[test]
+fn objects_are_counted_without_the_stock_ones() {
+    let mut g = Gdi::new();
+    assert_eq!(g.tally(), (0, 0));
+    let a = g.create_bitmap(1, 1, 1, 1, None).unwrap();
+    let b = g.create_bitmap(1, 1, 1, 1, None).unwrap();
+    g.sys_color_brush(3);
+    assert_eq!(g.tally(), (2, 2));
+    g.delete_object(a).unwrap();
+    g.delete_object(b).unwrap();
+    g.create_bitmap(1, 1, 1, 1, None).unwrap();
+    assert_eq!(g.tally(), (1, 2));
+}
+
+#[test]
 fn system_colour_brushes() {
     let mut g = Gdi::new();
     let w = g.sys_color_brush(5);

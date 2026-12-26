@@ -1,0 +1,33 @@
+status 0xc000003a, not 0x00000000: NT(ST, NtCreateDirectoryObject, HANDLE *, ACCESS_MASK, OBJECT_ATTRIBUTES *)(&h[DIRECTORY], 0xF000F, at(&n, NULL, LOCAL L"\\p05inherit")): FAIL
+status 0xc000003b, not 0x00000000: make_event(&h[EVENT], h[DIRECTORY], L"e"): FAIL
+a namespace: FAIL
+status 0xc000003a, not 0x00000000: NT(ST, NtOpenPrivateNamespace, HANDLE *, ACCESS_MASK, OBJECT_ATTRIBUTES *, void *)(&h[SPACE], 0xF000F, NULL, b): FAIL
+inheritable: FAIL
+status 0xc000003b, not 0x00000000: NT(ST, NtCreateSymbolicLinkObject, HANDLE *, ACCESS_MASK, OBJECT_ATTRIBUTES *, UNICODE_STRING *)(&h[LINK], 0xF0001, at(&n, h[DIRECTORY], L"link"), &t.us): FAIL
+own token: ok
+NT(ST, NtFilterToken, HANDLE, ULONG, TOKEN_GROUPS *, TOKEN_PRIVILEGES *, TOKEN_GROUPS *, HANDLE *)(own, 1 , NULL, NULL, NULL, &h[TOKEN]): ok
+inheritable: ok
+a copy: ok
+same(h[NUL1], h[NUL2]): ok
+same(h[NUL1], h[NUL3]): ok
+NT(ST, NtCreateMailslotFile, HANDLE *, ACCESS_MASK, OBJECT_ATTRIBUTES *, IO_STATUS_BLOCK *, ULONG, ULONG, ULONG, LARGE_INTEGER *)(&h[SLOT], GENERIC_READ | SYNCHRONIZE, at(&n, NULL, L"\\??\\MAILSLOT\\p05 inherit"), &io, 0x20, 0, 0, NULL): ok
+a message: ok
+status 0xc000003b, not 0x00000000: open_event(&e, h[DIRECTORY], L"e"): FAIL
+status 0xc0000008, not 0x00000000: same(e, h[EVENT]): FAIL
+set it: FAIL
+status 0xc000003b, not 0x00000000: make_event(&o, h[SPACE], L"of the child"): FAIL
+the namespace by its boundary: FAIL
+status 0xc0000008, not 0x00000000: same(n, h[SPACE]): FAIL
+status 0xc0000008, not 0x00000000: NT(ST, NtQuerySymbolicLinkObject, HANDLE, UNICODE_STRING *, ULONG *)(h[LINK], &us, NULL): FAIL
+its target: FAIL
+the token: ok
+same(h[NUL1], h[NUL2]): ok
+same(h[NUL1], h[NUL3]): ok
+write to the mailslot: ok
+read from the mailslot: ok
+start a child: ok
+the child: FAIL
+its event: FAIL
+its message: ok
+status 0xc000003b, not 0xc0000034: open_event(&o, h[SPACE], L"of the child"): FAIL
+failures: 9

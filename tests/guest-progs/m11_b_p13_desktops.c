@@ -1,5 +1,5 @@
 // level: crt
-// link: user32
+// link: user32 advapi32
 //
 // M11, D1317, self-checking (D49, oracle = no): window stations and desktops
 // by Microsoft Learn's pages of the functions. The errors Learn doesn't name
@@ -128,6 +128,24 @@ int main(int argc, char **argv) {
     check("a desktop is made", d && text_is(d, UOI_NAME, L"P13 shared") && text_is(d, UOI_TYPE, L"Desktop"));
     check("inheritable as asked", flags(d, &f) && f.fInherit);
     is("it gets no input", number(d, UOI_IO), 0);
+    f = (USEROBJECTFLAGS){0};
+    check("its handle is no longer inherited", SetUserObjectInformationW(d, UOI_FLAGS, &f, sizeof f) && flags(d, &f) && !f.fInherit);
+    check("the ANSI name", GetUserObjectInformationA(d, UOI_NAME, small, sizeof small, &need) == 0 && need == 11);
+    SECURITY_INFORMATION which = DACL_SECURITY_INFORMATION;
+    SECURITY_DESCRIPTOR nobody;
+    ACL none;
+    char kept[512];
+    BOOL there = 0, defaulted;
+    ACL *acl = NULL;
+    InitializeSecurityDescriptor(&nobody, SECURITY_DESCRIPTOR_REVISION);
+    InitializeAcl(&none, sizeof none, ACL_REVISION);
+    SetSecurityDescriptorDacl(&nobody, TRUE, &none, FALSE);
+    check("it has a descriptor", !GetUserObjectSecurity(d, &which, NULL, 0, &need) && GetLastError() == ERROR_INSUFFICIENT_BUFFER);
+    check("of its own", SetUserObjectSecurity(d, &which, &nobody) && GetUserObjectSecurity(d, &which, kept, sizeof kept, &need) &&
+                            GetSecurityDescriptorDacl(kept, &there, &acl, &defaulted) && there && acl && acl->AceCount == 0);
+    acl = NULL;
+    check("not the first desktop's", GetUserObjectSecurity(desk, &which, kept, sizeof kept, &need) &&
+                                         GetSecurityDescriptorDacl(kept, &there, &acl, &defaulted) && (!there || !acl || acl->AceCount));
     HDESK again_ = CreateDesktopExA("p13 SHARED", NULL, NULL, 0, GENERIC_ALL, NULL, 1024, NULL);
     check("made again it is opened", again_ && again_ != d && text_is(again_, UOI_NAME, L"P13 shared"));
     check("a backslash is no name", !CreateDesktopW(L"a\\b", NULL, NULL, 0, GENERIC_ALL, NULL));

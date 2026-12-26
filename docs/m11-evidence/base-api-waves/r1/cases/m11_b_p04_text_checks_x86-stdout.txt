@@ -1,0 +1,28 @@
+FAIL line 76: RtlEthernetStringToAddressA(bad[i].text, &end, a) == ST_INVALID_PARAMETER
+    got 0, want c000000d
+FAIL line 77: end - bad[i].text == bad[i].at
+    got 11, want 2
+FAIL line 99: end && !lstrcmpW(end, L"x7.0.0.1") && !((UCHAR *)&v6)[15]
+FAIL line 102: RtlIpv4StringToAddressW(L"203.0x500000007", FALSE, &end, &v4) == 0
+    got c000000d, want 0
+FAIL line 103: end && !*end && !memcmp(&v4, "\xCB\0\0\x07", 4)
+FAIL line 105: end && !lstrcmpW(end, L"::9")
+FAIL line 115: is(&s, L"{0A1B2C3D-4E5F-6071-8293-A4B5C6D7E8F9}") && s.Buffer == buffer && !buffer[38]
+FAIL line 135: d.Buffer == out
+FAIL line 136: RtlUnicodeStringToCountedOemString(&d, &plain, FALSE) == 0
+    got 80000005, want 0
+FAIL line 137: d.Length == 4 && !memcmp(out, "caf\x82", 4)
+FAIL line 204: !memcmp(seen[0], L"TURRET~1.NOT", 24)
+FAIL line 239: RtlGetParentLocaleName(parents[i].name, &s, 0, FALSE) == 0
+    got c00000ef, want 0
+FAIL line 240: is(&s, parents[i].parent)
+FAIL line 270: RtlIsTextUnicode(p, len, &ask) == want
+    got 0, want 1
+FAIL line 277: tests(words, 18, IS_TEXT_UNICODE_ASCII16, TRUE) == IS_TEXT_UNICODE_ASCII16
+    got 0, want 1
+FAIL line 270: RtlIsTextUnicode(p, len, &ask) == want
+    got 0, want 1
+FAIL line 270: RtlIsTextUnicode(p, len, &ask) == want
+    got 0, want 1
+FAIL line 315: is(&s.String, L"C:\\a\\b\\") && !s.String.Buffer[7]
+232 checks, 18 failed

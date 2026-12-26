@@ -330,6 +330,42 @@ pub extern "system" fn EnumClipboardFormats(prev: u32) -> u32 {
     v as u32
 }
 
+/// `int GetPriorityClipboardFormat(UINT *paFormatPriorityList, int
+/// cFormats)`: the first format of the list there is data in; 0 for an empty
+/// clipboard and -1 when it has none of them (Learn).
+#[unsafe(no_mangle)]
+pub extern "system" fn GetPriorityClipboardFormat(list: Ptr, count: i32) -> i32 {
+    if CountClipboardFormats() == 0 {
+        return 0;
+    }
+    let list = GuestPtr::<u32>::new(nt_types::wide(list));
+    (0..count.max(0) as usize)
+        .map(|i| list.add(i).read())
+        .find(|&f| IsClipboardFormatAvailable(f) != 0)
+        .map_or(-1, |f| f as i32)
+}
+
+/// `BOOL GetUpdatedClipboardFormats(PUINT lpuiFormats, UINT cFormats, PUINT
+/// pcFormatsOut)`: the formats on the clipboard, which need not be open, and
+/// how many there are. Fewer entries than that fail with
+/// ERROR_INSUFFICIENT_BUFFER and the number (inferred, as other calls of this
+/// shape); a NULL count is ERROR_NOACCESS (inferred).
+#[unsafe(no_mangle)]
+pub extern "system" fn GetUpdatedClipboardFormats(list: Ptr, count: u32, out: Ptr) -> u32 {
+    let (list, out) = (nt_types::wide(list), nt_types::wide(out));
+    if out == 0 {
+        ptr::set_last_error(998);
+        return 0;
+    }
+    let there = clip(cb::FORMATS, &[list, if list == 0 { 0 } else { u64::from(count) }]) as u32;
+    ptr::write_u32(out, there);
+    if there > count || (list == 0 && there != 0) {
+        ptr::set_last_error(122);
+        return 0;
+    }
+    1
+}
+
 #[unsafe(no_mangle)]
 pub extern "system" fn GetClipboardOwner() -> u64 {
     call_e(op::CLIPBOARD, &[cb::OWNER]).0

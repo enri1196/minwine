@@ -8,18 +8,24 @@
 //!   capture path another program could be kept from, so the value has
 //!   nothing to act on.
 
-use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use alloc::vec::Vec;
+use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use nt_types::Ptr;
 use nt_types::SPtr;
 
-use crate::imports as k;
-use crate::ptr;
+use crate::dde::Units;
+use crate::imports::{self as k, ProcessHeap};
+use crate::ptr::{self, GuestPtr};
 use crate::state::{GetWindowThreadProcessId, IsWindow};
+use guest_common::sync::SpinLock;
+use nt_types::abi::Plain;
 
 const ERROR_ACCESS_DENIED: u32 = 5;
 const ERROR_INVALID_HANDLE: u32 = 6;
 const ERROR_NOT_ENOUGH_MEMORY: u32 = 8;
 const ERROR_INVALID_PARAMETER: u32 = 87;
+const ERROR_INSUFFICIENT_BUFFER: u32 = 122;
+const STATUS_NO_MEMORY: u32 = 0xC000_0017;
 
 fn fail(e: u32) -> u32 {
     ptr::set_last_error(e);
@@ -35,6 +41,146 @@ fn fail(e: u32) -> u32 {
 pub extern "system" fn GetUserObjectInformationW(h: SPtr, index: i32, info: Ptr, length: u32, needed: Ptr) -> u32 {
     let (h, info, needed) = (nt_types::wide_s(h), nt_types::wide(info), nt_types::wide(needed));
     crate::desktop::information(h, index as u32, info, length, needed, false)
+}
+
+/// GetUserObjectInformationA (D1314): the names in bytes.
+#[unsafe(no_mangle)]
+pub extern "system" fn GetUserObjectInformationA(h: SPtr, index: i32, info: Ptr, length: u32, needed: Ptr) -> u32 {
+    let (h, info, needed) = (nt_types::wide_s(h), nt_types::wide(info), nt_types::wide(needed));
+    crate::desktop::information(h, index as u32, info, length, needed, true)
+}
+
+/// The index of USEROBJECTFLAGS.
+const UOI_FLAGS: u32 = 1;
+const HANDLE_FLAG_INHERIT: u32 = 1;
+/// `UOI_TIMERPROC_EXCEPTION_SUPPRESSION`: of the process, not a station.
+const UOI_TIMERPROC: u32 = 7;
+
+/// A TIMERPROC's exceptions are discarded (Learn: the default).
+static SUPPRESS: AtomicBool = AtomicBool::new(true);
+
+/// What guards the call of a TIMERPROC.
+pub(crate) fn timer_guard() -> crate::proc::Guard {
+    if SUPPRESS.load(Ordering::Relaxed) { crate::proc::Guard::Swallow } else { crate::proc::Guard::None }
+}
+
+/// `BOOL SetUserObjectInformationW(HANDLE, int index, PVOID info, DWORD
+/// length)` (D1314): UOI_FLAGS sets whether a child process inherits the
+/// window station's or desktop's handle; its visibility is not a program's to change
+/// (inferred). UOI_TIMERPROC_EXCEPTION_SUPPRESSION takes the current process's
+/// pseudo handle. Another index is ERROR_INVALID_PARAMETER, a short buffer
+/// ERROR_INSUFFICIENT_BUFFER (inferred).
+#[unsafe(no_mangle)]
+pub extern "system" fn SetUserObjectInformationW(h: SPtr, index: i32, info: Ptr, length: u32) -> u32 {
+    let (h, info) = (nt_types::wide_s(h), nt_types::wide(info));
+    let index = index as u32;
+    let size = match index {
+        UOI_FLAGS => crate::desktop::UserObjectFlags::SIZE,
+        UOI_TIMERPROC => 4,
+        _ => return fail(ERROR_INVALID_PARAMETER),
+    };
+    let known = if index == UOI_TIMERPROC { h == u64::MAX } else { crate::desktop::identity(h).is_some() };
+    if !known {
+        return fail(ERROR_INVALID_HANDLE);
+    }
+    if info == 0 {
+        return fail(ERROR_INVALID_PARAMETER);
+    }
+    if (length as usize) < size {
+        return fail(ERROR_INSUFFICIENT_BUFFER);
+    }
+    // USEROBJECTFLAGS starts with fInherit.
+    let first = GuestPtr::<u32>::new(info).read();
+    if index == UOI_TIMERPROC {
+        SUPPRESS.store(first != 0, Ordering::Relaxed);
+        return 1;
+    }
+    k::SetHandleInformation(h, HANDLE_FLAG_INHERIT, if first != 0 { HANDLE_FLAG_INHERIT } else { 0 })
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn SetUserObjectInformationA(h: SPtr, index: i32, info: Ptr, length: u32) -> u32 {
+    SetUserObjectInformationW(h, index, info, length)
+}
+
+/// A window station's or desktop's name and its security descriptor, a block
+/// of ntdll's.
+type Descriptors = Vec<(Units, u64), ProcessHeap>;
+
+/// The descriptors this process has used. They are its own: another process
+/// that opens the same object has the default one (`limit
+/// user32-object-security`, D1314, D1317).
+static SECURITY: SpinLock<Option<Descriptors>> = SpinLock::new(None);
+
+/// What the generic rights mean: read, write, execute, all. For a window
+/// station by Learn's "Window Station Security and Access Rights" (the
+/// interactive one's, for every one), for a desktop by "Desktop Security and
+/// Access Rights".
+const STATION_RIGHTS: [u32; 4] = [0x2_0303, 0x2_001C, 0x2_0060, 0xF_037F];
+const DESKTOP_RIGHTS: [u32; 4] = [0x2_0041, 0x2_00BE, 0x2_0100, 0xF_01FF];
+
+/// Work on the descriptor of `h` with the address of its generic rights and a
+/// token of the user; the error of an NTSTATUS. The first use makes it, with
+/// the token's owner, group and default DACL.
+fn with_security(h: u64, f: impl FnOnce(&mut u64, u64, u64) -> u32) -> u32 {
+    let Some((name, desktop)) = crate::desktop::identity(h) else { return fail(ERROR_INVALID_HANDLE) };
+    let mut rights = if desktop { DESKTOP_RIGHTS } else { STATION_RIGHTS };
+    let rights = ptr::addr_of(&mut rights);
+    const TOKEN_QUERY: u32 = 8;
+    let mut token: SPtr = 0;
+    let mut status = k::NtOpenProcessToken(u64::MAX, TOKEN_QUERY, ptr::addr_of(&mut token));
+    if status == 0 {
+        let token = nt_types::wide_s(token);
+        let mut all = SECURITY.lock();
+        let all = all.get_or_insert_with(|| Vec::new_in(ProcessHeap::new()));
+        let i = all.iter().position(|d| d.0 == name).unwrap_or(all.len());
+        if i == all.len() {
+            let mut object: Ptr = 0;
+            status = if all.try_reserve(1).is_err() {
+                STATUS_NO_MEMORY
+            } else {
+                k::RtlNewSecurityObject(0, 0, ptr::addr_of(&mut object), 0, token, rights)
+            };
+            if status == 0 {
+                all.push((name, nt_types::wide(object)));
+            }
+        }
+        if let (0, Some(d)) = (status, all.get_mut(i)) {
+            status = f(&mut d.1, token, rights);
+        }
+        k::NtClose(token);
+    }
+    if status == 0 { 1 } else { fail(k::RtlNtStatusToDosError(status)) }
+}
+
+/// The SECURITY_INFORMATION at `which`.
+fn asked(which: Ptr) -> Option<u32> {
+    let which = nt_types::wide(which);
+    (which != 0).then(|| GuestPtr::<u32>::new(which).read())
+}
+
+/// `BOOL GetUserObjectSecurity(HANDLE, PSECURITY_INFORMATION,
+/// PSECURITY_DESCRIPTOR out, DWORD length, LPDWORD needed)` (D1314): of a
+/// window station or a desktop; no other user object has a descriptor here.
+#[unsafe(no_mangle)]
+pub extern "system" fn GetUserObjectSecurity(h: SPtr, which: Ptr, out: Ptr, length: u32, needed: Ptr) -> u32 {
+    let Some(which) = asked(which) else { return fail(ERROR_INVALID_PARAMETER) };
+    let mut unused = 0u32;
+    let needed = if needed == 0 { ptr::addr_of(&mut unused) } else { nt_types::wide(needed) };
+    with_security(nt_types::wide_s(h), |object, _, _| {
+        k::RtlQuerySecurityObject(*object, which, nt_types::wide(out), length, needed)
+    })
+}
+
+/// `BOOL SetUserObjectSecurity(HANDLE, PSECURITY_INFORMATION,
+/// PSECURITY_DESCRIPTOR)`.
+#[unsafe(no_mangle)]
+pub extern "system" fn SetUserObjectSecurity(h: SPtr, which: Ptr, descriptor: Ptr) -> u32 {
+    let descriptor = nt_types::wide(descriptor);
+    let Some(which) = asked(which).filter(|_| descriptor != 0) else { return fail(ERROR_INVALID_PARAMETER) };
+    with_security(nt_types::wide_s(h), |object, token, rights| {
+        k::RtlSetSecurityObject(which, descriptor, ptr::addr_of(object), rights, token)
+    })
 }
 
 // ------------------------------------------------------------ touch

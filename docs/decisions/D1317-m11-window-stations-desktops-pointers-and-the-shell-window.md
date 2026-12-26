@@ -18,7 +18,8 @@ The sources are Microsoft Learn, the SDK and phnt. No Wine or ReactOS file was
 opened. Where a rule below says *inferred*, no source states it and a native
 run should settle it; the guest programs print these on `observe` lines.
 
-This amends D905, whose window station was an unnamed event with no desktops
+This amends D1314, whose descriptor and handle inheritance were the process's
+window station's only, and D905, whose window station was an unnamed event with no desktops
 (`limit user32-winsta`).
 
 ## Window stations and desktops
@@ -51,6 +52,10 @@ This amends D905, whose window station was an unnamed event with no desktops
 - The enumerations list what this process has open and `WinSta0\Default`
   (D1300, `limit directory-listing`). There is no `Winlogon` desktop.
   `EnumDesktopWindows` of another desktop succeeds with no window (inferred).
+- Get- and SetUserObjectSecurity (D1314) work on every window station and
+  desktop, with Learn's generic rights of each kind. A descriptor stays in the
+  process that set it, decides no access, and one given at creation is not
+  kept (`limit user32-object-security`).
 - `UOI_HEAPSIZE` is 20480 KiB for an interactive desktop and 768 for another
   (the documented defaults of `SharedSection`). `UOI_USER_SID` is
   ERROR_NOT_SUPPORTED.

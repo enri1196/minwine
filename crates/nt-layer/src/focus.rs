@@ -109,6 +109,8 @@ pub struct State {
     pub capture: u64,
     /// The state's caret (D369: one per input state).
     pub caret: Option<Caret>,
+    /// The window one of its threads moves or sizes (D1314).
+    pub move_size: u64,
     /// The state's key state, as the removed key messages left it (D406).
     pub keys: KeyState,
     generation: u64,
@@ -263,6 +265,26 @@ impl Input {
 
     fn st(&mut self, sid: u32) -> &mut State {
         self.states.entry(sid).or_default()
+    }
+
+    /// The thread moves or sizes `hwnd`, 0 none any more (D1314).
+    pub fn set_move_size(&mut self, tid: u32, hwnd: u64) {
+        let sid = self.sid(tid);
+        self.st(sid).move_size = hwnd;
+    }
+
+    /// Does the thread share its input state with another one (D1314)?
+    pub fn attached(&self, tid: u32) -> bool {
+        self.group.get(&tid).is_some_and(|s| self.group.values().filter(|x| *x == s).count() > 1)
+    }
+
+    /// The foreground input state, empty when no thread of the process has it,
+    /// and one of its threads.
+    pub fn foreground_state(&self) -> (State, u32) {
+        let Some(sid) = self.foreground else { return (State::default(), 0) };
+        let state = self.states.get(&sid).cloned().unwrap_or_default();
+        let tid = self.group.iter().filter(|(_, s)| **s == sid).map(|(t, _)| *t).min().unwrap_or(0);
+        (state, tid)
     }
 
     /// Thread `tid`'s state (GetActiveWindow, GetFocus, GetCapture).
