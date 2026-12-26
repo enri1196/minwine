@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-1241 entries: 1228 active, 13 superseded.
+1242 entries: 1229 active, 13 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -1266,5 +1266,6 @@ is in `claude.md`, section "Decisions".
 | D1338 | M11: winmm is typed, its tables are statics and its worker takes closures (amends D505) | active | M11 | — | — | [D1338-m11-winmm-is-typed-its-tables-are-statics-and-its-worker-takes-closures-amends-d505.md](D1338-m11-winmm-is-typed-its-tables-are-statics-and-its-worker-takes-closures-amends-d505.md) |
 | D1339 | M11: dinput and dinput8 are typed, and HMODULE is shared | active | M11 | — | — | [D1339-m11-dinput-and-dinput8-are-typed-and-hmodule-is-shared.md](D1339-m11-dinput-and-dinput8-are-typed-and-hmodule-is-shared.md) |
 | D1340 | M11: crypt32 is typed, and its tables lock in the open | active | M11 | — | — | [D1340-m11-crypt32-is-typed-and-its-tables-lock-in-the-open.md](D1340-m11-crypt32-is-typed-and-its-tables-lock-in-the-open.md) |
+| D1341 | M11: bcrypt is typed, and its objects are locked to be read | active | M11 | — | — | [D1341-m11-bcrypt-is-typed-and-its-objects-are-locked-to-be-read.md](D1341-m11-bcrypt-is-typed-and-its-objects-are-locked-to-be-read.md) |
 
 <!-- index:end -->

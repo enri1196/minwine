@@ -14,60 +14,60 @@
 //! D610 item 7).
 
 use crate::asym;
+use crate::handle::{HBcryptAlg, HBcryptKey, Padding};
 use crate::kdf;
+use crate::object::{Header, Layout, NewObject, Object, probe_place};
 use crate::ptr::{self, GuestPtr, GuestSlice};
-use crate::{NewObject, free_object, head_kind, head_tag, header, lock, tag_at, units};
+use crate::{Get, Set, algorithm, router, units};
 use alloc::vec::Vec;
 use cng::aead::{self, AuthenticatedCipherModeInfo as Info};
+use cng::asym::AsymKey;
 use cng::cipher::{self as cc, BlockCipher, Call, Cipher, CipherKey, Dir, Iv, Key, SetCipher};
-use cng::hash::{self as ch, ObjectHeader, Place};
+use cng::hash::{self as ch, Place};
+use cng::kdf::KdfKey;
 use cng::key::{self as ck, Blob, KeyDataBlobHeader, Kind};
-use cng::pseudo::{self, Kind as Handle};
 use cng::state::{self, CBC, CFB, State};
 use cng::status::*;
 use cng::{class, tag};
-use guest_common::field;
-use nt_types::Ptr;
+use guest_common::{field, locked_field};
 use nt_types::abi::Plain;
 
-/// Is the value at `h` (a pointer, not a pseudo-handle) a key object? For
-/// the property functions, which take every kind of handle.
-pub fn is_key(h: u64) -> bool {
-    pseudo::classify(h) == Handle::Pointer && tag_at(h) == tag::KEY
+/// A key object, by its kind.
+#[derive(Clone, Copy)]
+enum AnyKey {
+    Kdf(Object<KdfKey>),
+    Cipher(Object<CipherKey>),
+    Asymmetric(Object<AsymKey>),
 }
 
-/// The kind of the key at `h` (D613 item 2): NULL, another object, a
-/// misaligned value or a destroyed key is `STATUS_INVALID_HANDLE`; the tag
-/// is read first, so an unmapped value, a pseudo-handle's included, faults.
-fn key_kind(h: u64) -> Result<Kind, u32> {
-    if h == 0 || tag_at(h) != tag::KEY || !h.is_multiple_of(16) {
-        return Err(INVALID_HANDLE);
+impl AnyKey {
+    /// The key `h` names (D613 item 2, [`Object::named`]): NULL, another
+    /// object, a misaligned value or a destroyed key is
+    /// `STATUS_INVALID_HANDLE`; an unmapped value, a pseudo-handle's
+    /// included, faults.
+    fn named(h: HBcryptKey) -> Result<AnyKey, u32> {
+        let key = Object::named(h, tag::KEY).ok_or(INVALID_HANDLE)?;
+        let kdf = key.downcast().map(AnyKey::Kdf);
+        let cipher = || key.downcast().map(AnyKey::Cipher);
+        let asymmetric = || key.downcast().map(AnyKey::Asymmetric);
+        kdf.or_else(cipher).or_else(asymmetric).ok_or(INVALID_HANDLE)
     }
-    Kind::of_word(ptr::load_u32(head_kind(h).addr())).ok_or(INVALID_HANDLE)
 }
 
-/// The cipher key object at `h` (its header's kind checked by the caller),
-/// in the caller's buffer or a process-heap block: reached through field
-/// addresses only (D688 rule 1).
-fn cipher_key(h: u64) -> GuestPtr<CipherKey> {
-    GuestPtr::new(h)
-}
-
-/// The settings of cipher key `h` (its busy word held by the caller or not
-/// needed: the words are aligned and read whole).
-fn settings(h: u64) -> Option<Key> {
-    let cipher = Cipher::of_alg(ptr::load_u32(field!(header(h), ObjectHeader.alg).addr()) as usize)?;
+/// The settings of `key`, each word read whole.
+fn settings(key: Object<CipherKey>) -> Option<Key> {
+    let cipher = Cipher::of_alg(key.alg().load() as usize)?;
     Some(Key {
         cipher,
-        mode: ptr::load_u32(field!(cipher_key(h), CipherKey.mode).addr()),
-        segment: ptr::load_u32(field!(cipher_key(h), CipherKey.segment).addr()),
-        effective: ptr::load_u32(field!(cipher_key(h), CipherKey.effective).addr()),
-        unit: ptr::load_u32(field!(cipher_key(h), CipherKey.unit).addr()),
-        key_len: ptr::load_u32(field!(header(h), ObjectHeader.count).addr()),
+        mode: key.mode().load(),
+        segment: key.segment().load(),
+        effective: key.effective().load(),
+        unit: key.unit().load(),
+        key_len: key.count().load(),
     })
 }
 
-/// A copy of cipher key `h`'s bytes and settings, taken under its busy word.
+/// A copy of a cipher key's bytes and settings, taken under its lock.
 struct Snapshot {
     key: Key,
     bytes: [u8; cc::MAX_KEY],
@@ -82,17 +82,13 @@ impl Drop for Snapshot {
 }
 
 impl Snapshot {
-    fn of(h: u64) -> Option<Snapshot> {
-        let busy = lock(h);
-        let s = settings(h).map(|key| {
-            let mut s = Snapshot { key, bytes: [0; cc::MAX_KEY], iv: [0; 16] };
-            let n = (key.key_len as usize).min(cc::MAX_KEY);
-            GuestSlice::new(field!(cipher_key(h), CipherKey.key).cast(), n).read_into(&mut s.bytes[..n]);
-            GuestSlice::from(field!(cipher_key(h), CipherKey.iv)).read_into(&mut s.iv);
-            s
-        });
-        drop(busy);
-        s
+    fn of(key: Object<CipherKey>) -> Option<Snapshot> {
+        let state = key.lock();
+        let mut s = Snapshot { key: settings(key)?, bytes: [0; cc::MAX_KEY], iv: [0; 16] };
+        let n = (s.key.key_len as usize).min(cc::MAX_KEY);
+        locked_field!(state, CipherKey.key).read_first(&mut s.bytes[..n]);
+        s.iv = locked_field!(state, CipherKey.iv).read();
+        Some(s)
     }
 
     fn bytes(&self) -> &[u8] {
@@ -103,60 +99,52 @@ impl Snapshot {
 /// Where a new key goes: the caller's buffer (touched before anything is
 /// allocated, D593 item 5) or a process-heap block of `object_length`;
 /// the object and the key's extent (what destroy wipes, D613 item 3).
-fn allocate(place: Place, buffer: u64, cb_buffer: u32, object_length: u32) -> Result<(NewObject, u32), u32> {
+fn allocate<T: Layout>(place: Place, buffer: GuestSlice<u8>, object_length: u32) -> Result<(NewObject<T>, u32), u32> {
     let extent = match place {
-        Place::Caller(h) => {
-            let extent = (u64::from(cb_buffer) - (h - buffer)) as u32;
-            ptr::probe_write(h, u64::from(extent));
-            extent
-        }
+        Place::Caller(at) => (buffer.len() as u64 - (at - buffer.ptr().addr())) as u32,
         Place::Heap => object_length,
     };
+    probe_place(place, extent);
     Ok((NewObject::new(place, object_length)?, extent))
 }
 
-/// Build cipher key `k` over `bytes` in `obj` and publish it in `*out`.
+/// Build cipher key `k` over `bytes` in `key` and publish it in `*out`.
 #[allow(clippy::too_many_arguments)]
 fn build(
-    obj: NewObject,
+    key: NewObject<CipherKey>,
     extent: u32,
     alg: usize,
-    provider: u64,
+    provider: HBcryptAlg,
     k: &Key,
     bytes: &[u8],
     iv: Option<&[u8; 16]>,
-    out: u64,
+    out: GuestPtr<HBcryptKey>,
 ) -> u32 {
-    let (h, oflags) = (obj.h, obj.flags());
-    let used = k.cipher.used(k.key_len);
-    ptr::store_u32(head_tag(h).addr(), 0);
-    // Zero from the kind word, after the tag, to the end of what the key uses.
-    let from = head_kind(h).addr();
-    ptr::fill(from, h + u64::from(used) - from, 0);
-    ptr::store_u32(head_kind(h).addr(), Kind::Cipher.word());
-    ptr::store_u32(field!(header(h), ObjectHeader.alg).addr(), alg as u32);
-    ptr::store_u32(field!(header(h), ObjectHeader.flags).addr(), oflags);
-    ptr::store_u32(field!(header(h), ObjectHeader.busy).addr(), 0);
-    ptr::store_u32(field!(header(h), ObjectHeader.used).addr(), used);
-    ptr::store_u64(field!(header(h), ObjectHeader.provider).addr(), provider);
-    ptr::store_u64(field!(header(h), ObjectHeader.block).addr(), 0);
-    ptr::store_u32(field!(header(h), ObjectHeader.count).addr(), k.key_len);
-    ptr::store_u32(field!(header(h), ObjectHeader.extra).addr(), extent);
-    ptr::store_u32(field!(cipher_key(h), CipherKey.mode).addr(), k.mode);
-    ptr::store_u32(field!(cipher_key(h), CipherKey.segment).addr(), k.segment);
-    ptr::store_u32(field!(cipher_key(h), CipherKey.effective).addr(), k.effective);
-    ptr::store_u32(field!(cipher_key(h), CipherKey.unit).addr(), k.unit);
-    ptr::copy(field!(cipher_key(h), CipherKey.key).addr(), bytes.as_ptr() as u64, bytes.len() as u64);
+    key.describe(Header {
+        kind: Kind::Cipher.word(),
+        alg: alg as u32,
+        flags: key.allocated(),
+        used: k.cipher.used(k.key_len),
+        provider,
+        block: None,
+        count: k.key_len,
+        extra: extent,
+    });
+    key.zero_body();
+    let o = key.object();
+    o.mode().store(k.mode);
+    o.segment().store(k.segment);
+    o.effective().store(k.effective);
+    o.unit().store(k.unit);
+    locked_field!(key, CipherKey.key).write_first(bytes);
     if let Some(v) = iv {
-        ptr::copy(field!(cipher_key(h), CipherKey.iv).addr(), v.as_ptr() as u64, 16);
+        locked_field!(key, CipherKey.iv).write(*v);
     }
     if k.cipher == Cipher::Rc4 {
         let Some(r) = cc::rc4_new(bytes) else { return INTERNAL };
-        ptr::init(field!(cipher_key(h), CipherKey.rc4).addr(), h + u64::from(used), r);
+        key.init_rc4(r);
     }
-    // The tag last: the key is a handle only once it is whole.
-    ptr::store_u32(head_tag(h).addr(), tag::KEY);
-    ptr::write_ptr(out, obj.publish());
+    out.write(key.publish().handle());
     SUCCESS
 }
 
@@ -164,19 +152,17 @@ const INTERNAL: u32 = 0xC000_00E5;
 
 /// Make a cipher key of `bytes` (a length the algorithm takes) from
 /// algorithm handle `s`, placed already.
-#[allow(clippy::too_many_arguments)]
 fn make_cipher(
     s: &State,
-    provider: u64,
+    provider: HBcryptAlg,
     place: Place,
-    buffer: u64,
-    cb_buffer: u32,
+    buffer: GuestSlice<u8>,
     bytes: &[u8],
     opaque: Option<cc::Opaque>,
-    out: u64,
+    out: GuestPtr<HBcryptKey>,
 ) -> u32 {
     let Some(cipher) = Cipher::of_alg(s.alg) else { return NOT_SUPPORTED };
-    let (obj, extent) = match allocate(place, buffer, cb_buffer, cipher.object_length()) {
+    let (key, extent) = match allocate(place, buffer, cipher.object_length()) {
         Ok(v) => v,
         Err(e) => return e,
     };
@@ -191,7 +177,7 @@ fn make_cipher(
         }
     }
     let iv = opaque.as_ref().and_then(|o| o.iv.as_ref());
-    build(obj, extent, s.alg, provider, &k, bytes, iv, out)
+    build(key, extent, s.alg, provider, &k, bytes, iv, out)
 }
 
 /// `NTSTATUS BCryptGenerateSymmetricKey(BCRYPT_ALG_HANDLE hAlgorithm,
@@ -203,49 +189,47 @@ fn make_cipher(
 /// other class `STATUS_NOT_SUPPORTED`.
 #[unsafe(no_mangle)]
 pub extern "system" fn BCryptGenerateSymmetricKey(
-    alg: Ptr,
-    out: Ptr,
-    buffer: Ptr,
+    alg: HBcryptAlg,
+    out: GuestPtr<HBcryptKey>,
+    buffer: GuestPtr<u8>,
     cb_buffer: u32,
-    secret: Ptr,
+    secret: GuestPtr<u8>,
     cb_secret: u32,
     flags: u32,
 ) -> u32 {
-    let alg = nt_types::wide(alg);
-    let out = nt_types::wide(out);
-    let buffer = nt_types::wide(buffer);
-    let secret = nt_types::wide(secret);
-    if let Some(w) = crate::router::of(alg) {
-        return crate::router::generate_symmetric_key(&w, out, buffer, cb_buffer, secret, cb_secret, flags);
+    let (buffer, secret) = (ptr::buffer(buffer, cb_buffer), ptr::buffer(secret, cb_secret));
+    if let Some(w) = router::of(alg) {
+        return router::generate_symmetric_key(&w, out, buffer, secret, flags);
     }
-    let (s, provider) = match crate::handle(alg) {
+    let (s, provider) = match algorithm(alg) {
         Ok(v) => v,
         Err(e) => return e,
     };
     match s.class() {
-        class::KEY_DERIVATION => return kdf::generate(&s, provider, out, buffer, cb_buffer, secret, cb_secret, flags),
+        class::KEY_DERIVATION => return kdf::generate(&s, provider, out, buffer, secret, flags),
         class::CIPHER => {}
         _ => return NOT_SUPPORTED,
     }
     let Some(cipher) = Cipher::of_alg(s.alg) else { return NOT_SUPPORTED };
-    if out == 0 {
+    if out.is_null() {
         return INVALID_PARAMETER;
     }
-    let place = match ch::place(buffer, cb_buffer, cipher.object_length(), ch::KEY_SLACK) {
+    let place = match ch::place(buffer.ptr().addr(), cb_buffer, cipher.object_length(), ch::KEY_SLACK) {
         Ok(p) => p,
         Err(e) => return e,
     };
-    if flags != 0 || secret == 0 {
+    if flags != 0 || secret.is_null() {
         return INVALID_PARAMETER;
     }
     let n = match cipher.generate_len(cb_secret) {
-        Ok(n) => n as usize,
+        Ok(n) => n,
         Err(e) => return e,
     };
     let mut bytes = [0u8; cc::MAX_KEY];
-    ptr::probe_read(secret, n as u64);
-    ptr::copy(bytes.as_mut_ptr() as u64, secret, n as u64);
-    let st = make_cipher(&s, provider, place, buffer, cb_buffer, &bytes[..n], None, out);
+    let secret = ptr::buffer(secret.ptr(), n);
+    ptr::probe_read(secret);
+    secret.read_into(&mut bytes[..n as usize]);
+    let st = make_cipher(&s, provider, place, buffer, &bytes[..n as usize], None, out);
     ch::wipe(&mut bytes);
     st
 }
@@ -256,29 +240,20 @@ pub extern "system" fn BCryptGenerateSymmetricKey(
 /// whole extent is wiped (Windows leaves the caller's buffer zero to its
 /// end); a provider object is freed.
 #[unsafe(no_mangle)]
-pub extern "system" fn BCryptDestroyKey(h: Ptr) -> u32 {
-    let h = nt_types::wide(h);
-    if let Some(w) = crate::router::of(h) {
-        return crate::router::destroy_key(&w);
+pub extern "system" fn BCryptDestroyKey(h: HBcryptKey) -> u32 {
+    if let Some(w) = router::of(h) {
+        return router::destroy_key(&w);
     }
-    let kind = match key_kind(h) {
-        Ok(k) => k,
+    let destroyed = match AnyKey::named(h) {
+        Ok(AnyKey::Kdf(key)) => key.retire().map(kdf::destroy),
+        Ok(AnyKey::Asymmetric(key)) => key.retire().map(asym::destroy),
+        Ok(AnyKey::Cipher(key)) => key.retire().map(|key| {
+            let extent = key.object().extra().load();
+            key.free(extent);
+        }),
         Err(e) => return e,
     };
-    if !ptr::cas_u32(head_tag(h).addr(), tag::KEY, 0) {
-        return INVALID_HANDLE;
-    }
-    match kind {
-        Kind::Kdf => kdf::destroy(h),
-        Kind::Asymmetric => asym::destroy(h),
-        Kind::Cipher => {
-            let flags = ptr::load_u32(field!(header(h), ObjectHeader.flags).addr());
-            let extent = ptr::load_u32(field!(header(h), ObjectHeader.extra).addr());
-            GuestSlice::new(GuestPtr::<u8>::new(h), extent as usize).wipe();
-            free_object(h, flags);
-        }
-    }
-    SUCCESS
+    if destroyed.is_some() { SUCCESS } else { INVALID_HANDLE }
 }
 
 /// `NTSTATUS BCryptDuplicateKey(BCRYPT_KEY_HANDLE hKey, BCRYPT_KEY_HANDLE
@@ -286,78 +261,79 @@ pub extern "system" fn BCryptDestroyKey(h: Ptr) -> u32 {
 /// item 6, D613 items 2 and 11): the key, `phNewKey`, the buffer, the
 /// flags; the copy keeps every setting, the IV and RC4's position.
 #[unsafe(no_mangle)]
-pub extern "system" fn BCryptDuplicateKey(h: Ptr, out: Ptr, buffer: Ptr, cb_buffer: u32, flags: u32) -> u32 {
-    let h = nt_types::wide(h);
-    let out = nt_types::wide(out);
-    let buffer = nt_types::wide(buffer);
-    if let Some(w) = crate::router::of(h) {
-        return crate::router::duplicate_key(&w, out, buffer, cb_buffer, flags);
+pub extern "system" fn BCryptDuplicateKey(
+    h: HBcryptKey,
+    out: GuestPtr<HBcryptKey>,
+    buffer: GuestPtr<u8>,
+    cb_buffer: u32,
+    flags: u32,
+) -> u32 {
+    let buffer = ptr::buffer(buffer, cb_buffer);
+    if let Some(w) = router::of(h) {
+        return router::duplicate_key(&w, out, buffer, flags);
     }
-    let kind = match key_kind(h) {
+    let key = match AnyKey::named(h) {
         Ok(k) => k,
         Err(e) => return e,
     };
-    if let Err(e) = ck::duplicate_out(out == 0) {
+    if let Err(e) = ck::duplicate_out(out.is_null()) {
         return e;
     }
-    let object_length = match kind {
-        Kind::Kdf => kdf::object_length(h),
-        Kind::Cipher => match settings(h) {
-            Some(k) => k.cipher.object_length(),
-            None => return INVALID_HANDLE,
+    let copied = match key {
+        AnyKey::Kdf(key) => {
+            copy_key(kdf::object_length(key), buffer, flags, |copy, _| match kdf::duplicate(key, copy) {
+                SUCCESS => Ok(()),
+                e => Err(e),
+            })
+        }
+        AnyKey::Cipher(key) => match settings(key) {
+            Some(k) => copy_key(k.cipher.object_length(), buffer, flags, |copy, extent| {
+                copy.copy_of(&key.lock(), copy.allocated());
+                copy.object().extra().store(extent);
+                Ok(())
+            }),
+            None => Err(INVALID_HANDLE),
         },
         // r1 `keyops-* duplicate=0xc00000bb` for every asymmetric family.
-        Kind::Asymmetric => return NOT_SUPPORTED,
+        AnyKey::Asymmetric(_) => Err(NOT_SUPPORTED),
     };
-    let place = match ch::place(buffer, cb_buffer, object_length, ch::KEY_SLACK) {
-        Ok(p) => p,
-        Err(e) => return e,
-    };
-    if let Err(e) = ck::duplicate_flags(flags) {
-        return e;
-    }
-    let (obj, extent) = match allocate(place, buffer, cb_buffer, object_length) {
-        Ok(v) => v,
-        Err(e) => return e,
-    };
-    let (to, oflags) = (obj.h, obj.flags());
-    let st = match kind {
-        Kind::Kdf => kdf::duplicate(h, to, oflags),
-        _ => {
-            let busy = lock(h);
-            let used = ptr::load_u32(field!(header(h), ObjectHeader.used).addr());
-            ptr::copy(to, h, u64::from(used));
-            drop(busy);
-            ptr::store_u32(head_tag(to).addr(), 0);
-            ptr::store_u32(field!(header(to), ObjectHeader.flags).addr(), oflags);
-            ptr::store_u32(field!(header(to), ObjectHeader.busy).addr(), 0);
-            ptr::store_u32(field!(header(to), ObjectHeader.extra).addr(), extent);
+    match copied {
+        Ok(copy) => {
+            out.write(copy);
             SUCCESS
         }
-    };
-    if st != SUCCESS {
-        return st;
+        Err(e) => e,
     }
-    ptr::store_u32(head_tag(to).addr(), tag::KEY);
-    ptr::write_ptr(out, obj.publish());
-    SUCCESS
+}
+
+/// A key of `object_length` bytes in `buffer` or the heap, which `fill`
+/// makes a copy of the key being duplicated; its extent is the second
+/// argument.
+fn copy_key<T: Layout>(
+    object_length: u32,
+    buffer: GuestSlice<u8>,
+    flags: u32,
+    fill: impl FnOnce(&NewObject<T>, u32) -> Result<(), u32>,
+) -> Result<HBcryptKey, u32> {
+    let place = ch::place(buffer.ptr().addr(), ptr::cb(buffer), object_length, ch::KEY_SLACK)?;
+    ck::duplicate_flags(flags)?;
+    let (copy, extent) = allocate(place, buffer, object_length)?;
+    fill(&copy, extent)?;
+    Ok(copy.publish().handle())
 }
 
 /// The AES key that wraps or unwraps, `hExportKey`/`hImportKey` (D613
 /// item 10): NULL, anything but a cipher key, or a cipher key
 /// [`cc::kek_check`] refuses.
-fn kek(h: u64) -> Result<(Snapshot, u32), u32> {
+fn kek(h: HBcryptKey) -> Result<(Snapshot, u32), u32> {
     // A third-party provider's key: 26100 asks its BlockLength, then
     // refuses it (Task 39, D645 item 5: router probe r3 `mix-aes-export-toy`).
-    if let Some(w) = crate::router::of(h) {
-        crate::router::ask_block_length(&w);
+    if let Some(w) = router::of(h) {
+        router::ask_block_length(&w);
         return Err(INVALID_HANDLE);
     }
-    match key_kind(h)? {
-        Kind::Cipher => {}
-        _ => return Err(INVALID_HANDLE),
-    }
-    let s = Snapshot::of(h).ok_or(INVALID_HANDLE)?;
+    let AnyKey::Cipher(key) = AnyKey::named(h)? else { return Err(INVALID_HANDLE) };
+    let s = Snapshot::of(key).ok_or(INVALID_HANDLE)?;
     let segment = cc::kek_check(&s.key)?;
     Ok((s, segment))
 }
@@ -370,74 +346,82 @@ fn kek(h: u64) -> Result<(Snapshot, u32), u32> {
 /// `STATUS_BUFFER_TOO_SMALL` with the size, nothing written), the blob.
 #[unsafe(no_mangle)]
 pub extern "system" fn BCryptExportKey(
-    h: Ptr,
-    export_key: Ptr,
-    blob_type: Ptr,
-    output: Ptr,
+    h: HBcryptKey,
+    export_key: HBcryptKey,
+    blob_type: GuestPtr<u16>,
+    output: GuestPtr<u8>,
     cb_output: u32,
-    result: Ptr,
+    result: GuestPtr<u32>,
     flags: u32,
 ) -> u32 {
-    let h = nt_types::wide(h);
-    let export_key = nt_types::wide(export_key);
-    let blob_type = nt_types::wide(blob_type);
-    let output = nt_types::wide(output);
-    let result = nt_types::wide(result);
-    if let Err(e) = ck::export_result(result == 0) {
+    let output = ptr::buffer(output, cb_output);
+    if let Err(e) = ck::export_result(result.is_null()) {
         return e;
     }
-    if let Some(w) = crate::router::of(h) {
-        return crate::router::export_key(&w, export_key, blob_type, output, cb_output, result, flags);
+    if let Some(w) = router::of(h) {
+        return router::export_key(&w, export_key, blob_type, output, result, flags);
     }
-    let kind = match key_kind(h) {
+    let key = match AnyKey::named(h) {
         Ok(k) => k,
         Err(e) => return e,
     };
-    if kind == Kind::Asymmetric {
+    if let AnyKey::Asymmetric(key) = key {
         // `*pcbResult` stays untouched until the size is known (r1
         // `rsablob-export-args flags1-res=untouched`).
-        return asym::export(h, export_key, blob_type, output, cb_output, result, flags);
+        return asym::export(key, export_key, blob_type, output, result, flags);
     }
-    ptr::write_u32(result, 0);
-    if let Err(e) = ck::export_args(flags, blob_type == 0) {
+    result.write(0);
+    if let Err(e) = ck::export_args(flags, blob_type.is_null()) {
         return e;
     }
     let blob = match ck::blob(units(blob_type)) {
         Ok(b) => b,
         Err(e) => return e,
     };
-    match kind {
-        Kind::Kdf => {
-            if blob != Blob::KeyData {
-                return NOT_SUPPORTED;
-            }
-            let n = kdf::secret(h, 0);
-            let size = ck::KEY_DATA_HEADER + n;
-            match ck::export_fits(output == 0, cb_output, size) {
-                Ok(true) => {}
-                Ok(false) => {
-                    ptr::write_u32(result, size);
-                    return SUCCESS;
-                }
-                Err(e) => {
-                    ptr::write_u32(result, size);
-                    return e;
-                }
-            }
-            ptr::probe_write(output, u64::from(size));
-            let header = ck::key_data_header(n);
-            ptr::copy(output, header.as_ptr() as u64, header.len() as u64);
-            kdf::secret(h, key_data(output));
-            ptr::write_u32(result, size);
-            SUCCESS
-        }
-        Kind::Asymmetric => INVALID_HANDLE,
-        Kind::Cipher => export_cipher(h, export_key, blob, output, cb_output, result),
+    match key {
+        AnyKey::Kdf(key) => export_kdf(key, blob, output, result),
+        AnyKey::Cipher(key) => export_cipher(key, export_key, blob, output, result),
+        AnyKey::Asymmetric(_) => INVALID_HANDLE,
     }
 }
 
-fn export_cipher(h: u64, export_key: u64, blob: Blob, output: u64, cb_output: u32, result: u64) -> u32 {
-    let Some(s) = Snapshot::of(h) else { return INVALID_HANDLE };
+fn export_kdf(key: Object<KdfKey>, blob: Blob, output: GuestSlice<u8>, result: GuestPtr<u32>) -> u32 {
+    if blob != Blob::KeyData {
+        return NOT_SUPPORTED;
+    }
+    let n = key.count().load();
+    let size = ck::KEY_DATA_HEADER + n;
+    match ck::export_fits(output.is_null(), ptr::cb(output), size) {
+        Ok(true) => {}
+        Ok(false) => {
+            result.write(size);
+            return SUCCESS;
+        }
+        Err(e) => {
+            result.write(size);
+            return e;
+        }
+    }
+    ptr::probe_write(ptr::buffer(output.ptr(), size));
+    // Copied under the key's lock, and to the program's memory after it.
+    let secret = match ptr::copy_in(key.lock().block()) {
+        Ok(s) => s,
+        Err(e) => return e,
+    };
+    ptr::write_bytes(output.ptr(), &ck::key_data_header(n));
+    ptr::write_bytes(key_data(output.ptr()), &secret);
+    result.write(size);
+    SUCCESS
+}
+
+fn export_cipher(
+    key: Object<CipherKey>,
+    export_key: HBcryptKey,
+    blob: Blob,
+    output: GuestSlice<u8>,
+    result: GuestPtr<u32>,
+) -> u32 {
+    let Some(s) = Snapshot::of(key) else { return INVALID_HANDLE };
     let n = s.key.key_len;
     let mut wrapper = None;
     let size = match blob {
@@ -458,14 +442,14 @@ fn export_cipher(h: u64, export_key: u64, blob: Blob, output: u64, cb_output: u3
             n + 8
         }
     };
-    match ck::export_fits(output == 0, cb_output, size) {
+    match ck::export_fits(output.is_null(), ptr::cb(output), size) {
         Ok(true) => {}
         Ok(false) => {
-            ptr::write_u32(result, size);
+            result.write(size);
             return SUCCESS;
         }
         Err(e) => {
-            ptr::write_u32(result, size);
+            result.write(size);
             return e;
         }
     }
@@ -486,10 +470,10 @@ fn export_cipher(h: u64, export_key: u64, blob: Blob, output: u64, cb_output: u3
             }
         }
     }
-    ptr::probe_write(output, u64::from(size));
-    ptr::copy(output, buf.as_ptr() as u64, u64::from(size));
+    ptr::probe_write(ptr::buffer(output.ptr(), size));
+    ptr::write_bytes(output.ptr(), out);
     ch::wipe(&mut buf);
-    ptr::write_u32(result, size);
+    result.write(size);
     SUCCESS
 }
 
@@ -502,30 +486,25 @@ fn export_cipher(h: u64, export_key: u64, blob: Blob, output: u64, cb_output: u3
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn BCryptImportKey(
-    alg: Ptr,
-    import_key: Ptr,
-    blob_type: Ptr,
-    out: Ptr,
-    buffer: Ptr,
+    alg: HBcryptAlg,
+    import_key: HBcryptKey,
+    blob_type: GuestPtr<u16>,
+    out: GuestPtr<HBcryptKey>,
+    buffer: GuestPtr<u8>,
     cb_buffer: u32,
-    input: Ptr,
+    input: GuestPtr<u8>,
     cb_input: u32,
     flags: u32,
 ) -> u32 {
-    let alg = nt_types::wide(alg);
-    let import_key = nt_types::wide(import_key);
-    let blob_type = nt_types::wide(blob_type);
-    let out = nt_types::wide(out);
-    let buffer = nt_types::wide(buffer);
-    let input = nt_types::wide(input);
-    if let Some(w) = crate::router::of(alg) {
-        return crate::router::import_key(&w, import_key, blob_type, out, buffer, cb_buffer, input, cb_input, flags);
+    let (buffer, input) = (ptr::buffer(buffer, cb_buffer), ptr::buffer(input, cb_input));
+    if let Some(w) = router::of(alg) {
+        return router::import_key(&w, import_key, blob_type, out, buffer, input, flags);
     }
-    let (s, provider) = match crate::handle(alg) {
+    let (s, provider) = match algorithm(alg) {
         Ok(v) => v,
         Err(e) => return e,
     };
-    if let Err(e) = ck::import_out(out == 0, blob_type == 0) {
+    if let Err(e) = ck::import_out(out.is_null(), blob_type.is_null()) {
         return e;
     }
     let blob = match ck::blob(units(blob_type)) {
@@ -533,27 +512,27 @@ pub extern "system" fn BCryptImportKey(
         Err(e) => return e,
     };
     if s.class() == class::KEY_DERIVATION {
-        return import_kdf(&s, provider, blob, out, buffer, cb_buffer, input, cb_input, flags);
+        return import_kdf(&s, provider, blob, out, buffer, input, flags);
     }
     let Some(cipher) = (s.class() == class::CIPHER).then(|| Cipher::of_alg(s.alg)).flatten() else {
         return NOT_SUPPORTED;
     };
-    let place = match ch::place(buffer, cb_buffer, cipher.object_length(), ch::KEY_SLACK) {
+    let place = match ch::place(buffer.ptr().addr(), cb_buffer, cipher.object_length(), ch::KEY_SLACK) {
         Ok(p) => p,
         Err(e) => return e,
     };
-    if let Err(e) = ck::import_args(flags, input == 0) {
+    if let Err(e) = ck::import_args(flags, input.is_null()) {
         return e;
     }
     let mut bytes = [0u8; cc::MAX_KEY];
-    let (n, opaque) = match read_blob(cipher, blob, import_key, input, cb_input, &mut bytes) {
+    let (n, opaque) = match read_blob(cipher, blob, import_key, input, &mut bytes) {
         Ok(v) => v,
         Err(e) => {
             ch::wipe(&mut bytes);
             return e;
         }
     };
-    let st = make_cipher(&s, provider, place, buffer, cb_buffer, &bytes[..n], opaque, out);
+    let st = make_cipher(&s, provider, place, buffer, &bytes[..n], opaque, out);
     ch::wipe(&mut bytes);
     st
 }
@@ -563,33 +542,34 @@ pub extern "system" fn BCryptImportKey(
 fn read_blob(
     cipher: Cipher,
     blob: Blob,
-    import_key: u64,
-    input: u64,
-    cb_input: u32,
+    import_key: HBcryptKey,
+    input: GuestSlice<u8>,
     bytes: &mut [u8; cc::MAX_KEY],
 ) -> Result<(usize, Option<cc::Opaque>), u32> {
+    let cb_input = ptr::cb(input);
     match blob {
         Blob::KeyData => {
             if cb_input < ck::KEY_DATA_HEADER {
                 return Err(BUFFER_TOO_SMALL);
             }
             let mut hdr = [0u8; KeyDataBlobHeader::SIZE];
-            ptr::copy(hdr.as_mut_ptr() as u64, input, hdr.len() as u64);
+            ptr::read_bytes_into(input.ptr(), &mut hdr);
             let declared = ck::key_data_len(&hdr, cb_input)?;
             let n = cipher.import_len(declared)? as usize;
-            ptr::copy(bytes.as_mut_ptr() as u64, key_data(input), n as u64);
+            ptr::read_bytes_into(key_data(input.ptr()), &mut bytes[..n]);
             Ok((n, None))
         }
         Blob::Opaque => {
             let mut b = [0u8; 576];
-            if cb_input as usize > b.len() {
+            if input.len() > b.len() {
                 return Err(INVALID_PARAMETER);
             }
-            ptr::copy(b.as_mut_ptr() as u64, input, u64::from(cb_input));
+            let given = &mut b[..input.len()];
+            input.read_into(given);
             let at = cc::opaque_key_at(cipher);
-            let r = cc::opaque_parse(cipher, &b[..cb_input as usize]).map(|o| {
+            let r = cc::opaque_parse(cipher, given).map(|o| {
                 let n = o.key_len as usize;
-                bytes[..n].copy_from_slice(&b[at..at + n]);
+                bytes[..n].copy_from_slice(&given[at..at + n]);
                 (n, Some(o))
             });
             ch::wipe(&mut b);
@@ -599,11 +579,12 @@ fn read_blob(
             let (w, segment) = kek(import_key)?;
             let mut b = [0u8; 80];
             let mut k = [0u8; 80];
-            if cb_input as usize > b.len() {
+            if input.len() > b.len() {
                 return Err(INVALID_PARAMETER);
             }
-            ptr::copy(b.as_mut_ptr() as u64, input, u64::from(cb_input));
-            let r = cc::unwrap(w.bytes(), segment, &b[..cb_input as usize], &mut k).and_then(|len| {
+            let given = &mut b[..input.len()];
+            input.read_into(given);
+            let r = cc::unwrap(w.bytes(), segment, given, &mut k).and_then(|len| {
                 let n = cipher.import_len(len as u32)? as usize;
                 bytes[..n].copy_from_slice(&k[..n]);
                 Ok((n, None))
@@ -617,32 +598,30 @@ fn read_blob(
 /// `BCryptImportKey` into a key derivation algorithm (D613 item 8): a
 /// `BCRYPT_KEY_DATA_BLOB` makes a KDF key of its bytes, refused by HKDF
 /// with `STATUS_INVALID_PARAMETER`; the other blobs `STATUS_NOT_SUPPORTED`.
-#[allow(clippy::too_many_arguments)]
 fn import_kdf(
     s: &State,
-    provider: u64,
+    provider: HBcryptAlg,
     blob: Blob,
-    out: u64,
-    buffer: u64,
-    cb_buffer: u32,
-    input: u64,
-    cb_input: u32,
+    out: GuestPtr<HBcryptKey>,
+    buffer: GuestSlice<u8>,
+    input: GuestSlice<u8>,
     flags: u32,
 ) -> u32 {
+    let cb_input = ptr::cb(input);
     if blob != Blob::KeyData {
         return NOT_SUPPORTED;
     }
-    if let Err(e) = ch::place(buffer, cb_buffer, ch::object_length(s), ch::KEY_SLACK) {
+    if let Err(e) = ch::place(buffer.ptr().addr(), ptr::cb(buffer), ch::object_length(s), ch::KEY_SLACK) {
         return e;
     }
-    if let Err(e) = ck::import_args(flags, input == 0) {
+    if let Err(e) = ck::import_args(flags, input.is_null()) {
         return e;
     }
     if cb_input < ck::KEY_DATA_HEADER {
         return BUFFER_TOO_SMALL;
     }
     let mut hdr = [0u8; KeyDataBlobHeader::SIZE];
-    ptr::copy(hdr.as_mut_ptr() as u64, input, hdr.len() as u64);
+    ptr::read_bytes_into(input.ptr(), &mut hdr);
     let n = match ck::key_data_len(&hdr, cb_input) {
         Ok(n) => n,
         Err(e) => return e,
@@ -650,132 +629,117 @@ fn import_kdf(
     if cng::kdf::Kdf::of_alg(s.alg) == Some(cng::kdf::Kdf::Hkdf) {
         return INVALID_PARAMETER;
     }
-    kdf::generate(s, provider, out, buffer, cb_buffer, key_data(input), n, 0)
+    kdf::generate(s, provider, out, buffer, ptr::buffer(key_data(input.ptr()), n), 0)
 }
 
 /// `BCryptEncrypt` and `BCryptDecrypt` (D611, D613 items 2 and 7).
-#[allow(clippy::too_many_arguments)]
-fn crypt(
-    dir: Dir,
-    h: u64,
-    input: u64,
-    cb_input: u32,
-    padding_info: u64,
-    iv: u64,
-    cb_iv: u32,
-    output: u64,
-    cb_output: u32,
-    result: u64,
-    flags: u32,
-) -> u32 {
-    if let Err(e) = ck::crypt_result(result == 0) {
+fn crypt(dir: Dir, h: HBcryptKey, a: &Args) -> u32 {
+    if let Some(w) = router::of(h) {
+        return router::crypt(&w, dir, a);
+    }
+    let Args { input, padding, iv, output, result, flags } = *a;
+    if let Err(e) = ck::crypt_result(result.is_null()) {
         return e;
     }
-    match key_kind(h) {
-        Ok(Kind::Cipher) => {}
-        Ok(Kind::Kdf) => return NOT_SUPPORTED,
-        Ok(Kind::Asymmetric) => {
-            return asym::crypt(dir, h, input, cb_input, padding_info, output, cb_output, result, flags);
-        }
+    let key = match AnyKey::named(h) {
+        Ok(AnyKey::Cipher(key)) => key,
+        Ok(AnyKey::Kdf(_)) => return NOT_SUPPORTED,
+        Ok(AnyKey::Asymmetric(key)) => return asym::crypt(dir, key, a),
         Err(e) => return e,
-    }
-    let Some(k) = settings(h) else { return INVALID_HANDLE };
+    };
+    let Some(k) = settings(key) else { return INVALID_HANDLE };
     if k.authenticated() {
-        let a = Args { input, cb_input, info: padding_info, iv, cb_iv, output, cb_output, result, flags };
-        return crypt_auth(dir, h, &k, &a);
+        return crypt_auth(dir, key, &k, a);
     }
     let call = Call {
         dir,
-        cb_input,
-        input_null: input == 0,
-        output_null: output == 0,
-        cb_output,
-        iv_null: iv == 0,
-        cb_iv,
-        padding_info_null: padding_info == 0,
+        cb_input: ptr::cb(input),
+        input_null: input.is_null(),
+        output_null: output.is_null(),
+        cb_output: ptr::cb(output),
+        iv_null: iv.is_null(),
+        cb_iv: ptr::cb(iv),
+        padding_info_null: padding.is_null(),
         flags,
     };
     let run = match cc::plan(&k, &call) {
         Ok(r) => r,
         Err(f) => {
             if let Some(n) = f.result {
-                ptr::write_u32(result, n);
+                result.write(n);
             }
             return f.status;
         }
     };
-    ptr::write_u32(result, run.size);
+    result.write(run.size);
     if run.query {
         return SUCCESS;
     }
-    let n = u64::from(cb_input);
-    ptr::probe_read(input, n);
-    ptr::probe_write(output, u64::from(if run.unpad { cb_input - k.block() } else { run.size }));
+    let (n, out) = (input.len(), output.ptr());
+    ptr::probe_read(input);
+    ptr::probe_write(ptr::buffer(out, if run.unpad { ptr::cb(input) - k.block() } else { run.size }));
     if k.cipher == Cipher::Rc4 {
-        return rc4(h, input, output, cb_input);
+        return rc4(key, input, out);
     }
-    let Some(mut snap) = Snapshot::of(h) else { return INVALID_HANDLE };
+    let Some(mut snap) = Snapshot::of(key) else { return INVALID_HANDLE };
     if k.cipher == Cipher::Xts {
-        let seq = ptr::read_u64(iv);
-        ptr::copy(output, input, n);
-        ptr::in_place(output, cb_input as usize, |data| cc::xts(snap.bytes(), k.unit, seq, dir, data));
+        let seq = iv.ptr().cast::<u64>().read();
+        ptr::move_bytes(out, input);
+        ptr::in_place(GuestSlice::new(out, n), |data| cc::xts(snap.bytes(), k.unit, seq, dir, data));
         return SUCCESS;
     }
     let b = k.block() as usize;
     if run.iv == Iv::Given {
-        ptr::copy(snap.iv.as_mut_ptr() as u64, iv, b as u64);
+        ptr::read_bytes_into(iv.ptr(), &mut snap.iv[..b]);
     }
     let Some(engine) = BlockCipher::new(&snap.key, snap.bytes()) else { return INTERNAL };
     let segment = if k.mode == CFB { k.segment } else { k.block() };
     let mut status = SUCCESS;
     let mut chain = snap.iv;
     if run.unpad {
-        let m = cb_input as usize - b;
+        let m = n - b;
         let mut last = [0u8; 16];
-        ptr::copy(last.as_mut_ptr() as u64, input + m as u64, b as u64);
-        ptr::copy(output, input, m as u64);
-        ptr::in_place(output, m, |data| engine.run(k.mode, segment, dir, &mut chain, data));
+        ptr::read_bytes_into(input.ptr().add(m), &mut last[..b]);
+        ptr::move_bytes(out, GuestSlice::new(input.ptr(), m));
+        ptr::in_place(GuestSlice::new(out, m), |data| engine.run(k.mode, segment, dir, &mut chain, data));
         engine.run(k.mode, segment, dir, &mut chain, &mut last[..b]);
-        let (res, copy, st) = cc::unpad(&last[..b], cb_input);
-        if m + copy > cb_output as usize {
+        let (res, copy, st) = cc::unpad(&last[..b], ptr::cb(input));
+        if m + copy > output.len() {
             status = BUFFER_TOO_SMALL;
         } else {
-            ptr::copy(output + m as u64, last.as_ptr() as u64, copy as u64);
+            ptr::write_bytes(out.add(m), &last[..copy]);
             status = st;
         }
         ch::wipe(&mut last);
-        ptr::write_u32(result, res);
+        result.write(res);
     } else {
-        ptr::copy(output, input, n);
+        ptr::move_bytes(out, input);
         if run.pad {
-            let pad = run.size - cb_input;
-            ptr::fill(output + n, u64::from(pad), pad as u8);
+            let pad = run.size as usize - n;
+            GuestSlice::new(out.add(n), pad).fill(pad as u8);
         }
-        ptr::in_place(output, run.size as usize, |data| engine.run(k.mode, segment, dir, &mut chain, data));
+        ptr::in_place(ptr::buffer(out, run.size), |data| engine.run(k.mode, segment, dir, &mut chain, data));
     }
     if matches!(k.mode, CBC | CFB) {
         if run.iv == Iv::Given {
-            ptr::copy(iv, chain.as_ptr() as u64, b as u64);
+            ptr::write_bytes(iv.ptr(), &chain[..b]);
         }
-        let busy = lock(h);
-        ptr::copy(field!(cipher_key(h), CipherKey.iv).addr(), chain.as_ptr() as u64, b as u64);
-        drop(busy);
+        let state = key.lock();
+        locked_field!(state, CipherKey.iv).write_first(&chain[..b]);
     }
     ch::wipe(&mut chain);
     status
 }
 
-/// A call's guest arguments.
-struct Args {
-    input: u64,
-    cb_input: u32,
-    info: u64,
-    iv: u64,
-    cb_iv: u32,
-    output: u64,
-    cb_output: u32,
-    result: u64,
-    flags: u32,
+/// The arguments of `BCryptEncrypt` and `BCryptDecrypt` after the key.
+#[derive(Clone, Copy)]
+pub struct Args {
+    pub input: GuestSlice<u8>,
+    pub padding: GuestPtr<Padding>,
+    pub iv: GuestSlice<u8>,
+    pub output: GuestSlice<u8>,
+    pub result: GuestPtr<u32>,
+    pub flags: u32,
 }
 
 /// The program's `BCRYPT_AUTHENTICATED_CIPHER_MODE_INFO`, reached field by
@@ -784,14 +748,13 @@ type InfoPtr = GuestPtr<Info>;
 
 /// The key bytes of the `BCRYPT_KEY_DATA_BLOB` at `blob`: after its
 /// [`KeyDataBlobHeader`].
-fn key_data(blob: u64) -> u64 {
-    GuestPtr::<u8>::new(blob).add(KeyDataBlobHeader::SIZE).addr()
+fn key_data(blob: GuestPtr<u8>) -> GuestPtr<u8> {
+    blob.add(KeyDataBlobHeader::SIZE)
 }
 
 /// `BCRYPT_AUTHENTICATED_CIPHER_MODE_INFO` at `p` (read through guest
 /// memory: an unmapped one faults, r1 `hazard-unmapped padinfo=`).
-fn read_info(p: u64) -> aead::Info {
-    let p = InfoPtr::new(p);
+fn read_info(p: InfoPtr) -> aead::Info {
     aead::Info {
         cb_size: field!(p, Info.cb_size).read(),
         version: field!(p, Info.info_version).read(),
@@ -806,21 +769,19 @@ fn read_info(p: u64) -> aead::Info {
     }
 }
 
-/// A copy of `len` bytes at `addr` (empty for a length of 0 or a NULL
-/// address), or `STATUS_NO_MEMORY`.
-fn guest_bytes(addr: u64, len: usize) -> Result<Vec<u8>, u32> {
-    if len == 0 || addr == 0 { Ok(Vec::new()) } else { ptr::copy_in(addr, len) }
+/// A copy of `bytes` (empty for no bytes or a NULL address), or
+/// `STATUS_NO_MEMORY`.
+fn guest_bytes(bytes: GuestSlice<u8>) -> Result<Vec<u8>, u32> {
+    if bytes.is_empty() || bytes.is_null() { Ok(Vec::new()) } else { ptr::copy_in(bytes) }
 }
 
 /// Copies of the call's nonce and AAD (D688 rule 7: small, and read before
 /// the data is changed in place), or `STATUS_NO_MEMORY`. Taken where the
 /// crate read them before, after the data was moved.
 fn nonce_aad(info: InfoPtr, cb_nonce: u32) -> Result<(Vec<u8>, Vec<u8>), u32> {
-    let nonce = guest_bytes(nt_types::wide(field!(info, Info.nonce).read()), cb_nonce as usize)?;
-    let aad = guest_bytes(
-        nt_types::wide(field!(info, Info.auth_data).read()),
-        field!(info, Info.cb_auth_data).read() as usize,
-    )?;
+    let nonce = guest_bytes(ptr::buffer(ptr::read_pointer(field!(info, Info.nonce)), cb_nonce))?;
+    let aad = ptr::read_pointer(field!(info, Info.auth_data));
+    let aad = guest_bytes(ptr::buffer(aad, field!(info, Info.cb_auth_data).read()))?;
     Ok((nonce, aad))
 }
 
@@ -829,56 +790,64 @@ fn nonce_aad(info: InfoPtr, cb_nonce: u32) -> Result<(Vec<u8>, Vec<u8>), u32> {
 /// structure, MAC context and `pbIV` (r2 `chain2-*`); a tag mismatch is
 /// `STATUS_AUTH_TAG_MISMATCH` with no plaintext handed back (GCM and CCM
 /// clear the output, ChaCha20-Poly1305 leaves it untouched).
-fn crypt_auth(dir: Dir, h: u64, k: &Key, a: &Args) -> u32 {
+fn crypt_auth(dir: Dir, key: Object<CipherKey>, k: &Key, a: &Args) -> u32 {
     let mode = match (k.cipher, k.mode) {
         (Cipher::ChaCha, _) => aead::Mode::ChaCha,
         (_, state::GCM) => aead::Mode::Gcm,
         _ => aead::Mode::Ccm,
     };
-    let info = (a.info != 0).then(|| read_info(a.info));
+    let info = (!a.padding.is_null()).then(|| read_info(a.padding.cast()));
     let call = aead::Call {
         dir,
-        cb_input: a.cb_input,
-        input_null: a.input == 0,
-        output_null: a.output == 0,
-        cb_output: a.cb_output,
-        iv_null: a.iv == 0,
-        cb_iv: a.cb_iv,
+        cb_input: ptr::cb(a.input),
+        input_null: a.input.is_null(),
+        output_null: a.output.is_null(),
+        cb_output: ptr::cb(a.output),
+        iv_null: a.iv.is_null(),
+        cb_iv: ptr::cb(a.iv),
         flags: a.flags,
     };
     let run = match aead::plan(mode, &call, info.as_ref()) {
         Ok(r) => r,
         Err(fl) => {
             if let Some(n) = fl.result {
-                ptr::write_u32(a.result, n);
+                a.result.write(n);
             }
             return fl.status;
         }
     };
     if run.query {
-        ptr::write_u32(a.result, run.size);
+        a.result.write(run.size);
         return SUCCESS;
     }
     // From here `*pcbResult` is written when the call returns, so a fault
     // on the way leaves it untouched (r1 `chain-gcm-dec-good
     // c1-st=exc:0xc0000005:untouched`).
-    let st = auth_run(dir, h, a, mode, &run, info);
-    ptr::write_u32(a.result, run.size);
+    let st = auth_run(dir, key, a, mode, &run, info);
+    a.result.write(run.size);
     st
 }
 
-fn auth_run(dir: Dir, h: u64, a: &Args, mode: aead::Mode, run: &aead::Run, info: Option<aead::Info>) -> u32 {
+fn auth_run(
+    dir: Dir,
+    key: Object<CipherKey>,
+    a: &Args,
+    mode: aead::Mode,
+    run: &aead::Run,
+    info: Option<aead::Info>,
+) -> u32 {
     let Some(i) = info else { return INTERNAL };
-    let info = InfoPtr::new(a.info);
-    let n = a.cb_input as usize;
-    ptr::probe_read(a.input, n as u64);
-    ptr::probe_write(a.output, n as u64);
-    let tag_at = field!(info, Info.tag).read();
-    let t = i.cb_tag as usize;
+    let info: InfoPtr = a.padding.cast();
+    // The output, which is as long as the input.
+    let out = GuestSlice::new(a.output.ptr(), a.input.len());
+    ptr::probe_read(a.input);
+    ptr::probe_write(out);
+    let tag_out = ptr::buffer(ptr::read_pointer(field!(info, Info.tag)), i.cb_tag);
+    let t = tag_out.len();
     let mut want = [0u8; 16];
     let expect = if dir == Dir::Decrypt && !run.chained {
-        ptr::probe_read(nt_types::wide(tag_at), t as u64);
-        ptr::copy(want.as_mut_ptr() as u64, nt_types::wide(tag_at), t as u64);
+        ptr::probe_read(tag_out);
+        tag_out.read_into(&mut want[..t]);
         Some(&want[..t])
     } else {
         None
@@ -886,66 +855,65 @@ fn auth_run(dir: Dir, h: u64, a: &Args, mode: aead::Mode, run: &aead::Run, info:
     if dir == Dir::Encrypt && !run.chained {
         // A NULL or unmapped pbTag faults before anything is written (r1
         // `auth-gcm-tag null-tag-16=exc:0xc0000005`).
-        ptr::probe_write(nt_types::wide(tag_at), t as u64);
+        ptr::probe_write(tag_out);
     }
-    let Some(snap) = Snapshot::of(h) else { return INVALID_HANDLE };
+    let Some(snap) = Snapshot::of(key) else { return INVALID_HANDLE };
     if mode == aead::Mode::ChaCha {
-        return chacha(dir, a, snap.bytes(), info, i.cb_nonce, expect, nt_types::wide(tag_at));
+        return chacha(dir, a.input, out, snap.bytes(), info, i.cb_nonce, expect);
     }
-    if n != 0 {
-        ptr::copy(a.output, a.input, n as u64);
+    if !a.input.is_empty() {
+        ptr::move_bytes(out.ptr(), a.input);
     }
     let (nonce, aad) = match nonce_aad(info, i.cb_nonce) {
         Ok(v) => v,
         Err(e) => return e,
     };
     if mode == aead::Mode::Ccm {
-        let r = ptr::in_place(a.output, n, |data| aead::ccm(snap.bytes(), &nonce, &aad, t, dir, data, expect));
+        let r = ptr::in_place(out, |data| aead::ccm(snap.bytes(), &nonce, &aad, t, dir, data, expect));
         return match r {
             Ok(tag) => {
                 if dir == Dir::Encrypt {
-                    ptr::copy(nt_types::wide(tag_at), tag.as_ptr() as u64, t as u64);
+                    tag_out.copy_from(&tag[..t]);
                 }
                 SUCCESS
             }
             Err(e) => e,
         };
     }
-    let mac = field!(info, Info.mac_context).read();
+    let mac = ptr::read_pointer::<[u8; 16]>(field!(info, Info.mac_context));
     let mut st = aead::GcmState { y: [0; 16], cb_data: i.cb_data, cb_aad: i.cb_aad };
     if run.cont {
-        let mut m = [0u8; 16];
-        ptr::copy(m.as_mut_ptr() as u64, nt_types::wide(mac), 16);
-        st.y = aead::mac_context(&m);
+        st.y = aead::mac_context(&mac.read());
     }
-    let r = ptr::in_place(a.output, n, |data| aead::gcm(snap.bytes(), &nonce, &aad, run, dir, &mut st, data, expect));
+    let r = ptr::in_place(out, |data| aead::gcm(snap.bytes(), &nonce, &aad, run, dir, &mut st, data, expect));
     let tag = match r {
         Ok(tag) => tag,
         Err(e) => return e,
     };
     // The counter's bytes in pbIV: cbIV's, at most 16; a decryption writes
     // 12 at least (it does not check pbIV, r1 `chain-gcm-dec-good`).
-    let ivn = u64::from(if dir == Dir::Decrypt && a.cb_iv < 12 { 12 } else { a.cb_iv.min(16) });
+    let ivn = if dir == Dir::Decrypt && a.iv.len() < 12 { 12 } else { a.iv.len().min(16) };
+    let iv = GuestSlice::new(a.iv.ptr(), ivn);
     if run.chained {
         // The running value, the next counter block, then the lengths and
         // the flag go back to the caller (r2 `chain2-gcm-16-16-32`).
-        ptr::copy(nt_types::wide(mac), aead::mac_context(&st.y).as_ptr() as u64, 16);
+        mac.write(aead::mac_context(&st.y));
         let counter = aead::gcm_counter(snap.bytes(), &nonce, st.cb_data);
-        ptr::probe_write(a.iv, ivn);
-        ptr::copy(a.iv, counter.as_ptr() as u64, ivn);
+        ptr::probe_write(iv);
+        iv.copy_from(&counter[..ivn]);
         field!(info, Info.cb_aad).write(st.cb_aad);
         field!(info, Info.cb_data).write(st.cb_data);
         field!(info, Info.flags).write(i.flags | aead::IN_PROGRESS);
         return SUCCESS;
     }
     if dir == Dir::Encrypt {
-        ptr::copy(nt_types::wide(tag_at), tag.as_ptr() as u64, t as u64);
+        tag_out.copy_from(&tag[..t]);
     }
     if run.cont {
         // The chain's last call clears its state (r2 `c3-st=0x0:32:aad=0:data=0:flags=0x0:mac=0...`).
-        ptr::fill(nt_types::wide(mac), 16, 0);
-        ptr::probe_write(a.iv, ivn);
-        ptr::fill(a.iv, ivn, 0);
+        mac.write([0; 16]);
+        ptr::probe_write(iv);
+        iv.fill(0);
         field!(info, Info.cb_aad).write(0);
         field!(info, Info.cb_data).write(0);
         field!(info, Info.flags).write(i.flags & !aead::IN_PROGRESS);
@@ -956,19 +924,27 @@ fn auth_run(dir: Dir, h: u64, a: &Args, mode: aead::Mode, run: &aead::Run, info:
 /// ChaCha20-Poly1305 through the crate: encryption in the output; a
 /// decryption into a process-heap copy, so a tag mismatch leaves the output
 /// untouched (r1 `auth-chacha-dec-tag-bit wrote=0`).
-fn chacha(dir: Dir, a: &Args, key: &[u8], info: InfoPtr, cb_nonce: u32, expect: Option<&[u8]>, tag_at: u64) -> u32 {
-    let n = a.cb_input as usize;
+fn chacha(
+    dir: Dir,
+    input: GuestSlice<u8>,
+    out: GuestSlice<u8>,
+    key: &[u8],
+    info: InfoPtr,
+    cb_nonce: u32,
+    expect: Option<&[u8]>,
+) -> u32 {
     if dir == Dir::Encrypt {
-        if n != 0 {
-            ptr::copy(a.output, a.input, n as u64);
+        let tag_out = ptr::read_pointer::<[u8; 16]>(field!(info, Info.tag));
+        if !input.is_empty() {
+            ptr::move_bytes(out.ptr(), input);
         }
         let (nonce, aad) = match nonce_aad(info, cb_nonce) {
             Ok(v) => v,
             Err(e) => return e,
         };
-        return match ptr::in_place(a.output, n, |data| aead::chacha(key, &nonce, &aad, dir, data, None)) {
+        return match ptr::in_place(out, |data| aead::chacha(key, &nonce, &aad, dir, data, None)) {
             Ok(tag) => {
-                ptr::copy(tag_at, tag.as_ptr() as u64, 16);
+                tag_out.write(tag);
                 SUCCESS
             }
             Err(e) => e,
@@ -976,7 +952,7 @@ fn chacha(dir: Dir, a: &Args, key: &[u8], info: InfoPtr, cb_nonce: u32, expect: 
     }
     // The input was touched already; the copy is bcrypt.dll's own, wiped
     // when it is freed (D623).
-    let mut data = match ptr::copy_in(a.input, n) {
+    let mut data = match ptr::copy_in(input) {
         Ok(d) => d,
         Err(e) => return e,
     };
@@ -986,34 +962,27 @@ fn chacha(dir: Dir, a: &Args, key: &[u8], info: InfoPtr, cb_nonce: u32, expect: 
     };
     match aead::chacha(key, &nonce, &aad, dir, &mut data, expect) {
         Ok(_) => {
-            ptr::write_bytes(GuestPtr::new(a.output), &data);
+            ptr::write_bytes(out.ptr(), &data);
             SUCCESS
         }
         Err(e) => e,
     }
 }
 
-/// RC4 over `n` bytes: the input moved into the output, then the keystream
-/// applied in chunks, each taken from the key's state under its busy word
-/// (D610 item 7, D611 item 7).
-fn rc4(h: u64, input: u64, output: u64, n: u32) -> u32 {
-    ptr::copy(output, input, u64::from(n));
+/// RC4: the input moved into the output, then the keystream applied in
+/// chunks, each taken from the key's state under its lock (D610 item 7, D611
+/// item 7).
+fn rc4(key: Object<CipherKey>, input: GuestSlice<u8>, out: GuestPtr<u8>) -> u32 {
+    ptr::move_bytes(out, input);
     let mut ks = [0u8; 1024];
     let mut chunk = [0u8; 1024];
-    let mut at = 0usize;
-    let used = u64::from(ptr::load_u32(field!(header(h), ObjectHeader.used).addr()));
-    while at < n as usize {
-        let len = (n as usize - at).min(ks.len());
-        let busy = lock(h);
-        let state = field!(cipher_key(h), CipherKey.rc4).addr();
-        ptr::with_state(state, h + used, |r: &mut cc::Rc4| cc::rc4_keystream(r, &mut ks[..len]));
-        drop(busy);
+    for out in GuestSlice::new(out, input.len()).chunks(ks.len()) {
+        let (ks, chunk) = (&mut ks[..out.len()], &mut chunk[..out.len()]);
+        key.lock().rc4_mut(|r| cc::rc4_keystream(r, ks));
         // The chunk is read, XORed with the keystream and written back.
-        let out = GuestSlice::new(GuestPtr::<u8>::new(output).add(at), len);
-        out.read_into(&mut chunk[..len]);
-        chunk[..len].iter_mut().zip(&ks[..len]).for_each(|(o, k)| *o ^= k);
-        out.copy_from(&chunk[..len]);
-        at += len;
+        out.read_into(chunk);
+        chunk.iter_mut().zip(&*ks).for_each(|(o, k)| *o ^= k);
+        out.copy_from(chunk);
     }
     ch::wipe(&mut ks);
     ch::wipe(&mut chunk);
@@ -1025,143 +994,110 @@ fn rc4(h: u64, input: u64, output: u64, n: u32) -> u32 {
 /// ULONG cbOutput, ULONG *pcbResult, ULONG dwFlags)`.
 #[unsafe(no_mangle)]
 pub extern "system" fn BCryptEncrypt(
-    h: Ptr,
-    input: Ptr,
+    h: HBcryptKey,
+    input: GuestPtr<u8>,
     cb_input: u32,
-    padding_info: Ptr,
-    iv: Ptr,
+    padding: GuestPtr<Padding>,
+    iv: GuestPtr<u8>,
     cb_iv: u32,
-    output: Ptr,
+    output: GuestPtr<u8>,
     cb_output: u32,
-    result: Ptr,
+    result: GuestPtr<u32>,
     flags: u32,
 ) -> u32 {
-    let h = nt_types::wide(h);
-    let input = nt_types::wide(input);
-    let padding_info = nt_types::wide(padding_info);
-    let iv = nt_types::wide(iv);
-    let output = nt_types::wide(output);
-    let result = nt_types::wide(result);
-    if let Some(w) = crate::router::of(h) {
-        let a = [
-            input,
-            u64::from(cb_input),
-            padding_info,
-            iv,
-            u64::from(cb_iv),
-            output,
-            u64::from(cb_output),
-            result,
-            u64::from(flags),
-        ];
-        return crate::router::crypt(&w, false, a);
-    }
-    crypt(Dir::Encrypt, h, input, cb_input, padding_info, iv, cb_iv, output, cb_output, result, flags)
+    let input = ptr::buffer(input, cb_input);
+    let iv = ptr::buffer(iv, cb_iv);
+    let output = ptr::buffer(output, cb_output);
+    crypt(Dir::Encrypt, h, &Args { input, padding, iv, output, result, flags })
 }
 
 /// `NTSTATUS BCryptDecrypt(...)`, the same arguments.
 #[unsafe(no_mangle)]
 pub extern "system" fn BCryptDecrypt(
-    h: Ptr,
-    input: Ptr,
+    h: HBcryptKey,
+    input: GuestPtr<u8>,
     cb_input: u32,
-    padding_info: Ptr,
-    iv: Ptr,
+    padding: GuestPtr<Padding>,
+    iv: GuestPtr<u8>,
     cb_iv: u32,
-    output: Ptr,
+    output: GuestPtr<u8>,
     cb_output: u32,
-    result: Ptr,
+    result: GuestPtr<u32>,
     flags: u32,
 ) -> u32 {
-    let h = nt_types::wide(h);
-    let input = nt_types::wide(input);
-    let padding_info = nt_types::wide(padding_info);
-    let iv = nt_types::wide(iv);
-    let output = nt_types::wide(output);
-    let result = nt_types::wide(result);
-    if let Some(w) = crate::router::of(h) {
-        let a = [
-            input,
-            u64::from(cb_input),
-            padding_info,
-            iv,
-            u64::from(cb_iv),
-            output,
-            u64::from(cb_output),
-            result,
-            u64::from(flags),
-        ];
-        return crate::router::crypt(&w, true, a);
-    }
-    crypt(Dir::Decrypt, h, input, cb_input, padding_info, iv, cb_iv, output, cb_output, result, flags)
+    let input = ptr::buffer(input, cb_input);
+    let iv = ptr::buffer(iv, cb_iv);
+    let output = ptr::buffer(output, cb_output);
+    crypt(Dir::Decrypt, h, &Args { input, padding, iv, output, result, flags })
 }
 
 /// `BCryptGetProperty` on a key (D608 item 3, D613 item 6).
-pub fn get_property(h: u64, name: u64, output: u64, cb_output: u32, result: u64, flags: u32) -> u32 {
-    match key_kind(h) {
-        Ok(Kind::Kdf) => return kdf::get_property(h, name, output, cb_output, result, flags),
-        Ok(Kind::Cipher) => {}
-        Ok(Kind::Asymmetric) => return asym::get_property(h, name, output, cb_output, result, flags),
+pub fn get_property(h: HBcryptKey, get: &Get) -> u32 {
+    let key = match AnyKey::named(h) {
+        Ok(AnyKey::Kdf(_)) => return kdf::get_property(h, get),
+        Ok(AnyKey::Cipher(key)) => key,
+        Ok(AnyKey::Asymmetric(key)) => return asym::get_property(key, get),
         Err(e) => return e,
-    }
-    let Some(k) = settings(h) else { return INVALID_HANDLE };
-    let provider = ptr::load_u64(field!(header(h), ObjectHeader.provider).addr());
-    let g = cc::get(&k, provider, units(name), name == 0, result == 0, output == 0, cb_output, flags);
-    if let Some(n) = g.size {
-        ptr::write_u32(result, n);
-    }
+    };
+    let Some(k) = settings(key) else { return INVALID_HANDLE };
+    let g = cc::get(
+        &k,
+        key.provider().wide(),
+        units(get.name),
+        get.name.is_null(),
+        get.result.is_null(),
+        get.output.is_null(),
+        ptr::cb(get.output),
+        get.flags,
+    );
     match g.answer {
-        Some(cc::KeyAnswer::Plain(a)) => {
-            if let Err(e) = crate::write_answer(&a, output) {
-                return e;
-            }
-        }
+        Some(cc::KeyAnswer::Plain(a)) => get.answer(g.size, Some(&a), g.status),
         Some(cc::KeyAnswer::Iv(n)) => {
+            let status = get.answer(g.size, None, g.status);
             let mut iv = [0u8; 16];
-            let busy = lock(h);
-            GuestSlice::new(field!(cipher_key(h), CipherKey.iv).cast(), n as usize).read_into(&mut iv[..n as usize]);
-            drop(busy);
-            ptr::copy(output, iv.as_ptr() as u64, u64::from(n));
+            let iv = &mut iv[..n as usize];
+            locked_field!(key.lock(), CipherKey.iv).read_first(iv);
+            ptr::write_bytes(get.output.ptr(), iv);
+            status
         }
-        None => {}
+        None => get.answer(g.size, None, g.status),
     }
-    g.status
 }
 
 /// `BCryptSetProperty` on a key (D608 item 3, D613 item 6): the arguments
 /// as on algorithm handles, the name, then [`cc::set_property`].
-pub fn set_property(h: u64, name: u64, input: u64, cb_input: u32, flags: u32) -> u32 {
-    match key_kind(h) {
-        Ok(Kind::Kdf) => return kdf::set_property(h, name, input, cb_input, flags),
-        Ok(Kind::Cipher) => {}
-        Ok(Kind::Asymmetric) => return asym::set_property(h, name, input, cb_input, flags),
+pub fn set_property(h: HBcryptKey, set: &Set) -> u32 {
+    let key = match AnyKey::named(h) {
+        Ok(AnyKey::Kdf(_)) => return kdf::set_property(h, set),
+        Ok(AnyKey::Cipher(key)) => key,
+        Ok(AnyKey::Asymmetric(key)) => return asym::set_property(key, set),
         Err(e) => return e,
-    }
-    if let Err(e) = state::check_args(flags, name == 0, input == 0) {
+    };
+    if let Err(e) = state::check_args(set.flags, set.name.is_null(), set.input.is_null()) {
         return e;
     }
-    let prop = match state::find_property(units(name)) {
+    let prop = match state::find_property(units(set.name)) {
         Ok(p) => p,
         Err(e) => return e,
     };
-    let Some(k) = settings(h) else { return INVALID_HANDLE };
-    let set = cc::set_property(&k, prop, cb_input, || ptr::read_u32(input), units(input));
-    let change = match set {
+    let Some(k) = settings(key) else { return INVALID_HANDLE };
+    let change = match cc::set_property(&k, prop, ptr::cb(set.input), || set.dword(), set.string()) {
         Ok(c) => c,
         Err(e) => return e,
     };
     let mut iv = [0u8; 16];
+    let mut n = 0;
     if change == SetCipher::Iv {
-        ptr::copy(iv.as_mut_ptr() as u64, input, u64::from(cb_input));
+        n = set.input.len();
+        set.input.read_into(&mut iv[..n]);
     }
-    let busy = lock(h);
+    let state = key.lock();
     match change {
-        SetCipher::Mode(m) => ptr::store_u32(field!(cipher_key(h), CipherKey.mode).addr(), m),
-        SetCipher::Segment(v) => ptr::store_u32(field!(cipher_key(h), CipherKey.segment).addr(), v),
-        SetCipher::Effective(v) => ptr::store_u32(field!(cipher_key(h), CipherKey.effective).addr(), v),
-        SetCipher::Unit(v) => ptr::store_u32(field!(cipher_key(h), CipherKey.unit).addr(), v),
-        SetCipher::Iv => ptr::copy(field!(cipher_key(h), CipherKey.iv).addr(), iv.as_ptr() as u64, u64::from(cb_input)),
+        SetCipher::Mode(m) => key.mode().store(m),
+        SetCipher::Segment(v) => key.segment().store(v),
+        SetCipher::Effective(v) => key.effective().store(v),
+        SetCipher::Unit(v) => key.unit().store(v),
+        SetCipher::Iv => locked_field!(state, CipherKey.iv).write_first(&iv[..n]),
     }
-    drop(busy);
     SUCCESS
 }

@@ -33,6 +33,16 @@ impl Word for u32 {
     }
 }
 
+/// 64 bits on both targets, whatever they name.
+impl Word for u64 {
+    fn load_at(addr: u64) -> u64 {
+        ptr::load_u64(addr)
+    }
+    fn store_at(addr: u64, v: u64) {
+        ptr::store_u64(addr, v);
+    }
+}
+
 impl Word for f32 {
     fn load_at(addr: u64) -> f32 {
         f32::from_bits(ptr::load_u32(addr))
@@ -98,6 +108,15 @@ impl<T: Word> Atomic<T> {
     }
 }
 
+impl Atomic<Handle> {
+    /// `new` in place of `old`, and `Ok`; or the handle that is there
+    /// instead, left alone (D1341): `DEVICE.compare_exchange(Handle::NULL,
+    /// opened)` for a handle that the first of several threads opens.
+    pub fn compare_exchange(&self, old: Handle, new: Handle) -> Result<(), Handle> {
+        ptr::cas_ptr_seen(self.word.addr(), old.wide(), new.wide()).map_err(Handle::from_wide)
+    }
+}
+
 impl<T> fmt::Debug for Atomic<T> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "Atomic({:#x})", self.word.load(core::sync::atomic::Ordering::Relaxed))
@@ -113,5 +132,11 @@ impl GuestPtr<u32> {
     /// Take `n` from the word, wrapping, and give what it held before.
     pub fn fetch_sub(self, n: u32) -> u32 {
         ptr::fetch_add_u32(self.addr(), n.wrapping_neg())
+    }
+
+    /// `new` in place of `old`: false, and nothing stored, if the word does
+    /// not hold `old` (D1341).
+    pub fn compare_exchange(self, old: u32, new: u32) -> bool {
+        ptr::cas_u32(self.addr(), old, new)
     }
 }

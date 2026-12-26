@@ -1441,6 +1441,18 @@ impl<T> GuestSlice<T> {
         self.len == 0
     }
 
+    /// A buffer the program gave as a NULL pointer, whatever its length
+    /// (D1341).
+    pub const fn is_null(self) -> bool {
+        self.ptr.is_null()
+    }
+
+    /// Slices of `n` elements from the start on, the last one shorter if they
+    /// do not come out even (D1341).
+    pub fn chunks(self, n: usize) -> impl Iterator<Item = GuestSlice<T>> {
+        (0..self.len).step_by(n).map(move |at| GuestSlice::new(self.ptr.add(at), n.min(self.len - at)))
+    }
+
     /// The bytes the elements cover.
     const fn byte_len(self) -> usize {
         self.len * size_of::<T>()

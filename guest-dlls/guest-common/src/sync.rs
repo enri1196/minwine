@@ -21,7 +21,7 @@ use core::sync::atomic::{AtomicU32, Ordering};
 use nt_types::abi::{RtlCriticalSection, TebBlock};
 use nt_types::{RawCall, Sysno};
 
-use crate::ptr::{GuestPtr, Pod, teb_read_u32, teb_write_u32};
+use crate::ptr::{GuestPtr, GuestSlice, Pod, teb_read_u32, teb_write_u32};
 
 // ------------------------------------------------------------ stops (D1106)
 
@@ -182,29 +182,29 @@ impl<T> Drop for SpinGuard<'_, T> {
 /// the guard releases it, on every path.
 #[must_use = "the word is released when the guard drops"]
 pub struct BusyWord {
-    addr: u64,
+    word: GuestPtr<u32>,
 }
 
 impl BusyWord {
-    /// Take the word at `addr`, yielding while another thread holds it.
-    pub fn lock(addr: u64) -> BusyWord {
+    /// Take `word`, yielding while another thread holds it.
+    pub fn lock(word: GuestPtr<u32>) -> BusyWord {
         no_stop_enter();
-        while !crate::ptr::cas_u32(addr, 0, 1) {
+        while !word.compare_exchange(0, 1) {
             yield_now();
         }
-        BusyWord { addr }
+        BusyWord { word }
     }
 }
 
 impl fmt::Debug for BusyWord {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "BusyWord({:#x})", self.addr)
+        write!(f, "BusyWord({:#x})", self.word.addr())
     }
 }
 
 impl Drop for BusyWord {
     fn drop(&mut self) {
-        crate::ptr::store_u32(self.addr, 0);
+        self.word.store(0);
         no_stop_leave();
     }
 }
@@ -346,6 +346,13 @@ impl<T> fmt::Debug for LockedPtr<'_, T> {
 }
 
 impl<'a, T> LockedPtr<'a, T> {
+    /// `ptr`, whose fields `guard` locks: for a guard of a DLL's own, over a
+    /// [`BusyWord`] (D1341).
+    pub fn new<G>(ptr: GuestPtr<T>, guard: &'a G) -> LockedPtr<'a, T> {
+        let _ = guard;
+        LockedPtr { ptr, guard: PhantomData }
+    }
+
     /// The field at `offset`: [`locked_field!`](crate::locked_field)'s.
     pub fn project<F>(self, offset: usize, field: fn(T) -> F) -> LockedPtr<'a, F> {
         LockedPtr { ptr: self.ptr.project(offset, field), guard: PhantomData }
@@ -357,6 +364,20 @@ impl<'a, T, const N: usize> LockedPtr<'a, [T; N]> {
     pub fn element(self, i: usize) -> LockedPtr<'a, T> {
         assert!(i < N, "guest mutex: element out of range");
         LockedPtr { ptr: self.ptr.cast::<T>().add(i), guard: PhantomData }
+    }
+}
+
+impl<T: Pod, const N: usize> LockedPtr<'_, [T; N]> {
+    /// The array's first `dst.len()` elements; more than it has panics.
+    pub fn read_first(self, dst: &mut [T]) {
+        assert!(dst.len() <= N, "guest mutex: more than the array");
+        GuestSlice::new(self.ptr.cast(), dst.len()).read_into(dst);
+    }
+
+    /// `src` over the array's first elements; more than it has panics.
+    pub fn write_first(self, src: &[T]) {
+        assert!(src.len() <= N, "guest mutex: more than the array");
+        GuestSlice::new(self.ptr.cast(), src.len()).copy_from(src);
     }
 }
 
