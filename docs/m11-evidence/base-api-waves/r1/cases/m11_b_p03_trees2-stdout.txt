@@ -1,0 +1,45 @@
+AVL nodes stay balanced: ok
+an encoded red-black tree is refused: FAILED
+full lookup in an empty table: ok
+full insertion: ok
+full lookup, left: ok
+full insertion, left: ok
+full lookup, between them: ok
+full lookup, found: ok
+full insertion, there: ok
+no memory: ok
+a new AVL table: ok
+an empty AVL table: ok
+AVL insertions: ok
+the depth: ok
+elements by sorted position: ok
+enumeration: ok
+enumeration with a key: ok
+AVL full lookup, right: ok
+AVL full insertion: ok
+AVL full lookup, found: ok
+AVL deletion: ok
+the first of several matches: ok
+a directory's first match: ok
+its next: ok
+after a deletion: ok
+the last: ok
+no more: ok
+without a match function: ok
+an emptied AVL table: ok
+an empty prefix table: ok
+prefix insertions: ok
+the longest prefix: ok
+only whole components: ok
+letter case counts: ok
+a relative name: ok
+a removed prefix: ok
+no mapping: ok
+a new mapping: ok
+query: ok
+a failed exchange: ok
+an exchange: ok
+a replacement: ok
+a new mapping with a comparison: ok
+removal: ok
+FAILED

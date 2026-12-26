@@ -1,0 +1,3 @@
+OleSetClipboard before OleInitialize: ok
+OleFlushClipboard before OleInitialize: FAIL (80004005, not 800401f0)
+the object was left alone: ok

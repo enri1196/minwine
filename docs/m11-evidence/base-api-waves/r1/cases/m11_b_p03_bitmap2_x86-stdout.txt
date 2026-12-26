@@ -1,0 +1,23 @@
+set bit: ok
+test bit: ok
+counts in a range: ok
+no such range: ok
+find no bits: ok
+interlocked set: ok
+interlocked clear: ok
+copy: ok
+extract: ok
+bits of a pointer: ok
+longest run: ok
+next run: ok
+last run: ok
+runs: ok
+longest runs: ok
+no run: ok
+divide: ok
+divide 128 bits: ok
+divide wide: ok
+no remainder wanted: ok
+random below MAXLONG, seed moves: FAILED
+uniform below MAXLONG, seed moves: ok
+FAILED
