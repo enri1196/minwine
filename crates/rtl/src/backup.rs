@@ -6,9 +6,10 @@
 //! anywhere in one.
 
 use nt_types::NtStatus;
+use nt_types::abi::Plain;
 
-/// `WIN32_STREAM_ID` without its name: no padding, `Size` at 8.
-pub const HEADER: usize = 20;
+/// The bytes of a [`Header`].
+pub const HEADER: usize = Header::SIZE;
 /// The most data taken into memory for a stream that is applied whole.
 pub const MAX_WHOLE: u64 = 0x2_0000;
 
@@ -31,14 +32,18 @@ pub mod id {
 pub const CONTAINS_SECURITY: u32 = 2;
 pub const SPARSE: u32 = 8;
 
-/// A stream's header.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Header {
-    pub id: u32,
-    pub attributes: u32,
-    pub size: u64,
-    /// The bytes of the name behind the header.
-    pub name: u32,
+nt_types::abi_struct! {
+    #[layout(size = 20, no_padding, plain)]
+    /// A stream's header: `WIN32_STREAM_ID` before `cStreamName`.
+    #[repr(C, packed)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct Header {
+        pub id: u32 = 0,
+        pub attributes: u32 = 4,
+        pub size: u64 = 8,
+        /// The bytes of the name behind the header.
+        pub name: u32 = 16,
+    }
 }
 
 /// What restoring a stream does with its data.
@@ -57,17 +62,12 @@ pub enum Restore {
 impl Header {
     pub fn to_bytes(self) -> [u8; HEADER] {
         let mut b = [0; HEADER];
-        b[..4].copy_from_slice(&self.id.to_le_bytes());
-        b[4..8].copy_from_slice(&self.attributes.to_le_bytes());
-        b[8..16].copy_from_slice(&self.size.to_le_bytes());
-        b[16..].copy_from_slice(&self.name.to_le_bytes());
+        self.write_to(&mut b);
         b
     }
 
     pub fn from_bytes(b: &[u8; HEADER]) -> Header {
-        let word = |at: usize| u32::from_le_bytes([b[at], b[at + 1], b[at + 2], b[at + 3]]);
-        let size = u64::from(word(8)) | u64::from(word(12)) << 32;
-        Header { id: word(0), attributes: word(4), size, name: word(16) }
+        Header::read_from(b).unwrap_or_default()
     }
 
     /// How the stream is restored, with or without its `security`. A stream
