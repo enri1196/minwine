@@ -1,0 +1,81 @@
+short-dates: ok
+observe short-dates: M/d/yyyy|M/d/yy|MM/dd/yy|MM/dd/yyyy|yy/MM/dd|yyyy-MM-dd|dd-MMM-yy|M/d/yy|MM/dd/yy|MM/dd/yyyy|
+short-dates-a: ok
+long-dates: FAIL
+observe long-dates: dddd, MMMM d, yyyy|MMMM d, yyyy|dddd, d MMMM, yyyy|d MMMM, yyyy|dddd, MMMM dd, yyyy|MMMM dd, yyyy|
+long-dates-a: FAIL
+year-months: FAIL
+month-days: FAIL
+invariant-dates: ok
+observe invariant-dates: MM/dd/yyyy|yyyy-MM-dd|
+dates-stop: ok
+observe dates-no-kind: 10
+dates-two-kinds: ok
+dates-no-callback: ok
+dates-a-no-callback: ok
+dates-no-locale: ok
+times: ok
+observe times: h:mm:ss tt|hh:mm:ss tt|H:mm:ss|HH:mm:ss|
+times-a: ok
+short-times: ok
+observe short-times: h:mm tt|hh:mm tt|H:mm|HH:mm|
+invariant-times: ok
+times-stop: ok
+times-a-no-seconds: ok
+times-flags: ok
+times-no-callback: ok
+calendars: FAIL
+calendars-a: ok
+calendars-ex-a: ok
+calendars-reserved: ok
+calendars-no-callback: ok
+calendars-no-locale: ok
+info-day: ok
+info-shortest-day: ok
+info-month: ok
+info-month-13: ok
+info-genitive: ok
+info-short-date: ok
+info-size: ok
+info-size-a: ok
+info-a: ok
+info-number: ok
+info-number-a: ok
+observe two-digit-max-1: 2049
+observe two-digit-max-2: 2049
+observe two-digit-max-3: 99
+two-digit-max-3: ok
+observe two-digit-max-4: 99
+two-digit-max-4: ok
+observe two-digit-max-5: 4382
+observe two-digit-max-6: 1451
+observe two-digit-max-7: 2592
+observe two-digit-max-8: 5810
+observe two-digit-max-9: 2049
+observe two-digit-max-10: 2049
+observe two-digit-max-11: 2049
+observe two-digit-max-12: 2049
+observe two-digit-max-23: 1451
+info-small: ok
+info-small-a: ok
+info-no-buffer: ok
+info-both: ok
+info-no-value: ok
+info-name-as-number: ok
+info-no-type: ok
+info-no-calendar: ok
+info-no-locale: ok
+info-reserved: FAIL
+duration: ok
+duration-hours: ok
+duration-fraction: ok
+duration-systemtime: FAIL
+duration-default: ok
+duration-zero: FAIL
+duration-size: ok
+duration-small: ok
+duration-flags: FAIL
+duration-format-and-flag: FAIL
+duration-no-locale: ok
+duration-no-buffer: ok
+failures: 10

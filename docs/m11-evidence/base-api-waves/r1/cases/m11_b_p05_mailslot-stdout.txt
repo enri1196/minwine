@@ -1,0 +1,43 @@
+twins: ok
+no mailslot yet: ok
+make(&r, 0x20, 2000, &now): ok
+made: ok
+make(&other, 0x20, 0, &now): ok
+query(r, &q): ok
+empty: ok
+observe its quota: 0x4d
+get(r, NULL, 16): ok
+set_timeout(r, second): ok
+every record: ok
+grown to fit: ok
+one byte too many: ok
+observe its error: 0x57
+query(r, &q): ok
+nothing left: ok
+no bytes: ok
+get(r, NULL, 0): ok
+read: ok
+set_timeout(r, -500000): ok
+get(r, NULL, 16): ok
+it waited: ok
+query(r, &q): ok
+the new time: ok
+query(b, &q): ok
+observe a client's maximum: 0x7d0
+observe a client's count: 0x0
+observe a client's change: 0xc000000d
+closed: ok
+observe its error: 0x26
+gone: ok
+make(&r, 0, 0, NULL): ok
+get(r, event, 16): ok
+a message ends it: ok
+the message: ok
+set_timeout(r, -500000): ok
+get(r, event, 16): ok
+its time ends it: ok
+set_timeout(r, forever): ok
+get(r, event, 16): ok
+a cancel ends it: ok
+observe no name: 0xc0000033
+failures: 0
