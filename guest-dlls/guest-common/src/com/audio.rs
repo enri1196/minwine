@@ -1,10 +1,11 @@
 //! The Core Audio interfaces (D1335): the ones mmdevapi.dll calls on the
 //! program's objects, and those it hands out, with the arguments of the
-//! methods that dsound.dll (D1336) and xaudio2_9.dll (D1337) call on them. The
-//! order of the methods and their arguments are Microsoft's: its `windows`
-//! crate 0.62.2, generated from the SDK's headers (D1334).
+//! methods that dsound.dll (D1336), xaudio2_9.dll (D1337) and winmm.dll
+//! (D1338) call on them. The order of the methods and their arguments are
+//! Microsoft's: its `windows` crate 0.62.2, generated from the SDK's headers
+//! (D1334).
 
-use nt_types::abi::{PropertyKey, WaveFormatEx};
+use nt_types::abi::{PropVariant, PropertyKey, WaveFormatEx};
 
 use super::{Guid, IUnknown, interface};
 use crate::handle::Handle;
@@ -45,7 +46,7 @@ interface! {
 
     /// `IMMDeviceEnumerator` (`mmdeviceapi.h`).
     IMMDeviceEnumerator(IMMDeviceEnumeratorVtbl): IUnknown {
-        3 => enum_audio_endpoints;
+        3 => enum_audio_endpoints(flow: u32, states: u32, devices: GuestPtr<GuestPtr<IMMDeviceCollection>>);
         4 => get_default_audio_endpoint(flow: u32, role: u32, device: GuestPtr<GuestPtr<IMMDevice>>);
         5 => get_device(id: GuestPtr<u16>, device: GuestPtr<GuestPtr<IMMDevice>>);
         6 => register_endpoint_notification_callback;
@@ -54,8 +55,8 @@ interface! {
 
     /// `IMMDeviceCollection` (`mmdeviceapi.h`).
     IMMDeviceCollection(IMMDeviceCollectionVtbl): IUnknown {
-        3 => get_count;
-        4 => item;
+        3 => get_count(count: GuestPtr<u32>);
+        4 => item(index: u32, device: GuestPtr<GuestPtr<IMMDevice>>);
     }
 
     /// `IMMDevice` (`mmdeviceapi.h`).
@@ -65,8 +66,9 @@ interface! {
         3 => activate(
             iid: GuestPtr<Guid>, context: u32, params: GuestPtr<u8>, out: GuestPtr<GuestPtr<IUnknown>>,
         );
-        4 => open_property_store;
-        5 => get_id;
+        4 => open_property_store(access: u32, store: GuestPtr<GuestPtr<IPropertyStore>>);
+        // The caller frees the string with `CoTaskMemFree`.
+        5 => get_id(id: GuestPtr<GuestPtr<u16>>);
         6 => get_state;
     }
 
@@ -79,7 +81,7 @@ interface! {
     IPropertyStore(IPropertyStoreVtbl): IUnknown {
         3 => get_count;
         4 => get_at;
-        5 => get_value;
+        5 => get_value(key: GuestPtr<PropertyKey>, value: GuestPtr<PropVariant>);
         6 => set_value;
         7 => commit;
     }
@@ -98,7 +100,7 @@ interface! {
         9 => get_device_period;
         10 => start();
         11 => stop();
-        12 => reset;
+        12 => reset();
         13 => set_event_handle(event: Handle);
         14 => get_service(iid: GuestPtr<Guid>, out: GuestPtr<GuestPtr<IUnknown>>);
     }
@@ -166,9 +168,18 @@ interface! {
 
     /// `ISimpleAudioVolume` (`audioclient.h`).
     ISimpleAudioVolume(ISimpleAudioVolumeVtbl): IUnknown {
-        3 => set_master_volume;
-        4 => get_master_volume;
+        3 => set_master_volume(level: f32, context: GuestPtr<Guid>);
+        4 => get_master_volume(level: GuestPtr<f32>);
         5 => set_mute;
         6 => get_mute;
+    }
+
+    /// `IChannelAudioVolume` (`audioclient.h`).
+    IChannelAudioVolume(IChannelAudioVolumeVtbl): IUnknown {
+        3 => get_channel_count(count: GuestPtr<u32>);
+        4 => set_channel_volume;
+        5 => get_channel_volume;
+        6 => set_all_volumes(count: u32, levels: GuestPtr<f32>, context: GuestPtr<Guid>);
+        7 => get_all_volumes(count: u32, levels: GuestPtr<f32>);
     }
 }

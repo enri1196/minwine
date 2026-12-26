@@ -1,85 +1,92 @@
-//! winmm's guest-pointer boundary: guest_common's helpers, a function's
-//! address, and the owners of the DLL's own state (D505 item 2): the
-//! tables each kept for the process under an SRW lock, the worker's lent
-//! argument blocks and PlaySound's job handed to its thread.
-
-use core::sync::atomic::{AtomicPtr, AtomicU64, Ordering};
+//! winmm's guest-pointer boundary: guest_common's helpers, the address of a
+//! buffer, the work that a thread lends the worker, and PlaySound's job
+//! handed to its thread (D505 item 2, D1338).
 
 use alloc::boxed::Box;
 
 pub use guest_common::ptr::*;
 
-use crate::imports::{self as k, ProcessHeap};
+use crate::handle::{HMidiOut, HMidiStream, HModule, HWaveIn, HWaveOut};
+use crate::imports::ProcessHeap;
 use crate::sound::Job;
 
-/// A `T` of the DLL's own on the process heap for the rest of the process,
-/// once [`init`](Self::init) boxed it, reached only under its SRW lock:
-/// the wave and PlaySound state, the period counts and the timer table. A
-/// reference to it lives only as long as [`with`](Self::with)'s closure.
-pub struct Locked<T> {
-    lock: AtomicU64,
-    value: AtomicPtr<T>,
+// SAFETY: `#[repr(transparent)]` pointer-sized integers: every bit pattern
+// is a value.
+unsafe impl Pod for HWaveOut {}
+// SAFETY: as above.
+unsafe impl Pod for HWaveIn {}
+// SAFETY: as above.
+unsafe impl Pod for HMidiOut {}
+// SAFETY: as above.
+unsafe impl Pod for HMidiStream {}
+// SAFETY: as above.
+unsafe impl Pod for HModule {}
+
+/// The address of `units`, for a function that only reads them.
+pub fn units(units: &[u16]) -> GuestPtr<u16> {
+    GuestPtr::new(units.as_ptr() as u64)
 }
 
-impl<T: Send> Default for Locked<T> {
-    fn default() -> Self {
-        Self::new()
+/// The address of `units`, for a function that fills them in.
+pub fn units_mut(units: &mut [u16]) -> GuestPtr<u16> {
+    GuestPtr::new(units.as_mut_ptr() as u64)
+}
+
+/// Work that one thread has another do while it waits, with room for the
+/// result: `worker::run`'s, a local of its caller.
+pub struct Errand<F, T> {
+    work: Option<F>,
+    result: Option<T>,
+}
+
+impl<T: Send, F: FnOnce() -> T + Send> Errand<F, T> {
+    pub fn new(work: F) -> Errand<F, T> {
+        Errand { work: Some(work), result: None }
+    }
+
+    /// Lend the errand to the thread that does it. The caller waits until
+    /// [`Lent::run`] returned, and touches the errand only then.
+    pub fn lend(&mut self) -> Lent {
+        Lent { run: run_errand::<F, T>, errand: core::ptr::from_mut(self) as u64 }
+    }
+
+    pub fn result(self) -> Option<T> {
+        self.result
     }
 }
 
-impl<T: Send> Locked<T> {
-    pub const fn new() -> Locked<T> {
-        Locked { lock: AtomicU64::new(0), value: AtomicPtr::new(core::ptr::null_mut()) }
-    }
+/// An [`Errand`] on its way to the thread that does it.
+pub struct Lent {
+    run: fn(u64),
+    errand: u64,
+}
 
-    /// Box `v` on the process heap and keep it (at attach, once); false
-    /// without memory.
-    pub fn init(&self, v: T) -> bool {
-        match guest_common::try_box!(v, ProcessHeap::new()) {
-            Ok(b) => {
-                self.value.store(core::ptr::from_mut(Box::leak(b)), Ordering::Release);
-                true
-            }
-            Err(_) => false,
-        }
-    }
-
-    /// Run `f` on the `T` under the SRW lock.
-    pub fn with<R>(&self, f: impl FnOnce(&mut T) -> R) -> R {
-        let lock = core::ptr::from_ref(&self.lock) as u64;
-        k::RtlAcquireSRWLockExclusive(lock);
-        let p = self.value.load(Ordering::Acquire);
-        assert!(!p.is_null(), "winmm: a table used before the attach made it");
-        // SAFETY: `p` is the leaked box `init` stored, never freed, and the
-        // SRW lock held from here to the release makes this the only
-        // reference to it; it does not outlive `f`.
-        let r = f(unsafe { &mut *p });
-        k::RtlReleaseSRWLockExclusive(lock);
-        r
+impl Lent {
+    pub fn run(self) {
+        (self.run)(self.errand);
     }
 }
 
-/// Run `f` on the `T` at `addr`, an argument block a caller of
-/// `worker::run` lent the worker: a local of that caller, which waits in
-/// `run` until the command returns (or runs it inline, on the worker), and
-/// touches the block only after. For the worker's commands only.
-pub fn lent<T, R>(addr: u64, f: impl FnOnce(&mut T) -> R) -> R {
-    // SAFETY: `addr` is the address of a live, initialised `T` the caller
-    // of `worker::run` owns and does not use while the command runs, so
-    // this is the only reference to it; it does not outlive `f`.
-    f(unsafe { &mut *(addr as *mut T) })
+fn run_errand<F: FnOnce() -> T, T>(errand: u64) {
+    // SAFETY: `errand` is the address of an `Errand<F, T>` (`lend`, the only
+    // maker of a `Lent`, paired it with this function), alive and untouched by
+    // its owner until this returns (`lend`'s contract), so this is the only
+    // reference to it.
+    let errand = unsafe { &mut *(errand as *mut Errand<F, T>) };
+    errand.result = errand.work.take().map(|work| work());
 }
 
-/// PlaySound's job back in the box `play_sound` handed its thread with
-/// `Box::into_raw_with_allocator`: only `async_thread`, which owns it, or
-/// `play_sound` when the thread could not start.
-pub(crate) fn job_from_raw(addr: u64) -> Box<Job, ProcessHeap> {
-    // SAFETY: `addr` comes from `Box::into_raw_with_allocator` of a
-    // `Box<Job, ProcessHeap>` in `play_sound`, and exactly one of the two
+/// PlaySound's job as an address, for the thread that takes it back with
+/// [`job_from_raw`].
+pub(crate) fn job_into_raw(job: Box<Job, ProcessHeap>) -> GuestPtr<Job> {
+    GuestPtr::new(Box::into_raw_with_allocator(job).0 as u64)
+}
+
+/// PlaySound's job back in the box that [`job_into_raw`] took it from: only
+/// for `async_thread`, which owns it, or `play_sound` when the thread could
+/// not start.
+pub(crate) fn job_from_raw(job: GuestPtr<Job>) -> Box<Job, ProcessHeap> {
+    // SAFETY: `job` comes from `job_into_raw`, and exactly one of the two
     // callers above takes it back, once.
-    unsafe { Box::from_raw_in(addr as *mut Job, ProcessHeap::new()) }
+    unsafe { Box::from_raw_in(job.addr() as *mut Job, ProcessHeap::new()) }
 }
-
-/// `ISimpleAudioVolume::SetMasterVolume(this, level, ctx)`, whose `float`
-/// goes in XMM1, which the integer call helpers do not set.
-pub type SetMasterVolume = extern "system" fn(nt_types::Ptr, f32, nt_types::Ptr) -> u32;

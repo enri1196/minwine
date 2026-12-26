@@ -8,8 +8,12 @@
 //! fields cannot be std's atomics. A field that is written once, before
 //! another thread has the object, needs no more than `read` and `write`.
 
+use core::fmt;
+use core::marker::PhantomData;
+
 use crate::handle::Handle;
 use crate::ptr::{self, GuestPtr, Pod};
+use crate::sync::AtomicPointer;
 
 /// A type that one instruction loads or stores. Its address must be a
 /// multiple of its size, as every field's of a `#[repr(C)]` struct is.
@@ -65,6 +69,38 @@ impl<T: Word> GuestPtr<T> {
     /// `v` into the word, by one atomic store.
     pub fn store(self, v: T) {
         T::store_at(self.addr(), v);
+    }
+}
+
+/// A [`Word`] in a DLL's own `static` that several threads use at once
+/// (D1338), zero until one is stored: `static WAKE: Atomic<Handle> =
+/// Atomic::zero();`.
+pub struct Atomic<T> {
+    word: AtomicPointer,
+    // `fn() -> T`: `Sync`, as the integer it is.
+    kind: PhantomData<fn() -> T>,
+}
+
+impl<T> Atomic<T> {
+    /// NULL, for a pointer or a handle.
+    pub const fn zero() -> Atomic<T> {
+        Atomic { word: AtomicPointer::new(0), kind: PhantomData }
+    }
+}
+
+impl<T: Word> Atomic<T> {
+    pub fn load(&self) -> T {
+        GuestPtr::new(self.word.addr()).load()
+    }
+
+    pub fn store(&self, v: T) {
+        GuestPtr::new(self.word.addr()).store(v);
+    }
+}
+
+impl<T> fmt::Debug for Atomic<T> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "Atomic({:#x})", self.word.load(core::sync::atomic::Ordering::Relaxed))
     }
 }
 

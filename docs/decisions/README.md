@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-1238 entries: 1225 active, 13 superseded.
+1239 entries: 1226 active, 13 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -518,7 +518,7 @@ is in `claude.md`, section "Decisions".
 | D502 | M9 Task 33: winmm timers, the period requests and timeGetTime (amends D254) | active | M9 | D505, D509 | — | [D502-m9-task-33-winmm-timers-the-period-requests-and-timegettime-amends-d254.md](D502-m9-task-33-winmm-timers-the-period-requests-and-timegettime-amends-d254.md) |
 | D503 | M9 Task 33: the winmm probe shares Task 32's native runs and physical session (amends D477, D496) | active | M9 | D504, D506, D510, D518, D529, D530 | — | [D503-m9-task-33-the-winmm-probe-shares-task-32s-native-runs-and-physical-session-amends-d477-d496.md](D503-m9-task-33-the-winmm-probe-shares-task-32s-native-runs-and-physical-session-amends-d477-d496.md) |
 | D504 | M9 Task 33: the waveOut and PlaySound slices start before Task 32 is done (amends D500, D503) | active | M9 | — | — | [D504-m9-task-33-the-waveout-and-playsound-slices-start-before-task-32-is-done-amends-d500-d503.md](D504-m9-task-33-the-waveout-and-playsound-slices-start-before-task-32-is-done-amends-d500-d503.md) |
-| D505 | M9 Task 33: winmm.dll, its layout, the timer thread and the time functions' answers (amends D502) | active | M9 | D509, D510, D1189 | — | [D505-m9-task-33-winmm-dll-its-layout-the-timer-thread-and-the-time-functions-answers-amends-d502.md](D505-m9-task-33-winmm-dll-its-layout-the-timer-thread-and-the-time-functions-answers-amends-d502.md) |
+| D505 | M9 Task 33: winmm.dll, its layout, the timer thread and the time functions' answers (amends D502) | active | M9 | D509, D510, D1189, D1338 | — | [D505-m9-task-33-winmm-dll-its-layout-the-timer-thread-and-the-time-functions-answers-amends-d502.md](D505-m9-task-33-winmm-dll-its-layout-the-timer-thread-and-the-time-functions-answers-amends-d502.md) |
 | D506 | M9 Task 33: the m9_winmm timer fixture and its native mode (amends D503) | active | M9 | D509 | — | [D506-m9-task-33-the-m9-winmm-timer-fixture-and-its-native-mode-amends-d503.md](D506-m9-task-33-the-m9-winmm-timer-fixture-and-its-native-mode-amends-d503.md) |
 | D507 | M9 Task 32: what native runs r1 and r2 settled (amends D479, D480, D481, D493, D496) | active | M9 | D512, D516 | — | [D507-m9-task-32-what-native-runs-r1-and-r2-settled-amends-d479-d480-d481-d493-d496.md](D507-m9-task-32-what-native-runs-r1-and-r2-settled-amends-d479-d480-d481-d493-d496.md) |
 | D508 | M9 Task 32: a diagnostic retry of Scream in run r3 (amends D477) | active | M9 | D511 | — | [D508-m9-task-32-a-diagnostic-retry-of-scream-in-run-r3-amends-d477.md](D508-m9-task-32-a-diagnostic-retry-of-scream-in-run-r3-amends-d477.md) |
@@ -1263,5 +1263,6 @@ is in `claude.md`, section "Decisions".
 | D1335 | M11: an SRW lock contains what it protects, and mmdevapi is typed (amends D1331 and D1334) | active | M11 | — | — | [D1335-m11-an-srw-lock-contains-what-it-protects-and-mmdevapi-is-typed-amends-d1331-and-d1334.md](D1335-m11-an-srw-lock-contains-what-it-protects-and-mmdevapi-is-typed-amends-d1331-and-d1334.md) |
 | D1336 | M11: a kernel handle has a type, and dsound is typed | active | M11 | — | — | [D1336-m11-a-kernel-handle-has-a-type-and-dsound-is-typed.md](D1336-m11-a-kernel-handle-has-a-type-and-dsound-is-typed.md) |
 | D1337 | M11: atomic words in guest objects have types, and xaudio2_9 is typed (amends D1334) | active | M11 | — | — | [D1337-m11-atomic-words-in-guest-objects-have-types-and-xaudio2-9-is-typed-amends-d1334.md](D1337-m11-atomic-words-in-guest-objects-have-types-and-xaudio2-9-is-typed-amends-d1334.md) |
+| D1338 | M11: winmm is typed, its tables are statics and its worker takes closures (amends D505) | active | M11 | — | — | [D1338-m11-winmm-is-typed-its-tables-are-statics-and-its-worker-takes-closures-amends-d505.md](D1338-m11-winmm-is-typed-its-tables-are-statics-and-its-worker-takes-closures-amends-d505.md) |
 
 <!-- index:end -->
