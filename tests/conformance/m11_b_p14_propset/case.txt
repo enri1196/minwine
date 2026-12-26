@@ -1,0 +1,11 @@
+# M11, D1318 (tests/guest-progs/m11_b_p14_propset.c):
+# property sets: names, values, dictionaries, special properties, sets with
+# streams and storages, the document summary's two sets, stand-alone sets,
+# enumerators, damaged input.
+# Self-checking: it must exit 0 (D49). Rules that D1318 marks inferred are
+# checked as minwine's own answers.
+exe = m11_b_p14_propset.exe
+since = M11
+oracle = no
+profiles = no-display
+timeout-seconds = 60

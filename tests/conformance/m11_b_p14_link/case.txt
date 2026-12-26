@@ -1,0 +1,10 @@
+# M11 (tests/guest-progs/m11_b_p14_link.c):
+# links to a running source, to files and from data: binding, updates,
+# renames, closing, saving and loading (P14, D1319).
+# Self-checking: it must exit 0 (D49). Rules that the decision marks inferred are
+# checked as minwine's own answers.
+exe = m11_b_p14_link.exe
+since = M11
+oracle = no
+profiles = no-display
+timeout-seconds = 60

@@ -56,6 +56,7 @@ mod mmreg;
 mod mmsystem;
 mod nls;
 mod ole;
+mod ole_vtbl;
 #[doc(hidden)]
 pub mod plain;
 mod pool;
@@ -317,6 +318,17 @@ pub use ole::{
 // Ported to i686 (D1127): their own x86 definitions (D1133).
 #[cfg(target_pointer_width = "32")]
 pub use ole::{IPropertyStoreVtbl, PropVariant, PropertyKey, Variant};
+pub use ole_vtbl::{
+    BindOpts, CallInterfaceInfo, IAdviseSinkVtbl, IBindCtxVtbl, ICancelMethodCallsVtbl, IClassActivatorVtbl,
+    IComThreadingInfoVtbl, IContextCallbackVtbl, IDataAdviseHolderVtbl, IEnumVtbl, IExternalConnectionVtbl,
+    IForegroundTransferVtbl, ILockBytesVtbl, IMarshalVtbl, IMessageFilterVtbl, IMonikerVtbl, IOleAdviseHolderVtbl,
+    IOleCache2Vtbl, IOleCacheControlVtbl, IOleClientSiteVtbl, IOleContainerVtbl, IOleInPlaceActiveObjectVtbl,
+    IOleInPlaceFrameVtbl, IOleItemContainerVtbl, IOleLinkVtbl, IOleObjectVtbl, IParseDisplayNameVtbl,
+    IPersistStorageVtbl, IPersistStreamVtbl, IPersistVtbl, IPropertySetStorageVtbl, IPropertyStorageVtbl,
+    IRootStorageVtbl, IRotDataVtbl, IRunningObjectTableVtbl, IServerSecurityVtbl, IStorageVtbl, IViewObject2Vtbl,
+    MetafilePict, ObjectDescriptor, OleInPlaceFrameInfo, OleVerb, PropSpec, ServerInformation,
+    SoleAuthenticationService, StatData, StatPropSetStg, StatPropStg, StgOptions,
+};
 pub use plain::Plain;
 #[doc(hidden)]
 pub use plain::field_size;
