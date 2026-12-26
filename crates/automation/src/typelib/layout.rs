@@ -39,7 +39,9 @@ pub fn simple(t: u16, pointer: u32) -> Option<(u32, u16)> {
         vt::DECIMAL => (16, 8),
         vt::VARIANT => (8 + 2 * pointer, 8),
         // INT_PTR and UINT_PTR are 37 and 38.
-        vt::BSTR | vt::DISPATCH | vt::UNKNOWN | ty::LPSTR | ty::LPWSTR | ty::PTR | ty::SAFEARRAY | 37 | 38 => (pointer, p),
+        vt::BSTR | vt::DISPATCH | vt::UNKNOWN | ty::LPSTR | ty::LPWSTR | ty::PTR | ty::SAFEARRAY | 37 | 38 => {
+            (pointer, p)
+        }
         _ => return None,
     })
 }

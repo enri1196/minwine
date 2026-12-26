@@ -1,5 +1,5 @@
 //! The writer of "MSFT" type library files: records as the oracle's
-//! `ICreateTypeLib2` and llvm-mingw's MIDL compiler write them. Words whose
+//! `ICreateTypeLib2` and llvm-mingw's widl write them. Words whose
 //! meaning is not known are what those two write.
 
 use alloc::vec::Vec;
@@ -8,12 +8,12 @@ use com::hr;
 use com::variant::{Val, vt};
 
 use super::msft::{
-    ALWAYS, BY_GUID, DEFAULTS, FUNC_MORE, HAS_HELP_DLL, HAS_HELP_FILE, HEAD, HERE, NONE, ORDINAL, PARAM_CUSTOM, SIGNATURE, TYPE,
-    VAR_MORE, VERSION, seg,
+    ALWAYS, BY_GUID, DEFAULTS, FUNC_MORE, HAS_HELP_DLL, HAS_HELP_FILE, HEAD, HERE, NONE, ORDINAL, PARAM_CUSTOM,
+    SIGNATURE, TYPE, VAR_MORE, VERSION, seg,
 };
 use super::{
-    Alloc, CodePage, Const, Custom, Entry, Func, Guid, Import, Layer, Leaf, Library, Pick, Place, Result, Shape, Target, Type, Var,
-    append, copied, kind, param, push, ty,
+    Alloc, CodePage, Const, Custom, Entry, Func, Guid, Import, Layer, Leaf, Library, Pick, Place, Result, Shape,
+    Target, Type, Var, append, copied, kind, param, push, ty,
 };
 use crate::hash;
 

@@ -1,4 +1,4 @@
-//! Type libraries: a file that a compiler made, files we write, and files
+//! Type libraries: a file put together by hand, files we write, and files
 //! that are not right.
 
 use std::alloc::System;
@@ -10,11 +10,9 @@ use com::variant::{Val, vt};
 
 use crate::typelib::layout::{DISPATCH, Known, NO_ID, lay_out};
 use crate::typelib::{
-    Base, CodePage, Const, Custom, Doc, Entry, Func, Import, Layer, Leaf, Library, Param, Pick, Place, Result, Shape, Target, Text,
-    Type, VAR_CONST, Var, WIN64, flag, kind, msft, param, ty, write,
+    Base, CodePage, Const, Custom, Doc, Entry, FUNC_DISPATCH, Func, Import, Layer, Leaf, Library, Param, Pick, Place,
+    Result, Shape, Target, Text, Type, VAR_CONST, VAR_DISPATCH, Var, WIN64, flag, kind, msft, param, ty, write,
 };
-
-const SHOP: &[u8] = include_bytes!("typelib/fixtures/shop.tlb");
 
 struct Latin;
 impl CodePage<System> for Latin {
@@ -102,55 +100,186 @@ fn arg(name: &str, shape: Shape<System>, flags: u16) -> Param<System> {
     Param { name: Some(w(name)), shape, flags, default: None, custom: list([]) }
 }
 
-#[test]
-fn a_compiler_s_file() {
-    let l = read(SHOP).unwrap();
-    same!((s(l.name.as_ref().unwrap()).as_str(), l.lcid, l.system, l.version), ("Shop", 0x409, WIN64, [2, 7]));
-    same!((s(l.doc.text.as_ref().unwrap()).as_str(), l.doc.context), ("A shop", 0x44));
-    same!(l.custom[0].value, Const::Text(w("made by hand")));
-    let names: Vec<_> = l.types.iter().map(|t| (s(&t.name), t.kind)).collect();
-    let want = [
-        ("Price", kind::ENUM),
-        ("Item", kind::RECORD),
-        ("Cost", kind::ALIAS),
-        ("ISeller", kind::INTERFACE),
-        ("IShelf", kind::DISPATCH),
-        ("DShelfEvents", kind::DISPATCH),
-        ("Till", kind::MODULE),
-        ("Shelf", kind::COCLASS),
-    ];
-    same!(names.len(), want.len());
-    for ((name, k), want) in names.iter().zip(want) {
-        same!((name.as_str(), *k), want);
+/// A file put together here, part by part, as D1321 describes them: words, and
+/// texts filled up to the next word.
+fn by_hand() -> Vec<u8> {
+    const NO: u32 = u32::MAX;
+    // A number or a simple type in the word itself.
+    let number = |t: u16, v: u32| 0x8000_0000 | u32::from(t) << 26 | v;
+    let simple = |t: u16| 0x8000_0000 | u32::from(t) << 16 | u32::from(t);
+    let bytes = |w: &[u32]| w.iter().flat_map(|w| w.to_le_bytes()).collect::<Vec<u8>>();
+    let filled = |mut b: Vec<u8>| {
+        b.resize(b.len().next_multiple_of(4), 0x57);
+        b
+    };
+    let named = |s: &str| [bytes(&[NO, NO, s.len() as u32]), filled(s.into())].concat();
+    let said = |s: &str| filled([&(s.len() as u16).to_le_bytes(), s.as_bytes()].concat());
+
+    // Offsets: 0 Hand, 16 Shade, 36 Dark, 52 Deep, 68 IHand, 88 Wave, 104 times, 124 n.
+    let names = ["Hand", "Shade", "Dark", "Deep", "IHand", "Wave", "times", "n"].map(named).concat();
+    // 0 for the library, 12 for the method.
+    let strings = [said("Two types"), said("It waves")].concat();
+    // Each GUID with its owner and the next in its bucket.
+    let guids = [&guid(1)[..], &bytes(&[NO, NO]), &guid(2), &bytes(&[100, NO])].concat();
+    // `long *`.
+    let shapes = bytes(&[26 | 0x4003 << 16, simple(vt::I4)]);
+    // 70000000, which has more than 26 bits: its type and its bytes; a text.
+    let values = [
+        filled([&vt::I4.to_le_bytes()[..], &70_000_000u32.to_le_bytes()].concat()),
+        filled([&vt::BSTR.to_le_bytes()[..], &3u32.to_le_bytes(), b"abc"].concat()),
+    ]
+    .concat();
+    // GUID, value, next.
+    let custom = bytes(&[24, 8, NO]);
+
+    let shade =
+        [bytes(&[20, simple(vt::I4), 0, 2, number(vt::I4, 5)]), bytes(&[20 | 1 << 16, simple(vt::I4), 0, 2, 0])]
+            .concat();
+    let shade = [bytes(&[shade.len() as u32]), shade, bytes(&[0x4000_0000, 0x4000_0001, 36, 52, 0, 20])].concat();
+    let wave = [
+        // Its size; result, flags, place in the table, kinds with defaults, counts.
+        bytes(&[64, simple(ty::HRESULT), 0, 24, 1 | 1 << 3 | 4 << 8 | 0x1000, 2]),
+        // Help context and text; no defaults and one; type, name and flags of both.
+        bytes(&[7, 12, NO, number(vt::I2, 0xFFFD), 0, 104, 1, simple(vt::I2), 124, 0x21]),
+    ]
+    .concat();
+    let wave = [bytes(&[64]), wave, bytes(&[0x6000_0000, 88, 0])].concat();
+
+    let head = 4 * (21 + 2 + 15 * 4);
+    let parts = [(0, 200), (5, guids.len()), (7, names.len()), (8, strings.len()), (9, shapes.len())];
+    let parts = [&parts[..], &[(11, values.len()), (12, custom.len())]].concat();
+    let mut directory = [[NO, 0, NO, 0xF]; 15];
+    let mut at = head;
+    for (i, n) in parts {
+        directory[i] = [at as u32, n as u32, NO, 0xF];
+        at += n;
     }
-    let t = &l.types;
-    let values: Vec<_> = t[0].vars.iter().map(|v| v.place.clone()).collect();
-    same!(values, [0, 5, 70000, -3].map(|n| Place::Is(int(n))));
-    same!((t[1].size, t[1].align), (72, 8));
-    same!(t[1].vars[2].shape, over([Layer::Array(list([(3, 0), (5, 0)]))], Leaf::Simple(vt::I2)));
-    same!(t[1].vars[4].shape.leaf, Leaf::Ref(Target::Own(0)));
-    same!(t[2].alias.as_ref().unwrap().leaf, Leaf::Ref(Target::Own(0)));
-    let sell = &t[3].funcs[0];
-    same!((sell.slot, sell.params.len(), t[3].slots, t[3].inherited), (3, 3, 5, 3));
-    same!((s(sell.doc.text.as_ref().unwrap()).as_str(), sell.doc.context), ("One of them", 9));
-    assert!(t[4].dual());
-    let f = &t[4].funcs[2];
-    same!((f.id, f.optional, f.slot, t[4].inherited), (6, 1, 9, 7));
-    let defaults: Vec<_> = f.params.iter().map(|p| p.default.clone()).collect();
-    same!(defaults, [None, Some(int(-3)), Some(Const::Text(w("left"))), None]);
-    same!(f.custom[0].value, int(5));
-    same!(t[4].funcs[3].optional, -1);
-    same!((t[5].funcs[0].id, t[5].vars[0].id, t[5].vars[0].kind), (1, 2, 3));
-    // The compiler wrote only the quote before the name.
-    same!(t[6].funcs[0].entry, Some(Entry::Name(w("\""))));
-    same!(t[6].funcs[1].entry, Some(Entry::<System>::Ordinal(17)));
-    same!(s(t[6].dll.as_ref().unwrap()), "shop.dll");
-    same!(t[7].bases.iter().map(|b| (b.target, b.flags)).collect::<Vec<_>>(), [
-        (Target::Own(4), 1),
-        (Target::Own(5), 3),
-        (Target::Own(3), 0)
+    let types = [
+        [
+            &[0x20 | 4 << 6 | 4 << 11, at as u32, 0, 0, 3, 0, 2 << 16, 0, 0, 0, 0, NO, 0, 16, 0, NO, 0, 0, NO][..],
+            &[0, 4, NO, 0, 0, NO],
+        ]
+        .concat(),
+        [
+            &[3 | 0x20 | 8 << 6 | 8 << 11 | 1 << 16, (at + shade.len()) as u32, 0, 0, 3, 0, 1, 0, 0, 0, 0][..],
+            &[24, 0x100, 68, 1 | 5 << 16, NO, 0, 3, 0, 32 << 16, 8, NO, 0, 0, NO],
+        ]
+        .concat(),
+    ]
+    .concat();
+    [
+        b"MSFT".to_vec(),
+        bytes(&[
+            0x1_0002,
+            0,
+            0x409,
+            0x409,
+            0x43,
+            1 | 2 << 16,
+            8,
+            2,
+            0,
+            0,
+            0x44,
+            8,
+            32,
+            0,
+            NO,
+            NO,
+            32,
+            128,
+            NO,
+            0,
+            0,
+            100,
+        ]),
+        bytes(directory.as_flattened()),
+        bytes(&types),
+        guids,
+        names,
+        strings,
+        shapes,
+        values,
+        custom,
+        shade,
+        wave,
+    ]
+    .concat()
+}
+
+#[test]
+fn a_file_made_by_hand() {
+    let l = read(&by_hand()).unwrap();
+    same!(
+        (s(l.name.as_ref().unwrap()).as_str(), l.lcid, l.system, l.version, l.flags),
+        ("Hand", 0x409, WIN64, [1, 2], 8)
+    );
+    same!((l.guid, s(l.doc.text.as_ref().unwrap()).as_str(), l.doc.context), (guid(1), "Two types", 0x44));
+    let [shade, hand] = &l.types[..] else { panic!() };
+    same!((s(&shade.name).as_str(), shade.kind, shade.size, shade.align), ("Shade", kind::ENUM, 4, 4));
+    let values: Vec<_> = shade.vars.iter().map(|v| (s(v.name.as_ref().unwrap()), v.id, v.place.clone())).collect();
+    same!(values, [("Dark", 0x4000_0000, Place::Is(int(5))), ("Deep", 0x4000_0001, Place::Is(int(70_000_000)))]);
+    same!((s(&hand.name).as_str(), hand.kind, hand.guid, hand.version), ("IHand", kind::INTERFACE, guid(2), [1, 5]));
+    same!((hand.flags, hand.slots, hand.inherited, hand.doc.context), (0x100, 4, 3, 3));
+    same!(hand.custom, [Custom { guid: guid(2), value: Const::Text(w("abc")) }]);
+    let [wave] = &hand.funcs[..] else { panic!() };
+    same!((wave.id, wave.kind, wave.invoke, wave.conv, wave.slot), (0x6000_0000, 1, 1, 4, 3));
+    same!((s(wave.doc.text.as_ref().unwrap()).as_str(), wave.doc.context), ("It waves", 7));
+    same!(wave.result.leaf, Leaf::Simple(ty::HRESULT));
+    same!(wave.params[0], arg("times", over([Layer::Ptr], Leaf::Simple(vt::I4)), 1));
+    let mut n = arg("n", plain(vt::I2), 0x21);
+    n.default = Some(Const::Val(Val::Int(-3, vt::I2)));
+    same!(wave.params[1], n);
+}
+
+/// A library with something of every kind of type in it.
+fn shop() -> Library<System> {
+    let mut l = Library::new(&System, WIN64);
+    (l.name, l.guid, l.lcid, l.version) = (Some(w("Shop")), guid(0x51), 0x409, [2, 7]);
+    l.doc = Doc { text: Some(w("A shop")), context: 0x44, string: 0 };
+    l.imports.push(Import {
+        library: guid(0x30),
+        lcid: 0,
+        version: [2, 0],
+        file: w("stdole2.tlb"),
+        kind: 3,
+        pick: Pick::Guid(com::guid::ole(0)),
+    });
+    let base = |target, flags| Base { target, flags, custom: list([]) };
+    let own = |n| over([], Leaf::Ref(Target::Own(n)));
+    let mut price = new("Price", kind::ENUM);
+    for (name, v) in [("Free", 0), ("Cheap", 5), ("Dear", 70_000_000), ("Refund", -3)] {
+        let mut v = Var { place: Place::Is(int(v)), kind: VAR_CONST, ..field(name, plain(vt::I4)) };
+        v.doc.context = 1;
+        price.vars.push(v);
+    }
+    let mut item = new("Item", kind::RECORD);
+    item.vars.extend([
+        field("name", plain(vt::BSTR)),
+        field("size", over([Layer::Array(list([(3, 0), (5, 0)]))], Leaf::Simple(vt::I2))),
+        field("price", own(0)),
+        field("next", over([Layer::Ptr], Leaf::Ref(Target::Own(1)))),
     ]);
-    assert!(l.imports.iter().all(|i| s(&i.file) == "stdole2.tlb"));
+    let mut cost = new("Cost", kind::ALIAS);
+    cost.alias = Some(own(0));
+    let mut seller = new("ISeller", kind::INTERFACE);
+    seller.bases.push(base(Target::Import(0), 0));
+    let sell = [arg("i", over([Layer::Ptr], Leaf::Ref(Target::Own(1))), 1), arg("n", plain(vt::I4), 1)];
+    seller.funcs.push(method("Sell", sell));
+    let mut events = new("DShelfEvents", kind::DISPATCH);
+    events.vars.push(Var { id: 2, kind: VAR_DISPATCH, ..field("Full", plain(vt::BOOL)) });
+    events.funcs.push(Func { id: 1, kind: FUNC_DISPATCH, result: plain(ty::VOID), ..method("Fell", []) });
+    let mut till = new("Till", kind::MODULE);
+    till.dll = Some(w("shop.dll"));
+    till.funcs.push(Func { kind: 3, entry: Some(Entry::Name(w("Open"))), ..method("OpenTill", []) });
+    till.funcs.push(Func { kind: 3, entry: Some(Entry::Ordinal(17)), ..method("CloseTill", []) });
+    let mut shelf = new("Shelf", kind::COCLASS);
+    shelf.bases.extend([base(Target::Own(3), 1), base(Target::Own(4), 3)]);
+    l.types.extend([price, item, cost, seller, events, till, shelf]);
+    for i in 0..l.types.len() {
+        lay_out(&System, &mut l, i, &[Known { slots: 3, ..Known::default() }]).unwrap();
+    }
+    l
 }
 
 /// Without the depth, which a file need not say.
@@ -161,11 +290,10 @@ fn known(mut l: Library<System>) -> Library<System> {
 
 #[test]
 fn what_is_written_reads_the_same() {
-    let l = read(SHOP).unwrap();
-    same!(read(&save(&l)).unwrap(), l);
-    let l = everything();
-    let b = save(&l);
-    same!(read(&b).unwrap(), known(l));
+    let hand = read(&by_hand()).unwrap();
+    for l in [hand, shop(), everything()] {
+        same!(known(read(&save(&l)).unwrap()), known(l));
+    }
 }
 
 fn everything() -> Library<System> {
@@ -185,14 +313,7 @@ fn everything() -> Library<System> {
         Custom { guid: guid(5), value: Const::Val(Val::Int(-2, vt::I2)) },
         Custom { guid: guid(6), value: Const::Text(w("")) },
     ]);
-    let base = |g, n| Import {
-        library: guid(9),
-        lcid: 0,
-        version: [2, 0],
-        file: w("other.tlb"),
-        kind: n,
-        pick: g,
-    };
+    let base = |g, n| Import { library: guid(9), lcid: 0, version: [2, 0], file: w("other.tlb"), kind: n, pick: g };
     l.imports = list([base(Pick::Guid(guid(10)), 3), base(Pick::Index(4), 1)]);
     let mut e = new("Colour", kind::ENUM);
     let mut red = field("Red", plain(vt::I4));
@@ -220,7 +341,13 @@ fn everything() -> Library<System> {
     i.funcs.push(method("Undo", []));
     l.types.push(i);
     for i in 0..3 {
-        lay_out(&System, &mut l, i, &[Known { slots: 5, depth: 2, ..DISPATCH }, Known { size: 6, align: 2, ..DISPATCH }]).unwrap();
+        lay_out(
+            &System,
+            &mut l,
+            i,
+            &[Known { slots: 5, depth: 2, ..DISPATCH }, Known { size: 6, align: 2, ..DISPATCH }],
+        )
+        .unwrap();
     }
     l
 }
@@ -238,7 +365,11 @@ fn layouts() {
     u.vars.extend([field("a", plain(vt::UI1)), field("b", plain(vt::R8)), field("c", plain(vt::VARIANT))]);
     let mut r = new("R", kind::RECORD);
     r.align = 4;
-    r.vars.extend([field("a", plain(vt::UI1)), field("b", over([], Leaf::Ref(Target::Own(0)))), field("c", plain(vt::BSTR))]);
+    r.vars.extend([
+        field("a", plain(vt::UI1)),
+        field("b", over([], Leaf::Ref(Target::Own(0)))),
+        field("c", plain(vt::BSTR)),
+    ]);
     l.types.extend([u, r]);
     lay_out(&System, &mut l, 1, &[]).unwrap();
     same!((l.types[0].size, l.types[0].align), (16, 8));
@@ -264,11 +395,12 @@ fn files_that_are_not_right() {
     same!(read(b"").unwrap_err(), hr::TYPE_E_CANTLOADLIBRARY);
     same!(read(b"MZ\0\0 and more").unwrap_err(), hr::TYPE_E_CANTLOADLIBRARY);
     same!(read(b"SLTG and more").unwrap_err(), hr::TYPE_E_UNSUPFORMAT);
-    for n in 4..SHOP.len() {
-        same!(read(&SHOP[..n]).unwrap_err(), hr::TYPE_E_INVDATAREAD, "cut at {n}");
+    let shop = save(&shop());
+    for n in 4..shop.len() {
+        same!(read(&shop[..n]).unwrap_err(), hr::TYPE_E_INVDATAREAD, "cut at {n}");
     }
     // Every word replaced: whatever comes out, it is written and read again.
-    let files = [SHOP.to_vec(), save(&everything()).to_vec()];
+    let files = [by_hand(), shop.to_vec(), save(&everything()).to_vec()];
     for file in files {
         for at in (4..file.len() - 3).step_by(4) {
             for v in [0u32, 1, 2, 0x64, 0x7F, 0xFFFF, 0x8000_0000, 0x7FFF_FFFF, u32::MAX, at as u32] {
@@ -300,6 +432,7 @@ fn a_small_file_stays_a_small_library() {
 #[ignore = "writes the files that other readers are given"]
 fn files_for_others() {
     let to = std::env::var("TYPELIB_OUT").unwrap();
-    std::fs::write(std::format!("{to}/ourshop.tlb"), save(&read(SHOP).unwrap())).unwrap();
+    std::fs::write(std::format!("{to}/hand.tlb"), by_hand()).unwrap();
+    std::fs::write(std::format!("{to}/ourshop.tlb"), save(&shop())).unwrap();
     std::fs::write(std::format!("{to}/ourall.tlb"), save(&everything())).unwrap();
 }

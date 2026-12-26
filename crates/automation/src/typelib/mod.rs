@@ -3,9 +3,9 @@
 //! types is ([`layout`]).
 //!
 //! The format of the files ("MSFT") has no specification. What is here comes
-//! from observation: files that llvm-mingw's MIDL compiler and the oracle's
-//! `ICreateTypeLib2` made of our own descriptions, and what the oracle says of
-//! files we made (D1321 lists it). A file comes from anywhere: every offset,
+//! from observation: files that widl (Wine's compiler, which llvm-mingw has)
+//! and the oracle's `ICreateTypeLib2` made of our own descriptions, and what
+//! the oracle says of files we made (D1321 lists it). A file comes from anywhere: every offset,
 //! length and count is checked before it is followed, and there are no walks
 //! without a bound.
 

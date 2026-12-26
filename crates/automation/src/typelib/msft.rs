@@ -7,8 +7,8 @@ use com::hr::{TYPE_E_CANTLOADLIBRARY, TYPE_E_INVDATAREAD as BAD, TYPE_E_UNSUPFOR
 use com::variant::{Val, vt};
 
 use super::{
-    Alloc, Base, CodePage, Const, Custom, DEEPEST, Doc, Entry, Func, Guid, Import, Layer, Leaf, Library, Param, Pick, Place,
-    Result, Shape, Target, Text, Type, Var, flag, kind, param, push, ty,
+    Alloc, Base, CodePage, Const, Custom, DEEPEST, Doc, Entry, Func, Guid, Import, Layer, Leaf, Library, Param, Pick,
+    Place, Result, Shape, Target, Text, Type, Var, flag, kind, param, push, ty,
 };
 
 pub const SIGNATURE: u32 = u32::from_le_bytes(*b"MSFT");
@@ -416,7 +416,13 @@ impl<A: Alloc, C: CodePage<A>> File<'_, A, C> {
             let default = if flags & param::HAS_DEFAULT != 0 { self.value(default)? } else { None };
             push(
                 &mut params,
-                Param { name: self.name(name)?, shape: self.shape(shape)?, flags, default, custom: self.custom(custom)? },
+                Param {
+                    name: self.name(name)?,
+                    shape: self.shape(shape)?,
+                    flags,
+                    default,
+                    custom: self.custom(custom)?,
+                },
             )?;
         }
         let entry = match opt(entry) {
