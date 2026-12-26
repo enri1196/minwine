@@ -2161,8 +2161,8 @@ guests.
   associated with a port and a file with delete-on-close pending end the
   export with `STATUS_NOT_SUPPORTED` (D276).
   `NtCreateFile` records `OBJ_INHERIT` (D274). Since D1301 kinds 16 to 22 are a
-  token, directory, link, `\KnownDlls` object, session, activity reference and
-  mailslot: an id shared by the handles of one object, descriptors, and the
+  token, directory, link, `\KnownDlls` object, session, activity reference (kind 21, not made since
+  D1331) and mailslot: an id shared by the handles of one object, descriptors, and the
   object's own bytes (`inherit/objects.rs`). An anonymous pipe end transfers
   as record kind 12 (D282): descriptor index `u32`; opened access, share
   access, mode `u32`; flags `u32` (bit 1 asynchronous); end `u32` (1 server,
@@ -7458,7 +7458,8 @@ functions (`LdrFindResource_U`, `LdrAccessResource`,
 ## M11 token and pipe additions (D1281)
 
 No new call. The access check's treatment of entries it cannot evaluate, and
-symbolic links in the security calls, are D1282's.
+symbolic links in the security calls, are D1282's; conditional entries are
+D1331's.
 
 - **`TokenRestrictedSids`** (`NtQueryInformationToken` class 11):
   `TOKEN_GROUPS` with no entry, as no token here has restricting SIDs.
@@ -7540,7 +7541,8 @@ Calls 220 to 237. Numbers 206 to 219 are kept for another package.
   (26) and `FileMailslotSetInformation` (27) are answered for a mailslot.
 - **Objects** (247, 249 to 251): `NtAllocateReserveObject`, whose handles
   `NtQueueApcThreadEx` and `NtSetIoCompletionEx` take, `NtOpenSession`,
-  `NtNotifyChangeSession` and `NtAcquireProcessActivityReference`.
+  `NtNotifyChangeSession` and `NtAcquireProcessActivityReference`, which is
+  always `STATUS_ACCESS_DENIED` (D1331).
 - 37 more calls have no number: ntdll makes them of others
   (`guest-dlls/ntdll/src/ntbase`), or answers a refusal itself.
 

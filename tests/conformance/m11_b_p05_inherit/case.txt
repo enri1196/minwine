@@ -1,6 +1,9 @@
 # M11, D1301 (tests/guest-progs/m11_b_p05_inherit.c): a child inherits
 # directories, a private namespace, a link, a token, NUL and a mailslot's ends.
 # Self-checking, no goldens: it must exit 0 (D49).
+# Corrected by native run 51923981536 (docs/m11-evidence/base-api-waves/r1, D1331).
+# The directory, the link and the namespace are not confirmed: the program
+# named them in session 1, which was not there.
 exe = m11_b_p05_inherit.exe
 since = M11
 oracle = no

@@ -2,6 +2,9 @@
 # create the same names at once and each name is given once; a namespace or
 # directory made again is another one (inferred). Self-checking, no goldens:
 # it must exit 0 (D49).
+# Corrected by native run 51923981536 (docs/m11-evidence/base-api-waves/r1, D1331).
+# The private namespaces are confirmed, the races for directories, links and
+# events are not: the program named them in session 1, which was not there.
 exe = m11_b_p05_wow64_race.exe
 since = M11
 oracle = no
