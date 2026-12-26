@@ -11,7 +11,9 @@
 //! `GetNumaNodeProcessorMask` (D798 item 4), the atom functions
 //! ([`atom`], D862), the 16-bit file functions with other old ones
 //! ([`legacy`]), the process and system functions of [`procinfo`]
-//! (D1112) and the calendar functions ([`calendar`], D1279).
+//! (D1112), the calendar functions ([`calendar`], D1279), and mailslots, LZ
+//! files, volumes, short names and backup streams ([`mailslot`], [`lz`],
+//! [`volumes`], [`filenames`], [`backup`], D1304).
 
 #![no_std]
 #![allow(non_snake_case)]
@@ -19,7 +21,9 @@
 extern crate alloc;
 
 pub mod atom;
+pub mod backup;
 pub mod calendar;
+pub mod filenames;
 mod imports;
 #[cfg(target_arch = "x86")]
 pub mod interlocked;
@@ -34,6 +38,7 @@ pub mod profile;
 pub mod resupdate;
 pub mod toolhelp;
 pub mod uilang;
+pub mod volumes;
 
 use guest_common::ptr;
 use nt_types::abi::IoStatusBlock;

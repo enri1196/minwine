@@ -1,11 +1,13 @@
 //! `FindFirstFile` and friends over `NtQueryDirectoryFile`, and
-//! `FindFirstStreamW` and `FindNextStreamW` over `FileStreamInformation`.
+//! `FindFirstStreamW` and `FindNextStreamW` over `FileStreamInformation`, and
+//! `FindFirstFileNameW` and `FindNextFileNameW` over minwine's list of a file's
+//! names (D1304).
 //!
 //! The expression is translated as Windows does: `*.*` is `*`; `?` is
 //! `DOS_QM`; `*` before a `.` is `DOS_STAR`; a `.` before `?`, `*` or the
 //! end is `DOS_DOT`. A find handle is a process-heap block holding the
 //! directory handle and a buffer of entries. A stream find handle is a
-//! process-heap block holding every stream entry; `FindClose` closes both.
+//! process-heap block holding every stream entry; `FindClose` closes them all.
 
 use core::mem::{offset_of, size_of};
 
@@ -16,7 +18,7 @@ use nt_types::abi::{
     FileBothDirInformation, FileDirectoryInformation, FileFullDirInformation, FileStreamInformation, FileTime,
     Win32FindDataW, Win32FindStreamData,
 };
-use nt_types::file::{access as acc, attribute, info_class as ic, options as opt, share};
+use nt_types::file::{access as acc, attribute, fsctl, info_class as ic, options as opt, share};
 
 use crate::base::{
     self, BuffPtr, FALSE, INVALID_HANDLE_VALUE, IoStatusBlock, NtPath, TRUE, UnicodeString, Wide, err, fail,
@@ -278,12 +280,16 @@ pub extern "system" fn FindNextFileW(h: SPtr, data: Ptr) -> u32 {
     }
 }
 
-/// `BOOL FindClose(HANDLE hFindFile)`: a file or a stream find handle.
+/// `BOOL FindClose(HANDLE hFindFile)`: a file, a stream or a file name find
+/// handle.
 #[unsafe(no_mangle)]
 pub extern "system" fn FindClose(h: SPtr) -> u32 {
     let h = nt_types::wide_s(h);
     if valid(h) {
         close_state(GuestPtr::new(h));
+    } else if let Some(names) = names_of(h) {
+        field!(names, NameFind.magic).write(0);
+        drop(HeapBlock::from_raw(h));
     } else if valid_stream(h) {
         field!(GuestPtr::<StreamFind>::new(h), StreamFind.magic).write(0);
         drop(HeapBlock::from_raw(h));
@@ -428,6 +434,133 @@ pub extern "system" fn FindNextStreamW(h: SPtr, data: Ptr) -> u32 {
         return fail(err::INVALID_HANDLE);
     }
     if next_stream(GuestPtr::new(h), data) { TRUE } else { fail(err::HANDLE_EOF) }
+}
+
+// ------------------------------------------------------------ hard links
+
+/// Marks a live file name find handle.
+const NAMES_MAGIC: u64 = 0x4846_4E49_4D57_0003;
+
+nt_types::abi_struct! {
+    #[layout(size = 24, no_padding)]
+    /// A file name find handle (D1304), a process-heap block as
+    /// [`StreamFind`]: this header, then the names as units, each with a NUL.
+    #[repr(C)]
+    struct NameFind {
+        /// [`NAMES_MAGIC`] while the handle is live.
+        magic: u64 = 0,
+        /// Where the next name begins, and where they end, in units.
+        next: u64 = 8,
+        end: u64 = 16,
+    }
+}
+
+fn names_of(h: u64) -> Option<GuestPtr<NameFind>> {
+    let find = GuestPtr::<NameFind>::new(h);
+    let live = h != 0 && h != INVALID_HANDLE_VALUE && h.is_multiple_of(8);
+    (live && field!(find, NameFind.magic).read() == NAMES_MAGIC).then_some(find)
+}
+
+/// Store the next name in the `*size` units at `out`; `*size` becomes the
+/// units it takes with its NUL (Learn, when they are too few; on success it is
+/// inferred).
+fn next_name(find: GuestPtr<NameFind>, size: u64, out: u64) -> Result<(), u32> {
+    let next = field!(find, NameFind.next);
+    let (at, end) = (next.read(), field!(find, NameFind.end).read());
+    if at >= end {
+        return Err(err::HANDLE_EOF);
+    }
+    let name = find.add(1).cast::<u16>().add(at as usize).addr();
+    let n = ptr::wcslen(name) + 1;
+    let room = ptr::read_u32(size) as usize;
+    ptr::write_u32(size, n as u32);
+    if n > room {
+        return Err(err::MORE_DATA);
+    }
+    ptr::copy(out, name, 2 * n as u64);
+    next.write(at + n as u64);
+    Ok(())
+}
+
+/// A new find handle over the names of the open file `file`.
+fn file_names(file: u64) -> Result<HeapBlock, u32> {
+    let head = size_of::<NameFind>() as u64;
+    let mut size = 4096;
+    let (block, n) = loop {
+        let b = HeapBlock::new(head + size).ok_or(NtStatus::NO_MEMORY.to_raw())?;
+        let mut iosb = IoStatusBlock::default();
+        let code = fsctl::MINWINE_LINK_NAMES;
+        let at = b.addr() + head;
+        match NtStatus(imports::NtFsControlFile(file, 0, 0, 0, addr_of(&mut iosb), code, 0, 0, at, size as u32)) {
+            NtStatus::SUCCESS => break (b, nt_types::wide(iosb.information) / 2),
+            NtStatus::BUFFER_OVERFLOW if size < STREAM_BUFFER_MAX => size *= 2,
+            s => return Err(s.to_raw()),
+        }
+    };
+    let find = GuestPtr::<NameFind>::new(block.addr());
+    field!(find, NameFind.magic).write(NAMES_MAGIC);
+    field!(find, NameFind.next).write(0);
+    field!(find, NameFind.end).write(n);
+    let names = GuestSlice::new(find.add(1).cast::<u16>(), n as usize).iter().filter(|&c| c == 0).count();
+    // FILE_STANDARD_INFORMATION: the number of links at byte 16, a directory
+    // at 21.
+    if let Ok(s) = crate::file::query::<3>(file, ic::FILE_STANDARD_INFORMATION)
+        && (s[2] >> 40) & 0xFF == 0
+        && (s[2] & 0xFFFF_FFFF) as usize > names
+    {
+        guest_common::log::log(&[b"FindFirstFileName: the file has more names than were found"]);
+    }
+    Ok(block)
+}
+
+/// `HANDLE FindFirstFileNameW(LPCWSTR lpFileName, DWORD dwFlags, LPDWORD
+/// StringLength, PWSTR LinkName)` (D1304): the names of a file, each from the
+/// root of its volume (`\dir\file`), the one it is opened by first. The names
+/// are looked for in the prefix's drive; of a file of Z: only those in its
+/// directory are found. Flags are `ERROR_INVALID_PARAMETER`, as NULL pointers
+/// (inferred).
+#[unsafe(no_mangle)]
+pub extern "system" fn FindFirstFileNameW(name: Ptr, flags: u32, size: Ptr, out: Ptr) -> u64 {
+    let (name, size, out) = (nt_types::wide(name), nt_types::wide(size), nt_types::wide(out));
+    let invalid = |e: u32| {
+        base::set_error(e);
+        INVALID_HANDLE_VALUE
+    };
+    if name == 0 || flags != 0 || size == 0 || out == 0 && ptr::read_u32(size) != 0 {
+        return invalid(err::INVALID_PARAMETER);
+    }
+    let options = opt::FILE_OPEN_FOR_BACKUP_INTENT | opt::FILE_OPEN_REPARSE_POINT;
+    let names = base::open_dos(name, acc::FILE_READ_ATTRIBUTES, options).and_then(|h| {
+        let names = file_names(h);
+        base::close(h);
+        names
+    });
+    match names {
+        Ok(block) => match next_name(GuestPtr::new(block.addr()), size, out) {
+            // The handle, until `FindClose`.
+            Ok(()) => block.into_raw(),
+            Err(e) => invalid(e),
+        },
+        Err(s) => {
+            base::nt_error(s);
+            INVALID_HANDLE_VALUE
+        }
+    }
+}
+
+/// `BOOL FindNextFileNameW(HANDLE hFindStream, LPDWORD StringLength, PWSTR
+/// LinkName)`: `ERROR_HANDLE_EOF` after the last (Learn).
+#[unsafe(no_mangle)]
+pub extern "system" fn FindNextFileNameW(h: SPtr, size: Ptr, out: Ptr) -> u32 {
+    let Some(find) = names_of(nt_types::wide_s(h)) else { return fail(err::INVALID_HANDLE) };
+    let (size, out) = (nt_types::wide(size), nt_types::wide(out));
+    if size == 0 {
+        return fail(err::INVALID_PARAMETER);
+    }
+    match next_name(find, size, out) {
+        Ok(()) => TRUE,
+        Err(e) => fail(e),
+    }
 }
 
 /// Convert a `WIN32_FIND_DATAW` to a `WIN32_FIND_DATAA`: the fields

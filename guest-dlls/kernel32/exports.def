@@ -1234,3 +1234,41 @@ LZOpenFileW
 LZRead
 LZSeek
 LZStart
+; Volumes and DOS device names: the wide ones of kernelbase's list are its
+; functions, the rest are here.
+DefineDosDeviceA
+DefineDosDeviceW = k32_DefineDosDeviceW
+DeleteVolumeMountPointA
+DeleteVolumeMountPointW = k32_DeleteVolumeMountPointW
+FindFirstVolumeA
+FindFirstVolumeMountPointA
+FindFirstVolumeMountPointW
+FindFirstVolumeW = k32_FindFirstVolumeW
+FindNextVolumeA
+FindNextVolumeMountPointA
+FindNextVolumeMountPointW
+FindNextVolumeW = k32_FindNextVolumeW
+FindVolumeClose = k32_FindVolumeClose
+FindVolumeMountPointClose
+GetDiskSpaceInformationA = kernelbase.GetDiskSpaceInformationA
+GetDiskSpaceInformationW = kernelbase.GetDiskSpaceInformationW
+GetVolumeNameForVolumeMountPointA
+GetVolumePathNamesForVolumeNameA
+SetVolumeLabelA
+SetVolumeLabelW
+SetVolumeMountPointA
+SetVolumeMountPointW
+; Names of files, the bandwidth of a file, backup streams.
+AreShortNamesEnabled
+BackupRead
+BackupSeek
+BackupWrite
+CheckNameLegalDOS8Dot3A
+CheckNameLegalDOS8Dot3W
+FindFirstFileNameW = k32_FindFirstFileNameW
+FindNextFileNameW = k32_FindNextFileNameW
+GetFileBandwidthReservation
+ReplaceFile = k32_ReplaceFile
+SetFileBandwidthReservation
+SetFileShortNameA
+SetFileShortNameW

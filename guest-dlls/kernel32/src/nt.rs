@@ -9,8 +9,20 @@ use crate::imports;
 
 /// Win32 error codes (`winerror.h`).
 pub mod err {
+    pub const INVALID_FUNCTION: u32 = 1;
+    pub const FILE_NOT_FOUND: u32 = 2;
     pub const PATH_NOT_FOUND: u32 = 3;
+    pub const ACCESS_DENIED: u32 = 5;
+    pub const INVALID_HANDLE: u32 = 6;
     pub const NOT_ENOUGH_MEMORY: u32 = 8;
+    pub const NO_MORE_FILES: u32 = 18;
+    pub const SEEK: u32 = 25;
+    pub const INVALID_PARAMETER: u32 = 87;
+    pub const INVALID_NAME: u32 = 123;
+    pub const DIR_NOT_ROOT: u32 = 144;
+    pub const DIR_NOT_EMPTY: u32 = 145;
+    pub const FILENAME_EXCED_RANGE: u32 = 206;
+    pub const SHORT_NAMES_NOT_ENABLED_ON_VOLUME: u32 = 305;
 }
 
 /// `SetLastError(e)` and FALSE.

@@ -1,0 +1,185 @@
+// level: crt
+//
+// M11, D1304: BackupRead, BackupWrite and BackupSeek. The stream header, that
+// zero bytes read end a file, that a seek stops at the next header and that
+// `BACKUP_LINK` makes another name are Learn's; the order of the streams and
+// the codes of refusals are inferred (D1304).
+#include "m11_b_p07.h"
+#include <winioctl.h>
+
+#define HEAD 20 // WIN32_STREAM_ID without its name
+#define SIZE 100000
+static unsigned char want[SIZE], all[SIZE + 65536], back[SIZE + 16];
+
+static HANDLE at(const wchar_t *name, DWORD access, DWORD how) {
+    HANDLE h = CreateFileW(name, access, 7, NULL, how, FILE_FLAG_BACKUP_SEMANTICS, NULL);
+    if (h == INVALID_HANDLE_VALUE) check("a handle for the test", 0);
+    return h;
+}
+
+// Everything BackupRead gives for `name`, in pieces of `piece` bytes.
+static DWORD pull(const wchar_t *name, DWORD piece, BOOL security) {
+    HANDLE h = at(name, GENERIC_READ, OPEN_EXISTING);
+    void *ctx = NULL;
+    DWORD n = 0, got = 0;
+    BOOL ok;
+    while ((ok = BackupRead(h, all + n, piece, &got, FALSE, security, &ctx)) && got) n += got;
+    if (!ok) printf("BackupRead: error %lu\n", GetLastError()), fails++;
+    DOES(BackupRead(h, NULL, 0, NULL, TRUE, FALSE, &ctx));
+    check("the context is gone", !ctx);
+    CloseHandle(h);
+    return n;
+}
+// Give `n` bytes of a backup to `name`, in pieces.
+static BOOL push(const wchar_t *name, const void *from, DWORD n, DWORD piece, DWORD access, BOOL security) {
+    HANDLE h = at(name, access, OPEN_ALWAYS);
+    void *ctx = NULL;
+    DWORD done = 0, put = 0;
+    BOOL ok = TRUE;
+    for (; ok && done < n; done += put)
+        ok = BackupWrite(h, (BYTE *)from + done, min(piece, n - done), &put, FALSE, security, &ctx);
+    DWORD e = GetLastError();
+    BackupWrite(h, NULL, 0, NULL, TRUE, FALSE, &ctx);
+    CloseHandle(h);
+    SetLastError(e);
+    return ok;
+}
+// The first stream of `kind` in the `n` bytes: its header, or NULL.
+static unsigned char *find(DWORD kind, DWORD n) {
+    for (DWORD i = 0; i + HEAD <= n;) {
+        WIN32_STREAM_ID s;
+        memcpy(&s, all + i, HEAD);
+        if (s.dwStreamId == kind) return all + i;
+        i += HEAD + s.dwStreamNameSize + (DWORD)s.Size.QuadPart;
+    }
+    return NULL;
+}
+static DWORD header(void *to, DWORD kind, DWORD attributes, ULONGLONG size) {
+    WIN32_STREAM_ID s = {kind, attributes, {{0}}, 0, {0}};
+    s.Size.QuadPart = (LONGLONG)size;
+    memcpy(to, &s, HEAD);
+    return HEAD;
+}
+
+static void round(void) {
+    for (int i = 0; i < SIZE; i++) want[i] = (unsigned char)(i * 7 + i / 251);
+    spill(L"f", want, SIZE);
+    DWORD n = pull(L"f", 4096, FALSE);
+    unsigned char *d = find(BACKUP_DATA, n);
+    check("the data", d && ((WIN32_STREAM_ID *)(void *)d)->dwStreamNameSize == 0 && !memcmp(d + HEAD, want, SIZE));
+    check("no security unless asked for", !find(BACKUP_SECURITY_DATA, n));
+    SAME(n, HEAD + SIZE);
+    SAME(pull(L"f", 21, FALSE), n);
+    check("written back", push(L"g", all, n, 777, GENERIC_ALL, FALSE));
+    SAME(slurp(L"g", back, sizeof back), SIZE);
+    check("the same bytes", !memcmp(back, want, SIZE));
+
+    n = pull(L"f", 4096, TRUE);
+    unsigned char *s = find(BACKUP_SECURITY_DATA, n);
+    check("the security", s && ((WIN32_STREAM_ID *)(void *)s)->dwStreamAttributes == STREAM_CONTAINS_SECURITY);
+    check("a security descriptor", s && IsValidSecurityDescriptor(memcpy(back, s + HEAD, 4096)));
+    check("the data behind it", find(BACKUP_DATA, n) != NULL);
+    check("passed over", push(L"i", all, n, 4096, GENERIC_WRITE, FALSE) && slurp(L"i", back, sizeof back) == SIZE);
+    check("restored", push(L"j", all, n, 4096, GENERIC_ALL | WRITE_DAC | WRITE_OWNER, TRUE) && slurp(L"j", back, sizeof back) == SIZE);
+
+    CreateDirectoryW(L"dir", NULL);
+    n = pull(L"dir", 4096, TRUE);
+    check("a directory has security and no data", find(BACKUP_SECURITY_DATA, n) && !find(BACKUP_DATA, n));
+    spill(L"empty", "", 0);
+    observe("the bytes of an empty file", pull(L"empty", 4096, FALSE));
+}
+
+static void seeking(void) {
+    HANDLE h = at(L"f", GENERIC_READ, OPEN_EXISTING);
+    void *ctx = NULL;
+    DWORD got = 0, low = 9, high = 9;
+    FAILS(BackupSeek(h, 1, 0, &low, &high, &ctx), ERROR_INVALID_PARAMETER);
+    DOES(BackupRead(h, all, HEAD, &got, FALSE, FALSE, &ctx));
+    check("only the header", got == HEAD && ((WIN32_STREAM_ID *)(void *)all)->Size.QuadPart == SIZE);
+    DOES(BackupSeek(h, 50000, 0, &low, &high, &ctx));
+    check("it went there", low == 50000 && high == 0);
+    DOES(BackupRead(h, back, 100, &got, FALSE, FALSE, &ctx));
+    check("and reads from there", got == 100 && !memcmp(back, want + 50000, 100));
+    SetLastError(0);
+    check("past the end", !BackupSeek(h, 0, 1, &low, &high, &ctx));
+    observe("its error", GetLastError());
+    check("as far as it goes", low == SIZE - 50100 && high == 0);
+    DOES(BackupRead(h, back, 100, &got, FALSE, FALSE, &ctx));
+    SAME(got, 0);
+    DOES(BackupRead(h, NULL, 0, NULL, TRUE, FALSE, &ctx));
+    CloseHandle(h);
+}
+
+static void other_streams(void) {
+    unsigned char b[2048] = {0};
+    wchar_t path[MAX_PATH];
+    // Another name of the file.
+    GetFullPathNameW(L"linked", MAX_PATH, path, NULL);
+    DWORD size = (DWORD)(wcslen(path) + 1) * 2, n = header(b, BACKUP_LINK, 0, size);
+    memcpy(b + n, path, size);
+    check("a link", push(L"f", b, n + size, 1000, GENERIC_ALL, FALSE));
+    BY_HANDLE_FILE_INFORMATION one, two;
+    HANDLE h = at(L"f", GENERIC_READ, OPEN_EXISTING), l = at(L"linked", GENERIC_READ, OPEN_EXISTING);
+    GetFileInformationByHandle(h, &one);
+    GetFileInformationByHandle(l, &two);
+    check("one file, two names", one.nNumberOfLinks == 2 && one.nFileIndexLow == two.nFileIndexLow && one.nFileIndexHigh == two.nFileIndexHigh);
+    CloseHandle(h);
+    CloseHandle(l);
+
+    // A sparse file of three blocks: 4 bytes at 0x20000, then the end.
+    ULONGLONG off = 0x20000;
+    n = header(b, BACKUP_DATA, STREAM_SPARSE_ATTRIBUTE, 0);
+    n += header(b + n, BACKUP_SPARSE_BLOCK, STREAM_SPARSE_ATTRIBUTE, 12);
+    memcpy(b + n, &off, 8);
+    memcpy(b + n + 8, "tail", 4);
+    n += 12;
+    off = 0x30000;
+    n += header(b + n, BACKUP_SPARSE_BLOCK, STREAM_SPARSE_ATTRIBUTE, 8);
+    memcpy(b + n, &off, 8);
+    n += 8;
+    for (DWORD piece = 5; piece < 100; piece += 90) {
+        DeleteFileW(L"sparse");
+        check("sparse blocks", push(L"sparse", b, n, piece, GENERIC_ALL, FALSE));
+        h = at(L"sparse", GENERIC_READ, OPEN_EXISTING);
+        DWORD got = 0;
+        char tail[4];
+        SetFilePointer(h, 0x20000, NULL, FILE_BEGIN);
+        check("the block's bytes", ReadFile(h, tail, 4, &got, NULL) && got == 4 && !memcmp(tail, "tail", 4));
+        observe("the size of the sparse file", GetFileSize(h, NULL));
+        observe("it is sparse", (GetFileAttributesW(L"sparse") & FILE_ATTRIBUTE_SPARSE_FILE) != 0);
+        CloseHandle(h);
+    }
+
+    // What is no stream; one seeked over is not applied.
+    n = header(b, 0x77, 0, 0);
+    check("an unknown stream fails", !push(L"k", b, n, 100, GENERIC_ALL, FALSE));
+    observe("its error", GetLastError());
+    void *ctx = NULL;
+    DWORD put = 0, low, high;
+    h = at(L"k", GENERIC_ALL, OPEN_ALWAYS);
+    n = header(b, BACKUP_DATA, 0, 10);
+    DOES(BackupWrite(h, b, n, &put, FALSE, FALSE, &ctx));
+    SAME(put, HEAD);
+    DOES(BackupWrite(h, (BYTE *)"ab", 2, &put, FALSE, FALSE, &ctx));
+    DOES(BackupSeek(h, 6, 0, &low, &high, &ctx));
+    DOES(BackupWrite(h, (BYTE *)"yz", 2, &put, FALSE, FALSE, &ctx));
+    DOES(BackupWrite(h, NULL, 0, NULL, TRUE, FALSE, &ctx));
+    CloseHandle(h);
+    check("the bytes around the seek", slurp(L"k", back, 20) == 10 && !memcmp(back, "ab", 2) && !memcmp(back + 8, "yz", 2));
+}
+
+int main(void) {
+    enter(L"backup");
+    round();
+    seeking();
+    other_streams();
+    void *ctx = NULL;
+    DWORD got = 9;
+    HANDLE h = at(L"f", GENERIC_READ, OPEN_EXISTING);
+    FAILS(BackupRead((HANDLE)0x7ff0, all, 100, &got, FALSE, FALSE, &ctx), ERROR_INVALID_HANDLE);
+    check("no context for no file", !ctx);
+    FAILS(BackupRead(h, all, 100, &got, FALSE, FALSE, NULL), ERROR_INVALID_PARAMETER);
+    FAILS(BackupRead(h, NULL, 100, &got, FALSE, FALSE, &ctx), ERROR_INVALID_PARAMETER);
+    CloseHandle(h);
+    return leave();
+}

@@ -86,6 +86,7 @@ guest_common::imports! {
     fn LdrRemoveDllDirectory(cookie: Ptr) -> u32;
     fn LdrSetDefaultDllDirectories(flags: u32) -> u32;
     fn RtlCompactHeap(h: SPtr, flags: u32) -> u64;
+    fn minwine_dos_devices(op: u32, name: Ptr, target: Ptr, list: Ptr, length: u32, needed: Ptr) -> u32;
     fn minwine_dll_directories(name: Ptr, flags: u32, out: Ptr) -> u32;
     fn LdrGetDllPath(name: Ptr, flags: u32, path: Ptr, rest: Ptr) -> u32;
     fn RtlGetSearchPath(path: Ptr) -> u32;

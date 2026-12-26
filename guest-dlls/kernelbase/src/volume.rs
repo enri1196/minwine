@@ -7,9 +7,11 @@ use nt_types::abi::Overlapped;
 use nt_types::file::fs_class;
 
 use crate::base::{self, FALSE, IoStatusBlock, NtPath, TRUE, Wide, bool_of, err, fail};
+use crate::dosdev;
 use crate::fileops::volume_handle;
 use crate::imports;
-use crate::imports::HeapBlock;
+use crate::imports::{HeapBlock, ProcessHeap};
+use alloc::vec::Vec;
 use nt_types::{Ptr, SPtr};
 
 /// Query a volume class into a stack buffer.
@@ -18,6 +20,13 @@ fn volume<const N: usize>(h: u64, class: u32) -> Result<[u64; N], u32> {
     let mut iosb = IoStatusBlock::default();
     let s = imports::NtQueryVolumeInformationFile(h, addr_of(&mut iosb), addr_of(&mut b), (8 * N) as u32, class);
     if s != 0 && s != nt_types::NtStatus::BUFFER_OVERFLOW.to_raw() { Err(s) } else { Ok(b) }
+}
+
+/// `FileFsFullSizeInformation` of `root`'s volume: the units there are,
+/// those the caller may use and those free, then the sectors in one and the
+/// bytes in a sector.
+pub(crate) fn full_size(root: u64) -> Result<[u64; 4], u32> {
+    with_volume(root, |h| volume::<4>(h, fs_class::FULL_SIZE))
 }
 
 fn with_volume<R>(root: u64, f: impl FnOnce(u64) -> Result<R, u32>) -> Result<R, u32> {
@@ -35,7 +44,7 @@ pub extern "system" fn GetDiskFreeSpaceExW(dir: Ptr, avail: Ptr, total: Ptr, fre
     let avail = nt_types::wide(avail);
     let total = nt_types::wide(total);
     let free = nt_types::wide(free);
-    match with_volume(dir, |h| volume::<4>(h, fs_class::FULL_SIZE)) {
+    match full_size(dir) {
         Ok(b) => {
             let unit = (b[3] & 0xFFFF_FFFF) * (b[3] >> 32);
             for (p, v) in [(avail, b[1]), (total, b[0]), (free, b[2])] {
@@ -115,19 +124,24 @@ const DRIVE_NO_ROOT_DIR: u32 = 1;
 const DRIVE_FIXED: u32 = 3;
 
 /// `UINT GetDriveTypeW(LPCWSTR lpRootPathName)`: C: (or the current
-/// drive) and Z: are fixed; no other drive is mapped.
+/// drive), Z: and a volume's GUID path are fixed, and so is a letter a program
+/// defined that leads to a folder (D1304); no other drive is mapped.
 #[unsafe(no_mangle)]
 pub extern "system" fn GetDriveTypeW(root: Ptr) -> u32 {
     let root = nt_types::wide(root);
     if root == 0 || read_u16(root) == 0 {
         return DRIVE_FIXED;
     }
-    let c = read_u16(root) | 0x20;
-    if matches!(c, 0x63 | 0x7a) && GuestPtr::<u16>::new(root).add(1).read() == b':' as u16 {
-        DRIVE_FIXED
+    let letter = u8::try_from(read_u16(root)).unwrap_or(0).to_ascii_uppercase();
+    let fixed = if GuestPtr::<u16>::new(root).add(1).read() == b':' as u16 {
+        matches!(letter, b'C' | b'Z')
+            || letter.is_ascii_uppercase()
+                && dosdev::defined_letters() >> (letter - b'A') & 1 != 0
+                && volume_handle(root).map(base::close).is_ok()
     } else {
-        DRIVE_NO_ROOT_DIR
-    }
+        rtl::volume::drive_of_guid_path(units(root)).is_some()
+    };
+    if fixed { DRIVE_FIXED } else { DRIVE_NO_ROOT_DIR }
 }
 
 /// `UINT GetDriveTypeA(LPCSTR lpRootPathName)`
@@ -140,36 +154,41 @@ pub extern "system" fn GetDriveTypeA(root: Ptr) -> u32 {
     }
 }
 
-/// `DWORD GetLogicalDrives(void)`: C: and Z:.
+/// `DWORD GetLogicalDrives(void)`: C: and Z:, and the letters programs
+/// defined (D1304).
 #[unsafe(no_mangle)]
 pub extern "system" fn GetLogicalDrives() -> u32 {
-    (1 << 2) | (1 << 25)
+    (1 << 2) | (1 << 25) | dosdev::defined_letters()
 }
 
-/// `DWORD GetLogicalDriveStringsW(DWORD nBufferLength, LPWSTR lpBuffer)`: C: and Z:.
+/// The answer of `GetLogicalDriveStrings`, written with `put(index, byte)`:
+/// the characters without the list's closing NUL, or the room needed with it.
+fn drive_strings(size: u32, put: impl Fn(usize, u8)) -> u32 {
+    let drives = GetLogicalDrives();
+    let n = 4 * drives.count_ones();
+    if size <= n {
+        return n + 1;
+    }
+    let letters = (b'A'..=b'Z').filter(|d| drives >> (d - b'A') & 1 != 0);
+    for (i, c) in letters.flat_map(|d| [d, b':', b'\\', 0]).chain([0]).enumerate() {
+        put(i, c);
+    }
+    n
+}
+
+/// `DWORD GetLogicalDriveStringsW(DWORD nBufferLength, LPWSTR lpBuffer)`:
+/// the roots of [`GetLogicalDrives`]' drives.
 #[unsafe(no_mangle)]
 pub extern "system" fn GetLogicalDriveStringsW(size: u32, buffer: Ptr) -> u32 {
-    let buffer = nt_types::wide(buffer);
-    if size < 9 {
-        return 9;
-    }
-    for (i, c) in [b'C', b':', b'\\', 0, b'Z', b':', b'\\', 0, 0].iter().enumerate() {
-        GuestPtr::<u16>::new(buffer).add(i).write(*c as u16);
-    }
-    8
+    let buffer = GuestPtr::<u16>::new(nt_types::wide(buffer));
+    drive_strings(size, |i, c| buffer.add(i).write(c.into()))
 }
 
 /// `DWORD GetLogicalDriveStringsA(DWORD nBufferLength, LPSTR lpBuffer)`
 #[unsafe(no_mangle)]
 pub extern "system" fn GetLogicalDriveStringsA(size: u32, buffer: Ptr) -> u32 {
-    let buffer = nt_types::wide(buffer);
-    if size < 9 {
-        return 9;
-    }
-    for (i, c) in [b'C', b':', b'\\', 0, b'Z', b':', b'\\', 0, 0].iter().enumerate() {
-        GuestPtr::<u8>::new(buffer).add(i).write(*c);
-    }
-    8
+    let buffer = GuestPtr::<u8>::new(nt_types::wide(buffer));
+    drive_strings(size, |i, c| buffer.add(i).write(c))
 }
 
 /// Volume information of an open handle.
@@ -184,7 +203,15 @@ fn info_of(
     fs: u64,
     fs_size: u32,
 ) -> Result<(), u32> {
-    let v = volume::<4>(h, fs_class::VOLUME)?;
+    // FILE_FS_VOLUME_INFORMATION: the serial number at byte 8, the label's
+    // length at 12, the label at 18 (32 units at most, D1304), which is only
+    // looked for when there is room for it.
+    let mut v = [0u64; 11];
+    if name != 0 && name_size > 0 {
+        v = volume::<11>(h, fs_class::VOLUME)?;
+    } else {
+        v[..3].copy_from_slice(&volume::<3>(h, fs_class::VOLUME)?);
+    }
     // FILE_FS_ATTRIBUTE_INFORMATION: attributes, maximum component length,
     // name length, then the name at byte 12.
     let mut a = volume::<8>(h, fs_class::ATTRIBUTE)?;
@@ -198,8 +225,10 @@ fn info_of(
         write_u32(flags, a[0] as u32);
     }
     if name != 0 && name_size > 0 {
-        // The volume has no label.
-        ptr::write_u16(name, 0);
+        let len = ((v[1] >> 32) as usize / 2).min(nt_types::volume::MAX_LABEL);
+        if base::copy_wide(addr_of(&mut v) + 18, len, name, name_size as usize) > len {
+            return Err(nt_types::NtStatus::BUFFER_TOO_SMALL.to_raw());
+        }
     }
     if fs != 0 {
         let len = (a[1] & 0xFFFF_FFFF) as usize / 2;
@@ -296,8 +325,9 @@ pub extern "system" fn GetVolumeInformationA(
     {
         return FALSE;
     }
-    if name != 0 && name_size > 0 {
-        base::to_ansi(n.addr(), ptr::wcslen(n.addr()), name, name_size as usize);
+    let label = ptr::wcslen(n.addr());
+    if name != 0 && name_size > 0 && base::to_ansi(n.addr(), label, name, name_size as usize) >= name_size as usize {
+        return fail(err::INSUFFICIENT_BUFFER);
     }
     if fs != 0 && base::to_ansi(f.addr(), ptr::wcslen(f.addr()), fs, fs_size as usize) > ptr::wcslen(f.addr()) {
         return fail(err::INSUFFICIENT_BUFFER);
@@ -306,7 +336,8 @@ pub extern "system" fn GetVolumeInformationA(
 }
 
 /// `BOOL GetVolumePathNameW(LPCWSTR lpszFileName, LPWSTR lpszVolumePathName, DWORD cchBufferLength)`:
-/// Return the root of a normalized C:/Z: path.
+/// the root of a path's drive, or the folder a volume is mounted in that
+/// holds it (D1304).
 #[unsafe(no_mangle)]
 pub extern "system" fn GetVolumePathNameW(name: Ptr, out: Ptr, size: u32) -> u32 {
     let name = nt_types::wide(name);
@@ -314,17 +345,10 @@ pub extern "system" fn GetVolumePathNameW(name: Ptr, out: Ptr, size: u32) -> u32
     if size < 4 {
         return fail(err::FILENAME_EXCED_RANGE);
     }
-    let drive = match path_drive(name) {
-        Ok(d) => d,
-        Err(s) => {
-            base::nt_error(s);
-            return FALSE;
-        }
-    };
-    for (i, c) in [drive, b':' as u16, b'\\' as u16, 0].iter().enumerate() {
-        GuestPtr::<u16>::new(out).add(i).write(*c);
+    match volume_path(name) {
+        Ok(p) => dosdev::put_path(&p, out, size).map_or_else(fail, |()| TRUE),
+        Err(s) => bool_of(s),
     }
-    TRUE
 }
 
 /// `BOOL GetVolumePathNameA(...)`
@@ -338,48 +362,55 @@ pub extern "system" fn GetVolumePathNameA(name: Ptr, out: Ptr, size: u32) -> u32
     let Some(wide) = Wide::from_ansi(name) else {
         return fail(err::NOT_ENOUGH_MEMORY);
     };
-    let drive = match path_drive(wide.ptr()) {
-        Ok(d) => d,
-        Err(s) => {
-            base::nt_error(s);
-            return FALSE;
-        }
+    let path = match volume_path(wide.ptr()) {
+        Ok(p) => p,
+        Err(s) => return bool_of(s),
     };
-    for (i, c) in [drive as u8, b':', b'\\', 0].iter().enumerate() {
-        GuestPtr::<u8>::new(out).add(i).write(*c);
+    if base::to_ansi(path.as_ptr() as u64, path.len(), out, size as usize) >= size as usize {
+        return fail(err::FILENAME_EXCED_RANGE);
     }
     TRUE
 }
 
-/// Windows reports the boot volume for an unqualified path. Qualified
-/// C:/Z: paths follow their drive, including extended DOS spellings.
-fn path_drive(name: u64) -> Result<u16, u32> {
+/// Windows reports the boot volume for an unqualified path. A qualified path
+/// follows its drive, C:, Z: or one a program defined, including extended DOS
+/// spellings, and a volume's GUID path is its own.
+fn volume_path(name: u64) -> Result<Vec<u16, ProcessHeap>, u32> {
+    const NOT_FOUND: u32 = nt_types::NtStatus::OBJECT_PATH_NOT_FOUND.to_raw();
     if name == 0 {
         return Err(nt_types::NtStatus::OBJECT_NAME_INVALID.to_raw());
     }
     if read_u16(name) == 0 {
         return Err(0);
     } // empty path: FALSE, ERROR_SUCCESS
+    let copy = |p: &[u16]| {
+        let mut v = base::zeros::<u16>(p.len()).ok_or(nt_types::NtStatus::NO_MEMORY.to_raw())?;
+        v.copy_from_slice(p);
+        Ok(v)
+    };
     let second = GuestPtr::<u16>::new(name).add(1);
     let qualified =
         second.read() == b':' as u16 || (read_u16(name) == b'\\' as u16 && matches!(second.read(), 0x5c | 0x3f));
     if !qualified {
-        return Ok(b'C' as u16);
+        return copy(&[b'C'.into(), b':'.into(), b'\\'.into()]);
+    }
+    let given = ptr::units(name, ptr::wcslen(name));
+    if let Some(guid) = given.get(..rtl::volume::GUID_PATH_LEN)
+        && rtl::volume::drive_of_guid_path(guid.iter().copied()).is_some()
+    {
+        return copy(guid);
     }
     let path = NtPath::new(name)?;
-    if path.us.length < 12 {
-        return Err(nt_types::NtStatus::OBJECT_PATH_NOT_FOUND.to_raw());
+    // `\??\X:\...`
+    let nt = ptr::units(path.us.buffer.addr(), usize::from(path.us.length) / 2);
+    let Some([d, c, rest @ ..]) = nt.get(4..) else { return Err(NOT_FOUND) };
+    let letter = u8::try_from(*d).unwrap_or(0).to_ascii_uppercase();
+    let root = letter.is_ascii_uppercase() && *c == u16::from(b':') && matches!(rest, [] | [0x5c, ..]);
+    if !root || GetLogicalDrives() >> (letter - b'A') & 1 == 0 {
+        return Err(NOT_FOUND);
     }
-    let drive = read_u16(path.us.buffer.add(4).addr()) & !0x20;
-    if path.us.length >= 12 && matches!(drive, 0x43 | 0x5a) && read_u16(path.us.buffer.add(5).addr()) == b':' as u16 {
-        Ok(drive)
-    } else {
-        Err(nt_types::NtStatus::OBJECT_PATH_NOT_FOUND.to_raw())
-    }
+    dosdev::volume_path(&nt[4..]).ok_or(nt_types::NtStatus::NO_MEMORY.to_raw())
 }
-
-/// `ERROR_NOT_A_REPARSE_POINT`.
-const ERROR_NOT_A_REPARSE_POINT: u32 = 4390;
 
 /// The UTF-16 units of the NUL-terminated string at `s`, without the NUL.
 fn units(s: u64) -> impl Iterator<Item = u16> + Clone {
@@ -387,9 +418,9 @@ fn units(s: u64) -> impl Iterator<Item = u16> + Clone {
 }
 
 /// `BOOL GetVolumeNameForVolumeMountPointW(LPCWSTR lpszVolumeMountPoint, LPWSTR lpszVolumeName,
-/// DWORD cchBufferLength)` (D882): the volume GUID path of the C: or Z:
-/// volume (`rtl::volume`) for its root, `X:\` or `\\?\X:\`, or for the GUID
-/// path itself. minwine has no mounted folders, so an existing folder fails
+/// DWORD cchBufferLength)` (D882, D1304): the volume GUID path of the volume
+/// (`rtl::volume`) whose root is `X:\` or `\\?\X:\`, which is mounted in the
+/// folder, or whose GUID path it is itself. Another folder fails
 /// with `ERROR_NOT_A_REPARSE_POINT`, and a missing one with its open error.
 /// Learn requires the trailing backslash and gives no error codes; each
 /// code here is inferred: NULL `ERROR_INVALID_PARAMETER`, no trailing
@@ -397,87 +428,15 @@ fn units(s: u64) -> impl Iterator<Item = u16> + Clone {
 /// (as `GetVolumePathNameW`).
 #[unsafe(no_mangle)]
 pub extern "system" fn GetVolumeNameForVolumeMountPointW(mount: Ptr, out: Ptr, size: u32) -> u32 {
-    let mount = nt_types::wide(mount);
-    let out = nt_types::wide(out);
-    use rtl::volume::MountPoint;
-    if mount == 0 {
-        return fail(err::INVALID_PARAMETER);
-    }
-    let drive = match rtl::volume::mount_point(units(mount)) {
-        MountPoint::Volume(d) => d,
-        MountPoint::NoTrailingBackslash => return fail(err::INVALID_NAME),
-        MountPoint::Other => {
-            return match volume_handle(mount) {
-                Ok(h) => {
-                    base::close(h);
-                    fail(ERROR_NOT_A_REPARSE_POINT)
-                }
-                Err(s) => bool_of(s),
-            };
-        }
-    };
-    let path = rtl::volume::guid_path(drive);
-    if (size as usize) < path.len() + 1 {
-        return fail(err::FILENAME_EXCED_RANGE);
-    }
-    if out == 0 {
-        return fail(err::INVALID_PARAMETER);
-    }
-    for (i, &c) in path.iter().chain(&[0]).enumerate() {
-        GuestPtr::<u16>::new(out).add(i).write(c);
-    }
-    TRUE
-}
-
-/// The answer of `QueryDosDevice` for a name (`None`: NULL), written with
-/// `put(index, byte)`: the characters stored, both closing NULs included, 0
-/// with the last error set.
-fn dos_device(drive: Option<Option<u8>>, out: u64, size: u32, put: impl Fn(usize, u8)) -> u32 {
-    let list: &[u8] = match drive {
-        // Every name in the global directory that minwine has.
-        None => b"C:\0Z:\0",
-        Some(None) => return fail(err::FILE_NOT_FOUND),
-        Some(Some(d)) => rtl::volume::device(d),
-    };
-    // The NUL of the string (a list has its own), then the list's.
-    let n = list.len() + if drive.is_none() { 1 } else { 2 };
-    if out == 0 || (size as usize) < n {
-        return fail(err::INSUFFICIENT_BUFFER);
-    }
-    for i in 0..n {
-        put(i, list.get(i).copied().unwrap_or(0));
-    }
-    n as u32
-}
-
-/// `DWORD QueryDosDeviceW(LPCWSTR lpDeviceName, LPWSTR lpTargetPath, DWORD
-/// ucchMax)`: the device of `C:` or `Z:`, or with no name the drives' names.
-/// Learn: a short buffer is `ERROR_INSUFFICIENT_BUFFER`; an unknown name's
-/// `ERROR_FILE_NOT_FOUND` and the second closing NUL in the count are
-/// inferred. minwine lists no other DOS devices (`NUL`, `COM1`, `PIPE`).
-#[unsafe(no_mangle)]
-pub extern "system" fn QueryDosDeviceW(name: Ptr, out: Ptr, size: u32) -> u32 {
-    let (name, out) = (nt_types::wide(name), nt_types::wide(out));
-    let drive = (name != 0).then(|| rtl::volume::drive_of_device_name(units(name)));
-    dos_device(drive, out, size, |i, c| GuestPtr::<u16>::new(out).add(i).write(u16::from(c)))
-}
-
-/// `DWORD QueryDosDeviceA(LPCSTR lpDeviceName, LPSTR lpTargetPath, DWORD
-/// ucchMax)`: as [`QueryDosDeviceW`]; every name and target is ASCII.
-#[unsafe(no_mangle)]
-pub extern "system" fn QueryDosDeviceA(name: Ptr, out: Ptr, size: u32) -> u32 {
-    let (name, out) = (nt_types::wide(name), nt_types::wide(out));
-    let drive = (name != 0).then(|| {
-        let bytes = ptr::bytes(name, ptr::strlen(name));
-        rtl::volume::drive_of_device_name(bytes.iter().map(|&b| u16::from(b)))
-    });
-    dos_device(drive, out, size, |i, c| GuestPtr::<u8>::new(out).add(i).write(c))
+    let drive = dosdev::volume_at(nt_types::wide(mount));
+    let path = drive.map(rtl::volume::guid_path);
+    path.and_then(|p| dosdev::put_path(&p, nt_types::wide(out), size)).map_or_else(fail, |()| TRUE)
 }
 
 /// `BOOL GetVolumePathNamesForVolumeNameW(LPCWSTR lpszVolumeName, LPWCH lpszVolumePathNames,
-/// DWORD cchBufferLength, PDWORD lpcchReturnLength)` (D882): the C: or Z:
-/// volume's one drive path, `X:\`, as a double-NUL-terminated list of 5
-/// units. Learn: a short buffer fails with `ERROR_MORE_DATA` and the
+/// DWORD cchBufferLength, PDWORD lpcchReturnLength)` (D882, D1304): the C: or
+/// Z: volume's path, `X:\`, those of letters defined for the volume and the
+/// folders it is mounted in, as a double-NUL-terminated list. Learn: a short buffer fails with `ERROR_MORE_DATA` and the
 /// required size in `*lpcchReturnLength`; on success it receives the units
 /// copied. A short buffer keeps the whole strings that fit (Learn's "as
 /// much of the list as possible"; the cut is inferred). Inferred: NULL name
@@ -496,20 +455,13 @@ pub extern "system" fn GetVolumePathNamesForVolumeNameW(name: Ptr, out: Ptr, siz
         let form = rtl::volume::is_guid_path_form(units(name));
         return fail(if form { err::FILE_NOT_FOUND } else { err::INVALID_NAME });
     };
-    let list = rtl::volume::path_names(drive);
+    let Some(list) = dosdev::path_names(drive) else { return fail(err::NOT_ENOUGH_MEMORY) };
     let room = if out == 0 { 0 } else { size as usize };
     let fits = room >= list.len();
-    // Whole strings only: the path and its NUL, then the closing NUL.
-    let copied = if fits {
-        list.len()
-    } else if room >= list.len() - 1 {
-        list.len() - 1
-    } else {
-        0
-    };
-    for (i, &c) in list[..copied].iter().enumerate() {
-        GuestPtr::<u16>::new(out).add(i).write(c);
-    }
+    // Whole strings only: each path and its NUL, then the closing NUL.
+    let whole = |&i: &usize| i > 0 && list[i - 1] == 0;
+    let copied = if fits { list.len() } else { (0..=room).rev().find(whole).unwrap_or(0) };
+    ptr::copy(out, list.as_ptr() as u64, 2 * copied as u64);
     if ret != 0 {
         write_u32(ret, list.len() as u32);
     }
