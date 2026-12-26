@@ -1,0 +1,291 @@
+//! P10 (D1310): the mapping selectors of GDI_DC and the width, kerning and
+//! extent selectors of GDI_TEXT, and text in a path, through the gate's
+//! decoding. The font is the m11_b_p10_fonts case's own
+//! (tools/gdi/make_test_fonts.py --kern): at a 16-pixel em A is 11 pixels
+//! wide with its ink from 2 to 9, B 10, the space 4, and a missing character 8.
+use super::*;
+use guest_mem::GuestPtr;
+use nt_types::abi::{Abc, AbcFloat, KerningPair, LogFontW, Plain, Point, XForm};
+use nt_types::window::{self as op, WindowCall, WindowResult, gdi_dc as d, gdi_ext as x, gdi_ext::text as t, gdi_text};
+
+const FONT: &[u8] = include_bytes!("../../../../../tests/conformance/m11_b_p10_fonts/minwine-kern.ttf");
+const BAD: u64 = 16;
+
+struct Dc {
+    t: T,
+    hdc: u64,
+}
+
+impl Dc {
+    /// A memory DC with the font selected, 16 pixels high.
+    fn new(name: &str) -> Dc {
+        let t = T::new(name);
+        assert_eq!(lock(&t.rt.fonts).add_font(FONT.to_vec(), false), 1);
+        let mut f = LogFontW { height: -16, weight: 400, ..LogFontW::default() };
+        for (to, c) in f.face_name.iter_mut().zip("Minwine Kern".encode_utf16()) {
+            *to = c;
+        }
+        let hdc = {
+            let mut g = lock(&t.rt.gdi);
+            let hdc = g.create_compatible_dc(0, 1).unwrap();
+            let font = g.create_font(&f).unwrap();
+            g.select(hdc, font).unwrap();
+            hdc
+        };
+        Dc { t, hdc }
+    }
+
+    /// The bridge's value and Win32 error; the DC goes after the selector.
+    fn ask(&self, operation: u32, selector: u64, args: &[u64]) -> (u64, u32) {
+        self.on(self.hdc, operation, selector, args)
+    }
+
+    fn on(&self, hdc: u64, operation: u32, selector: u64, args: &[u64]) -> (u64, u32) {
+        let (at, out) = (self.t.page + 0x400, self.t.page + 0x500);
+        let mut call = WindowCall::default();
+        call.args[..2].copy_from_slice(&[selector, hdc]);
+        call.args[2..2 + args.len()].copy_from_slice(args);
+        self.t.mem.write_pod(GuestPtr::new(at), &call).unwrap();
+        let st = self.t.status(RawCall::new(Sysno::MinwineWindow, &[u64::from(operation), at, out]));
+        assert_eq!(st, NtStatus::SUCCESS);
+        let r = self.t.mem.read_pod(GuestPtr::<WindowResult>::new(out)).unwrap();
+        (r.value, r.error)
+    }
+
+    fn put<P: Plain>(&self, at: u64, v: &[P]) {
+        for (i, v) in v.iter().enumerate() {
+            self.t.mem.write_pod(GuestPtr::new(at + (i * P::SIZE) as u64), v).unwrap();
+        }
+    }
+
+    fn get<P: Plain>(&self, at: u64, n: usize) -> Vec<P> {
+        (0..n).map(|i| self.t.mem.read_pod(GuestPtr::<P>::new(at + (i * P::SIZE) as u64)).unwrap()).collect()
+    }
+
+    /// A unit is `h` by `v` pixels.
+    fn scale(&self, h: i32, v: i32) {
+        let mut g = lock(&self.t.rt.gdi);
+        let screen = gdi::objects::Display::plain(1024, 768, 60);
+        g.dc_state(self.hdc, gdi::objects::dc::state::MAP_MODE, Some(8), screen).unwrap();
+        g.dc_extent(self.hdc, false, gdi::objects::dc::Extent::Set(h, v)).unwrap();
+    }
+}
+
+#[test]
+fn p10_transforms_cross_the_bridge() {
+    let c = Dc::new("window-p10-transforms");
+    let at = c.t.page + 0x1000;
+    let twice = XForm { m11: 2.0, m12: 0.0, m21: 0.0, m22: 2.0, dx: 1.0, dy: -1.0 };
+    let one = XForm { m11: 1.0, m22: 1.0, dx: 0.0, dy: 0.0, ..twice };
+    c.scale(3, 3);
+    c.put(at, &[Point { x: 1, y: -2 }]);
+    assert_eq!(c.ask(op::GDI_DC, x::LP_TO_DP, &[at, 1]), (1, 0));
+    assert_eq!(c.get::<Point>(at, 1), [Point { x: 3, y: -6 }]);
+    assert_eq!(c.ask(op::GDI_DC, x::LP_TO_DP, &[0, 0]), (1, 0), "no points");
+    assert_eq!(c.ask(op::GDI_DC, x::LP_TO_DP, &[BAD, 1]), (0, 998));
+    assert_eq!(c.ask(op::GDI_DC, x::LP_TO_DP, &[at, u64::MAX]), (0, 87));
+    assert_eq!(c.on(0x1234, op::GDI_DC, x::LP_TO_DP, &[at, 1]), (0, 6));
+
+    c.put(at, &[twice]);
+    assert_eq!(c.ask(op::GDI_DC, x::MODIFY_WORLD, &[2, at]), (0, 0), "GM_COMPATIBLE");
+    let screen = gdi::objects::Display::plain(1024, 768, 60);
+    lock(&c.t.rt.gdi).dc_state(c.hdc, gdi::objects::dc::state::GRAPHICS_MODE, Some(2), screen).unwrap();
+    assert_eq!(c.ask(op::GDI_DC, x::MODIFY_WORLD, &[2, 0]), (0, 87));
+    assert_eq!(c.ask(op::GDI_DC, x::MODIFY_WORLD, &[2, BAD]), (0, 998));
+    assert_eq!(c.ask(op::GDI_DC, x::MODIFY_WORLD, &[3, at]), (1, 0));
+    assert_eq!(c.ask(op::GDI_DC, x::GET_TRANSFORM, &[x::WORLD_TO_PAGE, at + 64]), (1, 0));
+    assert_eq!(c.get::<XForm>(at + 64, 1), [twice]);
+    assert_eq!(c.ask(op::GDI_DC, x::GET_TRANSFORM, &[x::WORLD_TO_PAGE, BAD]), (0, 998));
+    assert_eq!(c.ask(op::GDI_DC, x::MODIFY_WORLD, &[1, BAD]), (1, 0), "the identity reads nothing");
+    assert_eq!(c.ask(op::GDI_DC, x::GET_TRANSFORM, &[x::WORLD_TO_PAGE, at + 64]), (1, 0));
+    assert_eq!(c.get::<XForm>(at + 64, 1), [one]);
+
+    // CombineTransform has no DC: its first slot is where the answer goes.
+    assert_eq!(c.on(at + 64, op::GDI_DC, x::COMBINE_XFORM, &[at, at]), (1, 0));
+    assert_eq!(c.get::<XForm>(at + 64, 1), [XForm { m11: 4.0, m22: 4.0, dx: 3.0, dy: -3.0, ..twice }]);
+    assert_eq!(c.on(BAD, op::GDI_DC, x::COMBINE_XFORM, &[at, at]), (0, 998));
+    assert_eq!(c.on(at, op::GDI_DC, x::COMBINE_XFORM, &[at, BAD]), (0, 998));
+}
+
+#[test]
+fn p10_widths_and_kerning_cross_the_bridge() {
+    let c = Dc::new("window-p10-widths");
+    let (at, codes) = (c.t.page + 0x1000, c.t.page + 0x1800);
+    let widths = |args: &[u64]| c.ask(op::GDI_TEXT, t::CHAR_WIDTHS, args);
+    assert_eq!(widths(&[u64::from(b'@'), 3, 0, at, 0]), (1, 0));
+    assert_eq!(c.get::<i32>(at, 3), [8, 11, 10]);
+    c.put(codes, &[2u16, 1, 0xFFFF]);
+    assert_eq!(widths(&[0, 3, codes, at, t::WIDTH_GLYPHS]), (1, 0));
+    assert_eq!(c.get::<i32>(at, 3), [11, 4, 0]);
+    assert_eq!(widths(&[u64::from(b'A'), 1, 0, at, t::WIDTH_ABC]), (1, 0));
+    assert_eq!(c.get::<Abc>(at, 1), [Abc { a: 2, b: 7, c: 2 }]);
+    assert_eq!(widths(&[u64::from(b'A'), 1, 0, at, t::WIDTH_ABC | t::WIDTH_FLOAT]), (1, 0));
+    assert_eq!(c.get::<AbcFloat>(at, 1), [AbcFloat { a: 2.0, b: 7.0, c: 2.0 }]);
+    // Three pixels to a unit: 30 pixels are 10 units.
+    c.scale(3, 3);
+    assert_eq!(widths(&[u64::from(b'B'), 1, 0, at, t::WIDTH_FLOAT]), (1, 0));
+    assert_eq!(c.get::<f32>(at, 1), [10.0]);
+    c.scale(1, 1);
+    assert_eq!(widths(&[0, 0, 0, BAD, 0]), (1, 0), "none asked for, none written");
+    assert_eq!(widths(&[u64::from(b'A'), 1, 0, BAD, 0]), (0, 998));
+    assert_eq!(widths(&[0, 1, BAD, at, 0]), (0, 998));
+    assert_eq!(widths(&[0xFFFF, 2, 0, at, 0]), (0, 87));
+    assert_eq!(widths(&[0, 0xFFFF_FFFF, 0, at, 0]), (0, 87));
+    assert_eq!(widths(&[0, 0xFFFF_FFFF, codes, at, 0]), (0, 87));
+    assert_eq!(c.on(0x1234, op::GDI_TEXT, t::CHAR_WIDTHS, &[65, 1, 0, at, 0]), (0, 6));
+
+    let kerning = |args: &[u64]| c.ask(op::GDI_TEXT, t::KERNING, args);
+    assert_eq!(kerning(&[0, 0]), (5, 0));
+    assert_eq!(kerning(&[4, at]), (0, 87));
+    assert_eq!(kerning(&[5, BAD]), (0, 998));
+    assert_eq!(kerning(&[9, at]), (5, 0));
+    assert_eq!(c.get::<KerningPair>(at, 5)[2], KerningPair { first: 0x41, second: 0x42, amount: -2 });
+    assert_eq!(c.on(0x1234, op::GDI_TEXT, t::KERNING, &[0, 0]), (0, 6));
+}
+
+#[test]
+fn p10_spacing_moves_text_and_its_extents() {
+    let c = Dc::new("window-p10-spacing");
+    let (at, text, glyphs) = (c.t.page + 0x1000, c.t.page + 0x1800, c.t.page + 0x1900);
+    c.put(text, &[0x41u16, 0x20, 0x41]);
+    c.put(glyphs, &[2u16, 1, 2]);
+    // The fit within 20 units, the ends, and the size.
+    let extents = |selector, from| {
+        let v = c.ask(op::GDI_TEXT, selector, &[from, 3, 20, at, at + 4, at + 16]);
+        assert_eq!(v, (1, 0));
+        c.get::<i32>(at, 6)
+    };
+    let value = |which, args: [u64; 3]| c.ask(op::GDI_DC, x::VALUE, &[which, args[0], args[1], args[2]]);
+    let both = |want: [i32; 6]| {
+        assert_eq!(extents(gdi_text::EXTENT, text), want);
+        assert_eq!(extents(t::EXTENT_GLYPHS, glyphs), want);
+    };
+    both([2, 11, 15, 26, 26, 18]);
+    assert_eq!(value(x::VALUE_CHAR_EXTRA, [1, 3, 0]), (d::OK, 0));
+    both([1, 14, 21, 35, 35, 18]);
+    // A unit of two pixels: twice the pixels, the same units.
+    c.scale(2, 2);
+    both([1, 14, 21, 35, 35, 18]);
+    c.scale(5, 2);
+    both([1, 14, 21, 35, 35, 18]);
+    c.scale(1, 1);
+    assert_eq!(value(x::VALUE_CHAR_EXTRA, [1, 0, 0]), (d::OK | 3, 0));
+    assert_eq!(value(x::VALUE_JUSTIFY, [1, 4, 1]), (d::OK | 1, 0));
+    both([2, 11, 19, 30, 30, 18]);
+    assert_eq!(value(x::VALUE_JUSTIFY, [0, 0, 0]), (0, 87), "it is only set");
+    assert_eq!(value(x::VALUE_JUSTIFY, [1, 0, 0]), (d::OK | 1, 0));
+    both([2, 11, 15, 26, 26, 18]);
+    let bad = |selector, args: &[u64]| c.ask(op::GDI_TEXT, selector, args);
+    assert_eq!(bad(t::EXTENT_GLYPHS, &[BAD, 1, 0, 0, 0, at]), (0, 998));
+    assert_eq!(bad(t::EXTENT_GLYPHS, &[glyphs, 1 << 40, 0, 0, 0, at]), (0, 87));
+    assert_eq!(bad(t::EXTENT_GLYPHS, &[glyphs, 1, 0, 0, 0, BAD]), (0, 998));
+    assert_eq!(c.on(0x1234, op::GDI_TEXT, t::EXTENT_GLYPHS, &[glyphs, 1, 0, 0, 0, at]), (0, 6));
+}
+
+/// A world transform is any six FLOATs that can be inverted, a font any
+/// height, a spacing any number: nothing a width, an extent, a kerning pair
+/// or text is made of may stop the host.
+#[test]
+fn p10_no_scale_height_or_spacing_overflows() {
+    let c = Dc::new("window-p10-scales");
+    let (at, text) = (c.t.page + 0x1000, c.t.page + 0x1800);
+    c.put(text, &[0x41u16, 0x20, 0x42, 0x20]);
+    let screen = gdi::objects::Display::plain(1024, 768, 60);
+    lock(&c.t.rt.gdi).dc_state(c.hdc, gdi::objects::dc::state::GRAPHICS_MODE, Some(2), screen).unwrap();
+    let sizes = [f32::NAN, f32::INFINITY, 1e-45, 1e-30, 1e-9, 0.01, 1.0, 1e4, 1e9, 1e30, f32::MAX];
+    let all = |what: &str| {
+        for flags in [0, t::WIDTH_FLOAT, t::WIDTH_ABC, t::WIDTH_ABC | t::WIDTH_FLOAT] {
+            let v = c.ask(op::GDI_TEXT, t::CHAR_WIDTHS, &[u64::from(b'A'), 2, 0, at, flags]);
+            assert_eq!(v, (1, 0), "{what} {flags}");
+        }
+        assert_eq!(c.ask(op::GDI_TEXT, t::KERNING, &[9, at]), (5, 0), "{what}");
+        for (selector, units) in [(gdi_text::EXTENT, text), (t::EXTENT_GLYPHS, text)] {
+            assert_eq!(c.ask(op::GDI_TEXT, selector, &[units, 4, 20, at, at + 4, at + 32]), (1, 0), "{what}");
+        }
+    };
+    for v in sizes.into_iter().chain(sizes.map(|v| -v)) {
+        for m in [(v, v), (v, 1.0), (1.0, v)] {
+            let m = XForm { m11: m.0, m12: 0.0, m21: 0.0, m22: m.1, dx: v, dy: -v };
+            c.put(at, &[m]);
+            // One that is refused leaves the last one there.
+            c.ask(op::GDI_DC, x::MODIFY_WORLD, &[1, 0]);
+            c.ask(op::GDI_DC, x::MODIFY_WORLD, &[3, at]);
+            for path in [false, true] {
+                if path {
+                    lock(&c.t.rt.gdi).begin_path(c.hdc).unwrap();
+                }
+                let v = c.ask(op::GDI_TEXT, gdi_text::OUT, &[1, 2, 0, 0, text, 4, 0]);
+                assert!(v == (1, 0) || (v == (0, 8) && !path), "{m:?} {path} {v:?}");
+            }
+            lock(&c.t.rt.gdi).abort_path(c.hdc).unwrap();
+            for extra in [0i32, 7, i32::MIN, i32::MAX] {
+                let raw = extra as i64 as u64;
+                c.ask(op::GDI_DC, x::VALUE, &[x::VALUE_CHAR_EXTRA, 1, raw]);
+                for breaks in [1i32, -1, i32::MIN, i32::MAX] {
+                    c.ask(op::GDI_DC, x::VALUE, &[x::VALUE_JUSTIFY, 1, raw, breaks as i64 as u64]);
+                    all(&format!("{m:?} {extra} {breaks}"));
+                }
+            }
+        }
+    }
+    c.ask(op::GDI_DC, x::MODIFY_WORLD, &[1, 0]);
+    for height in [i32::MIN, -i32::MAX, -(1 << 24), -5000, -1, 0, 1, 1 << 24, i32::MAX] {
+        let lf = LogFontW { height, weight: 400, ..LogFontW::default() };
+        let mut g = lock(&c.t.rt.gdi);
+        let font = g.create_font(&lf).unwrap();
+        g.select(c.hdc, font).unwrap();
+        drop(g);
+        assert_eq!(c.ask(op::GDI_TEXT, gdi_text::METRICS, &[at, 0]), (1, 0), "{height}");
+        let v = c.ask(op::GDI_TEXT, gdi_text::EXTENT, &[text, 4, 20, at, at + 4, at + 32]);
+        assert_eq!(v, (1, 0), "{height}");
+        for path in [false, true] {
+            if path {
+                lock(&c.t.rt.gdi).begin_path(c.hdc).unwrap();
+            }
+            let v = c.ask(op::GDI_TEXT, gdi_text::OUT, &[1, 2, 0, 0, text, 1, 0]);
+            // A glyph is one mask, so its size has an end; an outline's has none.
+            let drawn = path || height.unsigned_abs() <= 1 << 14;
+            assert_eq!(v, if drawn { (1, 0) } else { (0, 8) }, "{height} {path}");
+        }
+        lock(&c.t.rt.gdi).abort_path(c.hdc).unwrap();
+        for flags in [0, t::WIDTH_FLOAT, t::WIDTH_ABC, t::WIDTH_ABC | t::WIDTH_FLOAT] {
+            let v = c.ask(op::GDI_TEXT, t::CHAR_WIDTHS, &[u64::from(b'A'), 2, 0, at, flags]);
+            assert_eq!(v, (1, 0), "{height} {flags}");
+        }
+    }
+}
+
+/// Text in an open path: its outlines, each after its cell when the
+/// background is OPAQUE; at lpDx's advances; as large as a unit is.
+#[test]
+fn p10_text_in_a_path_is_its_outlines() {
+    let c = Dc::new("window-p10-text-path");
+    let (units, dx) = (c.t.page + 0x1800, c.t.page + 0x1900);
+    c.put(units, &[0x41u16, 0x41]);
+    c.put(dx, &[20i32, 20]);
+    let path = |mode: u32, options: u64, n: u64, dx: u64| {
+        {
+            let mut g = lock(&c.t.rt.gdi);
+            g.text_state(c.hdc, gdi::objects::text::state::BK_MODE, Some(mode)).unwrap();
+            g.begin_path(c.hdc).unwrap();
+        }
+        let v = c.ask(op::GDI_TEXT, gdi_text::OUT, &[1, 2, options, 0, units, n, dx]);
+        let mut g = lock(&c.t.rt.gdi);
+        g.end_path(c.hdc).unwrap();
+        (v, g.path_points(c.hdc).unwrap().0)
+    };
+    let a = |x: i32| [(x + 2, 16), (x + 2, 6), (x + 9, 6), (x + 9, 16)];
+    assert_eq!(path(1, 0, 2, 0), ((1, 0), [a(1), a(12)].concat()));
+    assert_eq!(path(1, 0, 2, dx), ((1, 0), [a(1), a(21)].concat()));
+    let cell = [(1, 2), (12, 2), (12, 20), (1, 20)];
+    assert_eq!(path(2, 0, 1, 0), ((1, 0), [cell, a(1)].concat()));
+    assert_eq!(path(1, 0, 0, 0), ((1, 0), vec![]));
+    // Advances no device has end where its coordinates do.
+    c.put(dx, &[i32::MAX, i32::MAX]);
+    assert_eq!(path(1, 0, 2, dx).1[4], (1 + 2 + text::MAX_PEN, 16));
+    c.put(dx, &[20i32, 20]);
+    assert_eq!(path(1, 0x10, 1, 0), ((0, 50), vec![]), "ETO_GLYPH_INDEX");
+    // Three pixels to a unit across, two down: the same in logical units.
+    c.scale(3, 2);
+    assert_eq!(path(1, 0, 2, dx), ((1, 0), [a(1), a(21)].concat()));
+}
