@@ -546,7 +546,7 @@ fn read_tbbutton(at: At, p: GuestPtr<TbButton>, ansi: bool) {
 /// The stride of a program's TBBUTTON array (TB_BUTTONSTRUCTSIZE).
 fn struct_size(b: Block) -> u64 {
     match get!(b, button_struct) {
-        0 => 32,
+        0 => size_of::<TbButton>() as u64,
         n => n,
     }
 }

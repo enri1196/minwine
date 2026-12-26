@@ -138,8 +138,8 @@ pub(crate) const DT_END_ELLIPSIS: u32 = 0x8000;
 
 pub(crate) const TRANSPARENT: i32 = 1;
 
-/// `LPSTR_TEXTCALLBACK`.
-pub(crate) const TEXT_CALLBACK: u64 = u64::MAX;
+/// `LPSTR_TEXTCALLBACK`, -1 as an address of the program's width widens (D1347).
+pub(crate) const TEXT_CALLBACK: u64 = nt_types::wide(nt_types::narrow(u64::MAX));
 
 // ------------------------------------------------------------ the block
 

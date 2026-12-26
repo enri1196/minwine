@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-1247 entries: 1234 active, 13 superseded.
+1248 entries: 1235 active, 13 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -1272,5 +1272,6 @@ is in `claude.md`, section "Decisions".
 | D1344 | M11: comdlg32 is typed, and its dialogs have methods | active | M11 | — | — | [D1344-m11-comdlg32-is-typed-and-its-dialogs-have-methods.md](D1344-m11-comdlg32-is-typed-and-its-dialogs-have-methods.md) |
 | D1345 | M11: a message's answer is read at the program's width | active | M11 | — | — | [D1345-m11-a-messages-answer-is-read-at-the-programs-width.md](D1345-m11-a-messages-answer-is-read-at-the-programs-width.md) |
 | D1346 | M11: comdlg32 holds an event sink while it calls it | active | M11 | — | — | [D1346-m11-comdlg32-holds-an-event-sink-while-it-calls-it.md](D1346-m11-comdlg32-holds-an-event-sink-while-it-calls-it.md) |
+| D1347 | M11: comctl32 knows a callback text in a 32-bit program | active | M11 | — | — | [D1347-m11-comctl32-knows-a-callback-text-in-a-32-bit-program.md](D1347-m11-comctl32-knows-a-callback-text-in-a-32-bit-program.md) |
 
 <!-- index:end -->
