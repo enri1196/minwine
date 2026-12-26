@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-12
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1304
 - **Superseded by:** —
 
 **Decision.** kernelbase exports `ReOpenFile`, `CreateSymbolicLinkW` and

@@ -465,7 +465,7 @@ kernelbase.dll GetVersionExA                                tested   tests=confo
 kernelbase.dll GetVersionExW                                tested   tests=conformance:k32_more,rtl::version
 kernelbase.dll GetVolumeInformationA                        implemented
 kernelbase.dll GetVolumeInformationByHandleW                implemented
-kernelbase.dll GetVolumeInformationW                        tested   tests=conformance:k32_more
+kernelbase.dll GetVolumeInformationW                        tested   tests=conformance:k32_more,conformance:m11_b_p07_volumes,conformance:m11_b_p07_wow64_volumes   # with the label SetVolumeLabel gave (D1304)
 kernelbase.dll GetVolumePathNameA                           tested   tests=conformance:prefix_namespace
 kernelbase.dll GetVolumePathNameW                           tested   tests=conformance:k32_more,conformance:prefix_namespace
 kernelbase.dll GetWindowsDirectoryA                         tested   tests=conformance:k32_more,rtl::path
@@ -5993,8 +5993,8 @@ msvcp140.dll ?xsgetn@?$basic_streambuf@_WU?$char_traits@_W@std@@@std@@MEAA_JPEA_
 msvcp140.dll ?xsputn@?$basic_streambuf@_WU?$char_traits@_W@std@@@std@@MEAA_JPEB_W_J@Z tested   tests=conformance:m11_msvcp_clair_gaps   # basic_streambuf<wchar_t>, the base class behaviour (D906)
 # M11 (D882): the volume GUID paths of the C: and Z: volumes, each GUID
 # derived from its drive letter (rtl::volume).
-kernelbase.dll GetVolumeNameForVolumeMountPointW   partial  tests=conformance:m11_volume_names,rtl::volume   # \\?\Volume{GUID}\ of C: or Z: for X:\, \\?\X:\ or the GUID path (D882); no mounted folders: an existing folder ERROR_NOT_A_REPARSE_POINT, a missing one its open error; Learn gives no codes: NULL ERROR_INVALID_PARAMETER, no trailing backslash ERROR_INVALID_NAME, under 50 units ERROR_FILENAME_EXCED_RANGE (all inferred) (D882)
-kernelbase.dll GetVolumePathNamesForVolumeNameW    partial  tests=conformance:m11_volume_names,rtl::volume   # the volume's one drive path, X:\, as a double-NUL list of 5 units; short buffer ERROR_MORE_DATA and the size needed, success the units copied (Learn); whole strings kept in a short buffer, unknown GUID ERROR_FILE_NOT_FOUND, other string ERROR_INVALID_NAME, NULL ERROR_INVALID_PARAMETER (inferred) (D882)
+kernelbase.dll GetVolumeNameForVolumeMountPointW   tested   tests=conformance:m11_volume_names,rtl::volume,conformance:m11_b_p07_volumes,conformance:m11_b_p07_wow64_volumes   # \\?\Volume{GUID}\ of C: or Z: for X:\, \\?\X:\ or the GUID path (D882); a mounted folder's volume (D1304); another folder ERROR_NOT_A_REPARSE_POINT, a missing one its open error; Learn gives no codes: NULL ERROR_INVALID_PARAMETER, no trailing backslash ERROR_INVALID_NAME, under 50 units ERROR_FILENAME_EXCED_RANGE (all inferred) (D882)
+kernelbase.dll GetVolumePathNamesForVolumeNameW    tested   tests=conformance:m11_volume_names,rtl::volume,conformance:m11_b_p07_volumes,conformance:m11_b_p07_wow64_volumes   # the volume's drive paths and mounted folders (D1304) as a double-NUL list; short buffer ERROR_MORE_DATA and the size needed, success the units copied (Learn); whole strings kept in a short buffer, unknown GUID ERROR_FILE_NOT_FOUND, other string ERROR_INVALID_NAME, NULL ERROR_INVALID_PARAMETER (inferred) (D882)
 # M11 (D891): native run r2 49664228817 of m11_os_twins_probe2 settles the
 # last three OS-mode twins.
 ucrtbase.dll _o__set_abort_behavior                  tested   tests=conformance:m11_os_twins   # alias (D891): one abort behaviour for both states (r2 abort-*, child-*abort-*); as _set_abort_behavior
@@ -9309,8 +9309,8 @@ msvcrt.dll atan2                                     tested   tests=conformance:
 msvcrt.dll fmod                                      tested   tests=conformance:m11_old_setup,conformance:m11_wow64_old_setup   # over crates/crt, with msvcrt's errno (D1196)
 msvcrt.dll _snprintf                                 partial  tests=conformance:m11_old_setup,conformance:m11_wow64_old_setup,conformance:m11_msvcrt_d3dx,conformance:m11_wow64_msvcrt_d3dx   # as _vsnprintf (D1196)
 msvcrt.dll wctomb                                    tested   tests=conformance:m11_old_setup,conformance:m11_wow64_old_setup   # msvcrt's LC_CTYPE (D1196)
-kernelbase.dll QueryDosDeviceA                       partial  tests=conformance:m11_old_setup,conformance:m11_wow64_old_setup   # C: and Z:, no other device name (D1196)
-kernelbase.dll QueryDosDeviceW                       partial  tests=conformance:m11_old_setup,conformance:m11_wow64_old_setup   # C: and Z:, no other device name (D1196)
+kernelbase.dll QueryDosDeviceA                       tested   tests=conformance:m11_old_setup,conformance:m11_wow64_old_setup,conformance:m11_b_p07_dosdev,conformance:m11_b_p07_wow64_dosdev   # C:, Z:, the volumes, minwine's own names and those programs define (D1196, D1304)
+kernelbase.dll QueryDosDeviceW                       tested   tests=conformance:m11_old_setup,conformance:m11_wow64_old_setup,conformance:m11_b_p07_dosdev,conformance:m11_b_p07_wow64_dosdev   # C:, Z:, the volumes, minwine's own names and those programs define (D1196, D1304)
 oleaut32.dll VarBstrCat                              tested   tests=conformance:m11_old_setup,conformance:m11_wow64_old_setup   # D1196
 oleaut32.dll VarBstrCmp                              tested   tests=conformance:m11_old_setup,conformance:m11_wow64_old_setup   # CompareString's order; by code units for LCID 0 (inferred, D1196)
 secur32.dll GetComputerObjectNameW                   partial  tests=conformance:m11_old_setup,conformance:m11_wow64_old_setup   # a computer in no domain: ERROR_CANT_ACCESS_DOMAIN_INFO (inferred, D1196)
@@ -9447,3 +9447,41 @@ kernel32.dll LZRead                                   tested   tests=conformance
 kernel32.dll LZSeek                                   tested   tests=conformance:m11_b_p07_lz,conformance:m11_b_p07_wow64_lz,rtl::szdd   # D1304
 kernel32.dll LZStart                                  tested   tests=conformance:m11_b_p07_lz,conformance:m11_b_p07_wow64_lz,rtl::szdd   # D1304
 kernel32.dll LZOpenFileW                              partial  tests=conformance:m11_b_p07_lz,conformance:m11_b_p07_wow64_lz,rtl::szdd   # D1304: a name the ANSI code page lacks is LZERROR_BADINHANDLE
+kernelbase.dll DefineDosDeviceW                         partial  tests=conformance:m11_b_p07_dosdev,conformance:m11_b_p07_wow64_dosdev,nt_layer::tests::m11_p07   # D1304: for the whole prefix; no WM_SETTINGCHANGE broadcast; minwine's own names, C: and Z: cannot be changed
+kernel32.dll DefineDosDeviceA                         partial  tests=conformance:m11_b_p07_dosdev,conformance:m11_b_p07_wow64_dosdev   # D1304: as DefineDosDeviceW
+kernelbase.dll FindFirstVolumeW                         tested   tests=conformance:m11_b_p07_volumes,conformance:m11_b_p07_wow64_volumes   # D1304: C: and Z:
+kernelbase.dll FindNextVolumeW                          tested   tests=conformance:m11_b_p07_volumes,conformance:m11_b_p07_wow64_volumes   # D1304: C: and Z:
+kernelbase.dll FindVolumeClose                          tested   tests=conformance:m11_b_p07_volumes,conformance:m11_b_p07_wow64_volumes   # D1304: C: and Z:
+kernelbase.dll DeleteVolumeMountPointW                  tested   tests=conformance:m11_b_p07_volumes,conformance:m11_b_p07_wow64_volumes   # D1304: mounted folders of C:
+kernelbase.dll GetDiskSpaceInformationW                 partial  tests=conformance:m11_b_p07_volumes,conformance:m11_b_p07_wow64_volumes   # D1304: the host file system's numbers; what is the storage pool's is 0
+kernelbase.dll GetDiskSpaceInformationA                 partial  tests=conformance:m11_b_p07_volumes,conformance:m11_b_p07_wow64_volumes   # D1304: the host file system's numbers; what is the storage pool's is 0
+kernelbase.dll FindFirstFileNameW                       partial  tests=conformance:m11_b_p07_filenames,conformance:m11_b_p07_wow64_filenames,nt_layer::tests::m11_p07   # D1304: of a file of Z: only the names in its directory
+kernelbase.dll FindNextFileNameW                        partial  tests=conformance:m11_b_p07_filenames,conformance:m11_b_p07_wow64_filenames,nt_layer::tests::m11_p07   # D1304: of a file of Z: only the names in its directory
+kernelbase.dll ReplaceFile                              tested   tests=conformance:m11_b_p07_filenames,conformance:m11_b_p07_wow64_filenames   # D1304: ReplaceFileW (inferred)
+kernel32.dll FindFirstVolumeA                         tested   tests=conformance:m11_b_p07_volumes,conformance:m11_b_p07_wow64_volumes   # D1304
+kernel32.dll FindNextVolumeA                          tested   tests=conformance:m11_b_p07_volumes,conformance:m11_b_p07_wow64_volumes   # D1304
+kernel32.dll DeleteVolumeMountPointA                  tested   tests=conformance:m11_b_p07_volumes,conformance:m11_b_p07_wow64_volumes   # D1304
+kernel32.dll GetVolumeNameForVolumeMountPointA        tested   tests=conformance:m11_b_p07_volumes,conformance:m11_b_p07_wow64_volumes   # D1304
+kernel32.dll GetVolumePathNamesForVolumeNameA         tested   tests=conformance:m11_b_p07_volumes,conformance:m11_b_p07_wow64_volumes   # D1304
+kernel32.dll FindFirstVolumeMountPointA               tested   tests=conformance:m11_b_p07_volumes,conformance:m11_b_p07_wow64_volumes   # D1304
+kernel32.dll FindFirstVolumeMountPointW               tested   tests=conformance:m11_b_p07_volumes,conformance:m11_b_p07_wow64_volumes   # D1304
+kernel32.dll FindNextVolumeMountPointA                tested   tests=conformance:m11_b_p07_volumes,conformance:m11_b_p07_wow64_volumes   # D1304
+kernel32.dll FindNextVolumeMountPointW                tested   tests=conformance:m11_b_p07_volumes,conformance:m11_b_p07_wow64_volumes   # D1304
+kernel32.dll FindVolumeMountPointClose                tested   tests=conformance:m11_b_p07_volumes,conformance:m11_b_p07_wow64_volumes   # D1304
+kernel32.dll SetVolumeLabelA                          tested   tests=conformance:m11_b_p07_volumes,conformance:m11_b_p07_wow64_volumes   # D1304
+kernel32.dll SetVolumeLabelW                          tested   tests=conformance:m11_b_p07_volumes,conformance:m11_b_p07_wow64_volumes   # D1304
+kernel32.dll SetVolumeMountPointA                     partial  tests=conformance:m11_b_p07_volumes,conformance:m11_b_p07_wow64_volumes   # D1304: folders of C: only, and no other drive letters
+kernel32.dll SetVolumeMountPointW                     partial  tests=conformance:m11_b_p07_volumes,conformance:m11_b_p07_wow64_volumes   # D1304: folders of C: only, and no other drive letters
+kernel32.dll AreShortNamesEnabled                     tested   tests=conformance:m11_b_p07_filenames,conformance:m11_b_p07_wow64_filenames   # D1304: no short names
+kernel32.dll SetFileShortNameA                        tested   tests=conformance:m11_b_p07_filenames,conformance:m11_b_p07_wow64_filenames   # D1304: no short names
+kernel32.dll SetFileShortNameW                        tested   tests=conformance:m11_b_p07_filenames,conformance:m11_b_p07_wow64_filenames   # D1304: no short names
+kernel32.dll CheckNameLegalDOS8Dot3A                  tested   tests=conformance:m11_b_p07_filenames,conformance:m11_b_p07_wow64_filenames   # D1304: over RtlIsNameLegalDOS8Dot3
+kernel32.dll CheckNameLegalDOS8Dot3W                  tested   tests=conformance:m11_b_p07_filenames,conformance:m11_b_p07_wow64_filenames   # D1304: over RtlIsNameLegalDOS8Dot3
+kernel32.dll GetFileBandwidthReservation              partial  tests=conformance:m11_b_p07_filenames,conformance:m11_b_p07_wow64_filenames   # D1304: no driver keeps reservations: ERROR_INVALID_FUNCTION
+kernel32.dll SetFileBandwidthReservation              partial  tests=conformance:m11_b_p07_filenames,conformance:m11_b_p07_wow64_filenames   # D1304: no driver keeps reservations: ERROR_INVALID_FUNCTION
+kernel32.dll BackupRead                               partial  tests=conformance:m11_b_p07_backup,conformance:m11_b_p07_wow64_backup,rtl::backup   # D1304: no named streams, object identifiers or audit lists; sparse files are read as plain data
+kernel32.dll BackupWrite                              partial  tests=conformance:m11_b_p07_backup,conformance:m11_b_p07_wow64_backup,rtl::backup   # D1304: no named streams, object identifiers or audit lists; sparse files are read as plain data
+kernel32.dll BackupSeek                               tested   tests=conformance:m11_b_p07_backup,conformance:m11_b_p07_wow64_backup,rtl::backup   # D1304
+ntdll.dll NtSetVolumeInformationFile               partial  tests=conformance:m11_b_p07_volumes,conformance:m11_b_p07_wow64_volumes,nt_layer::tests::m11_p07   # D1304: a volume's label, kept in the prefix; no other class
+ntdll.dll ZwSetVolumeInformationFile               partial  tests=conformance:m11_b_p07_volumes,conformance:m11_b_p07_wow64_volumes,nt_layer::tests::m11_p07   # (alias of NtSetVolumeInformationFile)
+ntdll.dll minwine_dos_devices                      partial  tests=conformance:m11_b_p07_dosdev,conformance:m11_b_p07_wow64_dosdev,nt_layer::tests::m11_p07   # private (D1304): the DOS device names programs define and the mounted folders, for kernelbase and kernel32

@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-24
 - **Milestone:** M11
-- **Amended by:** D1323
+- **Amended by:** D1323, D1304
 - **Superseded by:** —
 
 **Decision.** comctl32 has the `SysAnimate32` control, and msvcrt, user32,

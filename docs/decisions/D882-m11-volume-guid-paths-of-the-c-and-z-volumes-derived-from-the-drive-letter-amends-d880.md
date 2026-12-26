@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-14
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1304
 - **Superseded by:** —
 
 C: and Z: (D97) are two volumes. Each has one volume GUID path,
