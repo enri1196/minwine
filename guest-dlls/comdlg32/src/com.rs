@@ -211,13 +211,19 @@ impl Part for IOleWindow {
     const AT: u64 = core::mem::offset_of!(FileDialog, window) as u64;
 }
 
-/// An event sink `Advise` took, with a reference to each of its interfaces,
-/// which are released when this is dropped.
+/// An event sink that `Advise` took, or one that is being called: it has a
+/// reference to each of the sink's interfaces, released when this is dropped.
 struct Sink {
     cookie: u32,
     events: GuestPtr<IFileDialogEvents>,
     /// NULL when it has none.
     controls: GuestPtr<IFileDialogControlEvents>,
+}
+
+impl Sink {
+    fn has_controls(&self) -> bool {
+        !self.controls.is_null()
+    }
 }
 
 impl Drop for Sink {
@@ -1199,9 +1205,6 @@ impl DialogRef {
 
 // ------------------------------------------------------------ events
 
-/// The interfaces of a [`Sink`], for the calls of one event.
-type Heard = (GuestPtr<IFileDialogEvents>, GuestPtr<IFileDialogControlEvents>);
-
 impl DialogRef {
     /// The engine's event, as the COM dialog's host: the program's sinks
     /// hear of it.
@@ -1210,11 +1213,12 @@ impl DialogRef {
         // OnFolderChange comes before InitDone), so GetWindow answers in it.
         let sinks = self.with(|s| {
             s.window = Some(window);
-            s.sinks.each_ref().map(|x| x.as_ref().map(|x| (x.events, x.controls)))
+            s.sinks.each_ref().map(|x| x.as_ref().map(|x| x.cookie))
         });
         let Ok(sinks) = sinks else { return 0 };
-        let mut events = sinks.iter().flatten().map(|s: &Heard| s.0);
-        let controls = sinks.iter().flatten().map(|s: &Heard| s.1).filter(|c| !c.is_null());
+        // Each sink is found as its turn comes, and held while it is called: a
+        // program's method may Unadvise any of them (D1346).
+        let mut events = sinks.into_iter().flatten().filter_map(|cookie| self.sink(cookie));
         let (dialog, customize) = (self.interface::<IFileDialog>(), self.interface::<IFileDialogCustomize>());
         match e {
             Event::FolderChanging(to) => {
@@ -1223,23 +1227,23 @@ impl DialogRef {
                 }
                 let Ok(item) = PathItem::new(to) else { return 0 };
                 let failed = |h: u32| h & 0x8000_0000 != 0;
-                return u32::from(events.any(|s| failed(s.on_folder_changing(dialog, item.interface()))));
+                return u32::from(events.any(|s| failed(s.events.on_folder_changing(dialog, item.interface()))));
             }
             Event::FolderChange => events.for_each(|s| {
-                s.on_folder_change(dialog);
+                s.events.on_folder_change(dialog);
             }),
             Event::SelChange => events.for_each(|s| {
-                s.on_selection_change(dialog);
+                s.events.on_selection_change(dialog);
             }),
             Event::TypeChange(i) => {
                 let _ = self.set(|st| st.filter = i);
                 events.for_each(|s| {
-                    s.on_type_change(dialog);
+                    s.events.on_type_change(dialog);
                 });
             }
             Event::FileOk(o) => {
                 let _ = self.set(|st| st.result = Some(o.clone()));
-                if events.any(|s| s.on_file_ok(dialog) != S_OK) {
+                if events.any(|s| s.events.on_file_ok(dialog) != S_OK) {
                     let _ = self.set(|st| st.result = None);
                     return 1;
                 }
@@ -1248,27 +1252,40 @@ impl DialogRef {
                 let Some(s) = events.next() else { return 0 };
                 let Ok(item) = PathItem::new(path) else { return 0 };
                 let mut response = 0u32;
-                let r = s.on_overwrite(dialog, item.interface(), GuestPtr::of(&mut response));
+                let r = s.events.on_overwrite(dialog, item.interface(), GuestPtr::of(&mut response));
                 return if r == S_OK { response.min(2) } else { 0 };
             }
-            Event::Button(id) => controls.for_each(|s| {
-                s.on_button_clicked(customize, id);
+            Event::Button(id) => events.filter(Sink::has_controls).for_each(|s| {
+                s.controls.on_button_clicked(customize, id);
             }),
             Event::Check(id, on) => {
                 self.update(id, |c| c.checked = on);
-                controls.for_each(|s| {
-                    s.on_check_button_toggled(customize, id, u32::from(on));
+                events.filter(Sink::has_controls).for_each(|s| {
+                    s.controls.on_check_button_toggled(customize, id, u32::from(on));
                 });
             }
             Event::ItemSelected(id, item) => {
                 self.update(id, |c| c.selected = Some(item));
-                controls.for_each(|s| {
-                    s.on_item_selected(customize, id, item);
+                events.filter(Sink::has_controls).for_each(|s| {
+                    s.controls.on_item_selected(customize, id, item);
                 });
             }
             Event::InitDone | Event::Help => {}
         }
         0
+    }
+
+    /// The sink of `cookie` with a reference of its own, while the dialog has it.
+    fn sink(self, cookie: u32) -> Option<Sink> {
+        let found = |s: &mut State| {
+            let sink = s.sinks.iter().flatten().find(|x| x.cookie == cookie)?;
+            Some((sink.events, sink.controls))
+        };
+        let (events, controls) = self.with(found).ok()??;
+        // Still the dialog's: nothing of the program's ran since.
+        events.add_ref();
+        controls.add_ref();
+        Some(Sink { cookie, events, controls })
     }
 
     /// The user changed the program's control `id`: `change` what is known of

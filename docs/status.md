@@ -2257,6 +2257,10 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   This PC, its drives and folders, with the program's callback and root, a
   name box and "Make New Folder". `SHParseDisplayName` and
   `ILCreateFromPath`. Cases `m11_browse` and `m11_wow64_browse`.
+- File dialogs (M11, D1345, D1346): choosing a file in the list of an Open or
+  Save dialog no longer ends a 32-bit program, and an event sink may remove
+  itself or another one during an event. Cases `m11_dialog_events` and
+  `m11_wow64_dialog_events`.
 - 32-bit programs, sockets and the small system DLLs (M11, D1146): ws2_32,
   wsock32, iphlpapi, psapi, powrprof, userenv, wtsapi32, secur32, ncrypt,
   imagehlp, cfgmgr32 and cryptsp, each with what its 64-bit build has. Cases

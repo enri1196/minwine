@@ -1,0 +1,8 @@
+# M11, D1345 and D1346, self-checking (tests/guest-progs/m11_dialog_events.c):
+# files chosen in the list of GetOpenFileNameW, and event sinks that a file
+# dialog's Unadvise removes during an event. No goldens: it must exit 0 (D49).
+exe = m11_dialog_events.exe
+since = M11
+oracle = no
+profiles = nested-wayland physical-desktop
+timeout-seconds = 60

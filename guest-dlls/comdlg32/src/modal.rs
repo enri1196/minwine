@@ -138,8 +138,9 @@ pub fn run<T: Modal>(tpl: &Tpl, owner: Hwnd, state: T) -> (End, T) {
     let b = Box::new_in(RefCell::new(state), ProcessHeap::new());
     let (raw, heap) = Box::into_raw_with_allocator(b);
     let state = LParam::at(GuestPtr::<RefCell<T>>::new(raw as u64));
-    let end = match k::DialogBoxIndirectParamW(HModule::NULL, tpl.ptr(), owner, DlgProc::ours(dialog_proc::<T>), state)
-    {
+    let proc = DlgProc::ours(dialog_proc::<T>);
+    // The result has the program's width: a 32-bit -1 is -1 here (D1345).
+    let end = match nt_types::wide_s(k::DialogBoxIndirectParamW(HModule::NULL, tpl.ptr(), owner, proc, state)) as i64 {
         -1 => End::Failed,
         1 => End::Accepted,
         _ => End::Cancelled,

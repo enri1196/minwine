@@ -47,7 +47,7 @@ guest_common::imports! { "minwine_user32", raw_user32;
     fn DialogBoxIndirectParamW(
         inst: (crate::handle::HModule), tpl: (crate::ptr::GuestPtr<nt_types::abi::DlgTemplate>),
         owner: (crate::handle::Hwnd), proc: (crate::modal::DlgProc), param: (guest_common::message::LParam),
-    ) -> i64;
+    ) -> nt_types::SPtr;
     fn CreateDialogIndirectParamW(
         inst: (crate::handle::HModule), tpl: (crate::ptr::GuestPtr<nt_types::abi::DlgTemplate>),
         owner: (crate::handle::Hwnd), proc: (crate::modal::DlgProc), param: (guest_common::message::LParam),
@@ -57,7 +57,7 @@ guest_common::imports! { "minwine_user32", raw_user32;
     fn SendMessageW(
         hwnd: (crate::handle::Hwnd), msg: u32, wp: (guest_common::message::WParam),
         lp: (guest_common::message::LParam),
-    ) -> i64;
+    ) -> nt_types::SPtr;
     fn SetWindowTextW(hwnd: (crate::handle::Hwnd), text: (crate::ptr::GuestPtr<u16>)) -> u32;
     fn GetWindowTextW(hwnd: (crate::handle::Hwnd), buf: (crate::ptr::GuestPtr<u16>), len: i32) -> i32;
     fn GetWindowTextLengthW(hwnd: (crate::handle::Hwnd)) -> i32;

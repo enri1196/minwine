@@ -108,8 +108,9 @@ impl Control {
         !self.0.is_null()
     }
 
+    /// The answer has the program's width: a 32-bit -1 is -1 here (D1345).
     pub fn send(self, msg: u32, wp: WParam, lp: LParam) -> i64 {
-        k::SendMessageW(self.0, msg, wp, lp)
+        nt_types::wide_s(k::SendMessageW(self.0, msg, wp, lp)) as i64
     }
 
     pub fn text(self) -> W {

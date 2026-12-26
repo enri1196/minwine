@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-1245 entries: 1232 active, 13 superseded.
+1247 entries: 1234 active, 13 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -1270,5 +1270,7 @@ is in `claude.md`, section "Decisions".
 | D1342 | M11: bcrypt counts configuration writes, so no change is lost | active | M11 | — | — | [D1342-m11-bcrypt-counts-configuration-writes-so-no-change-is-lost.md](D1342-m11-bcrypt-counts-configuration-writes-so-no-change-is-lost.md) |
 | D1343 | M11: shell32 is typed, and its COM objects have methods | active | M11 | — | — | [D1343-m11-shell32-is-typed-and-its-com-objects-have-methods.md](D1343-m11-shell32-is-typed-and-its-com-objects-have-methods.md) |
 | D1344 | M11: comdlg32 is typed, and its dialogs have methods | active | M11 | — | — | [D1344-m11-comdlg32-is-typed-and-its-dialogs-have-methods.md](D1344-m11-comdlg32-is-typed-and-its-dialogs-have-methods.md) |
+| D1345 | M11: a message's answer is read at the program's width | active | M11 | — | — | [D1345-m11-a-messages-answer-is-read-at-the-programs-width.md](D1345-m11-a-messages-answer-is-read-at-the-programs-width.md) |
+| D1346 | M11: comdlg32 holds an event sink while it calls it | active | M11 | — | — | [D1346-m11-comdlg32-holds-an-event-sink-while-it-calls-it.md](D1346-m11-comdlg32-holds-an-event-sink-while-it-calls-it.md) |
 
 <!-- index:end -->
