@@ -12,6 +12,16 @@ guest_common::imports! { "minwine_ntdll", raw_ntdll;
     fn RtlReleaseSRWLockExclusive(lock: Ptr) -> ();
     fn RtlImpersonateSelf(level: u32) -> u32;
     fn NtTerminateProcess(process: SPtr, status: u32) -> u32;
+    fn NtOpenProcessToken(process: SPtr, access: u32, token: Ptr) -> u32;
+    fn NtQueryInformationToken(token: SPtr, class: u32, out: Ptr, length: u32, need: Ptr) -> u32;
+    fn NtCreateDirectoryObject(out: Ptr, access: u32, oa: Ptr) -> u32;
+    fn NtOpenDirectoryObject(out: Ptr, access: u32, oa: Ptr) -> u32;
+    fn NtQueryDirectoryObject(
+        h: SPtr, out: Ptr, length: u32, single: u8, restart: u8, context: Ptr, need: Ptr
+    ) -> u32;
+    fn NtCreateEvent(out: Ptr, access: u32, oa: Ptr, kind: u32, initial: u8) -> u32;
+    fn NtOpenEvent(out: Ptr, access: u32, oa: Ptr) -> u32;
+    fn NtQueryObject(h: SPtr, class: u32, out: Ptr, length: u32, need: Ptr) -> u32;
 }
 
 #[cfg(not(target_arch = "x86"))]
@@ -29,6 +39,8 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
     fn GetProcessHeap() -> u64;
     fn GetStartupInfoW(info: Ptr) -> ();
     fn OpenProcess(access: u32, inherit: u32, pid: u32) -> u64;
+    fn OpenThread(access: u32, inherit: u32, tid: u32) -> u64;
+    fn GetHandleInformation(h: SPtr, flags: Ptr) -> u32;
     fn GetProcessId(process: SPtr) -> u32;
     fn QueryFullProcessImageNameW(process: SPtr, flags: u32, out: Ptr, size: Ptr) -> u32;
     fn SetEvent(h: SPtr) -> u32;
@@ -41,6 +53,7 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
     fn GetCurrentProcessId() -> u32;
     fn GetCurrentThreadId() -> u32;
     fn GetTickCount() -> u32;
+    fn GetSystemTimeAsFileTime(time: Ptr) -> u32;
     fn FindResourceW(module: Ptr, name: Ptr, ty: Ptr) -> u64;
     fn EnumResourceNamesW(module: Ptr, ty: Ptr, each: Ptr, param: SPtr) -> u32;
     fn LoadLibraryExW(name: Ptr, file: SPtr, flags: u32) -> u64;

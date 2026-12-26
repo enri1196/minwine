@@ -5,7 +5,6 @@
 /// `EVENT_*`.
 pub mod event {
     pub const SOUND: u32 = 0x1;
-    pub const ALERT: u32 = 0x2;
     pub const FOREGROUND: u32 = 0x3;
     pub const MENU_START: u32 = 0x4;
     pub const MENU_END: u32 = 0x5;
@@ -43,7 +42,6 @@ pub mod objid {
     pub const VSCROLL: i32 = -5;
     pub const HSCROLL: i32 = -6;
     pub const CARET: i32 = -8;
-    pub const ALERT: i32 = -10;
     pub const SOUND: i32 = -11;
     pub const SYSMENU: i32 = -1;
 }
@@ -80,7 +78,8 @@ crate::abi_struct! {
         pub child: i32 = 12,
         pub thread: u32 = 16,
         pub process: u32 = 20,
-        /// GetTickCount when it was raised.
+        /// GetTickCount when it was raised; between processes, whose tick
+        /// counts start with them (D53), the system time's milliseconds.
         pub time: u32 = 24,
     }
 }

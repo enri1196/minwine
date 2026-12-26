@@ -1,0 +1,8 @@
+# M11 (P13): WinEvents, shell hook windows: from a 32-bit program to a 64-bit one
+exe = m11_b_p13_wow64_winevents.exe
+files = m11_b_p13_winevents.exe
+arg = m11_b_p13_winevents.exe
+since = M11
+oracle = no
+profiles = nested-wayland
+timeout-seconds = 60

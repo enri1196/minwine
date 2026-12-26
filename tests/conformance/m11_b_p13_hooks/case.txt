@@ -1,0 +1,7 @@
+# M11 (P13): the hook functions older than SetWindowsHookEx, and CallMsgFilter
+exe = m11_b_p13_hooks.exe
+files = hook_dll.dll
+since = M11
+oracle = no
+profiles = nested-wayland
+timeout-seconds = 60

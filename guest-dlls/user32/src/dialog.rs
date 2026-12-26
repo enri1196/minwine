@@ -1209,7 +1209,10 @@ pub(crate) fn modal(inst: u64, tpl: u64, owner: u64, proc: u64, param: u64, ansi
     {
         crate::state::EnableWindow(nt_types::narrow(i.owner), 1);
     }
-    crate::winevents::raise(we::event::DIALOG_END, h, we::objid::WINDOW);
+    // One that ended before it was shown never started.
+    if info(h).is_some_and(|i| i.flags & SHOWN != 0) {
+        crate::winevents::raise(we::event::DIALOG_END, h, we::objid::WINDOW);
+    }
     crate::DestroyWindow(nt_types::narrow(h));
     if let Some(code) = quit {
         // WM_QUIT ends the dialog and goes back to the caller's loop.

@@ -83,14 +83,7 @@ struct Table {
     older: Vec<(i32, u64, u32, u64), ProcessHeap>,
 }
 
-static TABLE: Monitor<Table> = Monitor::new(Table {
-    next: 0x1_0001,
-    hooks: Vec::new_in(HEAP),
-    shells: Vec::new_in(HEAP),
-    sinks: Vec::new_in(HEAP),
-    busy: Vec::new_in(HEAP),
-    older: Vec::new_in(HEAP),
-});
+static TABLE: Monitor<Option<Table>> = Monitor::new(None);
 
 /// The hooks and shell hook windows of this process: nothing to look up
 /// without any.
@@ -101,6 +94,14 @@ static BUSY: AtomicU32 = AtomicU32::new(0);
 
 fn table<R>(f: impl FnOnce(&mut Table) -> R) -> Option<R> {
     TABLE.with(|t| {
+        let t = t.get_or_insert_with(|| Table {
+            next: 0x1_0001,
+            hooks: Vec::new_in(HEAP),
+            shells: Vec::new_in(HEAP),
+            sinks: Vec::new_in(HEAP),
+            busy: Vec::new_in(HEAP),
+            older: Vec::new_in(HEAP),
+        });
         let r = f(t);
         MINE.store((t.hooks.len() + t.shells.len()) as u32, Ordering::Release);
         BUSY.store(t.busy.len() as u32, Ordering::Release);
@@ -258,6 +259,14 @@ fn heard(often: bool) -> Option<(bool, u64)> {
     (mine || other != 0).then_some((mine, other))
 }
 
+/// The system time in milliseconds, its low 32 bits: the clock two processes
+/// share, whose tick counts start with them (D53).
+fn shared_clock() -> u32 {
+    let mut t = [0u32; 2];
+    k::GetSystemTimeAsFileTime(t.as_mut_ptr() as u64);
+    ((u64::from(t[1]) << 32 | u64::from(t[0])) / 10_000) as u32
+}
+
 fn tell(mine: bool, other: u64, event: u32, hwnd: u64, object: i32, child: i32) {
     let (thread, process) = match call_e(op::QUERY, &[hwnd, q::THREAD]).0 as u32 {
         0 => (k::GetCurrentThreadId(), k::GetCurrentProcessId()),
@@ -271,7 +280,7 @@ fn tell(mine: bool, other: u64, event: u32, hwnd: u64, object: i32, child: i32) 
     }
     let mut h = other;
     while h != 0 {
-        let mut e = e;
+        let mut e = Event { time: shared_clock(), ..e };
         let mut cds = CopyDataStruct {
             cb_data: size_of::<Event>() as u32,
             lp_data: nt_types::narrow(ptr::addr_of(&mut e)),
@@ -353,7 +362,9 @@ pub(crate) fn arrived(sink: u64, handle: u64, lp: u64) -> u64 {
     if c.is_null() || field!(c, CopyDataStruct.cb_data).read() != size_of::<Event>() as u32 {
         return 0;
     }
-    let e = GuestPtr::<Event>::new(nt_types::wide(field!(c, CopyDataStruct.lp_data).read())).read();
+    let mut e = GuestPtr::<Event>::new(nt_types::wide(field!(c, CopyDataStruct.lp_data).read())).read();
+    // Its time on this process's clock.
+    e.time = k::GetTickCount().wrapping_sub(shared_clock().wrapping_sub(e.time));
     if e.event & ev::SHELL != 0 {
         shells(&e, Some(sink));
         return 0;
