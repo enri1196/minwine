@@ -49,6 +49,10 @@ pub trait Scan {
     /// The floating-point conversions take decimal numbers only, as the C
     /// runtimes before Visual Studio 2015 do (D1322).
     const OLD_FLOATS: bool = false;
+    /// msvcrt.dll's integers (D1328): `%hhd` stores a whole `int`, and a
+    /// `%p` field has hexadecimal digits but no `0x`. Both are known only
+    /// from Wine.
+    const MSVCRT_INTEGERS: bool = false;
     /// The format unit at index `i`; 0 ends the format.
     fn fmt(&self, i: usize) -> u32;
     /// The input unit at index `i`, or `None` at the end of the input.
@@ -141,8 +145,8 @@ impl<S: Scan> State<'_, S> {
     fn skip_space(&mut self) {
         while self.s.input(self.i).is_some_and(space) {
             self.i += 1;
+            self.s.commit(self.i);
         }
-        self.s.commit(self.i);
     }
 
     /// The input unit `k` places on, within `width`, as `strto` reads it.
@@ -295,7 +299,13 @@ impl<S: Scan> State<'_, S> {
         };
         // 64-bit parsing: a narrower target keeps the low bits, as the
         // conversion's arithmetic does on Windows.
-        let r = strto::int(|k| self.at(width, k), base, signed, 64);
+        let at = |k| self.at(width, k);
+        let r = if S::MSVCRT_INTEGERS && conv == b'p' {
+            let digit = |k| Some(at(k)).filter(|c| c | 0x20 != u32::from(b'x')).unwrap_or(0);
+            strto::int(digit, base, signed, 64)
+        } else {
+            strto::int(at, base, signed, 64)
+        };
         if r.end == 0 {
             return Err(Stop::Matching);
         }
@@ -406,11 +416,13 @@ impl<S: Scan> State<'_, S> {
                 stored += n;
                 at += used;
                 chars += 1;
+                // Reads no further than that, since a stream has to take back
+                // what is not consumed.
+                if stored + usize::from(terminated) > cap {
+                    return Err(Stop::Matching);
+                }
             }
             if chars == 0 {
-                return Err(Stop::Matching);
-            }
-            if stored + usize::from(terminated) > cap {
                 return Err(Stop::Matching);
             }
         }
@@ -489,6 +501,7 @@ impl<S: Scan> State<'_, S> {
 
 fn int_size<S: Scan>(size: Size) -> usize {
     match size {
+        Size::Char if S::MSVCRT_INTEGERS => 4,
         Size::Char => 1,
         Size::Short => 2,
         Size::Ptr if S::X86 => 4,
@@ -573,6 +586,7 @@ mod tests {
 
     impl Scan for OldT {
         const OLD_FLOATS: bool = true;
+        const MSVCRT_INTEGERS: bool = true;
         fn fmt(&self, i: usize) -> u32 {
             self.0.fmt(i)
         }
@@ -610,6 +624,28 @@ mod tests {
         // `d` starts no exponent here, unlike `strtod`'s.
         let (r, t) = old("7d2", "%lfd%d");
         assert_eq!((r, t.f64(0), t.int(1, 4)), (2, 7.0, 2));
+    }
+
+    #[test]
+    fn msvcrt_s_integers() {
+        let old = |input: &str, fmt: &str| {
+            let mut t = OldT(T {
+                fmt: units(fmt),
+                input: units(input),
+                mem: [0xee; 512].to_vec(),
+                next: 0,
+                args: Vec::new(),
+                committed: 0,
+            });
+            (scan(&mut t), t.0)
+        };
+        let (r, t) = old("300 0x1f", "%hhd %x");
+        assert_eq!((r, t.int(0, 4), t.int(1, 4)), (2, 300, 31));
+        // A pointer is only digits: the "0", then the rest.
+        let (r, t) = old("0x1f", "%px%d");
+        assert_eq!((r, t.int(0, 8), t.int(1, 4)), (2, 0, 1));
+        let (r, t) = old("001F", "%p");
+        assert_eq!((r, t.int(0, 8)), (1, 31));
     }
 
     fn units(s: &str) -> Vec<u32> {

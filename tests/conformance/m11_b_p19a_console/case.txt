@@ -1,0 +1,7 @@
+# M11, D1328: msvcrt's console functions on a console of the program's own
+# (tests/guest-progs/m11_b_p19a_console.c).
+exe = m11_b_p19a_console.exe
+since = M11
+timeout-seconds = 60
+profiles = no-display
+oracle = no

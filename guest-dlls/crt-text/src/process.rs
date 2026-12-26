@@ -91,7 +91,7 @@ fn zeros<T: Copy + Default>(state: impl Runtime, n: usize) -> Option<Vec<T, Proc
 /// Record the Win32 error `dos` in `state` (`_doserrno` and `errno`) and
 /// as the thread's last error.
 fn fail_dos(state: impl Runtime, dos: u32) -> i64 {
-    state.set_os_error(dos);
+    state.os_error(dos);
     -1
 }
 
@@ -108,7 +108,7 @@ pub fn widen(state: impl Runtime, s: u64) -> Option<HeapBlock> {
     let cp = state.file_codepage();
     let n = MultiByteToWideChar(cp, 0, s, -1, 0, 0);
     if n <= 0 {
-        state.set_os_error(GetLastError());
+        state.os_error(GetLastError());
         return None;
     }
     let w = block(state, 2 * n as u64)?;
@@ -519,7 +519,7 @@ fn interpreter_present(state: impl Runtime, narrow: bool) -> i32 {
     let e = GetLastError();
     drop(comspec);
     if a == u32::MAX {
-        state.set_os_error(e);
+        state.os_error(e);
         return 0;
     }
     1

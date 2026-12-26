@@ -1,0 +1,6 @@
+# M11, D1328: msvcrt's _popen, _wpopen and _pclose
+# (tests/guest-progs/m11_b_p19a_popen.c).
+exe = m11_b_p19a_popen.exe
+since = M11
+timeout-seconds = 60
+profiles = no-display

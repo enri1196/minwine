@@ -2,9 +2,10 @@
 //! `_cwait`, over `crt_text::process`, which ucrtbase uses too (D674, D675,
 //! D676), with msvcrt's own environment and `errno`.
 //!
-//! A child gets the standard descriptors 0 to 2 as they are here; msvcrt's
-//! descriptors do not say yet whether they are inheritable, so the others
-//! stay behind.
+//! A child gets the open descriptors that are not `_O_NOINHERIT`
+//! (`crt::fdinherit`), for whichever C runtime it has: on Windows (run r1,
+//! `spawn`) a child finds msvcrt's in msvcrt and in ucrtbase, and the other way
+//! round.
 
 use crt_text::process::{P_OVERLAY, cwait, envp_after, run_system, spawn_a, spawn_w};
 use nt_types::Ptr;

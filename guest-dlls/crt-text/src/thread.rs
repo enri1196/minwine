@@ -84,8 +84,8 @@ pub fn beginthreadex_in<R: Runtime>(
     }
     let h = CreateThread(security, u64::from(stack_size), start_ex::<R> as *const () as u64, block, initflag, thrdaddr);
     if h == 0 {
-        st.set_os_error(GetLastError());
-        st.release(block);
+        st.os_error(GetLastError());
+        st.free(block);
     }
     h
 }
@@ -102,15 +102,15 @@ pub fn beginthread_in<R: Runtime>(st: R, start: u64, stack_size: u32, arg: u64) 
     }
     let h = CreateThread(0, u64::from(stack_size), start_plain::<R> as *const () as u64, block, CREATE_SUSPENDED, 0);
     if h == 0 {
-        st.set_os_error(GetLastError());
-        st.release(block);
+        st.os_error(GetLastError());
+        st.free(block);
         return u64::MAX;
     }
     field!(GuestPtr::<ThreadStart>::new(block), ThreadStart.handle).write(h);
     if ResumeThread(h) == u32::MAX {
         // Not started: nothing else holds the block or the handle.
-        st.set_os_error(GetLastError());
-        st.release(block);
+        st.os_error(GetLastError());
+        st.free(block);
         CloseHandle(h);
         return u64::MAX;
     }

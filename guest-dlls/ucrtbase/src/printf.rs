@@ -26,7 +26,8 @@ pub(crate) fn config(options: u64) -> Config {
         options,
         mxcsr: crate::ptr::mxcsr(),
         count_output: COUNT_OUTPUT.load(Ordering::Relaxed) != 0,
-        msvcrt_sizes: false,
+        msvcrt: false,
+        lenient: false,
         positional: false,
         t_size: true,
     }

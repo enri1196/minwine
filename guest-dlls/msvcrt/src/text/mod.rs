@@ -38,6 +38,7 @@ pub const Vc: Msvcrt = Msvcrt(0);
 impl crt_text::Crt for Msvcrt {
     const LEGACY_FLOATS: bool = true;
     const LEGACY_DATES: bool = true;
+    const LEGACY_NAMES: bool = true;
 
     fn wide_class(c: u32) -> u32 {
         crt::classification::msvcrt_wide_class(c)
@@ -45,6 +46,14 @@ impl crt_text::Crt for Msvcrt {
 
     fn errno(self) -> GuestPtr<i32> {
         field!(errno::ptd(), Ptd.errno)
+    }
+
+    fn doserrno(self) -> GuestPtr<u32> {
+        field!(errno::ptd(), Ptd.doserrno)
+    }
+
+    fn os_error(self, os: u32) {
+        errno::set_os_error(os);
     }
 
     /// There is no handler to call (D177).
@@ -99,6 +108,10 @@ impl crt_text::Crt for Msvcrt {
         crate::heap::program_block(size, || crate::heap::alloc(size, zero))
     }
 
+    fn free(self, block: u64) {
+        crate::heap::release(block);
+    }
+
     fn zone(self) -> Zone {
         crate::time::zone()
     }
@@ -126,14 +139,6 @@ impl crt_text::runtime::Runtime for Msvcrt {
         crate::math::user_matherr()
     }
 
-    fn doserrno(self) -> GuestPtr<u32> {
-        field!(errno::ptd(), Ptd.doserrno)
-    }
-
-    fn set_os_error(self, os: u32) {
-        errno::set_os_error(os);
-    }
-
     fn zone_slots(self) -> crt_text::clock::ZoneSlots {
         crate::time::slots()
     }
@@ -158,10 +163,6 @@ impl crt_text::runtime::Runtime for Msvcrt {
         field!(errno::ptd(), Ptd.cvt_buf).addr()
     }
 
-    fn release(self, block: u64) {
-        crate::heap::release(block);
-    }
-
     fn realloc(self, block: u64, size: u64) -> u64 {
         crate::heap::realloc(nt_types::narrow(block), nt_types::narrow(size))
     }
@@ -182,15 +183,12 @@ impl crt_text::runtime::Runtime for Msvcrt {
         crate::locale::file_codepage()
     }
 
-    /// The standard descriptors only: `lowio` does not say yet which of the
-    /// others a child may have.
     fn descriptors(self) -> usize {
-        3
+        crate::lowio::top()
     }
 
     fn inherited(self, fd: usize) -> Option<crt::fdinherit::Entry> {
-        let (handle, flags) = crate::lowio::info(i32::try_from(fd).ok()?)?;
-        Some(crt::fdinherit::Entry { flags: flags as u8, handle })
+        crate::lowio::inherited(fd)
     }
 
     fn flush_all(self) {

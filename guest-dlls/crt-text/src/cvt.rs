@@ -101,7 +101,13 @@ fn gcvt_text<R: Runtime>(_: R, value: f64, digits: i32) -> ([u8; crt::float::CVT
     }
     if !value.is_finite() && R::LEGACY {
         let digits = if digits == 0 { LONGEST_SPELLING } else { digits as usize };
-        let style = Style { hash: false, upper: false, three_digit_exponent: true, rounding: Rounding::NearestAway };
+        let style = Style {
+            hash: false,
+            upper: false,
+            three_digit_exponent: true,
+            rounding: Rounding::NearestAway,
+            digits: crt::float::OLD_DIGITS,
+        };
         let body = crt::float::legacy_nonfinite(value.to_bits(), b'g', Some(digits), style);
         let t = body.head();
         out[n..n + t.len()].copy_from_slice(t);

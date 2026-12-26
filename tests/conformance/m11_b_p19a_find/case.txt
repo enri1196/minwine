@@ -1,0 +1,6 @@
+# M11, D1328: msvcrt's searches, file status and file times
+# (tests/guest-progs/m11_b_p19a_find.c).
+exe = m11_b_p19a_find.exe
+since = M11
+timeout-seconds = 60
+profiles = no-display

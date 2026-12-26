@@ -161,6 +161,12 @@ pub fn filetime(t: i64) -> Option<u64> {
     Some(t as u64 * crate::time::TICKS_PER_SECOND + crate::time::UNIX_EPOCH)
 }
 
+/// A `time_t` as `__time32_t`: -1 when it does not fit (D892's rule,
+/// inferred: the "no time" value).
+pub fn time32(t: i64) -> i32 {
+    i32::try_from(t).unwrap_or(-1)
+}
+
 /// The `X`s `_mktemp_s` replaces: the template's last six characters.
 pub const MKTEMP_XS: usize = 6;
 
@@ -303,6 +309,7 @@ mod tests {
         assert_eq!(unix_time(crate::time::UNIX_EPOCH), 0);
         assert_eq!(unix_time(crate::time::UNIX_EPOCH - 1), -1);
         assert_eq!(unix_time(crate::time::UNIX_EPOCH + 15_000_000), 1);
+        assert_eq!((time32(5), time32(1 << 31), time32(i64::MIN)), (5, -1, -1));
         assert_eq!(filetime(1), Some(crate::time::UNIX_EPOCH + 10_000_000));
         assert_eq!(filetime(-1), None);
         assert_eq!(filetime(crate::time::MAX_TIME64 + 1), None);

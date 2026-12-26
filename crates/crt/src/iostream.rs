@@ -194,7 +194,8 @@ pub fn put_float(f: &Field, x: f64, rounding: Rounding, out: &mut impl Sink) -> 
     let field = f.flags & FLOATFIELD;
     let prec =
         if field == FLOATFIELD || f.precision < 0 { None } else { Some(f.precision.min(i32::MAX as i64) as usize) };
-    let style = Style { hash: f.flags & SHOWPOINT != 0, upper, three_digit_exponent: false, rounding };
+    let style =
+        Style { hash: f.flags & SHOWPOINT != 0, upper, three_digit_exponent: false, rounding, digits: usize::MAX };
     let mut prefix = [0u8; 3];
     let mut plen = 0;
     if neg {

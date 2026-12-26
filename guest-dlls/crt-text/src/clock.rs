@@ -230,7 +230,7 @@ pub fn setsystime_in(st: impl Runtime, tp: u64, ms: u32) -> u32 {
         return 0;
     }
     let e = GetLastError();
-    st.set_os_error(e);
+    st.os_error(e);
     e
 }
 

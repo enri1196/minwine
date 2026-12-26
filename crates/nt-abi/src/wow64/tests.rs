@@ -664,7 +664,7 @@ fn a_symbolic_links_target_length_comes_back() {
 
 #[test]
 fn a_console_reads_header_names_an_x86_status_block() {
-    use nt_types::console::{ReadHeader, input_op};
+    use nt_types::console::{InputHeader, ReadHeader, input_op};
     let m = mem();
     let h = ReadHeader { io_status: IOSB32, ..ReadHeader::default() };
     m.write_pod(GuestPtr::new(OUT), &h).unwrap();
@@ -673,6 +673,12 @@ fn a_console_reads_header_names_an_x86_status_block() {
     assert_eq!(m.read_pod(GuestPtr::<ReadHeader>::new(OUT)).unwrap(), h);
     tr(Sysno::MinwineConsole, &args(input_op::READ), &m).unwrap();
     assert_eq!(m.read_pod(GuestPtr::<ReadHeader>::new(OUT)).unwrap().io_status, crate::iosb32(IOSB32 as u32));
+    // The records' header has it too.
+    let h = InputHeader { flags: 0, reserved: 0, io_status: IOSB32 };
+    m.write_pod(GuestPtr::new(OUT), &h).unwrap();
+    let args = [8, u64::from(input_op::READ_INPUT), OUT, InputHeader::SIZE as u64, BUF, 5, 0];
+    tr(Sysno::MinwineConsole, &args, &m).unwrap();
+    assert_eq!(m.read_pod(GuestPtr::<InputHeader>::new(OUT)).unwrap().io_status, crate::iosb32(IOSB32 as u32));
 }
 
 #[test]

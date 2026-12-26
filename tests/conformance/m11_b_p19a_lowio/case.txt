@@ -1,0 +1,6 @@
+# M11, D1328: msvcrt's low-level files
+# (tests/guest-progs/m11_b_p19a_lowio.c).
+exe = m11_b_p19a_lowio.exe
+since = M11
+timeout-seconds = 60
+profiles = no-display

@@ -1,0 +1,30 @@
+fopen_s r: 0 f
+fopen_s of nothing: 2 1 ENOENT
+_wfopen_s w: 0 0 0 2\0d\0a
+_wfopen_s of nothing: 2 1
+_wfopen ab: 2\0d\0aa\0a
+_wfopen r+t: 2\0d\0aa\0a+\0d\0a
+_wfopen of nothing: 1 ENOENT
+_fsopen wb: s\0a
+_wfsopen r: s
+freopen_s: 0 same 1 f
+_wfreopen: same 1 0, _wfreopen_s: 0 same 1 f w
+_wfreopen_s of nothing: 2 1
+_wfdopen: 1 f 0
+fputwc, text: 0x61 0xa 0xe9, fputws 0 0 a\0d\0a\e9line\0d\0amore
+fgetwc, text: 0x61 0xa 0xe9, ungetwc 0x5a 0x5a, fgetws 1 line\000a\0000\2323, 1 mo\0000\2323, 1 re\0000\2323 eof 1, then 1 0xffff
+binary: 0x3b1 0 0 \b1\03b\00\0a\00c\00
+fgetws, binary: 1 \03b1b\000a\0000\2323 ungetwc 0x3b2 0x3b2 0x63 at 8
+_putw: 0x64636261 -2, _getw 0x64636261 -2, -1 eof 1, rewind: eof 0 at 0
+ungetc: a Q Q b
+fputs to a stream only read: -1 EBADF error 1, clearerr_s 0 error 0
+stdout: 1 1 0x70 0x66 0x63 0xa puts\0d\0a_putws\0d\0apfc\0d\0a
+_wperror: prefix: No such file or directory\0d\0aPermission denied\0d\0aPermission denied\0d\0a
+stdin: abc, gets 1 d\00#, 1 gets\00#, _getws 1 \0000\2323, 1 wide\0000, 1 last\0000, then 1 1
+_flsbuf, mode w: called 1, 10156 bytes, 0 wrong
+  of a stream only read: -1 EBADF error 1
+_flsbuf, mode wb: called 1, 10000 bytes, 0 wrong
+  of a stream only read: -1 EBADF error 1
+_flushall: 2 more, kept, _fcloseall 2, then 0 more
+tmpfile_s: 0 0 1, 9 9 temporary#, _rmtmp 2 0
+streams: 512, _setmaxstdio 1024 1024, -1 -1 512

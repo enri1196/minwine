@@ -19,7 +19,9 @@
 //! `{ state, FILE }` for the streams `fopen`, `_fdopen` and `tmpfile`
 //! create, where the caller's `FILE *` is the block's `FILE`. Open heap
 //! streams are listed for `fflush(NULL)` and the flush at exit; the list
-//! grows on demand, so there is no fixed limit on open streams.
+//! grows on demand, up to `_setmaxstdio`'s limit. `fclose` keeps the block,
+//! for a later stream: the `FILE` of a closed stream stays one that is not
+//! open, whose lock can be taken, as an entry of Windows' `_iob` does.
 //!
 //! Text mode is the descriptor's (`lowio`): the buffer holds the
 //! translated bytes, so positions count each buffered LF as CR LF.
@@ -32,22 +34,26 @@
 //! `_amsg_exit` ended it: they do not flush.
 
 use core::mem::offset_of;
-use core::sync::atomic::{AtomicU64, Ordering};
+use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use nt_types::Ptr;
 
 use crt::abi::Iobuf;
+use crt::fileinfo::share;
+use crt_text::printf::copy_text;
+use crt_text::scanf::{Read, mb_to_wide_in, wide_to_mb_in};
 use guest_common::field;
 use guest_common::ptr::{self, GuestPtr, GuestSlice};
 use guest_common::sync::CriticalSectionStorage;
 use nt_types::abi::RtlCriticalSection;
 
-use crate::errno::{self, EINVAL, ENOMEM};
+use crate::errno::{self, EBADF, EILSEQ, EINVAL, EMFILE, ENOMEM};
 use crate::heap;
 use crate::imports::{
     DeleteFileW, GetCurrentDirectoryW, GetLastError, GetTempFileNameW, RtlDeleteCriticalSection,
     RtlEnterCriticalSection, RtlInitializeCriticalSection, RtlLeaveCriticalSection, RtlTryEnterCriticalSection,
 };
 use crate::lowio::{self, FAPPEND, FDEV, FTEXT};
+use crate::text::Msvcrt;
 
 pub const EOF: i32 = -1;
 
@@ -87,7 +93,7 @@ static STD_LOCKS: [CriticalSectionStorage; 3] = [const { CriticalSectionStorage:
 nt_types::abi_struct! {
     // Today's offsets (the lock at the block, the `FILE` at the former
     // `STATE` 48; the block `STATE + SIZE`).
-    #[layout(size = 96, x86 = 56, no_padding)]
+    #[layout(size = 96, x86 = 60, no_padding)]
     /// A heap stream's block, minwine's own layout: a zeroed
     /// process-heap block of 96 bytes on x64 (a heap walk or `HeapSize` shows it, D688 rule 3)
     /// holding the stream's lock, then its `FILE`, which is the `FILE *` the
@@ -97,14 +103,22 @@ nt_types::abi_struct! {
     #[repr(C)]
     struct HeapStream {
         lock: RtlCriticalSection = 0 | 0,
-        /// The hole before `file` on x64; zero.
-        _pad0: [u8; nt_types::pick(8, 0)] = 40 | 24,
-        file: Iobuf = 48 | 24,
+        /// What closing the stream has to do with (D1328): the process handle
+        /// of a `_popen` child, [`TEMPORARY`] for a `tmpfile`, else 0.
+        owner: Ptr = 40 | 24,
+        file: Iobuf = 48 | 28,
     }
 }
 
-/// The open heap streams: a heap array of `FILE` addresses (0 for a free
-/// entry) and its capacity, under `LIST_LOCK`.
+/// [`HeapStream::owner`] of a stream `tmpfile` or `tmpfile_s` made, which
+/// `_rmtmp` closes.
+const TEMPORARY: Ptr = Ptr::MAX;
+/// [`HeapStream::owner`] of a stream that `fclose` closed: [`new_stream`] may
+/// take it.
+const FREE: Ptr = Ptr::MAX - 1;
+
+/// The heap streams, open and closed: a heap array of `FILE` addresses (0 for
+/// an entry not used yet) and its capacity, under `LIST_LOCK`.
 static LIST: AtomicU64 = AtomicU64::new(0);
 static LIST_CAPACITY: AtomicU64 = AtomicU64::new(0);
 static LIST_LOCK: CriticalSectionStorage = CriticalSectionStorage::new();
@@ -124,7 +138,7 @@ fn is_std(f: u64) -> bool {
     (iob()..std_stream(3)).contains(&f)
 }
 
-/// The open heap streams' list, `capacity` entries.
+/// The heap streams' list, `capacity` entries.
 fn list(capacity: u64) -> GuestSlice<u64> {
     GuestSlice::new(GuestPtr::new(LIST.load(R)), capacity as usize)
 }
@@ -132,6 +146,25 @@ fn list(capacity: u64) -> GuestSlice<u64> {
 /// A `FILE *`.
 #[derive(Clone, Copy)]
 pub struct Stream(u64);
+
+/// `c` in `st`'s code page for a text stream, as a UTF-16 unit for a binary
+/// one.
+fn form(st: Msvcrt, text: bool, c: u16) -> Option<([u8; 4], usize)> {
+    if text {
+        return wide_to_mb_in(st, c);
+    }
+    let [a, b] = c.to_le_bytes();
+    Some(([a, b, 0, 0], 2))
+}
+
+/// Why [`Stream::put_wide`] or [`Stream::get_wide`] stopped.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum WideError {
+    /// The end of the file, or an error of the stream.
+    End,
+    /// A character that has no form in the locale's code page.
+    Unmappable,
+}
 
 impl Stream {
     fn file(self) -> GuestPtr<Iobuf> {
@@ -195,6 +228,18 @@ impl Stream {
     }
     pub fn failed(self) -> bool {
         self.flag() & IOERR != 0
+    }
+    /// Whether the stream is open: one that is reads, writes or may do both.
+    fn is_open(self) -> bool {
+        self.flag() & (IOREAD | IOWRT | IORW) != 0
+    }
+    /// A read or write the stream is not open for.
+    #[cold]
+    #[inline(never)]
+    fn refuse(self) -> bool {
+        errno::set(EBADF);
+        self.or(IOERR);
+        false
     }
 
     fn set_buffer(self, base: u64, size: u32) {
@@ -277,8 +322,7 @@ impl Stream {
     fn start_writing(self) -> bool {
         let f = self.flag();
         if f & (IOWRT | IORW) == 0 {
-            self.or(IOERR);
-            return false;
+            return self.refuse();
         }
         if f & IOREAD != 0 {
             // An update stream turning from reading: its unread bytes go.
@@ -326,7 +370,7 @@ impl Stream {
                 continue;
             }
             let k = left.min(size - pending);
-            ptr::copy(self.ptr(), src + done, k);
+            copy_text(self.ptr(), src + done, k);
             self.set_ptr(self.ptr() + k);
             done += k;
             if pending + k == size && !self.flush() {
@@ -342,6 +386,97 @@ impl Stream {
         len
     }
 
+    /// Append the characters `units`: their bytes in `st`'s code page on a text
+    /// stream, the UTF-16 units on a binary one (Learn, "Unicode stream I/O
+    /// in text and binary modes"). A character without bytes there ends it
+    /// with `EILSEQ`; what came before stays written.
+    pub fn put_wide(self, st: Msvcrt, units: impl Iterator<Item = u16>) -> Result<(), WideError> {
+        let text = self.text();
+        let mut buf = [0u8; 512];
+        let mut n = 0;
+        let mut r = Ok(());
+        for u in units {
+            let Some((bytes, len)) = form(st, text, u) else {
+                errno::set(EILSEQ);
+                r = Err(WideError::Unmappable);
+                break;
+            };
+            if n + len > buf.len() {
+                if self.write(buf.as_ptr() as u64, n as u64) != n as u64 {
+                    return Err(WideError::End);
+                }
+                n = 0;
+            }
+            buf[n..n + len].copy_from_slice(&bytes[..len]);
+            n += len;
+        }
+        if self.write(buf.as_ptr() as u64, n as u64) != n as u64 {
+            return Err(WideError::End);
+        }
+        r
+    }
+
+    /// The bytes [`Stream::put_wide`] writes for `c`.
+    pub fn bytes_of(self, st: Msvcrt, c: u16) -> Option<([u8; 4], usize)> {
+        form(st, self.text(), c)
+    }
+
+    /// Clear the error and end-of-file marks.
+    pub fn clear_marks(self) {
+        self.clear(IOERR | IOEOF);
+    }
+
+    /// The next character ([`Stream::put_wide`]'s rules) and the bytes it was
+    /// read from. Bytes that are no character are `EILSEQ`.
+    pub fn get_wide(self, st: Msvcrt) -> Result<Read, WideError> {
+        let mut r = Read::default();
+        let text = self.text();
+        loop {
+            let Some(b) = self.read_byte() else {
+                return Err(WideError::End);
+            };
+            r.bytes[usize::from(r.len)] = b;
+            r.len += 1;
+            if !text {
+                if r.len == 2 {
+                    r.unit = u32::from(u16::from_le_bytes([r.bytes[0], r.bytes[1]]));
+                    return Ok(r);
+                }
+            } else if let Some((u, used)) = mb_to_wide_in(st, &r.bytes[..usize::from(r.len)])
+                && used == usize::from(r.len)
+            {
+                r.unit = u32::from(u);
+                return Ok(r);
+            } else if r.len == 4 {
+                errno::set(EILSEQ);
+                return Err(WideError::Unmappable);
+            }
+        }
+    }
+
+    /// Put `bytes` back in front of the buffered ones, where the next read (or
+    /// the `getc` macro) finds them. There is always room for as many as were
+    /// just read; more while there is room before `_ptr`.
+    pub fn unread(self, bytes: &[u8]) -> bool {
+        if (self.flag() & IOWRT != 0 && self.flag() & IORW == 0) || !self.start_reading() {
+            return false;
+        }
+        let n = bytes.len() as u64;
+        let mut p = self.ptr();
+        // `_ptr` is the program's to move, so no index from `_base`.
+        if p.saturating_sub(self.base()) < n {
+            if self.cnt() > 0 || n > self.bufsiz() {
+                return false;
+            }
+            p = self.base() + n;
+        }
+        ptr::write_bytes(GuestPtr::<u8>::new(p - n), bytes);
+        self.set_ptr(p - n);
+        self.set_cnt(self.cnt() + n);
+        self.clear(IOEOF);
+        true
+    }
+
     pub fn write_byte(self, b: u8) -> bool {
         let mut c = b;
         self.write(ptr::addr_of(&mut c), 1) == 1
@@ -350,8 +485,7 @@ impl Stream {
     fn start_reading(self) -> bool {
         let f = self.flag();
         if f & (IOREAD | IORW) == 0 {
-            self.or(IOERR);
-            return false;
+            return self.refuse();
         }
         if f & IOWRT != 0 {
             // An update stream turning from writing: write out first.
@@ -494,7 +628,7 @@ impl Stream {
     /// then unused (`_flag` 0). False if it was not open, or the flush or
     /// the close failed.
     fn close(self) -> bool {
-        if self.flag() == 0 {
+        if !self.is_open() {
             errno::set(EINVAL);
             return false;
         }
@@ -555,9 +689,21 @@ fn list_unlock() {
     RtlLeaveCriticalSection(LIST_LOCK.addr());
 }
 
-/// Add `file` to the list of open heap streams; false if it cannot grow.
+/// `_setmaxstdio`'s limit: 512 streams, the three standard ones included
+/// (Learn, "_setmaxstdio").
+pub static MAX_STREAMS: AtomicU32 = AtomicU32::new(512);
+
+/// The open streams, the standard ones included; the caller holds the list's
+/// lock. A stream that a failed `freopen` closed stays in the list, because the
+/// program may still name it, and is not open.
+fn open_streams() -> u32 {
+    let std = (0..3).filter(|&i| Stream(std_stream(i)).is_open()).count();
+    (std + list(LIST_CAPACITY.load(R)).iter().filter(|&f| f != 0 && Stream(f).is_open()).count()) as u32
+}
+
+/// Add `file` to the list of heap streams; false, with `errno` set, if it
+/// cannot grow. The caller holds the list's lock.
 fn register(file: u64) -> bool {
-    list_lock();
     let cap = LIST_CAPACITY.load(R);
     let free = list(cap).iter().position(|f| f == 0);
     let slot = match free {
@@ -579,20 +725,11 @@ fn register(file: u64) -> bool {
             }
         }
     };
-    if let Some(i) = slot {
-        list(LIST_CAPACITY.load(R)).set(i, file);
+    match slot {
+        Some(i) => list(LIST_CAPACITY.load(R)).set(i, file),
+        None => errno::set(ENOMEM),
     }
-    list_unlock();
     slot.is_some()
-}
-
-fn unregister(file: u64) {
-    list_lock();
-    let list = list(LIST_CAPACITY.load(R));
-    if let Some(i) = list.iter().position(|f| f == file) {
-        list.set(i, 0);
-    }
-    list_unlock();
 }
 
 /// Flush every open stream that is writing; false if any failed. At
@@ -633,6 +770,65 @@ fn flush_streams(detaching: bool) -> bool {
     ok
 }
 
+/// Close every open stream but the standard ones that `which` picks by its
+/// [`HeapStream::owner`]: how many were closed.
+fn close_streams(which: impl Fn(Ptr) -> bool) -> i32 {
+    let mut n = 0;
+    loop {
+        list_lock();
+        let next = list(LIST_CAPACITY.load(R))
+            .iter()
+            .find(|&f| f != 0 && Stream(f).is_open() && which(field!(Stream(f).block(), HeapStream.owner).read()));
+        list_unlock();
+        // Closed outside the list's lock, which `fclose` takes after the
+        // stream's own.
+        let Some(file) = next else { return n };
+        fclose(nt_types::narrow(file));
+        n += 1;
+    }
+}
+
+/// `_fcloseall`.
+pub fn close_all() -> i32 {
+    close_streams(|_| true)
+}
+
+/// `_rmtmp`.
+pub fn close_temporary() -> i32 {
+    close_streams(|owner| owner == TEMPORARY)
+}
+
+/// `_flushall`: every stream flushed, and how many are open.
+pub fn flush_and_count() -> i32 {
+    flush_all();
+    list_lock();
+    let n = open_streams();
+    list_unlock();
+    n as i32
+}
+
+/// The `_popen` child `file` is a pipe to, and make it none; 0 if there is
+/// none.
+pub fn take_child(file: u64) -> u64 {
+    if is_std(file) {
+        return 0;
+    }
+    let owner = field!(Stream(file).block(), HeapStream.owner);
+    match owner.read() {
+        TEMPORARY | FREE => 0,
+        child => {
+            owner.write(0);
+            nt_types::wide(child)
+        }
+    }
+}
+
+/// Make `child`, a process handle, [`take_child`]'s for the heap stream
+/// `file`.
+pub fn set_child(file: u64, child: u64) {
+    field!(Stream(file).block(), HeapStream.owner).write(nt_types::narrow(child));
+}
+
 /// `fflush(NULL)`, `exit` and `_cexit`.
 pub fn flush_all() -> bool {
     flush_streams(false)
@@ -645,9 +841,39 @@ pub fn flush_at_detach() {
     flush_streams(true);
 }
 
-/// A new heap stream over `fd` with `_flag` `flags`, listed and with its
-/// lock made; or 0 with `ENOMEM`.
-fn new_stream(fd: i32, flags: u32) -> u64 {
+/// A heap stream over `fd` with `_flag` `flags`, one that `fclose` closed or a
+/// new one; or 0 with `ENOMEM`, or `EMFILE` when [`MAX_STREAMS`] are open.
+pub fn new_stream(fd: i32, flags: u32) -> u64 {
+    list_lock();
+    let file = if open_streams() < MAX_STREAMS.load(R) {
+        let free = list(LIST_CAPACITY.load(R)).iter().find(|&f| f != 0 && claim(f));
+        let file = free.unwrap_or_else(make_stream);
+        if file != 0 {
+            Stream(file).open_as(fd, flags);
+        }
+        file
+    } else {
+        errno::set(EMFILE);
+        0
+    };
+    list_unlock();
+    file
+}
+
+/// Take the heap stream `file` if `fclose` has given it up. The caller holds
+/// the list's lock.
+fn claim(file: u64) -> bool {
+    let owner = field!(Stream(file).block(), HeapStream.owner);
+    let free = owner.read() == FREE;
+    if free {
+        owner.write(0);
+    }
+    free
+}
+
+/// A new heap stream that is not open, listed and with its lock made; or 0
+/// with `ENOMEM`. The caller holds the list's lock.
+fn make_stream() -> u64 {
     let block = GuestPtr::<HeapStream>::new(heap::alloc(size_of::<HeapStream>() as u64, true));
     if block.is_null() {
         errno::set(ENOMEM);
@@ -655,11 +881,9 @@ fn new_stream(fd: i32, flags: u32) -> u64 {
     }
     RtlInitializeCriticalSection(field!(block, HeapStream.lock).addr());
     let file = field!(block, HeapStream.file).addr();
-    Stream(file).open_as(fd, flags);
     if !register(file) {
         RtlDeleteCriticalSection(field!(block, HeapStream.lock).addr());
         heap::release(block.addr());
-        errno::set(ENOMEM);
         return 0;
     }
     file
@@ -673,11 +897,11 @@ pub extern "C" fn __iob_func() -> u64 {
     iob()
 }
 
-fn stdin() -> u64 {
+pub fn stdin() -> u64 {
     iob()
 }
 
-fn stdout() -> u64 {
+pub fn stdout() -> u64 {
     std_stream(1)
 }
 
@@ -773,6 +997,17 @@ pub extern "C" fn getchar() -> i32 {
     fgetc(nt_types::narrow(stdin()))
 }
 
+/// `int _flsbuf(int c, FILE *stream)`: what the `putc` macro calls when
+/// `_cnt`, which it has taken below zero, runs out: write `c` out with what
+/// the full buffer holds; `c` as an `unsigned char`, or `EOF`.
+#[unsafe(no_mangle)]
+pub extern "C" fn _flsbuf(c: i32, file: Ptr) -> i32 {
+    with(nt_types::wide(file), EOF, |s| {
+        s.set_cnt(s.cnt());
+        if s.write_byte(c as u8) { i32::from(c as u8) } else { EOF }
+    })
+}
+
 /// `int _filbuf(FILE *stream)`: what the `getc` macro calls when `_cnt`
 /// runs out: refill the buffer and take its first byte, or `EOF`.
 #[unsafe(no_mangle)]
@@ -799,25 +1034,28 @@ pub extern "C" fn fgets(buffer: Ptr, n: i32, file: Ptr) -> u64 {
         errno::set(EINVAL);
         return 0;
     }
-    let out = GuestPtr::<u8>::new(buffer);
+    let room = n as u64 - 1;
     with(file, 0, |s| {
         let mut i = 0u64;
-        while i + 1 < n as u64 {
-            match s.read_byte() {
-                Some(b) => {
-                    out.add(i as usize).write(b);
-                    i += 1;
-                    if b == b'\n' {
-                        break;
-                    }
-                }
-                None => break,
-            }
-        }
-        if i == 0 && n > 1 {
+        if room > 0 && !s.start_reading() {
             return 0;
         }
-        out.add(i as usize).write(0);
+        while i < room && (s.cnt() > 0 || s.fill()) {
+            let (from, have) = (s.ptr(), s.cnt().min(room - i));
+            let line = ptr::bytes(from, have as usize).iter().position(|&b| b == b'\n');
+            let k = line.map_or(have, |at| at as u64 + 1);
+            ptr::copy(buffer + i, from, k);
+            s.set_ptr(from + k);
+            s.set_cnt(s.cnt() - k);
+            i += k;
+            if line.is_some() {
+                break;
+            }
+        }
+        if i == 0 && room > 0 {
+            return 0;
+        }
+        GuestPtr::<u8>::new(buffer).add(i as usize).write(0);
         buffer
     })
 }
@@ -831,25 +1069,7 @@ pub extern "C" fn ungetc(c: i32, file: Ptr) -> i32 {
     if c == EOF {
         return EOF;
     }
-    with(file, EOF, |s| {
-        if (s.flag() & IOWRT != 0 && s.flag() & IORW == 0) || !s.start_reading() {
-            return EOF;
-        }
-        let base = s.base();
-        let mut p = s.ptr();
-        if p == base {
-            if s.cnt() > 0 {
-                return EOF;
-            }
-            p += 1;
-        }
-        // `p[-1]`: `_ptr` is the program's to move, so no index from `_base`.
-        GuestPtr::<u8>::new(p - 1).write(c as u8);
-        s.set_ptr(p - 1);
-        s.set_cnt(s.cnt() + 1);
-        s.clear(IOEOF);
-        i32::from(c as u8)
-    })
+    with(file, EOF, |s| if s.unread(&[c as u8]) { i32::from(c as u8) } else { EOF })
 }
 
 /// `int fflush(FILE *stream)`: NULL flushes every stream.
@@ -912,16 +1132,24 @@ pub extern "C" fn setbuf(file: Ptr, buffer: Ptr) {
     }
 }
 
-/// `int fclose(FILE *stream)`: a heap stream's block is freed.
+/// `int fclose(FILE *stream)`: a heap stream's block is kept for the next
+/// stream.
 #[unsafe(no_mangle)]
 pub extern "C" fn fclose(file: Ptr) -> i32 {
     let file = nt_types::wide(file);
     let ok = with(file, false, |s| s.close());
     if file != 0 && !is_std(file) {
-        unregister(file);
-        let block = Stream(file).block();
-        RtlDeleteCriticalSection(field!(block, HeapStream.lock).addr());
-        heap::release(block.addr());
+        // `_pclose` has taken the child before it comes here.
+        let child = take_child(file);
+        if child != 0 {
+            crate::imports::CloseHandle(child);
+        }
+        list_lock();
+        // Not if `new_stream` took the block of a stream closed before.
+        if !Stream(file).is_open() {
+            field!(Stream(file).block(), HeapStream.owner).write(FREE);
+        }
+        list_unlock();
     }
     if ok { 0 } else { EOF }
 }
@@ -1028,10 +1256,13 @@ struct Mode {
 /// Parse a mode: `r`, `w` or `a`, then any of `+`, `b` or `t`, `c` or
 /// `n`, `S` or `R`, `T`, `D` and `N`. As in msvcrt, the first character
 /// that is none of these, or repeats one already given, ends the mode;
-/// the rest is ignored.
-fn parse_mode(mode: u64) -> Option<Mode> {
+/// the rest is ignored, unless it asks for a Unicode stream (`ccs=`), which
+/// msvcrt.dll does not have here: `None` (D1328).
+fn parse_mode(mode: &Text) -> Option<Mode> {
     use lowio::*;
-    let mut m = match ptr::read_u8(mode) {
+    // A wide character that is no byte is no mode character.
+    let at = |i: usize| u8::try_from(mode.at(i)).unwrap_or(0xFF);
+    let mut m = match at(0) {
         b'r' => Mode { oflag: O_RDONLY, flags: IOREAD },
         b'w' => Mode { oflag: O_WRONLY | O_CREAT | O_TRUNC, flags: IOWRT },
         b'a' => Mode { oflag: O_WRONLY | O_CREAT | O_APPEND, flags: IOWRT },
@@ -1044,7 +1275,7 @@ fn parse_mode(mode: u64) -> Option<Mode> {
         (false, false, false, false, false, false, false);
     let mut i = 1;
     loop {
-        let c = GuestPtr::<u8>::new(mode).add(i).read();
+        let c = at(i);
         let seen = match c {
             b'+' => core::mem::replace(&mut plus, true),
             b't' | b'b' => core::mem::replace(&mut kind, true),
@@ -1056,6 +1287,14 @@ fn parse_mode(mode: u64) -> Option<Mode> {
             _ => true,
         };
         if seen {
+            let mut rest = i;
+            while matches!(at(rest), b' ' | b',') {
+                rest += 1;
+            }
+            // Stops at the first difference, so never past the NUL.
+            if b"ccs".iter().enumerate().all(|(k, &want)| at(rest + k) == want) {
+                return None;
+            }
             break;
         }
         match c {
@@ -1071,6 +1310,7 @@ fn parse_mode(mode: u64) -> Option<Mode> {
             b'R' => m.oflag |= O_RANDOM,
             b'D' => m.oflag |= O_TEMPORARY,
             b'T' => m.oflag |= O_SHORT_LIVED,
+            b'N' => m.oflag |= O_NOINHERIT,
             _ => {}
         }
         i += 1;
@@ -1081,20 +1321,58 @@ fn parse_mode(mode: u64) -> Option<Mode> {
 /// `S_IREAD | S_IWRITE`: what `fopen` creates files with.
 const CREATE_PERMISSIONS: i32 = 0x180;
 
-/// Open `path` (narrow) into the stream `into`, or into a new heap stream
-/// when `into` is 0. Returns the stream or 0.
-fn open_into(path: u64, mode: u64, into: u64) -> u64 {
-    if path == 0 || mode == 0 {
+/// A name or a mode, narrow or wide.
+#[derive(Clone, Copy)]
+pub struct Text {
+    pub addr: u64,
+    pub wide: bool,
+}
+
+impl Text {
+    pub fn narrow(addr: u64) -> Text {
+        Text { addr, wide: false }
+    }
+    pub fn wide(addr: u64) -> Text {
+        Text { addr, wide: true }
+    }
+    fn at(&self, i: usize) -> u32 {
+        if self.wide {
+            u32::from(GuestPtr::<u16>::new(self.addr).add(i).read())
+        } else {
+            u32::from(GuestPtr::<u8>::new(self.addr).add(i).read())
+        }
+    }
+}
+
+impl crt::spawn::Text for Text {
+    fn len(&self) -> usize {
+        if self.wide { ptr::wcslen(self.addr) } else { ptr::strlen(self.addr) }
+    }
+    fn unit(&self, i: usize) -> u16 {
+        self.at(i) as u16
+    }
+}
+
+/// Open `path` into the stream `into`, or into a new heap stream when `into`
+/// is 0, sharing it with others as `shflag` (`_SH_*`) says. Returns the
+/// stream or 0.
+pub fn open_into(path: Text, mode: Text, shflag: i32, into: u64) -> u64 {
+    if path.addr == 0 || mode.addr == 0 {
         errno::set(EINVAL);
         return 0;
     }
-    let Some(m) = parse_mode(mode) else {
+    let Some(m) = parse_mode(&mode) else {
         errno::set(EINVAL);
         return 0;
     };
-    let Some(w) = crate::files::widen(path) else { return 0 };
-    let fd = lowio::open_wide(w, m.oflag, CREATE_PERMISSIONS);
-    heap::release(w);
+    let fd = if path.wide {
+        lowio::open_shared(path.addr, m.oflag, shflag, CREATE_PERMISSIONS)
+    } else {
+        let Some(w) = crate::files::widen(path.addr) else { return 0 };
+        let fd = lowio::open_shared(w, m.oflag, shflag, CREATE_PERMISSIONS);
+        heap::release(w);
+        fd
+    };
     if fd < 0 {
         return 0;
     }
@@ -1114,7 +1392,7 @@ fn open_into(path: u64, mode: u64, into: u64) -> u64 {
 pub extern "C" fn fopen(path: Ptr, mode: Ptr) -> u64 {
     let path = nt_types::wide(path);
     let mode = nt_types::wide(mode);
-    open_into(path, mode, 0)
+    open_into(Text::narrow(path), Text::narrow(mode), share::DENYNO, 0)
 }
 
 /// `FILE *freopen(const char *path, const char *mode, FILE *stream)`:
@@ -1125,11 +1403,29 @@ pub extern "C" fn freopen(path: Ptr, mode: Ptr, file: Ptr) -> u64 {
     let path = nt_types::wide(path);
     let mode = nt_types::wide(mode);
     let file = nt_types::wide(file);
+    reopen(Text::narrow(path), Text::narrow(mode), share::DENYNO, file)
+}
+
+/// [`freopen`] with a share flag.
+pub fn reopen(path: Text, mode: Text, shflag: i32, file: u64) -> u64 {
+    if file != 0 && !is_std(file) {
+        // One that `fclose` closed is the caller's again.
+        list_lock();
+        claim(file);
+        list_unlock();
+    }
     with(file, 0, |s| {
-        if s.flag() != 0 {
+        if s.is_open() {
             s.close();
         }
-        open_into(path, mode, file)
+        if !is_std(file) {
+            // No longer `tmpfile`'s; a `_popen` child stays `_pclose`'s.
+            let owner = field!(s.block(), HeapStream.owner);
+            if owner.read() == TEMPORARY {
+                owner.write(0);
+            }
+        }
+        open_into(path, mode, shflag, file)
     })
 }
 
@@ -1137,12 +1433,16 @@ pub extern "C" fn freopen(path: Ptr, mode: Ptr, file: Ptr) -> u64 {
 /// descriptor, whose translation mode stays as it is.
 #[unsafe(no_mangle)]
 pub extern "C" fn _fdopen(fd: i32, mode: Ptr) -> u64 {
-    let mode = nt_types::wide(mode);
-    if mode == 0 {
+    open_descriptor(fd, Text::narrow(nt_types::wide(mode)))
+}
+
+/// [`_fdopen`] with a narrow or wide mode.
+pub fn open_descriptor(fd: i32, mode: Text) -> u64 {
+    if mode.addr == 0 {
         errno::set(EINVAL);
         return 0;
     }
-    let Some(m) = parse_mode(mode) else {
+    let Some(m) = parse_mode(&mode) else {
         errno::set(EINVAL);
         return 0;
     };
@@ -1242,6 +1542,8 @@ pub extern "C" fn tmpfile() -> u64 {
     let file = new_stream(fd, IORW);
     if file == 0 {
         lowio::_close(fd);
+        return 0;
     }
+    field!(Stream(file).block(), HeapStream.owner).write(TEMPORARY);
     file
 }

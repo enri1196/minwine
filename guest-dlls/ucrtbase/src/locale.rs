@@ -266,7 +266,7 @@ pub fn file_codepage() -> u32 {
 /// [`file_codepage`] of CRT state `st`'s locale: a twin's narrow names
 /// convert in the OS locale (D888, D890).
 pub fn file_codepage_in(st: errno::State) -> u32 {
-    if state_in(st).get(2) == Locale::Utf8 { 65001 } else { 0 }
+    crt_text::locale::file_codepage_in(st)
 }
 
 // ------------------------------------------------ the multibyte code page (D888, D890)

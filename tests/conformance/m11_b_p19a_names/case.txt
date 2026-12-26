@@ -1,0 +1,6 @@
+# M11, D1328: msvcrt's directories, paths and temporary names
+# (tests/guest-progs/m11_b_p19a_names.c).
+exe = m11_b_p19a_names.exe
+since = M11
+timeout-seconds = 60
+profiles = no-display

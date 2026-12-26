@@ -414,6 +414,14 @@ impl crt_text::Crt for State {
         State::errno(self)
     }
 
+    fn doserrno(self) -> GuestPtr<u32> {
+        State::doserrno(self)
+    }
+
+    fn os_error(self, os: u32) {
+        crate::lowio::set_os_error_in(self, os);
+    }
+
     fn invalid_parameter(self) {
         crate::invalid::parameter_for(self);
     }
@@ -462,6 +470,10 @@ impl crt_text::Crt for State {
         crate::heap::alloc_in(self, size, zero)
     }
 
+    fn free(self, block: u64) {
+        crate::heap::release(block);
+    }
+
     fn zone(self) -> crt::calendar::Zone {
         crate::time::zone_in(self)
     }
@@ -489,14 +501,6 @@ impl crt_text::runtime::Runtime for State {
         if self == State::App { crate::startup::user_matherr() } else { 0 }
     }
 
-    fn doserrno(self) -> GuestPtr<u32> {
-        State::doserrno(self)
-    }
-
-    fn set_os_error(self, os: u32) {
-        crate::lowio::set_os_error_in(self, os);
-    }
-
     fn zone_slots(self) -> crt_text::clock::ZoneSlots {
         crate::time::slots(self)
     }
@@ -515,10 +519,6 @@ impl crt_text::runtime::Runtime for State {
 
     fn wasctime_buf(self) -> u64 {
         self.wasctime()
-    }
-
-    fn release(self, block: u64) {
-        crate::heap::release(block);
     }
 
     fn realloc(self, block: u64, size: u64) -> u64 {

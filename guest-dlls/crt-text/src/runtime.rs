@@ -19,10 +19,6 @@ pub trait Runtime: Crt {
 
     /// `__setusermatherr`'s function, 0 for none.
     fn user_matherr(self) -> u64;
-    /// This thread's `_doserrno`.
-    fn doserrno(self) -> GuestPtr<u32>;
-    /// Record the operating system's error `os` in `_doserrno` and `errno`.
-    fn set_os_error(self, os: u32);
 
     /// The time zone's variables.
     fn zone_slots(self) -> ZoneSlots;
@@ -37,9 +33,7 @@ pub trait Runtime: Crt {
     /// This thread's `_ecvt` and `_fcvt` digits: 352 bytes.
     fn cvt_buf(self) -> u64;
 
-    /// Give a block of [`Crt::alloc`] back; 0 is none.
-    fn release(self, block: u64);
-    /// Resize one, or allocate for 0; 0, with `errno`, when there is no room.
+    /// Resize a block of [`Crt::alloc`], or allocate for 0; 0, with `errno`, when there is no room.
     fn realloc(self, block: u64, size: u64) -> u64;
 
     /// `_environ` or `_wenviron`: the table of a width, 0 before it is made.
@@ -48,7 +42,7 @@ pub trait Runtime: Crt {
     fn make_environment(self, wide: bool) -> i32;
     /// Free a table or a string of it that a change replaced.
     fn drop_environment(self, block: u64) {
-        self.release(block);
+        self.free(block);
     }
 
     /// The code page of narrow file names and command lines.

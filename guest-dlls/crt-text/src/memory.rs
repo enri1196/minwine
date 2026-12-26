@@ -173,7 +173,7 @@ pub fn aligned_offset_malloc_in(st: impl Runtime, size: u64, align: u64, offset:
         return 0;
     }
     let Some(p) = crt::aligned::address(b, align, offset) else {
-        st.release(b);
+        st.free(b);
         errno::set_in(st, ENOMEM);
         return 0;
     };
@@ -256,6 +256,6 @@ pub fn aligned_recalloc_in(st: impl Runtime, p: u64, n: u64, size: u64, align: u
 /// `_aligned_free`: the heap block `p` lies in is released; NULL is none.
 pub fn aligned_free(st: impl Runtime, p: u64) {
     if p != 0 {
-        st.release(field!(header(p), Header.block).read());
+        st.free(field!(header(p), Header.block).read());
     }
 }

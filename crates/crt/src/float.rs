@@ -441,7 +441,16 @@ pub struct Style {
     /// Exponents with at least three digits (`LEGACY_THREE_DIGIT_EXPONENTS`).
     pub three_digit_exponent: bool,
     pub rounding: Rounding,
+    /// The most significant digits a decimal conversion makes; zeros follow.
+    pub digits: usize,
 }
+
+/// [`Style::digits`] of the C runtimes before Visual Studio 2015 (D1328).
+/// Learn ("Visual C++ change history 2003 - 2015") says that they made "only
+/// a limited number of digits, then would fill the remaining decimal places
+/// with zero", and shows 2^80 as 1208925819614629200000000: 17 digits, the
+/// last one rounded.
+pub const OLD_DIGITS: usize = 17;
 
 impl Style {
     fn min_exp(&self) -> usize {
@@ -453,7 +462,7 @@ impl Style {
     }
 }
 
-/// `x` rounded to `sig` significant digits by `style.rounding`.
+/// `x` rounded to `sig` significant digits by `rounding`.
 fn significant(x: f64, neg: bool, sig: usize, rounding: Rounding) -> Digits {
     if rounding == Rounding::NearestEven {
         return Digits::sci_even(x, sig);
@@ -468,15 +477,17 @@ fn significant(x: f64, neg: bool, sig: usize, rounding: Rounding) -> Digits {
 /// `%f` of the magnitude `x` (finite), whose sign is `neg`.
 pub fn fixed(x: f64, neg: bool, prec: usize, style: Style) -> Body {
     if style.rounding == Rounding::NearestEven
+        && style.digits == usize::MAX
         && let Some(d) = Digits::fixed_even_small(x, prec)
     {
         return layout_fixed(d.view(), prec, style.hash);
     }
-    let digits = if style.rounding == Rounding::NearestEven {
+    let digits = if style.rounding == Rounding::NearestEven && style.digits == usize::MAX {
         Digits::fixed_even_core(x, prec)
     } else {
         let mut d = Digits::exact(x);
-        let keep = (d.point as i64 + prec as i64).min(i32::MAX as i64) as i32;
+        let most = style.digits.min(i32::MAX as usize) as i64;
+        let keep = (d.point as i64 + prec as i64).min(most) as i32;
         d.round(keep, style.rounding.on_magnitude(neg));
         d
     };
@@ -485,7 +496,7 @@ pub fn fixed(x: f64, neg: bool, prec: usize, style: Style) -> Body {
 
 /// `%e` of the magnitude `x` (finite), whose sign is `neg`.
 pub fn exp(x: f64, neg: bool, prec: usize, style: Style) -> Body {
-    let digits = significant(x, neg, prec.saturating_add(1), style.rounding);
+    let digits = significant(x, neg, prec.saturating_add(1).min(style.digits), style.rounding);
     layout_exp(&digits, prec, style.hash, style.marker(b'e'), style.min_exp())
 }
 
@@ -493,7 +504,7 @@ pub fn exp(x: f64, neg: bool, prec: usize, style: Style) -> Body {
 /// as C chooses, with trailing zeros removed unless `#`.
 pub fn general(x: f64, neg: bool, prec: usize, style: Style) -> Body {
     let p = prec.max(1);
-    let digits = significant(x, neg, p, style.rounding);
+    let digits = significant(x, neg, p.min(style.digits), style.rounding);
     let x_exp = if digits.is_zero() { 0 } else { digits.point as i64 - 1 };
     let mut body = if (p as i64) > x_exp && x_exp >= -4 {
         // The digits are already rounded at the place this precision ends.
@@ -816,8 +827,13 @@ mod tests {
         String::from_utf8(v).unwrap()
     }
 
-    const EVEN: Style =
-        Style { hash: false, upper: false, three_digit_exponent: false, rounding: Rounding::NearestEven };
+    const EVEN: Style = Style {
+        hash: false,
+        upper: false,
+        three_digit_exponent: false,
+        rounding: Rounding::NearestEven,
+        digits: usize::MAX,
+    };
     const AWAY: Style = Style { rounding: Rounding::NearestAway, ..EVEN };
 
     fn f(x: f64, p: usize, s: Style) -> String {
@@ -848,6 +864,22 @@ mod tests {
         assert_eq!(f(0.001, 2, AWAY), "0.00");
         assert_eq!(f(0.005, 2, AWAY), "0.01"); // 0.005000000000000000104
         assert_eq!(f(0.0005, 2, AWAY), "0.00");
+    }
+
+    #[test]
+    fn the_old_runtimes_make_17_digits() {
+        let old = Style { digits: OLD_DIGITS, ..AWAY };
+        // Learn, "Visual C++ change history 2003 - 2015".
+        let x = 1208925819614629174706176.0;
+        assert_eq!(f(x, 0, old), "1208925819614629200000000");
+        assert_eq!(f(x, 0, AWAY), "1208925819614629174706176");
+        assert_eq!(f(0.1, 20, old), "0.10000000000000001000");
+        assert_eq!(e(0.1, 20, old), "1.00000000000000010000e-01");
+        assert_eq!(g(0.1, 25, old), "0.10000000000000001");
+        assert_eq!(f(0.1, 20, Style { digits: OLD_DIGITS, ..EVEN }), "0.10000000000000001000");
+        // Fewer digits are rounded once, from the exact value.
+        assert_eq!(f(2.675, 2, old), "2.67");
+        assert_eq!(f(0.5, 0, old), "1");
     }
 
     #[test]

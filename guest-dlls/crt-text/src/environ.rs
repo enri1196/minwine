@@ -13,8 +13,7 @@ use nt_types::abi::Win32FindDataW;
 use crate::errno::{self, EINVAL, ENOMEM, ERANGE};
 use crate::imports::{
     FindClose, FindFirstFileW, FindNextFileW, FreeEnvironmentStringsW, GetEnvironmentStringsW, GetLastError,
-    GetModuleFileNameW, HeapBlock, MultiByteToWideChar, SetEnvironmentVariableA, SetEnvironmentVariableW,
-    WideCharToMultiByte,
+    GetModuleFileNameW, MultiByteToWideChar, SetEnvironmentVariableA, SetEnvironmentVariableW, WideCharToMultiByte,
 };
 use crate::invalid;
 use crate::runtime::Runtime;
@@ -172,7 +171,7 @@ fn less(a: u64, b: u64, unit: u64) -> bool {
 fn matches(arg: u64, unit: u64, out: &mut List<impl Runtime>) -> Option<u64> {
     // A narrow pattern widens with the file code page of the calling
     // state's locale (D888, D890).
-    let pattern = if unit == 2 { arg } else { crate::process::widen(out.st, arg).map_or(0, HeapBlock::into_raw) };
+    let pattern = if unit == 2 { arg } else { crate::names::widen_in(out.st, arg) };
     if pattern == 0 {
         return None;
     }
@@ -207,7 +206,7 @@ fn matches(arg: u64, unit: u64, out: &mut List<impl Runtime>) -> Option<u64> {
                     if narrow != 0 {
                         WideCharToMultiByte(CP_ACP, 0, wide, -1, narrow, size, 0, 0);
                     }
-                    out.st.release(wide);
+                    out.st.free(wide);
                     narrow
                 };
                 if entry == 0 || !out.push(entry) {
@@ -222,7 +221,7 @@ fn matches(arg: u64, unit: u64, out: &mut List<impl Runtime>) -> Option<u64> {
         FindClose(h);
     }
     if unit != 2 {
-        out.st.release(pattern);
+        out.st.free(pattern);
     }
     // Insertion sort of this argument's matches.
     for i in start + 1..out.len {
@@ -271,13 +270,13 @@ pub fn module_path(st: impl Runtime) -> u64 {
         }
         let n = GetModuleFileNameW(0, block, size);
         if n == 0 {
-            st.release(block);
+            st.free(block);
             return 0;
         }
         if n < size {
             return block;
         }
-        st.release(block);
+        st.free(block);
         if size >= 32768 {
             return 0;
         }
@@ -290,7 +289,7 @@ pub fn publish_path(st: impl Runtime, slot: &AtomicPointer, value: u64) -> u64 {
     match slot.compare_exchange(0, value, Ordering::AcqRel, Ordering::Acquire) {
         Ok(_) => value,
         Err(other) => {
-            st.release(value);
+            st.free(value);
             other
         }
     }
@@ -361,9 +360,9 @@ pub fn build_environment_from(st: impl Runtime, block: u64, wide: bool) -> Optio
     });
     if !ok {
         for k in 0..i {
-            st.release(table_slot(table, k).read());
+            st.free(table_slot(table, k).read());
         }
-        st.release(table);
+        st.free(table);
         return None;
     }
     Some(table)
@@ -376,10 +375,10 @@ pub fn publish(st: impl Runtime, slot: &AtomicPointer, table: Option<u64>) -> u6
         Err(theirs) => {
             let mut k = 0;
             while table_slot(t, k).read() != 0 {
-                st.release(table_slot(t, k).read());
+                st.free(table_slot(t, k).read());
                 k += 1;
             }
-            st.release(t);
+            st.free(t);
             theirs
         }
     }
@@ -509,7 +508,7 @@ fn update_environment(st: impl Runtime, old: u64, text: u64, name_len: usize, wi
     } else {
         let p = st.alloc(unit * (len as u64 + 1), false);
         if p == 0 {
-            st.release(table);
+            st.free(table);
             return None;
         }
         ptr::copy(p, text, unit * (len as u64 + 1));
@@ -545,9 +544,9 @@ fn set_os_environment(st: impl Runtime, text: u64, name_len: usize, len: usize, 
     let value = if len == name_len + 1 { 0 } else { text + name_bytes + unit };
     let ok = if wide { SetEnvironmentVariableW(name, value) } else { SetEnvironmentVariableA(name, value) };
     if ok == 0 {
-        st.set_os_error(GetLastError());
+        st.os_error(GetLastError());
     }
-    st.release(name);
+    st.free(name);
     ok != 0
 }
 
@@ -589,8 +588,8 @@ fn putenv_impl(st: impl Runtime, text: u64, wide: bool) -> i32 {
         };
         let t = if need > 0 { st.alloc(ounit * need as u64, false) } else { 0 };
         if t == 0 {
-            st.release(copy);
-            st.release(table);
+            st.free(copy);
+            st.free(table);
             return -1;
         }
         if wide {
@@ -604,10 +603,10 @@ fn putenv_impl(st: impl Runtime, text: u64, wide: bool) -> i32 {
         let updated = update_environment(st, other_old, t, sep, !wide);
         let replaced = find(other_old, t, sep, ounit);
         let replaced = if replaced == 0 { 0 } else { replaced - ounit * (sep as u64 + 1) };
-        st.release(t);
+        st.free(t);
         let Some((ot, ocopy)) = updated else {
-            st.release(copy);
-            st.release(table);
+            st.free(copy);
+            st.free(table);
             return -1;
         };
         other_update = Some((ot, ocopy, replaced));
@@ -616,11 +615,11 @@ fn putenv_impl(st: impl Runtime, text: u64, wide: bool) -> i32 {
     // A failed OS update must leave both published tables intact.
     if !set_os_environment(st, text, name_len, len, wide) {
         if let Some((ot, ocopy, _)) = other_update {
-            st.release(ocopy);
-            st.release(ot);
+            st.free(ocopy);
+            st.free(ot);
         }
-        st.release(copy);
-        st.release(table);
+        st.free(copy);
+        st.free(table);
         return -1;
     }
     if let Some((ot, _, replaced)) = other_update {
@@ -680,7 +679,7 @@ fn putenv_s_impl(st: impl Runtime, name: u64, value: u64, wide: bool) -> i32 {
     let saved = errno::get_in(st);
     errno::set_in(st, 0);
     let r = putenv_impl(st, text, wide);
-    st.release(text);
+    st.free(text);
     let e = errno::get_in(st);
     if r == 0 {
         errno::set_in(st, saved);
