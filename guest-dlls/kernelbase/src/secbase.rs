@@ -19,7 +19,8 @@ const INSUFFICIENT_BUFFER: u32 = 122;
 const NON_ACCOUNT_SID: u32 = 1257;
 const NON_DOMAIN_SID: u32 = 1258;
 const INVALID_SID: u32 = 1337;
-const BAD_IMPERSONATION_LEVEL: u32 = 1346;
+const INVALID_ACL: u32 = 1336;
+const INVALID_SECURITY_DESCR: u32 = 1338;
 
 /// Functions that are an ntdll one with its NTSTATUS as a BOOL. A `BOOL`
 /// argument is a BOOLEAN there.
@@ -95,17 +96,19 @@ pub extern "system" fn AddMandatoryAce(acl: Ptr, revision: u32, flags: u32, poli
     bool_of(imports::RtlAddMandatoryAce(wide(acl), revision, flags, wide(label), ty, policy))
 }
 
-/// FALSE without a last error (Learn: there is no extended information).
+/// Run 51923981536 (D1331) shows that a malformed ACL sets the last error,
+/// against Learn ("no extended error information"); that it is
+/// `ERROR_INVALID_ACL` is inferred from `FindFirstFreeAce`.
 #[unsafe(no_mangle)]
 pub extern "system" fn IsValidAcl(acl: Ptr) -> u32 {
-    imports::RtlValidAcl(wide(acl)).into()
+    if imports::RtlValidAcl(wide(acl)) == 0 { fail(INVALID_ACL) } else { 1 }
 }
 
-/// NULL and `ERROR_INVALID_PARAMETER` (inferred) for a malformed ACL; the
+/// NULL and `ERROR_INVALID_ACL` (D1331) for a malformed ACL; the
 /// address after the ACL for a full one (Learn).
 #[unsafe(no_mangle)]
 pub extern "system" fn FindFirstFreeAce(acl: Ptr, ace: Ptr) -> u32 {
-    if imports::RtlFirstFreeAce(wide(acl), wide(ace)) == 0 { fail(INVALID_PARAMETER) } else { 1 }
+    if imports::RtlFirstFreeAce(wide(acl), wide(ace)) == 0 { fail(INVALID_ACL) } else { 1 }
 }
 
 #[unsafe(no_mangle)]
@@ -209,10 +212,11 @@ pub extern "system" fn IsWellKnownSid(p: Ptr, ty: u32) -> u32 {
 // ---------------------------------------------------------------------------
 // Security descriptors.
 
-/// FALSE without a last error (Learn: there is no extended information).
+/// The last error is set as `IsValidAcl` sets it (D1331); that it is
+/// `ERROR_INVALID_SECURITY_DESCR` is inferred.
 #[unsafe(no_mangle)]
 pub extern "system" fn IsValidSecurityDescriptor(sd: Ptr) -> u32 {
-    imports::RtlValidSecurityDescriptor(wide(sd)).into()
+    if imports::RtlValidSecurityDescriptor(wide(sd)) == 0 { fail(INVALID_SECURITY_DESCR) } else { 1 }
 }
 
 /// `RtlValidRelativeSecurityDescriptor`'s answer. Learn has no page for
@@ -338,9 +342,8 @@ fn token_number(token: u64, class: u32) -> Result<u32, u32> {
     if NtStatus(s).is_success() { Ok(v) } else { Err(s) }
 }
 
-/// An impersonation token is given to the thread as it is; below
-/// `SecurityImpersonation` it is `ERROR_BAD_IMPERSONATION_LEVEL` (Learn; the
-/// code is inferred). A primary token's handle needs `TOKEN_QUERY` and
+/// An impersonation token is given to the thread as it is, one below
+/// `SecurityImpersonation` too (run 51923981536, D1331). A primary token's handle needs `TOKEN_QUERY` and
 /// `TOKEN_DUPLICATE`: the thread gets an impersonation token made of it
 /// (Learn).
 #[unsafe(no_mangle)]
@@ -356,17 +359,12 @@ pub extern "system" fn ImpersonateLoggedOnUser(token: SPtr) -> u32 {
                 done
             }
         },
-        Ok(_) => match token_number(h, TOKEN_IMPERSONATION_LEVEL) {
-            Err(s) => bool_of(s),
-            Ok(level) if level < SECURITY_IMPERSONATION => fail(BAD_IMPERSONATION_LEVEL),
-            Ok(_) => SetThreadToken(0, token),
-        },
+        Ok(_) => SetThreadToken(0, token),
     }
 }
 
-/// Does the token have restricting SIDs (`TokenRestrictedSids`)? FALSE with
-/// the last error 0 when it has none (the 0 is inferred: a caller has no
-/// other way to tell the answer from a failure).
+/// Does the token have restricting SIDs (`TokenRestrictedSids`)? The answer
+/// leaves the last error as it was (run 51923981536, D1331).
 #[unsafe(no_mangle)]
 pub extern "system" fn IsTokenRestricted(token: SPtr) -> u32 {
     let h = wide_s(token);
@@ -380,7 +378,6 @@ pub extern "system" fn IsTokenRestricted(token: SPtr) -> u32 {
     if !NtStatus(s).is_success() {
         return bool_of(s);
     }
-    ptr::set_last_error(0);
     (ptr::read_u32(b.addr()) != 0).into()
 }
 

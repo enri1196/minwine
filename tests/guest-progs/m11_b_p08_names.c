@@ -147,16 +147,19 @@ static void audits(void) {
     check("audit-check-list",
           FAILS(AccessCheckByTypeResultListAndAuditAlarmA("server", &id, "type", "name", sd, NULL, 1, AuditEventObjectAccess, 0,
                                                           NULL, 0, &mapping, FALSE, &granted, (DWORD *)&status, &on_close),
-                ERROR_PRIVILEGE_NOT_HELD));
+                ERROR_INVALID_PARAMETER)); // no types (run 51923981536, D1331)
     check("audit-check-handle",
           FAILS(AccessCheckByTypeResultListAndAuditAlarmByHandleA("server", &id, token, "type", "name", sd, NULL, 1,
                                                                   AuditEventObjectAccess, 0, NULL, 0, &mapping, FALSE, &granted,
                                                                   (DWORD *)&status, &on_close),
-                ERROR_PRIVILEGE_NOT_HELD));
+                ERROR_INVALID_PARAMETER));
     check("audit-open", FAILS(ObjectOpenAuditAlarmA("server", &id, "type", "name", sd, token, 1, 1, NULL, FALSE, TRUE, &on_close),
                               ERROR_PRIVILEGE_NOT_HELD));
-    check("audit-close", FAILS(ObjectCloseAuditAlarmA("server", &id, FALSE), ERROR_PRIVILEGE_NOT_HELD));
-    check("audit-delete", FAILS(ObjectDeleteAuditAlarmA("server", &id, FALSE), ERROR_PRIVILEGE_NOT_HELD));
+    // Nothing was to be audited (that run); and with an audit.
+    check("audit-close", ObjectCloseAuditAlarmA("server", &id, FALSE));
+    check("audit-delete", ObjectDeleteAuditAlarmA("server", &id, FALSE));
+    check("audit-close-audited", FAILS(ObjectCloseAuditAlarmA("server", &id, TRUE), ERROR_PRIVILEGE_NOT_HELD));
+    check("audit-delete-audited", FAILS(ObjectDeleteAuditAlarmA("server", &id, TRUE), ERROR_PRIVILEGE_NOT_HELD));
     PRIVILEGE_SET set = {0};
     check("audit-privilege", FAILS(ObjectPrivilegeAuditAlarmA("server", &id, token, 1, &set, TRUE), ERROR_PRIVILEGE_NOT_HELD));
     RevertToSelf();
