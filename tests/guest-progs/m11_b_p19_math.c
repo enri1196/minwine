@@ -10,10 +10,13 @@
 //              table 10.75(i)) to 1e-14 relatively, 1e-6 for the float forms
 //   error.*    errno of a domain, a pole and a range error, and what the
 //              _matherr function sees and changes (Learn, "_matherr")
-//   old.*      errno where msvcrt differs from ucrtbase: known only from Wine
+//   old.*      errno where msvcrt differs from ucrtbase (native run
+//              51923981536, [math])
 //   control.*  the control word's fields and the status bits
 //   same.*     each function's results have the bits of ucrtbase's for the
-//              same arguments: a rule of minwine's (D1329)
+//              same arguments, a rule of minwine's (D1329); a NaN is any NaN,
+//              and the 32-bit pow and fmod differ for the arguments named at
+//              own_answer (the same run)
 #define F1(n) X(double, n, (double))
 #define F2(n) X(double, n, (double, double))
 #define S1(n) X(float, n, (float))
@@ -50,11 +53,6 @@
 static unsigned long long bits(double x) {
     unsigned long long b;
     memcpy(&b, &x, 8);
-    return b;
-}
-static unsigned fbits(float x) {
-    unsigned b;
-    memcpy(&b, &x, 4);
     return b;
 }
 
@@ -100,7 +98,11 @@ static void exact_values(void) {
     exact("fmod", p_fmod(-7, 3), -1);
     exact("fmodf", p_fmodf(7.5f, 2), 1.5);
     exact("pow", p_pow(-2, 3), -8);
-    exact("pow.zero", p_pow(NAN, 0), 1);
+    // C99 says 1; the 32-bit msvcrt gives the NaN (native run 51923981536, [math]).
+    if (sizeof(void *) == 8)
+        exact("pow.zero", p_pow(NAN, 0), 1);
+    else
+        yes("exact.pow.zero-is-nan", p_pow(NAN, 0) != p_pow(NAN, 0));
     exact("powf", p_powf(2, -2), 0.25);
     exact("hypot", p__hypot(5, -12), 13);
     exact("hypotf", p__hypotf(3, 4), 5);
@@ -294,6 +296,16 @@ static void control(void) {
     check("fpecode", *p___fpecode(), _FPE_OVERFLOW);
 }
 
+static int same(double a, double b) { return bits(a) == bits(b) || (a != a && b != b); }
+
+// The 32-bit msvcrt's pow of a NaN and 0 or of 1 and a NaN is a NaN, its fmod by
+// an infinity an error, and its fmod of -0 is 0.
+static int own_answer(const char *name, double x, double y) {
+    if (sizeof(void *) == 8)
+        return 0;
+    return !strncmp(name, "pow", 3) ? x != x || y != y : !strncmp(name, "fmod", 4) && (isinf(y) || x == 0);
+}
+
 static void ucrt(void) {
     static const double inputs[] = {0,    -0.0,  0.1,   0.5, 1,       1.5,     2,         3.7,       10,   100.25, 1e-5, 1e-300,
                                     1e10, 1e300, 710.5, 745, 1e-320, 0x1p-30, INFINITY, -INFINITY, NAN,  -0.3,   -1,   -2.5,
@@ -303,15 +315,15 @@ static void ucrt(void) {
     int functions = 0, wrong = 0;
 #define FIND(n) n##_t f = (n##_t)(void *)GetProcAddress(u, #n); functions++; int bad = !f;
 #define END(n) if (bad) printf("same.%s: no WRONG\n", #n), wrong++; }
-#define D1(n) { FIND(n) for (int i = 0; f && i < count; i++) bad |= bits(f(inputs[i])) != bits(p_##n(inputs[i])); END(n)
+#define D1(n) { FIND(n) for (int i = 0; f && i < count; i++) bad |= !same(f(inputs[i]), p_##n(inputs[i])); END(n)
 #define D2(n) { FIND(n) for (int i = 0; f && i < count * count; i++) { \
-    double x = inputs[i / count], y = inputs[i % count]; bad |= bits(f(x, y)) != bits(p_##n(x, y)); } END(n)
+    double x = inputs[i / count], y = inputs[i % count]; bad |= !own_answer(#n, x, y) && !same(f(x, y), p_##n(x, y)); } END(n)
 #define G1(n) { FIND(n) for (int i = 0; f && i < count; i++) \
-    bad |= fbits(f((float)inputs[i])) != fbits(p_##n((float)inputs[i])); END(n)
+    bad |= !same(f((float)inputs[i]), p_##n((float)inputs[i])); END(n)
 #define G2(n) { FIND(n) for (int i = 0; f && i < count * count; i++) { \
-    float x = (float)inputs[i / count], y = (float)inputs[i % count]; bad |= fbits(f(x, y)) != fbits(p_##n(x, y)); } END(n)
+    float x = (float)inputs[i / count], y = (float)inputs[i % count]; bad |= !own_answer(#n, x, y) && !same(f(x, y), p_##n(x, y)); } END(n)
 #define N2(n) { FIND(n) for (int i = 0; f && i < count * 5; i++) \
-    bad |= bits(f(i % 5, inputs[i / 5])) != bits(p_##n(i % 5, inputs[i / 5])); END(n)
+    bad |= !same(f(i % 5, inputs[i / 5]), p_##n(i % 5, inputs[i / 5])); END(n)
     DOUBLES1(D1) DOUBLES2(D2) FLOATS1(G1) FLOATS2(G2) N2(_jn) N2(_yn)
     printf("same.functions: %d\n", functions);
     check("same.wrong", wrong, 0);

@@ -13,8 +13,11 @@ decides about text and names is one set of bodies with ucrtbase, in
 `guest-dlls/crt-text`, which this extends (D1322). Streams and descriptors stay msvcrt's own, over
 its own public tables.
 
-It was decided by the agent building package P19, without a native run of its
-own, and is flagged for review in the pull request.
+It was decided by the agent building package P19 and is flagged for review in the
+pull request. Native run 51923981536 (Windows Server 2025,
+[`m11-evidence/base-api-waves/r1`](../m11-evidence/base-api-waves/r1),
+`m11_waves_crt_probe` in both widths) then settled much of it. "The run" below is
+this one; `m11_b_p19_native` checks its answers for both runtimes.
 
 ## Which state is whose
 
@@ -65,34 +68,48 @@ shared: their `FILE` is opaque and their descriptors are other numbers.
 
 msvcrt.dll is older than the universal C runtime, and it has the older rules
 where Learn's "Visual C++ change history 2003 - 2015" names the change
-(`crt::printf::Config::msvcrt`; ucrtbase and ntdll keep theirs). That msvcrt.dll
-of today's Windows is such a runtime in each of them is inferred.
+(`crt::printf::Config::msvcrt`; ucrtbase and ntdll keep theirs). The run shows
+that msvcrt.dll of today's Windows is such a runtime in each of them.
 
 - **Digits.** At most 17 significant digits, then zeros: `%.0f` of 2 to the 80
   is `1208925819614629200000000`, Learn's example. This amends D121, which
   printed exact digits, as the pinned Wine does.
 - **`%a`** has a precision of 6; the pinned Wine's has 13.
+- **`%n` is refused**, as in ucrtbase: -1 with `EINVAL`, the text before it
+  written and nothing stored (the run).
 - **`F` and `N`** are size prefixes without an effect, so `%F` prints nothing.
   Prefixes repeat, and the last one counts (`%hlhlhld` is `%d`).
 - **A character that has no meaning as a conversion is copied** ("Format
   specification syntax"). Only the `_s` functions check the format ("printf_s"):
   -1 with `EINVAL`. The `_p` functions check it here too, which is inferred.
 
-Known only from the pinned Wine: such a character comes without its flags, width
-and size, and takes no argument; `I`, `j`, `z` and `t` are such characters
-unless an integer conversion follows; a format that ends in a specification ends
-the output; `%hhd` is `%hd`; `%#p` has `0X`; in `scanf`, `%hhd` stores an `int`,
-and a `%p` field has no `0x`.
+The run also shows:
+
+- such a character comes without its flags, width and size, and takes no
+  argument; `I`, `z` and `t` are such characters unless an integer conversion
+  follows, and `j` is dropped always; a format that ends in a specification ends
+  the output; `%hhd` is `%hd`; `%#p` has `0X`;
+- `%.0a` cuts the digits, where other precisions round;
+- `%ls` with a character the code page lacks is -1 with `EILSEQ`, the text before
+  it written; `%lc` with one prints nothing, sets `EILSEQ` and goes on;
+- `_swprintf_c` and `_snprintf_c` without room write what fits and then make the
+  first unit NUL;
+- in `scanf`, `%hhd` stores an `int`, a `%p` field has no `0x`, `%F`, `%a` and `%A`
+  convert nothing, and `0x` without a digit is no number.
 
 ## Streams and descriptors that outlive their use
 
 - **A closed stream** stays a `FILE` that is not open, and a later `fopen` takes
   it. `fclose` freed it before, and a second `fclose` or an `fputc` waited for
-  ever on its lock in a 32-bit program. C leaves such calls undefined; that they
-  fail is ours.
-- **The creator's descriptors** in `lpReserved2` are installed at the start, by
-  ucrtbase's rules (D674). Learn says that a spawned child has them; that
-  msvcrt.dll reads the same table is known only from the pinned Wine.
+  ever on its lock in a 32-bit program. In both runtimes such calls fail without
+  the invalid parameter handler (the run): writing is `EBADF`, `fseek` is `EINVAL`,
+  `fclose` and `fgetc` give -1 and `fflush` 0 without an error. `_fileno` is -1 in
+  ucrtbase; in msvcrt the old number stays.
+- **Short reads.** `fgets` and `fgetws` of 1 give an empty string and read nothing,
+  in ucrtbase too; of 0, NULL without an error; of less, `EINVAL`.
+- **`fopen`'s handle** is inheritable unless the mode has `N`, in ucrtbase too.
+- **The creator's descriptors** in `lpReserved2` are installed at the start, by the
+  same rules in both runtimes (D674, as D1329 amends it).
 - **`scanf` on a stream or the console** has no limit on a field. Both runtimes
   stopped at 2,048 characters. The `_s` functions read no further than the
   caller's buffer, so what does not fit is left for the next read.
@@ -105,18 +122,18 @@ mingw-w64): 64-bit times on x64. On x86 they have 32-bit times, because that is
 what these exports meant before Visual C++ 2005 made the plain names inline
 functions. That the 32-bit DLL kept this meaning is inferred.
 
+`_vswprintf_l` takes no count, as `vswprintf`, though Learn's page and mingw-w64's
+header give it one (the run). Windows' msvcrt.dll has exports that the mingw-w64
+list does not, among them `_swprintf`, `_vswprintf` and `sprintf_s`. They are left
+out: `api/reference` has no row for them, and what the first two do was not
+observed.
+
 ## Inferred
 
 - A file size that a structure's 32-bit field cannot hold: `EOVERFLOW`, as
   ucrtbase's (D892); a time past 2038: -1. A position that does not fit `long` in
   `_lseek`, `_tell` and `_filelength`: `EINVAL`.
-- `_vswprintf_l` takes no count, as `vswprintf`: known only from the pinned
-  Wine. Learn's page and mingw-w64's header give it a count, and mingw-w64's
-  import library has the export, so a program built with those passes a count and
-  breaks here if Windows' export takes one. No evidence settles it but a native
-  run.
-- A character without a form in the code page, or bytes that are no character,
-  give `EILSEQ`.
+- Bytes that are no character give `EILSEQ`.
 - `freopen_s` shares the file as `freopen`; its NULL path is `EBADF` (D204).
 - `tmpnam`'s names: `\s`, letters from the process id (after a `t` in the wide
   function), a period, and from the second name on a number to the base 32.
@@ -131,7 +148,9 @@ functions. That the 32-bit DLL kept this meaning is inferred.
   program in `ComSpec` or a `cmd.exe` on `PATH`, NULL with `EBADF`. The child
   gets the pipe and the standard handles, not the parent's other descriptors.
 - **Unicode text streams.** `ccs=` in a mode, and `_O_U8TEXT`, `_O_U16TEXT` and
-  `_O_WTEXT` in a flag, are `EINVAL` (as D105, D183).
+  `_O_WTEXT` in a flag, are `EINVAL` (as D105, D183). Windows opens `w,ccs=UTF-8`
+  in both runtimes (the run). Opening it here without the conversion would write
+  the wrong bytes without a word, so it stays refused.
 - **`_beep`** waits without a sound, as ucrtbase's (D656).
 - **`_winput_s` and `_woutput_s`** are not exported. No header declares them and
   Learn has no page for them, so there is nothing to build them from.
@@ -153,8 +172,7 @@ All thirteen run in both widths, and one of them calls each of the 274 functions
 
 ## What a native run should settle
 
-`_vswprintf_l`'s arguments first, then the 32-bit structures behind the plain
-names, `EOVERFLOW`, the form of `tmpnam`'s and `_tempnam`'s names, the format
-language and its digits, `lpReserved2`, a closed stream, the arguments of
-`_winput_s` and `_woutput_s`, and whether msvcrt's console functions and
-`_popen` do what ucrtbase's do.
+The 32-bit structures behind the plain names, `EOVERFLOW`, the form of `tmpnam`'s
+and `_tempnam`'s names, the arguments of `_winput_s` and `_woutput_s`, what
+`sprintf` leaves after the text when it fails, and whether msvcrt's console
+functions and `_popen` do what ucrtbase's do.

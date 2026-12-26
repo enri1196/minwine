@@ -15,7 +15,7 @@
 //            functions then do, a page there is not
 //   digits.* _ecvt, _fcvt and _gcvt: Learn's examples, rounding, errors
 //   old.*    those three where msvcrt differs from ucrtbase: a count of 0 or
-//            less, an infinity, a NaN; known only from Wine
+//            less, an infinity, a NaN; native run 51923981536, [ecvt]
 //   wctomb.* wctomb_s, _wctomb_l, _wctomb_s_l, wcrtomb_s
 //   text.*   __wcserror, __wcserror_s, _sys_errlist
 //   class.*  __isascii, __toascii, __iscsym, __iscsymf, _chvalidator
@@ -160,9 +160,9 @@ static void digits(void) {
     ERR("digits.fcvt_s-size", p__fcvt_s(b, 0, 1.2, 5, &dec, &sign), EINVAL, EINVAL);
     double value = -1234567890.123; // Learn's example
     static const struct { int fraction; double value; int count; const char *digits; int dec; } old[] = {
-        {0, 61.5, 0, "", 3},         {0, 61.5, -4, "", 3},        {0, 0.02, 0, "", -1},     {0, 0, 0, "", 0},
+        {0, 61.5, 0, "", 3},         {0, 61.5, -4, "", 2},        {0, 0.02, 0, "", -1},     {0, 0, 0, "", 0},
         {1, 0.2, 0, "", 0},          {1, 0.8, 0, "1", 1},         {1, 61.5, 0, "62", 2},    {1, 61.5, -1, "6", 2},
-        {1, 61.5, -2, "", 2},        {1, 61.5, -30, "", 2},       {1, 0.0004, 2, "", -3},   {0, INFINITY, 6, "1#INF0", 1},
+        {1, 61.5, -2, "1", 3},       {1, 61.5, -30, "", 2},       {1, 0.0004, 2, "", -3},   {0, INFINITY, 6, "1#INF0", 1},
         {0, -INFINITY, 3, "1#J", 1}, {1, INFINITY, 4, "1#INF", 1}, {1, NAN, 5, "1#QNAN", 1}, {0, INFINITY, 0, "", 1},
     };
     for (int i = 0; i < (int)(sizeof old / sizeof *old); i++) {
@@ -178,7 +178,7 @@ static void digits(void) {
     text("old.gcvt-infinity", p__gcvt(INFINITY, 9, b), "1.#INF");
     text("old.gcvt-minus-infinity", p__gcvt(-INFINITY, 3, b), "-1.#J");
     text("old.gcvt-nan", p__gcvt(NAN, 9, b), "1.#QNAN");
-    text("old.gcvt-nan-0", p__gcvt(NAN, 0, b), "1.#QNAN");
+    text("old.gcvt-nan-0", p__gcvt(NAN, 0, b), "e+000");
     ERR("old.gcvt-negative", p__gcvt(1.5, -1, b) == 0, 1, ERANGE);
     text("digits.gcvt", p__gcvt(value, 12, b), "-1234567890.12");
     text("digits.gcvt-point-gone", p__gcvt(value * 100, 12, b), "-123456789012");

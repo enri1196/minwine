@@ -121,7 +121,9 @@ static void streams(void) {
     IS(p__ungetc_nolock(EOF, f), EOF, "_ungetc_nolock of EOF");
     IS(p_ungetwc(WEOF, f), WEOF, "ungetwc of WEOF");
     FAILS(p_fgetws(NULL, 4, f) == NULL, 1, "EINVAL", "fgetws, no buffer");
-    FAILS(p_fgetws(w, 0, f) == NULL, 1, "EINVAL", "fgetws of 0");
+    // 0 is no error, though Learn says so (native run 51923981536, [streams]).
+    FILL(w);
+    FAILS(p_fgetws(w, 0, f) == NULL && w[0] == 0x2323, 1, "0", "fgetws of 0");
     FILL(w);
     IS(p_fgetws(w, 1, f) == w, 1, "fgetws of 1: an empty string");
     IS(w[0], 0, "fgetws of 1: an empty string");

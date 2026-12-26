@@ -111,13 +111,13 @@ static void room(void) {
     IS(v_vswprintf_s(w, 6, L"%d", 12345), 5, "vswprintf_s, just enough");
     SAME(units(w, 6), "12345\\0000", "vswprintf_s, just enough");
     // vswprintf has no count here (<wchar.h> of these headers), nor has
-    // _vswprintf_l, whose header has one (known only from Wine); _vswprintf_c
-    // has, and that it always terminates is inferred (D1328).
+    // _vswprintf_l, whose header has one; _vswprintf_c has, and what it could not
+    // finish has its first unit cut (native run 51923981536, D1328).
     IS(v_vswprintf(w, L"%d-%s", 7, L"x"), 3, "vswprintf");
     SAME(units(w, 4), "7-x\\0000", "vswprintf");
     FILL(w);
     IS(v__vswprintf_c(w, 4, L"%s", L"abcdefg") < 0, 1, "_vswprintf_c, no room");
-    SAME(units(w, 5), "abc\\0000\\2323", "_vswprintf_c, no room");
+    SAME(units(w, 5), "\\0000bcd\\2323", "_vswprintf_c, no room");
     FILL(w);
     IS(v__vswprintf_l(w, L"%d-%s", 7, L"x"), 3, "_vswprintf_l");
     SAME(units(w, 5), "7-x\\0000\\2323", "_vswprintf_l");

@@ -166,7 +166,7 @@ static void aligned(void) {
     yes("aligned.realloc-0", p__aligned_realloc(p, 0, 32) == 0);
     p__aligned_free(0);
     ERR("aligned.not-power", p__aligned_malloc(100, 24) == 0, 1, EINVAL);
-    // An alignment of 0 is none: known only from Wine (Learn: a power of 2).
+    // An alignment of 0 is none (native run 51923981536, [aligned]; Learn: a power of 2).
     p = p__aligned_malloc(70, 0);
     yes("aligned.zero", p != 0);
     if (p) memset(p, 7, 70);

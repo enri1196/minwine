@@ -2515,7 +2515,9 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   aligned blocks, sorting and searching, threads and signals, `_setmbcp` with the
   double-byte pages, the locale and class tables, and C++ exceptions, casts and
   the terminate family. `_heapset` fills nothing, and a failed `dynamic_cast` to a
-  reference ends the process. In both runtimes a `SIGFPE` handler gets the `_FPE_*` codes. Programs that
+  reference ends the process. In both runtimes a `SIGFPE` handler gets the `_FPE_*` codes, and closed
+  streams, short reads, `_tzset`, `_ecvt` and its kin, `errno` of the mathematics and the
+  descriptors a child gets are as native run 51923981536 has them. Programs that
   clang built with `-fasync-exceptions` can catch what a catch block rethrows.
 - gdi32's regions, paths, curves, palettes, bitmaps and fonts (P10, D1310), in
   64-bit and 32-bit programs: polygon and elliptic regions, meta regions, paths

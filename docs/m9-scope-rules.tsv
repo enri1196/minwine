@@ -322,6 +322,7 @@ com-rest	^(ole32|combase|oleaut32|api-ms-win-core-com-.*|api-ms-win-downlevel-ol
 crypto-rest	^(bcrypt|bcryptprimitives|crypt32|wintrust|ext-ms-win-cng-rng-.*)[.]dll$	.	POST	crypto-unowned-post-m9
 crypto-capi-rest	^(advapi32|api-ms-win-security-cryptoapi-.*)[.]dll$	^Crypt	POST	crypto-unowned-post-m9
 vulkan-m10	^vulkan-1[.]dll$	.	POST	vulkan-loader-m10-post-m9
+m11-breadth-p19-msvcrt-cxx	^msvcrt[.]dll$	^[?](_query_new_handler|_query_new_mode|_set_new_handler|_set_new_mode|_set_se_translator|set_terminate|set_unexpected|terminate|unexpected)@@	POST	broad-api-p19-m11-post-m9
 devices-m10	^(cfgmgr32|powrprof|avrt|api-ms-win-devices-config-.*|api-ms-win-power-base-.*)[.]dll$	.	POST	devices-power-m10-post-m9
 steamclient64-m11	^steamclient64[.]dll$	.	POST	steam-bridge-m11-post-m9
 gpu-driver-m11	^atiadlxx[.]dll$	.	POST	gpu-driver-m11-post-m9

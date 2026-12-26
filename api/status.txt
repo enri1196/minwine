@@ -1208,10 +1208,10 @@ ucrtbase.dll exit                                     tested   tests=conformance
 ucrtbase.dll fclose                                   implemented
 ucrtbase.dll feof                                     implemented
 ucrtbase.dll ferror                                   implemented
-ucrtbase.dll fflush                                   tested   tests=conformance:crt_hello,conformance:crt_selfcheck,conformance:crt_strings
+ucrtbase.dll fflush                                   tested   tests=conformance:crt_hello,conformance:crt_selfcheck,conformance:crt_strings,conformance:m11_b_p19_native,conformance:m11_b_p19_wow64_native
 ucrtbase.dll fgetc                                    implemented
 ucrtbase.dll fgets                                    implemented
-ucrtbase.dll fopen                                    partial  tests=conformance:crt_locale_time   # no ccs= encodings (D105); D177 verifies ACP/UTF8 filenames
+ucrtbase.dll fopen                                    partial  tests=conformance:crt_locale_time,conformance:m11_b_p19_native,conformance:m11_b_p19_wow64_native   # no ccs= encodings (D105); D177 verifies ACP/UTF8 filenames
 ucrtbase.dll fopen_s                                  partial   # as fopen
 ucrtbase.dll fputc                                    implemented
 ucrtbase.dll fputs                                    implemented
@@ -1219,7 +1219,7 @@ ucrtbase.dll fread                                    implemented
 ucrtbase.dll free                                     tested   tests=conformance:crt_hello,conformance:crt_strings
 ucrtbase.dll fseek                                    implemented
 ucrtbase.dll ftell                                    partial   # as _ftelli64
-ucrtbase.dll fwrite                                   tested   tests=conformance:crt_hello
+ucrtbase.dll fwrite                                   tested   tests=conformance:crt_hello,conformance:m11_b_p19_native,conformance:m11_b_p19_wow64_native
 ucrtbase.dll getc                                     implemented
 ucrtbase.dll getchar                                  implemented
 ucrtbase.dll getenv                                   tested   tests=conformance:crt_hello
@@ -1248,7 +1248,7 @@ ucrtbase.dll iswspace                                 partial   tests=conformanc
 ucrtbase.dll iswupper                                 partial   # above U+007F classified by Unicode, not Windows' NLS tables
 ucrtbase.dll iswxdigit                                partial   # above U+007F classified by Unicode, not Windows' NLS tables
 ucrtbase.dll isxdigit                                 tested   tests=conformance:crt_strings
-ucrtbase.dll malloc                                   tested   tests=conformance:crt_hello,conformance:crt_selfcheck,conformance:crt_strings,conformance:crt_closure_new_handler
+ucrtbase.dll malloc                                   tested   tests=conformance:crt_hello,conformance:crt_selfcheck,conformance:crt_strings,conformance:crt_closure_new_handler,conformance:m11_b_p19_native,conformance:m11_b_p19_wow64_native
 ucrtbase.dll memchr                                   tested   tests=conformance:crt_strings
 ucrtbase.dll memcmp                                   implemented
 ucrtbase.dll memcpy                                   tested   tests=conformance:crt_hello,conformance:crt_selfcheck,conformance:crt_strings
@@ -1396,11 +1396,11 @@ msvcrt.dll _lock                                      tested   tests=conformance
 msvcrt.dll _onexit                                    tested   tests=conformance:msvcrt_state,conformance:msvcrt_threads   # msvcrt's own table under _EXIT_LOCK1
 msvcrt.dll _unlock                                    tested   tests=conformance:msvcrt_state   # as _lock
 msvcrt.dll atexit                                     tested   tests=conformance:msvcrt_state,conformance:msvcrt_threads   # as _onexit
-msvcrt.dll calloc                                     tested   tests=conformance:msvcrt_state   # process-heap blocks (D115); an overflowing product is ENOMEM
+msvcrt.dll calloc                                     tested   tests=conformance:msvcrt_state,conformance:m11_b_p19_native,conformance:m11_b_p19_wow64_native   # process-heap blocks (D115); an overflowing product is ENOMEM
 msvcrt.dll exit                                       tested   tests=conformance:msvcrt_threads,conformance:msvcrt_stdio   # the exit functions last in, first out, every stream flushed, then ExitProcess
 msvcrt.dll free                                       tested   tests=conformance:msvcrt_state   # process-heap blocks (D115)
-msvcrt.dll malloc                                     tested   tests=conformance:msvcrt_state   # process-heap blocks (D115); size 0 gives a distinct block; failure is ENOMEM
-msvcrt.dll realloc                                    tested   tests=conformance:msvcrt_state,conformance:msvcrt_selfcheck   # process-heap blocks (D115); size 0 frees and returns NULL; failure is ENOMEM and leaves the block
+msvcrt.dll malloc                                     tested   tests=conformance:msvcrt_state,conformance:m11_b_p19_native,conformance:m11_b_p19_wow64_native   # process-heap blocks (D115); size 0 gives a distinct block; failure is ENOMEM
+msvcrt.dll realloc                                    tested   tests=conformance:msvcrt_state,conformance:msvcrt_selfcheck,conformance:m11_b_p19_native,conformance:m11_b_p19_wow64_native   # process-heap blocks (D115); size 0 frees and returns NULL; failure is ENOMEM and leaves the block
 # M8b Task 08 (D103, D105, D106, D119): msvcrt's descriptors, file system,
 # streams over the public FILE, the printf and scanf family and the
 # environment. Corpus imports of these groups that are not here are listed
@@ -1411,29 +1411,29 @@ msvcrt.dll _fmode                                 tested   tests=conformance:msv
 msvcrt.dll _environ                               tested   tests=conformance:msvcrt_stdio   # data; msvcrt's narrow copy; _putenv replaces the table, the one main received stays valid
 msvcrt.dll getenv                                 tested   tests=conformance:msvcrt_stdio   # msvcrt's copy, name compared without ASCII case
 msvcrt.dll _putenv                                tested   tests=conformance:msvcrt_stdio   # NAME=value sets, NAME= removes, in msvcrt's copy and the OS environment; no name or no '=' is -1
-msvcrt.dll fopen                                  tested   tests=conformance:msvcrt_stdio,conformance:msvcrt_locale_time,conformance:m11_b_p19a_old,conformance:m11_b_p19a_wow64_old   # modes r w a, + b t c n S R T D N; the first other or repeated character ends the mode, as in msvcrt; ccs= is not supported; N as _O_NOINHERIT
-msvcrt.dll fclose                                 tested   tests=conformance:msvcrt_stdio,conformance:m11_b_p19a_old,conformance:m11_b_p19a_wow64_old   # flushes, frees msvcrt's buffer, closes the descriptor; a heap stream's block is kept for the next stream, so a closed one is refused (D1328)
+msvcrt.dll fopen                                  tested   tests=conformance:msvcrt_stdio,conformance:msvcrt_locale_time,conformance:m11_b_p19a_old,conformance:m11_b_p19a_wow64_old,conformance:m11_b_p19_native,conformance:m11_b_p19_wow64_native   # modes r w a, + b t c n S R T D N; the first other or repeated character ends the mode, as in msvcrt; ccs= is not supported; N as _O_NOINHERIT
+msvcrt.dll fclose                                 tested   tests=conformance:msvcrt_stdio,conformance:m11_b_p19a_old,conformance:m11_b_p19a_wow64_old,conformance:m11_b_p19_native,conformance:m11_b_p19_wow64_native   # flushes, frees msvcrt's buffer, closes the descriptor; a heap stream's block is kept for the next stream, so a closed one is refused (D1328)
 msvcrt.dll freopen                                tested   tests=conformance:msvcrt_stdio,conformance:m11_b_p19a_old,conformance:m11_b_p19a_wow64_old   # the stream is closed (errors ignored) and reopened in place
 msvcrt.dll _fdopen                                tested   tests=conformance:msvcrt_stdio   # the descriptor's translation mode is kept
-msvcrt.dll _fileno                                tested   tests=conformance:msvcrt_stdio
+msvcrt.dll _fileno                                tested   tests=conformance:msvcrt_stdio,conformance:m11_b_p19_native,conformance:m11_b_p19_wow64_native
 msvcrt.dll tmpfile                                partial  tests=conformance:msvcrt_stdio,conformance:msvcrt_selfcheck   # w+b, a unique name in the root directory of the current drive (Microsoft; the pinned Wine uses the temporary directory, so the place is a D49 self-check), deleted on close; NULL with errno when the root cannot be written; _tmpfname is not set
 msvcrt.dll fread                                  tested   tests=conformance:msvcrt_stdio   # buffered; whole buffers read straight into the caller's
-msvcrt.dll fwrite                                 tested   tests=conformance:msvcrt_stdio   # buffered; whole buffers written straight out
-msvcrt.dll fgets                                  tested   tests=conformance:msvcrt_stdio,conformance:m11_b_p19a_old,conformance:m11_b_p19a_wow64_old
+msvcrt.dll fwrite                                 tested   tests=conformance:msvcrt_stdio,conformance:m11_b_p19_native,conformance:m11_b_p19_wow64_native   # buffered; whole buffers written straight out
+msvcrt.dll fgets                                  tested   tests=conformance:msvcrt_stdio,conformance:m11_b_p19a_old,conformance:m11_b_p19a_wow64_old,conformance:m11_b_p19_native,conformance:m11_b_p19_wow64_native
 msvcrt.dll fputs                                  tested   tests=conformance:msvcrt_stdio   # 0 on success
-msvcrt.dll fputc                                  tested   tests=conformance:msvcrt_stdio
+msvcrt.dll fputc                                  tested   tests=conformance:msvcrt_stdio,conformance:m11_b_p19_native,conformance:m11_b_p19_wow64_native
 msvcrt.dll putc                                   tested   tests=conformance:msvcrt_stdio   # the function; the legacy putc macro's _flsbuf is not in the subset
-msvcrt.dll fgetc                                  tested   tests=conformance:msvcrt_stdio
+msvcrt.dll fgetc                                  tested   tests=conformance:msvcrt_stdio,conformance:m11_b_p19_native,conformance:m11_b_p19_wow64_native
 msvcrt.dll getc                                   tested   tests=conformance:msvcrt_stdio   # the function, and the legacy macro over _ptr/_cnt
 msvcrt.dll _filbuf                                tested   tests=conformance:msvcrt_stdio   # what the getc macro calls when _cnt runs out
 msvcrt.dll getchar                                implemented   # fgetc of stdin; no case reads stdin
 msvcrt.dll putchar                                implemented   # fputc to stdout; no case compares it
 msvcrt.dll ungetc                                 tested   tests=conformance:msvcrt_stdio   # into the buffer in front of _ptr, so the getc macro sees it; one byte always, more while there is room
-msvcrt.dll fflush                                 tested   tests=conformance:msvcrt_stdio   # NULL flushes every stream; a reading stream's buffer is dropped, as Microsoft documents
+msvcrt.dll fflush                                 tested   tests=conformance:msvcrt_stdio,conformance:m11_b_p19_native,conformance:m11_b_p19_wow64_native   # NULL flushes every stream; a reading stream's buffer is dropped, as Microsoft documents
 msvcrt.dll feof                                   tested   tests=conformance:msvcrt_stdio   # _flag & _IOEOF (16), as the macro
 msvcrt.dll ferror                                 tested   tests=conformance:msvcrt_stdio   # _flag & _IOERR (32), as the macro
 msvcrt.dll clearerr                               tested   tests=conformance:msvcrt_stdio   # also clears the descriptor's end of file
-msvcrt.dll fseek                                  tested   tests=conformance:msvcrt_stdio   # SEEK_CUR counts from the position the program sees
+msvcrt.dll fseek                                  tested   tests=conformance:msvcrt_stdio,conformance:m11_b_p19_native,conformance:m11_b_p19_wow64_native   # SEEK_CUR counts from the position the program sees
 msvcrt.dll ftell                                  partial  tests=conformance:msvcrt_stdio   # text-mode positions count each buffered LF as CR LF, so a lone LF in a file read in text mode gives a position one too high
 msvcrt.dll fgetpos                                tested   tests=conformance:msvcrt_stdio   # as ftell, 64-bit
 msvcrt.dll fsetpos                                tested   tests=conformance:msvcrt_stdio
@@ -1442,7 +1442,7 @@ msvcrt.dll setbuf                                 tested   tests=conformance:msv
 msvcrt.dll _open                                  tested   tests=conformance:msvcrt_stdio   # O_RDONLY/WRONLY/RDWR, APPEND, CREAT, TRUNC, EXCL, TEXT, BINARY, TEMPORARY, SHORT_LIVED, SEQUENTIAL, RANDOM; O_NOINHERIT; the Unicode text modes are EINVAL (D1328); read-only without S_IWRITE (after _umask)
 msvcrt.dll _creat                                 tested   tests=conformance:msvcrt_stdio   # _open with O_CREAT|O_TRUNC|O_RDWR
 msvcrt.dll _read                                  tested   tests=conformance:msvcrt_stdio   # text mode: CR LF to LF, Ctrl+Z ends a file
-msvcrt.dll _write                                 tested   tests=conformance:msvcrt_stdio,conformance:m11_b_p19a_files_learn,conformance:m11_b_p19a_wow64_files_learn,conformance:m11_b_p19a_old,conformance:m11_b_p19a_wow64_old   # text mode: LF to CR LF; EBADF on a descriptor not open for writing (Learn); descriptors of the creator's lpReserved2 table: known only from the pinned Wine (D1328)
+msvcrt.dll _write                                 tested   tests=conformance:msvcrt_stdio,conformance:m11_b_p19a_files_learn,conformance:m11_b_p19a_wow64_files_learn,conformance:m11_b_p19a_old,conformance:m11_b_p19a_wow64_old   # text mode: LF to CR LF; EBADF on a descriptor not open for writing (Learn); descriptors of the creator's lpReserved2 table (native run 51923981536, D1329)
 msvcrt.dll _close                                 tested   tests=conformance:msvcrt_stdio   # stdout and stderr sharing one handle leave it open for the other
 msvcrt.dll _lseeki64                              tested   tests=conformance:msvcrt_stdio
 msvcrt.dll _telli64                               tested   tests=conformance:msvcrt_stdio
@@ -1473,7 +1473,7 @@ msvcrt.dll vfprintf                               partial  tests=conformance:msv
 msvcrt.dll vsprintf                               partial  tests=crt::printf::tests   # as sprintf, with a va_list (D789)
 msvcrt.dll _vsnprintf                             partial  tests=conformance:msvcrt_varargs,conformance:msvcrt_legacy_float,crt::printf::tests,crt::float::tests   # as sprintf; not terminated when the output fills the buffer exactly, -1 when it does not fit, the length for a NULL buffer of size 0
 msvcrt.dll _vscprintf                             partial  tests=conformance:msvcrt_varargs,conformance:msvcrt_legacy_float,crt::printf::tests,crt::float::tests   # as sprintf; the length without the NUL
-msvcrt.dll sscanf                                 partial  tests=conformance:msvcrt_varargs,conformance:m11_b_p16_format,conformance:m11_b_p16_wow64_format,crt::scanf::tests,conformance:m11_b_p19a_old,conformance:m11_b_p19a_wow64_old   # variadic thunk (D103); d i u o x X p n c s [ e f g a with * and widths; integers are taken modulo the target width; %lc/%ls through LC_CTYPE; floats as before Visual Studio 2015 (D1322); %hhd stores an int and %p takes no 0x: known only from the pinned Wine (D1328)
+msvcrt.dll sscanf                                 partial  tests=conformance:msvcrt_varargs,conformance:m11_b_p16_format,conformance:m11_b_p16_wow64_format,crt::scanf::tests,conformance:m11_b_p19a_old,conformance:m11_b_p19a_wow64_old   # variadic thunk (D103); d i u o x X p n c s [ e f g a with * and widths; integers are taken modulo the target width; %lc/%ls through LC_CTYPE; floats as before Visual Studio 2015 (D1322); %hhd stores an int, %p takes no 0x, %F and %a convert nothing (native run 51923981536, D1328)
 # M8b Task 07 "stateless strings/memory" (D119, D121), added after Task 08
 # as the corpus reached them: guest-common's assembly for the mem functions
 # and strlen (exports.def aliases, D103), thin wrappers for the rest.
@@ -1547,7 +1547,7 @@ ucrtbase.dll _finite tested tests=crt::math::tests,crt::math_reference,conforman
 ucrtbase.dll _finitef tested tests=crt::math::tests,crt::math_reference,conformance:math_aux # D125 exact exponent/sign/category contract; Windows private primitive research remains separate
 ucrtbase.dll _isnan tested tests=crt::math::tests,crt::math_reference,conformance:math_aux # D125 exact exponent/sign/category contract; Windows private primitive research remains separate
 ucrtbase.dll _isnanf tested tests=crt::math::tests,crt::math_reference,conformance:math_aux # D125 exact exponent/sign/category contract; Windows private primitive research remains separate
-ucrtbase.dll log partial tests=crt::math_reference # D126 candidate; complete accuracy/effect/ABI acceptance pending
+ucrtbase.dll log partial tests=crt::math_reference,conformance:m11_b_p19_native,conformance:m11_b_p19_wow64_native # D126 candidate; complete accuracy/effect/ABI acceptance pending
 ucrtbase.dll logf partial tests=crt::math_reference # D126 candidate; complete accuracy/effect/ABI acceptance pending
 ucrtbase.dll log2 partial tests=crt::math_reference # D126 candidate; complete accuracy/effect/ABI acceptance pending
 ucrtbase.dll log2f partial tests=crt::math_reference # D126 candidate; complete accuracy/effect/ABI acceptance pending
@@ -1557,7 +1557,7 @@ ucrtbase.dll log1p partial tests=crt::math_reference # D126 candidate; complete 
 ucrtbase.dll log1pf partial tests=crt::math_reference # D126 candidate; complete accuracy/effect/ABI acceptance pending
 ntdll.dll log partial tests=crt::math_reference # D126 candidate; complete accuracy/effect/ABI acceptance pending
 msvcrt.dll log10                                    partial  tests=crt::math_reference,conformance:m11_b_p19_math,conformance:m11_b_p19_wow64_math # D126 candidate; complete accuracy/effect/ABI acceptance pending
-ucrtbase.dll exp partial tests=crt::math_reference,conformance:math_more # D127-D129 numerical/effect/ABI candidates; full acceptance pending
+ucrtbase.dll exp partial tests=crt::math_reference,conformance:math_more,conformance:m11_b_p19_native,conformance:m11_b_p19_wow64_native # D127-D129 numerical/effect/ABI candidates; full acceptance pending
 ucrtbase.dll expf partial tests=crt::math_reference,conformance:math_more # D127-D129 numerical/effect/ABI candidates; full acceptance pending
 ucrtbase.dll exp2 partial tests=crt::math_reference,conformance:math_more # D127-D129 numerical/effect/ABI candidates; full acceptance pending
 ucrtbase.dll exp2f partial tests=crt::math_reference,conformance:math_more # D127-D129 numerical/effect/ABI candidates; full acceptance pending
@@ -1571,7 +1571,7 @@ ucrtbase.dll acos partial tests=crt::math_reference,conformance:math_more # D127
 ucrtbase.dll acosf partial tests=crt::math_reference,conformance:math_more # D127-D129 numerical/effect/ABI candidates; full acceptance pending
 ucrtbase.dll cbrt partial tests=crt::math_reference,conformance:math_more # D127-D129 numerical/effect/ABI candidates; full acceptance pending
 ucrtbase.dll cbrtf partial tests=crt::math_reference,conformance:math_more # D127-D129 numerical/effect/ABI candidates; full acceptance pending
-ucrtbase.dll sinh partial tests=crt::math_reference,conformance:math_more # D127-D129 numerical/effect/ABI candidates; full acceptance pending
+ucrtbase.dll sinh partial tests=crt::math_reference,conformance:math_more,conformance:m11_b_p19_native,conformance:m11_b_p19_wow64_native # D127-D129 numerical/effect/ABI candidates; full acceptance pending
 ucrtbase.dll sinhf partial tests=crt::math_reference,conformance:math_more # D127-D129 numerical/effect/ABI candidates; full acceptance pending
 ucrtbase.dll cosh partial tests=crt::math_reference,conformance:math_more # D127-D129 numerical/effect/ABI candidates; full acceptance pending
 ucrtbase.dll coshf partial tests=crt::math_reference,conformance:math_more # D127-D129 numerical/effect/ABI candidates; full acceptance pending
@@ -1605,7 +1605,7 @@ ntdll.dll tan partial tests=crt::math_reference,conformance:math_more # D127-D12
 msvcrt.dll asin                                     partial  tests=crt::math_reference,conformance:math_more,conformance:m11_b_p19_math,conformance:m11_b_p19_wow64_math # D127-D129 numerical/effect/ABI candidates; full acceptance pending
 msvcrt.dll acos                                     partial  tests=crt::math_reference,conformance:math_more,conformance:m11_b_p19_math,conformance:m11_b_p19_wow64_math # D127-D129 numerical/effect/ABI candidates; full acceptance pending
 msvcrt.dll cosh                                     partial  tests=crt::math_reference,conformance:math_more,conformance:m11_b_p19_math,conformance:m11_b_p19_wow64_math # D127-D129 numerical/effect/ABI candidates; full acceptance pending
-msvcrt.dll sinh                                     partial  tests=crt::math_reference,conformance:math_more,conformance:m11_b_p19_math,conformance:m11_b_p19_wow64_math # D127-D129 numerical/effect/ABI candidates; full acceptance pending
+msvcrt.dll sinh                                     partial  tests=crt::math_reference,conformance:math_more,conformance:m11_b_p19_math,conformance:m11_b_p19_wow64_math,conformance:m11_b_p19_native,conformance:m11_b_p19_wow64_native # D127-D129 numerical/effect/ABI candidates; full acceptance pending
 msvcrt.dll tan                                      partial  tests=crt::math_reference,conformance:math_more,conformance:m11_b_p19_math,conformance:m11_b_p19_wow64_math # D127-D129 numerical/effect/ABI candidates; full acceptance pending
 msvcrt.dll tanh                                     partial  tests=crt::math_reference,conformance:math_more,conformance:m11_b_p19_math,conformance:m11_b_p19_wow64_math # D127-D129 numerical/effect/ABI candidates; full acceptance pending
 ucrtbase.dll ilogb partial tests=crt::math_reference,conformance:math_more # D130 exact/model/ABI acceptance pending; unresolved Windows-specific effects explicit
@@ -2132,7 +2132,7 @@ ucrtbase.dll _access tested tests=conformance:crt_corpus19
 ucrtbase.dll _waccess implemented
 ucrtbase.dll _fullpath tested tests=conformance:crt_corpus19
 ucrtbase.dll _wfullpath implemented
-ucrtbase.dll _tzset partial tests=conformance:crt_corpus19,crt::calendar # D178: TZ (US rules) or the OS zone; the OS zone is always UTC here
+ucrtbase.dll _tzset partial tests=conformance:crt_corpus19,crt::calendar,conformance:m11_b_p19_native,conformance:m11_b_p19_wow64_native # D178: TZ (US rules) or the OS zone; the OS zone is always UTC here
 ucrtbase.dll __timezone implemented # D178: _tzset state
 ucrtbase.dll __daylight implemented # D178: _tzset state
 ucrtbase.dll __dstbias implemented # D178: _tzset state
@@ -2143,7 +2143,7 @@ ucrtbase.dll _get_timezone tested tests=conformance:crt_corpus19
 ucrtbase.dll _get_daylight tested tests=conformance:crt_corpus19
 ucrtbase.dll _gmtime64 tested tests=conformance:crt_corpus19,conformance:crt_corpus19_windows,crt::calendar
 ucrtbase.dll _gmtime64_s tested tests=conformance:crt_corpus19,crt::calendar
-ucrtbase.dll _localtime64 tested tests=conformance:crt_corpus19,crt::calendar
+ucrtbase.dll _localtime64 tested tests=conformance:crt_corpus19,crt::calendar,conformance:m11_b_p19_native,conformance:m11_b_p19_wow64_native
 ucrtbase.dll _localtime64_s tested tests=conformance:crt_corpus19,crt::calendar
 ucrtbase.dll _mktime64 tested tests=conformance:crt_corpus19,crt::calendar
 ucrtbase.dll _mkgmtime64 tested tests=conformance:crt_corpus19,crt::calendar
@@ -2185,15 +2185,15 @@ msvcrt.dll srand tested tests=conformance:msvcrt_corpus19,crt::sort
 msvcrt.dll qsort                                    tested   tests=conformance:msvcrt_corpus19,crt::sort,conformance:m11_b_p19_heap,conformance:m11_b_p19_wow64_heap
 msvcrt.dll bsearch                                  tested   tests=conformance:msvcrt_corpus19,crt::sort,conformance:m11_b_p19_heap,conformance:m11_b_p19_wow64_heap
 msvcrt.dll clock tested tests=conformance:msvcrt_corpus19
-msvcrt.dll signal                                   partial  tests=conformance:msvcrt_corpus19,conformance:msvcrt_corpus19_windows,conformance:m11_b_p19_threads,conformance:m11_b_p19_wow64_threads # D178, D1329: _XcptFilter delivers SIGSEGV, SIGILL and SIGFPE; SIGINT/SIGBREAK not wired to console events
+msvcrt.dll signal                                   partial  tests=conformance:msvcrt_corpus19,conformance:msvcrt_corpus19_windows,conformance:m11_b_p19_threads,conformance:m11_b_p19_wow64_threads,conformance:m11_b_p19_native,conformance:m11_b_p19_wow64_native # D178, D1329: _XcptFilter delivers SIGSEGV, SIGILL and SIGFPE; SIGINT/SIGBREAK not wired to console events
 msvcrt.dll abort                                    tested   tests=conformance:m11_b_p19_threads,conformance:m11_b_p19_wow64_threads # D178, D1329: SIGABRT handler, then exit code 3
 msvcrt.dll _assert implemented # D178: message on stderr, then abort; no test ends with it
 msvcrt.dll _beginthreadex                           partial  tests=conformance:msvcrt_corpus19,conformance:m11_b_p19_threads,conformance:m11_b_p19_wow64_threads # D178, D1329: no module reference on the start routine
 msvcrt.dll _gmtime64 tested tests=conformance:msvcrt_corpus19,crt::calendar
-msvcrt.dll _localtime64 tested tests=conformance:msvcrt_corpus19,crt::calendar
+msvcrt.dll _localtime64 tested tests=conformance:msvcrt_corpus19,crt::calendar,conformance:m11_b_p19_native,conformance:m11_b_p19_wow64_native
 msvcrt.dll _mktime64 tested tests=conformance:msvcrt_corpus19,crt::calendar
 msvcrt.dll strftime partial tests=conformance:msvcrt_corpus19,conformance:m11_b_p16_learn,conformance:m11_b_p16_wow64_learn,crt::calendar # D178, D1323: the conversions before Visual Studio 2015; "C" and English-US LC_TIME
-msvcrt.dll _tzset partial tests=conformance:msvcrt_corpus19,crt::calendar   # D178: TZ (US rules) or the OS zone; what a TZ leaves in _daylight and _dstbias is known only from Wine (D1329)
+msvcrt.dll _tzset partial tests=conformance:msvcrt_corpus19,crt::calendar,conformance:m11_b_p19_native,conformance:m11_b_p19_wow64_native   # D178: TZ (US rules) or the OS zone; the same TZ changes nothing, and _dstbias stays (native run 51923981536, D1329)
 msvcrt.dll _timezone tested tests=conformance:msvcrt_corpus19
 
 # D181 resource checkpoint: loaded PE32+ only; Windows Ldr details unverified.
@@ -2236,7 +2236,7 @@ kernelbase.dll VerFindFileA partial tests=conformance:k32_file_version_subset # 
 kernelbase.dll VerFindFileW partial tests=conformance:k32_file_version_subset # D181: private app-directory placement only; no shared-system/search/in-use detection; invalid-argument codes unverified
 
 # D181 UCRT checkpoint: own state and original allocation metadata.
-ucrtbase.dll _aligned_malloc partial tests=conformance:crt_task21,crt::aligned::tests # D181: requested-size metadata; zero-size offset and mismatched-metadata/new-mode behavior not fully validated against Windows
+ucrtbase.dll _aligned_malloc partial tests=conformance:crt_task21,crt::aligned::tests,conformance:m11_b_p19_native,conformance:m11_b_p19_wow64_native # D181: requested-size metadata; zero-size offset and mismatched-metadata/new-mode behavior not fully validated against Windows
 ucrtbase.dll _aligned_msize partial tests=conformance:crt_task21,crt::aligned::tests # D181: requested-size metadata; zero-size offset and mismatched-metadata/new-mode behavior not fully validated against Windows
 ucrtbase.dll _aligned_realloc partial tests=conformance:crt_task21,crt::aligned::tests # D181: requested-size metadata; zero-size offset and mismatched-metadata/new-mode behavior not fully validated against Windows
 ucrtbase.dll _aligned_recalloc partial tests=conformance:crt_task21,crt::aligned::tests # D181: requested-size metadata; zero-size offset and mismatched-metadata/new-mode behavior not fully validated against Windows
@@ -2247,7 +2247,7 @@ ucrtbase.dll _aligned_free tested tests=conformance:crt_task21 # D181 valid alig
 ucrtbase.dll _putenv partial tests=conformance:crt_task21,conformance:crt_closure_putenv_os # D211 CRT/OS synchronization covered; post-mutation initial-environment snapshots remain open
 ucrtbase.dll _getmaxstdio tested tests=conformance:crt_task21 # D181 observes the real current stream-table limit
 ucrtbase.dll _setmaxstdio partial tests=conformance:crt_task21 # D181 enforces 20..512 slots; documented extension to 8192 still unavailable
-ucrtbase.dll asctime partial tests=conformance:crt_task21,crt::calendar::asctime_tests # D181 per-thread fixed English format; ctime shared-buffer lifecycle and exact Windows boundary validation remain incomplete
+ucrtbase.dll asctime partial tests=conformance:crt_task21,crt::calendar::asctime_tests,conformance:m11_b_p19_native,conformance:m11_b_p19_wow64_native # D181 per-thread fixed English format; boundaries as native run 51923981536 (D1329); ctime shared-buffer lifecycle remains incomplete
 ucrtbase.dll asctime_s partial tests=conformance:crt_task21,crt::calendar::asctime_tests # D181 per-thread fixed English format; ctime shared-buffer lifecycle and exact Windows boundary validation remain incomplete
 ucrtbase.dll _wasctime partial tests=conformance:crt_task21,crt::calendar::asctime_tests # D181 per-thread fixed English format; ctime shared-buffer lifecycle and exact Windows boundary validation remain incomplete
 ucrtbase.dll _wasctime_s partial tests=conformance:crt_task21,crt::calendar::asctime_tests # D181 per-thread fixed English format; ctime shared-buffer lifecycle and exact Windows boundary validation remain incomplete
@@ -5781,7 +5781,7 @@ ucrtbase.dll wcspbrk                                 tested   tests=conformance:
 ucrtbase.dll _wcslwr_s                               tested   tests=conformance:m11_mfc_crt,conformance:m11_mfc_crt_learn,crt::secure::tests   # towlower in place; NULL, size 0 or no terminator within size EINVAL with the handler, the string cleared when size allows (Learn) (D865)
 ucrtbase.dll _wcsupr_s                               tested   tests=conformance:m11_mfc_crt,conformance:m11_mfc_crt_learn,crt::secure::tests   # towupper in place, _wcslwr_s's checks (Learn) (D865)
 ucrtbase.dll wmemcpy_s                               tested   tests=conformance:m11_mfc_crt,crt::secure::tests   # Learn's error table in units: count 0 nothing; NULL source or a short destination zeroed, EINVAL or ERANGE with the handler (D865)
-ucrtbase.dll fgetws                                  tested   tests=conformance:m11_mfc_crt,conformance:m11_mfc_crt_learn   # getwc's units up to numChars - 1 or through the newline, NULL at the end with nothing read; NULL buffer or numChars <= 0 EINVAL with the handler (Learn) (D865)
+ucrtbase.dll fgetws                                  tested   tests=conformance:m11_mfc_crt,conformance:m11_mfc_crt_learn,conformance:m11_b_p19_native,conformance:m11_b_p19_wow64_native   # getwc's units up to numChars - 1 or through the newline, NULL at the end with nothing read; NULL buffer or numChars <= 0 EINVAL with the handler (Learn) (D865)
 ucrtbase.dll fputws                                  tested   tests=conformance:m11_mfc_crt,conformance:m11_mfc_crt_learn   # fputwc's units under one lock, 0 or WEOF; NULL string or stream EOF, EINVAL with the handler (Learn) (D865)
 ucrtbase.dll clearerr_s                              tested   tests=conformance:m11_mfc_crt   # the error and end-of-file indicators cleared, 0; NULL EINVAL with the handler (Learn) (D865)
 ucrtbase.dll _itow_s                                 tested   tests=conformance:m11_mfc_crt,conformance:m11_mfc_crt_learn,crt::secure::tests   # signed in base 10, two's complement otherwise; _ui64tow_s's checks: radix EINVAL, short buffer ERANGE, the buffer emptied, with the handler (Learn) (D865)
@@ -6230,10 +6230,10 @@ ucrtbase.dll __wcserror                               partial  tests=conformance
 ucrtbase.dll _atodbl                                  tested   tests=conformance:m11_crt_slice3c,conformance:m11_crt_slice3c_learn   # strtod's value into _CRT_DOUBLE; _OVERFLOW/_UNDERFLOW returned, errno untouched (inferred); NULL EINVAL with the handler (D894)
 ucrtbase.dll _atoflt                                  tested   tests=conformance:m11_crt_slice3c,conformance:m11_crt_slice3c_learn,conformance:m11_b_p16_ucrt_learn,conformance:m11_b_p16_wow64_ucrt_learn   # as _atodbl into _CRT_FLOAT; float overflow _OVERFLOW (D894)
 ucrtbase.dll _atoldbl                                 partial  tests=crt::longdouble,conformance:m11_crt_slice3c,conformance:m11_crt_slice3c_learn   # as _atodbl into the 80-bit _LDOUBLE; partial: decimal text to the full 80 bits (D1323), hexadecimal with the double's range and precision (D894)
-ucrtbase.dll _ecvt                                    partial  tests=conformance:m11_crt_slice3c,conformance:m11_crt_slice3c_learn   # count significant digits, point and sign, in the state's own buffer (Learn's example); ties away from zero (inferred) (D894)
+ucrtbase.dll _ecvt                                    partial  tests=conformance:m11_crt_slice3c,conformance:m11_crt_slice3c_learn,conformance:m11_b_p19_native,conformance:m11_b_p19_wow64_native   # count significant digits, point and sign, in the state's own buffer (Learn's example); infinities, NaNs and counts of 0 or less as native run 51923981536 (D894, D1329)
 ucrtbase.dll _ecvt_s                                  partial  tests=conformance:m11_crt_slice3c,conformance:m11_crt_slice3c_learn   # _ecvt into a sized buffer (Learn's table: NULL or size 0 EINVAL; too small ERANGE) (D894)
 ucrtbase.dll _fclose_nolock                           tested   tests=conformance:m11_crt_slice3c,conformance:m11_crt_slice3c_learn   # fclose without the stream lock (D894)
-ucrtbase.dll _fcvt                                    partial  tests=conformance:m11_crt_slice3c,conformance:m11_crt_slice3c_learn   # count digits after the point in _ecvt's buffer (Learn's example); ties away from zero (inferred) (D894)
+ucrtbase.dll _fcvt                                    partial  tests=conformance:m11_crt_slice3c,conformance:m11_crt_slice3c_learn,conformance:m11_b_p19_native,conformance:m11_b_p19_wow64_native   # count digits after the point in _ecvt's buffer (Learn's example); infinities, NaNs and counts of 0 or less as native run 51923981536 (D894, D1329)
 ucrtbase.dll _fcvt_s                                  partial  tests=conformance:m11_crt_slice3c,conformance:m11_crt_slice3c_learn   # _fcvt into a sized buffer (Learn's table) (D894)
 ucrtbase.dll _fflush_nolock                           partial  tests=conformance:m11_crt_slice3c,conformance:m11_crt_slice3c_learn   # fflush without the stream lock; NULL flushes every stream (inferred) (D894)
 ucrtbase.dll _fgetchar                                partial  tests=conformance:m11_crt_slice3c,conformance:m11_crt_slice3c_learn   # getchar: the next byte of stdin (D894)
@@ -6249,7 +6249,7 @@ ucrtbase.dll _fseeki64_nolock                         tested   tests=conformance
 ucrtbase.dll _ftell_nolock                            tested   tests=conformance:m11_crt_slice3c,conformance:m11_crt_slice3c_learn   # ftell without the stream lock (D894)
 ucrtbase.dll _ftelli64_nolock                         tested   tests=conformance:m11_crt_slice3c,conformance:m11_crt_slice3c_learn   # _ftelli64 without the stream lock (D894)
 ucrtbase.dll _fwrite_nolock                           tested   tests=conformance:m11_crt_slice3c,conformance:m11_crt_slice3c_learn   # fwrite without the stream lock (D894)
-ucrtbase.dll _gcvt                                    partial  tests=conformance:m11_crt_slice3c,conformance:m11_crt_slice3c_learn   # digits significant digits, fixed or exponent form (Learn's examples); trailing zeros and a bare point dropped (inferred) (D894)
+ucrtbase.dll _gcvt                                    partial  tests=conformance:m11_crt_slice3c,conformance:m11_crt_slice3c_learn,conformance:m11_b_p19_native,conformance:m11_b_p19_wow64_native   # digits significant digits, fixed or exponent form (Learn's examples); trailing zeros go, the point stays (native run 51923981536, D894, D1329)
 ucrtbase.dll _gcvt_s                                  partial  tests=conformance:m11_crt_slice3c,conformance:m11_crt_slice3c_learn   # _gcvt into a sized buffer; digits not below the size EINVAL, the buffer kept (Learn) (D894)
 ucrtbase.dll _get_pgmptr                              partial  tests=conformance:m11_crt_slice3c,conformance:m11_crt_slice3c_learn   # _pgmptr; NULL EINVAL with the handler (Learn) (D894)
 ucrtbase.dll _get_wpgmptr                             partial  tests=conformance:m11_crt_slice3c,conformance:m11_crt_slice3c_learn   # _wpgmptr; NULL EINVAL with the handler (Learn) (D894)
@@ -8447,7 +8447,7 @@ msvcrt.dll _strupr_s                             tested   tests=conformance:m11_
 msvcrt.dll _strupr_s_l                           tested   tests=conformance:m11_b_p16_strings,conformance:m11_b_p16_wow64_strings
 msvcrt.dll _strxfrm_l                            tested   tests=conformance:m11_b_p16_strings,conformance:m11_b_p16_wow64_strings
 msvcrt.dll _swab                                 tested   tests=conformance:m11_b_p16_strings,conformance:m11_b_p16_wow64_strings
-msvcrt.dll _swprintf_c                           tested   tests=conformance:m11_b_p16_format,conformance:m11_b_p16_wow64_format,conformance:m11_b_p16_learn,conformance:m11_b_p16_wow64_learn
+msvcrt.dll _swprintf_c                           tested   tests=conformance:m11_b_p16_format,conformance:m11_b_p16_wow64_format,conformance:m11_b_p16_learn,conformance:m11_b_p16_wow64_learn,conformance:m11_b_p19_native,conformance:m11_b_p19_wow64_native
 msvcrt.dll _swprintf_c_l                         tested   tests=conformance:m11_b_p16_format,conformance:m11_b_p16_wow64_format
 msvcrt.dll _swprintf_p_l                         tested   tests=conformance:m11_b_p16_format,conformance:m11_b_p16_wow64_format
 msvcrt.dll _swprintf_s_l                         tested   tests=conformance:m11_b_p16_format,conformance:m11_b_p16_wow64_format,conformance:m11_b_p16_learn,conformance:m11_b_p16_wow64_learn   # a NULL format empties the buffer: inferred (D1323)
@@ -9301,8 +9301,8 @@ msvcrt.dll _vsnwprintf                              tested   tests=conformance:m
 msvcrt.dll sin                                      tested   tests=conformance:m11_old_setup,conformance:m11_wow64_old_setup,conformance:m11_b_p19_math,conformance:m11_b_p19_wow64_math   # over crates/crt, with msvcrt's errno (D1196)
 msvcrt.dll cos                                      tested   tests=conformance:m11_old_setup,conformance:m11_wow64_old_setup,conformance:m11_b_p19_math,conformance:m11_b_p19_wow64_math   # over crates/crt, with msvcrt's errno (D1196)
 msvcrt.dll atan                                     tested   tests=conformance:m11_old_setup,conformance:m11_wow64_old_setup,conformance:m11_b_p19_math,conformance:m11_b_p19_wow64_math   # over crates/crt, with msvcrt's errno (D1196)
-msvcrt.dll exp                                      tested   tests=conformance:m11_old_setup,conformance:m11_wow64_old_setup,conformance:m11_b_p19_math,conformance:m11_b_p19_wow64_math   # over crates/crt, with msvcrt's errno (D1196)
-msvcrt.dll log                                      tested   tests=conformance:m11_old_setup,conformance:m11_wow64_old_setup,conformance:m11_b_p19_math,conformance:m11_b_p19_wow64_math   # over crates/crt, with msvcrt's errno (D1196)
+msvcrt.dll exp                                      tested   tests=conformance:m11_old_setup,conformance:m11_wow64_old_setup,conformance:m11_b_p19_math,conformance:m11_b_p19_wow64_math,conformance:m11_b_p19_native,conformance:m11_b_p19_wow64_native   # over crates/crt, with msvcrt's errno (D1196)
+msvcrt.dll log                                      tested   tests=conformance:m11_old_setup,conformance:m11_wow64_old_setup,conformance:m11_b_p19_math,conformance:m11_b_p19_wow64_math,conformance:m11_b_p19_native,conformance:m11_b_p19_wow64_native   # over crates/crt, with msvcrt's errno (D1196)
 msvcrt.dll sqrt                                     tested   tests=conformance:m11_old_setup,conformance:m11_wow64_old_setup,conformance:m11_b_p19_math,conformance:m11_b_p19_wow64_math   # over crates/crt, with msvcrt's errno (D1196)
 msvcrt.dll pow                                      tested   tests=conformance:m11_old_setup,conformance:m11_wow64_old_setup,conformance:m11_b_p19_math,conformance:m11_b_p19_wow64_math   # over crates/crt, with msvcrt's errno (D1196)
 msvcrt.dll atan2                                    tested   tests=conformance:m11_old_setup,conformance:m11_wow64_old_setup,conformance:m11_b_p19_math,conformance:m11_b_p19_wow64_math   # over crates/crt, with msvcrt's errno (D1196)
@@ -9419,6 +9419,7 @@ advapi32.dll InitiateSystemShutdownExW              partial  tests=conformance:m
 advapi32.dll InitiateSystemShutdownW                partial  tests=conformance:m11_setup_imports,conformance:m11_wow64_setup_imports   # FALSE with ERROR_ACCESS_DENIED (inferred): no program turns off the host (D1230)
 
 # P19 runtime (D1329): msvcrt.dll's mathematics, time, environment, processes, heap, locale tables and exceptions.
+msvcrt.dll fabs                                     tested   tests=conformance:m11_b_p19_math,conformance:m11_b_p19_wow64_math   # its own function: a NaN is EDOM (native run 51923981536, D1329)
 msvcrt.dll ceil                                     tested   tests=conformance:m11_b_p19_math,conformance:m11_b_p19_wow64_math   # ucrtbase's core, with msvcrt's errno and _matherr function (D1329)
 msvcrt.dll floor                                    tested   tests=conformance:m11_b_p19_math,conformance:m11_b_p19_wow64_math   # ucrtbase's core, with msvcrt's errno and _matherr function (D1329)
 msvcrt.dll acosf                                    tested   tests=conformance:m11_b_p19_math,conformance:m11_b_p19_wow64_math   # ucrtbase's core, with msvcrt's errno and _matherr function (D1329)
@@ -9484,20 +9485,20 @@ msvcrt.dll _wctime32                                tested   tests=conformance:m
 msvcrt.dll _wctime64                                tested   tests=conformance:m11_b_p19_time,conformance:m11_b_p19_wow64_time   # (D1329)
 msvcrt.dll _wstrdate                                tested   tests=conformance:m11_b_p19_time,conformance:m11_b_p19_wow64_time   # (D1329)
 msvcrt.dll _wstrtime                                tested   tests=conformance:m11_b_p19_time,conformance:m11_b_p19_wow64_time   # (D1329)
-msvcrt.dll asctime                                  tested   tests=conformance:m11_b_p19_time,conformance:m11_b_p19_wow64_time   # the day's leading zero is Learn's; a day its month has not is refused and a year past 9999 taken, known only from Wine (D1329)
+msvcrt.dll asctime                                  tested   tests=conformance:m11_b_p19_time,conformance:m11_b_p19_wow64_time,conformance:m11_b_p19_native,conformance:m11_b_p19_wow64_native   # the day's leading zero is Learn's; refuses a day its month has not, takes a year past 9999 (native run 51923981536, D1329)
 msvcrt.dll ctime                                    tested   tests=conformance:m11_b_p19_time,conformance:m11_b_p19_wow64_time   # (D1329)
 msvcrt.dll difftime                                 tested   tests=conformance:m11_b_p19_time,conformance:m11_b_p19_wow64_time   # (D1329)
 msvcrt.dll gmtime                                   tested   tests=conformance:m11_b_p19_time,conformance:m11_b_p19_wow64_time   # (D1329)
 msvcrt.dll localtime                                tested   tests=conformance:m11_b_p19_time,conformance:m11_b_p19_wow64_time   # (D1329)
 msvcrt.dll mktime                                   tested   tests=conformance:m11_b_p19_time,conformance:m11_b_p19_wow64_time   # (D1329)
 msvcrt.dll time                                     tested   tests=conformance:m11_b_p19_time,conformance:m11_b_p19_wow64_time   # (D1329)
-msvcrt.dll _daylight                                tested   tests=conformance:m11_b_p19_time,conformance:m11_b_p19_wow64_time   # (D1329)
-msvcrt.dll _dstbias                                 tested   tests=conformance:m11_b_p19_time,conformance:m11_b_p19_wow64_time   # (D1329)
+msvcrt.dll _daylight                                tested   tests=conformance:m11_b_p19_time,conformance:m11_b_p19_wow64_time,conformance:m11_b_p19_native,conformance:m11_b_p19_wow64_native   # (D1329)
+msvcrt.dll _dstbias                                 tested   tests=conformance:m11_b_p19_time,conformance:m11_b_p19_wow64_time,conformance:m11_b_p19_native,conformance:m11_b_p19_wow64_native   # (D1329)
 msvcrt.dll _tzname                                  tested   tests=conformance:m11_b_p19_time,conformance:m11_b_p19_wow64_time   # (D1329)
 msvcrt.dll _setsystime                              tested   tests=conformance:m11_b_p19_time,conformance:m11_b_p19_wow64_time   # the documented error; the clock is never set (D1329)
 msvcrt.dll _Getdays                                 tested   tests=conformance:m11_b_p19_time,conformance:m11_b_p19_wow64_time   # the text and the opaque block are inferred (D1329)
 msvcrt.dll _Getmonths                               tested   tests=conformance:m11_b_p19_time,conformance:m11_b_p19_wow64_time   # the text and the opaque block are inferred (D1329)
-msvcrt.dll _Gettnames                               tested   tests=conformance:m11_b_p19_time,conformance:m11_b_p19_wow64_time   # the block has msvcrt's own layout, known only from Wine (D1329)
+msvcrt.dll _Gettnames                               tested   tests=conformance:m11_b_p19_time,conformance:m11_b_p19_wow64_time,conformance:m11_b_p19_native,conformance:m11_b_p19_wow64_native   # the block has msvcrt's own layout (native run 51923981536, D1329)
 msvcrt.dll _Strftime                                tested   tests=conformance:m11_b_p19_time,conformance:m11_b_p19_wow64_time   # the names and pictures of the block it is given; its pictures' grammar is known only from Wine (D1329)
 msvcrt.dll _W_Getdays                               tested   tests=conformance:m11_b_p19_time,conformance:m11_b_p19_wow64_time   # the text and the opaque block are inferred (D1329)
 msvcrt.dll _W_Getmonths                             tested   tests=conformance:m11_b_p19_time,conformance:m11_b_p19_wow64_time   # the text and the opaque block are inferred (D1329)
@@ -9564,7 +9565,7 @@ msvcrt.dll _wspawnve                                tested   tests=conformance:m
 msvcrt.dll _wspawnvp                                tested   tests=conformance:m11_b_p19_process,conformance:m11_b_p19_wow64_process   # (D1329)
 msvcrt.dll _wspawnvpe                               tested   tests=conformance:m11_b_p19_process,conformance:m11_b_p19_wow64_process   # (D1329)
 msvcrt.dll _aligned_free                            tested   tests=conformance:m11_b_p19_heap,conformance:m11_b_p19_wow64_heap   # (D1329)
-msvcrt.dll _aligned_malloc                          tested   tests=conformance:m11_b_p19_heap,conformance:m11_b_p19_wow64_heap   # an alignment of 0 is taken as 1, known only from Wine (D1329)
+msvcrt.dll _aligned_malloc                          tested   tests=conformance:m11_b_p19_heap,conformance:m11_b_p19_wow64_heap,conformance:m11_b_p19_native,conformance:m11_b_p19_wow64_native   # an alignment of 0 is taken as 1, a size of 0 gives a block (native run 51923981536, D1329)
 msvcrt.dll _aligned_offset_malloc                   tested   tests=conformance:m11_b_p19_heap,conformance:m11_b_p19_wow64_heap   # (D1329)
 msvcrt.dll _aligned_offset_realloc                  tested   tests=conformance:m11_b_p19_heap,conformance:m11_b_p19_wow64_heap   # (D1329)
 msvcrt.dll _aligned_realloc                         tested   tests=conformance:m11_b_p19_heap,conformance:m11_b_p19_wow64_heap   # (D1329)
@@ -9592,7 +9593,7 @@ msvcrt.dll _endthread                               tested   tests=conformance:m
 msvcrt.dll _endthreadex                             tested   tests=conformance:m11_b_p19_threads,conformance:m11_b_p19_wow64_threads   # (D1329)
 msvcrt.dll _purecall                                tested   tests=conformance:m11_b_p19_threads,conformance:m11_b_p19_wow64_threads   # (D1329)
 msvcrt.dll _set_error_mode                          tested   tests=conformance:m11_b_p19_threads,conformance:m11_b_p19_wow64_threads   # (D1329)
-msvcrt.dll raise                                    tested   tests=conformance:m11_b_p19_threads,conformance:m11_b_p19_wow64_threads   # (D1329)
+msvcrt.dll raise                                    tested   tests=conformance:m11_b_p19_threads,conformance:m11_b_p19_wow64_threads,conformance:m11_b_p19_native,conformance:m11_b_p19_wow64_native   # (D1329)
 msvcrt.dll __CxxFrameHandler                        tested   tests=conformance:m11_b_p19_cxx,conformance:m11_b_p19_wow64_cxx   # (D1329)
 msvcrt.dll __CxxFrameHandler2                       tested   tests=conformance:m11_b_p19_cxx,conformance:m11_b_p19_wow64_cxx   # (D1329)
 msvcrt.dll __CxxFrameHandler3                       tested   tests=conformance:m11_b_p19_cxx,conformance:m11_b_p19_wow64_cxx   # (D1329)
@@ -9617,12 +9618,12 @@ msvcrt.dll __wcserror_s                             tested   tests=conformance:m
 msvcrt.dll _chvalidator                             tested   tests=conformance:m11_b_p19_locale,conformance:m11_b_p19_wow64_locale   # (D1329)
 msvcrt.dll _chvalidator_l                           tested   tests=conformance:m11_b_p19_locale,conformance:m11_b_p19_wow64_locale   # (D1329)
 msvcrt.dll _ctype                                   tested   tests=conformance:m11_b_p19_locale,conformance:m11_b_p19_wow64_locale   # (D1329)
-msvcrt.dll _ecvt                                    tested   tests=conformance:m11_b_p19_locale,conformance:m11_b_p19_wow64_locale   # a count of 0 or less, infinities and NaNs: known only from Wine (D1329)
+msvcrt.dll _ecvt                                    tested   tests=conformance:m11_b_p19_locale,conformance:m11_b_p19_wow64_locale,conformance:m11_b_p19_native,conformance:m11_b_p19_wow64_native   # 17 digits, then zeros; counts of 0 or less, infinities and NaNs (native run 51923981536, D1329)
 msvcrt.dll _ecvt_s                                  tested   tests=conformance:m11_b_p19_locale,conformance:m11_b_p19_wow64_locale   # (D1329)
-msvcrt.dll _fcvt                                    tested   tests=conformance:m11_b_p19_locale,conformance:m11_b_p19_wow64_locale   # a count of 0 or less, infinities and NaNs: known only from Wine (D1329)
+msvcrt.dll _fcvt                                    tested   tests=conformance:m11_b_p19_locale,conformance:m11_b_p19_wow64_locale,conformance:m11_b_p19_native,conformance:m11_b_p19_wow64_native   # 17 digits, then zeros; counts of 0 or less, infinities and NaNs (native run 51923981536, D1329)
 msvcrt.dll _fcvt_s                                  tested   tests=conformance:m11_b_p19_locale,conformance:m11_b_p19_wow64_locale   # (D1329)
 msvcrt.dll _freea                                   tested   tests=conformance:m11_b_p19_locale,conformance:m11_b_p19_wow64_locale   # (D1329)
-msvcrt.dll _gcvt                                    tested   tests=conformance:m11_b_p19_locale,conformance:m11_b_p19_wow64_locale   # infinities, NaNs and a negative count: known only from Wine (D1329)
+msvcrt.dll _gcvt                                    tested   tests=conformance:m11_b_p19_locale,conformance:m11_b_p19_wow64_locale,conformance:m11_b_p19_native,conformance:m11_b_p19_wow64_native   # 17 digits; infinities, NaNs and counts of 0 or less (native run 51923981536, D1329); the ERANGE of a negative count is inferred
 msvcrt.dll _gcvt_s                                  tested   tests=conformance:m11_b_p19_locale,conformance:m11_b_p19_wow64_locale   # (D1329)
 msvcrt.dll _getmbcp                                 tested   tests=conformance:m11_b_p19_locale,conformance:m11_b_p19_wow64_locale   # (D1329)
 msvcrt.dll _pctype                                  tested   tests=conformance:m11_b_p19_locale,conformance:m11_b_p19_wow64_locale   # (D1329)
@@ -9813,7 +9814,7 @@ msvcrt.dll _vsprintf_p_l                         tested   tests=conformance:m11_
 msvcrt.dll _vsprintf_s_l                         tested   tests=conformance:m11_b_p19a_printf,conformance:m11_b_p19a_wow64_printf   # as swprintf; zeros after 17 digits (D1328)
 msvcrt.dll _vswprintf_c                          tested   tests=conformance:m11_b_p19a_learn,conformance:m11_b_p19a_wow64_learn,conformance:m11_b_p19a_printf,conformance:m11_b_p19a_wow64_printf   # as swprintf; zeros after 17 digits (D1328)
 msvcrt.dll _vswprintf_c_l                        tested   tests=conformance:m11_b_p19a_printf,conformance:m11_b_p19a_wow64_printf   # as swprintf; zeros after 17 digits (D1328)
-msvcrt.dll _vswprintf_l                          partial  tests=conformance:m11_b_p19a_learn,conformance:m11_b_p19a_wow64_learn   # no count, unlike the header's: known only from the pinned Wine (D1328)
+msvcrt.dll _vswprintf_l                          partial  tests=conformance:m11_b_p19a_learn,conformance:m11_b_p19a_wow64_learn   # no count, unlike the header's (native run 51923981536, D1328)
 msvcrt.dll _vswprintf_p_l                        tested   tests=conformance:m11_b_p19a_learn,conformance:m11_b_p19a_wow64_learn,conformance:m11_b_p19a_printf,conformance:m11_b_p19a_wow64_printf   # as swprintf; zeros after 17 digits (D1328)
 msvcrt.dll _vswprintf_s_l                        tested   tests=conformance:m11_b_p19a_printf,conformance:m11_b_p19a_wow64_printf   # as swprintf; zeros after 17 digits (D1328)
 msvcrt.dll _vwprintf_l                           tested   tests=conformance:m11_b_p19a_printf,conformance:m11_b_p19a_wow64_printf   # as swprintf; zeros after 17 digits (D1328)
@@ -9873,7 +9874,7 @@ msvcrt.dll _wutime32                             tested   tests=conformance:m11_
 msvcrt.dll _wutime64                             tested   tests=conformance:m11_b_p19a_find,conformance:m11_b_p19a_wow64_find,conformance:m11_b_p19a_names_learn,conformance:m11_b_p19a_wow64_names_learn
 msvcrt.dll clearerr_s                            tested   tests=conformance:m11_b_p19a_files_learn,conformance:m11_b_p19a_wow64_files_learn,conformance:m11_b_p19a_streams,conformance:m11_b_p19a_wow64_streams
 msvcrt.dll fgetwc                                tested   tests=conformance:m11_b_p19a_files_learn,conformance:m11_b_p19a_wow64_files_learn,conformance:m11_b_p19a_scanf,conformance:m11_b_p19a_wow64_scanf,conformance:m11_b_p19a_streams,conformance:m11_b_p19a_wow64_streams
-msvcrt.dll fgetws                                tested   tests=conformance:m11_b_p19a_files_learn,conformance:m11_b_p19a_wow64_files_learn,conformance:m11_b_p19a_streams,conformance:m11_b_p19a_wow64_streams
+msvcrt.dll fgetws                                tested   tests=conformance:m11_b_p19a_files_learn,conformance:m11_b_p19a_wow64_files_learn,conformance:m11_b_p19a_streams,conformance:m11_b_p19a_wow64_streams,conformance:m11_b_p19_native,conformance:m11_b_p19_wow64_native
 msvcrt.dll fopen_s                               partial  tests=conformance:m11_b_p19a_files_learn,conformance:m11_b_p19a_wow64_files_learn,conformance:m11_b_p19a_streams,conformance:m11_b_p19a_wow64_streams   # modes as fopen; ccs= is EINVAL: no Unicode streams (D1328)
 msvcrt.dll fprintf_s                             tested   tests=conformance:m11_b_p19a_learn,conformance:m11_b_p19a_wow64_learn,conformance:m11_b_p19a_printf,conformance:m11_b_p19a_wow64_printf   # as swprintf; zeros after 17 digits (D1328)
 msvcrt.dll fputwc                                tested   tests=conformance:m11_b_p19a_files_learn,conformance:m11_b_p19a_wow64_files_learn,conformance:m11_b_p19a_streams,conformance:m11_b_p19a_wow64_streams

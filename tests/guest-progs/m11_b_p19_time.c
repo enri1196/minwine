@@ -291,7 +291,7 @@ struct names { char *narrow[43]; unsigned language, calendar, users; wchar_t *wi
 static void old(void) {
     struct names *own = p__Gettnames(), mine;
     check("old.block.strings-at", own->narrow[0] - (char *)own, sizeof mine); // 0x164 or 0x2c0 bytes
-    check("old.block.language", own->language, 9);
+    check("old.block.language", own->language, 0x409); // native run 51923981536, [tnames]
     check("old.block.calendar", own->calendar, CAL_GREGORIAN);
     text("old.block.wednesday", own->narrow[10], "Wednesday");
     text("old.block.time", own->narrow[42], "HH:mm:ss");
