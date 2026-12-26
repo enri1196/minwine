@@ -597,6 +597,13 @@ impl Player {
     fn text(&mut self, t: &Text) -> bool {
         let h = narrow(self.hdc);
         let mut rect = t.rect;
+        let mut from = t.at;
+        // TA_UPDATECP: the text is at the current position.
+        if text::GetTextAlign(h) & 1 != 0 {
+            let mut p = [0i32; 2];
+            dc::GetCurrentPositionEx(h, narrow(ptr::addr_of(&mut p)));
+            from = (p[0], p[1]);
+        }
         // Recorded in GM_COMPATIBLE, text stands upright however the axes go
         // (Learn, SetGraphicsMode): they are turned about its place.
         let mirrored = self.placed.as_ref().filter(|_| t.mode != GM_ADVANCED).and_then(|p| {
@@ -604,7 +611,7 @@ impl Player {
             let (fx, fy) = (m[0] < 0.0, m[3] < 0.0);
             (m[1] == 0.0 && m[2] == 0.0 && (fx || fy)).then(|| {
                 let turn = |f: bool, at: i32| if f { (-1.0, 2.0 * f64::from(at)) } else { (1.0, 0.0) };
-                let ((a, dx), (b, dy)) = (turn(fx, t.at.0), turn(fy, t.at.1));
+                let ((a, dx), (b, dy)) = (turn(fx, from.0), turn(fy, from.1));
                 (then(&[a, 0.0, 0.0, b, dx, dy], &then(&m, &p.page)), fx, fy)
             })
         });
@@ -614,10 +621,10 @@ impl Player {
             }
             let about = |v: i32, at: i32| at.saturating_mul(2).saturating_sub(v);
             if fx {
-                (rect[0], rect[2]) = (about(rect[2], t.at.0), about(rect[0], t.at.0));
+                (rect[0], rect[2]) = (about(rect[2], from.0), about(rect[0], from.0));
             }
             if fy {
-                (rect[1], rect[3]) = (about(rect[3], t.at.1), about(rect[1], t.at.1));
+                (rect[1], rect[3]) = (about(rect[3], from.1), about(rect[1], from.1));
             }
         }
         let Some(mut dx) = t.dx.as_ref().map_or(Some(list()), longs) else { return false };

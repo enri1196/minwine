@@ -158,6 +158,13 @@ impl Recorder {
                 }
                 return Some(r);
             }
+            (op::GDI_DC, d::RGN_PAINT) => {
+                let r = raw(operation, a);
+                if r.0 != 0 {
+                    self.region(a, upright);
+                }
+                return Some(r);
+            }
             // The records keep their own mapping, and colours are RGB.
             (op::GDI_DC, d::WORLD | x::MODIFY_WORLD | d::EXTENT | d::SELECT_PALETTE | d::REALIZE)
             | (op::GDI_DC, x::SELECT_COLOR_SPACE | x::COLOR_ADJUST | x::VALUE) => return Some(raw(operation, a)),
@@ -192,6 +199,7 @@ impl Recorder {
         if in_path {
             return Some(raw(operation, a));
         }
+        let before = self.position();
         host(&[x::PATH, self.hdc, p::BEGIN]);
         let r = raw(operation, a);
         host(&[x::PATH, self.hdc, p::END]);
@@ -200,7 +208,19 @@ impl Recorder {
             return Some(r);
         }
         let drawn = self.outline(how);
+        // The polygons do not move the records' position.
+        let now = self.position();
+        if now != before {
+            self.emit_converted(&Op::Point(Point::MoveTo, now));
+        }
         Some(if drawn.0 != 0 { r } else { drawn })
+    }
+
+    /// The DC's current position.
+    fn position(&self) -> P {
+        let mut p = [0i32; 2];
+        host(&[d::GET_POINT, self.hdc, 4, ptr::addr_of(&mut p)]);
+        (p[0], p[1])
     }
 
     /// Draw the DC's path, whose curves become lines.
@@ -279,6 +299,74 @@ impl Recorder {
             turn(&mut self.w, mode);
         }
         r
+    }
+
+    /// `[RGN_PAINT, hdc, how, region, brush, width, height]`: FillRgn,
+    /// FrameRgn, PaintRgn or InvertRgn as the region's rectangles: a WMF's
+    /// regions do not scale with it.
+    fn region(&mut self, a: &[u64], upright: bool) {
+        const AND: u64 = 1;
+        const COPY: u64 = 5;
+        const DIFF: u64 = 4;
+        const PATCOPY: u32 = 0x00F0_0021;
+        const DSTINVERT: u32 = 0x0055_0009;
+        const R2_NOT: u32 = 6;
+        const COPYPEN: u32 = 13;
+        let (how, frame) = (a[2], a[2] == 1);
+        let new = || raw(op::GDI_RECT_RGN, &[0, 0, 0, 0]).0;
+        let made = if frame { [new(), new()] } else { [0; 2] };
+        if frame {
+            // What is no farther from the outside than the frame is wide.
+            let ([inner, moved], (w, h)) = (made, pt(&a[5..]));
+            host(&[d::COMBINE, inner, a[3], 0, COPY]);
+            for (x, y) in [(w, 0), (w.saturating_neg(), 0), (0, h), (0, h.saturating_neg())] {
+                host(&[d::COMBINE, moved, a[3], 0, COPY]);
+                host(&[x::OFFSET_RGN, moved, s(x), s(y)]);
+                host(&[d::COMBINE, inner, inner, moved, AND]);
+            }
+            host(&[d::COMBINE, inner, a[3], inner, DIFF]);
+        }
+        let data = region_data(if frame { made[0] } else { a[3] });
+        for h in made.into_iter().filter(|&h| h != 0) {
+            crate::DeleteObject(narrow(h));
+        }
+        let Some(b) = data else { return self.w.fail() };
+        if how < 2 {
+            self.fill_with(Ok(a[4]));
+        }
+        if !upright {
+            self.wear(0, &NULL_PEN);
+        }
+        if how == 2 {
+            self.dress(How::Fill);
+        }
+        let m = self.world();
+        let mode = host_ok(&[d::STATE, self.hdc, 0, 0, 0]).unwrap_or(COPYPEN);
+        let turn = |w: &mut Writer<_>, to| wmf_record(w, &Op::State(State::Rop2, to));
+        if !upright {
+            turn(&mut self.w, if how == 3 { R2_NOT } else { COPYPEN });
+        }
+        for c in b.get(32..).unwrap_or(&[]).as_chunks::<16>().0 {
+            let r = [0, 4, 8, 12].map(|at| dword(c, at) as i32);
+            let p = |x, y| mapped(&m, (x, y));
+            if upright {
+                let (from, to) = (p(r[0], r[1]), p(r[2], r[3]));
+                let rop = if how == 3 { DSTINVERT } else { PATCOPY };
+                let area = [0, from.0, from.1, to.0 - from.0, to.1 - from.1].map(s);
+                let blt = [area[0], area[1], area[2], area[3], area[4], rop.into()];
+                wmf_record(&mut self.w, &Op::Blt(crate::record::pattern_blt(&blt)));
+            } else {
+                let mut words = list();
+                for p in [p(r[0], r[1]), p(r[2], r[1]), p(r[2], r[3]), p(r[0], r[3])] {
+                    append(&mut words, &(p.0 as i16).to_le_bytes());
+                    append(&mut words, &(p.1 as i16).to_le_bytes());
+                }
+                wmf_record(&mut self.w, &Op::Poly(Poly::Polygon, Points::new(&words, true)));
+            }
+        }
+        if !upright {
+            turn(&mut self.w, mode);
+        }
     }
 
     // ------------------------------------------------------------ objects
@@ -570,6 +658,8 @@ impl Recorder {
     /// bitmap. The rest of the picture under it is not to be had.
     fn render(&mut self, operation: u32, a: &[u64]) -> R2 {
         let v;
+        // What was covered before is not this call's.
+        self.area();
         let (at, size) = match (operation, a[0]) {
             (op::GDI_DC, d::GRADIENT | x::PLG_BLT) => {
                 // Their points are looked at when they draw.
@@ -606,7 +696,11 @@ impl Recorder {
         if size != (0, 0) {
             self.cover_area(at, size);
         }
-        let Some(area) = self.area() else { return (1, 0) };
+        let Some(mut area) = self.area() else { return (1, 0) };
+        if size == (0, 0) {
+            // The far edges are not drawn on.
+            (area[2], area[3]) = ((area[2] - 1).max(area[0] + 1), (area[3] - 1).max(area[1] + 1));
+        }
         let (w, h) = (area[2] - area[0], area[3] - area[1]);
         let Some(mut c) = Canvas::new(w, h, false) else { return (0, crate::picture::ERROR_NOT_ENOUGH_MEMORY) };
         c.fill(0xFF);

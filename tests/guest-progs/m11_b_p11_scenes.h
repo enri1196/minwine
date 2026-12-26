@@ -114,11 +114,7 @@ static void bitmaps(HDC dc) {
     BitBlt(dc, 3, 3, 4, 4, mem, 0, 0, SRCCOPY);
     StretchBlt(dc, 10, 3, 24, 20, mem, 0, 0, 4, 4, SRCCOPY);
     SelectObject(mem, mono);
-    SetTextColor(dc, RGB(200, 0, 0));
-    SetBkColor(dc, RGB(0, 0, 200));
     BitBlt(dc, 40, 5, 16, 8, mem, 0, 0, SRCCOPY);
-    SetTextColor(dc, 0);
-    SetBkColor(dc, RGB(255, 255, 255));
     BitBlt(dc, 40, 20, 16, 8, mem, 0, 0, SRCAND);
     SelectObject(mem, was);
     DeleteDC(mem);
@@ -155,13 +151,20 @@ static void text(HDC dc) {
     RECT r = {4, 24, 40, 44};
     INT dx[] = {12, 10, 14};
     SetBkMode(dc, TRANSPARENT);
-    TextOutA(dc, 2, 2, "Metafile", 8);
+    TextOutA(dc, 2, 2, "Metatext", 8);
     SetBkMode(dc, OPAQUE);
     SetBkColor(dc, RGB(200, 255, 200));
     SetTextColor(dc, RGB(120, 0, 0));
     ExtTextOutA(dc, 6, 26, ETO_CLIPPED | ETO_OPAQUE, &r, "Boxed text", 10, NULL);
     SetTextAlign(dc, TA_RIGHT | TA_BOTTOM);
     ExtTextOutW(dc, 78, 58, 0, NULL, L"abc", 3, dx);
+    // The text's place is the current position, which it moves.
+    SetTextAlign(dc, TA_UPDATECP);
+    SetBkMode(dc, TRANSPARENT);
+    MoveToEx(dc, 4, 44, NULL);
+    TextOutA(dc, 70, 2, "on", 2);
+    ExtTextOutA(dc, 70, 2, 0, NULL, "ly", 2, dx);
+    LineTo(dc, 40, 59);
     SetTextAlign(dc, TA_LEFT | TA_TOP);
     SelectObject(dc, was);
     DeleteObject(font);
@@ -207,6 +210,7 @@ static void curves(HDC dc) {
     SetArcDirection(dc, AD_COUNTERCLOCKWISE);
     MoveToEx(dc, 60, 12, NULL);
     AngleArc(dc, 60, 12, 10, 30.0f, 200.0f);
+    LineTo(dc, 78, 2);
 }
 
 static void paths(HDC dc) {

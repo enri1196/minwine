@@ -182,6 +182,50 @@ fn p10_spacing_moves_text_and_its_extents() {
     assert_eq!(c.on(0x1234, op::GDI_TEXT, t::EXTENT_GLYPHS, &[glyphs, 1, 0, 0, 0, at]), (0, 6));
 }
 
+/// SetTextAlign's TA_UPDATECP: text is at the current position, whatever point
+/// it is given, and moves it by its advance, in a path as well.
+#[test]
+fn p11_text_moves_the_current_position() {
+    const TA_UPDATECP: u64 = 1;
+    let c = Dc::new("window-p11-updatecp");
+    let (at, text, dx) = (c.t.page + 0x1000, c.t.page + 0x1800, c.t.page + 0x1900);
+    c.put(text, &[0x41u16, 0x20, 0x41]);
+    c.put(dx, &[5i32, 6, 7]);
+    let align = |v: u64| c.ask(op::GDI_TEXT, gdi_text::STATE, &[3, 1, TA_UPDATECP | v]);
+    let from = |x: u64, y: u64| assert_eq!(c.ask(op::GDI_DC, d::POINT, &[4, x, y, 0]).0, 1);
+    let out = |dx, n: u64| assert_eq!(c.ask(op::GDI_TEXT, gdi_text::OUT, &[900, 900, 0, 0, text, n, dx]), (1, 0));
+    let now = || {
+        assert_eq!(c.ask(op::GDI_DC, d::GET_POINT, &[4, at]).0, 1);
+        (c.get::<i32>(at, 2)[0], c.get::<i32>(at, 2)[1])
+    };
+    from(10, 20);
+    out(0, 3);
+    assert_eq!(now(), (10, 20), "not without the flag");
+    align(0);
+    out(0, 3);
+    assert_eq!(now(), (36, 20), "26 units, as it is measured");
+    out(dx, 3);
+    assert_eq!(now(), (54, 20), "lpDx's sum");
+    out(0, 0);
+    assert_eq!(now(), (54, 20), "no text");
+    align(2);
+    out(0, 3);
+    assert_eq!(now(), (28, 20), "TA_RIGHT: where it begins");
+    align(6);
+    out(0, 3);
+    assert_eq!(now(), (28, 20), "TA_CENTER");
+    align(0);
+    c.scale(5, 2);
+    out(0, 3);
+    assert_eq!(now(), (54, 20), "logical units");
+    assert_eq!(c.ask(op::GDI_DC, x::PATH, &[x::path::BEGIN]).0, 1);
+    out(0, 3);
+    assert_eq!(now(), (80, 20), "in a path");
+    from(i32::MAX as u64, 0);
+    out(0, 3);
+    assert_eq!(now(), (i32::MAX, 0));
+}
+
 /// A world transform is any six FLOATs that can be inverted, a font any
 /// height, a spacing any number: nothing a width, an extent, a kerning pair
 /// or text is made of may stop the host.

@@ -839,7 +839,7 @@ fn to_wmf(b: &[u8], mode: u32, reference: u64) -> Option<Recorder> {
     if mode >= MM_ISOTROPIC {
         crate::dc::SetWindowExtEx(dc, w, h, none);
         // Whoever plays it says how large it gets.
-        raw(op::GDI_DC, &[d::EXTENT, hdc, 1, crate::s(w), crate::s(h)]);
+        raw(op::GDI_DC, &[d::EXTENT, hdc, 0, 1, crate::s(w), crate::s(h), 0, 0, 0]);
     }
     let down = if metric(mode).is_some() { -h } else { h };
     // Records that cannot be converted are left out (inferred).

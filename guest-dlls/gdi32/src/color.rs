@@ -281,7 +281,6 @@ pub extern "system" fn UpdateICMRegKeyW(reserved: u32, _cmid: Ptr, name: Ptr, co
     if reserved != 0 || !ICM_COMMANDS.contains(&command) || wide(name) == 0 {
         return fail(ERROR_INVALID_PARAMETER);
     }
-    let _ = name;
     fail(if command == ICM_QUERYPROFILE { ERROR_PROFILE_NOT_FOUND } else { ERROR_NOT_SUPPORTED })
 }
 

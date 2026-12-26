@@ -16,6 +16,7 @@ const WM_DRAWCLIPBOARD: u32 = 0x308;
 const WM_CHANGECBCHAIN: u32 = 0x30D;
 const GMEM_MOVEABLE: u32 = 2;
 const GMEM_INVALID_HANDLE: u32 = 0x8000;
+const CF_METAFILEPICT: u32 = 3;
 const CF_BITMAP: u32 = 2;
 const CF_OEMTEXT: u32 = 7;
 const CF_PALETTE: u32 = 9;
@@ -77,7 +78,8 @@ fn publish() {
         if f == 0 {
             break;
         }
-        if gdi_format(f) {
+        // A METAFILEPICT has a handle in it, which no other process knows.
+        if gdi_format(f) || f == CF_METAFILEPICT {
             continue;
         }
         let mut r = ClipboardPeek::default();
