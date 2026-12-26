@@ -1,0 +1,8 @@
+# M11, D1318: m11_b_p14_stamps built for x86.
+# Self-checking: it must exit 0 (D49). Rules that D1318 marks inferred are
+# checked as minwine's own answers.
+exe = m11_b_p14_wow64_stamps.exe
+since = M11
+oracle = no
+profiles = no-display
+timeout-seconds = 60

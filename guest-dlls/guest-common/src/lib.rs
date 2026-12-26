@@ -19,6 +19,8 @@
 //! - [`heap`]: minwine's allocators (`ProcessHeap`, `SecretHeap`) and the
 //!   owner of a block the guest will free (`HeapBlock`), D682.
 //! - [`log`]: minwine's own log lines (D66).
+//! - [`object`]: COM objects a DLL implements, and calls through others'
+//!   interfaces (D1318).
 //! - [`stdexcept`]: the `std::exception` message helpers vcruntime140
 //!   and ucrtbase export (D894).
 //! - [`typeinfo`]: `__std_type_info_name`, which vcruntime140 and ucrtbase
@@ -39,6 +41,7 @@ pub mod intrinsics;
 pub mod late;
 pub mod log;
 pub mod math;
+pub mod object;
 pub mod pool;
 pub mod ptr;
 pub mod rt;

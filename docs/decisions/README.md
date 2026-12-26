@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-1252 entries: 1239 active, 13 superseded.
+1254 entries: 1241 active, 13 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -700,7 +700,7 @@ is in `claude.md`, section "Decisions".
 | D685 | A new thread's inherited activation frame owns its reference, and a thread's activation stack is freed at exit | active | M9 | D686 | — | [D685-a-new-thread-s-inherited-activation-frame-owns-its-reference-and-a-thread-s-activation-stack-is-freed-at-exit.md](D685-a-new-thread-s-inherited-activation-frame-owns-its-reference-and-a-thread-s-activation-stack-is-freed-at-exit.md) |
 | D686 | A new thread's inherited frame and stack, as Windows shows them (native run r5) | active | M9 | D687 | — | [D686-a-new-thread-s-inherited-frame-and-stack-as-windows-shows-them-native-run-r5.md](D686-a-new-thread-s-inherited-frame-and-stack-as-windows-shows-them-native-run-r5.md) |
 | D687 | DLL_THREAD_ATTACH runs under a NULL activation frame (native run r6) | active | M9 | — | — | [D687-dll-thread-attach-runs-under-a-null-activation-frame-native-run-r6.md](D687-dll-thread-attach-runs-under-a-null-activation-frame-native-run-r6.md) |
-| D688 | Typed guest memory: the rules of step 7, in guest-dlls and crates (amends D682) | active | M9 | D696, D716 | — | [D688-typed-guest-memory-the-rules-of-step-7-in-guest-dlls-and-crates.md](D688-typed-guest-memory-the-rules-of-step-7-in-guest-dlls-and-crates.md) |
+| D688 | Typed guest memory: the rules of step 7, in guest-dlls and crates (amends D682) | active | M9 | D696, D716, D1319 | — | [D688-typed-guest-memory-the-rules-of-step-7-in-guest-dlls-and-crates.md](D688-typed-guest-memory-the-rules-of-step-7-in-guest-dlls-and-crates.md) |
 | D689 | Typed guest memory for activation contexts and thread start: layouts, readers, guards and unsafe sites | active | M9 | — | — | [D689-typed-guest-memory-for-activation-contexts-and-thread-start-layouts-readers-guards-and-unsafe-sites.md](D689-typed-guest-memory-for-activation-contexts-and-thread-start-layouts-readers-guards-and-unsafe-sites.md) |
 | D690 | Typed guest memory for C++ EH: the vcruntime thread block, consolidation parameters and catch records (amends D168) | active | M9 | — | — | [D690-typed-guest-memory-for-c-eh-the-vcruntime-thread-block-consolidation-parameters-and-catch-records.md](D690-typed-guest-memory-for-c-eh-the-vcruntime-thread-block-consolidation-parameters-and-catch-records.md) |
 | D691 | Typed guest memory for the thread pool: the pool object and its kernelbase word (amends D268) | active | M9 | — | — | [D691-typed-guest-memory-for-the-thread-pool-the-pool-object-and-its-kernelbase-word.md](D691-typed-guest-memory-for-the-thread-pool-the-pool-object-and-its-kernelbase-word.md) |
@@ -1273,6 +1273,8 @@ is in `claude.md`, section "Decisions".
 | D1300 | Token objects, object directories, symbolic links and private namespaces | active | M11 | D1301 | — | [D1300-m11-token-objects-and-the-object-namespace.md](D1300-m11-token-objects-and-the-object-namespace.md) |
 | D1301 | Suspended processes, extended attributes, mailslots and more NT calls | active | M11 | — | — | [D1301-m11-suspended-processes-extended-attributes-mailslots-and-more-nt-calls.md](D1301-m11-suspended-processes-extended-attributes-mailslots-and-more-nt-calls.md) |
 | D1310 | M11: gdi32's regions, paths, curves, palettes, bitmaps and fonts | active | M11 | — | — | [D1310-m11-gdi32-regions-paths-curves-palettes-bitmaps-and-fonts.md](D1310-m11-gdi32-regions-paths-curves-palettes-bitmaps-and-fonts.md) |
+| D1318 | ole32's structured storage and property sets | active | M11 | — | — | [D1318-ole32-structured-storage-and-property-sets.md](D1318-ole32-structured-storage-and-property-sets.md) |
+| D1319 | ole32's monikers, clipboard and embedding | active | M11 | — | — | [D1319-ole32-monikers-clipboard-and-embedding.md](D1319-ole32-monikers-clipboard-and-embedding.md) |
 | D1322 | msvcrt's text functions share ucrtbase's bodies, in the crate crt-text | active | M11 | D1323 | — | [D1322-msvcrt-s-text-functions-share-ucrtbase-s-bodies-in-the-crate-crt-text.md](D1322-msvcrt-s-text-functions-share-ucrtbase-s-bodies-in-the-crate-crt-text.md) |
 | D1323 | msvcrt's text functions tested, and what the tests corrected | active | M11 | — | — | [D1323-msvcrt-s-text-functions-tested-and-what-the-tests-corrected.md](D1323-msvcrt-s-text-functions-tested-and-what-the-tests-corrected.md) |
 | D1324 | shlwapi's functions for programs | active | M11 | — | — | [D1324-shlwapi-s-functions-for-programs.md](D1324-shlwapi-s-functions-for-programs.md) |

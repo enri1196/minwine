@@ -100,10 +100,8 @@ pub fn failed(hr: u32) -> bool {
 // ------------------------------------------------------------ thread state
 
 nt_types::abi_struct! {
-    // Before: `ts::APT` 0, `INIT` 8, `ERRINFO` 16, `CANCEL` 24, `CALLER` 32,
-    // `WORKER` 36, `INTERNAL` 40 and `SIZE` 48.
-    #[layout(size = 48, no_padding)]
-    /// Each thread's state: a zeroed 48-byte process-heap block found through
+    #[layout(size = 96, no_padding)]
+    /// Each thread's state: a zeroed 96-byte process-heap block found through
     /// a TLS slot, which only its own thread uses. It is reached through
     /// `GuestPtr` projections ([`ts`], [`ts_get`], [`ts_set`]), never a Rust
     /// reference: the program's code runs between its uses.
@@ -116,8 +114,8 @@ nt_types::abi_struct! {
         pub _pad0: u32 = 12,
         /// The thread's error object (`SetErrorInfo`).
         pub errinfo: u64 = 16,
-        /// `CoSetCancelObject`'s object.
-        pub cancel: u64 = 24,
+        /// `CoRegisterMessageFilter`'s filter.
+        pub filter: u64 = 24,
         /// The calling thread of the incoming call this thread runs (0 for none
         /// or an MTA caller).
         pub caller: u32 = 32,
@@ -126,7 +124,18 @@ nt_types::abi_struct! {
         /// 1 on minwine's own DLL worker threads (`minwine_com_internal_thread`,
         /// D561): their MTA membership is not the program's.
         pub internal: u32 = 40,
-        pub _pad1: u32 = 44,
+        /// How many calls of its own the thread waits for.
+        pub waiting: u32 = 44,
+        /// `CoSwitchCallContext`'s object, which has no reference.
+        pub context: u64 = 48,
+        /// COM's own context of the call being served, made when asked for.
+        pub call_object: u64 = 56,
+        /// How many calls the thread serves, one inside the other.
+        pub serving: u32 = 64,
+        pub _pad1: u32 = 68,
+        /// The logical thread's GUID, zero until it is asked for.
+        pub logical: [u64; 2] = 72,
+        pub _pad2: u64 = 88,
     }
 }
 
@@ -149,8 +158,23 @@ pub mod ts {
     pub fn errinfo(s: State) -> GuestPtr<u64> {
         field!(s, ThreadState.errinfo)
     }
-    pub fn cancel(s: State) -> GuestPtr<u64> {
-        field!(s, ThreadState.cancel)
+    pub fn filter(s: State) -> GuestPtr<u64> {
+        field!(s, ThreadState.filter)
+    }
+    pub fn waiting(s: State) -> GuestPtr<u32> {
+        field!(s, ThreadState.waiting)
+    }
+    pub fn context(s: State) -> GuestPtr<u64> {
+        field!(s, ThreadState.context)
+    }
+    pub fn call_object(s: State) -> GuestPtr<u64> {
+        field!(s, ThreadState.call_object)
+    }
+    pub fn serving(s: State) -> GuestPtr<u32> {
+        field!(s, ThreadState.serving)
+    }
+    pub fn logical(s: State) -> GuestPtr<[u64; 2]> {
+        field!(s, ThreadState.logical)
     }
     pub fn caller(s: State) -> GuestPtr<u32> {
         field!(s, ThreadState.caller)
