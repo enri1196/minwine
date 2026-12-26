@@ -1,7 +1,7 @@
 //! `signal`, `raise` and the exception-to-signal filter of the startup code
 //! for the calling runtime (D104, D187, D1271, D1329). The table of handlers
 //! is process-wide and each state's own. A handler is reset to `SIG_DFL`
-//! before it runs.
+//! before it runs, but for a raised `SIGSEGV` or `SIGILL`.
 
 use core::sync::atomic::{AtomicU64, Ordering};
 
@@ -62,7 +62,10 @@ fn with_fpecode(st: impl Runtime, code: i32, run: impl FnOnce()) {
 
 /// `raise` in `st` (D154): `st`'s table, its errors, and its `abort`. No
 /// exception is behind it, so a handler of a signal that has them finds
-/// `_pxcptinfoptrs` NULL, also inside another handler (known only from Wine).
+/// `_pxcptinfoptrs` NULL (native run 51923981536, `[signals]`; inside another
+/// handler too is known only from Wine). The handlers of `SIGSEGV` and `SIGILL`
+/// stay installed while they run and afterwards, those of the others are reset
+/// first (the same run, both runtimes).
 pub fn raise_in(st: impl Runtime, sig: i32) -> i32 {
     let Some(s) = slot(st, sig) else { return invalid::fail_in(st, -1) };
     match s.load(Ordering::Acquire) {
@@ -73,16 +76,16 @@ pub fn raise_in(st: impl Runtime, sig: i32) -> i32 {
             }
             st.exit_now(3)
         }
-        _ => {
+        handler => {
             let pointers = st.exception_pointers();
             let saved = pointers.read();
             if matches!(sig, SIGFPE | SIGILL | SIGSEGV) {
                 pointers.write(0);
             }
-            if sig == SIGFPE {
-                with_fpecode(st, FPE_EXPLICITGEN, || deliver(sig, s, Some(FPE_EXPLICITGEN as u64)));
-            } else {
-                deliver(sig, s, None);
+            match sig {
+                SIGFPE => with_fpecode(st, FPE_EXPLICITGEN, || deliver(sig, s, Some(FPE_EXPLICITGEN as u64))),
+                SIGSEGV | SIGILL => _ = ptr::cdecl::call1(handler, sig as u64),
+                _ => deliver(sig, s, None),
             }
             pointers.write(saved);
             0

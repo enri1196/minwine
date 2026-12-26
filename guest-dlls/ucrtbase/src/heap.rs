@@ -9,6 +9,7 @@
 use core::sync::atomic::{AtomicI32, AtomicU64, Ordering};
 use nt_types::Ptr;
 
+use crt::allocation::HEAP_MAXREQ;
 use crt_text::memory::{expand_in, heapchk, heapwalk_in, msize_in};
 use nt_types::abi::Teb;
 
@@ -41,16 +42,23 @@ pub fn alloc(size: u64, zero: bool) -> u64 {
     alloc_in(errno::State::App, size, zero)
 }
 
-/// Is `size` a `size_t`? On x86 a product of two is not always (D1150).
-fn fits(size: u64) -> bool {
-    size <= usize::MAX as u64
+/// `ENOMEM` in `state` for a `size` the heap is not asked for
+/// ([`HEAP_MAXREQ`]); on x86 a product of two can be more than a `size_t` (D1150).
+fn too_large(state: errno::State, size: u64) -> bool {
+    if size > HEAP_MAXREQ {
+        errno::set_in(state, ENOMEM);
+    }
+    size > HEAP_MAXREQ
 }
 
 /// [`alloc`] in `state` (D154): a failure retries under `state`'s new mode
 /// and handler and sets `ENOMEM` in its `errno` (D888).
 pub fn alloc_in(state: errno::State, size: u64, zero: bool) -> u64 {
+    if too_large(state, size) {
+        return 0;
+    }
     let p = crt::allocation::retry(
-        || if fits(size) { RtlAllocateHeap(heap(), if zero { ZERO } else { 0 }, size.max(1)) } else { 0 },
+        || RtlAllocateHeap(heap(), if zero { ZERO } else { 0 }, size.max(1)),
         || retry_in(state, size),
     );
     if p == 0 {
@@ -136,10 +144,10 @@ pub fn realloc_in(state: errno::State, block: u64, size: u64) -> u64 {
         release(block);
         return 0;
     }
-    let p = crt::allocation::retry(
-        || if fits(size) { RtlReAllocateHeap(heap(), 0, block, size) } else { 0 },
-        || retry_in(state, size),
-    );
+    if too_large(state, size) {
+        return 0;
+    }
+    let p = crt::allocation::retry(|| RtlReAllocateHeap(heap(), 0, block, size), || retry_in(state, size));
     if p == 0 {
         errno::set_in(state, ENOMEM);
     }

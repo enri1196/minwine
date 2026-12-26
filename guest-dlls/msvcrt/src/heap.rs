@@ -8,6 +8,7 @@
 use core::sync::atomic::{AtomicI32, AtomicU64, Ordering};
 use nt_types::Ptr;
 
+use crt::allocation::HEAP_MAXREQ;
 use crt_text::memory::{
     aligned_free, aligned_malloc_in, aligned_offset_malloc_in, aligned_offset_realloc_in, aligned_realloc_in,
     expand_in, heapchk, heapwalk_in, msize_in,
@@ -32,10 +33,10 @@ pub fn heap() -> u64 {
     HEAP.load(Ordering::Relaxed)
 }
 
-/// Does a `size_t` hold `size`? On x86 a sum or product of two does not
-/// always fit.
+/// Is the heap asked for `size`? On x86 a sum or product of two can be more than
+/// a `size_t`.
 fn fits(size: u64) -> bool {
-    size <= usize::MAX as u64
+    size <= HEAP_MAXREQ
 }
 
 /// `size` bytes (at least one), zeroed if asked, or 0.
@@ -71,8 +72,13 @@ static NEW_MODE: AtomicI32 = AtomicI32::new(0);
 static NEW_HANDLER: AtomicU64 = AtomicU64::new(0);
 
 /// `allocate` for a program's `size` bytes: tried again while it fails and
-/// the new handler, under mode 1, returns nonzero; then `ENOMEM`.
+/// the new handler, under mode 1, returns nonzero; then `ENOMEM`. More than
+/// [`HEAP_MAXREQ`] is not tried.
 pub fn program_block(size: u64, allocate: impl FnMut() -> u64) -> u64 {
+    if !fits(size) {
+        errno::set(ENOMEM);
+        return 0;
+    }
     let p = crt::allocation::retry(allocate, || {
         NEW_MODE.load(Ordering::Relaxed) != 0 && _callnewh(nt_types::narrow(size)) != 0
     });

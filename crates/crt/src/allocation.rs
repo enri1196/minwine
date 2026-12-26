@@ -13,7 +13,10 @@ pub fn retry(mut allocate: impl FnMut() -> u64, mut handler: impl FnMut() -> boo
 }
 
 /// `_HEAP_MAXREQ`: the largest request the heap functions take, as wide as
-/// the DLL's own `size_t`.
+/// the DLL's own `size_t`. More is refused before the heap is asked: `ENOMEM`,
+/// and the last error stays (native run 51923981536, `[sizes]`, `malloc`,
+/// `realloc` and `calloc` of both runtimes). The new handler is not called for it
+/// either (inferred: no attempt was made that it could help).
 pub const HEAP_MAXREQ: u64 = usize::MAX as u64 & !0x1F;
 
 /// `_recalloc`'s byte count (D865, Learn "_recalloc"): `count * size`, or

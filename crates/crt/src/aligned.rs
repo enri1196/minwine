@@ -5,8 +5,10 @@ pub enum Error {
     Overflow,
 }
 pub const HEADER: u64 = 32;
+/// The heap block for `size` bytes; none is too small for one (native run
+/// 51923981536, `[aligned]`: size 0 gives a block), and an offset is inside it.
 pub fn allocation(size: u64, alignment: u64, offset: u64) -> Result<u64, Error> {
-    if size == 0 || !alignment.is_power_of_two() || offset >= size {
+    if !alignment.is_power_of_two() || (offset != 0 && offset >= size) {
         return Err(Error::Invalid);
     }
     size.checked_add(HEADER)
@@ -35,7 +37,8 @@ mod tests {
     }
     #[test]
     fn invalid_and_overflow_are_distinct() {
-        assert_eq!(allocation(0, 16, 0), Err(Error::Invalid));
+        assert_eq!(allocation(0, 16, 0), Ok(HEADER + 15));
+        assert_eq!(allocation(0, 16, 1), Err(Error::Invalid));
         assert_eq!(allocation(10, 3, 0), Err(Error::Invalid));
         assert_eq!(allocation(10, 16, 10), Err(Error::Invalid));
         assert_eq!(allocation(u64::MAX, 16, 0), Err(Error::Overflow));
