@@ -53,7 +53,8 @@ pub extern "system" fn WriteProcessMemory(h: SPtr, base: Ptr, buffer: Ptr, size:
     let buffer = nt_types::wide(buffer);
     let size = nt_types::wide(size);
     let written = nt_types::wide(written);
-    if crate::psapi::own(h).is_err() && region(h, base).is_none() {
+    let own = crate::psapi::own(h).is_ok();
+    if !own && region(h, base).is_none() {
         // No debuggee's, nothing there, or a handle that cannot ask.
         return match NtStatus(imports::NtWriteVirtualMemory(h, base, buffer, size, written)) {
             NtStatus::PARTIAL_COPY => fail(err::NOACCESS),
@@ -63,6 +64,8 @@ pub extern "system" fn WriteProcessMemory(h: SPtr, base: Ptr, buffer: Ptr, size:
     if crate::psapi::granted(h) & WRITE_ACCESS != WRITE_ACCESS {
         return fail(err::ACCESS_DENIED);
     }
+    // The memory calls take a handle of another process only (D1326).
+    let h = if own { CURRENT_PROCESS } else { h };
     // A write of nothing succeeds wherever it points (inferred for a page
     // that takes no write).
     let first = if size == 0 { Some((base, 0)) } else { region(h, base) };

@@ -1,6 +1,7 @@
 # M11, D1326 (tests/guest-progs/m11_b_p18_mixed.c): a 64-bit debugger of a 32-bit debuggee.
 # Self-checking, no goldens: it must exit 0 (D49).
 exe = m11_b_p18_mixed.exe
+files = m11_b_p18_wow64_control.exe
 since = M11
 oracle = no
 profiles = no-display
