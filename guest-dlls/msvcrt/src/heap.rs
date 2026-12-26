@@ -32,10 +32,15 @@ pub fn heap() -> u64 {
     HEAP.load(Ordering::Relaxed)
 }
 
+/// Does a `size_t` hold `size`? On x86 a sum or product of two does not
+/// always fit.
+fn fits(size: u64) -> bool {
+    size <= usize::MAX as u64
+}
+
 /// `size` bytes (at least one), zeroed if asked, or 0.
 pub fn alloc(size: u64, zero: bool) -> u64 {
-    // A product of two x86 `size_t`s that needs more than 32 bits.
-    if size > usize::MAX as u64 {
+    if !fits(size) {
         return 0;
     }
     RtlAllocateHeap(heap(), if zero { ZERO } else { 0 }, size.max(1))
@@ -43,6 +48,9 @@ pub fn alloc(size: u64, zero: bool) -> u64 {
 
 /// Grow or shrink `block`; 0 on failure, with `block` left alone.
 pub fn resize(block: u64, size: u64) -> u64 {
+    if !fits(size) {
+        return 0;
+    }
     RtlReAllocateHeap(heap(), 0, block, size.max(1))
 }
 

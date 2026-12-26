@@ -10,6 +10,7 @@
 //              table 10.75(i)) to 1e-14 relatively, 1e-6 for the float forms
 //   error.*    errno of a domain, a pole and a range error, and what the
 //              _matherr function sees and changes (Learn, "_matherr")
+//   old.*      errno where msvcrt differs from ucrtbase: known only from Wine
 //   control.*  the control word's fields and the status bits
 //   same.*     each function's results have the bits of ucrtbase's for the
 //              same arguments: a rule of minwine's (D1329)
@@ -247,6 +248,24 @@ static void errors(void) {
     check("matherr.removed", calls, 2);
 }
 
+static void old_errors(void) {
+    volatile double inf = INFINITY, nan = NAN;
+#define OLD(name, call, error) \
+    do { \
+        *p__errno() = 0; \
+        volatile double r_ = call; \
+        (void)r_; \
+        check("old." name, *p__errno(), error); \
+    } while (0)
+    OLD("exp.infinity", p_exp(inf), 0);
+    OLD("exp.minus-infinity", p_exp(-inf), 0);
+    OLD("exp.nan", p_exp(nan), EDOM);
+    OLD("atan.nan", p_atan(nan), EDOM);
+    OLD("tanh.nan", p_tanh(-nan), EDOM);
+    OLD("atan.infinity", p_atan(inf), 0);
+    OLD("tanh.infinity", p_tanh(-inf), 0);
+}
+
 static void control(void) {
     unsigned first = p__control87(0, 0);
     check("control.exceptions", first & _MCW_EM & ~_EM_DENORMAL, _MCW_EM & ~_EM_DENORMAL);
@@ -303,6 +322,7 @@ int main(void) {
     exact_values();
     near_values();
     errors();
+    old_errors();
     control();
     ucrt();
     return done();

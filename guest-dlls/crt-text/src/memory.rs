@@ -150,9 +150,16 @@ fn bad_in(st: impl Runtime) -> u64 {
     0
 }
 
+/// The alignment asked for: 0, no power of 2 to Learn, is as good as 1 to msvcrt
+/// (known only from Wine).
+fn alignment<R: Runtime>(_: R, align: u64) -> u64 {
+    if R::LEGACY { align.max(1) } else { align }
+}
+
 /// The aligned block in `st`: its errors in `st` and the heap's retry under
 /// `st`'s new mode and handler (D154, D888).
 pub fn aligned_offset_malloc_in(st: impl Runtime, size: u64, align: u64, offset: u64) -> u64 {
+    let align = alignment(st, align);
     let total = match crt::aligned::allocation(size, align, offset) {
         Ok(n) => n,
         Err(crt::aligned::Error::Invalid) => return bad_in(st),
@@ -183,6 +190,7 @@ pub fn aligned_malloc_in(st: impl Runtime, size: u64, align: u64) -> u64 {
 }
 
 pub fn aligned_msize_in(st: impl Runtime, p: u64, align: u64, offset: u64) -> u64 {
+    let align = alignment(st, align);
     if p == 0 || !align.is_power_of_two() {
         bad_in(st);
         return u64::MAX;
@@ -196,6 +204,7 @@ pub fn aligned_msize_in(st: impl Runtime, p: u64, align: u64, offset: u64) -> u6
 }
 
 fn resize(st: impl Runtime, p: u64, size: u64, align: u64, offset: u64, zero: bool) -> u64 {
+    let align = alignment(st, align);
     if !align.is_power_of_two() || (offset != 0 && offset >= size) {
         return bad_in(st);
     }

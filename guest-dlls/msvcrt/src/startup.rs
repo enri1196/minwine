@@ -35,11 +35,11 @@ macro_rules! data {
 }
 
 data! {
-    /// `__initenv` (`char **`): the environment `main` received. msvcrt does
-    /// not set it; the program's startup code stores `envp` here after
-    /// `__getmainargs`.
+    /// `__initenv` (`char **`): the environment `main` received, set at process
+    /// attach. The program's startup code stores `envp` here too.
     __initenv: AtomicPointer = 0;
-    /// `__winitenv` (`wchar_t **`): the same for `wmain`.
+    /// `__winitenv` (`wchar_t **`): the same for `wmain`, NULL until
+    /// `__wgetmainargs` (both known only from Wine).
     __winitenv: AtomicPointer = 0;
     /// `_commode` (`int`): the default commit mode of new streams, 0 (no
     /// `_IOCOMMIT`). Startup code may overwrite it.
@@ -82,9 +82,10 @@ data! {
 /// `_GUI_APP` (2).
 static APP_TYPE: AtomicI32 = AtomicI32::new(0);
 
-/// argc and argv of each width as `__getmainargs` first made them.
-static ARGC: [AtomicI32; 2] = [const { AtomicI32::new(0) }; 2];
-static ARGV: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
+/// argc and argv of each width, without and with the wildcards expanded, as
+/// `__getmainargs` first made them.
+static ARGC: [[AtomicI32; 2]; 2] = [const { [const { AtomicI32::new(0) }; 2] }; 2];
+static ARGV: [[AtomicU64; 2]; 2] = [const { [const { AtomicU64::new(0) }; 2] }; 2];
 
 /// The first environment table of each width.
 static INITIAL_ENVIRON: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
@@ -104,13 +105,14 @@ pub extern "C" fn __set_app_type(kind: i32) {
 
 // ------------------------------------------------------------------ argv
 
-/// argv of a width, built once, its wildcards expanded if the first caller
-/// asks; a thread that loses the race frees its copy.
-fn argv_table(wide: bool, wildcards: bool) -> Option<u64> {
-    let (slot, argc) = (&ARGV[usize::from(wide)], &ARGC[usize::from(wide)]);
+/// argv of a width and argc, its wildcards expanded or not, each built once; a
+/// thread that loses the race frees its copy.
+fn argv_table(wide: bool, wildcards: bool) -> Option<(u64, i32)> {
+    let (w, x) = (usize::from(wide), usize::from(wildcards));
+    let (slot, argc) = (&ARGV[w][x], &ARGC[w][x]);
     let have = slot.load(Ordering::Acquire);
     if have != 0 {
-        return Some(have);
+        return Some((have, argc.load(Ordering::Acquire)));
     }
     let (line, unit) = if wide { (GetCommandLineW(), 2) } else { (GetCommandLineA(), 1) };
     let (mut n, mut table) = environ::build_argv(Vc, line, unit)?;
@@ -120,25 +122,29 @@ fn argv_table(wide: bool, wildcards: bool) -> Option<u64> {
     // Every racer parses the same command line, so argc can go first.
     argc.store(n as i32, Ordering::Release);
     match slot.compare_exchange(0, table, Ordering::AcqRel, Ordering::Acquire) {
-        Ok(_) => Some(table),
+        Ok(_) => Some((table, n as i32)),
         Err(other) => {
             heap::release(table);
-            Some(other)
+            Some((other, n as i32))
         }
     }
 }
 
 fn main_args(wide: bool, pargc: u64, pargv: u64, penvp: u64, wildcards: bool, startinfo: u64) -> i32 {
     let built = argv_table(wide, wildcards);
-    let argc = ARGC[usize::from(wide)].load(Ordering::Acquire);
-    if let Some(table) = built {
+    let (table, argc) = built.unwrap_or_default();
+    if built.is_some() {
         __argc.store(argc, Ordering::Release);
         (if wide { &__wargv } else { &__argv }).store(table, Ordering::Release);
     }
     let environment = !wide || locked(|| make_environment(true)) == 0;
+    let environ = env_slot(wide).load(Ordering::Acquire);
+    if wide {
+        let _ = __winitenv.compare_exchange(0, environ, Ordering::AcqRel, Ordering::Acquire);
+    }
     ptr::write_u32(pargc, argc as u32);
-    ptr::write_ptr(pargv, built.unwrap_or(0));
-    ptr::write_ptr(penvp, INITIAL_ENVIRON[usize::from(wide)].load(Ordering::Acquire));
+    ptr::write_ptr(pargv, table);
+    ptr::write_ptr(penvp, environ);
     if built.is_none() || !environment {
         return -1;
     }
@@ -154,7 +160,8 @@ fn main_args(wide: bool, pargc: u64, pargv: u64, penvp: u64, wildcards: bool, st
 /// `int __getmainargs(int *argc, char ***argv, char ***envp, int
 /// doWildCard, _startupinfo *startinfo)`: 0, or -1 when argv cannot be
 /// allocated. With `doWildCard` an argument with `*` or `?` becomes the
-/// files it matches (Learn, "__getmainargs").
+/// files it matches (Learn, "__getmainargs"). A later call may ask otherwise, and
+/// gets the environment as it is then (both known only from Wine).
 #[unsafe(no_mangle)]
 pub extern "C" fn __getmainargs(pargc: Ptr, pargv: Ptr, penvp: Ptr, do_wildcard: i32, startinfo: Ptr) -> i32 {
     let wide = nt_types::wide;
@@ -256,7 +263,9 @@ pub fn init() -> bool {
         _winminor.store(minor, Ordering::Relaxed);
         _winver.store(major << 8 | minor, Ordering::Relaxed);
     }
-    make_environment(false) == 0
+    let made = make_environment(false) == 0;
+    __initenv.store(_environ.load(Ordering::Relaxed), Ordering::Relaxed);
+    made
 }
 
 /// Exports over `crt_text::environ`'s functions, the environment to

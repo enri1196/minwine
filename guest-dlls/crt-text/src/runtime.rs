@@ -11,6 +11,12 @@ use crate::clock::ZoneSlots;
 
 /// A C runtime's state, as its runtime functions need it.
 pub trait Runtime: Crt {
+    /// The C runtime of before Visual Studio 2015, msvcrt. Where Learn is silent
+    /// its answers differ in `_ecvt`, `_fcvt` and `_gcvt`, `asctime`, `_tzset`,
+    /// `_Gettnames`, the aligned blocks and the errors of `exp`, `atan` and
+    /// `tanh`; all of that is known only from Wine (D1329).
+    const LEGACY: bool = false;
+
     /// `__setusermatherr`'s function, 0 for none.
     fn user_matherr(self) -> u64;
     /// This thread's `_doserrno`.

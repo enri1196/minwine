@@ -18,6 +18,10 @@
 //   names.*    _Getdays, _Getmonths, _Gettnames and the formats over them;
 //              their text is inferred (no documentation), so is _Gettnames
 //              being opaque
+//   old.*      where msvcrt differs from ucrtbase, known only from Wine: the
+//              block of _Gettnames and a block of the program's own, strftime
+//              without a tm, asctime of a day or year there is not, what _tzset
+//              leaves in _daylight and _dstbias
 //   write.*    a value the program stores in _timezone counts
 #ifdef _WIN64
 typedef long long T;
@@ -43,6 +47,8 @@ typedef long T;
     X(unsigned, _getsystime, (struct tm *)) X(unsigned, _setsystime, (struct tm *, unsigned)) \
     X(char *, _Getdays, (void)) X(char *, _Getmonths, (void)) X(void *, _Gettnames, (void)) \
     X(wchar_t *, _W_Getdays, (void)) X(wchar_t *, _W_Getmonths, (void)) X(void *, _W_Gettnames, (void)) \
+    X(size_t, strftime, (char *, size_t, const char *, const struct tm *)) \
+    X(size_t, wcsftime, (wchar_t *, size_t, const wchar_t *, const struct tm *)) \
     X(size_t, _Strftime, (char *, size_t, const char *, const struct tm *, void *)) \
     X(size_t, _Wcsftime, (wchar_t *, size_t, const wchar_t *, const struct tm *, void *)) \
     X(wchar_t *, _wstrdate, (wchar_t *)) X(wchar_t *, _wstrtime, (wchar_t *))
@@ -280,6 +286,82 @@ static void names(void) {
     p_free(all), p_free(wall);
 }
 
+struct names { char *narrow[43]; unsigned language, calendar, users; wchar_t *wide_[43]; };
+
+static void old(void) {
+    struct names *own = p__Gettnames(), mine;
+    check("old.block.strings-at", own->narrow[0] - (char *)own, sizeof mine); // 0x164 or 0x2c0 bytes
+    check("old.block.language", own->language, 9);
+    check("old.block.calendar", own->calendar, CAL_GREGORIAN);
+    text("old.block.wednesday", own->narrow[10], "Wednesday");
+    text("old.block.time", own->narrow[42], "HH:mm:ss");
+    wide("old.block.wide-first", own->wide_[0], L"Sun");
+    wide("old.block.wide-wednesday", own->wide_[10], L"Wednesday");
+    wide("old.block.wide-last", own->wide_[42], L"HH:mm:ss");
+    struct tm t = make(2011, 11, 23, 0, 7, 3, 0);
+    t.tm_wday = 3, t.tm_yday = 326;
+    mine = *own;
+    mine.narrow[3] = "mer", mine.narrow[10] = "mercredi", mine.narrow[24] = "nov", mine.narrow[36] = "novembre";
+    mine.narrow[38] = "matin", mine.narrow[39] = "soir";
+    mine.narrow[40] = "dd-MM-yyyy", mine.narrow[41] = "dddd d MMMM yyyy", mine.narrow[42] = "H'h'mm";
+    static const char *formats[][2] = {
+        {"%a %A", "mer mercredi"}, {"%b %B", "nov novembre"}, {"%I %p", "12 matin"},
+        {"%x", "23-11-2011"}, {"%#x", "mercredi 23 novembre 2011"}, {"%X", "0h07"},
+        {"%c", "23-11-2011 0h07"}, {"%#c", "mercredi 23 novembre 2011 0h07"}, {"%d.%m.%Y", "23.11.2011"},
+    };
+    static const char *pictures[][2] = {
+        {"d M yy", "23 11 11"}, {"ddd MMM", "mer nov"}, {"h:m:s t", "12:7:3 m"}, {"hh:ss tt", "12:03 matin"},
+        {"MMMMM", "Mnovembre"}, {"yyy y", "y11 y"}, {"'d'' M' d", "d M 23"}, {"%d/'d", "%23/d"},
+    };
+    char out[64];
+    for (int i = 0; i < 9; i++) {
+        p__Strftime(out, 64, formats[i][0], &t, &mine);
+        text("old.own-block", out, formats[i][1]);
+    }
+    for (int i = 0; i < 8; i++) {
+        mine.narrow[40] = (char *)pictures[i][0];
+        p__Strftime(out, 64, "%x", &t, &mine);
+        text("old.picture", out, pictures[i][1]);
+    }
+    p__Strftime(out, 64, "%c", &t, own);
+    text("old.its-block", out, "11/23/11 00:07:03");
+    p_free(own);
+
+    wchar_t wout[16];
+    check("old.no-tm", p_strftime(out, 64, "no fields", 0), 9);
+    text("old.no-tm.text", out, "no fields");
+    check("old.no-tm.empty", p_strftime(out, 64, "", 0), 0);
+    ERR("old.no-tm.conversion", p_strftime(out, 64, "it is %H", 0), 0, EINVAL);
+    text("old.no-tm.conversion-text", out, "");
+    ERR("old.no-tm.short", p_strftime(out, 5, "no fields", 0), 0, ERANGE);
+    check("old.no-tm.wide", p_wcsftime(wout, 16, L"none", 0), 4);
+    wide("old.no-tm.wide-text", wout, L"none");
+    ERR("old.no-tm.wide-conversion", p_wcsftime(wout, 16, L"%H", 0), 0, EINVAL);
+
+    t = make(2010, 2, 30, 1, 2, 3, 0);
+    t.tm_wday = 2;
+    ERR("old.asctime.february-30", p_asctime(&t) != 0, 0, EINVAL);
+    t.tm_mday = 29;
+    ERR("old.asctime.no-leap-year", p_asctime(&t) != 0, 0, EINVAL);
+    t.tm_year = 112;
+    text("old.asctime.leap-year", p_asctime(&t), "Tue Feb 29 01:02:03 2012\n");
+    t.tm_mon = 8, t.tm_mday = 31;
+    ERR("old.asctime.september-31", p__wasctime(&t) != 0, 0, EINVAL);
+    t.tm_mday = 30, t.tm_year = 10000 - 1900;
+    text("old.asctime.year-10000", p_asctime(&t), "Tue Sep 30 01:02:03 :000\n");
+
+    *p_dstbias = -1800;
+    set_zone("TZ=ABC4DEF");
+    check("old.tzset.daylight", *p_daylight, 'D');
+    check("old.tzset.dstbias", *p_dstbias, -1800);
+    long long july = 1310731200; // July 15, 2011 12:00 UTC
+    check("old.tzset.july", p__localtime64(&july)->tm_min, 30);
+    set_zone("TZ=ABC4");
+    check("old.tzset.no-daylight", *p_daylight, 0);
+    check("old.tzset.no-dstbias", *p_dstbias, -1800);
+    *p_dstbias = -3600;
+}
+
 int main(void) {
     load();
     HMODULE m = GetModuleHandleW(MODULE);
@@ -301,6 +383,7 @@ int main(void) {
     texts();
     now();
     names();
+    old();
     set_zone("TZ=UTC0");
     *p_timezone = -3600;
     long long at = 0;

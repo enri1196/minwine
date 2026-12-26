@@ -60,7 +60,9 @@ fn with_fpecode(st: impl Runtime, code: i32, run: impl FnOnce()) {
     slot.write(saved);
 }
 
-/// `raise` in `st` (D154): `st`'s table, its errors, and its `abort`.
+/// `raise` in `st` (D154): `st`'s table, its errors, and its `abort`. No
+/// exception is behind it, so a handler of a signal that has them finds
+/// `_pxcptinfoptrs` NULL, also inside another handler (known only from Wine).
 pub fn raise_in(st: impl Runtime, sig: i32) -> i32 {
     let Some(s) = slot(st, sig) else { return invalid::fail_in(st, -1) };
     match s.load(Ordering::Acquire) {
@@ -72,11 +74,17 @@ pub fn raise_in(st: impl Runtime, sig: i32) -> i32 {
             st.exit_now(3)
         }
         _ => {
+            let pointers = st.exception_pointers();
+            let saved = pointers.read();
+            if matches!(sig, SIGFPE | SIGILL | SIGSEGV) {
+                pointers.write(0);
+            }
             if sig == SIGFPE {
                 with_fpecode(st, FPE_EXPLICITGEN, || deliver(sig, s, Some(FPE_EXPLICITGEN as u64)));
             } else {
                 deliver(sig, s, None);
             }
+            pointers.write(saved);
             0
         }
     }

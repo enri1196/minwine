@@ -60,7 +60,50 @@ native run, and is flagged for review in the pull request.
   x64 FH3 frames. clang writes such pairs with `-fasync-exceptions`; D165's
   "ascending" was read as strictly so, which ended the program.
 
+## Where msvcrt answers otherwise, known only from Wine
+
+Learn describes today's runtime, and is silent on what the older one did here.
+These rules come from questions put to Wine's msvcrt.dll with programs of our
+own, in both widths; no native run has confirmed them. `Runtime::LEGACY` marks
+them in the shared code, and ucrtbase keeps its answers unless a line says so.
+
+- **`_ecvt`, `_fcvt`, `_gcvt`.** A count of 0 gives an empty string, never NULL,
+  with point and sign set. A negative count is 0 to `_ecvt`; `_fcvt` takes that
+  many digits off its answer for 0 and leaves the point. `_fcvt(0.3, 0)` is
+  empty. An infinity or a NaN has the characters of the old `printf`, `1#INF`,
+  `1#QNAN` or `1#IND`, rounded as digits; `_gcvt` writes `1.#INF`, all of it for
+  0 digits. A negative count to `_gcvt` is NULL with `ERANGE`.
+- **`_Gettnames`.** 43 narrow pointers, three 32-bit numbers (the language, the
+  calendar type and a count of users, here always 1), then 43 wide pointers: 0x164
+  bytes on x86 and 0x2C0 on x64. ucrtbase's block (D897) differs.
+- **`_Strftime` and `_Wcsftime`** use the names and the three pictures of the
+  block they are given. That holds in ucrtbase too, which only told "C" from
+  English before; for its own blocks nothing changes. `_Wcsftime` reads the
+  narrow names. A picture's run longer than any form has its excess letters
+  first.
+- **`strftime` and `wcsftime`** need no `tm` for a format without a conversion.
+- **`asctime`** refuses a day its month has not, as 30 February, and writes the
+  year 10000 as `:000`.
+- **`_tzset`** with a `TZ` stores the first character of the daylight zone in
+  `_daylight` (0 for none), whatever it is, and leaves `_dstbias` alone.
+- **`exp`, `atan`, `tanh`.** `exp` of an infinity sets no `errno`; `atan` and
+  `tanh` of a NaN set `EDOM`.
+- **Aligned blocks.** An alignment of 0 is taken as 1.
+- **`raise`** of `SIGFPE`, `SIGILL` or `SIGSEGV` has `_pxcptinfoptrs` NULL for the
+  handler, also inside another handler, and puts it back. This is in ucrtbase too.
+- **`__getmainargs` and `__wgetmainargs`** may be called again, with wildcards or
+  without, and return the environment as it is then. `__initenv` is set at
+  process attach, `__winitenv` by the first `__wgetmainargs`.
+
+`qsort` leaves equal elements in another order than the old DLL. Learn promises
+none, and the C standard says it is unspecified (C99 7.20.5.2), so it stays.
+
 ## Partial
+
+- The forwards take the status of their target, and seven rest on functions that
+  are partial in ucrtbase: `_abs64`, `abs`, `labs`, `div`, `ldiv` and `_fpclassf`
+  (D130's acceptance is open; so is that of `_fpclass`, forwarded before), and
+  `_resetstkoflw` (D865, limit `stack-guard-page`).
 
 - `_heapset` checks the heap and does not fill free entries: they belong to the
   process heap, which every DLL shares.
@@ -72,8 +115,9 @@ native run, and is flagged for review in the pull request.
 
 ## Inferred, for a native run to settle
 
-- the text and the opaque blocks of `_Getdays`, `_Getmonths`, `_Gettnames` and
-  the wide ones, and what `_Strftime` and `_Wcsftime` read of them;
+- everything under "known only from Wine" above;
+- the text of `_Getdays`, `_Getmonths` and the wide ones, `_W_Gettnames`' block,
+  and that `_Wcsftime` reads the narrow names;
 - `_getsystime` and `_setsystime` as a whole, by their names;
 - `__lc_handle[LC_ALL]` is 0; `_getmbcp` is 65001 for UTF-8; `_setmbcp` sets
   `EINVAL` for a page it refuses;
@@ -82,8 +126,8 @@ native run, and is flagged for review in the pull request.
 - `__CppXcptFilter` handles C++ exceptions and passes on every other;
 - `_putenv_s` of an empty name or one with `=` is `EINVAL`;
 - `_wsetlocale` of a name beyond ASCII is NULL;
-- `_ecvt`, `_fcvt` and `_gcvt` of an infinity or a NaN, and `ERANGE` from their
-  `_s` forms for a buffer too short;
+- `ERANGE` from `_ecvt_s`, `_fcvt_s` and `_gcvt_s` for a buffer too short, and
+  that these forms have the digits of the plain ones;
 - a time past 2038 is -1 from the 32-bit clock functions;
 - that the system's msvcrt.dll has the rules Learn gives for the compiler's
   runtime of its time, as in D1323.
@@ -104,4 +148,4 @@ imports one gets the logging thunk: `__crtCompareStringA`, `__crtCompareStringW`
 "Internal CRT globals and functions" only names them), `__STRINGTOLD`,
 `_aexit_rtn`, `_freea_s` and `_freefls`.
 
-No Wine or ReactOS file was opened: Wine was the test oracle only.
+No Wine or ReactOS file was opened: Wine was only run.

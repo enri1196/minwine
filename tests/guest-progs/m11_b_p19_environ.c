@@ -12,6 +12,8 @@
 //            the table main was given stays as it was
 //   args.*   __wgetmainargs against CommandLineToArgvW's idea of the line, and
 //            wildcards: the program starts itself once with some
+//   again.*  a second __getmainargs and __wgetmainargs asking otherwise, and
+//            __initenv and __winitenv: known only from Wine
 //   data.*   the variables agree with the functions of the system
 //   ver.*    _osver and its kin against GetVersionEx: the documented relation
 #define FUNCTIONS \
@@ -114,7 +116,8 @@ static void arguments(wchar_t **expected, int n) {
     check("args.end", argv[argc] == 0, 1);
     yes("args.envp", envp && whas(envp, L"P19_MARK=here"));
     yes("args.data", *(int *)data("__argc") == argc && *(wchar_t ***)data("__wargv") == argv);
-    yes("args.winitenv", *(wchar_t ***)data("__winitenv") == 0); // the startup code's to store
+    yes("again.winitenv", *(wchar_t ***)data("__winitenv") == envp);
+    yes("again.initenv", has(*(char ***)data("__initenv"), "P19_MARK=here"));
     // main's table outlives a change (Learn, "_environ, _wenviron").
     p__wputenv(L"P19_MARK=changed");
     yes("args.envp-stays", whas(envp, L"P19_MARK=here"));
@@ -128,6 +131,19 @@ static void arguments(wchar_t **expected, int n) {
         WideCharToMultiByte(CP_ACP, 0, expected[i], -1, want, sizeof want, 0, 0);
         text("args.narrow", nargv[i], want);
     }
+    yes("again.narrow-environment", nenvp == *(char ***)data("_environ") && has(nenvp, "P19_MARK=changed"));
+    char **plain = 0;
+    wchar_t **wplain = 0, **wenvp = 0;
+    check("again.no-wildcards", p___getmainargs(&nargc, &plain, &nenvp, 0, &zero), 0);
+    check("again.no-wildcards.argc", nargc, n - 1); // one name stands for two files
+    text("again.no-wildcards.name", plain[2], "P19_FILE_?.TXT");
+    yes("again.data", *(int *)data("__argc") == nargc && *(char ***)data("__argv") == plain);
+    text("again.first-table", nargv[2], "P19_FILE_A.TXT");
+    check("again.wide", p___wgetmainargs(&argc, &wplain, &wenvp, 0, &zero), 0);
+    check("again.wide.argc", argc, n - 1);
+    wide("again.wide.name", wplain[2], L"P19_FILE_?.TXT");
+    yes("again.wide-environment", wenvp == *(wchar_t ***)data("_wenviron") && whas(wenvp, L"P19_MARK=changed"));
+    yes("again.winitenv-stays", *(wchar_t ***)data("__winitenv") == envp);
 }
 
 static void program(void) {

@@ -10,6 +10,8 @@
 //   thread.* _beginthread and _beginthreadex: the argument, the exit code,
 //            which end closes the handle, errno kept by each thread
 //   signal.* handlers: called once, SIG_IGN, SIGFPE's code, errors
+//   nested.* raise inside a handler of a fault: _pxcptinfoptrs (known only
+//            from Wine)
 //   filter.* _XcptFilter around a fault, a division and a code without signal
 //   end.*    a child's exit code after raise and abort
 #include <windows.h>
@@ -134,6 +136,15 @@ static void signals(void) {
     ERR("signal.raise-unknown", p_raise(77), -1, EINVAL);
 }
 
+static void *nested_pointers[2];
+static int nested_signal;
+static void __cdecl nested(int sig) {
+    nested_pointers[0] = *p___pxcptinfoptrs();
+    p_signal(nested_signal, one);
+    p_raise(nested_signal);
+    nested_pointers[1] = *p___pxcptinfoptrs();
+}
+
 static int filtered(unsigned long code, int (*filter)(unsigned long, EXCEPTION_POINTERS *), EXCEPTION_POINTERS *info) {
     return filter(code, info);
 }
@@ -151,6 +162,16 @@ static void filter(void) {
     yes("filter.segv-pointers", got_pointers == &info);
     yes("filter.pointers-after", *p___pxcptinfoptrs() == 0);
     yes("filter.segv-reset", p_signal(SIGSEGV, SIG_DFL) == SIG_DFL);
+    // A raised signal has no exception, even while another signal has one.
+    static const int raised[] = {SIGFPE, SIGILL, SIGTERM};
+    for (int i = 0; i < 3; i++) {
+        nested_signal = raised[i];
+        p_signal(SIGSEGV, nested);
+        filtered(EXCEPTION_ACCESS_VIOLATION, p__XcptFilter, &info);
+        check("nested.signal", got_signal, raised[i]);
+        yes("nested.pointers", got_pointers == (raised[i] == SIGTERM ? &info : 0));
+        yes("nested.around", nested_pointers[0] == &info && nested_pointers[1] == &info);
+    }
     p_signal(SIGILL, SIG_IGN);
     check("filter.ignored", filtered(EXCEPTION_ILLEGAL_INSTRUCTION, p__XcptFilter, &info), EXCEPTION_CONTINUE_EXECUTION);
     static const struct {

@@ -10,7 +10,7 @@ use crate::runtime::Runtime;
 
 /// `function` of `args` in `format`, an integer argument in `exponent`; a
 /// report names `name`, which ends with a NUL.
-pub fn run(st: impl Runtime, format: Format, function: Function, args: [u64; 3], exponent: i32, name: &[u8]) -> u64 {
+pub fn run<R: Runtime>(st: R, format: Format, function: Function, args: [u64; 3], exponent: i32, name: &[u8]) -> u64 {
     let mut out = guest_common::math::evaluate(format, function, args, exponent);
     // Microsoft documents a domain report for sqrt of a quiet NaN too.
     if matches!(function, Function::Sqrt | Function::Logb | Function::Log | Function::Log10 | Function::Exp)
@@ -18,7 +18,12 @@ pub fn run(st: impl Runtime, format: Format, function: Function, args: [u64; 3],
     {
         out.error = Error::Domain;
     }
-    if function == Function::Exp && format.magnitude(args[0]) == format.infinity() {
+    // msvcrt's `atan` and `tanh` do too, and its `exp` of an infinity reports
+    // nothing (known only from Wine).
+    if R::LEGACY && matches!(function, Function::Atan | Function::Tanh) && format.is_nan(args[0]) {
+        out.error = Error::Domain;
+    }
+    if !R::LEGACY && function == Function::Exp && format.magnitude(args[0]) == format.infinity() {
         out.error = Error::Domain;
         out.flags |= crt::math::INVALID;
     }

@@ -564,6 +564,21 @@ pub fn nonfinite(bits: u64, upper: bool) -> &'static str {
     if upper { s.1 } else { s.0 }
 }
 
+/// The characters msvcrt has in place of the digits of an infinity or NaN with
+/// bits `bits`, its point after the first.
+fn legacy_spelling(bits: u64) -> &'static [u8] {
+    let mant = bits & ((1u64 << 52) - 1);
+    if mant == 0 {
+        b"1#INF"
+    } else if mant & (1u64 << 51) == 0 {
+        b"1#SNAN"
+    } else if bits == 0xfff8_0000_0000_0000 {
+        b"1#IND"
+    } else {
+        b"1#QNAN"
+    }
+}
+
 /// msvcrt's spelling of an infinity or NaN with bits `bits`, without the
 /// sign (`LEGACY_MSVCRT_COMPATIBILITY`). The value is written as if
 /// `1.#INF`, `1.#QNAN`, `1.#IND` (the default NaN) or `1.#SNAN` were a
@@ -574,16 +589,7 @@ pub fn nonfinite(bits: u64, upper: bool) -> &'static str {
 /// zero exponent; `%g` keeps `prec` characters in all and drops trailing
 /// zeros. `conv` is the lowercase conversion letter.
 pub fn legacy_nonfinite(bits: u64, conv: u8, prec: Option<usize>, style: Style) -> Body {
-    let mant = bits & ((1u64 << 52) - 1);
-    let rest: &[u8] = if mant == 0 {
-        b"#INF"
-    } else if mant & (1u64 << 51) == 0 {
-        b"#SNAN"
-    } else if bits == 0xfff8_0000_0000_0000 {
-        b"#IND"
-    } else {
-        b"#QNAN"
-    };
+    let rest = &legacy_spelling(bits)[1..];
     let at = |i: usize| rest.get(i).copied().unwrap_or(b'0');
     // Characters kept after the leading `1`.
     let keep = match conv {
@@ -646,6 +652,51 @@ pub fn cvt_digits(x: f64, count: i32, fraction: bool, out: &mut [u8]) -> (usize,
     (n, d.point)
 }
 
+/// [`cvt_digits`] as msvcrt answers it, for any value (known only from Wine): a
+/// count of 0 gives no digits but the rounded value's position, a negative one
+/// is 0 for `_ecvt`, and takes that many digits off `_fcvt`'s answer for 0. An
+/// infinity or NaN has the characters of [`legacy_nonfinite`], rounded alike.
+pub fn legacy_cvt_digits(x: f64, count: i32, fraction: bool, out: &mut [u8]) -> (usize, i32) {
+    let cap = out.len().min(CVT_BUF - 1);
+    let places = count.max(0);
+    if x == 0.0 {
+        let n = (places as usize).min(cap);
+        out[..n].fill(b'0');
+        return (n, 0);
+    }
+    let exact;
+    let digits = if x.is_finite() {
+        exact = Digits::exact(x.abs());
+        exact.view()
+    } else {
+        View { d: legacy_spelling(x.to_bits()), point: 1 }
+    };
+    let mut point = digits.point;
+    let keep = if fraction { point.saturating_add(places) } else { places };
+    let mut n = (keep.max(0) as usize).min(cap);
+    for (i, o) in out[..n].iter_mut().enumerate() {
+        *o = digits.at(i as i32);
+    }
+    if keep >= 0 && digits.at(keep) >= b'5' {
+        let nines = out[..n].iter().rev().take_while(|&&c| c == b'9').count();
+        out[n - nines..n].fill(b'0');
+        if nines < n {
+            out[n - nines - 1] += 1;
+        } else {
+            // 9...9 became 10...0, one digit more before the point.
+            point += 1;
+            if fraction && n < cap {
+                out[n] = b'0';
+                n += 1;
+            }
+            if n > 0 {
+                out[0] = b'1';
+            }
+        }
+    }
+    (n.saturating_sub(count.min(0).unsigned_abs() as usize), point)
+}
+
 /// `_gcvt`'s text of the finite magnitude `x` with `digits` significant
 /// digits (D894, Learn "_gcvt" and its example): the fixed form when the
 /// exponent is from -1 to `digits - 1`, otherwise the exponent form with
@@ -689,6 +740,49 @@ mod tests {
         assert_eq!(cvt(0.25, 1, true), ("3".into(), 0), "ties away");
         assert_eq!(cvt(0.0, 3, false), ("000".into(), 0));
         assert_eq!(cvt(1e300, 400, false).0.len(), CVT_BUF - 1);
+    }
+
+    #[test]
+    fn msvcrts_ecvt_and_fcvt_for_any_count_and_value() {
+        let cvt = |x: f64, count: i32, fraction: bool| {
+            let mut out = [0u8; CVT_BUF];
+            let (n, dec) = legacy_cvt_digits(x, count, fraction, &mut out);
+            (String::from_utf8(out[..n].to_vec()).unwrap(), dec)
+        };
+        let is = |got: (String, i32), text: &str, dec: i32| assert_eq!(got, (text.into(), dec));
+        // Ordinary counts are as `cvt_digits` has them.
+        for (x, count) in [(28.75, 3), (28.75, 1), (0.03125, 2), (995.0, 1), (1e21, 9)] {
+            for fraction in [false, true] {
+                let mut out = [0u8; CVT_BUF];
+                let (n, dec) = cvt_digits(x, count, fraction, &mut out);
+                is(cvt(-x, count, fraction), core::str::from_utf8(&out[..n]).unwrap(), dec);
+            }
+        }
+        for count in [0, -1, -9] {
+            is(cvt(28.75, count, false), "", 2);
+            is(cvt(0.03125, count, false), "", -1);
+            is(cvt(613.0, count, false), "", 4);
+            is(cvt(0.0, count, false), "", 0);
+        }
+        is(cvt(6.5e-9, 4, false), "6500", -8);
+        is(cvt(6.5e-9, 4, true), "", -8);
+        is(cvt(0.3, 0, true), "", 0);
+        is(cvt(0.7, 0, true), "1", 1);
+        is(cvt(0.7, -1, true), "", 1);
+        is(cvt(28.75, 0, true), "29", 2);
+        is(cvt(28.75, -1, true), "2", 2);
+        is(cvt(28.75, -2, true), "", 2);
+        is(cvt(28.75, -40, true), "", 2);
+        is(cvt(99.5, -1, true), "10", 3);
+        is(cvt(0.03125, 1, true), "", -1);
+        let (inf, nan, ind) = (f64::INFINITY, f64::from_bits(0x7ff8_0000_0000_0000), f64::from_bits(0xfff8 << 48));
+        is(cvt(inf, 7, false), "1#INF00", 1);
+        is(cvt(-inf, 3, false), "1#J", 1);
+        is(cvt(nan, 5, true), "1#QNAN", 1);
+        is(cvt(ind, 5, false), "1#IND", 1);
+        is(cvt(inf, 0, false), "", 1);
+        is(cvt(inf, 0, true), "1", 1);
+        assert_eq!(cvt(1e300, 400, true).0.len(), CVT_BUF - 1);
     }
 
     #[test]

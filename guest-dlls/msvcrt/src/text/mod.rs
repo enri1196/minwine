@@ -120,6 +120,8 @@ impl crt_text::Crt for Msvcrt {
 }
 
 impl crt_text::runtime::Runtime for Msvcrt {
+    const LEGACY: bool = true;
+
     fn user_matherr(self) -> u64 {
         crate::math::user_matherr()
     }
