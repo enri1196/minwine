@@ -666,7 +666,9 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
     Composite-ML-DSA algorithm handle as Windows does.
   - The six `Get*Interface` names are out of scope: Windows 11 24H2 /
     Server 2025's `bcrypt.dll` does not export them (the user's answer,
-    D639).
+    D639). A program that
+    asks to be told of changes is told of every one another process makes,
+    also in the moment of its own write (D1342).
   - m9_bcrypt_config replays probe runs r1 and r2 under minwine and passed
     on Windows (case run r1).
 - CRT process, pipe and interpreter wrappers (M9 Task 42, done, D674 to

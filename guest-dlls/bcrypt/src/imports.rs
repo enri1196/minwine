@@ -75,6 +75,15 @@ guest_common::imports! { "minwine_ntdll", raw_ntdll;
     fn NtCreateMutant(
         handle: (crate::ptr::GuestPtr<crate::handle::Handle>), access: u32, oa: (crate::ptr::GuestPtr<nt_types::abi::ObjectAttributes>), owner: u8,
     ) -> u32;
+    fn NtCreateSemaphore(
+        handle: (crate::ptr::GuestPtr<crate::handle::Handle>), access: u32, oa: (crate::ptr::GuestPtr<nt_types::abi::ObjectAttributes>),
+        initial: i32, maximum: i32,
+    ) -> u32;
+    fn NtReleaseSemaphore(handle: (crate::handle::Handle), count: i32, previous: (crate::ptr::GuestPtr<u32>)) -> u32;
+    fn NtQuerySemaphore(
+        handle: (crate::handle::Handle), class: u32, info: (crate::ptr::GuestPtr<[u32; 2]>), length: u32,
+        result: (crate::ptr::GuestPtr<u32>),
+    ) -> u32;
     fn NtReleaseMutant(handle: (crate::handle::Handle), previous: (crate::ptr::GuestPtr<u32>)) -> u32;
     fn LdrLoadDll(
         path: (crate::ptr::GuestPtr<u16>), characteristics: (crate::ptr::GuestPtr<u32>), name: (crate::ptr::GuestPtr<nt_types::abi::UnicodeString>),

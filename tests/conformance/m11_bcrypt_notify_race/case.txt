@@ -1,0 +1,14 @@
+# M11, D1342, self-checking (tests/guest-progs/m11_bcrypt_notify_race.c):
+# the event of BCryptRegisterConfigChangeNotify is set for another process's
+# change to the CNG configuration that comes when nothing else happens,
+# straight after this process's own write, and straight after the
+# registration; this process's own write sets it once. What Windows does is
+# native run r2 of m9_bcrypt_config_probe (windows-2025, build 26100;
+# docs/m9-evidence/task39-bcrypt-config-r2-windows; D639):
+# `notify-child-change e1=signaled` and `notify-create-context e1=signaled
+# ... e1-again=timeout`. No native run of this program yet. No goldens: Wine
+# keeps no CNG configuration of its own to compare (D49).
+exe = m11_bcrypt_notify_race.exe
+since = M11
+oracle = no
+timeout-seconds = 120

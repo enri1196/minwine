@@ -31,7 +31,7 @@ use cng::config::{
     OBJECT_NAME_NOT_FOUND, Registration, Registry, W,
 };
 use cng::status::*;
-use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use guest_common::atomic::Atomic;
 use guest_common::field;
 use nt_types::Ptr;
@@ -53,6 +53,7 @@ const OBJECT_PATH_NOT_FOUND: u32 = 0xC000_003A;
 const STATUS_ABANDONED: u32 = 0x80;
 const EVENT_ALL_ACCESS: u32 = 0x1F_0003;
 const MUTANT_ALL_ACCESS: u32 = 0x1F_0001;
+const SEMAPHORE_ALL_ACCESS: u32 = 0x1F_0003;
 const THREAD_ALL_ACCESS: u32 = 0x1F_FFFF;
 const SYNCHRONIZATION_EVENT: u32 = 1;
 const OBJ_OPENIF: u32 = 0x80;
@@ -70,10 +71,14 @@ static FUNCTIONS: [u16; 9] = crate::wide("Functions");
 static CONFIGURATION: [u16; 13] = crate::wide("Configuration");
 static PROVIDERS: [u16; 9] = crate::wide("Providers");
 static MUTANT: [u16; WRITER_LOCK.len()] = crate::wide(WRITER_LOCK);
+static WRITES: [u16; WRITE_COUNT.len()] = crate::wide(WRITE_COUNT);
 
 /// The writers' lock (D639 item 6): a named mutant in the prefix's shared
 /// named-object namespace (D532), one more object than 26100 makes there.
 const WRITER_LOCK: &str = r"\BaseNamedObjects\minwine-bcrypt-cng-configuration-writer";
+/// The writes of every process, the count of a semaphore beside that lock,
+/// which nobody waits on (D1342). It lasts as long as a process has it open.
+const WRITE_COUNT: &str = r"\BaseNamedObjects\minwine-bcrypt-cng-configuration-writes";
 
 /// `\Registry\Machine\...\Cryptography\<path joined by backslashes>`.
 fn full_name(path: &[&[u16]]) -> W {
@@ -345,49 +350,109 @@ impl Registry for NtRegistry {
     }
 }
 
-/// The writers' mutant, created or opened (`OBJ_OPENIF`) at the first write.
-fn writer_lock() -> Result<Handle, u32> {
-    /// The process's handle, NULL until the first write.
-    static WRITER: Atomic<Handle> = Atomic::zero();
-    let h = WRITER.load();
+/// The handle in `slot`: the named object `name`, which `create` opens, or
+/// makes (`OBJ_OPENIF`), the first time.
+fn shared(
+    slot: &Atomic<Handle>,
+    name: &[u16],
+    create: impl FnOnce(GuestPtr<Handle>, GuestPtr<ObjectAttributes>) -> u32,
+) -> Result<Handle, u32> {
+    let h = slot.load();
     if !h.is_null() {
         return Ok(h);
     }
-    let mut us = UnicodeString::counted(BuffPtr::of(&MUTANT), MUTANT.len());
+    let mut us = UnicodeString::counted(BuffPtr::of(name), name.len());
     let mut oa = ObjectAttributes::new(ptr::addr_of(&mut us), OBJ_CASE_INSENSITIVE);
     oa.attributes = OBJ_OPENIF;
-    let mut m = Handle::NULL;
-    let st = im::NtCreateMutant(GuestPtr::of(&mut m), MUTANT_ALL_ACCESS, GuestPtr::of(&mut oa), 0);
+    let mut new = Handle::NULL;
+    let st = create(GuestPtr::of(&mut new), GuestPtr::of(&mut oa));
     if st & 0xC000_0000 == 0xC000_0000 {
         return Err(st);
     }
-    match WRITER.compare_exchange(Handle::NULL, m) {
-        Ok(()) => Ok(m),
+    match slot.compare_exchange(Handle::NULL, new) {
+        Ok(()) => Ok(new),
         Err(winner) => {
-            im::NtClose(m);
+            im::NtClose(new);
             Ok(winner)
         }
     }
 }
 
+/// The writers' lock (D639 item 6), held until this drops: no process of the
+/// prefix writes the configuration meanwhile. A writer that died leaves the
+/// mutant abandoned, which counts as acquired.
+struct Writer {
+    mutant: Handle,
+    /// The semaphore whose count is the writes of every process.
+    count: Handle,
+}
+
+/// How many writes there were, wrapping (D1342).
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Writes {
+    /// By this process.
+    own: u32,
+    /// By the other processes of the prefix.
+    others: u32,
+}
+
+/// The writes this process counted, changed with the lock held.
+static OWN_WRITES: AtomicU32 = AtomicU32::new(0);
+
+impl Writer {
+    fn lock() -> Result<Writer, u32> {
+        static MUTANT_HANDLE: Atomic<Handle> = Atomic::zero();
+        static COUNT_HANDLE: Atomic<Handle> = Atomic::zero();
+        let count =
+            shared(&COUNT_HANDLE, &WRITES, |h, oa| im::NtCreateSemaphore(h, SEMAPHORE_ALL_ACCESS, oa, 0, i32::MAX))?;
+        let mutant = shared(&MUTANT_HANDLE, &MUTANT, |h, oa| im::NtCreateMutant(h, MUTANT_ALL_ACCESS, oa, 0))?;
+        match im::NtWaitForSingleObject(mutant, 0, GuestPtr::null()) {
+            SUCCESS | STATUS_ABANDONED => Ok(Writer { mutant, count }),
+            e => Err(e),
+        }
+    }
+
+    /// Count a write of this process, before it changes anything: whoever
+    /// is told of the change finds it counted.
+    fn count_own(&self) {
+        if im::NtReleaseSemaphore(self.count, 1, GuestPtr::null()) == SUCCESS {
+            OWN_WRITES.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+
+    /// The writes so far. None is under way.
+    fn writes(&self) -> Result<Writes, u32> {
+        // SEMAPHORE_BASIC_INFORMATION: the count, then its maximum.
+        let mut info = [0u32; 2];
+        let size = size_of_val(&info) as u32;
+        match im::NtQuerySemaphore(self.count, 0, GuestPtr::of(&mut info), size, GuestPtr::null()) {
+            SUCCESS => {
+                let own = OWN_WRITES.load(Ordering::Relaxed);
+                Ok(Writes { own, others: info[0].wrapping_sub(own) })
+            }
+            e => Err(e),
+        }
+    }
+}
+
+impl Drop for Writer {
+    fn drop(&mut self) {
+        im::NtReleaseMutant(self.mutant, GuestPtr::null());
+    }
+}
+
 /// A configuration write (D639 item 6): every process of the prefix takes
-/// the writers' mutant around its read-modify-write, so lists stay whole
-/// across processes (r1 `concurrent-result`); a writer that died leaves it
-/// abandoned, which counts as acquired. A write that succeeds sets this
+/// the writers' lock around its read-modify-write, so lists stay whole
+/// across processes (r1 `concurrent-result`). A write that succeeds sets this
 /// process's notification events at once (D639 item 4).
 fn write(f: impl FnOnce(&mut NtRegistry) -> Result<(), u32>) -> u32 {
-    let m = match writer_lock() {
-        Ok(m) => m,
+    let writer = match Writer::lock() {
+        Ok(w) => w,
         Err(e) => return e,
     };
-    match im::NtWaitForSingleObject(m, 0, GuestPtr::null()) {
-        SUCCESS | STATUS_ABANDONED => {}
-        e => return e,
-    }
-    OWN_WRITES.fetch_add(1, Ordering::AcqRel);
+    writer.count_own();
     let r = f(&mut NtRegistry);
-    OWN_WRITES.fetch_add(1, Ordering::AcqRel);
-    im::NtReleaseMutant(m, GuestPtr::null());
+    drop(writer);
     match r {
         Ok(()) => {
             signal_all();
@@ -419,88 +484,129 @@ fn notify_key(name: &[u16]) -> Option<Owned> {
     open(&[name], KEY_NOTIFY).ok()
 }
 
-/// Writes this process makes, counted at their start and end: the watcher
-/// leaves a change to them, whose events are set already ([`write`]).
-static OWN_WRITES: AtomicU64 = AtomicU64::new(0);
-
 /// The watcher's quiet period: completions closer together are one change.
 const QUIET_100NS: i64 = -500_000;
 /// `STATUS_TIMEOUT`.
 const TIMEOUT: u32 = 0x102;
 
-/// The watcher (D639 item 4, D635 item 8): `NtNotifyChangeKey` (subtree,
-/// any change) on `Configuration` and `Providers`, each with an event of
-/// its own. When either completes, it is armed again and the watcher waits
-/// until neither completes for 50 ms (one write is several registry
-/// changes; the events are auto-reset, so a change sets them once, as
-/// 26100's `notify-create-context e1-again=timeout`); then every
-/// registered event is set, unless this process wrote meanwhile (its write
-/// set them already). Another process's writes reach this process this
-/// way; so does a direct registry write (a recorded difference).
-extern "system" fn watcher(_: GuestPtr<u8>) -> u32 {
-    let keys = [notify_key(&CONFIGURATION), notify_key(&PROVIDERS)];
-    let mut events = [Handle::NULL; 2];
-    let mut iosb = [IoStatusBlock::default(); 2];
-    for e in &mut events {
-        im::NtCreateEvent(GuestPtr::of(e), EVENT_ALL_ACCESS, GuestPtr::null(), SYNCHRONIZATION_EVENT, 0);
+/// The registry's side of the watcher: `NtNotifyChangeKey` (subtree, any
+/// change) on `Configuration` and `Providers`, each with an event of its own.
+struct Changes {
+    keys: [Option<Owned>; 2],
+    events: [Handle; 2],
+    iosb: [IoStatusBlock; 2],
+}
+
+impl Changes {
+    fn new() -> Changes {
+        let mut events = [Handle::NULL; 2];
+        for e in &mut events {
+            im::NtCreateEvent(GuestPtr::of(e), EVENT_ALL_ACCESS, GuestPtr::null(), SYNCHRONIZATION_EVENT, 0);
+        }
+        let keys = [notify_key(&CONFIGURATION), notify_key(&PROVIDERS)];
+        Changes { keys, events, iosb: [IoStatusBlock::default(); 2] }
     }
-    let arm = |i: usize, iosb: &mut [IoStatusBlock; 2]| {
-        if let Some(k) = &keys[i] {
-            let io = GuestPtr::of(&mut iosb[i]);
-            im::NtNotifyChangeKey(k.0, events[i], 0, 0, io, NOTIFY_ANY, 1, GuestPtr::null(), 0, 1);
+
+    fn arm(&mut self, i: usize) {
+        if let Some(k) = &self.keys[i] {
+            let io = GuestPtr::of(&mut self.iosb[i]);
+            im::NtNotifyChangeKey(k.0, self.events[i], 0, 0, io, NOTIFY_ANY, 1, GuestPtr::null(), 0, 1);
         }
-    };
-    arm(0, &mut iosb);
-    arm(1, &mut iosb);
-    let mut seen = OWN_WRITES.load(Ordering::Acquire);
-    loop {
-        let st = im::NtWaitForMultipleObjects(2, ptr::start_of(&events), WAIT_ANY, 0, GuestPtr::null());
-        if st > 1 {
-            return st;
-        }
-        arm(st as usize, &mut iosb);
-        loop {
-            let mut quiet = QUIET_100NS;
-            let quiet = GuestPtr::of(&mut quiet);
-            let st = im::NtWaitForMultipleObjects(2, ptr::start_of(&events), WAIT_ANY, 0, quiet);
-            match st {
-                0 | 1 => arm(st as usize, &mut iosb),
-                TIMEOUT => break,
-                e => return e,
+    }
+
+    /// Whether there is a change within `timeout` (`None`: wait for one);
+    /// the next one is then watched for.
+    fn wait(&mut self, timeout: Option<i64>) -> Result<bool, u32> {
+        let mut t = timeout.unwrap_or_default();
+        let t = if timeout.is_some() { GuestPtr::of(&mut t) } else { GuestPtr::null() };
+        match im::NtWaitForMultipleObjects(2, ptr::start_of(&self.events), WAIT_ANY, 0, t) {
+            i @ (0 | 1) => {
+                self.arm(i as usize);
+                Ok(true)
             }
+            TIMEOUT => Ok(false),
+            e => Err(e),
         }
-        let now = OWN_WRITES.load(Ordering::Acquire);
-        if now == seen {
-            signal_all();
-        }
-        seen = now;
     }
 }
 
-/// Start the watcher once per process.
-fn start_watcher() {
+/// The watcher's thread. `others` is the other processes' count of writes
+/// when the first event was registered.
+extern "system" fn watcher(others: Ptr) -> u32 {
+    let own = OWN_WRITES.load(Ordering::Relaxed);
+    match watch(Writes { own, others: nt_types::wide(others) as u32 }) {
+        Ok(never) => match never {},
+        Err(st) => st,
+    }
+}
+
+/// The watcher (D639 item 4, D635 item 8): it waits until the registry is
+/// quiet for 50 ms (one write is several registry changes; the events are
+/// auto-reset, so a change sets them once, as 26100's `notify-create-context
+/// e1-again=timeout`), then sets every registered event if another process
+/// wrote, which the count of writes tells (D1342): this process's own write
+/// set them already, and may be mixed with another's. `seen` is the writes
+/// the events were set for. A direct registry write is not counted, and sets
+/// the events unless this process wrote meanwhile (a recorded difference).
+fn watch(mut seen: Writes) -> Result<core::convert::Infallible, u32> {
+    let mut changes = Changes::new();
+    changes.arm(0);
+    changes.arm(1);
+    // The first round looks at the count alone: a write may have come before
+    // the registry was watched.
+    let mut changed = false;
+    loop {
+        let now = loop {
+            if changes.wait(Some(QUIET_100NS))? {
+                changed = true;
+                continue;
+            }
+            let writer = Writer::lock()?;
+            // No write is under way: a change that came since the quiet is a
+            // counted write's, or it would be taken for a direct one later.
+            if changes.wait(Some(0))? {
+                changed = true;
+                continue;
+            }
+            break writer.writes()?;
+        };
+        if now.others != seen.others || (changed && now.own == seen.own) {
+            signal_all();
+        }
+        seen = now;
+        changed = changes.wait(None)?;
+    }
+}
+
+/// Start the watcher once per process, before the event it is started for
+/// is handed out.
+fn start_watcher() -> Result<(), u32> {
     if WATCHING.swap(true, Ordering::AcqRel) {
-        return;
+        return Ok(());
     }
-    let mut t = Handle::NULL;
-    let st = im::NtCreateThreadEx(
-        GuestPtr::of(&mut t),
-        THREAD_ALL_ACCESS,
-        GuestPtr::null(),
-        Handle::from_wide(CURRENT_PROCESS),
-        watcher as extern "system" fn(GuestPtr<u8>) -> u32 as usize as u64,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-    );
-    if st == SUCCESS {
+    let start = || {
+        let others = Writer::lock()?.writes()?.others;
+        let mut t = Handle::NULL;
+        let st = im::NtCreateThreadEx(
+            GuestPtr::of(&mut t),
+            THREAD_ALL_ACCESS,
+            GuestPtr::null(),
+            Handle::from_wide(CURRENT_PROCESS),
+            watcher as extern "system" fn(Ptr) -> u32 as usize as u64,
+            u64::from(others),
+            0,
+            0,
+            0,
+            0,
+            0,
+        );
+        if st != SUCCESS {
+            return Err(st);
+        }
         im::NtClose(t);
-    } else {
-        WATCHING.store(false, Ordering::Release);
-    }
+        Ok(())
+    };
+    start().inspect_err(|_| WATCHING.store(false, Ordering::Release))
 }
 
 /// `NTSTATUS BCryptRegisterConfigChangeNotify(HANDLE *phEvent)` (D639 item
@@ -521,7 +627,8 @@ pub extern "system" fn BCryptRegisterConfigChangeNotify(out: GuestPtr<Handle>) -
         im::NtClose(h);
         return NO_MEMORY;
     }
-    start_watcher();
+    // Without the watcher, the event is still set for this process's changes.
+    let _ = start_watcher();
     out.write(h);
     SUCCESS
 }
