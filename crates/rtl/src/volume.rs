@@ -81,7 +81,6 @@ pub fn drive_of_device_name(mut units: impl Iterator<Item = u16>) -> Option<u8> 
 /// its trailing backslash. `Volume` and the hex digits compare without
 /// regard to ASCII case, as object names do (inferred).
 pub fn drive_of_guid_path(units: impl Iterator<Item = u16> + Clone) -> Option<u8> {
-    let fold = |c: u16| if (u16::from(b'A')..=u16::from(b'Z')).contains(&c) { c + 32 } else { c };
     DRIVES.iter().copied().find(|&d| {
         let mut u = units.clone();
         guid_path(d).iter().all(|&c| u.next().map(fold) == Some(fold(c))) && u.next().is_none()
@@ -91,7 +90,6 @@ pub fn drive_of_guid_path(units: impl Iterator<Item = u16> + Clone) -> Option<u8
 /// Whether `units` (no NUL) has the form of a volume GUID path,
 /// `\\?\Volume{xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx}\`, whatever its GUID.
 pub fn is_guid_path_form(units: impl Iterator<Item = u16>) -> bool {
-    let fold = |c: u16| if (u16::from(b'A')..=u16::from(b'Z')).contains(&c) { c + 32 } else { c };
     let body = PREFIX.len();
     let mut n = 0;
     for (i, c) in units.enumerate() {
@@ -108,6 +106,65 @@ pub fn is_guid_path_form(units: impl Iterator<Item = u16>) -> bool {
         n = i + 1;
     }
     n == GUID_PATH_LEN
+}
+
+/// The DOS device names minwine has besides its drives' and volumes', and the
+/// objects they lead to (D1304; the names and targets are those Microsoft's
+/// WinObj shows of a Windows desktop, not documented ones).
+pub const DEVICES: [(&str, &str); 6] = [
+    ("CON", r"\Device\ConDrv\Console"),
+    ("CONIN$", r"\Device\ConDrv\CurrentIn"),
+    ("CONOUT$", r"\Device\ConDrv\CurrentOut"),
+    ("MAILSLOT", r"\Device\Mailslot"),
+    ("NUL", r"\Device\Null"),
+    ("PIPE", r"\Device\NamedPipe"),
+];
+
+/// The object one of minwine's own DOS device names (no NUL) leads to: a
+/// drive's, a volume's, or one of [`DEVICES`].
+pub fn own_device(name: &[u16]) -> Option<&'static str> {
+    let is = |n: &str| name.len() == n.len() && name.iter().zip(n.bytes()).all(|(&u, b)| fold(u) == fold(b.into()));
+    if let Some((_, target)) = DEVICES.iter().find(|(n, _)| is(n)) {
+        return Some(target);
+    }
+    let volume = |d: &u8| {
+        let path = guid_path(*d);
+        let n = &path[4..GUID_PATH_LEN - 1];
+        n.len() == name.len() && n.iter().zip(name).all(|(&a, &b)| fold(a) == fold(b))
+    };
+    let drive = drive_of_device_name(name.iter().copied()).or_else(|| DRIVES.iter().copied().find(volume))?;
+    Some(if drive == b'C' { r"\Device\HarddiskVolume1" } else { r"\Device\HarddiskVolume2" })
+}
+
+/// The drive whose volume's device a DOS device name was given for: the
+/// device's name itself, or the drive's or the volume's in `\??\`; a
+/// separator at the end is as none.
+pub fn drive_of_target(target: &[u16]) -> Option<u8> {
+    let target = target.strip_suffix(&[u16::from(b'\\')]).unwrap_or(target);
+    let begins = |p: &str| {
+        let (head, rest) = target.split_at_checked(p.len())?;
+        head.iter().zip(p.bytes()).all(|(&u, b)| fold(u) == fold(b.into())).then_some(rest)
+    };
+    let whole = |d: &u8| begins(own_device(&[(*d).into(), b':'.into()])?).filter(|r| r.is_empty()).map(|_| *d);
+    DRIVES.iter().find_map(whole).or_else(|| {
+        let object = own_device(begins(r"\??\")?)?;
+        DRIVES.into_iter().find(|&d| device(d) == object.as_bytes())
+    })
+}
+
+fn fold(c: u16) -> u16 {
+    if (u16::from(b'A')..=u16::from(b'Z')).contains(&c) { c + 32 } else { c }
+}
+
+/// The longest of `folders` (`C:\mnt\`, each with its
+/// separator) that `path` is, or is in.
+pub fn mounted_folder<'a>(path: &[u16], folders: impl Iterator<Item = &'a [u16]>) -> Option<&'a [u16]> {
+    let sep = u16::from(b'\\');
+    let is_in = |f: &&[u16]| {
+        let mut p = path.iter().copied().chain((path.last() != Some(&sep)).then_some(sep));
+        f.iter().all(|&c| p.next().map(crate::case::upcase) == Some(crate::case::upcase(c)))
+    };
+    folders.filter(is_in).max_by_key(|f| f.len())
 }
 
 /// What a mount point string names, before any file system lookup.
@@ -224,6 +281,44 @@ mod tests {
         assert!(!is_guid_path_form(w("")));
         assert_eq!(drive_of_guid_path(w("C:\\")), None);
         assert_eq!(drive_of_guid_path(w("")), None);
+    }
+
+    #[test]
+    fn minwines_own_names_lead_to_their_objects() {
+        let of = |s: &str| own_device(&w(s).collect::<std::vec::Vec<u16>>());
+        assert_eq!(of("nul"), Some(r"\Device\Null"));
+        assert_eq!(of("CONIN$"), Some(r"\Device\ConDrv\CurrentIn"));
+        assert_eq!(of("c:"), Some(r"\Device\HarddiskVolume1"));
+        assert_eq!(of("volume{884ABBFD-a64b-4ae3-b52d-fd82bf20c6e5}"), Some(r"\Device\HarddiskVolume2"));
+        for none in ["", "NU", "NULL", "D:", "C:\\", "Volume{884abbfd-a64b-4ae3-b52d-fd82bf20c6e6}"] {
+            assert_eq!(of(none), None, "{none}");
+        }
+        let target = |s: &str| drive_of_target(&w(s).collect::<std::vec::Vec<u16>>());
+        for z in [r"\device\harddiskvolume2", r"\Device\HarddiskVolume2\", r"\??\Z:", r"\??\z:\"] {
+            assert_eq!(target(z), Some(b'Z'), "{z}");
+        }
+        assert_eq!(target(r"\??\Volume{f337767f-14f3-4bb2-b222-e24168967b5d}"), Some(b'C'));
+        for none in ["", r"\Device", r"\Device\HarddiskVolume2\x", r"\??\Z:\x", r"\??\NUL", r"\Device\HarddiskVolume20"]
+        {
+            assert_eq!(target(none), None, "{none}");
+        }
+    }
+
+    #[test]
+    fn a_path_is_in_the_longest_mounted_folder() {
+        type V = std::vec::Vec<u16>;
+        let folders: std::vec::Vec<V> =
+            [r"C:\mnt\", r"C:\mnt\in\", r"C:\other\"].iter().map(|s| w(s).collect()).collect();
+        let of = |s: &str| {
+            let path: V = w(s).collect();
+            mounted_folder(&path, folders.iter().map(V::as_slice)).map(text)
+        };
+        assert_eq!(of(r"c:\MNT\x").as_deref(), Some(r"C:\mnt\"));
+        assert_eq!(of(r"C:\mnt").as_deref(), Some(r"C:\mnt\"));
+        assert_eq!(of(r"C:\mnt\in\x\y").as_deref(), Some(r"C:\mnt\in\"));
+        assert_eq!(of(r"C:\mnt2\x"), None);
+        assert_eq!(of(r"C:\"), None);
+        assert_eq!(of(""), None);
     }
 
     #[test]

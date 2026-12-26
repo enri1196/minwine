@@ -70,6 +70,7 @@ mod apiset_table;
 pub mod atom;
 pub mod atom_table;
 pub mod avl_table;
+pub mod backup;
 pub mod balanced;
 pub mod bitmap;
 pub mod boundary;

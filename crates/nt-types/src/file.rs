@@ -413,6 +413,12 @@ pub mod fsctl {
     /// the host keeps and no query shows (D97, D833) among them, or a folder
     /// kept elsewhere (System32).
     pub const MINWINE_OWN_NAME: u32 = 0x0009_3404;
+    /// minwine's private list of a file's names (function 0xD02,
+    /// METHOD_BUFFERED, FILE_ANY_ACCESS; D1304, `docs/abi.md`): no input;
+    /// out, the names in UTF-16, each from the volume's root (`\work\f`)
+    /// with a NUL, the one the file is open by first. Names it cannot find
+    /// (a file of `Z:` in another directory) are left out.
+    pub const MINWINE_LINK_NAMES: u32 = 0x0009_3408;
     /// The most one [`MINWINE_COPY_RANGE`] copies (the copy's chunk).
     pub const MAX_COPY_RANGE: u64 = 1 << 20;
     /// NTFS's sparse allocation unit with 4 KiB clusters (D302).

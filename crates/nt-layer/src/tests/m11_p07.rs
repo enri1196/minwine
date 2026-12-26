@@ -318,3 +318,35 @@ fn a_volume_keeps_its_label() {
     assert_eq!(s, NtStatus::SUCCESS);
     assert_eq!(t.set_label(pipe, "a", 2), NtStatus::INVALID_DEVICE_REQUEST);
 }
+
+#[test]
+fn a_files_names_are_found() {
+    let mut t = T::alone("m11-p07-links");
+    let work = t._dirs.path("work");
+    std::fs::create_dir_all(work.join("deep/er")).unwrap();
+    std::fs::write(work.join("One"), b"x").unwrap();
+    std::fs::write(work.join("other"), b"x").unwrap();
+    std::fs::hard_link(work.join("One"), work.join("deep/er/two")).unwrap();
+    std::fs::hard_link(work.join("One"), work.join("three")).unwrap();
+    // A host symlink is no way to look: this one goes round.
+    std::os::unix::fs::symlink(&work, work.join("deep/round")).unwrap();
+    let ask = |t: &mut T, name: &str, len: u64| {
+        let h = t.open(name, acc::FILE_READ_ATTRIBUTES);
+        let s = t.reparse_ctl(h, fsctl::MINWINE_LINK_NAMES, &[], len);
+        t.close(h);
+        let got = t.m.read_vec(BUF + 0xB000, t.info() as usize).unwrap();
+        let u: Vec<u16> = got.as_chunks::<2>().0.iter().map(|&c| u16::from_le_bytes(c)).collect();
+        (s, String::from_utf16(&u).unwrap())
+    };
+    let (s, names) = ask(&mut t, r"\??\C:\work\DEEP\er\two", 1024);
+    assert_eq!(s, NtStatus::SUCCESS);
+    let mut names: Vec<&str> = names.split_terminator('\0').collect();
+    assert_eq!(names[0], r"\work\deep\er\two", "the one it is open by, as it is on the disk");
+    names.sort_unstable();
+    assert_eq!(names, [r"\work\One", r"\work\deep\er\two", r"\work\three"]);
+    assert_eq!(ask(&mut t, r"\??\C:\work\other", 1024), (NtStatus::SUCCESS, "\\work\\other\0".into()));
+    assert_eq!(ask(&mut t, r"\??\C:\work\other", 8), (NtStatus::BUFFER_OVERFLOW, r"\wor".into()));
+    assert_eq!(ask(&mut t, r"\??\C:\work\deep", 1024), (NtStatus::SUCCESS, "\\work\\deep\0".into()));
+    let (_, pipe) = t.create(0, r"\Device\NamedPipe\", acc::GENERIC_READ | acc::SYNCHRONIZE, disp::FILE_OPEN, SYNC);
+    assert_ne!(t.reparse_ctl(pipe, fsctl::MINWINE_LINK_NAMES, &[], 1024), NtStatus::SUCCESS);
+}

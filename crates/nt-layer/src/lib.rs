@@ -61,6 +61,7 @@ mod info;
 pub mod inherit;
 pub mod jobs;
 pub mod keyed;
+mod links;
 pub mod locks;
 mod marks;
 mod msi;

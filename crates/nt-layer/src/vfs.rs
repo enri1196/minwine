@@ -771,7 +771,7 @@ impl Vfs {
         Ok(cache[&key].names.iter().filter(|n| std::str::from_utf8(n).is_ok_and(|n| eq_fold(n, want))).min().cloned())
     }
 
-    fn base(&self, root: Root, components: &[String]) -> (&File, usize) {
+    pub(crate) fn base(&self, root: Root, components: &[String]) -> (&File, usize) {
         if let Some((dir, _)) = self.overlay(root, components) {
             return (dir, 2);
         }
@@ -1349,7 +1349,7 @@ impl Vfs {
     }
 
     /// The host path of a descriptor.
-    fn fd_path(f: &File) -> Option<Vec<u8>> {
+    pub(crate) fn fd_path(f: &File) -> Option<Vec<u8>> {
         use std::os::fd::AsRawFd;
         use std::os::unix::ffi::OsStringExt;
         let p = std::fs::read_link(format!("/proc/self/fd/{}", f.as_raw_fd())).ok()?;
