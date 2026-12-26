@@ -1,6 +1,6 @@
 # M11 (tests/guest-progs/m11_b_p14_menu.c):
 # the shared menu bar and the accelerators of in-place editing (D1319).
-# Self-checking: it must exit 0 (D49). Rules that the decision marks inferred are
+# Self-checking: it must exit 0 (D49). Rules that the decisions (D1319, D1333) mark inferred are
 # checked as minwine's own answers.
 exe = m11_b_p14_menu.exe
 since = M11
