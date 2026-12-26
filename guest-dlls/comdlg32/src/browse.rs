@@ -7,21 +7,21 @@
 //! dialog keeps its size, and a new folder gets its name in a dialog of its
 //! own, not in the tree.
 
-use core::cell::RefCell;
-use core::mem::size_of;
-
 use commdlg::browse as rules;
 use commdlg::name;
 use guest_common::field;
+use guest_common::message::{LParam, WParam};
+use nt_types::Ptr;
 use nt_types::abi::{BrowseInfoW, NmHdr, NmTreeViewW, TvInsertStructW, TvItemExW, Win32FindDataW};
-use nt_types::{Ptr, SPtr, narrow, wide, wide_s};
 
-use crate::file::{self, IDCANCEL, IDOK, List, WM_COMMAND, WM_INITDIALOG, WM_NCDESTROY, WM_NOTIFY};
-use crate::imports::{self as k, ProcessHeap};
-use crate::prop;
-use crate::ptr::{self, GuestPtr, addr_of};
-use crate::text::{self, W};
+use crate::file::{self, IDCANCEL, IDOK, List};
+use crate::handle::{HModule, HTreeItem, Handle, Hwnd, IdList, Pidl, Search, found_name};
+use crate::imports as k;
+use crate::modal::{self, End, Message, Modal, Running, WM_COMMAND, WM_INITDIALOG, WM_NOTIFY};
+use crate::ptr::{GuestFn, GuestPtr, start_of, start_of_mut};
+use crate::text::{self, Text, W, until_nul};
 use crate::tpl::{self, Tpl};
+use crate::window::{Control, Dialog};
 
 const BIF_RETURNONLYFSDIRS: u32 = 0x1;
 const BIF_STATUSTEXT: u32 = 0x4;
@@ -64,8 +64,8 @@ const TVN_ITEMEXPANDINGA: i32 = -405;
 const TVN_ITEMEXPANDINGW: i32 = -454;
 const TVE_EXPAND: u32 = 2;
 const TVGN_CARET: u64 = 9;
-const TVI_LAST: u32 = 0xFFFF_0002;
-const TVI_SORT: u32 = 0xFFFF_0003;
+const TVI_LAST: HTreeItem = HTreeItem::from_wide(-0xFFFEi64 as u64);
+const TVI_SORT: HTreeItem = HTreeItem::from_wide(-0xFFFDi64 as u64);
 const TVIF_TEXT_PARAM_CHILDREN: u32 = 0x1 | 0x4 | 0x40;
 const TVIF_CHILDREN: u32 = 0x40;
 /// TVS_HASBUTTONS | TVS_HASLINES | TVS_LINESATROOT | TVS_SHOWSELALWAYS.
@@ -82,7 +82,6 @@ const CSIDL_DESKTOP: i32 = 0;
 const CSIDL_DRIVES: i32 = 0x11;
 const FILE_ATTRIBUTE_HIDDEN: u32 = 0x2;
 const FILE_ATTRIBUTE_DIRECTORY: u32 = 0x10;
-const INVALID_HANDLE_VALUE: u64 = u64::MAX;
 const MAX_PATH: usize = 260;
 const BACKSLASH: u16 = b'\\' as u16;
 
@@ -103,7 +102,7 @@ struct Node {
     path: W,
     name: W,
     /// The tree's item.
-    item: u64,
+    item: HTreeItem,
     /// Its folders are in the tree.
     filled: bool,
 }
@@ -117,66 +116,52 @@ struct State {
     /// The callback is told of the selection.
     open: bool,
     /// The answer: its ID list and its display name.
-    result: u64,
+    result: Option<IdList>,
     name: W,
 }
 
-type St = RefCell<State>;
+type Browsing<'a> = Running<'a, State>;
 
-/// Is `flag` asked for?
-fn asked(c: &St, flag: u32) -> bool {
-    c.borrow().info.flags & flag != 0
-}
+/// The code of the program's `BFFCALLBACK`: the dialog, one of `BFFM_*`, what
+/// that one says, and the program's own value.
+type Callback = extern "system" fn(Hwnd, u32, LParam, LParam) -> u32;
 
 /// `PIDLIST_ABSOLUTE minwine_browse_for_folder(BROWSEINFO *, BOOL ansi)`:
 /// `SHBrowseForFolderA/W` for shell32, not a Windows export. The title and
 /// the display name are in the ANSI code page with `ansi`.
 #[unsafe(no_mangle)]
-pub extern "system" fn minwine_browse_for_folder(p: Ptr, ansi: u32) -> Ptr {
-    let p = GuestPtr::<BrowseInfoW>::new(wide(p));
-    if p.addr() == 0 {
-        return 0;
+pub extern "system" fn minwine_browse_for_folder(p: GuestPtr<BrowseInfoW>, ansi: u32) -> Pidl {
+    let ansi = ansi != 0;
+    if p.is_null() {
+        return Pidl::null();
     }
     let info = p.read();
     if info.flags & (BIF_BROWSEFORCOMPUTER | BIF_BROWSEFORPRINTER) != 0 {
         crate::NOTED
             .log(0x400, &[b"comdlg32: SHBrowseForFolder: no network to browse for computers or printers (D1145)"]);
-        return 0;
+        return Pidl::null();
     }
-    let title = if ansi != 0 { text::read_a(wide(info.title)) } else { text::read(wide(info.title)) };
+    let title = Text::new(info.title, ansi).read();
     let tpl = build(info.flags, &title);
-    let st =
-        State { info, ansi: ansi != 0, nodes: file::list(), selected: None, open: false, result: 0, name: text::new() };
     init_common_controls();
-    let b = alloc::boxed::Box::new_in(RefCell::new(st), ProcessHeap::new());
-    let (raw, heap) = alloc::boxed::Box::into_raw_with_allocator(b);
-    let f = dialog_proc as extern "system" fn(SPtr, u32, Ptr, SPtr) -> u64;
-    let r = k::DialogBoxIndirectParamW(0, tpl.addr(), wide_s(info.owner), f as usize as u64, raw as u64);
-    let st = ptr::unleak(raw, heap).into_inner();
-    if r != 1 || st.result == 0 {
-        return 0;
-    }
-    let display = wide(info.display_name);
-    if display != 0 {
-        let cut = &st.name[..st.name.len().min(MAX_PATH - 1)];
-        if ansi != 0 {
-            text::write_a(display, MAX_PATH, cut);
-        } else {
-            text::write(display, MAX_PATH, cut);
-        }
+    let (owner, shown) = (Hwnd::new(info.owner), Text::new(info.display_name, ansi));
+    let st = State { info, ansi, nodes: file::list(), selected: None, open: false, result: None, name: text::new() };
+    let (end, st) = modal::run(&tpl, owner, st);
+    let Some(list) = st.result.filter(|_| end == End::Accepted) else { return Pidl::null() };
+    if !shown.is_null() {
+        shown.write(MAX_PATH, &st.name[..st.name.len().min(MAX_PATH - 1)]);
     }
     field!(p, BrowseInfoW.image).write(0);
-    narrow(st.result)
+    list.into_raw()
 }
 
 /// comctl32's classes, for the tree. The DLL stays loaded, as its classes
 /// do.
 fn init_common_controls() {
-    let dll = text::z(&text::lit("comctl32.dll"));
-    let m = k::LoadLibraryExW(text::addr(&dll), 0, 0);
-    let f = if m == 0 { 0 } else { k::GetProcAddress(m, c"InitCommonControls".as_ptr() as u64) };
-    if f != 0 {
-        ptr::call0(f);
+    let dll = k::LoadLibraryExW(text::z(&text::lit("comctl32.dll")).ptr(), Handle::NULL, 0);
+    let init = if dll == HModule::NULL { 0 } else { k::GetProcAddress(dll, start_of(b"InitCommonControls\0")) };
+    if init != 0 {
+        GuestFn::<extern "system" fn()>::new(nt_types::wide(init)).call(());
     }
 }
 
@@ -213,158 +198,413 @@ fn build(flags: u32, title: &[u16]) -> Tpl {
     t
 }
 
-fn item(h: u64, id: u16) -> u64 {
-    k::GetDlgItem(h, i32::from(id))
+/// The dialog's tree view.
+#[derive(Clone, Copy)]
+struct Tree(Control);
+
+impl Tree {
+    /// Put an item under `parent`, whose number is `n`.
+    fn insert(self, parent: HTreeItem, after: HTreeItem, name: &[u16], n: usize, children: bool) -> HTreeItem {
+        let name = text::z(name);
+        let mut ins = TvInsertStructW {
+            parent: nt_types::narrow(parent.wide()),
+            after: nt_types::narrow(after.wide()),
+            item: TvItemExW {
+                mask: TVIF_TEXT_PARAM_CHILDREN,
+                text: name.ptr().arg(),
+                children: i32::from(children),
+                lparam: nt_types::narrow(n as u64),
+                ..TvItemExW::default()
+            },
+        };
+        HTreeItem::from_wide(self.0.send(TVM_INSERTITEMW, WParam::ZERO, LParam::at(GuestPtr::of(&mut ins))) as u64)
+    }
+
+    /// Whether `item` is shown with something to open.
+    fn set_children(self, item: HTreeItem, children: bool) {
+        let mut it = TvItemExW {
+            mask: TVIF_CHILDREN,
+            item: nt_types::narrow(item.wide()),
+            children: i32::from(children),
+            ..TvItemExW::default()
+        };
+        self.0.send(TVM_SETITEMW, WParam::ZERO, LParam::at(GuestPtr::of(&mut it)));
+    }
+
+    fn expand(self, item: HTreeItem) {
+        self.0.send(TVM_EXPAND, WParam::number(u64::from(TVE_EXPAND)), LParam::number(item.wide()));
+    }
+
+    fn select(self, item: HTreeItem) {
+        self.0.send(TVM_SELECTITEM, WParam::number(TVGN_CARET), LParam::number(item.wide()));
+    }
 }
 
-fn tree(h: u64, msg: u32, wp: u64, lp: u64) -> u64 {
-    k::SendMessageW(item(h, TREE), msg, wp, lp)
+impl Modal for State {
+    fn message(dialog: Browsing, m: Message) -> Ptr {
+        Ptr::from(dialog.answer(m))
+    }
 }
 
-extern "system" fn dialog_proc(h: SPtr, msg: u32, wp: Ptr, lp: SPtr) -> u64 {
-    let (h, wp, lp) = (wide_s(h), wide(wp), wide_s(lp));
-    if msg == WM_INITDIALOG {
-        prop::set(h, lp);
-    }
-    let s = prop::get(h);
-    if s == 0 {
-        return 0;
-    }
-    let c = ptr::leaked::<St>(s);
-    match msg {
-        WM_INITDIALOG => {
-            init(c, h);
-            1
-        }
-        WM_NCDESTROY => {
-            prop::remove(h);
-            0
-        }
-        WM_COMMAND => {
-            match (wp as u16, (wp >> 16) as u16) {
-                (IDOK, 0) => ok(c, h),
-                (IDCANCEL, 0) => {
-                    k::EndDialog(h, 0);
+impl Browsing<'_> {
+    /// Whether the message is one the dialog handles.
+    fn answer(self, m: Message) -> bool {
+        let h = self.window;
+        match m.id {
+            WM_INITDIALOG => self.init(),
+            WM_COMMAND => match (m.wp.low(), m.wp.high()) {
+                (IDOK, 0) => self.ok(),
+                (IDCANCEL, 0) => h.end(false),
+                (NEW_FOLDER, 0) => self.make_folder(),
+                _ => return false,
+            },
+            WM_NOTIFY => return self.tree_notified(m.lp),
+            BFFM_SETSTATUSTEXTA | BFFM_SETSTATUSTEXTW => {
+                let t = Text::at(m.lp.ptr::<u16>(), m.id == BFFM_SETSTATUSTEXTA).read();
+                let status = h.item(STATUS);
+                if status.exists() {
+                    status.set_text(&t);
                 }
-                (NEW_FOLDER, 0) => make_folder(c, h),
-                _ => return 0,
             }
-            1
+            BFFM_ENABLEOK => h.item(IDOK).enable(!m.lp.is_zero()),
+            BFFM_SETOKTEXT => h.item(IDOK).set_text(&text::read(m.lp.ptr())),
+            BFFM_SETSELECTIONA | BFFM_SETSELECTIONW | BFFM_SETEXPANDED => {
+                let n = if m.wp == WParam::ZERO {
+                    self.find_list(m.lp.ptr())
+                } else {
+                    self.find_path(&Text::at(m.lp.ptr::<u16>(), m.id == BFFM_SETSELECTIONA).read())
+                };
+                if let Some(n) = n {
+                    let at = self.item(n);
+                    if m.id == BFFM_SETEXPANDED { self.tree().expand(at) } else { self.tree().select(at) }
+                }
+            }
+            _ => return false,
         }
-        WM_NOTIFY => {
-            let hdr = GuestPtr::<NmHdr>::new(lp);
-            if field!(hdr, NmHdr.id_from).read() as u16 != TREE {
-                return 0;
+        true
+    }
+
+    fn tree(self) -> Tree {
+        Tree(self.window.item(TREE))
+    }
+
+    /// `WM_NOTIFY`: whether it is one of the tree's that the dialog handles.
+    fn tree_notified(self, lp: LParam) -> bool {
+        let hdr = lp.ptr::<NmHdr>();
+        if field!(hdr, NmHdr.id_from).read() as u16 != TREE {
+            return false;
+        }
+        let p = lp.ptr::<NmTreeViewW>();
+        match field!(hdr, NmHdr.code).read() as i32 {
+            TVN_ITEMEXPANDINGA | TVN_ITEMEXPANDINGW => {
+                if field!(p, NmTreeViewW.action).read() & 3 == TVE_EXPAND {
+                    self.fill(nt_types::wide_s(p.read().new.lparam) as usize);
+                }
             }
-            let p = GuestPtr::<NmTreeViewW>::new(lp);
-            match field!(hdr, NmHdr.code).read() as i32 {
-                TVN_ITEMEXPANDINGA | TVN_ITEMEXPANDINGW => {
-                    if field!(p, NmTreeViewW.action).read() & 3 == TVE_EXPAND {
-                        fill(c, h, wide_s(p.read().new.lparam) as usize);
+            TVN_SELCHANGEDA | TVN_SELCHANGEDW => {
+                let new = p.read().new;
+                self.selected((new.item != 0).then(|| nt_types::wide_s(new.lparam) as usize));
+            }
+            _ => return false,
+        }
+        true
+    }
+
+    /// Is `flag` asked for?
+    fn asked(self, flag: u32) -> bool {
+        self.state.borrow().info.flags & flag != 0
+    }
+
+    /// The tree's item of entry `n`.
+    fn item(self, n: usize) -> HTreeItem {
+        self.state.borrow().nodes[n].item
+    }
+
+    fn node(self, n: usize) -> Node {
+        self.state.borrow().nodes[n].clone()
+    }
+
+    /// The first entry that `is` one looked for.
+    fn position(self, is: impl Fn(&Node) -> bool) -> Option<usize> {
+        self.state.borrow().nodes.iter().position(is)
+    }
+
+    /// Call the program's callback, if it has one: its answer, or 0.
+    fn tell(self, msg: u32, lp: LParam) -> u32 {
+        let (f, param) = {
+            let s = self.state.borrow();
+            (s.info.callback, LParam::number(nt_types::wide_s(s.info.param)))
+        };
+        if f == 0 {
+            return 0;
+        }
+        GuestFn::<Callback>::new(nt_types::wide(f)).call((self.window.hwnd(), msg, lp, param))
+    }
+
+    fn init(self) {
+        // The root: the desktop, or the folder the program gave.
+        let root = Pidl::new(nt_types::wide(self.state.borrow().info.root));
+        let (kind, path) = if root.is_null() { (Kind::Desktop, desktop()) } else { list_kind(root) };
+        let name = match kind {
+            Kind::Desktop => text::lit("Desktop"),
+            Kind::Computer => text::lit("This PC"),
+            _ => text::of(display(&path)),
+        };
+        let top = self.add(None, kind, path, &name, true, TVI_LAST);
+        self.tree().expand(self.item(top));
+        // This PC opens with the desktop, which shows the drives.
+        if let Some(pc) = self.position(|n| n.kind == Kind::Computer) {
+            self.tree().expand(self.item(pc));
+        }
+        // The root is selected when the callback first hears of the dialog, so
+        // that what it sets then stays; it is told of that selection after.
+        self.tree().select(self.item(top));
+        self.state.borrow_mut().open = true;
+        self.tell(BFFM_INITIALIZED, LParam::ZERO);
+        if self.state.borrow().selected == Some(top) {
+            self.tell_selection(top);
+        }
+    }
+
+    // -------------------------------------------------------- the tree
+
+    /// Put an entry in the tree; its number.
+    fn add(self, parent: Option<usize>, kind: Kind, path: W, name: &[u16], children: bool, after: HTreeItem) -> usize {
+        let (n, under) = {
+            let mut s = self.state.borrow_mut();
+            let under = parent.map_or(HTreeItem::NULL, |p| s.nodes[p].item);
+            s.nodes.push(Node { kind, parent, path, name: text::of(name), item: HTreeItem::NULL, filled: false });
+            (s.nodes.len() - 1, under)
+        };
+        let item = self.tree().insert(under, after, name, n, children);
+        self.state.borrow_mut().nodes[n].item = item;
+        n
+    }
+
+    /// Put what entry `n` holds in the tree, the first time it is opened.
+    fn fill(self, n: usize) {
+        let (kind, path) = {
+            let mut s = self.state.borrow_mut();
+            let Some(node) = s.nodes.get_mut(n) else { return };
+            if core::mem::replace(&mut node.filled, true) {
+                return;
+            }
+            (node.kind, node.path.clone())
+        };
+        let files = self.asked(BIF_BROWSEINCLUDEFILES);
+        if kind == Kind::Desktop {
+            self.add(Some(n), Kind::Computer, text::new(), &text::lit("This PC"), true, TVI_LAST);
+        }
+        if kind == Kind::Computer {
+            file::each_drive(|d| {
+                let root = text::of(&[d, u16::from(b':'), BACKSLASH]);
+                let more = opens(&root, files);
+                self.add(Some(n), Kind::Folder, root.clone(), &root, more, TVI_LAST);
+            });
+            return;
+        }
+        let mut found: List<(W, bool)> = file::list();
+        entries(&path, |name, folder| {
+            if folder || files {
+                found.push((text::of(name), folder));
+            }
+            true
+        });
+        // Folders before files, each in the tree's order.
+        for folders in [true, false] {
+            for (name, _) in found.iter().filter(|(_, f)| *f == folders) {
+                let p = join(&path, name);
+                let more = folders && opens(&p, files);
+                let after = if folders && kind != Kind::Desktop { TVI_SORT } else { TVI_LAST };
+                self.add(Some(n), if folders { Kind::Folder } else { Kind::File }, p, name, more, after);
+            }
+        }
+        if self.position(|m| m.parent == Some(n)).is_none() {
+            self.tree().set_children(self.item(n), false);
+        }
+    }
+
+    /// The entry for the ID list at `list`.
+    fn find_list(self, list: Pidl) -> Option<usize> {
+        if list.is_null() {
+            return None;
+        }
+        match list_kind(list) {
+            (Kind::Folder, p) => self.find_path(&p),
+            (kind, _) => self.position(|n| n.kind == kind),
+        }
+    }
+
+    /// The entry for `path`, its folders put in the tree down to it; `None`
+    /// when it does not exist or is not under the root.
+    fn find_path(self, path: &[u16]) -> Option<usize> {
+        if !file::exists(path) {
+            return None;
+        }
+        let top = self.state.borrow().nodes.first().map(|n| n.kind)?;
+        let mut at = match top {
+            Kind::Desktop | Kind::Computer => {
+                let pc = self.position(|n| n.kind == Kind::Computer)?;
+                self.fill(pc);
+                self.position(|n| n.parent == Some(pc) && rules::below(&n.path, path).is_some())?
+            }
+            _ => 0,
+        };
+        let root = self.node(at).path;
+        for part in rules::below(&root, path)? {
+            self.fill(at);
+            at = match self.position(|n| n.parent == Some(at) && rules::same(&n.name, part)) {
+                Some(n) => n,
+                None => {
+                    // A hidden folder on the way: named, it is shown.
+                    let p = join(&self.node(at).path, part);
+                    if !file::is_dir(&p) {
+                        return None;
                     }
-                }
-                TVN_SELCHANGEDA | TVN_SELCHANGEDW => {
-                    let new = p.read().new;
-                    selected(c, h, (new.item != 0).then(|| wide_s(new.lparam) as usize));
-                }
-                _ => return 0,
-            }
-            1
-        }
-        BFFM_SETSTATUSTEXTA | BFFM_SETSTATUSTEXTW => {
-            let t = if msg == BFFM_SETSTATUSTEXTA { text::read_a(lp) } else { text::read(lp) };
-            let to = item(h, STATUS);
-            if to != 0 {
-                text::set_window(to, &t);
-            }
-            1
-        }
-        BFFM_ENABLEOK => {
-            k::EnableWindow(item(h, IDOK), u32::from(lp != 0));
-            1
-        }
-        BFFM_SETOKTEXT => {
-            text::set_window(item(h, IDOK), &text::read(lp));
-            1
-        }
-        BFFM_SETSELECTIONA | BFFM_SETSELECTIONW | BFFM_SETEXPANDED => {
-            let n = match wp {
-                0 => find_list(c, h, lp),
-                _ => {
-                    let t = if msg == BFFM_SETSELECTIONA { text::read_a(lp) } else { text::read(lp) };
-                    find_path(c, h, &t)
+                    self.tree().set_children(self.item(at), true);
+                    let more = opens(&p, self.asked(BIF_BROWSEINCLUDEFILES));
+                    self.add(Some(at), Kind::Folder, p, part, more, TVI_SORT)
                 }
             };
-            if let Some(n) = n {
-                let at = c.borrow().nodes[n].item;
-                if msg == BFFM_SETEXPANDED {
-                    tree(h, TVM_EXPAND, u64::from(TVE_EXPAND), at);
-                } else {
-                    tree(h, TVM_SELECTITEM, TVGN_CARET, at);
-                }
-            }
-            1
         }
-        _ => 0,
+        Some(at)
+    }
+
+    /// The tree's selection moved to entry `n`.
+    fn selected(self, n: Option<usize>) {
+        self.state.borrow_mut().selected = n;
+        let Some(n) = n else { return };
+        let node = self.node(n);
+        let real = node.kind == Kind::Folder || node.kind == Kind::Desktop && !node.path.is_empty();
+        self.window.item(IDOK).enable(real || !self.asked(BIF_RETURNONLYFSDIRS));
+        let make = self.window.item(NEW_FOLDER);
+        if make.exists() {
+            make.enable(real);
+        }
+        let edit = self.window.item(NAME);
+        if edit.exists() {
+            edit.set_text(&node.name);
+        }
+        if self.state.borrow().open {
+            self.tell_selection(n);
+        }
+    }
+
+    /// `BFFM_SELCHANGED` for entry `n`.
+    fn tell_selection(self, n: usize) {
+        if let Some(list) = self.node(n).list() {
+            self.tell(BFFM_SELCHANGED, LParam::at(list.pidl()));
+        }
+    }
+
+    fn ok(self) {
+        let Some(n) = self.state.borrow().selected else { return };
+        let node = self.node(n);
+        let edit = self.window.item(NAME);
+        let typed = if edit.exists() { edit.text() } else { text::new() };
+        let (mut list, mut shown) = (None, node.name.clone());
+        if !name::is_blank(&typed) && typed != node.name {
+            // A name typed: a path, or a folder in the selected one.
+            let p = typed_path(&node.path, &typed);
+            let there = if self.asked(BIF_BROWSEINCLUDEFILES) { file::exists(&p) } else { file::is_dir(&p) };
+            if there {
+                (list, shown) = (IdList::of_path(&p), text::of(display(&p)));
+            } else if self.asked(BIF_VALIDATE) {
+                let refused = if self.state.borrow().ansi { self.refuse_a(&typed) } else { self.refuse_w(&typed) };
+                if refused == 0 {
+                    self.window.end(false);
+                }
+                return;
+            }
+        }
+        let list = list.or_else(|| node.list());
+        {
+            let mut s = self.state.borrow_mut();
+            (s.result, s.name) = (list, shown);
+        }
+        self.window.end(true);
+    }
+
+    /// `BFFM_VALIDATEFAILEDA` for the name `typed`.
+    fn refuse_a(self, typed: &[u16]) -> u32 {
+        let mut name = text::to_a(typed);
+        name.push(0);
+        self.tell(BFFM_VALIDATEFAILEDA, LParam::at(start_of(&name)))
+    }
+
+    /// `BFFM_VALIDATEFAILEDW` for the name `typed`.
+    fn refuse_w(self, typed: &[u16]) -> u32 {
+        self.tell(BFFM_VALIDATEFAILEDW, LParam::at(text::z(typed).ptr()))
+    }
+
+    /// "Make New Folder": ask for a name, make the folder in the selected one
+    /// and select it.
+    fn make_folder(self) {
+        let Some(at) = self.state.borrow().selected else { return };
+        let dir = self.node(at).path;
+        if dir.is_empty() {
+            return;
+        }
+        let offered = (1..1000).find_map(|n| {
+            let mut b = commdlg::Buf::<32>::new();
+            rules::new_folder(n, &mut b);
+            (!file::exists(&join(&dir, b.units()))).then(|| text::of(b.units()))
+        });
+        let Some(given) = Naming::ask(self.window, offered.unwrap_or_else(text::new)) else { return };
+        let path = join(&dir, &given);
+        let bad = name::is_blank(&given)
+            || name::has_wildcard(&given)
+            || name::has_invalid(&given)
+            || given.iter().any(|&u| u == BACKSLASH || u == u16::from(b'/') || u == u16::from(b':'));
+        if bad || k::CreateDirectoryW(text::z(&path).ptr(), GuestPtr::null()) == 0 {
+            let msg = text::cat(&given, "\nThe folder could not be made.", &[]);
+            self.window.message(&msg, &text::lit("Make New Folder"), MB_ICONWARNING);
+            return;
+        }
+        self.tree().set_children(self.item(at), true);
+        self.fill(at);
+        let there = self.position(|m| m.parent == Some(at) && rules::same(&m.name, &given));
+        let n = there.unwrap_or_else(|| self.add(Some(at), Kind::Folder, path, &given, false, TVI_SORT));
+        self.tree().select(self.item(n));
     }
 }
 
-/// The program's callback, if it has one.
-fn tell(c: &St, h: u64, msg: u32, lp: u64) -> u32 {
-    let (f, param) = {
-        let s = c.borrow();
-        (wide(s.info.callback), wide_s(s.info.param))
-    };
-    if f == 0 { 0 } else { ptr::call4(f, h, u64::from(msg), lp, param) as u32 }
-}
-
-fn init(c: &St, h: u64) {
-    // The root: the desktop, or the folder the program gave.
-    let root = wide(c.borrow().info.root);
-    let (kind, path) = if root == 0 { (Kind::Desktop, desktop()) } else { list_kind(root) };
-    let name = match kind {
-        Kind::Desktop => text::lit("Desktop"),
-        Kind::Computer => text::lit("This PC"),
-        _ => text::of(display(&path)),
-    };
-    let top = add(c, h, None, kind, path, &name, true, TVI_LAST);
-    let at = c.borrow().nodes[top].item;
-    tree(h, TVM_EXPAND, u64::from(TVE_EXPAND), at);
-    // This PC opens with the desktop, which shows the drives.
-    let pc = c.borrow().nodes.iter().find(|n| n.kind == Kind::Computer).map(|n| n.item);
-    if let Some(pc) = pc {
-        tree(h, TVM_EXPAND, u64::from(TVE_EXPAND), pc);
-    }
-    // The root is selected when the callback first hears of the dialog, so
-    // that what it sets then stays; it is told of that selection after.
-    tree(h, TVM_SELECTITEM, TVGN_CARET, at);
-    c.borrow_mut().open = true;
-    tell(c, h, BFFM_INITIALIZED, 0);
-    if c.borrow().selected == Some(top) {
-        tell_selection(c, h, top);
+impl Node {
+    /// Its ID list.
+    fn list(&self) -> Option<IdList> {
+        let csidl = match self.kind {
+            Kind::Desktop => CSIDL_DESKTOP,
+            Kind::Computer => CSIDL_DRIVES,
+            _ => return IdList::of_path(&self.path),
+        };
+        let mut out = Pidl::null();
+        if k::SHGetFolderLocation(Hwnd::NULL, csidl, Handle::NULL, 0, GuestPtr::of(&mut out)) != 0 {
+            return None;
+        }
+        IdList::given(out)
     }
 }
 
 /// The desktop folder's path (empty when there is none).
 fn desktop() -> W {
     let mut b = [0u16; MAX_PATH];
-    if k::SHGetFolderPathW(0, CSIDL_DESKTOP, 0, 0, addr_of(&mut b)) != 0 {
+    if k::SHGetFolderPathW(Hwnd::NULL, CSIDL_DESKTOP, Handle::NULL, 0, start_of_mut(&mut b)) != 0 {
         return text::new();
     }
-    text::of(&b[..b.iter().position(|&u| u == 0).unwrap_or(0)])
+    text::of(until_nul(&b))
 }
 
 /// What the ID list at `list` names.
-fn list_kind(list: u64) -> (Kind, W) {
+fn list_kind(list: Pidl) -> (Kind, W) {
     let mut b = [0u16; MAX_PATH];
     // The desktop's list has no item: its size is its terminator's.
     if k::ILGetSize(list) <= 2 {
         return (Kind::Desktop, desktop());
     }
-    if k::SHGetPathFromIDListW(list, addr_of(&mut b)) == 0 {
+    if k::SHGetPathFromIDListW(list, start_of_mut(&mut b)) == 0 {
         return (Kind::Computer, text::new());
     }
-    (Kind::Folder, text::of(&b[..b.iter().position(|&u| u == 0).unwrap_or(0)]))
+    (Kind::Folder, text::of(until_nul(&b)))
 }
 
 /// What a path is called in the tree: its last name, a drive as "C:\".
@@ -377,58 +617,23 @@ fn join(dir: &[u16], n: &[u16]) -> W {
     text::cat(dir, if dir.ends_with(&[BACKSLASH]) { "" } else { "\\" }, n)
 }
 
-// ------------------------------------------------------------ the tree
-
-/// Put an entry in the tree; its number.
-#[allow(clippy::too_many_arguments)]
-fn add(c: &St, h: u64, parent: Option<usize>, kind: Kind, path: W, name: &[u16], children: bool, after: u32) -> usize {
-    let (n, under) = {
-        let mut s = c.borrow_mut();
-        let under = parent.map_or(0, |p| s.nodes[p].item);
-        s.nodes.push(Node { kind, parent, path, name: text::of(name), item: 0, filled: false });
-        (s.nodes.len() - 1, under)
-    };
-    let z = text::z(name);
-    let mut ins = TvInsertStructW {
-        parent: narrow(under),
-        after: narrow(u64::from(after) | if size_of::<Ptr>() == 8 { 0xFFFF_FFFF_0000_0000 } else { 0 }),
-        item: TvItemExW {
-            mask: TVIF_TEXT_PARAM_CHILDREN,
-            text: narrow(text::addr(&z)),
-            children: i32::from(children),
-            lparam: narrow(n as u64),
-            ..TvItemExW::default()
-        },
-    };
-    let at = tree(h, TVM_INSERTITEMW, 0, GuestPtr::of(&mut ins).addr());
-    c.borrow_mut().nodes[n].item = at;
-    n
-}
-
 /// Each entry of the folder `dir` that is not hidden, until `f` says stop.
 fn entries(dir: &[u16], mut f: impl FnMut(&[u16], bool) -> bool) {
     if dir.is_empty() {
         return;
     }
-    let spec = text::z(&join(dir, &[u16::from(b'*')]));
     let mut data = Win32FindDataW::default();
-    let fd = addr_of(&mut data);
-    let find = k::FindFirstFileW(text::addr(&spec), fd);
-    if find == INVALID_HANDLE_VALUE {
-        return;
-    }
+    let Some(search) = Search::first(&join(dir, &[u16::from(b'*')]), &mut data) else { return };
     loop {
-        let n = data.file_name.iter().position(|&u| u == 0).unwrap_or(data.file_name.len());
-        let (name, a) = (&data.file_name[..n], data.file_attributes);
+        let (name, a) = (found_name(&data), data.file_attributes);
         let dots = name.iter().all(|&u| u == u16::from(b'.'));
         if !dots && a & FILE_ATTRIBUTE_HIDDEN == 0 && !f(name, a & FILE_ATTRIBUTE_DIRECTORY != 0) {
             break;
         }
-        if k::FindNextFileW(find, fd) == 0 {
+        if !search.next(&mut data) {
             break;
         }
     }
-    k::FindClose(find);
 }
 
 /// Whether the folder `dir` opens to anything the tree shows.
@@ -441,294 +646,58 @@ fn opens(dir: &[u16], files: bool) -> bool {
     any
 }
 
-/// Put what entry `n` holds in the tree, the first time it is opened.
-fn fill(c: &St, h: u64, n: usize) {
-    let (kind, path) = {
-        let mut s = c.borrow_mut();
-        let Some(node) = s.nodes.get_mut(n) else { return };
-        if core::mem::replace(&mut node.filled, true) {
-            return;
-        }
-        (node.kind, node.path.clone())
-    };
-    let files = asked(c, BIF_BROWSEINCLUDEFILES);
-    if kind == Kind::Desktop {
-        add(c, h, Some(n), Kind::Computer, text::new(), &text::lit("This PC"), true, TVI_LAST);
-    }
-    if kind == Kind::Computer {
-        let drives = k::GetLogicalDrives();
-        for d in (0..26u16).filter(|d| drives & (1 << d) != 0) {
-            let root = text::of(&[u16::from(b'A') + d, u16::from(b':'), BACKSLASH]);
-            let more = opens(&root, files);
-            add(c, h, Some(n), Kind::Folder, root.clone(), &root, more, TVI_LAST);
-        }
-        return;
-    }
-    let mut found: List<(W, bool)> = file::list();
-    entries(&path, |name, folder| {
-        if folder || files {
-            found.push((text::of(name), folder));
-        }
-        true
-    });
-    // Folders before files, each in the tree's order.
-    for folders in [true, false] {
-        for (name, _) in found.iter().filter(|(_, f)| *f == folders) {
-            let p = join(&path, name);
-            let more = folders && opens(&p, files);
-            let after = if folders && kind != Kind::Desktop { TVI_SORT } else { TVI_LAST };
-            add(c, h, Some(n), if folders { Kind::Folder } else { Kind::File }, p, name, more, after);
-        }
-    }
-    if c.borrow().nodes.iter().all(|m| m.parent != Some(n)) {
-        childless(c, h, n, false);
-    }
-}
-
-/// Whether entry `n` is shown with something to open.
-fn childless(c: &St, h: u64, n: usize, more: bool) {
-    let mut it = TvItemExW {
-        mask: TVIF_CHILDREN,
-        item: narrow(c.borrow().nodes[n].item),
-        children: i32::from(more),
-        ..TvItemExW::default()
-    };
-    tree(h, TVM_SETITEMW, 0, GuestPtr::of(&mut it).addr());
-}
-
-/// The entry for the ID list at `list`.
-fn find_list(c: &St, h: u64, list: u64) -> Option<usize> {
-    if list == 0 {
-        return None;
-    }
-    match list_kind(list) {
-        (Kind::Folder, p) => find_path(c, h, &p),
-        (kind, _) => c.borrow().nodes.iter().position(|n| n.kind == kind),
-    }
-}
-
-/// The entry for `path`, its folders put in the tree down to it; `None`
-/// when it does not exist or is not under the root.
-fn find_path(c: &St, h: u64, path: &[u16]) -> Option<usize> {
-    if !file::exists(path) {
-        return None;
-    }
-    let top = c.borrow().nodes.first().map(|n| n.kind)?;
-    let mut at = match top {
-        Kind::Desktop | Kind::Computer => {
-            let pc = c.borrow().nodes.iter().position(|n| n.kind == Kind::Computer)?;
-            fill(c, h, pc);
-            let s = c.borrow();
-            s.nodes.iter().position(|n| n.parent == Some(pc) && rules::below(&n.path, path).is_some())?
-        }
-        _ => 0,
-    };
-    let root = c.borrow().nodes[at].path.clone();
-    for part in rules::below(&root, path)? {
-        fill(c, h, at);
-        let next = c.borrow().nodes.iter().position(|n| n.parent == Some(at) && rules::same(&n.name, part));
-        at = match next {
-            Some(n) => n,
-            None => {
-                // A hidden folder on the way: named, it is shown.
-                let p = join(&c.borrow().nodes[at].path, part);
-                if !file::is_dir(&p) {
-                    return None;
-                }
-                childless(c, h, at, true);
-                let more = opens(&p, asked(c, BIF_BROWSEINCLUDEFILES));
-                add(c, h, Some(at), Kind::Folder, p, part, more, TVI_SORT)
-            }
-        };
-    }
-    Some(at)
-}
-
-/// The ID list of entry `n` (the caller's, for `ILFree`), or 0.
-fn list_of(c: &St, n: usize) -> u64 {
-    let node = c.borrow().nodes[n].clone();
-    let csidl = match node.kind {
-        Kind::Desktop => CSIDL_DESKTOP,
-        Kind::Computer => CSIDL_DRIVES,
-        _ => return wide(k::ILCreateFromPathW(text::addr(&text::z(&node.path)))),
-    };
-    let mut out: Ptr = 0;
-    if k::SHGetFolderLocation(0, csidl, 0, 0, addr_of(&mut out)) != 0 {
-        return 0;
-    }
-    wide(out)
-}
-
-/// The tree's selection moved to entry `n`.
-fn selected(c: &St, h: u64, n: Option<usize>) {
-    c.borrow_mut().selected = n;
-    let Some(n) = n else { return };
-    let node = c.borrow().nodes[n].clone();
-    let real = node.kind == Kind::Folder || node.kind == Kind::Desktop && !node.path.is_empty();
-    k::EnableWindow(item(h, IDOK), u32::from(real || !asked(c, BIF_RETURNONLYFSDIRS)));
-    let make = item(h, NEW_FOLDER);
-    if make != 0 {
-        k::EnableWindow(make, u32::from(real));
-    }
-    let edit = item(h, NAME);
-    if edit != 0 {
-        text::set_window(edit, &node.name);
-    }
-    if c.borrow().open {
-        tell_selection(c, h, n);
-    }
-}
-
-/// `BFFM_SELCHANGED` for entry `n`.
-fn tell_selection(c: &St, h: u64, n: usize) {
-    let list = list_of(c, n);
-    if list != 0 {
-        tell(c, h, BFFM_SELCHANGED, list);
-        k::ILFree(list);
-    }
-}
-
-fn ok(c: &St, h: u64) {
-    let Some(n) = c.borrow().selected else { return };
-    let node = c.borrow().nodes[n].clone();
-    let edit = item(h, NAME);
-    let typed = if edit != 0 { text::window(edit) } else { text::new() };
-    let mut answer = (0, node.name.clone());
-    if !name::is_blank(&typed) && typed != node.name {
-        // A name typed: a path, or a folder in the selected one.
-        let p = typed_path(&node.path, &typed);
-        let there = if asked(c, BIF_BROWSEINCLUDEFILES) { file::exists(&p) } else { file::is_dir(&p) };
-        if there {
-            answer = (wide(k::ILCreateFromPathW(text::addr(&text::z(&p)))), text::of(display(&p)));
-        } else if asked(c, BIF_VALIDATE) {
-            let refused = if c.borrow().ansi {
-                let mut a = text::to_a(&typed);
-                a.push(0);
-                tell(c, h, BFFM_VALIDATEFAILEDA, a.as_ptr() as u64)
-            } else {
-                tell(c, h, BFFM_VALIDATEFAILEDW, text::addr(&text::z(&typed)))
-            };
-            if refused == 0 {
-                k::EndDialog(h, 0);
-            }
-            return;
-        }
-    }
-    if answer.0 == 0 {
-        answer.0 = list_of(c, n);
-    }
-    {
-        let mut s = c.borrow_mut();
-        (s.result, s.name) = answer;
-    }
-    k::EndDialog(h, 1);
-}
-
 /// What `typed` names from the folder `dir`.
 fn typed_path(dir: &[u16], typed: &[u16]) -> W {
-    struct Out(W);
-    impl commdlg::Sink for Out {
-        fn push(&mut self, u: u16) -> bool {
-            self.0.push(u);
-            true
-        }
-    }
-    let mut out = Out(text::new());
     let drive = text::lit("C:\\");
     // This PC has no path: only an absolute one is one in it.
     let dir = match dir {
-        [] if name::root_len(typed) == 0 => return out.0,
+        [] if name::root_len(typed) == 0 => return text::new(),
         [] => &drive,
         d => d,
     };
-    if !name::resolve(dir, typed, &mut out) {
-        out.0.clear();
-    }
-    out.0
+    let mut out = text::new();
+    if name::resolve(dir, typed, &mut file::Push(&mut out)) { out } else { text::new() }
 }
 
 // ------------------------------------------------------------ Make New Folder
 
-/// The name dialog's state: the name offered, then the one given.
-type Asked = RefCell<W>;
+/// The dialog that asks for a new folder's name: the name offered, then the
+/// one given.
+struct Naming(W);
 
-/// "Make New Folder": ask for a name, make the folder in the selected one
-/// and select it.
-fn make_folder(c: &St, h: u64) {
-    let Some(at) = c.borrow().selected else { return };
-    let dir = c.borrow().nodes[at].path.clone();
-    if dir.is_empty() {
-        return;
+impl Naming {
+    /// Ask over `owner`; `None` when the user cancels.
+    fn ask(owner: Dialog, offered: W) -> Option<W> {
+        let s = |x: &str| text::lit(x);
+        let mut t = Tpl::new(tpl::DIALOG, 180, 51, &s("Make New Folder"));
+        t.item(tpl::STATIC, tpl::CHILD, NAME_LABEL, 7, 9, 28, 9, &s("&Name:"));
+        let e = tpl::CHILD | tpl::WS_BORDER | tpl::WS_TABSTOP | ES_AUTOHSCROLL;
+        t.item(tpl::EDIT, e, NAME, 37, 7, 136, 12, &[]);
+        let button = tpl::CHILD | tpl::WS_TABSTOP;
+        t.item(tpl::BUTTON, button | BS_DEFPUSHBUTTON, IDOK, 69, 30, 50, 14, &s("OK"));
+        t.item(tpl::BUTTON, button, IDCANCEL, 123, 30, 50, 14, &s("Cancel"));
+        let (end, given) = modal::run(&t, owner.hwnd(), Naming(offered));
+        (end == End::Accepted).then_some(given.0)
     }
-    let offered = (1..1000).find_map(|n| {
-        let mut b = commdlg::Buf::<32>::new();
-        rules::new_folder(n, &mut b);
-        (!file::exists(&join(&dir, b.units()))).then(|| text::of(b.units()))
-    });
-    let s = |x: &str| text::lit(x);
-    let mut t = Tpl::new(tpl::DIALOG, 180, 51, &s("Make New Folder"));
-    t.item(tpl::STATIC, tpl::CHILD, NAME_LABEL, 7, 9, 28, 9, &s("&Name:"));
-    let e = tpl::CHILD | tpl::WS_BORDER | tpl::WS_TABSTOP | ES_AUTOHSCROLL;
-    t.item(tpl::EDIT, e, NAME, 37, 7, 136, 12, &[]);
-    let button = tpl::CHILD | tpl::WS_TABSTOP;
-    t.item(tpl::BUTTON, button | BS_DEFPUSHBUTTON, IDOK, 69, 30, 50, 14, &s("OK"));
-    t.item(tpl::BUTTON, button, IDCANCEL, 123, 30, 50, 14, &s("Cancel"));
-    let given: Asked = RefCell::new(offered.unwrap_or_else(text::new));
-    let f = name_proc as extern "system" fn(SPtr, u32, Ptr, SPtr) -> u64;
-    if k::DialogBoxIndirectParamW(0, t.addr(), h, f as usize as u64, &raw const given as u64) != 1 {
-        return;
-    }
-    let given = given.into_inner();
-    let path = join(&dir, &given);
-    let bad = name::is_blank(&given)
-        || name::has_wildcard(&given)
-        || name::has_invalid(&given)
-        || given.iter().any(|&u| u == BACKSLASH || u == u16::from(b'/') || u == u16::from(b':'));
-    if bad || k::CreateDirectoryW(text::addr(&text::z(&path)), 0) == 0 {
-        let msg = text::cat(&given, "\nThe folder could not be made.", &[]);
-        text::message(h, &msg, &s("Make New Folder"), MB_ICONWARNING);
-        return;
-    }
-    childless(c, h, at, true);
-    fill(c, h, at);
-    let there = c.borrow().nodes.iter().position(|m| m.parent == Some(at) && rules::same(&m.name, &given));
-    let n = there.unwrap_or_else(|| add(c, h, Some(at), Kind::Folder, path, &given, false, TVI_SORT));
-    let made = c.borrow().nodes[n].item;
-    tree(h, TVM_SELECTITEM, TVGN_CARET, made);
 }
 
-extern "system" fn name_proc(h: SPtr, msg: u32, wp: Ptr, lp: SPtr) -> u64 {
-    let (h, wp, lp) = (wide_s(h), wide(wp), wide_s(lp));
-    if msg == WM_INITDIALOG {
-        prop::set(h, lp);
-    }
-    let s = prop::get(h);
-    if s == 0 {
-        return 0;
-    }
-    let given = ptr::leaked::<Asked>(s);
-    let edit = item(h, NAME);
-    match (msg, wp as u16) {
-        (WM_INITDIALOG, _) => {
-            let offered = given.borrow().clone();
-            text::set_window(edit, &offered);
-            k::SendMessageW(edit, EM_SETSEL, 0, u64::MAX);
-            1
+impl Modal for Naming {
+    fn message(dialog: Running<Self>, m: Message) -> Ptr {
+        let h = dialog.window;
+        match (m.id, m.wp.low()) {
+            (WM_INITDIALOG, _) => {
+                let offered = dialog.state.borrow().0.clone();
+                h.item(NAME).set_text(&offered);
+                h.item(NAME).send(EM_SETSEL, WParam::ZERO, LParam::number(u64::MAX));
+            }
+            (WM_COMMAND, IDOK) => {
+                let typed = h.item(NAME).text();
+                dialog.state.borrow_mut().0 = typed;
+                h.end(true);
+            }
+            (WM_COMMAND, IDCANCEL) => h.end(false),
+            _ => return 0,
         }
-        (WM_COMMAND, IDOK) => {
-            let typed = text::window(edit);
-            *given.borrow_mut() = typed;
-            k::EndDialog(h, 1);
-            1
-        }
-        (WM_COMMAND, IDCANCEL) => {
-            k::EndDialog(h, 0);
-            1
-        }
-        (WM_NCDESTROY, _) => {
-            prop::remove(h);
-            0
-        }
-        _ => 0,
+        1
     }
 }

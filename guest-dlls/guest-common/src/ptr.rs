@@ -1246,6 +1246,9 @@ unsafe impl<T> Pod for GuestPtr<T> {}
 // SAFETY: a `#[repr(transparent)]` `SPtr`.
 unsafe impl Pod for crate::handle::Handle {}
 
+// SAFETY: a `#[repr(transparent)]` `SPtr`.
+unsafe impl Pod for crate::hwnd::Hwnd {}
+
 // SAFETY: a `#[repr(transparent)]` `Ptr`.
 unsafe impl Pod for crate::handle::HModule {}
 
@@ -1617,6 +1620,16 @@ pub fn peb_activation_context(addr: u64, len: usize) -> &'static [u8] {
 /// (ntdll, kernelbase and comctl32).
 pub fn activation_context_total(addr: u64) -> u64 {
     u64::from(GuestPtr::<u32>::new(addr).add(2).read())
+}
+
+/// The address of `s`, for a function that only reads it.
+pub fn start_of<T>(s: &[T]) -> GuestPtr<T> {
+    GuestPtr::new(s.as_ptr() as u64)
+}
+
+/// The address of `s`, for a function that fills it in.
+pub fn start_of_mut<T>(s: &mut [T]) -> GuestPtr<T> {
+    GuestPtr::new(s.as_mut_ptr() as u64)
 }
 
 /// Copy `dst.len()` bytes from `src` into `dst` (copy-in).

@@ -11,6 +11,8 @@ use nt_types::{SPtr, narrow, wide_s};
 pub struct Hwnd(SPtr);
 
 impl Hwnd {
+    pub const NULL: Hwnd = Hwnd(0);
+
     /// An export's `HWND` parameter.
     #[inline(always)]
     pub const fn new(h: SPtr) -> Self {
@@ -33,6 +35,11 @@ impl Hwnd {
     #[inline(always)]
     pub const fn raw(self) -> SPtr {
         self.0
+    }
+
+    #[inline(always)]
+    pub const fn is_null(self) -> bool {
+        self.0 == 0
     }
 }
 

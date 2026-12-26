@@ -8,24 +8,23 @@
 //! current choice. `CF_ENABLEHOOK`'s hook gets each message first, and
 //! `WM_CHOOSEFONT_GETLOGFONT` answers the current choice.
 
-use core::cell::{Cell, RefCell};
+use core::cell::RefCell;
 
 use commdlg::font::{self as fm, STYLES};
 use commdlg::{eq_fold, err, fold};
 use guest_common::field;
+use guest_common::message::LParam;
+use nt_types::Ptr;
 use nt_types::abi::{ChooseFontW, DrawItemStruct, EnumLogFontExW, LogFontA, LogFontW};
 
-use crate::file::{
-    BM_GETCHECK, BM_SETCHECK, CB_ADDSTRING, CB_GETCURSEL, CB_SETCURSEL, CHX1, CMB1, CMB2, IDCANCEL, IDOK, List,
-    PSH_HELP, STC1, STC2, STC3, STC4, WM_COMMAND, WM_INITDIALOG, WM_NCDESTROY, list,
-};
-use crate::imports::{self as k, ProcessHeap};
-use crate::prop;
-use crate::ptr::{self, GuestPtr};
-use crate::text::{self, W};
+use crate::file::{CHX1, CMB1, CMB2, IDCANCEL, IDOK, List, PSH_HELP, STC1, STC2, STC3, STC4, list};
+use crate::handle::{Font, HDc, Hwnd, ScreenDc};
+use crate::imports as k;
+use crate::modal::{self, DlgProc, End, Message, Modal, Running, WM_COMMAND, WM_DRAWITEM};
+use crate::ptr::{self, GuestPtr, GuestSlice, start_of};
+use crate::text::{self, Text, W, until_nul};
 use crate::tpl::{self, Tpl};
-use nt_types::Ptr;
-use nt_types::SPtr;
+use crate::window::Strings;
 
 const CF_SCREENFONTS: u32 = 0x1;
 const CF_PRINTERFONTS: u32 = 0x2;
@@ -65,7 +64,6 @@ const LOGPIXELSY: i32 = 90;
 
 /// `WM_USER + 1`.
 const WM_CHOOSEFONT_GETLOGFONT: u32 = 0x401;
-const WM_DRAWITEM: u32 = 0x2B;
 
 // dlgs.h.
 const CHX2: u16 = 0x411;
@@ -78,13 +76,6 @@ const GRP1: u16 = 0x430;
 const GRP2: u16 = 0x431;
 const PSH3: u16 = 0x402;
 
-const CB_GETLBTEXT: u32 = 0x148;
-const CB_GETLBTEXTLEN: u32 = 0x149;
-const CB_RESETCONTENT: u32 = 0x14B;
-const CB_GETITEMDATA: u32 = 0x150;
-const CB_SETITEMDATA: u32 = 0x151;
-const CB_FINDSTRINGEXACT: u32 = 0x158;
-const CB_ERR: u64 = u64::MAX;
 const CBN_SELCHANGE: u16 = 1;
 const CBN_EDITCHANGE: u16 = 5;
 const BN_CLICKED: u16 = 0;
@@ -132,12 +123,12 @@ struct Face {
     ty: u32,
 }
 
-/// The dialog's state, in a `RefCell` kept in a window property of the
-/// dialog ([`prop`]).
-struct Cf {
-    cf: u64,
+/// The dialog's state.
+struct Choice {
+    /// The program's structure.
+    cf: GuestPtr<ChooseFontW>,
     ansi: bool,
-    hook: u64,
+    hook: Option<DlgProc>,
     flags: u32,
     faces: List<Face>,
     dpi: i32,
@@ -152,21 +143,19 @@ struct Cf {
     charset: u8,
 }
 
-type St = RefCell<Cf>;
+type Choosing<'a> = Running<'a, Choice>;
 
 /// `BOOL ChooseFontW(LPCHOOSEFONTW)`.
 #[unsafe(no_mangle)]
-pub extern "system" fn ChooseFontW(p: Ptr) -> u32 {
-    let p = nt_types::wide(p);
-    run(p, false)
+pub extern "system" fn ChooseFontW(cf: GuestPtr<ChooseFontW>) -> u32 {
+    run(cf, false)
 }
 
 /// `BOOL ChooseFontA(LPCHOOSEFONTA)`: the same layout, with a `LOGFONTA`
 /// and an ANSI `lpszStyle`.
 #[unsafe(no_mangle)]
-pub extern "system" fn ChooseFontA(p: Ptr) -> u32 {
-    let p = nt_types::wide(p);
-    run(p, true)
+pub extern "system" fn ChooseFontA(cf: GuestPtr<ChooseFontW>) -> u32 {
+    run(cf, true)
 }
 
 fn fail(e: u32) -> u32 {
@@ -174,11 +163,10 @@ fn fail(e: u32) -> u32 {
     0
 }
 
-fn run(p: u64, ansi: bool) -> u32 {
-    if p == 0 {
+fn run(c: GuestPtr<ChooseFontW>, ansi: bool) -> u32 {
+    if c.is_null() {
         return fail(err::CDERR_INITIALIZATION);
     }
-    let c = GuestPtr::<ChooseFontW>::new(p);
     if field!(c, ChooseFontW.struct_size).read() != core::mem::size_of::<ChooseFontW>() as u32 {
         return fail(err::CDERR_STRUCTSIZE);
     }
@@ -190,7 +178,7 @@ fn run(p: u64, ansi: bool) -> u32 {
     // A NULL lpLogFont still shows the dialog (D756, observed: Cancel
     // gives FALSE and no error); nothing is read from it or written to it
     // (inferred).
-    let lfp = field!(c, ChooseFontW.log_font).read();
+    let lfp = LogFont::new(field!(c, ChooseFontW.log_font).read(), ansi);
     let (min, max) = (field!(c, ChooseFontW.size_min).read(), field!(c, ChooseFontW.size_max).read());
     if flags & CF_LIMITSIZE != 0 && max < min {
         return fail(err::CFERR_MAXLESSTHANMIN);
@@ -203,13 +191,11 @@ fn run(p: u64, ansi: bool) -> u32 {
     if faces.is_empty() {
         return fail(err::CFERR_NOFONTS);
     }
-    let dc = k::GetDC(0);
-    let dpi = k::GetDeviceCaps(dc, LOGPIXELSY).max(1);
-    k::ReleaseDC(0, dc);
-    let mut st = Cf {
-        cf: p,
+    let dpi = dpi(ScreenDc::get().dc());
+    let mut st = Choice {
+        cf: c,
         ansi,
-        hook: if flags & CF_ENABLEHOOK != 0 { nt_types::wide(field!(c, ChooseFontW.hook).read()) } else { 0 },
+        hook: if flags & CF_ENABLEHOOK != 0 { DlgProc::given(field!(c, ChooseFontW.hook).read()) } else { None },
         flags,
         faces,
         dpi,
@@ -221,9 +207,9 @@ fn run(p: u64, ansi: bool) -> u32 {
         underline: false,
         charset: DEFAULT_CHARSET,
     };
-    if flags & CF_INITTOLOGFONTSTRUCT != 0 && lfp != 0 {
-        let lf = read_lf(nt_types::wide(lfp), ansi);
-        st.face = text::of(face_of(&lf.face_name));
+    if flags & CF_INITTOLOGFONTSTRUCT != 0 && !lfp.is_null() {
+        let lf = lfp.read();
+        st.face = text::of(until_nul(&lf.face_name));
         st.style = fm::style_of(lf.weight, lf.italic != 0);
         // The nearest whole point (inferred).
         let t = fm::tenths_of(lf.height, dpi);
@@ -233,148 +219,179 @@ fn run(p: u64, ansi: bool) -> u32 {
         st.charset = lf.char_set;
     }
     if flags & CF_USESTYLE != 0 {
-        let sp = field!(c, ChooseFontW.style).read();
-        if sp != 0 {
-            let name = if ansi { text::read_a(nt_types::wide(sp)) } else { text::read(nt_types::wide(sp)) };
+        let style = Text::new(field!(c, ChooseFontW.style).read(), ansi);
+        if !style.is_null() {
+            let name = style.read();
             if let Some(i) = STYLES.iter().position(|s| eq_fold(&text::lit(s.0), &name)) {
                 st.style = i;
             }
         }
     }
     let tpl = build(flags);
-    let owner = field!(c, ChooseFontW.owner).read();
-    let b = alloc::boxed::Box::new_in(RefCell::new(st), ProcessHeap::new());
-    let (raw, heap) = alloc::boxed::Box::into_raw_with_allocator(b);
-    let proc_ = dialog_proc as extern "system" fn(nt_types::SPtr, u32, nt_types::Ptr, nt_types::SPtr) -> u64;
-    let r = k::DialogBoxIndirectParamW(0, tpl.addr(), nt_types::wide(owner), proc_ as usize as u64, raw as u64);
-    let st = ptr::unleak(raw, heap).into_inner();
-    match r {
-        -1 => fail(err::CDERR_DIALOGFAILURE),
-        1 => {
-            write_result(&st);
+    let owner = Hwnd::new(field!(c, ChooseFontW.owner).read());
+    match modal::run(&tpl, owner, st) {
+        (End::Failed, _) => fail(err::CDERR_DIALOGFAILURE),
+        (End::Accepted, st) => {
+            st.write_result();
             crate::set_error(0);
             1
         }
-        _ => fail(0),
+        (End::Cancelled, _) => fail(0),
     }
 }
 
-fn face_of(name: &[u16; 32]) -> &[u16] {
-    let n = name.iter().position(|&c| c == 0).unwrap_or(32);
-    &name[..n]
+/// The pixels to an inch of `dc`'s height.
+fn dpi(dc: HDc) -> i32 {
+    k::GetDeviceCaps(dc, LOGPIXELSY).max(1)
 }
 
-fn read_lf(p: u64, ansi: bool) -> LogFontW {
-    if !ansi {
-        return GuestPtr::<LogFontW>::new(p).read();
-    }
-    let a = GuestPtr::<LogFontA>::new(p).read();
-    let mut w = LogFontW {
-        height: a.height,
-        width: a.width,
-        escapement: a.escapement,
-        orientation: a.orientation,
-        weight: a.weight,
-        italic: a.italic,
-        underline: a.underline,
-        strike_out: a.strike_out,
-        char_set: a.char_set,
-        out_precision: a.out_precision,
-        clip_precision: a.clip_precision,
-        quality: a.quality,
-        pitch_and_family: a.pitch_and_family,
-        ..LogFontW::default()
-    };
-    let n = a.face_name.iter().position(|&c| c == 0).unwrap_or(32);
-    let mut bytes = a.face_name;
-    let wide = text::from_a(GuestPtr::of(&mut bytes).addr(), n);
-    let m = wide.len().min(31);
-    w.face_name[..m].copy_from_slice(&wide[..m]);
-    w
+/// The program's `LOGFONT`, of the A or the W function.
+#[derive(Clone, Copy)]
+enum LogFont {
+    A(GuestPtr<LogFontA>),
+    W(GuestPtr<LogFontW>),
 }
 
-fn write_lf(p: u64, ansi: bool, lf: &LogFontW) {
-    if p == 0 {
-        return;
+impl LogFont {
+    fn new(at: Ptr, ansi: bool) -> LogFont {
+        LogFont::at(GuestPtr::<LogFontW>::new(nt_types::wide(at)), ansi)
     }
-    if !ansi {
-        GuestPtr::<LogFontW>::new(p).write(*lf);
-        return;
+
+    fn at(p: GuestPtr<LogFontW>, ansi: bool) -> LogFont {
+        if ansi { LogFont::A(p.cast()) } else { LogFont::W(p) }
     }
-    let mut a = LogFontA {
-        height: lf.height,
-        width: lf.width,
-        escapement: lf.escapement,
-        orientation: lf.orientation,
-        weight: lf.weight,
-        italic: lf.italic,
-        underline: lf.underline,
-        strike_out: lf.strike_out,
-        char_set: lf.char_set,
-        out_precision: lf.out_precision,
-        clip_precision: lf.clip_precision,
-        quality: lf.quality,
-        pitch_and_family: lf.pitch_and_family,
-        ..LogFontA::default()
-    };
-    let bytes = text::to_a(face_of(&lf.face_name));
-    let n = bytes.iter().position(|&c| c == 0).unwrap_or(bytes.len()).min(31);
-    a.face_name[..n].copy_from_slice(&bytes[..n]);
-    GuestPtr::<LogFontA>::new(p).write(a);
+
+    fn is_null(self) -> bool {
+        match self {
+            LogFont::A(p) => p.is_null(),
+            LogFont::W(p) => p.is_null(),
+        }
+    }
+
+    fn read(self) -> LogFontW {
+        let a = match self {
+            LogFont::W(p) => return p.read(),
+            LogFont::A(p) => p.read(),
+        };
+        let mut w = LogFontW {
+            height: a.height,
+            width: a.width,
+            escapement: a.escapement,
+            orientation: a.orientation,
+            weight: a.weight,
+            italic: a.italic,
+            underline: a.underline,
+            strike_out: a.strike_out,
+            char_set: a.char_set,
+            out_precision: a.out_precision,
+            clip_precision: a.clip_precision,
+            quality: a.quality,
+            pitch_and_family: a.pitch_and_family,
+            ..LogFontW::default()
+        };
+        let n = a.face_name.iter().position(|&c| c == 0).unwrap_or(32);
+        let wide = text::from_a(GuestSlice::new(start_of(&a.face_name), n));
+        let m = wide.len().min(31);
+        w.face_name[..m].copy_from_slice(&wide[..m]);
+        w
+    }
+
+    /// Write `lf`; nothing for NULL.
+    fn write(self, lf: &LogFontW) {
+        let p = match self {
+            _ if self.is_null() => return,
+            LogFont::W(p) => return p.write(*lf),
+            LogFont::A(p) => p,
+        };
+        let mut a = LogFontA {
+            height: lf.height,
+            width: lf.width,
+            escapement: lf.escapement,
+            orientation: lf.orientation,
+            weight: lf.weight,
+            italic: lf.italic,
+            underline: lf.underline,
+            strike_out: lf.strike_out,
+            char_set: lf.char_set,
+            out_precision: lf.out_precision,
+            clip_precision: lf.clip_precision,
+            quality: lf.quality,
+            pitch_and_family: lf.pitch_and_family,
+            ..LogFontA::default()
+        };
+        let bytes = text::to_a(until_nul(&lf.face_name));
+        let n = bytes.iter().position(|&c| c == 0).unwrap_or(bytes.len()).min(31);
+        a.face_name[..n].copy_from_slice(&bytes[..n]);
+        p.write(a);
+    }
 }
 
 // ------------------------------------------------------------ the faces
 
-struct Enum {
-    flags: u32,
-    faces: List<Face>,
+/// The code of a `FONTENUMPROCW`: the font, its metrics, its type and the
+/// caller's own value. 0 ends the enumeration.
+type FontProcFn = extern "system" fn(GuestPtr<EnumLogFontExW>, Ptr, u32, LParam) -> i32;
+
+/// A `FONTENUMPROCW`'s address.
+#[derive(Clone, Copy)]
+#[repr(transparent)]
+pub struct FontProc(Ptr);
+
+impl FontProc {
+    fn ours(f: FontProcFn) -> FontProc {
+        FontProc(nt_types::narrow(f as usize as u64))
+    }
 }
 
-extern "system" fn enum_proc(elf: Ptr, _ntm: Ptr, ty: u32, lp: SPtr) -> i32 {
-    let elf = nt_types::wide(elf);
-    let _ntm = nt_types::wide(_ntm);
-    let lp = nt_types::wide_s(lp);
-    let e = ptr::leaked::<RefCell<Enum>>(lp);
-    let mut e = e.borrow_mut();
-    let x = GuestPtr::<EnumLogFontExW>::new(elf).read();
-    let lf = x.elf_log_font;
-    let name = face_of(&lf.face_name);
-    let flags = e.flags;
-    if !fm::listed(name, flags & CF_NOVERTFONTS != 0) {
-        return 1;
+/// Run `f` on each font that `EnumFontFamiliesExW` gives for `lf`, with its
+/// type, until it answers false.
+fn each_font<F: FnMut(GuestPtr<EnumLogFontExW>, u32) -> bool>(mut lf: LogFontW, f: F) {
+    extern "system" fn call<F: FnMut(GuestPtr<EnumLogFontExW>, u32) -> bool>(
+        font: GuestPtr<EnumLogFontExW>,
+        _metrics: Ptr,
+        ty: u32,
+        f: LParam,
+    ) -> i32 {
+        let mut f = ptr::leaked::<RefCell<F>>(f.ptr()).borrow_mut();
+        i32::from(f(font, ty))
     }
-    let tt = ty & TRUETYPE_FONTTYPE != 0;
-    let raster = ty & RASTER_FONTTYPE != 0;
-    let vector = !tt && !raster && ty & DEVICE_FONTTYPE == 0;
-    if (flags & CF_TTONLY != 0 && !tt)
-        || (flags & CF_SCALABLEONLY != 0 && raster)
-        || (flags & CF_NOVECTORFONTS != 0 && vector)
-        || (flags & CF_FIXEDPITCHONLY != 0 && lf.pitch_and_family & 3 != FIXED_PITCH)
-    {
-        return 1;
-    }
-    let n = x.elf_script.iter().position(|&c| c == 0).unwrap_or(32);
-    let script = text::of(&x.elf_script[..n]);
-    if let Some(f) = e.faces.iter_mut().find(|f| eq_fold(&f.name, name)) {
-        if !f.scripts.iter().any(|s| s.0 == lf.char_set) {
-            f.scripts.push((lf.char_set, script));
-        }
-        return 1;
-    }
-    let mut scripts = list();
-    scripts.push((lf.char_set, script));
-    e.faces.push(Face { name: text::of(name), lf, scripts, ty });
-    1
+    let f = RefCell::new(f);
+    let screen = ScreenDc::get();
+    let param = LParam::at(start_of(core::slice::from_ref(&f)));
+    k::EnumFontFamiliesExW(screen.dc(), GuestPtr::of(&mut lf), FontProc::ours(call::<F>), param, 0);
 }
 
 fn enumerate(flags: u32) -> List<Face> {
-    let e = RefCell::new(Enum { flags, faces: list() });
-    let mut lf = LogFontW { char_set: DEFAULT_CHARSET, ..LogFontW::default() };
-    let dc = k::GetDC(0);
-    let proc_ = enum_proc as extern "system" fn(nt_types::Ptr, nt_types::Ptr, u32, nt_types::SPtr) -> i32;
-    k::EnumFontFamiliesExW(dc, GuestPtr::of(&mut lf).addr(), proc_ as usize as u64, &e as *const _ as u64, 0);
-    k::ReleaseDC(0, dc);
-    let mut faces = e.into_inner().faces;
+    let mut faces: List<Face> = list();
+    each_font(LogFontW { char_set: DEFAULT_CHARSET, ..LogFontW::default() }, |font, ty| {
+        let x = font.read();
+        let lf = x.elf_log_font;
+        let name = until_nul(&lf.face_name);
+        if !fm::listed(name, flags & CF_NOVERTFONTS != 0) {
+            return true;
+        }
+        let tt = ty & TRUETYPE_FONTTYPE != 0;
+        let raster = ty & RASTER_FONTTYPE != 0;
+        let vector = !tt && !raster && ty & DEVICE_FONTTYPE == 0;
+        if (flags & CF_TTONLY != 0 && !tt)
+            || (flags & CF_SCALABLEONLY != 0 && raster)
+            || (flags & CF_NOVECTORFONTS != 0 && vector)
+            || (flags & CF_FIXEDPITCHONLY != 0 && lf.pitch_and_family & 3 != FIXED_PITCH)
+        {
+            return true;
+        }
+        let script = text::of(until_nul(&x.elf_script));
+        if let Some(f) = faces.iter_mut().find(|f| eq_fold(&f.name, name)) {
+            if !f.scripts.iter().any(|s| s.0 == lf.char_set) {
+                f.scripts.push((lf.char_set, script));
+            }
+            return true;
+        }
+        let mut scripts = list();
+        scripts.push((lf.char_set, script));
+        faces.push(Face { name: text::of(name), lf, scripts, ty });
+        true
+    });
     faces.sort_unstable_by(|a, b| a.name.iter().map(|&c| fold(c)).cmp(b.name.iter().map(|&c| fold(c))));
     faces
 }
@@ -419,95 +436,14 @@ fn build(flags: u32) -> Tpl {
 
 // ------------------------------------------------------------ the dialog
 
-extern "system" fn dialog_proc(h: SPtr, msg: u32, wp: Ptr, lp: SPtr) -> u64 {
-    let h = nt_types::wide_s(h);
-    let wp = nt_types::wide(wp);
-    let lp = nt_types::wide_s(lp);
-    if msg == WM_INITDIALOG {
-        prop::set(h, lp);
+impl Modal for Choice {
+    fn message(dialog: Choosing, m: Message) -> Ptr {
+        let (hook, cf) = {
+            let s = dialog.state.borrow();
+            (s.hook, s.cf)
+        };
+        modal::hooked(dialog.window, m, hook, LParam::at(cf), || dialog.init(), || dialog.answer(m))
     }
-    let s = prop::get(h);
-    if s == 0 {
-        return 0;
-    }
-    let c = ptr::leaked::<St>(s);
-    let (hook, cf) = {
-        let b = c.borrow();
-        (b.hook, b.cf)
-    };
-    if msg == WM_NCDESTROY {
-        // The dialog's last message: the state is forgotten here, and
-        // freed once DialogBoxIndirectParamW has returned.
-        prop::remove(h);
-        return if hook != 0 { ptr::call4(hook, h, u64::from(msg), wp, lp) } else { 0 };
-    }
-    if msg == WM_INITDIALOG {
-        init(c, h);
-        if hook != 0 {
-            return ptr::call4(hook, h, u64::from(msg), wp, cf);
-        }
-        return 1;
-    }
-    if hook != 0 {
-        let r = ptr::call4(hook, h, u64::from(msg), wp, lp);
-        if r != 0 {
-            return r;
-        }
-    }
-    match msg {
-        WM_COMMAND => {
-            command(c, h, wp as u16, (wp >> 16) as u16);
-            1
-        }
-        WM_DRAWITEM => {
-            draw(c, lp);
-            1
-        }
-        WM_CHOOSEFONT_GETLOGFONT if lp != 0 => {
-            let ansi = c.borrow().ansi;
-            let lf = current(c, h);
-            write_lf(lp, ansi, &lf);
-            1
-        }
-        _ => 0,
-    }
-}
-
-fn item(h: u64, id: u16) -> u64 {
-    k::GetDlgItem(h, i32::from(id))
-}
-
-fn send(h: u64, id: u16, msg: u32, wp: u64, lp: u64) -> u64 {
-    k::SendMessageW(item(h, id), msg, wp, lp)
-}
-
-fn add(h: u64, id: u16, s: &[u16]) -> u64 {
-    let z = text::z(s);
-    send(h, id, CB_ADDSTRING, 0, text::addr(&z))
-}
-
-fn find(h: u64, id: u16, s: &[u16]) -> Option<u64> {
-    let z = text::z(s);
-    let r = send(h, id, CB_FINDSTRINGEXACT, u64::MAX, text::addr(&z));
-    (r != CB_ERR && item(h, id) != 0).then_some(r)
-}
-
-fn selected(h: u64, id: u16) -> Option<u64> {
-    let r = send(h, id, CB_GETCURSEL, 0, 0);
-    (r != CB_ERR && item(h, id) != 0).then_some(r)
-}
-
-/// The text of the item `i` of combo `id`.
-fn item_text(h: u64, id: u16, i: u64) -> W {
-    let n = send(h, id, CB_GETLBTEXTLEN, i, 0);
-    if n == CB_ERR {
-        return text::new();
-    }
-    let mut buf = text::new();
-    buf.resize(n as usize + 1, 0);
-    send(h, id, CB_GETLBTEXT, i, text::addr(&buf));
-    buf.truncate(n as usize);
-    buf
 }
 
 /// The size text of `tenths`: "10", or "10.5".
@@ -566,389 +502,357 @@ fn parse_size(s: &[u16]) -> Option<i32> {
     (any && t > 0).then_some(t)
 }
 
-fn init(c: &St, h: u64) {
-    let (flags, faces_n) = {
-        let b = c.borrow();
-        (b.flags, b.faces.len())
-    };
-    for i in 0..faces_n {
-        let name = text::of(&c.borrow().faces[i].name);
-        add(h, CMB1, &name);
-    }
-    for s in STYLES {
-        add(h, CMB2, &text::lit(s.0));
-    }
-    let (min, max) = {
-        let p = GuestPtr::<ChooseFontW>::new(c.borrow().cf);
-        (field!(p, ChooseFontW.size_min).read(), field!(p, ChooseFontW.size_max).read())
-    };
-    for sz in fm::sizes(flags & CF_LIMITSIZE != 0, min, max) {
-        add(h, CMB3, &size_text(i32::from(sz) * 10));
-    }
-    if flags & CF_EFFECTS != 0 {
-        let color = c.borrow().color;
-        let mut at = None;
-        for (i, (name, v)) in COLORS.iter().enumerate() {
-            add(h, CMB4, &text::lit(name));
-            send(h, CMB4, CB_SETITEMDATA, i as u64, u64::from(*v));
-            if *v == color {
-                at = Some(i);
-            }
-        }
-        let at = at.unwrap_or_else(|| {
-            // A colour not in the list shows as "Custom" (inferred).
-            let i = add(h, CMB4, &text::lit("Custom"));
-            send(h, CMB4, CB_SETITEMDATA, i, u64::from(color));
-            i as usize
-        });
-        send(h, CMB4, CB_SETCURSEL, at as u64, 0);
-        let (strike, underline) = {
-            let b = c.borrow();
-            (b.strike, b.underline)
+impl Choosing<'_> {
+    fn init(self) {
+        let h = self.window;
+        let (flags, faces_n, cf) = {
+            let s = self.state.borrow();
+            (s.flags, s.faces.len(), s.cf)
         };
-        send(h, CHX1, BM_SETCHECK, u64::from(strike), 0);
-        send(h, CHX2, BM_SETCHECK, u64::from(underline), 0);
-    }
-    let (face, style, size) = {
-        let b = c.borrow();
-        (text::of(&b.face), b.style, b.size)
-    };
-    if flags & CF_NOFACESEL == 0 && !face.is_empty() {
-        if let Some(i) = find(h, CMB1, &face) {
-            send(h, CMB1, CB_SETCURSEL, i, 0);
-            let name = item_text(h, CMB1, i);
-            c.borrow_mut().face = name;
-        } else {
-            text::set_window(item(h, CMB1), &face);
+        for i in 0..faces_n {
+            let name = text::of(&self.state.borrow().faces[i].name);
+            h.combo(CMB1).add(&name);
         }
-    }
-    if flags & CF_NOSTYLESEL == 0 {
-        send(h, CMB2, CB_SETCURSEL, style as u64, 0);
-    }
-    if flags & CF_NOSIZESEL == 0 && size != 0 {
-        let st = size_text(size);
-        match find(h, CMB3, &st) {
-            Some(i) => {
-                send(h, CMB3, CB_SETCURSEL, i, 0);
+        for s in STYLES {
+            h.combo(CMB2).add(&text::lit(s.0));
+        }
+        let (min, max) = (field!(cf, ChooseFontW.size_min).read(), field!(cf, ChooseFontW.size_max).read());
+        for sz in fm::sizes(flags & CF_LIMITSIZE != 0, min, max) {
+            h.combo(CMB3).add(&size_text(i32::from(sz) * 10));
+        }
+        let (face, style, size, color, strike, underline) = {
+            let s = self.state.borrow();
+            (text::of(&s.face), s.style, s.size, s.color, s.strike, s.underline)
+        };
+        if flags & CF_EFFECTS != 0 {
+            let colors = h.combo(CMB4);
+            let mut at = None;
+            for (i, (name, v)) in COLORS.iter().enumerate() {
+                colors.add(&text::lit(name));
+                colors.set_data(i, *v);
+                if *v == color {
+                    at = Some(i);
+                }
             }
-            None => text::set_window(item(h, CMB3), &st),
+            if at.is_none() {
+                // A colour not in the list shows as "Custom" (inferred).
+                at = colors.add(&text::lit("Custom"));
+                if let Some(i) = at {
+                    colors.set_data(i, color);
+                }
+            }
+            colors.select(at);
+            h.item(CHX1).check(strike);
+            h.item(CHX2).check(underline);
         }
+        if flags & CF_NOFACESEL == 0 && !face.is_empty() {
+            let faces = h.combo(CMB1);
+            if let Some(i) = faces.find(&face) {
+                faces.select(Some(i));
+                let name = faces.get(i).unwrap_or_else(text::new);
+                self.state.borrow_mut().face = name;
+            } else {
+                faces.control().set_text(&face);
+            }
+        }
+        if flags & CF_NOSTYLESEL == 0 {
+            h.combo(CMB2).select(Some(style));
+        }
+        if flags & CF_NOSIZESEL == 0 && size != 0 {
+            let (sizes, shown) = (h.combo(CMB3), size_text(size));
+            match sizes.find(&shown) {
+                Some(i) => sizes.select(Some(i)),
+                None => sizes.control().set_text(&shown),
+            }
+        }
+        self.scripts();
     }
-    scripts(c, h);
-}
 
-/// Refill the script combo for the current face, keeping the character
-/// set when the face has it.
-fn scripts(c: &St, h: u64) {
-    if item(h, CMB5) == 0 {
-        return;
+    /// Whether the message is one the dialog handles.
+    fn answer(self, m: Message) -> bool {
+        match m.id {
+            WM_COMMAND => self.command(m.wp.low(), m.wp.high()),
+            WM_DRAWITEM => self.draw(&m.lp.ptr::<DrawItemStruct>().read()),
+            WM_CHOOSEFONT_GETLOGFONT if !m.lp.is_zero() => {
+                let ansi = self.state.borrow().ansi;
+                LogFont::at(m.lp.ptr(), ansi).write(&self.current());
+            }
+            _ => return false,
+        }
+        true
     }
-    send(h, CMB5, CB_RESETCONTENT, 0, 0);
-    let list: List<(u8, W)> = {
-        let b = c.borrow();
-        let mut l = list();
-        if let Some(f) = b.faces.iter().find(|f| eq_fold(&f.name, &b.face)) {
-            for (cs, name) in &f.scripts {
-                l.push((*cs, text::of(name)));
-            }
-        }
-        l
-    };
-    let want = c.borrow().charset;
-    let mut at = None;
-    for (cs, name) in &list {
-        let i = add(h, CMB5, name);
-        send(h, CMB5, CB_SETITEMDATA, i, u64::from(*cs));
-        if *cs == want {
-            at = Some(i);
-        }
-    }
-    if let Some((cs, _)) = list.first() {
-        let i = at.unwrap_or(0);
-        send(h, CMB5, CB_SETCURSEL, i, 0);
-        if at.is_none() {
-            c.borrow_mut().charset = *cs;
-        }
-    }
-}
 
-fn command(c: &St, h: u64, id: u16, code: u16) {
-    match (id, code) {
-        (IDOK, BN_CLICKED) => ok(c, h),
-        (IDCANCEL, BN_CLICKED) => {
-            k::EndDialog(h, 0);
-        }
-        (PSH_HELP, BN_CLICKED) => {
-            let cf = c.borrow().cf;
-            let owner = field!(GuestPtr::<ChooseFontW>::new(cf), ChooseFontW.owner).read();
-            let z = text::z(&text::lit("commdlg_help"));
-            let m = k::RegisterWindowMessageW(text::addr(&z));
-            if owner != 0 && m != 0 {
-                k::SendMessageW(nt_types::wide(owner), m, h, cf);
-            }
-        }
-        // Apply reaches the hook only (D753 §7).
-        (PSH3, BN_CLICKED) => {}
-        (CMB1, CBN_SELCHANGE) => {
-            if let Some(i) = selected(h, CMB1) {
-                let name = item_text(h, CMB1, i);
-                c.borrow_mut().face = name;
-                scripts(c, h);
-                sample(h);
-            }
-        }
-        (CMB1, CBN_EDITCHANGE) => {
-            let name = text::window(item(h, CMB1));
-            c.borrow_mut().face = name;
-            scripts(c, h);
-            sample(h);
-        }
-        (CMB2, CBN_SELCHANGE) => {
-            if let Some(i) = selected(h, CMB2) {
-                c.borrow_mut().style = (i as usize).min(3);
-                sample(h);
-            }
-        }
-        (CMB2, CBN_EDITCHANGE) => {
-            let t = text::window(item(h, CMB2));
-            if let Some(i) = STYLES.iter().position(|s| eq_fold(&text::lit(s.0), &t)) {
-                c.borrow_mut().style = i;
-                sample(h);
-            }
-        }
-        (CMB3, CBN_SELCHANGE) => {
-            if let Some(t) = selected(h, CMB3).and_then(|i| parse_size(&item_text(h, CMB3, i))) {
-                c.borrow_mut().size = t;
-                sample(h);
-            }
-        }
-        (CMB3, CBN_EDITCHANGE) => {
-            if let Some(t) = parse_size(&text::window(item(h, CMB3))) {
-                c.borrow_mut().size = t;
-                sample(h);
-            }
-        }
-        (CMB4, CBN_SELCHANGE) => {
-            if let Some(i) = selected(h, CMB4) {
-                c.borrow_mut().color = send(h, CMB4, CB_GETITEMDATA, i, 0) as u32 & 0xFF_FFFF;
-                sample(h);
-            }
-        }
-        (CMB5, CBN_SELCHANGE) => {
-            if let Some(i) = selected(h, CMB5) {
-                c.borrow_mut().charset = send(h, CMB5, CB_GETITEMDATA, i, 0) as u8;
-                sample(h);
-            }
-        }
-        (CHX1, BN_CLICKED) => {
-            c.borrow_mut().strike = send(h, CHX1, BM_GETCHECK, 0, 0) == 1;
-            sample(h);
-        }
-        (CHX2, BN_CLICKED) => {
-            c.borrow_mut().underline = send(h, CHX2, BM_GETCHECK, 0, 0) == 1;
-            sample(h);
-        }
-        _ => {}
-    }
-}
-
-fn sample(h: u64) {
-    k::InvalidateRect(item(h, STC5), 0, 1);
-}
-
-fn warn(h: u64, msg: &str) {
-    text::message(h, &text::lit(msg), &text::lit("Font"), MB_ICONWARNING);
-}
-
-/// The current choice as a `LOGFONT`, at `dpi`.
-fn logfont(b: &Cf, dpi: i32) -> LogFontW {
-    let face = b.faces.iter().find(|f| eq_fold(&f.name, &b.face));
-    let (weight, italic) = (STYLES[b.style].1, STYLES[b.style].2);
-    let effects = b.flags & CF_EFFECTS != 0;
-    let mut lf = LogFontW {
-        height: if b.size == 0 { 0 } else { fm::height_of(b.size, dpi) },
-        weight,
-        italic: u8::from(italic),
-        underline: u8::from(effects && b.underline),
-        strike_out: u8::from(effects && b.strike),
-        char_set: b.charset,
-        // OUT_STROKE_PRECIS, CLIP_STROKE_PRECIS, DRAFT_QUALITY (inferred).
-        out_precision: 3,
-        clip_precision: 2,
-        quality: 1,
-        pitch_and_family: face.map_or(0, |f| f.lf.pitch_and_family),
-        ..LogFontW::default()
-    };
-    let name = face.map_or(&b.face[..], |f| &f.name[..]);
-    let n = name.len().min(31);
-    lf.face_name[..n].copy_from_slice(&name[..n]);
-    lf
-}
-
-/// The current choice, reading the size and face as typed.
-fn current(c: &St, h: u64) -> LogFontW {
-    if let Some(t) = parse_size(&text::window(item(h, CMB3))) {
-        c.borrow_mut().size = t;
-    }
-    let b = c.borrow();
-    logfont(&b, b.dpi)
-}
-
-fn ok(c: &St, h: u64) {
-    // The face is the current one, which the list's selection and the
-    // face box's CBN_EDITCHANGE set, not the box's text at OK; none is no
-    // face, and TRUE (D759, observed in run 5: text set with WM_SETTEXT
-    // and nothing selected gave an empty lfFaceName; that the selection
-    // and CBN_EDITCHANGE set it is inferred). The size is the size box's
-    // text at OK (observed in run 5).
-    let face = text::of(&c.borrow().face);
-    let size = text::window(item(h, CMB3));
-    let (flags, listed) = {
-        let b = c.borrow();
-        (b.flags, b.faces.iter().find(|f| eq_fold(&f.name, &face)).map(|f| text::of(&f.name)))
-    };
-    let face = match listed {
-        Some(name) => name,
-        None if face.is_empty() => face,
-        None if flags & CF_FORCEFONTEXIST != 0 => {
-            warn(h, "There is no font with that name.\nChoose a font from the list of fonts.");
-            k::SetFocus(item(h, CMB1));
+    /// Refill the script combo for the current face, keeping the character
+    /// set when the face has it.
+    fn scripts(self) {
+        let combo = self.window.combo(CMB5);
+        if !combo.control().exists() {
             return;
         }
-        None => face,
-    };
-    let (min, max) = {
-        let p = GuestPtr::<ChooseFontW>::new(c.borrow().cf);
-        (field!(p, ChooseFontW.size_min).read(), field!(p, ChooseFontW.size_max).read())
-    };
-    let Some(t) = parse_size(&size) else {
-        warn(h, "Size must be a number.");
-        k::SetFocus(item(h, CMB3));
-        return;
-    };
-    // In tenths: nSizeMin and nSizeMax are the program's, any int.
-    let (min, max) = (min.saturating_mul(10), max.saturating_mul(10));
-    if flags & CF_LIMITSIZE != 0 && !(min..=max).contains(&t) {
-        let mut m = text::lit("Size must be between ");
-        m.extend_from_slice(&size_text(min));
-        m.extend_from_slice(&text::lit(" and "));
-        m.extend_from_slice(&size_text(max));
-        m.extend_from_slice(&text::lit(" points."));
-        text::message(h, &m, &text::lit("Font"), MB_ICONWARNING);
-        k::SetFocus(item(h, CMB3));
-        return;
-    }
-    {
-        let mut b = c.borrow_mut();
-        b.face = face;
-        b.size = t;
-    }
-    // Written before the dialog closes, as the hook may look (inferred).
-    write_result(&c.borrow());
-    k::EndDialog(h, 1);
-}
-
-/// Fill the program's `CHOOSEFONT` and `LOGFONT` with the choice.
-fn write_result(b: &Cf) {
-    let p = GuestPtr::<ChooseFontW>::new(b.cf);
-    let lf = logfont(b, b.dpi);
-    write_lf(nt_types::wide(field!(p, ChooseFontW.log_font).read()), b.ansi, &lf);
-    field!(p, ChooseFontW.point_size).write(b.size);
-    if b.flags & CF_EFFECTS != 0 {
-        field!(p, ChooseFontW.rgb_colors).write(b.color);
-    }
-    let (_, weight, italic) = STYLES[b.style];
-    let mut ty = SCREEN_FONTTYPE;
-    if weight >= 600 {
-        ty |= BOLD_FONTTYPE;
-        // A face with no bold style of its own is made bold by the font
-        // mapper (D756: Windows set SIMULATED_FONTTYPE for Marlett's Bold,
-        // observed; that it follows from the face is inferred).
-        if styles_lack_bold(&b.face) {
-            ty |= SIMULATED_FONTTYPE;
+        combo.clear();
+        let (scripts, want) = {
+            let s = self.state.borrow();
+            (s.listed().map_or_else(list, |f| f.scripts.clone()), s.charset)
+        };
+        let mut at = None;
+        for (cs, name) in &scripts {
+            let i = combo.add(name);
+            if let Some(i) = i {
+                combo.set_data(i, u32::from(*cs));
+            }
+            if *cs == want {
+                at = i;
+            }
         }
-    }
-    if italic {
-        ty |= ITALIC_FONTTYPE;
-    }
-    if weight < 600 && !italic {
-        ty |= REGULAR_FONTTYPE;
-    }
-    // TRUETYPE_FONTTYPE (4) for a TrueType face with a script other than
-    // Symbol (D757: Windows set it for Arial in run 3 and not for Marlett,
-    // a symbol face, in run 2; the rule between them is inferred).
-    if let Some(f) = b.faces.iter().find(|f| eq_fold(&f.name, &b.face))
-        && f.ty & TRUETYPE_FONTTYPE != 0
-        && f.scripts.iter().any(|s| s.0 != SYMBOL_CHARSET)
-    {
-        ty |= TRUETYPE_FONTTYPE as u16;
-    }
-    field!(p, ChooseFontW.font_type).write(ty);
-    if b.flags & CF_USESTYLE != 0 {
-        let sp = field!(p, ChooseFontW.style).read();
-        if sp != 0 {
-            let name = text::lit(STYLES[b.style].0);
-            // LF_FACESIZE units (doc).
-            if b.ansi {
-                text::write_a(nt_types::wide(sp), 32, &name);
-            } else {
-                text::write(nt_types::wide(sp), 32, &name);
+        if let Some((cs, _)) = scripts.first() {
+            combo.select(Some(at.unwrap_or(0)));
+            if at.is_none() {
+                self.state.borrow_mut().charset = *cs;
             }
         }
     }
+
+    /// The user changed the choice: `change` it, and show the sample again.
+    fn choose(self, change: impl FnOnce(&mut Choice)) {
+        change(&mut self.state.borrow_mut());
+        self.window.item(STC5).redraw();
+    }
+
+    /// The face is now `name`.
+    fn choose_face(self, name: W) {
+        self.state.borrow_mut().face = name;
+        self.scripts();
+        self.window.item(STC5).redraw();
+    }
+
+    fn command(self, id: u16, code: u16) {
+        let h = self.window;
+        match (id, code) {
+            (IDOK, BN_CLICKED) => self.ok(),
+            (IDCANCEL, BN_CLICKED) => h.end(false),
+            (PSH_HELP, BN_CLICKED) => {
+                let cf = self.state.borrow().cf;
+                h.ask_help(Hwnd::new(field!(cf, ChooseFontW.owner).read()), LParam::at(cf));
+            }
+            // Apply reaches the hook only (D753 §7).
+            (PSH3, BN_CLICKED) => {}
+            (CMB1, CBN_SELCHANGE) => {
+                let faces = h.combo(CMB1);
+                if let Some(i) = faces.selected() {
+                    self.choose_face(faces.get(i).unwrap_or_else(text::new));
+                }
+            }
+            (CMB1, CBN_EDITCHANGE) => self.choose_face(h.item(CMB1).text()),
+            (CMB2, CBN_SELCHANGE) => {
+                if let Some(i) = h.combo(CMB2).selected() {
+                    self.choose(|s| s.style = i.min(3));
+                }
+            }
+            (CMB2, CBN_EDITCHANGE) => {
+                let t = h.item(CMB2).text();
+                if let Some(i) = STYLES.iter().position(|s| eq_fold(&text::lit(s.0), &t)) {
+                    self.choose(|s| s.style = i);
+                }
+            }
+            (CMB3, CBN_SELCHANGE) => {
+                let sizes = h.combo(CMB3);
+                if let Some(t) = sizes.selected().and_then(|i| sizes.get(i)).and_then(|t| parse_size(&t)) {
+                    self.choose(|s| s.size = t);
+                }
+            }
+            (CMB3, CBN_EDITCHANGE) => {
+                if let Some(t) = parse_size(&h.item(CMB3).text()) {
+                    self.choose(|s| s.size = t);
+                }
+            }
+            (CMB4, CBN_SELCHANGE) => {
+                if let Some(i) = h.combo(CMB4).selected() {
+                    let color = h.combo(CMB4).data(i) & 0xFF_FFFF;
+                    self.choose(|s| s.color = color);
+                }
+            }
+            (CMB5, CBN_SELCHANGE) => {
+                if let Some(i) = h.combo(CMB5).selected() {
+                    let charset = h.combo(CMB5).data(i) as u8;
+                    self.choose(|s| s.charset = charset);
+                }
+            }
+            (CHX1, BN_CLICKED) => {
+                let on = h.item(CHX1).is_checked();
+                self.choose(|s| s.strike = on);
+            }
+            (CHX2, BN_CLICKED) => {
+                let on = h.item(CHX2).is_checked();
+                self.choose(|s| s.underline = on);
+            }
+            _ => {}
+        }
+    }
+
+    /// The current choice, reading the size as typed.
+    fn current(self) -> LogFontW {
+        if let Some(t) = parse_size(&self.window.item(CMB3).text()) {
+            self.state.borrow_mut().size = t;
+        }
+        let s = self.state.borrow();
+        s.logfont(s.dpi)
+    }
+
+    /// Say what is wrong with what control `id` holds, and go to it.
+    fn refuse(self, what: &[u16], id: u16) {
+        self.window.message(what, &text::lit("Font"), MB_ICONWARNING);
+        self.window.item(id).focus();
+    }
+
+    fn ok(self) {
+        // The face is the current one, which the list's selection and the
+        // face box's CBN_EDITCHANGE set, not the box's text at OK; none is no
+        // face, and TRUE (D759, observed in run 5: text set with WM_SETTEXT
+        // and nothing selected gave an empty lfFaceName; that the selection
+        // and CBN_EDITCHANGE set it is inferred). The size is the size box's
+        // text at OK (observed in run 5).
+        let size = self.window.item(CMB3).text();
+        let (flags, cf, listed, unnamed) = {
+            let s = self.state.borrow();
+            (s.flags, s.cf, s.listed().map(|f| text::of(&f.name)), s.face.is_empty())
+        };
+        if listed.is_none() && !unnamed && flags & CF_FORCEFONTEXIST != 0 {
+            let what = "There is no font with that name.\nChoose a font from the list of fonts.";
+            return self.refuse(&text::lit(what), CMB1);
+        }
+        let (min, max) = (field!(cf, ChooseFontW.size_min).read(), field!(cf, ChooseFontW.size_max).read());
+        let Some(t) = parse_size(&size) else {
+            return self.refuse(&text::lit("Size must be a number."), CMB3);
+        };
+        // In tenths: nSizeMin and nSizeMax are the program's, any int.
+        let (min, max) = (min.saturating_mul(10), max.saturating_mul(10));
+        if flags & CF_LIMITSIZE != 0 && !(min..=max).contains(&t) {
+            let mut m = text::cat(&text::lit("Size must be between "), "", &size_text(min));
+            m = text::cat(&m, " and ", &size_text(max));
+            return self.refuse(&text::cat(&m, " points.", &[]), CMB3);
+        }
+        {
+            let mut s = self.state.borrow_mut();
+            if let Some(name) = listed {
+                s.face = name;
+            }
+            s.size = t;
+        }
+        // Written before the dialog closes, as the hook may look (inferred).
+        self.state.borrow().write_result();
+        self.window.end(true);
+    }
+
+    /// `WM_DRAWITEM` for the sample.
+    fn draw(self, d: &DrawItemStruct) {
+        if d.ctl_id as u16 != STC5 {
+            return;
+        }
+        let dc = HDc::from_wide(nt_types::wide_s(d.hdc));
+        let mut r = d.rc_item;
+        k::FillRect(dc, GuestPtr::of(&mut r), k::GetSysColorBrush(COLOR_BTNFACE));
+        let (lf, color, known) = {
+            let s = self.state.borrow();
+            (s.logfont(dpi(dc)), s.color, s.listed().is_some())
+        };
+        Font::of(lf).within(dc, || {
+            k::SetBkMode(dc, 1);
+            k::SetTextColor(dc, if known { color } else { k::GetSysColor(COLOR_GRAYTEXT) });
+            let sample = text::z(&text::lit("AaBbYyZz"));
+            // DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX.
+            k::DrawTextW(dc, sample.ptr(), -1, GuestPtr::of(&mut r), 0x1 | 0x4 | 0x20 | 0x800);
+        });
+    }
+}
+
+impl Choice {
+    /// The listed face of the current name, if there is one.
+    fn listed(&self) -> Option<&Face> {
+        self.faces.iter().find(|f| eq_fold(&f.name, &self.face))
+    }
+
+    /// The current choice as a `LOGFONT`, at `dpi`.
+    fn logfont(&self, dpi: i32) -> LogFontW {
+        let face = self.listed();
+        let (_, weight, italic) = STYLES[self.style];
+        let effects = self.flags & CF_EFFECTS != 0;
+        let mut lf = LogFontW {
+            height: if self.size == 0 { 0 } else { fm::height_of(self.size, dpi) },
+            weight,
+            italic: u8::from(italic),
+            underline: u8::from(effects && self.underline),
+            strike_out: u8::from(effects && self.strike),
+            char_set: self.charset,
+            // OUT_STROKE_PRECIS, CLIP_STROKE_PRECIS, DRAFT_QUALITY (inferred).
+            out_precision: 3,
+            clip_precision: 2,
+            quality: 1,
+            pitch_and_family: face.map_or(0, |f| f.lf.pitch_and_family),
+            ..LogFontW::default()
+        };
+        name_face(&mut lf, face.map_or(&self.face, |f| &f.name));
+        lf
+    }
+
+    /// Fill the program's `CHOOSEFONT` and `LOGFONT` with the choice.
+    fn write_result(&self) {
+        let cf = self.cf;
+        let lf = self.logfont(self.dpi);
+        LogFont::new(field!(cf, ChooseFontW.log_font).read(), self.ansi).write(&lf);
+        field!(cf, ChooseFontW.point_size).write(self.size);
+        if self.flags & CF_EFFECTS != 0 {
+            field!(cf, ChooseFontW.rgb_colors).write(self.color);
+        }
+        let (style, weight, italic) = STYLES[self.style];
+        let mut ty = SCREEN_FONTTYPE;
+        if weight >= 600 {
+            ty |= BOLD_FONTTYPE;
+            // A face with no bold style of its own is made bold by the font
+            // mapper (D756: Windows set SIMULATED_FONTTYPE for Marlett's Bold,
+            // observed; that it follows from the face is inferred).
+            if styles_lack_bold(&self.face) {
+                ty |= SIMULATED_FONTTYPE;
+            }
+        }
+        if italic {
+            ty |= ITALIC_FONTTYPE;
+        }
+        if weight < 600 && !italic {
+            ty |= REGULAR_FONTTYPE;
+        }
+        // TRUETYPE_FONTTYPE (4) for a TrueType face with a script other than
+        // Symbol (D757: Windows set it for Arial in run 3 and not for Marlett,
+        // a symbol face, in run 2; the rule between them is inferred).
+        if let Some(f) = self.listed()
+            && f.ty & TRUETYPE_FONTTYPE != 0
+            && f.scripts.iter().any(|s| s.0 != SYMBOL_CHARSET)
+        {
+            ty |= TRUETYPE_FONTTYPE as u16;
+        }
+        field!(cf, ChooseFontW.font_type).write(ty);
+        if self.flags & CF_USESTYLE != 0 {
+            // LF_FACESIZE units (doc).
+            Text::new(field!(cf, ChooseFontW.style).read(), self.ansi).write(32, &text::lit(style));
+        }
+    }
+}
+
+/// Make `lf` name `face`, cut to what it holds.
+fn name_face(lf: &mut LogFontW, face: &[u16]) {
+    let n = face.len().min(31);
+    lf.face_name[..n].copy_from_slice(&face[..n]);
 }
 
 /// Whether face `face` is installed with no bold style (its styles
 /// enumerated, none of weight 600 or more).
 fn styles_lack_bold(face: &[u16]) -> bool {
     let mut lf = LogFontW { char_set: DEFAULT_CHARSET, ..LogFontW::default() };
-    let n = face.len().min(31);
-    lf.face_name[..n].copy_from_slice(&face[..n]);
-    // (any style seen, a bold one seen)
-    let seen = (Cell::new(false), Cell::new(false));
-    let dc = k::GetDC(0);
-    let proc_ = bold_proc as extern "system" fn(nt_types::Ptr, nt_types::Ptr, u32, nt_types::SPtr) -> i32;
-    k::EnumFontFamiliesExW(dc, GuestPtr::of(&mut lf).addr(), proc_ as usize as u64, &seen as *const _ as u64, 0);
-    k::ReleaseDC(0, dc);
-    seen.0.get() && !seen.1.get()
-}
-
-extern "system" fn bold_proc(elf: Ptr, _ntm: Ptr, _ty: u32, lp: SPtr) -> i32 {
-    let elf = nt_types::wide(elf);
-    let _ntm = nt_types::wide(_ntm);
-    let lp = nt_types::wide_s(lp);
-    let seen = ptr::leaked::<(Cell<bool>, Cell<bool>)>(lp);
-    seen.0.set(true);
-    let lf = field!(GuestPtr::<EnumLogFontExW>::new(elf), EnumLogFontExW.elf_log_font).read();
-    if lf.weight >= 600 {
-        seen.1.set(true);
-        return 0;
-    }
-    1
-}
-
-/// `WM_DRAWITEM` for the sample.
-fn draw(c: &St, lp: u64) {
-    let d = GuestPtr::<DrawItemStruct>::new(lp).read();
-    if d.ctl_id as u16 != STC5 {
-        return;
-    }
-    let dc = d.hdc;
-    let mut r = d.rc_item;
-    let rp = GuestPtr::of(&mut r).addr();
-    k::FillRect(nt_types::wide(dc), rp, k::GetSysColorBrush(COLOR_BTNFACE));
-    let (mut lf, color, known) = {
-        let b = c.borrow();
-        let dpi = k::GetDeviceCaps(nt_types::wide(dc), LOGPIXELSY).max(1);
-        (logfont(&b, dpi), b.color, b.faces.iter().any(|f| eq_fold(&f.name, &b.face)))
-    };
-    let font = k::CreateFontIndirectW(GuestPtr::of(&mut lf).addr());
-    let old = k::SelectObject(nt_types::wide(dc), font);
-    k::SetBkMode(nt_types::wide(dc), 1);
-    k::SetTextColor(nt_types::wide(dc), if known { color } else { k::GetSysColor(COLOR_GRAYTEXT) });
-    let z = text::z(&text::lit("AaBbYyZz"));
-    // DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX.
-    k::DrawTextW(nt_types::wide(dc), text::addr(&z), -1, rp, 0x1 | 0x4 | 0x20 | 0x800);
-    k::SelectObject(nt_types::wide(dc), old);
-    k::DeleteObject(font);
+    name_face(&mut lf, face);
+    let (mut any, mut bold) = (false, false);
+    each_font(lf, |font, _| {
+        any = true;
+        bold = field!(font, EnumLogFontExW.elf_log_font).read().weight >= 600;
+        !bold
+    });
+    any && !bold
 }

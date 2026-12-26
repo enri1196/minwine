@@ -11,14 +11,17 @@ use core::cell::Cell;
 
 use commdlg::{err, filter, name, result};
 use guest_common::field;
+use guest_common::message::{LParam, WParam};
 use nt_types::abi::{NmHdr, OfNotifyW, OpenFileNameW};
 
 use crate::file::{self, Event, Host, Outcome};
+use crate::handle::{HModule, Hwnd};
 use crate::imports as k;
+use crate::modal::{DlgProc, WM_NOTIFY};
 use crate::ptr::{self, GuestPtr};
-use crate::text::{self, W};
+use crate::text::{self, Text, W};
 use crate::tpl::{self, Tpl};
-use nt_types::Ptr;
+use crate::window::Dialog;
 
 // OFN_* (commdlg.h).
 const OFN_READONLY: u32 = 0x1;
@@ -60,57 +63,40 @@ pub const CDM_SETCONTROLTEXT: u32 = 0x468;
 pub const CDM_HIDECONTROL: u32 = 0x469;
 pub const CDM_SETDEFEXT: u32 = 0x46A;
 
-/// The longest filter block or initial name read (units; inferred bound).
-const MAX_READ: usize = 1 << 16;
-
 /// One flat call: the program's structure and how to read and write it,
 /// on the calling function's stack for the dialog's life.
 pub struct Call {
-    pub ofn: u64,
+    ofn: GuestPtr<OpenFileNameW>,
     pub ansi: bool,
-    pub hook: u64,
+    hook: Option<DlgProc>,
     /// The caller's default extension (for `OFN_EXTENSIONDIFFERENT`).
-    pub def_ext: Option<W>,
+    def_ext: Option<W>,
     /// The hook's child dialog.
-    pub child: Cell<u64>,
+    child: Cell<Hwnd>,
 }
-
-fn call_of<'a>(call: u64) -> &'a Call {
-    ptr::leaked::<Call>(call)
-}
-
-pub fn is_ansi(call: u64) -> bool {
-    call_of(call).ansi
-}
-
-type Ofn = GuestPtr<OpenFileNameW>;
 
 /// `BOOL GetOpenFileNameW(LPOPENFILENAMEW)`.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetOpenFileNameW(p: Ptr) -> u32 {
-    let p = nt_types::wide(p);
-    run(p, false, false)
+pub extern "system" fn GetOpenFileNameW(ofn: GuestPtr<OpenFileNameW>) -> u32 {
+    run(ofn, false, false)
 }
 
 /// `BOOL GetSaveFileNameW(LPOPENFILENAMEW)`.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetSaveFileNameW(p: Ptr) -> u32 {
-    let p = nt_types::wide(p);
-    run(p, true, false)
+pub extern "system" fn GetSaveFileNameW(ofn: GuestPtr<OpenFileNameW>) -> u32 {
+    run(ofn, true, false)
 }
 
 /// `BOOL GetOpenFileNameA(LPOPENFILENAMEA)`.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetOpenFileNameA(p: Ptr) -> u32 {
-    let p = nt_types::wide(p);
-    run(p, false, true)
+pub extern "system" fn GetOpenFileNameA(ofn: GuestPtr<OpenFileNameW>) -> u32 {
+    run(ofn, false, true)
 }
 
 /// `BOOL GetSaveFileNameA(LPOPENFILENAMEA)`.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetSaveFileNameA(p: Ptr) -> u32 {
-    let p = nt_types::wide(p);
-    run(p, true, true)
+pub extern "system" fn GetSaveFileNameA(ofn: GuestPtr<OpenFileNameW>) -> u32 {
+    run(ofn, true, true)
 }
 
 fn fail(e: u32) -> u32 {
@@ -118,60 +104,29 @@ fn fail(e: u32) -> u32 {
     0
 }
 
-/// A string member, W or A.
-fn string(p: u64, ansi: bool) -> W {
-    if ansi { text::read_a(p) } else { text::read(p) }
-}
-
-/// A filter block, W or A, as UTF-16 with its NULs.
-fn block(p: u64, ansi: bool) -> W {
-    if p == 0 {
-        return text::new();
-    }
-    if !ansi {
-        return text::read_block(p, MAX_READ);
-    }
-    // The bytes up to the double NUL (an empty first string ends it).
-    let mut n = 0usize;
-    let mut prev_nul = false;
-    while n < MAX_READ {
-        let b = GuestPtr::<u8>::new(p).add(n).read();
-        n += 1;
-        if b == 0 {
-            if prev_nul || n == 1 {
-                break;
-            }
-            prev_nul = true;
-        } else {
-            prev_nul = false;
-        }
-    }
-    text::from_a(p, n)
-}
-
-fn run(p: u64, save: bool, ansi: bool) -> u32 {
-    if p == 0 {
+fn run(o: GuestPtr<OpenFileNameW>, save: bool, ansi: bool) -> u32 {
+    if o.is_null() {
         return fail(err::CDERR_INITIALIZATION);
     }
-    let o = Ofn::new(p);
     let size = field!(o, OpenFileNameW.struct_size).read();
     if size != SIZE && size != SIZE_400 {
         return fail(err::CDERR_STRUCTSIZE);
     }
     let flags = field!(o, OpenFileNameW.flags).read();
-    let (buf, max) = (field!(o, OpenFileNameW.file).read(), field!(o, OpenFileNameW.max_file).read() as usize);
+    let buf = Text::new(field!(o, OpenFileNameW.file).read(), ansi);
+    let max = field!(o, OpenFileNameW.max_file).read() as usize;
     // A NULL lpstrFile still shows the dialog (D756, observed: Cancel
     // gives FALSE and no error); a buffer of no units is refused
     // (inferred).
-    if buf != 0 && max == 0 {
+    if !buf.is_null() && max == 0 {
         return fail(err::CDERR_INITIALIZATION);
     }
     if flags & (OFN_ENABLETEMPLATE | OFN_ENABLETEMPLATEHANDLE) != 0 {
         crate::not_built(0x1, b"GetOpenFileName/GetSaveFileName: OFN_ENABLETEMPLATE(HANDLE)");
         return fail(err::CDERR_INITIALIZATION);
     }
-    let hook = if flags & OFN_ENABLEHOOK != 0 { field!(o, OpenFileNameW.hook).read() } else { 0 };
-    if hook != 0 && flags & OFN_EXPLORER == 0 {
+    let hook = if flags & OFN_ENABLEHOOK != 0 { DlgProc::given(field!(o, OpenFileNameW.hook).read()) } else { None };
+    if hook.is_some() && flags & OFN_EXPLORER == 0 {
         crate::not_built(0x2, b"GetOpenFileName/GetSaveFileName: an old-style hook (no OFN_EXPLORER)");
         return fail(err::CDERR_INITIALIZATION);
     }
@@ -189,27 +144,20 @@ fn run(p: u64, save: bool, ansi: bool) -> u32 {
 
     // The initial name: a name the buffer holds (with a folder, the folder
     // is where the dialog starts).
-    let initial = if buf == 0 {
-        text::new()
-    } else if ansi {
-        let n = (0..max).find(|&i| GuestPtr::<u8>::new(nt_types::wide(buf)).add(i).read() == 0).unwrap_or(max);
-        text::from_a(nt_types::wide(buf), n)
-    } else {
-        text::read_max(nt_types::wide(buf), max)
-    };
+    let initial = buf.read_max(max);
     if name::has_invalid(&initial) {
         return fail(err::FNERR_INVALIDFILENAME);
     }
     let mut spec = file::Spec::new(save);
-    spec.owner = nt_types::wide(field!(o, OpenFileNameW.owner).read());
-    spec.title = string(nt_types::wide(field!(o, OpenFileNameW.title).read()), ansi);
-    let blk = block(nt_types::wide(field!(o, OpenFileNameW.filter).read()), ansi);
+    spec.owner = Hwnd::new(field!(o, OpenFileNameW.owner).read());
+    spec.title = Text::new(field!(o, OpenFileNameW.title).read(), ansi).read();
+    let blk = Text::new(field!(o, OpenFileNameW.filter).read(), ansi).read_block();
     for (d, pat) in filter::Filters::new(&blk).iter() {
         spec.filters.push((text::of(d), text::of(pat)));
     }
     let index = field!(o, OpenFileNameW.filter_index).read() as usize;
     spec.filter = index.saturating_sub(1).min(spec.filters.len().saturating_sub(1));
-    let dir = string(nt_types::wide(field!(o, OpenFileNameW.initial_dir).read()), ansi);
+    let dir = Text::new(field!(o, OpenFileNameW.initial_dir).read(), ansi).read();
     let has_folder = initial.iter().any(|&c| c == u16::from(b'\\') || c == u16::from(b'/'));
     if has_folder && name::root_len(&initial) > 0 {
         spec.folder = text::of(name::parent(&initial));
@@ -227,11 +175,8 @@ fn run(p: u64, save: bool, ansi: bool) -> u32 {
     if !spec.folder.is_empty() && !file::is_dir(&spec.folder) {
         spec.folder.clear();
     }
-    let def = field!(o, OpenFileNameW.def_ext).read();
-    let def_ext = (def != 0).then(|| {
-        let e = string(nt_types::wide(def), ansi);
-        e.strip_prefix(&[u16::from(b'.')]).map_or(e.clone(), text::of)
-    });
+    let def = Text::new(field!(o, OpenFileNameW.def_ext).read(), ansi);
+    let def_ext = (!def.is_null()).then(|| file::undotted(def.read()));
     spec.def_ext = def_ext.clone();
     let map = [
         (OFN_ALLOWMULTISELECT | OFN_EXPLORER, file::MULTI),
@@ -250,16 +195,15 @@ fn run(p: u64, save: bool, ansi: bool) -> u32 {
             spec.opts |= e;
         }
     }
-    let call = Call { ofn: p, ansi, hook: nt_types::wide(hook), def_ext, child: Cell::new(0) };
-    spec.host = Host::Ofn(&call as *const Call as u64);
-    let ended = file::run(spec);
+    let call = Call { ofn: o, ansi, hook, def_ext, child: Cell::new(Hwnd::NULL) };
+    let ended = file::run(spec, Host::Ofn(&call));
     if ended.failed {
         return fail(err::CDERR_DIALOGFAILURE);
     }
     let Some(outcome) = ended.outcome else {
         return fail(0);
     };
-    if let Err(e) = write_back(&call, &outcome) {
+    if let Err(e) = call.write_back(&outcome) {
         // Too small a buffer: TRUE, with FNERR_BUFFERTOOSMALL and the size
         // needed in the buffer (D756, observed for one file).
         crate::set_error(e);
@@ -268,192 +212,170 @@ fn run(p: u64, save: bool, ansi: bool) -> u32 {
     // The open dialog always moves the current directory (Learn:
     // OFN_NOCHANGEDIR is ineffective for it); a save unless told not to.
     if !save || flags & OFN_NOCHANGEDIR == 0 {
-        let z = text::z(&outcome.folder);
-        k::SetCurrentDirectoryW(text::addr(&z));
+        k::SetCurrentDirectoryW(text::z(&outcome.folder).ptr());
     }
     crate::set_error(0);
     1
 }
 
-/// Write the choice into the program's structure: `lpstrFile` (a path, or
-/// the folder and names of a multiple selection), the offsets,
-/// `lpstrFileTitle`, `nFilterIndex` and the flags. `FNERR_BUFFERTOOSMALL`
-/// (with the size needed in the buffer's first two bytes) when it does
-/// not fit.
-///
-/// A NULL `lpstrFile` gets nothing, the other members are written
-/// (inferred, D756: the least harm, the case observes OK's answer).
-fn write_back(call: &Call, out: &Outcome) -> Result<(), u32> {
-    let o = Ofn::new(call.ofn);
-    let (buf, max) = (field!(o, OpenFileNameW.file).read(), field!(o, OpenFileNameW.max_file).read() as usize);
-    let multi = out.paths.len() > 1;
-    // Under OFN_ALLOWMULTISELECT the result ends with two NULs, one file
-    // chosen too: programs that parse a multiple selection read the unit
-    // after the first NUL (inferred; the case observes it).
-    let double_nul = field!(o, OpenFileNameW.flags).read() & OFN_ALLOWMULTISELECT != 0;
-    // The units to write, NULs included.
-    let mut units = text::new();
-    let (mut file_off, mut ext_off);
-    if multi {
-        units.extend_from_slice(&out.folder);
-        units.push(0);
-        for p in out.paths.iter() {
-            units.extend_from_slice(name::file_name(p));
+impl Call {
+    /// Write the choice into the program's structure: `lpstrFile` (a path, or
+    /// the folder and names of a multiple selection), the offsets,
+    /// `lpstrFileTitle`, `nFilterIndex` and the flags. `FNERR_BUFFERTOOSMALL`
+    /// (with the size needed in the buffer's first two bytes) when it does
+    /// not fit.
+    ///
+    /// A NULL `lpstrFile` gets nothing, the other members are written
+    /// (inferred, D756: the least harm, the case observes OK's answer).
+    fn write_back(&self, out: &Outcome) -> Result<(), u32> {
+        let o = self.ofn;
+        let buf = Text::new(field!(o, OpenFileNameW.file).read(), self.ansi);
+        let max = field!(o, OpenFileNameW.max_file).read() as usize;
+        let multi = out.paths.len() > 1;
+        // Under OFN_ALLOWMULTISELECT the result ends with two NULs, one file
+        // chosen too: programs that parse a multiple selection read the unit
+        // after the first NUL (inferred; the case observes it).
+        let double_nul = field!(o, OpenFileNameW.flags).read() & OFN_ALLOWMULTISELECT != 0;
+        // The units to write, NULs included.
+        let mut units = text::new();
+        let (file_off, ext_off);
+        if multi {
+            units.extend_from_slice(&out.folder);
             units.push(0);
-        }
-        units.push(0);
-        file_off = result::multi_offset(&out.folder);
-        ext_off = 0;
-    } else {
-        let p = &out.paths[0];
-        units.extend_from_slice(p);
-        units.push(0);
-        if double_nul {
+            for p in out.paths.iter() {
+                units.extend_from_slice(name::file_name(p));
+                units.push(0);
+            }
             units.push(0);
-        }
-        (file_off, ext_off) = result::offsets(p);
-    }
-    let bytes = call.ansi.then(|| text::to_a(&units));
-    let needed = bytes.as_ref().map_or(units.len(), |b| b.len());
-    if buf == 0 {
-        // Nothing to write the names into.
-    } else if let Some(n) = result::too_small(needed, max) {
-        if max >= 1 {
-            if call.ansi && max < 2 {
-                ptr::write_u8(nt_types::wide(buf), n as u8);
-            } else {
-                ptr::write_u16(nt_types::wide(buf), n);
-            }
-        }
-        return Err(err::FNERR_BUFFERTOOSMALL);
-    }
-    match &bytes {
-        Some(b) => {
-            if buf != 0 {
-                ptr::write_bytes(GuestPtr::new(nt_types::wide(buf)), b);
-            }
-            // The offsets in bytes: the lengths of the prefixes.
-            let count = |u: &[u16]| text::to_a(u).len() as u16;
-            if multi {
-                file_off = count(&units[..usize::from(file_off)]);
-            } else {
-                let p = &out.paths[0];
-                let ext = ext_off;
-                file_off = count(&p[..usize::from(file_off)]);
-                ext_off = if ext == 0 { 0 } else { count(&p[..usize::from(ext)]) };
-            }
-        }
-        None if buf == 0 => {}
-        None => {
-            let s = ptr::GuestSlice::<u16>::new(GuestPtr::new(nt_types::wide(buf)), units.len());
-            for (i, &c) in units.iter().enumerate() {
-                s.set(i, c);
-            }
-        }
-    }
-    field!(o, OpenFileNameW.file_offset).write(file_off);
-    field!(o, OpenFileNameW.file_extension).write(ext_off);
-    let title = field!(o, OpenFileNameW.file_title).read();
-    let title_max = field!(o, OpenFileNameW.max_file_title).read() as usize;
-    if title != 0 && !multi {
-        let n = name::file_name(&out.paths[0]);
-        if call.ansi {
-            let _ = text::write_a(nt_types::wide(title), title_max, n);
+            (file_off, ext_off) = (result::multi_offset(&out.folder), 0);
         } else {
-            let _ = text::write(nt_types::wide(title), title_max, n);
-        }
-    }
-    field!(o, OpenFileNameW.filter_index).write(out.filter as u32 + 1);
-    let mut flags = field!(o, OpenFileNameW.flags).read() & !(OFN_READONLY | OFN_EXTENSIONDIFFERENT);
-    if out.readonly {
-        flags |= OFN_READONLY;
-    }
-    if let Some(def) = &call.def_ext
-        && !multi
-    {
-        let ext = name::extension(&out.paths[0]).unwrap_or(&[]);
-        if !commdlg::eq_fold(ext, def) {
-            flags |= OFN_EXTENSIONDIFFERENT;
-        }
-    }
-    field!(o, OpenFileNameW.flags).write(flags);
-    Ok(())
-}
-
-// ------------------------------------------------------------ the hook
-
-/// Make the Explorer-style hook's child dialog in file dialog `h` (D753
-/// §3): an empty template whose procedure is the program's hook, which
-/// gets `WM_INITDIALOG` with the `OPENFILENAME`. 0 without a hook.
-pub fn make_hook(call: u64, h: u64) -> u64 {
-    let c = call_of(call);
-    if c.hook == 0 {
-        return 0;
-    }
-    let t = Tpl::new(tpl::CHILD_DIALOG, 0, 0, &[]);
-    let child = k::CreateDialogIndirectParamW(0, t.addr(), h, c.hook, c.ofn);
-    c.child.set(child);
-    child
-}
-
-/// Send `code` to the hook as `WM_NOTIFY` with an `OFNOTIFY`; its
-/// `DWLP_MSGRESULT`.
-fn cdn(c: &Call, h: u64, code: u32) -> u64 {
-    let child = c.child.get();
-    if child == 0 {
-        return 0;
-    }
-    let mut n = OfNotifyW {
-        hdr: NmHdr { hwnd_from: nt_types::narrow(h), id_from: 0, code, _pad0: Default::default() },
-        ofn: nt_types::narrow(c.ofn),
-        file: 0,
-    };
-    let np = GuestPtr::of(&mut n);
-    k::SetWindowLongPtrW(child, file::DWLP_MSGRESULT, 0);
-    let r = k::SendMessageW(child, file::WM_NOTIFY, 0, np.addr());
-    let m = k::GetWindowLongPtrW(child, file::DWLP_MSGRESULT);
-    if m != 0 { m } else { r & u64::from(code == CDN_FILEOK) }
-}
-
-/// The engine's event, as the flat call's host.
-pub fn notify(call: u64, h: u64, e: Event) -> u32 {
-    let c = call_of(call);
-    match e {
-        Event::InitDone => {
-            cdn(c, h, CDN_INITDONE);
-            0
-        }
-        Event::FolderChange => {
-            cdn(c, h, CDN_FOLDERCHANGE);
-            0
-        }
-        Event::SelChange => {
-            cdn(c, h, CDN_SELCHANGE);
-            0
-        }
-        Event::TypeChange(i) => {
-            field!(Ofn::new(c.ofn), OpenFileNameW.filter_index).write(i as u32 + 1);
-            cdn(c, h, CDN_TYPECHANGE);
-            0
-        }
-        Event::FileOk(o) => {
-            if c.child.get() == 0 {
-                return 0;
+            let p = &out.paths[0];
+            units.extend_from_slice(p);
+            units.push(0);
+            if double_nul {
+                units.push(0);
             }
-            // Learn: lpstrFile holds the choice when CDN_FILEOK arrives.
-            let _ = write_back(c, o);
-            u32::from(cdn(c, h, CDN_FILEOK) != 0)
+            (file_off, ext_off) = result::offsets(p);
         }
-        Event::Help => {
-            cdn(c, h, CDN_HELP);
-            let owner = field!(Ofn::new(c.ofn), OpenFileNameW.owner).read();
-            let name = text::z(&text::lit("commdlg_help"));
-            let msg = k::RegisterWindowMessageW(text::addr(&name));
-            if owner != 0 && msg != 0 {
-                k::SendMessageW(nt_types::wide(owner), msg, h, c.ofn);
+        // The length of the first `n` units as the program counts it: in bytes
+        // in the A structure.
+        let count = |n: u16| if self.ansi { text::to_a(&units[..usize::from(n)]).len() as u16 } else { n };
+        if !buf.is_null() {
+            self.write_file(buf, max, &units)?;
+        }
+        field!(o, OpenFileNameW.file_offset).write(count(file_off));
+        field!(o, OpenFileNameW.file_extension).write(count(ext_off));
+        let title = Text::new(field!(o, OpenFileNameW.file_title).read(), self.ansi);
+        let title_max = field!(o, OpenFileNameW.max_file_title).read() as usize;
+        if !title.is_null() && !multi {
+            let _ = title.write(title_max, name::file_name(&out.paths[0]));
+        }
+        field!(o, OpenFileNameW.filter_index).write(out.filter as u32 + 1);
+        let mut flags = field!(o, OpenFileNameW.flags).read() & !(OFN_READONLY | OFN_EXTENSIONDIFFERENT);
+        if out.readonly {
+            flags |= OFN_READONLY;
+        }
+        if let Some(def) = &self.def_ext
+            && !multi
+        {
+            let ext = name::extension(&out.paths[0]).unwrap_or(&[]);
+            if !commdlg::eq_fold(ext, def) {
+                flags |= OFN_EXTENSIONDIFFERENT;
             }
-            0
         }
-        _ => 0,
+        field!(o, OpenFileNameW.flags).write(flags);
+        Ok(())
+    }
+
+    /// Write `units`, whose NULs are its own, into the `max` units (or bytes)
+    /// of `lpstrFile`, or the size needed if they do not fit.
+    fn write_file(&self, buf: Text, max: usize, units: &[u16]) -> Result<(), u32> {
+        let check = |needed: usize, small: &dyn Fn(u16)| match result::too_small(needed, max) {
+            None => Ok(()),
+            Some(n) => {
+                if max >= 1 {
+                    small(n);
+                }
+                Err(err::FNERR_BUFFERTOOSMALL)
+            }
+        };
+        match buf {
+            Text::W(p) => {
+                check(units.len(), &|n| p.write(n))?;
+                text::write_units(p, units);
+            }
+            Text::A(p) => {
+                let bytes = text::to_a(units);
+                check(bytes.len(), &|n| if max < 2 { p.write(n as u8) } else { p.cast::<u16>().write(n) })?;
+                ptr::write_bytes(p, &bytes);
+            }
+        }
+        Ok(())
+    }
+
+    // -------------------------------------------------------- the hook
+
+    /// Make the Explorer-style hook's child dialog in file dialog `parent`
+    /// (D753 §3): an empty template whose procedure is the program's hook,
+    /// which gets `WM_INITDIALOG` with the `OPENFILENAME`. Nothing without a
+    /// hook.
+    pub fn make_hook(&self, parent: Dialog) {
+        let Some(hook) = self.hook else { return };
+        let t = Tpl::new(tpl::CHILD_DIALOG, 0, 0, &[]);
+        let ofn = LParam::at(self.ofn);
+        self.child.set(k::CreateDialogIndirectParamW(HModule::NULL, t.ptr(), parent.hwnd(), hook, ofn));
+    }
+
+    /// Send `code` to the hook as `WM_NOTIFY` with an `OFNOTIFY`; whether it
+    /// answered `CDN_FILEOK` with a refusal, or any of them with a
+    /// `DWLP_MSGRESULT`.
+    fn cdn(&self, dialog: Dialog, code: u32) -> bool {
+        let child = self.child.get();
+        if child.is_null() {
+            return false;
+        }
+        let from = dialog.hwnd().raw();
+        let mut n = OfNotifyW {
+            hdr: NmHdr { hwnd_from: from, id_from: 0, code, _pad0: Default::default() },
+            ofn: self.ofn.arg(),
+            file: 0,
+        };
+        k::SetWindowLongPtrW(child, file::DWLP_MSGRESULT, 0);
+        let r = k::SendMessageW(child, WM_NOTIFY, WParam::ZERO, LParam::at(GuestPtr::of(&mut n)));
+        k::GetWindowLongPtrW(child, file::DWLP_MSGRESULT) != 0 || (code == CDN_FILEOK && r & 1 != 0)
+    }
+
+    /// The engine's event, as the flat call's host.
+    pub fn notify(&self, dialog: Dialog, e: Event) -> u32 {
+        match e {
+            Event::InitDone => {
+                self.cdn(dialog, CDN_INITDONE);
+            }
+            Event::FolderChange => {
+                self.cdn(dialog, CDN_FOLDERCHANGE);
+            }
+            Event::SelChange => {
+                self.cdn(dialog, CDN_SELCHANGE);
+            }
+            Event::TypeChange(i) => {
+                field!(self.ofn, OpenFileNameW.filter_index).write(i as u32 + 1);
+                self.cdn(dialog, CDN_TYPECHANGE);
+            }
+            Event::FileOk(o) => {
+                if self.child.get().is_null() {
+                    return 0;
+                }
+                // Learn: lpstrFile holds the choice when CDN_FILEOK arrives.
+                let _ = self.write_back(o);
+                return u32::from(self.cdn(dialog, CDN_FILEOK));
+            }
+            Event::Help => {
+                self.cdn(dialog, CDN_HELP);
+                let owner = Hwnd::new(field!(self.ofn, OpenFileNameW.owner).read());
+                dialog.ask_help(owner, LParam::at(self.ofn));
+            }
+            _ => {}
+        }
+        0
     }
 }

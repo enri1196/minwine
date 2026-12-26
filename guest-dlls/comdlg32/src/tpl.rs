@@ -6,10 +6,10 @@ use alloc::vec::Vec;
 use core::mem::size_of;
 
 use guest_common::field;
-use nt_types::abi::NonClientMetricsW;
+use nt_types::abi::{DlgTemplate, NonClientMetricsW};
 
 use crate::imports::{self as k, ProcessHeap};
-use crate::ptr::GuestPtr;
+use crate::ptr::{GuestPtr, start_of};
 
 /// The predefined classes' atoms.
 pub const BUTTON: u16 = 0x80;
@@ -120,8 +120,8 @@ impl Tpl {
 
     /// The template's address (comdlg32's heap block, valid while `self`
     /// lives).
-    pub fn addr(&self) -> u64 {
-        self.u.as_ptr() as u64
+    pub fn ptr(&self) -> GuestPtr<DlgTemplate> {
+        start_of(&self.u).cast()
     }
 }
 
@@ -132,7 +132,7 @@ fn message_face() -> [u16; 33] {
     let np = GuestPtr::of(&mut ncm);
     let mut face = [0u16; 33];
     // SPI_GETNONCLIENTMETRICS.
-    if k::SystemParametersInfoW(0x29, size_of::<NonClientMetricsW>() as u32, np.addr(), 0) != 0 {
+    if k::SystemParametersInfoW(0x29, size_of::<NonClientMetricsW>() as u32, np, 0) != 0 {
         face[..32].copy_from_slice(&field!(np, NonClientMetricsW.message_font).read().face_name);
         if face[0] != 0 {
             return face;

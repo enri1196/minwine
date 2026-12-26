@@ -19,9 +19,11 @@ use crate::ptr::{Arg32, Arg64, GuestFn, GuestPtr};
 
 mod audio;
 mod mf;
+mod shell;
 mod xaudio2;
 pub use audio::*;
 pub use mf::*;
+pub use shell::*;
 pub use xaudio2::*;
 
 /// A GUID in its in-memory byte order.

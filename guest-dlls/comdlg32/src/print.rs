@@ -7,9 +7,9 @@ use commdlg::err;
 use guest_common::field;
 use nt_types::abi::{PrintDlgExW, PrintDlgW};
 
+use crate::handle::HGlobal;
 use crate::imports as k;
-use crate::ptr::{self, GuestPtr};
-use nt_types::Ptr;
+use crate::ptr::GuestPtr;
 
 const PD_RETURNDEFAULT: u32 = 0x400;
 const PRINTER_ENUM_LOCAL: u32 = 0x2;
@@ -22,18 +22,19 @@ const E_INVALIDARG: u32 = 0x8007_0057;
 /// Whether winspool knows a printer: a default one, or any listed.
 fn any_printer() -> bool {
     let mut size = 0u32;
-    if k::GetDefaultPrinterW(0, ptr::addr_of(&mut size)) != 0 || size != 0 {
+    if k::GetDefaultPrinterW(GuestPtr::null(), GuestPtr::of(&mut size)) != 0 || size != 0 {
         return true;
     }
     let (mut needed, mut count) = (0u32, 0u32);
     let flags = PRINTER_ENUM_LOCAL | PRINTER_ENUM_CONNECTIONS;
-    k::EnumPrintersW(flags, 0, 2, 0, 0, ptr::addr_of(&mut needed), ptr::addr_of(&mut count));
+    let (machine, buffer) = (GuestPtr::null(), GuestPtr::null());
+    k::EnumPrintersW(flags, machine, 2, buffer, 0, GuestPtr::of(&mut needed), GuestPtr::of(&mut count));
     count != 0 || needed != 0
 }
 
 /// The common checks and the answer: the error to report.
-fn check(flags: u32, dev_mode: u64, dev_names: u64) -> u32 {
-    if flags & PD_RETURNDEFAULT != 0 && (dev_mode != 0 || dev_names != 0) {
+fn check(flags: u32, dev_mode: HGlobal, dev_names: HGlobal) -> u32 {
+    if flags & PD_RETURNDEFAULT != 0 && !(dev_mode.is_null() && dev_names.is_null()) {
         return err::PDERR_RETDEFFAILURE;
     }
     if !any_printer() {
@@ -44,20 +45,19 @@ fn check(flags: u32, dev_mode: u64, dev_names: u64) -> u32 {
     err::CDERR_INITIALIZATION
 }
 
-fn print_dlg(p: u64) -> u32 {
-    if p == 0 {
+fn print_dlg(pd: GuestPtr<PrintDlgW>) -> u32 {
+    if pd.is_null() {
         crate::set_error(err::CDERR_INITIALIZATION);
         return 0;
     }
-    let pd = GuestPtr::<PrintDlgW>::new(p);
     if field!(pd, PrintDlgW.struct_size).read() != core::mem::size_of::<PrintDlgW>() as u32 {
         crate::set_error(err::CDERR_STRUCTSIZE);
         return 0;
     }
     let e = check(
         field!(pd, PrintDlgW.flags).read(),
-        nt_types::wide(field!(pd, PrintDlgW.dev_mode).read()),
-        nt_types::wide(field!(pd, PrintDlgW.dev_names).read()),
+        HGlobal::from_wide(nt_types::wide(field!(pd, PrintDlgW.dev_mode).read())),
+        HGlobal::from_wide(nt_types::wide(field!(pd, PrintDlgW.dev_names).read())),
     );
     crate::set_error(e);
     0
@@ -66,16 +66,14 @@ fn print_dlg(p: u64) -> u32 {
 /// `BOOL PrintDlgW(LPPRINTDLGW)`: FALSE with `PDERR_NODEFAULTPRN`, with
 /// or without `PD_RETURNDEFAULT` (D753 §8).
 #[unsafe(no_mangle)]
-pub extern "system" fn PrintDlgW(p: Ptr) -> u32 {
-    let p = nt_types::wide(p);
-    print_dlg(p)
+pub extern "system" fn PrintDlgW(pd: GuestPtr<PrintDlgW>) -> u32 {
+    print_dlg(pd)
 }
 
 /// `BOOL PrintDlgA(LPPRINTDLGA)`: as `PrintDlgW` (the same layout).
 #[unsafe(no_mangle)]
-pub extern "system" fn PrintDlgA(p: Ptr) -> u32 {
-    let p = nt_types::wide(p);
-    print_dlg(p)
+pub extern "system" fn PrintDlgA(pd: GuestPtr<PrintDlgW>) -> u32 {
+    print_dlg(pd)
 }
 
 /// `HRESULT PrintDlgExW(LPPRINTDLGEXW)`: `E_FAIL` with
@@ -83,21 +81,19 @@ pub extern "system" fn PrintDlgA(p: Ptr) -> u32 {
 /// a wrong size is `E_INVALIDARG` (D753 §8). NULL faults, as on Windows
 /// (D756, observed).
 #[unsafe(no_mangle)]
-pub extern "system" fn PrintDlgExW(p: Ptr) -> u32 {
-    let p = nt_types::wide(p);
-    if p == 0 {
+pub extern "system" fn PrintDlgExW(pd: GuestPtr<PrintDlgExW>) -> u32 {
+    if pd.is_null() {
         crate::fault();
         return E_POINTER;
     }
-    let pd = GuestPtr::<PrintDlgExW>::new(p);
     if field!(pd, PrintDlgExW.struct_size).read() != core::mem::size_of::<PrintDlgExW>() as u32 {
         crate::set_error(err::CDERR_STRUCTSIZE);
         return E_INVALIDARG;
     }
     let e = check(
         field!(pd, PrintDlgExW.flags).read(),
-        nt_types::wide(field!(pd, PrintDlgExW.dev_mode).read()),
-        nt_types::wide(field!(pd, PrintDlgExW.dev_names).read()),
+        HGlobal::from_wide(nt_types::wide(field!(pd, PrintDlgExW.dev_mode).read())),
+        HGlobal::from_wide(nt_types::wide(field!(pd, PrintDlgExW.dev_names).read())),
     );
     crate::set_error(e);
     if e == err::PDERR_RETDEFFAILURE { E_INVALIDARG } else { E_FAIL }

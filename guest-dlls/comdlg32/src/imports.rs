@@ -3,7 +3,7 @@
 //! libraries guest-build generates from their `exports.def` (D753 §2).
 //!
 //! Each import gets a safe wrapper of the same name: the arguments are
-//! integers and guest pointers (numbers). On a host `cargo check` there is
+//! integers, handles and guest pointers. On a host `cargo check` there is
 //! nothing to link, so the wrappers are compiled to a fail-fast there.
 
 guest_common::imports! { "minwine_ntdll", raw_ntdll;
@@ -13,102 +13,124 @@ guest_common::imports! { "minwine_ntdll", raw_ntdll;
 }
 
 guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
-    fn FindFirstFileW(name: Ptr, data: Ptr) -> u64;
-    fn FindNextFileW(h: SPtr, data: Ptr) -> u32;
-    fn FindClose(h: SPtr) -> u32;
-    fn GetFileAttributesW(name: Ptr) -> u32;
-    fn CreateDirectoryW(name: Ptr, security: Ptr) -> u32;
-    fn LoadLibraryExW(name: Ptr, file: SPtr, flags: u32) -> u64;
-    fn GetProcAddress(module: Ptr, name: Ptr) -> u64;
-    fn GetCurrentDirectoryW(len: u32, buf: Ptr) -> u32;
-    fn SetCurrentDirectoryW(name: Ptr) -> u32;
+    fn FindFirstFileW(
+        name: (crate::ptr::GuestPtr<u16>), data: (crate::ptr::GuestPtr<nt_types::abi::Win32FindDataW>),
+    ) -> crate::handle::Handle;
+    fn FindNextFileW(h: (crate::handle::Handle), data: (crate::ptr::GuestPtr<nt_types::abi::Win32FindDataW>)) -> u32;
+    fn FindClose(h: (crate::handle::Handle)) -> u32;
+    fn GetFileAttributesW(name: (crate::ptr::GuestPtr<u16>)) -> u32;
+    fn CreateDirectoryW(
+        name: (crate::ptr::GuestPtr<u16>), security: (crate::ptr::GuestPtr<nt_types::abi::SecurityAttributes>),
+    ) -> u32;
+    fn LoadLibraryExW(
+        name: (crate::ptr::GuestPtr<u16>), file: (crate::handle::Handle), flags: u32,
+    ) -> crate::handle::HModule;
+    fn GetProcAddress(module: (crate::handle::HModule), name: (crate::ptr::GuestPtr<u8>)) -> nt_types::Ptr;
+    fn GetCurrentDirectoryW(len: u32, buf: (crate::ptr::GuestPtr<u16>)) -> u32;
+    fn SetCurrentDirectoryW(name: (crate::ptr::GuestPtr<u16>)) -> u32;
     fn GetLogicalDrives() -> u32;
     fn TlsAlloc() -> u32;
     fn TlsFree(index: u32) -> u32;
     fn TlsGetValue(index: u32) -> u64;
     fn TlsSetValue(index: u32, value: Ptr) -> u32;
-    fn MultiByteToWideChar(cp: u32, flags: u32, src: Ptr, len: i32, dst: Ptr, dstlen: i32) -> i32;
-    fn WideCharToMultiByte(cp: u32, flags: u32, src: Ptr, len: i32, dst: Ptr, dstlen: i32, def: Ptr, used: Ptr) -> i32;
+    fn MultiByteToWideChar(
+        cp: u32, flags: u32, src: (crate::ptr::GuestPtr<u8>), len: i32, dst: (crate::ptr::GuestPtr<u16>),
+        dstlen: i32,
+    ) -> i32;
+    fn WideCharToMultiByte(
+        cp: u32, flags: u32, src: (crate::ptr::GuestPtr<u16>), len: i32, dst: (crate::ptr::GuestPtr<u8>),
+        dstlen: i32, def: (crate::ptr::GuestPtr<u8>), used: (crate::ptr::GuestPtr<u32>),
+    ) -> i32;
 }
 
 guest_common::imports! { "minwine_user32", raw_user32;
-    fn DialogBoxIndirectParamW(inst: Ptr, tpl: Ptr, owner: SPtr, proc: Ptr, param: SPtr) -> i64;
-    fn CreateDialogIndirectParamW(inst: Ptr, tpl: Ptr, owner: SPtr, proc: Ptr, param: SPtr) -> u64;
-    fn EndDialog(hwnd: SPtr, result: SPtr) -> u32;
-    fn DestroyWindow(hwnd: SPtr) -> u32;
-    fn GetDlgItem(hwnd: SPtr, id: i32) -> u64;
-    fn GetDlgCtrlID(hwnd: SPtr) -> i32;
-    fn SendMessageW(hwnd: SPtr, msg: u32, wp: Ptr, lp: SPtr) -> u64;
-    fn PostMessageW(hwnd: SPtr, msg: u32, wp: Ptr, lp: SPtr) -> u32;
-    fn SetWindowTextW(hwnd: SPtr, text: Ptr) -> u32;
-    fn GetWindowTextW(hwnd: SPtr, buf: Ptr, len: i32) -> i32;
-    fn GetWindowTextLengthW(hwnd: SPtr) -> i32;
-    fn GetPropW(hwnd: SPtr, name: Ptr) -> u64;
-    fn SetPropW(hwnd: SPtr, name: Ptr, value: SPtr) -> u32;
-    fn RemovePropW(hwnd: SPtr, name: Ptr) -> u64;
-    fn GetWindowLongW(hwnd: SPtr, index: i32) -> u32;
-    fn SetWindowLongW(hwnd: SPtr, index: i32, value: u32) -> u32;
-    fn MessageBoxW(owner: SPtr, text: Ptr, caption: Ptr, flags: u32) -> i32;
-    fn RegisterWindowMessageW(name: Ptr) -> u32;
-    fn InvalidateRect(hwnd: SPtr, rect: Ptr, erase: u32) -> u32;
-    fn BeginPaint(hwnd: SPtr, ps: Ptr) -> u64;
-    fn EndPaint(hwnd: SPtr, ps: Ptr) -> u32;
-    fn FillRect(hdc: SPtr, rect: Ptr, brush: SPtr) -> i32;
-    fn FrameRect(hdc: SPtr, rect: Ptr, brush: SPtr) -> i32;
-    fn DrawFocusRect(hdc: SPtr, rect: Ptr) -> u32;
-    fn DrawEdge(hdc: SPtr, rect: Ptr, edge: u32, flags: u32) -> u32;
-    fn DrawTextW(hdc: SPtr, text: Ptr, len: i32, rect: Ptr, format: u32) -> i32;
-    fn GetClientRect(hwnd: SPtr, rect: Ptr) -> u32;
-    fn GetWindowRect(hwnd: SPtr, rect: Ptr) -> u32;
-    fn MapWindowPoints(from: SPtr, to: SPtr, pts: Ptr, n: u32) -> i32;
-    fn MapDialogRect(hwnd: SPtr, rect: Ptr) -> u32;
-    fn SetWindowPos(hwnd: SPtr, after: SPtr, x: i32, y: i32, cx: i32, cy: i32, flags: u32) -> u32;
-    fn ShowWindow(hwnd: SPtr, cmd: i32) -> u32;
-    fn EnableWindow(hwnd: SPtr, enable: u32) -> u32;
-    fn IsWindowEnabled(hwnd: SPtr) -> u32;
-    fn IsWindowVisible(hwnd: SPtr) -> u32;
-    fn IsWindow(hwnd: SPtr) -> u32;
-    fn SetFocus(hwnd: SPtr) -> u64;
-    fn SetCapture(hwnd: SPtr) -> u64;
-    fn ReleaseCapture() -> u32;
-    fn GetDC(hwnd: SPtr) -> u64;
-    fn ReleaseDC(hwnd: SPtr, hdc: SPtr) -> i32;
+    fn DialogBoxIndirectParamW(
+        inst: (crate::handle::HModule), tpl: (crate::ptr::GuestPtr<nt_types::abi::DlgTemplate>),
+        owner: (crate::handle::Hwnd), proc: (crate::modal::DlgProc), param: (guest_common::message::LParam),
+    ) -> i64;
+    fn CreateDialogIndirectParamW(
+        inst: (crate::handle::HModule), tpl: (crate::ptr::GuestPtr<nt_types::abi::DlgTemplate>),
+        owner: (crate::handle::Hwnd), proc: (crate::modal::DlgProc), param: (guest_common::message::LParam),
+    ) -> crate::handle::Hwnd;
+    fn EndDialog(hwnd: (crate::handle::Hwnd), result: SPtr) -> u32;
+    fn GetDlgItem(hwnd: (crate::handle::Hwnd), id: i32) -> crate::handle::Hwnd;
+    fn SendMessageW(
+        hwnd: (crate::handle::Hwnd), msg: u32, wp: (guest_common::message::WParam),
+        lp: (guest_common::message::LParam),
+    ) -> i64;
+    fn SetWindowTextW(hwnd: (crate::handle::Hwnd), text: (crate::ptr::GuestPtr<u16>)) -> u32;
+    fn GetWindowTextW(hwnd: (crate::handle::Hwnd), buf: (crate::ptr::GuestPtr<u16>), len: i32) -> i32;
+    fn GetWindowTextLengthW(hwnd: (crate::handle::Hwnd)) -> i32;
+    fn GetPropW(hwnd: (crate::handle::Hwnd), name: (crate::ptr::GuestPtr<u16>)) -> crate::handle::Handle;
+    fn SetPropW(hwnd: (crate::handle::Hwnd), name: (crate::ptr::GuestPtr<u16>), value: (crate::handle::Handle)) -> u32;
+    fn RemovePropW(hwnd: (crate::handle::Hwnd), name: (crate::ptr::GuestPtr<u16>)) -> crate::handle::Handle;
+    fn MessageBoxW(
+        owner: (crate::handle::Hwnd), text: (crate::ptr::GuestPtr<u16>), caption: (crate::ptr::GuestPtr<u16>),
+        flags: u32,
+    ) -> i32;
+    fn RegisterWindowMessageW(name: (crate::ptr::GuestPtr<u16>)) -> u32;
+    fn InvalidateRect(
+        hwnd: (crate::handle::Hwnd), rect: (crate::ptr::GuestPtr<nt_types::abi::Rect>), erase: u32,
+    ) -> u32;
+    fn FillRect(
+        hdc: (crate::handle::HDc), rect: (crate::ptr::GuestPtr<nt_types::abi::Rect>), brush: (crate::handle::HBrush),
+    ) -> i32;
+    fn DrawFocusRect(hdc: (crate::handle::HDc), rect: (crate::ptr::GuestPtr<nt_types::abi::Rect>)) -> u32;
+    fn DrawEdge(
+        hdc: (crate::handle::HDc), rect: (crate::ptr::GuestPtr<nt_types::abi::Rect>), edge: u32, flags: u32,
+    ) -> u32;
+    fn DrawTextW(
+        hdc: (crate::handle::HDc), text: (crate::ptr::GuestPtr<u16>), len: i32,
+        rect: (crate::ptr::GuestPtr<nt_types::abi::Rect>), format: u32,
+    ) -> i32;
+    fn GetClientRect(hwnd: (crate::handle::Hwnd), rect: (crate::ptr::GuestPtr<nt_types::abi::Rect>)) -> u32;
+    fn GetWindowRect(hwnd: (crate::handle::Hwnd), rect: (crate::ptr::GuestPtr<nt_types::abi::Rect>)) -> u32;
+    fn MapDialogRect(hwnd: (crate::handle::Hwnd), rect: (crate::ptr::GuestPtr<nt_types::abi::Rect>)) -> u32;
+    fn SetWindowPos(
+        hwnd: (crate::handle::Hwnd), after: (crate::handle::Hwnd), x: i32, y: i32, cx: i32, cy: i32, flags: u32,
+    ) -> u32;
+    fn ShowWindow(hwnd: (crate::handle::Hwnd), cmd: i32) -> u32;
+    fn EnableWindow(hwnd: (crate::handle::Hwnd), enable: u32) -> u32;
+    fn IsWindow(hwnd: (crate::handle::Hwnd)) -> u32;
+    fn SetFocus(hwnd: (crate::handle::Hwnd)) -> crate::handle::Hwnd;
+    fn GetDC(hwnd: (crate::handle::Hwnd)) -> crate::handle::HDc;
+    fn ReleaseDC(hwnd: (crate::handle::Hwnd), hdc: (crate::handle::HDc)) -> i32;
     fn GetSysColor(index: i32) -> u32;
-    fn GetSysColorBrush(index: i32) -> u64;
-    fn GetDpiForSystem() -> u32;
-    fn SystemParametersInfoW(action: u32, param: u32, pv: Ptr, ini: u32) -> u32;
-    fn CallWindowProcW(prev: Ptr, hwnd: SPtr, msg: u32, wp: Ptr, lp: SPtr) -> u64;
+    fn GetSysColorBrush(index: i32) -> crate::handle::HBrush;
+    fn SystemParametersInfoW(
+        action: u32, param: u32, pv: (crate::ptr::GuestPtr<nt_types::abi::NonClientMetricsW>), ini: u32,
+    ) -> u32;
     fn GetMessagePos() -> u32;
-    fn ScreenToClient(hwnd: SPtr, pt: Ptr) -> u32;
+    fn ScreenToClient(hwnd: (crate::handle::Hwnd), pt: (crate::ptr::GuestPtr<nt_types::abi::Point>)) -> u32;
 }
 
 // The `LongPtr` forms are exports of the 64-bit user32 only; the 32-bit one's
 // `Long` forms move a pointer (D1127).
 #[cfg(not(target_arch = "x86"))]
 guest_common::imports! { "minwine_user32", raw_user32_long;
-    fn GetWindowLongPtrW(hwnd: u64, index: i32) -> u64;
-    fn SetWindowLongPtrW(hwnd: u64, index: i32, value: u64) -> u64;
+    fn GetWindowLongPtrW(hwnd: (crate::handle::Hwnd), index: i32) -> nt_types::SPtr;
+    fn SetWindowLongPtrW(hwnd: (crate::handle::Hwnd), index: i32, value: SPtr) -> nt_types::SPtr;
 }
-
 #[cfg(target_arch = "x86")]
-pub fn GetWindowLongPtrW(hwnd: u64, index: i32) -> u64 {
-    u64::from(GetWindowLongW(hwnd, index))
+guest_common::imports! { "minwine_user32", raw_user32_long;
+    fn GetWindowLongW(hwnd: (crate::handle::Hwnd), index: i32) -> nt_types::SPtr;
+    fn SetWindowLongW(hwnd: (crate::handle::Hwnd), index: i32, value: SPtr) -> nt_types::SPtr;
 }
-
 #[cfg(target_arch = "x86")]
-pub fn SetWindowLongPtrW(hwnd: u64, index: i32, value: u64) -> u64 {
-    u64::from(SetWindowLongW(hwnd, index, value as u32))
-}
+pub use {GetWindowLongW as GetWindowLongPtrW, SetWindowLongW as SetWindowLongPtrW};
 
 guest_common::imports! { "minwine_gdi32", raw_gdi32;
-    fn EnumFontFamiliesExW(hdc: SPtr, logfont: Ptr, proc: Ptr, param: SPtr, flags: u32) -> i32;
-    fn CreateFontIndirectW(logfont: Ptr) -> u64;
-    fn CreateSolidBrush(color: u32) -> u64;
-    fn DeleteObject(obj: Ptr) -> u32;
-    fn SelectObject(hdc: SPtr, obj: Ptr) -> u64;
-    fn SetTextColor(hdc: SPtr, color: u32) -> u32;
-    fn SetBkMode(hdc: SPtr, mode: i32) -> i32;
-    fn GetDeviceCaps(hdc: SPtr, index: i32) -> i32;
+    fn EnumFontFamiliesExW(
+        hdc: (crate::handle::HDc), logfont: (crate::ptr::GuestPtr<nt_types::abi::LogFontW>),
+        proc: (crate::font::FontProc), param: (guest_common::message::LParam), flags: u32,
+    ) -> i32;
+    fn CreateFontIndirectW(logfont: (crate::ptr::GuestPtr<nt_types::abi::LogFontW>)) -> crate::handle::HFont;
+    fn CreateSolidBrush(color: u32) -> crate::handle::HBrush;
+    fn DeleteObject(obj: (crate::handle::HGdiObj)) -> u32;
+    fn SelectObject(hdc: (crate::handle::HDc), obj: (crate::handle::HGdiObj)) -> crate::handle::HGdiObj;
+    fn SetTextColor(hdc: (crate::handle::HDc), color: u32) -> u32;
+    fn SetBkMode(hdc: (crate::handle::HDc), mode: i32) -> i32;
+    fn GetDeviceCaps(hdc: (crate::handle::HDc), index: i32) -> i32;
 }
 
 guest_common::imports! { "minwine_combase", raw_combase;
@@ -117,18 +139,26 @@ guest_common::imports! { "minwine_combase", raw_combase;
 }
 
 guest_common::imports! { "minwine_shell32", raw_shell32;
-    fn SHCreateItemFromParsingName(path: Ptr, bc: Ptr, riid: Ptr, out: Ptr) -> u32;
-    fn SHGetFolderPathW(hwnd: SPtr, csidl: i32, token: SPtr, flags: u32, path: Ptr) -> u32;
-    fn SHGetFolderLocation(hwnd: SPtr, csidl: i32, token: SPtr, reserved: u32, out: Ptr) -> u32;
-    fn SHGetPathFromIDListW(list: Ptr, path: Ptr) -> u32;
-    fn ILCreateFromPathW(path: Ptr) -> nt_types::Ptr;
-    fn ILGetSize(list: Ptr) -> u32;
-    fn ILFree(list: Ptr) -> ();
+    fn SHGetFolderPathW(
+        hwnd: (crate::handle::Hwnd), csidl: i32, token: (crate::handle::Handle), flags: u32,
+        path: (crate::ptr::GuestPtr<u16>),
+    ) -> u32;
+    fn SHGetFolderLocation(
+        hwnd: (crate::handle::Hwnd), csidl: i32, token: (crate::handle::Handle), reserved: u32,
+        out: (crate::ptr::GuestPtr<crate::handle::Pidl>),
+    ) -> u32;
+    fn SHGetPathFromIDListW(list: (crate::handle::Pidl), path: (crate::ptr::GuestPtr<u16>)) -> u32;
+    fn ILCreateFromPathW(path: (crate::ptr::GuestPtr<u16>)) -> crate::handle::Pidl;
+    fn ILGetSize(list: (crate::handle::Pidl)) -> u32;
+    fn ILFree(list: (crate::handle::Pidl)) -> ();
 }
 
 guest_common::imports! { "minwine_winspool", raw_winspool;
-    fn GetDefaultPrinterW(buffer: Ptr, size: Ptr) -> u32;
-    fn EnumPrintersW(flags: u32, name: Ptr, level: u32, buffer: Ptr, size: u32, needed: Ptr, returned: Ptr) -> u32;
+    fn GetDefaultPrinterW(buffer: (crate::ptr::GuestPtr<u16>), size: (crate::ptr::GuestPtr<u32>)) -> u32;
+    fn EnumPrintersW(
+        flags: u32, name: (crate::ptr::GuestPtr<u16>), level: u32, buffer: (crate::ptr::GuestPtr<u8>), size: u32,
+        needed: (crate::ptr::GuestPtr<u32>), returned: (crate::ptr::GuestPtr<u32>),
+    ) -> u32;
 }
 
 guest_common::process_heap!(RtlAllocateHeap, RtlFreeHeap);

@@ -44,6 +44,7 @@ pub mod imports;
 pub mod intrinsics;
 pub mod log;
 pub mod math;
+pub mod message;
 pub mod pool;
 pub mod ptr;
 pub mod rt;
