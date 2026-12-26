@@ -650,3 +650,6 @@ _getdrives = ucrtbase._getdrives
 ??4exception@@QEAAAEAV0@AEBV0@@Z = minwine_exception64_assign
 ??_7exception@@6B@ = minwine_exception_vftable DATA
 ?what@exception@@UEBAPEBDXZ = minwine_exception64_what
+; Native exports besides (run 51923981536, D1332).
+_create_locale
+_free_locale

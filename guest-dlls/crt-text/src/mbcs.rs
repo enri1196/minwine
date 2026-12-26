@@ -45,10 +45,30 @@ pub fn ctype(st: impl Crt, locale: u64) -> Locale {
 
 /// Byte `b` through `tolower` (`upper` false) or `toupper` of
 /// [`ctype`].
-pub fn case_of(st: impl Crt, locale: u64, b: u8, upper: bool) -> u8 {
+///
+/// msvcrt's multibyte functions map by the page, in the "C" locale too (r1,
+/// D1332): [`page_case`].
+pub fn case_of<S: Crt>(st: S, locale: u64, b: u8, upper: bool) -> u8 {
+    if S::LEGACY_TEXT {
+        return match page_case(st, locale, b) {
+            Some((other, from)) if from == !upper => other,
+            _ => b,
+        };
+    }
     let ctype = ctype(st, locale);
     let c = i32::from(b);
     (if upper { toupper_at(ctype, c) } else { tolower_at(ctype, c) }) as u8
+}
+
+/// [`other_case`] as `st`'s `_mbctype` and `_mbcasemap` have it, or of a
+/// `_locale_t`'s page (inferred).
+fn page_case(st: impl Crt, locale: u64, b: u8) -> Option<(u8, bool)> {
+    if locale != 0 {
+        return other_case(page_of(st, locale).0, b);
+    }
+    let bits = st.mbctype()[usize::from(b) + 1].load(Ordering::Relaxed);
+    let other = st.casemap()[usize::from(b)].load(Ordering::Relaxed);
+    (bits & (mbs::SBUP | mbs::SBLOW) != 0).then_some((other, bits & mbs::SBUP != 0))
 }
 
 /// A single-byte code page's byte for a UTF-16 unit.
@@ -155,23 +175,34 @@ pub fn double_byte_class(st: impl Crt, c: u32, locale: u64, db: u8) -> i32 {
 }
 
 /// `_ismbcspace`'s single bytes: `_SPACE` (as `isspace`) for 0x20 and 0x09
-/// to 0x0D (Learn's "_ismbc routines" table), whatever the locale.
-pub fn space_byte(_st: impl Crt, c: u32, _locale: u64) -> i32 {
+/// to 0x0D (Learn's "_ismbc routines" table), whatever the locale; msvcrt's
+/// is `isspace`, with 0xA0 on code page 1252 (r1, D1332).
+pub fn space_byte<S: Crt>(st: S, c: u32, locale: u64) -> i32 {
+    if S::LEGACY_TEXT {
+        return narrow_at(st, ctype(st, locale), c as i32, SPACE);
+    }
     if mbs::mbc_space(c) { SPACE as i32 } else { 0 }
 }
 
 /// `isdigit`, `islower` and `isupper` of the `LC_CTYPE` locale, the single
 /// bytes of `_ismbcdigit`, `_ismbclower` and `_ismbcupper` (Learn's 932
-/// examples: the ASCII digits and letters).
+/// examples: the ASCII digits and letters). msvcrt's two cases are the page's
+/// instead, in the "C" locale too (r1, D1332).
 pub fn digit_byte(st: impl Crt, c: u32, locale: u64) -> i32 {
     narrow_at(st, ctype(st, locale), c as i32, DIGIT)
 }
 
-pub fn lower_byte(st: impl Crt, c: u32, locale: u64) -> i32 {
+pub fn lower_byte<S: Crt>(st: S, c: u32, locale: u64) -> i32 {
+    if S::LEGACY_TEXT {
+        return i32::from(matches!(page_case(st, locale, c as u8), Some((_, false)))) * LOWER as i32;
+    }
     narrow_at(st, ctype(st, locale), c as i32, LOWER)
 }
 
-pub fn upper_byte(st: impl Crt, c: u32, locale: u64) -> i32 {
+pub fn upper_byte<S: Crt>(st: S, c: u32, locale: u64) -> i32 {
+    if S::LEGACY_TEXT {
+        return i32::from(matches!(page_case(st, locale, c as u8), Some((_, true)))) * UPPER as i32;
+    }
     narrow_at(st, ctype(st, locale), c as i32, UPPER)
 }
 
@@ -362,8 +393,7 @@ pub fn mbc_case(st: impl Crt, c: u32, upper: bool, locale: u64) -> u32 {
     if c > 0xff {
         return c;
     }
-    let ctype = ctype(st, locale);
-    (if upper { toupper_at(ctype, c as i32) } else { tolower_at(ctype, c as i32) }) as u32
+    case_of(st, locale, c as u8, upper).into()
 }
 
 pub fn mbctolower_in(st: impl Crt, c: u32, locale: u64) -> u32 {
@@ -526,9 +556,14 @@ pub fn mbsstr_in(st: impl Crt, s: u64, sub: u64, locale: u64) -> u64 {
 }
 
 /// Compare `a` and `b` character by character, single bytes in lowercase
-/// when `fold` (the `LC_CTYPE` locale's `tolower`).
-pub fn compare(st: impl Crt, a: &[u8], b: &[u8], fold: bool, locale: u64) -> i32 {
+/// when `fold` (the `LC_CTYPE` locale's `tolower`). On a page without lead
+/// bytes msvcrt's `_mbsicmp` is its `_stricmp` (r1, D1332).
+pub fn compare<S: Crt>(st: S, a: &[u8], b: &[u8], fold: bool, locale: u64) -> i32 {
     let lead = lead_of(st, locale);
+    // Every double-byte page has the lead byte 0x81.
+    if S::LEGACY_TEXT && fold && !lead(0x81) {
+        return crate::string::fold_in(st, a, b, locale);
+    }
     if fold { mbs::cmp(a, b, lead, |c| case_of(st, locale, c, false)) } else { mbs::cmp(a, b, lead, |c| c) }
 }
 

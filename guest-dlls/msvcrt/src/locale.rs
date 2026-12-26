@@ -27,13 +27,13 @@ pub extern "C" fn setlocale(category: i32, name: Ptr) -> u64 {
     }
     if name != 0 {
         let bytes = ptr::bytes(name, ptr::strlen(name));
-        let Some(locale) = Locale::lookup(bytes) else {
+        if State(0).set_old(category, bytes).is_none() {
             return 0;
-        };
-        if let Ok(previous) =
-            GLOBAL.try_update(Ordering::AcqRel, Ordering::Acquire, |s| Some(State(s).set(category, locale).0))
+        }
+        let set = |s: u32| State(s).set_old(category, bytes).map(|s| s.0);
+        if let Ok(previous) = GLOBAL.try_update(Ordering::AcqRel, Ordering::Acquire, set)
             && matches!(category, 0 | 3 | 4)
-            && previous != State(previous).set(category, locale).0
+            && Some(previous) != set(previous)
         {
             GENERATION.bump();
         }

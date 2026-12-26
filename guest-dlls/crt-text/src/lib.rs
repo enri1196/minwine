@@ -58,9 +58,12 @@ use guest_common::ptr::GuestPtr;
 
 /// A C runtime's state, as its text functions need it.
 pub trait Crt: Copy {
+    /// Classes, case, comparisons, integers from text and the `_s` functions'
+    /// leftovers as msvcrt.dll has them in the native run r1 (D1332).
+    const LEGACY_TEXT: bool = false;
     /// Text to `double` as the C runtimes before Visual Studio 2015 do it: no
     /// hexadecimal floats, infinities or NaNs, and `d` as well as `e` before
-    /// an exponent (D1322).
+    /// an exponent (D1322), rounded as msvcrt.dll does it (D1332).
     const LEGACY_FLOATS: bool = false;
     /// `strftime`'s conversions as they were before Visual Studio 2015
     /// ([`crt::calendar::Context::legacy`], D1323).

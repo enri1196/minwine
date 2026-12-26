@@ -13,7 +13,6 @@ text! {
     _memicmp => memicmp_in(a: Ptr, b: Ptr, n: Ptr) -> i32;
     _strerror => strerror_prefixed_in(prefix: Ptr) -> u64;
     _strerror_s => strerror_prefixed_s_in(buffer: Ptr, size: Ptr, prefix: Ptr) -> i32;
-    _stricoll => stricmp_in(a: Ptr, b: Ptr) -> i32;
     _strlwr => strlwr_in(s: Ptr) -> u64;
     _strlwr_l => strlwr_l_in(s: Ptr, locale: Ptr) -> u64;
     _strlwr_s => strlwr_s_in(s: Ptr, size: Ptr) -> i32;
@@ -31,7 +30,6 @@ text! {
     _wcserror => wcserror_in(errnum: i32) -> u64;
     _wcserror_s => wcserror_s_in(buffer: Ptr, size: Ptr, errnum: i32) -> i32;
     _wcsicmp => wcsicmp_in(a: Ptr, b: Ptr) -> i32;
-    _wcsicoll => wcsicmp_in(a: Ptr, b: Ptr) -> i32;
     _wcslwr => wcslwr_in(s: Ptr) -> u64;
     _wcslwr_l => wcslwr_l_in(s: Ptr, locale: Ptr) -> u64;
     _wcsncoll => wcsncoll_in(a: Ptr, b: Ptr, n: Ptr) -> i32;
@@ -52,23 +50,37 @@ text! {
     wcstok_s => wcstok_s_in(s: Ptr, delim: Ptr, context: Ptr) -> u64;
 }
 
-// The `_locale_t` is not read: the compares fold ASCII and the collation is
-// the "C" one in every locale (D107, D177), as the plain functions'.
+text! {
+    _memicmp_l => memicmp_l_in(a: Ptr, b: Ptr, n: Ptr, locale: Ptr) -> i32;
+    _strcoll_l => strcoll_l_in(a: Ptr, b: Ptr, locale: Ptr) -> i32;
+    _stricmp_l => stricmp_l_in(a: Ptr, b: Ptr, locale: Ptr) -> i32;
+    _stricoll_l => stricoll_l_in(a: Ptr, b: Ptr, locale: Ptr) -> i32;
+    _strncoll_l => strncoll_l_in(a: Ptr, b: Ptr, n: Ptr, locale: Ptr) -> i32;
+    _strnicmp_l => strnicmp_l_in(a: Ptr, b: Ptr, n: Ptr, locale: Ptr) -> i32;
+    _strnicoll_l => strnicoll_l_in(a: Ptr, b: Ptr, n: Ptr, locale: Ptr) -> i32;
+    _wcscoll_l => wcscoll_l_in(a: Ptr, b: Ptr, locale: Ptr) -> i32;
+    _wcsicmp_l => wcsicmp_l_in(a: Ptr, b: Ptr, locale: Ptr) -> i32;
+    _wcsicoll_l => wcsicoll_l_in(a: Ptr, b: Ptr, locale: Ptr) -> i32;
+    _wcsncoll_l => wcsncoll_l_in(a: Ptr, b: Ptr, n: Ptr, locale: Ptr) -> i32;
+    _wcsnicmp_l => wcsnicmp_l_in(a: Ptr, b: Ptr, n: Ptr, locale: Ptr) -> i32;
+    _wcsnicoll_l => wcsnicoll_l_in(a: Ptr, b: Ptr, n: Ptr, locale: Ptr) -> i32;
+}
+
+// The `_locale_t` is not read: the key is the "C" one in every locale.
 text_l! {
-    _memicmp_l => memicmp_in(a: Ptr, b: Ptr, n: Ptr) -> i32;
-    _strcoll_l => strcoll_in(a: Ptr, b: Ptr) -> i32;
-    _stricmp_l => stricmp_in(a: Ptr, b: Ptr) -> i32;
-    _stricoll_l => stricmp_in(a: Ptr, b: Ptr) -> i32;
-    _strncoll_l => strncoll_in(a: Ptr, b: Ptr, n: Ptr) -> i32;
-    _strnicmp_l => strnicmp_in(a: Ptr, b: Ptr, n: Ptr) -> i32;
-    _strnicoll_l => strnicoll_in(a: Ptr, b: Ptr, n: Ptr) -> i32;
     _strxfrm_l => strxfrm_in(dst: Ptr, src: Ptr, count: Ptr) -> u64;
-    _wcscoll_l => wcscoll_in(a: Ptr, b: Ptr) -> i32;
-    _wcsicmp_l => wcsicmp_in(a: Ptr, b: Ptr) -> i32;
-    _wcsicoll_l => wcsicmp_in(a: Ptr, b: Ptr) -> i32;
-    _wcsncoll_l => wcsncoll_in(a: Ptr, b: Ptr, n: Ptr) -> i32;
-    _wcsnicmp_l => wcsnicmp_in(a: Ptr, b: Ptr, n: Ptr) -> i32;
-    _wcsnicoll_l => wcsnicoll_in(a: Ptr, b: Ptr, n: Ptr) -> i32;
+}
+
+/// `int _stricoll(const char *string1, const char *string2)`
+#[unsafe(no_mangle)]
+pub extern "C" fn _stricoll(a: Ptr, b: Ptr) -> i32 {
+    stricoll_l_in(Vc, nt_types::wide(a), nt_types::wide(b), 0)
+}
+
+/// `int _wcsicoll(const wchar_t *string1, const wchar_t *string2)`
+#[unsafe(no_mangle)]
+pub extern "C" fn _wcsicoll(a: Ptr, b: Ptr) -> i32 {
+    wcsicoll_l_in(Vc, nt_types::wide(a), nt_types::wide(b), 0)
 }
 
 /// The `_s` copies and concatenations: one core over one unit size.
