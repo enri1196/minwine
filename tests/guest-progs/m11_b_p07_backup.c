@@ -168,11 +168,74 @@ static void other_streams(void) {
     check("the bytes around the seek", slurp(L"k", back, 20) == 10 && !memcmp(back, "ab", 2) && !memcmp(back + 8, "yz", 2));
 }
 
+typedef struct {
+    ULONG next;
+    BYTE flags, name;
+    USHORT value;
+    char text[8];
+} Ea; // FILE_FULL_EA_INFORMATION with the name "P07" and 4 bytes
+typedef LONG(NTAPI *SetEa)(HANDLE, void *, void *, ULONG);
+typedef LONG(NTAPI *QueryEa)(HANDLE, void *, void *, ULONG, BOOLEAN, void *, ULONG, ULONG *, BOOLEAN);
+
+static void attributes_and_links(void) {
+    HMODULE nt = GetModuleHandleW(L"ntdll.dll");
+    SetEa set = (SetEa)(void *)GetProcAddress(nt, "NtSetEaFile");
+    QueryEa query = (QueryEa)(void *)GetProcAddress(nt, "NtQueryEaFile");
+    Ea ea = {0, 0, 3, 4, "P07\0abcd"}, got = {0};
+    void *io[2];
+    HANDLE h = at(L"f", GENERIC_ALL, OPEN_EXISTING);
+    BOOL kept = set(h, io, &ea, sizeof ea) == 0;
+    CloseHandle(h);
+    observe("extended attributes are kept", kept); // not on every file system
+    DWORD n = pull(L"f", 50, FALSE);
+    if (kept) {
+        check("an extended attribute", find(BACKUP_EA_DATA, n) != NULL);
+        check("written back with the data", push(L"with", all, n, 33, GENERIC_ALL, FALSE));
+        h = at(L"with", GENERIC_READ, OPEN_EXISTING);
+        check("the attribute is there", !query(h, io, &got, sizeof got, FALSE, NULL, 0, NULL, TRUE) && !memcmp(&got, &ea, sizeof ea));
+        CloseHandle(h);
+    }
+
+    // A junction, opened as itself.
+    wchar_t dir[MAX_PATH], full[MAX_PATH + 8];
+    BYTE b[4 * MAX_PATH] = {0};
+    DWORD put = 0;
+    GetFullPathNameW(L"dir", MAX_PATH, dir, NULL);
+    swprintf(full, MAX_PATH + 8, L"\\??\\%ls", dir);
+    USHORT a = (USHORT)(wcslen(full) * 2), c = (USHORT)(wcslen(dir) * 2);
+    USHORT head[] = {(USHORT)(a + c + 12), 0, 0, a, (USHORT)(a + 2), c};
+    DWORD tag = IO_REPARSE_TAG_MOUNT_POINT;
+    memcpy(b, &tag, 4);
+    memcpy(b + 4, head, sizeof head);
+    memcpy(b + 16, full, a);
+    memcpy(b + 18 + a, dir, c);
+    CreateDirectoryW(L"one", NULL);
+    CreateDirectoryW(L"two", NULL);
+    DWORD as_link = FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT;
+    h = CreateFileW(L"one", GENERIC_READ | GENERIC_WRITE, 7, NULL, OPEN_EXISTING, as_link, NULL);
+    DOES(DeviceIoControl(h, FSCTL_SET_REPARSE_POINT, b, head[0] + 8, NULL, 0, &put, NULL));
+    CloseHandle(h);
+    h = CreateFileW(L"one", GENERIC_READ, 7, NULL, OPEN_EXISTING, as_link, NULL);
+    void *ctx = NULL;
+    DOES(BackupRead(h, all, 4096, &n, FALSE, FALSE, &ctx));
+    BackupRead(h, NULL, 0, NULL, TRUE, FALSE, &ctx);
+    CloseHandle(h);
+    check("a reparse point", find(BACKUP_REPARSE_DATA, n) && !find(BACKUP_DATA, n));
+    spill(L"dir\\in", "i", 1);
+    h = CreateFileW(L"two", GENERIC_READ | GENERIC_WRITE, 7, NULL, OPEN_EXISTING, as_link, NULL);
+    DOES(BackupWrite(h, all, n, &put, FALSE, FALSE, &ctx));
+    SAME(put, n);
+    BackupWrite(h, NULL, 0, NULL, TRUE, FALSE, &ctx);
+    CloseHandle(h);
+    check("written back it leads there", GetFileAttributesW(L"two\\in") != INVALID_FILE_ATTRIBUTES);
+}
+
 int main(void) {
     enter(L"backup");
     round();
     seeking();
     other_streams();
+    attributes_and_links();
     void *ctx = NULL;
     DWORD got = 9;
     HANDLE h = at(L"f", GENERIC_READ, OPEN_EXISTING);

@@ -6,7 +6,7 @@
 - **Amended by:** —
 - **Superseded by:** —
 
-The first half of package P07 of the base API plan: 48 functions of kernel32,
+The first half of package P07 of the base API plan: 51 functions of kernel32,
 NT calls 280 and 281, and more device names in the ones there were. Decided by
 the agent building the package, and flagged for review in the pull request. The
 other half (serial ports, computer names, recovery) is D1305. It amends D833,
@@ -91,6 +91,8 @@ file system labels and devices are not touched.
 - No `WM_SETTINGCHANGE` is sent when a drive letter comes or goes.
 - `NtOpenSymbolicLinkObject` does not see the names programs define.
 - A program's own names do not hide `C:` or `Z:`, nor a file that is there.
+- The handle that set a reparse point does not see it (D833): the host's link takes
+  the directory's place. A new handle does.
 
 ## Left out
 
