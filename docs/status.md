@@ -2517,6 +2517,14 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   font's tables and characters, character and ABC widths, kerning pairs,
   character spacing and justification, and more ANSI forms. Kerning pairs that a
   font has only in its GPOS table are not reported.
+- P12 (D1314): more of user32, in 64-bit and 32-bit programs: the multiple-document
+  interface with its window menu, tiling and cascading; `UpdateLayeredWindow`; directory lists
+  in list and combo boxes; tabbed, grayed and disabled text; menus from templates in memory and
+  more ANSI forms; title-bar, thread and window queries; where an icon came from, and system
+  cursors; broadcasts to every program's windows, power notifications, and the window station's
+  security; DPI hosting; `PrintWindow`, `ScrollDC` and message boxes that time out; system
+  colours, the caret's rate and swapped mouse buttons, for the program that sets them.
+  `LockWorkStation`, `SoundSentry` and `DrawAnimatedRects` fail with `ERROR_NOT_SUPPORTED`.
 
 ## Open
 

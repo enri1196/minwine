@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-21
 - **Milestone:** M9
-- **Amended by:** D397, D411, D449, D1235
+- **Amended by:** D397, D411, D449, D1235, D1314
 - **Superseded by:** —
 
 **Context.** Slice 7c ends with D371's ListBox, ComboBox and ComboLBox.
