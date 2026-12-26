@@ -2,7 +2,7 @@
 #[path = "casing_data.rs"]
 mod casing;
 #[path = "ctype1_data.rs"]
-mod ctype1_data;
+pub(crate) mod ctype1_data;
 #[path = "ctype_data.rs"]
 mod ctype_data;
 #[path = "classification_data.rs"]
