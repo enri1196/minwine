@@ -1,0 +1,8 @@
+# M11 (tests/guest-progs/m11_b_p15_invoke.c):
+# calls through type information: DispInvoke, DispGetIDsOfNames,
+# DispCallFunc, DispGetParam, CreateDispTypeInfo and CreateStdDispatch
+# (D1321).
+exe = m11_b_p15_invoke.exe
+since = M11
+profiles = no-display
+timeout-seconds = 60

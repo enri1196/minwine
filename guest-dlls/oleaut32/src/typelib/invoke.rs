@@ -584,7 +584,8 @@ pub extern "system" fn DispGetParam(params: Ptr, position: u32, to: u16, out: Pt
             count - 1 - position
         } else {
             let ids = GuestSlice::<i32>::new(GuestPtr::new(wide(p.named)), named as usize);
-            let i = ids.iter().position(|id| u32::try_from(id) == Ok(position));
+            // The value of an assignment is `DISPID_PROPERTYPUT`'s (Learn).
+            let i = ids.iter().position(|id| id as u32 == position);
             i.ok_or(hr::DISP_E_PARAMNOTFOUND)? as u32
         };
         let from = GuestPtr::<Variant>::new(wide(p.args)).add(at as usize).addr();

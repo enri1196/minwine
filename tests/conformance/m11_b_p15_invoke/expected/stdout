@@ -1,0 +1,171 @@
+## names
+Call: 0 6
+CALL with names: 0 6 2 0
+one that is not there: 80020006 6 -1 3
+no such member: 80020006 -1
+a value's name: 0 5 0
+## members
+the value
+  get Value
+  = 0 BSTR 'the value'
+the value, as a method too
+  get Value
+  = 0 BSTR 'the value'
+Item(4)
+  get Item(4)
+  = 0 BSTR 'item 4'
+Item(' 12 ')
+  get Item(12)
+  = 0 BSTR 'item 12'
+Item('twelve')
+  = 80020005 empty
+Item(3) = 'new'
+  put Item(3, 'new')
+  = 0 empty
+Item(3) = 2.5
+  put Item(3, '2.5')
+  = 0 empty
+Item()
+  = 8002000e empty
+no such member
+  = 80020003 empty
+a method that is a property
+  = 80020003 empty
+a property that is a method
+  = 80020003 empty
+Call(1)
+  Call(1, -3, 'by default', ERROR 80020004)
+  = 0 empty
+Call(1, 2, 'text')
+  Call(1, 2, 'text', ERROR 80020004)
+  = 0 empty
+Call(1, , , 0.25)
+  Call(1, -3, 'by default', R8 0.25)
+  = 0 empty
+Call()
+  = 8002000e empty
+Call(1, 2, 3, 4, 5)
+  Call(1, 2, '3', I4 4)
+  = 0 empty
+Call(1, Text := 'by name')
+  Call(1, -3, 'by name', ERROR 80020004)
+  = 0 empty
+Call(Number := 10, Needed := 20)
+  Call(20, 10, 'by default', ERROR 80020004)
+  = 0 empty
+Local(7)
+  Local(7, 409)
+  = 0 I4 14
+Local(70000)
+  = 8002000a empty
+Local(True)
+  Local(-1, 409)
+  = 0 I4 -2
+Sum(1, 0.5, '3')
+  = 8002000e empty
+Sum(1)
+  Sum(1, 1 dims, 0 0, 0..-1:)
+  = 0 R8 1
+Fail with success
+  Fail(0)
+  = 0 empty
+Fail alone
+  Fail(80070004)
+  = 80020009 empty scode 80070004 '(none)' '(none)' '(none)' 0
+Fail with an error object
+  Fail(80070005)
+  = 80020009 empty scode 80070005 'the calculator' 'it fails when asked' 'calc.hlp' 77
+Parent
+  get Parent
+  = 0 DISPATCH one
+Set Parent
+  putref Parent(itself)
+  = 0 empty
+Shade
+  get Shade
+  = 0 I4 -5
+Shade = 6
+  put Shade(6)
+  = 0 empty
+references: 1
+## values
+Mixed, of the right types
+  Mixed(200, 1.5, 1e+100, 123456, 30000.5, -1, 0 125/1/80, BSTR 'any')
+  = 0 R4 0.5
+Mixed, of others
+  Mixed(6, 5, 4, 32500, 2, -1, 0 8/0/0, null)
+  = 0 R4 0.5
+Mixed, a byte of 300
+  = 8002000a empty
+Change(n, s, v)
+  Change(41, 'mine', I4 5)
+  = 0 empty
+  n 42 s 'changed' v BOOL -1
+Change('1', 2, 3)
+  Change(1, '2', I4 3)
+  = 80020005 empty
+Meet(it, nothing)
+  Meet(a face, none)
+  = 0 empty
+Meet(1, 1)
+  = 80020005 empty
+references: 1
+## a deeper interface
+inherited: 0 7 0
+Extra(5)
+  Extra(5)
+  = 0 I4 6
+Local(5)
+  Local(5, 409)
+  = 0 I4 10
+## DispCallFunc
+Item by its slot
+  get Item(40)
+  = 0 ERROR 0
+  'item 40'
+Value by its slot
+  get Value
+  = 0 UI4 0
+  BSTR 'the value'
+AddRef
+  = 0 UI4 2
+Release
+  = 0 I4 1
+Release and AddRef without a result
+  = 0 empty
+a function
+  = 0 I4 41
+a function of C
+  = 0 R8 10
+## DispGetParam
+0 as I4: 0 I4 1
+1 as I2: 0 I2 2
+2 as R8: 0 R8 17
+1 as BSTR: 0 BSTR '2.5'
+3: 80020004 empty
+text as I4: 80020005 empty argument 0
+text as DISPATCH: 80020005 empty argument 0
+0 before the named: 0 I4 10
+5 by its name: 0 I4 30
+1 by its name: 0 I4 20
+2: 0 I4 30
+the value: 0 I4 30
+the index: 0 I4 10
+## CreateDispTypeInfo
+CreateDispTypeInfo: 0
+ids: 0 2 1
+function 0: 8002802b
+function 1: 8002802b
+function 2: 8002802b
+function 3: 8002802b
+Burn: 0 R8 180
+CreateStdDispatch: 0
+IDispatch: 0
+the outer object: yes
+infos: 0 1
+ids: 0 2
+Watts = 100: 0
+Watts: 0 I4 100
+  Name('x')
+Name: 0 BSTR 'a lamp'
+references: 1
