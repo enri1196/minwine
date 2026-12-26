@@ -263,6 +263,7 @@ fn peb_fields() {
     assert_eq!(p.os_build_number, 26100);
     assert_eq!(p.os_platform_id, 2);
     assert_eq!(p.image_subsystem, 3);
+    assert_eq!(p.session_id, 1);
     assert_eq!((p.image_subsystem_major_version, p.image_subsystem_minor_version), (10, 0));
     assert!(b[Peb::SIZE..].iter().all(|&x| x == 0), "nothing past the structure");
 }

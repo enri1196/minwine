@@ -746,6 +746,8 @@ struct Entry {
     timer: u64,
     /// A flush (D361): its one operation is an `fdatasync`.
     flush: bool,
+    /// Its time is up (D1301): it ends with `STATUS_IO_TIMEOUT`.
+    expired: bool,
 }
 
 /// The reactor thread's state.
@@ -1172,6 +1174,7 @@ impl Loop {
                 armed: None,
                 timer: 0,
                 flush: false,
+                expired: false,
             },
         );
         match self.shared.config.hold {
@@ -1210,6 +1213,7 @@ impl Loop {
                 armed: None,
                 timer: 0,
                 flush: true,
+                expired: false,
             },
         );
         self.issue(raw);
@@ -1224,6 +1228,7 @@ impl Loop {
             return;
         }
         let raw = id.to_raw();
+        let bound = nt_layer::pipes::poll_bound(&file, op);
         // A notify request polls its watch's inotify instance (D297).
         let holder: Holder = nt_layer::pipes::poll_fd(&file, op);
         self.entries.insert(
@@ -1248,9 +1253,13 @@ impl Loop {
                 armed: None,
                 timer: 0,
                 flush: false,
+                expired: false,
             },
         );
         self.arm_ready(raw);
+        if let Some(d) = bound {
+            self.timer(raw, d);
+        }
     }
 
     /// A named pipe write (D285): in its end's order; the first steps now.
@@ -1281,6 +1290,7 @@ impl Loop {
                 armed: None,
                 timer: 0,
                 flush: false,
+                expired: false,
             },
         );
         let q = self.order.entry(key).or_default();
@@ -1351,10 +1361,25 @@ impl Loop {
                 (At::Retry, Some((map, offset))) => {
                     sys::shm::futex_wake(map.u32_at(*offset), u32::MAX);
                 }
+                (At::Retry, None) if e.ready.is_some() => self.expire(raw),
                 _ => {}
             }
         }
         self.timers.iter().map(|t| t.0).min().map(|at| at.saturating_duration_since(Instant::now()))
+    }
+
+    /// The time of readiness request `raw` is up: its poll ends, and it with
+    /// it.
+    fn expire(&mut self, raw: u64) {
+        let Some(e) = self.entries.get_mut(&raw) else { return };
+        e.expired = true;
+        let target = user_data(KIND_RETRY, raw);
+        if let Some(i) = self.backlog.iter().position(|(ud, _)| *ud == target) {
+            // Never reached the kernel.
+            self.backlog.remove(i);
+            return self.finish_cancelled(raw);
+        }
+        self.push(user_data(KIND_CANCEL, raw), Op::Cancel { target });
     }
 
     /// Write `raw` of the file object `key` has sent every byte, or ended:
@@ -1394,6 +1419,8 @@ impl Loop {
                 }
                 self.finish(raw, result);
             }
+            // The poll fired as its time was up.
+            None if self.entries.get(&raw).is_some_and(|e| e.expired) => self.finish_cancelled(raw),
             None => {
                 self.shared.stats.resubmitted.fetch_add(1, Ordering::Relaxed);
                 self.arm_ready(raw);
@@ -1454,6 +1481,9 @@ impl Loop {
         {
             let result = nt_layer::pipes::write_cancel(file, w);
             return self.finish(raw, result);
+        }
+        if self.entries.get(&raw).is_some_and(|e| e.expired && !e.cancelled) {
+            return self.finish(raw, Err(NtStatus::IO_TIMEOUT));
         }
         let done = self.entries.get(&raw).map_or(0, |e| e.done);
         let result = if done > 0 { Ok((NtStatus::CANCELLED, done as u64)) } else { Err(NtStatus::CANCELLED) };

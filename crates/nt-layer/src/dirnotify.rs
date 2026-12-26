@@ -841,8 +841,8 @@ pub(crate) fn prepare(
     let f = match &object {
         Object::File(f) => f.clone(),
         Object::StdStream(_)
-        | Object::NullDevice
-        | Object::NamedPipeRoot
+        | Object::NullDevice(_)
+        | Object::NamedPipeRoot(_)
         | Object::CngDevice(_)
         | Object::Console(_) => {
             return Err(NtStatus::INVALID_DEVICE_REQUEST);

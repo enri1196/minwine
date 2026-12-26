@@ -201,7 +201,7 @@ fn directory_calls_refuse_bad_arguments() {
     assert_eq!(t.kd_open_dir(r"\KnownDlls\ntdll.dll", QD).0, NtStatus::OBJECT_TYPE_MISMATCH);
     assert_eq!(t.kd_open_dir(r"\KnownDlls\KnownDllPath", QD).0, NtStatus::OBJECT_TYPE_MISMATCH);
     assert_eq!(t.kd_open_dir(r"\KnownDlls\nothing", QD).0, NtStatus::OBJECT_NAME_NOT_FOUND);
-    assert_eq!(t.kd_open_dir(r"\BaseNamedObjects", QD).0, NtStatus::NOT_IMPLEMENTED);
+    assert_eq!(t.kd_open_dir(r"\Device", QD).0, NtStatus::NOT_IMPLEMENTED);
     let oa = t.kd_name(Handle::NULL, r"\KnownDlls", 0x8000_0000);
     assert_eq!(t.kd_open(Sysno::NtOpenDirectoryObject, QD, oa).0, NtStatus::INVALID_PARAMETER);
     // The handle pointer.
