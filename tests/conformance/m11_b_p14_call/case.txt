@@ -1,0 +1,10 @@
+# M11 (tests/guest-progs/m11_b_p14_call.c):
+# The small functions of the COM library: contexts, the context of a call,
+# message filters, cancellation, locks, the standard marshaler (D1319).
+# Self-checking: it must exit 0 (D49). Rules that the decision marks inferred are
+# checked as minwine's own answers.
+exe = m11_b_p14_call.exe
+since = M11
+oracle = no
+profiles = no-display
+timeout-seconds = 60

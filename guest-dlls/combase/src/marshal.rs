@@ -12,14 +12,18 @@ use com::guid::{
 };
 use com::hr;
 use com::objref::{self, ObjRef};
-use guest_common::field;
-use nt_types::abi::{IClassFactoryVtbl, IClientSecurityVtbl, ISequentialStreamVtbl, IStreamVtbl, IUnknownVtbl};
+use guest_common::object::Answer;
+use guest_common::{field, invoke};
+use nt_types::abi::{
+    IClassFactoryVtbl, IClientSecurityVtbl, IExternalConnectionVtbl, ISequentialStreamVtbl, IStreamVtbl, IUnknownVtbl,
+    ServerInformation,
+};
 
 use crate::apt::{self, MTA, NA};
 use crate::base::{self, lock, read_guid, write_guid};
 use crate::call::{self, CallRecord, rec};
 use crate::f;
-use crate::imports::HeapBlock;
+use crate::imports::{self as k, HeapBlock};
 use crate::ptr::{self, GuestPtr, addr_of, vtbl, write_ptr, write_u32, write_u64};
 use nt_types::Ptr;
 
@@ -39,6 +43,35 @@ pub const M_LOCK: u64 = 12;
 pub const M_UNLOCK: u64 = 13;
 pub const M_STAT: u64 = 14;
 pub const M_CLONE: u64 = 15;
+/// `IContextCallback`: a function and its argument.
+pub const M_CALLBACK: u64 = 16;
+
+/// The interface and the vtable slot of a method call of a program's; not
+/// of the calls COM makes for itself, which no message filter sees.
+pub fn slot_of(method: u64) -> Option<([u8; 16], u16)> {
+    let (iid, slot) = match method {
+        M_CF_CREATE => (IID_ICLASSFACTORY, 3),
+        M_CF_LOCK => (IID_ICLASSFACTORY, 4),
+        M_READ => (IID_ISTREAM, 3),
+        M_WRITE => (IID_ISTREAM, 4),
+        M_SEEK => (IID_ISTREAM, 5),
+        M_SETSIZE => (IID_ISTREAM, 6),
+        M_COMMIT => (IID_ISTREAM, 8),
+        M_REVERT => (IID_ISTREAM, 9),
+        M_LOCK => (IID_ISTREAM, 10),
+        M_UNLOCK => (IID_ISTREAM, 11),
+        M_STAT => (IID_ISTREAM, 12),
+        M_CLONE => (IID_ISTREAM, 13),
+        _ => return None,
+    };
+    Some((iid, slot))
+}
+
+/// The object a call record is for.
+pub fn object_of(r: u64) -> u64 {
+    let s = field!(rec(r), CallRecord.stub).read() as usize;
+    if s < MAX_STUBS { STUB_OBJ[s].load(Ordering::Acquire) } else { 0 }
+}
 
 /// The interfaces this subset marshals (D320).
 pub fn in_subset(iid: &[u8; 16]) -> bool {
@@ -59,6 +92,8 @@ static STUB_REFS: [AtomicU32; MAX_STUBS] = [const { AtomicU32::new(0) }; MAX_STU
 static STUB_GEN: [AtomicU32; MAX_STUBS] = [const { AtomicU32::new(0) }; MAX_STUBS];
 /// The stub holds an MTA user (made by combase's MTA worker, D322).
 static STUB_HOLDS: [AtomicU32; MAX_STUBS] = [const { AtomicU32::new(0) }; MAX_STUBS];
+/// How many of the stub's references are `CoLockObjectExternal`'s.
+static STUB_LOCKS: [AtomicU32; MAX_STUBS] = [const { AtomicU32::new(0) }; MAX_STUBS];
 
 fn oid(i: usize) -> u64 {
     u64::from(STUB_GEN[i].load(Ordering::Relaxed)) << 16 | i as u64
@@ -86,6 +121,7 @@ fn stub_for(identity: u64, a: usize) -> Option<usize> {
     STUB_APT[i].store(a as u32, Ordering::Release);
     STUB_OBJ[i].store(identity, Ordering::Release);
     STUB_REFS[i].store(0, Ordering::Release);
+    STUB_LOCKS[i].store(0, Ordering::Release);
     let holds = a == MTA && base::ts_get(base::ts::worker) != 0;
     if holds {
         apt::mta_user_locked(true);
@@ -364,21 +400,25 @@ pub fn unmarshal_bytes(b: &[u8; objref::SIZE], iid: &[u8; 16]) -> Result<u64, u3
         PEND_STUB[p].store(stub as u32, Ordering::Release);
         stub_addref(stub);
     }
+    let home = STUB_APT[stub].load(Ordering::Acquire) as usize;
     {
         let _g = lock();
         if kind == P_NORMAL {
             PEND_STATE[p].store(P_FREE, Ordering::Release);
-        } else {
+        } else if home != here {
             // Table data: the unmarshaled reference is a new one.
             stub_addref(stub);
         }
     }
-    let home = STUB_APT[stub].load(Ordering::Acquire) as usize;
     if home == here {
-        // The object itself (run r3).
+        // The object itself (run r3). It takes no reference of the stub's,
+        // so table-weak data, which has none either, can be used again
+        // (P14, D1319).
         let obj = STUB_OBJ[stub].load(Ordering::Acquire);
         let r = base::qi(obj, iid);
-        stub_release(stub);
+        if kind == P_NORMAL {
+            stub_release(stub);
+        }
         return r;
     }
     // A proxy: this reference is the proxy's.
@@ -549,6 +589,7 @@ pub extern "system" fn CoDisconnectObject(unk: Ptr, _reserved: u32) -> u32 {
     let Ok(identity) = base::identity(unk) else { return hr::S_OK };
     let mut drop = [0u64; 8];
     let mut n = 0;
+    let mut locks = [(0usize, 0u32); 8];
     {
         let _g = lock();
         for i in 0..MAX_STUBS {
@@ -557,6 +598,7 @@ pub extern "system" fn CoDisconnectObject(unk: Ptr, _reserved: u32) -> u32 {
                 let o = STUB_OBJ[i].swap(0, Ordering::AcqRel);
                 if n < drop.len() {
                     drop[n] = o;
+                    locks[n] = (i, STUB_LOCKS[i].swap(0, Ordering::AcqRel));
                     n += 1;
                 }
             }
@@ -566,7 +608,116 @@ pub extern "system" fn CoDisconnectObject(unk: Ptr, _reserved: u32) -> u32 {
     for &o in &drop[..n] {
         base::release(o);
     }
+    // The locks of CoLockObjectExternal do not outlive it.
+    for &(i, count) in &locks[..n] {
+        (0..count).for_each(|_| stub_release(i));
+    }
     hr::S_OK
+}
+
+/// `HRESULT CoLockObjectExternal(LPUNKNOWN pUnk, BOOL fLock, BOOL
+/// fLastUnlockReleases)`: a reference of the object's stub, so that it
+/// lives until it is unlocked, disconnected or its apartment ends; an
+/// object with `IExternalConnection` is told. Unlocking one that is not
+/// locked is `CO_E_OBJNOTREG` (inferred).
+#[unsafe(no_mangle)]
+pub extern "system" fn CoLockObjectExternal(unk: Ptr, set: u32, last_releases: u32) -> u32 {
+    let unk = nt_types::wide(unk);
+    if unk == 0 {
+        return hr::E_INVALIDARG;
+    }
+    let Some(a) = apt::current() else { return hr::CO_E_NOTINITIALIZED };
+    let identity = match base::identity(unk) {
+        Ok(i) => i,
+        Err(e) => return e,
+    };
+    const EXTCONN_STRONG: u32 = 1;
+    let tell = |call: &dyn Fn(u64) -> Answer| {
+        if let Ok(c) = base::qi(unk, &com::guid::IID_IEXTERNALCONNECTION) {
+            // The connections left, which nothing here needs.
+            let _left = call(c);
+            base::release(c);
+        }
+    };
+    if set != 0 {
+        let Some(s) = stub_for(identity, a) else { return hr::E_OUTOFMEMORY };
+        flush_deferred();
+        stub_addref(s);
+        STUB_LOCKS[s].fetch_add(1, Ordering::AcqRel);
+        tell(&|c| invoke!(c, IExternalConnectionVtbl.add_connection(EXTCONN_STRONG, 0u32)));
+        return hr::S_OK;
+    }
+    let locked = {
+        let _g = lock();
+        let s = (0..MAX_STUBS).find(|&i| {
+            STUB_STATE[i].load(Ordering::Acquire) == S_LIVE
+                && STUB_OBJ[i].load(Ordering::Acquire) == identity
+                && STUB_LOCKS[i].load(Ordering::Acquire) != 0
+        });
+        s.inspect(|&i| {
+            STUB_LOCKS[i].fetch_sub(1, Ordering::AcqRel);
+        })
+    };
+    let r = match locked {
+        Some(s) => {
+            tell(&|c| invoke!(c, IExternalConnectionVtbl.release_connection(EXTCONN_STRONG, 0u32, last_releases)));
+            stub_release(s);
+            hr::S_OK
+        }
+        None => hr::CO_E_OBJNOTREG,
+    };
+    base::release(identity);
+    r
+}
+
+/// `BOOL CoIsHandlerConnected(LPUNKNOWN pUnk)`: FALSE for a proxy whose
+/// object is gone; anything that is not a proxy is connected.
+#[unsafe(no_mangle)]
+pub extern "system" fn CoIsHandlerConnected(unk: Ptr) -> u32 {
+    let unk = nt_types::wide(unk);
+    if unk == 0 {
+        return 0;
+    }
+    u32::from(proxy_base(unk).is_none_or(|p| STUB_STATE[px_stub(p)].load(Ordering::Acquire) == S_LIVE))
+}
+
+/// `HRESULT CoDecodeProxy(DWORD dwClientPid, UINT64 ui64ProxyAddress,
+/// PServerInformation pServerInformation)`: of this process's proxies;
+/// another process's COM cannot be looked into: `E_ACCESSDENIED`.
+#[unsafe(no_mangle)]
+pub extern "system" fn CoDecodeProxy(pid: u32, address: u64, out: Ptr) -> u32 {
+    let out = nt_types::wide(out);
+    if out == 0 {
+        return hr::E_INVALIDARG;
+    }
+    let me = k::GetCurrentProcessId();
+    if pid != me {
+        return hr::E_ACCESSDENIED;
+    }
+    let found = {
+        let _g = lock();
+        let heads = [px::UNK, px::CF, px::STREAM, px::MARSHAL, px::SEC];
+        let ours = |p: &u64| *p != 0 && heads.iter().any(|off| *p + off == address);
+        PROXY.iter().map(|p| p.load(Ordering::Acquire)).find(ours).map(px_stub)
+    };
+    let Some(s) = found else { return hr::RPC_E_INVALID_IPID };
+    let a = STUB_APT[s].load(Ordering::Acquire) as usize;
+    let tid = apt::TID[a].load(Ordering::Acquire);
+    let info = ServerInformation { pid: me, tid, address: STUB_OBJ[s].load(Ordering::Acquire) };
+    GuestPtr::<ServerInformation>::new(out).write(info);
+    hr::S_OK
+}
+
+/// Whether `CoMarshalInterface` can marshal `obj` as `iid`.
+pub fn can_marshal(obj: u64, iid: &[u8; 16]) -> Result<(), u32> {
+    base::release(base::qi(obj, iid)?);
+    if proxy_base(obj).is_some() || in_subset(iid) {
+        return Ok(());
+    }
+    let m = base::qi(obj, &IID_IMARSHAL).map_err(|_| hr::REGDB_E_IIDNOTREG)?;
+    let is_ftm = vtbl::<IUnknownVtbl>(m).addr() == FTM_VT_MARSHAL.load(Ordering::Acquire);
+    base::release(m);
+    if is_ftm { Ok(()) } else { Err(hr::REGDB_E_IIDNOTREG) }
 }
 
 /// Apartment `a` ended: its stubs are dead and their objects released.
@@ -1256,6 +1407,7 @@ pub fn dispatch(r: u64) -> u32 {
             base::release(call::arg(r, 0));
             return hr::S_OK;
         }
+        M_CALLBACK => return guarded(call::arg(r, 1), call::arg(r, 0), &[]),
         _ => {}
     }
     let s = field!(rec(r), CallRecord.stub).read() as usize;

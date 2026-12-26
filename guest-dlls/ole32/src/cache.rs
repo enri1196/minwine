@@ -1,0 +1,1122 @@
+//! The data cache (P14, D1319): pictures and data of an object, kept in its
+//! storage for as long as the object does not run.
+//!
+//! An entry holds the bytes of its format, a bitmap those of a `CF_DIB`.
+//! gdi32 has no functions for metafiles yet: one read from a storage is kept
+//! and saved again, and cannot be drawn.
+
+use core::sync::atomic::{AtomicU64, Ordering};
+
+use com::guid::{
+    IID_IADVISESINK, IID_IDATAOBJECT, IID_IOLECACHE, IID_IOLECACHE2, IID_IOLECACHECONTROL, IID_IPERSIST,
+    IID_IPERSISTSTORAGE, IID_IVIEWOBJECT, IID_IVIEWOBJECT2,
+};
+use com::hr;
+use guest_common::object::{self, Answer, Class, Com, FALSE, OK, Shared, Weak, code, create, read_guid, write_guid};
+use guest_common::{interface, invoke};
+use nt_types::abi::{
+    FormatEtc, IAdviseSinkVtbl, IDataObjectVtbl, IOleCache2Vtbl, IOleCacheControlVtbl, IPersistStorageVtbl,
+    IStorageVtbl, IViewObject2Vtbl, StgMedium,
+};
+use nt_types::{Ptr, narrow, wide};
+use ole_core::dib::{self, Dib};
+use ole_core::doc;
+use ole_core::oleds::{self, Presentation};
+
+use crate::advise::{
+    ADVF_DATAONSTOP, ADVF_NODATA, ADVF_ONLYONCE, ADVF_PRIMEFIRST, ADVFCACHE_ONSAVE, Stat, clear, tell,
+};
+use crate::base::{HEAP, Vector, copied, enumerate, give, push, to_bytes};
+use crate::clipboard::{DATA_S_SAMEFORMATETC, asked};
+use crate::enums::Format;
+use crate::imports::{CoTaskBlock, ProcessHeap};
+use crate::keep::Kept;
+use crate::medium::{
+    self, CF_BITMAP, CF_DIB, CF_ENHMETAFILE, CF_METAFILEPICT, GDI, HGLOBAL, ISTORAGE, ISTREAM, Medium,
+};
+use crate::ptr::{self, GuestPtr, Monitor, addr_of};
+use crate::stamps;
+
+const READ: u32 = doc::STGM_READ | doc::STGM_SHARE_EXCLUSIVE;
+/// A static object's picture, as a bitmap file.
+const CONTENTS: &str = "CONTENTS";
+/// More pictures than any object has.
+const MAX_STREAMS: u32 = 1000;
+
+/// One entry.
+struct Node {
+    id: u32,
+    format: Format,
+    /// The cache chooses the format: it was asked for a view (format 0).
+    view: bool,
+    advf: u32,
+    data: Option<Vector<u8>>,
+    /// Pixels, or as a metafile's presentation says.
+    size: [u32; 2],
+    /// Its connection with the running object, or 0.
+    there: u32,
+    frozen: bool,
+    /// What came while it was frozen.
+    later: Option<Vector<u8>>,
+    /// Which stream of the object's own storage has data of it: what is
+    /// there when the data in memory are discarded.
+    stream: Option<u32>,
+}
+
+impl Node {
+    fn cf(&self) -> u32 {
+        u32::from(self.format.etc.cf_format)
+    }
+
+    fn is_picture(&self) -> bool {
+        matches!(self.cf(), CF_DIB | CF_BITMAP | CF_METAFILEPICT | CF_ENHMETAFILE)
+    }
+
+    /// Whether `etc` is of this entry's view, and its format or one that can
+    /// be made of it.
+    fn serves(&self, etc: &FormatEtc) -> bool {
+        let as_dib = |cf: u32| if cf == CF_BITMAP { CF_DIB } else { cf };
+        let e = &self.format.etc;
+        (e.aspect, e.lindex) == (etc.aspect, etc.lindex) && as_dib(self.cf()) == as_dib(u32::from(etc.cf_format))
+    }
+
+    /// Whether data of `etc` can fill it.
+    fn takes(&self, etc: &FormatEtc) -> bool {
+        let e = &self.format.etc;
+        let open = self.view && self.data.is_none() && matches!(u32::from(etc.cf_format), CF_BITMAP | CF_DIB);
+        self.serves(etc) || (e.aspect, e.lindex) == (etc.aspect, etc.lindex) && open
+    }
+
+    fn put(&mut self, data: Vector<u8>, size: [u32; 2]) {
+        if self.frozen {
+            self.later = Some(data);
+            return;
+        }
+        if self.view {
+            self.format.etc = FormatEtc { cf_format: CF_DIB as u16, tymed: HGLOBAL, ..self.format.etc };
+        }
+        (self.data, self.size) = (Some(data), size);
+    }
+}
+
+#[derive(Default)]
+struct Sink {
+    aspects: u32,
+    advf: u32,
+    sink: Option<Com>,
+}
+
+/// Entries and streams.
+type Laid = Vector<(u32, u32)>;
+
+struct State {
+    next: u32,
+    nodes: Vector<Node>,
+    kept: Kept,
+    /// The entries whose data were written last, with their streams.
+    laid: Laid,
+    /// The running object's `IDataObject`, whose life its owner sees to.
+    source: u64,
+    view: Sink,
+}
+
+/// The cache. Its first interface is its own `IUnknown`; it is made to be
+/// aggregated.
+pub struct Cache {
+    outer: AtomicU64,
+    clsid: [u8; 16],
+    /// Of a static object: one picture, in `CONTENTS`.
+    fixed: bool,
+    state: Monitor<State>,
+    /// What listens to the running object.
+    ear: Shared<Ear>,
+}
+
+impl core::fmt::Debug for Cache {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str("Cache")
+    }
+}
+
+impl Class for Cache {
+    type Heads = [Ptr; 6];
+    type Heap = ProcessHeap;
+    fn heads() -> [Ptr; 6] {
+        [
+            object::inner_vtable::<Cache>(),
+            CacheVt::vtable(),
+            ControlVt::vtable(),
+            ViewVt::vtable(),
+            StorageVt::vtable(),
+            DataVt::vtable(),
+        ]
+    }
+    fn find(&self, iid: &[u8; 16]) -> Option<usize> {
+        match *iid {
+            IID_IOLECACHE | IID_IOLECACHE2 => Some(1),
+            IID_IOLECACHECONTROL => Some(2),
+            IID_IVIEWOBJECT | IID_IVIEWOBJECT2 => Some(3),
+            IID_IPERSISTSTORAGE | IID_IPERSIST => Some(4),
+            IID_IDATAOBJECT => Some(5),
+            _ => None,
+        }
+    }
+    fn outer(&self) -> u64 {
+        self.outer.load(Ordering::Acquire)
+    }
+    fn end(&self) {
+        // The running object may keep the sink.
+        self.ear.cache.clear();
+    }
+}
+
+/// How many of [`Cache::find`]'s interfaces are the cache's alone, and not
+/// also its owner's.
+const OWN: usize = 3;
+
+/// A cache for an object of class `clsid`.
+pub fn new(clsid: [u8; 16], fixed: bool) -> Result<Shared<Cache>, u32> {
+    let state = State {
+        next: 0,
+        nodes: Vector::new_in(HEAP),
+        kept: Kept::default(),
+        laid: Vector::new_in(HEAP),
+        source: 0,
+        view: Sink::default(),
+    };
+    let ear = create(Ear { cache: Weak::new() })?;
+    let c = create(Cache { outer: AtomicU64::new(0), clsid, fixed, state: Monitor::new(state), ear })?;
+    c.ear.cache.set(&c);
+    Ok(c)
+}
+
+/// What an update did.
+#[derive(Default)]
+struct Updates {
+    asked: usize,
+    done: usize,
+}
+
+impl Updates {
+    fn answer(&self) -> Answer {
+        match self.done {
+            0 if self.asked != 0 => Err(hr::CACHE_E_NOCACHE_UPDATED),
+            n if n < self.asked => Ok(hr::CACHE_S_SOMECACHES_NOTUPDATED),
+            _ => OK,
+        }
+    }
+}
+
+const UPDFCACHE_NODATACACHE: u32 = 1;
+const UPDFCACHE_ONSAVECACHE: u32 = 2;
+const UPDFCACHE_ONSTOPCACHE: u32 = 4;
+const UPDFCACHE_NORMALCACHE: u32 = 8;
+const UPDFCACHE_IFBLANK: u32 = 0x10;
+const UPDFCACHE_ONLYIFBLANK: u32 = 0x8000_0000;
+/// `UPDFCACHE_ALLBUTNODATACACHE`.
+pub const ALL_BUT_NODATA: u32 = 0x7FFF_FFFE;
+
+/// The kind of an entry an `UpdateCache` can choose.
+fn kind_of(advf: u32) -> u32 {
+    if advf & ADVF_NODATA != 0 {
+        UPDFCACHE_NODATACACHE
+    } else if advf & ADVFCACHE_ONSAVE != 0 {
+        UPDFCACHE_ONSAVECACHE
+    } else if advf & ADVF_DATAONSTOP != 0 {
+        UPDFCACHE_ONSTOPCACHE
+    } else {
+        UPDFCACHE_NORMALCACHE
+    }
+}
+
+/// Whether a cache can hold what `etc` names.
+fn cacheable(etc: &FormatEtc) -> Result<(), u32> {
+    if etc.lindex != -1 {
+        return Err(hr::DV_E_LINDEX);
+    }
+    if !matches!(etc.aspect, 1 | 2 | 4 | 8) {
+        return Err(hr::DV_E_DVASPECT);
+    }
+    let media = match (u32::from(etc.cf_format), medium::natural(u32::from(etc.cf_format))) {
+        (0, _) => return Ok(()),
+        (_, HGLOBAL) => HGLOBAL | ISTREAM | ISTORAGE,
+        (_, own) => own,
+    };
+    if etc.tymed & media == 0 { Err(hr::DV_E_TYMED) } else { Ok(()) }
+}
+
+/// The size a picture's bytes say; damaged ones are not kept.
+fn size_of_data(cf: u32, data: &[u8]) -> Result<[u32; 2], u32> {
+    match cf {
+        CF_BITMAP | CF_DIB => Dib::parse(data).map(|d| [d.width, d.height]).map_err(|_| hr::DV_E_STGMEDIUM),
+        _ => Ok([0; 2]),
+    }
+}
+
+/// The formats, what else is asked for, and the target device.
+type Wanted = ([u32; 2], FormatEtc, Option<Vector<u8>>);
+
+impl Cache {
+    pub fn aggregate(&self, outer: u64) {
+        self.outer.store(outer, Ordering::Release);
+    }
+
+    fn state<R>(&self, f: impl FnOnce(&mut State) -> R) -> Result<R, u32> {
+        self.state.with(f).ok_or(hr::E_UNEXPECTED)
+    }
+
+    /// Run `f` on entry `id`, if it is still there.
+    fn node<R>(&self, id: u32, f: impl FnOnce(&mut Node) -> R) -> Result<Option<R>, u32> {
+        self.state(|s| s.nodes.iter_mut().find(|n| n.id == id).map(f))
+    }
+
+    /// The entries `f` chooses.
+    fn ids(&self, f: impl Fn(&Node) -> bool) -> Result<Vector<u32>, u32> {
+        self.state(|s| {
+            let mut v = Vector::new_in(HEAP);
+            s.nodes.iter().filter(|n| f(n)).try_for_each(|n| push(&mut v, n.id)).map(|()| v)
+        })?
+    }
+
+    /// `IOleCache::Cache`.
+    pub fn add(&self, etc: u64, advf: u32) -> Result<(u32, u32), u32> {
+        let etc = asked(etc)?;
+        cacheable(&etc)?;
+        let format = Format::of(etc)?;
+        let (id, code) = self.state(|s| {
+            let same = |n: &&mut Node| n.format.device() == format.device() && n.view == (etc.cf_format == 0);
+            if let Some(n) =
+                s.nodes.iter_mut().filter(same).find(|n| n.view && n.format.etc.aspect == etc.aspect || n.serves(&etc))
+            {
+                n.advf = advf;
+                return Ok((n.id, hr::CACHE_S_SAMECACHE));
+            }
+            if self.fixed && !s.nodes.is_empty() {
+                return Err(hr::OLE_E_STATIC);
+            }
+            s.next += 1;
+            s.kept.touch();
+            push(
+                &mut s.nodes,
+                Node {
+                    id: s.next,
+                    view: etc.cf_format == 0,
+                    format,
+                    advf,
+                    data: None,
+                    size: [0; 2],
+                    there: 0,
+                    frozen: false,
+                    later: None,
+                    stream: None,
+                },
+            )?;
+            Ok((s.next, hr::S_OK))
+        })??;
+        let source = self.state(|s| Com::of(s.source).filter(|_| code == hr::S_OK))?;
+        if let Some(source) = source
+            && !self.connect(source.addr(), id)?
+        {
+            return Ok((id, hr::CACHE_S_FORMATETC_NOTSUPPORTED));
+        }
+        Ok((id, code))
+    }
+
+    /// The formats to ask an object for, the best first.
+    fn wanted(&self, id: u32) -> Result<Wanted, u32> {
+        let found = self.node(id, |n| {
+            let open = n.view && n.data.is_none();
+            let cfs = if open || n.cf() == CF_DIB { [CF_DIB, CF_BITMAP] } else { [n.cf(); 2] };
+            n.format.device().map(copied).transpose().map(|d| (cfs, n.format.etc, d))
+        })?;
+        found.ok_or(hr::OLE_E_NOCONNECTION)?
+    }
+
+    /// Run `f` with each format entry `id` can have, until one succeeds.
+    fn try_each<R>(&self, id: u32, mut f: impl FnMut(u32, &mut FormatEtc) -> Result<R, u32>) -> Result<Option<R>, u32> {
+        let (cfs, etc, device) = self.wanted(id)?;
+        let count = if cfs[0] == cfs[1] { 1 } else { 2 };
+        for &cf in &cfs[..count] {
+            let tymed = match medium::natural(cf) {
+                HGLOBAL if cf == CF_DIB || etc.tymed == 0 => HGLOBAL,
+                HGLOBAL => etc.tymed,
+                own => own,
+            };
+            let ptd = device.as_ref().map_or(0, |d| narrow(d.as_ptr() as u64));
+            let mut e = FormatEtc { cf_format: cf as u16, tymed, ptd, ..etc };
+            if let Ok(r) = f(cf, &mut e) {
+                return Ok(Some(r));
+            }
+        }
+        Ok(None)
+    }
+
+    /// Fill entry `id` with an object's data now.
+    fn fetch(&self, object: &Com, id: u32) -> Result<bool, u32> {
+        let got = self.try_each(id, |cf, etc| Medium::get(object, etc)?.bytes(cf).map(|d| (cf, d)))?;
+        let Some((cf, data)) = got else { return Ok(false) };
+        self.fill(id, cf, data)?;
+        Ok(true)
+    }
+
+    fn fill(&self, id: u32, cf: u32, data: Vector<u8>) -> Result<(), u32> {
+        let size = size_of_data(cf, &data)?;
+        let aspect = self.node(id, |n| {
+            n.put(data, size);
+            (n.is_picture() && !n.frozen).then_some(n.format.etc.aspect)
+        })?;
+        self.state(|s| s.kept.touch())?;
+        if let Some(Some(aspect)) = aspect {
+            self.view_changed(aspect)?;
+        }
+        Ok(())
+    }
+
+    fn view_changed(&self, aspect: u32) -> Result<(), u32> {
+        let sink = self.state(|s| {
+            let once = s.view.advf & ADVF_ONLYONCE != 0;
+            let hears = s.view.aspects & aspect != 0;
+            if hears && once { core::mem::take(&mut s.view).sink } else { s.view.sink.clone().filter(|_| hears) }
+        })?;
+        if let Some(sink) = sink {
+            tell!(sink, on_view_change(aspect, -1i32));
+        }
+        Ok(())
+    }
+
+    /// `SetData`: into the entry that is for `etc`.
+    pub fn set(&self, etc: &FormatEtc, data: Vector<u8>) -> Answer {
+        cacheable(etc)?;
+        let cf = u32::from(etc.cf_format);
+        if self.fixed && etc.ptd != 0 {
+            return Err(hr::DV_E_DVTARGETDEVICE);
+        }
+        let ids = self.ids(|n| n.takes(etc))?;
+        let id = *ids.first().ok_or(hr::OLE_E_BLANK)?;
+        self.fill(id, cf, data)?;
+        OK
+    }
+
+    /// `UpdateCache`.
+    pub fn update(&self, object: u64, flags: u32) -> Answer {
+        let object = match object {
+            0 => self.state(|s| Com::of(s.source))?,
+            o => Com::of(o),
+        };
+        let object = object.ok_or(hr::OLE_E_NOTRUNNING)?.query(&IID_IDATAOBJECT)?;
+        let chosen = self.ids(|n| {
+            let blank = n.data.is_none() && n.stream.is_none();
+            let kind = flags & kind_of(n.advf) != 0 || blank && flags & UPDFCACHE_IFBLANK != 0;
+            kind && (blank || flags & UPDFCACHE_ONLYIFBLANK == 0)
+        })?;
+        let mut u = Updates { asked: chosen.len(), done: 0 };
+        for id in chosen {
+            u.done += usize::from(self.fetch(&object, id)?);
+        }
+        u.answer()
+    }
+
+    /// Have the running object tell of changes; whether it knows the
+    /// format. A blank entry is filled at once (inferred).
+    fn connect(&self, source: u64, id: u32) -> Result<bool, u32> {
+        let Some((advf, blank)) = self.node(id, |n| (n.advf, n.data.is_none() && n.stream.is_none()))? else {
+            return Ok(true);
+        };
+        let ear = self.ear.interface(0);
+        let prime = if blank && advf & ADVF_DATAONSTOP == 0 { ADVF_PRIMEFIRST } else { 0 };
+        let kept = match kind_of(advf) {
+            UPDFCACHE_NODATACACHE | UPDFCACHE_ONSAVECACHE => {
+                let known = self.try_each(id, |_, etc| invoke!(source, IDataObjectVtbl.query_get_data(addr_of(etc))));
+                return Ok(known?.is_some());
+            }
+            UPDFCACHE_ONSTOPCACHE => ADVF_NODATA | ADVF_DATAONSTOP,
+            _ => advf & (ADVF_PRIMEFIRST | ADVF_ONLYONCE) | prime,
+        };
+        let there = self.try_each(id, |_, etc| {
+            let mut there = 0u32;
+            invoke!(source, IDataObjectVtbl.query_get_data(addr_of(etc)))?;
+            invoke!(source, IDataObjectVtbl.d_advise(addr_of(etc), kept, &ear, addr_of(&mut there)))?;
+            Ok(there)
+        })?;
+        // The object's code ran: it may have stopped, or the entry be gone.
+        let there = there.unwrap_or(0);
+        let kept = self.state(|s| {
+            let n = s.nodes.iter_mut().find(|n| n.id == id && s.source == source);
+            n.map(|n| n.there = there).is_some()
+        })?;
+        if !kept && there != 0 {
+            let _gone = invoke!(source, IDataObjectVtbl.d_unadvise(there));
+        }
+        Ok(there != 0)
+    }
+
+    /// `OnRun`: `source` is the running object's `IDataObject`.
+    pub fn on_run(&self, source: u64) -> Result<(), u32> {
+        if self.state(|s| core::mem::replace(&mut s.source, source))? == source {
+            return Ok(());
+        }
+        for id in self.ids(|_| true)? {
+            self.connect(source, id)?;
+        }
+        Ok(())
+    }
+
+    pub fn on_stop(&self) -> Result<(), u32> {
+        let source = self.state(|s| core::mem::take(&mut s.source))?;
+        for id in self.ids(|n| n.there != 0)? {
+            let there = self.node(id, |n| core::mem::take(&mut n.there))?.unwrap_or(0);
+            if source != 0 && there != 0 {
+                let _gone = invoke!(source, IDataObjectVtbl.d_unadvise(there));
+            }
+        }
+        Ok(())
+    }
+
+    // -------------------------------------------------------- reading
+
+    /// Run `f` on the data of entry `id`, read from the storage when it was
+    /// discarded; `None` when there is none.
+    fn with_data<R>(&self, id: u32, f: impl FnOnce(&Node, &[u8]) -> R) -> Result<Option<R>, u32> {
+        let gone = self.node(id, |n| n.stream.filter(|_| n.data.is_none()))?.flatten();
+        if let Some(i) = gone {
+            let storage = self.state(|s| s.kept.storage())?.ok_or(hr::OLE_E_BLANK)?;
+            let (data, size) = if self.fixed {
+                (read_contents(storage.addr())?, None)
+            } else {
+                let b = read_picture(storage.addr(), i)?.ok_or(hr::OLE_E_BLANK)?;
+                let p = Presentation::parse(&b)?;
+                (copied(p.data)?, Some(p.extent))
+            };
+            self.node(id, |n| (n.data, n.size) = (Some(data), size.unwrap_or(n.size)))?;
+        }
+        Ok(self.node(id, |n| n.data.as_deref().map(|d| f(n, d)))?.flatten())
+    }
+
+    /// The entry that shows `aspect`: one for the screen before one for
+    /// another device.
+    fn shown(&self, aspect: u32) -> Result<u32, u32> {
+        let has =
+            |n: &Node| n.is_picture() && n.format.etc.aspect == aspect && (n.data.is_some() || n.stream.is_some());
+        let screen = self.ids(|n| has(n) && !n.format.has_device())?;
+        let any = self.ids(has)?;
+        screen.first().or(any.first()).copied().ok_or(hr::OLE_E_BLANK)
+    }
+
+    /// `GetData`.
+    pub fn data(&self, etc: &FormatEtc) -> Result<Medium, u32> {
+        let format = Format::of(*etc)?;
+        let ids = self.ids(|n| n.serves(etc) && n.format.device() == format.device())?;
+        let id = *ids.first().ok_or(hr::DV_E_FORMATETC)?;
+        let cf = u32::from(etc.cf_format);
+        let data = self.with_data(id, |_, d| copied(d))?.ok_or(hr::OLE_E_BLANK)??;
+        match cf {
+            CF_METAFILEPICT | CF_ENHMETAFILE => Err(hr::DV_E_TYMED),
+            _ => Medium::of_bytes(&data, cf, etc.tymed),
+        }
+    }
+
+    pub fn has(&self, etc: &FormatEtc) -> Answer {
+        let found = self.ids(|n| n.serves(etc) && (n.data.is_some() || n.stream.is_some()))?;
+        let media = match medium::natural(u32::from(etc.cf_format)) {
+            HGLOBAL => HGLOBAL | ISTREAM | ISTORAGE,
+            GDI => GDI,
+            _ => 0,
+        };
+        match found.first() {
+            None => Err(hr::DV_E_FORMATETC),
+            Some(_) if media & etc.tymed == 0 => Err(hr::DV_E_TYMED),
+            Some(_) => OK,
+        }
+    }
+
+    pub fn extent(&self, aspect: u32) -> Result<[u32; 2], u32> {
+        let id = self.shown(aspect)?;
+        self.with_data(id, |n, d| match n.cf() {
+            CF_DIB | CF_BITMAP => Dib::parse(d).map(|d| d.extent()),
+            _ => Ok(n.size),
+        })?
+        .ok_or(hr::OLE_E_BLANK)?
+    }
+
+    // -------------------------------------------------------- the storage
+
+    pub fn init_new(&self, storage: u64) -> Answer {
+        let storage = Com::of(storage).ok_or(hr::E_INVALIDARG)?;
+        self.state(|s| {
+            if s.kept.has_storage() {
+                return Err(hr::CO_E_ALREADYINITIALIZED);
+            }
+            s.kept.begin(storage, true);
+            OK
+        })?
+    }
+
+    pub fn load(&self, storage: u64) -> Answer {
+        let own = Com::of(storage).ok_or(hr::E_INVALIDARG)?;
+        if self.state(|s| s.kept.has_storage())? {
+            return Err(hr::CO_E_ALREADYINITIALIZED);
+        }
+        let mut nodes = Vector::new_in(HEAP);
+        if self.fixed {
+            let data = read_contents(storage)?;
+            let size = size_of_data(CF_DIB, &data).map_err(|_| hr::DV_E_CLIPFORMAT)?;
+            let etc =
+                FormatEtc { cf_format: CF_DIB as u16, aspect: 1, lindex: -1, tymed: HGLOBAL, ..Default::default() };
+            push(&mut nodes, loaded(1, Format::of(etc)?, 0, (data, size)))?;
+        } else {
+            for i in 0..MAX_STREAMS {
+                let Some(b) = read_picture(storage, i)? else { break };
+                push(&mut nodes, node_of(i, &Presentation::parse(&b)?)?)?;
+            }
+        }
+        self.state(|s| {
+            s.next = nodes.len() as u32;
+            s.kept.begin(own, false);
+            s.nodes = nodes;
+        })?;
+        OK
+    }
+
+    /// `IPersistStorage::Save`. To another storage it writes a copy, which
+    /// the entries' streams have nothing to do with unless `SaveCompleted`
+    /// makes that storage the object's own.
+    pub fn save(&self, storage: u64, same: bool) -> Answer {
+        if storage == 0 {
+            return Err(hr::E_INVALIDARG);
+        }
+        self.state(|s| s.kept.may_save())??;
+        let laid = self.write(storage)?;
+        self.state(|s| {
+            s.kept.saved(same);
+            s.laid = laid;
+            if same {
+                s.settle();
+            }
+        })?;
+        OK
+    }
+
+    /// Write all entries; those with data and their streams.
+    fn write(&self, storage: u64) -> Result<Laid, u32> {
+        let mut laid = Vector::new_in(HEAP);
+        let ids = self.ids(|_| true)?;
+        // What is only in the old streams, before they are written over.
+        for id in &ids {
+            self.with_data(*id, |_, _| ())?;
+        }
+        if self.fixed {
+            let id = *ids.first().ok_or(hr::OLE_E_BLANK)?;
+            let file = self.with_data(id, |_, d| dib::to_file(&HEAP, d))?.ok_or(hr::OLE_E_BLANK)??;
+            stamps::put_stream(storage, CONTENTS, &file)?;
+            push(&mut laid, (id, 0))?;
+        } else {
+            let mut n = 0;
+            for id in &ids {
+                // One that is gone meanwhile leaves no gap: they are read up
+                // to the first stream that is not there.
+                let Some((b, full)) = self.node(*id, |n| (saved(n), n.data.is_some()))? else { continue };
+                stamps::put_named(storage, &mut picture_name(n), &b?)?;
+                if full {
+                    push(&mut laid, (*id, n))?;
+                }
+                n += 1;
+            }
+            for i in n..MAX_STREAMS {
+                let mut name = picture_name(i);
+                if invoke!(storage, IStorageVtbl.destroy_element(addr_of(&mut name))).is_err() {
+                    break;
+                }
+            }
+        }
+        Ok(laid)
+    }
+
+    pub fn save_completed(&self, storage: u64) -> Answer {
+        let new = Com::of(storage);
+        let old = self.state(|s| {
+            let (moved, old) = s.kept.completed(new)?;
+            if moved {
+                s.settle();
+            }
+            Ok::<_, u32>(old)
+        })??;
+        drop(old);
+        OK
+    }
+
+    pub fn hands_off(&self) -> Answer {
+        let _old = self.state(|s| s.kept.hands_off())?;
+        OK
+    }
+
+    pub fn is_dirty(&self) -> bool {
+        self.state(|s| s.kept.is_dirty()).unwrap_or(false)
+    }
+
+    /// `DiscardCache`. While the object must not write to its storage, it has
+    /// none to save in (inferred).
+    fn discard(&self, no_save: bool) -> Answer {
+        if !no_save && self.is_dirty() {
+            let storage = self.state(|s| s.kept.writable())?.ok_or(hr::OLE_E_NOSTORAGE)?;
+            let laid = self.write(storage.addr())?;
+            self.state(|s| {
+                s.kept.stored();
+                s.laid = laid;
+                s.settle();
+            })?;
+        }
+        self.state(|s| s.nodes.iter_mut().for_each(|n| n.data = None))?;
+        OK
+    }
+
+    pub fn formats(&self) -> Result<Vector<Format>, u32> {
+        self.state(|s| {
+            let mut v = Vector::new_in(HEAP);
+            s.nodes.iter().try_for_each(|n| push(&mut v, n.format.try_clone()?)).map(|()| v)
+        })?
+    }
+}
+
+impl State {
+    /// The object's own storage is what was written last.
+    fn settle(&mut self) {
+        let laid = core::mem::replace(&mut self.laid, Vector::new_in(HEAP));
+        for n in &mut self.nodes {
+            n.stream = laid.iter().find(|(id, _)| *id == n.id).map(|(_, i)| *i);
+        }
+    }
+}
+
+fn picture_name(i: u32) -> [u16; 32] {
+    let mut name = [0; 32];
+    name[..11].copy_from_slice(&oleds::presentation_name(i));
+    name
+}
+
+/// Stream `i` of the pictures; `None` when there is none.
+fn read_picture(storage: u64, i: u32) -> Result<Option<Vector<u8>>, u32> {
+    match stamps::open_named(storage, &mut picture_name(i), READ) {
+        Ok(s) => stamps::read_rest(s.addr()).map(Some),
+        Err(hr::STG_E_FILENOTFOUND) => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+fn read_contents(storage: u64) -> Result<Vector<u8>, u32> {
+    let s = stamps::open_stream(storage, CONTENTS, READ)?;
+    dib::from_file(&HEAP, &stamps::read_rest(s.addr())?).map_err(|_| hr::DV_E_CLIPFORMAT)
+}
+
+fn loaded(id: u32, format: Format, advf: u32, (data, size): (Vector<u8>, [u32; 2])) -> Node {
+    let stream = Some(id - 1);
+    Node { id, format, view: false, advf, data: Some(data), size, there: 0, frozen: false, later: None, stream }
+}
+
+fn node_of(i: u32, p: &Presentation<'_>) -> Result<Node, u32> {
+    let cf = match p.format {
+        oleds::Format::Standard(cf) => cf,
+        oleds::Format::Named(name) => stamps::format_of(name)?,
+        oleds::Format::None => 0,
+    };
+    let device = p.target.map(|t| {
+        let mut d = copied(&(t.len() as u32 + 4).to_le_bytes())?;
+        crate::base::append(&mut d, t).map(|()| d)
+    });
+    let cf_format = u16::try_from(cf).map_err(|_| hr::DV_E_CLIPFORMAT)?;
+    let etc =
+        FormatEtc { cf_format, aspect: p.aspect, lindex: p.lindex, tymed: medium::natural(cf), ..Default::default() };
+    if cf == CF_DIB && !p.data.is_empty() {
+        size_of_data(cf, p.data).map_err(|_| hr::DV_E_CLIPFORMAT)?;
+    }
+    let mut n = loaded(i + 1, Format::with_device(etc, device.transpose()?), p.advf, (copied(p.data)?, p.extent));
+    if p.data.is_empty() {
+        // An entry nothing filled; a metafile's stands for any picture.
+        (n.data, n.stream, n.view) = (None, None, cf == CF_METAFILEPICT);
+        if n.view {
+            n.format.etc = FormatEtc { cf_format: 0, tymed: 0, ..n.format.etc };
+        }
+    }
+    Ok(n)
+}
+
+/// The entry's stream.
+fn saved(n: &mut Node) -> Result<Vector<u8>, u32> {
+    const CP_ACP: u32 = 0;
+    let name = stamps::format_name(n.cf())?.map(|w| to_bytes(CP_ACP, &w)).transpose()?;
+    let format = match (&name, n.cf()) {
+        (Some(name), _) => oleds::Format::Named(&name[..]),
+        // A view nobody filled is saved as the format OLE prefers.
+        (None, 0) => oleds::Format::Standard(CF_METAFILEPICT),
+        (None, CF_BITMAP) => oleds::Format::Standard(CF_DIB),
+        (None, cf) => oleds::Format::Standard(cf),
+    };
+    let FormatEtc { aspect, lindex, .. } = n.format.etc;
+    let target = n.format.device().and_then(|d| d.get(4..));
+    let data = n.data.as_deref().unwrap_or(&[]);
+    Presentation { format, target, aspect, lindex, advf: n.advf, extent: n.size, data }.write(&HEAP)
+}
+
+// ------------------------------------------------------------ the interfaces
+
+interface! {
+    CacheVt: IOleCache2Vtbl for Cache[1] {
+        fn cache(s, etc: P, advf: u32, connection: P) {
+            if connection != 0 {
+                ptr::write_u32(connection, 0);
+            }
+            let (id, code) = s.add(etc, advf)?;
+            if connection != 0 {
+                ptr::write_u32(connection, id);
+            }
+            Ok(code)
+        }
+        fn uncache(s, connection: u32) {
+            let gone = s.state(|s| {
+                let i = s.nodes.iter().position(|n| n.id == connection)?;
+                s.kept.touch();
+                Some((s.nodes.remove(i), Com::of(s.source)))
+            })?;
+            let (n, source) = gone.ok_or(hr::OLE_E_NOCONNECTION)?;
+            if n.there != 0 && let Some(o) = source {
+                let _gone = invoke!(o.addr(), IDataObjectVtbl.d_unadvise(n.there));
+            }
+            OK
+        }
+        fn enum_cache(s, out: P) {
+            clear(out)?;
+            let v = s.state(|s| {
+                let mut v = Vector::new_in(HEAP);
+                for n in &s.nodes {
+                    let format = Some(n.format.try_clone()?);
+                    push(&mut v, Stat { format, advf: n.advf, sink: None, connection: n.id })?;
+                }
+                Ok::<_, u32>(v)
+            })??;
+            give(enumerate(v), out)
+        }
+        fn init_cache(s, object: P) {
+            if object == 0 { Err(hr::E_INVALIDARG) } else { s.update(object, ALL_BUT_NODATA) }
+        }
+        fn set_data(s, etc: P, m: P, release: u32) {
+            put_data(s, etc, m, release)
+        }
+        fn update_cache(s, object: P, flags: u32, reserved: P) {
+            if reserved != 0 { Err(hr::E_INVALIDARG) } else { s.update(object, flags) }
+        }
+        fn discard_cache(s, options: u32) {
+            match options {
+                0 | 1 => s.discard(options == 1),
+                _ => Err(hr::E_INVALIDARG),
+            }
+        }
+    }
+}
+
+/// `SetData` with the program's medium, which the cache frees when it was
+/// given to it.
+fn put_data(s: &Cache, etc: u64, m: u64, release: u32) -> Answer {
+    let e = asked(etc)?;
+    if m == 0 {
+        return Err(hr::E_INVALIDARG);
+    }
+    let data = medium::bytes_on(&GuestPtr::<StgMedium>::new(m).read(), u32::from(e.cf_format))?;
+    s.set(&e, data)?;
+    if release != 0 {
+        crate::ReleaseStgMedium(narrow(m));
+    }
+    OK
+}
+
+interface! {
+    ControlVt: IOleCacheControlVtbl for Cache[2] {
+        fn on_run(s, source: P) {
+            if source == 0 {
+                return Err(hr::E_INVALIDARG);
+            }
+            s.on_run(source)?;
+            OK
+        }
+        fn on_stop(s) {
+            s.on_stop()?;
+            OK
+        }
+    }
+}
+
+const VIEW_S_ALREADY_FROZEN: u32 = 0x0004_0140;
+/// The aspects a view has, `DVASPECT_CONTENT` to `DVASPECT_DOCPRINT`.
+const ASPECTS: u32 = 0xF;
+
+fn whole(lindex: i32) -> Result<(), u32> {
+    if lindex == -1 { Ok(()) } else { Err(hr::DV_E_LINDEX) }
+}
+
+interface! {
+    ViewVt: IViewObject2Vtbl for Cache[3] {
+        fn draw(s, aspect: u32, lindex: i32, _more: P, _ptd: P, _target: P, dc: P, bounds: P, _window: P, _continue: P, _n: P) {
+            whole(lindex)?;
+            let id = s.shown(aspect)?;
+            if bounds == 0 || dc == 0 {
+                return Err(hr::E_INVALIDARG);
+            }
+            let to = GuestPtr::<[i32; 4]>::new(bounds).read();
+            s.with_data(id, |n, d| match n.cf() {
+                CF_DIB | CF_BITMAP => medium::draw_dib(dc, to, d),
+                _ => {
+                    crate::dragdrop::log(b"ole32: a metafile of an object was not drawn: gdi32 cannot play it");
+                    Err(hr::VIEW_E_DRAW)
+                }
+            })?
+            .ok_or(hr::OLE_E_BLANK)??;
+            OK
+        }
+        // The colours of a bitmap's table; a metafile's are not looked for.
+        fn get_color_set(s, aspect: u32, lindex: i32, _more: P, _ptd: P, _target: P, out: P) {
+            whole(lindex)?;
+            clear(out)?;
+            let id = s.shown(aspect)?;
+            let log = s.with_data(id, |n, d| if n.cf() == CF_DIB { palette_of(d) } else { Ok(None) })?;
+            match log.ok_or(hr::OLE_E_BLANK)?? {
+                None => FALSE,
+                Some(b) => {
+                    ptr::write_ptr(out, b.into_raw());
+                    OK
+                }
+            }
+        }
+        fn freeze(s, aspect: u32, lindex: i32, _more: P, key: P) {
+            whole(lindex)?;
+            let id = s.shown(aspect)?;
+            let was = s.node(id, |n| core::mem::replace(&mut n.frozen, true))?;
+            if key != 0 {
+                ptr::write_u32(key, id);
+            }
+            if was == Some(true) { Ok(VIEW_S_ALREADY_FROZEN) } else { OK }
+        }
+        fn unfreeze(s, key: u32) {
+            let later = s.node(key, |n| core::mem::take(&mut n.frozen).then(|| (n.cf(), n.later.take())))?.flatten();
+            let (cf, data) = later.ok_or(hr::OLE_E_NOCONNECTION)?;
+            if let Some(d) = data {
+                s.fill(key, cf, d)?;
+            }
+            OK
+        }
+        fn set_advise(s, aspects: u32, advf: u32, sink: P) {
+            if aspects & !ASPECTS != 0 || aspects == 0 && sink != 0 {
+                return Err(hr::DV_E_DVASPECT);
+            }
+            let new = Com::of(sink);
+            if advf & ADVF_PRIMEFIRST != 0 && let Some(sink) = &new {
+                tell!(sink, on_view_change(aspects, -1i32));
+                if advf & ADVF_ONLYONCE != 0 {
+                    return OK;
+                }
+            }
+            let _old = s.state(|s| core::mem::replace(&mut s.view, Sink { aspects, advf, sink: new }))?;
+            OK
+        }
+        fn get_advise(s, aspects: P, advf: P, out: P) {
+            let (a, f, sink) = s.state(|s| (s.view.aspects, s.view.advf, s.view.sink.clone()))?;
+            for (p, v) in [(aspects, a), (advf, f)] {
+                if p != 0 {
+                    ptr::write_u32(p, v);
+                }
+            }
+            if out != 0 {
+                ptr::write_ptr(out, sink.map_or(0, Com::into_raw));
+            }
+            OK
+        }
+        fn get_extent(s, aspect: u32, lindex: i32, _ptd: P, out: P) {
+            if out == 0 {
+                return Err(hr::E_INVALIDARG);
+            }
+            GuestPtr::<[u32; 2]>::new(out).write([0; 2]);
+            whole(lindex)?;
+            GuestPtr::<[u32; 2]>::new(out).write(s.extent(aspect)?);
+            OK
+        }
+    }
+}
+
+/// The colour table of a bitmap as a `LOGPALETTE` the program frees.
+fn palette_of(dib: &[u8]) -> Result<Option<CoTaskBlock>, u32> {
+    const VERSION: u16 = 0x300;
+    let colours = Dib::parse(dib)?.colours(dib);
+    if colours.is_empty() {
+        return Ok(None);
+    }
+    let n = colours.len() / 4;
+    let mut log = copied(&VERSION.to_le_bytes())?;
+    crate::base::append(&mut log, &(n as u16).to_le_bytes())?;
+    for c in colours.as_chunks::<4>().0 {
+        // An RGBQUAD is blue, green, red; a PALETTEENTRY the other way.
+        crate::base::append(&mut log, &[c[2], c[1], c[0], 0])?;
+    }
+    let b = CoTaskBlock::new(log.len() as u64).ok_or(hr::E_OUTOFMEMORY)?;
+    ptr::copy(b.addr(), log.as_ptr() as u64, log.len() as u64);
+    Ok(Some(b))
+}
+
+interface! {
+    StorageVt: IPersistStorageVtbl for Cache[4] {
+        fn get_class_id(s, out: P) {
+            if out == 0 {
+                return Err(hr::E_INVALIDARG);
+            }
+            write_guid(out, &s.clsid);
+            OK
+        }
+        fn is_dirty(s) {
+            if s.is_dirty() { OK } else { FALSE }
+        }
+        fn init_new(s, storage: P) {
+            s.init_new(storage)
+        }
+        fn load(s, storage: P) {
+            s.load(storage)
+        }
+        fn save(s, storage: P, same: u32) {
+            s.save(storage, same != 0)
+        }
+        fn save_completed(s, storage: P) {
+            s.save_completed(storage)
+        }
+        fn hands_off_storage(s) {
+            s.hands_off()
+        }
+    }
+}
+
+interface! {
+    DataVt: IDataObjectVtbl for Cache[5] {
+        fn get_data(s, etc: P, out: P) {
+            let e = asked(etc)?;
+            if out == 0 {
+                return Err(hr::E_INVALIDARG);
+            }
+            GuestPtr::<StgMedium>::new(out).write(Default::default());
+            s.data(&e)?.give(out);
+            OK
+        }
+        fn get_data_here(s, etc: P, out: P) {
+            let e = asked(etc)?;
+            if out == 0 {
+                return Err(hr::E_INVALIDARG);
+            }
+            s.data(&FormatEtc { tymed: HGLOBAL, ..e })?.fill(out)?;
+            OK
+        }
+        fn query_get_data(s, etc: P) {
+            s.has(&asked(etc)?)
+        }
+        fn get_canonical_format_etc(s, etc: P, out: P) {
+            let e = asked(etc)?;
+            if out == 0 {
+                return Err(hr::E_INVALIDARG);
+            }
+            GuestPtr::<FormatEtc>::new(out).write(FormatEtc { ptd: 0, ..e });
+            Ok(DATA_S_SAMEFORMATETC)
+        }
+        fn set_data(s, etc: P, m: P, release: u32) {
+            put_data(s, etc, m, release)
+        }
+        fn enum_format_etc(s, direction: u32, out: P) {
+            clear(out)?;
+            if direction != 1 {
+                return Err(hr::E_NOTIMPL);
+            }
+            give(enumerate(s.formats()?), out)
+        }
+        fn d_advise(s, _etc: P, _advf: u32, _sink: P, connection: P) {
+            if connection != 0 {
+                ptr::write_u32(connection, 0);
+            }
+            Err(hr::OLE_E_ADVISENOTSUPPORTED)
+        }
+        fn d_unadvise(s, _connection: u32) {
+            Err(hr::OLE_E_NOCONNECTION)
+        }
+        fn enum_d_advise(s, out: P) {
+            clear(out)?;
+            Err(hr::OLE_E_ADVISENOTSUPPORTED)
+        }
+    }
+}
+
+// ------------------------------------------------------------ listening to the running object
+
+/// The sink of a cache's connections. It may outlive the cache.
+#[derive(Debug)]
+struct Ear {
+    cache: Weak<Cache>,
+}
+
+impl Class for Ear {
+    type Heads = [Ptr; 1];
+    type Heap = ProcessHeap;
+    fn heads() -> [Ptr; 1] {
+        [EarVt::vtable()]
+    }
+    fn find(&self, iid: &[u8; 16]) -> Option<usize> {
+        (*iid == IID_IADVISESINK).then_some(0)
+    }
+}
+
+interface! {
+    EarVt: IAdviseSinkVtbl for Ear[0] {
+        fn on_data_change(s, etc: P, m: P) {
+            let Some(cache) = s.cache.get().filter(|_| etc != 0 && m != 0) else { return OK };
+            let (e, m) = (GuestPtr::<FormatEtc>::new(etc).read(), GuestPtr::<StgMedium>::new(m).read());
+            if m.tymed != 0 {
+                let cf = u32::from(e.cf_format);
+                let data = medium::bytes_on(&m, cf)?;
+                // The first data come before the connection has its number.
+                let running = cache.state(|s| s.source != 0)?;
+                let hears = |n: &Node| matches!(kind_of(n.advf), UPDFCACHE_NORMALCACHE | UPDFCACHE_ONSTOPCACHE);
+                for id in cache.ids(|n| running && hears(n) && n.takes(&e))? {
+                    cache.fill(id, cf, copied(&data)?)?;
+                    cache.node(id, |n| if n.advf & ADVF_ONLYONCE != 0 { n.there = 0 })?;
+                }
+            }
+            OK
+        }
+        fn on_view_change(s, _aspect: u32, _lindex: i32) {
+            OK
+        }
+        fn on_rename(s, _moniker: P) {
+            OK
+        }
+        fn on_save(s) {
+            OK
+        }
+        fn on_close(s) {
+            OK
+        }
+    }
+}
+
+/// The interface `iid` of a cache that is part of another object.
+pub fn part(cache: &Shared<Cache>, iid: &[u8; 16]) -> Option<Com> {
+    cache.find(iid).filter(|i| *i <= OWN).map(|i| cache.interface(i))
+}
+
+/// `HRESULT CreateDataCache(LPUNKNOWN pUnkOuter, REFCLSID rclsid, REFIID
+/// iid, LPVOID *ppv)`
+#[unsafe(no_mangle)]
+pub extern "system" fn CreateDataCache(outer: Ptr, clsid: Ptr, iid: Ptr, out: Ptr) -> u32 {
+    let (outer, clsid, iid) = (wide(outer), wide(clsid), wide(iid));
+    code(clear(wide(out)).and_then(|out| {
+        if clsid == 0 || iid == 0 {
+            return Err(hr::E_INVALIDARG);
+        }
+        let iid = read_guid(iid);
+        // Who aggregates it needs its own IUnknown.
+        if outer != 0 && iid != com::guid::IID_IUNKNOWN {
+            return Err(hr::CLASS_E_NOAGGREGATION);
+        }
+        let c = new(read_guid(clsid), false)?;
+        c.aggregate(outer);
+        give(c.into_interface(0).query(&iid), out)
+    }))
+}

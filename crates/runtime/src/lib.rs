@@ -1081,6 +1081,7 @@ mod display_devices;
 mod focus;
 mod gamepad;
 mod gdi_dc;
+mod gdi_ext;
 mod gdiplus;
 mod geometry;
 mod hooks;

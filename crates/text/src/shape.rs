@@ -9,10 +9,10 @@ use std::collections::VecDeque;
 
 use cosmic_text::fontdb;
 use cosmic_text::skrifa::raw::TableProvider;
-use cosmic_text::skrifa::{GlyphId, MetadataProvider, instance::LocationRef, instance::Size};
+use cosmic_text::skrifa::{GlyphId, MetadataProvider, instance::Size};
 use harfrust::{BufferClusterLevel, BufferFlags, Direction, Feature, Script, Tag, UnicodeBuffer};
 
-use crate::{Engine, Font, round};
+use crate::{Engine, Font, Layout, MAX_PEN, glyph::location, round};
 
 /// One item to shape.
 #[derive(Clone, Copy, Debug)]
@@ -55,6 +55,8 @@ pub struct Run {
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Metric {
     pub advance: i32,
+    /// The advance before it is rounded.
+    pub exact: f32,
     /// The ink's left and right edges from the origin; `None` without ink.
     pub ink: Option<(f32, f32)>,
 }
@@ -146,22 +148,40 @@ impl Engine {
     }
 
     /// Each glyph's advance (the face's horizontal metric at `f`'s size,
-    /// rounded to a pixel) and ink extent. `None` without the face.
+    /// rounded to a pixel) and ink extent, a variable face's at `f`'s
+    /// weight. `None` without the face.
     pub fn metrics(&mut self, f: &Font, glyphs: &[u16]) -> Option<Vec<Metric>> {
-        let size = f.size;
+        let (size, weight) = (f.size, f.weight);
         self.with_face(f, |face, _| {
-            let m = face.glyph_metrics(Size::new(size), LocationRef::default());
+            let at = location(face, weight);
+            let m = face.glyph_metrics(Size::new(size), &at);
             Some(
                 glyphs
                     .iter()
                     .map(|&g| {
                         let gid = GlyphId::new(u32::from(g));
                         let ink = m.bounds(gid).filter(|b| b.x_max > b.x_min).map(|b| (b.x_min, b.x_max));
-                        Metric { advance: round(m.advance_width(gid).unwrap_or(0.0)), ink }
+                        let exact = m.advance_width(gid).unwrap_or(0.0);
+                        Metric { advance: round(exact), exact, ink }
                     })
                     .collect(),
             )
         })
+    }
+
+    /// GetTextExtentExPointI's layout of glyphs one after another, with the
+    /// spacing [`Engine::layout`] gives characters; that the glyph of the
+    /// break character is a break is inferred. `None` without the face.
+    pub fn glyph_layout(&mut self, f: &Font, glyphs: &[u16]) -> Option<Layout> {
+        let break_glyph = *self.glyph_indices(f, &[f.metrics.break_char], false)?.first()?;
+        let (mut pen, mut breaks) = (0i32, 0);
+        let extents = self.metrics(f, glyphs)?.into_iter().zip(glyphs).map(|(m, &g)| {
+            let add = f.spacing.after(1, usize::from(g == break_glyph), &mut breaks);
+            pen = pen.saturating_add(m.advance).saturating_add(add).clamp(-MAX_PEN, MAX_PEN);
+            pen
+        });
+        let extents = extents.collect();
+        Some(Layout { extents, width: pen, breaks })
     }
 
     /// Whether `script`'s characters in `text` have glyphs in `f`'s face:
