@@ -65,6 +65,7 @@ mod rawinput;
 mod registry;
 mod richedit;
 mod rtl;
+mod service;
 mod shell;
 mod symbols;
 mod user;
@@ -390,6 +391,10 @@ pub use rtl::{
     ContextChunk, ContextEx, DynamicFunctionTable, InvertedFunctionTable, InvertedFunctionTableEntry, ListEntry,
     OsVersionInfoExW, RtlBalancedNode, RtlBitmap, RtlCriticalSection, RtlHeapUsage, RtlHeapWalkEntry, SlistHeader,
     function_table_type,
+};
+pub use service::{
+    Credential, CredentialAttribute, CredentialTargetInformation, EventTraceLogfileStart, EventTraceProperties,
+    HmacInfo, ServiceControlStatusReasonParams, ServiceFailureActions, ServiceNotify,
 };
 // Not yet ported to i686 (D1127): visible inside nt-types only.
 #[cfg(target_pointer_width = "32")]

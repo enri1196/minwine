@@ -1,0 +1,10 @@
+# M11, D1308 (tests/guest-progs/m11_b_p09_logon.c):
+# logons, processes for a token, shutdowns, encrypted files and the
+# hardware profile by Learn's contracts; nothing here can act on the host.
+# "observe" lines are inferred rules, for a native run to settle.
+# Self-checking, no goldens: it must exit 0 (D49).
+exe = m11_b_p09_logon.exe
+since = M11
+oracle = no
+profiles = no-display
+timeout-seconds = 60

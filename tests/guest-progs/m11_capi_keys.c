@@ -3,8 +3,8 @@
 // cflags: -ffreestanding -fno-builtin -D_WIN32_WINNT=0x0A00
 //
 // M11, Clair Obscur (D904): the CryptoAPI functions its OpenSSL-style
-// import table names beyond D747's hashing, on minwine's verification
-// contexts, which hold no key pair:
+// import table names beyond D747's hashing, on verification contexts in
+// which no key was made (D1309 makes keys: m11_b_p09_crypt):
 //
 // - CryptEnumProvidersW: the four providers minwine opens, in the order
 //   of their registry keys' names, with their types; the size in bytes
@@ -12,7 +12,7 @@
 //   a reserved pointer ERROR_INVALID_PARAMETER, a flag NTE_BAD_FLAGS.
 // - CryptGetProvParam: PP_NAME (the name given, or the type's default
 //   provider for a NULL name), PP_PROVTYPE, PP_IMPTYPE (software),
-//   PP_VERSION (2.0), PP_ENUMALGS (the context's hashes, CRYPT_FIRST,
+//   PP_VERSION (2.0), PP_ENUMALGS (the context's algorithms, CRYPT_FIRST,
 //   a size query does not move on, ERROR_NO_MORE_ITEMS); an unknown
 //   parameter NTE_BAD_TYPE; a flag on PP_NAME NTE_BAD_FLAGS; a bad
 //   context NTE_BAD_UID.
@@ -151,37 +151,34 @@ static void prov_params(void) {
     expect("bad context", err_of(CryptGetProvParam(0x1234, PP_NAME, (BYTE *)name, &cb, 0)), NTE_BAD_UID);
     expect("null length", err_of(CryptGetProvParam(base, PP_NAME, (BYTE *)name, NULL, 0)), ERROR_INVALID_PARAMETER);
 
-    // The algorithms of a PROV_RSA_AES context: MD5, SHA-1, SHA-256.
+    // The algorithms of a PROV_RSA_AES context (D1309: Windows'
+    // order, run 51923981536), a PROV_RSA_FULL one without AES and SHA-2.
     PROV_ENUMALGS alg;
-    static const struct {
-        ALG_ID id;
-        DWORD bits;
-        const char *name;
-    } want[] = {{CALG_MD5, 128, "MD5"}, {CALG_SHA1, 160, "SHA-1"}, {CALG_SHA_256, 256, "SHA-256"}};
     cb = 0;
     expect("algs size ok", CryptGetProvParam(aes, PP_ENUMALGS, NULL, &cb, CRYPT_FIRST), 1);
     expect("algs size", cb, sizeof alg);
-    for (int i = 0; i < 3; i++) {
+    HCRYPTPROV two[] = {aes, full};
+    for (int p = 0; p < 2; p++) {
+        int rc2 = 0, sha1 = 0, newer = 0;
+        DWORD first = 0;
         cb = sizeof alg;
-        expect("algs ok", CryptGetProvParam(aes, PP_ENUMALGS, (BYTE *)&alg, &cb, i == 0 ? CRYPT_FIRST : 0), 1);
-        expect("algs id", alg.aiAlgid, want[i].id);
-        expect("algs bits", alg.dwBitLen, want[i].bits);
-        expect("algs name len", alg.dwNameLen, alen(want[i].name) + 1);
-        expect("algs name", asame(alg.szName, want[i].name), 1);
+        for (DWORD f = CRYPT_FIRST; CryptGetProvParam(two[p], PP_ENUMALGS, (BYTE *)&alg, &cb, f); f = 0) {
+            if (f)
+                first = alg.aiAlgid;
+            rc2 += alg.aiAlgid == CALG_RC2 && alg.dwBitLen == 128 && asame(alg.szName, "RC2");
+            sha1 += alg.aiAlgid == CALG_SHA1 && alg.dwBitLen == 160 && asame(alg.szName, "SHA-1");
+            newer += alg.aiAlgid == CALG_AES_256 || alg.aiAlgid == CALG_SHA_256;
+            expect("algs name len", alg.dwNameLen, alen(alg.szName) + 1);
+            cb = sizeof alg;
+        }
+        expect("algs end", GetLastError(), ERROR_NO_MORE_ITEMS);
+        expect("algs rc2", rc2, 1);
+        expect("algs sha1", sha1, 1);
+        expect("algs aes and sha256", newer, p == 0 ? 2 : 0);
+        cb = sizeof alg;
+        expect("algs again", CryptGetProvParam(two[p], PP_ENUMALGS, (BYTE *)&alg, &cb, CRYPT_FIRST), 1);
+        expect("algs again id", alg.aiAlgid, first);
     }
-    cb = sizeof alg;
-    expect("algs end", err_of(CryptGetProvParam(aes, PP_ENUMALGS, (BYTE *)&alg, &cb, 0)), ERROR_NO_MORE_ITEMS);
-    cb = sizeof alg;
-    expect("algs again", CryptGetProvParam(aes, PP_ENUMALGS, (BYTE *)&alg, &cb, CRYPT_FIRST), 1);
-    expect("algs again id", alg.aiAlgid, CALG_MD5);
-    // A PROV_RSA_FULL context has no SHA-256.
-    cb = sizeof alg;
-    CryptGetProvParam(full, PP_ENUMALGS, (BYTE *)&alg, &cb, CRYPT_FIRST);
-    cb = sizeof alg;
-    CryptGetProvParam(full, PP_ENUMALGS, (BYTE *)&alg, &cb, 0);
-    expect("full second", alg.aiAlgid, CALG_SHA1);
-    cb = sizeof alg;
-    expect("full end", err_of(CryptGetProvParam(full, PP_ENUMALGS, (BYTE *)&alg, &cb, 0)), ERROR_NO_MORE_ITEMS);
 
     // No keys.
     HCRYPTKEY key = 0;

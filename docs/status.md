@@ -2568,6 +2568,30 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   (`DuplicateToken(Ex)`, `SetTokenInformation`, `PrivilegeCheck`, `AdjustTokenGroups`,
   `CreateRestrictedToken`, `ImpersonateAnonymousToken`, `AccessCheckByType(ResultList)`)
   over P05's token objects (D1301).
+- advapi32's services (P09, D1308), in both widths: services created, configured, listed,
+  secured and deleted in the prefix's registry, and notifications of a program's own changes.
+  Nothing starts a service: `StartService` fails with `ERROR_SERVICE_NO_THREAD`.
+- advapi32's LSA policy functions (P09, D1308), in both widths: names, SIDs and privileges
+  looked up, accounts and rights stored in the prefix, private data (protected by the
+  prefix's own DPAPI only) and the policy of a computer in a workgroup. A stored right
+  changes no token.
+- advapi32's credential functions (P09, D1308), in both widths: credentials written, read,
+  listed and deleted in the prefix's registry, domain credentials chosen by a server's
+  names, marshaled and protected text. A secret is protected by the prefix's own DPAPI
+  only.
+- advapi32's event logs (P09, D1308), in both widths: events kept in `.evt` files of the
+  prefix, read in both directions, backed up and cleared. A log has 1 MB and drops its
+  oldest events.
+- advapi32's event tracing (P09, D1308), in both widths: providers register and write as
+  without a trace session. There are no sessions: `StartTrace` fails with
+  `ERROR_NO_SYSTEM_RESOURCES`, and `.etl` files are not read.
+- advapi32's logons, shutdowns and file encryption (P09, D1308), in both widths, never act on
+  the host: `LogonUser` and `InitiateShutdown` are refused, the file system has no
+  encryption. `CreateProcessAsUser` starts processes for the user's own token.
+- advapi32's CryptoAPI (P09, D1309), in both widths: session keys and RSA pairs made,
+  derived, imported, exported and duplicated, RC2, RC4, DES, 3DES and AES, HMAC, PKCS #1
+  signatures, key containers in the prefix's registry (protected by its own DPAPI only) and
+  default providers.
 - ole32's structured storage and property sets (P14, D1318), in both widths: compound files on disk,
   in memory and over a program's `ILockBytes`, with transactions, copies and enumerators; the class,
   format and conversion stamps of embedded objects; `IPropertySetStorage` and `IPropertyStorage`, simple

@@ -64,3 +64,38 @@ pub extern "system" fn InitiateSystemShutdownExA(
 ) -> u32 {
     refused()
 }
+
+/// `BOOL AbortSystemShutdownW(LPWSTR lpMachineName)` (D1308): no shutdown was
+/// ever started, `ERROR_NO_SHUTDOWN_IN_PROGRESS` (its text; Learn names no
+/// error).
+#[unsafe(no_mangle)]
+pub extern "system" fn AbortSystemShutdownW(_machine: Ptr) -> u32 {
+    /// `ERROR_NO_SHUTDOWN_IN_PROGRESS`.
+    const NONE: u32 = 1116;
+    ptr::set_last_error(NONE);
+    0
+}
+
+/// `BOOL AbortSystemShutdownA(LPSTR lpMachineName)`.
+#[unsafe(no_mangle)]
+pub extern "system" fn AbortSystemShutdownA(machine: Ptr) -> u32 {
+    AbortSystemShutdownW(machine)
+}
+
+/// `DWORD InitiateShutdownW(LPWSTR lpMachineName, LPWSTR lpMessage, DWORD
+/// dwGracePeriod, DWORD dwShutdownFlags, DWORD dwReason)` (D1308): refused
+/// too, with the error returned. A grace period to be overridden is
+/// `ERROR_BAD_ARGUMENTS` (Learn).
+#[unsafe(no_mangle)]
+pub extern "system" fn InitiateShutdownW(_machine: Ptr, _message: Ptr, grace: u32, flags: u32, _reason: u32) -> u32 {
+    /// `SHUTDOWN_GRACE_OVERRIDE`.
+    const GRACE_OVERRIDE: u32 = 0x20;
+    const ERROR_BAD_ARGUMENTS: u32 = 160;
+    if grace != 0 && flags & GRACE_OVERRIDE != 0 { ERROR_BAD_ARGUMENTS } else { ERROR_ACCESS_DENIED }
+}
+
+/// `DWORD InitiateShutdownA(...)`.
+#[unsafe(no_mangle)]
+pub extern "system" fn InitiateShutdownA(machine: Ptr, message: Ptr, grace: u32, flags: u32, reason: u32) -> u32 {
+    InitiateShutdownW(machine, message, grace, flags, reason)
+}

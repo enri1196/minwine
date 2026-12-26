@@ -191,6 +191,23 @@ pub extern "system" fn BCryptGenerateKeyPair(alg: Ptr, out: Ptr, bits: u32, flag
     }
 }
 
+/// `NTSTATUS minwine_generate_rsa_key(BCRYPT_KEY_HANDLE *phKey, ULONG
+/// dwLength)`, minwine's own, for advapi32's `CryptGenKey` (D1309): a pending
+/// RSA key as [`BCryptGenerateKeyPair`]'s, from 384 bits.
+#[unsafe(no_mangle)]
+pub extern "system" fn minwine_generate_rsa_key(out: Ptr, bits: u32) -> u32 {
+    /// `BCRYPT_RSA_ALG_HANDLE`.
+    const RSA_ALG: u64 = 0xE1;
+    if out == 0 {
+        return INVALID_PARAMETER;
+    }
+    let made = crate::handle(RSA_ALG).and_then(|(s, provider)| Ok((ca::generate_capi_rsa(&s, bits)?, provider)));
+    match made {
+        Ok((k, provider)) => make_key(&k, provider, None, nt_types::wide(out)),
+        Err(e) => e,
+    }
+}
+
 /// `NTSTATUS BCryptFinalizeKeyPair(BCRYPT_KEY_HANDLE hKey, ULONG dwFlags)`
 /// (r1 `gen-unfinalized-RSA`, `gen-destroy-unfinalized-RSA`,
 /// `keyops-symmetric aes-finalize`, `gen-dh-params`): the key,

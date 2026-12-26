@@ -334,6 +334,19 @@ pub fn generate(s: &State, bits: u32, flags: u32) -> Result<Key, u32> {
     Ok(Key { alg: s.alg, family, stage: Stage::Pending, bits, curve, flags })
 }
 
+/// The pending RSA key of the CryptoAPI's `CryptGenKey` on RSA's handle `s`:
+/// its providers make keys from 384 bits (native run 51923981536,
+/// `m11_waves_token_probe`, `provider-keys`), `BCryptGenerateKeyPair` from 512
+/// (r1 `gen-lengths-RSA`).
+pub fn generate_capi_rsa(s: &State, bits: u32) -> Result<Key, u32> {
+    const LEAST: u32 = 384;
+    let k = generate(s, bits.max(512), 0)?;
+    if k.family != Family::Rsa || bits < LEAST || !bits.is_multiple_of(8) {
+        return Err(INVALID_PARAMETER);
+    }
+    Ok(Key { bits, ..k })
+}
+
 /// `BCryptFinalizeKeyPair`'s checks on key `k` (r1 `gen-unfinalized-RSA`,
 /// `gen-curve-on-key-*`, `gen-pset-*`): flags 0, a pending key (a finalized
 /// one is `STATUS_INVALID_HANDLE`), a curve for ECC

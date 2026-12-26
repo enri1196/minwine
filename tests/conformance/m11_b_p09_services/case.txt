@@ -1,0 +1,11 @@
+# M11, D1308 (tests/guest-progs/m11_b_p09_services.c):
+# advapi32's service functions by Learn's contracts: services created in the
+# prefix's registry, configured, listed, notified about, secured and deleted,
+# and a service's own side from a console program.
+# "observe" lines are inferred rules, for a native run to settle.
+# Self-checking, no goldens: it must exit 0 (D49).
+exe = m11_b_p09_services.exe
+since = M11
+oracle = no
+profiles = no-display
+timeout-seconds = 60

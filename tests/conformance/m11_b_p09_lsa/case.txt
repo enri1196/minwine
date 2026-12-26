@@ -1,0 +1,11 @@
+# M11, D1308 (tests/guest-progs/m11_b_p09_lsa.c):
+# the LSA's policy functions by Learn's contracts and ntlsa.h's prototypes:
+# names, SIDs and privileges looked up, accounts and their rights, private
+# data and the policy's information, all of this computer.
+# "observe" lines are inferred rules, for a native run to settle.
+# Self-checking, no goldens: it must exit 0 (D49).
+exe = m11_b_p09_lsa.exe
+since = M11
+oracle = no
+profiles = no-display
+timeout-seconds = 60

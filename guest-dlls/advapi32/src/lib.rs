@@ -24,32 +24,44 @@
 //! descriptors set over a tree (`tree.rs`) and conditional entries
 //! (`condition.rs`); and `RegRenameKey` (`regkey.rs`) and `IsTextUnicode`
 //! (`text.rs`). Token functions that need NT calls minwine lacks are left.
-//! advapi32's other families (the rest of services and the event log, the rest of cryptography) are not exported (D307).
+//! D1309 completes the CryptoAPI: contexts, hashes and providers
+//! (`crypt.rs`), keys (`cryptkey.rs`), key containers (`keyset.rs`), over
+//! bcrypt.dll's RSA (`engine.rs`).
 
 #![no_std]
 #![allow(non_snake_case)]
+
+extern crate alloc;
 
 mod account;
 mod aclentries;
 mod ansi;
 mod condition;
+mod credentials;
+mod crypt;
+mod cryptkey;
+mod engine;
 mod eventlog;
 mod imports;
 mod inheritance;
+mod keyset;
+mod logon;
+mod lsa;
+mod objsec;
 mod privname;
 mod regkey;
 mod secinfo;
 mod security;
 mod services;
 mod shutdown;
+mod store;
 mod text;
+mod tracing;
 mod tree;
 mod trustee;
 mod user;
 
-use cng::capi;
 use guest_common::ptr::{self, GuestPtr, GuestSlice, addr_of, read_u16, read_u32, write_ptr, write_u32};
-use guest_common::sync::SpinLock;
 use nt_types::abi::{ObjectAttributes, UnicodeString};
 use nt_types::{Ptr, SPtr};
 
@@ -664,345 +676,6 @@ pub extern "system" fn RegReplaceKeyA(hkey: SPtr, sub: Ptr, new: Ptr, old: Ptr) 
         nt_types::narrow(new.ptr()),
         nt_types::narrow(old.ptr()),
     )
-}
-
-// ---------------------------------------------------------------------------
-// Random numbers through the legacy CryptoAPI and RtlGenRandom (M9 Task 46
-// step 2, D738 item 6, amending D307): verification contexts of the RSA
-// provider types, and bytes from bcryptprimitives' `ProcessPrng`. Key
-// containers are not exported. Hashing (D747): MD5, SHA-1 and SHA-256 on
-// those contexts, below.
-
-/// The process's contexts (`cng::capi::Contexts`): a handle is a number.
-static CONTEXTS: SpinLock<capi::Contexts> = SpinLock::new(capi::Contexts::new());
-
-fn crypt_fail(e: u32) -> u32 {
-    k::SetLastError(e);
-    0
-}
-
-/// `CryptAcquireContext`'s body, the provider name read unit by unit by
-/// `unit` (`None` for NULL).
-fn acquire(out: u64, container: u64, provider: Option<&mut dyn FnMut(usize) -> u16>, ptype: u32, flags: u32) -> u32 {
-    if out == 0 {
-        return crypt_fail(capi::ERROR_INVALID_PARAMETER);
-    }
-    match capi::acquire_provider(provider, container != 0, ptype, flags)
-        .and_then(|o| CONTEXTS.with(|c| c.open_provider(o)))
-    {
-        Ok(h) => {
-            write_ptr(out, h);
-            1
-        }
-        Err(e) => crypt_fail(e),
-    }
-}
-
-/// `BOOL CryptAcquireContextW(HCRYPTPROV *phProv, LPCWSTR szContainer,
-/// LPCWSTR szProvider, DWORD dwProvType, DWORD dwFlags)` (D738 item 6).
-#[unsafe(no_mangle)]
-pub extern "system" fn CryptAcquireContextW(out: Ptr, container: Ptr, provider: Ptr, ptype: u32, flags: u32) -> u32 {
-    let out = nt_types::wide(out);
-    let container = nt_types::wide(container);
-    let provider = nt_types::wide(provider);
-    let mut unit = |i: usize| GuestPtr::<u16>::new(provider).add(i).read();
-    acquire(out, container, (provider != 0).then_some(&mut unit as &mut dyn FnMut(usize) -> u16), ptype, flags)
-}
-
-/// `BOOL CryptAcquireContextA(...)`: the names in code page 1252 (D48).
-#[unsafe(no_mangle)]
-pub extern "system" fn CryptAcquireContextA(out: Ptr, container: Ptr, provider: Ptr, ptype: u32, flags: u32) -> u32 {
-    let out = nt_types::wide(out);
-    let container = nt_types::wide(container);
-    let provider = nt_types::wide(provider);
-    let mut unit = |i: usize| rtl::cp1252::to_unicode(GuestPtr::<u8>::new(provider + i as u64).read());
-    acquire(out, container, (provider != 0).then_some(&mut unit as &mut dyn FnMut(usize) -> u16), ptype, flags)
-}
-
-/// `BOOL CryptReleaseContext(HCRYPTPROV hProv, DWORD dwFlags)`: a nonzero
-/// `dwFlags` still releases the context, then fails (Learn).
-#[unsafe(no_mangle)]
-pub extern "system" fn CryptReleaseContext(h: SPtr, flags: u32) -> u32 {
-    let h = nt_types::wide_s(h);
-    // Its hashes are orphaned with it (D747 §7): contexts, then hashes.
-    let closed = CONTEXTS.with(|c| {
-        let closed = c.close(h);
-        if closed {
-            HASHES.with(|t| t.orphan(h));
-        }
-        closed
-    });
-    if !closed {
-        return crypt_fail(capi::NTE_BAD_UID);
-    }
-    if flags != 0 {
-        return crypt_fail(capi::NTE_BAD_FLAGS);
-    }
-    1
-}
-
-/// `BOOL CryptGenRandom(HCRYPTPROV hProv, DWORD dwLen, BYTE *pbBuffer)`
-#[unsafe(no_mangle)]
-pub extern "system" fn CryptGenRandom(h: SPtr, len: u32, buffer: Ptr) -> u32 {
-    let h = nt_types::wide_s(h);
-    let buffer = nt_types::wide(buffer);
-    if !CONTEXTS.with(|c| c.live(h)) {
-        return crypt_fail(capi::NTE_BAD_UID);
-    }
-    k::ProcessPrng(buffer, u64::from(len))
-}
-
-// ---------------------------------------------------------------------------
-// Hashing through the legacy CryptoAPI (D747): `CALG_MD5` and `CALG_SHA1` on
-// every context, `CALG_SHA_256` on a `PROV_RSA_AES` one; no keyed hashes.
-
-/// The process's hash objects (`cng::capi::Hashes`): a handle is a number.
-/// Taken after `CONTEXTS` when both are held.
-static HASHES: SpinLock<capi::Hashes> = SpinLock::new(capi::Hashes::new());
-
-/// `BOOL CryptCreateHash(HCRYPTPROV hProv, ALG_ID Algid, HCRYPTKEY hKey,
-/// DWORD dwFlags, HCRYPTHASH *phHash)` (D747 §3).
-#[unsafe(no_mangle)]
-pub extern "system" fn CryptCreateHash(prov: SPtr, alg: u32, key: u32, flags: u32, out: Ptr) -> u32 {
-    let prov = nt_types::wide_s(prov);
-    let key = u64::from(key);
-    let out = nt_types::wide(out);
-    if out == 0 {
-        return crypt_fail(capi::ERROR_INVALID_PARAMETER);
-    }
-    match CONTEXTS.with(|c| HASHES.with(|t| t.create(prov, c.kind(prov), alg, key, flags))) {
-        Ok(h) => {
-            write_ptr(out, h);
-            1
-        }
-        Err(e) => crypt_fail(e),
-    }
-}
-
-/// `BOOL CryptHashData(HCRYPTHASH hHash, const BYTE *pbData, DWORD
-/// dwDataLen, DWORD dwFlags)` (D747 §4): the data copied in 1 KiB pieces,
-/// none of them read under the lock.
-#[unsafe(no_mangle)]
-pub extern "system" fn CryptHashData(h: u32, data: Ptr, len: u32, flags: u32) -> u32 {
-    let h = u64::from(h);
-    let data = nt_types::wide(data);
-    if let Err(e) = HASHES.with(|t| t.check_data(h, flags)) {
-        return crypt_fail(e);
-    }
-    let mut piece = [0u8; 1024];
-    let mut done = 0u64;
-    while done < u64::from(len) {
-        let n = (u64::from(len) - done).min(piece.len() as u64) as usize;
-        ptr::read_bytes_into(GuestPtr::new(data + done), &mut piece[..n]);
-        if let Err(e) = HASHES.with(|t| t.update(h, &piece[..n])) {
-            return crypt_fail(e);
-        }
-        done += n as u64;
-    }
-    1
-}
-
-/// `BOOL CryptGetHashParam(HCRYPTHASH hHash, DWORD dwParam, BYTE *pbData,
-/// DWORD *pdwDataLen, DWORD dwFlags)` (D747 §5).
-#[unsafe(no_mangle)]
-pub extern "system" fn CryptGetHashParam(h: u32, param: u32, data: Ptr, len: Ptr, flags: u32) -> u32 {
-    let h = u64::from(h);
-    let data = nt_types::wide(data);
-    let len = nt_types::wide(len);
-    if len == 0 {
-        return crypt_fail(capi::ERROR_INVALID_PARAMETER);
-    }
-    let value = match HASHES.with(|t| t.param(h, param, flags)) {
-        Ok(v) => v,
-        Err(e) => return crypt_fail(e),
-    };
-    let fits = capi::fits(data != 0, read_u32(len), value.len);
-    write_u32(len, value.len as u32);
-    match fits {
-        Ok(true) => {
-            ptr::write_bytes(GuestPtr::new(data), &value.bytes[..value.len]);
-            1
-        }
-        Ok(false) => 1,
-        Err(e) => crypt_fail(e),
-    }
-}
-
-/// `BOOL CryptDestroyHash(HCRYPTHASH hHash)` (D747 §6).
-#[unsafe(no_mangle)]
-pub extern "system" fn CryptDestroyHash(h: u32) -> u32 {
-    let h = u64::from(h);
-    match HASHES.with(|t| t.destroy(h)) {
-        Ok(()) => 1,
-        Err(e) => crypt_fail(e),
-    }
-}
-
-// ---------------------------------------------------------------------------
-// Providers, parameters and keys (D904). minwine's contexts are verification
-// contexts with no key pair, and nothing makes a key (D747 §2): the key
-// functions fail as Learn says they do for a key that does not exist.
-
-/// The size protocol of `CryptGetProvParam` and `CryptEnumProviders`
-/// (Learn): `*len` set to `bytes.len()`; with `data` NULL that is all,
-/// with a short buffer `ERROR_MORE_DATA`, else the bytes are copied.
-/// `Ok(true)` when they were.
-fn give(data: u64, len: u64, bytes: &[u8]) -> Result<bool, u32> {
-    let fits = capi::fits(data != 0, read_u32(len), bytes.len());
-    write_u32(len, bytes.len() as u32);
-    if fits? {
-        ptr::write_bytes(GuestPtr::new(data), bytes);
-        return Ok(true);
-    }
-    Ok(false)
-}
-
-/// `BOOL CryptEnumProvidersW(DWORD dwIndex, DWORD *pdwReserved, DWORD
-/// dwFlags, DWORD *pdwProvType, LPWSTR szProvName, DWORD *pcbProvName)`
-/// (D904): the four providers minwine opens, in their registry order;
-/// the name's size in bytes with its NUL.
-#[unsafe(no_mangle)]
-pub extern "system" fn CryptEnumProvidersW(
-    index: u32,
-    reserved: Ptr,
-    flags: u32,
-    ptype: Ptr,
-    name: Ptr,
-    len: Ptr,
-) -> u32 {
-    let reserved = nt_types::wide(reserved);
-    let ptype = nt_types::wide(ptype);
-    let name = nt_types::wide(name);
-    let len = nt_types::wide(len);
-    if len == 0 {
-        return crypt_fail(capi::ERROR_INVALID_PARAMETER);
-    }
-    let (n, t) = match capi::enum_provider(index, reserved != 0, flags) {
-        Ok(p) => p,
-        Err(e) => return crypt_fail(e),
-    };
-    let mut wide = [0u8; 2 * 64];
-    for (i, b) in n.bytes().enumerate() {
-        wide[2 * i] = b;
-    }
-    if ptype != 0 {
-        write_u32(ptype, t);
-    }
-    match give(name, len, &wide[..2 * (n.len() + 1)]) {
-        Ok(_) => 1,
-        Err(e) => crypt_fail(e),
-    }
-}
-
-/// `BOOL CryptGetProvParam(HCRYPTPROV hProv, DWORD dwParam, BYTE *pbData,
-/// DWORD *pdwDataLen, DWORD dwFlags)` (D904): `PP_NAME`, `PP_PROVTYPE`,
-/// `PP_IMPTYPE`, `PP_VERSION` and `PP_ENUMALGS` (the context's hashes).
-#[unsafe(no_mangle)]
-pub extern "system" fn CryptGetProvParam(prov: Ptr, param: u32, data: Ptr, len: Ptr, flags: u32) -> u32 {
-    let prov = nt_types::wide(prov);
-    let data = nt_types::wide(data);
-    let len = nt_types::wide(len);
-    if len == 0 {
-        return crypt_fail(capi::ERROR_INVALID_PARAMETER);
-    }
-    // The size first, without moving an enumeration; then the value, which
-    // moves it only when the buffer takes it.
-    let probe = match CONTEXTS.with(|c| c.prov_param(prov, param, flags, false)) {
-        Ok(v) => v,
-        Err(e) => return crypt_fail(e),
-    };
-    let (bytes, n) = probe.bytes();
-    let room = data != 0 && read_u32(len) as usize >= n;
-    if room && param == capi::PP_ENUMALGS {
-        let _ = CONTEXTS.with(|c| c.prov_param(prov, param, flags, true));
-    }
-    match give(data, len, &bytes[..n]) {
-        Ok(_) => 1,
-        Err(e) => crypt_fail(e),
-    }
-}
-
-/// `BOOL CryptGetUserKey(HCRYPTPROV hProv, DWORD dwKeySpec, HCRYPTKEY
-/// *phUserKey)` (D904): `NTE_NO_KEY` on every live context.
-#[unsafe(no_mangle)]
-pub extern "system" fn CryptGetUserKey(prov: Ptr, _key_spec: u32, _out: Ptr) -> u32 {
-    let prov = nt_types::wide(prov);
-    crypt_fail(CONTEXTS.with(|c| capi::user_key(c, prov)))
-}
-
-/// `BOOL CryptDestroyKey(HCRYPTKEY hKey)` (D904): no handle names a key.
-#[unsafe(no_mangle)]
-pub extern "system" fn CryptDestroyKey(_key: Ptr) -> u32 {
-    crypt_fail(capi::no_key())
-}
-
-/// `BOOL CryptExportKey(HCRYPTKEY hKey, HCRYPTKEY hExpKey, DWORD dwBlobType,
-/// DWORD dwFlags, BYTE *pbData, DWORD *pdwDataLen)` (D904): no handle names
-/// a key.
-#[unsafe(no_mangle)]
-pub extern "system" fn CryptExportKey(
-    _key: Ptr,
-    _exp_key: Ptr,
-    _blob_type: u32,
-    _flags: u32,
-    _data: Ptr,
-    _len: Ptr,
-) -> u32 {
-    crypt_fail(capi::no_key())
-}
-
-/// `BOOL CryptDecrypt(HCRYPTKEY hKey, HCRYPTHASH hHash, BOOL Final, DWORD
-/// dwFlags, BYTE *pbData, DWORD *pdwDataLen)` (D904): no handle names a
-/// key.
-#[unsafe(no_mangle)]
-pub extern "system" fn CryptDecrypt(_key: Ptr, _hash: Ptr, _final: u32, _flags: u32, _data: Ptr, _len: Ptr) -> u32 {
-    crypt_fail(capi::no_key())
-}
-
-/// `BOOL CryptSignHashW(HCRYPTHASH hHash, DWORD dwKeySpec, LPCWSTR
-/// szDescription, DWORD dwFlags, BYTE *pbSignature, DWORD *pdwSigLen)`
-/// (D904): the hash, flags and key spec checked, then `NTE_NO_KEY`, for the
-/// size query too (a signature's size is its key's).
-#[unsafe(no_mangle)]
-pub extern "system" fn CryptSignHashW(
-    h: Ptr,
-    key_spec: u32,
-    _description: Ptr,
-    flags: u32,
-    _sig: Ptr,
-    len: Ptr,
-) -> u32 {
-    let h = nt_types::wide(h);
-    let len = nt_types::wide(len);
-    let e = HASHES.with(|t| t.sign(h, key_spec, flags));
-    if len == 0 && e == capi::NTE_NO_KEY {
-        return crypt_fail(capi::ERROR_INVALID_PARAMETER);
-    }
-    crypt_fail(e)
-}
-
-/// `BOOL CryptSetHashParam(HCRYPTHASH hHash, DWORD dwParam, const BYTE
-/// *pbData, DWORD dwFlags)` (D904): `HP_HASHVAL` sets the value, of the
-/// hash's size, and finishes the hash.
-#[unsafe(no_mangle)]
-pub extern "system" fn CryptSetHashParam(h: Ptr, param: u32, data: Ptr, flags: u32) -> u32 {
-    let h = nt_types::wide(h);
-    let data = nt_types::wide(data);
-    if param == capi::HP_HASHVAL && data == 0 && HASHES.with(|t| t.size_of(h)).is_some() && flags == 0 {
-        return crypt_fail(capi::ERROR_INVALID_PARAMETER);
-    }
-    // The bytes are read before the lock is taken.
-    let mut value = [0u8; 32];
-    if param == capi::HP_HASHVAL
-        && flags == 0
-        && let Some(n) = HASHES.with(|t| t.size_of(h))
-    {
-        ptr::read_bytes_into(GuestPtr::new(data), &mut value[..n]);
-    }
-    match HASHES.with(|t| t.set_param(h, param, flags, |v| v.copy_from_slice(&value[..v.len()]))) {
-        Ok(()) => 1,
-        Err(e) => crypt_fail(e),
-    }
 }
 
 /// `BOOLEAN SystemFunction036(PVOID RandomBuffer, ULONG RandomBufferLength)`

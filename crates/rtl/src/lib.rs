@@ -83,10 +83,12 @@ pub mod console;
 pub mod cp1252;
 pub mod cp437;
 pub mod crc;
+pub mod credential;
 pub mod delayload;
 pub mod descriptor;
 pub mod env;
 pub mod error;
+pub mod eventlog;
 // x64 unwinding and function tables; x86 has its own (D1131).
 #[cfg(not(target_arch = "x86"))]
 pub mod except;
@@ -99,6 +101,7 @@ pub mod heap;
 pub mod idn;
 pub mod image_sum;
 pub mod localename;
+pub mod lsa;
 pub mod md4;
 pub mod md5;
 pub mod mem;
@@ -121,6 +124,7 @@ pub mod reloc;
 pub mod rw_resource;
 #[rustfmt::skip]
 mod script_data;
+pub mod scm;
 pub mod scripts;
 pub mod sddl;
 pub mod secdesc;

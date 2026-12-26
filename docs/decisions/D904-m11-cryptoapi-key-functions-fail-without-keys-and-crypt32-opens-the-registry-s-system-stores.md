@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-16
 - **Milestone:** M11
-- **Amended by:** D910
+- **Amended by:** D910, D1309
 - **Superseded by:** —
 
 **Decision.** For Clair Obscur: Expedition 33, whose import table names

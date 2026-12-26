@@ -1,0 +1,7 @@
+# M11, D1308: m11_b_p09_services built for x86.
+# Self-checking, no goldens: it must exit 0 (D49).
+exe = m11_b_p09_wow64_services.exe
+since = M11
+oracle = no
+profiles = no-display
+timeout-seconds = 60

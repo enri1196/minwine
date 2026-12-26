@@ -1,0 +1,11 @@
+# M11, D1308 (tests/guest-progs/m11_b_p09_credentials.c):
+# the credential functions by Learn's contracts: credentials written, read,
+# listed and deleted, domain credentials chosen by a server's names,
+# marshaled and protected text.
+# "observe" lines are inferred rules, for a native run to settle.
+# Self-checking, no goldens: it must exit 0 (D49).
+exe = m11_b_p09_credentials.exe
+since = M11
+oracle = no
+profiles = no-display
+timeout-seconds = 60
