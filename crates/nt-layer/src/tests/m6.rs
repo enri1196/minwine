@@ -1594,7 +1594,7 @@ fn an_elevated_process_has_an_elevated_token() {
     // A buffer too small, and a missing one.
     let tok = open(&mut t);
     let q = |buffer: u64, size: u64| RawCall::new(Sysno::NtQueryInformationToken, &[tok.0, 20, buffer, size, LEN]);
-    assert_eq!(t.call(q(INFO, 3)), NtStatus::BUFFER_TOO_SMALL);
+    assert_eq!(t.call(q(INFO, 3)), NtStatus::INFO_LENGTH_MISMATCH);
     assert_eq!(t.m.read_u32(LEN).unwrap(), 4);
     assert_eq!(t.call(q(0xdead_0000, 4)), NtStatus::ACCESS_VIOLATION);
 }
@@ -1610,10 +1610,10 @@ fn a_process_token_has_no_restricting_sids() {
         RawCall::new(Sysno::NtQueryInformationToken, &[tok.0, 11, buffer, size, LEN])
     };
     assert_eq!(t.call(q(tok, 0, 0)), NtStatus::BUFFER_TOO_SMALL);
-    assert_eq!(t.m.read_u32(LEN).unwrap(), 4);
-    t.m.write(INFO, &[0xAA; 8]).unwrap();
-    assert_eq!(t.call(q(tok, INFO, 8)), NtStatus::SUCCESS);
-    assert_eq!(t.m.read_vec(INFO, 8).unwrap(), [0, 0, 0, 0, 0xAA, 0xAA, 0xAA, 0xAA]);
+    assert_eq!(t.m.read_u32(LEN).unwrap(), 8);
+    t.m.write(INFO, &[0xAA; 12]).unwrap();
+    assert_eq!(t.call(q(tok, INFO, 12)), NtStatus::SUCCESS);
+    assert_eq!(t.m.read_vec(INFO, 12).unwrap(), [0, 0, 0, 0, 0, 0, 0, 0, 0xAA, 0xAA, 0xAA, 0xAA]);
     assert_eq!(t.call(q(tok, 0xdead_0000, 8)), NtStatus::ACCESS_VIOLATION);
     assert_eq!(t.call(q(Handle(0x7770), INFO, 8)), NtStatus::INVALID_HANDLE);
     let event = ok(t.event(0, true, false));
@@ -1735,6 +1735,8 @@ fn impersonation_thread_tokens_and_access_checks() {
     assert_ne!(ok(open(&mut t, me, 0x8)), Handle::NULL);
     let query_only = ok(open(&mut t, me, 0x8));
     assert_eq!(set(&mut t, me, query_only), NtStatus::ACCESS_DENIED);
+    assert_eq!(set(&mut t, me, primary), NtStatus::ACCESS_DENIED);
+    let primary = ok(t.handle_out(RawCall::new(Sysno::NtOpenProcessToken, &[u64::MAX, 0xC, OUT])));
     assert_eq!(set(&mut t, me, primary), NtStatus::BAD_TOKEN_TYPE);
     assert_eq!(set(&mut t, me, e), NtStatus::OBJECT_TYPE_MISMATCH);
     t.m.write(QBUF + 0x300, &[0; 8]).unwrap();

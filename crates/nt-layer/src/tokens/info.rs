@@ -73,10 +73,11 @@ impl Image {
     }
 }
 
-/// `TOKEN_GROUPS`; of none, its count alone (inferred; D1281).
+/// `TOKEN_GROUPS`; of none, its count and what aligns the list after it (run
+/// 51923981536 for `AdjustTokenGroups`' previous state, D1331).
 pub(super) fn token_groups(at: u64, groups: &[Group]) -> Vec<u8> {
     if groups.is_empty() {
-        return vec![0; 4];
+        return vec![0; 8];
     }
     let mut image = Image::new(at, 8 + SidAndAttributes::SIZE * groups.len());
     let list = image.list(groups);
@@ -190,7 +191,8 @@ fn answer(t: &TokenObject, class: u32, at: u64) -> Result<Vec<u8>, NtStatus> {
         tc::ORIGIN => Ok(t.origin.to_le_bytes().to_vec()),
         tc::ELEVATION_TYPE => number(s.elevation),
         tc::ELEVATION => number((s.elevation == ELEVATION_FULL).into()),
-        tc::HAS_RESTRICTIONS => number(s.filtered.into()),
+        // A `BOOLEAN` (run 51923981536, D1331).
+        tc::HAS_RESTRICTIONS => Ok(vec![s.filtered.into()]),
         tc::VIRTUALIZATION_ALLOWED => number(s.virtualization_allowed.into()),
         tc::VIRTUALIZATION_ENABLED => number(s.virtualization_enabled.into()),
         tc::INTEGRITY_LEVEL => Ok(integrity_level(at, s.integrity).to_vec()),
@@ -210,14 +212,17 @@ fn answer(t: &TokenObject, class: u32, at: u64) -> Result<Vec<u8>, NtStatus> {
         | tc::IS_LESS_PRIVILEGED_APP_CONTAINER
         | tc::IS_SANDBOXED => number(0),
         tc::CAPABILITIES | tc::DEVICE_GROUPS | tc::RESTRICTED_DEVICE_GROUPS => Ok(token_groups(at, &[])),
-        tc::APP_CONTAINER_SID => Ok(pointer_to(at, None)),
+        // `TOKEN_PROCESS_TRUST_LEVEL`: no program here is a protected one.
+        tc::APP_CONTAINER_SID | tc::PROCESS_TRUST_LEVEL => Ok(pointer_to(at, None)),
         c if c != 0 && c < tc::MAX => Err(NtStatus::NOT_IMPLEMENTED),
         _ => Err(NtStatus::INVALID_INFO_CLASS),
     }
 }
 
 /// `NtQueryInformationToken`: what the token says for `class`. A buffer too
-/// small is `STATUS_BUFFER_TOO_SMALL` with the size in `ReturnLength`.
+/// small is `STATUS_BUFFER_TOO_SMALL` with the size in `ReturnLength`;
+/// `TokenElevation` takes a buffer of its size only
+/// (`STATUS_INFO_LENGTH_MISMATCH`; run 51923981536, D1331).
 pub(crate) fn query(
     b: &mut NtLayer,
     ctx: &CallCtx,
@@ -236,6 +241,9 @@ pub(crate) fn query(
     let mut outputs = Vec::new();
     if let Some(rl) = return_length {
         outputs.push(Output::u32(rl, size));
+    }
+    if class == tc::ELEVATION && length != size {
+        return Ok(NtReply::Out { status: NtStatus::INFO_LENGTH_MISMATCH, outputs });
     }
     if length < size {
         return Ok(NtReply::Out { status: NtStatus::BUFFER_TOO_SMALL, outputs });

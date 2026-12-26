@@ -56,6 +56,7 @@ pub mod class {
     pub const DEVICE_GROUPS: u32 = 37;
     pub const RESTRICTED_DEVICE_GROUPS: u32 = 38;
     pub const IS_RESTRICTED: u32 = 40;
+    pub const PROCESS_TRUST_LEVEL: u32 = 41;
     pub const PRIVATE_NAME_SPACE: u32 = 42;
     pub const IS_LESS_PRIVILEGED_APP_CONTAINER: u32 = 46;
     pub const IS_SANDBOXED: u32 = 47;

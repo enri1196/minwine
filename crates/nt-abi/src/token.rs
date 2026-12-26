@@ -112,6 +112,15 @@ pub fn read_sid(mem: &dyn GuestMemory, addr: u64) -> Result<Vec<u8>, NtStatus> {
     Ok(mem.read_vec(addr, 8 + 4 * usize::from(head[1]))?)
 }
 
+/// The descriptor of an access check: NULL is none that is valid (run
+/// 51923981536 for `NtAccessCheck`, D1331).
+pub(crate) fn checked_descriptor(mem: &dyn GuestMemory, addr: u64) -> Result<Vec<u8>, NtStatus> {
+    if addr == 0 {
+        return Err(NtStatus::INVALID_SECURITY_DESCR);
+    }
+    crate::registry::read_security_descriptor(mem, addr)
+}
+
 /// The ACL at `addr`, whole.
 fn read_acl(mem: &dyn GuestMemory, addr: u64) -> Result<Vec<u8>, NtStatus> {
     let head = mem.read_pod(GuestPtr::<Acl>::new(addr))?;
@@ -235,7 +244,7 @@ fn check_by_type(list: bool, a: &[u64], mem: &dyn GuestMemory) -> Result<TokenRe
     let privileges_length = out_ptr(a[8], 4)?;
     Ok(TokenRequest::CheckByType(Box::new(CheckByType {
         list,
-        sd: crate::registry::read_security_descriptor(mem, a[0])?,
+        sd: checked_descriptor(mem, a[0])?,
         principal: if a[1] == 0 { None } else { Some(read_sid(mem, a[1])?) },
         token: Handle(a[2]),
         desired: a[3] as u32,

@@ -38,9 +38,17 @@ impl T {
     }
 
     fn number(&mut self, token: u64, class: u32) -> u32 {
-        assert_eq!(self.ask(token, class), NtStatus::SUCCESS, "class {class}");
+        let a = [token, u64::from(class), INFO, 4, LEN];
+        assert_eq!(self.nt(Sysno::NtQueryInformationToken, &a), NtStatus::SUCCESS, "class {class}");
         assert_eq!(self.word(LEN), 4, "class {class}");
         self.word(INFO)
+    }
+
+    /// `TokenHasRestrictions`, one byte.
+    fn has_restrictions(&mut self, token: u64) -> u8 {
+        assert_eq!(self.ask(token, tc::HAS_RESTRICTIONS), NtStatus::SUCCESS);
+        assert_eq!(self.word(LEN), 1);
+        self.m.read_vec(INFO, 1).unwrap()[0]
     }
 
     fn sid_at(&self, p: u64) -> Vec<u8> {
@@ -150,7 +158,6 @@ fn what_a_token_says_of_itself() {
         (tc::SANDBOX_INERT, 0),
         (tc::ELEVATION_TYPE, 1),
         (tc::ELEVATION, 0),
-        (tc::HAS_RESTRICTIONS, 0),
         (tc::VIRTUALIZATION_ALLOWED, 1),
         (tc::VIRTUALIZATION_ENABLED, 0),
         (tc::UI_ACCESS, 0),
@@ -160,6 +167,11 @@ fn what_a_token_says_of_itself() {
     ] {
         assert_eq!(t.number(h, class), want, "class {class}");
     }
+    assert_eq!(t.has_restrictions(h), 0);
+    // No other length than a TOKEN_ELEVATION's.
+    assert_eq!((t.ask(h, tc::ELEVATION), t.word(LEN)), (NtStatus::INFO_LENGTH_MISMATCH, 4));
+    assert_eq!((t.ask(h, tc::PROCESS_TRUST_LEVEL), t.word(LEN)), (NtStatus::SUCCESS, 8));
+    assert_eq!(t.m.read_u64(INFO).unwrap(), 0);
     for class in [tc::RESTRICTED_SIDS, tc::CAPABILITIES, tc::DEVICE_GROUPS] {
         assert_eq!(t.groups_of(h, class), [], "class {class}");
     }
@@ -282,7 +294,7 @@ fn a_token_is_filtered() {
     assert_eq!(t.privileges(r).len(), 4);
     let sids = t.groups_of(r, tc::RESTRICTED_SIDS);
     assert_eq!(sids, [(EVERYONE.to_vec(), MANDATORY), (USERS.to_vec(), MANDATORY)]);
-    assert_eq!((t.number(r, tc::IS_RESTRICTED), t.number(r, tc::HAS_RESTRICTIONS)), (1, 1));
+    assert_eq!((t.number(r, tc::IS_RESTRICTED), t.has_restrictions(r)), (1, 1));
     assert_eq!(t.number(r, tc::TYPE), 1);
     // A restricted one restricted again: what both lists have.
     let restrict = t.put_groups(IN + 0x300, &[(&STRANGER, 0), (&USERS, 0)]);
@@ -294,11 +306,15 @@ fn a_token_is_filtered() {
     assert_eq!(s, NtStatus::SUCCESS);
     assert_eq!(t.privileges(least), [(23, 3)]);
     assert_eq!((t.number(least, tc::SANDBOX_INERT), t.number(least, tc::IS_RESTRICTED)), (1, 0));
-    // LUA_TOKEN.
+    // LUA_TOKEN: a user with one token still has one.
     let (_, lua) = t.filter(own, tf::LUA_TOKEN, 0, 0, 0);
-    assert_eq!(t.number(lua, tc::ELEVATION_TYPE), 3);
+    assert_eq!((t.number(lua, tc::ELEVATION_TYPE), t.has_restrictions(lua)), (1, 1));
+    // SANDBOX_INERT restricts nothing, and other flags mean nothing.
+    for flags in [tf::SANDBOX_INERT, 0x100] {
+        let (s, same) = t.filter(own, flags, 0, 0, 0);
+        assert_eq!((s, t.has_restrictions(same)), (NtStatus::SUCCESS, 0), "flags {flags:#x}");
+    }
 
-    assert_eq!(t.filter(own, 0x10, 0, 0, 0).0, NtStatus::INVALID_PARAMETER);
     let bad = t.put_groups(IN + 0x300, &[(&USERS, 4)]);
     assert_eq!(t.filter(own, 0, 0, 0, bad).0, NtStatus::INVALID_PARAMETER, "attributes must be 0");
     let huge = t.put_words(IN + 0x300, &[0x10_0000, 0]);
@@ -336,7 +352,7 @@ fn groups_are_adjusted() {
     assert_eq!(t.nt(nr, &[own, 0, IN, 0, 0, 0]), NtStatus::CANT_DISABLE_MANDATORY);
     t.put_groups(IN, &[(&USERS, group::ENABLED), (&STRANGER, group::ENABLED)]);
     assert_eq!(t.nt(nr, &[own, 0, IN, 0x1000, INFO, LEN]), NtStatus::NOT_ALL_ASSIGNED);
-    assert_eq!((t.word(INFO), t.word(LEN)), (0, 4), "nothing changed");
+    assert_eq!((t.word(INFO), t.word(LEN)), (0, 8), "nothing changed");
     assert_eq!(t.nt(nr, &[own, 1, 0, 0, 0, 0]), NtStatus::SUCCESS);
     // A deny-only group cannot be enabled.
     let (_, r) = t.filter(own, 0, IN, 0, 0);
@@ -356,7 +372,7 @@ fn groups_are_adjusted() {
         assert_eq!(t.nt(nr, &[h, 0, IN, 0x100, previous, LEN]), want, "{h:#x}");
     }
     assert_eq!(t.nt(nr, &[own, 0, IN, 3, INFO, LEN]), NtStatus::BUFFER_TOO_SMALL);
-    assert_eq!(t.word(LEN), 4);
+    assert_eq!(t.word(LEN), 8);
     for (new, want) in [
         (0, NtStatus::INVALID_PARAMETER),
         (UNMAPPED, NtStatus::ACCESS_VIOLATION),
@@ -579,8 +595,9 @@ fn access_is_checked_by_type() {
     let denied = NtStatus::ACCESS_DENIED.to_raw();
     let a = args(&t, 3, 20);
     assert_eq!(t.nt(list, &a), NtStatus::SUCCESS);
-    assert_eq!((two(&t, RESULT), two(&t, STATUS)), ((0, 3), (denied, 0)));
-    assert_eq!((t.word(RESULT + 8), t.word(STATUS + 8)), (0, denied), "another property");
+    // Each says what it is given of what was asked for, denied or not.
+    assert_eq!((two(&t, RESULT), two(&t, STATUS)), ((1, 3), (denied, 0)));
+    assert_eq!((t.word(RESULT + 8), t.word(STATUS + 8)), (1, denied), "another property");
     let a = args(&t, 3, 20);
     assert_eq!(t.nt(one, &a), NtStatus::SUCCESS);
     assert_eq!((two(&t, RESULT), t.word(STATUS)), ((0, 0xAAAA_AAAA), denied), "the root's answer only");
@@ -608,7 +625,8 @@ fn access_is_checked_by_type() {
 
     let (query, e) = (t.process_token(ta::QUERY), t.an_event());
     for (i, v, want) in [
-        (0, 0, NtStatus::ACCESS_VIOLATION),
+        (0, 0, NtStatus::INVALID_SECURITY_DESCR),
+        (0, UNMAPPED, NtStatus::ACCESS_VIOLATION),
         (1, UNMAPPED, NtStatus::ACCESS_VIOLATION),
         (2, query, NtStatus::NO_IMPERSONATION_TOKEN),
         (2, e, NtStatus::OBJECT_TYPE_MISMATCH),
@@ -662,29 +680,30 @@ fn a_restricted_token_passes_both_checks() {
 }
 
 #[test]
-fn a_restricted_token_without_a_sid_left_stays_restricted() {
+fn a_restricted_token_keeps_a_sid_and_its_kind() {
     let mut t = T::new("p05-restricted-empty");
     let own = t.process_token(ta::ALL);
     let one = t.put_groups(IN + 0x300, &[(&EVERYONE, 0)]);
     let (_, world) = t.filter(own, 0, 0, 0, one);
+    let (_, writing) = t.filter(own, tf::WRITE_RESTRICTED, 0, 0, one);
     // Another list with nothing in common, for every access and for writing.
     let other = t.put_groups(IN + 0x300, &[(&USERS, 0)]);
     let sd = descriptor(&[ace(0, 3, None, &USERS), ace(0, 3, None, &EVERYONE)]);
     let full = t.max_access(world, &sd);
     assert_eq!(full, 3);
-    for flags in [0, tf::WRITE_RESTRICTED] {
-        let (s, none) = t.filter(world, flags, 0, 0, other);
-        assert_eq!(s, NtStatus::SUCCESS);
-        assert_eq!(t.groups_of(none, tc::RESTRICTED_SIDS), []);
-        assert_eq!(t.number(none, tc::IS_RESTRICTED), 1);
-        assert_eq!(t.max_access(none, &sd), 0, "flags {flags:#x}");
-        // Nor does it come back with a third filter, or a copy.
-        let (_, again) = t.filter(none, 0, 0, 0, other);
-        assert_eq!((t.number(again, tc::IS_RESTRICTED), t.max_access(again, &sd)), (1, 0));
-        // It is not the token without restrictions.
-        assert_eq!(t.nt(Sysno::NtCompareTokens, &[own, none, RESULT]), NtStatus::SUCCESS);
-        assert_eq!(t.m.read_vec(RESULT, 1).unwrap(), [0]);
+    for (token, flags, list, want) in [
+        (world, 0, other, NtStatus::INVALID_PARAMETER),
+        (world, tf::WRITE_RESTRICTED, other, NtStatus::INVALID_PARAMETER),
+        (writing, 0, other, NtStatus::INVALID_PARAMETER),
+    ] {
+        assert_eq!(t.filter(token, flags, 0, 0, list).0, want, "flags {flags:#x}");
     }
+    // One restricted for every access is not made one for writing only; the
+    // other way it goes.
+    let one = t.put_groups(IN + 0x300, &[(&EVERYONE, 0)]);
+    assert_eq!(t.filter(world, tf::WRITE_RESTRICTED, 0, 0, one).0, NtStatus::INVALID_PARAMETER);
+    let (s, again) = t.filter(writing, 0, 0, 0, one);
+    assert_eq!((s, t.number(again, tc::IS_RESTRICTED), t.max_access(again, &sd)), (NtStatus::SUCCESS, 1, 3));
 }
 
 impl T {
@@ -721,7 +740,7 @@ fn a_filter_never_gives_what_its_token_lacked() {
         seed ^= seed << 17;
         (seed >> 20) % n
     };
-    let (mut lost, mut kept) = (0, 0);
+    let (mut lost, mut kept, mut refused) = (0, 0, 0);
     for _ in 0..400 {
         let mut made = Vec::new();
         let mut parent = own;
@@ -732,6 +751,11 @@ fn a_filter_never_gives_what_its_token_lacked() {
             let list = |t: &T, at: u64, l: &[&[u8]]| t.put_groups(at, &l.iter().map(|s| (*s, 0)).collect::<Vec<_>>());
             let (disable, restrict) = (list(&t, IN, &disable), list(&t, IN + 0x300, &restrict));
             let (s, child) = t.filter(parent, flags, disable, 0, restrict);
+            if s == NtStatus::INVALID_PARAMETER {
+                // No SID in both lists, or writing only after every access.
+                refused += 1;
+                continue;
+            }
             assert_eq!(s, NtStatus::SUCCESS);
             made.push(child);
             let of = |t: &mut T, h: u64| t.groups_of(h, tc::RESTRICTED_SIDS);
@@ -767,7 +791,7 @@ fn a_filter_never_gives_what_its_token_lacked() {
             assert_eq!(t.nt(Sysno::NtClose, &[h]), NtStatus::SUCCESS);
         }
     }
-    assert!(lost > 200 && kept > 200, "the tokens and lists say something: {lost} {kept}");
+    assert!(lost > 200 && kept > 200 && refused < 400, "the tokens and lists say something: {lost} {kept} {refused}");
 }
 
 /// Learn's "Mandatory Integrity Control" through the call: a low token does
@@ -783,6 +807,6 @@ fn a_low_token_does_not_write_what_is_medium() {
     t.poke(IN + 0x100, &[1, 1, 0, 0, 0, 0, 0, 16, 0, 0x10, 0, 0]);
     let value = [(IN + 0x100).to_le_bytes(), 0x20u64.to_le_bytes()].concat();
     assert_eq!(t.set_token(low, tc::INTEGRITY_LEVEL, &value), NtStatus::SUCCESS);
-    // Reading (1) and running (4) are left.
-    assert_eq!((t.max_access(own, &sd), t.max_access(low, &sd)), (0xF_0007, 5));
+    // Reading (1) and running (4) are left, and READ_CONTROL with them.
+    assert_eq!((t.max_access(own, &sd), t.max_access(low, &sd)), (0xF_0007, 0x2_0005));
 }

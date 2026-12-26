@@ -1761,7 +1761,7 @@ pub fn decode(call: &RawCall, mem: &dyn GuestMemory, limits: &Limits) -> Result<
             Ok(NtRequest::ImpersonateThread { server: Handle(a[0]), client: Handle(a[1]), level })
         }
         Sysno::NtAccessCheck => {
-            let sd = registry::read_security_descriptor(mem, a[0])?;
+            let sd = token::checked_descriptor(mem, a[0])?;
             if a[3] == 0 {
                 return Err(NtStatus::ACCESS_VIOLATION);
             }

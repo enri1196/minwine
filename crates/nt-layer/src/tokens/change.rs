@@ -13,8 +13,8 @@ use nt_types::token::{access as ta, class as tc, filter as tf, group};
 use nt_types::{Handle, NtStatus};
 
 use super::{
-    CHANGE_NOTIFY, DELEGATION, ELEVATION_LIMITED, GROUP, IMPERSONATION, MEDIUM_RID, OBJ_INHERIT, Privileges, State,
-    TokenKind, TokenObject, granted, info, luid, reply, token_and_access, token_of, with_previous,
+    CHANGE_NOTIFY, DELEGATION, ELEVATION_FULL, ELEVATION_LIMITED, GROUP, IMPERSONATION, MEDIUM_RID, OBJ_INHERIT,
+    Privileges, State, TokenKind, TokenObject, granted, info, luid, reply, token_and_access, token_of, with_previous,
 };
 use crate::NtLayer;
 
@@ -93,7 +93,8 @@ fn deny_only(g: &mut Group) {
 }
 
 /// A token limited as a user account control token is: the medium level,
-/// Administrators for denying only, a standard user's privileges.
+/// Administrators for denying only, a standard user's privileges. A user with
+/// one token still has one (run 51923981536, D1331).
 pub(super) fn limit(state: &mut State) {
     let (authority, subs) = rtl::sid::ADMINISTRATORS;
     let administrators = super::sid_of(authority, subs);
@@ -104,17 +105,19 @@ pub(super) fn limit(state: &mut State) {
     if state.owner == administrators {
         state.owner = state.user.0.clone();
     }
-    state.elevation = ELEVATION_LIMITED;
+    if state.elevation == ELEVATION_FULL {
+        state.elevation = ELEVATION_LIMITED;
+    }
 }
 
 /// `NtFilterToken`: a copy, of the same type, of a token opened with
 /// `TOKEN_DUPLICATE`, with groups for denying only, privileges deleted and
 /// restricting SIDs; the handle has the rights of the one given. SIDs and
 /// privileges the token lacks are ignored; the restricting SIDs of a token
-/// that has some are those in both lists (Learn). With none in both it stays
-/// restricted, and nothing passes the second check; one restricted for every
-/// access does not become one for writing only (both inferred: a filter never
-/// gives what its token lacked).
+/// that has some are those in both lists (Learn); with none in both, or when
+/// one restricted for every access is to be one for writing only, the answer is
+/// `STATUS_INVALID_PARAMETER`. A flag that has no meaning is ignored (run
+/// 51923981536 shows these three, D1331).
 pub(super) fn filter(
     b: &mut NtLayer,
     token: Handle,
@@ -125,7 +128,7 @@ pub(super) fn filter(
     handle_out: GuestPtr<Handle>,
 ) -> Result<NtReply, NtStatus> {
     // The attributes of restricting SIDs must be zero (Learn).
-    if flags & !tf::ALL != 0 || restrict.iter().any(|(_, a)| *a != 0) {
+    if restrict.iter().any(|(_, a)| *a != 0) {
         return Err(NtStatus::INVALID_PARAMETER);
     }
     let t = token_of(b, token, ta::DUPLICATE)?;
@@ -145,11 +148,18 @@ pub(super) fn filter(
         let had = std::mem::take(&mut state.restricting);
         let new = restrict.into_iter().map(|(sid, _)| (sid, GROUP));
         state.restricting = new.filter(|(s, _)| !state.restricted || had.iter().any(|(h, _)| h == s)).collect();
-        state.write_restricted = flags & tf::WRITE_RESTRICTED != 0 && (!state.restricted || state.write_restricted);
+        let write = flags & tf::WRITE_RESTRICTED != 0;
+        if state.restricting.is_empty() || write && state.restricted && !state.write_restricted {
+            return Err(NtStatus::INVALID_PARAMETER);
+        }
+        state.write_restricted = write;
         state.restricted = true;
     }
     state.sandbox_inert |= flags & tf::SANDBOX_INERT != 0;
-    state.filtered = true;
+    state.filtered |= flags & (tf::DISABLE_MAX_PRIVILEGE | tf::LUA_TOKEN) != 0
+        || state.restricted
+        || !disable.is_empty()
+        || !delete.is_empty();
     state.modified = luid(b);
     let filtered = TokenObject {
         id: luid(b),

@@ -42,6 +42,12 @@ fn client(b: &NtLayer, token: Handle) -> Result<State, NtStatus> {
     }
 }
 
+/// The access granted when only one answer is given: all that was asked for,
+/// or none.
+fn whole(n: &Node) -> u32 {
+    if n.status == 0 { n.granted } else { 0 }
+}
+
 /// Decide for each of `nodes`.
 fn decide(
     s: &State,
@@ -109,7 +115,7 @@ pub(crate) fn access_check(
         Ok(set) => set,
         Err(r) => return Ok(r),
     };
-    let outputs = vec![set, Output::u32(granted, nodes[0].granted), Output::u32(status, nodes[0].status)];
+    let outputs = vec![set, Output::u32(granted, whole(&nodes[0])), Output::u32(status, nodes[0].status)];
     Ok(NtReply::Out { status: NtStatus::SUCCESS, outputs })
 }
 
@@ -133,8 +139,8 @@ pub(super) fn by_type(b: &mut NtLayer, c: &CheckByType) -> Result<NtReply, NtSta
     };
     let nodes = if c.list { &nodes[..] } else { &nodes[..1] };
     let list = |of: fn(&Node) -> u32| nodes.iter().flat_map(|n| of(n).to_le_bytes()).collect();
-    let outputs =
-        vec![set, Output::new(c.granted.addr(), list(|n| n.granted)), Output::new(c.status.addr(), list(|n| n.status))];
+    let granted = list(if c.list { |n| n.granted } else { whole });
+    let outputs = vec![set, Output::new(c.granted.addr(), granted), Output::new(c.status.addr(), list(|n| n.status))];
     Ok(NtReply::Out { status: NtStatus::SUCCESS, outputs })
 }
 

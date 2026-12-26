@@ -113,7 +113,7 @@ fn a_check_by_type_reads_its_nodes() {
         a[i] = v;
         token(Sysno::NtAccessCheckByType, &a, &m).unwrap_err()
     };
-    assert_eq!(with(0, 0), NtStatus::ACCESS_VIOLATION);
+    assert_eq!(with(0, 0), NtStatus::INVALID_SECURITY_DESCR);
     assert_eq!(with(4, 0), NtStatus::ACCESS_VIOLATION);
     assert_eq!(with(5, u64::from(u32::MAX)), NtStatus::INVALID_PARAMETER);
     assert_eq!(with(5, 0x100), NtStatus::ACCESS_VIOLATION);

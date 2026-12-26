@@ -90,3 +90,17 @@ fn groups_and_privileges_are_narrowed_with_their_lists() {
     assert_eq!(rd(&m, u64::from(sid), 8), [1, 1, 0, 0, 0, 0, 0, 1]);
     assert_eq!(rd(&m, u64::from(head[8]), 4), [23, 0, 0, 0]);
 }
+
+/// Native run 51923981536: `TokenProcessTrustLevel` of no trust level is one
+/// pointer, and the length says so without a buffer too.
+#[test]
+fn a_lone_pointer_asks_for_four_bytes() {
+    let m = mem();
+    for (buffer, len, status) in [(0, 0, NtStatus::BUFFER_TOO_SMALL), (LIST, 256, NtStatus::SUCCESS)] {
+        let args = [8, u64::from(class::PROCESS_TRUST_LEVEL), buffer, len, OUT];
+        let t = tr(Sysno::NtQueryInformationToken, &args, &m).unwrap();
+        m.write(t.call.args[4], &8u32.to_le_bytes()).unwrap();
+        assert_eq!(finish(&t.fixups, status, &CTX, &m), status);
+        assert_eq!(rd(&m, OUT, 4), [4, 0, 0, 0]);
+    }
+}

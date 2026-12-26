@@ -135,7 +135,9 @@ fn shrink(shape: Shape, ret64: u64) -> u64 {
         Shape::Unicode { head64, head86 } if ret64 >= head64 as u64 => ret64 - (head64 - head86) as u64,
         Shape::Ptr if ret64 == 8 => 4,
         Shape::SectionBasic if ret64 == SectionBasicInformation::SIZE as u64 => SectionBasicInformation32::SIZE as u64,
-        // A token class's x86 form is the smaller: its x64 length is enough.
+        // A pointer without what it leads to (`TokenProcessTrustLevel`).
+        Shape::Token(TokenHead::Pointer) if ret64 == 8 => 4,
+        // Another token class's x86 form is the smaller: its x64 length is enough.
         _ => ret64,
     }
 }
@@ -740,7 +742,7 @@ pub(super) fn token(t: &mut Thunk<'_>) -> Result<(), NtStatus> {
         1 | 25 => Shape::Token(TokenHead::SidAndAttributes),
         // TokenOwner, TokenPrimaryGroup, TokenDefaultDacl.
         4..=6 => Shape::Token(TokenHead::Pointer),
-        tc::APP_CONTAINER_SID => Shape::Token(TokenHead::Pointer),
+        tc::APP_CONTAINER_SID | tc::PROCESS_TRUST_LEVEL => Shape::Token(TokenHead::Pointer),
         tc::GROUPS
         | tc::RESTRICTED_SIDS
         | tc::LOGON_SID
@@ -749,6 +751,9 @@ pub(super) fn token(t: &mut Thunk<'_>) -> Result<(), NtStatus> {
         | tc::RESTRICTED_DEVICE_GROUPS => Shape::Token(TokenHead::Groups),
         tc::GROUPS_AND_PRIVILEGES => Shape::Token(TokenHead::GroupsAndPrivileges),
         tc::LINKED_TOKEN => Shape::Ptr,
+        // Windows' 32-bit code does not have this class (run 51923981536,
+        // D1331).
+        tc::IS_RESTRICTED => return Err(NtStatus::INVALID_INFO_CLASS),
         // TokenAccessInformation, and the claims (attribute lists).
         22 | 33..=36 | 39 => return Err(NtStatus::NOT_IMPLEMENTED),
         _ => return Ok(()),
