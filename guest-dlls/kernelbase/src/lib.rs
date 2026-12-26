@@ -87,6 +87,7 @@ pub mod thread;
 pub mod time;
 pub mod timezones;
 pub mod tls;
+pub mod tokens;
 pub mod uilang;
 pub mod version;
 pub mod volume;
@@ -124,6 +125,7 @@ extern "system" fn dll_main(_instance: nt_types::Ptr, reason: u32, _reserved: nt
     1
 }
 
+pub mod namespace;
 pub mod nls;
 pub mod nls_a;
 pub mod nls_calendar;

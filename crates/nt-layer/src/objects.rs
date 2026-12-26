@@ -83,6 +83,7 @@ pub(crate) fn duplicate(
                 Object::GpuShared(_) => crate::gpushare::access::MAPPING.map(access),
                 Object::KeyedEvent(_) => nt_types::sync::keyed_event::MAPPING.map(access),
                 Object::Namespace(o) => o.mapping().map(access),
+                Object::Base(o) => o.mapping().map(access),
                 // Sections have their own rights; the file fallback below
                 // would map the generic rights wrongly (D170/D173).
                 // Duplicate MAXIMUM_ALLOWED grants zero, unlike create/open.
@@ -114,7 +115,7 @@ pub(crate) fn duplicate(
 
 /// The entry for a handle, pseudo-handles included (as `Process` and
 /// `Thread` with all access).
-fn lookup(b: &NtLayer, ctx: &CallCtx, h: Handle) -> Result<(Object, u32, bool, bool), NtStatus> {
+pub(crate) fn lookup(b: &NtLayer, ctx: &CallCtx, h: Handle) -> Result<(Object, u32, bool, bool), NtStatus> {
     match h {
         Handle::CURRENT_PROCESS => Ok((Object::Process, PROCESS_ALL_ACCESS, false, false)),
         Handle::CURRENT_THREAD => Ok((Object::Thread(b.threads.current(ctx)?), THREAD_ALL_ACCESS, false, false)),
@@ -125,12 +126,12 @@ fn lookup(b: &NtLayer, ctx: &CallCtx, h: Handle) -> Result<(Object, u32, bool, b
     }
 }
 
-fn type_name(o: &Object) -> &'static str {
+pub(crate) fn type_name(o: &Object) -> &'static str {
     match o {
         Object::File(_)
         | Object::StdStream(_)
-        | Object::NullDevice
-        | Object::NamedPipeRoot
+        | Object::NullDevice(_)
+        | Object::NamedPipeRoot(_)
         | Object::CngDevice(_)
         | Object::Socket(_)
         | Object::Console(_) => "File",
@@ -152,6 +153,7 @@ fn type_name(o: &Object) -> &'static str {
         // Observed (run 50316184658, D978).
         Object::KeyedEvent(_) => "KeyedEvent",
         Object::Namespace(o) => o.type_name(),
+        Object::Base(o) => o.type_name(),
     }
 }
 
@@ -210,13 +212,13 @@ pub(crate) fn query(
                 // An anonymous pipe end has no name (D282, a default: not
                 // observed natively).
                 Object::File(f) if f.pipe.is_some() => String::new(),
-                Object::NamedPipeRoot => r"\Device\NamedPipe\".to_string(),
+                Object::NamedPipeRoot(_) => r"\Device\NamedPipe\".to_string(),
                 Object::File(f) => {
                     let path = f.nt_path();
                     let crate::NtPath::File { root, .. } = &path else { unreachable!("file path") };
                     format!("{}{}", root.device_prefix(), files::volume_path(&path))
                 }
-                Object::NullDevice => r"\Device\Null".to_string(),
+                Object::NullDevice(_) => r"\Device\Null".to_string(),
                 Object::CngDevice(_) => r"\Device\CNG".to_string(),
                 Object::Socket(_) => r"\Device\Afd".to_string(),
                 // `handles-object-name-*` (D651 item 3).
@@ -232,7 +234,9 @@ pub(crate) fn query(
                 Object::GpuShared(o) => o.name().unwrap_or_default().to_string(),
                 Object::KeyedEvent(k) => k.name.clone().unwrap_or_default(),
                 Object::Namespace(o) => o.name(),
+                Object::Base(o) => o.name().to_string(),
             };
+            let name = crate::base::names::shown(&name);
             // OBJECT_NAME_INFORMATION: the string, then its text.
             let (units, bytes) = text(&name);
             let at = buffer + UnicodeString::SIZE as u64;

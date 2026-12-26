@@ -8,6 +8,7 @@ use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 
 use super::*;
+use crate::handles::DeviceFile;
 use crate::sync::{Engine, SyncBackend};
 
 const CTX: CallCtx = CallCtx { pid: 8, tid: 12 };
@@ -142,7 +143,7 @@ impl T {
         self.reqs
             .prepare(Prepare {
                 initiator: CTX,
-                file: Object::NullDevice,
+                file: Object::NullDevice(DeviceFile::default()),
                 access: Access(0x12_019F),
                 mode,
                 operation,
@@ -455,7 +456,7 @@ impl T {
         self.reqs
             .prepare(Prepare {
                 initiator: CTX,
-                file: Object::NullDevice,
+                file: Object::NullDevice(DeviceFile::default()),
                 access: Access(0x12_019F),
                 mode: Mode::Asynchronous,
                 operation,
@@ -666,7 +667,7 @@ fn the_request_and_staging_bounds_refuse_before_anything_happens() {
     let a = t.prepare(read(6), None, None);
     let over = Prepare {
         initiator: CTX,
-        file: Object::NullDevice,
+        file: Object::NullDevice(DeviceFile::default()),
         access: Access(0),
         mode: Mode::Synchronous,
         operation: read(5),
@@ -683,7 +684,7 @@ fn the_request_and_staging_bounds_refuse_before_anything_happens() {
     assert_eq!(t.reqs.staged(), 10);
     let mut third = t.reqs.prepare(Prepare {
         initiator: CTX,
-        file: Object::NullDevice,
+        file: Object::NullDevice(DeviceFile::default()),
         access: Access(0),
         mode: Mode::Synchronous,
         operation: read(0),
@@ -716,7 +717,7 @@ fn after_shutdown_commits_nothing_is_written_or_notified_and_requests_still_reti
     assert_eq!(
         t.reqs.prepare(Prepare {
             initiator: CTX,
-            file: Object::NullDevice,
+            file: Object::NullDevice(DeviceFile::default()),
             access: Access(0),
             mode: Mode::Synchronous,
             operation: read(1),
@@ -782,7 +783,7 @@ fn a_completion_from_another_thread_races_publication_exactly_once() {
                 .reqs
                 .prepare(Prepare {
                     initiator: CTX,
-                    file: Object::NullDevice,
+                    file: Object::NullDevice(DeviceFile::default()),
                     access: Access(0),
                     mode: Mode::Asynchronous,
                     operation: read(16),
@@ -925,7 +926,7 @@ fn a_pended_request_publishes_only_to_what_it_captured_after_the_submitting_fram
             let id = reqs
                 .prepare(Prepare {
                     initiator: CTX,
-                    file: Object::NullDevice,
+                    file: Object::NullDevice(DeviceFile::default()),
                     access: Access(0x12_019F),
                     mode: Mode::Asynchronous,
                     operation,

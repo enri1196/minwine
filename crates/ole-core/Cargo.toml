@@ -1,0 +1,17 @@
+[package]
+name = "ole-core"
+description = "What ole32 computes (M11, P14, D1318): compound files ([MS-CFB]) read and written over any byte array, storages and streams with their transactions, property sets ([MS-OLEPS]), the paths of file monikers and DOS dates. no_std with alloc, generic over the allocator (the guest ole32.dll passes its process heap, the host tests std's System allocator)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+com = { path = "../com" }
+nt-types.workspace = true
+
+[dev-dependencies]
+msi-package.workspace = true
+
+[lints]
+workspace = true

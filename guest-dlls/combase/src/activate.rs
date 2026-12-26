@@ -5,7 +5,7 @@
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
 use com::apartment::{Caller, Model, Place, place};
-use com::guid::{IID_ICLASSFACTORY, IID_IUNKNOWN};
+use com::guid::{IID_ICLASSFACTORY, IID_IUNKNOWN, OLE32_CLASSES};
 use com::hr;
 use guest_common::field;
 use manifest::blob::{self, Blob};
@@ -84,6 +84,21 @@ pub extern "system" fn CoFreeUnusedLibraries() {
 #[unsafe(no_mangle)]
 pub extern "system" fn CoFreeUnusedLibrariesEx(_delay: u32, _reserved: u32) {
     CoFreeUnusedLibraries();
+}
+
+/// `void CoFreeAllLibraries(void)`: every server DLL activation loaded, in
+/// use or not.
+#[unsafe(no_mangle)]
+pub extern "system" fn CoFreeAllLibraries() {
+    for slot in &DLL_MOD {
+        let m = {
+            let _g = lock();
+            slot.swap(0, Ordering::AcqRel)
+        };
+        if m != 0 {
+            k::FreeLibrary(m);
+        }
+    }
 }
 
 // ------------------------------------------------------------ registered class objects
@@ -218,6 +233,8 @@ pub enum Class {
     Registered(u64),
     /// A DLL (its path, on the heap) and threading model.
     Server(Wide, Model),
+    /// One of ole32's own classes, for any apartment (P14, D1319).
+    Ole32,
 }
 
 /// `CLSID\{clsid}\<sub>` under HKCR, opened for reading.
@@ -306,33 +323,37 @@ pub fn lookup(a: usize, g: &[u8; 16]) -> Result<Class, u32> {
     if let Some((p, m)) = from_context(g) {
         return Ok(Class::Server(p, m));
     }
-    from_registry(g).map(|(p, m)| Class::Server(p, m)).ok_or(hr::REGDB_E_CLASSNOTREG)
+    match from_registry(g) {
+        Some((p, m)) => Ok(Class::Server(p, m)),
+        None if OLE32_CLASSES.contains(g) => Ok(Class::Ole32),
+        None => Err(hr::REGDB_E_CLASSNOTREG),
+    }
 }
 
 // ------------------------------------------------------------ activation here
 
 /// The class object for `g` in this apartment `a`, as interface `iid`.
 pub fn class_object_here(g: &[u8; 16], class: Class, iid: &[u8; 16]) -> Result<u64, u32> {
-    match class {
+    let (dll, name) = match class {
         Class::Registered(obj) => {
             let r = base::qi(obj, iid);
             base::release(obj);
-            r
+            return r;
         }
-        Class::Server(path, _) => {
-            let m = load_dll(path.addr())?;
-            let f = k::GetProcAddress(m, c"DllGetClassObject".as_ptr() as u64);
-            if f == 0 {
-                return Err(hr::CO_E_ERRORINDLL);
-            }
-            let (mut c, mut i, mut out) = (*g, *iid, 0u64);
-            let r = ptr::call3(f, addr_of(&mut c), addr_of(&mut i), addr_of(&mut out)) as u32;
-            if base::failed(r) {
-                return Err(r);
-            }
-            if out == 0 { Err(hr::E_NOINTERFACE) } else { Ok(out) }
-        }
+        Class::Server(path, _) => (path, c"DllGetClassObject"),
+        Class::Ole32 => (Wide::of("ole32.dll".encode_utf16()).ok_or(hr::E_OUTOFMEMORY)?, c"Ole32DllGetClassObject"),
+    };
+    let m = load_dll(dll.addr())?;
+    let f = k::GetProcAddress(m, name.as_ptr() as u64);
+    if f == 0 {
+        return Err(hr::CO_E_ERRORINDLL);
     }
+    let (mut c, mut i, mut out) = (*g, *iid, 0u64);
+    let r = ptr::call3(f, addr_of(&mut c), addr_of(&mut i), addr_of(&mut out)) as u32;
+    if base::failed(r) {
+        return Err(r);
+    }
+    if out == 0 { Err(hr::E_NOINTERFACE) } else { Ok(out) }
 }
 
 /// Make the object in this apartment: the factory's `CreateInstance`,
@@ -427,10 +448,24 @@ fn caller(a: usize) -> Caller {
     if apt::is_sta(a) { Caller::Sta { main: apt::is_main(a) } } else { Caller::Mta }
 }
 
+/// The class that stands in for `g` (`CoTreatAsClass`), or `g` itself.
+/// Learn: whoever asks for the old class gets the new one.
+fn treated_as(g: &[u8; 16]) -> [u8; 16] {
+    let Some(key) = clsid_key(g, "TreatAs") else { return *g };
+    let text = reg_string(key, 0);
+    k::RegCloseKey(key);
+    let mut new = [0; 16];
+    let parsed = text.is_some_and(|t| {
+        let units = base::units(t.addr());
+        com::guid::parse_braced(|i| units.clone().nth(i).unwrap_or(0), &mut new)
+    });
+    if parsed { new } else { *g }
+}
+
 /// Where class `class` puts its object for the calling apartment `a`.
 fn placement(a: usize, class: &Class) -> Place {
     match class {
-        Class::Registered(_) => Place::Here,
+        Class::Registered(_) | Class::Ole32 => Place::Here,
         Class::Server(_, m) => place(caller(a), *m),
     }
 }
@@ -450,6 +485,7 @@ pub fn create(g: &[u8; 16], outer: u64, ctx: u32, iid: &[u8; 16]) -> Result<u64,
     if ctx & CLSCTX_INPROC_SERVER == 0 {
         return Err(hr::REGDB_E_CLASSNOTREG);
     }
+    let g = &treated_as(g);
     let class = lookup(a, g)?;
     match placement(a, &class) {
         Place::Here => create_here(g, class, outer, iid),
@@ -513,7 +549,7 @@ pub extern "system" fn CoGetClassObject(clsid: Ptr, ctx: u32, _server: Ptr, iid:
         return hr::E_INVALIDARG;
     }
     write_ptr(out, 0);
-    let g = read_guid(clsid);
+    let g = treated_as(&read_guid(clsid));
     let want = read_guid(iid);
     let Some(a) = apt::current() else { return hr::CO_E_NOTINITIALIZED };
     if ctx & CLSCTX_INPROC_SERVER == 0 {

@@ -12,6 +12,8 @@
 #![allow(non_snake_case)]
 mod d3dkmt;
 mod dc;
+mod ext;
+mod ext_font;
 mod font;
 mod imports;
 mod pixel_format;

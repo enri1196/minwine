@@ -104,8 +104,8 @@ pub(crate) fn create(b: &mut NtLayer, cp: CreateNamedPipe) -> Result<NtReply, Nt
         return Err(NtStatus::OBJECT_TYPE_MISMATCH);
     }
     match &b.handles.get(cp.object.root)?.object {
-        Object::NamedPipeRoot if !name.is_empty() => return crate::named::create(b, &cp, &name, access),
-        Object::NamedPipeRoot => {}
+        Object::NamedPipeRoot(_) if !name.is_empty() => return crate::named::create(b, &cp, &name, access),
+        Object::NamedPipeRoot(_) => {}
         _ => return Err(NtStatus::NOT_IMPLEMENTED),
     }
     // An anonymous instance cannot be opened, only created (observed).
@@ -196,8 +196,8 @@ pub(crate) fn open_relative(b: &mut NtLayer, cf: &CreateFile, access: u32) -> Op
     let root = b.handles.get(cf.object.root).ok()?.object.clone();
     let empty = cf.object.name.as_ref().is_none_or(|n| n.is_empty());
     match &root {
-        Object::NamedPipeRoot if empty => None,
-        Object::NamedPipeRoot => {
+        Object::NamedPipeRoot(_) if empty => None,
+        Object::NamedPipeRoot(_) => {
             let name = cf.object.name.clone().unwrap_or_default();
             Some(crate::named::open_client(b, cf, &name, access))
         }
@@ -509,8 +509,8 @@ pub(crate) fn query_class(
         Object::File(f) if f.pipe.is_some() => f.clone(),
         Object::File(_)
         | Object::StdStream(_)
-        | Object::NullDevice
-        | Object::NamedPipeRoot
+        | Object::NullDevice(_)
+        | Object::NamedPipeRoot(_)
         | Object::CngDevice(_)
         | Object::Console(_) => {
             return Err(NtStatus::INVALID_PARAMETER);
@@ -609,7 +609,7 @@ pub(crate) fn set_information(f: &FileObject, granted: u32, data: &[u8]) -> Resu
 /// asked for is not carried, so it is `SecurityImpersonation`, the level
 /// Learn gives a client that asks for none.
 pub(crate) fn impersonate(
-    b: &NtLayer,
+    b: &mut NtLayer,
     ctx: &crate::CallCtx,
     h: Handle,
     io_status: guest_mem::GuestPtr<IoStatusBlock>,
@@ -621,13 +621,14 @@ pub(crate) fn impersonate(
         Object::File(f) if f.pipe.is_some() => crate::named::may_impersonate(f)?,
         Object::File(_)
         | Object::StdStream(_)
-        | Object::NullDevice
-        | Object::NamedPipeRoot
+        | Object::NullDevice(_)
+        | Object::NamedPipeRoot(_)
         | Object::Console(_)
         | Object::CngDevice(_) => return Err(NtStatus::INVALID_DEVICE_REQUEST),
         _ => return Err(NtStatus::OBJECT_TYPE_MISMATCH),
     }
-    crate::threads::set_impersonation(b, ctx, Handle::CURRENT_THREAD, 0, Some(crate::tokens::IMPERSONATION))?;
+    let client = crate::tokens::of_client(b, crate::tokens::IMPERSONATION)?;
+    crate::threads::set_impersonation(b, ctx, Handle::CURRENT_THREAD, 0, Some(client))?;
     Ok(NtReply::io(NtStatus::SUCCESS, 0, io_status))
 }
 
@@ -668,7 +669,11 @@ pub(crate) fn fs_control(
         Object::File(f) if f.pipe.is_some() => f.clone(),
         // Every file system control code on `\Device\CNG` (`cng-fsctl-rng`, D575).
         Object::CngDevice(_) => return Err(NtStatus::INVALID_DEVICE_REQUEST),
-        Object::File(_) | Object::StdStream(_) | Object::NullDevice | Object::NamedPipeRoot | Object::Console(_) => {
+        Object::File(_)
+        | Object::StdStream(_)
+        | Object::NullDevice(_)
+        | Object::NamedPipeRoot(_)
+        | Object::Console(_) => {
             return Err(if attribute || matches!(code, pipe::FSCTL_PIPE_PEEK | pipe::FSCTL_PIPE_DISCONNECT) {
                 NtStatus::INVALID_DEVICE_REQUEST
             } else {
@@ -819,7 +824,7 @@ fn attribute_of(
         return Err(NtStatus::BUFFER_TOO_SMALL);
     }
     let id = id.ok_or(NtStatus::NOT_FOUND)?;
-    Ok(Some(if session { 0 } else { id }.to_le_bytes().to_vec()))
+    Ok(Some(if session { nt_types::sync::SESSION_ID } else { id }.to_le_bytes().to_vec()))
 }
 
 /// A read that never blocks (D284): `None` when it has to wait. The
@@ -857,6 +862,10 @@ pub(crate) fn ready(f: &FileObject, length: usize) -> bool {
     // A HID collection's report (D942).
     if f.hid.is_some() {
         return crate::hid::ready(f);
+    }
+    // A mailslot's message, or a read that does not wait for one (D1301).
+    if f.mailslot.is_some() {
+        return crate::base::mailslot::ready(f);
     }
     let Some(p) = &f.pipe else { return false };
     if let Some(ne) = &p.named {
@@ -916,8 +925,9 @@ pub fn poll_op(f: &FileObject, op: &crate::pending::Operation) -> Option<PollOp>
     if let crate::pending::Operation::Notify { length } = op {
         return Some(PollOp::Notify(*length));
     }
-    // A HID collection's read waits for a report (D942).
-    if f.hid.is_some() {
+    // A HID collection's read waits for a report (D942), a mailslot's for a
+    // message (D1301).
+    if f.hid.is_some() || f.mailslot.is_some() {
         return match op {
             crate::pending::Operation::Read { length, .. } => Some(PollOp::Read(*length)),
             _ => None,
@@ -933,6 +943,12 @@ pub fn poll_op(f: &FileObject, op: &crate::pending::Operation) -> Option<PollOp>
     }
 }
 
+/// How long a readiness request of `f` waits before it ends with
+/// `STATUS_IO_TIMEOUT`: a mailslot's read has a bound (D1301).
+pub fn poll_bound(f: &FileObject, op: PollOp) -> Option<std::time::Duration> {
+    matches!(op, PollOp::Read(_)).then(|| crate::base::mailslot::bound(f)).flatten()
+}
+
 /// The outcome of a readiness request once its descriptor is ready, or
 /// `None` to wait again. Never blocks; called on the reactor thread
 /// without the NT-layer lock.
@@ -942,6 +958,10 @@ pub fn poll_ready(f: &FileObject, op: PollOp) -> Option<(crate::pending::IoResul
         PollOp::Notify(length) => crate::dirnotify::poll_ready(f, length),
         PollOp::Read(length) if f.hid.is_some() => match crate::hid::read_now(f, length)? {
             Ok((s, data)) => Some((Ok((s, data.len() as u64)), data)),
+            Err(e) => Some((Err(e), Vec::new())),
+        },
+        PollOp::Read(length) if f.mailslot.is_some() => match crate::base::mailslot::read_now(f, length)? {
+            Ok(data) => Some((Ok((NtStatus::SUCCESS, data.len() as u64)), data)),
             Err(e) => Some((Err(e), Vec::new())),
         },
         PollOp::Read(length) => match read_now(f, f.pipe.as_ref()?, length)? {

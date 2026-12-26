@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-24
 - **Milestone:** M11
-- **Amended by:** D1282
+- **Amended by:** D1282, D1301
 - **Superseded by:** —
 
 Package P08 of the broad API work (D1270) adds 124 of its 133 functions as

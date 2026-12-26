@@ -400,6 +400,60 @@ pod!(
     nt_types::abi::EventTraceProperties,
     nt_types::abi::EventTraceLogfileStart,
 );
+
+// Structured storage, monikers and OLE documents (D1318).
+pod!(
+    nt_types::abi::BindOpts,
+    nt_types::abi::IAdviseSinkVtbl,
+    nt_types::abi::IBindCtxVtbl,
+    nt_types::abi::IClassActivatorVtbl,
+    nt_types::abi::IDataAdviseHolderVtbl,
+    nt_types::abi::IEnumVtbl,
+    nt_types::abi::IExternalConnectionVtbl,
+    nt_types::abi::ILockBytesVtbl,
+    nt_types::abi::IMonikerVtbl,
+    nt_types::abi::IOleAdviseHolderVtbl,
+    nt_types::abi::IOleCache2Vtbl,
+    nt_types::abi::IOleCacheControlVtbl,
+    nt_types::abi::IOleClientSiteVtbl,
+    nt_types::abi::IOleContainerVtbl,
+    nt_types::abi::IOleInPlaceActiveObjectVtbl,
+    nt_types::abi::IOleInPlaceFrameVtbl,
+    nt_types::abi::IOleItemContainerVtbl,
+    nt_types::abi::IOleLinkVtbl,
+    nt_types::abi::IOleObjectVtbl,
+    nt_types::abi::IParseDisplayNameVtbl,
+    nt_types::abi::IPersistStorageVtbl,
+    nt_types::abi::IPersistStreamVtbl,
+    nt_types::abi::IPersistVtbl,
+    nt_types::abi::IPropertySetStorageVtbl,
+    nt_types::abi::IPropertyStorageVtbl,
+    nt_types::abi::IRootStorageVtbl,
+    nt_types::abi::IRotDataVtbl,
+    nt_types::abi::IRunningObjectTableVtbl,
+    nt_types::abi::IStorageVtbl,
+    nt_types::abi::IViewObject2Vtbl,
+    nt_types::abi::ObjectDescriptor,
+    nt_types::abi::OleVerb,
+    nt_types::abi::MetafilePict,
+    nt_types::abi::IComThreadingInfoVtbl,
+    nt_types::abi::IContextCallbackVtbl,
+    nt_types::abi::IServerSecurityVtbl,
+    nt_types::abi::ICancelMethodCallsVtbl,
+    nt_types::abi::IForegroundTransferVtbl,
+    nt_types::abi::IMessageFilterVtbl,
+    nt_types::abi::IMarshalVtbl,
+    nt_types::abi::ServerInformation,
+    nt_types::abi::SoleAuthenticationService,
+    nt_types::abi::CallInterfaceInfo,
+    nt_types::abi::OleInPlaceFrameInfo,
+    nt_types::abi::PropSpec,
+    nt_types::abi::FormatEtc,
+    nt_types::abi::StatData,
+    nt_types::abi::StatPropSetStg,
+    nt_types::abi::StatPropStg,
+    nt_types::abi::StgOptions,
+);
 // gdi32's ANSI and character placement functions (D1200).
 pod!(
     nt_types::abi::CharsetInfo,
@@ -1224,6 +1278,10 @@ pod!(
     nt_types::abi::NewTextMetricExW,
 );
 
+// gdi32's PolyTextOut and GetKerningPairsA (P10, D1310).
+pod!(nt_types::abi::PolyText);
+pod!(nt_types::abi::KerningPair);
+
 // XAudio2's and X3DAudio's packed structures, ported to i686 (D1185).
 #[cfg(target_pointer_width = "32")]
 pod!(
@@ -1944,6 +2002,9 @@ signature!(A a, B b, C c, D d, E e, F f, G g);
 signature!(A a, B b, C c, D d, E e, F f, G g, H h);
 signature!(A a, B b, C c, D d, E e, F f, G g, H h, I i);
 signature!(A a, B b, C c, D d, E e, F f, G g, H h, I i, J j);
+signature!(A a, B b, C c, D d, E e, F f, G g, H h, I i, J j, K k);
+signature!(A a, B b, C c, D d, E e, F f, G g, H h, I i, J j, K k, L l);
+signature!(A a, B b, C c, D d, E e, F f, G g, H h, I i, J j, K k, L l, M m);
 
 /// Guest code at an address, of signature `F` (an `extern "system" fn`
 /// type): a callback the program registered, a provider's table entry, a
@@ -1992,6 +2053,82 @@ impl<F: Signature> GuestFn<F> {
 /// [`field!`](crate::field), never by a slot number.
 pub fn vtbl<V>(obj: u64) -> GuestPtr<V> {
     GuestPtr::new(read_ptr(obj))
+}
+
+/// A vtable of the DLL's own: the addresses of `N` functions, the program's
+/// to call. [`interface!`](crate::interface) makes one and checks its slots.
+#[repr(transparent)]
+#[derive(Debug)]
+pub struct VTable<const N: usize>(pub [*const (); N]);
+
+// SAFETY: the addresses of functions, which nothing writes or reads through.
+unsafe impl<const N: usize> Sync for VTable<N> {}
+
+impl<const N: usize> VTable<N> {
+    /// Its address, as an object's block holds it.
+    pub fn addr(&'static self) -> Ptr {
+        narrow(self as *const Self as u64)
+    }
+}
+
+/// The words of a COM object's block that belong to the program: its
+/// interface pointers point at them, and nothing keeps it from writing
+/// there. Rust writes them once, before the program knows the address, and
+/// never reads them; a method is called through what the program has there.
+#[repr(transparent)]
+pub struct Heads<T>(core::cell::UnsafeCell<T>);
+
+// SAFETY: there is no way to the value from Rust, so threads that share a
+// `Heads` share nothing. The cell says that the words may change under a `&`.
+unsafe impl<T> Sync for Heads<T> {}
+
+impl<T> Heads<T> {
+    pub const fn new(v: T) -> Heads<T> {
+        Heads(core::cell::UnsafeCell::new(v))
+    }
+}
+
+impl<T> fmt::Debug for Heads<T> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Heads")
+    }
+}
+
+/// The `T` whose address is `*addr`, a block [`object_new`] made (D1319, an
+/// exception to D688's rule 1). The contract:
+///
+/// - the block lives as long as the word `addr` is borrowed, because who
+///   holds the word holds a counted reference to the block, or is a method's
+///   caller's, who does;
+/// - what others may write while the reference lives is in a cell or an
+///   atomic: the program's words in [`Heads`], the rest in what makes `T`
+///   `Sync`;
+/// - there is no `&mut T` before [`object_free`].
+pub fn object_at<T: Sync>(addr: &u64) -> &T {
+    // SAFETY: `*addr` is a live block of a `T` for as long as the borrow
+    // lasts (above), aligned for it by its allocation, and nobody has a
+    // `&mut` of it.
+    unsafe { &*(*addr as *const T) }
+}
+
+/// `v` in a new block of `heap`: its address, or `v` again without memory.
+pub fn object_new<T, A: core::alloc::Allocator>(v: T, heap: &A) -> Result<u64, T> {
+    let Ok(p) = heap.allocate(core::alloc::Layout::new::<T>()) else { return Err(v) };
+    let p = p.cast::<T>();
+    // SAFETY: `p` is a fresh block with `T`'s layout.
+    unsafe { p.write(v) };
+    Ok(p.as_ptr() as u64)
+}
+
+/// Drop the `T` at `addr` and free its block, which [`object_new`] made in
+/// `heap`: at the last release, when nobody holds a reference.
+pub fn object_free<T, A: core::alloc::Allocator>(addr: u64, heap: &A) {
+    let Some(p) = core::ptr::NonNull::new(addr as *mut T) else { return };
+    // SAFETY: the value `object_new` wrote, dropped once: the caller is the
+    // last to know the address.
+    unsafe { p.drop_in_place() };
+    // SAFETY: the block and the layout `object_new` got from the allocator.
+    unsafe { heap.deallocate(p.cast(), core::alloc::Layout::new::<T>()) };
 }
 
 /// Call guest code at `f` as `ULONG_PTR (WINAPI *)(ULONG_PTR)`: thread

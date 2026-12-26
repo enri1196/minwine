@@ -273,7 +273,7 @@ impl ChildProcess {
 
     /// `NtResumeThread` on the initial thread: the previous suspend count;
     /// at 0 the resume record goes (once).
-    fn resume(&self) -> Result<u32, NtStatus> {
+    pub(crate) fn resume(&self) -> Result<u32, NtStatus> {
         let mut st = lock(&self.state);
         let prev = st.suspend;
         if st.suspend > 0 {
@@ -290,7 +290,7 @@ impl ChildProcess {
     }
 
     /// `NtSuspendThread` on the initial thread: only before it starts.
-    fn suspend(&self) -> Result<u32, NtStatus> {
+    pub(crate) fn suspend(&self) -> Result<u32, NtStatus> {
         let mut st = lock(&self.state);
         if st.exit.is_some() {
             return Err(NtStatus::THREAD_IS_TERMINATING);

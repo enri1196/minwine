@@ -558,3 +558,13 @@ LogonUserExW
 LogonUserW
 PrivilegedServiceAuditAlarmA
 PrivilegedServiceAuditAlarmW
+; D1301: tokens.
+AccessCheckByType = kernelbase.AccessCheckByType
+AccessCheckByTypeResultList = kernelbase.AccessCheckByTypeResultList
+AdjustTokenGroups = kernelbase.AdjustTokenGroups
+CreateRestrictedToken = kernelbase.CreateRestrictedToken
+DuplicateToken = kernelbase.DuplicateToken
+DuplicateTokenEx = kernelbase.DuplicateTokenEx
+ImpersonateAnonymousToken = kernelbase.ImpersonateAnonymousToken
+PrivilegeCheck = kernelbase.PrivilegeCheck
+SetTokenInformation = kernelbase.SetTokenInformation
