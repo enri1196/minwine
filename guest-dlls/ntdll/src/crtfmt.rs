@@ -8,7 +8,7 @@ use core::cell::Cell;
 
 use crt::cstring::{Char, Mem};
 use crt::ntprintf::{self, End};
-use crt::printf::{self, Out};
+use crt::printf::Out;
 use crt::scanf::{self, Config, EOF, Scan};
 use crt::secure::TRUNCATE;
 use nt_types::{Ptr, wide};
@@ -38,7 +38,7 @@ impl<C: Char> Out<C> for Capped<C> {
 
 fn print<C: Char>(buffer: u64, room: u64, format: u64, args: u64) -> usize {
     let mut out = Capped::<C> { buffer, room, n: 0, unit: core::marker::PhantomData };
-    ntprintf::format::<C, _, _>(format, &mut Slots::new(args), &mut out)
+    ntprintf::format::<C, _, _>(format, &mut Slots::new(args), &mut out, false).unwrap_or(0)
 }
 
 fn finish<C: Char>(buffer: u64, end: End) -> i32 {
@@ -68,23 +68,11 @@ fn length<C: Char>(format: Ptr, args: Ptr) -> i32 {
 
 /// `_vsnprintf_s` (Learn, D984): see `crt::ntprintf::secure_end`. A NULL
 /// format, a NULL buffer with a size or a count, and a size of 0 are -1; a
-/// NULL buffer with neither is 0.
+/// NULL buffer with neither is 0. A character that is no conversion, those of
+/// floating point and `n` among them, leaves an empty string and is -1; text
+/// that does not fit stays behind the emptied first unit, cut and terminated
+/// (run r1, D1330).
 fn bounded_s<C: Char>(buffer: Ptr, size: Ptr, count: Ptr, format: Ptr, args: Ptr) -> i32 {
-    secure::<C>(buffer, size, count, format, |out| {
-        Ok(ntprintf::format::<C, _, _>(wide(format), &mut Slots::new(wide(args)), out))
-    })
-}
-
-/// [`bounded_s`] around `print`, which writes the text and returns its
-/// length. An error of `print` leaves what it wrote, terminated, and is -1
-/// (D984).
-fn secure<C: Char>(
-    buffer: Ptr,
-    size: Ptr,
-    count: Ptr,
-    format: Ptr,
-    print: impl FnOnce(&mut Capped<C>) -> Result<usize, printf::Error>,
-) -> i32 {
     if buffer == 0 && size == 0 && count == 0 && format != 0 {
         return 0;
     }
@@ -94,10 +82,13 @@ fn secure<C: Char>(
     let (buffer, size, count) = (wide(buffer), wide(size), wide(count));
     let room = ntprintf::secure_room(size, count);
     let mut out = Capped::<C> { buffer, room, n: 0, unit: core::marker::PhantomData };
-    let end = match print(&mut out) {
-        Ok(n) => ntprintf::secure_end(size, count, n),
-        Err(_) => End { terminate: Some(room.min(out.n as u64)), result: -1 },
+    let end = match ntprintf::format::<C, _, _>(wide(format), &mut Slots::new(wide(args)), &mut out, true) {
+        Some(n) => ntprintf::secure_end(size, count, n),
+        None => End { terminate: Some(0), result: -1 },
     };
+    if out.n as u64 > room {
+        Guest.put(buffer, room as usize, C::from_u32(0));
+    }
     finish::<C>(buffer, end)
 }
 
@@ -123,23 +114,10 @@ pub extern "C" fn _vsnprintf_s(buffer: Ptr, size: Ptr, count: Ptr, format: Ptr, 
 }
 
 /// `int _vsnwprintf_s(wchar_t *buffer, size_t size, size_t count, const
-/// wchar_t *format, va_list args)`, and `_snwprintf_s`'s body. Unlike the
-/// rest of the family it formats with [`crt::printf`], ucrtbase's engine, as
-/// `_snwprintf_s` has since D984: floating-point conversions work, and a
-/// specification that is not one, or `%n`, ends the text with -1 (D1272).
+/// wchar_t *format, va_list args)`, and `_snwprintf_s`'s body.
 #[unsafe(no_mangle)]
 pub extern "C" fn _vsnwprintf_s(buffer: Ptr, size: Ptr, count: Ptr, format: Ptr, args: Ptr) -> i32 {
-    let config = printf::Config {
-        options: printf::LEGACY_WIDE_SPECIFIERS,
-        mxcsr: 0,
-        count_output: false,
-        msvcrt_sizes: false,
-        positional: false,
-        t_size: false,
-    };
-    secure::<u16>(buffer, size, count, format, |out| {
-        printf::format::<u16, _, _>(wide(format), &mut Slots::new(wide(args)), out, &config)
-    })
+    bounded_s::<u16>(buffer, size, count, format, args)
 }
 
 /// `int _vscprintf(const char *format, va_list args)`
@@ -203,6 +181,7 @@ struct Input<C> {
 impl<C: Char> Scan for Input<C> {
     const X86: bool = cfg!(target_arch = "x86");
     const FLOATS: bool = false;
+    const NTDLL: bool = true;
 
     fn fmt(&self, i: usize) -> u32 {
         if i >= self.format_end.get() {

@@ -18,6 +18,7 @@ FUNCTIONS
 static int missing;
 
 static void load(void) {
+    setvbuf(stdout, NULL, _IONBF, 0); // A crash keeps what came before it.
     HMODULE m = LoadLibraryW(MODULE);
 #define X(r, n, a) \
     if (!(p_##n = (n##_t)(void *)GetProcAddress(m, #n))) { printf("missing: %s\n", #n); missing++; }

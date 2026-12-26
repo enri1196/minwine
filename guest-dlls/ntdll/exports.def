@@ -802,7 +802,7 @@ MD5Final
 ; assembly (D11, D103): __chkstk is ___chkstk_ms (RAX in, every register
 ; but R10, R11 and the flags kept).
 __chkstk = ___chkstk_ms
-memcmp = memcmp
+memcmp
 memset = memset
 ; D984: the secure wide printf preloader.dll's error reporter calls (the PS
 ; PC SDK packer's error path): a variadic thunk in ptr.rs over message.rs.
@@ -874,8 +874,6 @@ _strset_s
 _strupr
 _strupr_s
 _swprintf
-_tolower
-_toupper
 _ui64toa
 _ui64toa_s
 _ui64tow

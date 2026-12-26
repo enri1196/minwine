@@ -20,12 +20,12 @@ decimal '4294967297': 1 1 4294967297 | 1 1 4294967297
 decimal '-4294967297': -1 -1 -4294967297 | -1 -1 -4294967297
 decimal '9223372036854775807': -1 -1 9223372036854775807 | -1 -1 9223372036854775807
 decimal '-9223372036854775807': 1 1 -9223372036854775807 | 1 1 -9223372036854775807
-decimal '9223372036854775808': 0 0 -9223372036854775808 | 0 0 -9223372036854775808
+decimal '9223372036854775808': 0 0 | 0 0
 decimal '-9223372036854775808': 0 0 -9223372036854775808 | 0 0 -9223372036854775808
-decimal '9223372036854775809': 1 1 -9223372036854775807 | 1 1 -9223372036854775807
-decimal '-9223372036854775809': -1 -1 9223372036854775807 | -1 -1 9223372036854775807
-decimal '18446744073709551615': -1 -1 -1 | -1 -1 -1
-decimal '-18446744073709551615': 1 1 1 | 1 1 1
+decimal '9223372036854775809': 1 1 | 1 1
+decimal '-9223372036854775809': -1 -1 | -1 -1
+decimal '18446744073709551615': -1 -1 | -1 -1
+decimal '-18446744073709551615': 1 1 | 1 1
 decimal '350': 350 350 350 | 350 350 350
 decimal '+350': 350 350 350 | 350 350 350
 decimal '-350': -350 -350 -350 | -350 -350 -350
@@ -562,13 +562,13 @@ _ui64tow_s radix 36: 0
 _ui64tow_s radix 37: 22
 _ui64tow_s radix 38: 22
 _ui64tow_s null: 22
-wcstombs 0: 0 ####### empty 0 size 5
-wcstombs 1: 1 d###### empty 0 size 5
-wcstombs 2: 2 dr##### empty 0 size 5
-wcstombs 3: 3 dr\f4#### empty 0 size 5
-wcstombs 4: 4 dr\f4l### empty 0 size 5
-wcstombs 5: 5 dr\f4le## empty 0 size 5
-wcstombs 6: 5 dr\f4le\00# empty 0 size 5
+wcstombs 0: ####### size 5
+wcstombs 1: d###### size 5
+wcstombs 2: dr##### size 5
+wcstombs 3: dr\f4#### size 5
+wcstombs 4: dr\f4l### size 5
+wcstombs 5: dr\f4le## size 5
+wcstombs 6: dr\f4le\00# size 5
 sorted 0: wrong 0 count 0
 sorted 1: 11 wrong 0 count 1 called
 sorted 2: 7 11 wrong 0 count 2 called

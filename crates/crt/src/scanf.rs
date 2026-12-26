@@ -49,6 +49,9 @@ pub trait Scan {
     /// The floating-point conversions take decimal numbers only, as the C
     /// runtimes before Visual Studio 2015 do (D1322).
     const OLD_FLOATS: bool = false;
+    /// ntdll's scanf (run r1, D1330): `%hhd` stores an `int`, a `0x` alone is
+    /// no number, and text that does not fit leaves an empty string.
+    const NTDLL: bool = false;
     /// The format unit at index `i`; 0 ends the format.
     fn fmt(&self, i: usize) -> u32;
     /// The input unit at index `i`, or `None` at the end of the input.
@@ -295,6 +298,11 @@ impl<S: Scan> State<'_, S> {
         };
         // 64-bit parsing: a narrower target keeps the low bits, as the
         // conversion's arithmetic does on Windows.
+        if S::NTDLL && crate::ntcrt::prefix_alone(|k| self.at(width, k), base) {
+            // The narrow functions have reached the input's end behind it.
+            let ended = self.s.input(self.i + 2).is_none() && !self.cfg.wide;
+            return Err(if ended { Stop::Input } else { Stop::Matching });
+        }
         let r = strto::int(|k| self.at(width, k), base, signed, 64);
         if r.end == 0 {
             return Err(Stop::Matching);
@@ -411,6 +419,9 @@ impl<S: Scan> State<'_, S> {
                 return Err(Stop::Matching);
             }
             if stored + usize::from(terminated) > cap {
+                if S::NTDLL && cap != 0 {
+                    self.s.store(dst, 0, unit as usize);
+                }
                 return Err(Stop::Matching);
             }
         }
@@ -489,6 +500,7 @@ impl<S: Scan> State<'_, S> {
 
 fn int_size<S: Scan>(size: Size) -> usize {
     match size {
+        Size::Char if S::NTDLL => 4,
         Size::Char => 1,
         Size::Short => 2,
         Size::Ptr if S::X86 => 4,

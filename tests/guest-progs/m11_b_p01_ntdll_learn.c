@@ -1,10 +1,11 @@
 // level: crt
 //
-// M11 (D1271): ntdll's C runtime functions where Wine has none or does
-// otherwise than Microsoft Learn and D984 and D987 say, so there is no golden
-// (tests/conformance/m11_b_p01_ntdll_learn, no native run). Each line names a
-// value, what minwine gave and what the contract says; the exit code counts
-// the differences.
+// M11 (D1271, D1330): ntdll's C runtime functions where Wine has none or does
+// otherwise than Windows, so there is no golden
+// (tests/conformance/m11_b_p01_ntdll_learn). Each line names a value, what the
+// ntdll at hand gave and what Windows' gave in run r1
+// (docs/m11-evidence/base-api-waves/r1: this program's own output and the crt
+// sections of m11_waves_nt_probe); the exit code counts the differences.
 //
 //   upr.*   _strupr, _strupr_s: ASCII letters only (Wine's adds instead)
 //   vsc.*   _vscprintf, _vscwprintf: the length (Wine's faults)
@@ -12,19 +13,21 @@
 //   sscan.* sscanf_s, swscanf_s, _snscanf_s, _snwscanf_s: a size after each
 //           text argument; sscanf's I32
 //   str.*   an empty needle; strncat_s's bad arguments; a count of 0, one
-//           past the text and _TRUNCATE in every size; an appending call with
-//           no terminator within the size, which writes nothing
+//           past the text and _TRUNCATE in every size; every failure
+//           empties the buffer; the text that did not fit is behind the NUL
 //   num.*   a base or a string that is not one: *end is the string (D987);
-//           a negative number out of an unsigned type's range (Learn)
+//           what is out of range, and errno; a 0x alone; the digits of other
+//           scripts; _itoa_s's digits left behind; what wcstombs returns
+//   cmp.*   which comparisons return a sign and which a difference
 //   fmt.*   a precision without the 0 flag's zeros, no %n, no floating
-//           point (D187) but in _snwprintf_s (D984, D1272), counted strings,
-//           _TRUNCATE in every size, %#.o of 0 as C has it, %$ (inferred),
-//           I, z and t in each width
+//           point (D187), which ends the text of the _s functions, counted
+//           strings, _TRUNCATE in every size, %#.o of 0 as C has it, %$ and
+//           %N, I, z and t in each width
 //   cls.*   the wide classes of Latin-1's other letters, its superscript
-//           digits and the soft hyphen, by Unicode's categories and Learn's
-//           iswdigit and iswpunct (D1283); the C1 controls to iswctype; toupper of -1; towupper as
-//           RtlUpcaseUnicodeChar
-//   tls.*   _errno takes no TLS index: all 1088 are a program's (D1272)
+//           digits and the soft hyphen; the C1 controls to iswctype;
+//           toupper of -1; towupper as RtlUpcaseUnicodeChar
+//   tls.*   _errno's own index, if it has one (Windows' has, minwine's not,
+//           D1272), is the first thing the program has not
 //
 // Prints values and comparisons, never an address.
 #define FUNCTIONS \
@@ -46,6 +49,24 @@
     X(int, strncat_s, (char *, size_t, const char *, size_t)) \
     X(int, strcat_s, (char *, size_t, const char *)) \
     X(long, strtol, (const char *, char **, int)) \
+    X(int, atoi, (const char *)) \
+    X(int, _wtoi, (const wchar_t *)) \
+    X(__int64, _atoi64, (const char *)) \
+    X(__int64, _wtoi64, (const wchar_t *)) \
+    X(long, wcstol, (const wchar_t *, wchar_t **, int)) \
+    X(int, _itoa_s, (int, char *, size_t, int)) \
+    X(int, _itow_s, (int, wchar_t *, size_t, int)) \
+    X(size_t, wcstombs, (char *, const wchar_t *, size_t)) \
+    X(int, strcmp, (const char *, const char *)) \
+    X(int, strncmp, (const char *, const char *, size_t)) \
+    X(int, memcmp, (const void *, const void *, size_t)) \
+    X(int, _memicmp, (const void *, const void *, size_t)) \
+    X(int, _stricmp, (const char *, const char *)) \
+    X(int, _strnicmp, (const char *, const char *, size_t)) \
+    X(int, wcscmp, (const wchar_t *, const wchar_t *)) \
+    X(int, wcsncmp, (const wchar_t *, const wchar_t *, size_t)) \
+    X(int, _wcsicmp, (const wchar_t *, const wchar_t *)) \
+    X(int, _wcsnicmp, (const wchar_t *, const wchar_t *, size_t)) \
     X(__int64, _wcstoi64, (const wchar_t *, wchar_t **, int)) \
     X(int, _snprintf, (char *, size_t, const char *, ...)) \
     X(int, _snwprintf, (wchar_t *, size_t, const wchar_t *, ...)) \
@@ -75,6 +96,7 @@
     X(int *, _errno, (void))
 #include "m11_b_p01.h"
 #include <errno.h>
+#include <limits.h>
 
 static int failures;
 
@@ -149,7 +171,7 @@ static void scans(void) {
     check("sscan.text_number", a, 12);
     text("sscan.text_text", s, "abc");
     check("sscan.too_small", p_sscanf_s("12 abcdef", "%d %s", &a, s, 4u), 1);
-    text("sscan.too_small_unwritten", s, "abc");
+    text("sscan.too_small_text", bytes(s, 4), "\\00bc\\00");
     check("sscan.char", p_sscanf_s("xy", "%c%*c%d", &c, 1u, &a), 1);
     check("sscan.char_value", c, 'x');
     check("sscan.wide", p_swscanf_s(L"abc 7", L"%s %d", w, 8u, &a), 2);
@@ -166,6 +188,14 @@ static void scans(void) {
     v = 0x1111111111111111;
     check("sscan.i32_hexadecimal", p_sscanf("0x52", "%I32x", &v), 1);
     check("sscan.i32_hexadecimal_number", v, 0x1111111100000052);
+    v = 0x1111111111111111;
+    check("sscan.hh", p_sscanf("300", "%hhd", &v), 1);
+    check("sscan.hh_number", v, 0x111111110000012c);
+    // A 0x alone is no number; the narrow input has ended behind it.
+    a = -7;
+    check("sscan.prefix_alone", p_sscanf("0x", "%i", &a), -1);
+    check("sscan.prefix_alone_wide", p_swscanf_s(L"0x", L"%i", &a), 0);
+    check("sscan.prefix_alone_unwritten", a, -7);
 }
 
 static void strings(void) {
@@ -177,7 +207,7 @@ static void strings(void) {
     check("str.wide_empty_both", OFF(p_wcsstr(w, L""), w), 0);
     check("str.ncat_null_src", p_strncat_s(b, 8, NULL, 1), 22);
     check("str.ncat_count_zero", p_strncat_s(b, 8, "x", 0), 0);
-    text("str.ncat_text", b, "ab");
+    text("str.ncat_text", b, "");
     memcpy(b, "abcd", 4);
     check("str.cat_unterminated", p_strcat_s(b, 4, "x"), 22);
     // A count of 0: an empty string copied, nothing appended.
@@ -203,7 +233,7 @@ static void secured(void) {
                 size_t count = k == 5 ? _TRUNCATE : (size_t)k;
                 int length = k < 3 ? k : 3, status = 0, got, got_wide;
                 if (first && size == 1) {
-                    status = 22; // "0" does not end within the size.
+                    status = 22, want[0] = 0; // "0" does not end within the size.
                 } else if (first + length < size) {
                     memcpy(want + first, "pqr", length);
                     want[first + length] = 0;
@@ -229,7 +259,10 @@ static void secured(void) {
     wchar_t w[4] = L"0";
     check("str.cat_no_end", p_strcat_s(b, 1, "x"), 22);
     check("str.wide_cat_no_end", p_wcscat_s(w, 1, L"x"), 22);
-    check("str.cat_no_end_text", b[0] + w[0], 2 * '0');
+    check("str.cat_no_end_text", b[0] + w[0], 0);
+    char d[] = "######";
+    check("str.copy_too_long", p_strcpy_s(d, 3, "abcdef"), ERANGE);
+    text("str.copy_too_long_text", bytes(d, 6), "\\00bc###");
 }
 
 static void numbers(void) {
@@ -245,9 +278,64 @@ static void numbers(void) {
     check("num.null_end", e == NULL, 1);
     // 2^32, 2^64 and their negatives: the type's maximum.
     check("num.unsigned", p_strtoul("4294967296", NULL, 10), 0xffffffff);
-    check("num.unsigned_negative", p_strtoul("-4294967296", NULL, 10), 0xffffffff);
-    check("num.unsigned_wide_negative", p_wcstoul(L"-4294967296", NULL, 10), 0xffffffff);
-    check("num.unsigned_64_negative", (long long)p__wcstoui64(L"-18446744073709551616", NULL, 10), -1);
+    check("num.unsigned_negative", p_strtoul("-4294967296", NULL, 10), 1);
+    check("num.unsigned_wide_negative", p_wcstoul(L"-4294967296", NULL, 10), 1);
+    check("num.unsigned_64_negative", (long long)p__wcstoui64(L"-18446744073709551616", NULL, 10), 1);
+    // errno is set by what is out of range, and by strtol alone.
+    int *error = p__errno();
+    *error = 0;
+    check("num.long_max", p_strtol("2147483648", NULL, 10), LONG_MAX);
+    check("num.long_errno", *error, ERANGE);
+    *error = 0;
+    check("num.int64_max", p__atoi64("9223372036854775808"), LLONG_MAX);
+    check("num.int64_min", p__wtoi64(L"-9223372036854775809"), LLONG_MIN);
+    check("num.int_wraps", p_atoi("4294967297") + p__wtoi(L"4294967297"), 2);
+    // As 2^32, a 0x alone is no number.
+    check("num.prefix", p_strtol("0x", &e, 16) + p_wcstol(L"0xg", &f, 0), 0);
+    static const char x[] = "0x";
+    p_strtol(x, &e, 0);
+    check("num.prefix_end", e - x, 0);
+    // Arabic, Devanagari, Thai and fullwidth digits; not a superscript one.
+    check("num.scripts", p_wcstol(L"\x664\x967\xe53\xff15\xb2", NULL, 10), 4135);
+    check("num.no_break_space", p_wcstol(L"\xa0" L"5", NULL, 10), 5);
+    check("num.ideographic_space", p_wcstol(L"\x3000" L"5", NULL, 10), 0);
+    char d[] = "######";
+    wchar_t v[] = L"######";
+    check("num.itoa_s_small", p__itoa_s(-1234, d, 3, 10), ERANGE);
+    text("num.itoa_s_small_text", bytes(d, 6), "\\0043###");
+    check("num.itow_s_small", p__itow_s(1234, v, 3, 10), ERANGE);
+    text("num.itow_s_small_text", units(v, 6), "\\000032###");
+    check("num.secure_no_errno", *error, 0);
+    // The bytes written, a NUL among them, less one.
+    check("num.wcstombs", p_wcstombs(d, L"abcde", 6), 5);
+    check("num.wcstombs_cut", p_wcstombs(d, L"abcde", 5), 4);
+    check("num.wcstombs_nothing", (int)p_wcstombs(d, L"abcde", 0), -1);
+}
+
+static int as_differences(int a, int b) {
+    return a == 'a' - 'c' && b == 'c' - 'a';
+}
+
+static int as_signs(int a, int b) {
+    return a == -1 && b == 1;
+}
+
+static void compared(void) {
+    static const char a[] = "xa", c[] = "xc";
+    static const wchar_t v[] = L"xa", w[] = L"xc";
+    int (*narrower)(int, int) = sizeof(void *) == 8 ? as_signs : as_differences;
+    int (*other)(int, int) = sizeof(void *) == 8 ? as_differences : as_signs;
+    check("cmp.strcmp", as_signs(p_strcmp(a, c), p_strcmp(c, a)), 1);
+    check("cmp.strncmp", narrower(p_strncmp(a, c, 2), p_strncmp(c, a, 2)), 1);
+    check("cmp.memcmp", as_signs(p_memcmp(a, c, 2), p_memcmp(c, a, 2)), 1);
+    check("cmp.memcmp_equal", p_memcmp(a, a, 2), 0);
+    check("cmp.memicmp", other(p__memicmp(a, c, 2), p__memicmp(c, a, 2)), 1);
+    check("cmp.stricmp", other(p__stricmp(a, c), p__stricmp(c, a)), 1);
+    check("cmp.strnicmp", other(p__strnicmp(a, c, 2), p__strnicmp(c, a, 2)), 1);
+    check("cmp.wcscmp", as_signs(p_wcscmp(v, w), p_wcscmp(w, v)), 1);
+    check("cmp.wcsncmp", as_differences(p_wcsncmp(v, w, 2), p_wcsncmp(w, v, 2)), 1);
+    check("cmp.wcsicmp", as_differences(p__wcsicmp(v, w), p__wcsicmp(w, v)), 1);
+    check("cmp.wcsnicmp", as_differences(p__wcsnicmp(v, w, 2), p__wcsnicmp(w, v, 2)), 1);
 }
 
 static void classes(void) {
@@ -258,30 +346,24 @@ static void classes(void) {
     }
     check("cls.c1_controls", controls, 0x20);
     check("cls.c1_nothing_else", others, 0);
-    // The ordinal indicators are letters with no case, the micro sign a small
-    // letter. A superscript digit is no decimal digit, but printable. The
-    // soft hyphen is a format character.
+    // All punctuation; the superscript digits are digits too.
     static const struct {
         const char *name;
         wchar_t c;
-        int alpha, lower, print;
+        int digit;
     } wide[] = {
-        {"cls.feminine_ordinal", 0xaa, 1, 0, 1}, {"cls.soft_hyphen", 0xad, 0, 0, 0},
-        {"cls.superscript_two", 0xb2, 0, 0, 1},  {"cls.superscript_three", 0xb3, 0, 0, 1},
-        {"cls.micro_sign", 0xb5, 1, 1, 1},       {"cls.superscript_one", 0xb9, 0, 0, 1},
-        {"cls.masculine_ordinal", 0xba, 1, 0, 1},
+        {"cls.feminine_ordinal", 0xaa, 0}, {"cls.soft_hyphen", 0xad, 0},
+        {"cls.superscript_two", 0xb2, 1},  {"cls.superscript_three", 0xb3, 1},
+        {"cls.micro_sign", 0xb5, 0},       {"cls.superscript_one", 0xb9, 1},
+        {"cls.masculine_ordinal", 0xba, 0},
     };
     for (int i = 0; i < 7; i++) {
         wchar_t c = wide[i].c;
-        int none = p_iswdigit(c) | p_iswspace(c) | p_iswxdigit(c);
-        // The bits a letter, a small one and a sign have.
-        int mask = wide[i].alpha ? _ALPHA & ~(_UPPER | _LOWER) : wide[i].print ? _PUNCT : 0;
-        mask |= wide[i].lower ? _LOWER : 0;
-        check(wide[i].name, !none && !!p_iswalpha(c) == wide[i].alpha && !!p_iswalnum(c) == wide[i].alpha &&
-              !!p_iswlower(c) == wide[i].lower && !!p_iswprint(c) == wide[i].print &&
-              !!p_iswgraph(c) == wide[i].print && p_iswctype(c, 0xffff) == mask, 1);
+        int none = p_iswalpha(c) | p_iswlower(c) | p_iswspace(c) | p_iswxdigit(c);
+        check(wide[i].name, !none && !!p_iswdigit(c) == wide[i].digit && !!p_iswalnum(c) == wide[i].digit &&
+              p_iswprint(c) && p_iswgraph(c) && p_iswctype(c, 0xffff) == (_PUNCT | (wide[i].digit ? _DIGIT : 0)), 1);
     }
-    check("cls.toupper_eof", p_toupper(-1), -1);
+    check("cls.toupper_eof", p_toupper(-1), 0x9f);
     check("cls.tolower_eof", p_tolower(-1), -1);
     // Windows-1252's small letters above 0x7F and their capitals (inferred).
     int wrong = 0;
@@ -302,8 +384,6 @@ static void classes(void) {
 static void indexes(void) {
     static DWORD got[1100];
     int n = 0, wrong = 0, seen = 0;
-    int *e = p__errno();
-    *e = 0x5a5a;
     // One no one has: the last an empty process gives out.
     SetLastError(0);
     check("tls.free_unallocated", TlsFree(1087), 0);
@@ -326,12 +406,9 @@ static void indexes(void) {
         theirs += !used[i] && TlsFree(i);
     check("tls.indexes", n + theirs, 1088);
     check("tls.index_63", seen, 1);
-    check("tls.errno_kept", *e, 0x5a5a);
-    *e = 0;
     for (int i = 0; i < n; i++)
         wrong += TlsGetValue(got[i]) != (void *)(size_t)(i + 1);
     check("tls.values_wrong", wrong, 0);
-    check("tls.same_errno", p__errno() == e, 1);
 }
 
 static int secure(wchar_t *b, size_t size, size_t count, const wchar_t *f, ...) {
@@ -342,15 +419,20 @@ static int secure(wchar_t *b, size_t size, size_t count, const wchar_t *f, ...) 
     return n;
 }
 
-// _snwprintf_s formats floating point, and takes its argument.
+// To the _s functions a floating-point conversion is an error, as every
+// character that is no conversion.
 static void floats(void) {
-    wchar_t w[64];
-    check("fmt.wide_float", p__snwprintf_s(w, 64, _TRUNCATE, L"%f %d", 2.5, 9), 10);
-    text("fmt.wide_float_text", units(w, (int)wcslen(w)), "2.500000 9");
-    check("fmt.wide_float_v", secure(w, 64, _TRUNCATE, L"%.2e|%g %s", 1250.0, 0.375, L"z"), 16);
-    text("fmt.wide_float_v_text", units(w, (int)wcslen(w)), "1.25e+03|0.375 z");
-    check("fmt.wide_float_cut", p__snwprintf_s(w, 4, _TRUNCATE, L"%f", 2.5), -1);
-    text("fmt.wide_float_cut_text", units(w, (int)wcslen(w)), "2.5");
+    char b[64] = "#";
+    wchar_t w[64] = L"#";
+    check("fmt.wide_float", p__snwprintf_s(w, 64, _TRUNCATE, L"%f %d", 2.5, 9), -1);
+    text("fmt.wide_float_text", units(w, (int)wcslen(w)), "");
+    w[0] = '#';
+    check("fmt.wide_float_v", secure(w, 64, _TRUNCATE, L"%.2e|%g %s", 1250.0, 0.375, L"z"), -1);
+    text("fmt.wide_float_v_text", units(w, (int)wcslen(w)), "");
+    check("fmt.s_float", p__snprintf_s(b, 64, _TRUNCATE, "a%f", 2.5), -1);
+    text("fmt.s_float_text", b, "");
+    check("fmt.s_hh", p__snprintf_s(b, 64, _TRUNCATE, "%hhd", 300), 3);
+    text("fmt.s_hh_text", b, "300");
     w[0] = '#';
     check("fmt.wide_count_zero", p__snwprintf_s(w, 4, 0, L"x") + w[0], -1);
 }
@@ -410,6 +492,9 @@ static void formats(void) {
     check("fmt.pointer_sized", strspn(b, "f "), 6 * sizeof(void *) + 2);
     p__snprintf(b, 64, "%$%d", 3);
     text("fmt.dollar", b, "$3");
+    // N is a size prefix that changes nothing.
+    p__snprintf(b, 64, "%N%d", 3);
+    text("fmt.n_prefix", b, "%d");
 }
 
 int main(void) {
@@ -422,6 +507,7 @@ int main(void) {
     strings();
     secured();
     numbers();
+    compared();
     formats();
     floats();
     classes();

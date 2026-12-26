@@ -81,9 +81,16 @@ static const unsigned __int64 values[] = {
 };
 enum { VALUE_COUNT = sizeof values / sizeof *values };
 
-static void show_decimal(void) {
-    printf("decimal '%s': %d %ld %lld | %d %ld %lld\n", bytes(text, (int)strlen(text)), p_atoi(text), p_atol(text),
-           (long long)p__atoi64(text), p__wtoi(wide), p__wtol(wide), (long long)p__wtoi64(wide));
+// Out of an __int64's range, _atoi64 and _wtoi64 are in
+// m11_b_p01_ntdll_learn.c.
+static void show_decimal(int fits) {
+    printf("decimal '%s': %d %ld", bytes(text, (int)strlen(text)), p_atoi(text), p_atol(text));
+    if (fits)
+        printf(" %lld", (long long)p__atoi64(text));
+    printf(" | %d %ld", p__wtoi(wide), p__wtol(wide));
+    if (fits)
+        printf(" %lld", (long long)p__wtoi64(wide));
+    printf("\n");
 }
 
 static void decimals(void) {
@@ -91,20 +98,20 @@ static void decimals(void) {
     static const char *const after[] = {" 1", ".5", "e2", "-", "\xb2"};
     for (int v = 0; v < VALUE_COUNT; v++) {
         make("", values[v], 10, "");
-        show_decimal();
+        show_decimal(values[v] < 0x8000000000000000);
         make("-", values[v], 10, "");
-        show_decimal();
+        show_decimal(values[v] <= 0x8000000000000000);
     }
     for (int i = 0; i < 8; i++) {
         make(before[i], 350, 10, "");
-        show_decimal();
+        show_decimal(1);
     }
     for (int i = 0; i < 5; i++) {
         make("", 350, 10, after[i]);
-        show_decimal();
+        show_decimal(1);
     }
     text[0] = 0, wide[0] = 0;
-    show_decimal();
+    show_decimal(1);
 }
 
 // Learn's grammar: [whitespace] [{+ | -}] [0 [{ x | X }]] [alphanumerics].
@@ -211,12 +218,13 @@ static void texts(void) {
     SECURE(_ui64tow_s, 9035, w, units)
 }
 
+// What wcstombs returns with a buffer is in m11_b_p01_ntdll_learn.c.
 static void multibyte(void) {
     char b[8];
     for (int n = 0; n < 7; n++) {
         FILL(b);
-        printf("wcstombs %d: %d", n, (int)p_wcstombs(b, L"dr\xf4le", n));
-        printf(" %s empty %d", bytes(b, 7), (int)p_wcstombs(b, L"", n));
+        p_wcstombs(b, L"dr\xf4le", n);
+        printf("wcstombs %d: %s", n, bytes(b, 7));
         printf(" size %d\n", (int)p_wcstombs(NULL, L"dr\xf4le", n));
     }
 }
@@ -342,8 +350,8 @@ static void thread_errno(void) {
     HANDLE h = CreateThread(NULL, 0, other, e, 0, NULL);
     WaitForSingleObject(h, INFINITE);
     GetExitCodeThread(h, &ok);
-    make("", 0x100000000, 10, "");
-    p_strtol(text, NULL, 10);
+    make("", 0x7fffffff, 10, "");
+    p_strtol(text, NULL, 10); // Out of range: m11_b_p01_ntdll_learn.c.
     printf("_errno: per thread %lu kept %d same %d\n", ok, *p__errno(), p__errno() == e);
 }
 

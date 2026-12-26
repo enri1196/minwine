@@ -9,10 +9,12 @@
 //! string are indexes; the DLL turns them into pointers.
 //!
 //! The bounded `_s` forms take their decisions from [`crate::secure`]
-//! (D182, D796, D865) and return the `errno_t` alone.
+//! (D182, D796, D865) and return the `errno_t` alone. A failure empties the
+//! buffer whatever was wrong, and text that does not fit leaves behind that
+//! what did (run r1, D1330).
 
 use crate::printf::Unit;
-use crate::secure::{self, EINVAL, MemCopy, Outcome, TRUNCATE};
+use crate::secure::{self, EINVAL, ERANGE, MemCopy, Outcome, TRUNCATE};
 
 /// A string's unit: `u8` or `u16`.
 pub trait Char: Unit + Eq + Into<u32> {}
@@ -290,15 +292,22 @@ pub fn token<C: Char>(m: &mut impl Mem, s: u64, delimiters: u64) -> (Option<usiz
     }
 }
 
-/// Do what [`crate::secure`] decided for a copy from `s` to `d`.
-fn apply<C: Char>(m: &mut impl Mem, d: u64, s: u64, outcome: Outcome) -> i32 {
+/// Do what [`crate::secure`] decided for a copy from `s` to unit `at` of the
+/// `size` units at `d`.
+fn apply<C: Char>(m: &mut impl Mem, d: u64, size: u64, at: u64, s: u64, outcome: Outcome) -> i32 {
     match outcome {
         Outcome::Write { at, n, ret } => {
             append::<C>(m, d, at as usize, s, n);
             ret
         }
-        Outcome::Fail { errno, clear } => {
-            if clear {
+        Outcome::Fail { errno, .. } => {
+            if d != 0 && size != 0 {
+                if errno == ERANGE {
+                    for i in 0..size.saturating_sub(at) as usize {
+                        let c: C = m.get(s, i);
+                        m.put(d, at as usize + i, c);
+                    }
+                }
                 m.put(d, 0, nul::<C>());
             }
             errno
@@ -309,7 +318,7 @@ fn apply<C: Char>(m: &mut impl Mem, d: u64, s: u64, outcome: Outcome) -> i32 {
 /// `strcpy_s`.
 pub fn copy_s<C: Char>(m: &mut impl Mem, d: u64, size: u64, s: u64) -> i32 {
     let measured = (d != 0 && s != 0).then(|| nlen::<C>(m, s, size) as u64);
-    apply::<C>(m, d, s, secure::copy(d != 0, size, measured))
+    apply::<C>(m, d, size, 0, s, secure::copy(d != 0, size, measured))
 }
 
 /// `strncpy_s`. A `count` of 0 empties `d` and is 0, whatever `s` is; with
@@ -322,21 +331,21 @@ pub fn ncopy_s<C: Char>(m: &mut impl Mem, d: u64, size: u64, s: u64, count: u64)
         return 0;
     }
     let measured = (d != 0 && s != 0).then(|| nlen::<C>(m, s, secure::ncopy_limit(size, count)) as u64);
-    apply::<C>(m, d, s, secure::ncopy(d != 0, size, measured, count))
+    apply::<C>(m, d, size, 0, s, secure::ncopy(d != 0, size, measured, count))
 }
 
 /// `strcat_s`.
 pub fn concat_s<C: Char>(m: &mut impl Mem, d: u64, size: u64, s: u64) -> i32 {
     let at = if d == 0 { 0 } else { nlen::<C>(m, d, size) as u64 };
     let measured = (d != 0 && s != 0).then(|| nlen::<C>(m, s, secure::room(size, at)) as u64);
-    apply::<C>(m, d, s, secure::concat(d != 0, size, at, measured))
+    apply::<C>(m, d, size, at, s, secure::concat(d != 0, size, at, measured))
 }
 
 /// `strncat_s`.
 pub fn nconcat_s<C: Char>(m: &mut impl Mem, d: u64, size: u64, s: u64, count: u64) -> i32 {
     let at = if d == 0 { 0 } else { nlen::<C>(m, d, size) as u64 };
     let measured = (d != 0 && s != 0).then(|| nlen::<C>(m, s, secure::nconcat_limit(size, at, count)) as u64);
-    apply::<C>(m, d, s, secure::nconcat(d != 0, size, at, measured, count))
+    apply::<C>(m, d, size, at, s, secure::nconcat(d != 0, size, at, measured, count))
 }
 
 /// [`map`] under the checks of the in-place `_s` functions (`_strlwr_s`,
@@ -348,7 +357,7 @@ pub fn map_s<C: Char>(m: &mut impl Mem, s: u64, size: u64, n: u64, f: impl Fn(C)
             map(m, s, n, f);
             0
         }
-        Err(outcome) => apply::<C>(m, s, 0, outcome),
+        Err(outcome) => apply::<C>(m, s, size, 0, 0, outcome),
     }
 }
 
@@ -379,7 +388,7 @@ pub const ALL: u64 = TRUNCATE;
 mod tests {
     extern crate std;
     use super::*;
-    use crate::secure::{ERANGE, STRUNCATE};
+    use crate::secure::STRUNCATE;
     use std::vec::Vec;
 
     /// Memory at address `BASE`; an access outside it panics.
@@ -590,7 +599,19 @@ mod tests {
         // Not terminated within its size.
         let (mut m, [d, s]) = mem([b"xxx", b"a\0"]);
         assert_eq!(concat_s::<u8>(&mut m, d, 3, s), EINVAL);
+        assert_eq!(&m.0[..3], b"\0xx");
+        m.0[0] = b'x';
         assert_eq!(nconcat_s::<u8>(&mut m, d, 3, s, 1), EINVAL);
+        assert_eq!(&m.0[..3], b"\0xx");
+        // The lines of run r1's crt-invalid.
+        let (mut m, [d, s]) = mem([b"######", b"abcdef\0"]);
+        assert_eq!(copy_s::<u8>(&mut m, d, 3, s), ERANGE);
+        assert_eq!(&m.0[..6], b"\0bc###");
+        assert_eq!(ncopy_s::<u8>(&mut m, d, 5, s, 6), ERANGE);
+        assert_eq!(&m.0[..6], b"\0bcde#");
+        m.0[..2].copy_from_slice(b"q\0");
+        assert_eq!(nconcat_s::<u8>(&mut m, d, 6, 0, 1), EINVAL);
+        assert_eq!(m.0[0], 0);
     }
 
     #[test]

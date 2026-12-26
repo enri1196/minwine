@@ -144,10 +144,11 @@ static void texts(void) {
 }
 
 // Characters that are no part of a specification, and formats that end in
-// one. %n, %$ and the floating-point letters are in m11_b_p01_ntdll_learn.c.
+// one. %n, %$, %N and the floating-point letters are in
+// m11_b_p01_ntdll_learn.c.
 static void others(void) {
     for (int c = '!'; c <= '~'; c++) {
-        if (strchr("$-+ 0#123456789.*hlLwjztIFdiuoxXpcCsSZnaAeEfgG", c))
+        if (strchr("$-+ 0#123456789.*hlLwjztIFNdiuoxXpcCsSZnaAeEfgG", c))
             continue;
         sprintf(format, "%%%c%%d", c);
         printf("other %s:", format);

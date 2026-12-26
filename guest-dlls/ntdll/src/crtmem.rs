@@ -2,10 +2,12 @@
 //! `memcpy_s`, `memmove_s`, `_memccpy` and `_memicmp` (M11, D1271).
 //!
 //! `memcpy`, `memmove`, `memset`, `memcmp` and `strlen` are guest-common's
-//! symbols, exported by alias lines (`exports.def`, D11, D972). ntdll's C
-//! runtime has the "C" locale, no invalid parameter handler, and sets no
-//! `errno` (D987): what Learn reports through the handler is the value it
-//! gives when execution goes on. A bad pointer faults in the caller (D14).
+//! symbols, exported by alias lines (`exports.def`, D11, D972), but for
+//! `memcmp`, a thunk in `ptr.rs` that keeps the result's sign alone (D1330).
+//! ntdll's C runtime has the "C" locale and no invalid parameter handler, and
+//! only `strtol` and its relatives set `errno` (D987, D1330): what Learn
+//! reports through the handler is the value it gives when execution goes on.
+//! A bad pointer faults in the caller (D14).
 
 use crt::cstring::{self, Char, Mem};
 use crt::secure::{self, MemCopy};
@@ -47,10 +49,12 @@ pub extern "C" fn memchr(buffer: Ptr, c: i32, count: Ptr) -> u64 {
 }
 
 /// `int _memicmp(const void *buffer1, const void *buffer2, size_t count)`:
-/// the difference of the first bytes that differ, A to Z as a to z.
+/// the difference of the first bytes that differ, A to Z as a to z; its sign
+/// alone in the 32-bit ntdll (run r1).
 #[unsafe(no_mangle)]
 pub extern "C" fn _memicmp(a: Ptr, b: Ptr, count: Ptr) -> i32 {
-    cstring::mem_compare_fold(&Guest, wide(a), wide(b), wide(count))
+    let v = cstring::mem_compare_fold(&Guest, wide(a), wide(b), wide(count));
+    if cfg!(target_arch = "x86") { v.signum() } else { v }
 }
 
 /// `void *_memccpy(void *dest, const void *src, int c, size_t count)`: the
