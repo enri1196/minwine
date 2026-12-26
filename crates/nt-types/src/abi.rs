@@ -421,20 +421,20 @@ pub use user::{
 // Not yet ported to i686 (D1127): visible inside nt-types only.
 #[cfg(target_pointer_width = "32")]
 pub(crate) use user::{
-    ChangeFilterStruct, CopyDataStruct, IconMetricsA, IconMetricsW, KbdLlHookStruct, MonitorInfoExA, MonitorInfoExW,
-    MsLlHookStruct, NonClientMetricsA,
+    ChangeFilterStruct, IconMetricsA, IconMetricsW, KbdLlHookStruct, MonitorInfoExA, MonitorInfoExW, MsLlHookStruct,
+    NonClientMetricsA,
 };
 // Ported to i686 (D1127).
 pub use symbols::{ImagehlpModule64, ImagehlpSymbol64};
 #[cfg(target_pointer_width = "32")]
 pub use user::{
-    Accel, CbtActivateStruct, CbtCreateWnd, ComboBoxInfo, CompareItemStruct, CreateStructW, CursorInfo, CwpRetStruct,
-    CwpStruct, DeleteItemStruct, DisplayConfigDeviceInfoHeader, DlgItemTemplate, DlgItemTemplateEx, DlgTemplate,
-    DlgTemplateEx, DrawItemStruct, DrawTextParams, FlashWInfo, HelpInfo, IconInfo, InputKeyboard, InputMouse,
-    KeybdInput, LastInputInfo, MeasureItemStruct, MenuBarInfo, MenuInfo, MenuItemInfoW, MinMaxInfo, MonitorInfo,
-    MouseHookStruct, MouseInput, Msg, MsgBoxParamsW, NcCalcSizeParams, NmHdr, NonClientMetricsW, PaintStruct, Point,
-    Rect, ScrollBarInfo, ScrollInfo, Size, TrackMouseEvent, WindowInfo, WindowPlacement, WindowPos, WndClassExW,
-    WndClassW,
+    Accel, CbtActivateStruct, CbtCreateWnd, ComboBoxInfo, CompareItemStruct, CopyDataStruct, CreateStructW, CursorInfo,
+    CwpRetStruct, CwpStruct, DeleteItemStruct, DisplayConfigDeviceInfoHeader, DlgItemTemplate, DlgItemTemplateEx,
+    DlgTemplate, DlgTemplateEx, DrawItemStruct, DrawTextParams, FlashWInfo, HelpInfo, IconInfo, InputKeyboard,
+    InputMouse, KeybdInput, LastInputInfo, MeasureItemStruct, MenuBarInfo, MenuInfo, MenuItemInfoW, MinMaxInfo,
+    MonitorInfo, MouseHookStruct, MouseInput, Msg, MsgBoxParamsW, NcCalcSizeParams, NmHdr, NonClientMetricsW,
+    PaintStruct, Point, Rect, ScrollBarInfo, ScrollInfo, Size, TrackMouseEvent, WindowInfo, WindowPlacement, WindowPos,
+    WndClassExW, WndClassW,
 };
 pub use usp10::{
     Abc, GOffset, ScriptAnalysis, ScriptControl, ScriptItem, ScriptLogAttr, ScriptState, ScriptVisAttr, usp,

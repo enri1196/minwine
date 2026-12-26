@@ -88,9 +88,9 @@ pub const fn packing(m: u32) -> Pack {
     }
 }
 
-/// `MAKELONG(lo, hi)`, sign-extended as an LPARAM is.
+/// `MAKELPARAM(lo, hi)`: not sign-extended.
 pub const fn words(lo: u64, hi: u64) -> u64 {
-    (((lo & 0xFFFF) | (hi & 0xFFFF) << 16) as u32) as i32 as i64 as u64
+    (((lo & 0xFFFF) | (hi & 0xFFFF) << 16) as u32) as u64
 }
 
 /// The status word of WM_DDE_ACK and the option words of the other

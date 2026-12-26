@@ -1779,7 +1779,7 @@ impl<H: Host> Runtime<H> {
     /// a SendMessage, SendMessageTimeout or SendMessageCallback also gets an
     /// outgoing envelope here that the reply completes, so the sender waits
     /// (and serves its own sent work) as for a send to another thread.
-    /// WM_COPYDATA carries its data; any other message with pointers is
+    /// WM_COPYDATA and user32's DDE records carry their data; any other message with pointers is
     /// ERROR_MESSAGE_SYNC_ONLY (D538).
     fn send_foreign(
         &self,
@@ -1799,8 +1799,8 @@ impl<H: Host> Runtime<H> {
             return Err(Error::Win(SYNC_ONLY));
         }
         // WM_COPYDATA: dwData goes as the record's lParam, the bytes through
-        // the region's data pool.
-        let data = if message == WM_COPYDATA && lp != 0 {
+        // the region's data pool. user32's DDE messages too (D1316).
+        let data = if matches!(message, WM_COPYDATA | private::DDE) && lp != 0 {
             let mut head = vec![0u8; CopyDataStruct::SIZE];
             if self.is_wow64() {
                 let x86 = model::bytes(&*self.mem, lp, CopyDataStruct::X86_SIZE)?;
@@ -2421,7 +2421,14 @@ impl<H: Host> Runtime<H> {
                     _ => 0,
                 })
             }
-            op::IS_UNICODE => Ok(lock(&self.windows).windows.get(a[0]).map_or(0, |w| u64::from(w.unicode))),
+            op::IS_UNICODE => {
+                let ui = lock(&self.windows);
+                // Another process's too (D1316).
+                Ok(u64::from(match ui.windows.get(a[0]) {
+                    Ok(w) => w.unicode,
+                    Err(_) => ui.windows.foreign(a[0]).is_some_and(|f| f.unicode),
+                }))
+            }
             op::CALL_PROC => match lock(&self.windows).windows.resolve_proc(a[0]) {
                 Some((proc, unicode)) => {
                     self.write_record(
@@ -2498,6 +2505,9 @@ impl<H: Host> Runtime<H> {
                         let (old, old_unicode) = (w.proc, w.unicode);
                         w.proc = proc;
                         w.unicode = unicode;
+                        if unicode != old_unicode {
+                            ui.windows.publish(a[0]);
+                        }
                         return Ok(ui.windows.proc_value(old, old_unicode, want_unicode, false));
                     }
                     // WS_EX_LAYERED set or cleared (D443).

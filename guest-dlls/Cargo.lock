@@ -550,6 +550,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "dde"
+version = "0.0.1"
+
+[[package]]
 name = "der"
 version = "0.8.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1909,6 +1913,7 @@ name = "user32"
 version = "0.0.1"
 dependencies = [
  "controls",
+ "dde",
  "guest-build",
  "guest-common",
  "nt-types",

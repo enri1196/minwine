@@ -8,6 +8,9 @@ guest_common::imports! { "minwine_ntdll", raw_ntdll;
     fn RtlFreeHeap(heap: Ptr, flags: u32, ptr: Ptr) -> u8;
     fn RtlNtStatusToDosError(status: u32) -> u32;
     fn NtTestAlert() -> u32;
+    fn RtlAcquireSRWLockExclusive(lock: Ptr) -> ();
+    fn RtlReleaseSRWLockExclusive(lock: Ptr) -> ();
+    fn RtlImpersonateSelf(level: u32) -> u32;
     fn NtTerminateProcess(process: SPtr, status: u32) -> u32;
 }
 

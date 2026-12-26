@@ -15,6 +15,11 @@ unsafe impl Pod for crate::combo::State {}
 // reference to a field.
 unsafe impl Pod for crate::listbox::Block {}
 
+// SAFETY: `#[repr(C)]`: `u32`s, pointer-sized words and byte padding that is
+// a field (the layout macro's `no_padding`); every bit pattern of each field
+// is a value.
+unsafe impl Pod for crate::ddeconv::ConvInfo {}
+
 // SAFETY: `#[repr(C)]`: two `u64`s, a `u32` and an `i32`, 24 bytes with no
 // implicit padding (listbox.rs asserts it); every bit pattern of each
 // field is a value.
@@ -136,6 +141,59 @@ impl HeapUnits {
     pub(crate) fn as_mut_slice(&mut self) -> &mut [u16] {
         // SAFETY: as for `as_slice`; the borrow of `self` is exclusive.
         unsafe { GuestSlice::new(self.addr(), self.len).as_mut_unchecked() }
+    }
+}
+
+/// A `T` one thread at a time uses: what the DDE functions and the
+/// accessibility and shell hooks keep for the process (P13, D1316). It is
+/// never held over a call to the program or to another window; a call that
+/// came back to it on the same thread anyway gets `None`. (ole32's `Monitor`,
+/// D1318.)
+pub(crate) struct Monitor<T> {
+    /// An `SRWLOCK`.
+    lock: core::sync::atomic::AtomicU64,
+    /// The thread that holds it, or 0.
+    owner: core::sync::atomic::AtomicU32,
+    value: core::cell::UnsafeCell<T>,
+}
+
+// SAFETY: the value is reached only in `with`, whose caller holds the lock
+// exclusively and is not in `with` already, so there is one `&mut T` at a
+// time; giving it to another thread needs `T: Send`.
+unsafe impl<T: Send> Sync for Monitor<T> {}
+
+struct Held<'a>(&'a core::sync::atomic::AtomicU64, &'a core::sync::atomic::AtomicU32);
+
+impl Drop for Held<'_> {
+    fn drop(&mut self) {
+        self.1.store(0, core::sync::atomic::Ordering::Relaxed);
+        crate::imports::RtlReleaseSRWLockExclusive(self.0.as_ptr() as u64);
+    }
+}
+
+impl<T> Monitor<T> {
+    pub(crate) const fn new(value: T) -> Monitor<T> {
+        Monitor {
+            lock: core::sync::atomic::AtomicU64::new(0),
+            owner: core::sync::atomic::AtomicU32::new(0),
+            value: core::cell::UnsafeCell::new(value),
+        }
+    }
+
+    /// Run `f` on the value; `None` when this thread already does.
+    pub(crate) fn with<R>(&self, f: impl FnOnce(&mut T) -> R) -> Option<R> {
+        use core::sync::atomic::Ordering;
+        let me = crate::imports::GetCurrentThreadId();
+        // Only this thread stores its own id, so the read is exact.
+        if self.owner.load(Ordering::Relaxed) == me {
+            return None;
+        }
+        crate::imports::RtlAcquireSRWLockExclusive(self.lock.as_ptr() as u64);
+        self.owner.store(me, Ordering::Relaxed);
+        let _held = Held(&self.lock, &self.owner);
+        // SAFETY: the lock is held exclusively, and by no outer `with` of
+        // this thread (checked above): the only reference to the value.
+        Some(f(unsafe { &mut *self.value.get() }))
     }
 }
 

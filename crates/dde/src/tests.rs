@@ -4,7 +4,7 @@ use std::vec::Vec;
 use crate::gate::Gate;
 use crate::ledger::{Ledger, Sent};
 use crate::links::Links;
-use crate::names::{Names, wanted};
+use crate::names::{Name, Names, wanted};
 use crate::wire::{High, Record, decode, encode};
 use crate::xact::{Answer, Xact, Xacts, valid};
 use crate::*;
@@ -25,8 +25,8 @@ fn packing_is_by_message() {
         assert_eq!(packing(m), Pack::Words);
     }
     assert_eq!(words(0x11234, 0x5678), 0x5678_1234);
-    // An LPARAM is signed.
-    assert_eq!(words(1, 0xC001), 0xFFFF_FFFF_C001_0001);
+    // MAKELPARAM is a DWORD: not sign-extended.
+    assert_eq!(words(1, 0xC001), 0xC001_0001);
 }
 
 fn sample() -> Record<System> {
@@ -121,7 +121,10 @@ fn the_receivers_copy_goes_when_the_sender_would_have_freed_it() {
     // What an ended conversation leaves.
     assert!(l.received(2, 1, msg::POKE, 0, 5, 205, 0));
     assert!(l.received(2, 1, msg::POKE, 0, 5, 206, 0));
+    // What went out stays the program's.
+    assert_eq!(l.sent(2, 1, msg::POKE, bits::RELEASE, 5, 207), Sent::Keep);
     assert_eq!((l.ended(2, 1), l.ended(2, 1), l.ended(2, 1)), (Some(205), Some(206), None));
+    assert!(l.is_empty());
 }
 
 fn x(id: u32, kind: u32, item: u16, format: u16) -> Xact {
@@ -193,15 +196,17 @@ fn a_loop_that_asks_for_answers_sends_one_at_a_time() {
     let mut l = Links::new(System);
     assert!(l.start(5, 1, false, true) && l.start(5, 2, true, false));
     assert!(l.may_post(5, 1));
-    l.posted(5, 1);
+    l.posted(5, 1, 70);
     assert!(!l.may_post(5, 1));
     let late = l.acked(5).unwrap();
-    assert_eq!((late.item, late.format), (5, 1));
+    assert_eq!((late.item, late.format, late.changed, late.block), (5, 1, true, 70));
     assert!(l.may_post(5, 1));
-    l.posted(5, 1);
-    assert_eq!(l.acked(5), None, "nothing changed meanwhile");
+    l.posted(5, 1, 71);
+    let l2 = l.acked(5).unwrap();
+    assert!(!l2.changed && l2.block == 71, "nothing changed meanwhile");
+    assert_eq!(l.acked(5), None);
     // A loop without answers never waits.
-    l.posted(5, 2);
+    l.posted(5, 2, 72);
     assert!(l.may_post(5, 2));
     // Started again: the kind changes, there is still one.
     assert!(l.start(5, 2, false, false));
@@ -230,17 +235,18 @@ fn the_gate_counts_only_what_can_block() {
 fn names_and_filters() {
     let mut n = Names::new(System);
     // The filter is on and there is no name: not even a wild one.
-    assert_eq!(n.initiate(0, 0, 9), None);
-    assert!(n.register(5) && n.register(5) && n.register(6));
-    assert_eq!(n.initiate(5, 1, 9), Some(xtyp::CONNECT));
-    assert_eq!(n.initiate(9, 1, 9), Some(xtyp::CONNECT));
-    assert_eq!(n.initiate(7, 1, 9), None);
-    assert_eq!(n.initiate(0, 1, 9), Some(xtyp::WILDCONNECT));
-    assert_eq!(n.initiate(5, 0, 9), Some(xtyp::WILDCONNECT));
+    assert_eq!(n.initiate(0, 0), None);
+    let (a, b) = (Name { base: 5, own: 9 }, Name { base: 6, own: 10 });
+    assert!(n.register(a) && n.register(a) && n.register(b));
+    assert_eq!(n.initiate(5, 1), Some((xtyp::CONNECT, 5)));
+    assert_eq!(n.initiate(9, 1), Some((xtyp::CONNECT, 5)));
+    assert_eq!(n.initiate(7, 1), None);
+    assert_eq!(n.initiate(0, 1), Some((xtyp::WILDCONNECT, 0)));
+    assert_eq!(n.initiate(5, 0), Some((xtyp::WILDCONNECT, 5)));
     n.filter = false;
-    assert_eq!(n.initiate(7, 1, 9), Some(xtyp::CONNECT));
-    assert_eq!((n.unregister(5), n.unregister(5)), (Some(5), None));
-    assert_eq!((n.unregister(0), n.unregister(0)), (Some(6), None));
+    assert_eq!(n.initiate(7, 1), Some((xtyp::CONNECT, 7)));
+    assert_eq!((n.unregister(5), n.unregister(5)), (Some(a), None));
+    assert_eq!((n.unregister(0), n.unregister(0)), (Some(b), None));
 
     assert!(wanted(0, xtyp::CONNECT));
     assert!(!wanted(names::CLIENT_ONLY, xtyp::CONNECT));
@@ -250,4 +256,17 @@ fn names_and_filters() {
     assert!(wanted(0x20_0000, xtyp::REGISTER));
     // CBF_FAIL_SELFCONNECTIONS alone bars nothing by its type.
     assert!(wanted(names::FAIL_SELF, xtyp::CONNECT));
+}
+
+#[test]
+fn an_items_atom_is_held_until_the_answer() {
+    let mut l = Ledger::new(System);
+    assert!(l.hold(1, 2, msg::REQUEST, 0, 5) && l.hold(1, 2, msg::REQUEST, 0, 5));
+    assert!(!l.hold(1, 2, msg::DATA, bits::RELEASE, 5));
+    assert!(!l.hold(1, 2, msg::ACK, 0, 5));
+    assert!(!l.hold(1, 2, msg::ADVISE, 0, 0));
+    assert!(l.hold(1, 2, msg::DATA, bits::ACK_REQ, 6));
+    assert!(l.let_go(1, 2, 5) && !l.let_go(1, 3, 5) && l.let_go(1, 2, 5) && !l.let_go(1, 2, 5));
+    assert_eq!((l.ended_item(1, 2), l.ended_item(1, 2)), (Some(6), None));
+    assert!(l.is_empty());
 }

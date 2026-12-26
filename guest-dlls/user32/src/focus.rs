@@ -422,7 +422,7 @@ pub extern "system" fn GetDlgCtrlID(hwnd: SPtr) -> i32 {
 
 /// A snapshot of windows from `selector` (TOP_LEVEL or CHILDREN): the
 /// block the host wrote them into and its handles (D694).
-fn snapshot(hwnd: u64, selector: u64, thread: u64) -> Option<(HeapBlock, GuestSlice<u64>)> {
+pub(crate) fn snapshot(hwnd: u64, selector: u64, thread: u64) -> Option<(HeapBlock, GuestSlice<u64>)> {
     let args = |out: u64, cap: u64| {
         if selector == rel::CHILDREN { [hwnd, selector, out, cap, 0] } else { [hwnd, selector, thread, out, cap] }
     };

@@ -7599,3 +7599,16 @@ marks a value that has `gdi_dc::OK` (bit 32) set on success.
 | 18 ADD_FILE | `[path*, units, flags, data*, size]`: the faces added |
 | 19 REMOVE_FILE | `[path*, units, flags]` |
 | 20 EXTENT_GLYPHS | `[hdc, glyphs*, count, max_extent, fit*, dx*, size*]` |
+
+## user32: Dynamic Data Exchange between processes (M11, P13, D1316)
+
+A WM_DDE_* message for a window of another process of the prefix is private message `0x7FFF_000E`
+(`nt_types::window::private::DDE`), whose `lParam` is a COPYDATASTRUCT that the host copies as it does
+WM_COPYDATA's (D540). `dwData` is what the record is (`nt_types::window::dde`): 0 a message to post, 1
+one to send (WM_DDE_INITIATE and its answer), 2 and 3 the notice of a service name that was registered
+or unregistered. `lpData` is `crates/dde`'s `wire::Record`: atoms and registered formats as names,
+global memory as bytes. The receiving user32 makes atoms and blocks of its own from it.
+
+The window table's style bits have bit 3 (`WS_PUB_UNICODE`): the window's character set, which
+IsWindowUnicode answers for another process's window. A process's windows leave the table when another
+process asks for windows after its end, not at the next sweep.

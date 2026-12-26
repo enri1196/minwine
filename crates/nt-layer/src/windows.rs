@@ -870,7 +870,7 @@ impl Windows {
         Ok(hwnd)
     }
 
-    /// Write `hwnd`'s parent, visibility and (top-level) class name and
+    /// Write `hwnd`'s parent, visibility, character set and (top-level) class name and
     /// title to the prefix region's window table, for other processes
     /// (D538). Called whenever one of them changes; nothing without a
     /// region.
@@ -879,7 +879,13 @@ impl Windows {
         let (Some((i, generation)), Ok(w)) = (hwnd_parts(hwnd), self.get(hwnd)) else { return };
         let class: Vec<u16> = self.class(w.class).map(|c| c.name.encode_utf16().collect()).unwrap_or_default();
         let visible = w.visible && w.phase == Phase::Live && !w.message_only;
-        region.publish_window_as(i as u32, generation, w.parent, visible, w.message_only, &class, &w.text);
+        let flags = [
+            (visible, crate::family::WS_PUB_VISIBLE),
+            (w.message_only, crate::family::WS_PUB_MESSAGE),
+            (w.unicode, crate::family::WS_PUB_UNICODE),
+        ];
+        let flags = flags.iter().filter(|f| f.0).fold(0, |a, f| a | f.1);
+        region.publish_window_as(i as u32, generation, w.parent, flags, &class, &w.text);
     }
 
     /// Make new window `hwnd` message-only (D543): out of the z-order, into

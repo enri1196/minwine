@@ -34,6 +34,8 @@ manifest = { path = "../crates/manifest" }
 com = { path = "../crates/com" }
 # P14 (D1318): compound files, property sets and moniker paths, for ole32.dll.
 ole-core = { path = "../crates/ole-core" }
+# P13 (D1316): the rules of Dynamic Data Exchange, for user32.dll.
+dde = { path = "../crates/dde" }
 shell = { path = "../crates/shell" }
 commdlg = { path = "../crates/commdlg" }
 inet = { path = "../crates/inet" }

@@ -471,12 +471,15 @@ const WN_PARENT: usize = offset_of!(WindowEntry, parent);
 const WN_STYLE: usize = offset_of!(WindowEntry, style);
 /// The entry's text slot + 1, for a top-level window (0: none).
 const WN_TEXT: usize = offset_of!(WindowEntry, text);
-/// `WN_STYLE` bits.
-const WS_PUB_VISIBLE: u32 = 1;
+/// `WN_STYLE` bits, which [`Family::publish_window_as`] takes but for
+/// `WS_PUB_TOP`.
+pub const WS_PUB_VISIBLE: u32 = 1;
 const WS_PUB_TOP: u32 = 2;
 /// A message-only window (D543): published with its text, like a top-level
 /// window, but not one.
-const WS_PUB_MESSAGE: u32 = 4;
+pub const WS_PUB_MESSAGE: u32 = 4;
+/// `IsWindowUnicode` (D1316).
+pub const WS_PUB_UNICODE: u32 = 8;
 
 // The text table (D538): the class name and title of top-level windows, as
 // other processes see them.
@@ -654,6 +657,7 @@ pub struct ForeignWindow {
     /// A message-only window (D543): its parent is 0 and it is not
     /// top-level.
     pub message_only: bool,
+    pub unicode: bool,
     /// For a top-level or message-only window: at most [`TEXT_UNITS`] units
     /// each.
     pub class: Vec<u16>,
@@ -1644,23 +1648,13 @@ impl Family {
     /// name and title (cut at [`TEXT_UNITS`]). Without a free text entry a
     /// top-level window is published without text.
     pub fn publish_window(&self, slot: u32, generation: u32, parent: u64, visible: bool, class: &[u16], title: &[u16]) {
-        self.publish_window_as(slot, generation, parent, visible, false, class, title)
+        self.publish_window_as(slot, generation, parent, if visible { WS_PUB_VISIBLE } else { 0 }, class, title)
     }
 
     /// [`Family::publish_window`] for a window that may be message-only
     /// (D543): one is published with its class name and title, as a
     /// top-level window is, and marked so that it is not listed as one.
-    #[allow(clippy::too_many_arguments)]
-    pub fn publish_window_as(
-        &self,
-        slot: u32,
-        generation: u32,
-        parent: u64,
-        visible: bool,
-        message_only: bool,
-        class: &[u16],
-        title: &[u16],
-    ) {
+    pub fn publish_window_as(&self, slot: u32, generation: u32, parent: u64, flags: u32, class: &[u16], title: &[u16]) {
         if slot as usize >= WINDOW_CAP {
             return;
         }
@@ -1672,10 +1666,8 @@ impl Family {
         {
             return;
         }
-        let top = parent == 0 && !message_only;
-        let style = if visible { WS_PUB_VISIBLE } else { 0 }
-            | if top { WS_PUB_TOP } else { 0 }
-            | if message_only { WS_PUB_MESSAGE } else { 0 };
+        let top = parent == 0 && flags & WS_PUB_MESSAGE == 0;
+        let style = flags & !WS_PUB_TOP | if top { WS_PUB_TOP } else { 0 };
         self.put(o + WN_PARENT, parent as u32);
         self.put(o + WN_STYLE, style);
         if parent != 0 {
@@ -1736,9 +1728,38 @@ impl Family {
             visible: style & WS_PUB_VISIBLE != 0,
             top_level: style & WS_PUB_TOP != 0,
             message_only: style & WS_PUB_MESSAGE != 0,
+            unicode: style & WS_PUB_UNICODE != 0,
             class,
             title,
         })
+    }
+
+    /// Reap the dead members that own windows among `slots`: a process's
+    /// windows are gone when a wait for it returns, not at the next sweep
+    /// (D1316).
+    fn reap_owners(&self, g: &Guard<'_>, slots: std::ops::Range<usize>) {
+        let mut living = [0u64; BITMAP_WORDS];
+        let mut reaped = false;
+        for w in slots {
+            let o = WINDOWS + w * WINDOW_SIZE;
+            let i = self.get(o + WN_MEMBER);
+            if self.get(o + WN_STATE) != LIVE || i as usize >= MEMBER_CAP {
+                continue;
+            }
+            let (word, bit) = (i as usize / 64, 1 << (i % 64));
+            if living[word] & bit != 0 {
+                continue;
+            }
+            if self.alive(i) {
+                living[word] |= bit;
+            } else {
+                self.reap(g, i);
+                reaped = true;
+            }
+        }
+        if reaped {
+            self.lower_marks(g);
+        }
     }
 
     /// Another member's live window `slot`/`generation`, if there is one
@@ -1748,11 +1769,12 @@ impl Family {
         if slot as usize >= WINDOW_CAP {
             return None;
         }
-        let _g = self.lock();
+        let g = self.lock();
         let o = WINDOWS + slot as usize * WINDOW_SIZE;
         if self.get(o + WN_GEN) != generation || self.get(o + WN_MEMBER) == self.member {
             return None;
         }
+        self.reap_owners(&g, slot as usize..slot as usize + 1);
         self.foreign_at(slot as usize)
     }
 
@@ -1770,7 +1792,8 @@ impl Family {
     /// Every other member's published top-level window, in table order
     /// (D538): what `FindWindow` and `EnumWindows` add to this process's.
     pub fn foreign_top_level(&self) -> Vec<ForeignWindow> {
-        let _g = self.lock();
+        let g = self.lock();
+        self.reap_owners(&g, 0..self.used(T_WINDOWS));
         (0..self.used(T_WINDOWS))
             .filter(|&w| self.get(WINDOWS + w * WINDOW_SIZE + WN_MEMBER) != self.member)
             .filter_map(|w| self.foreign_at(w))
@@ -1782,7 +1805,8 @@ impl Family {
     /// what `FindWindow` and `FindWindowEx(HWND_MESSAGE, …)` add to this
     /// process's.
     pub fn foreign_message_only(&self) -> Vec<ForeignWindow> {
-        let _g = self.lock();
+        let g = self.lock();
+        self.reap_owners(&g, 0..self.used(T_WINDOWS));
         (0..self.used(T_WINDOWS))
             .filter(|&w| self.get(WINDOWS + w * WINDOW_SIZE + WN_MEMBER) != self.member)
             .filter_map(|w| self.foreign_at(w))

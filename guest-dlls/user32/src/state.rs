@@ -182,6 +182,10 @@ pub(crate) fn set_module(instance: u64) {
     MODULE.store(instance, Ordering::Relaxed);
 }
 
+pub(crate) fn module() -> u64 {
+    MODULE.load(Ordering::Relaxed)
+}
+
 /// GetClassInfo's and GetClassInfoEx's common part (D366, D1103): the class's
 /// fields in the WNDCLASSEX at `wcx`, whose cbSize is neither read nor
 /// written; lpszClassName is the caller's name (run r3 own-classinfo-name

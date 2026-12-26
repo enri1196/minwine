@@ -535,15 +535,21 @@ fn message_only_windows_are_published_apart_from_top_level_ones() {
     f.release_reservation(i);
     let units = |s: &str| s.encode_utf16().collect::<Vec<u16>>();
     let (slot, g) = other.alloc_window(44).unwrap();
-    other.publish_window_as(slot, g, 0, false, true, &units("NppIpcSenderWnd"), &units(""));
+    other.publish_window_as(slot, g, 0, WS_PUB_MESSAGE | WS_PUB_UNICODE, &units("NppIpcSenderWnd"), &units(""));
     let w = f.foreign_window(slot, g).expect("another member's window");
-    assert_eq!((w.parent, w.top_level, w.message_only), (0, false, true));
+    assert_eq!((w.parent, w.top_level, w.message_only, w.unicode), (0, false, true, true));
     assert_eq!(w.class, units("NppIpcSenderWnd"));
     assert!(f.foreign_top_level().is_empty());
     let m = f.foreign_message_only();
     assert_eq!(m.len(), 1);
     assert_eq!(m[0].hwnd, w.hwnd);
     assert!(other.foreign_message_only().is_empty(), "its own are not foreign");
+    // Gone with its process, before any sweep (D1316).
+    let sweeps = f.sweeps();
+    drop(other);
+    assert!(f.foreign_message_only().is_empty());
+    assert_eq!(f.foreign_window(slot, g), None);
+    assert_eq!((f.windows_in_use(), f.sweeps()), (0, sweeps));
 }
 
 /// Each member records its image path for the others (D543); a path over

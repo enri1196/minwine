@@ -40,8 +40,17 @@ pub const fn wanted(flags: u32, kind: u32) -> bool {
     flags & bar == 0
 }
 
+/// A registered name.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Name {
+    /// The base name's atom.
+    pub base: u16,
+    /// The atom of the name that is this instance's alone.
+    pub own: u16,
+}
+
 pub struct Names<A: Alloc> {
-    list: Vec<u16, A>,
+    list: Vec<Name, A>,
     /// DNS_FILTERON, the default.
     pub filter: bool,
 }
@@ -57,32 +66,35 @@ impl<A: Alloc> Names<A> {
         Names { list: Vec::new_in(a), filter: true }
     }
 
-    pub fn iter(&self) -> impl Iterator<Item = u16> {
-        self.list.iter().copied()
+    pub fn has(&self, base: u16) -> bool {
+        self.list.iter().any(|n| n.base == base)
     }
 
-    /// Register the name of atom `name`; false without memory.
+    /// Register a name; false without memory.
     #[must_use]
-    pub fn register(&mut self, name: u16) -> bool {
-        self.list.contains(&name) || push(&mut self.list, name)
+    pub fn register(&mut self, n: Name) -> bool {
+        self.has(n.base) || push(&mut self.list, n)
     }
 
-    /// Unregister `name`, or every name for 0: one that went, until there is
+    /// Unregister `base`, or every name for 0: one that went, until there is
     /// none.
-    pub fn unregister(&mut self, name: u16) -> Option<u16> {
-        let at = self.list.iter().position(|&n| name == 0 || n == name)?;
+    pub fn unregister(&mut self, base: u16) -> Option<Name> {
+        let at = self.list.iter().position(|n| base == 0 || n.base == base)?;
         Some(self.list.remove(at))
     }
 
     /// The transaction a WM_DDE_INITIATE for `service` and `topic` (0 for
-    /// any) is, or `None` when the filter keeps it from the callback: with it
-    /// on, only registered names and this instance's own (`specific`) are
-    /// asked for, and none at all without a registered name.
-    pub fn initiate(&self, service: u16, topic: u16, specific: u16) -> Option<u32> {
-        let known = service == 0 || service == specific || self.list.contains(&service);
-        if self.filter && (self.list.is_empty() || !known) {
+    /// any) is and the service it names, or `None` when the filter keeps it
+    /// from the callback: with it on, only registered names and this
+    /// instance's own are asked for, and none at all without a registered
+    /// name. The callback sees an own name as the base name it stands for
+    /// (inferred).
+    pub fn initiate(&self, service: u16, topic: u16) -> Option<(u32, u16)> {
+        let known = self.list.iter().find(|n| service != 0 && (n.base == service || n.own == service));
+        if self.filter && (self.list.is_empty() || (service != 0 && known.is_none())) {
             return None;
         }
-        Some(if service != 0 && topic != 0 { xtyp::CONNECT } else { xtyp::WILDCONNECT })
+        let kind = if service != 0 && topic != 0 { xtyp::CONNECT } else { xtyp::WILDCONNECT };
+        Some((kind, known.map_or(service, |n| n.base)))
     }
 }

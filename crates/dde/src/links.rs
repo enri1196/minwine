@@ -16,6 +16,8 @@ pub struct Link {
     pub waiting: bool,
     /// Server: the item changed meanwhile.
     pub changed: bool,
+    /// Server: the block of the data that waits.
+    pub block: u64,
 }
 
 pub struct Links<A: Alloc> {
@@ -49,7 +51,7 @@ impl<A: Alloc> Links<A> {
             (l.no_data, l.ack) = (no_data, ack);
             return true;
         }
-        push(&mut self.list, Link { item, format, no_data, ack, waiting: false, changed: false })
+        push(&mut self.list, Link { item, format, no_data, ack, waiting: false, changed: false, block: 0 })
     }
 
     /// End the loops of `item` (0 for all) in `format` (0 for all), as
@@ -77,18 +79,20 @@ impl<A: Alloc> Links<A> {
         }
     }
 
-    /// WM_DDE_DATA was posted for a loop that asks for answers.
-    pub fn posted(&mut self, item: u16, format: u16) {
+    /// WM_DDE_DATA with `block` was posted.
+    pub fn posted(&mut self, item: u16, format: u16, block: u64) {
         if let Some(l) = self.list.iter_mut().find(|l| l.item == item && l.format == format) {
-            l.waiting = l.ack;
+            (l.waiting, l.block) = (l.ack, if l.ack { block } else { 0 });
         }
     }
 
-    /// The client answered data of `item`: the loop whose item changed while
-    /// it waited, to be told now ("late").
+    /// The client answered data of `item`: its loop as it was, with
+    /// `changed` when the item changed while it waited, to be told now
+    /// ("late").
     pub fn acked(&mut self, item: u16) -> Option<Link> {
         let l = self.list.iter_mut().find(|l| l.item == item && l.waiting)?;
-        l.waiting = false;
-        core::mem::take(&mut l.changed).then_some(*l)
+        let was = *l;
+        (l.waiting, l.changed, l.block) = (false, false, 0);
+        Some(was)
     }
 }

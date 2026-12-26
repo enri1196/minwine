@@ -59,6 +59,8 @@ pub enum Sent {
 
 pub struct Ledger<A: Alloc> {
     notes: Vec<Note, A>,
+    /// Item atoms kept until the answer (`me`, `peer`, atom).
+    items: Vec<(u64, u64, u16), A>,
 }
 
 impl<A: Alloc> core::fmt::Debug for Ledger<A> {
@@ -75,7 +77,7 @@ fn released(m: u32, b: u16) -> bool {
 
 impl<A: Alloc> Ledger<A> {
     pub fn new(a: A) -> Ledger<A> {
-        Ledger { notes: Vec::new_in(a) }
+        Ledger { notes: Vec::new_in(a.clone()), items: Vec::new_in(a) }
     }
 
     pub fn len(&self) -> usize {
@@ -83,7 +85,30 @@ impl<A: Alloc> Ledger<A> {
     }
 
     pub fn is_empty(&self) -> bool {
-        self.notes.is_empty()
+        self.notes.is_empty() && self.items.is_empty()
+    }
+
+    /// Message `m` with option word `b` about `item` went from `me` to
+    /// `peer`. True: its atom stays counted until the answer comes, so that
+    /// the answer names the item by the same atom, as it does when the
+    /// receiver is the one to delete it. False: delete it now.
+    pub fn hold(&mut self, me: u64, peer: u64, m: u32, b: u16, item: u16) -> bool {
+        let answered = matches!(m, msg::ADVISE | msg::UNADVISE | msg::REQUEST | msg::POKE)
+            || (m == msg::DATA && b & bits::ACK_REQ != 0);
+        answered && item != 0 && push(&mut self.items, (me, peer, item))
+    }
+
+    /// An answer about `item` came from `peer`: true when its atom was held,
+    /// and is to be deleted once.
+    pub fn let_go(&mut self, me: u64, peer: u64, item: u16) -> bool {
+        let at = self.items.iter().position(|&i| i == (me, peer, item));
+        at.map(|at| self.items.remove(at)).is_some()
+    }
+
+    /// As [`ended`](Self::ended), for the atoms.
+    pub fn ended_item(&mut self, me: u64, peer: u64) -> Option<u16> {
+        let at = self.items.iter().position(|i| (i.0, i.1) == (me, peer))?;
+        Some(self.items.remove(at).2)
     }
 
     /// Message `m` with option word `b`, item `item` and `block` went from
@@ -105,6 +130,7 @@ impl<A: Alloc> Ledger<A> {
     /// Message `m` came from window `peer` of another process to `me`, with
     /// `block` made here for it. False without memory to note it.
     #[must_use]
+    #[allow(clippy::too_many_arguments)]
     pub fn received(&mut self, me: u64, peer: u64, m: u32, b: u16, item: u16, block: u64, original: u64) -> bool {
         if block == 0 || (m == msg::DATA && released(m, b) && b & bits::ACK_REQ == 0) {
             return true;
@@ -145,10 +171,11 @@ impl<A: Alloc> Ledger<A> {
         free.then_some(n.block)
     }
 
-    /// The conversation of `me` and `peer` is over: one block it left, until
-    /// there is none. A copy made here is freed; what the program sent stays
-    /// its own unless the other side was to free it.
+    /// `me` is done with `peer` (it posts WM_DDE_TERMINATE): one copy made
+    /// here that it left, until there is none. What the program sent and got
+    /// no answer to stays its own.
     pub fn ended(&mut self, me: u64, peer: u64) -> Option<u64> {
+        self.notes.retain(|n| !n.sent || n.me != me || n.peer != peer);
         let at = self.notes.iter().position(|n| n.me == me && n.peer == peer)?;
         Some(self.notes.remove(at).block)
     }

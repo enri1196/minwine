@@ -2470,6 +2470,18 @@ crate::abi_struct! {
     }
 }
 
+/// What a [`private::DDE`] record is for.
+pub mod dde {
+    /// A message the receiver's thread finds in its queue.
+    pub const POSTED: u64 = 0;
+    /// WM_DDE_INITIATE, or the WM_DDE_ACK that answers it: sent.
+    pub const SENT: u64 = 1;
+    /// To a DDEML instance: a service name was registered.
+    pub const REGISTERED: u64 = 2;
+    /// To a DDEML instance: a service name was unregistered.
+    pub const UNREGISTERED: u64 = 3;
+}
+
 /// Private sent work the host queues on a window's thread (notify sends of
 /// these message numbers; user32 handles them instead of the procedure).
 pub mod private {
@@ -2513,6 +2525,11 @@ pub mod private {
     /// thread ([`super::hook::FORWARD`]): wParam the block in the sender's
     /// memory.
     pub const HOOK_FORWARD: u32 = 0x7FFF_000C;
+    /// P13 (D1316): a WM_DDE_* message for a window of another process. As
+    /// WM_COPYDATA's, wParam is the sending window and lParam a
+    /// COPYDATASTRUCT, whose data crosses: `dwData` one of [`super::dde`],
+    /// the data a record of `crates/dde`.
+    pub const DDE: u32 = 0x7FFF_000E;
     /// The first private message number.
     pub const FIRST: u32 = 0x7FFF_0000;
 }
