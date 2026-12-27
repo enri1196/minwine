@@ -32,7 +32,7 @@ use catching::{Consolidation, Records};
 
 use crate::record::{Raised, Throw};
 use crate::state::{ThreadState, Unwinding};
-use crate::{Code, Disposition, Runtime, StackFrame, UnwindHistoryTable, bad};
+use crate::{Code, Disposition, Guards, Runtime, StackFrame, UnwindHistoryTable, bad};
 
 /// The object and the `ThrowInfo` of `throw`, checked.
 pub(crate) fn thrown(mem: &impl Mem, throw: Throw) -> Thrown {
@@ -41,7 +41,7 @@ pub(crate) fn thrown(mem: &impl Mem, throw: Throw) -> Thrown {
 
 // ------------------------------------------------------------ guarded calls
 
-/// Code of the program that no C++ exception may leave (D165), with what it
+/// Code of the program whose exceptions are looked after (D165), with what it
 /// is called with.
 #[derive(Clone, Copy, Debug)]
 enum Guarded {
@@ -55,8 +55,7 @@ enum Guarded {
 }
 
 impl Guarded {
-    /// Call it, for a frame `unwinding` for a thrown exception if it is.
-    fn run(self, unwinding: Option<&Unwinding>) {
+    fn run(self, guards: Guards) {
         let (code, args) = match self {
             Guarded::Destructor { code, object } => (code, [object.addr(), 0, 0]),
             Guarded::CopyConstructor { code, object, from, virtual_base } => {
@@ -64,41 +63,49 @@ impl Guarded {
             }
             Guarded::Cleanup { code, frame } => (code, [0, frame.addr(), 0]),
         };
-        crate::ptr::guarded_call(code, args, unwinding.is_some());
+        crate::ptr::guarded_call(code, args, guards);
+    }
+
+    /// Run it as an unwind action of a frame that the thread counts.
+    fn run_action(self, _counted: &Unwinding) {
+        self.run(Guards::Action);
     }
 }
 
-/// The guarded caller's frame: the call's home space, then whether the thread
-/// counts the frame it unwinds (D1460). Its `EstablisherFrame` is its RSP after
-/// the prologue, whose size this is.
+/// The guarded caller's frame: the call's home space, then the [`Guards`]
+/// (D1460). Its `EstablisherFrame` is its RSP after the prologue, whose size
+/// this is.
 #[doc(hidden)]
 #[repr(C)]
 pub struct GuardFrame {
     pub home: [u64; 4],
-    pub counted: u64,
+    pub guards: u32,
 }
 
 // The return address is above it, so RSP is 16-byte aligned at the call.
-const _: () = assert!(size_of::<GuardFrame>() == 0x28 && offset_of!(GuardFrame, counted) == 0x20);
+const _: () = assert!(size_of::<GuardFrame>() == 0x28 && offset_of!(GuardFrame, guards) == 0x20);
 
-/// The handler of the guarded caller's frame: a C++ exception leaving a
-/// copy constructor, destructor or unwind action terminates (D165). A
-/// structured one or a `longjmp` may leave it: then it is not coming back to
-/// [`handle`], which would have ended the count (D1460).
+/// The handler of the guarded caller's frame ([`Guards`]). An unwind action left
+/// by a structured exception or a `longjmp` is not coming back to [`handle`],
+/// which would have ended the count (D1460).
 #[doc(hidden)]
 pub extern "system" fn guard_handler<R: Runtime>(
     record: GuestPtr<ExceptionRecord>,
     frame: GuestPtr<GuardFrame>,
-    _context: GuestPtr<Context>,
-    _dispatcher: GuestPtr<DispatcherContext>,
+    context: GuestPtr<Context>,
+    dispatcher: GuestPtr<DispatcherContext>,
 ) -> Disposition {
-    let raised = Raised::at(record);
-    if raised.is_unwind() {
-        if field!(frame, GuardFrame.counted).read() != 0 {
+    let d = Dispatch::new(record, frame.cast(), context, dispatcher);
+    let guards = field!(frame, GuardFrame.guards).read();
+    if d.exception.is_unwind() {
+        if guards == Guards::Action as u32 {
             ThreadState::of::<R>().stop_unwinding();
         }
-    } else if raised.code() == cxxeh::CXX_CODE {
-        R::terminate();
+    } else if guards == Guards::CatchObject as u32 {
+        // The constructor's own frames end first.
+        R::rtl_unwind_ex(d.frame, crate::ptr::guard_abort(), record, 0, d.walk_context(), d.history());
+    } else if d.exception.code() == cxxeh::CXX_CODE {
+        ThreadState::of::<R>().terminate_for::<R>(d.exception, context);
     }
     Disposition::ContinueSearch
 }
@@ -164,7 +171,7 @@ impl Dispatch {
 struct FrameEnv<'a, R> {
     mem: Guest<R>,
     dispatch: &'a Dispatch,
-    /// Set while the frame's actions run for a thrown exception.
+    /// Set in the unwind phase, whose actions the thread counts.
     unwinding: Option<Unwinding>,
 }
 
@@ -206,7 +213,9 @@ impl<R: Runtime> Env for FrameEnv<'_, R> {
                 Guarded::Destructor { code: GuestPtr::new(f), object: at(offset).cast::<GuestPtr<c_void>>().read() }
             }
         };
-        call.run(self.unwinding.as_ref());
+        if let Some(counted) = &self.unwinding {
+            call.run_action(counted);
+        }
     }
 }
 
@@ -237,14 +246,11 @@ pub fn handle<R: Runtime, T: Tables>(t: &T, image: Image, d: &Dispatch, format: 
             Some(c) if c.target == d.frame => Target::State(c.state),
             _ => Target::Ip(field!(d.dispatcher, DispatcherContext.target_ip).read()),
         };
-        // D796: `__uncaught_exceptions` counts the frames whose unwind
-        // actions run for a thrown C++ exception: to a catch block (our
-        // consolidation record over the C++ record) or to an SEH handler
-        // (the C++ record itself). A longjmp or an SEH exception is not a
-        // thrown exception (Learn's `uncaught_exception`).
-        if raised.is_cxx() || ours.is_some_and(|c| c.exception.is_cxx()) {
-            env.unwinding = Some(Unwinding::begin(ThreadState::of::<R>()));
+        if t.ehs() && !raised.unwinds_ehs() {
+            env.consume_records(f.establisher);
+            return Disposition::ContinueSearch;
         }
+        env.unwinding = Some(Unwinding::begin(ThreadState::of::<R>()));
         frame::unwind(&mut env, t, &f, target).unwrap_or_else(bad);
         return Disposition::ContinueSearch;
     }

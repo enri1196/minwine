@@ -72,8 +72,15 @@ impl ThreadState {
         old
     }
 
-    /// `__uncaught_exceptions()`: how many frames' unwind actions are running
-    /// for a thrown C++ exception (D796).
+    /// `terminate()` for `exception`, which leaves code that no C++ exception may
+    /// leave: it is the current one by then (native run C2, D1462).
+    pub(crate) fn terminate_for<R: Runtime>(self, exception: Raised, context: GuestPtr<Context>) -> ! {
+        self.set_current(Current { exception, context });
+        R::terminate()
+    }
+
+    /// `__uncaught_exceptions()`: how many frames' unwind actions are running,
+    /// for whatever they unwind (D796; D1462 for the last part).
     pub fn uncaught(self) -> u64 {
         field!(self.0, ThreadExceptionBlock.unwinding).read()
     }
@@ -85,11 +92,10 @@ impl ThreadState {
     }
 }
 
-/// A frame's unwind actions running for a thrown exception, one in the
-/// thread's count until it is dropped. An action that is left by something else
-/// than its end never comes back to the drop: the handler of its guarded call
-/// takes the one from the count then (D1460), which is why a guarded call asks
-/// for this.
+/// A frame's unwind actions running, one in the thread's count until it is
+/// dropped. An action that is left by something else than its end never comes
+/// back to the drop: the handler of its guarded call takes the one from the
+/// count then (D1460), which is why it asks for this.
 #[derive(Debug)]
 pub(crate) struct Unwinding(ThreadState);
 

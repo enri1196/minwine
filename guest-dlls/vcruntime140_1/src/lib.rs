@@ -37,6 +37,10 @@ impl Runtime for Vcr1 {
         imports::__std_terminate();
         fast_fail(FAST_FAIL_FATAL_APP_EXIT)
     }
+    fn abort() -> ! {
+        imports::abort();
+        fast_fail(FAST_FAIL_FATAL_APP_EXIT)
+    }
     fn rtl_unwind_ex(
         frame: GuestPtr<StackFrame>,
         target_ip: GuestPtr<Code>,

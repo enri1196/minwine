@@ -70,6 +70,24 @@ pub enum Disposition {
 #[cfg(target_arch = "x86")]
 impl guest_common::ptr::Arg32 for Disposition {}
 
+/// Which code of the program a guarded call runs, by what an exception that
+/// leaves it does (native run C2, D1462). A structured one passes, but out of a
+/// copy constructor.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u32)]
+enum Guards {
+    /// An unwind action: a C++ exception terminates, a current exception by
+    /// then. After any other the thread no longer counts the frame.
+    Action = 1,
+    /// The copy constructor of a `catch (T t)`: any exception aborts.
+    CatchObject,
+    /// The destructor of a caught exception's object: a C++ exception
+    /// terminates as out of an unwind action. On x86 it passes, and the call is
+    /// not guarded.
+    #[cfg(not(target_arch = "x86"))]
+    Exception,
+}
+
 /// `_se_translator_function` (`eh.h`).
 pub type SeTranslator = extern "C" fn(u32, GuestPtr<ExceptionPointers>);
 
@@ -80,6 +98,8 @@ pub trait Runtime: 'static {
     fn block() -> GuestPtr<ThreadExceptionBlock>;
     /// `terminate()`.
     fn terminate() -> !;
+    /// `abort()`.
+    fn abort() -> !;
     /// A `throw;` with nothing to throw again goes on to the next frame, unhandled in
     /// the end, instead of to `terminate` (msvcrt; native run 52106714478, D1418).
     const EMPTY_THROW_PASSES: bool = false;

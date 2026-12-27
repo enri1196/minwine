@@ -8,6 +8,7 @@ use crt::cxxeh;
 use guest_common::field;
 use guest_common::handle::HModule;
 use guest_common::ptr::{GuestPtr, GuestSlice};
+use nt_types::NtStatus;
 use nt_types::abi::ExceptionRecord;
 
 /// `NumberParameters` of a C++ exception: the magic number, the object, its
@@ -62,8 +63,12 @@ impl Raised {
         Some(Throw { object: GuestPtr::new(word(1)), info: GuestPtr::new(word(2)), image: HModule::from_wide(word(3)) })
     }
 
-    pub fn is_cxx(self) -> bool {
-        self.throw().is_some()
+    /// Whether a frame compiled with `/EHs` runs its unwind actions for it: for
+    /// a C++ exception by its code alone, a `longjmp` and the unwind to a catch
+    /// block. The compiler promises nothing about its objects at any other
+    /// exception, and Windows runs none (native runs C1 and C2, D1462).
+    pub(crate) fn unwinds_ehs(self) -> bool {
+        [cxxeh::CXX_CODE, NtStatus::LONGJUMP.to_raw(), NtStatus::UNWIND_CONSOLIDATE.to_raw()].contains(&self.code())
     }
 
     /// The thrown object; `None` for a `throw;`, a structured exception and

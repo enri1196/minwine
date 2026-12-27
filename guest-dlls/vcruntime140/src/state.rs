@@ -82,6 +82,10 @@ impl Runtime for Vcr {
     fn terminate() -> ! {
         terminate()
     }
+    fn abort() -> ! {
+        imports::abort();
+        fast_fail(FAST_FAIL_FATAL_APP_EXIT)
+    }
     #[cfg(target_arch = "x86")]
     fn rtl_unwind(frame: GuestPtr<vcruntime_eh::eh32::Registration>, record: GuestPtr<ExceptionRecord>) {
         imports::RtlUnwind(frame, GuestPtr::null(), record, 0)
@@ -137,10 +141,9 @@ pub extern "C" fn set_unexpected(handler: FnPtr<UnexpectedHandler>) -> FnPtr<Une
 
 /// `int __uncaught_exceptions(void)` (D796): `std::uncaught_exceptions()`,
 /// "the number of uncaught exceptions" (Learn). Counted while a frame's
-/// unwind actions (destructors, cleanup funclets) run for a thrown C++
-/// exception, which is when an exception between its throw and its
-/// handler can run program code (vcruntime-eh `handle`); inferred,
-/// Microsoft's counter is not observed.
+/// unwind actions (destructors, cleanup funclets) run, whatever the exception
+/// (vcruntime-eh `handle`), as Microsoft's does (native runs L1, C1 and C2,
+/// D1462).
 #[unsafe(no_mangle)]
 pub extern "C" fn __uncaught_exceptions() -> i32 {
     state().uncaught().min(i32::MAX as u64) as i32

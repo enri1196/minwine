@@ -35,6 +35,9 @@ impl Runtime for Vcrt {
     fn terminate() -> ! {
         terminate()
     }
+    fn abort() -> ! {
+        crate::utility::abort()
+    }
     const EMPTY_THROW_PASSES: bool = true;
     fn se_translator() -> FnPtr<vcruntime_eh::SeTranslator> {
         FnPtr::new(field!(errno::ptd(), Ptd.se_translator).read())
