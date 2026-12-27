@@ -19,13 +19,37 @@
 //              block ends and when a C++ exception leaves it
 //   child.*    terminate() or not: a structured and a C++ exception out of the
 //              copy constructor of a `catch (T t)`, out of a destructor during a
-//              C++ unwind, out of the exception object's destructor
+//              C++ unwind, out of the exception object's destructor, out of a
+//              noexcept function; a `throw;` of nothing
+//
+// m11_ucrt_eh_probe.cpp and m11_msvcrt_eh_probe.cpp are the same over the
+// exception functions of ucrtbase.dll and of msvcrt.dll, which has no
+// `__current_exception` and says only whether an exception is uncaught.
 
 #include "msvc_abi.h"
 
+#ifndef RUNTIME
+#define RUNTIME "ucrtbase.dll"
+#define SET_TERMINATE "set_terminate"
+#endif
+
 extern "C" {
+#ifdef OF_MSVCRT
+__declspec(dllimport) bool __uncaught_exception(void);
+static int __uncaught_exceptions(void) { return __uncaught_exception(); }
+static void **__current_exception(void) {
+    static void *none;
+    return &none;
+}
+#else
 __declspec(dllimport) int __uncaught_exceptions(void);
 __declspec(dllimport) void **__current_exception(void);
+#endif
+#ifdef OWN_STD_TERMINATE
+// vcruntime140's alone.
+void __std_terminate(void) { ExitProcess(76); }
+int _fltused = 0;
+#endif
 __declspec(dllimport) void __stdcall RaiseException(DWORD, DWORD, DWORD, const __UINTPTR_TYPE__ *);
 __declspec(dllimport) char *__stdcall GetCommandLineA(void);
 __declspec(dllimport) DWORD __stdcall GetModuleFileNameA(HANDLE, char *, DWORD);
@@ -137,15 +161,18 @@ static void all(const char *name, DWORD c) {
 static int in_current, in_uncaught;
 static char mode;
 
+__declspec(noinline) static void out_of_copy() {
+    Local l;
+    if (mode == 'c')
+        RaiseException(RAISED, 0, 0, 0);
+    if (mode == 't')
+        throw Small{2};
+}
+
 struct Obj {
     int v;
     explicit Obj(int x) : v(x) {}
-    Obj(const Obj &o) : v(o.v) {
-        if (mode == 'c')
-            RaiseException(RAISED, 0, 0, 0);
-        if (mode == 't')
-            throw Small{2};
-    }
+    Obj(const Obj &o) : v(o.v) { out_of_copy(); }
     ~Obj() noexcept(false) {
         in_current = *__current_exception() != 0;
         in_uncaught = __uncaught_exceptions();
@@ -198,6 +225,9 @@ __declspec(noinline) static void dropped() {
 
 static void __cdecl on_abort(int) {
     out("abort() called\n");
+    value("abort", "destructors", ran);
+    value("abort", "current", *__current_exception() != 0);
+    value("abort", "uncaught", __uncaught_exceptions());
     ExitProcess(79);
 }
 
@@ -251,6 +281,13 @@ __declspec(noinline) static void out_of_object() {
     }
 }
 
+__declspec(noinline) static void out_of_noexcept() noexcept { go(); }
+
+__declspec(noinline) static void nothing_to_throw() {
+    Local l;
+    throw;
+}
+
 static int filter() {
     out("a filter further out was asked\n");
     return 1;
@@ -258,7 +295,7 @@ static int filter() {
 
 __declspec(noinline) static void child(char which) {
     void (*set_terminate)(void (*)()) =
-        (void (*)(void (*)()))GetProcAddress(LoadLibraryA("ucrtbase.dll"), "set_terminate");
+        (void (*)(void (*)()))GetProcAddress(LoadLibraryA(RUNTIME), SET_TERMINATE);
     // 'C' is 'c' without a handler of ours.
     if (which == 'C')
         which = 'c';
@@ -271,16 +308,21 @@ __declspec(noinline) static void child(char which) {
         ExitProcess(77);
     }
     void(__cdecl * (__cdecl * signal)(int, void(__cdecl *)(int)))(int) =
-        (void(__cdecl * (__cdecl *)(int, void(__cdecl *)(int)))(int))GetProcAddress(LoadLibraryA("ucrtbase.dll"),
+        (void(__cdecl * (__cdecl *)(int, void(__cdecl *)(int)))(int))GetProcAddress(LoadLibraryA(RUNTIME),
                                                                                     "signal");
     // SIGABRT, which abort() raises.
     signal(22, on_abort);
     mode = which;
+    ran = 0;
     __try {
         if (which == 'd')
             out_of_unwind();
         else if (which == 'o')
             out_of_object();
+        else if (which == 'n')
+            out_of_noexcept();
+        else if (which == 'r')
+            nothing_to_throw();
         else
             by_value();
     } __except (filter()) {
@@ -352,6 +394,8 @@ extern "C" void entry() {
     run("child.thrown-from-copy", 't');
     run("child.thrown-in-unwind", 'd');
     run("child.thrown-from-object", 'o');
+    run("child.thrown-from-noexcept", 'n');
+    run("child.nothing-to-throw", 'r');
     out("done\n");
     ExitProcess(0);
 }
