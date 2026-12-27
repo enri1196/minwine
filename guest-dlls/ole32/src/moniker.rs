@@ -972,7 +972,8 @@ implement! {
                 if out.is_null() {
                     return Err(hr::E_INVALIDARG);
                 }
-                out.write(s.data().clsid());
+                let clsid = s.data().clsid();
+                out.write(clsid);
                 OK
             }
         }
@@ -1173,7 +1174,8 @@ implement! {
                 if kind.is_null() {
                     return Err(hr::E_INVALIDARG);
                 }
-                kind.write(s.data().number());
+                let number = s.data().number();
+                kind.write(number);
                 OK
             }
         }
