@@ -2360,6 +2360,11 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   exception pointers, and into a file for overlapped I/O. `StackWalk64` walks other
   threads of a 64-bit program, and ends on a broken stack. Cases
   `m11_dbghelp_edges` and `m11_wow64_dbghelp_edges`.
+- Device information sets that stay as they were made (D1359): a set of
+  `SetupDiGetClassDevs` keeps its monitors and HID collections when one is
+  plugged in or out, a device keeps its number, the enumerator chooses among
+  the devices, and a program can have more than 64 sets. Cases
+  `m11_setupapi_edges` and `m11_wow64_setupapi_edges`.
 - 32-bit programs, the C runtimes (M11, D1150): `ucrtbase.dll`,
   `vcruntime140.dll` and `msvcrt.dll`, the last with the names Visual C++ 6
   programs import. The x86 compilers' `__try` and C++ exceptions, the x87

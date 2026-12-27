@@ -6604,12 +6604,15 @@ hands out:
 - **D3DKMT handles** (gdi32 `d3dkmt.rs`): adapters and devices in one
   table of 64, handle `0x4000_0000 | (slot + 1) << 6`.
 - **Device information sets** (setupapi, image base
-  `0x3FF8_2C00_0000`, ntdll's `NtOpenKey` its one import since D825):
-  up to 64 live, each the address of its marker in the DLL. A set of the
+  `0x3FF8_2C00_0000`; it imports ntdll only): an `HDEVINFO` is the set's
+  place plus 1, up to 65,535, and above bit 16 a count from 1 of the sets
+  that were there (D1359). A set of the
   monitor interface class, the monitor setup class or all classes holds
-  the monitors (D825); any other set is empty. In
+  the monitors there were when it was made (D825); HID collections: D942;
+  any other set is empty. In
   `SP_DEVICE_INTERFACE_DATA.Reserved` and `SP_DEVINFO_DATA.DevInst` a
-  monitor is its index in operation 118's order plus 1.
+  monitor is a number from 1, in the order the monitors were first listed
+  (operation 118's at first), which it keeps while the process runs.
 
 ## Monitor devices and adapter LUIDs (D825)
 
@@ -7178,11 +7181,14 @@ the gate directly, as winhttp does with `MinwineHttp`.
   <hex bytes>` (appended), `feature <hex bytes>` (a feature report, its
   ID first), `input <hex bytes>` (queued for each open), `string <index>
   <text>` and `unplug` (the device is gone once its queue is read). A bad
-  line is logged as `hid-test FAIL script: line N: ...`.
+  line is logged as `hid-test FAIL script: line N: ...`. The file is read
+  again whenever the devices are listed, so that a test plugs them in and out;
+  one that is then bad changes nothing (D1359).
 - **setupapi.dll** lists the collections as `GUID_DEVINTERFACE_HID`
   interfaces and `GUID_DEVCLASS_HIDCLASS` (`{745a17a0-74d3-11d0-b6fe-00a0c90f57da}`)
   devices, and after the monitors under `DIGCF_ALLCLASSES`; their device
-  node numbers start at `0x20000`. `CM_Get_Device_IDW` gives their
+  node numbers start at `0x20000`, one for each collection seen while the
+  process runs (D1359). `CM_Get_Device_IDW` gives their
   instance ids.
 
 

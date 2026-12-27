@@ -24,11 +24,12 @@
 //!   ([`Twins`]).
 //!
 //! The scripted device ([`Scripted`], D944) replaces the host's devices for
-//! tests.
+//! tests; its file ([`ScriptFile`]) may change while they run (D1359).
 
 use std::fs::File;
 use std::io::{self, Read, Write};
 use std::os::unix::net::UnixDatagram;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -328,6 +329,40 @@ impl Backend for Scripted {
             gone: AtomicBool::new(s.unplug),
         };
         Ok((File::from(std::os::fd::OwnedFd::from(ours)), Box::new(port)))
+    }
+}
+
+/// The file of a script, read again whenever the devices are listed, so that a
+/// test plugs and unplugs by changing it (D1359). One that cannot be read or
+/// parsed then changes nothing.
+#[derive(Debug)]
+pub struct ScriptFile {
+    path: PathBuf,
+    last: Mutex<Scripted>,
+}
+
+impl ScriptFile {
+    pub fn open(path: PathBuf) -> Result<Self, String> {
+        let first = Self::read(&path)?;
+        Ok(ScriptFile { path, last: Mutex::new(first) })
+    }
+
+    fn read(path: &std::path::Path) -> Result<Scripted, String> {
+        Scripted::parse(&std::fs::read_to_string(path).map_err(|e| e.to_string())?)
+    }
+}
+
+impl Backend for ScriptFile {
+    fn devices(&self) -> Vec<Device> {
+        let mut last = lock(&self.last);
+        if let Ok(now) = Self::read(&self.path) {
+            *last = now;
+        }
+        last.devices()
+    }
+
+    fn open(&self, d: &Device, read: bool, write: bool) -> io::Result<(File, Box<dyn Port>)> {
+        lock(&self.last).open(d, read, write)
     }
 }
 
