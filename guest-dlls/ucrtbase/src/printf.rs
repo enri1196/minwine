@@ -9,9 +9,12 @@
 //! twin over the same core (D154, D888, D890).
 
 use core::sync::atomic::Ordering;
+use guest_common::ptr::GuestPtr;
 use nt_types::Ptr;
 
 use crt::printf::{self, Config, Out};
+use crt_text::locale::LocalePtr;
+use crt_text::unit::Unit;
 // The cores this DLL shares with msvcrt.dll (D1322).
 pub(crate) use crt_text::printf::*;
 
@@ -88,20 +91,20 @@ twin! {
     /// `int __stdio_common_vfprintf(unsigned __int64 options, FILE *stream,
     /// const char *format, _locale_t locale, va_list args)`
     __stdio_common_vfprintf, _o___stdio_common_vfprintf =>
-        vfprintf_in(options: u64, file: Ptr, format: Ptr, _locale: Ptr, va: Ptr) -> i32
+        vfprintf_in(options: u64, file: Ptr, format: GuestPtr<u8>, _locale: LocalePtr, va: VaPtr) -> i32
 }
 
-fn vfprintf_in(st: State, options: u64, file: u64, format: u64, _locale: u64, va: u64) -> i32 {
+fn vfprintf_in(st: State, options: u64, file: u64, format: GuestPtr<u8>, _locale: LocalePtr, va: VaPtr) -> i32 {
     vfprintf_with(st, file, format, va, &config(options))
 }
 
-fn vfprintf_with(st: State, file: u64, format: u64, va: u64, cfg: &Config) -> i32 {
-    if file == 0 || format == 0 {
+fn vfprintf_with(st: State, file: u64, format: GuestPtr<u8>, va: VaPtr, cfg: &Config) -> i32 {
+    if file == 0 || format.is_null() {
         return invalid::fail_in(st, -1);
     }
     stdio::write_with_in(st, file, -1, |s| {
         let failed = s.failed();
-        let r = printf::format::<u8, _, _>(format, &mut GuestEnv::new_in(st, va), &mut StreamOut { s, st }, cfg);
+        let r = printf::format::<u8, _, _>(format.addr(), &mut GuestEnv::new_in(st, va), &mut StreamOut { s, st }, cfg);
         let n = to_result(st, r);
         if n >= 0 && s.failed() && !failed { -1 } else { n }
     })
@@ -111,21 +114,21 @@ twin! {
     /// `int __stdio_common_vfwprintf(unsigned __int64 options, FILE *stream,
     /// const wchar_t *format, _locale_t locale, va_list args)`
     __stdio_common_vfwprintf, _o___stdio_common_vfwprintf =>
-        vfwprintf_in(options: u64, file: Ptr, format: Ptr, _locale: Ptr, va: Ptr) -> i32
+        vfwprintf_in(options: u64, file: Ptr, format: GuestPtr<u16>, _locale: LocalePtr, va: VaPtr) -> i32
 }
 
-fn vfwprintf_in(st: State, options: u64, file: u64, format: u64, _locale: u64, va: u64) -> i32 {
+fn vfwprintf_in(st: State, options: u64, file: u64, format: GuestPtr<u16>, _locale: LocalePtr, va: VaPtr) -> i32 {
     vfwprintf_with(st, file, format, va, &config(options))
 }
 
-fn vfwprintf_with(st: State, file: u64, format: u64, va: u64, cfg: &Config) -> i32 {
-    if file == 0 || format == 0 {
+fn vfwprintf_with(st: State, file: u64, format: GuestPtr<u16>, va: VaPtr, cfg: &Config) -> i32 {
+    if file == 0 || format.is_null() {
         return invalid::fail_in(st, -1);
     }
     stdio::write_with_in(st, file, -1, |s| {
         let failed = s.failed();
         let mut out = WideStreamOut { s, st, unmappable: false };
-        let r = printf::format::<u16, _, _>(format, &mut GuestEnv::new_in(st, va), &mut out, cfg);
+        let r = printf::format::<u16, _, _>(format.addr(), &mut GuestEnv::new_in(st, va), &mut out, cfg);
         if out.unmappable {
             errno::set_in(st, EILSEQ);
             return -1;
@@ -135,53 +138,61 @@ fn vfwprintf_with(st: State, file: u64, format: u64, va: u64, cfg: &Config) -> i
     })
 }
 
-fn vsprintf_in(st: State, options: u64, buf: u64, count: u64, format: u64, _locale: u64, va: u64) -> i32 {
-    common_vsprintf_with::<u8>(st, &config(options), buf, count, format, va)
+fn vsprintf_in<U: Unit>(
+    st: State,
+    options: u64,
+    buf: GuestPtr<U>,
+    count: usize,
+    format: GuestPtr<U>,
+    _locale: LocalePtr,
+    va: VaPtr,
+) -> i32 {
+    common_vsprintf_with(st, &config(options), buf, count, format, va)
 }
 
 twin! {
     /// `int __stdio_common_vsprintf(unsigned __int64 options, char *buffer,
     /// size_t count, const char *format, _locale_t locale, va_list args)`
     __stdio_common_vsprintf, _o___stdio_common_vsprintf =>
-        vsprintf_in(options: u64, buf: Ptr, count: Ptr, format: Ptr, _locale: Ptr, va: Ptr) -> i32
-}
-
-fn vswprintf_in(st: State, options: u64, buf: u64, count: u64, format: u64, _locale: u64, va: u64) -> i32 {
-    common_vsprintf_with::<u16>(st, &config(options), buf, count, format, va)
+        vsprintf_in(options: u64, buf: GuestPtr<u8>, count: usize, format: GuestPtr<u8>, _locale: LocalePtr, va: VaPtr) -> i32
 }
 
 twin! {
     /// `int __stdio_common_vswprintf(unsigned __int64 options, wchar_t *buffer,
     /// size_t count, const wchar_t *format, _locale_t locale, va_list args)`
     __stdio_common_vswprintf, _o___stdio_common_vswprintf =>
-        vswprintf_in(options: u64, buf: Ptr, count: Ptr, format: Ptr, _locale: Ptr, va: Ptr) -> i32
+        vsprintf_in(options: u64, buf: GuestPtr<u16>, count: usize, format: GuestPtr<u16>, _locale: LocalePtr, va: VaPtr) -> i32
 }
 
-fn vsprintf_s_in(st: State, options: u64, buf: u64, count: u64, format: u64, _locale: u64, va: u64) -> i32 {
-    common_vsprintf_s::<u8>(st, &config(options), buf, count, format, va)
+fn vsprintf_s_in<U: Unit>(
+    st: State,
+    options: u64,
+    buf: GuestPtr<U>,
+    count: usize,
+    format: GuestPtr<U>,
+    _locale: LocalePtr,
+    va: VaPtr,
+) -> i32 {
+    common_vsprintf_s(st, &config(options), buf, count, format, va)
 }
 
 twin! {
     /// `int __stdio_common_vsprintf_s(unsigned __int64 options, char *buffer,
     /// size_t count, const char *format, _locale_t locale, va_list args)`
     __stdio_common_vsprintf_s, _o___stdio_common_vsprintf_s =>
-        vsprintf_s_in(options: u64, buf: Ptr, count: Ptr, format: Ptr, _locale: Ptr, va: Ptr) -> i32
-}
-
-fn vswprintf_s_in(st: State, options: u64, buf: u64, count: u64, format: u64, _locale: u64, va: u64) -> i32 {
-    common_vsprintf_s::<u16>(st, &config(options), buf, count, format, va)
+        vsprintf_s_in(options: u64, buf: GuestPtr<u8>, count: usize, format: GuestPtr<u8>, _locale: LocalePtr, va: VaPtr) -> i32
 }
 
 twin! {
     /// `int __stdio_common_vswprintf_s(unsigned __int64 options, wchar_t *buffer,
     /// size_t count, const wchar_t *format, _locale_t locale, va_list args)`
     __stdio_common_vswprintf_s, _o___stdio_common_vswprintf_s =>
-        vswprintf_s_in(options: u64, buf: Ptr, count: Ptr, format: Ptr, _locale: Ptr, va: Ptr) -> i32
+        vsprintf_s_in(options: u64, buf: GuestPtr<u16>, count: usize, format: GuestPtr<u16>, _locale: LocalePtr, va: VaPtr) -> i32
 }
 
 // ------------------------------------------------ positional and secure forms (D182)
 
-fn vfprintf_p_in(st: State, options: u64, file: u64, format: u64, _locale: u64, va: u64) -> i32 {
+fn vfprintf_p_in(st: State, options: u64, file: u64, format: GuestPtr<u8>, _locale: LocalePtr, va: VaPtr) -> i32 {
     vfprintf_with(st, file, format, va, &config_p(options))
 }
 
@@ -189,10 +200,10 @@ twin! {
     /// `int __stdio_common_vfprintf_p(options, FILE *stream, const char *format,
     /// _locale_t locale, va_list args)`: `%n$` and `*n$` positions.
     __stdio_common_vfprintf_p, _o___stdio_common_vfprintf_p =>
-        vfprintf_p_in(options: u64, file: Ptr, format: Ptr, _locale: Ptr, va: Ptr) -> i32
+        vfprintf_p_in(options: u64, file: Ptr, format: GuestPtr<u8>, _locale: LocalePtr, va: VaPtr) -> i32
 }
 
-fn vfwprintf_p_in(st: State, options: u64, file: u64, format: u64, _locale: u64, va: u64) -> i32 {
+fn vfwprintf_p_in(st: State, options: u64, file: u64, format: GuestPtr<u16>, _locale: LocalePtr, va: VaPtr) -> i32 {
     vfwprintf_with(st, file, format, va, &config_p(options))
 }
 
@@ -200,11 +211,19 @@ twin! {
     /// `int __stdio_common_vfwprintf_p(options, FILE *stream, const wchar_t *format,
     /// _locale_t locale, va_list args)`
     __stdio_common_vfwprintf_p, _o___stdio_common_vfwprintf_p =>
-        vfwprintf_p_in(options: u64, file: Ptr, format: Ptr, _locale: Ptr, va: Ptr) -> i32
+        vfwprintf_p_in(options: u64, file: Ptr, format: GuestPtr<u16>, _locale: LocalePtr, va: VaPtr) -> i32
 }
 
-fn vsprintf_p_in(st: State, options: u64, buf: u64, count: u64, format: u64, _locale: u64, va: u64) -> i32 {
-    common_vsprintf_with::<u8>(st, &config_p(options), buf, count, format, va)
+fn vsprintf_p_in<U: Unit>(
+    st: State,
+    options: u64,
+    buf: GuestPtr<U>,
+    count: usize,
+    format: GuestPtr<U>,
+    _locale: LocalePtr,
+    va: VaPtr,
+) -> i32 {
+    common_vsprintf_with(st, &config_p(options), buf, count, format, va)
 }
 
 twin! {
@@ -212,18 +231,14 @@ twin! {
     /// const char *format, _locale_t locale, va_list args)`: the buffer rules
     /// of `__stdio_common_vsprintf`, with positions.
     __stdio_common_vsprintf_p, _o___stdio_common_vsprintf_p =>
-        vsprintf_p_in(options: u64, buf: Ptr, count: Ptr, format: Ptr, _locale: Ptr, va: Ptr) -> i32
-}
-
-fn vswprintf_p_in(st: State, options: u64, buf: u64, count: u64, format: u64, _locale: u64, va: u64) -> i32 {
-    common_vsprintf_with::<u16>(st, &config_p(options), buf, count, format, va)
+        vsprintf_p_in(options: u64, buf: GuestPtr<u8>, count: usize, format: GuestPtr<u8>, _locale: LocalePtr, va: VaPtr) -> i32
 }
 
 twin! {
     /// `int __stdio_common_vswprintf_p(options, wchar_t *buffer, size_t count,
     /// const wchar_t *format, _locale_t locale, va_list args)`
     __stdio_common_vswprintf_p, _o___stdio_common_vswprintf_p =>
-        vswprintf_p_in(options: u64, buf: Ptr, count: Ptr, format: Ptr, _locale: Ptr, va: Ptr) -> i32
+        vsprintf_p_in(options: u64, buf: GuestPtr<u16>, count: usize, format: GuestPtr<u16>, _locale: LocalePtr, va: VaPtr) -> i32
 }
 
 twin! {
@@ -232,45 +247,40 @@ twin! {
     /// for valid specifications (handler, -1, `EINVAL`), which the engine
     /// already does for every UCRT printf; positions are not accepted.
     __stdio_common_vfprintf_s, _o___stdio_common_vfprintf_s =>
-        vfprintf_in(options: u64, file: Ptr, format: Ptr, _locale: Ptr, va: Ptr) -> i32
+        vfprintf_in(options: u64, file: Ptr, format: GuestPtr<u8>, _locale: LocalePtr, va: VaPtr) -> i32
 }
 
 twin! {
     /// `int __stdio_common_vfwprintf_s(options, FILE *stream, const wchar_t *format,
     /// _locale_t locale, va_list args)`
     __stdio_common_vfwprintf_s, _o___stdio_common_vfwprintf_s =>
-        vfwprintf_in(options: u64, file: Ptr, format: Ptr, _locale: Ptr, va: Ptr) -> i32
+        vfwprintf_in(options: u64, file: Ptr, format: GuestPtr<u16>, _locale: LocalePtr, va: VaPtr) -> i32
 }
 
 #[allow(clippy::too_many_arguments)]
-fn vsnprintf_s_in(st: State, options: u64, buf: u64, size: u64, count: u64, format: u64, _locale: u64, va: u64) -> i32 {
-    common_vsnprintf_s::<u8>(st, &config(options), buf, size, count, format, va)
+fn vsnprintf_s_in<U: Unit>(
+    st: State,
+    options: u64,
+    buf: GuestPtr<U>,
+    size: usize,
+    count: usize,
+    format: GuestPtr<U>,
+    _locale: LocalePtr,
+    va: VaPtr,
+) -> i32 {
+    common_vsnprintf_s(st, &config(options), buf, size, count, format, va)
 }
 
 twin! {
     /// `int __stdio_common_vsnprintf_s(options, char *buffer, size_t size,
     /// size_t count, const char *format, _locale_t locale, va_list args)`
     __stdio_common_vsnprintf_s, _o___stdio_common_vsnprintf_s =>
-        vsnprintf_s_in(options: u64, buf: Ptr, size: Ptr, count: Ptr, format: Ptr, _locale: Ptr, va: Ptr) -> i32
-}
-
-#[allow(clippy::too_many_arguments)]
-fn vsnwprintf_s_in(
-    st: State,
-    options: u64,
-    buf: u64,
-    size: u64,
-    count: u64,
-    format: u64,
-    _locale: u64,
-    va: u64,
-) -> i32 {
-    common_vsnprintf_s::<u16>(st, &config(options), buf, size, count, format, va)
+        vsnprintf_s_in(options: u64, buf: GuestPtr<u8>, size: usize, count: usize, format: GuestPtr<u8>, _locale: LocalePtr, va: VaPtr) -> i32
 }
 
 twin! {
     /// `int __stdio_common_vsnwprintf_s(options, wchar_t *buffer, size_t size,
     /// size_t count, const wchar_t *format, _locale_t locale, va_list args)`
     __stdio_common_vsnwprintf_s, _o___stdio_common_vsnwprintf_s =>
-        vsnwprintf_s_in(options: u64, buf: Ptr, size: Ptr, count: Ptr, format: Ptr, _locale: Ptr, va: Ptr) -> i32
+        vsnprintf_s_in(options: u64, buf: GuestPtr<u16>, size: usize, count: usize, format: GuestPtr<u16>, _locale: LocalePtr, va: VaPtr) -> i32
 }

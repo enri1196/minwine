@@ -1,0 +1,11 @@
+ucrtbase.dll loaded yes
+vcruntime140.dll not loaded yet yes
+vcruntime140.dll loaded yes
+main thread asked yes
+vcruntime140.dll freed yes
+a thread that used it ended after that yes
+loaded and freed 64 times yes
+no fiber-local slot is lost yes
+loaded once more yes
+and it works in a new thread yes
+done

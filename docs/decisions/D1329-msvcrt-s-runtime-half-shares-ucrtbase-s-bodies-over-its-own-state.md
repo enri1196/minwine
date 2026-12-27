@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-25
 - **Milestone:** M11
-- **Amended by:** D1418
+- **Amended by:** D1418, D1461
 - **Superseded by:** —
 
 msvcrt.dll exports 259 of the 268 functions and variables of its mathematics,

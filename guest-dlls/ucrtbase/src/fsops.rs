@@ -7,21 +7,22 @@
 //! and descriptor functions have `_o_` twins over the same cores, which
 //! report in the OS CRT state (D154, D887).
 
-use crt::abi::Stat64;
-use guest_common::ptr::{self};
-use nt_types::{Ptr, SPtr};
+use crt::abi::{
+    Diskfree, Finddata32, Finddata32i64, Finddata64, Finddata64i32, Stat64, Wfinddata32, Wfinddata32i64, Wfinddata64,
+    Wfinddata64i32,
+};
+use guest_common::ptr::{self, GuestPtr};
+use nt_types::Ptr;
 
 use crate::errno::{self, EACCES, EBADF, State};
-use crate::files::stat_wide;
+use crate::files::{stat_wide, with_wide_in};
 use crate::imports::{
     CreateDirectoryW, DuplicateHandle, GetCurrentProcess, GetFileAttributesW, GetLastError, GetLogicalDrives, LockFile,
     RemoveDirectoryW, SetCurrentDirectoryW, SetFileAttributesW, SetLastError, Sleep, UnlockFile,
 };
 use crate::{invalid, lowio};
-use crt_text::findfile::{Layout, find_first, find_next, findclose_in};
-use crt_text::names::{
-    chdrive_in, getcwd_in, getdcwd_in, getdiskfree_in, getdrive_in, os, wgetcwd_in, wgetdcwd_in, with_wide_in,
-};
+use crt_text::findfile::{SearchHandle, find_first, find_next, findclose_in};
+use crt_text::names::{chdrive_in, getcwd_in, getdcwd_in, getdiskfree_in, getdrive_in, os};
 use crt_text::stat::{store_stat32, store_stat32i64, store_stat64i32};
 
 const ENOTEMPTY: i32 = 41;
@@ -140,7 +141,7 @@ twin! {
 twin! {
     /// `unsigned _getdiskfree(unsigned drive, struct _diskfree_t *driveinfo)`:
     /// see [`getdiskfree_in`].
-    _getdiskfree, _o__getdiskfree => getdiskfree_in(drive: u32, out: Ptr) -> u32
+    _getdiskfree, _o__getdiskfree => getdiskfree_in(drive: u32, out: GuestPtr<Diskfree>) -> u32
 }
 
 /// `unsigned long _getdrives(void)` (D893): `GetLogicalDrives`, A: in bit
@@ -186,26 +187,26 @@ twin! {
 }
 
 twin! {
-    /// `wchar_t *_wgetcwd(wchar_t *buffer, int maxlen)`: see [`wgetcwd_in`].
-    _wgetcwd, _o__wgetcwd => wgetcwd_in(buffer: Ptr, maxlen: i32) -> u64
+    /// `wchar_t *_wgetcwd(wchar_t *buffer, int maxlen)`: see [`getcwd_in`].
+    _wgetcwd, _o__wgetcwd => getcwd_in(buffer: GuestPtr<u16>, maxlen: i32) -> GuestPtr<u16>
 }
 
 twin! {
     /// `char *_getcwd(char *buffer, int maxlen)`: see [`getcwd_in`]; the twin
     /// converts in the OS locale.
-    _getcwd, _o__getcwd => getcwd_in(buffer: Ptr, maxlen: i32) -> u64
+    _getcwd, _o__getcwd => getcwd_in(buffer: GuestPtr<u8>, maxlen: i32) -> GuestPtr<u8>
 }
 
 twin! {
     /// `char *_getdcwd(int drive, char *buffer, int maxlen)`: see
     /// [`getdcwd_in`]; the twin converts in the OS locale.
-    _getdcwd, _o__getdcwd => getdcwd_in(drive: i32, buffer: Ptr, maxlen: i32) -> u64
+    _getdcwd, _o__getdcwd => getdcwd_in(drive: i32, buffer: GuestPtr<u8>, maxlen: i32) -> GuestPtr<u8>
 }
 
 twin! {
     /// `wchar_t *_wgetdcwd(int drive, wchar_t *buffer, int maxlen)`: see
-    /// [`wgetdcwd_in`].
-    _wgetdcwd, _o__wgetdcwd => wgetdcwd_in(drive: i32, buffer: Ptr, maxlen: i32) -> u64
+    /// [`getdcwd_in`].
+    _wgetdcwd, _o__wgetdcwd => getdcwd_in(drive: i32, buffer: GuestPtr<u16>, maxlen: i32) -> GuestPtr<u16>
 }
 
 twin! {
@@ -227,7 +228,7 @@ fn stat64i32_wide(st: State, w: u64, buffer: u64) -> i32 {
     if stat_wide(st, w, ptr::addr_of(&mut full)) != 0 {
         return -1;
     }
-    store_stat64i32(st, &full, buffer)
+    store_stat64i32(st, &full, GuestPtr::new(buffer))
 }
 
 /// `_stat64i32` and `_stat32i64` (D892): the narrow name converted as every
@@ -257,7 +258,7 @@ fn stat32i64_in(st: State, path: u64, buffer: u64) -> i32 {
     }
     // A time that does not fit in 32 bits is -1 (D892, inferred: the same
     // "no time" value `_findfirst` gives).
-    store_stat32i64(st, &full, buffer)
+    store_stat32i64(st, &full, GuestPtr::new(buffer))
 }
 
 /// `_wstat32i64` (D893): `_wstat64` with 32-bit times.
@@ -269,7 +270,7 @@ fn wstat32i64_in(st: State, path: u64, buffer: u64) -> i32 {
     if stat_wide(st, path, ptr::addr_of(&mut full)) != 0 {
         return -1;
     }
-    store_stat32i64(st, &full, buffer)
+    store_stat32i64(st, &full, GuestPtr::new(buffer))
 }
 
 twin! {
@@ -289,7 +290,7 @@ fn stat32_in(st: State, path: u64, buffer: u64) -> i32 {
     if with_wide_in(st, path, -1, |w| stat_wide(st, w, ptr::addr_of(&mut full))) != 0 {
         return -1;
     }
-    store_stat32(st, &full, buffer)
+    store_stat32(st, &full, GuestPtr::new(buffer))
 }
 
 twin! {
@@ -306,7 +307,7 @@ fn wstat32_in(st: State, path: u64, buffer: u64) -> i32 {
     if stat_wide(st, path, ptr::addr_of(&mut full)) != 0 {
         return -1;
     }
-    store_stat32(st, &full, buffer)
+    store_stat32(st, &full, GuestPtr::new(buffer))
 }
 
 twin! {
@@ -324,102 +325,37 @@ twin! {
 
 // ------------------------------------------------------------- searches
 
-fn findfirst64i32_in(st: State, spec: u64, out: u64) -> i64 {
-    find_first(st, spec, out, Layout::F64i32)
-}
-
-twin! {
-    /// `intptr_t _findfirst64i32(const char *filespec, struct _finddata64i32_t *fileinfo)`:
-    /// the twin converts the pattern and the names in the OS locale (D890).
-    _findfirst64i32, _o__findfirst64i32 => findfirst64i32_in(spec: Ptr, out: Ptr) -> i64
-}
-
-fn findnext64i32_in(st: State, handle: u64, out: u64) -> i32 {
-    find_next(st, handle, out, Layout::F64i32)
-}
-
-twin! {
-    /// `int _findnext64i32(intptr_t handle, struct _finddata64i32_t *fileinfo)`
-    _findnext64i32, _o__findnext64i32 => findnext64i32_in(handle: SPtr, out: Ptr) -> i32
-}
-
-/// The other `_findfirst*`/`_findnext*` pairs (D893): [`find_first`] and
-/// [`find_next`] over their layout (Learn "_findfirst, ...": 32-bit or
-/// 64-bit times and size, narrow or wide names). The narrow twins convert
-/// in the OS locale (D890), the wide ones report in the OS state.
+/// The `_findfirst*`/`_findnext*` pairs (D182, D893): [`find_first`] and
+/// [`find_next`] over their structure (Learn "_findfirst, ...": 32-bit or
+/// 64-bit times and size, narrow or wide names). The narrow twins convert the
+/// pattern and the names in the OS locale (D890), the wide ones report in the
+/// OS state.
 macro_rules! find_pair {
-    ($first:ident, $o_first:ident, $first_in:ident, $next:ident, $o_next:ident, $next_in:ident, $layout:expr) => {
-        fn $first_in(st: State, spec: u64, out: u64) -> i64 {
-            find_first(st, spec, out, $layout)
-        }
-
+    ($first:ident, $o_first:ident, $next:ident, $o_next:ident, $unit:ty, $data:ty) => {
         twin! {
             #[doc = concat!("`intptr_t ", stringify!($first), "(filespec, fileinfo)`: see [`find_first`].")]
-            $first, $o_first => $first_in(spec: Ptr, out: Ptr) -> i64
-        }
-
-        fn $next_in(st: State, handle: u64, out: u64) -> i32 {
-            find_next(st, handle, out, $layout)
+            $first, $o_first => find_first(spec: GuestPtr<$unit>, out: GuestPtr<$data>) -> SearchHandle
         }
 
         twin! {
             #[doc = concat!("`int ", stringify!($next), "(handle, fileinfo)`: see [`find_next`].")]
-            $next, $o_next => $next_in(handle: SPtr, out: Ptr) -> i32
+            $next, $o_next => find_next(handle: SearchHandle, out: GuestPtr<$data>) -> i32
         }
     };
 }
 
-find_pair!(_findfirst32, _o__findfirst32, findfirst32_in, _findnext32, _o__findnext32, findnext32_in, Layout::F32);
-find_pair!(
-    _findfirst32i64,
-    _o__findfirst32i64,
-    findfirst32i64_in,
-    _findnext32i64,
-    _o__findnext32i64,
-    findnext32i64_in,
-    Layout::F32i64
-);
-find_pair!(_findfirst64, _o__findfirst64, findfirst64_in, _findnext64, _o__findnext64, findnext64_in, Layout::F64);
-find_pair!(
-    _wfindfirst32,
-    _o__wfindfirst32,
-    wfindfirst32_in,
-    _wfindnext32,
-    _o__wfindnext32,
-    wfindnext32_in,
-    Layout::W32
-);
-find_pair!(
-    _wfindfirst32i64,
-    _o__wfindfirst32i64,
-    wfindfirst32i64_in,
-    _wfindnext32i64,
-    _o__wfindnext32i64,
-    wfindnext32i64_in,
-    Layout::W32i64
-);
-find_pair!(
-    _wfindfirst64,
-    _o__wfindfirst64,
-    wfindfirst64_in,
-    _wfindnext64,
-    _o__wfindnext64,
-    wfindnext64_in,
-    Layout::W64
-);
-find_pair!(
-    _wfindfirst64i32,
-    _o__wfindfirst64i32,
-    wfindfirst64i32_in,
-    _wfindnext64i32,
-    _o__wfindnext64i32,
-    wfindnext64i32_in,
-    Layout::W64i32
-);
+find_pair!(_findfirst64i32, _o__findfirst64i32, _findnext64i32, _o__findnext64i32, u8, Finddata64i32);
+find_pair!(_findfirst32, _o__findfirst32, _findnext32, _o__findnext32, u8, Finddata32);
+find_pair!(_findfirst32i64, _o__findfirst32i64, _findnext32i64, _o__findnext32i64, u8, Finddata32i64);
+find_pair!(_findfirst64, _o__findfirst64, _findnext64, _o__findnext64, u8, Finddata64);
+find_pair!(_wfindfirst32, _o__wfindfirst32, _wfindnext32, _o__wfindnext32, u16, Wfinddata32);
+find_pair!(_wfindfirst32i64, _o__wfindfirst32i64, _wfindnext32i64, _o__wfindnext32i64, u16, Wfinddata32i64);
+find_pair!(_wfindfirst64, _o__wfindfirst64, _wfindnext64, _o__wfindnext64, u16, Wfinddata64);
+find_pair!(_wfindfirst64i32, _o__wfindfirst64i32, _wfindnext64i32, _o__wfindnext64i32, u16, Wfinddata64i32);
 
 twin! {
     /// `int _findclose(intptr_t handle)`: `ENOENT` when it is no search.
-    _findclose, _o__findclose => findclose_in(handle: SPtr) -> i32
+    _findclose, _o__findclose => findclose_in(handle: SearchHandle) -> i32
 }
 
 // ------------------------------------------------------------- descriptors

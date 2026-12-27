@@ -1,0 +1,8 @@
+; msvcrt's own C++ exception functions for m11_msvcrt_eh_probe.cpp (D1462).
+LIBRARY msvcrt.dll
+EXPORTS
+__CxxFrameHandler3
+_CxxThrowException
+__uncaught_exception
+memcpy
+memset

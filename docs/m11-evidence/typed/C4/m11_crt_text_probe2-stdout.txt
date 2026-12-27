@@ -1,0 +1,475 @@
+ucrtbase.dll late.loaded before=0
+ucrtbase.dll late.getenv of an earlier one=1
+ucrtbase.dll late.getenv of a later one=0
+ucrtbase.dll module.thread made=1
+ucrtbase.dll module.loaded while it runs=1
+ucrtbase.dll module.loaded after it=1
+ucrtbase.dll signal 2 given 2 returns 1000 errno 77 handler 0
+ucrtbase.dll signal 2 given 3 returns -1 errno 22 handler 0
+ucrtbase.dll signal 2 given 4 returns -1 errno 22 handler 0
+ucrtbase.dll signal 2 given 5 returns 1000 errno 77 handler 0
+ucrtbase.dll signal at the end=5
+ucrtbase.dll signal 4 given 2 returns 1000 errno 77 handler 0
+ucrtbase.dll signal 4 given 3 returns -1 errno 22 handler 0
+ucrtbase.dll signal 4 given 4 returns -1 errno 22 handler 0
+ucrtbase.dll signal 4 given 5 returns 1000 errno 77 handler 0
+ucrtbase.dll signal at the end=5
+ucrtbase.dll signal 8 given 2 returns 1000 errno 77 handler 0
+ucrtbase.dll signal 8 given 3 returns -1 errno 22 handler 0
+ucrtbase.dll signal 8 given 4 returns -1 errno 22 handler 0
+ucrtbase.dll signal 8 given 5 returns 1000 errno 77 handler 0
+ucrtbase.dll signal at the end=5
+ucrtbase.dll signal 11 given 2 returns 1000 errno 77 handler 0
+ucrtbase.dll signal 11 given 3 returns -1 errno 22 handler 0
+ucrtbase.dll signal 11 given 4 returns -1 errno 22 handler 0
+ucrtbase.dll signal 11 given 5 returns 1000 errno 77 handler 0
+ucrtbase.dll signal at the end=5
+ucrtbase.dll signal 15 given 2 returns 1000 errno 77 handler 0
+ucrtbase.dll signal 15 given 3 returns -1 errno 22 handler 0
+ucrtbase.dll signal 15 given 4 returns -1 errno 22 handler 0
+ucrtbase.dll signal 15 given 5 returns 1000 errno 77 handler 0
+ucrtbase.dll signal at the end=5
+ucrtbase.dll signal 21 given 2 returns 1000 errno 77 handler 0
+ucrtbase.dll signal 21 given 3 returns -1 errno 22 handler 0
+ucrtbase.dll signal 21 given 4 returns -1 errno 22 handler 0
+ucrtbase.dll signal 21 given 5 returns 1000 errno 77 handler 0
+ucrtbase.dll signal at the end=5
+ucrtbase.dll signal 22 given 2 returns 1000 errno 77 handler 0
+ucrtbase.dll signal 22 given 3 returns -1 errno 22 handler 0
+ucrtbase.dll signal 22 given 4 returns -1 errno 22 handler 0
+ucrtbase.dll signal 22 given 5 returns 1000 errno 77 handler 0
+ucrtbase.dll signal at the end=5
+ucrtbase.dll signal 6 given 2 returns 1000 errno 77 handler 0
+ucrtbase.dll signal 6 given 3 returns -1 errno 22 handler 0
+ucrtbase.dll signal 6 given 4 returns -1 errno 22 handler 0
+ucrtbase.dll signal 6 given 5 returns 1000 errno 77 handler 0
+ucrtbase.dll signal at the end=5
+ucrtbase.dll signal 99 given 2 returns -1 errno 22 handler 0
+ucrtbase.dll signal 99 given 3 returns -1 errno 22 handler 0
+ucrtbase.dll signal 99 given 4 returns -1 errno 22 handler 0
+ucrtbase.dll signal 99 given 5 returns -1 errno 22 handler 0
+ucrtbase.dll signal at the end=-1
+ucrtbase.dll character=97
+ucrtbase.dll   buffer=0
+ucrtbase.dll   size=0
+ucrtbase.dll   wcrtomb_s=0
+ucrtbase.dll   wcrtomb_s count=1
+ucrtbase.dll   wcrtomb_s first=122
+ucrtbase.dll   wcrtomb_s errno=77
+ucrtbase.dll   wcrtomb_s handler=0
+ucrtbase.dll   wctomb_s=0
+ucrtbase.dll   wctomb_s count=1
+ucrtbase.dll   wctomb_s first=122
+ucrtbase.dll   wctomb_s errno=77
+ucrtbase.dll   wctomb_s handler=0
+ucrtbase.dll character=19968
+ucrtbase.dll   buffer=0
+ucrtbase.dll   size=0
+ucrtbase.dll   wcrtomb_s=42
+ucrtbase.dll   wcrtomb_s count=-1
+ucrtbase.dll   wcrtomb_s first=122
+ucrtbase.dll   wcrtomb_s errno=42
+ucrtbase.dll   wcrtomb_s handler=0
+ucrtbase.dll   wctomb_s=42
+ucrtbase.dll   wctomb_s count=-1
+ucrtbase.dll   wctomb_s first=122
+ucrtbase.dll   wctomb_s errno=42
+ucrtbase.dll   wctomb_s handler=0
+ucrtbase.dll character=97
+ucrtbase.dll   buffer=0
+ucrtbase.dll   size=1
+ucrtbase.dll   wcrtomb_s=22
+ucrtbase.dll   wcrtomb_s count=55
+ucrtbase.dll   wcrtomb_s first=122
+ucrtbase.dll   wcrtomb_s errno=22
+ucrtbase.dll   wcrtomb_s handler=1
+ucrtbase.dll   wctomb_s=0
+ucrtbase.dll   wctomb_s count=0
+ucrtbase.dll   wctomb_s first=122
+ucrtbase.dll   wctomb_s errno=77
+ucrtbase.dll   wctomb_s handler=0
+ucrtbase.dll character=19968
+ucrtbase.dll   buffer=0
+ucrtbase.dll   size=1
+ucrtbase.dll   wcrtomb_s=22
+ucrtbase.dll   wcrtomb_s count=55
+ucrtbase.dll   wcrtomb_s first=122
+ucrtbase.dll   wcrtomb_s errno=22
+ucrtbase.dll   wcrtomb_s handler=1
+ucrtbase.dll   wctomb_s=0
+ucrtbase.dll   wctomb_s count=0
+ucrtbase.dll   wctomb_s first=122
+ucrtbase.dll   wctomb_s errno=77
+ucrtbase.dll   wctomb_s handler=0
+ucrtbase.dll character=97
+ucrtbase.dll   buffer=0
+ucrtbase.dll   size=2
+ucrtbase.dll   wcrtomb_s=22
+ucrtbase.dll   wcrtomb_s count=55
+ucrtbase.dll   wcrtomb_s first=122
+ucrtbase.dll   wcrtomb_s errno=22
+ucrtbase.dll   wcrtomb_s handler=1
+ucrtbase.dll   wctomb_s=0
+ucrtbase.dll   wctomb_s count=0
+ucrtbase.dll   wctomb_s first=122
+ucrtbase.dll   wctomb_s errno=77
+ucrtbase.dll   wctomb_s handler=0
+ucrtbase.dll character=19968
+ucrtbase.dll   buffer=0
+ucrtbase.dll   size=2
+ucrtbase.dll   wcrtomb_s=22
+ucrtbase.dll   wcrtomb_s count=55
+ucrtbase.dll   wcrtomb_s first=122
+ucrtbase.dll   wcrtomb_s errno=22
+ucrtbase.dll   wcrtomb_s handler=1
+ucrtbase.dll   wctomb_s=0
+ucrtbase.dll   wctomb_s count=0
+ucrtbase.dll   wctomb_s first=122
+ucrtbase.dll   wctomb_s errno=77
+ucrtbase.dll   wctomb_s handler=0
+ucrtbase.dll character=97
+ucrtbase.dll   buffer=1
+ucrtbase.dll   size=0
+ucrtbase.dll   wcrtomb_s=0
+ucrtbase.dll   wcrtomb_s count=1
+ucrtbase.dll   wcrtomb_s first=97
+ucrtbase.dll   wcrtomb_s errno=77
+ucrtbase.dll   wcrtomb_s handler=0
+ucrtbase.dll   wctomb_s=34
+ucrtbase.dll   wctomb_s count=-1
+ucrtbase.dll   wctomb_s first=122
+ucrtbase.dll   wctomb_s errno=34
+ucrtbase.dll   wctomb_s handler=1
+ucrtbase.dll character=19968
+ucrtbase.dll   buffer=1
+ucrtbase.dll   size=0
+ucrtbase.dll   wcrtomb_s=42
+ucrtbase.dll   wcrtomb_s count=-1
+ucrtbase.dll   wcrtomb_s first=122
+ucrtbase.dll   wcrtomb_s errno=42
+ucrtbase.dll   wcrtomb_s handler=0
+ucrtbase.dll   wctomb_s=42
+ucrtbase.dll   wctomb_s count=-1
+ucrtbase.dll   wctomb_s first=122
+ucrtbase.dll   wctomb_s errno=42
+ucrtbase.dll   wctomb_s handler=0
+ucrtbase.dll character=97
+ucrtbase.dll   buffer=1
+ucrtbase.dll   size=1
+ucrtbase.dll   wcrtomb_s=0
+ucrtbase.dll   wcrtomb_s count=1
+ucrtbase.dll   wcrtomb_s first=97
+ucrtbase.dll   wcrtomb_s errno=77
+ucrtbase.dll   wcrtomb_s handler=0
+ucrtbase.dll   wctomb_s=0
+ucrtbase.dll   wctomb_s count=1
+ucrtbase.dll   wctomb_s first=97
+ucrtbase.dll   wctomb_s errno=77
+ucrtbase.dll   wctomb_s handler=0
+ucrtbase.dll character=19968
+ucrtbase.dll   buffer=1
+ucrtbase.dll   size=1
+ucrtbase.dll   wcrtomb_s=42
+ucrtbase.dll   wcrtomb_s count=-1
+ucrtbase.dll   wcrtomb_s first=122
+ucrtbase.dll   wcrtomb_s errno=42
+ucrtbase.dll   wcrtomb_s handler=0
+ucrtbase.dll   wctomb_s=42
+ucrtbase.dll   wctomb_s count=-1
+ucrtbase.dll   wctomb_s first=0
+ucrtbase.dll   wctomb_s errno=42
+ucrtbase.dll   wctomb_s handler=0
+ucrtbase.dll character=97
+ucrtbase.dll   buffer=1
+ucrtbase.dll   size=2
+ucrtbase.dll   wcrtomb_s=0
+ucrtbase.dll   wcrtomb_s count=1
+ucrtbase.dll   wcrtomb_s first=97
+ucrtbase.dll   wcrtomb_s errno=77
+ucrtbase.dll   wcrtomb_s handler=0
+ucrtbase.dll   wctomb_s=0
+ucrtbase.dll   wctomb_s count=1
+ucrtbase.dll   wctomb_s first=97
+ucrtbase.dll   wctomb_s errno=77
+ucrtbase.dll   wctomb_s handler=0
+ucrtbase.dll character=19968
+ucrtbase.dll   buffer=1
+ucrtbase.dll   size=2
+ucrtbase.dll   wcrtomb_s=42
+ucrtbase.dll   wcrtomb_s count=-1
+ucrtbase.dll   wcrtomb_s first=122
+ucrtbase.dll   wcrtomb_s errno=42
+ucrtbase.dll   wcrtomb_s handler=0
+ucrtbase.dll   wctomb_s=42
+ucrtbase.dll   wctomb_s count=-1
+ucrtbase.dll   wctomb_s first=0
+ucrtbase.dll   wctomb_s errno=42
+ucrtbase.dll   wctomb_s handler=0
+ucrtbase.dll _putenv=-1
+ucrtbase.dll _putenv errno=22
+ucrtbase.dll _putenv handler=0
+ucrtbase.dll _putenv=-1
+ucrtbase.dll _putenv errno=22
+ucrtbase.dll _putenv handler=0
+ucrtbase.dll _putenv=-1
+ucrtbase.dll _putenv errno=22
+ucrtbase.dll _putenv handler=0
+ucrtbase.dll _putenv=0
+ucrtbase.dll _putenv errno=77
+ucrtbase.dll _putenv handler=0
+ucrtbase.dll _putenv_s with a ==0
+ucrtbase.dll _putenv_s errno=77
+ucrtbase.dll _putenv_s handler=0
+ucrtbase.dll getenv_s=34
+ucrtbase.dll getenv_s size=5
+ucrtbase.dll getenv_s first=0
+ucrtbase.dll getenv_s errno=77
+ucrtbase.dll getenv_s handler=0
+ucrtbase.dll _cwait of=-2
+ucrtbase.dll   returns=-1
+ucrtbase.dll   code=-1
+ucrtbase.dll   errno=10
+ucrtbase.dll   handler=0
+ucrtbase.dll _cwait of=0
+ucrtbase.dll   returns=-1
+ucrtbase.dll   code=-1
+ucrtbase.dll   errno=10
+ucrtbase.dll   handler=0
+msvcrt.dll late.loaded before=0
+msvcrt.dll late.getenv of an earlier one=1
+msvcrt.dll late.getenv of a later one=0
+msvcrt.dll module.thread made=1
+msvcrt.dll module.loaded while it runs=0
+msvcrt.dll module.loaded after it=0
+msvcrt.dll signal 2 given 2 returns 1000 errno 77 handler 0
+msvcrt.dll signal 2 given 3 returns -1 errno 77 handler 0
+msvcrt.dll signal 2 given 4 returns -1 errno 77 handler 0
+msvcrt.dll signal 2 given 5 returns 1000 errno 77 handler 0
+msvcrt.dll signal at the end=5
+msvcrt.dll signal 4 given 2 returns 1000 errno 77 handler 0
+msvcrt.dll signal 4 given 3 returns -1 errno 77 handler 0
+msvcrt.dll signal 4 given 4 returns -1 errno 77 handler 0
+msvcrt.dll signal 4 given 5 returns 1000 errno 77 handler 0
+msvcrt.dll signal at the end=5
+msvcrt.dll signal 8 given 2 returns 1000 errno 77 handler 0
+msvcrt.dll signal 8 given 3 returns -1 errno 77 handler 0
+msvcrt.dll signal 8 given 4 returns -1 errno 77 handler 0
+msvcrt.dll signal 8 given 5 returns 1000 errno 77 handler 0
+msvcrt.dll signal at the end=5
+msvcrt.dll signal 11 given 2 returns 1000 errno 77 handler 0
+msvcrt.dll signal 11 given 3 returns -1 errno 77 handler 0
+msvcrt.dll signal 11 given 4 returns -1 errno 77 handler 0
+msvcrt.dll signal 11 given 5 returns 1000 errno 77 handler 0
+msvcrt.dll signal at the end=5
+msvcrt.dll signal 15 given 2 returns 1000 errno 77 handler 0
+msvcrt.dll signal 15 given 3 returns -1 errno 77 handler 0
+msvcrt.dll signal 15 given 4 returns -1 errno 77 handler 0
+msvcrt.dll signal 15 given 5 returns 1000 errno 77 handler 0
+msvcrt.dll signal at the end=5
+msvcrt.dll signal 21 given 2 returns 1000 errno 77 handler 0
+msvcrt.dll signal 21 given 3 returns -1 errno 77 handler 0
+msvcrt.dll signal 21 given 4 returns -1 errno 77 handler 0
+msvcrt.dll signal 21 given 5 returns 1000 errno 77 handler 0
+msvcrt.dll signal at the end=5
+msvcrt.dll signal 22 given 2 returns 1000 errno 77 handler 0
+msvcrt.dll signal 22 given 3 returns -1 errno 77 handler 0
+msvcrt.dll signal 22 given 4 returns -1 errno 77 handler 0
+msvcrt.dll signal 22 given 5 returns 1000 errno 77 handler 0
+msvcrt.dll signal at the end=5
+msvcrt.dll signal 6 given 2 returns 1000 errno 77 handler 0
+msvcrt.dll signal 6 given 3 returns -1 errno 77 handler 0
+msvcrt.dll signal 6 given 4 returns -1 errno 77 handler 0
+msvcrt.dll signal 6 given 5 returns 1000 errno 77 handler 0
+msvcrt.dll signal at the end=5
+msvcrt.dll signal 99 given 2 returns -1 errno 77 handler 0
+msvcrt.dll signal 99 given 3 returns -1 errno 77 handler 0
+msvcrt.dll signal 99 given 4 returns -1 errno 77 handler 0
+msvcrt.dll signal 99 given 5 returns -1 errno 77 handler 0
+msvcrt.dll signal at the end=-1
+msvcrt.dll character=97
+msvcrt.dll   buffer=0
+msvcrt.dll   size=0
+msvcrt.dll   wcrtomb_s=0
+msvcrt.dll   wcrtomb_s count=1
+msvcrt.dll   wcrtomb_s first=122
+msvcrt.dll   wcrtomb_s errno=77
+msvcrt.dll   wcrtomb_s handler=0
+msvcrt.dll   wctomb_s=0
+msvcrt.dll   wctomb_s count=1
+msvcrt.dll   wctomb_s first=122
+msvcrt.dll   wctomb_s errno=77
+msvcrt.dll   wctomb_s handler=0
+msvcrt.dll character=19968
+msvcrt.dll   buffer=0
+msvcrt.dll   size=0
+msvcrt.dll   wcrtomb_s=42
+msvcrt.dll   wcrtomb_s count=-1
+msvcrt.dll   wcrtomb_s first=122
+msvcrt.dll   wcrtomb_s errno=42
+msvcrt.dll   wcrtomb_s handler=0
+msvcrt.dll   wctomb_s=42
+msvcrt.dll   wctomb_s count=-1
+msvcrt.dll   wctomb_s first=122
+msvcrt.dll   wctomb_s errno=42
+msvcrt.dll   wctomb_s handler=0
+msvcrt.dll character=97
+msvcrt.dll   buffer=0
+msvcrt.dll   size=1
+msvcrt.dll   wcrtomb_s=22
+msvcrt.dll   wcrtomb_s count=55
+msvcrt.dll   wcrtomb_s first=122
+msvcrt.dll   wcrtomb_s errno=22
+msvcrt.dll   wcrtomb_s handler=0
+msvcrt.dll   wctomb_s=0
+msvcrt.dll   wctomb_s count=0
+msvcrt.dll   wctomb_s first=122
+msvcrt.dll   wctomb_s errno=77
+msvcrt.dll   wctomb_s handler=0
+msvcrt.dll character=19968
+msvcrt.dll   buffer=0
+msvcrt.dll   size=1
+msvcrt.dll   wcrtomb_s=22
+msvcrt.dll   wcrtomb_s count=55
+msvcrt.dll   wcrtomb_s first=122
+msvcrt.dll   wcrtomb_s errno=22
+msvcrt.dll   wcrtomb_s handler=0
+msvcrt.dll   wctomb_s=0
+msvcrt.dll   wctomb_s count=0
+msvcrt.dll   wctomb_s first=122
+msvcrt.dll   wctomb_s errno=77
+msvcrt.dll   wctomb_s handler=0
+msvcrt.dll character=97
+msvcrt.dll   buffer=0
+msvcrt.dll   size=2
+msvcrt.dll   wcrtomb_s=22
+msvcrt.dll   wcrtomb_s count=55
+msvcrt.dll   wcrtomb_s first=122
+msvcrt.dll   wcrtomb_s errno=22
+msvcrt.dll   wcrtomb_s handler=0
+msvcrt.dll   wctomb_s=0
+msvcrt.dll   wctomb_s count=0
+msvcrt.dll   wctomb_s first=122
+msvcrt.dll   wctomb_s errno=77
+msvcrt.dll   wctomb_s handler=0
+msvcrt.dll character=19968
+msvcrt.dll   buffer=0
+msvcrt.dll   size=2
+msvcrt.dll   wcrtomb_s=22
+msvcrt.dll   wcrtomb_s count=55
+msvcrt.dll   wcrtomb_s first=122
+msvcrt.dll   wcrtomb_s errno=22
+msvcrt.dll   wcrtomb_s handler=0
+msvcrt.dll   wctomb_s=0
+msvcrt.dll   wctomb_s count=0
+msvcrt.dll   wctomb_s first=122
+msvcrt.dll   wctomb_s errno=77
+msvcrt.dll   wctomb_s handler=0
+msvcrt.dll character=97
+msvcrt.dll   buffer=1
+msvcrt.dll   size=0
+msvcrt.dll   wcrtomb_s=0
+msvcrt.dll   wcrtomb_s count=1
+msvcrt.dll   wcrtomb_s first=97
+msvcrt.dll   wcrtomb_s errno=77
+msvcrt.dll   wcrtomb_s handler=0
+msvcrt.dll   wctomb_s=34
+msvcrt.dll   wctomb_s count=-1
+msvcrt.dll   wctomb_s first=122
+msvcrt.dll   wctomb_s errno=34
+msvcrt.dll   wctomb_s handler=0
+msvcrt.dll character=19968
+msvcrt.dll   buffer=1
+msvcrt.dll   size=0
+msvcrt.dll   wcrtomb_s=42
+msvcrt.dll   wcrtomb_s count=-1
+msvcrt.dll   wcrtomb_s first=122
+msvcrt.dll   wcrtomb_s errno=42
+msvcrt.dll   wcrtomb_s handler=0
+msvcrt.dll   wctomb_s=42
+msvcrt.dll   wctomb_s count=-1
+msvcrt.dll   wctomb_s first=122
+msvcrt.dll   wctomb_s errno=42
+msvcrt.dll   wctomb_s handler=0
+msvcrt.dll character=97
+msvcrt.dll   buffer=1
+msvcrt.dll   size=1
+msvcrt.dll   wcrtomb_s=0
+msvcrt.dll   wcrtomb_s count=1
+msvcrt.dll   wcrtomb_s first=97
+msvcrt.dll   wcrtomb_s errno=77
+msvcrt.dll   wcrtomb_s handler=0
+msvcrt.dll   wctomb_s=0
+msvcrt.dll   wctomb_s count=1
+msvcrt.dll   wctomb_s first=97
+msvcrt.dll   wctomb_s errno=77
+msvcrt.dll   wctomb_s handler=0
+msvcrt.dll character=19968
+msvcrt.dll   buffer=1
+msvcrt.dll   size=1
+msvcrt.dll   wcrtomb_s=42
+msvcrt.dll   wcrtomb_s count=-1
+msvcrt.dll   wcrtomb_s first=122
+msvcrt.dll   wcrtomb_s errno=42
+msvcrt.dll   wcrtomb_s handler=0
+msvcrt.dll   wctomb_s=42
+msvcrt.dll   wctomb_s count=-1
+msvcrt.dll   wctomb_s first=0
+msvcrt.dll   wctomb_s errno=42
+msvcrt.dll   wctomb_s handler=0
+msvcrt.dll character=97
+msvcrt.dll   buffer=1
+msvcrt.dll   size=2
+msvcrt.dll   wcrtomb_s=0
+msvcrt.dll   wcrtomb_s count=1
+msvcrt.dll   wcrtomb_s first=97
+msvcrt.dll   wcrtomb_s errno=77
+msvcrt.dll   wcrtomb_s handler=0
+msvcrt.dll   wctomb_s=0
+msvcrt.dll   wctomb_s count=1
+msvcrt.dll   wctomb_s first=97
+msvcrt.dll   wctomb_s errno=77
+msvcrt.dll   wctomb_s handler=0
+msvcrt.dll character=19968
+msvcrt.dll   buffer=1
+msvcrt.dll   size=2
+msvcrt.dll   wcrtomb_s=42
+msvcrt.dll   wcrtomb_s count=-1
+msvcrt.dll   wcrtomb_s first=122
+msvcrt.dll   wcrtomb_s errno=42
+msvcrt.dll   wcrtomb_s handler=0
+msvcrt.dll   wctomb_s=42
+msvcrt.dll   wctomb_s count=-1
+msvcrt.dll   wctomb_s first=0
+msvcrt.dll   wctomb_s errno=42
+msvcrt.dll   wctomb_s handler=0
+msvcrt.dll _putenv=-1
+msvcrt.dll _putenv errno=22
+msvcrt.dll _putenv handler=0
+msvcrt.dll _putenv=-1
+msvcrt.dll _putenv errno=22
+msvcrt.dll _putenv handler=0
+msvcrt.dll _putenv=-1
+msvcrt.dll _putenv errno=22
+msvcrt.dll _putenv handler=0
+msvcrt.dll _putenv=0
+msvcrt.dll _putenv errno=77
+msvcrt.dll _putenv handler=0
+msvcrt.dll _putenv_s with a ==0
+msvcrt.dll _putenv_s errno=77
+msvcrt.dll _putenv_s handler=0
+msvcrt.dll getenv_s=34
+msvcrt.dll getenv_s size=5
+msvcrt.dll getenv_s first=0
+msvcrt.dll getenv_s errno=77
+msvcrt.dll getenv_s handler=0
+msvcrt.dll _cwait of=-2
+msvcrt.dll   returns=-1
+msvcrt.dll   code=55
+msvcrt.dll   errno=10
+msvcrt.dll   handler=0
+msvcrt.dll _cwait of=0
+msvcrt.dll   returns=-1
+msvcrt.dll   code=-1
+msvcrt.dll   errno=10
+msvcrt.dll   handler=0
+done

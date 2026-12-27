@@ -7,46 +7,21 @@
 //! (either `_beginthread`'s); `_o__endthread` and `_o__endthreadex` never
 //! close it (D891, native run r2 `endthread-*`).
 
-use crt_text::thread::{beginthread_in, beginthreadex_in, end_thread};
-use nt_types::Ptr;
+use core::ffi::c_void;
+
+use crt_text::thread::{Start, StartEx, beginthread_in, beginthreadex_in, end_thread};
+use guest_common::handle::Handle;
+use guest_common::ptr::{FnPtr, GuestPtr};
+use nt_types::abi::SecurityAttributes;
 
 use crate::errno::State;
 
-/// `uintptr_t _beginthreadex(void *security, unsigned stack_size,
-/// unsigned (__stdcall *start)(void *), void *arglist, unsigned initflag,
-/// unsigned *thrdaddr)`: the thread's handle, or 0 with `errno` (and
-/// `_doserrno`) set.
-#[unsafe(no_mangle)]
-pub extern "C" fn _beginthreadex(
-    security: Ptr,
-    stack_size: u32,
-    start: Ptr,
-    arg: Ptr,
-    initflag: u32,
-    thrdaddr: Ptr,
-) -> u64 {
-    let security = nt_types::wide(security);
-    let start = nt_types::wide(start);
-    let arg = nt_types::wide(arg);
-    let thrdaddr = nt_types::wide(thrdaddr);
-    beginthreadex_in(State::App, security, stack_size, start, arg, initflag, thrdaddr)
-}
-
-/// `_beginthreadex`'s OS-mode twin (D154, D887).
-#[unsafe(no_mangle)]
-pub extern "C" fn _o__beginthreadex(
-    security: Ptr,
-    stack_size: u32,
-    start: Ptr,
-    arg: Ptr,
-    initflag: u32,
-    thrdaddr: Ptr,
-) -> u64 {
-    let security = nt_types::wide(security);
-    let start = nt_types::wide(start);
-    let arg = nt_types::wide(arg);
-    let thrdaddr = nt_types::wide(thrdaddr);
-    beginthreadex_in(State::Os, security, stack_size, start, arg, initflag, thrdaddr)
+twin! {
+    /// `uintptr_t _beginthreadex(void *security, unsigned stack_size,
+    /// unsigned (__stdcall *start)(void *), void *arglist, unsigned initflag,
+    /// unsigned *thrdaddr)`: the thread's handle, or 0 with `errno` (and
+    /// `_doserrno`) set.
+    _beginthreadex, _o__beginthreadex => beginthreadex_in(security: GuestPtr<SecurityAttributes>, stack_size: u32, start: FnPtr<StartEx>, arg: GuestPtr<c_void>, initflag: u32, thrdaddr: GuestPtr<u32>) -> Handle
 }
 
 /// `unsigned long __threadid(void)` (D1271, `_threadid` of `stddef.h`):
@@ -59,8 +34,8 @@ pub extern "C" fn __threadid() -> u32 {
 /// `uintptr_t __threadhandle(void)` (D1271, `_threadhandle` of `stddef.h`):
 /// `GetCurrentThread()`, the pseudo-handle -2.
 #[unsafe(no_mangle)]
-pub extern "C" fn __threadhandle() -> u64 {
-    -2i64 as u64
+pub extern "C" fn __threadhandle() -> Handle {
+    Handle::from_wide(-2i64 as u64)
 }
 
 /// `void _endthreadex(unsigned retval)`: closes a `_beginthread` thread's
@@ -77,23 +52,12 @@ pub extern "C" fn _o__endthreadex(code: u32) -> ! {
     end_thread::<State>(code, false)
 }
 
-/// `uintptr_t _beginthread(void (__cdecl *start)(void *), unsigned
-/// stack_size, void *arglist)`: the thread's handle, or `-1L` with `errno`
-/// set. The handle is closed when the thread ends, so it may already be
-/// invalid when this returns, as Microsoft documents.
-#[unsafe(no_mangle)]
-pub extern "C" fn _beginthread(start: Ptr, stack_size: u32, arg: Ptr) -> u64 {
-    let start = nt_types::wide(start);
-    let arg = nt_types::wide(arg);
-    beginthread_in(State::App, start, stack_size, arg)
-}
-
-/// `_beginthread`'s OS-mode twin (D154, D887).
-#[unsafe(no_mangle)]
-pub extern "C" fn _o__beginthread(start: Ptr, stack_size: u32, arg: Ptr) -> u64 {
-    let start = nt_types::wide(start);
-    let arg = nt_types::wide(arg);
-    beginthread_in(State::Os, start, stack_size, arg)
+twin! {
+    /// `uintptr_t _beginthread(void (__cdecl *start)(void *), unsigned
+    /// stack_size, void *arglist)`: the thread's handle, or `-1L` with `errno`
+    /// set. The handle is closed when the thread ends, so it may already be
+    /// invalid when this returns, as Microsoft documents.
+    _beginthread, _o__beginthread => beginthread_in(start: FnPtr<Start>, stack_size: u32, arg: GuestPtr<c_void>) -> Handle
 }
 
 /// `void _endthread(void)`: for a thread `_beginthread` made, its handle is

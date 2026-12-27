@@ -28,25 +28,30 @@
 //!   forms convert in the application's locale and report in the OS state
 //!   (D154).
 
+use core::marker::PhantomData;
 use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use crt::conio::{self as logic, EOF, Fifo, LineCall, Lines, NARROW_DEPTH, WEOF, WIDE_DEPTH};
-use crt::printf::{self, Config, Error, Out, Unit};
+use crt::printf::{self, Config, Error, Out};
 use crt::scanf;
-use guest_common::ptr::{self, GuestPtr, GuestSlice};
+use guest_common::atomic::Atomic;
+use guest_common::handle::Handle;
+use guest_common::ptr::{GuestPtr, GuestSlice, start_of, start_of_mut};
 use guest_common::sync::CriticalSectionStorage;
 
 use crate::Crt;
 use crate::errno::{self, EBADF, EILSEQ, EINVAL};
 use crate::imports::*;
-use crate::invalid::fail_in;
+use crate::invalid::{fail_dos, fail_in, fail_late};
 use crate::locale::{file_codepage_in, mb_to_wide_in};
-use crate::printf::GuestEnv;
+use crate::lock::hold;
+use crate::printf::{GuestEnv, VaPtr};
 use crate::scanf::{Read, Source, scan_source};
+use crate::unit::Unit;
 
 const R: Ordering = Ordering::Relaxed;
 
-const INVALID_HANDLE_VALUE: u64 = u64::MAX;
+const INVALID_HANDLE_VALUE: Handle = Handle::from_wide(u64::MAX);
 
 const GENERIC_READ: u32 = 0x8000_0000;
 
@@ -66,10 +71,10 @@ const COOKED: u32 = 0x7;
 /// The conio lock (`CRITICAL_SECTION`).
 static LOCK: CriticalSectionStorage = CriticalSectionStorage::new();
 
-/// conio's `CONIN$` and `CONOUT$`, 0 until opened.
-static CONIN: AtomicU64 = AtomicU64::new(0);
+/// conio's `CONIN$` and `CONOUT$`, NULL until opened.
+static CONIN: Atomic<Handle> = Atomic::zero();
 
-static CONOUT: AtomicU64 = AtomicU64::new(0);
+static CONOUT: Atomic<Handle> = Atomic::zero();
 
 /// `_ungetch`'s and `_ungetwch`'s pushback (`Fifo::to_bits`).
 static NARROW: AtomicU64 = AtomicU64::new(0);
@@ -85,36 +90,34 @@ static PUTCH: AtomicU64 = AtomicU64::new(0);
 
 /// Called from `DLL_PROCESS_ATTACH`.
 pub fn init() {
-    RtlInitializeCriticalSection(LOCK.addr());
+    RtlInitializeCriticalSection(GuestPtr::new(LOCK.addr()));
 }
 
 pub fn locked<T>(f: impl FnOnce() -> T) -> T {
-    RtlEnterCriticalSection(LOCK.addr());
-    let r = f();
-    RtlLeaveCriticalSection(LOCK.addr());
-    r
+    let _held = hold(&LOCK);
+    f()
 }
 
 /// conio's handle in `slot`, opened on first use (not inheritable).
-fn open(slot: &AtomicU64, name: &[u16]) -> Option<u64> {
-    let h = slot.load(Ordering::Acquire);
-    if h != 0 {
+fn open(slot: &Atomic<Handle>, name: &[u16]) -> Option<Handle> {
+    let h = slot.load();
+    if !h.is_null() {
         return Some(h);
     }
     let h = CreateFileW(
-        name.as_ptr() as u64,
+        start_of(name),
         GENERIC_READ | GENERIC_WRITE,
         FILE_SHARE_READ | FILE_SHARE_WRITE,
-        0,
+        GuestPtr::null(),
         OPEN_EXISTING,
         0,
-        0,
+        Handle::NULL,
     );
-    if h == INVALID_HANDLE_VALUE || h == 0 {
+    if h == INVALID_HANDLE_VALUE || h.is_null() {
         return None;
     }
-    match slot.compare_exchange(0, h, Ordering::AcqRel, Ordering::Acquire) {
-        Ok(_) => Some(h),
+    match slot.compare_exchange(Handle::NULL, h) {
+        Ok(()) => Some(h),
         Err(other) => {
             CloseHandle(h);
             Some(other)
@@ -122,12 +125,12 @@ fn open(slot: &AtomicU64, name: &[u16]) -> Option<u64> {
     }
 }
 
-fn conin() -> Option<u64> {
+fn conin() -> Option<Handle> {
     const NAME: [u16; 7] = [b'C' as u16, b'O' as u16, b'N' as u16, b'I' as u16, b'N' as u16, b'$' as u16, 0];
     open(&CONIN, &NAME)
 }
 
-fn conout() -> Option<u64> {
+fn conout() -> Option<Handle> {
     const NAME: [u16; 8] =
         [b'C' as u16, b'O' as u16, b'N' as u16, b'O' as u16, b'U' as u16, b'T' as u16, b'$' as u16, 0];
     open(&CONOUT, &NAME)
@@ -158,7 +161,7 @@ enum Key {
 }
 
 /// What a key-down record can produce, if anything.
-fn key_of(rec: &[u32; 5]) -> Option<Key> {
+fn key_of(rec: &InputRecord) -> Option<Key> {
     if rec[0] & 0xFFFF != KEY_EVENT || rec[1] == 0 {
         return None;
     }
@@ -174,12 +177,12 @@ fn key_of(rec: &[u32; 5]) -> Option<Key> {
 fn read_key() -> Option<Key> {
     let h = conin()?;
     let mut old = 0u32;
-    let restore = GetConsoleMode(h, ptr::addr_of(&mut old)) != 0;
+    let restore = GetConsoleMode(h, GuestPtr::of(&mut old)) != 0;
     SetConsoleMode(h, 0);
     let key = loop {
         let mut rec = [0u32; 5];
         let mut n = 0u32;
-        if ReadConsoleInputW(h, rec.as_mut_ptr() as u64, 1, ptr::addr_of(&mut n)) == 0 || n == 0 {
+        if ReadConsoleInputW(h, GuestPtr::of(&mut rec), 1, GuestPtr::of(&mut n)) == 0 || n == 0 {
             break None;
         }
         if let Some(k) = key_of(&rec) {
@@ -208,7 +211,10 @@ pub fn getch_impl(echo: bool) -> i32 {
         Some(Key::Char(wc)) => {
             let mut b = [0u8; 8];
             let unit = [wc];
-            let n = WideCharToMultiByte(GetConsoleCP(), 0, unit.as_ptr() as u64, 1, b.as_mut_ptr() as u64, 8, 0, 0);
+            let n = {
+                let (text, bytes) = (start_of(&unit), start_of_mut(&mut b));
+                WideCharToMultiByte(GetConsoleCP(), 0, text, 1, bytes, 8, GuestPtr::null(), GuestPtr::null())
+            };
             if n <= 0 {
                 return EOF;
             }
@@ -270,13 +276,13 @@ pub fn kbhit_impl() -> i32 {
     let Some(h) = conin() else { return 0 };
     loop {
         let mut queued = 0u32;
-        if GetNumberOfConsoleInputEvents(h, ptr::addr_of(&mut queued)) == 0 || queued == 0 {
+        if GetNumberOfConsoleInputEvents(h, GuestPtr::of(&mut queued)) == 0 || queued == 0 {
             return 0;
         }
         let mut recs = [[0u32; 5]; PEEK];
         let mut n = 0u32;
         let want = queued.min(PEEK as u32);
-        if PeekConsoleInputW(h, recs.as_mut_ptr() as u64, want, ptr::addr_of(&mut n)) == 0 || n == 0 {
+        if PeekConsoleInputW(h, start_of_mut(&mut recs), want, GuestPtr::of(&mut n)) == 0 || n == 0 {
             return 0;
         }
         if recs[..n as usize].iter().any(|r| key_of(r).is_some()) {
@@ -284,7 +290,7 @@ pub fn kbhit_impl() -> i32 {
         }
         // None of them can produce a character: drop them.
         let mut dropped = 0u32;
-        if ReadConsoleInputW(h, recs.as_mut_ptr() as u64, n, ptr::addr_of(&mut dropped)) == 0 {
+        if ReadConsoleInputW(h, start_of_mut(&mut recs), n, GuestPtr::of(&mut dropped)) == 0 {
             return 0;
         }
     }
@@ -302,7 +308,7 @@ fn write_units(units: &[u16]) -> bool {
         let mut w = 0u32;
         let rest = &units[done..];
         let n = rest.len().min(u32::MAX as usize) as u32;
-        if WriteConsoleW(h, rest.as_ptr() as u64, n, ptr::addr_of(&mut w), 0) == 0 || w == 0 {
+        if WriteConsoleW(h, start_of(rest), n, GuestPtr::of(&mut w), GuestPtr::null()) == 0 || w == 0 {
             return false;
         }
         done += w as usize;
@@ -428,9 +434,9 @@ pub fn putch_impl(st: impl Crt, c: i32) -> i32 {
     if sink.failed || sink.unmappable { EOF } else { c }
 }
 
-pub fn cputs_in(st: impl Crt, state: impl Crt, s: u64) -> i32 {
-    if s == 0 {
-        return fail_in(state, -1);
+pub fn cputs_in(st: impl Crt, state: impl Crt, s: GuestPtr<u8>) -> i32 {
+    if s.is_null() {
+        return fail_dos(state, 0, EINVAL, -1);
     }
     locked(|| {
         let mut sink = NarrowSink::new(st);
@@ -440,14 +446,13 @@ pub fn cputs_in(st: impl Crt, state: impl Crt, s: u64) -> i32 {
     })
 }
 
-pub fn cputws_in(state: impl Crt, s: u64) -> i32 {
-    if s == 0 {
-        return fail_in(state, -1);
+pub fn cputws_in(state: impl Crt, s: GuestPtr<u16>) -> i32 {
+    if s.is_null() {
+        return fail_dos(state, 0, EINVAL, -1);
     }
     locked(|| {
         let mut sink = WideSink { buf: [0; 256], n: 0, failed: false };
-        let len = ptr::wcslen(s);
-        for c in GuestSlice::new(GuestPtr::<u16>::new(s), len).iter() {
+        for c in GuestSlice::new(s, u16::length(s)).iter() {
             sink.put(&[c]);
         }
         let ok = write_units(&sink.buf[..sink.n]);
@@ -459,7 +464,7 @@ pub fn cputws_in(state: impl Crt, s: u64) -> i32 {
 
 fn print_result(state: impl Crt, r: Result<usize, Error>, failed: bool, unmappable: bool) -> i32 {
     match r {
-        Err(Error::Invalid) => fail_in(state, -1),
+        Err(Error::Invalid) => fail_late(state, -1),
         Err(Error::Encoding) => {
             errno::set_in(state, EILSEQ);
             -1
@@ -473,20 +478,20 @@ fn print_result(state: impl Crt, r: Result<usize, Error>, failed: bool, unmappab
     }
 }
 
-pub fn vcprintf_with<C: Unit>(st: impl Crt, state: impl Crt, format: u64, va: u64, cfg: &Config) -> i32 {
-    if format == 0 {
-        return fail_in(state, -1);
+pub fn vcprintf_with<C: Unit>(st: impl Crt, state: impl Crt, format: GuestPtr<C>, va: VaPtr, cfg: &Config) -> i32 {
+    if format.is_null() {
+        return fail_late(state, -1);
     }
     locked(|| {
         let mut env = GuestEnv::new_in(st, va);
         if C::WIDE {
             let mut sink = WideSink { buf: [0; 256], n: 0, failed: false };
-            let r = printf::format::<u16, _, _>(format, &mut env, &mut sink, cfg);
+            let r = printf::format::<u16, _, _>(format.addr(), &mut env, &mut sink, cfg);
             let ok = write_units(&sink.buf[..sink.n]);
             print_result(state, r, sink.failed || !ok, false)
         } else {
             let mut sink = NarrowSink::new(st);
-            let r = printf::format::<u8, _, _>(format, &mut env, &mut sink, cfg);
+            let r = printf::format::<u8, _, _>(format.addr(), &mut env, &mut sink, cfg);
             sink.flush();
             print_result(state, r, sink.failed, sink.unmappable)
         }
@@ -498,13 +503,11 @@ pub fn vcprintf_with<C: Unit>(st: impl Crt, state: impl Crt, format: u64, va: u6
 /// conio input for the scanner: `_getche` (or `_getwche`) one character
 /// at a time; what the scan did not consume goes back to the pushback, in
 /// order, as far as the pushback takes it.
-struct Keys {
-    wide: bool,
-}
+struct Keys<U>(PhantomData<U>);
 
-impl Source for Keys {
+impl<U: Unit> Source for Keys<U> {
     fn next(&self) -> Option<Read> {
-        let unit = if self.wide {
+        let unit = if U::WIDE {
             let c = getwch_impl(true);
             if c == WEOF {
                 return None;
@@ -522,7 +525,7 @@ impl Source for Keys {
 
     fn give_back(&self, reads: impl DoubleEndedIterator<Item = Read>) {
         for r in reads {
-            if self.wide {
+            if U::WIDE {
                 ungetwch_impl(r.unit as u16);
             } else {
                 ungetch_impl(r.unit as i32);
@@ -532,26 +535,26 @@ impl Source for Keys {
 }
 
 /// `v_cscanf` and its forms: `st` has the locale, `state` the `errno`.
-pub fn vcscanf_in(st: impl Crt, state: impl Crt, cfg: scanf::Config, format: u64, va: u64) -> i32 {
-    if format == 0 {
+pub fn vcscanf_in<U: Unit>(st: impl Crt, state: impl Crt, cfg: scanf::Config, format: GuestPtr<U>, va: VaPtr) -> i32 {
+    if format.is_null() {
         return fail_in(state, EOF);
     }
-    locked(|| scan_source(st, cfg, &Keys { wide: cfg.wide }, format, va))
+    locked(|| scan_source(st, cfg, &Keys::<U>(PhantomData), format, va))
 }
 
 // ----------------------------------------------------------------- lines
 
 /// A cooked read of `count` units into `buf` with the input mode
 /// `COOKED` for the read; the units read, or the OS error.
-fn cooked_read(h: u64, buf: u64, count: u32, wide: bool) -> Result<usize, u32> {
+fn cooked_read<U: Unit>(h: Handle, buf: GuestPtr<U>, count: u32) -> Result<usize, u32> {
     let mut old = 0u32;
-    let restore = GetConsoleMode(h, ptr::addr_of(&mut old)) != 0;
+    let restore = GetConsoleMode(h, GuestPtr::of(&mut old)) != 0;
     SetConsoleMode(h, COOKED);
     let mut n = 0u32;
-    let ok = if wide {
-        ReadConsoleW(h, buf, count, ptr::addr_of(&mut n), 0)
+    let ok = if U::WIDE {
+        ReadConsoleW(h, buf.cast(), count, GuestPtr::of(&mut n), GuestPtr::null())
     } else {
-        ReadConsoleA(h, buf, count, ptr::addr_of(&mut n), 0)
+        ReadConsoleA(h, buf.cast(), count, GuestPtr::of(&mut n), GuestPtr::null())
     };
     let e = GetLastError();
     if restore {
@@ -561,26 +564,18 @@ fn cooked_read(h: u64, buf: u64, count: u32, wide: bool) -> Result<usize, u32> {
 }
 
 /// `_cgets_s`/`_cgetws_s` in `state` (D660 item 2).
-pub fn cgets_in(state: impl Crt, buf: u64, size: u64, size_read: u64, wide: bool) -> i32 {
-    let unit = if wide { 2 } else { 1 };
-    let put = |i: u64, v: u16| {
-        if wide {
-            GuestPtr::<u16>::new(buf).add(i as usize).write(v)
-        } else {
-            GuestPtr::<u8>::new(buf).add(i as usize).write(v as u8)
-        }
-    };
-    if buf == 0 || size == 0 {
-        return fail_in(state, EINVAL);
+pub fn cgets_in<U: Unit>(state: impl Crt, buf: GuestPtr<U>, size: usize, size_read: GuestPtr<usize>) -> i32 {
+    if buf.is_null() || size == 0 {
+        return fail_dos(state, 0, EINVAL, EINVAL);
     }
-    put(0, 0);
-    if size_read == 0 {
-        return fail_in(state, EINVAL);
+    buf.write(U::NUL);
+    if size_read.is_null() {
+        return fail_dos(state, 0, EINVAL, EINVAL);
     }
-    ptr::write_ptr(size_read, 0);
+    size_read.write(0);
     locked(|| {
         let mut lines = Lines::from_bits(LINE_FEED.load(R));
-        let r = match logic::line_count(usize::try_from(size).unwrap_or(usize::MAX), wide) {
+        let r = match logic::line_count(size, U::WIDE) {
             LineCall::Invalid | LineCall::Nothing => 0,
             LineCall::ConsumeAndReport => {
                 // The line is read and dropped (r3 `cgets-s-1-call
@@ -590,7 +585,7 @@ pub fn cgets_in(state: impl Crt, buf: u64, size: u64, size_read: u64, wide: bool
                     && let Some(h) = conin()
                 {
                     let mut one = [0u8; 4];
-                    let _ = cooked_read(h, one.as_mut_ptr() as u64, 1, false);
+                    let _ = cooked_read(h, start_of_mut(&mut one), 1);
                 }
                 state.invalid_parameter();
                 0
@@ -600,14 +595,11 @@ pub fn cgets_in(state: impl Crt, buf: u64, size: u64, size_read: u64, wide: bool
                     0
                 } else if let Some(h) = conin() {
                     let count = count.min(u32::MAX as usize >> 1) as u32;
-                    match cooked_read(h, buf, count, wide) {
+                    match cooked_read(h, buf, count) {
                         Ok(n) => {
-                            let keep = lines.finish(n, |i| {
-                                let a = buf + unit * i as u64;
-                                if wide { u32::from(ptr::read_u16(a)) } else { u32::from(ptr::read_u8(a)) }
-                            });
-                            put(keep as u64, 0);
-                            ptr::write_ptr(size_read, keep as u64);
+                            let keep = lines.finish(n, |i| buf.add(i).read().code().into());
+                            buf.add(keep).write(U::NUL);
+                            size_read.write(keep);
                             0
                         }
                         Err(e) => {
@@ -629,22 +621,15 @@ pub fn cgets_in(state: impl Crt, buf: u64, size: u64, size_read: u64, wide: bool
 
 /// The legacy forms: element 0 is the size, element 1 gets the count, the
 /// string starts at element 2 (D656 item 4).
-pub fn cgets_legacy(state: impl Crt, buf: u64, wide: bool) -> u64 {
-    if buf == 0 {
-        return fail_in(state, 0);
+pub fn cgets_legacy<U: Unit>(state: impl Crt, buf: GuestPtr<U>) -> GuestPtr<U> {
+    if buf.is_null() {
+        return fail_in(state, GuestPtr::null());
     }
-    let unit = if wide { 2 } else { 1 };
-    let size = if wide { u64::from(ptr::read_u16(buf)) } else { u64::from(ptr::read_u8(buf)) };
-    let mut n = 0u64;
-    if cgets_in(state, buf + 2 * unit, size, ptr::addr_of(&mut n), wide) != 0 {
-        return 0;
+    let mut n = 0usize;
+    let text = buf.add(2);
+    if cgets_in(state, text, buf.read().code().into(), GuestPtr::of(&mut n)) != 0 {
+        return GuestPtr::null();
     }
-    if wide {
-        GuestPtr::<u16>::new(buf).add(1).write(n as u16);
-    } else {
-        GuestPtr::<u8>::new(buf).add(1).write(n as u8);
-    }
-    buf + 2 * unit
+    buf.add(1).write(U::of(n as u16));
+    text
 }
-
-// ------------------------------------------------------------------ beep

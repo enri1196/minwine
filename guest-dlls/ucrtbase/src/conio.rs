@@ -4,10 +4,12 @@
 //! parameter or set `errno` do so in the OS CRT state (D154), and convert in
 //! the application's locale.
 
-use nt_types::Ptr;
-
 use crt::scanf::Config;
 use crt_text::conio::*;
+use crt_text::locale::LocalePtr;
+use crt_text::printf::VaPtr;
+use crt_text::unit::Unit;
+use guest_common::ptr::GuestPtr;
 
 use crate::errno::State;
 use crate::imports::Sleep;
@@ -118,28 +120,18 @@ pub extern "C" fn _putwch_nolock(c: u16) -> u16 {
 
 /// `int _cputs(const char *s)`: 0, or -1.
 #[unsafe(no_mangle)]
-pub extern "C" fn _cputs(s: Ptr) -> i32 {
-    let s = nt_types::wide(s);
+pub extern "C" fn _cputs(s: GuestPtr<u8>) -> i32 {
     cputs_in(State::App, State::App, s)
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn _o__cputs(s: Ptr) -> i32 {
-    let s = nt_types::wide(s);
+pub extern "C" fn _o__cputs(s: GuestPtr<u8>) -> i32 {
     cputs_in(State::App, State::Os, s)
 }
 
-/// `int _cputws(const wchar_t *s)`: 0, or -1.
-#[unsafe(no_mangle)]
-pub extern "C" fn _cputws(s: Ptr) -> i32 {
-    let s = nt_types::wide(s);
-    cputws_in(State::App, s)
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn _o__cputws(s: Ptr) -> i32 {
-    let s = nt_types::wide(s);
-    cputws_in(State::Os, s)
+twin! {
+    /// `int _cputws(const wchar_t *s)`: 0, or -1.
+    _cputws, _o__cputws => cputws_in(s: GuestPtr<u16>) -> i32
 }
 
 macro_rules! vcprintf_entries {
@@ -149,13 +141,13 @@ macro_rules! vcprintf_entries {
             /// _locale_t locale, va_list args)`: the count of characters
             /// written, or -1.
             #[unsafe(no_mangle)]
-            pub extern "C" fn $name(options: u64, format: Ptr, _locale: Ptr, va: Ptr) -> i32 {
-                vcprintf_with::<$unit>(State::App, State::App, nt_types::wide(format), nt_types::wide(va), &$cfg(options))
+            pub extern "C" fn $name(options: u64, format: GuestPtr<$unit>, _locale: LocalePtr, va: VaPtr) -> i32 {
+                vcprintf_with(State::App, State::App, format, va, &$cfg(options))
             }
 
             #[unsafe(no_mangle)]
-            pub extern "C" fn $o_name(options: u64, format: Ptr, _locale: Ptr, va: Ptr) -> i32 {
-                vcprintf_with::<$unit>(State::App, State::Os, nt_types::wide(format), nt_types::wide(va), &$cfg(options))
+            pub extern "C" fn $o_name(options: u64, format: GuestPtr<$unit>, _locale: LocalePtr, va: VaPtr) -> i32 {
+                vcprintf_with(State::App, State::Os, format, va, &$cfg(options))
             }
         )*
     };
@@ -170,96 +162,42 @@ vcprintf_entries! {
     __conio_common_vcwprintf_s, _o___conio_common_vcwprintf_s, u16, config;
 }
 
-/// `int __conio_common_vcscanf(unsigned __int64 options, const char
-/// *format, _locale_t locale, va_list args)`
-#[unsafe(no_mangle)]
-pub extern "C" fn __conio_common_vcscanf(options: u64, format: Ptr, _locale: Ptr, va: Ptr) -> i32 {
-    let format = nt_types::wide(format);
-    let va = nt_types::wide(va);
-    vcscanf_in(State::App, State::App, Config::ucrt(options, false), format, va)
+fn vcscanf<U: Unit>(state: State, options: u64, format: GuestPtr<U>, _locale: LocalePtr, va: VaPtr) -> i32 {
+    vcscanf_in(State::App, state, Config::ucrt(options, U::WIDE), format, va)
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn _o___conio_common_vcscanf(options: u64, format: Ptr, _locale: Ptr, va: Ptr) -> i32 {
-    let format = nt_types::wide(format);
-    let va = nt_types::wide(va);
-    vcscanf_in(State::App, State::Os, Config::ucrt(options, false), format, va)
+twin! {
+    /// `int __conio_common_vcscanf(unsigned __int64 options, const char
+    /// *format, _locale_t locale, va_list args)`
+    __conio_common_vcscanf, _o___conio_common_vcscanf =>
+        vcscanf(options: u64, format: GuestPtr<u8>, locale: LocalePtr, va: VaPtr) -> i32
 }
 
-/// `int __conio_common_vcwscanf(unsigned __int64 options, const wchar_t
-/// *format, _locale_t locale, va_list args)`
-#[unsafe(no_mangle)]
-pub extern "C" fn __conio_common_vcwscanf(options: u64, format: Ptr, _locale: Ptr, va: Ptr) -> i32 {
-    let format = nt_types::wide(format);
-    let va = nt_types::wide(va);
-    vcscanf_in(State::App, State::App, Config::ucrt(options, true), format, va)
+twin! {
+    /// `int __conio_common_vcwscanf(unsigned __int64 options, const wchar_t
+    /// *format, _locale_t locale, va_list args)`
+    __conio_common_vcwscanf, _o___conio_common_vcwscanf =>
+        vcscanf(options: u64, format: GuestPtr<u16>, locale: LocalePtr, va: VaPtr) -> i32
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn _o___conio_common_vcwscanf(options: u64, format: Ptr, _locale: Ptr, va: Ptr) -> i32 {
-    let format = nt_types::wide(format);
-    let va = nt_types::wide(va);
-    vcscanf_in(State::App, State::Os, Config::ucrt(options, true), format, va)
+twin! {
+    /// `errno_t _cgets_s(char *buffer, size_t size, size_t *read)`
+    _cgets_s, _o__cgets_s => cgets_in(buf: GuestPtr<u8>, size: usize, size_read: GuestPtr<usize>) -> i32
 }
 
-/// `errno_t _cgets_s(char *buffer, size_t size, size_t *read)`
-#[unsafe(no_mangle)]
-pub extern "C" fn _cgets_s(buf: Ptr, size: Ptr, size_read: Ptr) -> i32 {
-    let buf = nt_types::wide(buf);
-    let size = nt_types::wide(size);
-    let size_read = nt_types::wide(size_read);
-    cgets_in(State::App, buf, size, size_read, false)
+twin! {
+    /// `errno_t _cgetws_s(wchar_t *buffer, size_t size, size_t *read)`
+    _cgetws_s, _o__cgetws_s => cgets_in(buf: GuestPtr<u16>, size: usize, size_read: GuestPtr<usize>) -> i32
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn _o__cgets_s(buf: Ptr, size: Ptr, size_read: Ptr) -> i32 {
-    let buf = nt_types::wide(buf);
-    let size = nt_types::wide(size);
-    let size_read = nt_types::wide(size_read);
-    cgets_in(State::Os, buf, size, size_read, false)
+twin! {
+    /// `char *_cgets(char *buffer)`
+    _cgets, _o__cgets => cgets_legacy(buf: GuestPtr<u8>) -> GuestPtr<u8>
 }
 
-/// `errno_t _cgetws_s(wchar_t *buffer, size_t size, size_t *read)`
-#[unsafe(no_mangle)]
-pub extern "C" fn _cgetws_s(buf: Ptr, size: Ptr, size_read: Ptr) -> i32 {
-    let buf = nt_types::wide(buf);
-    let size = nt_types::wide(size);
-    let size_read = nt_types::wide(size_read);
-    cgets_in(State::App, buf, size, size_read, true)
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn _o__cgetws_s(buf: Ptr, size: Ptr, size_read: Ptr) -> i32 {
-    let buf = nt_types::wide(buf);
-    let size = nt_types::wide(size);
-    let size_read = nt_types::wide(size_read);
-    cgets_in(State::Os, buf, size, size_read, true)
-}
-
-/// `char *_cgets(char *buffer)`
-#[unsafe(no_mangle)]
-pub extern "C" fn _cgets(buf: Ptr) -> u64 {
-    let buf = nt_types::wide(buf);
-    cgets_legacy(State::App, buf, false)
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn _o__cgets(buf: Ptr) -> u64 {
-    let buf = nt_types::wide(buf);
-    cgets_legacy(State::Os, buf, false)
-}
-
-/// `wchar_t *_cgetws(wchar_t *buffer)`
-#[unsafe(no_mangle)]
-pub extern "C" fn _cgetws(buf: Ptr) -> u64 {
-    let buf = nt_types::wide(buf);
-    cgets_legacy(State::App, buf, true)
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn _o__cgetws(buf: Ptr) -> u64 {
-    let buf = nt_types::wide(buf);
-    cgets_legacy(State::Os, buf, true)
+twin! {
+    /// `wchar_t *_cgetws(wchar_t *buffer)`
+    _cgetws, _o__cgetws => cgets_legacy(buf: GuestPtr<u16>) -> GuestPtr<u16>
 }
 
 /// `void _beep(unsigned frequency, unsigned duration)`: `Beep` is POST and

@@ -3,11 +3,12 @@
 //! buffer.
 
 use crt::float::{CVT_BUF, OLD_DIGITS, cvt_digits, gcvt, nonfinite};
-use guest_common::ptr::{self, GuestPtr};
+use guest_common::ptr::GuestPtr;
 
 use crate::errno::{self, EINVAL, ERANGE};
 use crate::invalid;
 use crate::runtime::Runtime;
+use crate::unit::put;
 
 /// The significant digits a runtime makes before zeros follow.
 fn most<R: Runtime>(_: R) -> usize {
@@ -22,61 +23,94 @@ fn cvt(st: impl Runtime, value: f64, count: i32, fraction: bool) -> ([u8; CVT_BU
 }
 
 /// Store `text` at `buf`, terminated.
-fn put_text(buf: u64, text: &[u8]) {
-    let out = GuestPtr::<u8>::new(buf);
-    for (i, &c) in text.iter().chain(core::iter::once(&0)).enumerate() {
-        out.add(i).write(c);
+fn put_text(buf: GuestPtr<u8>, text: &[u8]) {
+    put(buf, text);
+    buf.add(text.len()).write(0);
+}
+
+/// Where `_ecvt` and `_fcvt` store the position of the point and the sign.
+#[derive(Clone, Copy)]
+struct Point {
+    dec: GuestPtr<i32>,
+    sign: GuestPtr<i32>,
+}
+
+impl Point {
+    /// The program has to give both.
+    fn is_missing(self) -> bool {
+        self.dec.is_null() || self.sign.is_null()
     }
 }
 
 /// Store the digits at `buf`, terminated, and the point and sign.
-fn put_cvt(buf: u64, digits: &[u8], dec: i32, neg: bool, pdec: u64, psign: u64) {
+fn put_cvt(buf: GuestPtr<u8>, digits: &[u8], dec: i32, neg: bool, to: Point) {
     put_text(buf, digits);
-    ptr::write_u32(pdec, dec as u32);
-    ptr::write_u32(psign, u32::from(neg));
+    to.dec.write(dec);
+    to.sign.write(neg.into());
 }
 
-fn ecvt_fcvt_in(st: impl Runtime, value: f64, count: i32, pdec: u64, psign: u64, fraction: bool) -> u64 {
-    if pdec == 0 || psign == 0 {
-        return invalid::fail_in(st, 0);
+fn ecvt_fcvt_in(st: impl Runtime, value: f64, count: i32, to: Point, fraction: bool) -> GuestPtr<u8> {
+    if to.is_missing() {
+        return invalid::fail_in(st, GuestPtr::null());
     }
     let (out, n, dec, neg) = cvt(st, value, count, fraction);
-    let buf = st.cvt_buf();
-    put_cvt(buf, &out[..n], dec, neg, pdec, psign);
+    let buf = st.cvt_buf().cast();
+    put_cvt(buf, &out[..n], dec, neg, to);
     buf
 }
 
-pub fn ecvt_in(st: impl Runtime, value: f64, count: i32, pdec: u64, psign: u64) -> u64 {
-    ecvt_fcvt_in(st, value, count, pdec, psign, false)
+pub fn ecvt_in(st: impl Runtime, value: f64, count: i32, dec: GuestPtr<i32>, sign: GuestPtr<i32>) -> GuestPtr<u8> {
+    ecvt_fcvt_in(st, value, count, Point { dec, sign }, false)
 }
 
-pub fn fcvt_in(st: impl Runtime, value: f64, count: i32, pdec: u64, psign: u64) -> u64 {
-    ecvt_fcvt_in(st, value, count, pdec, psign, true)
+pub fn fcvt_in(st: impl Runtime, value: f64, count: i32, dec: GuestPtr<i32>, sign: GuestPtr<i32>) -> GuestPtr<u8> {
+    ecvt_fcvt_in(st, value, count, Point { dec, sign }, true)
 }
 
-fn ecvt_fcvt_s(st: impl Runtime, buf: u64, size: u64, value: f64, count: i32, out: (u64, u64), fraction: bool) -> i32 {
-    let (pdec, psign) = out;
-    if buf == 0 || size == 0 || size > isize::MAX as u64 || pdec == 0 || psign == 0 {
+fn ecvt_fcvt_s(
+    st: impl Runtime,
+    buf: GuestPtr<u8>,
+    size: usize,
+    value: f64,
+    count: i32,
+    to: Point,
+    fraction: bool,
+) -> i32 {
+    if buf.is_null() || size == 0 || size > isize::MAX as usize || to.is_missing() {
         return invalid::fail_in(st, EINVAL);
     }
     let (out, n, dec, neg) = cvt(st, value, count, fraction);
-    if n as u64 + 1 > size {
+    if n + 1 > size {
         // Inferred: a buffer too small for the digits is emptied, `ERANGE`.
-        ptr::write_u8(buf, 0);
-        invalid::parameter_for(st);
-        errno::set_in(st, ERANGE);
-        return ERANGE;
+        buf.write(0);
+        return invalid::fail_with(st, ERANGE, ERANGE);
     }
-    put_cvt(buf, &out[..n], dec, neg, pdec, psign);
+    put_cvt(buf, &out[..n], dec, neg, to);
     0
 }
 
-pub fn ecvt_s_in(st: impl Runtime, buf: u64, size: u64, value: f64, count: i32, pdec: u64, psign: u64) -> i32 {
-    ecvt_fcvt_s(st, buf, size, value, count, (pdec, psign), false)
+pub fn ecvt_s_in(
+    st: impl Runtime,
+    buf: GuestPtr<u8>,
+    size: usize,
+    value: f64,
+    count: i32,
+    dec: GuestPtr<i32>,
+    sign: GuestPtr<i32>,
+) -> i32 {
+    ecvt_fcvt_s(st, buf, size, value, count, Point { dec, sign }, false)
 }
 
-pub fn fcvt_s_in(st: impl Runtime, buf: u64, size: u64, value: f64, count: i32, pdec: u64, psign: u64) -> i32 {
-    ecvt_fcvt_s(st, buf, size, value, count, (pdec, psign), true)
+pub fn fcvt_s_in(
+    st: impl Runtime,
+    buf: GuestPtr<u8>,
+    size: usize,
+    value: f64,
+    count: i32,
+    dec: GuestPtr<i32>,
+    sign: GuestPtr<i32>,
+) -> i32 {
+    ecvt_fcvt_s(st, buf, size, value, count, Point { dec, sign }, true)
 }
 
 /// `_gcvt`'s text and its length. ucrtbase has `printf`'s spelling for an
@@ -96,13 +130,13 @@ fn gcvt_text<R: Runtime>(st: R, value: f64, digits: i32) -> ([u8; CVT_BUF], usiz
 
 /// `_gcvt`: a count of -1 is NULL (native run 51923981536); that `errno` is
 /// `ERANGE` then is known only from Wine's msvcrt.
-pub fn gcvt_in(st: impl Runtime, value: f64, digits: i32, buf: u64) -> u64 {
-    if buf == 0 {
-        return invalid::fail_in(st, 0);
+pub fn gcvt_in(st: impl Runtime, value: f64, digits: i32, buf: GuestPtr<u8>) -> GuestPtr<u8> {
+    if buf.is_null() {
+        return invalid::fail_in(st, GuestPtr::null());
     }
     if digits == -1 {
         errno::set_in(st, ERANGE);
-        return 0;
+        return GuestPtr::null();
     }
     let (out, n) = gcvt_text(st, value, digits);
     put_text(buf, &out[..n]);
@@ -111,24 +145,22 @@ pub fn gcvt_in(st: impl Runtime, value: f64, digits: i32, buf: u64) -> u64 {
 
 /// As many digits as the buffer has bytes, or more, are `ERANGE` in msvcrt (native
 /// run 52106714478, D1418).
-pub fn gcvt_s_in<R: Runtime>(st: R, buf: u64, size: u64, value: f64, digits: i32) -> i32 {
-    if buf == 0 || size == 0 {
+pub fn gcvt_s_in<R: Runtime>(st: R, buf: GuestPtr<u8>, size: usize, value: f64, digits: i32) -> i32 {
+    if buf.is_null() || size == 0 {
         return invalid::fail_in(st, EINVAL);
     }
-    if R::LEGACY && digits >= 0 && digits as u64 >= size {
-        ptr::write_u8(buf, 0);
+    if R::LEGACY && digits >= 0 && digits as usize >= size {
+        buf.write(0);
         errno::set_in(st, ERANGE);
         return ERANGE;
     }
-    if digits < 0 || digits as u64 >= size {
+    if digits < 0 || digits as usize >= size {
         return invalid::fail_in(st, EINVAL);
     }
     let (out, n) = gcvt_text(st, value, digits);
-    if n as u64 + 1 > size {
-        ptr::write_u8(buf, 0);
-        invalid::parameter_for(st);
-        errno::set_in(st, ERANGE);
-        return ERANGE;
+    if n + 1 > size {
+        buf.write(0);
+        return invalid::fail_with(st, ERANGE, ERANGE);
     }
     put_text(buf, &out[..n]);
     0

@@ -33,22 +33,22 @@ pub fn to_stat32i64(full: &Stat64) -> Stat32i64 {
 /// succeeding (D897, r3 `misc-stat32i64 result=0 errno=22 iph=0/0
 /// ... mtime=0xffffffff` for `_stat32i64`; the wide and descriptor forms
 /// inferred the same).
-pub fn store_stat32i64(st: impl Crt, full: &Stat64, buffer: u64) -> i32 {
+pub fn store_stat32i64(st: impl Crt, full: &Stat64, buffer: GuestPtr<Stat32i64>) -> i32 {
     if [full.atime, full.mtime, full.ctime].iter().any(|&t| i32::try_from(t).is_err()) {
         errno::set_in(st, EINVAL);
     }
-    GuestPtr::<Stat32i64>::new(buffer).write(to_stat32i64(full));
+    buffer.write(to_stat32i64(full));
     0
 }
 
 /// `full` as a `_stat32` at `buffer` (D893): a size above 2 GiB - 1 is
 /// `EOVERFLOW` in `st`, as `_stat64i32`'s; each time past 2038 -1.
-pub fn store_stat32<S: Crt>(st: S, full: &Stat64, buffer: u64) -> i32 {
+pub fn store_stat32<S: Crt>(st: S, full: &Stat64, buffer: GuestPtr<Stat32>) -> i32 {
     if !S::LEGACY_TEXT && full.size as u64 > i32::MAX as u64 {
         errno::set_in(st, EOVERFLOW);
         return -1;
     }
-    GuestPtr::<Stat32>::new(buffer).write(Stat32 {
+    buffer.write(Stat32 {
         dev: full.dev,
         ino: full.ino,
         mode: full.mode,
@@ -68,12 +68,12 @@ pub fn store_stat32<S: Crt>(st: S, full: &Stat64, buffer: u64) -> i32 {
 /// `full` as a `_stat64i32` at `buffer`: a size above 2 GiB - 1 is
 /// `EOVERFLOW` in `st` (unverified choice, D892); msvcrt succeeds (native run
 /// 52106714478, D1418), with the size's low half (inferred from its `_filelength`).
-pub fn store_stat64i32<S: Crt>(st: S, full: &Stat64, buffer: u64) -> i32 {
+pub fn store_stat64i32<S: Crt>(st: S, full: &Stat64, buffer: GuestPtr<Stat64i32>) -> i32 {
     if !S::LEGACY_TEXT && full.size as u64 > i32::MAX as u64 {
         errno::set_in(st, EOVERFLOW);
         return -1;
     }
-    GuestPtr::<Stat64i32>::new(buffer).write(Stat64i32 {
+    buffer.write(Stat64i32 {
         dev: full.dev,
         ino: full.ino,
         mode: full.mode,

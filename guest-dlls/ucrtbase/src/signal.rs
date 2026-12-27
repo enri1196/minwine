@@ -9,16 +9,17 @@
 //! set). There is no `_o_signal`, so nothing sets it: it holds the
 //! defaults.
 
-use crt_text::signal::{EXCEPTION_CONTINUE_SEARCH, raise_in, seh_filter_exe_in, signal_in};
-use nt_types::Ptr;
+use crt_text::signal::{EXCEPTION_CONTINUE_SEARCH, Handler, raise_in, seh_filter_exe_in, signal_in};
+use guest_common::ptr::GuestPtr;
+use nt_types::abi::ExceptionPointers;
 
 use crate::errno::State;
 
 /// `void (*signal(int sig, void (*handler)(int)))(int)`: the application's
 /// table.
 #[unsafe(no_mangle)]
-pub extern "C" fn signal(sig: i32, handler: Ptr) -> u64 {
-    signal_in(State::App, sig, nt_types::wide(handler))
+pub extern "C" fn signal(sig: i32, handler: Handler) -> Handler {
+    signal_in(State::App, sig, handler)
 }
 
 twin! {
@@ -34,12 +35,12 @@ twin! {
 /// without a signal handler, and calls no handler. D187 confirms this for
 /// the 66 native DLL calls, including NULL/mismatched records, on 26100.33674.
 #[unsafe(no_mangle)]
-pub extern "C" fn _seh_filter_dll(_code: u32, _info: Ptr) -> i32 {
+pub extern "C" fn _seh_filter_dll(_code: u32, _info: GuestPtr<ExceptionPointers>) -> i32 {
     EXCEPTION_CONTINUE_SEARCH
 }
 
 twin! {
     /// `int _seh_filter_exe(unsigned long code, struct _EXCEPTION_POINTERS
     /// *info)`: see [`seh_filter_exe_in`].
-    _seh_filter_exe, _o__seh_filter_exe => seh_filter_exe_in(code: u32, info: Ptr) -> i32
+    _seh_filter_exe, _o__seh_filter_exe => seh_filter_exe_in(code: u32, info: GuestPtr<ExceptionPointers>) -> i32
 }

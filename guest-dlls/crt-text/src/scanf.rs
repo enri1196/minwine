@@ -6,6 +6,9 @@ use core::cell::Cell;
 use crt::scanf::{self, Config, EOF, Scan};
 use guest_common::ptr::{self, GuestPtr, GuestSlice, VaList};
 
+use crate::block::Block;
+use crate::printf::VaPtr;
+use crate::unit::Unit;
 use crate::{Crt, invalid, locale};
 
 /// The `va_list` and the stores, shared by every input.
@@ -14,8 +17,8 @@ pub struct Args {
 }
 
 impl Args {
-    pub fn new(va: u64) -> Args {
-        Args { va: VaList::new(va) }
+    pub fn new(va: VaPtr) -> Args {
+        Args { va: VaList::new(va.addr()) }
     }
 
     pub fn arg(&mut self) -> u64 {
@@ -46,77 +49,50 @@ pub fn wide_to_mb_in(st: impl Crt, c: u16) -> Option<([u8; 4], usize)> {
     locale::wide_to_mb_in(st, u32::from(c))
 }
 
-/// A format string in guest memory: `wide` units or bytes, read no
-/// further than the NUL.
-pub struct Format {
-    pub addr: u64,
-    pub wide: bool,
-}
-
-impl Format {
-    pub fn at(&self, i: usize) -> u32 {
-        if self.wide {
-            u32::from(GuestPtr::<u16>::new(self.addr).add(i).read())
-        } else {
-            u32::from(GuestPtr::<u8>::new(self.addr).add(i).read())
-        }
-    }
-}
-
 /// A string input of `len` units (or NUL-terminated), converted in `st`'s
 /// locale. `nul_counts`: a NUL among the `len` is the last character, not the end.
-pub struct StrScan<S: Crt> {
+pub struct StrScan<S: Crt, U> {
     st: S,
-    fmt: Format,
+    fmt: GuestPtr<U>,
     fmt_end: Cell<usize>,
-    input: u64,
+    input: GuestPtr<U>,
     len: Cell<usize>,
     nul_counts: bool,
     args: Args,
 }
 
-impl<S: Crt> StrScan<S> {
-    fn unit(&self, i: usize) -> u32 {
-        if self.fmt.wide {
-            u32::from(GuestPtr::<u16>::new(self.input).add(i).read())
-        } else {
-            u32::from(GuestPtr::<u8>::new(self.input).add(i).read())
-        }
-    }
-}
-
 /// The format unit at `i`, remembering where the NUL is so nothing past
 /// it is read.
-pub fn fmt_at(fmt: &Format, end: &Cell<usize>, i: usize) -> u32 {
+fn fmt_at<U: Unit>(fmt: GuestPtr<U>, end: &Cell<usize>, i: usize) -> u32 {
     if i >= end.get() {
         return 0;
     }
-    let c = fmt.at(i);
+    let c = fmt.add(i).read().code().into();
     if c == 0 {
         end.set(i);
     }
     c
 }
 
-impl<S: Crt> Scan for StrScan<S> {
+impl<S: Crt, U: Unit> Scan for StrScan<S, U> {
     const X86: bool = cfg!(target_arch = "x86");
     const OLD_FLOATS: bool = S::LEGACY_FLOATS;
     const MSVCRT: bool = S::LEGACY_FLOATS;
 
     fn fmt(&self, i: usize) -> u32 {
-        fmt_at(&self.fmt, &self.fmt_end, i)
+        fmt_at(self.fmt, &self.fmt_end, i)
     }
     fn input(&self, i: usize) -> Option<u32> {
         if i >= self.len.get() {
             return None;
         }
-        match self.unit(i) {
+        match self.input.add(i).read().code() {
             0 if self.nul_counts => {
                 self.len.set(i + 1);
                 Some(0)
             }
             0 => None,
-            u => Some(u),
+            u => Some(u.into()),
         }
     }
     fn arg(&mut self) -> u64 {
@@ -136,20 +112,27 @@ impl<S: Crt> Scan for StrScan<S> {
 /// msvcrt's functions with a count take the NUL for a character when the count
 /// includes it (native run 52106714478, D1418); that they read nothing after it is
 /// ours.
-pub fn common_vsscanf<S: Crt>(st: S, cfg: Config, input: u64, count: u64, format: u64, va: u64) -> i32 {
-    if input == 0 || format == 0 || count == 0 {
+pub fn common_vsscanf<S: Crt, U: Unit>(
+    st: S,
+    cfg: Config,
+    input: GuestPtr<U>,
+    count: usize,
+    format: GuestPtr<U>,
+    va: VaPtr,
+) -> i32 {
+    if input.is_null() || format.is_null() || count == 0 {
         return invalid::fail_in(st, EOF);
     }
     let mut s = StrScan {
         st,
-        fmt: Format { addr: format, wide: cfg.wide },
+        fmt: format,
         fmt_end: Cell::new(usize::MAX),
         input,
-        len: Cell::new(usize::try_from(count).unwrap_or(usize::MAX)),
-        nul_counts: S::LEGACY_TEXT && count != u64::MAX,
+        len: Cell::new(count),
+        nul_counts: S::LEGACY_TEXT && count != usize::MAX,
         args: Args::new(va),
     };
-    scanf::scan_with(&mut s, cfg).result
+    scanf::scan_with(&mut s, Config { wide: U::WIDE, ..cfg }).result
 }
 
 /// One character of a [`Source`]: the unit the scanner sees and the bytes it
@@ -189,8 +172,8 @@ const INLINE: usize = 32;
 struct Window<S: Crt> {
     st: S,
     inline: [Cell<u64>; INLINE],
-    /// The block, 0 for none, and the words it has room for.
-    block: Cell<u64>,
+    /// The block, NULL for none, and the words it has room for.
+    block: Cell<GuestPtr<u64>>,
     capacity: Cell<usize>,
     len: Cell<usize>,
 }
@@ -200,18 +183,18 @@ impl<S: Crt> Window<S> {
         Window {
             st,
             inline: [const { Cell::new(0) }; INLINE],
-            block: Cell::new(0),
+            block: Cell::new(GuestPtr::null()),
             capacity: Cell::new(INLINE),
             len: Cell::new(0),
         }
     }
 
     fn words(&self) -> GuestSlice<u64> {
-        GuestSlice::new(GuestPtr::new(self.block.get()), self.capacity.get())
+        GuestSlice::new(self.block.get(), self.capacity.get())
     }
 
     fn get(&self, i: usize) -> Read {
-        Read::unpack(if self.block.get() == 0 { self.inline[i].get() } else { self.words().get(i) })
+        Read::unpack(if self.block.get().is_null() { self.inline[i].get() } else { self.words().get(i) })
     }
 
     /// Room for one more; false without memory.
@@ -220,17 +203,13 @@ impl<S: Crt> Window<S> {
         if len < cap {
             return true;
         }
-        let Some(size) = cap.checked_mul(4 * size_of::<u64>()) else { return false };
-        let new = self.st.alloc(size as u64, false);
-        if new == 0 {
-            return false;
-        }
-        let words = GuestSlice::<u64>::new(GuestPtr::new(new), 4 * cap);
+        let Some(new) = Block::new(self.st, 4 * cap) else { return false };
+        let words = GuestSlice::new(new.ptr(), 4 * cap);
         for i in 0..len {
             words.set(i, self.get(i).pack());
         }
         self.release();
-        self.block.set(new);
+        self.block.set(new.into_raw());
         self.capacity.set(4 * cap);
         true
     }
@@ -242,7 +221,7 @@ impl<S: Crt> Window<S> {
     }
 
     fn set(&self, i: usize, read: Read) {
-        if self.block.get() == 0 {
+        if self.block.get().is_null() {
             self.inline[i].set(read.pack());
         } else {
             self.words().set(i, read.pack());
@@ -250,10 +229,7 @@ impl<S: Crt> Window<S> {
     }
 
     fn release(&self) {
-        let block = self.block.replace(0);
-        if block != 0 {
-            self.st.free(block);
-        }
+        self.st.free(self.block.replace(GuestPtr::null()).cast());
     }
 }
 
@@ -265,9 +241,9 @@ impl<S: Crt> Drop for Window<S> {
 
 /// A scan of a source. `window` holds the characters from absolute index
 /// `start`.
-struct SourceScan<'a, S: Crt, I: Source> {
+struct SourceScan<'a, S: Crt, U, I: Source> {
     st: S,
-    fmt: Format,
+    fmt: GuestPtr<U>,
     fmt_end: Cell<usize>,
     source: &'a I,
     args: Args,
@@ -276,7 +252,7 @@ struct SourceScan<'a, S: Crt, I: Source> {
     ended: Cell<bool>,
 }
 
-impl<S: Crt, I: Source> SourceScan<'_, S, I> {
+impl<S: Crt, U, I: Source> SourceScan<'_, S, U, I> {
     /// One more character in `window`; false at the end of the input, and,
     /// with `ENOMEM`, when the heap has no room for it.
     fn fill(&self) -> bool {
@@ -296,13 +272,13 @@ impl<S: Crt, I: Source> SourceScan<'_, S, I> {
     }
 }
 
-impl<S: Crt, I: Source> Scan for SourceScan<'_, S, I> {
+impl<S: Crt, U: Unit, I: Source> Scan for SourceScan<'_, S, U, I> {
     const X86: bool = cfg!(target_arch = "x86");
     const OLD_FLOATS: bool = S::LEGACY_FLOATS;
     const MSVCRT: bool = S::LEGACY_FLOATS;
 
     fn fmt(&self, i: usize) -> u32 {
-        fmt_at(&self.fmt, &self.fmt_end, i)
+        fmt_at(self.fmt, &self.fmt_end, i)
     }
     fn input(&self, i: usize) -> Option<u32> {
         let k = i.checked_sub(self.start)?;
@@ -341,12 +317,12 @@ impl<S: Crt, I: Source> Scan for SourceScan<'_, S, I> {
     }
 }
 
-/// Scan `source` by `format` (`cfg.wide` units) into the arguments at `va`,
+/// Scan `source` by `format` into the arguments at `va`,
 /// in `st`'s locale, and give back what was not consumed.
-pub fn scan_source<S: Crt, I: Source>(st: S, cfg: Config, source: &I, format: u64, va: u64) -> i32 {
+pub fn scan_source<S: Crt, U: Unit, I: Source>(st: S, cfg: Config, source: &I, format: GuestPtr<U>, va: VaPtr) -> i32 {
     let mut s = SourceScan {
         st,
-        fmt: Format { addr: format, wide: cfg.wide },
+        fmt: format,
         fmt_end: Cell::new(usize::MAX),
         source,
         args: Args::new(va),
@@ -354,7 +330,7 @@ pub fn scan_source<S: Crt, I: Source>(st: S, cfg: Config, source: &I, format: u6
         start: 0,
         ended: Cell::new(false),
     };
-    let r = crt::scanf::scan_with(&mut s, cfg);
+    let r = scanf::scan_with(&mut s, Config { wide: U::WIDE, ..cfg });
     let len = s.window.len.get();
     let keep = r.consumed.saturating_sub(s.start).min(len);
     source.give_back((keep..len).map(|i| s.window.get(i)));

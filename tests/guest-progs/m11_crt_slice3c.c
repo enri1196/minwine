@@ -365,11 +365,11 @@ static void test_multibyte(void) {
     check(wcrtomb_s(&n, b, sizeof b, L'Q', &st) == 0 && n == 1 && b[0] == 'Q', "wcrtomb_s (Learn's example)");
     int i = -5;
     check(wctomb_s(&i, b, sizeof b, L'a') == 0 && i == 1 && b[0] == 'a', "wctomb_s (Learn's example)");
-    LEARN_CHECK(wctomb_s(&i, NULL, 0, L'a') == 0 && i == 0, "wctomb_s NULL, 0: 0");
+    // Native run C4 (52148117732, D1461): Learn has them the other way round.
+    LEARN_CHECK(wctomb_s(&i, NULL, 0, L'a') == 0 && i == 1, "wctomb_s NULL, 0: 0, the length");
     i = 7;
     arm();
-    LEARN_CHECK(wctomb_s(&i, NULL, 4, L'a') == EINVAL && handled == 1 && i == 7,
-                "wctomb_s NULL with a size: EINVAL, handler, untouched");
+    LEARN_CHECK(wctomb_s(&i, NULL, 4, L'a') == 0 && handled == 0 && i == 0, "wctomb_s NULL with a size: 0, no handler");
     i = 7;
     arm();
     LEARN_CHECK(wctomb_s(&i, b, sizeof b, 0x100) == EILSEQ && i == -1, "wctomb_s unconvertible: EILSEQ, -1");

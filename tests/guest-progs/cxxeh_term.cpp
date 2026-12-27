@@ -12,10 +12,14 @@
 //   (code 0xE06D7363, noncontinuable, 4 parameters: the magic, the object,
 //   the ThrowInfo, the image base) before any destructor of the frames in
 //   between has run: nothing is unwound in the search phase.
-// - noexcept, dtor, copy, rethrow: terminate() is called (Learn
+// - rethrow: a `throw;` with no current exception is one that no C++ frame
+//   catches (native runs C3 and C4, docs/m11-evidence/typed, D1462): the filter
+//   sees the magic with no object and no ThrowInfo. A program with the C
+//   runtime's startup has a filter there that calls terminate().
+// - noexcept, dtor, copy: terminate() is called (Learn
 //   "terminate", "noexcept (C++)", [except.terminate]): an exception
-//   leaving a noexcept function, a destructor during unwinding, the catch
-//   object's copy constructor, and `throw;` with no current exception.
+//   leaving a noexcept function, a destructor during unwinding, and the catch
+//   object's copy constructor (there abort() itself, native run C4, D1462).
 //   terminate() calls abort(), which raises SIGABRT (Learn "abort"); the
 //   SIGABRT handler checks the point reached. Nothing after the throw may
 //   run.
@@ -94,6 +98,15 @@ static long __stdcall filter(Pointers *p) {
     check("  this image's base", (HANDLE)r->info[3] == GetModuleHandleA(0));
 #endif
     check("  no destructor ran (the local and the thrown object live)", live == 2);
+    finish();
+    return 0;
+}
+
+static long __stdcall nothing_filter(Pointers *p) {
+    Record *r = p->record;
+    check("unhandled filter called", stage == 1);
+    check("  code 0xE06D7363", r->code == 0xE06D7363u);
+    check("  no object and no ThrowInfo", r->info[1] == 0 && r->info[2] == 0);
     finish();
     return 0;
 }
@@ -180,6 +193,7 @@ extern "C" void entry() {
     } else if (is(arg, "copy")) {
         bad_copy();
     } else if (is(arg, "rethrow")) {
+        SetUnhandledExceptionFilter(nothing_filter);
         rethrow_nothing();
     } else {
         check("a known case", false);

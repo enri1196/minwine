@@ -1,0 +1,13 @@
+ucrtbase.dll signal yes
+ucrtbase.dll putenv yes
+ucrtbase.dll getenv yes
+ucrtbase.dll tzset yes
+ucrtbase.dll bounded no
+ucrtbase.dll spawn yes
+msvcrt.dll signal yes
+msvcrt.dll putenv yes
+msvcrt.dll getenv yes
+msvcrt.dll tzset yes
+msvcrt.dll bounded no
+msvcrt.dll spawn yes
+done
