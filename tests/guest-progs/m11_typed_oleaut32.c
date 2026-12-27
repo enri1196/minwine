@@ -27,6 +27,9 @@ static void called(const char *what, const char *want) {
     *calls = 0;
 }
 
+static void observe_calls(const char *what) { printf("%s: %s\n", what, *calls ? calls : "nothing"), *calls = 0; }
+static void observe_hr(const char *what, HRESULT hr) { printf("%s: %08lx\n", what, (unsigned long)hr); }
+
 typedef struct {
     const void *vtbl;
     const char *name;
@@ -319,6 +322,32 @@ static SIZE_T heap_used(void) {
     HeapUnlock(GetProcessHeap());
     return n;
 }
+/// What the object's default property does.
+static HRESULT answer;
+static HRESULT STDMETHODCALLTYPE obj_invoke(Obj *o, DISPID id UNUSED, REFIID iid UNUSED, LCID lcid UNUSED, WORD flags UNUSED, DISPPARAMS *p UNUSED, VARIANT *result, EXCEPINFO *x UNUSED, UINT *arg UNUSED) {
+    says(o, "?");
+    *result = var(VT_UNKNOWN, &two);
+    return answer;
+}
+static const void *const asked_vtbl[] = {obj_qi, obj_addref, obj_release, obj_no, obj_no, obj_no, obj_invoke};
+/// What a default property that fails leaves in its result is nothing, by COM's
+/// rule: nobody releases it.
+static void failed_invoke(void) {
+    static const HRESULT how[] = {E_FAIL, DISP_E_EXCEPTION, DISP_E_MEMBERNOTFOUND, E_NOTIMPL};
+    Obj asks = {asked_vtbl, "asks", 1, NULL};
+    VARIANT s = var(VT_DISPATCH, &asks), n = var(VT_I4, NULL), d;
+    for (size_t i = 0; i < COUNT(how); i++) {
+        answer = how[i];
+        VariantInit(&d);
+        observe_hr("change", VariantChangeType(&d, &s, 0, VT_I4)), observe("change-type", d.vt);
+        observe_calls("change-calls");
+        observe_hr("add", VarAdd(&s, &n, &d)), observe("add-type", d.vt);
+        observe_calls("add-calls");
+        observe_hr("compare", VarCmp(&s, &n, 0x409, 0));
+        observe_calls("compare-calls");
+    }
+}
+
 static BSTR *read_only;
 static VARIANT text_value;
 static BSTR long_text(void) {
@@ -378,6 +407,7 @@ static const Part parts[] = {
     {"without-data", without_data, 0},
     {"lock-race", lock_race, 0},
     {"number-whole", number_whole, 0},
+    {"failed-invoke", failed_invoke, 0},
     {"bad-places", bad_places, 0},
     {"old-text", old_text, 1},
 };
