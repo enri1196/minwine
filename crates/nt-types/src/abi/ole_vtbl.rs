@@ -789,6 +789,32 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
+    #[layout(size = 24, no_padding, plain)]
+    /// `OLEMENUGROUPWIDTHS` (`oleidl.h`): how many entries of a shared menu
+    /// bar each of its six groups has.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct OleMenuGroupWidths {
+        pub width: [i32; 6] = 0,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 12, no_padding, plain)]
+    /// The head of a `DVTARGETDEVICE` (`objidl.h`), a block of `size` bytes:
+    /// where in it the names and the `DEVMODE` are, or 0.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct DvTargetDevice {
+        pub size: u32 = 0,
+        pub driver_name: u16 = 4,
+        pub device_name: u16 = 6,
+        pub port_name: u16 = 8,
+        pub ext_devmode: u16 = 10,
+    }
+}
+
+crate::abi_struct! {
     #[layout(size = 24, x86 = 0x10, no_padding, plain)]
     /// `METAFILEPICT` (`wingdi.h`).
     #[repr(C)]

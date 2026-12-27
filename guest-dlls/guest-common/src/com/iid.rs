@@ -14,12 +14,56 @@ pub const IID_IUNKNOWN: Guid = ole(0);
 pub const IID_ICLASSFACTORY: Guid = ole(0x001);
 pub const IID_IMALLOC: Guid = ole(0x002);
 pub const IID_IMARSHAL: Guid = ole(0x003);
+pub const IID_ILOCKBYTES: Guid = ole(0x00A);
+pub const IID_ISTORAGE: Guid = ole(0x00B);
 pub const IID_ISTREAM: Guid = ole(0x00C);
+pub const IID_IENUMSTATSTG: Guid = ole(0x00D);
+pub const IID_IBINDCTX: Guid = ole(0x00E);
+pub const IID_IMONIKER: Guid = ole(0x00F);
+pub const IID_IRUNNINGOBJECTTABLE: Guid = ole(0x010);
+pub const IID_IROOTSTORAGE: Guid = ole(0x012);
 pub const IID_IMESSAGEFILTER: Guid = ole(0x016);
 pub const IID_IEXTERNALCONNECTION: Guid = ole(0x019);
 pub const IID_ICANCELMETHODCALLS: Guid = ole(0x029);
+pub const IID_IENUMUNKNOWN: Guid = ole(0x100);
+pub const IID_IENUMSTRING: Guid = ole(0x101);
+pub const IID_IENUMMONIKER: Guid = ole(0x102);
+pub const IID_IENUMFORMATETC: Guid = ole(0x103);
+pub const IID_IENUMOLEVERB: Guid = ole(0x104);
+pub const IID_IENUMSTATDATA: Guid = ole(0x105);
+pub const IID_IPERSISTSTREAM: Guid = ole(0x109);
+pub const IID_IPERSISTSTORAGE: Guid = ole(0x10A);
+pub const IID_IPERSISTFILE: Guid = ole(0x10B);
+pub const IID_IPERSIST: Guid = ole(0x10C);
+pub const IID_IVIEWOBJECT: Guid = ole(0x10D);
+pub const IID_IDATAOBJECT: Guid = ole(0x10E);
+pub const IID_IADVISESINK: Guid = ole(0x10F);
+pub const IID_IDATAADVISEHOLDER: Guid = ole(0x110);
+pub const IID_IOLEADVISEHOLDER: Guid = ole(0x111);
+pub const IID_IOLEOBJECT: Guid = ole(0x112);
+pub const IID_IOLEWINDOW: Guid = ole(0x114);
+pub const IID_IOLEINPLACEUIWINDOW: Guid = ole(0x115);
+pub const IID_IOLEINPLACEFRAME: Guid = ole(0x116);
+pub const IID_IOLEINPLACEACTIVEOBJECT: Guid = ole(0x117);
+pub const IID_IOLECLIENTSITE: Guid = ole(0x118);
+pub const IID_IPARSEDISPLAYNAME: Guid = ole(0x11A);
+pub const IID_IOLECONTAINER: Guid = ole(0x11B);
+pub const IID_IOLEITEMCONTAINER: Guid = ole(0x11C);
+pub const IID_IOLELINK: Guid = ole(0x11D);
+pub const IID_IOLECACHE: Guid = ole(0x11E);
+pub const IID_IDROPSOURCE: Guid = ole(0x121);
+pub const IID_IDROPTARGET: Guid = ole(0x122);
+pub const IID_IRUNNABLEOBJECT: Guid = ole(0x126);
+pub const IID_IVIEWOBJECT2: Guid = ole(0x127);
+pub const IID_IOLECACHE2: Guid = ole(0x128);
+pub const IID_IOLECACHECONTROL: Guid = ole(0x129);
+pub const IID_IPROPERTYSTORAGE: Guid = ole(0x138);
+pub const IID_IENUMSTATPROPSTG: Guid = ole(0x139);
+pub const IID_IPROPERTYSETSTORAGE: Guid = ole(0x13A);
+pub const IID_IENUMSTATPROPSETSTG: Guid = ole(0x13B);
 pub const IID_ICLIENTSECURITY: Guid = ole(0x13D);
 pub const IID_ISERVERSECURITY: Guid = ole(0x13E);
+pub const IID_ICLASSACTIVATOR: Guid = ole(0x140);
 pub const IID_ICOMTHREADINGINFO: Guid = ole(0x1CE);
 pub const IID_ICONTEXTCALLBACK: Guid = ole(0x1DA);
 /// `{0c733a30-2a1c-11ce-ade5-00aa0044773d}`
@@ -30,6 +74,25 @@ pub const IID_ISEQUENTIALSTREAM: Guid = Fields {
     data4: [0xad, 0xe5, 0x00, 0xaa, 0x00, 0x44, 0x77, 0x3d],
 }
 .to_bytes();
+/// `{f29f6bc0-5021-11ce-aa15-00006901293f}`
+pub const IID_IROTDATA: Guid = Fields {
+    data1: 0xf29f_6bc0,
+    data2: 0x5021,
+    data3: 0x11ce,
+    data4: [0xaa, 0x15, 0x00, 0x00, 0x69, 0x01, 0x29, 0x3f],
+}
+.to_bytes();
+pub const IID_ICONNECTIONPOINTCONTAINER: Guid = connection(0xb196_b284);
+pub const IID_IENUMCONNECTIONPOINTS: Guid = connection(0xb196_b285);
+pub const IID_ICONNECTIONPOINT: Guid = connection(0xb196_b286);
+pub const IID_IENUMCONNECTIONS: Guid = connection(0xb196_b287);
+
+/// `{data1-bab4-101a-b69c-00aa00341d07}`: `ocidl.h`'s connection points.
+const fn connection(data1: u32) -> Guid {
+    let data4 = [0xb6, 0x9c, 0x00, 0xaa, 0x00, 0x34, 0x1d, 0x07];
+    Fields { data1, data2: 0xbab4, data3: 0x101a, data4 }.to_bytes()
+}
+
 /// `{1cf2b120-547d-101b-8e65-08002b2bd119}`
 pub const IID_IERRORINFO: Guid = automation(0x1cf2_b120);
 /// `{22f03340-547d-101b-8e65-08002b2bd119}`

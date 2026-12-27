@@ -2154,6 +2154,9 @@ impl<T> Arg32 for GuestPtr<T> {}
 /// By value, its 20 bytes on the stack.
 #[cfg(target_arch = "x86")]
 impl Arg32 for nt_types::abi::PropertyKey {}
+/// By value, its 8 bytes on the stack.
+#[cfg(target_arch = "x86")]
+impl Arg32 for nt_types::abi::Point {}
 
 /// A genuinely 64-bit callback argument (`ULONGLONG`, `LARGE_INTEGER` by
 /// value): 8 bytes on both targets.
