@@ -33,6 +33,17 @@ guest_common::imports! { "minwine_ntdll", raw_ntdll;
         process: (crate::handle::Handle), base: (crate::ptr::GuestPtr<u8>), buffer: (crate::ptr::GuestPtr<u8>),
         size: Ptr, written: (crate::ptr::GuestPtr<nt_types::Ptr>),
     ) -> (nt_types::NtStatus);
+    fn NtReadVirtualMemory(
+        process: (crate::handle::Handle), base: (crate::ptr::GuestPtr<u8>), buffer: (crate::ptr::GuestPtr<u8>),
+        size: Ptr, read: (crate::ptr::GuestPtr<nt_types::Ptr>),
+    ) -> (nt_types::NtStatus);
+    // D1441: a completion routine's APC, and the waits for the overlapped calls.
+    fn NtQueueApcThread(
+        thread: (crate::handle::Handle), routine: Ptr,
+        a1: (nt_types::Ptr), a2: (crate::ptr::GuestPtr<nt_types::abi::Overlapped>), a3: (crate::error::WsaError),
+    ) -> (nt_types::NtStatus);
+    fn RtlWaitOnAddress(address: Ptr, compare: (crate::ptr::GuestPtr<u32>), size: Ptr, timeout: (crate::ptr::GuestPtr<i64>)) -> u32;
+    fn RtlWakeAddressAll(address: Ptr) -> ();
     fn RtlAcquireSRWLockExclusive(lock: Ptr) -> ();
     fn RtlReleaseSRWLockExclusive(lock: Ptr) -> ();
     fn RtlAcquireSRWLockShared(lock: Ptr) -> ();
@@ -45,12 +56,10 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
     fn TlsGetValue(i: u32) -> u64;
     fn TlsSetValue(i: u32, v: Ptr) -> u32;
     fn GetCurrentProcessId() -> u32;
-    // D914: a thread of this DLL's own, a completion routine's APC, and
-    // `WSAGetOverlappedResult`'s wait.
+    // D914: a thread of this DLL's own, and `WSAGetOverlappedResult`'s wait.
     fn CreateThread(
         attributes: Ptr, stack: Ptr, start: Ptr, argument: Ptr, flags: u32, id: (crate::ptr::GuestPtr<u32>),
     ) -> (crate::handle::Handle);
-    fn QueueUserAPC(routine: Ptr, thread: (crate::handle::Handle), data: Ptr) -> u32;
     fn WaitForSingleObject(handle: (crate::handle::Handle), ms: u32) -> u32;
     // D1325: the time limit of the connect calls.
     fn GetTickCount64() -> u64;

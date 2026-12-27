@@ -20,9 +20,11 @@ use crate::error::*;
 use crate::handle::{Handle, Socket};
 use crate::imports::{self as im, ProcessHeap, RwLock};
 use crate::kernel::{self, Owned};
+use crate::pending;
 use crate::ptr::{self, GuestPtr, GuestSlice};
 use crate::request::{ask, ask_host, receive, tell};
 use crate::started;
+use crate::transfer::Lane;
 
 /// `shutdown`'s `SD_SEND`.
 const SD_SEND: i32 = 1;
@@ -49,7 +51,15 @@ impl Drop for NewSocket {
 impl NewSocket {
     /// The socket of a request's answer.
     fn of(answer: [u8; 8]) -> NewSocket {
-        NewSocket(Socket::from_wide(u64::from_le_bytes(answer)))
+        let s = Socket::from_wide(u64::from_le_bytes(answer));
+        pending::born(s);
+        NewSocket(s)
+    }
+
+    /// A socket that nothing is sent through: a poll that waits for it to be
+    /// readable ends once it is shut down.
+    pub fn waker() -> R<NewSocket> {
+        create((family::V4, kind::DGRAM, ns::proto::UDP), false)
     }
 
     /// A socket that a call which never ended had made.
@@ -151,7 +161,9 @@ fn wsa_socket(
     if !info.is_null() {
         if field!(info, WsaProtocolInfoW.catalog_entry_id).read() == DUPLICATE_MARK {
             let s = redeem(field!(info, WsaProtocolInfoW.provider_reserved).read())?;
-            return Ok(NewSocket(Socket::from_wide(s.into_handle().wide())));
+            let s = Socket::from_wide(s.into_handle().wide());
+            pending::born(s);
+            return Ok(NewSocket(s));
         }
         if af == FROM_PROTOCOL_INFO {
             af = field!(info, WsaProtocolInfoW.address_family).read();
@@ -197,13 +209,13 @@ pub extern "system" fn closesocket(s: Socket) -> i32 {
     done(started().and_then(|()| close(s)))
 }
 
-/// Close `s`, which gets no more window messages, and refuse the connection
-/// a `WSAAccept` deferred on it: before the close, after which another socket
-/// may have the number.
+/// Close `s`, which gets no more window messages, refuse the connection a
+/// `WSAAccept` deferred on it, and end its overlapped calls: before the close,
+/// after which another socket may have the number.
 fn close(s: Socket) -> R<()> {
     crate::asynch::forget(s);
     crate::connect::drop_deferred(s);
-    tell(s, op::CLOSE, &[]).map(|_| ())
+    pending::close(s, || tell(s, op::CLOSE, &[]).map(|_| ()))
 }
 
 pub extern "system" fn bind(s: Socket, name: GuestPtr<SockAddr>, len: i32) -> i32 {
@@ -331,11 +343,22 @@ pub extern "system" fn getpeername(s: Socket, addr: GuestPtr<SockAddr>, len: Gue
     name(s, End::Peer, addr, len)
 }
 
+/// `op::SHUTDOWN` of `s`, `how` in neutral numbers. The end of the sending side
+/// comes behind the overlapped sends that wait: Learn has the FIN sent "after
+/// all data is sent".
+fn shut(s: Socket, how: u32) -> R<()> {
+    if how == ns::SHUT_RECV || !pending::shut_behind(s)? {
+        return shut_now(s, how);
+    }
+    if how == ns::SHUT_SEND { Ok(()) } else { shut_now(s, ns::SHUT_RECV) }
+}
+
+pub fn shut_now(s: Socket, how: u32) -> R<()> {
+    tell(s, op::SHUTDOWN, &how.to_le_bytes()).map(|_| ())
+}
+
 pub extern "system" fn shutdown(s: Socket, how: i32) -> i32 {
-    done(started().and_then(|()| {
-        let how = proto::shutdown_how(how)?;
-        tell(s, op::SHUTDOWN, &how.to_le_bytes()).map(|_| ())
-    }))
+    done(started().and_then(|()| shut(s, proto::shutdown_how(how)?)))
 }
 
 /// `WSASendDisconnect`'s and `WSARecvDisconnect`'s work. TCP carries no
@@ -347,7 +370,7 @@ fn disconnect(s: Socket, data: GuestPtr<WsaBuf>, how: R<u32>) -> i32 {
         if !data.is_null() {
             return Err(WSAENOPROTOOPT);
         }
-        tell(s, op::SHUTDOWN, &how?.to_le_bytes()).map(|_| ())
+        shut(s, how?)
     }))
 }
 
@@ -411,6 +434,7 @@ fn transmit(s: Socket, bytes: GuestSlice<u8>, flags: i32, to: Option<Addr>) -> R
     let chunk = MAX_TRANSFER as usize - header.len();
     let total = bytes.len();
     touch(bytes);
+    pending::wait_turn(s, Lane::Send)?;
     let mut v: Vec<u8, ProcessHeap> = Vec::new_in(ProcessHeap::new());
     v.try_reserve_exact(header.len() + total.min(chunk)).map_err(|_| WSAENOBUFS)?;
     let mut sent = 0usize;
@@ -470,6 +494,7 @@ pub fn sender_room(s: Socket, from: GuestPtr<SockAddr>, fromlen: GuestPtr<i32>) 
 /// with `WSAEMSGSIZE` (Learn); the sender is still written.
 fn take(s: Socket, into: GuestSlice<u8>, flags: u32, from: Option<Room>) -> R<i32> {
     let n = into.len().min(MAX_TRANSFER as usize);
+    pending::wait_turn(s, Lane::of_receive(flags))?;
     let mut sender = [0u8; Addr::SIZE];
     let addr_out = if from.is_some() { ptr::start_of_mut(&mut sender).addr() } else { 0 };
     let header = ns::RecvHeader { flags, len: n as u32, addr_out };
@@ -575,6 +600,16 @@ fn ioctl(s: Socket, command: u32, argument: u32) -> R<u32> {
     let mut out = [0u8; 4];
     ask(s, op::IOCTL, &input, &mut out)?;
     Ok(u32::from_le_bytes(out))
+}
+
+/// How long a blocking call of `s` waits in `lane`, in milliseconds
+/// (`SO_RCVTIMEO`, `SO_SNDTIMEO`); `None` for as long as it takes.
+pub fn time_limit(s: Socket, lane: Lane) -> R<Option<u32>> {
+    let option = if lane == Lane::Send { ns::opt::SNDTIMEO } else { ns::opt::RCVTIMEO };
+    let input: [u8; <ns::OptionHeader as Plain>::SIZE] = ns::encoded(&ns::OptionHeader { option });
+    let mut ms = [0u8; 4];
+    ask(s, op::GET_OPTION, &input, &mut ms)?;
+    Ok(Some(u32::from_le_bytes(ms)).filter(|ms| *ms != 0))
 }
 
 /// Make `s` a non-blocking socket, or a blocking one.

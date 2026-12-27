@@ -1,7 +1,7 @@
 //! `WSARecv` and `WSASend` (D914): their flags, their `WSABUF` arrays and
 //! the values an overlapped call leaves in its `WSAOVERLAPPED`.
 
-use crate::error::{WSAEINVAL, WSAEOPNOTSUPP};
+use crate::error::WSAEOPNOTSUPP;
 use crate::proto::{MSG_DONTROUTE, MSG_OOB, MSG_PEEK, MSG_WAITALL};
 use nt_types::socket::msg;
 
@@ -64,27 +64,28 @@ pub fn message_flags(f: i32) -> Result<u32, u32> {
     if f & MSG_OOB != 0 { Err(WSAEOPNOTSUPP) } else { send_flags(f) }
 }
 
-/// The total length of a buffer array's lengths, or `WSAEINVAL` for an
-/// empty array (inferred: Learn names no error for a zero count).
-pub fn total(lens: impl Iterator<Item = u32>, count: u32) -> Result<u64, u32> {
-    if count == 0 {
-        return Err(WSAEINVAL);
-    }
-    Ok(lens.map(u64::from).sum())
+/// Part of a run of bytes that lies in one buffer of an array.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Piece {
+    /// The buffer's number, and the offset in it.
+    pub buffer: usize,
+    pub at: usize,
+    /// The offset in the run.
+    pub offset: usize,
+    pub len: usize,
 }
 
-/// The pieces that spread `n` bytes over buffers of `lens`, in order:
-/// `(buffer index, offset in the data, length)`, empty buffers skipped.
-pub fn pieces(lens: &[u32], n: usize) -> impl Iterator<Item = (usize, usize, usize)> + '_ {
-    let mut at = 0usize;
-    lens.iter().enumerate().filter_map(move |(i, &len)| {
-        let take = (len as usize).min(n - at);
-        if take == 0 {
-            return None;
-        }
-        let p = (i, at, take);
-        at += take;
-        Some(p)
+/// The pieces of the run of `n` bytes that starts `skip` bytes into the buffers
+/// of `lens`, in order; empty ones are left out, and a run past the end stops
+/// there.
+pub fn pieces(lens: impl Iterator<Item = usize>, skip: usize, n: usize) -> impl Iterator<Item = Piece> {
+    let (mut skip, mut offset) = (skip, 0);
+    lens.enumerate().filter_map(move |(buffer, len)| {
+        let at = skip.min(len);
+        skip -= at;
+        let piece = Piece { buffer, at, offset, len: (len - at).min(n - offset) };
+        offset += piece.len;
+        (piece.len != 0).then_some(piece)
     })
 }
 
@@ -133,15 +134,39 @@ mod tests {
     }
 
     #[test]
-    fn totals_and_pieces() {
-        assert_eq!(total([].into_iter(), 0), Err(WSAEINVAL));
-        assert_eq!(total([3, 0, u32::MAX].into_iter(), 3), Ok(3 + u64::from(u32::MAX)));
-        let lens = [3, 0, 4, 5];
-        let all: Vec<_> = pieces(&lens, 9).collect();
-        assert_eq!(all, [(0, 0, 3), (2, 3, 4), (3, 7, 2)]);
-        assert_eq!(pieces(&lens, 0).count(), 0);
-        let full: Vec<_> = pieces(&lens, 12).collect();
-        assert_eq!(full.last(), Some(&(3, 7, 5)));
+    fn pieces_of_a_run() {
+        let lens = [3usize, 0, 4, 5];
+        let of = |skip, n| -> Vec<_> {
+            pieces(lens.into_iter(), skip, n).map(|p| (p.buffer, p.at, p.offset, p.len)).collect()
+        };
+        assert_eq!(of(0, 9), [(0, 0, 0, 3), (2, 0, 3, 4), (3, 0, 7, 2)]);
+        assert_eq!(of(0, 0), []);
+        assert_eq!(of(0, 12).last(), Some(&(3, 0, 7, 5)));
+        assert_eq!(of(2, 3), [(0, 2, 0, 1), (2, 0, 1, 2)]);
+        assert_eq!(of(3, 100), [(2, 0, 0, 4), (3, 0, 4, 5)]);
+        assert_eq!(of(8, 2), [(3, 1, 0, 2)]);
+        assert_eq!(of(12, 1), []);
+    }
+
+    /// Runs one after another give every byte once, whatever their lengths.
+    #[test]
+    fn runs_one_after_another_cover_the_buffers() {
+        let lens = [7usize, 0, 1, 16, 0, 3];
+        let total: usize = lens.iter().sum();
+        for step in 1..=total + 1 {
+            let mut all = Vec::new();
+            let mut skip = 0;
+            while skip < total {
+                let before = all.len();
+                for p in pieces(lens.into_iter(), skip, step) {
+                    assert_eq!(p.offset, all.len() - before);
+                    all.extend((p.at..p.at + p.len).map(|i| (p.buffer, i)));
+                }
+                skip += step;
+            }
+            let want: Vec<_> = lens.iter().enumerate().flat_map(|(b, n)| (0..*n).map(move |i| (b, i))).collect();
+            assert_eq!(all, want, "step {step}");
+        }
     }
 
     #[test]

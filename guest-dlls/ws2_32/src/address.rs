@@ -5,7 +5,7 @@ use nt_types::socket::{Addr, family};
 use winsock::proto::{self, SOCKADDR_IN_SIZE, SOCKADDR_IN6_SIZE};
 
 use crate::error::{R, WSAEFAULT};
-use crate::ptr::{self, GuestPtr};
+use crate::ptr::{self, CopyOut, GuestPtr};
 
 /// A `struct sockaddr`, whose size its family says.
 pub struct SockAddr;
@@ -67,10 +67,12 @@ impl Room {
     /// `a` and its size; nothing for an address of no family, which a peer
     /// without a name has.
     pub fn write(self, a: &Addr) {
+        self.write_by(a, ptr::copy_out);
+    }
+
+    /// The same with `copy`: whether the program's buffer was still there.
+    pub fn write_by(self, a: &Addr, copy: CopyOut) -> bool {
         let (bytes, n) = proto::sockaddr_to(a);
-        if n != 0 {
-            ptr::write_bytes(self.0.at.cast(), &bytes[..n]);
-            self.0.len.write(n as i32);
-        }
+        n == 0 || copy(self.0.at.cast(), &bytes[..n]) && copy(self.0.len.cast(), &(n as i32).to_ne_bytes())
     }
 }

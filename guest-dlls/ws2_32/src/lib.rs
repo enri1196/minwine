@@ -41,18 +41,20 @@ mod kernel;
 mod lookup;
 mod names;
 mod overlapped;
+mod pending;
 mod ptr;
 mod request;
 mod sock;
 mod text;
 mod thread;
+mod transfer;
 mod wait;
 
 use core::sync::atomic::{AtomicU32, Ordering};
 
 use guest_common::handle;
+use nt_types::Ptr;
 use nt_types::abi::WsaData;
-use nt_types::{NtStatus, Ptr, RawCall, Sysno};
 use winsock::startup;
 
 use error::{R, WSAEFAULT, WSANOTINITIALISED, WsaError};
@@ -200,7 +202,10 @@ const DLL_THREAD_DETACH: u32 = 3;
 extern "system" fn dll_main(_instance: Ptr, reason: u32, reserved: Ptr) -> u32 {
     match reason {
         DLL_PROCESS_ATTACH => return u32::from(thread::init()),
-        DLL_THREAD_DETACH => thread::end(),
+        DLL_THREAD_DETACH => {
+            pending::thread_ends();
+            thread::end();
+        }
         DLL_PROCESS_DETACH if reserved == 0 => thread::unload(),
         _ => {}
     }
@@ -208,22 +213,6 @@ extern "system" fn dll_main(_instance: Ptr, reason: u32, reserved: Ptr) -> u32 {
 }
 
 guest_common::dll_entry!(dll_main);
-
-/// `MinwineSocket(h, operation, input, output, out_len, ret)`: the status.
-pub(crate) fn gate(h: u64, operation: u32, input: &[u8], output: u64, out_len: u32, ret: u64) -> u32 {
-    let args = [h, u64::from(operation), ptr::buf_addr(input), input.len() as u64, output, u64::from(out_len), ret];
-    ptr::gate_call(&RawCall::new(Sysno::MinwineSocket, &args)).0
-}
-
-/// `Ok` for a success status, else its Winsock error.
-pub(crate) fn check(status: u32) -> R<()> {
-    error::check(NtStatus(status))
-}
-
-/// Set the last error to `e`.
-pub(crate) fn fail(e: WsaError) {
-    e.set();
-}
 
 /// `WSAStartup`'s count (D749 item 9).
 static STARTED: AtomicU32 = AtomicU32::new(0);
