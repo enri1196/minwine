@@ -155,6 +155,29 @@ static DWORD result(HANDLE h, OVERLAPPED *o, DWORD *n) {
     return GetOverlappedResult(h, o, n, FALSE) ? 0 : GetLastError();
 }
 
+// WaitCommEvent without an OVERLAPPED on a handle opened for overlapped
+// requests lasts until its event, whatever its file's others do (D1415).
+static DWORD CALLBACK wait_event(void *h) {
+    DWORD mask = 9;
+    return WaitCommEvent(h, &mask, NULL) ? mask : 99;
+}
+static void without_overlapped(HANDLE h) {
+    OVERLAPPED w = {0};
+    DWORD n, mask = 0;
+    w.hEvent = event();
+    DOES(SetCommMask(h, EV_RXFLAG));
+    HANDLE t = CreateThread(NULL, 0, wait_event, h, 0, NULL);
+    Sleep(100);
+    check("another request", WriteFile(h, "x", 1, NULL, &w) || GetLastError() == ERROR_IO_PENDING);
+    SAME(result(h, &w, &n), 0);
+    SAME(WaitForSingleObject(t, 100), WAIT_TIMEOUT);
+    DOES(TransmitCommChar(h, '!'));
+    SAME(WaitForSingleObject(t, 5000), 0);
+    GetExitCodeThread(t, &mask);
+    SAME(mask, EV_RXFLAG);
+    DOES(PurgeComm(h, PURGE_RXCLEAR));
+}
+
 static void overlapped(HANDLE h) {
     OVERLAPPED a = {0}, b = {0}, w = {0};
     DWORD mask = 9, other = 9, n, errors = 9;
@@ -313,6 +336,7 @@ int main(int argc, char **argv) {
     if (h == INVALID_HANDLE_VALUE) return leave();
     settings(h);
     lines(h);
+    without_overlapped(h);
     overlapped(h);
     synchronous(argv[argc - 1]);
     defined(argv[argc - 1]);

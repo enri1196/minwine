@@ -12,16 +12,16 @@ use nt_types::serial::{
 use nt_types::{Ptr, SPtr, wide, wide_s};
 use rtl::comm::{self as rules, Parts};
 
-use crate::base::{FALSE, IoStatusBlock, TRUE, bool_of, err, fail};
-use crate::file::STATUS_PENDING;
+use crate::base::{FALSE, TRUE, bool_of, err, fail};
+use crate::file::{STATUS_PENDING, settle, unwritten};
 use crate::imports;
 
 const ERROR_IO_PENDING: u32 = 997;
 
 /// `NtDeviceIoControlFile` without an `OVERLAPPED`: none of these codes waits
-/// but `WAIT_ON_MASK`, which waits on the file if it is an asynchronous one.
+/// but `WAIT_ON_MASK`, which pends if the file is an asynchronous one.
 fn request(h: u64, code: u32, input: (u64, usize), output: (u64, usize)) -> u32 {
-    let mut iosb = IoStatusBlock::default();
+    let mut iosb = unwritten();
     let s = imports::NtDeviceIoControlFile(
         h,
         0,
@@ -34,11 +34,7 @@ fn request(h: u64, code: u32, input: (u64, usize), output: (u64, usize)) -> u32 
         output.0,
         output.1 as u32,
     );
-    if s != STATUS_PENDING {
-        return s;
-    }
-    imports::NtWaitForSingleObject(h, 0, 0);
-    wide(iosb.status) as u32
+    if s == STATUS_PENDING { settle(h, &mut iosb) } else { s }
 }
 
 fn get<T: Pod + Default>(h: u64, code: u32) -> Result<T, u32> {

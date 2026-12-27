@@ -2673,6 +2673,9 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   names; blocks, files, metadata and processes for error reports, and the recovery callback, are
   kept and told back (minwine makes no reports); `GetBinaryType`, `LoadModule`,
   `CreateProcessInternalA`, `InitAtomTable`; the callbacks for secured and for bad memory.
+- `ReadFile`, `WriteFile`, `DeviceIoControl` and the other calls without an `OVERLAPPED` on a handle
+  opened for overlapped requests end with their own request, not with another one of the file; what a
+  thread's requests would write to its stack is dropped when the thread ends (D1415).
 - P07, first half (D1304), in both widths: volumes, DOS device names and mounted folders of
   the prefix (`DefineDosDevice`, `SetVolumeMountPoint`, `SetVolumeLabel` and the functions
   that list them), mailslots, LZ files, the names of a file with hard links, and

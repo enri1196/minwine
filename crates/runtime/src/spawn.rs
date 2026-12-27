@@ -234,6 +234,10 @@ impl<H: Host> Runtime<H> {
         }
         self.threads.remove(job.info.tid);
         self.with_modules(|m, env| m.remove_thread(env, job.info.teb));
+        if let Some(g) = &self.in_process {
+            // Another thread ended it in a call whose request goes on (D1415).
+            g.with_nt_layer(|nt| nt.memory_gone(job.mem.deallocation_stack..job.mem.stack_base));
+        }
         self.with_vm(|vm| process::free_thread(vm, &job.mem));
         match ended {
             Ok(Ended::Thread) => {}

@@ -113,7 +113,8 @@ impl State {
 /// The status and the bytes moved of a transfer of the file's data at `pos`: a
 /// handle must be synchronous (Learn), and one that is not is waited for.
 fn transfer(file: u64, write: bool, at: u64, n: u32, pos: u64) -> Result<u64, u32> {
-    let (mut iosb, mut pos) = (IoStatusBlock::default(), pos);
+    let mut iosb = IoStatusBlock { status: narrow(NtStatus::PENDING.to_raw().into()), information: 0 };
+    let mut pos = pos;
     let (io, pos) = (addr_of(&mut iosb), addr_of(&mut pos));
     let mut s = if write {
         imports::NtWriteFile(file, 0, 0, 0, io, at, n, pos, 0)
@@ -121,11 +122,10 @@ fn transfer(file: u64, write: bool, at: u64, n: u32, pos: u64) -> Result<u64, u3
         imports::NtReadFile(file, 0, 0, 0, io, at, n, pos, 0)
     };
     if s == NtStatus::PENDING.to_raw() {
-        // `Status` is the first member in both widths.
-        s = imports::NtWaitForSingleObject(file, 0, 0);
-        if s == 0 {
-            s = GuestPtr::<u32>::new(io).read();
-        }
+        let sleep = |time| {
+            imports::NtDelayExecution(0, time);
+        };
+        s = guest_common::pended::settle(io, |time| imports::NtWaitForSingleObject(file, 0, time), sleep);
     }
     let moved = wide(GuestPtr::<IoStatusBlock>::new(io).read().information);
     if s != 0 { Err(s) } else { Ok(moved.min(n.into())) }

@@ -138,6 +138,35 @@ fn a_device_the_user_did_not_give_the_prefix_is_refused_and_not_even_opened() {
     assert_eq!(seen, []);
 }
 
+/// D1415. A FIFO and a socket stand for the nodes of devices that somebody
+/// made outside `/dev`: what they are is known without opening them.
+#[test]
+fn what_is_no_file_is_refused_unopened_wherever_it_is() {
+    let mut t = T::new("nodes-closed");
+    let dir = t._dirs.path("work");
+    std::fs::create_dir(dir.join("deep")).unwrap();
+    let nodes = [dir.join("fifo"), dir.join("deep/fifo"), dir.join("deep/socket")];
+    for fifo in &nodes[..2] {
+        assert!(std::process::Command::new("mkfifo").arg(fifo).status().unwrap().success());
+    }
+    let _socket = std::os::unix::net::UnixListener::bind(&nodes[2]).unwrap();
+    std::os::unix::fs::symlink(&nodes[1], dir.join("link")).unwrap();
+    const IN_OPEN: u32 = 0x20;
+    let opens = sys::notify::inotify_nonblocking().unwrap();
+    for n in &nodes {
+        sys::notify::watch(&opens, n, IN_OPEN).unwrap();
+    }
+    for name in ["fifo", r"deep\fifo", r"deep\FIFO", r"deep\socket", "link"] {
+        for d in [disp::FILE_OPEN, disp::FILE_OPEN_IF, disp::FILE_OVERWRITE_IF] {
+            let name = format!(r"\??\C:\work\{name}");
+            assert_eq!(t.create(0, &name, RW, d, SYNC).0, NtStatus::ACCESS_DENIED, "{name} {d}");
+        }
+    }
+    let mut seen = Vec::new();
+    sys::notify::read_events(&opens, &mut seen).unwrap();
+    assert_eq!(seen, []);
+}
+
 #[test]
 fn only_a_port_of_the_prefix_and_a_pseudoterminal_may_be_opened() {
     use std::os::unix::fs::MetadataExt;

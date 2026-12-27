@@ -1068,6 +1068,7 @@ impl NtLayer {
             Some(r)
                 if r.state() == pending::State::Submitted
                     && !self.pending.is_closed()
+                    && r.has_memory()
                     && self.serves(r.initiator().tid) =>
             {
                 Ok(())
@@ -1222,6 +1223,13 @@ impl NtLayer {
     /// request (it was already published).
     pub fn cancel_completed(&mut self, ticket: pending::CancelTicket, found: bool) -> Result<bool, pending::IoError> {
         self.pending.cancel_done(ticket, found)
+    }
+
+    /// A thread's stack, the guest memory of `range`, is about to be freed: no
+    /// request writes there from now on (D1415).
+    pub fn memory_gone(&mut self, range: std::ops::Range<u64>) {
+        let outcomes = self.pending.memory_gone(range);
+        self.send_cancels(&outcomes);
     }
 
     /// Hand cancel tickets to the executor (D258); a ticket it cannot take

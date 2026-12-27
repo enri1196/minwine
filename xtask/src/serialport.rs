@@ -10,7 +10,7 @@ use std::thread::JoinHandle;
 
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::fs::{Mode, OFlags};
-use rustix::termios::{Termios, tcgetattr};
+use rustix::termios::{QueueSelector, Termios, tcflush, tcgetattr};
 
 use crate::util::Result;
 
@@ -71,6 +71,11 @@ impl Drop for Loopback {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Relaxed);
         if let Some(t) = self.echo.take() {
+            // What the program did not read holds the echo's write.
+            while !t.is_finished() {
+                let _ = tcflush(&self.slave, QueueSelector::IFlush);
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
             let _ = t.join();
         }
     }
@@ -97,5 +102,28 @@ mod tests {
         assert!(l.check().is_err());
         tcsetattr(&l.slave, OptionalActions::Now, &l.before).unwrap();
         l.check().unwrap();
+    }
+
+    #[test]
+    fn it_ends_when_nobody_reads_what_it_sends_back() {
+        let l = Loopback::new().unwrap();
+        let mut raw = l.before.clone();
+        raw.make_raw();
+        tcsetattr(&l.slave, OptionalActions::Now, &raw).unwrap();
+        let mut port = File::from(l.slave.try_clone().unwrap());
+        rustix::io::ioctl_fionbio(&port, true).unwrap();
+        // Until nothing goes in any more: the echo is in its write then.
+        let mut full = 0;
+        while full < 20 {
+            match port.write(&[7; 1024]) {
+                Ok(_) => full = 0,
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                    full += 1;
+                    std::thread::sleep(std::time::Duration::from_millis(5));
+                }
+                Err(e) => panic!("{e}"),
+            }
+        }
+        drop(l);
     }
 }

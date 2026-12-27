@@ -37,6 +37,7 @@ guest_common::imports! { "minwine_ntdll", raw_ntdll;
     fn NtReadFile(file: SPtr, event: SPtr, apc: Ptr, context: Ptr, iosb: Ptr, buffer: Ptr, length: u32, offset: Ptr, key: Ptr) -> u32;
     fn NtWriteFile(file: SPtr, event: SPtr, apc: Ptr, context: Ptr, iosb: Ptr, buffer: Ptr, length: u32, offset: Ptr, key: Ptr) -> u32;
     fn NtWaitForSingleObject(handle: SPtr, alertable: u8, timeout: Ptr) -> u32;
+    fn NtDelayExecution(alertable: u8, interval: Ptr) -> u32;
     fn NtQueryObject(handle: SPtr, class: u32, info: Ptr, length: u32, ret: Ptr) -> u32;
     fn NtQueryEaFile(file: SPtr, iosb: Ptr, buffer: Ptr, length: u32, single: u8, names: Ptr, names_length: u32, index: Ptr, restart: u8) -> u32;
     fn NtSetEaFile(file: SPtr, iosb: Ptr, buffer: Ptr, length: u32) -> u32;

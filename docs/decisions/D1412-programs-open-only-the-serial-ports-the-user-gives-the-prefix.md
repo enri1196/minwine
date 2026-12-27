@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-27
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1415
 - **Superseded by:** —
 
 A program gets a real serial port of the host only if the user named it for the

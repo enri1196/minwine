@@ -585,6 +585,9 @@ pub struct Request {
     report: Option<Report>,
     /// Its staging holds random bytes (D575): zeroed when it retires.
     wipe: bool,
+    /// Its `IO_STATUS_BLOCK` or buffer went with a thread's stack
+    /// ([`Requests::memory_gone`]): nothing is written.
+    gone: bool,
 }
 
 impl Request {
@@ -614,6 +617,10 @@ impl Request {
     }
     pub fn report(&self) -> Option<Report> {
         self.report
+    }
+    /// May its data and `IO_STATUS_BLOCK` still be written?
+    pub fn has_memory(&self) -> bool {
+        !self.gone
     }
     /// What the executor said of a cancel it completed: `Some(true)` if it
     /// found the operation.
@@ -784,6 +791,7 @@ impl Requests {
             staging: None,
             report: None,
             wipe,
+            gone: false,
         });
         self.live += 1;
         self.staged += need;
@@ -1056,6 +1064,16 @@ impl Requests {
         })
     }
 
+    /// The guest memory of `range`, a thread's stack, is about to go (D1415):
+    /// the requests that would write there write nothing any more, and are
+    /// asked to cancel.
+    pub fn memory_gone(&mut self, range: std::ops::Range<u64>) -> Vec<(RequestId, CancelOutcome)> {
+        for r in self.slots.iter_mut().filter_map(|s| s.request.as_mut()) {
+            r.gone |= range.contains(&nt_abi::iosb_layout(r.io_status).0) || range.contains(&r.buffer);
+        }
+        self.cancel_where(|r| r.gone)
+    }
+
     fn cancel_where(&mut self, pick: impl Fn(&Request) -> bool) -> Vec<(RequestId, CancelOutcome)> {
         let ids: Vec<RequestId> = self
             .slots
@@ -1082,9 +1100,9 @@ impl Requests {
 
     /// Terminal -> Published, exactly once, in this order (D255):
     ///
-    /// 1. unless `suppress` or the registry is closed: a read's data to its
-    ///    buffer, then the `IO_STATUS_BLOCK` (status, information). A fault
-    ///    stops the guest copies (D45: the IOSB is not written after a data
+    /// 1. unless `suppress`, the registry is closed or the memory is gone
+    ///    ([`Requests::memory_gone`]): a read's data to its buffer, then the
+    ///    `IO_STATUS_BLOCK` (status, information). A fault stops the guest copies (D45: the IOSB is not written after a data
     ///    fault) and the caller of an immediate request gets
     ///    `STATUS_ACCESS_VIOLATION`; a pended request's IOSB is still tried,
     ///    with `STATUS_ACCESS_VIOLATION` and 0;
@@ -1125,7 +1143,7 @@ impl Requests {
             Err(s) => (s, 0, r.pended),
         };
         report.status = status;
-        if write_iosb {
+        if write_iosb && !r.gone {
             report.copy = CopyOutcome::Written;
             let data = r.staging.as_deref().unwrap_or_default();
             let n_data = (information as usize).min(data.len());

@@ -497,7 +497,7 @@ pub extern "system" fn DeviceIoControl(
     let output = nt_types::wide(output);
     let returned = nt_types::wide(returned);
     let overlapped = nt_types::wide(overlapped);
-    const STATUS_PENDING: u32 = 0x103;
+    use crate::file::{STATUS_PENDING, settle, unwritten};
     const ERROR_IO_PENDING: u32 = 997;
     let control = match code >> 16 {
         nt_types::file::fsctl::DEVICE_FILE_SYSTEM => imports::NtFsControlFile,
@@ -519,12 +519,11 @@ pub extern "system" fn DeviceIoControl(
         }
         return bool_of(s);
     }
-    let mut iosb = IoStatusBlock { status: nt_types::narrow(STATUS_PENDING as u64), information: 0 };
+    let mut iosb = unwritten();
     let mut s = control(device, 0, 0, 0, addr_of(&mut iosb), code, input, in_len, output, out_len);
     if s == STATUS_PENDING {
-        // An asynchronous handle with no OVERLAPPED: wait on the file.
-        imports::NtWaitForSingleObject(device, 0, 0);
-        s = iosb.status as u32;
+        // An asynchronous handle with no OVERLAPPED.
+        s = settle(device, &mut iosb);
     }
     if returned != 0 && not_error(s) {
         write_u32(returned, iosb.information as u32);

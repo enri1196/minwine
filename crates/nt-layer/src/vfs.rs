@@ -361,13 +361,6 @@ pub(crate) struct Devices<'a> {
     pub found: Option<File>,
 }
 
-/// Is `dir` in the file system of the host's devices?
-fn holds_devices(dir: &File) -> bool {
-    static DEV: std::sync::OnceLock<Option<u64>> = std::sync::OnceLock::new();
-    let dev = DEV.get_or_init(|| std::fs::metadata("/dev").ok().map(|m| m.dev()));
-    dev.is_some() && dir.metadata().ok().map(|m| m.dev()) == *dev
-}
-
 /// An opened descriptor's metadata; a failure is `STATUS_ACCESS_DENIED`,
 /// as the NT layer reported it before (D390).
 fn metadata(file: &File) -> Result<std::fs::Metadata, NtStatus> {
@@ -856,26 +849,16 @@ impl Vfs {
         self.walk(root, components).map(Dir::Owned)
     }
 
-    /// Open `name` in `dir` only to learn what it is, without waiting. Where a
-    /// device may be, in the host's `/dev` or behind a symlink, one that may not
-    /// be opened is refused before it is (D1412).
+    /// Open `name` in `dir` only to learn what it is, without waiting. What is
+    /// neither a file nor a directory is refused before it is opened, unless it
+    /// is a device that may be (D1412, D1415).
     fn probe_at(&self, dir: &Dir<'_>, name: &[u8], devices: &mut Devices<'_>) -> io::Result<OwnedFd> {
-        const FLAGS: i32 = O_RDONLY | O_NONBLOCK;
-        // The prefix, the DLLs and the host's root are not in it; the
-        // directory a program works in may be.
-        let known = matches!(dir, Dir::Base(f) if !self.work.as_ref().is_some_and(|w| std::ptr::eq(w, *f)));
         let dir = dir.file();
-        if known || !holds_devices(dir) {
-            match sys::fs::open_at(dir.as_fd(), name, FLAGS | sys::fs::flags::O_NOFOLLOW, 0) {
-                Err(e) if e.raw_os_error() == Some(sys::fs::ELOOP) => {}
-                r => return r,
-            }
-        }
         let m = sys::fs::stat_in(dir.as_fd(), name)?;
         if !(m.is_file() || m.is_dir() || m.is_char_device() && (devices.may_open)(m.rdev())) {
             return Err(io::Error::from_raw_os_error(sys::fs::EACCES));
         }
-        sys::fs::open_at(dir.as_fd(), name, FLAGS, 0)
+        sys::fs::open_at(dir.as_fd(), name, O_RDONLY | O_NONBLOCK, 0)
     }
 
     /// Open or create `path` (a [`NtPath::File`]).

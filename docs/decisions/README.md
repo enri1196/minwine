@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-1279 entries: 1266 active, 13 superseded.
+1280 entries: 1267 active, 13 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -282,9 +282,9 @@ is in `claude.md`, section "Decisions".
 | D255 | M9 Task 09: pending I/O requests, one terminal publication, and the completion arguments of NtReadFile/NtWriteFile (amends D95) | active | M9 | D312, D361, D363 | — | [D255-m9-task-09-pending-io-requests-terminal-publication-and-read-write-completion-arguments-amends-d95.md](D255-m9-task-09-pending-io-requests-terminal-publication-and-read-write-completion-arguments-amends-d95.md) |
 | D256 | M9 Task 09: item 3 closes on the NT-layer pended path; the kernelbase OVERLAPPED path moves to Task 11 | active | M9 | — | — | [D256-m9-task-09-item-3-closes-on-the-nt-layer-pended-path-the-kernelbase-overlapped-path-moves-to-task-11.md](D256-m9-task-09-item-3-closes-on-the-nt-layer-pended-path-the-kernelbase-overlapped-path-moves-to-task-11.md) |
 | D257 | M9 Task 10: one bounded io_uring reactor per process, the second executor of pending requests | active | M9 | D282, D284, D289, D361, D392, D722, D723, D869 | — | [D257-m9-task-10-one-bounded-io-uring-reactor-per-process-and-its-request-executor.md](D257-m9-task-10-one-bounded-io-uring-reactor-per-process-and-its-request-executor.md) |
-| D258 | M9 Task 10: NtCancelIoFileEx finds pending requests; a request survives its thread; the last close cancels | active | M9 | D361, D362 | — | [D258-m9-task-10-ntcanceliofileex-finds-requests-a-request-survives-its-thread-the-last-close-cancels.md](D258-m9-task-10-ntcanceliofileex-finds-requests-a-request-survives-its-thread-the-last-close-cancels.md) |
+| D258 | M9 Task 10: NtCancelIoFileEx finds pending requests; a request survives its thread; the last close cancels | active | M9 | D361, D362, D1415 | — | [D258-m9-task-10-ntcanceliofileex-finds-requests-a-request-survives-its-thread-the-last-close-cancels.md](D258-m9-task-10-ntcanceliofileex-finds-requests-a-request-survives-its-thread-the-last-close-cancels.md) |
 | D259 | M9 Task 10: closes on its host tests; the guest case family and the end-to-end disabled-ring run move to Task 11 | active | M9 | — | — | [D259-m9-task-10-closes-on-its-host-tests-the-guest-case-family-and-the-end-to-end-disabled-ring-run-move-to-task-11.md](D259-m9-task-10-closes-on-its-host-tests-the-guest-case-family-and-the-end-to-end-disabled-ring-run-move-to-task-11.md) |
-| D260 | M9 Task 11: asynchronous file objects and the Win32 overlapped wrappers | active | M9 | D264, D362 | — | [D260-m9-task-11-asynchronous-file-objects-and-the-win32-overlapped-wrappers.md](D260-m9-task-11-asynchronous-file-objects-and-the-win32-overlapped-wrappers.md) |
+| D260 | M9 Task 11: asynchronous file objects and the Win32 overlapped wrappers | active | M9 | D264, D362, D1415 | — | [D260-m9-task-11-asynchronous-file-objects-and-the-win32-overlapped-wrappers.md](D260-m9-task-11-asynchronous-file-objects-and-the-win32-overlapped-wrappers.md) |
 | D261 | M9 Task 11: NtCancelIoFile and CancelIo cancel the calling thread's requests on a file | active | M9 | — | — | [D261-m9-task-11-ntcanceliofile-and-cancelio-cancel-the-calling-thread-s-requests-on-a-file.md](D261-m9-task-11-ntcanceliofile-and-cancelio-cancel-the-calling-thread-s-requests-on-a-file.md) |
 | D262 | M9 Task 11: a diagnostic hold on reactor requests, host-environment and stderr case keys, and the native overlapped fixture | active | M9 | D521 | — | [D262-m9-task-11-a-diagnostic-hold-on-reactor-requests-host-environment-and-stderr-case-keys-and-the-native-overlapped-fixture.md](D262-m9-task-11-a-diagnostic-hold-on-reactor-requests-host-environment-and-stderr-case-keys-and-the-native-overlapped-fixture.md) |
 | D263 | M9 Task 11: a published IO_STATUS_BLOCK is written Information first, then Status | active | M9 | — | — | [D263-m9-task-11-a-published-io-status-block-is-written-information-first-then-status.md](D263-m9-task-11-a-published-io-status-block-is-written-information-first-then-status.md) |
@@ -1301,8 +1301,9 @@ is in `claude.md`, section "Decisions".
 | D1405 | CryptGenKey reaches bcrypt.dll through a private handle value (amends D1309) | active | M11 | — | — | [D1405-cryptgenkey-reaches-bcrypt-through-a-private-handle-value.md](D1405-cryptgenkey-reaches-bcrypt-through-a-private-handle-value.md) |
 | D1410 | M11: What the review of DDE and WinEvents changed | active | M11 | — | — | [D1410-m11-what-the-review-of-dde-and-winevents-changed.md](D1410-m11-what-the-review-of-dde-and-winevents-changed.md) |
 | D1411 | Attaching, letting go and the end of a debuggee | active | M11 | — | — | [D1411-attaching-letting-go-and-the-end-of-a-debuggee.md](D1411-attaching-letting-go-and-the-end-of-a-debuggee.md) |
-| D1412 | Programs open only the serial ports the user gives the prefix (amends D1305) | active | M11 | — | — | [D1412-programs-open-only-the-serial-ports-the-user-gives-the-prefix.md](D1412-programs-open-only-the-serial-ports-the-user-gives-the-prefix.md) |
+| D1412 | Programs open only the serial ports the user gives the prefix (amends D1305) | active | M11 | D1415 | — | [D1412-programs-open-only-the-serial-ports-the-user-gives-the-prefix.md](D1412-programs-open-only-the-serial-ports-the-user-gives-the-prefix.md) |
 | D1413 | M11: review of volumes, DOS devices, LZ files and backup streams | active | M11 | — | — | [D1413-m11-review-of-volumes-dos-devices-lz-files-and-backup-streams.md](D1413-m11-review-of-volumes-dos-devices-lz-files-and-backup-streams.md) |
 | D1414 | Metafiles in ole32 | active | M11 | — | — | [D1414-metafiles-in-ole32.md](D1414-metafiles-in-ole32.md) |
+| D1415 | A call without an OVERLAPPED lasts until its request is over (amends D258, D260, D1412) | active | M11 | — | — | [D1415-a-call-without-an-overlapped-lasts-until-its-request-is-over.md](D1415-a-call-without-an-overlapped-lasts-until-its-request-is-over.md) |
 
 <!-- index:end -->

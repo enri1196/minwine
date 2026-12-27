@@ -426,12 +426,11 @@ fn control(h: u64, code: u32, input: u64, input_len: u32, ov: u64) -> u32 {
         }
         return base::bool_of(s);
     }
-    let mut iosb = IoStatusBlock::default();
+    let mut iosb = crate::file::unwritten();
     let mut s = imports::NtFsControlFile(h, 0, 0, 0, addr_of(&mut iosb), code, input, input_len, 0, 0);
     if s == STATUS_PENDING {
-        // An asynchronous handle with no OVERLAPPED: wait on the file.
-        imports::NtWaitForSingleObject(h, 0, 0);
-        s = nt_types::wide(iosb.status) as u32;
+        // An asynchronous handle with no OVERLAPPED.
+        s = crate::file::settle(h, &mut iosb);
     }
     base::bool_of(s)
 }

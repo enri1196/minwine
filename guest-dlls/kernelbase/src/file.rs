@@ -274,6 +274,21 @@ pub(crate) fn nt_is_error(s: u32) -> bool {
     s >> 30 == 3
 }
 
+/// The `IO_STATUS_BLOCK` of a request that has not written it.
+pub(crate) fn unwritten() -> IoStatusBlock {
+    IoStatusBlock { status: nt_types::narrow(STATUS_PENDING as u64), information: 0 }
+}
+
+/// The status of a request of file `h` whose call returned `STATUS_PENDING`
+/// although it has no `OVERLAPPED`, once the request has written `iosb`, which
+/// was [`unwritten`] and is the caller's own (D1415).
+pub(crate) fn settle(h: u64, iosb: &mut IoStatusBlock) -> u32 {
+    let sleep = |time| {
+        imports::NtDelayExecution(0, time);
+    };
+    guest_common::pended::settle(addr_of(iosb), |time| imports::NtWaitForSingleObject(h, 0, time), sleep)
+}
+
 /// `OVERLAPPED.Internal`'s status, as another thread publishes it.
 fn ov_status(ov: u64) -> u32 {
     ptr::read_u32_volatile(field!(GuestPtr::<Overlapped>::new(ov), Overlapped.internal).addr())
@@ -321,14 +336,12 @@ fn transfer(write: bool, h: u64, buffer: u64, n: u32, count: u64, ov: u64) -> u3
         }
         return TRUE;
     }
-    let mut iosb = IoStatusBlock::default();
+    let mut iosb = unwritten();
     let mut s = call(0, 0, addr_of(&mut iosb), 0);
     if s == STATUS_PENDING {
-        // Never for a synchronous file object, and an asynchronous one needs
-        // an explicit offset (D255); should it pend, wait on the file before
-        // this frame's block goes away.
-        imports::NtWaitForSingleObject(h, 0, 0);
-        s = nt_types::wide(iosb.status) as u32;
+        // A pipe or a device opened for overlapped requests: any other file
+        // opened so needs an explicit offset (D255).
+        s = settle(h, &mut iosb);
     }
     if !write && s == NtStatus::END_OF_FILE.to_raw() {
         // At the end: TRUE with nothing read.

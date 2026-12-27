@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-11
 - **Milestone:** M9
-- **Amended by:** D361, D362
+- **Amended by:** D361, D362, D1415
 - **Superseded by:** —
 
 `NtCancelIoFileEx(FileHandle, IoRequestToCancel, IoStatusBlock)` now asks
