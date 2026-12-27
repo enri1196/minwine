@@ -1,5 +1,5 @@
-//! Our ncrypt.dll (M11, D910): `NCryptFreeObject` and `NCryptGetProperty`,
-//! the two functions Clair Obscur's msquic.dll imports.
+//! Our ncrypt.dll (M11, D910, D1420): `NCryptFreeObject` and
+//! `NCryptGetProperty`, the two functions Clair Obscur's msquic.dll imports.
 //!
 //! An NCrypt handle comes from a key storage provider
 //! (`NCryptOpenStorageProvider`, `NCryptOpenKey`, `NCryptCreatePersistedKey`)
@@ -12,21 +12,31 @@
 #![no_std]
 #![allow(non_snake_case)]
 
-use nt_types::Ptr;
+use guest_common::ptr::GuestPtr;
 
 #[cfg(windows)]
 core::arch::global_asm!(include_str!(concat!(env!("OUT_DIR"), "/forwarders.s")));
 
 guest_common::dll_entry!();
 
-/// `NTE_INVALID_HANDLE`.
-const NTE_INVALID_HANDLE: u32 = 0x8009_0026;
+guest_common::handle_types! {
+    /// An `NCRYPT_HANDLE`: a provider's, a key's or a secret's.
+    HNcrypt;
+}
+
+/// The `SECURITY_STATUS` codes that these functions answer (`winerror.h`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u32)]
+pub enum SecurityStatus {
+    /// `NTE_INVALID_HANDLE`.
+    InvalidHandle = 0x8009_0026,
+}
 
 /// `SECURITY_STATUS NCryptFreeObject(NCRYPT_HANDLE hObject)` (Learn):
 /// `NTE_INVALID_HANDLE`, as no handle is valid.
 #[unsafe(no_mangle)]
-pub extern "system" fn NCryptFreeObject(_object: Ptr) -> u32 {
-    NTE_INVALID_HANDLE
+pub extern "system" fn NCryptFreeObject(_object: HNcrypt) -> SecurityStatus {
+    SecurityStatus::InvalidHandle
 }
 
 /// `SECURITY_STATUS NCryptGetProperty(NCRYPT_HANDLE hObject, LPCWSTR
@@ -35,12 +45,12 @@ pub extern "system" fn NCryptFreeObject(_object: Ptr) -> u32 {
 /// arguments (inferred); nothing is written.
 #[unsafe(no_mangle)]
 pub extern "system" fn NCryptGetProperty(
-    _object: Ptr,
-    _property: Ptr,
-    _output: Ptr,
-    _cb_output: u32,
-    _result: Ptr,
+    _object: HNcrypt,
+    _property: GuestPtr<u16>,
+    _output: GuestPtr<u8>,
+    _output_size: u32,
+    _result: GuestPtr<u32>,
     _flags: u32,
-) -> u32 {
-    NTE_INVALID_HANDLE
+) -> SecurityStatus {
+    SecurityStatus::InvalidHandle
 }
