@@ -1,0 +1,1298 @@
+[start]
+DEBUG_PROCESS
+  thread 1: create-process, a file 1, a start 1, a TEB 1, debug info 506 at 105984, unicode 1, a pointer to its name 0
+  thread 1: load-dll ntdll.dll, a pointer to its name 1, which reads a name
+  and 2 more DLLs, the last KernelBase.dll
+  thread 2 of another process: create-process, a file 1, a start 1, a TEB 1, debug info 0 at 0, unicode 1, a pointer to its name 0
+  thread 2 of another process: load-dll ntdll.dll, a pointer to its name 1, which reads nothing
+  and 4 more DLLs, the last ucrtbase.dll
+  thread 3 of another process: create-thread, starts in ntdll.dll, a handle 1, a TEB 1
+  thread 4 of another process: create-thread, starts in ntdll.dll, a handle 1, a TEB 1
+  thread 2 of another process: exception 80000003, first chance 1, flags 0, 1 parameters, in ntdll.dll
+  thread 2 of another process: load-dll advapi32.dll, a pointer to its name 1, which reads nothing
+  and 8 more DLLs, the last imm32.dll
+  thread 5 of another process: create-thread, starts in conhost.exe, a handle 1, a TEB 1
+  thread 4 of another process: exit-thread 0
+  thread 3 of another process: exit-thread 0
+  thread 2 of another process: exit-thread 0
+  thread 6 of another process: create-thread, starts in conhost.exe, a handle 1, a TEB 1
+  thread 5 of another process: load-dll uxtheme.dll, a pointer to its name 1, which reads nothing
+  and 1 more DLLs, the last combase.dll
+  thread 7 of another process: create-thread, starts in ntdll.dll, a handle 1, a TEB 1
+  thread 5 of another process: string, unicode 0, length 200, "", its last 4 bytes 00 00 00 00
+  thread 1: load-dll advapi32.dll, a pointer to its name 1, which reads a name
+  and 1 more DLLs, the last msvcrt.dll
+  thread 8: create-thread, starts in ntdll.dll, a handle 1, a TEB 1
+  thread 1: load-dll sechost.dll, a pointer to its name 1, which reads a name
+  and 1 more DLLs, the last rpcrt4.dll
+  thread 9: create-thread, starts in ntdll.dll, a handle 1, a TEB 1
+  thread 1: load-dll ucrtbase.dll, a pointer to its name 1, which reads a name
+  thread 1: exception 80000003, first chance 1, flags 0, 1 parameters, in ntdll.dll
+  thread 1: string, unicode 0, length 9, "a string"
+  thread 10: create-thread, starts in m11_waves_debug_probe.exe, a handle 1, a TEB 1
+  thread 10: exit-thread 55
+  thread 1: load-dll version.dll, a pointer to its name 1, which reads a name
+  thread 1: unload-dll version.dll
+  thread 11 of another process: create-process, a file 1, a start 1, a TEB 1, debug info 506 at 105984, unicode 1, a pointer to its name 0
+  thread 11 of another process: load-dll ntdll.dll, a pointer to its name 1, which reads nothing
+  and 2 more DLLs, the last KernelBase.dll
+  thread 12 of another process: create-process, a file 1, a start 1, a TEB 1, debug info 0 at 0, unicode 1, a pointer to its name 0
+  thread 12 of another process: load-dll ntdll.dll, a pointer to its name 1, which reads nothing
+  and 4 more DLLs, the last ucrtbase.dll
+  thread 13 of another process: create-thread, starts in ntdll.dll, a handle 1, a TEB 1
+  thread 14 of another process: create-thread, starts in ntdll.dll, a handle 1, a TEB 1
+  thread 12 of another process: exception 80000003, first chance 1, flags 0, 1 parameters, in ntdll.dll
+  thread 12 of another process: load-dll advapi32.dll, a pointer to its name 1, which reads nothing
+  and 8 more DLLs, the last imm32.dll
+  thread 15 of another process: create-thread, starts in conhost.exe, a handle 1, a TEB 1
+  thread 14 of another process: exit-thread 0
+  thread 13 of another process: exit-thread 0
+  thread 12 of another process: exit-thread 0
+  thread 16 of another process: create-thread, starts in conhost.exe, a handle 1, a TEB 1
+  thread 15 of another process: load-dll uxtheme.dll, a pointer to its name 1, which reads nothing
+  and 1 more DLLs, the last combase.dll
+  thread 17 of another process: create-thread, starts in ntdll.dll, a handle 1, a TEB 1
+  thread 15 of another process: string, unicode 0, length 199, "", its last 4 bytes 00 00 00 00
+  thread 11 of another process: load-dll advapi32.dll, a pointer to its name 1, which reads nothing
+  and 1 more DLLs, the last msvcrt.dll
+  thread 18 of another process: create-thread, starts in ntdll.dll, a handle 1, a TEB 1
+  thread 11 of another process: load-dll sechost.dll, a pointer to its name 1, which reads nothing
+  and 1 more DLLs, the last rpcrt4.dll
+  thread 19 of another process: create-thread, starts in ntdll.dll, a handle 1, a TEB 1
+  thread 11 of another process: load-dll ucrtbase.dll, a pointer to its name 1, which reads nothing
+  thread 11 of another process: exception 80000003, first chance 1, flags 0, 1 parameters, in ntdll.dll
+  thread 18 of another process: exit-thread 6
+  thread 19 of another process: exit-thread 6
+  thread 11 of another process: exit-process 6
+  thread 15 of another process: string, unicode 0, length 204, "", its last 4 bytes 00 00 00 00
+  thread 8: exit-thread 7
+  thread 9: exit-thread 7
+  thread 17 of another process: exit-thread 0
+  thread 16 of another process: exit-thread 0
+  thread 1: exit-process 7
+  thread 15 of another process: exit-process 0
+  thread 5 of another process: string, unicode 0, length 205, "", its last 4 bytes 00 00 00 00
+  thread 6 of another process: exit-thread 0
+  thread 7 of another process: exit-thread 0
+  thread 5 of another process: exit-process 0
+its exit code 7
+after the end:
+  no event, error 121
+DEBUG_ONLY_THIS_PROCESS
+  thread 1: create-process, a file 1, a start 1, a TEB 1, debug info 506 at 105984, unicode 1, a pointer to its name 0
+  thread 1: load-dll ntdll.dll, a pointer to its name 1, which reads a name
+  and 4 more DLLs, the last msvcrt.dll
+  thread 2: create-thread, starts in ntdll.dll, a handle 1, a TEB 1
+  thread 1: load-dll sechost.dll, a pointer to its name 1, which reads a name
+  and 1 more DLLs, the last rpcrt4.dll
+  thread 3: create-thread, starts in ntdll.dll, a handle 1, a TEB 1
+  thread 1: load-dll ucrtbase.dll, a pointer to its name 1, which reads a name
+  thread 1: exception 80000003, first chance 1, flags 0, 1 parameters, in ntdll.dll
+  thread 1: string, unicode 0, length 9, "a string"
+  thread 4: create-thread, starts in m11_waves_debug_probe.exe, a handle 1, a TEB 1
+  thread 4: exit-thread 55
+  thread 1: load-dll version.dll, a pointer to its name 1, which reads a name
+  thread 1: unload-dll version.dll
+  thread 2: exit-thread 7
+  thread 3: exit-thread 7
+  thread 1: exit-process 7
+its exit code 7
+after the end:
+  no event, error 121
+both
+  thread 1: create-process, a file 1, a start 1, a TEB 1, debug info 506 at 105984, unicode 1, a pointer to its name 0
+  thread 1: load-dll ntdll.dll, a pointer to its name 1, which reads a name
+  and 4 more DLLs, the last msvcrt.dll
+  thread 2: create-thread, starts in ntdll.dll, a handle 1, a TEB 1
+  thread 1: load-dll sechost.dll, a pointer to its name 1, which reads a name
+  and 1 more DLLs, the last rpcrt4.dll
+  thread 3: create-thread, starts in ntdll.dll, a handle 1, a TEB 1
+  thread 1: load-dll ucrtbase.dll, a pointer to its name 1, which reads a name
+  thread 1: exception 80000003, first chance 1, flags 0, 1 parameters, in ntdll.dll
+  thread 1: string, unicode 0, length 9, "a string"
+  thread 4: create-thread, starts in m11_waves_debug_probe.exe, a handle 1, a TEB 1
+  thread 4: exit-thread 55
+  thread 1: load-dll version.dll, a pointer to its name 1, which reads a name
+  thread 1: unload-dll version.dll
+  thread 2: exit-thread 7
+  thread 3: exit-thread 7
+  thread 1: exit-process 7
+its exit code 7
+after the end:
+  no event, error 121
+CREATE_SUSPENDED and DEBUG_PROCESS
+  no event, error 121
+ResumeThread: 1 error 12345
+  thread 1: create-process, a file 1, a start 1, a TEB 1, debug info 506 at 105984, unicode 1, a pointer to its name 0
+  thread 1: load-dll ntdll.dll, a pointer to its name 1, which reads a name
+  and 2 more DLLs, the last KernelBase.dll
+  thread 2 of another process: create-process, a file 1, a start 1, a TEB 1, debug info 0 at 0, unicode 1, a pointer to its name 0
+  thread 2 of another process: load-dll ntdll.dll, a pointer to its name 1, which reads nothing
+  and 4 more DLLs, the last ucrtbase.dll
+  thread 3 of another process: create-thread, starts in ntdll.dll, a handle 1, a TEB 1
+  thread 4 of another process: create-thread, starts in ntdll.dll, a handle 1, a TEB 1
+  thread 2 of another process: exception 80000003, first chance 1, flags 0, 1 parameters, in ntdll.dll
+  thread 2 of another process: load-dll advapi32.dll, a pointer to its name 1, which reads nothing
+  and 8 more DLLs, the last imm32.dll
+  thread 5 of another process: create-thread, starts in conhost.exe, a handle 1, a TEB 1
+  thread 4 of another process: exit-thread 0
+  thread 3 of another process: exit-thread 0
+  thread 2 of another process: exit-thread 0
+  thread 6 of another process: create-thread, starts in conhost.exe, a handle 1, a TEB 1
+  thread 5 of another process: load-dll uxtheme.dll, a pointer to its name 1, which reads nothing
+  and 1 more DLLs, the last combase.dll
+  thread 7 of another process: create-thread, starts in ntdll.dll, a handle 1, a TEB 1
+  thread 5 of another process: string, unicode 0, length 200, "", its last 4 bytes 00 00 00 00
+  thread 1: load-dll advapi32.dll, a pointer to its name 1, which reads a name
+  and 1 more DLLs, the last msvcrt.dll
+  thread 8: create-thread, starts in ntdll.dll, a handle 1, a TEB 1
+  thread 1: load-dll sechost.dll, a pointer to its name 1, which reads a name
+  and 1 more DLLs, the last rpcrt4.dll
+  thread 9: create-thread, starts in ntdll.dll, a handle 1, a TEB 1
+  thread 1: load-dll ucrtbase.dll, a pointer to its name 1, which reads a name
+  thread 1: exception 80000003, first chance 1, flags 0, 1 parameters, in ntdll.dll
+  thread 1: string, unicode 0, length 9, "a string"
+  thread 10: create-thread, starts in m11_waves_debug_probe.exe, a handle 1, a TEB 1
+  thread 10: exit-thread 55
+  thread 1: load-dll version.dll, a pointer to its name 1, which reads a name
+  thread 1: unload-dll version.dll
+  thread 11 of another process: create-process, a file 1, a start 1, a TEB 1, debug info 506 at 105984, unicode 1, a pointer to its name 0
+  thread 11 of another process: load-dll ntdll.dll, a pointer to its name 1, which reads nothing
+  and 2 more DLLs, the last KernelBase.dll
+  thread 12 of another process: create-process, a file 1, a start 1, a TEB 1, debug info 0 at 0, unicode 1, a pointer to its name 0
+  thread 12 of another process: load-dll ntdll.dll, a pointer to its name 1, which reads nothing
+  and 4 more DLLs, the last ucrtbase.dll
+  thread 13 of another process: create-thread, starts in ntdll.dll, a handle 1, a TEB 1
+  thread 14 of another process: create-thread, starts in ntdll.dll, a handle 1, a TEB 1
+  thread 12 of another process: exception 80000003, first chance 1, flags 0, 1 parameters, in ntdll.dll
+  thread 12 of another process: load-dll advapi32.dll, a pointer to its name 1, which reads nothing
+  and 8 more DLLs, the last imm32.dll
+  thread 15 of another process: create-thread, starts in conhost.exe, a handle 1, a TEB 1
+  thread 13 of another process: exit-thread 0
+  thread 14 of another process: exit-thread 0
+  thread 12 of another process: exit-thread 0
+  thread 16 of another process: create-thread, starts in conhost.exe, a handle 1, a TEB 1
+  thread 15 of another process: load-dll uxtheme.dll, a pointer to its name 1, which reads nothing
+  and 1 more DLLs, the last combase.dll
+  thread 17 of another process: create-thread, starts in ntdll.dll, a handle 1, a TEB 1
+  thread 15 of another process: string, unicode 0, length 200, "", its last 4 bytes 00 00 00 00
+  thread 11 of another process: load-dll advapi32.dll, a pointer to its name 1, which reads nothing
+  and 1 more DLLs, the last msvcrt.dll
+  thread 18 of another process: create-thread, starts in ntdll.dll, a handle 1, a TEB 1
+  thread 11 of another process: load-dll sechost.dll, a pointer to its name 1, which reads nothing
+  and 1 more DLLs, the last rpcrt4.dll
+  thread 19 of another process: create-thread, starts in ntdll.dll, a handle 1, a TEB 1
+  thread 11 of another process: load-dll ucrtbase.dll, a pointer to its name 1, which reads nothing
+  thread 11 of another process: exception 80000003, first chance 1, flags 0, 1 parameters, in ntdll.dll
+  thread 19 of another process: exit-thread 6
+  thread 18 of another process: exit-thread 6
+  thread 11 of another process: exit-process 6
+  thread 15 of another process: string, unicode 0, length 205, "", its last 4 bytes 00 00 00 00
+  thread 9: exit-thread 7
+  thread 8: exit-thread 7
+  thread 17 of another process: exit-thread 0
+  thread 16 of another process: exit-thread 0
+  thread 1: exit-process 7
+  thread 15 of another process: exit-process 0
+  thread 5 of another process: string, unicode 0, length 205, "", its last 4 bytes 00 00 00 00
+  thread 6 of another process: exit-thread 0
+  thread 7 of another process: exit-thread 0
+  thread 5 of another process: exit-process 0
+its exit code 7
+after the end:
+  no event, error 121
+[attach]
+to a running process
+DebugActiveProcess: 1 error 12345
+CheckRemoteDebuggerPresent: 1 error 12345, 1
+the same thread attaches once more: 0 error 87
+  thread 1: create-process, a file 1, a start 0, a TEB 1, debug info 506 at 105984, unicode 1, a pointer to its name 0
+  thread 1: load-dll ntdll.dll, a pointer to its name 0
+  thread 2: create-thread, starts in ntdll.dll, a handle 1, a TEB 1
+  thread 3: create-thread, starts in ntdll.dll, a handle 1, a TEB 1
+  thread 4: create-thread, starts in ntdll.dll, a handle 1, a TEB 1
+  thread 5: create-thread, starts in m11_waves_debug_probe.exe, a handle 1, a TEB 1
+  thread 1: load-dll kernel32.dll, a pointer to its name 0
+  and 6 more DLLs, the last ucrtbase.dll
+  thread 6: create-thread, starts in DbgUiRemoteBreakin, a handle 1, a TEB 1
+  thread 6: exception 80000003, first chance 1, flags 0, 1 parameters, in ntdll.dll
+  thread 6: exit-thread 0
+  no event, error 121
+DebugActiveProcessStop: 1 error 12345
+once more: 0 error 5
+CheckRemoteDebuggerPresent: 1 error 12345, 0
+its exit code 60
+after the end:
+  no event, error 121
+to a suspended one, resumed later
+DebugActiveProcess: 1 error 12345
+CheckRemoteDebuggerPresent: 1 error 12345, 1
+  thread 1: create-process, a file 1, a start 0, a TEB 1, debug info 506 at 105984, unicode 1, a pointer to its name 0
+  thread 1: load-dll ntdll.dll, a pointer to its name 0
+  thread 2: create-thread, starts in DbgUiRemoteBreakin, a handle 1, a TEB 1
+  thread 2: exception 80000003, first chance 1, flags 0, 1 parameters, in ntdll.dll
+  thread 2: exit-thread 0
+  no event, error 121
+ResumeThread: 1 error 12345
+  thread 1: load-dll kernel32.dll, a pointer to its name 1, which reads a name
+  and 3 more DLLs, the last msvcrt.dll
+  thread 3: create-thread, starts in ntdll.dll, a handle 1, a TEB 1
+  thread 1: load-dll sechost.dll, a pointer to its name 1, which reads a name
+  and 1 more DLLs, the last rpcrt4.dll
+  thread 4: create-thread, starts in ntdll.dll, a handle 1, a TEB 1
+  thread 1: load-dll ucrtbase.dll, a pointer to its name 1, which reads a name
+  thread 1: exception 80000003, first chance 1, flags 0, 1 parameters, in ntdll.dll
+  thread 5: create-thread, starts in m11_waves_debug_probe.exe, a handle 1, a TEB 1
+  no event, error 121
+DebugActiveProcessStop: 1 error 12345
+once more: 0 error 5
+CheckRemoteDebuggerPresent: 1 error 12345, 0
+its exit code 60
+after the end:
+  no event, error 121
+to a suspended one, resumed at once
+DebugActiveProcess: 1 error 12345
+CheckRemoteDebuggerPresent: 1 error 12345, 1
+ResumeThread: 2 error 12345
+  thread 1: create-process, a file 1, a start 0, a TEB 1, debug info 506 at 105984, unicode 1, a pointer to its name 0
+  thread 1: load-dll ntdll.dll, a pointer to its name 0
+  thread 2: create-thread, starts in DbgUiRemoteBreakin, a handle 1, a TEB 1
+  thread 1: load-dll kernel32.dll, a pointer to its name 1, which reads a name
+  and 3 more DLLs, the last msvcrt.dll
+  thread 3: create-thread, starts in ntdll.dll, a handle 1, a TEB 1
+  thread 1: load-dll sechost.dll, a pointer to its name 1, which reads a name
+  and 1 more DLLs, the last rpcrt4.dll
+  thread 4: create-thread, starts in ntdll.dll, a handle 1, a TEB 1
+  thread 1: load-dll ucrtbase.dll, a pointer to its name 1, which reads a name
+  thread 2: exception 80000003, first chance 1, flags 0, 1 parameters, in ntdll.dll
+  thread 2: exit-thread 0
+  thread 1: exception 80000003, first chance 1, flags 0, 1 parameters, in ntdll.dll
+  thread 5: create-thread, starts in m11_waves_debug_probe.exe, a handle 1, a TEB 1
+  no event, error 121
+DebugActiveProcessStop: 1 error 12345
+once more: 0 error 5
+CheckRemoteDebuggerPresent: 1 error 12345, 0
+its exit code 60
+after the end:
+  no event, error 121
+let go and attached to again
+DebugActiveProcess: 1 error 12345
+CheckRemoteDebuggerPresent: 1 error 12345, 1
+  thread 1: create-process, a file 1, a start 0, a TEB 1, debug info 506 at 105984, unicode 1, a pointer to its name 0
+  thread 1: load-dll ntdll.dll, a pointer to its name 0
+  thread 2: create-thread, starts in ntdll.dll, a handle 1, a TEB 1
+  thread 3: create-thread, starts in ntdll.dll, a handle 1, a TEB 1
+  thread 4: create-thread, starts in m11_waves_debug_probe.exe, a handle 1, a TEB 1
+  thread 1: load-dll kernel32.dll, a pointer to its name 0
+  and 6 more DLLs, the last ucrtbase.dll
+  thread 5: create-thread, starts in DbgUiRemoteBreakin, a handle 1, a TEB 1
+  thread 5: exception 80000003, first chance 1, flags 0, 1 parameters, in ntdll.dll
+  thread 5: exit-thread 0
+  no event, error 121
+DebugActiveProcessStop: 1 error 12345
+once more: 0 error 5
+CheckRemoteDebuggerPresent: 1 error 12345, 0
+DebugActiveProcess: 1 error 12345
+  thread 1: create-process, a file 1, a start 0, a TEB 1, debug info 506 at 105984, unicode 1, a pointer to its name 0
+  thread 1: load-dll ntdll.dll, a pointer to its name 0
+  thread 2: create-thread, starts in ntdll.dll, a handle 1, a TEB 1
+  thread 3: create-thread, starts in ntdll.dll, a handle 1, a TEB 1
+  thread 4: create-thread, starts in m11_waves_debug_probe.exe, a handle 1, a TEB 1
+  thread 1: load-dll kernel32.dll, a pointer to its name 0
+  and 6 more DLLs, the last ucrtbase.dll
+  thread 6: create-thread, starts in DbgUiRemoteBreakin, a handle 1, a TEB 1
+  thread 6: exception 80000003, first chance 1, flags 0, 1 parameters, in ntdll.dll
+  thread 6: exit-thread 0
+  no event, error 121
+DebugActiveProcessStop: 1 error 12345
+once more: 0 error 5
+CheckRemoteDebuggerPresent: 1 error 12345, 0
+its exit code 60
+after the end:
+  no event, error 121
+let go with the first event pending
+DebugActiveProcess: 1 error 12345
+CheckRemoteDebuggerPresent: 1 error 12345, 1
+  thread 1: create-process, a file 1, a start 0, a TEB 1, debug info 506 at 105984, unicode 1, a pointer to its name 0
+DebugActiveProcessStop: 1 error 12345
+once more: 0 error 5
+CheckRemoteDebuggerPresent: 1 error 12345, 0
+its exit code 60
+after the end:
+  no event, error 121
+let go before the first event is asked for
+DebugActiveProcess: 1 error 12345
+CheckRemoteDebuggerPresent: 1 error 12345, 1
+DebugActiveProcessStop: 1 error 12345
+once more: 0 error 5
+CheckRemoteDebuggerPresent: 1 error 12345, 0
+its exit code 60
+after the end:
+  no event, error 121
+DebugBreakProcess
+DebugActiveProcess: 1 error 12345
+CheckRemoteDebuggerPresent: 1 error 12345, 1
+  thread 1: create-process, a file 1, a start 0, a TEB 1, debug info 506 at 105984, unicode 1, a pointer to its name 0
+  thread 1: load-dll ntdll.dll, a pointer to its name 0
+  thread 2: create-thread, starts in ntdll.dll, a handle 1, a TEB 1
+  thread 3: create-thread, starts in ntdll.dll, a handle 1, a TEB 1
+  thread 4: create-thread, starts in ntdll.dll, a handle 1, a TEB 1
+  thread 5: create-thread, starts in m11_waves_debug_probe.exe, a handle 1, a TEB 1
+  thread 1: load-dll kernel32.dll, a pointer to its name 0
+  and 6 more DLLs, the last ucrtbase.dll
+  thread 6: create-thread, starts in DbgUiRemoteBreakin, a handle 1, a TEB 1
+  thread 6: exception 80000003, first chance 1, flags 0, 1 parameters, in ntdll.dll
+  thread 6: exit-thread 0
+  no event, error 121
+DebugBreakProcess: 1 error 12345
+  thread 7: create-thread, starts in DbgUiRemoteBreakin, a handle 1, a TEB 1
+  thread 7: exception 80000003, first chance 1, flags 0, 1 parameters, in ntdll.dll
+  thread 7: exit-thread 0
+  no event, error 121
+DebugActiveProcessStop: 1 error 12345
+once more: 0 error 5
+CheckRemoteDebuggerPresent: 1 error 12345, 0
+its exit code 60
+after the end:
+  no event, error 121
+to a suspended one, let go before it is resumed
+DebugActiveProcess: 1 error 12345
+CheckRemoteDebuggerPresent: 1 error 12345, 1
+  thread 1: create-process, a file 1, a start 0, a TEB 1, debug info 506 at 105984, unicode 1, a pointer to its name 0
+  thread 1: load-dll ntdll.dll, a pointer to its name 0
+  thread 2: create-thread, starts in DbgUiRemoteBreakin, a handle 1, a TEB 1
+  thread 2: exception 80000003, first chance 1, flags 0, 1 parameters, in ntdll.dll
+  thread 2: exit-thread 0
+  no event, error 121
+DebugActiveProcessStop: 1 error 12345
+once more: 0 error 5
+CheckRemoteDebuggerPresent: 1 error 12345, 0
+ResumeThread: 1 error 12345
+its exit code 60
+after the end:
+  no event, error 121
+[wide]
+a program of 32 bits, started by a debugger
+  thread 1: create-process, a file 1, a start 1, a TEB 1, debug info 345 at 100352, unicode 1, a pointer to its name 0
+  thread 1: load-dll ntdll.dll, a pointer to its name 1, which reads a name
+  and 5 more DLLs, the last wow64con.dll
+  thread 1: exception 80000003, first chance 1, flags 0, 1 parameters, in ntdll.dll
+  thread 1: load-dll wow64cpu.dll, a pointer to its name 1, which reads a name
+  and 5 more DLLs, the last msvcrt.dll
+  thread 2: create-thread, starts in ntdll.dll, a handle 1, a TEB 1
+  thread 1: load-dll sechost.dll, a pointer to its name 1, which reads a name
+  and 1 more DLLs, the last rpcrt4.dll
+  thread 3: create-thread, starts in ntdll.dll, a handle 1, a TEB 1
+  thread 1: load-dll ucrtbase.dll, a pointer to its name 1, which reads a name
+  thread 1: exception 4000001f, first chance 1, flags 0, 1 parameters, in ntdll.dll
+  thread 2: exit-thread 6
+  thread 3: exit-thread 6
+  thread 1: exit-process 6
+its exit code 6
+a program of 32 bits, attached to
+IsWow64Process: 1 error 12345, 1
+DebugActiveProcess: 1 error 12345
+  thread 1: create-process, a file 1, a start 0, a TEB 1, debug info 345 at 100352, unicode 1, a pointer to its name 0
+  thread 1: load-dll ntdll.dll, a pointer to its name 0
+  and 1 more DLLs, the last ntdll.dll
+  thread 2: create-thread, starts in ntdll.dll, a handle 1, a TEB 1
+  thread 3: create-thread, starts in ntdll.dll, a handle 1, a TEB 1
+  thread 4: create-thread, starts in ntdll.dll, a handle 1, a TEB 1
+  thread 5: create-thread, starts in m11_wow64_waves_debug_probe.exe, a handle 1, a TEB 1
+  thread 1: load-dll wow64.dll, a pointer to its name 0
+  and 11 more DLLs, the last ucrtbase.dll
+  thread 6: create-thread, starts in DbgUiRemoteBreakin, a handle 1, a TEB 1
+  thread 6: exception 80000003, first chance 1, flags 0, 1 parameters, in ntdll.dll
+  thread 6: exit-thread 0
+  no event, error 121
+DebugBreakProcess: 1 error 12345
+  thread 7: create-thread, starts in DbgUiRemoteBreakin, a handle 1, a TEB 1
+  thread 7: exception 80000003, first chance 1, flags 0, 1 parameters, in ntdll.dll
+  thread 7: exit-thread 0
+  no event, error 121
+DebugActiveProcessStop: 1 error 12345
+once more: 0 error 5
+CheckRemoteDebuggerPresent: 1 error 12345, 0
+its exit code 60
+a program of 32 bits, attached to while suspended
+IsWow64Process: 1 error 12345, 1
+DebugActiveProcess: 1 error 12345
+  thread 1: create-process, a file 1, a start 0, a TEB 1, debug info 345 at 100352, unicode 1, a pointer to its name 0
+  thread 1: load-dll ntdll.dll, a pointer to its name 0
+  and 1 more DLLs, the last ntdll.dll
+  thread 2: create-thread, starts in DbgUiRemoteBreakin, a handle 1, a TEB 1
+  thread 2: load-dll wow64.dll, a pointer to its name 1, which reads a name
+  and 3 more DLLs, the last wow64con.dll
+  thread 2: exception 80000003, first chance 1, flags 0, 1 parameters, in ntdll.dll
+  thread 2: load-dll wow64cpu.dll, a pointer to its name 1, which reads a name
+  thread 2: exit-thread 0
+  no event, error 121
+ResumeThread: 1 error 12345
+  thread 1: load-dll kernel32.dll, a pointer to its name 1, which reads a name
+  and 3 more DLLs, the last msvcrt.dll
+  thread 3: create-thread, starts in ntdll.dll, a handle 1, a TEB 1
+  thread 1: load-dll sechost.dll, a pointer to its name 1, which reads a name
+  and 1 more DLLs, the last rpcrt4.dll
+  thread 4: create-thread, starts in ntdll.dll, a handle 1, a TEB 1
+  thread 1: load-dll ucrtbase.dll, a pointer to its name 1, which reads a name
+  thread 1: exception 4000001f, first chance 1, flags 0, 1 parameters, in ntdll.dll
+  thread 5: create-thread, starts in m11_wow64_waves_debug_probe.exe, a handle 1, a TEB 1
+  no event, error 121
+DebugBreakProcess: 1 error 12345
+  thread 6: create-thread, starts in DbgUiRemoteBreakin, a handle 1, a TEB 1
+  thread 6: exception 80000003, first chance 1, flags 0, 1 parameters, in ntdll.dll
+  thread 6: exit-thread 0
+  no event, error 121
+DebugActiveProcessStop: 1 error 12345
+once more: 0 error 5
+CheckRemoteDebuggerPresent: 1 error 12345, 0
+its exit code 60
+a program of 32 bits, a breakpoint of its own
+  thread 1: create-process, a file 1, a start 1, a TEB 1, debug info 345 at 100352, unicode 1, a pointer to its name 0
+  thread 1: load-dll ntdll.dll, a pointer to its name 1, which reads a name
+  and 5 more DLLs, the last wow64con.dll
+  thread 1: exception 80000003, first chance 1, flags 0, 1 parameters, in ntdll.dll
+  thread 1: load-dll wow64cpu.dll, a pointer to its name 1, which reads a name
+  and 4 more DLLs, the last msvcrt.dll
+  thread 2: create-thread, starts in ntdll.dll, a handle 1, a TEB 1
+  thread 1: load-dll sechost.dll, a pointer to its name 1, which reads a name
+  and 2 more DLLs, the last ucrtbase.dll
+  thread 3: create-thread, starts in ntdll.dll, a handle 1, a TEB 1
+  thread 4: create-thread, starts in ntdll.dll, a handle 1, a TEB 1
+  thread 1: exception 4000001f, first chance 1, flags 0, 1 parameters, in ntdll.dll
+  thread 1: exception 4000001f, first chance 1, flags 0, 1 parameters, in KernelBase.dll
+  thread 1: exception 4000001f, first chance 1, flags 0, 1 parameters, in m11_wow64_waves_debug_probe.exe
+  thread 1: exception e0001234, first chance 1, flags 0, 0 parameters, in KernelBase.dll
+  thread 2: exit-thread 8
+  thread 3: exit-thread 8
+  thread 4: exit-thread 8
+  thread 1: exit-process 8
+its exit code 8
+[second]
+WaitForDebugEvent without a debuggee: 0 error 6
+ContinueDebugEvent without one: 0 error 6
+DebugSetProcessKillOnExit without one: 0 error 6
+attach to itself: 0 error 5
+attach to none: 0 error 87
+attach to 0: 0 error 87
+attach to the system: 0 error 5
+attach to one that has ended: 0 error 5
+DebugBreakProcess of it: 0 error 5
+let go of one that is not debugged: 0 error 5
+DebugActiveProcess: 1 error 12345
+  thread 1: create-process, a file 1, a start 0, a TEB 1, debug info 506 at 105984, unicode 1, a pointer to its name 0
+  thread 1: load-dll ntdll.dll, a pointer to its name 0
+  thread 2: create-thread, starts in ntdll.dll, a handle 1, a TEB 1
+  thread 3: create-thread, starts in ntdll.dll, a handle 1, a TEB 1
+  thread 4: create-thread, starts in m11_waves_debug_probe.exe, a handle 1, a TEB 1
+  thread 1: load-dll kernel32.dll, a pointer to its name 0
+  and 6 more DLLs, the last ucrtbase.dll
+  thread 5: create-thread, starts in DbgUiRemoteBreakin, a handle 1, a TEB 1
+  thread 5: exception 80000003, first chance 1, flags 0, 1 parameters, in ntdll.dll
+  thread 5: exit-thread 0
+  no event, error 121
+another process attaches: its exit code 57
+another thread: wait 6, attach 87, stop 5, kill on exit 65535
+DebugActiveProcessStop: 1 error 12345
+once more: 0 error 5
+CheckRemoteDebuggerPresent: 1 error 12345, 0
+another process attaches when it is let go: its exit code ffff
+its exit code c0000354
+[handles]
+to the end
+the handles are CreateProcess's: 0 0
+a thread's handle at its exit 1, continued 0
+at the exit: the process 1, the thread 1, its file 1, a DLL's 1
+continued: the process 0, the thread 0, its file 1, a DLL's 1
+its exit code 7
+let go
+DebugActiveProcess: 1 error 12345
+the handles are CreateProcess's: 0 0
+a thread's handle at its exit 1, continued 0
+before: the process 1, the thread 1, its file 1, a DLL's 1
+DebugActiveProcessStop: 1 error 12345
+let go: the process 0, the thread 0, its file 1, a DLL's 1
+its exit code 60
+[answers]
+DBG_TERMINATE_THREAD
+  thread 1: create-process, a file 1, a start 1, a TEB 1, debug info 506 at 105984, unicode 1, a pointer to its name 0
+  thread 1: load-dll ntdll.dll, a pointer to its name 1, which reads a name
+  and 4 more DLLs, the last msvcrt.dll
+  thread 2: create-thread, starts in ntdll.dll, a handle 1, a TEB 1
+  thread 1: load-dll sechost.dll, a pointer to its name 1, which reads a name
+  and 1 more DLLs, the last rpcrt4.dll
+  thread 3: create-thread, starts in ntdll.dll, a handle 1, a TEB 1
+  thread 1: load-dll ucrtbase.dll, a pointer to its name 1, which reads a name
+  thread 1: exception 80000003, first chance 1, flags 0, 1 parameters, in ntdll.dll
+  thread 4: create-thread, starts in m11_waves_debug_probe.exe, a handle 1, a TEB 1
+  thread 4: exception c0000005, first chance 1, flags 0, 2 parameters, in m11_waves_debug_probe.exe
+another thread's identifier: 0 error 87
+ContinueDebugEvent: 1 error 12345
+  thread 4: exception c0000005, first chance 1, flags 0, 2 parameters, in m11_waves_debug_probe.exe
+ContinueDebugEvent: 1 error 12345
+  thread 4: exception c0000005, first chance 1, flags 0, 2 parameters, in m11_waves_debug_probe.exe
+ContinueDebugEvent: 1 error 12345
+  thread 4: exception c0000005, first chance 1, flags 0, 2 parameters, in m11_waves_debug_probe.exe
+  thread 4: exception c0000005, first chance 0, flags 0, 2 parameters, in m11_waves_debug_probe.exe
+  thread 3: exit-thread c0000005
+  thread 1: exit-thread c0000005
+  thread 4: exit-thread c0000005
+  thread 2: exit-process c0000005
+its exit code c0000005
+DBG_TERMINATE_PROCESS
+  thread 1: create-process, a file 1, a start 1, a TEB 1, debug info 506 at 105984, unicode 1, a pointer to its name 0
+  thread 1: load-dll ntdll.dll, a pointer to its name 1, which reads a name
+  and 4 more DLLs, the last msvcrt.dll
+  thread 2: create-thread, starts in ntdll.dll, a handle 1, a TEB 1
+  thread 1: load-dll sechost.dll, a pointer to its name 1, which reads a name
+  and 1 more DLLs, the last rpcrt4.dll
+  thread 3: create-thread, starts in ntdll.dll, a handle 1, a TEB 1
+  thread 1: load-dll ucrtbase.dll, a pointer to its name 1, which reads a name
+  thread 1: exception 80000003, first chance 1, flags 0, 1 parameters, in ntdll.dll
+  thread 4: create-thread, starts in m11_waves_debug_probe.exe, a handle 1, a TEB 1
+  thread 4: exception c0000005, first chance 1, flags 0, 2 parameters, in m11_waves_debug_probe.exe
+another thread's identifier: 0 error 87
+ContinueDebugEvent: 1 error 12345
+  thread 4: exception c0000005, first chance 1, flags 0, 2 parameters, in m11_waves_debug_probe.exe
+ContinueDebugEvent: 1 error 12345
+  thread 4: exception c0000005, first chance 1, flags 0, 2 parameters, in m11_waves_debug_probe.exe
+ContinueDebugEvent: 1 error 12345
+  thread 4: exception c0000005, first chance 1, flags 0, 2 parameters, in m11_waves_debug_probe.exe
+  thread 4: exception c0000005, first chance 0, flags 0, 2 parameters, in m11_waves_debug_probe.exe
+  thread 4: exit-thread c0000005
+  thread 2: exit-thread c0000005
+  thread 3: exit-thread c0000005
+  thread 1: exit-process c0000005
+its exit code c0000005
+DBG_EXCEPTION_NOT_HANDLED
+  thread 1: create-process, a file 1, a start 1, a TEB 1, debug info 506 at 105984, unicode 1, a pointer to its name 0
+  thread 1: load-dll ntdll.dll, a pointer to its name 1, which reads a name
+  and 4 more DLLs, the last msvcrt.dll
+  thread 2: create-thread, starts in ntdll.dll, a handle 1, a TEB 1
+  thread 1: load-dll sechost.dll, a pointer to its name 1, which reads a name
+  and 1 more DLLs, the last rpcrt4.dll
+  thread 3: create-thread, starts in ntdll.dll, a handle 1, a TEB 1
+  thread 1: load-dll ucrtbase.dll, a pointer to its name 1, which reads a name
+  thread 1: exception 80000003, first chance 1, flags 0, 1 parameters, in ntdll.dll
+  thread 4: create-thread, starts in m11_waves_debug_probe.exe, a handle 1, a TEB 1
+  thread 4: exception c0000005, first chance 1, flags 0, 2 parameters, in m11_waves_debug_probe.exe
+another thread's identifier: 0 error 87
+ContinueDebugEvent: 1 error 12345
+  thread 4: exception c0000005, first chance 0, flags 0, 2 parameters, in m11_waves_debug_probe.exe
+ContinueDebugEvent: 1 error 12345
+  thread 3: exit-thread c0000005
+  thread 1: exit-thread c0000005
+  thread 4: exit-thread c0000005
+  thread 2: exit-process c0000005
+its exit code c0000005
+DBG_EXCEPTION_HANDLED
+  thread 1: create-process, a file 1, a start 1, a TEB 1, debug info 506 at 105984, unicode 1, a pointer to its name 0
+  thread 1: load-dll ntdll.dll, a pointer to its name 1, which reads a name
+  and 4 more DLLs, the last msvcrt.dll
+  thread 2: create-thread, starts in ntdll.dll, a handle 1, a TEB 1
+  thread 1: load-dll sechost.dll, a pointer to its name 1, which reads a name
+  and 1 more DLLs, the last rpcrt4.dll
+  thread 3: create-thread, starts in ntdll.dll, a handle 1, a TEB 1
+  thread 1: load-dll ucrtbase.dll, a pointer to its name 1, which reads a name
+  thread 1: exception 80000003, first chance 1, flags 0, 1 parameters, in ntdll.dll
+  thread 4: create-thread, starts in m11_waves_debug_probe.exe, a handle 1, a TEB 1
+  thread 4: exception c0000005, first chance 1, flags 0, 2 parameters, in m11_waves_debug_probe.exe
+another thread's identifier: 0 error 87
+ContinueDebugEvent: 1 error 12345
+  thread 4: exception c0000005, first chance 1, flags 0, 2 parameters, in m11_waves_debug_probe.exe
+ContinueDebugEvent: 1 error 12345
+  thread 4: exception c0000005, first chance 1, flags 0, 2 parameters, in m11_waves_debug_probe.exe
+ContinueDebugEvent: 1 error 12345
+  thread 4: exception c0000005, first chance 1, flags 0, 2 parameters, in m11_waves_debug_probe.exe
+  thread 4: exception c0000005, first chance 0, flags 0, 2 parameters, in m11_waves_debug_probe.exe
+  thread 4: exit-thread c0000005
+  thread 2: exit-thread c0000005
+  thread 3: exit-thread c0000005
+  thread 1: exit-process c0000005
+its exit code c0000005
+DBG_CONTINUE
+  thread 1: create-process, a file 1, a start 1, a TEB 1, debug info 506 at 105984, unicode 1, a pointer to its name 0
+  thread 1: load-dll ntdll.dll, a pointer to its name 1, which reads a name
+  and 4 more DLLs, the last msvcrt.dll
+  thread 2: create-thread, starts in ntdll.dll, a handle 1, a TEB 1
+  thread 1: load-dll sechost.dll, a pointer to its name 1, which reads a name
+  and 1 more DLLs, the last rpcrt4.dll
+  thread 3: create-thread, starts in ntdll.dll, a handle 1, a TEB 1
+  thread 1: load-dll ucrtbase.dll, a pointer to its name 1, which reads a name
+  thread 1: exception 80000003, first chance 1, flags 0, 1 parameters, in ntdll.dll
+  thread 4: create-thread, starts in m11_waves_debug_probe.exe, a handle 1, a TEB 1
+  thread 4: exception c0000005, first chance 1, flags 0, 2 parameters, in m11_waves_debug_probe.exe
+another thread's identifier: 0 error 87
+ContinueDebugEvent: 1 error 12345
+  thread 4: exception c0000005, first chance 1, flags 0, 2 parameters, in m11_waves_debug_probe.exe
+ContinueDebugEvent: 1 error 12345
+  thread 4: exception c0000005, first chance 1, flags 0, 2 parameters, in m11_waves_debug_probe.exe
+ContinueDebugEvent: 1 error 12345
+  thread 4: exception c0000005, first chance 1, flags 0, 2 parameters, in m11_waves_debug_probe.exe
+  thread 4: exception c0000005, first chance 0, flags 0, 2 parameters, in m11_waves_debug_probe.exe
+  thread 4: exit-thread c0000005
+  thread 3: exit-thread c0000005
+  thread 2: exit-thread c0000005
+  thread 1: exit-process c0000005
+its exit code c0000005
+DBG_REPLY_LATER
+  thread 1: create-process, a file 1, a start 1, a TEB 1, debug info 506 at 105984, unicode 1, a pointer to its name 0
+  thread 1: load-dll ntdll.dll, a pointer to its name 1, which reads a name
+  and 4 more DLLs, the last msvcrt.dll
+  thread 2: create-thread, starts in ntdll.dll, a handle 1, a TEB 1
+  thread 1: load-dll sechost.dll, a pointer to its name 1, which reads a name
+  and 1 more DLLs, the last rpcrt4.dll
+  thread 3: create-thread, starts in ntdll.dll, a handle 1, a TEB 1
+  thread 1: load-dll ucrtbase.dll, a pointer to its name 1, which reads a name
+  thread 1: exception 80000003, first chance 1, flags 0, 1 parameters, in ntdll.dll
+  thread 4: create-thread, starts in m11_waves_debug_probe.exe, a handle 1, a TEB 1
+  thread 4: exception c0000005, first chance 1, flags 0, 2 parameters, in m11_waves_debug_probe.exe
+another thread's identifier: 0 error 87
+ContinueDebugEvent: 1 error 12345
+  thread 4: exception c0000005, first chance 1, flags 0, 2 parameters, in m11_waves_debug_probe.exe
+ContinueDebugEvent: 1 error 12345
+  thread 4: exception c0000005, first chance 1, flags 0, 2 parameters, in m11_waves_debug_probe.exe
+ContinueDebugEvent: 1 error 12345
+  thread 4: exception c0000005, first chance 1, flags 0, 2 parameters, in m11_waves_debug_probe.exe
+  thread 4: exception c0000005, first chance 0, flags 0, 2 parameters, in m11_waves_debug_probe.exe
+  thread 4: exit-thread c0000005
+  thread 2: exit-thread c0000005
+  thread 3: exit-thread c0000005
+  thread 1: exit-process c0000005
+its exit code c0000005
+DBG_CONTROL_C
+  thread 1: create-process, a file 1, a start 1, a TEB 1, debug info 506 at 105984, unicode 1, a pointer to its name 0
+  thread 1: load-dll ntdll.dll, a pointer to its name 1, which reads a name
+  and 4 more DLLs, the last msvcrt.dll
+  thread 2: create-thread, starts in ntdll.dll, a handle 1, a TEB 1
+  thread 1: load-dll sechost.dll, a pointer to its name 1, which reads a name
+  and 1 more DLLs, the last rpcrt4.dll
+  thread 3: create-thread, starts in ntdll.dll, a handle 1, a TEB 1
+  thread 1: load-dll ucrtbase.dll, a pointer to its name 1, which reads a name
+  thread 1: exception 80000003, first chance 1, flags 0, 1 parameters, in ntdll.dll
+  thread 4: create-thread, starts in m11_waves_debug_probe.exe, a handle 1, a TEB 1
+  thread 4: exception c0000005, first chance 1, flags 0, 2 parameters, in m11_waves_debug_probe.exe
+another thread's identifier: 0 error 87
+ContinueDebugEvent: 0 error 87
+  no event, error 121
+it still runs
+its exit code 7ffd
+12345
+  thread 1: create-process, a file 1, a start 1, a TEB 1, debug info 506 at 105984, unicode 1, a pointer to its name 0
+  thread 1: load-dll ntdll.dll, a pointer to its name 1, which reads a name
+  and 4 more DLLs, the last msvcrt.dll
+  thread 2: create-thread, starts in ntdll.dll, a handle 1, a TEB 1
+  thread 1: load-dll sechost.dll, a pointer to its name 1, which reads a name
+  and 1 more DLLs, the last rpcrt4.dll
+  thread 3: create-thread, starts in ntdll.dll, a handle 1, a TEB 1
+  thread 1: load-dll ucrtbase.dll, a pointer to its name 1, which reads a name
+  thread 1: exception 80000003, first chance 1, flags 0, 1 parameters, in ntdll.dll
+  thread 4: create-thread, starts in m11_waves_debug_probe.exe, a handle 1, a TEB 1
+  thread 4: exception c0000005, first chance 1, flags 0, 2 parameters, in m11_waves_debug_probe.exe
+another thread's identifier: 0 error 87
+ContinueDebugEvent: 0 error 87
+  no event, error 121
+it still runs
+its exit code 7ffd
+0
+  thread 1: create-process, a file 1, a start 1, a TEB 1, debug info 506 at 105984, unicode 1, a pointer to its name 0
+  thread 1: load-dll ntdll.dll, a pointer to its name 1, which reads a name
+  and 4 more DLLs, the last msvcrt.dll
+  thread 2: create-thread, starts in ntdll.dll, a handle 1, a TEB 1
+  thread 1: load-dll sechost.dll, a pointer to its name 1, which reads a name
+  and 1 more DLLs, the last rpcrt4.dll
+  thread 3: create-thread, starts in ntdll.dll, a handle 1, a TEB 1
+  thread 1: load-dll ucrtbase.dll, a pointer to its name 1, which reads a name
+  thread 1: exception 80000003, first chance 1, flags 0, 1 parameters, in ntdll.dll
+  thread 4: create-thread, starts in m11_waves_debug_probe.exe, a handle 1, a TEB 1
+  thread 4: exception c0000005, first chance 1, flags 0, 2 parameters, in m11_waves_debug_probe.exe
+another thread's identifier: 0 error 87
+ContinueDebugEvent: 0 error 87
+  no event, error 121
+it still runs
+its exit code 7ffd
+[killed]
+one thread faults, DBG_CONTINUE
+  thread 1: create-process, a file 1, a start 1, a TEB 1, debug info 506 at 105984, unicode 1, a pointer to its name 0
+  thread 1: load-dll ntdll.dll, a pointer to its name 1, which reads a name
+  and 4 more DLLs, the last msvcrt.dll
+  thread 2: create-thread, starts in ntdll.dll, a handle 1, a TEB 1
+  thread 1: load-dll sechost.dll, a pointer to its name 1, which reads a name
+  and 1 more DLLs, the last rpcrt4.dll
+  thread 3: create-thread, starts in ntdll.dll, a handle 1, a TEB 1
+  thread 1: load-dll ucrtbase.dll, a pointer to its name 1, which reads a name
+  thread 1: exception 80000003, first chance 1, flags 0, 1 parameters, in ntdll.dll
+  thread 4: create-thread, starts in m11_waves_debug_probe.exe, a handle 1, a TEB 1
+  thread 4: exception c0000005, first chance 1, flags 0, 2 parameters, in m11_waves_debug_probe.exe
+TerminateProcess: 1 error 12345
+does it end before it is continued: 258 error 12345
+  thread 3: exit-thread 4322
+  thread 1: exit-thread 4322
+  thread 2: exit-thread 4322
+  thread 4: exit-process 4322
+TerminateProcess again: 0 error 5
+its exit code 4322
+after the end:
+  no event, error 121
+one thread faults, DBG_EXCEPTION_NOT_HANDLED
+  thread 1: create-process, a file 1, a start 1, a TEB 1, debug info 506 at 105984, unicode 1, a pointer to its name 0
+  thread 1: load-dll ntdll.dll, a pointer to its name 1, which reads a name
+  and 4 more DLLs, the last msvcrt.dll
+  thread 2: create-thread, starts in ntdll.dll, a handle 1, a TEB 1
+  thread 1: load-dll sechost.dll, a pointer to its name 1, which reads a name
+  and 1 more DLLs, the last rpcrt4.dll
+  thread 3: create-thread, starts in ntdll.dll, a handle 1, a TEB 1
+  thread 1: load-dll ucrtbase.dll, a pointer to its name 1, which reads a name
+  thread 1: exception 80000003, first chance 1, flags 0, 1 parameters, in ntdll.dll
+  thread 4: create-thread, starts in m11_waves_debug_probe.exe, a handle 1, a TEB 1
+  thread 4: exception c0000005, first chance 1, flags 0, 2 parameters, in m11_waves_debug_probe.exe
+TerminateProcess: 1 error 12345
+does it end before it is continued: 258 error 12345
+  thread 3: exit-thread 4322
+  thread 1: exit-thread 4322
+  thread 2: exit-thread 4322
+  thread 4: exit-process 4322
+TerminateProcess again: 0 error 5
+its exit code 4322
+after the end:
+  no event, error 121
+four threads fault, DBG_CONTINUE
+  thread 1: create-process, a file 1, a start 1, a TEB 1, debug info 506 at 105984, unicode 1, a pointer to its name 0
+  thread 1: load-dll ntdll.dll, a pointer to its name 1, which reads a name
+  and 4 more DLLs, the last msvcrt.dll
+  thread 2: create-thread, starts in ntdll.dll, a handle 1, a TEB 1
+  thread 1: load-dll sechost.dll, a pointer to its name 1, which reads a name
+  and 1 more DLLs, the last rpcrt4.dll
+  thread 3: create-thread, starts in ntdll.dll, a handle 1, a TEB 1
+  thread 1: load-dll ucrtbase.dll, a pointer to its name 1, which reads a name
+  thread 1: exception 80000003, first chance 1, flags 0, 1 parameters, in ntdll.dll
+  thread 4: create-thread, starts in m11_waves_debug_probe.exe, a handle 1, a TEB 1
+  thread 5: create-thread, starts in m11_waves_debug_probe.exe, a handle 1, a TEB 1
+  thread 6: create-thread, starts in m11_waves_debug_probe.exe, a handle 1, a TEB 1
+  thread 7: create-thread, starts in m11_waves_debug_probe.exe, a handle 1, a TEB 1
+  thread 4: exception c0000005, first chance 1, flags 0, 2 parameters, in m11_waves_debug_probe.exe
+TerminateProcess: 1 error 12345
+does it end before it is continued: 258 error 12345
+  thread 2: exit-thread 4322
+  thread 1: exit-thread 4322
+  thread 6: exit-thread 4322
+  thread 3: exit-thread 4322
+  thread 5: exit-thread 4322
+  thread 7: exit-thread 4322
+  thread 4: exit-process 4322
+TerminateProcess again: 0 error 5
+its exit code 4322
+after the end:
+  no event, error 121
+four threads fault, DBG_EXCEPTION_NOT_HANDLED
+  thread 1: create-process, a file 1, a start 1, a TEB 1, debug info 506 at 105984, unicode 1, a pointer to its name 0
+  thread 1: load-dll ntdll.dll, a pointer to its name 1, which reads a name
+  and 4 more DLLs, the last msvcrt.dll
+  thread 2: create-thread, starts in ntdll.dll, a handle 1, a TEB 1
+  thread 1: load-dll sechost.dll, a pointer to its name 1, which reads a name
+  and 1 more DLLs, the last rpcrt4.dll
+  thread 3: create-thread, starts in ntdll.dll, a handle 1, a TEB 1
+  thread 1: load-dll ucrtbase.dll, a pointer to its name 1, which reads a name
+  thread 1: exception 80000003, first chance 1, flags 0, 1 parameters, in ntdll.dll
+  thread 4: create-thread, starts in m11_waves_debug_probe.exe, a handle 1, a TEB 1
+  thread 5: create-thread, starts in m11_waves_debug_probe.exe, a handle 1, a TEB 1
+  thread 6: create-thread, starts in m11_waves_debug_probe.exe, a handle 1, a TEB 1
+  thread 7: create-thread, starts in m11_waves_debug_probe.exe, a handle 1, a TEB 1
+  thread 4: exception c0000005, first chance 1, flags 0, 2 parameters, in m11_waves_debug_probe.exe
+TerminateProcess: 1 error 12345
+does it end before it is continued: 258 error 12345
+  thread 2: exit-thread 4322
+  thread 1: exit-thread 4322
+  thread 3: exit-thread 4322
+  thread 5: exit-thread 4322
+  thread 6: exit-thread 4322
+  thread 7: exit-thread 4322
+  thread 4: exit-process 4322
+TerminateProcess again: 0 error 5
+its exit code 4322
+after the end:
+  no event, error 121
+no event is pending
+  thread 1: create-process, a file 1, a start 1, a TEB 1, debug info 506 at 105984, unicode 1, a pointer to its name 0
+  thread 1: load-dll ntdll.dll, a pointer to its name 1, which reads a name
+  and 4 more DLLs, the last msvcrt.dll
+  thread 2: create-thread, starts in ntdll.dll, a handle 1, a TEB 1
+  thread 1: load-dll sechost.dll, a pointer to its name 1, which reads a name
+  and 1 more DLLs, the last rpcrt4.dll
+  thread 3: create-thread, starts in ntdll.dll, a handle 1, a TEB 1
+  thread 1: load-dll ucrtbase.dll, a pointer to its name 1, which reads a name
+  thread 1: exception 80000003, first chance 1, flags 0, 1 parameters, in ntdll.dll
+  no event, error 121
+TerminateProcess: 1 error 12345
+  thread 3: exit-thread 4322
+  thread 1: exit-thread 4322
+  thread 2: exit-process 4322
+TerminateProcess again: 0 error 5
+its exit code 4322
+after the end:
+  no event, error 121
+[dies]
+by ExitProcess
+opened 1, kill on exit's error 0
+the debugger: its exit code 21
+the debuggee: 0 error 12345
+the debuggee: its exit code c0000354
+by TerminateProcess
+opened 1, kill on exit's error 0
+the debugger: its exit code 22
+the debuggee: 0 error 12345
+the debuggee: its exit code c0000354
+after DebugSetProcessKillOnExit(FALSE)
+opened 1, kill on exit's error 0
+the debugger: its exit code 21
+the debuggee: 258 error 12345
+the debuggee: its exit code 60
+with an event pending
+opened 1, kill on exit's error 0
+the debugger: its exit code 21
+the debuggee: 0 error 12345
+the debuggee: its exit code c0000354
+with an event pending, after DebugSetProcessKillOnExit(FALSE)
+opened 1, kill on exit's error 0
+the debugger: its exit code 21
+the debuggee: 258 error 12345
+the debuggee: its exit code 60
+when the debuggee was terminated and its end not reported
+opened 1, kill on exit's error 0
+the debugger: its exit code 21
+the debuggee: 0 error 12345
+the debuggee: its exit code 4321
+with the debuggee's end pending
+opened 1, kill on exit's error 0
+the debugger: its exit code 21
+the debuggee: 0 error 12345
+the debuggee: its exit code 6
+with the debuggee's end pending, after DebugSetProcessKillOnExit(FALSE)
+opened 1, kill on exit's error 0
+the debugger: its exit code 21
+the debuggee: 0 error 12345
+the debuggee: its exit code 6
+its thread alone
+opened 1, kill on exit's error 0
+the debuggee once the thread is gone: 0 error 12345
+the debugger: its exit code 21
+the debuggee: 0 error 12345
+the debuggee: its exit code c0000354
+[buffers]
+NtWaitForDebugEvent into a page to read
+the wait: c0000005
+  thread 1: create-process, a file 1, a start 1, a TEB 1, debug info 506 at 105984, unicode 1, a pointer to its name 0
+  thread 1: load-dll ntdll.dll, a pointer to its name 1, which reads a name
+  and 4 more DLLs, the last msvcrt.dll
+  thread 2: create-thread, starts in ntdll.dll, a handle 1, a TEB 1
+  thread 1: load-dll sechost.dll, a pointer to its name 1, which reads a name
+  and 1 more DLLs, the last rpcrt4.dll
+  thread 3: create-thread, starts in ntdll.dll, a handle 1, a TEB 1
+  thread 1: load-dll ucrtbase.dll, a pointer to its name 1, which reads a name
+  thread 1: exception 80000003, first chance 1, flags 0, 1 parameters, in ntdll.dll
+  thread 2: exit-thread 6
+  thread 3: exit-thread 6
+  thread 1: exit-process 6
+its exit code 6
+NtWaitForDebugEvent into nothing
+the wait: c0000005
+  thread 1: create-process, a file 1, a start 1, a TEB 1, debug info 506 at 105984, unicode 1, a pointer to its name 0
+  thread 1: load-dll ntdll.dll, a pointer to its name 1, which reads a name
+  and 4 more DLLs, the last msvcrt.dll
+  thread 2: create-thread, starts in ntdll.dll, a handle 1, a TEB 1
+  thread 1: load-dll sechost.dll, a pointer to its name 1, which reads a name
+  and 1 more DLLs, the last rpcrt4.dll
+  thread 3: create-thread, starts in ntdll.dll, a handle 1, a TEB 1
+  thread 1: load-dll ucrtbase.dll, a pointer to its name 1, which reads a name
+  thread 1: exception 80000003, first chance 1, flags 0, 1 parameters, in ntdll.dll
+  thread 2: exit-thread 6
+  thread 3: exit-thread 6
+  thread 1: exit-process 6
+its exit code 6
+NtWaitForDebugEvent across into a page to read
+the wait: c0000005
+  thread 1: create-process, a file 1, a start 1, a TEB 1, debug info 506 at 105984, unicode 1, a pointer to its name 0
+  thread 1: load-dll ntdll.dll, a pointer to its name 1, which reads a name
+  and 4 more DLLs, the last msvcrt.dll
+  thread 2: create-thread, starts in ntdll.dll, a handle 1, a TEB 1
+  thread 1: load-dll sechost.dll, a pointer to its name 1, which reads a name
+  and 1 more DLLs, the last rpcrt4.dll
+  thread 3: create-thread, starts in ntdll.dll, a handle 1, a TEB 1
+  thread 1: load-dll ucrtbase.dll, a pointer to its name 1, which reads a name
+  thread 1: exception 80000003, first chance 1, flags 0, 1 parameters, in ntdll.dll
+  thread 2: exit-thread 6
+  thread 3: exit-thread 6
+  thread 1: exit-process 6
+its exit code 6
+WaitForDebugEvent into a page to read
+the wait: exception c0000005
+  no event, error 121
+the first event is continued unseen: 1 error 12345
+  thread 1: load-dll ntdll.dll, a pointer to its name 1, which reads a name
+  and 4 more DLLs, the last msvcrt.dll
+  thread 2: create-thread, starts in ntdll.dll, a handle 1, a TEB 1
+  thread 1: load-dll sechost.dll, a pointer to its name 1, which reads a name
+  and 1 more DLLs, the last rpcrt4.dll
+  thread 3: create-thread, starts in ntdll.dll, a handle 1, a TEB 1
+  thread 1: load-dll ucrtbase.dll, a pointer to its name 1, which reads a name
+  thread 1: exception 80000003, first chance 1, flags 0, 1 parameters, in ntdll.dll
+  thread 2: exit-thread 6
+  thread 3: exit-thread 6
+  thread 1: exit-process 6
+  no event, error 121
+its exit code 6
+WaitForDebugEvent into nothing
+the wait: exception c0000005
+  no event, error 121
+the first event is continued unseen: 1 error 12345
+  thread 1: load-dll ntdll.dll, a pointer to its name 1, which reads a name
+  and 4 more DLLs, the last msvcrt.dll
+  thread 2: create-thread, starts in ntdll.dll, a handle 1, a TEB 1
+  thread 1: load-dll sechost.dll, a pointer to its name 1, which reads a name
+  and 1 more DLLs, the last rpcrt4.dll
+  thread 3: create-thread, starts in ntdll.dll, a handle 1, a TEB 1
+  thread 1: load-dll ucrtbase.dll, a pointer to its name 1, which reads a name
+  thread 1: exception 80000003, first chance 1, flags 0, 1 parameters, in ntdll.dll
+  thread 2: exit-thread 6
+  thread 3: exit-thread 6
+  thread 1: exit-process 6
+  no event, error 121
+its exit code 6
+NtWaitForDebugEvent with a time that cannot be read
+the wait: c0000005
+  thread 1: create-process, a file 1, a start 1, a TEB 1, debug info 506 at 105984, unicode 1, a pointer to its name 0
+  thread 1: load-dll ntdll.dll, a pointer to its name 1, which reads a name
+  and 4 more DLLs, the last msvcrt.dll
+  thread 2: create-thread, starts in ntdll.dll, a handle 1, a TEB 1
+  thread 1: load-dll sechost.dll, a pointer to its name 1, which reads a name
+  and 1 more DLLs, the last rpcrt4.dll
+  thread 3: create-thread, starts in ntdll.dll, a handle 1, a TEB 1
+  thread 1: load-dll ucrtbase.dll, a pointer to its name 1, which reads a name
+  thread 1: exception 80000003, first chance 1, flags 0, 1 parameters, in ntdll.dll
+  thread 2: exit-thread 6
+  thread 3: exit-thread 6
+  thread 1: exit-process 6
+its exit code 6
+[hidden]
+BeingDebugged left alone
+  thread 1: create-process, a file 1, a start 1, a TEB 1, debug info 506 at 105984, unicode 1, a pointer to its name 0
+  thread 1: load-dll ntdll.dll, a pointer to its name 1, which reads a name
+  and 4 more DLLs, the last msvcrt.dll
+  thread 2: create-thread, starts in ntdll.dll, a handle 1, a TEB 1
+  thread 1: load-dll sechost.dll, a pointer to its name 1, which reads a name
+  and 1 more DLLs, the last rpcrt4.dll
+  thread 3: create-thread, starts in ntdll.dll, a handle 1, a TEB 1
+  thread 1: load-dll ucrtbase.dll, a pointer to its name 1, which reads a name
+  thread 1: exception 80000003, first chance 1, flags 0, 1 parameters, in ntdll.dll
+  thread 1: exception e0001234, first chance 1, flags 80, 0 parameters, in KernelBase.dll
+  thread 1: string, unicode 0, length 20, "after the exception"
+  thread 1: exception c0000005, first chance 1, flags 0, 2 parameters, in m11_waves_debug_probe.exe
+  thread 1: exception 80000003, first chance 1, flags 0, 1 parameters, in KernelBase.dll
+  thread 1: exception 80000003, first chance 1, flags 0, 1 parameters, in m11_waves_debug_probe.exe
+  thread 1: exception e0001235, first chance 1, flags 80, 0 parameters, in KernelBase.dll
+  thread 2: exit-thread 27
+  thread 3: exit-thread 27
+  thread 1: exit-process 27
+its exit code 27
+BeingDebugged cleared by the program
+  thread 1: create-process, a file 1, a start 1, a TEB 1, debug info 506 at 105984, unicode 1, a pointer to its name 0
+  thread 1: load-dll ntdll.dll, a pointer to its name 1, which reads a name
+  and 4 more DLLs, the last msvcrt.dll
+  thread 2: create-thread, starts in ntdll.dll, a handle 1, a TEB 1
+  thread 1: load-dll sechost.dll, a pointer to its name 1, which reads a name
+  and 1 more DLLs, the last rpcrt4.dll
+  thread 3: create-thread, starts in ntdll.dll, a handle 1, a TEB 1
+  thread 1: load-dll ucrtbase.dll, a pointer to its name 1, which reads a name
+  thread 1: exception 80000003, first chance 1, flags 0, 1 parameters, in ntdll.dll
+  thread 1: exception c0000005, first chance 1, flags 0, 2 parameters, in m11_waves_debug_probe.exe
+  thread 1: exception 80000003, first chance 1, flags 0, 1 parameters, in KernelBase.dll
+  thread 1: exception 80000003, first chance 1, flags 0, 1 parameters, in m11_waves_debug_probe.exe
+  thread 1: exception e0001235, first chance 1, flags 80, 0 parameters, in KernelBase.dll
+  thread 2: exit-thread 26
+  thread 3: exit-thread 26
+  thread 1: exit-process 26
+its exit code 26
+[alone]
+OutputDebugStringA: 0 error 12345, exceptions seen 40010006
+OutputDebugStringW: 0 error 12345, exceptions seen 4001000a 40010006
+OutputDebugStringA of NULL: 0 error 12345, exceptions seen 40010006
+OutputDebugStringW of NULL: 0 error 12345, exceptions seen 4001000a 40010006
+OutputDebugStringA of nothing: 0 error 12345, exceptions seen 40010006
+DbgPrint: 0, exceptions seen none
+DbgPrintEx: 0, exceptions seen 40010006
+BeingDebugged set by the program:
+OutputDebugStringA: 0 error 12345, exceptions seen 40010006 40010006
+DbgPrint: 0, exceptions seen 40010006
+[memory]
+  thread 1: create-process, a file 1, a start 1, a TEB 1, debug info 506 at 105984, unicode 1, a pointer to its name 0
+its own memory
+good, 10 bytes: read: 1 error 12345, 10; write: 1 error 12345, 10
+none, 0 bytes: read: 1 error 12345, 0; write: 1 error 12345, 0
+none at a bad address, 0 bytes: read: 1 error 12345, 0; write: 0 error 998, 77
+a bad address there, 10 bytes: read: 0 error 299, 0; write: 0 error 998, 77
+NULL there, 10 bytes: read: 0 error 299, 0; write: 0 error 998, 77
+a reserved page there, 10 bytes: read: 0 error 299, 0; write: 0 error 998, 77
+a page to read there, 10 bytes: read: 1 error 12345, 10; write: 0 error 998, 77
+across into a page to read there, 20 bytes: read: 1 error 12345, 20; write: 0 error 299, 10
+across into a reserved page there, 20 bytes: read: 0 error 299, 0; write: 0 error 998, 77
+a bad address here, 10 bytes: read: 0 error 299, 0; write: 0 error 299, 0
+NULL here, 10 bytes: read: 0 error 299, 0; write: 0 error 299, 0
+a page to read here, 10 bytes: read: 0 error 299, 0; write: 1 error 12345, 10
+across into a page to read here, 20 bytes: read: 0 error 299, 10; write: 1 error 12345, 20
+across into a reserved page here, 20 bytes: read: 0 error 299, 0; write: 0 error 299, 0
+both bad, 10 bytes: read: 0 error 299, 0; write: 0 error 998, 77
+a long one across the end here, 1800 bytes: read: 0 error 299, 800; write: 0 error 299, 0
+more than there can be, ffffffffffffffff bytes: read: 0 error 998, 0; write: 0 error 998, 0
+an address past the user's, 10 bytes: read: 0 error 998, 0; write: 0 error 87, 77
+write to code: 1 error 12345
+its protection then 20
+a page without access there, 10 bytes: read: 0 error 299, 0; write: 0 error 998, 77
+a guard page there, 10 bytes: read: 0 error 299, 0; write: 0 error 299, 0
+its protection then 4
+another process's
+good, 10 bytes: read: 1 error 12345, 10; write: 1 error 12345, 10
+none, 0 bytes: read: 1 error 12345, 0; write: 1 error 12345, 0
+none at a bad address, 0 bytes: read: 1 error 12345, 0; write: 0 error 998, 77
+a bad address there, 10 bytes: read: 0 error 299, 0; write: 0 error 998, 77
+NULL there, 10 bytes: read: 0 error 299, 0; write: 0 error 998, 77
+a reserved page there, 10 bytes: read: 0 error 299, 0; write: 0 error 998, 77
+a page to read there, 10 bytes: read: 1 error 12345, 10; write: 0 error 998, 77
+across into a page to read there, 20 bytes: read: 1 error 12345, 20; write: 0 error 299, 10
+across into a reserved page there, 20 bytes: read: 0 error 299, 0; write: 0 error 998, 77
+a bad address here, 10 bytes: read: 0 error 299, 0; write: 0 error 299, 0
+NULL here, 10 bytes: read: 0 error 299, 0; write: 0 error 299, 0
+a page to read here, 10 bytes: read: 0 error 299, 0; write: 1 error 12345, 10
+across into a page to read here, 20 bytes: read: 0 error 299, 10; write: 1 error 12345, 20
+across into a reserved page here, 20 bytes: read: 0 error 299, 0; write: 0 error 299, 0
+both bad, 10 bytes: read: 0 error 299, 0; write: 0 error 998, 77
+a long one across the end here, 1800 bytes: read: 0 error 299, 800; write: 0 error 299, 0
+more than there can be, ffffffffffffffff bytes: read: 0 error 998, 0; write: 0 error 998, 0
+an address past the user's, 10 bytes: read: 0 error 998, 0; write: 0 error 87, 77
+write to code: 1 error 12345
+its protection then 20
+a page without access there, 10 bytes: read: 0 error 299, 0; write: 0 error 998, 77
+a guard page there, 10 bytes: read: 0 error 299, 0; write: 0 error 299, 0
+its protection then 104
+no process, 10 bytes: read: 0 error 6, 0; write: 0 error 6, 77
+without the right, 10 bytes: read: 0 error 5, 0; write: 0 error 998, 77
+[print]
+DbgPrint of 0, 1, 255 to 257, 509 to 514, 1000, 4000, and 600 as the format, and with a line's end
+  thread 1: create-process, a file 1, a start 1, a TEB 1, debug info 506 at 105984, unicode 1, a pointer to its name 0
+  thread 1: load-dll ntdll.dll, a pointer to its name 1, which reads a name
+  and 4 more DLLs, the last msvcrt.dll
+  thread 2: create-thread, starts in ntdll.dll, a handle 1, a TEB 1
+  thread 1: load-dll sechost.dll, a pointer to its name 1, which reads a name
+  and 1 more DLLs, the last rpcrt4.dll
+  thread 3: create-thread, starts in ntdll.dll, a handle 1, a TEB 1
+  thread 1: load-dll ucrtbase.dll, a pointer to its name 1, which reads a name
+  thread 1: exception 80000003, first chance 1, flags 0, 1 parameters, in ntdll.dll
+  thread 1: string, unicode 0, length 1, ""
+  thread 1: string, unicode 0, length 2, "x"
+  thread 1: string, unicode 0, length 256, "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", its last 4 bytes 78 78 78 00
+  thread 1: string, unicode 0, length 257, "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", its last 4 bytes 78 78 78 00
+  thread 1: string, unicode 0, length 258, "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", its last 4 bytes 78 78 78 00
+  thread 1: string, unicode 0, length 510, "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", its last 4 bytes 78 78 78 00
+  thread 1: string, unicode 0, length 511, "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", its last 4 bytes 78 78 78 00
+  thread 1: string, unicode 0, length 512, "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", its last 4 bytes 78 78 78 00
+  thread 1: string, unicode 0, length 512, "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", its last 4 bytes 78 78 0a 00
+  thread 1: string, unicode 0, length 512, "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", its last 4 bytes 78 78 0a 00
+  thread 1: string, unicode 0, length 512, "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", its last 4 bytes 78 78 0a 00
+  thread 1: string, unicode 0, length 512, "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", its last 4 bytes 78 78 0a 00
+  thread 1: string, unicode 0, length 512, "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", its last 4 bytes 78 78 0a 00
+  thread 1: string, unicode 0, length 512, "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", its last 4 bytes 78 78 0a 00
+  thread 1: string, unicode 0, length 512, "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", its last 4 bytes 78 78 0a 00
+  thread 2: exit-thread 0
+  thread 3: exit-thread 0
+  thread 1: exit-process 0
+its exit code 0
+OutputDebugStringA of 0, 511, 512, 4094 to 4096, 32766 to 32768, 65533 to 65537, 70000
+  thread 1: create-process, a file 1, a start 1, a TEB 1, debug info 506 at 105984, unicode 1, a pointer to its name 0
+  thread 1: load-dll ntdll.dll, a pointer to its name 1, which reads a name
+  and 4 more DLLs, the last msvcrt.dll
+  thread 2: create-thread, starts in ntdll.dll, a handle 1, a TEB 1
+  thread 1: load-dll sechost.dll, a pointer to its name 1, which reads a name
+  and 1 more DLLs, the last rpcrt4.dll
+  thread 3: create-thread, starts in ntdll.dll, a handle 1, a TEB 1
+  thread 1: load-dll ucrtbase.dll, a pointer to its name 1, which reads a name
+  thread 1: exception 80000003, first chance 1, flags 0, 1 parameters, in ntdll.dll
+  thread 1: string, unicode 0, length 1, ""
+  thread 1: string, unicode 0, length 512, "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", its last 4 bytes 78 78 78 00
+  thread 1: string, unicode 0, length 513, "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", its last 4 bytes 78 78 78 00
+  thread 1: string, unicode 0, length 4095, "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", its last 4 bytes 78 78 78 00
+  thread 1: string, unicode 0, length 4096, "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", its last 4 bytes 78 78 78 00
+  thread 1: string, unicode 0, length 4097, "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", its last 4 bytes 78 78 78 00
+  thread 1: string, unicode 0, length 32767, "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", its last 4 bytes 78 78 78 00
+  thread 1: string, unicode 0, length 32768, "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", its last 4 bytes 78 78 78 00
+  thread 1: string, unicode 0, length 32769, "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", its last 4 bytes 78 78 78 00
+  thread 1: string, unicode 0, length 65534, "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", its last 4 bytes 78 78 78 00
+  thread 1: string, unicode 0, length 65535, "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", its last 4 bytes 78 78 78 00
+  thread 1: string, unicode 0, length 0, ""
+  thread 1: string, unicode 0, length 1, "x"
+  thread 1: string, unicode 0, length 2, "xx"
+  thread 1: string, unicode 0, length 4465, "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", its last 4 bytes 78 78 78 78
+  thread 2: exit-thread 0
+  thread 3: exit-thread 0
+  thread 1: exit-process 0
+its exit code 0
+DbgPrintEx: what is shown, and results that are not 0
+  thread 1: create-process, a file 1, a start 1, a TEB 1, debug info 506 at 105984, unicode 1, a pointer to its name 0
+  thread 1: load-dll ntdll.dll, a pointer to its name 1, which reads a name
+  and 4 more DLLs, the last msvcrt.dll
+  thread 2: create-thread, starts in ntdll.dll, a handle 1, a TEB 1
+  thread 1: load-dll sechost.dll, a pointer to its name 1, which reads a name
+  and 1 more DLLs, the last rpcrt4.dll
+  thread 3: create-thread, starts in ntdll.dll, a handle 1, a TEB 1
+  thread 1: load-dll ucrtbase.dll, a pointer to its name 1, which reads a name
+  thread 1: exception 80000003, first chance 1, flags 0, 1 parameters, in ntdll.dll
+  thread 1: string, unicode 0, length 21, "component 0, level 0"
+  thread 1: string, unicode 0, length 28, "component 0, level 80000001"
+  thread 1: string, unicode 0, length 28, "component 0, level ffffffff"
+  thread 1: string, unicode 0, length 22, "component 4d, level 0"
+  thread 1: string, unicode 0, length 29, "component 4d, level 80000001"
+  thread 1: string, unicode 0, length 29, "component 4d, level ffffffff"
+  thread 1: string, unicode 0, length 22, "component 65, level 0"
+  thread 1: string, unicode 0, length 22, "component 65, level 1"
+  thread 1: string, unicode 0, length 22, "component 65, level 2"
+  thread 1: string, unicode 0, length 22, "component 65, level 3"
+  thread 1: string, unicode 0, length 23, "component 65, level 1f"
+  thread 1: string, unicode 0, length 23, "component 65, level 20"
+  thread 1: string, unicode 0, length 29, "component 65, level 80000001"
+  thread 1: string, unicode 0, length 29, "component 65, level 80000008"
+  thread 1: string, unicode 0, length 29, "component 65, level ffffffff"
+  thread 1: string, unicode 0, length 21, "component 5, level 0"
+  thread 1: string, unicode 0, length 28, "component 5, level 80000001"
+  thread 1: string, unicode 0, length 28, "component 5, level ffffffff"
+  thread 1: string, unicode 0, length 28, "component ffffffff, level 0"
+  thread 1: string, unicode 0, length 28, "component ffffffff, level 1"
+  thread 1: string, unicode 0, length 28, "component ffffffff, level 2"
+  thread 1: string, unicode 0, length 28, "component ffffffff, level 3"
+  thread 1: string, unicode 0, length 29, "component ffffffff, level 1f"
+  thread 1: string, unicode 0, length 29, "component ffffffff, level 20"
+  thread 1: string, unicode 0, length 35, "component ffffffff, level 80000001"
+  thread 1: string, unicode 0, length 35, "component ffffffff, level 80000008"
+  thread 1: string, unicode 0, length 35, "component ffffffff, level ffffffff"
+  thread 2: exit-thread 0
+  thread 3: exit-thread 0
+  thread 1: exit-process 0
+its exit code 0
+components 0 to 119: 1 0 0 0 0 1 1
+components 120 to 120: 1 1 1 1 1 1 1
+components 121 to 155: 1 0 0 0 0 1 1
+components 156 to 1999: 0 0 0 0 0 0 0
+component ffffffff: 0 0 0 0 0 0 0
+a filter set as it is: 0; of a component there is not: 0
+[snapshots]
+self, the flag 00000001: 0, made, freed: 0
+self, the flag 00000002: 0, made, freed: 0
+self, the flag 00000004: 0, made, freed: 0
+self, the flag 00000008: 0, made, freed: 0
+self, the flag 00000010: 0, made, freed: 0
+self, the flag 00000020: 0, made, freed: 0
+self, the flag 00000040: 0, made, freed: 0
+self, the flag 00000080: 0, made, freed: 0
+self, the flag 00000100: 0, made, freed: 0
+self, the flag 00000200: 0, made, freed: 0
+self, the flag 00000400: 0, made, freed: 0
+self, the flag 00000800: 0, made, freed: 0
+self, the flag 00001000: 0, made, freed: 0
+self, the flag 00002000: 0, made, freed: 0
+self, the flag 00004000: 0, made, freed: 0
+self, the flag 00008000: 57
+self, the flag 00010000: 57
+self, the flag 00020000: 57
+self, the flag 00040000: 57
+self, the flag 00080000: 57
+self, the flag 00100000: 57
+self, the flag 00200000: 57
+self, the flag 00400000: 57
+self, the flag 00800000: 57
+self, the flag 01000000: 57
+self, the flag 02000000: 57
+self, the flag 04000000: 57
+self, the flag 08000000: 0, made, freed: 0
+self, the flag 10000000: 0, made, freed: 0
+self, the flag 20000000: 0, made, freed: 0
+self, the flag 40000000: 0, made, freed: 0
+self, the flag 80000000: 0, made, freed: 0
+self, the flags 00000000: 0, made, freed: 0
+self, handles and names 0000000c: 0, made, freed: 0
+self, all of handles 0000007c: 0, made, freed: 0
+self, threads and contexts 00000180: 0, made, freed: 0
+self, extended contexts 00000380: 0, made, freed: 0
+self, regions and sections 00001800: 0, made, freed: 0
+self, a clone and threads 00000081: 0, made, freed: 0
+no process 00000000: 6
+no place for it: exception c0000005
+another, the flag 00000001: 0, made, freed: 0
+another, the flag 00000002: 0, made, freed: 0
+another, the flag 00000004: 0, made, freed: 0
+another, the flag 00000008: 0, made, freed: 0
+another, the flag 00000010: 0, made, freed: 0
+another, the flag 00000020: 0, made, freed: 0
+another, the flag 00000040: 0, made, freed: 0
+another, the flag 00000080: 0, made, freed: 0
+another, the flag 00000100: 0, made, freed: 0
+another, the flag 00000200: 0, made, freed: 0
+another, the flag 00000400: 0, made, freed: 0
+another, the flag 00000800: 0, made, freed: 0
+another, the flag 00001000: 0, made, freed: 0
+another, the flag 00002000: 0, made, freed: 0
+another, the flag 00004000: 0, made, freed: 0
+another, the flag 00008000: 57
+another, the flag 00010000: 57
+another, the flag 00020000: 57
+another, the flag 00040000: 57
+another, the flag 00080000: 57
+another, the flag 00100000: 57
+another, the flag 00200000: 57
+another, the flag 00400000: 57
+another, the flag 00800000: 57
+another, the flag 01000000: 57
+another, the flag 02000000: 57
+another, the flag 04000000: 57
+another, the flag 08000000: 0, made, freed: 0
+another, the flag 10000000: 0, made, freed: 0
+another, the flag 20000000: 0, made, freed: 0
+another, the flag 40000000: 0, made, freed: 0
+another, the flag 80000000: 0, made, freed: 0
+another: 0, freed through it: 12b, freed: 0
+the regions: 0
+a marker: 0
+the first free one: protection 1, type 0, an allocation base 0
+the information: 0, as many as were walked 1, free ones 1, reserved ones 1, without gaps 1, the walk's end 259
+flags 0, room for the head and 384 bytes: c000000d, count 0, flags 0, a next address 0, the length another
+flags 1, room for the head and 384 bytes: 105, count 8, flags 1, a next address 1, the length of the entries
+flags 2, room for the head and 384 bytes: 105, count 8, flags 2, a next address 1, the length of the entries
+flags 3, room for the head and 384 bytes: 105, count 8, flags 3, a next address 1, the length of the entries
+flags 4, room for the head and 384 bytes: c00000bb, count 0, flags 4, a next address 0, the length another
+flags 80000000, room for the head and 384 bytes: c00000bb, count 0, flags 80000000, a next address 0, the length another
+flags 1, room for the head and -16 bytes: c0000004, count 0, flags 1, a next address 0, the length left alone
+flags 1, room for the head and -8 bytes: c0000004, count 0, flags 1, a next address 0, the length left alone
+flags 1, room for the head and 0 bytes: 105, count 0, flags 1, a next address 0, the length of the entries
+flags 1, room for the head and 8 bytes: 105, count 0, flags 1, a next address 0, the length of the entries
+flags 1, room for the head and 48 bytes: 105, count 1, flags 1, a next address 1, the length of the entries
+flags 1, room for the head and 56 bytes: 105, count 1, flags 1, a next address 1, the length of the entries
+flags 1, room for the head and 384 bytes: 105, count 8, flags 1, a next address 1, the length of the entries
+no buffer: c0000005
+a buffer that is none: c0000005
+no length: 105
+no process: c0000008
+to the end: more than one piece 1, free ones 1, the last status c0000141
+past the user's addresses: c0000141, count 77
+[restricted]
+the token: 1 error 12345
+0 from NULL: SIDs to deny: 1 error 12345, made 1; privileges: 1 error 12345, made 1; SIDs to restrict: 1 error 12345, made 1
+0 from a bad pointer: SIDs to deny: 1 error 12345, made 1; privileges: 1 error 12345, made 1; SIDs to restrict: 1 error 12345, made 1
+0 from a reserved page: SIDs to deny: 1 error 12345, made 1; privileges: 1 error 12345, made 1; SIDs to restrict: 1 error 12345, made 1
+0 from past the user's addresses: SIDs to deny: 1 error 12345, made 1; privileges: 1 error 12345, made 1; SIDs to restrict: 1 error 12345, made 1
+0 from zeros: SIDs to deny: 1 error 12345, made 1; privileges: 1 error 12345, made 1; SIDs to restrict: 1 error 12345, made 1
+1 from NULL: SIDs to deny: 0 error 87, made 0; privileges: 0 error 87, made 0; SIDs to restrict: 0 error 87, made 0
+1 from a bad pointer: SIDs to deny: exception c0000005, made 0; privileges: exception c0000005, made 0; SIDs to restrict: exception c0000005, made 0
+1 from a reserved page: SIDs to deny: exception c0000005, made 0; privileges: exception c0000005, made 0; SIDs to restrict: exception c0000005, made 0
+1 from past the user's addresses: SIDs to deny: exception c0000005, made 0; privileges: exception c0000005, made 0; SIDs to restrict: exception c0000005, made 0
+1 from zeros: SIDs to deny: 0 error 998, made 0; privileges: 1 error 12345, made 1; SIDs to restrict: 0 error 998, made 0
+a good SID and a bad one: 0 error 998, made 0
+more than there can be: 0 error 534
+a good one, no place for the token: 0 error 998
+a good one, a bad place for the token: 0 error 998
+END

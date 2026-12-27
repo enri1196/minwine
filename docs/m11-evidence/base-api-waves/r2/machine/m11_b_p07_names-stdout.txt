@@ -1,0 +1,112 @@
+GetComputerNameW(w, &n): ok
+n: ok
+it is at most 15 characters: ok
+GetComputerNameA(a, &n): ok
+n: ok
+GetComputerNameW(other, &n) -> ERROR_BUFFER_OVERFLOW: ok
+n: ok
+GetComputerNameA(a, &n) -> ERROR_BUFFER_OVERFLOW: ok
+n: ok
+GetComputerNameW(other, &n): ok
+the same name: ok
+ex(ComputerNameNetBIOS) is w: ok
+ex(ComputerNamePhysicalNetBIOS) is w: ok
+each format has a name: ok
+its size with the NUL: ok
+its size in bytes: ok
+its ANSI form: ok
+each format has a name: ok
+its size with the NUL: ok
+its size in bytes: ok
+its ANSI form: ok
+each format has a name: ok
+its size with the NUL: ok
+its size in bytes: ok
+its ANSI form: ok
+each format has a name: ok
+its size with the NUL: FAIL
+its size in bytes: ok
+its ANSI form: ok
+each format has a name: ok
+its size with the NUL: ok
+its size in bytes: ok
+its ANSI form: ok
+each format has a name: ok
+its size with the NUL: ok
+its size in bytes: ok
+its ANSI form: ok
+each format has a name: ok
+its size with the NUL: ok
+its size in bytes: ok
+its ANSI form: ok
+each format has a name: ok
+its size with the NUL: FAIL
+its size in bytes: ok
+its ANSI form: ok
+GetComputerNameExW(ComputerNameMax, w, &n) -> ERROR_INVALID_PARAMETER: ok
+GetComputerNameExA((COMPUTER_NAME_FORMAT)-1, a, &n) -> ERROR_INVALID_PARAMETER: ok
+SetComputerNameW(L"sixteen-letters-") -> ERROR_INVALID_PARAMETER: ok
+it succeeded: SetComputerNameW(L"two words") -> ERROR_INVALID_PARAMETER: FAIL
+it succeeded: SetComputerNameW(L"a*b") -> ERROR_INVALID_PARAMETER: FAIL
+it succeeded: SetComputerNameW(L"a\x3b1") -> ERROR_INVALID_PARAMETER: FAIL
+SetComputerNameA("a/b") -> ERROR_INVALID_PARAMETER: ok
+a character no name may have: ok
+a character no name may have: ok
+a character no name may have: ok
+a character no name may have: ok
+a character no name may have: ok
+a character no name may have: ok
+a character no name may have: ok
+a character no name may have: ok
+a character no name may have: ok
+a character no name may have: ok
+a character no name may have: ok
+a character no name may have: ok
+a character no name may have: ok
+a character no name may have: ok
+a character no name may have: ok
+observe the error of such a name: 87
+a leading space: ok
+a trailing space: ok
+16 characters of NetBIOS: ok
+a full name is no host: ok
+a format that cannot be set: ok
+nor in ANSI: ok
+a format that cannot be set: ok
+nor in ANSI: ok
+a format that cannot be set: ok
+nor in ANSI: ok
+a format that cannot be set: ok
+nor in ANSI: ok
+a format that cannot be set: ok
+nor in ANSI: ok
+a format that cannot be set: ok
+nor in ANSI: ok
+a flag nobody knows: ok
+ex(0) is before_w: ok
+SetComputerNameExW(ComputerNamePhysicalDnsHostname, L"lathe-in-the-old-shop"): ok
+next(TCPIP, L"NV Hostname") is L"lathe-in-the-old-shop": ok
+next(NEXT, L"ComputerName") is L"LATHE-IN-THE-OL": ok
+SetComputerNameExA(ComputerNamePhysicalDnsDomain, "shop.test"): ok
+next(TCPIP, L"NV Domain") is L"shop.test": ok
+ex(0) is before_w: ok
+ex(1) is host: ok
+ex(2) is domain: ok
+DnsHostnameToComputerNameW(L"planing-mill-in-the-yard.shop.test", w, &n): ok
+15 characters of the first label: ok
+DnsHostnameToComputerNameA("lathe.shop.test", a, &n): ok
+a short label: ok
+p_DnsHostnameToComputerNameExW(L"lathe", w, &n): ok
+a host name alone: ok
+DnsHostnameToComputerNameW(L"lathe.shop.test", w, &n) -> ERROR_MORE_DATA: ok
+n: ok
+DnsHostnameToComputerNameA("lathe.shop.test", a, &n) -> ERROR_MORE_DATA: ok
+2 (0x2), not 5: n: FAIL
+DnsHostnameToComputerNameA("lathe.shop.test", a, &n): ok
+no label: ok
+observe its error: 1210
+a pipe without a client: ok
+GetNamedPipeClientComputerNameW(server, w, sizeof w) -> ERROR_PIPE_LOCAL: ok
+GetNamedPipeClientComputerNameA(server, a, sizeof a) -> ERROR_PIPE_LOCAL: ok
+GetNamedPipeClientComputerNameW(NULL, w, sizeof w) -> ERROR_INVALID_HANDLE: ok
+the directory is gone: ok

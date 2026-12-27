@@ -1,0 +1,112 @@
+twins: ok
+NtFlushBuffersFileEx(f, 0, NULL, 0, &io): ok
+NtFlushBuffersFileEx(f, 1, NULL, 0, &io): ok
+NtFlushBuffersFileEx(f, 0, &io, 0, &io): ok
+NtFlushBuffersFileEx(f, 0, NULL, 8, &io): ok
+NtFlushBuffersFileEx(STALE_HANDLE, 0, NULL, 0, &io): ok
+observe an unknown flush flag: 0x0
+nt name: ok
+NtQueryInformationByName(&oa, &io, stat, sizeof stat, 68): ok
+the status block: ok
+file id: ok
+size: ok
+attributes: ok
+links: ok
+nothing past the end: ok
+NtQueryInformationByName(&oa, &io, stat, 96, 70): ok
+NtQueryInformationByName(&oa, &io, stat, 104, 77): ok
+volume: ok
+NtQueryInformationByName(&oa, &io, stat, 71, 68): ok
+NtQueryInformationByName(&oa, &io, stat, sizeof stat, 4): ok
+NtQueryInformationByName(&oa, &io, NULL, 72, 68): ok
+NtQueryInformationByName(&oa, &io, stat, sizeof stat, 68): ok
+mapped: ok
+NtAreMappedFilesTheSame(me, a): ok
+NtAreMappedFilesTheSame(me, c): ok
+NtAreMappedFilesTheSame(me, GetModuleHandleW(L"ntdll.dll")): ok
+NtAreMappedFilesTheSame(a, b): ok
+NtAreMappedFilesTheSame(me, private): ok
+NtAreMappedFilesTheSame(me, NULL): ok
+read(SELF, from, to, sizeof from, &done, 0): ok
+read: ok
+read(SELF, from, to, sizeof from, &done, 8): ok
+observe read flag 1: 0x0
+map(section, SELF, &p, NULL, &size, 0, PAGE_READWRITE, NULL, 0): ok
+the whole section: ok
+map(section, SELF, &q, &offset, &size, 0, PAGE_READONLY, node, 1): ok
+one memory: ok
+map(section, SELF, &r, NULL, &size, 0, PAGE_READWRITE, bad, 1): ok
+map(section, SELF, &r, NULL, &size, 0, PAGE_READWRITE, NULL, 1): ok
+map(STALE_HANDLE, SELF, &r, NULL, &size, 0, PAGE_READWRITE, NULL, 0): ok
+NtUnmapViewOfSectionEx(SELF, q, 4): ok
+NtUnmapViewOfSectionEx(SELF, q, 0): ok
+NtUnmapViewOfSectionEx(SELF, p, 1): ok
+unmapped: ok
+NtFlushWriteBuffer(): ok
+a processor: ok
+NtGetCurrentProcessorNumberEx(&pn): ok
+in a group: ok
+NtGetCurrentProcessorNumberEx(NULL): ok
+NtQueryDefaultLocale(TRUE, &user): ok
+NtQueryDefaultLocale(FALSE, &system): ok
+the locales: ok
+NtQueryDefaultLocale(TRUE, NULL): ok
+NtSetDefaultLocale(TRUE, user): ok
+NtAllocateUuids(&time[0], &range[0], &sequence[0], seed[0]): ok
+s: ok
+some of each: ok
+one node: ok
+ranges apart: ok
+a UUID's time: FAIL
+NtAllocateUuids(NULL, &range[0], &sequence[0], seed[0]): ok
+observe set the seed: 0xc0000022
+NtQueryAuxiliaryCounterFrequency(&hz): ok
+convert(TRUE, &now, &hz, &error): ok
+NtSetSystemInformation(28, info, 8): ok
+status 0xc0000022, not 0xc0000061: NtSetSystemInformation(21, info, sizeof info): FAIL
+NtSetSystemInformation(3, info, sizeof info): ok
+status 0xc0000008, not 0xc0190002: open(&k, KEY_READ, &oa, NULL): FAIL
+open(&k, KEY_READ, &oa, STALE_HANDLE): ok
+open_ex(&k, KEY_READ, &oa, 0, STALE_HANDLE): ok
+a hive: ok
+NtLoadKey3(&oa, &foa, 0x10, NULL, 0, KEY_READ, &k, NULL): ok
+its value: ok
+NtLoadKey3(&oa, &foa, 0x10, two, 2, KEY_READ, &k, NULL): ok
+NtLoadKey3(&oa, &foa, 0x10, unknown, 1, KEY_READ, &k, NULL): ok
+observe load a hive: 0xc0000061
+NtUnloadKey(&oa): ok
+NtLoadKey2(&oa, &foa, 0): ok
+status 0xc0000061, not 0xc000000d: NtUnloadKey2(&oa, 2): FAIL
+NtUnloadKey2(&oa, 0): ok
+NtLoadKey2(&oa, &foa, 0): ok
+NtUnloadKey2(&oa, 1): ok
+observe lock a key: 0xc0000061
+status 0xc000005c, not 0xc0000061: P(f11, NtAccessCheckAndAuditAlarm)(&us, &id, &us, &us, sd, 1, &map, 0, &granted, &status, &on_close): FAIL
+status 0xc000005c, not 0xc0000061: P(f16, NtAccessCheckByTypeAndAuditAlarm)(&us, &id, &us, &us, sd, NULL, 1, 0, 0, &type, 1, &map, 0, &granted, &status, &on_close): FAIL
+status 0xc000005c, not 0xc0000061: P(f16, NtAccessCheckByTypeResultListAndAuditAlarm)(&us, &id, &us, &us, sd, NULL, 1, 0, 0, &type, 1, &map, 0, &granted, &status, &on_close): FAIL
+P(f17, NtAccessCheckByTypeResultListAndAuditAlarmByHandle)(&us, &id, token, &us, &us, sd, NULL, 1, 0, 0, &type, 1, &map, 0, &granted, &status, &on_close): ok
+P(f12, NtOpenObjectAuditAlarm)(&us, &id, &us, &us, sd, token, 1, 1, &ps, 0, 1, &on_close): ok
+P(f6, NtPrivilegeObjectAuditAlarm)(&us, &id, token, 1, &ps, 1): ok
+P(f5, NtPrivilegedServiceAuditAlarm)(&us, &us, token, &ps, 1): ok
+P(f3, NtCloseObjectAuditAlarm)(&us, &id, 0): ok
+P(f3, NtDeleteObjectAuditAlarm)(&us, &id, 0): ok
+P(f3, NtCloseObjectAuditAlarm)(&us, &id, 1): ok
+P(f3, NtDeleteObjectAuditAlarm)(&us, &id, 1): ok
+P(t13, NtCreateToken)(&h, TOKEN_ALL_ACCESS, NULL, 1, &luid, &never, user, groups, privileges, NULL, primary, dacl, source): ok
+P(t17, NtCreateTokenEx)(&h, TOKEN_ALL_ACCESS, NULL, 1, &luid, &never, user, groups, privileges, NULL, NULL, NULL, NULL, NULL, primary, dacl, source): ok
+P(t14, NtFilterTokenEx)(token, 1, NULL, NULL, NULL, 0, NULL, 0, NULL, NULL, NULL, NULL, NULL, &h): ok
+((ST(NTAPI *)(ULONG, void *, ULONG))(void *)proc_of("NtCreateJobSet"))(0, NULL, 0): ok
+reg(STALE_HANDLE, &protocol, 4, &id, 0): ok
+reg(token, &protocol, 4, &id, 0): ok
+status 0xc000000d, not 0xc0000023: NtQuerySecurityAttributesToken(token, NULL, 0, &none, 0, &need): FAIL
+observe attributes size, less a pointer: 0xfffffffffffffff8
+the attributes: ok
+observe how many: 0x9
+observe one by name: 0xc0000225
+NtQuerySecurityAttributesToken(STALE_HANDLE, NULL, 0, &none, sizeof none, &need): ok
+exported: ok
+too small: FAIL
+it fits: ok
+its type: ok
+another SID: ok
+failures: 9

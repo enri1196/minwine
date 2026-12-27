@@ -1,0 +1,22 @@
+the window is in front: yes
+the window saw moves: yes
+observe the last point: 0 0 from the one asked for
+the history has the moves: NO
+the given point first: NO
+then the older ones, with their extra information: NO
+with their times: NO
+as many as asked: got 18446744073709551615 (0xffffffffffffffff), wanted 2
+as many as asked: NO
+a time that is not there: yes
+observe its error: 1171
+in high resolution too: NO
+observe BlockInput: 1, error 0
+a second block fails: yes
+another thread can't unblock: yes
+observe its error: 0; its SendInput 1, error 0
+nor move the mouse: yes
+the blocking thread can: yes
+and the mouse is there: yes
+it unblocks: yes
+a thread that ends takes its block with it: yes
+failures: 6

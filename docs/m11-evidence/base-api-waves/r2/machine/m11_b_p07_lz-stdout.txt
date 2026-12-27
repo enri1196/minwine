@@ -1,0 +1,56 @@
+the compressed file is smaller: ok
+LZStart (its value is inferred): ok
+another handle for a compressed file: ok
+p_LZRead(z, (char *)got, 1000): ok
+p_LZRead(z, (char *)got + 1000, SIZE): ok
+expanded: ok
+p_LZRead(z, (char *)got, 10): ok
+p_LZSeek(z, 5000, 0): ok
+p_LZSeek(z, 100, 1): ok
+p_LZRead(z, (char *)got, 300): ok
+from a position: ok
+p_LZSeek(z, -5400, 1): ok
+p_LZRead(z, (char *)got, 300): ok
+from the start again: ok
+p_LZSeek(z, 0, 2): ok
+p_LZSeek(z, -1, 0): ok
+9001 (0x2329), not 18446744073709551609: p_LZSeek(z, SIZE + 1, 0): FAIL
+p_LZSeek(z, 0, 3): ok
+p_LZRead(z, (char *)got, -1): ok
+p_LZCopy(z, to): ok
+the expanded copy: ok
+18446744073709551610 (0xfffffffffffffffa), not 18446744073709551615: p_LZRead(z, (char *)got, 10): FAIL
+a handle for a plain file: ok
+p_LZSeek(z, 20, 0): ok
+p_LZRead(z, (char *)got, 50): ok
+a plain file as it is: ok
+p_CopyLZFile(z, to): ok
+the plain copy: ok
+opened as packed.exe: ok
+szPathName names the file opened: ok
+p_LZRead(z, (char *)got, SIZE): ok
+p_LZRead(z, (char *)got, SIZE): ok
+p_LZOpenFileA("nothing.here", &of, OF_READ): ok
+p_LZOpenFileW(L"nothing.here", &of, OF_READ): ok
+created: ok
+the created file is there: ok
+good: ok
+a copy of a file to itself ends: ok
+p_GetExpandedNameA("packed.ex_", name): ok
+the name in full: ok
+0 (0x0), not 1: p_GetExpandedNameW(L".\\packed.ex_", wide): FAIL
+the wide name in full: ok
+p_GetExpandedNameA("plain.txt", name): ok
+a plain file's name: ok
+p_GetExpandedNameA("nothing.here", name): ok
+p_LZInit(f): ok
+opened a file that says too much: ok
+p_LZCopy(z, to): ok
+p_LZInit(0x7770): ok
+p_LZRead(0x7770, (char *)got, 1): ok
+p_LZSeek(0x7770, 0, 0): ok
+n: ok
+all[n]: ok
+p_LZCopy(all[3], 0x7770): ok
+p_LZInit(all[3]): ok
+the directory is gone: ok

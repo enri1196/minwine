@@ -1,0 +1,13 @@
+FAIL line 88: bias.QuadPart == zero.QuadPart && start.QuadPart == 0 && end.QuadPart == 0
+FAIL line 108: !memcmp(&rtl, &win, sizeof rtl)
+FAIL line 114: !memcmp(&dynamic, &base, sizeof base) && !lstrcmpW(dynamic.TimeZoneKeyName, L"UTC")
+FAIL line 115: RtlSetTimeZoneInformation(&rtl) == (ULONG)STATUS_PRIVILEGE_NOT_HELD
+    got 0, want c0000061
+FAIL line 116: RtlSetDynamicTimeZoneInformation(&dynamic) == (ULONG)STATUS_PRIVILEGE_NOT_HELD
+    got 0, want c0000061
+FAIL line 127: flags == 0
+    got f, want 0
+FAIL line 132: family == 3 && form == 0
+FAIL line 137: family_size == sizeof L"Windows.Desktop"
+    got 1e, want 20
+FAIL line 143: !lstrcmpW(family_name, L"Windows.Desktop") && form_size == 2 * (lstrlenW(form_name) + 1u)

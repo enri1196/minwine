@@ -1,0 +1,8 @@
+writer ready: yes
+register: 0x0
+other: 6 of 6
+own-once: 6 of 6
+own-again: 0
+own-then-other: 6 of 6
+register-then-other: 6 of 6
+m11 bcrypt notify race: pass
