@@ -7,6 +7,14 @@
 //! with [`assembly!`](crate::assembly) (a `global_asm!` cannot name a
 //! generic function from a library). The calls below link to that copy.
 
+#[cfg(not(target_arch = "x86"))]
+use guest_common::ptr::GuestPtr;
+#[cfg(all(windows, target_arch = "x86_64"))]
+use nt_types::abi::ExceptionRecord;
+
+#[cfg(not(target_arch = "x86"))]
+use crate::Code;
+
 /// Emit the guarded caller and the consolidation callback into the DLL,
 /// their frames' handlers instantiated for the runtime `$rt`. Once per DLL
 /// that links this crate; without it, the DLL does not link.
@@ -50,28 +58,32 @@ ___CxxFrameHandler3:
             r#"
     .text
 
-    // u64 minwine_vcr_guarded_call(f, a, b, c): f(a, b, c). The frame's
-    // handler terminates on a C++ exception leaving f (D165).
+    // minwine_vcr_guarded_call(f, a, b, c, counted): f(a, b, c). The frame is
+    // a `GuardFrame`, which keeps `counted`; its handler terminates on a C++
+    // exception leaving f (D165) and ends the count when f is left by
+    // something else (D1460).
     .globl minwine_vcr_guarded_call
     .def minwine_vcr_guarded_call; .scl 2; .type 32; .endef
     .p2align 4
 minwine_vcr_guarded_call:
     .seh_proc minwine_vcr_guarded_call
-    .seh_handler {guard}, @except
-    sub rsp, 0x28
-    .seh_stackalloc 0x28
+    .seh_handler {guard}, @except, @unwind
+    sub rsp, {guard_frame}
+    .seh_stackalloc {guard_frame}
     .seh_endprologue
+    mov rax, [rsp + {guard_frame} + 0x28]
+    mov [rsp + {counted}], rax
     mov rax, rcx
     mov rcx, rdx
     mov rdx, r8
     mov r8, r9
     call rax
     nop
-    add rsp, 0x28
+    add rsp, {guard_frame}
     ret
     .seh_endproc
 
-    // u64 minwine_vcr_catch(EXCEPTION_RECORD *consolidation): the
+    // void *minwine_vcr_catch(EXCEPTION_RECORD *consolidation): the
     // STATUS_UNWIND_CONSOLIDATE callback (D168). Its frame is a
     // `CatchFrame`, which holds the catch record (D690); the frame's
     // handler sees an exception leave the catch block. The funclet gets
@@ -103,6 +115,8 @@ minwine_vcr_catch:
     .seh_endproc
 "#,
             guard = sym $crate::eh::guard_handler::<$rt>,
+            guard_frame = const ::core::mem::size_of::<$crate::eh::GuardFrame>(),
+            counted = const ::core::mem::offset_of!($crate::eh::GuardFrame, counted),
             unwound = sym $crate::eh::catch_unwind_handler::<$rt>,
             enter = sym $crate::eh::catch_enter::<$rt>,
             leave = sym $crate::eh::catch_leave::<$rt>,
@@ -115,39 +129,43 @@ minwine_vcr_catch:
 
 #[cfg(all(windows, target_arch = "x86_64"))]
 unsafe extern "system" {
-    fn minwine_vcr_guarded_call(f: u64, a: u64, b: u64, c: u64) -> u64;
-    fn minwine_vcr_catch(record: u64) -> u64;
+    fn minwine_vcr_guarded_call(f: GuestPtr<Code>, a: u64, b: u64, c: u64, counted: u64);
+    fn minwine_vcr_catch(record: GuestPtr<ExceptionRecord>) -> GuestPtr<Code>;
 }
 
-/// Call guest code `f(a, b, c)` in a frame that terminates the process if
-/// a C++ exception leaves it (D165).
+/// Call guest code `f` with `args` in a frame that terminates the process if
+/// a C++ exception leaves it (D165). `counted`: the thread counts the frame
+/// that `f` is an unwind action of, and must not once `f` is left (D1460).
 #[cfg(not(target_arch = "x86"))]
-pub fn guarded_call(f: u64, a: u64, b: u64, c: u64) -> u64 {
+pub(crate) fn guarded_call(f: GuestPtr<Code>, args: [u64; 3], counted: bool) {
     #[cfg(windows)]
     {
+        let [a, b, c] = args;
         // SAFETY: the stub calls `f` with the Win64 convention and three
         // arguments; `f` is a copy constructor, destructor or unwind action
         // the program's checked tables name, called under the guest-pointer
         // contract.
-        unsafe { minwine_vcr_guarded_call(f, a, b, c) }
+        unsafe { minwine_vcr_guarded_call(f, a, b, c, counted.into()) }
     }
     #[cfg(not(windows))]
     {
-        let _ = (f, a, b, c);
+        let _ = (f, args, counted);
         fast_fail(FAST_FAIL_FATAL_APP_EXIT)
     }
 }
 
-/// The address of the consolidation callback.
+/// The consolidation callback.
 #[cfg(not(target_arch = "x86"))]
-pub fn catch_callback() -> u64 {
+pub(crate) fn catch_callback() -> GuestPtr<Code> {
     #[cfg(windows)]
     {
-        minwine_vcr_catch as unsafe extern "system" fn(u64) -> u64 as usize as u64
+        GuestPtr::new(
+            minwine_vcr_catch as unsafe extern "system" fn(GuestPtr<ExceptionRecord>) -> GuestPtr<Code> as usize as u64,
+        )
     }
     #[cfg(not(windows))]
     {
-        0
+        GuestPtr::null()
     }
 }
 

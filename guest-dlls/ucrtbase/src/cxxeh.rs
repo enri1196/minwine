@@ -10,10 +10,13 @@
 //! so either's handler catches the other's throw; a `throw;` finds the
 //! current exception of the handler that caught it.
 
-use crt::abi::ThreadExceptionBlock;
+use core::ffi::c_void;
+
+use crt::abi::{ThreadExceptionBlock, ThrowInfo};
 use guest_common::field;
-use guest_common::ptr::GuestPtr;
+use guest_common::ptr::{FnPtr, GuestPtr};
 use nt_types::Ptr;
+use nt_types::abi::ExceptionRecord;
 
 use vcruntime_eh::Runtime;
 
@@ -23,26 +26,43 @@ use crate::imports;
 pub struct Ucrt;
 
 impl Runtime for Ucrt {
-    fn block() -> u64 {
-        crate::errno::cxx_block()
+    fn block() -> GuestPtr<ThreadExceptionBlock> {
+        GuestPtr::new(crate::errno::cxx_block())
     }
     fn terminate() -> ! {
         crate::exit::terminate()
     }
-    fn se_translator() -> u64 {
-        crate::cxxstate::se_translator()
+    fn se_translator() -> FnPtr<vcruntime_eh::SeTranslator> {
+        FnPtr::new(crate::cxxstate::se_translator())
     }
     #[cfg(target_arch = "x86")]
-    fn rtl_unwind(frame: u32, record: u32) {
-        imports::RtlUnwind(frame.into(), 0, record.into(), 0)
+    fn rtl_unwind(frame: GuestPtr<vcruntime_eh::eh32::Registration>, record: GuestPtr<ExceptionRecord>) {
+        imports::RtlUnwind(frame.addr(), 0, record.addr(), 0)
     }
     #[cfg(not(target_arch = "x86"))]
-    fn rtl_unwind_ex(frame: u64, target_ip: u64, record: u64, retval: u64, context: u64, history: u64) {
-        imports::RtlUnwindEx(frame, target_ip, record, retval, context, history)
+    fn rtl_unwind_ex(
+        frame: GuestPtr<vcruntime_eh::StackFrame>,
+        target_ip: GuestPtr<vcruntime_eh::Code>,
+        record: GuestPtr<ExceptionRecord>,
+        return_value: u64,
+        context: GuestPtr<vcruntime_eh::Context>,
+        history: GuestPtr<vcruntime_eh::UnwindHistoryTable>,
+    ) {
+        imports::RtlUnwindEx(
+            frame.addr(),
+            target_ip.addr(),
+            record.addr(),
+            return_value,
+            context.addr(),
+            history.addr(),
+        )
     }
     #[cfg(not(target_arch = "x86"))]
-    fn rtl_pc_to_file_header(pc: u64, base: u64) -> u64 {
-        imports::RtlPcToFileHeader(pc, base)
+    fn rtl_pc_to_file_header(
+        address: GuestPtr<c_void>,
+        base: GuestPtr<guest_common::handle::HModule>,
+    ) -> guest_common::handle::HModule {
+        guest_common::handle::HModule::from_wide(imports::RtlPcToFileHeader(address.addr(), base.addr()))
     }
 }
 
@@ -52,25 +72,28 @@ impl Runtime for Ucrt {
 /// (`vcruntime_eh::assembly!`, D1150).
 #[cfg(not(target_arch = "x86"))]
 #[unsafe(no_mangle)]
-pub extern "system" fn __CxxFrameHandler3(record: u64, frame: u64, context: u64, dc: u64) -> u32 {
-    vcruntime_eh::eh::frame_handler3::<Ucrt>(record, frame, context, dc)
+pub extern "system" fn __CxxFrameHandler3(
+    record: GuestPtr<ExceptionRecord>,
+    frame: GuestPtr<vcruntime_eh::StackFrame>,
+    context: GuestPtr<vcruntime_eh::Context>,
+    dispatcher: GuestPtr<nt_types::abi::DispatcherContext>,
+) -> vcruntime_eh::Disposition {
+    use vcruntime_eh::eh::{Dispatch, frame_handler3};
+    frame_handler3::<Ucrt>(&Dispatch::new(record, frame, context, dispatcher))
 }
 
 /// `void _CxxThrowException(void *object, _ThrowInfo *info)`: raise the
 /// C++ exception (D165); `(NULL, NULL)` is `throw;`.
 #[unsafe(no_mangle)]
-pub extern "system" fn _CxxThrowException(object: Ptr, info: Ptr) -> ! {
-    #[cfg(target_arch = "x86")]
-    vcruntime_eh::eh32::throw(object, info, imports::RtlRaiseException);
-    #[cfg(not(target_arch = "x86"))]
-    vcruntime_eh::eh::throw::<Ucrt>(object, info, imports::RtlRaiseException)
+pub extern "system" fn _CxxThrowException(object: GuestPtr<c_void>, info: GuestPtr<ThrowInfo>) -> ! {
+    vcruntime_eh::throw::<Ucrt>(object, info, |record| imports::RtlRaiseException(record.addr()))
 }
 
 /// `void __stdcall __CxxLongjmpUnwind(_JUMP_BUFFER *)` (D1150): what
 /// `longjmp` calls for a function with C++ exception handling.
 #[cfg(target_arch = "x86")]
 #[unsafe(no_mangle)]
-pub extern "system" fn __CxxLongjmpUnwind(buffer: Ptr) {
+pub extern "system" fn __CxxLongjmpUnwind(buffer: GuestPtr<vcruntime_eh::eh32::JumpBuffer>) {
     vcruntime_eh::eh32::longjmp_unwind::<Ucrt>(buffer);
 }
 

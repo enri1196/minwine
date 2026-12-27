@@ -1,6 +1,6 @@
-//! Our bcryptprimitives.dll (M9 Task 46, D736, D737): `ProcessPrng`, which
-//! the Rust standard library and Go take their random seeds from. Its bytes
-//! come from `\Device\CNG` through `IOCTL_KSEC_RNG`, the path our
+//! Our bcryptprimitives.dll (M9 Task 46, D736, D737, D1420): `ProcessPrng`,
+//! which the Rust standard library and Go take their random seeds from. Its
+//! bytes come from `\Device\CNG` through `IOCTL_KSEC_RNG`, the path our
 //! `BCryptGenRandom` takes (D571): nothing is buffered or generated here.
 //! Windows keeps a per-process generator seeded from the kernel (inferred,
 //! D737); every byte here is the device's. The other exports of Windows'
@@ -12,8 +12,9 @@
 mod imports;
 
 use cng::random;
-use core::sync::atomic::{AtomicU64, Ordering};
-use guest_common::ptr;
+use guest_common::atomic::Atomic;
+use guest_common::handle::Handle;
+use guest_common::ptr::{self, GuestPtr, GuestSlice};
 use imports as im;
 use nt_types::NtStatus;
 use nt_types::Ptr;
@@ -44,75 +45,100 @@ static CNG_DEVICE: [u16; 11] = {
     out
 };
 
-/// The process's `\Device\CNG` handle, 0 until the first call.
-static DEVICE: AtomicU64 = AtomicU64::new(0);
+/// `\Device\CNG`, open for the life of the process.
+#[derive(Clone, Copy)]
+struct Generator(Handle);
 
-/// The device handle, opened at the first use as bcrypt opens it (D574
-/// item 8); a thread that loses the race closes its own.
-fn device() -> Result<u64, u32> {
-    let h = DEVICE.load(Ordering::Acquire);
-    if h != 0 {
-        return Ok(h);
+impl Generator {
+    /// The process's, opened at the first use as bcrypt opens it (D574 item
+    /// 8); a thread that loses the race closes its own.
+    fn of_process() -> Result<Generator, NtStatus> {
+        static DEVICE: Atomic<Handle> = Atomic::zero();
+        let h = DEVICE.load();
+        if !h.is_null() {
+            return Ok(Generator(h));
+        }
+        let mut name = UnicodeString::counted(BuffPtr::of(&CNG_DEVICE), CNG_DEVICE.len());
+        let mut oa = ObjectAttributes::new(GuestPtr::of(&mut name).addr(), OBJ_CASE_INSENSITIVE);
+        let mut iosb = IoStatusBlock::default();
+        let mut opened = Handle::NULL;
+        let status = im::NtOpenFile(
+            GuestPtr::of(&mut opened),
+            SYNCHRONIZE_READ_DATA,
+            GuestPtr::of(&mut oa),
+            GuestPtr::of(&mut iosb),
+            FILE_SHARE_READ_WRITE,
+            FILE_SYNCHRONOUS_IO_NONALERT,
+        );
+        if status != NtStatus::SUCCESS {
+            return Err(status);
+        }
+        match DEVICE.compare_exchange(Handle::NULL, opened) {
+            Ok(()) => Ok(Generator(opened)),
+            Err(winner) => {
+                im::NtClose(opened);
+                Ok(Generator(winner))
+            }
+        }
     }
-    let mut name = UnicodeString::counted(BuffPtr::of(&CNG_DEVICE), CNG_DEVICE.len());
-    let mut oa = ObjectAttributes::new(ptr::addr_of(&mut name), OBJ_CASE_INSENSITIVE);
-    let mut iosb = IoStatusBlock::default();
-    let mut opened = 0u64;
-    let st = im::NtOpenFile(
-        ptr::addr_of(&mut opened),
-        SYNCHRONIZE_READ_DATA,
-        ptr::addr_of(&mut oa),
-        ptr::addr_of(&mut iosb),
-        FILE_SHARE_READ_WRITE,
-        FILE_SYNCHRONOUS_IO_NONALERT,
-    );
-    if st != NtStatus::SUCCESS.to_raw() {
-        return Err(st);
+
+    /// Fill `out`, of at most [`random::MAX_REQUEST`] bytes, by one request.
+    fn request(self, out: GuestSlice<u8>) -> Result<(), NtStatus> {
+        let mut iosb = IoStatusBlock::default();
+        let status = im::NtDeviceIoControlFile(
+            self.0,
+            Handle::NULL,
+            0,
+            0,
+            GuestPtr::of(&mut iosb),
+            random::IOCTL_KSEC_RNG,
+            GuestPtr::null(),
+            0,
+            out.ptr(),
+            out.len() as u32,
+        );
+        if status == NtStatus::SUCCESS { Ok(()) } else { Err(status) }
     }
-    match DEVICE.compare_exchange(0, opened, Ordering::AcqRel, Ordering::Acquire) {
-        Ok(_) => Ok(opened),
-        Err(winner) => {
-            im::NtClose(opened);
-            Ok(winner)
+
+    /// Fill `out` by writes of this thread's own. One that faults raises the
+    /// exception of that write, as Windows' own do, and goes on once a handler
+    /// has made the memory writable.
+    fn write_through(self, out: GuestSlice<u8>) -> Result<(), NtStatus> {
+        let mut bytes = [0u8; 1024];
+        for part in out.chunks(bytes.len()) {
+            self.request(GuestSlice::new(ptr::start_of_mut(&mut bytes), part.len()))?;
+            part.copy_from(&bytes[..part.len()]);
+        }
+        GuestSlice::from(GuestPtr::of(&mut bytes)).wipe();
+        Ok(())
+    }
+
+    fn fill(self, out: GuestSlice<u8>) -> Result<(), NtStatus> {
+        match self.request(out) {
+            Err(NtStatus::ACCESS_VIOLATION) => self.write_through(out),
+            r => r,
         }
     }
 }
 
 /// `BOOL ProcessPrng(PBYTE pbData, SIZE_T cbData)`: always TRUE (Learn).
-/// `cbData` 0 touches nothing. An unwritable buffer raises
-/// `STATUS_ACCESS_VIOLATION`, as Windows faults; any other device failure
-/// ends the process, since the call may not fail (D737).
+/// `cbData` 0 touches nothing. A buffer that cannot be written faults, as on
+/// Windows; a failure of the device ends the process, since the call may not
+/// fail (D737).
 #[unsafe(no_mangle)]
-pub extern "system" fn ProcessPrng(data: Ptr, len: Ptr) -> u32 {
-    let data = nt_types::wide(data);
-    let len = nt_types::wide(len);
-    if len == 0 {
-        return 1;
-    }
-    let dev = match device() {
-        Ok(d) => d,
-        Err(_) => guest_common::rt::fail_fast(NtStatus::STACK_BUFFER_OVERRUN),
+pub extern "system" fn ProcessPrng(data: GuestPtr<u8>, len: Ptr) -> u32 {
+    let filled = || {
+        if len == 0 {
+            return Ok(());
+        }
+        let generator = Generator::of_process()?;
+        for (offset, n) in random::requests_sized(nt_types::wide(len)) {
+            generator.fill(GuestSlice::new(data.add(offset as usize), n as usize))?;
+        }
+        Ok::<(), NtStatus>(())
     };
-    for (off, n) in random::requests_sized(len) {
-        let mut iosb = IoStatusBlock::default();
-        let st = im::NtDeviceIoControlFile(
-            dev,
-            0,
-            0,
-            0,
-            ptr::addr_of(&mut iosb),
-            random::IOCTL_KSEC_RNG,
-            0,
-            0,
-            data.wrapping_add(off),
-            n,
-        );
-        if st == NtStatus::ACCESS_VIOLATION.to_raw() {
-            im::RtlRaiseStatus(st);
-        }
-        if st != NtStatus::SUCCESS.to_raw() {
-            guest_common::rt::fail_fast(NtStatus::STACK_BUFFER_OVERRUN);
-        }
+    if filled().is_err() {
+        guest_common::rt::fail_fast(NtStatus::STACK_BUFFER_OVERRUN);
     }
     1
 }

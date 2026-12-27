@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-17
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1420
 - **Superseded by:** —
 
 minwine has its own ntdsapi.dll with three exports: `DsMakeSpnA`, `DsGetSpnA` and `DsFreeSpnArrayA`. These are what God of War Ragnarök's PS PC SDK runtime imports (D955's context). They compose strings and ask no directory. The rest of ntdsapi is absent. No dependency is added; the IP-address test reuses `crates/winsock`'s text parsers.

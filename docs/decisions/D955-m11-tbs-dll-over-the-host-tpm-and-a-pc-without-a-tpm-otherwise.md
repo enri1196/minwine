@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-17
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1420
 - **Superseded by:** —
 
 minwine has its own tbs.dll (TPM Base Services) over the host's real TPM 2.0. A TBS context is a handle to a new NT device, `\Device\TPM`, which the NT layer opens on the host's in-kernel resource manager `/dev/tpmrm0`. Commands go to the chip as they are, and the firmware's TCG event log comes from securityfs (`/sys/kernel/security/tpm0/binary_bios_measurements`). When the host's TPM cannot be used, because the host has none or because this user may not open the device or its log, the device does not open and tbs.dll answers as Windows does on a PC without a TPM: `TBS_E_TPM_NOT_FOUND`. Nothing is invented. That is the normal state for most users. The runtime writes one informational line per process; `minwine doctor` has an optional `tpm.device` check that no profile needs. Each mentions group membership only as an optional hint. The exports are `Tbsi_Context_Create`, `Tbsi_GetDeviceInfo`, `Tbsi_Get_TCG_Log`, `Tbsip_Context_Close` and `Tbsip_Submit_Command`. The rest of tbs is absent. No dependency is added.
