@@ -15,13 +15,13 @@
 //   check P-reader    a key that nobody changes is found while another one is written
 //   check D-picture   a date's picture that changes while the date is written: nothing
 //                     behind the buffer is
-//   check C-names     alternate names of the computer that threads add and remove at
-//                     the same time
 //   check H-heaps     the heaps of a snapshot while threads make heaps
 //   check W-text      a narrow text that changes while it is read is one of the two
 //   check R-directory BeginUpdateResource while another thread changes the directory
 // minwine's own (the argument `own` runs them, `asked` those above; without an
 // argument both run, and what these answer is only told):
+//   check C-names     alternate names of the computer that threads add and remove at
+//                     the same time (Windows refuses some and loses others, run B19)
 //   check U-handle    an update that ends while UpdateResource reads the data, and
 //                     another that gets its handle: the other file is not changed
 //   check Z-again     the same of an LZ handle while LZRead writes
@@ -290,6 +290,66 @@ static void p_held(void) {
                    w ? "a writer" : "a reader", SHARES[i], r, e, took > 200 ? "late" : "at once", v);
             CloseHandle(h);
         }
+}
+
+// The file's bytes locked by the program: whether the functions wait for them, and
+// whether others meet a lock of theirs.
+static HANDLE locked;
+static DWORD WINAPI unlocks(void *p) {
+    OVERLAPPED o = {0};
+    (void)p;
+    Sleep(400);
+    UnlockFileEx(locked, 0, 0xFFFFFFFF, 0xFFFFFFFF, &o);
+    return 0;
+}
+static void p_locked(void) {
+    wcscpy(ini, path(L"locked.ini"));
+    for (int kind = 0; kind < 2; kind++)
+        for (int call = 0; call < 2; call++) {
+            WCHAR v[8] = L"";
+            OVERLAPPED o = {0};
+            DeleteFileW(ini);
+            WritePrivateProfileStringW(L"s", L"k", L"v", ini);
+            locked = CreateFileW(ini, GENERIC_READ | GENERIC_WRITE, 7, NULL, OPEN_EXISTING, 0, NULL);
+            LockFileEx(locked, kind ? LOCKFILE_EXCLUSIVE_LOCK : 0, 0, 0xFFFFFFFF, 0xFFFFFFFF, &o);
+            HANDLE t = run(unlocks, NULL);
+            DWORD before = GetTickCount(), n = 1;
+            BOOL r = TRUE;
+            if (call)
+                n = GetPrivateProfileStringW(L"s", L"k", L"?", v, 8, ini);
+            else
+                r = WritePrivateProfileStringW(L"s", L"k2", L"v", ini);
+            DWORD e = r && n ? 0 : GetLastError(), took = GetTickCount() - before;
+            printf("observe P-locked: %s lock, %s: %d, error %lu, %s, %ls\n", kind ? "an exclusive" : "a shared",
+                   call ? "a read" : "a write", r, e, took > 200 ? "after the lock" : "at once", v);
+            join(t);
+            CloseHandle(locked);
+        }
+    // What another reader of the file meets while it is written.
+    static char all[8192];
+    HANDLE t = run(rewrites, ini);
+    int n = 0, refused_open = 0, refused_read = 0, half = 0;
+    DWORD open_error = 0, read_error = 0;
+    for (DWORD end = GetTickCount() + 1500; GetTickCount() < end; n++) {
+        DWORD got = 0;
+        HANDLE h = CreateFileW(ini, GENERIC_READ, 7, NULL, OPEN_EXISTING, 0, NULL);
+        if (h == INVALID_HANDLE_VALUE) {
+            refused_open++, open_error = GetLastError();
+            continue;
+        }
+        if (!ReadFile(h, all, sizeof all - 1, &got, NULL))
+            refused_read++, read_error = GetLastError();
+        else {
+            all[got] = 0;
+            half += !strstr(all, "k2=v");
+        }
+        CloseHandle(h);
+    }
+    stop = 1;
+    join(t);
+    printf("observe P-locked: another reader is %s (error %lu), its read %s (error %lu), %s\n",
+           refused_open ? "refused" : "let in", open_error, refused_read ? "is refused at times" : "always works", read_error,
+           half ? "and it finds half a file" : "and never finds half a file");
 }
 
 // ------------------------------------------------------------ dates
@@ -1018,6 +1078,7 @@ static void o_rest(void) {
     DWORD code = 0;
     BOOL r = 0;
     p_held();
+    p_locked();
     fflush(stdout);
     if (sizeof(void *) == 4) {
         SetLastError(0);
@@ -1056,7 +1117,7 @@ static const struct {
     int own;
 } CHECKS[] = {
     {"P-made", p_made, 0},       {"P-writers", p_writers, 0}, {"P-processes", p_processes, 0},
-    {"P-reader", p_reader, 0},   {"D-picture", d_picture, 0}, {"C-names", c_names, 0},
+    {"P-reader", p_reader, 0},   {"D-picture", d_picture, 0}, {"C-names", c_names, 1},
     {"H-heaps", h_heaps, 0},     {"W-text", w_text, 0},       {"R-directory", r_directory, 0},
     {"O-rest", o_rest, 0},       {"U-handle", u_handle, 1},   {"Z-again", z_again, 1},
     {"Z-close", z_close, 1},     {"V-wild", v_wild, 1},       {"V-twice", v_twice, 1},
