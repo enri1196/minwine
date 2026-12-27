@@ -2,40 +2,44 @@
 //! when memory a driver has secured is freed or protected otherwise; nothing
 //! secures memory here, so only `RtlFlushSecureMemoryCache` calls them.
 
-use nt_types::{NtStatus, Ptr, wide};
+use core::ffi::c_void;
 
-use crate::ptr::call2;
+use guest_common::ptr::{FnPtr, GuestFn};
+use nt_types::{NtStatus, Ptr};
+
+use crate::ptr::GuestPtr;
 use crate::shared_list::SharedList;
 
-static CALLBACKS: SharedList<u64> = SharedList::new();
+/// `RTL_SECURE_MEMORY_CACHE_CALLBACK(PVOID Address, SIZE_T Length)`: not 0
+/// when it held the memory and has let it go.
+type Callback = extern "system" fn(GuestPtr<c_void>, Ptr) -> u8;
+
+static CALLBACKS: SharedList<FnPtr<Callback>> = SharedList::new();
 
 /// `NTSTATUS RtlRegisterSecureMemoryCacheCallback(PRTL_SECURE_MEMORY_CACHE_CALLBACK
 /// Callback)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlRegisterSecureMemoryCacheCallback(callback: Ptr) -> u32 {
-    match CALLBACKS.add(wide(callback)) {
-        Some(_) => NtStatus::SUCCESS.to_raw(),
-        None => NtStatus::NO_MEMORY.to_raw(),
-    }
+pub extern "system" fn RtlRegisterSecureMemoryCacheCallback(callback: FnPtr<Callback>) -> NtStatus {
+    CALLBACKS.add(callback).map_or(NtStatus::NO_MEMORY, |_| NtStatus::SUCCESS)
 }
 
 /// `BOOLEAN RtlDeregisterSecureMemoryCacheCallback(PRTL_SECURE_MEMORY_CACHE_CALLBACK
 /// Callback)`: FALSE for one that is not registered. One registered twice
 /// goes once (inferred).
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlDeregisterSecureMemoryCacheCallback(callback: Ptr) -> u8 {
-    CALLBACKS.take(|_, &c| c == wide(callback)).is_some().into()
+pub extern "system" fn RtlDeregisterSecureMemoryCacheCallback(callback: FnPtr<Callback>) -> u8 {
+    CALLBACKS.take(|_, &c| c == callback).is_some().into()
 }
 
 /// `BOOLEAN RtlFlushSecureMemoryCache(PVOID MemoryCache, SIZE_T MemoryLength)`:
 /// each callback is told of the range; TRUE when one says it held it and has
 /// let it go. That the first such ends it is inferred.
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlFlushSecureMemoryCache(memory: Ptr, length: Ptr) -> u8 {
+pub extern "system" fn RtlFlushSecureMemoryCache(memory: GuestPtr<c_void>, length: Ptr) -> u8 {
     let mut at = 0;
     while let Some((cookie, callback)) = CALLBACKS.after(at, |c| *c) {
         at = cookie;
-        if call2(callback, wide(memory), wide(length)) as u8 != 0 {
+        if GuestFn::<Callback>::new(callback.addr()).call((memory, length)) != 0 {
             return 1;
         }
     }

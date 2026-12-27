@@ -7,7 +7,7 @@
 //! a node goes to another thread only once the host has marked it: its thread
 //! has left guest code for good.
 
-use core::mem::{offset_of, size_of};
+use core::mem::size_of;
 use core::sync::atomic::AtomicU64;
 
 use guest_common::field;
@@ -15,7 +15,7 @@ use guest_common::sync::SpinLock;
 use nt_types::abi::{TebBlock, WaitNode};
 
 use crate::heap::VirtualRegion;
-use crate::ptr::{self, GuestPtr, load_ptr, load_u32, load_u64, store_ptr, store_u32, store_u64};
+use crate::ptr::{self, GuestPtr};
 
 pub(crate) type NodePtr = GuestPtr<WaitNode>;
 
@@ -30,30 +30,28 @@ struct First([AtomicU64; FIRST * NODE / 8]);
 
 static NODES: First = First([const { AtomicU64::new(0) }; FIRST * NODE / 8]);
 
-/// The newest further block's address, 0 for none; the lock of who gets
-/// which node.
-static BLOCKS: SpinLock<u64> = SpinLock::new(0);
+/// The newest further block, whose first node links the one before it, NULL
+/// for none; the lock of who gets which node.
+static BLOCKS: SpinLock<NodePtr> = SpinLock::new(GuestPtr::null());
 
 /// Every node, with the further blocks from `block` on.
-fn all(block: u64) -> impl Iterator<Item = NodePtr> {
+fn all(block: NodePtr) -> impl Iterator<Item = NodePtr> {
     let first = NodePtr::new(NODES.0.as_ptr() as u64);
-    let next = |&b: &u64| Some(load_u64(field!(NodePtr::new(b), WaitNode.next).addr())).filter(|&n| n != 0);
-    let blocks = core::iter::successors((block != 0).then_some(block), next);
-    (0..FIRST).map(move |n| first.add(n)).chain(blocks.flat_map(|b| (1..MORE).map(move |n| NodePtr::new(b).add(n))))
+    let some = |b: NodePtr| (!b.is_null()).then_some(b);
+    let blocks = core::iter::successors(some(block), move |&b| some(NodePtr::new(field!(b, WaitNode.next).load())));
+    (0..FIRST).map(move |n| first.add(n)).chain(blocks.flat_map(|b| (1..MORE).map(move |n| b.add(n))))
 }
 
 /// The calling thread's word for its node.
-fn slot() -> u64 {
-    ptr::teb() + offset_of!(TebBlock, wait_node) as u64
+fn slot() -> GuestPtr<NodePtr> {
+    field!(ptr::this_teb().cast::<TebBlock>(), TebBlock.wait_node).cast()
 }
 
 /// The calling thread's node, NULL if there is no memory for one.
 #[inline]
 pub(crate) fn mine() -> NodePtr {
-    match load_ptr(slot()) {
-        0 => claim(),
-        at => NodePtr::new(at),
-    }
+    let node = slot().load();
+    if node.is_null() { claim() } else { node }
 }
 
 #[cold]
@@ -63,23 +61,23 @@ fn claim() -> NodePtr {
         {
             let blocks = BLOCKS.lock();
             for n in all(*blocks) {
-                let ended = field!(n, WaitNode.ended).addr();
-                if load_u64(field!(n, WaitNode.tid).addr()) != 0 && load_u32(ended) == 0 {
+                let (tid, ended) = (field!(n, WaitNode.tid), field!(n, WaitNode.ended));
+                if tid.load() != 0 && ended.load() == 0 {
                     continue;
                 }
                 // Its thread may have been ended while it was linked.
                 crate::sync::take_out(n);
-                store_u64(field!(n, WaitNode.tid).addr(), crate::sync::thread_id());
-                store_u32(ended, 0);
-                store_ptr(slot(), n.addr());
+                tid.store(crate::sync::thread_id());
+                ended.store(0);
+                slot().store(n);
                 return n;
             }
         }
         let Ok(block) = VirtualRegion::commit((MORE * NODE) as u64) else { return NodePtr::null() };
-        let base = block.into_raw();
+        let block = NodePtr::new(block.into_raw());
         let mut blocks = BLOCKS.lock();
-        store_u64(field!(NodePtr::new(base), WaitNode.next).addr(), *blocks);
-        *blocks = base;
+        field!(block, WaitNode.next).store(blocks.addr());
+        *blocks = block;
     }
 }
 
@@ -87,6 +85,6 @@ fn claim() -> NodePtr {
 /// left ([`crate::sync::discard_terminated_waiters`]).
 pub(crate) fn forget_links() {
     for n in all(*BLOCKS.lock()) {
-        store_u32(field!(n, WaitNode.linked).addr(), 0);
+        field!(n, WaitNode.linked).store(0);
     }
 }

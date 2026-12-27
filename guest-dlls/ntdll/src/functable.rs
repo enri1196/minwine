@@ -80,8 +80,8 @@ fn head() -> u64 {
     HEAD.as_ptr() as u64
 }
 
-fn lock_word() -> u64 {
-    LOCK.as_ptr() as u64
+fn lock_word() -> GuestPtr<sync::SrwLock> {
+    GuestPtr::new(LOCK.as_ptr() as u64)
 }
 
 /// The head, linked to itself the first time.

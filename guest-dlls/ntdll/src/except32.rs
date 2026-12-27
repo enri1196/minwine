@@ -576,10 +576,25 @@ pub(crate) fn dispatch_exception(record: u64, context: u64) -> bool {
 }
 
 extern "system" fn ki_user_exception_dispatcher(record: u32, context: u32) -> ! {
-    if debug::fault(record.into(), context.into()) || dispatch_exception(record.into(), context.into()) {
+    if load_failed(record.into(), context.into())
+        || debug::fault(record.into(), context.into())
+        || dispatch_exception(record.into(), context.into())
+    {
         ptr::load_context32(context.into())
     }
     second_chance(record.into(), context.into())
+}
+
+/// An access violation in one of [`ptr::try_load`]'s loads is its answer, not
+/// an exception: the thread goes on with `context` as it is now.
+fn load_failed(record: u64, context: u64) -> bool {
+    let eip = field!(GuestPtr::<Context32>::new(context), Context32.eip);
+    let Some(failed) = ptr::failed_load(eip.read().into()) else { return false };
+    let violation = field!(record_at(record), ExceptionRecord.exception_code).read() == NtStatus::ACCESS_VIOLATION.0;
+    if violation {
+        eip.write(failed as u32);
+    }
+    violation
 }
 
 /// Nothing handled the exception: log it and end the process with its code

@@ -13,6 +13,7 @@ pub use x64::*;
 pub use x86::*;
 
 pub(crate) use boxes::*;
+pub(crate) use loads::*;
 
 /// The `Pod` impls of secabi.rs's structures (D1273).
 mod security {
@@ -159,6 +160,134 @@ mod boxes {
         unsafe { Box::from_raw_in(addr as *mut T, ProcessHeap::new()) }
     }
 }
+
+/// Loads of the program's memory that may fail (D1425): of an address another
+/// thread may have freed since it was read, whose fault is no error of this
+/// thread's. An access violation in the assembly goes on at
+/// `minwine_load_failed`, before a debugger or a handler hears of it
+/// (`except.rs`, `load_failed`); any other exception there, as of a guard page,
+/// is the program's as usual.
+mod loads {
+    use super::*;
+
+    unsafe extern "C" {
+        fn minwine_load_1(from: GuestPtr<u8>, to: *mut u64) -> u32;
+        fn minwine_load_2(from: GuestPtr<u8>, to: *mut u64) -> u32;
+        fn minwine_load_4(from: GuestPtr<u8>, to: *mut u64) -> u32;
+        fn minwine_load_8(from: GuestPtr<u8>, to: *mut u64) -> u32;
+        fn minwine_load_failed();
+    }
+
+    /// The size of a value that one load reads.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub(crate) enum LoadSize {
+        One,
+        Two,
+        Four,
+        Eight,
+    }
+
+    impl LoadSize {
+        pub(crate) fn new(bytes: nt_types::Ptr) -> Option<LoadSize> {
+            Some(match bytes {
+                1 => LoadSize::One,
+                2 => LoadSize::Two,
+                4 => LoadSize::Four,
+                8 => LoadSize::Eight,
+                _ => return None,
+            })
+        }
+    }
+
+    /// The value at `p`, by one load wherever it lies in a cache line; `None`
+    /// if nothing can be read there.
+    pub(crate) fn try_load(p: GuestPtr<u8>, size: LoadSize) -> Option<u64> {
+        let load = match size {
+            LoadSize::One => minwine_load_1,
+            LoadSize::Two => minwine_load_2,
+            LoadSize::Four => minwine_load_4,
+            LoadSize::Eight => minwine_load_8,
+        };
+        let mut v = 0;
+        // SAFETY: each function reads its size of bytes at `p`, which may be
+        // any address, writes 8 at the second argument, a local, and returns
+        // 1; or, if the read faults, returns 0. It uses no stack.
+        (unsafe { load(p, &mut v) } != 0).then_some(v)
+    }
+
+    /// Where a fault at `pc` goes on, if it is one of [`try_load`]'s.
+    pub(crate) fn failed_load(pc: u64) -> Option<u64> {
+        let of = |f: *const ()| f as usize as u64;
+        // The loads come one after another, and this right after them.
+        let failed = of(minwine_load_failed as *const ());
+        (of(minwine_load_1 as *const ())..failed).contains(&pc).then_some(failed)
+    }
+}
+
+#[cfg(all(windows, target_arch = "x86_64"))]
+core::arch::global_asm!(
+    "    .text",
+    "    .globl minwine_load_1, minwine_load_2, minwine_load_4, minwine_load_8, minwine_load_failed",
+    "    .p2align 4",
+    "minwine_load_1:",
+    "    movzx eax, byte ptr [rcx]",
+    "    mov [rdx], rax",
+    "    mov eax, 1",
+    "    ret",
+    "minwine_load_2:",
+    "    movzx eax, word ptr [rcx]",
+    "    mov [rdx], rax",
+    "    mov eax, 1",
+    "    ret",
+    "minwine_load_4:",
+    "    mov eax, [rcx]",
+    "    mov [rdx], rax",
+    "    mov eax, 1",
+    "    ret",
+    "    .p2align 4",
+    "minwine_load_8:",
+    "    mov rax, [rcx]",
+    "    mov [rdx], rax",
+    "    mov eax, 1",
+    "    ret",
+    "minwine_load_failed:",
+    "    xor eax, eax",
+    "    ret",
+);
+#[cfg(all(windows, target_arch = "x86"))]
+core::arch::global_asm!(
+    "    .text",
+    "    .globl _minwine_load_1, _minwine_load_2, _minwine_load_4, _minwine_load_8, _minwine_load_failed",
+    "    .p2align 4",
+    "_minwine_load_1:",
+    "    mov ecx, [esp + 4]",
+    "    movzx eax, byte ptr [ecx]",
+    "    jmp 2f",
+    "_minwine_load_2:",
+    "    mov ecx, [esp + 4]",
+    "    movzx eax, word ptr [ecx]",
+    "    jmp 2f",
+    "    .p2align 4",
+    "_minwine_load_4:",
+    "    mov ecx, [esp + 4]",
+    "    mov eax, [ecx]",
+    "2:",
+    "    mov edx, [esp + 8]",
+    "    mov [edx], eax",
+    "    mov dword ptr [edx + 4], 0",
+    "    mov eax, 1",
+    "    ret",
+    "_minwine_load_8:",
+    "    mov ecx, [esp + 4]",
+    "    mov edx, [esp + 8]",
+    "    movq xmm0, qword ptr [ecx]",
+    "    movq qword ptr [edx], xmm0",
+    "    mov eax, 1",
+    "    ret",
+    "_minwine_load_failed:",
+    "    xor eax, eax",
+    "    ret",
+);
 
 /// The x64-only half: the exception assembly (D1127; x86 has its own, D1131).
 #[cfg(not(target_arch = "x86"))]
