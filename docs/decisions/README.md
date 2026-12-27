@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-1255 entries: 1242 active, 13 superseded.
+1256 entries: 1243 active, 13 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -1280,5 +1280,6 @@ is in `claude.md`, section "Decisions".
 | D1352 | M11: wininet is typed and shares winhttp's host code | active | M11 | — | — | [D1352-m11-wininet-is-typed-and-shares-winhttps-host-code.md](D1352-m11-wininet-is-typed-and-shares-winhttps-host-code.md) |
 | D1353 | M11: rpcrt4 is typed, and a server that stops waits for its calls | active | M11 | — | — | [D1353-m11-rpcrt4-is-typed-and-a-server-that-stops-waits-for-its-calls.md](D1353-m11-rpcrt4-is-typed-and-a-server-that-stops-waits-for-its-calls.md) |
 | D1354 | M11: imm32 is typed, and gives one whole composition string | active | M11 | — | — | [D1354-m11-imm32-is-typed-and-gives-one-whole-composition-string.md](D1354-m11-imm32-is-typed-and-gives-one-whole-composition-string.md) |
+| D1355 | M11: riched20 is typed, and writes no line past its buffer | active | M11 | — | — | [D1355-m11-riched20-is-typed-and-writes-no-line-past-its-buffer.md](D1355-m11-riched20-is-typed-and-writes-no-line-past-its-buffer.md) |
 
 <!-- index:end -->
