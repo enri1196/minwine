@@ -1,6 +1,7 @@
 # M11, D1481: m11_typed_object in a 32-bit process.
 # Self-checking: it must exit 0 (D49).
 exe = m11_wow64_typed_object.exe
+args = memory-fails
 since = M11
 oracle = no
 profiles = no-display

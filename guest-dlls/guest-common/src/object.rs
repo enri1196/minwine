@@ -258,6 +258,8 @@ pub trait Class: Sync + Sized + 'static {
     fn outer(&self) -> u64 {
         0
     }
+    /// Whether a method holds the outer object while it runs ([`Called`]).
+    const HOLDS_OUTER: bool = true;
     /// Interface `iid` of an object this one aggregates.
     fn part(&self, _iid: &[u8; 16]) -> Option<Com> {
         None
@@ -380,7 +382,9 @@ pub fn at<T: Class, const I: usize>(this: Ptr) -> Shared<T> {
 /// The object of a method that runs. It and the object it is a part of stay
 /// until the method is done, whatever the program's code does meanwhile. For
 /// an aggregated object that is an `AddRef` and a `Release` of the program's;
-/// for any other it costs nothing more than the [`Shared`].
+/// for any other it costs nothing more than the [`Shared`]. Windows' default
+/// handler takes such references; where Windows takes none, the class says so
+/// with [`Class::HOLDS_OUTER`] (native run D1, 52144094260).
 pub struct Called<T: Class> {
     // Let go first: the outer object's end lets go of this one's own.
     _outer: Option<Com>,
@@ -389,7 +393,7 @@ pub struct Called<T: Class> {
 
 impl<T: Class> Called<T> {
     pub fn of(own: Shared<T>) -> Called<T> {
-        Called { _outer: Com::of(own.outer()), own }
+        Called { _outer: if T::HOLDS_OUTER { Com::of(own.outer()) } else { None }, own }
     }
 
     /// The object whose interface `I` was called with `this`.

@@ -107,6 +107,8 @@ impl Class for Std {
     fn outer(&self) -> u64 {
         self.outer
     }
+    /// `Invoke` takes no reference on Windows (native run D1, 52144094260).
+    const HOLDS_OUTER: bool = false;
 }
 
 fn no_interface(iid: u64) -> Result<(), u32> {

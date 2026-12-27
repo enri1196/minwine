@@ -234,7 +234,6 @@ static void a_part_of_another(void) {
     static PARAMDATA param = {arg, VT_I4};
     static METHODDATA method = {name, &param, 7, 3, CC_STDCALL, 1, DISPATCH_METHOD, VT_EMPTY};
     static INTERFACEDATA data = {&method, 1};
-    static Outer handled = {&outer_vtbl, 1, 1, 0, NULL};
     ITypeInfo *info = NULL;
     IDispatch *d = NULL;
     IOleObject *o = NULL;

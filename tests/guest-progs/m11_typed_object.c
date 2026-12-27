@@ -64,7 +64,9 @@ static void exhaust_and_skip(void) {
 /// Learn, IEnumConnections::Next: "If an error value is returned, no entries in
 /// the array are valid on exit"; its IEnumVARIANT::Next clears them, and stays
 /// where it was. The second of three connections has a target device that there
-/// is no memory for.
+/// is no memory for. On Windows there always was some (native run D1,
+/// 52144094260), so only a program that is given an argument needs it to fail.
+static int must_fail;
 static void failing_next(void) {
     IDataAdviseHolder *holder = NULL;
     DVTARGETDEVICE *small = calloc(1, 32), *large = calloc(1, 1 << 20);
@@ -85,6 +87,16 @@ static void failing_next(void) {
         sink.then = others ? exhaust_and_skip : exhaust;
         HRESULT hr = IEnumSTATDATA_Next(list, 2, got, &n);
         give_back();
+        if (!must_fail && SUCCEEDED(hr)) {
+            puts("next: this system found memory");
+            for (ULONG k = 0; k < n; k++) {
+                DROP(got[k].pAdvSink);
+                CoTaskMemFree(got[k].formatetc.ptd);
+            }
+            check("next-references", sink.count == before);
+            DROP(list);
+            continue;
+        }
         result("next-fails", hr, E_OUTOFMEMORY);
         check("next-count", n == 0);
         check("next-references", sink.count == before);
@@ -205,20 +217,73 @@ static void aggregated(void) {
     result("invoke", IDispatch_Invoke(d, 7, &zero_guid, LOCALE_USER_DEFAULT, DISPATCH_METHOD, &p, NULL, NULL, NULL), S_OK);
     check("invoke-set", set_to == 5 && set_alive && outer.count == 1);
 
-    // The argument's code lets the last reference go: the object is there
-    // until the method is done, as one that is not aggregated is.
+    // The argument's code lets the last reference go. Invoke takes none on
+    // Windows either (native run D1): the method is still called, and the
+    // object that aggregates is no longer there.
+    const int adds = outer.adds;
     lets_go = 1;
     set_to = 0;
     result("invoke-last", IDispatch_Invoke(d, 7, &zero_guid, LOCALE_USER_DEFAULT, DISPATCH_METHOD, &p, NULL, NULL, NULL), S_OK);
     check("last-set", set_to == 5);
-    check("last-alive", set_alive);
-    check("last-gone", !outer.alive);
+    check("last-counts", outer.adds == adds && !outer.alive);
 }
 
-int main(void) {
+// ------------------------------------------------------------ an object that aggregates the default handler
+
+static Outer handled = {&outer_vtbl, 1, 1, 0, NULL};
+static int site_alive;
+static LONG site_count = 1;
+
+static HRESULT STDMETHODCALLTYPE site_qi(IOleClientSite *this, REFIID iid, void **out) {
+    *out = IsEqualIID(iid, &IID_IUnknown) || IsEqualIID(iid, &IID_IOleClientSite) ? this : NULL;
+    if (*out) IOleClientSite_AddRef(this);
+    return *out ? S_OK : E_NOINTERFACE;
+}
+/// Lets the last reference of the object it is given to go, once.
+static ULONG STDMETHODCALLTYPE site_addref(IOleClientSite *this UNUSED) {
+    if (lets_go) {
+        lets_go = 0;
+        outer_release(&handled);
+        site_alive = handled.alive;
+    }
+    return InterlockedIncrement(&site_count);
+}
+static ULONG STDMETHODCALLTYPE site_release(IOleClientSite *this UNUSED) { return InterlockedDecrement(&site_count); }
+static HRESULT STDMETHODCALLTYPE site_none(IOleClientSite *this UNUSED) { return E_NOTIMPL; }
+static HRESULT STDMETHODCALLTYPE site_moniker(IOleClientSite *this UNUSED, DWORD a UNUSED, DWORD w UNUSED, IMoniker **m) {
+    *m = NULL;
+    return E_NOTIMPL;
+}
+static HRESULT STDMETHODCALLTYPE site_container(IOleClientSite *this UNUSED, IOleContainer **c) {
+    *c = NULL;
+    return E_NOINTERFACE;
+}
+static HRESULT STDMETHODCALLTYPE site_show(IOleClientSite *this UNUSED, BOOL show UNUSED) { return S_OK; }
+static IOleClientSiteVtbl site_vtbl = {site_qi,        site_addref, site_release, site_none, site_moniker,
+                                       site_container, site_none,   site_show,    site_none};
+static IOleClientSite site = {&site_vtbl};
+
+/// The default handler's methods hold the object it is a part of (native run
+/// D1): when the last reference goes meanwhile, that object is still there, and
+/// its end lets go of the handler and the site after the method.
+static void handler(void) {
+    IOleObject *o = NULL;
+    result("handler", OleCreateDefaultHandler(&zero_guid, (IUnknown *)&handled, &IID_IUnknown, (void **)&handled.dispatch), S_OK);
+    result("ole-object", IUnknown_QueryInterface(handled.dispatch, &IID_IOleObject, (void **)&o), S_OK);
+    check("handler-counts", IOleObject_AddRef(o) == 3 && IOleObject_Release(o) == 2 && outer_release(&handled) == 1);
+    lets_go = 1;
+    result("site", IOleObject_SetClientSite(o, &site), S_OK);
+    check("site-alive", site_alive);
+    check("site-gone", !handled.alive && site_count == 1);
+}
+
+int main(int argc, char **argv UNUSED) {
+    must_fail = argc > 1;
     OleInitialize(NULL);
     part("next", failing_next);
     part("aggregated", aggregated);
+    lets_go = 0;
+    part("handler", handler);
     OleUninitialize();
     return finish();
 }
