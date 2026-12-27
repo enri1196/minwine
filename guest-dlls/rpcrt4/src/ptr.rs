@@ -1,13 +1,20 @@
-//! The `Pod` impls of abi.rs's structures. The assembly and the guarded
-//! call are the stub interpreter's, in `stub/ptr.rs`.
+//! The `Pod` impls of `BindingHandle` and abi.rs's structures. The assembly
+//! and the guarded call are the stub interpreter's, in `stub/ptr.rs`.
 
-use guest_common::ptr::Pod;
+pub(crate) use guest_common::ptr::*;
 
 use crate::abi::*;
+use crate::handle::BindingHandle;
 
-// Each type is `#[repr(C)]` with only integer and byte-array fields, every
-// padding byte of its C layout spelled as a `_pad` field; `abi_struct!`
-// asserts the sizes and offsets.
+// SAFETY: a `#[repr(transparent)]` pointer-sized integer: no padding, and any
+// bits are a value.
+unsafe impl Pod for BindingHandle {}
+// SAFETY: a `#[repr(transparent)]` byte array.
+unsafe impl Pod for RpcSyntaxIdentifier {}
+
+// Each type below is `#[repr(C)]` with only integer, `GuestPtr` and byte-array
+// fields, every padding byte of its C layout spelled as a `_pad` field;
+// `abi_struct!` asserts the sizes and offsets.
 
 // SAFETY: as above, no padding, and every bit pattern of each field is a
 // value.

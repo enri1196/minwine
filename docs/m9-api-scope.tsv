@@ -19548,7 +19548,7 @@ rpcrt4.dll	RpcBindingSetAuthInfoExW	later	M11	partial	POST	post-M9	rpcrt4-m11-po
 rpcrt4.dll	RpcBindingSetAuthInfoW	later	M11	partial	POST	post-M9	rpcrt4-m11-post-m9	rpcrt4-m11
 rpcrt4.dll	RpcBindingSetObject	later	M11	tested	POST	post-M9	rpcrt4-m11-post-m9	rpcrt4-m11
 rpcrt4.dll	RpcBindingSetOption	later	unplanned	missing	POST	post-M9	rpcrt4-m11-post-m9	rpcrt4-m11
-rpcrt4.dll	RpcBindingToStringBindingA	later	M11	partial	POST	post-M9	rpcrt4-m11-post-m9	rpcrt4-m11
+rpcrt4.dll	RpcBindingToStringBindingA	later	M11	tested	POST	post-M9	rpcrt4-m11-post-m9	rpcrt4-m11
 rpcrt4.dll	RpcBindingToStringBindingW	later	M11	partial	POST	post-M9	rpcrt4-m11-post-m9	rpcrt4-m11
 rpcrt4.dll	RpcBindingUnbind	later	unplanned	missing	POST	post-M9	rpcrt4-m11-post-m9	rpcrt4-m11
 rpcrt4.dll	RpcBindingVectorFree	later	unplanned	missing	POST	post-M9	rpcrt4-m11-post-m9	rpcrt4-m11
@@ -19603,7 +19603,7 @@ rpcrt4.dll	RpcMgmtSetComTimeout	later	unplanned	missing	POST	post-M9	rpcrt4-m11-
 rpcrt4.dll	RpcMgmtSetServerStackSize	later	unplanned	missing	POST	post-M9	rpcrt4-m11-post-m9	rpcrt4-m11
 rpcrt4.dll	RpcMgmtStatsVectorFree	later	unplanned	missing	POST	post-M9	rpcrt4-m11-post-m9	rpcrt4-m11
 rpcrt4.dll	RpcMgmtStopServerListening	later	M11	partial	POST	post-M9	rpcrt4-m11-post-m9	rpcrt4-m11
-rpcrt4.dll	RpcMgmtWaitServerListen	later	M11	partial	POST	post-M9	rpcrt4-m11-post-m9	rpcrt4-m11
+rpcrt4.dll	RpcMgmtWaitServerListen	later	M11	tested	POST	post-M9	rpcrt4-m11-post-m9	rpcrt4-m11
 rpcrt4.dll	RpcNetworkInqProtseqsA	later	unplanned	missing	POST	post-M9	rpcrt4-m11-post-m9	rpcrt4-m11
 rpcrt4.dll	RpcNetworkInqProtseqsW	later	unplanned	missing	POST	post-M9	rpcrt4-m11-post-m9	rpcrt4-m11
 rpcrt4.dll	RpcNetworkIsProtseqValidA	later	unplanned	missing	POST	post-M9	rpcrt4-m11-post-m9	rpcrt4-m11

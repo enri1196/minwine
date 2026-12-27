@@ -2332,6 +2332,11 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   still being read, headers and timeouts set by several threads are all kept, and two
   threads that read one request neither lose bytes nor wait without end, the last for
   WinHTTP too. Cases `m11_wininet_threads` and `m11_wow64_wininet_threads`.
+- Local RPC in programs with several threads (M11, D1353): a server that stops, or
+  unregisters an interface, waits for the calls that still run and their replies, a call
+  that fails leaves nothing behind, and a freed or changed binding does not pass its
+  connection on. 32-bit programs can use binding handles above 2 GB. Cases
+  `m11_rpc_threads` and `m11_wow64_rpc_high`.
 - 32-bit programs, the C runtimes (M11, D1150): `ucrtbase.dll`,
   `vcruntime140.dll` and `msvcrt.dll`, the last with the names Visual C++ 6
   programs import. The x86 compilers' `__try` and C++ exceptions, the x87
