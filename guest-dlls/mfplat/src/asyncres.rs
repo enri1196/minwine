@@ -8,16 +8,16 @@
 
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
-use mfcore::hr;
 use mfcore::ids::{IID_IMFASYNCRESULT, IID_IUNKNOWN};
+use mfcore::{Guid, hr};
 
 use crate::com;
 use crate::f;
 use crate::imports::{self as k, HeapBlock};
-use crate::ptr;
-use crate::ptr::GuestPtr;
+use crate::ptr::{self, GuestPtr};
+use guest_common::com::{IMFAsyncCallback, IMFAsyncResult, IUnknown};
 use guest_common::field;
-use nt_types::{Ptr, narrow, wide};
+use nt_types::Ptr;
 
 /// `OVERLAPPED`: 32 bytes on x64, 20 on x86.
 #[repr(C)]
@@ -29,23 +29,20 @@ pub struct Overlapped {
 
 /// The SDK's `MFASYNCRESULT`: the vtable, an `OVERLAPPED`, `pCallback`,
 /// `hrStatusResult`, `dwBytesTransferred`, `hEvent`; then ours. A zeroed
-/// process-heap block whose address the program holds; reached only
-/// through `GuestPtr` projections.
+/// process-heap block the program holds. Its fields are set before the
+/// program has it, except `refs`, which changes atomically, and `status`,
+/// one word that SetStatus stores.
 #[repr(C)]
 pub struct Res {
     pub vtbl: Ptr,
     pub overlapped: Overlapped,
-    pub callback: Ptr,
+    pub callback: GuestPtr<IMFAsyncCallback>,
     pub status: u32,
     pub bytes: u32,
     pub event: Ptr,
     pub refs: u32,
-    pub object: Ptr,
-    pub state: Ptr,
-}
-
-fn at(o: u64) -> GuestPtr<Res> {
-    GuestPtr::new(o)
+    pub object: GuestPtr<IUnknown>,
+    pub state: GuestPtr<IUnknown>,
 }
 
 static VTBL: AtomicU64 = AtomicU64::new(0);
@@ -72,103 +69,99 @@ pub fn init() -> bool {
 
 /// `HRESULT MFCreateAsyncResult(IUnknown *punkObject, IMFAsyncCallback
 /// *pCallback, IUnknown *punkState, IMFAsyncResult **ppAsyncResult)`.
-pub fn create(object: u64, callback: u64, state: u64, out: u64) -> u32 {
-    if out == 0 {
+pub fn create(
+    object: GuestPtr<IUnknown>,
+    callback: GuestPtr<IMFAsyncCallback>,
+    state: GuestPtr<IUnknown>,
+    out: GuestPtr<GuestPtr<IMFAsyncResult>>,
+) -> u32 {
+    if out.is_null() {
         return hr::E_POINTER;
     }
     let Some(o) = HeapBlock::new_zeroed(size_of::<Res>() as u64) else {
-        ptr::write_ptr(out, 0);
+        out.write(GuestPtr::null());
         return hr::E_OUTOFMEMORY;
     };
-    let o = o.into_raw();
-    ptr::write_ptr(o, VTBL.load(Ordering::Acquire));
-    field!(at(o), Res.refs).write(1);
-    for p in [callback, object, state] {
-        com::add_ref(p);
-    }
-    field!(at(o), Res.callback).write(narrow(callback));
-    field!(at(o), Res.object).write(narrow(object));
-    field!(at(o), Res.state).write(narrow(state));
-    ptr::write_ptr(out, o);
+    let this = GuestPtr::<Res>::new(o.into_raw());
+    ptr::write_ptr(this.addr(), VTBL.load(Ordering::Acquire));
+    field!(this, Res.refs).write(1);
+    callback.add_ref();
+    object.add_ref();
+    state.add_ref();
+    field!(this, Res.callback).write(callback);
+    field!(this, Res.object).write(object);
+    field!(this, Res.state).write(state);
+    out.write(this.cast());
     hr::S_OK
 }
 
-extern "system" fn query_interface(this: nt_types::Ptr, iid: nt_types::Ptr, out: nt_types::Ptr) -> u32 {
-    let (this, iid, out) = (nt_types::wide(this), nt_types::wide(iid), nt_types::wide(out));
+extern "system" fn query_interface(this: GuestPtr<Res>, iid: GuestPtr<Guid>, out: GuestPtr<GuestPtr<IUnknown>>) -> u32 {
     com::qi(this, iid, out, &[IID_IUNKNOWN, IID_IMFASYNCRESULT], add_ref)
 }
 
-extern "system" fn add_ref(this: nt_types::Ptr) -> u32 {
-    let this = nt_types::wide(this);
-    ptr::fetch_add_u32(field!(at(this), Res.refs).addr(), 1).wrapping_add(1)
+extern "system" fn add_ref(this: GuestPtr<Res>) -> u32 {
+    ptr::fetch_add_u32(field!(this, Res.refs).addr(), 1).wrapping_add(1)
 }
 
-extern "system" fn release(this: nt_types::Ptr) -> u32 {
-    let this = nt_types::wide(this);
-    let n = ptr::fetch_add_u32(field!(at(this), Res.refs).addr(), u32::MAX).wrapping_sub(1);
+extern "system" fn release(this: GuestPtr<Res>) -> u32 {
+    let n = ptr::fetch_add_u32(field!(this, Res.refs).addr(), u32::MAX).wrapping_sub(1);
     if n == 0 {
-        let r = at(this);
-        for p in [field!(r, Res.callback).read(), field!(r, Res.object).read(), field!(r, Res.state).read()] {
-            com::release(wide(p));
-        }
-        drop(HeapBlock::from_raw(this));
+        field!(this, Res.callback).read().release();
+        field!(this, Res.object).read().release();
+        field!(this, Res.state).read().release();
+        drop(HeapBlock::from_raw(this.addr()));
     }
     n
 }
 
 /// Hand out the interface `p` with a reference; E_POINTER when there is
 /// none.
-fn hand_out(p: u64, out: u64) -> u32 {
-    if out == 0 {
+fn hand_out(p: GuestPtr<IUnknown>, out: GuestPtr<GuestPtr<IUnknown>>) -> u32 {
+    if out.is_null() {
         return hr::E_POINTER;
     }
-    ptr::write_ptr(out, p);
-    if p == 0 {
+    out.write(p);
+    if p.is_null() {
         return hr::E_POINTER;
     }
-    com::add_ref(p);
+    p.add_ref();
     hr::S_OK
 }
 
-extern "system" fn get_state(this: nt_types::Ptr, out: nt_types::Ptr) -> u32 {
-    let (this, out) = (nt_types::wide(this), nt_types::wide(out));
-    hand_out(wide(field!(at(this), Res.state).read()), out)
+extern "system" fn get_state(this: GuestPtr<Res>, out: GuestPtr<GuestPtr<IUnknown>>) -> u32 {
+    hand_out(field!(this, Res.state).read(), out)
 }
 
-extern "system" fn get_status(this: nt_types::Ptr) -> u32 {
-    let this = nt_types::wide(this);
-    field!(at(this), Res.status).read()
+extern "system" fn get_status(this: GuestPtr<Res>) -> u32 {
+    field!(this, Res.status).read()
 }
 
-extern "system" fn set_status(this: nt_types::Ptr, status: u32) -> u32 {
-    let this = nt_types::wide(this);
-    field!(at(this), Res.status).write(status);
+extern "system" fn set_status(this: GuestPtr<Res>, status: u32) -> u32 {
+    field!(this, Res.status).write(status);
     hr::S_OK
 }
 
-extern "system" fn get_object(this: nt_types::Ptr, out: nt_types::Ptr) -> u32 {
-    let (this, out) = (nt_types::wide(this), nt_types::wide(out));
-    hand_out(wide(field!(at(this), Res.object).read()), out)
+extern "system" fn get_object(this: GuestPtr<Res>, out: GuestPtr<GuestPtr<IUnknown>>) -> u32 {
+    hand_out(field!(this, Res.object).read(), out)
 }
 
-extern "system" fn get_state_no_add_ref(this: nt_types::Ptr) -> u64 {
-    let this = nt_types::wide(this);
-    wide(field!(at(this), Res.state).read())
+extern "system" fn get_state_no_add_ref(this: GuestPtr<Res>) -> GuestPtr<IUnknown> {
+    field!(this, Res.state).read()
 }
 
 /// `HRESULT MFInvokeCallback(IMFAsyncResult *pAsyncResult)`.
-pub fn invoke(result: u64) -> u32 {
+pub fn invoke(result: GuestPtr<IMFAsyncResult>) -> u32 {
     // Before MFStartup, even for NULL (D1006, native run 50536350875).
     if STARTED.load(Ordering::Acquire) == 0 {
         return MF_E_SHUTDOWN;
     }
-    if result == 0 {
+    if result.is_null() {
         return hr::E_POINTER;
     }
-    com::add_ref(result);
-    let t = k::CreateThread(0, 0, f!(worker), result, 0, 0);
+    result.add_ref();
+    let t = k::CreateThread(0, 0, f!(worker), result.addr(), 0, 0);
     if t == 0 {
-        com::release(result);
+        result.release();
         return hr::E_OUTOFMEMORY;
     }
     k::CloseHandle(t);
@@ -178,17 +171,16 @@ pub fn invoke(result: u64) -> u32 {
 /// The thread MFInvokeCallback starts: IMFAsyncCallback::Invoke. `hEvent`
 /// is not set (D1006: native runs 50536350875 and 50537807182 see it
 /// unsignalled after Invoke). Only our own results carry the MFASYNCRESULT fields we read.
-extern "system" fn worker(result: nt_types::Ptr) -> u32 {
-    let result = nt_types::wide(result);
-    let ours = ptr::read_ptr(result) == VTBL.load(Ordering::Acquire);
+extern "system" fn worker(result: GuestPtr<IMFAsyncResult>) -> u32 {
+    let ours = ptr::read_ptr(result.addr()) == VTBL.load(Ordering::Acquire);
     if ours {
-        let cb = wide(field!(at(result), Res.callback).read());
-        if cb != 0 {
-            ptr::call2(com::method(cb, 4), cb, result);
+        let callback = field!(result.cast::<Res>(), Res.callback).read();
+        if !callback.is_null() {
+            callback.invoke(result);
         }
     } else {
         com::once(8, &[b"mfplat: MFInvokeCallback on a result that is not mfplat's; nothing to call (D1002)"]);
     }
-    com::release(result);
+    result.release();
     0
 }

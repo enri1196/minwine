@@ -6,39 +6,31 @@
 //! the vftable), so it carries no `_Tnames` or `_Cvt` of its own: every
 //! locale here is the classic one, whose names ucrtbase's `strftime` uses.
 
+use crt::calendar::Tm;
 use guest_common::field;
-use guest_common::ptr::{GuestPtr, addr_of, read_ptr, read_u8, write_ptr};
-use nt_types::{narrow, wide};
 
-use crate::layout::{Facet, OstreambufIter, Slot, TimePutSlot, vfn};
-use crate::{except, imports, ptr, streambuf};
+use crate::layout::{Facet, IosBase, Locale, Obj, OstreambufIter, TimePut, TimePutVtbl};
+use crate::locale::span;
+use crate::ptr::{ByValue, GuestPtr};
+use crate::streambuf::EOF;
+use crate::{alloc, except, imports, ptr};
 
 /// `_X_TIME`.
-const X_TIME: u64 = 5;
+const X_TIME: usize = 5;
 /// The longest single field `do_put` formats, its leading `!` included.
 /// A `%c` of the "C" locale is 24 characters; a longer field is cut to
 /// nothing, as `strftime` reports 0 for it.
 const FIELD_MAX: usize = 256;
 
-fn iter(p: u64) -> GuestPtr<OstreambufIter> {
-    GuestPtr::new(p)
-}
-
-/// `*it++ = c` of an `ostreambuf_iterator` ([ostreambuf.iter.ops]):
-/// `sputc`, also after a store failed (D1177); a failed `sputc`, or no
-/// buffer, marks it failed, and it stays so.
-fn store(it: GuestPtr<OstreambufIter>, c: u8) {
-    let sb = field!(it, OstreambufIter.strbuf).get();
-    if sb == 0 || streambuf::sputc(sb, u64::from(c)) == streambuf::EOF {
-        field!(it, OstreambufIter.failed).write(1);
+impl OstreambufIter {
+    /// `*it++ = c` ([ostreambuf.iter.ops]): `sputc`, also after a store
+    /// failed (D1177); a failed `sputc`, or no buffer, marks the iterator
+    /// failed, and it stays so.
+    fn store(&mut self, c: u8) {
+        if self.strbuf.some().is_none_or(|sb| sb.sputc(c) == EOF) {
+            self.failed = 1;
+        }
     }
-}
-
-/// Copy the iterator at `from` to `to`.
-fn copy_iter(to: u64, from: u64) {
-    field!(iter(to), OstreambufIter.failed).write(field!(iter(from), OstreambufIter.failed).read());
-    field!(iter(to), OstreambufIter._pad0).write([0; _]);
-    field!(iter(to), OstreambufIter.strbuf).put(field!(iter(from), OstreambufIter.strbuf).get());
 }
 
 /// `static size_t time_put::_Getcat(const locale::facet **ppf, const locale
@@ -50,17 +42,11 @@ fn copy_iter(to: u64, from: u64) {
         export_name = "?_Getcat@?$time_put@DV?$ostreambuf_iterator@DU?$char_traits@D@std@@@std@@@std@@SA_KPEAPEBVfacet@locale@2@PEBV42@@Z"
     )
 )]
-pub extern "C" fn time_put_getcat(ppf: u64, _ploc: u64) -> u64 {
-    if ppf != 0 && read_ptr(ppf) == 0 {
-        let f = wide(imports::malloc(size_of::<Facet>() as u64));
-        if f == 0 {
-            except::bad_alloc();
-        }
-        let p = GuestPtr::<Facet>::new(f);
-        field!(p, Facet.vfptr).put(ptr::vt_time_put());
-        field!(p, Facet.myrefs).write(0);
-        field!(p, Facet._pad0).write([0; _]);
-        write_ptr(ppf, f);
+pub extern "C" fn time_put_getcat(ppf: GuestPtr<Obj<Facet>>, _ploc: Obj<Locale>) -> usize {
+    if !ppf.is_null() && ppf.read().is_null() {
+        let f = alloc::object::<Facet>().unwrap_or_else(|| except::bad_alloc());
+        f.construct(ptr::vt_time_put(), 0);
+        ppf.write(f);
     }
     X_TIME
 }
@@ -72,36 +58,49 @@ pub extern "C" fn time_put_getcat(ppf: u64, _ploc: u64) -> u64 {
 /// one, since `strftime` answers 0 for both.
 #[allow(clippy::too_many_arguments)]
 pub extern "C" fn tp_do_put(
-    _this: u64,
-    ret: u64,
-    dest: u64,
-    _ios: u64,
-    _fill: u64,
-    t: u64,
-    spec: u64,
-    modifier: u64,
-) -> u64 {
+    _this: Obj<TimePut>,
+    ret: GuestPtr<OstreambufIter>,
+    dest: GuestPtr<OstreambufIter>,
+    _ios: Obj<IosBase>,
+    _fill: u8,
+    t: GuestPtr<Tm>,
+    spec: u8,
+    modifier: u8,
+) -> GuestPtr<OstreambufIter> {
     let mut fmt = [b'!', b'%', 0, 0, 0];
-    if modifier as u8 == 0 {
-        fmt[2] = spec as u8;
+    if modifier == 0 {
+        fmt[2] = spec;
     } else {
-        fmt[2] = modifier as u8;
-        fmt[3] = spec as u8;
+        fmt[2] = modifier;
+        fmt[3] = spec;
     }
     let mut buf = [0u8; FIELD_MAX];
-    let n = wide(imports::strftime(addr_of(&mut buf), FIELD_MAX as u64, addr_of(&mut fmt), t)) as usize;
-    copy_iter(ret, dest);
+    let n = imports::strftime(GuestPtr::of(&mut buf).cast(), FIELD_MAX, GuestPtr::of(&mut fmt).cast(), t);
+    let mut it = dest.read();
     for &c in buf.get(1..n.min(FIELD_MAX)).unwrap_or(&[]) {
-        store(iter(ret), c);
+        it.store(c);
     }
+    ret.write(it);
     ret
 }
 
-/// `do_put` through the vftable of the facet at `this`.
-#[allow(clippy::too_many_arguments)]
-fn do_put(this: u64, ret: u64, dest: u64, ios: u64, fill: u8, t: u64, spec: u8, modifier: u8) -> u64 {
-    let (f, dest) = (vfn(this, TimePutSlot::DoPut), ptr::iter_arg(dest));
-    wide(ptr::member_put(f, this, narrow(ret), dest, narrow(ios), fill, narrow(t), spec, modifier))
+impl Obj<TimePut> {
+    /// `put(dest, ios, fill, t, spec, modifier)`: `do_put` through the
+    /// facet's vftable, and the iterator that it gives.
+    fn put(
+        self,
+        mut dest: OstreambufIter,
+        ios: Obj<IosBase>,
+        fill: u8,
+        t: GuestPtr<Tm>,
+        spec: u8,
+        modifier: u8,
+    ) -> OstreambufIter {
+        let mut out = OstreambufIter { failed: 0, _pad0: [0; _], strbuf: Obj::null() };
+        let args = (GuestPtr::of(&mut out), ByValue::of(GuestPtr::of(&mut dest)), ios, fill, t, spec, modifier);
+        field!(self.vtbl(), TimePutVtbl.do_put).read().call(self, args);
+        out
+    }
 }
 
 /// `put(dest, ios_base &, char fill, const tm *t, char spec, char mod)
@@ -113,8 +112,18 @@ fn do_put(this: u64, ret: u64, dest: u64, ios: u64, fill: u8, t: u64, spec: u8, 
     )
 )]
 #[allow(clippy::too_many_arguments)]
-pub extern "C" fn put(this: u64, ret: u64, dest: u64, ios: u64, fill: u64, t: u64, spec: u64, modifier: u64) -> u64 {
-    do_put(this, ret, dest, ios, fill as u8, t, spec as u8, modifier as u8)
+pub extern "C" fn put(
+    this: Obj<TimePut>,
+    ret: GuestPtr<OstreambufIter>,
+    dest: GuestPtr<OstreambufIter>,
+    ios: Obj<IosBase>,
+    fill: u8,
+    t: GuestPtr<Tm>,
+    spec: u8,
+    modifier: u8,
+) -> GuestPtr<OstreambufIter> {
+    ret.write(this.put(dest.read(), ios, fill, t, spec, modifier));
+    ret
 }
 
 /// `put(dest, ios_base &, char fill, const tm *t, const char *first, const
@@ -130,48 +139,44 @@ pub extern "C" fn put(this: u64, ret: u64, dest: u64, ios: u64, fill: u64, t: u6
 )]
 #[allow(clippy::too_many_arguments)]
 pub extern "C" fn put_pattern(
-    this: u64,
-    ret: u64,
-    dest: u64,
-    ios: u64,
-    fill: u64,
-    t: u64,
-    first: u64,
-    last: u64,
-) -> u64 {
-    // Room for an iterator on either target.
-    let mut cur = [0u64; 2];
-    let mut out = [0u64; 2];
-    let (cur_at, out_at) = (addr_of(&mut cur), addr_of(&mut out));
-    copy_iter(cur_at, dest);
-    let mut p = first;
-    while first != 0 && p < last {
-        let c = read_u8(p);
-        p += 1;
+    this: Obj<TimePut>,
+    ret: GuestPtr<OstreambufIter>,
+    dest: GuestPtr<OstreambufIter>,
+    ios: Obj<IosBase>,
+    fill: u8,
+    t: GuestPtr<Tm>,
+    first: GuestPtr<u8>,
+    last: GuestPtr<u8>,
+) -> GuestPtr<OstreambufIter> {
+    let mut it = dest.read();
+    let end = if first.is_null() { 0 } else { span(first, last) };
+    let mut at = 0;
+    while at < end {
+        let c = first.add(at).read();
+        at += 1;
         if c != b'%' {
-            store(iter(cur_at), c);
+            it.store(c);
             continue;
         }
-        if p == last {
-            store(iter(cur_at), c);
+        if at == end {
+            it.store(c);
             break;
         }
-        let mut spec = read_u8(p);
+        let mut spec = first.add(at).read();
         let mut modifier = 0;
         if spec == b'E' || spec == b'O' {
-            p += 1;
-            if p == last {
-                store(iter(cur_at), c);
-                store(iter(cur_at), spec);
+            at += 1;
+            if at == end {
+                it.store(c);
+                it.store(spec);
                 break;
             }
             modifier = spec;
-            spec = read_u8(p);
+            spec = first.add(at).read();
         }
-        p += 1;
-        do_put(this, out_at, cur_at, ios, fill as u8, t, spec, modifier);
-        copy_iter(cur_at, out_at);
+        at += 1;
+        it = this.put(it, ios, fill, t, spec, modifier);
     }
-    copy_iter(ret, cur_at);
+    ret.write(it);
     ret
 }

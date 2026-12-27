@@ -1,0 +1,206 @@
+ModifyWorldTransform(dc, &twice, MWT_LEFTMULTIPLY): ok
+ModifyWorldTransform(dc, &twice, 5): ok
+ModifyWorldTransform(dc, &twice, 0): ok
+ModifyWorldTransform(dc, &flat, MWT_LEFTMULTIPLY): ok
+the transform is as it was: ok
+ModifyWorldTransform, mode 4: ok
+ModifyWorldTransform(NULL, &twice, MWT_IDENTITY): ok
+GetWorldTransform(NULL, &x): ok
+get(dc, 0x999, &x): ok
+get(NULL, 0x203, &x): ok
+LPtoDP(NULL, &p, 1): FAILED
+GetCharWidth32W of missing characters: ok
+LPtoDP within 27 bits: ok
+LPtoDP past 27 bits: ok
+GetCharWidthFloatW: ok
+GetCharWidthFloatA: ok
+GetCharABCWidthsFloatW: ok
+GetCharABCWidthsFloatW of a leaning font is GetCharABCWidthsW: ok
+in larger units they are fractions: ok
+GetCharABCWidthsFloatA: ok
+GetCharABCWidthsFloatI: ok
+GetCharWidth32W(NULL, 'A', 'A', v): ok
+GetCharWidth32W(dc, 'B', 'A', v): ok
+GetCharWidth32W(dc, 'A', 0x10000, v): ok
+GetCharWidth32A(dc, 'A', 256, v): ok
+GetTextExtentPoint32W(NULL, L"A", 1, &s): ok
+GetTextExtentPoint32W(dc, L"A", -1, &s): ok
+GetTextExtentPoint32W(dc, L"A", 1, NULL): ok
+SetTextJustification(NULL, 1, 1): ok
+GetCharWidthI past the last glyph is glyph 0's width: ok
+GetTextExtentPointI(NULL, g, 3, &s): FAILED
+GetTextExtentPointI(dc, g, -1, &s): FAILED
+GetTextExtentPointI past the last glyph: ok
+SetTextCharacterExtra(NULL, 1): FAILED
+character extra: ok
+character extra after glyphs: ok
+lpDx and character extra: ok
+character extra of -20: ok
+SetTextJustification, each end: ok
+SetTextJustification, the next text gets the same: ok
+SetTextJustification, each end: ok
+SetTextJustification, the next text gets the same: ok
+SetTextJustification, each end: ok
+SetTextJustification, the next text gets the same: ok
+SetTextJustification, each end: ok
+SetTextJustification, the next text gets the same: ok
+SetTextJustification, each end: ok
+SetTextJustification, the next text gets the same: ok
+justified glyphs (inferred): ok
+the extent of no text: ok
+a path of text with its box: ok
+a path of a curve: ok
+a path takes the opaque rectangle: ok
+a path takes no clipped text: FAILED
+a path of aligned text: ok
+a path in logical units: FAILED
+widths in logical units: FAILED
+GetKerningPairsW without an array: ok
+GetKerningPairsW(dc, 0, pairs): ok
+GetKerningPairsW into three: ok
+GetKerningPairsW(NULL, 0, NULL): FAILED
+OffsetRgn(NONE, 1, 1): FAILED
+SetRectRgn(NONE, 0, 0, 1, 1): FAILED
+EqualRgn(NONE, r): ok
+RectInRegion(NONE, &over): FAILED
+GetRegionData(NONE, 0, NULL): ok
+GetRgnBox(NONE, &box): ok
+CombineRgn(r, r, NONE, RGN_OR): ok
+PtInRegion(NONE, 1, 1): ok
+SetBitmapBits((HBITMAP)NONE, 4, e): ok
+GetRandomRgn(NULL, r, 1): FAILED
+GetMiterLimit(NULL, &f): FAILED
+(int)GetNearestColor(NULL, 0): FAILED
+CancelDC(NULL): ok
+GetBoundsRect(NULL, &over, 0): FAILED
+SetBoundsRect(NULL, &over, 0): FAILED
+(int)GetNearestPaletteIndex(NONE, 0): FAILED
+SetPaletteEntries(NONE, 0, 1, e): FAILED
+AnimatePalette(NONE, 0, 2, e): FAILED
+ResizePalette(NONE, 4): FAILED
+GetBitmapDimensionEx((HBITMAP)NONE, &s): FAILED
+SetBitmapDimensionEx((HBITMAP)NONE, 1, 1, NULL): FAILED
+PolyBezierTo(NULL, (POINT *)&over, 2): ok
+GetStretchBltMode(NULL): ok
+GetPolyFillMode(NULL): ok
+GetGraphicsMode(NULL): ok
+GetArcDirection(NULL): ok
+(int)GetLayout(NULL): ok
+(int)GetDCBrushColor(NULL): ok
+(int)GetDCPenColor(NULL): ok
+(int)SetDCPenColor(NULL, 0): ok
+DeleteObject(NULL): ok
+DeleteDC(NULL): ok
+BeginPath(NULL): ok
+StretchBlt(dc, 0, 0, 1, 1, NULL, 0, 0, 1, 1, SRCCOPY): ok
+CreatePolygonRgn(tri, 3, 3): ok
+CreatePolygonRgn(tri, 1, WINDING): ok
+ExtCreateRegion(NULL, 0, (RGNDATA *)&d): ok
+ExtCreateRegion(NULL, sizeof d - 1, (RGNDATA *)&d): ok
+ExtCreateRegion(NULL, sizeof d, (RGNDATA *)&d): ok
+GetRegionData says how much: ok
+GetRegionData gives the bytes used: ok
+GetRegionData(r, need - 1, (RGNDATA *)b): ok
+GetRandomRgn without a clip region: ok
+GetRandomRgn(dc, r, 6): ok
+CreateRoundRectRgn(INT_MIN, 0, INT_MIN + 1, 9, 3, 3): ok
+CreateEllipticRgn(0, 0, 1 << 28, 9): FAILED
+CreatePolygonRgn(tall, 3, ALTERNATE): FAILED
+RectInRegion of an empty rectangle: ok
+RectInRegion of one that touches: ok
+OffsetClipRgn without a clip region: ok
+IntersectClipRect: ok
+ExtSelectClipRgn(dc, r, 9): ok
+CombineRgn: ok
+CombineRgn: ok
+CombineRgn: ok
+CombineRgn: ok
+a clip of many columns: ok
+ExtSelectClipRgn: ok
+ExtSelectClipRgn: ok
+ExtSelectClipRgn: ok
+ExtSelectClipRgn: ok
+two windows: ok
+the outer window's DC: ok
+the inner window's DC: ok
+the inner window's paint: ok
+MaskBlt through a checkerboard: ok
+MaskBlt's pixels: ok
+PolyDraw: ok
+PolyDraw(dc, line, types, 3): ok
+PolyBezier(dc, line, 3): ok
+PolyBezierTo(dc, line, 2): ok
+PolyPolygon(dc, line, one, 1): ok
+SetMiterLimit(dc, 0.5f, NULL): FAILED
+ArcTo draws a line to its start: ok
+AngleArc draws a line to its start: ok
+AngleArc of a negative angle goes clockwise: ok
+StrokePath(dc): ok
+GetPath(dc, NULL, NULL, 0): ok
+StrokePath(dc): ok
+GetPath(dc, NULL, NULL, 0): ok
+EndPath(dc): ok
+CloseFigure(dc): ok
+FillPath(dc): ok
+StrokeAndFillPath(dc): ok
+FlattenPath(dc): ok
+WidenPath(dc): ok
+PathToRegion(dc): ok
+SelectClipPath(dc, RGN_COPY): ok
+GetPath(dc, &p, &t, 1): ok
+SetArcDirection(dc, 3): ok
+GM_COMPATIBLE, clockwise: ok
+GM_COMPATIBLE, counterclockwise: ok
+GM_ADVANCED, counterclockwise: ok
+mirrored: ok
+mirrored, clockwise: ok
+GM_ADVANCED, clockwise: ok
+GM_COMPATIBLE, clockwise: ok
+GM_COMPATIBLE, counterclockwise: ok
+GM_ADVANCED, counterclockwise: ok
+mirrored: ok
+mirrored, clockwise: ok
+GM_ADVANCED, clockwise: ok
+a turned arc is turned (inferred): ok
+DIB_PAL_COLORS uses the DC's palette: ok
+whichever it is then: ok
+GetAspectRatioFilterEx: ok
+GetSystemPaletteUse: ok
+UpdateColors(dc): ok
+CreateDIBPatternBrushPt(NULL, DIB_RGB_COLORS): ok
+SetBoundsRect adds to 0,0: FAILED
+an information context: ok
+(int)SetPixel(ic, 0, 0, 0xFF): ok
+PatBlt on it: ok
+GetColorAdjustment of a new DC: ok
+SetColorAdjustment: ok
+is kept: ok
+SetColorAdjustment(dc, &a): FAILED
+EnumObjects of pens: ok
+EnumObjects of brushes: ok
+PlgBlt shears: ok
+PlgBlt through a mask: ok
+PlgBlt(dc, same, src, 0, 0, 6, 6, mask, 0, 0): ok
+PlgBlt with a small mask draws nothing: ok
+a font from memory is not enumerated: ok
+GetFontData of a face of a collection: ok
+GetFontData past a table's end: ok
+GetFontData at a table's end: ok
+RemoveFontMemResourceEx: ok
+only once: ok
+RemoveFontResourceEx: ok
+GetFontData(NULL, 0, 0, NULL, 0): ok
+GetFontUnicodeRanges(NULL, NULL): FAILED
+GetTextFaceW(NULL, 0, NULL): FAILED
+GetTextFaceW(dc, 0, (WCHAR *)&g): ok
+GetTextFaceA(dc, -1, (char *)&g): ok
+GetTextCharsetInfo(NULL, NULL, 0): FAILED
+SetMapperFlags(NULL, 0): FAILED
+AddFontMemResourceEx(NULL, 16, NULL, &n): ok
+AddFontMemResourceEx(&lf, sizeof lf, NULL, NULL): ok
+AddFontMemResourceEx of no font: ok
+GetGlyphIndicesA of a negative count: ok
+PolyTextOutW on no DC: FAILED
+PolyTextOutW(dc, &none, -1): ok
+24,-8 is -100,31 on the device and 25,-8 again
+EnumObjects: 1, 100 pens, 140 brushes

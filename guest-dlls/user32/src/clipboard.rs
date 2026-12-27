@@ -3,6 +3,7 @@
 //! freed and converted here, and the owner's messages are sent from here.
 
 use crate::imports::{self as k, GlobalBlock, HeapBlock};
+use crate::meta::{self, CF_ENHMETAFILE, CF_METAFILEPICT};
 use crate::proc;
 use crate::ptr::GuestPtr;
 use crate::{SendMessageW, call, call_e, ptr};
@@ -20,7 +21,6 @@ const CF_BITMAP: u32 = 2;
 const CF_OEMTEXT: u32 = 7;
 const CF_PALETTE: u32 = 9;
 const CF_UNICODETEXT: u32 = 13;
-const CF_ENHMETAFILE: u32 = 14;
 const CF_LOCALE: u32 = 16;
 const CP_ACP: u32 = 0;
 const CP_OEMCP: u32 = 1;
@@ -77,7 +77,8 @@ fn publish() {
         if f == 0 {
             break;
         }
-        if gdi_format(f) {
+        // A METAFILEPICT has a handle in it, which no other process knows.
+        if gdi_format(f) || f == CF_METAFILEPICT {
             continue;
         }
         let mut r = ClipboardPeek::default();
@@ -126,6 +127,12 @@ pub extern "system" fn CloseClipboard() -> u32 {
 #[unsafe(no_mangle)]
 pub extern "system" fn EmptyClipboard() -> u32 {
     let prev = call_e(op::CLIPBOARD, &[cb::OWNER]).0;
+    // Which of the handles are metafiles.
+    let metafiles = [CF_METAFILEPICT, CF_ENHMETAFILE].map(|f| {
+        let mut r = ClipboardPeek::default();
+        call_e(op::CLIPBOARD, &[cb::PEEK, u64::from(f), ptr::addr_of(&mut r)]);
+        (f, r.handle)
+    });
     let mut buf = [0u64; 64];
     let (n, e) = call_e(op::CLIPBOARD, &[cb::EMPTY, ptr::addr_of(&mut buf), 64]);
     if e != 0 {
@@ -136,7 +143,10 @@ pub extern "system" fn EmptyClipboard() -> u32 {
         SendMessageW(nt_types::narrow(prev), WM_DESTROYCLIPBOARD, 0, 0);
     }
     for &h in &buf[..(n as usize).min(64)] {
-        free_global(h);
+        match metafiles.iter().find(|(_, m)| *m == h) {
+            Some((f, _)) => meta::free(*f, h),
+            None => free_global(h),
+        }
     }
     1
 }
@@ -162,8 +172,10 @@ pub extern "system" fn SetClipboardData(format: u32, h: SPtr) -> u64 {
         ptr::set_last_error(e);
         return 0;
     }
-    if !gdi_format(format) {
-        free_global(old);
+    match format {
+        CF_METAFILEPICT | CF_ENHMETAFILE if old != 0 => meta::free(format, old),
+        _ if gdi_format(format) => {}
+        _ => free_global(old),
     }
     if h != 0 {
         ptr::set_last_error(0);
@@ -301,11 +313,15 @@ pub extern "system" fn GetClipboardData(format: u32) -> u64 {
                 let _ = g.into_raw();
             }
             _ => {
-                let Some(h) = convert(format, r.first as u32, r.second) else { return 0 };
-                call_e(op::CLIPBOARD, &[cb::STORE_SYNTH, u64::from(format), h.addr()]);
-                ptr::set_last_error(0);
+                let h = match format {
+                    CF_METAFILEPICT | CF_ENHMETAFILE => meta::converted(format, r.second),
+                    _ => convert(format, r.first as u32, r.second).map(GlobalBlock::into_raw),
+                };
+                let Some(h) = h else { return 0 };
                 // The clipboard's: freed when emptied or replaced.
-                return h.into_raw();
+                call_e(op::CLIPBOARD, &[cb::STORE_SYNTH, u64::from(format), h]);
+                ptr::set_last_error(0);
+                return h;
             }
         }
     }
@@ -328,6 +344,42 @@ pub extern "system" fn EnumClipboardFormats(prev: u32) -> u32 {
     let (v, e) = call_e(op::CLIPBOARD, &[cb::ENUM, u64::from(prev)]);
     ptr::set_last_error(e);
     v as u32
+}
+
+/// `int GetPriorityClipboardFormat(UINT *paFormatPriorityList, int
+/// cFormats)`: the first format of the list there is data in; 0 for an empty
+/// clipboard and -1 when it has none of them (Learn).
+#[unsafe(no_mangle)]
+pub extern "system" fn GetPriorityClipboardFormat(list: Ptr, count: i32) -> i32 {
+    if CountClipboardFormats() == 0 {
+        return 0;
+    }
+    let list = GuestPtr::<u32>::new(nt_types::wide(list));
+    (0..count.max(0) as usize)
+        .map(|i| list.add(i).read())
+        .find(|&f| IsClipboardFormatAvailable(f) != 0)
+        .map_or(-1, |f| f as i32)
+}
+
+/// `BOOL GetUpdatedClipboardFormats(PUINT lpuiFormats, UINT cFormats, PUINT
+/// pcFormatsOut)`: the formats on the clipboard, which need not be open, and
+/// how many there are. Fewer entries than that fail with
+/// ERROR_INSUFFICIENT_BUFFER and the number (inferred, as other calls of this
+/// shape); a NULL count is ERROR_NOACCESS (inferred).
+#[unsafe(no_mangle)]
+pub extern "system" fn GetUpdatedClipboardFormats(list: Ptr, count: u32, out: Ptr) -> u32 {
+    let (list, out) = (nt_types::wide(list), nt_types::wide(out));
+    if out == 0 {
+        ptr::set_last_error(998);
+        return 0;
+    }
+    let there = clip(cb::FORMATS, &[list, if list == 0 { 0 } else { u64::from(count) }]) as u32;
+    ptr::write_u32(out, there);
+    if there > count || (list == 0 && there != 0) {
+        ptr::set_last_error(122);
+        return 0;
+    }
+    1
 }
 
 #[unsafe(no_mangle)]

@@ -1,0 +1,37 @@
+locale: 1 1 1
+alpha: e1159300 635164c0 eof 0
+upper: ddc7c980 00f7f260 eof 0
+lower: 034dc980 62597260 eof 0
+digit: 3deae280 bba4b8a0 eof 0
+xdigit: 6246ff80 0c6fbfe0 eof 0
+space: c9b5f580 7fa37d60 eof 0
+punct: f3b38300 9bb8e0c0 eof 0
+alnum: 1f007580 1ef61d60 eof 0
+print: 944757fc 9b30c5ff eof 0
+graph: 12b3f880 baaefe20 eof 0
+cntrl: 8e7cc804 06004201 eof 0
+symbols: 1111 1111 1010 1111 0000 0000 0000
+ascii: 1 1 0 0 41
+wctrans: 1 2 0 | 51 71 e9
+current: 1 1
+rot: 18 78123456 18000000 80000000
+lrot: 3 80000000
+rot64: 18 1800000000000000 8000000000000000
+swap: 807060504030201
+_strtoimax_l: -127 end 6 errno 0 handler 0 | 7fffffffffffffff errno 34 handler 0
+_strtoumax_l: ffffffffffffffff end 20 errno 34 handler 0
+wcstoimax: -12 end 3 errno 0 handler 0 | 8000000000000000 errno 34 handler 0
+wcstoumax: fffffffffffffff4 end 3 errno 0 handler 0 | ffffffffffffffff errno 34 handler 0
+_strnset: xxllo\00\00 yyyyy\00\00 | _strset: 1 zzzzz\00\00
+wcsncat: 1 abcd\0000\0000 abcdg\0000
+counts: 2 3
+_memccpy: 3 abc## none -1 wxc
+memmove_s: 0 001234\00 errno 0 handler 0 | small 34 001 errno 34 handler 1 | null 22 errno 22 handler 1 | none 0
+_wsopen: 1 write 3 shared 0 errno 13 handler 0 unlink 0 missing -1 errno 2 handler 0 null -1 errno 22 handler 1
+_set_error_mode: 0 0 1 1
+thread: 1 1
+purecall: 1 1 1 1
+unexpected: 1 1 0
+translator: 1 1
+type_info: -1 1 0 1 0
+exception: 1 1 1 0

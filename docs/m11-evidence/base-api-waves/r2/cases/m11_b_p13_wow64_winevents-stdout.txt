@@ -1,0 +1,62 @@
+first-hooks-at-once: yes
+null-procedure: yes
+min-over-max: yes
+in-context-module: yes
+none-installed: yes
+unhook-nothing: yes
+set: yes
+not-before-the-loop: yes
+create: yes
+arguments: yes
+location: yes
+name: yes
+state: yes
+observe show: 8002/0 8004/-4 3/0 8000/0 8000/0 8001/0 8000/0 8000/0 8005/-4
+show: yes
+foreground: yes
+focus: yes
+capture: yes
+caret: yes
+observe menu: 8000/0 8/0 4/0 800b/0 8002/0 8004/-4 800b/0 6/-4 9/0 7/-4 8003/0 8001/0 5/0
+menu: NO
+dialog: yes
+observe minimize: 8005/-4 8004/0 8004/-4 800b/0 16/0 8004/0 800b/0 17/0 8005/-4
+minimize: yes
+observe move: 8000/0 8002/0 800b/0 a/0 19/0 8/0 9/0 b/0
+move: yes
+parent: yes
+observe destroy: 8001/0
+destroy: NO
+hide: yes
+own: yes
+unhook: yes
+nothing-after: yes
+in-context-set: yes
+at-once: yes
+out-of-range: yes
+own-thread-skipped: yes
+in-context-thread: NO
+out-of-context-thread: NO
+unhook-other-thread: yes
+unhook-all: yes
+thread-filter: yes
+hook-in-callback: yes
+peer: yes
+peer-hears: yes
+peer-create: yes
+peer-own: yes
+peer-thread: NO
+shell-register: NO
+shell-not-mine: NO
+shell-bad-window: yes
+observe peer: 8002/0 8004/-4 8000/-4 8000/-4 8003/0 8001/0 8001/0 800b/0 800b/-4 8004/-4 800b/0 800b/0 800b/0 800b/0 800b/0 8001/-4 8001/-4 800b/0 800b/-4 8004/-4 800b/0 800b/0 800b/0 800b/0 800b/0
+peer-destroy: yes
+peer-shell: NO
+heard-at-once: got 0 (0), wanted 100
+heard-at-once: NO
+shell-own: yes
+shell-not-these: yes
+shell-deregister: NO
+shell-silent: yes
+observe windows activated: 0
+10 failures

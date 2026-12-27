@@ -44,6 +44,7 @@ pub mod cng;
 pub mod console;
 mod cpu_sets;
 mod cycles;
+pub mod debug;
 pub mod diag;
 pub mod dirnotify;
 pub mod family;
@@ -61,6 +62,7 @@ mod info;
 pub mod inherit;
 pub mod jobs;
 pub mod keyed;
+mod links;
 pub mod locks;
 mod marks;
 mod msi;
@@ -75,6 +77,7 @@ mod procinfo;
 pub mod registry;
 mod reparse;
 pub mod sections;
+pub mod serial;
 pub mod share;
 pub mod sockets;
 pub mod sync;
@@ -251,6 +254,8 @@ pub enum Blocking {
     /// `NtQueryAttributesFile`'s host lookup (the share catalog's check
     /// follows under the lock).
     Stat(files::StatOp),
+    /// A debugger waiting for an event or for a debuggee (D1326).
+    Debug(Box<debug::DebugOp>),
 }
 
 /// How a blocking call ended.
@@ -280,6 +285,8 @@ pub enum Finish {
     Accept(sockets::Accepted),
     /// A path query's delete-pending check and reply (D292, D295).
     Stat(files::Statted),
+    /// The handles of a debug event, or to a debuggee's thread (D1326).
+    Debug(debug::DebugFinish),
 }
 
 impl Blocking {
@@ -316,6 +323,7 @@ impl Blocking {
             Blocking::Socket(w) => return w.run(),
             Blocking::Http(w) => return w.run(),
             Blocking::Stat(op) => return op.run(),
+            Blocking::Debug(op) => return op.run(),
             Blocking::Wait(w) => w.run(),
             Blocking::Remove(r) => r.run(),
             Blocking::Keyed(k) => k.run(),
@@ -445,8 +453,8 @@ pub struct NtLayer {
     serving: Arc<Serving>,
     /// The children this process created, in creation order (D278).
     children: Vec<std::sync::Weak<process::ChildProcess>>,
-    /// The process token's privileges (D798).
-    pub(crate) privileges: tokens::Privileges,
+    /// The process's token (D798, D1300).
+    pub(crate) tokens: tokens::Tokens,
     /// The process token is an elevated one (D1138).
     elevated: bool,
     /// The job this process is in (D798): the children it creates join it.
@@ -482,6 +490,8 @@ pub struct NtLayer {
     /// This process's console process group (D654 item 3), kept across
     /// `FreeConsole` for a later `AllocConsole` or `AttachConsole`.
     pub(crate) console_group: u32,
+    /// The debug objects this process made (D1326).
+    pub(crate) debug_objects: Vec<std::sync::Weak<debug::DebugObject>>,
 }
 
 /// A file reopened through its own handle (D833): its path and its host
@@ -580,7 +590,7 @@ impl NtLayer {
             exiting: None,
             serving: Arc::default(),
             children: Vec::new(),
-            privileges: tokens::Privileges::default(),
+            tokens: tokens::Tokens::default(),
             elevated: false,
             own_job: None,
             settings: procinfo::Settings::default(),
@@ -596,6 +606,7 @@ impl NtLayer {
             pseudoconsoles: std::collections::HashMap::new(),
             console_terminal: None,
             console_group: 0,
+            debug_objects: Vec::new(),
         }
     }
 
@@ -650,24 +661,34 @@ impl NtLayer {
         threads::queue_apc(self, ctx, thread, apc)
     }
 
+    /// [`Self::queue_user_apc`] with a reserve object, whose APC's source
+    /// [`Self::check_apc_reserve`] gave: one still queued is not queued again.
+    /// `STATUS_INVALID_PARAMETER_2` for that is inferred from what phnt has
+    /// for a completion packet (D1301).
+    pub fn queue_reserved_apc(
+        &mut self,
+        ctx: &CallCtx,
+        thread: Handle,
+        source: u64,
+        apc: threads::UserApc,
+    ) -> Result<(), NtStatus> {
+        threads::queue_reserved_apc(self, ctx, thread, source, apc)
+    }
+
     /// `NtQueueApcThreadEx`'s `UserApcReserveHandle` (D349, apc-ex probe
     /// run r2), after the thread's own checks: NULL queues as
     /// `NtQueueApcThread` does; `QUEUE_USER_APC_FLAGS_SPECIAL_USER_APC` (1)
     /// asks for an APC that interrupts a running thread, which minwine cannot
-    /// do (`STATUS_NOT_SUPPORTED`); anything else must be a reserve object,
-    /// of which minwine makes none: a handle that names nothing is
-    /// `STATUS_INVALID_HANDLE`, any other object or pseudo handle
+    /// do (`STATUS_NOT_SUPPORTED`); anything else must be a reserve object
+    /// for an APC (D1301), whose APC's source is given: a handle that names
+    /// nothing is `STATUS_INVALID_HANDLE`, any other object or pseudo handle
     /// `STATUS_OBJECT_TYPE_MISMATCH`.
-    pub fn check_apc_reserve(&mut self, ctx: &CallCtx, thread: Handle, reserve: u64) -> Result<(), NtStatus> {
+    pub fn check_apc_reserve(&mut self, ctx: &CallCtx, thread: Handle, reserve: u64) -> Result<Option<u64>, NtStatus> {
         threads::check_apc_target(self, ctx, thread)?;
         match reserve {
-            0 => Ok(()),
+            0 => Ok(None),
             1 => Err(NtStatus::NOT_SUPPORTED),
-            r if Handle(r).is_pseudo() => Err(NtStatus::OBJECT_TYPE_MISMATCH),
-            r => {
-                self.handles.get(Handle(r))?;
-                Err(NtStatus::OBJECT_TYPE_MISMATCH)
-            }
+            r => base::reserve::apc_source(self, Handle(r)).map(Some),
         }
     }
 
@@ -814,6 +835,7 @@ impl NtLayer {
     /// Not reachable from guest calls.
     pub fn set_elevated(&mut self, elevated: bool) {
         self.elevated = elevated;
+        tokens::forget(self);
     }
 
     /// Whether the process token is an elevated one (D1138).
@@ -1046,6 +1068,7 @@ impl NtLayer {
             Some(r)
                 if r.state() == pending::State::Submitted
                     && !self.pending.is_closed()
+                    && r.has_memory()
                     && self.serves(r.initiator().tid) =>
             {
                 Ok(())
@@ -1202,6 +1225,13 @@ impl NtLayer {
         self.pending.cancel_done(ticket, found)
     }
 
+    /// A thread's stack, the guest memory of `range`, is about to be freed: no
+    /// request writes there from now on (D1415).
+    pub fn memory_gone(&mut self, range: std::ops::Range<u64>) {
+        let outcomes = self.pending.memory_gone(range);
+        self.send_cancels(&outcomes);
+    }
+
     /// Hand cancel tickets to the executor (D258); a ticket it cannot take
     /// completes as not found, so the request can still retire.
     pub(crate) fn send_cancels(&mut self, outcomes: &[(pending::RequestId, pending::CancelOutcome)]) {
@@ -1349,11 +1379,12 @@ impl NtLayer {
 
     /// Finish a blocking call under the NT-layer lock (the gateway relocks
     /// and checks [`NtLayer::serves`] first).
-    pub fn finish(&mut self, _ctx: &CallCtx, f: Finish) -> NtReply {
+    pub fn finish(&mut self, ctx: &CallCtx, f: Finish) -> NtReply {
         match f {
             Finish::Section(prepared) => sections::finish(self, prepared),
             Finish::Accept(a) => sockets::finish_accept(self, a),
             Finish::Stat(s) => files::finish_attributes(self, s).unwrap_or_else(NtReply::Status),
+            Finish::Debug(f) => debug::finish(self, ctx, f).unwrap_or_else(NtReply::Status),
         }
     }
 
@@ -1378,6 +1409,12 @@ impl NtLayer {
         // The registry (D305 to D308).
         if let NtRequest::Key(r) = req {
             return Handled::Reply(registry::calls::dispatch(self, ctx, r).unwrap_or_else(NtReply::Status));
+        }
+        // A thread of a process this one debugs (D1326).
+        if !self.debug_objects.is_empty()
+            && let Some(h) = debug::intercept(self, &req)
+        {
+            return h;
         }
         let blocking = match &req {
             NtRequest::Wait { handles, all, alertable, timeout } => {
@@ -1479,6 +1516,11 @@ impl NtLayer {
                     Err(s) => Handled::Reply(NtReply::Status(s)),
                 };
             }
+            NtRequest::FsControlFile {
+                file, io_status, code: nt_types::file::pipe::FSCTL_PIPE_IMPERSONATE, ..
+            } => {
+                return Handled::Reply(pipes::impersonate(self, ctx, file, io_status).unwrap_or_else(NtReply::Status));
+            }
             // The control codes of a file (D302): checked here, run without
             // this lock.
             req @ NtRequest::FsControlFile { file, .. } if fsctl::serves(self, file) => {
@@ -1532,6 +1574,9 @@ impl NtLayer {
                     hid::prepare(self, ctx, req)
                 } else if tpm::serves(self, &req) {
                     tpm::prepare(self, ctx, req)
+                } else if serial::serves(self, &req) {
+                    // A serial port's codes (D1305).
+                    serial::prepare_control(self, ctx, req)
                 } else {
                     cng::prepare(self, ctx, req)
                 };
@@ -1691,6 +1736,11 @@ impl NtLayer {
                 process::image_name(self, process, device, length, buffer.addr(), return_length)
             }
             NtRequest::QueryInformationProcess { process, class, buffer, length, return_length }
+                if class == nt_types::procinfo::PROCESS_DEBUG_OBJECT_HANDLE =>
+            {
+                procinfo::debug_object(self, process, length, buffer.addr(), return_length)
+            }
+            NtRequest::QueryInformationProcess { process, class, buffer, length, return_length }
                 if cpu_sets::has_class(class) =>
             {
                 cpu_sets::query_process(self, process, class, length, buffer.addr(), return_length)
@@ -1705,7 +1755,7 @@ impl NtLayer {
                 tokens::open(self, process, access, attributes, handle_out)
             }
             NtRequest::QueryInformationToken { token, class, buffer, length, return_length } => {
-                tokens::query(self, token, class, buffer.addr(), length, return_length)
+                tokens::query(self, ctx, token, class, buffer.addr(), length, return_length)
             }
             NtRequest::QuerySystemInformation { class, buffer, length, return_length }
                 if class == nt_types::memory::SYSTEM_PROCESS_INFORMATION =>
@@ -1807,6 +1857,14 @@ impl NtLayer {
             NtRequest::OpenThreadToken { thread, access, open_as_self: _, attributes, handle_out } => {
                 tokens::open_thread(self, ctx, thread, access, attributes, handle_out)
             }
+            NtRequest::Token(r) => tokens::dispatch(self, ctx, r),
+            NtRequest::Debug(r) => {
+                return debug::dispatch(self, ctx, r).unwrap_or_else(|s| Handled::Reply(NtReply::Status(s)));
+            }
+            NtRequest::Base(r) => match threads::control::split(base::dispatch(self, ctx, r)) {
+                Ok(r) => r,
+                Err(op) => return Handled::Block(Blocking::Thread(op)),
+            },
             NtRequest::ImpersonateThread { server, client, level } => {
                 tokens::impersonate_thread(self, ctx, server, client, level)
             }
@@ -1859,6 +1917,12 @@ impl NtLayer {
             NtRequest::SetInformationProcess { process, class, data } => procinfo::set(self, process, class, &data)
                 .unwrap_or_else(|| info::set_process(self, process, class, &data)),
             NtRequest::OpenThread { handle_out, access, object, client_id } => {
+                if let (Some((pid, tid)), None) = (client_id, &object.name)
+                    && pid != self.process_id
+                    && let Some(h) = debug::open_thread(self, pid, tid, access, object.attributes, handle_out)
+                {
+                    return h;
+                }
                 threads::open(self, handle_out, access, &object, client_id)
             }
             NtRequest::QueryInformationThread { thread, class, buffer, length, return_length } => {
@@ -1944,6 +2008,15 @@ impl NtLayer {
             }
         };
         Handled::Reply(r.unwrap_or_else(NtReply::Status))
+    }
+
+    /// The process ends with `code`, not by a call of one of its threads
+    /// (D1326).
+    pub fn end_process(&mut self, code: u32) {
+        if self.exit_status.is_none() {
+            let ctx = CallCtx { pid: self.process_id as u32, tid: 0 };
+            let _ = self.terminate_process(&ctx, Handle::CURRENT_PROCESS, code);
+        }
     }
 
     fn terminate_process(&mut self, ctx: &CallCtx, process: Handle, exit_status: u32) -> Result<NtReply, NtStatus> {
@@ -2042,6 +2115,13 @@ impl NtLayer {
             self.registry.closing(k);
             registry::hivefile::closed(self, k);
         }
+        // The last handle of a base object may undo what was done with it
+        // (D1301).
+        if let Object::Base(o) = &e.object
+            && !self.handles.contains_base(o)
+        {
+            base::closing(self, o);
+        }
         // The last handle of a socket wakes the calls waiting on it with
         // WSAEINTR (D749 item 3).
         if let Object::Socket(s) = &e.object
@@ -2068,6 +2148,8 @@ impl NtLayer {
             }
             // A named pipe end stops serving at once (D284).
             named::closing(f);
+            // And a mailslot (D1301).
+            base::mailslot::closing(self, f);
             // A watched directory's waiting requests end with
             // STATUS_NOTIFY_CLEANUP (D297).
             dirnotify::closing(f);
@@ -2152,13 +2234,13 @@ impl NtLayer {
         self.ids.lock().unwrap_or_else(|p| p.into_inner()).home(id).ok_or(NtStatus::INVALID_PARAMETER)
     }
 
-    pub(crate) fn normalize(&self, object: &nt_abi::ObjectAttributes) -> Result<NtPath, NtStatus> {
+    pub(crate) fn normalize(&mut self, object: &nt_abi::ObjectAttributes) -> Result<NtPath, NtStatus> {
         let name = object.name.as_deref().map(vfs::utf16_name).transpose()?;
         if object.root == Handle::NULL {
             return match name {
                 None => Err(NtStatus::OBJECT_PATH_SYNTAX_BAD),
                 Some(n) if n.is_empty() => Err(NtStatus::OBJECT_NAME_INVALID),
-                Some(n) => vfs::normalize_absolute(&n),
+                Some(n) => self.normalize_name(&n),
             };
         }
         if object.root.is_pseudo() {
@@ -2214,7 +2296,24 @@ impl NtLayer {
         files::dispose(&f, nt_types::file::disposition_ex::DELETE)
     }
 
-    fn create_file(&mut self, _ctx: &CallCtx, cf: CreateFile) -> Result<NtReply, NtStatus> {
+    /// The open of a name that is no file's: a pipe, a mailslot or a port of
+    /// the prefix (D1412) by a DOS device name a program defined (D1304), else
+    /// the failure `s`.
+    fn create_defined(&mut self, ctx: &CallCtx, mut cf: CreateFile, s: NtStatus) -> Result<NtReply, NtStatus> {
+        let name = cf.object.name.as_deref().filter(|_| cf.object.root == Handle::NULL);
+        let name = name.and_then(|n| String::from_utf16(n).ok()).and_then(|n| self.defined_name(&n)).ok_or(s)?;
+        let name: Vec<u16> = name.encode_utf16().collect();
+        if named::absolute_pipe_name(&name).is_none()
+            && base::mailslot::absolute_name(&name).is_none()
+            && serial::named(&mut self.registry, &name).is_none()
+        {
+            return Err(s);
+        }
+        cf.object.name = Some(name);
+        self.create_file(ctx, cf)
+    }
+
+    fn create_file(&mut self, ctx: &CallCtx, cf: CreateFile) -> Result<NtReply, NtStatus> {
         use nt_types::file::{FILE_ATTRIBUTE_VALID_FLAGS, OBJ_VALID_ATTRIBUTES, share};
         let o = cf.options;
         let sync = o & (opt::FILE_SYNCHRONOUS_IO_ALERT | opt::FILE_SYNCHRONOUS_IO_NONALERT);
@@ -2243,6 +2342,19 @@ impl NtLayer {
         if access & acc::MAXIMUM_ALLOWED != 0 {
             access = (access & !acc::MAXIMUM_ALLOWED) | acc::FILE_ALL_ACCESS;
         }
+        // Only a file or directory of the drives keeps extended attributes
+        // (D1301).
+        let ea = if cf.ea.is_empty() { None } else { Some(base::ea::list(&cf.ea).map_err(|(s, _)| s)?) };
+        if ea.is_some() {
+            let object = &cf.object;
+            let name = object.name.as_deref().unwrap_or_default();
+            let pipe = named::absolute_pipe_name(name).is_some() || base::mailslot::absolute_name(name).is_some();
+            let under = object.root == Handle::NULL
+                || matches!(&self.handles.get(object.root)?.object, Object::File(f) if f.is_dir);
+            if pipe || !under {
+                return Err(NtStatus::EAS_NOT_SUPPORTED);
+            }
+        }
         let by_id = if o & opt::FILE_OPEN_BY_FILE_ID != 0 { Some(self.id_target(&cf)?) } else { None };
         // Relative to a pipe end or the pipe root (D282): the client end of
         // an anonymous pipe, or a named pipe (D284).
@@ -2260,6 +2372,14 @@ impl NtLayer {
             let name = name.to_vec();
             return named::open_client(self, &cf, &name, access);
         }
+        // The client end of a mailslot (D1301).
+        if by_id.is_none()
+            && cf.object.root == Handle::NULL
+            && let Some(name) = cf.object.name.as_deref().and_then(base::mailslot::absolute_name)
+        {
+            let name = name.to_vec();
+            return base::mailslot::open(self, &cf, &name, access);
+        }
         // A file reopened through its own handle (ReOpenFile, D833): its
         // current name, and the identity the new open must find there.
         // An open by file id (D1120) finds the file the same way.
@@ -2270,12 +2390,27 @@ impl NtLayer {
         };
         let (path, reopen) = match target {
             Some((path, id)) => (path, Some(id)),
-            None => (self.normalize(&cf.object)?, None),
+            None => match self.normalize(&cf.object) {
+                Ok(path) => (path, None),
+                Err(s) => {
+                    // A serial port the user gave the prefix (D1412).
+                    let name = cf.object.name.as_deref().filter(|_| cf.object.root == Handle::NULL);
+                    match name.and_then(|n| serial::named(&mut self.registry, n)) {
+                        Some(port) => (port, None),
+                        None => return self.create_defined(ctx, cf, s),
+                    }
+                }
+            },
         };
 
         let (object, information) = match path {
-            NtPath::NullDevice => (Object::NullDevice, nt_types::file::created::FILE_OPENED),
-            NtPath::NamedPipeRoot => (Object::NamedPipeRoot, nt_types::file::created::FILE_OPENED),
+            path if ea.is_some() && !matches!(path, NtPath::File { .. }) => return Err(NtStatus::EAS_NOT_SUPPORTED),
+            NtPath::NullDevice => {
+                (Object::NullDevice(crate::handles::DeviceFile::new()), nt_types::file::created::FILE_OPENED)
+            }
+            NtPath::NamedPipeRoot => {
+                (Object::NamedPipeRoot(crate::handles::DeviceFile::new()), nt_types::file::created::FILE_OPENED)
+            }
             // Every disposition opens it; Information is 0 (D575 item 2).
             NtPath::CngDevice => (cng::open(access, o)?, 0),
             // Any disposition and share mode (D651 item 2); Information 0,
@@ -2307,14 +2442,16 @@ impl NtLayer {
                 }
                 (Object::File(std::sync::Arc::new(object)), nt_types::file::created::FILE_OPENED)
             }
-            path => {
+            path => 'file: {
                 let mode = vfs::OpenMode {
                     disposition: cf.disposition,
                     directory: o & opt::FILE_DIRECTORY_FILE != 0,
                     non_directory: o & opt::FILE_NON_DIRECTORY_FILE != 0,
                     read: access & (acc::FILE_READ_DATA | acc::FILE_EXECUTE) != 0,
                     write: access & (acc::FILE_WRITE_DATA | acc::FILE_APPEND_DATA) != 0,
-                    keep_name: access & acc::DELETE != 0,
+                    // The file made is deleted again when its extended
+                    // attributes cannot be stored.
+                    keep_name: access & acc::DELETE != 0 || ea.is_some(),
                 };
                 // Every open of a file of the drives is in the prefix's share
                 // catalog, or fails (D293, D294 point 4).
@@ -2330,7 +2467,25 @@ impl NtLayer {
                 }
                 let (opened, meta, rec) = loop {
                     let linked = if link_only { self.vfs.open_link(&path, &mode)? } else { None };
-                    let opened = match linked.map_or_else(|| self.vfs.open(&path, &mode), Ok) {
+                    let mut may_open = |rdev| serial::may_open(&mut self.registry, rdev);
+                    let mut devices = vfs::Devices { may_open: &mut may_open, found: None };
+                    let opened = linked.map_or_else(|| self.vfs.open_or_device(&path, &mode, &mut devices), Ok);
+                    let device = devices.found;
+                    // A terminal that is nobody's is a serial port (D1305):
+                    // no file of the drives, so in no catalog.
+                    if let Some(device) = device {
+                        let (file, end) = serial::open(self, &device, mode.write)?;
+                        let mut object = FileObject::new(file, path, false, sync, None);
+                        object.opened_access = access;
+                        object.share_access = cf.share_access;
+                        object.serial = Some(end);
+                        if sync == 0 {
+                            object.signal = Some(self.file_signal()?);
+                        }
+                        let object = Object::File(std::sync::Arc::new(object));
+                        break 'file (object, nt_types::file::created::FILE_OPENED);
+                    }
+                    let opened = match opened {
                         // The name of a file whose delete is pending (D292 rule 5).
                         Err(NtStatus::OBJECT_NAME_COLLISION) => {
                             let Ok(m) = self.vfs.stat(&path) else { return Err(NtStatus::OBJECT_NAME_COLLISION) };
@@ -2407,6 +2562,21 @@ impl NtLayer {
                         let _ = sys::fs::set_sparse(std::os::fd::AsFd::as_fd(&opened.file), false);
                     }
                 }
+                if opened.information == nt_types::file::created::FILE_OPENED {
+                    if o & opt::FILE_NO_EA_KNOWLEDGE != 0 && base::ea::needs_knowledge(&opened.file) {
+                        return Err(NtStatus::ACCESS_DENIED);
+                    }
+                } else if let Err(s) = base::ea::made(&opened.file, opened.information, ea.as_deref()) {
+                    if opened.information == nt_types::file::created::FILE_CREATED
+                        && let Some(path) = opened.host.as_ref().and_then(crate::share::host_path)
+                    {
+                        let path = std::path::PathBuf::from(
+                            <std::ffi::OsString as std::os::unix::ffi::OsStringExt>::from_vec(path),
+                        );
+                        let _ = if opened.is_dir { std::fs::remove_dir(path) } else { std::fs::remove_file(path) };
+                    }
+                    return Err(s);
+                }
                 // A file this call made gets its read-only attribute now;
                 // the handle keeps the access it was opened with, as on
                 // Windows.
@@ -2427,7 +2597,8 @@ impl NtLayer {
                     | opt::FILE_SYNCHRONOUS_IO_NONALERT
                     | opt::FILE_DELETE_ON_CLOSE;
                 let io = self.io_locks.for_key((meta.dev(), meta.ino()));
-                let mut object = FileObject::new(opened.file, path, opened.is_dir, o & kept, opened.host);
+                let host = opened.host.filter(|_| ea.is_none() || access & acc::DELETE != 0);
+                let mut object = FileObject::new(opened.file, path, opened.is_dir, o & kept, host);
                 object.overlay = opened.overlay;
                 object.opened_access = access;
                 object.share_access = cf.share_access;
@@ -2515,6 +2686,7 @@ mod tests;
 
 pub mod accels;
 pub mod atoms;
+pub mod base;
 pub mod clipboard;
 pub mod cursors;
 pub mod dinput;
@@ -2527,6 +2699,7 @@ pub mod keys;
 pub mod menus;
 pub mod messages;
 pub mod mouse;
+pub mod mouse_trail;
 pub mod network;
 pub mod power;
 pub mod rawinput;

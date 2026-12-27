@@ -10,7 +10,7 @@ use crate::{call, call_e, ptr};
 use controls::icons::{DirHeader, FileEntry, GroupEntry};
 use nt_types::abi::Plain;
 use nt_types::window::{self as op, CaretRecord, cursor as c};
-use nt_types::{Ptr, SPtr};
+use nt_types::{Ptr, SPtr, winevent as we};
 
 const IMAGE_BITMAP: u32 = 0;
 const IMAGE_ICON: u32 = 1;
@@ -24,8 +24,9 @@ const RT_GROUP_CURSOR: u64 = 12;
 const RT_GROUP_ICON: u64 = 14;
 /// SM_CXICON and SM_CXCURSOR at 96 DPI.
 const DEFAULT_SIZE: i32 = 32;
+const ERROR_FILE_NOT_FOUND: u32 = 2;
 
-fn cur(selector: u64, args: &[u64]) -> u64 {
+pub(crate) fn cur(selector: u64, args: &[u64]) -> u64 {
     let mut v = [0u64; 8];
     v[0] = selector;
     v[1..1 + args.len()].copy_from_slice(args);
@@ -135,7 +136,12 @@ pub(crate) fn from_module(module: u64, name: u64, icon: bool, cx: i32, cy: i32) 
     }
     let size = k::SizeofResource(module, image);
     let bits = k::LockResource(k::LoadResource(module, image));
-    CreateIconFromResourceEx(nt_types::narrow(bits), size, u32::from(icon), 0x0003_0000, cx, cy, 0)
+    let h = CreateIconFromResourceEx(nt_types::narrow(bits), size, u32::from(icon), 0x0003_0000, cx, cy, 0);
+    if h != 0 {
+        // For GetIconInfoEx (D1314).
+        call_e(op::CURSOR, &[c::ORIGIN, h, 0, module, name]);
+    }
+    h
 }
 
 fn load(module: u64, name: u64, icon: bool, ansi: bool) -> u64 {
@@ -453,6 +459,22 @@ pub extern "system" fn LoadCursorFromFileW(path: Ptr) -> u64 {
     h
 }
 
+/// LoadCursorFromFileA: the name in the ANSI code page (D1314). A name below
+/// 0x10000 was a system cursor's number once; no file has it.
+#[unsafe(no_mangle)]
+pub extern "system" fn LoadCursorFromFileA(path: Ptr) -> u64 {
+    let path = nt_types::wide(path);
+    if path >> 16 == 0 {
+        ptr::set_last_error(ERROR_FILE_NOT_FOUND);
+        return 0;
+    }
+    let Some(w) = crate::proc::a_to_w(path) else {
+        ptr::set_last_error(8);
+        return 0;
+    };
+    LoadCursorFromFileW(nt_types::narrow(w.addr()))
+}
+
 /// CopyImage of an icon or cursor: a new object at the size asked (run r3
 /// icon-copyimage other, icon-info-copy16).
 #[unsafe(no_mangle)]
@@ -597,7 +619,8 @@ pub(crate) fn is_image(h: u64) -> bool {
 /// MessageBeep: no sound device is used; TRUE with ERROR_NOT_SUPPORTED, as
 /// Windows answers without one (D374, run r3 cur-wm-setcursor-error).
 #[unsafe(no_mangle)]
-pub extern "system" fn MessageBeep(_kind: u32) -> u32 {
+pub extern "system" fn MessageBeep(kind: u32) -> u32 {
+    crate::winevents::raise_child(we::event::SOUND, 0, we::objid::SOUND, kind as i32);
     ptr::set_last_error(50);
     1
 }
@@ -657,10 +680,11 @@ pub(crate) fn default_icon(hwnd: u64, which: u64, set: bool, value: u64) -> u64 
 
 // ------------------------------------------------------------ the caret
 
-/// GetCaretBlinkTime: 530 ms (run r3 caret-blink-time).
+/// GetCaretBlinkTime: 530 ms (run r3 caret-blink-time) until
+/// SetCaretBlinkTime; INFINITE for a caret that does not blink (Learn).
 #[unsafe(no_mangle)]
 pub extern "system" fn GetCaretBlinkTime() -> u32 {
-    530
+    crate::settings::caret_time()
 }
 
 const DSTINVERT: u64 = 0x0055_0009;
@@ -699,10 +723,17 @@ fn caret_timer(hwnd: u64, on: bool) {
         return;
     }
     if on {
-        call_e(op::SET_TIMER, &[hwnd, c::CARET_TIMER, u64::from(GetCaretBlinkTime()), 0]);
+        if GetCaretBlinkTime() != u32::MAX {
+            call_e(op::SET_TIMER, &[hwnd, c::CARET_TIMER, u64::from(GetCaretBlinkTime()), 0]);
+        }
     } else {
         call_e(op::KILL_TIMER, &[hwnd, c::CARET_TIMER]);
     }
+}
+
+/// A WinEvent about the caret of window `hwnd` (D1316).
+fn caret_event(event: u32, hwnd: u64) {
+    crate::winevents::raise(event, hwnd, we::objid::CARET);
 }
 
 /// CreateCaret: the previous caret is erased and goes; the new one starts
@@ -716,6 +747,7 @@ pub extern "system" fn CreateCaret(hwnd: SPtr, bitmap: SPtr, w: i32, h: i32) -> 
     if ok != 0 {
         caret_timer(old, false);
         caret_timer(hwnd, true);
+        caret_event(we::event::CREATE, hwnd);
     }
     ok
 }
@@ -726,6 +758,7 @@ pub extern "system" fn DestroyCaret() -> u32 {
     let ok = cur(c::CARET_DESTROY, &[]) as u32;
     if ok != 0 {
         caret_timer(hwnd, false);
+        caret_event(we::event::DESTROY, hwnd);
     }
     ok
 }
@@ -736,7 +769,8 @@ pub extern "system" fn ShowCaret(hwnd: SPtr) -> u32 {
     let hwnd = nt_types::wide_s(hwnd);
     let ok = cur(c::CARET_SHOW, &[hwnd, 1]) as u32;
     if ok != 0 {
-        caret_paint(CARET_DRAW, 0);
+        let on = caret_paint(CARET_DRAW, 0);
+        caret_event(we::event::SHOW, on);
     }
     ok
 }
@@ -747,7 +781,8 @@ pub extern "system" fn HideCaret(hwnd: SPtr) -> u32 {
     let hwnd = nt_types::wide_s(hwnd);
     let ok = cur(c::CARET_SHOW, &[hwnd, 0]) as u32;
     if ok != 0 {
-        caret_paint(CARET_ERASE, 0);
+        let on = caret_paint(CARET_ERASE, 0);
+        caret_event(we::event::HIDE, on);
     }
     ok
 }
@@ -758,7 +793,8 @@ pub extern "system" fn SetCaretPos(x: i32, y: i32) -> u32 {
     caret_paint(CARET_ERASE, 0);
     let ok = cur(c::CARET_SET_POS, &[x as i64 as u64, y as i64 as u64]) as u32;
     if ok != 0 {
-        caret_paint(CARET_DRAW, 0);
+        let on = caret_paint(CARET_DRAW, 0);
+        caret_event(we::event::LOCATION_CHANGE, on);
     }
     ok
 }

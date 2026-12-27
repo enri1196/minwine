@@ -5,12 +5,15 @@
 
 use crate::{Runtime, dispatch::lock, vm::Host};
 use gdi::blit::Coverage;
+use gdi::objects::dc::point;
+use gdi::objects::path::Path;
 use gdi::objects::text::state;
 use gdi::rect::Rect;
+use gdi::xform::round;
 use guest_mem::{GuestMemoryExt, GuestPtr};
 use nt_types::abi::LogFontW;
-use nt_types::window::gdi_text as sel;
-use text::{LogFont, Mask};
+use nt_types::window::{gdi_ext, gdi_text as sel};
+use text::{Curve, Figure, Layout, LogFont, MAX_PEN, Mask, Outline, TextMetrics};
 
 type R = std::result::Result<u64, u32>;
 
@@ -18,6 +21,7 @@ const BAD_POINTER: u32 = 998;
 const INVALID_HANDLE: u32 = 6;
 const INVALID_PARAMETER: u32 = 87;
 const NOT_SUPPORTED: u32 = 50;
+const NOT_ENOUGH_MEMORY: u32 = 8;
 const ETO_OPAQUE: u64 = 2;
 const ETO_CLIPPED: u64 = 4;
 const ETO_GLYPH_INDEX: u64 = 0x10;
@@ -29,8 +33,8 @@ const TA_VERTICAL: u32 = 24;
 /// The longest string measured or drawn at once.
 const MAX_UNITS: usize = 1 << 16;
 /// The largest font file AddFontResourceExW takes (larger: 0 fonts added).
-const MAX_FONT_FILE: u64 = 256 << 20;
-const FR_NOT_ENUM: u64 = 0x20;
+pub(crate) const MAX_FONT_FILE: u64 = 256 << 20;
+pub(crate) const FR_NOT_ENUM: u64 = 0x20;
 const GGI_MARK_NONEXISTING_GLYPHS: u64 = 1;
 const GDI_ERROR: u64 = 0xFFFF_FFFF;
 
@@ -38,6 +42,104 @@ const GDI_ERROR: u64 = 0xFFFF_FFFF;
 pub(crate) struct Drawn {
     pub cov: Mask,
     pub cell: Rect,
+    /// Its advance in logical units.
+    pub advance: i32,
+}
+
+/// A DC's font as its text is measured and drawn. The font's height, the
+/// DC's spacing and lpDx are logical: on a DC whose units are not pixels the
+/// font is realized as many times as high as a unit is (D1200).
+pub(crate) struct DeviceFont {
+    pub font: text::Font,
+    /// The cell's height in logical units.
+    pub height: i32,
+    /// The font's pixels in a logical unit along the text.
+    scale: f64,
+    /// How much wider the text is on the device than the font makes it, on
+    /// a DC in GM_ADVANCED whose units are longer along one axis.
+    stretch: f64,
+}
+
+/// `v` rounded, halves upwards (native run 51923981536, D1404): what a division
+/// makes a hair less than a half is one.
+fn halves_up(v: f64) -> i32 {
+    const HAIR: f64 = 1e-6;
+    round((v + 0.5 + HAIR).floor())
+}
+
+impl DeviceFont {
+    fn pixels(&self, logical: i64) -> i32 {
+        round(logical as f64 * self.scale)
+    }
+
+    pub fn logical(&self, pixels: f64) -> f64 {
+        pixels / self.scale
+    }
+
+    /// `pixels` in logical units, rounded.
+    pub fn units(&self, pixels: i32) -> i32 {
+        self.rounded(f64::from(pixels))
+    }
+
+    /// `pixels` in logical units, rounded.
+    pub fn rounded(&self, pixels: f64) -> i32 {
+        halves_up(self.logical(pixels))
+    }
+
+    /// `pixels` along the text on the device.
+    fn wide(&self, pixels: i32) -> i32 {
+        round(f64::from(pixels) * self.stretch)
+    }
+
+    /// lpDx's advances in the font's pixels, each from where the one before
+    /// ends once rounded.
+    fn advances(&self, dx: &[i32]) -> Vec<i32> {
+        let mut sum = 0i64;
+        let one = |&d: &i32| {
+            let from = self.pixels(sum);
+            sum += i64::from(d);
+            self.pixels(sum).saturating_sub(from)
+        };
+        dx.iter().map(one).collect()
+    }
+}
+
+/// The pieces that are drawn one by one at lpDx's advances, as (first unit,
+/// units, pen): a surrogate pair is drawn together, at its first unit's
+/// place. And where the pen ends. SetTextCharacterExtra's `extra` adds to each
+/// advance, whatever that makes of it (native run 51923981536, D1404).
+fn pieces(units: &[u16], dx: &[i32], extra: i32) -> (Vec<(usize, usize, i32)>, i32) {
+    let (mut out, mut pen, mut i) = (Vec::new(), 0i32, 0);
+    while i < units.len() {
+        let n = if (0xD800..0xDC00).contains(&units[i]) && i + 1 < units.len() { 2 } else { 1 };
+        out.push((i, n, pen));
+        let after = |pen: i32, &d: &i32| pen.saturating_add(d.saturating_add(extra)).clamp(-MAX_PEN, MAX_PEN);
+        pen = dx.iter().skip(i).take(n).fold(pen, after);
+        i += n;
+    }
+    (out, pen)
+}
+
+/// Under TA_UPDATECP text drawn moves the current position by its advance
+/// (Learn, SetTextAlign): to where the text ends, or where it begins under
+/// TA_RIGHT; under TA_CENTER it stays (both inferred, as Wine 11.23 does).
+fn text_moves(g: &mut gdi::objects::Gdi, hdc: u64, advance: i32) -> std::result::Result<(), u32> {
+    let align = g.text_state(hdc, state::TEXT_ALIGN, None)?;
+    let by = match align & TA_HORIZONTAL {
+        _ if align & TA_UPDATECP == 0 => return Ok(()),
+        2 => advance.saturating_neg(),
+        6 => return Ok(()),
+        _ => advance,
+    };
+    let (x, y) = g.get_dc_point(hdc, point::MOVE_TO)?;
+    g.move_to(hdc, x.saturating_add(by), y).map(drop)
+}
+
+/// The error of GetTextExtentPoint32 and GetCharWidth32 for a font that could
+/// not be had: without a DC ERROR_INVALID_PARAMETER (native run 51923981536,
+/// D1404).
+pub(crate) fn no_dc_for_widths(e: u32) -> u32 {
+    if e == INVALID_HANDLE { INVALID_PARAMETER } else { e }
 }
 
 impl<H: Host> Runtime<H> {
@@ -51,12 +153,50 @@ impl<H: Host> Runtime<H> {
         })
     }
 
-    fn dc_font(&self, hdc: u64) -> std::result::Result<text::Font, u32> {
+    pub(crate) fn dc_font(&self, hdc: u64) -> std::result::Result<text::Font, u32> {
         let lf = lock(&self.gdi).dc_logfont(hdc)?;
         self.realize(&lf)
     }
 
-    fn read_units(&self, at: u64, count: u64) -> std::result::Result<Vec<u16>, u32> {
+    /// The font of `hdc` for its mapping, with its spacing. Text in it is not
+    /// kerned: only DrawText's and GetCharacterPlacement's is (native run
+    /// 51923981536, D1404).
+    pub(crate) fn device_font(&self, hdc: u64) -> std::result::Result<DeviceFont, u32> {
+        let mut f = self.kerned_font(hdc)?;
+        f.font.kerned = false;
+        Ok(f)
+    }
+
+    /// As [`Runtime::device_font`], kerned when the face has such kerning.
+    fn kerned_font(&self, hdc: u64) -> std::result::Result<DeviceFont, u32> {
+        let (mut lf, (sx, sy, advanced), (extra, (more, breaks))) = {
+            let g = lock(&self.gdi);
+            (g.dc_logfont(hdc)?, g.dc_scales(hdc)?, g.text_spacing(hdc)?)
+        };
+        let mut font = self.realize(&lf)?;
+        // On the device the part above the baseline and the one below it are
+        // whole pixels each, though the size is not: 6 and 2 of a font 16
+        // units high at 0.4 (run 52106714478; the rule is inferred).
+        let part = |v: i32| round(f64::from(v) * sy);
+        let height = part(font.metrics.ascent).saturating_add(part(font.metrics.descent)).max(1);
+        if sy != 1.0 {
+            let h = if lf.height == 0 { font.metrics.height } else { lf.height };
+            let scaled = round(f64::from(h) * sy);
+            lf.height = if scaled == 0 { h.signum() } else { scaled };
+            font = self.realize(&lf)?;
+        }
+        // In GM_COMPATIBLE the glyphs keep the shape of their height, and how
+        // wide a logical unit is only measures them (run 52106714478 refutes
+        // widths that follow the unit).
+        let scale = if advanced { sy } else { sx };
+        let height = halves_up(f64::from(height) / sy);
+        let mut f = DeviceFont { font, height, scale, stretch: sx / scale };
+        f.font.spacing.extra = f.pixels(extra.into());
+        f.font.spacing.justify = (f.pixels(more.into()), breaks);
+        Ok(f)
+    }
+
+    pub(crate) fn read_units(&self, at: u64, count: u64) -> std::result::Result<Vec<u16>, u32> {
         let n = count as usize;
         if n > MAX_UNITS {
             return Err(INVALID_PARAMETER);
@@ -68,88 +208,130 @@ impl<H: Host> Runtime<H> {
         Ok(b.as_chunks::<2>().0.iter().map(|&c| u16::from_le_bytes(c)).collect())
     }
 
-    fn write_i32s(&self, at: u64, v: &[i32]) -> std::result::Result<(), u32> {
+    pub(crate) fn write_i32s(&self, at: u64, v: &[i32]) -> std::result::Result<(), u32> {
         let b: Vec<u8> = v.iter().flat_map(|x| x.to_le_bytes()).collect();
         self.mem.write(at, &b).map_err(|_| BAD_POINTER)
     }
 
     /// `units` laid out from its cell's top-left: by the font, or one unit
-    /// at a time at the advances `dx` gives (ExtTextOut's lpDx).
+    /// at a time at the advances `dx` gives (ExtTextOut's lpDx), to which the
+    /// DC's character extra adds, but not SetTextJustification's space
+    /// (inferred): how far the pen goes, and what the text covers.
     fn render(&self, f: &text::Font, units: &[u16], dx: Option<&[i32]>) -> (i32, Mask) {
         let mut e = lock(&self.fonts);
         let Some(dx) = dx else {
             let (l, m) = e.render(f, units);
-            return (l.width, m);
+            return (l.drawn, m);
         };
         let mut mask = Mask::default();
-        let mut pen = 0;
-        let mut i = 0;
-        while i < units.len() {
-            // A surrogate pair is drawn together, at the first unit's place.
-            let n = if (0xD800..0xDC00).contains(&units[i]) && i + 1 < units.len() { 2 } else { 1 };
-            let (_, m) = e.render(f, &units[i..i + n]);
-            mask.merge(&m, pen, 0);
-            for k in 0..n {
-                pen += dx.get(i + k).copied().unwrap_or(0);
-            }
-            i += n;
+        let (pieces, width) = pieces(units, dx, f.spacing.extra);
+        for (i, n, pen) in pieces {
+            mask.merge(&e.render(f, &units[i..i + n]).1, pen, 0);
         }
-        (pen, mask)
+        (width, mask)
     }
 
-    /// Lay `units` out in `hdc`'s font at (`x`, `y`) of the device by the
-    /// DC's text alignment. The font's height and `dx` are logical: on a
-    /// DC whose units are not pixels the font is realized as many times as
-    /// high as a unit is, and what it draws is stretched when a unit is
-    /// longer along the other axis (D1200).
-    pub(crate) fn place_text(
-        &self,
-        hdc: u64,
-        x: i32,
-        y: i32,
-        units: &[u16],
-        dx: Option<&[i32]>,
-    ) -> std::result::Result<Drawn, u32> {
-        let align = lock(&self.gdi).text_state(hdc, state::TEXT_ALIGN, None)?;
-        let (sx, sy) = lock(&self.gdi).dc_scales(hdc)?;
-        let mut f = self.dc_font(hdc)?;
-        let (width, cov) = if (sx, sy) == (1.0, 1.0) {
-            self.render(&f, units, dx)
-        } else {
-            let mut lf = lock(&self.gdi).dc_logfont(hdc)?;
-            let height = if lf.height == 0 { f.metrics.height } else { lf.height };
-            let scaled = gdi::xform::round(f64::from(height) * sy);
-            lf.height = if scaled == 0 { height.signum() } else { scaled };
-            f = self.realize(&lf)?;
-            let dx: Option<Vec<i32>> = dx.map(|dx| {
-                let at = |sum: i64| gdi::xform::round(sum as f64 * sy);
-                let mut sum = 0i64;
-                dx.iter()
-                    .map(|&d| {
-                        let from = at(sum);
-                        sum += i64::from(d);
-                        at(sum) - from
-                    })
-                    .collect()
-            });
-            let (width, cov) = self.render(&f, units, dx.as_deref());
-            if sx == sy { (width, cov) } else { (gdi::xform::round(f64::from(width) * sx / sy), cov.stretch(sx / sy)) }
+    /// As [`Runtime::render`], the outlines.
+    fn outline(&self, f: &text::Font, units: &[u16], dx: Option<&[i32]>) -> (i32, Outline) {
+        let mut e = lock(&self.fonts);
+        let Some(dx) = dx else {
+            let (l, o) = e.outline(f, units);
+            return (l.drawn, o);
         };
-        let m = f.metrics;
+        let mut all = Outline::default();
+        let (pieces, width) = pieces(units, dx, f.spacing.extra);
+        for (i, n, pen) in pieces {
+            let o = e.outline(f, &units[i..i + n]).1;
+            let by = |f: &Figure| f.placed(1.0, f64::from(pen), 0.0);
+            all.glyphs.extend(o.glyphs.iter().map(by));
+            all.lines.extend(o.lines.iter().map(by));
+        }
+        (width, all)
+    }
+
+    /// The cell of text `width` device pixels wide at (`x`, `y`) of the
+    /// device, by the DC's text alignment.
+    fn text_cell(&self, hdc: u64, (x, y): (i32, i32), width: i32, m: &TextMetrics) -> std::result::Result<Rect, u32> {
+        let align = lock(&self.gdi).text_state(hdc, state::TEXT_ALIGN, None)?;
         let left = match align & TA_HORIZONTAL {
-            2 => x - width,
-            6 => x - width / 2,
+            2 => x.saturating_sub(width),
+            6 => x.saturating_sub(width / 2),
             _ => x,
         };
         let top = match align & TA_VERTICAL {
-            8 => y - m.height,
-            24 => y - m.ascent,
+            8 => y.saturating_sub(m.height),
+            24 => y.saturating_sub(m.ascent),
             _ => y,
         };
-        if align & TA_UPDATECP != 0 {
-            self.restriction("text-updatecp", "absent", "TA_UPDATECP is ignored: text is drawn at the given point");
+        Ok(Rect::new(left, top, left.saturating_add(width), top.saturating_add(m.height)))
+    }
+
+    /// Lay `units` out in `hdc`'s font at `at` of the device. What the font
+    /// draws is stretched when a unit is longer along one axis (D1200).
+    pub(crate) fn place_text(
+        &self,
+        hdc: u64,
+        at: (i32, i32),
+        units: &[u16],
+        dx: Option<&[i32]>,
+        kerned: bool,
+    ) -> std::result::Result<Drawn, u32> {
+        let f = if kerned { self.kerned_font(hdc)? } else { self.device_font(hdc)? };
+        if f.font.size > text::MAX_DRAWN {
+            self.restriction("font-size", "partial", "text in a font this large is not drawn: ERROR_NOT_ENOUGH_MEMORY");
+            return Err(NOT_ENOUGH_MEMORY);
         }
-        Ok(Drawn { cov, cell: Rect::new(left, top, left + width, top + m.height) })
+        let dx = dx.map(|dx| f.advances(dx));
+        let (width, cov) = self.render(&f.font, units, dx.as_deref());
+        let cov = if f.stretch == 1.0 { cov } else { cov.stretch(f.stretch) };
+        let cell = self.text_cell(hdc, at, f.wide(width), &f.font.metrics)?;
+        Ok(Drawn { cov, cell, advance: f.units(width) })
+    }
+
+    /// Text in an open path (Learn, BeginPath and TextOut), as native run
+    /// 51923981536 has it (D1404): a rectangle, `opaque` or, in the background
+    /// mode OPAQUE, that of the text's cell; the outlines of the glyphs; the
+    /// underline and the strikeout as rectangles.
+    fn text_to_path(
+        &self,
+        hdc: u64,
+        at: (i32, i32),
+        units: &[u16],
+        dx: Option<&[i32]>,
+        opaque: Option<Rect>,
+        kerned: bool,
+    ) -> R {
+        let mut path = Path::default();
+        let mut add = |figure: Figure| {
+            path.move_to(figure.start);
+            for c in figure.curves {
+                match c {
+                    Curve::Line(p) => path.line_to(p),
+                    Curve::Bezier(a, b, p) => path.curve_to(a, b, p),
+                }
+            }
+            path.close();
+        };
+        if let Some(r) = opaque {
+            add(Figure::rect(r.left, r.top, r.right, r.bottom));
+        }
+        let mut advance = 0;
+        if !units.is_empty() {
+            let f = if kerned { self.kerned_font(hdc)? } else { self.device_font(hdc)? };
+            let dx = dx.map(|dx| f.advances(dx));
+            let (width, o) = self.outline(&f.font, units, dx.as_deref());
+            let cell = self.text_cell(hdc, at, f.wide(width), &f.font.metrics)?;
+            if opaque.is_none() && lock(&self.gdi).text_state(hdc, state::BK_MODE, None)? == 2 {
+                add(Figure::rect(cell.left, cell.top, cell.right, cell.bottom));
+            }
+            let placed = |figure: &Figure| figure.placed(f.stretch, cell.left.into(), cell.top.into());
+            o.glyphs.iter().chain(&o.lines).map(placed).for_each(&mut add);
+            advance = f.units(width);
+        }
+        let mut g = lock(&self.gdi);
+        let done = g.to_path(hdc, &path, false)?;
+        text_moves(&mut g, hdc, advance)?;
+        Ok(done.into())
     }
 
     /// Draw `units` in `font`, not the DC's own, with the cell's top left at
@@ -173,7 +355,9 @@ impl<H: Host> Runtime<H> {
 
     /// ExtTextOutW: the rectangle filled under ETO_OPAQUE, the cell's
     /// background under OPAQUE mode, the glyphs in the text colour, all
-    /// within the rectangle under ETO_CLIPPED.
+    /// within the rectangle under ETO_CLIPPED. In an open path ETO_OPAQUE's
+    /// rectangle and the text are recorded, but no text that would be clipped
+    /// (native run 51923981536, D1404).
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn ext_text_out(
         &self,
@@ -185,19 +369,33 @@ impl<H: Host> Runtime<H> {
         units: &[u16],
         dx: Option<&[i32]>,
     ) -> R {
-        if !lock(&self.gdi).is_dc(hdc) {
-            return Err(INVALID_HANDLE);
-        }
+        let Some(in_path) = lock(&self.gdi).in_path(hdc) else { return Err(INVALID_HANDLE) };
         if options & ETO_GLYPH_INDEX != 0 {
             return Err(NOT_SUPPORTED);
         }
-        // The point and the rectangle are logical (D438).
-        let (x, y) = lock(&self.gdi).to_device(hdc, x, y)?;
+        // The point and the rectangle are logical (D438); under TA_UPDATECP
+        // the point is the current position (Learn, SetTextAlign).
+        let at = {
+            let mut g = lock(&self.gdi);
+            let own = g.text_state(hdc, state::TEXT_ALIGN, None)? & TA_UPDATECP != 0;
+            let (x, y) = if own { g.get_dc_point(hdc, point::MOVE_TO)? } else { (x, y) };
+            g.to_device(hdc, x, y)?
+        };
+        let kerned = options & sel::KERNED != 0;
         let rect = match rect {
             Some(r) => Some(lock(&self.gdi).rect_to_device(hdc, r)?),
             None => None,
         };
         let clip = rect.filter(|_| options & ETO_CLIPPED != 0);
+        if in_path {
+            let units = if clip.is_some() { &[] } else { units };
+            let opaque = rect.filter(|_| options & ETO_OPAQUE != 0);
+            return if units.is_empty() && opaque.is_none() {
+                Ok(1)
+            } else {
+                self.text_to_path(hdc, at, units, dx, opaque, kerned)
+            };
+        }
         let f = self.rt_frames();
         let mem = &*self.mem;
         let empty = Coverage { left: 0, top: 0, width: 0, height: 0, alpha: &[] };
@@ -207,22 +405,48 @@ impl<H: Host> Runtime<H> {
         if units.is_empty() {
             return Ok(1);
         }
-        let d = self.place_text(hdc, x, y, units, dx)?;
+        let d = self.place_text(hdc, at, units, dx, kerned)?;
         let mut g = lock(&self.gdi);
         let opaque = (g.text_state(hdc, state::BK_MODE, None)? == 2).then_some(d.cell);
         let cov = Coverage {
-            left: d.cell.left + d.cov.left,
-            top: d.cell.top + d.cov.top,
+            left: d.cell.left.saturating_add(d.cov.left),
+            top: d.cell.top.saturating_add(d.cov.top),
             width: d.cov.width,
             height: d.cov.height,
             alpha: &d.cov.alpha,
         };
         g.draw_text(hdc, mem, &f, &cov, opaque, clip)?;
+        text_moves(&mut g, hdc, d.advance)?;
+        Ok(1)
+    }
+
+    /// GetTextExtentExPoint's answers for `l`: how many characters end
+    /// within `max` (not negative) at `fit`, their ends at `dx` (all without
+    /// `fit`), the size of the text at `size`, 0 by 0 for none; each when it is
+    /// not NULL. (Native run 51923981536, D1404.)
+    pub(crate) fn write_extents(&self, f: &DeviceFont, l: &Layout, [max, fit, dx, size]: [u64; 4]) -> R {
+        let max = max as i64 as i32;
+        let ends = || l.extents.iter().map(|&e| f.units(e));
+        let mut fits = l.extents.len();
+        if fit != 0 && max >= 0 {
+            fits = ends().take_while(|&e| e <= max).count();
+            self.write_i32s(fit, &[fits as i32])?;
+        }
+        if dx != 0 && fits != 0 {
+            self.write_i32s(dx, &ends().take(fits).collect::<Vec<_>>())?;
+        }
+        if size != 0 {
+            let height = if l.extents.is_empty() { 0 } else { f.height };
+            self.write_i32s(size, &[f.units(l.width), height])?;
+        }
         Ok(1)
     }
 
     pub(crate) fn text_op(&self, a: [u64; 12]) -> R {
         let hdc = a[1];
+        if a[0] >= gdi_ext::text::CHAR_WIDTHS {
+            return self.text_ext_op(a);
+        }
         match a[0] {
             sel::CREATE_FONT => {
                 let lf = self.mem.read_pod(GuestPtr::<LogFontW>::new(a[1])).map_err(|_| BAD_POINTER)?;
@@ -242,24 +466,11 @@ impl<H: Host> Runtime<H> {
                 Ok(1)
             }
             sel::EXTENT => {
-                if !lock(&self.gdi).is_dc(hdc) {
-                    return Err(INVALID_HANDLE);
-                }
+                let f = if a[8] != 0 { self.kerned_font(hdc) } else { self.device_font(hdc) };
+                let f = f.map_err(no_dc_for_widths)?;
                 let units = self.read_units(a[2], a[3])?;
-                let f = self.dc_font(hdc)?;
-                let l = lock(&self.fonts).layout(&f, &units);
-                let (max, fit, dx, size) = (a[4] as i64 as i32, a[5], a[6], a[7]);
-                if fit != 0 && max >= 0 {
-                    let n = l.extents.iter().take_while(|&&e| e <= max).count() as i32;
-                    self.write_i32s(fit, &[n])?;
-                }
-                if dx != 0 && !l.extents.is_empty() {
-                    self.write_i32s(dx, &l.extents)?;
-                }
-                if size != 0 {
-                    self.write_i32s(size, &[l.width, f.metrics.height])?;
-                }
-                Ok(1)
+                let l = lock(&self.fonts).layout(&f.font, &units);
+                self.write_extents(&f, &l, [a[4], a[5], a[6], a[7]])
             }
             sel::OUT => {
                 let (x, y, options) = (a[2] as i64 as i32, a[3] as i64 as i32, a[4]);

@@ -1,4 +1,5 @@
-//! `WSARecv`, `WSASend` and `WSAGetOverlappedResult` (D914).
+//! `WSARecv`, `WSASend` and `WSAGetOverlappedResult` (D914), and with an
+//! address `WSARecvFrom`, `WSASendTo` and `WSASendMsg` (D1325).
 //!
 //! The buffer arrays are read here (`winsock::overlapped`); the data moves
 //! through the same `MinwineSocket` receive and send as `recv` and `send`.
@@ -18,8 +19,8 @@ use nt_types::{Ptr, SPtr};
 
 use guest_common::field;
 use guest_common::handles::Table;
-use nt_types::abi::{Overlapped, WsaBuf};
-use nt_types::socket::{self as ns, MAX_TRANSFER, kind, msg, op, ready};
+use nt_types::abi::{Overlapped, WsaBuf, WsaMsg};
+use nt_types::socket::{self as ns, Addr, MAX_TRANSFER, family, kind, msg, op, ready};
 use winsock::error::*;
 use winsock::overlapped::{self as ov, STATUS_PENDING};
 
@@ -52,6 +53,12 @@ struct Op {
     thread: u64,
     /// The completion routine's `dwError`.
     error: u32,
+    /// A send's destination.
+    to: Option<Addr>,
+    /// Where a receive's sender goes: `lpFrom` (0: nowhere) and `lpFromlen`.
+    from: (u64, u64),
+    /// The sender the host gave, as an [`Addr`]'s bytes.
+    sender: [u8; Addr::SIZE],
 }
 
 impl Drop for Op {
@@ -136,7 +143,8 @@ fn attempt(o: &mut Op, dontwait: bool) -> Step {
         let waitall = dontwait && o.flags & msg::WAITALL != 0 && !o.datagram && o.flags & msg::PEEK == 0;
         loop {
             let want = len - o.done;
-            let hdr = ns::RecvHeader { flags: o.flags | extra, len: want as u32, addr_out: 0 };
+            let addr_out = if o.from.0 == 0 { 0 } else { ptr::buf_addr_mut(&mut o.sender) };
+            let hdr = ns::RecvHeader { flags: o.flags | extra, len: want as u32, addr_out };
             let mut got = 0u32;
             let out = if want == 0 { 0 } else { ptr::buf_addr_mut(&mut o.data[o.done..]) };
             let r = check(gate(o.s, op::RECV, &hdr.encode(), out, want as u32, ptr::addr_of(&mut got)));
@@ -164,7 +172,7 @@ fn attempt(o: &mut Op, dontwait: bool) -> Step {
             }
         }
     }
-    let header = ns::SendHeader { flags: o.flags | extra, to: None }.encode();
+    let header = ns::SendHeader { flags: o.flags | extra, to: o.to }.encode();
     let chunk = MAX_TRANSFER as usize - header.len();
     let total = o.data.len();
     let mut v: Vec<u8, ProcessHeap> = Vec::new_in(ProcessHeap::new());
@@ -193,10 +201,17 @@ fn attempt(o: &mut Op, dontwait: bool) -> Step {
     }
 }
 
-/// A receive's bytes spread over its buffers.
+/// A receive's bytes spread over its buffers, and its sender. The room for
+/// the sender was checked at the call.
 fn scatter(o: &Op) {
     if !o.recv {
         return;
+    }
+    if o.from.0 != 0
+        && let Some(a) = Addr::decode(&o.sender)
+        && a.family != family::UNSPEC
+    {
+        let _ = crate::sock::sockaddr_out(&a, o.from.0, o.from.1);
     }
     let mut lens: Vec<u32, ProcessHeap> = Vec::new_in(ProcessHeap::new());
     if lens.try_reserve_exact(o.bufs.len()).is_err() {
@@ -373,6 +388,9 @@ fn new_op(s: u64, recv: bool, flags: u32, bufs: u64, n: u32, ovl: u64, routine: 
         routine: if ovl != 0 { routine } else { 0 },
         thread: 0,
         error: 0,
+        to: None,
+        from: (0, 0),
+        sender: [0; Addr::SIZE],
     })
 }
 
@@ -412,6 +430,106 @@ pub extern "system" fn WSASend(s: SPtr, bufs: Ptr, n: u32, sent: Ptr, flags: u32
         }
         let f = ov::send_flags(flags as i32)?;
         run(new_op(s, false, f, bufs, n, ovl, routine)?, sent, 0)
+    }))
+}
+
+/// `int WSARecvFrom(SOCKET s, LPWSABUF lpBuffers, DWORD dwBufferCount, LPDWORD
+/// lpNumberOfBytesRecvd, LPDWORD lpFlags, struct sockaddr *lpFrom, LPINT
+/// lpFromlen, LPWSAOVERLAPPED lpOverlapped, LPWSAOVERLAPPED_COMPLETION_ROUTINE
+/// lpCompletionRoutine)`: `WSARecv` with the sender, written when the
+/// receive completes and not for a stream socket (Learn).
+#[allow(clippy::too_many_arguments)]
+pub extern "system" fn WSARecvFrom(
+    s: SPtr,
+    bufs: Ptr,
+    n: u32,
+    recvd: Ptr,
+    flags: Ptr,
+    from: Ptr,
+    fromlen: Ptr,
+    ovl: Ptr,
+    routine: Ptr,
+) -> i32 {
+    let s = nt_types::wide_s(s);
+    let (recvd, flags, ovl) = (nt_types::wide(recvd), nt_types::wide(flags), nt_types::wide(ovl));
+    let (from, fromlen) = (nt_types::wide(from), nt_types::wide(fromlen));
+    int(started().and_then(|()| {
+        if flags == 0 || (ovl == 0 && recvd == 0) {
+            return Err(WSAEFAULT);
+        }
+        let f = ov::recv_flags(ptr::read_u32(flags) as i32)?;
+        let mut o = new_op(s, true, f, nt_types::wide(bufs), n, ovl, nt_types::wide(routine))?;
+        if from != 0 && o.datagram {
+            crate::sock::room_for(crate::sock::info(s)?.family, fromlen)?;
+            o.from = (from, fromlen);
+        }
+        run(o, recvd, flags)
+    }))
+}
+
+/// `WSASendTo`'s and `WSASendMsg`'s work: a stream socket ignores the
+/// destination (Learn, `WSASendTo`).
+#[allow(clippy::too_many_arguments)]
+fn send_to(s: u64, bufs: u64, n: u32, sent: u64, f: u32, to: (u64, i32), ovl: u64, routine: u64) -> R<i32> {
+    if ovl == 0 && sent == 0 {
+        return Err(WSAEFAULT);
+    }
+    let mut o = new_op(s, false, f, bufs, n, ovl, routine)?;
+    if to.0 != 0 && o.datagram {
+        o.to = Some(crate::sock::sockaddr_in(to.0, to.1)?);
+    }
+    run(o, sent, 0)
+}
+
+/// `int WSASendTo(SOCKET s, LPWSABUF lpBuffers, DWORD dwBufferCount, LPDWORD
+/// lpNumberOfBytesSent, DWORD dwFlags, const struct sockaddr *lpTo, int
+/// iTolen, LPWSAOVERLAPPED lpOverlapped, LPWSAOVERLAPPED_COMPLETION_ROUTINE
+/// lpCompletionRoutine)`.
+#[allow(clippy::too_many_arguments)]
+pub extern "system" fn WSASendTo(
+    s: SPtr,
+    bufs: Ptr,
+    n: u32,
+    sent: Ptr,
+    flags: u32,
+    to: Ptr,
+    tolen: i32,
+    ovl: Ptr,
+    routine: Ptr,
+) -> i32 {
+    let (s, bufs, sent) = (nt_types::wide_s(s), nt_types::wide(bufs), nt_types::wide(sent));
+    let (to, ovl, routine) = (nt_types::wide(to), nt_types::wide(ovl), nt_types::wide(routine));
+    int(started().and_then(|()| {
+        let f = ov::send_flags(flags as i32)?;
+        send_to(s, bufs, n, sent, f, (to, tolen), ovl, routine)
+    }))
+}
+
+/// `int WSASendMsg(SOCKET Handle, LPWSAMSG lpMsg, DWORD dwFlags, LPDWORD
+/// lpNumberOfBytesSent, LPWSAOVERLAPPED lpOverlapped,
+/// LPWSAOVERLAPPED_COMPLETION_ROUTINE lpCompletionRoutine)`: `WSASendTo` with
+/// the arguments in a `WSAMSG`. Control data (a source address, ...) cannot
+/// be passed on: `WSAEOPNOTSUPP` (inferred) rather than a send without it.
+/// The structure's own flags are not looked at: only `dwFlags` is documented
+/// for a send.
+pub extern "system" fn WSASendMsg(s: SPtr, message: Ptr, flags: u32, sent: Ptr, ovl: Ptr, routine: Ptr) -> i32 {
+    let (s, message, sent) = (nt_types::wide_s(s), nt_types::wide(message), nt_types::wide(sent));
+    let (ovl, routine) = (nt_types::wide(ovl), nt_types::wide(routine));
+    int(started().and_then(|()| {
+        if message == 0 {
+            return Err(WSAEFAULT);
+        }
+        let m = GuestPtr::<WsaMsg>::new(message).read();
+        if (m.name == 0 && m.namelen != 0) || (m.control.buf == 0 && m.control.len != 0) {
+            return Err(WSAEFAULT);
+        }
+        let f = ov::message_flags(flags as i32)?;
+        crate::sock::info(s)?;
+        if m.control.len != 0 {
+            return Err(WSAEOPNOTSUPP);
+        }
+        let to = (nt_types::wide(m.name), m.namelen);
+        send_to(s, nt_types::wide(m.buffers), m.buffer_count, sent, f, to, ovl, routine)
     }))
 }
 

@@ -18,11 +18,8 @@ use crate::ptr::{self, GuestPtr, GuestSlice, write_u32};
 use nt_types::{Ptr, SPtr};
 
 nt_types::abi_struct! {
-    // Before: `rec::NEXT` 0, `METHOD` 8, `STUB` 16, `ARGS` 24 (8 words),
-    // `RESULT` 88, `DONE` 104, `CALLER` 112, `STATE` 116, `APT` 120, `OBJREF`
-    // 128 and `SIZE` 208.
-    #[layout(size = 208, no_padding)]
-    /// A call record: a zeroed 208-byte process-heap block that crosses
+    #[layout(size = 224, no_padding)]
+    /// A call record: a zeroed 224-byte process-heap block that crosses
     /// threads. The caller fills it and posts it; the target apartment's
     /// thread runs it, writes `result` (and `objref`), then stores `state`
     /// (atomically) and signals `done`, after which the caller reads it. It is
@@ -47,7 +44,12 @@ nt_types::abi_struct! {
         pub apt: u64 = 120,
         /// Marshal data returned by the call (`com::objref::SIZE` bytes).
         pub objref: [u8; 68] = 128,
-        pub _pad1: [u8; 12] = 196,
+        /// The `SERVERCALL` answer of a message filter that did not let the
+        /// call in, 0 for none.
+        pub rejected: u32 = 196,
+        pub _pad1: u64 = 200,
+        /// The caller's logical thread.
+        pub logical: [u64; 2] = 208,
     }
 }
 const _: () = assert!(com::objref::SIZE == 68);
@@ -99,10 +101,15 @@ fn complete(r: u64, result: u32) {
 
 /// Run a record on this thread (its target apartment's).
 pub fn run(r: u64) {
-    let saved = base::ts_get(ts::caller);
-    base::ts_set(ts::caller, field!(rec(r), CallRecord.caller).read());
-    let result = crate::marshal::dispatch(r);
-    base::ts_set(ts::caller, saved);
+    let result = match crate::context::rejected(r) {
+        Some(result) => result,
+        None => {
+            let saved = crate::context::enter(r);
+            let result = crate::marshal::dispatch(r);
+            crate::context::leave(saved);
+            result
+        }
+    };
     complete(r, result);
 }
 
@@ -251,7 +258,8 @@ pub fn wait_reply(r: u64) -> u32 {
 
 /// Make a synchronous call: post `r` (its method and arguments set) to
 /// apartment `a`, wait, and return the result; the record stays the
-/// caller's, to read.
+/// caller's, to read. A call that a message filter of the apartment does
+/// not let in is made again as long as the caller's own filter says so.
 pub fn call(a: usize, record: &HeapBlock) -> u32 {
     let r = record.addr();
     let done = k::CreateEventW(0, 1, 0, 0);
@@ -264,8 +272,26 @@ pub fn call(a: usize, record: &HeapBlock) -> u32 {
         _ => 0,
     };
     field!(rec(r), CallRecord.caller).write(caller);
-    post(a, r);
-    let result = wait_reply(r);
+    field!(rec(r), CallRecord.logical).write(crate::context::logical_id());
+    let started = k::GetTickCount64();
+    let result = loop {
+        post(a, r);
+        base::ts_set(ts::waiting, base::ts_get(ts::waiting) + 1);
+        let result = wait_reply(r);
+        base::ts_set(ts::waiting, base::ts_get(ts::waiting) - 1);
+        let why = field!(rec(r), CallRecord.rejected).read();
+        if why == 0 {
+            break result;
+        }
+        let Some(wait) = crate::context::retry(a, why, started) else { break result };
+        let until = k::GetTickCount64() + u64::from(wait);
+        while let Some(left) = until.checked_sub(k::GetTickCount64()).filter(|n| *n != 0) {
+            serve(left as u32);
+        }
+        field!(rec(r), CallRecord.rejected).write(0);
+        k::ResetEvent(done);
+        ptr::store_u32(field!(rec(r), CallRecord.state).addr(), 0);
+    };
     k::CloseHandle(done);
     result
 }

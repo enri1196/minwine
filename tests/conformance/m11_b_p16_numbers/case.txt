@@ -1,0 +1,6 @@
+# M11, D1322, D1323: msvcrt's numbers from text and text from integers
+# (tests/guest-progs/m11_b_p16_numbers.c).
+exe = m11_b_p16_numbers.exe
+since = M11
+timeout-seconds = 60
+profiles = no-display

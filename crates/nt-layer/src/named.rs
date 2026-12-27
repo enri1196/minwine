@@ -128,7 +128,7 @@ const LISTENING: u32 = 1;
 const CONNECTED: u32 = 2;
 const DISCONNECTED: u32 = 3;
 
-fn host(e: &std::io::Error) -> NtStatus {
+pub(crate) fn host(e: &std::io::Error) -> NtStatus {
     match e.raw_os_error() {
         Some(23 | 24) => NtStatus::TOO_MANY_OPENED_FILES,
         Some(13 | 1 | 30) => NtStatus::ACCESS_DENIED,
@@ -815,7 +815,7 @@ pub fn key(name: &[u16]) -> String {
     format!("{h:032x}")
 }
 
-fn starts_with_fold(name: &[u16], prefix: &str) -> bool {
+pub(crate) fn starts_with_fold(name: &[u16], prefix: &str) -> bool {
     name.len() >= prefix.len()
         && name.iter().zip(prefix.encode_utf16()).all(|(&a, b)| rtl::case::upcase(a) == rtl::case::upcase(b))
 }
@@ -1111,6 +1111,24 @@ pub(crate) fn blocking_listen(f: &FileObject) -> Result<(NtStatus, u64), NtStatu
         }
         let _ = sys::socket::readable(&f.file, Some(100));
     }
+}
+
+/// May the server end `f` impersonate its client (`FSCTL_PIPE_IMPERSONATE`,
+/// D1281)? The documented rules are that only the server end may, and that
+/// something must have been read from the client first
+/// (`ERROR_CANNOT_IMPERSONATE`'s text), which an instance without a client is
+/// refused with too (run 51923981536, D1401). That of a disconnected one is
+/// inferred.
+pub(crate) fn may_impersonate(f: &FileObject) -> Result<(), NtStatus> {
+    let ne = named_of(f).ok_or(NtStatus::ILLEGAL_FUNCTION)?;
+    match ne.settle(f) {
+        None => return Err(NtStatus::ILLEGAL_FUNCTION),
+        Some(ServerState::Disconnected) => return Err(NtStatus::PIPE_DISCONNECTED),
+        Some(ServerState::Listening) => return Err(NtStatus::CANNOT_IMPERSONATE),
+        Some(ServerState::Connected | ServerState::Closed) => {}
+    }
+    let read = ne.flow().is_some_and(|fl| fl.consumed(ne.read_dir()) != 0);
+    if read { Ok(()) } else { Err(NtStatus::CANNOT_IMPERSONATE) }
 }
 
 /// `FSCTL_PIPE_DISCONNECT` (observed, D284).
@@ -1911,8 +1929,8 @@ pub(crate) fn prepare_wait(
         return Err(NtStatus::OBJECT_TYPE_MISMATCH);
     }
     match &b.handles.get(h)?.object {
-        Object::NamedPipeRoot => {}
-        Object::File(_) | Object::StdStream(_) | Object::NullDevice | Object::CngDevice(_) | Object::Console(_) => {
+        Object::NamedPipeRoot(_) => {}
+        Object::File(_) | Object::StdStream(_) | Object::NullDevice(_) | Object::CngDevice(_) | Object::Console(_) => {
             return Err(NtStatus::INVALID_PARAMETER);
         }
         _ => return Err(NtStatus::OBJECT_TYPE_MISMATCH),

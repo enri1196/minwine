@@ -29,6 +29,9 @@ impl Runtime for Ucrt {
     fn terminate() -> ! {
         crate::exit::terminate()
     }
+    fn se_translator() -> u64 {
+        crate::cxxstate::se_translator()
+    }
     #[cfg(target_arch = "x86")]
     fn rtl_unwind(frame: u32, record: u32) {
         imports::RtlUnwind(frame.into(), 0, record.into(), 0)

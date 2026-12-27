@@ -19,7 +19,7 @@ use core::mem::size_of;
 use guest_common::field;
 use nt_types::abi::{LogFontW, Msg, TextMetricW};
 use nt_types::window::{self as op, gdi_text as t};
-use nt_types::{Ptr, SPtr};
+use nt_types::{Ptr, SPtr, winevent as we};
 
 const WM_NULL: u32 = 0x00;
 const WM_ACTIVATE: u32 = 0x06;
@@ -214,6 +214,12 @@ fn info_block(h: u64) -> GuestPtr<DialogInfo> {
     GuestPtr::new(call_e(op::LONG, &[h, PRIVATE, 0, 0, 6, 0]).0)
 }
 
+/// Is `h` a dialog that this module made?
+pub(crate) fn is_dialog(h: u64) -> bool {
+    let (block, e) = call_e(op::LONG, &[h, PRIVATE, 0, 0, 6, 0]);
+    e == 0 && block != 0
+}
+
 fn info(h: u64) -> Option<Info> {
     let b = info_block(h);
     if b.is_null() {
@@ -266,6 +272,7 @@ pub extern "system" fn DefDlgProcA(h: SPtr, m: u32, wp: Ptr, lp: SPtr) -> u64 {
 }
 
 fn def_dlg(h: u64, m: u32, wp: u64, lp: u64, ansi: bool) -> u64 {
+    crate::query::told(h, m, crate::query::Control::Dialog);
     let proc = crate::GetWindowLongPtrW(h, DWLP_DLGPROC);
     if proc != 0 {
         crate::SetWindowLongPtrW(h, DWLP_MSGRESULT, 0);
@@ -1122,6 +1129,48 @@ pub extern "system" fn CreateDialogIndirectParamA(inst: Ptr, tpl: Ptr, owner: SP
     create(inst, tpl, owner, proc, param, true, false)
 }
 
+/// The one bit of their flags that the AorW functions look at, by phnt. That
+/// it picks the A form is inferred: phnt names the bit's value only, and the
+/// functions' name says what there is to pick.
+const DIALOG_ANSI: u32 = 2;
+
+/// `HWND CreateDialogIndirectParamAorW(HINSTANCE, LPCDLGTEMPLATE, HWND,
+/// DLGPROC, LPARAM, ULONG Flags)` (phnt; D1314): the A form with
+/// [`DIALOG_ANSI`], else the W one.
+#[unsafe(no_mangle)]
+pub extern "system" fn CreateDialogIndirectParamAorW(
+    inst: Ptr,
+    tpl: Ptr,
+    owner: SPtr,
+    proc: Ptr,
+    param: SPtr,
+    flags: u32,
+) -> u64 {
+    if flags & DIALOG_ANSI != 0 {
+        CreateDialogIndirectParamA(inst, tpl, owner, proc, param)
+    } else {
+        CreateDialogIndirectParamW(inst, tpl, owner, proc, param)
+    }
+}
+
+/// `INT_PTR DialogBoxIndirectParamAorW(...)`: as
+/// [`CreateDialogIndirectParamAorW`].
+#[unsafe(no_mangle)]
+pub extern "system" fn DialogBoxIndirectParamAorW(
+    inst: Ptr,
+    tpl: Ptr,
+    owner: SPtr,
+    proc: Ptr,
+    param: SPtr,
+    flags: u32,
+) -> i64 {
+    if flags & DIALOG_ANSI != 0 {
+        DialogBoxIndirectParamA(inst, tpl, owner, proc, param)
+    } else {
+        DialogBoxIndirectParamW(inst, tpl, owner, proc, param)
+    }
+}
+
 /// CreateDialogParam: a missing RT_DIALOG keeps FindResource's error (run
 /// r3 dlg-modeless-missing-resource 0 1812).
 #[unsafe(no_mangle)]
@@ -1180,6 +1229,7 @@ pub(crate) fn modal(inst: u64, tpl: u64, owner: u64, proc: u64, param: u64, ansi
                 i.flags |= SHOWN;
                 save(h, &i);
                 show(h);
+                crate::winevents::raise(we::event::DIALOG_START, h, we::objid::WINDOW);
                 crate::UpdateWindow(nt_types::narrow(h));
                 continue;
             }
@@ -1207,6 +1257,10 @@ pub(crate) fn modal(inst: u64, tpl: u64, owner: u64, proc: u64, param: u64, ansi
         && i.flags & ENDED == 0
     {
         crate::state::EnableWindow(nt_types::narrow(i.owner), 1);
+    }
+    // One that ended before it was shown never started.
+    if info(h).is_some_and(|i| i.flags & SHOWN != 0) {
+        crate::winevents::raise(we::event::DIALOG_END, h, we::objid::WINDOW);
     }
     crate::DestroyWindow(nt_types::narrow(h));
     if let Some(code) = quit {

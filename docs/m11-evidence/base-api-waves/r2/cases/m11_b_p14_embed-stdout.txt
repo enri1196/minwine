@@ -1,0 +1,131 @@
+create of an unregistered class: ok
+no object of it: ok
+drawn, of an unregistered class: ok
+create for two of an unregistered class: ok
+its storage is empty: ok
+handler: ok
+handler interface: ok
+handler stops: ok
+run without server: ok
+verb without server: ok
+update without server: ok
+size without server: ok
+no colours: ok
+colours without server (inferred): ok
+data without server: ok
+clipboard without server: ok
+no size: ok
+close: ok
+running class: ok
+running class is its own: ok
+lock what stops: ok
+contained: ok
+visible: ok
+hidden: ok
+moniker without a site: FAIL (80004005, not 8000ffff)
+site: ok
+site back: ok
+site is ours: ok
+names: ok
+moniker by the site: ok
+the document's: ok
+sink: ok
+whole moniker: ok
+sink not told of the name: ok
+unsink: ok
+class: ok
+class is its own: ok
+unknown type: ok
+observe unknown type's name: Unknown
+unknown verbs: ok
+unknown status: ok
+type: ok
+verbs: ok
+verb: ok
+status: ok
+a key is no server: ok
+no data: ok
+no query: ok
+no setting: ok
+formats: ok
+format: ok
+data sink: ok
+data sink waits: ok
+data unsink: ok
+data unsink again: ok
+paint: ok
+painted: ok
+size of the picture: ok
+size of the picture is not nothing: ok
+handler gone: ok
+part of another by an interface: ok
+part of another: ok
+part's object: ok
+part's view: ok
+references are the outer's: ok
+identity is the outer's: ok
+part gone: ok
+painted for the last time: ok
+the view's sink ended it: ok
+create without storage: ok
+create without format: ok
+create: ok
+create notes the class: ok
+create notes the type: FAIL (80030002, not 00000000)
+create notes its name: FAIL
+fill it: ok
+save: ok
+save completed: ok
+save copies all: ok
+save clean: ok
+save a copy: ok
+a copy completed: ok
+a copy leaves it dirty: FAIL (00000001, not 00000000)
+completed without a save: ok
+save again: ok
+hands off: ok
+a save after it: ok
+completed without a storage: ok
+created gone: ok
+load: ok
+load has the picture: ok
+create for a sink: FAIL (80040154, not 00000000)
+numbers for a sink: FAIL
+sinks let go: ok
+numbers without a sink: FAIL (80040154, not 80070057)
+left running: FAIL (00000000, not 80040154)
+no conversion: ok
+no conversion's class: ok
+ask for conversion: ok
+conversion: ok
+conversion's class: ok
+conversion is noted: ok
+from no file: ok
+from a document: ok
+document's contents: FAIL
+from a document for two: ok
+document's contents again: FAIL
+from a file without a class: FAIL (00000000, not 8004000a)
+register: ok
+from a server's file: ok
+server's object is loaded: FAIL
+server's object runs: ok
+no view to draw: FAIL (00000000, not 8004006d)
+server's object gone: ok
+nothing to make: FAIL (00040001, not 00000001)
+from nothing: FAIL (8004000b, not 80040064)
+a picture to make: ok
+from a picture: ok
+an object to make: FAIL (00040001, not 00000000)
+no link to make: ok
+from an object: FAIL (8004000b, not 00000000)
+object's contents: FAIL
+a file to make: FAIL (00040001, not 00000000)
+a file to link: FAIL (00000001, not 00000000)
+from a named file: FAIL (8004000b, not 00000000)
+named file's contents: FAIL
+data let go: ok
+static of a metafile: ok
+static: FAIL (80040064, not 00000000)
+pictures: CRASHED (c0000005 in m11_b_p14_embed.exe)
+failures: 24

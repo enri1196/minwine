@@ -667,6 +667,9 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   - The six `Get*Interface` names are out of scope: Windows 11 24H2 /
     Server 2025's `bcrypt.dll` does not export them (the user's answer,
     D639).
+  - A program that asks to be told of configuration changes is told of every
+    one that another process makes, also in the moment of its own write
+    (D1342).
   - m9_bcrypt_config replays probe runs r1 and r2 under minwine and passed
     on Windows (case run r1).
 - CRT process, pipe and interpreter wrappers (M9 Task 42, done, D674 to
@@ -827,7 +830,7 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   WH_FOREGROUNDIDLE; WH_KEYBOARD_LL and WH_MOUSE_LL in the installing
   thread, holding the process's own input until they answer (1000 ms).
   Journaling hooks fail as on Windows 11; WH_SHELL and WH_DEBUG are never
-  called; no SetWinEventHook.
+  called. SetWinEventHook came with D1316.
 - Layered windows, window regions, GetDCEx and InvalidateRgn (M9 Task 46,
   D443): GetDCEx with every DCX_* flag (GetDC and GetWindowDC go through
   it; CS_PARENTDC honoured; the DCX_INTERSECTRGN/EXCLUDERGN region deleted
@@ -1708,6 +1711,8 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   - `WTHelperProvDataFromStateData`, `WTHelperGetProvSignerFromChain` and
     `WTHelperGetProvCertFromChain` read that block. `psPfns`, `pPDSip` and
     `pChainContext` are NULL.
+  - The file is read once, through the program's `hFile` if it gives one, so
+    the state is always of the file that was verified (D1362).
   - Self-checking case `m11_crypt_verify_message`.
 - Nested signatures and the strong signature policy (M11, D1015, D1012),
   for NVIDIA Streamline's check of its plug-ins in God of War Ragnarök:
@@ -1771,7 +1776,11 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   native runs (D1006); MFCreateSourceReaderFromByteStream reads ASF and MP4
   (WMV2, WMA v2, H.264, AAC) through the host's pinned FFmpeg 9.1 (D1004),
   to uncompressed video or PCM, or to Direct3D 11 textures with a D3D
-  manager. NieR Replicant's attract movie plays.
+  manager. NieR Replicant's attract movie plays. A program may read a
+  stream's media type on one thread while another sets it (D1331), and a
+  sample's buffers while another adds and removes them (D1333). The reader's
+  callback and D3D manager may be any interface of their objects, not only
+  the first.
 - `LoadLibraryExW` with `LOAD_WITH_ALTERED_SEARCH_PATH` (M11, D957): for a
   path, the DLL's static imports are searched in its own directory, in the
   application directory's place, then in System32. God of War Ragnarök's PS
@@ -2031,7 +2040,8 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
     data, feature, input and output reports, strings and the input buffer
     count (syscall 182 `MinwineHidDevice` lists the records, D942);
   - hid.dll's `HidD_` functions over those codes and `HidP_` caps, button,
-    value and link-node functions over the preparsed data;
+    value and link-node functions over the preparsed data, media keys and
+    key codes over 127 included (D1361);
   - the XInput twin rule (D943): a pad reads disconnected in XInput while
     its HID collection is open for reading, and returns when the last such
     handle closes; one diagnostic line each way;
@@ -2189,7 +2199,10 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   ole32, oleaut32, shell32, comctl32, comdlg32, shcore and winspool are built
   for i686 too, and window, menu, cursor, drawing, raw input and `WM_COPYDATA`
   calls convert the x86 structures. user32 also exports `wsprintfA` and
-  `wvsprintfA` in both widths. Case `m11_wow64_user32`.
+  `wvsprintfA` in both widths. Case `m11_wow64_user32`. `EnumWindows`,
+  `EnumThreadWindows` and `EnumProps` call a 32-bit program's procedure with
+  exactly its own arguments. Cases `m11_enum_callbacks`, `m11_enum_windows`
+  and their `m11_wow64_` builds.
 - 32-bit programs, overlapped I/O and real installers' stubs (M11, D1135): a
   request that pends writes the program's own 8-byte `IO_STATUS_BLOCK`,
   `CancelIoEx` finds it, job limits and the processor records have their x86
@@ -2247,6 +2260,10 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   This PC, its drives and folders, with the program's callback and root, a
   name box and "Make New Folder". `SHParseDisplayName` and
   `ILCreateFromPath`. Cases `m11_browse` and `m11_wow64_browse`.
+- File dialogs (M11, D1345, D1346): choosing a file in the list of an Open or
+  Save dialog no longer ends a 32-bit program, and an event sink may remove
+  itself or another one during an event. Cases `m11_dialog_events` and
+  `m11_wow64_dialog_events`.
 - 32-bit programs, sockets and the small system DLLs (M11, D1146): ws2_32,
   wsock32, iphlpapi, psapi, powrprof, userenv, wtsapi32, secur32, ncrypt,
   imagehlp, cfgmgr32 and cryptsp, each with what its 64-bit build has. Cases
@@ -2300,6 +2317,57 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   only Microsoft's `msvcp140.dll` runs on minwine's runtime below it, which has
   `__AdjustPointer`, `__strncnt` and `lgammal` (D1178). Cases `m11_wow64_msvcp*` and
   `m11_wow64_mfc_crt*`.
+- C++ streams whose `exceptions()` make them throw (M11, D1349), in both widths: the
+  stream's buffer is unlocked when a read, a write or a flush throws, so other threads
+  can go on using the stream. Before, they waited without end.
+- Windows Installer in programs with several threads (M11, D1350), in both widths:
+  threads that share a view or a stream each get their own rows and parts,
+  `MsiCloseAllHandles` leaves other threads' handles open, and an install keeps its
+  package whatever other threads or a custom action's leaked handles do. Cases
+  `m11_msi_threads` and `m11_wow64_msi_threads`.
+- WinHTTP in programs with several threads (M11, D1351), in both widths: a call that is
+  refused because the request is busy changes nothing of the running one, headers and
+  timeouts set by several threads are all kept, and a new request hears nothing of the
+  closed one whose handle it got. 32-bit programs can use handles above 2 GB. Cases
+  `m11_winhttp_threads`, `m11_wow64_winhttp_threads` and `m11_wow64_winhttp_high`.
+- WinINet in programs with several threads (M11, D1352), in both widths: a download that
+  is cut off looks complete, as on Windows (D1417), a request can be sent again before
+  its response was read, headers and timeouts set by several threads are all kept, and two
+  threads that read one request neither lose bytes nor wait without end, the last for
+  WinHTTP too. Cases `m11_wininet_threads` and `m11_wow64_wininet_threads`.
+- Local RPC in programs with several threads (M11, D1353): a server that stops, or
+  unregisters an interface, waits for the calls that still run and their replies, a call
+  that fails leaves nothing behind, and a freed or changed binding does not pass its
+  connection on. 32-bit programs can use binding handles above 2 GB. Cases
+  `m11_rpc_threads` and `m11_wow64_rpc_high`.
+- Input contexts (M11, D1354): a 32-bit program can set and get the composition font with
+  a `LOGFONT` above 2 GB, and `ImmGetCompositionStringA` gives one whole string also when
+  the composition changes meanwhile. Cases `m11_imm` and `m11_wow64_imm`.
+- RichEdit (M11, D1355): `EM_GETLINE` no longer writes past a buffer that the line fills,
+  a position behind the text no longer ends the program in `EM_POSFROMCHAR`, and a
+  32-bit program gets -1 for a line that is not there. Cases `m11_richedit_edges` and
+  `m11_wow64_richedit_edges`.
+- `gdiplus.dll` (M11, D1356): two threads that change different settings of one
+  graphics, or of one string format, no longer undo each other's change. A line,
+  an ellipse or a turned rectangle that goes to the end of the coordinates is
+  drawn right and at once, where it could stop the program for more than a
+  minute. Cases `m11_gdiplus_edges` and `m11_wow64_gdiplus_edges`.
+- `uxtheme.dll` (M11, D1357): a 32-bit program no longer loses its buffered
+  animations after it began 8,388,607 of them, a wholly transparent blend function
+  leaves the target as it is, and a target rectangle too high for a bitmap gets no
+  buffer. Cases `m11_uxtheme_edges`, `m11_wow64_uxtheme_edges` and
+  `m11_wow64_ux_selfcheck`.
+- `dbghelp.dll` (M11, D1358): a crash report gets written where it failed before:
+  with a thread whose stack pointer points nowhere, from two threads at once, while
+  modules are loaded and freed, while a thread in a `DllMain` waits for it, without
+  exception pointers, and into a file for overlapped I/O. `StackWalk64` walks other
+  threads of a 64-bit program, and ends on a broken stack. Cases
+  `m11_dbghelp_edges` and `m11_wow64_dbghelp_edges`.
+- Device information sets that stay as they were made (D1359): a set of
+  `SetupDiGetClassDevs` keeps its monitors and HID collections when one is
+  plugged in or out, a device keeps its number, the enumerator chooses among
+  the devices, and a program can have more than 64 sets. Cases
+  `m11_setupapi_edges` and `m11_wow64_setupapi_edges`.
 - 32-bit programs, the C runtimes (M11, D1150): `ucrtbase.dll`,
   `vcruntime140.dll` and `msvcrt.dll`, the last with the names Visual C++ 6
   programs import. The x86 compilers' `__try` and C++ exceptions, the x87
@@ -2377,6 +2445,17 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   stops before its next guest instruction, never inside a host lock. The Vulkan commands
   that wait for the GPU take the gate again. An exit no longer hangs on a lock whose owner
   was ended or is suspended; it then skips the DLLs' detach.
+- ntdll's security functions (M11, D1273), in both widths: SIDs, access control lists,
+  security descriptors in both forms, the descriptors of a program's own objects
+  (`RtlNewSecurityObject` and its kin), boundary descriptors, `RtlAdjustPrivilege` and
+  token membership. An impersonation token's privileges cannot be changed, so
+  `RtlAcquirePrivilege` enables them for the whole process.
+- kernel32's calendars and locale functions (M11, D1279, D1280), in both widths: dates of the
+  Gregorian, Japanese, Taiwanese, Korean, Thai, Hijri and Hebrew calendars, calendar
+  information, the enumerations of date and time formats, durations, the scripts of a string
+  and NLS versions. `SetLocaleInfo`, `SetCalendarInfo` and `SetUserGeoID` keep the user's
+  changes in the registry, and the date, time, number and currency formats follow them, as do
+  oleaut32's dates as text. The locales are still English (United States) and the invariant one; Um Al Qura is missing.
 - Setup programs of 2005 to 2011 (M11, D1195 to D1198): Microsoft's Visual C++ 2005 and
   2008 redistributables install, and programs load what they install from
   `C:\Windows\WinSxS` through their manifest and the publisher policy. Cabinets
@@ -2414,6 +2493,10 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   and `ComboBoxEx32` (M11, D1224), in both widths; corrected after a run on Windows
   (D1232, D1233, D1234). comctl32's window classes are there once the DLL is loaded,
   before any `InitCommonControlsEx` (D1231).
+- Tab controls, toolbars, tooltips and headers of a 32-bit program whose item texts the
+  parent gives when it is asked, `LPSTR_TEXTCALLBACK` (M11, D1347).
+- A tree view that its parent destroys while the tree view tells it of an item it deletes
+  (M11, D1348), in both widths. Before, the program ended there.
 - A combo box with an edit control takes its keys there (M11, D1235), in both widths: F4,
   the arrows, the page keys, ALT with an arrow, and RETURN and ESC while the list is open,
   which a dialog's buttons then do not get. The extended user interface works, and TAB in
@@ -2421,7 +2504,8 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
 - `gameux.dll` (M11, D1209, D1264), in both widths: the Games Explorer's class, which BioShock
   asks at its start whether the user may play it. It answers S_OK to every call, as Windows
   Server 2025 does. Registered games are kept in the registry
-  (seed level 23); no window lists them, and there are no parental controls.
+  (seed level 23); no window lists them, and there are no parental controls. Threads and
+  programs that register games at once register each one once (D1360).
 - A process registers up to 4096 window classes (M11, D1226); BioShock needs 65.
 - The report of a fault in 32-bit code has the registers, the callers and the stack's words
   that point into a module, and in both widths what an access violation did and where
@@ -2450,6 +2534,96 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   [`m11-evidence/wow64-games/README.md`](m11-evidence/wow64-games/README.md) has each step.
 - API targets up to M11 are declared (D100). Coverage is in
   [`api-coverage.md`](api-coverage.md) and [`../api/STATUS.md`](../api/STATUS.md).
+- P05 (D1300): token objects and the object namespace, in both widths. A program opens
+  its own token with every right, copies, restricts and changes tokens, and runs access
+  checks by object type. It makes object directories, symbolic links and private
+  namespaces (`CreatePrivateNamespace`), which other processes of the family open too.
+  D1401 corrects packages P02, P05 and P08 by what native run 51923981536 showed, and
+  D1417 these, P09, P18, dbghelp, wininet and wintrust by run 52106714478.
+- P05, second half (D1301), in both widths: a file's extended attributes, mailslots by the
+  NT calls, sections made larger, reserve objects, `NtSuspendProcess` with the state
+  change objects, the global atoms by the NT calls, and 37 calls ntdll makes of others.
+- P01 (D1271, D1272, D1400): the C runtime names of ntdll and what ucrtbase lacked, in both
+  widths. ntdll exports 158 more: the string, memory, wide-string, `_s`,
+  number, character-class, printf, scanf, sorting and path functions, without
+  a locale or an invalid parameter handler, and a per-thread `_errno`.
+  ucrtbase exports 87 more: the character classes with a locale,
+  `c16rtomb`/`c32rtomb`, the `intmax_t` conversions, `tmpnam` and `_tempnam`,
+  `_heapwalk`, the rotations, and the C++ runtime names it has beside
+  vcruntime140 (RTTI, `_is_exception_typeof`, `_set_se_translator`, the
+  purecall and unexpected handlers). A failed `dynamic_cast` to a reference
+  still ends the process.
+- P16 (D1322, D1323, D1402): msvcrt exports 404 more names in both widths (`_isnanf` in
+  64-bit only), its strings, character classes, multibyte and number-text
+  functions, conversions, wide formatting and scanning, over the bodies ucrtbase
+  uses (the crate `crt-text`). Text to numbers and dates follow the runtimes
+  before Visual Studio 2015. `_atoldbl` reads decimal text to the full 80 bits in both runtimes.
+- ntdll's containers and algorithms (P03, D1275, D1400, D1416): bitmaps, splay, AVL and
+  red-black trees, generic tables, prefix tables, dynamic hash tables, private
+  atom tables, handle tables, `RTL_RESOURCE` locks, memory zones and block
+  lookasides, MD4, SHA-1, CRC-32, CRC-32C, CRC-64, and LZNT1, XPRESS and
+  XPRESS_HUFF compression, in 64-bit and 32-bit programs.
+- The rest of ntdll's helpers (P04, D1277, D1400, D1416), in both widths: IPv4, IPv6 and
+  Ethernet address text, GUID and OEM strings, custom code pages, 8.3, computer
+  and locale names; `RtlQueryRegistryValues` and the other registry helpers, and
+  the image file execution options; ntdll's own DLL directories, search paths
+  and default search flags, which kernelbase's functions now use; DLL
+  notifications, modules by name and mapping, API set queries, relocation
+  blocks and image checksums; NT paths back to DOS ones, counted full paths and
+  searches, environment blocks from strings and other code pages, process
+  parameters from a template; registered waits, work items and the older timer
+  calls, which kernelbase's now use, and a pool's base priority; the other event
+  writes, classic trace providers and thread activity ids, still without a
+  session; the time zone, elapsed and cutover times, and what the system, the
+  session and the calling process and thread are; many heap blocks at once, how
+  full a heap is, zeroed and read-only heaps; secure memory callbacks, sections
+  of images locked in memory, and the trace of the last 64 unloaded DLLs;
+  activation contexts in a program's own stack frames, user stacks, and
+  `RtlCreateUserProcess`; the file a DLL name stands for in
+  the active activation context, failed assertions, verifier stops and loads,
+  and a token's object directory.
+- P19 runtime (D1329): msvcrt exports 238 more names in both widths, over the
+  bodies ucrtbase uses: the mathematics and floating-point control, the clock,
+  calendar and time zone, the environment and program data, wildcards in
+  `__getmainargs`, the spawn, exec and `system` families, `_heapwalk` and the
+  aligned blocks, sorting and searching, threads and signals, `_setmbcp` with the
+  double-byte pages, the locale and class tables, and C++ exceptions, casts and
+  the terminate family. `_heapset` fills nothing, and a failed `dynamic_cast` to a
+  reference ends the process. In both runtimes a `SIGFPE` handler gets the `_FPE_*` codes, and closed
+  streams, short reads, `_tzset`, `_ecvt` and its kin, `errno` of the mathematics and the
+  descriptors a child gets are as native run 51923981536 has them. Programs that
+  clang built with `-fasync-exceptions` can catch what a catch block rethrows.
+- gdi32's regions, paths, curves, palettes, bitmaps and fonts (P10, D1310), in
+  64-bit and 32-bit programs: polygon and elliptic regions, meta regions, paths
+  and what is made of them, text in paths too, Bézier curves and arcs,
+  parallelogram blits, DIB pattern brushes, logical palettes, transforms put
+  together and read back, fonts added from files and memory and removed again, a
+  font's tables and characters, character and ABC widths, kerning pairs,
+  character spacing and justification, and more ANSI forms. Kerning pairs that a
+  font has only in its GPOS table are not reported.
+- Metafiles (P11, D1312, D1313), in 64-bit and 32-bit programs: Windows and enhanced
+  metafiles recorded from every drawing function of gdi32 and from user32's,
+  played, scaled, enumerated, copied, read from and written to files, and
+  converted into each other. Colour spaces and colour management for sRGB, the
+  display's profile; other profiles are refused. There is no printer: a print job
+  does not start and says so. Text with `TA_UPDATECP` is drawn at the current
+  position and moves it.
+- Calendars, date and duration formats, a string's scripts, IsTextUnicode and gdi32's
+  regions, paths, shapes and text spacing answer as a native Windows run did (D1404), in
+  both widths: TextOut does not kern and DrawText does, arcs and round regions have
+  Windows' points, and small ellipses are closed. `GetCharWidthInfo` is new.
+- A second native Windows run (52106714478, D1418) corrected msvcrt and ucrtbase, calendars
+  and formats, shlwapi's and shcore's paths, URLs and registry functions, and gdi32's error
+  codes, bounds and scaled text, in both widths. msvcrt still refuses Unicode text streams
+  (`ccs=`, `_O_U8TEXT`), which Windows opens.
+- P12 (D1314): more of user32, in 64-bit and 32-bit programs: the multiple-document
+  interface with its window menu, tiling and cascading; `UpdateLayeredWindow`; directory lists
+  in list and combo boxes; tabbed, grayed and disabled text; menus from templates in memory and
+  more ANSI forms; title-bar, thread and window queries; where an icon came from, and system
+  cursors; broadcasts to every program's windows, power notifications, and the window station's
+  security; DPI hosting; `PrintWindow`, `ScrollDC` and message boxes that time out; system
+  colours, the caret's rate and swapped mouse buttons, for the program that sets them.
+  `LockWorkStation`, `SoundSentry` and `DrawAnimatedRects` fail with `ERROR_NOT_SUPPORTED`.
 
 ## Open
 
@@ -2491,3 +2665,137 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   no order between two waiting requests, one inotify instance per watching
   handle) are listed under "Recorded differences" in
   [`m9-implementation-tasks.md`](m9-implementation-tasks.md).
+- advapi32's security, token, account and privilege functions (P08, D1281, D1282, D1284), in
+  both widths: access list and SID editing, descriptors in both forms, private objects'
+  descriptors, trustees, explicit entries and effective rights, the source of inherited
+  entries, access lists set over a tree of files or keys, conditional entries (in descriptor
+  strings too; the access check works them out, but no token has claims, D1401), privilege and account names in ANSI, impersonation of a
+  named pipe's client, `RegRenameKey` and `RegUnLoadKey`. The audit functions fail with
+  `ERROR_PRIVILEGE_NOT_HELD`. Tokens are copied, changed, restricted and checked
+  (`DuplicateToken(Ex)`, `SetTokenInformation`, `PrivilegeCheck`, `AdjustTokenGroups`,
+  `CreateRestrictedToken`, `ImpersonateAnonymousToken`, `AccessCheckByType(ResultList)`)
+  over P05's token objects (D1301).
+- advapi32's services (P09, D1308), in both widths: services created, configured, listed,
+  secured and deleted in the prefix's registry, and notifications of a program's own changes.
+  Nothing starts a service: `StartService` fails with `ERROR_SERVICE_NO_THREAD`.
+- advapi32's LSA policy functions (P09, D1308), in both widths: names, SIDs and privileges
+  looked up, accounts and rights stored in the prefix, private data (protected by the
+  prefix's own DPAPI only) and the policy of a computer in a workgroup. A stored right
+  changes no token.
+- advapi32's credential functions (P09, D1308), in both widths: credentials written, read,
+  listed and deleted in the prefix's registry, domain credentials chosen by a server's
+  names, marshaled and protected text. A secret is protected by the prefix's own DPAPI
+  only.
+- advapi32's event logs (P09, D1308), in both widths: events kept in `.evt` files of the
+  prefix, read in both directions, backed up and cleared. A log has 1 MB and drops its
+  oldest events.
+- advapi32's event tracing (P09, D1308), in both widths: providers register and write as
+  without a trace session. There are no sessions: `StartTrace` fails with
+  `ERROR_NO_SYSTEM_RESOURCES`, and `.etl` files are not read.
+- advapi32's logons, shutdowns and file encryption (P09, D1308), in both widths, never act on
+  the host: `LogonUser` and `InitiateShutdown` are refused, the file system has no
+  encryption. `CreateProcessAsUser` starts processes for the user's own token.
+- advapi32's CryptoAPI (P09, D1309), in both widths: session keys and RSA pairs made,
+  derived, imported, exported and duplicated, RC2, RC4, DES, 3DES and AES, HMAC, PKCS #1
+  signatures, key containers in the prefix's registry (protected by its own DPAPI only) and
+  default providers.
+- shlwapi's string functions (P17, D1324), in both widths: the searches, copies,
+  comparisons (`StrCmpLogicalW` too), numbers, trimming, sizes and times as text,
+  `wnsprintf`, `STRRET` and the menu mnemonic.
+- shlwapi's path functions (P17, D1324), in both widths: common prefixes, relative
+  paths, components and arguments, name and character classes, shortening to a
+  width or a count, the search along PATH, environment strings, content types and
+  empty folders. A folder cannot be made a system folder: the file layer keeps no
+  attributes for folders, and the call says so.
+- shlwapi's URL functions (P17, D1324), in both widths: canonical form, combining
+  (RFC 3986), escape sequences, file URLs and paths, parts, comparison, tests of
+  a URL's kind, guessing and repairing its scheme. `UrlHash` and `HashData` give
+  minwine's own values.
+- shlwapi's registry functions (P17, D1324), in both widths: values, paths and
+  Booleans by key and name, copying and deleting trees, and the user-specific keys
+  (`SHRegOpenUSKey` and the rest) that read the user's value before the machine's.
+- shlwapi's streams and threads (P17, D1324): `IStream` over memory
+  (`SHCreateMemStream`), files and registry values, the `IStream_*` helpers,
+  `SHCreateThread` with its flags, thread references, string conversions, and
+  shared memory within one process (`SHAllocShared`).
+- shlwapi's file associations (P17, D1324): commands, programs, names, icons, DDE
+  texts and other strings of a file type, scheme, class or program
+  (`AssocQueryString`, `AssocQueryKey`, `IQueryAssociations`), perceived types and
+  `AssocIsDangerous`, from the registry. The user's default programs do not exist.
+- shlwapi's message box that can be turned off (`SHMessageBoxCheck`),
+  `ShellMessageBox`, dates as the shell writes them (`SHFormatDateTime`), `QISearch`,
+  `ConnectToConnectionPoint` and small window helpers (P17, D1324).
+  `SHAutoComplete` is refused: there is no AutoComplete object.
+- the rest of Winsock (P17, D1325), in both widths: `WSAAccept` with its condition
+  function, `WSAConnectByList` and `WSAConnectByName`, `WSARecvFrom`, `WSASendTo` and
+  `WSASendMsg` in overlapped form, the protocol and provider lists, `GetAddrInfoEx`
+  with asynchronous lookups that can be cancelled, and `WSALookupService` for host
+  names, addresses and ports, and the lookups that answer by a window message
+  (`WSAAsyncGetServByName` and the rest). Registering a service, multipoint sockets and the
+  blocking hooks are refused.
+- ole32's structured storage and property sets (P14, D1318), in both widths: compound files on disk,
+  in memory and over a program's `ILockBytes`, with transactions, copies and enumerators; the class,
+  format and conversion stamps of embedded objects; `IPropertySetStorage` and `IPropertyStorage`, simple
+  and with streams, the document summary's two sets, and stand-alone sets in a stream.
+- ole32's monikers, OLE clipboard and embedding (P14, D1319), in both widths: file, item, class,
+  pointer, anti, composite and object reference monikers, `MkParseDisplayName`, bind contexts, the
+  process's running object table; the clipboard with delayed data, shared menus and accelerators;
+  OLE's registry functions; call contexts, cancellation and message filters; advise holders, the
+  data cache, the default handler, links, static pictures and `OleCreate*`, `OleLoad` and `OleSave`.
+  Objects of servers in other processes stay unloaded (`REGDB_E_CLASSNOTREG`), and OLE data on the
+  clipboard and running objects are seen within their process only. Windows and enhanced metafiles
+  (D1414) are copied, cached, drawn, saved and loaded, make static objects, and are the pictures of
+  icons with a label (`OleGetIconOfClass`, `OleGetIconOfFile`, `OleMetafilePictFromIconAndLabel`).
+- oleaut32's Automation (P15, D1320, D1321), in both widths: conversions, arithmetic, comparison,
+  dates, number parsing and Visual Basic formats, which follow the user's locale; every safe array
+  function, records included; name hashes, colours, cursors and active objects of the same process;
+  the standard font and picture (BMP, GIF, ICO and CUR files; no JPEG, PNG or metafiles); type
+  libraries read, made, saved and registered; calls through type information (`DispInvoke`,
+  `DispCallFunc`, `CreateStdDispatch`); `IRecordInfo`; property frames. Only the Gregorian calendar
+  is there, and files of 16-bit Automation are refused.
+- kernel32's computer names, error report and old program functions (P07, D1305, D1416), in both widths:
+  a program may name the computer for its prefix, from the next start on, and give it alternate
+  names; blocks, files, metadata and processes for error reports, and the recovery callback, are
+  kept and told back (minwine makes no reports); `GetBinaryType`, `LoadModule`,
+  `CreateProcessInternalA`, `InitAtomTable`; the callbacks for secured and for bad memory.
+- `ReadFile`, `WriteFile`, `DeviceIoControl` and the other calls without an `OVERLAPPED` on a handle
+  opened for overlapped requests end with their own request, not with another one of the file; what a
+  thread's requests would write to its stack is dropped when the thread ends (D1415).
+- P07, first half (D1304, D1416), in both widths: volumes, DOS device names and mounted folders of
+  the prefix (`DefineDosDevice`, `SetVolumeMountPoint`, `SetVolumeLabel` and the functions
+  that list them), mailslots, LZ files, the names of a file with hard links, and
+  `BackupRead`, `BackupWrite` and `BackupSeek`. The host's mounts and labels do not change.
+- P19 files (D1328): msvcrt exports 270 more names in both widths: the printf and
+  scanf families with their `_l`, `_p`, `_s`, `_c`, wide and console forms, the wide,
+  secure and older stream functions, low-level files with locks and pipes, searches and
+  file status in the 32-bit and 64-bit structures, directories, drives, paths and
+  temporary names, the console, and `_popen`. Streams and descriptors are msvcrt's own;
+  the rest shares ucrtbase's bodies. msvcrt's `printf` has the format language and the 17
+  digits of the C runtimes before Visual Studio 2015, a child gets its creator's open
+  descriptors, and a closed stream is refused instead of hanging the program. `_popen` needs a `ComSpec` program, since no command
+  interpreter ships. Unicode text streams (`ccs=`) are refused; `_winput_s` and
+  `_woutput_s` are missing. `ReadConsoleInput` and `PeekConsoleInput` now give 32-bit
+  programs the number of records.
+- P18 (D1326): a process debugs another of its prefix, in both widths. A debugger
+  starts a program with `DEBUG_PROCESS` or attaches with `DebugActiveProcess`, gets
+  every event with `WaitForDebugEvent`, reads and writes the debuggee's memory, stops
+  its threads and changes their contexts, and passes exceptions back or not. A 64-bit
+  debugger takes 32-bit programs. `OutputDebugString` and `DbgPrint` reach the
+  debugger. `PssCaptureSnapshot` keeps a process's handles, threads and address space.
+  Hardware breakpoints, another prefix's processes and a debugger for a 64-bit program
+  in a 32-bit one are missing. A program without a debugger pays one check per
+  exception.
+- Serial ports (P07, D1305, D1412), in both widths: a port the user names in the prefix's
+  `HKLM\SOFTWARE\minwine\SerialPorts` (`COM1` = `/dev/ttyUSB0`), or a pseudoterminal by its path, is one with the
+  communication functions, overlapped requests that really wait, and its settings back at the end.
+  Terminals in use, consoles and ports nobody named stay refused. There are no automatic COM names.
+- user32's Dynamic Data Exchange, WinEvents, desktops and pointer functions (P13, D1316, D1317), in both
+  widths: DDE and its management library between the threads and processes of a prefix (not a
+  monitor, no bitmap or metafile data between processes); `SetWinEventHook` for the events windows,
+  menus, scroll bars, dialogs and the foreground raise, and a program's own; shell hook windows;
+  `CallMsgFilter`; named window stations and desktops, of which only `WinSta0\Default` has windows and
+  input (`SetThreadDesktop` and `SwitchDesktop` fail for the others); touch, pointer and gesture
+  functions as on a PC without a touch screen; `GetMouseMovePointsEx`; `BlockInput` for the program's own
+  windows, never the host's input.
+- ole32, user32 (lists, layered windows, broadcasts, DDE, hooks, WinEvents, desktops, pointers) and
+  uxtheme answer as native run r2 shows (D1419), which also names what stays unconfirmed.

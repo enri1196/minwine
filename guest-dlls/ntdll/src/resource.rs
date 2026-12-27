@@ -398,7 +398,7 @@ const CURRENT_PROCESS: u64 = u64::MAX;
 
 /// Map the file at the NUL-terminated DOS path `path` flat and read-only:
 /// (view, size), or the status of the open or the mapping.
-fn map_file(path: u64) -> Result<(u64, u64), u32> {
+pub(crate) fn map_file(path: u64) -> Result<(u64, u64), u32> {
     let mut nt = NtPath::of_dos(path).map_err(NtStatus::to_raw)?;
     let mut attrs = nt.attributes();
     let (mut file, mut iosb) = (0u64, IoStatusBlock::default());
@@ -414,6 +414,13 @@ fn map_file(path: u64) -> Result<(u64, u64), u32> {
     if s != 0 {
         return Err(s);
     }
+    let view = map_whole(file);
+    stubs::NtClose(nt_types::narrow(file));
+    view
+}
+
+/// Map the open `file` flat and read-only: (view, size).
+pub(crate) fn map_whole(file: u64) -> Result<(u64, u64), u32> {
     let mut section = 0u64;
     let s = stubs::NtCreateSection(
         nt_types::narrow(addr_of(&mut section)),
@@ -424,7 +431,6 @@ fn map_file(path: u64) -> Result<(u64, u64), u32> {
         SEC_COMMIT,
         nt_types::narrow(file),
     );
-    stubs::NtClose(nt_types::narrow(file));
     if s != 0 {
         return Err(s);
     }

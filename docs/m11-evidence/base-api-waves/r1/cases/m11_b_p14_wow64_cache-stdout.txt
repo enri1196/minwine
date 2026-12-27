@@ -1,0 +1,125 @@
+data holder NULL: ok
+data holder: ok
+data advise: ok
+data advise number: ok
+data advise first and once: ok
+data told at once: ok
+data advise without data: ok
+data send: ok
+data told: ok
+data told without data: ok
+data list: ok
+data list next: ok
+data list two: ok
+data unadvise: ok
+data unadvise again: ok
+data advise no sink: ok
+data holder gone: ok
+ole holder NULL: ok
+ole holder: ok
+ole advise: ok
+ole rename: ok
+ole save: ok
+ole close: ok
+ole told: ok
+ole list (inferred): ok
+ole unadvise: ok
+ole unadvise again: ok
+ole holder gone: ok
+cache: ok
+cache part for another: FAIL (80070057, not 80040110)
+cache interfaces: ok
+cache new: ok
+cache new again: ok
+cache class: ok
+cache class is the caller's: ok
+cache a view: ok
+cache a text: FAIL (00040170, not 00000000)
+cache the same: ok
+cache the same number: ok
+cache a part: ok
+cache a blank view: ok
+cache draws nothing: ok
+view sink: ok
+view sink back: ok
+view sink is ours: ok
+cache list: ok
+cache update without source: ok
+run: ok
+run connects both: ok
+change arrives: FAIL
+cache draws the picture: ok
+picture size: ok
+picture size is its own: ok
+freeze: ok
+frozen: ok
+unfreeze: ok
+thawed: ok
+stop: ok
+stopped: ok
+cache from an object: ok
+cache from an object has it: ok
+some not updated: FAIL (00000000, not 00040172)
+none updated: ok
+set data: ok
+set data is there: ok
+a picture larger than its data: ok
+as a bitmap: ok
+the bitmap: ok
+not in the cache: FAIL (80040007, not 80040064)
+cache dirty: ok
+saved without a save: ok
+cache save: ok
+cache saved: ok
+a copy leaves it dirty: ok
+streams: ok
+uncache: ok
+uncache again: ok
+text gone: FAIL (00000001, not 80040064)
+cache gone: ok
+storage let go: ok
+cache to load: ok
+cache load: ok
+loaded picture: ok
+discard: ok
+read again when needed: ok
+loaded text: ok
+the text: ok
+damaged picture: ok
+source let go: ok
+  a picture: ok
+discard without a storage: ok
+nothing is lost: ok
+  a text: ok
+save own: ok
+discard after a save (inferred): ok
+the own storage is read: ok
+saved own: ok
+clean: ok
+  a picture: ok
+copy: ok
+copied: ok
+still dirty: ok
+discard after a copy: ok
+the new picture was kept: ok
+clean now: ok
+uncache the picture: ok
+copy again: ok
+copied again: ok
+discard: ok
+the text is still the text: ok
+  a text: ok
+save as: ok
+hands off: ok
+the old one is let go: ok
+no storage to complete: ok
+discard in between (inferred): ok
+save in between (inferred): FAIL (00000000, not 8000ffff)
+saved as: ok
+clean after it: FAIL
+completed twice: ok
+discard after it: ok
+read from the new one: ok
+gone: ok
+all storages let go: ok
+failures: 8

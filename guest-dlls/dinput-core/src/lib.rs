@@ -30,17 +30,16 @@ mod imports;
 pub mod obj;
 pub mod ptr;
 
-pub use obj::Kind;
+pub use guest_common::handle::HModule;
+pub use obj::{IDirectInput, IDirectInputDevice, Kind};
 
 /// The vtables, built once at the DLL's process attach; false without
 /// memory.
 pub fn init() -> bool {
-    let m8 = di::methods8();
-    let m7 = di::methods7();
-    let d = device::methods();
-    let tables: [(Kind, &[u64]); 4] = [(Kind::Di8, &m8), (Kind::Di, &m7), (Kind::Dev8, &d), (Kind::Dev, &d[..29])];
-    for (kind, fns) in tables {
-        obj::set_vtables(kind, base::vtable(fns), base::vtable(fns));
-    }
-    obj::ready() && factory::init()
+    let device = device::methods();
+    Kind::Di8.build_vtables(&di::methods8())
+        && Kind::Di.build_vtables(&di::methods7())
+        && Kind::Dev8.build_vtables(&device)
+        && Kind::Dev.build_vtables(&device[..device::LEGACY_METHODS])
+        && factory::init()
 }

@@ -1,0 +1,31 @@
+a window that is not layered: ok
+nothing shows before the first update: FAILED
+alpha channel: ok
+moved and sized: ok
+transparent pixels let the mouse through: ok
+GetLayeredWindowAttributes has nothing: ok
+moved alone: ok
+constant alpha: ok
+constant alpha 0: ok
+colour key: FAILED
+opaque: ok
+unknown flag: ok
+ULW_ALPHA without a blend function: FAILED
+a size without a source: FAILED
+no window: ok
+no size: ok
+too large a size: FAILED
+a source rectangle that leaves the source: FAILED
+a part of the source: ok
+AC_SRC_ALPHA without an alpha channel: FAILED
+a one-bit source: FAILED
+indirect, ULW_EX_NORESIZE with another size: ok
+the window keeps its size: ok
+indirect, ULW_EX_NORESIZE with its size: ok
+indirect, the left half is new: ok
+indirect, all is new: ok
+indirect, wrong cbSize: ok
+indirect, no structure: ok
+SetLayeredWindowAttributes: ok
+update after it: ok
+update after the style is set again: FAILED

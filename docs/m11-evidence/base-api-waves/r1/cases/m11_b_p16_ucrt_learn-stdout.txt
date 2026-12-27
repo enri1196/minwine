@@ -1,0 +1,199 @@
+float.0.strtof: 3f800000
+float.0.strtof.errno: 0
+float.0.strtof.end: 1a
+float.0.wcstof: 3f800000
+float.0.wcstof.errno: 0
+float.0.wcstof.end: 1a
+float.0.atoflt: 0
+float.0.atoflt.value: 3f800000
+float.0.atoflt_l: 0
+float.0.atoflt_l.value: 3f800000
+float.0.sscanf: 1
+float.0.sscanf.value: 3f800000
+float.1.strtof: 3f800001
+float.1.strtof.errno: 0
+float.1.strtof.end: 24
+float.1.wcstof: 3f800001
+float.1.wcstof.errno: 0
+float.1.wcstof.end: 24
+float.1.atoflt: 0
+float.1.atoflt.value: 3f800001
+float.1.atoflt_l: 0
+float.1.atoflt_l.value: 3f800001
+float.1.sscanf: 1
+float.1.sscanf.value: 3f800001
+float.2.strtof: 3f800001
+float.2.strtof.errno: 0
+float.2.strtof.end: 1c
+float.2.wcstof: 3f800001
+float.2.wcstof.errno: 0
+float.2.wcstof.end: 1c
+float.2.atoflt: 0
+float.2.atoflt.value: 3f800001
+float.2.atoflt_l: 0
+float.2.atoflt_l.value: 3f800001
+float.2.sscanf: 1
+float.2.sscanf.value: 3f800001
+float.3.strtof: 3f800002
+float.3.strtof.errno: 0
+float.3.strtof.end: 1a
+float.3.wcstof: 3f800002
+float.3.wcstof.errno: 0
+float.3.wcstof.end: 1a
+float.3.atoflt: 0
+float.3.atoflt.value: 3f800002
+float.3.atoflt_l: 0
+float.3.atoflt_l.value: 3f800002
+float.3.sscanf: 1
+float.3.sscanf.value: 3f800002
+float.4.strtof: cb800001
+float.4.strtof.errno: 0
+float.4.strtof.end: 1f
+float.4.wcstof: cb800001
+float.4.wcstof.errno: 0
+float.4.wcstof.end: 1f
+float.4.atoflt: 0
+float.4.atoflt.value: cb800001
+float.4.atoflt_l: 0
+float.4.atoflt_l.value: cb800001
+float.4.sscanf: 1
+float.4.sscanf.value: cb800001
+float.5.strtof: 3f800001
+float.5.strtof.errno: 0
+float.5.strtof.end: 17
+float.5.wcstof: 3f800001
+float.5.wcstof.errno: 0
+float.5.wcstof.end: 17
+float.5.atoflt: 0
+float.5.atoflt.value: 3f800001
+float.5.atoflt_l: 0
+float.5.atoflt_l.value: 3f800001
+float.5.sscanf: 1
+float.5.sscanf.value: 3f800001
+float.6.strtof: 1
+float.6.strtof.errno: 0
+float.6.strtof.end: 19
+float.6.wcstof: 1
+float.6.wcstof.errno: 0
+float.6.wcstof.end: 19
+float.6.atoflt: 0
+float.6.atoflt.value: 1
+float.6.atoflt_l: 0
+float.6.atoflt_l.value: 1
+float.6.sscanf: 1
+float.6.sscanf.value: 1
+float.7.strtof: 0 WRONG
+  wanted 800000
+float.7.strtof.errno: 0
+float.7.strtof.end: f
+float.7.wcstof: 0 WRONG
+  wanted 800000
+float.7.wcstof.errno: 0
+float.7.wcstof.end: f
+float.7.atoflt: 0
+float.7.atoflt.value: 0 WRONG
+  wanted 800000
+float.7.atoflt_l: 0
+float.7.atoflt_l.value: 0 WRONG
+  wanted 800000
+float.7.sscanf: 1
+float.7.sscanf.value: 0 WRONG
+  wanted 800000
+float.8.strtof: 7f7fffff
+float.8.strtof.errno: 0
+float.8.strtof.end: 27
+float.8.wcstof: 7f7fffff
+float.8.wcstof.errno: 0
+float.8.wcstof.end: 27
+float.8.atoflt: 0
+float.8.atoflt.value: 7f7fffff
+float.8.atoflt_l: 0
+float.8.atoflt_l.value: 7f7fffff
+float.8.sscanf: 1
+float.8.sscanf.value: 7f7fffff
+float.9.strtof: 7f800000
+float.9.strtof.errno: 22
+float.9.strtof.end: 27
+float.9.wcstof: 7f800000
+float.9.wcstof.errno: 22
+float.9.wcstof.end: 27
+float.9.atoflt: 3
+float.9.atoflt.value: 7f800000
+float.9.atoflt_l: 3
+float.9.atoflt_l.value: 7f800000
+float.9.sscanf: 1
+float.9.sscanf.value: 7f800000
+float.10.strtof: ff800000
+float.10.strtof.errno: 22
+float.10.strtof.end: 6
+float.10.wcstof: ff800000
+float.10.wcstof.errno: 22
+float.10.wcstof.end: 6
+float.10.atoflt: 3
+float.10.atoflt.value: ff800000
+float.10.atoflt_l: 3
+float.10.atoflt_l.value: ff800000
+float.10.sscanf: 1
+float.10.sscanf.value: ff800000
+float.11.strtof: 0
+float.11.strtof.errno: 22
+float.11.strtof.end: 5
+float.11.wcstof: 0
+float.11.wcstof.errno: 22
+float.11.wcstof.end: 5
+float.11.atoflt: 4
+float.11.atoflt.value: 0
+float.11.atoflt_l: 4
+float.11.atoflt_l.value: 0
+float.11.sscanf: 1
+float.11.sscanf.value: 0
+float.12.strtof: 80000000
+float.12.strtof.errno: 22
+float.12.strtof.end: 7
+float.12.wcstof: 80000000
+float.12.wcstof.errno: 22
+float.12.wcstof.end: 7
+float.12.atoflt: 4
+float.12.atoflt.value: 80000000
+float.12.atoflt_l: 4
+float.12.atoflt_l.value: 80000000
+float.12.sscanf: 1
+float.12.sscanf.value: 80000000
+time.%Ey: 1
+time.%Ey.wide: 1
+time.%EY: 1
+time.%EY.wide: 1
+time.%Ec: 1
+time.%Ec.wide: 1
+time.%Ex: 1
+time.%Ex.wide: 1
+time.%Od: 1
+time.%Od.wide: 1
+time.%OH.%OM.%OS: 1
+time.%OH.%OM.%OS.wide: 1
+time.%#Od: 1
+time.%#Od.wide: 1
+time.a%Emb: 1
+time.a%Emb.wide: 1
+class.islower.aa: 1
+class.islower.b5: 1
+class.islower.ba: 1
+class.iswlower.aa: 1
+class.iswspace.85: 1
+class.iswpunct.b2: 1 WRONG
+  wanted 0
+class.iswpunct.bd: 1 WRONG
+  wanted 0
+class.iswpunct.2dc: 0 WRONG
+  wanted 1
+class.iswpunct.301: 0 WRONG
+  wanted 1
+class.iswpunct.20ac: 0 WRONG
+  wanted 1
+class.iswpunct.20bf: 0 WRONG
+  wanted 1
+class.iswpunct.2122: 0 WRONG
+  wanted 1
+class.iswpunct.2192: 0 WRONG
+  wanted 1
+failures: 13

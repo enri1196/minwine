@@ -1,0 +1,6 @@
+# M11, D1312 (tests/guest-progs/m11_b_p11_files.c): headers, descriptions, bits, files,
+# copies and errors of both formats. The golden is Wine 11.23's.
+exe = m11_b_p11_files.exe
+since = M11
+profiles = no-display
+timeout-seconds = 60

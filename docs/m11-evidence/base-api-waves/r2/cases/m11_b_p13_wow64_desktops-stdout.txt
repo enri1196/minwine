@@ -1,0 +1,87 @@
+the process has a window station: yes
+it is WinSta0: yes
+it is visible and its handle not inherited: yes
+the thread has a desktop: yes
+it is Default: yes
+it gets the input: got 0 (0), wanted 1
+it gets the input: NO
+it has a heap: yes
+another thread is on the same: yes
+no thread has no desktop: yes
+observe GetThreadDesktop of no thread: error 0
+a short buffer says what it needs: yes
+an event is neither: NO
+nor can it be closed as one: yes
+the input desktop opens: NO
+and is inherited as asked: NO
+it closes: NO
+GetInputDesktop is it: NO
+and is closed: yes
+the thread's own does not: yes
+observe CloseDesktop of the thread's: error 170
+names have no case: yes
+a missing desktop does not open: yes
+observe OpenDesktop of a missing one: error 2
+WinSta0 opens: yes
+and closes: yes
+the process's own does not: yes
+observe CloseWindowStation of the process's: error 170
+a missing station does not open: yes
+observe OpenWindowStation of a missing one: error 2
+a desktop is made: yes
+inheritable as asked: yes
+it gets no input: yes
+its handle is no longer inherited: yes
+the ANSI name: NO
+it has a descriptor: yes
+of its own: yes
+not the first desktop's: yes
+a bad buffer fails: yes
+and stops nobody else: yes
+by the wide function too: NO
+made again it is opened: NO
+a backslash is no name: yes
+observe CreateDesktop with a backslash: error 161
+a device is reserved: yes
+observe CreateDesktop with a device: error 87
+DESKTOP_CREATEWINDOW is needed: yes
+observe CreateDesktop without DESKTOP_CREATEWINDOW: error 8
+another process finds it by name: got 1 (0x1), wanted 42
+another process finds it by name: NO
+the desktops are listed: yes
+Default among them: yes
+and the program's: NO
+in ANSI too: yes
+a FALSE ends it: yes
+the window stations are listed: yes
+in ANSI too: yes
+the thread's desktop has its windows: yes
+NULL is the thread's: yes
+the new one has none: yes
+a thread with a window can't change its desktop: yes
+observe SetThreadDesktop with a window: error 170
+but its own is fine: NO
+switching to the input desktop succeeds: NO
+a bad handle does not: yes
+both handles close: NO
+and the desktop is gone: yes
+an unnamed window station is made: yes
+named after the logon session: yes
+it is not visible: yes
+a second is the same: yes
+CWF_CREATE_ONLY wants a new one: yes
+observe CreateWindowStation with a name: error 0
+it becomes the process's: yes
+which can't be closed then: yes
+a desktop is made in it: yes
+without input: yes
+listed there alone: NO
+there is no input desktop there: yes
+observe OpenInputDesktop from another station: error 1
+a desktop of an invisible station is not shown: yes
+observe SwitchDesktop on another station: error 5
+the thread stays where it was: yes
+back again: yes
+a desktop is no window station: yes
+all closes: yes
+failures: 15

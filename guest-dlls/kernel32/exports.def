@@ -1156,3 +1156,219 @@ K32InitializeProcessForWsWatch = k32_K32InitializeProcessForWsWatch
 K32QueryWorkingSet = k32_K32QueryWorkingSet
 K32QueryWorkingSetEx = k32_K32QueryWorkingSetEx
 Toolhelp32ReadProcessMemory
+CheckTokenMembershipEx = k32_CheckTokenMembershipEx
+AddIntegrityLabelToBoundaryDescriptor = k32_AddIntegrityLabelToBoundaryDescriptor
+AddSIDToBoundaryDescriptor = k32_AddSIDToBoundaryDescriptor
+ClosePrivateNamespace = k32_ClosePrivateNamespace
+CreateBoundaryDescriptorA = k32_CreateBoundaryDescriptorA
+CreateBoundaryDescriptorW = k32_CreateBoundaryDescriptorW
+CreatePrivateNamespaceA = k32_CreatePrivateNamespaceA
+CreatePrivateNamespaceW = k32_CreatePrivateNamespaceW
+DeleteBoundaryDescriptor = k32_DeleteBoundaryDescriptor
+OpenPrivateNamespaceA = k32_OpenPrivateNamespaceA
+OpenPrivateNamespaceW = k32_OpenPrivateNamespaceW
+AddResourceAttributeAce = k32_AddResourceAttributeAce
+; P06 (D1279): the calendar functions, kernel32's own (calendar.rs).
+AdjustCalendarDate
+CompareCalendarDates
+ConvertCalDateTimeToSystemTime
+ConvertNLSDayOfWeekToWin32DayOfWeek
+ConvertSystemTimeToCalDateTime
+GetCalendarDateFormat
+GetCalendarDateFormatEx
+GetCalendarDaysInMonth
+GetCalendarDifferenceInDays
+GetCalendarMonthsInYear
+GetCalendarSupportedDateRange
+IsCalendarLeapDay
+IsCalendarLeapMonth
+IsCalendarLeapYear
+UpdateCalendarDayOfWeek
+; Code that jumps to kernelbase's (D860), and kernel32's own (nls_a.rs).
+EnumCalendarInfoExEx = k32_EnumCalendarInfoExEx
+EnumDateFormatsExEx = k32_EnumDateFormatsExEx
+EnumDateFormatsExW = k32_EnumDateFormatsExW
+EnumDateFormatsW = k32_EnumDateFormatsW
+EnumTimeFormatsEx = k32_EnumTimeFormatsEx
+EnumTimeFormatsW = k32_EnumTimeFormatsW
+GetCalendarInfoEx = k32_GetCalendarInfoEx
+GetCalendarInfoW = k32_GetCalendarInfoW
+GetDurationFormatEx = k32_GetDurationFormatEx
+GetNLSVersion = k32_GetNLSVersion
+GetNLSVersionEx = k32_GetNLSVersionEx
+GetStringScripts = k32_GetStringScripts
+IsNLSDefinedString = k32_IsNLSDefinedString
+IsValidNLSVersion = k32_IsValidNLSVersion
+SetCalendarInfoW = k32_SetCalendarInfoW
+SetLocaleInfoW = k32_SetLocaleInfoW
+SetUserGeoID = k32_SetUserGeoID
+SetUserGeoName = k32_SetUserGeoName
+VerifyScripts = k32_VerifyScripts
+EnumCalendarInfoA
+EnumCalendarInfoExA
+EnumDateFormatsA
+EnumDateFormatsExA
+EnumTimeFormatsA
+GetCalendarInfoA
+GetCurrencyFormatA
+GetDurationFormat
+GetGeoInfoA
+GetNumberFormatA
+SetCalendarInfoA
+SetLocaleInfoA
+; P18 (D1326): debugging.
+ContinueDebugEvent = k32_ContinueDebugEvent
+DebugActiveProcess = k32_DebugActiveProcess
+DebugActiveProcessStop = k32_DebugActiveProcessStop
+DebugBreakProcess
+DebugSetProcessKillOnExit
+WaitForDebugEvent = k32_WaitForDebugEvent
+WaitForDebugEventEx = kernelbase.WaitForDebugEventEx
+PssCaptureSnapshot = k32_PssCaptureSnapshot
+PssDuplicateSnapshot = k32_PssDuplicateSnapshot
+PssFreeSnapshot = k32_PssFreeSnapshot
+PssQuerySnapshot = k32_PssQuerySnapshot
+PssWalkMarkerCreate = k32_PssWalkMarkerCreate
+PssWalkMarkerFree = k32_PssWalkMarkerFree
+PssWalkMarkerGetPosition = k32_PssWalkMarkerGetPosition
+PssWalkMarkerRewind = k32_PssWalkMarkerSeekToBeginning
+PssWalkMarkerSeek = k32_PssWalkMarkerSetPosition
+PssWalkMarkerSeekToBeginning = k32_PssWalkMarkerSeekToBeginning
+PssWalkMarkerSetPosition = k32_PssWalkMarkerSetPosition
+PssWalkMarkerTell = k32_PssWalkMarkerGetPosition
+PssWalkSnapshot = k32_PssWalkSnapshot
+; P07 (D1304): mailslots, code of its own (native run 49606840429), as all
+; below without `=`.
+CreateMailslotA
+CreateMailslotW
+GetMailslotInfo
+SetMailslotInfo
+CopyLZFile
+GetExpandedNameA
+GetExpandedNameW
+LZClose
+LZCopy
+LZDone
+LZInit
+LZOpenFileA
+LZOpenFileW
+LZRead
+LZSeek
+LZStart
+; P07 (D1305): the computer's names. The first are code of kernel32's own, the
+; others kernelbase's (native run 49606840429).
+AddLocalAlternateComputerNameA
+AddLocalAlternateComputerNameW
+DnsHostnameToComputerNameA
+DnsHostnameToComputerNameW
+EnumerateLocalComputerNamesA
+EnumerateLocalComputerNamesW
+GetNamedPipeClientComputerNameA
+RemoveLocalAlternateComputerNameA
+RemoveLocalAlternateComputerNameW
+SetLocalPrimaryComputerNameA
+SetLocalPrimaryComputerNameW
+DnsHostnameToComputerNameExW = k32_DnsHostnameToComputerNameExW
+GetNamedPipeClientComputerNameW = k32_GetNamedPipeClientComputerNameW
+SetComputerNameA = k32_SetComputerNameA
+SetComputerNameEx2W = k32_SetComputerNameEx2W
+SetComputerNameExA = k32_SetComputerNameExA
+SetComputerNameExW = k32_SetComputerNameExW
+SetComputerNameW = k32_SetComputerNameW
+; P07 (D1305): programs, recovery, error reporting and callbacks, by the same
+; run.
+AddSecureMemoryCacheCallback
+ApplicationRecoveryFinished
+ApplicationRecoveryInProgress
+CreateProcessInternalA
+GetBinaryType
+GetBinaryTypeA
+GetBinaryTypeW
+InitAtomTable
+LoadModule
+RegisterApplicationRecoveryCallback
+RemoveSecureMemoryCacheCallback
+UnregisterApplicationRecoveryCallback
+DelayLoadFailureHook = k32_DelayLoadFailureHook
+GetApplicationRecoveryCallback = k32_GetApplicationRecoveryCallback
+RegisterBadMemoryNotification = k32_RegisterBadMemoryNotification
+UnregisterBadMemoryNotification = k32_UnregisterBadMemoryNotification
+WerRegisterAdditionalProcess = k32_WerRegisterAdditionalProcess
+WerRegisterAppLocalDump = k32_WerRegisterAppLocalDump
+WerRegisterCustomMetadata = k32_WerRegisterCustomMetadata
+WerRegisterExcludedMemoryBlock = k32_WerRegisterExcludedMemoryBlock
+WerRegisterFile = k32_WerRegisterFile
+WerRegisterMemoryBlock = k32_WerRegisterMemoryBlock
+WerUnregisterAdditionalProcess = k32_WerUnregisterAdditionalProcess
+WerUnregisterAppLocalDump = k32_WerUnregisterAppLocalDump
+WerUnregisterCustomMetadata = k32_WerUnregisterCustomMetadata
+WerUnregisterExcludedMemoryBlock = k32_WerUnregisterExcludedMemoryBlock
+WerUnregisterFile = k32_WerUnregisterFile
+WerUnregisterMemoryBlock = k32_WerUnregisterMemoryBlock
+; D1305: serial ports: kernelbase's, and device definitions (comm.rs).
+ClearCommBreak = k32_ClearCommBreak
+ClearCommError = k32_ClearCommError
+EscapeCommFunction = k32_EscapeCommFunction
+GetCommConfig = k32_GetCommConfig
+GetCommMask = k32_GetCommMask
+GetCommModemStatus = k32_GetCommModemStatus
+GetCommProperties = k32_GetCommProperties
+GetCommState = k32_GetCommState
+GetCommTimeouts = k32_GetCommTimeouts
+PurgeComm = k32_PurgeComm
+SetCommBreak = k32_SetCommBreak
+SetCommConfig = k32_SetCommConfig
+SetCommMask = k32_SetCommMask
+SetCommState = k32_SetCommState
+SetCommTimeouts = k32_SetCommTimeouts
+SetupComm = k32_SetupComm
+TransmitCommChar = k32_TransmitCommChar
+WaitCommEvent = k32_WaitCommEvent
+BuildCommDCBA
+BuildCommDCBAndTimeoutsA
+BuildCommDCBAndTimeoutsW
+BuildCommDCBW
+CommConfigDialogA
+CommConfigDialogW
+GetDefaultCommConfigA
+GetDefaultCommConfigW
+SetDefaultCommConfigA
+SetDefaultCommConfigW
+; Volumes and DOS device names: the wide ones of kernelbase's list are its
+; functions, the rest are here.
+DefineDosDeviceA
+DefineDosDeviceW = k32_DefineDosDeviceW
+DeleteVolumeMountPointA
+DeleteVolumeMountPointW = k32_DeleteVolumeMountPointW
+FindFirstVolumeA
+FindFirstVolumeMountPointA
+FindFirstVolumeMountPointW
+FindFirstVolumeW = k32_FindFirstVolumeW
+FindNextVolumeA
+FindNextVolumeMountPointA
+FindNextVolumeMountPointW
+FindNextVolumeW = k32_FindNextVolumeW
+FindVolumeClose = k32_FindVolumeClose
+FindVolumeMountPointClose
+GetDiskSpaceInformationA = kernelbase.GetDiskSpaceInformationA
+GetDiskSpaceInformationW = kernelbase.GetDiskSpaceInformationW
+GetVolumeNameForVolumeMountPointA
+GetVolumePathNamesForVolumeNameA
+SetVolumeLabelA
+SetVolumeLabelW
+SetVolumeMountPointA
+SetVolumeMountPointW
+; Names of files, the bandwidth of a file, backup streams.
+AreShortNamesEnabled
+BackupRead
+BackupSeek
+BackupWrite
+CheckNameLegalDOS8Dot3A
+CheckNameLegalDOS8Dot3W
+FindFirstFileNameW = k32_FindFirstFileNameW
+FindNextFileNameW = k32_FindNextFileNameW
+GetFileBandwidthReservation
+ReplaceFile = k32_ReplaceFile
+SetFileBandwidthReservation
+SetFileShortNameA
+SetFileShortNameW

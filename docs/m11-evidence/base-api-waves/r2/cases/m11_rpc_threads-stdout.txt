@@ -1,0 +1,26 @@
+observe the call that stops the server: 1783
+observe the call that stops the server: 1783
+observe the call that stops the server: 1783
+check hello.reply-before-the-end fail
+check stop.listen-waits-for-the-call fail
+check stop.the-call-completes fail
+check stop.listen-returns-then pass
+check stop.wait-waits-for-the-call fail
+check stop.one-thread-waits fail
+check stop.wait-returns-then fail
+check stop.listen-again-at-once pass
+check unregister.waits-for-the-call fail
+check unregister.no-new-calls fail
+check unregister.returns-then fail
+observe calls lost: some
+check connect.always fail
+observe address given again: yes
+check binding.no-connection-of-another pass
+check binding.auth-call-completes fail
+check binding.auth-of-later-calls fail
+observe blocks after 200 calls to nobody: as before
+check leak.no-server pass
+observe blocks after 200 calls that raised: as before
+check leak.server-exception fail
+check unregister.ends fail
+failures -1073741809

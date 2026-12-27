@@ -1,0 +1,20 @@
+as large: 1, in place
+scaled: 1, in place
+mirrored: 1, in place
+upside down: 1, in place
+in a mapping: 1, in place
+y upward: 1, in place
+turned: 1, in place
+clipped: 1, in place
+pen and brush: ok
+colour and modes: ok
+graphics mode: ok
+nothing more is saved: ok
+a metafile in a metafile: ok
+bounds 4 4 74 54
+user32's drawing: ok
+in a Windows metafile: FAILED
+opened: ok
+put there: ok
+closed: ok
+and got: FAILED

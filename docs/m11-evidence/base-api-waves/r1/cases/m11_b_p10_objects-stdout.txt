@@ -1,0 +1,126 @@
+MM_TEXT: LPtoDP 1 0,0 10,20 -7,3 1001,-999
+with origins: LPtoDP 1 7,16 17,36 0,19 1008,-983
+MM_ANISOTROPIC: LPtoDP 1 9,28 14,-12 5,22 509,2026
+LPtoDP(dc, NULL, 0) = 1
+a new DC's world transform: 1, in thousandths 1000 0 0 1000 0 0
+ModifyWorldTransform(dc, &turn, MWT_LEFTMULTIPLY) = 1
+turned: 1, in thousandths 0 1000 -1000 0 5000 7000
+ModifyWorldTransform(dc, &twice, MWT_LEFTMULTIPLY) = 1
+twice before it: 1, in thousandths 0 2000 -2000 0 6000 8000
+ModifyWorldTransform(dc, &twice, MWT_RIGHTMULTIPLY) = 1
+twice after it: 1, in thousandths 0 4000 -4000 0 13000 15000
+all of it: LPtoDP 1 15,-2 -25,-82 9,54 2013,-8010
+ModifyWorldTransform(NULL, &twice, MWT_LEFTMULTIPLY) = 0 (error 6)
+as it was: 1, in thousandths 0 4000 -4000 0 13000 15000
+ModifyWorldTransform(dc, NULL, MWT_IDENTITY) = 1
+the identity: 1, in thousandths 1000 0 0 1000 0 0
+CombineTransform: 1, in thousandths 0 2000 -2000 0 11000 13000
+the other way round: 1, in thousandths 0 2000 -2000 0 6000 8000
+into its own operand: 1, in thousandths 0 2000 -2000 0 11000 13000
+singular: 1, in thousandths 2000 2000 2000 2000 1000 -1000
+every one answers: yes
+out and back is the identity: yes
+back and out is, too: yes
+through the page is all the way: yes
+the first part is the world transform: yes
+they are not all one: yes
+LPtoDP goes all the way: yes
+DPtoLP goes back: no
+the world transform has no part in the page's: yes
+a moved viewport has: yes
+without a world transform the page is all: yes
+GetStretchBltMode(dc) = 1
+GetPolyFillMode(dc) = 1
+GetGraphicsMode(dc) = 1
+GetLayout(dc) = 0 (no error)
+GetStretchBltMode(dc) = 3
+GetPolyFillMode(dc) = 2
+GetGraphicsMode(dc) = 2
+GetDCBrushColor(dc) = 16777215
+GetDCPenColor(dc) = 0 (no error)
+SetDCPenColor(dc, RGB(1, 2, 3)) = 0 (no error)
+GetDCPenColor(dc) = 197121
+SetDCPenColor(dc, 0) = 197121
+GetStretchBltMode(NULL) = 0 (no error)
+GetPolyFillMode(NULL) = 0 (no error)
+GetGraphicsMode(NULL) = 0 (no error)
+(int)GetLayout(NULL) = -1 (error 87)
+(int)GetDCBrushColor(NULL) = -1 (error 87)
+(int)GetDCPenColor(NULL) = -1 (error 87)
+(int)SetDCPenColor(NULL, 0) = -1 (error 87)
+SetPixelV(dc, 3, 3, RGB(9, 8, 7)) = 1
+the pixel 070809
+SetPixelV(NULL, 3, 3, 0) = 0 (error 6)
+GetNearestColor(dc, RGB(9, 8, 7)) = 460809
+monochrome: 000000 for a dark colour, ffffff for white
+CancelDC(dc) = 1
+GetRasterizerCaps(&st, sizeof st) = 1
+rasterizer size 6, TrueType 1
+CreateICW 1, width in pixels as the screen's 1
+CreateICA 1
+CreateICA of nothing 0
+GetBoundsRect(dc, &r, 0) = 1
+SetBoundsRect(dc, NULL, 0) = 9
+SetBoundsRect(dc, &add, DCB_ACCUMULATE | DCB_ENABLE) = 9
+SetBoundsRect(dc, &more, DCB_ACCUMULATE) = 7
+GetBoundsRect(dc, &r, 0) = 3
+bounds 0,0,8,9
+GetBoundsRect(dc, &r, DCB_RESET) = 3
+GetBoundsRect(dc, &r, 0) = 1
+GetBoundsRect(dc, &r, 0) = 3
+bounds of a PatBlt 5,6,12,14
+SetBoundsRect(dc, NULL, DCB_DISABLE | DCB_RESET) = 7
+GetBoundsRect(dc, &r, 0) = 1
+GetNearestPaletteIndex(p, RGB(20, 200, 20)) = 1
+GetNearestPaletteIndex(p, RGB(1, 1, 1)) = 3
+SetPaletteEntries(p, 2, 3, e) = 2
+SetPaletteEntries(p, 9, 3, e) = 0 (no error)
+ 255,0,0,0 0,255,0,1 1,1,1,0 2,2,2,0
+AnimatePalette(p, 0, 2, two) = 1
+only the reserved entry changed: 255,60
+ResizePalette(p, 6) = 1
+GetPaletteEntries(p, 0, 0, NULL) = 6
+the new ones are black: 1
+GetBitmapBits(b, 8, got) = 8
+its bits 1
+SetBitmapBits(b, 4, other) = 4
+two rows changed: f8 f8 20 10
+SetBitmapBits(b, 100, other) = 8
+SetBitmapBits((HBITMAP)NONE, 4, other) = 0 (error 6)
+GetBitmapDimensionEx(b, &s) = 1
+dimension 0,0
+SetBitmapDimensionEx(b, 30, 40, &s) = 1
+GetBitmapDimensionEx(b, &s) = 1
+dimension 30,40
+CreateDiscardableBitmap 6 by 7, 32 bits
+CreateDIBPatternBrushPt:
+   0 #.......#...............
+   1 #.......#...............
+   2 #.......#...............
+   3 #.......#...............
+   4 #.......#...............
+   5 #.......#...............
+   6 #.......#...............
+   7 ################........
+   8 #.......#...............
+   9 #.......#...............
+style 5
+CreateDIBPatternBrush draws 34
+CreateBrushIndirect draws 34
+PlgBlt(dc, same, src, 0, 0, 6, 6, NULL, 0, 0) = 1
+PlgBlt, a copy:
+   2 ..######................
+   3 ..######................
+   4 ..##....................
+   5 ..##....................
+   6 ..##....................
+   7 ..##....................
+PlgBlt(dc, wide, src, 0, 0, 6, 6, NULL, 0, 0) = 1
+PlgBlt, twice as wide:
+   0 ############............
+   1 ############............
+   2 ####....................
+   3 ####....................
+   4 ####....................
+   5 ####....................
+PlgBlt(NULL, same, src, 0, 0, 6, 6, NULL, 0, 0) = 0 (error 6)

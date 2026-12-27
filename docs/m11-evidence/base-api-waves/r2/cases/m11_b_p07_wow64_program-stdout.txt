@@ -1,0 +1,31 @@
+GetBinaryTypeA(me, &kind): ok
+kind: ok
+GetBinaryTypeW(me_w, &kind): ok
+kind: ok
+p_GetBinaryType && p_GetBinaryType(me, &kind): ok
+kind: ok
+GetBinaryTypeA(dll, &kind) -> ERROR_BAD_EXE_FORMAT: ok
+kind: ok
+GetBinaryTypeA("old.exe", &kind): ok
+kind: ok
+GetBinaryTypeA("old.exe", &kind): ok
+1 (0x1), not 2: kind: FAIL
+GetBinaryTypeA("text.txt", &kind) -> ERROR_BAD_EXE_FORMAT: ok
+GetBinaryTypeA("missing.exe", &kind) -> ERROR_FILE_NOT_FOUND: ok
+observe a .com file: 1
+observe its type: 1
+LoadModule(me, &p) > 31: ok
+LoadModule: the text by its length, the environment, the show state: ok
+LoadModule(me, &p) > 31: ok
+LoadModule: an environment of its own: ok
+LoadModule("p07-missing.exe", &p): ok
+LoadModule: a file that is no program: ok
+observe its result: 0
+CreateProcessInternalA is there: ok
+p_CreateProcessInternalA(NULL, me, line, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi, NULL): ok
+WaitForSingleObject(pi.hProcess, 30000): ok
+CreateProcessInternalA: the program ran: ok
+InitAtomTable(37): ok
+InitAtomTable(0): ok
+FindAtomA("p07 atom"): ok
+the directory is gone: ok

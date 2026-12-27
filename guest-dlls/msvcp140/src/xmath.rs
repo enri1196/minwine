@@ -7,10 +7,9 @@
 //! power of two.
 
 use crt::math::{Format, Function};
-use guest_common::ptr::GuestPtr;
-use nt_types::wide;
 
 use crate::imports;
+use crate::ptr::GuestPtr;
 
 /// `fpclassify`'s codes in Microsoft's `<math.h>`.
 const FP_NAN: i16 = 2;
@@ -106,25 +105,23 @@ fn exp_scaled(x: f64, y: f64, eoff: i16) -> (f64, i16) {
 }
 
 fn set_erange() {
-    GuestPtr::<i32>::new(wide(imports::_errno())).write(ERANGE);
+    imports::_errno().write(ERANGE);
 }
 
 /// `short _Exp(double *px, double y, short eoff)`: `*px = y * e^*px *
 /// 2^eoff`, and its code.
 #[cfg_attr(not(target_arch = "x86"), unsafe(no_mangle))]
-pub extern "C" fn _Exp(px: u64, y: f64, eoff: u64) -> i16 {
-    let p = GuestPtr::<f64>::new(px);
-    let (v, code) = exp_scaled(p.read(), y, eoff as i16);
-    p.write(v);
+pub extern "C" fn _Exp(px: GuestPtr<f64>, y: f64, eoff: i16) -> i16 {
+    let (v, code) = exp_scaled(px.read(), y, eoff);
+    px.write(v);
     code
 }
 
 /// `short _FExp(float *px, float y, short eoff)`: as [`_Exp`] in `float`,
 /// computed in `double` and rounded once.
 #[cfg_attr(not(target_arch = "x86"), unsafe(no_mangle))]
-pub extern "C" fn _FExp(px: u64, y: f32, eoff: u64) -> i16 {
-    let p = GuestPtr::<f32>::new(px);
-    let x = p.read();
+pub extern "C" fn _FExp(px: GuestPtr<f32>, y: f32, eoff: i16) -> i16 {
+    let x = px.read();
     let (v, code) = if y == 0.0 {
         (y, FP_ZERO)
     } else if x.is_nan() {
@@ -134,7 +131,7 @@ pub extern "C" fn _FExp(px: u64, y: f32, eoff: u64) -> i16 {
     } else if x > FHUGE_EXP {
         (overflow(f64::from(y)) as f32, FP_INFINITE)
     } else {
-        let (w, _) = exp_scaled(f64::from(x), f64::from(y), eoff as i16);
+        let (w, _) = exp_scaled(f64::from(x), f64::from(y), eoff);
         let v = w as f32;
         let code = if v == 0.0 {
             FP_ZERO
@@ -145,7 +142,7 @@ pub extern "C" fn _FExp(px: u64, y: f32, eoff: u64) -> i16 {
         };
         (v, code)
     };
-    p.write(v);
+    px.write(v);
     code
 }
 
@@ -256,12 +253,12 @@ pub extern "C" fn _FSinh(x: f32, y: f32) -> f32 {
 
 /// `short _Dtest(double *px)`: `fpclassify(*px)`.
 #[cfg_attr(not(target_arch = "x86"), unsafe(no_mangle))]
-pub extern "C" fn _Dtest(px: u64) -> i16 {
-    classify64(GuestPtr::<f64>::new(px).read())
+pub extern "C" fn _Dtest(px: GuestPtr<f64>) -> i16 {
+    classify64(px.read())
 }
 
 /// `short _FDtest(float *px)`: `fpclassify(*px)`.
 #[cfg_attr(not(target_arch = "x86"), unsafe(no_mangle))]
-pub extern "C" fn _FDtest(px: u64) -> i16 {
-    classify32(GuestPtr::<f32>::new(px).read())
+pub extern "C" fn _FDtest(px: GuestPtr<f32>) -> i16 {
+    classify32(px.read())
 }

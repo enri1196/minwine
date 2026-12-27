@@ -1,0 +1,84 @@
+object-allowed: ok
+object-denied: ok
+object-audit: ok
+object-none: ok
+ace-fits: ok
+ace-full: ok
+ace-bad-sid: ok
+ace-revision: ok
+add-full: ok
+get-past-end: ok
+delete-past-end: ok
+free-of-full: ok
+acl-set-revision: ok
+invalid-acl: ok
+observe invalid-acl-error: 0x538
+free-of-invalid: ok
+free-of-invalid-error: ok
+domain-builtin: ok
+domain-mixed: ok
+domain-none: ok
+well-known-any-domain: ok
+well-known-bad: ok
+account-domain-short: ok
+account-domain-other: ok
+observe account-domain-other-error: 0x4e9
+account-domain-null: ok
+observe account-domain-null-error: 0x57
+observe account-domain-null-size: 0x18
+query-masks: ok
+set-masks: ok
+rm-none: ok
+rm-set: ok
+rm-get: ok
+rm-gone: ok
+control-other-bits: ok
+invalid-descriptor: ok
+observe invalid-descriptor-error: 0x53a
+control-revision: ok
+relative-of-relative: ok
+new: ok
+get-size: ok
+get: ok
+set: ok
+set-ex: ok
+destroy: ok
+new-ex: ok
+convert: ok
+new-multiple: ok
+new-other-owner: ok
+file-set: ok
+file-get: ok
+file-missing: ok
+kernel-set: ok
+kernel-size: ok
+kernel-get: ok
+kernel-no-right: ok
+link: ok
+observe link-set: 0x1
+observe link-set-error: 0x0
+link-target-kept: ok
+  entry 0 is 120089 for 18
+link-get: ok
+kernel-bad-handle: ok
+restricted-no: ok
+restricted-bad-handle: ok
+impersonate-no-duplicate: ok
+thread-primary: ok
+impersonate-low: ok
+reverted: ok
+impersonate: ok
+thread-none: ok
+thread-given: ok
+check-plain: ok
+check-conditional: ok
+observe check-object: 0x1
+audit-check: ok
+audit-check-type: ok
+audit-check-list: ok
+audit-check-handle: ok
+audit-open: ok
+audit-close: ok
+audit-delete: ok
+audit-privilege: ok
+all ok

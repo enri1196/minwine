@@ -1,0 +1,6 @@
+# M11, D1314 (tests/guest-progs/m11_b_p12_dirlist_x86.c): the DlgDirList and DlgDirSelect functions, LB_DIR, CB_DIR and LB_ADDFILE
+# Self-checking, no goldens: it must exit 0 (D49).
+exe = m11_b_p12_dirlist_x86.exe
+since = M11
+oracle = no
+timeout-seconds = 60

@@ -6,7 +6,6 @@
 //! when execution continues, and nothing else is reported. A bad pointer
 //! faults in the caller (D14).
 
-use crt::strto;
 use nt_types::Ptr;
 
 use crate::convert::{RtlMultiByteToUnicodeN, RtlMultiByteToUnicodeSize};
@@ -79,18 +78,5 @@ pub extern "C" fn mbstowcs(dst: Ptr, src: Ptr, count: Ptr) -> u64 {
 /// with `*end` the string.
 #[unsafe(no_mangle)]
 pub extern "C" fn wcstoul(s: Ptr, end: Ptr, base: i32) -> u32 {
-    let s = nt_types::wide(s);
-    let end = nt_types::wide(end);
-    if end != 0 {
-        ptr::write_ptr(end, s);
-    }
-    if s == 0 || base == 1 || !(0..=36).contains(&base) {
-        return 0;
-    }
-    let w = GuestPtr::<u16>::new(s);
-    let r = strto::int(|i| u32::from(w.add(i).read()), base as u32, false, 32);
-    if end != 0 && r.end > 0 {
-        ptr::write_ptr(end, s + 2 * r.end as u64);
-    }
-    r.value as u32
+    crate::crtnum::integer::<u16>(s, end, base, false, 32) as u32
 }

@@ -9,7 +9,7 @@ use crate::ptr::GuestPtr;
 use crate::{call, call_e, ptr};
 use nt_types::abi::{IoStatusBlock, Mat2, ObjectAttributes, UnicodeString};
 use nt_types::file::{OBJ_CASE_INSENSITIVE, access, info_class, options, share};
-use nt_types::window::{self as op, gdi_text as t};
+use nt_types::window::{self as op, gdi_ext::text::ADD_FILE, gdi_text as t};
 use nt_types::{Ptr, SPtr};
 
 const GDI_ERROR: u32 = 0xFFFF_FFFF;
@@ -17,7 +17,7 @@ const GDI_ERROR: u32 = 0xFFFF_FFFF;
 const MAX_FONT_FILE: u64 = 256 << 20;
 
 /// An open file handle, closed when dropped.
-struct File(u64);
+pub(crate) struct File(pub(crate) u64);
 
 impl Drop for File {
     fn drop(&mut self) {
@@ -25,28 +25,53 @@ impl Drop for File {
     }
 }
 
-/// The DOS path `name` opened for reading through its NT path.
-fn open(name: u64) -> Option<File> {
-    let mut nt = UnicodeString::default();
-    if k::RtlDosPathNameToNtPathName_U(name, ptr::addr_of(&mut nt), 0, 0) == 0 {
-        return None;
+/// The NT path of a DOS path.
+pub(crate) struct NtPath(pub(crate) UnicodeString);
+
+impl NtPath {
+    pub(crate) fn of(name: u64) -> Option<NtPath> {
+        let mut nt = UnicodeString::default();
+        let ok = name != 0 && k::RtlDosPathNameToNtPathName_U(name, ptr::addr_of(&mut nt), 0, 0) != 0;
+        ok.then_some(NtPath(nt))
     }
-    let mut attrs = ObjectAttributes::new(ptr::addr_of(&mut nt), OBJ_CASE_INSENSITIVE);
-    let (mut handle, mut iosb) = (0u64, IoStatusBlock::default());
-    let st = k::NtOpenFile(
-        ptr::addr_of(&mut handle),
-        access::FILE_GENERIC_READ,
-        ptr::addr_of(&mut attrs),
-        ptr::addr_of(&mut iosb),
-        share::READ,
-        options::FILE_SYNCHRONOUS_IO_NONALERT | options::FILE_NON_DIRECTORY_FILE,
-    );
-    k::RtlFreeUnicodeString(ptr::addr_of(&mut nt));
-    (st == 0).then_some(File(handle))
+
+    pub(crate) fn units_at(&self) -> u64 {
+        GuestPtr::from(self.0.buffer).addr()
+    }
+
+    /// In UTF-16 units.
+    pub(crate) fn len(&self) -> u64 {
+        u64::from(self.0.length / 2)
+    }
+
+    /// The file opened for reading; `None` sets the error.
+    pub(crate) fn open(&mut self) -> Option<File> {
+        let mut attrs = ObjectAttributes::new(ptr::addr_of(&mut self.0), OBJ_CASE_INSENSITIVE);
+        let (mut handle, mut iosb) = (0u64, IoStatusBlock::default());
+        let st = k::NtOpenFile(
+            ptr::addr_of(&mut handle),
+            access::FILE_GENERIC_READ,
+            ptr::addr_of(&mut attrs),
+            ptr::addr_of(&mut iosb),
+            share::READ,
+            options::FILE_SYNCHRONOUS_IO_NONALERT | options::FILE_NON_DIRECTORY_FILE,
+        );
+        if st != 0 {
+            ptr::set_last_error(k::RtlNtStatusToDosError(st));
+        }
+        (st == 0).then_some(File(handle))
+    }
 }
 
-/// The whole of `file` in fresh pages, and its size.
-fn read_all(file: &File) -> Option<(VirtualRegion, u64)> {
+impl Drop for NtPath {
+    fn drop(&mut self) {
+        k::RtlFreeUnicodeString(ptr::addr_of(&mut self.0));
+    }
+}
+
+/// The whole of `file` in fresh pages, and its size; `None` for an empty file
+/// and one larger than a font.
+pub(crate) fn read_all(file: &File) -> Option<(VirtualRegion, u64)> {
     // FILE_STANDARD_INFORMATION: AllocationSize, EndOfFile, ...
     let (mut info, mut iosb) = ([0u64; 3], IoStatusBlock::default());
     let st = k::NtQueryInformationFile(
@@ -77,24 +102,23 @@ fn read_all(file: &File) -> Option<(VirtualRegion, u64)> {
 /// `int AddFontResourceExW(LPCWSTR name, DWORD fl, PVOID res)`: the fonts
 /// of the TrueType or OpenType file (a .ttc's every face), for this
 /// process; the number added, 0 when the file cannot be read or holds no
-/// font (no extended error, as Learn documents). FR_NOT_ENUM keeps them
-/// from EnumFontFamilies; FR_PRIVATE and a public add alike last as long
-/// as the process. `res` is not checked (Wine 11.22 the same).
+/// font. One that is not there is ERROR_FILE_NOT_FOUND (native run 51923981536,
+/// against Learn's "no extended error information"). FR_NOT_ENUM keeps them
+/// from EnumFontFamilies; FR_PRIVATE and a public add alike last until
+/// RemoveFontResourceExW or the end of the process (D1310). `res` is not checked (Wine 11.22 the same).
 #[unsafe(no_mangle)]
 pub extern "system" fn AddFontResourceExW(name: Ptr, fl: u32, _res: Ptr) -> i32 {
-    let name = nt_types::wide(name);
-    let _res = nt_types::wide(_res);
-    if name == 0 {
+    let Some(mut path) = NtPath::of(nt_types::wide(name)) else {
         return 0;
-    }
-    let Some(file) = open(name) else {
+    };
+    let Some(file) = path.open() else {
         return 0;
     };
     let Some((pages, len)) = read_all(&file) else {
         return 0;
     };
     drop(file);
-    let (n, _) = call_e(op::GDI_TEXT, &[t::ADD_FONT, pages.addr(), len, u64::from(fl)]);
+    let (n, _) = call_e(op::GDI_TEXT, &[ADD_FILE, path.units_at(), path.len(), u64::from(fl), pages.addr(), len]);
     n as i32
 }
 

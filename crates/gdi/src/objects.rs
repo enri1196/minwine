@@ -9,11 +9,11 @@
 //! section's bits are guest memory gdi32 allocated; every other bitmap's
 //! are owned here.
 
-use crate::blit::{self, Brush, Gather, Gathered, Plan, Source, Surface};
+use crate::blit::{self, Brush, Gather, Gathered, Plan, Reach, Source, Surface};
 use crate::dib::{self, Info, Section};
 use crate::format::{DEFAULT_PALETTE, Fault, GuestBits, Layout, Pixel, VGA_PALETTE, ddb_stride, dib_stride};
 use crate::rect::Rect;
-use crate::region::{self, Region};
+use crate::region::{self, Region, TooLarge};
 use crate::rop;
 use crate::stock;
 use crate::xform::{self, Mapping};
@@ -37,6 +37,12 @@ pub mod kind {
     pub const PEN: u8 = 0x30;
     /// ExtCreatePen's pens (D438).
     pub const EXTPEN: u8 = 0x50;
+    /// A DC that records an enhanced (EMF) or a Windows (WMF) metafile, and
+    /// the two metafiles (P11, D1312).
+    pub const ENHMETADC: u8 = 0x21;
+    pub const METADC: u8 = 0x66;
+    pub const METAFILE: u8 = 0x26;
+    pub const ENHMETAFILE: u8 = 0x46;
 }
 
 /// Win32 errors the subset sets.
@@ -47,6 +53,7 @@ pub mod err {
     pub const INVALID_PARAMETER: u32 = 87;
     pub const INSUFFICIENT_BUFFER: u32 = 122;
     pub const NOACCESS: u32 = 998;
+    pub const CAN_NOT_COMPLETE: u32 = 1003;
     pub const DC_NOT_FOUND: u32 = 1425;
 }
 
@@ -110,6 +117,8 @@ pub struct Bitmap {
     /// DeleteObject while selected: it goes when deselected (run r1,
     /// delete-selected-bitmap 1 then the object still answers).
     pub doomed: bool,
+    /// SetBitmapDimensionEx's size, in 0.1 mm (P10).
+    pub dimension: (i32, i32),
 }
 
 /// A window DC's target.
@@ -146,6 +155,11 @@ pub enum DcKind {
     /// GetDC(NULL): device caps only; this subset cannot draw on the screen.
     Screen,
     Window(WindowDc),
+    /// A metafile's (P11, D1312): gdi32 records the calls; here it keeps the
+    /// state, the path and what the drawing covers. `wmf`: CreateMetaFile's.
+    Meta {
+        wmf: bool,
+    },
 }
 
 /// A brush object (LOGBRUSH), and what a DC keeps of the selected one: a
@@ -172,13 +186,15 @@ impl BrushObj {
 
 /// A pattern brush's bitmap: RGB values, or for a monochrome bitmap 0 and
 /// 1 (the DC's text and background colours when drawn, Learn,
-/// CreatePatternBrush).
+/// CreatePatternBrush), or for a DIB_PAL_COLORS DIB its indices into the
+/// palette of the DC it is drawn on.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PatternBits {
     pub width: u32,
     pub height: u32,
     pub cells: Vec<u32>,
     pub mono: bool,
+    pub indices: bool,
 }
 
 /// A pen object: CreatePen's (GetObject answers its LOGPEN) or
@@ -252,6 +268,8 @@ pub struct Dc {
     pub brush_org: (i32, i32),
     pub map: Mapping,
     pub cur: (i32, i32),
+    /// What P10's functions keep (D1310).
+    pub more: ext::Extra,
     /// SaveDC's saved states, the oldest first.
     pub saved: Vec<Dc>,
 }
@@ -267,10 +285,16 @@ pub enum Object {
     },
     /// PALETTEENTRYs (red, green, blue, flags).
     Palette(Vec<[u8; 4]>),
-    ColorSpace,
+    /// A LOGCOLORSPACEW's bytes (P11).
+    ColorSpace(Box<meta::ColorSpaceBytes>),
     Bitmap(Box<Bitmap>),
     Region(Region),
     Dc(Box<Dc>),
+    /// A metafile: `data` is gdi32's address of its bits (P11).
+    Meta {
+        enh: bool,
+        data: u64,
+    },
 }
 
 impl Object {
@@ -281,10 +305,16 @@ impl Object {
             Object::Pen(_) => kind::PEN,
             Object::Font { .. } => kind::FONT,
             Object::Palette(_) => kind::PALETTE,
-            Object::ColorSpace => kind::COLORSPACE,
+            Object::ColorSpace(_) => kind::COLORSPACE,
             Object::Bitmap(_) => kind::BITMAP,
             Object::Region(_) => kind::REGION,
-            Object::Dc(_) => kind::DC,
+            Object::Dc(d) => match d.kind {
+                DcKind::Meta { wmf: true } => kind::METADC,
+                DcKind::Meta { wmf: false } => kind::ENHMETADC,
+                _ => kind::DC,
+            },
+            Object::Meta { enh: true, .. } => kind::ENHMETAFILE,
+            Object::Meta { enh: false, .. } => kind::METAFILE,
         }
     }
 }
@@ -363,6 +393,8 @@ pub struct Gdi {
     /// GetSysColorBrush's brushes, made at their first need (M9 Task 26,
     /// D387): stock objects, which DeleteObject leaves alive.
     sys_brushes: [Handle; 31],
+    /// The system colours of this process (SetSysColors, D1314).
+    sys_colors: [u32; SYS_COLORS.len()],
     /// The buffer a same-format copy reads its source into, kept for the
     /// next (D741).
     copy_buf: std::sync::Mutex<Vec<u8>>,
@@ -385,6 +417,7 @@ impl Gdi {
             free: Vec::new(),
             stock: [0; 22],
             sys_brushes: [0; 31],
+            sys_colors: SYS_COLORS,
             copy_buf: Default::default(),
         };
         let brushes = [(0, 0xFFFFFF), (0, 0xC0C0C0), (0, 0x808080), (0, 0x404040), (0, 0), (1, 0)];
@@ -411,7 +444,7 @@ impl Gdi {
         g.stock[15] = g.add_stock(Object::Palette(default));
         g.stock[18] = g.add_stock(Object::Brush(BrushObj { dc_brush: true, ..BrushObj::solid(0xFFFFFF) }));
         g.stock[19] = g.add_stock(Object::Pen(Box::new(PenObj::from_logpen(&stock::PEN_19, true))));
-        g.stock[20] = g.add_stock(Object::ColorSpace);
+        g.stock[20] = g.add_stock(Object::ColorSpace(Box::new(meta::srgb())));
         let mono = Bitmap {
             layout: Layout { width: 1, height: 1, stride: 2, top_down: true },
             pixel: Pixel::Mono,
@@ -419,6 +452,7 @@ impl Gdi {
             section: None,
             selected: None,
             doomed: false,
+            dimension: (0, 0),
         };
         g.stock[21] = g.add_stock(Object::Bitmap(Box::new(mono)));
         g
@@ -480,9 +514,33 @@ impl Gdi {
     pub fn sys_color_brush(&mut self, i: i32) -> Handle {
         let Some(slot) = usize::try_from(i).ok().filter(|&i| i < 31) else { return 0 };
         if self.sys_brushes[slot] == 0 {
-            self.sys_brushes[slot] = self.add_stock(Object::Brush(BrushObj::solid(SYS_COLORS[slot])));
+            self.sys_brushes[slot] = self.add_stock(Object::Brush(BrushObj::solid(self.sys_colors[slot])));
         }
         self.sys_brushes[slot]
+    }
+
+    /// System colour `i`, 0 for none.
+    pub fn sys_color(&self, i: usize) -> u32 {
+        self.sys_colors.get(i).copied().unwrap_or(0)
+    }
+
+    /// SetSysColors for one colour (D1314): GetSysColorBrush's brush keeps its
+    /// handle and has the new colour. False for no such colour.
+    pub fn set_sys_color(&mut self, i: usize, color: u32) -> bool {
+        let Some(&brush) = self.sys_brushes.get(i) else { return false };
+        self.sys_colors[i] = color;
+        if let Some(at) = self.index(brush) {
+            self.slots[at].obj = Some(Object::Brush(BrushObj::solid(color)));
+        }
+        true
+    }
+
+    /// The objects the process made, now and at most so far (GetGuiResources,
+    /// D1314): a slot is used again before a new one is added, so there are as
+    /// many as there ever were objects at once.
+    pub fn tally(&self) -> (usize, usize) {
+        let made = self.slots.iter().filter(|s| !s.stock);
+        (made.clone().filter(|s| s.obj.is_some()).count(), made.count())
     }
 
     pub fn stock(&self, i: i32) -> Handle {
@@ -582,6 +640,7 @@ impl Gdi {
             brush_org: (0, 0),
             map: Mapping::default(),
             cur: (0, 0),
+            more: ext::Extra::default(),
             saved: Vec::new(),
         }
     }
@@ -744,6 +803,7 @@ impl Gdi {
             section: None,
             selected: None,
             doomed: false,
+            dimension: (0, 0),
         })))
     }
 
@@ -784,6 +844,7 @@ impl Gdi {
             section: Some(section),
             selected: None,
             doomed: false,
+            dimension: (0, 0),
         })))
     }
 
@@ -889,6 +950,8 @@ impl Gdi {
             }
             Some(Object::Bitmap(_)) => Ok(self.destroy_bitmap(h)),
             Some(Object::Dc(_)) => self.delete_dc(h),
+            // DeleteMetaFile and DeleteEnhMetaFile delete one (Learn).
+            Some(Object::Meta { .. }) => Err(err::INVALID_HANDLE),
             _ => {
                 self.release(i);
                 Ok(None)
@@ -930,7 +993,7 @@ impl Gdi {
         }
         let Some(dc) = self.live_dc(hdc) else { return Err(0) };
         match &dc.kind {
-            DcKind::Memory => Err(err::DC_NOT_FOUND),
+            DcKind::Memory | DcKind::Meta { .. } => Err(err::DC_NOT_FOUND),
             _ if dc.tid != tid => Err(err::DC_NOT_FOUND),
             DcKind::Window(w) if w.own => {
                 self.drop_owned_rgn(hdc);
@@ -955,14 +1018,15 @@ impl Gdi {
         }
     }
 
-    /// A window went: its DCs with it (run r1, fill-destroyed-window-dc:
+    /// Windows went: their DCs with them (run r1, fill-destroyed-window-dc:
     /// ERROR_INVALID_HANDLE; releasedc-destroyed 0 with no error).
-    pub fn window_destroyed(&mut self, hwnd: u64) {
+    pub fn windows_destroyed(&mut self, hwnds: &[u64]) {
+        let hwnds: std::collections::HashSet<u64> = hwnds.iter().copied().collect();
         let gone: Vec<usize> = self
             .slots
             .iter()
             .enumerate()
-            .filter(|(_, s)| matches!(&s.obj, Some(Object::Dc(d)) if matches!(&d.kind, DcKind::Window(w) if w.hwnd == hwnd)))
+            .filter(|(_, s)| matches!(&s.obj, Some(Object::Dc(d)) if matches!(&d.kind, DcKind::Window(w) if hwnds.contains(&w.hwnd))))
             .map(|(i, _)| i)
             .collect();
         for i in gone {
@@ -1035,8 +1099,8 @@ impl Gdi {
                 return Ok((n as u32, src[..n].to_vec()));
             }
             Object::Palette(e) => (e.len() as u16).to_le_bytes().to_vec(),
-            Object::ColorSpace => return Err(err::INSUFFICIENT_BUFFER),
-            Object::Region(_) | Object::Dc(_) => return Err(err::INVALID_HANDLE),
+            Object::ColorSpace(_) => return Err(err::INSUFFICIENT_BUFFER),
+            Object::Region(_) | Object::Dc(_) | Object::Meta { .. } => return Err(err::INVALID_HANDLE),
             Object::Bitmap(b) => return Ok(bitmap_object(b, cb)),
         };
         if cb == 0 {
@@ -1051,7 +1115,12 @@ impl Gdi {
     /// GetDeviceCaps, the same for memory, window and screen DCs (run r1:
     /// caps-mem equals caps-screen).
     pub fn caps(&self, hdc: Handle, index: i32, d: Display) -> Result<i32, Failed> {
-        self.dc(hdc).ok_or(err::INVALID_HANDLE)?;
+        let dc = self.dc(hdc).ok_or(err::INVALID_HANDLE)?;
+        // A Windows metafile's DC answers TECHNOLOGY alone (Learn,
+        // CreateMetaFile); that the others are 0 is inferred.
+        if dc.kind == (DcKind::Meta { wmf: true }) {
+            return Ok(if index == 2 { meta::DT_METAFILE } else { 0 });
+        }
         // HORZSIZE/VERTSIZE: millimetres at 96 dpi, rounded (1024 x 768 is
         // 271 x 203).
         let mm = |px: i32| (px * 254 + 480) / 960;
@@ -1095,29 +1164,33 @@ impl Gdi {
 
     /// The clip of a DC on a surface of `bounds` (both in the DC's
     /// coordinates): the window's visible region and paint region, and the
-    /// DC's clip region.
-    pub(crate) fn clip_region(dc: &Dc, bounds: Rect) -> Region {
+    /// DC's clip region. On a surface it is never refused (D1310).
+    pub(crate) fn clip_region(dc: &Dc, bounds: Rect) -> Result<Region, TooLarge> {
+        let (vis, place) = match &dc.kind {
+            DcKind::Window(w) => (&w.vis, &w.place_vis),
+            _ => (&None, &None),
+        };
         let mut r = Region::from_rect(bounds);
-        if let DcKind::Window(WindowDc { vis: Some(v), .. }) = &dc.kind {
-            r = r.intersect(v);
+        for c in [vis, place, &dc.clip, &dc.more.meta].into_iter().flatten() {
+            r = r.intersect_on(c, &r.bounds())?;
         }
-        if let DcKind::Window(WindowDc { place_vis: Some(v), .. }) = &dc.kind {
-            r = r.intersect(v);
-        }
-        if let Some(c) = &dc.clip {
-            r = r.intersect(c);
-        }
-        r
+        Ok(r)
     }
 
     /// The clip rectangles of a DC on a surface of `bounds`.
-    fn clip_of(dc: &Dc, bounds: Rect) -> Vec<Rect> {
-        Self::clip_region(dc, bounds).rects().to_vec()
+    fn clip_of(dc: &Dc, bounds: Rect) -> Result<Vec<Rect>, TooLarge> {
+        Ok(Self::clip_region(dc, bounds)?.rects().to_vec())
     }
 
     /// Where shapes may draw on `dc`, in its coordinates, at most: what the
     /// rasterizer bounds its work by (D438).
     pub(crate) fn limit(&self, dc: &Dc) -> Rect {
+        let clips = [&dc.clip, &dc.more.meta].into_iter().flatten();
+        clips.fold(self.surface(dc), |r, c| r.intersect(&c.bounds()))
+    }
+
+    /// The part of `dc`'s surface that can be seen, whatever its clip.
+    fn surface(&self, dc: &Dc) -> Rect {
         const FAR: i32 = 1 << 20;
         let mut r = match &dc.kind {
             DcKind::Memory => self.dc_bounds(dc),
@@ -1128,10 +1201,19 @@ impl Gdi {
                 r = r.intersect(&v.bounds());
             }
         }
-        if let Some(c) = &dc.clip {
-            r = r.intersect(&c.bounds());
-        }
         r
+    }
+
+    /// What a blit onto `to` from `from` need not look beyond. The clip is not
+    /// in it: source bits that cannot be read fail a call that would not
+    /// have drawn them.
+    pub(crate) fn reach(&self, to: &Dc, from: &Dc) -> Reach {
+        const FAR: i32 = 1 << 20;
+        let from = match from.kind {
+            DcKind::Memory => self.dc_bounds(from),
+            _ => Rect::new(-FAR, -FAR, FAR, FAR),
+        };
+        Reach { to: self.surface(to), from }
     }
 
     /// A COLORREF as RGB in `dc`: a PALETTEINDEX through its palette, an
@@ -1168,11 +1250,18 @@ impl Gdi {
                 let cells = (0..64).map(|i| if on(i % 8, i / 8) { Some(fg) } else { bg }).collect();
                 Brush::Pattern(Arc::new(blit::Pattern { width: 8, height: 8, cells }), dc.brush_org)
             }
-            3 => match &b.pattern {
+            3 | bits::BS_DIBPATTERN => match &b.pattern {
                 Some(p) => {
-                    let (fg, bg) = (self.rgb_in(dc, dc.text_color), self.rgb_in(dc, dc.bk_color));
-                    let cells =
-                        p.cells.iter().map(|&c| Some(if p.mono { if c == 0 { fg } else { bg } } else { c })).collect();
+                    let cells = if p.indices {
+                        // As for a DIB drawn with DIB_PAL_COLORS: black past
+                        // the palette's end.
+                        let pal = self.palette_rgb(dc.palette).unwrap_or_else(|| DEFAULT_PALETTE.to_vec());
+                        p.cells.iter().map(|&c| Some(pal.get(c as usize).copied().unwrap_or(0))).collect()
+                    } else {
+                        let (fg, bg) = (self.rgb_in(dc, dc.text_color), self.rgb_in(dc, dc.bk_color));
+                        let rgb = |c| if p.mono { if c == 0 { fg } else { bg } } else { c };
+                        p.cells.iter().map(|&c| Some(rgb(c))).collect()
+                    };
                     Brush::Pattern(Arc::new(blit::Pattern { width: p.width, height: p.height, cells }), dc.brush_org)
                 }
                 None => Brush::Null,
@@ -1212,16 +1301,24 @@ impl Gdi {
         shape: Option<&Region>,
     ) -> Result<(), Failed> {
         let dc = self.live_dc(hdc).ok_or(err::INVALID_HANDLE)?.clone();
+        if dc.more.bounds_on {
+            self.drawn(hdc, area);
+        }
         let brush = brush.unwrap_or_else(|| self.realize_brush(&dc, &dc.brush_value));
-        let within = |c: Region| match shape {
-            Some(s) => c.intersect(s).rects().to_vec(),
-            None => c.rects().to_vec(),
+        let within = |bounds: Rect| match shape {
+            Some(s) => Ok(Self::clip_region(&dc, bounds)?.intersect_on(s, &bounds)?.rects().to_vec()),
+            None => Self::clip_of(&dc, bounds),
         };
         match &dc.kind {
+            DcKind::Screen if dc.more.info => Ok(()),
             DcKind::Screen => Err(err::NOT_SUPPORTED),
+            DcKind::Meta { .. } => {
+                self.cover(hdc, area);
+                Ok(())
+            }
             DcKind::Memory => {
                 let b = self.bitmap(dc.bitmap).ok_or(err::INVALID_HANDLE)?;
-                let clip = within(Self::clip_region(&dc, b.layout.bounds()));
+                let clip = within(b.layout.bounds())?;
                 let source = src.map(|f| f(self, &b.pixel, area)).transpose().map_err(|_| err::INVALID_PARAMETER)?;
                 if let (Some(DrawSource::InGuest(copy)), Store::Guest { base, len }) = (&source, &b.store) {
                     let to = GuestBits { mem, base: *base, len: *len };
@@ -1263,18 +1360,25 @@ impl Gdi {
                     }
                     None => None,
                 };
-                let dcc = dc.clone();
+
                 let target = if w.root != 0 { w.root } else { w.hwnd };
                 let moved = brush.moved(ox, oy);
+                let mut refused = None;
                 let res = frames.frame(target, &mut |s: &mut Surface| {
                     // In the DC's coordinates, then onto the frame.
-                    let clip: Vec<Rect> = within(Self::clip_region(&dcc, s.layout.bounds().offset(-ox, -oy)))
-                        .into_iter()
-                        .map(|c| c.offset(ox, oy))
-                        .collect();
+                    let clip: Vec<Rect> = match within(s.layout.bounds().offset(-ox, -oy)) {
+                        Ok(c) => c.into_iter().map(|c| c.offset(ox, oy)).collect(),
+                        Err(e) => {
+                            refused = Some(e);
+                            return Ok(Rect::default());
+                        }
+                    };
                     put(s, area.offset(ox, oy), &clip, r, &moved, gathered.as_mut())
                 });
                 self.recycle(gathered);
+                if let Some(e) = refused {
+                    return Err(e.into());
+                }
                 match res {
                     None => Err(err::INVALID_HANDLE),
                     Some(Err(_)) => Err(err::INVALID_PARAMETER),
@@ -1369,7 +1473,7 @@ impl Gdi {
     ) -> Result<Gathered, Fault> {
         let dc = self.dc(hdc).ok_or(Fault)?;
         match &dc.kind {
-            DcKind::Screen => Err(Fault),
+            DcKind::Screen | DcKind::Meta { .. } => Err(Fault),
             DcKind::Memory => {
                 let b = self.bitmap(dc.bitmap).ok_or(Fault)?;
                 self.gather_bitmap(b, mem, plan, dst, area)
@@ -1427,7 +1531,11 @@ impl Gdi {
         if rop::uses_source(r) {
             return Err(0);
         }
-        let area = Plan::copy(x, y, w, h, 0, 0).dest;
+        let area = Plan::copied(x, y, w, h);
+        if dc.map.axis_aligned() {
+            let area = Self::device_rect(dc, area);
+            return self.draw(hdc, mem, frames, area, r, None, None);
+        }
         self.draw_logical(hdc, mem, frames, &dc.clone(), area, r, None)
     }
 
@@ -1486,7 +1594,7 @@ impl Gdi {
     ) -> Result<(), Failed> {
         let dc = self.dc(hdc).ok_or(err::INVALID_HANDLE)?.clone();
         let b = if (1..=31).contains(&brush) {
-            Brush::Solid(colorref_rgb(SYS_COLORS[brush as usize - 1]))
+            Brush::Solid(colorref_rgb(self.sys_colors[brush as usize - 1]))
         } else {
             match self.brush_of(brush) {
                 Some(b) => self.realize_brush(&dc, &b),
@@ -1509,37 +1617,8 @@ impl Gdi {
         rop_code: u32,
         stretch: bool,
     ) -> Result<(), Failed> {
-        let dm = self.dc(dst).ok_or(err::INVALID_HANDLE)?;
-        let (dmap, mode) = (dm.map, dm.stretch_mode as u8);
         let r = rop::index(rop_code);
-        if rop::uses_source(r) && !self.is_dc(src) {
-            return Err(0);
-        }
-        let smap = self.dc(src).filter(|_| rop::uses_source(r)).map_or(Mapping::default(), |d| d.map);
-        // Logical to device (D438): a translation keeps the call's own
-        // rules; scaling maps both rectangles' corners, and extents that
-        // then differ stretch.
-        let plan = match (dmap.translation(), smap.translation()) {
-            (Some((tx, ty)), Some((ux, uy))) => {
-                let (x, y, sx, sy) =
-                    (x.saturating_add(tx), y.saturating_add(ty), sx.saturating_add(ux), sy.saturating_add(uy));
-                if stretch { Plan::stretch(x, y, w, h, sx, sy, sw, sh, true) } else { Plan::copy(x, y, w, h, sx, sy) }
-            }
-            _ => {
-                let (dx0, dy0) = dmap.to_device(x, y);
-                let (dx1, dy1) = dmap.to_device(x.saturating_add(w), y.saturating_add(h));
-                let (sw, sh) = if stretch { (sw, sh) } else { (w, h) };
-                let (sx0, sy0) = smap.to_device(sx, sy);
-                let (sx1, sy1) = smap.to_device(sx.saturating_add(sw), sy.saturating_add(sh));
-                let (dw, dh, sw, sh) = (dx1 - dx0, dy1 - dy0, sx1 - sx0, sy1 - sy0);
-                if !stretch && (dw, dh) == (sw, sh) {
-                    Plan::copy(dx0, dy0, dw, dh, sx0, sy0)
-                } else {
-                    Plan::stretch(dx0, dy0, dw, dh, sx0, sy0, sw, sh, true)
-                }
-            }
-        }
-        .with_mode(mode);
+        let plan = self.blt_plan(dst, (x, y, w, h), src, (sx, sy, sw, sh), r, stretch)?;
         if plan.dest.is_empty() {
             return Ok(());
         }
@@ -1548,6 +1627,56 @@ impl Gdi {
         }
         let f = |g: &Gdi, pixel: &Pixel, area: Rect| g.gather_dc_source(r, src, mem, frames, &plan, pixel, area);
         self.draw(dst, mem, frames, plan.dest, r, None, Some(&f))
+    }
+
+    /// Which source pixels a blit with ROP `r` takes, and where to.
+    fn blt_plan(
+        &self,
+        dst: Handle,
+        (x, y, w, h): (i32, i32, i32, i32),
+        src: Handle,
+        (sx, sy, sw, sh): (i32, i32, i32, i32),
+        r: u8,
+        stretch: bool,
+    ) -> Result<Plan, Failed> {
+        let dm = self.dc(dst).ok_or(err::INVALID_HANDLE)?;
+        let (dmap, mode) = (dm.map, dm.stretch_mode as u8);
+        if rop::uses_source(r) && !self.is_dc(src) {
+            return Err(0);
+        }
+        let sm = self.dc(src).filter(|_| rop::uses_source(r));
+        let smap = sm.map_or(Mapping::default(), |d| d.map);
+        let reach = &self.reach(dm, sm.unwrap_or(dm));
+        // Logical to device (D438): a translation keeps the call's own
+        // rules; scaling maps both rectangles' corners, and extents that
+        // then differ stretch.
+        let plan = match (dmap.translation(), smap.translation()) {
+            (Some((tx, ty)), Some((ux, uy))) => {
+                let (x, y, sx, sy) =
+                    (x.saturating_add(tx), y.saturating_add(ty), sx.saturating_add(ux), sy.saturating_add(uy));
+                if stretch {
+                    Plan::stretch_in(reach, (x, y, w, h), (sx, sy, sw, sh), true)
+                } else {
+                    Plan::copy_in(reach, (x, y, w, h), (sx, sy))
+                }
+            }
+            _ => {
+                let (dx0, dy0) = dmap.to_device(x, y);
+                let (dx1, dy1) = dmap.to_device(x.saturating_add(w), y.saturating_add(h));
+                let (sw, sh) = if stretch { (sw, sh) } else { (w, h) };
+                let (sx0, sy0) = smap.to_device(sx, sy);
+                let (sx1, sy1) = smap.to_device(sx.saturating_add(sw), sy.saturating_add(sh));
+                let len = |a: i32, b: i32| b.saturating_sub(a);
+                let (dw, dh, sw, sh) = (len(dx0, dx1), len(dy0, dy1), len(sx0, sx1), len(sy0, sy1));
+                if !stretch && (dw, dh) == (sw, sh) {
+                    Plan::copy_in(reach, (dx0, dy0, dw, dh), (sx0, sy0))
+                } else {
+                    Plan::stretch_in(reach, (dx0, dy0, dw, dh), (sx0, sy0, sw, sh), true)
+                }
+            }
+        }
+        .with_mode(mode);
+        Ok(plan)
     }
 
     /// SetDIBitsToDevice: the value is the scan lines in the call (lines
@@ -1576,7 +1705,10 @@ impl Gdi {
         let palette = self.dc_palette(hdc).unwrap_or_else(|| DEFAULT_PALETTE.to_vec());
         let info = Info::read(mem, info).map_err(|_| 0u32)?;
         let (layout, pixel) = dib::transfer(&info, usage, &palette).ok_or(0u32)?;
-        let Some((plan, part, n)) = dib_scans(layout, (x, y, w, h), (xs, ys), start, lines) else { return Ok(0) };
+        let to = self.surface(dc);
+        let Some((plan, part, n)) = dib_scans(layout, to, (x, y, w, h), (xs, ys), start, lines) else {
+            return Ok(0);
+        };
         let bits_len = part.size();
         let g = GuestBits { mem, base: bits, len: bits_len };
         let f = |gdi: &Gdi, px: &Pixel, area: Rect| {
@@ -1607,7 +1739,7 @@ impl Gdi {
         rop_code: u32,
     ) -> Result<u32, Failed> {
         let dc = self.dc(hdc).ok_or(err::INVALID_HANDLE)?;
-        let (map, mode) = (dc.map, dc.stretch_mode as u8);
+        let (map, mode, to) = (dc.map, dc.stretch_mode as u8, self.surface(dc));
         if bits == 0 || info == 0 {
             return Err(0);
         }
@@ -1623,7 +1755,7 @@ impl Gdi {
             None => {
                 let (x0, y0) = map.to_device(x, y);
                 let (x1, y1) = map.to_device(x.saturating_add(w), y.saturating_add(h));
-                (x0, y0, x1 - x0, y1 - y0)
+                (x0, y0, x1.saturating_sub(x0), y1.saturating_sub(y0))
             }
         };
         if w == 0 || h == 0 {
@@ -1632,8 +1764,9 @@ impl Gdi {
         let r = rop::index(rop_code);
         // Source y counts from the bottom of the DIB, whatever its row
         // order (run r1, stretchdib-13).
-        let top = layout.height as i32 - ys - hs;
-        let plan = Plan::stretch(x, y, w, h, xs, top, ws, hs, false).with_mode(mode);
+        let top = (layout.height as i32).saturating_sub(ys).saturating_sub(hs);
+        let reach = Reach { to, from: layout.bounds() };
+        let plan = Plan::stretch_in(&reach, (x, y, w, h), (xs, top, ws, hs), false).with_mode(mode);
         if !rop::uses_source(r) {
             self.draw(hdc, mem, frames, plan.dest, r, None, None)?;
             return Ok(1);
@@ -1654,7 +1787,10 @@ impl Gdi {
     /// (SDL's format query: 32 bpp BI_BITFIELDS, then the masks); with
     /// bits it converts scans `start..start+lines` to the requested format
     /// and returns how many (1 when none, run r2 getdibits-10 and -12).
-    /// 4 and 8 bpp output is not in this subset (ERROR_NOT_SUPPORTED).
+    /// A DIB section of colours read at its own depth keeps its colours and
+    /// their numbers (4 bits: native run 52106714478, m11_b_p15_picture; 1
+    /// and 8 bits inferred from it). Other 4 and 8 bpp output is not in this
+    /// subset (ERROR_NOT_SUPPORTED).
     #[allow(clippy::too_many_arguments)]
     pub fn get_dibits(
         &self,
@@ -1708,6 +1844,15 @@ impl Gdi {
             return Err(err::INVALID_PARAMETER);
         }
         let (out_pixel, table): (Pixel, Option<Vec<u32>>) = match (bpp, compression) {
+            (1 | 4 | 8, _)
+                if b.section.is_some()
+                    && let Pixel::Indexed { bpp: own, table } = &b.pixel
+                    && u16::from(*own) == bpp =>
+            {
+                let mut all = table.clone();
+                all.resize(1 << bpp, 0);
+                (b.pixel.clone(), Some(all))
+            }
             (1, _) => (Pixel::Indexed { bpp: 1, table: vec![0, 0xFFFFFF] }, Some(vec![0, 0xFFFFFF])),
 
             (16, 3) | (32, 3) => {
@@ -1755,9 +1900,11 @@ impl Gdi {
 
 /// SetDIBitsToDevice's (and SetDIBits') plan for scans `start..start +
 /// lines` of a DIB laid out as `layout`: the plan, the layout of the scans
-/// the buffer holds, and how many; `None` when there are none.
+/// the buffer holds, and how many; `None` when there are none. Only the
+/// destination in `to` is planned.
 pub(crate) fn dib_scans(
     layout: Layout,
+    to: Rect,
     (x, y, w, h): (i32, i32, i32, i32),
     (xs, ys): (i32, i32),
     start: u32,
@@ -1774,10 +1921,10 @@ pub(crate) fn dib_scans(
     let part = Layout { height: n, ..layout };
     let shift = (full - n - start) as i32;
     // Source y counts from the bottom of the DIB (run r1, setdibits-4).
-    let top = full as i32 - ys - h;
-    let mut plan = Plan::copy(x, y, w, h, xs, top);
+    let top = (full as i32).saturating_sub(ys).saturating_sub(h);
+    let mut plan = Plan::copy_in(&Reach { to, ..Reach::ALL }, (x, y, w, h), (xs, top));
     for v in plan.rows.coords_mut() {
-        *v -= shift;
+        *v = v.saturating_sub(shift);
     }
     Some((plan, part, n))
 }
@@ -1845,9 +1992,15 @@ fn bitmap_object(b: &Bitmap, cb: u32) -> (u32, Vec<u8>) {
 }
 
 pub mod areas;
+pub mod bits;
 pub mod dc;
+pub mod ext;
+pub mod meta;
+pub mod path;
 pub mod shapes;
 pub mod text;
 
+#[cfg(test)]
+mod p10_tests;
 #[cfg(test)]
 mod tests;

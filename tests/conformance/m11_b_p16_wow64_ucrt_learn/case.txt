@@ -1,0 +1,7 @@
+# M11, D1322, D1323: m11_b_p16_ucrt_learn in a 32-bit process, over the i686
+# ucrtbase.dll (tests/guest-progs/m11_b_p16_wow64_ucrt_learn.c).
+exe = m11_b_p16_wow64_ucrt_learn.exe
+since = M11
+timeout-seconds = 60
+profiles = no-display
+oracle = no

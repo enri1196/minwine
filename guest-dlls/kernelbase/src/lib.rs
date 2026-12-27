@@ -18,10 +18,16 @@
 //! - [`time`], [`version`], [`string`], [`console`], [`error`]
 //!   (`FormatMessage`);
 //! - [`security`]: read-only process tokens (D543);
-//! - [`symlink`]: symbolic links (M11, D833);
+//! - [`secbase`]: access control lists, SIDs, security descriptors and
+//!   thread tokens; [`audit`]: the audit messages (M11, D1281);
+//! - [`shl_str`], [`shl_path`], [`shl_url`], [`shl_reg`]: shlwapi's string, path, URL
+//!   and registry functions (M11, D1324);
+//! - [`symlink`]: symbolic links (M11, D833); [`dosdev`]: DOS device names
+//!   and the volumes' names and mount points (M11, D1304);
 //! - [`procinfo`], [`residency`]: process and system information, code
 //!   writes, page locks and page advice (M11, D1111, D1112);
 //! - [`uilang`]: UI-language settings and information (M9 Task 41, D667);
+//! - [`debug`]: the debugger's functions and `OutputDebugString` (D1326);
 //! - [`except`]: `RaiseException`, the unhandled-exception filter, thread
 //!   contexts and the extended context (M7).
 //!
@@ -36,8 +42,11 @@ extern crate alloc;
 
 pub mod actctx;
 pub mod ansi;
+pub mod audit;
 mod base;
 pub mod beep;
+pub mod comm;
+pub mod computername;
 pub mod console;
 mod copy;
 pub mod cpu;
@@ -45,6 +54,8 @@ pub mod cpu_sets;
 pub mod create;
 pub mod cycles;
 mod datafile;
+pub mod debug;
+pub mod dosdev;
 pub mod env;
 pub mod error;
 pub mod except;
@@ -55,6 +66,7 @@ pub mod file_version;
 pub mod fileops;
 pub mod find;
 pub mod firmware;
+pub mod hooks;
 mod imports;
 pub mod iocp;
 pub mod mapping;
@@ -70,21 +82,31 @@ pub mod power;
 pub mod process;
 pub mod procinfo;
 pub mod psapi;
+pub mod pss;
 pub mod registry;
 pub mod registry_a;
 pub mod residency;
 pub mod resource;
+pub mod secbase;
 pub mod security;
+pub mod shl_com;
+pub mod shl_path;
+pub mod shl_reg;
+pub mod shl_str;
+pub mod shl_url;
 pub mod shlwapi;
 pub mod string;
 pub mod symlink;
 pub mod sync;
 pub mod thread;
 pub mod time;
+pub mod timezones;
 pub mod tls;
+pub mod tokens;
 pub mod uilang;
 pub mod version;
 pub mod volume;
+pub mod wer;
 pub mod working_set;
 
 #[cfg(windows)]
@@ -119,6 +141,10 @@ extern "system" fn dll_main(_instance: nt_types::Ptr, reason: u32, _reserved: nt
     1
 }
 
+pub mod namespace;
 pub mod nls;
 pub mod nls_a;
+pub mod nls_calendar;
+pub mod nls_scripts;
 pub mod nls_text;
+pub mod nls_user;

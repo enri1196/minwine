@@ -19,7 +19,7 @@ use crate::ptr::GuestPtr;
 use crate::ptr::call_user_apc;
 use crate::ptr::read_u32;
 
-fn call(nr: Sysno, args: &[u64]) -> u32 {
+pub(crate) fn call(nr: Sysno, args: &[u64]) -> u32 {
     let status = gate_call(&RawCall::new(nr, args)).to_raw();
     // Through the instrumentation callback, when one is set (D990).
     crate::icb::after_call(nr, status)
@@ -125,7 +125,7 @@ pub(crate) fn leave_user_apc_frame() {
 
 /// An alertable wait or delay that returned `STATUS_USER_APC` calls the
 /// APCs before it returns (D245, D249).
-fn after_wait(status: u32) -> u32 {
+pub(crate) fn after_wait(status: u32) -> u32 {
     if status == NtStatus::USER_APC.to_raw() {
         deliver_user_apcs();
     }
@@ -560,22 +560,15 @@ pub extern "system" fn NtQueryVirtualMemory(
 
 /// `NTSTATUS LdrLoadDll(PWSTR DllPath, PULONG DllCharacteristics,
 /// PUNICODE_STRING DllName, PVOID *DllHandle)`: a `Local` call into the
-/// runtime's loader (D46). Without a `DllPath`, the DLL directory of
-/// `SetDllDirectory` goes as the search path string (D908).
+/// runtime's loader (D46), with the search directories of
+/// [`crate::dlldir`] (D908, D1277).
 #[unsafe(no_mangle)]
 pub extern "system" fn LdrLoadDll(path: Ptr, characteristics: Ptr, name: Ptr, handle: Ptr) -> u32 {
     let path = nt_types::wide(path);
     let characteristics = nt_types::wide(characteristics);
     let name = nt_types::wide(name);
     let handle = nt_types::wide(handle);
-    if path == 0 {
-        match crate::dlldir::search_path() {
-            Ok(Some(dirs)) => return call(Sysno::LdrLoadDll, &[dirs.as_ptr() as u64, characteristics, name, handle]),
-            Ok(None) => {}
-            Err(s) => return s.to_raw(),
-        }
-    }
-    call(Sysno::LdrLoadDll, &[path, characteristics, name, handle])
+    crate::dlldir::load(path, characteristics, name, handle)
 }
 
 /// `NTSTATUS LdrGetDllHandle(PWSTR DllPath, PULONG DllCharacteristics,

@@ -1,0 +1,7 @@
+# M11, D1314 (tests/guest-progs/m11_b_p12_menus.c): menu templates in memory, ChangeMenu, highlights and help identifiers, the AorW dialog functions
+# Self-checking, no goldens: it must exit 0 (D49).
+exe = m11_b_p12_menus.exe
+since = M11
+oracle = no
+profiles = no-display
+timeout-seconds = 60

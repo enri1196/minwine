@@ -124,6 +124,39 @@ pub fn rect(x0: f64, y0: f64, x1: f64, y1: f64, aa: bool, limit: Rect) -> Cov {
     Cov::from_alpha(l, t, r - l, b - t, alpha)
 }
 
+/// How far outside the pixels it draws a polygon is given to zeno as it is
+/// (D1356). zeno walks every row and column that an edge crosses, so a line to
+/// a point 2^31 pixels away took it more than a minute, and its 32-bit
+/// arithmetic overflows for an edge of 32768 or more of them.
+const REACH: f64 = 4096.0;
+
+/// The part of `poly` whose first coordinate is at or past `bound`, in the
+/// direction of `sign` (Sutherland and Hodgman's clipping): what lies on that
+/// side is wound as before.
+fn past(poly: &[Pt], bound: f64, sign: f64) -> Vec<Pt> {
+    let depth = |p: Pt| (p.0 - bound) * sign;
+    let mut out = Vec::with_capacity(poly.len() + 4);
+    let Some(&last) = poly.last() else { return out };
+    let mut a = last;
+    for &b in poly {
+        let (da, db) = (depth(a), depth(b));
+        if (da < 0.0) != (db < 0.0) {
+            out.push((bound, a.1 + (b.1 - a.1) * (da / (da - db))));
+        }
+        if db >= 0.0 {
+            out.push(b);
+        }
+        a = b;
+    }
+    out
+}
+
+/// The part of `poly` between `lo` and `hi` in its first coordinate, with its
+/// coordinates swapped: twice clips both and puts them back.
+fn between(poly: &[Pt], lo: f64, hi: f64) -> Vec<Pt> {
+    past(&past(poly, lo, 1.0), hi, -1.0).into_iter().map(|(x, y)| (y, x)).collect()
+}
+
 /// The closed polygons through `polys`, filled together by the non-zero
 /// rule, within `limit`.
 pub fn polygons(polys: &[&[Pt]], aa: bool, limit: Rect) -> Cov {
@@ -144,8 +177,14 @@ pub fn polygons(polys: &[&[Pt]], aa: bool, limit: Rect) -> Cov {
     // Mask pixel (u, v) is the square from (u, v) to (u + 1, v + 1): the
     // device pixel (l + u, t + v), whose square starts half a pixel before.
     let at = |(x, y): Pt| Point::new((x + 0.5 - f64::from(l)) as f32, (y + 0.5 - f64::from(t)) as f32);
+    let (left, right) = (f64::from(l) - REACH, f64::from(r) + REACH);
+    let (top, bottom) = (f64::from(t) - REACH, f64::from(b) + REACH);
+    let far = x0 < left || x1 > right || y0 < top || y1 > bottom;
+    let cut: Vec<Vec<Pt>> =
+        polys.iter().filter(|_| far).map(|p| between(&between(p, left, right), top, bottom)).collect();
+    let near = polys.iter().copied().filter(|_| !far).chain(cut.iter().map(Vec::as_slice));
     let mut path = Vec::new();
-    for p in &polys {
+    for p in near.filter(|p| p.len() >= 3) {
         path.push(Command::MoveTo(at(p[0])));
         path.extend(p[1..].iter().map(|&q| Command::LineTo(at(q))));
         path.push(Command::Close);

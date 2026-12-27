@@ -1,0 +1,33 @@
+relative-valid: ok
+relative-cut: ok
+relative-no-part: ok
+absolute-parts: ok
+pipe-no-client: ok
+pipe-nothing-read: ok
+pipe-read: ok
+pipe-client: ok
+pipe-reverted: ok
+pipe-client-end: ok
+observe pipe-client-end-error: 0x1
+pipe-bad-handle: ok
+rename: ok
+rename-taken: ok
+rename-missing: ok
+rename-self: ok
+reflection: ok
+save: ok
+load: ok
+observe unload-open: 0x5
+unload: ok
+unload-again: ok
+load-a: ok
+not-a-hive: ok
+observe zones-listed-any: 0x1
+observe zones-error: 0x103
+zones-end: ok
+zone: FAIL
+zone-years: ok
+zone-none: ok
+observe untrusted: 0x1
+observe untrusted-all-access: 0x0
+FAILED

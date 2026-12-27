@@ -1,0 +1,39 @@
+a window that is not shown has no picture: FAILED
+PrintWindow of the client area: ok
+has the window's picture: ok
+PrintWindow of a window that has to paint: ok
+paints it first: ok
+another flag is refused: ok
+no window: ok
+ScrollDC to the right: ok
+moves the bits: ok
+leaves the rest: ok
+the rectangle that it uncovered: ok
+and the region: ok
+ScrollDC in a clip rectangle: ok
+moves only the bits inside: ok
+and uncovers only the inside: ok
+ScrollDC without rectangles: ok
+moves everything: ok
+no device context: ok
+nothing to paint: the clip region stays a rectangle: ok
+a hole for what is to be painted: ok
+is not drawn into: ok
+and stays to be painted: ok
+no device context: ok
+no window: ok
+SetCoalescableTimer: ok
+fires: ok
+KillTimer ends it: ok
+no tolerance: ok
+no coalescing: ok
+a sum past the longest time: ok
+a tolerance past the longest: ok
+a message box that nobody answers: FAILED
+goes after its time: ok
+the ANSI form: ok
+one that is answered: ok
+a child raised over others paints: FAILED
+on top already: nothing to paint: ok
+those it goes behind paint: FAILED
+one that covers nothing does not: ok

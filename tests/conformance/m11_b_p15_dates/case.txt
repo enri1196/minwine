@@ -1,0 +1,6 @@
+# M11 (tests/guest-progs/m11_b_p15_dates.c):
+# Dates in and out of their parts, and numbers in and out of their digits
+exe = m11_b_p15_dates.exe
+since = M11
+profiles = no-display
+timeout-seconds = 60

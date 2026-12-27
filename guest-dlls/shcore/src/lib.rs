@@ -4,12 +4,19 @@
 //! the private window bridge (`nt_types::window`); this DLL marshals the
 //! arguments and writes the outputs, so a bad output pointer faults in
 //! guest code as on Windows (run r2: GetScaleFactorForMonitor with a NULL
-//! output raises an access violation).
+//! output raises an access violation). The shell's registry, stream, thread
+//! and string helpers, which shlwapi forwards here, are in [`reg`], [`stream`],
+//! [`thread`] and [`text`] (D1324).
 #![no_std]
 #![allow(non_snake_case)]
 mod argv;
 mod imports;
+mod late;
 mod ptr;
+mod reg;
+mod stream;
+mod text;
+mod thread;
 
 use nt_types::Ptr;
 use nt_types::{RawCall, Sysno, window as op};
@@ -88,8 +95,8 @@ pub extern "system" fn GetScaleFactorForDevice(device: u32) -> u32 {
 /// process (NULL or the current-process pseudo-handle); any other handle
 /// is E_INVALIDARG with -1 written (run r1, bad-handle).
 #[unsafe(no_mangle)]
-pub extern "system" fn GetProcessDpiAwareness(process: Ptr, out: Ptr) -> u32 {
-    let process = nt_types::wide(process);
+pub extern "system" fn GetProcessDpiAwareness(process: nt_types::SPtr, out: Ptr) -> u32 {
+    let process = nt_types::wide_s(process);
     let out = nt_types::wide(out);
     if process != 0 && process != u64::MAX {
         ptr::write_u32(out, u32::MAX);

@@ -189,28 +189,431 @@ _strtoi64
 _strtoui64
 atoi
 atof
+; P16 (D1322): strings, character classes, multibyte and number text. The
+; printf and scanf names are variadic thunks, as fprintf above.
+_atodbl
+_atodbl_l
+_atof_l
+_atoflt_l
+_atoi64
+_atoi64_l
+_atoi_l
+_atol_l
+_atoldbl
+_atoldbl_l
+_i64toa
+_i64toa_s
+_i64tow
+_i64tow_s
+_isalnum_l
+_isalpha_l
+_iscntrl_l
+_isctype
+_isctype_l
+_isdigit_l
+_isgraph_l
+_isleadbyte_l
+_islower_l
+_ismbbalnum
+_ismbbalnum_l
+_ismbbalpha
+_ismbbalpha_l
+_ismbbgraph
+_ismbbgraph_l
+_ismbbkalnum
+_ismbbkalnum_l
+_ismbbkana
+_ismbbkana_l
+_ismbbkprint
+_ismbbkprint_l
+_ismbbkpunct
+_ismbbkpunct_l
+_ismbblead
+_ismbblead_l
+_ismbbprint
+_ismbbprint_l
+_ismbbpunct
+_ismbbpunct_l
+_ismbbtrail
+_ismbbtrail_l
+_ismbcalnum
+_ismbcalnum_l
+_ismbcalpha
+_ismbcalpha_l
+_ismbcdigit
+_ismbcdigit_l
+_ismbcgraph
+_ismbcgraph_l
+_ismbchira
+_ismbchira_l
+_ismbckata
+_ismbckata_l
+_ismbcl0
+_ismbcl0_l
+_ismbcl1
+_ismbcl1_l
+_ismbcl2
+_ismbcl2_l
+_ismbclegal
+_ismbclegal_l
+_ismbclower
+_ismbclower_l
+_ismbcprint
+_ismbcprint_l
+_ismbcpunct
+_ismbcpunct_l
+_ismbcspace
+_ismbcspace_l
+_ismbcsymbol
+_ismbcsymbol_l
+_ismbcupper
+_ismbcupper_l
+_ismbslead
+_ismbslead_l
+_ismbstrail
+_ismbstrail_l
+_isnan
+_isnanf
+_isprint_l
+_isspace_l
+_isupper_l
+_iswalnum_l
+_iswalpha_l
+_iswcntrl_l
+_iswctype_l
+_iswdigit_l
+_iswgraph_l
+_iswlower_l
+_iswprint_l
+_iswpunct_l
+_iswspace_l
+_iswupper_l
+_iswxdigit_l
+_isxdigit_l
+_itoa
+_itoa_s
+_itow
+_itow_s
+_ltoa
+_ltoa_s
+_ltow
+_ltow_s
+_mbbtombc
+_mbbtombc_l
+_mbbtype
+_mbcasemap DATA
+_mbccpy
+_mbccpy_l
+_mbccpy_s
+_mbccpy_s_l
+_mbcjistojms
+_mbcjistojms_l
+_mbcjmstojis
+_mbcjmstojis_l
+_mbclen
+_mbclen_l
+_mbctohira
+_mbctohira_l
+_mbctokata
+_mbctokata_l
+_mbctolower
+_mbctolower_l
+_mbctombb
+_mbctombb_l
+_mbctoupper
+_mbctoupper_l
+_mbctype DATA
+_mblen_l
+_mbsbtype
+_mbsbtype_l
+_mbscat = strcat
+_mbscat_s
+_mbscat_s_l
+_mbschr
+_mbschr_l
+_mbscmp
+_mbscmp_l
+_mbscoll
+_mbscoll_l
+_mbscpy = strcpy
+_mbscpy_s
+_mbscpy_s_l
+_mbscspn
+_mbscspn_l
+_mbsdec
+_mbsdec_l
+_mbsdup = _strdup
+_mbsicmp
+_mbsicmp_l
+_mbsicoll
+_mbsicoll_l
+_mbsinc
+_mbsinc_l
+_mbslen
+_mbslen_l
+_mbslwr
+_mbslwr_l
+_mbslwr_s
+_mbslwr_s_l
+_mbsnbcat
+_mbsnbcat_l
+_mbsnbcat_s
+_mbsnbcat_s_l
+_mbsnbcmp
+_mbsnbcmp_l
+_mbsnbcnt
+_mbsnbcnt_l
+_mbsnbcoll
+_mbsnbcoll_l
+_mbsnbcpy
+_mbsnbcpy_l
+_mbsnbcpy_s
+_mbsnbcpy_s_l
+_mbsnbicmp
+_mbsnbicmp_l
+_mbsnbicoll
+_mbsnbicoll_l
+_mbsnbset
+_mbsnbset_l
+_mbsnbset_s
+_mbsnbset_s_l
+_mbsncat
+_mbsncat_l
+_mbsncat_s
+_mbsncat_s_l
+_mbsnccnt
+_mbsnccnt_l
+_mbsncmp
+_mbsncmp_l
+_mbsncoll
+_mbsncoll_l
+_mbsncpy
+_mbsncpy_l
+_mbsncpy_s
+_mbsncpy_s_l
+_mbsnextc
+_mbsnextc_l
+_mbsnicmp
+_mbsnicmp_l
+_mbsnicoll
+_mbsnicoll_l
+_mbsninc
+_mbsninc_l
+_mbsnlen
+_mbsnlen_l
+_mbsnset
+_mbsnset_l
+_mbsnset_s
+_mbsnset_s_l
+_mbspbrk
+_mbspbrk_l
+_mbsrchr
+_mbsrchr_l
+_mbsrev
+_mbsrev_l
+_mbsset
+_mbsset_l
+_mbsset_s
+_mbsset_s_l
+_mbsspn
+_mbsspn_l
+_mbsspnp
+_mbsspnp_l
+_mbsstr
+_mbsstr_l
+_mbstok
+_mbstok_l
+_mbstok_s
+_mbstok_s_l
+_mbstowcs_l
+_mbstowcs_s_l
+_mbstrlen
+_mbstrlen_l
+_mbstrnlen
+_mbstrnlen_l
+_mbsupr
+_mbsupr_l
+_mbsupr_s
+_mbsupr_s_l
+_mbtowc_l
+_memccpy
+_memicmp
+_memicmp_l
+_strcmpi = _stricmp
+_strcoll_l
+_strdate
+_strerror
+_strerror_s
+_stricmp_l
+_stricoll
+_stricoll_l
+_strlwr
+_strlwr_l
+_strlwr_s
+_strlwr_s_l
+_strncoll
+_strncoll_l
+_strnicmp_l
+_strnicoll
+_strnicoll_l
+_strnset
+_strnset_s
+_strrev
+_strset
+_strset_s
+_strtime
+_strtod_l
+_strtoi64_l
+_strtol_l
+_strtoui64_l
+_strtoul_l
+_strupr
+_strupr_l
+_strupr_s
+_strupr_s_l
+_strxfrm_l
+_swab
+_swprintf_c
+_swprintf_c_l
+_swprintf_p_l
+_swprintf_s_l
+_swscanf_l
+_swscanf_s_l
+_tolower
+_tolower_l
+_toupper
+_toupper_l
+_towlower_l
+_towupper_l
+_ui64toa
+_ui64toa_s
+_ui64tow
+_ui64tow_s
+_ultoa
+_ultoa_s
+_ultow
+_ultow_s
+_wcscoll_l
+_wcsdup
+_wcserror
+_wcserror_s
+_wcsftime_l
+_wcsicmp
+_wcsicmp_l
+_wcsicoll
+_wcsicoll_l
+_wcslwr
+_wcslwr_l
+_wcslwr_s
+_wcslwr_s_l
+_wcsncoll
+_wcsncoll_l
+_wcsnicmp_l
+_wcsnicoll
+_wcsnicoll_l
+_wcsnset
+_wcsnset_s
+_wcsrev
+_wcsset
+_wcsset_s
+_wcstod_l
+_wcstoi64
+_wcstoi64_l
+_wcstol_l
+_wcstombs_l
+_wcstombs_s_l
+_wcstoui64
+_wcstoui64_l
+_wcstoul_l
+_wcsupr
+_wcsupr_l
+_wcsupr_s
+_wcsupr_s_l
+_wcsxfrm_l
+_wtof
+_wtof_l
+_wtoi
+_wtoi64
+_wtoi64_l
+_wtoi_l
+_wtol
+_wtol_l
+atol
+is_wctype = iswctype
+isleadbyte
+iswalnum
+iswalpha
+iswascii
+iswcntrl
+iswctype
+iswdigit
+iswgraph
+iswlower
+iswpunct
+iswspace
+iswupper
+iswxdigit
+mblen
+mbsrtowcs_s
+mbstowcs
+mbstowcs_s
+mbtowc
+strcat_s
+strcpy_s
+strncat
+strncat_s
+strncpy_s
+strtod
+strtok_s
+strxfrm
+swprintf
+swprintf_s
+swscanf
+swscanf_s
+towlower
+towupper
+wcscat
+wcscat_s
+wcschr
+wcscoll
+wcscpy_s
+wcscspn
+wcsftime
+wcsncat
+wcsncat_s
+wcsncpy
+wcsncpy_s
+wcspbrk
+wcsrchr
+wcsrtombs_s
+wcsspn
+wcstod
+wcstok
+wcstok_s
+wcstol
+wcstombs
+wcstombs_s
+wcstoul
+wcsxfrm
 ; What Microsoft's own XAudio2_7.dll, X3DAudio1_7.dll and XAPOFX1_5.dll
 ; import besides, in either width (D1187, D1189). The x86 ones use no float
 ; form, which Windows' 32-bit msvcrt.dll does not export and ours does.
-; A block from _aligned_malloc is only ever freed by _aligned_free, so both
-; may be ucrtbase's.
 _vsnwprintf
-_XcptFilter = ucrtbase._seh_filter_exe
-_purecall = ucrtbase._purecall
-_aligned_free = ucrtbase._aligned_free
-_aligned_malloc = ucrtbase._aligned_malloc
-ceil = ucrtbase.ceil
-floor = ucrtbase.floor
-acosf = ucrtbase.acosf
-atan2f = ucrtbase.atan2f
-atanf = ucrtbase.atanf
-cosf = ucrtbase.cosf
-floorf = ucrtbase.floorf
-powf = ucrtbase.powf
-sinf = ucrtbase.sinf
-sqrtf = ucrtbase.sqrtf
-tanf = ucrtbase.tanf
-strtod
+_XcptFilter
+_purecall
+_aligned_free
+_aligned_malloc
+ceil
+floor
+acosf
+atan2f
+atanf
+cosf
+floorf
+powf
+sinf
+sqrtf
+tanf
 ; M11 (D1196): what the programs' own Direct3D, sound and setup DLLs of 2005
 ; to 2010 import. _snprintf is a thunk of src/ptr.rs.
     sin
@@ -223,29 +626,14 @@ strtod
     atan2
     fmod
 _snprintf
-wcstombs
 wctomb
-_mbstrlen
-_strlwr
-atol
 _tempnam
 ; No state of the C runtime's in them: ucrtbase's (D1150).
 _finite = ucrtbase._finite
-_isnan = ucrtbase._isnan
 _fpclass = ucrtbase._fpclass
-_itoa = ucrtbase._itoa
-_ultoa = ucrtbase._ultoa
-_strupr = ucrtbase._strupr
-modf = ucrtbase.modf
-fabs = ucrtbase.fabs
-_callnewh = ucrtbase._callnewh
-_strdate = ucrtbase._strdate
-_strtime = ucrtbase._strtime
-isleadbyte = ucrtbase.isleadbyte
-iswalpha = ucrtbase.iswalpha
-iswdigit = ucrtbase.iswdigit
-iswpunct = ucrtbase.iswpunct
-iswspace = ucrtbase.iswspace
+modf
+fabs
+_callnewh
 ; What d3dx9_43.dll and d3dx11_43.dll import besides, and _getdrives, which
 ; msvcr80.dll does (D1230): the descriptor table and the class exception. The
 ; x86 names of its members are in exports32.def.
@@ -260,3 +648,529 @@ _getdrives = ucrtbase._getdrives
 ??4exception@@QEAAAEAV0@AEBV0@@Z = minwine_exception64_assign
 ??_7exception@@6B@ = minwine_exception_vftable DATA
 ?what@exception@@UEBAPEBDXZ = minwine_exception64_what
+; P19 runtime (D1329): mathematics, time, the environment, processes, the heap,
+; locale tables, exceptions and the runtime's own data. What has no state of
+; the C runtime's in it is ucrtbase's (D1150).
+_HUGE DATA
+__fpecode
+_abs64 = ucrtbase._abs64
+_cabs
+_chgsign = ucrtbase._chgsign
+_chgsignf = ucrtbase._chgsignf
+_clearfp
+_control87
+_controlfp
+_copysign = ucrtbase._copysign
+_copysignf = ucrtbase._copysignf
+_finitef = ucrtbase._finitef
+_fpclassf = ucrtbase._fpclassf
+_fpreset
+_hypot
+_hypotf
+_j0
+_j1
+_jn
+_logb
+_logbf
+_lrotl = ucrtbase._lrotl
+_lrotr = ucrtbase._lrotr
+_nextafter
+_nextafterf
+_rotl = ucrtbase._rotl
+_rotl64 = ucrtbase._rotl64
+_rotr = ucrtbase._rotr
+_rotr64 = ucrtbase._rotr64
+_scalb
+_scalbf
+_set_controlfp
+_statusfp
+_y0
+_y1
+_yn
+abs = ucrtbase.abs
+asinf
+ceilf
+coshf
+div = ucrtbase.div
+expf
+fmodf
+labs = ucrtbase.labs
+ldiv = ucrtbase.ldiv
+log10f
+logf
+modff
+sinhf
+; Time and time zones.
+_Getdays
+_Getmonths
+_Gettnames
+_Strftime
+_W_Getdays
+_W_Getmonths
+_W_Gettnames
+_Wcsftime
+_ctime32
+_ctime64
+_daylight DATA
+_difftime32
+_dstbias DATA
+_ftime
+_ftime32
+_ftime32_s
+_ftime64
+_ftime64_s
+_getsystime
+_gmtime32
+_localtime32
+_mkgmtime
+_mkgmtime64
+_mktime32
+_setsystime
+_time32
+_tzname DATA
+_wasctime
+_wctime
+_wctime32
+_wctime64
+_wstrdate
+_wstrtime
+asctime
+ctime
+difftime
+gmtime
+localtime
+mktime
+time
+; The environment and the program's data.
+__argc DATA
+__wargv DATA
+__wgetmainargs
+__winitenv DATA
+_get_environ
+_get_osplatform
+_get_osver
+_get_wenviron
+_get_winmajor
+_get_winminor
+_get_winver
+_osplatform DATA
+_osver DATA
+_pgmptr DATA
+_putenv_s
+_wcmdln DATA
+_wenviron DATA
+_wgetenv
+_wgetenv_s
+_winmajor DATA
+_winminor DATA
+_winver DATA
+_wpgmptr DATA
+_wputenv
+_wputenv_s
+; Child processes; the l forms are thunks of src/ptr.rs.
+_cwait
+_execl
+_execle
+_execlp
+_execlpe
+_execv
+_execve
+_execvp
+_execvpe
+_spawnl
+_spawnle
+_spawnlp
+_spawnlpe
+_spawnv
+_spawnve
+_spawnvp
+_spawnvpe
+_wexecl
+_wexecle
+_wexeclp
+_wexeclpe
+_wexecv
+_wexecve
+_wexecvp
+_wexecvpe
+_wspawnl
+_wspawnle
+_wspawnlp
+_wspawnlpe
+_wspawnv
+_wspawnve
+_wspawnvp
+_wspawnvpe
+_wsystem
+system
+; The heap and aligned blocks. The C++ names set what _callnewh calls; those
+; that say how wide a pointer is are exports32.def's for x86.
+_aligned_offset_malloc
+_aligned_offset_realloc
+_aligned_realloc
+_expand
+_get_heap_handle = ucrtbase._get_heap_handle
+_heapchk = ucrtbase._heapchk
+_heapmin
+_heapset
+_heapwalk
+_msize
+_resetstkoflw = ucrtbase._resetstkoflw
+?_query_new_handler@@YAP6AH_K@ZXZ = minwine64_query_new_handler
+?_query_new_mode@@YAHXZ = minwine_query_new_mode
+?_set_new_handler@@YAP6AH_K@ZP6AH0@Z@Z = minwine64_set_new_handler
+?_set_new_mode@@YAHH@Z = minwine_set_new_mode
+; Sorting and searching.
+_lfind
+_lfind_s
+_lsearch
+_lsearch_s
+bsearch_s
+qsort_s
+; Threads, signals and the process.
+__CppXcptFilter
+__pxcptinfoptrs
+__threadhandle = ucrtbase.__threadhandle
+__threadid = ucrtbase.__threadid
+_beginthread
+_endthread
+_endthreadex
+_getpid = ucrtbase._getpid
+_set_error_mode
+_seterrormode = ucrtbase._seterrormode
+_sleep = ucrtbase._sleep
+raise
+; C++ exceptions and casts; setjmp and unwinding are ntdll's (D80).
+_CxxThrowException
+__CxxFrameHandler
+__CxxFrameHandler2
+__CxxFrameHandler3
+__RTCastToVoid
+__RTDynamicCast
+__RTtypeid
+__uncaught_exception
+_get_terminate
+_get_unexpected
+_local_unwind = ntdll._local_unwind
+_setjmpex = ntdll._setjmpex
+setjmp = ntdll._setjmp
+?_set_se_translator@@YAP6AXIPEAU_EXCEPTION_POINTERS@@@ZP6AXI0@Z@Z = minwine64_set_se_translator
+?set_terminate@@YAP6AXXZP6AXXZ@Z = minwine_set_terminate
+?set_unexpected@@YAP6AXXZP6AXXZ@Z = minwine_set_unexpected
+?terminate@@YAXXZ = minwine_terminate
+?unexpected@@YAXXZ = minwine_unexpected
+; Locales, character classes, conversions and messages.
+___lc_collate_cp_func
+___lc_handle_func
+__crtLCMapStringW
+__isascii = ucrtbase.__isascii
+__iscsym
+__iscsymf
+__lc_codepage DATA
+__lc_collate_cp DATA
+__lc_handle DATA
+__pctype_func
+__pwctype_func
+__strncnt = ucrtbase.__strncnt
+__toascii = ucrtbase.__toascii
+__wcserror
+__wcserror_s
+__wcsncnt = ucrtbase.__wcsncnt
+_chvalidator
+_chvalidator_l
+_ctype DATA
+_ecvt
+_ecvt_s
+_fcvt
+_fcvt_s
+_freea
+_gcvt
+_gcvt_s
+_getmbcp
+_pctype DATA
+_pwctype DATA
+_setmbcp
+_sys_errlist DATA
+_sys_nerr DATA
+_wctomb_l
+_wctomb_s_l
+_wctype DATA
+_wsetlocale
+wcrtomb_s
+wctomb_s
+; P19 files (D1328): formatted output and input, streams, descriptors, files
+; and directories by name, temporary names, the console and pipes.
+_beep
+_cgets
+_cgetws
+_chdrive
+_chsize
+_commit
+_cprintf
+_cprintf_l
+_cprintf_p
+_cprintf_p_l
+_cputs
+_cputws
+_cscanf
+_cscanf_l
+_cscanf_s
+_cscanf_s_l
+_cwprintf
+_cwprintf_l
+_cwprintf_p
+_cwprintf_p_l
+_cwscanf
+_cwscanf_l
+_cwscanf_s
+_cwscanf_s_l
+_eof
+_fcloseall
+_fgetchar
+_fgetwchar
+_filelength
+_findclose
+_findfirst
+_findfirst64
+_findfirsti64
+_findnext
+_findnext64
+_findnexti64
+_flsbuf
+_flushall
+_fprintf_l
+_fprintf_p
+_fprintf_p_l
+_fprintf_s_l
+_fputchar
+_fputwchar
+_fscanf_l
+_fscanf_s_l
+_fsopen
+_fstat
+_fstati64
+_futime
+_futime32
+_futime64
+_fwprintf_l
+_fwprintf_p
+_fwprintf_p_l
+_fwprintf_s_l
+_fwscanf_l
+_fwscanf_s_l
+_getch
+_getche
+_getdcwd
+_getdiskfree
+_getdrive
+_getmaxstdio
+_getw
+_getwch
+_getwche
+_getws
+_kbhit
+_locking
+_lseek
+_makepath
+_makepath_s
+_mktemp
+_pclose
+_pipe
+_popen
+_printf_l
+_printf_p
+_printf_p_l
+_printf_s_l
+_putch
+_putw
+_putwch
+_putws
+_rmtmp
+_scanf_l
+_scanf_s_l
+_scprintf
+_scprintf_l
+_scprintf_p_l
+_scwprintf
+_scwprintf_l
+_scwprintf_p_l
+_searchenv
+_searchenv_s
+_setmaxstdio
+_snprintf_c
+_snprintf_c_l
+_snprintf_l
+_snprintf_s
+_snprintf_s_l
+_snscanf
+_snscanf_l
+_snscanf_s
+_snscanf_s_l
+_snwprintf
+_snwprintf_l
+_snwprintf_s
+_snwprintf_s_l
+_snwscanf
+_snwscanf_l
+_snwscanf_s
+_snwscanf_s_l
+_sopen
+_splitpath
+_splitpath_s
+_sprintf_l
+_sprintf_p_l
+_sprintf_s_l
+_sscanf_l
+_sscanf_s_l
+_stat
+_stati64
+_tell
+_ungetc_nolock
+_ungetch
+_ungetwch
+_utime
+_utime32
+_vcprintf
+_vcprintf_l
+_vcprintf_p
+_vcprintf_p_l
+_vcwprintf
+_vcwprintf_l
+_vcwprintf_p
+_vcwprintf_p_l
+_vfprintf_l
+_vfprintf_p
+_vfprintf_p_l
+_vfprintf_s_l
+_vfwprintf_l
+_vfwprintf_p
+_vfwprintf_p_l
+_vfwprintf_s_l
+_vprintf_l
+_vprintf_p
+_vprintf_p_l
+_vprintf_s_l
+_vscprintf_l
+_vscprintf_p_l
+_vscwprintf
+_vscwprintf_l
+_vscwprintf_p_l
+_vsnprintf_c
+_vsnprintf_c_l
+_vsnprintf_l
+_vsnprintf_s
+_vsnprintf_s_l
+_vsnwprintf_l
+_vsnwprintf_s
+_vsnwprintf_s_l
+_vsprintf_l
+_vsprintf_p
+_vsprintf_p_l
+_vsprintf_s_l
+_vswprintf_c
+_vswprintf_c_l
+_vswprintf_l
+_vswprintf_p_l
+_vswprintf_s_l
+_vwprintf_l
+_vwprintf_p
+_vwprintf_p_l
+_vwprintf_s_l
+_waccess
+_wchdir
+_wchmod
+_wcreat
+_wfdopen
+_wfindfirst
+_wfindfirst64
+_wfindfirsti64
+_wfindnext
+_wfindnext64
+_wfindnexti64
+_wfopen
+_wfopen_s
+_wfreopen
+_wfreopen_s
+_wfsopen
+_wfullpath
+_wgetcwd
+_wgetdcwd
+_wmakepath
+_wmakepath_s
+_wmkdir
+_wmktemp
+_wopen
+_wperror
+_wpopen
+_wprintf_l
+_wprintf_p
+_wprintf_p_l
+_wprintf_s_l
+_wremove
+_wrename
+_wrmdir
+_wscanf_l
+_wscanf_s_l
+_wsearchenv
+_wsearchenv_s
+_wsopen
+_wsopen_s
+_wsplitpath
+_wsplitpath_s
+_wstat
+_wstat64
+_wstati64
+_wtempnam
+_wtmpnam
+_wtmpnam_s
+_wunlink
+_wutime
+_wutime32
+_wutime64
+clearerr_s
+fgetwc
+fgetws
+fopen_s
+fprintf_s
+fputwc
+fputws
+freopen_s
+fscanf
+fscanf_s
+fwprintf
+fwprintf_s
+fwscanf
+fwscanf_s
+gets
+getwc
+getwchar
+printf
+printf_s
+puts
+putwc
+putwchar
+rewind
+scanf
+scanf_s
+sscanf_s
+tmpfile_s
+tmpnam
+tmpnam_s
+ungetwc
+vfprintf_s
+vfwprintf
+vfwprintf_s
+vprintf
+vprintf_s
+vswprintf
+vswprintf_s
+vwprintf
+vwprintf_s
+wprintf
+wprintf_s
+wscanf
+wscanf_s
+; Native exports besides (run 51923981536, D1402, D1328).
+_create_locale
+sprintf_s
+iswprint

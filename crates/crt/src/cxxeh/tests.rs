@@ -183,6 +183,18 @@ fn fh3_decodes_states_maps_and_handlers() {
 }
 
 #[test]
+fn of_fh3_ip_entries_at_one_address_the_last_counts() {
+    let mut m = Mock::new();
+    let fi = fh3(&mut m);
+    // 0x1020 -> 2 and 0x1030 -> 1 become 0x1020 -> 2 and 0x1020 -> 1.
+    m.put32(0x4300 + 24, 0x1020);
+    assert_eq!(fi.state_from_ip(&m, BASE + 0x101F), Ok(1));
+    assert_eq!(fi.state_from_ip(&m, BASE + 0x1020), Ok(1));
+    m.put32(0x4300 + 28, 4);
+    assert_eq!(fi.state_from_ip(&m, BASE + 0x1020), Ok(4));
+}
+
+#[test]
 fn fh3_rejects_hostile_tables() {
     let cases: [(u32, i32); 8] = [
         (0x4000, 0x1993_0523), // unknown magic
@@ -247,6 +259,9 @@ fn throw_info_matching_and_adjustment() {
     let ct = t.find(&m, &handler(8, BASE + 0x5400)).unwrap().unwrap();
     assert_eq!(ct.address, BASE + 0x6140);
     assert!(t.find(&m, &handler(8, BASE + 0x5500)).unwrap().is_none());
+    // `_is_exception_typeof` (D1271): by the names, whatever the handler.
+    let is_a = |td| t.is_a(&m, BASE + td);
+    assert_eq!([is_a(0x5200), is_a(0x5400), is_a(0x5500)], [Ok(true), Ok(true), Ok(false)]);
     // The virtual-base PMD (0, 0, 4): the vbtable pointer is at the
     // object, and its entry at +4 holds the base's offset, 16.
     m.stack64(STACK + 0x100, BASE + 0x7000);

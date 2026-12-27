@@ -1,0 +1,92 @@
+empty-length: ok
+control-not-of-interest: ok
+control-present-bit: ok
+control-swap: ok
+attributes: ok
+rm-none: ok
+rm-set: ok
+rm-cleared: ok
+no-dacl: ok
+observe no-dacl-writes: 0x0
+bad-revision: ok
+to-relative-of-relative: ok
+make-relative-of-relative: ok
+observe make-relative-length: 0x100
+make-relative-short: ok
+valid-relative: ok
+valid-relative-short: ok
+copy: ok
+valid-relative-required: ok
+valid-relative-no-dacl: ok
+observe valid-relative-no-sacl: 0x1
+observe absolute-in-place-short: 0xc0000023
+observe absolute-in-place-needs-more: 0x18
+observe absolute-in-place-still-relative: 0x1
+absolute-in-place: ok
+absolute-in-place-twice: ok
+replace: ok
+replaced: ok
+replace-longer: ok
+replaced-longer: ok
+replace-shorter: ok
+observe replaced-shorter: O:S-1-5-21-70-71-0-500G:S-1-5-21-1-2-4-513D:(A;;CC;;;S-1-5-21-70-71-0-501)(A;;CC;;;SY), 2
+boundary: ok
+boundary-names: ok
+boundary-flags: ok
+observe boundary-sid: 0x0
+observe boundary-word: 0x2
+observe boundary-word: 0x38
+observe boundary-word: 0x0
+observe boundary-word: 0x1
+observe boundary-word: 0xe
+observe boundary-word: 0x620061
+observe boundary-word: 0x63
+observe boundary-word: 0x2
+observe boundary-word: 0x18
+observe boundary-word: 0x101
+observe boundary-word: 0x1000000
+observe boundary-word: 0x0
+observe boundary-bad-sid: 0xc000000d
+observe boundary-items: 0x2
+boundary-label: ok
+boundary-second-label: ok
+observe boundary-label-of-a-sid: 0x0
+new-of-token: ok
+observe new-of-token-control: 0x8004
+delete: ok
+new-no-token: ok
+inherit-file: ok
+inherit-directory: ok
+inherit-unmarked: ok
+inherit-both: ok
+inherit-protected: ok
+owner-of-parent: ok
+owner-checked: ok
+owner-unchecked: ok
+sacl-privilege: ok
+sacl-query-only: ok
+sacl-unchecked: ok
+observe unknown-flag: 0x0
+  entry 0 is 0:10:1:0, not 5:10:1:0
+typed: FAIL
+typed-other: ok
+  entry 0 is 0:10:1:0, not 5:10:1:0
+typed-multiple: FAIL
+set-dacl: ok
+set-owner: ok
+set-owner-no-token: FAIL
+set-owner-unchecked: ok
+set-group-none: ok
+set-keeps-inherited: ok
+query-size: ok
+query: ok
+  entry 1 is 0:10:3:0, not 0:10:2:0
+convert: FAIL
+convert-none: FAIL
+convert-malformed: FAIL
+convert-malformed-parent: FAIL
+new-instance: ok
+same-instance: ok
+ace-data: ok
+observe ace-data-type-5: 0xc000000d
+user-object: ok

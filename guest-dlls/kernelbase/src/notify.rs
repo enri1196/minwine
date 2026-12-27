@@ -13,7 +13,7 @@ use nt_types::file::{access as acc, notify as n, options as opt};
 use crate::base::{
     self, FALSE, INVALID_HANDLE_VALUE, IoStatusBlock, NtPath, OBJ_CASE_INSENSITIVE, ObjectAttributes, TRUE, Wide, err,
 };
-use crate::file::{STATUS_PENDING, io_completion, nt_is_error};
+use crate::file::{STATUS_PENDING, io_completion, nt_is_error, settle, unwritten};
 use crate::imports;
 use nt_types::{Ptr, SPtr};
 
@@ -43,14 +43,12 @@ fn read_changes(
 ) -> u32 {
     let tree = (subtree != 0) as u8;
     if ov == 0 {
-        let mut iosb = IoStatusBlock::default();
+        let mut iosb = unwritten();
         let mut s =
             imports::NtNotifyChangeDirectoryFileEx(h, 0, 0, 0, addr_of(&mut iosb), buffer, length, filter, tree, class);
         if s == STATUS_PENDING {
-            // An asynchronous handle with no OVERLAPPED: wait before this
-            // frame's block goes away.
-            imports::NtWaitForSingleObject(h, 0, 0);
-            s = nt_types::wide(iosb.status) as u32;
+            // An asynchronous handle with no OVERLAPPED.
+            s = settle(h, &mut iosb);
         }
         if !NtStatus(s).is_success() {
             base::nt_error(s);

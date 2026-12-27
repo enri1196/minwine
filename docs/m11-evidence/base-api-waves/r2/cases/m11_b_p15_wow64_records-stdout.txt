@@ -1,0 +1,48 @@
+
+create: 0, 2 references
+array: size 1, dims 1, features 0x20, data 1, vartype 0 36, info 0 1, bounds 0+3
+ copy(1) copy(2) copy(3)
+put: 0, 2 references
+ copy(2)
+get: 0, 2 references
+got 2 one
+ copy(1) copy(2) copy(3)
+copy: 0, 3 references
+array: size 1, dims 1, features 0x20, data 1, vartype 0 36, info 0 1, bounds 0+3
+its last: 3 one
+ copy(1) copy(2) copy(3)
+copy data: 0, 3 references
+
+more: 0, 3 references
+array: size 1, dims 1, features 0x20, data 1, vartype 0 36, info 0 1, bounds 0+4
+the new one: 0 0
+ clear(1) clear(2) clear(3) clear(0)
+destroy data: 0, 3 references
+array: size 1, dims 1, features 0x20, data 0, vartype 0 36, info 0 1, bounds 0+4
+
+alloc data: 0, 3 references
+array: size 1, dims 1, features 0x20, data 1, vartype 0 36, info 0 1, bounds 0+4
+ clear(0) clear(0) clear(0) clear(0)
+destroy: 0, 2 references
+
+set: 0, 2 references
+ clear(1) clear(2) clear(3)
+destroy: 0, 1 references
+
+vector: 0, 2 references
+array: size 1, dims 1, features 0x2020, data 1, vartype 0 36, info 0 1, bounds 7+2
+ clear(0) clear(0)
+destroy: 0, 1 references
+
+without info: 0, 1 references
+no array
+
+descriptor: 0, 1 references
+array: size 0, dims 1, features 0x20, data 0, vartype 0 36, info 0 0, bounds 0+0
+
+set: 0, 2 references
+array: size 0, dims 1, features 0x20, data 0, vartype 0 36, info 0 1, bounds 0+0
+
+unset: 0, 1 references
+
+destroy: 0, 1 references

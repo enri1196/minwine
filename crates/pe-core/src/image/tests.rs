@@ -10,9 +10,13 @@ fn pe32_plus() -> [u8; 0x400] {
     put(0x80, &IMAGE_NT_SIGNATURE.to_le_bytes());
     put(0x84, &IMAGE_FILE_MACHINE_AMD64.to_le_bytes());
     put(0x86, &2u16.to_le_bytes());
+    put(0x88, &0x6543_2100u32.to_le_bytes());
+    put(0x8C, &0x7000u32.to_le_bytes());
+    put(0x90, &9u32.to_le_bytes());
     put(0x94, &0xF0u16.to_le_bytes());
     put(0x98, &IMAGE_NT_OPTIONAL_HDR64_MAGIC.to_le_bytes());
     put(0x98 + 56, &0x5000u32.to_le_bytes());
+    put(0x98 + 64, &0xABCDu32.to_le_bytes());
     put(0x98 + 108, &16u32.to_le_bytes());
     put(0x98 + 112 + 16, &0x3000u32.to_le_bytes());
     put(0x98 + 112 + 20, &0x40u32.to_le_bytes());
@@ -35,6 +39,9 @@ fn the_view_reads_each_field_at_its_winnt_offset() {
     assert_eq!(h.signature(), Ok(IMAGE_NT_SIGNATURE));
     assert_eq!(h.machine(), Ok(IMAGE_FILE_MACHINE_AMD64));
     assert_eq!(h.number_of_sections(), Ok(2));
+    assert_eq!(h.time_date_stamp(), Ok(0x6543_2100));
+    assert_eq!((h.pointer_to_symbol_table(), h.number_of_symbols()), (Ok(0x7000), Ok(9)));
+    assert_eq!(h.check_sum(), Ok(0xABCD));
     assert_eq!(h.size_of_optional_header(), Ok(0xF0));
     assert_eq!(h.optional_header(), 0x98);
     assert_eq!(h.magic(), Ok(IMAGE_NT_OPTIONAL_HDR64_MAGIC));

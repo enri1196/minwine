@@ -1,0 +1,7 @@
+# M11, D1329: msvcrt's threads, signals, sorting and searching, each scenario designed from Learn
+# (tests/guest-progs/m11_b_p19_threads.c).
+exe = m11_b_p19_threads.exe
+since = M11
+timeout-seconds = 60
+profiles = no-display
+oracle = no

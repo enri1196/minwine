@@ -211,6 +211,9 @@ fn answer(g: &Got, w: &mut impl Write) {
             thread::sleep(Duration::from_millis(1500));
             simple(w, "200 OK", "", b"late");
         }
+        "/cut" => {
+            let _ = w.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\n0123456789");
+        }
         "/garbage" => {
             let _ = w.write_all(b"NOT HTTP AT ALL\r\n\r\n");
         }
@@ -409,6 +412,62 @@ fn plain_get_and_headers() {
     assert!(r.request_text().starts_with("GET /plain HTTP/1.1\r\n"));
     assert!(r.request_text().contains(&format!("Host: 127.0.0.1:{port}\r\n")));
     assert!(r.request_text().contains("User-Agent: minwine-test/1\r\n"));
+}
+
+#[test]
+fn only_a_wininet_request_is_sent_again_before_its_body_was_read() {
+    // Native run 52106714478 (D1417).
+    let port = http_server();
+    let e = exec();
+    for resend in [false, true] {
+        let t = Target { resend, ..target(false, "127.0.0.1", port, "GET", "/cut") };
+        let r = Request::open(session(), t).unwrap();
+        let send = Op::Send { headers: String::new(), body: Vec::new(), more: 0 };
+        let (r, _) = run(&e, r, send.clone());
+        let (r, got) = run(&e, r, Op::Receive);
+        assert_eq!(got, Ok(Answer::Received(0)));
+        let (r, got) = run(&e, r, send);
+        if !resend {
+            assert_eq!(got, Err(Fail::err(error::INCORRECT_HANDLE_STATE)));
+            continue;
+        }
+        assert_eq!(got, Ok(Answer::Sent(0)));
+        let (r, got) = run(&e, r, Op::Receive);
+        assert_eq!(got, Ok(Answer::Received(0)));
+        assert_eq!(run(&e, r, Op::Read { max: 4 }).1, Ok(Answer::Read(b"0123".to_vec())));
+    }
+}
+
+#[test]
+fn a_body_that_is_cut_off_never_looks_ended() {
+    // D1352: the read after the failed one answered the end of the body.
+    let port = http_server();
+    let e = exec();
+    let r = Request::open(session(), target(false, "127.0.0.1", port, "GET", "/cut")).unwrap();
+    let send = Op::Send { headers: String::new(), body: Vec::new(), more: 0 };
+    let (r, _) = run(&e, r, send.clone());
+    let (mut r, got) = run(&e, r, Op::Receive);
+    assert_eq!(got, Ok(Answer::Received(0)));
+    let mut all = Vec::new();
+    let error = loop {
+        let (back, got) = run(&e, r, Op::Read { max: 4 });
+        r = back;
+        match got {
+            Ok(Answer::Read(b)) if !b.is_empty() => all.extend(b),
+            other => break other,
+        }
+    };
+    assert_eq!(all, b"0123456789");
+    assert_eq!(error, Err(Fail::err(error::CONNECTION_ERROR)));
+    for op in [Op::Read { max: 4 }, Op::Available] {
+        let (back, got) = run(&e, r, op);
+        r = back;
+        assert_eq!(got, Err(Fail::err(error::CONNECTION_ERROR)));
+    }
+    // The request can be sent again.
+    let (r, got) = run(&e, r, send);
+    assert_eq!(got, Ok(Answer::Sent(0)));
+    assert_eq!(run(&e, r, Op::Receive).1, Ok(Answer::Received(0)));
 }
 
 #[test]

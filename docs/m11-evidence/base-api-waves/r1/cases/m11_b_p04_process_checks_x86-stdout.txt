@@ -1,0 +1,5 @@
+FAIL line 251: RtlCreateUserProcess(&image, 0, p, NULL, NULL, NULL, FALSE, NULL, NULL, &c) == ST_NOT_IMPLEMENTED
+    got 0, want c0000002
+FAIL line 252: RtlCreateUserProcessEx(&image, p, FALSE, NULL, &c) == ST_NOT_IMPLEMENTED
+    got 0, want c0000002
+43 checks, 2 failed

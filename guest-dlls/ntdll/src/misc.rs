@@ -325,22 +325,6 @@ pub extern "system" fn MD5Final(ctx: Ptr) {
     write_bytes(GuestPtr::new(ctx.wrapping_add(rtl::md5::STATE_LEN as u64)), &digest);
 }
 
-/// `2^31 - 1`, the modulus of [`RtlRandomEx`]'s generator.
-const RANDOM_MODULUS: u64 = 0x7FFF_FFFF;
-
-/// `ULONG RtlRandomEx(PULONG Seed)` (D1010): the next value of the
-/// sequence `*Seed` names, in `0..MAXLONG`, and `*Seed` advanced. The
-/// sequence is the multiplicative generator modulo `2^31 - 1` with
-/// multiplier 16807; Windows' own sequence is not observed (inferred).
-#[unsafe(no_mangle)]
-pub extern "system" fn RtlRandomEx(seed: Ptr) -> u32 {
-    let seed = nt_types::wide(seed);
-    let s = u64::from(ptr::read_u32(seed)) % RANDOM_MODULUS;
-    let next = (s.max(1) * 16807) % RANDOM_MODULUS;
-    write_u32(seed, next as u32);
-    (next - 1) as u32
-}
-
 /// `const char *wine_get_version(void)`: Wine's version string. GoWR's PS PC
 /// SDK takes its Wine/Proton path when this export exists (user's call,
 /// 2026-12-20; D1016).
@@ -369,4 +353,21 @@ pub extern "C" fn __wine_dbg_output(s: Ptr) -> i32 {
     }
     crate::stubs::minwine_log(&buf[..k]);
     n as i32
+}
+
+/// `VOID RtlCopyMemoryNonTemporal(VOID *Destination, CONST VOID *Source, SIZE_T
+/// Length)`: a plain copy: the caches keep what was written, which only its
+/// speed tells. The x86 DLL has neither function (phnt).
+#[cfg(not(target_arch = "x86"))]
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlCopyMemoryNonTemporal(dst: Ptr, src: Ptr, len: Ptr) {
+    RtlCopyMemory(dst, src, len)
+}
+
+/// `VOID RtlFillMemoryNonTemporal(VOID *Destination, SIZE_T Length, CONST UCHAR
+/// Value)`: a plain fill, as [`RtlCopyMemoryNonTemporal`].
+#[cfg(not(target_arch = "x86"))]
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlFillMemoryNonTemporal(dst: Ptr, len: Ptr, value: u8) {
+    RtlFillMemory(dst, len, value)
 }

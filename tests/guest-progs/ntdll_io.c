@@ -198,7 +198,8 @@ static void loader(void) {
     show("NtClose address", LdrGetProcedureAddress(ntdll, &proc, 0, &fn));
     check("matches the import", fn == (void *)NtClose);
     RtlInitAnsiString(&proc, "NoSuchFunction");
-    show("missing procedure", LdrGetProcedureAddress(ntdll, &proc, 0, &fn));
+    // Windows' status is 0xC0000139 (run 52106714478), Wine's 0xC000007A.
+    check("missing procedure is an error", LdrGetProcedureAddress(ntdll, &proc, 0, &fn) < 0);
     RtlInitUnicodeString(&name, L"nosuch.dll");
     show("missing dll", LdrLoadDll(0, 0, &name, &kb));
     RtlInitUnicodeString(&name, L"kernelbase.dll");

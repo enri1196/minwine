@@ -35,36 +35,38 @@
 //! - Rust heap allocations (Task 38's RSA and DSA big integers, D617 item 4)
 //!   go to [`imports::SecretHeap`], the DLL's `#[global_allocator]`:
 //!   process-heap blocks wiped before they are freed (D623, D682 item 3).
-//!   The objects above are owned (D682 item 1): a [`NewObject`] or an
+//!   The objects above are owned (D682 item 1): an [`object::NewObject`] or an
 //!   [`imports::SecretBlock`] (wiped before it is freed) until its handle
 //!   is published, and taken back by its destroy; a block the program frees
 //!   with `BCryptFreeBuffer` is an [`imports::HeapBlock`] until then.
 #![no_std]
 #![allow(non_snake_case)]
 
-use nt_types::Ptr;
 extern crate alloc;
 
 mod asym;
 mod config;
+mod handle;
 mod hash;
 mod imports;
 mod kdf;
 mod key;
+mod object;
 mod ptr;
 mod router;
 
-use cng::hash::ObjectHeader;
-use cng::open::{self as cngopen};
+use cng::open::{self as cngopen, AlgorithmIdentifier, ProviderName};
 use cng::pseudo::{self, Kind};
 use cng::state::{self, Change, Setter, State};
 use cng::status::*;
 use cng::{AlgorithmObject, ObjectHead, fips, random, tag};
-use core::sync::atomic::{AtomicU64, Ordering};
+use guest_common::atomic::Atomic;
 use guest_common::field;
+use handle::{HBcryptAlg, HBcryptHash, HBcryptKey, HBcryptObject, HBcryptSecret, Handle, HandleValue, Owned};
 use imports::{self as im, HeapBlock, SecretBlock};
 use nt_types::abi::{BuffPtr, IoStatusBlock, KeyValuePartialInformation, ObjectAttributes, Plain, UnicodeString};
-use ptr::GuestPtr;
+use object::tag_at;
+use ptr::{GuestPtr, GuestSlice, buffer};
 
 guest_common::dll_entry!();
 
@@ -103,132 +105,86 @@ static FIPS_VALUE: [u16; fips::VALUE.len()] = wide(fips::VALUE);
 /// algorithm handle.
 static PROVIDER: [u32; 4] = [tag::PROVIDER, 0, 0, 0];
 
-/// The process's `\Device\CNG` handle, 0 until the first BCryptGenRandom.
-static DEVICE: AtomicU64 = AtomicU64::new(0);
-
-/// The busy word of hash or key object `h`, held until the guard drops:
-/// its state changes, and copies of it are taken, under the word.
-fn lock(h: u64) -> guest_common::sync::BusyWord {
-    guest_common::sync::BusyWord::lock(field!(header(h), ObjectHeader.busy).addr())
+fn provider_object() -> HBcryptAlg {
+    HBcryptAlg::from_wide(PROVIDER.as_ptr() as u64)
 }
 
-/// The [`ObjectHeader`] of the hash, key or secret object at `h`, in the
-/// caller's buffer or a process-heap block (D581 item 1). The program can
-/// reach it, so its words are reached through their addresses with
-/// atomics and never through a reference (D688 rule 1); the tag is stored
-/// last and cleared first.
-fn header(h: u64) -> GuestPtr<ObjectHeader> {
-    GuestPtr::new(h)
+/// What the value of a handle is: NULL, a pseudo-handle, or a pointer.
+fn classify(h: impl HandleValue) -> Kind {
+    pseudo::classify(h.wide())
 }
 
-/// The tag of the object header at `h`.
-fn head_tag(h: u64) -> GuestPtr<u32> {
-    field!(field!(header(h), ObjectHeader.head), ObjectHead.tag)
-}
-
-/// The kind word ([`cng::hash::object_kind`]) of the object header at `h`.
-fn head_kind(h: u64) -> GuestPtr<u32> {
-    field!(field!(header(h), ObjectHeader.head), ObjectHead.word1)
-}
-
-/// A new hash or key object's memory (D593): the caller's buffer, or a
-/// process-heap block (`PROVIDER_ALLOCATED`) owned until the object is
-/// published, and wiped and freed if it never is.
-struct NewObject {
-    h: u64,
-    block: Option<SecretBlock>,
-}
-
-impl NewObject {
-    /// The object `place` says, a heap block being `len` bytes;
-    /// `STATUS_NO_MEMORY` if the heap refuses.
-    fn new(place: cng::hash::Place, len: u32) -> Result<NewObject, u32> {
-        match place {
-            cng::hash::Place::Caller(h) => Ok(NewObject { h, block: None }),
-            cng::hash::Place::Heap => {
-                let b = SecretBlock::new(u64::from(len)).ok_or(NO_MEMORY)?;
-                Ok(NewObject { h: b.addr(), block: Some(b) })
-            }
-        }
-    }
-
-    /// The object's `PROVIDER_ALLOCATED` flag.
-    fn flags(&self) -> u32 {
-        if self.block.is_some() { cng::hash::object_flag::PROVIDER_ALLOCATED } else { 0 }
-    }
-
-    /// The handle, now the program's: its destroy wipes the object and
-    /// [`free_object`]s it.
-    fn publish(self) -> u64 {
-        if let Some(b) = self.block {
-            b.into_raw();
-        }
-        self.h
-    }
-}
-
-/// Free destroyed object `h` (wiped already, its extent known only to its
-/// kind), whose flags are `flags`: a `PROVIDER_ALLOCATED` one was a
-/// [`NewObject`]'s heap block.
-fn free_object(h: u64, flags: u32) {
-    if flags & cng::hash::object_flag::PROVIDER_ALLOCATED != 0 {
-        drop(HeapBlock::from_raw(h));
-    }
-}
-
-fn provider_object() -> u64 {
-    PROVIDER.as_ptr() as u64
+/// Raise `STATUS_ACCESS_VIOLATION` as Windows' read of a NULL pointer with
+/// a length does (D584 items 3, 4 and 6); a NULL slice is never formed.
+fn fault() {
+    im::RtlRaiseStatus(ACCESS_VIOLATION);
 }
 
 /// A reader of the NUL-terminated UTF-16 string at `s`, one unit at a time.
-fn units(s: u64) -> impl FnMut(usize) -> u16 {
-    move |i| GuestPtr::<u16>::new(s).add(i).read()
+fn units(s: GuestPtr<u16>) -> impl FnMut(usize) -> u16 {
+    move |i| s.add(i).read()
 }
 
-/// The tag of the [`ObjectHead`] at `h`, read byte by byte with volatile
-/// reads, so the read happens whatever `h`'s alignment (an unmapped `h`
-/// faults here, as on Windows; an optimizer may not skip it).
-fn tag_at(h: u64) -> u32 {
-    let tag = field!(GuestPtr::<ObjectHead>::new(h), ObjectHead.tag).cast::<u8>();
-    u32::from_le_bytes([0, 1, 2, 3].map(|i| ptr::read_u8(tag.add(i).addr())))
-}
+/// One of this DLL's algorithm objects, which a program holds by its address
+/// (D1341): reached through field addresses only, as every
+/// [`object`] is. Its words are set one at a time, so it has no lock.
+#[derive(Clone, Copy)]
+struct Algorithm(GuestPtr<AlgorithmObject>);
 
-/// The algorithm index of algorithm object `o`: its head's second word.
-fn alg_word(o: GuestPtr<AlgorithmObject>) -> GuestPtr<u32> {
-    field!(field!(o, AlgorithmObject.head), ObjectHead.word1)
-}
-
-/// The tag of algorithm object `o`.
-fn alg_tag(o: GuestPtr<AlgorithmObject>) -> GuestPtr<u32> {
-    field!(field!(o, AlgorithmObject.head), ObjectHead.tag)
-}
-
-/// The state of the algorithm object at `h`: its tag is read first
-/// ([`tag_at`]); a wrong tag, or a block not where the heap puts objects, is
-/// `STATUS_INVALID_HANDLE`.
-fn object(h: u64) -> Result<State, u32> {
-    let t = tag_at(h);
-    if t != tag::ALGORITHM || !h.is_multiple_of(16) {
-        return Err(INVALID_HANDLE);
+impl Algorithm {
+    /// The algorithm object `h` names: its tag is read first
+    /// ([`object::tag_at`]); a wrong tag, or a block not where the heap puts
+    /// objects, is `STATUS_INVALID_HANDLE`.
+    fn named(h: HBcryptAlg) -> Result<Algorithm, u32> {
+        let at = GuestPtr::<AlgorithmObject>::new(h.wide());
+        if tag_at(at.cast()) != tag::ALGORITHM || !h.wide().is_multiple_of(16) {
+            return Err(INVALID_HANDLE);
+        }
+        Ok(Algorithm(at))
     }
-    let o = GuestPtr::<AlgorithmObject>::new(h);
-    let w = |p: GuestPtr<u32>| ptr::load_u32(p.addr());
-    let words = [
-        w(alg_word(o)),
-        w(field!(o, AlgorithmObject.flags)),
-        w(field!(o, AlgorithmObject.mode)),
-        w(field!(o, AlgorithmObject.message_block)),
-        w(field!(o, AlgorithmObject.effective_key)),
-    ];
-    pseudo::object_state(t, words, ptr::load_u64(field!(o, AlgorithmObject.curve).addr())).ok_or(INVALID_HANDLE)
+
+    fn tag(self) -> GuestPtr<u32> {
+        field!(field!(self.0, AlgorithmObject.head), ObjectHead.tag)
+    }
+
+    /// The algorithm's index: the head's second word.
+    fn alg(self) -> GuestPtr<u32> {
+        field!(field!(self.0, AlgorithmObject.head), ObjectHead.word1)
+    }
+
+    fn flags(self) -> GuestPtr<u32> {
+        field!(self.0, AlgorithmObject.flags)
+    }
+
+    fn mode(self) -> GuestPtr<u32> {
+        field!(self.0, AlgorithmObject.mode)
+    }
+
+    fn message_block(self) -> GuestPtr<u32> {
+        field!(self.0, AlgorithmObject.message_block)
+    }
+
+    fn effective_key(self) -> GuestPtr<u32> {
+        field!(self.0, AlgorithmObject.effective_key)
+    }
+
+    fn curve(self) -> GuestPtr<u64> {
+        field!(self.0, AlgorithmObject.curve)
+    }
+
+    fn state(self) -> Result<State, u32> {
+        let words =
+            [self.alg(), self.flags(), self.mode(), self.message_block(), self.effective_key()].map(GuestPtr::load);
+        pseudo::object_state(tag::ALGORITHM, words, self.curve().load()).ok_or(INVALID_HANDLE)
+    }
 }
 
 /// Any algorithm handle's state and the value its `ProviderHandle` answers.
-fn handle(h: u64) -> Result<(State, u64), u32> {
-    match pseudo::classify(h) {
+fn algorithm(h: HBcryptAlg) -> Result<(State, HBcryptAlg), u32> {
+    match classify(h) {
         Kind::Null | Kind::Unknown => Err(INVALID_HANDLE),
         Kind::Pseudo(s) => Ok((s, provider_object())),
-        Kind::Pointer => object(h).map(|s| (s, h)),
+        Kind::Pointer => Ok((Algorithm::named(h)?.state()?, h)),
     }
 }
 
@@ -241,11 +197,13 @@ fn handle(h: u64) -> Result<(State, u64), u32> {
 /// `Default`'s resolution puts another provider first, goes through the
 /// configuration ([`cng::config::open::open_algorithm`]).
 #[unsafe(no_mangle)]
-pub extern "system" fn BCryptOpenAlgorithmProvider(out: Ptr, alg: Ptr, provider: Ptr, flags: u32) -> u32 {
-    let out = nt_types::wide(out);
-    let alg = nt_types::wide(alg);
-    let provider = nt_types::wide(provider);
-    if let Err(e) = cngopen::open_args(out == 0, alg == 0) {
+pub extern "system" fn BCryptOpenAlgorithmProvider(
+    out: GuestPtr<HBcryptAlg>,
+    alg: GuestPtr<u16>,
+    provider: GuestPtr<u16>,
+    flags: u32,
+) -> u32 {
+    if let Err(e) = cngopen::open_args(out.is_null(), alg.is_null()) {
         return e;
     }
     let found = cngopen::find_algorithm(units(alg));
@@ -253,7 +211,7 @@ pub extern "system" fn BCryptOpenAlgorithmProvider(out: Ptr, alg: Ptr, provider:
         Ok(a) => open_primitive(out, a, flags),
         Err(e) => e,
     };
-    if provider != 0 && cngopen::provider_ok(units(provider)) {
+    if !provider.is_null() && cngopen::provider_ok(units(provider)) {
         return primitive();
     }
     let name = config::string(alg).unwrap_or_default();
@@ -271,23 +229,23 @@ pub extern "system" fn BCryptOpenAlgorithmProvider(out: Ptr, alg: Ptr, provider:
 
 /// Task 35's open through the primitive provider (D574 item 5): the flags,
 /// then the object.
-fn open_primitive(out: u64, a: usize, flags: u32) -> u32 {
+fn open_primitive(out: GuestPtr<HBcryptAlg>, a: usize, flags: u32) -> u32 {
     if let Err(e) = cngopen::check_flags(a, flags) {
         return e;
     }
-    let Some(o) = SecretBlock::new_zeroed(size_of::<AlgorithmObject>() as u64) else { return NO_MEMORY };
-    let p = GuestPtr::<AlgorithmObject>::new(o.addr());
+    let Some(block) = SecretBlock::new_zeroed(size_of::<AlgorithmObject>() as u64) else { return NO_MEMORY };
+    let o = Algorithm(GuestPtr::new(block.addr()));
     let s = State::open(a, flags);
-    ptr::store_u32(alg_word(p).addr(), s.alg as u32);
-    ptr::store_u32(field!(p, AlgorithmObject.flags).addr(), s.flags);
-    ptr::store_u32(field!(p, AlgorithmObject.mode).addr(), s.mode);
-    ptr::store_u32(field!(p, AlgorithmObject.message_block).addr(), s.message_block);
-    ptr::store_u32(field!(p, AlgorithmObject.effective_key).addr(), s.effective_key);
-    ptr::store_u64(field!(p, AlgorithmObject.curve).addr(), s.curve);
+    o.alg().store(s.alg as u32);
+    o.flags().store(s.flags);
+    o.mode().store(s.mode);
+    o.message_block().store(s.message_block);
+    o.effective_key().store(s.effective_key);
+    o.curve().store(s.curve);
     // The tag last: the object is a handle only once it is whole.
-    ptr::store_u32(alg_tag(p).addr(), tag::ALGORITHM);
+    o.tag().store(tag::ALGORITHM);
     // The program's handle: BCryptCloseAlgorithmProvider takes it back.
-    ptr::write_ptr(out, o.into_raw());
+    out.write(HBcryptAlg::from_wide(block.into_raw()));
     SUCCESS
 }
 
@@ -297,21 +255,21 @@ fn open_primitive(out: u64, a: usize, flags: u32) -> u32 {
 /// close, or one racing it, sees a stale handle), then the object is zeroed
 /// and freed. `dwFlags` is ignored (D576 item 4).
 #[unsafe(no_mangle)]
-pub extern "system" fn BCryptCloseAlgorithmProvider(h: Ptr, flags: u32) -> u32 {
-    let h = nt_types::wide(h);
+pub extern "system" fn BCryptCloseAlgorithmProvider(h: HBcryptAlg, flags: u32) -> u32 {
     if let Some(w) = router::of(h) {
         return router::close(&w, flags);
     }
-    if let Some(e) = pseudo::close_status(pseudo::classify(h)) {
+    if let Some(e) = pseudo::close_status(classify(h)) {
         return e;
     }
-    if tag_at(h) != tag::ALGORITHM || !h.is_multiple_of(16) {
+    let o = match Algorithm::named(h) {
+        Ok(o) => o,
+        Err(e) => return e,
+    };
+    if !o.tag().compare_exchange(tag::ALGORITHM, 0) {
         return INVALID_HANDLE;
     }
-    if !ptr::cas_u32(alg_tag(GuestPtr::new(h)).addr(), tag::ALGORITHM, 0) {
-        return INVALID_HANDLE;
-    }
-    drop(SecretBlock::from_raw(h, size_of::<AlgorithmObject>() as u64));
+    drop(SecretBlock::from_raw(h.wide(), size_of::<AlgorithmObject>() as u64));
     SUCCESS
 }
 
@@ -324,52 +282,92 @@ pub extern "system" fn BCryptCloseAlgorithmProvider(h: Ptr, flags: u32) -> u32 {
 /// not to be empty, then check the flags and the output (D589 item 4).
 #[unsafe(no_mangle)]
 pub extern "system" fn BCryptGetProperty(
-    h: Ptr,
-    name: Ptr,
-    output: Ptr,
+    h: HBcryptObject,
+    name: GuestPtr<u16>,
+    output: GuestPtr<u8>,
     cb_output: u32,
-    result: Ptr,
+    result: GuestPtr<u32>,
     flags: u32,
 ) -> u32 {
-    let h = nt_types::wide(h);
-    let name = nt_types::wide(name);
-    let output = nt_types::wide(output);
-    let result = nt_types::wide(result);
+    let get = Get { name, output: buffer(output, cb_output), result, flags };
     if let Some(w) = router::of(h) {
-        return router::get_property(&w, name, output, cb_output, result, flags);
+        return router::get_property(&w, &get);
     }
-    if hash::is_hash(h) {
-        return hash::get_property(h, name, output, cb_output, result, flags);
+    // One of this DLL's objects, by its first word; an algorithm's handle
+    // may also be a pseudo-handle.
+    let tag = if classify(h) == Kind::Pointer { tag_at(GuestPtr::new(h.wide())) } else { 0 };
+    match tag {
+        tag::HASH => return hash::get_property(HBcryptHash::from_wide(h.wide()), &get),
+        tag::KEY => return key::get_property(HBcryptKey::from_wide(h.wide()), &get),
+        tag::SECRET => return asym::secret_get_property(HBcryptSecret::from_wide(h.wide()), &get),
+        _ => {}
     }
-    if key::is_key(h) {
-        return key::get_property(h, name, output, cb_output, result, flags);
-    }
-    if asym::is_secret(h) {
-        return asym::secret_get_property(h, name, output, cb_output, result, flags);
-    }
-    let (s, provider) = match handle(h) {
+    let (s, provider) = match algorithm(HBcryptAlg::from_wide(h.wide())) {
         Ok(v) => v,
         Err(e) => return e,
     };
-    let name_reader = units(name);
-    let g = state::get(&s, provider, name_reader, name == 0, result == 0, output == 0, cb_output, flags);
-    if let Some(n) = g.size {
-        ptr::write_u32(result, n);
+    let g = state::get(
+        &s,
+        provider.wide(),
+        units(name),
+        name.is_null(),
+        result.is_null(),
+        output.is_null(),
+        cb_output,
+        flags,
+    );
+    get.answer(g.size, g.answer.as_ref(), g.status)
+}
+
+/// A property that `BCryptGetProperty` asks for.
+struct Get {
+    name: GuestPtr<u16>,
+    output: GuestSlice<u8>,
+    result: GuestPtr<u32>,
+    flags: u32,
+}
+
+impl Get {
+    /// Write the size, if the rules write one, then the answer; the call's
+    /// status.
+    fn answer(&self, size: Option<u32>, answer: Option<&cng::prop::Answer>, status: u32) -> u32 {
+        if let Some(n) = size {
+            self.result.write(n);
+        }
+        if let Some(answer) = answer
+            && let Err(e) = write_answer(answer, self.output.ptr())
+        {
+            return e;
+        }
+        status
     }
-    if let Some(answer) = g.answer
-        && let Err(e) = write_answer(&answer, output)
-    {
-        return e;
+}
+
+/// A property that `BCryptSetProperty` sets.
+struct Set {
+    name: GuestPtr<u16>,
+    input: GuestSlice<u8>,
+    flags: u32,
+}
+
+impl Set {
+    /// The input as a DWORD.
+    fn dword(&self) -> u32 {
+        self.input.ptr().cast::<u32>().read()
     }
-    g.status
+
+    /// The input as a string.
+    fn string(&self) -> impl FnMut(usize) -> u16 {
+        units(self.input.ptr().cast())
+    }
 }
 
 /// Write `answer` to the program's `output`, where the program sees it
 /// (the curve and OID lists point into it): built in bcrypt.dll's buffer,
 /// then copied out ([`ptr::copy_out`]); `STATUS_NO_MEMORY` if a long one
 /// finds no heap.
-fn write_answer(answer: &cng::prop::Answer, output: u64) -> Result<(), u32> {
-    ptr::copy_out(output, answer.size() as usize, |o| answer.write(output, o))
+fn write_answer(answer: &cng::prop::Answer, output: GuestPtr<u8>) -> Result<(), u32> {
+    ptr::copy_out(output, answer.size() as usize, |o| answer.write(output.addr(), o))
 }
 
 /// `NTSTATUS BCryptSetProperty(BCRYPT_HANDLE hObject, LPCWSTR pszProperty,
@@ -381,64 +379,66 @@ fn write_answer(answer: &cng::prop::Answer, output: u64) -> Result<(), u32> {
 /// by algorithm. Hash objects answer [`hash::set_property`]'s rules and KDF
 /// keys [`kdf::set_property`]'s (Task 36).
 #[unsafe(no_mangle)]
-pub extern "system" fn BCryptSetProperty(h: Ptr, name: Ptr, input: Ptr, cb_input: u32, flags: u32) -> u32 {
-    let h = nt_types::wide(h);
-    let name = nt_types::wide(name);
-    let input = nt_types::wide(input);
+pub extern "system" fn BCryptSetProperty(
+    h: HBcryptObject,
+    name: GuestPtr<u16>,
+    input: GuestPtr<u8>,
+    cb_input: u32,
+    flags: u32,
+) -> u32 {
+    let set = Set { name, input: buffer(input, cb_input), flags };
     if let Some(w) = router::of(h) {
-        return router::set_property(&w, name, input, cb_input, flags);
+        return router::set_property(&w, &set);
     }
-    if let Some(e) = pseudo::set_status(pseudo::classify(h)) {
+    let class = classify(h);
+    if let Some(e) = pseudo::set_status(class) {
         return e;
     }
-    if hash::is_hash(h) {
-        return hash::set_property(h, name, input, cb_input, flags);
-    }
-    if key::is_key(h) {
-        return key::set_property(h, name, input, cb_input, flags);
-    }
-    if asym::is_secret(h) {
+    // One of this DLL's objects, by its first word.
+    let tag = if class == Kind::Pointer { tag_at(GuestPtr::new(h.wide())) } else { 0 };
+    match tag {
+        tag::HASH => return hash::set_property(HBcryptHash::from_wide(h.wide()), &set),
+        tag::KEY => return key::set_property(HBcryptKey::from_wide(h.wide()), &set),
         // r1 `agree-secret-handle set=0xc0000008`, `derive-hkdf-secret-* set-hash=0xc0000008`.
-        return INVALID_HANDLE;
+        tag::SECRET => return INVALID_HANDLE,
+        _ => {}
     }
-    let s = match object(h) {
-        Ok(s) => s,
+    let (o, s) = match Algorithm::named(HBcryptAlg::from_wide(h.wide())).and_then(|o| Ok((o, o.state()?))) {
+        Ok(v) => v,
         Err(e) => return e,
     };
-    if let Err(e) = state::check_args(flags, name == 0, input == 0) {
+    if let Err(e) = state::check_args(flags, name.is_null(), input.is_null()) {
         return e;
     }
     if let Err(e) = s.check_set_length(cb_input) {
         return e;
     }
     let change = state::find_property(units(name)).and_then(|p| s.setter(p)).and_then(|setter| match setter {
-        Setter::Mode => s.set_mode(units(input)),
-        Setter::MessageBlock | Setter::EffectiveKey => s.set_dword(setter, cb_input, || ptr::read_u32(input)),
-        Setter::Curve => s.set_curve(cb_input, units(input)),
+        Setter::Mode => s.set_mode(set.string()),
+        Setter::MessageBlock | Setter::EffectiveKey => s.set_dword(setter, cb_input, || set.dword()),
+        Setter::Curve => s.set_curve(cb_input, set.string()),
         Setter::CurveParams => {
             // The longest parameter blob is P-521's 425 bytes; a longer input
             // names no modelled curve.
             if cb_input > 1024 {
                 Err(NOT_SUPPORTED)
             } else {
-                ptr::probe_read(input, u64::from(cb_input));
+                ptr::probe_read(set.input);
                 let mut params = [0u8; 1024];
                 let params = &mut params[..cb_input as usize];
-                ptr::read_bytes_into(GuestPtr::new(input), params);
+                set.input.read_into(params);
                 s.set_params(params)
             }
         }
     });
-    let o = GuestPtr::<AlgorithmObject>::new(h);
     match change {
-        Ok(Change::Mode(m)) => ptr::store_u32(field!(o, AlgorithmObject.mode).addr(), m),
+        Ok(Change::Mode(m)) => o.mode().store(m),
         Ok(Change::MessageBlock(v)) => {
-            ptr::store_u32(field!(o, AlgorithmObject.message_block).addr(), v);
-            let flags = field!(o, AlgorithmObject.flags).addr();
-            ptr::store_u32(flags, ptr::load_u32(flags) | state::MESSAGE_BLOCK_SET);
+            o.message_block().store(v);
+            o.flags().store(o.flags().load() | state::MESSAGE_BLOCK_SET);
         }
-        Ok(Change::EffectiveKey(v)) => ptr::store_u32(field!(o, AlgorithmObject.effective_key).addr(), v),
-        Ok(Change::Curve(c)) => ptr::store_u64(field!(o, AlgorithmObject.curve).addr(), c),
+        Ok(Change::EffectiveKey(v)) => o.effective_key().store(v),
+        Ok(Change::Curve(c)) => o.curve().store(c),
         Err(e) => return e,
     }
     SUCCESS
@@ -449,10 +449,13 @@ pub extern "system" fn BCryptSetProperty(h: Ptr, name: Ptr, input: Ptr, cb_input
 /// (D574 items 3 and 4): one process-heap block, the identifiers then the
 /// names; BCryptFreeBuffer frees it.
 #[unsafe(no_mangle)]
-pub extern "system" fn BCryptEnumAlgorithms(mask: u32, count: Ptr, list: Ptr, flags: u32) -> u32 {
-    let count = nt_types::wide(count);
-    let list = nt_types::wide(list);
-    if let Err(e) = cngopen::enum_check(mask, flags, count == 0, list == 0) {
+pub extern "system" fn BCryptEnumAlgorithms(
+    mask: u32,
+    count: GuestPtr<u32>,
+    list: GuestPtr<GuestPtr<AlgorithmIdentifier>>,
+    flags: u32,
+) -> u32 {
+    if let Err(e) = cngopen::enum_check(mask, flags, count.is_null(), list.is_null()) {
         return e;
     }
     // Task 39 (D645 item 8): the algorithms registered providers list.
@@ -461,13 +464,14 @@ pub extern "system" fn BCryptEnumAlgorithms(mask: u32, count: Ptr, list: Ptr, fl
     let size = cngopen::enum_size_with(mask, &extra);
     let Some(p) = HeapBlock::new(size as u64) else { return NO_MEMORY };
     // Built in bcrypt.dll's buffer, then copied into the block.
-    let n = match ptr::copy_out(p.addr(), size, |o| cngopen::enum_write_with(mask, &extra, p.addr(), o)) {
+    let written = ptr::copy_out(GuestPtr::new(p.addr()), size, |o| cngopen::enum_write_with(mask, &extra, p.addr(), o));
+    let n = match written {
         Ok(n) => n,
         Err(e) => return e,
     };
-    ptr::write_u32(count, n);
+    count.write(n);
     // The program's: BCryptFreeBuffer frees it.
-    ptr::write_ptr(list, p.into_raw());
+    list.write(GuestPtr::new(p.into_raw()));
     SUCCESS
 }
 
@@ -478,11 +482,13 @@ pub extern "system" fn BCryptEnumAlgorithms(mask: u32, count: Ptr, list: Ptr, fl
 /// Task 39 extends it (D639 item 5): the configuration's providers for the
 /// algorithm, in `Default`'s order.
 #[unsafe(no_mangle)]
-pub extern "system" fn BCryptEnumProviders(alg: Ptr, count: Ptr, list: Ptr, flags: u32) -> u32 {
-    let alg = nt_types::wide(alg);
-    let count = nt_types::wide(count);
-    let list = nt_types::wide(list);
-    if let Err(e) = cngopen::providers_check(alg == 0, flags, count == 0, list == 0) {
+pub extern "system" fn BCryptEnumProviders(
+    alg: GuestPtr<u16>,
+    count: GuestPtr<u32>,
+    list: GuestPtr<GuestPtr<ProviderName>>,
+    flags: u32,
+) -> u32 {
+    if let Err(e) = cngopen::providers_check(alg.is_null(), flags, count.is_null(), list.is_null()) {
         return e;
     }
     // Task 39 (D639 item 5): the providers of Default's resolution, in
@@ -490,28 +496,28 @@ pub extern "system" fn BCryptEnumProviders(alg: Ptr, count: Ptr, list: Ptr, flag
     let class = cngopen::provider_algorithm(units(alg)).ok().map(|a| cng::tables::ALGS[a].class);
     let name = config::string(alg).unwrap_or_default();
     if let Some(names) = cng::config::open::enum_names(&mut config::NtRegistry, &name, class) {
-        let size = size_of::<Ptr>() * names.len() + names.iter().map(|n| 2 * (n.len() + 1)).sum::<usize>();
+        let size = size_of::<ProviderName>() * names.len() + names.iter().map(|n| 2 * (n.len() + 1)).sum::<usize>();
         let Some(block) = HeapBlock::new(size as u64) else { return NO_MEMORY };
         // The name pointers, then the names, each stored where it lies.
-        let pointers = GuestPtr::<Ptr>::new(block.addr());
-        let mut at = pointers.add(names.len()).cast::<u16>();
+        let array = GuestPtr::<ProviderName>::new(block.addr());
+        let mut at = array.add(names.len()).cast::<u16>();
         for (i, n) in names.iter().enumerate() {
-            pointers.add(i).write(nt_types::narrow(at.addr()));
+            field!(array.add(i), ProviderName.name).write(at.arg());
             for (j, &u) in n.iter().chain(&[0]).enumerate() {
                 at.add(j).write(u);
             }
             at = at.add(n.len() + 1);
         }
-        ptr::write_u32(count, names.len() as u32);
+        count.write(names.len() as u32);
         // The program's: BCryptFreeBuffer frees it.
-        ptr::write_ptr(list, block.into_raw());
+        list.write(GuestPtr::new(block.into_raw()));
         return SUCCESS;
     }
     match cngopen::provider_algorithm(units(alg)) {
         Ok(_) => {}
         Err(NOT_FOUND) => {
-            ptr::write_u32(count, 0);
-            ptr::write_ptr(list, 0);
+            count.write(0);
+            list.write(GuestPtr::null());
             return NOT_FOUND;
         }
         Err(e) => return e,
@@ -519,49 +525,50 @@ pub extern "system" fn BCryptEnumProviders(alg: Ptr, count: Ptr, list: Ptr, flag
     let size = cngopen::providers_size();
     let Some(p) = HeapBlock::new(size as u64) else { return NO_MEMORY };
     // Built in bcrypt.dll's buffer, then copied into the block.
-    let n = match ptr::copy_out(p.addr(), size, |o| cngopen::providers_write(p.addr(), o)) {
+    let n = match ptr::copy_out(GuestPtr::new(p.addr()), size, |o| cngopen::providers_write(p.addr(), o)) {
         Ok(n) => n,
         Err(e) => return e,
     };
-    ptr::write_u32(count, n);
+    count.write(n);
     // The program's: BCryptFreeBuffer frees it.
-    ptr::write_ptr(list, p.into_raw());
+    list.write(GuestPtr::new(p.into_raw()));
     SUCCESS
 }
 
 /// `VOID BCryptFreeBuffer(PVOID pvBuffer)`: frees an enumeration block on
 /// the process heap; NULL does nothing (D574 item 7).
 #[unsafe(no_mangle)]
-pub extern "system" fn BCryptFreeBuffer(p: Ptr) {
-    let p = nt_types::wide(p);
-    drop(HeapBlock::from_raw(p));
+pub extern "system" fn BCryptFreeBuffer(p: GuestPtr<u8>) {
+    drop(HeapBlock::from_raw(p.addr()));
 }
 
 /// The process's `\Device\CNG` handle, opened at the first use with
 /// `SYNCHRONIZE | FILE_READ_DATA`, read and write sharing and synchronous
 /// I/O (D574 item 8); a thread that loses the race closes its own.
-fn device() -> Result<u64, u32> {
-    let h = DEVICE.load(Ordering::Acquire);
-    if h != 0 {
+fn device() -> Result<Handle, u32> {
+    /// The process's handle, NULL until the first BCryptGenRandom.
+    static DEVICE: Atomic<Handle> = Atomic::zero();
+    let h = DEVICE.load();
+    if !h.is_null() {
         return Ok(h);
     }
     let mut name = UnicodeString::counted(BuffPtr::of(&CNG_DEVICE), CNG_DEVICE.len());
-    let mut oa = ObjectAttributes::new(ptr::addr_of(&mut name), OBJ_CASE_INSENSITIVE);
+    let mut oa = ObjectAttributes::new(GuestPtr::of(&mut name).addr(), OBJ_CASE_INSENSITIVE);
     let mut iosb = IoStatusBlock::default();
-    let mut opened = 0u64;
+    let mut opened = Handle::NULL;
     let st = im::NtOpenFile(
-        ptr::addr_of(&mut opened),
+        GuestPtr::of(&mut opened),
         SYNCHRONIZE_READ_DATA,
-        ptr::addr_of(&mut oa),
-        ptr::addr_of(&mut iosb),
+        GuestPtr::of(&mut oa),
+        GuestPtr::of(&mut iosb),
         FILE_SHARE_READ_WRITE,
         FILE_SYNCHRONOUS_IO_NONALERT,
     );
     if st != SUCCESS {
         return Err(st);
     }
-    match DEVICE.compare_exchange(0, opened, Ordering::AcqRel, Ordering::Acquire) {
-        Ok(_) => Ok(opened),
+    match DEVICE.compare_exchange(Handle::NULL, opened) {
+        Ok(()) => Ok(opened),
         Err(winner) => {
             im::NtClose(opened);
             Ok(winner)
@@ -576,17 +583,15 @@ fn device() -> Result<u64, u32> {
 /// handle; the bytes come from `\Device\CNG`. An unwritable buffer raises
 /// `STATUS_ACCESS_VIOLATION` as an exception, as Windows faults.
 #[unsafe(no_mangle)]
-pub extern "system" fn BCryptGenRandom(h: Ptr, buffer: Ptr, len: u32, flags: u32) -> u32 {
-    let h = nt_types::wide(h);
-    let buffer = nt_types::wide(buffer);
-    if let Err(e) = random::check_flags(h == 0, flags) {
+pub extern "system" fn BCryptGenRandom(h: HBcryptAlg, output: GuestPtr<u8>, len: u32, flags: u32) -> u32 {
+    if let Err(e) = random::check_flags(h.is_null(), flags) {
         return e;
     }
     if let Some(w) = router::of(h) {
-        return router::gen_random(&w, buffer, len, flags);
+        return router::gen_random(&w, buffer(output, len), flags);
     }
-    if h != 0 {
-        match handle(h) {
+    if !h.is_null() {
+        match algorithm(h) {
             Ok((s, _)) => {
                 if let Err(e) = random::check_handle(&s) {
                     return e;
@@ -595,7 +600,7 @@ pub extern "system" fn BCryptGenRandom(h: Ptr, buffer: Ptr, len: u32, flags: u32
             Err(e) => return e,
         }
     }
-    match random::check_buffer(buffer == 0, len) {
+    match random::check_buffer(output.is_null(), len) {
         Ok(true) => {}
         Ok(false) => return SUCCESS,
         Err(e) => return e,
@@ -608,14 +613,14 @@ pub extern "system" fn BCryptGenRandom(h: Ptr, buffer: Ptr, len: u32, flags: u32
         let mut iosb = IoStatusBlock::default();
         let st = im::NtDeviceIoControlFile(
             dev,
+            Handle::NULL,
             0,
             0,
-            0,
-            ptr::addr_of(&mut iosb),
+            GuestPtr::of(&mut iosb),
             random::IOCTL_KSEC_RNG,
+            GuestPtr::null(),
             0,
-            0,
-            buffer + off as u64,
+            output.add(off as usize),
             n,
         );
         if st == ACCESS_VIOLATION {
@@ -632,24 +637,24 @@ pub extern "system" fn BCryptGenRandom(h: Ptr, buffer: Ptr, len: u32, flags: u32
 /// absent key or value included).
 fn fips_policy() -> u8 {
     let mut key_name = UnicodeString::counted(BuffPtr::of(&FIPS_KEY), FIPS_KEY.len());
-    let mut oa = ObjectAttributes::new(ptr::addr_of(&mut key_name), OBJ_CASE_INSENSITIVE);
-    let mut key = 0u64;
-    if im::NtOpenKey(ptr::addr_of(&mut key), KEY_QUERY_VALUE, ptr::addr_of(&mut oa)) != SUCCESS {
+    let mut oa = ObjectAttributes::new(GuestPtr::of(&mut key_name).addr(), OBJ_CASE_INSENSITIVE);
+    let mut key = Handle::NULL;
+    if im::NtOpenKey(GuestPtr::of(&mut key), KEY_QUERY_VALUE, GuestPtr::of(&mut oa)) != SUCCESS {
         return 0;
     }
+    let key = Owned(key);
     let mut value = UnicodeString::counted(BuffPtr::of(&FIPS_VALUE), FIPS_VALUE.len());
     // KEY_VALUE_PARTIAL_INFORMATION and the data.
     let mut info = [0u8; 32];
     let mut got = 0u32;
     let st = im::NtQueryValueKey(
-        key,
-        ptr::addr_of(&mut value),
+        key.0,
+        GuestPtr::of(&mut value),
         KEY_VALUE_PARTIAL_INFORMATION,
-        info.as_mut_ptr() as u64,
+        ptr::start_of_mut(&mut info),
         info.len() as u32,
-        ptr::addr_of(&mut got),
+        GuestPtr::of(&mut got),
     );
-    im::NtClose(key);
     if st != SUCCESS {
         return 0;
     }
@@ -663,11 +668,10 @@ fn fips_policy() -> u8 {
 /// item 9): the prefix registry's `FipsAlgorithmPolicy\Enabled`, read at
 /// every call; a NULL pointer is `STATUS_INVALID_PARAMETER`.
 #[unsafe(no_mangle)]
-pub extern "system" fn BCryptGetFipsAlgorithmMode(enabled: Ptr) -> u32 {
-    let enabled = nt_types::wide(enabled);
-    if enabled == 0 {
+pub extern "system" fn BCryptGetFipsAlgorithmMode(enabled: GuestPtr<u8>) -> u32 {
+    if enabled.is_null() {
         return INVALID_PARAMETER;
     }
-    ptr::write_u8(enabled, fips_policy());
+    enabled.write(fips_policy());
     SUCCESS
 }

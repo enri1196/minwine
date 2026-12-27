@@ -285,7 +285,10 @@ pub(crate) fn execute(root: &Path, minwine: &Path, case: &Case, exec: &Exec) -> 
             .spawn()
             .map_err(|e| format!("{}: {e}", minwine.display()))
     };
-    let mut child = launch(&case.args, stdin, &out_path, &err_path)?;
+    let serial = case.serial.then(crate::serialport::Loopback::new).transpose()?;
+    let mut args = case.args.clone();
+    args.extend(serial.iter().map(|s| s.path.clone()));
+    let mut child = launch(&args, stdin, &out_path, &err_path)?;
     // An independent second launch in the same prefix (D537): started with
     // the first, its own process group, its output after the first's.
     let (out2, err2) = (outs.join("stdout-second"), outs.join("stderr-second"));
@@ -308,6 +311,9 @@ pub(crate) fn execute(root: &Path, minwine: &Path, case: &Case, exec: &Exec) -> 
     }
     // Exactly the processes found, so the next run starts clean.
     kill_exact(&left);
+    if let Some(s) = &serial {
+        s.check()?;
+    }
     let read = |p: &Path| std::fs::read(p).map_err(|e| format!("{}: {e}", p.display()));
     let mut raw_stderr = read(&err_path)?;
     let mut stdout = read(&out_path)?;
@@ -626,6 +632,7 @@ mod tests {
             stderr_lacks: Vec::new(),
             audio: Default::default(),
             captures: Vec::new(),
+            serial: false,
         }
     }
 

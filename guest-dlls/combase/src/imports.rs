@@ -44,6 +44,7 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
     fn WaitForMultipleObjectsEx(count: u32, handles: Ptr, all: u32, ms: u32, alertable: u32) -> u32;
     fn Sleep(ms: u32) -> ();
     fn GetTickCount64() -> u64;
+    fn GetSystemTimeAsFileTime(out: Ptr) -> ();
     fn LoadLibraryExW(name: Ptr, file: SPtr, flags: u32) -> u64;
     fn GetProcAddress(module: Ptr, name: Ptr) -> u64;
     fn GetModuleHandleW(name: Ptr) -> u64;

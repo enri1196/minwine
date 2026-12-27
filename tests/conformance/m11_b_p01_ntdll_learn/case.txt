@@ -1,0 +1,12 @@
+# M11, D1271 (tests/guest-progs/m11_b_p01_ntdll_learn.c): ntdll's C runtime
+# functions Wine lacks (_strset_s, _strnset_s, _wcsset_s, _wcsnset_s,
+# sscanf_s, swscanf_s, _snscanf_s, _snwscanf_s) or answers otherwise than
+# Windows: the class functions of Latin-1, numbers out of range, wcstombs,
+# comparisons' results, what a failed copy leaves, the _s functions' formats.
+# The program checks itself against native run r1
+# (docs/m11-evidence/base-api-waves/r1, D1400).
+exe = m11_b_p01_ntdll_learn.exe
+since = M11
+oracle = no
+timeout-seconds = 60
+profiles = no-display

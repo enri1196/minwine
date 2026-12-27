@@ -96,6 +96,7 @@ fn single_component(name: &[u8]) -> io::Result<CString> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Stat {
     dev: u64,
+    rdev: u64,
     ino: u64,
     mode: u32,
     nlink: u64,
@@ -106,14 +107,16 @@ pub struct Stat {
     ctime: (i64, i64),
     /// The birth time, when the host filesystem reports one.
     btime: Option<(i64, u32)>,
-    /// A symlink the NT layer presents as a reparse point ([`Stat::as_link`]).
-    reparse: bool,
+    /// The reparse tag of a symlink the NT layer presents as a reparse point
+    /// ([`Stat::as_link`]); 0 for any other file.
+    reparse: u32,
 }
 
 const S_IFMT: u32 = 0o170000;
 const S_IFLNK: u32 = 0o120000;
 const S_IFDIR: u32 = 0o040000;
 const S_IFREG: u32 = 0o100000;
+const S_IFCHR: u32 = 0o020000;
 
 impl Stat {
     pub fn dev(&self) -> u64 {
@@ -143,6 +146,13 @@ impl Stat {
     pub fn is_file(&self) -> bool {
         self.mode & S_IFMT == S_IFREG
     }
+    pub fn is_char_device(&self) -> bool {
+        self.mode & S_IFMT == S_IFCHR
+    }
+    /// The device a device file stands for.
+    pub fn rdev(&self) -> u64 {
+        self.rdev
+    }
     /// A symlink's own metadata ([`lstat_in`], or an `O_PATH | O_NOFOLLOW`
     /// descriptor's).
     pub fn is_symlink(&self) -> bool {
@@ -150,14 +160,18 @@ impl Stat {
     }
     /// Presented as a reparse point ([`Stat::as_link`]).
     pub fn is_reparse(&self) -> bool {
+        self.reparse != 0
+    }
+    /// Its reparse tag, or 0.
+    pub fn reparse_tag(&self) -> u32 {
         self.reparse
     }
     /// A symlink's metadata as a reparse point's: a directory or a regular
     /// file (as `directory` says) of size 0, its times and identity the
-    /// link's own.
-    pub fn as_link(self, directory: bool) -> Stat {
+    /// link's own; `tag` is its reparse tag.
+    pub fn as_link(self, directory: bool, tag: u32) -> Stat {
         let kind = if directory { S_IFDIR } else { S_IFREG };
-        Stat { mode: kind | (self.mode & 0o7777), size: 0, blocks: 0, reparse: true, ..self }
+        Stat { mode: kind | (self.mode & 0o7777), size: 0, blocks: 0, reparse: tag, ..self }
     }
     pub fn atime(&self) -> i64 {
         self.atime.0
@@ -198,6 +212,7 @@ impl From<&std::fs::Metadata> for Stat {
         });
         Stat {
             dev: m.dev(),
+            rdev: m.rdev(),
             ino: m.ino(),
             mode: m.mode(),
             nlink: m.nlink(),
@@ -207,7 +222,7 @@ impl From<&std::fs::Metadata> for Stat {
             mtime: (m.mtime(), m.mtime_nsec()),
             ctime: (m.ctime(), m.ctime_nsec()),
             btime,
-            reparse: false,
+            reparse: 0,
         }
     }
 }
@@ -218,6 +233,7 @@ impl From<&rustix::fs::Statx> for Stat {
         let has_btime = s.stx_mask & rustix::fs::StatxFlags::BTIME.bits() != 0;
         Stat {
             dev: rustix::fs::makedev(s.stx_dev_major, s.stx_dev_minor),
+            rdev: rustix::fs::makedev(s.stx_rdev_major, s.stx_rdev_minor),
             ino: s.stx_ino,
             mode: s.stx_mode as u32,
             nlink: s.stx_nlink as u64,
@@ -227,7 +243,7 @@ impl From<&rustix::fs::Statx> for Stat {
             mtime: t(&s.stx_mtime),
             ctime: t(&s.stx_ctime),
             btime: has_btime.then_some((s.stx_btime.tv_sec, s.stx_btime.tv_nsec)),
-            reparse: false,
+            reparse: 0,
         }
     }
 }
@@ -491,6 +507,42 @@ pub fn set_security_xattr(fd: BorrowedFd<'_>, sd: &[u8]) -> io::Result<()> {
     Ok(rustix::fs::setxattr(path.as_str(), SECURITY_XATTR, sd, rustix::fs::XattrFlags::empty())?)
 }
 
+/// The user xattr that holds a file's extended attributes (D1301).
+pub const EA_XATTR: &str = "user.minwine.ea";
+
+/// The most bytes stored in [`EA_XATTR`]: what a Linux xattr can have.
+pub const MAX_EA_XATTR: usize = 65536;
+
+/// The extended attributes stored for the open file `fd`, `None` when it has
+/// none or the filesystem keeps no user xattrs.
+pub fn ea_xattr(fd: BorrowedFd<'_>) -> Option<Vec<u8>> {
+    let path = format!("/proc/self/fd/{}", fd.as_raw_fd());
+    // Most lists fit a page; a larger one is read again in full.
+    let mut b = vec![0u8; 4096];
+    let got = match rustix::fs::getxattr(path.as_str(), EA_XATTR, &mut b[..]) {
+        Err(rustix::io::Errno::RANGE) => {
+            b = vec![0u8; MAX_EA_XATTR];
+            rustix::fs::getxattr(path.as_str(), EA_XATTR, &mut b[..]).ok()?
+        }
+        r => r.ok()?,
+    };
+    b.truncate(got);
+    (got != 0).then_some(b)
+}
+
+/// Store `ea` for the open file `fd`; empty removes what is stored. A
+/// filesystem without user xattrs fails with `EOPNOTSUPP`.
+pub fn set_ea_xattr(fd: BorrowedFd<'_>, ea: &[u8]) -> io::Result<()> {
+    let path = format!("/proc/self/fd/{}", fd.as_raw_fd());
+    if !ea.is_empty() {
+        return Ok(rustix::fs::setxattr(path.as_str(), EA_XATTR, ea, rustix::fs::XattrFlags::empty())?);
+    }
+    match rustix::fs::removexattr(path.as_str(), EA_XATTR) {
+        Err(rustix::io::Errno::NODATA) => Ok(()),
+        r => Ok(r?),
+    }
+}
+
 /// The data extents of `file` within `[from, to)`, as `(start, end)` cut to
 /// the range, through `SEEK_DATA`/`SEEK_HOLE` on a second open file
 /// description, so no handle's file offset moves. A filesystem that cannot
@@ -743,9 +795,9 @@ mod tests {
         let plain = open_at(r, b"f", flags::O_PATH | flags::O_NOFOLLOW, 0).unwrap();
         assert_eq!(readlink_fd(plain.as_fd()).unwrap_err().raw_os_error(), Some(ENOENT));
         // As a reparse point: a directory or a file of size 0.
-        let dir = own.as_link(true);
+        let dir = own.as_link(true, 0xA000_000C);
         assert!(dir.is_dir() && dir.is_reparse() && dir.is_empty());
-        let file = own.as_link(false);
+        let file = own.as_link(false, 0xA000_000C);
         assert!(file.is_file() && file.is_reparse() && file.is_empty());
         std::fs::remove_dir_all(&d).unwrap();
     }

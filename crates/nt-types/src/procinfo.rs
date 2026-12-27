@@ -14,6 +14,11 @@ pub const PROCESS_IO_COUNTERS: u32 = 2;
 /// `ProcessDebugPort` (documented for `NtQueryInformationProcess`): a
 /// pointer-sized value, 0 without a debugger.
 pub const PROCESS_DEBUG_PORT: u32 = 7;
+/// `ProcessDebugObjectHandle`: a handle to the debug object, and
+/// `ProcessDebugFlags`: a `ULONG`, 0 when the process's children are not
+/// debugged with it (D1326).
+pub const PROCESS_DEBUG_OBJECT_HANDLE: u32 = 30;
+pub const PROCESS_DEBUG_FLAGS: u32 = 31;
 /// `ProcessPriorityBoost`: a `ULONG`, 1 when the boost is disabled.
 pub const PROCESS_PRIORITY_BOOST: u32 = 22;
 /// `ProcessBreakOnTermination` (documented): a `ULONG`, 1 for a critical
@@ -195,5 +200,19 @@ crate::abi_struct! {
         pub version: u32 = 0 | 0,
         pub reserved: u32 = 4 | 4,
         pub callback: crate::Ptr = 8 | 8,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 32, x86 = 16, no_padding, plain)]
+    /// `LOADPARMS32`, the parameter block of `LoadModule` (Learn): its three
+    /// strings, and a reserved `DWORD` with the padding after it.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct LoadParms {
+        pub environment: crate::Ptr = 0 | 0,
+        pub command_line: crate::Ptr = 8 | 4,
+        pub show: crate::Ptr = 16 | 8,
+        pub reserved: crate::Ptr = 24 | 12,
     }
 }

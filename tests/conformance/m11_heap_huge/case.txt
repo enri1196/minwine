@@ -1,0 +1,9 @@
+# M11 (tests/guest-progs/m11_heap_huge.c): sizes at the top of SIZE_T, where a header or a rounding
+# added to them wraps, through HeapAlloc, HeapReAlloc, GlobalAlloc, LocalAlloc and the CRTs: they fail
+# and leave the old block alone; STATUS_NO_MEMORY with HEAP_GENERATE_EXCEPTIONS (Learn).
+# Self-checking, no goldens: it must exit 0 (D49).
+exe = m11_heap_huge.exe
+since = M11
+oracle = no
+profiles = no-display
+timeout-seconds = 60

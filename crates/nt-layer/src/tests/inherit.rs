@@ -85,7 +85,7 @@ impl T {
 }
 
 /// A child layer from `export`, with this test's mock memory.
-fn child_of(parent: &T, export: &crate::inherit::ChildExport, name: &str) -> Result<T, NtStatus> {
+pub(super) fn child_of(parent: &T, export: &crate::inherit::ChildExport, name: &str) -> Result<T, NtStatus> {
     let _ = parent;
     let fam = attach(export);
     child_with(fam, &export.records, fds_of(export), name)
@@ -205,7 +205,7 @@ fn inherited_handles_keep_their_values_access_flags_and_objects() {
     let mut got = [0u8; 15];
     cf.read_exact_at(&mut got, 0x1000).unwrap();
     assert_eq!(&got, b"from the parent");
-    assert_eq!((cs.core.size, cs.core.protection, cs.core.file), (0x2000, PAGE_READWRITE, false));
+    assert_eq!((cs.core.size(), cs.core.protection, cs.core.file), (0x2000, PAGE_READWRITE, false));
 }
 
 /// NT layers that never joined a prefix region (unit tests, embeddings
@@ -746,7 +746,7 @@ fn a_section_another_root_makes_meanwhile_is_opened() {
     let NtReply::Handle { status, handle, .. } = reply else { panic!("a handle, not {reply:?}") };
     assert_eq!(status, NtStatus::OBJECT_NAME_EXISTS);
     let Object::Section(got) = &a.b.handles.get(handle).unwrap().object else { panic!("not a section") };
-    assert_eq!(got.core.size, 0x5000, "theirs, not ours");
+    assert_eq!(got.core.size(), 0x5000, "theirs, not ours");
     let files = || std::fs::read_dir(run.join("sections")).unwrap().count();
     assert_eq!(files(), 1, "our file went with our section");
     // It lives until the last of the two closes it.

@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-17
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D1301
 - **Superseded by:** —
 
 **Decision.** The user's request of 2026-11-17 to implement every ledger row

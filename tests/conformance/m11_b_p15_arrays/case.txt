@@ -1,0 +1,7 @@
+# M11 (tests/guest-progs/m11_b_p15_arrays.c):
+# safe arrays: descriptors, elements of every type, copies, new bounds,
+# interface ids, strings as vectors
+exe = m11_b_p15_arrays.exe
+since = M11
+profiles = no-display
+timeout-seconds = 60

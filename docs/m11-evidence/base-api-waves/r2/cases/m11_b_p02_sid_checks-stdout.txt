@@ -1,0 +1,107 @@
+object-allowed: ok
+object-denied: ok
+object-audit: ok
+object-no-guids: ok
+add-first: ok
+add-second: ok
+initialize-ex: ok
+initialize-ex-bounds: ok
+initialize-ex-one: ok
+initialize-ex-16: ok
+valid-null: ok
+required-overflow: ok
+allocate-ex: ok
+free: ok
+allocate-ex-15: ok
+allocate-ex-16: ok
+valid-low-bits: ok
+string-low-bits: ok
+valid-low-bits-not: ok
+array: ok
+array-short: ok
+string-length: ok
+string-length-high: ok
+string-bad: ok
+observe string-length-bad: 0xffffffffc0000078
+service-case: ok
+virtual-80: ok
+virtual-111: ok
+virtual-79: ok
+virtual-112: ok
+virtual-short: ok
+dominates: ok
+dominates-itself: ok
+dominated: ok
+dominates-other: ok
+equal-level: ok
+unequal-level: ok
+higher: ok
+not-higher: ok
+trust: ok
+trust-less: ok
+trust-none: ok
+trust-both-none: ok
+trust-other: ok
+elevated: ok
+elevated-rids: FAIL
+elevated-not: ok
+hash: ok
+hash-finds-all: ok
+hash-misses: ok
+hash-null: ok
+hash-empty: ok
+hash-words-of-0x20: ok
+size-rounded: ok
+size-rounded-win32: ok
+size-most: ok
+bad-sid: ok
+bad-flags: ok
+bad-revision: ok
+object-revision: ok
+audit-flags: ok
+compound-revision: ok
+compound: ok
+compound-layout: ok
+mandatory: ok
+mandatory-type: ok
+mandatory-mask: ok
+mandatory-no-sid: ok
+mandatory-sid: ok
+observe filter-0: 0xc000000d
+observe filter-1: 0x0
+filter-layout: ok
+observe filter-2: 0xc000000d
+observe filter-3: 0xc000000d
+observe filter-4: 0xc000000d
+observe filter-5: 0x0
+filter-layout: ok
+observe filter-6: 0xc000000d
+filter-mask: ok
+claim: ok
+claim-place: ok
+claim-layout: ok
+claim-length: ok
+claim-sid: ok
+claim-mask: ok
+claim-version: ok
+observe claim-fqbn: 0xc000000d
+observe claim-fqbn-entries: 0x4
+valid: ok
+observe find: 0x0
+observe find-index: 0x0
+find-from: ok
+observe find-inclusive: 0x0
+observe find-inclusive-index: 0x2
+query-short: ok
+query-class: ok
+set-revision: ok
+observe set-bad-revision: 0x0
+observe set-bad-revision-is: 0x5
+add-malformed: ok
+delete: ok
+observe no-room-claim: 0xc0000099
+observe no-room-claim-needs: 0x48
+no-room: ok
+no-room-add: ok
+invalid: ok
+invalid-append: ok

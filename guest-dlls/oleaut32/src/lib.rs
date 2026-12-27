@@ -5,12 +5,34 @@
 #![no_std]
 #![allow(non_snake_case)]
 
-mod bstr;
-mod imports;
-mod safearray;
-mod variant;
+extern crate alloc;
 
-use nt_types::Ptr;
+guest_common::explicit_allocators_only!();
+
+mod active;
+mod arith;
+mod base;
+mod bstr;
+mod class;
+mod color;
+mod connect;
+mod convert;
+mod dispatch;
+mod font;
+mod format;
+mod frame;
+mod grid;
+mod imports;
+mod late;
+mod locale;
+mod members;
+mod names;
+mod picture;
+mod ptr;
+mod safearray;
+mod time;
+mod typelib;
+mod variant;
 
 #[cfg(windows)]
 core::arch::global_asm!(include_str!(concat!(env!("OUT_DIR"), "/forwarders.s")));
@@ -48,7 +70,28 @@ guest_common::own_entry! {
     SafeArrayPutElement => safearray::SafeArrayPutElement,
     SafeArrayCopy => safearray::SafeArrayCopy,
     SafeArrayPtrOfIndex => safearray::SafeArrayPtrOfIndex,
-    GetActiveObject => active_object,
+    GetActiveObject => active::GetActiveObject,
+    RegisterActiveObject => active::RegisterActiveObject,
+    RevokeActiveObject => active::RevokeActiveObject,
+    LHashValOfNameSys => names::LHashValOfNameSys,
+    LHashValOfNameSysA => names::LHashValOfNameSysA,
+    GetAltMonthNames => names::GetAltMonthNames,
+    OleTranslateColor => color::OleTranslateColor,
+    DllGetClassObject => class::DllGetClassObject,
+    DllCanUnloadNow => class::DllCanUnloadNow,
+    DllRegisterServer => class::DllRegisterServer,
+    DllUnregisterServer => class::DllUnregisterServer,
+    OleCreateFontIndirect => font::OleCreateFontIndirect,
+    OleCreatePropertyFrame => frame::OleCreatePropertyFrame,
+    OleCreatePropertyFrameIndirect => frame::OleCreatePropertyFrameIndirect,
+    OleCreatePictureIndirect => picture::OleCreatePictureIndirect,
+    OleLoadPicture => picture::OleLoadPicture,
+    OleLoadPictureEx => picture::OleLoadPictureEx,
+    OleLoadPictureFile => picture::OleLoadPictureFile,
+    OleLoadPictureFileEx => picture::OleLoadPictureFileEx,
+    OleLoadPicturePath => picture::OleLoadPicturePath,
+    OleSavePictureFile => picture::OleSavePictureFile,
+    OleIconToCursor => color::OleIconToCursor,
     SafeArrayGetVartype => safearray::SafeArrayGetVartype,
     VariantChangeTypeEx => variant::VariantChangeTypeEx,
     SysStringByteLen => bstr::SysStringByteLen,
@@ -56,15 +99,40 @@ guest_common::own_entry! {
     VarBstrCat => bstr::VarBstrCat,
     VarBstrCmp => bstr::VarBstrCmp,
     SafeArrayCreateVector => safearray::SafeArrayCreateVector,
-}
-
-/// `HRESULT GetActiveObject(REFCLSID, void *reserved, IUnknown **)`
-/// (D1139): MK_E_UNAVAILABLE and NULL. RegisterActiveObject is not
-/// implemented, so no object is ever registered as active.
-extern "system" fn active_object(_clsid: Ptr, _reserved: Ptr, out: Ptr) -> u32 {
-    const MK_E_UNAVAILABLE: u32 = 0x8004_01E3;
-    guest_common::ptr::write_ptr(nt_types::wide(out), 0);
-    MK_E_UNAVAILABLE
+    SafeArrayCreateEx => safearray::SafeArrayCreateEx,
+    SafeArrayCreateVectorEx => safearray::SafeArrayCreateVectorEx,
+    SafeArrayAllocDescriptor => safearray::SafeArrayAllocDescriptor,
+    SafeArrayAllocDescriptorEx => safearray::SafeArrayAllocDescriptorEx,
+    SafeArrayAllocData => safearray::SafeArrayAllocData,
+    SafeArrayDestroyData => safearray::SafeArrayDestroyData,
+    SafeArrayDestroyDescriptor => safearray::SafeArrayDestroyDescriptor,
+    SafeArrayRedim => safearray::SafeArrayRedim,
+    SafeArrayCopyData => safearray::SafeArrayCopyData,
+    SafeArrayGetIID => safearray::SafeArrayGetIID,
+    SafeArraySetIID => safearray::SafeArraySetIID,
+    SafeArrayGetRecordInfo => safearray::SafeArrayGetRecordInfo,
+    SafeArraySetRecordInfo => safearray::SafeArraySetRecordInfo,
+    VectorFromBstr => safearray::VectorFromBstr,
+    BstrFromVector => safearray::BstrFromVector,
+    CreateDispTypeInfo => typelib::CreateDispTypeInfo,
+    CreateStdDispatch => typelib::CreateStdDispatch,
+    CreateTypeLib => typelib::CreateTypeLib,
+    CreateTypeLib2 => typelib::CreateTypeLib2,
+    DispCallFunc => typelib::DispCallFunc,
+    DispGetIDsOfNames => typelib::DispGetIDsOfNames,
+    DispGetParam => typelib::DispGetParam,
+    DispInvoke => typelib::DispInvoke,
+    GetRecordInfoFromGuids => typelib::GetRecordInfoFromGuids,
+    GetRecordInfoFromTypeInfo => typelib::GetRecordInfoFromTypeInfo,
+    LoadRegTypeLib => typelib::LoadRegTypeLib,
+    LoadTypeLib => typelib::LoadTypeLib,
+    LoadTypeLibEx => typelib::LoadTypeLibEx,
+    QueryPathOfRegTypeLib => typelib::QueryPathOfRegTypeLib,
+    RegisterTypeLib => typelib::RegisterTypeLib,
+    RegisterTypeLibForUser => typelib::RegisterTypeLibForUser,
+    UnRegisterTypeLib => typelib::UnRegisterTypeLib,
+    UnRegisterTypeLibForUser => typelib::UnRegisterTypeLibForUser,
+    ClearCustData => typelib::ClearCustData,
 }
 
 // `GetErrorInfo`, `SetErrorInfo` and `CreateErrorInfo` (ordinals 200 to

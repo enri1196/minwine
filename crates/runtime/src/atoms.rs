@@ -69,6 +69,20 @@ impl<H: Host> Runtime<H> {
                 self.mem.write(a[3], &b).map_err(|_| BAD_POINTER)?;
                 Ok(name.len() as u64)
             }
+            sel::COUNT => {
+                let atom = u16::try_from(a[2]).map_err(|_| INVALID_HANDLE)?;
+                let (refs, pinned) = table(&mut lock(&self.windows), which)?.count(atom).ok_or(INVALID_HANDLE)?;
+                Ok(u64::from(refs) | if pinned { sel::PINNED } else { 0 })
+            }
+            sel::LIST => {
+                let all = table(&mut lock(&self.windows), which)?.list();
+                let fit = all.len().min(a[3] as usize);
+                let b: Vec<u8> = all[..fit].iter().flat_map(|a| a.to_le_bytes()).collect();
+                if !b.is_empty() {
+                    self.mem.write(a[2], &b).map_err(|_| BAD_POINTER)?;
+                }
+                Ok(all.len() as u64)
+            }
             _ => Err(INVALID_PARAMETER),
         }
     }

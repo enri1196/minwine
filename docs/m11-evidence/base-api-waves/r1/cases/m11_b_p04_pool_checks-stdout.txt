@@ -1,0 +1,30 @@
+FAIL line 76: rounds == 300
+    got 0, want 12c
+FAIL line 77: pending == 300
+    got 0, want 12c
+FAIL line 183: !DeleteTimerQueueEx(late.queue, with_event ? all : NULL)
+FAIL line 184: GetLastError() == ERROR_IO_PENDING
+    got 0, want 3e5
+FAIL line 183: !DeleteTimerQueueEx(late.queue, with_event ? all : NULL)
+FAIL line 184: GetLastError() == ERROR_IO_PENDING
+    got 0, want 3e5
+FAIL line 183: !DeleteTimerQueueEx(late.queue, with_event ? all : NULL)
+FAIL line 184: GetLastError() == ERROR_IO_PENDING
+    got 0, want 3e5
+FAIL line 183: !DeleteTimerQueueEx(late.queue, with_event ? all : NULL)
+FAIL line 184: GetLastError() == ERROR_IO_PENDING
+    got 0, want 3e5
+FAIL line 160: WaitForSingleObject(late.running, 10000) == 0
+    got 102, want 0
+FAIL line 200: late.ended == 1
+    got 0, want 1
+FAIL line 388: started > 0
+FAIL line 409: got == cases[i].seen
+    got 0, want 1
+FAIL line 409: got == cases[i].seen
+    got 0, want fffffffffffffffe
+FAIL line 409: got == cases[i].seen
+    got 0, want f
+FAIL line 409: got == cases[i].seen
+    got 0, want fffffffffffffff1
+92 checks, 17 failed

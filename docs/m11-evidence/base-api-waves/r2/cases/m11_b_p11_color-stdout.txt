@@ -1,0 +1,45 @@
+a DC has one: ok
+it is sRGB: ok
+created: ok
+read again: ok
+its type: ok
+selected: ok
+and the old one: ok
+deleted: ok
+GetLogColorSpaceW(cs, &x, sizeof x): FAILED
+  0: 1, error 87
+narrow: FAILED
+GetLogColorSpaceA(cs, &b, 8): ok
+CreateColorSpaceA(&a): FAILED
+  0: 1, error 2017
+CreateColorSpaceW(NULL): ok
+management is off: ok
+and turned on: ok
+every colour is in the gamut: ok
+a preview: ok
+and off: ok
+the profile: ok
+its size: ok
+set again: ok
+the profiles: FAILED
+SetICMMode(dc, 99): ok
+UpdateICMRegKeyW(1, NULL, w, ICM_ADDPROFILE): FAILED
+  0: 1, error 50
+UpdateICMRegKeyA(0, NULL, NULL, ICM_ADDPROFILE): FAILED
+  0: 1, error 50
+StartDocW: ok
+StartDocA: ok
+StartPage: ok
+EndPage: ok
+EndDoc: ok
+AbortDoc: ok
+SetAbortProc: ok
+ResetDCW: ok
+ResetDCA: ok
+no escapes: ok
+an escape in a metafile: ok
+its bytes: ok
+CreateScalableFontResourceW(0, L"p11.fot", L"p11.ttf", NULL): FAILED
+  0: 1, error 87
+CreateScalableFontResourceA(0, "p11.fot", "p11.ttf", NULL): FAILED
+  0: 1, error 87

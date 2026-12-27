@@ -274,6 +274,11 @@ fn user_root() -> Option<Path> {
     found
 }
 
+/// The units of [`user_root`]'s path, and how many there are.
+pub(crate) fn user_key() -> Option<([u16; 160], usize)> {
+    user_root().map(|p| (p.units, p.len))
+}
+
 /// The install language and the user's, once read (0: not yet).
 static INSTALL: AtomicU32 = AtomicU32::new(0);
 static USER: AtomicU32 = AtomicU32::new(0);

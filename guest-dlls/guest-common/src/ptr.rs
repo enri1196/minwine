@@ -9,6 +9,7 @@
 //! `read_unaligned`/`write_unaligned`. The memory helpers were ntdll's in
 //! M3; every guest DLL shares them from M4.
 
+use core::ffi::c_void;
 use core::fmt;
 use core::marker::PhantomData;
 use core::sync::atomic::{AtomicI32, AtomicU64, AtomicUsize, Ordering};
@@ -162,13 +163,20 @@ pub fn write_ptr(addr: u64, v: u64) {
     unsafe { core::ptr::write_unaligned(addr as *mut usize, v as usize) }
 }
 
+unsafe extern "C" {
+    // `intrinsics.rs`. Called by name: a debug build's `core::ptr::copy` and
+    // `write_bytes` panic on a NULL pointer, which has to fault (D1327).
+    fn memmove(dst: *mut c_void, src: *const c_void, len: usize) -> *mut c_void;
+    fn memset(dst: *mut c_void, byte: i32, len: usize) -> *mut c_void;
+}
+
 /// `memmove`: the ranges may overlap.
 pub fn copy(dst: u64, src: u64, len: u64) {
     if len == 0 {
         return;
     }
-    // SAFETY: guest-pointer contract above; `copy` allows overlap.
-    unsafe { core::ptr::copy(src as *const u8, dst as *mut u8, len as usize) }
+    // SAFETY: guest-pointer contract above; `memmove` allows overlap.
+    unsafe { memmove(dst as *mut c_void, src as *const c_void, len as usize) };
 }
 
 pub fn fill(dst: u64, len: u64, byte: u8) {
@@ -176,7 +184,22 @@ pub fn fill(dst: u64, len: u64, byte: u8) {
         return;
     }
     // SAFETY: guest-pointer contract above.
-    unsafe { core::ptr::write_bytes(dst as *mut u8, byte, len as usize) }
+    unsafe { memset(dst as *mut c_void, byte.into(), len as usize) };
+}
+
+/// A debug build panics on a slice at NULL, which has to fault (D1327).
+#[inline(always)]
+fn fault_on_null(addr: u64) {
+    if cfg!(debug_assertions) && addr == 0 {
+        read_u8(0);
+    }
+}
+
+/// Whether `len` bytes are all 0. Memory that nobody wrote yet stays as it is:
+/// reading it takes none.
+pub fn is_zero(addr: u64, len: u64) -> bool {
+    let words = len / 8;
+    (0..words).all(|i| read_u64(addr + 8 * i) == 0) && (8 * words..len).all(|i| read_u8(addr + i) == 0)
 }
 
 /// The bytes at `addr`. The caller must not write them while the slice is
@@ -186,6 +209,7 @@ pub fn bytes<'a>(addr: u64, len: usize) -> &'a [u8] {
     if len == 0 {
         return &[];
     }
+    fault_on_null(addr);
     // SAFETY: guest-pointer contract above; bytes have no alignment
     // requirement.
     unsafe { core::slice::from_raw_parts(addr as *const u8, len) }
@@ -200,6 +224,7 @@ pub fn units<'a>(addr: u64, len: usize) -> &'a [u16] {
         return &[];
     }
     debug_assert!(addr.is_multiple_of(2));
+    fault_on_null(addr);
     // SAFETY: guest-pointer contract above; the caller's address is
     // aligned.
     unsafe { core::slice::from_raw_parts(addr as *const u16, len) }
@@ -386,6 +411,113 @@ macro_rules! pod {
 }
 
 pod!(u8, u16, u32, u64, u128, i8, i16, i32, i64, i128, f32, f64);
+// The debugger's events (D1326).
+pod!(nt_types::debug::DebugEvent, nt_types::debug::Kept, nt_types::debug::WaitStateChange);
+pod!(
+    nt_types::debug::query::AuxModuleExtendedInfo,
+    nt_types::debug::query::RtlDebugInformation,
+    nt_types::debug::query::RtlHeapEntry,
+    nt_types::debug::query::RtlHeapInformation,
+    nt_types::debug::query::RtlProcessModuleInformation,
+    nt_types::debug::query::RtlProcessModuleInformationEx,
+    nt_types::debug::snapshot::PssAllocator,
+    nt_types::debug::snapshot::PssHandleEntry,
+    nt_types::debug::snapshot::PssList,
+    nt_types::debug::snapshot::PssPerformanceCounters,
+    nt_types::debug::snapshot::PssProcessInformation,
+    nt_types::debug::snapshot::PssProcessObject,
+    nt_types::debug::snapshot::PssSectionObject,
+    nt_types::debug::snapshot::PssSnapshot,
+    nt_types::debug::snapshot::PssThreadEntry,
+    nt_types::debug::snapshot::PssThreadObject,
+    nt_types::debug::snapshot::PssVaSpaceEntry,
+    nt_types::debug::snapshot::PssWalkMarker,
+);
+// user32's WinEvents between processes (D1316): 32-bit integers only.
+pod!(nt_types::winevent::Event);
+// Calendar dates and NLS versions (D1279).
+pod!(nt_types::abi::CalDateTime, nt_types::abi::NlsVersionInfoEx);
+// `LoadModule`'s parameter block (D1305).
+pod!(nt_types::procinfo::LoadParms);
+// Serial ports (D1305).
+pod!(
+    nt_types::serial::CommConfig,
+    nt_types::serial::CommProp,
+    nt_types::serial::ComStat,
+    nt_types::serial::Dcb,
+    nt_types::serial::SerialChars,
+    nt_types::serial::SerialHandflow,
+    nt_types::serial::SerialLineControl,
+    nt_types::serial::SerialQueueSize,
+    nt_types::serial::SerialStatus,
+    nt_types::serial::SerialTimeouts,
+);
+// The CryptoAPI, services, credentials and event tracing (D1308, D1309).
+pod!(
+    nt_types::abi::HmacInfo,
+    nt_types::abi::ServiceFailureActions,
+    nt_types::abi::ServiceNotify,
+    nt_types::abi::ServiceControlStatusReasonParams,
+    nt_types::abi::Credential,
+    nt_types::abi::CredentialAttribute,
+    nt_types::abi::CredentialTargetInformation,
+    nt_types::abi::EventTraceProperties,
+    nt_types::abi::EventTraceLogfileStart,
+);
+
+// Structured storage, monikers and OLE documents (D1318).
+pod!(
+    nt_types::abi::BindOpts,
+    nt_types::abi::IAdviseSinkVtbl,
+    nt_types::abi::IBindCtxVtbl,
+    nt_types::abi::IClassActivatorVtbl,
+    nt_types::abi::IDataAdviseHolderVtbl,
+    nt_types::abi::IEnumVtbl,
+    nt_types::abi::IExternalConnectionVtbl,
+    nt_types::abi::ILockBytesVtbl,
+    nt_types::abi::IMonikerVtbl,
+    nt_types::abi::IOleAdviseHolderVtbl,
+    nt_types::abi::IOleCache2Vtbl,
+    nt_types::abi::IOleCacheControlVtbl,
+    nt_types::abi::IOleClientSiteVtbl,
+    nt_types::abi::IOleContainerVtbl,
+    nt_types::abi::IOleInPlaceActiveObjectVtbl,
+    nt_types::abi::IOleInPlaceFrameVtbl,
+    nt_types::abi::IOleItemContainerVtbl,
+    nt_types::abi::IOleLinkVtbl,
+    nt_types::abi::IOleObjectVtbl,
+    nt_types::abi::IParseDisplayNameVtbl,
+    nt_types::abi::IPersistStorageVtbl,
+    nt_types::abi::IPersistStreamVtbl,
+    nt_types::abi::IPersistVtbl,
+    nt_types::abi::IPropertySetStorageVtbl,
+    nt_types::abi::IPropertyStorageVtbl,
+    nt_types::abi::IRootStorageVtbl,
+    nt_types::abi::IRotDataVtbl,
+    nt_types::abi::IRunningObjectTableVtbl,
+    nt_types::abi::IStorageVtbl,
+    nt_types::abi::IViewObject2Vtbl,
+    nt_types::abi::ObjectDescriptor,
+    nt_types::abi::OleVerb,
+    nt_types::abi::MetafilePict,
+    nt_types::abi::IComThreadingInfoVtbl,
+    nt_types::abi::IContextCallbackVtbl,
+    nt_types::abi::IServerSecurityVtbl,
+    nt_types::abi::ICancelMethodCallsVtbl,
+    nt_types::abi::IForegroundTransferVtbl,
+    nt_types::abi::IMessageFilterVtbl,
+    nt_types::abi::IMarshalVtbl,
+    nt_types::abi::ServerInformation,
+    nt_types::abi::SoleAuthenticationService,
+    nt_types::abi::CallInterfaceInfo,
+    nt_types::abi::OleInPlaceFrameInfo,
+    nt_types::abi::PropSpec,
+    nt_types::abi::FormatEtc,
+    nt_types::abi::StatData,
+    nt_types::abi::StatPropSetStg,
+    nt_types::abi::StatPropStg,
+    nt_types::abi::StgOptions,
+);
 // gdi32's ANSI and character placement functions (D1200).
 pod!(
     nt_types::abi::CharsetInfo,
@@ -398,6 +530,49 @@ pod!(
 pod!(nt_types::abi::ImagehlpModule64, nt_types::abi::ImagehlpSymbol64, nt_types::abi::OfStruct);
 // The shell folder's (D1204).
 pod!(nt_types::abi::IEnumIdListVtbl, nt_types::abi::IShellFolderVtbl, nt_types::abi::StrRetWstr);
+// Automation (D1320).
+pod!(
+    nt_types::abi::ArrayDesc,
+    nt_types::abi::ConnectData,
+    nt_types::abi::CustData,
+    nt_types::abi::CustDataItem,
+    nt_types::abi::Decimal,
+    nt_types::abi::DispParams,
+    nt_types::abi::ElemDesc,
+    nt_types::abi::ExcepInfo,
+    nt_types::abi::FontDesc,
+    nt_types::abi::FuncDesc,
+    nt_types::abi::IConnectionPointContainerVtbl,
+    nt_types::abi::IConnectionPointVtbl,
+    nt_types::abi::ICreateTypeInfo2Vtbl,
+    nt_types::abi::ICreateTypeLib2Vtbl,
+    nt_types::abi::IDispatchVtbl,
+    nt_types::abi::IErrorInfoVtbl,
+    nt_types::abi::IFontVtbl,
+    nt_types::abi::IPerPropertyBrowsingVtbl,
+    nt_types::abi::IPictureVtbl,
+    nt_types::abi::IPropertyNotifySinkVtbl,
+    nt_types::abi::IPropertyPage2Vtbl,
+    nt_types::abi::IPropertyPageSiteVtbl,
+    nt_types::abi::OcpfiParams,
+    nt_types::abi::PropPageInfo,
+    nt_types::abi::IRecordInfoVtbl,
+    nt_types::abi::ITypeCompVtbl,
+    nt_types::abi::ITypeInfo2Vtbl,
+    nt_types::abi::ITypeLib2Vtbl,
+    nt_types::abi::InterfaceData,
+    nt_types::abi::MethodData,
+    nt_types::abi::NumParse,
+    nt_types::abi::Udate,
+    nt_types::abi::ParamData,
+    nt_types::abi::ParamDesc,
+    nt_types::abi::ParamDescEx,
+    nt_types::abi::PictDesc,
+    nt_types::abi::TlibAttr,
+    nt_types::abi::TypeAttr,
+    nt_types::abi::TypeDesc,
+    nt_types::abi::VarDesc,
+);
 // RichEdit (D1144).
 pod!(
     nt_types::abi::CharFormat,
@@ -463,6 +638,10 @@ pod!(
     // D794: BuildSecurityDescriptorW's arguments and the old descriptor.
     nt_types::abi::Trustee,
     nt_types::abi::ExplicitAccess,
+    // D1281: object trustees and inheritance sources.
+    nt_types::abi::ObjectsAndSid,
+    nt_types::abi::ObjectsAndName,
+    nt_types::abi::InheritedFrom,
     nt_types::abi::SecurityDescriptor,
     nt_types::abi::SecurityDescriptorRelative,
     nt_types::abi::UrlComponents,
@@ -543,6 +722,9 @@ pod!(
     nt_types::abi::D3dkmtEnumAdapters2,
     nt_types::abi::D3dkmtQueryAdapterInfo,
     nt_types::window::AdapterRecord,
+    // D1312: gdi32 reads back what goes through its metafile recorder.
+    nt_types::window::PatternHead,
+    nt_types::window::StretchDibits,
     nt_types::abi::DisplayConfigDeviceInfoHeader,
     // The named-pipe control buffers (the step 7 audit's §C unit 2).
     nt_types::abi::FilePipePeekBuffer,
@@ -592,6 +774,7 @@ pod!(
     nt_types::abi::RtlBitmap,
     nt_types::abi::ContextChunk,
     // RtlWalkHeap's and HeapWalk's entries.
+    nt_types::abi::RtlHeapUsage,
     nt_types::abi::RtlHeapWalkEntry,
     nt_types::abi::ProcessHeapEntry,
     // The registry's information classes and multiple-value entries (the
@@ -625,6 +808,7 @@ pod!(
     nt_types::abi::SafeArray,
     nt_types::abi::SafeArrayBound,
     nt_types::abi::SafeArrayPrefix,
+    nt_types::abi::SafeArrayRecordPrefix,
     nt_types::abi::Variant,
     nt_types::abi::IUnknownVtbl,
     // OLE's drag and drop and STGMEDIUM (the step 7 audit's §B unit 2).
@@ -863,6 +1047,15 @@ pod!(
     nt_types::abi::InterfaceInfo,
     nt_types::abi::FdSet,
     nt_types::abi::WsaProtocolInfoW,
+    // P17 (D1325).
+    nt_types::abi::AddrInfoEx,
+    nt_types::abi::CsAddrInfo,
+    nt_types::abi::SocketAddress,
+    nt_types::abi::SocketAddressList,
+    nt_types::abi::WsaMsg,
+    nt_types::abi::WsaNamespaceInfo,
+    nt_types::abi::WsaNamespaceInfoEx,
+    nt_types::abi::WsaQuerySet,
 );
 // What gdi32's D3DKMT thunks and d3dcompiler_47 use, ported to i686 (D1171).
 #[cfg(target_pointer_width = "32")]
@@ -908,6 +1101,15 @@ pod!(
     nt_types::abi::InterfaceInfo,
     nt_types::abi::FdSet,
     nt_types::abi::WsaProtocolInfoW,
+    // P17 (D1325).
+    nt_types::abi::AddrInfoEx,
+    nt_types::abi::CsAddrInfo,
+    nt_types::abi::SocketAddress,
+    nt_types::abi::SocketAddressList,
+    nt_types::abi::WsaMsg,
+    nt_types::abi::WsaNamespaceInfo,
+    nt_types::abi::WsaNamespaceInfoEx,
+    nt_types::abi::WsaQuerySet,
     nt_types::abi::ActCtxA,
     nt_types::abi::ActCtxSectionKeyedData,
     nt_types::abi::ActCtxSectionKeyedDataAssemblyMetadata,
@@ -997,6 +1199,7 @@ pod!(
     nt_types::abi::RectF,
     nt_types::abi::RtlActivationContextStackFrame,
     nt_types::abi::RtlBitmap,
+    nt_types::abi::RtlHeapUsage,
     nt_types::abi::RtlHeapWalkEntry,
     nt_types::abi::ProcessHeapEntry,
     nt_types::abi::RtlUserProcessParameters,
@@ -1070,7 +1273,9 @@ pod!(
     nt_types::window::AdapterRecord,
     nt_types::window::GpString,
     nt_types::window::GpTarget,
+    nt_types::window::PatternHead,
     nt_types::window::PropEntry,
+    nt_types::window::StretchDibits,
     pe_core::image::ImageDosHeader,
     pe_core::image::ImageNtHeaders32,
     pe_core::image::ImageNtHeaders64,
@@ -1100,6 +1305,9 @@ pod!(
     nt_types::abi::DrawTextParams,
     nt_types::abi::EnumLogFontExW,
     nt_types::abi::ExplicitAccess,
+    nt_types::abi::ObjectsAndSid,
+    nt_types::abi::ObjectsAndName,
+    nt_types::abi::InheritedFrom,
     nt_types::abi::FlashWInfo,
     nt_types::abi::HelpInfo,
     nt_types::abi::IClassFactoryVtbl,
@@ -1167,6 +1375,7 @@ pod!(
     nt_types::abi::SafeArray,
     nt_types::abi::SafeArrayBound,
     nt_types::abi::SafeArrayPrefix,
+    nt_types::abi::SafeArrayRecordPrefix,
     nt_types::abi::ScrollBarInfo,
     nt_types::abi::ScrollInfo,
     nt_types::abi::SecurityDescriptorRelative,
@@ -1200,6 +1409,10 @@ pod!(
     nt_types::abi::Mat2,
     nt_types::abi::NewTextMetricExW,
 );
+
+// gdi32's PolyTextOut and GetKerningPairsA (P10, D1310).
+pod!(nt_types::abi::PolyText);
+pod!(nt_types::abi::KerningPair);
 
 // XAudio2's and X3DAudio's packed structures, ported to i686 (D1185).
 #[cfg(target_pointer_width = "32")]
@@ -1239,8 +1452,23 @@ unsafe impl<const N: usize> Pod for nt_types::abi::PsAttributeList<N> {}
 // it.
 unsafe impl<T> Pod for nt_types::abi::BuffPtr<T> {}
 
-/// The address of a `T` in guest memory: a `u64`, as the ABI passes it,
-/// with the type it points to. It neither owns nor borrows the memory, and
+// SAFETY: a `#[repr(transparent)]` `Ptr` (and a zero-sized marker), as
+// `BuffPtr` is.
+unsafe impl<T> Pod for GuestPtr<T> {}
+
+// SAFETY: a `#[repr(transparent)]` `SPtr`.
+unsafe impl Pod for crate::handle::Handle {}
+
+// SAFETY: a `#[repr(transparent)]` `SPtr`.
+unsafe impl Pod for crate::hwnd::Hwnd {}
+
+// SAFETY: a `#[repr(transparent)]` `Ptr`.
+unsafe impl Pod for crate::handle::HModule {}
+
+/// The address of a `T` in guest memory, with the type it points to. It is
+/// pointer-sized, 8 bytes or 4, so an export or a method takes it as an
+/// argument directly (D1332); [`addr`](Self::addr) gives the `u64` that the
+/// DLLs compute with. It neither owns nor borrows the memory, and
 /// no Rust reference is ever formed over it: [`read`](Self::read) and
 /// [`write`](Self::write) copy the value out and in, unaligned, under the
 /// guest-pointer contract above (a bad address faults in the guest, as on
@@ -1250,11 +1478,13 @@ unsafe impl<T> Pod for nt_types::abi::BuffPtr<T> {}
 /// `offset_of!` computes from `T`'s `#[repr(C)]` definition.
 #[repr(transparent)]
 pub struct GuestPtr<T> {
-    addr: u64,
+    addr: nt_types::Ptr,
     // `fn() -> T`: neither owns a `T` nor borrows one, and is `Send`/`Sync`
-    // as the `u64` it is.
+    // as the integer it is.
     _t: PhantomData<fn() -> T>,
 }
+
+const _: () = assert!(size_of::<GuestPtr<u8>>() == size_of::<*const u8>());
 
 impl<T> Clone for GuestPtr<T> {
     fn clone(&self) -> Self {
@@ -1281,7 +1511,7 @@ impl<T> fmt::Debug for GuestPtr<T> {
 impl<T> GuestPtr<T> {
     /// The `T` at `addr`.
     pub const fn new(addr: u64) -> GuestPtr<T> {
-        GuestPtr { addr, _t: PhantomData }
+        GuestPtr { addr: nt_types::narrow(addr), _t: PhantomData }
     }
 
     /// The address of a local, to pass to a function that fills it in
@@ -1296,7 +1526,7 @@ impl<T> GuestPtr<T> {
     }
 
     pub const fn addr(self) -> u64 {
-        self.addr
+        nt_types::wide(self.addr)
     }
 
     pub const fn is_null(self) -> bool {
@@ -1306,17 +1536,17 @@ impl<T> GuestPtr<T> {
     /// The address as a pointer-sized argument of an export (D1127): what
     /// one export passes when it calls another.
     pub const fn arg(self) -> nt_types::Ptr {
-        nt_types::narrow(self.addr)
+        self.addr
     }
 
     /// The `n`th `T` after this one (`p + n` in C).
     pub const fn add(self, n: usize) -> GuestPtr<T> {
-        GuestPtr::new(self.addr.wrapping_add((n * size_of::<T>()) as u64))
+        GuestPtr::new(self.addr().wrapping_add((n * size_of::<T>()) as u64))
     }
 
     /// The same address, as a pointer to a `U`.
     pub const fn cast<U>(self) -> GuestPtr<U> {
-        GuestPtr::new(self.addr)
+        GuestPtr::new(self.addr())
     }
 
     /// The field `offset` bytes in; `_field` only names its type (it is
@@ -1324,7 +1554,7 @@ impl<T> GuestPtr<T> {
     /// from the definition.
     #[doc(hidden)]
     pub const fn project<F>(self, offset: usize, _field: fn(T) -> F) -> GuestPtr<F> {
-        GuestPtr::new(self.addr.wrapping_add(offset as u64))
+        GuestPtr::new(self.addr().wrapping_add(offset as u64))
     }
 }
 
@@ -1352,7 +1582,7 @@ impl<T> From<nt_types::abi::BuffPtr<T>> for GuestPtr<T> {
 
 impl<T> From<GuestPtr<T>> for u64 {
     fn from(p: GuestPtr<T>) -> u64 {
-        p.addr
+        p.addr()
     }
 }
 
@@ -1360,12 +1590,18 @@ impl<T> From<GuestPtr<T>> for u64 {
 /// that `p` (a `GuestPtr<Struct>`) points to, its offset taken from the
 /// `#[repr(C)]` definition with `offset_of!` (`&p->member` in C). It works
 /// for `#[repr(C, packed)]` structs too (D688 rule 6): the type witness
-/// takes the struct by value, so no reference to a field is formed.
+/// takes the struct by value, so no reference to a field is formed. A struct
+/// with one type argument is written with it: `field!(p, Struct<T>.member)`
+/// (D1349).
 #[macro_export]
 macro_rules! field {
     ($p:expr, $s:ident . $f:ident) => {{
         let p: $crate::ptr::GuestPtr<$s> = $p;
         p.project(core::mem::offset_of!($s, $f), |s: $s| s.$f)
+    }};
+    ($p:expr, $s:ident < $t:ident > . $f:ident) => {{
+        let p: $crate::ptr::GuestPtr<$s<$t>> = $p;
+        p.project(core::mem::offset_of!($s<$t>, $f), |s: $s<$t>| s.$f)
     }};
 }
 
@@ -1404,7 +1640,7 @@ impl<T> Eq for GuestSlice<T> {}
 
 impl<T> fmt::Debug for GuestSlice<T> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "GuestSlice({:#x}, {})", self.ptr.addr, self.len)
+        write!(f, "GuestSlice({:#x}, {})", self.ptr.addr(), self.len)
     }
 }
 
@@ -1427,6 +1663,18 @@ impl<T> GuestSlice<T> {
         self.len == 0
     }
 
+    /// A buffer the program gave as a NULL pointer, whatever its length
+    /// (D1341).
+    pub const fn is_null(self) -> bool {
+        self.ptr.is_null()
+    }
+
+    /// Slices of `n` elements from the start on, the last one shorter if they
+    /// do not come out even (D1341).
+    pub fn chunks(self, n: usize) -> impl Iterator<Item = GuestSlice<T>> {
+        (0..self.len).step_by(n).map(move |at| GuestSlice::new(self.ptr.add(at), n.min(self.len - at)))
+    }
+
     /// The bytes the elements cover.
     const fn byte_len(self) -> usize {
         self.len * size_of::<T>()
@@ -1436,7 +1684,7 @@ impl<T> GuestSlice<T> {
     /// `heap`'s wipe of a block about to be freed, so the compiler cannot
     /// drop them as dead stores.
     pub fn wipe(self) {
-        let start = self.ptr.addr;
+        let start = self.ptr.addr();
         for a in start..start + self.byte_len() as u64 {
             write_u8(a, 0);
         }
@@ -1473,14 +1721,14 @@ impl<T: Pod> GuestSlice<T> {
     /// `copy_from_slice`). A `memmove`, so `dst` may itself be guest memory.
     pub fn read_into(self, dst: &mut [T]) {
         assert!(dst.len() == self.len, "GuestSlice::read_into: lengths differ");
-        copy(dst.as_mut_ptr() as u64, self.ptr.addr, self.byte_len() as u64);
+        copy(dst.as_mut_ptr() as u64, self.ptr.addr(), self.byte_len() as u64);
     }
 
     /// Copy `src`, which must be as long, over the elements (copy-out). A
     /// `memmove`, so `src` may itself be guest memory.
     pub fn copy_from(self, src: &[T]) {
         assert!(src.len() == self.len, "GuestSlice::copy_from: lengths differ");
-        copy(self.ptr.addr, src.as_ptr() as u64, self.byte_len() as u64);
+        copy(self.ptr.addr(), src.as_ptr() as u64, self.byte_len() as u64);
     }
 
     /// Store `v` in every element.
@@ -1511,7 +1759,7 @@ impl<T: Pod> GuestSlice<T> {
         }
         // SAFETY: the caller's contract above; any bit pattern is a `T`
         // (`Pod`).
-        unsafe { core::slice::from_raw_parts(self.ptr.addr as *const T, self.len) }
+        unsafe { core::slice::from_raw_parts(self.ptr.addr() as *const T, self.len) }
     }
 
     /// The elements as a mutable Rust slice, for the hot paths
@@ -1528,7 +1776,7 @@ impl<T: Pod> GuestSlice<T> {
         }
         // SAFETY: the caller's contract above; any bit pattern is a `T`
         // (`Pod`).
-        unsafe { core::slice::from_raw_parts_mut(self.ptr.addr as *mut T, self.len) }
+        unsafe { core::slice::from_raw_parts_mut(self.ptr.addr() as *mut T, self.len) }
     }
 }
 
@@ -1549,7 +1797,7 @@ impl<T> Clone for Iter<T> {
 
 impl<T> fmt::Debug for Iter<T> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "Iter({:#x}, {})", self.next.addr, self.left)
+        write!(f, "Iter({:#x}, {})", self.next.addr(), self.left)
     }
 }
 
@@ -1593,6 +1841,16 @@ pub fn activation_context_total(addr: u64) -> u64 {
     u64::from(GuestPtr::<u32>::new(addr).add(2).read())
 }
 
+/// The address of `s`, for a function that only reads it.
+pub fn start_of<T>(s: &[T]) -> GuestPtr<T> {
+    GuestPtr::new(s.as_ptr() as u64)
+}
+
+/// The address of `s`, for a function that fills it in.
+pub fn start_of_mut<T>(s: &mut [T]) -> GuestPtr<T> {
+    GuestPtr::new(s.as_mut_ptr() as u64)
+}
+
 /// Copy `dst.len()` bytes from `src` into `dst` (copy-in).
 pub fn read_bytes_into(src: GuestPtr<u8>, dst: &mut [u8]) {
     GuestSlice::new(src, dst.len()).read_into(dst)
@@ -1626,7 +1884,7 @@ impl pe_core::image::Reader for GuestImage {
 /// length is [`wcslen`]'s, and its units are read unaligned by
 /// [`GuestSlice::iter`] or copied by [`to_vec_in!`](crate::to_vec_in).
 pub fn wide_str(p: GuestPtr<u16>) -> GuestSlice<u16> {
-    GuestSlice::new(p, wcslen(p.addr))
+    GuestSlice::new(p, wcslen(p.addr()))
 }
 
 /// `to_vec_in!(slice, alloc)`: the elements of a [`GuestSlice`] copied into
@@ -1722,6 +1980,16 @@ pub fn load_u32(addr: u64) -> u32 {
 
 pub fn store_u32(addr: u64, v: u32) {
     atomic_u32(addr).store(v, Ordering::SeqCst)
+}
+
+#[inline]
+pub fn load_u32_relaxed(addr: u64) -> u32 {
+    atomic_u32(addr).load(Ordering::Relaxed)
+}
+
+#[inline]
+pub fn store_u32_relaxed(addr: u64, v: u32) {
+    atomic_u32(addr).store(v, Ordering::Relaxed)
 }
 
 /// Returns the previous value.
@@ -1877,6 +2145,11 @@ impl Arg32 for f64 {}
 impl Arg32 for Arg64 {}
 #[cfg(target_arch = "x86")]
 impl Arg32 for () {}
+#[cfg(target_arch = "x86")]
+impl<T> Arg32 for GuestPtr<T> {}
+/// By value, its 20 bytes on the stack.
+#[cfg(target_arch = "x86")]
+impl Arg32 for nt_types::abi::PropertyKey {}
 
 /// A genuinely 64-bit callback argument (`ULONGLONG`, `LARGE_INTEGER` by
 /// value): 8 bytes on both targets.
@@ -1921,6 +2194,9 @@ signature!(A a, B b, C c, D d, E e, F f, G g);
 signature!(A a, B b, C c, D d, E e, F f, G g, H h);
 signature!(A a, B b, C c, D d, E e, F f, G g, H h, I i);
 signature!(A a, B b, C c, D d, E e, F f, G g, H h, I i, J j);
+signature!(A a, B b, C c, D d, E e, F f, G g, H h, I i, J j, K k);
+signature!(A a, B b, C c, D d, E e, F f, G g, H h, I i, J j, K k, L l);
+signature!(A a, B b, C c, D d, E e, F f, G g, H h, I i, J j, K k, L l, M m);
 
 /// Guest code at an address, of signature `F` (an `extern "system" fn`
 /// type): a callback the program registered, a provider's table entry, a
@@ -1969,6 +2245,82 @@ impl<F: Signature> GuestFn<F> {
 /// [`field!`](crate::field), never by a slot number.
 pub fn vtbl<V>(obj: u64) -> GuestPtr<V> {
     GuestPtr::new(read_ptr(obj))
+}
+
+/// A vtable of the DLL's own: the addresses of `N` functions, the program's
+/// to call. [`interface!`](crate::interface) makes one and checks its slots.
+#[repr(transparent)]
+#[derive(Debug)]
+pub struct VTable<const N: usize>(pub [*const (); N]);
+
+// SAFETY: the addresses of functions, which nothing writes or reads through.
+unsafe impl<const N: usize> Sync for VTable<N> {}
+
+impl<const N: usize> VTable<N> {
+    /// Its address, as an object's block holds it.
+    pub fn addr(&'static self) -> Ptr {
+        narrow(self as *const Self as u64)
+    }
+}
+
+/// The words of a COM object's block that belong to the program: its
+/// interface pointers point at them, and nothing keeps it from writing
+/// there. Rust writes them once, before the program knows the address, and
+/// never reads them; a method is called through what the program has there.
+#[repr(transparent)]
+pub struct Heads<T>(core::cell::UnsafeCell<T>);
+
+// SAFETY: there is no way to the value from Rust, so threads that share a
+// `Heads` share nothing. The cell says that the words may change under a `&`.
+unsafe impl<T> Sync for Heads<T> {}
+
+impl<T> Heads<T> {
+    pub const fn new(v: T) -> Heads<T> {
+        Heads(core::cell::UnsafeCell::new(v))
+    }
+}
+
+impl<T> fmt::Debug for Heads<T> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Heads")
+    }
+}
+
+/// The `T` whose address is `*addr`, a block [`object_new`] made (D1319, an
+/// exception to D688's rule 1). The contract:
+///
+/// - the block lives as long as the word `addr` is borrowed, because who
+///   holds the word holds a counted reference to the block, or is a method's
+///   caller's, who does;
+/// - what others may write while the reference lives is in a cell or an
+///   atomic: the program's words in [`Heads`], the rest in what makes `T`
+///   `Sync`;
+/// - there is no `&mut T` before [`object_free`].
+pub fn object_at<T: Sync>(addr: &u64) -> &T {
+    // SAFETY: `*addr` is a live block of a `T` for as long as the borrow
+    // lasts (above), aligned for it by its allocation, and nobody has a
+    // `&mut` of it.
+    unsafe { &*(*addr as *const T) }
+}
+
+/// `v` in a new block of `heap`: its address, or `v` again without memory.
+pub fn object_new<T, A: core::alloc::Allocator>(v: T, heap: &A) -> Result<u64, T> {
+    let Ok(p) = heap.allocate(core::alloc::Layout::new::<T>()) else { return Err(v) };
+    let p = p.cast::<T>();
+    // SAFETY: `p` is a fresh block with `T`'s layout.
+    unsafe { p.write(v) };
+    Ok(p.as_ptr() as u64)
+}
+
+/// Drop the `T` at `addr` and free its block, which [`object_new`] made in
+/// `heap`: at the last release, when nobody holds a reference.
+pub fn object_free<T, A: core::alloc::Allocator>(addr: u64, heap: &A) {
+    let Some(p) = core::ptr::NonNull::new(addr as *mut T) else { return };
+    // SAFETY: the value `object_new` wrote, dropped once: the caller is the
+    // last to know the address.
+    unsafe { p.drop_in_place() };
+    // SAFETY: the block and the layout `object_new` got from the allocator.
+    unsafe { heap.deallocate(p.cast(), core::alloc::Layout::new::<T>()) };
 }
 
 /// Call guest code at `f` as `ULONG_PTR (WINAPI *)(ULONG_PTR)`: thread

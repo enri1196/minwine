@@ -139,7 +139,12 @@ static void replay_one(FARPROC proc,const Entry *e,uint64_t x,uint64_t y,unsigne
     uint64_t one=e->single ? UINT64_C(0x3f800000):UINT64_C(0x3ff0000000000000);
     int any_nan=ax>infinity || (e->arity==2 && ay>infinity),error=0;
     if(e->kind==2) { if(after&1)error=33; }
-    else if(e->kind==0 && e->function==0 && ax>=infinity)error=33;
+    // Native run 51923981536 (D1329): exp of a NaN or an infinity is no error in
+    // ucrtbase, a NaN is one in every msvcrt function, and results too small are
+    // none in msvcrt and for ucrtbase's exp, atan, asin, sinh, tanh, sin and tan.
+    else if(e->kind==0 && e->function==0 && ax>=infinity)error=0;
+    else if(e->dll[0]=='m' && ax>infinity)error=33;
+    else if((after&0x19)==0x10 && e->kind==0 && (e->dll[0]=='m' || strchr("\1\4\6\12\14\21\23",e->function+1)))error=0;
     else if(!any_nan) {
         if(after&1)error=33;
         else if((e->kind==0 && e->function==14 && ax==one) ||

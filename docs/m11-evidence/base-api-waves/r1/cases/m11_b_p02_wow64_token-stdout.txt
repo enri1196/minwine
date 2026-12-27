@@ -1,0 +1,176 @@
+adjust-on: ok
+adjust-on-again: ok
+adjust-off: ok
+adjust-off-again: ok
+adjust-not-held: ok
+adjust-no-thread-token: ok
+acquire: ok
+observe acquired-on-process: 0x1
+released: ok
+acquire-not-held: FAIL
+acquire-undone: FAIL
+ask-enabled: FAIL
+ask-disabled: ok
+overlap: FAIL
+overlap-one-released: FAIL
+overlap-both-released: ok
+overlap: FAIL
+overlap-one-released: FAIL
+overlap-both-released: ok
+acquire-on: ok
+release-keeps-on: FAIL
+acquire-flags: ok
+member-world: ok
+member-dialup: ok
+member-bad-sid: ok
+member-ex: ok
+member-ex-flags: ok
+member-user: ok
+member-primary: ok
+impersonate-level: ok
+impersonate: ok
+member-impersonation: ok
+impersonate-ex: ok
+impersonate-ex-token: ok
+reverted: ok
+impersonate-ex-no-token: ok
+sandboxed: ok
+sandboxed-process: ok
+sandboxed-handle: ok
+untrusted-file: ok
+observe untrusted-event: 0x0
+observe untrusted-nothing: 0xc000000d
+untrusted-handle: ok
+observe host-id: 0xc0000225
+security-error: FAIL
+observe security-error-80090300: 0xc000009a
+observe security-error-80090301: 0xc0000008
+observe security-error-80090302: 0xc00000bb
+observe security-error-80090303: 0xc00000be
+observe security-error-80090304: 0xc00000e5
+observe security-error-80090305: 0xc00000fe
+observe security-error-80090306: 0xc0000061
+observe security-error-80090307: 0xc00000fe
+observe security-error-80090308: 0xc000000d
+observe security-error-80090309: 0xc000000d
+observe security-error-8009030a: 0xc00000bb
+observe security-error-8009030b: 0xc000010d
+observe security-error-8009030c: 0xc000006d
+observe security-error-8009030d: 0xc000005f
+observe security-error-8009030e: 0xc000005f
+observe security-error-8009030f: 0xc0000022
+observe security-error-80090310: 0xc0000022
+observe security-error-80090311: 0xc000005e
+observe security-error-80090312: 0x80090312
+observe security-error-80090313: 0x80090313
+observe security-error-80090314: 0x80090314
+observe security-error-80090315: 0x80090315
+observe security-error-80090316: 0xc00000fe
+observe security-error-80090317: 0x80090317
+observe security-error-80090318: 0x80090318
+observe security-error-80090319: 0x80090319
+observe security-error-8009031a: 0x8009031a
+observe security-error-8009031b: 0x8009031b
+observe security-error-8009031c: 0x8009031c
+observe security-error-8009031d: 0x8009031d
+observe security-error-8009031e: 0x8009031e
+observe security-error-8009031f: 0x8009031f
+observe security-error-80090320: 0x80090320
+observe security-error-80090321: 0x80090321
+observe security-error-80090322: 0x80090322
+observe security-error-80090323: 0x80090323
+observe security-error-80090324: 0xc0000133
+observe security-error-80090325: 0x80090325
+observe security-error-80090326: 0x80090326
+observe security-error-80090327: 0x80090327
+observe security-error-80090328: 0x80090328
+observe security-error-80090329: 0x80090329
+observe security-error-8009032a: 0x8009032a
+observe security-error-8009032b: 0x8009032b
+observe security-error-8009032c: 0x8009032c
+observe security-error-8009032d: 0x8009032d
+observe security-error-8009032e: 0x8009032e
+observe security-error-8009032f: 0x8009032f
+observe security-error-80090330: 0x80090330
+observe security-error-80090331: 0xc00000bb
+observe security-error-80090332: 0x80090332
+observe security-error-80090333: 0x80090333
+observe security-error-80090334: 0x80090334
+observe security-error-80090335: 0x80090335
+observe security-error-80090336: 0x80090336
+observe security-error-80090337: 0x80090337
+observe security-error-80090338: 0x80090338
+observe security-error-80090339: 0x80090339
+observe security-error-8009033a: 0x8009033a
+observe security-error-8009033b: 0x8009033b
+observe security-error-8009033c: 0x8009033c
+observe security-error-8009033d: 0x8009033d
+observe security-error-8009033e: 0x8009033e
+observe security-error-8009033f: 0x8009033f
+observe security-error-80090340: 0x80090340
+observe security-error-80090341: 0x80090341
+observe security-error-80090342: 0x80090342
+observe security-error-80090343: 0x80090343
+observe security-error-80090344: 0x80090344
+observe security-error-80090345: 0x80090345
+observe security-error-80090346: 0x80090346
+observe security-error-80090347: 0x80090347
+observe security-error-80090348: 0x80090348
+observe security-error-80090349: 0x80090349
+observe security-error-8009034a: 0x8009034a
+observe security-error-8009034b: 0x8009034b
+observe security-error-8009034c: 0x8009034c
+observe security-error-8009034d: 0x8009034d
+observe security-error-8009034e: 0x8009034e
+observe security-error-8009034f: 0x8009034f
+observe security-error-80090350: 0x80090350
+observe security-error-80090351: 0x80090351
+observe security-error-80090352: 0x80090352
+observe security-error-80090353: 0x80090353
+observe security-error-80090354: 0x80090354
+observe security-error-80090355: 0x80090355
+observe security-error-80090356: 0x80090356
+observe security-error-80090357: 0x80090357
+observe security-error-80090358: 0x80090358
+observe security-error-80090359: 0x80090359
+observe security-error-8009035a: 0x8009035a
+observe security-error-8009035b: 0x8009035b
+observe security-error-8009035c: 0x8009035c
+observe security-error-8009035d: 0xc000000d
+observe security-error-8009035e: 0x8009035e
+observe security-error-8009035f: 0x8009035f
+observe security-error-80090360: 0x80090360
+observe security-error-80090361: 0x80090361
+observe security-error-80090362: 0x80090362
+observe security-error-80090363: 0x80090363
+observe security-error-80090364: 0x80090364
+observe security-error-80090365: 0x80090365
+observe security-error-80090366: 0x80090366
+observe security-error-80090367: 0x80090367
+observe security-error-80090368: 0x80090368
+observe security-error-80090369: 0x80090369
+protection: ok
+observe protection-signer-0: 0x0
+observe protection-signer-1: 0x2
+observe protection-signer-2: 0x4
+observe protection-signer-3: 0x108
+observe protection-signer-4: 0x110
+observe protection-signer-5: 0x13e
+observe protection-signer-6: 0x17e
+observe protection-signer-7: 0x1fe
+observe protection-signer-8: 0x0
+granted-size: ok
+granted: ok
+granted-security: ok
+granted-security-own: ok
+granted-query-only: ok
+granted-security-query-only: ok
+pipe-acl: ok
+observe pipe-acl-entry-authority: 0x5
+observe pipe-acl-entry-authority: 0x5
+observe pipe-acl-entry-authority: 0x5
+observe pipe-acl-entry-authority: 0x1
+observe pipe-acl-entry-authority: 0x5
+pipe-acl-entries: ok
+remove: ok
+removed: ok

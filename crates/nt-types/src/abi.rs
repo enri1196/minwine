@@ -29,6 +29,7 @@ use core::mem::size_of;
 
 mod actctx;
 mod audioclient;
+mod automation;
 mod comboex;
 mod commctrl;
 mod commdlg;
@@ -43,6 +44,7 @@ mod file;
 mod firmware;
 mod folder;
 mod gdi;
+mod gdi_ext;
 mod gdiplus;
 mod imm;
 mod inet;
@@ -53,7 +55,9 @@ mod listview;
 mod mmdeviceapi;
 mod mmreg;
 mod mmsystem;
+mod nls;
 mod ole;
+mod ole_vtbl;
 #[doc(hidden)]
 pub mod plain;
 mod pool;
@@ -62,6 +66,7 @@ mod rawinput;
 mod registry;
 mod richedit;
 mod rtl;
+mod service;
 mod shell;
 mod symbols;
 mod user;
@@ -191,10 +196,10 @@ pub use file::{
     FileBasicInformation, FileBothDirInformation, FileCompletionInformation, FileDirectoryInformation,
     FileFsAttributeInformation, FileFsDeviceInformation, FileFsFullSizeInformation, FileFsSizeInformation,
     FileFsVolumeInformation, FileFullDirInformation, FileIdBothDirInformation, FileIdFullDirInformation,
-    FileIdInformation, FileNameInformation, FileNamesInformation, FileNetworkOpenInformation,
-    FileNotifyExtendedInformation, FileNotifyInformation, FilePipeInformation, FilePipeLocalInformation,
-    FilePipePeekBuffer, FilePipeWaitForBuffer, FileRenameInformation, FileStandardInformation, FileStreamInformation,
-    FileZeroDataInformation, SymlinkReparseHeader,
+    FileIdInformation, FileMailslotQueryInformation, FileNameInformation, FileNamesInformation,
+    FileNetworkOpenInformation, FileNotifyExtendedInformation, FileNotifyInformation, FilePipeInformation,
+    FilePipeLocalInformation, FilePipePeekBuffer, FilePipeWaitForBuffer, FileRenameInformation,
+    FileStandardInformation, FileStreamInformation, FileZeroDataInformation, SymlinkReparseHeader,
 };
 // Not yet ported to i686 (D1127): visible inside nt-types only.
 #[cfg(target_pointer_width = "32")]
@@ -209,8 +214,8 @@ pub(crate) use file::{
 #[cfg(target_pointer_width = "32")]
 pub use file::{
     DuplicateExtentsData, FileBothDirInformation, FileCompletionInformation, FileDirectoryInformation,
-    FileFullDirInformation, FilePipeInformation, FilePipeLocalInformation, FilePipePeekBuffer, FilePipeWaitForBuffer,
-    FileRenameInformation, FileStreamInformation, SymlinkReparseHeader,
+    FileFullDirInformation, FileMailslotQueryInformation, FilePipeInformation, FilePipeLocalInformation,
+    FilePipePeekBuffer, FilePipeWaitForBuffer, FileRenameInformation, FileStreamInformation, SymlinkReparseHeader,
 };
 #[cfg(target_pointer_width = "64")]
 pub use firmware::{
@@ -237,6 +242,7 @@ pub use gdi::{
     NewTextMetricW, OutlineTextMetricA, OutlineTextMetricW, PaletteEntry, Panose, PointFx, TextMetricA, TextMetricW,
     TriVertex, TtPolyCurveHead, TtPolygonHeader, XForm,
 };
+pub use gdi_ext::{AbcFloat, ColorAdjustment, GlyphSetHead, KerningPair, PolyText, RasterizerStatus, RgnDataHeader};
 // Not yet ported to i686 (D1127): visible inside nt-types only.
 #[cfg(target_pointer_width = "32")]
 pub(crate) use gdi::{
@@ -259,9 +265,9 @@ pub use inet::UrlComponents;
 #[cfg(target_pointer_width = "64")]
 pub use info::{
     AccessAllowedAce, AceHeader, Acl, CountedReasonContextHead, EventBasicInformation, ExplicitAccess,
-    FileIoCompletionInformation, IoCompletionBasicInformation, KernelUserTimes, MutantBasicInformation,
-    MutantOwnerInformation, ObjectBasicInformation, ObjectHandleFlagInformation, ObjectTypeInformation,
-    ProcessBasicInformation, SectionBasicInformation, SectionImageInformation, SecurityDescriptor,
+    FileIoCompletionInformation, InheritedFrom, IoCompletionBasicInformation, KernelUserTimes, MutantBasicInformation,
+    MutantOwnerInformation, ObjectBasicInformation, ObjectHandleFlagInformation, ObjectTypeInformation, ObjectsAndName,
+    ObjectsAndSid, ProcessBasicInformation, SectionBasicInformation, SectionImageInformation, SecurityDescriptor,
     SecurityDescriptorRelative, SemaphoreBasicInformation, Sid, SidAndAttributes, TimerBasicInformation,
     TimerSetCoalescableTimerInfo, TokenDefaultDacl, TokenMandatoryLabel, TokenOwner, TokenPrimaryGroup, Trustee,
 };
@@ -269,15 +275,16 @@ pub use info::{
 #[cfg(target_pointer_width = "32")]
 pub(crate) use info::{
     CountedReasonContextHead, FileIoCompletionInformation, IoCompletionBasicInformation, MutantBasicInformation,
-    MutantOwnerInformation, ObjectTypeInformation, SectionBasicInformation, SectionImageInformation,
-    SemaphoreBasicInformation, Sid, SidAndAttributes, TimerBasicInformation, TimerSetCoalescableTimerInfo,
-    TokenDefaultDacl, TokenMandatoryLabel, TokenOwner, TokenPrimaryGroup,
+    MutantOwnerInformation, ObjectTypeInformation, SectionBasicInformation, SemaphoreBasicInformation, Sid,
+    SidAndAttributes, TimerBasicInformation, TimerSetCoalescableTimerInfo, TokenDefaultDacl, TokenMandatoryLabel,
+    TokenOwner, TokenPrimaryGroup,
 };
 // Ported to i686 (D1127).
 #[cfg(target_pointer_width = "32")]
 pub use info::{
-    AccessAllowedAce, AceHeader, Acl, EventBasicInformation, ExplicitAccess, KernelUserTimes, ObjectBasicInformation,
-    ObjectHandleFlagInformation, ProcessBasicInformation, SecurityDescriptor, SecurityDescriptorRelative, Trustee,
+    AccessAllowedAce, AceHeader, Acl, EventBasicInformation, ExplicitAccess, InheritedFrom, KernelUserTimes,
+    ObjectBasicInformation, ObjectHandleFlagInformation, ObjectsAndName, ObjectsAndSid, ProcessBasicInformation,
+    SectionImageInformation, SecurityDescriptor, SecurityDescriptorRelative, Trustee,
 };
 #[cfg(target_pointer_width = "64")]
 pub use ldr::{LdrDataTableEntry, LdrEnumResourceEntry, LdrResourceInfo, PebLdrData};
@@ -298,7 +305,8 @@ pub use ole::{
     ClipData, FormatEtc, IClassFactoryVtbl, IClientSecurityVtbl, IDataObjectVtbl, IDropSourceVtbl, IDropTargetVtbl,
     IGameExplorer2Vtbl, IGameExplorerVtbl, IPersistFileVtbl, IPropertyStoreVtbl, IRunnableObjectVtbl,
     ISequentialStreamVtbl, IShellItemVtbl, IShellLinkVtbl, IStreamVtbl, IUnknownVtbl, MultiQi, PropVariant,
-    PropertyKey, SafeArray, SafeArrayBound, SafeArrayPrefix, StatStg, StgMedium, Variant, VersionedStream,
+    PropertyKey, SafeArray, SafeArrayBound, SafeArrayPrefix, SafeArrayRecordPrefix, StatStg, StgMedium, Variant,
+    VersionedStream,
 };
 // Not yet ported to i686 (D1127): visible inside nt-types only.
 #[cfg(target_pointer_width = "32")]
@@ -308,11 +316,30 @@ pub use ole::{
     ClipData, FormatEtc, IClassFactoryVtbl, IClientSecurityVtbl, IDataObjectVtbl, IDropSourceVtbl, IDropTargetVtbl,
     IGameExplorer2Vtbl, IGameExplorerVtbl, IPersistFileVtbl, IRunnableObjectVtbl, ISequentialStreamVtbl,
     IShellItemVtbl, IShellLinkVtbl, IStreamVtbl, IUnknownVtbl, MultiQi, SafeArray, SafeArrayBound, SafeArrayPrefix,
-    StatStg, StgMedium, VersionedStream,
+    SafeArrayRecordPrefix, StatStg, StgMedium, VersionedStream,
 };
 // Ported to i686 (D1127): their own x86 definitions (D1133).
+pub use automation::{
+    ArrayDesc, ConnectData, CustData, CustDataItem, Decimal, DispParams, ElemDesc, ExcepInfo, FontDesc, FuncDesc,
+    IConnectionPointContainerVtbl, IConnectionPointVtbl, ICreateTypeInfo2Vtbl, ICreateTypeLib2Vtbl, IDispatchVtbl,
+    IErrorInfoVtbl, IFontVtbl, IPerPropertyBrowsingVtbl, IPictureVtbl, IPropertyNotifySinkVtbl, IPropertyPage2Vtbl,
+    IPropertyPageSiteVtbl, IRecordInfoVtbl, ITypeCompVtbl, ITypeInfo2Vtbl, ITypeLib2Vtbl, InterfaceData, MethodData,
+    NumParse, OcpfiParams, ParamData, ParamDesc, ParamDescEx, PictDesc, PropPageInfo, TlibAttr, TypeAttr, TypeDesc,
+    Udate, VarDesc,
+};
 #[cfg(target_pointer_width = "32")]
 pub use ole::{IPropertyStoreVtbl, PropVariant, PropertyKey, Variant};
+pub use ole_vtbl::{
+    BindOpts, CallInterfaceInfo, IAdviseSinkVtbl, IBindCtxVtbl, ICancelMethodCallsVtbl, IClassActivatorVtbl,
+    IComThreadingInfoVtbl, IContextCallbackVtbl, IDataAdviseHolderVtbl, IEnumVtbl, IExternalConnectionVtbl,
+    IForegroundTransferVtbl, ILockBytesVtbl, IMarshalVtbl, IMessageFilterVtbl, IMonikerVtbl, IOleAdviseHolderVtbl,
+    IOleCache2Vtbl, IOleCacheControlVtbl, IOleClientSiteVtbl, IOleContainerVtbl, IOleInPlaceActiveObjectVtbl,
+    IOleInPlaceFrameVtbl, IOleItemContainerVtbl, IOleLinkVtbl, IOleObjectVtbl, IParseDisplayNameVtbl,
+    IPersistStorageVtbl, IPersistStreamVtbl, IPersistVtbl, IPropertySetStorageVtbl, IPropertyStorageVtbl,
+    IRootStorageVtbl, IRotDataVtbl, IRunningObjectTableVtbl, IServerSecurityVtbl, IStorageVtbl, IViewObject2Vtbl,
+    MetafilePict, ObjectDescriptor, OleInPlaceFrameInfo, OleVerb, PropSpec, ServerInformation,
+    SoleAuthenticationService, StatData, StatPropSetStg, StatPropStg, StgOptions,
+};
 pub use plain::Plain;
 #[doc(hidden)]
 pub use plain::field_size;
@@ -359,6 +386,7 @@ pub use registry::{
 #[cfg(target_pointer_width = "32")]
 pub(crate) use registry::{KeyOpenSubkeysInformation, KeyPidArray};
 // Ported to i686 (D1127).
+pub use nls::{CalDateTime, NlsVersionInfoEx};
 #[cfg(target_pointer_width = "32")]
 pub use registry::{
     KeyBasicInformation, KeyFullInformation, KeyNameInformation, KeyNodeInformation, KeyValueBasicInformation,
@@ -371,8 +399,12 @@ pub use richedit::{
 #[cfg(target_pointer_width = "64")]
 pub use rtl::{
     ContextChunk, ContextEx, DynamicFunctionTable, InvertedFunctionTable, InvertedFunctionTableEntry, ListEntry,
-    OsVersionInfoExW, RtlBalancedNode, RtlBitmap, RtlCriticalSection, RtlHeapWalkEntry, SlistHeader,
+    OsVersionInfoExW, RtlBalancedNode, RtlBitmap, RtlCriticalSection, RtlHeapUsage, RtlHeapWalkEntry, SlistHeader,
     function_table_type,
+};
+pub use service::{
+    Credential, CredentialAttribute, CredentialTargetInformation, EventTraceLogfileStart, EventTraceProperties,
+    HmacInfo, ServiceControlStatusReasonParams, ServiceFailureActions, ServiceNotify,
 };
 // Not yet ported to i686 (D1127): visible inside nt-types only.
 #[cfg(target_pointer_width = "32")]
@@ -382,7 +414,9 @@ pub(crate) use rtl::{
 };
 // Ported to i686 (D1127).
 #[cfg(target_pointer_width = "32")]
-pub use rtl::{ContextChunk, ContextEx, ListEntry, OsVersionInfoExW, RtlBitmap, RtlCriticalSection, RtlHeapWalkEntry};
+pub use rtl::{
+    ContextChunk, ContextEx, ListEntry, OsVersionInfoExW, RtlBitmap, RtlCriticalSection, RtlHeapUsage, RtlHeapWalkEntry,
+};
 #[cfg(target_pointer_width = "64")]
 pub use shell::{DropFiles, LinkInfoHeader, ShItemId, ShardAppIdInfo, ShellLinkHeader, VolumeIdHeader};
 // Ported to i686 (D1127).
@@ -399,23 +433,24 @@ pub use user::{
     NonClientMetricsA, NonClientMetricsW, PaintStruct, Point, Rect, ScrollBarInfo, ScrollInfo, Size, TrackMouseEvent,
     WindowInfo, WindowPlacement, WindowPos, WndClassExW, WndClassW,
 };
+pub use user::{BsmInfo, GuiThreadInfo, IconInfoExW, TitleBarInfo, UpdateLayeredWindowInfo};
 // Not yet ported to i686 (D1127): visible inside nt-types only.
 #[cfg(target_pointer_width = "32")]
 pub(crate) use user::{
-    ChangeFilterStruct, CopyDataStruct, IconMetricsA, IconMetricsW, KbdLlHookStruct, MonitorInfoExA, MonitorInfoExW,
-    MsLlHookStruct, NonClientMetricsA,
+    ChangeFilterStruct, IconMetricsA, IconMetricsW, KbdLlHookStruct, MonitorInfoExA, MonitorInfoExW, MsLlHookStruct,
+    NonClientMetricsA,
 };
 // Ported to i686 (D1127).
 pub use symbols::{ImagehlpModule64, ImagehlpSymbol64};
 #[cfg(target_pointer_width = "32")]
 pub use user::{
-    Accel, CbtActivateStruct, CbtCreateWnd, ComboBoxInfo, CompareItemStruct, CreateStructW, CursorInfo, CwpRetStruct,
-    CwpStruct, DeleteItemStruct, DisplayConfigDeviceInfoHeader, DlgItemTemplate, DlgItemTemplateEx, DlgTemplate,
-    DlgTemplateEx, DrawItemStruct, DrawTextParams, FlashWInfo, HelpInfo, IconInfo, InputKeyboard, InputMouse,
-    KeybdInput, LastInputInfo, MeasureItemStruct, MenuBarInfo, MenuInfo, MenuItemInfoW, MinMaxInfo, MonitorInfo,
-    MouseHookStruct, MouseInput, Msg, MsgBoxParamsW, NcCalcSizeParams, NmHdr, NonClientMetricsW, PaintStruct, Point,
-    Rect, ScrollBarInfo, ScrollInfo, Size, TrackMouseEvent, WindowInfo, WindowPlacement, WindowPos, WndClassExW,
-    WndClassW,
+    Accel, CbtActivateStruct, CbtCreateWnd, ComboBoxInfo, CompareItemStruct, CopyDataStruct, CreateStructW, CursorInfo,
+    CwpRetStruct, CwpStruct, DeleteItemStruct, DisplayConfigDeviceInfoHeader, DlgItemTemplate, DlgItemTemplateEx,
+    DlgTemplate, DlgTemplateEx, DrawItemStruct, DrawTextParams, FlashWInfo, HelpInfo, IconInfo, InputKeyboard,
+    InputMouse, KeybdInput, LastInputInfo, MeasureItemStruct, MenuBarInfo, MenuInfo, MenuItemInfoW, MinMaxInfo,
+    MonitorInfo, MouseHookStruct, MouseInput, Msg, MsgBoxParamsW, NcCalcSizeParams, NmHdr, NonClientMetricsW,
+    PaintStruct, Point, Rect, ScrollBarInfo, ScrollInfo, Size, TrackMouseEvent, WindowInfo, WindowPlacement, WindowPos,
+    WndClassExW, WndClassW,
 };
 pub use usp10::{
     Abc, GOffset, ScriptAnalysis, ScriptControl, ScriptItem, ScriptLogAttr, ScriptState, ScriptVisAttr, usp,
@@ -435,11 +470,12 @@ pub use win32::{
     MemExtendedParameter, MemoryBasicInformation, MemoryRegionInformation, MemoryStatus, MemoryStatusEx,
     ModuleEntry32A, ModuleEntry32W, ModuleInfo, NumaNodeRelationship, NumberFmtW, OsVersionInfoExA, Overlapped,
     PerformanceInformation, ProcessEntry32A, ProcessEntry32W, ProcessHeapEntry, ProcessInformation,
-    ProcessMemoryCountersEx, ProcessorNumber, ProcessorPowerInformation, ProcessorRelationship, SecurityAttributes,
-    SecurityFunctionTable, StartupInfoExW, StartupInfoW, SystemBasicInformation, SystemCpuSetInformation, SystemInfo,
-    SystemLogicalProcessorInformation, SystemPowerStatus, SystemProcessInformation, SystemProcessorInformation,
-    SystemThreadInformation, SystemTime, ThreadBasicInformation, ThreadEntry32, TimeZoneInformation, VsFixedFileInfo,
-    Win32FileAttributeData, Win32FindDataW, Win32FindStreamData, Win32MemoryRegionInformation,
+    ProcessMemoryCountersEx, ProcessorNumber, ProcessorPowerInformation, ProcessorRelationship, RegTziFormat,
+    SecurityAttributes, SecurityFunctionTable, StartupInfoExW, StartupInfoW, SystemBasicInformation,
+    SystemCpuSetInformation, SystemInfo, SystemLogicalProcessorInformation, SystemPowerStatus,
+    SystemProcessInformation, SystemProcessorInformation, SystemThreadInformation, SystemTime, ThreadBasicInformation,
+    ThreadEntry32, TimeZoneInformation, VsFixedFileInfo, Win32FileAttributeData, Win32FindDataW, Win32FindStreamData,
+    Win32MemoryRegionInformation,
 };
 // Not yet ported to i686 (D1127): visible inside nt-types only.
 #[cfg(target_pointer_width = "32")]
@@ -458,7 +494,7 @@ pub use win32::{
     LogicalProcessorNumaInformation, Luid, MemoryBasicInformation, MemoryStatus, MemoryStatusEx, ModuleEntry32A,
     ModuleEntry32W, ModuleInfo, NumaNodeRelationship, NumberFmtW, OsVersionInfoExA, Overlapped, PerformanceInformation,
     ProcessEntry32A, ProcessEntry32W, ProcessHeapEntry, ProcessInformation, ProcessMemoryCountersEx, ProcessorNumber,
-    ProcessorRelationship, SecurityAttributes, SecurityFunctionTable, StartupInfoExW, StartupInfoW,
+    ProcessorRelationship, RegTziFormat, SecurityAttributes, SecurityFunctionTable, StartupInfoExW, StartupInfoW,
     SystemBasicInformation, SystemCpuSetInformation, SystemInfo, SystemLogicalProcessorInformation, SystemPowerStatus,
     SystemProcessInformation, SystemProcessorInformation, SystemThreadInformation, SystemTime, ThreadBasicInformation,
     ThreadEntry32, TimeZoneInformation, VsFixedFileInfo, Win32FileAttributeData, Win32FindDataW, Win32FindStreamData,
@@ -469,8 +505,9 @@ pub use wincrypt::{
     CryptDecodePara, WinCertificate, WintrustData, WintrustFileInfo, WintrustSignatureSettings,
 };
 pub use winsock::{
-    AddrInfo, FD_SETSIZE, FdSet, HostEnt, InterfaceInfo, IpMreq, Ipv6Mreq, Linger, ProtoEnt, ServEnt, SockAddrIn,
-    SockAddrIn6, TimeVal, WsaBuf, WsaData, WsaNetworkEvents, WsaPollFd, WsaProtocolInfoW,
+    AddrInfo, AddrInfoEx, CsAddrInfo, FD_SETSIZE, FdSet, HostEnt, InterfaceInfo, IpMreq, Ipv6Mreq, Linger, ProtoEnt,
+    ServEnt, SockAddrIn, SockAddrIn6, SocketAddress, SocketAddressList, TimeVal, WsaBuf, WsaData, WsaMsg,
+    WsaNamespaceInfo, WsaNamespaceInfoEx, WsaNetworkEvents, WsaPollFd, WsaProtocolInfoW, WsaQuerySet,
 };
 pub use wow64::{
     ClientId32, Context32, EbpFrame32, ExceptionRecord32, FileIoCompletionInformation32, FloatingSaveArea,

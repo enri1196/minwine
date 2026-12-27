@@ -59,6 +59,11 @@ pub fn send_flags(f: i32) -> Result<u32, u32> {
     Ok(n)
 }
 
+/// `WSASendMsg`'s `dwFlags`: `MSG_DONTROUTE` alone (Learn).
+pub fn message_flags(f: i32) -> Result<u32, u32> {
+    if f & MSG_OOB != 0 { Err(WSAEOPNOTSUPP) } else { send_flags(f) }
+}
+
 /// The total length of a buffer array's lengths, or `WSAEINVAL` for an
 /// empty array (inferred: Learn names no error for a zero count).
 pub fn total(lens: impl Iterator<Item = u32>, count: u32) -> Result<u64, u32> {
@@ -118,6 +123,13 @@ mod tests {
         assert_eq!(send_flags(MSG_OOB | MSG_DONTROUTE), Ok(msg::OOB | msg::DONTROUTE));
         assert_eq!(send_flags(MSG_PARTIAL), Err(WSAEOPNOTSUPP));
         assert_eq!(send_flags(MSG_PEEK), Err(WSAEOPNOTSUPP));
+    }
+
+    #[test]
+    fn a_message_takes_no_out_of_band_flag() {
+        assert_eq!(message_flags(MSG_DONTROUTE), Ok(msg::DONTROUTE));
+        assert_eq!(message_flags(MSG_OOB), Err(WSAEOPNOTSUPP));
+        assert_eq!(message_flags(MSG_PARTIAL), Err(WSAEOPNOTSUPP));
     }
 
     #[test]

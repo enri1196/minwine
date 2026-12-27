@@ -21,7 +21,7 @@ use std::sync::Arc;
 use nt_abi::ObjectAttributes;
 use nt_types::{Handle, NtStatus};
 
-use crate::waits::{Named, new_entry, object_name};
+use crate::waits::{Named, Use, new_entry, object_name};
 use crate::{NtLayer, Object};
 
 /// What a shared GPU object's descriptor exports.
@@ -92,7 +92,7 @@ impl SharedGpuObject {
 /// session's directory) as the namespace keys it.
 fn nt_name(b: &NtLayer, name: &[u16]) -> Result<String, NtStatus> {
     let oa = ObjectAttributes { root: Handle::NULL, name: Some(name.to_vec()), attributes: 0 };
-    object_name(b, &oa)?.ok_or(NtStatus::OBJECT_NAME_INVALID)
+    object_name(b, &oa, Use::Open)?.ok_or(NtStatus::OBJECT_NAME_INVALID)
 }
 
 impl NtLayer {

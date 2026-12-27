@@ -3,11 +3,13 @@
 use core::sync::atomic::{AtomicI32, Ordering};
 
 use guest_common::field;
-use guest_common::ptr::{GuestFn, GuestPtr, fill};
-use nt_types::{Ptr, narrow, wide};
+use guest_common::ptr::fill;
 
-use crate::layout::{BasicIos, Fnarray, IosBase, Iosarray, Slot, Smanip, SmanipInt};
-use crate::{except, imports, locale, ptr};
+use crate::layout::{
+    BasicIos, Elem, Flag, Fnarray, IosBase, IosInit, Iosarray, Locale, Obj, Ostream, Smanip, SmanipInt, Streambuf,
+};
+use crate::ptr::{Function, GuestPtr};
+use crate::{alloc, except, locale};
 
 pub const GOODBIT: i32 = 0;
 pub const EOFBIT: i32 = 1;
@@ -21,203 +23,322 @@ const FMTMASK: i32 = 0xFFFF;
 const ERASE_EVENT: i32 = 0;
 const IMBUE_EVENT: i32 = 1;
 
-/// The `ios_base` at `ios` (a `basic_ios`'s first member).
-pub fn base(ios: u64) -> GuestPtr<IosBase> {
-    GuestPtr::new(ios)
-}
+/// An `ios_base::failure` that a stream's new state asks for, not thrown
+/// yet. A C++ exception runs no `Drop` of ours, so what holds a lock returns
+/// it (`?` drops the guards), and what holds none raises it (D1349).
+#[must_use]
+pub struct Failure(i32);
 
-/// The `basic_ios` at `ios`.
-pub fn bios(ios: u64) -> GuestPtr<BasicIos> {
-    GuestPtr::new(ios)
-}
-
-pub fn rdstate(ios: u64) -> i32 {
-    field!(base(ios), IosBase.mystate).read()
-}
-
-pub fn flags_of(ios: u64) -> i32 {
-    field!(base(ios), IosBase.fmtfl).read()
-}
-
-pub fn rdbuf_of(ios: u64) -> u64 {
-    field!(bios(ios), BasicIos.mystrbuf).get()
-}
-
-pub fn tie_of(ios: u64) -> u64 {
-    field!(bios(ios), BasicIos.tiestr).get()
-}
-
-pub fn fill_of(ios: u64) -> u8 {
-    field!(bios(ios), BasicIos.fillch).read()
-}
-
-/// `ios_base::clear(state, reraise)`: set the state; throw
-/// `ios_base::failure` (or rethrow) when `exceptions()` asks for it.
-pub fn base_clear(ios: u64, state: i32, reraise: bool) {
-    let state = state & STATMASK;
-    field!(base(ios), IosBase.mystate).write(state);
-    let filtered = state & field!(base(ios), IosBase.except).read();
-    if filtered == 0 {
-        return;
+impl Failure {
+    /// Throw it.
+    pub fn raise(self) -> ! {
+        except::failure(if self.0 & BADBIT != 0 {
+            b"ios_base::badbit set"
+        } else if self.0 & FAILBIT != 0 {
+            b"ios_base::failbit set"
+        } else {
+            b"ios_base::eofbit set"
+        })
     }
-    if reraise {
-        except::rethrow();
+}
+
+/// A stream's buffer, locked until this goes: the header's `_Sentry_base`.
+/// It unlocks the buffer that the stream has then.
+#[must_use = "the buffer is unlocked when this is dropped"]
+pub struct BufferGuard<E: Elem>(Obj<BasicIos<E>>);
+
+impl<E: Elem> Drop for BufferGuard<E> {
+    fn drop(&mut self) {
+        if let Some(sb) = self.0.rdbuf().some() {
+            sb.unlock();
+        }
     }
-    let msg: &[u8] = if filtered & BADBIT != 0 {
-        b"ios_base::badbit set"
-    } else if filtered & FAILBIT != 0 {
-        b"ios_base::failbit set"
-    } else {
-        b"ios_base::eofbit set"
-    };
-    except::failure(msg)
 }
 
-/// `basic_ios::clear`: a missing stream buffer adds `badbit`.
-pub fn clear(ios: u64, state: i32, reraise: bool) {
-    let bad = if rdbuf_of(ios) == 0 { BADBIT } else { GOODBIT };
-    base_clear(ios, state | bad, reraise);
+/// `ios_base`'s members, inline in the header.
+impl Obj<IosBase> {
+    pub fn rdstate(self) -> i32 {
+        field!(*self, IosBase.mystate).read()
+    }
+
+    pub fn flags(self) -> i32 {
+        field!(*self, IosBase.fmtfl).read()
+    }
+
+    /// `flags(f)`: the old ones come back.
+    pub fn set_flags(self, f: i32) -> i32 {
+        let old = self.flags();
+        field!(*self, IosBase.fmtfl).write(f & FMTMASK);
+        old
+    }
+
+    pub fn precision(self) -> i64 {
+        field!(*self, IosBase.prec).read()
+    }
+
+    pub fn set_precision(self, p: i64) -> i64 {
+        let old = self.precision();
+        field!(*self, IosBase.prec).write(p);
+        old
+    }
+
+    pub fn width(self) -> i64 {
+        field!(*self, IosBase.wide).read()
+    }
+
+    pub fn set_width(self, w: i64) -> i64 {
+        let old = self.width();
+        field!(*self, IosBase.wide).write(w);
+        old
+    }
+
+    pub fn exceptions(self) -> i32 {
+        field!(*self, IosBase.except).read()
+    }
+
+    pub fn good(self) -> bool {
+        self.rdstate() == GOODBIT
+    }
+
+    /// `fail()`: failbit or badbit.
+    pub fn fail(self) -> bool {
+        self.rdstate() & (BADBIT | FAILBIT) != 0
+    }
+
+    pub fn locale(self) -> Obj<Locale> {
+        field!(*self, IosBase.ploc).read()
+    }
+
+    /// `clear(state)` without its exception: set the state, and the failure
+    /// to raise when `exceptions()` asks for one.
+    fn try_clear(self, state: i32) -> Result<(), Failure> {
+        let state = state & STATMASK;
+        field!(*self, IosBase.mystate).write(state);
+        let filtered = state & self.exceptions();
+        if filtered == 0 { Ok(()) } else { Err(Failure(filtered)) }
+    }
+
+    /// `ios_base::clear(state, reraise)`: set the state; throw
+    /// `ios_base::failure` (or rethrow) when `exceptions()` asks for it.
+    fn clear(self, state: i32, reraise: bool) {
+        match self.try_clear(state) {
+            Ok(()) => {}
+            Err(_) if reraise => except::rethrow(),
+            Err(failure) => failure.raise(),
+        }
+    }
+
+    /// `_Callfns(event)`: each registered callback, newest first.
+    fn call_callbacks(self, event: i32) {
+        let mut p = field!(*self, IosBase.calls).read();
+        while !p.is_null() {
+            field!(p, Fnarray.pfn).read().call((event, self, field!(p, Fnarray.index).read()));
+            p = field!(p, Fnarray.next).read();
+        }
+    }
+
+    /// Free the `iword`/`pword` storage and the callbacks.
+    fn free_lists(self) {
+        free_list(field!(*self, IosBase.arr), |p| field!(p, Iosarray.next));
+        free_list(field!(*self, IosBase.calls), |p| field!(p, Fnarray.next));
+    }
+
+    /// `~ios_base()`: the erase callbacks, then the storage, unless this is
+    /// a standard stream (`_Stdstr` nonzero, D169).
+    fn destroy(self) {
+        if field!(*self, IosBase.stdstr).read() != 0 {
+            return;
+        }
+        self.call_callbacks(ERASE_EVENT);
+        self.free_lists();
+        self.locale().delete();
+        field!(*self, IosBase.ploc).write(Obj::null());
+    }
 }
 
-/// `basic_ios::setstate`.
-pub fn setstate(ios: u64, state: i32, reraise: bool) {
-    clear(ios, rdstate(ios) | state, reraise);
+/// `basic_ios`'s members.
+impl<E: Elem> Obj<BasicIos<E>> {
+    pub fn rdbuf(self) -> Obj<Streambuf<E>> {
+        field!(*self, BasicIos<E>.mystrbuf).read()
+    }
+
+    pub fn tie(self) -> Obj<Ostream<E>> {
+        field!(*self, BasicIos<E>.tiestr).read()
+    }
+
+    pub fn set_tie(self, os: Obj<Ostream<E>>) {
+        field!(*self, BasicIos<E>.tiestr).write(os);
+    }
+
+    pub fn fill(self) -> E {
+        field!(*self, BasicIos<E>.fillch).read()
+    }
+
+    /// `state`, to which a missing stream buffer adds `badbit`.
+    fn with_buffer(self, state: i32) -> i32 {
+        if self.rdbuf().is_null() { state | BADBIT } else { state }
+    }
+
+    /// `clear(state, reraise)`.
+    pub fn clear(self, state: i32, reraise: bool) {
+        self.base().clear(self.with_buffer(state), reraise);
+    }
+
+    /// `setstate(state)` for a function that holds a lock: the exception is
+    /// the caller's to raise.
+    pub fn try_setstate(self, state: i32) -> Result<(), Failure> {
+        self.base().try_clear(self.with_buffer(self.base().rdstate() | state))
+    }
+
+    pub fn setstate(self, state: i32, reraise: bool) {
+        self.clear(self.base().rdstate() | state, reraise);
+    }
+
+    /// Lock the stream's buffer, if it has one, until the guard goes.
+    pub fn lock(self) -> BufferGuard<E> {
+        if let Some(sb) = self.rdbuf().some() {
+            sb.lock();
+        }
+        BufferGuard(self)
+    }
+
+    /// The default constructor: the members' default initializers, nothing
+    /// else (`init` comes from the derived stream).
+    pub fn construct(self) {
+        fill(self.addr(), size_of::<BasicIos<E>>() as u64, 0);
+        field!(*self.base(), IosBase.vfptr).write(E::ios_vtbl());
+    }
+
+    /// The destructor.
+    pub fn destroy(self) {
+        field!(*self.base(), IosBase.vfptr).write(E::ios_vtbl());
+        self.base().destroy();
+    }
+
+    /// `basic_ios::init(sb, isstd)` (with `ios_base::_Init`).
+    pub fn init(self, sb: Obj<Streambuf<E>>, isstd: bool) {
+        let b = self.base();
+        field!(*b, IosBase.ploc).write(Obj::null());
+        field!(*b, IosBase.stdstr).write(0);
+        field!(*b, IosBase.except).write(0);
+        field!(*b, IosBase.fmtfl).write(crt::iostream::flags::SKIPWS | crt::iostream::flags::DEC);
+        field!(*b, IosBase.prec).write(6);
+        field!(*b, IosBase.wide).write(0);
+        field!(*b, IosBase.arr).write(GuestPtr::null());
+        field!(*b, IosBase.calls).write(GuestPtr::null());
+        b.clear(GOODBIT, false);
+        field!(*b, IosBase.ploc).write(locale::new());
+        field!(*self, BasicIos<E>.mystrbuf).write(sb);
+        self.set_tie(Obj::null());
+        field!(*self, BasicIos<E>.fillch).write(E::SPACE);
+        if sb.is_null() {
+            self.setstate(BADBIT, false);
+        }
+        if isstd {
+            // `_Addstd`: a standard stream, whose destruction is suppressed.
+            field!(*b, IosBase.stdstr).write(1);
+        }
+    }
+
+    /// `basic_ios::swap(right)` (D906, inferred from [basic.ios.members]):
+    /// `ios_base`'s state, flags, precision, width, `iword`/`pword` and
+    /// callback lists and locale, then the tie and the fill character; the
+    /// stream buffers stay where they are.
+    pub fn swap(self, right: Obj<BasicIos<E>>) {
+        if self == right {
+            return;
+        }
+        let (x, y) = (self.base(), right.base());
+        macro_rules! swap_field {
+            ($($f:ident),*) => {$(
+                let t = field!(*x, IosBase.$f).read();
+                field!(*x, IosBase.$f).write(field!(*y, IosBase.$f).read());
+                field!(*y, IosBase.$f).write(t);
+            )*};
+        }
+        swap_field!(mystate, except, fmtfl, prec, wide, arr, calls, ploc);
+        let (tie, fill) = (self.tie(), self.fill());
+        self.set_tie(right.tie());
+        field!(*self, BasicIos<E>.fillch).write(right.fill());
+        right.set_tie(tie);
+        field!(*right, BasicIos<E>.fillch).write(fill);
+    }
 }
 
-/// `ios_base::event_callback`.
-type EventCallback = extern "C" fn(i32, Ptr, i32);
-
-/// `_Callfns(event)`: each registered callback, newest first.
-fn callfns(ios: u64, event: i32) {
-    let mut p = GuestPtr::<Fnarray>::new(field!(base(ios), IosBase.calls).get());
+/// Free the list of `_Iosarray` or `_Fnarray` nodes at `head`, `next` naming
+/// the link, and leave it empty.
+fn free_list<T>(head: GuestPtr<GuestPtr<T>>, next: fn(GuestPtr<T>) -> GuestPtr<GuestPtr<T>>) {
+    let mut p = head.read();
     while !p.is_null() {
-        let f = GuestFn::<EventCallback>::new(field!(p, Fnarray.pfn).get());
-        f.call((event, narrow(ios), field!(p, Fnarray.index).read()));
-        p = GuestPtr::new(field!(p, Fnarray.next).get());
-    }
-}
-
-/// Free a list of `_Iosarray` or `_Fnarray` nodes, `next` naming the link.
-fn free_list<T>(head: u64, next: fn(GuestPtr<T>) -> GuestPtr<Ptr>) {
-    let mut p = head;
-    while p != 0 {
-        let n = next(GuestPtr::new(p)).get();
-        imports::free(p);
+        let n = next(p).read();
+        alloc::free(p);
         p = n;
     }
-}
-
-/// `~ios_base()`: the erase callbacks, then the storage, unless this is a
-/// standard stream (`_Stdstr` nonzero, D169).
-pub fn base_dtor(ios: u64) {
-    let b = base(ios);
-    if field!(b, IosBase.stdstr).get() != 0 {
-        return;
-    }
-    callfns(ios, ERASE_EVENT);
-    free_list::<Iosarray>(field!(b, IosBase.arr).get(), |p| field!(p, Iosarray.next));
-    field!(b, IosBase.arr).put(0);
-    free_list::<Fnarray>(field!(b, IosBase.calls).get(), |p| field!(p, Fnarray.next));
-    field!(b, IosBase.calls).put(0);
-    locale::delete(field!(b, IosBase.ploc).get());
-    field!(b, IosBase.ploc).put(0);
-}
-
-/// `basic_ios::init(sb, isstd)` (with `ios_base::_Init`).
-pub fn init(ios: u64, sb: u64, isstd: bool) {
-    let (b, bi) = (base(ios), bios(ios));
-    field!(b, IosBase.ploc).put(0);
-    field!(b, IosBase.stdstr).put(0);
-    field!(b, IosBase.except).write(0);
-    field!(b, IosBase.fmtfl).write(crt::iostream::flags::SKIPWS | crt::iostream::flags::DEC);
-    field!(b, IosBase.prec).write(6);
-    field!(b, IosBase.wide).write(0);
-    field!(b, IosBase.arr).put(0);
-    field!(b, IosBase.calls).put(0);
-    base_clear(ios, GOODBIT, false);
-    field!(b, IosBase.ploc).put(locale::new());
-    field!(bi, BasicIos.mystrbuf).put(sb);
-    field!(bi, BasicIos.tiestr).put(0);
-    field!(bi, BasicIos.fillch).write(b' ');
-    if sb == 0 {
-        setstate(ios, BADBIT, false);
-    }
-    if isstd {
-        // `_Addstd`: a standard stream, whose destruction is suppressed.
-        field!(b, IosBase.stdstr).put(1);
-    }
+    head.write(GuestPtr::null());
 }
 
 // ------------------------------------------------------------- ios_base
 
 /// `fmtflags ios_base::flags() const`.
 #[cfg_attr(not(target_arch = "x86"), unsafe(export_name = "?flags@ios_base@std@@QEBAHXZ"))]
-pub extern "C" fn flags_get(this: u64) -> i32 {
-    flags_of(this)
+pub extern "C" fn flags_get(this: Obj<IosBase>) -> i32 {
+    this.flags()
 }
 
 /// `fmtflags ios_base::flags(fmtflags)`.
 #[cfg_attr(not(target_arch = "x86"), unsafe(export_name = "?flags@ios_base@std@@QEAAHH@Z"))]
-pub extern "C" fn flags_set(this: u64, f: i32) -> i32 {
-    let old = flags_of(this);
-    field!(base(this), IosBase.fmtfl).write(f & FMTMASK);
-    old
+pub extern "C" fn flags_set(this: Obj<IosBase>, f: i32) -> i32 {
+    this.set_flags(f)
 }
 
 /// `fmtflags ios_base::setf(fmtflags, fmtflags mask)`.
 #[cfg_attr(not(target_arch = "x86"), unsafe(export_name = "?setf@ios_base@std@@QEAAHHH@Z"))]
-pub extern "C" fn setf(this: u64, f: i32, mask: i32) -> i32 {
-    let old = flags_of(this);
-    field!(base(this), IosBase.fmtfl).write((old & !mask) | (f & mask & FMTMASK));
+pub extern "C" fn setf(this: Obj<IosBase>, f: i32, mask: i32) -> i32 {
+    let old = this.flags();
+    field!(*this, IosBase.fmtfl).write((old & !mask) | (f & mask & FMTMASK));
     old
 }
 
 /// `bool ios_base::good() const`.
 #[cfg_attr(not(target_arch = "x86"), unsafe(export_name = "?good@ios_base@std@@QEBA_NXZ"))]
-pub extern "C" fn good(this: u64) -> u8 {
-    u8::from(rdstate(this) == GOODBIT)
+pub extern "C" fn good(this: Obj<IosBase>) -> bool {
+    this.good()
 }
 
 /// `streamsize ios_base::precision() const`.
 #[cfg_attr(not(target_arch = "x86"), unsafe(export_name = "?precision@ios_base@std@@QEBA_JXZ"))]
-pub extern "C" fn precision_get(this: u64) -> i64 {
-    field!(base(this), IosBase.prec).read()
+pub extern "C" fn precision_get(this: Obj<IosBase>) -> i64 {
+    this.precision()
 }
 
 /// `streamsize ios_base::precision(streamsize)`.
 #[cfg_attr(not(target_arch = "x86"), unsafe(export_name = "?precision@ios_base@std@@QEAA_J_J@Z"))]
-pub extern "C" fn precision_set(this: u64, p: i64) -> i64 {
-    let old = precision_get(this);
-    field!(base(this), IosBase.prec).write(p);
-    old
+pub extern "C" fn precision_set(this: Obj<IosBase>, p: i64) -> i64 {
+    this.set_precision(p)
 }
 
 /// `streamsize ios_base::width() const`.
 #[cfg_attr(not(target_arch = "x86"), unsafe(export_name = "?width@ios_base@std@@QEBA_JXZ"))]
-pub extern "C" fn width_get(this: u64) -> i64 {
-    field!(base(this), IosBase.wide).read()
+pub extern "C" fn width_get(this: Obj<IosBase>) -> i64 {
+    this.width()
 }
 
 /// `streamsize ios_base::width(streamsize)`.
 #[cfg_attr(not(target_arch = "x86"), unsafe(export_name = "?width@ios_base@std@@QEAA_J_J@Z"))]
-pub extern "C" fn width_set(this: u64, w: i64) -> i64 {
-    let old = width_get(this);
-    field!(base(this), IosBase.wide).write(w);
-    old
-}
-
-/// The function `setw` stores in its `_Smanip`: `width(n)`.
-extern "C" fn setw_fn(ios: Ptr, n: i64) {
-    width_set(wide(ios), n);
+pub extern "C" fn width_set(this: Obj<IosBase>, w: i64) -> i64 {
+    this.set_width(w)
 }
 
 /// `_Smanip<streamsize> setw(streamsize)`: `{&f, n}`, returned through the
 /// hidden pointer (a 16-byte structure, Win64).
 #[cfg_attr(not(target_arch = "x86"), unsafe(export_name = "?setw@std@@YA?AU?$_Smanip@_J@1@_J@Z"))]
-pub extern "C" fn setw(ret: u64, n: i64) -> u64 {
-    let r = GuestPtr::<Smanip>::new(ret);
-    field!(r, Smanip.pfun).put(setw_fn as extern "C" fn(Ptr, i64) as usize as u64);
-    field!(r, Smanip.manarg).write(n);
+pub extern "C" fn setw(ret: GuestPtr<Smanip>, n: i64) -> GuestPtr<Smanip> {
+    /// What the program's `<<` calls with the stream.
+    extern "C" fn apply(ios: Obj<IosBase>, n: i64) {
+        ios.set_width(n);
+    }
+    field!(ret, Smanip.pfun).write(Function::of(apply));
+    field!(ret, Smanip.manarg).write(n);
     ret
 }
 
@@ -225,83 +346,78 @@ pub extern "C" fn setw(ret: u64, n: i64) -> u64 {
 
 /// `bool ios_base::bad() const`.
 #[cfg_attr(not(target_arch = "x86"), unsafe(export_name = "?bad@ios_base@std@@QEBA_NXZ"))]
-pub extern "C" fn bad(this: u64) -> u8 {
-    u8::from(rdstate(this) & BADBIT != 0)
+pub extern "C" fn bad(this: Obj<IosBase>) -> bool {
+    this.rdstate() & BADBIT != 0
 }
 
 /// `bool ios_base::eof() const`.
 #[cfg_attr(not(target_arch = "x86"), unsafe(export_name = "?eof@ios_base@std@@QEBA_NXZ"))]
-pub extern "C" fn eof(this: u64) -> u8 {
-    u8::from(rdstate(this) & EOFBIT != 0)
+pub extern "C" fn eof(this: Obj<IosBase>) -> bool {
+    this.rdstate() & EOFBIT != 0
 }
 
 /// `bool ios_base::fail() const`: failbit or badbit.
 #[cfg_attr(not(target_arch = "x86"), unsafe(export_name = "?fail@ios_base@std@@QEBA_NXZ"))]
-pub extern "C" fn fail(this: u64) -> u8 {
-    u8::from(rdstate(this) & (BADBIT | FAILBIT) != 0)
+pub extern "C" fn fail(this: Obj<IosBase>) -> bool {
+    this.fail()
 }
 
 /// `explicit ios_base::operator bool() const`: `!fail()`.
 #[cfg_attr(not(target_arch = "x86"), unsafe(export_name = "??Bios_base@std@@QEBA_NXZ"))]
-pub extern "C" fn operator_bool(this: u64) -> u8 {
-    u8::from(fail(this) == 0)
+pub extern "C" fn operator_bool(this: Obj<IosBase>) -> bool {
+    !this.fail()
 }
 
 /// `iostate ios_base::rdstate() const`.
 #[cfg_attr(not(target_arch = "x86"), unsafe(export_name = "?rdstate@ios_base@std@@QEBAHXZ"))]
-pub extern "C" fn rdstate_export(this: u64) -> i32 {
-    rdstate(this)
+pub extern "C" fn rdstate(this: Obj<IosBase>) -> i32 {
+    this.rdstate()
 }
 
 /// `iostate ios_base::exceptions() const`: the exception mask.
 #[cfg_attr(not(target_arch = "x86"), unsafe(export_name = "?exceptions@ios_base@std@@QEBAHXZ"))]
-pub extern "C" fn exceptions_get(this: u64) -> i32 {
-    field!(base(this), IosBase.except).read()
+pub extern "C" fn exceptions_get(this: Obj<IosBase>) -> i32 {
+    this.exceptions()
 }
 
 /// `fmtflags ios_base::setf(fmtflags)`: the flags added, the old ones back.
 #[cfg_attr(not(target_arch = "x86"), unsafe(export_name = "?setf@ios_base@std@@QEAAHH@Z"))]
-pub extern "C" fn setf_add(this: u64, f: i32) -> i32 {
-    let old = flags_of(this);
-    field!(base(this), IosBase.fmtfl).write(old | (f & FMTMASK));
+pub extern "C" fn setf_add(this: Obj<IosBase>, f: i32) -> i32 {
+    let old = this.flags();
+    field!(*this, IosBase.fmtfl).write(old | (f & FMTMASK));
     old
 }
 
 /// `locale ios_base::getloc() const`, through the hidden pointer.
 #[cfg_attr(not(target_arch = "x86"), unsafe(export_name = "?getloc@ios_base@std@@QEBA?AVlocale@2@XZ"))]
-pub extern "C" fn getloc(this: u64, ret: u64) -> u64 {
-    locale::copy(ret, field!(base(this), IosBase.ploc).get());
+pub extern "C" fn getloc(this: Obj<IosBase>, ret: Obj<Locale>) -> Obj<Locale> {
+    ret.copy_construct(this.locale());
     ret
-}
-
-/// The function `setprecision` stores in its `_Smanip`: `precision(n)`.
-extern "C" fn setprecision_fn(ios: Ptr, n: i64) {
-    precision_set(wide(ios), n);
 }
 
 /// `_Smanip<streamsize> setprecision(streamsize)`, as [`setw`].
 #[cfg_attr(not(target_arch = "x86"), unsafe(export_name = "?setprecision@std@@YA?AU?$_Smanip@_J@1@_J@Z"))]
-pub extern "C" fn setprecision(ret: u64, n: i64) -> u64 {
-    let r = GuestPtr::<Smanip>::new(ret);
-    field!(r, Smanip.pfun).put(setprecision_fn as extern "C" fn(Ptr, i64) as usize as u64);
-    field!(r, Smanip.manarg).write(n);
+pub extern "C" fn setprecision(ret: GuestPtr<Smanip>, n: i64) -> GuestPtr<Smanip> {
+    extern "C" fn apply(ios: Obj<IosBase>, n: i64) {
+        ios.set_precision(n);
+    }
+    field!(ret, Smanip.pfun).write(Function::of(apply));
+    field!(ret, Smanip.manarg).write(n);
     ret
-}
-
-/// The function `setiosflags` stores in its `_Smanip<int>`: `setf(mask)`.
-extern "C" fn setiosflags_fn(ios: Ptr, mask: i32) {
-    setf_add(wide(ios), mask);
 }
 
 /// `_Smanip<int> setiosflags(int mask)` ([std.manip]), returned through
 /// the hidden pointer: the function, then the `int` (its upper half
 /// zero).
 #[cfg_attr(not(target_arch = "x86"), unsafe(export_name = "?setiosflags@std@@YA?AU?$_Smanip@H@1@H@Z"))]
-pub extern "C" fn setiosflags(ret: u64, mask: i32) -> u64 {
-    let r = GuestPtr::<SmanipInt>::new(ret);
-    field!(r, SmanipInt.pfun).put(setiosflags_fn as extern "C" fn(Ptr, i32) as usize as u64);
-    field!(r, SmanipInt.manarg).write(mask);
-    field!(r, SmanipInt._pad0).write([0; _]);
+pub extern "C" fn setiosflags(ret: GuestPtr<SmanipInt>, mask: i32) -> GuestPtr<SmanipInt> {
+    /// `setf(mask)`.
+    extern "C" fn apply(ios: Obj<IosBase>, mask: i32) {
+        setf_add(ios, mask);
+    }
+    field!(ret, SmanipInt.pfun).write(Function::of(apply));
+    field!(ret, SmanipInt.manarg).write(mask);
+    field!(ret, SmanipInt._pad0).write([0; _]);
     ret
 }
 
@@ -310,24 +426,22 @@ pub extern "C" fn setiosflags(ret: u64, mask: i32) -> u64 {
 /// `basic_ios::basic_ios()`: the members' default initializers, nothing
 /// else (`init` comes from the derived stream).
 #[cfg_attr(not(target_arch = "x86"), unsafe(export_name = "??0?$basic_ios@DU?$char_traits@D@std@@@std@@IEAA@XZ"))]
-pub extern "C" fn ctor(this: u64) -> u64 {
-    fill(this, size_of::<BasicIos>() as u64, 0);
-    field!(base(this), IosBase.vfptr).put(ptr::vt_ios());
+pub extern "C" fn ctor(this: Obj<BasicIos<u8>>) -> Obj<BasicIos<u8>> {
+    this.construct();
     this
 }
 
 /// `basic_ios::~basic_ios()`.
 #[cfg_attr(not(target_arch = "x86"), unsafe(export_name = "??1?$basic_ios@DU?$char_traits@D@std@@@std@@UEAA@XZ"))]
-pub extern "C" fn dtor(this: u64) {
-    field!(base(this), IosBase.vfptr).put(ptr::vt_ios());
-    base_dtor(this);
+pub extern "C" fn dtor(this: Obj<BasicIos<u8>>) {
+    this.destroy();
 }
 
 /// `basic_ios`'s scalar deleting destructor.
-pub extern "C" fn ios_del(this: u64, flags: u32) -> u64 {
-    dtor(this);
+pub extern "C" fn ios_del(this: Obj<BasicIos<u8>>, flags: u32) -> Obj<BasicIos<u8>> {
+    this.destroy();
     if flags & 1 != 0 {
-        imports::free(this);
+        alloc::free(*this);
     }
     this
 }
@@ -337,8 +451,8 @@ pub extern "C" fn ios_del(this: u64, flags: u32) -> u64 {
     not(target_arch = "x86"),
     unsafe(export_name = "?clear@?$basic_ios@DU?$char_traits@D@std@@@std@@QEAAXH_N@Z")
 )]
-pub extern "C" fn clear_export(this: u64, state: i32, reraise: u64) {
-    clear(this, state, reraise as u8 != 0);
+pub extern "C" fn clear(this: Obj<BasicIos<u8>>, state: i32, reraise: Flag) {
+    this.clear(state, reraise.get());
 }
 
 /// `void basic_ios::setstate(iostate, bool)`.
@@ -346,30 +460,30 @@ pub extern "C" fn clear_export(this: u64, state: i32, reraise: u64) {
     not(target_arch = "x86"),
     unsafe(export_name = "?setstate@?$basic_ios@DU?$char_traits@D@std@@@std@@QEAAXH_N@Z")
 )]
-pub extern "C" fn setstate_export(this: u64, state: i32, reraise: u64) {
-    setstate(this, state, reraise as u8 != 0);
+pub extern "C" fn setstate(this: Obj<BasicIos<u8>>, state: i32, reraise: Flag) {
+    this.setstate(state, reraise.get());
 }
 
 /// `void ios_base::exceptions(iostate)`: the exception mask. A state
 /// already set under the new mask throws `ios_base::failure`, as `clear`
 /// does (the mask is stored as given).
 #[cfg_attr(not(target_arch = "x86"), unsafe(export_name = "?exceptions@ios_base@std@@QEAAXH@Z"))]
-pub extern "C" fn exceptions_export(this: u64, mask: i32) {
-    field!(base(this), IosBase.except).write(mask);
-    base_clear(this, rdstate(this), false);
+pub extern "C" fn exceptions_set(this: Obj<IosBase>, mask: i32) {
+    field!(*this, IosBase.except).write(mask);
+    this.clear(this.rdstate(), false);
 }
 
 /// `char basic_ios::fill() const`.
 #[cfg_attr(not(target_arch = "x86"), unsafe(export_name = "?fill@?$basic_ios@DU?$char_traits@D@std@@@std@@QEBADXZ"))]
-pub extern "C" fn fill_get(this: u64) -> u8 {
-    fill_of(this)
+pub extern "C" fn fill_get(this: Obj<BasicIos<u8>>) -> u8 {
+    this.fill()
 }
 
 /// `char basic_ios::fill(char)`.
 #[cfg_attr(not(target_arch = "x86"), unsafe(export_name = "?fill@?$basic_ios@DU?$char_traits@D@std@@@std@@QEAADD@Z"))]
-pub extern "C" fn fill_set(this: u64, c: u64) -> u8 {
-    let old = fill_of(this);
-    field!(bios(this), BasicIos.fillch).write(c as u8);
+pub extern "C" fn fill_set(this: Obj<BasicIos<u8>>, c: u8) -> u8 {
+    let old = this.fill();
+    field!(*this, BasicIos<u8>.fillch).write(c);
     old
 }
 
@@ -380,8 +494,8 @@ pub extern "C" fn fill_set(this: u64, c: u64) -> u8 {
         export_name = "?rdbuf@?$basic_ios@DU?$char_traits@D@std@@@std@@QEBAPEAV?$basic_streambuf@DU?$char_traits@D@std@@@2@XZ"
     )
 )]
-pub extern "C" fn rdbuf(this: u64) -> u64 {
-    rdbuf_of(this)
+pub extern "C" fn rdbuf(this: Obj<BasicIos<u8>>) -> Obj<Streambuf<u8>> {
+    this.rdbuf()
 }
 
 /// `basic_ostream* basic_ios::tie() const`.
@@ -391,15 +505,15 @@ pub extern "C" fn rdbuf(this: u64) -> u64 {
         export_name = "?tie@?$basic_ios@DU?$char_traits@D@std@@@std@@QEBAPEAV?$basic_ostream@DU?$char_traits@D@std@@@2@XZ"
     )
 )]
-pub extern "C" fn tie(this: u64) -> u64 {
-    tie_of(this)
+pub extern "C" fn tie(this: Obj<BasicIos<u8>>) -> Obj<Ostream<u8>> {
+    this.tie()
 }
 
 /// `char basic_ios::widen(char) const`: the classic `ctype<char>` maps a
 /// byte to itself (D169).
 #[cfg_attr(not(target_arch = "x86"), unsafe(export_name = "?widen@?$basic_ios@DU?$char_traits@D@std@@@std@@QEBADD@Z"))]
-pub extern "C" fn widen(_this: u64, c: u64) -> u8 {
-    c as u8
+pub extern "C" fn widen(_this: Obj<BasicIos<u8>>, c: u8) -> u8 {
+    c
 }
 
 /// `locale basic_ios::imbue(const locale&)`: `ios_base::imbue`, then the
@@ -408,14 +522,13 @@ pub extern "C" fn widen(_this: u64, c: u64) -> u8 {
     not(target_arch = "x86"),
     unsafe(export_name = "?imbue@?$basic_ios@DU?$char_traits@D@std@@@std@@QEAA?AVlocale@2@AEBV32@@Z")
 )]
-pub extern "C" fn imbue(this: u64, ret: u64, loc: u64) -> u64 {
-    let ploc = field!(base(this), IosBase.ploc).get();
-    locale::copy(ret, ploc);
-    locale::assign(ploc, loc);
-    callfns(this, IMBUE_EVENT);
-    let sb = rdbuf_of(this);
-    if sb != 0 {
-        crate::streambuf::pubimbue(sb, loc);
+pub extern "C" fn imbue(this: Obj<BasicIos<u8>>, ret: Obj<Locale>, loc: Obj<Locale>) -> Obj<Locale> {
+    let own = this.base().locale();
+    ret.copy_construct(own);
+    own.assign(loc);
+    this.base().call_callbacks(IMBUE_EVENT);
+    if let Some(sb) = this.rdbuf().some() {
+        sb.pubimbue(loc);
     }
     ret
 }
@@ -424,52 +537,26 @@ pub extern "C" fn imbue(this: u64, ret: u64, loc: u64) -> u64 {
 
 /// `bool ios_base::operator!() const`: `fail()`.
 #[cfg_attr(not(target_arch = "x86"), unsafe(export_name = "??7ios_base@std@@QEBA_NXZ"))]
-pub extern "C" fn operator_not(this: u64) -> u8 {
-    fail(this)
+pub extern "C" fn operator_not(this: Obj<IosBase>) -> bool {
+    this.fail()
 }
 
 /// `static void ios_base::_Ios_base_dtor(ios_base *)`: what `~ios_base()`
 /// does (the header's destructor calls it): the erase callbacks and the
 /// storage, unless the object is a standard stream.
 #[cfg_attr(not(target_arch = "x86"), unsafe(export_name = "?_Ios_base_dtor@ios_base@std@@CAXPEAV12@@Z"))]
-pub extern "C" fn ios_base_dtor(this: u64) {
-    base_dtor(this);
+pub extern "C" fn ios_base_dtor(this: Obj<IosBase>) {
+    this.destroy();
 }
 
 /// `ios_base`'s scalar deleting destructor, the one slot of its exported
 /// vftable.
-pub extern "C" fn ios_base_del(this: u64, flags: u32) -> u64 {
-    base_dtor(this);
+pub extern "C" fn ios_base_del(this: Obj<IosBase>, flags: u32) -> Obj<IosBase> {
+    this.destroy();
     if flags & 1 != 0 {
-        imports::free(this);
+        alloc::free(*this);
     }
     this
-}
-
-/// `basic_ios::swap(right)` (D906, inferred from [basic.ios.members]):
-/// `ios_base`'s state, flags, precision, width, `iword`/`pword` and
-/// callback lists and locale, then the tie and the fill character; the
-/// stream buffers stay where they are.
-pub fn swap(a: u64, b: u64) {
-    if a == b {
-        return;
-    }
-    let (x, y) = (base(a), base(b));
-    macro_rules! swap_field {
-        ($($f:ident),*) => {$(
-            let t = field!(x, IosBase.$f).read();
-            field!(x, IosBase.$f).write(field!(y, IosBase.$f).read());
-            field!(y, IosBase.$f).write(t);
-        )*};
-    }
-    swap_field!(mystate, except, fmtfl, prec, wide, arr, calls, ploc);
-    let (x, y) = (bios(a), bios(b));
-    let t = field!(x, BasicIos.tiestr).get();
-    field!(x, BasicIos.tiestr).put(field!(y, BasicIos.tiestr).get());
-    field!(y, BasicIos.tiestr).put(t);
-    let t = field!(x, BasicIos.fillch).read();
-    field!(x, BasicIos.fillch).write(field!(y, BasicIos.fillch).read());
-    field!(y, BasicIos.fillch).write(t);
 }
 
 // ------------------------------------------------------------- D911
@@ -485,9 +572,9 @@ const COPYFMT_EVENT: i32 = 2;
         export_name = "??0?$basic_ios@DU?$char_traits@D@std@@@std@@QEAA@PEAV?$basic_streambuf@DU?$char_traits@D@std@@@1@@Z"
     )
 )]
-pub extern "C" fn ctor_sb(this: u64, sb: u64) -> u64 {
-    ctor(this);
-    init(this, sb, false);
+pub extern "C" fn ctor_sb(this: Obj<BasicIos<u8>>, sb: Obj<Streambuf<u8>>) -> Obj<BasicIos<u8>> {
+    this.construct();
+    this.init(sb, false);
     this
 }
 
@@ -500,24 +587,20 @@ pub extern "C" fn ctor_sb(this: u64, sb: u64) -> u64 {
         export_name = "?rdbuf@?$basic_ios@DU?$char_traits@D@std@@@std@@QEAAPEAV?$basic_streambuf@DU?$char_traits@D@std@@@2@PEAV32@@Z"
     )
 )]
-pub extern "C" fn rdbuf_set(this: u64, sb: u64) -> u64 {
-    let old = rdbuf_of(this);
-    field!(bios(this), BasicIos.mystrbuf).put(sb);
-    clear(this, GOODBIT, false);
+pub extern "C" fn rdbuf_set(this: Obj<BasicIos<u8>>, sb: Obj<Streambuf<u8>>) -> Obj<Streambuf<u8>> {
+    let old = this.rdbuf();
+    field!(*this, BasicIos<u8>.mystrbuf).write(sb);
+    this.clear(GOODBIT, false);
     old
 }
 
-/// A new `malloc` node of `size` bytes at the head of the list `head`
-/// (its `next` is the node's first word), the rest written by `fill_in`;
-/// `bad_alloc` without memory.
-fn push_node(head: GuestPtr<Ptr>, size: u64, fill_in: impl FnOnce(u64)) {
-    let p = wide(imports::malloc(size));
-    if p == 0 {
-        except::bad_alloc();
-    }
-    GuestPtr::<Ptr>::new(p).write(head.read());
-    fill_in(p);
-    head.put(p);
+/// A new node at the head of the list `head`, linked through `next`, for the
+/// caller to fill in; `bad_alloc` without memory.
+fn push_node<T>(head: GuestPtr<GuestPtr<T>>, next: fn(GuestPtr<T>) -> GuestPtr<GuestPtr<T>>) -> GuestPtr<T> {
+    let node = alloc::block::<T>(1).unwrap_or_else(|| except::bad_alloc());
+    next(node).write(head.read());
+    head.write(node);
+    node
 }
 
 /// `basic_ios& basic_ios::copyfmt(const basic_ios &right)`: the tie and
@@ -532,53 +615,43 @@ fn push_node(head: GuestPtr<Ptr>, size: u64, fill_in: impl FnOnce(u64)) {
     not(target_arch = "x86"),
     unsafe(export_name = "?copyfmt@?$basic_ios@DU?$char_traits@D@std@@@std@@QEAAAEAV12@AEBV12@@Z")
 )]
-pub extern "C" fn copyfmt(this: u64, right: u64) -> u64 {
-    field!(bios(this), BasicIos.tiestr).put(tie_of(right));
-    field!(bios(this), BasicIos.fillch).write(fill_of(right));
+pub extern "C" fn copyfmt(this: Obj<BasicIos<u8>>, right: Obj<BasicIos<u8>>) -> Obj<BasicIos<u8>> {
+    this.set_tie(right.tie());
+    field!(*this, BasicIos<u8>.fillch).write(right.fill());
     if this == right {
         return this;
     }
-    let (x, y) = (base(this), base(right));
-    callfns(this, ERASE_EVENT);
-    free_list::<Iosarray>(field!(x, IosBase.arr).get(), |p| field!(p, Iosarray.next));
-    field!(x, IosBase.arr).put(0);
-    free_list::<Fnarray>(field!(x, IosBase.calls).get(), |p| field!(p, Fnarray.next));
-    field!(x, IosBase.calls).put(0);
-    let (lx, ly) = (field!(x, IosBase.ploc).get(), field!(y, IosBase.ploc).get());
-    if lx != 0 && ly != 0 {
-        locale::assign(lx, ly);
+    let (x, y) = (this.base(), right.base());
+    x.call_callbacks(ERASE_EVENT);
+    x.free_lists();
+    if let (Some(to), Some(from)) = (x.locale().some(), y.locale().some()) {
+        to.assign(from);
     }
-    field!(x, IosBase.fmtfl).write(field!(y, IosBase.fmtfl).read());
-    field!(x, IosBase.prec).write(field!(y, IosBase.prec).read());
-    field!(x, IosBase.wide).write(field!(y, IosBase.wide).read());
-    let mut p = GuestPtr::<Iosarray>::new(field!(y, IosBase.arr).get());
+    field!(*x, IosBase.fmtfl).write(y.flags());
+    x.set_precision(y.precision());
+    x.set_width(y.width());
+    let mut p = field!(*y, IosBase.arr).read();
     while !p.is_null() {
-        let (index, lo, vp) =
-            (field!(p, Iosarray.index).read(), field!(p, Iosarray.lo).read(), field!(p, Iosarray.vp).get());
-        if lo != 0 || vp != 0 {
-            push_node(field!(x, IosBase.arr), size_of::<Iosarray>() as u64, |n| {
-                let n = GuestPtr::<Iosarray>::new(n);
-                field!(n, Iosarray.index).write(index);
-                field!(n, Iosarray.lo).write(lo);
-                field!(n, Iosarray.vp).put(vp);
-            });
+        let (lo, vp) = (field!(p, Iosarray.lo).read(), field!(p, Iosarray.vp).read());
+        if lo != 0 || !vp.is_null() {
+            let n = push_node(field!(*x, IosBase.arr), |n| field!(n, Iosarray.next));
+            field!(n, Iosarray.index).write(field!(p, Iosarray.index).read());
+            field!(n, Iosarray.lo).write(lo);
+            field!(n, Iosarray.vp).write(vp);
         }
-        p = GuestPtr::new(field!(p, Iosarray.next).get());
+        p = field!(p, Iosarray.next).read();
     }
-    let mut p = GuestPtr::<Fnarray>::new(field!(y, IosBase.calls).get());
+    let mut p = field!(*y, IosBase.calls).read();
     while !p.is_null() {
-        let (index, pfn) = (field!(p, Fnarray.index).read(), field!(p, Fnarray.pfn).get());
-        push_node(field!(x, IosBase.calls), size_of::<Fnarray>() as u64, |n| {
-            let n = GuestPtr::<Fnarray>::new(n);
-            field!(n, Fnarray.index).write(index);
-            field!(n, Fnarray._pad0).write([0; _]);
-            field!(n, Fnarray.pfn).put(pfn);
-        });
-        p = GuestPtr::new(field!(p, Fnarray.next).get());
+        let n = push_node(field!(*x, IosBase.calls), |n| field!(n, Fnarray.next));
+        field!(n, Fnarray.index).write(field!(p, Fnarray.index).read());
+        field!(n, Fnarray._pad0).write([0; _]);
+        field!(n, Fnarray.pfn).write(field!(p, Fnarray.pfn).read());
+        p = field!(p, Fnarray.next).read();
     }
-    callfns(this, COPYFMT_EVENT);
-    field!(x, IosBase.except).write(field!(y, IosBase.except).read() & STATMASK);
-    base_clear(this, rdstate(this), false);
+    x.call_callbacks(COPYFMT_EVENT);
+    field!(*x, IosBase.except).write(y.exceptions() & STATMASK);
+    x.clear(x.rdstate(), false);
     this
 }
 
@@ -590,7 +663,7 @@ static INIT_CNT: AtomicI32 = AtomicI32::new(-1);
 /// first sets the count to 1). The standard streams are built at process
 /// attach, so there is nothing else to do.
 #[cfg_attr(not(target_arch = "x86"), unsafe(export_name = "??0Init@ios_base@std@@QEAA@XZ"))]
-pub extern "C" fn init_ctor(this: u64) -> u64 {
+pub extern "C" fn init_ctor(this: Obj<IosInit>) -> Obj<IosInit> {
     let _ = INIT_CNT.try_update(Ordering::Relaxed, Ordering::Relaxed, |n| Some(if n >= 0 { n + 1 } else { 1 }));
     this
 }
@@ -598,10 +671,10 @@ pub extern "C" fn init_ctor(this: u64) -> u64 {
 /// `ios_base::Init::~Init()` (`_Init_dtor`): one less; the last flushes
 /// `cerr`, `clog` and `cout`, in that order.
 #[cfg_attr(not(target_arch = "x86"), unsafe(export_name = "??1Init@ios_base@std@@QEAA@XZ"))]
-pub extern "C" fn init_dtor(_this: u64) {
+pub extern "C" fn init_dtor(_this: Obj<IosInit>) {
     if INIT_CNT.fetch_sub(1, Ordering::Relaxed) == 1 {
         for s in crate::stdstream::flushed_at_exit() {
-            crate::ostream::flush(s);
+            s.flush();
         }
     }
 }

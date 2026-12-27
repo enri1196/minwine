@@ -177,6 +177,20 @@ pub(crate) fn release_held(ui: &mut Desktop, now: u64) -> Vec<String> {
     }
 }
 
+/// Is `e` the user's keyboard or pointer input?
+fn physical_input(e: &Event) -> bool {
+    let Event::Window(e) = e else { return false };
+    matches!(
+        e,
+        WindowEvent::Key { reset: false, .. }
+            | WindowEvent::PointerMotion { .. }
+            | WindowEvent::PointerButton { .. }
+            | WindowEvent::PointerWheel { .. }
+            | WindowEvent::Text { .. }
+            | WindowEvent::Editing { .. }
+    )
+}
+
 /// [`post_events`]'s body; with `hold`, an input event low-level hooks
 /// must see first, and every event behind one, is held (D442).
 pub(crate) fn deliver_events(ui: &mut Desktop, events: Vec<Event>, now: u64, hold: bool) -> Vec<String> {
@@ -195,6 +209,12 @@ pub(crate) fn deliver_events(ui: &mut Desktop, events: Vec<Event>, now: u64, hol
             && hold
             && crate::mouse::injected_echo(ui, w, now)
         {
+            continue;
+        }
+        // BlockInput (D1317): the user's keys and pointer reach no window, no
+        // hook and no key state of the process; SendInput's do. The host's
+        // input goes on: only what this process would do with it is left out.
+        if hold && ui.input.blocked.is_some() && physical_input(&e) {
             continue;
         }
         // GetLastInputInfo's time: a key or pointer event (D798), whatever
@@ -376,6 +396,14 @@ pub(crate) fn deliver_events(ui: &mut Desktop, events: Vec<Event>, now: u64, hol
             WindowEvent::Clipboard { own: true, .. } => {}
             WindowEvent::Close(hwnd) => {
                 let Ok(w) = ui.windows.get(hwnd) else { continue };
+                // The compositor dismissed the popup of a tooltip or a combo
+                // box's list, as some do when another program gets the focus.
+                // Windows closes neither window then, and WM_CLOSE's default
+                // would destroy it for good: only its picture is gone, until
+                // it is shown again and gets a new popup. A menu ends (D370).
+                if w.geo.popup_of != 0 {
+                    continue;
+                }
                 let tid = w.owner.tid;
                 let m = Message { hwnd, message: WM_CLOSE, time: now as u32, ..Message::default() };
                 let _ = ui.queues.post(tid, m, now);
@@ -815,7 +843,7 @@ impl<H: Host> Runtime<H> {
         }
         let mut ui = lock(&self.windows);
         let mut regions = Vec::new();
-        for h in tree.into_iter().rev() {
+        for h in tree.iter().rev().copied() {
             // Its window region's handle goes with it (D443).
             if let Some((_, r)) = ui.windows.get(h).ok().and_then(|w| w.region.as_ref()) {
                 regions.push(*r);
@@ -845,6 +873,7 @@ impl<H: Host> Runtime<H> {
             crate::geometry::queue_private(&mut ui, next, private::FOREGROUND, 0, 0, now);
         }
         drop(ui);
+        lock(&self.gdi).windows_destroyed(&tree);
         self.drop_region_handles(regions);
     }
 
@@ -1054,6 +1083,17 @@ impl<H: Host> Runtime<H> {
 
     fn create_window(&self, a: [u64; 12]) -> Result<u64> {
         let made = self.make_window(a);
+        if let Ok(h) = made {
+            // The window keeps its thread's hosting behaviour (Learn, D1314).
+            let tid = self.caller_tid();
+            let mut ui = lock(&self.windows);
+            let hosting = ui.display.hosting.get(&tid).copied().unwrap_or(0);
+            if hosting != 0
+                && let Ok(w) = ui.windows.get_mut(h)
+            {
+                w.notes[op::note::DPI_HOSTING as usize] = hosting;
+            }
+        }
         // A window that is not a top-level one of its own has no other line.
         crate::window_trace::trace_window!("CreateWindowEx {} is {made:x?}", self.asked_window(a[0]));
         made
@@ -1386,7 +1426,7 @@ impl<H: Host> Runtime<H> {
         if show == 0 {
             w.style &= !0x1000_0000;
             // A hidden window keeps no update region (D336).
-            w.validate(None);
+            w.validate_all();
             w.internal = false;
             w.frame = false;
         } else {
@@ -1727,7 +1767,9 @@ impl<H: Host> Runtime<H> {
             let w = ui.windows.get(hwnd)?;
             (w.owner, w.proc, proc_flags(w.unicode) | crate::geometry::same_dpi_flag(&ui.display, w, ctx.tid))
         };
-        if owner == ctx {
+        // A WinEvent waits for the thread's message loop, whoever raised it (P13,
+        // D1316).
+        if owner == ctx && message != private::WIN_EVENT {
             self.write_record(
                 out,
                 &MessageRecord {
@@ -1779,7 +1821,7 @@ impl<H: Host> Runtime<H> {
     /// a SendMessage, SendMessageTimeout or SendMessageCallback also gets an
     /// outgoing envelope here that the reply completes, so the sender waits
     /// (and serves its own sent work) as for a send to another thread.
-    /// WM_COPYDATA carries its data; any other message with pointers is
+    /// WM_COPYDATA and user32's DDE records carry their data; any other message with pointers is
     /// ERROR_MESSAGE_SYNC_ONLY (D538).
     fn send_foreign(
         &self,
@@ -1799,8 +1841,9 @@ impl<H: Host> Runtime<H> {
             return Err(Error::Win(SYNC_ONLY));
         }
         // WM_COPYDATA: dwData goes as the record's lParam, the bytes through
-        // the region's data pool.
-        let data = if message == WM_COPYDATA && lp != 0 {
+        // the region's data pool. user32's DDE messages and WinEvents too
+        // (D1316).
+        let data = if matches!(message, WM_COPYDATA | private::DDE | private::WIN_EVENT) && lp != 0 {
             let mut head = vec![0u8; CopyDataStruct::SIZE];
             if self.is_wow64() {
                 let x86 = model::bytes(&*self.mem, lp, CopyDataStruct::X86_SIZE)?;
@@ -2115,6 +2158,10 @@ impl<H: Host> Runtime<H> {
             return Ok(if a[1] == op::swap::KIND { self.dc_kind(a[0]) } else { self.pace_swap(a[0], a[1]).into() });
         }
         let ctx = self.window_ctx();
+        // IsGUIThread asks before the call makes it one (D1314).
+        if operation == op::MESSAGE_INFO && a[0] == 4 && a[1] == 0 {
+            return Ok(u64::from(lock(&self.windows).queues.has(ctx.tid)));
+        }
         // A thread's first user32 call gives it its queue, as Windows makes a
         // thread a GUI thread at its first win32k call (run r2,
         // com-left-*-thread-message: a thread message to the caller itself).
@@ -2214,7 +2261,9 @@ impl<H: Host> Runtime<H> {
             op::SHOW => self.show_window(a[0], a[1]),
             op::POST => {
                 let (hwnd, message) = (a[0], a[1] as u32);
-                if sync_only(message) {
+                // user32's own copy of a list box's path may be posted (D1315).
+                let copied = controls::pointers::is_directory(message) && a[4] == 1;
+                if sync_only(message) && !copied {
                     return Err(Error::Win(SYNC_ONLY));
                 }
                 let now = self.now_ms();
@@ -2410,6 +2459,24 @@ impl<H: Host> Runtime<H> {
                 let tid = if hwnd == 0 { ctx.tid } else { ui.windows.get(hwnd)?.owner.tid };
                 Ok(u64::from(ui.queues.kill_timer(tid, hwnd, id)))
             }
+            op::MESSAGE_INFO if a[0] == 3 => {
+                // SetMessageExtraInfo (D1314).
+                self.ensure_queue(ctx.tid);
+                Ok(lock(&self.windows).queues.set_extra(ctx.tid, a[1]))
+            }
+            op::MESSAGE_INFO if a[0] == 5 => {
+                let now = self.now_ms();
+                Ok(u64::from(lock(&self.windows).queues.hung(a[1] as u32, now)))
+            }
+            op::MESSAGE_INFO if a[0] == 8 => {
+                // RegisterPowerSettingNotification's first notification
+                // (D1314).
+                let now = self.now_ms();
+                let mut ui = lock(&self.windows);
+                ui.windows.get(a[1])?;
+                crate::geometry::queue_private(&mut ui, a[1], op::private::POWER, a[2], 0, now);
+                Ok(1)
+            }
             op::MESSAGE_INFO => {
                 let ui = lock(&self.windows);
                 let Some(q) = ui.queues.queue(ctx.tid) else { return Ok(0) };
@@ -2418,10 +2485,25 @@ impl<H: Host> Runtime<H> {
                     1 => u64::from((q.last.x as u32 & 0xffff) | ((q.last.y as u32 & 0xffff) << 16)),
                     // GetMessageExtraInfo (M9 Task 28, D429).
                     2 => q.last.extra,
+                    // IsGUIThread(TRUE), GetCurrentInputMessageSource and
+                    // GetSendMessageReceiver (D1314).
+                    4 => 1,
+                    6 => {
+                        let (device, origin) = ui.queues.input_source(ctx.tid);
+                        u64::from(device) | u64::from(origin) << 32
+                    }
+                    7 => ui.queues.send_receiver(a[1] as u32),
                     _ => 0,
                 })
             }
-            op::IS_UNICODE => Ok(lock(&self.windows).windows.get(a[0]).map_or(0, |w| u64::from(w.unicode))),
+            op::IS_UNICODE => {
+                let ui = lock(&self.windows);
+                // Another process's too (D1316).
+                Ok(u64::from(match ui.windows.get(a[0]) {
+                    Ok(w) => w.unicode,
+                    Err(_) => ui.windows.foreign(a[0]).is_some_and(|f| f.unicode),
+                }))
+            }
             op::CALL_PROC => match lock(&self.windows).windows.resolve_proc(a[0]) {
                 Some((proc, unicode)) => {
                     self.write_record(
@@ -2498,6 +2580,9 @@ impl<H: Host> Runtime<H> {
                         let (old, old_unicode) = (w.proc, w.unicode);
                         w.proc = proc;
                         w.unicode = unicode;
+                        if unicode != old_unicode {
+                            ui.windows.publish(a[0]);
+                        }
                         return Ok(ui.windows.proc_value(old, old_unicode, want_unicode, false));
                     }
                     // WS_EX_LAYERED set or cleared (D443).
@@ -3458,6 +3543,52 @@ mod key_tests {
             panic!("the key")
         };
         assert_eq!(m.wparam, 0x42);
+    }
+
+    /// A close request the compositor makes: WM_CLOSE to a window of the
+    /// program's or to a menu (D370), nothing to a tooltip or a combo box's
+    /// list whose popup it dismissed. WM_CLOSE would destroy those.
+    #[test]
+    fn a_dismissed_popup_is_not_a_closed_window() {
+        let engine = Engine::new();
+        let mut ui = Desktop::default();
+        let ctx = CallCtx { pid: 1, tid: 2 };
+        ui.queues.create(ctx.tid, engine.ready_source());
+        let class = Class {
+            pid: 1,
+            instance: 1,
+            name: "p".into(),
+            proc: 1,
+            style: 0,
+            class_extra: Vec::new(),
+            window_extra: 0,
+            icon: 0,
+            cursor: 0,
+            brush: 0,
+            menu: 0,
+            small_icon: 0,
+            live: 0,
+            unicode: true,
+            system: false,
+        };
+        let atom = ui.windows.register(class).unwrap();
+        let mut window = |owner: u64| {
+            let h = ui.windows.reserve(atom, ctx, 0x8000_0000, 0, 0, 40, 30).unwrap();
+            let w = ui.windows.get_mut(h).unwrap();
+            w.phase = Phase::Live;
+            (w.geo.popup_of, w.geo.popup_live) = (owner, owner != 0);
+            h
+        };
+        let top = window(0);
+        let tip = window(top);
+        let frames: FrameMap = Default::default();
+        let closed = vec![WindowEvent::Close(tip), WindowEvent::Close(top)];
+        assert!(post_events(&mut ui, &frames, closed, 5).is_empty());
+        let mut next = || ui.queues.next(ctx.tid, Filter::default(), true, u32::MAX, 5, &(), &|_| true);
+        let Next::Message(m) = next() else { panic!("WM_CLOSE") };
+        assert_eq!((m.hwnd, m.message), (top, WM_CLOSE), "not the tip's");
+        assert_eq!(next(), Next::Empty);
+        assert!(ui.windows.get(tip).unwrap().geo.popup_live, "its native window is still there to be destroyed");
     }
 
     /// Raw keyboard input (D431): WM_INPUT before each key message (r2

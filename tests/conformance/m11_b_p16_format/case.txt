@@ -1,0 +1,6 @@
+# M11, D1322, D1323: msvcrt's wide formatting and scanning, and its dates
+# (tests/guest-progs/m11_b_p16_format.c).
+exe = m11_b_p16_format.exe
+since = M11
+timeout-seconds = 60
+profiles = no-display

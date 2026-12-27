@@ -1,0 +1,34 @@
+NT(ST, NtCreateDirectoryObject, HANDLE *, ACCESS_MASK, OBJECT_ATTRIBUTES *)(&h[DIRECTORY], 0xF000F, at(&n, NULL, local_name(L"\\p05inherit"))): ok
+make_event(&h[EVENT], h[DIRECTORY], L"e"): ok
+observe a namespace by attributes: 0x57
+a namespace: ok
+NT(ST, NtOpenPrivateNamespace, HANDLE *, ACCESS_MASK, OBJECT_ATTRIBUTES *, void *)(&h[SPACE], 0xF000F, NULL, b): ok
+inheritable: ok
+NT(ST, NtCreateSymbolicLinkObject, HANDLE *, ACCESS_MASK, OBJECT_ATTRIBUTES *, UNICODE_STRING *)(&h[LINK], 0xF0001, at(&n, h[DIRECTORY], L"link"), &t.us): ok
+own token: ok
+NT(ST, NtFilterToken, HANDLE, ULONG, TOKEN_GROUPS *, TOKEN_PRIVILEGES *, TOKEN_GROUPS *, HANDLE *)(own, 1 , NULL, NULL, NULL, &h[TOKEN]): ok
+inheritable: ok
+a copy: ok
+same(h[NUL1], h[NUL2]): ok
+same(h[NUL1], h[NUL3]): ok
+NT(ST, NtCreateMailslotFile, HANDLE *, ACCESS_MASK, OBJECT_ATTRIBUTES *, IO_STATUS_BLOCK *, ULONG, ULONG, ULONG, LARGE_INTEGER *)(&h[SLOT], GENERIC_READ | SYNCHRONIZE, at(&n, NULL, L"\\??\\MAILSLOT\\p05 inherit"), &io, 0x20, 0, 0, NULL): ok
+a message: ok
+open_event(&e, h[DIRECTORY], L"e"): ok
+same(e, h[EVENT]): ok
+set it: ok
+make_event(&o, h[SPACE], L"of the child"): ok
+the namespace by its boundary: ok
+same(n, h[SPACE]): ok
+NT(ST, NtQuerySymbolicLinkObject, HANDLE, UNICODE_STRING *, ULONG *)(h[LINK], &us, NULL): ok
+its target: ok
+the token: ok
+same(h[NUL1], h[NUL2]): ok
+same(h[NUL1], h[NUL3]): ok
+write to the mailslot: ok
+read from the mailslot: ok
+start a child: ok
+the child: ok
+its event: ok
+its message: ok
+open_event(&o, h[SPACE], L"of the child"): ok
+failures: 0

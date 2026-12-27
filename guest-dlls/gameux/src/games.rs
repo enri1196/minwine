@@ -4,207 +4,156 @@
 //! game's instance ID, with the path of the file that holds its game
 //! definition and its installation folder.
 
-use alloc::vec::Vec;
+use guest_common::ptr::{start_of, start_of_mut};
 
-use guest_common::ptr::{GuestPtr, addr_of, wcslen};
-use nt_types::abi::Guid;
+use crate::error::{HResult, Win32};
+use crate::imports as k;
+use crate::registry::{Access, Key, Root};
+use crate::text::{Text, same_path, w};
+use crate::{GuestPtr, Guid, Handle};
 
-use crate::imports::{self as k, ProcessHeap};
-use crate::{E_FAIL, E_OUTOFMEMORY, S_OK, from_win32};
+/// `GAME_INSTALL_SCOPE`: for whom a game is registered.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u32)]
+pub enum Scope {
+    CurrentUser = 2,
+    AllUsers = 3,
+}
 
-pub const GIS_CURRENT_USER: u32 = 2;
-pub const GIS_ALL_USERS: u32 = 3;
+impl Scope {
+    const ALL: [Scope; 2] = [Scope::CurrentUser, Scope::AllUsers];
 
-const HKEY_CURRENT_USER: u64 = 0xFFFF_FFFF_8000_0001;
-const HKEY_LOCAL_MACHINE: u64 = 0xFFFF_FFFF_8000_0002;
-/// `KEY_READ | KEY_WOW64_64KEY`: one list for programs of either width.
-const READ: u32 = 0x2_0119;
-/// `KEY_ALL_ACCESS | KEY_WOW64_64KEY`.
-const ALL: u32 = 0xF_013F;
-const KEY_WOW64_64KEY: u32 = 0x100;
-const REG_SZ: u32 = 1;
-const RRF_RT_REG_SZ: u32 = 2;
-const FILE_NOT_FOUND: u32 = 2;
-const MORE_DATA: u32 = 234;
-/// A GUID in braces, with its NUL.
-const GUID_UNITS: usize = 39;
-
-type Text = Vec<u16, ProcessHeap>;
-
-/// `s` in UTF-16 with a NUL.
-pub const fn w<const N: usize>(s: &str) -> [u16; N] {
-    let b = s.as_bytes();
-    assert!(b.len() + 1 == N);
-    let mut o = [0u16; N];
-    let mut i = 0;
-    while i < b.len() {
-        o[i] = b[i] as u16;
-        i += 1;
+    /// The one a program gives; `None` for another number, `GIS_NOT_INSTALLED`
+    /// included.
+    pub fn given(scope: u32) -> Option<Scope> {
+        Scope::ALL.into_iter().find(|s| *s as u32 == scope)
     }
-    o
+
+    fn root(self) -> Root {
+        match self {
+            Scope::CurrentUser => Root::User,
+            Scope::AllUsers => Root::Machine,
+        }
+    }
 }
 
 static GAMES: [u16; 55] = w(r"Software\Microsoft\Windows\CurrentVersion\GameUX\Games");
 static GDF_PATH: [u16; 20] = w("ConfigGDFBinaryPath");
 static APP_PATH: [u16; 22] = w("ConfigApplicationPath");
 
-/// An open registry key.
-struct Key(u64);
+/// A key's name: a GUID in braces, with its NUL.
+type Name = [u16; 39];
 
-impl Drop for Key {
-    fn drop(&mut self) {
-        k::RegCloseKey(self.0);
-    }
-}
-
-fn root(scope: u32) -> u64 {
-    if scope == GIS_ALL_USERS { HKEY_LOCAL_MACHINE } else { HKEY_CURRENT_USER }
-}
-
-fn open(scope: u32, access: u32) -> Option<Key> {
-    let mut h = 0u64;
-    let r = k::RegOpenKeyExW(root(scope), GAMES.as_ptr() as u64, 0, access, addr_of(&mut h));
-    (r == 0).then_some(Key(h))
-}
-
-/// A game: the scope it is registered in, its key's name and its instance.
+/// A registered game.
 pub struct Game {
-    scope: u32,
-    name: [u16; GUID_UNITS],
+    scope: Scope,
+    name: Name,
     pub instance: Guid,
+    /// The file with its definition.
+    file: Text,
+    folder: Text,
 }
 
-fn same(a: u64, b: u64) -> bool {
-    /// `CSTR_EQUAL`.
-    const EQUAL: i32 = 2;
-    k::CompareStringOrdinal(a, -1, b, -1, 1) == EQUAL
-}
-
-/// String value `name` of `key`'s subkey `sub`, with its NUL.
-fn value(key: &Key, sub: &[u16], name: &[u16]) -> Option<Text> {
-    let mut bytes = 0u32;
-    let read = |data: u64, bytes: &mut u32| {
-        k::RegGetValueW(key.0, sub.as_ptr() as u64, name.as_ptr() as u64, RRF_RT_REG_SZ, 0, data, addr_of(bytes))
-    };
-    if !matches!(read(0, &mut bytes), 0 | MORE_DATA) {
-        return None;
-    }
-    let mut t: Text = Vec::new_in(ProcessHeap::new());
-    let units = bytes as usize / 2 + 1;
-    t.try_reserve_exact(units).ok()?;
-    t.resize(units, 0);
-    bytes = (units * 2) as u32;
-    (read(t.as_mut_ptr() as u64, &mut bytes) == 0).then_some(t)
-}
-
-/// The first game registered for which `wanted` says yes, given its GDF's
-/// path and its folder.
-fn find(mut wanted: impl FnMut(&Game, u64, u64) -> bool) -> Option<Game> {
-    for scope in [GIS_CURRENT_USER, GIS_ALL_USERS] {
-        let Some(key) = open(scope, READ) else { continue };
-        for i in 0.. {
-            let mut name = [0u16; GUID_UNITS];
-            let mut cch = GUID_UNITS as u32;
-            let r = k::RegEnumKeyExW(key.0, i, name.as_mut_ptr() as u64, addr_of(&mut cch), 0, 0, 0, 0);
-            if r == MORE_DATA {
-                continue;
-            }
-            if r != 0 {
-                break;
-            }
-            let mut instance = Guid::default();
-            if k::IIDFromString(name.as_ptr() as u64, GuestPtr::of(&mut instance).addr()) != S_OK {
-                continue;
-            }
-            let g = Game { scope, name, instance };
-            let (Some(gdf), Some(dir)) = (value(&key, &name, &GDF_PATH), value(&key, &name, &APP_PATH)) else {
-                continue;
-            };
-            if wanted(&g, gdf.as_ptr() as u64, dir.as_ptr() as u64) {
-                return Some(g);
-            }
+impl Game {
+    /// The one of the key `name` in `list`, if that is a game's.
+    fn read(scope: Scope, list: &Key, name: Name) -> Option<Game> {
+        let mut instance = Guid::default();
+        if k::IIDFromString(start_of(&name), GuestPtr::of(&mut instance)) != HResult::S_OK {
+            return None;
         }
+        let (file, folder) = (list.string(&name, &GDF_PATH)?, list.string(&name, &APP_PATH)?);
+        Some(Game { scope, name, instance, file, folder })
     }
-    None
 }
 
-/// The game with instance ID `id`.
-pub fn by_instance(id: &Guid) -> Option<Game> {
-    find(|g, _, _| g.instance == *id)
-}
+/// The list of games, which this thread has to itself until it is dropped:
+/// every program with this prefix shares the registry, and a game is looked for
+/// and then registered or removed (D1360). Whoever ends without giving it back
+/// leaves it to the next.
+pub struct Games(Handle);
 
-/// The game whose definition is in the file `gdf`.
-pub fn by_gdf(gdf: u64) -> Option<Game> {
-    find(|_, path, _| same(path, gdf))
-}
-
-fn put(key: &Key, name: &[u16], text: u64) -> u32 {
-    let bytes = 2 * (wcslen(text) + 1);
-    k::RegSetValueExW(key.0, name.as_ptr() as u64, 0, REG_SZ, text, bytes as u32)
-}
-
-/// Register the game of `gdf` in `dir`: its instance if it is there already.
-/// A zero `id` is given one; with another game's nothing is done. Each is S_OK,
-/// where Learn has S_FALSE for the first (native run 51756426351, D1264); that
-/// Windows registers nothing then is inferred.
-pub fn add(gdf: u64, dir: u64, scope: u32, id: &mut Guid) -> u32 {
-    if let Some(g) = find(|_, path, folder| same(path, gdf) && same(folder, dir)) {
-        *id = g.instance;
-        return S_OK;
-    }
-    if *id == Guid::default() {
-        if k::CoCreateGuid(GuestPtr::of(id).addr()) != S_OK {
-            return E_FAIL;
+impl Games {
+    pub fn lock() -> Result<Games, HResult> {
+        static NAME: [u16; 21] = w("minwine.GameUX.Games");
+        const INFINITE: u32 = u32::MAX;
+        const WAIT_FAILED: u32 = u32::MAX;
+        let mutex = k::CreateMutexW(GuestPtr::null(), 0, start_of(&NAME));
+        if mutex.is_null() {
+            return Err(Win32::last().into());
         }
-    } else if by_instance(id).is_some() {
-        return S_OK;
-    }
-    let mut name = [0u16; GUID_UNITS];
-    if k::StringFromGUID2(GuestPtr::of(id).addr(), name.as_mut_ptr() as u64, GUID_UNITS as i32) == 0 {
-        return E_FAIL;
-    }
-    let create = |key: u64, sub: u64| {
-        let mut h = 0u64;
-        match k::RegCreateKeyExW(key, sub, 0, 0, 0, ALL, 0, addr_of(&mut h), 0) {
-            0 => Ok(Key(h)),
-            e => Err(e),
+        if k::WaitForSingleObject(mutex, INFINITE) == WAIT_FAILED {
+            let e = Win32::last();
+            k::CloseHandle(mutex);
+            return Err(e.into());
         }
-    };
-    let games = match create(root(scope), GAMES.as_ptr() as u64) {
-        Ok(key) => key,
-        Err(e) => return from_win32(e),
-    };
-    let r = match create(games.0, name.as_ptr() as u64) {
-        Ok(key) => match put(&key, &GDF_PATH, gdf) {
-            0 => put(&key, &APP_PATH, dir),
-            e => e,
-        },
-        Err(e) => return from_win32(e),
-    };
-    if r != 0 {
-        k::RegDeleteKeyExW(games.0, name.as_ptr() as u64, KEY_WOW64_64KEY, 0);
-        return from_win32(r);
+        Ok(Games(mutex))
     }
-    S_OK
+
+    /// The first game that is `wanted`.
+    fn find(&self, wanted: impl Fn(&Game) -> bool) -> Option<Game> {
+        Scope::ALL.into_iter().find_map(|scope| {
+            let list = scope.root().open(&GAMES, Access::Read).ok()?;
+            list.names().filter_map(|name| Game::read(scope, &list, name)).find(&wanted)
+        })
+    }
+
+    /// The game with this instance ID.
+    pub fn by_instance(&self, instance: &Guid) -> Option<Game> {
+        self.find(|g| g.instance == *instance)
+    }
+
+    /// The game whose definition is in `file`.
+    pub fn by_file(&self, file: GuestPtr<u16>) -> Option<Game> {
+        self.find(|g| same_path(&g.file, file))
+    }
+
+    /// Register the game of `file` in `folder`, and give its instance ID: the one
+    /// it has if it is there already, else `instance`, or a new one for a zero
+    /// `instance`. With another game's nothing is registered. Each is a success,
+    /// where Learn has S_FALSE for the first (native run 51756426351, D1264);
+    /// that Windows registers nothing then is inferred.
+    pub fn add(
+        &self,
+        file: GuestPtr<u16>,
+        folder: GuestPtr<u16>,
+        scope: Scope,
+        instance: Guid,
+    ) -> Result<Guid, HResult> {
+        if let Some(g) = self.find(|g| same_path(&g.file, file) && same_path(&g.folder, folder)) {
+            return Ok(g.instance);
+        }
+        let mut instance = instance;
+        if instance == Guid::default() {
+            if k::CoCreateGuid(GuestPtr::of(&mut instance)) != HResult::S_OK {
+                return Err(HResult::E_FAIL);
+            }
+        } else if self.by_instance(&instance).is_some() {
+            return Ok(instance);
+        }
+        let mut name: Name = [0; _];
+        if k::StringFromGUID2(GuestPtr::of(&mut instance), start_of_mut(&mut name), name.len() as i32) == 0 {
+            return Err(HResult::E_FAIL);
+        }
+        let list = scope.root().create(&GAMES)?;
+        let game = list.create(&name)?;
+        let stored = game.set_string(&GDF_PATH, file).and_then(|()| game.set_string(&APP_PATH, folder));
+        drop(game);
+        if let Err(e) = stored {
+            let _ = list.delete(&name);
+            return Err(e.into());
+        }
+        Ok(instance)
+    }
+
+    /// Forget `game`.
+    pub fn remove(&self, game: &Game) -> Result<(), HResult> {
+        Ok(game.scope.root().open(&GAMES, Access::All)?.delete(&game.name)?)
+    }
 }
 
-/// Forget `game`.
-pub fn remove(game: &Game) -> u32 {
-    let Some(key) = open(game.scope, ALL) else { return from_win32(FILE_NOT_FOUND) };
-    match k::RegDeleteKeyExW(key.0, game.name.as_ptr() as u64, KEY_WOW64_64KEY, 0) {
-        0 => S_OK,
-        e => from_win32(e),
+impl Drop for Games {
+    fn drop(&mut self) {
+        k::ReleaseMutex(self.0);
+        k::CloseHandle(self.0);
     }
-}
-
-/// The folder of the file at `path`, with a NUL.
-pub fn folder_of(path: u64) -> Result<Text, u32> {
-    const BACKSLASH: u16 = b'\\' as u16;
-    let p = guest_common::ptr::wide_str(GuestPtr::new(path));
-    let end = p.iter().enumerate().filter(|&(_, c)| c == BACKSLASH).map(|(i, _)| i).last().unwrap_or(0);
-    let mut t: Text = Vec::new_in(ProcessHeap::new());
-    t.try_reserve_exact(end + 1).map_err(|_| E_OUTOFMEMORY)?;
-    t.extend(p.iter().take(end));
-    t.push(0);
-    Ok(t)
 }

@@ -3,36 +3,133 @@
 //! `write`, `_Osfx`, the manipulator inserters and the numeric inserters
 //! over the classic `num_put` (`crt::iostream`).
 //!
-//! The `sentry` and `_CATCH_IO_END` of the header: we lock the buffer, test
-//! the state and flush the tied stream, and afterwards run `_Osfx` and
-//! unlock. A C++ exception from a program's stream buffer is not caught
-//! here; it leaves through our frames (D169).
+//! The header's `sentry` is [`Sentry`]: the buffer is locked while it lives.
+//! A C++ exception runs no `Drop` of ours, so [`Sentry::finish`] throws only
+//! after it has unlocked the buffer (D1349). One from a program's stream
+//! buffer is not caught here; it leaves through our frames (D169).
 
-use core::mem::offset_of;
+use core::ffi::c_void;
 
 use crt::float::Rounding;
 use crt::iostream::{self, Field, Int, Sink};
 use guest_common::field;
-use guest_common::ptr::{GuestFn, GuestPtr};
-use nt_types::{Ptr, narrow, wide};
 
-use crate::ios::{self, BADBIT, FAILBIT};
-use crate::layout::{IosBase, Ostream, OstreamPart, Slot, vbase, vtordisp};
-use crate::{imports, ptr, streambuf};
+use crate::ios::{BADBIT, BufferGuard, FAILBIT, Failure, GOODBIT};
+use crate::layout::{Elem, Flag, Fpos, IosBase, Obj, Ostream, OstreamPart, PastVbase, Streambuf};
+use crate::ptr::{Function, GuestPtr};
+use crate::streambuf::EOF;
+use crate::{alloc, ptr};
 
-/// Where `basic_ostream`'s own layout puts its virtual base.
-pub const VBASE: u64 = offset_of!(Ostream, ios) as u64;
+/// A manipulator of the stream itself, or of its `ios_base`.
+type Manipulator<T> = extern "C" fn(Obj<T>) -> Obj<T>;
 
-/// Call a manipulator, `T &(*)(T &)`, on the object at `at`.
-pub fn manipulate(f: u64, at: u64) -> u64 {
-    wide(GuestFn::<extern "C" fn(Ptr) -> Ptr>::new(f).call((narrow(at),)))
+impl<E: Elem> Obj<Ostream<E>> {
+    /// `basic_ostream(sb, isstd)`; the `most_derived` class constructs the
+    /// virtual base too.
+    pub fn construct(self, sb: Obj<Streambuf<E>>, isstd: bool, most_derived: bool) {
+        if most_derived {
+            field!(field!(*self, Ostream<E>.part), OstreamPart.vbptr).write(ptr::vb_ostream());
+            Obj::at(field!(*self, Ostream<E>.ios)).construct();
+        }
+        self.construct_noinit();
+        self.ios().init(sb, isstd);
+    }
+
+    /// `basic_ostream(_Uninitialized, bool addit)` for `basic_iostream`.
+    pub fn construct_noinit(self) {
+        self.install(E::ostream_vtbl());
+    }
+
+    /// The destructor, which leaves the virtual base to the most derived
+    /// class.
+    pub fn destroy(self) {
+        self.install(E::ostream_vtbl());
+    }
+
+    /// `sentry(*this)`: lock the buffer, test `good()`, flush the tied
+    /// stream.
+    pub fn sentry(self) -> Sentry<E> {
+        self.try_sentry().unwrap_or_else(|failure| failure.raise())
+    }
+
+    /// [`Self::sentry`]; on a failure of the tied stream nothing is locked.
+    fn try_sentry(self) -> Result<Sentry<E>, Failure> {
+        let ios = self.ios();
+        let buffer = ios.lock();
+        let tied = ios.tie();
+        if ios.base().good() && !tied.is_null() && tied != self {
+            tied.try_flush()?;
+        }
+        Ok(Sentry { os: self, ok: ios.base().good(), _buffer: buffer })
+    }
+
+    /// `flush()`.
+    pub fn flush(self) {
+        self.try_flush().unwrap_or_else(|failure| failure.raise());
+    }
+
+    /// `flush()` for a function that holds a lock: the exception is the
+    /// caller's to raise.
+    pub fn try_flush(self) -> Result<(), Failure> {
+        let Some(sb) = self.ios().rdbuf().some() else { return Ok(()) };
+        let sentry = self.try_sentry()?;
+        if sentry.ok() && sb.pubsync() == -1 {
+            return self.ios().try_setstate(BADBIT);
+        }
+        Ok(())
+    }
+
+    /// `_Osfx()`: `unitbuf` flushes after an insertion. It never throws
+    /// (`noexcept` in the header): a failure is `badbit` and no more, whatever
+    /// `exceptions()` has (D1349).
+    pub fn osfx(self) {
+        let ios = self.ios();
+        if ios.base().good() && ios.base().flags() & iostream::flags::UNITBUF != 0 && ios.rdbuf().pubsync() == -1 {
+            let _ = ios.try_setstate(BADBIT);
+        }
+    }
 }
 
-/// Install basic_ostream's vftable in the virtual base, with its vtordisp.
-fn install(this: u64) {
-    let vb = vbase(this);
-    field!(ios::base(vb), IosBase.vfptr).put(ptr::vt_ostream());
-    vtordisp(vb).write(vb.wrapping_sub(this).wrapping_sub(VBASE) as i32);
+/// The sentry of an output function: the stream's buffer is locked until it
+/// goes, which runs `_Osfx()` first.
+#[must_use = "the buffer is unlocked when this is dropped"]
+pub struct Sentry<E: Elem> {
+    os: Obj<Ostream<E>>,
+    ok: bool,
+    _buffer: BufferGuard<E>,
+}
+
+impl<E: Elem> Sentry<E> {
+    /// Was the stream good, so that there may be output?
+    pub fn ok(&self) -> bool {
+        self.ok
+    }
+
+    /// End the function: `setstate(state)`, then `_Osfx()` and the unlock,
+    /// and only then the exception that the state asks for.
+    pub fn finish(self, state: i32) {
+        let result = self.os.ios().try_setstate(state);
+        drop(self);
+        result.unwrap_or_else(|failure| failure.raise());
+    }
+}
+
+impl<E: Elem> Drop for Sentry<E> {
+    fn drop(&mut self) {
+        self.os.osfx();
+    }
+}
+
+/// The deleting destructor in the vftable: a call gives the `ios_base`, and
+/// the vtordisp before it the object.
+pub fn delete<E: Elem>(ios: Obj<IosBase>, flags: u32) -> Obj<Ostream<E>> {
+    let this = Obj::<Ostream<E>>::of_ios_base(ios);
+    this.destroy();
+    this.ios().destroy();
+    if flags & 1 != 0 {
+        alloc::free(*this);
+    }
+    this
 }
 
 /// The ostream at the start of `this` whose own constructor is done:
@@ -43,75 +140,33 @@ fn install(this: u64) {
         export_name = "??0?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAA@PEAV?$basic_streambuf@DU?$char_traits@D@std@@@1@_N@Z"
     )
 )]
-pub extern "C" fn ctor(this: u64, sb: u64, isstd: u64, most_derived: u32) -> u64 {
-    if most_derived != 0 {
-        let os = GuestPtr::<Ostream>::new(this);
-        field!(field!(os, Ostream.part), OstreamPart.vbptr).put(ptr::vb_ostream());
-        ios::ctor(field!(os, Ostream.ios).addr());
-    }
-    install(this);
-    ios::init(vbase(this), sb, isstd as u8 != 0);
+pub extern "C" fn ctor(
+    this: Obj<Ostream<u8>>,
+    sb: Obj<Streambuf<u8>>,
+    isstd: Flag,
+    most_derived: u32,
+) -> Obj<Ostream<u8>> {
+    this.construct(sb, isstd.get(), most_derived != 0);
     this
 }
 
-/// `basic_ostream(_Uninitialized, bool addit)` for `basic_iostream`.
-pub fn ctor_noinit(this: u64) {
-    install(this);
-}
-
-/// `basic_ostream::~basic_ostream()`: `this` is the virtual base as the
-/// class's own layout places it.
+/// `basic_ostream::~basic_ostream()`.
 #[cfg_attr(not(target_arch = "x86"), unsafe(export_name = "??1?$basic_ostream@DU?$char_traits@D@std@@@std@@UEAA@XZ"))]
-pub extern "C" fn dtor(p: u64) {
-    install(p - VBASE);
+pub extern "C" fn dtor(this: PastVbase<Ostream<u8>>) {
+    this.object().destroy();
 }
 
-/// The virtual-base destructor (`??_D`): `this` is the `basic_ostream`
-/// subobject itself, where [`dtor`] takes the virtual base (the place
-/// [`dtor`] adds [`VBASE`] to). Passing `this` straight to [`dtor`] wrote
-/// the vtable pointers `VBASE` bytes too low and faulted (2026-12-14).
+/// The virtual-base destructor (`??_D`): `this` is the object itself, where
+/// [`dtor`] takes the virtual base; its own destructor, then `basic_ios`'s.
 #[cfg_attr(not(target_arch = "x86"), unsafe(export_name = "??_D?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAXXZ"))]
-pub extern "C" fn vbase_dtor(this: u64) {
-    dtor(this + VBASE);
+pub extern "C" fn vbase_dtor(this: Obj<Ostream<u8>>) {
+    this.destroy();
+    this.ios().destroy();
 }
 
-/// The deleting destructor in the vftable: `this` is the `ios_base`;
-/// the vtordisp before it gives the object.
-pub extern "C" fn os_del(p: u64, flags: u32) -> u64 {
-    let this = p.wrapping_sub(vtordisp(p).read() as i64 as u64) - VBASE;
-    dtor(this + VBASE);
-    ios::dtor(vbase(this));
-    if flags & 1 != 0 {
-        imports::free(this);
-    }
-    this
-}
-
-/// The sentry's construction: lock, test `good()`, flush the tied stream.
-pub fn sentry(os: u64) -> bool {
-    let ios = vbase(os);
-    let sb = ios::rdbuf_of(ios);
-    if sb != 0 {
-        streambuf::lock(sb);
-    }
-    if ios::rdstate(ios) != 0 {
-        return false;
-    }
-    let tied = ios::tie_of(ios);
-    if tied == 0 || tied == os {
-        return true;
-    }
-    flush(tied);
-    ios::rdstate(ios) == 0
-}
-
-/// The sentry's destruction: `_Osfx()`, then unlock.
-pub fn sentry_end(os: u64) {
-    osfx(os);
-    let sb = ios::rdbuf_of(vbase(os));
-    if sb != 0 {
-        streambuf::unlock(sb);
-    }
+/// The deleting destructor in the vftable.
+pub extern "C" fn os_del(ios: Obj<IosBase>, flags: u32) -> Obj<Ostream<u8>> {
+    delete(ios, flags)
 }
 
 /// `basic_ostream& flush()`.
@@ -119,15 +174,8 @@ pub fn sentry_end(os: u64) {
     not(target_arch = "x86"),
     unsafe(export_name = "?flush@?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV12@XZ")
 )]
-pub extern "C" fn flush(this: u64) -> u64 {
-    let ios = vbase(this);
-    let sb = ios::rdbuf_of(ios);
-    if sb != 0 {
-        if sentry(this) && streambuf::pubsync(sb) == -1 {
-            ios::setstate(ios, BADBIT, false);
-        }
-        sentry_end(this);
-    }
+pub extern "C" fn flush(this: Obj<Ostream<u8>>) -> Obj<Ostream<u8>> {
+    this.flush();
     this
 }
 
@@ -136,14 +184,8 @@ pub extern "C" fn flush(this: u64) -> u64 {
     not(target_arch = "x86"),
     unsafe(export_name = "?_Osfx@?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAXXZ")
 )]
-pub extern "C" fn osfx(this: u64) {
-    let ios = vbase(this);
-    if ios::rdstate(ios) == 0
-        && ios::flags_of(ios) & iostream::flags::UNITBUF != 0
-        && streambuf::pubsync(ios::rdbuf_of(ios)) == -1
-    {
-        ios::setstate(ios, BADBIT, false);
-    }
+pub extern "C" fn osfx(this: Obj<Ostream<u8>>) {
+    this.osfx();
 }
 
 /// `basic_ostream& put(char)`.
@@ -151,14 +193,11 @@ pub extern "C" fn osfx(this: u64) {
     not(target_arch = "x86"),
     unsafe(export_name = "?put@?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV12@D@Z")
 )]
-pub extern "C" fn put(this: u64, c: u64) -> u64 {
-    let ios = vbase(this);
-    let mut state = 0;
-    if !sentry(this) || streambuf::sputc(ios::rdbuf_of(ios), c & 0xFF) == streambuf::EOF {
-        state |= BADBIT;
-    }
-    sentry_end(this);
-    ios::setstate(ios, state, false);
+pub extern "C" fn put(this: Obj<Ostream<u8>>, c: u8) -> Obj<Ostream<u8>> {
+    let ios = this.ios();
+    let sentry = this.sentry();
+    let done = sentry.ok() && ios.rdbuf().sputc(c) != EOF;
+    sentry.finish(if done { GOODBIT } else { BADBIT });
     this
 }
 
@@ -167,14 +206,11 @@ pub extern "C" fn put(this: u64, c: u64) -> u64 {
     not(target_arch = "x86"),
     unsafe(export_name = "?write@?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV12@PEBD_J@Z")
 )]
-pub extern "C" fn write(this: u64, s: u64, n: i64) -> u64 {
-    let ios = vbase(this);
-    let mut state = 0;
-    if !sentry(this) || (n > 0 && streambuf::sputn(ios::rdbuf_of(ios), s, n) != n) {
-        state |= BADBIT;
-    }
-    sentry_end(this);
-    ios::setstate(ios, state, false);
+pub extern "C" fn write(this: Obj<Ostream<u8>>, s: GuestPtr<u8>, n: i64) -> Obj<Ostream<u8>> {
+    let ios = this.ios();
+    let sentry = this.sentry();
+    let done = sentry.ok() && (n <= 0 || ios.rdbuf().sputn(s, n) == n);
+    sentry.finish(if done { GOODBIT } else { BADBIT });
     this
 }
 
@@ -183,8 +219,11 @@ pub extern "C" fn write(this: u64, s: u64, n: i64) -> u64 {
     not(target_arch = "x86"),
     unsafe(export_name = "??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@P6AAEAV01@AEAV01@@Z@Z")
 )]
-pub extern "C" fn insert_ostream_manip(this: u64, f: u64) -> u64 {
-    manipulate(f, this)
+pub extern "C" fn insert_ostream_manip(
+    this: Obj<Ostream<u8>>,
+    f: Function<Manipulator<Ostream<u8>>>,
+) -> Obj<Ostream<u8>> {
+    f.call((this,))
 }
 
 /// `operator<<(ios_base& (*)(ios_base&))`.
@@ -192,8 +231,8 @@ pub extern "C" fn insert_ostream_manip(this: u64, f: u64) -> u64 {
     not(target_arch = "x86"),
     unsafe(export_name = "??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@P6AAEAVios_base@1@AEAV21@@Z@Z")
 )]
-pub extern "C" fn insert_ios_base_manip(this: u64, f: u64) -> u64 {
-    manipulate(f, vbase(this));
+pub extern "C" fn insert_ios_base_manip(this: Obj<Ostream<u8>>, f: Function<Manipulator<IosBase>>) -> Obj<Ostream<u8>> {
+    f.call((this.ios().base(),));
     this
 }
 
@@ -211,38 +250,38 @@ pub extern "C" fn insert_ios_base_manip(this: u64, f: u64) -> u64 {
         export_name = "??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@PEAV?$basic_streambuf@DU?$char_traits@D@std@@@1@@Z"
     )
 )]
-pub extern "C" fn insert_streambuf(this: u64, sb: u64) -> u64 {
-    let ios = vbase(this);
-    let mut state = 0;
-    let mut copied = false;
-    if sentry(this) {
-        if sb == 0 {
+pub extern "C" fn insert_streambuf(this: Obj<Ostream<u8>>, sb: Obj<Streambuf<u8>>) -> Obj<Ostream<u8>> {
+    let ios = this.ios();
+    let mut state = GOODBIT;
+    let sentry = this.sentry();
+    if sentry.ok() {
+        if sb.is_null() {
             state |= BADBIT;
         } else {
-            let out = ios::rdbuf_of(ios);
-            let mut c = streambuf::sgetc(sb);
-            while c != streambuf::EOF {
-                if streambuf::sputc(out, c as u64) == streambuf::EOF {
+            let out = ios.rdbuf();
+            let mut copied = false;
+            let mut c = sb.sgetc();
+            while c != EOF {
+                if out.sputc(u8::from_int(c)) == EOF {
                     state |= BADBIT;
                     break;
                 }
                 copied = true;
-                c = streambuf::snextc(sb);
+                c = sb.snextc();
             }
             if !copied {
                 state |= FAILBIT;
             }
         }
     }
-    sentry_end(this);
-    ios::setstate(ios, state, false);
+    sentry.finish(state);
     this
 }
 
 /// The stream buffer as `ostreambuf_iterator` writes to it: `sputc` per
 /// character, and nothing more once one failed.
 struct Out {
-    sb: u64,
+    sb: Obj<Streambuf<u8>>,
     failed: bool,
 }
 
@@ -252,7 +291,7 @@ impl Sink for Out {
             if self.failed {
                 return false;
             }
-            if streambuf::sputc(self.sb, u64::from(c)) == streambuf::EOF {
+            if self.sb.sputc(c) == EOF {
                 self.failed = true;
             }
         }
@@ -264,32 +303,34 @@ enum Num {
     Int(Int),
     Bool(bool),
     Float(f64),
+    Ptr(GuestPtr<c_void>),
 }
 
 /// The numeric inserters: sentry, `num_put::put`, `width(0)`, the state.
-fn insert(this: u64, v: Num) -> u64 {
-    let ios = vbase(this);
-    let mut state = 0;
-    if sentry(this) {
+fn insert(this: Obj<Ostream<u8>>, v: Num) -> Obj<Ostream<u8>> {
+    let ios = this.ios();
+    let mut state = GOODBIT;
+    let sentry = this.sentry();
+    if sentry.ok() {
         let f = Field {
-            flags: ios::flags_of(ios),
-            width: field!(ios::base(ios), IosBase.wide).read(),
-            precision: field!(ios::base(ios), IosBase.prec).read(),
-            fill: ios::fill_of(ios),
+            flags: ios.base().flags(),
+            width: ios.base().width(),
+            precision: ios.base().precision(),
+            fill: ios.fill(),
         };
-        let mut out = Out { sb: ios::rdbuf_of(ios), failed: false };
+        let mut out = Out { sb: ios.rdbuf(), failed: false };
         let ok = match v {
             Num::Int(i) => iostream::put_int(&f, i, &mut out),
             Num::Bool(b) => iostream::put_bool(&f, b, &mut out),
             Num::Float(x) => iostream::put_float(&f, x, Rounding::from_mxcsr(ptr::mxcsr()), &mut out),
+            Num::Ptr(p) => iostream::put_ptr(&f, p.addr(), &mut out),
         };
-        field!(ios::base(ios), IosBase.wide).write(0);
+        ios.base().set_width(0);
         if !ok {
             state |= BADBIT;
         }
     }
-    sentry_end(this);
-    ios::setstate(ios, state, false);
+    sentry.finish(state);
     this
 }
 
@@ -297,8 +338,8 @@ fn insert(this: u64, v: Num) -> u64 {
     not(target_arch = "x86"),
     unsafe(export_name = "??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@_N@Z")
 )]
-pub extern "C" fn insert_bool(this: u64, v: u64) -> u64 {
-    insert(this, Num::Bool(v as u8 != 0))
+pub extern "C" fn insert_bool(this: Obj<Ostream<u8>>, v: Flag) -> Obj<Ostream<u8>> {
+    insert(this, Num::Bool(v.get()))
 }
 
 /// `operator<<(unsigned short)`: as an `unsigned long`.
@@ -306,8 +347,8 @@ pub extern "C" fn insert_bool(this: u64, v: u64) -> u64 {
     not(target_arch = "x86"),
     unsafe(export_name = "??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@G@Z")
 )]
-pub extern "C" fn insert_ushort(this: u64, v: u64) -> u64 {
-    insert(this, Num::Int(Int::ULong(u32::from(v as u16))))
+pub extern "C" fn insert_ushort(this: Obj<Ostream<u8>>, v: u16) -> Obj<Ostream<u8>> {
+    insert(this, Num::Int(Int::ULong(u32::from(v))))
 }
 
 /// `operator<<(int)`: as a `long` (its 32-bit pattern in oct and hex).
@@ -315,7 +356,7 @@ pub extern "C" fn insert_ushort(this: u64, v: u64) -> u64 {
     not(target_arch = "x86"),
     unsafe(export_name = "??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@H@Z")
 )]
-pub extern "C" fn insert_int(this: u64, v: i32) -> u64 {
+pub extern "C" fn insert_int(this: Obj<Ostream<u8>>, v: i32) -> Obj<Ostream<u8>> {
     insert(this, Num::Int(Int::Long(v)))
 }
 
@@ -324,7 +365,7 @@ pub extern "C" fn insert_int(this: u64, v: i32) -> u64 {
     not(target_arch = "x86"),
     unsafe(export_name = "??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@I@Z")
 )]
-pub extern "C" fn insert_uint(this: u64, v: u32) -> u64 {
+pub extern "C" fn insert_uint(this: Obj<Ostream<u8>>, v: u32) -> Obj<Ostream<u8>> {
     insert(this, Num::Int(Int::ULong(v)))
 }
 
@@ -332,7 +373,7 @@ pub extern "C" fn insert_uint(this: u64, v: u32) -> u64 {
     not(target_arch = "x86"),
     unsafe(export_name = "??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@_J@Z")
 )]
-pub extern "C" fn insert_i64(this: u64, v: i64) -> u64 {
+pub extern "C" fn insert_i64(this: Obj<Ostream<u8>>, v: i64) -> Obj<Ostream<u8>> {
     insert(this, Num::Int(Int::Signed(v)))
 }
 
@@ -340,7 +381,7 @@ pub extern "C" fn insert_i64(this: u64, v: i64) -> u64 {
     not(target_arch = "x86"),
     unsafe(export_name = "??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@_K@Z")
 )]
-pub extern "C" fn insert_u64(this: u64, v: u64) -> u64 {
+pub extern "C" fn insert_u64(this: Obj<Ostream<u8>>, v: u64) -> Obj<Ostream<u8>> {
     insert(this, Num::Int(Int::Unsigned(v)))
 }
 
@@ -349,7 +390,7 @@ pub extern "C" fn insert_u64(this: u64, v: u64) -> u64 {
     not(target_arch = "x86"),
     unsafe(export_name = "??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@M@Z")
 )]
-pub extern "C" fn insert_float(this: u64, v: f32) -> u64 {
+pub extern "C" fn insert_float(this: Obj<Ostream<u8>>, v: f32) -> Obj<Ostream<u8>> {
     insert(this, Num::Float(f64::from(v)))
 }
 
@@ -357,7 +398,7 @@ pub extern "C" fn insert_float(this: u64, v: f32) -> u64 {
     not(target_arch = "x86"),
     unsafe(export_name = "??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@N@Z")
 )]
-pub extern "C" fn insert_double(this: u64, v: f64) -> u64 {
+pub extern "C" fn insert_double(this: Obj<Ostream<u8>>, v: f64) -> Obj<Ostream<u8>> {
     insert(this, Num::Float(v))
 }
 
@@ -367,13 +408,10 @@ pub extern "C" fn insert_double(this: u64, v: f64) -> u64 {
     not(target_arch = "x86"),
     unsafe(export_name = "??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@F@Z")
 )]
-pub extern "C" fn insert_short(this: u64, v: u64) -> u64 {
-    let base = ios::flags_of(vbase(this)) & iostream::flags::BASEFIELD;
-    let long = if base == iostream::flags::OCT || base == iostream::flags::HEX {
-        i32::from(v as u16)
-    } else {
-        i32::from(v as u16 as i16)
-    };
+pub extern "C" fn insert_short(this: Obj<Ostream<u8>>, v: i16) -> Obj<Ostream<u8>> {
+    let base = this.ios().base().flags() & iostream::flags::BASEFIELD;
+    let long =
+        if base == iostream::flags::OCT || base == iostream::flags::HEX { i32::from(v as u16) } else { i32::from(v) };
     insert(this, Num::Int(Int::Long(long)))
 }
 
@@ -382,8 +420,8 @@ pub extern "C" fn insert_short(this: u64, v: u64) -> u64 {
     not(target_arch = "x86"),
     unsafe(export_name = "??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@J@Z")
 )]
-pub extern "C" fn insert_long(this: u64, v: u64) -> u64 {
-    insert(this, Num::Int(Int::Long(v as u32 as i32)))
+pub extern "C" fn insert_long(this: Obj<Ostream<u8>>, v: i32) -> Obj<Ostream<u8>> {
+    insert(this, Num::Int(Int::Long(v)))
 }
 
 /// `operator<<(unsigned long)` (D881): 32 bits on Win64.
@@ -391,8 +429,8 @@ pub extern "C" fn insert_long(this: u64, v: u64) -> u64 {
     not(target_arch = "x86"),
     unsafe(export_name = "??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@K@Z")
 )]
-pub extern "C" fn insert_ulong(this: u64, v: u64) -> u64 {
-    insert(this, Num::Int(Int::ULong(v as u32)))
+pub extern "C" fn insert_ulong(this: Obj<Ostream<u8>>, v: u32) -> Obj<Ostream<u8>> {
+    insert(this, Num::Int(Int::ULong(v)))
 }
 
 /// `operator<<(long double)` (D881): Microsoft's `long double` is a
@@ -401,7 +439,7 @@ pub extern "C" fn insert_ulong(this: u64, v: u64) -> u64 {
     not(target_arch = "x86"),
     unsafe(export_name = "??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@O@Z")
 )]
-pub extern "C" fn insert_long_double(this: u64, v: f64) -> u64 {
+pub extern "C" fn insert_long_double(this: Obj<Ostream<u8>>, v: f64) -> Obj<Ostream<u8>> {
     insert(this, Num::Float(v))
 }
 
@@ -418,26 +456,8 @@ const SEEK_CUR: i32 = 1;
     not(target_arch = "x86"),
     unsafe(export_name = "??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@PEBX@Z")
 )]
-pub extern "C" fn insert_ptr(this: u64, p: u64) -> u64 {
-    let ios = vbase(this);
-    let mut state = 0;
-    if sentry(this) {
-        let f = Field {
-            flags: ios::flags_of(ios),
-            width: field!(ios::base(ios), IosBase.wide).read(),
-            precision: field!(ios::base(ios), IosBase.prec).read(),
-            fill: ios::fill_of(ios),
-        };
-        let mut out = Out { sb: ios::rdbuf_of(ios), failed: false };
-        let ok = iostream::put_ptr(&f, p, &mut out);
-        field!(ios::base(ios), IosBase.wide).write(0);
-        if !ok {
-            state |= BADBIT;
-        }
-    }
-    sentry_end(this);
-    ios::setstate(ios, state, false);
-    this
+pub extern "C" fn insert_ptr(this: Obj<Ostream<u8>>, p: GuestPtr<c_void>) -> Obj<Ostream<u8>> {
+    insert(this, Num::Ptr(p))
 }
 
 /// `pos_type tellp()` ([ostream.seeks]): `pubseekoff(0, cur, out)` unless
@@ -446,15 +466,11 @@ pub extern "C" fn insert_ptr(this: u64, p: u64) -> u64 {
     not(target_arch = "x86"),
     unsafe(export_name = "?tellp@?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAA?AV?$fpos@U_Mbstatet@@@2@XZ")
 )]
-pub extern "C" fn tellp(this: u64, ret: u64) -> u64 {
-    let ios = vbase(this);
-    sentry(this);
-    if ios::rdstate(ios) & (BADBIT | FAILBIT) == 0 {
-        streambuf::seekoff_into(ios::rdbuf_of(ios), ret, 0, SEEK_CUR, OUT);
-    } else {
-        streambuf::bad_pos(ret);
-    }
-    sentry_end(this);
+pub extern "C" fn tellp(this: Obj<Ostream<u8>>, ret: GuestPtr<Fpos>) -> GuestPtr<Fpos> {
+    let ios = this.ios();
+    let sentry = this.sentry();
+    ret.write(if ios.base().fail() { Fpos::bad() } else { ios.rdbuf().pubseekoff(0, SEEK_CUR, OUT) });
+    drop(sentry);
     ret
 }
 
@@ -465,14 +481,10 @@ pub extern "C" fn tellp(this: u64, ret: u64) -> u64 {
     not(target_arch = "x86"),
     unsafe(export_name = "?seekp@?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV12@V?$fpos@U_Mbstatet@@@2@@Z")
 )]
-pub extern "C" fn seekp_pos(this: u64, pos: u64) -> u64 {
-    let ios = vbase(this);
-    let mut state = 0;
-    sentry(this);
-    if ios::rdstate(ios) & (BADBIT | FAILBIT) == 0 && streambuf::pubseekpos(ios::rdbuf_of(ios), pos, OUT) == -1 {
-        state |= FAILBIT;
-    }
-    sentry_end(this);
-    ios::setstate(ios, state, false);
+pub extern "C" fn seekp_pos(this: Obj<Ostream<u8>>, pos: GuestPtr<Fpos>) -> Obj<Ostream<u8>> {
+    let ios = this.ios();
+    let sentry = this.sentry();
+    let done = ios.base().fail() || ios.rdbuf().pubseekpos(pos, OUT).offset() != -1;
+    sentry.finish(if done { GOODBIT } else { FAILBIT });
     this
 }

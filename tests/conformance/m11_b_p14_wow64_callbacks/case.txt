@@ -1,0 +1,7 @@
+# M11: m11_b_p14_callbacks built for x86.
+# Self-checking: it must exit 0 (D49).
+exe = m11_b_p14_wow64_callbacks.exe
+since = M11
+oracle = no
+profiles = no-display
+timeout-seconds = 60

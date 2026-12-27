@@ -276,41 +276,15 @@ pub extern "system" fn K32GetProcessMemoryInfo(h: SPtr, counters: Ptr, cb: u32) 
     TRUE
 }
 
-/// The readable bytes from `at`, up to `len`: committed pages whose
-/// protection is neither `PAGE_NOACCESS` nor `PAGE_GUARD`, as
-/// `NtQueryVirtualMemory` reports them.
-fn readable(mut at: u64, len: u64) -> u64 {
-    use nt_types::abi::MemoryBasicInformation;
-    const MEM_COMMIT: u32 = 0x1000;
-    const PAGE_NOACCESS: u32 = 0x01;
-    const PAGE_GUARD: u32 = 0x100;
-    let end = at.saturating_add(len);
-    let start = at;
-    while at < end {
-        let mut mbi = MemoryBasicInformation::default();
-        let size = size_of::<MemoryBasicInformation>() as u64;
-        if imports::NtQueryVirtualMemory(u64::MAX, at, 0, addr_of(&mut mbi), size, 0) != 0
-            || mbi.state != MEM_COMMIT
-            || mbi.protect & (PAGE_NOACCESS | PAGE_GUARD) != 0
-            || mbi.protect == 0
-        {
-            break;
-        }
-        match mbi.base_address.checked_add(mbi.region_size) {
-            Some(next) if next > nt_types::narrow(at) => at = nt_types::wide(next),
-            _ => break,
-        }
-    }
-    at.min(end) - start
-}
-
 /// `BOOL ReadProcessMemory(HANDLE hProcess, LPCVOID lpBaseAddress, LPVOID
 /// lpBuffer, SIZE_T nSize, SIZE_T *lpNumberOfBytesRead)` (D771): the
-/// calling process's memory only (another process's handle is
-/// `ERROR_NOT_SUPPORTED`). A range with a page that cannot be read copies
+/// memory of the calling process or of one it debugs (D1326); any other
+/// process's handle is `ERROR_NOT_SUPPORTED`. A range with a page that cannot be read copies
 /// nothing and is `ERROR_PARTIAL_COPY`, 0 bytes read, for an unmapped
 /// address and across a page's end alike (observed, native run
-/// 48516471360, D778).
+/// 48516471360, D778). A buffer that cannot be written is no fault: it is
+/// `ERROR_PARTIAL_COPY`, with the bytes before its first such page read and
+/// counted (native run 52106714478, D1417).
 #[unsafe(no_mangle)]
 pub extern "system" fn ReadProcessMemory(h: SPtr, base: Ptr, buffer: Ptr, size: Ptr, read: Ptr) -> u32 {
     let h = nt_types::wide_s(h);
@@ -318,23 +292,16 @@ pub extern "system" fn ReadProcessMemory(h: SPtr, base: Ptr, buffer: Ptr, size: 
     let buffer = nt_types::wide(buffer);
     let size = nt_types::wide(size);
     let read = nt_types::wide(read);
-    const ERROR_PARTIAL_COPY: u32 = 299;
     if read != 0 {
         write_ptr(read, 0);
     }
-    if let Err(e) = own(h) {
-        return fail(e);
-    }
-    if readable(base, size) != size {
-        return fail(ERROR_PARTIAL_COPY);
-    }
-    if size > 0 {
-        ptr::copy(buffer, base, size);
-    }
-    if read != 0 {
-        write_ptr(read, size);
-    }
-    TRUE
+    // The memory calls take a handle of another process only (D1326).
+    let h = match own(h) {
+        Ok(()) if granted(h) & PROCESS_VM_READ == 0 => return fail(err::ACCESS_DENIED),
+        Ok(()) => base::CURRENT_PROCESS,
+        Err(_) => h,
+    };
+    base::bool_of(imports::NtReadVirtualMemory(h, base, buffer, size, read))
 }
 
 // ------------------------------------------------------------ M11 (D832)

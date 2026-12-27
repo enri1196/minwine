@@ -2,24 +2,33 @@
 //! through the import libraries guest-build generates from their
 //! `exports.def`.
 //!
-//! Each import gets a safe wrapper of the same name: the arguments are
-//! integers and guest pointers (numbers). On a host `cargo check` there is
+//! Each import gets a safe wrapper of the same name, whose arguments and result
+//! have the types of what they are (D1354). On a host `cargo check` there is
 //! nothing to link, so the wrappers are compiled to a fail-fast there.
 
 guest_common::imports! { "minwine_ntdll", raw_ntdll;
-    fn RtlAllocateHeap(heap: SPtr, flags: u32, size: Ptr) -> u64;
-    fn RtlFreeHeap(heap: SPtr, flags: u32, ptr: Ptr) -> u8;
+    fn RtlAllocateHeap(heap: Ptr, flags: u32, size: Ptr) -> u64;
+    fn RtlFreeHeap(heap: Ptr, flags: u32, ptr: Ptr) -> u8;
 }
 
 guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
-    fn MultiByteToWideChar(cp: u32, flags: u32, src: Ptr, n: i32, dst: Ptr, cap: i32) -> i32;
-    fn WideCharToMultiByte(cp: u32, flags: u32, src: Ptr, n: i32, dst: Ptr, cap: i32, def: Ptr, used: Ptr) -> i32;
+    fn MultiByteToWideChar(
+        cp: u32, flags: u32, src: (guest_common::ptr::GuestPtr<u8>), len: i32,
+        dst: (guest_common::ptr::GuestPtr<u16>), dstlen: i32
+    ) -> i32;
+    fn WideCharToMultiByte(
+        cp: u32, flags: u32, src: (guest_common::ptr::GuestPtr<u16>), len: i32,
+        dst: (guest_common::ptr::GuestPtr<u8>), dstlen: i32, def: (guest_common::ptr::GuestPtr<u8>),
+        used: (guest_common::ptr::GuestPtr<u32>)
+    ) -> i32;
 }
 
 guest_common::imports! { "minwine_user32", raw_user32;
-    fn SendMessageW(hwnd: SPtr, message: u32, wparam: Ptr, lparam: SPtr) -> u64;
-    fn GetFocus() -> u64;
-    fn IsChild(parent: SPtr, hwnd: SPtr) -> u32;
+    fn SendMessageW(
+        hwnd: (crate::handle::Hwnd), msg: u32, wp: (guest_common::message::WParam), lp: (guest_common::message::LParam)
+    ) -> guest_common::message::LResult;
+    fn GetFocus() -> crate::handle::Hwnd;
+    fn IsChild(parent: (crate::handle::Hwnd), hwnd: (crate::handle::Hwnd)) -> u32;
 }
 
 // imm32.dll's ProcessHeap, SecretHeap and HeapBlock over ntdll's heap

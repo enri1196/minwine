@@ -1,7 +1,7 @@
 use super::*;
 extern crate std;
 
-struct Sse2;
+pub(super) struct Sse2;
 impl Operations for Sse2 {
     fn sqrt(&self, f: Format, bits: u64, rounding: Rounding) -> Outcome {
         let mode = match rounding {

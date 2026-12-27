@@ -1,0 +1,10 @@
+# M11, D1324: m11_b_p17_urls_learn in a 32-bit process, over the i686
+# shlwapi.dll (tests/guest-progs/m11_b_p17_wow64_urls_learn.c).
+# Native evidence: run 51923981536 (docs/m11-evidence/base-api-waves/r1/probes/
+# m11_wow64_waves_text_probe-stdout.txt).
+# Self-checking: it must exit 0 (D49).
+exe = m11_b_p17_wow64_urls_learn.exe
+since = M11
+oracle = no
+profiles = no-display
+timeout-seconds = 60

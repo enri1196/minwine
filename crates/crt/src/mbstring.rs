@@ -201,6 +201,39 @@ pub const MBC_LEAD: i32 = 1;
 pub const MBC_TRAIL: i32 = 2;
 pub const MBC_ILLEGAL: i32 = -1;
 
+/// The byte of `_mbcasemap` for `unit`, the other case of one of single-byte
+/// page `cp`'s letters, where the page lacks it: a letter near it, else `?`.
+/// The table gives run 51923981536's checksums of the maps of 437 and 28591,
+/// which no other choice among the likely bytes does.
+pub fn best_fit(cp: u32, unit: u16) -> u8 {
+    match (cp, unit) {
+        // A capital without its accent.
+        (437 | 28591, 0x178) => b'Y',
+        (437, 0xc0..=0xc2) => b'A',
+        (437, 0xc8 | 0xca | 0xcb) => b'E',
+        (437, 0xcc..=0xcf) => b'I',
+        (437, 0xd2..=0xd4) => b'O',
+        (437, 0xd9..=0xdb) => b'U',
+        // A capital that only has its small letter in the page: U+0191 and
+        // Alpha, Delta, Epsilon, Pi, Tau. The small gamma, theta and omega
+        // have no byte near them.
+        (437, 0x191) => 0x9f,
+        (1252, 0x191) => 0x83,
+        (437, 0x391) => 0xe0,
+        (437, 0x394) => 0xeb,
+        (437, 0x395) => 0xee,
+        (437, 0x3a0) => 0xe3,
+        (437, 0x3a4) => 0xe7,
+        _ => b'?',
+    }
+}
+
+/// A lowercase letter of the single-byte pages without an uppercase one: it
+/// is its own other case in `_mbcasemap`.
+pub fn caseless_lower(unit: u16) -> bool {
+    matches!(unit, 0xaa | 0xb5 | 0xba | 0xdf | 0x207f)
+}
+
 /// A multibyte code page as the `_mbs*`, `_mbc*` and `_ismb*` functions
 /// read it: `_setmbcp`'s page of a CRT state, or a `_locale_t`'s code page.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

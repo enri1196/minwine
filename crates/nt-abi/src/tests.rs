@@ -2,6 +2,10 @@
 //! (plan §6: null, huge length, buffer past the mapping, wrapping address,
 //! misalignment, wrong argc, unknown numbers).
 
+mod base;
+mod debug;
+mod token;
+
 use super::*;
 use guest_mem::{VecMemory, field};
 use nt_types::abi::{AnsiString, BuffPtr, IoStatusBlock as Iosb, ObjectAttributes as Oa};
@@ -246,6 +250,7 @@ fn create_file_copies_object_attributes() {
             share_access: 1,
             disposition: 1,
             options: 0x60,
+            ea: Vec::new(),
         })
     );
     // NtOpenFile is FILE_OPEN with no attributes.
@@ -273,11 +278,21 @@ fn create_file_malicious_arguments() {
     assert_eq!(d(create_call(OUT, u64::MAX - 8, IOSB), &m), Err(NtStatus::ACCESS_VIOLATION));
     // Null IO_STATUS_BLOCK.
     assert_eq!(d(create_call(OUT, OA, 0), &m), Err(NtStatus::ACCESS_VIOLATION));
-    // Extended attributes.
-    let mut c = create_call(OUT, OA, IOSB);
-    c.args[9] = BUF;
-    c.args[10] = 4;
-    assert_eq!(d(c, &m), Err(NtStatus::NOT_SUPPORTED));
+    // Extended attributes (D1301): misaligned, unmapped, and longer than any
+    // list; an address without a length, or a length without one, gives none.
+    let ea = |at: u64, length: u64| {
+        let mut c = create_call(OUT, OA, IOSB);
+        c.args[9] = at;
+        c.args[10] = length;
+        d(c, &m).map(|r| match r {
+            NtRequest::CreateFile(cf) => cf.ea.len(),
+            other => panic!("{other:?}"),
+        })
+    };
+    assert_eq!(ea(BUF + 2, 4), Err(NtStatus::DATATYPE_MISALIGNMENT));
+    assert_eq!(ea(0xdead_0000, 4), Err(NtStatus::ACCESS_VIOLATION));
+    assert_eq!(ea(BUF, u32::MAX.into()), Err(NtStatus::EA_TOO_LARGE));
+    assert_eq!([ea(BUF, 4), ea(BUF, 0), ea(0, 4)], [Ok(4), Ok(0), Ok(0)]);
     // Unmapped allocation size.
     let mut c = create_call(OUT, OA, IOSB);
     c.args[4] = 8;
@@ -1506,8 +1521,9 @@ mod create_process {
         bad(&runtime(4, 0xdead_0000), NtStatus::ACCESS_VIOLATION);
         bad(&runtime(4, u64::MAX - 1), NtStatus::ACCESS_VIOLATION);
         bad(&runtime(cp::MAX_RUNTIME_DATA, STR), NtStatus::ACCESS_VIOLATION);
-        // The job list (D1110), and its reserved word.
-        bad(&w32(field!(blk(), R.reserved2), 1), NtStatus::INVALID_PARAMETER);
+        // A debug object without its flag (D1326).
+        bad(&w32(field!(blk(), R.debug_object), 4), NtStatus::INVALID_PARAMETER);
+        // The job list (D1110).
         let jobs = |count: u32, list: u64| {
             move |m: &VecMemory| {
                 m.write_pod(field!(blk(), R.flags), &cp::FLAG_JOB_LIST).unwrap();

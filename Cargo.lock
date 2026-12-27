@@ -118,6 +118,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f2032f911046de80f0a198e0901378627c33f59ea0ac00e363d481118bd70a53"
 
 [[package]]
+name = "automation"
+version = "0.0.1"
+dependencies = [
+ "com",
+ "nt-types",
+]
+
+[[package]]
 name = "aws-lc-rs"
 version = "1.19.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -741,6 +749,10 @@ checksum = "f0d7a944e61df464668c5f51f56cc667396a8821434273112948ea0b66e405d7"
 dependencies = [
  "hybrid-array",
 ]
+
+[[package]]
+name = "dde"
+version = "0.0.1"
 
 [[package]]
 name = "der"
@@ -1525,6 +1537,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "metafile"
+version = "0.0.1"
+
+[[package]]
 name = "mfcore"
 version = "0.0.1"
 
@@ -1723,6 +1739,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "12f40cff3dde1b6087cc5d5f5d4d65712f34016a03ed60e9c08dcc392736b5b7"
 dependencies = [
  "asn1-rs",
+]
+
+[[package]]
+name = "ole-core"
+version = "0.0.1"
+dependencies = [
+ "com",
+ "metafile",
+ "msi-package",
+ "nt-types",
+ "rtl",
 ]
 
 [[package]]
@@ -2113,9 +2140,12 @@ name = "rtl"
 version = "0.0.1"
 dependencies = [
  "md-5",
+ "md4",
  "nt-types",
  "pe-core",
+ "sha1",
  "unicode-normalization",
+ "unicode-script",
 ]
 
 [[package]]
@@ -2136,6 +2166,7 @@ dependencies = [
  "nt-layer",
  "nt-types",
  "pe",
+ "pe-core",
  "platform",
  "rtl",
  "sys",
@@ -3185,6 +3216,7 @@ dependencies = [
  "serde",
  "toml",
  "unicode-normalization",
+ "unicode-script",
  "xmlparser",
 ]
 

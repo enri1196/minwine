@@ -175,6 +175,30 @@ pub fn write(
     Some(p)
 }
 
+/// The structure `made` with `template`'s settings, for
+/// `RtlCreateProcessParametersWithTemplate`: the standard handles, the window
+/// placement and the debug flags, which a block's [`Inputs`] do not have.
+pub fn with_settings(made: RtlUserProcessParameters, template: &RtlUserProcessParameters) -> RtlUserProcessParameters {
+    let t = template;
+    RtlUserProcessParameters {
+        flags: made.flags | t.flags & !NORMALIZED,
+        debug_flags: t.debug_flags,
+        standard_input: t.standard_input,
+        standard_output: t.standard_output,
+        standard_error: t.standard_error,
+        starting_x: t.starting_x,
+        starting_y: t.starting_y,
+        count_x: t.count_x,
+        count_y: t.count_y,
+        count_chars_x: t.count_chars_x,
+        count_chars_y: t.count_chars_y,
+        fill_attribute: t.fill_attribute,
+        window_flags: t.window_flags,
+        show_window_flags: t.show_window_flags,
+        ..made
+    }
+}
+
 /// `RtlNormalizeProcessParams` on a block at `base`: each non-NULL string
 /// buffer, an offset, becomes `base` plus it, and the flag is set. A block
 /// already normalized is left as it is. `Environment` is not changed.
@@ -323,5 +347,28 @@ mod tests {
         let mut wrote = false;
         let none = write(&Inputs { image_path_name: text(&big), ..Inputs::default() }, 0, true, |_, _| wrote = true);
         assert_eq!((none, wrote), (None, false), "nothing is written without a layout");
+    }
+
+    #[test]
+    fn a_templates_settings_stay_and_its_strings_do_not() {
+        let made = RtlUserProcessParameters { flags: NORMALIZED, length: 7, console_flags: 1, ..Default::default() };
+        let template = RtlUserProcessParameters {
+            flags: 0x4000,
+            length: 9,
+            console_flags: 2,
+            starting_x: 3,
+            show_window_flags: 5,
+            standard_error: 0x40,
+            environment: 0x1000,
+            ..Default::default()
+        };
+        let p = with_settings(made, &template);
+        assert_eq!((p.flags, p.length, p.console_flags), (0x4001, 7, 1));
+        assert_eq!((p.starting_x, p.show_window_flags, p.standard_error, p.environment), (3, 5, 0x40, 0));
+        let offsets = with_settings(
+            RtlUserProcessParameters::default(),
+            &RtlUserProcessParameters { flags: 0x4001, ..Default::default() },
+        );
+        assert_eq!(offsets.flags, 0x4000, "a block with offsets does not say it is normalized");
     }
 }

@@ -62,6 +62,8 @@ fn the_peb32_carries_the_version_and_the_image() {
     assert_eq!((rd32(&b, 0xA4), rd32(&b, 0xA8)), (layout::OS_MAJOR, layout::OS_MINOR));
     assert_eq!(rd16(&b, 0xAC), layout::OS_BUILD as u16);
     assert_eq!((rd32(&b, 0xB4), rd32(&b, 0xB8), rd32(&b, 0xBC)), (3, 6, 0));
+    // SessionId.
+    assert_eq!(rd32(&b, 0x1D4), 1);
     // No heap, Ldr or debugger.
     assert_eq!((b[2], rd32(&b, 0x0C), rd32(&b, 0x18)), (0, 0, 0));
 }

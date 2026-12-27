@@ -381,13 +381,20 @@ pub extern "system" fn HeapValidate(h: SPtr, flags: u32, p: Ptr) -> u32 {
     imports::RtlValidateHeap(h, flags, p) as u32
 }
 
-/// `SIZE_T HeapCompact(HANDLE hHeap, DWORD dwFlags)`: nothing is coalesced
-/// (D48), so there is no largest free block to report.
+/// `SIZE_T HeapCompact(HANDLE hHeap, DWORD dwFlags)`: the size of the largest
+/// committed free block; nothing is coalesced (D48). A success leaves the last
+/// error (D1416). 0 is a heap without one, with `ERROR_SUCCESS`, or a failure
+/// (Learn): then `h` is no heap, and the error says so (which error is
+/// inferred: Windows raises an exception for NULL).
 #[unsafe(no_mangle)]
-pub extern "system" fn HeapCompact(_h: SPtr, _flags: u32) -> u64 {
-    let _h = nt_types::wide_s(_h);
-    base::set_error(err::SUCCESS);
-    0
+pub extern "system" fn HeapCompact(h: SPtr, flags: u32) -> u64 {
+    let h = nt_types::wide_s(h);
+    let largest = imports::RtlCompactHeap(h, flags);
+    if largest == 0 {
+        let failed = imports::RtlValidateHeap(h, 0, 0) == 0;
+        base::set_error(if failed { err::INVALID_HANDLE } else { err::SUCCESS });
+    }
+    largest
 }
 
 /// `BOOL HeapLock(HANDLE hHeap)`
@@ -512,17 +519,21 @@ pub extern "system" fn HeapSetInformation(h: SPtr, class: u32, info: Ptr, len: P
 // ------------------------------------------------------------ Local, Global
 
 /// `LMEM_MOVEABLE`, `LMEM_ZEROINIT`, `LMEM_MODIFY`, `LMEM_INVALID_HANDLE`,
-/// `LMEM_LOCKCOUNT`.
+/// `LMEM_LOCKCOUNT`, `LMEM_DISCARDED`, `LMEM_DISCARDABLE`,
+/// `GMEM_DISCARDABLE`.
 const LMEM_MOVEABLE: u32 = 0x2;
 const LMEM_ZEROINIT: u32 = 0x40;
 const LMEM_MODIFY: u32 = 0x80;
 const LMEM_INVALID_HANDLE: u32 = 0x8000;
 const LMEM_LOCKCOUNT: u32 = 0xFF;
+const LMEM_DISCARDED: u32 = 0x4000;
+const LMEM_DISCARDABLE: u32 = 0xF00;
+const GMEM_DISCARDABLE: u32 = 0x100;
 
 nt_types::abi_struct! {
     #[layout(size = 16, no_padding)]
     /// A moveable block is a process-heap block with this prefix: the magic,
-    /// then the lock count. Its handle (and address) is just after it. Fixed
+    /// then the lock count and what it is. Its handle (and address) is just after it. Fixed
     /// blocks are plain process-heap blocks, as on Windows. The prefix is part
     /// of a block a program can see (`HeapSize`, a heap walk: D688 rule 3) and
     /// `classify` finds it by address, so it stays an in-heap layout reached
@@ -531,8 +542,9 @@ nt_types::abi_struct! {
     struct MoveablePrefix {
         magic: u64 = 0,
         locks: u32 = 8,
-        /// Zero, written with `locks` as one 8-byte word was.
-        _pad: u32 = 12,
+        /// `LMEM_DISCARDED` for a block of no bytes (it has one, a zero, so
+        /// that no other block starts at its handle), and `GMEM_DISCARDABLE`.
+        state: u32 = 12,
     }
 }
 
@@ -583,15 +595,38 @@ fn lock_count(block: u64) -> u32 {
     field!(prefix(block), MoveablePrefix.locks).read()
 }
 
+fn is_discarded(block: u64) -> bool {
+    field!(prefix(block), MoveablePrefix.state).read() & LMEM_DISCARDED != 0
+}
+
+/// Say that the block has no bytes, or that it has some.
+fn set_discarded(block: u64, discarded: bool) {
+    let state = field!(prefix(block), MoveablePrefix.state);
+    let other = state.read() & !LMEM_DISCARDED;
+    if discarded {
+        GuestPtr::<u8>::new(block + PREFIX).write(0);
+    }
+    state.write(other | if discarded { LMEM_DISCARDED } else { 0 });
+}
+
 // The blocks kernelbase itself hands out to be freed with `LocalFree`
 // (`LocalBlock`, D682 item 1).
 guest_common::local_mem!(local_alloc, local_realloc, local_free);
 
+/// The heap block for `size` bytes (at least one) and the prefix's `extra`;
+/// `None` if no `SIZE_T` holds the sum.
+fn block_bytes(size: u64, extra: u64) -> Option<u64> {
+    size.max(1).checked_add(extra).filter(|&n| n <= usize::MAX as u64)
+}
+
+/// A moveable block of no bytes is a discarded one (Learn; native run r2): its
+/// size is 0 and it cannot be locked. A fixed one is a block of no bytes.
 fn local_alloc(flags: u32, size: u64) -> u64 {
     let zero = if flags & LMEM_ZEROINIT != 0 { HEAP_ZERO_MEMORY } else { 0 };
     let moveable = flags & LMEM_MOVEABLE != 0;
     let extra = if moveable { PREFIX } else { 0 };
-    let p = imports::RtlAllocateHeap(base::process_heap(), zero, size.max(1).saturating_add(extra));
+    let bytes = if moveable { block_bytes(size, extra) } else { Some(size) };
+    let p = bytes.map_or(0, |n| imports::RtlAllocateHeap(base::process_heap(), zero, n));
     if p == 0 {
         base::set_error(err::NOT_ENOUGH_MEMORY);
         return 0;
@@ -600,7 +635,10 @@ fn local_alloc(flags: u32, size: u64) -> u64 {
         let m = prefix(p);
         field!(m, MoveablePrefix.magic).write(MOVEABLE_MAGIC);
         field!(m, MoveablePrefix.locks).write(0);
-        field!(m, MoveablePrefix._pad).write(0);
+        field!(m, MoveablePrefix.state).write(flags & GMEM_DISCARDABLE);
+        if size == 0 {
+            set_discarded(p, true);
+        }
     }
     p + extra
 }
@@ -624,6 +662,21 @@ fn local_free(h: u64) -> u64 {
 fn local_realloc(h: u64, size: u64, flags: u32) -> u64 {
     let Some(l) = local_of(h) else { return 0 };
     if flags & LMEM_MODIFY != 0 {
+        if let Local::Moveable(b) = l {
+            let state = field!(prefix(b), MoveablePrefix.state);
+            state.write(state.read() & !GMEM_DISCARDABLE | flags & GMEM_DISCARDABLE);
+        }
+        return h;
+    }
+    // GlobalDiscard and LocalDiscard: the handle stays (Learn).
+    if let Local::Moveable(b) = l
+        && size == 0
+        && flags & LMEM_MOVEABLE != 0
+        && lock_count(b) == 0
+    {
+        // That the memory stays when it cannot be given back does no harm.
+        imports::RtlReAllocateHeap(base::process_heap(), HEAP_REALLOC_IN_PLACE_ONLY, b, PREFIX + 1);
+        set_discarded(b, true);
         return h;
     }
     let zero = if flags & LMEM_ZEROINIT != 0 { HEAP_ZERO_MEMORY } else { 0 };
@@ -633,10 +686,13 @@ fn local_realloc(h: u64, size: u64, flags: u32) -> u64 {
         Local::Moveable(b) => (b, PREFIX, lock_count(b) != 0 && flags & LMEM_MOVEABLE == 0),
     };
     let f = zero | if in_place { HEAP_REALLOC_IN_PLACE_ONLY } else { 0 };
-    let p = imports::RtlReAllocateHeap(base::process_heap(), f, block, size.max(1).saturating_add(extra));
+    let p = block_bytes(size, extra).map_or(0, |n| imports::RtlReAllocateHeap(base::process_heap(), f, block, n));
     if p == 0 {
         base::set_error(err::NOT_ENOUGH_MEMORY);
         return 0;
+    }
+    if extra != 0 {
+        set_discarded(p, false);
     }
     p + extra
 }
@@ -644,6 +700,7 @@ fn local_realloc(h: u64, size: u64, flags: u32) -> u64 {
 fn local_size(h: u64) -> u64 {
     match local_of(h) {
         Some(Local::Fixed(p)) => heap_size(p).unwrap_or(0),
+        Some(Local::Moveable(b)) if is_discarded(b) => 0,
         Some(Local::Moveable(b)) => heap_size(b).map_or(0, |n| n - PREFIX),
         None => 0,
     }
@@ -652,6 +709,10 @@ fn local_size(h: u64) -> u64 {
 fn local_lock(h: u64) -> u64 {
     match local_of(h) {
         Some(Local::Fixed(p)) => p,
+        Some(Local::Moveable(b)) if is_discarded(b) => {
+            base::set_error(err::DISCARDED);
+            0
+        }
         Some(Local::Moveable(b)) => {
             let n = lock_count(b);
             if n < LMEM_LOCKCOUNT {
@@ -681,10 +742,15 @@ fn local_unlock(h: u64) -> u32 {
     }
 }
 
-fn local_flags(h: u64) -> u32 {
+/// The lock count, and what the block is: `discardable` for one that may be
+/// discarded.
+fn local_flags(h: u64, discardable: u32) -> u32 {
     match classify(h) {
         Some(Local::Fixed(_)) => 0,
-        Some(Local::Moveable(b)) => lock_count(b),
+        Some(Local::Moveable(b)) => {
+            let state = field!(prefix(b), MoveablePrefix.state).read();
+            lock_count(b) | state & LMEM_DISCARDED | if state & GMEM_DISCARDABLE != 0 { discardable } else { 0 }
+        }
         None => {
             base::set_error(err::INVALID_HANDLE);
             LMEM_INVALID_HANDLE
@@ -693,11 +759,14 @@ fn local_flags(h: u64) -> u32 {
 }
 
 macro_rules! local_family {
-    ($alloc:ident, $free:ident, $realloc:ident, $size:ident, $lock:ident, $unlock:ident, $flags:ident, $handle:ident) => {
-        /// `HLOCAL LocalAlloc(UINT uFlags, SIZE_T uBytes)` (and the `Global` twin)
+    ($alloc:ident, $free:ident, $realloc:ident, $size:ident, $lock:ident, $unlock:ident, $flags:ident, $handle:ident,
+     $discardable:ident, $least:literal) => {
+        /// `HLOCAL LocalAlloc(UINT uFlags, SIZE_T uBytes)` (and the `Global`
+        /// twin, whose fixed blocks have at least one byte: native run r2)
         #[unsafe(no_mangle)]
         pub extern "system" fn $alloc(flags: u32, size: Ptr) -> u64 {
-            local_alloc(flags, nt_types::wide(size))
+            let least = if flags & LMEM_MOVEABLE != 0 { 0 } else { $least };
+            local_alloc(flags, nt_types::wide(size).max(least))
         }
         /// `HLOCAL LocalFree(HLOCAL hMem)`: NULL on success.
         #[unsafe(no_mangle)]
@@ -724,11 +793,11 @@ macro_rules! local_family {
         pub extern "system" fn $unlock(h: Ptr) -> u32 {
             local_unlock(nt_types::wide(h))
         }
-        /// `UINT LocalFlags(HLOCAL hMem)`: the lock count; nothing is ever
-        /// discarded.
+        /// `UINT LocalFlags(HLOCAL hMem)`: the lock count, and whether the
+        /// block is discarded or may be. Only a program discards one.
         #[unsafe(no_mangle)]
         pub extern "system" fn $flags(h: Ptr) -> u32 {
-            local_flags(nt_types::wide(h))
+            local_flags(nt_types::wide(h), $discardable)
         }
         /// `HLOCAL LocalHandle(LPCVOID pMem)`: the address is the handle.
         #[unsafe(no_mangle)]
@@ -739,8 +808,30 @@ macro_rules! local_family {
     };
 }
 
-local_family!(LocalAlloc, LocalFree, LocalReAlloc, LocalSize, LocalLock, LocalUnlock, LocalFlags, LocalHandle);
-local_family!(GlobalAlloc, GlobalFree, GlobalReAlloc, GlobalSize, GlobalLock, GlobalUnlock, GlobalFlags, GlobalHandle);
+local_family!(
+    LocalAlloc,
+    LocalFree,
+    LocalReAlloc,
+    LocalSize,
+    LocalLock,
+    LocalUnlock,
+    LocalFlags,
+    LocalHandle,
+    LMEM_DISCARDABLE,
+    0
+);
+local_family!(
+    GlobalAlloc,
+    GlobalFree,
+    GlobalReAlloc,
+    GlobalSize,
+    GlobalLock,
+    GlobalUnlock,
+    GlobalFlags,
+    GlobalHandle,
+    GMEM_DISCARDABLE,
+    1
+);
 
 /// `SIZE_T LocalCompact(UINT uMinFree)`: obsolete; as if all were free.
 #[unsafe(no_mangle)]

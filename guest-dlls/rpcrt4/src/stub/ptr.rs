@@ -15,14 +15,24 @@
 //!   dispatch function, D967).
 
 use guest_common::field;
-pub(crate) use guest_common::ptr::*;
 use nt_types::abi::ExceptionRecord;
 
 use super::abi::*;
 use crate::imports;
+use crate::ptr::{GuestPtr, GuestSlice, Pod};
 
-// The impls below: each type is `#[repr(C)]` with only integer and
-// byte-array fields, every padding byte of its C layout spelled as a `_pad`
+// SAFETY: a `#[repr(transparent)]` pointer-sized integer: no padding, and any
+// bits are a value.
+unsafe impl Pod for DispatchRoutine {}
+// SAFETY: as above.
+unsafe impl Pod for ManagerRoutine {}
+// SAFETY: as above.
+unsafe impl Pod for Allocate {}
+// SAFETY: as above.
+unsafe impl Pod for Free {}
+
+// The impls below: each type is `#[repr(C)]` with only integer, pointer-sized,
+// and byte-array fields, every padding byte of its C layout spelled as a `_pad`
 // field (abi.rs asserts the sizes and offsets).
 
 // SAFETY: as above, no padding, and every bit pattern of each field is a
@@ -165,10 +175,9 @@ const CONTINUE_SEARCH: u32 = 1;
 /// The handler of `minwine_rpc_invoke`'s frame: any exception unwinds to
 /// the frame, which returns its code.
 #[cfg_attr(not(windows), allow(dead_code))] // named by the assembly, which is Windows-only
-extern "system" fn guard_handler(record: u64, frame: u64, context: u64, _dc: u64) -> u32 {
-    let r = GuestPtr::<ExceptionRecord>::new(record);
-    let code = field!(r, ExceptionRecord.exception_code).read();
-    let flags = field!(r, ExceptionRecord.exception_flags).read();
+extern "system" fn guard_handler(record: GuestPtr<ExceptionRecord>, frame: u64, context: u64, _dc: u64) -> u32 {
+    let code = field!(record, ExceptionRecord.exception_code).read();
+    let flags = field!(record, ExceptionRecord.exception_flags).read();
     if flags & (EXCEPTION_UNWINDING | EXCEPTION_EXIT_UNWIND) != 0 {
         return CONTINUE_SEARCH;
     }
@@ -177,17 +186,18 @@ extern "system" fn guard_handler(record: u64, frame: u64, context: u64, _dc: u64
     CONTINUE_SEARCH
 }
 
-/// Call `routine` with the `count` 8-byte arguments at `args`; `Err` with
-/// the exception code if the call raised one.
-pub fn invoke(routine: u64, args: u64, count: u64) -> Result<Invoked, u32> {
+/// Call the code at `routine` with the slots `args` as its arguments; `Err`
+/// with the exception code if the call raised one. The types of abi.rs call
+/// it: each knows its arguments.
+pub fn invoke(routine: u64, args: GuestSlice<u64>) -> Result<Invoked, u32> {
     let mut out = Invoked::default();
-    // SAFETY: `minwine_rpc_invoke` copies `count` slots from `args` onto
+    // SAFETY: `minwine_rpc_invoke` copies the slots `args` onto
     // its own stack, calls `routine` with the Win64 convention, restores
     // every register the convention keeps, and writes only `out`, which
     // lives across the call; an exception in the routine unwinds to its
     // frame through `guard_handler`. The routine and the argument area are
     // the program's, called under the guest-pointer contract (D14), as
     // Windows' runtime calls a stub.
-    let faulted = unsafe { minwine_rpc_invoke(routine, args, count, &mut out) };
+    let faulted = unsafe { minwine_rpc_invoke(routine, args.ptr().addr(), args.len() as u64, &mut out) };
     if faulted != 0 { Err(out.code) } else { Ok(out) }
 }

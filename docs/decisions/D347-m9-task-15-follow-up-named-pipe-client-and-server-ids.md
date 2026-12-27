@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-17
 - **Milestone:** M9
-- **Amended by:** D1121
+- **Amended by:** D1121, D1301
 - **Superseded by:** —
 
 **Decision.** kernel32 exports `GetNamedPipeClientProcessId`,

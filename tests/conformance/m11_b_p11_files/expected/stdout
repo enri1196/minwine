@@ -1,0 +1,49 @@
+header 108
+type and size: ok
+signature: ok
+bounds 10 20 39 34
+frame left: ok
+frame top: ok
+device: ok
+millimetres: ok
+bytes: ok
+description 19, handles 1, palette 0, OpenGL 0
+size 19, wide 19 1, narrow 19 minwine, Two lines
+frame 100 200 5100 4200, no description 0
+the header's first part: ok
+and no more than that: ok
+a metafile on disk: ok
+read again: ok
+copied: ok
+copied to memory: ok
+the copy read: ok
+deleted handles leave the file: ok
+Windows metafiles 38 38 38 38 38
+the same bytes: ok
+the same bytes: ok
+the same bytes: ok
+the same bytes: ok
+type 1, header 9, version 300, size 19, objects 0, largest 7
+deleted: ok
+deleted: ok
+deleted: ok
+deleted: ok
+deleted: ok
+removed: ok
+removed: ok
+removed: ok
+removed: ok
+DeleteEnhMetaFile(NULL) != 0 = 0 (error 6)
+GetEnhMetaFileW(L"p11-none.emf") != NULL = 0 (error 2)
+GetMetaFileW(L"p11-none.wmf") != NULL = 0 (error 2)
+CreateMetaFileW(L"p11-none\\a.wmf") != NULL = 0 (error 3)
+CloseEnhMetaFile(NULL) != NULL = 0 (error 6)
+CloseMetaFile(NULL) != NULL = 0 (error 6)
+DeleteEnhMetaFile(m) = 1
+DeleteEnhMetaFile(m) != 0 = 0 (error 6)
+GetEnhMetaFileBits(m, 0, NULL) = 0 (error 6)
+CloseEnhMetaFile(dc) != NULL = 0 (error 6)
+w != NULL = 1
+DeleteEnhMetaFile((HENHMETAFILE)w) != 0 = 0 (error 6)
+DeleteMetaFile(w) = 1
+path 0, curve 0, mode 0

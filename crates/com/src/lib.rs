@@ -11,6 +11,7 @@
 //! - [`apartment`]: where a threading model puts an object;
 //! - [`wait`]: `CoWaitForMultipleHandles`' argument and result rules;
 //! - [`bstr`]: the BSTR block's layout;
+//! - [`decimal`]: DECIMAL arithmetic;
 //! - [`variant`]: `VariantChangeType`'s scalar conversions, number text in
 //!   and out;
 //! - [`propvariant`]: which VARTYPEs `PropVariantClear` takes and what it
@@ -20,6 +21,7 @@
 
 pub mod apartment;
 pub mod bstr;
+pub mod decimal;
 pub mod guid;
 pub mod hr;
 pub mod objref;
@@ -27,5 +29,7 @@ pub mod propvariant;
 pub mod variant;
 pub mod wait;
 
+#[cfg(test)]
+mod decimal_tests;
 #[cfg(test)]
 mod tests;

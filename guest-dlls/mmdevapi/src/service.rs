@@ -8,45 +8,50 @@
 
 use core::mem::offset_of;
 use core::sync::atomic::{AtomicU64, Ordering};
-use nt_types::Ptr;
 
+use guest_common::com::{
+    IAudioCaptureClient, IAudioClock, IAudioClock2, IAudioRenderClient, IAudioStreamVolume, IUnknown,
+};
 use guest_common::field;
 use nt_types::abi::IAudioRenderClientVtbl;
 use wasapi::client::Service;
 use wasapi::guid::{
-    IID_IAUDIOCAPTURECLIENT, IID_IAUDIOCLOCK, IID_IAUDIOCLOCK2, IID_IAUDIORENDERCLIENT, IID_IAUDIOSTREAMVOLUME,
+    Guid, IID_IAUDIOCAPTURECLIENT, IID_IAUDIOCLOCK, IID_IAUDIOCLOCK2, IID_IAUDIORENDERCLIENT, IID_IAUDIOSTREAMVOLUME,
     IID_IUNKNOWN,
 };
 use wasapi::hr;
 
-use crate::base::{self, read_guid};
+use crate::base;
+use crate::client::AudioClient;
 use crate::imports::HeapBlock;
-use crate::ptr::{self, GuestPtr, write_ptr, write_u32};
+use crate::ptr::{self, GuestPtr};
 use crate::{client, f};
 
-nt_types::abi_struct! {
-    // Before: `SECOND` 8, `REFS` 16, `KIND` 20, `CLIENT` 24 and `SIZE` 32.
-    #[layout(size = 32, no_padding)]
-    /// A service: a zeroed 32-byte process-heap block whose address the
-    /// program holds as its interface pointer, and plus 8 as the clock's
-    /// IAudioClock2 (the head, in this order: [`object`] finds the service
-    /// at `this - 8`). The program may hold it, so it is reached only
-    /// through `GuestPtr` projections; `refs` changes only atomically,
-    /// through its field's address.
-    #[repr(C)]
-    pub struct ClientService {
-        /// The service's vtable (its interface pointer).
-        pub vtbl: u64 = 0,
-        /// IAudioClock2's vtable (the clock's second pointer; written for
-        /// every kind, as before).
-        pub vt_clock2: u64 = 8,
-        pub refs: u32 = 16,
-        /// What it is: [`RENDER`], [`CLOCK`], [`VOLUME`] or [`CAPTURE`].
-        pub kind: u32 = 20,
-        /// The client, one reference held.
-        pub client: u64 = 24,
-    }
+/// A service: a zeroed 32-byte process-heap block whose address the
+/// program holds as its interface pointer, and plus 8 as the clock's
+/// IAudioClock2 (the head, in this order: [`object`] finds the service
+/// at `this - 8`). The program may hold it, so it is reached only
+/// through `GuestPtr` projections; `refs` changes only atomically,
+/// through its field's address, and the rest is set before the program has it.
+#[repr(C)]
+pub struct ClientService {
+    /// The service's vtable (its interface pointer).
+    pub vtbl: u64,
+    /// IAudioClock2's vtable (the clock's second pointer; written for
+    /// every kind, as before).
+    pub vt_clock2: u64,
+    pub refs: u32,
+    /// What it is: [`RENDER`], [`CLOCK`], [`VOLUME`] or [`CAPTURE`].
+    pub kind: u32,
+    /// The client, one reference held.
+    pub client: GuestPtr<AudioClient>,
+    /// Keeps the block's size, from when the pointer took 8 bytes.
+    #[cfg(target_arch = "x86")]
+    pub _pad: u32,
 }
+
+/// The program can see the block's size (D688 rule 3).
+const _: () = assert!(size_of::<ClientService>() == 32);
 
 /// The IAudioClock2 pointer's offset in the head.
 const SECOND: u64 = offset_of!(ClientService, vt_clock2) as u64;
@@ -62,19 +67,14 @@ static VT_CLOCK2: AtomicU64 = AtomicU64::new(0);
 static VT_VOLUME: AtomicU64 = AtomicU64::new(0);
 static VT_CAPTURE: AtomicU64 = AtomicU64::new(0);
 
-/// Service `o`'s fields.
-fn at(o: u64) -> GuestPtr<ClientService> {
-    GuestPtr::new(o)
-}
-
 /// The reference count's address, for its atomic updates.
-fn refs(o: u64) -> u64 {
-    field!(at(o), ClientService.refs).addr()
+fn refs(o: GuestPtr<ClientService>) -> u64 {
+    field!(o, ClientService.refs).addr()
 }
 
 /// A new service object of client `c` into `out`, holding a reference on
 /// it.
-pub fn create(what: Service, c: u64, out: u64) -> u32 {
+pub fn create(what: Service, c: GuestPtr<AudioClient>, out: GuestPtr<GuestPtr<IUnknown>>) -> u32 {
     let (kind, vt) = match what {
         Service::Render => (RENDER, &VT_RENDER),
         Service::Clock => (CLOCK, &VT_CLOCK),
@@ -86,20 +86,20 @@ pub fn create(what: Service, c: u64, out: u64) -> u32 {
     let Some(object) = HeapBlock::new_zeroed(size_of::<ClientService>() as u64) else {
         return hr::E_OUTOFMEMORY;
     };
-    let o = at(object.addr());
+    let o = GuestPtr::<ClientService>::new(object.addr());
     field!(o, ClientService.vtbl).write(vt.load(Ordering::Acquire));
     field!(o, ClientService.vt_clock2).write(VT_CLOCK2.load(Ordering::Acquire));
     field!(o, ClientService.refs).write(1);
     field!(o, ClientService.kind).write(kind);
-    client::add_ref(nt_types::narrow(c));
+    client::add_ref(c);
     field!(o, ClientService.client).write(c);
-    write_ptr(out, base::counted(object));
+    out.write(base::counted(object));
     hr::S_OK
 }
 
 /// One more reference on `o`, unless its last one went (count 0): never
 /// revives a service on its way out.
-pub fn try_add_ref(o: u64) -> bool {
+pub fn try_add_ref(o: GuestPtr<ClientService>) -> bool {
     loop {
         let n = ptr::load_u32(refs(o));
         if n == 0 {
@@ -111,62 +111,65 @@ pub fn try_add_ref(o: u64) -> bool {
     }
 }
 
-/// The object an interface pointer belongs to (the clock's second
-/// interface is 8 bytes in).
-fn object(this: u64) -> u64 {
-    if GuestPtr::<u64>::new(this).read() == VT_CLOCK2.load(Ordering::Acquire) { this - SECOND } else { this }
+/// The service that `this`, any of its interface pointers, belongs to (the
+/// clock's second interface is 8 bytes in).
+fn object<I>(this: GuestPtr<I>) -> GuestPtr<ClientService> {
+    if this.cast::<u64>().read() == VT_CLOCK2.load(Ordering::Acquire) {
+        GuestPtr::new(this.addr() - SECOND)
+    } else {
+        this.cast()
+    }
 }
 
-fn client_of(this: u64) -> u64 {
-    field!(at(object(this)), ClientService.client).read()
+fn client_of<I>(this: GuestPtr<I>) -> GuestPtr<AudioClient> {
+    field!(object(this), ClientService.client).read()
 }
 
-extern "system" fn query_interface(this: Ptr, iid: Ptr, out: Ptr) -> u32 {
-    let this = nt_types::wide(this);
-    let iid = nt_types::wide(iid);
-    let out = nt_types::wide(out);
-    if out == 0 {
+extern "system" fn query_interface(
+    this: GuestPtr<IUnknown>,
+    iid: GuestPtr<Guid>,
+    out: GuestPtr<GuestPtr<IUnknown>>,
+) -> u32 {
+    if out.is_null() {
         return hr::E_POINTER;
     }
-    if iid == 0 {
-        write_ptr(out, 0);
+    if iid.is_null() {
+        out.write(GuestPtr::null());
         return hr::E_POINTER;
     }
     let o = object(this);
-    let g = read_guid(iid);
-    let p = match (field!(at(o), ClientService.kind).read(), g) {
-        (_, x) if x == IID_IUNKNOWN => o,
-        (RENDER, x) if x == IID_IAUDIORENDERCLIENT => o,
-        (CLOCK, x) if x == IID_IAUDIOCLOCK => o,
-        (CLOCK, x) if x == IID_IAUDIOCLOCK2 => field!(at(o), ClientService.vt_clock2).addr(),
-        (VOLUME, x) if x == IID_IAUDIOSTREAMVOLUME => o,
-        (CAPTURE, x) if x == IID_IAUDIOCAPTURECLIENT => o,
+    let g = iid.read();
+    let p = match (field!(o, ClientService.kind).read(), g) {
+        (_, x) if x == IID_IUNKNOWN => o.cast(),
+        (RENDER, x) if x == IID_IAUDIORENDERCLIENT => o.cast(),
+        (CLOCK, x) if x == IID_IAUDIOCLOCK => o.cast(),
+        (CLOCK, x) if x == IID_IAUDIOCLOCK2 => field!(o, ClientService.vt_clock2).cast(),
+        (VOLUME, x) if x == IID_IAUDIOSTREAMVOLUME => o.cast(),
+        (CAPTURE, x) if x == IID_IAUDIOCAPTURECLIENT => o.cast(),
         _ => {
-            write_ptr(out, 0);
+            out.write(GuestPtr::null());
             return hr::E_NOINTERFACE;
         }
     };
     ptr::fetch_add_u32(refs(o), 1);
-    write_ptr(out, p);
+    out.write(p);
     hr::S_OK
 }
 
-extern "system" fn add_ref(this: Ptr) -> u32 {
-    let this = nt_types::wide(this);
+extern "system" fn add_ref(this: GuestPtr<IUnknown>) -> u32 {
     ptr::fetch_add_u32(refs(object(this)), 1).wrapping_add(1)
 }
 
-extern "system" fn release(this: Ptr) -> u32 {
-    let this = nt_types::wide(this);
+extern "system" fn release(this: GuestPtr<IUnknown>) -> u32 {
     let o = object(this);
     let n = ptr::fetch_add_u32(refs(o), u32::MAX).wrapping_sub(1);
     if n == 0 {
-        let c = field!(at(o), ClientService.client).read();
-        if matches!(field!(at(o), ClientService.kind).read(), RENDER | CAPTURE | CLOCK) {
+        let c = field!(o, ClientService.client).read();
+        if matches!(field!(o, ClientService.kind).read(), RENDER | CAPTURE | CLOCK) {
             client::kept_service_gone(c, o);
         }
         base::free_object(o);
-        client::release(nt_types::narrow(c));
+        client::release(c);
     }
     n
 }
@@ -174,106 +177,83 @@ extern "system" fn release(this: Ptr) -> u32 {
 // ------------------------------------------------------------ IAudioRenderClient (D485)
 
 /// `HRESULT GetBuffer(UINT32, BYTE **)`.
-extern "system" fn get_buffer(this: Ptr, frames: u32, out: Ptr) -> u32 {
-    let this = nt_types::wide(this);
-    let out = nt_types::wide(out);
+extern "system" fn get_buffer(this: GuestPtr<IAudioRenderClient>, frames: u32, out: GuestPtr<GuestPtr<u8>>) -> u32 {
     client::get_buffer(client_of(this), frames, out)
 }
 
 /// `HRESULT ReleaseBuffer(UINT32, DWORD)`.
-extern "system" fn release_buffer(this: Ptr, frames: u32, flags: u32) -> u32 {
-    let this = nt_types::wide(this);
+extern "system" fn release_buffer(this: GuestPtr<IAudioRenderClient>, frames: u32, flags: u32) -> u32 {
     client::release_buffer(client_of(this), frames, flags)
 }
 
 // ------------------------------------------------------------ IAudioCaptureClient (D488)
 
 /// `HRESULT GetBuffer(BYTE **, UINT32 *, DWORD *, UINT64 *, UINT64 *)`.
-extern "system" fn capture_get_buffer(this: Ptr, data: Ptr, frames: Ptr, flags: Ptr, position: Ptr, qpc: Ptr) -> u32 {
-    let this = nt_types::wide(this);
-    let data = nt_types::wide(data);
-    let frames = nt_types::wide(frames);
-    let flags = nt_types::wide(flags);
-    let position = nt_types::wide(position);
-    let qpc = nt_types::wide(qpc);
+extern "system" fn capture_get_buffer(
+    this: GuestPtr<IAudioCaptureClient>,
+    data: GuestPtr<GuestPtr<u8>>,
+    frames: GuestPtr<u32>,
+    flags: GuestPtr<u32>,
+    position: GuestPtr<u64>,
+    qpc: GuestPtr<u64>,
+) -> u32 {
     client::capture_get_buffer(client_of(this), data, frames, flags, position, qpc)
 }
 
 /// `HRESULT ReleaseBuffer(UINT32)`.
-extern "system" fn capture_release_buffer(this: Ptr, frames: u32) -> u32 {
-    let this = nt_types::wide(this);
+extern "system" fn capture_release_buffer(this: GuestPtr<IAudioCaptureClient>, frames: u32) -> u32 {
     client::capture_release_buffer(client_of(this), frames)
 }
 
 /// `HRESULT GetNextPacketSize(UINT32 *)`.
-extern "system" fn get_next_packet_size(this: Ptr, out: Ptr) -> u32 {
-    let this = nt_types::wide(this);
-    let out = nt_types::wide(out);
+extern "system" fn get_next_packet_size(this: GuestPtr<IAudioCaptureClient>, out: GuestPtr<u32>) -> u32 {
     client::next_packet_size(client_of(this), out)
 }
 
 // ------------------------------------------------------------ IAudioClock, IAudioClock2 (D486 item 3)
 
-extern "system" fn get_frequency(this: Ptr, out: Ptr) -> u32 {
-    let this = nt_types::wide(this);
-    let out = nt_types::wide(out);
+extern "system" fn get_frequency(this: GuestPtr<IAudioClock>, out: GuestPtr<u64>) -> u32 {
     client::clock_frequency(client_of(this), out)
 }
 
-extern "system" fn get_position(this: Ptr, out: Ptr, qpc: Ptr) -> u32 {
-    let this = nt_types::wide(this);
-    let out = nt_types::wide(out);
-    let qpc = nt_types::wide(qpc);
+extern "system" fn get_position(this: GuestPtr<IAudioClock>, out: GuestPtr<u64>, qpc: GuestPtr<u64>) -> u32 {
     client::clock_position(client_of(this), out, qpc)
 }
 
 /// "reserved for future use"; Windows writes 1,
 /// `AUDIOCLOCK_CHARACTERISTIC_FIXED_FREQ` (D517: native run r4
 /// `clock-characteristics 1`), and the frequency is fixed here too.
-extern "system" fn get_characteristics(_this: Ptr, out: Ptr) -> u32 {
-    let out = nt_types::wide(out);
-    if out == 0 {
+extern "system" fn get_characteristics(_this: GuestPtr<IAudioClock>, out: GuestPtr<u32>) -> u32 {
+    if out.is_null() {
         return hr::E_POINTER;
     }
-    write_u32(out, 1);
+    out.write(1);
     hr::S_OK
 }
 
-extern "system" fn get_device_position(this: Ptr, out: Ptr, qpc: Ptr) -> u32 {
-    let this = nt_types::wide(this);
-    let out = nt_types::wide(out);
-    let qpc = nt_types::wide(qpc);
+extern "system" fn get_device_position(this: GuestPtr<IAudioClock2>, out: GuestPtr<u64>, qpc: GuestPtr<u64>) -> u32 {
     client::device_position(client_of(this), out, qpc)
 }
 
 // ------------------------------------------------------------ IAudioStreamVolume (D486 item 4)
 
-extern "system" fn get_channel_count(this: Ptr, out: Ptr) -> u32 {
-    let this = nt_types::wide(this);
-    let out = nt_types::wide(out);
+extern "system" fn get_channel_count(this: GuestPtr<IAudioStreamVolume>, out: GuestPtr<u32>) -> u32 {
     client::channel_count(client_of(this), out)
 }
 
-extern "system" fn set_channel_volume(this: Ptr, i: u32, level: f32) -> u32 {
-    let this = nt_types::wide(this);
+extern "system" fn set_channel_volume(this: GuestPtr<IAudioStreamVolume>, i: u32, level: f32) -> u32 {
     client::set_channel_volume(client_of(this), i, level)
 }
 
-extern "system" fn get_channel_volume(this: Ptr, i: u32, out: Ptr) -> u32 {
-    let this = nt_types::wide(this);
-    let out = nt_types::wide(out);
+extern "system" fn get_channel_volume(this: GuestPtr<IAudioStreamVolume>, i: u32, out: GuestPtr<f32>) -> u32 {
     client::channel_volume(client_of(this), i, out)
 }
 
-extern "system" fn set_all_volumes(this: Ptr, count: u32, levels: Ptr) -> u32 {
-    let this = nt_types::wide(this);
-    let levels = nt_types::wide(levels);
+extern "system" fn set_all_volumes(this: GuestPtr<IAudioStreamVolume>, count: u32, levels: GuestPtr<f32>) -> u32 {
     client::set_all_volumes(client_of(this), count, levels)
 }
 
-extern "system" fn get_all_volumes(this: Ptr, count: u32, out: Ptr) -> u32 {
-    let this = nt_types::wide(this);
-    let out = nt_types::wide(out);
+extern "system" fn get_all_volumes(this: GuestPtr<IAudioStreamVolume>, count: u32, out: GuestPtr<f32>) -> u32 {
     client::all_volumes(client_of(this), count, out)
 }
 

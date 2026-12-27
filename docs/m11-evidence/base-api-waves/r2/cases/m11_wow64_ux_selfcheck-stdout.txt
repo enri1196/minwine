@@ -1,0 +1,41 @@
+windows: yes
+child window: ok
+parent background whole: S_OK, erase then printclient(PRF_CLIENT): ok
+parent background whole: erased: ok
+parent background whole: markers at the child's place: ok
+parent background whole: the parent painted the child's DC: ok
+parent background: the DC's origin and clip restored: ok
+parent background clipped: S_OK, erase then printclient: ok
+parent background clipped: inside drawn: ok
+parent background clipped: outside untouched: ok
+parent background, erase paints nothing: the child's pixels stay: ok
+parent background inner rect: S_OK, erase then printclient: ok
+parent background inner rect: marker at the child's place: ok
+parent background inner rect: erased inside: ok
+parent background inner rect: untouched outside: ok
+corner child window: ok
+parent background beyond the parent's origin: drawn: ok
+parent background beyond the parent's origin, clipped: ok
+parent background, no parent: S_OK, nothing sent: ok
+animation zero duration: a buffer, from NULL, to a DC: FAIL
+animation top-down DIB: a buffer: FAIL
+animation inner rect: a buffer: FAIL
+animation before the origin: a buffer: FAIL
+animation excluded rect: a buffer: FAIL
+animation blended: a buffer: FAIL
+animation 200 ms: a buffer with a to DC: FAIL
+render with no animation: FALSE: ok
+stop all animations: S_OK: FAIL
+open class 0: NULL, E_PROP_ID_UNSUPPORTED: FAIL
+open class 1: NULL, E_PROP_ID_UNSUPPORTED: FAIL
+open class 2: NULL, E_PROP_ID_UNSUPPORTED: FAIL
+bad theme close: FAIL
+bad theme draw background: ok
+bad theme draw text ex: ok
+bad theme content rect: ok
+bad theme color: ok
+bad theme font: ok
+bad theme part size: ok
+bad theme transition: ok
+set theme empty names: S_OK, WM_THEMECHANGED: ok
+ux selfcheck: fail

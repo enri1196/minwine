@@ -1,0 +1,31 @@
+make: ok
+fill: ok
+made: ok
+one failure: whole old or new state: FAIL
+one failure: goes on afterwards: FAIL
+all fail from there: whole old or new state: FAIL
+all fail from there: goes on afterwards: FAIL
+shared, one failure: whole old or new state: FAIL
+shared, one failure: goes on afterwards: ok
+full: old state kept: ok
+convert-full: FAIL (00030200, not 80030070)
+convert-full-kept: FAIL
+convert-transacted: ok
+not-yet-converted: FAIL
+never-converted: FAIL
+claimed-size: ok
+claimed-size-of-another: ok
+open-first: ok
+open-second: ok
+first-commits: ok
+second-commits-over-it: ok
+first-not-current: ok
+nothing-lost: ok
+reads-the-last: ok
+second-kept: ok
+first-writes-anyway: ok
+snapshot: ok
+reopen: ok
+first-kept: ok
+shared: ok
+priority: ok

@@ -1,0 +1,15 @@
+# M11, D1281, D1282, D1284 (tests/guest-progs/m11_b_p08_tree.c):
+# the source of inherited entries and access lists set over trees of files
+# and keys, by Learn's contracts; what links in a tree lead to stays as it is,
+# also when a link takes a container's place during the call.
+# "observe" lines are inferred rules, for a native run to settle.
+# Self-checking, no goldens: it must exit 0 (D49).
+# Corrected by native run 51923981536 (docs/m11-evidence/base-api-waves/r1, D1401).
+# Corrected by native run 52106714478 (docs/m11-evidence/base-api-waves/r2, D1417).
+# Not confirmed: what follows "null-dacl", where Windows ended the
+# program with heap corruption.
+exe = m11_b_p08_tree.exe
+since = M11
+oracle = no
+profiles = no-display
+timeout-seconds = 60

@@ -1,0 +1,94 @@
+search: 0 APP;.;WIN\system32;WIN\system;WIN;C:\one;;C:\two
+exe: 0 APP;.;WIN\system32;WIN\system;WIN;C:\one;;C:\two
+exe, no current: 0 APP;WIN\system32;WIN\system;WIN;C:\one;;C:\two
+exe, a directory: 0 APP;.;WIN\system32;WIN\system;WIN;C:\one;;C:\two
+-- as it starts
+0: 0 APP;WIN\system32;WIN\system;WIN;.;C:\one
+2: 0 l
+8: 0 C:\dir;WIN\system32;WIN\system;WIN;.;C:\one
+10: 0 l
+100: 0 C:\dir
+200: 0 APP
+400: 0 l
+800: 0 WIN\system32
+1000: 0 APP;WIN\system32
+900: 0 C:\dir;WIN\system32
+1100: 0 C:\dir;APP;WIN\system32
+a bare name, 100: c000000d
+a bare name, 8: 0 APP;WIN\system32;WIN\system;WIN;.;C:\one
+a name without \, 8: 0 APP;WIN\system32;WIN\system;WIN;.;C:\one
+add: 0
+add a relative one: c000000d
+-- with a directory added
+0: 0 APP;WIN\system32;WIN\system;WIN;.;C:\one
+2: 0 l
+8: 0 C:\dir;WIN\system32;WIN\system;WIN;.;C:\one
+10: 0 l
+100: 0 C:\dir
+200: 0 APP
+400: 0 WIN\system32
+800: 0 WIN\system32
+1000: 0 APP;WIN\system32;WIN\system32
+900: 0 C:\dir;WIN\system32
+1100: 0 C:\dir;APP;WIN\system32;WIN\system32
+-- and a DLL directory
+0: 0 APP;C:\dlls;WIN\system32;WIN\system;WIN;C:\one
+2: 0 l
+8: 0 C:\dir;C:\dlls;WIN\system32;WIN\system;WIN;C:\one
+10: 0 l
+100: 0 C:\dir
+200: 0 APP
+400: 0 WIN\system32;C:\dlls
+800: 0 WIN\system32
+1000: 0 APP;WIN\system32;C:\dlls;WIN\system32
+900: 0 C:\dir;WIN\system32
+1100: 0 C:\dir;APP;WIN\system32;C:\dlls;WIN\system32
+remove: 0
+-- without one again
+0: 0 APP;WIN\system32;WIN\system;WIN;.;C:\one
+2: 0 l
+8: 0 C:\dir;WIN\system32;WIN\system;WIN;.;C:\one
+10: 0 l
+100: 0 C:\dir
+200: 0 APP
+400: 0 l
+800: 0 WIN\system32
+1000: 0 APP;WIN\system32
+900: 0 C:\dir;WIN\system32
+1100: 0 C:\dir;APP;WIN\system32
+default 0: c000000d
+default 100: c000000d
+default a00: 0
+-- with default directories
+0: 0 APP;WIN\system32
+2: 0 l
+8: 0 C:\dir;APP;WIN\system32
+10: 0 l
+100: 0 C:\dir
+200: 0 APP
+400: 0 l
+800: 0 WIN\system32
+1000: 0 APP;WIN\system32
+900: 0 C:\dir;WIN\system32
+1100: 0 C:\dir;APP;WIN\system32
+mode 0: c000000d
+mode 2: c000000d
+mode 8000: c000000d
+mode 10000: 0
+mode 1: 0
+search, safe: 0 APP;WIN\system32;WIN\system;WIN;.;C:\one
+mode 8001: 0
+mode 8001 again: 0
+mode 1: c0000022
+mode 10000: c0000022
+kernel32.dll + - in 100 bytes: 44, part kernel32.dll
+kernel32 + .dll in 100 bytes: 44, part kernel32.dll
+kernel32 + - in 100 bytes: none
+kernel32. + dll in 100 bytes: none
+none.dll + - in 100 bytes: none
+kernel32.dll + - in 0 bytes: needs 46
+kernel32.dll + - in 44 bytes: needs 46
+kernel32.dll + - in 46 bytes: 44, part kernel32.dll
+system32\kernel32.dll + - in 100 bytes: 44, part kernel32.dll
+c:\windows\system32\kernel32 + .dll in 100 bytes: none
+a full name: 1

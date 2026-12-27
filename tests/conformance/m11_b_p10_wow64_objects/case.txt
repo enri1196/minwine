@@ -1,0 +1,5 @@
+# M11, D1310: m11_b_p10_objects built for x86.
+exe = m11_b_p10_wow64_objects.exe
+since = M11
+profiles = no-display
+timeout-seconds = 60

@@ -25,7 +25,7 @@ use nt_types::sync::{OBJ_OPENIF, keyed_event as ke};
 use nt_types::{Handle, NtStatus};
 
 use crate::sync::{SyncBackend, SyncObject};
-use crate::waits::{Named, WaitOp, new_entry, object_name};
+use crate::waits::{Named, Use, WaitOp, new_entry, object_name};
 use crate::{CallCtx, NtLayer, Object};
 
 /// A keyed event, as handles see it.
@@ -71,7 +71,7 @@ pub(crate) fn create(
 ) -> Result<NtReply, NtStatus> {
     let attributes = object.map_or(0, |o| o.attributes);
     let name = match object {
-        Some(o) => object_name(b, o)?,
+        Some(o) => object_name(b, o, Use::Create)?,
         None => None,
     };
     let granted = ke::MAPPING.map(access);
@@ -132,7 +132,7 @@ pub(crate) fn open(
         let handle = b.handles.insert_entry(new_entry(Object::KeyedEvent(k), granted, object.attributes))?;
         return Ok(NtReply::Handle { status: NtStatus::SUCCESS, handle, handle_out, extra: Vec::new() });
     }
-    let name = object_name(b, object)?.ok_or(NtStatus::OBJECT_PATH_SYNTAX_BAD)?;
+    let name = object_name(b, object, Use::Open)?.ok_or(NtStatus::OBJECT_PATH_SYNTAX_BAD)?;
     let found =
         b.names.find(&name, object.attributes & OBJ_CASE_INSENSITIVE != 0).ok_or(NtStatus::OBJECT_NAME_NOT_FOUND)?;
     let Named::KeyedEvent(k) = found else { return Err(NtStatus::OBJECT_TYPE_MISMATCH) };

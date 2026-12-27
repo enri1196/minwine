@@ -1,0 +1,8 @@
+# M11, D1310: m11_b_p10_fonts built for x86.
+exe = m11_b_p10_wow64_fonts.exe
+input = minwine-test.ttf minwine-test.ttf
+input = minwine-pair.ttc minwine-pair.ttc
+input = minwine-kern.ttf minwine-kern.ttf
+since = M11
+profiles = no-display
+timeout-seconds = 60

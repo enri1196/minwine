@@ -1,9 +1,12 @@
-The Unicode data and the RFC 3454 tables in minwine (D1116)
+The Unicode data and the RFC 3454 tables in minwine (D1116, D1279)
 
 ntdll.dll holds tables that Unicode normalization and internationalized
 domain names need (RtlNormalizeString, RtlIdnToAscii and their relatives, and
 the kernel32 functions over them). `cargo xtask unicode-tables` writes them
-into crates/rtl/src/unicode_data.rs from two sources.
+into crates/rtl/src/unicode_data.rs from the first two sources below.
+kernelbase.dll holds the table of characters' scripts that GetStringScripts
+and IsNLSDefinedString need, which the same command writes into
+crates/rtl/src/script_data.rs from the third.
 
 1. Decompositions, compositions and combining classes
    Author:   Unicode, Inc.
@@ -29,6 +32,17 @@ into crates/rtl/src/unicode_data.rs from two sources.
    Licence:  the RFC's copyright statement, RFC3454-COPYRIGHT.txt beside this
              file
              (SHA-256 475ba3686069755d12800946f4b1e426d711e4573ad86813d5f03ce038c2e1da).
+
+3. Scripts of characters
+   Author:   Unicode, Inc.
+   Data:     Unicode Character Database 18.0.0, Scripts.txt and the script
+             codes, https://www.unicode.org/Public/18.0.0/ucd/
+   Through:  the Rust crate unicode-script 0.5.9 (MIT OR Apache-2.0),
+             https://crates.io/crates/unicode-script
+             crate SHA-256 aa04c955db05429d464c74d495c1ee677e1866e783a4c3747f9c0cef7756cabf
+             The crate runs in the generator and in tests. None of its code is
+             in these tables' DLLs.
+   Licence:  Unicode License v3, LICENSE-UNICODE beside this file.
 
 RFC 3454 is defined on Unicode 3.2 and the normalization data is Unicode 18.
 Nameprep's own tables treat what Unicode 3.2 did not have as unassigned.

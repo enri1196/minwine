@@ -4,14 +4,26 @@
 //! exception policies.
 #![no_std]
 #![allow(non_snake_case)]
+
+extern crate alloc;
+guest_common::explicit_allocators_only!();
+
 mod accel;
+mod broadcast;
+mod caption;
 mod clipboard;
 mod combo;
 mod controls;
 mod cursor;
+mod dde;
+mod ddeconv;
+mod ddeml;
+mod desktop;
 mod devnotify;
 mod dialog;
+mod dirlist;
 mod display_config;
+mod dpihost;
 mod draw;
 mod drawstate;
 mod edit;
@@ -19,30 +31,40 @@ mod focus;
 mod geometry;
 mod hooks;
 mod iconfile;
+mod iconinfo;
 mod idle;
 mod imports;
 mod inject;
 mod keyboard;
+mod layered;
 mod listbox;
+mod mask;
 mod mdi;
 mod menu;
+mod meta;
 mod mouse;
 mod msgbox;
+mod pointer;
 mod proc;
 mod props;
 mod ptr;
+mod query;
 mod rawinput;
 mod rect;
 mod scroll;
+mod settings;
 mod shape;
 mod shutdown;
 mod state;
 mod station;
+mod surface;
+mod tabbed;
 mod text;
+mod winevents;
 
 use guest_common::field;
 use imports::{self as k, HeapBlock};
-use nt_types::{Ptr, SPtr};
+use nt_types::{Ptr, SPtr, winevent as we};
 use nt_types::{
     RawCall, Sysno,
     abi::{CbtCreateWnd, CreateStructW, MinMaxInfo, Msg, PaintStruct, Rect, WndClassExW, WndClassW},
@@ -53,6 +75,9 @@ use ptr::{GuestPtr, GuestSlice};
 
 /// One bridge call: the value and the Win32 error (0 for none).
 fn call_e(operation: u32, args: &[u64]) -> (u64, u32) {
+    if let Some(r) = meta::call(operation, args) {
+        return r;
+    }
     let mut request = op::WindowCall::default();
     request.args[..args.len()].copy_from_slice(args);
     let mut result = op::WindowResult::default();
@@ -111,6 +136,11 @@ fn serve(r: &Record) -> Receipt {
             let res = if r.hwnd == 0 {
                 // A hook call addressed to this thread (M9 Task 46, D442).
                 hooks::serve(message, r.wparam)
+            } else if message == nt_types::window::private::DDE {
+                // From another process (P13, D1316).
+                dde::arrived(r.hwnd, r.wparam, r.lparam)
+            } else if message == nt_types::window::private::WIN_EVENT {
+                winevents::arrived(r.hwnd, r.wparam, r.lparam)
             } else if message >= nt_types::window::private::FIRST {
                 in_window_context_unless(same_dpi(r), r.hwnd, || {
                     geometry::serve_private(r.hwnd, message, r.wparam, r.lparam)
@@ -347,7 +377,7 @@ fn create(cs: u64) -> u64 {
         let moved = geometry() != before;
         let after = field!(cbt, CbtCreateWnd.hwnd_insert_after).read();
         if moved || after != 0 {
-            call(op::CREATE_GEOMETRY, &[hwnd, 3, cs, nt_types::wide(after), u64::from(moved)]);
+            call(op::CREATE_GEOMETRY, &[hwnd, 3, cs, nt_types::wide_s(after), u64::from(moved)]);
         }
     }
     // WM_GETMINMAXINFO before WM_NCCREATE, for overlapped and sizing
@@ -409,10 +439,17 @@ fn create(cs: u64) -> u64 {
     if field!(at, CreateStructW.style).read() as u32 & WS_CHILD != 0 {
         parent_notify(h, 0x01);
     }
+    winevents::window(we::event::CREATE, h, we::shell::WINDOW_CREATED);
     // WS_MAXIMIZE or WS_MINIMIZE, then WS_VISIBLE's ShowWindow, whose
     // WM_NCPAINT and WM_ERASEBKGND come before it returns (Task 24 run r1,
     // nobrush-trace).
-    geometry::create_states(h, field!(at, CreateStructW.style).read() as u32);
+    let style = field!(at, CreateStructW.style).read() as u32;
+    geometry::create_states(h, style);
+    // A child made visible tells of its place too (native run r2, D1419).
+    const WS_VISIBLE: u32 = 0x1000_0000;
+    if style & (WS_CHILD | WS_VISIBLE) == WS_CHILD | WS_VISIBLE {
+        winevents::raise(we::event::LOCATION_CHANGE, h, we::objid::WINDOW);
+    }
     // A window made leaves the last error 0 (Task 04 follow-up run r2,
     // created-no-nccreate).
     ptr::set_last_error(0);
@@ -473,6 +510,11 @@ pub extern "system" fn CreateWindowExW(
     let instance = nt_types::wide(instance);
     let param = nt_types::wide(param);
     // CREATESTRUCTW stays on this Windows thread's guest stack until callbacks return.
+    if ex_style & mdi::WS_EX_MDICHILD != 0 && mdi::is_client(parent) {
+        let place = [x, y, width, height];
+        return mdi::create_child(parent, class, title, style, ex_style, place, instance, param);
+    }
+    let ex_style = settings::with_layout(ex_style, parent);
     let loaded = class_menu(style, menu, class, instance);
     let mut cs = create_struct(ex_style, class, title, style, x, y, width, height, parent, loaded.0, instance, param);
     created(create(ptr::addr_of(&mut cs)), loaded)
@@ -531,6 +573,11 @@ pub extern "system" fn CreateWindowExA(
     let title_w = if title != 0 { proc::a_to_w(title) } else { None };
     let c = class_w.as_ref().map_or(class, |b| b.addr());
     let t = title_w.as_ref().map_or(0, |b| b.addr());
+    if ex_style & mdi::WS_EX_MDICHILD != 0 && mdi::is_client(parent) {
+        let place = [x, y, width, height];
+        return mdi::create_child(parent, c, t, style, ex_style, place, instance, param);
+    }
+    let ex_style = settings::with_layout(ex_style, parent);
     let loaded = class_menu(style, menu, c, instance);
     let mut cs = create_struct(ex_style, c, t, style, x, y, width, height, parent, loaded.0, instance, param);
     created(create(ptr::addr_of(&mut cs)), loaded)
@@ -600,6 +647,8 @@ fn ncdestroy_post(hwnd: u64) {
         }
     }
     kernel_send(hwnd, 0x82, 0, 0);
+    winevents::destroyed(hwnd);
+    pointer::destroyed(hwnd);
 }
 
 /// DestroyWindow (D366, run r3 own-destroy-owner-trace,
@@ -647,6 +696,8 @@ pub extern "system" fn DestroyWindow(hwnd: SPtr) -> u32 {
     clipboard::owner_destroying(hwnd);
     destroy_pre(hwnd);
     ncdestroy_post(hwnd);
+    // The children go without an event of their own (native run r2, D1419).
+    winevents::window(we::event::DESTROY, hwnd, we::shell::WINDOW_DESTROYED);
     call(op::DESTROY_DONE, &[hwnd]);
     // As CreateWindowEx: the last error is 0 (run r2, destroy).
     ptr::set_last_error(0);
@@ -660,7 +711,14 @@ fn default_proc(hwnd: u64, message: u32, wparam: u64, lparam: u64, ansi: bool) -
             state::default_nccreate(hwnd, lparam, ansi);
             1
         }
-        proc::WM_SETTEXT => state::default_settext(hwnd, lparam, ansi),
+        proc::WM_SETTEXT => {
+            let v = state::default_settext(hwnd, lparam, ansi);
+            caption::repaint(hwnd, None);
+            if v != 0 {
+                winevents::window(we::event::NAME_CHANGE, hwnd, we::shell::REDRAW);
+            }
+            v
+        }
         proc::WM_GETTEXT => state::default_gettext(hwnd, wparam, lparam, ansi),
         0x0E => state::default_gettextlength(hwnd, ansi),
         // BeginPaint and EndPaint validate (Task 23 run r1, paint-validated).
@@ -748,6 +806,14 @@ fn default_proc(hwnd: u64, message: u32, wparam: u64, lparam: u64, ansi: bool) -
         0xA1 if wparam == 5 => {
             SendMessageW(nt_types::narrow(hwnd), 0x112, nt_types::narrow(0xF090 | wparam), nt_types::narrow(lparam));
             0
+        }
+        // The frame of a child that user32 draws (D1314).
+        0xA1 if caption::button_down(hwnd, wparam, lparam) => 0,
+        0xA3 if caption::double_click(hwnd, wparam, lparam) => 0,
+        0x86 => {
+            // TRUE lets the change go on (Learn, WM_NCACTIVATE).
+            caption::repaint(hwnd, Some(wparam != 0));
+            1
         }
         // The keyboard cues' UI state (M9 Task 26, D397).
         0x127 => dialog::change_ui_state(hwnd, wparam),
@@ -1036,6 +1102,12 @@ pub extern "system" fn PostMessageW(hwnd: SPtr, message: u32, wparam: Ptr, lpara
     let hwnd = nt_types::wide_s(hwnd);
     let wparam = nt_types::wide(wparam);
     let lparam = nt_types::wide_s(lparam);
+    // P13 (D1316): atoms and global memory do not go to another process.
+    if ::dde::is_dde(message)
+        && let Some(sent) = dde::posted_elsewhere(hwnd, message, wparam, lparam)
+    {
+        return u32::from(sent);
+    }
     call(op::POST, &[hwnd, u64::from(message), wparam, lparam]) as u32
 }
 
@@ -1225,7 +1297,7 @@ fn dispatch(msg: u64, ansi: bool) -> u64 {
     match r.kind {
         // TIMERPROC(hwnd, WM_TIMER, id, time); an exception is swallowed.
         rec::TIMER => proc::call4(
-            Guard::Swallow,
+            station::timer_guard(),
             r.proc,
             nt_types::wide_s(hwnd),
             u64::from(message),
@@ -1276,6 +1348,12 @@ fn send(
     data: u64,
     ansi: bool,
 ) -> Option<u64> {
+    // P13 (D1316): WM_DDE_INITIATE and its answer to another process.
+    if ::dde::is_dde(message)
+        && let Some(answer) = dde::sent(hwnd, message, wp, lp, kind, smto, timeout)
+    {
+        return answer;
+    }
     let flags = u64::from(ansi) | (kind << sf::KIND_SHIFT) | (u64::from(smto) << sf::SMTO_SHIFT);
     let mut r = Record::default();
     let (v, e) = call_e(
@@ -1531,6 +1609,20 @@ pub extern "system" fn GetMessageExtraInfo() -> u64 {
     call(op::MESSAGE_INFO, &[2])
 }
 
+/// `LPARAM SetMessageExtraInfo(LPARAM lParam)`: the thread's value, which
+/// GetMessageExtraInfo answers until the next message; the one before.
+#[unsafe(no_mangle)]
+pub extern "system" fn SetMessageExtraInfo(value: SPtr) -> u64 {
+    call(op::MESSAGE_INFO, &[3, nt_types::wide_s(value)])
+}
+
+/// `void SetLastErrorEx(DWORD dwErrCode, DWORD dwType)`: SetLastError; the
+/// type is ignored (Learn).
+#[unsafe(no_mangle)]
+pub extern "system" fn SetLastErrorEx(error: u32, _kind: u32) {
+    ptr::set_last_error(error);
+}
+
 // ------------------------------------------------------------ timers
 
 #[unsafe(no_mangle)]
@@ -1539,6 +1631,25 @@ pub extern "system" fn SetTimer(hwnd: SPtr, id: Ptr, elapse: u32, proc: Ptr) -> 
     let id = nt_types::wide(id);
     let proc = nt_types::wide(proc);
     call(op::SET_TIMER, &[hwnd, id, u64::from(elapse), proc])
+}
+
+/// `UINT_PTR SetCoalescableTimer(HWND, UINT_PTR id, UINT elapse, TIMERPROC,
+/// ULONG tolerance)` (D1314): SetTimer, which may fire up to `tolerance` later
+/// to save power. Here it fires on time, which every tolerance allows. Learn:
+/// a tolerance past 0x7FFFFFF5 other than TIMERV_NO_COALESCING, or a sum past
+/// 0x7FFFFFFF, is ERROR_INVALID_PARAMETER.
+#[unsafe(no_mangle)]
+pub extern "system" fn SetCoalescableTimer(hwnd: SPtr, id: Ptr, elapse: u32, proc: Ptr, tolerance: u32) -> u64 {
+    const NO_COALESCING: u32 = u32::MAX;
+    const LONGEST: u32 = 0x7FFF_FFFF;
+    let most = LONGEST - 10;
+    if tolerance != NO_COALESCING
+        && (tolerance > most || elapse.checked_add(tolerance).is_none_or(|t| tolerance != 0 && t > LONGEST))
+    {
+        ptr::set_last_error(87);
+        return 0;
+    }
+    SetTimer(hwnd, id, elapse, proc)
 }
 
 #[unsafe(no_mangle)]

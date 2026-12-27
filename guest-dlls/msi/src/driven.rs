@@ -2,90 +2,80 @@
 //! actions it runs there one by one, as 2005-2010 setup programs do to show
 //! the features and their cost before they install.
 //!
-//! The session is an [`Object::Session`] that keeps its state between the
-//! calls and closes with its handle. A DLL custom action's session does not
-//! run actions: its install does.
+//! The session is a [`Session`] that keeps its state between the calls and
+//! closes with its handle. A DLL custom action's session does not run
+//! actions: its install does.
 
 use msi_install::driven::Run;
-use nt_types::Ptr;
 
-use guest_common::ptr::GuestPtr;
-
+use crate::handle::MsiHandle;
+use crate::host;
 use crate::install::{self, as_str};
-use crate::text::{self, Wide};
+use crate::object::{OBJECTS, Object, Session, SessionState, hand_out};
+use crate::ptr::GuestPtr;
+use crate::text::{self, Char, text_in};
 use crate::{
-    ERROR_CALL_NOT_IMPLEMENTED, ERROR_INVALID_HANDLE, ERROR_INVALID_PARAMETER, ERROR_NOT_ENOUGH_MEMORY, ERROR_SUCCESS,
-    Object, hand_out, with,
+    ERROR_CALL_NOT_IMPLEMENTED, ERROR_FUNCTION_FAILED, ERROR_INVALID_HANDLE, ERROR_INVALID_PARAMETER,
+    ERROR_NOT_ENOUGH_MEMORY, code,
 };
 
-fn open(path: Option<Wide>, out: u64) -> u32 {
-    let (Some(path), true) = (path, out != 0) else { return ERROR_INVALID_PARAMETER };
+fn open<C: Char>(path: GuestPtr<C>, out: GuestPtr<MsiHandle>) -> Result<(), u32> {
+    let path = text_in(path)?;
+    if out.is_null() {
+        return Err(ERROR_INVALID_PARAMETER);
+    }
     if path.first() == Some(&u16::from(b'#')) {
         guest_common::log::log(&[b"msi: MsiOpenPackage of a database handle is not implemented (D1198)"]);
-        return ERROR_CALL_NOT_IMPLEMENTED;
+        return Err(ERROR_CALL_NOT_IMPLEMENTED);
     }
-    let (package, path, state) = match install::open_session(&path) {
-        Ok(s) => s,
-        Err(e) => return e,
-    };
-    let e = hand_out(
-        Object::Session { package, state: Some(state), link: None, opened: Some(path) },
-        GuestPtr::<u32>::new(out),
-    );
-    if e != ERROR_SUCCESS {
-        crate::release(Some(package));
-    }
-    e
+    let (package, path, state) = install::open_session(&path)?;
+    hand_out(
+        Object::Session(Session { package: Some(package), state: SessionState::Here(Some(state)), opened: Some(path) }),
+        out,
+    )
 }
 
 /// `UINT MsiOpenPackageW(LPCWSTR szPackagePath, MSIHANDLE *hProduct)`: a
 /// session over the package, in which no action has run (Learn). The form
 /// `#<database handle>` is not implemented.
-pub extern "system" fn MsiOpenPackageW(path: Ptr, out: Ptr) -> u32 {
-    open(text::wide_in(nt_types::wide(path)), nt_types::wide(out))
+pub extern "system" fn MsiOpenPackageW(path: GuestPtr<u16>, out: GuestPtr<MsiHandle>) -> u32 {
+    code(open(path, out))
 }
 
 /// `MsiOpenPackageA`: [`MsiOpenPackageW`] with an ANSI path.
-pub extern "system" fn MsiOpenPackageA(path: Ptr, out: Ptr) -> u32 {
-    open(text::ansi_in(nt_types::wide(path)), nt_types::wide(out))
+pub extern "system" fn MsiOpenPackageA(path: GuestPtr<u8>, out: GuestPtr<MsiHandle>) -> u32 {
+    code(open(path, out))
 }
 
 /// Run action or sequence table `name` in session `h`.
-fn run(h: u32, name: Option<Wide>, what: for<'a> fn(&'a str) -> Run<'a>) -> u32 {
-    let Some(name) = name else { return ERROR_INVALID_PARAMETER };
-    let Some(name) = text::utf8_of(&name) else { return ERROR_NOT_ENOUGH_MEMORY };
+fn run<C: Char>(h: MsiHandle, name: GuestPtr<C>, what: for<'a> fn(&'a str) -> Run<'a>) -> Result<(), u32> {
+    let name = text::utf8_of(&text_in(name)?).ok_or(ERROR_NOT_ENOUGH_MEMORY)?;
     if name.is_empty() {
-        return ERROR_INVALID_PARAMETER;
+        return Err(ERROR_INVALID_PARAMETER);
     }
-    let found = with(h, |o| match o {
-        Object::Session { package, state, opened: Some(path), .. } => {
-            let mut copy = crate::host::bytes();
-            if copy.try_reserve_exact(path.len()).is_err() {
-                return Err(ERROR_NOT_ENOUGH_MEMORY);
+    let taken = {
+        let mut objects = OBJECTS.lock();
+        let session = objects.session(h)?;
+        match (&session.opened, &mut session.state) {
+            (Some(path), SessionState::Here(state)) => {
+                let path = host::bytes_of(path)?;
+                let package = session.package.clone().ok_or(ERROR_FUNCTION_FAILED)?;
+                // None while another call runs an action in it.
+                Some((package, path, state.take().ok_or(ERROR_INVALID_HANDLE)?))
             }
-            copy.extend_from_slice(path);
-            // None while another call runs an action in it.
-            state.take().map(|s| (*package, copy, s)).ok_or(ERROR_INVALID_HANDLE)
-        }
-        // A custom action's.
-        Object::Session { .. } => Err(ERROR_CALL_NOT_IMPLEMENTED),
-        _ => Err(ERROR_INVALID_HANDLE),
-    });
-    let (package, path, state) = match found.unwrap_or(Err(ERROR_INVALID_HANDLE)) {
-        Ok(found) => found,
-        Err(e) => {
-            if e == ERROR_CALL_NOT_IMPLEMENTED {
-                guest_common::log::log(&[b"msi: a custom action's session runs no action (D1198): ", &name]);
-            }
-            return e;
+            // A custom action's.
+            _ => None,
         }
     };
+    let Some((package, path, state)) = taken else {
+        guest_common::log::log(&[b"msi: a custom action's session runs no action (D1198): ", &name]);
+        return Err(ERROR_CALL_NOT_IMPLEMENTED);
+    };
     let (state, result) = install::in_session(package, &path, state, what(as_str(&name)));
-    with(h, |o| {
-        if let Object::Session { state: slot, opened: Some(_), .. } = o {
-            *slot = Some(state);
-        }
-    });
+    // The session is still there: it does not close while its state is out.
+    if let Ok(session) = OBJECTS.lock().session(h) {
+        session.state = SessionState::Here(Some(state));
+    }
     result
 }
 
@@ -93,23 +83,23 @@ fn run(h: u32, name: Option<Wide>, what: for<'a> fn(&'a str) -> Run<'a>) -> u32 
 /// action, a custom action, or `INSTALL`, the whole execute sequence (Learn).
 /// `ERROR_FUNCTION_NOT_CALLED` for an action the package lacks. An install
 /// script is not kept from one call to the next (D1198).
-pub extern "system" fn MsiDoActionW(h: u32, action: Ptr) -> u32 {
-    run(h, text::wide_in(nt_types::wide(action)), |n| Run::Action(n))
+pub extern "system" fn MsiDoActionW(h: MsiHandle, action: GuestPtr<u16>) -> u32 {
+    code(run(h, action, |n| Run::Action(n)))
 }
 
 /// `MsiDoActionA`: [`MsiDoActionW`] with an ANSI name.
-pub extern "system" fn MsiDoActionA(h: u32, action: Ptr) -> u32 {
-    run(h, text::ansi_in(nt_types::wide(action)), |n| Run::Action(n))
+pub extern "system" fn MsiDoActionA(h: MsiHandle, action: GuestPtr<u8>) -> u32 {
+    code(run(h, action, |n| Run::Action(n)))
 }
 
 /// `UINT MsiSequenceW(MSIHANDLE hInstall, LPCWSTR szTable, INT
 /// iSequenceMode)`: run a sequence table (Learn). The mode is not used, as
 /// Learn has only 0.
-pub extern "system" fn MsiSequenceW(h: u32, table: Ptr, _mode: i32) -> u32 {
-    run(h, text::wide_in(nt_types::wide(table)), |n| Run::Sequence(n))
+pub extern "system" fn MsiSequenceW(h: MsiHandle, table: GuestPtr<u16>, _mode: i32) -> u32 {
+    code(run(h, table, |n| Run::Sequence(n)))
 }
 
 /// `MsiSequenceA`: [`MsiSequenceW`] with an ANSI name.
-pub extern "system" fn MsiSequenceA(h: u32, table: Ptr, _mode: i32) -> u32 {
-    run(h, text::ansi_in(nt_types::wide(table)), |n| Run::Sequence(n))
+pub extern "system" fn MsiSequenceA(h: MsiHandle, table: GuestPtr<u8>, _mode: i32) -> u32 {
+    code(run(h, table, |n| Run::Sequence(n)))
 }

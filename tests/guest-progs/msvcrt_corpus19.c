@@ -174,8 +174,8 @@ void entry(void) {
 
     long long when = 795184889;
     show_tm("gmtime", m__gmtime64(&when));
-    long long neg = -5;
-    show_tm("gmtime negative", m__gmtime64(&neg));
+    // A time shortly before 1970 is no error on Windows, unlike under Wine (native
+    // run 52106714478, D1418): m11_b_p19_time checks it.
     m__tzset();
     show("timezone", (unsigned long long)m_timezone);
     show_tm("localtime", m__localtime64(&when));

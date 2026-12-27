@@ -1,0 +1,10 @@
+# M11 (tests/guest-progs/m11_b_p14_callbacks.c):
+# the arguments of the functions that EnumWindows, EnumThreadWindows,
+# EnumChildWindows, EnumProps(Ex) and EnumerateLoadedModules64 call, and the
+# stack they are called on.
+# Self-checking: it must exit 0 (D49).
+exe = m11_b_p14_callbacks.exe
+since = M11
+oracle = no
+profiles = no-display
+timeout-seconds = 60

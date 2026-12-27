@@ -2,8 +2,8 @@
 //!
 //! The state is the opener, the owner window, the sequence number and the
 //! formats, each a guest HGLOBAL the program gave (GetClipboardData answers
-//! the same handle), a delayed mark, or a synthesized text format made at
-//! its first request. Every rule is a line of native run r3 of
+//! the same handle), a delayed mark, or a synthesized format made at its
+//! first request. Every rule is a line of native run r3 of
 //! `m9_focus_probe` (run 44389690549) unless it says otherwise. The host
 //! decides; user32 does the guest's part (GlobalFree, the code page
 //! conversions, the messages) as each call's answer tells it.
@@ -16,8 +16,10 @@ pub const INVALID_HANDLE: u32 = 6;
 pub const INSUFFICIENT_BUFFER: u32 = 122;
 
 pub const CF_TEXT: u32 = 1;
+pub const CF_METAFILEPICT: u32 = 3;
 pub const CF_OEMTEXT: u32 = 7;
 pub const CF_UNICODETEXT: u32 = 13;
+pub const CF_ENHMETAFILE: u32 = 14;
 pub const CF_LOCALE: u32 = 16;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -26,7 +28,7 @@ pub enum Data {
     Handle(u64),
     /// SetClipboardData(format, NULL): the owner renders it on request.
     Delayed,
-    /// Made from the text format at its first request (CloseClipboard
+    /// Made from another format at its first request (CloseClipboard
     /// adds it); `Some` once made.
     Synth(Option<u64>),
     /// Another Wayland client's selection, read on request (5b).
@@ -46,7 +48,7 @@ pub enum Get {
     Handle(u64),
     /// Send WM_RENDERFORMAT(format) to the owner, then ask again.
     Render { owner: u64, format: u32 },
-    /// Convert text format `from` (handle `source`) into the format asked
+    /// Convert format `from` (handle `source`) into the format asked
     /// and store the result ([`Clipboard::store_synth`]).
     Convert { from: u32, source: u64 },
     /// Read format `format` from another client's selection
@@ -96,13 +98,26 @@ fn fold(t: &[u16]) -> String {
     String::from_utf16_lossy(t).to_uppercase()
 }
 
-/// The text formats synthesized from `source`, in the order CloseClipboard
-/// adds them (r3 cb-formats 13 16 1 7, cb-formats-text 1 16 7 13).
+/// The formats that are made from one another: of each kind the first on the
+/// clipboard is the source of the others.
+const KINDS: [&[u32]; 2] = [&[CF_UNICODETEXT, CF_TEXT, CF_OEMTEXT], &[CF_METAFILEPICT, CF_ENHMETAFILE]];
+
+/// The kind of format that `format` is of or is made from.
+fn kind_of(format: u32) -> Option<&'static [u32]> {
+    let as_text = if format == CF_LOCALE { CF_UNICODETEXT } else { format };
+    KINDS.into_iter().find(|k| k.contains(&as_text))
+}
+
+/// The formats synthesized from `source`, in the order CloseClipboard adds
+/// them (r3 cb-formats 13 16 1 7, cb-formats-text 1 16 7 13; the metafiles are
+/// Learn's, D1414).
 fn synthesized(source: u32) -> &'static [u32] {
     match source {
         CF_UNICODETEXT => &[CF_LOCALE, CF_TEXT, CF_OEMTEXT],
         CF_TEXT => &[CF_LOCALE, CF_OEMTEXT, CF_UNICODETEXT],
         CF_OEMTEXT => &[CF_LOCALE, CF_UNICODETEXT, CF_TEXT],
+        CF_METAFILEPICT => &[CF_ENHMETAFILE],
+        CF_ENHMETAFILE => &[CF_METAFILEPICT],
         _ => &[],
     }
 }
@@ -196,7 +211,7 @@ impl Clipboard {
         Ok((handle, old))
     }
 
-    /// CloseClipboard: after a change the synthesized text formats appear
+    /// CloseClipboard: after a change the synthesized formats appear
     /// (one sequence step each) and the listeners and viewers are told
     /// (true).
     pub fn close(&mut self, tid: u32) -> Result<bool, u32> {
@@ -210,15 +225,10 @@ impl Clipboard {
     }
 
     fn add_synthesized(&mut self) {
-        let Some(src) = self
-            .formats
-            .iter()
-            .find(|e| matches!(e.format, CF_UNICODETEXT | CF_TEXT | CF_OEMTEXT) && !matches!(e.data, Data::Synth(_)))
-            .map(|e| e.format)
-        else {
-            return;
-        };
-        for &f in synthesized(src) {
+        // In the order of their sources.
+        let sources: Vec<u32> =
+            self.formats.iter().map(|e| e.format).filter(|&f| self.source_of(f) == Some(f)).collect();
+        for &f in sources.iter().flat_map(|&s| synthesized(s)) {
             if self.entry(f).is_none() {
                 self.formats.push(Entry { format: f, data: Data::Synth(None) });
                 self.seq = self.seq.wrapping_add(1);
@@ -226,12 +236,11 @@ impl Clipboard {
         }
     }
 
-    /// The text format synthesized ones come from.
-    fn text_source(&self) -> Option<u32> {
-        self.formats
-            .iter()
-            .find(|e| matches!(e.format, CF_UNICODETEXT | CF_TEXT | CF_OEMTEXT) && !matches!(e.data, Data::Synth(_)))
-            .map(|e| e.format)
+    /// The format a synthesized `format` comes from; a source is its own.
+    fn source_of(&self, format: u32) -> Option<u32> {
+        let kind = kind_of(format)?;
+        let is = |e: &&Entry| kind.contains(&e.format) && !matches!(e.data, Data::Synth(_));
+        self.formats.iter().find(is).map(|e| e.format)
     }
 
     /// GetClipboardData. `rendered`: a WM_RENDERFORMAT for this request was
@@ -251,7 +260,7 @@ impl Clipboard {
             }
             Data::Synth(Some(h)) => Ok(Get::Handle(h)),
             Data::Synth(None) => {
-                let from = self.text_source().ok_or(NOT_FOUND)?;
+                let from = self.source_of(format).ok_or(NOT_FOUND)?;
                 match self.entry(from).map(|e| e.data) {
                     Some(Data::Handle(source)) if from != CF_LOCALE => Ok(Get::Convert { from, source }),
                     Some(Data::Foreign) if !rendered => Ok(Get::Fetch { format: from }),
@@ -302,6 +311,12 @@ impl Clipboard {
     pub fn count(&self, tid: u32) -> Result<usize, u32> {
         let _ = tid;
         Ok(self.formats.len())
+    }
+
+    /// GetUpdatedClipboardFormats: every format, in EnumClipboardFormats'
+    /// order (no need to open; D1314).
+    pub fn all_formats(&self) -> Vec<u32> {
+        self.formats.iter().map(|e| e.format).collect()
     }
 
     /// EnumClipboardFormats: the format after `prev` (0: the first); 0 at
@@ -596,6 +611,45 @@ mod tests {
         assert_eq!(formats(&mut c, T), vec![1, 16, 7, 13]);
         assert_eq!(c.set(T, None, 0, 0x400), Err(CLIPBOARD_NOT_OPEN));
         c.close(T).unwrap();
+    }
+
+    /// The two metafile formats are made from one another (D1414).
+    #[test]
+    fn a_metafile_of_either_kind_is_there_as_the_other() {
+        for (source, other) in [(3, 14), (14, 3)] {
+            let mut c = Clipboard::default();
+            c.open(T, W).unwrap();
+            c.empty(T).unwrap();
+            c.set(T, None, source, 0x100).unwrap();
+            c.set(T, None, 13, 0x200).unwrap();
+            c.close(T).unwrap();
+            c.open(T, 0).unwrap();
+            assert_eq!(formats(&mut c, T), vec![source, 13, other, 16, 1, 7]);
+            assert_eq!(c.get(T, other, false), Ok(Get::Convert { from: source, source: 0x100 }));
+            assert_eq!(c.get(T, 1, false), Ok(Get::Convert { from: 13, source: 0x200 }));
+            c.store_synth(other, 0x300);
+            assert_eq!(c.get(T, other, false), Ok(Get::Handle(0x300)));
+            c.close(T).unwrap();
+            // One the program sets as well stays its own.
+            c.open(T, W).unwrap();
+            c.empty(T).unwrap();
+            c.set(T, None, source, 0x100).unwrap();
+            c.set(T, None, other, 0x400).unwrap();
+            c.close(T).unwrap();
+            c.open(T, 0).unwrap();
+            assert_eq!(formats(&mut c, T), vec![source, other]);
+            assert_eq!(c.get(T, other, false), Ok(Get::Handle(0x400)));
+            c.close(T).unwrap();
+            // A delayed one is rendered for the other.
+            c.open(T, W).unwrap();
+            c.empty(T).unwrap();
+            c.set(T, None, source, 0).unwrap();
+            c.close(T).unwrap();
+            c.open(T, 0).unwrap();
+            assert_eq!(c.get(T, other, false), Ok(Get::Render { owner: W, format: source }));
+            c.render_done();
+            assert_eq!(c.get(T, other, true), Ok(Get::Handle(0)));
+        }
     }
 
     /// cb-set-delayed, cb-other-get-delayed*, cb-self-get-unrendered*,

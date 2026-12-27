@@ -1,0 +1,13 @@
+FAIL line 240: data != NULL
+FAIL line 197: *(Unloaded **)array == trace
+FAIL line 206: e->BaseAddress == dll && e->Sequence == newest + 1
+FAIL line 207: e->SizeOfImage == now.OptionalHeader.SizeOfImage
+    got 7ffb80151110, want 5000
+FAIL line 208: e->TimeDateStamp == now.FileHeader.TimeDateStamp
+    got 0, want 6b310284
+FAIL line 210: !lstrcmpiW(e->ImageName, WDLL)
+FAIL line 226: OR_RAISES(RtlLockModuleSection(&local) == ST_INVALID_PARAMETER)
+FAIL line 273: LdrGetProcedureAddressEx(k32, &none, 0, &got, 0) == ST_PROCEDURE_NOT_FOUND
+    got c0000139, want c000007a
+FAIL line 274: LdrGetProcedureAddressEx(k32, &name, 0, &got, 0x100) == ST_INVALID_PARAMETER
+    got 0, want c000000d

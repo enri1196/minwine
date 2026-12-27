@@ -1,23 +1,23 @@
-//! The shared helpers: vtables, window-bridge operation 115, the
-//! locks and the log.
+//! The shared helpers: a method's answer, vtables, window-bridge operation
+//! 115 and the log.
 
-use guest_common::field;
-use nt_types::abi::{Guid as AbiGuid, IUnknownVtbl};
+use nt_types::abi::IUnknownVtbl;
 use nt_types::window::{self as op};
-use nt_types::{NtStatus, RawCall, Sysno, narrow, wide};
-use xaudio2::guid::Guid;
+use nt_types::{NtStatus, Ptr, RawCall, Sysno, narrow};
+use xaudio2::hr::S_OK;
 
 use crate::imports::HeapBlock;
-use crate::ptr::{self, GuestPtr, PTR_BYTES, Pod, read_ptr, vtbl, write_ptr};
+use crate::ptr::{self, GuestPtr, Pod};
 
 /// A vtable on the heap holding `fns`, built once, at attach, for the
 /// rest of the process; 0 without memory. For the interfaces whose vtable
 /// `nt_types::abi` does not define (XAudio2's voices, IXAudio2, IXAPO);
 /// the others are [`vtable_of`]'s.
 pub fn vtable(fns: &[u64]) -> u64 {
-    HeapBlock::new_zeroed(PTR_BYTES * fns.len() as u64).map_or(0, |v| {
+    HeapBlock::new_zeroed(size_of::<Ptr>() as u64 * fns.len() as u64).map_or(0, |v| {
+        let slots = GuestPtr::<Ptr>::new(v.addr());
         for (i, &f) in fns.iter().enumerate() {
-            write_ptr(v.addr() + PTR_BYTES * i as u64, f);
+            slots.add(i).write(narrow(f));
         }
         v.into_raw()
     })
@@ -38,25 +38,15 @@ pub fn unknown(query_interface: u64, add_ref: u64, release: u64) -> IUnknownVtbl
     IUnknownVtbl { query_interface: narrow(query_interface), add_ref: narrow(add_ref), release: narrow(release) }
 }
 
-/// Method `slot` of the object `o`: element `slot` of its vtable's
-/// function addresses. Only for the program's callbacks, whose slots
-/// `xaudio2::slots` numbers (IXAudio2VoiceCallback and
-/// IXAudio2EngineCallback have no IUnknown); the COM interfaces this DLL
-/// calls are reached through their `nt_types::abi` vtables.
-pub fn method(o: u64, slot: usize) -> u64 {
-    read_ptr(read_ptr(o) + PTR_BYTES * slot as u64)
+/// The `HRESULT` of a method whose body is `f`: `S_OK`, or the failure that
+/// `f` returned with `?`.
+pub fn answer(f: impl FnOnce() -> Result<(), u32>) -> u32 {
+    f().err().unwrap_or(S_OK)
 }
 
-/// `IUnknown::Release` on `o` (0: nothing).
-pub fn release(o: u64) {
-    if o != 0 {
-        ptr::call1(wide(field!(vtbl::<IUnknownVtbl>(o), IUnknownVtbl.release).read()), o);
-    }
-}
-
-/// The GUID at `addr`, copied in (a bad pointer faults in the caller).
-pub fn read_guid(addr: u64) -> Guid {
-    GuestPtr::<AbiGuid>::new(addr).read().to_bytes()
+/// What a call answered, for `?`: anything but `S_OK` is a failure.
+pub fn check(h: u32) -> Result<(), u32> {
+    if h == S_OK { Ok(()) } else { Err(h) }
 }
 
 /// One operation 115 call (D550 item 5): (HRESULT, value). A refused
@@ -79,11 +69,6 @@ pub fn x(selector: u64, args: &[u64]) -> (u32, u32) {
 /// The HRESULT of an operation 115 call.
 pub fn xh(selector: u64, args: &[u64]) -> u32 {
     x(selector, args).0
-}
-
-/// The address of a static word, for the SRW lock and address-wait calls.
-pub fn addr<T>(a: &T) -> u64 {
-    core::ptr::from_ref(a) as u64
 }
 
 use guest_common::log::Once;

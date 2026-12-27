@@ -1,0 +1,1323 @@
+[exports]
+msvcrt exports _vswprintf_l: yes
+msvcrt exports __vswprintf_l: no
+msvcrt exports _swprintf_l: no
+msvcrt exports __swprintf_l: no
+msvcrt exports _vswprintf_c_l: yes
+msvcrt exports _vsnwprintf_l: yes
+msvcrt exports _swprintf_c_l: yes
+msvcrt exports _vswprintf_s_l: yes
+msvcrt exports _vsprintf_l: yes
+msvcrt exports _vsnprintf_l: yes
+msvcrt exports vswprintf: yes
+msvcrt exports swprintf: yes
+msvcrt exports _vswprintf_c: yes
+msvcrt exports _swprintf_c: yes
+msvcrt exports _vswprintf: yes
+msvcrt exports _swprintf: yes
+msvcrt exports __swprintf: no
+msvcrt exports __vswprintf: no
+msvcrt exports _set_invalid_parameter_handler: no
+msvcrt exports _invalid_parameter: yes
+msvcrt exports _create_locale: yes
+[args]
+_vswprintf_l without a count: 6 "<1234><0><5a5a>"
+_vswprintf_l with a count: exception c0000005
+vswprintf without a count: 6 "<1234><0><5a5a>"
+vswprintf with a count: exception c0000005
+swprintf without a count: 6 "<1234><0><5a5a>"
+swprintf with a count: exception c0000005
+missing __vswprintf_l
+missing __vswprintf_l
+[printf-numbers]
+"%p|%#p|%12p|%-24p": 57 errno 0 "001A2B3C|0X001A2B3C|    001A2B3C|001A2B3C                "
+"%P": 1 errno 0 "P"
+"%F": 0 errno 0 ""
+"%.2F|%#F": 1 errno 0 "|"
+"%e|%E|%.0e|%#.0e": 42 errno 0 "1.234568e+004|1.000000E-007|3e+000|3.e+000"
+"%e|%e": 27 errno 0 "1.000000e+100|1.000000e-300"
+"%g|%G|%g|%g|%#g": 35 errno 0 "1e-005|1E+020|100000|1e+006|1.00000"
+"%a": 13 errno 0 "0x1.000000p+0"
+"%A|%.2a|%.0a|%a|%a": 61 errno 0 "0X1.99999AP-4|0x2.00p+0|0x1p+0|0x0.000000p+0|0x0.000000p-1022"
+"%hhd|%hhu|%hhx|%hd": 18 errno 0 "4660|511|cdef|9029"
+"%lld|%llx": 22 errno 0 "-5000000000|123456789a"
+"%I64d|%I64x|%I32d": 25 errno 0 "-5000000000|123456789a|77"
+"%Id|%Ix": 5 errno 0 "-7|77"
+"%zd": 1 errno 0 "9"
+"%zu %d": 3 errno 0 "9 4"
+"%jd": 1 errno 0 "9"
+"%td": 1 errno 0 "9"
+"%Lf|%lf|%hf": 26 errno 0 "1.500000|2.500000|3.500000"
+"%wd": 2 errno 0 "12"
+"%qd": 2 errno 0 "qd"
+"%#x|%#o|%#X|%#.0x|%#.0o|%.0d|%+.0d": 14 errno 0 "0|0|0XFF||0||+"
+"%+d|% d|%+ d|%05d|%-05d|%05.3d|%+u": 28 errno 0 "+5| 5|+5|-0042|42   |  007|9"
+"%'d": 2 errno 0 "'d"
+"%*d|%-*d|%.*f|%.*f|%*d": 34 errno 0 "     1|2     |1.00|1.500000|3     "
+"%2$d %1$d": 5 errno 0 "$d $d"
+[printf-floats]
+"%.0f|%.0f|%.0f|%.0f": 7 errno 0 "1|2|3|4"
+"%.1f|%.2f|%.2f|%.3f": 19 errno 0 "0.3|0.13|0.38|1.000"
+"%.25f": 27 errno 0 "0.1000000000000000100000000"
+"%.40f": 42 errno 0 "0.3333333333333333100000000000000000000000"
+"%.30f": 32 errno 0 "0.100000000000000010000000000000"
+"%.30f": 32 errno 0 "0.666666666666666630000000000000"
+"%.25e": 32 errno 0 "1.0000000000000001000000000e-001"
+"%.25e": 32 errno 0 "3.3333333333333331000000000e-001"
+"%.25e|%.30f": 73 errno 0 "1.2345678912345679000000000e+008|123456789.123456790000000000000000000000"
+"%.0f|%.25e": 55 errno 0 "1180591620717411300000|1.1805916207174113000000000e+021"
+"%.20e|%.30g": 47 errno 0 "1.00000000000000010000e-001|0.10000000000000001"
+"%.0f": 23 errno 0 "99999999999999992000000"
+"%f": 316 errno 0 "179769313486231570000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000.000000"
+"%.17g|%.18g|%.16g": 43 errno 0 "0.29999999999999999|0.29999999999999999|0.3"
+"%f|%e|%g|%a": 43 errno 0 "1.#INF00|1.#INF00e+000|1.#INF|0x1.#INF00p+0"
+"%f|%G|%F": 18 errno 0 "-1.#INF00|-1.#INF|"
+"%f|%f|%e": 32 errno 0 "1.#QNAN0|-1.#IND00|1.#QNAN0e+000"
+"%.0f|%.1f|%.2f|%.3f|%.4f|%.5f": 31 errno 0 "1|1.$|1.#J|1.#IO|1.#INF|1.#INF0"
+"%.0f|%.1f|%.2f|%.3f|%.4f|%.5f": 31 errno 0 "1|1.$|1.#R|1.#QO|1.#QNB|1.#QNAN"
+"%.2e|%.3g|%.10f": 27 errno 0 "1.#Je+000|1.#J|1.#INF000000"
+"%12f|%-12f|%012f|%+f|% f": 58 errno 0 "    1.#INF00|1.#INF00    |00001.#INF00|+1.#INF00| 1.#INF00"
+"%f|%g|%.0f|%e": 30 errno 0 "-0.000000|-0|-0|-0.000000e+000"
+"%.300f": 302 errno 0 "0.000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001"
+[printf-text]
+"%s|%.2s|%5s|%-5s|%05s": 24 errno 0 "abc|ab|   ab|ab   |000ab"
+"%s": 6 errno 0 "(null)"
+"%.3s": 3 errno 0 "(nu"
+"%S|%ls|%ws|%hs": 15 errno 0 "abc|def|ghi|jkl"
+"%S": 6 errno 0 "(null)"
+"%C|%lc|%wc|%hc|%c": 9 errno 0 "a|b|c|d|"
+"%ls!": -1 errno 42 "a"
+"%ls!": -1 errno 42 "a"
+"%lc!": 1 errno 42 "!"
+"%Z": 3 errno 0 "xyz"
+"%wZ": 2 errno 0 "uv"
+"%Z": 6 errno 0 "(null)"
+"abc%nd": -1 errno 22 "abc"
+  stored -1
+L"%s|%S|%hs|%ls|%c|%C": 27 errno 0 "wide|narrow|narrow|wide|w|n"
+L"%s": 6 errno 0 "(null)"
+L"%F|%f|%hhd|%p|%zd": 24 errno 0 "|1.500000|0|7FF00000|300"
+L"%y|%k": 3 errno 0 "y|k"
+[printf-unknown]
+"[%b] %d %d": 9 errno 0 "[b] 41 42"
+"[%B] %d %d": 9 errno 0 "[B] 41 42"
+"[%D] %d %d": 9 errno 0 "[D] 41 42"
+"[%H] %d %d": 9 errno 0 "[H] 41 42"
+"[%J] %d %d": 9 errno 0 "[J] 41 42"
+"[%K] %d %d": 9 errno 0 "[K] 41 42"
+"[%L] %d %d": 8 errno 0 "[] 41 42"
+"[%M] %d %d": 9 errno 0 "[M] 41 42"
+"[%N] %d %d": 8 errno 0 "[] 41 42"
+"[%O] %d %d": 9 errno 0 "[O] 41 42"
+"[%Q] %d %d": 9 errno 0 "[Q] 41 42"
+"[%R] %d %d": 9 errno 0 "[R] 41 42"
+"[%T] %d %d": 9 errno 0 "[T] 41 42"
+"[%U] %d %d": 9 errno 0 "[U] 41 42"
+"[%V] %d %d": 9 errno 0 "[V] 41 42"
+"[%W] %d %d": 9 errno 0 "[W] 41 42"
+"[%j] %d %d": 8 errno 0 "[] 41 42"
+"[%k] %d %d": 9 errno 0 "[k] 41 42"
+"[%l] %d %d": 8 errno 0 "[] 41 42"
+"[%m] %d %d": 9 errno 0 "[m] 41 42"
+"[%q] %d %d": 9 errno 0 "[q] 41 42"
+"[%r] %d %d": 9 errno 0 "[r] 41 42"
+"[%t] %d %d": 9 errno 0 "[t] 41 42"
+"[%v] %d %d": 9 errno 0 "[v] 41 42"
+"[%y] %d %d": 9 errno 0 "[y] 41 42"
+"[%z] %d %d": 9 errno 0 "[z] 41 42"
+"[%!] %d %d": 9 errno 0 "[!] 41 42"
+"[%;] %d %d": 9 errno 0 "[;] 41 42"
+"[%@] %d %d": 9 errno 0 "[@] 41 42"
+"[%_] %d %d": 9 errno 0 "[_] 41 42"
+"[%$] %d %d": 9 errno 0 "[$] 41 42"
+"[%&] %d %d": 9 errno 0 "[&] 41 42"
+"100%": 3 errno 0 "100"
+"a%": 1 errno 0 "a"
+"%5": 0 errno 0 ""
+"%-08.3%|%5%|%%": 5 errno 0 "%|%|%"
+"%l": 0 errno 0 ""
+"%ll!": 1 errno 0 "!"
+[printf-room]
+_snprintf of 5 into 0: -1 error 12345 "########"
+_snwprintf of 5 into 0: -1 error 12345 "########"
+_snprintf of 5 into 1: -1 error 12345 "1#######"
+_snwprintf of 5 into 1: -1 error 12345 "1#######"
+_snprintf of 5 into 2: -1 error 12345 "12######"
+_snwprintf of 5 into 2: -1 error 12345 "12######"
+_snprintf of 5 into 3: -1 error 12345 "123#####"
+_snwprintf of 5 into 3: -1 error 12345 "123#####"
+_snprintf of 5 into 4: -1 error 12345 "1234####"
+_snwprintf of 5 into 4: -1 error 12345 "1234####"
+_snprintf of 5 into 5: 5 error 12345 "12345###"
+_snwprintf of 5 into 5: 5 error 12345 "12345###"
+_snprintf of 5 into 6: 5 error 12345 "12345<0>##"
+_snwprintf of 5 into 6: 5 error 12345 "12345<0>##"
+_snprintf of 5 to nowhere: 5 error 12345
+_snwprintf of 5 to nowhere: 5 error 12345
+_scprintf: 5 error 12345
+_swprintf_c of 5 into 1: -1 error 12345 "<0>#######"
+_swprintf_c of 5 into 2: -1 error 12345 "<0>2######"
+_swprintf_c of 5 into 3: -1 error 12345 "<0>23#####"
+_swprintf_c of 5 into 4: -1 error 12345 "<0>234####"
+_swprintf_c of 5 into 5: -1 error 12345 "<0>2345###"
+_swprintf_c of 5 into 6: 5 error 12345 "12345<0>##"
+[scanf]
+"12AB" by "%p": 1 errno 0 ab 12 00 00 ee ee ee ee ee ee ee ee ee ee ee ee
+"0x12AB" by "%p": 1 errno 0 00 00 00 00 ee ee ee ee ee ee ee ee ee ee ee ee
+"0x1f" by "%p": 1 errno 0 00 00 00 00 ee ee ee ee ee ee ee ee ee ee ee ee
+"1f" by "%p": 1 errno 0 1f 00 00 00 ee ee ee ee ee ee ee ee ee ee ee ee
+"00000000000012AB" by "%p": 1 errno 0 ab 12 00 00 ee ee ee ee ee ee ee ee ee ee ee ee
+"300" by "%hhd": 1 errno 0 2c 01 00 00 ee ee ee ee ee ee ee ee ee ee ee ee
+"-1" by "%hhu": 1 errno 0 ff ff ff ff ee ee ee ee ee ee ee ee ee ee ee ee
+"70000" by "%hd": 1 errno 0 70 11 ee ee ee ee ee ee ee ee ee ee ee ee ee ee
+"5000000000" by "%d": 1 errno 0 00 f2 05 2a ee ee ee ee ee ee ee ee ee ee ee ee
+"-5000000000" by "%d": 1 errno 0 00 0e fa d5 ee ee ee ee ee ee ee ee ee ee ee ee
+"5000000000" by "%lld": 1 errno 0 00 f2 05 2a 01 00 00 00 ee ee ee ee ee ee ee ee
+"5000000000" by "%I64d": 1 errno 0 00 f2 05 2a 01 00 00 00 ee ee ee ee ee ee ee ee
+"5000000000" by "%ld": 1 errno 0 00 f2 05 2a ee ee ee ee ee ee ee ee ee ee ee ee
+"7" by "%zd": 1 errno 0 07 00 00 00 ee ee ee ee ee ee ee ee ee ee ee ee
+"7" by "%jd": 1 errno 0 07 00 00 00 00 00 00 00 ee ee ee ee ee ee ee ee
+"7" by "%td": 1 errno 0 07 00 00 00 ee ee ee ee ee ee ee ee ee ee ee ee
+"-1" by "%u": 1 errno 0 ff ff ff ff ee ee ee ee ee ee ee ee ee ee ee ee
+"0x1F" by "%i": 1 errno 0 1f 00 00 00 ee ee ee ee ee ee ee ee ee ee ee ee
+"0x" by "%i": -1 errno 0 ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee
+"0xg" by "%x": 0 errno 0 ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee
+"017" by "%i": 1 errno 0 0f 00 00 00 ee ee ee ee ee ee ee ee ee ee ee ee
+"089" by "%i": 1 errno 0 00 00 00 00 ee ee ee ee ee ee ee ee ee ee ee ee
+"+5" by "%d": 1 errno 0 05 00 00 00 ee ee ee ee ee ee ee ee ee ee ee ee
+"1.5" by "%f": 1 errno 0 00 00 c0 3f ee ee ee ee ee ee ee ee ee ee ee ee
+"1.5" by "%lf": 1 errno 0 00 00 00 00 00 00 f8 3f ee ee ee ee ee ee ee ee
+"1.5" by "%F": 0 errno 0 ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee
+"1.5" by "%Lf": 1 errno 0 00 00 00 00 00 00 f8 3f ee ee ee ee ee ee ee ee
+"1.5" by "%a": 0 errno 0 ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee
+"0x1.8p1" by "%lf": 1 errno 0 00 00 00 00 00 00 00 00 ee ee ee ee ee ee ee ee
+"inf" by "%lf": 0 errno 0 ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee
+"nan" by "%lf": 0 errno 0 ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee
+"1d2" by "%lf": 1 errno 0 00 00 00 00 00 00 f0 3f ee ee ee ee ee ee ee ee
+"1e2" by "%lf": 1 errno 0 00 00 00 00 00 00 59 40 ee ee ee ee ee ee ee ee
+"1e" by "%lf": 1 errno 0 00 00 00 00 00 00 f0 3f ee ee ee ee ee ee ee ee
+".5" by "%lf": 1 errno 0 00 00 00 00 00 00 e0 3f ee ee ee ee ee ee ee ee
+"." by "%lf": -1 errno 0 ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee
+"abc def" by "%s": 1 errno 0 61 62 63 00 ee ee ee ee ee ee ee ee ee ee ee ee
+"abc" by "%2s": 1 errno 0 61 62 00 ee ee ee ee ee ee ee ee ee ee ee ee ee
+"abc" by "%2c": 1 errno 0 61 62 ee ee ee ee ee ee ee ee ee ee ee ee ee ee
+"abc" by "%S": 1 errno 0 61 00 62 00 63 00 00 00 ee ee ee ee ee ee ee ee
+"abc" by "%ls": 1 errno 0 61 00 62 00 63 00 00 00 ee ee ee ee ee ee ee ee
+"abc" by "%hs": 1 errno 0 61 62 63 00 ee ee ee ee ee ee ee ee ee ee ee ee
+"caba-" by "%[a-c]": 1 errno 0 63 61 62 61 00 ee ee ee ee ee ee ee ee ee ee ee
+"a-c" by "%[c-]": 0 errno 0 ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee
+"cba" by "%[c-a]": 1 errno 0 63 62 61 00 ee ee ee ee ee ee ee ee ee ee ee ee
+"a]b" by "%[]a]": 1 errno 0 61 5d 00 ee ee ee ee ee ee ee ee ee ee ee ee ee
+"xyz" by "%[^z]": 1 errno 0 78 79 00 ee ee ee ee ee ee ee ee ee ee ee ee ee
+"abc" by "abc%n": 0 errno 0 03 00 00 00 ee ee ee ee ee ee ee ee ee ee ee ee
+"" by "%d": -1 errno 0 ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee
+"  " by "%d": -1 errno 0 ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee
+"x" by "%d": 0 errno 0 ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee
+"5%" by "%d%%": 1 errno 0 05 00 00 00 ee ee ee ee ee ee ee ee ee ee ee ee
+"12" by "%1d%hhd": 2 errno 0 01 00 00 00 ee ee ee ee 02 00 00 00 ee ee ee ee
+"5" by "%y": 0 errno 0 ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee
+[strtod]
+strtod 1e3: 408f400000000000 end 3 errno 0 atof 408f400000000000 errno 0
+strtod 1d3: 408f400000000000 end 3 errno 0 atof 408f400000000000 errno 0
+strtod 1D+3: 408f400000000000 end 4 errno 0 atof 408f400000000000 errno 0
+strtod 1E-3: 3f50624dd2f1a9fc end 4 errno 0 atof 3f50624dd2f1a9fc errno 0
+strtod 0x10: 0000000000000000 end 1 errno 0 atof 0000000000000000 errno 0
+strtod 0x1p4: 0000000000000000 end 1 errno 0 atof 0000000000000000 errno 0
+strtod inf: 0000000000000000 end 0 errno 0 atof 0000000000000000 errno 0
+strtod infinity: 0000000000000000 end 0 errno 0 atof 0000000000000000 errno 0
+strtod nan: 0000000000000000 end 0 errno 0 atof 0000000000000000 errno 0
+strtod nan(1): 0000000000000000 end 0 errno 0 atof 0000000000000000 errno 0
+strtod 1.#INF: 3ff0000000000000 end 2 errno 0 atof 3ff0000000000000 errno 0
+strtod 1.5e: 3ff8000000000000 end 3 errno 0 atof 3ff8000000000000 errno 0
+strtod 1.5e+: 3ff8000000000000 end 3 errno 0 atof 3ff8000000000000 errno 0
+strtod 1.5ex: 3ff8000000000000 end 3 errno 0 atof 3ff8000000000000 errno 0
+strtod 1e400: 7ff0000000000000 end 5 errno 34 atof 7ff0000000000000 errno 0
+strtod -1e400: fff0000000000000 end 6 errno 34 atof fff0000000000000 errno 0
+strtod 1e-400: 0000000000000000 end 6 errno 34 atof 0000000000000000 errno 0
+strtod 2.2250738585072011e-308: 000fffffffffffff end 23 errno 0 atof 000fffffffffffff errno 0
+strtod 4.9e-324: 0000000000000001 end 8 errno 0 atof 0000000000000001 errno 0
+strtod 2e-324: 0000000000000000 end 6 errno 34 atof 0000000000000000 errno 0
+strtod -0: 8000000000000000 end 2 errno 0 atof 8000000000000000 errno 0
+strtod   7: 401c000000000000 end 3 errno 0 atof 401c000000000000 errno 0
+strtod vertical tab, form feed, 7: 401c000000000000 end 3 errno 0 atof 401c000000000000 errno 0
+strtod +.5: 3fe0000000000000 end 3 errno 0 atof 3fe0000000000000 errno 0
+strtod -.: 0000000000000000 end 0 errno 0 atof 0000000000000000 errno 0
+strtod .e1: 0000000000000000 end 0 errno 0 atof 0000000000000000 errno 0
+strtod 1.2.3: 3ff3333333333333 end 3 errno 0 atof 3ff3333333333333 errno 0
+strtod : 0000000000000000 end 0 errno 0 atof 0000000000000000 errno 0
+strtod 1.00000000000000011102230246251565404236316680908203125: 3ff0000000000000 end 55 errno 0 atof 3ff0000000000000 errno 0
+strtod 1.0000000000000001110223024625156540423631668090820312500000: 3ff0000000000000 end 62 errno 0 atof 3ff0000000000000 errno 0
+strtod 9007199254740993: 4340000000000000 end 16 errno 0 atof 4340000000000000 errno 0
+strtod 9007199254740993.00000000000001: 4340000000000000 end 31 errno 0 atof 4340000000000000 errno 0
+strtod 0.1000000000000000055511151231257827021181583404541015625: 3fb999999999999a end 57 errno 0 atof 3fb999999999999a errno 0
+strtod 179769313486231580793728971405303415079934132710037826936173: 7cd203af9ee75615 end 294 errno 0 atof 7cd203af9ee75615 errno 0
+_atodbl, _atoflt_l, _atoldbl of "1.5": 0 00 00 00 00 00 00 f8 3f, 0 00 00 c0 3f, 0 00 00 00 00 00 00 00 c0 ff 3f ee ee
+_atodbl, _atoflt_l, _atoldbl of "1d3": 0 00 00 00 00 00 40 8f 40, 0 00 00 7a 44, 0 00 00 00 00 00 00 00 fa 08 40 ee ee
+_atodbl, _atoflt_l, _atoldbl of "0x10": 0 00 00 00 00 00 00 00 00, 0 00 00 00 00, 0 00 00 00 00 00 00 00 00 00 00 ee ee
+_atodbl, _atoflt_l, _atoldbl of "inf": 0 00 00 00 00 00 00 00 00, 0 00 00 00 00, 0 00 00 00 00 00 00 00 00 00 00 ee ee
+_atodbl, _atoflt_l, _atoldbl of "1e39": 0 1d 4a 9c f4 87 82 07 48, 3 00 00 80 7f, 0 31 eb 50 e2 a4 3f 14 bc 80 40 ee ee
+_atodbl, _atoflt_l, _atoldbl of "1e-46": 0 61 55 2c 24 ce 44 62 36, 4 00 00 00 00, 0 0e 07 ab 62 21 71 26 92 66 3f ee ee
+_atodbl, _atoflt_l, _atoldbl of "1e-40": 0 9c 57 77 27 26 6c a1 37, 4 c2 16 01 00, 0 c6 e2 bc ba 3b 31 61 8b 7a 3f ee ee
+_atodbl, _atoflt_l, _atoldbl of "1e400": 3 00 00 00 00 00 00 f0 7f, 3 00 00 80 7f, 0 e6 f9 9f cb c8 3f 76 da 2f 45 ee ee
+_atodbl, _atoflt_l, _atoldbl of "1e5000": 3 00 00 00 00 00 00 f0 7f, 3 00 00 80 7f, 3 00 00 00 00 00 00 00 80 ff 7f ee ee
+_atodbl, _atoflt_l, _atoldbl of "1e-400": 4 00 00 00 00 00 00 00 00, 4 00 00 00 00, 0 fa fa 1e c9 07 7e fe 95 ce 3a ee ee
+_atodbl, _atoflt_l, _atoldbl of "1e-5000": 0 00 00 00 00 00 00 00 00, 0 00 00 00 00, 0 00 00 00 00 00 00 00 00 00 00 ee ee
+_atodbl, _atoflt_l, _atoldbl of "x": 0 00 00 00 00 00 00 00 00, 0 00 00 00 00, 0 00 00 00 00 00 00 00 00 00 00 ee ee
+_atodbl, _atoflt_l, _atoldbl of "": 0 00 00 00 00 00 00 00 00, 0 00 00 00 00, 0 00 00 00 00 00 00 00 00 00 00 ee ee
+_atodbl, _atoflt_l, _atoldbl of "1.00000005960464477540": 0 00 00 00 10 00 00 f0 3f, 0 01 00 80 3f, 0 00 00 00 00 80 00 00 80 ff 3f ee ee
+_atodbl, _atoflt_l, _atoldbl of "3.14159265358979323846264338327950288": 0 18 2d 44 54 fb 21 09 40, 0 db 0f 49 40, 0 35 c2 68 21 a2 da 0f c9 00 40 ee ee
+[strtol]
+base 0 "0x": strtol 0 end 0 errno 0, strtoul 0 end 0 errno 0, _strtoi64 0 errno 0, _strtoui64 0 errno 0
+base 10 "0x": strtol 0 end 1 errno 0, strtoul 0 end 1 errno 0, _strtoi64 0 errno 0, _strtoui64 0 errno 0
+base 16 "0x": strtol 0 end 0 errno 0, strtoul 0 end 0 errno 0, _strtoi64 0 errno 0, _strtoui64 0 errno 0
+base 0 "0xg": strtol 0 end 0 errno 0, strtoul 0 end 0 errno 0, _strtoi64 0 errno 0, _strtoui64 0 errno 0
+base 10 "0xg": strtol 0 end 1 errno 0, strtoul 0 end 1 errno 0, _strtoi64 0 errno 0, _strtoui64 0 errno 0
+base 16 "0xg": strtol 0 end 0 errno 0, strtoul 0 end 0 errno 0, _strtoi64 0 errno 0, _strtoui64 0 errno 0
+base 0 "0x1F": strtol 31 end 4 errno 0, strtoul 31 end 4 errno 0, _strtoi64 31 errno 0, _strtoui64 31 errno 0
+base 10 "0x1F": strtol 0 end 1 errno 0, strtoul 0 end 1 errno 0, _strtoi64 0 errno 0, _strtoui64 0 errno 0
+base 16 "0x1F": strtol 31 end 4 errno 0, strtoul 31 end 4 errno 0, _strtoi64 31 errno 0, _strtoui64 31 errno 0
+base 0 "08": strtol 0 end 1 errno 0, strtoul 0 end 1 errno 0, _strtoi64 0 errno 0, _strtoui64 0 errno 0
+base 10 "08": strtol 8 end 2 errno 0, strtoul 8 end 2 errno 0, _strtoi64 8 errno 0, _strtoui64 8 errno 0
+base 16 "08": strtol 8 end 2 errno 0, strtoul 8 end 2 errno 0, _strtoi64 8 errno 0, _strtoui64 8 errno 0
+base 0 "010": strtol 8 end 3 errno 0, strtoul 8 end 3 errno 0, _strtoi64 8 errno 0, _strtoui64 8 errno 0
+base 10 "010": strtol 10 end 3 errno 0, strtoul 10 end 3 errno 0, _strtoi64 10 errno 0, _strtoui64 10 errno 0
+base 16 "010": strtol 16 end 3 errno 0, strtoul 16 end 3 errno 0, _strtoi64 16 errno 0, _strtoui64 16 errno 0
+base 0 "": strtol 0 end 0 errno 0, strtoul 0 end 0 errno 0, _strtoi64 0 errno 0, _strtoui64 0 errno 0
+base 10 "": strtol 0 end 0 errno 0, strtoul 0 end 0 errno 0, _strtoi64 0 errno 0, _strtoui64 0 errno 0
+base 16 "": strtol 0 end 0 errno 0, strtoul 0 end 0 errno 0, _strtoi64 0 errno 0, _strtoui64 0 errno 0
+base 0 "-": strtol 0 end 0 errno 0, strtoul 0 end 0 errno 0, _strtoi64 0 errno 0, _strtoui64 0 errno 0
+base 10 "-": strtol 0 end 0 errno 0, strtoul 0 end 0 errno 0, _strtoi64 0 errno 0, _strtoui64 0 errno 0
+base 16 "-": strtol 0 end 0 errno 0, strtoul 0 end 0 errno 0, _strtoi64 0 errno 0, _strtoui64 0 errno 0
+base 0 "+-1": strtol 0 end 0 errno 0, strtoul 0 end 0 errno 0, _strtoi64 0 errno 0, _strtoui64 0 errno 0
+base 10 "+-1": strtol 0 end 0 errno 0, strtoul 0 end 0 errno 0, _strtoi64 0 errno 0, _strtoui64 0 errno 0
+base 16 "+-1": strtol 0 end 0 errno 0, strtoul 0 end 0 errno 0, _strtoi64 0 errno 0, _strtoui64 0 errno 0
+base 0 " <9><d><a>5": strtol 5 end 5 errno 0, strtoul 5 end 5 errno 0, _strtoi64 5 errno 0, _strtoui64 5 errno 0
+base 10 " <9><d><a>5": strtol 5 end 5 errno 0, strtoul 5 end 5 errno 0, _strtoi64 5 errno 0, _strtoui64 5 errno 0
+base 16 " <9><d><a>5": strtol 5 end 5 errno 0, strtoul 5 end 5 errno 0, _strtoi64 5 errno 0, _strtoui64 5 errno 0
+base 0 "2147483648": strtol 2147483647 end 10 errno 34, strtoul 2147483648 end 10 errno 0, _strtoi64 2147483648 errno 0, _strtoui64 2147483648 errno 0
+base 10 "2147483648": strtol 2147483647 end 10 errno 34, strtoul 2147483648 end 10 errno 0, _strtoi64 2147483648 errno 0, _strtoui64 2147483648 errno 0
+base 16 "2147483648": strtol 2147483647 end 10 errno 34, strtoul 4294967295 end 10 errno 34, _strtoi64 142929835592 errno 0, _strtoui64 142929835592 errno 0
+base 0 "-2147483649": strtol -2147483648 end 11 errno 34, strtoul 2147483647 end 11 errno 0, _strtoi64 -2147483649 errno 0, _strtoui64 18446744071562067967 errno 0
+base 10 "-2147483649": strtol -2147483648 end 11 errno 34, strtoul 2147483647 end 11 errno 0, _strtoi64 -2147483649 errno 0, _strtoui64 18446744071562067967 errno 0
+base 16 "-2147483649": strtol -2147483648 end 11 errno 34, strtoul 1 end 11 errno 34, _strtoi64 -142929835593 errno 0, _strtoui64 18446743930779716023 errno 0
+base 0 "4294967296": strtol 2147483647 end 10 errno 34, strtoul 4294967295 end 10 errno 34, _strtoi64 4294967296 errno 0, _strtoui64 4294967296 errno 0
+base 10 "4294967296": strtol 2147483647 end 10 errno 34, strtoul 4294967295 end 10 errno 34, _strtoi64 4294967296 errno 0, _strtoui64 4294967296 errno 0
+base 16 "4294967296": strtol 2147483647 end 10 errno 34, strtoul 4294967295 end 10 errno 34, _strtoi64 285960729238 errno 0, _strtoui64 285960729238 errno 0
+base 0 "-1": strtol -1 end 2 errno 0, strtoul 4294967295 end 2 errno 0, _strtoi64 -1 errno 0, _strtoui64 18446744073709551615 errno 0
+base 10 "-1": strtol -1 end 2 errno 0, strtoul 4294967295 end 2 errno 0, _strtoi64 -1 errno 0, _strtoui64 18446744073709551615 errno 0
+base 16 "-1": strtol -1 end 2 errno 0, strtoul 4294967295 end 2 errno 0, _strtoi64 -1 errno 0, _strtoui64 18446744073709551615 errno 0
+base 0 "-4294967295": strtol -2147483648 end 11 errno 34, strtoul 1 end 11 errno 0, _strtoi64 -4294967295 errno 0, _strtoui64 18446744069414584321 errno 0
+base 10 "-4294967295": strtol -2147483648 end 11 errno 34, strtoul 1 end 11 errno 0, _strtoi64 -4294967295 errno 0, _strtoui64 18446744069414584321 errno 0
+base 16 "-4294967295": strtol -2147483648 end 11 errno 34, strtoul 1 end 11 errno 34, _strtoi64 -285960729237 errno 0, _strtoui64 18446743787748822379 errno 0
+base 0 "-4294967296": strtol -2147483648 end 11 errno 34, strtoul 1 end 11 errno 34, _strtoi64 -4294967296 errno 0, _strtoui64 18446744069414584320 errno 0
+base 10 "-4294967296": strtol -2147483648 end 11 errno 34, strtoul 1 end 11 errno 34, _strtoi64 -4294967296 errno 0, _strtoui64 18446744069414584320 errno 0
+base 16 "-4294967296": strtol -2147483648 end 11 errno 34, strtoul 1 end 11 errno 34, _strtoi64 -285960729238 errno 0, _strtoui64 18446743787748822378 errno 0
+base 0 "9223372036854775808": strtol 2147483647 end 19 errno 34, strtoul 4294967295 end 19 errno 34, _strtoi64 9223372036854775807 errno 34, _strtoui64 9223372036854775808 errno 0
+base 10 "9223372036854775808": strtol 2147483647 end 19 errno 34, strtoul 4294967295 end 19 errno 34, _strtoi64 9223372036854775807 errno 34, _strtoui64 9223372036854775808 errno 0
+base 16 "9223372036854775808": strtol 2147483647 end 19 errno 34, strtoul 4294967295 end 19 errno 34, _strtoi64 9223372036854775807 errno 34, _strtoui64 18446744073709551615 errno 34
+base 0 "18446744073709551616": strtol 2147483647 end 20 errno 34, strtoul 4294967295 end 20 errno 34, _strtoi64 9223372036854775807 errno 34, _strtoui64 18446744073709551615 errno 34
+base 10 "18446744073709551616": strtol 2147483647 end 20 errno 34, strtoul 4294967295 end 20 errno 34, _strtoi64 9223372036854775807 errno 34, _strtoui64 18446744073709551615 errno 34
+base 16 "18446744073709551616": strtol 2147483647 end 20 errno 34, strtoul 4294967295 end 20 errno 34, _strtoi64 9223372036854775807 errno 34, _strtoui64 18446744073709551615 errno 34
+base 0 "-18446744073709551615": strtol -2147483648 end 21 errno 34, strtoul 1 end 21 errno 34, _strtoi64 -9223372036854775808 errno 34, _strtoui64 1 errno 0
+base 10 "-18446744073709551615": strtol -2147483648 end 21 errno 34, strtoul 1 end 21 errno 34, _strtoi64 -9223372036854775808 errno 34, _strtoui64 1 errno 0
+base 16 "-18446744073709551615": strtol -2147483648 end 21 errno 34, strtoul 1 end 21 errno 34, _strtoi64 -9223372036854775808 errno 34, _strtoui64 1 errno 34
+base 0 "12z": strtol 12 end 2 errno 0, strtoul 12 end 2 errno 0, _strtoi64 12 errno 0, _strtoui64 12 errno 0
+base 10 "12z": strtol 12 end 2 errno 0, strtoul 12 end 2 errno 0, _strtoi64 12 errno 0, _strtoui64 12 errno 0
+base 16 "12z": strtol 18 end 2 errno 0, strtoul 18 end 2 errno 0, _strtoi64 18 errno 0, _strtoui64 18 errno 0
+"0x": atoi 0 errno 0, _atoi64 0 errno 0, _wtoi 0 errno 0
+"0xg": atoi 0 errno 0, _atoi64 0 errno 0, _wtoi 0 errno 0
+"0x1F": atoi 0 errno 0, _atoi64 0 errno 0, _wtoi 0 errno 0
+"08": atoi 8 errno 0, _atoi64 8 errno 0, _wtoi 8 errno 0
+"010": atoi 10 errno 0, _atoi64 10 errno 0, _wtoi 10 errno 0
+"": atoi 0 errno 0, _atoi64 0 errno 0, _wtoi 0 errno 0
+"-": atoi 0 errno 0, _atoi64 0 errno 0, _wtoi 0 errno 0
+"+-1": atoi 0 errno 0, _atoi64 0 errno 0, _wtoi 0 errno 0
+" <9><d><a>5": atoi 5 errno 0, _atoi64 5 errno 0, _wtoi 5 errno 0
+"2147483648": atoi -2147483648 errno 0, _atoi64 2147483648 errno 0, _wtoi -2147483648 errno 0
+"-2147483649": atoi 2147483647 errno 0, _atoi64 -2147483649 errno 0, _wtoi 2147483647 errno 0
+"4294967296": atoi 0 errno 0, _atoi64 4294967296 errno 0, _wtoi 0 errno 0
+"-1": atoi -1 errno 0, _atoi64 -1 errno 0, _wtoi -1 errno 0
+"-4294967295": atoi 1 errno 0, _atoi64 -4294967295 errno 0, _wtoi 1 errno 0
+"-4294967296": atoi 0 errno 0, _atoi64 -4294967296 errno 0, _wtoi 0 errno 0
+"9223372036854775808": atoi 0 errno 0, _atoi64 9223372036854775807 errno 34, _wtoi 0 errno 0
+"18446744073709551616": atoi 0 errno 0, _atoi64 9223372036854775807 errno 34, _wtoi 0 errno 0
+"-18446744073709551615": atoi 1 errno 0, _atoi64 -9223372036854775808 errno 34, _wtoi 1 errno 0
+"12z": atoi 12 errno 0, _atoi64 12 errno 0, _wtoi 12 errno 0
+wcstol "<664><665>": 45 end 2
+wcstol "<ff15>": 5 end 1
+wcstol "<a0>5": 5 end 2
+wcstol "<3000>5": 5 end 2
+wcstol "<ff0d>5": 0 end 0
+wcstol "<967>": 1 end 1
+wcstol "<e53>": 3 end 1
+[ecvt]
+msvcrt
+0000000000000000 count -20: ecvt "" 0 0, fcvt "" 0 0, gcvt ""
+0000000000000000 count -2: ecvt "" 0 0, fcvt "" 0 0, gcvt "000"
+0000000000000000 count -1: ecvt "" 0 0, fcvt "" 0 0, gcvt NULL
+0000000000000000 count 0: ecvt "" 0 0, fcvt "" 0 0, gcvt "0"
+0000000000000000 count 1: ecvt "0" 0 0, fcvt "0" 0 0, gcvt "0."
+0000000000000000 count 2: ecvt "00" 0 0, fcvt "00" 0 0, gcvt "0."
+0000000000000000 count 5: ecvt "00000" 0 0, fcvt "00000" 0 0, gcvt "0."
+0000000000000000 count 17: ecvt "00000000000000000" 0 0, fcvt "00000000000000000" 0 0, gcvt "0."
+0000000000000000 count 25: ecvt "0000000000000000000000000" 0 0, fcvt "0000000000000000000000000" 0 0, gcvt "0."
+3ff8000000000000 count -20: ecvt "" 1 0, fcvt "" 1 0, gcvt ""
+3ff8000000000000 count -2: ecvt "" 1 0, fcvt "" 1 0, gcvt "000"
+3ff8000000000000 count -1: ecvt "" 1 0, fcvt "" 1 0, gcvt NULL
+3ff8000000000000 count 0: ecvt "" 1 0, fcvt "2" 1 0, gcvt "e+000"
+3ff8000000000000 count 1: ecvt "2" 1 0, fcvt "15" 1 0, gcvt "2"
+3ff8000000000000 count 2: ecvt "15" 1 0, fcvt "150" 1 0, gcvt "1.5"
+3ff8000000000000 count 5: ecvt "15000" 1 0, fcvt "150000" 1 0, gcvt "1.5"
+3ff8000000000000 count 17: ecvt "15000000000000000" 1 0, fcvt "150000000000000000" 1 0, gcvt "1.5"
+3ff8000000000000 count 25: ecvt "1500000000000000000000000" 1 0, fcvt "15000000000000000000000000" 1 0, gcvt "1.5"
+c05edd2f1a9fbe77 count -20: ecvt "" 3 1, fcvt "" 3 1, gcvt "-"
+c05edd2f1a9fbe77 count -2: ecvt "" 3 1, fcvt "1" 3 1, gcvt "+002"
+c05edd2f1a9fbe77 count -1: ecvt "" 3 1, fcvt "12" 3 1, gcvt NULL
+c05edd2f1a9fbe77 count 0: ecvt "" 3 1, fcvt "123" 3 1, gcvt "-e+002"
+c05edd2f1a9fbe77 count 1: ecvt "1" 3 1, fcvt "1235" 3 1, gcvt "-1e+002"
+c05edd2f1a9fbe77 count 2: ecvt "12" 3 1, fcvt "12346" 3 1, gcvt "-1.2e+002"
+c05edd2f1a9fbe77 count 5: ecvt "12346" 3 1, fcvt "12345600" 3 1, gcvt "-123.46"
+c05edd2f1a9fbe77 count 17: ecvt "12345600000000000" 3 1, fcvt "12345600000000000000" 3 1, gcvt "-123.456"
+c05edd2f1a9fbe77 count 25: ecvt "1234560000000000000000000" 3 1, fcvt "1234560000000000000000000000" 3 1, gcvt "-123.456"
+3f202e4b6ce5dc68 count -20: ecvt "" -3 0, fcvt "" -3 0, gcvt ""
+3f202e4b6ce5dc68 count -2: ecvt "" -3 0, fcvt "" -3 0, gcvt "004"
+3f202e4b6ce5dc68 count -1: ecvt "" -3 0, fcvt "" -3 0, gcvt NULL
+3f202e4b6ce5dc68 count 0: ecvt "" -3 0, fcvt "" -3 0, gcvt "e-004"
+3f202e4b6ce5dc68 count 1: ecvt "1" -3 0, fcvt "" -3 0, gcvt "1e-004"
+3f202e4b6ce5dc68 count 2: ecvt "12" -3 0, fcvt "" -3 0, gcvt "1.2e-004"
+3f202e4b6ce5dc68 count 5: ecvt "12345" -3 0, fcvt "12" -3 0, gcvt "1.2345e-004"
+3f202e4b6ce5dc68 count 17: ecvt "12344999999999999" -3 0, fcvt "12345000000000" -3 0, gcvt "1.2344999999999999e-004"
+3f202e4b6ce5dc68 count 25: ecvt "1234499999999999900000000" -3 0, fcvt "1234499999999999900000" -3 0, gcvt "1.2344999999999999e-004"
+3fe0000000000000 count -20: ecvt "" 0 0, fcvt "" 0 0, gcvt ""
+3fe0000000000000 count -2: ecvt "" 0 0, fcvt "" 0 0, gcvt "001"
+3fe0000000000000 count -1: ecvt "" 0 0, fcvt "" 0 0, gcvt NULL
+3fe0000000000000 count 0: ecvt "" 1 0, fcvt "1" 1 0, gcvt "1"
+3fe0000000000000 count 1: ecvt "5" 0 0, fcvt "5" 0 0, gcvt "0.5"
+3fe0000000000000 count 2: ecvt "50" 0 0, fcvt "50" 0 0, gcvt "0.5"
+3fe0000000000000 count 5: ecvt "50000" 0 0, fcvt "50000" 0 0, gcvt "0.5"
+3fe0000000000000 count 17: ecvt "50000000000000000" 0 0, fcvt "50000000000000000" 0 0, gcvt "0.5"
+3fe0000000000000 count 25: ecvt "5000000000000000000000000" 0 0, fcvt "5000000000000000000000000" 0 0, gcvt "0.5"
+4004000000000000 count -20: ecvt "" 1 0, fcvt "" 1 0, gcvt ""
+4004000000000000 count -2: ecvt "" 1 0, fcvt "" 1 0, gcvt "000"
+4004000000000000 count -1: ecvt "" 1 0, fcvt "" 1 0, gcvt NULL
+4004000000000000 count 0: ecvt "" 1 0, fcvt "3" 1 0, gcvt "e+000"
+4004000000000000 count 1: ecvt "3" 1 0, fcvt "25" 1 0, gcvt "3"
+4004000000000000 count 2: ecvt "25" 1 0, fcvt "250" 1 0, gcvt "2.5"
+4004000000000000 count 5: ecvt "25000" 1 0, fcvt "250000" 1 0, gcvt "2.5"
+4004000000000000 count 17: ecvt "25000000000000000" 1 0, fcvt "250000000000000000" 1 0, gcvt "2.5"
+4004000000000000 count 25: ecvt "2500000000000000000000000" 1 0, fcvt "25000000000000000000000000" 1 0, gcvt "2.5"
+4023fdf3b645a1cb count -20: ecvt "" 1 0, fcvt "" 1 0, gcvt ""
+4023fdf3b645a1cb count -2: ecvt "" 1 0, fcvt "" 1 0, gcvt "000"
+4023fdf3b645a1cb count -1: ecvt "" 1 0, fcvt "1" 2 0, gcvt NULL
+4023fdf3b645a1cb count 0: ecvt "" 2 0, fcvt "10" 2 0, gcvt "e+001"
+4023fdf3b645a1cb count 1: ecvt "1" 2 0, fcvt "100" 2 0, gcvt "10"
+4023fdf3b645a1cb count 2: ecvt "10" 2 0, fcvt "1000" 2 0, gcvt "10."
+4023fdf3b645a1cb count 5: ecvt "99960" 1 0, fcvt "999600" 1 0, gcvt "9.996"
+4023fdf3b645a1cb count 17: ecvt "99960000000000004" 1 0, fcvt "999600000000000040" 1 0, gcvt "9.9960000000000004"
+4023fdf3b645a1cb count 25: ecvt "9996000000000000400000000" 1 0, fcvt "99960000000000004000000000" 1 0, gcvt "9.9960000000000004"
+4480f0cf064dd592 count -20: ecvt "" 23 0, fcvt "100" 23 0, gcvt ""
+4480f0cf064dd592 count -2: ecvt "" 23 0, fcvt "100000000000000000000" 23 0, gcvt "022"
+4480f0cf064dd592 count -1: ecvt "" 23 0, fcvt "1000000000000000000000" 23 0, gcvt NULL
+4480f0cf064dd592 count 0: ecvt "" 23 0, fcvt "10000000000000000000000" 23 0, gcvt "e+022"
+4480f0cf064dd592 count 1: ecvt "1" 23 0, fcvt "100000000000000000000000" 23 0, gcvt "1e+022"
+4480f0cf064dd592 count 2: ecvt "10" 23 0, fcvt "1000000000000000000000000" 23 0, gcvt "1.e+022"
+4480f0cf064dd592 count 5: ecvt "10000" 23 0, fcvt "1000000000000000000000000000" 23 0, gcvt "1.e+022"
+4480f0cf064dd592 count 17: ecvt "10000000000000000" 23 0, fcvt "1000000000000000000000000000000000000000" 23 0, gcvt "1.e+022"
+4480f0cf064dd592 count 25: ecvt "1000000000000000000000000" 23 0, fcvt "100000000000000000000000000000000000000000000000" 23 0, gcvt "10000000000000000000000."
+01a56e1fc2f8f359 count -20: ecvt "" -299 0, fcvt "" -299 0, gcvt ""
+01a56e1fc2f8f359 count -2: ecvt "" -299 0, fcvt "" -299 0, gcvt "300"
+01a56e1fc2f8f359 count -1: ecvt "" -299 0, fcvt "" -299 0, gcvt NULL
+01a56e1fc2f8f359 count 0: ecvt "" -299 0, fcvt "" -299 0, gcvt "e-300"
+01a56e1fc2f8f359 count 1: ecvt "1" -299 0, fcvt "" -299 0, gcvt "1e-300"
+01a56e1fc2f8f359 count 2: ecvt "10" -299 0, fcvt "" -299 0, gcvt "1.e-300"
+01a56e1fc2f8f359 count 5: ecvt "10000" -299 0, fcvt "" -299 0, gcvt "1.e-300"
+01a56e1fc2f8f359 count 17: ecvt "10000000000000000" -299 0, fcvt "" -299 0, gcvt "1.e-300"
+01a56e1fc2f8f359 count 25: ecvt "1000000000000000000000000" -299 0, fcvt "" -299 0, gcvt "1.e-300"
+7fefffffffffffff count -20: ecvt "" 309 0, fcvt "1797693134862315700000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000" 309 0, gcvt ""
+7fefffffffffffff count -2: ecvt "" 309 0, fcvt "1797693134862315700000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000" 309 0, gcvt "308"
+7fefffffffffffff count -1: ecvt "" 309 0, fcvt "17976931348623157000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000" 309 0, gcvt NULL
+7fefffffffffffff count 0: ecvt "" 309 0, fcvt "179769313486231570000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000" 309 0, gcvt "e+308"
+7fefffffffffffff count 1: ecvt "2" 309 0, fcvt "1797693134862315700000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000" 309 0, gcvt "2e+308"
+7fefffffffffffff count 2: ecvt "18" 309 0, fcvt "17976931348623157000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000" 309 0, gcvt "1.8e+308"
+7fefffffffffffff count 5: ecvt "17977" 309 0, fcvt "17976931348623157000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000" 309 0, gcvt "1.7977e+308"
+7fefffffffffffff count 17: ecvt "17976931348623157" 309 0, fcvt "17976931348623157000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000" 309 0, gcvt "1.7976931348623157e+308"
+7fefffffffffffff count 25: ecvt "1797693134862315700000000" 309 0, fcvt "1797693134862315700000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000" 309 0, gcvt "1.7976931348623157e+308"
+ucrtbase
+0000000000000000 count -20: ecvt "" 0 0, fcvt "" 0 0, gcvt ""
+0000000000000000 count -2: ecvt "" 0 0, fcvt "" 0 0, gcvt "000"
+0000000000000000 count -1: ecvt "" 0 0, fcvt "" 0 0, gcvt NULL
+0000000000000000 count 0: ecvt "" 0 0, fcvt "" 0 0, gcvt "0"
+0000000000000000 count 1: ecvt "0" 0 0, fcvt "0" 0 0, gcvt "0."
+0000000000000000 count 2: ecvt "00" 0 0, fcvt "00" 0 0, gcvt "0."
+0000000000000000 count 5: ecvt "00000" 0 0, fcvt "00000" 0 0, gcvt "0."
+0000000000000000 count 17: ecvt "00000000000000000" 0 0, fcvt "00000000000000000" 0 0, gcvt "0."
+0000000000000000 count 25: ecvt "0000000000000000000000000" 0 0, fcvt "0000000000000000000000000" 0 0, gcvt "0."
+3ff8000000000000 count -20: ecvt "" 1 0, fcvt "" 1 0, gcvt ""
+3ff8000000000000 count -2: ecvt "" 1 0, fcvt "" 1 0, gcvt "000"
+3ff8000000000000 count -1: ecvt "" 1 0, fcvt "" 1 0, gcvt NULL
+3ff8000000000000 count 0: ecvt "" 1 0, fcvt "2" 1 0, gcvt "e+000"
+3ff8000000000000 count 1: ecvt "2" 1 0, fcvt "15" 1 0, gcvt "2"
+3ff8000000000000 count 2: ecvt "15" 1 0, fcvt "150" 1 0, gcvt "1.5"
+3ff8000000000000 count 5: ecvt "15000" 1 0, fcvt "150000" 1 0, gcvt "1.5"
+3ff8000000000000 count 17: ecvt "15000000000000000" 1 0, fcvt "150000000000000000" 1 0, gcvt "1.5"
+3ff8000000000000 count 25: ecvt "1500000000000000000000000" 1 0, fcvt "15000000000000000000000000" 1 0, gcvt "1.5"
+c05edd2f1a9fbe77 count -20: ecvt "" 3 1, fcvt "" 3 1, gcvt "-"
+c05edd2f1a9fbe77 count -2: ecvt "" 3 1, fcvt "1" 3 1, gcvt "+002"
+c05edd2f1a9fbe77 count -1: ecvt "" 3 1, fcvt "12" 3 1, gcvt NULL
+c05edd2f1a9fbe77 count 0: ecvt "" 3 1, fcvt "123" 3 1, gcvt "-e+002"
+c05edd2f1a9fbe77 count 1: ecvt "1" 3 1, fcvt "1235" 3 1, gcvt "-1e+002"
+c05edd2f1a9fbe77 count 2: ecvt "12" 3 1, fcvt "12346" 3 1, gcvt "-1.2e+002"
+c05edd2f1a9fbe77 count 5: ecvt "12346" 3 1, fcvt "12345600" 3 1, gcvt "-123.46"
+c05edd2f1a9fbe77 count 17: ecvt "12345600000000000" 3 1, fcvt "12345600000000000307" 3 1, gcvt "-123.456"
+c05edd2f1a9fbe77 count 25: ecvt "1234560000000000030695446" 3 1, fcvt "1234560000000000030695446185" 3 1, gcvt "-123.4560000000000030695446"
+3f202e4b6ce5dc68 count -20: ecvt "" -3 0, fcvt "" -3 0, gcvt ""
+3f202e4b6ce5dc68 count -2: ecvt "" -3 0, fcvt "" -3 0, gcvt "004"
+3f202e4b6ce5dc68 count -1: ecvt "" -3 0, fcvt "" -3 0, gcvt NULL
+3f202e4b6ce5dc68 count 0: ecvt "" -3 0, fcvt "" -3 0, gcvt "e-004"
+3f202e4b6ce5dc68 count 1: ecvt "1" -3 0, fcvt "" -3 0, gcvt "1e-004"
+3f202e4b6ce5dc68 count 2: ecvt "12" -3 0, fcvt "" -3 0, gcvt "1.2e-004"
+3f202e4b6ce5dc68 count 5: ecvt "12345" -3 0, fcvt "12" -3 0, gcvt "1.2345e-004"
+3f202e4b6ce5dc68 count 17: ecvt "12344999999999999" -3 0, fcvt "12345000000000" -3 0, gcvt "1.2344999999999999e-004"
+3f202e4b6ce5dc68 count 25: ecvt "1234499999999999920313742" -3 0, fcvt "1234499999999999920314" -3 0, gcvt "1.234499999999999920313742e-004"
+3fe0000000000000 count -20: ecvt "" 0 0, fcvt "" 0 0, gcvt ""
+3fe0000000000000 count -2: ecvt "" 0 0, fcvt "" 0 0, gcvt "001"
+3fe0000000000000 count -1: ecvt "" 0 0, fcvt "" 0 0, gcvt NULL
+3fe0000000000000 count 0: ecvt "" 1 0, fcvt "1" 1 0, gcvt "1"
+3fe0000000000000 count 1: ecvt "5" 0 0, fcvt "5" 0 0, gcvt "0.5"
+3fe0000000000000 count 2: ecvt "50" 0 0, fcvt "50" 0 0, gcvt "0.5"
+3fe0000000000000 count 5: ecvt "50000" 0 0, fcvt "50000" 0 0, gcvt "0.5"
+3fe0000000000000 count 17: ecvt "50000000000000000" 0 0, fcvt "50000000000000000" 0 0, gcvt "0.5"
+3fe0000000000000 count 25: ecvt "5000000000000000000000000" 0 0, fcvt "5000000000000000000000000" 0 0, gcvt "0.5"
+4004000000000000 count -20: ecvt "" 1 0, fcvt "" 1 0, gcvt ""
+4004000000000000 count -2: ecvt "" 1 0, fcvt "" 1 0, gcvt "000"
+4004000000000000 count -1: ecvt "" 1 0, fcvt "" 1 0, gcvt NULL
+4004000000000000 count 0: ecvt "" 1 0, fcvt "3" 1 0, gcvt "e+000"
+4004000000000000 count 1: ecvt "3" 1 0, fcvt "25" 1 0, gcvt "3"
+4004000000000000 count 2: ecvt "25" 1 0, fcvt "250" 1 0, gcvt "2.5"
+4004000000000000 count 5: ecvt "25000" 1 0, fcvt "250000" 1 0, gcvt "2.5"
+4004000000000000 count 17: ecvt "25000000000000000" 1 0, fcvt "250000000000000000" 1 0, gcvt "2.5"
+4004000000000000 count 25: ecvt "2500000000000000000000000" 1 0, fcvt "25000000000000000000000000" 1 0, gcvt "2.5"
+4023fdf3b645a1cb count -20: ecvt "" 1 0, fcvt "" 1 0, gcvt ""
+4023fdf3b645a1cb count -2: ecvt "" 1 0, fcvt "" 1 0, gcvt "000"
+4023fdf3b645a1cb count -1: ecvt "" 1 0, fcvt "1" 2 0, gcvt NULL
+4023fdf3b645a1cb count 0: ecvt "" 2 0, fcvt "10" 2 0, gcvt "e+001"
+4023fdf3b645a1cb count 1: ecvt "1" 2 0, fcvt "100" 2 0, gcvt "10"
+4023fdf3b645a1cb count 2: ecvt "10" 2 0, fcvt "1000" 2 0, gcvt "10."
+4023fdf3b645a1cb count 5: ecvt "99960" 1 0, fcvt "999600" 1 0, gcvt "9.996"
+4023fdf3b645a1cb count 17: ecvt "99960000000000004" 1 0, fcvt "999600000000000044" 1 0, gcvt "9.9960000000000004"
+4023fdf3b645a1cb count 25: ecvt "9996000000000000440536496" 1 0, fcvt "99960000000000004405364962" 1 0, gcvt "9.996000000000000440536496"
+4480f0cf064dd592 count -20: ecvt "" 23 0, fcvt "100" 23 0, gcvt ""
+4480f0cf064dd592 count -2: ecvt "" 23 0, fcvt "100000000000000000000" 23 0, gcvt "022"
+4480f0cf064dd592 count -1: ecvt "" 23 0, fcvt "1000000000000000000000" 23 0, gcvt NULL
+4480f0cf064dd592 count 0: ecvt "" 23 0, fcvt "10000000000000000000000" 23 0, gcvt "e+022"
+4480f0cf064dd592 count 1: ecvt "1" 23 0, fcvt "100000000000000000000000" 23 0, gcvt "1e+022"
+4480f0cf064dd592 count 2: ecvt "10" 23 0, fcvt "1000000000000000000000000" 23 0, gcvt "1.e+022"
+4480f0cf064dd592 count 5: ecvt "10000" 23 0, fcvt "1000000000000000000000000000" 23 0, gcvt "1.e+022"
+4480f0cf064dd592 count 17: ecvt "10000000000000000" 23 0, fcvt "1000000000000000000000000000000000000000" 23 0, gcvt "1.e+022"
+4480f0cf064dd592 count 25: ecvt "1000000000000000000000000" 23 0, fcvt "100000000000000000000000000000000000000000000000" 23 0, gcvt "10000000000000000000000."
+01a56e1fc2f8f359 count -20: ecvt "" -299 0, fcvt "" -299 0, gcvt ""
+01a56e1fc2f8f359 count -2: ecvt "" -299 0, fcvt "" -299 0, gcvt "300"
+01a56e1fc2f8f359 count -1: ecvt "" -299 0, fcvt "" -299 0, gcvt NULL
+01a56e1fc2f8f359 count 0: ecvt "" -299 0, fcvt "" -299 0, gcvt "e-300"
+01a56e1fc2f8f359 count 1: ecvt "1" -299 0, fcvt "" -299 0, gcvt "1e-300"
+01a56e1fc2f8f359 count 2: ecvt "10" -299 0, fcvt "" -299 0, gcvt "1.e-300"
+01a56e1fc2f8f359 count 5: ecvt "10000" -299 0, fcvt "" -299 0, gcvt "1.e-300"
+01a56e1fc2f8f359 count 17: ecvt "10000000000000000" -299 0, fcvt "" -299 0, gcvt "1.e-300"
+01a56e1fc2f8f359 count 25: ecvt "1000000000000000025059092" -299 0, fcvt "" -299 0, gcvt "1.000000000000000025059092e-300"
+7fefffffffffffff count -20: ecvt "" 309 0, fcvt "1797693134862315708145274237317043567980705675258449965989174768031572607800285387605895586327668781715404589535143824642343213268894641827684675467035375169860499105765512820762454900903893289440758685084551339423045832369032229481658085593321233482747978262041447231687381771809192998813" 309 0, gcvt ""
+7fefffffffffffff count -2: ecvt "" 309 0, fcvt "1797693134862315708145274237317043567980705675258449965989174768031572607800285387605895586327668781715404589535143824642343213268894641827684675467035375169860499105765512820762454900903893289440758685084551339423045832369032229481658085593321233482747978262041447231687381771809192998812504040261841248584" 309 0, gcvt "308"
+7fefffffffffffff count -1: ecvt "" 309 0, fcvt "17976931348623157081452742373170435679807056752584499659891747680315726078002853876058955863276687817154045895351438246423432132688946418276846754670353751698604991057655128207624549009038932894407586850845513394230458323690322294816580855933212334827479782620414472316873817718091929988125040402618412485837" 309 0, gcvt NULL
+7fefffffffffffff count 0: ecvt "" 309 0, fcvt "179769313486231570814527423731704356798070567525844996598917476803157260780028538760589558632766878171540458953514382464234321326889464182768467546703537516986049910576551282076245490090389328944075868508455133942304583236903222948165808559332123348274797826204144723168738177180919299881250404026184124858368" 309 0, gcvt "e+308"
+7fefffffffffffff count 1: ecvt "2" 309 0, fcvt "1797693134862315708145274237317043567980705675258449965989174768031572607800285387605895586327668781715404589535143824642343213268894641827684675467035375169860499105765512820762454900903893289440758685084551339423045832369032229481658085593321233482747978262041447231687381771809192998812504040261841248583680" 309 0, gcvt "2e+308"
+7fefffffffffffff count 2: ecvt "18" 309 0, fcvt "17976931348623157081452742373170435679807056752584499659891747680315726078002853876058955863276687817154045895351438246423432132688946418276846754670353751698604991057655128207624549009038932894407586850845513394230458323690322294816580855933212334827479782620414472316873817718091929988125040402618412485836800" 309 0, gcvt "1.8e+308"
+7fefffffffffffff count 5: ecvt "17977" 309 0, fcvt "17976931348623157081452742373170435679807056752584499659891747680315726078002853876058955863276687817154045895351438246423432132688946418276846754670353751698604991057655128207624549009038932894407586850845513394230458323690322294816580855933212334827479782620414472316873817718091929988125040402618412485836800000" 309 0, gcvt "1.7977e+308"
+7fefffffffffffff count 17: ecvt "17976931348623157" 309 0, fcvt "17976931348623157081452742373170435679807056752584499659891747680315726078002853876058955863276687817154045895351438246423432132688946418276846754670353751698604991057655128207624549009038932894407586850845513394230458323690322294816580855933212334827479782620414472316873817718091929988125040402618412485836800000000000000000" 309 0, gcvt "1.7976931348623157e+308"
+7fefffffffffffff count 25: ecvt "1797693134862315708145274" 309 0, fcvt "1797693134862315708145274237317043567980705675258449965989174768031572607800285387605895586327668781715404589535143824642343213268894641827684675467035375169860499105765512820762454900903893289440758685084551339423045832369032229481658085593321233482747978262041447231687381771809192998812504040261841248583680000000000000000000000000" 309 0, gcvt "1.797693134862315708145274e+308"
+msvcrt
+7ff0000000000000 count -20: ecvt "" 1 0, fcvt "" 1 0, gcvt ""
+7ff0000000000000 count -2: ecvt "" 1 0, fcvt "" 1 0, gcvt "000"
+7ff0000000000000 count -1: ecvt "" 1 0, fcvt "" 1 0, gcvt NULL
+7ff0000000000000 count 0: ecvt "" 1 0, fcvt "1" 1 0, gcvt "e+000"
+7ff0000000000000 count 1: ecvt "1" 1 0, fcvt "1$" 1 0, gcvt "1"
+7ff0000000000000 count 2: ecvt "1$" 1 0, fcvt "1#J" 1 0, gcvt "1.$"
+7ff0000000000000 count 5: ecvt "1#INF" 1 0, fcvt "1#INF0" 1 0, gcvt "1.#INF"
+7ff0000000000000 count 17: ecvt "1#INF000000000000" 1 0, fcvt "1#INF0000000000000" 1 0, gcvt "1.#INF"
+7ff0000000000000 count 25: ecvt "1#INF00000000000000000000" 1 0, fcvt "1#INF000000000000000000000" 1 0, gcvt "1.#INF"
+fff0000000000000 count -20: ecvt "" 1 1, fcvt "" 1 1, gcvt "-"
+fff0000000000000 count -2: ecvt "" 1 1, fcvt "" 1 1, gcvt "+000"
+fff0000000000000 count -1: ecvt "" 1 1, fcvt "" 1 1, gcvt NULL
+fff0000000000000 count 0: ecvt "" 1 1, fcvt "1" 1 1, gcvt "-e+000"
+fff0000000000000 count 1: ecvt "1" 1 1, fcvt "1$" 1 1, gcvt "-1"
+fff0000000000000 count 2: ecvt "1$" 1 1, fcvt "1#J" 1 1, gcvt "-1.$"
+fff0000000000000 count 5: ecvt "1#INF" 1 1, fcvt "1#INF0" 1 1, gcvt "-1.#INF"
+fff0000000000000 count 17: ecvt "1#INF000000000000" 1 1, fcvt "1#INF0000000000000" 1 1, gcvt "-1.#INF"
+fff0000000000000 count 25: ecvt "1#INF00000000000000000000" 1 1, fcvt "1#INF000000000000000000000" 1 1, gcvt "-1.#INF"
+7ff8000000000000 count -20: ecvt "" 1 0, fcvt "" 1 0, gcvt ""
+7ff8000000000000 count -2: ecvt "" 1 0, fcvt "" 1 0, gcvt "000"
+7ff8000000000000 count -1: ecvt "" 1 0, fcvt "" 1 0, gcvt NULL
+7ff8000000000000 count 0: ecvt "" 1 0, fcvt "1" 1 0, gcvt "e+000"
+7ff8000000000000 count 1: ecvt "1" 1 0, fcvt "1$" 1 0, gcvt "1"
+7ff8000000000000 count 2: ecvt "1$" 1 0, fcvt "1#R" 1 0, gcvt "1.$"
+7ff8000000000000 count 5: ecvt "1#QNB" 1 0, fcvt "1#QNAN" 1 0, gcvt "1.#QNB"
+7ff8000000000000 count 17: ecvt "1#QNAN00000000000" 1 0, fcvt "1#QNAN000000000000" 1 0, gcvt "1.#QNAN"
+7ff8000000000000 count 25: ecvt "1#QNAN0000000000000000000" 1 0, fcvt "1#QNAN00000000000000000000" 1 0, gcvt "1.#QNAN"
+ff00003030302b65 count -20: ecvt "" 304 1, fcvt "54863761884644729000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000" 304 1, gcvt "-"
+ff003330332b6565 count -2: ecvt "" 304 1, fcvt "55546849231037310000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000" 304 1, gcvt "+303"
+ff003330332b6565 count -1: ecvt "" 304 1, fcvt "555468492310373100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000" 304 1, gcvt NULL
+ff003330332b6565 count 0: ecvt "" 305 1, fcvt "5554684923103731000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000" 304 1, gcvt "-e+304"
+ff003330332b6565 count 1: ecvt "6" 304 1, fcvt "55546849231037310000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000" 304 1, gcvt "-6e+303"
+ff003330332b6565 count 2: ecvt "56" 304 1, fcvt "555468492310373100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000" 304 1, gcvt "-5.6e+303"
+ff003330332b6565 count 5: ecvt "55547" 304 1, fcvt "555468492310373100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000" 304 1, gcvt "-5.5547e+303"
+ff003330332b6565 count 17: ecvt "55546849231037310" 304 1, fcvt "555468492310373100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000" 304 1, gcvt "-5.554684923103731e+303"
+ff003330332b6565 count 25: ecvt "5554684923103731000000000" 304 1, fcvt "55546849231037310000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000" 304 1, gcvt "-5.554684923103731e+303"
+ucrtbase
+7ff0000000000000 count -20: ecvt "" 1 0, fcvt "" 1 0, gcvt "inf"
+7ff0000000000000 count -2: ecvt "" 1 0, fcvt "" 1 0, gcvt "inf"
+7ff0000000000000 count -1: ecvt "" 1 0, fcvt "" 1 0, gcvt NULL
+7ff0000000000000 count 0: ecvt "" 1 0, fcvt "1" 1 0, gcvt "inf"
+7ff0000000000000 count 1: ecvt "1" 1 0, fcvt "1$" 1 0, gcvt "inf"
+7ff0000000000000 count 2: ecvt "1$" 1 0, fcvt "1#J" 1 0, gcvt "inf"
+7ff0000000000000 count 5: ecvt "1#INF" 1 0, fcvt "1#INF0" 1 0, gcvt "inf"
+7ff0000000000000 count 17: ecvt "1#INF000000000000" 1 0, fcvt "1#INF0000000000000" 1 0, gcvt "inf"
+7ff0000000000000 count 25: ecvt "1#INF00000000000000000000" 1 0, fcvt "1#INF000000000000000000000" 1 0, gcvt "inf"
+fff0000000000000 count -20: ecvt "" 1 1, fcvt "" 1 1, gcvt "-inf"
+fff0000000000000 count -2: ecvt "" 1 1, fcvt "" 1 1, gcvt "-inf"
+fff0000000000000 count -1: ecvt "" 1 1, fcvt "" 1 1, gcvt NULL
+fff0000000000000 count 0: ecvt "" 1 1, fcvt "1" 1 1, gcvt "-inf"
+fff0000000000000 count 1: ecvt "1" 1 1, fcvt "1$" 1 1, gcvt "-inf"
+fff0000000000000 count 2: ecvt "1$" 1 1, fcvt "1#J" 1 1, gcvt "-inf"
+fff0000000000000 count 5: ecvt "1#INF" 1 1, fcvt "1#INF0" 1 1, gcvt "-inf"
+fff0000000000000 count 17: ecvt "1#INF000000000000" 1 1, fcvt "1#INF0000000000000" 1 1, gcvt "-inf"
+fff0000000000000 count 25: ecvt "1#INF00000000000000000000" 1 1, fcvt "1#INF000000000000000000000" 1 1, gcvt "-inf"
+7ff8000000000000 count -20: ecvt "" 1 0, fcvt "" 1 0, gcvt "nan"
+7ff8000000000000 count -2: ecvt "" 1 0, fcvt "" 1 0, gcvt "nan"
+7ff8000000000000 count -1: ecvt "" 1 0, fcvt "" 1 0, gcvt NULL
+7ff8000000000000 count 0: ecvt "" 1 0, fcvt "1" 1 0, gcvt "nan"
+7ff8000000000000 count 1: ecvt "1" 1 0, fcvt "1$" 1 0, gcvt "nan"
+7ff8000000000000 count 2: ecvt "1$" 1 0, fcvt "1#R" 1 0, gcvt "nan"
+7ff8000000000000 count 5: ecvt "1#QNB" 1 0, fcvt "1#QNAN" 1 0, gcvt "nan"
+7ff8000000000000 count 17: ecvt "1#QNAN00000000000" 1 0, fcvt "1#QNAN000000000000" 1 0, gcvt "nan"
+7ff8000000000000 count 25: ecvt "1#QNAN0000000000000000000" 1 0, fcvt "1#QNAN00000000000000000000" 1 0, gcvt "nan"
+fff8000000000000 count -20: ecvt "" 1 1, fcvt "" 1 1, gcvt "-nan(ind)"
+fff8000000000000 count -2: ecvt "" 1 1, fcvt "" 1 1, gcvt "-nan(ind)"
+fff8000000000000 count -1: ecvt "" 1 1, fcvt "" 1 1, gcvt NULL
+fff8000000000000 count 0: ecvt "" 1 1, fcvt "1" 1 1, gcvt "-nan(ind)"
+fff8000000000000 count 1: ecvt "1" 1 1, fcvt "1$" 1 1, gcvt "-nan(ind)"
+fff8000000000000 count 2: ecvt "1$" 1 1, fcvt "1#J" 1 1, gcvt "-nan(ind)"
+fff8000000000000 count 5: ecvt "1#IND" 1 1, fcvt "1#IND0" 1 1, gcvt "-nan(ind)"
+fff8000000000000 count 17: ecvt "1#IND000000000000" 1 1, fcvt "1#IND0000000000000" 1 1, gcvt "-nan(ind)"
+fff8000000000000 count 25: ecvt "1#IND00000000000000000000" 1 1, fcvt "1#IND000000000000000000000" 1 1, gcvt "-nan(ind)"
+[math]
+msvcrt exp: 7ff0000000000000/0 0000000000000000/0 7ff8000000000000/33 7ffc000000000000/33 3ff0000000000000/0 3ff0000000000000/0 3fd78b56362cef38/0 401d8e64b8d4ddae/0 7ff0000000000000/34 0000000000000000/0 3ff0000000000000/0
+msvcrt atan: 3ff921fb54442d18/0 bff921fb54442d18/0 7ff8000000000000/33 7ffc000000000001/33 0000000000000000/0 8000000000000000/0 bfe921fb54442d18/0 3ff1b6e192ebbe44/0 3ff91de2c0e658bd/0 bff91de2c0e658bd/0 000012688b70e62b/0
+msvcrt tanh: 3ff0000000000000/0 bff0000000000000/0 7ff8000000000000/33 7ffc000000000000/33 0000000000000000/0 8000000000000000/0 bfe85efab514f394/0 3feed9505e1bc3d4/0 3ff0000000000000/0 bff0000000000000/0 000012688b70e62b/0
+msvcrt sinh: 7ff0000000000000/0 fff0000000000000/0 7ff8000000000000/33 7ffc000000000000/33 0000000000000000/0 8000000000000000/0 bff2cd9fc44eb982/0 400d03cf63b6e19f/0 7ff0000000000000/34 fff0000000000000/34 000012688b70e62b/0
+msvcrt cosh: 7ff0000000000000/0 7ff0000000000000/0 7ff8000000000000/33 7ffc000000000000/33 3ff0000000000000/0 3ff0000000000000/0 3ff8b07551d9f550/0 400e18fa0df2d9bc/0 7ff0000000000000/34 7ff0000000000000/34 3ff0000000000000/0
+msvcrt log: 7ff0000000000000/0 fff8000000000000/33 7ff8000000000000/33 7ffc000000000001/33 fff0000000000000/34 fff0000000000000/34 fff8000000000000/33 3fe62e42fefa39ef/0 401ba18a998fffa0/0 fff8000000000000/33 c0864e69394d9508/0
+msvcrt log10: 7ff0000000000000/0 fff8000000000000/33 7ff8000000000000/33 7ffc000000000001/33 fff0000000000000/34 fff0000000000000/34 fff8000000000000/33 3fd34413509f79ff/0 4008000000000000/0 fff8000000000000/33 c073600000000000/0
+msvcrt sqrt: 7ff0000000000000/0 fff8000000000000/33 7ff8000000000000/33 7ffc000000000001/33 0000000000000000/0 8000000000000000/0 fff8000000000000/33 3ff6a09e667f3bcd/0 403f9f6e4990f227/0 fff8000000000000/33 1fc1297872d9cbae/0
+msvcrt sin: fff8000000000000/33 fff8000000000000/33 7ff8000000000000/33 7ffc000000000001/33 0000000000000000/0 8000000000000000/0 bfeaed548f090cee/0 3fed18f6ead1b446/0 3fea75cc150a206b/0 bfea75cc150a206b/0 000012688b70e62b/0
+msvcrt cos: fff8000000000000/33 fff8000000000000/33 7ff8000000000000/33 7ffc000000000001/33 3ff0000000000000/0 3ff0000000000000/0 3fe14a280fb5068c/0 bfdaa22657537205/0 3fe1ff026793f1bb/0 3fe1ff026793f1bb/0 3ff0000000000000/0
+msvcrt tan: fff8000000000000/33 fff8000000000000/33 7ff8000000000000/33 7ffc000000000001/33 0000000000000000/0 8000000000000000/0 bff8eb245cbee3a6/0 c0017af62e0950f8/0 3ff786729f34311a/0 bff786729f34311a/0 000012688b70e62b/0
+msvcrt asin: fff8000000000000/33 fff8000000000000/33 7ff8000000000000/33 7ffc000000000001/33 0000000000000000/0 8000000000000000/0 bff921fb54442d18/0 fff8000000000000/33 fff8000000000000/33 fff8000000000000/33 000012688b70e62b/0
+msvcrt acos: fff8000000000000/33 fff8000000000000/33 7ff8000000000000/33 7ffc000000000001/33 3ff921fb54442d18/0 3ff921fb54442d18/0 400921fb54442d18/0 fff8000000000000/33 fff8000000000000/33 fff8000000000000/33 3ff921fb54442d18/0
+msvcrt floor: 7ff0000000000000/0 fff0000000000000/0 7ff8000000000000/33 7ffc000000000001/33 0000000000000000/0 8000000000000000/0 bff0000000000000/0 4000000000000000/0 408f400000000000/0 c08f400000000000/0 0000000000000000/0
+msvcrt ceil: 7ff0000000000000/0 fff0000000000000/0 7ff8000000000000/33 7ffc000000000001/33 0000000000000000/0 8000000000000000/0 bff0000000000000/0 4000000000000000/0 408f400000000000/0 c08f400000000000/0 3ff0000000000000/0
+msvcrt fabs: 7ff0000000000000/0 7ff0000000000000/0 7ff8000000000000/33 7ffc000000000001/33 0000000000000000/0 0000000000000000/0 3ff0000000000000/0 4000000000000000/0 408f400000000000/0 408f400000000000/0 000012688b70e62b/0
+ucrtbase exp: 7ff0000000000000/0 0000000000000000/0 7ff8000000000000/0 7ffc000000000001/0 3ff0000000000000/0 3ff0000000000000/0 3fd78b56362cef38/0 401d8e64b8d4ddae/0 7ff0000000000000/34 0000000000000000/0 3ff0000000000000/0
+ucrtbase atan: 3ff921fb54442d18/0 bff921fb54442d18/0 7ff8000000000000/0 7ffc000000000001/0 0000000000000000/0 8000000000000000/0 bfe921fb54442d18/0 3ff1b6e192ebbe44/0 3ff91de2c0e658bd/0 bff91de2c0e658bd/0 000012688b70e62b/0
+ucrtbase tanh: 3ff0000000000000/0 bff0000000000000/0 7ff8000000000000/0 7ffc000000000000/0 0000000000000000/0 8000000000000000/0 bfe85efab514f394/0 3feed9505e1bc3d4/0 3ff0000000000000/0 bff0000000000000/0 000012688b70e62b/0
+ucrtbase sinh: 7ff0000000000000/0 fff0000000000000/0 7ff8000000000000/0 7ffc000000000000/0 0000000000000000/0 8000000000000000/0 bff2cd9fc44eb982/0 400d03cf63b6e19f/0 7ff0000000000000/34 fff0000000000000/34 000012688b70e62b/0
+ucrtbase cosh: 7ff0000000000000/0 7ff0000000000000/0 7ff8000000000000/0 7ffc000000000000/0 3ff0000000000000/0 3ff0000000000000/0 3ff8b07551d9f550/0 400e18fa0df2d9bc/0 7ff0000000000000/34 7ff0000000000000/34 3ff0000000000000/0
+ucrtbase log: 7ff0000000000000/0 fff8000000000000/33 7ff8000000000000/0 7ffc000000000001/0 fff0000000000000/34 fff0000000000000/34 fff8000000000000/33 3fe62e42fefa39ef/0 401ba18a998fffa0/0 fff8000000000000/33 c0864e69394d9508/0
+ucrtbase log10: 7ff0000000000000/0 fff8000000000000/33 7ff8000000000000/0 7ffc000000000001/0 fff0000000000000/34 fff0000000000000/34 fff8000000000000/33 3fd34413509f79ff/0 4008000000000000/0 fff8000000000000/33 c073600000000000/0
+ucrtbase sqrt: 7ff0000000000000/0 fff8000000000000/33 7ff8000000000000/0 7ffc000000000001/0 0000000000000000/0 8000000000000000/0 fff8000000000000/33 3ff6a09e667f3bcd/0 403f9f6e4990f227/0 fff8000000000000/33 1fc1297872d9cbae/0
+ucrtbase sin: fff8000000000000/33 fff8000000000000/33 7ff8000000000000/0 7ffc000000000001/0 0000000000000000/0 8000000000000000/0 bfeaed548f090cee/0 3fed18f6ead1b446/0 3fea75cc150a206b/0 bfea75cc150a206b/0 000012688b70e62b/0
+ucrtbase cos: fff8000000000000/33 fff8000000000000/33 7ff8000000000000/0 7ffc000000000001/0 3ff0000000000000/0 3ff0000000000000/0 3fe14a280fb5068c/0 bfdaa22657537205/0 3fe1ff026793f1bb/0 3fe1ff026793f1bb/0 3ff0000000000000/0
+ucrtbase tan: fff8000000000000/33 fff8000000000000/33 7ff8000000000000/0 7ffc000000000001/0 0000000000000000/0 8000000000000000/0 bff8eb245cbee3a6/0 c0017af62e0950f8/0 3ff786729f34311a/0 bff786729f34311a/0 000012688b70e62b/0
+ucrtbase asin: fff8000000000000/33 fff8000000000000/33 7ff8000000000000/0 7ffc000000000001/0 0000000000000000/0 8000000000000000/0 bff921fb54442d18/0 fff8000000000000/33 fff8000000000000/33 fff8000000000000/33 000012688b70e62b/0
+ucrtbase acos: fff8000000000000/33 fff8000000000000/33 7ff8000000000000/0 7ffc000000000001/0 3ff921fb54442d18/0 3ff921fb54442d18/0 400921fb54442d18/0 fff8000000000000/33 fff8000000000000/33 fff8000000000000/33 3ff921fb54442d18/0
+ucrtbase floor: 7ff0000000000000/0 fff0000000000000/0 7ff8000000000000/0 7ffc000000000001/0 0000000000000000/0 8000000000000000/0 bff0000000000000/0 4000000000000000/0 408f400000000000/0 c08f400000000000/0 0000000000000000/0
+ucrtbase ceil: 7ff0000000000000/0 fff0000000000000/0 7ff8000000000000/0 7ffc000000000001/0 0000000000000000/0 8000000000000000/0 bff0000000000000/0 4000000000000000/0 408f400000000000/0 c08f400000000000/0 3ff0000000000000/0
+ucrtbase fabs: 7ff0000000000000/0 7ff0000000000000/0 7ff8000000000000/0 7ffc000000000001/0 0000000000000000/0 0000000000000000/0 3ff0000000000000/0 4000000000000000/0 408f400000000000/0 408f400000000000/0 000012688b70e62b/0
+msvcrt pow: 7ff0000000000000/34 fff0000000000000/34 fff8000000000000/33 7ff0000000000000/34 0000000000000000/0 7ff8000000000000/33 7ff8000000000000/33 3ff0000000000000/0 3ff0000000000000/0 7ff0000000000000/0 3ff0000000000000/0 3ff0000000000000/0
+msvcrt fmod: 0000000000000000/0 0000000000000000/0 8000000000000000/0 4024000000000000/0 4024000000000000/0 7ff8000000000000/33 7ff8000000000000/33 fff8000000000000/33 fff8000000000000/33 fff8000000000000/33 fff8000000000000/33 fff8000000000000/33
+msvcrt atan2: 400921fb54442d18/0 c00921fb54442d18/0 bff1b6e192ebbe44/0 3f99983c34a774d2/0 4008eecadbdade2f/0 7ff8000000000000/33 7ff8000000000000/33 8000000000000000/0 3ff921fb54442d18/0 3ff921fb54442d18/0 0000000000000000/0 0000000000000000/0
+ucrtbase pow: 7ff0000000000000/34 fff0000000000000/34 fff8000000000000/33 7ff0000000000000/34 0000000000000000/0 3ff0000000000000/0 3ff0000000000000/0 3ff0000000000000/0 3ff0000000000000/0 7ff0000000000000/0 3ff0000000000000/0 3ff0000000000000/0
+ucrtbase fmod: 0000000000000000/0 8000000000000000/0 8000000000000000/0 4024000000000000/0 4024000000000000/0 7ff8000000000000/0 7ff8000000000000/0 bff0000000000000/0 fff8000000000000/33 fff8000000000000/33 3ff0000000000000/0 fff8000000000000/33
+ucrtbase atan2: 400921fb54442d18/0 c00921fb54442d18/0 bff1b6e192ebbe44/0 3f99983c34a774d2/0 4008eecadbdade2f/0 7ff8000000000000/0 7ff8000000000000/0 8000000000000000/0 3ff921fb54442d18/0 3ff921fb54442d18/0 0000000000000000/0 0000000000000000/0
+[strftime]
+strftime %a: 3 errno 0 "Tue"
+strftime %A: 7 errno 0 "Tuesday"
+strftime %b: 3 errno 0 "Jul"
+strftime %B: 4 errno 0 "July"
+strftime %c: 17 errno 0 "07/02/13 15:04:05"
+strftime %C: 0 errno 22 ""
+strftime %d: 2 errno 0 "02"
+strftime %D: 0 errno 22 ""
+strftime %e: 0 errno 22 ""
+strftime %F: 0 errno 22 ""
+strftime %g: 0 errno 22 ""
+strftime %G: 0 errno 22 ""
+strftime %h: 0 errno 22 ""
+strftime %H: 2 errno 0 "15"
+strftime %I: 2 errno 0 "03"
+strftime %j: 3 errno 0 "183"
+strftime %k: 0 errno 22 ""
+strftime %l: 0 errno 22 ""
+strftime %m: 2 errno 0 "07"
+strftime %M: 2 errno 0 "04"
+strftime %n: 0 errno 22 ""
+strftime %p: 2 errno 0 "PM"
+strftime %P: 0 errno 22 ""
+strftime %r: 0 errno 22 ""
+strftime %R: 0 errno 22 ""
+strftime %s: 0 errno 22 ""
+strftime %S: 2 errno 0 "05"
+strftime %t: 0 errno 22 ""
+strftime %T: 0 errno 22 ""
+strftime %u: 0 errno 22 ""
+strftime %U: 2 errno 0 "26"
+strftime %v: 0 errno 22 ""
+strftime %V: 0 errno 22 ""
+strftime %w: 1 errno 0 "2"
+strftime %W: 2 errno 0 "26"
+strftime %x: 8 errno 0 "07/02/13"
+strftime %X: 8 errno 0 "15:04:05"
+strftime %y: 2 errno 0 "13"
+strftime %Y: 4 errno 0 "2013"
+strftime %z: 26 errno 0 is the zone's name: 1
+strftime %Z: 26 errno 0 is the zone's name: 1
+strftime %%: 1 errno 0 "%"
+strftime %#a: 3 errno 0 "Tue"
+strftime %#A: 7 errno 0 "Tuesday"
+strftime %#b: 3 errno 0 "Jul"
+strftime %#B: 4 errno 0 "July"
+strftime %#c: 31 errno 0 "Tuesday, July 02, 2013 15:04:05"
+strftime %#C: 0 errno 22 ""
+strftime %#d: 1 errno 0 "2"
+strftime %#D: 0 errno 22 ""
+strftime %#e: 0 errno 22 ""
+strftime %#F: 0 errno 22 ""
+strftime %#g: 0 errno 22 ""
+strftime %#G: 0 errno 22 ""
+strftime %#h: 0 errno 22 ""
+strftime %#H: 2 errno 0 "15"
+strftime %#I: 1 errno 0 "3"
+strftime %#j: 3 errno 0 "183"
+strftime %#k: 0 errno 22 ""
+strftime %#l: 0 errno 22 ""
+strftime %#m: 1 errno 0 "7"
+strftime %#M: 1 errno 0 "4"
+strftime %#n: 0 errno 22 ""
+strftime %#p: 2 errno 0 "PM"
+strftime %#P: 0 errno 22 ""
+strftime %#r: 0 errno 22 ""
+strftime %#R: 0 errno 22 ""
+strftime %#s: 0 errno 22 ""
+strftime %#S: 1 errno 0 "5"
+strftime %#t: 0 errno 22 ""
+strftime %#T: 0 errno 22 ""
+strftime %#u: 0 errno 22 ""
+strftime %#U: 2 errno 0 "26"
+strftime %#v: 0 errno 22 ""
+strftime %#V: 0 errno 22 ""
+strftime %#w: 1 errno 0 "2"
+strftime %#W: 2 errno 0 "26"
+strftime %#x: 22 errno 0 "Tuesday, July 02, 2013"
+strftime %#X: 8 errno 0 "15:04:05"
+strftime %#y: 2 errno 0 "13"
+strftime %#Y: 4 errno 0 "2013"
+strftime %#z: 26 errno 0 is the zone's name: 1
+strftime %#Z: 26 errno 0 is the zone's name: 1
+strftime %#%: 1 errno 0 "%"
+strftime %Ea: 0 errno 22 ""
+strftime %EA: 0 errno 22 ""
+strftime %Eb: 0 errno 22 ""
+strftime %EB: 0 errno 22 ""
+strftime %Ec: 0 errno 22 ""
+strftime %EC: 0 errno 22 ""
+strftime %Ed: 0 errno 22 ""
+strftime %ED: 0 errno 22 ""
+strftime %Ee: 0 errno 22 ""
+strftime %EF: 0 errno 22 ""
+strftime %Eg: 0 errno 22 ""
+strftime %EG: 0 errno 22 ""
+strftime %Eh: 0 errno 22 ""
+strftime %EH: 0 errno 22 ""
+strftime %EI: 0 errno 22 ""
+strftime %Ej: 0 errno 22 ""
+strftime %Ek: 0 errno 22 ""
+strftime %El: 0 errno 22 ""
+strftime %Em: 0 errno 22 ""
+strftime %EM: 0 errno 22 ""
+strftime %En: 0 errno 22 ""
+strftime %Ep: 0 errno 22 ""
+strftime %EP: 0 errno 22 ""
+strftime %Er: 0 errno 22 ""
+strftime %ER: 0 errno 22 ""
+strftime %Es: 0 errno 22 ""
+strftime %ES: 0 errno 22 ""
+strftime %Et: 0 errno 22 ""
+strftime %ET: 0 errno 22 ""
+strftime %Eu: 0 errno 22 ""
+strftime %EU: 0 errno 22 ""
+strftime %Ev: 0 errno 22 ""
+strftime %EV: 0 errno 22 ""
+strftime %Ew: 0 errno 22 ""
+strftime %EW: 0 errno 22 ""
+strftime %Ex: 0 errno 22 ""
+strftime %EX: 0 errno 22 ""
+strftime %Ey: 0 errno 22 ""
+strftime %EY: 0 errno 22 ""
+strftime %Ez: 0 errno 22 is the zone's name: 0
+strftime %EZ: 0 errno 22 is the zone's name: 0
+strftime %E%: 0 errno 22 ""
+strftime %Oa: 0 errno 22 ""
+strftime %OA: 0 errno 22 ""
+strftime %Ob: 0 errno 22 ""
+strftime %OB: 0 errno 22 ""
+strftime %Oc: 0 errno 22 ""
+strftime %OC: 0 errno 22 ""
+strftime %Od: 0 errno 22 ""
+strftime %OD: 0 errno 22 ""
+strftime %Oe: 0 errno 22 ""
+strftime %OF: 0 errno 22 ""
+strftime %Og: 0 errno 22 ""
+strftime %OG: 0 errno 22 ""
+strftime %Oh: 0 errno 22 ""
+strftime %OH: 0 errno 22 ""
+strftime %OI: 0 errno 22 ""
+strftime %Oj: 0 errno 22 ""
+strftime %Ok: 0 errno 22 ""
+strftime %Ol: 0 errno 22 ""
+strftime %Om: 0 errno 22 ""
+strftime %OM: 0 errno 22 ""
+strftime %On: 0 errno 22 ""
+strftime %Op: 0 errno 22 ""
+strftime %OP: 0 errno 22 ""
+strftime %Or: 0 errno 22 ""
+strftime %OR: 0 errno 22 ""
+strftime %Os: 0 errno 22 ""
+strftime %OS: 0 errno 22 ""
+strftime %Ot: 0 errno 22 ""
+strftime %OT: 0 errno 22 ""
+strftime %Ou: 0 errno 22 ""
+strftime %OU: 0 errno 22 ""
+strftime %Ov: 0 errno 22 ""
+strftime %OV: 0 errno 22 ""
+strftime %Ow: 0 errno 22 ""
+strftime %OW: 0 errno 22 ""
+strftime %Ox: 0 errno 22 ""
+strftime %OX: 0 errno 22 ""
+strftime %Oy: 0 errno 22 ""
+strftime %OY: 0 errno 22 ""
+strftime %Oz: 0 errno 22 is the zone's name: 0
+strftime %OZ: 0 errno 22 is the zone's name: 0
+strftime %O%: 0 errno 22 ""
+[tnames]
+_Gettnames block: 619 bytes
+  +0: to +356 "Sun"
+  +4: to +367 "Mon"
+  +8: to +378 "Tue"
+  +12: to +390 "Wed"
+  +16: to +404 "Thu"
+  +20: to +417 "Fri"
+  +24: to +428 "Sat"
+  +28: to +360 "Sunday"
+  +32: to +371 "Monday"
+  +36: to +382 "Tuesday"
+  +40: to +394 "Wednesday"
+  +44: to +408 "Thursday"
+  +48: to +421 "Friday"
+  +52: to +432 "Saturday"
+  +56: to +441 "Jan"
+  +60: to +453 "Feb"
+  +64: to +466 "Mar"
+  +68: to +476 "Apr"
+  +72: to +486 "May"
+  +76: to +494 "Jun"
+  +80: to +503 "Jul"
+  +84: to +512 "Aug"
+  +88: to +523 "Sep"
+  +92: to +537 "Oct"
+  +96: to +549 "Nov"
+  +100: to +562 "Dec"
+  +104: to +445 "January"
+  +108: to +457 "February"
+  +112: to +470 "March"
+  +116: to +480 "April"
+  +120: to +490 "May"
+  +124: to +498 "June"
+  +128: to +507 "July"
+  +132: to +516 "August"
+  +136: to +527 "September"
+  +140: to +541 "October"
+  +144: to +553 "November"
+  +148: to +566 "December"
+  +152: to +575 "AM"
+  +156: to +578 "PM"
+  +160: to +581 "MM/dd/yy"
+  +164: to +590 "dddd, MMMM dd, yyyy"
+  +168: to +610 "HH:mm:ss"
+  +172: number 1033
+  +176: number 1
+  +180: number 1
+  +184: elsewhere
+  +188: elsewhere
+  +192: elsewhere
+  +196: elsewhere
+  +200: elsewhere
+  +204: elsewhere
+  +208: elsewhere
+  +212: elsewhere
+  +216: elsewhere
+  +220: elsewhere
+  +224: elsewhere
+  +228: elsewhere
+  +232: elsewhere
+  +236: elsewhere
+  +240: elsewhere
+  +244: elsewhere
+  +248: elsewhere
+  +252: elsewhere
+  +256: elsewhere
+  +260: elsewhere
+  +264: elsewhere
+  +268: elsewhere
+  +272: elsewhere
+  +276: elsewhere
+  +280: elsewhere
+  +284: elsewhere
+  +288: elsewhere
+  +292: elsewhere
+  +296: elsewhere
+  +300: elsewhere
+  +304: elsewhere
+  +308: elsewhere
+  +312: elsewhere
+  +316: elsewhere
+  +320: elsewhere
+  +324: elsewhere
+  +328: elsewhere
+  +332: elsewhere
+  +336: elsewhere
+  +340: elsewhere
+  +344: elsewhere
+  +348: elsewhere
+  +352: elsewhere
+_Strftime with the block: 10 "Sun Sunday", its first name changed: 10 "*un Sunday"
+":Sun:Sunday:Mon:Monday:Tue:Tuesday:Wed:Wednesday:Thu:Thursday:Fri:Friday:Sat:Saturday" ":Jan:January:Feb:February:Mar:March:Apr:April:May:May:Jun:June:Jul:July:Aug:August:Sep:September:Oct:October:Nov:November:Dec:December"
+_Strftime without a block: 3 "Sun"
+[asctime]
+msvcrt asctime of 2013-7-2 15:4:5, weekday 2: "Tue Jul 02 15:04:05 2013<a>" errno 0
+ucrtbase asctime of 2013-7-2 15:4:5, weekday 2: "Tue Jul  2 15:04:05 2013<a>" errno 0
+msvcrt asctime of 2013-7-45 15:4:5, weekday 2: NULL errno 22
+ucrtbase asctime of 2013-7-45 15:4:5, weekday 2: NULL errno 22
+msvcrt asctime of 2013-2-31 15:4:5, weekday 2: NULL errno 22
+ucrtbase asctime of 2013-2-31 15:4:5, weekday 2: NULL errno 22
+msvcrt asctime of 2013-7-0 15:4:5, weekday 2: NULL errno 22
+ucrtbase asctime of 2013-7-0 15:4:5, weekday 2: NULL errno 22
+msvcrt asctime of 2013-13-2 15:4:5, weekday 2: NULL errno 22
+ucrtbase asctime of 2013-13-2 15:4:5, weekday 2: NULL errno 22
+msvcrt asctime of 2013-0-2 15:4:5, weekday 2: NULL errno 22
+ucrtbase asctime of 2013-0-2 15:4:5, weekday 2: NULL errno 22
+msvcrt asctime of 2013-7-2 15:4:5, weekday 7: NULL errno 22
+ucrtbase asctime of 2013-7-2 15:4:5, weekday 7: NULL errno 22
+msvcrt asctime of 2013-7-2 15:4:5, weekday -1: NULL errno 22
+ucrtbase asctime of 2013-7-2 15:4:5, weekday -1: NULL errno 22
+msvcrt asctime of 2013-7-2 24:4:5, weekday 2: NULL errno 22
+ucrtbase asctime of 2013-7-2 24:4:5, weekday 2: NULL errno 22
+msvcrt asctime of 2013-7-2 15:4:60, weekday 2: NULL errno 22
+ucrtbase asctime of 2013-7-2 15:4:60, weekday 2: "Tue Jul  2 15:04:60 2013<a>" errno 0
+msvcrt asctime of 2013-7-2 15:60:5, weekday 2: NULL errno 22
+ucrtbase asctime of 2013-7-2 15:60:5, weekday 2: NULL errno 22
+msvcrt asctime of 9999-7-2 15:4:5, weekday 2: "Tue Jul 02 15:04:05 9999<a>" errno 0
+ucrtbase asctime of 9999-7-2 15:4:5, weekday 2: "Tue Jul  2 15:04:05 9999<a>" errno 0
+msvcrt asctime of 10000-7-2 15:4:5, weekday 2: "Tue Jul 02 15:04:05 :000<a>" errno 0
+ucrtbase asctime of 10000-7-2 15:4:5, weekday 2: "Tue Jul  2 15:04:05 :000<a>" errno 0
+msvcrt asctime of 1899-7-2 15:4:5, weekday 2: NULL errno 22
+ucrtbase asctime of 1899-7-2 15:4:5, weekday 2: NULL errno 22
+msvcrt asctime of 999-7-2 15:4:5, weekday 2: NULL errno 22
+ucrtbase asctime of 999-7-2 15:4:5, weekday 2: NULL errno 22
+msvcrt asctime of -1-7-2 15:4:5, weekday 2: NULL errno 22
+ucrtbase asctime of -1-7-2 15:4:5, weekday 2: NULL errno 22
+[zones]
+msvcrt
+before the first _tzset: daylight 1 dstbias -3600 timezone 28800 PST PDT
+TZ=ABC5DEF: putenv 0 daylight 68 dstbias -3600 timezone 18000 "ABC" "DEF" 7:00/0 8:00/1 8:00/1 7:00/0 7:00/0
+TZ=ABC5DEF again: putenv 0 daylight 7 dstbias 1234 timezone 18000 "ABC" "DEF" 7:00/0 6:39/1 6:39/1 7:00/0 7:00/0
+TZ=ABC5: putenv 0 daylight 0 dstbias 1234 timezone 18000 "ABC" "" 7:00/0 7:00/0 7:00/0 7:00/0 7:00/0
+TZ=ABC5 again: putenv 0 daylight 7 dstbias 1234 timezone 18000 "ABC" "" 7:00/0 6:39/1 6:39/1 7:00/0 7:00/0
+TZ=XYZ-3:30QRS: putenv 0 daylight 81 dstbias 1234 timezone -12600 "XYZ" "QRS" 15:30/0 15:09/1 15:09/1 15:30/0 15:30/0
+TZ=XYZ-3:30QRS again: putenv 0 daylight 7 dstbias 1234 timezone -12600 "XYZ" "QRS" 15:30/0 15:09/1 15:09/1 15:30/0 15:30/0
+TZ=ABC: putenv 0 daylight 0 dstbias 1234 timezone 0 "ABC" "" 12:00/0 12:00/0 12:00/0 12:00/0 12:00/0
+TZ=ABC again: putenv 0 daylight 7 dstbias 1234 timezone 0 "ABC" "" 12:00/0 11:39/1 11:39/1 12:00/0 12:00/0
+TZ=ABC5:30:15DEF: putenv 0 daylight 68 dstbias 1234 timezone 19815 "ABC" "DEF" 6:29/0 6:09/1 6:09/1 6:29/0 6:29/0
+TZ=ABC5:30:15DEF again: putenv 0 daylight 7 dstbias 1234 timezone 19815 "ABC" "DEF" 6:29/0 6:09/1 6:09/1 6:29/0 6:29/0
+TZ=A5: putenv 0 daylight 0 dstbias 1234 timezone 0 "A5" "" 12:00/0 12:00/0 12:00/0 12:00/0 12:00/0
+TZ=A5 again: putenv 0 daylight 7 dstbias 1234 timezone 0 "A5" "" 12:00/0 11:39/1 11:39/1 12:00/0 12:00/0
+TZ=ABCDE5FGHIJ: putenv 0 daylight 68 dstbias 1234 timezone 0 "ABC" "DE5" 12:00/0 11:39/1 11:39/1 12:00/0 12:00/0
+TZ=ABCDE5FGHIJ again: putenv 0 daylight 7 dstbias 1234 timezone 0 "ABC" "DE5" 12:00/0 11:39/1 11:39/1 12:00/0 12:00/0
+TZ=ABC5DEF,M3.2.0,M11.1.0: putenv 0 daylight 68 dstbias 1234 timezone 18000 "ABC" "DEF" 7:00/0 6:39/1 6:39/1 7:00/0 7:00/0
+TZ=ABC5DEF,M3.2.0,M11.1.0 again: putenv 0 daylight 7 dstbias 1234 timezone 18000 "ABC" "DEF" 7:00/0 6:39/1 6:39/1 7:00/0 7:00/0
+ucrtbase
+TZ=ABC5DEF: putenv 0 daylight 1 dstbias -3600 timezone 18000 "ABC" "DEF" 7:00/0 8:00/1 8:00/1 7:00/0 7:00/0
+TZ=ABC5DEF again: putenv 0 daylight 7 dstbias 1234 timezone 18000 "ABC" "DEF" 7:00/0 6:39/1 6:39/1 7:00/0 7:00/0
+TZ=ABC5: putenv 0 daylight 0 dstbias 1234 timezone 18000 "ABC" "" 7:00/0 7:00/0 7:00/0 7:00/0 7:00/0
+TZ=ABC5 again: putenv 0 daylight 7 dstbias 1234 timezone 18000 "ABC" "" 7:00/0 6:39/1 6:39/1 7:00/0 7:00/0
+TZ=XYZ-3:30QRS: putenv 0 daylight 1 dstbias 1234 timezone -12600 "XYZ" "QRS" 15:30/0 15:09/1 15:09/1 15:30/0 15:30/0
+TZ=XYZ-3:30QRS again: putenv 0 daylight 7 dstbias 1234 timezone -12600 "XYZ" "QRS" 15:30/0 15:09/1 15:09/1 15:30/0 15:30/0
+TZ=ABC: putenv 0 daylight 0 dstbias 1234 timezone 0 "ABC" "" 12:00/0 12:00/0 12:00/0 12:00/0 12:00/0
+TZ=ABC again: putenv 0 daylight 7 dstbias 1234 timezone 0 "ABC" "" 12:00/0 11:39/1 11:39/1 12:00/0 12:00/0
+TZ=ABC5:30:15DEF: putenv 0 daylight 1 dstbias 1234 timezone 19815 "ABC" "DEF" 6:29/0 6:09/1 6:09/1 6:29/0 6:29/0
+TZ=ABC5:30:15DEF again: putenv 0 daylight 7 dstbias 1234 timezone 19815 "ABC" "DEF" 6:29/0 6:09/1 6:09/1 6:29/0 6:29/0
+TZ=A5: putenv 0 daylight 0 dstbias 1234 timezone 0 "A5" "" 12:00/0 12:00/0 12:00/0 12:00/0 12:00/0
+TZ=A5 again: putenv 0 daylight 7 dstbias 1234 timezone 0 "A5" "" 12:00/0 11:39/1 11:39/1 12:00/0 12:00/0
+TZ=ABCDE5FGHIJ: putenv 0 daylight 1 dstbias 1234 timezone 0 "ABC" "DE5" 12:00/0 11:39/1 11:39/1 12:00/0 12:00/0
+TZ=ABCDE5FGHIJ again: putenv 0 daylight 7 dstbias 1234 timezone 0 "ABC" "DE5" 12:00/0 11:39/1 11:39/1 12:00/0 12:00/0
+TZ=ABC5DEF,M3.2.0,M11.1.0: putenv 0 daylight 1 dstbias 1234 timezone 18000 "ABC" "DEF" 7:00/0 6:39/1 6:39/1 7:00/0 7:00/0
+TZ=ABC5DEF,M3.2.0,M11.1.0 again: putenv 0 daylight 7 dstbias 1234 timezone 18000 "ABC" "DEF" 7:00/0 6:39/1 6:39/1 7:00/0 7:00/0
+[sizes]
+the largest size less 0: HeapAlloc: 0 error 8, zeroed: 0 error 8, raising: exception c0000017, RtlAllocateHeap: 0 error 8, GlobalAlloc: 0 error 8, LocalAlloc: 0 error 8, HeapReAlloc: 0 error 8, msvcrt malloc: 0 error 12345 errno 12, realloc: 0 error 12345 errno 12, ucrtbase malloc: 0 error 12345 errno 12
+the largest size less 1: HeapAlloc: 0 error 8, zeroed: 0 error 8, raising: exception c0000017, RtlAllocateHeap: 0 error 8, GlobalAlloc: 0 error 8, LocalAlloc: 0 error 8, HeapReAlloc: 0 error 8, msvcrt malloc: 0 error 12345 errno 12, realloc: 0 error 12345 errno 12, ucrtbase malloc: 0 error 12345 errno 12
+the largest size less 7: HeapAlloc: 0 error 8, zeroed: 0 error 8, raising: exception c0000017, RtlAllocateHeap: 0 error 8, GlobalAlloc: 0 error 8, LocalAlloc: 0 error 8, HeapReAlloc: 0 error 8, msvcrt malloc: 0 error 12345 errno 12, realloc: 0 error 12345 errno 12, ucrtbase malloc: 0 error 12345 errno 12
+the largest size less 8: HeapAlloc: 0 error 8, zeroed: 0 error 8, raising: exception c0000017, RtlAllocateHeap: 0 error 8, GlobalAlloc: 0 error 8, LocalAlloc: 0 error 8, HeapReAlloc: 0 error 8, msvcrt malloc: 0 error 12345 errno 12, realloc: 0 error 12345 errno 12, ucrtbase malloc: 0 error 12345 errno 12
+the largest size less 15: HeapAlloc: 0 error 8, zeroed: 0 error 8, raising: exception c0000017, RtlAllocateHeap: 0 error 8, GlobalAlloc: 0 error 8, LocalAlloc: 0 error 8, HeapReAlloc: 0 error 8, msvcrt malloc: 0 error 12345 errno 12, realloc: 0 error 12345 errno 12, ucrtbase malloc: 0 error 12345 errno 12
+the largest size less 16: HeapAlloc: 0 error 8, zeroed: 0 error 8, raising: exception c0000017, RtlAllocateHeap: 0 error 8, GlobalAlloc: 0 error 8, LocalAlloc: 0 error 8, HeapReAlloc: 0 error 8, msvcrt malloc: 0 error 12345 errno 12, realloc: 0 error 12345 errno 12, ucrtbase malloc: 0 error 12345 errno 12
+the largest size less 17: HeapAlloc: 0 error 8, zeroed: 0 error 8, raising: exception c0000017, RtlAllocateHeap: 0 error 8, GlobalAlloc: 0 error 8, LocalAlloc: 0 error 8, HeapReAlloc: 0 error 8, msvcrt malloc: 0 error 12345 errno 12, realloc: 0 error 12345 errno 12, ucrtbase malloc: 0 error 12345 errno 12
+the largest size less 31: HeapAlloc: 0 error 8, zeroed: 0 error 8, raising: exception c0000017, RtlAllocateHeap: 0 error 8, GlobalAlloc: 0 error 8, LocalAlloc: 0 error 8, HeapReAlloc: 0 error 8, msvcrt malloc: 0 error 8 errno 12, realloc: 0 error 8 errno 12, ucrtbase malloc: 0 error 8 errno 12
+the largest size less 32: HeapAlloc: 0 error 8, zeroed: 0 error 8, raising: exception c0000017, RtlAllocateHeap: 0 error 8, GlobalAlloc: 0 error 8, LocalAlloc: 0 error 8, HeapReAlloc: 0 error 8, msvcrt malloc: 0 error 8 errno 12, realloc: 0 error 8 errno 12, ucrtbase malloc: 0 error 8 errno 12
+the largest size less 63: HeapAlloc: 0 error 8, zeroed: 0 error 8, raising: exception c0000017, RtlAllocateHeap: 0 error 8, GlobalAlloc: 0 error 8, LocalAlloc: 0 error 8, HeapReAlloc: 0 error 8, msvcrt malloc: 0 error 8 errno 12, realloc: 0 error 8 errno 12, ucrtbase malloc: 0 error 8 errno 12
+the largest size less 64: HeapAlloc: 0 error 8, zeroed: 0 error 8, raising: exception c0000017, RtlAllocateHeap: 0 error 8, GlobalAlloc: 0 error 8, LocalAlloc: 0 error 8, HeapReAlloc: 0 error 8, msvcrt malloc: 0 error 8 errno 12, realloc: 0 error 8 errno 12, ucrtbase malloc: 0 error 8 errno 12
+the largest size less 100: HeapAlloc: 0 error 8, zeroed: 0 error 8, raising: exception c0000017, RtlAllocateHeap: 0 error 8, GlobalAlloc: 0 error 8, LocalAlloc: 0 error 8, HeapReAlloc: 0 error 8, msvcrt malloc: 0 error 8 errno 12, realloc: 0 error 8 errno 12, ucrtbase malloc: 0 error 8 errno 12
+the largest size less 4095: HeapAlloc: 0 error 8, zeroed: 0 error 8, raising: exception c0000017, RtlAllocateHeap: 0 error 8, GlobalAlloc: 0 error 8, LocalAlloc: 0 error 8, HeapReAlloc: 0 error 8, msvcrt malloc: 0 error 8 errno 12, realloc: 0 error 8 errno 12, ucrtbase malloc: 0 error 8 errno 12
+the largest size less 4096: HeapAlloc: 0 error 8, zeroed: 0 error 8, raising: exception c0000017, RtlAllocateHeap: 0 error 8, GlobalAlloc: 0 error 8, LocalAlloc: 0 error 8, HeapReAlloc: 0 error 8, msvcrt malloc: 0 error 8 errno 12, realloc: 0 error 8 errno 12, ucrtbase malloc: 0 error 8 errno 12
+the largest size less 65535: HeapAlloc: 0 error 8, zeroed: 0 error 8, raising: exception c0000017, RtlAllocateHeap: 0 error 8, GlobalAlloc: 0 error 8, LocalAlloc: 0 error 8, HeapReAlloc: 0 error 8, msvcrt malloc: 0 error 8 errno 12, realloc: 0 error 8 errno 12, ucrtbase malloc: 0 error 8 errno 12
+the largest size less 65536: HeapAlloc: 0 error 8, zeroed: 0 error 8, raising: exception c0000017, RtlAllocateHeap: 0 error 8, GlobalAlloc: 0 error 8, LocalAlloc: 0 error 8, HeapReAlloc: 0 error 8, msvcrt malloc: 0 error 8 errno 12, realloc: 0 error 8 errno 12, ucrtbase malloc: 0 error 8 errno 12
+the largest size less 1048576: HeapAlloc: 0 error 8, zeroed: 0 error 8, raising: exception c0000017, RtlAllocateHeap: 0 error 8, GlobalAlloc: 0 error 8, LocalAlloc: 0 error 8, HeapReAlloc: 0 error 8, msvcrt malloc: 0 error 8 errno 12, realloc: 0 error 8 errno 12, ucrtbase malloc: 0 error 8 errno 12
+msvcrt calloc of half the sizes there are, by 3: 0 error 12345 errno 12
+[aligned]
+msvcrt aligned 16 by 0 offset 0: a block errno 0, aligned -1
+ucrtbase aligned 16 by 0 offset 0: NULL errno 22, aligned -1
+msvcrt aligned 16 by 1 offset 0: a block errno 0, aligned 1
+ucrtbase aligned 16 by 1 offset 0: a block errno 0, aligned 1
+msvcrt aligned 16 by 2 offset 0: a block errno 0, aligned 1
+ucrtbase aligned 16 by 2 offset 0: a block errno 0, aligned 1
+msvcrt aligned 16 by 3 offset 0: NULL errno 22, aligned -1
+ucrtbase aligned 16 by 3 offset 0: NULL errno 22, aligned -1
+msvcrt aligned 0 by 16 offset 0: a block errno 0, aligned 1
+ucrtbase aligned 0 by 16 offset 0: a block errno 0, aligned 1
+msvcrt aligned -1 by 16 offset 0: NULL errno 12, aligned -1
+ucrtbase aligned -1 by 16 offset 0: NULL errno 12, aligned -1
+msvcrt aligned -40 by 16 offset 0: NULL errno 12, aligned -1
+ucrtbase aligned -40 by 16 offset 0: NULL errno 12, aligned -1
+msvcrt aligned 16 by 16 offset 4: a block errno 0, aligned 1
+ucrtbase aligned 16 by 16 offset 4: a block errno 0, aligned 1
+msvcrt aligned 16 by 16 offset 16: NULL errno 22, aligned -1
+ucrtbase aligned 16 by 16 offset 16: NULL errno 22, aligned -1
+msvcrt aligned 16 by 16 offset 20: NULL errno 22, aligned -1
+ucrtbase aligned 16 by 16 offset 20: NULL errno 22, aligned -1
+msvcrt aligned 16 by 0 offset 4: a block errno 0, aligned -1
+ucrtbase aligned 16 by 0 offset 4: NULL errno 22, aligned -1
+msvcrt aligned 16 by 4096 offset 0: a block errno 0, aligned 1
+ucrtbase aligned 16 by 4096 offset 0: a block errno 0, aligned 1
+[mainargs]
+__getmainargs with wildcards 0: 0, 4 arguments "mainargs" "0" "w?ld*.txt" and NULL: 1, environment: 1
+__getmainargs with wildcards 1: 0, 5 arguments "mainargs" "0" "wild one.txt" "wold2.txt" and NULL: 1, environment: 1
+__getmainargs with wildcards 0: 0, 4 arguments "mainargs" "0" "w?ld*.txt" and NULL: 1, environment: 1
+__getmainargs with wildcards 1: 0, 5 arguments "mainargs" "0" "wild one.txt" "wold2.txt" and NULL: 1, environment: 1
+[spawn]
+msvcrt has 3 4 5; its child:
+msvcrt finds 3: 1/1 4: 0/-1 5: 1/1 6: 0/-1
+ucrtbase finds 3: 1/1 4: 0/-1 5: 1/1 6: 0/-1
+  exit code 0
+ucrtbase has 3 4 5; its child:
+msvcrt finds 3: 1/1 4: 0/-1 5: 1/1 6: 0/-1
+ucrtbase finds 3: 1/1 4: 0/-1 5: 1/1 6: 0/-1
+  exit code 0
+[reserved]
+well formed, 29 bytes
+  the child runs; msvcrt open open open open open no ucrtbase open open open open open no
+  its exit code 0
+the handles missing, 9 bytes
+  the child runs; msvcrt open open open no no no ucrtbase open open open no no no
+  its exit code 0
+the last handle missing, 25 bytes
+  the child runs; msvcrt open open open open no no ucrtbase open open open open no no
+  its exit code 0
+half of the last handle missing, 27 bytes
+  the child runs; msvcrt open open open open no no ucrtbase open open open open no no
+  its exit code 0
+a count of 1000, 29 bytes
+  the child runs; msvcrt open open open no no bad ucrtbase open open open no no bad
+  its exit code 0
+a count of -1, 29 bytes
+  its exit code c0000409
+2 bytes, 2 bytes
+  its exit code c0000409
+no bytes, 0 bytes
+  the child runs; msvcrt open open open no no no ucrtbase open open open no no no
+  its exit code 0
+handles that are none, 29 bytes
+  the child runs; msvcrt open open open no no no ucrtbase open open open no no no
+  its exit code 0
+handles without the open flag, 29 bytes
+  the child runs; msvcrt open open open no no no ucrtbase open open open no no no
+  its exit code 0
+a count of 0, 29 bytes
+  the child runs; msvcrt open open open no no no ucrtbase open open open no no no
+  its exit code 0
+a count of 3000 with room for it, 15004 bytes
+  the child runs; msvcrt open open open open open no ucrtbase open open open open open no
+  its exit code 0
+[streams]
+msvcrt fgets, n 1: 1 errno 0 "<0>~~~~~~" feof 0, the next character 120
+ucrtbase fgets, n 1: 1 errno 0 "<0>~~~~~~" feof 0, the next character 120
+msvcrt fgets, n 0: 0 errno 0 "~~~~~~~" feof 0, the next character 120
+ucrtbase fgets, n 0: 0 errno 0 "~~~~~~~" feof 0, the next character 120
+msvcrt fgets, n -1: 0 errno 22 "~~~~~~~" feof 0, the next character 120
+ucrtbase fgets, n -1: [the invalid parameter handler] 0 errno 22 "~~~~~~~" feof 0, the next character 120
+msvcrt fgets, n 1 at the end: 1 errno 0 "<0>~~~~~~" feof 0, the next character -1
+ucrtbase fgets, n 1 at the end: 1 errno 0 "<0>~~~~~~" feof 0, the next character -1
+msvcrt fgets, n 2: 1 errno 0 "x<0>~~~~~" feof 0, the next character 121
+ucrtbase fgets, n 2: 1 errno 0 "x<0>~~~~~" feof 0, the next character 121
+msvcrt fprintf of a closed stream: -1 errno 9 
+ucrtbase fprintf of a closed stream: missing fprintf
+msvcrt fputc of a closed stream: -1 errno 9 
+ucrtbase fputc of a closed stream: -1 errno 9 
+msvcrt fclose of a closed stream: -1 errno 0 
+ucrtbase fclose of a closed stream: -1 errno 0 
+msvcrt fwrite of a closed stream: 0 errno 9 
+ucrtbase fwrite of a closed stream: 0 errno 9 
+msvcrt fflush of a closed stream: 0 errno 0 
+ucrtbase fflush of a closed stream: 0 errno 0 
+msvcrt fgetc of a closed stream: -1 errno 0 
+ucrtbase fgetc of a closed stream: -1 errno 0 
+msvcrt fseek of a closed stream: -1 errno 22 
+ucrtbase fseek of a closed stream: -1 errno 22 
+msvcrt _fileno of a closed stream: 3 errno 0 
+ucrtbase _fileno of a closed stream: -1 errno 0 
+msvcrt fgetws, n 1: 1 errno 0 "<0>~~~~~~" feof 0, the next character 120
+ucrtbase fgetws, n 1: 1 errno 0 "<0>~~~~~~" feof 0, the next character 120
+[inherit]
+msvcrt fopen w: inherit 1
+msvcrt fopen wN: inherit 0
+msvcrt fopen wbN: inherit 0
+msvcrt fopen wtN: inherit 0
+msvcrt fopen wD: inherit 1
+msvcrt fopen r+N: inherit 0
+msvcrt fopen wTD: inherit 1
+msvcrt fopen w,ccs=UTF-8: inherit 1
+msvcrt _open _O_NOINHERIT: 0, without 1, its _dup 1, _pipe 0 1, _pipe _O_NOINHERIT 0 0
+ucrtbase fopen w: inherit 1
+ucrtbase fopen wN: inherit 0
+ucrtbase fopen wbN: inherit 0
+ucrtbase fopen wtN: inherit 0
+ucrtbase fopen wD: inherit 1
+ucrtbase fopen r+N: inherit 0
+ucrtbase fopen wTD: inherit 1
+ucrtbase fopen w,ccs=UTF-8: inherit 1
+ucrtbase _open _O_NOINHERIT: 0, without 1, its _dup 1, _pipe 0 1, _pipe _O_NOINHERIT 0 0
+[signals]
+msvcrt raise(11)
+  handler of 11, __pxcptinfoptrs NULL, now set to another
+  raise: 0, afterwards __pxcptinfoptrs NULL
+ucrtbase raise(11)
+  handler of 11, __pxcptinfoptrs NULL, now set to another
+  raise: 0, afterwards __pxcptinfoptrs NULL
+msvcrt raise(8)
+  handler of 8, __pxcptinfoptrs NULL, now set to SIG_DFL
+  raise: 0, afterwards __pxcptinfoptrs NULL
+ucrtbase raise(8)
+  handler of 8, __pxcptinfoptrs NULL, now set to SIG_DFL
+  raise: 0, afterwards __pxcptinfoptrs NULL
+msvcrt raise(4)
+  handler of 4, __pxcptinfoptrs NULL, now set to another
+  raise: 0, afterwards __pxcptinfoptrs NULL
+ucrtbase raise(4)
+  handler of 4, __pxcptinfoptrs NULL, now set to another
+  raise: 0, afterwards __pxcptinfoptrs NULL
+msvcrt raise(2)
+  handler of 2, __pxcptinfoptrs NULL, now set to SIG_DFL
+  raise: 0, afterwards __pxcptinfoptrs NULL
+ucrtbase raise(2)
+  handler of 2, __pxcptinfoptrs NULL, now set to SIG_DFL
+  raise: 0, afterwards __pxcptinfoptrs NULL
+msvcrt raise(15)
+  handler of 15, __pxcptinfoptrs NULL, now set to SIG_DFL
+  raise: 0, afterwards __pxcptinfoptrs NULL
+ucrtbase raise(15)
+  handler of 15, __pxcptinfoptrs NULL, now set to SIG_DFL
+  raise: 0, afterwards __pxcptinfoptrs NULL
+msvcrt raise(22)
+  handler of 22, __pxcptinfoptrs NULL, now set to SIG_DFL
+  raise: 0, afterwards __pxcptinfoptrs NULL
+ucrtbase raise(22)
+  handler of 22, __pxcptinfoptrs NULL, now set to SIG_DFL
+  raise: 0, afterwards __pxcptinfoptrs NULL
+[classes]
+locale C
+isalpha: 41-5a 61-7a
+isupper: 41-5a
+islower: 61-7a
+isdigit: 30-39
+isxdigit: 30-39 41-46 61-66
+isspace: 9-d 20
+ispunct: 21-2f 3a-40 5b-60 7b-7e
+isalnum: 30-39 41-5a 61-7a
+isprint: 20-7e
+isgraph: 21-7e
+iscntrl: 0-1f 7f
+_ismbbalnum: 30-39 41-5a 61-7a
+_ismbbalpha: 41-5a 61-7a
+_ismbbpunct: 21-2f 3a-40 5b-60 7b-7e
+_ismbbprint: 20-7e
+_ismbblead:
+_ismbcupper: 41-5a 8a 8c 8e 9f c0-d6 d8-de
+_ismbclower: 61-7a 83 9a 9c 9e aa b5 ba df-f6 f8-ff
+_ismbcalpha: 41-5a 61-7a
+_ismbcprint: 20-7e
+_ismbcpunct: 21-2f 3a-40 5b-60 7b-7e
+_ismbcspace: 9-d 20
+iswalpha: 41-5a 61-7a c0-d6 d8-f6 f8-2b8 2bb-2c1 2d0-2d1 2e0-2e4 2ee
+iswupper: 41-5a c0-d6 d8-de 100 102 104 106 108 10a 10c 10e 110 112 114 116 118 11a 11c 11e 120 122 124 126 128 12a 12c 12e 130 132 134 136 139 13b 13d 13f 141 143 145 147 14a 14c 14e 150 152 154 156 158 15a 15c 15e 160 162 164 166 168 16a 16c 16e 170 172 174 176 178-179 17b 17d 181-182 184 186-187 189-18b 18e-191 193-194 196-198 19c-19d 19f-1a0 1a2 1a4 1a6-1a7 1a9 1ac 1ae-1af 1b1-1b3 1b5 1b7-1b8 1bc 1c4-1c5 1c7-1c8 1ca-1cb 1cd 1cf 1d1 1d3 1d5 1d7 1d9 1db 1de 1e0 1e2 1e4 1e6 1e8 1ea 1ec 1ee 1f1-1f2 1f4 1f6-1f8 1fa 1fc 1fe 200 202 204 206 208 20a 20c 20e 210 212 214 216 218 21a 21c 21e 220 222 224 226 228 22a 22c 22e 230 232 23a-23b 23d-23e 241 243-246 248 24a 24c 24e
+iswlower: 61-7a df-f6 f8-ff 101 103 105 107 109 10b 10d 10f 111 113 115 117 119 11b 11d 11f 121 123 125 127 129 12b 12d 12f 131 133 135 137-138 13a 13c 13e 140 142 144 146 148-149 14b 14d 14f 151 153 155 157 159 15b 15d 15f 161 163 165 167 169 16b 16d 16f 171 173 175 177 17a 17c 17e-180 183 185 188 18c-18d 192 195 199-19b 19e 1a1 1a3 1a5 1a8 1aa-1ab 1ad 1b0 1b4 1b6 1b9-1ba 1bd-1bf 1c5-1c6 1c8-1c9 1cb-1cc 1ce 1d0 1d2 1d4 1d6 1d8 1da 1dc-1dd 1df 1e1 1e3 1e5 1e7 1e9 1eb 1ed 1ef-1f0 1f2-1f3 1f5 1f9 1fb 1fd 1ff 201 203 205 207 209 20b 20d 20f 211 213 215 217 219 21b 21d 21f 221 223 225 227 229 22b 22d 22f 231 233-239 23c 23f-240 242 247 249 24b 24d 24f-293 295-2af
+iswdigit: 30-39 b2-b3 b9
+iswxdigit: 30-39 41-46 61-66
+iswspace: 9-d 20 a0
+iswpunct: 21-2f 3a-40 5b-60 7b-7e a1-bf d7 f7
+iswprint: 9 20-7e a0-2b8 2bb-2c1 2d0-2d1 2e0-2e4 2ee
+iswgraph: 21-7e a1-2b8 2bb-2c1 2d0-2d1 2e0-2e4 2ee
+iswcntrl: 0-1f 7f-9f
+tolower:
+toupper:
+_mbctolower: 8a=9a 8c=9c 8e=9e 9f=ff c0=e0 c1=e1 c2=e2 c3=e3 c4=e4 c5=e5 c6=e6 c7=e7 c8=e8 c9=e9 ca=ea cb=eb cc=ec cd=ed ce=ee cf=ef d0=f0 d1=f1 d2=f2 d3=f3 d4=f4 d5=f5 d6=f6 d8=f8 d9=f9 da=fa db=fb dc=fc dd=fd de=fe
+_mbctoupper: 9a=8a 9c=8c 9e=8e e0=c0 e1=c1 e2=c2 e3=c3 e4=c4 e5=c5 e6=c6 e7=c7 e8=c8 e9=c9 ea=ca eb=cb ec=cc ed=cd ee=ce ef=cf f0=d0 f1=d1 f2=d2 f3=d3 f4=d4 f5=d5 f6=d6 f8=d8 f9=d9 fa=da fb=db fc=dc fd=dd fe=de ff=9f
+_mbbtombc:
+towupper:
+towlower:
+_mbsicmp \xC9 \xE9: -1, _stricmp: -1, _wcsicmp: -32
+results: strcmp -1 1, _stricmp -1 -1, _strnicmp -1, _wcsicmp -3, strcoll 1
+locale English_United States.1252
+isalpha: 41-5a 61-7a 83 8a 8c 8e 9a 9c 9e-9f aa b5 ba c0-d6 d8-f6 f8-ff
+isupper: 41-5a 8a 8c 8e 9f c0-d6 d8-de
+islower: 61-7a 83 9a 9c 9e aa b5 ba df-f6 f8-ff
+isdigit: 30-39 b2-b3 b9
+isxdigit: 30-39 41-46 61-66
+isspace: 9-d 20 a0
+ispunct: 21-2f 3a-40 5b-60 7b-7e 82 84-87 89 8b 91-97 9b a1-bf d7 f7
+isalnum: 30-39 41-5a 61-7a 83 8a 8c 8e 9a 9c 9e-9f aa b2-b3 b5 b9-ba c0-d6 d8-f6 f8-ff
+isprint: 9 20-7e 82-87 89-8c 8e 91-97 9a-9c 9e-ff
+isgraph: 21-7e 82-87 89-8c 8e 91-97 9a-9c 9e-9f a1-ff
+iscntrl: 0-1f 7f 81 8d 8f-90 9d ad
+_ismbbalnum: 30-39 41-5a 61-7a 83 8a 8c 8e 9a 9c 9e-9f aa b2-b3 b5 b9-ba c0-d6 d8-f6 f8-ff
+_ismbbalpha: 41-5a 61-7a 83 8a 8c 8e 9a 9c 9e-9f aa b5 ba c0-d6 d8-f6 f8-ff
+_ismbbpunct: 21-2f 3a-40 5b-60 7b-7e 82 84-87 89 8b 91-97 9b a1-bf d7 f7
+_ismbbprint: 9 20-7e 82-87 89-8c 8e 91-97 9a-9c 9e-ff
+_ismbblead:
+_ismbcupper: 41-5a 8a 8c 8e 9f c0-d6 d8-de
+_ismbclower: 61-7a 83 9a 9c 9e aa b5 ba df-f6 f8-ff
+_ismbcalpha: 41-5a 61-7a 83 8a 8c 8e 9a 9c 9e-9f aa b5 ba c0-d6 d8-f6 f8-ff
+_ismbcprint: 9 20-7e 82-87 89-8c 8e 91-97 9a-9c 9e-ff
+_ismbcpunct: 21-2f 3a-40 5b-60 7b-7e 82 84-87 89 8b 91-97 9b a1-bf d7 f7
+_ismbcspace: 9-d 20 a0
+iswalpha: 41-5a 61-7a c0-d6 d8-f6 f8-2b8 2bb-2c1 2d0-2d1 2e0-2e4 2ee
+iswupper: 41-5a c0-d6 d8-de 100 102 104 106 108 10a 10c 10e 110 112 114 116 118 11a 11c 11e 120 122 124 126 128 12a 12c 12e 130 132 134 136 139 13b 13d 13f 141 143 145 147 14a 14c 14e 150 152 154 156 158 15a 15c 15e 160 162 164 166 168 16a 16c 16e 170 172 174 176 178-179 17b 17d 181-182 184 186-187 189-18b 18e-191 193-194 196-198 19c-19d 19f-1a0 1a2 1a4 1a6-1a7 1a9 1ac 1ae-1af 1b1-1b3 1b5 1b7-1b8 1bc 1c4-1c5 1c7-1c8 1ca-1cb 1cd 1cf 1d1 1d3 1d5 1d7 1d9 1db 1de 1e0 1e2 1e4 1e6 1e8 1ea 1ec 1ee 1f1-1f2 1f4 1f6-1f8 1fa 1fc 1fe 200 202 204 206 208 20a 20c 20e 210 212 214 216 218 21a 21c 21e 220 222 224 226 228 22a 22c 22e 230 232 23a-23b 23d-23e 241 243-246 248 24a 24c 24e
+iswlower: 61-7a df-f6 f8-ff 101 103 105 107 109 10b 10d 10f 111 113 115 117 119 11b 11d 11f 121 123 125 127 129 12b 12d 12f 131 133 135 137-138 13a 13c 13e 140 142 144 146 148-149 14b 14d 14f 151 153 155 157 159 15b 15d 15f 161 163 165 167 169 16b 16d 16f 171 173 175 177 17a 17c 17e-180 183 185 188 18c-18d 192 195 199-19b 19e 1a1 1a3 1a5 1a8 1aa-1ab 1ad 1b0 1b4 1b6 1b9-1ba 1bd-1bf 1c5-1c6 1c8-1c9 1cb-1cc 1ce 1d0 1d2 1d4 1d6 1d8 1da 1dc-1dd 1df 1e1 1e3 1e5 1e7 1e9 1eb 1ed 1ef-1f0 1f2-1f3 1f5 1f9 1fb 1fd 1ff 201 203 205 207 209 20b 20d 20f 211 213 215 217 219 21b 21d 21f 221 223 225 227 229 22b 22d 22f 231 233-239 23c 23f-240 242 247 249 24b 24d 24f-293 295-2af
+iswdigit: 30-39 b2-b3 b9
+iswxdigit: 30-39 41-46 61-66
+iswspace: 9-d 20 a0
+iswpunct: 21-2f 3a-40 5b-60 7b-7e a1-bf d7 f7
+iswprint: 9 20-7e a0-2b8 2bb-2c1 2d0-2d1 2e0-2e4 2ee
+iswgraph: 21-7e a1-2b8 2bb-2c1 2d0-2d1 2e0-2e4 2ee
+iswcntrl: 0-1f 7f-9f
+tolower: 8a=9a 8c=9c 8e=9e 9f=ff c0=e0 c1=e1 c2=e2 c3=e3 c4=e4 c5=e5 c6=e6 c7=e7 c8=e8 c9=e9 ca=ea cb=eb cc=ec cd=ed ce=ee cf=ef d0=f0 d1=f1 d2=f2 d3=f3 d4=f4 d5=f5 d6=f6 d8=f8 d9=f9 da=fa db=fb dc=fc dd=fd de=fe
+toupper: 9a=8a 9c=8c 9e=8e e0=c0 e1=c1 e2=c2 e3=c3 e4=c4 e5=c5 e6=c6 e7=c7 e8=c8 e9=c9 ea=ca eb=cb ec=cc ed=cd ee=ce ef=cf f0=d0 f1=d1 f2=d2 f3=d3 f4=d4 f5=d5 f6=d6 f8=d8 f9=d9 fa=da fb=db fc=dc fd=dd fe=de ff=9f
+_mbctolower: 8a=9a 8c=9c 8e=9e 9f=ff c0=e0 c1=e1 c2=e2 c3=e3 c4=e4 c5=e5 c6=e6 c7=e7 c8=e8 c9=e9 ca=ea cb=eb cc=ec cd=ed ce=ee cf=ef d0=f0 d1=f1 d2=f2 d3=f3 d4=f4 d5=f5 d6=f6 d8=f8 d9=f9 da=fa db=fb dc=fc dd=fd de=fe
+_mbctoupper: 9a=8a 9c=8c 9e=8e e0=c0 e1=c1 e2=c2 e3=c3 e4=c4 e5=c5 e6=c6 e7=c7 e8=c8 e9=c9 ea=ca eb=cb ec=cc ed=cd ee=ce ef=cf f0=d0 f1=d1 f2=d2 f3=d3 f4=d4 f5=d5 f6=d6 f8=d8 f9=d9 fa=da fb=db fc=dc fd=dd fe=de ff=9f
+_mbbtombc:
+towupper: e0=c0 e1=c1 e2=c2 e3=c3 e4=c4 e5=c5 e6=c6 e7=c7 e8=c8 e9=c9 ea=ca eb=cb ec=cc ed=cd ee=ce ef=cf f0=d0 f1=d1 f2=d2 f3=d3 f4=d4 f5=d5 f6=d6 f8=d8 f9=d9 fa=da fb=db fc=dc fd=dd fe=de ff=9f 101=100 103=102 105=104 107=106 109=108 10b=10a 10d=10c 10f=10e 111=110 113=112 115=114 117=116 119=118 11b=11a 11d=11c 11f=11e 121=120 123=122 125=124 127=126 129=128 12b=12a 12d=12c 12f=12e 133=132 135=134 137=136 13a=139 13c=13b 13e=13d 140=13f 142=141 144=143 146=145 148=147 14b=14a 14d=14c 14f=14e 151=150 153=152 155=154 157=156 159=158 15b=15a 15d=15c 15f=15e 161=160 163=162 165=164 167=166 169=168 16b=16a 16d=16c 16f=16e 171=170 173=172 175=174 177=176 17a=179 17c=17b 17e=17d
+towlower: c0=e0 c1=e1 c2=e2 c3=e3 c4=e4 c5=e5 c6=e6 c7=e7 c8=e8 c9=e9 ca=ea cb=eb cc=ec cd=ed ce=ee cf=ef d0=f0 d1=f1 d2=f2 d3=f3 d4=f4 d5=f5 d6=f6 d8=f8 d9=f9 da=fa db=fb dc=fc dd=fd de=fe 100=101 102=103 104=105 106=107 108=109 10a=10b 10c=10d 10e=10f 110=111 112=113 114=115 116=117 118=119 11a=11b 11c=11d 11e=11f 120=121 122=123 124=125 126=127 128=129 12a=12b 12c=12d 12e=12f 132=133 134=135 136=137 139=13a 13b=13c 13d=13e 13f=140 141=142 143=144 145=146 147=148 14a=14b 14c=14d 14e=14f 150=151 152=153 154=155 156=157 158=159 15a=15b 15c=15d 15e=15f 160=161 162=163 164=165 166=167 168=169 16a=16b 16c=16d 16e=16f 170=171 172=173 174=175 176=177 178=ff 179=17a 17b=17c 17d=17e
+_mbsicmp \xC9 \xE9: 0, _stricmp: 0, _wcsicmp: 0
+results: strcmp -1 1, _stricmp -3 -3, _strnicmp -3, _wcsicmp -3, strcoll -1
+CTYPE1 and msvcrt's iswctype differ at: 85:28/20 aa:112/10 ad:30/10 b5:112/10 ba:112/10 in all 5
+[multibyte]
+mblen(a, 0): 0 error 12345
+mblen(empty, 0): 0 error 12345
+mblen(empty, 1): 0 error 12345
+mblen(\xE9, 1): 1 error 12345
+mbtowc(a, 0): 0 error 12345
+mbtowc(\x80, 1): 1 error 12345
+  gives 80
+wctomb(U+20AC): -1 error 12345 errno 42
+wctomb(U+00E9): 1 error 12345 errno 0
+wctomb(U+0436): -1 error 12345 errno 42
+_mbsnset returns the start plus: 0 error 12345
+_mbsnbset returns the start plus: 0 error 12345
+_strnset returns the start plus: 0 error 12345
+_getmbcp at the start: 0 error 12345
+_setmbcp(-2): 0 errno 0, then _getmbcp 0, lead bytes, case map db4d7380
+_setmbcp(-3): 0 errno 0, then _getmbcp 0, lead bytes, case map 91991ef3
+_setmbcp(-4): 0 errno 0, then _getmbcp 0, lead bytes, case map ebb504e6
+_setmbcp(0): 0 errno 0, then _getmbcp 0, lead bytes, case map ebb504e6
+_setmbcp(1252): 0 errno 0, then _getmbcp 0, lead bytes, case map 91991ef3
+_setmbcp(437): 0 errno 0, then _getmbcp 0, lead bytes, case map db4d7380
+_setmbcp(932): 0 errno 0, then _getmbcp 932, lead bytes 81-9f e0-fc, case map ebb504e6
+_setmbcp(936): 0 errno 0, then _getmbcp 936, lead bytes 81-fe, case map ebb504e6
+_setmbcp(949): 0 errno 0, then _getmbcp 949, lead bytes 81-fe, case map ebb504e6
+_setmbcp(950): 0 errno 0, then _getmbcp 950, lead bytes 81-fe, case map ebb504e6
+_setmbcp(1361): 0 errno 0, then _getmbcp 1361, lead bytes 81-d3 d8-de e0-f9, case map ebb504e6
+_setmbcp(65001): -1 errno 22, then _getmbcp 1361, lead bytes 81-d3 d8-de e0-f9, case map ebb504e6
+_setmbcp(1234): -1 errno 22, then _getmbcp 1361, lead bytes 81-d3 d8-de e0-f9, case map ebb504e6
+_setmbcp(28591): 0 errno 0, then _getmbcp 0, lead bytes, case map 25063823
+[locale]
+setlocale "C": "C", MB_CUR_MAX 1, page 0
+setlocale "": "English_United States.1252", MB_CUR_MAX 1, page 1252
+setlocale "English_United States.1252": "English_United States.1252", MB_CUR_MAX 1, page 1252
+setlocale "English_United States": "English_United States.1252", MB_CUR_MAX 1, page 1252
+setlocale "english": "English_United States.1252", MB_CUR_MAX 1, page 1252
+setlocale "en-US": NULL, MB_CUR_MAX 1, page 0
+setlocale "en_US": NULL, MB_CUR_MAX 1, page 0
+setlocale "en-US.1252": NULL, MB_CUR_MAX 1, page 0
+setlocale "USA": "English_United States.1252", MB_CUR_MAX 1, page 1252
+setlocale ".1252": "English_United States.1252", MB_CUR_MAX 1, page 1252
+setlocale ".437": "English_United States.437", MB_CUR_MAX 1, page 437
+setlocale ".932": "English_United States.932", MB_CUR_MAX 2, page 932
+setlocale ".ACP": "English_United States.1252", MB_CUR_MAX 1, page 1252
+setlocale ".OCP": "English_United States.437", MB_CUR_MAX 1, page 437
+setlocale ".65001": NULL, MB_CUR_MAX 1, page 0
+setlocale ".UTF-8": NULL, MB_CUR_MAX 1, page 0
+setlocale "German_Germany.1252": "German_Germany.1252", MB_CUR_MAX 1, page 1252
+setlocale "german": "German_Germany.1252", MB_CUR_MAX 1, page 1252
+setlocale "LC_CTYPE=C": "C", MB_CUR_MAX 1, page 0
+setlocale "LC_COLLATE=C;LC_CTYPE=English_United States.1252;LC_MONETARY=C;LC_NUMERIC=C;LC_TIME=C": "LC_COLLATE=C;LC_CTYPE=English_United States.1252;LC_MONETARY=C;LC_NUMERIC=C;LC_TIME=C", MB_CUR_MAX 1, page 1252
+setlocale "nowhere": NULL, MB_CUR_MAX 1, page 0
+one category of six: "LC_COLLATE=C;LC_CTYPE=English_United States.1252;LC_MONETARY=C;LC_NUMERIC=C;LC_TIME=C"
+[invalid]
+swprintf_s without a format: -1 errno 22 "######<0>" "######<0>"
+swprintf_s that does not fit: -1 errno 34 "######<0>" "<0>2<0>###<0>"
+sprintf_s that does not fit: -1 errno 34 "<0>2<0>###<0>" "######<0>"
+_snprintf_s that does not fit: -1 errno 34 "<0>2<0>###<0>" "######<0>"
+_snprintf_s, _TRUNCATE: -1 errno 34 "12<0>###<0>" "######<0>"
+strcpy_s without a source: 22 errno 22 "<0>#####<0>" "######<0>"
+strcpy_s that does not fit: 34 errno 34 "<0>bc###<0>" "######<0>"
+strcat_s without an end: 22 errno 22 "<0>#####<0>" "######<0>"
+_i64toa_s that does not fit: 34 errno 34 "<0>543##<0>" "######<0>"
+_ui64toa_s that does not fit: 34 errno 34 "<0>432##<0>" "######<0>"
+_itoa_s of a bad base: 22 errno 22 "<0>#####<0>" "######<0>"
+strtol of a bad base: 0 errno 22 "######<0>" "######<0>"
+strtol of NULL: 0 errno 22 "######<0>" "######<0>"
+atoi of NULL: 0 errno 0 "######<0>" "######<0>"
+fopen of NULL: 0 errno 22 "######<0>" "######<0>"
+fopen of a bad mode: 0 errno 22 "######<0>" "######<0>"
+_close(99): -1 errno 9 "######<0>" "######<0>"
+_get_osfhandle(99): -1 errno 9 "######<0>" "######<0>"
+sprintf without a format: -1 errno 22 "######<0>" "######<0>"
+_vsnprintf without a buffer: -1 errno 22 "######<0>" "######<0>"
+fclose of NULL: -1 errno 22 "######<0>" "######<0>"
+localtime of -1: 0 errno 22 "######<0>" "######<0>"
+strftime without a date: 0 errno 22 "<0>#####<0>" "######<0>"
+strftime that does not fit: 0 errno 34 "<0>#####<0>" "######<0>"
+qsort without a compare: 0 errno 22 "######<0>" "######<0>"
+END

@@ -109,6 +109,8 @@ pub struct State {
     pub capture: u64,
     /// The state's caret (D369: one per input state).
     pub caret: Option<Caret>,
+    /// The window one of its threads moves or sizes (D1314).
+    pub move_size: u64,
     /// The state's key state, as the removed key messages left it (D406).
     pub keys: KeyState,
     generation: u64,
@@ -170,6 +172,8 @@ pub struct Input {
     /// pointer event the process's surfaces received; before the first,
     /// the time of the first query.
     pub last_input: Option<u64>,
+    /// The thread that blocked the mouse and the keyboard (BlockInput, D1317).
+    pub blocked: Option<u32>,
     /// The restriction rows already logged (D376: once per process and kind).
     noted: Vec<String>,
     /// Windows shown without activation, until when (ms) a native focus on
@@ -213,6 +217,7 @@ impl Default for Input {
             native_window: 0,
             keyboard: false,
             last_input: None,
+            blocked: None,
             noted: Vec::new(),
             quiet: Vec::new(),
             asked: Vec::new(),
@@ -260,6 +265,26 @@ impl Input {
 
     fn st(&mut self, sid: u32) -> &mut State {
         self.states.entry(sid).or_default()
+    }
+
+    /// The thread moves or sizes `hwnd`, 0 none any more (D1314).
+    pub fn set_move_size(&mut self, tid: u32, hwnd: u64) {
+        let sid = self.sid(tid);
+        self.st(sid).move_size = hwnd;
+    }
+
+    /// Does the thread share its input state with another one (D1314)?
+    pub fn attached(&self, tid: u32) -> bool {
+        self.group.get(&tid).is_some_and(|s| self.group.values().filter(|x| *x == s).count() > 1)
+    }
+
+    /// The foreground input state, empty when no thread of the process has it,
+    /// and one of its threads.
+    pub fn foreground_state(&self) -> (State, u32) {
+        let Some(sid) = self.foreground else { return (State::default(), 0) };
+        let state = self.states.get(&sid).cloned().unwrap_or_default();
+        let tid = self.group.iter().filter(|(_, s)| **s == sid).map(|(t, _)| *t).min().unwrap_or(0);
+        (state, tid)
     }
 
     /// Thread `tid`'s state (GetActiveWindow, GetFocus, GetCapture).
@@ -1014,8 +1039,22 @@ impl Input {
         true
     }
 
+    /// BlockInput for thread `tid` (Learn): only the thread that blocked input
+    /// can unblock it. Refused when it is blocked already or is another
+    /// thread's to unblock (native run r2); unblocking what is not blocked
+    /// succeeds (inferred).
+    pub fn block(&mut self, tid: u32, block: bool) -> bool {
+        if self.blocked.is_some_and(|t| block || t != tid) {
+            return false;
+        }
+        self.blocked = block.then_some(tid);
+        true
+    }
+
     /// A thread ended: its links and its own state go.
     pub fn end_thread(&mut self, tid: u32) {
+        // Learn: the system unblocks input when the thread exits.
+        self.blocked = self.blocked.filter(|t| *t != tid);
         self.links.retain(|(a, b)| *a != tid && *b != tid);
         if let Some(s) = self.group.remove(&tid)
             && !self.group.values().any(|x| *x == s)

@@ -433,6 +433,11 @@ fn create(
     if attributes.elevated {
         fl |= cp::FLAG_ELEVATED;
     }
+    // The calling thread's debug object (D1326).
+    if flags & (cp::DEBUG_PROCESS | cp::DEBUG_ONLY_THIS_PROCESS) != 0 {
+        fl |= cp::FLAG_DEBUG_OBJECT;
+        req.debug_object = crate::debug::connect()?;
+    }
     // Kept until the call: a 32-bit caller's lists, widened.
     let (handles, jobs) = (wide_handles(attributes.handles)?, wide_handles(attributes.jobs)?);
     if let Some((handles, count, _)) = handles {

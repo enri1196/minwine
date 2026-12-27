@@ -205,7 +205,7 @@ impl Mapping {
     }
 
     /// The page-to-device part.
-    fn page(&self) -> Matrix {
+    pub fn page(&self) -> Matrix {
         let sx = f64::from(self.viewport_ext.0) / f64::from(self.window_ext.0);
         let sy = f64::from(self.viewport_ext.1) / f64::from(self.window_ext.1);
         Matrix {

@@ -1,0 +1,149 @@
+text.strerror_s: 0
+text.strerror_s.buffer: "open: No such file or directory\00\00" WRONG
+  wanted "open: No such file or directory\0a\00"
+text.strerror_s.null: "No such file or directory\00c" WRONG
+  wanted "No such file or directory\0a\00"
+text.strerror_s.cut: "No such\00" WRONG
+  wanted "open: N\00"
+text.strerror_s.no_buffer: 22
+text.strerror_s.no_buffer.errno: 22
+text.strerror_s.no_size: 22
+text.strerror_s.no_size.errno: 22
+text.strset_s: 0
+text.strset_s.buffer: "xxx\00#"
+text.strset_s.unterminated: 22
+text.strset_s.unterminated.errno: 22
+text.strset_s.emptied: 0
+text.strset_s.null: 22
+text.strset_s.null.errno: 22
+text.strnset: 1
+text.strnset.buffer: "xxc\00"
+text.strlwr_s.null: 22
+text.strlwr_s.null.errno: 22
+text.wcsupr_s.unterminated: 22
+text.wcsupr_s.unterminated.errno: 22
+text.wcserror.0: "N\00o\00 \00e\00r\00r\00o\00r\00\00\00"
+text.wcserror.34: "R\00e\00s\00u\00l\00t\00 \00t\00o\00o\00 \00l\00a\00r\00g\00e\00\00\00"
+text.wcserror.42: "I\00l\00l\00e\00g\00a\00l\00 \00b\00y\00t\00e\00 \00s\00e\00q\00u\00e\00n\00c\00e\00\00\00"
+class.print.tab: 0
+class.narrow.aa: "\01\01\00\01\01" WRONG
+  wanted "\01\01\00\00\01"
+class.narrow.ad: "\00\00\00\01\00" WRONG
+  wanted "\00\00\00\00\00"
+class.narrow.b2: "\00\01\01\01\00" WRONG
+  wanted "\00\00\00\01\00"
+class.narrow.b3: "\00\01\01\01\00" WRONG
+  wanted "\00\00\00\01\00"
+class.narrow.b5: "\01\01\00\01\01" WRONG
+  wanted "\01\01\00\00\01"
+class.narrow.b9: "\00\01\01\01\00" WRONG
+  wanted "\00\00\00\01\00"
+class.narrow.ba: "\01\01\00\01\01" WRONG
+  wanted "\01\01\00\00\01"
+class.wide.aa: 0 WRONG
+  wanted 1
+class.wide.b2: 1
+class.wide.20ac: 0
+class.wide.301: 0
+class.wide.2122: 0
+class.wide.2dc: 0
+class.wide.20bf: 0 WRONG
+  wanted 1
+class.lower.eof: 255 WRONG
+  wanted -1
+class.upper.eof: 159 WRONG
+  wanted -1
+number.0x: 0 WRONG
+  wanted 1
+number.0xg: 0 WRONG
+  wanted 1
+number.strtoul.below: 0 WRONG
+  wanted 1
+number.strtoul.below.errno: 34
+number.wcstoul.below: 0 WRONG
+  wanted 1
+number.wcstoul.below.errno: 34
+number.strtoui64.below: 0 WRONG
+  wanted 1
+number.strtoui64.below.errno: 34
+number.atoi.above: 705032704 WRONG
+  wanted 2147483647
+number.atoi.above.errno: 0 WRONG
+  wanted 34
+number.wtoi.below: -705032704 WRONG
+  wanted -2147483648
+number.wtoi.below.errno: 0 WRONG
+  wanted 34
+number.strtol.base: 0
+number.strtol.base.errno: 22
+number.strtol.null: 0
+number.strtol.null.errno: 22
+number.atoi.null: 0
+number.atoi.null.errno: 0 WRONG
+  wanted 22
+number.strtod.null: 1
+number.strtod.null.errno: 22
+number.ui64toa_s.short: 34
+number.ui64toa_s.short.errno: 34
+number.ui64toa_s.emptied: 0
+number.ui64tow_s.short: 34
+number.ui64tow_s.short.errno: 34
+number.ui64tow_s.emptied: 0
+number.strtod.hex: 1
+number.strtod.inf: 1
+number.strtod.nan: 1
+number.strtod.d: 1
+number.wcstod.d: 1
+number.wcstod.inf: 1
+number.atof.d: 1
+number.atoflt.d: 1
+number.atoflt.once: 0 WRONG
+  wanted 1
+number.atoflt.once: 1
+number.atoflt.underflow: 1
+number.isnanf.exported: 1
+number.isnanf: 1
+number.atodbl.hex: 1
+number.swscanf.d: 1
+number.swscanf.hex: 1
+mbs.casemap: "Aa\c9\e9\9a\ff\df\b5\00"
+mbs.casemap.other: 0
+mbs.ismbbalnum.C: "\00\01\00\00"
+mbs.ismbbalnum_l: 0
+mbs.ismbbalpha.C: "\00\00\00\00"
+mbs.ismbbalpha_l: 0
+mbs.ismbbgraph.C: "\00\01\01\00"
+mbs.ismbbgraph_l: 0
+mbs.ismbbprint.C: "\00\01\01\00"
+mbs.ismbbprint_l: 0
+mbs.ismbbpunct.C: "\00\00\01\00"
+mbs.ismbbpunct_l: 0
+mbs.ismbbkalnum.C: "\00\00\00\00"
+mbs.ismbbkalnum_l: 0
+mbs.ismbbkprint.C: "\00\00\00\00"
+mbs.ismbbkprint_l: 0
+mbs.ismbbkpunct.C: "\00\00\00\00"
+mbs.ismbbkpunct_l: 0
+mbs.ismbcalpha.e9: 0
+mbs.ismbcpunct.a9: 0
+mbs.ismbcdigit.b2: 0
+mbs.ismbcprint.tab: 0
+mbs.ismbcsymbol: 0
+mbs.mbctolower.c9: 233 WRONG
+  wanted 201
+mbs.mbctoupper.e9: 201 WRONG
+  wanted 233
+mbs.ismbbalnum.1252: "\01\01\00\00"
+mbs.ismbbalnum_l: 0
+mbs.ismbbalpha.1252: "\01\00\00\00"
+mbs.ismbbalpha_l: 0
+mbs.ismbbgraph.1252: "\01\01\01\00"
+mbs.ismbbgraph_l: 0
+mbs.ismbbprint.1252: "\01\01\01\01" WRONG
+  wanted "\01\01\01\00"
+mbs.ismbbprint_l: 0
+mbs.ismbbpunct.1252: "\00\00\01\00"
+mbs.ismbbpunct_l: 0
+mbs.ismbbkalnum.1252: "\00\00\00\00"
+mbs.ismbbkalnum_l: 0
+mbs.ismbbkprint.1252: "\00\00\00\00"

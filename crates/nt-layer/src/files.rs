@@ -201,10 +201,11 @@ pub(crate) fn file_of(b: &mut NtLayer, h: Handle) -> Result<(Arc<FileObject>, Ac
         | Object::Job(_)
         | Object::GpuShared(_)
         | Object::KeyedEvent(_)
-        | Object::Namespace(_) => Err(NtStatus::OBJECT_TYPE_MISMATCH),
+        | Object::Namespace(_)
+        | Object::Base(_) => Err(NtStatus::OBJECT_TYPE_MISMATCH),
         Object::StdStream(_)
-        | Object::NullDevice
-        | Object::NamedPipeRoot
+        | Object::NullDevice(_)
+        | Object::NamedPipeRoot(_)
         | Object::CngDevice(_)
         | Object::Socket(_)
         | Object::Console(_) => Err(NtStatus::INVALID_DEVICE_REQUEST),
@@ -274,12 +275,12 @@ enum Work {
 /// ([`crate::NtLayer::hand_off`]).
 #[derive(Debug)]
 pub struct HandOff {
-    job: pending::Job,
-    file: Arc<FileObject>,
-    executor: Arc<dyn pending::Executor>,
+    pub(crate) job: pending::Job,
+    pub(crate) file: Arc<FileObject>,
+    pub(crate) executor: Arc<dyn pending::Executor>,
     /// A held asynchronous request (D392): pended on the executor, not
     /// waited for.
-    asynchronous: bool,
+    pub(crate) asynchronous: bool,
 }
 
 impl HandOff {
@@ -416,7 +417,11 @@ pub(crate) fn waited_op(
     let (object, access) = (p.file.clone(), p.access);
     let id = b.pending.prepare(p)?;
     b.pending.set_waited(id, waited).expect("a request just prepared");
-    let job = b.submit_request(id);
+    let mut job = b.submit_request(id);
+    // A serial port's requests have an order (D1305).
+    if file.serial.is_some() {
+        crate::serial::begin(&file, &mut job);
+    }
     Ok(io_op(b, object, access, Work::Wait { job, file, executor }))
 }
 
@@ -636,6 +641,8 @@ pub(crate) fn fast_io(b: &mut NtLayer, t: &nt_abi::Transfer, byte_offset: Option
     // A HID collection's reads and writes are a pipe's (D942): never fast.
     if f.pipe.is_some()
         || f.hid.is_some()
+        || f.mailslot.is_some()
+        || f.serial.is_some()
         || f.is_dir
         || f.mode & sync == 0
         || f.mode & opt::FILE_NO_INTERMEDIATE_BUFFERING != 0
@@ -899,13 +906,22 @@ pub(crate) fn prepare_data(b: &mut NtLayer, ctx: &CallCtx, request: NtRequest) -
         let op = crate::console::input::file_read(b, ctx, c.clone(), access, io_status, buffer, *length, event, apc)?;
         return Ok(Prepared::Block(op));
     }
+    // A serial port's waits in the port's order; offsets mean nothing to it
+    // (D1305).
+    if let Object::File(f) = &object
+        && f.serial.is_some()
+    {
+        let call = crate::serial::Call { notify, event, io_status, buffer, access };
+        return crate::serial::prepare(b, ctx, f, call, operation);
+    }
     let mode = mode_of(&object);
     // The I/O manager keeps a file position only for a synchronous file
     // object (documented for ZwReadFile/ZwWriteFile): an asynchronous one
     // needs an explicit offset, unless it is a pipe, where offsets mean
     // nothing (D282). A HID collection's reads and writes are a pipe's in
     // this (D942): no offsets, a read that waits for a report.
-    let hid = crate::hid::end_of(&object).is_some();
+    // And a mailslot's (D1301).
+    let hid = crate::hid::end_of(&object).is_some() || matches!(&object, Object::File(f) if f.mailslot.is_some());
     let is_pipe = crate::pipes::end_of(&object).is_some() || hid;
     if mode == pending::Mode::Asynchronous && !is_pipe && matches!(offset, None | Some(FILE_USE_FILE_POINTER_POSITION))
     {
@@ -933,6 +949,7 @@ pub(crate) fn prepare_data(b: &mut NtLayer, ctx: &CallCtx, request: NtRequest) -
         && let Some(s) = crate::pipes::fails_at_once(f, matches!(operation, pending::Operation::Write { .. }), length)
             .or_else(|| crate::hid::fails_at_once(f, matches!(operation, pending::Operation::Write { .. }), length))
             .or_else(|| crate::tpm::fails_at_once(f))
+            .or_else(|| crate::base::mailslot::fails_at_once(f, matches!(operation, pending::Operation::Write { .. })))
     {
         return Err(s);
     }
@@ -1000,9 +1017,12 @@ pub(crate) fn prepare_data(b: &mut NtLayer, ctx: &CallCtx, request: NtRequest) -
     // A zero-length read pends like any other read; a zero-length write
     // completes before its call returns (D264, on native evidence).
     // A readiness request of a pipe end that is ready now completes before
-    // its call returns (observed, D284): the blocking executor runs it.
+    // its call returns (observed, D284): the blocking executor runs it. Not
+    // ahead of an older read, whose data that is.
     let ready_now = match &object {
-        Object::File(f) => crate::pipes::poll_op(f, &operation).is_some() && crate::pipes::ready(f, length),
+        Object::File(f) => {
+            crate::pipes::poll_op(f, &operation).is_some() && crate::pipes::ready(f, length) && !b.pending.read_waits(f)
+        }
         _ => false,
     };
     // A HID write is cut to its report on the blocking executor; a HID read
@@ -1029,7 +1049,7 @@ pub(crate) fn prepare_data(b: &mut NtLayer, ctx: &CallCtx, request: NtRequest) -
         // completes a cached read (D392). A zero-length read keeps pending
         // (D264); a read longer than one round goes to the executor's rounds
         // (D985).
-        let try_first = b.try_cached_reads && f.pipe.is_none() && !is_write && length > 0 && length <= round;
+        let try_first = b.try_cached_reads && !is_pipe && !is_write && length > 0 && length <= round;
         let id = b.pending.prepare(pending::Prepare {
             initiator: *ctx,
             file: object.clone(),
@@ -1111,7 +1131,11 @@ pub(crate) fn prepare_listen(
     let (access, object) = entry(b, file).map(|e| (e.access, e.object.clone()))?;
     let f = match &object {
         Object::File(f) if f.pipe.is_some() => f.clone(),
-        Object::File(_) | Object::StdStream(_) | Object::NullDevice | Object::NamedPipeRoot | Object::CngDevice(_) => {
+        Object::File(_)
+        | Object::StdStream(_)
+        | Object::NullDevice(_)
+        | Object::NamedPipeRoot(_)
+        | Object::CngDevice(_) => {
             return Err(NtStatus::INVALID_DEVICE_REQUEST);
         }
         _ => return Err(NtStatus::OBJECT_TYPE_MISMATCH),
@@ -1199,7 +1223,7 @@ pub(crate) fn prepare_flush(
 ) -> Result<Option<IoWait>, NtStatus> {
     let (access, object) = entry(b, file).map(|e| (e.access, e.object.clone()))?;
     let Object::File(f) = &object else { return Ok(None) };
-    if f.pipe.is_some() || f.is_dir || !access.intersects(Access::WRITE) {
+    if f.pipe.is_some() || f.mailslot.is_some() || f.is_dir || !access.intersects(Access::WRITE) {
         return Ok(None);
     }
     let Some(executor) = wait_executor(b) else { return Ok(None) };
@@ -1221,10 +1245,17 @@ pub(crate) fn prepare_flush(
     // stop it, as before (D361).
     let waited = pending::Waited { close_cancels: false, file_event: false };
     b.pending.set_waited(id, waited).expect("a request just prepared");
-    let job = b.submit_request(id);
+    let mut job = b.submit_request(id);
+    if f.serial.is_some() {
+        crate::serial::begin(f, &mut job);
+    }
     // Nothing to try first: the hand-off is now, under this lock, so the
     // file's I/O mutex is never held while this lock is taken.
-    Ok(Some(hand_off(b, HandOff { job, file: f.clone(), executor, asynchronous: false })))
+    let wait = hand_off(b, HandOff { job, file: f.clone(), executor, asynchronous: false });
+    if f.serial.is_some() && matches!(wait, IoWait::Now(_)) {
+        crate::serial::cancel(f, id);
+    }
+    Ok(Some(wait))
 }
 
 /// Does a read or write of `object` run in rounds when it is longer than
@@ -1235,7 +1266,7 @@ pub(crate) fn prepare_flush(
 /// (`fast_io`). Asked only of a transfer longer than one round.
 fn rounds_apply(object: &Object) -> bool {
     matches!(object, Object::File(f)
-        if f.pipe.is_none() && f.hid.is_none() && f.tpm.is_none() && !f.is_dir
+        if f.pipe.is_none() && f.hid.is_none() && f.tpm.is_none() && f.mailslot.is_none() && !f.is_dir
             && f.file.metadata().is_ok_and(|m| m.is_file()))
 }
 
@@ -1338,6 +1369,9 @@ fn wait(
     executor: Arc<dyn pending::Executor>,
     hand_off: &mut dyn FnMut(HandOff) -> IoWait,
 ) -> pending::Completion {
+    if file.serial.is_some() {
+        return crate::serial::wait(job, file, executor, hand_off);
+    }
     let notify = matches!(job.operation, pending::Operation::Notify { .. });
     let _serial = (!notify).then(|| file.io.lock().unwrap_or_else(|p| p.into_inner()));
     let op = crate::pipes::poll_op(&file, &job.operation).or(match job.operation {
@@ -1414,6 +1448,11 @@ impl Target {
     /// one terminal completion, which hands the staging back: a read's data,
     /// a write's data.
     fn execute(&self, job: pending::Job, mem: &dyn guest_mem::GuestMemory) -> pending::Completion {
+        if let Object::File(f) = &self.object
+            && f.serial.is_some()
+        {
+            return crate::serial::execute(f, job);
+        }
         let (result, staging) = match job.operation {
             op @ (pending::Operation::Read { .. } | pending::Operation::Write { .. }) => {
                 self.read_write(op, job.round, job.buffer, mem)
@@ -1577,15 +1616,16 @@ impl Target {
             Object::Console(_) => Err(NtStatus::ACCESS_DENIED),
             // ReadFile on a socket is a recorded limit (D749 item 1).
             Object::Socket(_) => Err(NtStatus::NOT_SUPPORTED),
-            Object::NullDevice => Ok(if length > 0 { ReadResult::EndOfFile } else { ReadResult::Data(Vec::new()) }),
+            Object::NullDevice(_) => Ok(if length > 0 { ReadResult::EndOfFile } else { ReadResult::Data(Vec::new()) }),
             // An immediate failure: the IO_STATUS_BLOCK stays untouched
             // (`cng-read`, D575 item 3); a zero-length read as the null
             // device's (not observed).
             Object::CngDevice(_) if length > 0 => Err(NtStatus::END_OF_FILE),
             Object::CngDevice(_) => Ok(ReadResult::Data(Vec::new())),
-            Object::NamedPipeRoot => Err(NtStatus::INVALID_DEVICE_REQUEST),
+            Object::NamedPipeRoot(_) => Err(NtStatus::INVALID_DEVICE_REQUEST),
             Object::File(f) if f.pipe.is_some() => crate::pipes::read(f, length),
             Object::File(f) if f.hid.is_some() => crate::hid::read(f, length),
+            Object::File(f) if f.mailslot.is_some() => crate::base::mailslot::read(f, length),
             Object::Process
             | Object::Thread(_)
             | Object::Sync(_)
@@ -1598,7 +1638,8 @@ impl Target {
             | Object::Job(_)
             | Object::GpuShared(_)
             | Object::KeyedEvent(_)
-            | Object::Namespace(_) => Err(NtStatus::OBJECT_TYPE_MISMATCH),
+            | Object::Namespace(_)
+            | Object::Base(_) => Err(NtStatus::OBJECT_TYPE_MISMATCH),
             Object::File(f) => read_file(f, &self.locks, length, byte_offset, Vec::new()),
         }
     }
@@ -1690,12 +1731,13 @@ impl Target {
             }
             Object::Console(ConsoleHandle { console: None, .. }) => return Err(NtStatus::INVALID_HANDLE),
             Object::Console(_) => return Err(NtStatus::ACCESS_DENIED),
-            Object::NullDevice => return Ok(data.len()),
-            Object::NamedPipeRoot => return Err(NtStatus::INVALID_DEVICE_REQUEST),
+            Object::NullDevice(_) => return Ok(data.len()),
+            Object::NamedPipeRoot(_) => return Err(NtStatus::INVALID_DEVICE_REQUEST),
             // With write access: not observed (D575 item 3).
             Object::CngDevice(_) => return Err(NtStatus::NOT_IMPLEMENTED),
             Object::File(f) if f.pipe.is_some() => return crate::pipes::write(f, data),
             Object::File(f) if f.hid.is_some() => return crate::hid::write(f, data),
+            Object::File(f) if f.mailslot.is_some() => return crate::base::mailslot::write(f, data),
             Object::Process
             | Object::Thread(_)
             | Object::Sync(_)
@@ -1708,7 +1750,8 @@ impl Target {
             | Object::Job(_)
             | Object::GpuShared(_)
             | Object::KeyedEvent(_)
-            | Object::Namespace(_) => {
+            | Object::Namespace(_)
+            | Object::Base(_) => {
                 return Err(NtStatus::OBJECT_TYPE_MISMATCH);
             }
             Object::File(f) => return write_file(f, append_only, &self.locks, data, byte_offset),
@@ -1730,8 +1773,11 @@ impl Target {
         match &self.object {
             Object::File(f) if f.is_dir => Err(NtStatus::INVALID_DEVICE_REQUEST),
             Object::File(f) if f.pipe.is_some() => crate::pipes::flush(f),
+            // Inferred.
+            Object::File(f) if f.mailslot.is_some() => Err(NtStatus::INVALID_DEVICE_REQUEST),
+            Object::File(f) if f.serial.is_some() => crate::serial::flush(f),
             Object::File(f) => f.file.sync_data().map_err(|e| io_status(&e)),
-            Object::NamedPipeRoot => Err(NtStatus::INVALID_DEVICE_REQUEST),
+            Object::NamedPipeRoot(_) => Err(NtStatus::INVALID_DEVICE_REQUEST),
             Object::StdStream(StdStream::Stdout | StdStream::Stderr) => self
                 .writer
                 .as_ref()
@@ -1740,7 +1786,7 @@ impl Target {
                 .unwrap_or_else(|p| p.into_inner())
                 .flush()
                 .map_err(|e| io_status(&e)),
-            Object::StdStream(StdStream::Stdin) | Object::NullDevice => Ok(()),
+            Object::StdStream(StdStream::Stdin) | Object::NullDevice(_) => Ok(()),
             // `handles-flush-in 1 0`, `handles-flush-out 0 6` (D651 item 3).
             Object::Console(ConsoleHandle { output: false, console: Some(_), .. }) => Ok(()),
             Object::Console(_) => Err(NtStatus::INVALID_HANDLE),
@@ -1759,7 +1805,8 @@ impl Target {
             | Object::Job(_)
             | Object::GpuShared(_)
             | Object::KeyedEvent(_)
-            | Object::Namespace(_) => Err(NtStatus::OBJECT_TYPE_MISMATCH),
+            | Object::Namespace(_)
+            | Object::Base(_) => Err(NtStatus::OBJECT_TYPE_MISMATCH),
         }
     }
 
@@ -1769,7 +1816,7 @@ impl Target {
         let value = i64::read_from(data).ok_or(NtStatus::INFO_LENGTH_MISMATCH)?;
         let f = match &self.object {
             // A pipe keeps no position (D282); its sizes are its quotas.
-            Object::File(f) if f.pipe.is_some() => {
+            Object::File(f) if f.pipe.is_some() || f.mailslot.is_some() => {
                 return match class {
                     ic::FILE_POSITION_INFORMATION if value < 0 => Err(NtStatus::INVALID_PARAMETER),
                     ic::FILE_POSITION_INFORMATION => Ok(()),
@@ -1976,6 +2023,9 @@ pub(crate) fn query_information(
     if matches!(class, ic::FILE_PIPE_INFORMATION | ic::FILE_PIPE_LOCAL_INFORMATION | ic::FILE_PIPE_REMOTE_INFORMATION) {
         return crate::pipes::query_class(b, h, class, length, buffer).map(|v| (NtStatus::SUCCESS, v));
     }
+    if class == ic::FILE_MAILSLOT_QUERY_INFORMATION {
+        return crate::base::mailslot::query(b, h, length, buffer).map(|v| (NtStatus::SUCCESS, v));
+    }
     // A pipe end answers the set-only FileLinkInformation with
     // STATUS_INVALID_INFO_CLASS (observed, D282's "internal" line).
     if class == ic::FILE_LINK_INFORMATION
@@ -1997,7 +2047,7 @@ pub(crate) fn query_information(
         Object::File(f) if f.pipe.is_some() => return crate::pipes::query_end(f, class, granted, length),
         Object::File(f) => f.clone(),
         Object::StdStream(s) => return std_query(b, *s, class, granted),
-        Object::NullDevice | Object::NamedPipeRoot | Object::Socket(_) => return device_query(class, granted),
+        Object::NullDevice(_) | Object::NamedPipeRoot(_) | Object::Socket(_) => return device_query(class, granted),
         Object::CngDevice(d) => return cng_query(class, granted, d.mode),
         Object::Console(_) => return console_query(class, granted),
         Object::Process
@@ -2012,26 +2062,37 @@ pub(crate) fn query_information(
         | Object::Job(_)
         | Object::GpuShared(_)
         | Object::KeyedEvent(_)
-        | Object::Namespace(_) => {
+        | Object::Namespace(_)
+        | Object::Base(_) => {
             return Err(NtStatus::OBJECT_TYPE_MISMATCH);
         }
     };
     let m = Stat::from(&f.file.metadata().map_err(|e| io_status(&e))?);
     // A symlink reparse point opened itself (D833).
-    let m = if m.is_symlink() { m.as_link(f.is_dir) } else { m };
+    let m = match m.is_symlink() {
+        true => m.as_link(
+            f.is_dir,
+            crate::reparse::link_of(&f).map_or(nt_types::file::reparse::TAG_SYMLINK, |l| l.kind.tag()),
+        ),
+        false => m,
+    };
     let sparse = m.is_file() && !m.is_reparse() && sys::fs::is_sparse(std::os::fd::AsFd::as_fd(&f.file));
     let pending = f.share.as_ref().is_some_and(|r| r.pending());
     let id = file_id(&b.ids, &m);
     if matches!(class, ic::FILE_INTERNAL_INFORMATION | ic::FILE_ALL_INFORMATION | ic::FILE_ID_INFORMATION) {
         b.ids.lock().unwrap_or_else(|p| p.into_inner()).seen(&m, &Arc::new(f.nt_path()), None);
     }
-    let name = utf16_bytes(&volume_path(&f.nt_path()));
+    let name = match &f.mailslot {
+        Some(m) => m.name.iter().flat_map(|u| u.to_le_bytes()).collect(),
+        None => utf16_bytes(&volume_path(&f.nt_path())),
+    };
     let mode = f.mode;
     let fixed: Vec<u8> = match class {
         ic::FILE_BASIC_INFORMATION => to_bytes(&basic(&m, sparse)),
         ic::FILE_STANDARD_INFORMATION => to_bytes(&standard(&m, pending, sparse)),
         ic::FILE_INTERNAL_INFORMATION => id.to_le_bytes().to_vec(),
-        ic::FILE_EA_INFORMATION | ic::FILE_ALIGNMENT_INFORMATION => vec![0; 4],
+        ic::FILE_EA_INFORMATION => crate::base::ea::size(&f).to_le_bytes().to_vec(),
+        ic::FILE_ALIGNMENT_INFORMATION => vec![0; 4],
         ic::FILE_ACCESS_INFORMATION => granted.to_le_bytes().to_vec(),
         ic::FILE_POSITION_INFORMATION => f.position().to_le_bytes().to_vec(),
         ic::FILE_MODE_INFORMATION => mode.to_le_bytes().to_vec(),
@@ -2039,10 +2100,10 @@ pub(crate) fn query_information(
             f.completion_modes.load(Ordering::Relaxed).to_le_bytes().to_vec()
         }
         ic::FILE_NETWORK_OPEN_INFORMATION => to_bytes(&network_open(&m, sparse)),
-        ic::FILE_ATTRIBUTE_TAG_INFORMATION => {
-            let reparse_tag = if m.is_reparse() { nt_types::file::reparse::TAG_SYMLINK } else { 0 };
-            to_bytes(&FileAttributeTagInformation { file_attributes: attributes(&m, sparse), reparse_tag })
-        }
+        ic::FILE_ATTRIBUTE_TAG_INFORMATION => to_bytes(&FileAttributeTagInformation {
+            file_attributes: attributes(&m, sparse),
+            reparse_tag: m.reparse_tag(),
+        }),
         ic::FILE_ID_INFORMATION => to_bytes(&FileIdInformation {
             volume_serial_number: VOLUME_SERIAL as u64,
             file_id: u128::from(id).to_le_bytes(),
@@ -2056,6 +2117,7 @@ pub(crate) fn query_information(
                 basic_information: basic(&m, sparse),
                 standard_information: standard(&m, pending, sparse),
                 internal_information: id,
+                ea_information: crate::base::ea::size(&f),
                 access_information: granted,
                 position_information: f.position() as i64,
                 mode_information: mode,
@@ -2123,8 +2185,8 @@ pub(crate) fn cancel_io(
             return Ok(NtReply::io(NtStatus::SUCCESS, 0, io_status));
         }
         Object::StdStream(_)
-        | Object::NullDevice
-        | Object::NamedPipeRoot
+        | Object::NullDevice(_)
+        | Object::NamedPipeRoot(_)
         | Object::CngDevice(_)
         | Object::Socket(_) => {
             return Err(NtStatus::NOT_FOUND);
@@ -2141,7 +2203,8 @@ pub(crate) fn cancel_io(
         | Object::Job(_)
         | Object::GpuShared(_)
         | Object::KeyedEvent(_)
-        | Object::Namespace(_) => {
+        | Object::Namespace(_)
+        | Object::Base(_) => {
             return Err(NtStatus::OBJECT_TYPE_MISMATCH);
         }
     };
@@ -2196,8 +2259,8 @@ pub(crate) fn cancel_io_thread(
             return Ok(NtReply::io(NtStatus::SUCCESS, 0, io_status));
         }
         Object::StdStream(_)
-        | Object::NullDevice
-        | Object::NamedPipeRoot
+        | Object::NullDevice(_)
+        | Object::NamedPipeRoot(_)
         | Object::CngDevice(_)
         | Object::Socket(_) => {
             return Ok(NtReply::io(NtStatus::SUCCESS, 0, io_status));
@@ -2214,7 +2277,8 @@ pub(crate) fn cancel_io_thread(
         | Object::Job(_)
         | Object::GpuShared(_)
         | Object::KeyedEvent(_)
-        | Object::Namespace(_) => {
+        | Object::Namespace(_)
+        | Object::Base(_) => {
             return Err(NtStatus::OBJECT_TYPE_MISMATCH);
         }
     };
@@ -2337,11 +2401,14 @@ pub(crate) fn set_information(
             }
             Object::File(_)
             | Object::StdStream(_)
-            | Object::NullDevice
-            | Object::NamedPipeRoot
+            | Object::NullDevice(_)
+            | Object::NamedPipeRoot(_)
             | Object::CngDevice(_) => Err(NtStatus::INVALID_PARAMETER),
             _ => Err(NtStatus::OBJECT_TYPE_MISMATCH),
         };
+    }
+    if class == ic::FILE_MAILSLOT_SET_INFORMATION {
+        return crate::base::mailslot::set(b, h, data);
     }
     let min = match class {
         ic::FILE_BASIC_INFORMATION => FileBasicInformation::SIZE,
@@ -2393,8 +2460,8 @@ pub(crate) fn set_information(
     };
     let need = |right: u32| if granted & right != 0 { Ok(()) } else { Err(NtStatus::ACCESS_DENIED) };
     // A pipe end takes its completion settings; times, names and
-    // dispositions are not implemented for it (D282).
-    if f.pipe.is_some()
+    // dispositions are not implemented for it (D282), nor for a mailslot's.
+    if (f.pipe.is_some() || f.mailslot.is_some())
         && !matches!(class, ic::FILE_COMPLETION_INFORMATION | ic::FILE_IO_COMPLETION_NOTIFICATION_INFORMATION)
     {
         return Err(NtStatus::NOT_IMPLEMENTED);
@@ -2537,7 +2604,7 @@ pub(crate) fn dispose(f: &FileObject, flags: u32) -> Result<(), NtStatus> {
 /// name with no separator stays in `f`'s directory; otherwise it is
 /// relative to `root`, or an absolute NT path. Another drive is
 /// `STATUS_NOT_SAME_DEVICE`.
-fn target_path(b: &NtLayer, f: &Arc<FileObject>, root: Handle, name: &str) -> Result<NtPath, NtStatus> {
+fn target_path(b: &mut NtLayer, f: &Arc<FileObject>, root: Handle, name: &str) -> Result<NtPath, NtStatus> {
     let from = f.nt_path();
     let target = if root != Handle::NULL {
         let base = match &b.handles.get(root)?.object {
@@ -2559,7 +2626,7 @@ fn target_path(b: &NtLayer, f: &Arc<FileObject>, root: Handle, name: &str) -> Re
             _ => return Err(NtStatus::ACCESS_DENIED),
         }
     } else {
-        vfs::normalize_absolute(name)?
+        b.normalize_name(name)?
     };
     match (&from, &target) {
         (NtPath::File { root: a, .. }, NtPath::File { root: c, .. }) if a == c => Ok(target),
@@ -2673,10 +2740,12 @@ pub(crate) fn query_volume(
     let object = e.object.clone();
     let device_type = match &object {
         Object::File(f) if f.pipe.is_some() => device::NAMED_PIPE,
+        Object::File(f) if f.mailslot.is_some() => device::MAILSLOT,
+        Object::File(f) if f.serial.is_some() => device::SERIAL_PORT,
         Object::File(_) => device::DISK,
         Object::StdStream(s) => std_device(b, *s),
-        Object::NullDevice => device::NULL,
-        Object::NamedPipeRoot => device::NAMED_PIPE,
+        Object::NullDevice(_) => device::NULL,
+        Object::NamedPipeRoot(_) => device::NAMED_PIPE,
         Object::CngDevice(_) => device::CRYPT_PROVIDER,
         // GetFileType gives FILE_TYPE_PIPE (D749 item 1, inferred).
         Object::Socket(_) => device::NAMED_PIPE,
@@ -2693,7 +2762,8 @@ pub(crate) fn query_volume(
         | Object::Job(_)
         | Object::GpuShared(_)
         | Object::KeyedEvent(_)
-        | Object::Namespace(_) => {
+        | Object::Namespace(_)
+        | Object::Base(_) => {
             return Err(NtStatus::OBJECT_TYPE_MISMATCH);
         }
     };
@@ -2714,13 +2784,26 @@ pub(crate) fn query_volume(
     if matches!(object, Object::CngDevice(_)) {
         return Err(NtStatus::INVALID_INFO_CLASS);
     }
-    if !matches!(&object, Object::File(f) if f.pipe.is_none()) {
+    if !matches!(&object, Object::File(f) if f.pipe.is_none() && f.mailslot.is_none() && f.serial.is_none()) {
         return Err(NtStatus::INVALID_DEVICE_REQUEST);
     }
     let (total, free) = (VOLUME_BYTES / CLUSTER, VOLUME_FREE_BYTES / CLUSTER);
     let v = match class {
         fs_class::VOLUME => {
-            to_bytes(&FileFsVolumeInformation { volume_serial_number: VOLUME_SERIAL, ..Default::default() })
+            // The label (D1304). A caller with room for the C structure's 24
+            // bytes only has no use for one, and the registry stays shut.
+            let root = match &object {
+                Object::File(f) if length > 24 => f.nt_path().root(),
+                _ => None,
+            };
+            let label = root.map(|r| crate::base::volumes::label(b, r)).unwrap_or_default();
+            let label: Vec<u8> = label.iter().flat_map(|u| u.to_le_bytes()).collect();
+            let fixed = FileFsVolumeInformation {
+                volume_serial_number: VOLUME_SERIAL,
+                volume_label_length: label.len() as u32,
+                ..Default::default()
+            };
+            return Ok(with_name(&fixed, &label, length));
         }
         fs_class::SIZE => to_bytes(&FileFsSizeInformation {
             total_allocation_units: total as i64,
@@ -2787,7 +2870,7 @@ fn dir_entry(class: u32, e: &DirEntry, id: u64, name: &[u8], full: u32) -> Vec<u
         };
         let id = id as i64;
         // EaSize holds a reparse point's tag (`WIN32_FIND_DATA.dwReserved0`, D833).
-        let ea_size = if e.meta.is_reparse() { nt_types::file::reparse::TAG_SYMLINK } else { 0 };
+        let ea_size = e.meta.reparse_tag();
         match class {
             ic::FILE_DIRECTORY_INFORMATION => to_bytes(&dir),
             ic::FILE_FULL_DIRECTORY_INFORMATION => to_bytes(&FileFullDirInformation { dir, ea_size }),

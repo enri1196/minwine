@@ -384,6 +384,107 @@ fn a_named_pipe_listen_and_message_reads_complete_on_the_reactor() {
     p.until("retirement", || p.idle());
 }
 
+/// The oldest read gets what comes first (inferred for Windows: Learn says it
+/// of no pipe), also past one that is cancelled in the middle, and a later
+/// call does not take what an older one waits for.
+#[test]
+fn the_pending_reads_of_a_pipe_end_complete_in_their_order() {
+    if !ring_available() {
+        return;
+    }
+    let p = P::new("order");
+    let duplex = acc::GENERIC_READ | acc::GENERIC_WRITE | acc::SYNCHRONIZE;
+    let (s, srv) = p.pipe_server(Handle::NULL, r"\??\pipe\order", duplex, 1);
+    assert_eq!(s, NtStatus::SUCCESS);
+    let (s, cl) = p.pipe_open(Handle::NULL, r"\??\pipe\order", duplex);
+    assert_eq!(s, NtStatus::SUCCESS);
+    for round in 0..50 {
+        let e: Vec<Handle> = (0..6).map(|_| p.event()).collect();
+        for i in 0..5 {
+            assert_eq!(p.io(Sysno::NtReadFile, srv, e[i as usize], i, 8, 0), NtStatus::PENDING);
+        }
+        // The first, which polls, and one behind it.
+        for i in [0, 2] {
+            assert_eq!(p.cancel(srv, iosb(i)), NtStatus::SUCCESS);
+        }
+        // All messages at once, and a read that comes just then.
+        for i in [1u64, 3, 4, 5] {
+            p.mem.write(buf(100 + i), &[b'0' + i as u8]).unwrap();
+            let s = p.io(Sysno::NtWriteFile, cl, Handle::NULL, 100 + i, 1, 0);
+            assert!(!s.is_error(), "{s:?}");
+        }
+        let last = p.io(Sysno::NtReadFile, srv, e[5], 5, 8, 0);
+        assert!(!last.is_error(), "{last:?}");
+        for (i, &e) in e.iter().enumerate() {
+            assert_eq!(p.wait(e), NtStatus::SUCCESS);
+            assert_eq!(p.call(Sysno::NtClose, &[e.0]), NtStatus::SUCCESS);
+            let i = i as u64;
+            if matches!(i, 0 | 2) {
+                assert_eq!(p.iosb(i).0, NtStatus::CANCELLED, "{round}: {i}");
+            } else {
+                assert_eq!(p.iosb(i), (NtStatus::SUCCESS, 1), "{round}: {i}");
+                assert_eq!(p.mem.read_vec(buf(i), 1).unwrap(), [b'0' + i as u8], "{round}: {i}");
+            }
+        }
+        p.until("retirement", || p.idle());
+    }
+    // What ends the pipe ends them all.
+    let e: Vec<Handle> = (0..3).map(|_| p.event()).collect();
+    for i in 0..3 {
+        assert_eq!(p.io(Sysno::NtReadFile, srv, e[i as usize], i, 8, 0), NtStatus::PENDING);
+    }
+    assert_eq!(p.call(Sysno::NtClose, &[cl.0]), NtStatus::SUCCESS);
+    for i in 0..3 {
+        assert_eq!(p.wait(e[i as usize]), NtStatus::SUCCESS);
+        assert_eq!(p.iosb(i).0, NtStatus::PIPE_BROKEN);
+    }
+    p.until("retirement", || p.idle());
+}
+
+#[test]
+fn a_mailslot_read_ends_with_a_message_its_time_or_a_cancel() {
+    if !ring_available() {
+        return;
+    }
+    let p = P::new("mailslot");
+    p.gw.with_nt_layer(|nt| nt.set_try_cached_reads(true));
+    let name = r"\??\mailslot\reactor";
+    // 200 ms.
+    p.mem.write_u64(PIPE_TIMEOUT, (-2_000_000i64) as u64).unwrap();
+    p.set_oa(Handle::NULL, name);
+    let read = (acc::GENERIC_READ | acc::SYNCHRONIZE) as u64;
+    let a = [OUT, read, OA, iosb(N - 1), 0, 0, 0, PIPE_TIMEOUT];
+    assert_eq!(p.call(Sysno::NtCreateMailslotFile, &a), NtStatus::SUCCESS);
+    let srv = Handle(p.mem.read_u64(OUT).unwrap());
+    let (s, cl) = p.pipe_open(Handle::NULL, name, acc::GENERIC_WRITE | acc::SYNCHRONIZE);
+    assert_eq!(s, NtStatus::SUCCESS);
+    // Two wait: the message goes to the first, the other's time ends.
+    let start = std::time::Instant::now();
+    let (e1, e2) = (p.event(), p.event());
+    // One without an offset, which a mailslot does not need.
+    let read = [srv.0, e1.0, 0, 0, iosb(1), buf(1), 16, 0, 0];
+    assert_eq!(p.call(Sysno::NtReadFile, &read), NtStatus::PENDING);
+    assert_eq!(p.io(Sysno::NtReadFile, srv, e2, 2, 16, 0), NtStatus::PENDING);
+    p.mem.write(buf(3), b"hello").unwrap();
+    assert_eq!(p.io(Sysno::NtWriteFile, cl, p.event(), 3, 5, 0), NtStatus::SUCCESS);
+    assert_eq!((p.wait(e1), p.wait(e2)), (NtStatus::SUCCESS, NtStatus::SUCCESS));
+    assert!(start.elapsed() >= Duration::from_millis(200));
+    assert_eq!((p.iosb(1), p.iosb(2).0), ((NtStatus::SUCCESS, 5), NtStatus::IO_TIMEOUT));
+    // A cancel comes before the time.
+    let e4 = p.event();
+    assert_eq!(p.io(Sysno::NtReadFile, srv, e4, 4, 16, 0), NtStatus::PENDING);
+    assert_eq!(p.cancel(srv, 0), NtStatus::SUCCESS);
+    assert_eq!(p.wait(e4), NtStatus::SUCCESS);
+    assert_eq!(p.iosb(4).0, NtStatus::CANCELLED);
+    // So does the last close.
+    let e5 = p.event();
+    assert_eq!(p.io(Sysno::NtReadFile, srv, e5, 5, 16, 0), NtStatus::PENDING);
+    assert_eq!(p.call(Sysno::NtClose, &[srv.0]), NtStatus::SUCCESS);
+    assert_eq!(p.wait(e5), NtStatus::SUCCESS);
+    assert_eq!(p.iosb(5).0, NtStatus::CANCELLED);
+    p.until("retirement", || p.idle());
+}
+
 /// Read `n` bytes from `h` with overlapped reads into request slot 9000's
 /// buffer region, as a guest reader would.
 fn drain_reads(p: &P, h: Handle, n: usize, mut after: impl FnMut(usize)) -> Vec<u8> {
@@ -1835,3 +1936,4 @@ fn a_posted_job_runs_on_the_reactor_thread() {
 
 mod http;
 mod rounds;
+mod serial;

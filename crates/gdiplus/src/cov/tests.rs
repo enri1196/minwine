@@ -317,3 +317,40 @@ fn offsets_move_edges_outward_and_inward() {
     assert_eq!(offset(&p, -1.0), None);
     assert_eq!(offset(&p, -2.0), None);
 }
+
+#[test]
+fn far_shapes_are_cut_off_outside_their_limit() {
+    // zeno took more than a minute over some of these, and its arithmetic
+    // overflowed (D1356).
+    let limit = Rect::new(0, 0, 40, 30);
+    let far = f64::from(i32::MIN);
+    let c = line((5.0, -10.0), (5.0, far), 1.0, true, Rect::new(0, -40, 40, 30));
+    assert_eq!((c.get(5, -20), c.get(4, -20), c.get(6, -20)), (255, 0, 0));
+    // Against the sampled reference: as near as zeno comes with any edge of
+    // some hundred pixels.
+    for (dx, dy) in [(1.0, 1.0), (3.0, -1.0), (-2.0, 7.0), (-40.0, -3.0)] {
+        let (p1, p2) = ((20.0 - dx * 5e7, 15.0 - dy * 5e7), (20.0 + dx * 5e7, 15.0 + dy * 5e7));
+        let c = line(p1, p2, 3.0, true, limit);
+        let quad = quad(p1, p2, 1.5, 0.0).unwrap();
+        for y in 0..30 {
+            for x in 0..40 {
+                let (want, got) = (sampled(&quad, x, y), i32::from(c.get(x, y)));
+                assert!((got - want).abs() <= 32, "{dx},{dy} pixel {x},{y}: {got} vs {want}");
+            }
+        }
+    }
+    // An ellipse around the limit covers it, and its far edge is a line.
+    let c = ellipse((-1e9, -1e9, 2e9, 2e9), &Matrix::IDENTITY, true, limit);
+    assert!(c.area == limit && c.alpha.iter().all(|&a| a == 255));
+    let c = ellipse((-2e9, -1e9, 2e9 + 10.0, 2e9), &Matrix::IDENTITY, true, limit);
+    assert_eq!((c.get(8, 15), c.get(12, 15)), (255, 0));
+    // The hole of a rotated frame stays a hole.
+    let r = Matrix { m11: 0.6, m12: 0.8, m21: -0.8, m22: 0.6, dx: 0.0, dy: 0.0 };
+    assert_eq!(total(&frame((-1e9, -1e9, 2e9, 2e9), Width::Device(5.0), &r, true, limit)), 0);
+    // Numbers past any use end too.
+    for v in [1e30, -1e30, 3e38] {
+        line((0.0, 0.0), (v, 7.0), 1.0, true, limit);
+        line((v, v), (-v, 3.0), v.abs(), false, limit);
+        ellipse((-v.abs(), 0.0, 2.0 * v.abs(), 9.0), &r, true, limit);
+    }
+}

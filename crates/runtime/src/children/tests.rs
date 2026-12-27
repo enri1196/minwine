@@ -96,7 +96,7 @@ fn sample(fd_count: u32) -> Bootstrap {
                 access: 0x0012_0089,
                 inherit: true,
                 protect: false,
-                object: Inherited::NullDevice,
+                object: Inherited::NullDevice { file: 7 },
             },
             HandleRecord {
                 value: 32,
@@ -167,12 +167,40 @@ fn sample(fd_count: u32) -> Bootstrap {
                 access: 0x0010_0001,
                 inherit: true,
                 protect: false,
-                object: Inherited::CngDevice { mode: 0x20 },
+                object: Inherited::CngDevice { file: 9, mode: 0x20 },
+            },
+            // A token and an object directory (D1301), as nt-layer's bytes.
+            HandleRecord {
+                value: 0x3F8,
+                access: 8,
+                inherit: true,
+                protect: false,
+                object: Inherited::Packed {
+                    object: 1,
+                    kind: nt_layer::inherit::kind::TOKEN,
+                    id: None,
+                    fds: vec![],
+                    data: vec![1, 2, 3],
+                },
+            },
+            HandleRecord {
+                value: 0x3FC,
+                access: 0xF_000F,
+                inherit: true,
+                protect: false,
+                object: Inherited::Packed {
+                    object: 2,
+                    kind: nt_layer::inherit::kind::DIRECTORY,
+                    id: Some(ObjId { slot: 5, generation: 6 }),
+                    fds: vec![],
+                    data: vec![],
+                },
             },
         ],
         console: None,
         runtime_data: None,
         host: Default::default(),
+        debugger: None,
     }
 }
 
@@ -256,6 +284,33 @@ fn a_runtime_data_section_round_trips_and_is_checked() {
                 assert_ne!(d, b, "byte {i} ^ {x:#x} decoded to the original");
             }
         }
+    }
+}
+
+#[test]
+fn a_debug_section_round_trips_and_is_checked() {
+    // D1326: the optional section 13, after every other one.
+    let mut b = sample(6);
+    b.runtime_data = Some(vec![1]);
+    b.debugger = Some(DebuggerPlace { pid: 8, host_pid: 0x1234, nonce: 0xFEDC_BA98_7654_3210 });
+    let good = encode(&b);
+    assert_eq!(decode(&good, 6).unwrap(), b);
+    let (sec, t) = {
+        let s = sections(&good);
+        (s.last().unwrap().0, s.last().unwrap().1)
+    };
+    assert_eq!(t, tag::DEBUG);
+    let patch = |at: usize, v: &[u8]| {
+        let mut m = good.clone();
+        m[at..at + v.len()].copy_from_slice(v);
+        decode(&m, 6)
+    };
+    // No debugger has the process id 0, here or on the host.
+    assert_eq!(malformed(patch(sec + 8, &[0; 4])), "bad debugger");
+    assert_eq!(malformed(patch(sec + 12, &[0; 4])), "bad debugger");
+    assert_eq!(malformed(patch(sec + 2, &[0; 2])), "a known section without its critical flag");
+    for n in 0..good.len() {
+        assert!(decode(&good[..n], 6).is_err(), "a prefix of {n} bytes");
     }
 }
 
@@ -453,8 +508,13 @@ fn inconsistent_bootstraps_are_refused() {
         "an asynchronous file carries exactly one event"
     );
     // The importer is the one that checks ObjIds against the arena.
-    assert!(with(|b| b.handles[5].object = Inherited::NullDevice).is_ok());
-    assert_eq!(e(|b| b.handles[5].object = Inherited::CngDevice { mode: 0x40 }), "unknown CNG device options");
+    assert!(with(|b| b.handles[5].object = Inherited::NullDevice { file: 7 }).is_ok());
+    assert_eq!(e(|b| b.handles[5].object = Inherited::CngDevice { file: 9, mode: 0x40 }), "unknown CNG device options");
+    let many = |b: &mut Bootstrap| {
+        let Inherited::Packed { fds, .. } = &mut b.handles.last_mut().unwrap().object else { panic!() };
+        *fds = vec![2, 3, 4];
+    };
+    assert_eq!(e(many), "too many descriptors of one object");
 }
 
 fn path_with(c: &str) -> NtPath {
@@ -491,7 +551,9 @@ fn header_versions_and_sections_are_checked() {
     assert_eq!(malformed(patch(8, &5u16.to_le_bytes())), "unsupported metadata version");
     assert_eq!(malformed(patch(8, &6u16.to_le_bytes())), "unsupported metadata version");
     assert_eq!(malformed(patch(8, &7u16.to_le_bytes())), "unsupported metadata version");
+    assert_eq!(malformed(patch(8, &8u16.to_le_bytes())), "unsupported metadata version");
     assert_eq!(malformed(patch(8, &9u16.to_le_bytes())), "unsupported metadata version");
+    assert_eq!(malformed(patch(8, &11u16.to_le_bytes())), "unsupported metadata version");
     assert_eq!(malformed(patch(16, &1u64.to_le_bytes())), "length does not match");
     let secs = sections(&good);
     assert_eq!(secs.len(), 9);

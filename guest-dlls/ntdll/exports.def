@@ -10,7 +10,13 @@
 ; is a third: the runtime resumes a guest's raw `syscall` there (D953).
 ; minwine_call_tls_callback is a fourth: the runtime calls a TLS callback
 ; with DLL_THREAD_ATTACH through it, under a handler that ends the callback
-; on an exception it does not handle (D981). Each `ZwX = NtX` line is also
+; on an exception it does not handle (D981). minwine_dll_notification is a
+; fifth: the runtime tells it of each DLL loaded and unloaded, for
+; LdrRegisterDllNotification (D1277). minwine_dll_directories is a sixth:
+; kernelbase's LoadLibraryEx has LdrGetDllPath's directories from it as a
+; list, for a data file (D1277). minwine_dos_devices is a seventh: kernelbase
+; and kernel32 ask it for the DOS device names programs define and the mounted
+; folders (D1304). Each `ZwX = NtX` line is also
 ; a system call export (D1029): guest-build gives both names one 32-byte
 ; stub of Windows' shape, `mov r10, rcx; mov eax, N`, then a jump to the Rust
 ; function NtX, numbered in byte order of the Zw* names (D953's numbers).
@@ -543,6 +549,9 @@ _setjmpex
 longjmp
 minwine_call_init_routine
 minwine_call_tls_callback
+minwine_dll_directories
+minwine_dll_notification
+minwine_dos_devices
 minwine_raw_syscall
 minwine_report_unhandled
 ZwAdjustPrivilegesToken = NtAdjustPrivilegesToken
@@ -796,7 +805,7 @@ MD5Final
 ; assembly (D11, D103): __chkstk is ___chkstk_ms (RAX in, every register
 ; but R10, R11 and the flags kept).
 __chkstk = ___chkstk_ms
-memcmp = memcmp
+memcmp
 memset = memset
 ; D984: the secure wide printf preloader.dll's error reporter calls (the PS
 ; PC SDK packer's error path): a variadic thunk in ptr.rs over message.rs.
@@ -826,3 +835,881 @@ RtlIsNormalizedString
 RtlIdnToAscii
 RtlIdnToNameprepUnicode
 RtlIdnToUnicode
+; P01 (D1271): the C runtime names (crt*.rs). memcpy, memmove and strlen are
+; guest-common's symbols, as memcmp and memset above (D11, D972); the variadic
+; ones are thunks in ptr.rs.
+__isascii
+__iscsym
+__iscsymf
+__toascii
+_atoi64
+_errno
+_i64toa
+_i64toa_s
+_i64tow
+_i64tow_s
+_itoa
+_itoa_s
+_itow
+_itow_s
+_lfind
+_ltoa
+_ltoa_s
+_ltow
+_ltow_s
+_makepath_s
+_memccpy
+_memicmp
+_snprintf
+_snprintf_s
+_snscanf_s
+_snwprintf
+_snwscanf_s
+_splitpath
+_splitpath_s
+_strcmpi
+_stricmp
+_strlwr
+_strlwr_s
+_strnicmp
+_strnset_s
+_strset_s
+_strupr
+_strupr_s
+_swprintf
+_ui64toa
+_ui64toa_s
+_ui64tow
+_ui64tow_s
+_ultoa
+_ultoa_s
+_ultow
+_ultow_s
+_vscprintf
+_vscwprintf
+_vsnprintf
+_vsnprintf_s
+_vsnwprintf
+_vsnwprintf_s
+_vswprintf
+_wcsicmp
+_wcslwr
+_wcslwr_s
+_wcsnicmp
+_wcsnset_s
+_wcsset_s
+_wcstoi64
+_wcstoui64
+_wcsupr
+_wcsupr_s
+_wmakepath_s
+_wsplitpath_s
+_wtoi
+_wtoi64
+_wtol
+atoi
+atol
+bsearch
+bsearch_s
+isalnum
+isalpha
+iscntrl
+isdigit
+isgraph
+islower
+isprint
+ispunct
+isspace
+isupper
+iswalnum
+iswalpha
+iswascii
+iswctype
+iswdigit
+iswgraph
+iswlower
+iswprint
+iswspace
+iswxdigit
+isxdigit
+memchr
+memcpy = memcpy
+memcpy_s
+memmove = memmove
+memmove_s
+qsort
+qsort_s
+sprintf
+sprintf_s
+sscanf
+sscanf_s
+strcat
+strcat_s
+strchr
+strcmp
+strcpy
+strcpy_s
+strcspn
+strlen = strlen
+strncat
+strncat_s
+strncmp
+strncpy
+strncpy_s
+strnlen
+strpbrk
+strrchr
+strspn
+strstr
+strtok_s
+strtol
+strtoul
+swprintf
+swprintf_s
+swscanf_s
+tolower
+toupper
+towlower
+towupper
+vsprintf
+vsprintf_s
+vswprintf_s
+wcscat
+wcscat_s
+wcschr
+wcscmp
+wcscpy
+wcscpy_s
+wcscspn
+wcslen
+wcsncat_s
+wcsncmp
+wcsncpy
+wcsncpy_s
+wcsnlen
+wcspbrk
+wcsrchr
+wcsspn
+wcsstr
+wcstok_s
+wcstol
+wcstombs
+; P03 (D1275): bitmaps, trees, tables, atoms, locks, memory zones, digests
+; and compression. RTL_BITMAP_EX's functions are 64-bit ntdll's only.
+A_SHAFinal
+A_SHAInit
+A_SHAUpdate
+MD4Final
+MD4Init
+MD4Update
+PfxFindPrefix
+PfxInitialize
+PfxInsertPrefix
+PfxRemovePrefix
+RtlAcquireResourceExclusive
+RtlAcquireResourceShared
+RtlAddAtomToAtomTable
+RtlAllocateHandle
+RtlAllocateMemoryBlockLookaside
+RtlAllocateMemoryZone
+RtlAreBitsClear
+RtlAreBitsClearEx
+RtlAreBitsSet
+RtlAvlInsertNodeEx
+RtlAvlRemoveNode
+RtlClearAllBits
+RtlClearAllBitsEx
+RtlClearBit
+RtlClearBitEx
+RtlClearBits
+RtlClearBitsEx
+RtlCompareExchangePointerMapping
+RtlCompressBuffer
+RtlComputeCrc32
+RtlCrc32
+RtlCrc64
+RtlContractHashTable
+RtlConvertExclusiveToShared
+RtlConvertSharedToExclusive
+RtlCopyBitMap
+RtlCreateAtomTable
+RtlCreateHashTable
+RtlCreateHashTableEx
+RtlCreateMemoryBlockLookaside
+RtlCreateMemoryZone
+RtlDecompressBuffer
+RtlDecompressBufferEx
+RtlDecompressFragment
+RtlDelete
+RtlDeleteAtomFromAtomTable
+RtlDeleteElementGenericTable
+RtlDeleteElementGenericTableAvl
+RtlDeleteElementGenericTableAvlEx
+RtlDeleteHashTable
+RtlDeleteNoSplay
+RtlDeleteResource
+RtlDestroyAtomTable
+RtlDestroyHandleTable
+RtlDestroyMemoryBlockLookaside
+RtlDestroyMemoryZone
+RtlDumpResource
+RtlEmptyAtomTable
+RtlEndEnumerationHashTable
+RtlEndStrongEnumerationHashTable
+RtlEndWeakEnumerationHashTable
+RtlEnumerateEntryHashTable
+RtlEnumerateGenericTable
+RtlEnumerateGenericTableAvl
+RtlEnumerateGenericTableLikeADirectory
+RtlEnumerateGenericTableWithoutSplaying
+RtlEnumerateGenericTableWithoutSplayingAvl
+RtlExpandHashTable
+RtlExtendMemoryBlockLookaside
+RtlExtendMemoryZone
+RtlExtractBitMap
+RtlFindClearBits
+RtlFindClearBitsAndSet
+RtlFindClearBitsAndSetEx
+RtlFindClearBitsEx
+RtlFindClearRuns
+RtlFindLastBackwardRunClear
+RtlFindLeastSignificantBit
+RtlFindLongestRunClear
+RtlFindMostSignificantBit
+RtlFindNextForwardRunClear
+RtlFindSetBits
+RtlFindSetBitsAndClear
+RtlFindSetBitsAndClearEx
+RtlFindSetBitsEx
+RtlFreeHandle
+RtlFreeMemoryBlockLookaside
+RtlGetCompressionWorkSpaceSize
+RtlGetElementGenericTable
+RtlGetElementGenericTableAvl
+RtlGetIntegerAtom
+RtlGetNextEntryHashTable
+RtlInitEnumerationHashTable
+RtlInitStrongEnumerationHashTable
+RtlInitWeakEnumerationHashTable
+RtlInitializeBitMap
+RtlInitializeBitMapEx
+RtlInitializeGenericTable
+RtlInitializeGenericTableAvl
+RtlInitializeHandleTable
+RtlInitializeResource
+RtlInsertElementGenericTable
+RtlInsertElementGenericTableAvl
+RtlInsertElementGenericTableFull
+RtlInsertElementGenericTableFullAvl
+RtlInsertEntryHashTable
+RtlInterlockedClearBitRun
+RtlInterlockedSetBitRun
+RtlIsGenericTableEmpty
+RtlIsGenericTableEmptyAvl
+RtlIsValidHandle
+RtlIsValidIndexHandle
+RtlLockMemoryBlockLookaside
+RtlLockMemoryZone
+RtlLookupAtomInAtomTable
+RtlLookupElementGenericTable
+RtlLookupElementGenericTableAvl
+RtlLookupElementGenericTableFull
+RtlLookupElementGenericTableFullAvl
+RtlLookupEntryHashTable
+RtlLookupFirstMatchingElementGenericTableAvl
+RtlNumberGenericTableElements
+RtlNumberGenericTableElementsAvl
+RtlNumberOfClearBits
+RtlNumberOfClearBitsEx
+RtlNumberOfClearBitsInRange
+RtlNumberOfSetBits
+RtlNumberOfSetBitsEx
+RtlNumberOfSetBitsInRange
+RtlNumberOfSetBitsUlongPtr
+RtlPinAtomInAtomTable
+RtlQueryAtomInAtomTable
+RtlQueryPointerMapping
+RtlRandom
+RtlRbInsertNodeEx
+RtlRbRemoveNode
+RtlRealPredecessor
+RtlRealSuccessor
+RtlReleaseResource
+RtlRemoveEntryHashTable
+RtlRemovePointerMapping
+RtlResetMemoryBlockLookaside
+RtlResetMemoryZone
+RtlSetAllBits
+RtlSetAllBitsEx
+RtlSetBit
+RtlSetBitEx
+RtlSetBits
+RtlSetBitsEx
+RtlSplay
+RtlStronglyEnumerateEntryHashTable
+RtlSubtreePredecessor
+RtlSubtreeSuccessor
+RtlTestBit
+RtlTestBitEx
+RtlUdiv128
+RtlUniform
+RtlUnlockMemoryBlockLookaside
+RtlUnlockMemoryZone
+RtlWeaklyEnumerateEntryHashTable
+; P02 (D1273): SIDs, LUIDs and access masks (sid.rs), access control lists
+; (acl.rs), security descriptors (secdesc.rs, objsec.rs), privileges and token
+; checks (token.rs), boundary descriptors (boundary.rs). RtlInitializeSidEx is
+; ptr.rs's thunk.
+RtlLengthSid
+RtlLengthRequiredSid
+RtlValidSid
+RtlEqualSid
+RtlEqualPrefixSid
+RtlCopySid
+RtlCopySidAndAttributesArray
+RtlInitializeSid
+RtlAllocateAndInitializeSid
+RtlAllocateAndInitializeSidEx
+RtlFreeSid
+RtlIdentifierAuthoritySid
+RtlSubAuthoritySid
+RtlSubAuthorityCountSid
+RtlConvertSidToUnicodeString
+RtlLengthSidAsUnicodeString
+RtlCreateServiceSid
+RtlCreateVirtualAccountSid
+RtlSidDominates
+RtlSidEqualLevel
+RtlSidIsHigherLevel
+RtlSidDominatesForTrust
+RtlIsElevatedRid
+RtlSidHashInitialize
+RtlSidHashLookup
+RtlCopyLuid
+RtlEqualLuid
+RtlCopyLuidAndAttributesArray
+RtlMapGenericMask
+RtlAreAllAccessesGranted
+RtlAreAnyAccessesGranted
+RtlInitializeSidEx
+RtlCreateAcl
+RtlValidAcl
+RtlAddAccessAllowedAce
+RtlAddAccessAllowedAceEx
+RtlAddAccessDeniedAce
+RtlAddAccessDeniedAceEx
+RtlAddAuditAccessAce
+RtlAddAuditAccessAceEx
+RtlAddAccessAllowedObjectAce
+RtlAddAccessDeniedObjectAce
+RtlAddAuditAccessObjectAce
+RtlAddCompoundAce
+RtlAddMandatoryAce
+RtlAddAccessFilterAce
+RtlAddResourceAttributeAce
+RtlAddAce
+RtlDeleteAce
+RtlGetAce
+RtlFindAceByType
+RtlFirstFreeAce
+RtlQueryInformationAcl
+RtlSetInformationAcl
+RtlCreateSecurityDescriptor
+RtlSetOwnerSecurityDescriptor
+RtlSetGroupSecurityDescriptor
+RtlSetDaclSecurityDescriptor
+RtlSetSaclSecurityDescriptor
+RtlGetOwnerSecurityDescriptor
+RtlGetGroupSecurityDescriptor
+RtlGetDaclSecurityDescriptor
+RtlGetSaclSecurityDescriptor
+RtlGetControlSecurityDescriptor
+RtlSetControlSecurityDescriptor
+RtlSetAttributesSecurityDescriptor
+RtlGetSecurityDescriptorRMControl
+RtlSetSecurityDescriptorRMControl
+RtlValidSecurityDescriptor
+RtlValidRelativeSecurityDescriptor
+RtlLengthSecurityDescriptor
+RtlMakeSelfRelativeSD
+RtlAbsoluteToSelfRelativeSD
+RtlSelfRelativeToAbsoluteSD
+RtlSelfRelativeToAbsoluteSD2
+RtlCopySecurityDescriptor
+RtlReplaceSidInSd
+RtlAdjustPrivilege
+RtlAcquirePrivilege
+RtlReleasePrivilege
+RtlRemovePrivileges
+RtlImpersonateSelf
+RtlImpersonateSelfEx
+RtlCheckTokenMembershipEx
+RtlCheckTokenMembership
+RtlCheckSandboxedToken
+RtlIsUntrustedObject
+RtlQueryTokenHostIdAsUlong64
+RtlNewSecurityGrantedAccess
+RtlDefaultNpAcl
+RtlTestProtectedAccess
+RtlMapSecurityErrorToNtStatus
+RtlNewSecurityObject
+RtlNewSecurityObjectEx
+RtlNewSecurityObjectWithMultipleInheritance
+RtlNewInstanceSecurityObject
+RtlSetSecurityObjectEx
+RtlSetSecurityObject
+RtlQuerySecurityObject
+RtlDeleteSecurityObject
+RtlConvertToAutoInheritSecurityObject
+RtlCreateAndSetSD
+RtlCreateUserSecurityObject
+RtlCreateBoundaryDescriptor
+RtlAddSIDToBoundaryDescriptor
+RtlAddIntegrityLabelToBoundaryDescriptor
+RtlDeleteBoundaryDescriptor
+; P05 (D1300): the NT calls of the base API (ntbase.rs).
+NtDuplicateToken
+ZwDuplicateToken = NtDuplicateToken
+NtSetInformationToken
+ZwSetInformationToken = NtSetInformationToken
+NtFilterToken
+ZwFilterToken = NtFilterToken
+NtAdjustGroupsToken
+ZwAdjustGroupsToken = NtAdjustGroupsToken
+NtPrivilegeCheck
+ZwPrivilegeCheck = NtPrivilegeCheck
+NtAccessCheckByType
+ZwAccessCheckByType = NtAccessCheckByType
+NtAccessCheckByTypeResultList
+ZwAccessCheckByTypeResultList = NtAccessCheckByTypeResultList
+NtCompareTokens
+ZwCompareTokens = NtCompareTokens
+NtImpersonateAnonymousToken
+ZwImpersonateAnonymousToken = NtImpersonateAnonymousToken
+NtCreateDirectoryObject
+ZwCreateDirectoryObject = NtCreateDirectoryObject
+NtCreateDirectoryObjectEx
+ZwCreateDirectoryObjectEx = NtCreateDirectoryObjectEx
+NtCreateSymbolicLinkObject
+ZwCreateSymbolicLinkObject = NtCreateSymbolicLinkObject
+NtSetInformationSymbolicLink
+ZwSetInformationSymbolicLink = NtSetInformationSymbolicLink
+NtMakeTemporaryObject
+ZwMakeTemporaryObject = NtMakeTemporaryObject
+NtMakePermanentObject
+ZwMakePermanentObject = NtMakePermanentObject
+NtCreatePrivateNamespace
+ZwCreatePrivateNamespace = NtCreatePrivateNamespace
+NtOpenPrivateNamespace
+ZwOpenPrivateNamespace = NtOpenPrivateNamespace
+NtDeletePrivateNamespace
+ZwDeletePrivateNamespace = NtDeletePrivateNamespace
+NtCompareObjects
+ZwCompareObjects = NtCompareObjects
+NtAddAtom
+ZwAddAtom = NtAddAtom
+NtAddAtomEx
+ZwAddAtomEx = NtAddAtomEx
+NtDeleteAtom
+ZwDeleteAtom = NtDeleteAtom
+NtFindAtom
+ZwFindAtom = NtFindAtom
+NtQueryInformationAtom
+ZwQueryInformationAtom = NtQueryInformationAtom
+NtSuspendProcess
+ZwSuspendProcess = NtSuspendProcess
+NtResumeProcess
+ZwResumeProcess = NtResumeProcess
+NtCreateProcessStateChange
+ZwCreateProcessStateChange = NtCreateProcessStateChange
+NtChangeProcessState
+ZwChangeProcessState = NtChangeProcessState
+NtCreateThreadStateChange
+ZwCreateThreadStateChange = NtCreateThreadStateChange
+NtChangeThreadState
+ZwChangeThreadState = NtChangeThreadState
+NtFlushBuffersFileEx
+ZwFlushBuffersFileEx = NtFlushBuffersFileEx
+NtFlushWriteBuffer
+ZwFlushWriteBuffer = NtFlushWriteBuffer
+NtGetCurrentProcessorNumber
+ZwGetCurrentProcessorNumber = NtGetCurrentProcessorNumber
+NtGetCurrentProcessorNumberEx
+ZwGetCurrentProcessorNumberEx = NtGetCurrentProcessorNumberEx
+NtQueryInformationByName
+ZwQueryInformationByName = NtQueryInformationByName
+NtQueryDefaultLocale
+ZwQueryDefaultLocale = NtQueryDefaultLocale
+NtSetDefaultLocale
+ZwSetDefaultLocale = NtSetDefaultLocale
+NtAllocateUuids
+ZwAllocateUuids = NtAllocateUuids
+NtSetUuidSeed
+ZwSetUuidSeed = NtSetUuidSeed
+NtQueryAuxiliaryCounterFrequency
+ZwQueryAuxiliaryCounterFrequency = NtQueryAuxiliaryCounterFrequency
+NtConvertBetweenAuxiliaryCounterAndPerformanceCounter
+ZwConvertBetweenAuxiliaryCounterAndPerformanceCounter = NtConvertBetweenAuxiliaryCounterAndPerformanceCounter
+NtSetSystemInformation
+ZwSetSystemInformation = NtSetSystemInformation
+NtCreateJobSet
+ZwCreateJobSet = NtCreateJobSet
+NtRegisterProtocolAddressInformation
+ZwRegisterProtocolAddressInformation = NtRegisterProtocolAddressInformation
+NtAreMappedFilesTheSame
+ZwAreMappedFilesTheSame = NtAreMappedFilesTheSame
+NtReadVirtualMemoryEx
+ZwReadVirtualMemoryEx = NtReadVirtualMemoryEx
+NtMapViewOfSectionEx
+ZwMapViewOfSectionEx = NtMapViewOfSectionEx
+NtUnmapViewOfSectionEx
+ZwUnmapViewOfSectionEx = NtUnmapViewOfSectionEx
+NtOpenKeyTransacted
+ZwOpenKeyTransacted = NtOpenKeyTransacted
+NtOpenKeyTransactedEx
+ZwOpenKeyTransactedEx = NtOpenKeyTransactedEx
+NtLoadKey2
+ZwLoadKey2 = NtLoadKey2
+NtLoadKey3
+ZwLoadKey3 = NtLoadKey3
+NtUnloadKey2
+ZwUnloadKey2 = NtUnloadKey2
+NtLockRegistryKey
+ZwLockRegistryKey = NtLockRegistryKey
+NtAccessCheckAndAuditAlarm
+ZwAccessCheckAndAuditAlarm = NtAccessCheckAndAuditAlarm
+NtAccessCheckByTypeAndAuditAlarm
+ZwAccessCheckByTypeAndAuditAlarm = NtAccessCheckByTypeAndAuditAlarm
+NtAccessCheckByTypeResultListAndAuditAlarm
+ZwAccessCheckByTypeResultListAndAuditAlarm = NtAccessCheckByTypeResultListAndAuditAlarm
+NtAccessCheckByTypeResultListAndAuditAlarmByHandle
+ZwAccessCheckByTypeResultListAndAuditAlarmByHandle = NtAccessCheckByTypeResultListAndAuditAlarmByHandle
+NtOpenObjectAuditAlarm
+ZwOpenObjectAuditAlarm = NtOpenObjectAuditAlarm
+NtCloseObjectAuditAlarm
+ZwCloseObjectAuditAlarm = NtCloseObjectAuditAlarm
+NtDeleteObjectAuditAlarm
+ZwDeleteObjectAuditAlarm = NtDeleteObjectAuditAlarm
+NtPrivilegeObjectAuditAlarm
+ZwPrivilegeObjectAuditAlarm = NtPrivilegeObjectAuditAlarm
+NtPrivilegedServiceAuditAlarm
+ZwPrivilegedServiceAuditAlarm = NtPrivilegedServiceAuditAlarm
+NtCreateToken
+ZwCreateToken = NtCreateToken
+NtCreateTokenEx
+ZwCreateTokenEx = NtCreateTokenEx
+NtFilterTokenEx
+ZwFilterTokenEx = NtFilterTokenEx
+NtQuerySecurityAttributesToken
+ZwQuerySecurityAttributesToken = NtQuerySecurityAttributesToken
+NtQueryEaFile
+ZwQueryEaFile = NtQueryEaFile
+NtSetEaFile
+ZwSetEaFile = NtSetEaFile
+NtAllocateReserveObject
+ZwAllocateReserveObject = NtAllocateReserveObject
+NtExtendSection
+ZwExtendSection = NtExtendSection
+NtOpenSession
+ZwOpenSession = NtOpenSession
+NtNotifyChangeSession
+ZwNotifyChangeSession = NtNotifyChangeSession
+NtAcquireProcessActivityReference
+ZwAcquireProcessActivityReference = NtAcquireProcessActivityReference
+NtCreateMailslotFile
+ZwCreateMailslotFile = NtCreateMailslotFile
+RtlIpv4AddressToStringA
+RtlIpv4AddressToStringW
+RtlIpv4AddressToStringExA
+RtlIpv4AddressToStringExW
+RtlIpv4StringToAddressA
+RtlIpv4StringToAddressW
+RtlIpv4StringToAddressExA
+RtlIpv4StringToAddressExW
+RtlIpv6AddressToStringA
+RtlIpv6AddressToStringW
+RtlIpv6AddressToStringExA
+RtlIpv6AddressToStringExW
+RtlIpv6StringToAddressA
+RtlIpv6StringToAddressW
+RtlIpv6StringToAddressExA
+RtlIpv6StringToAddressExW
+RtlEthernetAddressToStringA
+RtlEthernetAddressToStringW
+RtlEthernetStringToAddressA
+RtlEthernetStringToAddressW
+RtlUnicodeToOemN
+RtlUpcaseUnicodeToOemN
+RtlUnicodeStringToOemSize
+RtlxUnicodeStringToOemSize
+RtlOemStringToUnicodeSize
+RtlxOemStringToUnicodeSize
+RtlUnicodeStringToOemString
+RtlUpcaseUnicodeStringToOemString
+RtlUnicodeStringToCountedOemString
+RtlUpcaseUnicodeStringToCountedOemString
+RtlOemStringToUnicodeString
+RtlFreeOemString
+RtlInitCodePageTable
+RtlInitNlsTables
+RtlResetRtlTranslations
+RtlCustomCPToUnicodeN
+RtlUnicodeToCustomCPN
+RtlUpcaseUnicodeToCustomCPN
+RtlGUIDFromString
+RtlStringFromGUID
+RtlStringFromGUIDEx
+RtlEqualComputerName
+RtlEqualDomainName
+RtlDnsHostNameToComputerName
+RtlIsNameLegalDOS8Dot3
+RtlGenerate8dot3Name
+RtlIsNameInUnUpcasedExpression
+RtlLocaleNameToLcid
+RtlLcidToLocaleName
+RtlIsValidLocaleName
+RtlGetParentLocaleName
+RtlCultureNameToLCID
+RtlLCIDToCultureName
+RtlConvertLCIDToString
+RtlIsTextUnicode
+RtlFindUnicodeSubstring
+RtlMultiAppendUnicodeStringBuffer
+RtlAppendPathElement
+RtlQueryRegistryValues
+RtlQueryRegistryValuesEx
+RtlCheckRegistryKey
+RtlCreateRegistryKey
+RtlWriteRegistryValue
+RtlDeleteRegistryValue
+RtlQueryRegistryValueWithFallback
+RtlFormatCurrentUserKeyPath
+RtlOpenCurrentUser
+LdrOpenImageFileOptionsKey
+LdrQueryImageFileKeyOption
+LdrQueryImageFileExecutionOptions
+LdrQueryImageFileExecutionOptionsEx
+RtlGetPersistedStateLocation
+RtlGetNtSystemRoot
+RtlGetSearchPath
+RtlGetExePath
+RtlReleasePath
+RtlSetSearchPathMode
+RtlDosSearchPath_U
+LdrGetDllPath
+LdrAddDllDirectory
+LdrRemoveDllDirectory
+LdrSetDefaultDllDirectories
+LdrRegisterDllNotification
+LdrUnregisterDllNotification
+LdrGetProcedureAddressEx
+LdrGetProcedureAddressForCaller
+LdrGetDllHandleByName
+LdrGetDllHandleByMapping
+LdrIsModuleSxsRedirected
+LdrQueryModuleServiceTags
+LdrGetKnownDllSectionHandle
+LdrQueryOptionalDelayLoadedAPI
+LdrFastFailInLoaderCallout
+RtlIsThreadWithinLoaderCallout
+LdrControlFlowGuardEnforced
+LdrSetAppCompatDllRedirectionCallback
+LdrProcessRelocationBlock
+LdrProcessRelocationBlockEx
+LdrVerifyImageMatchesChecksum
+LdrVerifyImageMatchesChecksumEx
+LdrAddLoadAsDataTable
+LdrGetFileNameFromLoadAsDataTable
+LdrRemoveLoadAsDataTable
+ApiSetQueryApiSetPresence
+ApiSetQueryApiSetPresenceEx
+RtlIsApiSetImplemented
+RtlGetFullPathName_UstrEx
+RtlDosSearchPath_Ustr
+RtlDosLongPathNameToNtPathName_U_WithStatus
+RtlDosLongPathNameToRelativeNtPathName_U_WithStatus
+RtlAreLongPathsEnabled
+RtlGetLengthWithoutLastFullDosOrNtPathElement
+RtlGetLengthWithoutTrailingPathSeperators
+RtlNtPathNameToDosPathName
+RtlReplaceSystemDirectoryInPath
+RtlComputePrivatizedDllName_U
+RtlGetImageFileMachines
+RtlIsNonEmptyDirectoryReparsePointAllowed
+RtlAddressInSectionTable
+RtlSetEnvironmentVar
+RtlSetEnvironmentStrings
+RtlCreateEnvironmentEx
+RtlCreateProcessParametersWithTemplate
+RtlRegisterWait
+RtlDeregisterWait
+RtlDeregisterWaitEx
+RtlQueueWorkItem
+RtlSetTimer
+RtlCancelTimer
+RtlSetThreadPoolStartFunc
+TpSetPoolThreadBasePriority
+EtwEventActivityIdControl
+EtwEventWriteEx
+EtwEventWriteFull
+EtwEventWriteString
+EtwGetTraceEnableFlags
+EtwGetTraceEnableLevel
+EtwGetTraceLoggerHandle
+EtwRegisterTraceGuidsW
+EtwTraceMessage
+EtwTraceMessageVa
+EtwUnregisterTraceGuids
+RtlTimeToElapsedTimeFields
+RtlCutoverTimeToSystemTime
+RtlGetSystemTimeAndBias
+RtlGetMultiTimePrecise
+RtlQueryUnbiasedInterruptTime
+RtlQueryTimeZoneInformation
+RtlQueryDynamicTimeZoneInformation
+RtlSetTimeZoneInformation
+RtlSetDynamicTimeZoneInformation
+RtlGetProductInfo
+RtlGetSuiteMask
+RtlIsMultiSessionSku
+RtlIsMultiUsersInSessionSku
+RtlQueryElevationFlags
+RtlGetDeviceFamilyInfoEnum
+RtlConvertDeviceFamilyInfoToString
+RtlRaiseCustomSystemEventTrigger
+RtlGetActiveConsoleId
+RtlGetCurrentServiceSessionId
+RtlGetConsoleSessionForegroundProcessId
+RtlGetSessionProperties
+RtlIsCurrentProcess
+RtlIsCurrentThread
+RtlEncodeRemotePointer
+RtlDecodeRemotePointer
+RtlValidProcessProtection
+RtlSetProxiedProcessId
+RtlSetThreadSubProcessTag
+RtlSetProcessIsCritical
+RtlSetThreadIsCritical
+RtlCheckPortableOperatingSystem
+RtlSetPortableOperatingSystem
+RtlMultipleAllocateHeap
+RtlMultipleFreeHeap
+RtlEnumProcessHeaps
+RtlValidateProcessHeaps
+RtlFlushHeaps
+RtlCompactHeap
+RtlUsageHeap
+RtlZeroHeap
+RtlProtectHeap
+RtlExtendHeap
+RtlGetUserInfoHeap
+RtlSetUserValueHeap
+RtlSetUserFlagsHeap
+RtlCreateTagHeap
+RtlQueryTagHeap
+RtlRegisterSecureMemoryCacheCallback
+RtlDeregisterSecureMemoryCacheCallback
+RtlFlushSecureMemoryCache
+RtlQueryCriticalSectionOwner
+RtlEnableEarlyCriticalSectionEventCreation
+RtlCopyMemoryNonTemporal
+RtlFillMemoryNonTemporal
+RtlLockModuleSection
+RtlUnlockModuleSection
+RtlGetUnloadEventTrace
+RtlGetUnloadEventTraceEx
+RtlActivateActivationContextUnsafeFast
+RtlDeactivateActivationContextUnsafeFast
+RtlAllocateActivationContextStack
+RtlFreeActivationContextStack
+RtlIsActivationContextActive
+RtlQueryInformationActiveActivationContext
+RtlCreateUserStack
+RtlFreeUserStack
+RtlCreateUserProcess
+RtlCreateUserProcessEx
+RtlDosApplyFileIsolationRedirection_Ustr
+RtlAssert
+LdrGetFailureData
+RtlReportSilentProcessExit
+RtlGetTokenNamedObjectPath
+RtlOwnerAcesPresent
+RtlSetImageMitigationPolicy
+RtlQueryImageMitigationPolicy
+RtlLockCurrentThread
+RtlUnlockCurrentThread
+RtlDebugPrintTimes
+RtlGetLocaleFileMappingAddress
+LdrSetImplicitPathOptions
+RtlComputeImportTableHash
+LdrProcessInitializationComplete
+LdrInitShimEngineDynamic
+RtlApplicationVerifierStop
+RtlNtdllName DATA
+RtlOsDeploymentState
+; P18 (D1326): debugging (debug.rs, ntbase/debugobj.rs). minwine_debug_string is
+; private: kernelbase's OutputDebugString reports through it.
+DbgUiConnectToDbg
+DbgUiContinue
+DbgUiConvertStateChangeStructure
+DbgUiConvertStateChangeStructureEx
+DbgUiDebugActiveProcess
+DbgUiGetThreadDebugObject
+DbgUiSetThreadDebugObject
+DbgUiStopDebugging
+DbgUiWaitStateChange
+minwine_debug_string
+NtCreateDebugObject
+ZwCreateDebugObject = NtCreateDebugObject
+NtDebugActiveProcess
+ZwDebugActiveProcess = NtDebugActiveProcess
+NtDebugContinue
+ZwDebugContinue = NtDebugContinue
+NtRemoveProcessDebug
+ZwRemoveProcessDebug = NtRemoveProcessDebug
+NtSetInformationDebugObject
+ZwSetInformationDebugObject = NtSetInformationDebugObject
+NtWaitForDebugEvent
+ZwWaitForDebugEvent = NtWaitForDebugEvent
+DbgPrint
+DbgPrintEx
+DbgPrintReturnControlC
+DbgPrompt
+vDbgPrintEx
+vDbgPrintExWithPrefix
+DbgQueryDebugFilterState = NtQueryDebugFilterState
+DbgSetDebugFilterState = NtSetDebugFilterState
+NtQueryDebugFilterState
+ZwQueryDebugFilterState = NtQueryDebugFilterState
+NtSetDebugFilterState
+ZwSetDebugFilterState = NtSetDebugFilterState
+NtSystemDebugControl
+ZwSystemDebugControl = NtSystemDebugControl
+NtQueryIntervalProfile
+ZwQueryIntervalProfile = NtQueryIntervalProfile
+NtSetIntervalProfile
+ZwSetIntervalProfile = NtSetIntervalProfile
+NtCreateProfile
+ZwCreateProfile = NtCreateProfile
+NtCreateProfileEx
+ZwCreateProfileEx = NtCreateProfileEx
+NtStartProfile
+ZwStartProfile = NtStartProfile
+NtStopProfile
+ZwStopProfile = NtStopProfile
+LdrQueryProcessModuleInformation
+RtlQueryModuleInformation
+RtlCreateQueryDebugBuffer
+RtlDestroyQueryDebugBuffer
+RtlCommitDebugInfo
+RtlDeCommitDebugInfo
+RtlQueryProcessDebugInformation
+RtlSetProcessDebugInformation
+RtlQueryProcessHeapInformation
+RtlQueryProcessLockInformation
+RtlQueryProcessBackTraceInformation
+NtPssCaptureVaSpaceBulk
+ZwPssCaptureVaSpaceBulk = NtPssCaptureVaSpaceBulk
+; P07 (D1304): a volume's label.
+NtSetVolumeInformationFile
+ZwSetVolumeInformationFile = NtSetVolumeInformationFile

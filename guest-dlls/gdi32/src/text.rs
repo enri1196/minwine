@@ -149,12 +149,15 @@ pub extern "system" fn GetTextMetricsW(hdc: SPtr, tm: Ptr) -> u32 {
     call(op::GDI_TEXT, &[t::METRICS, hdc, tm, 0]) as u32
 }
 
-fn extent(hdc: u64, text: u64, count: i32, max: i32, fit: u64, dx: u64, size: u64) -> u32 {
+/// The extent functions, whose text is not `kerned`. Without a place for the
+/// size the last error is 0 (native run 51923981536, D1404).
+#[allow(clippy::too_many_arguments)]
+fn extent(hdc: u64, text: u64, count: i32, max: i32, fit: u64, dx: u64, size: u64, kerned: bool) -> u32 {
     if count < 0 || size == 0 {
-        ptr::set_last_error(87);
+        ptr::set_last_error(if size == 0 { 0 } else { 87 });
         return 0;
     }
-    call(op::GDI_TEXT, &[t::EXTENT, hdc, text, count as u64, s(max), fit, dx, size]) as u32
+    call(op::GDI_TEXT, &[t::EXTENT, hdc, text, count as u64, s(max), fit, dx, size, kerned.into()]) as u32
 }
 
 #[unsafe(no_mangle)]
@@ -162,7 +165,7 @@ pub extern "system" fn GetTextExtentPoint32W(hdc: SPtr, text: Ptr, count: i32, s
     let hdc = nt_types::wide_s(hdc);
     let text = nt_types::wide(text);
     let size = nt_types::wide(size);
-    extent(hdc, text, count, -1, 0, 0, size)
+    extent(hdc, text, count, -1, 0, 0, size, false)
 }
 
 #[unsafe(no_mangle)]
@@ -170,7 +173,7 @@ pub extern "system" fn GetTextExtentPointW(hdc: SPtr, text: Ptr, count: i32, siz
     let hdc = nt_types::wide_s(hdc);
     let text = nt_types::wide(text);
     let size = nt_types::wide(size);
-    extent(hdc, text, count, -1, 0, 0, size)
+    extent(hdc, text, count, -1, 0, 0, size, false)
 }
 
 #[unsafe(no_mangle)]
@@ -188,7 +191,7 @@ pub extern "system" fn GetTextExtentExPointW(
     let fit = nt_types::wide(fit);
     let dx = nt_types::wide(dx);
     let size = nt_types::wide(size);
-    extent(hdc, text, count, if fit != 0 { max } else { -1 }, fit, dx, size)
+    extent(hdc, text, count, if fit != 0 { max } else { -1 }, fit, dx, size, false)
 }
 
 #[unsafe(no_mangle)]
@@ -200,7 +203,7 @@ pub extern "system" fn GetTextExtentPoint32A(hdc: SPtr, text: Ptr, count: i32, s
         ptr::set_last_error(8);
         return 0;
     };
-    extent(hdc, b.addr(), n as i32, -1, 0, 0, size)
+    extent(hdc, b.addr(), n as i32, -1, 0, 0, size, false)
 }
 
 #[unsafe(no_mangle)]
@@ -222,7 +225,7 @@ pub extern "system" fn GetTextExtentExPointA(
         ptr::set_last_error(8);
         return 0;
     };
-    extent(hdc, b.addr(), n as i32, if fit != 0 { max } else { -1 }, fit, dx, size)
+    extent(hdc, b.addr(), n as i32, if fit != 0 { max } else { -1 }, fit, dx, size, false)
 }
 
 #[unsafe(no_mangle)]
@@ -556,17 +559,20 @@ pub extern "system" fn TranslateCharsetInfo(src: Ptr, out: Ptr, flags: u32) -> u
 }
 
 /// `DWORD GetFontLanguageInfo(HDC)`: GCP_DBCS for a font of a double-byte
-/// character set, else 0: GetCharacterPlacement does no reordering, shaping
+/// character set, GCP_USEKERNING for one with kerning pairs (native run
+/// 51923981536, D1404): GetCharacterPlacement does no reordering, shaping
 /// or ligation of its own. GCP_ERROR without a DC (D1200).
 #[unsafe(no_mangle)]
 pub extern "system" fn GetFontLanguageInfo(hdc: SPtr) -> u32 {
     const GCP_DBCS: u32 = 1;
+    const GCP_USEKERNING: u32 = 8;
     const GCP_ERROR: u32 = 0x8000;
     let mut tm = TextMetricA::default();
     if GetTextMetricsA(hdc, GuestPtr::of(&mut tm).arg()) == 0 {
         return GCP_ERROR;
     }
-    if nt_types::charset::is_dbcs(tm.char_set) { GCP_DBCS } else { 0 }
+    let pairs = crate::ext_font::GetKerningPairsW(hdc, 0, 0);
+    (if nt_types::charset::is_dbcs(tm.char_set) { GCP_DBCS } else { 0 }) | (if pairs != 0 { GCP_USEKERNING } else { 0 })
 }
 
 const GCP_JUSTIFY: u32 = 0x1_0000;
@@ -576,8 +582,9 @@ const GCP_MAXEXTENT: u32 = 0x10_0000;
 /// LPGCP_RESULTSW, DWORD flags)`: each unit's advance, caret position and
 /// glyph in the DC's font, in the order of the string: nothing is
 /// reordered or ligated, as GetFontLanguageInfo says. GCP_MAXEXTENT stops
-/// before the unit that would pass `extent`. GCP_JUSTIFY is refused with
-/// ERROR_NOT_SUPPORTED. The value is the width and height (D1200).
+/// before the unit that would pass `extent`. The advances are kerned with or
+/// without GCP_USEKERNING (native run 51923981536, D1404). GCP_JUSTIFY is
+/// refused with ERROR_NOT_SUPPORTED. The value is the width and height (D1200).
 #[unsafe(no_mangle)]
 pub extern "system" fn GetCharacterPlacementW(
     hdc: SPtr,
@@ -603,8 +610,8 @@ pub extern "system" fn GetCharacterPlacementW(
         return 0;
     };
     let mut size = Size::default();
-    if n != 0 && extent(nt_types::wide_s(hdc), text, n as i32, -1, 0, ends.addr(), GuestPtr::of(&mut size).addr()) == 0
-    {
+    let to = GuestPtr::of(&mut size).addr();
+    if n != 0 && extent(nt_types::wide_s(hdc), text, n as i32, -1, 0, ends.addr(), to, true) == 0 {
         return 0;
     }
     let ends = GuestSlice::new(GuestPtr::<i32>::new(ends.addr()), n);
@@ -719,7 +726,13 @@ pub extern "system" fn EnumFontFamiliesA(_hdc: SPtr, face: Ptr, proc: Ptr, lpara
         };
         Some(w)
     };
-    let Some((b, n)) = fonts(wide.as_ref().map_or(0, HeapBlock::addr), None) else {
+    enum_a(wide.as_ref().map_or(0, HeapBlock::addr), None, proc, lparam)
+}
+
+/// Each font of [`fonts`] to `proc`, a FONTENUMPROCA, as EnumFontFamiliesA
+/// says.
+pub(crate) fn enum_a(face: u64, charset: Option<u8>, proc: u64, lparam: u64) -> i32 {
+    let Some((b, n)) = fonts(face, charset) else {
         return 0;
     };
     each_font(&b, n, |rec| {

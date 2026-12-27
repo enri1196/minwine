@@ -4,22 +4,22 @@
 
 use core::sync::atomic::{AtomicU32, Ordering};
 
-use guest_common::ptr::GuestPtr;
-use nt_types::Ptr;
 use nt_types::abi::{NOTIFY_ICON_DATA_A_SIZES, NOTIFY_ICON_DATA_W_SIZES};
 
 use crate::imports as k;
+use crate::ptr::GuestPtr;
 
 const ERROR_NOT_SUPPORTED: u32 = 50;
 const ERROR_INVALID_PARAMETER: u32 = 87;
 /// `NIM_SETVERSION`, the last message.
 const LAST_MESSAGE: u32 = 4;
 
-/// FALSE for message `message` about the `NOTIFYICONDATA` at `data`, whose
-/// `cbSize` is one of `sizes`: ERROR_NOT_SUPPORTED, or ERROR_INVALID_PARAMETER
-/// for a call Windows would not take either (both codes inferred).
-fn refuse(message: u32, data: u64, sizes: &[u32; 4]) -> u32 {
-    if message > LAST_MESSAGE || data == 0 || !sizes.contains(&GuestPtr::<u32>::new(data).read()) {
+/// FALSE for message `message` about a `NOTIFYICONDATA`, of which only the
+/// first field is read, the `cbSize` at `size`, one of `sizes`:
+/// ERROR_NOT_SUPPORTED, or ERROR_INVALID_PARAMETER for a call Windows would
+/// not take either (both codes inferred).
+fn refuse(message: u32, size: GuestPtr<u32>, sizes: &[u32; 4]) -> u32 {
+    if message > LAST_MESSAGE || size.is_null() || !sizes.contains(&size.read()) {
         k::SetLastError(ERROR_INVALID_PARAMETER);
         return 0;
     }
@@ -35,12 +35,12 @@ fn refuse(message: u32, data: u64, sizes: &[u32; 4]) -> u32 {
 
 /// `BOOL Shell_NotifyIconW(DWORD dwMessage, PNOTIFYICONDATAW lpData)`.
 #[unsafe(no_mangle)]
-pub extern "system" fn Shell_NotifyIconW(message: u32, data: Ptr) -> u32 {
-    refuse(message, nt_types::wide(data), &NOTIFY_ICON_DATA_W_SIZES)
+pub extern "system" fn Shell_NotifyIconW(message: u32, data: GuestPtr<u32>) -> u32 {
+    refuse(message, data, &NOTIFY_ICON_DATA_W_SIZES)
 }
 
 /// `BOOL Shell_NotifyIconA(DWORD dwMessage, PNOTIFYICONDATAA lpData)`.
 #[unsafe(no_mangle)]
-pub extern "system" fn Shell_NotifyIconA(message: u32, data: Ptr) -> u32 {
-    refuse(message, nt_types::wide(data), &NOTIFY_ICON_DATA_A_SIZES)
+pub extern "system" fn Shell_NotifyIconA(message: u32, data: GuestPtr<u32>) -> u32 {
+    refuse(message, data, &NOTIFY_ICON_DATA_A_SIZES)
 }

@@ -9,32 +9,31 @@
 //! functions that work without a theme on Windows work here:
 //! DrawThemeParentBackground has the parent paint into the child's DC through
 //! WM_ERASEBKGND and WM_PRINTCLIENT, and the buffered animation gives a
-//! buffer whose final state is drawn at once (no cross-fade is played). The
-//! checks are `controls::theme`'s; DC origins came with D438.
+//! buffer (`buffer.rs`) whose final state is drawn at once (no cross-fade is
+//! played). The checks are `controls::theme`'s; DC origins came with D438, and
+//! the types that say what a pointer or a handle is with D1357.
 #![no_std]
 #![allow(non_snake_case)]
 
-use nt_types::Ptr;
-use nt_types::SPtr;
+mod buffer;
+mod handle;
 mod imports;
+mod ptr;
+mod result;
 
-use controls::theme::{self as th, AnimationArgs, Format, Rect};
-use core::sync::atomic::{AtomicI32, AtomicU32, AtomicU64, Ordering};
+use buffer::{Blend, Buffer, Paint};
+use controls::theme::{self as th, AnimationArgs};
+use core::sync::atomic::{AtomicU32, Ordering};
 use guest_common::field;
-use guest_common::ptr::{self, GuestPtr};
+use guest_common::log::Once;
+use guest_common::message::{LParam, WParam};
+use handle::{HAnimationBuffer, HBitmap, HBrush, HDc, HImageList, HModule, HRgn, HTheme, Hwnd, SavedDc};
 use imports as im;
-use nt_types::abi::{self, BpAnimationParams, BpPaintParams, Point};
+use nt_types::abi::{BpAnimationParams, BpPaintParams, LogFontW, Point, Rect, Size, TextMetricW};
+use ptr::GuestPtr;
+use result::HResult;
 
 guest_common::dll_entry!();
-
-const S_OK: u32 = 0;
-const E_HANDLE: u32 = 0x8007_0006;
-const E_INVALIDARG: u32 = 0x8007_0057;
-const E_POINTER: u32 = 0x8000_4003;
-/// `HRESULT_FROM_WIN32(ERROR_NOT_FOUND)`: no class of the list matches.
-const E_PROP_ID_UNSUPPORTED: u32 = 0x8007_0490;
-/// `HRESULT_FROM_WIN32(ERROR_INVALID_WINDOW_HANDLE)`.
-const E_INVALID_WINDOW: u32 = 0x8007_0578;
 
 const GWL_STYLE: i32 = -16;
 const WS_CHILD: u32 = 0x4000_0000;
@@ -42,25 +41,40 @@ const WM_ERASEBKGND: u32 = 0x0014;
 const WM_PRINTCLIENT: u32 = 0x0318;
 const WM_THEMECHANGED: u32 = 0x031A;
 const PRF_CLIENT: u64 = 0x4;
-const SRCCOPY: u32 = 0x00CC_0020;
 
-// ------------------------------------------------------------ diagnostics
+/// What the log says once.
+static NOTED: Once = Once::new();
+const NOTE_ANIMATION: u64 = 1;
+const NOTE_FULL: u64 = 2;
 
-use guest_common::log::log;
-
-/// Diagnostics already written, one bit each.
-static NOTED: AtomicU32 = AtomicU32::new(0);
-
-fn note_once(bit: u32, parts: &[&[u8]]) {
-    if NOTED.fetch_or(bit, Ordering::Relaxed) & bit == 0 {
-        log(parts);
-    }
+/// The program's `RECT` at `at`, if it gave one.
+fn rect(at: GuestPtr<Rect>) -> Option<th::Rect> {
+    (!at.is_null()).then(|| {
+        let r = at.read();
+        th::Rect { l: r.left, t: r.top, r: r.right, b: r.bottom }
+    })
 }
 
-fn read_rect(at: u64) -> Rect {
-    let r = GuestPtr::<abi::Rect>::new(at).read();
-    Rect { l: r.left, t: r.top, r: r.right, b: r.bottom }
+/// Structures that only a theme's functions take: none is read or written, as
+/// there is no theme (D437).
+pub mod untouched {
+    /// `DTBGOPTS`.
+    #[derive(Debug)]
+    pub struct BackgroundOptions;
+    /// `DTTOPTS`.
+    #[derive(Debug)]
+    pub struct TextOptions;
+    /// `MARGINS`.
+    #[derive(Debug)]
+    pub struct Margins;
+    /// `INTLIST`.
+    #[derive(Debug)]
+    pub struct IntList;
+    /// `PROPERTYORIGIN`.
+    #[derive(Debug)]
+    pub struct PropertyOrigin;
 }
+use untouched::{BackgroundOptions, IntList, Margins, PropertyOrigin, TextOptions};
 
 // ------------------------------------------------------------ themes
 
@@ -68,94 +82,10 @@ fn read_rect(at: u64) -> Rect {
 /// active, so no class matches: NULL with E_PROP_ID_UNSUPPORTED, or
 /// E_POINTER for a NULL list (D437).
 #[unsafe(no_mangle)]
-pub extern "system" fn OpenThemeData(_hwnd: SPtr, list: Ptr) -> u64 {
-    let list = nt_types::wide(list);
-    ptr::set_last_error(if list == 0 { E_POINTER } else { E_PROP_ID_UNSUPPORTED });
-    0
-}
-
-/// `HRESULT CloseThemeData(HTHEME)`: OpenThemeData hands out no theme, so
-/// every handle is E_HANDLE.
-#[unsafe(no_mangle)]
-pub extern "system" fn CloseThemeData(_theme: Ptr) -> u32 {
-    E_HANDLE
-}
-
-/// `HRESULT DrawThemeBackground(HTHEME, HDC, int, int, LPCRECT, LPCRECT)`
-#[unsafe(no_mangle)]
-pub extern "system" fn DrawThemeBackground(_t: Ptr, _dc: SPtr, _part: i32, _state: i32, _r: Ptr, _clip: Ptr) -> u32 {
-    E_HANDLE
-}
-
-/// `HRESULT DrawThemeTextEx(HTHEME, HDC, int, int, LPCWSTR, int, DWORD,
-/// LPRECT, const DTTOPTS *)`
-#[unsafe(no_mangle)]
-pub extern "system" fn DrawThemeTextEx(
-    _t: Ptr,
-    _dc: SPtr,
-    _part: i32,
-    _state: i32,
-    _text: Ptr,
-    _n: i32,
-    _flags: u32,
-    _r: Ptr,
-    _opts: Ptr,
-) -> u32 {
-    E_HANDLE
-}
-
-/// `HRESULT GetThemeBackgroundContentRect(HTHEME, HDC, int, int, LPCRECT,
-/// LPRECT)`: the output is left alone.
-#[unsafe(no_mangle)]
-pub extern "system" fn GetThemeBackgroundContentRect(
-    _t: Ptr,
-    _dc: SPtr,
-    _part: i32,
-    _state: i32,
-    _bounds: Ptr,
-    _out: Ptr,
-) -> u32 {
-    E_HANDLE
-}
-
-/// `HRESULT GetThemeColor(HTHEME, int, int, int, COLORREF *)`
-#[unsafe(no_mangle)]
-pub extern "system" fn GetThemeColor(_t: Ptr, _part: i32, _state: i32, _prop: i32, _out: Ptr) -> u32 {
-    E_HANDLE
-}
-
-/// `HRESULT GetThemeFont(HTHEME, HDC, int, int, int, LOGFONTW *)`
-#[unsafe(no_mangle)]
-pub extern "system" fn GetThemeFont(_t: Ptr, _dc: SPtr, _part: i32, _state: i32, _prop: i32, _out: Ptr) -> u32 {
-    E_HANDLE
-}
-
-/// `HRESULT GetThemePartSize(HTHEME, HDC, int, int, LPCRECT, THEMESIZE,
-/// SIZE *)`
-#[unsafe(no_mangle)]
-pub extern "system" fn GetThemePartSize(
-    _t: Ptr,
-    _dc: SPtr,
-    _part: i32,
-    _state: i32,
-    _r: Ptr,
-    _size: u32,
-    _out: Ptr,
-) -> u32 {
-    E_HANDLE
-}
-
-/// `HRESULT GetThemeTransitionDuration(HTHEME, int, int, int, int, DWORD *)`
-#[unsafe(no_mangle)]
-pub extern "system" fn GetThemeTransitionDuration(
-    _t: Ptr,
-    _part: i32,
-    _from: i32,
-    _to: i32,
-    _prop: i32,
-    _out: Ptr,
-) -> u32 {
-    E_HANDLE
+pub extern "system" fn OpenThemeData(_window: Hwnd, classes: GuestPtr<u16>) -> HTheme {
+    let why = if classes.is_null() { HResult::Pointer } else { HResult::NotFound };
+    why.set_last_error();
+    HTheme::NULL
 }
 
 /// Functions of a theme handle: OpenThemeData hands out none, so each
@@ -165,65 +95,81 @@ macro_rules! refuse {
         $(
             $(#[$m])*
             #[unsafe(no_mangle)]
-            pub extern "system" fn $name($(_: $t),*) -> u32 {
-                E_HANDLE
+            pub extern "system" fn $name($(_: $t),*) -> HResult {
+                HResult::Handle
             }
         )*
     };
 }
 
 refuse! {
+    /// `(HTHEME)`
+    CloseThemeData(HTheme);
+    /// `(HTHEME, HDC, int part, int state, LPCRECT, LPCRECT clip)`
+    DrawThemeBackground(HTheme, HDc, i32, i32, GuestPtr<Rect>, GuestPtr<Rect>);
     /// `(HTHEME, HDC, int part, int state, LPCRECT, const DTBGOPTS *)`
-    DrawThemeBackgroundEx(Ptr, SPtr, i32, i32, Ptr, Ptr);
+    DrawThemeBackgroundEx(HTheme, HDc, i32, i32, GuestPtr<Rect>, GuestPtr<BackgroundOptions>);
     /// `(HTHEME, HDC, int, int, LPCRECT, UINT edge, UINT flags, LPRECT)`
-    DrawThemeEdge(Ptr, SPtr, i32, i32, Ptr, u32, u32, Ptr);
+    DrawThemeEdge(HTheme, HDc, i32, i32, GuestPtr<Rect>, u32, u32, GuestPtr<Rect>);
     /// `(HTHEME, HDC, int, int, LPCRECT, HIMAGELIST, int)`
-    DrawThemeIcon(Ptr, SPtr, i32, i32, Ptr, Ptr, i32);
+    DrawThemeIcon(HTheme, HDc, i32, i32, GuestPtr<Rect>, HImageList, i32);
     /// `(HTHEME, HDC, int, int, LPCWSTR, int, DWORD, DWORD, LPCRECT)`
-    DrawThemeText(Ptr, SPtr, i32, i32, Ptr, i32, u32, u32, Ptr);
+    DrawThemeText(HTheme, HDc, i32, i32, GuestPtr<u16>, i32, u32, u32, GuestPtr<Rect>);
+    /// `(HTHEME, HDC, int, int, LPCWSTR, int, DWORD, LPRECT, const DTTOPTS *)`
+    DrawThemeTextEx(HTheme, HDc, i32, i32, GuestPtr<u16>, i32, u32, GuestPtr<Rect>, GuestPtr<TextOptions>);
     /// `(HTHEME, int, int, int prop, ULONG flags, HBITMAP *)`
-    GetThemeBitmap(Ptr, i32, i32, i32, u32, Ptr);
+    GetThemeBitmap(HTheme, i32, i32, i32, u32, GuestPtr<HBitmap>);
     /// `(HTHEME, HDC, int, int, LPCRECT, LPRECT)`
-    GetThemeBackgroundExtent(Ptr, SPtr, i32, i32, Ptr, Ptr);
+    GetThemeBackgroundContentRect(HTheme, HDc, i32, i32, GuestPtr<Rect>, GuestPtr<Rect>);
+    /// `(HTHEME, HDC, int, int, LPCRECT, LPRECT)`
+    GetThemeBackgroundExtent(HTheme, HDc, i32, i32, GuestPtr<Rect>, GuestPtr<Rect>);
     /// `(HTHEME, HDC, int, int, LPCRECT, HRGN *)`
-    GetThemeBackgroundRegion(Ptr, SPtr, i32, i32, Ptr, Ptr);
+    GetThemeBackgroundRegion(HTheme, HDc, i32, i32, GuestPtr<Rect>, GuestPtr<HRgn>);
     /// `(HTHEME, int, int, int prop, BOOL *)`
-    GetThemeBool(Ptr, i32, i32, i32, Ptr);
+    GetThemeBool(HTheme, i32, i32, i32, GuestPtr<u32>);
+    /// `(HTHEME, int, int, int prop, COLORREF *)`
+    GetThemeColor(HTheme, i32, i32, i32, GuestPtr<u32>);
     /// `(HTHEME, int, int, int prop, int *)`
-    GetThemeEnumValue(Ptr, i32, i32, i32, Ptr);
+    GetThemeEnumValue(HTheme, i32, i32, i32, GuestPtr<i32>);
     /// `(HTHEME, int, int, int prop, LPWSTR, int)`
-    GetThemeFilename(Ptr, i32, i32, i32, Ptr, i32);
+    GetThemeFilename(HTheme, i32, i32, i32, GuestPtr<u16>, i32);
+    /// `(HTHEME, HDC, int, int, int prop, LOGFONTW *)`
+    GetThemeFont(HTheme, HDc, i32, i32, i32, GuestPtr<LogFontW>);
     /// `(HTHEME, int, int, int prop, int *)`
-    GetThemeInt(Ptr, i32, i32, i32, Ptr);
+    GetThemeInt(HTheme, i32, i32, i32, GuestPtr<i32>);
     /// `(HTHEME, int, int, int prop, INTLIST *)`
-    GetThemeIntList(Ptr, i32, i32, i32, Ptr);
+    GetThemeIntList(HTheme, i32, i32, i32, GuestPtr<IntList>);
     /// `(HTHEME, HDC, int, int, int prop, LPCRECT, MARGINS *)`
-    GetThemeMargins(Ptr, SPtr, i32, i32, i32, Ptr, Ptr);
+    GetThemeMargins(HTheme, HDc, i32, i32, i32, GuestPtr<Rect>, GuestPtr<Margins>);
     /// `(HTHEME, HDC, int, int, int prop, int *)`
-    GetThemeMetric(Ptr, SPtr, i32, i32, i32, Ptr);
+    GetThemeMetric(HTheme, HDc, i32, i32, i32, GuestPtr<i32>);
+    /// `(HTHEME, HDC, int, int, LPCRECT, THEMESIZE, SIZE *)`
+    GetThemePartSize(HTheme, HDc, i32, i32, GuestPtr<Rect>, u32, GuestPtr<Size>);
     /// `(HTHEME, int, int, int prop, POINT *)`
-    GetThemePosition(Ptr, i32, i32, i32, Ptr);
+    GetThemePosition(HTheme, i32, i32, i32, GuestPtr<Point>);
     /// `(HTHEME, int, int, int prop, PROPERTYORIGIN *)`
-    GetThemePropertyOrigin(Ptr, i32, i32, i32, Ptr);
+    GetThemePropertyOrigin(HTheme, i32, i32, i32, GuestPtr<PropertyOrigin>);
     /// `(HTHEME, int, int, int prop, LPRECT)`
-    GetThemeRect(Ptr, i32, i32, i32, Ptr);
+    GetThemeRect(HTheme, i32, i32, i32, GuestPtr<Rect>);
     /// `(HTHEME, int, int, int prop, void **, DWORD *, HINSTANCE)`
-    GetThemeStream(Ptr, i32, i32, i32, Ptr, Ptr, SPtr);
+    GetThemeStream(HTheme, i32, i32, i32, GuestPtr<GuestPtr<u8>>, GuestPtr<u32>, HModule);
     /// `(HTHEME, int, int, int prop, LPWSTR, int)`
-    GetThemeString(Ptr, i32, i32, i32, Ptr, i32);
+    GetThemeString(HTheme, i32, i32, i32, GuestPtr<u16>, i32);
     /// `(HTHEME, int font, LOGFONTW *)`
-    GetThemeSysFont(Ptr, i32, Ptr);
+    GetThemeSysFont(HTheme, i32, GuestPtr<LogFontW>);
     /// `(HTHEME, int, int *)`
-    GetThemeSysInt(Ptr, i32, Ptr);
+    GetThemeSysInt(HTheme, i32, GuestPtr<i32>);
     /// `(HTHEME, int, LPWSTR, int)`
-    GetThemeSysString(Ptr, i32, Ptr, i32);
+    GetThemeSysString(HTheme, i32, GuestPtr<u16>, i32);
     /// `(HTHEME, HDC, int, int, LPCWSTR, int, DWORD, LPCRECT, LPRECT)`
-    GetThemeTextExtent(Ptr, SPtr, i32, i32, Ptr, i32, u32, Ptr, Ptr);
+    GetThemeTextExtent(HTheme, HDc, i32, i32, GuestPtr<u16>, i32, u32, GuestPtr<Rect>, GuestPtr<Rect>);
     /// `(HTHEME, HDC, int, int, TEXTMETRICW *)`
-    GetThemeTextMetrics(Ptr, SPtr, i32, i32, Ptr);
+    GetThemeTextMetrics(HTheme, HDc, i32, i32, GuestPtr<TextMetricW>);
+    /// `(HTHEME, int part, int from, int to, int prop, DWORD *)`
+    GetThemeTransitionDuration(HTheme, i32, i32, i32, i32, GuestPtr<u32>);
     /// `(HTHEME, HDC, int, int, DWORD, LPCRECT, HRGN, POINT by value, WORD *)`:
     /// the POINT is two arguments on x86 and one on x64.
-    HitTestThemeBackground(Ptr, SPtr, i32, i32, u32, Ptr, SPtr, Point, Ptr);
+    HitTestThemeBackground(HTheme, HDc, i32, i32, u32, GuestPtr<Rect>, HRgn, Point, GuestPtr<u16>);
 }
 
 /// A question about a theme handle that is a BOOL: no.
@@ -245,11 +191,11 @@ no! {
     /// `BOOL IsAppThemed(void)`
     IsAppThemed();
     /// `BOOL IsThemePartDefined(HTHEME, int, int)`
-    IsThemePartDefined(Ptr, i32, i32);
+    IsThemePartDefined(HTheme, i32, i32);
     /// `BOOL IsThemeBackgroundPartiallyTransparent(HTHEME, int, int)`
-    IsThemeBackgroundPartiallyTransparent(Ptr, i32, i32);
+    IsThemeBackgroundPartiallyTransparent(HTheme, i32, i32);
     /// `BOOL IsThemeDialogTextureEnabled(HWND)`
-    IsThemeDialogTextureEnabled(SPtr);
+    IsThemeDialogTextureEnabled(Hwnd);
 }
 
 /// `BOOL IsCompositionActive(void)`: composition is on (D437, as dwmapi's
@@ -261,26 +207,26 @@ pub extern "system" fn IsCompositionActive() -> u32 {
 
 /// `HTHEME OpenThemeDataEx(HWND, LPCWSTR, DWORD)`: as OpenThemeData.
 #[unsafe(no_mangle)]
-pub extern "system" fn OpenThemeDataEx(hwnd: SPtr, list: Ptr, _flags: u32) -> u64 {
-    OpenThemeData(hwnd, list)
+pub extern "system" fn OpenThemeDataEx(window: Hwnd, classes: GuestPtr<u16>, _flags: u32) -> HTheme {
+    OpenThemeData(window, classes)
 }
 
 /// `HTHEME OpenThemeDataForDpi(HWND, LPCWSTR, UINT)`: as OpenThemeData.
 #[unsafe(no_mangle)]
-pub extern "system" fn OpenThemeDataForDpi(hwnd: SPtr, list: Ptr, _dpi: u32) -> u64 {
-    OpenThemeData(hwnd, list)
+pub extern "system" fn OpenThemeDataForDpi(window: Hwnd, classes: GuestPtr<u16>, _dpi: u32) -> HTheme {
+    OpenThemeData(window, classes)
 }
 
 /// `HTHEME GetWindowTheme(HWND)`: no window has opened a theme.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetWindowTheme(_hwnd: SPtr) -> u64 {
-    0
+pub extern "system" fn GetWindowTheme(_window: Hwnd) -> HTheme {
+    HTheme::NULL
 }
 
 /// `HRESULT EnableTheming(BOOL)`: styles are off either way.
 #[unsafe(no_mangle)]
-pub extern "system" fn EnableTheming(_enable: u32) -> u32 {
-    S_OK
+pub extern "system" fn EnableTheming(_enable: u32) -> HResult {
+    HResult::Ok
 }
 
 /// STAP_ALLOW_NONCLIENT and STAP_ALLOW_CONTROLS, what a process starts
@@ -302,57 +248,70 @@ pub extern "system" fn SetThemeAppProperties(flags: u32) {
 /// `HRESULT GetCurrentThemeName(LPWSTR, int, LPWSTR, int, LPWSTR, int)`:
 /// no style is active.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetCurrentThemeName(_: Ptr, _: i32, _: Ptr, _: i32, _: Ptr, _: i32) -> u32 {
-    E_PROP_ID_UNSUPPORTED
+pub extern "system" fn GetCurrentThemeName(
+    _file: GuestPtr<u16>,
+    _file_len: i32,
+    _colour: GuestPtr<u16>,
+    _colour_len: i32,
+    _size: GuestPtr<u16>,
+    _size_len: i32,
+) -> HResult {
+    HResult::NotFound
 }
 
 /// `HRESULT GetThemeDocumentationProperty(LPCWSTR file, LPCWSTR name,
 /// LPWSTR, int)`: there are no style files.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetThemeDocumentationProperty(_file: Ptr, _name: Ptr, _out: Ptr, _n: i32) -> u32 {
-    E_PROP_ID_UNSUPPORTED
+pub extern "system" fn GetThemeDocumentationProperty(
+    _file: GuestPtr<u16>,
+    _name: GuestPtr<u16>,
+    _out: GuestPtr<u16>,
+    _len: i32,
+) -> HResult {
+    HResult::NotFound
 }
 
-/// A system metric with the theme handle's rule: Learn has a NULL handle
-/// ask the system itself. Any other one is stale, with E_HANDLE as the
-/// last error.
-fn of_system<T: Default>(theme: Ptr, ask: impl FnOnce() -> T) -> T {
-    if nt_types::wide(theme) != 0 {
-        ptr::set_last_error(E_HANDLE);
-        return T::default();
+impl HTheme {
+    /// Ask the system itself, as Learn has a NULL theme do. Any other one is
+    /// stale: nothing, with E_HANDLE as the last error.
+    fn system<T: Default>(self, ask: impl FnOnce() -> T) -> T {
+        if self.is_null() {
+            return ask();
+        }
+        HResult::Handle.set_last_error();
+        T::default()
     }
-    ask()
 }
 
 /// `COLORREF GetThemeSysColor(HTHEME, int)`: GetSysColor's.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetThemeSysColor(theme: Ptr, id: i32) -> u32 {
-    of_system(theme, || im::GetSysColor(id))
+pub extern "system" fn GetThemeSysColor(theme: HTheme, id: i32) -> u32 {
+    theme.system(|| im::GetSysColor(id))
 }
 
 /// `HBRUSH GetThemeSysColorBrush(HTHEME, int)`: a brush the caller
 /// deletes, of GetSysColor's colour.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetThemeSysColorBrush(theme: Ptr, id: i32) -> u64 {
-    of_system(theme, || im::CreateSolidBrush(im::GetSysColor(id)))
+pub extern "system" fn GetThemeSysColorBrush(theme: HTheme, id: i32) -> HBrush {
+    theme.system(|| im::CreateSolidBrush(im::GetSysColor(id)))
 }
 
 /// `int GetThemeSysSize(HTHEME, int)`: GetSystemMetrics'.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetThemeSysSize(theme: Ptr, id: i32) -> i32 {
-    of_system(theme, || im::GetSystemMetrics(id))
+pub extern "system" fn GetThemeSysSize(theme: HTheme, id: i32) -> i32 {
+    theme.system(|| im::GetSystemMetrics(id))
 }
 
 /// `BOOL GetThemeSysBool(HTHEME, int)`: TMT_FLATMENUS (1001), the only one,
 /// is SPI_GETFLATMENU.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetThemeSysBool(theme: Ptr, id: i32) -> u32 {
+pub extern "system" fn GetThemeSysBool(theme: HTheme, id: i32) -> u32 {
     const TMT_FLATMENUS: i32 = 1001;
     const SPI_GETFLATMENU: u32 = 0x1022;
-    of_system(theme, || {
+    theme.system(|| {
         let mut flat = 0u32;
         if id == TMT_FLATMENUS {
-            im::SystemParametersInfoW(SPI_GETFLATMENU, 0, ptr::addr_of(&mut flat), 0);
+            im::SystemParametersInfoW(SPI_GETFLATMENU, 0, GuestPtr::of(&mut flat), 0);
         }
         flat
     })
@@ -363,13 +322,12 @@ pub extern "system" fn GetThemeSysBool(theme: Ptr, id: i32) -> u32 {
 /// only it (Wine 11.22 too); a window that does not exist is E_HANDLE. The
 /// names are not kept: without visual styles nothing reads them (D437).
 #[unsafe(no_mangle)]
-pub extern "system" fn SetWindowTheme(hwnd: SPtr, _app: Ptr, _ids: Ptr) -> u32 {
-    let hwnd = nt_types::wide_s(hwnd);
-    if im::IsWindow(hwnd) == 0 {
-        return E_HANDLE;
+pub extern "system" fn SetWindowTheme(window: Hwnd, _app: GuestPtr<u16>, _ids: GuestPtr<u16>) -> HResult {
+    if im::IsWindow(window) == 0 {
+        return HResult::Handle;
     }
-    im::SendMessageW(hwnd, WM_THEMECHANGED, 0, 0);
-    S_OK
+    im::SendMessageW(window, WM_THEMECHANGED, WParam::ZERO, LParam::ZERO);
+    HResult::Ok
 }
 
 /// `HRESULT EnableThemeDialogTexture(HWND, DWORD)`: without visual styles a
@@ -377,12 +335,8 @@ pub extern "system" fn SetWindowTheme(hwnd: SPtr, _app: Ptr, _ids: Ptr) -> u32 {
 /// sent (Wine 11.22 the same); a window that does not exist is
 /// `HRESULT_FROM_WIN32(ERROR_INVALID_WINDOW_HANDLE)`.
 #[unsafe(no_mangle)]
-pub extern "system" fn EnableThemeDialogTexture(hwnd: SPtr, _flags: u32) -> u32 {
-    let hwnd = nt_types::wide_s(hwnd);
-    if im::IsWindow(hwnd) == 0 {
-        return E_INVALID_WINDOW;
-    }
-    S_OK
+pub extern "system" fn EnableThemeDialogTexture(window: Hwnd, _flags: u32) -> HResult {
+    if im::IsWindow(window) == 0 { HResult::InvalidWindow } else { HResult::Ok }
 }
 
 // ------------------------------------------------------------ the parent's background
@@ -396,102 +350,32 @@ pub extern "system" fn EnableThemeDialogTexture(hwnd: SPtr, _flags: u32) -> u32 
 /// child, or has no parent, is S_OK with nothing sent (Wine 11.22 the
 /// same).
 #[unsafe(no_mangle)]
-pub extern "system" fn DrawThemeParentBackground(hwnd: SPtr, hdc: SPtr, prc: Ptr) -> u32 {
-    let hwnd = nt_types::wide_s(hwnd);
-    let hdc = nt_types::wide_s(hdc);
-    let prc = nt_types::wide(prc);
-    if im::GetWindowLongW(hwnd, GWL_STYLE) & WS_CHILD == 0 {
-        return S_OK;
+pub extern "system" fn DrawThemeParentBackground(window: Hwnd, dc: HDc, clip: GuestPtr<Rect>) -> HResult {
+    if im::GetWindowLongW(window, GWL_STYLE) & WS_CHILD == 0 {
+        return HResult::Ok;
     }
-    let parent = im::GetParent(hwnd);
-    if parent == 0 {
-        return S_OK;
+    let parent = im::GetParent(window);
+    if parent.is_null() {
+        return HResult::Ok;
     }
-    if hdc == 0 {
-        return E_INVALIDARG;
+    if dc.is_null() {
+        return HResult::InvalidArgument;
     }
     let mut origin = Point::default();
-    im::MapWindowPoints(hwnd, parent, ptr::addr_of(&mut origin), 1);
-    let saved = im::SaveDC(hdc);
-    if saved == 0 {
-        return E_INVALIDARG;
-    }
-    if prc != 0 {
-        let r = read_rect(prc);
-        im::IntersectClipRect(hdc, r.l, r.t, r.r, r.b);
+    im::MapWindowPoints(window, parent, GuestPtr::of(&mut origin), 1);
+    let Some(_saved) = SavedDc::save(dc) else { return HResult::InvalidArgument };
+    if let Some(r) = rect(clip) {
+        im::IntersectClipRect(dc, r.l, r.t, r.r, r.b);
     }
     // Parent client coordinates: its origin lands at the child's.
-    im::OffsetWindowOrgEx(hdc, origin.x, origin.y, 0);
-    im::SendMessageW(parent, WM_ERASEBKGND, hdc, 0);
-    im::SendMessageW(parent, WM_PRINTCLIENT, hdc, PRF_CLIENT);
-    im::RestoreDC(hdc, saved);
-    S_OK
+    im::OffsetWindowOrgEx(dc, origin.x, origin.y, GuestPtr::null());
+    let wp = WParam::number(dc.wide());
+    im::SendMessageW(parent, WM_ERASEBKGND, wp, LParam::ZERO);
+    im::SendMessageW(parent, WM_PRINTCLIENT, wp, LParam::number(PRF_CLIENT));
+    HResult::Ok
 }
 
 // ------------------------------------------------------------ buffered animation
-
-/// A live animation buffer. `handle` is 0 when free, [`BUSY`] while being
-/// filled or ended, else the handle given out.
-struct Slot {
-    handle: AtomicU64,
-    mem: AtomicU64,
-    bitmap: AtomicU64,
-    old: AtomicU64,
-    target: AtomicU64,
-    rect: [AtomicI32; 4],
-    /// BP_PAINTPARAMS' excluded rectangle (`has_exclude`) and blend
-    /// function (`blend`, 0 for none: AC_SRC_OVER with SourceConstantAlpha
-    /// 0 is no blend worth keeping), applied by the final copy (D438).
-    has_exclude: AtomicU32,
-    exclude: [AtomicI32; 4],
-    blend: AtomicU32,
-}
-
-const BUSY: u64 = u64::MAX;
-const SLOTS: usize = 64;
-
-#[allow(clippy::declare_interior_mutable_const)]
-const FREE: Slot = Slot {
-    handle: AtomicU64::new(0),
-    mem: AtomicU64::new(0),
-    bitmap: AtomicU64::new(0),
-    old: AtomicU64::new(0),
-    target: AtomicU64::new(0),
-    rect: [AtomicI32::new(0), AtomicI32::new(0), AtomicI32::new(0), AtomicI32::new(0)],
-    has_exclude: AtomicU32::new(0),
-    exclude: [AtomicI32::new(0), AtomicI32::new(0), AtomicI32::new(0), AtomicI32::new(0)],
-    blend: AtomicU32::new(0),
-};
-static TABLE: [Slot; SLOTS] = [FREE; SLOTS];
-/// Handles are `(serial << 8) | (slot + 1)`, so a stale one is refused.
-static SERIAL: AtomicU64 = AtomicU64::new(1);
-
-const NOTE_ANIMATION: u32 = 1;
-const NOTE_FULL: u32 = 8;
-
-/// The buffer's bitmap in `format`, `w` by `h`.
-fn buffer_bitmap(target: u64, format: Format, w: i32, h: i32) -> u64 {
-    let (top_down, bits) = match format {
-        Format::Compatible => return im::CreateCompatibleBitmap(target, w, h),
-        Format::Dib => (false, 32u16),
-        Format::TopDownDib => (true, 32),
-        Format::TopDownMonoDib => (true, 1),
-    };
-    // Two palette entries, black and white, for 1 bit.
-    let mut info = abi::BitmapInfo2 {
-        header: abi::BitmapInfoHeader {
-            size: size_of::<abi::BitmapInfoHeader>() as u32,
-            width: w,
-            height: if top_down { -h } else { h },
-            planes: 1,
-            bit_count: bits,
-            ..Default::default()
-        },
-        colors: [0, 0x00FF_FFFF],
-    };
-    let mut out = 0u64;
-    im::CreateDIBSection(target, ptr::addr_of(&mut info), 0, ptr::addr_of(&mut out), 0, 0)
-}
 
 /// `HANIMATIONBUFFER BeginBufferedAnimation(HWND, HDC hdcTarget, const RECT
 /// *prcTarget, BP_BUFFERFORMAT, BP_PAINTPARAMS *, BP_ANIMATIONPARAMS *, HDC
@@ -503,141 +387,91 @@ fn buffer_bitmap(target: u64, format: Format, w: i32, h: i32) -> u64 {
 /// rectangle and through the blend function when BP_PAINTPARAMS gives
 /// them. A nonzero duration is written once as a diagnostic: no cross-fade
 /// is played. NULL is the documented failure, which the caller handles by
-/// painting the target itself (`controls::theme::Refusal`, D437).
+/// painting the target itself (`controls::theme::Refusal`, D437); both
+/// outputs are NULL then: Windows does not leave them as they were (native
+/// run r2, D1419; that it writes NULL is inferred).
+///
+/// Windows gave no buffer in that run to threads that never called
+/// BufferedPaintInit, as Learn says they must. minwine has no
+/// BufferedPaintInit and gives them one.
 #[unsafe(no_mangle)]
 pub extern "system" fn BeginBufferedAnimation(
-    _hwnd: SPtr,
-    target: SPtr,
-    prc: Ptr,
+    _window: Hwnd,
+    target: HDc,
+    rectangle: GuestPtr<Rect>,
     format: u32,
-    paint: Ptr,
-    animation: Ptr,
-    from: Ptr,
-    to: Ptr,
-) -> u64 {
-    let target = nt_types::wide_s(target);
-    let prc = nt_types::wide(prc);
-    let paint = nt_types::wide(paint);
-    let animation = nt_types::wide(animation);
-    let from = nt_types::wide(from);
-    let to = nt_types::wide(to);
+    paint: GuestPtr<BpPaintParams>,
+    animation: GuestPtr<BpAnimationParams>,
+    from: GuestPtr<HDc>,
+    to: GuestPtr<HDc>,
+) -> HAnimationBuffer {
+    for output in [from, to] {
+        if !output.is_null() {
+            output.write(HDc::NULL);
+        }
+    }
     // Each structure is read by field, cbSize first, as the checks need.
-    let paint = GuestPtr::<BpPaintParams>::new(paint);
-    let animation = GuestPtr::<BpAnimationParams>::new(animation);
     let args = AnimationArgs {
-        target: (prc != 0).then(|| read_rect(prc)),
+        target: rect(rectangle),
         format,
         paint: (!paint.is_null()).then(|| field!(paint, BpPaintParams.cb_size).read()),
         animation: (!animation.is_null()).then(|| {
             (field!(animation, BpAnimationParams.cb_size).read(), field!(animation, BpAnimationParams.duration).read())
         }),
     };
-    if target == 0 {
-        return 0;
+    if target.is_null() {
+        return HAnimationBuffer::NULL;
     }
-    let Ok(b) = th::animation_buffer(&args) else { return 0 };
-    let (exclude, blend) = if !paint.is_null() {
-        let (ex, bl) =
-            (field!(paint, BpPaintParams.exclude).read(), field!(paint, BpPaintParams.blend_function).read());
-        ((ex != 0).then(|| read_rect(nt_types::wide(ex))), if bl != 0 { ptr::read_u32(nt_types::wide(bl)) } else { 0 })
-    } else {
-        (None, 0)
+    let Ok(shape) = th::animation_buffer(&args) else { return HAnimationBuffer::NULL };
+    let paint = if paint.is_null() { Paint::default() } else { Paint::of(paint) };
+    let Some(buffer) = Buffer::new(target, &shape, paint) else { return HAnimationBuffer::NULL };
+    let dc = buffer.dc();
+    let Ok(handle) = buffer::keep(buffer) else {
+        NOTED.log(NOTE_FULL, &[b"uxtheme: BeginBufferedAnimation: 64 buffers are live already (D437)"]);
+        return HAnimationBuffer::NULL;
     };
-    let Some(i) =
-        TABLE.iter().position(|s| s.handle.compare_exchange(0, BUSY, Ordering::Acquire, Ordering::Relaxed).is_ok())
-    else {
-        note_once(NOTE_FULL, &[b"uxtheme: BeginBufferedAnimation: 64 buffers are live already (D437)"]);
-        return 0;
-    };
-    let slot = &TABLE[i];
-    let mem = im::CreateCompatibleDC(target);
-    let bitmap = if mem != 0 { buffer_bitmap(target, b.format, b.width, b.height) } else { 0 };
-    if bitmap == 0 {
-        if mem != 0 {
-            im::DeleteDC(mem);
-        }
-        slot.handle.store(0, Ordering::Release);
-        return 0;
-    }
-    slot.mem.store(mem, Ordering::Relaxed);
-    slot.bitmap.store(bitmap, Ordering::Relaxed);
-    slot.old.store(im::SelectObject(mem, bitmap), Ordering::Relaxed);
-    slot.target.store(target, Ordering::Relaxed);
-    for (dst, v) in slot.rect.iter().zip([b.target.l, b.target.t, b.target.r, b.target.b]) {
-        dst.store(v, Ordering::Relaxed);
-    }
-    let ex = exclude.unwrap_or_default();
-    slot.has_exclude.store(u32::from(exclude.is_some()), Ordering::Relaxed);
-    for (dst, v) in slot.exclude.iter().zip([ex.l, ex.t, ex.r, ex.b]) {
-        dst.store(v, Ordering::Relaxed);
-    }
-    slot.blend.store(blend, Ordering::Relaxed);
-    // The target rectangle's top-left is the buffer's (0, 0).
-    im::SetViewportOrgEx(mem, -b.target.l, -b.target.t, 0);
-    if b.animated {
-        note_once(
+    if shape.animated {
+        NOTED.log(
             NOTE_ANIMATION,
             &[b"uxtheme: BeginBufferedAnimation: animations are not played; the final state is drawn at once (D437)"],
         );
     }
-    if from != 0 {
-        ptr::write_ptr(from, 0);
+    if !to.is_null() {
+        to.write(dc);
     }
-    if to != 0 {
-        ptr::write_ptr(to, mem);
-    }
-    let handle = (SERIAL.fetch_add(1, Ordering::Relaxed) << 8) | (i as u64 + 1);
-    slot.handle.store(handle, Ordering::Release);
     handle
+}
+
+impl Paint {
+    /// What the program's parameters say.
+    fn of(params: GuestPtr<BpPaintParams>) -> Paint {
+        let exclude = GuestPtr::<Rect>::new(nt_types::wide(field!(params, BpPaintParams.exclude).read()));
+        let blend = GuestPtr::<Blend>::new(nt_types::wide(field!(params, BpPaintParams.blend_function).read()));
+        Paint { exclude: rect(exclude), blend: (!blend.is_null()).then(|| blend.read()) }
+    }
 }
 
 /// `HRESULT EndBufferedAnimation(HANIMATIONBUFFER, BOOL fUpdateTarget)`:
 /// the buffer is copied to the target when asked, then freed; a handle
 /// that is not live is E_INVALIDARG (D437).
 #[unsafe(no_mangle)]
-pub extern "system" fn EndBufferedAnimation(handle: SPtr, update: u32) -> u32 {
-    let handle = nt_types::wide_s(handle);
-    let i = (handle & 0xFF) as usize;
-    if handle == BUSY || i == 0 || i > SLOTS {
-        return E_INVALIDARG;
-    }
-    let slot = &TABLE[i - 1];
-    if slot.handle.compare_exchange(handle, BUSY, Ordering::Acquire, Ordering::Relaxed).is_err() {
-        return E_INVALIDARG;
-    }
-    let mem = slot.mem.load(Ordering::Relaxed);
-    let [l, t, r, b] = [0, 1, 2, 3].map(|k| slot.rect[k].load(Ordering::Relaxed));
+pub extern "system" fn EndBufferedAnimation(handle: HAnimationBuffer, update: u32) -> HResult {
+    let Some(buffer) = buffer::take(handle) else { return HResult::InvalidArgument };
     if update != 0 {
-        let target = slot.target.load(Ordering::Relaxed);
-        let saved = im::SaveDC(target);
-        if slot.has_exclude.load(Ordering::Relaxed) != 0 {
-            let [el, et, er, eb] = [0, 1, 2, 3].map(|k| slot.exclude[k].load(Ordering::Relaxed));
-            im::ExcludeClipRect(target, el, et, er, eb);
-        }
-        match slot.blend.load(Ordering::Relaxed) {
-            0 => im::BitBlt(target, l, t, r - l, b - t, mem, l, t, SRCCOPY),
-            f => im::GdiAlphaBlend(target, l, t, r - l, b - t, mem, l, t, r - l, b - t, f),
-        };
-        if saved != 0 {
-            im::RestoreDC(target, saved);
-        }
+        buffer.show();
     }
-    im::SelectObject(mem, slot.old.load(Ordering::Relaxed));
-    im::DeleteObject(slot.bitmap.load(Ordering::Relaxed));
-    im::DeleteDC(mem);
-    slot.handle.store(0, Ordering::Release);
-    S_OK
+    HResult::Ok
 }
 
 /// `BOOL BufferedPaintRenderAnimation(HWND, HDC)`: no animation is ever
 /// playing, so there is no frame to paint: FALSE, and the caller paints.
 #[unsafe(no_mangle)]
-pub extern "system" fn BufferedPaintRenderAnimation(_hwnd: SPtr, _hdc: SPtr) -> u32 {
+pub extern "system" fn BufferedPaintRenderAnimation(_window: Hwnd, _dc: HDc) -> u32 {
     0
 }
 
 /// `HRESULT BufferedPaintStopAllAnimations(HWND)`: none is playing.
 #[unsafe(no_mangle)]
-pub extern "system" fn BufferedPaintStopAllAnimations(_hwnd: SPtr) -> u32 {
-    S_OK
+pub extern "system" fn BufferedPaintStopAllAnimations(_window: Hwnd) -> HResult {
+    HResult::Ok
 }

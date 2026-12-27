@@ -16,6 +16,7 @@ use nt_types::Ptr;
 
 mod base;
 mod call;
+mod context;
 mod errorinfo;
 mod guid;
 mod imports;
@@ -23,6 +24,7 @@ mod marshal;
 mod memory;
 mod propvariant;
 mod ptr;
+mod small;
 mod stream;
 
 #[cfg(windows)]

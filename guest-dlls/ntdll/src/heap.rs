@@ -11,6 +11,7 @@ use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use guest_common::field;
 use nt_types::abi::{Peb, RtlHeapWalkEntry, TebBlock};
+use nt_types::layout::PAGE_SIZE;
 use nt_types::memory::{MEM_COMMIT, MEM_RELEASE, MEM_RESERVE, PAGE_EXECUTE_READWRITE, PAGE_READWRITE};
 use nt_types::{Handle, NtStatus};
 use rtl::heap::{self, Heap, Memory, RecursiveLock};
@@ -29,7 +30,7 @@ static HEAPS: [AtomicU64; MAX_HEAPS] = [const { AtomicU64::new(0) }; MAX_HEAPS];
 static EXITING: AtomicBool = AtomicBool::new(false);
 
 /// Guest memory, with address space from `NtAllocateVirtualMemory`.
-struct Guest;
+pub(crate) struct Guest;
 
 impl Memory for Guest {
     fn read_u64(&self, addr: u64) -> u64 {
@@ -77,6 +78,9 @@ impl Memory for Guest {
             MEM_RELEASE,
         );
     }
+    fn highest(&self) -> u64 {
+        usize::MAX as u64
+    }
 }
 
 pub(crate) fn process_heap() -> u64 {
@@ -90,7 +94,7 @@ fn lock_of(heap: Heap) -> GuestPtr<RecursiveLock> {
 
 /// Run `f` under heap `h`'s lock, unless `flags` or the heap say not to
 /// serialize, or `h` is not a heap (then `f` fails on its own).
-fn locked<R>(h: u64, flags: u32, f: impl FnOnce() -> R) -> R {
+pub(crate) fn locked<R>(h: u64, flags: u32, f: impl FnOnce() -> R) -> R {
     let heap = Heap(h);
     if !heap.valid(&Guest) || !heap.serialized(&Guest, flags) {
         return f();
@@ -141,12 +145,55 @@ pub(crate) fn create(flags: u32, reserve: u64) -> u64 {
     }
 }
 
+/// `reserve` bytes for a thread's stack, all committed but the lowest page
+/// (userproc.rs, D795): where they are.
+pub(crate) fn commit_stack(reserve: u64, zero_bits: Ptr) -> Result<u64, u32> {
+    let allocate = |mut base: u64, mut size: u64, kind: u32| {
+        let s = stubs::NtAllocateVirtualMemory(
+            nt_types::narrow(Handle::CURRENT_PROCESS.0),
+            nt_types::narrow(addr_of(&mut base)),
+            zero_bits,
+            nt_types::narrow(addr_of(&mut size)),
+            kind,
+            PAGE_READWRITE,
+        );
+        if s == 0 { Ok(base) } else { Err(s) }
+    };
+    let base = allocate(0, reserve, MEM_RESERVE)?;
+    allocate(base + PAGE_SIZE, reserve - PAGE_SIZE, MEM_COMMIT).inspect_err(|_| {
+        free_stack(base);
+    })?;
+    Ok(base)
+}
+
+/// Release the stack at `base`.
+pub(crate) fn free_stack(mut base: u64) -> u32 {
+    let mut size = 0u64;
+    stubs::NtFreeVirtualMemory(
+        nt_types::narrow(Handle::CURRENT_PROCESS.0),
+        nt_types::narrow(addr_of(&mut base)),
+        nt_types::narrow(addr_of(&mut size)),
+        MEM_RELEASE,
+    )
+}
+
+/// Is `p` a block of the process heap? Read only as far as it can be one.
+pub(crate) fn is_heap_block(p: u64) -> bool {
+    let h = process_heap();
+    p != 0 && locked(h, 0, || Heap(h).validate(&Guest, p))
+}
+
+/// The heaps of the process.
+pub(crate) fn heaps() -> impl Iterator<Item = u64> {
+    HEAPS.iter().map(|s| s.load(Ordering::Acquire)).filter(|&h| h > CLAIMED)
+}
+
 /// Process exit has begun and the other threads are gone: from now on no
 /// heap releases a block (D1079). A DLL's destructors may then read or free
 /// a block another of them freed.
 pub(crate) fn begin_exit() {
     EXITING.store(true, Ordering::Relaxed);
-    for h in HEAPS.iter().map(|s| s.load(Ordering::Acquire)).filter(|&h| h > CLAIMED) {
+    for h in heaps() {
         Heap(h).begin_exit(&mut Guest);
     }
 }
@@ -174,13 +221,18 @@ pub extern "system" fn RtlCreateHeap(
     create(flags, reserve)
 }
 
-/// A failed allocation sets the last error to `ERROR_NOT_ENOUGH_MEMORY`,
-/// as Windows' heap does.
-fn or_no_memory(p: Option<u64>) -> u64 {
-    p.unwrap_or_else(|| {
-        crate::misc::RtlSetLastWin32ErrorAndNtStatusFromNtStatus(NtStatus::NO_MEMORY.to_raw());
-        0
-    })
+/// A failed allocation: `STATUS_NO_MEMORY` raised when the heap or the call
+/// has `HEAP_GENERATE_EXCEPTIONS` (Learn, "HeapAlloc" and "HeapReAlloc"),
+/// else 0 with the last error `ERROR_NOT_ENOUGH_MEMORY`, as Windows' heap
+/// does. Called without the heap's lock: the program's handler runs, and may
+/// allocate or never return.
+#[cold]
+fn no_memory(raises: bool) -> u64 {
+    if raises {
+        crate::except::RtlRaiseStatus(NtStatus::NO_MEMORY.to_raw());
+    }
+    crate::misc::RtlSetLastWin32ErrorAndNtStatusFromNtStatus(NtStatus::NO_MEMORY.to_raw());
+    0
 }
 
 /// `PVOID RtlDestroyHeap(PVOID HeapHandle)`: NULL on success, the heap
@@ -211,7 +263,8 @@ pub extern "system" fn RtlAllocateHeap(h: SPtr, flags: u32, size: Ptr) -> u64 {
     if let Some(p) = cache_alloc(h, flags, size) {
         return p;
     }
-    or_no_memory(locked(h, flags, || Heap(h).alloc(&mut Guest, flags, size)))
+    locked(h, flags, || Heap(h).alloc(&mut Guest, flags, size))
+        .unwrap_or_else(|| no_memory(Heap(h).raises(&Guest, flags)))
 }
 
 /// `BOOLEAN RtlFreeHeap(PVOID HeapHandle, ULONG Flags, PVOID BaseAddress)`
@@ -409,7 +462,11 @@ pub extern "system" fn RtlReAllocateHeap(h: SPtr, flags: u32, p: Ptr, size: Ptr)
     let h = nt_types::wide_s(h);
     let p = nt_types::wide(p);
     let size = nt_types::wide(size);
-    or_no_memory(locked(h, flags, || Heap(h).realloc(&mut Guest, flags, p, size)))
+    // Only for a block of the heap: a pointer that is none is no lack of
+    // memory.
+    let of_heap = || locked(h, flags, || Heap(h).size(&Guest, p)).is_some();
+    locked(h, flags, || Heap(h).realloc(&mut Guest, flags, p, size))
+        .unwrap_or_else(|| no_memory(Heap(h).raises(&Guest, flags) && of_heap()))
 }
 
 /// `SIZE_T RtlSizeHeap(PVOID HeapHandle, ULONG Flags, PVOID BaseAddress)`:
@@ -419,6 +476,29 @@ pub extern "system" fn RtlSizeHeap(h: SPtr, flags: u32, p: Ptr) -> u64 {
     let h = nt_types::wide_s(h);
     let p = nt_types::wide(p);
     locked(h, flags, || Heap(h).size(&Guest, p)).unwrap_or(u64::MAX)
+}
+
+/// `ULONG RtlMultipleAllocateHeap(PVOID HeapHandle, ULONG Flags, SIZE_T Size,
+/// ULONG Count, PVOID *Array)`: how many blocks there are in `Array`; the
+/// first failure ends it (phnt).
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlMultipleAllocateHeap(h: SPtr, flags: u32, size: Ptr, count: u32, array: Ptr) -> u32 {
+    let array = GuestPtr::<Ptr>::new(nt_types::wide(array));
+    for i in 0..count {
+        match RtlAllocateHeap(h, flags, size) {
+            0 => return i,
+            p => array.add(i as usize).write(nt_types::narrow(p)),
+        }
+    }
+    count
+}
+
+/// `ULONG RtlMultipleFreeHeap(PVOID HeapHandle, ULONG Flags, ULONG Count, PVOID
+/// *Array)`: how many blocks were freed; the first failure ends it (phnt).
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlMultipleFreeHeap(h: SPtr, flags: u32, count: u32, array: Ptr) -> u32 {
+    let array = GuestPtr::<Ptr>::new(nt_types::wide(array));
+    (0..count).find(|&i| RtlFreeHeap(h, flags, array.add(i as usize).read()) == 0).unwrap_or(count)
 }
 
 /// `BOOLEAN RtlValidateHeap(PVOID HeapHandle, ULONG Flags, LPCVOID BaseAddress)`
@@ -501,7 +581,7 @@ pub extern "system" fn RtlWalkHeap(h: SPtr, entry: Ptr) -> u32 {
 pub extern "system" fn RtlGetProcessHeaps(count: u32, out: Ptr) -> u32 {
     let out = nt_types::wide(out);
     let mut n = 0u32;
-    for h in HEAPS.iter().map(|s| s.load(Ordering::Acquire)).filter(|&h| h > CLAIMED) {
+    for h in heaps() {
         if n < count {
             GuestPtr::<nt_types::Ptr>::new(out).add(n as usize).write(nt_types::narrow(h));
         }

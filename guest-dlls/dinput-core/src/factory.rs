@@ -3,19 +3,21 @@
 //! `legacy-*`).
 
 use core::mem::size_of;
-use core::sync::atomic::{AtomicU64, Ordering};
 use nt_types::Ptr;
 
+use guest_common::atomic::Atomic;
+use guest_common::com::IUnknown;
 use guest_common::field;
+use guest_common::handle::HModule;
+use nt_types::abi::IUnknownVtbl;
 
 use crate::base::{
-    self, CLASS_E_CLASSNOTAVAILABLE, CLASS_E_NOAGGREGATION, E_INVALIDARG, E_NOINTERFACE, E_OUTOFMEMORY, E_POINTER,
-    Guid, S_OK, read_guid,
+    self, CLASS_E_CLASSNOTAVAILABLE, CLASS_E_NOAGGREGATION, E_NOINTERFACE, E_OUTOFMEMORY, E_POINTER, Guid, S_OK,
 };
 use crate::guid::{IID_ICLASSFACTORY, IID_IUNKNOWN};
 use crate::imports::HeapBlock;
-use crate::obj::{self, Kind};
-use crate::ptr::{self, GuestPtr, write_ptr};
+use crate::obj::{IDirectInput, Kind, Object};
+use crate::ptr::GuestPtr;
 use crate::{device, di, f};
 
 nt_types::abi_struct! {
@@ -34,51 +36,35 @@ nt_types::abi_struct! {
     }
 }
 
-static VTABLE: AtomicU64 = AtomicU64::new(0);
+static VTABLE: Atomic<GuestPtr<IUnknownVtbl>> = Atomic::zero();
 
-/// Factory `f`'s fields (`this`, or a new block).
-fn at(f: u64) -> GuestPtr<ClassFactory> {
-    GuestPtr::new(f)
-}
-
-fn made_kind(f: u64) -> Kind {
-    match field!(at(f), ClassFactory.kind).read() {
-        2 => Kind::Di,
-        3 => Kind::Dev8,
-        4 => Kind::Dev,
-        _ => Kind::Di8,
-    }
-}
-
-extern "system" fn cf_query_interface(this: Ptr, iid: Ptr, out: Ptr) -> u32 {
-    let this = nt_types::wide(this);
-    let iid = nt_types::wide(iid);
-    let out = nt_types::wide(out);
-    if out == 0 {
+extern "system" fn cf_query_interface(
+    this: GuestPtr<ClassFactory>,
+    iid: GuestPtr<Guid>,
+    out: GuestPtr<GuestPtr<ClassFactory>>,
+) -> u32 {
+    if out.is_null() {
         return E_POINTER;
     }
-    if iid == 0 {
-        write_ptr(out, 0);
+    if iid.is_null() {
+        out.write(GuestPtr::null());
         return E_POINTER;
     }
-    let g = read_guid(iid);
-    if g != IID_IUNKNOWN && g != IID_ICLASSFACTORY {
-        write_ptr(out, 0);
+    if ![IID_IUNKNOWN, IID_ICLASSFACTORY].contains(&iid.read()) {
+        out.write(GuestPtr::null());
         return E_NOINTERFACE;
     }
-    cf_add_ref(nt_types::narrow(this));
-    write_ptr(out, this);
+    cf_add_ref(this);
+    out.write(this);
     S_OK
 }
 
-extern "system" fn cf_add_ref(this: Ptr) -> u32 {
-    let this = nt_types::wide(this);
-    ptr::fetch_add_u32(field!(at(this), ClassFactory.refs).addr(), 1).wrapping_add(1)
+extern "system" fn cf_add_ref(this: GuestPtr<ClassFactory>) -> u32 {
+    field!(this, ClassFactory.refs).fetch_add(1).wrapping_add(1)
 }
 
-extern "system" fn cf_release(this: Ptr) -> u32 {
-    let this = nt_types::wide(this);
-    let n = ptr::fetch_add_u32(field!(at(this), ClassFactory.refs).addr(), u32::MAX).wrapping_sub(1);
+extern "system" fn cf_release(this: GuestPtr<ClassFactory>) -> u32 {
+    let n = field!(this, ClassFactory.refs).fetch_sub(1).wrapping_sub(1);
     if n == 0 {
         base::free_object(this);
     }
@@ -88,37 +74,41 @@ extern "system" fn cf_release(this: Ptr) -> u32 {
 /// `HRESULT CreateInstance(IUnknown *pUnkOuter, REFIID, void **)`: no
 /// aggregation; the interfaces of the kind the factory makes; an
 /// uninitialized object.
-extern "system" fn cf_create_instance(this: Ptr, outer: Ptr, iid: Ptr, out: Ptr) -> u32 {
-    let this = nt_types::wide(this);
-    let outer = nt_types::wide(outer);
-    let iid = nt_types::wide(iid);
-    let out = nt_types::wide(out);
-    if out == 0 {
+extern "system" fn cf_create_instance(
+    this: GuestPtr<ClassFactory>,
+    outer: GuestPtr<IUnknown>,
+    iid: GuestPtr<Guid>,
+    out: GuestPtr<GuestPtr<IUnknown>>,
+) -> u32 {
+    if out.is_null() {
         return E_POINTER;
     }
-    write_ptr(out, 0);
-    if outer != 0 {
+    out.write(GuestPtr::null());
+    if !outer.is_null() {
         return CLASS_E_NOAGGREGATION;
     }
-    if iid == 0 {
+    if iid.is_null() {
         return E_POINTER;
     }
-    let kind = made_kind(this);
-    let Some(wide) = kind.pointer_for(&read_guid(iid)) else { return E_NOINTERFACE };
-    let o = match kind {
+    let kind = Kind::of(field!(this, ClassFactory.kind).read());
+    let Some(wide) = kind.pointer_for(&iid.read()) else { return E_NOINTERFACE };
+    let made = match kind {
         Kind::Di8 | Kind::Di => di::new(kind, 0),
         Kind::Dev8 => device::new_uninitialized(false),
         Kind::Dev => device::new_uninitialized(true),
     };
-    if o == 0 {
-        return E_OUTOFMEMORY;
-    }
-    write_ptr(out, obj::pointer(o, wide));
+    give(made, wide, out)
+}
+
+/// Write the W or the A pointer of the object `made` to `out`.
+fn give(made: Option<Object>, wide: bool, out: GuestPtr<GuestPtr<IUnknown>>) -> u32 {
+    let Some(object) = made else { return E_OUTOFMEMORY };
+    out.write(object.pointer(wide));
     S_OK
 }
 
 /// `HRESULT LockServer(BOOL fLock)`.
-extern "system" fn cf_lock_server(_this: Ptr, lock: u32) -> u32 {
+extern "system" fn cf_lock_server(_this: GuestPtr<ClassFactory>, lock: u32) -> u32 {
     base::lock_server(lock != 0);
     S_OK
 }
@@ -131,40 +121,37 @@ pub fn init() -> bool {
         f!(cf_create_instance),
         f!(cf_lock_server),
     ]);
-    VTABLE.store(v, Ordering::Release);
-    v != 0
+    VTABLE.store(v);
+    !v.is_null()
 }
 
 /// `HRESULT DllGetClassObject(REFCLSID, REFIID, LPVOID *)`: `classes` are
 /// the DLL's two CLSIDs and the kinds they make. The CLSID is checked
 /// before the IID (r2 `gco8-random-random`).
-pub fn get_class_object(clsid: u64, iid: u64, out: u64, classes: &[(Guid, Kind); 2]) -> u32 {
-    if out == 0 {
+pub fn get_class_object(
+    clsid: GuestPtr<Guid>,
+    iid: GuestPtr<Guid>,
+    out: GuestPtr<GuestPtr<IUnknown>>,
+    classes: &[(Guid, Kind); 2],
+) -> u32 {
+    if out.is_null() {
         return E_POINTER;
     }
-    if clsid == 0 || iid == 0 {
-        write_ptr(out, 0);
+    out.write(GuestPtr::null());
+    if clsid.is_null() || iid.is_null() {
         return E_POINTER;
     }
-    let c = read_guid(clsid);
-    let Some(&(_, kind)) = classes.iter().find(|(g, _)| *g == c) else {
-        write_ptr(out, 0);
-        return CLASS_E_CLASSNOTAVAILABLE;
-    };
-    let i = read_guid(iid);
-    if i != IID_ICLASSFACTORY && i != IID_IUNKNOWN {
-        write_ptr(out, 0);
+    let class = clsid.read();
+    let Some(&(_, kind)) = classes.iter().find(|(g, _)| *g == class) else { return CLASS_E_CLASSNOTAVAILABLE };
+    if ![IID_IUNKNOWN, IID_ICLASSFACTORY].contains(&iid.read()) {
         return E_NOINTERFACE;
     }
-    let Some(factory) = HeapBlock::new_zeroed(size_of::<ClassFactory>() as u64) else {
-        write_ptr(out, 0);
-        return E_OUTOFMEMORY;
-    };
-    let f = at(factory.addr());
-    field!(f, ClassFactory.vtable).write(nt_types::narrow(VTABLE.load(Ordering::Acquire)));
-    field!(f, ClassFactory.refs).write(1);
-    field!(f, ClassFactory.kind).write(kind as u32);
-    write_ptr(out, base::counted(factory));
+    let Some(block) = HeapBlock::new_zeroed(size_of::<ClassFactory>() as u64) else { return E_OUTOFMEMORY };
+    let factory = base::counted::<ClassFactory>(block);
+    field!(factory, ClassFactory.vtable).write(VTABLE.load().arg());
+    field!(factory, ClassFactory.refs).write(1);
+    field!(factory, ClassFactory.kind).write(kind as u32);
+    out.write(factory.cast());
     S_OK
 }
 
@@ -173,17 +160,23 @@ pub fn get_class_object(clsid: u64, iid: u64, out: u64, classes: &[(Guid, Kind);
 /// handle, the version, in that order; every failure writes NULL. An
 /// outer object answers S_OK with NULL, as r2 shows, and makes nothing
 /// (D460).
-pub fn direct_input8_create(hinst: u64, version: u32, iid: u64, out: u64, outer: u64) -> u32 {
-    if out == 0 {
+pub fn direct_input8_create(
+    hinst: HModule,
+    version: u32,
+    iid: GuestPtr<Guid>,
+    out: GuestPtr<GuestPtr<IUnknown>>,
+    outer: GuestPtr<IUnknown>,
+) -> u32 {
+    if out.is_null() {
         return E_POINTER;
     }
-    if iid == 0 {
-        write_ptr(out, 0);
+    if iid.is_null() {
+        out.write(GuestPtr::null());
         return E_POINTER;
     }
-    let Some(wide) = Kind::Di8.pointer_for(&read_guid(iid)) else {
-        write_ptr(out, 0);
-        return base::E_NOINTERFACE;
+    let Some(wide) = Kind::Di8.pointer_for(&iid.read()) else {
+        out.write(GuestPtr::null());
+        return E_NOINTERFACE;
     };
     create(Kind::Di8, hinst, version, wide, out, outer)
 }
@@ -191,46 +184,56 @@ pub fn direct_input8_create(hinst: u64, version: u32, iid: u64, out: u64, outer:
 /// `HRESULT DirectInputCreateA/W(HINSTANCE, DWORD dwVersion,
 /// LPDIRECTINPUT *, LPUNKNOWN)`: the IDirectInput pointer of `wide`'s
 /// character set.
-pub fn direct_input_create(hinst: u64, version: u32, out: u64, outer: u64, wide: bool) -> u32 {
-    if out == 0 {
+pub fn direct_input_create(
+    hinst: HModule,
+    version: u32,
+    out: GuestPtr<GuestPtr<IDirectInput>>,
+    outer: GuestPtr<IUnknown>,
+    wide: bool,
+) -> u32 {
+    if out.is_null() {
         return E_POINTER;
     }
-    create(Kind::Di, hinst, version, wide, out, outer)
+    create(Kind::Di, hinst, version, wide, out.cast(), outer)
 }
 
 /// `HRESULT DirectInputCreateEx(HINSTANCE, DWORD dwVersion, REFIID, LPVOID
 /// *, LPUNKNOWN)`: IDirectInput, 2 and 7, A or W, for any accepted
 /// version; another IID is E_NOINTERFACE with the output untouched,
 /// before the version check (r2 `dicreateex-*`).
-pub fn direct_input_create_ex(hinst: u64, version: u32, iid: u64, out: u64, outer: u64) -> u32 {
-    if out == 0 || iid == 0 {
+pub fn direct_input_create_ex(
+    hinst: HModule,
+    version: u32,
+    iid: GuestPtr<Guid>,
+    out: GuestPtr<GuestPtr<IUnknown>>,
+    outer: GuestPtr<IUnknown>,
+) -> u32 {
+    if out.is_null() || iid.is_null() {
         return E_POINTER;
     }
-    let g = read_guid(iid);
-    if g == IID_IUNKNOWN {
+    let iid = iid.read();
+    if iid == IID_IUNKNOWN {
         return E_NOINTERFACE;
     }
-    let Some(wide) = Kind::Di.pointer_for(&g) else { return E_NOINTERFACE };
+    let Some(wide) = Kind::Di.pointer_for(&iid) else { return E_NOINTERFACE };
     create(Kind::Di, hinst, version, wide, out, outer)
 }
 
 /// The module handle and version checks, then the object.
-fn create(kind: Kind, hinst: u64, version: u32, wide: bool, out: u64, outer: u64) -> u32 {
-    write_ptr(out, 0);
-    if !base::is_module(hinst) {
-        return E_INVALIDARG;
+fn create(
+    kind: Kind,
+    hinst: HModule,
+    version: u32,
+    wide: bool,
+    out: GuestPtr<GuestPtr<IUnknown>>,
+    outer: GuestPtr<IUnknown>,
+) -> u32 {
+    out.write(GuestPtr::null());
+    if let Err(hr) = base::check_creation(kind.legacy(), hinst, version) {
+        return hr;
     }
-    let v = if kind.legacy() { base::version_legacy(version) } else { base::version8(version) };
-    if v != S_OK {
-        return v;
-    }
-    if outer != 0 {
+    if !outer.is_null() {
         return S_OK;
     }
-    let o = di::new(kind, version);
-    if o == 0 {
-        return E_OUTOFMEMORY;
-    }
-    write_ptr(out, obj::pointer(o, wide));
-    S_OK
+    give(di::new(kind, version), wide, out)
 }

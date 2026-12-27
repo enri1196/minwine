@@ -1,0 +1,106 @@
+make a link: ok
+a link's class: ok
+options: ok
+automatic at first: ok
+bad options: ok
+source: ok
+source is ours: ok
+not bound: ok
+no bound source: ok
+not running: ok
+nothing to unbind: ok
+update without source: ok
+verb without source: ok
+status: ok
+status says link: ok
+size is the source's: ok
+sink: ok
+data sink: ok
+bind if running: ok
+bound: ok
+observe the container's locks: 00000001
+observe the source's data connections: 00000003
+bound source: ok
+bound source is ours: ok
+source's class: ok
+source's class is ours: ok
+caches are filled: ok
+a change arrives: ok
+verb: ok
+verb goes to the source: ok
+size: ok
+size is the source's now: ok
+type: ok
+type is the source's: ok
+status is both's: ok
+lock: ok
+unlock: ok
+moniker by the site: ok
+moniker is the document's: ok
+saved source: ok
+saving is passed on: ok
+manual: ok
+a manual link waits: ok
+update: ok
+updated: ok
+observe up to date: 00000001
+automatic: ok
+follows again: ok
+rename source: ok
+rename arrives: FAIL
+the link has the new name: ok
+close source: ok
+closed: ok
+source let go: ok
+name: ok
+name is set: ok
+and bound: ok
+let go again: ok
+another class: ok
+run another class: ok
+another class is wanted: ok
+the class is noted (inferred): ok
+close link: ok
+link closed: ok
+update for a while: ok
+only for a while (inferred): ok
+until the context ends: ok
+save: ok
+link gone: ok
+load: ok
+loaded: ok
+loaded picture: ok
+loaded options: ok
+the way from the document leads: ok
+bind by the way: ok
+break: ok
+breaking unbinds: ok
+no source: ok
+no name: ok
+nothing to run: ok
+nothing to update: ok
+damaged link: ok
+all let go: ok
+draw a source that is not there: FAIL (8004000a, not 800401ea)
+link to no moniker: ok
+draw a source: ok
+the source's picture: FAIL
+left running: ok
+it runs: ok
+its sink hears: ok
+it is let go: FAIL
+link to no file: ok
+link to a file: FAIL (80004002, not 00000000)
+creating: CRASHED (c0000005 in m11_b_p14_link.exe)
+bind: ok
+bind inside it: FAIL (80004005, not 00000000)
+one connection is left: FAIL
+unbind: ok
+none is left: ok
+another source meanwhile (inferred): FAIL (800401e5, not 8000ffff)
+given inside it: ok
+the other source stays: ok
+nothing is left of the first: FAIL
+nested link gone: ok
+nested source gone: ok
+failures: 10

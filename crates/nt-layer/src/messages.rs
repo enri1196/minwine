@@ -73,7 +73,13 @@ pub struct Message {
     pub pointer: Option<crate::mouse::Pointer>,
     /// An injected key's (D1208): what its message does not carry.
     pub injected: Option<InjectedKey>,
+    /// Key or mouse input that a program made (SendInput; D1314).
+    pub synthetic: bool,
 }
+
+/// How long a thread may not look for messages before its windows hang, in
+/// milliseconds (Learn, IsHungAppWindow).
+const HUNG_AFTER: u64 = 5000;
 
 /// What an injected key message leaves out (D1208).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -311,6 +317,11 @@ pub struct Queue {
     wake: Wake,
     /// The last message retrieved: `GetMessageTime`, `GetMessagePos`.
     pub last: Message,
+    /// `last` came from the input list.
+    last_input: bool,
+    /// When the thread last looked for messages; `None` until it does, or
+    /// until someone asks whether it hangs (D1314).
+    seen: Option<u64>,
 }
 
 /// What a `GetMessage`/`PeekMessage` step finds.
@@ -405,6 +416,8 @@ impl Queue {
             timers: Vec::new(),
             wake: Wake::Nothing,
             last: Message::default(),
+            last_input: false,
+            seen: None,
         }
     }
 
@@ -480,6 +493,42 @@ impl Queues {
 
     pub fn queue(&self, tid: u32) -> Option<&Queue> {
         self.threads.get(&tid)
+    }
+
+    /// Has thread `tid` not looked for messages for [`HUNG_AFTER`], nor waits
+    /// for one now (IsHungAppWindow, D1314)? One that never looked is still
+    /// starting: its time runs from the first question.
+    pub fn hung(&mut self, tid: u32, now: u64) -> bool {
+        let Some(q) = self.q(tid) else { return false };
+        let seen = *q.seen.get_or_insert(now);
+        !matches!(q.wake, Wake::Input { .. }) && now.saturating_sub(seen) >= HUNG_AFTER
+    }
+
+    /// Where the message thread `tid` works on came from, as
+    /// INPUT_MESSAGE_DEVICE_TYPE and INPUT_MESSAGE_ORIGIN_ID (D1314): the
+    /// keyboard (1) or the mouse (2), from hardware (1) or a program (2);
+    /// (0, 0) for any other message, and while a sent one is answered (Learn).
+    pub fn input_source(&self, tid: u32) -> (u32, u32) {
+        let Some(q) = self.queue(tid).filter(|q| q.last_input && q.receiving.is_empty()) else { return (0, 0) };
+        let device = match input_bit(&q.last) {
+            qs::KEY => 1,
+            qs::MOUSEMOVE | qs::MOUSEBUTTON => 2,
+            _ => return (0, 0),
+        };
+        (device, if q.last.synthetic { 2 } else { 1 })
+    }
+
+    /// The window whose procedure thread `tid`'s innermost SendMessage waits
+    /// for, or 0 (GetSendMessageReceiver, D1314).
+    pub fn send_receiver(&self, tid: u32) -> u64 {
+        let waits = |e: &Envelope| e.sender == tid && e.kind == SendKind::Sync && e.reply.is_none() && !e.sender_done;
+        self.sends.iter().filter(|(_, e)| waits(e)).max_by_key(|(id, _)| **id).map_or(0, |(_, e)| e.hwnd)
+    }
+
+    /// SetMessageExtraInfo: the value GetMessageExtraInfo answers until the
+    /// next message is retrieved; the one before (D1314).
+    pub fn set_extra(&mut self, tid: u32, value: u64) -> u64 {
+        self.q(tid).map_or(0, |q| std::mem::replace(&mut q.last.extra, value))
     }
 
     fn q(&mut self, tid: u32) -> Option<&mut Queue> {
@@ -803,6 +852,7 @@ impl Queues {
     ) -> Next {
         let Some(q) = self.threads.get_mut(&tid) else { return Next::Empty };
         q.announce(now);
+        q.seen = Some(now);
         // A retrieval marks the queue seen: only QS_ALLPOSTMESSAGE stays new
         // while a posted message is left (run r1, msgwait-filtered-peek-*).
         q.new_bits &= qs::ALLPOSTMESSAGE;
@@ -837,6 +887,7 @@ impl Queues {
                     q.post_bit = false;
                 }
                 q.last = m.clone();
+                q.last_input = false;
                 if remove {
                     self.raw.retrieved(tid, None);
                 }
@@ -851,6 +902,7 @@ impl Queues {
                 }
                 let m = Message { message: WM_QUIT, wparam: u64::from(code), time: now as u32, ..Message::default() };
                 q.last = m.clone();
+                q.last_input = false;
                 return Next::Message(m);
             }
         }
@@ -872,6 +924,7 @@ impl Queues {
                 q.post_bit = false;
             }
             q.last = m.clone();
+            q.last_input = true;
             // Any retrieval ends the readable raw record; a removed
             // WM_INPUT's record reads from now on (D431, r1 `life-*`).
             if remove {
@@ -888,6 +941,7 @@ impl Queues {
                 }
                 let m = Message { hwnd, message: WM_PAINT, time: now as u32, ..Message::default() };
                 q.last = m.clone();
+                q.last_input = false;
                 if remove {
                     self.raw.retrieved(tid, None);
                 }
@@ -916,6 +970,7 @@ impl Queues {
                     q.post_bit = false;
                 }
                 q.last = m.clone();
+                q.last_input = false;
                 if remove {
                     self.raw.retrieved(tid, None);
                 }

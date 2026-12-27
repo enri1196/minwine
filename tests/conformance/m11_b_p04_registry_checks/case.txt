@@ -1,0 +1,8 @@
+# M11, D1277 (tests/guest-progs/m11_b_p04_registry_checks.c): the registry helpers, the current user's key and the image file
+# execution options, by Learn and phnt.
+# Self-checking, no goldens: it must exit 0 (D49).
+exe = m11_b_p04_registry_checks.exe
+since = M11
+oracle = no
+profiles = no-display
+timeout-seconds = 60

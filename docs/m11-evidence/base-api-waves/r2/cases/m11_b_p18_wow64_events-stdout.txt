@@ -1,0 +1,63 @@
+no-object: ok
+not-debugged: ok
+start: ok
+first-is-process: ok
+process-id: ok
+thread-id: ok
+process-handle: ok
+thread-handle: ok
+process-file: ok
+process-base: ok
+process-start: ok
+process-teb: ok
+image-read: ok
+none-while-pending: ok
+process-goes-on: ok
+continue-once: ok
+ntdll-first: FAILED
+dlls-loaded: ok
+dll-events: 0x3, not 0x4
+dll-events: FAILED
+create-thread, not exception 0x80000003, chance 1
+initial-breakpoint: FAILED
+breakpoint-thread: 0x1c20, not 0xef0
+breakpoint-thread: FAILED
+breakpoint-context: ok
+breakpoint-pc: 0x773df652, not 0xcccccccd
+breakpoint-pc: FAILED
+breakpoint-goes-on: ok
+exception, not output-string (0x80000003, chance 1)
+ansi-length: ok
+ansi-form: ok
+ansi-text: ok
+wide-event: ok
+wide-form: ok
+wide-length: 0x14, not 0xa
+wide-length: FAILED
+wide-text: ok
+thread-event: ok
+thread-new: ok
+thread-own-handle: ok
+thread-start: ok
+thread-teb: ok
+thread-exit-event: ok
+thread-exit-id: ok
+thread-exit-code: ok
+thread-handle-closed: ok
+dll-loaded: ok
+dll-unloaded: ok
+exception-first: ok
+exception-arguments: ok
+exception-again: ok
+debug-break: ok
+exit-code-event: ok
+exit-code: ok
+nothing-after: ok
+crash-start: ok
+crash-first: ok
+crash-address: ok
+crash-write: ok
+crash-second: ok
+crash-exit-event: ok
+crash-exit: ok
+failures: 7

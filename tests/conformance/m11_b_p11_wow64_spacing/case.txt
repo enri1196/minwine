@@ -1,0 +1,8 @@
+# M11, D1313 (tests/guest-progs/m11_b_p11_wow64_spacing.c): m11_b_p11_spacing
+# built for x86. Self-checking: it must exit 0 (D49).
+exe = m11_b_p11_wow64_spacing.exe
+input = minwine-shape.ttf minwine-shape.ttf
+since = M11
+oracle = no
+profiles = no-display
+timeout-seconds = 60

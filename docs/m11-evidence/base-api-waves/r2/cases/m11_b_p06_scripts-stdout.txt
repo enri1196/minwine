@@ -1,0 +1,48 @@
+latin: ok
+latin-common: ok
+inherited: ok
+observe latin-common-inherited: Zyyy;Qaai;Latn;
+latin-cyrillic: ok
+private: ok
+supplementary: ok
+counted: ok
+common-only: ok
+empty: ok
+size: ok
+small: ok
+scripts-flags: ok
+scripts-no-string: ok
+verify: ok
+verify-latin: ok
+verify-latin-allowed: ok
+verify-cyrillic: ok
+verify-more: ok
+verify-malformed: ok
+verify-counted: ok
+verify-empty: ok
+verify-small-letters: ok
+verify-in-nothing: ok
+observe verify-zero-locale: 0
+observe verify-zero-test: 1
+verify-flags: ok
+verify-no-list: ok
+version: ok
+observe version: 394498
+observe effective: 1033
+version-old: ok
+version-size: ok
+version-function: ok
+version-null: ok
+version-no-locale: ok
+valid: ok
+valid-other: ok
+defined: ok
+defined-pair: ok
+undefined: ok
+undefined-surrogate: ok
+undefined-private-use: ok
+defined-nothing: ok
+defined-flags: ok
+defined-size: ok
+defined-null: ok
+failures: 0

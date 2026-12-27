@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-15
 - **Milestone:** M11
-- **Amended by:** D891
+- **Amended by:** D891, D1329
 - **Superseded by:** —
 
 **Decision.** The OS CRT state has its own multibyte code page, 0

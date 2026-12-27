@@ -1,0 +1,91 @@
+no pointer device is there: yes
+observe GetPointerDevice: error 6
+GetPointerDevice: yes
+observe GetPointerDeviceCursors: error 6
+GetPointerDeviceCursors: yes
+observe GetPointerDeviceProperties: error 6
+GetPointerDeviceProperties: yes
+observe GetPointerDeviceRects: error 87
+GetPointerDeviceRects: yes
+a window may wait for one: yes
+observe GetPointerType: error 0
+GetPointerType: NO
+observe GetPointerCursorId: error 87
+GetPointerCursorId: yes
+observe GetPointerInfo: error 87
+GetPointerInfo: yes
+observe GetPointerInfoHistory: error 87
+GetPointerInfoHistory: yes
+observe GetPointerFrameInfo: error 87
+GetPointerFrameInfo: yes
+observe GetPointerFrameInfoHistory: error 87
+GetPointerFrameInfoHistory: yes
+observe GetPointerTouchInfo: error 87
+GetPointerTouchInfo: yes
+observe GetPointerTouchInfoHistory: error 87
+GetPointerTouchInfoHistory: yes
+observe GetPointerFrameTouchInfo: error 87
+GetPointerFrameTouchInfo: yes
+observe GetPointerFrameTouchInfoHistory: error 87
+GetPointerFrameTouchInfoHistory: yes
+observe GetPointerPenInfo: error 87
+GetPointerPenInfo: yes
+observe GetPointerPenInfoHistory: error 87
+GetPointerPenInfoHistory: yes
+observe GetPointerFramePenInfo: error 87
+GetPointerFramePenInfo: yes
+observe GetPointerFramePenInfoHistory: error 87
+GetPointerFramePenInfoHistory: yes
+observe GetPointerInputTransform: error 87
+GetPointerInputTransform: yes
+observe SkipPointerFrameMessages: error 5
+SkipPointerFrameMessages: yes
+the mouse is no pointer: yes
+and may stay none: yes
+observe EnableMouseInPointer(TRUE) after that: error 5
+EnableMouseInPointer(TRUE) after that: yes
+a window is not for touch: NO
+until it is registered: yes
+the flags may be left out: yes
+registered again it has the new flags: yes
+another thread can't take it back: yes
+the window's can: yes
+and twice: yes
+observe IsTouchWindow of no window: error 1400
+IsTouchWindow of no window: yes
+gestures have a setting: yes
+observe default gesture 3: 0 0
+observe default gesture 5: 0 0
+observe default gesture 4: 0 0
+it can be changed: yes
+and is read back: yes
+a child has its parent's when asked: yes
+all of them at once: yes
+a wrong size: yes
+observe SetGestureConfig: 0 with another: error 87
+SetGestureConfig: 0 with another: yes
+observe SetGestureConfig: a reserved value: error 0
+SetGestureConfig: a reserved value: NO
+a GESTUREINFO needs its size: yes
+observe GetGestureInfo: error 6
+GetGestureInfo: yes
+observe GetGestureExtraArgs: error 232
+GetGestureExtraArgs: yes
+observe CloseGestureInfoHandle: error 6
+CloseGestureInfoHandle: yes
+no mouse history, no point: yes
+observe GetMouseMovePointsEx of no point: error 5
+observe GetMouseMovePointsEx: 65 points: error 87
+GetMouseMovePointsEx: 65 points: yes
+observe GetMouseMovePointsEx: a wrong size: error 87
+GetMouseMovePointsEx: a wrong size: yes
+DefRawInputProc looks at the size: yes
+and only there: yes
+observe WinHelpW: error 0
+WinHelpW: NO
+observe WinHelpA: error 0
+WinHelpA: NO
+no help to quit: yes
+a shell runs: its window is left alone
+a shell window that is gone is none: yes
+failures: 5

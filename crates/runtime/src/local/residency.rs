@@ -9,38 +9,17 @@ use super::*;
 
 /// `NtWriteVirtualMemory(ProcessHandle, BaseAddress, Buffer,
 /// NumberOfBytesToWrite, NumberOfBytesWritten)` of the current process, with
-/// the checks and their order of [`read_virtual_memory`] (inferred). Unlike a
-/// read, a write into a range with a page that is not writable writes what
-/// lies before that page, with `STATUS_PARTIAL_COPY` and those bytes counted
-/// (native run 51620172278, D1156). A source with a page that is not
-/// readable writes nothing, as a read does (observed for a NULL source).
+/// the checks and their order of [`read_virtual_memory`] (inferred), and what
+/// it copies: up to the first page that is not writable, with
+/// `STATUS_PARTIAL_COPY` and those bytes counted (native run 51620172278,
+/// D1156), and nothing of a source with a page that is not readable.
 pub fn write_virtual_memory<H: Host>(
     vm: &Mutex<Vm<H>>,
     mem: &dyn GuestMemory,
     process: Result<(), NtStatus>,
     (address, buffer, length, bytes_written): (u64, u64, u64, u64),
 ) -> NtStatus {
-    // What lies before the first page that is not writable. A range that
-    // wraps or leaves user space is refused below.
-    let end = address.checked_add(length).filter(|&e| e <= HIGHEST_USER_ADDRESS + 1);
-    let writable = end.map_or(length, |end| {
-        let vm = crate::dispatch::lock(vm);
-        let mut at = address;
-        while at < end {
-            match vm.query(at) {
-                Ok(i) if matches!(i.state, State::Committed(p) if p.writable()) => at = i.base + i.region_size,
-                _ => break,
-            }
-        }
-        at.min(end) - address
-    });
-    if writable == length || writable == 0 {
-        return read_virtual_memory(vm, mem, process, (buffer, address, length, bytes_written));
-    }
-    match read_virtual_memory(vm, mem, process, (buffer, address, writable, bytes_written)) {
-        NtStatus::SUCCESS => NtStatus::PARTIAL_COPY,
-        s => s,
-    }
+    read_virtual_memory(vm, mem, process, (buffer, address, length, bytes_written))
 }
 
 /// The pages a process whose working set minimum is `minimum` bytes may

@@ -229,8 +229,10 @@ static void capi(void) {
     expect("acquire-verify-container-error", GetLastError(), (DWORD)NTE_BAD_KEYSET_PARAM);
     expect("acquire-container", CryptAcquireContextA(&w, "minwine-test", 0, PROV_RSA_FULL, 0), 0);
     expect("acquire-container-error", GetLastError(), (DWORD)NTE_BAD_KEYSET);
-    expect("acquire-new-container", CryptAcquireContextA(&w, "minwine-test", 0, PROV_RSA_FULL, CRYPT_NEWKEYSET), 0);
-    expect("acquire-new-container-error", GetLastError(), ERROR_NOT_SUPPORTED);
+    expect("acquire-new-container", CryptAcquireContextA(&w, "minwine-test", 0, PROV_RSA_FULL, CRYPT_NEWKEYSET), 1);
+    // A container is made and deleted (D1309).
+    expect("release-new-container", CryptReleaseContext(w, 0), 1);
+    expect("delete-container", CryptAcquireContextA(&w, "minwine-test", 0, PROV_RSA_FULL, CRYPT_DELETEKEYSET), 1);
 
     unsigned char r[32];
     for (int i = 0; i < 32; i++)

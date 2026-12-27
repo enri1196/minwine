@@ -43,6 +43,24 @@ pub trait Scan {
     /// The caller is 32-bit code, whose pointers and `size_t` have 4 bytes
     /// (D1150).
     const X86: bool = false;
+    /// The floating-point conversions exist. ntdll's scanf has none (D1271):
+    /// their letters mean nothing there.
+    const FLOATS: bool = true;
+    /// The floating-point conversions take decimal numbers only, as the C
+    /// runtimes before Visual Studio 2015 do (D1322); `%F`, `%a` and `%A` are
+    /// none, and a sign or a point that ends the input is the end of the input
+    /// (native run r1, 51923981536: `"."` by `%lf` is -1).
+    const OLD_FLOATS: bool = false;
+    /// msvcrt.dll's own rules (D1328): `%hhd` stores a whole `int`, and a
+    /// `%p` field has hexadecimal digits but no `0x`. A `0x` without a digit
+    /// after it is no number. All from native run r1 (51923981536). Its secure
+    /// `%s` and `%[` write the text as they read it: what does not fit leaves an
+    /// empty string over the first characters, and the one that found no room is
+    /// gone from the input (native run 52106714478, D1418).
+    const MSVCRT: bool = false;
+    /// ntdll's scanf (run r1, D1400): `%hhd` stores an `int`, a `0x` alone is
+    /// no number, and text that does not fit leaves an empty string.
+    const NTDLL: bool = false;
     /// The format unit at index `i`; 0 ends the format.
     fn fmt(&self, i: usize) -> u32;
     /// The input unit at index `i`, or `None` at the end of the input.
@@ -135,8 +153,8 @@ impl<S: Scan> State<'_, S> {
     fn skip_space(&mut self) {
         while self.s.input(self.i).is_some_and(space) {
             self.i += 1;
+            self.s.commit(self.i);
         }
-        self.s.commit(self.i);
     }
 
     /// The input unit `k` places on, within `width`, as `strto` reads it.
@@ -208,7 +226,8 @@ impl<S: Scan> State<'_, S> {
                 self.text(conv.to_ascii_lowercase(), suppress, width, wide)
             }
             b'd' | b'i' | b'u' | b'o' | b'x' | b'X' | b'p' => self.integer(conv, suppress, width, size),
-            b'e' | b'E' | b'f' | b'F' | b'g' | b'G' | b'a' | b'A' => self.floating(suppress, width, size),
+            b'F' | b'a' | b'A' if S::OLD_FLOATS => self.literal(u32::from(conv)),
+            b'e' | b'E' | b'f' | b'F' | b'g' | b'G' | b'a' | b'A' if S::FLOATS => self.floating(suppress, width, size),
             // Same rule; the sizes and width before it are dropped.
             _ => self.literal(u32::from(conv)),
         }
@@ -275,6 +294,23 @@ impl<S: Scan> State<'_, S> {
         self.s.commit(self.i);
     }
 
+    /// The input unit `k` places on, lower case.
+    fn lower(&self, width: usize, k: usize) -> u32 {
+        self.at(width, k) | 0x20
+    }
+
+    /// Why there is no number in a field of a runtime before Visual Studio
+    /// 2015 whose first `k` units could have begun one: the input ended there,
+    /// or it did not match.
+    fn no_number(&self, width: usize, k: usize) -> Stop {
+        if k < width && self.s.input(self.i + k).is_none() { Stop::Input } else { Stop::Matching }
+    }
+
+    /// 1 if the field begins with a sign.
+    fn sign(&self, width: usize) -> usize {
+        usize::from(matches!(u8::try_from(self.at(width, 0)), Ok(b'-' | b'+')))
+    }
+
     fn integer(&mut self, conv: u8, suppress: bool, width: usize, size: Size) -> Result<(), Stop> {
         self.skip_space();
         if self.s.input(self.i).is_none() {
@@ -287,9 +323,33 @@ impl<S: Scan> State<'_, S> {
             b'o' => (8, false),
             _ => (16, false),
         };
+        if S::MSVCRT {
+            let k = self.sign(width);
+            let digit = |k| char::from_u32(self.at(width, k)).is_some_and(|c| c.is_ascii_hexdigit());
+            let prefix = matches!(conv, b'i' | b'x' | b'X')
+                && self.at(width, k) == u32::from(b'0')
+                && self.lower(width, k + 1) == u32::from(b'x');
+            if prefix && !digit(k + 2) {
+                return Err(self.no_number(width, k + 2));
+            }
+            if k == 1 && self.at(width, 1) == 0 {
+                return Err(self.no_number(width, 1));
+            }
+        }
         // 64-bit parsing: a narrower target keeps the low bits, as the
         // conversion's arithmetic does on Windows.
-        let r = strto::int(|k| self.at(width, k), base, signed, 64);
+        if S::NTDLL && crate::ntcrt::prefix_alone(|k| self.at(width, k), base) {
+            // The narrow functions have reached the input's end behind it.
+            let ended = self.s.input(self.i + 2).is_none() && !self.cfg.wide;
+            return Err(if ended { Stop::Input } else { Stop::Matching });
+        }
+        let at = |k| self.at(width, k);
+        let r = if S::MSVCRT && conv == b'p' {
+            let digit = |k| Some(at(k)).filter(|c| c | 0x20 != u32::from(b'x')).unwrap_or(0);
+            strto::int(digit, base, signed, 64)
+        } else {
+            strto::int(at, base, signed, 64)
+        };
         if r.end == 0 {
             return Err(Stop::Matching);
         }
@@ -308,17 +368,29 @@ impl<S: Scan> State<'_, S> {
         if self.s.input(self.i).is_none() {
             return Err(Stop::Input);
         }
-        let r = strto::float(|k| self.at(width, k));
-        if r.end == 0 {
+        let syntax = if S::OLD_FLOATS { strto::Syntax::Old { d_exponent: false } } else { strto::Syntax::C99 };
+        if S::OLD_FLOATS {
+            let sign = self.sign(width);
+            let k = sign + usize::from(self.at(width, sign) == u32::from(b'.'));
+            if k > 0 && self.at(width, k) == 0 {
+                return Err(self.no_number(width, k));
+            }
+        }
+        let at = |k| self.at(width, k);
+        let (bits, bytes, end) = if matches!(size, Size::Long | Size::LongLong | Size::LongDouble) {
+            let r = strto::float_in::<f64>(at, syntax);
+            (r.value.to_bits(), 8, r.end)
+        } else {
+            let r = strto::float_in::<f32>(at, syntax);
+            (u64::from(r.value.to_bits()), 4, r.end)
+        };
+        if end == 0 {
             return Err(Stop::Matching);
         }
-        self.i += r.end;
+        self.i += end;
         if !suppress {
             let addr = self.s.arg();
-            match size {
-                Size::Long | Size::LongLong | Size::LongDouble => self.s.store(addr, r.value.to_bits(), 8),
-                _ => self.s.store(addr, u64::from((r.value as f32).to_bits()), 4),
-            }
+            self.s.store(addr, bits, bytes);
         }
         self.done(suppress);
         Ok(())
@@ -384,7 +456,8 @@ impl<S: Scan> State<'_, S> {
             let cap = if self.cfg.secure { self.s.arg() as u32 as usize } else { usize::MAX };
             (dst, cap)
         };
-        if self.cfg.secure && !suppress {
+        let as_read = S::MSVCRT && terminated;
+        if self.cfg.secure && !suppress && !as_read {
             let (mut at, mut chars, mut stored) = (self.i, 0usize, 0usize);
             while chars < width {
                 let Some(u) = self.s.input(at) else { break };
@@ -395,11 +468,16 @@ impl<S: Scan> State<'_, S> {
                 stored += n;
                 at += used;
                 chars += 1;
+                // Reads no further than that, since a stream has to take back
+                // what is not consumed.
+                if stored + usize::from(terminated) > cap {
+                    if S::NTDLL && cap != 0 {
+                        self.s.store(dst, 0, unit as usize);
+                    }
+                    return Err(Stop::Matching);
+                }
             }
             if chars == 0 {
-                return Err(Stop::Matching);
-            }
-            if stored + usize::from(terminated) > cap {
                 return Err(Stop::Matching);
             }
         }
@@ -411,6 +489,14 @@ impl<S: Scan> State<'_, S> {
                 break;
             }
             let (units, n, used) = self.char_at(self.i, wide).ok_or(Stop::Matching)?;
+            if as_read && stored as usize + n >= cap {
+                self.i += used;
+                self.s.commit(self.i);
+                if cap != 0 {
+                    self.s.store(dst, 0, unit as usize);
+                }
+                return Err(Stop::Matching);
+            }
             if !suppress {
                 for &x in &units[..n] {
                     self.s.store(dst + unit * stored, u64::from(x), unit as usize);
@@ -478,6 +564,7 @@ impl<S: Scan> State<'_, S> {
 
 fn int_size<S: Scan>(size: Size) -> usize {
     match size {
+        Size::Char if S::MSVCRT || S::NTDLL => 4,
         Size::Char => 1,
         Size::Short => 2,
         Size::Ptr if S::X86 => 4,
@@ -555,6 +642,83 @@ mod tests {
             assert!(i >= self.committed, "commit went back");
             self.committed = i;
         }
+    }
+
+    /// [`T`] as a C runtime before Visual Studio 2015 (D1322).
+    struct OldT(T);
+
+    impl Scan for OldT {
+        const OLD_FLOATS: bool = true;
+        const MSVCRT: bool = true;
+        fn fmt(&self, i: usize) -> u32 {
+            self.0.fmt(i)
+        }
+        fn input(&self, i: usize) -> Option<u32> {
+            self.0.input(i)
+        }
+        fn arg(&mut self) -> u64 {
+            self.0.arg()
+        }
+        fn store(&mut self, addr: u64, value: u64, size: usize) {
+            self.0.store(addr, value, size);
+        }
+    }
+
+    #[test]
+    fn old_floats_are_decimal() {
+        let old = |input: &str, fmt: &str| {
+            let mut t = OldT(T {
+                fmt: units(fmt),
+                input: units(input),
+                mem: [0xee; 512].to_vec(),
+                next: 0,
+                args: Vec::new(),
+                committed: 0,
+            });
+            (scan(&mut t), t.0)
+        };
+        let (r, t) = old("6.5e1 9", "%lf %d");
+        assert_eq!((r, t.f64(0), t.int(1, 4)), (2, 65.0, 9));
+        // The "0" of a hexadecimal number is all there is to read.
+        let (r, t) = old("0x1p3", "%lfx%d");
+        assert_eq!((r, t.f64(0), t.int(1, 4)), (2, 0.0, 1));
+        assert_eq!(old("inf", "%lf").0, 0);
+        assert_eq!(old("nan", "%f").0, 0);
+        // `d` starts no exponent here, unlike `strtod`'s.
+        let (r, t) = old("7d2", "%lfd%d");
+        assert_eq!((r, t.f64(0), t.int(1, 4)), (2, 7.0, 2));
+    }
+
+    #[test]
+    fn msvcrt_s_integers() {
+        let old = |input: &str, fmt: &str| {
+            let mut t = OldT(T {
+                fmt: units(fmt),
+                input: units(input),
+                mem: [0xee; 512].to_vec(),
+                next: 0,
+                args: Vec::new(),
+                committed: 0,
+            });
+            (scan(&mut t), t.0)
+        };
+        let (r, t) = old("300 0x1f", "%hhd %x");
+        assert_eq!((r, t.int(0, 4), t.int(1, 4)), (2, 300, 31));
+        // A pointer is only digits: the "0", then the rest.
+        let (r, t) = old("0x1f", "%px%d");
+        assert_eq!((r, t.int(0, 8), t.int(1, 4)), (2, 0, 1));
+        let (r, t) = old("001F", "%p");
+        assert_eq!((r, t.int(0, 8)), (1, 31));
+        // Native run r1 (51923981536), section `scanf`.
+        assert_eq!(old("0x", "%i").0, EOF);
+        let (r, t) = old("0xg", "%x");
+        assert_eq!((r, t.mem[0]), (0, 0xee));
+        assert_eq!(old("089", "%i").0, 1);
+        assert_eq!(old("x", "%d").0, 0);
+        assert_eq!((old(".", "%lf").0, old("1.5", "%F").0, old("1.5", "%a").0), (EOF, 0, 0));
+        // As the point: a sign alone, and one that a width ends.
+        assert_eq!((old("-", "%d").0, old("-", "%f").0, old("-x", "%d").0, old("-", "%1d").0), (EOF, EOF, 0, 0));
+        assert_eq!(old("0x1f 2", "%4i%d").0, 2);
     }
 
     fn units(s: &str) -> Vec<u32> {
@@ -693,6 +857,29 @@ mod tests {
         // Suppressed fields take no size.
         let (r, t) = run_cfg("1 abc 2", "%d %*s %d", sec, &[0x1000, 0x1010]);
         assert_eq!((r.result, t.int(0, 4), t.int(1, 4)), (2, 1, 2));
+    }
+
+    /// msvcrt's (native run 52106714478): the text as far as it fits, then an
+    /// empty string, and one character past the room is gone.
+    #[test]
+    fn msvcrt_secure_sizes() {
+        let old = |input: &str, fmt: &str, args: &[u64]| {
+            let mut t = OldT(T {
+                fmt: units(fmt),
+                input: units(input),
+                mem: [0xee; 512].to_vec(),
+                next: 0,
+                args: args.to_vec(),
+                committed: 0,
+            });
+            (scan_with(&mut t, Config::ucrt(SECURECRT, false)), t.0)
+        };
+        let (r, t) = old("abcdefgh", "%s %d", &[0x1000, 4, 0x1010]);
+        assert_eq!((r, &t.mem[..4]), (Scanned { result: 0, consumed: 4 }, &b"\0bc\xee"[..]));
+        let (r, t) = old("ab cd", "%s %s", &[0x1000, 3, 0x1010, 3]);
+        assert_eq!((r.result, t.str(0), t.str(1)), (2, &b"ab"[..], &b"cd"[..]));
+        let (r, t) = old("ab", "%s", &[0x1000, 0]);
+        assert_eq!((r.result, t.mem[0]), (0, 0xee));
     }
 
     #[test]

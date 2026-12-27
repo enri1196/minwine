@@ -1,0 +1,97 @@
+twins: ok
+open-all-access: ok
+ask(own, TokenStatistics, sizeof info): ok
+statistics: ok
+ask(own, TokenGroups, 4): ok
+ask(own, TokenGroups, need): ok
+group-count: ok
+group-world: ok
+group-stranger: ok
+privilege-notify: ok
+ask(own, TokenGroupsAndPrivileges, sizeof info): ok
+groups-and-privileges: FAIL
+privileges-of-both: ok
+ask(own, TokenLogonSid, sizeof info): ok
+logon-sid: ok
+numbers: ok
+ask(own, TokenImpersonationLevel, 4): ok
+ask(own, 0, 4): ok
+observe origin: 0x3e7
+observe mandatory-policy: 0x3
+observe source: 0xffffffffc0000022
+duplicate: ok
+copy-kind: ok
+duplicate: ok
+duplicate: ok
+duplicate: ok
+duplicate: ok
+duplicate: ok
+duplicate: ok
+duplicate: ok
+NtCompareTokens(own, client, &equal): ok
+compare-copy: ok
+NtCompareTokens(own, event, &equal): ok
+NtPrivilegeCheck(client, &set, &yes): ok
+all-necessary: ok
+NtPrivilegeCheck(client, &set, &yes): ok
+any: ok
+NtPrivilegeCheck(event, &set, &yes): ok
+NtPrivilegeCheck(client, NULL, &yes): ok
+adjust-copy: ok
+NtCompareTokens(own, client, &equal): ok
+compare-changed: ok
+NtFilterToken(own, 0, &disable, &gone, &restrict_to, &r): ok
+deny-only: ok
+deleted: ok
+restricted-sids: FAIL
+NtFilterToken(own, DISABLE_MAX_PRIVILEGE, NULL, NULL, NULL, &least): ok
+max-privilege: ok
+NtFilterToken(own, 0, NULL, NULL, &restrict_to, &r): ok
+NtFilterToken(query, 0, NULL, NULL, NULL, &r): ok
+NtFilterToken(event, 0, NULL, NULL, NULL, &r): ok
+NtAdjustGroupsToken(own, FALSE, &off, 0, NULL, NULL): ok
+NtAdjustGroupsToken(own, FALSE, &enable, sizeof before, before, &need): ok
+previous: ok
+NtAdjustGroupsToken(least, TRUE, NULL, 0, NULL, NULL): ok
+NtAdjustGroupsToken(query, TRUE, NULL, 0, NULL, NULL): ok
+NtSetInformationToken(own, TokenPrimaryGroup, &primary, sizeof primary): ok
+primary-group: ok
+NtSetInformationToken(own, TokenPrimaryGroup, &primary, sizeof primary): ok
+NtSetInformationToken(own, TokenOwner, &owner, sizeof owner): ok
+NtSetInformationToken(own, TokenOwner, &owner, sizeof owner): ok
+NtSetInformationToken(own, TokenDefaultDacl, &dacl, sizeof dacl): ok
+default-dacl: ok
+ask(own, TokenStatistics, sizeof info): ok
+modified: ok
+NtSetInformationToken(least, TokenIntegrityLevel, &label, sizeof label): ok
+low: ok
+NtSetInformationToken(least, TokenIntegrityLevel, &label, sizeof label): ok
+NtSetInformationToken(own, TokenSessionId, &session, sizeof session): ok
+NtSetInformationToken(own, TokenStatistics, info, 56): ok
+NtSetInformationToken(own, TokenOwner, &owner, 2): ok
+NtSetInformationToken(query, TokenOwner, &owner, sizeof owner): ok
+list(&sd, stranger, client, 3, types, 3, &map, (void *)privileges, &size, granted, status): ok
+list: ok
+one(&sd, stranger, client, 3, types, 3, &map, (void *)privileges, &size, granted, status): ok
+one: ok
+one(&sd, stranger, client, 1, types, 3, &map, (void *)privileges, &size, granted, status): ok
+one-read: ok
+one(&sd, stranger, client, 5, NULL, 0, &map, (void *)privileges, &size, granted, status): ok
+not-self: ok
+one(&sd, users, client, 5, NULL, 0, &map, (void *)privileges, &size, granted, status): ok
+self: ok
+one(&sd, NULL, client, 1, types, 3, &map, (void *)privileges, &size, granted, status): ok
+one(&sd, NULL, client, 1, types, 3, &map, (void *)privileges, &size, granted, status): ok
+privilege-size: ok
+one(&sd, NULL, STALE_HANDLE, 1, types, 3, &map, (void *)privileges, &size, granted, status): ok
+NtImpersonateAnonymousToken(GetCurrentThread()): ok
+anonymous: ok
+anonymous-member: ok
+NtImpersonateAnonymousToken(event): ok
+NT(ST, NtSetInformationThread, HANDLE, int, void *, ULONG)(GetCurrentThread(), 5, &client, sizeof client): ok
+set-thread-token: ok
+member: ok
+member-primary: ok
+member-ex: ok
+member-ex-flags: ok
+close: ok

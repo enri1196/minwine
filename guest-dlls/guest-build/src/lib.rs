@@ -20,7 +20,8 @@
 //!    therefore checked against our own export lists at link time, never
 //!    against mingw's (`-nostdlib`). The symbols every guest DLL defines
 //!    itself ([`INTRINSICS`]) are imported as `DATA` there: no thunk
-//!    (D498).
+//!    (D498). A name the crate's `imports!` blocks take from one DLL is left
+//!    out of the others' libraries ([`import_lib_def`], D1272).
 //! 3. sets the entry point, the fixed preferred base and deterministic
 //!    linking.
 //!
@@ -489,9 +490,10 @@ fn cxx_type(value: &str) -> String {
 /// The x86 entries of the functions as Rust source (D1175), which the crate
 /// includes as its module `x86`: for each `crate::<module>::<function>` a
 /// function of the same path under `x86`, with the convention and the types
-/// the table states, which calls it. The Rust function is the x64 one, its
-/// addresses 64-bit integers and a class by value the address of the
-/// callee's copy: on x86 that copy is the argument itself.
+/// the table states, which calls it. The Rust function is the x64 one, with
+/// its own types, which `guest_common::entry32` makes of the slots (D1349),
+/// and a class by value the address of the callee's copy: on x86 that copy
+/// is the argument itself.
 pub fn cxx_rs(functions: &[CxxFunction], paths: &BTreeMap<String, String>) -> String {
     let mut modules: BTreeMap<&str, String> = BTreeMap::new();
     for f in functions {
@@ -505,16 +507,16 @@ pub fn cxx_rs(functions: &[CxxFunction], paths: &BTreeMap<String, String>) -> St
         let (mut params, mut args) = (Vec::new(), Vec::new());
         if f.thiscall {
             params.push("this: u32".to_string());
-            args.push("this as _".to_string());
+            args.push("arg(this)".to_string());
         }
         for (i, a) in f.args.iter().enumerate() {
             let ty = cxx_type(a);
             if ty.starts_with("Class") {
                 params.push(format!("mut a{i}: {ty}"));
-                args.push(format!("(&raw mut a{i}) as u32 as _"));
+                args.push(format!("arg((&raw mut a{i}) as u32)"));
             } else {
                 params.push(format!("a{i}: {ty}"));
-                args.push(format!("a{i} as _"));
+                args.push(format!("arg(a{i})"));
             }
         }
         if let Some(e) = &f.export {
@@ -522,7 +524,7 @@ pub fn cxx_rs(functions: &[CxxFunction], paths: &BTreeMap<String, String>) -> St
         }
         let abi = if f.thiscall { "thiscall" } else { "C" };
         let call = format!("crate::{path}({})", args.join(", "));
-        let body = if f.result == "void" { format!("{call};") } else { format!("{call} as _") };
+        let body = if f.result == "void" { format!("{call};") } else { format!("ret({call})") };
         let _ = writeln!(
             s,
             "    pub extern \"{abi}\" fn {name}({}) -> {} {{ {body} }}",
@@ -536,7 +538,10 @@ pub fn cxx_rs(functions: &[CxxFunction], paths: &BTreeMap<String, String>) -> St
          #[repr(C)]\npub struct Class<const WORDS: usize>([u32; WORDS]);\n",
     );
     for (module, body) in modules {
-        let _ = writeln!(s, "pub mod {module} {{\n    use super::Class;\n{body}}}");
+        let _ = writeln!(
+            s,
+            "pub mod {module} {{\n    use super::Class;\n    use guest_common::entry32::{{arg, ret}};\n{body}}}"
+        );
     }
     s
 }
@@ -827,15 +832,98 @@ pub fn x86_import_decorations(src: &str, lib: &str) -> BTreeMap<String, u32> {
             let decl = &decl[f + 3..];
             let Some(open) = decl.find('(') else { continue };
             let name = decl[..open].trim().to_string();
-            let close = decl[open..].find(')').map_or(decl.len(), |c| open + c);
+            // The list ends at the parenthesis that closes it: a type of
+            // more than one token has its own around it (D1349).
+            let mut depth = 0;
+            let close = decl[open..]
+                .find(|c| {
+                    depth += i32::from(c == '(') - i32::from(c == ')');
+                    depth == 0
+                })
+                .map_or(decl.len(), |c| open + c);
+            let mut depth = 0;
             let n: u32 = decl[open + 1..close]
-                .split(',')
+                .split(|c| {
+                    depth += i32::from(c == '(') - i32::from(c == ')');
+                    depth == 0 && c == ','
+                })
                 .filter_map(|p| p.split_once(':').map(|(_, t)| t.trim()))
                 .map(|t| if matches!(t, "u64" | "i64" | "f64") { 8 } else { 4 })
                 .sum();
             out.insert(name, n);
         }
         rest = &block[end..];
+    }
+    out
+}
+
+/// The functions the `imports!` blocks of `src` declare, by the library the
+/// block names (`minwine_kernelbase`), `cdecl` blocks included.
+fn declared_imports(src: &str) -> BTreeMap<String, BTreeSet<String>> {
+    // A `//` in a string only cuts that line short, which no block has.
+    let code: String = src.lines().flat_map(|l| [l.split("//").next().unwrap_or(""), "\n"]).collect();
+    let mut out: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    for block in code.split("imports!").skip(1) {
+        let Some(block) = block.trim_start().strip_prefix('{').map(str::trim_start) else { continue };
+        let block = block.strip_prefix("cdecl").unwrap_or(block).trim_start();
+        let Some((lib, body)) = block.strip_prefix('"').and_then(|b| b.split_once('"')) else { continue };
+        let body = body.split('}').next().unwrap_or("");
+        out.entry(lib.to_string()).or_default().extend(fn_names(body));
+    }
+    out
+}
+
+/// The definition file of the import library `minwine_<dep>` for a crate
+/// whose sources are `src`: [`import_def`] of the `exports.def` `def` of
+/// `dep`, less
+///
+/// - each name that `src`'s `imports!` blocks declare from another library
+///   and not from this one (D1272). The linker takes a name from the first
+///   library that has it, so without this the order of the blocks, not the
+///   library a block names, decided where a function that two DLLs export
+///   (`_errno` of ucrtbase and ntdll) came from. A name in no block stays in
+///   every library that has it. Only the crate's own `src` is read (D1283):
+///   for a block in a crate it links (dinput-core, display-class,
+///   machine-roots, xinput-legacy), the order of the libraries still
+///   decides. A `cfg` is not looked at, so a block that this build leaves
+///   out counts like any other;
+/// - for an i686 build, `x86_absent`: the functions `dep`'s i686 build leaves
+///   out ([`x86_absent`]), so that an import of one is a link error, as it is
+///   on x64 (D1129). It is `None` on x64.
+///
+/// rustc refers to an i686 `stdcall` import as `__imp__Name@N`, and the SDK
+/// import libraries rustc's target links by default (`-lkernel32`) have that
+/// exact symbol, so an undecorated one of ours would lose to them. The i686
+/// library therefore gets `Name@N` too for each import the blocks declare;
+/// `-k` keeps the DLL's import name undecorated (D1129).
+pub fn import_lib_def(def: &str, dep: &str, src: &str, x86_absent: Option<&BTreeSet<String>>) -> String {
+    let lib = format!("minwine_{dep}");
+    let declared = declared_imports(src);
+    let own = declared.get(&lib);
+    let elsewhere: BTreeSet<&str> = declared
+        .iter()
+        .filter(|(other, _)| **other != lib)
+        .flat_map(|(_, names)| names)
+        .filter(|name| !own.is_some_and(|own| own.contains(*name)))
+        .map(String::as_str)
+        .collect();
+    let mut out = String::new();
+    for line in import_def(def).lines() {
+        let code = line.split(';').next().unwrap_or("");
+        let mut words = code.split(|c: char| c.is_whitespace() || c == '=').filter(|w| !w.is_empty());
+        let taken = words.clone().next().is_some_and(|name| elsewhere.contains(name));
+        if taken || x86_absent.is_some_and(|absent| words.any(|w| absent.contains(w))) {
+            continue;
+        }
+        out.push_str(line);
+        out.push('\n');
+    }
+    if let Some(absent) = x86_absent {
+        for (name, n) in x86_import_decorations(src, &lib) {
+            if !absent.contains(&name) {
+                let _ = writeln!(out, "{name}@{n}");
+            }
+        }
     }
     out
 }
@@ -895,34 +983,16 @@ pub fn configure_exe(exe: Exe) {
 /// The import libraries of `imports` (sibling crates' `exports.def`) and
 /// the empty libgcc archives, in `out`, which joins the link search path.
 fn link_imports(manifest: &Path, out: &Path, imports: &[&str]) {
+    // Prints the `rerun-if-changed` of the sources, whose blocks the
+    // libraries depend on.
+    let src = crate_sources(&manifest.join("src"));
     for dep in imports {
         let dep_def = manifest.join("..").join(dep).join("exports.def");
         println!("cargo:rerun-if-changed={}", dep_def.display());
         let text = std::fs::read_to_string(&dep_def).unwrap_or_else(|e| panic!("{}: {e}", dep_def.display()));
+        let absent = is_x86().then(|| x86_absent(&manifest.join("..").join(dep)));
+        let def = import_lib_def(&text, dep, &src, absent.as_ref());
         let filtered = out.join(format!("minwine_{dep}.def"));
-        let mut def = import_def(&text);
-        if is_x86() {
-            // Only what the DLL's i686 build exports: an import of anything
-            // else is a link error, as it is on x64 (D1129).
-            let absent = x86_absent(&manifest.join("..").join(dep));
-            let exported = |line: &str| {
-                let code = line.split(';').next().unwrap_or("");
-                !code.split(|c: char| c.is_whitespace() || c == '=').any(|w| absent.contains(w))
-            };
-            def = def.lines().filter(|l| exported(l)).map(|l| format!("{l}\n")).collect();
-            // rustc refers to an i686 `stdcall` import as `__imp__Name@N`,
-            // and the SDK import libraries rustc's target links by default
-            // (`-lkernel32`) have that exact symbol, so an undecorated one of
-            // ours would lose to them. The import library gets `Name@N` for
-            // each import the crate's `imports!` blocks declare; `-k` keeps
-            // the DLL's import name undecorated (D1129).
-            let src = crate_sources(&manifest.join("src"));
-            for (name, n) in x86_import_decorations(&src, &format!("minwine_{dep}")) {
-                if !absent.contains(&name) {
-                    let _ = writeln!(def, "{name}@{n}");
-                }
-            }
-        }
         std::fs::write(&filtered, def).expect("write import def");
         import_lib(&filtered, &out.join(format!("libminwine_{dep}.a")));
     }
@@ -1102,11 +1172,11 @@ mod tests {
         ));
         let rs = cxx_rs(&functions, &paths);
         for line in [
-            "    #[unsafe(export_name = \"?f@C@@QAEHD@Z\")]\n    pub extern \"thiscall\" fn f(this: u32, a0: u8) -> i32 { crate::m::f(this as _, a0 as _) as _ }\n",
-            "    pub extern \"C\" fn g(mut a0: Class<6>) -> () { crate::m::g((&raw mut a0) as u32 as _); }\n",
+            "    #[unsafe(export_name = \"?f@C@@QAEHD@Z\")]\n    pub extern \"thiscall\" fn f(this: u32, a0: u8) -> i32 { ret(crate::m::f(arg(this), arg(a0))) }\n",
+            "    pub extern \"C\" fn g(mut a0: Class<6>) -> () { crate::m::g(arg((&raw mut a0) as u32)); }\n",
             // Only a table names it: not exported.
-            "}\n    pub extern \"thiscall\" fn del(this: u32, a0: u32) -> u32 { crate::m::del(this as _, a0 as _) as _ }\n",
-            "    #[unsafe(export_name = \"_Exp\")]\n    pub extern \"C\" fn _Exp(a0: u32, a1: f64) -> i16 { crate::m::_Exp(a0 as _, a1 as _) as _ }\n",
+            "}\n    pub extern \"thiscall\" fn del(this: u32, a0: u32) -> u32 { ret(crate::m::del(arg(this), arg(a0))) }\n",
+            "    #[unsafe(export_name = \"_Exp\")]\n    pub extern \"C\" fn _Exp(a0: u32, a1: f64) -> i16 { ret(crate::m::_Exp(arg(a0), arg(a1))) }\n",
         ] {
             assert!(rs.contains(line), "{line}\nis not in\n{rs}");
         }
@@ -1157,14 +1227,62 @@ mod tests {
     fn x86_import_decorations_count_the_stdcall_bytes() {
         let src = "guest_common::imports! { \"minwine_ntdll\", raw_ntdll;\n    fn NtClose(handle: SPtr) -> u32;\n    \
                    fn NtFsControlFile(\n        file: u64,\n        code: u32,\n        input: Ptr,\n    ) -> u32;\n    \
+                   fn RtlTyped(p: (crate::P<core::X>), q: (crate::Q<A, B>), n: u64) -> ();\n    \
                    fn RtlNoArgs() -> ();\n}\nguest_common::imports! {\n    \"minwine_kernelbase\", raw_kernelbase;\n    \
                    fn CloseHandle(h: u64) -> u32;\n}\n";
         let ntdll = x86_import_decorations(src, "minwine_ntdll");
-        let want: BTreeMap<String, u32> =
-            [("NtClose", 4), ("NtFsControlFile", 16), ("RtlNoArgs", 0)].map(|(n, b)| (n.to_string(), b)).into();
+        let want: BTreeMap<String, u32> = [("NtClose", 4), ("NtFsControlFile", 16), ("RtlTyped", 16), ("RtlNoArgs", 0)]
+            .map(|(n, b)| (n.to_string(), b))
+            .into();
         assert_eq!(ntdll, want);
         assert_eq!(x86_import_decorations(src, "minwine_kernelbase").get("CloseHandle"), Some(&8));
         assert!(x86_import_decorations(src, "minwine_user32").is_empty());
+    }
+
+    /// The lines of [`import_lib_def`] after `EXPORTS`.
+    fn library(def: &str, dep: &str, src: &str, absent: Option<&[&str]>) -> Vec<String> {
+        let absent = absent.map(|a| a.iter().map(|n| n.to_string()).collect());
+        let out = import_lib_def(&format!("LIBRARY {dep}.dll\nEXPORTS\n{def}"), dep, src, absent.as_ref());
+        out.lines().skip(2).map(str::to_string).collect()
+    }
+
+    #[test]
+    fn a_name_two_dlls_export_is_only_in_the_library_its_block_names() {
+        // `free` is in blocks of both, `Beep` in none.
+        let src = "imports! { \"minwine_ntdll\", raw_ntdll;\n    fn NtClose(h: u64) -> u32;\n    fn free(p: u64) -> ();\n}\n\
+                   // fn NtClose() from ucrtbase? no; see `imports! { \"minwine_ntdll\"`\n\
+                   mod m {\n    guest_common::imports! { cdecl \"minwine_ucrtbase\", raw_ucrtbase;\n        \
+                   // fn atoi(s: u64) -> i32;\n        fn _errno() -> u64;\n        fn free(p: u64) -> ();\n    }\n    \
+                   fn strtol() {}\n}\n";
+        let def = "_errno\nNtClose\nfree\natoi = atol\nBeep @7\nstrtol\n_errno_x\n";
+        assert_eq!(
+            library(def, "ntdll", src, None),
+            ["NtClose", "free", "atoi = atol", "Beep @7", "strtol", "_errno_x"]
+        );
+        assert_eq!(
+            library(def, "ucrtbase", src, None),
+            ["_errno", "free", "atoi = atol", "Beep @7", "strtol", "_errno_x"]
+        );
+        // A library no block names loses what the blocks take elsewhere.
+        assert_eq!(library(def, "msvcrt", src, None), ["atoi = atol", "Beep @7", "strtol", "_errno_x"]);
+        // Without blocks nothing is left out.
+        assert_eq!(library(def, "ntdll", "fn _errno() {}", None).len(), 7);
+    }
+
+    #[test]
+    fn an_alias_is_left_out_by_its_own_name() {
+        let src = "imports! { \"minwine_a\", raw_a;\n    fn Real(x: u64) -> u32;\n    fn Alias2() -> u32;\n}\n";
+        assert_eq!(library("Real\nAlias = Real\nAlias2 = Other\nOther\n", "b", src, None), ["Alias = Real", "Other"]);
+    }
+
+    #[test]
+    fn an_i686_library_also_lacks_what_the_i686_dll_lacks() {
+        let src = "imports! { \"minwine_ntdll\", raw_ntdll;\n    fn NtClose(h: Ptr) -> u32;\n    fn Gone(h: Ptr) -> u32;\n}\n\
+                   imports! { cdecl \"minwine_ucrtbase\", raw_ucrtbase;\n    fn _errno() -> Ptr;\n}\n";
+        let def = "NtClose\nGone\nZwGone = Gone\n_errno\n";
+        assert_eq!(library(def, "ntdll", src, Some(&["Gone"])), ["NtClose", "NtClose@4"]);
+        // `Gone` does not come from ucrtbase instead: the import is an error.
+        assert_eq!(library(def, "ucrtbase", src, Some(&[])), ["ZwGone = Gone", "_errno"]);
     }
 
     #[test]

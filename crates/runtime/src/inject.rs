@@ -230,7 +230,7 @@ fn admitted(ui: &Desktop, i: &Injected) -> bool {
 pub(crate) fn deliver(ui: &mut Desktop, i: &Injected, now: u64, errors: &mut Vec<String>) {
     let time = i.stamp(now);
     let from = Source { device: 0, extra: i.extra as u32, time };
-    let mark = (i.extra, time);
+    let mark = (i.extra, time, true);
     let mouse_data = |flags: u16, buttons: u16, data: u16, x: i32, y: i32| Data::Mouse { flags, buttons, data, x, y };
     match i.act {
         Act::Key(k) => {
@@ -239,7 +239,7 @@ pub(crate) fn deliver(ui: &mut Desktop, i: &Injected, now: u64, errors: &mut Vec
                 keys.inject(input, windows, k, now)
             };
             for (_, m) in &mut messages {
-                (m.extra, m.time) = mark;
+                (m.extra, m.time, m.synthetic) = mark;
             }
             // The last message is the key's own; AltGr's fake Ctrl makes no
             // record (D431).
@@ -256,6 +256,7 @@ pub(crate) fn deliver(ui: &mut Desktop, i: &Injected, now: u64, errors: &mut Vec
             (ui.mouse.x, ui.mouse.y) = p.at;
             ui.mouse.known = true;
             ui.mouse.over = p.root;
+            ui.mouse.stepped(time, i.extra);
             if p.warp {
                 if let Some(to) = mouse::logical_of(ui, p.root, p.at.0, p.at.1) {
                     ui.mouse.injected_warp(p.root, to, p.at, now);
@@ -341,6 +342,11 @@ impl<H: Host> Runtime<H> {
         }
         // The focus and the pointer as the compositor last reported them.
         self.native_events();
+        // Learn, BlockInput: no other thread's input has an effect. It is told
+        // that all went in (native run r2).
+        if lock(&self.windows).input.blocked.is_some_and(|t| t != self.tid()) {
+            return Ok(count);
+        }
         let now = self.now_ms();
         let mut errors = Vec::new();
         let s = send(&mut lock(&self.windows), &inputs, now, &mut errors);

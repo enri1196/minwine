@@ -25,7 +25,8 @@ use nt_types::abi::{
     UnicodeString, frame_flags,
 };
 
-use crate::heap::{HeapBlock, HeapCopy, ProcessHeap};
+use crate::heap::{HeapBlock, HeapCopy, ProcessHeap, is_heap_block};
+use crate::path::{Scratch, scratch};
 use crate::ptr::{self, GuestPtr, GuestSlice, read_u32, write_ptr};
 use nt_types::Ptr;
 
@@ -105,8 +106,9 @@ impl FramePtr {
         field!(self.header(), RtlActivationContextStackFrame.flags).read()
     }
 
+    /// 0, which no cookie is, for a frame of a program's own, which has none.
     fn cookie(self) -> u64 {
-        field!(self.0, Frame.cookie).read()
+        if self.flags() & frame_flags::HEAP_ALLOCATED == 0 { 0 } else { field!(self.0, Frame.cookie).read() }
     }
 }
 
@@ -365,16 +367,22 @@ impl Stack {
         if let Some(s) = Stack::of(teb) {
             return Some(s);
         }
+        let s = Stack::new(if teb == ptr::teb() { 2 } else { 0 })?;
+        // The thread's (its TEB's) from now on, until `free`.
+        Stack::slot(teb).write(nt_types::narrow(s.0.addr()));
+        Some(s)
+    }
+
+    /// An empty stack with `flags`, which [`free`](Stack::free) frees.
+    fn new(flags: u32) -> Option<Stack> {
         let block = HeapBlock::new_zeroed(size_of::<ActivationContextStack>() as u64)?;
-        let s = Stack(GuestPtr::new(block.addr()));
+        let s = Stack(GuestPtr::new(block.into_raw()));
         s.0.write(ActivationContextStack {
-            flags: if teb == ptr::teb() { 2 } else { 0 },
+            flags,
             next_cookie_sequence_number: 1,
             stack_id: NEXT_STACK.fetch_add(1, Ordering::Relaxed) & 0x0FFF_FFFF,
             ..Default::default()
         });
-        // The thread's (its TEB's) from now on, until `free`.
-        Stack::slot(teb).write(nt_types::narrow(block.into_raw()));
         Some(s)
     }
 
@@ -450,7 +458,7 @@ impl Stack {
 
     /// Take frame `f` off the top (`ActiveFrame` becomes its `Previous`)
     /// and own it again.
-    fn unlink(self, f: FramePtr) -> OwnedFrame {
+    fn unlink(self, f: FramePtr) -> Option<OwnedFrame> {
         self.active_field().write(nt_types::narrow(f.previous()));
         Stack::take(f)
     }
@@ -458,8 +466,12 @@ impl Stack {
     /// Own frame `f` again: a frame this stack's code linked, found by
     /// walking a stack from its `ActiveFrame` (D689's first `unsafe` site,
     /// `ptr::frame_from_raw`). The only place a frame goes back in its box.
-    fn take(f: FramePtr) -> OwnedFrame {
-        OwnedFrame(ptr::frame_from_raw(f.addr()))
+    /// `None` for a frame of a program's own
+    /// ([`RtlActivateActivationContextUnsafeFast`]), which is no block of the
+    /// heap and stays the program's.
+    fn take(f: FramePtr) -> Option<OwnedFrame> {
+        let ours = f.flags() & frame_flags::HEAP_ALLOCATED != 0 || is_heap_block(f.addr());
+        ours.then(|| OwnedFrame(ptr::frame_from_raw(f.addr())))
     }
 
     /// Pop the calling thread's frame of `cookie`: `Ok` when popped or
@@ -717,6 +729,111 @@ pub extern "system" fn RtlDeactivateActivationContext(_flags: u32, cookie: Ptr) 
     if let Err(s) = Stack::pop_cookie(cookie) {
         crate::except::RtlRaiseStatus(s);
     }
+}
+
+nt_types::abi_struct! {
+    #[layout(size = 0x48, x86 = 0x24, no_padding)]
+    /// `RTL_CALLER_ALLOCATED_ACTIVATION_CONTEXT_STACK_FRAME_EXTENDED`, 0x48
+    /// bytes (phnt): the program's `Size` and `Format`, the frame, and four
+    /// extra words. Where the frame is in it is inferred.
+    #[repr(C)]
+    pub(crate) struct CallerFrame {
+        size: nt_types::Ptr = 0 | 0,
+        format: u32 = 8 | 4,
+        _pad: [u8; nt_types::pick(4, 0)] = 0xC | 8,
+        frame: RtlActivationContextStackFrame = 0x10 | 8,
+        extra: [nt_types::Ptr; 4] = 0x28 | 0x14,
+    }
+}
+
+/// `VOID FASTCALL RtlActivateActivationContextUnsafeFast(PVOID CallerFrame,
+/// PVOID ActivationContext)`: push the program's own frame, which is not
+/// checked, no more than the context is. Without memory for the thread's
+/// activation stack nothing is pushed.
+#[cfg(not(target_arch = "x86"))]
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlActivateActivationContextUnsafeFast(caller: Ptr, h: Ptr) {
+    activate_own(caller, h)
+}
+
+/// The same in x86's registers.
+#[cfg(target_arch = "x86")]
+#[unsafe(no_mangle)]
+pub extern "fastcall" fn RtlActivateActivationContextUnsafeFast(caller: Ptr, h: Ptr) {
+    activate_own(caller, h)
+}
+
+fn activate_own(caller: Ptr, h: Ptr) {
+    let frame = field!(GuestPtr::<CallerFrame>::new(nt_types::wide(caller)), CallerFrame.frame);
+    let Some(stack) = Stack::get_or_make(ptr::teb()) else { return };
+    frame.write(RtlActivationContextStackFrame {
+        previous: stack.active_field().read(),
+        activation_context: h,
+        flags: frame_flags::OBSERVED_INIT_ROUTINE,
+        _pad: Default::default(),
+    });
+    stack.active_field().write(nt_types::narrow(frame.addr()));
+}
+
+/// `VOID FASTCALL RtlDeactivateActivationContextUnsafeFast(PVOID CallerFrame)`:
+/// frames still above it go with it, and one that is not on the stack is let
+/// be (both inferred).
+#[cfg(not(target_arch = "x86"))]
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlDeactivateActivationContextUnsafeFast(caller: Ptr) {
+    deactivate_own(caller)
+}
+
+/// The same in x86's registers.
+#[cfg(target_arch = "x86")]
+#[unsafe(no_mangle)]
+pub extern "fastcall" fn RtlDeactivateActivationContextUnsafeFast(caller: Ptr) {
+    deactivate_own(caller)
+}
+
+fn deactivate_own(caller: Ptr) {
+    let frame = field!(GuestPtr::<CallerFrame>::new(nt_types::wide(caller)), CallerFrame.frame);
+    if let Some(stack) = Stack::current() {
+        stack.pop_through(FramePtr::new(frame.addr()));
+    }
+}
+
+/// `NTSTATUS RtlAllocateActivationContextStack(PACTIVATION_CONTEXT_STACK
+/// *ActivationContextStack)`: an empty stack, for a thread. One that is there
+/// already stays (inferred).
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlAllocateActivationContextStack(out: Ptr) -> u32 {
+    let out = GuestPtr::<Ptr>::new(nt_types::wide(out));
+    if out.read() == 0 {
+        let Some(s) = Stack::new(0) else { return NtStatus::NO_MEMORY.to_raw() };
+        out.write(nt_types::narrow(s.0.addr()));
+    }
+    NtStatus::SUCCESS.to_raw()
+}
+
+/// `VOID RtlFreeActivationContextStack(PACTIVATION_CONTEXT_STACK
+/// ActivationContextStack)`: with the frames on it.
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlFreeActivationContextStack(stack: Ptr) {
+    if stack != 0 {
+        Stack(GuestPtr::new(nt_types::wide(stack))).free();
+    }
+}
+
+/// `BOOLEAN RtlIsActivationContextActive(PACTIVATION_CONTEXT
+/// ActivationContext)`: whether a frame of the thread's stack has it, the top
+/// one or not (seen running Wine).
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlIsActivationContextActive(h: Ptr) -> u8 {
+    Stack::current().is_some_and(|s| s.frames().any(|f| f.context() == nt_types::wide(h))).into()
+}
+
+/// `NTSTATUS RtlQueryInformationActiveActivationContext(ACTIVATION_CONTEXT_INFO_CLASS
+/// Class, PVOID Information, SIZE_T Length, PSIZE_T ReturnLength)`: the query
+/// with `USE_ACTIVE` (phnt).
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlQueryInformationActiveActivationContext(class: u32, buf: Ptr, len: Ptr, ret: Ptr) -> u32 {
+    RtlQueryInformationActivationContext(QUERY_USE_ACTIVE, 0, 0, class, buf, len, ret)
 }
 
 /// `NTSTATUS RtlGetActiveActivationContext(PHANDLE ActCtx)`: with a
@@ -992,6 +1109,23 @@ fn search<R>(
         }
     }
     None
+}
+
+/// The path the active context gives the DLL file `name`: in its assembly's
+/// directory, which is `System32` for the ones built in (D316).
+pub(crate) fn dll_file(name: impl Iterator<Item = u16> + Clone) -> Option<Result<Scratch, NtStatus>> {
+    search(
+        |b| b.find(blob::S_DLL, name.clone()),
+        |_, b, f| {
+            // The roster counts from 1.
+            let directory = b.assembly((f.roster as usize).saturating_sub(1)).directory;
+            let n = directory.len as usize / 2 + 1 + name.clone().count();
+            let mut path = scratch(n).ok_or(NtStatus::NO_MEMORY)?;
+            let units = b.units(directory).chain([u16::from(b'\\')]).chain(name.clone());
+            path.iter_mut().zip(units).for_each(|(to, u)| *to = u);
+            Ok(path)
+        },
+    )
 }
 
 /// Fill an `ACTCTX_SECTION_KEYED_DATA` (`cbSize` at least 0x40, checked by

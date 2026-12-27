@@ -5,7 +5,7 @@ use core::sync::atomic::{AtomicU32, Ordering};
 
 use guest_common::field;
 use guest_common::ptr::{self, GuestPtr, addr_of, write_u16, write_u32};
-use nt_types::abi::{ClientId, ObjectHandleFlagInformation, Peb, RtlUserProcessParameters, StartupInfoW, Teb};
+use nt_types::abi::{ClientId, ObjectHandleFlagInformation, RtlUserProcessParameters, StartupInfoW, Teb};
 use nt_types::file::duplicate as dup;
 use nt_types::{Handle, NtStatus, Ptr, SPtr};
 
@@ -140,20 +140,7 @@ pub extern "system" fn GetStartupInfoA(si: Ptr) {
 /// `BOOL IsDebuggerPresent(void)`
 #[unsafe(no_mangle)]
 pub extern "system" fn IsDebuggerPresent() -> u32 {
-    (field!(ptr::peb(), Peb.being_debugged).read() != 0) as u32
-}
-
-/// `void OutputDebugStringW(LPCWSTR lpOutputString)`: no debugger is ever
-/// attached, so the string goes nowhere.
-#[unsafe(no_mangle)]
-pub extern "system" fn OutputDebugStringW(_s: Ptr) {
-    let _s = nt_types::wide(_s);
-}
-
-/// `void OutputDebugStringA(LPCSTR lpOutputString)`
-#[unsafe(no_mangle)]
-pub extern "system" fn OutputDebugStringA(_s: Ptr) {
-    let _s = nt_types::wide(_s);
+    crate::debug::being_debugged().into()
 }
 
 /// `BOOL IsWow64Process(HANDLE hProcess, PBOOL Wow64Process)`: whether
@@ -400,7 +387,7 @@ pub extern "system" fn SetErrorMode(mode: u32) -> u32 {
 static WER_FLAGS: AtomicU32 = AtomicU32::new(0);
 
 /// `HRESULT_FROM_WIN32`.
-fn hresult_of(e: u32) -> u32 {
+pub(crate) fn hresult_of(e: u32) -> u32 {
     if e == 0 { 0 } else { 0x8007_0000 | (e & 0xFFFF) }
 }
 
@@ -485,11 +472,12 @@ pub extern "system" fn IsProcessInJob(process: SPtr, job: SPtr, result: Ptr) -> 
     1
 }
 
-/// `RESTART_MAX_CMD_LINE`.
+/// `RESTART_MAX_CMD_LINE`, the NUL counted (D1416).
 const RESTART_MAX_CMD_LINE: usize = 1024;
-/// `RESTART_NO_CRASH | RESTART_NO_HANG | RESTART_NO_PATCH | RESTART_NO_REBOOT`.
-const RESTART_FLAGS: u32 = 0xF;
-const E_INVALIDARG: u32 = 0x8007_0057;
+/// Each flag up to 0x80 is taken, `RESTART_NO_CRASH` to `RESTART_NO_REBOOT`
+/// (0xF) and those without a name (D1416). More are refused (inferred, D740).
+const RESTART_FLAGS: u32 = 0xFF;
+pub(crate) const E_INVALIDARG: u32 = 0x8007_0057;
 const ERROR_NOT_FOUND: u32 = 1168;
 
 /// This process's restart registration (D740 item 3): the command line
@@ -506,15 +494,16 @@ static RESTART: guest_common::sync::SpinLock<Restart> =
     guest_common::sync::SpinLock::new(Restart { registered: false, flags: 0, len: 0, line: [0; RESTART_MAX_CMD_LINE] });
 
 /// `HRESULT RegisterApplicationRestart(PCWSTR pwzCommandline, DWORD
-/// dwFlags)` (D740 item 3): kept for the process. A command line longer
-/// than `RESTART_MAX_CMD_LINE` characters is `E_INVALIDARG` (doc), as are
-/// other flags (inferred). NULL is an empty command line (doc).
+/// dwFlags)` (D740 item 3): kept for the process. A command line that does not
+/// fit `RESTART_MAX_CMD_LINE` characters with its NUL is `E_INVALIDARG`, and
+/// flags without a name are kept as well ([`RESTART_FLAGS`]). NULL is an empty
+/// command line (doc).
 #[unsafe(no_mangle)]
 pub extern "system" fn RegisterApplicationRestart(line: Ptr, flags: u32) -> u32 {
     let line = nt_types::wide(line);
     let units =
         if line == 0 { ptr::GuestSlice::new(GuestPtr::<u16>::new(0), 0) } else { ptr::wide_str(GuestPtr::new(line)) };
-    if units.len() > RESTART_MAX_CMD_LINE || flags & !RESTART_FLAGS != 0 {
+    if units.len() >= RESTART_MAX_CMD_LINE || flags > RESTART_FLAGS {
         return E_INVALIDARG;
     }
     let mut copy = [0u16; RESTART_MAX_CMD_LINE];
@@ -528,7 +517,7 @@ pub extern "system" fn RegisterApplicationRestart(line: Ptr, flags: u32) -> u32 
 }
 
 /// `HRESULT UnregisterApplicationRestart(void)` (D740 item 3): `S_OK`,
-/// registered or not (inferred).
+/// registered or not (D1416).
 #[unsafe(no_mangle)]
 pub extern "system" fn UnregisterApplicationRestart() -> u32 {
     RESTART.lock().registered = false;
@@ -538,9 +527,11 @@ pub extern "system" fn UnregisterApplicationRestart() -> u32 {
 /// `HRESULT GetApplicationRestartSettings(HANDLE hProcess, PWSTR
 /// pwzCommandline, PDWORD pcchSize, PDWORD pdwFlags)` (D740 item 3): this
 /// process's registration. Not registered: `HRESULT_FROM_WIN32(ERROR_NOT_FOUND)`
-/// (doc). A buffer smaller than the line and its NUL (NULL included):
-/// `HRESULT_FROM_WIN32(ERROR_INSUFFICIENT_BUFFER)` with the size needed
-/// (doc; NULL inferred). A NULL `pcchSize` is `E_INVALIDARG` (inferred).
+/// (doc). A buffer smaller than the line and its NUL:
+/// `HRESULT_FROM_WIN32(ERROR_INSUFFICIENT_BUFFER)` with the size needed (doc),
+/// the flags, and an empty string even for a size of 0; no buffer asks for the
+/// size, and is a success (D1416). A NULL `pcchSize` is `E_INVALIDARG`
+/// (inferred), and so is no process (D1416).
 /// Another process's registration is in that process only:
 /// `HRESULT_FROM_WIN32(ERROR_NOT_SUPPORTED)` (`limit restart-other-process`).
 #[unsafe(no_mangle)]
@@ -549,7 +540,7 @@ pub extern "system" fn GetApplicationRestartSettings(h: SPtr, out: Ptr, size: Pt
     let out = nt_types::wide(out);
     let size = nt_types::wide(size);
     let flags = nt_types::wide(flags);
-    if size == 0 {
+    if size == 0 || h == 0 {
         return E_INVALIDARG;
     }
     let pid = crate::create::GetProcessId(nt_types::narrow(h));
@@ -561,20 +552,25 @@ pub extern "system" fn GetApplicationRestartSettings(h: SPtr, out: Ptr, size: Pt
     }
     let r = RESTART.lock();
     if !r.registered {
+        write_u32(size, 0);
         return hresult_of(ERROR_NOT_FOUND);
     }
     let need = r.len + 1;
     let have = ptr::read_u32(size) as usize;
     write_u32(size, need as u32);
-    if out == 0 || have < need {
-        return hresult_of(err::INSUFFICIENT_BUFFER);
-    }
-    let p = GuestPtr::<u16>::new(out);
-    ptr::GuestSlice::new(p, r.len).copy_from(&r.line[..r.len]);
-    p.add(r.len).write(0);
     if flags != 0 {
         write_u32(flags, r.flags);
     }
+    if out == 0 {
+        return 0;
+    }
+    let p = GuestPtr::<u16>::new(out);
+    if have < need {
+        p.write(0);
+        return hresult_of(err::INSUFFICIENT_BUFFER);
+    }
+    ptr::GuestSlice::new(p, r.len).copy_from(&r.line[..r.len]);
+    p.add(r.len).write(0);
     0
 }
 

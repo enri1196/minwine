@@ -10,6 +10,7 @@ use nt_types::memory::{
     SYSTEM_LOGICAL_PROCESSOR_AND_GROUP_INFORMATION, SYSTEM_PROCESSOR_CYCLE_TIME_INFORMATION,
     SYSTEM_PROCESSOR_IDLE_CYCLE_TIME_INFORMATION, SYSTEM_PROCESSOR_INFORMATION,
 };
+use nt_types::sync::process;
 use nt_types::{Handle, NtStatus};
 
 use crate::{NtLayer, NtReply, Object, Output};
@@ -47,6 +48,11 @@ pub(crate) fn query_process(b: &NtLayer, h: Handle, class: u32, length: u32, buf
     match class {
         PROCESS_BASIC_INFORMATION => {}
         PROCESS_COOKIE => {
+            // phnt names the right; a handle with only the limited query
+            // right is refused (native run 52106714478, D1416).
+            if h != Handle::CURRENT_PROCESS && b.handles.get(h)?.access.0 & process::VM_WRITE == 0 {
+                return Err(NtStatus::ACCESS_DENIED);
+            }
             if length != 4 {
                 return Err(NtStatus::INFO_LENGTH_MISMATCH);
             }

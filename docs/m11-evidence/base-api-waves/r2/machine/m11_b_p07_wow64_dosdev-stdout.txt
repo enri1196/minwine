@@ -1,0 +1,64 @@
+the list of names: ok
+it has C:, NUL and PIPE: ok
+and not this program's: ok
+QueryDosDeviceW(L"NUL", w, 300): ok
+the device of NUL: ok
+QueryDosDeviceA("pipe", a, 300): ok
+the device of PIPE: ok
+QueryDosDeviceW(NAME, w, 300) -> ERROR_FILE_NOT_FOUND: ok
+QueryDosDeviceW(NULL, all, 8) -> ERROR_INSUFFICIENT_BUFFER: ok
+DefineDosDeviceW(quiet, NAME, L"one"): ok
+the mapping of a DOS path: ok
+DefineDosDeviceW(quiet | DDD_RAW_TARGET_PATH, NAME, L"\\Device\\Null"): ok
+both mappings, the newest first: FAIL
+as many characters in ANSI: ok
+QueryDosDeviceW(NAME, w, n - 1) -> ERROR_INSUFFICIENT_BUFFER: ok
+the name is listed: ok
+the null device by the name: ok
+DefineDosDeviceW(quiet | DDD_REMOVE_DEFINITION | DDD_RAW_TARGET_PATH | DDD_EXACT_MATCH_ON_REMOVE, NAME, L"\\Device") -> ERROR_FILE_NOT_FOUND: ok
+DefineDosDeviceW(quiet | DDD_REMOVE_DEFINITION | DDD_RAW_TARGET_PATH, NAME, L"\\Device"): ok
+QueryDosDeviceW(NAME, w, 300): ok
+the older one again: ok
+a file through the name: ok
+DefineDosDeviceW(quiet | DDD_REMOVE_DEFINITION, NAME, two) -> ERROR_FILE_NOT_FOUND: ok
+DefineDosDeviceW(quiet | DDD_REMOVE_DEFINITION | DDD_EXACT_MATCH_ON_REMOVE, NAME, one): ok
+QueryDosDeviceW(NAME, w, 300) -> ERROR_FILE_NOT_FOUND: ok
+it succeeded: DefineDosDeviceW(quiet | DDD_REMOVE_DEFINITION, NAME, NULL) -> ERROR_FILE_NOT_FOUND: FAIL
+it succeeded: DefineDosDeviceW(quiet, NULL, one) -> ERROR_INVALID_PARAMETER: FAIL
+DefineDosDeviceW(quiet, NAME, NULL) -> ERROR_INVALID_PARAMETER: ok
+DefineDosDeviceW(quiet | DDD_EXACT_MATCH_ON_REMOVE, NAME, one) -> ERROR_INVALID_PARAMETER: ok
+DefineDosDeviceW(0x80000000, NAME, one) -> ERROR_INVALID_PARAMETER: ok
+it succeeded: DefineDosDeviceW(quiet, NAME L":", one) -> ERROR_INVALID_NAME: FAIL
+error 3, not 123: DefineDosDeviceW(quiet, NAME L"\\", one) -> ERROR_INVALID_NAME: FAIL
+GetDriveTypeW(root): ok
+GetFileAttributesW(root): ok
+DefineDosDeviceA(DDD_NO_BROADCAST_SYSTEM, narrow, "two"): ok
+one more drive: ok
+GetLogicalDriveStringsW(200, roots): ok
+its root is listed: ok
+GetLogicalDriveStringsW(before, roots): ok
+GetLogicalDriveStringsA(sizeof a, a): ok
+GetDriveType: a drive: ok
+a file on it: ok
+its files are listed: ok
+a new file on it: ok
+MoveFileW((wchar_t[]){letter[0], L':', L'\\', L'g', 0}, (wchar_t[]){letter[0], L':', L'\\', L'h', 0}): ok
+moved on it: ok
+SetCurrentDirectoryW(root): ok
+the current directory: ok
+an empty path has no volume: ok
+error 87: GetVolumePathNameW(file, w, 300): FAIL
+the path name of its volume: FAIL
+GetDiskFreeSpaceExW(root, NULL, &size, NULL): ok
+no volume name: ok
+observe its error: 87
+DefineDosDeviceW(DDD_NO_BROADCAST_SYSTEM | DDD_RAW_TARGET_PATH, letter, target): ok
+QueryDosDeviceW(letter, w, 300): ok
+the letter leads to the volume: ok
+GetFileAttributes on it: ok
+observe the volume's name by it: 1
+observe among the volume's paths: 0
+DefineDosDeviceW(DDD_NO_BROADCAST_SYSTEM | DDD_REMOVE_DEFINITION, letter, NULL): ok
+DefineDosDeviceW(DDD_NO_BROADCAST_SYSTEM | DDD_REMOVE_DEFINITION, letter, NULL): ok
+the drive is gone: ok
+still running after 50 seconds

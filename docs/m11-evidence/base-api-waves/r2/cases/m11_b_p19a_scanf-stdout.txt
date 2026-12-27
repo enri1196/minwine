@@ -1,0 +1,50 @@
+"%d%i%i%x" on "7 0x2A 052 beef": 4 i 7 42 42 48879
+"%d,%hd:%I64d" on "  -12,300:9876543210": 3 i -12 589505315 589505315 589505315 h 300 q 9876543210
+"%f %lf" on "2.75e2 -.5": 2 f 275.0000 d -0.5000
+"%s %[a-z]%d" on "alpha beta42": 3 s alpha\00## beta\00### ######## i 42 589505315 589505315 589505315
+"%c%2c%s" on "xyzzy": 3 s x####### yz###### zy\00\00####
+  _sscanf_l differs: 3
+  fscanf differs: 3
+  _fscanf_l differs: 3
+  scanf differs: 3
+  _scanf_l differs: 3
+"%ls %hs" on "wide narrow": 2 w wide\0000\2323\2323\2323 \2323\2323\2323\2323\2323\2323\2323\2323 \2323\2323\2323\2323\2323\2323\2323\2323 s narrow\00\00 ######## ########
+  _sscanf_l differs: 2
+  fscanf differs: 2
+  _fscanf_l differs: 2
+  scanf differs: 2
+  _scanf_l differs: 2
+"%d of %d" on "10 of twenty": 1 i 10 589505315 589505315 589505315
+"%d%% off%n" on "35% off": 1 i 35 7 589505315 589505315
+"%*[^=]=%[^;]" on "key=value;rest": 1 s value\00## ######## ########
+"%[][a]%[z-]" on "[a]-z": 2 s [a]\00#### -z\00##### ########
+"%s %[a-z]%d" on "alpha beta42": 3 s alpha\00## beta\00### ######## i 42 589505315 589505315 589505315
+  scanf_s differs: -1
+"%c%2c%s" on "xyzzy": 2 s x####### yz###### \00y######
+  sscanf_s differs: 3
+  _sscanf_s_l differs: 3
+  fscanf_s differs: 3
+  _fscanf_s_l differs: 3
+  scanf_s differs: -1
+  _scanf_s_l differs: 3
+"%d%I64d" on "8 -8": 2 i 8 589505315 589505315 589505315 q -8
+  scanf_s differs: -1
+L"%d%i%i%x" on "7 0x2A 052 beef": 4 i 7 42 42 48879
+L"%s%3s%c" on "alpha beta": 3 w alpha\0000\2323\2323 bet\0000\2323\2323\2323\2323 a\2323\2323\2323\2323\2323\2323\2323
+L"%hs %ls" on "narrow wide": 2 s narrow\00# ######## ######## w wide\0000\0000\2323\2323 \2323\2323\2323\2323\2323\2323\2323\2323 \2323\2323\2323\2323\2323\2323\2323\2323
+  fwscanf differs: 2
+  _fwscanf_l differs: 2
+  wscanf differs: 2
+  _wscanf_l differs: 2
+L"%[^:]:%d%n" on "id:77 left": 2 w id\0000\2323\2323\2323\2323\2323 \2323\2323\2323\2323\2323\2323\2323\2323 \2323\2323\2323\2323\2323\2323\2323\2323 i 77 5 589505315 589505315
+L"%lf" on "1e3": 1 d 1000.0000
+L"%s %[a-z]%d" on "alpha beta42": 3 w alpha\0000\2323\2323 beta\0000\2323\2323\2323 \2323\2323\2323\2323\2323\2323\2323\2323 i 42 589505315 589505315 589505315
+L"%c%2c%s" on "xyzzy": 2 w x\2323\2323\2323\2323\2323\2323\2323 yz\2323\2323\2323\2323\2323\2323 \0000y\2323\2323\2323\2323\2323\2323
+  fwscanf_s differs: 3
+  _fwscanf_s_l differs: 3
+  wscanf_s differs: 3
+  _wscanf_s_l differs: 3
+_snscanf of 3: 1 123
+_snwscanf of 2: 1 12
+fscanf: 1 12 then 'a', 1 bc then 0x20, 0 then '0', 2 34 end, -1
+fwscanf, binary: 1 12, 1 0x3b1 then 0x20

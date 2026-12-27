@@ -1,0 +1,10 @@
+# M11, D1318 (tests/guest-progs/m11_b_p14_saving.c):
+# compound files when saving fails: a program's byte array that fails at each
+# write or is full, others' commits, conversions, SwitchToFile.
+# Self-checking: it must exit 0 (D49). The program's header names what is
+# checked as minwine's own answer.
+exe = m11_b_p14_saving.exe
+since = M11
+oracle = no
+profiles = no-display
+timeout-seconds = 60

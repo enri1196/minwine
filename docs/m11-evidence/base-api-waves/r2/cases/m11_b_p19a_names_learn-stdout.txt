@@ -1,0 +1,17 @@
+WRONG: _wmkdir, no name: ENOENT, not EINVAL
+WRONG: _wrmdir, no name: ENOENT, not EINVAL
+WRONG: _getdcwd, a buffer of 0: ERANGE, not EINVAL
+WRONG: _getdiskfree, past Z:: 87, not 22
+WRONG: _getdiskfree, no structure: 87, not 22
+WRONG: _searchenv_s, no such variable: 2, not 0
+WRONG: _searchenv_s, no such variable: 0, not 35
+WRONG: _wsearchenv_s, no such variable: 2, not 0
+WRONG: _wsearchenv_s, no such variable: 0, not 8995
+WRONG: _stat of 2.25 GiB: 0, not -1
+WRONG: _stat of 2.25 GiB: 0, not EOVERFLOW
+WRONG: _fstat of 2.25 GiB: 0, not -1
+WRONG: _fstat of 2.25 GiB: 0, not EOVERFLOW
+WRONG: _futime64, not open for writing: EINVAL, not EACCES
+WRONG: _wunlink, no name: ENOENT, not EINVAL
+WRONG: _wremove, no name: ENOENT, not EINVAL
+crashed

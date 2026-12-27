@@ -1,0 +1,88 @@
+gregorian: FAIL
+observe monday: 3435973836
+update-day-of-week: FAIL
+gregorian-us: FAIL
+japan: FAIL
+taiwan: FAIL
+korea: FAIL
+hijri: FAIL
+thai: FAIL
+hebrew: FAIL
+me-french: FAIL
+arabic: FAIL
+xlit-english: FAIL
+xlit-french: FAIL
+day-of-no-month: ok
+update-of-no-day: ok
+no-calendar: ok
+no-hour: ok
+systemtime-bad: ok
+systemtime-early: FAIL
+to-no-calendar: ok
+null-systemtime: ok
+null-date: ok
+observe um-al-qura: 0
+observe um-al-qura-error: 87
+range-gregorian: FAIL
+observe gregorian-last-year: 9999
+range-taiwan: ok
+range-hebrew: ok
+observe hebrew-first-year: 5343
+observe hebrew-last-year: 5999
+range-japan: ok
+observe japan-first-month: 9
+range-no-calendar: ok
+range-null: ok
+month: ok
+year: ok
+week: ok
+day: ok
+hour: FAIL
+minute: FAIL
+second: FAIL
+tick: FAIL
+hebrew-months: FAIL
+era-change: FAIL
+observe past-the-last-day: 0
+before-1601: ok
+unit-9: ok
+adjust-null: ok
+observe era-unit: 0
+february: FAIL
+ramadan: FAIL
+months: ok
+month-13: ok
+months-no-era: ok
+leap-year: ok
+leap-year-thai: ok
+leap-year-not: ok
+leap-year-no-calendar: ok
+leap-month: FAIL
+leap-day: FAIL
+leap-day-no-day: ok
+compare-same: FAIL
+compare-later: FAIL
+observe compare-earlier-first: 77
+compare-bad: ok
+difference: FAIL
+observe difference-later-second: 77
+difference-bad: ok
+observe nls-day-0: 1
+observe nls-day-6: 0
+format-short: FAIL
+format-long: FAIL
+format-year-month: FAIL
+format-default: FAIL
+format-picture: FAIL
+format-japan: FAIL
+format-lcid: FAIL
+format-invariant: FAIL
+format-size: FAIL
+format-small: FAIL
+format-two-kinds: FAIL
+format-flags-with-picture: FAIL
+format-unknown-flag: FAIL
+format-null-date: ok
+format-no-locale: ok
+format-no-day: ok
+observe japan-era: observe hebrew-names: observe hijri-names: fails: 41

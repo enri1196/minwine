@@ -1,0 +1,16 @@
+  30380 of 40000 drawings had another mode
+FAIL graphics: no setting lost
+  4000 of 4000 strings had another line alignment
+FAIL format: no setting lost
+  kind 1: GdipDisposeImage(x)
+  kind 1: GdipGetImageGraphicsContext(x, &out)
+  kind 1: GdipSaveImageToFile(x, L"no.png", &png, NULL)
+  kind 1: GdipSetSolidFillColor(x, 0)
+  kind 1: GdipDeleteBrush(x)
+  kind 1: GdipCreatePen2(x, 1, 0, &out)
+  kind 1: GdipFillRectangleI(o[GRAPHICS], x, 0, 0, 1, 1)
+  kind 1: GdipFillEllipseI(o[GRAPHICS], x, 0, 0, 1, 1)
+  kind 1: GdipDrawString(o[GRAPHICS], L"x", 1, o[FONT], &r, o[FORMAT], x)
+  kind 1: GdipDeletePen(x)
+  kind 1: GdipDrawRectangleI(o[GRAPHICS], x, 0, 0, 1, 1)
+  kind 1: GdipDrawLineI(o[GRAPHICS], x, 0, 0, 1, 1)

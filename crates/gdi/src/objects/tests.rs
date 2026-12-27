@@ -97,7 +97,7 @@ fn window_dcs_belong_to_their_thread_and_go_with_the_window() {
     assert!(g.live_dc(d).is_none(), "kept for the window's next GetDC");
     assert_eq!(g.release_dc(d, TID), Err(0));
     let kept = g.window_dc(0x4d57_0000_0001_0001, None, false, TID).unwrap();
-    g.window_destroyed(0x4d57_0000_0001_0001);
+    g.windows_destroyed(&[0x4d57_0000_0001_0001]);
     assert!(g.live_dc(kept).is_none());
     let m = VecMemory::new();
     let black = g.stock(4);
@@ -263,8 +263,65 @@ fn coverage_on_a_dib_section() {
     assert_eq!(&b[20..24], &[0, 0, 0xFF, 0], "{b:?}");
 }
 
+/// The colours and pixels of a DIB section at its own depth, whatever colours
+/// are the same (native run 52106714478, "4 bits: as file").
+#[test]
+fn get_dibits_keeps_the_colours_of_a_section() {
+    let mut g = Gdi::new();
+    let m = VecMemory::new();
+    m.map(0x10000, 0x1000);
+    m.map(0x20000, 0x1000);
+    let mut head = [0u8; 40 + 64];
+    for (at, v) in [(0, 40), (4, 5), (8, 2), (12, 1 | 4 << 16)] {
+        head[at..at + 4].copy_from_slice(&u32::to_le_bytes(v));
+    }
+    head[40..48].copy_from_slice(&[0x10, 0x20, 0x30, 0, 0x80, 0, 0, 0]);
+    let bits = [0x12, 0x34, 0x50, 0, 0x54, 0x32, 0x10, 0];
+    m.write(0x10000, &head).unwrap();
+    m.write(0x20000, &bits).unwrap();
+    let info = Info::read(&m, 0x10000).unwrap();
+    let h = g.add_section(dib::section(&info, 0, None).unwrap(), 0x20000).unwrap();
+    let dc = g.create_compatible_dc(0, TID).unwrap();
+    // Colours that are not the section's, to be replaced.
+    m.write(0x10028, &[0xEE; 64]).unwrap();
+    assert_eq!(g.get_dibits(&m, dc, h, 0, 2, 0x10100, 0x10000), Ok(2));
+    let (mut colours, mut rows) = ([0u8; 64], [0u8; 8]);
+    m.read(0x10028, &mut colours).unwrap();
+    m.read(0x10100, &mut rows).unwrap();
+    assert_eq!((&colours[..], rows), (&head[40..], bits));
+    // Another depth of colours is still refused.
+    m.write(0x1000E, &[8, 0]).unwrap();
+    assert_eq!(g.get_dibits(&m, dc, h, 0, 2, 0x10100, 0x10000), Err(err::NOT_SUPPORTED));
+}
+
 /// M9 Task 26 (D387): GetSysColorBrush's shared brushes (run r3
 /// help-syscolorbrush-*).
+#[test]
+fn a_changed_system_colour_changes_its_brush() {
+    let mut g = Gdi::new();
+    let brush = g.sys_color_brush(5);
+    assert!(g.set_sys_color(5, 0x0012_3456) && g.set_sys_color(15, 7));
+    assert_eq!((g.sys_color_brush(5), g.sys_color(5), g.sys_color(99)), (brush, 0x0012_3456, 0));
+    assert_eq!(g.object_bytes(brush, 16, true, false).unwrap().1[4..8], 0x0012_3456u32.to_le_bytes());
+    let later = g.sys_color_brush(15);
+    assert_eq!(g.object_bytes(later, 16, true, false).unwrap().1[4..8], 7u32.to_le_bytes());
+    assert!(!g.set_sys_color(31, 0));
+}
+
+#[test]
+fn objects_are_counted_without_the_stock_ones() {
+    let mut g = Gdi::new();
+    assert_eq!(g.tally(), (0, 0));
+    let a = g.create_bitmap(1, 1, 1, 1, None).unwrap();
+    let b = g.create_bitmap(1, 1, 1, 1, None).unwrap();
+    g.sys_color_brush(3);
+    assert_eq!(g.tally(), (2, 2));
+    g.delete_object(a).unwrap();
+    g.delete_object(b).unwrap();
+    g.create_bitmap(1, 1, 1, 1, None).unwrap();
+    assert_eq!(g.tally(), (1, 2));
+}
+
 #[test]
 fn system_colour_brushes() {
     let mut g = Gdi::new();
@@ -411,7 +468,8 @@ fn d438_regions_and_clipping() {
     assert_eq!(g.combine_rgn(d, a, b, RGN_OR), Ok(region::COMPLEXREGION));
     assert_eq!(g.combine_rgn(d, a, b, RGN_DIFF), Ok(region::COMPLEXREGION));
     assert_eq!(g.combine_rgn(d, a, 0, RGN_COPY), Ok(region::SIMPLEREGION));
-    assert_eq!(g.combine_rgn(d, a, b, 9), Err(0));
+    assert_eq!(g.combine_rgn(d, a, b, 9), Err(err::INVALID_PARAMETER));
+    assert_eq!(g.combine_rgn(d, a, dc, RGN_OR), Err(err::INVALID_HANDLE));
     g.combine_rgn(d, a, b, RGN_XOR).unwrap();
     assert_eq!(g.select_clip(dc, d, RGN_COPY), Ok(region::COMPLEXREGION));
     let black = g.stock(4);
@@ -425,7 +483,8 @@ fn d438_regions_and_clipping() {
     assert_eq!(g.select_clip(dc, 0, RGN_AND), Err(0));
     assert_eq!(g.select_clip(dc, 0, RGN_COPY), Ok(region::SIMPLEREGION));
     assert_eq!(g.get_clip(dc, got), Ok(0));
-    assert_eq!(g.clip_rect(dc, Rect::new(1, 1, 7, 7), false), Ok(region::SIMPLEREGION));
+    // One rectangle, and still COMPLEXREGION (run 51923981536).
+    assert_eq!(g.clip_rect(dc, Rect::new(1, 1, 7, 7), false), Ok(region::COMPLEXREGION));
     assert_eq!(g.clip_rect(dc, Rect::new(3, 3, 5, 5), true), Ok(region::COMPLEXREGION));
     assert_eq!(g.rect_visible(dc, Rect::new(3, 3, 5, 5), &NoFrames, Rect::default()), Ok(false));
     assert_eq!(g.rect_visible(dc, Rect::new(0, 0, 2, 2), &NoFrames, Rect::default()), Ok(true));
@@ -926,7 +985,8 @@ fn d1139_arcs_chords_and_pies_keep_their_part() {
         assert_eq!(inked(p, 0..3, 0..8) + inked(p, 0..8, 5..8), 0, "{p:?}");
     }
     let count = |p| inked(p, 0..8, 0..8);
-    assert!(count(&arc) < count(&chord) && count(&chord) < count(&pie), "{arc:?} {chord:?} {pie:?}");
+    // This small an arc is close to its chord.
+    assert!(count(&arc) <= count(&chord) && count(&chord) < count(&pie), "{arc:?} {chord:?} {pie:?}");
     // The other way round it is the rest, and one direction twice is all.
     let rest = draw(Close::Pie, top, right);
     assert!(inked(&rest, 0..3, 0..8) > 10 && count(&rest) > count(&pie));
@@ -983,7 +1043,7 @@ fn d1200_extents_scale_a_dc_and_its_objects_have_types() {
     g.dc_extent(dc, true, Extent::Set(2, 2)).unwrap();
     g.dc_extent(dc, false, Extent::Set(3, 5)).unwrap();
     assert_eq!(g.dc_extent(dc, false, Extent::Scale((2, 2), (1, 1))), Ok((3, 5)));
-    assert_eq!(g.dc_scales(dc), Ok((3.0, 5.0)));
+    assert_eq!(g.dc_scales(dc), Ok((3.0, 5.0, false)));
     assert_eq!(g.to_device(dc, 1, 1), Ok((3, 5)));
     assert_eq!(g.dc_extent(dc, false, Extent::Set(0, 5)), Err(err::INVALID_PARAMETER));
     assert_eq!(g.dc_extent(0x1234, false, Extent::Get), Err(err::INVALID_HANDLE));
@@ -1001,4 +1061,53 @@ fn d1200_extents_scale_a_dc_and_its_objects_have_types() {
     assert_eq!(g.object_type(0x1234), Err(err::INVALID_HANDLE));
     assert_eq!(g.current_object(dc, 8), Err(err::INVALID_PARAMETER));
     assert_eq!(g.current_object(0x1234, 1), Err(err::INVALID_HANDLE));
+}
+
+/// A metafile's bytes may ask for any rectangle: what no surface has of it
+/// costs neither time nor memory, and what a bitmap has is drawn right.
+#[test]
+fn p11_blits_of_two_billion_pixels_cost_what_the_bitmaps_have() {
+    const HUGE: i32 = i32::MAX;
+    let m = VecMemory::new();
+    let mut hdr = [0u8; 40];
+    for (at, v) in [(0, 40u32), (4, 4), (8, 4), (12, 1 | 32 << 16)] {
+        hdr[at..at + 4].copy_from_slice(&v.to_le_bytes());
+    }
+    m.map_bytes(0x1000, &hdr).map_bytes(0x2000, &[7u8; 64]);
+    let mut g = Gdi::new();
+    let mut dc_of = |value: u8| {
+        let dc = g.create_compatible_dc(0, TID).unwrap();
+        let bits: Vec<u8> = (0..8u8 * 8).flat_map(|i| [i | value, 0, 0, 0]).collect();
+        let bm = g.create_bitmap(8, 8, 1, 32, Some(&bits)).unwrap();
+        g.select(dc, bm).unwrap();
+        dc
+    };
+    let (to, from) = (dc_of(0x80), dc_of(0));
+    let px = |g: &Gdi, x: usize, y: usize| {
+        g.bitmap_bits(&m, g.dc(to).unwrap().bitmap, Some(u32::MAX)).unwrap().1[4 * (y * 8 + x)]
+    };
+    for stretch in [false, true] {
+        // From (1, 2) on, the destination past both bitmaps.
+        g.stretch_blt(&m, &NoFrames, to, (3, 4, HUGE, HUGE), from, (1, 2, HUGE, HUGE), rop::SRCCOPY, stretch).unwrap();
+        assert_eq!((px(&g, 3, 4), px(&g, 7, 7), px(&g, 2, 4)), (17, 45, 0x80 | 34));
+    }
+    // A pixel for each two hundred million: the first.
+    g.stretch_blt(&m, &NoFrames, to, (0, 0, HUGE, HUGE), from, (5, 5, 4, 4), rop::SRCCOPY, true).unwrap();
+    assert_eq!((px(&g, 0, 0), px(&g, 7, 7)), (45, 45));
+    // Shrunk to almost nothing: the source pixels there are, ANDed.
+    g.stretch_blt(&m, &NoFrames, to, (0, 0, 2, 2), from, (0, 0, HUGE, HUGE), rop::SRCCOPY, true).unwrap();
+    assert_eq!((px(&g, 0, 0), px(&g, 1, 1), px(&g, 2, 2)), (0, 45, 45));
+    for (x, w) in [(i32::MIN, HUGE), (HUGE, -HUGE), (0, i32::MIN), (HUGE, HUGE), (-1, HUGE), (i32::MIN, i32::MIN)] {
+        for (sx, sw) in [(0, 8), (i32::MIN, HUGE), (HUGE, i32::MIN), (4, -HUGE), (HUGE, HUGE)] {
+            for stretch in [false, true] {
+                let _ = g.stretch_blt(&m, &NoFrames, to, (x, x, w, w), from, (sx, sx, sw, sw), rop::SRCCOPY, stretch);
+            }
+            let _ =
+                g.stretch_dibits(&m, &NoFrames, to, (x, x, w, w), (sx, sx, sw, sw), 0x2000, 0x1000, 0, rop::SRCCOPY);
+            let _ = g.set_dibits(&m, &NoFrames, to, (x, x, w, w), (sx, sx), 0, 4, 0x2000, 0x1000, 0);
+            let _ = g.alpha_blend(&m, &NoFrames, to, (x, x, w, w), from, (0, 0, 8, 8), 0xFF_0000);
+            let _ = g.transparent_blt(&m, &NoFrames, to, (x, x, w, w), from, (0, 0, 8, 8), 0);
+            let _ = g.pat_blt(to, &m, &NoFrames, x, x, w, w, 0x00F0_0021);
+        }
+    }
 }

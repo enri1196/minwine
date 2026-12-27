@@ -152,11 +152,13 @@ impl Verdict {
 }
 
 /// The verdict for the file whose bytes are `file`, with `anchors` the
-/// trusted roots.
+/// trusted roots. A file that is no image is `TRUST_E_SUBJECT_FORM_UNKNOWN`
+/// (run 52106714478 shows the last error, and that the result is not
+/// `TRUST_E_NOSIGNATURE`; D1417).
 pub fn verify_file<'a>(crypto: &mut impl Crypto, file: &'a [u8], anchors: &[Anchor<'a>], policy: &Policy) -> Verdict {
     let image = match Image::parse(file) {
         Ok(i) => i,
-        Err(PeError::NotPe) => return Verdict::no_signature(status::TRUST_E_SUBJECT_FORM_UNKNOWN),
+        Err(PeError::NotPe) => return Verdict::of(status::TRUST_E_SUBJECT_FORM_UNKNOWN),
         Err(PeError::Unsigned | PeError::BadTable) => return Verdict::no_signature(status::TRUST_E_NOSIGNATURE),
     };
     match verify_image(crypto, &image, anchors, policy) {

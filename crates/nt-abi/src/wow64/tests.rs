@@ -7,7 +7,7 @@ const SCRATCH: u64 = 0x10_0000;
 const SCRATCH_LEN: u64 = 0x1_0000;
 const IOSB32: u64 = 0x2_0000;
 const BUF: u64 = 0x3_0000;
-const OUT: u64 = 0x4_0000;
+pub(super) const OUT: u64 = 0x4_0000;
 /// Named slots past [`OUT`]: an x86 `OBJECT_ATTRIBUTES`, a size, and the
 /// x86 return lengths.
 const OA_AT: u64 = OUT + 0x40;
@@ -16,7 +16,7 @@ const RET_AT: u64 = OUT + 0x100;
 const RET8_AT: u64 = OUT + 8;
 const RET_FAR: u64 = OUT + 0x800;
 
-const CTX: Ctx = Ctx {
+pub(super) const CTX: Ctx = Ctx {
     scratch: SCRATCH,
     scratch_len: SCRATCH_LEN,
     peb64: 0x7F00_0000,
@@ -26,7 +26,7 @@ const CTX: Ctx = Ctx {
     fs_redirect: true,
 };
 
-fn mem() -> VecMemory {
+pub(super) fn mem() -> VecMemory {
     let m = VecMemory::new();
     m.map(SCRATCH, SCRATCH_LEN as usize);
     m.map(IOSB32, 8);
@@ -35,7 +35,7 @@ fn mem() -> VecMemory {
     m
 }
 
-fn rd(m: &VecMemory, at: u64, n: usize) -> Vec<u8> {
+pub(super) fn rd(m: &VecMemory, at: u64, n: usize) -> Vec<u8> {
     let mut b = vec![0u8; n];
     m.read(at, &mut b).unwrap();
     b
@@ -45,7 +45,7 @@ fn write_call(iosb: u64) -> RawCall {
     RawCall::new(Sysno::NtWriteFile, &[Handle::STD_OUTPUT.0, 0, 0, 0, iosb, BUF, 5, 0, 0])
 }
 
-fn tr(nr: Sysno, args: &[u64], m: &VecMemory) -> Result<Translated, NtStatus> {
+pub(super) fn tr(nr: Sysno, args: &[u64], m: &VecMemory) -> Result<Translated, NtStatus> {
     translate(nr, &RawCall::new(nr, args), &CTX, m)
 }
 
@@ -303,6 +303,37 @@ fn a_token_user_points_at_its_sid_after_the_shorter_head() {
     assert_eq!(m.read_u32(OUT).unwrap() as u64, OUT + 8);
     assert_eq!(rd(&m, OUT + 8, 12), sid);
     assert_eq!(m.read_u32(RET_FAR).unwrap(), 20);
+}
+
+/// `TokenRestrictedSids` (11) is a `TOKEN_GROUPS`: the entries start after
+/// the count's hole in a 64-bit one, right after the count in a 32-bit one.
+#[test]
+fn restricting_sids_are_token_groups() {
+    let m = mem();
+    let t = tr(Sysno::NtQueryInformationToken, &[0x44, 11, OUT, 0x40, RET_FAR], &m).unwrap();
+    let b = t.call.args[2];
+    let sid = [1u8, 1, 0, 0, 0, 0, 0, 5, 18, 0, 0, 0];
+    m.write_u32(b, 1).unwrap();
+    m.write_pod(GuestPtr::new(b + 8), &nt_types::abi::SidAndAttributes { sid: b + 24, attributes: 7, _pad: 0 })
+        .unwrap();
+    m.write(b + 24, &sid).unwrap();
+    m.write_u32(t.call.args[4], 36).unwrap();
+    assert_eq!(finish(&t.fixups, NtStatus::SUCCESS, &CTX, &m), NtStatus::SUCCESS);
+    let head: Vec<u8> = [1, OUT as u32 + 12, 7].iter().flat_map(|v: &u32| v.to_le_bytes()).collect();
+    assert_eq!(rd(&m, OUT, 12), head);
+    assert_eq!(rd(&m, OUT + 12, 12), sid);
+    // None: the count alone.
+    let t = tr(Sysno::NtQueryInformationToken, &[0x44, 11, OUT, 0x40, RET_FAR], &m).unwrap();
+    m.write_u32(t.call.args[2], 0).unwrap();
+    m.write_u32(t.call.args[4], 4).unwrap();
+    assert_eq!(finish(&t.fixups, NtStatus::SUCCESS, &CTX, &m), NtStatus::SUCCESS);
+    assert_eq!((m.read_u32(OUT).unwrap(), m.read_u32(RET_FAR).unwrap()), (0, 4));
+    // Asked for the length alone, the handler sees no room.
+    let t = tr(Sysno::NtQueryInformationToken, &[0x44, 11, 0, 0, RET_FAR], &m).unwrap();
+    assert_eq!((t.call.args[2], t.call.args[3]), (0, 0));
+    // `TokenAccessInformation` is another shape.
+    let e = tr(Sysno::NtQueryInformationToken, &[0x44, 22, OUT, 0x40, RET_FAR], &m).unwrap_err();
+    assert_eq!(e, NtStatus::NOT_IMPLEMENTED);
 }
 
 #[test]
@@ -633,7 +664,7 @@ fn a_symbolic_links_target_length_comes_back() {
 
 #[test]
 fn a_console_reads_header_names_an_x86_status_block() {
-    use nt_types::console::{ReadHeader, input_op};
+    use nt_types::console::{InputHeader, ReadHeader, input_op};
     let m = mem();
     let h = ReadHeader { io_status: IOSB32, ..ReadHeader::default() };
     m.write_pod(GuestPtr::new(OUT), &h).unwrap();
@@ -642,6 +673,12 @@ fn a_console_reads_header_names_an_x86_status_block() {
     assert_eq!(m.read_pod(GuestPtr::<ReadHeader>::new(OUT)).unwrap(), h);
     tr(Sysno::MinwineConsole, &args(input_op::READ), &m).unwrap();
     assert_eq!(m.read_pod(GuestPtr::<ReadHeader>::new(OUT)).unwrap().io_status, crate::iosb32(IOSB32 as u32));
+    // The records' header has it too.
+    let h = InputHeader { flags: 0, reserved: 0, io_status: IOSB32 };
+    m.write_pod(GuestPtr::new(OUT), &h).unwrap();
+    let args = [8, u64::from(input_op::READ_INPUT), OUT, InputHeader::SIZE as u64, BUF, 5, 0];
+    tr(Sysno::MinwineConsole, &args, &m).unwrap();
+    assert_eq!(m.read_pod(GuestPtr::<InputHeader>::new(OUT)).unwrap().io_status, crate::iosb32(IOSB32 as u32));
 }
 
 #[test]

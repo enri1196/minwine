@@ -1,0 +1,44 @@
+sid-text: ok
+sid-back: ok
+sid-bad: ok
+sd-text: ok
+sd-revision: ok
+account-of-sid: ok
+account-name: ok
+account-sizes: ok
+account-none: ok
+sid-size: ok
+sid-of-account: ok
+no-account: ok
+file-set: ok
+file-get: ok
+file-size: ok
+file-missing: ok
+privilege-names: ok
+privilege-name-w: ok
+privilege-short: ok
+privilege-none: ok
+display: ok
+observe display-language: 0x409
+display-size: ok
+display-w: ok
+display-none: ok
+text-ascii16: FAIL
+text-no-signature: ok
+text-signature: ok
+text-reversed: FAIL
+text-odd-and-nulls: ok
+text-illegal: ok
+text-all-tests: ok
+observe text-of-bytes: 0x0
+audit-check: ok
+audit-check-type: ok
+  error 87, not 1314
+audit-check-list: FAIL
+  error 87, not 1314
+audit-check-handle: FAIL
+audit-open: ok
+audit-close: FAIL
+audit-delete: FAIL
+audit-privilege: ok
+FAILED

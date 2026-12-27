@@ -83,6 +83,10 @@
 //!                                                               in time order, never at an audio-hotplug time,
 //!                                                               hotplug only while it exists, the last one
 //!                                                               test; D495)
+//!                                        serial = loopback     (optional, `oracle = no` only: a pseudoterminal
+//!                                                               that sends back what it gets is the program's
+//!                                                               last argument, as a path on drive Z, and must
+//!                                                               have its settings again afterwards; D1305)
 //! tests/conformance/<case>/expected/     stdout, stderr, exit, wine-version, work/** (written by this command)
 //! ```
 //!
@@ -189,6 +193,9 @@ pub struct Case {
     /// Grabs of the owned compositor's output while the program runs
     /// (`capture`, D1031), in time order; `nested-wayland` only.
     pub captures: Vec<Capture>,
+    /// The program's last argument is a serial port that sends back what it
+    /// gets (`serial`, D1305): [`crate::serialport::Loopback`].
+    pub serial: bool,
 }
 
 /// One `capture = <ms> <name>` line: `m9-check --profile nested-wayland`
@@ -541,6 +548,7 @@ pub fn load_cases(root: &Path, only: &[String]) -> Result<Vec<Case>> {
         let mut second_launch: Option<Vec<String>> = None;
         let mut captures: Vec<Capture> = Vec::new();
         let (mut golden_of, mut golden_lines) = (None, Vec::new());
+        let mut serial = false;
         for (n, l) in data_lines(&text) {
             let at = |msg: String| format!("{name}/case.txt:{n}: {msg}");
             let (k, v) = l.split_once('=').ok_or_else(|| at("expected key = value".into()))?;
@@ -670,8 +678,13 @@ pub fn load_cases(root: &Path, only: &[String]) -> Result<Vec<Case>> {
                     }
                     captures.push(c);
                 }
+                "serial" if v.trim() == "loopback" => serial = true,
+                "serial" => return Err(at("serial takes loopback".into())),
                 other => return Err(at(format!("unknown key {other:?}"))),
             }
+        }
+        if serial && (use_oracle || host.profiles.contains(&Profile::NativeWindows)) {
+            return Err(format!("{name}/case.txt: serial needs oracle = no and no native-windows profile (D1305)"));
         }
         if let Some(p) = host.release.iter().find(|p| !host.profiles.contains(p)) {
             return Err(format!("{name}/case.txt: release profile {} is not in profiles", p.name()));
@@ -757,6 +770,7 @@ pub fn load_cases(root: &Path, only: &[String]) -> Result<Vec<Case>> {
             stderr_lacks,
             audio,
             captures,
+            serial,
         });
     }
     check_names(&cases, only)?;

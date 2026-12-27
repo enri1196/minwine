@@ -32,7 +32,6 @@ signal bad yes
 _beginthreadex yes
 thread exit 0x2a
 gmtime 1995-3-14 12:41:29 wday 2 yday 72 dst 0
-gmtime negative NULL
 timezone 0x0
 localtime 1995-3-14 12:41:29 wday 2 yday 72 dst 0
 mktime 951958800

@@ -12,7 +12,9 @@
 # clip and SetPixel's -1 (Learn; Wine ignores the clip and answers 0);
 # DIB_PAL_COLORS through the selected palette (Learn; Wine reads another
 # entry); SetStretchBltMode's four modes; GdiAlphaBlend's formulas
-# (BLENDFUNCTION) within one unit. No goldens; no native run yet.
+# (BLENDFUNCTION) within one unit. No goldens. This program has had
+# no native run; two of its lines are taken from the probe
+# m11_waves_gdi_probe (docs/m11-evidence/base-api-waves/r1, D1404).
 exe = gdi_draw.exe
 arg = selfcheck
 since = M9

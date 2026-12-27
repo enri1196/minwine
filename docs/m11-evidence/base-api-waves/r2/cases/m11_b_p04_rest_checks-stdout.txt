@@ -1,0 +1,39 @@
+FAIL line 61: !used && !size && !need && !flags
+FAIL line 71: size == 2 * wcslen(wanted)
+    got 25, want 62
+FAIL line 72: need == 2 * wcslen(wanted) + 2
+    got 208, want 64
+FAIL line 102: RtlDosApplyFileIsolationRedirection_Ustr(0, &n, &dll, &fixed, NULL, &used, NULL, NULL, NULL) == names[i].found ? 0 : ST_KEY_NOT_FOUND
+    got c0150008, want 0
+FAIL line 102: RtlDosApplyFileIsolationRedirection_Ustr(0, &n, &dll, &fixed, NULL, &used, NULL, NULL, NULL) == names[i].found ? 0 : ST_KEY_NOT_FOUND
+    got c0150008, want 0
+FAIL line 111: need == sizeof L"C:\\Windows\\System32\\comctl32.dll"
+    got 208, want 42
+FAIL line 113: dynamic.Buffer && !wcsicmp(dynamic.Buffer, L"C:\\Windows\\System32\\comctl32.dll")
+FAIL line 117: need == sizeof L"C:\\Windows\\System32\\comctl32.dll"
+    got 208, want 42
+FAIL line 122: OR_RAISES(RtlDosApplyFileIsolationRedirection_Ustr(0, &name, &dll, NULL, NULL, &used, NULL, NULL, NULL) == ST_INVALID_PARAMETER)
+FAIL line 239: breaks == 2
+    got 0, want 2
+FAIL line 245: breaks == 3
+    got 0, want 3
+FAIL line 254: failed->Status == ST_DLL_NOT_FOUND
+    got 0, want c0000135
+FAIL line 255: !wcscmp(failed->DllName, L"p04-there-is-no-dll-with-such-a")
+FAIL line 148: RtlReportSilentProcessExit(GetCurrentProcess(), 0) == ST_NOT_SUPPORTED
+    got 0, want c00000bb
+FAIL line 173: got.Buffer && !wcscmp(got.Buffer, wanted)
+FAIL line 176: RtlGetTokenNamedObjectPath(token, &container, &got) == 0xC0000078u
+    got 0, want c0000078
+FAIL line 213: f && OR_RAISES(f(((void *)0), 0, 0, &policy, 4) == ST_NOT_SUPPORTED)
+FAIL line 214: f && OR_RAISES(f(((void *)0), 0, 0, &policy, 4) == ST_NOT_SUPPORTED)
+FAIL line 215: f && OR_RAISES(f() == ST_NOT_SUPPORTED)
+FAIL line 216: f && OR_RAISES(f() == ST_NOT_SUPPORTED)
+FAIL line 217: f && OR_RAISES(f() == ST_NOT_SUPPORTED)
+FAIL line 218: f && OR_RAISES(f(&at, &locale, &size) == ST_NOT_SUPPORTED)
+FAIL line 219: f && OR_RAISES(f(ntdll, 0) == ST_NOT_SUPPORTED)
+FAIL line 220: f && OR_RAISES(f(((void *)0), hash, 1) == ST_NOT_SUPPORTED)
+FAIL line 221: f && OR_RAISES(f() == ST_NOT_SUPPORTED)
+line 224 raised c0000005: !shim(ntdll, &at)
+refusals() raised c0000005
+77 checks, 26 failed

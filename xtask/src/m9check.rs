@@ -2040,6 +2040,7 @@ mod tests {
             stderr_lacks: Vec::new(),
             audio: Default::default(),
             captures: Vec::new(),
+            serial: false,
         }
     }
 

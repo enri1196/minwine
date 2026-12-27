@@ -3,15 +3,15 @@
 
 use core::sync::atomic::{AtomicU32, Ordering};
 
-use guest_common::field;
-use nt_types::abi::{Guid as AbiGuid, IUnknownVtbl};
+use guest_common::com::IUnknown;
+use nt_types::abi::IUnknownVtbl;
 use nt_types::window::{self as op};
 use nt_types::{NtStatus, Ptr, RawCall, Sysno, narrow};
 use wasapi::guid::Guid;
 use wasapi::{hr, status};
 
 use crate::imports::{self as k, HeapBlock};
-use crate::ptr::{self, GuestPtr, GuestSlice, Pod, vtbl};
+use crate::ptr::{self, GuestPtr, GuestSlice, Pod};
 
 // ------------------------------------------------------------ vtables
 
@@ -43,62 +43,27 @@ pub fn unknown(query_interface: u64, add_ref: u64, release: u64) -> IUnknownVtbl
     IUnknownVtbl { query_interface: narrow(query_interface), add_ref: narrow(add_ref), release: narrow(release) }
 }
 
-/// Method `slot` of the COM object `o`: element `slot` of its vtable's
-/// function addresses. Only for the program's callbacks whose slots
-/// `wasapi` numbers (the notification client's and the session events');
-/// IUnknown's methods are [`release`]'s, [`add_ref`]'s and
-/// [`query_interface`]'s.
-pub fn method(o: u64, slot: usize) -> u64 {
-    let slots = GuestPtr::<Ptr>::new(ptr::read_ptr(o));
-    nt_types::wide(slots.add(slot).read())
-}
-
-/// `IUnknown::QueryInterface` on `o`.
-pub fn query_interface(o: u64, iid: u64, out: u64) -> u32 {
-    ptr::call3(nt_types::wide(field!(vtbl::<IUnknownVtbl>(o), IUnknownVtbl.query_interface).read()), o, iid, out) as u32
-}
-
-/// `IUnknown::Release` on `o`.
-pub fn release(o: u64) {
-    ptr::call1(nt_types::wide(field!(vtbl::<IUnknownVtbl>(o), IUnknownVtbl.release).read()), o);
-}
-
-/// `IUnknown::AddRef` on `o`.
-pub fn add_ref(o: u64) {
-    ptr::call1(nt_types::wide(field!(vtbl::<IUnknownVtbl>(o), IUnknownVtbl.add_ref).read()), o);
-}
-
-/// The GUID at `addr` (a bad pointer faults in the caller).
-pub fn read_guid(addr: u64) -> Guid {
-    GuestPtr::<AbiGuid>::new(addr).read().to_bytes()
-}
-
 /// Read the IID at `iid` from its last `DWORD` (`Data4[4..8]`), the first
 /// access to it: a NULL IID faults at address 12 in the caller, an access
 /// violation as on Windows, and never reaches a debug build's NULL check
 /// (D507 for ActivateAudioInterfaceAsync, D516 for IMMDevice::Activate).
 /// `black_box` keeps the read.
-pub fn touch_iid(iid: u64) {
-    let tail = field!(GuestPtr::<AbiGuid>::new(iid), AbiGuid.data4).cast::<[u32; 2]>();
-    core::hint::black_box(GuestSlice::from(tail).get(1));
+pub fn touch_iid(iid: GuestPtr<Guid>) {
+    core::hint::black_box(iid.cast::<u32>().add(3).read());
 }
 
 // ------------------------------------------------------------ the free-threaded marshaler
 
 /// Aggregate the free-threaded marshaler into the object whose IUnknown is
-/// `outer` (D479, D320): its inner IUnknown, or 0 when combase refused.
-pub fn ftm(outer: u64) -> u64 {
-    let mut inner = 0u64;
-    if k::CoCreateFreeThreadedMarshaler(outer, ptr::addr_of(&mut inner)) != hr::S_OK {
-        return 0;
+/// `outer` (D479, D320): its inner IUnknown, or NULL when combase refused.
+/// The object's QueryInterface asks it for IMarshal, and it counts that
+/// reference on the outer object.
+pub fn ftm(outer: GuestPtr<IUnknown>) -> GuestPtr<IUnknown> {
+    let mut inner = GuestPtr::null();
+    if k::CoCreateFreeThreadedMarshaler(outer, GuestPtr::of(&mut inner)) != hr::S_OK {
+        return GuestPtr::null();
     }
     inner
-}
-
-/// QueryInterface(IID_IMarshal) through the marshaler `inner`; it counts
-/// the reference on the outer object.
-pub fn ftm_marshal(inner: u64, iid: u64, out: u64) -> u32 {
-    query_interface(inner, iid, out)
 }
 
 // ------------------------------------------------------------ unloading
@@ -111,15 +76,15 @@ static LOCKS: AtomicU32 = AtomicU32::new(0);
 
 /// The new object `o`, its references counted from here: one of the DLL's
 /// live objects until its last `Release` calls [`free_object`].
-pub fn counted(o: HeapBlock) -> u64 {
+pub fn counted<T>(o: HeapBlock) -> GuestPtr<T> {
     LIVE.fetch_add(1, Ordering::AcqRel);
-    o.into_raw()
+    GuestPtr::new(o.into_raw())
 }
 
 /// Free the object `o`, which [`counted`] handed over, its last reference
 /// gone.
-pub fn free_object(o: u64) {
-    drop(HeapBlock::from_raw(o));
+pub fn free_object<T>(o: GuestPtr<T>) {
+    drop(HeapBlock::from_raw(o.addr()));
     LIVE.fetch_sub(1, Ordering::AcqRel);
 }
 

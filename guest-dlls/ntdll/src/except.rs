@@ -63,6 +63,8 @@ use rtl::unwind::{self, Context, Error, Memory, RuntimeFunction, UNW_FLAG_NHANDL
 pub use crate::except32::*;
 
 #[cfg(not(target_arch = "x86"))]
+use crate::debug;
+#[cfg(not(target_arch = "x86"))]
 use crate::functable;
 use crate::heap::HeapBlock;
 use crate::ptr::{self, GuestPtr, addr_of};
@@ -109,7 +111,9 @@ DbgUiRemoteBreakin:
     mov rax, qword ptr gs:[0x60]
     cmp byte ptr [rax + 2], 0
     je 1f
-    call DbgBreakPoint
+    // One that no debugger deals with ends here, not the process.
+    lea rcx, [rip + DbgBreakPoint]
+    call minwine_call_tls_callback
 1:
     xor ecx, ecx
     call RtlExitUserThread
@@ -885,8 +889,7 @@ extern "system" fn collided_unwind_handler(record: u64, frame: u64, _context: u6
 /// be resumed.
 #[cfg(not(target_arch = "x86"))]
 pub(crate) fn dispatch_exception(record: u64, context: u64) -> bool {
-    if call_vectored(&VECTORED[0], record, context) {
-        call_vectored(&VECTORED[1], record, context);
+    if call_vectored_lists(record, context) {
         return true;
     }
     let mut walk = Walk::new(record, context);
@@ -918,7 +921,7 @@ fn raise_nested(status: NtStatus, record: u64) -> ! {
 #[cfg(not(target_arch = "x86"))]
 #[cfg_attr(not(windows), allow(dead_code))] // called from the assembly, which is Windows-only
 extern "system" fn ki_user_exception_dispatcher(record: u64, context: u64) -> ! {
-    if dispatch_exception(record, context) {
+    if debug::fault(record, context) || dispatch_exception(record, context) {
         RtlRestoreContext(context, 0)
     }
     second_chance(record, context)
@@ -928,6 +931,9 @@ extern "system" fn ki_user_exception_dispatcher(record: u64, context: u64) -> ! 
 /// is not 0) and end the process with its code (D78, D79, D843).
 #[cfg(not(target_arch = "x86"))]
 fn second_chance(record: u64, context: u64) -> ! {
+    if debug::unhandled(record, context) {
+        RtlRestoreContext(context, 0)
+    }
     log_unhandled(record, context);
     stubs::NtTerminateProcess(nt_types::narrow(Handle::CURRENT_PROCESS.0), exit_code(record));
     guest_common::rt::fail_fast(NtStatus::INTERNAL_ERROR)
@@ -1139,7 +1145,7 @@ pub(crate) extern "system" fn raw_NtRaiseException(record: u64, context: u64, fi
 #[allow(non_snake_case)]
 #[inline(always)]
 extern "system" fn body_NtRaiseException(record: u64, context: u64, first_chance: u8) -> u32 {
-    if first_chance != 0 && dispatch_exception(record, context) {
+    if first_chance != 0 && (debug::raised(record, context, true) || dispatch_exception(record, context)) {
         RtlRestoreContext(context, 0)
     }
     second_chance(record, context)
@@ -1172,8 +1178,14 @@ pub extern "system" fn RtlRaiseException(record: Ptr) {
     }
     field!(record_at(record), ExceptionRecord.exception_address).write(c.rip);
     let context = addr_of(&mut c);
-    if dispatch_exception(record, context) {
-        RtlRestoreContext(context, 0)
+    if debug::raised(record, context, false) || dispatch_exception(record, context) {
+        // A handler that continues execution returns to the caller from here,
+        // which the compiler must not take for a call that never does: ntdll's
+        // own callers would have no code after it.
+        if core::hint::black_box(true) {
+            RtlRestoreContext(context, 0)
+        }
+        return;
     }
     second_chance(record, context)
 }
@@ -1656,7 +1668,10 @@ extern "system" fn tls_callback_handler(record: u64, frame: u64, context: u64, _
         line[n..n + part.len()].copy_from_slice(part);
         n += part.len();
     }
-    stubs::minwine_log(&line[..n]);
+    // A debugger's own breakpoint is no callback's (D1326).
+    if !ptr::is_guarded_break(nt_types::wide(field!(r, ExceptionRecord.exception_address).read())) {
+        stubs::minwine_log(&line[..n]);
+    }
     RtlUnwindEx(frame, ptr::tls_callback_done(), record, 0, context, 0);
     disp::CONTINUE_SEARCH
 }
@@ -1733,9 +1748,7 @@ pub(crate) extern "system" fn thread_start_handler(record: u64, _frame: u64, con
     if stubs::user_apc_frame_active() {
         stubs::run_user_apcs();
     }
-    log_unhandled(record, context);
-    stubs::NtTerminateProcess(Handle::CURRENT_PROCESS.0, exit_code(record));
-    guest_common::rt::fail_fast(NtStatus::INTERNAL_ERROR)
+    second_chance(record, context)
 }
 
 // ------------------------------------------------------------ vectored handlers
@@ -1840,10 +1853,13 @@ fn call_vectored(l: &Vectored, record: u64, context: u64) -> bool {
     handlers[..n].iter().any(|&h| ptr::call1(h, p) as i32 == disp::FILTER_CONTINUE_EXECUTION)
 }
 
+/// Is there a vectored exception handler?
+pub(crate) fn has_vectored() -> bool {
+    VECTORED[0].count.load(Ordering::Acquire) != 0
+}
+
 /// The vectored exception handlers; true if one continues execution, the
-/// vectored continue handlers called after it (the x86 dispatcher's first
-/// step, D1131).
-#[cfg(target_arch = "x86")]
+/// vectored continue handlers called after it.
 pub(crate) fn call_vectored_lists(record: u64, context: u64) -> bool {
     if call_vectored(&VECTORED[0], record, context) {
         call_vectored(&VECTORED[1], record, context);

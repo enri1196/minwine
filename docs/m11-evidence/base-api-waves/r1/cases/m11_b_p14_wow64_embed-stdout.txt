@@ -1,0 +1,72 @@
+create of an unregistered class: ok
+no object of it: ok
+create for two of an unregistered class: ok
+its storage is empty: ok
+handler: ok
+handler interface: ok
+handler stops: ok
+run without server: ok
+verb without server: ok
+update without server: FAIL (80040154, not 8004000a)
+size without server: ok
+colours without server: FAIL (80070057, not 80040005)
+data without server: ok
+clipboard without server: ok
+no size: ok
+close: ok
+running class: ok
+running class is its own: ok
+lock what stops: FAIL (00000000, not 80004005)
+contained: ok
+visible: FAIL (8000ffff, not 00000000)
+hidden: FAIL (8000ffff, not 00000000)
+site: ok
+site back: ok
+site is ours: ok
+names: ok
+moniker without server: FAIL (00000000, not 8000ffff)
+sink: ok
+whole moniker: ok
+sink told of the name: FAIL
+unsink: ok
+class: ok
+class is its own: ok
+unknown type: ok
+unknown type's name: FAIL
+unknown verbs: FAIL (00000000, not 80040154)
+unknown status: FAIL (00000000, not 80040154)
+type: ok
+verbs: ok
+verb: ok
+status: ok
+no data: ok
+no query: ok
+no setting: ok
+formats: ok
+format: ok
+data sink: ok
+data sink waits: ok
+data unsink: ok
+data unsink again: ok
+paint: ok
+painted: ok
+size of the picture: ok
+size of the picture is not nothing: ok
+handler gone: ok
+part of another by an interface: FAIL (80070057, not 80040110)
+part of another: ok
+part's object: ok
+part's view: ok
+references are the outer's: ok
+identity is the outer's: ok
+part gone: ok
+renamed for the last time: ok
+the sink ended it: FAIL
+painted for the last time: ok
+the view's sink ended it: FAIL
+create without storage: ok
+create without format: ok
+create: FAIL (80040154, not 00000000)
+create notes the class: FAIL
+create notes the type: FAIL (80030002, not 00000000)
+create notes its name: FAIL

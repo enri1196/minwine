@@ -17,10 +17,17 @@ pub const fn length(count: u8) -> usize {
     8 + 4 * count as usize
 }
 
-/// A SID's header (its first 8 bytes) is valid: revision 1 and at most 15
-/// sub-authorities (`IsValidSid`'s rule).
+/// A SID's header (its first 8 bytes) is valid, by [`well_formed`]
+/// (`IsValidSid`'s rule).
 pub fn valid_header(header: &[u8; 8]) -> bool {
-    header[0] == REVISION && header[1] <= MAX_SUB_AUTHORITIES
+    well_formed(header[0], header[1])
+}
+
+/// `RtlValidSid`'s rule for the first two bytes: phnt's remark takes any
+/// revision whose low four bits are 1. Only a SID's string form needs 1
+/// itself.
+pub fn well_formed(revision: u8, count: u8) -> bool {
+    revision & 0xF == REVISION && count <= MAX_SUB_AUTHORITIES
 }
 
 /// The bytes of a SID with `authority` and `subs` (`count` of them used).
@@ -226,8 +233,174 @@ pub fn well_known_sid(
     }
 }
 
+// ---------------------------------------------------------------------------
+// ntdll's SID functions (D1273).
+
+/// `SECURITY_MANDATORY_LABEL_AUTHORITY` and
+/// `SECURITY_PROCESS_TRUST_AUTHORITY` (`winnt.h`).
+pub const LABEL_AUTHORITY: [u8; 6] = [0, 0, 0, 0, 0, 16];
+pub const TRUST_AUTHORITY: [u8; 6] = [0, 0, 0, 0, 0, 19];
+/// `SECURITY_NT_AUTHORITY`.
+pub const NT_AUTHORITY: [u8; 6] = [0, 0, 0, 0, 0, 5];
+/// S-1-1-0, Everyone; S-1-5-7, Anonymous; S-1-5-18, LocalSystem;
+/// S-1-5-32-544, Administrators.
+pub const EVERYONE: [u8; 12] = [1, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0];
+pub const ANONYMOUS: [u8; 12] = [1, 1, 0, 0, 0, 0, 0, 5, 7, 0, 0, 0];
+pub const LOCAL_SYSTEM: [u8; 12] = [1, 1, 0, 0, 0, 0, 0, 5, 18, 0, 0, 0];
+pub const BUILTIN_ADMINISTRATORS: [u8; 16] = [1, 2, 0, 0, 0, 0, 0, 5, 32, 0, 0, 0, 0x20, 2, 0, 0];
+/// `SECURITY_SERVICE_ID_BASE_RID` and `SECURITY_MAX_BASE_RID`: the first
+/// sub-authorities `RtlCreateVirtualAccountSid` makes SIDs of.
+pub const SERVICE_BASE: u32 = 80;
+pub const MAX_BASE: u32 = 111;
+/// A service SID's length: the base RID and the five words of the name's
+/// SHA-1.
+pub const SERVICE_SID_LENGTH: usize = length(6);
+
+/// `RtlLengthRequiredSid(count)`: `8 + 4 * count`, all ones for a count
+/// above 0x3FFFFFF7 (phnt's note); the limit of 15 is not enforced.
+pub const fn length_required(count: u32) -> u32 {
+    if count > 0x3FFF_FFF7 { u32::MAX } else { 8 + 4 * count }
+}
+
+/// The SID at the start of `b`, cut to its length; `None` if its header is
+/// not valid or `b` is short.
+pub fn first(b: &[u8]) -> Option<&[u8]> {
+    let header: &[u8; 8] = b.first_chunk()?;
+    if !valid_header(header) { None } else { b.get(..length(header[1])) }
+}
+
+/// `RtlEqualPrefixSid`: two valid SIDs with as many sub-authorities, equal
+/// but for the last one (Learn's `EqualPrefixSid`). phnt mentions a special
+/// case for authority 11 with 11 sub-authorities without saying what it is:
+/// such SIDs are compared as any other (D1274).
+pub fn equal_prefix(a: &[u8], b: &[u8]) -> bool {
+    match (first(a), first(b)) {
+        (Some(a), Some(b)) => a.len() == b.len() && a[..(a.len() - 4).max(8)] == b[..(b.len() - 4).max(8)],
+        _ => false,
+    }
+}
+
+/// The level of a mandatory label's SID (S-1-16-level); `None` for another
+/// SID.
+pub fn label_level(sid: &[u8]) -> Option<u32> {
+    let (authority, subs, count) = decode(sid)?;
+    (authority == LABEL_AUTHORITY && count > 0).then_some(subs[0])
+}
+
+/// The (type, level) of a process trust label's SID (S-1-19-type-level).
+fn trust_label(sid: &[u8]) -> Option<(u32, u32)> {
+    let (authority, subs, count) = decode(sid)?;
+    (authority == TRUST_AUTHORITY && count == 2).then_some((subs[0], subs[1]))
+}
+
+/// `RtlSidDominatesForTrust`: `a`'s type and level are both at least `b`'s.
+/// No label (`None`) is the lowest one, S-1-19-0-0, so anything dominates
+/// it (phnt's note). `None` when a SID given is no trust label.
+pub fn trust_dominates(a: Option<&[u8]>, b: Option<&[u8]>) -> Option<bool> {
+    let part = |s: Option<&[u8]>| s.map_or(Some((0, 0)), trust_label);
+    let (a, b) = (part(a)?, part(b)?);
+    Some(a.0 >= b.0 && a.1 >= b.1)
+}
+
+/// `RtlCreateServiceSid` and `RtlCreateVirtualAccountSid`: S-1-5-`base` and
+/// the SHA-1 of the upcased UTF-16 name as five little-endian words, which
+/// is what `sc showsid` prints for base 80.
+pub fn service(name: impl Iterator<Item = u16>, base: u32) -> ([u8; length(MAX_SUB_AUTHORITIES)], usize) {
+    use sha1::{Digest, Sha1};
+    let mut h = Sha1::new();
+    for u in name {
+        Digest::update(&mut h, crate::case::upcase(u).to_le_bytes());
+    }
+    let digest = h.finalize();
+    let mut subs = [base, 0, 0, 0, 0, 0];
+    for (s, c) in subs[1..].iter_mut().zip(digest.as_chunks::<4>().0) {
+        *s = u32::from_le_bytes(*c);
+    }
+    encode(NT_AUTHORITY, &subs)
+}
+
+/// `SE_GROUP_USE_FOR_DENY_ONLY`, `SE_GROUP_INTEGRITY`.
+const USE_FOR_DENY_ONLY: u32 = 0x10;
+const GROUP_INTEGRITY: u32 = 0x20;
+
+/// The RIDs from 480 to 600 that Windows finds elevated, the same for a
+/// domain's SIDs and for BUILTIN's (runs 51923981536, D1401, and 52106714478).
+/// Of 0 to 1023 it finds others too (the second run, D1417): which ones is not
+/// known.
+const ELEVATED_RIDS: [u32; 18] =
+    [498, 512, 516, 517, 518, 519, 520, 521, 544, 547, 548, 549, 550, 551, 553, 554, 556, 569];
+
+/// `RtlIsElevatedRid`: the last sub-authority is one of [`ELEVATED_RIDS`].
+/// A deny-only group, an integrity label and a SID of a service or virtual
+/// account base (80 to 111) are not (phnt's note).
+pub fn is_elevated(sid: &[u8], attributes: u32) -> bool {
+    let Some((_, subs, count)) = decode(sid).filter(|&(_, _, n)| n > 0) else { return false };
+    attributes & (USE_FOR_DENY_ONLY | GROUP_INTEGRITY) == 0
+        && !(SERVICE_BASE..=MAX_BASE).contains(&subs[0])
+        && ELEVATED_RIDS.contains(&subs[count - 1])
+}
+
+/// `RtlLengthSidAsUnicodeString`: a bound on the string's bytes, by the
+/// authority's form and the sub-authority count (phnt's note).
+pub fn string_capacity(header: &[u8; 8]) -> u32 {
+    let base = if header[2] != 0 || header[3] != 0 { 36 } else { 28 };
+    base + 22 * u32::from(header[1])
+}
+
+/// `SID_HASH_SIZE` (`winnt.h`): the words of a `SID_AND_ATTRIBUTES_HASH`.
+pub const HASH_SIZE: usize = 32;
+
+/// The two words of the hash that have a bit for a SID: by the low and the
+/// high four bits of its last sub-authority's lowest byte, the second in the
+/// upper half (run 51923981536, D1401). A SID without a sub-authority goes by
+/// 0 (inferred).
+pub fn hash_slots(sid: &[u8]) -> [usize; 2] {
+    let b = if sid.len() < 12 { 0 } else { usize::from(sid[sid.len() - 4]) };
+    [b % 16, HASH_SIZE / 2 + b / 16]
+}
+
+/// `SECURITY_NT_NON_UNIQUE` and `SECURITY_BUILTIN_DOMAIN_RID`.
+const ACCOUNT_DOMAIN: u32 = 21;
+const BUILTIN_DOMAIN: u32 = 32;
+/// `SECURITY_LOGON_IDS_RID`, and `WinLogonIdsSid`.
+const LOGON_IDS: u32 = 5;
+const WIN_LOGON_IDS_SID: u32 = 21;
+
+/// `GetWindowsAccountDomainSid`: the domain's SID, S-1-5-21-a-b-c, of an
+/// account's SID or of the domain's own; `None` for any other SID.
+pub fn account_domain(sid: &[u8]) -> Option<([u8; length(MAX_SUB_AUTHORITIES)], usize)> {
+    let (authority, subs, n) = decode(sid)?;
+    (authority == NT_AUTHORITY && n >= 4 && subs[0] == ACCOUNT_DOMAIN).then(|| encode(authority, &subs[..4]))
+}
+
+/// `EqualDomainSid`: are two SIDs of one domain? An account's domain is
+/// [`account_domain`], a BUILTIN one's S-1-5-32. `None` when either is
+/// neither.
+pub fn equal_domain(a: &[u8], b: &[u8]) -> Option<bool> {
+    let domain = |s: &[u8]| {
+        account_domain(s).or_else(|| {
+            let (authority, subs, n) = decode(s)?;
+            (authority == NT_AUTHORITY && n >= 1 && subs[0] == BUILTIN_DOMAIN).then(|| encode(authority, &subs[..1]))
+        })
+    };
+    Some(domain(a)? == domain(b)?)
+}
+
+/// `IsWellKnownSid`: is `sid` the one of the `WELL_KNOWN_SID_TYPE` `ty`? A
+/// domain's account matches in every domain, and `WinLogonIdsSid` any logon
+/// session's S-1-5-5-x-y (both inferred: the caller names no domain).
+pub fn is_well_known(sid: &[u8], ty: u32) -> bool {
+    let Some((authority, subs, n)) = decode(sid) else { return false };
+    match well_known(ty) {
+        Some(WellKnown::Fixed(a, s)) => authority == [0, 0, 0, 0, 0, a] && subs[..n] == *s,
+        Some(WellKnown::Domain(rid)) => n == 5 && subs[4] == rid && account_domain(sid).is_some(),
+        None => ty == WIN_LOGON_IDS_SID && authority == NT_AUTHORITY && n == 3 && subs[0] == LOGON_IDS,
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    extern crate std;
     use super::*;
 
     #[test]
@@ -263,6 +436,9 @@ mod tests {
         assert!(valid_header(&[1, 15, 0, 0, 0, 0, 0, 5]));
         assert!(!valid_header(&[1, 16, 0, 0, 0, 0, 0, 5]));
         assert!(!valid_header(&[2, 1, 0, 0, 0, 0, 0, 5]));
+        // The low four bits of the revision alone count.
+        assert!(valid_header(&[0x11, 1, 0, 0, 0, 0, 0, 5]) && valid_header(&[0xF1, 1, 0, 0, 0, 0, 0, 5]));
+        assert!(!valid_header(&[0x10, 1, 0, 0, 0, 0, 0, 5]) && !valid_header(&[0x12, 1, 0, 0, 0, 0, 0, 5]));
     }
 
     #[test]
@@ -283,5 +459,120 @@ mod tests {
         // A prefix of a group's SID is not that group.
         assert!(!is_enabled_group(&sid(5, &[32]), false));
         assert!(!is_enabled_group(&[], false));
+    }
+
+    fn of(authority: u8, subs: &[u32]) -> std::vec::Vec<u8> {
+        let (b, n) = encode([0, 0, 0, 0, 0, authority], subs);
+        b[..n].to_vec()
+    }
+
+    #[test]
+    fn lengths_and_prefixes() {
+        assert_eq!((length_required(0), length_required(15), length_required(16)), (8, 68, 72));
+        assert_eq!(length_required(0x3FFF_FFF7), 0xFFFF_FFE4);
+        assert_eq!(length_required(0x3FFF_FFF8), u32::MAX);
+        assert!(equal_prefix(&of(5, &[21, 1, 2, 3, 500]), &of(5, &[21, 1, 2, 3, 501])));
+        assert!(!equal_prefix(&of(5, &[21, 1, 2, 3, 500]), &of(5, &[21, 1, 2, 4, 500])));
+        assert!(!equal_prefix(&of(5, &[21, 1]), &of(5, &[21])));
+        assert!(equal_prefix(&of(5, &[1]), &of(5, &[2])));
+        assert!(equal_prefix(&of(5, &[]), &of(5, &[])));
+        assert!(!equal_prefix(&of(5, &[]), &of(1, &[])));
+        assert!(!equal_prefix(&[2, 0, 0, 0, 0, 0, 0, 5], &[2, 0, 0, 0, 0, 0, 0, 5]), "invalid");
+        assert_eq!(first(&[1, 1, 0, 0, 0, 0, 0, 5]), None, "short");
+        assert_eq!(first(&[1, 0, 0, 0, 0, 0, 0, 5, 9]).map(<[u8]>::len), Some(8));
+    }
+
+    #[test]
+    fn labels_and_trust() {
+        assert_eq!(label_level(&of(16, &[0x2000])), Some(0x2000));
+        assert_eq!(label_level(&of(16, &[])), None);
+        assert_eq!(label_level(&of(5, &[18])), None);
+        let (light, full) = (of(19, &[512, 4096]), of(19, &[1024, 8192]));
+        assert_eq!(trust_dominates(Some(&full), Some(&light)), Some(true));
+        assert_eq!(trust_dominates(Some(&light), Some(&full)), Some(false));
+        assert_eq!(trust_dominates(Some(&light), None), Some(true));
+        assert_eq!(trust_dominates(None, Some(&light)), Some(false));
+        assert_eq!(trust_dominates(None, None), Some(true));
+        assert_eq!(trust_dominates(Some(&of(16, &[1])), None), None);
+        assert_eq!(trust_dominates(None, Some(&of(19, &[1]))), None);
+    }
+
+    #[test]
+    fn service_sids_are_the_upcased_names_sha1() {
+        // The five words of the SHA-1 of "MINWINEPROBE" in UTF-16LE, computed
+        // with Python's hashlib.
+        let want = of(5, &[80, 3810512616, 2727604695, 748812486, 1147180362, 3271995390]);
+        for name in ["MinwineProbe", "minwineprobe"] {
+            let (b, n) = service(name.encode_utf16(), SERVICE_BASE);
+            assert_eq!((&b[..n], n), (&want[..], SERVICE_SID_LENGTH));
+        }
+        assert_eq!(service("x".encode_utf16(), 83).0[8], 83);
+    }
+
+    #[test]
+    fn elevated_rids() {
+        assert!(is_elevated(&of(5, &[32, 544]), 7));
+        assert!(is_elevated(&of(5, &[21, 40, 50, 60, 519]), 7));
+        assert!(!is_elevated(&of(5, &[21, 40, 50, 60, 513]), 7));
+        assert!(!is_elevated(&of(5, &[32, 545]), 7));
+        assert!(!is_elevated(&of(5, &[32, 544]), 0x10));
+        assert!(!is_elevated(&of(5, &[32, 544]), 0x20));
+        assert!(!is_elevated(&of(5, &[80, 544]), 7));
+        assert!(!is_elevated(&of(5, &[]), 7));
+        assert!(!is_elevated(&[], 7));
+    }
+
+    #[test]
+    fn hashes_and_capacities() {
+        assert_eq!((hash_slots(&of(5, &[32, 0x247])), hash_slots(&of(5, &[18]))), ([7, 20], [2, 17]));
+        assert_eq!(hash_slots(&of(5, &[])), [0, 16]);
+        assert_eq!(string_capacity(&[1, 2, 0, 0, 0, 0, 0, 5]), 28 + 44);
+        assert_eq!(string_capacity(&[1, 15, 0, 1, 0, 0, 0, 5]), 36 + 330);
+        for (s, h) in [(&EVERYONE[..], "S-1-1-0"), (&BUILTIN_ADMINISTRATORS, "S-1-5-32-544")] {
+            let mut t = std::string::String::new();
+            crate::sidstr::format(s, &mut |u| t.push(char::from(u as u8))).unwrap();
+            assert_eq!(t, h);
+        }
+    }
+
+    fn sid(authority: u8, subs: &[u32]) -> std::vec::Vec<u8> {
+        let (b, n) = encode([0, 0, 0, 0, 0, authority], subs);
+        b[..n].to_vec()
+    }
+
+    #[test]
+    fn account_domains() {
+        let account = sid(5, &[21, 7, 8, 9, 1005]);
+        let domain = sid(5, &[21, 7, 8, 9]);
+        let of = |s: &[u8]| account_domain(s).map(|(b, n)| b[..n].to_vec());
+        assert_eq!(of(&account), Some(domain.clone()));
+        assert_eq!(of(&domain), Some(domain.clone()));
+        assert_eq!(of(&sid(5, &[21, 7, 8])), None);
+        assert_eq!(of(&sid(5, &[32, 544])), None);
+        assert_eq!(of(&sid(1, &[21, 7, 8, 9])), None);
+        assert_eq!(of(&account[..20]), None, "short");
+
+        assert_eq!(equal_domain(&account, &domain), Some(true));
+        assert_eq!(equal_domain(&account, &sid(5, &[21, 7, 8, 10, 1005])), Some(false));
+        assert_eq!(equal_domain(&sid(5, &[32, 544]), &sid(5, &[32, 545])), Some(true));
+        assert_eq!(equal_domain(&sid(5, &[32, 544]), &account), Some(false));
+        assert_eq!(equal_domain(&account, &EVERYONE), None);
+        assert_eq!(equal_domain(&LOCAL_SYSTEM, &account), None);
+    }
+
+    #[test]
+    fn well_known_types_recognised() {
+        assert!(is_well_known(&EVERYONE, 1));
+        assert!(!is_well_known(&EVERYONE, 22));
+        assert!(is_well_known(&LOCAL_SYSTEM, 22));
+        assert!(is_well_known(&BUILTIN_ADMINISTRATORS, 26));
+        // WinAccountAdministratorSid, of any domain.
+        assert!(is_well_known(&sid(5, &[21, 7, 8, 9, 500]), 38));
+        assert!(!is_well_known(&sid(5, &[21, 7, 8, 9, 501]), 38));
+        assert!(!is_well_known(&sid(5, &[21, 7, 8, 500]), 38));
+        assert!(is_well_known(&sid(5, &[5, 0, 99]), 21));
+        assert!(!is_well_known(&sid(5, &[5, 0]), 21));
+        assert!(!is_well_known(&EVERYONE, 5000));
+        assert!(!is_well_known(&[9, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0], 1));
     }
 }

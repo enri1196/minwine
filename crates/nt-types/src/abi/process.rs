@@ -58,9 +58,12 @@ crate::abi_struct! {
         /// `GetThreadLocale` answers and `SetThreadLocale` sets (D862; phnt's
         /// name and offset, the field's use inferred).
         pub current_locale: u32 = 0x108 | 0xC4,
-        /// `FpSoftwareStatusRegister` to `WorkingOnBehalfTicket`
-        /// (`ActivationStack` at 0x290 among them).
-        pub _r3b: [u8; crate::pick(0x1B4, 0xDC)] = 0x10C | 0xC8,
+        /// `FpSoftwareStatusRegister` to `PlaceholderReserved`.
+        pub _r3b: [u8; crate::pick(0x180, 0xB8)] = 0x10C | 0xC8,
+        /// `ULONG ProxiedProcessId`, `RtlSetProxiedProcessId`'s.
+        pub proxied_process_id: u32 = 0x28C | 0x180,
+        /// `ActivationStack` and `WorkingOnBehalfTicket`.
+        pub _r3c: [u8; crate::pick(0x30, 0x20)] = 0x290 | 0x184,
         /// `NTSTATUS ExceptionCode`: what `KiRaiseUserExceptionDispatcher`
         /// raises (M7).
         pub exception_code: u32 = 0x2C0 | 0x1A4,
@@ -83,13 +86,24 @@ crate::abi_struct! {
         pub deallocation_stack: crate::Ptr = 0x1478 | 0xE0C,
         /// `TlsSlots[TLS_MINIMUM_AVAILABLE]`.
         pub tls_slots: [crate::Ptr; 64] = 0x1480 | 0xE10,
-        /// `TlsLinks`, `Vdm`, `ReservedForNtRpc`, `DbgSsReserved[2]` (D683).
-        pub _r6: [u8; crate::pick(0x30, 0x18)] = 0x1680 | 0xF10,
+        /// `TlsLinks`, `Vdm`, `ReservedForNtRpc` (D683).
+        pub _r6: [u8; crate::pick(0x20, 0x10)] = 0x1680 | 0xF10,
+        /// `DbgSsReserved[2]`: the debugging thread's (D1326). `[1]` is the
+        /// handle of its debug object, `DbgUiGetThreadDebugObject`'s; `[0]`
+        /// is kernelbase's list of the handles it gave with debug events.
+        pub dbg_ss_reserved: [crate::Ptr; 2] = 0x16A0 | 0xF20,
         /// `ULONG HardErrorMode`: the thread's error mode, which
         /// `RtlGetThreadErrorMode` and `RtlSetThreadErrorMode` keep.
         pub hard_error_mode: u32 = 0x16B0 | 0xF28,
-        /// `Instrumentation[11]` to `CurrentIdealProcessor`.
-        pub _r7: [u8; crate::pick(0x94, 0x4C)] = 0x16B4 | 0xF2C,
+        /// `Instrumentation[11]` (`[9]`).
+        pub _r7: [u8; crate::pick(0x5C, 0x24)] = 0x16B4 | 0xF2C,
+        /// `GUID ActivityId`: the thread's ETW activity, which
+        /// `EtwEventActivityIdControl` keeps.
+        pub activity_id: [u8; 16] = 0x1710 | 0xF50,
+        /// `PVOID SubProcessTag`, `RtlSetThreadSubProcessTag`'s.
+        pub sub_process_tag: crate::Ptr = 0x1720 | 0xF60,
+        /// `PerflibData` to `CurrentIdealProcessor`.
+        pub _r7c: [u8; crate::pick(0x20, 0x14)] = 0x1728 | 0xF64,
         /// `ULONG GuaranteedStackBytes`, which each fiber keeps its own
         /// of (D795).
         pub guaranteed_stack_bytes: u32 = 0x1748 | 0xF78,
@@ -161,7 +175,9 @@ impl Default for Teb {
             last_error_value: 0,
             _r3: [0; crate::pick(0x9C, 0x8C)],
             current_locale: 0,
-            _r3b: [0; crate::pick(0x1B4, 0xDC)],
+            _r3b: [0; crate::pick(0x180, 0xB8)],
+            proxied_process_id: 0,
+            _r3c: [0; crate::pick(0x30, 0x20)],
             exception_code: 0,
             _pad0: [0; crate::pick(4, 0)],
             activation_context_stack_pointer: 0,
@@ -171,9 +187,13 @@ impl Default for Teb {
             _r5: [0; crate::pick(0x220, 0x214)],
             deallocation_stack: 0,
             tls_slots: [0; 64],
-            _r6: [0; crate::pick(0x30, 0x18)],
+            _r6: [0; crate::pick(0x20, 0x10)],
+            dbg_ss_reserved: [0; 2],
             hard_error_mode: 0,
-            _r7: [0; crate::pick(0x94, 0x4C)],
+            _r7: [0; crate::pick(0x5C, 0x24)],
+            activity_id: [0; 16],
+            sub_process_tag: 0,
+            _r7c: [0; crate::pick(0x20, 0x14)],
             guaranteed_stack_bytes: 0,
             _r7b: [0; crate::pick(0x34, 0x18)],
             tls_expansion_slots: 0,
@@ -196,7 +216,7 @@ crate::abi_struct! {
     /// The two pages minwine reserves for each thread's TEB
     /// ([`Teb::ALLOC_SIZE`]): Windows' TEB, then minwine's own slots past
     /// its end (0x1838), where no program looks. ntdll `heap.rs` reaches
-    /// `heap_cache` through it; the host writes the [`Teb`] and
+    /// `heap_cache` through it and `crtctype.rs` `crt_errno`; the host writes the [`Teb`] and
     /// `raw_syscall_stack`.
     #[repr(C)]
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -251,7 +271,10 @@ crate::abi_struct! {
         /// wait. The host marks the node as the thread ends. In a 32-bit
         /// process it is the TEB32's.
         pub wait_node: u64 = 0x1940 | 0x1080,
-        pub _r1: [u8; crate::pick(0x6B8, 0xF78)] = 0x1948 | 0x1088,
+        /// The thread's `errno` in ntdll's C runtime, an `int` that
+        /// `ntdll!_errno` returns the address of (D1272).
+        pub crt_errno: u32 = 0x1948 | 0x1088,
+        pub _r1: [u8; crate::pick(0x6B4, 0xF74)] = 0x194C | 0x108C,
     }
 }
 
@@ -643,8 +666,13 @@ crate::abi_struct! {
         pub active_processor_count: u32 = 0x3C0,
         /// `UCHAR ActiveGroupCount`.
         pub active_group_count: u8 = 0x3C4,
-        /// `Reserved9` to the end.
-        pub _r10: [u8; 0x35B] = 0x3C5,
+        /// `Reserved9`.
+        pub _r10: [u8; 3] = 0x3C5,
+        /// When `TimeZoneBias` began and when it ends: UTC's never does.
+        pub time_zone_bias_effective_start: u64 = 0x3C8,
+        pub time_zone_bias_effective_end: u64 = 0x3D0,
+        /// `XState` to the end.
+        pub _r11: [u8; 0x348] = 0x3D8,
     }
 }
 
@@ -727,7 +755,10 @@ impl Default for KuserSharedData {
             _r9: [0; 0x8C],
             active_processor_count: 0,
             active_group_count: 0,
-            _r10: [0; 0x35B],
+            _r10: [0; 3],
+            time_zone_bias_effective_start: 0,
+            time_zone_bias_effective_end: 0,
+            _r11: [0; 0x348],
         }
     }
 }
@@ -807,6 +838,11 @@ impl KuserSharedDataPage {
     /// non-zero status (D853). The runtime sets the flags once, before the
     /// guest runs.
     pub const EXIT_STACK: u32 = 1;
+    /// `minwine_flags` bit: the process is being debugged (D1326). The runtime
+    /// sets and clears it as a debugger comes and goes; ntdll's exception
+    /// dispatcher reports to the debugger only while it is set, so a program
+    /// without one pays a load of this word per exception.
+    pub const DEBUGGED: u32 = 2;
 }
 
 crate::abi_struct! {

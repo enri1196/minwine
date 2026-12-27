@@ -1,0 +1,10 @@
+[package]
+name = "dde"
+description = "The rules of Dynamic Data Exchange for user32.dll (M11, P13, D1316): how the WM_DDE_* messages pack their lParam, who frees which block, the record a message crosses to another process in, and the transactions, advise loops and callback gate of a DDEML conversation. no_std with alloc, generic over the allocator (the guest user32.dll passes its process heap, the host tests std's System allocator)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true

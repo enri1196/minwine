@@ -450,7 +450,10 @@ fn bad_object_names() {
         (r"\Sessions\2\BaseNamedObjects\m6", NtStatus::OBJECT_PATH_NOT_FOUND),
     ] {
         let oa = t.named(name, 0);
-        assert_eq!(t.event(oa, true, false).0, s, "{name}");
+        // A directory is another type to open, and a name taken to create
+        // (D1300).
+        let taken = s == NtStatus::OBJECT_TYPE_MISMATCH;
+        assert_eq!(t.event(oa, true, false).0, if taken { NtStatus::OBJECT_NAME_COLLISION } else { s }, "{name}");
         assert_eq!(t.open_sync(Sysno::NtOpenEvent, event::ALL_ACCESS, oa).0, s, "{name}");
     }
     // No directory objects: a root handle is the wrong type, or no handle.
@@ -1473,7 +1476,7 @@ fn alert_resume_and_apc_reserve_follow_runs_r1_r2() {
     assert_eq!(t.m.read_u32(OUT).unwrap(), 0);
     // NtQueueApcThreadEx's reserve handle (r2 qex-*).
     let (h2, _) = t.running_thread();
-    assert_eq!(t.b.check_apc_reserve(&CTX, h2, 0), Ok(()));
+    assert_eq!(t.b.check_apc_reserve(&CTX, h2, 0), Ok(None));
     assert_eq!(t.b.check_apc_reserve(&CTX, h2, 1), Err(NtStatus::NOT_SUPPORTED));
     assert_eq!(t.b.check_apc_reserve(&CTX, h2, e.0), Err(NtStatus::OBJECT_TYPE_MISMATCH));
     assert_eq!(t.b.check_apc_reserve(&CTX, h2, u64::MAX), Err(NtStatus::OBJECT_TYPE_MISMATCH));
@@ -1572,8 +1575,9 @@ fn an_elevated_process_has_an_elevated_token() {
     const INFO: u64 = QBUF;
     const LEN: u64 = QBUF + 0x40;
     let mut t = T::new("elevated-token");
-    let tok = ok(t.handle_out(RawCall::new(Sysno::NtOpenProcessToken, &[u64::MAX, 0x8, OUT])));
+    let open = |t: &mut T| ok(t.handle_out(RawCall::new(Sysno::NtOpenProcessToken, &[u64::MAX, 0x8, OUT])));
     let class = |t: &mut T, class: u64, size: u64, word: usize| {
+        let tok = open(t);
         let q = RawCall::new(Sysno::NtQueryInformationToken, &[tok.0, class, INFO, size, LEN]);
         assert_eq!(t.call(q), NtStatus::SUCCESS, "class {class}");
         assert_eq!(u64::from(t.m.read_u32(LEN).unwrap()), size, "class {class}");
@@ -1588,10 +1592,32 @@ fn an_elevated_process_has_an_elevated_token() {
         );
     }
     // A buffer too small, and a missing one.
+    let tok = open(&mut t);
     let q = |buffer: u64, size: u64| RawCall::new(Sysno::NtQueryInformationToken, &[tok.0, 20, buffer, size, LEN]);
-    assert_eq!(t.call(q(INFO, 3)), NtStatus::BUFFER_TOO_SMALL);
+    assert_eq!(t.call(q(INFO, 3)), NtStatus::INFO_LENGTH_MISMATCH);
     assert_eq!(t.m.read_u32(LEN).unwrap(), 4);
     assert_eq!(t.call(q(0xdead_0000, 4)), NtStatus::ACCESS_VIOLATION);
+}
+
+/// D1281: no token has restricting SIDs, an empty `TOKEN_GROUPS`.
+#[test]
+fn a_process_token_has_no_restricting_sids() {
+    const INFO: u64 = QBUF;
+    const LEN: u64 = QBUF + 0x40;
+    let mut t = T::new("restricted-sids");
+    let tok = ok(t.handle_out(RawCall::new(Sysno::NtOpenProcessToken, &[u64::MAX, 0x8, OUT])));
+    let q = |tok: Handle, buffer: u64, size: u64| {
+        RawCall::new(Sysno::NtQueryInformationToken, &[tok.0, 11, buffer, size, LEN])
+    };
+    assert_eq!(t.call(q(tok, 0, 0)), NtStatus::BUFFER_TOO_SMALL);
+    assert_eq!(t.m.read_u32(LEN).unwrap(), 8);
+    t.m.write(INFO, &[0xAA; 12]).unwrap();
+    assert_eq!(t.call(q(tok, INFO, 12)), NtStatus::SUCCESS);
+    assert_eq!(t.m.read_vec(INFO, 12).unwrap(), [0, 0, 0, 0, 0, 0, 0, 0, 0xAA, 0xAA, 0xAA, 0xAA]);
+    assert_eq!(t.call(q(tok, 0xdead_0000, 8)), NtStatus::ACCESS_VIOLATION);
+    assert_eq!(t.call(q(Handle(0x7770), INFO, 8)), NtStatus::INVALID_HANDLE);
+    let event = ok(t.event(0, true, false));
+    assert_eq!(t.call(q(event, INFO, 8)), NtStatus::OBJECT_TYPE_MISMATCH);
 }
 
 #[test]
@@ -1625,10 +1651,10 @@ fn impersonation_thread_tokens_and_access_checks() {
     let q = RawCall::new(Sysno::NtQueryInformationToken, &[tok.0, 9, INFO, 4, PLEN]);
     assert_eq!(t.call(q), NtStatus::SUCCESS);
     assert_eq!(t.m.read_u32(INFO).unwrap(), 2, "SecurityImpersonation");
-    // An impersonation token adjusts no privilege here.
+    // Its privileges are its own to adjust (D1300).
     let tok_all = ok(open(&mut t, me, 0x000F_01FF));
     let adj = RawCall::new(Sysno::NtAdjustPrivilegesToken, &[tok_all.0, 1, 0, 0, 0, 0]);
-    assert_eq!(t.call(adj), NtStatus::NOT_IMPLEMENTED);
+    assert_eq!(t.call(adj), NtStatus::SUCCESS);
     // A right that is no token right.
     assert_eq!(open(&mut t, me, 0x0100_0000).0, NtStatus::ACCESS_DENIED);
 
@@ -1709,6 +1735,8 @@ fn impersonation_thread_tokens_and_access_checks() {
     assert_ne!(ok(open(&mut t, me, 0x8)), Handle::NULL);
     let query_only = ok(open(&mut t, me, 0x8));
     assert_eq!(set(&mut t, me, query_only), NtStatus::ACCESS_DENIED);
+    assert_eq!(set(&mut t, me, primary), NtStatus::ACCESS_DENIED);
+    let primary = ok(t.handle_out(RawCall::new(Sysno::NtOpenProcessToken, &[u64::MAX, 0xC, OUT])));
     assert_eq!(set(&mut t, me, primary), NtStatus::BAD_TOKEN_TYPE);
     assert_eq!(set(&mut t, me, e), NtStatus::OBJECT_TYPE_MISMATCH);
     t.m.write(QBUF + 0x300, &[0; 8]).unwrap();

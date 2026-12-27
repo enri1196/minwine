@@ -202,6 +202,8 @@ fn terminate_needs_the_right_records_its_code_and_refuses_an_ended_child() {
     // A thread handle is not a process.
     assert_eq!(t.call(RawCall::new(Sysno::NtTerminateProcess, &[th.0, 5])), NtStatus::OBJECT_TYPE_MISMATCH);
     assert_eq!(t.call(RawCall::new(Sysno::NtTerminateProcess, &[ph.0, 0xDEAD_0001])), NtStatus::SUCCESS);
+    // The first code stays (native run 52106714478, D1417).
+    assert_eq!(t.call(RawCall::new(Sysno::NtTerminateProcess, &[ph.0, 6])), NtStatus::PROCESS_IS_TERMINATING);
     reap(&c);
     assert_eq!(t.exit_status(ph), 0xDEAD_0001, "the code, not SIGKILL's mapping");
     assert_eq!(t.call(RawCall::new(Sysno::NtTerminateProcess, &[ph.0, 5])), NtStatus::PROCESS_IS_TERMINATING);
@@ -451,8 +453,16 @@ fn a_member_slot_that_was_reused_gives_no_code() {
     other.record_exit_code(7);
     // The member goes and its slot is reaped (its generation moves on)
     // before the holder reads the code.
+    let slot = other.member();
     drop(other);
-    t.b.family().unwrap().sweep();
+    // A child another test forks holds the liveness lock too, until its exec.
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    let family = t.b.family().unwrap();
+    while family.member_info(slot).is_some() {
+        assert!(std::time::Instant::now() < end, "the slot is never reaped");
+        family.sweep();
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
     assert!(watched[0].reap(5_000));
     assert_eq!(t.basic(h).0, NtStatus::NOT_SUPPORTED);
 }

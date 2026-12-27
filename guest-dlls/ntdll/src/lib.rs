@@ -26,6 +26,16 @@
 //! - M11: the DLL directory of `SetDllDirectory` ([`dlldir`], D908), and
 //!   raw `syscall` instructions, which the runtime resumes in [`rawsys`]
 //!   (D953).
+//!   The C runtime names of `string.h`, `stdlib.h`, `ctype.h` and
+//!   `stdio.h` are in the `crt*` modules over the host-tested `crt` crate
+//!   (D1271).
+//! - M11: SIDs and access masks ([`sid`]), access control lists ([`acl`]),
+//!   security descriptors ([`secdesc`], [`objsec`]), tokens and privileges
+//!   ([`token`]) and boundary descriptors ([`boundary`]), D1273.
+//! - P03 (D1275): the containers and algorithms programs embed, over the
+//!   logic of `rtl`: [`bitmap`], [`digest`], [`trees`], [`table`],
+//!   [`atoms`], [`handletable`], [`hashtable`], [`rtlres`], [`zones`] and
+//!   [`compress`].
 //! - The process initialization: the runtime calls this DLL's entry point
 //!   with `DLL_PROCESS_ATTACH` before every other DLL's (D46), which
 //!   creates the process heap, the PEB lock and the TLS bitmaps.
@@ -37,11 +47,29 @@
 
 extern crate alloc;
 
+pub mod acl;
 pub mod actctx;
+pub mod addrtext;
+pub mod atoms;
+pub mod bitmap;
+pub mod boundary;
+pub mod compress;
 pub mod convert;
 pub mod critsec;
+pub mod crtctype;
+pub mod crtfmt;
+pub mod crtmem;
+pub mod crtnarrow;
+pub mod crtnum;
+pub mod crtpath;
+pub mod crtsort;
 pub mod crtstr;
+pub mod crtwide;
+pub mod dbgprint;
+pub mod debug;
+pub mod debuginfo;
 pub mod delayload;
+pub mod digest;
 pub mod dlldir;
 pub mod env;
 pub mod etw;
@@ -54,38 +82,69 @@ pub mod fls;
 // x64 function tables; not part of x86 (D1131).
 #[cfg(not(target_arch = "x86"))]
 pub mod functable;
+pub mod handletable;
+pub mod hashtable;
 pub mod heap;
+pub mod heapextra;
 pub mod icb;
 pub mod image;
+pub mod isolation;
 pub mod math;
+mod mem;
 pub mod message;
 pub mod misc;
+pub mod modlock;
+pub mod names;
 pub mod normalize;
+pub mod ntbase;
+pub mod objsec;
+pub mod oem;
 pub mod path;
+pub mod pathextra;
 pub mod pool;
 pub mod process;
+pub mod procextra;
 pub mod procparams;
 mod ptr;
 #[cfg(not(target_arch = "x86"))]
 pub mod rawsys;
+pub mod regkeys;
 pub mod resource;
+pub mod rtlres;
 
+pub mod secabi;
+pub mod secdesc;
+pub mod securecache;
 #[cfg(target_arch = "x86")]
 mod seh32;
+pub mod sid;
 
+pub mod apiset;
+pub mod dllnotify;
+pub mod ldrextra;
+pub mod searchpath;
+mod shared_list;
 #[cfg_attr(target_arch = "x86", path = "slist32.rs")]
 pub mod slist;
 pub mod strings;
 pub mod stubs;
 pub mod sync;
+pub mod system;
+pub mod table;
 pub mod thread;
 pub mod time;
+pub mod token;
 pub mod tqueue;
+pub mod trees;
+pub mod twait;
 pub mod uilang;
+pub mod unloadtrace;
+pub mod userproc;
 mod waitnode;
 pub mod wow64;
 
 pub mod xstate;
+pub mod zones;
 
 #[cfg(windows)]
 core::arch::global_asm!(include_str!(concat!(env!("OUT_DIR"), "/forwarders.s")));
@@ -125,6 +184,7 @@ extern "system" fn dll_main(_instance: nt_types::Ptr, reason: u32, _reserved: nt
             return 0;
         }
         actctx::init();
+        debug::initial_breakpoint();
     }
     1
 }

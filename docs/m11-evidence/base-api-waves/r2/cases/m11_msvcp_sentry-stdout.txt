@@ -1,0 +1,31 @@
+check throw.flush.sync-fails yes
+check throw.flush.unlocked no
+FAIL throw.flush.unlocked
+check throw.put.overflow-fails yes
+check throw.put.unlocked no
+FAIL throw.put.unlocked
+check throw.tied-flush yes
+check throw.tied-flush.tied-unlocked no
+FAIL throw.tied-flush.tied-unlocked
+check throw.tied-flush.own-unlocked no
+FAIL throw.tied-flush.own-unlocked
+check osfx.no-throw no
+FAIL osfx.no-throw
+check osfx.put.no-throw no
+FAIL osfx.put.no-throw
+check osfx.put.unlocked no
+FAIL osfx.put.unlocked
+check state.put.bad-not-flushed yes
+check throw.skip-to-end yes
+check throw.skip-to-end.unlocked no
+FAIL throw.skip-to-end.unlocked
+check throw.not-good yes
+check throw.not-good.unlocked no
+FAIL throw.not-good.unlocked
+check throw.in.tied-flush yes
+check throw.in.tied-flush.unlocked no
+FAIL throw.in.tied-flush.unlocked
+check in.after yes
+check in.after.unlocked no
+FAIL in.after.unlocked
+FAILED

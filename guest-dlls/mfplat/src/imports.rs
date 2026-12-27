@@ -25,3 +25,9 @@ guest_common::imports! { "minwine_combase", raw_combase;
 
 guest_common::process_heap!(RtlAllocateHeap, RtlFreeHeap);
 guest_common::co_task_mem!(CoTaskMemAlloc, CoTaskMemFree);
+guest_common::guest_mutex!(
+    RtlInitializeCriticalSection,
+    RtlEnterCriticalSection,
+    RtlLeaveCriticalSection,
+    RtlDeleteCriticalSection
+);

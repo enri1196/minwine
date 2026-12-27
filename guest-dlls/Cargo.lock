@@ -80,6 +80,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f2032f911046de80f0a198e0901378627c33f59ea0ac00e363d481118bd70a53"
 
 [[package]]
+name = "automation"
+version = "0.0.1"
+dependencies = [
+ "com",
+ "nt-types",
+]
+
+[[package]]
 name = "avrt"
 version = "0.0.1"
 dependencies = [
@@ -399,6 +407,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "crt-text"
+version = "0.0.1"
+dependencies = [
+ "crt",
+ "guest-common",
+ "nt-types",
+ "rtl",
+]
+
+[[package]]
 name = "crypt32"
 version = "0.0.1"
 dependencies = [
@@ -528,6 +546,7 @@ dependencies = [
  "guest-common",
  "nt-types",
  "pe-core",
+ "rtl",
 ]
 
 [[package]]
@@ -538,6 +557,10 @@ checksum = "f0d7a944e61df464668c5f51f56cc667396a8821434273112948ea0b66e405d7"
 dependencies = [
  "hybrid-array",
 ]
+
+[[package]]
+name = "dde"
+version = "0.0.1"
 
 [[package]]
 name = "der"
@@ -759,6 +782,7 @@ dependencies = [
  "gpu-driver",
  "guest-build",
  "guest-common",
+ "metafile",
  "nt-types",
 ]
 
@@ -853,6 +877,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6303bc9732ae41b04cb554b844a762b4115a61bfaa81e3e83050991eeb56863f"
 dependencies = [
  "digest",
+]
+
+[[package]]
+name = "http-host"
+version = "0.0.1"
+dependencies = [
+ "guest-common",
+ "inet",
+ "nt-types",
 ]
 
 [[package]]
@@ -957,6 +990,7 @@ dependencies = [
 name = "kernel32"
 version = "0.0.1"
 dependencies = [
+ "crt",
  "guest-build",
  "guest-common",
  "nt-types",
@@ -1030,6 +1064,10 @@ checksum = "bd76fb0fd6b2e4be62a73f8e0858ca97f81babcb1af322dcaca196f735f17f80"
 dependencies = [
  "digest",
 ]
+
+[[package]]
+name = "metafile"
+version = "0.0.1"
 
 [[package]]
 name = "mfcore"
@@ -1207,9 +1245,11 @@ name = "msvcrt"
 version = "0.0.1"
 dependencies = [
  "crt",
+ "crt-text",
  "guest-build",
  "guest-common",
  "nt-types",
+ "vcruntime-eh",
 ]
 
 [[package]]
@@ -1229,6 +1269,7 @@ version = "0.0.1"
 name = "ntdll"
 version = "0.0.1"
 dependencies = [
+ "com",
  "crt",
  "guest-build",
  "guest-common",
@@ -1236,6 +1277,7 @@ dependencies = [
  "nt-types",
  "pe-core",
  "rtl",
+ "winsock",
 ]
 
 [[package]]
@@ -1258,6 +1300,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "ole-core"
+version = "0.0.1"
+dependencies = [
+ "com",
+ "metafile",
+ "nt-types",
+ "rtl",
+]
+
+[[package]]
 name = "ole32"
 version = "0.0.1"
 dependencies = [
@@ -1265,16 +1317,20 @@ dependencies = [
  "guest-build",
  "guest-common",
  "nt-types",
+ "ole-core",
 ]
 
 [[package]]
 name = "oleaut32"
 version = "0.0.1"
 dependencies = [
+ "automation",
  "com",
+ "crt",
  "guest-build",
  "guest-common",
  "nt-types",
+ "ole-core",
 ]
 
 [[package]]
@@ -1542,6 +1598,7 @@ dependencies = [
  "md-5",
  "nt-types",
  "pe-core",
+ "sha1",
 ]
 
 [[package]]
@@ -1687,6 +1744,7 @@ dependencies = [
 name = "shcore"
 version = "0.0.1"
 dependencies = [
+ "com",
  "guest-build",
  "guest-common",
  "nt-types",
@@ -1723,6 +1781,7 @@ dependencies = [
 name = "shlwapi"
 version = "0.0.1"
 dependencies = [
+ "com",
  "guest-build",
  "guest-common",
  "nt-types",
@@ -1848,6 +1907,7 @@ name = "ucrtbase"
 version = "0.0.1"
 dependencies = [
  "crt",
+ "crt-text",
  "guest-build",
  "guest-common",
  "nt-types",
@@ -1884,9 +1944,11 @@ name = "user32"
 version = "0.0.1"
 dependencies = [
  "controls",
+ "dde",
  "guest-build",
  "guest-common",
  "nt-types",
+ "shell",
 ]
 
 [[package]]
@@ -1985,6 +2047,7 @@ version = "0.0.1"
 dependencies = [
  "guest-build",
  "guest-common",
+ "http-host",
  "inet",
  "machine-roots",
  "nt-types",
@@ -1996,6 +2059,7 @@ version = "0.0.1"
 dependencies = [
  "guest-build",
  "guest-common",
+ "http-host",
  "inet",
  "machine-roots",
  "nt-types",
@@ -2042,6 +2106,7 @@ dependencies = [
  "certs",
  "guest-build",
  "guest-common",
+ "machine-roots",
  "nt-types",
 ]
 

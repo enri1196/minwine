@@ -14,7 +14,7 @@ use nt_types::abi::{MinMaxInfo, Msg, NcCalcSizeParams, Rect, Size, WindowPlaceme
 use nt_types::window::{
     self as op, DpiChange, FrameSides, MonitorEntry, MoveSize, ShowPlan, ShowStep, dpi as sel, pos, private, show,
 };
-use nt_types::{Ptr, SPtr};
+use nt_types::{Ptr, SPtr, winevent as we};
 
 const WM_MOVE: u32 = 0x03;
 const WM_SIZE: u32 = 0x05;
@@ -78,8 +78,8 @@ pub extern "system" fn IsProcessDPIAware() -> u32 {
 /// `BOOL SetProcessDpiAwarenessContext(ctx)` (run r1): ERROR_INVALID_PARAMETER
 /// for an invalid context, ERROR_ACCESS_DENIED once the awareness is set.
 #[unsafe(no_mangle)]
-pub extern "system" fn SetProcessDpiAwarenessContext(ctx: Ptr) -> u32 {
-    let ctx = nt_types::wide(ctx);
+pub extern "system" fn SetProcessDpiAwarenessContext(ctx: SPtr) -> u32 {
+    let ctx = nt_types::wide_s(ctx);
     call(op::DPI, &[sel::SET_PROCESS, ctx]) as u32
 }
 
@@ -90,8 +90,8 @@ pub extern "system" fn GetThreadDpiAwarenessContext() -> u64 {
 
 /// The old context, or NULL with ERROR_INVALID_PARAMETER (run r1, set-thread-bad).
 #[unsafe(no_mangle)]
-pub extern "system" fn SetThreadDpiAwarenessContext(ctx: Ptr) -> u64 {
-    let ctx = nt_types::wide(ctx);
+pub extern "system" fn SetThreadDpiAwarenessContext(ctx: SPtr) -> u64 {
+    let ctx = nt_types::wide_s(ctx);
     call(op::DPI, &[sel::SET_THREAD, ctx])
 }
 
@@ -103,8 +103,8 @@ pub extern "system" fn GetWindowDpiAwarenessContext(hwnd: SPtr) -> u64 {
 
 /// -1 with ERROR_INVALID_PARAMETER for an invalid context (run r1).
 #[unsafe(no_mangle)]
-pub extern "system" fn GetAwarenessFromDpiAwarenessContext(ctx: Ptr) -> i32 {
-    let ctx = nt_types::wide(ctx);
+pub extern "system" fn GetAwarenessFromDpiAwarenessContext(ctx: SPtr) -> i32 {
+    let ctx = nt_types::wide_s(ctx);
     let (v, e) = dpi(sel::AWARENESS, ctx, 0);
     if e != 0 {
         ptr::set_last_error(e);
@@ -114,21 +114,21 @@ pub extern "system" fn GetAwarenessFromDpiAwarenessContext(ctx: Ptr) -> i32 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GetDpiFromDpiAwarenessContext(ctx: Ptr) -> u32 {
-    let ctx = nt_types::wide(ctx);
+pub extern "system" fn GetDpiFromDpiAwarenessContext(ctx: SPtr) -> u32 {
+    let ctx = nt_types::wide_s(ctx);
     call(op::DPI, &[sel::CONTEXT_DPI, ctx]) as u32
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn IsValidDpiAwarenessContext(ctx: Ptr) -> u32 {
-    let ctx = nt_types::wide(ctx);
+pub extern "system" fn IsValidDpiAwarenessContext(ctx: SPtr) -> u32 {
+    let ctx = nt_types::wide_s(ctx);
     call(op::DPI, &[sel::VALID, ctx]) as u32
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn AreDpiAwarenessContextsEqual(a: Ptr, b: Ptr) -> u32 {
-    let a = nt_types::wide(a);
-    let b = nt_types::wide(b);
+pub extern "system" fn AreDpiAwarenessContextsEqual(a: SPtr, b: SPtr) -> u32 {
+    let a = nt_types::wide_s(a);
+    let b = nt_types::wide_s(b);
     call(op::DPI, &[sel::EQUAL, a, b]) as u32
 }
 
@@ -341,6 +341,14 @@ pub extern "system" fn EnumDisplaySettingsA(name: Ptr, mode: u32, dm: Ptr) -> u3
     let name = nt_types::wide(name);
     let dm = nt_types::wide(dm);
     call(op::DISPLAY_SETTINGS, &[name, u64::from(mode), dm, 0, 0, 1]) as u32
+}
+
+/// EnumDisplaySettingsExA (D1314): the Ex call with an ANSI device name and a
+/// DEVMODEA.
+#[unsafe(no_mangle)]
+pub extern "system" fn EnumDisplaySettingsExA(name: Ptr, mode: u32, dm: Ptr, flags: u32) -> u32 {
+    let (name, dm) = (nt_types::wide(name), nt_types::wide(dm));
+    call(op::DISPLAY_SETTINGS, &[name, u64::from(mode), dm, u64::from(flags), 1, 1]) as u32
 }
 
 /// ChangeDisplaySettingsExW (D342): the mode is emulated for this process.
@@ -565,6 +573,9 @@ impl Pos {
     fn apply(&mut self) {
         let wp = self.wp();
         self.committed = call(op::POS_COMMIT, &[wp.addr(), self.calc]);
+        if self.committed & pos::CHANGED != 0 {
+            crate::winevents::moved(self.hwnd, field!(wp, WindowPos.flags).read());
+        }
     }
 
     /// The WM_NCPAINT and WM_ERASEBKGND due after [`apply`](Self::apply).
@@ -590,9 +601,23 @@ impl Pos {
 /// SetWindowPos from a program (`source` 0) or the compositor (1).
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn set_window_pos(hwnd: u64, after: u64, x: i32, y: i32, cx: i32, cy: i32, flags: u32, source: u64) -> u32 {
+    set_window_pos_with(hwnd, after, [x, y, cx, cy], flags, source, 0)
+}
+
+/// [`set_window_pos`], and the event `minimized` (0 for none) once the window
+/// has its place and before an activation: a window's minimizing and restoring
+/// is told then (native run r2, D1419).
+fn set_window_pos_with(hwnd: u64, after: u64, place: [i32; 4], flags: u32, source: u64, minimized: u32) -> u32 {
+    let [x, y, cx, cy] = place;
+    let tell = || {
+        if minimized != 0 {
+            crate::winevents::raise(minimized, hwnd, we::objid::WINDOW);
+        }
+    };
     let mut p = Pos::new(hwnd);
     let r = p.prepare(after, x, y, cx, cy, flags, source);
     if p.remote {
+        tell();
         return u32::from(r.is_some());
     }
     match r {
@@ -614,6 +639,7 @@ pub(crate) fn set_window_pos(hwnd: u64, after: u64, x: i32, y: i32, cx: i32, cy:
             if changes {
                 p.apply();
             }
+            tell();
             crate::focus::plan_of(nt_types::window::focus::POS_ACTIVATE, hwnd, u64::from(now_flags));
             if changes {
                 p.paint();
@@ -728,7 +754,13 @@ pub(crate) fn show_window(hwnd: u64, cmd: u32, source: u64) -> u32 {
     }
     if bits & show::SETPOS != 0 {
         let src = source | pos::FROM_SHOW;
-        set_window_pos(hwnd, 0, s.x as i32, s.y as i32, s.cx as i32, s.cy as i32, s.flags as u32, src);
+        let minimized = match (minimizing, bits & show::QUERYOPEN != 0) {
+            (true, _) => we::event::MINIMIZE_START,
+            (false, true) => we::event::MINIMIZE_END,
+            (false, false) => 0,
+        };
+        let place = [s.x, s.y, s.cx, s.cy].map(|v| v as i32);
+        set_window_pos_with(hwnd, 0, place, s.flags as u32, src, minimized);
     }
     // Restored from minimized: the owned windows it hid show again
     // (SW_PARENTOPENING), then the focus and WM_ACTIVATE (run r3
@@ -1058,6 +1090,10 @@ pub(crate) fn serve_private(hwnd: u64, message: u32, wp: u64, lp: u64) -> u64 {
         }
         private::PLAN => {
             crate::focus::send_steps(wp);
+            0
+        }
+        private::POWER => {
+            crate::devnotify::tell_setting(hwnd, wp);
             0
         }
         private::IME => {

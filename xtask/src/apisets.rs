@@ -1,6 +1,6 @@
 //! `cargo xtask apiset-table [--check]`: compile `api/apiset.txt` into the
-//! loader's static API set table, so the loader never reads a file at
-//! runtime (D21). The output is committed; `--check` (run by `cargo xtask
+//! static API set table of `rtl`, which the loader and ntdll look names up
+//! in, so neither reads a file at runtime (D21, D1277). The output is committed; `--check` (run by `cargo xtask
 //! ci`) fails when it is stale.
 
 use std::collections::BTreeMap;
@@ -11,7 +11,7 @@ use crate::coverage::{APISET, apiset_key};
 use crate::defs;
 use crate::util::{self, Result, data_lines};
 
-pub const TABLE: &str = "crates/loader/src/apiset_table.rs";
+pub const TABLE: &str = "crates/rtl/src/apiset_table.rs";
 
 type Row = (Option<String>, Vec<(String, String)>);
 

@@ -34,7 +34,7 @@ int main(void){
  p=_aligned_recalloc(0,4,16,32);verify("fresh recalloc",p!=0);if(p){int yes=1;for(int i=0;i<64;i++)if(p[i])yes=0;verify("fresh recalloc zeroed",yes);_aligned_free(p);}
  errno=123;_aligned_free(0);verify("null free errno",errno==123);
  int before=handlers;errno=0;verify("invalid alignment",_aligned_malloc(10,3)==0&&errno==EINVAL&&handlers==before+1);
- before=handlers;verify("zero allocation",_aligned_malloc(0,16)==0&&handlers==before+1);
+ before=handlers;p=_aligned_malloc(0,16);verify("zero allocation",p!=0&&handlers==before);_aligned_free(p); // native run 51923981536
  before=handlers;verify("bad offset",_aligned_offset_malloc(10,16,10)==0&&handlers==before+1);
  before=handlers;verify("null msize",_aligned_msize(0,16,0)==SIZE_MAX&&handlers==before+1);
  before=handlers;errno=0;verify("null putenv",_putenv(0)==-1&&errno==EINVAL&&handlers==before+1);

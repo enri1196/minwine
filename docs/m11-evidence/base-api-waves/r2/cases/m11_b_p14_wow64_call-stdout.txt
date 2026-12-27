@@ -1,0 +1,205 @@
+not-initialized: ok
+no-apartment-filter: ok
+no-apartment-old: ok
+no-apartment-proxy: ok
+no-apartment-class: ok
+no-apartment-lock: ok
+no-apartment-unlock: ok
+never-enabled: ok
+enable-early: ok
+cancel-itself: ok
+test-early: ok
+disable-early: ok
+init: ok
+proxy class of IClassFactory: ok
+  class: ok
+proxy class of IStream: ok
+  class: ok
+proxy class of IPersist: ok
+  class: ok
+proxy class of IDataObject: ok
+  class: ok
+proxy class of IOleObject: ok
+  class: ok
+proxy class of IDispatch: ok
+  class: ok
+proxy class of IUnknown: ok
+  class: ok
+proxy class of IMarshal: ok
+  class: ok
+proxy class of unknown: ok
+  class: ok
+context: ok
+default-context: ok
+one-context: ok
+main-context: ok
+main-is-this: ok
+sta-context: ok
+no-mta: ok
+no-interface: ok
+threading: ok
+apartment-type: ok
+main-sta: ok
+thread-type: ok
+messages: ok
+logical: ok
+logical-info: ok
+logical-same: ok
+set-logical: ok
+logical-set: ok
+disconnect-context: ok
+no-call: ok
+no-call-null: ok
+no-client: ok
+no-client-2: ok
+no-blanket: ok
+no-cancel: ok
+callback-context: ok
+in-filter: ok
+marshal: ok
+caller-init: ok
+caller-unmarshal: ok
+served-logical: ok
+served-context: ok
+not-impersonating: ok
+impersonate: ok
+impersonating: ok
+revert: ok
+reverted: ok
+blanket: ok
+blanket-values: ok
+blanket-level: FAIL (00000000, not 80070057)
+test-cancel: ok
+switch: ok
+old-context: ok
+switched: ok
+switched-object: ok
+switch-back: ok
+switched-from: ok
+own-again: ok
+mta-call: ok
+one-logical-thread: ok
+served-by-main: ok
+connected: ok
+copy-proxy: ok
+decode: FAIL (80070005, not 00000000)
+decoded: FAIL
+decode-other: FAIL (80070005, not 80010113)
+callback: ok
+callback-thread: ok
+callback-result: ok
+mta-filter: ok
+mta-filter-old: ok
+rejected: ok
+filter-asked: FAIL
+filter-info: ok
+retry-later: FAIL (00000000, not 8001010a)
+filter-method: FAIL
+served-all: ok
+marshal: ok
+caller-init: ok
+caller-unmarshal: ok
+sta-filter: ok
+no-filter-before: ok
+filter-reference: ok
+retried: ok
+retry-asked: FAIL
+given-up: ok
+reject-reason: FAIL
+never-served: ok
+take-filter: ok
+given-back: ok
+served-all: ok
+in-filter-back: ok
+in-filter-object: ok
+in-filter-references: ok
+callback-here: ok
+callback-here-thread: ok
+not-enabled: FAIL (8001011e, not 80010140)
+disable-first: ok
+enable-reserved: ok
+enable: ok
+enable-twice: ok
+no-object: FAIL (8001011e, not 80004002)
+no-object-cancel: ok
+set-object: ok
+object-reference: ok
+get-object: ok
+the-object: ok
+get-wrong: ok
+cancel: ok
+cancel-seconds: ok
+clear: ok
+cleared: ok
+disable-one: FAIL (00000000, not 80010140)
+disable-all: ok
+many-in: ok
+many-enabled: ok
+many-each-its-own: FAIL
+many-ended: FAIL
+one-after-another: ok
+objects-released: FAIL
+late-filter-released: ok
+late-enabled: ok
+late-gone: FAIL (8001011e, not 80010140)
+size: ok
+size-no-object: ok
+size-interface: FAIL (00000000, not 80004002)
+standard: ok
+standard-class: ok
+standard-class-id: ok
+standard-size: ok
+standard-marshal: ok
+within-size: ok
+standard-unmarshal: ok
+own-object: ok
+standard-release: ok
+standard-disconnect: ok
+marshal-references: ok
+extended: ok
+extended-query: ok
+extended-outer: ok
+extended-is-outer: ok
+extended-flags: ok
+handler: FAIL (80070057, not 80004021)
+extended-references: ok
+lock: ok
+connection-arguments: ok
+locked: ok
+unlock: ok
+disconnection-arguments: ok
+unlocked: ok
+unlock-again: ok
+unlock-again-references: ok
+lock-null: ok
+disconnect-unlocks: ok
+own-connected: ok
+copy-no-proxy: ok
+marshal-hresult: ok
+unmarshal-hresult: ok
+hresult: ok
+no-stream: FAIL (80070057, not 80030009)
+short-hresult: FAIL (00000000, not 8003001e)
+versions: FAIL
+dos-to-file: ok
+dos-time: ok
+file-to-dos: ok
+dos-again: ok
+bad-month: ok
+too-early: ok
+now: ok
+now-between: FAIL
+load: ok
+load-missing: ok
+register-proxy: ok
+own-proxy: ok
+own-proxy-id: ok
+suspend: ok
+resume: ok
+services: ok
+ntlm: ok
+foreground-reserved: ok
+foreground: ok
+observe logical-null: 80070057
+suspend-late: FAIL (00000000, not 800401f0)
+failures: 23

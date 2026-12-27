@@ -120,7 +120,7 @@ fn failures_have_windows_statuses() {
     assert_eq!(verdict(&t, &roots, 0, now()), Verdict::of(0));
     // Unsigned, and not a PE (the Learn sample's pairs).
     assert_eq!(verdict(&image(), &roots, 0, now()), Verdict::no_signature(status::TRUST_E_NOSIGNATURE));
-    assert_eq!(verdict(b"plain text", &roots, 0, now()), Verdict::no_signature(status::TRUST_E_SUBJECT_FORM_UNKNOWN));
+    assert_eq!(verdict(b"plain text", &roots, 0, now()), Verdict::of(status::TRUST_E_SUBJECT_FORM_UNKNOWN));
     // Untrusted root: another root issued the same names.
     let other =
         Pki::named(Key::other_root(), "minwine Untrusted Root", 0xB0, at(2024, 1, 1, 0, 0, 0), at(2049, 1, 1, 0, 0, 0));

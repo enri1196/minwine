@@ -5,7 +5,7 @@
 use crate::{Runtime, dispatch::lock, vm::Host};
 use gdi::rect::Rect;
 use guest_mem::{GuestMemoryExt, GuestPtr, Plain, field, to_bytes};
-use nt_layer::menus::{INVALID_MENU, Info, MenuInfo, PopupLayout, mf, miim};
+use nt_layer::menus::{INVALID_MENU, Info, MenuInfo, PopupLayout, RESOURCE_DATA_NOT_FOUND, mf, miim};
 use nt_types::abi::{self, MenuBarInfo, MenuItemInfoW};
 use nt_types::window::menu as sel;
 
@@ -17,6 +17,7 @@ const INVALID_WINDOW: u32 = 1400;
 const CHILD_WINDOW_MENU: u32 = 1436;
 const NOT_SUPPORTED: u32 = 50;
 const WS_CHILD: u32 = 0x4000_0000;
+const WS_SYSMENU: u32 = 0x0008_0000;
 /// A menu bar item's padding on either side of its label (D384).
 const ITEM_PAD: i32 = 6;
 /// COLOR_MENUTEXT, COLOR_GRAYTEXT and COLOR_HIGHLIGHTTEXT.
@@ -42,7 +43,28 @@ const OBJID_SYSMENU: u32 = 0xFFFF_FFFF;
 const FULL_ITEM_INFO: u32 = MenuItemInfoW::SIZE as u32;
 const SHORT_ITEM_INFO: u32 = std::mem::offset_of!(MenuItemInfoW, bmp_item) as u32;
 
+/// The most of a template in memory that is read.
+const MAX_TEMPLATE: usize = 1 << 18;
+
 impl<H: Host> Runtime<H> {
+    /// LoadMenuIndirect: the template at `at`, whose size nobody gives, is
+    /// read page by page until its last item is there. One that never ends,
+    /// or runs into memory that cannot be read, is no template.
+    fn load_menu_in_memory(&self, at: u64) -> R {
+        let mut b = Vec::new();
+        loop {
+            let next = at.checked_add(b.len() as u64).ok_or(BAD_POINTER)?;
+            match self.mem.read_vec(next, 4096 - (next & 4095) as usize) {
+                Ok(page) => b.extend(page),
+                Err(_) => return Err(if b.is_empty() { BAD_POINTER } else { RESOURCE_DATA_NOT_FOUND }),
+            }
+            match lock(&self.windows).menus.load(&b) {
+                Err(RESOURCE_DATA_NOT_FOUND) if b.len() < MAX_TEMPLATE => {}
+                done => return done,
+            }
+        }
+    }
+
     /// A MENUITEMINFOW (cbSize 80, or 72 without hbmpItem; any other is
     /// ERROR_INVALID_PARAMETER, run r3 menu-iteminfo-bad-cbsize).
     fn read_item_info(&self, at: u64) -> std::result::Result<(Info, u32), u32> {
@@ -219,10 +241,7 @@ impl<H: Host> Runtime<H> {
             ui.menus.get(menu).map_or(Vec::new(), |m| {
                 m.items
                     .iter()
-                    .map(|it| {
-                        let (text, _) = nt_layer::menus::label(it.text.as_deref().unwrap_or(&[]));
-                        (text, it.state & (mf::GRAYED | mf::DISABLED) != 0, it.is_separator())
-                    })
+                    .map(|it| (it.bar_label(), it.state & (mf::GRAYED | mf::DISABLED) != 0, it.is_separator()))
                     .collect()
             })
         };
@@ -233,8 +252,10 @@ impl<H: Host> Runtime<H> {
             if *separator || text.is_empty() {
                 continue;
             }
-            let color = gdi::objects::SYS_COLORS[if *gray { GRAYTEXT } else { MENUTEXT }];
-            lock(&self.gdi).text_state(hdc, state::TEXT_COLOR, Some(color))?;
+            let mut g = lock(&self.gdi);
+            let color = g.sys_color(if *gray { GRAYTEXT } else { MENUTEXT });
+            g.text_state(hdc, state::TEXT_COLOR, Some(color))?;
+            drop(g);
             self.draw_label(hdc, &font, (band.left + left + ITEM_PAD, y), band, text)?;
         }
         lock(&self.gdi).text_state(hdc, state::TEXT_COLOR, Some(old_color))?;
@@ -303,14 +324,17 @@ impl<H: Host> Runtime<H> {
                 let fr = self.rt_frames();
                 lock(&self.gdi).fill_rect(hdc, &*self.mem, &fr, row, SELECTED_BRUSH)?;
             }
-            let color = gdi::objects::SYS_COLORS[if gray {
+            let index = if gray {
                 GRAYTEXT
             } else if i == selected {
                 HIGHLIGHTTEXT
             } else {
                 MENUTEXT
-            }];
-            lock(&self.gdi).text_state(hdc, state::TEXT_COLOR, Some(color))?;
+            };
+            let mut g = lock(&self.gdi);
+            let color = g.sys_color(index);
+            g.text_state(hdc, state::TEXT_COLOR, Some(color))?;
+            drop(g);
             let y = row.top + (row.height() - font.metrics.height) / 2;
             let t = it.text.as_deref().unwrap_or(&[]);
             let (label, _) = nt_layer::menus::label(t);
@@ -438,8 +462,9 @@ impl<H: Host> Runtime<H> {
                 let (hwnd, revert) = (a[1], a[2] != 0);
                 let mut ui = lock(&self.windows);
                 let w = ui.windows.get(hwnd).map_err(|_| INVALID_WINDOW)?;
-                // A child has none (run r3 menu-system-child zero).
-                if w.style & WS_CHILD != 0 {
+                // A child without WS_SYSMENU has none (run r3
+                // menu-system-child zero); an MDI child has one (D1314).
+                if w.style & (WS_CHILD | WS_SYSMENU) == WS_CHILD {
                     return Ok(0);
                 }
                 if revert {
@@ -449,6 +474,7 @@ impl<H: Host> Runtime<H> {
                 Ok(ui.menus.system(hwnd)?)
             }
             sel::BAR_INFO => self.bar_info(a[1], a[2] as u32, a[3] as u32, a[4]),
+            sel::LOAD if a[3] != 0 => self.load_menu_in_memory(a[1]),
             sel::LOAD => {
                 let size = (a[2] as usize).min(1 << 20);
                 let b = self.mem.read_vec(a[1], size).map_err(|_| BAD_POINTER)?;

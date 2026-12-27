@@ -1,0 +1,13 @@
+init: ok
+under-pointer: FAIL
+register: ok
+drag: ok
+effect: FAIL
+target-told: FAIL
+data-object: ok
+keys: ok
+point: ok
+allowed-effects: ok
+same-stack: ok
+revoke: ok
+failures: 3

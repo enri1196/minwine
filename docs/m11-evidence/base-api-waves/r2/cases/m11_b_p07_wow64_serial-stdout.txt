@@ -1,0 +1,32 @@
+BuildCommDCBA("baud=1200 parity=N data=8 stop=1", &d): ok
+baud=1200: ok
+no flow control: ok
+the rest stays: ok
+error 87: BuildCommDCBW(L"COM1:9600,e,7,2", &d): FAIL
+9600,e,7,2: FAIL
+DTR and RTS are on: FAIL
+BuildCommDCBA("96,n,8,1,x", &d): ok
+x: ok
+BuildCommDCBA("9600,n,8,1,p", &d): ok
+p: ok
+BuildCommDCBA("baud=110", &d): ok
+110 baud has two stop bits: ok
+BuildCommDCBA("baud=fast", &d) -> ERROR_INVALID_PARAMETER: ok
+it succeeded: BuildCommDCBW(L"", &d) -> ERROR_INVALID_PARAMETER: FAIL
+a bad string changes nothing: FAIL
+BuildCommDCBAndTimeoutsA("baud=1200 to=on", &d, &t): ok
+to=on: ok
+BuildCommDCBAndTimeoutsW(L"baud=1200 to=off", &d, &t): ok
+to=off: ok
+BuildCommDCBAndTimeoutsW(L"baud=1200", &d, &t): ok
+without to: ok
+CreateFileW(wide, GENERIC_READ | GENERIC_WRITE, 0, NULL, OPEN_EXISTING, 0, NULL) -> ERROR_FILE_NOT_FOUND: ok
+CreateFileA(high, GENERIC_READ, 0, NULL, OPEN_EXISTING, 0, NULL) -> ERROR_FILE_NOT_FOUND: ok
+GetCommState(NULL, &d) -> ERROR_INVALID_HANDLE: ok
+SetCommMask((HANDLE)(ULONG_PTR)0x7FFC, EV_RXCHAR) -> ERROR_INVALID_HANDLE: ok
+a file is no port: ok
+observe its error: 87
+no default configuration: ok
+no configuration dialog: ok
+observe their error: 87
+no port

@@ -1,0 +1,6 @@
+# M11, D1324 (tests/guest-progs/m11_b_p17_ui.c): shlwapi's dialogs, menus, dates and COM helpers
+# by Learn's pages, where Wine agrees.
+exe = m11_b_p17_ui.exe
+since = M11
+profiles = no-display
+timeout-seconds = 60

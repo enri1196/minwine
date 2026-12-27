@@ -1,0 +1,16 @@
+check database pass
+check fetch.view pass
+check fetch.answers fail
+check fetch.no-row-twice fail
+check fetch.no-row-lost pass
+check stream.parts-whole pass
+check stream.no-part-twice pass
+check stream.no-part-lost pass
+check close-all.own-handles-closed pass
+check close-all.others-stay pass
+check open.install-succeeds fail
+check open.action-has-its-database fail
+check leak.package-written pass
+check leak.install-goes-on pass
+check leak.later-action-ran pass
+failures 4

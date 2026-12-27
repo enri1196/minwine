@@ -76,6 +76,29 @@ pub fn upper(c: u16) -> u16 {
     if (b'a' as u16..=b'z' as u16).contains(&c) { c - 32 } else { c }
 }
 
+/// The address of an ASCII literal in UTF-16 with its terminator, as guest
+/// code hands it to a function.
+#[macro_export]
+macro_rules! utf16z {
+    ($s:expr) => {{
+        static TEXT: [u16; $s.len() + 1] = $crate::text::utf16($s);
+        TEXT.as_ptr() as u64
+    }};
+}
+
+/// An ASCII text as UTF-16 with its terminator, in an array of exactly its
+/// size.
+pub const fn utf16<const N: usize>(s: &str) -> [u16; N] {
+    assert!(s.is_ascii() && s.len() + 1 == N);
+    let mut out = [0; N];
+    let mut i = 0;
+    while i < s.len() {
+        out[i] = s.as_bytes()[i] as u16;
+        i += 1;
+    }
+    out
+}
+
 /// Does `t` hold the ASCII text `s` at `at`, case-insensitively?
 pub fn starts_with_ci(t: &(impl Text + ?Sized), at: usize, s: &str) -> bool {
     s.bytes().enumerate().all(|(i, b)| upper(t.at(at + i)) == upper(b as u16))
@@ -84,4 +107,30 @@ pub fn starts_with_ci(t: &(impl Text + ?Sized), at: usize, s: &str) -> bool {
 /// Does `t` hold the ASCII text `s` at `at`, exactly?
 pub fn starts_with(t: &(impl Text + ?Sized), at: usize, s: &str) -> bool {
     s.bytes().enumerate().all(|(i, b)| t.at(at + i) == b as u16)
+}
+
+/// How many of the first `len` ANSI bytes fit into `room` without cutting a
+/// character, where `width` tells a character's bytes by its first one.
+pub fn cut(byte: impl Fn(usize) -> u8, len: usize, room: usize, width: impl Fn(u8) -> usize) -> usize {
+    let mut n = 0;
+    while n < len {
+        let next = n + width(byte(n)).max(1);
+        if next.min(len) > room {
+            break;
+        }
+        n = next.min(len);
+    }
+    n
+}
+
+#[cfg(test)]
+mod cut_tests {
+    #[test]
+    fn characters_stay_whole() {
+        // Two bytes from 0x81 on, as in a double-byte code page.
+        let width = |b: u8| if b >= 0x81 { 2 } else { 1 };
+        let text = [b'a', 0x83, b'A', b'b', 0x83];
+        let cut = |room| super::cut(|i| text[i], text.len(), room, width);
+        assert_eq!([0, 1, 2, 3, 4, 5, 9].map(cut), [0, 1, 1, 3, 4, 5, 5]);
+    }
 }

@@ -1,0 +1,6 @@
+# M11 (tests/guest-progs/m11_b_p15_format.c):
+# VarFormat and its kin: the symbols and names of Visual Basic's Format
+exe = m11_b_p15_format.exe
+since = M11
+profiles = no-display
+timeout-seconds = 60

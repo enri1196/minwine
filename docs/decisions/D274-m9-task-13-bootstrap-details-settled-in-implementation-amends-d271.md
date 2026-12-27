@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-12
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D1301
 - **Superseded by:** —
 
 **Decision.** Five points of D271 are settled as follows while implementing

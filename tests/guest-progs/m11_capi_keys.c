@@ -3,8 +3,8 @@
 // cflags: -ffreestanding -fno-builtin -D_WIN32_WINNT=0x0A00
 //
 // M11, Clair Obscur (D904): the CryptoAPI functions its OpenSSL-style
-// import table names beyond D747's hashing, on minwine's verification
-// contexts, which hold no key pair:
+// import table names beyond D747's hashing, on verification contexts in
+// which no key was made (D1309 makes keys: m11_b_p09_crypt):
 //
 // - CryptEnumProvidersW: the four providers minwine opens, in the order
 //   of their registry keys' names, with their types; the size in bytes
@@ -12,14 +12,16 @@
 //   a reserved pointer ERROR_INVALID_PARAMETER, a flag NTE_BAD_FLAGS.
 // - CryptGetProvParam: PP_NAME (the name given, or the type's default
 //   provider for a NULL name), PP_PROVTYPE, PP_IMPTYPE (software),
-//   PP_VERSION (2.0), PP_ENUMALGS (the context's hashes, CRYPT_FIRST,
+//   PP_VERSION (2.0), PP_ENUMALGS (the context's algorithms, CRYPT_FIRST,
 //   a size query does not move on, ERROR_NO_MORE_ITEMS); an unknown
 //   parameter NTE_BAD_TYPE; a flag on PP_NAME NTE_BAD_FLAGS; a bad
 //   context NTE_BAD_UID.
 // - CryptGetUserKey: NTE_NO_KEY; a bad context NTE_BAD_UID.
-// - CryptDestroyKey, CryptExportKey, CryptDecrypt: NTE_BAD_KEY.
-// - CryptSignHashW: NTE_NO_KEY for both key specs and the size query;
-//   a bad spec NTE_BAD_ALGID, a bad flag NTE_BAD_FLAGS, a bad hash
+// - CryptDestroyKey, CryptExportKey, CryptDecrypt of a handle that is no
+//   key: ERROR_INVALID_PARAMETER (D1417: native run 52106714478 shows it for
+//   a destroyed key's CryptDestroyKey; the others are inferred from it).
+// - CryptSignHashW: NTE_BAD_KEYSET for both key specs (the same run, for a
+//   pair the context lacks) and the size query (inferred); a bad spec NTE_BAD_ALGID, a bad flag NTE_BAD_FLAGS, a bad hash
 //   NTE_BAD_HASH.
 // - CryptSetHashParam: HP_HASHVAL sets the value CryptGetHashParam
 //   returns and finishes the hash (NTE_BAD_HASH_STATE after); a flag
@@ -28,7 +30,7 @@
 // Self-checking (D49): "FAIL <name> got <value> want <value>" for each
 // difference, the failure count as the exit code. Learn's rules, and
 // minwine's where D904 says inferred (the provider list, PP_VERSION, the
-// order of checks); no native run yet, so no goldens.
+// order of checks). No goldens.
 
 #include "k32.h"
 #include <wincrypt.h>
@@ -151,59 +153,56 @@ static void prov_params(void) {
     expect("bad context", err_of(CryptGetProvParam(0x1234, PP_NAME, (BYTE *)name, &cb, 0)), NTE_BAD_UID);
     expect("null length", err_of(CryptGetProvParam(base, PP_NAME, (BYTE *)name, NULL, 0)), ERROR_INVALID_PARAMETER);
 
-    // The algorithms of a PROV_RSA_AES context: MD5, SHA-1, SHA-256.
+    // The algorithms of a PROV_RSA_AES context (D1309: Windows'
+    // order, run 51923981536), a PROV_RSA_FULL one without AES and SHA-2.
     PROV_ENUMALGS alg;
-    static const struct {
-        ALG_ID id;
-        DWORD bits;
-        const char *name;
-    } want[] = {{CALG_MD5, 128, "MD5"}, {CALG_SHA1, 160, "SHA-1"}, {CALG_SHA_256, 256, "SHA-256"}};
     cb = 0;
     expect("algs size ok", CryptGetProvParam(aes, PP_ENUMALGS, NULL, &cb, CRYPT_FIRST), 1);
     expect("algs size", cb, sizeof alg);
-    for (int i = 0; i < 3; i++) {
+    HCRYPTPROV two[] = {aes, full};
+    for (int p = 0; p < 2; p++) {
+        int rc2 = 0, sha1 = 0, newer = 0;
+        DWORD first = 0;
         cb = sizeof alg;
-        expect("algs ok", CryptGetProvParam(aes, PP_ENUMALGS, (BYTE *)&alg, &cb, i == 0 ? CRYPT_FIRST : 0), 1);
-        expect("algs id", alg.aiAlgid, want[i].id);
-        expect("algs bits", alg.dwBitLen, want[i].bits);
-        expect("algs name len", alg.dwNameLen, alen(want[i].name) + 1);
-        expect("algs name", asame(alg.szName, want[i].name), 1);
+        for (DWORD f = CRYPT_FIRST; CryptGetProvParam(two[p], PP_ENUMALGS, (BYTE *)&alg, &cb, f); f = 0) {
+            if (f)
+                first = alg.aiAlgid;
+            rc2 += alg.aiAlgid == CALG_RC2 && alg.dwBitLen == 128 && asame(alg.szName, "RC2");
+            sha1 += alg.aiAlgid == CALG_SHA1 && alg.dwBitLen == 160 && asame(alg.szName, "SHA-1");
+            newer += alg.aiAlgid == CALG_AES_256 || alg.aiAlgid == CALG_SHA_256;
+            expect("algs name len", alg.dwNameLen, alen(alg.szName) + 1);
+            cb = sizeof alg;
+        }
+        expect("algs end", GetLastError(), ERROR_NO_MORE_ITEMS);
+        expect("algs rc2", rc2, 1);
+        expect("algs sha1", sha1, 1);
+        expect("algs aes and sha256", newer, p == 0 ? 2 : 0);
+        cb = sizeof alg;
+        expect("algs again", CryptGetProvParam(two[p], PP_ENUMALGS, (BYTE *)&alg, &cb, CRYPT_FIRST), 1);
+        expect("algs again id", alg.aiAlgid, first);
     }
-    cb = sizeof alg;
-    expect("algs end", err_of(CryptGetProvParam(aes, PP_ENUMALGS, (BYTE *)&alg, &cb, 0)), ERROR_NO_MORE_ITEMS);
-    cb = sizeof alg;
-    expect("algs again", CryptGetProvParam(aes, PP_ENUMALGS, (BYTE *)&alg, &cb, CRYPT_FIRST), 1);
-    expect("algs again id", alg.aiAlgid, CALG_MD5);
-    // A PROV_RSA_FULL context has no SHA-256.
-    cb = sizeof alg;
-    CryptGetProvParam(full, PP_ENUMALGS, (BYTE *)&alg, &cb, CRYPT_FIRST);
-    cb = sizeof alg;
-    CryptGetProvParam(full, PP_ENUMALGS, (BYTE *)&alg, &cb, 0);
-    expect("full second", alg.aiAlgid, CALG_SHA1);
-    cb = sizeof alg;
-    expect("full end", err_of(CryptGetProvParam(full, PP_ENUMALGS, (BYTE *)&alg, &cb, 0)), ERROR_NO_MORE_ITEMS);
 
     // No keys.
     HCRYPTKEY key = 0;
     expect("user key", err_of(CryptGetUserKey(full, AT_SIGNATURE, &key)), NTE_NO_KEY);
     expect("user key exchange", err_of(CryptGetUserKey(aes, AT_KEYEXCHANGE, &key)), NTE_NO_KEY);
     expect("user key bad ctx", err_of(CryptGetUserKey(0x1234, AT_SIGNATURE, &key)), NTE_BAD_UID);
-    expect("destroy key", err_of(CryptDestroyKey(0x1234)), NTE_BAD_KEY);
+    expect("destroy key", err_of(CryptDestroyKey(0x1234)), ERROR_INVALID_PARAMETER);
     BYTE buf[64];
     cb = sizeof buf;
-    expect("export key", err_of(CryptExportKey(0x1234, 0, PUBLICKEYBLOB, 0, buf, &cb)), NTE_BAD_KEY);
+    expect("export key", err_of(CryptExportKey(0x1234, 0, PUBLICKEYBLOB, 0, buf, &cb)), ERROR_INVALID_PARAMETER);
     cb = 16;
-    expect("decrypt", err_of(CryptDecrypt(0x1234, 0, TRUE, 0, buf, &cb)), NTE_BAD_KEY);
+    expect("decrypt", err_of(CryptDecrypt(0x1234, 0, TRUE, 0, buf, &cb)), ERROR_INVALID_PARAMETER);
 
     // Signing needs the context's key pair.
     HCRYPTHASH h;
     expect("hash", CryptCreateHash(aes, CALG_SHA_256, 0, 0, &h), 1);
     expect("hash data", CryptHashData(h, (const BYTE *)"abc", 3, 0), 1);
     cb = sizeof buf;
-    expect("sign", err_of(CryptSignHashW(h, AT_SIGNATURE, NULL, 0, buf, &cb)), NTE_NO_KEY);
-    expect("sign exchange", err_of(CryptSignHashW(h, AT_KEYEXCHANGE, NULL, 0, buf, &cb)), NTE_NO_KEY);
+    expect("sign", err_of(CryptSignHashW(h, AT_SIGNATURE, NULL, 0, buf, &cb)), NTE_BAD_KEYSET);
+    expect("sign exchange", err_of(CryptSignHashW(h, AT_KEYEXCHANGE, NULL, 0, buf, &cb)), NTE_BAD_KEYSET);
     cb = 0;
-    expect("sign size", err_of(CryptSignHashW(h, AT_SIGNATURE, NULL, 0, NULL, &cb)), NTE_NO_KEY);
+    expect("sign size", err_of(CryptSignHashW(h, AT_SIGNATURE, NULL, 0, NULL, &cb)), NTE_BAD_KEYSET);
     expect("sign spec", err_of(CryptSignHashW(h, 7, NULL, 0, buf, &cb)), NTE_BAD_ALGID);
     expect("sign flags", err_of(CryptSignHashW(h, AT_SIGNATURE, NULL, 0x100, buf, &cb)), NTE_BAD_FLAGS);
     expect("sign bad hash", err_of(CryptSignHashW(0x1234, AT_SIGNATURE, NULL, 0, buf, &cb)), NTE_BAD_HASH);

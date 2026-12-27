@@ -1,0 +1,10 @@
+GetVolumeNameForVolumeMountPointW(L"C:\\", c_guid, 60): ok
+a first volume: ok
+FindNextVolumeW(h, short_one, 49) -> ERROR_FILENAME_EXCED_RANGE: ok
+another volume: ok
+it has a drive type: ok
+another volume: ok
+it has a drive type: ok
+GetLastError(): ok
+C:'s is one of them: ok
+FindVolumeClose(h): ok

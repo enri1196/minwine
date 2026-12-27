@@ -1,11 +1,12 @@
 //! `rand`, `srand`, `rand_s`, `qsort` and `bsearch` (D178), over
 //! `crt::sort`. `rand`'s state is per thread, as in UCRT (D104).
 
-use core::cmp::Ordering;
-use nt_types::Ptr;
-
 use crt::sort;
+use crt_text::search::{
+    bsearch_in, bsearch_s_in, lfind_in, lfind_s_in, lsearch_in, lsearch_s_in, qsort_in, qsort_s_in,
+};
 use guest_common::ptr;
+use nt_types::Ptr;
 
 use crate::errno::{self, ENOMEM, State};
 use crate::invalid;
@@ -68,25 +69,6 @@ fn rand_s_in(st: State, value: u64) -> i32 {
     }
 }
 
-/// Exchange the `width`-byte elements at `a` and `b`.
-fn swap(a: u64, b: u64, width: u64) {
-    let mut tmp = [0u8; 256];
-    let mut done = 0;
-    while done < width {
-        let k = (width - done).min(tmp.len() as u64);
-        let t = ptr::addr_of(&mut tmp);
-        ptr::copy(t, a + done, k);
-        ptr::copy(a + done, b + done, k);
-        ptr::copy(b + done, t, k);
-        done += k;
-    }
-}
-
-/// `int (__cdecl *)(const void *, const void *)`'s result as an ordering.
-fn compare(f: u64, a: u64, b: u64) -> Ordering {
-    (ptr::cdecl::call2(f, a, b) as i32).cmp(&0)
-}
-
 /// `void qsort(void *base, size_t number, size_t width, int (__cdecl
 /// *compare)(const void *, const void *))`: a NULL base with elements, a
 /// zero width or a NULL comparison is an invalid parameter.
@@ -107,22 +89,6 @@ pub extern "C" fn _o_qsort(base: Ptr, number: Ptr, width: Ptr, cmp: Ptr) {
     let width = nt_types::wide(width);
     let cmp = nt_types::wide(cmp);
     qsort_in(State::Os, base, number, width, cmp);
-}
-
-fn qsort_in(st: State, base: u64, number: u64, width: u64, cmp: u64) {
-    if number == 0 {
-        return;
-    }
-    if base == 0 || width == 0 || cmp == 0 || number.checked_mul(width).is_none() {
-        invalid::fail_in(st, ());
-        return;
-    }
-    let at = |i: usize| base + i as u64 * width;
-    sort::heapsort(
-        number as usize,
-        |i, j| compare(cmp, at(i), at(j)) == Ordering::Less,
-        |i, j| swap(at(i), at(j), width),
-    );
 }
 
 /// `void qsort_s(void *base, size_t number, size_t width, int (__cdecl
@@ -151,19 +117,6 @@ pub extern "C" fn _o_qsort_s(base: Ptr, number: Ptr, width: Ptr, cmp: Ptr, conte
     qsort_s_in(State::Os, base, number, width, cmp, context);
 }
 
-fn qsort_s_in(st: State, base: u64, number: u64, width: u64, cmp: u64, context: u64) {
-    if cmp == 0 || width == 0 || (base == 0 && number != 0) || number.checked_mul(width).is_none() {
-        invalid::fail_in(st, ());
-        return;
-    }
-    let at = |i: usize| base + i as u64 * width;
-    sort::heapsort(
-        number as usize,
-        |i, j| (ptr::cdecl::call3(cmp, context, at(i), at(j)) as i32) < 0,
-        |i, j| swap(at(i), at(j), width),
-    );
-}
-
 /// `void *bsearch(const void *key, const void *base, size_t number, size_t
 /// width, int (__cdecl *compare)(const void *key, const void *datum))`
 #[unsafe(no_mangle)]
@@ -187,25 +140,6 @@ pub extern "C" fn _o_bsearch(key: Ptr, base: Ptr, number: Ptr, width: Ptr, cmp: 
     bsearch_in(State::Os, key, base, number, width, cmp)
 }
 
-fn bsearch_in(st: State, key: u64, base: u64, number: u64, width: u64, cmp: u64) -> u64 {
-    if number == 0 {
-        return 0;
-    }
-    if key == 0 || base == 0 || width == 0 || cmp == 0 || number.checked_mul(width).is_none() {
-        return invalid::fail_in(st, 0);
-    }
-    let at = |i: usize| base + i as u64 * width;
-    sort::bsearch(number as usize, |i| compare(cmp, key, at(i))).map_or(0, at)
-}
-
-fn bsearch_s_in(st: State, key: u64, base: u64, number: u64, width: u64, cmp: u64, context: u64) -> u64 {
-    if key == 0 || (base == 0 && number != 0) || width == 0 || cmp == 0 || number.checked_mul(width).is_none() {
-        return invalid::fail_in(st, 0);
-    }
-    let at = |i: usize| base + i as u64 * width;
-    sort::bsearch(number as usize, |i| (ptr::cdecl::call3(cmp, context, key, at(i)) as i32).cmp(&0)).map_or(0, at)
-}
-
 twin! {
     /// `void *bsearch_s(const void *key, const void *base, size_t number,
     /// size_t width, int (__cdecl *compare)(void *, const void *key, const
@@ -216,49 +150,11 @@ twin! {
     bsearch_s, _o_bsearch_s => bsearch_s_in(key: Ptr, base: Ptr, number: Ptr, width: Ptr, cmp: Ptr, context: Ptr) -> u64
 }
 
-/// The linear searches `_lfind` and `_lsearch` and their `_s` forms (D894,
-/// Learn "_lfind", "_lsearch", "_lfind_s", "_lsearch_s"): `test(element)`
-/// is the comparison's result for the key against an element, 0 for a
-/// match. A NULL key or count pointer, a NULL base with elements, a zero
-/// width or a NULL comparison is an invalid parameter: NULL and `EINVAL`.
-/// `_lsearch` appends the key when no element matches and counts it.
-fn linear(st: State, array: (u64, u64, u64), width: u64, cmp: u64, append: bool, test: impl Fn(u64) -> u64) -> u64 {
-    let (key, base, num) = array;
-    if key == 0 || num == 0 || cmp == 0 || width == 0 {
-        return invalid::fail_in(st, 0);
-    }
-    let count = u64::from(ptr::read_u32(num));
-    if base == 0 && count != 0 {
-        return invalid::fail_in(st, 0);
-    }
-    for i in 0..count {
-        let e = base + i * width;
-        if test(e) as i32 == 0 {
-            return e;
-        }
-    }
-    if !append {
-        return 0;
-    }
-    let e = base + count * width;
-    ptr::copy(e, key, width);
-    ptr::write_u32(num, count as u32 + 1);
-    e
-}
-
-fn lfind_in(st: State, key: u64, base: u64, num: u64, width: u32, cmp: u64) -> u64 {
-    linear(st, (key, base, num), u64::from(width), cmp, false, |e| ptr::cdecl::call2(cmp, key, e))
-}
-
 twin! {
     /// `void *_lfind(const void *key, const void *base, unsigned int *num,
     /// unsigned int width, int (__cdecl *compare)(const void *, const void
     /// *))` (D894): the first element the comparison finds equal, or NULL.
     _lfind, _o__lfind => lfind_in(key: Ptr, base: Ptr, num: Ptr, width: u32, cmp: Ptr) -> u64
-}
-
-fn lsearch_in(st: State, key: u64, base: u64, num: u64, width: u32, cmp: u64) -> u64 {
-    linear(st, (key, base, num), u64::from(width), cmp, true, |e| ptr::cdecl::call2(cmp, key, e))
 }
 
 twin! {
@@ -268,19 +164,11 @@ twin! {
     _lsearch, _o__lsearch => lsearch_in(key: Ptr, base: Ptr, num: Ptr, width: u32, cmp: Ptr) -> u64
 }
 
-fn lfind_s_in(st: State, key: u64, base: u64, num: u64, width: u64, cmp: u64, context: u64) -> u64 {
-    linear(st, (key, base, num), width, cmp, false, |e| ptr::cdecl::call3(cmp, context, key, e))
-}
-
 twin! {
     /// `void *_lfind_s(const void *key, const void *base, unsigned int *num,
     /// size_t size, int (__cdecl *compare)(void *, const void *, const void
     /// *), void *context)` (D894)
     _lfind_s, _o__lfind_s => lfind_s_in(key: Ptr, base: Ptr, num: Ptr, width: Ptr, cmp: Ptr, context: Ptr) -> u64
-}
-
-fn lsearch_s_in(st: State, key: u64, base: u64, num: u64, width: u64, cmp: u64, context: u64) -> u64 {
-    linear(st, (key, base, num), width, cmp, true, |e| ptr::cdecl::call3(cmp, context, key, e))
 }
 
 twin! {
@@ -345,6 +233,54 @@ pub extern "C" fn _byteswap_ushort(v: u16) -> u16 {
 #[unsafe(no_mangle)]
 pub extern "C" fn _byteswap_ulong(v: u32) -> u32 {
     v.swap_bytes()
+}
+
+/// `unsigned __int64 _byteswap_uint64(unsigned __int64)` (D1271)
+#[unsafe(no_mangle)]
+pub extern "C" fn _byteswap_uint64(v: u64) -> u64 {
+    v.swap_bytes()
+}
+
+/// The rotations (D1271, Learn "_rotl, _rotl64, _rotr, _rotr64" and "_lrotl,
+/// _lrotr"): `shift` counts modulo the width, so a negative one rotates the
+/// other way.
+macro_rules! rotations {
+    ($($name:ident: $t:ty, $rotate:ident;)*) => {$(
+        #[doc = concat!("`", stringify!($name), "(value, int shift)`")]
+        #[unsafe(no_mangle)]
+        pub extern "C" fn $name(value: $t, shift: i32) -> $t {
+            value.$rotate(shift as u32 % <$t>::BITS)
+        }
+    )*};
+}
+
+rotations! {
+    _rotl: u32, rotate_left;
+    _rotr: u32, rotate_right;
+    _lrotl: u32, rotate_left;
+    _lrotr: u32, rotate_right;
+    _rotl64: u64, rotate_left;
+    _rotr64: u64, rotate_right;
+}
+
+/// `_set_error_mode`'s mode; 0, `_OUT_TO_DEFAULT`, at first.
+static ERROR_MODE: core::sync::atomic::AtomicI32 = core::sync::atomic::AtomicI32::new(0);
+/// `_OUT_TO_MSGBOX`, the last mode, and `_REPORT_ERRMODE`.
+const OUT_TO_MSGBOX: i32 = 2;
+const REPORT_ERRMODE: i32 = 3;
+
+/// `int _set_error_mode(int mode)` (D1271, Learn "_set_error_mode"): where
+/// the CRT reports a fatal error; the previous mode, or the current one,
+/// unchanged, for `_REPORT_ERRMODE`. Any other mode is an invalid parameter
+/// (-1, `EINVAL`). An assertion is reported on stderr in every mode:
+/// `_OUT_TO_MSGBOX`'s message box is not implemented (`_wassert`).
+#[unsafe(no_mangle)]
+pub extern "C" fn _set_error_mode(mode: i32) -> i32 {
+    match mode {
+        0..=OUT_TO_MSGBOX => ERROR_MODE.swap(mode, core::sync::atomic::Ordering::Relaxed),
+        REPORT_ERRMODE => ERROR_MODE.load(core::sync::atomic::Ordering::Relaxed),
+        _ => crate::invalid::fail_in(State::App, -1),
+    }
 }
 
 /// The assertion report on stderr, then `abort`: "Assertion failed:

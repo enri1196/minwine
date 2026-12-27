@@ -157,8 +157,12 @@ pub mod attribute {
 /// `FILE_DEVICE_*` (`FILE_FS_DEVICE_INFORMATION.DeviceType`).
 pub mod device {
     pub const DISK: u32 = 0x07;
+    /// `FILE_DEVICE_MAILSLOT` (D1301).
+    pub const MAILSLOT: u32 = 0x0C;
     pub const NAMED_PIPE: u32 = 0x11;
     pub const NULL: u32 = 0x15;
+    /// `FILE_DEVICE_SERIAL_PORT` (D1305).
+    pub const SERIAL_PORT: u32 = 0x1B;
     pub const UNKNOWN: u32 = 0x22;
     pub const CONSOLE: u32 = 0x50;
     /// `FILE_DEVICE_CRYPT_PROVIDER`: `\Device\CNG`'s type (D575).
@@ -267,6 +271,11 @@ pub mod info_class {
     pub const FILE_PIPE_LOCAL_INFORMATION: u32 = 24;
     /// `FILE_PIPE_REMOTE_INFORMATION` (D282: invalid on a local pipe).
     pub const FILE_PIPE_REMOTE_INFORMATION: u32 = 25;
+    /// `FILE_MAILSLOT_QUERY_INFORMATION` (D1301).
+    pub const FILE_MAILSLOT_QUERY_INFORMATION: u32 = 26;
+    /// `FILE_MAILSLOT_SET_INFORMATION` {ReadTimeout}, a pointer to the time
+    /// (D1301): decoding hands the time itself on.
+    pub const FILE_MAILSLOT_SET_INFORMATION: u32 = 27;
     /// `FILE_COMPLETION_INFORMATION` {Port, Key}: associate a completion
     /// port (D267).
     pub const FILE_COMPLETION_INFORMATION: u32 = 30;
@@ -284,11 +293,24 @@ pub mod info_class {
     pub const FILE_ID_INFORMATION: u32 = 59;
     pub const FILE_DISPOSITION_INFORMATION_EX: u32 = 64;
     pub const FILE_RENAME_INFORMATION_EX: u32 = 65;
+    // What `NtQueryInformationByName` knows (D1301).
+    pub const FILE_STAT_INFORMATION: u32 = 68;
+    pub const FILE_STAT_LX_INFORMATION: u32 = 70;
+    pub const FILE_CASE_SENSITIVE_INFORMATION: u32 = 71;
+    pub const FILE_STAT_BASIC_INFORMATION: u32 = 77;
     /// One past the last class 10.0.26100 takes in `NtQueryInformationFile`
     /// or `NtSetInformationFile`: r1 `classes-file-query` (82 the last
     /// valid one) and `classes-file-set` (76), both
     /// `STATUS_INVALID_INFO_CLASS` from 83 (D597).
     pub const FILE_MAXIMUM_INFORMATION: u32 = 83;
+}
+
+/// Mailslot values (`NtCreateMailslotFile`; D1301).
+pub mod mailslot {
+    /// `NextMessageSize` with nothing to read (`MAILSLOT_NO_MESSAGE`).
+    pub const NO_MESSAGE: u32 = 0xFFFF_FFFF;
+    /// `FILE_VALID_MAILSLOT_OPTION_FLAGS`.
+    pub const VALID_OPTIONS: u32 = 0x32;
 }
 
 /// Named-pipe values (`NtCreateNamedPipeFile`, the pipe information
@@ -330,6 +352,8 @@ pub mod pipe {
     pub const FSCTL_PIPE_LISTEN: u32 = 0x0011_0008;
     pub const FSCTL_PIPE_WAIT: u32 = 0x0011_0018;
     pub const FSCTL_PIPE_TRANSCEIVE: u32 = 0x0011_C017;
+    /// `FSCTL_PIPE_IMPERSONATE` (D1281): no input or output.
+    pub const FSCTL_PIPE_IMPERSONATE: u32 = 0x0011_001C;
     /// The attribute requests of `ntifs.h` (D347, D1121): a GET takes an
     /// attribute name, NUL included; a SET the name and then the value.
     pub const FSCTL_PIPE_GET_PIPE_ATTRIBUTE: u32 = 0x0011_0028;
@@ -367,6 +391,9 @@ pub mod fsctl {
     pub const SET_REPARSE_POINT: u32 = 0x0009_00A4;
     /// `FSCTL_GET_REPARSE_POINT` (42, METHOD_BUFFERED, FILE_ANY_ACCESS).
     pub const GET_REPARSE_POINT: u32 = 0x0009_00A8;
+    /// `FSCTL_DELETE_REPARSE_POINT` (43, METHOD_BUFFERED, FILE_SPECIAL_ACCESS;
+    /// D1304).
+    pub const DELETE_REPARSE_POINT: u32 = 0x0009_00AC;
     /// `FSCTL_SET_SPARSE` (49, METHOD_BUFFERED, FILE_SPECIAL_ACCESS).
     pub const SET_SPARSE: u32 = 0x0009_00C4;
     /// `FSCTL_SET_ZERO_DATA` (50, METHOD_BUFFERED, FILE_WRITE_DATA).
@@ -380,6 +407,20 @@ pub mod fsctl {
     /// input an `abi::DuplicateExtentsData` {source handle, source offset,
     /// destination offset, length}, `Information` = bytes copied.
     pub const MINWINE_COPY_RANGE: u32 = 0x0009_3400;
+    /// minwine's private question whether a file stands in a directory
+    /// (function 0xD01, METHOD_BUFFERED, FILE_ANY_ACCESS; D1282, D1284,
+    /// `docs/abi.md`): 8 bytes in, a handle to the directory; 4 bytes out, 1
+    /// when the last part of the file's name is, in the directory that is
+    /// open, the file itself; 0 when it is another file or a link, a symlink
+    /// the host keeps and no query shows (D97, D833) among them, or a folder
+    /// kept elsewhere (System32).
+    pub const MINWINE_OWN_NAME: u32 = 0x0009_3404;
+    /// minwine's private list of a file's names (function 0xD02,
+    /// METHOD_BUFFERED, FILE_ANY_ACCESS; D1304, `docs/abi.md`): no input;
+    /// out, the names in UTF-16, each from the volume's root (`\work\f`)
+    /// with a NUL, the one the file is open by first. Names it cannot find
+    /// (a file of `Z:` in another directory) are left out.
+    pub const MINWINE_LINK_NAMES: u32 = 0x0009_3408;
     /// The most one [`MINWINE_COPY_RANGE`] copies (the copy's chunk).
     pub const MAX_COPY_RANGE: u64 = 1 << 20;
     /// NTFS's sparse allocation unit with 4 KiB clusters (D302).
@@ -395,6 +436,8 @@ pub mod fsctl {
 pub mod reparse {
     /// `IO_REPARSE_TAG_SYMLINK`.
     pub const TAG_SYMLINK: u32 = 0xA000_000C;
+    /// `IO_REPARSE_TAG_MOUNT_POINT`: a mounted folder or a junction (D1304).
+    pub const TAG_MOUNT_POINT: u32 = 0xA000_0003;
     /// `SYMLINK_FLAG_RELATIVE`: the substitute name is relative to the
     /// link's directory.
     pub const SYMLINK_FLAG_RELATIVE: u32 = 1;
@@ -402,6 +445,9 @@ pub mod reparse {
     pub const HEADER: usize = 8;
     /// Where a symlink's `PathBuffer` starts.
     pub const SYMLINK_PATHS: usize = 20;
+    /// Where a mount point's `PathBuffer` starts: as a symlink's, with no
+    /// flags before it.
+    pub const MOUNT_POINT_PATHS: usize = 16;
     /// `MAXIMUM_REPARSE_DATA_BUFFER_SIZE`.
     pub const MAX_BUFFER: usize = 16 * 1024;
 }

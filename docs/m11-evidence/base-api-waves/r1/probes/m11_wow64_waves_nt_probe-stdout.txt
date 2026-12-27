@@ -1,0 +1,805 @@
+[args]
+LdrSetAppCompatDllRedirectionCallback takes 12 bytes
+LdrAddLoadAsDataTable takes 20 bytes
+RtlQueryCriticalSectionOwner takes 8 bytes
+LdrInitShimEngineDynamic takes 8 bytes
+RtlGetLocaleFileMappingAddress takes 12 bytes
+RtlAddMandatoryAce takes 24 bytes
+RtlInitializeSidEx takes exception c0000005
+  with pointers: RtlInitializeSidEx takes 0 bytes
+RtlSidHashInitialize takes 12 bytes
+RtlSidHashLookup takes 8 bytes
+RtlAvlInsertNodeEx takes exception c0000005
+  with pointers: RtlAvlInsertNodeEx takes 16 bytes
+RtlRbInsertNodeEx takes exception c0000005
+  with pointers: RtlRbInsertNodeEx takes 16 bytes
+RtlRbRemoveNode takes exception c0000005
+  with pointers: 
+  ended with c0000409
+RtlDeleteElementGenericTableAvlEx takes exception c0000005
+  with pointers: RtlDeleteElementGenericTableAvlEx takes exception c0000005
+CompareCalendarDates takes 12 bytes
+ConvertNLSDayOfWeekToWin32DayOfWeek takes 4 bytes
+GetCalendarDateFormat takes 24 bytes
+GetCalendarDaysInMonth takes 16 bytes
+GetCalendarDifferenceInDays takes 12 bytes
+GetCalendarMonthsInYear takes 12 bytes
+IsCalendarLeapDay takes 20 bytes
+IsCalendarLeapMonth takes 16 bytes
+GetTransform takes 12 bytes
+GetCharABCWidthsFloatI takes 20 bytes
+RtlCrc32 takes 12 bytes
+RtlCrc64 takes 16 bytes
+RtlNormalizeSecurityDescriptor takes exception c0000005
+  with pointers: RtlNormalizeSecurityDescriptor takes 20 bytes
+RtlComputeImportTableHash takes 12 bytes
+EtwEventWriteNoRegistration takes 16 bytes
+EtwEventWriteStartScenario takes 20 bytes
+EtwEventWriteEndScenario takes 20 bytes
+RtlCanonicalizeDomainName takes exception c0000005
+  with pointers: RtlCanonicalizeDomainName takes 12 bytes
+RtlFindClosestEncodableLength takes exception c0000005
+  with pointers: RtlFindClosestEncodableLength takes 12 bytes
+RtlQueryValidationRunlevel takes 4 bytes
+LdrStandardizeSystemPath takes exception c0000005
+  with pointers: LdrStandardizeSystemPath takes 4 bytes
+missing RtlConvertUiListToApiList
+missing RtlCheckProcessParameters
+RtlUpdateClonedCriticalSection takes exception c0000005
+  with pointers: RtlUpdateClonedCriticalSection takes 4 bytes
+LdrSetDllManifestProber takes 12 bytes
+RtlCheckForOrphanedCriticalSections takes 4 bytes
+TpSetDefaultPoolMaxThreads takes 4 bytes
+TpTrimPools takes 0 bytes
+TpTimerOutstandingCallbackCount takes exception c000000d
+  with pointers: TpTimerOutstandingCallbackCount takes exception c000000d
+GetEraNameCountedString takes exception c0000005
+  with pointers: GetEraNameCountedString takes 16 bytes
+IsValidCalDateTime takes 8 bytes
+GetCalendarWeekNumber takes 16 bytes
+BeginGdiRendering takes 12 bytes
+EndGdiRendering takes 16 bytes
+CreateScaledCompatibleBitmap takes 16 bytes
+CreateDCExW takes 20 bytes
+GetCharWidthInfo takes 8 bytes
+RtlAddAce takes 20 bytes
+GetTickCount takes 0 bytes
+GetWorldTransform takes 8 bytes
+[heap]
+process heap, the largest size less 0: plain: 0 error 8, zeroed: 0 error 8, raising: exception c0000017, again: 0 error 8
+process heap, the largest size less 15: plain: 0 error 8, zeroed: 0 error 8, raising: exception c0000017, again: 0 error 8
+process heap, the largest size less 16: plain: 0 error 8, zeroed: 0 error 8, raising: exception c0000017, again: 0 error 8
+process heap, the largest size less 17: plain: 0 error 8, zeroed: 0 error 8, raising: exception c0000017, again: 0 error 8
+process heap, the largest size less 31: plain: 0 error 8, zeroed: 0 error 8, raising: exception c0000017, again: 0 error 8
+process heap, the largest size less 32: plain: 0 error 8, zeroed: 0 error 8, raising: exception c0000017, again: 0 error 8
+process heap, the largest size less 48: plain: 0 error 8, zeroed: 0 error 8, raising: exception c0000017, again: 0 error 8
+process heap, the largest size less 4096: plain: 0 error 8, zeroed: 0 error 8, raising: exception c0000017, again: 0 error 8
+process heap, the largest size less 65536: plain: 0 error 8, zeroed: 0 error 8, raising: exception c0000017, again: 0 error 8
+own heap, the largest size less 0: plain: 0 error 8, zeroed: 0 error 8, raising: exception c0000017, again: 0 error 8
+own heap, the largest size less 15: plain: 0 error 8, zeroed: 0 error 8, raising: exception c0000017, again: 0 error 8
+own heap, the largest size less 16: plain: 0 error 8, zeroed: 0 error 8, raising: exception c0000017, again: 0 error 8
+own heap, the largest size less 17: plain: 0 error 8, zeroed: 0 error 8, raising: exception c0000017, again: 0 error 8
+own heap, the largest size less 31: plain: 0 error 8, zeroed: 0 error 8, raising: exception c0000017, again: 0 error 8
+own heap, the largest size less 32: plain: 0 error 8, zeroed: 0 error 8, raising: exception c0000017, again: 0 error 8
+own heap, the largest size less 48: plain: 0 error 8, zeroed: 0 error 8, raising: exception c0000017, again: 0 error 8
+own heap, the largest size less 4096: plain: 0 error 8, zeroed: 0 error 8, raising: exception c0000017, again: 0 error 8
+own heap, the largest size less 65536: plain: 0 error 8, zeroed: 0 error 8, raising: exception c0000017, again: 0 error 8
+own heap of 1 MiB, the largest size less 0: plain: 0 error 8, zeroed: 0 error 8, raising: exception c0000017, again: 0 error 8
+own heap of 1 MiB, the largest size less 15: plain: 0 error 8, zeroed: 0 error 8, raising: exception c0000017, again: 0 error 8
+own heap of 1 MiB, the largest size less 16: plain: 0 error 8, zeroed: 0 error 8, raising: exception c0000017, again: 0 error 8
+own heap of 1 MiB, the largest size less 17: plain: 0 error 8, zeroed: 0 error 8, raising: exception c0000017, again: 0 error 8
+own heap of 1 MiB, the largest size less 31: plain: 0 error 8, zeroed: 0 error 8, raising: exception c0000017, again: 0 error 8
+own heap of 1 MiB, the largest size less 32: plain: 0 error 8, zeroed: 0 error 8, raising: exception c0000017, again: 0 error 8
+own heap of 1 MiB, the largest size less 48: plain: 0 error 8, zeroed: 0 error 8, raising: exception c0000017, again: 0 error 8
+own heap of 1 MiB, the largest size less 4096: plain: 0 error 8, zeroed: 0 error 8, raising: exception c0000017, again: 0 error 8
+own heap of 1 MiB, the largest size less 65536: plain: 0 error 8, zeroed: 0 error 8, raising: exception c0000017, again: 0 error 8
+own heap that raises, the largest size less 0: plain: exception c0000017, zeroed: 1 error 12345, raising: 1 error 12345, again: 1 error 12345
+own heap that raises, the largest size less 15: plain: exception c0000017, zeroed: 1 error 12345, raising: 1 error 12345, again: 1 error 12345
+own heap that raises, the largest size less 16: plain: exception c0000017, zeroed: 1 error 12345, raising: 1 error 12345, again: 1 error 12345
+own heap that raises, the largest size less 17: plain: exception c0000017, zeroed: 1 error 12345, raising: 1 error 12345, again: 1 error 12345
+own heap that raises, the largest size less 31: plain: exception c0000017, zeroed: 1 error 12345, raising: 1 error 12345, again: 1 error 12345
+own heap that raises, the largest size less 32: plain: exception c0000017, zeroed: 1 error 12345, raising: 1 error 12345, again: 1 error 12345
+own heap that raises, the largest size less 48: plain: exception c0000017, zeroed: 1 error 12345, raising: 1 error 12345, again: 1 error 12345
+own heap that raises, the largest size less 4096: plain: exception c0000017, zeroed: 1 error 12345, raising: 1 error 12345, again: 1 error 12345
+own heap that raises, the largest size less 65536: plain: exception c0000017, zeroed: 1 error 12345, raising: 1 error 12345, again: 1 error 12345
+half of all sizes: plain: 0 error 8, raising: exception c0000017, a megabyte more than a fixed heap has: 0 error 8, half a megabyte and a bit of it: 0 error 8
+[avl-ex]
+7 elements; the element is 16 bytes after its node
+RtlDeleteElementGenericTableAvlEx of the node:  6 elements, 1 released, left: yes yes no yes yes yes yes
+7 elements; the element is 16 bytes after its node
+RtlDeleteElementGenericTableAvlEx of the element: exception c0000005 7 elements, 0 released, left: yes yes yes yes yes yes yes
+7 elements; the element is 16 bytes after its node
+RtlDeleteElementGenericTableAvlEx of a key: exception c0000005 7 elements, 0 released, left: yes yes yes yes yes yes yes
+[trees]
+AVL
+ insertion of 1: 24 in its low byte
+  root node 1 plain, bits 0; node 1 by its node's address, bits 0; least 0;
+  node 0: left 0; right 0; parent 0;
+  node 1: left 0; right 0; parent 0;
+  node 2: left 0; right 0; parent 0;
+  node 3: left 0; right 0; parent 0;
+ insertion of 0: 3 in its low byte
+  root node 1 plain, bits 0; node 1 by its node's address, bits 0; least 0;
+  node 0: left 0; right 0; parent node 1 plain, bits 0;
+  node 1: left node 0 plain, bits 0; right 0; parent none plain, bits 3; node 1 by its node's address, bits 3;
+  node 2: left 0; right 0; parent 0;
+  node 3: left 0; right 0; parent 0;
+ insertion of 2: 2 in its low byte
+  root node 1 plain, bits 0; node 1 by its node's address, bits 0; least 0;
+  node 0: left 0; right 0; parent node 1 plain, bits 0;
+  node 1: left node 0 plain, bits 0; right node 2 plain, bits 0; parent 0;
+  node 2: left 0; right 0; parent node 1 plain, bits 0;
+  node 3: left 0; right 0; parent 0;
+ insertion of 3: 1 in its low byte
+  root node 1 plain, bits 0; node 1 by its node's address, bits 0; least 0;
+  node 0: left 0; right 0; parent node 1 plain, bits 0;
+  node 1: left node 0 plain, bits 0; right node 2 plain, bits 0; parent none plain, bits 1; node 1 by its node's address, bits 1;
+  node 2: left 0; right node 3 plain, bits 0; parent node 1 plain, bits 1;
+  node 3: left 0; right 0; parent node 2 plain, bits 0;
+ removal of 1: 1 in its low byte
+ removal of 0: 3 in its low byte
+ removal of 2: 24 in its low byte
+ removal of 3: 24 in its low byte
+  root 0; least 0;
+  node 0: left 0; right 0; parent 0;
+  node 1: left 0; right 0; parent 0;
+  node 2: left 0; right 0; parent 0;
+  node 3: left 0; right 0; parent 0;
+red-black
+ insertion of 1: 0 in its low byte
+  root node 1 plain, bits 0; node 1 by its node's address, bits 0; least node 1 plain, bits 0; node 1 by its node's address, bits 0;
+  node 0: left 0; right 0; parent 0;
+  node 1: left 0; right 0; parent 0;
+  node 2: left 0; right 0; parent 0;
+  node 3: left 0; right 0; parent 0;
+ insertion of 0: 44 in its low byte
+  root node 1 plain, bits 0; node 1 by its node's address, bits 0; least node 0 plain, bits 0; node 0 by its node's address, bits 0;
+  node 0: left 0; right 0; parent node 1 plain, bits 1;
+  node 1: left node 0 plain, bits 0; right 0; parent 0;
+  node 2: left 0; right 0; parent 0;
+  node 3: left 0; right 0; parent 0;
+ insertion of 2: 45 in its low byte
+  root node 1 plain, bits 0; node 1 by its node's address, bits 0; least node 0 plain, bits 0; node 0 by its node's address, bits 0;
+  node 0: left 0; right 0; parent node 1 plain, bits 1;
+  node 1: left node 0 plain, bits 0; right node 2 plain, bits 0; parent 0;
+  node 2: left 0; right 0; parent node 1 plain, bits 1;
+  node 3: left 0; right 0; parent 0;
+ insertion of 3: 32 in its low byte
+  root node 1 plain, bits 0; node 1 by its node's address, bits 0; least node 0 plain, bits 0; node 0 by its node's address, bits 0;
+  node 0: left 0; right 0; parent node 1 plain, bits 0;
+  node 1: left node 0 plain, bits 0; right node 2 plain, bits 0; parent 0;
+  node 2: left 0; right node 3 plain, bits 0; parent node 1 plain, bits 0;
+  node 3: left 0; right 0; parent node 2 plain, bits 1;
+ removal of 1: 56 in its low byte
+ removal of 0: 0 in its low byte
+ removal of 2: 56 in its low byte
+ removal of 3: 68 in its low byte
+  root 0; least 0;
+  node 0: left 0; right 0; parent 0;
+  node 1: left 0; right 0; parent 0;
+  node 2: left 0; right 0; parent 0;
+  node 3: left 0; right 0; parent 0;
+red-black with encoded links
+ insertion of 1: 1 in its low byte
+  root node 1 by the tree's address, bits 0; node 1 by its own address, bits 0; least node 1 by the tree's address, bits 1;
+  node 0: left 0; right 0; parent 0;
+  node 1: left 0; right 0; parent 0;
+  node 2: left 0; right 0; parent 0;
+  node 3: left 0; right 0; parent 0;
+ insertion of 0: 56 in its low byte
+  root node 1 by the tree's address, bits 0; node 1 by its own address, bits 0; least node 0 by the tree's address, bits 1;
+  node 0: left 0; right 0; parent node 1 by its node's address, bits 1;
+  node 1: left node 0 by its own address, bits 0; node 0 by its node's address, bits 0; right 0; parent 0;
+  node 2: left 0; right 0; parent 0;
+  node 3: left 0; right 0; parent 0;
+ insertion of 2: 21 in its low byte
+  root node 1 by the tree's address, bits 0; node 1 by its own address, bits 0; least node 0 by the tree's address, bits 1;
+  node 0: left 0; right 0; parent node 1 by its node's address, bits 1;
+  node 1: left node 0 by its own address, bits 0; node 0 by its node's address, bits 0; right node 2 by its node's address, bits 0; parent 0;
+  node 2: left 0; right 0; parent node 1 by its node's address, bits 1;
+  node 3: left 0; right 0; parent 0;
+ insertion of 3: 32 in its low byte
+  root node 1 by the tree's address, bits 0; node 1 by its own address, bits 0; least node 0 by the tree's address, bits 1;
+  node 0: left 0; right 0; parent node 1 by its node's address, bits 0;
+  node 1: left node 0 by its own address, bits 0; node 0 by its node's address, bits 0; right node 2 by its node's address, bits 0; parent 0;
+  node 2: left 0; right node 3 by its node's address, bits 0; parent node 1 by its node's address, bits 0;
+  node 3: left 0; right 0; parent node 2 by its node's address, bits 1;
+ removal of 1: 56 in its low byte
+ removal of 0: 0 in its low byte
+ removal of 2: 92 in its low byte
+ removal of 3: 24 in its low byte
+  root 0; least none plain, bits 1; none by its node's address, bits 1;
+  node 0: left 0; right 0; parent 0;
+  node 1: left 0; right 0; parent 0;
+  node 2: left 0; right 0; parent 0;
+  node 3: left 0; right 0; parent 0;
+[crc]
+9 bytes from 0: RtlCrc32 e3069283 RtlCrc64 ae8b14860a799888 RtlComputeCrc32 cbf43926 from ffffffffffffffff: RtlCrc32 a71c05df RtlCrc64 87ff3f9b2b57c87b RtlComputeCrc32 d202d277 from 1234567: RtlCrc32 7fceb2e RtlCrc64 36741a16d071906b RtlComputeCrc32 a782e966
+0 bytes from 0: RtlCrc32 0 RtlCrc64 0 RtlComputeCrc32 0 from ffffffffffffffff: RtlCrc32 ffffffff RtlCrc64 ffffffffffffffff RtlComputeCrc32 ffffffff from 1234567: RtlCrc32 1234567 RtlCrc64 1234567 RtlComputeCrc32 1234567
+1 bytes from 0: RtlCrc32 527d5351 RtlCrc64 d5da5047efec8728 RtlComputeCrc32 d202ef8d from ffffffffffffffff: RtlCrc32 ffffffff RtlCrc64 ffffffffffffffff RtlComputeCrc32 ffffffff from 1234567: RtlCrc32 e770879d RtlCrc64 bb9080a64ce07b04 RtlComputeCrc32 1d53833
+1 bytes from 0: RtlCrc32 c1d04330 RtlCrc64 8c2f8445b4cbfc3c RtlComputeCrc32 e8b7be43 from ffffffffffffffff: RtlCrc32 6c52ef9e RtlCrc64 a60a2bfda4d884eb RtlComputeCrc32 c54aae31 from 1234567: RtlCrc32 74dd97fc RtlCrc64 e26554a417c70010 RtlComputeCrc32 3b6069fd
+19 bytes from 0: RtlCrc32 537e5cf4 RtlCrc64 b13b573dc5e4d61b RtlComputeCrc32 b74574de from ffffffffffffffff: RtlCrc32 1912cc56 RtlCrc64 3e75e084dc9ea201 RtlComputeCrc32 92b2424e from 1234567: RtlCrc32 fbc2210b RtlCrc64 2fd959611c820b7a RtlComputeCrc32 1bd18cc1
+[random]
+RtlUniform from 0: 7fffffc3 (7fffffc3) 3fc (3fc) 7fffb80b (7fffb80b) 50eec (50eec)
+RtlUniform from 1: 7fffffb1 (7fffffb1) 540 (540) 7fffa143 (7fffa143) 6a8fc (6a8fc)
+RtlUniform from 3039: 7ffc9bc1 (7ffc9bc1) 3d0c20 (3d0c20) 7bb52583 (7bb52583) 4d435c7c (4d435c7c)
+RtlUniform from 7ffffffe: 7fffffd5 (7fffffd5) 2b8 (2b8) 7fffced3 (7fffced3) 374dc (374dc)
+RtlUniform from 7fffffff: 7fffffc3 (7fffffc3) 3fc (3fc) 7fffb80b (7fffb80b) 50eec (50eec)
+RtlUniform from 80000000: 7fffffb1 (7fffffb1) 540 (540) 7fffa143 (7fffa143) 6a8fc (6a8fc)
+RtlUniform from ffffffff: 7fffffb1 (7fffffb1) 540 (540) 7fffa143 (7fffa143) 6a8fc (6a8fc)
+RtlRandom from 0: 8c041e49 (7fffffc3) 28a0ceb5 (3fc) d281d1c1 (7fffb80b) 738ce9a2 (50eec)
+RtlRandom from 1: ce9e60cf (7fffffb1) 79821103 (540) c698d160 (7fffa143) 8d2e0410 (6a8fc)
+RtlRandom from 3039: f5d9fa4c (7ffc9bc1) 36a2608e (3d0c20) 8d592e97 (7bb52583) b5f7974d (4d435c7c)
+RtlRandom from 7ffffffe: f84bb5f5 (7fffffd5) 2f4fe0d0 (2b8) ea33f59a (7fffced3) dd923fae (374dc)
+RtlRandom from 7fffffff: f092ff6f (7fffffc3) 6df646be (3fc) 4cc2f7ba (7fffb80b) 1338dd3b (50eec)
+RtlRandom from 80000000: 637640b8 (7fffffb1) 770188d8 (540) 62c522a2 (7fffa143) 7bd27fb4 (6a8fc)
+RtlRandom from ffffffff: b2914666 (7fffffb1) ba33de98 (540) a190f4fd (7fffa143) 60f88115 (6a8fc)
+RtlRandomEx from 0: 6fc9ad59 (7fffffc3) bf21b432 (3fc) dfdf2eb1 (7fffb80b) 28082088 (50eec)
+RtlRandomEx from 1: 25b36885 (7fffffb1) ad169873 (540) 4418f0dc (7fffa143) b820fc46 (6a8fc)
+RtlRandomEx from 3039: ce68bfc9 (7ffc9bc1) 1c9c1f90 (3d0c20) 73724b37 (7bb52583) 4e6655b6 (4d435c7c)
+RtlRandomEx from 7ffffffe: 2bf1b248 (7fffffd5) 9036cf85 (2b8) ae7ae67 (7fffced3) 804550e3 (374dc)
+RtlRandomEx from 7fffffff: bef0d782 (7fffffc3) b270f305 (3fc) 192dca85 (7fffb80b) c1d35ffc (50eec)
+RtlRandomEx from 80000000: 9cfeb52d (7fffffb1) 5b3fe7ff (540) 1e5e7afa (7fffa143) aa1ad91e (6a8fc)
+RtlRandomEx from ffffffff: 82b6ec33 (7fffffb1) 1d5790ac (540) da3597e3 (7fffa143) ce6a16af (6a8fc)
+[lznt1]
+three bytes into 8: 0 size 3 6b 6c 6d ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee
+three bytes into 3: 0 size 3 6b 6c 6d ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee
+three bytes into 2: 0 size 2 6b 6c ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee
+three bytes into 0: 0 size 0 ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee
+four and a match of 12 into 17: 0 size 16 70 71 72 73 70 71 72 73 70 71 72 73 70 71 72 73 ee ee ee ee
+four and a match of 12 into 16: 0 size 16 70 71 72 73 70 71 72 73 70 71 72 73 70 71 72 73 ee ee ee ee
+four and a match of 12 into 15: c0000242 size 0 70 71 72 73 ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee
+four and a match of 12 into 7: c0000242 size 0 70 71 72 73 ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee
+four and a match of 12 into 5: c0000242 size 0 70 71 72 73 ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee
+four and a match of 12 into 4: 0 size 4 70 71 72 73 ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee
+four and a match of 12 into 3: 0 size 3 70 71 72 ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee
+a match before the start into 32: c0000242 size 5816566 ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee
+a signature of 0 into 32: 0 size 3 6b 6c 6d ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee
+a signature of 5 into 32: 0 size 3 6b 6c 6d ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee
+two short chunks into 8192: 0 size 4098 6b 6c 6d 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 .. at 4094 00 00 78 79 ee ee ee ee
+two short chunks into 32: 0 size 3 6b 6c 6d ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee
+two short chunks into 4096: 0 size 3 6b 6c 6d ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee
+two short chunks into 4097: 0 size 4097 6b 6c 6d 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 .. at 4094 00 00 78 ee ee ee ee ee
+a stored chunk into 32: 0 size 4 6b 6c 6d 6e ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee
+a stored chunk into 2: 0 size 2 6b 6c ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee
+a stored chunk before another into 8192: 0 size 4098 6b 6c 6d 6e 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 .. at 4094 00 00 78 79 ee ee ee ee
+a header of 0 between two into 8192: 0 size 3 6b 6c 6d ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee .. at 4094 ee ee ee ee ee ee ee ee
+a match cut in two into 32: c0000242 size 0 70 71 72 73 ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee
+0 bytes of three bytes into 32: c0000242 size 0 ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee
+1 bytes of three bytes into 32: c0000242 size 0 ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee
+2 bytes of three bytes into 32: c0000242 size 5816551 ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee
+3 bytes of three bytes into 32: c0000242 size 5816551 ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee
+4 bytes of three bytes into 32: c0000242 size 5816551 ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee
+5 bytes of three bytes into 32: c0000242 size 5816551 ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee
+fragment of two short chunks at 0: 0 size 3 6b 6c 6d ee ee ee ee ee
+fragment of two short chunks at 1: 0 size 2 6c 6d ee ee ee ee ee ee
+fragment of two short chunks at 2: 0 size 1 6d ee ee ee ee ee ee ee
+fragment of two short chunks at 3: 0 size 0 ee ee ee ee ee ee ee ee
+fragment of two short chunks at 4: 0 size 6 00 00 00 00 00 00 ee ee
+fragment of two short chunks at 100: 0 size 6 00 00 00 00 00 00 ee ee
+fragment of two short chunks at 4095: 0 size 3 00 78 79 ee ee ee ee ee
+fragment of two short chunks at 4096: 0 size 2 78 79 ee ee ee ee ee ee
+fragment of two short chunks at 4097: 0 size 1 79 ee ee ee ee ee ee ee
+fragment of two short chunks at 4098: 0 size 0 ee ee ee ee ee ee ee ee
+fragment of two short chunks at 4099: 0 size 6 00 00 00 00 00 00 ee ee
+fragment of two short chunks at 8192: 0 size 0 ee ee ee ee ee ee ee ee
+fragment of a stored chunk and another at 0: 0 size 6 6b 6c 6d 6e 02 b0 ee ee
+fragment of a stored chunk and another at 1: 0 size 6 6c 6d 6e 02 b0 00 ee ee
+fragment of a stored chunk and another at 2: 0 size 6 6d 6e 02 b0 00 78 ee ee
+fragment of a stored chunk and another at 3: 0 size 6 6e 02 b0 00 78 79 ee ee
+fragment of a stored chunk and another at 4: c0000242 size 5816601 ee ee ee ee ee ee ee ee
+fragment of a stored chunk and another at 100: c0000242 size 5816601 ee ee ee ee ee ee ee ee
+fragment of a stored chunk and another at 4095: c0000242 size 5816601 ee ee ee ee ee ee ee ee
+fragment of a stored chunk and another at 4096: 0 size 2 78 79 ee ee ee ee ee ee
+fragment of a stored chunk and another at 4097: 0 size 1 79 ee ee ee ee ee ee ee
+fragment of a stored chunk and another at 4098: 0 size 0 ee ee ee ee ee ee ee ee
+fragment of a stored chunk and another at 4099: 0 size 6 00 00 00 00 00 00 ee ee
+fragment of a stored chunk and another at 8192: 0 size 0 ee ee ee ee ee ee ee ee
+format 0: RtlDecompressBuffer c000000d, RtlDecompressFragment c000000d, work space c000000d 43981 43981
+format 1: RtlDecompressBuffer c000000d, RtlDecompressFragment c000000d, work space c000000d 43981 43981
+format 2: RtlDecompressBuffer 0, RtlDecompressFragment 0, work space 0 32784 4096
+format 3: RtlDecompressBuffer c0000242, RtlDecompressFragment c000025f, work space 0 30611 0
+format 4: RtlDecompressBuffer c00000e8, RtlDecompressFragment c000025f, work space 0 123575 5157
+format 5: RtlDecompressBuffer c0000242, RtlDecompressFragment c000025f, work space 0 33594776 37972
+format 6: RtlDecompressBuffer c0000023, RtlDecompressFragment c000025f, work space 0 16416 0
+format 7: RtlDecompressBuffer exception c0000005, RtlDecompressFragment c000025f, work space 0 268180 9040
+format 8: RtlDecompressBuffer exception c0000005, RtlDecompressFragment c000025f, work space 0 268180 9040
+format 9: RtlDecompressBuffer c000025f, RtlDecompressFragment c000025f, work space c000025f 43981 43981
+format 102: RtlDecompressBuffer 0, RtlDecompressFragment 0, work space 0 16 4096
+format 103: RtlDecompressBuffer c0000242, RtlDecompressFragment c000025f, work space 0 196611 0
+format 202: RtlDecompressBuffer 0, RtlDecompressFragment 0, work space c00000bb 43981 43981
+format 402: RtlDecompressBuffer 0, RtlDecompressFragment 0, work space c00000bb 43981 43981
+[compress]
+18 repeating, format 2, into 20000: 0 size 8 05 b0 08 78 79 7a 0c 20 sum 7a2932f0
+18 repeating, format 2, into 6: c0000023 size 43981
+18 repeating, format 102, into 20000: 0 size 8 05 b0 08 78 79 7a 0c 20 sum 7a2932f0
+18 repeating, format 102, into 6: c0000023 size 43981
+18 repeating, format 3, into 20000: 0 size 22 ff 3f 00 00 78 79 7a 78 79 7a 78 79 7a 78 79 7a 78 79 7a 78 79 7a sum 71687f40
+18 repeating, format 3, into 6: c0000023 size 43981
+18 repeating, format 103, into 20000: 0 size 10 ff ff ff 1f 78 79 7a 17 00 05 sum ba259103
+18 repeating, format 103, into 6: c0000023 size 43981
+18 repeating, format 4, into 20000: 0 size 264 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 sum dfb4964f
+18 repeating, format 4, into 6: c0000023 size 43981
+18 repeating, format 104, into 20000: 0 size 260 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 sum 2238f43c
+18 repeating, format 104, into 6: c0000023 size 43981
+300 zeroes, format 2, into 20000: 117 size 6 03 b0 02 00 28 01 sum ecfa024
+300 zeroes, format 2, into 6: 117 size 6 03 b0 02 00 28 01 sum ecfa024
+300 zeroes, format 102, into 20000: 117 size 6 03 b0 02 00 28 01 sum ecfa024
+300 zeroes, format 102, into 6: 117 size 6 03 b0 02 00 28 01 sum ecfa024
+300 zeroes, format 3, into 20000: 0 size 11 ff ff ff 7f 00 07 00 0f ff 28 01 sum e9d210c2
+300 zeroes, format 3, into 6: c0000023 size 43981
+300 zeroes, format 103, into 20000: 0 size 11 ff ff ff 7f 00 07 00 0f ff 28 01 sum e9d210c2
+300 zeroes, format 103, into 6: c0000023 size 43981
+300 zeroes, format 4, into 20000: 0 size 263 02 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 sum 3ee7ab74
+300 zeroes, format 4, into 6: c0000023 size 43981
+300 zeroes, format 104, into 20000: 0 size 263 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 sum 4c31264
+300 zeroes, format 104, into 6: c0000023 size 43981
+5 bytes, format 2, into 20000: 0 size 8 05 b0 00 01 02 03 04 05 sum 65bda90e
+5 bytes, format 2, into 6: c0000023 size 43981
+5 bytes, format 102, into 20000: 0 size 8 05 b0 00 01 02 03 04 05 sum 65bda90e
+5 bytes, format 102, into 6: c0000023 size 43981
+5 bytes, format 3, into 20000: c0000023 size 43981
+5 bytes, format 3, into 6: c0000023 size 43981
+5 bytes, format 103, into 20000: c0000023 size 43981
+5 bytes, format 103, into 6: c0000023 size 43981
+5 bytes, format 4, into 20000: 0 size 260 30 33 23 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 sum d3d33304
+5 bytes, format 4, into 6: c0000023 size 43981
+5 bytes, format 104, into 20000: 0 size 260 30 33 23 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 sum d3d33304
+5 bytes, format 104, into 6: c0000023 size 43981
+none, format 2, into 20000: 117 size 0  sum 0
+none, format 2, into 6: 117 size 0  sum 0
+none, format 102, into 20000: 117 size 0  sum 0
+none, format 102, into 6: 117 size 0  sum 0
+none, format 3, into 20000: c0000023 size 43981
+none, format 3, into 6: c0000023 size 43981
+none, format 103, into 20000: c0000023 size 43981
+none, format 103, into 6: c0000023 size 43981
+none, format 4, into 20000: 0 size 260 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 sum 58d308fe
+none, format 4, into 6: c0000023 size 43981
+none, format 104, into 20000: 0 size 260 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 sum 58d308fe
+none, format 104, into 6: c0000023 size 43981
+4200 of a pattern, format 2, into 20000: 0 size 1439 25 b5 00 00 00 00 01 02 03 05 07 00 09 0b 0e 11 14 18 1c 20 00 24 29 2e 33 39 3f 45 4b 00 52 59 sum cfaa3ac1
+4200 of a pattern, format 2, into 6: c0000023 size 43981
+4200 of a pattern, format 102, into 20000: 0 size 1438 24 b5 00 00 00 00 01 02 03 05 07 00 09 0b 0e 11 14 18 1c 20 00 24 29 2e 33 39 3f 45 4b 00 52 59 sum bfb4d5f4
+4200 of a pattern, format 102, into 6: c0000023 size 43981
+4200 of a pattern, format 3, into 20000: 0 size 1013 00 00 00 00 00 00 00 01 02 03 05 07 09 0b 0e 11 14 18 1c 20 24 29 2e 33 39 3f 45 4b 52 59 60 68 sum 78181c80
+4200 of a pattern, format 3, into 6: c0000023 size 43981
+4200 of a pattern, format 103, into 20000: 0 size 1013 00 00 00 00 00 00 00 01 02 03 05 07 09 0b 0e 11 14 18 1c 20 24 29 2e 33 39 3f 45 4b 52 59 60 68 sum 78181c80
+4200 of a pattern, format 103, into 6: c0000023 size 43981
+4200 of a pattern, format 4, into 20000: 0 size 1051 86 86 70 90 58 80 00 97 88 80 06 90 88 80 08 90 86 80 76 90 88 80 00 97 88 80 00 90 58 80 08 90 sum c06f4bec
+4200 of a pattern, format 4, into 6: c0000023 size 43981
+4200 of a pattern, format 104, into 20000: 0 size 1051 85 86 70 90 58 80 00 97 88 80 06 90 88 80 08 90 86 80 76 90 88 80 00 97 88 80 00 90 58 80 08 90 sum 2e7decfe
+4200 of a pattern, format 104, into 6: c0000023 size 43981
+4096 zeroes and a one, format 2, into 20000: 0 size 10 03 b0 02 00 fc 0f 01 b0 00 01 sum 4a86a3ee
+4096 zeroes and a one, format 2, into 6: c0000023 size 43981
+4096 zeroes and a one, format 102, into 20000: 0 size 10 03 b0 02 00 fc 0f 01 b0 00 01 sum 4a86a3ee
+4096 zeroes and a one, format 102, into 6: c0000023 size 43981
+4096 zeroes and a one, format 3, into 20000: 0 size 12 ff ff ff 5f 00 07 00 0f ff fc 0f 01 sum c7e544e5
+4096 zeroes and a one, format 3, into 6: c0000023 size 43981
+4096 zeroes and a one, format 103, into 20000: 0 size 12 ff ff ff 5f 00 07 00 0f ff fc 0f 01 sum c7e544e5
+4096 zeroes and a one, format 103, into 6: c0000023 size 43981
+4096 zeroes and a one, format 4, into 20000: 0 size 263 22 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 sum 7058fe60
+4096 zeroes and a one, format 4, into 6: c0000023 size 43981
+4096 zeroes and a one, format 104, into 20000: 0 size 263 22 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 sum 9d7fed4a
+4096 zeroes and a one, format 104, into 6: c0000023 size 43981
+[resource]
+held shared; exclusive at once for its holder: 0
+a writer waits; another reader at once: 1, when it waits it has it: 1
+the holder once more: 1
+released: the writer is done, the reader is done, after the writer: 0
+release of a resource nobody holds: returned, then exclusive at once 0
+[crt-classes]
+isalpha: 41-5a 61-7a; of -1 0
+isupper: 41-5a; of -1 0
+islower: 61-7a; of -1 0
+isdigit: 30-39; of -1 0
+isxdigit: 30-39 41-46 61-66; of -1 0
+isspace: 9-d 20; of -1 0
+ispunct: 21-2f 3a-40 5b-60 7b-7e; of -1 0
+isalnum: 30-39 41-5a 61-7a; of -1 0
+isprint: 20-7e; of -1 0
+isgraph: 21-7e; of -1 0
+iscntrl: 0-1f 7f; of -1 0
+iswalpha: 41-5a 61-7a c0-d6 d8-f6 f8-ff; of -1 0
+iswdigit: 30-39 b2-b3 b9; of -1 0
+iswlower: 61-7a df-f6 f8-ff; of -1 0
+iswspace: 9-d 20 a0; of -1 0
+iswxdigit: 30-39 41-46 61-66; of -1 0
+iswalnum: 30-39 41-5a 61-7a b2-b3 b9 c0-d6 d8-f6 f8-ff; of -1 0
+iswgraph: 21-7e a1-ff; of -1 0
+iswprint: 9 20-7e a0-ff; of -1 0
+iswctype: 20 20 20 20 20 20 20 20 20 20 20 20 20 20 20 20 20 20 20 20 20 20 20 20 20 20 20 20 20 20 20 20 48 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 14 14 10 10 10 10 10 14 10 10 10 10 10 10 101 101 101 101 101 101 101 101 101 101 101 101 101 101 101 101 101 101 101 101 101 101 101 10 101 101 101 101 101 101 101 102 102 102 102 102 102 102 102 102 102 102 102 102 102 102 102 102 102 102 102 102 102 102 102 10 102 102 102 102 102 102 102 102; with a class above ff: 0, the first 0
+CTYPE1: 220 220 220 220 220 228 220 220 220 220 220 220 220 220 220 220 220 220 220 220 220 220 220 220 220 220 220 220 220 220 220 220 248 210 210 210 210 210 210 210 210 210 312 210 210 230 210 210 210 210 214 214 210 312 210 210 210 214 312 210 210 210 210 210 301 301 301 301 301 301 301 301 301 301 301 301 301 301 301 301 301 301 301 301 301 301 301 210 301 301 301 301 301 301 301 302 302 302 302 302 302 302 302 302 302 302 302 302 302 302 302 302 302 302 302 302 302 302 302 210 302 302 302 302 302 302 302 302
+tolower: -1=ffffffff changed 0; of 141 161
+toupper: -1=9f 9a=8a 9c=8c 9e=8e e0=c0 e1=c1 e2=c2 e3=c3 e4=c4 e5=c5 e6=c6 e7=c7 e8=c8 e9=c9 ea=ca eb=cb ec=cc ed=cd ee=ce ef=cf f0=d0 f1=d1 f2=d2 f3=d3 f4=d4 f5=d5 f6=d6 f8=d8 f9=d9 fa=da fb=db fc=dc fd=dd fe=de ff=9f changed 34; of 141 41
+towlower: -1=ffff c0=e0 c1=e1 c2=e2 c3=e3 c4=e4 c5=e5 c6=e6 c7=e7 c8=e8 c9=e9 ca=ea cb=eb cc=ec cd=ed ce=ee cf=ef d0=f0 d1=f1 d2=f2 d3=f3 d4=f4 d5=f5 d6=f6 d8=f8 d9=f9 da=fa db=fb dc=fc dd=fd de=fe changed 30; of 141 141
+towupper: -1=ffff e0=c0 e1=c1 e2=c2 e3=c3 e4=c4 e5=c5 e6=c6 e7=c7 e8=c8 e9=c9 ea=ca eb=cb ec=cc ed=cd ee=ce ef=cf f0=d0 f1=d1 f2=d2 f3=d3 f4=d4 f5=d5 f6=d6 f8=d8 f9=d9 fa=da fb=db fc=dc fd=dd fe=de ff=178 101=100 103=102 105=104 107=106 109=108 10b=10a 10d=10c 10f=10e 111=110 changed 947; of 141 141
+[crt-compare]
+strcmp: -1 1 0 -1 1 -1 -1 -1 -1 -1
+_stricmp: -1 1 0 -1 1 -1 -1 -1 -1 -1
+_strcmpi: -1 1 0 -1 1 -1 -1 -1 -1 -1
+strncmp: -3 3 0 -98 111 -32 -32 -6 -32 -122
+_strnicmp: -1 1 0 -1 1 -1 -1 -1 -1 -1
+memcmp: -1 1 0 0 0 -1 -1 -1 -1 -1
+_memicmp: -1 1 0 0 0 0 0 -1 -1 -1
+wcscmp: -1 1 0 -1 1 -1 -1 -1 -1 -1
+_wcsicmp: -3 3 0 -98 111 -3 -3 -6 -32 -122
+wcsncmp: -3 3 0 -98 111 -32 -32 -6 -32 -122
+_wcsnicmp: -3 3 0 -98 111 -3 -3 -6 -32 -122
+[crt-numbers]
+"2147483648": strtol 2147483647 end 10 errno 34, strtoul 2147483648 end 10 errno 0, atoi -2147483648 errno 0, _atoi64 2147483648
+"-2147483649": strtol -2147483648 end 11 errno 34, strtoul 2147483647 end 11 errno 0, atoi 2147483647 errno 0, _atoi64 -2147483649
+"4294967296": strtol 2147483647 end 10 errno 34, strtoul 4294967295 end 10 errno 34, atoi 0 errno 0, _atoi64 4294967296
+"-1": strtol -1 end 2 errno 0, strtoul 4294967295 end 2 errno 0, atoi -1 errno 0, _atoi64 -1
+"-4294967297": strtol -2147483648 end 11 errno 34, strtoul 1 end 11 errno 34, atoi -1 errno 0, _atoi64 -4294967297
+"99999999999999999999": strtol 2147483647 end 20 errno 34, strtoul 4294967295 end 20 errno 34, atoi 1661992959 errno 0, _atoi64 9223372036854775807
+"-99999999999999999999": strtol -2147483648 end 21 errno 34, strtoul 1 end 21 errno 34, atoi -1661992959 errno 0, _atoi64 -9223372036854775808
+"0x": strtol 0 end 0 errno 0, strtoul 0 end 0 errno 0, atoi 0 errno 0, _atoi64 0
+"0x1F": strtol 31 end 4 errno 0, strtoul 31 end 4 errno 0, atoi 0 errno 0, _atoi64 0
+"<a0>5": strtol 0 end 0 errno 0, strtoul 0 end 0 errno 0, atoi 0 errno 0, _atoi64 0
+"<b>5": strtol 5 end 2 errno 0, strtoul 5 end 2 errno 0, atoi 5 errno 0, _atoi64 5
+"": strtol 0 end 0 errno 0, strtoul 0 end 0 errno 0, atoi 0 errno 0, _atoi64 0
+"<664><665>": wcstol 45 end 2, wcstoul 45 end 2, _wcstoi64 45 end 2, _wtoi 45
+"<967>": wcstol 1 end 1, wcstoul 1 end 1, _wcstoi64 1 end 1, _wtoi 1
+"<e53>": wcstol 3 end 1, wcstoul 3 end 1, _wcstoi64 3 end 1, _wtoi 3
+"<ff15>": wcstol 5 end 1, wcstoul 5 end 1, _wcstoi64 5 end 1, _wtoi 5
+"<b2>": wcstol 0 end 0, wcstoul 0 end 0, _wcstoi64 0 end 0, _wtoi 0
+"<a0>5": wcstol 5 end 2, wcstoul 5 end 2, _wcstoi64 5 end 2, _wtoi 5
+"<3000>5": wcstol 0 end 0, wcstoul 0 end 0, _wcstoi64 0 end 0, _wtoi 0
+"<85>5": wcstol 0 end 0, wcstoul 0 end 0, _wcstoi64 0 end 0, _wtoi 0
+"<ff0d>5": wcstol 0 end 0, wcstoul 0 end 0, _wcstoi64 0 end 0, _wtoi 0
+"-1": wcstol -1 end 2, wcstoul 4294967295 end 2, _wcstoi64 -1 end 2, _wtoi -1
+"4294967296": wcstol 2147483647 end 10, wcstoul 4294967295 end 10, _wcstoi64 4294967296 end 10, _wtoi 0
+"9223372036854775808": wcstol 2147483647 end 19, wcstoul 4294967295 end 19, _wcstoi64 9223372036854775807 end 19, _wtoi 0
+strtol in base 1: 0, end 0
+strtol in base 37: 0, end 0
+strtol in base -1: 0, end 0
+_itoa_s that does not fit: 34 errno 77
+strcpy_s that does not fit: 34 errno 77
+_snprintf that does not fit: -1 errno 77
+[crt-formats]
+sprintf %f: 1 "f"
+sprintf %.3e|%g: 3 "e|g"
+sprintf %a: 1 "a"
+sprintf %hhd: 3 "300"
+sprintf %#.o|%#x: 3 "0|0"
+sprintf %lld: 11 "78187493530"
+sprintf %I64x: 10 "123456789a"
+sprintf %zd: 1 "7"
+sprintf %s: 6 "(null)"
+sprintf %.2s|%S: 7 "ab|wide"
+sprintf %p: 8 "00001A2B"
+sprintf %y: 1 "y"
+sprintf %05s: 5 "000ab"
+sprintf %n!: 2 "n!" stored 0
+sprintf %Lf: 1 "f"
+sprintf %-6d|%+d: 11 "300   |+300"
+_snprintf %f: 1 "f"
+_snprintf %.3e|%g: 3 "e|g"
+_snprintf %a: 1 "a"
+_snprintf %hhd: 3 "300"
+_snprintf %#.o|%#x: 3 "0|0"
+_snprintf %lld: 11 "78187493530"
+_snprintf %I64x: 10 "123456789a"
+_snprintf %zd: 1 "7"
+_snprintf %s: 6 "(null)"
+_snprintf %.2s|%S: 7 "ab|wide"
+_snprintf %p: 8 "00001A2B"
+_snprintf %y: 1 "y"
+_snprintf %05s: 5 "000ab"
+_snprintf %n!: 2 "n!" stored 0
+_snprintf %Lf: 1 "f"
+_snprintf %-6d|%+d: 11 "300   |+300"
+sprintf_s %f: -1 ""
+sprintf_s %.3e|%g: -1 ""
+sprintf_s %a: -1 ""
+sprintf_s %hhd: 3 "300"
+sprintf_s %#.o|%#x: 3 "0|0"
+sprintf_s %lld: 11 "78187493530"
+sprintf_s %I64x: 10 "123456789a"
+sprintf_s %zd: 1 "7"
+sprintf_s %s: 6 "(null)"
+sprintf_s %.2s|%S: 7 "ab|wide"
+sprintf_s %p: 8 "00001A2B"
+sprintf_s %y: -1 ""
+sprintf_s %05s: 5 "000ab"
+sprintf_s %n!: -1 "" stored 0
+sprintf_s %Lf: -1 ""
+sprintf_s %-6d|%+d: 11 "300   |+300"
+_snprintf_s %f: -1 ""
+_snprintf_s %.3e|%g: -1 ""
+_snprintf_s %a: -1 ""
+_snprintf_s %hhd: 3 "300"
+_snprintf_s %#.o|%#x: 3 "0|0"
+_snprintf_s %lld: 11 "78187493530"
+_snprintf_s %I64x: 10 "123456789a"
+_snprintf_s %zd: 1 "7"
+_snprintf_s %s: 6 "(null)"
+_snprintf_s %.2s|%S: 7 "ab|wide"
+_snprintf_s %p: 8 "00001A2B"
+_snprintf_s %y: -1 ""
+_snprintf_s %05s: 5 "000ab"
+_snprintf_s %n!: -1 "" stored 0
+_snprintf_s %Lf: -1 ""
+_snprintf_s %-6d|%+d: 11 "300   |+300"
+swprintf %f: 1 "f"
+swprintf %.3e|%g: 3 "e|g"
+swprintf %a: 1 "a"
+swprintf %hhd: 3 "300"
+swprintf %#.o|%#x: 3 "0|0"
+swprintf %lld: 11 "78187493530"
+swprintf %I64x: 10 "123456789a"
+swprintf %zd: 1 "7"
+swprintf %s: 6 "(null)"
+swprintf %.2s|%S: 9 "ab|narrow"
+swprintf %p: 8 "00001A2B"
+swprintf %y: 1 "y"
+swprintf %05s: 5 "000ab"
+swprintf %n!: 2 "n!" stored 0
+swprintf %Lf: 1 "f"
+swprintf %-6d|%+d: 11 "300   |+300"
+_snwprintf %f: 1 "f"
+_snwprintf %.3e|%g: 3 "e|g"
+_snwprintf %a: 1 "a"
+_snwprintf %hhd: 3 "300"
+_snwprintf %#.o|%#x: 3 "0|0"
+_snwprintf %lld: 11 "78187493530"
+_snwprintf %I64x: 10 "123456789a"
+_snwprintf %zd: 1 "7"
+_snwprintf %s: 6 "(null)"
+_snwprintf %.2s|%S: 9 "ab|narrow"
+_snwprintf %p: 8 "00001A2B"
+_snwprintf %y: 1 "y"
+_snwprintf %05s: 5 "000ab"
+_snwprintf %n!: 2 "n!" stored 0
+_snwprintf %Lf: 1 "f"
+_snwprintf %-6d|%+d: 11 "300   |+300"
+swprintf_s %f: -1 ""
+swprintf_s %.3e|%g: -1 ""
+swprintf_s %a: -1 ""
+swprintf_s %hhd: 3 "300"
+swprintf_s %#.o|%#x: 3 "0|0"
+swprintf_s %lld: 11 "78187493530"
+swprintf_s %I64x: 10 "123456789a"
+swprintf_s %zd: 1 "7"
+swprintf_s %s: 6 "(null)"
+swprintf_s %.2s|%S: 9 "ab|narrow"
+swprintf_s %p: 8 "00001A2B"
+swprintf_s %y: -1 ""
+swprintf_s %05s: 5 "000ab"
+swprintf_s %n!: -1 "" stored 0
+swprintf_s %Lf: -1 ""
+swprintf_s %-6d|%+d: 11 "300   |+300"
+_snwprintf_s %f: -1 ""
+_snwprintf_s %.3e|%g: -1 ""
+_snwprintf_s %a: -1 ""
+_snwprintf_s %hhd: 3 "300"
+_snwprintf_s %#.o|%#x: 3 "0|0"
+_snwprintf_s %lld: 11 "78187493530"
+_snwprintf_s %I64x: 10 "123456789a"
+_snwprintf_s %zd: 1 "7"
+_snwprintf_s %s: 6 "(null)"
+_snwprintf_s %.2s|%S: 9 "ab|narrow"
+_snwprintf_s %p: 8 "00001A2B"
+_snwprintf_s %y: -1 ""
+_snwprintf_s %05s: 5 "000ab"
+_snwprintf_s %n!: -1 "" stored 0
+_snwprintf_s %Lf: -1 ""
+_snwprintf_s %-6d|%+d: 11 "300   |+300"
+[crt-scan]
+sscanf 2.5 by %f: 0 ee ee ee ee ee ee ee ee
+sscanf 2.5 by %lf: 0 ee ee ee ee ee ee ee ee
+sscanf 2.5 7 by %*f %d: 0 ee ee ee ee ee ee ee ee
+sscanf 12AB by %p: 1 ab 12 00 00 ee ee ee ee
+sscanf 300 by %hhd: 1 2c 01 00 00 ee ee ee ee
+sscanf 5000000000 by %lld: 1 00 f2 05 2a 01 00 00 00
+sscanf 0x by %i: -1 ee ee ee ee ee ee ee ee
+sscanf -1 by %u: 1 ff ff ff ff ee ee ee ee
+sscanf 99999999999 by %d: 1 ff e7 76 48 ee ee ee ee
+sscanf 7 by %zd: 1 07 00 00 00 ee ee ee ee
+sscanf_s 2.5 by %f: 0 ee ee ee ee ee ee ee ee
+sscanf_s 2.5 by %lf: 0 ee ee ee ee ee ee ee ee
+sscanf_s 2.5 7 by %*f %d: 0 ee ee ee ee ee ee ee ee
+sscanf_s 12AB by %p: 1 ab 12 00 00 ee ee ee ee
+sscanf_s 300 by %hhd: 1 2c 01 00 00 ee ee ee ee
+sscanf_s 5000000000 by %lld: 1 00 f2 05 2a 01 00 00 00
+sscanf_s 0x by %i: -1 ee ee ee ee ee ee ee ee
+sscanf_s -1 by %u: 1 ff ff ff ff ee ee ee ee
+sscanf_s 99999999999 by %d: 1 ff e7 76 48 ee ee ee ee
+sscanf_s 7 by %zd: 1 07 00 00 00 ee ee ee ee
+swscanf_s 2.5 by %f: 0 ee ee ee ee ee ee ee ee
+swscanf_s 2.5 by %lf: 0 ee ee ee ee ee ee ee ee
+swscanf_s 2.5 7 by %*f %d: 0 ee ee ee ee ee ee ee ee
+swscanf_s 12AB by %p: 1 ab 12 00 00 ee ee ee ee
+swscanf_s 300 by %hhd: 1 2c 01 00 00 ee ee ee ee
+swscanf_s 5000000000 by %lld: 1 00 f2 05 2a 01 00 00 00
+swscanf_s 0x by %i: 0 ee ee ee ee ee ee ee ee
+swscanf_s -1 by %u: 1 ff ff ff ff ee ee ee ee
+swscanf_s 99999999999 by %d: 1 ff e7 76 48 ee ee ee ee
+swscanf_s 7 by %zd: 1 07 00 00 00 ee ee ee ee
+[crt-invalid]
+strcpy_s without a source: 22 "<0>######<0>"
+strcpy_s without a buffer: 22 "#######<0>"
+strcpy_s that does not fit: 34 "<0>bc####<0>"
+strcat_s without an end: 22 "<0>######<0>"
+strncpy_s, _TRUNCATE: 80 "ab<0>####<0>"
+strncpy_s that does not fit: 34 "<0>bc####<0>"
+_itoa_s of a bad base: 22 "<0>######<0>"
+_itoa_s that does not fit: 34 "<0>43####<0>"
+sprintf_s that does not fit: -1 "<0>2<0>####<0>"
+sprintf_s without a format: -1 "#######<0>"
+_snprintf_s that does not fit: -1 "<0>2<0>####<0>"
+_snprintf_s, _TRUNCATE: -1 "12<0>####<0>"
+qsort without a compare: 0 "#######<0>"
+qsort_s without a compare: 0 "#######<0>"
+memcpy_s that does not fit: 34 "<0><0><0>####<0>"
+strtol of NULL: 0 "#######<0>"
+_snprintf to nowhere, room 0: 5 "#######<0>"
+_snprintf to nowhere, room 5: -1 "#######<0>"
+sprintf_s with room 0: -1 "#######<0>"
+[atoms]
+RtlCreateAtomTable(0): 0
+RtlCreateAtomTable with a table there: 0, kept 1
+atom #0: c000000d 0, lookup c000000d 0
+atom #1: 0 1, lookup 0 1
+atom #49151: 0 bfff, lookup 0 bfff
+atom #49152: c000000d 0, lookup c000000d 0
+atom #65536: c000000d 0, lookup c000000d 0
+atom #7x: 0 c000, lookup 0 c000
+atom #: 0 c001, lookup 0 c001
+atom # 7: 0 c002, lookup 0 c002
+atom #-1: 0 c003, lookup 0 c003
+atom empty: c0000033 eeee, lookup c0000033 eeee
+atom Name: 0 c004, lookup 0 c004
+atom NAME: 0 c004, lookup 0 c004
+atom # 299 zeroes and 7: 0 7, lookup 0 7
+atom 255 long: 0 c005, lookup 0 c005
+atom 256 long: c000000d eeee, lookup c0000034 eeee
+atom MAKEINTATOM(5): 0 5, lookup 0 5
+atom MAKEINTATOM(0xC000): c0000005 eeee, lookup c0000005 eeee
+RtlQueryAtomInAtomTable of 8 letters into 0 bytes: c0000023 size 16 references 1 flags 0 "<5a5a><5a5a><5a5a><5a5a><5a5a><5a5a><5a5a><5a5a><5a5a><5a5a><5a5a>"
+RtlQueryAtomInAtomTable of 8 letters into 1 bytes: c0000023 size 16 references 1 flags 0 "<5a5a><5a5a><5a5a><5a5a><5a5a><5a5a><5a5a><5a5a><5a5a><5a5a><5a5a>"
+RtlQueryAtomInAtomTable of 8 letters into 2 bytes: c0000023 size 2 references 1 flags 0 "<5a5a><5a5a><5a5a><5a5a><5a5a><5a5a><5a5a><5a5a><5a5a><5a5a><5a5a>"
+RtlQueryAtomInAtomTable of 8 letters into 3 bytes: c0000023 size 3 references 1 flags 0 "<5a5a><5a5a><5a5a><5a5a><5a5a><5a5a><5a5a><5a5a><5a5a><5a5a><5a5a>"
+RtlQueryAtomInAtomTable of 8 letters into 4 bytes: 0 size 2 references 1 flags 0 "S<0><5a5a><5a5a><5a5a><5a5a><5a5a><5a5a><5a5a><5a5a><5a5a>"
+RtlQueryAtomInAtomTable of 8 letters into 6 bytes: 0 size 4 references 1 flags 0 "Sp<0><5a5a><5a5a><5a5a><5a5a><5a5a><5a5a><5a5a><5a5a>"
+RtlQueryAtomInAtomTable of 8 letters into 8 bytes: 0 size 6 references 1 flags 0 "Spe<0><5a5a><5a5a><5a5a><5a5a><5a5a><5a5a><5a5a>"
+RtlQueryAtomInAtomTable of 8 letters into 10 bytes: 0 size 8 references 1 flags 0 "Spel<0><5a5a><5a5a><5a5a><5a5a><5a5a><5a5a>"
+RtlQueryAtomInAtomTable of 8 letters into 12 bytes: 0 size 10 references 1 flags 0 "Spell<0><5a5a><5a5a><5a5a><5a5a><5a5a>"
+RtlQueryAtomInAtomTable of 8 letters into 14 bytes: 0 size 12 references 1 flags 0 "Spelli<0><5a5a><5a5a><5a5a><5a5a>"
+RtlQueryAtomInAtomTable of 8 letters into 16 bytes: 0 size 14 references 1 flags 0 "Spellin<0><5a5a><5a5a><5a5a>"
+RtlQueryAtomInAtomTable of 8 letters into 18 bytes: 0 size 16 references 1 flags 0 "Spelling<0><5a5a><5a5a>"
+RtlQueryAtomInAtomTable of 8 letters into 20 bytes: 0 size 16 references 1 flags 0 "Spelling<0><5a5a><5a5a>"
+RtlQueryAtomInAtomTable of the integer atom 7: 0 size 4 references 1 flags 1 "#7"
+RtlPinAtomInAtomTable of none: c0000008
+RtlPinAtomInAtomTable of an integer: 0
+RtlPinAtomInAtomTable: 0
+RtlDeleteAtomFromAtomTable of a pinned one: 40000019
+RtlDeleteAtomFromAtomTable of none: c0000008
+NtAddAtom: c0000022
+NtQueryInformationAtom, 0 bytes: c0000022 returned 61166; ee ee ee ee ee ee ee ee ee ee ee ee
+NtQueryInformationAtom, 1 bytes: c0000022 returned 61166; ee ee ee ee ee ee ee ee ee ee ee ee
+NtQueryInformationAtom, 2 bytes: c0000022 returned 61166; ee ee ee ee ee ee ee ee ee ee ee ee
+NtQueryInformationAtom, 3 bytes: c0000022 returned 61166; ee ee ee ee ee ee ee ee ee ee ee ee
+NtQueryInformationAtom, 4 bytes: c0000022 returned 61166; ee ee ee ee ee ee ee ee ee ee ee ee
+NtQueryInformationAtom, 5 bytes: c0000022 returned 61166; ee ee ee ee ee ee ee ee ee ee ee ee
+NtQueryInformationAtom, 6 bytes: c0000022 returned 61166; ee ee ee ee ee ee ee ee ee ee ee ee
+NtQueryInformationAtom, 7 bytes: c0000022 returned 61166; ee ee ee ee ee ee ee ee ee ee ee ee
+NtQueryInformationAtom, 8 bytes: c0000022 returned 61166; ee ee ee ee ee ee ee ee ee ee ee ee
+NtQueryInformationAtom, 9 bytes: c0000022 returned 61166; ee ee ee ee ee ee ee ee ee ee ee ee
+NtQueryInformationAtom, 10 bytes: c0000022 returned 61166; ee ee ee ee ee ee ee ee ee ee ee ee
+NtQueryInformationAtom, 11 bytes: c0000022 returned 61166; ee ee ee ee ee ee ee ee ee ee ee ee
+NtQueryInformationAtom, 12 bytes: c0000022 returned 61166; ee ee ee ee ee ee ee ee ee ee ee ee
+NtQueryInformationAtom, 17 bytes: c0000022 returned 61166; ee ee ee ee ee ee ee ee ee ee ee ee
+NtQueryInformationAtom, 22 bytes: c0000022 returned 61166; ee ee ee ee ee ee ee ee ee ee ee ee
+NtQueryInformationAtom, 27 bytes: c0000022 returned 61166; ee ee ee ee ee ee ee ee ee ee ee ee
+NtQueryInformationAtom, 32 bytes: c0000022 returned 61166; ee ee ee ee ee ee ee ee ee ee ee ee
+NtQueryInformationAtom, 37 bytes: c0000022 returned 61166; ee ee ee ee ee ee ee ee ee ee ee ee
+NtQueryInformationAtom, 42 bytes: c0000022 returned 61166; ee ee ee ee ee ee ee ee ee ee ee ee
+NtAddAtom, no name: c0000022
+NtDeleteAtom: c0000022
+[address]
+"10.1.2.3": 0 end 8 0a 01 02 03, ex 0 0a 01 02 03 port 0, strict 0 end 8 0a 01 02 03, ex 0 0a 01 02 03 port 0
+"10.1.2": 0 end 6 0a 01 00 02, ex 0 0a 01 00 02 port 0, strict c000000d end 6 ee ee ee ee, ex c000000d ee ee ee ee port eeee
+"10.1": 0 end 4 0a 00 00 01, ex 0 0a 00 00 01 port 0, strict c000000d end 4 ee ee ee ee, ex c000000d ee ee ee ee port eeee
+"167838211": 0 end 9 0a 01 02 03, ex 0 0a 01 02 03 port 0, strict c000000d end 9 ee ee ee ee, ex c000000d ee ee ee ee port eeee
+"0x0A010203": 0 end 10 0a 01 02 03, ex 0 0a 01 02 03 port 0, strict c000000d end 2 ee ee ee ee, ex c000000d ee ee ee ee port eeee
+"012.1.2.3": 0 end 9 0a 01 02 03, ex 0 0a 01 02 03 port 0, strict c000000d end 1 ee ee ee ee, ex c000000d ee ee ee ee port eeee
+"10.1.2.3x": 0 end 8 0a 01 02 03, ex c000000d 0a 01 02 03 port eeee, strict 0 end 8 0a 01 02 03, ex c000000d 0a 01 02 03 port eeee
+"10.1.2.256": c000000d end 10 ee ee ee ee, ex c000000d ee ee ee ee port eeee, strict c000000d end 10 ee ee ee ee, ex c000000d ee ee ee ee port eeee
+"10.1.2.3.4": c000000d end 8 ee ee ee ee, ex c000000d ee ee ee ee port eeee, strict c000000d end 8 ee ee ee ee, ex c000000d ee ee ee ee port eeee
+"4294967296": c000000d end 9 ee ee ee ee, ex c000000d ee ee ee ee port eeee, strict c000000d end 9 ee ee ee ee, ex c000000d ee ee ee ee port eeee
+"0x100000001": c000000d end 10 ee ee ee ee, ex c000000d ee ee ee ee port eeee, strict c000000d end 2 ee ee ee ee, ex c000000d ee ee ee ee port eeee
+"10.08.2.3": c000000d end 4 ee ee ee ee, ex c000000d ee ee ee ee port eeee, strict c000000d end 4 ee ee ee ee, ex c000000d ee ee ee ee port eeee
+"10..2.3": c000000d end 4 ee ee ee ee, ex c000000d ee ee ee ee port eeee, strict c000000d end 4 ee ee ee ee, ex c000000d ee ee ee ee port eeee
+"": c000000d end 0 ee ee ee ee, ex c000000d ee ee ee ee port eeee, strict c000000d end 0 ee ee ee ee, ex c000000d ee ee ee ee port eeee
+"10.1.2.": c000000d end 7 ee ee ee ee, ex c000000d ee ee ee ee port eeee, strict c000000d end 7 ee ee ee ee, ex c000000d ee ee ee ee port eeee
+" 10.1.2.3": c000000d end 0 ee ee ee ee, ex c000000d ee ee ee ee port eeee, strict c000000d end 0 ee ee ee ee, ex c000000d ee ee ee ee port eeee
+"10.1.2.3:80": 0 end 8 0a 01 02 03, ex 0 0a 01 02 03 port 5000, strict 0 end 8 0a 01 02 03, ex 0 0a 01 02 03 port 5000
+"10.1.2.3:": 0 end 8 0a 01 02 03, ex c000000d 0a 01 02 03 port eeee, strict 0 end 8 0a 01 02 03, ex c000000d 0a 01 02 03 port eeee
+"10.1.2.3:99999": 0 end 8 0a 01 02 03, ex c000000d 0a 01 02 03 port eeee, strict 0 end 8 0a 01 02 03, ex c000000d 0a 01 02 03 port eeee
+"10.1.2.3:0x50": 0 end 8 0a 01 02 03, ex 0 0a 01 02 03 port 5000, strict 0 end 8 0a 01 02 03, ex 0 0a 01 02 03 port 5000
+"10.1.2.3:010": 0 end 8 0a 01 02 03, ex 0 0a 01 02 03 port 800, strict 0 end 8 0a 01 02 03, ex 0 0a 01 02 03 port 800
+"10.1.2.3:0": 0 end 8 0a 01 02 03, ex c000000d 0a 01 02 03 port eeee, strict 0 end 8 0a 01 02 03, ex c000000d 0a 01 02 03 port eeee
+"::": 0 end 2 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00, ex 0 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 scope 0 port 0
+"::1": 0 end 3 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 01, ex 0 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 01 scope 0 port 0
+"1:2:3:4:5:6:7:8": 0 end 15 00 01 00 02 00 03 00 04 00 05 00 06 00 07 00 08, ex 0 00 01 00 02 00 03 00 04 00 05 00 06 00 07 00 08 scope 0 port 0
+"1:2:3:4:5:6:7": c000000d end 13 00 01 00 02 00 03 00 04 00 05 00 06 ee ee ee ee, ex c000000d 00 01 00 02 00 03 00 04 00 05 00 06 ee ee ee ee scope eeee port eeee
+"1:2:3:4:5:6:7:8:9": 0 end 15 00 01 00 02 00 03 00 04 00 05 00 06 00 07 00 08, ex c000000d 00 01 00 02 00 03 00 04 00 05 00 06 00 07 00 08 scope eeee port eeee
+"12345::": c000000d end -1 ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee, ex c000000d ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee scope eeee port eeee
+"1::2::3": 0 end 4 00 01 00 00 00 00 00 00 00 00 00 00 00 00 00 02, ex c000000d 00 01 00 00 00 00 00 00 00 00 00 00 00 00 00 02 scope eeee port eeee
+"::1.2.3.4": 0 end 9 00 00 00 00 00 00 00 00 00 00 00 00 01 02 03 04, ex 0 00 00 00 00 00 00 00 00 00 00 00 00 01 02 03 04 scope 0 port 0
+"::ffff:1.2.3.4": 0 end 14 00 00 00 00 00 00 00 00 00 00 ff ff 01 02 03 04, ex 0 00 00 00 00 00 00 00 00 00 00 ff ff 01 02 03 04 scope 0 port 0
+"1:2:3:4:5:6:1.2.3.4": 0 end 19 00 01 00 02 00 03 00 04 00 05 00 06 01 02 03 04, ex 0 00 01 00 02 00 03 00 04 00 05 00 06 01 02 03 04 scope 0 port 0
+"1:2:3:4:5:6:7:1.2.3.4": 0 end 15 00 01 00 02 00 03 00 04 00 05 00 06 00 07 00 01, ex c000000d 00 01 00 02 00 03 00 04 00 05 00 06 00 07 00 01 scope eeee port eeee
+"::1.2.3": c000000d end 7 00 00 01 02 ee ee ee ee ee ee ee ee ee ee ee ee, ex c000000d 00 00 01 02 ee ee ee ee ee ee ee ee ee ee ee ee scope eeee port eeee
+"::1.2.3.400": c000000d end 11 00 00 01 02 03 ee ee ee ee ee ee ee ee ee ee ee, ex c000000d 00 00 01 02 03 ee ee ee ee ee ee ee ee ee ee ee scope eeee port eeee
+"::01.2.3.4": 0 end 10 00 00 00 00 00 00 00 00 00 00 00 00 01 02 03 04, ex 0 00 00 00 00 00 00 00 00 00 00 00 00 01 02 03 04 scope 0 port 0
+"::0x1.2.3.4": 0 end 3 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 01, ex c000000d 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 01 scope eeee port eeee
+"fe80::1%5": 0 end 7 fe 80 00 00 00 00 00 00 00 00 00 00 00 00 00 01, ex 0 fe 80 00 00 00 00 00 00 00 00 00 00 00 00 00 01 scope 5 port 0
+"fe80::1%": 0 end 7 fe 80 00 00 00 00 00 00 00 00 00 00 00 00 00 01, ex c000000d fe 80 00 00 00 00 00 00 00 00 00 00 00 00 00 01 scope eeee port eeee
+"fe80::1%x": 0 end 7 fe 80 00 00 00 00 00 00 00 00 00 00 00 00 00 01, ex c000000d fe 80 00 00 00 00 00 00 00 00 00 00 00 00 00 01 scope eeee port eeee
+"[::1]:80": c000000d end 0 ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee, ex 0 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 01 scope 0 port 5000
+"[::1]": c000000d end 0 ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee, ex 0 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 01 scope 0 port 0
+"[::1": c000000d end 0 ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee, ex c000000d 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 01 scope eeee port eeee
+"::1]": 0 end 3 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 01, ex c000000d 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 01 scope eeee port eeee
+"[::1]:0x50": c000000d end 0 ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee, ex 0 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 01 scope 0 port 5000
+"[::1]:70000": c000000d end 0 ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee, ex c000000d 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 01 scope eeee port eeee
+"[fe80::1%5]:443": c000000d end 0 ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee, ex 0 fe 80 00 00 00 00 00 00 00 00 00 00 00 00 00 01 scope 5 port bb01
+":1": c000000d end 0 ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee, ex c000000d ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee scope eeee port eeee
+"1:": c000000d end 2 00 01 ee ee ee ee ee ee ee ee ee ee ee ee ee ee, ex c000000d 00 01 ee ee ee ee ee ee ee ee ee ee ee ee ee ee scope eeee port eeee
+"1::": 0 end 3 00 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00, ex 0 00 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 scope 0 port 0
+"::g": 0 end 2 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00, ex c000000d 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 scope eeee port eeee
+"0001::00002": c000000d end 11 00 01 ee ee ee ee ee ee ee ee ee ee ee ee ee ee, ex c000000d 00 01 ee ee ee ee ee ee ee ee ee ee ee ee ee ee scope eeee port eeee
+"": c000000d end 0 ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee, ex c000000d ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee scope eeee port eeee
+00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00: "::" returns the end 2
+00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 01: "::1" returns the end 3
+00 00 00 00 00 00 00 00 00 00 00 00 01 02 03 04: "::1.2.3.4" returns the end 9
+00 00 00 00 00 00 00 00 00 00 00 00 00 00 03 04: "::304" returns the end 5
+00 00 00 00 00 00 00 00 00 00 ff ff 01 02 03 04: "::ffff:1.2.3.4" returns the end 14
+00 00 00 00 00 00 00 00 00 00 ff ff 00 00 03 04: "::ffff:0:304" returns the end 12
+00 00 00 00 00 00 00 00 ff ff 00 00 01 02 03 04: "::ffff:0:1.2.3.4" returns the end 16
+fe 80 00 00 00 00 00 00 00 00 5e fe 01 02 03 04: "fe80::5efe:1.2.3.4" returns the end 18
+fe 80 00 00 00 00 00 00 02 00 5e fe 01 02 03 04: "fe80::200:5efe:1.2.3.4" returns the end 22
+00 01 00 00 00 02 00 00 00 00 00 03 00 00 00 00: "1:0:2::3:0:0" returns the end 12
+00 01 00 00 00 00 00 02 00 00 00 00 00 03 00 04: "1::2:0:0:3:4" returns the end 12
+00 01 00 00 00 02 00 03 00 04 00 05 00 06 00 07: "1:0:2:3:4:5:6:7" returns the end 15
+00 01 00 00 00 00 00 00 00 02 00 00 00 00 00 00: "1::2:0:0:0" returns the end 10
+00 64 ff 9b 00 00 00 00 00 00 00 00 01 02 03 04: "64:ff9b::102:304" returns the end 16
+00 00 00 01 00 00 00 00 00 00 00 00 01 02 03 04: "0:1::102:304" returns the end 12
+ab cd 00 ef 00 01 00 01 00 01 00 01 00 01 00 00: "abcd:ef:1:1:1:1:1:0" returns the end 19
+[short-names]
+"Long name of a file.text" "LONGNA~1.TE~" "LONGNA~2.TE~" "LONGNA~3.TE~" "LONGNA~4.TE~" "LO2316~1.TE~" "LO2316~2.TE~" "LO2316~3.TE~" "LO2316~4.TE~" "LO2316~5.TE~" "LO2316~6.TE~" "LO2316~7.TE~" "LO2316~8.TE~" "LO2316~9.TE~" "LO231~10.TE~"
+"Another long name.text" "ANOTHE~1.TE~" "ANOTHE~2.TE~" "ANOTHE~3.TE~" "ANOTHE~4.TE~" "AN26F2~1.TE~" "AN26F2~2.TE~" "AN26F2~3.TE~" "AN26F2~4.TE~" "AN26F2~5.TE~" "AN26F2~6.TE~" "AN26F2~7.TE~" "AN26F2~8.TE~" "AN26F2~9.TE~" "AN26F~10.TE~"
+"a.b.c.data" "ABC~1.DA~" "ABC~2.DA~" "ABC~3.DA~" "ABC~4.DA~" "ABEC82~1.DA~" "ABEC82~2.DA~" "ABEC82~3.DA~" "ABEC82~4.DA~" "ABEC82~5.DA~" "ABEC82~6.DA~" "ABEC82~7.DA~" "ABEC82~8.DA~" "ABEC82~9.DA~" "ABEC8~10.DA~"
+"ab" "AB69D1~1" "AB69D1~2" "AB69D1~3" "AB69D1~4" "AB69D1~5" "AB69D1~6" "AB69D1~7" "AB69D1~8" "AB69D1~9" "AB69D~10" "AB69D~11" "AB69D~12" "AB69D~13" "AB69D~14"
+"[x]+y,z.c++" "_X__Y_~1.C__" "_X__Y_~2.C__" "_X__Y_~3.C__" "_X__Y_~4.C__" "_X4D0B~1.C__" "_X4D0B~2.C__" "_X4D0B~3.C__" "_X4D0B~4.C__" "_X4D0B~5.C__" "_X4D0B~6.C__" "_X4D0B~7.C__" "_X4D0B~8.C__" "_X4D0B~9.C__" "_X4D0~10.C__"
+"<e9>t<e9> sans fin.txt" "TSANSF~1.TXT" "TSANSF~2.TXT" "TSANSF~3.TXT" "TSANSF~4.TXT" "TS7E1B~1.TXT" "TS7E1B~2.TXT" "TS7E1B~3.TXT" "TS7E1B~4.TXT" "TS7E1B~5.TXT" "TS7E1B~6.TXT" "TS7E1B~7.TXT" "TS7E1B~8.TXT" "TS7E1B~9.TXT" "TS7E1~10.TXT"
+"..." "A535~1" "A535~2" "A535~3" "A535~4" "A535~5" "A535~6" "A535~7" "A535~8" "A535~9" "A53~10" "A53~11" "A53~12" "A53~13" "A53~14"
+".profile" "PROFIL~1" "PROFIL~2" "PROFIL~3" "PROFIL~4" "PREA01~1" "PREA01~2" "PREA01~3" "PREA01~4" "PREA01~5" "PREA01~6" "PREA01~7" "PREA01~8" "PREA01~9" "PREA0~10"
+"nine45678" "NINE45~1" "NINE45~2" "NINE45~3" "NINE45~4" "NI9449~1" "NI9449~2" "NI9449~3" "NI9449~4" "NI9449~5" "NI9449~6" "NI9449~7" "NI9449~8" "NI9449~9" "NI944~10"
+[time]
+cutover 0-3 day 2 weekday 0 2:00; in month 1 2013-3-10 2:00; in month 1 this year 2013-3-10 2:00; in month 6 2014-3-9 2:00; in month 6 this year 2013-3-10 2:00; in month 12 2014-3-9 2:00; in month 12 this year 2013-3-10 2:00
+cutover 0-10 day 5 weekday 0 3:00; in month 1 2013-10-27 3:00; in month 1 this year 2013-10-27 3:00; in month 6 2013-10-27 3:00; in month 6 this year 2013-10-27 3:00; in month 12 2014-10-26 3:00; in month 12 this year 2013-10-27 3:00
+cutover 0-6 day 1 weekday 6 0:00; in month 1 2013-6-1 0:00; in month 1 this year 2013-6-1 0:00; in month 6 2014-6-7 0:00; in month 6 this year 2013-6-1 0:00; in month 12 2014-6-7 0:00; in month 12 this year 2013-6-1 0:00
+cutover 2013-9 day 17 weekday 0 4:30; in month 1 2013-9-17 4:30; in month 1 this year 2013-9-17 4:30; in month 6 2013-9-17 4:30; in month 6 this year 2013-9-17 4:30; in month 12 FALSE; in month 12 this year 2013-9-17 4:30
+cutover 2012-9 day 17 weekday 0 4:30; in month 1 FALSE; in month 1 this year 2012-9-17 4:30; in month 6 FALSE; in month 6 this year 2012-9-17 4:30; in month 12 FALSE; in month 12 this year 2012-9-17 4:30
+cutover 2014-9 day 17 weekday 0 4:30; in month 1 2014-9-17 4:30; in month 1 this year 2014-9-17 4:30; in month 6 2014-9-17 4:30; in month 6 this year 2014-9-17 4:30; in month 12 2014-9-17 4:30; in month 12 this year 2014-9-17 4:30
+cutover 0-0 day 1 weekday 0 2:00; in month 1 FALSE; in month 1 this year FALSE; in month 6 FALSE; in month 6 this year FALSE; in month 12 FALSE; in month 12 this year FALSE
+cutover 0-3 day 6 weekday 0 2:00; in month 1 FALSE; in month 1 this year FALSE; in month 6 FALSE; in month 6 this year FALSE; in month 12 FALSE; in month 12 this year FALSE
+cutover 0-3 day 0 weekday 0 2:00; in month 1 FALSE; in month 1 this year FALSE; in month 6 FALSE; in month 6 this year FALSE; in month 12 FALSE; in month 12 this year FALSE
+cutover 0-2 day 5 weekday 5 2:00; in month 1 2013-2-22 2:00; in month 1 this year 2013-2-22 2:00; in month 6 2014-2-28 2:00; in month 6 this year 2013-2-22 2:00; in month 12 2014-2-28 2:00; in month 12 this year 2013-2-22 2:00
+elapsed 0: 0 0 0 0 0 0 0 weekday 77
+elapsed 10000000: 0 0 0 0 0 1 0 weekday 77
+elapsed 34740001230000: 0 0 40 5 0 0 123 weekday 77
+elapsed -10000000: 0 0 0 1193 2 46 296 weekday 77
+device family 9; its version is major, minor, build in 16 bits each: 1
+RtlGetProductInfo(4): 0 type 0
+RtlGetProductInfo(5): 0 type 0
+RtlGetProductInfo(6): 1 type given
+RtlGetProductInfo(7): 1 type given
+RtlGetProductInfo(8): 1 type given
+RtlGetProductInfo(9): 1 type given
+RtlGetProductInfo(10): 1 type given
+RtlGetProductInfo(11): 1 type given
+END

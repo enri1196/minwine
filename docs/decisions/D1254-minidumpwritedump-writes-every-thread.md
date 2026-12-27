@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-25
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1358
 - **Superseded by:** —
 
 The thread list of a minidump has every thread of the calling process, each with

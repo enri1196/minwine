@@ -55,13 +55,24 @@ impl<H: Host> Runtime<H> {
     /// `NtQueueApcThread(ThreadHandle, ApcRoutine, ApcArgument1,
     /// ApcArgument2, ApcArgument3)`.
     pub(crate) fn queue_apc(&self, thread: Handle, routine: u64, arguments: [u64; 3]) -> GateResult {
+        self.queue_apc_from(thread, routine, arguments, None)
+    }
+
+    /// [`Self::queue_apc`], the APC a reserve object's when `source` is that
+    /// one's (D1301).
+    fn queue_apc_from(&self, thread: Handle, routine: u64, arguments: [u64; 3], source: Option<u64>) -> GateResult {
         let Some(gateway) = &self.in_process else { return status(NtStatus::NOT_SUPPORTED) };
         if let Err(s) = self.pin_routine(routine) {
             return status(s);
         }
         let (_, ctx) = self.gateway();
         let apc = UserApc { routine, context: arguments[0], argument1: arguments[1], argument2: arguments[2] };
-        let r = gateway.with_nt_layer(|nt| nt.serves(ctx.tid).then(|| nt.queue_user_apc(&ctx, thread, apc)));
+        let r = gateway.with_nt_layer(|nt| {
+            nt.serves(ctx.tid).then(|| match source {
+                None => nt.queue_user_apc(&ctx, thread, apc),
+                Some(source) => nt.queue_reserved_apc(&ctx, thread, source, apc),
+            })
+        });
         match r {
             None => completion(Completion::Park),
             Some(Ok(())) => status(NtStatus::SUCCESS),
@@ -70,7 +81,7 @@ impl<H: Host> Runtime<H> {
     }
 
     /// `NtQueueApcThreadEx` (D349): the thread's checks, then the reserve
-    /// handle's (only NULL queues), then `NtQueueApcThread`'s.
+    /// handle's (NULL, or a reserve object, D1301), then `NtQueueApcThread`'s.
     pub(crate) fn queue_apc_ex(&self, thread: Handle, reserve: u64, routine: u64, arguments: [u64; 3]) -> GateResult {
         let Some(gateway) = &self.in_process else { return status(NtStatus::NOT_SUPPORTED) };
         let (_, ctx) = self.gateway();
@@ -78,7 +89,7 @@ impl<H: Host> Runtime<H> {
         match r {
             None => completion(Completion::Park),
             Some(Err(s)) => status(s),
-            Some(Ok(())) => self.queue_apc(thread, routine, arguments),
+            Some(Ok(source)) => self.queue_apc_from(thread, routine, arguments, source),
         }
     }
 

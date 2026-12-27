@@ -476,3 +476,43 @@ fn the_caret_alone_is_the_states_caret() {
     x.input.destroy_caret(T).unwrap();
     assert_eq!(x.input.caret(T), None, "destroyed");
 }
+
+#[test]
+fn only_the_thread_that_blocked_input_unblocks_it() {
+    // BlockInput (Learn, D1317).
+    let mut x = World::new();
+    assert!(x.input.block(T, false));
+    assert!(x.input.block(T, true));
+    assert!(!x.input.block(T, true));
+    assert!(!x.input.block(T + 1, true));
+    assert!(!x.input.block(T + 1, false));
+    assert_eq!(x.input.blocked, Some(T));
+    x.input.end_thread(T + 1);
+    assert_eq!(x.input.blocked, Some(T));
+    // A thread that ends takes its block with it.
+    x.input.end_thread(T);
+    assert!(x.input.block(T + 1, true));
+    assert!(x.input.block(T + 1, false));
+    assert_eq!(x.input.blocked, None);
+}
+
+/// D1314: what GetGUIThreadInfo and IsThreadMessageQueueAttached read.
+#[test]
+fn the_foreground_state_and_attached_threads_are_told() {
+    let mut x = World::new();
+    assert_eq!(x.input.foreground_state(), (State::default(), 0));
+    let a = x.window("A", T, true);
+    x.input.native = true;
+    let (_, p) = x.input.set_foreground(&mut x.w, a, false).unwrap();
+    x.run(p);
+    let (s, tid) = x.input.foreground_state();
+    assert_eq!((s.active, s.focus, tid), (a, a, T));
+    assert!(!x.input.attached(T));
+    x.window("O", O_T, true);
+    x.input.attach(T, O_T, true, |t| t == T || t == O_T).unwrap();
+    assert!(x.input.attached(T) && x.input.attached(O_T) && !x.input.attached(999));
+    x.input.set_move_size(O_T, a);
+    assert_eq!(x.input.state(T).move_size, a);
+    x.input.set_move_size(O_T, 0);
+    assert_eq!(x.input.state(T).move_size, 0);
+}

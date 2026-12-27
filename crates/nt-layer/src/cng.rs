@@ -18,13 +18,14 @@ use nt_types::NtStatus;
 use nt_types::file::{access as acc, ioctl, options as opt};
 
 use crate::files::Prepared;
-use crate::handles::Object;
+use crate::handles::{DeviceFile, Object};
 use crate::{CallCtx, NtLayer, pending};
 
-/// `\Device\CNG`'s object: the open's synchronous options, which
+/// `\Device\CNG`'s object: which open it is, and its synchronous options, which
 /// `FileModeInformation` reports (`cng-file-info-mode`, D575 item 3).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CngDevice {
+    pub file: DeviceFile,
     pub mode: u32,
 }
 
@@ -51,7 +52,7 @@ pub(crate) fn open(access: u32, options: u32) -> Result<Object, NtStatus> {
         return Err(NtStatus::INVALID_PARAMETER);
     }
     let mode = options & (opt::FILE_SYNCHRONOUS_IO_ALERT | opt::FILE_SYNCHRONOUS_IO_NONALERT);
-    Ok(Object::CngDevice(CngDevice { mode }))
+    Ok(Object::CngDevice(CngDevice { file: DeviceFile::new(), mode }))
 }
 
 // ------------------------------------------------------------ entropy
@@ -173,10 +174,10 @@ pub(crate) fn prepare(b: &mut NtLayer, ctx: &CallCtx, req: NtRequest) -> Result<
     let (object, access) = (e.object.clone(), e.access);
     match &object {
         Object::CngDevice(_) => {}
-        Object::NullDevice | Object::Socket(_) => return Err(NtStatus::INVALID_DEVICE_REQUEST),
+        Object::NullDevice(_) | Object::Socket(_) => return Err(NtStatus::INVALID_DEVICE_REQUEST),
         Object::File(f) if !f.is_dir && f.pipe.is_none() => return Err(NtStatus::INVALID_PARAMETER),
         // Not observed (D575 item 4): a later task records Windows' answers.
-        Object::File(_) | Object::StdStream(_) | Object::NamedPipeRoot | Object::Console(_) => {
+        Object::File(_) | Object::StdStream(_) | Object::NamedPipeRoot(_) | Object::Console(_) => {
             return Err(NtStatus::NOT_IMPLEMENTED);
         }
         Object::Process
@@ -191,7 +192,8 @@ pub(crate) fn prepare(b: &mut NtLayer, ctx: &CallCtx, req: NtRequest) -> Result<
         | Object::Job(_)
         | Object::GpuShared(_)
         | Object::KeyedEvent(_)
-        | Object::Namespace(_) => return Err(NtStatus::OBJECT_TYPE_MISMATCH),
+        | Object::Namespace(_)
+        | Object::Base(_) => return Err(NtStatus::OBJECT_TYPE_MISMATCH),
     }
     // The code's access bits against the handle (`cng-ioctl-variant`).
     let need = ioctl::access(code);

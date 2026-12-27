@@ -3,7 +3,9 @@
 //! system to shut down and never shuts the host down.
 
 use guest_common::ptr;
-use nt_types::Ptr;
+use nt_types::{Ptr, wide};
+
+use crate::crypt;
 
 /// What Windows answers a caller without the shutdown privilege (inferred:
 /// shutdown.exe reports this error then).
@@ -63,4 +65,45 @@ pub extern "system" fn InitiateSystemShutdownExA(
     _reason: u32,
 ) -> u32 {
     refused()
+}
+
+/// `BOOL AbortSystemShutdownW(LPWSTR lpMachineName)` (D1308): the shutdown
+/// privilege is asked for before whether there is a shutdown to stop (native
+/// run 52106714478, an administrator who had not enabled it; D1417).
+#[unsafe(no_mangle)]
+pub extern "system" fn AbortSystemShutdownW(_machine: Ptr) -> u32 {
+    refused()
+}
+
+/// `BOOL AbortSystemShutdownA(LPSTR lpMachineName)`.
+#[unsafe(no_mangle)]
+pub extern "system" fn AbortSystemShutdownA(machine: Ptr) -> u32 {
+    AbortSystemShutdownW(machine)
+}
+
+/// `DWORD InitiateShutdownW(LPWSTR lpMachineName, LPWSTR lpMessage, DWORD
+/// dwGracePeriod, DWORD dwShutdownFlags, DWORD dwReason)` (D1308): refused
+/// too, with the error returned. Another computer is looked for first,
+/// `RPC_S_SERVER_UNAVAILABLE` whatever the other arguments are (native run
+/// 52106714478, D1417). A grace period to be overridden is
+/// `ERROR_BAD_ARGUMENTS` (Learn).
+#[unsafe(no_mangle)]
+pub extern "system" fn InitiateShutdownW(machine: Ptr, _message: Ptr, grace: u32, flags: u32, _reason: u32) -> u32 {
+    /// `SHUTDOWN_GRACE_OVERRIDE`.
+    const GRACE_OVERRIDE: u32 = 0x20;
+    const ERROR_BAD_ARGUMENTS: u32 = 160;
+    const RPC_S_SERVER_UNAVAILABLE: u32 = 1722;
+    if !crate::local(wide(machine)) {
+        return RPC_S_SERVER_UNAVAILABLE;
+    }
+    if grace != 0 && flags & GRACE_OVERRIDE != 0 { ERROR_BAD_ARGUMENTS } else { ERROR_ACCESS_DENIED }
+}
+
+/// `DWORD InitiateShutdownA(...)`.
+#[unsafe(no_mangle)]
+pub extern "system" fn InitiateShutdownA(machine: Ptr, message: Ptr, grace: u32, flags: u32, reason: u32) -> u32 {
+    match crypt::ansi(wide(machine)) {
+        Ok(m) => InitiateShutdownW(nt_types::narrow(m.ptr()), message, grace, flags, reason),
+        Err(_) => crate::store::NO_MEMORY,
+    }
 }

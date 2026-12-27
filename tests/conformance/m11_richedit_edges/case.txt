@@ -1,0 +1,10 @@
+# M11, D1355, self-checking (tests/guest-progs/m11_richedit_edges.c): RichEdit
+# at its edges: a line that fills its buffer, a line and a position that are
+# not there, strings and structures at high addresses, a control that its
+# parent destroys while it is told something, and controls of four threads. No
+# goldens: it must exit 0 (D49); no native run yet.
+exe = m11_richedit_edges.exe
+since = M11
+oracle = no
+profiles = nested-wayland physical-desktop
+timeout-seconds = 60

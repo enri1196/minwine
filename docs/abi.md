@@ -254,6 +254,47 @@ a retired number stays as a `reserved (retired <name>)` row.
 | 203 | NtSetInformationVirtualMemory | Local | 6 |
 | 204 | NtTerminateJobObject | Broker | 2 |
 | 205 | MinwineAdviseVirtualMemory | Local | 3 |
+| 220 | NtDuplicateToken | Broker | 6 |
+| 221 | NtSetInformationToken | Broker | 4 |
+| 222 | NtFilterToken | Broker | 6 |
+| 223 | NtAdjustGroupsToken | Broker | 6 |
+| 224 | NtPrivilegeCheck | Broker | 3 |
+| 225 | NtAccessCheckByType | Broker | 11 |
+| 226 | NtAccessCheckByTypeResultList | Broker | 11 |
+| 227 | NtCompareTokens | Broker | 3 |
+| 228 | NtImpersonateAnonymousToken | Broker | 1 |
+| 229 | NtCreateDirectoryObjectEx | Broker | 5 |
+| 230 | NtCreateSymbolicLinkObject | Broker | 4 |
+| 231 | NtMakeTemporaryObject | Broker | 1 |
+| 232 | NtMakePermanentObject | Broker | 1 |
+| 233 | NtSetInformationSymbolicLink | Broker | 4 |
+| 234 | NtCreatePrivateNamespace | Broker | 4 |
+| 235 | NtOpenPrivateNamespace | Broker | 4 |
+| 236 | NtDeletePrivateNamespace | Broker | 1 |
+| 237 | NtCompareObjects | Broker | 2 |
+| 238 | NtSuspendProcess | Broker | 1 |
+| 239 | NtResumeProcess | Broker | 1 |
+| 240 | NtCreateProcessStateChange | Broker | 5 |
+| 241 | NtChangeProcessState | Broker | 6 |
+| 242 | NtCreateThreadStateChange | Broker | 5 |
+| 243 | NtChangeThreadState | Broker | 6 |
+| 244 | NtQueryEaFile | Broker | 9 |
+| 245 | NtSetEaFile | Broker | 4 |
+| 246 | NtCreateMailslotFile | Broker | 8 |
+| 247 | NtAllocateReserveObject | Broker | 3 |
+| 248 | NtExtendSection | Broker | 2 |
+| 249 | NtOpenSession | Broker | 3 |
+| 250 | NtNotifyChangeSession | Broker | 8 |
+| 251 | NtAcquireProcessActivityReference | Broker | 3 |
+| 260 | NtCreateDebugObject | Broker | 4 |
+| 261 | NtDebugActiveProcess | Broker | 2 |
+| 262 | NtDebugContinue | Broker | 3 |
+| 263 | NtRemoveProcessDebug | Broker | 2 |
+| 264 | NtSetInformationDebugObject | Broker | 5 |
+| 265 | NtWaitForDebugEvent | Broker | 4 |
+| 266 | MinwineDebugReport | Local | 3 |
+| 280 | NtSetVolumeInformationFile | Broker | 5 |
+| 281 | MinwineDosDevices | Broker | 6 |
 
 Number 162 (`MinwineSteam`, D787) is retired (D837): it is not in the
 table, decodes as unknown, and is never reused.
@@ -808,6 +849,11 @@ entries, addresses in and attributes out); the other classes below 16 are
   not handle unwinds to the end of that call, one `MinwineLog` line names
   the code, and the next callback runs. Without the export the runtime
   calls the callback directly.
+- The runtime tells ntdll's private export `VOID
+  minwine_dll_notification(Base, Reason, NULL)` (D1277), found the same way in
+  either width, of each DLL a load of the program brings (`Reason` 1, all of
+  them before the first `DllMain`) and an unload frees (2, after the last): it
+  calls the functions of `LdrRegisterDllNotification`.
 - Until the first thread enters `RtlUserThreadStart` (the main thread,
   after process initialization), ntdll's function lookup
   (`RtlLookupFunctionEntry`, `RtlLookupFunctionTable`,
@@ -1462,7 +1508,7 @@ only).
 
 | structure | allocated | notes |
 |---|---|---|
-| TEB | 2 pages | 0x1838 bytes in 10.0.19045; past them, minwine's own: 0x1900 the thread's process-heap cache (D393); 0x1918 the top of the thread's raw-syscall stack (0: none) and 0x1920 the raw-syscall entry's scratch word (D977); 0x1928 how deep the thread is in code where another may not stop it, 0x192C 1 while its end is put off (D1218), and 0x1930 a stop put off meanwhile (D1106); 0x1940 the address of its wait-table node, or 0 (D1218); 0x1938 the host's FS base of a 32-bit program's thread, else 0 (D1154). A TEB32 has the stop words at 0x1068, 0x106C and 0x1070, and the node at 0x1080 |
+| TEB | 2 pages | 0x1838 bytes in 10.0.19045; past them, minwine's own: 0x1900 the thread's process-heap cache (D393); 0x1918 the top of the thread's raw-syscall stack (0: none) and 0x1920 the raw-syscall entry's scratch word (D977); 0x1928 how deep the thread is in code where another may not stop it, 0x192C 1 while its end is put off (D1218), and 0x1930 a stop put off meanwhile (D1106); 0x1940 the address of its wait-table node, or 0 (D1218); 0x1938 the host's FS base of a 32-bit program's thread, else 0 (D1154); 0x1948 the thread's `errno` in ntdll (D1272). A TEB32 has the stop words at 0x1068, 0x106C and 0x1070, the node at 0x1080, and that `errno` at 0x1088 |
 | PEB | 1 page | 0x7C8 bytes in 10.0.19045 (10.0.26100's last nonzero byte is at 0x7BD, D595); `Ldr` points at the runtime's `PEB_LDR_DATA` (M4, D55); `ProcessHeap` set by ntdll (M3) |
 | `PEB_LDR_DATA`, `LDR_DATA_TABLE_ENTRY` | a runtime-owned region | 0x58 and 0x120 bytes; the three module lists, written by the runtime and never read back (D55) |
 | `RTL_USER_PROCESS_PARAMETERS` | 0x440 + strings | normalized; the strings follow the structure (D37) |
@@ -1495,7 +1541,7 @@ api-ms-win-core-io-l1-1-1       kernel32.dll kernel32.dll=kernelbase.dll
   looked up. One the schema doesn't list is treated as an ordinary DLL name.
 
 The loader doesn't read `api/apiset.txt` at runtime. `cargo xtask
-apiset-table` compiles it into `crates/loader/src/apiset_table.rs`, and CI
+apiset-table` compiles it into `crates/rtl/src/apiset_table.rs`, and CI
 checks that the table is up to date (D21).
 
 ## msvcrt's descriptor table (M11, D1230)
@@ -2099,7 +2145,7 @@ guests.
   `SOCK_SEQPACKET` socketpair carries a 32-byte hello (`MWBOOT\0\1`, protocol
   version 2 since D328, 3 since D651, 4 since D655, 5 since D662, 6 since D674, 7 since D837, descriptor count, metadata length) with `SCM_RIGHTS`
   descriptors in batches of at most 253; descriptor 0 is a memfd sealed with
-  `SHRINK|GROW|WRITE|SEAL` holding the metadata (`MWBOOTMD`, version 8,
+  `SHRINK|GROW|WRITE|SEAL` holding the metadata (`MWBOOTMD`, version 9 since D1301, 10 since D1326,
   tagged critical sections: process ids and flags (since D662 the child's
   initial `ConsoleFlags`, bit 0 only, after the thread flags), image, command line,
   environment, current directory, prefix, standard handles, family, handle
@@ -2107,7 +2153,9 @@ guests.
   data, section 11, "M9 CreateProcess" below; since D837 the host setup,
   section 12 `HOST`: a `u32` count and that many extension ids, then a
   `u32` count of export redirects, each two UTF-16 paths (a `u32` unit
-  count, then the units), the module's and the target's), descriptor 1 the family
+  count, then the units), the module's and the target's; since D1326 the
+  debugger the child comes to, section 13 `DEBUG`: the debugger's Windows and
+  host process ids, `u32`, and a `u64` nonce), descriptor 1 the family
   arena, the rest one per file object,
   directory or section backing. The child answers `MWBOOTOK` and an
   NTSTATUS. Strings are UTF-16 units copied as they are (lossless). The
@@ -2123,7 +2171,10 @@ guests.
   last two since D277); an inheritable process or thread handle, a file
   associated with a port and a file with delete-on-close pending end the
   export with `STATUS_NOT_SUPPORTED` (D276).
-  `NtCreateFile` records `OBJ_INHERIT` (D274). An anonymous pipe end transfers
+  `NtCreateFile` records `OBJ_INHERIT` (D274). Since D1301 kinds 16 to 22 are a
+  token, directory, link, `\KnownDlls` object, session, activity reference (kind 21, not made since
+  D1401) and mailslot: an id shared by the handles of one object, descriptors, and the
+  object's own bytes (`inherit/objects.rs`). An anonymous pipe end transfers
   as record kind 12 (D282): descriptor index `u32`; opened access, share
   access, mode `u32`; flags `u32` (bit 1 asynchronous); end `u32` (1 server,
   0 client); direction `u32` (0 the server reads); inbound quota, outbound
@@ -2132,7 +2183,10 @@ guests.
   handle does not transfer.
 - **The family arena (D272, D276, D277; `crates/nt-layer/src/family.rs`).**
   Since D537 it is the prefix object region, `<prefix>/run/objects`
-  (`MWFAMLY8`, layout version 8 since D1067: header words 160 to 184 hold
+  (`MWFAMLYA`, layout version 10: since D1326 a table names the debugger of
+  each member, "M11 debugging" below; since 9 a member slot's word 16 is its
+  creator's Windows process id, 0 for a root, not the creator's slot, which
+  another process may have by then; header words 160 to 184 (D1067) hold
   the marks of the member, object, waiter, association, name, window and
   posted-record tables, the end of the part in use, where every walk of the
   table stops; since D655 a member slot is 40 bytes, its
@@ -2334,6 +2388,17 @@ guests.
   `STATUS_INVALID_DEVICE_REQUEST`, after which kernelbase copies with
   `NtReadFile`/`NtWriteFile`. Neither handle's file position moves. On
   Windows the code is an unused function (`ERROR_INVALID_FUNCTION`).
+- **`FSCTL_MINWINE_OWN_NAME` = 0x93404**
+  (`CTL_CODE(FILE_DEVICE_FILE_SYSTEM, 0xD01, METHOD_BUFFERED, FILE_ANY_ACCESS)`),
+  private to minwine's advapi32 (the tree calls, D1282, D1284): the input is an
+  8-byte handle to a directory, in both widths. The 4-byte output is 1 when the
+  last part of the name the file was opened by is, in that open directory, the
+  file itself. It is 0 when it is another file, a symbolic link, a host symlink
+  that programs cannot see (D833), or a folder of the prefix kept elsewhere
+  (`System32`), and for a root. Another input length is
+  `STATUS_INVALID_PARAMETER`, a handle to no directory `STATUS_NOT_A_DIRECTORY`,
+  a device `STATUS_INVALID_DEVICE_REQUEST`, a shorter output
+  `STATUS_BUFFER_TOO_SMALL`; a host error is the call's status.
 - **`FileValidDataLengthInformation` (39, 8 bytes)** in
   `NtSetInformationFile`: `STATUS_ACCESS_DENIED` without `FILE_WRITE_DATA`,
   else `STATUS_PRIVILEGE_NOT_HELD` (`SetFileValidData`).
@@ -3117,6 +3182,10 @@ Guest-visible details:
   GlobalFree when the clipboard releases them, and makes the synthesized
   text formats (CF_TEXT, CF_OEMTEXT, CF_UNICODETEXT, CF_LOCALE) as new
   movable globals at their first request.
+- **Metafiles** (D1414): CF_ENHMETAFILE and CF_METAFILEPICT are each made
+  from the other in the same way, and user32 frees both with the metafile in
+  them. Selector 22 (`[format, record*]`) therefore answers 3 and the handle
+  for a format that was made from another one.
 - **Code page 437** converts in kernelbase (CP_OEMCP), for CF_OEMTEXT.
 - **Other clients** (D383): selectors 21 to 30 build the offer
   (CHANGED, PEEK, SNAPSHOT_RESET, SNAPSHOT_ADD), read another client's
@@ -3242,8 +3311,12 @@ The selectors:
   alignment (3). The value is the previous one.
 - 2 GetTextMetricsW, or A (`[hdc, out*, ansi]`; 60 or 56 bytes).
 - 3 GetTextExtentExPointW (`[hdc, string*, count, max_extent, fit*,
-  dx*, size*]`; a `max_extent` of -1 asks for no fit).
-- 4 ExtTextOutW (`[hdc, x, y, options, rect*, string*, count, dx*]`).
+  dx*, size*, kerned]`; a `max_extent` of -1 asks for no fit). `kerned`
+  is 1 for DrawText and GetCharacterPlacement, which kern, and 0 for the
+  extent functions, which do not (D1404).
+- 4 ExtTextOutW (`[hdc, x, y, options, rect*, string*, count, dx*]`). The
+  low 32 bits of `options` are the ETO_ flags; bit 32
+  (`gdi_text::KERNED`) asks for kerned text, as in 3.
 - 5 the fonts EnumFontFamilies reports (`[face*, out*, capacity, ex,
   charset]`): EnumFontFamiliesW's (`ex` 0) or EnumFontFamiliesExW's for
   lfCharSet `charset` (`ex` 1). `face` is a UTF-16 name of up to 32
@@ -3479,6 +3552,7 @@ reserve handle queues as call 84; the special-APC flag (1) is
 never makes. `NtAlertResumeThread`'s alert is a second per-thread flag
 beside `NtAlertThread`'s (D246): alertable waits take it after the APCs,
 `NtTestAlert` does not; a thread not yet started loses either alert.
+
 ## M9 cancelling synchronous I/O (D360 to D364)
 
 - **148 `NtCancelSynchronousIoFile(ThreadHandle, IoRequestToCancel,
@@ -3821,8 +3895,8 @@ beside `NtAlertThread`'s (D246): alertable waits take it after the APCs,
 ## M9 uxtheme and dwmapi (D437)
 
 - `uxtheme.dll` is a guest DLL at `0x3FF8_1300_0000`. It imports from
-  user32 (IsWindow, GetParent, GetWindowLongW, GetClientRect,
-  MapWindowPoints, SendMessageW) and gdi32 (CreateCompatibleDC,
+  user32 (IsWindow, GetParent, GetWindowLongW, MapWindowPoints,
+  SendMessageW) and gdi32 (CreateCompatibleDC,
   CreateCompatibleBitmap, CreateDIBSection, SelectObject, BitBlt,
   DeleteDC, DeleteObject) and adds no bridge operation. It exports the 16
   functions of `exports.def` by name only (lld's ordinals 1 to 16).
@@ -3835,7 +3909,8 @@ beside `NtAlertThread`'s (D246): alertable waits take it after the APCs,
   DC with the buffer's bitmap selected, the target rectangle's size, its
   viewport origin putting the rectangle's top-left at the buffer's (D438).
   The slot keeps BP_PAINTPARAMS' excluded rectangle and blend function for
-  the final copy. A handle is `(serial << 8) | (slot + 1)`.
+  the final copy. A handle is `(serial << 8) | (slot + 1)` in 32 bits, the
+  serial of 24 bits, in both widths (D1357).
 - **DrawThemeParentBackground** (D438) hands the parent the child's own
   DC: SaveDC, IntersectClipRect to the rectangle, OffsetWindowOrgEx by the
   child's place in the parent, the two messages, RestoreDC. Since D438
@@ -3889,7 +3964,8 @@ a failure; the others answer 0 for a failure as every bridge call does.
   BLENDFUNCTION's four bytes).
 - 24 PALETTE `[logpalette*]`; 25 SELECT_PALETTE `[hdc, hpal]`; 26 REALIZE
   `[hdc]`.
-- 27 DISPLAY_DC `[driver*, device*]` (UTF-16, at most 260 units): a DC of
+- 27 DISPLAY_DC `[driver*, device*, info]` (UTF-16, at most 260 units;
+  `info` 1 for CreateIC, D1404): a DC of
   the display for "DISPLAY" or a monitor's `\\.\DISPLAYn`; anything else is
   ERROR_INVALID_PRINTER_NAME (1801).
 - 28 GAMMA `[hdc, ramp*, set]`: GetDeviceGammaRamp (0) writes the 1536-byte
@@ -4023,9 +4099,10 @@ The rest of msi is absent (D54).
 - **Handles** are small integers from 1, in one table of 4096 for
   databases, views, records and summary information. They are not the
   addresses guest-common's table hands out, since an `MSIHANDLE` is 32
-  bits. A database holds its host package id. The package is closed on
-  the host when the last handle that needs it closes: the database, a
-  view, or a record with a stream field.
+  bits. The package is closed on the host when nothing uses it any more
+  (D1350): no database, view, record with a stream field or session, no
+  call that is reading it, and no install that is running from it.
+  `MsiCloseAllHandles` closes the handles that its thread made.
 - **Read-only** (D924). `szPersist` must be `MSIDBOPEN_READONLY`, with or
   without `MSIDBOPEN_PATCHFILE` (16 in the W form, 32 in the A form).
   Every write mode, and an output path, is `ERROR_CALL_NOT_IMPLEMENTED`
@@ -4200,7 +4277,9 @@ No NT call is added.
   milliseconds to wait before draining again, 0 for until the event is
   set) and the operation's data. The other records are `SessionHeader`
   (32), `Timeouts` (16), `RequestHeader` (40: `tag`, the guest's value
-  given back with each completion, at offset 32; flag 0x10 ASYNC) and
+  given back with each completion, at offset 32; flag 0x10 ASYNC, and flag
+  0x20 WININET, D1417: a SEND may come before the response was read to its
+  end, and SET_TIMEOUTS is taken while an operation runs, for the next one) and
   `SendHeader` (8), each followed by its UTF-8 strings. QUEUE's input is
   the NT handle of an auto-reset event. `ReturnLength` gets the whole
   answer's length; a short output is `STATUS_BUFFER_TOO_SMALL` (DRAIN
@@ -4215,7 +4294,11 @@ No NT call is added.
   request's completion and answers it. For an asynchronous one it answers
   at once (error 0: accepted) and the completion goes to the process's
   queue, which sets the QUEUE event; DRAIN, also off the lock, takes the
-  oldest. CANCEL ends the operation in flight with
+  oldest. One operation at a time runs on a request: another is
+  `ERROR_WINHTTP_INCORRECT_HANDLE_STATE` until the first one's answer was
+  taken, by its waiting call or by DRAIN (D1352). After a body that broke
+  off, READ and AVAILABLE answer the same error until the next SEND
+  (D1352). CANCEL ends the operation in flight with
   `ERROR_WINHTTP_OPERATION_CANCELLED`; CLOSE drops the request's future,
   discards a queued completion and ends a synchronous call waiting on it
   with that error. Without a ring the waiting thread (the synchronous
@@ -4246,6 +4329,8 @@ No NT call is added.
   `HttpQueryInfo` HEADERS, `InternetReadFile` READ, `InternetCloseHandle`
   CLOSE. Every call is synchronous. An `HINTERNET` is the address of one
   of wininet's own objects, checked against its table of live handles.
+  One send or read at a time uses a request, and the host layer is the
+  crate that winhttp.dll links too, `guest-dlls/http-host` (D1352).
 
 ## M9 private fonts and glyph data (D439)
 
@@ -4335,7 +4420,7 @@ The retrieval steps change as follows (operations 8 and 9):
   removed.
 
 user32 exports SetWindowsHookExW, SetWindowsHookExA, UnhookWindowsHookEx,
-CallNextHookEx and NotifyWinEvent; it calls the hook procedures under the
+CallNextHookEx and NotifyWinEvent (WinEvent hooks: D1316); it calls the hook procedures under the
 kernel-callback guard (D329), and converts the text they see (D1085).
 
 ## M9 layered windows, window regions and GetDCEx (D443)
@@ -6596,12 +6681,15 @@ hands out:
 - **D3DKMT handles** (gdi32 `d3dkmt.rs`): adapters and devices in one
   table of 64, handle `0x4000_0000 | (slot + 1) << 6`.
 - **Device information sets** (setupapi, image base
-  `0x3FF8_2C00_0000`, ntdll's `NtOpenKey` its one import since D825):
-  up to 64 live, each the address of its marker in the DLL. A set of the
+  `0x3FF8_2C00_0000`; it imports ntdll only): an `HDEVINFO` is the set's
+  place plus 1, up to 65,535, and above bit 16 a count from 1 of the sets
+  that were there (D1359). A set of the
   monitor interface class, the monitor setup class or all classes holds
-  the monitors (D825); any other set is empty. In
+  the monitors there were when it was made (D825); HID collections: D942;
+  any other set is empty. In
   `SP_DEVICE_INTERFACE_DATA.Reserved` and `SP_DEVINFO_DATA.DevInst` a
-  monitor is its index in operation 118's order plus 1.
+  monitor is a number from 1, in the order the monitors were first listed
+  (operation 118's at first), which it keeps while the process runs.
 
 ## Monitor devices and adapter LUIDs (D825)
 
@@ -7029,6 +7117,7 @@ the gate directly, as winhttp does with `MinwineHttp`.
   guest may close its handle once OPEN answers. The host keeps the
   package's bytes, the last stream read and the files of the last
   cabinet, decompressed whole at its first FILE.
+
 ## M11 process and memory calls of kernel32 (D1110 to D1113)
 
 - **`NtWriteVirtualMemory(ProcessHandle, BaseAddress, Buffer,
@@ -7170,11 +7259,14 @@ the gate directly, as winhttp does with `MinwineHttp`.
   <hex bytes>` (appended), `feature <hex bytes>` (a feature report, its
   ID first), `input <hex bytes>` (queued for each open), `string <index>
   <text>` and `unplug` (the device is gone once its queue is read). A bad
-  line is logged as `hid-test FAIL script: line N: ...`.
+  line is logged as `hid-test FAIL script: line N: ...`. The file is read
+  again whenever the devices are listed, so that a test plugs them in and out;
+  one that is then bad changes nothing (D1359).
 - **setupapi.dll** lists the collections as `GUID_DEVINTERFACE_HID`
   interfaces and `GUID_DEVCLASS_HIDCLASS` (`{745a17a0-74d3-11d0-b6fe-00a0c90f57da}`)
   devices, and after the monitors under `DIGCF_ALLCLASSES`; their device
-  node numbers start at `0x20000`. `CM_Get_Device_IDW` gives their
+  node numbers start at `0x20000`, one for each collection seen while the
+  process runs (D1359). `CM_Get_Device_IDW` gives their
   instance ids.
 
 
@@ -7401,3 +7493,324 @@ bit 0 set (`LOAD_LIBRARY_AS_DATAFILE`, `_EXCLUSIVE`), and one mapped as an
 image with bit 1 set (`LOAD_LIBRARY_AS_IMAGE_RESOURCE`). ntdll's resource
 functions (`LdrFindResource_U`, `LdrAccessResource`,
 `LdrpResGetMappingSize` ...) take both; no other `Ldr*` function does.
+
+## M11 token and pipe additions (D1281)
+
+No new call. The access check's treatment of entries it cannot evaluate, and
+symbolic links in the security calls, are D1282's; conditional entries are
+D1401's.
+
+- **`TokenRestrictedSids`** (`NtQueryInformationToken` class 11):
+  `TOKEN_GROUPS` with no entry, as no token here has restricting SIDs.
+- **`FSCTL_PIPE_IMPERSONATE`** (0x0011001C, `NtFsControlFile`) on the server's
+  end of a pipe: the calling thread impersonates the client with a token of the
+  level `SecurityImpersonation`. Before the server has read from the pipe it is
+  `STATUS_CANNOT_IMPERSONATE` (0xC000010D, Win32 error 1368).
+
+## P01 (D1271, D1272): the thread's `errno` in ntdll
+
+`TebBlock.crt_errno`, at 0x1948 from the TEB (0x1088 from a TEB32), is the
+thread's `int` that `ntdll!_errno` returns the address of: 0 in a new thread,
+and written by no function of ntdll. It takes no TLS index.
+
+## M11 the containers of ntdll (P03, D1275)
+
+No new call. The structures programs embed keep the layouts of `wdm.h`,
+`ntddk.h` and phnt; sizes are for x64 / x86.
+
+| structure | size | fields, in order |
+|---|---|---|
+| `RTL_BITMAP` | 16 / 8 | `ULONG SizeOfBitMap`, `PULONG Buffer` |
+| `RTL_BITMAP_EX` | 16 / none | `ULONG64 SizeOfBitMap`, `PULONG64 Buffer` |
+| `RTL_SPLAY_LINKS` | 24 / 12 | `Parent` (the root's is itself), `LeftChild`, `RightChild` |
+| `RTL_BALANCED_NODE` | 24 / 12 | `Children[2]`, `ParentValue` (low bits: balance or red) |
+| `RTL_RB_TREE` | 16 / 8 | `Root`, `Min` (bit 0: `Encoded`, refused) |
+| `RTL_GENERIC_TABLE` | 72 / 40 | `TableRoot`, `InsertOrderList`, `OrderedPointer`, `WhichOrderedElement`, `NumberGenericTableElements`, the three routines, `TableContext` |
+| `RTL_BALANCED_LINKS` | 32 / 16 | `Parent`, `LeftChild`, `RightChild`, `CHAR Balance`, `Reserved[3]` |
+| `RTL_AVL_TABLE` | 104 / 56 | `BalancedRoot`, `OrderedPointer`, `WhichOrderedElement`, `NumberGenericTableElements`, `DepthOfTree`, `RestartKey`, `DeleteCount`, the three routines, `TableContext` |
+| `PREFIX_TABLE` | 16 / 8 | `NodeTypeCode` (0x200), `NameLength`, `NextPrefixTree` |
+| `PREFIX_TABLE_ENTRY` | 48 / 24 | `NodeTypeCode` (0x201, 0x202), `NameLength`, `NextPrefixTree`, `Links`, `Prefix` |
+| `RTL_DYNAMIC_HASH_TABLE` | 40 / 36 | `Flags` (1: ntdll owns it), `Shift`, `TableSize`, `Pivot`, `DivisorMask`, `NumEntries`, `NonEmptyBuckets`, `NumEnumerators`, `Directory` (ours) |
+| `RTL_DYNAMIC_HASH_TABLE_ENTRY` | 24 / 12 | `Linkage`, `Signature` (0: an enumerator) |
+| `RTL_DYNAMIC_HASH_TABLE_CONTEXT` | 24 / 12 | `ChainHead`, `PrevLinkage`, `Signature` |
+| `RTL_DYNAMIC_HASH_TABLE_ENUMERATOR` | 40 / 20 | `HashEntry` or `CurEntry`, `ChainHead`, `BucketIndex` |
+| `RTL_HANDLE_TABLE` | 48 / 32 | `MaximumNumberOfHandles`, `SizeOfHandleTableEntry`, `HeapAllocated`, `CommittedHandleCount`, `FreeHandles`, `CommittedHandles`, `UnCommittedHandles`, `MaxReservedHandles` |
+| `RTL_RESOURCE` | 96 / 56 | `CriticalSection`, `SharedSemaphore`, `NumberOfWaitingShared`, `ExclusiveSemaphore`, `NumberOfWaitingExclusive`, `LONG NumberOfActive` (below 0: exclusive), `ExclusiveOwnerThread`, `Flags`, `DebugInfo` (NULL) |
+| `RTL_MEMORY_ZONE` | 56 / 28 | a segment (`NextSegment`, `Size`, `Next`, `Limit`), `Lock`, `LockCount`, `FirstSegment` |
+
+An atom table starts with the signature `Atom`; the rest of it, and all of a
+block lookaside, is private.
+
+## M11 tokens and object names (P05, D1300)
+
+Calls 220 to 237. Numbers 206 to 219 are kept for another package.
+
+- **Tokens** (220 to 228): `NtDuplicateToken`, `NtSetInformationToken`,
+  `NtFilterToken`, `NtAdjustGroupsToken`, `NtPrivilegeCheck`,
+  `NtAccessCheckByType`, `NtAccessCheckByTypeResultList`, `NtCompareTokens` and
+  `NtImpersonateAnonymousToken`, with `ntseapi.h`'s arguments. A 32-bit
+  program's `TOKEN_GROUPS`, `TOKEN_OWNER` and the like are widened on the way
+  in and narrowed on the way out, sizes included.
+- **Names** (229 to 237): `NtCreateDirectoryObjectEx`,
+  `NtCreateSymbolicLinkObject`, `NtMakeTemporaryObject`,
+  `NtMakePermanentObject`, `NtSetInformationSymbolicLink`,
+  `NtCreatePrivateNamespace`, `NtOpenPrivateNamespace`,
+  `NtDeletePrivateNamespace` and `NtCompareObjects`.
+  `NtCreateDirectoryObject` has no number: it is the `Ex` form with neither a
+  shadow directory nor flags. The boundary descriptor has the same layout in
+  both widths.
+- **In the family region** (no layout change) a directory, link or namespace is
+  an event whose first state word is not 0: 1 for a link, whose target follows
+  its name in the catalog entry with its length in the second word, else the
+  directory's instance number. What is in such a directory has the catalog name
+  `\*<instance in hex>\<name>`.
+- **`RootDirectory`** in the `OBJECT_ATTRIBUTES` of every named object may be
+  a directory's handle, a private namespace's included.
+
+## M11 processes suspended and more NT calls (P05, D1301)
+
+- **Processes** (238 to 243): `NtSuspendProcess`, `NtResumeProcess`,
+  `NtCreateProcessStateChange`, `NtChangeProcessState`,
+  `NtCreateThreadStateChange` and `NtChangeThreadState`, with phnt's arguments.
+- **Atoms** have no number: `NtAddAtom`, `NtAddAtomEx`, `NtFindAtom`,
+  `NtDeleteAtom` and `NtQueryInformationAtom` go to the global atom table's
+  operation of `MinwineWindow`.
+- **Files** (244 to 246, 248): `NtQueryEaFile`, `NtSetEaFile`,
+  `NtCreateMailslotFile` and `NtExtendSection`. `NtCreateFile` takes a
+  `FILE_FULL_EA_INFORMATION` list in its last two arguments and opens a
+  mailslot's client by `\??\MAILSLOT\<name>`. `FileMailslotQueryInformation`
+  (26) and `FileMailslotSetInformation` (27) are answered for a mailslot.
+- **Objects** (247, 249 to 251): `NtAllocateReserveObject`, whose handles
+  `NtQueueApcThreadEx` and `NtSetIoCompletionEx` take, `NtOpenSession`,
+  `NtNotifyChangeSession` and `NtAcquireProcessActivityReference`, which is
+  always `STATUS_ACCESS_DENIED` (D1401).
+- 37 more calls have no number: ntdll makes them of others
+  (`guest-dlls/ntdll/src/ntbase`), or answers a refusal itself.
+
+## M11 gdi32's regions, paths, palettes and fonts (P10, D1310)
+
+No new NT call. `GDI_DC` (109) and `GDI_TEXT` (101) have more selectors
+(`nt_types::window::gdi_ext`). A coordinate, count or flag is the low half of
+its slot; FLOATs travel as their bits; `XFORM`, `RGNDATA`, `PALETTEENTRY`,
+`POINT` and `COLORADJUSTMENT` in guest memory are Windows' own layouts. "OK"
+marks a value that has `gdi_dc::OK` (bit 32) set on success.
+
+| `GDI_DC` | arguments |
+|---|---|
+| 51 LP_TO_DP | `[hdc, points*, count]`, in place |
+| 52 MODIFY_WORLD | `[hdc, mode, xform*]` |
+| 53 GET_TRANSFORM | `[hdc, which, xform*]`: `which` is 0x203 world to page, 0x304 page to device, 0x204 world to device, 0x402 device to world |
+| 54 COMBINE_XFORM | `[out*, a*, b*]`: `a`, then `b` |
+| 55 POLY_RGN | `[points*, counts*, polygons, mode]`: the region |
+| 56 SET_RECT_RGN | `[hrgn, l, t, r, b]` |
+| 57 OFFSET_RGN | `[hrgn, x, y]`: the region's type |
+| 58 EQUAL_RGN | `[a, b]` |
+| 59 RECT_IN_RGN | `[hrgn, l, t, r, b]` |
+| 60 RGN_DATA | `[hrgn, size, data*]`: the size, or the bytes written |
+| 61 EXT_RGN | `[xform*, size, data*]`: the region |
+| 62 OFFSET_CLIP | `[hdc, x, y]`: the clip's type |
+| 63 RANDOM_RGN | `[hdc, hrgn, which]`: OK, 1 or 0 |
+| 64 SET_META | `[hdc]`: the region's type |
+| 65 NEAREST_COLOR | `[hdc, color]`: OK, the colour |
+| 66 BOUNDS | `[hdc, set, rect*, flags]`: the flags |
+| 67 COLOR_ADJUST | `[hdc, adjustment*, set]` |
+| 68 VALUE | `[hdc, which, set, value]`: OK, the value before; `which` is 0 the arc direction, 1 the miter limit, 2 the character extra, 3 the mapper flags; 4 the justification, only set, whose number of breaks is one more argument |
+| 69 PATH | `[hdc, op, mode]`: `op` is 0 begin, 1 end, 2 abort, 3 close the figure, 4 flatten, 5 widen, 6 stroke, 7 fill, 8 both, 9 to a region, 10 to the clip |
+| 70 GET_PATH | `[hdc, points*, types*, count]`: OK, the points |
+| 71 BEZIER | `[hdc, points*, count, to]` |
+| 72 POLYLINE_TO | `[hdc, points*, count]` |
+| 73 POLY_DRAW | `[hdc, points*, types*, count]` |
+| 74 POLY_POLY | `[hdc, points*, counts*, polygons, closed]` |
+| 75 ARC_TO | `[hdc, l, t, r, b, x1, y1, x2, y2]` |
+| 76 ANGLE_ARC | `[hdc, x, y, radius, start, sweep]` |
+| 77 SET_PALETTE | `[hpal, start, count, entries*, animate]`: the entries set |
+| 78 RESIZE_PALETTE | `[hpal, count]` |
+| 79 NEAREST_INDEX | `[hpal, color]`: OK, the index |
+| 80 SET_BITMAP_BITS | `[hbitmap, count, bits*]`: the bytes used |
+| 81 BITMAP_DIMENSION | `[hbitmap, set, w, h, size*]` |
+| 82 DIB_PATTERN | `[info*, bits*, usage]`: the brush |
+| 83 PLG_BLT | `[dst, points*, src, sx, sy, sw, sh, mask, mx, my]` |
+
+| `GDI_TEXT` | arguments |
+|---|---|
+| 10 CHAR_WIDTHS | `[hdc, first, count, codes*, out*, kind]`: `count` numbers from `first` on, or at `codes`; `kind` has the bits 1 glyph indices, 2 `ABC` or `ABCFLOAT`, 4 FLOATs |
+| 11 KERNING | `[hdc, count, pairs*]`: the number of pairs |
+| 12 FONT_DATA | `[hdc, table, offset, buffer*, size]`: OK, the bytes |
+| 13 UNICODE_RANGES | `[hdc, set*]`: the size of the GLYPHSET |
+| 14 FACE | `[hdc, buffer*, capacity]`: UTF-16 units with the NUL |
+| 15 CHARSET | `[hdc, signature*]`: OK, the character set |
+| 16 ADD_MEMORY | `[data*, size, count*]`: the handle |
+| 17 REMOVE_MEMORY | `[handle]` |
+| 18 ADD_FILE | `[path*, units, flags, data*, size]`: the faces added |
+| 19 REMOVE_FILE | `[path*, units, flags]` |
+| 20 EXTENT_GLYPHS | `[hdc, glyphs*, count, max_extent, fit*, dx*, size*]` |
+| 21 WIDTH_INFO | `[hdc, info*]`: GetCharWidthInfo, three LONGs (D1404) |
+
+## M11 debugging (P18, D1326)
+
+- **Calls 260 to 265** are phnt's debug object calls. `NtWaitForDebugEvent`
+  answers the x64 `DBGUI_WAIT_STATE_CHANGE` (184 bytes) for either width; the
+  32-bit ntdll gives its caller the x86 one.
+- **`MinwineDebugReport` (266)** `(EXCEPTION_RECORD *, CONTEXT *, flags)`: ntdll's
+  exception dispatcher tells the debugger of an exception and waits until it is
+  continued. Flags: bit 0 the first chance; bit 1 the thread is past the `INT3`
+  that raised it. `DBG_CONTINUE`: the thread goes on with the context, which the
+  debugger may have changed; anything else: it was not dealt with. ntdll calls it
+  only when bit `DEBUGGED` of `minwine_flags` in `KUSER_SHARED_DATA` is set.
+- **`minwine_debug_string`** `(code, ULONG_PTR *parameters, count)`: a private
+  export of ntdll for kernelbase's `OutputDebugString`: TRUE if a debugger took
+  the string.
+- **`ThreadWow64Context` (29)** of `NtQueryInformationThread` and
+  `NtSetInformationThread`: a `WOW64_CONTEXT` of a 32-bit debuggee's thread. Any
+  other thread is `STATUS_NOT_IMPLEMENTED`.
+- **`TEB.DbgSsReserved`**: `[1]` is the thread's debug object, `[0]` kernelbase's
+  list of the handles that came with events.
+- **The connection** (`crates/nt-layer/src/debug/wire.rs`). The debugger listens
+  on the abstract stream socket `minwine-debug-<its host pid>-<nonce, 16 hexadecimal
+  digits>`, takes peers of its own user only, and has one connection for each
+  debuggee. A frame is a 64-byte head (`u32` operation, `u32` thread id or status,
+  `u32` data length, 4 unused bytes, six `u64` arguments) and at most 1 MiB of data.
+- **The debuggers' table** of the family arena has an entry for each member: a bell
+  its owner thread sleeps on, a state (0 none, 1 asked to come, 2 debugged and its
+  children too, 3 debugged alone) and the debugger's Windows and host process ids
+  and nonce.
+
+## M11 metafiles, colour spaces and print jobs (P11, D1312)
+
+No new NT call. `GDI_DC` (109) has more selectors (`nt_types::window::gdi_ext`):
+
+| `GDI_DC` | arguments |
+|---|---|
+| 68 VALUE | two more `which`: 5 the ICM mode (1 off, 2 on), 6 the arc direction on the device while a metafile plays (0 none) |
+| 84 META_DC | `[wmf]`: a DC that records an enhanced (0) or a Windows (1) metafile |
+| 85 META_FILE | `[op, enh, a]`: `op` 0 makes a handle for the metafile kept at address `a`, 1 gives the address of handle `a`, 2 gives it and ends the handle |
+| 86 META_COVER | `[hdc, points*, count, out*]`: the box around logical points joins what drawing on a metafile's DC covers; with `out` the device `RECT` covered since the last such call: 1, or 2 when nothing was |
+| 87 BRUSH_PATTERN | `[hbrush, out*, capacity]`: a `PatternHead`, then a `u32` a pixel: the size of it all |
+| 88 COLOR_SPACE | `[logcolorspacew*]`: the colour space |
+| 89 SELECT_COLOR_SPACE | `[hdc, hcolorspace]`: the one before |
+| 90 COLOR_SPACE_DATA | `[hcolorspace, out*, size]` |
+| 91 DELETE_COLOR_SPACE | `[hcolorspace]` |
+
+The host keeps a metafile DC's state, path, mapping and what drawing covered; it
+has no surface. gdi32 writes the records, keeps a metafile's bytes on the
+process heap, and plays them through its own functions: the host never parses a
+metafile. A handle's type (bits 16 to 22) is `0x21` for an enhanced metafile's
+DC, `0x66` for a Windows metafile's, `0x46` for an `HENHMETAFILE` and `0x26` for
+an `HMETAFILE`. Stock object 20 is the colour space sRGB.
+
+## M11 serial ports (D1305)
+
+- **`NtCreateFile`** of a host terminal that is nobody's session's gives a
+  serial port: a file object of device type `FILE_DEVICE_SERIAL_PORT` (0x1B).
+  Any other character device is refused as before. A real port must be named in
+  the prefix, by a value of `HKLM\SOFTWARE\minwine\SerialPorts` (`COM1` =
+  `/dev/ttyUSB0`, `REG_SZ`), which also makes `\??\COM1` open it; one that is not
+  is refused with `STATUS_ACCESS_DENIED` and not opened at all (D1412).
+- **`NtDeviceIoControlFile`** (call 153) on it serves `ntddser.h`'s codes
+  (`nt_types::serial::ioctl`), with the records of `nt_types::serial`, the
+  same in both widths. `IOCTL_SERIAL_WAIT_ON_MASK` waits, as a pending
+  request on an asynchronous file object. An unknown code, and one the device
+  cannot carry out, is `STATUS_INVALID_DEVICE_REQUEST`; a short buffer
+  `STATUS_BUFFER_TOO_SMALL`.
+
+## user32: Dynamic Data Exchange between processes (M11, P13, D1316)
+
+A WM_DDE_* message for a window of another process of the prefix is private message `0x7FFF_000E`
+(`nt_types::window::private::DDE`), whose `lParam` is a COPYDATASTRUCT that the host copies as it does
+WM_COPYDATA's (D540). `dwData` is what the record is (`nt_types::window::dde`): 0 a message to post, 1
+one to send (WM_DDE_INITIATE and its answer), 2 and 3 the notice of a service name that was registered
+or unregistered. `lpData` is `crates/dde`'s `wire::Record`: atoms and registered formats as names,
+global memory as bytes. The receiving user32 makes atoms and blocks of its own from it.
+
+The window table's style bits have bit 3 (`WS_PUB_UNICODE`): the window's character set, which
+IsWindowUnicode answers for another process's window. A process's windows leave the table when another
+process asks for windows after its end, not at the next sweep.
+
+## user32: WinEvents between processes, the mouse's history and BlockInput (M11, P13, D1316, D1317, D1410)
+
+Each thread with a WinEvent hook or a shell hook window has a message-only window of class
+`MinwineWinEvents`. Private message `0x7FFF_000F` (`private::WIN_EVENT`) brings it an event
+(`nt_types::winevent::Event`). Within the process, `wParam` is the hook and `lParam` a heap block the
+receiver frees; from another process `wParam` is 0 and `lParam` a COPYDATASTRUCT the host copies (D540),
+and the event's time is the low 32 bits of the system time in milliseconds, since each process's tick
+count starts with it (D53). The section `MinwineWinEvents` in the prefix's named objects, one page, has at
+offset 0 a 32-bit count of the times a process made its first such window for a thread (D1410): a process looks
+for listeners again when it changed.
+
+Two more selectors of operation MOUSE (`nt_types::window::mouse`):
+
+| selector | arguments and answer |
+|---|---|
+| 20 HISTORY | `[point*, out*, count, high_resolution]`: the points written; `MovePoint` is 24 bytes in either width |
+| 21 BLOCK | `[on]`: the calling thread blocks or unblocks the process's input |
+
+## M11 user32's windows, menus and settings (P12, D1314)
+
+There is no new NT call. Existing window operations have new selectors, all
+answered in the caller's process. A selector is the operation's first argument
+unless the table says otherwise.
+
+| operation | selector | arguments and answer |
+|---|---|---|
+| MESSAGE_INFO | 3 | `[3, value]`: SetMessageExtraInfo, the value before |
+| | 4 | `[4, convert]`: does the caller have a message queue? With `convert` it gets one |
+| | 5 | `[5, thread]`: 1 when a thread of this process with a queue has not looked for messages for five seconds |
+| | 6 | `[6]`: the last message's INPUT_MESSAGE_DEVICE_TYPE and, from bit 32, its INPUT_MESSAGE_ORIGIN_ID |
+| | 7 | `[7, thread]`: the window whose answer the thread's SendMessage waits for, or 0 |
+| | 8 | `[8, hwnd, setting]`: the window's thread gets the private message POWER |
+| GDI_STOCK | second argument 2 | `[index, 2, color]`: SetSysColors for one element |
+| | second argument 3 | `[what, 3]`: how many objects the process has: 0 GDI, 1 USER, 2 and 4 the most of each so far |
+| shape | 7 UPDATE | `[hwnd, bitmap, key, alpha, flags, left \| top << 32, right \| bottom << 32]`: UpdateLayeredWindow. `flags`: 1 the key counts, 2 the bitmap's alpha counts, 4 only the rectangle is new, 8 change nothing and say whether it may be updated, 16 `alpha` is new |
+| mouse | 19 SWAP | `[set, on]`: SwapMouseButton, the setting before |
+| focus | 19 THREAD_INPUT | `[thread, out*]`: a `ThreadInput` |
+| | 20 ATTACHED | `[thread]`: does it share its input state with the caller? 0 asks whether any thread does |
+| | 21 MOVE_SIZE | `[hwnd or 0]`: the caller moves or sizes this window, or none any more |
+| relation | 11 DESTROYING | is the window being destroyed? |
+| | 12 NOTE | `[which, mask, value]`: a number kept for a window of this process; the one before. `which`: 0 the system control it is, 1 DDC_* flags, 2 DCDC_* flags, 3 its DPI_HOSTING_BEHAVIOR, 4 feedback settings, 5 FlashWindow's state |
+| menu | LOAD | `[template*, 0, 1]`: LoadMenuIndirect, of a template whose size nobody gives |
+| clipboard | 31 FORMATS | `[formats*, capacity]`: GetUpdatedClipboardFormats, how many there are |
+| cursor | 21 ORIGIN | `[handle, 0, module, name]` sets where an image was loaded from; `[handle, 1, units*]` answers the module and writes the name (260 units); `[handle, 2]` answers the resource id, with bit 32 for a system image |
+| | 22 REPLACE | `[id, handle]`: SetSystemCursor |
+| dpi | 18 HOSTING | `[set, value]`: the thread's DPI_HOSTING_BEHAVIOR, the one before |
+| | 19 PROCESS_CONTEXT | the process's own DPI_AWARENESS_CONTEXT |
+| | 20 PROCESS_DPI | the system DPI at that context |
+
+`ThreadInput` is 72 bytes in both widths: the GUI_* flags (8 bytes), then the
+active window, the focus, the capture, the menu's owner, the window being moved
+or sized and the caret's window (8 bytes each), and the caret's RECT at 56.
+
+Private message `0x7FFF_000D` (POWER) goes to a window's thread, with the place
+of a registered power setting in user32's list as wParam; user32 takes it and
+sends the setting's value in a WM_POWERBROADCAST. The fifth
+word of POST is 1 for the LB_DIR or CB_DIR that DlgDirList posts, whose path is
+a copy that user32 keeps until the list box has read it; nothing in the message
+says so (D1315).
+
+## M11 volumes and DOS devices (P07, D1304)
+
+NT calls 280 and 281; the child bootstrap does not change.
+
+- `NtSetVolumeInformationFile(FileHandle, IoStatusBlock, FsInformation, Length,
+  FsInformationClass)` takes `FileFsLabelInformation` (2) of the root directory
+  of C: or Z:, and keeps the label in the prefix.
+- `MinwineDosDevices(Operation, Name, Target, Buffer, Length, ReturnLength)` is
+  private to minwine's DLLs, through ntdll's private export
+  `minwine_dos_devices`. `Name` and `Target` are `PUNICODE_STRING`s, lengths are
+  in bytes, and the operations are `nt_types::volume::op`: 0 define, 1 remove by
+  the target's beginning, 2 remove the exact target, 3 the targets of a name
+  (newest first), 4 the names, 5 the mounted folders, each list with a NUL after
+  each string. At most 1024 names, 32766 units of mappings for one and 4 MiB for
+  all are kept: more is `STATUS_INSUFFICIENT_RESOURCES` (D1413).
+- The registry has the state, below `HKLM\SECURITY\minwine`: `DosDevices`
+  (volatile; a `REG_MULTI_SZ` per name), `MountPoints` (a value per folder, its
+  data the volume's drive letter) and `VolumeLabels` (a value per drive letter).
+- `\??\Volume{GUID}` and `\??\GLOBALROOT\...` are names of NT paths. A name that
+  is not there is looked up among the defined ones, through at most 32.
+- `FSCTL_SET_REPARSE_POINT` and `FSCTL_GET_REPARSE_POINT` know
+  `IO_REPARSE_TAG_MOUNT_POINT` with a volume's name, and
+  `FSCTL_DELETE_REPARSE_POINT` (`0x900AC`) takes such a point away again. In the
+  host such a folder is a symbolic link; `crates/nt-layer/src/reparse.rs` has the
+  markers its target begins with.
+- `FSCTL_MINWINE_LINK_NAMES` (`0x93408`), private: the names of the open file
+  as UTF-16, each from its volume's root (`\dir\file`) with a NUL, the one it is
+  open by first. `STATUS_BUFFER_OVERFLOW` when they do not all fit.

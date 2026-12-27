@@ -1,0 +1,8 @@
+# M11, D1418: numbers, classes, comparisons and short reads of msvcrt and
+# ucrtbase against native run 52106714478 (docs/m11-evidence/base-api-waves/r2;
+# tests/guest-progs/m11_b_p16_native.c).
+exe = m11_b_p16_native.exe
+since = M11
+timeout-seconds = 60
+profiles = no-display
+oracle = no

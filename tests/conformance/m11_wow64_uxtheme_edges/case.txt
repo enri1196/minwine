@@ -1,0 +1,5 @@
+# m11_uxtheme_edges in a 32-bit process that takes addresses above 2 GB (D1357).
+exe = m11_wow64_uxtheme_edges.exe
+since = M11
+oracle = no
+timeout-seconds = 60

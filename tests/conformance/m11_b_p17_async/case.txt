@@ -1,0 +1,6 @@
+# M11, D1325 (tests/guest-progs/m11_b_p17_async.c): Winsock's lookups that answer by a window message
+# by Learn's pages, where Wine agrees.
+exe = m11_b_p17_async.exe
+since = M11
+profiles = no-display
+timeout-seconds = 60

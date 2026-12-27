@@ -169,7 +169,9 @@ static void test_stdio(void) {
     arm();
     LEARN_CHECK(fgetws(NULL, 16, f) == NULL && errno == EINVAL && handled == 1, "fgetws NULL buffer: NULL, EINVAL, handler");
     arm();
-    LEARN_CHECK(fgetws(line, 0, f) == NULL && errno == EINVAL && handled == 1, "fgetws numChars 0: NULL, EINVAL, handler");
+    // 0 is no error for fgets (native run 51923981536); taken to be so for fgetws (D1328).
+    errno = 0;
+    LEARN_CHECK(fgetws(line, 0, f) == NULL && errno == 0 && handled == 0, "fgetws numChars 0: NULL, no error");
     fclose(f);
     remove(name);
     arm();

@@ -585,6 +585,19 @@ impl Modules {
         self.loaded.iter().find(|m| m.base == base)
     }
 
+    /// The address of `FullDllName.Buffer` in the loader entry of `m`: a
+    /// pointer to its name, 4 bytes in a WoW64 process (D1326).
+    pub(crate) fn name_pointer(&self, m: &LoadedModule) -> u64 {
+        use nt_types::abi::{LdrDataTableEntry as E, UnicodeString};
+        let at = if self.wow64 {
+            // An x86 UNICODE_STRING: two lengths of 2 bytes, then the pointer.
+            E::x86_offset("full_dll_name") + 4
+        } else {
+            offset_of!(E, full_dll_name) + offset_of!(UnicodeString, buffer)
+        };
+        self.ldr.as_ref().map_or(0, |r| r.slot_addr(m.slot) + at as u64)
+    }
+
     /// `PEB.Ldr`: the `PEB_LDR_DATA` address, once a module is loaded.
     pub fn ldr_data(&self) -> Option<u64> {
         self.ldr.as_ref().map(LdrRegion::ldr_addr)
@@ -1716,18 +1729,18 @@ impl Modules {
                     env.lookup_miss(&format!("{dll}!{symbol}{absent}"));
                     return Err(match symbol {
                         Symbol::Ordinal(_) => NtStatus::ORDINAL_NOT_FOUND,
-                        Symbol::Name(_) => NtStatus::PROCEDURE_NOT_FOUND,
+                        Symbol::Name(_) => NtStatus::ENTRYPOINT_NOT_FOUND,
                     });
                 }
                 Err(LoadError::ForwarderTooDeep { dll, symbol }) => {
                     env.lookup_miss(&format!("{dll}!{symbol} (forwarder chain too deep)"));
-                    return Err(NtStatus::PROCEDURE_NOT_FOUND);
+                    return Err(NtStatus::ENTRYPOINT_NOT_FOUND);
                 }
                 Err(e) => return Err(status_of(&RunError::Load(e))),
             }
         }
         env.lookup_miss(&format!("{name}!{symbol} (forwarder chain too deep)"));
-        Err(NtStatus::PROCEDURE_NOT_FOUND)
+        Err(NtStatus::ENTRYPOINT_NOT_FOUND)
     }
 }
 

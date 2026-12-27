@@ -1,0 +1,11 @@
+# M11, D1324 (tests/guest-progs/m11_b_p17_strings_learn.c): shlwapi's string
+# functions where Windows, Learn and Wine differ, against the native run
+# 51923981536 (docs/m11-evidence/base-api-waves/r1/probes/
+# m11_waves_text_probe-stdout.txt), and minwine's inferred answers.
+# Self-checking: it must exit 0 (D49). The "observe" lines are for a native
+# run to compare.
+exe = m11_b_p17_strings_learn.exe
+since = M11
+oracle = no
+profiles = no-display
+timeout-seconds = 60

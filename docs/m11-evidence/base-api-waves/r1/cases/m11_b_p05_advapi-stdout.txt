@@ -1,0 +1,71 @@
+open: ok
+duplicate: ok
+duplicate-kind: ok
+duplicate-rights: ok
+duplicate-no-handle: ok
+duplicate-query-only: ok
+duplicate-stale: ok
+duplicate-event: ok
+duplicate-level: ok
+observe duplicate-level-error: 0x542
+ex: ok
+ex-same-access: ok
+ex-access: ok
+ex-higher: ok
+ex-primary-of-low: ok
+ex-kind: ok
+ex-primary: ok
+set-group: ok
+set-group-stranger: ok
+set-owner-stranger: ok
+set-short: ok
+observe set-short-error: 0x18
+set-dacl: ok
+set-low: ok
+set-high: ok
+set-session: ok
+set-type: ok
+set-query-only: ok
+privileges-all: ok
+privileges-any: ok
+privileges-stale: FAIL
+privileges-anonymous-level: ok
+observe privileges-primary: 0x1
+groups-mandatory: ok
+groups-enabled: ok
+observe groups-enabled-error: 0x0
+observe groups-previous-size: 0x8
+groups-stranger: ok
+observe groups-stranger-error: 0x514
+groups-reset: ok
+groups-query-only: ok
+  error 57005, not 0
+restrict-off: FAIL
+restrict-deny-only: ok
+restrict-off-access: ok
+restrict-only: ok
+restrict-only-access: ok
+restrict-thread: ok
+restrict-max: ok
+restrict-attributes: ok
+restrict-flags: FAIL
+restrict-query-only: ok
+restrict-no-handle: FAIL
+logged-on: ok
+anonymous: ok
+observe anonymous-level: 0x2
+anonymous-over: ok
+anonymous-event: ok
+types-read: ok
+types-denied: ok
+types-self: ok
+types-not-self: ok
+list: ok
+observe list-status: 0x5
+observe list-granted: 0x1
+list-no-tree: ok
+types-no-tree: ok
+types-primary: ok
+types-small: ok
+close: ok
+FAILED

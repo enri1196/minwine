@@ -51,6 +51,12 @@ pub trait Imports: 'static {
     fn rtl_free_heap(heap: u64, flags: u32, block: u64);
 }
 
+/// Does a `SIZE_T` hold `len`? The imports take 32 bits of a size on x86,
+/// where a computed length may need more; it is refused before the call.
+const fn fits(len: u64) -> bool {
+    len <= usize::MAX as u64
+}
+
 /// The process heap's handle (`PEB.ProcessHeap`).
 pub fn process_heap() -> u64 {
     nt_types::wide(crate::field!(ptr::peb(), Peb.process_heap).read())
@@ -61,6 +67,9 @@ struct Raw<I>(PhantomData<fn() -> I>);
 
 impl<I: Imports> RawHeap for Raw<I> {
     fn alloc(&self, size: u64, zeroed: bool) -> u64 {
+        if !fits(size) {
+            return 0;
+        }
         I::rtl_allocate_heap(process_heap(), if zeroed { HEAP_ZERO_MEMORY } else { 0 }, size)
     }
     fn free(&self, block: u64) {
@@ -372,7 +381,7 @@ impl<F: Family> Block<F> {
     /// A block of `len` bytes allocated with `flags`; `None` without
     /// memory.
     pub fn with_flags(flags: u32, len: u64) -> Option<Self> {
-        Self::from_raw(F::allocate(flags, len))
+        if fits(len) { Self::from_raw(F::allocate(flags, len)) } else { None }
     }
 
     /// A block of `len` bytes, its contents undefined; `None` without
@@ -437,6 +446,9 @@ impl<F: Family> Block<F> {
     /// Resize the block to `len` bytes with `flags`; false, and the block
     /// unchanged, when it cannot be.
     pub fn reallocate(&mut self, flags: u32, len: u64) -> bool {
+        if !fits(len) {
+            return false;
+        }
         match NonZeroU64::new(F::reallocate(self.raw.get(), flags, len)) {
             Some(raw) => {
                 self.raw = raw;
@@ -676,8 +688,9 @@ pub trait PageImports: 'static {
     fn free(process: u64, base: u64, size: u64, kind: u32) -> u32;
 }
 
-/// `MEM_COMMIT | MEM_RESERVE`, `MEM_RELEASE`, `PAGE_READWRITE`.
-const MEM_COMMIT_RESERVE: u32 = 0x3000;
+const MEM_COMMIT: u32 = 0x1000;
+const MEM_RESERVE: u32 = 0x2000;
+const MEM_DECOMMIT: u32 = 0x4000;
 const MEM_RELEASE: u32 = 0x8000;
 const PAGE_READWRITE: u32 = 0x04;
 
@@ -697,20 +710,61 @@ impl<I: PageImports> VirtualRegion<I> {
     /// `len` bytes, rounded up to whole pages, zeroed by the kernel; the
     /// status when they cannot be had.
     pub fn commit(len: u64) -> Result<Self, NtStatus> {
-        let (mut base, mut size) = (0u64, len);
+        Ok(VirtualRegion {
+            base: Self::allocate(0, len, MEM_COMMIT | MEM_RESERVE)?,
+            len: len as usize,
+            _imports: PhantomData,
+        })
+    }
+
+    /// Addresses for `len` bytes, of which [`commit_at`](Self::commit_at) makes
+    /// parts memory (D1326).
+    pub fn reserve(len: u64) -> Result<Self, NtStatus> {
+        Ok(VirtualRegion { base: Self::allocate(0, len, MEM_RESERVE)?, len: 0, _imports: PhantomData })
+    }
+
+    fn allocate(mut base: u64, len: u64, kind: u32) -> Result<NonZeroU64, NtStatus> {
+        if !fits(len) {
+            return Err(NtStatus::NO_MEMORY);
+        }
+        let mut size = len;
         let s = I::allocate(
             nt_types::Handle::CURRENT_PROCESS.0,
             ptr::addr_of(&mut base),
             ptr::addr_of(&mut size),
-            MEM_COMMIT_RESERVE,
+            kind,
             PAGE_READWRITE,
         );
         if s != 0 {
             return Err(NtStatus(s));
         }
         // A success with no base is the kernel's error: nothing to free.
-        let base = NonZeroU64::new(base).ok_or(NtStatus::NO_MEMORY)?;
-        Ok(VirtualRegion { base, len: len as usize, _imports: PhantomData })
+        NonZeroU64::new(base).ok_or(NtStatus::NO_MEMORY)
+    }
+
+    /// Commit the pages of `len` bytes from `offset` on; those that were
+    /// decommitted or never committed are zero.
+    pub fn commit_at(&self, offset: u64, len: u64) -> Result<(), NtStatus> {
+        Self::allocate(self.base.get() + offset, len, MEM_COMMIT).map(|_| ())
+    }
+
+    /// Give back the pages of `len` bytes from `offset` on, but not their
+    /// addresses.
+    pub fn decommit_at(&self, offset: u64, len: u64) -> Result<(), NtStatus> {
+        Self::free(self.base.get() + offset, len, MEM_DECOMMIT)
+    }
+
+    fn free(mut base: u64, mut size: u64, kind: u32) -> Result<(), NtStatus> {
+        let process = nt_types::Handle::CURRENT_PROCESS.0;
+        match I::free(process, ptr::addr_of(&mut base), ptr::addr_of(&mut size), kind) {
+            0 => Ok(()),
+            s => Err(NtStatus(s)),
+        }
+    }
+
+    /// Release the region, as a drop does, and say whether that worked.
+    pub fn release(self) -> Result<(), NtStatus> {
+        Self::free(self.into_raw(), 0, MEM_RELEASE)
     }
 
     /// Take ownership of the region at `base`, one that
@@ -752,8 +806,7 @@ impl<I: PageImports> VirtualRegion<I> {
 
 impl<I: PageImports> Drop for VirtualRegion<I> {
     fn drop(&mut self) {
-        let (mut base, mut size) = (self.base.get(), 0u64);
-        I::free(nt_types::Handle::CURRENT_PROCESS.0, ptr::addr_of(&mut base), ptr::addr_of(&mut size), MEM_RELEASE);
+        let _ = Self::free(self.base.get(), 0, MEM_RELEASE);
     }
 }
 

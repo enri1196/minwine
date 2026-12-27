@@ -1,0 +1,30 @@
+start: ok
+is-wow64: ok
+low: ok
+headers: ok
+patch: ok
+exception 0x80000003, chance 1, not exception 0x4000001f, chance 1
+initial: FAILED
+entry: FAILED
+wow64-context: ok
+eip: 0x774a92a9, not 0x8b13a1
+eip: FAILED
+cs: ok
+wide-context: ok
+wow64-set: ok
+step: ok
+own-has-none: ok
+terminate: ok
+exit-event: ok
+exit: ok
+start-wait: ok
+attach: ok
+exception 0x80000003, chance 1, not exception 0x4000001f, chance 1
+break-in: FAILED
+exception 0x80000003, chance 1, not exception 0x4000001f, chance 1
+break-in: FAILED
+break-in-ends: ok
+wide-thread: FAILED
+stop: ok
+wait-exit: ok
+failures: 6

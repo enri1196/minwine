@@ -1,0 +1,3 @@
+WRONG: _ungetwch: 179, not 947
+WRONG: _getwch after _ungetwch: 179, not 947
+still running after 50 seconds

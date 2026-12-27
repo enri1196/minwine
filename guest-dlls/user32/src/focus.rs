@@ -5,12 +5,13 @@
 
 use crate::imports::HeapBlock;
 use crate::keyboard::{SC_RESTORE, WM_SYSCOMMAND};
-use crate::ptr::{GuestPtr, GuestSlice};
+use crate::ptr::{GuestFn, GuestPtr, GuestSlice};
 use crate::{SendMessageW, call, call_e, ptr};
 use guest_common::field;
+use guest_common::hwnd::Hwnd;
 use nt_types::abi::{CbtActivateStruct, FlashWInfo, Point, Rect, WindowInfo, WindowPos};
 use nt_types::window::{self as op, FocusStep, focus as f, relation as rel};
-use nt_types::{Ptr, SPtr};
+use nt_types::{Ptr, SPtr, winevent as we};
 
 const WM_WINDOWPOSCHANGING: u32 = 0x46;
 const WM_WINDOWPOSCHANGED: u32 = 0x47;
@@ -18,6 +19,10 @@ const WM_WINDOWPOSCHANGED: u32 = 0x47;
 /// act-setforeground-a-trace: SWP_NOSIZE | SWP_NOMOVE | SWP_NOCLIENTSIZE |
 /// SWP_NOCLIENTMOVE).
 const ZTOP_CHANGED: u32 = 0x1803;
+
+/// `WNDENUMPROC`: two arguments. In 32-bit code the procedure pops exactly
+/// its own (stdcall).
+type WndEnumProc = extern "system" fn(Hwnd, SPtr) -> i32;
 
 /// Send plan `id`'s steps. An activation or focus change leaves the last
 /// error 0 (run r3: act-setfocus-b, act-show-a, act-minimize-active);
@@ -46,6 +51,7 @@ pub(crate) fn send_steps(id: u64) {
                     nt_types::narrow(r.wparam),
                     nt_types::narrow(r.lparam),
                 );
+                crate::winevents::focus_sent(r.hwnd, r.message as u32, r.wparam);
             }
             f::STEP_ZTOP => {
                 let hwnd = r.hwnd;
@@ -53,6 +59,7 @@ pub(crate) fn send_steps(id: u64) {
                 if call_e(op::FOCUS, &[f::ZORDER, hwnd, r.nested]).0 != 0 {
                     field!(wpos, WindowPos.flags).write(ZTOP_CHANGED);
                     SendMessageW(nt_types::narrow(hwnd), WM_WINDOWPOSCHANGED, 0, nt_types::narrow(wpos.addr()));
+                    crate::winevents::moved(hwnd, ZTOP_CHANGED);
                 }
             }
             _ => return,
@@ -165,6 +172,9 @@ pub extern "system" fn SetCapture(hwnd: SPtr) -> u64 {
         return 0;
     }
     send_steps(plan);
+    if hwnd != 0 && hwnd != v {
+        crate::winevents::raise(we::event::CAPTURE_START, hwnd, we::objid::WINDOW);
+    }
     v
 }
 
@@ -278,6 +288,9 @@ pub extern "system" fn FlashWindowEx(info: Ptr) -> u32 {
     if flags & 1 != 0 {
         let active = GetActiveWindow() == GetAncestor(hwnd, 2);
         SendMessageW(hwnd, WM_NCACTIVATE, nt_types::narrow(u64::from(active)), 0);
+    }
+    if flags & 3 != 0 {
+        crate::winevents::window(0, nt_types::wide_s(hwnd), we::shell::FLASH);
     }
     let (v, e) = call_e(op::FOCUS, &[f::FLASH, nt_types::wide_s(hwnd), u64::from(flags)]);
     if e != 0 {
@@ -422,7 +435,7 @@ pub extern "system" fn GetDlgCtrlID(hwnd: SPtr) -> i32 {
 
 /// A snapshot of windows from `selector` (TOP_LEVEL or CHILDREN): the
 /// block the host wrote them into and its handles (D694).
-fn snapshot(hwnd: u64, selector: u64, thread: u64) -> Option<(HeapBlock, GuestSlice<u64>)> {
+pub(crate) fn snapshot(hwnd: u64, selector: u64, thread: u64) -> Option<(HeapBlock, GuestSlice<u64>)> {
     let args = |out: u64, cap: u64| {
         if selector == rel::CHILDREN { [hwnd, selector, out, cap, 0] } else { [hwnd, selector, thread, out, cap] }
     };
@@ -437,14 +450,25 @@ fn snapshot(hwnd: u64, selector: u64, thread: u64) -> Option<(HeapBlock, GuestSl
     Some((b, list))
 }
 
+/// The top-level windows of all processes of the prefix in z-order.
+pub(crate) fn top_level() -> Option<(HeapBlock, GuestSlice<u64>)> {
+    snapshot(0, rel::TOP_LEVEL, 0)
+}
+
 /// Call `proc(hwnd, lparam)` for each window of the snapshot that still
 /// exists; false when it answered FALSE.
-fn each(list: &(HeapBlock, GuestSlice<u64>), proc: u64, lparam: u64, mut also: impl FnMut(u64) -> bool) -> bool {
+fn each(
+    list: &(HeapBlock, GuestSlice<u64>),
+    proc: GuestFn<WndEnumProc>,
+    lparam: SPtr,
+    mut also: impl FnMut(Hwnd) -> bool,
+) -> bool {
     for h in list.1.iter() {
-        if crate::state::IsWindow(nt_types::narrow(h)) == 0 {
+        let h = Hwnd::from_wide(h);
+        if crate::state::IsWindow(h.raw()) == 0 {
             continue;
         }
-        if ptr::call4(proc, h, lparam, 0, 0) as u32 == 0 {
+        if proc.call((h, lparam)) == 0 {
             return false;
         }
         if !also(h) {
@@ -458,8 +482,7 @@ fn each(list: &(HeapBlock, GuestSlice<u64>), proc: u64, lparam: u64, mut also: i
 /// clients' windows are not windows here, D334).
 #[unsafe(no_mangle)]
 pub extern "system" fn EnumWindows(proc: Ptr, lparam: SPtr) -> u32 {
-    let proc = nt_types::wide(proc);
-    let lparam = nt_types::wide_s(lparam);
+    let proc = GuestFn::new(nt_types::wide(proc));
     let Some(list) = snapshot(0, rel::TOP_LEVEL, 0) else { return 0 };
     u32::from(each(&list, proc, lparam, |_| true))
 }
@@ -469,8 +492,7 @@ pub extern "system" fn EnumWindows(proc: Ptr, lparam: SPtr) -> u32 {
 /// (run r3 own-enumthread-garbage).
 #[unsafe(no_mangle)]
 pub extern "system" fn EnumThreadWindows(thread: u32, proc: Ptr, lparam: SPtr) -> u32 {
-    let proc = nt_types::wide(proc);
-    let lparam = nt_types::wide_s(lparam);
+    let proc = GuestFn::new(nt_types::wide(proc));
     let Some(list) = snapshot(0, rel::TOP_LEVEL, u64::from(thread)) else { return 1 };
     u32::from(each(&list, proc, lparam, |_| true))
 }
@@ -509,8 +531,8 @@ pub(crate) fn own_children(parent: u64, mut f: impl FnMut(u64)) {
     }
 }
 
-fn enum_children(parent: u64, proc: u64, lparam: u64, seen: &mut bool) -> bool {
-    let Some(list) = snapshot(parent, rel::CHILDREN, 0) else { return true };
+fn enum_children(parent: Hwnd, proc: GuestFn<WndEnumProc>, lparam: SPtr, seen: &mut bool) -> bool {
+    let Some(list) = snapshot(parent.wide(), rel::CHILDREN, 0) else { return true };
     each(&list, proc, lparam, |h| {
         *seen = true;
         enum_children(h, proc, lparam, seen)
@@ -521,10 +543,8 @@ fn enum_children(parent: u64, proc: u64, lparam: u64, seen: &mut bool) -> bool {
 /// FALSE with no error when there are no children (own-enumchild-c2).
 #[unsafe(no_mangle)]
 pub extern "system" fn EnumChildWindows(parent: SPtr, proc: Ptr, lparam: SPtr) -> u32 {
-    let parent = nt_types::wide_s(parent);
-    let proc = nt_types::wide(proc);
-    let lparam = nt_types::wide_s(lparam);
-    let parent = if parent == 0 { crate::geometry::GetDesktopWindow() } else { parent };
+    let proc = GuestFn::new(nt_types::wide(proc));
+    let parent = if parent == 0 { Hwnd::from_wide(crate::geometry::GetDesktopWindow()) } else { Hwnd::new(parent) };
     let mut seen = false;
     let done = enum_children(parent, proc, lparam, &mut seen);
     u32::from(seen && done)
@@ -579,23 +599,31 @@ pub extern "system" fn ChangeWindowMessageFilter(_message: u32, flag: u32) -> u3
     1
 }
 
-/// `BOOL FlashWindow(HWND, BOOL invert)` (D1201): FlashWindowEx for the
-/// caption once, or to the window's own state; nonzero when the caption was
-/// drawn as active before the call (Learn).
+/// `BOOL FlashWindow(HWND, BOOL invert)`: the caption goes to the other state,
+/// told by WM_NCACTIVATE, or back to the window's own with `invert` FALSE;
+/// nonzero when it was drawn as active before the call (Learn). A change of the
+/// activation since draws the caption anew, so that it starts from the window's
+/// state again (inferred). The compositor is asked for attention, as the
+/// taskbar's button flashes.
 #[unsafe(no_mangle)]
 pub extern "system" fn FlashWindow(hwnd: SPtr, invert: u32) -> u32 {
+    const WM_NCACTIVATE: u32 = 0x86;
+    const FLASHW_TRAY: u64 = 2;
     if crate::state::IsWindow(hwnd) == 0 {
         ptr::set_last_error(1400);
         return 0;
     }
+    let h = nt_types::wide_s(hwnd);
     let active = GetActiveWindow() == GetAncestor(hwnd, 2);
-    let mut info = FlashWInfo {
-        cb_size: size_of::<FlashWInfo>() as u32,
-        hwnd,
-        flags: u32::from(invert != 0),
-        count: 1,
-        ..FlashWInfo::default()
-    };
-    FlashWindowEx(nt_types::narrow(ptr::addr_of(&mut info)));
-    u32::from(active)
+    let now = u32::from(active) << 1;
+    // Another process keeps its windows' notes: 0 for them.
+    let (kept, _) = crate::query::note(h, op::note::FLASHED, 0, 0);
+    let flashed = kept & 1 != 0 && kept & 2 == now;
+    let flash = invert != 0 && !flashed;
+    crate::query::note(h, op::note::FLASHED, 3, now | u32::from(flash));
+    if invert != 0 || flashed {
+        SendMessageW(hwnd, WM_NCACTIVATE, nt_types::narrow(u64::from(active != flash)), 0);
+    }
+    call_e(op::FOCUS, &[f::FLASH, h, if invert != 0 { FLASHW_TRAY } else { 0 }]);
+    u32::from(active != flashed)
 }

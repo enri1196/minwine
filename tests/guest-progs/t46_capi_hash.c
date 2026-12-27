@@ -14,8 +14,9 @@
 // - CryptGetHashParam: HP_ALGID, HP_HASHSIZE, HP_HASHVAL; the size query
 //   with no buffer; ERROR_MORE_DATA with the length; HP_HASHVAL finishes
 //   the hash (NTE_BAD_HASH_STATE after), and gives the same value again.
-// - Refusals: SHA-256 on PROV_RSA_FULL, MD2, MD4, SHA-384, SHA-512 and
-//   unknown ids NTE_BAD_ALGID; HMAC and MAC NTE_BAD_KEY; flags
+// - Refusals: SHA-256 on PROV_RSA_FULL and ids of no hash NTE_BAD_ALGID;
+//   HMAC and MAC without a session key NTE_BAD_KEY (D1309: MD2, MD4,
+//   SSL3_SHAMD5, SHA-384 and SHA-512 are hashes now); flags
 //   NTE_BAD_FLAGS; bad handles NTE_BAD_HASH and NTE_BAD_UID; unknown
 //   parameters NTE_BAD_TYPE; NULL pointers ERROR_INVALID_PARAMETER; a
 //   released context's hash NTE_BAD_UID, still destroyable.
@@ -269,7 +270,7 @@ static void refusals(void) {
     HCRYPTHASH h = 0;
     expect("sha256-full", CryptCreateHash(full, CALG_SHA_256, 0, 0, &h), 0);
     expect("sha256-full-error", GetLastError(), (DWORD)NTE_BAD_ALGID);
-    ALG_ID refused[] = {CALG_MD2, CALG_MD4, CALG_SHA_384, CALG_SHA_512, CALG_SSL3_SHAMD5, CALG_AES_256, 0};
+    ALG_ID refused[] = {CALG_AES_256, CALG_RSA_SIGN, 0};
     for (DWORD i = 0; i < sizeof refused / sizeof refused[0]; i++) {
         expect("refused-alg", CryptCreateHash(aes, refused[i], 0, 0, &h), 0);
         expect("refused-alg-error", GetLastError(), (DWORD)NTE_BAD_ALGID);

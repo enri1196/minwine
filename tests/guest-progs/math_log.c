@@ -50,7 +50,8 @@ static void replay_one(FARPROC proc,const Entry *e,uint64_t bits,unsigned mode,u
     int fraction=e->single ? 23:52,bias=e->single ? 127:1023;
     uint64_t one=(uint64_t)bias<<fraction,infinity=(uint64_t)(2*bias+1)<<fraction;
     int error=0;
-    if (magnitude>infinity) { if (e->function==0 || e->function==2) error=33; }
+    // A NaN is no error in ucrtbase, and one in msvcrt (native run 51923981536, D1329).
+    if (magnitude>infinity) { if (e->dll[0]=='m') error=33; }
     else if ((e->function!=3 && !magnitude) || (e->function==3 && bits==(one|sign))) error=34;
     else if ((bits&sign) && (e->function!=3 || magnitude>one)) error=33;
     else if ((after&0x10) && !(e->function==3 && magnitude && magnitude<(UINT64_C(1)<<fraction))) error=34;

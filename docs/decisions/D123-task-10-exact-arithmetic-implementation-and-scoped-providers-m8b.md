@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-10-28
 - **Milestone:** M8b
-- **Amended by:** —
+- **Amended by:** D1329
 - **Superseded by:** —
 
 Recorded on 2026-10-28 within D122. The implementation sequence was

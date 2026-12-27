@@ -1,0 +1,19 @@
+    saw 'path:2:%M11P04%\bin;list:7:20;'
+FAIL line 97: !lstrcmpW(seen, L"path:2:%M11P04%\\bin;list:7:18;") || (printf("    saw '%ls'\n", seen), 0)
+FAIL line 106: QUERY({note, REQUIRED, L"gone", NULL, REG_SZ, L"default", 0}) == 0xC0000034
+    got 0, want c0000034
+FAIL line 113: QUERY({NULL, SUBKEY, L"none"}, {note, 0, L"text"}, {note, TOPKEY, L"text"}) == 0
+    got c0000034, want 0
+    saw ''
+FAIL line 114: !lstrcmpW(seen, L"text:1:lathe;") || (printf("    saw '%ls'\n", seen), 0)
+FAIL line 124: QUERY({NULL, 0, L"text"}) == ST_INVALID_PARAMETER
+    got 0, want c000000d
+FAIL line 131: query_at(USER_KEY | OPTIONAL_KEY, KEY L"\\none", one) == 0
+    got c0000034, want 0
+FAIL line 150: QUERY({NULL, DIRECT | TYPECHECK, L"text", &u, REG_SZ << 24}) == ST_BUFFER_TOO_SMALL
+    got 0, want c0000023
+FAIL line 167: QUERY({NULL, DIRECT | TYPECHECK, L"blob", blob, REG_BINARY << 24}) == ST_BUFFER_TOO_SMALL
+    got 0, want c0000023
+FAIL line 207: RtlQueryRegistryValueWithFallback(top, sub, &inner, 8, NULL, data, &len) == ST_BUFFER_TOO_SMALL
+    got 80000005, want c0000023
+125 checks, 9 failed

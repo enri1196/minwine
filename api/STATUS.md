@@ -8,13 +8,13 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 
 | DLL | total | tested | implemented | partial | stub | missing | unplanned | % tested |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| api-ms-win-core-* | 1671 | 574 | 77 | 447 | 8 | 565 | 0 | 34.4% |
-| api-ms-win-crt-* | 2383 | 920 | 418 | 930 | 2 | 113 | 0 | 38.6% |
-| kernel32.dll | 1709 | 616 | 89 | 385 | 8 | 611 | 0 | 36.0% |
-| ntdll.dll | 2523 | 458 | 30 | 294 | 2 | 1739 | 0 | 18.2% |
-| ucrtbase.dll | 2392 | 924 | 418 | 931 | 2 | 117 | 0 | 38.6% |
+| api-ms-win-core-* | 1671 | 646 | 76 | 583 | 11 | 355 | 0 | 38.7% |
+| api-ms-win-crt-* | 2383 | 1001 | 419 | 933 | 2 | 28 | 0 | 42.0% |
+| kernel32.dll | 1709 | 685 | 88 | 513 | 15 | 408 | 0 | 40.1% |
+| ntdll.dll | 2523 | 1081 | 28 | 470 | 69 | 875 | 0 | 42.8% |
+| ucrtbase.dll | 2392 | 1006 | 419 | 934 | 2 | 31 | 0 | 42.1% |
 | vcruntime140.dll | 71 | 24 | 6 | 6 | 0 | 35 | 0 | 33.8% |
-| **total** | 10749 | 3516 | 1038 | 2993 | 22 | 3180 | 0 | 32.7% |
+| **total** | 10749 | 4443 | 1036 | 3439 | 99 | 1732 | 0 | 41.3% |
 
 ### Core tier by target milestone
 
@@ -24,26 +24,26 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | M1 | 0 | 0 | 0 | 0 | 0 | 0 |
 | M2 | 0 | 0 | 0 | 0 | 0 | 0 |
 | M3 | 130 | 116 | 0 | 14 | 0 | 0 |
-| M4 | 894 | 702 | 145 | 47 | 0 | 0 |
+| M4 | 894 | 702 | 143 | 49 | 0 | 0 |
 | M5 | 0 | 0 | 0 | 0 | 0 | 0 |
 | M6 | 394 | 376 | 0 | 18 | 0 | 0 |
 | M7 | 151 | 68 | 35 | 48 | 0 | 0 |
 | M8 | 1678 | 397 | 253 | 1026 | 2 | 0 |
 | M9 | 867 | 309 | 1 | 557 | 0 | 0 |
 | M10 | 120 | 23 | 1 | 96 | 0 | 0 |
-| M11 | 3186 | 1482 | 577 | 1107 | 20 | 0 |
-| later | 2401 | 28 | 18 | 76 | 0 | 2279 |
-| wontfix | 928 | 15 | 8 | 4 | 0 | 901 |
+| M11 | 4537 | 2356 | 577 | 1444 | 97 | 63 |
+| later | 1050 | 81 | 18 | 181 | 0 | 770 |
+| wontfix | 928 | 15 | 8 | 6 | 0 | 899 |
 
 ## Later tier
 
 | DLL | total | tested | implemented | partial | stub | missing | unplanned | % tested |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| advapi32.dll | 879 | 15 | 7 | 156 | 0 | 701 | 0 | 1.7% |
+| advapi32.dll | 879 | 177 | 7 | 297 | 49 | 349 | 0 | 20.1% |
 | api-ms-win-appmodel-* | 62 | 0 | 0 | 0 | 0 | 62 | 0 | 0.0% |
 | api-ms-win-devices-* | 77 | 1 | 0 | 4 | 0 | 72 | 0 | 1.3% |
-| api-ms-win-downlevel-* | 595 | 53 | 6 | 117 | 0 | 419 | 0 | 8.9% |
-| api-ms-win-eventing-* | 64 | 3 | 0 | 4 | 0 | 57 | 0 | 4.7% |
+| api-ms-win-downlevel-* | 595 | 225 | 6 | 216 | 6 | 142 | 0 | 37.8% |
+| api-ms-win-eventing-* | 64 | 4 | 0 | 5 | 12 | 43 | 0 | 6.2% |
 | api-ms-win-eventlog-* | 3 | 1 | 0 | 2 | 0 | 0 | 0 | 33.3% |
 | api-ms-win-gaming-* | 30 | 0 | 0 | 0 | 0 | 30 | 0 | 0.0% |
 | api-ms-win-mm-* | 5 | 0 | 0 | 0 | 0 | 5 | 0 | 0.0% |
@@ -53,9 +53,9 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | api-ms-win-perf-* | 9 | 0 | 0 | 0 | 0 | 9 | 0 | 0.0% |
 | api-ms-win-power-* | 25 | 0 | 0 | 1 | 0 | 24 | 0 | 0.0% |
 | api-ms-win-ro-* | 7 | 0 | 0 | 0 | 0 | 7 | 0 | 0.0% |
-| api-ms-win-security-* | 223 | 6 | 4 | 31 | 0 | 182 | 0 | 2.7% |
-| api-ms-win-service-* | 45 | 0 | 0 | 0 | 0 | 45 | 0 | 0.0% |
-| api-ms-win-shcore-* | 71 | 1 | 0 | 5 | 0 | 65 | 0 | 1.4% |
+| api-ms-win-security-* | 223 | 67 | 4 | 48 | 7 | 97 | 0 | 30.0% |
+| api-ms-win-service-* | 45 | 3 | 0 | 1 | 0 | 41 | 0 | 6.7% |
+| api-ms-win-shcore-* | 71 | 28 | 0 | 28 | 0 | 15 | 0 | 39.4% |
 | api-ms-win-shell-* | 3 | 0 | 0 | 0 | 0 | 3 | 0 | 0.0% |
 | avrt.dll | 14 | 1 | 0 | 3 | 0 | 10 | 0 | 7.1% |
 | bcrypt.dll | 66 | 47 | 0 | 13 | 0 | 6 | 0 | 71.2% |
@@ -71,11 +71,11 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | dsound.dll | 12 | 0 | 1 | 5 | 0 | 6 | 0 | 0.0% |
 | dwmapi.dll | 41 | 2 | 0 | 4 | 0 | 35 | 0 | 4.9% |
 | faultrep.dll | 11 | 0 | 0 | 1 | 0 | 10 | 0 | 0.0% |
-| gdi32.dll | 971 | 52 | 0 | 110 | 15 | 794 | 0 | 5.4% |
+| gdi32.dll | 971 | 185 | 0 | 160 | 17 | 609 | 0 | 19.1% |
 | gdiplus.dll | 630 | 0 | 0 | 40 | 0 | 590 | 0 | 0.0% |
-| hid.dll | 44 | 20 | 0 | 6 | 0 | 18 | 0 | 45.5% |
+| hid.dll | 44 | 22 | 0 | 4 | 0 | 18 | 0 | 50.0% |
 | imagehlp.dll | 148 | 0 | 0 | 3 | 0 | 145 | 0 | 0.0% |
-| imm32.dll | 137 | 19 | 8 | 14 | 0 | 96 | 0 | 13.9% |
+| imm32.dll | 137 | 24 | 3 | 14 | 0 | 96 | 0 | 17.5% |
 | iphlpapi.dll | 348 | 2 | 0 | 8 | 1 | 337 | 0 | 0.6% |
 | mf.dll | 91 | 0 | 0 | 0 | 0 | 91 | 0 | 0.0% |
 | mfplat.dll | 241 | 5 | 1 | 8 | 0 | 227 | 0 | 2.1% |
@@ -86,27 +86,27 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | msftedit.dll | 14 | 0 | 0 | 1 | 0 | 13 | 13 | 0.0% |
 | msi.dll | 291 | 0 | 7 | 75 | 0 | 209 | 0 | 0.0% |
 | msimg32.dll | 5 | 0 | 0 | 3 | 0 | 2 | 0 | 0.0% |
-| msvcrt.dll | 1255 | 155 | 8 | 73 | 0 | 1019 | 0 | 12.4% |
+| msvcrt.dll | 1258 | 983 | 9 | 143 | 0 | 123 | 0 | 78.1% |
 | ncrypt.dll | 150 | 0 | 0 | 2 | 0 | 148 | 0 | 0.0% |
 | normaliz.dll | 5 | 0 | 0 | 0 | 0 | 5 | 0 | 0.0% |
 | ntdsapi.dll | 123 | 2 | 0 | 1 | 0 | 120 | 0 | 1.6% |
-| ole32.dll | 530 | 1 | 2 | 56 | 0 | 471 | 0 | 0.2% |
-| oleaut32.dll | 412 | 3 | 0 | 33 | 0 | 376 | 0 | 0.7% |
+| ole32.dll | 530 | 85 | 2 | 108 | 0 | 335 | 0 | 16.0% |
+| oleaut32.dll | 412 | 325 | 0 | 53 | 0 | 34 | 0 | 78.9% |
 | opengl32.dll | 368 | 0 | 0 | 0 | 0 | 368 | 0 | 0.0% |
 | powrprof.dll | 141 | 0 | 0 | 1 | 0 | 140 | 0 | 0.0% |
 | psapi.dll | 27 | 3 | 0 | 16 | 8 | 0 | 0 | 11.1% |
 | riched20.dll | 9 | 0 | 0 | 1 | 0 | 8 | 8 | 0.0% |
-| rpcrt4.dll | 572 | 26 | 0 | 15 | 0 | 531 | 531 | 4.5% |
+| rpcrt4.dll | 572 | 28 | 0 | 13 | 0 | 531 | 531 | 4.9% |
 | secur32.dll | 106 | 0 | 0 | 4 | 0 | 102 | 0 | 0.0% |
 | sensapi.dll | 3 | 2 | 0 | 1 | 0 | 0 | 0 | 66.7% |
 | setupapi.dll | 759 | 1 | 0 | 20 | 1 | 737 | 0 | 0.1% |
-| shcore.dll | 97 | 1 | 0 | 5 | 0 | 91 | 0 | 1.0% |
+| shcore.dll | 97 | 30 | 0 | 32 | 0 | 35 | 0 | 30.9% |
 | shell32.dll | 388 | 13 | 1 | 35 | 0 | 339 | 0 | 3.4% |
 | shfolder.dll | 2 | 1 | 1 | 0 | 0 | 0 | 0 | 50.0% |
-| shlwapi.dll | 457 | 42 | 0 | 17 | 0 | 398 | 0 | 9.2% |
+| shlwapi.dll | 457 | 179 | 0 | 170 | 1 | 107 | 0 | 39.2% |
 | tbs.dll | 22 | 1 | 0 | 4 | 0 | 17 | 0 | 4.5% |
 | uiautomationcore.dll | 99 | 1 | 0 | 3 | 1 | 94 | 0 | 1.0% |
-| user32.dll | 981 | 143 | 87 | 263 | 0 | 488 | 0 | 14.6% |
+| user32.dll | 981 | 359 | 83 | 315 | 0 | 224 | 0 | 36.6% |
 | userenv.dll | 75 | 0 | 0 | 1 | 0 | 74 | 0 | 0.0% |
 | usp10.dll | 44 | 0 | 0 | 7 | 0 | 37 | 0 | 0.0% |
 | uxtheme.dll | 82 | 56 | 1 | 2 | 0 | 23 | 0 | 68.3% |
@@ -117,7 +117,7 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | winspool.drv | 199 | 0 | 0 | 7 | 0 | 192 | 0 | 0.0% |
 | wintrust.dll | 158 | 2 | 0 | 2 | 0 | 154 | 0 | 1.3% |
 | wldap32.dll | 245 | 0 | 0 | 0 | 0 | 245 | 0 | 0.0% |
-| ws2_32.dll | 197 | 5 | 0 | 61 | 0 | 131 | 0 | 2.5% |
+| ws2_32.dll | 197 | 24 | 0 | 83 | 17 | 73 | 0 | 12.2% |
 | wsock32.dll | 75 | 5 | 2 | 31 | 0 | 37 | 0 | 6.7% |
 | wtsapi32.dll | 68 | 0 | 0 | 2 | 0 | 66 | 0 | 0.0% |
 | x3daudio1_7.dll | 2 | 0 | 0 | 0 | 0 | 2 | 0 | 0.0% |
@@ -128,17 +128,17 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | xinput1_3.dll | 7 | 0 | 0 | 7 | 0 | 0 | 0 | 0.0% |
 | xinput1_4.dll | 7 | 7 | 0 | 0 | 0 | 0 | 0 | 100.0% |
 | xinput9_1_0.dll | 4 | 0 | 0 | 4 | 0 | 0 | 0 | 0.0% |
-| **total** | 14690 | 774 | 161 | 1522 | 26 | 12207 | 666 | 5.3% |
+| **total** | 14693 | 2977 | 153 | 2246 | 120 | 9197 | 666 | 20.3% |
 
 ### Later tier by target milestone
 
 | target | planned | tested | implemented | partial | stub | missing |
 |---|---:|---:|---:|---:|---:|---:|
-| M8 | 165 | 114 | 7 | 44 | 0 | 0 |
-| M9 | 1337 | 323 | 109 | 905 | 0 | 0 |
+| M8 | 165 | 129 | 6 | 30 | 0 | 0 |
+| M9 | 1337 | 343 | 100 | 894 | 0 | 0 |
 | M10 | 110 | 36 | 1 | 58 | 15 | 0 |
-| M11 | 682 | 264 | 21 | 381 | 11 | 5 |
-| later | 11724 | 37 | 23 | 134 | 0 | 11530 |
+| M11 | 3319 | 2127 | 23 | 964 | 80 | 125 |
+| later | 9090 | 342 | 23 | 300 | 25 | 8400 |
 | wontfix | 6 | 0 | 0 | 0 | 0 | 6 |
 | unplanned | 666 | 0 | 0 | 0 | 0 | 666 |
 
@@ -148,7 +148,7 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 
 ## NT syscalls (gateway table)
 
-167 of 489 NT syscalls of the target build (10.0.26100) have a number in `nt-types` (506 known across all x64 builds).
+206 of 489 NT syscalls of the target build (10.0.26100) have a number in `nt-types` (506 known across all x64 builds).
 
 | nr | syscall | class | argc |
 |---:|---|---|---:|
@@ -348,3 +348,44 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | 203 | NtSetInformationVirtualMemory | Local | 6 |
 | 204 | NtTerminateJobObject | Broker | 2 |
 | 205 | MinwineAdviseVirtualMemory | Local | 3 |
+| 220 | NtDuplicateToken | Broker | 6 |
+| 221 | NtSetInformationToken | Broker | 4 |
+| 222 | NtFilterToken | Broker | 6 |
+| 223 | NtAdjustGroupsToken | Broker | 6 |
+| 224 | NtPrivilegeCheck | Broker | 3 |
+| 225 | NtAccessCheckByType | Broker | 11 |
+| 226 | NtAccessCheckByTypeResultList | Broker | 11 |
+| 227 | NtCompareTokens | Broker | 3 |
+| 228 | NtImpersonateAnonymousToken | Broker | 1 |
+| 229 | NtCreateDirectoryObjectEx | Broker | 5 |
+| 230 | NtCreateSymbolicLinkObject | Broker | 4 |
+| 231 | NtMakeTemporaryObject | Broker | 1 |
+| 232 | NtMakePermanentObject | Broker | 1 |
+| 233 | NtSetInformationSymbolicLink | Broker | 4 |
+| 234 | NtCreatePrivateNamespace | Broker | 4 |
+| 235 | NtOpenPrivateNamespace | Broker | 4 |
+| 236 | NtDeletePrivateNamespace | Broker | 1 |
+| 237 | NtCompareObjects | Broker | 2 |
+| 238 | NtSuspendProcess | Broker | 1 |
+| 239 | NtResumeProcess | Broker | 1 |
+| 240 | NtCreateProcessStateChange | Broker | 5 |
+| 241 | NtChangeProcessState | Broker | 6 |
+| 242 | NtCreateThreadStateChange | Broker | 5 |
+| 243 | NtChangeThreadState | Broker | 6 |
+| 244 | NtQueryEaFile | Broker | 9 |
+| 245 | NtSetEaFile | Broker | 4 |
+| 246 | NtCreateMailslotFile | Broker | 8 |
+| 247 | NtAllocateReserveObject | Broker | 3 |
+| 248 | NtExtendSection | Broker | 2 |
+| 249 | NtOpenSession | Broker | 3 |
+| 250 | NtNotifyChangeSession | Broker | 8 |
+| 251 | NtAcquireProcessActivityReference | Broker | 3 |
+| 260 | NtCreateDebugObject | Broker | 4 |
+| 261 | NtDebugActiveProcess | Broker | 2 |
+| 262 | NtDebugContinue | Broker | 3 |
+| 263 | NtRemoveProcessDebug | Broker | 2 |
+| 264 | NtSetInformationDebugObject | Broker | 5 |
+| 265 | NtWaitForDebugEvent | Broker | 4 |
+| 266 | MinwineDebugReport | Local | 3 |
+| 280 | NtSetVolumeInformationFile | Broker | 5 |
+| 281 | MinwineDosDevices | Broker | 6 |

@@ -187,6 +187,46 @@ fn blocking_connect_refused_and_wrong_family() {
 }
 
 #[test]
+fn a_refused_socket_connects_elsewhere() {
+    let mut t = T::new("sock-refused-again");
+    let (_l, port) = listener(&mut t);
+    let refusing = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    let c = create(&mut t, family::V4, kind::STREAM, proto::TCP);
+    let mut connect = |port| call(&mut t, c, op::CONNECT, &Addr::v4([127, 0, 0, 1], port).encode(), 0).0;
+    assert_eq!(connect(refusing), wsa(10061));
+    assert_eq!(connect(refusing), wsa(10061));
+    assert_eq!(connect(port), NtStatus::SUCCESS);
+    assert_eq!(name(&mut t, c, 1).port, port);
+}
+
+/// A non-blocking socket sees each refusal, does not wait in any connect, and
+/// connects at last.
+#[test]
+fn a_nonblocking_socket_is_refused_twice_and_connects() {
+    let mut t = T::new("sock-refused-nonblocking");
+    let (_l, port) = listener(&mut t);
+    let refusing = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    let c = create(&mut t, family::V4, kind::STREAM, proto::TCP);
+    assert_eq!(ioctl(&mut t, c, ns::ioctl::NONBLOCK, 1).0, NtStatus::SUCCESS);
+    let to = |port| Addr::v4([127, 0, 0, 1], port).encode();
+    for _ in 0..2 {
+        let s = call(&mut t, c, op::CONNECT, &to(refusing), 0).0;
+        // The host may know the refusal before the call returns.
+        if s == wsa(10035) {
+            let (_, r) = poll(&mut t, &[(c, ready::WRITE)], 5_000_000);
+            assert_ne!(r[0] & ready::CONNECT_FAILED, 0, "{:#x}", r[0]);
+            assert_eq!(get_int(&mut t, c, opt::ERROR), (NtStatus::SUCCESS, 10061));
+        } else {
+            assert_eq!(s, wsa(10061));
+        }
+    }
+    let s = call(&mut t, c, op::CONNECT, &to(port), 0).0;
+    assert!(s == wsa(10035) || s == NtStatus::SUCCESS, "{s:?}");
+    assert_eq!(poll(&mut t, &[(c, ready::WRITE)], 5_000_000).1, vec![ready::WRITE]);
+    assert_eq!(name(&mut t, c, 1).port, port);
+}
+
+#[test]
 fn udp_send_recvfrom_and_poll() {
     let mut t = T::new("sock-udp");
     let a = create(&mut t, family::V4, kind::DGRAM, proto::UDP);

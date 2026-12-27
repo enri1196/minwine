@@ -1,0 +1,555 @@
+"" base 0: 0 end 0 errno 0 0 end 0 errno 0
+    0 end 0 errno 0 0 end 0 errno 0
+"" base 10: 0 end 0 errno 0 0 end 0 errno 0
+    0 end 0 errno 0 0 end 0 errno 0
+"" base 16: 0 end 0 errno 0 0 end 0 errno 0
+    0 end 0 errno 0 0 end 0 errno 0
+" " base 0: 0 end 0 errno 0 0 end 0 errno 0
+    0 end 0 errno 0 0 end 0 errno 0
+" " base 10: 0 end 0 errno 0 0 end 0 errno 0
+    0 end 0 errno 0 0 end 0 errno 0
+" " base 16: 0 end 0 errno 0 0 end 0 errno 0
+    0 end 0 errno 0 0 end 0 errno 0
+"+" base 0: 0 end 0 errno 0 0 end 0 errno 0
+    0 end 0 errno 0 0 end 0 errno 0
+"+" base 10: 0 end 0 errno 0 0 end 0 errno 0
+    0 end 0 errno 0 0 end 0 errno 0
+"+" base 16: 0 end 0 errno 0 0 end 0 errno 0
+    0 end 0 errno 0 0 end 0 errno 0
+"-" base 0: 0 end 0 errno 0 0 end 0 errno 0
+    0 end 0 errno 0 0 end 0 errno 0
+"-" base 10: 0 end 0 errno 0 0 end 0 errno 0
+    0 end 0 errno 0 0 end 0 errno 0
+"-" base 16: 0 end 0 errno 0 0 end 0 errno 0
+    0 end 0 errno 0 0 end 0 errno 0
+"x" base 0: 0 end 0 errno 0 0 end 0 errno 0
+    0 end 0 errno 0 0 end 0 errno 0
+"x" base 10: 0 end 0 errno 0 0 end 0 errno 0
+    0 end 0 errno 0 0 end 0 errno 0
+"x" base 16: 0 end 0 errno 0 0 end 0 errno 0
+    0 end 0 errno 0 0 end 0 errno 0
+"0" base 0: 0 end 1 errno 0 0 end 1 errno 0
+    0 end 1 errno 0 0 end 1 errno 0
+"0" base 10: 0 end 1 errno 0 0 end 1 errno 0
+    0 end 1 errno 0 0 end 1 errno 0
+"0" base 16: 0 end 1 errno 0 0 end 1 errno 0
+    0 end 1 errno 0 0 end 1 errno 0
+"7" base 0: 7 end 1 errno 0 7 end 1 errno 0
+    7 end 1 errno 0 7 end 1 errno 0
+"7" base 10: 7 end 1 errno 0 7 end 1 errno 0
+    7 end 1 errno 0 7 end 1 errno 0
+"7" base 16: 7 end 1 errno 0 7 end 1 errno 0
+    7 end 1 errno 0 7 end 1 errno 0
+"+7" base 0: 7 end 2 errno 0 7 end 2 errno 0
+    7 end 2 errno 0 7 end 2 errno 0
+"+7" base 10: 7 end 2 errno 0 7 end 2 errno 0
+    7 end 2 errno 0 7 end 2 errno 0
+"+7" base 16: 7 end 2 errno 0 7 end 2 errno 0
+    7 end 2 errno 0 7 end 2 errno 0
+"-7" base 0: -7 end 2 errno 0 4294967289 end 2 errno 0
+    -7 end 2 errno 0 18446744073709551609 end 2 errno 0
+"-7" base 10: -7 end 2 errno 0 4294967289 end 2 errno 0
+    -7 end 2 errno 0 18446744073709551609 end 2 errno 0
+"-7" base 16: -7 end 2 errno 0 4294967289 end 2 errno 0
+    -7 end 2 errno 0 18446744073709551609 end 2 errno 0
+" 7" base 0: 7 end 2 errno 0 7 end 2 errno 0
+    7 end 2 errno 0 7 end 2 errno 0
+" 7" base 10: 7 end 2 errno 0 7 end 2 errno 0
+    7 end 2 errno 0 7 end 2 errno 0
+" 7" base 16: 7 end 2 errno 0 7 end 2 errno 0
+    7 end 2 errno 0 7 end 2 errno 0
+"\x9\xa\xb\xc\xd 7" base 0: 7 end 7 errno 0 7 end 7 errno 0
+    7 end 7 errno 0 7 end 7 errno 0
+"\x9\xa\xb\xc\xd 7" base 10: 7 end 7 errno 0 7 end 7 errno 0
+    7 end 7 errno 0 7 end 7 errno 0
+"\x9\xa\xb\xc\xd 7" base 16: 7 end 7 errno 0 7 end 7 errno 0
+    7 end 7 errno 0 7 end 7 errno 0
+"7 " base 0: 7 end 1 errno 0 7 end 1 errno 0
+    7 end 1 errno 0 7 end 1 errno 0
+"7 " base 10: 7 end 1 errno 0 7 end 1 errno 0
+    7 end 1 errno 0 7 end 1 errno 0
+"7 " base 16: 7 end 1 errno 0 7 end 1 errno 0
+    7 end 1 errno 0 7 end 1 errno 0
+"7x" base 0: 7 end 1 errno 0 7 end 1 errno 0
+    7 end 1 errno 0 7 end 1 errno 0
+"7x" base 10: 7 end 1 errno 0 7 end 1 errno 0
+    7 end 1 errno 0 7 end 1 errno 0
+"7x" base 16: 7 end 1 errno 0 7 end 1 errno 0
+    7 end 1 errno 0 7 end 1 errno 0
+"--7" base 0: 0 end 0 errno 0 0 end 0 errno 0
+    0 end 0 errno 0 0 end 0 errno 0
+"--7" base 10: 0 end 0 errno 0 0 end 0 errno 0
+    0 end 0 errno 0 0 end 0 errno 0
+"--7" base 16: 0 end 0 errno 0 0 end 0 errno 0
+    0 end 0 errno 0 0 end 0 errno 0
+"+-7" base 0: 0 end 0 errno 0 0 end 0 errno 0
+    0 end 0 errno 0 0 end 0 errno 0
+"+-7" base 10: 0 end 0 errno 0 0 end 0 errno 0
+    0 end 0 errno 0 0 end 0 errno 0
+"+-7" base 16: 0 end 0 errno 0 0 end 0 errno 0
+    0 end 0 errno 0 0 end 0 errno 0
+"- 7" base 0: 0 end 0 errno 0 0 end 0 errno 0
+    0 end 0 errno 0 0 end 0 errno 0
+"- 7" base 10: 0 end 0 errno 0 0 end 0 errno 0
+    0 end 0 errno 0 0 end 0 errno 0
+"- 7" base 16: 0 end 0 errno 0 0 end 0 errno 0
+    0 end 0 errno 0 0 end 0 errno 0
+"\x87" base 0: 0 end 0 errno 0 0 end 0 errno 0
+    0 end 0 errno 0 0 end 0 errno 0
+"\x87" base 10: 0 end 0 errno 0 0 end 0 errno 0
+    0 end 0 errno 0 0 end 0 errno 0
+"\x87" base 16: 0 end 0 errno 0 0 end 0 errno 0
+    0 end 0 errno 0 0 end 0 errno 0
+"0x7" base 0: 7 end 3 errno 0 7 end 3 errno 0
+    7 end 3 errno 0 7 end 3 errno 0
+"0x7" base 10: 0 end 1 errno 0 0 end 1 errno 0
+    0 end 1 errno 0 0 end 1 errno 0
+"0x7" base 16: 7 end 3 errno 0 7 end 3 errno 0
+    7 end 3 errno 0 7 end 3 errno 0
+"-0X7f" base 0: -127 end 5 errno 0 4294967169 end 5 errno 0
+    -127 end 5 errno 0 18446744073709551489 end 5 errno 0
+"-0X7f" base 10: 0 end 2 errno 0 0 end 2 errno 0
+    0 end 2 errno 0 0 end 2 errno 0
+"-0X7f" base 16: -127 end 5 errno 0 4294967169 end 5 errno 0
+    -127 end 5 errno 0 18446744073709551489 end 5 errno 0
+"00x7" base 0: 0 end 2 errno 0 0 end 2 errno 0
+    0 end 2 errno 0 0 end 2 errno 0
+"00x7" base 10: 0 end 2 errno 0 0 end 2 errno 0
+    0 end 2 errno 0 0 end 2 errno 0
+"00x7" base 16: 0 end 2 errno 0 0 end 2 errno 0
+    0 end 2 errno 0 0 end 2 errno 0
+"08" base 0: 0 end 1 errno 0 0 end 1 errno 0
+    0 end 1 errno 0 0 end 1 errno 0
+"08" base 10: 8 end 2 errno 0 8 end 2 errno 0
+    8 end 2 errno 0 8 end 2 errno 0
+"08" base 16: 8 end 2 errno 0 8 end 2 errno 0
+    8 end 2 errno 0 8 end 2 errno 0
+"010" base 0: 8 end 3 errno 0 8 end 3 errno 0
+    8 end 3 errno 0 8 end 3 errno 0
+"010" base 10: 10 end 3 errno 0 10 end 3 errno 0
+    10 end 3 errno 0 10 end 3 errno 0
+"010" base 16: 16 end 3 errno 0 16 end 3 errno 0
+    16 end 3 errno 0 16 end 3 errno 0
+"-010" base 0: -8 end 4 errno 0 4294967288 end 4 errno 0
+    -8 end 4 errno 0 18446744073709551608 end 4 errno 0
+"-010" base 10: -10 end 4 errno 0 4294967286 end 4 errno 0
+    -10 end 4 errno 0 18446744073709551606 end 4 errno 0
+"-010" base 16: -16 end 4 errno 0 4294967280 end 4 errno 0
+    -16 end 4 errno 0 18446744073709551600 end 4 errno 0
+"0b11" base 0: 0 end 1 errno 0 0 end 1 errno 0
+    0 end 1 errno 0 0 end 1 errno 0
+"0b11" base 10: 0 end 1 errno 0 0 end 1 errno 0
+    0 end 1 errno 0 0 end 1 errno 0
+"0b11" base 16: 2833 end 4 errno 0 2833 end 4 errno 0
+    2833 end 4 errno 0 2833 end 4 errno 0
+"1.5" base 0: 1 end 1 errno 0 1 end 1 errno 0
+    1 end 1 errno 0 1 end 1 errno 0
+"1.5" base 10: 1 end 1 errno 0 1 end 1 errno 0
+    1 end 1 errno 0 1 end 1 errno 0
+"1.5" base 16: 1 end 1 errno 0 1 end 1 errno 0
+    1 end 1 errno 0 1 end 1 errno 0
+"1e2" base 0: 1 end 1 errno 0 1 end 1 errno 0
+    1 end 1 errno 0 1 end 1 errno 0
+"1e2" base 10: 1 end 1 errno 0 1 end 1 errno 0
+    1 end 1 errno 0 1 end 1 errno 0
+"1e2" base 16: 482 end 3 errno 0 482 end 3 errno 0
+    482 end 3 errno 0 482 end 3 errno 0
+"1_000" base 0: 1 end 1 errno 0 1 end 1 errno 0
+    1 end 1 errno 0 1 end 1 errno 0
+"1_000" base 10: 1 end 1 errno 0 1 end 1 errno 0
+    1 end 1 errno 0 1 end 1 errno 0
+"1_000" base 16: 1 end 1 errno 0 1 end 1 errno 0
+    1 end 1 errno 0 1 end 1 errno 0
+"0000000000000000000000000000000000000012" base 0: 10 end 40 errno 0 10 end 40 errno 0
+    10 end 40 errno 0 10 end 40 errno 0
+"0000000000000000000000000000000000000012" base 10: 12 end 40 errno 0 12 end 40 errno 0
+    12 end 40 errno 0 12 end 40 errno 0
+"0000000000000000000000000000000000000012" base 16: 18 end 40 errno 0 18 end 40 errno 0
+    18 end 40 errno 0 18 end 40 errno 0
+"2147483647" base 10: 2147483647 end 10 errno 0 2147483647 end 10 errno 0
+    2147483647 end 10 errno 0 2147483647 end 10 errno 0
+"2147483648" base 10: 2147483647 end 10 errno 34 2147483648 end 10 errno 0
+    2147483648 end 10 errno 0 2147483648 end 10 errno 0
+"-2147483648" base 10: -2147483648 end 11 errno 0 2147483648 end 11 errno 0
+    -2147483648 end 11 errno 0 18446744071562067968 end 11 errno 0
+"-2147483649" base 10: -2147483648 end 11 errno 34 2147483647 end 11 errno 0
+    -2147483649 end 11 errno 0 18446744071562067967 end 11 errno 0
+"4294967295" base 10: 2147483647 end 10 errno 34 4294967295 end 10 errno 0
+    4294967295 end 10 errno 0 4294967295 end 10 errno 0
+"4294967296" base 10: 2147483647 end 10 errno 34 4294967295 end 10 errno 34
+    4294967296 end 10 errno 0 4294967296 end 10 errno 0
+"-4294967295" base 10: -2147483648 end 11 errno 34 1 end 11 errno 0
+    -4294967295 end 11 errno 0 18446744069414584321 end 11 errno 0
+"9223372036854775807" base 10: 2147483647 end 19 errno 34 4294967295 end 19 errno 34
+    9223372036854775807 end 19 errno 0 9223372036854775807 end 19 errno 0
+"9223372036854775808" base 10: 2147483647 end 19 errno 34 4294967295 end 19 errno 34
+    9223372036854775807 end 19 errno 34 9223372036854775808 end 19 errno 0
+"18446744073709551615" base 10: 2147483647 end 20 errno 34 4294967295 end 20 errno 34
+    9223372036854775807 end 20 errno 34 18446744073709551615 end 20 errno 0
+"18446744073709551616" base 10: 2147483647 end 20 errno 34 4294967295 end 20 errno 34
+    9223372036854775807 end 20 errno 34 18446744073709551615 end 20 errno 34
+"99999999999999999999999999999999z" base 10: 2147483647 end 32 errno 34 4294967295 end 32 errno 34
+    9223372036854775807 end 32 errno 34 18446744073709551615 end 32 errno 34
+"0x7fffffff" base 0: 2147483647 end 10 errno 0 2147483647 end 10 errno 0
+    2147483647 end 10 errno 0 2147483647 end 10 errno 0
+"0x80000000" base 0: 2147483647 end 10 errno 34 2147483648 end 10 errno 0
+    2147483648 end 10 errno 0 2147483648 end 10 errno 0
+"0xffffffff" base 0: 2147483647 end 10 errno 34 4294967295 end 10 errno 0
+    4294967295 end 10 errno 0 4294967295 end 10 errno 0
+"0x100000000" base 0: 2147483647 end 11 errno 34 4294967295 end 11 errno 34
+    4294967296 end 11 errno 0 4294967296 end 11 errno 0
+"0x7fffffffffffffff" base 0: 2147483647 end 18 errno 34 4294967295 end 18 errno 34
+    9223372036854775807 end 18 errno 0 9223372036854775807 end 18 errno 0
+"0x8000000000000000" base 0: 2147483647 end 18 errno 34 4294967295 end 18 errno 34
+    9223372036854775807 end 18 errno 34 9223372036854775808 end 18 errno 0
+"0xffffffffffffffff" base 0: 2147483647 end 18 errno 34 4294967295 end 18 errno 34
+    9223372036854775807 end 18 errno 34 18446744073709551615 end 18 errno 0
+"037777777777" base 0: 2147483647 end 12 errno 34 4294967295 end 12 errno 0
+    4294967295 end 12 errno 0 4294967295 end 12 errno 0
+"040000000000" base 0: 2147483647 end 12 errno 34 4294967295 end 12 errno 34
+    4294967296 end 12 errno 0 4294967296 end 12 errno 0
+"1777777777777777777777" base 8: 2147483647 end 22 errno 34 4294967295 end 22 errno 34
+    9223372036854775807 end 22 errno 34 18446744073709551615 end 22 errno 0
+"112" base 2: 3 end 2 errno 0 3 end 2 errno 0
+    3 end 2 errno 0 3 end 2 errno 0
+"112" base 2: 3 end 2 errno 0 3 end 2 errno 0
+    3 end 2 errno 0 3 end 2 errno 0
+"223" base 3: 8 end 2 errno 0 8 end 2 errno 0
+    8 end 2 errno 0 8 end 2 errno 0
+"223" base 3: 8 end 2 errno 0 8 end 2 errno 0
+    8 end 2 errno 0 8 end 2 errno 0
+"334" base 4: 15 end 2 errno 0 15 end 2 errno 0
+    15 end 2 errno 0 15 end 2 errno 0
+"334" base 4: 15 end 2 errno 0 15 end 2 errno 0
+    15 end 2 errno 0 15 end 2 errno 0
+"445" base 5: 24 end 2 errno 0 24 end 2 errno 0
+    24 end 2 errno 0 24 end 2 errno 0
+"445" base 5: 24 end 2 errno 0 24 end 2 errno 0
+    24 end 2 errno 0 24 end 2 errno 0
+"556" base 6: 35 end 2 errno 0 35 end 2 errno 0
+    35 end 2 errno 0 35 end 2 errno 0
+"556" base 6: 35 end 2 errno 0 35 end 2 errno 0
+    35 end 2 errno 0 35 end 2 errno 0
+"667" base 7: 48 end 2 errno 0 48 end 2 errno 0
+    48 end 2 errno 0 48 end 2 errno 0
+"667" base 7: 48 end 2 errno 0 48 end 2 errno 0
+    48 end 2 errno 0 48 end 2 errno 0
+"778" base 8: 63 end 2 errno 0 63 end 2 errno 0
+    63 end 2 errno 0 63 end 2 errno 0
+"778" base 8: 63 end 2 errno 0 63 end 2 errno 0
+    63 end 2 errno 0 63 end 2 errno 0
+"889" base 9: 80 end 2 errno 0 80 end 2 errno 0
+    80 end 2 errno 0 80 end 2 errno 0
+"889" base 9: 80 end 2 errno 0 80 end 2 errno 0
+    80 end 2 errno 0 80 end 2 errno 0
+"99a" base 10: 99 end 2 errno 0 99 end 2 errno 0
+    99 end 2 errno 0 99 end 2 errno 0
+"99A" base 10: 99 end 2 errno 0 99 end 2 errno 0
+    99 end 2 errno 0 99 end 2 errno 0
+"aab" base 11: 120 end 2 errno 0 120 end 2 errno 0
+    120 end 2 errno 0 120 end 2 errno 0
+"AAB" base 11: 120 end 2 errno 0 120 end 2 errno 0
+    120 end 2 errno 0 120 end 2 errno 0
+"bbc" base 12: 143 end 2 errno 0 143 end 2 errno 0
+    143 end 2 errno 0 143 end 2 errno 0
+"BBC" base 12: 143 end 2 errno 0 143 end 2 errno 0
+    143 end 2 errno 0 143 end 2 errno 0
+"ccd" base 13: 168 end 2 errno 0 168 end 2 errno 0
+    168 end 2 errno 0 168 end 2 errno 0
+"CCD" base 13: 168 end 2 errno 0 168 end 2 errno 0
+    168 end 2 errno 0 168 end 2 errno 0
+"dde" base 14: 195 end 2 errno 0 195 end 2 errno 0
+    195 end 2 errno 0 195 end 2 errno 0
+"DDE" base 14: 195 end 2 errno 0 195 end 2 errno 0
+    195 end 2 errno 0 195 end 2 errno 0
+"eef" base 15: 224 end 2 errno 0 224 end 2 errno 0
+    224 end 2 errno 0 224 end 2 errno 0
+"EEF" base 15: 224 end 2 errno 0 224 end 2 errno 0
+    224 end 2 errno 0 224 end 2 errno 0
+"ffg" base 16: 255 end 2 errno 0 255 end 2 errno 0
+    255 end 2 errno 0 255 end 2 errno 0
+"FFG" base 16: 255 end 2 errno 0 255 end 2 errno 0
+    255 end 2 errno 0 255 end 2 errno 0
+"ggh" base 17: 288 end 2 errno 0 288 end 2 errno 0
+    288 end 2 errno 0 288 end 2 errno 0
+"GGH" base 17: 288 end 2 errno 0 288 end 2 errno 0
+    288 end 2 errno 0 288 end 2 errno 0
+"hhi" base 18: 323 end 2 errno 0 323 end 2 errno 0
+    323 end 2 errno 0 323 end 2 errno 0
+"HHI" base 18: 323 end 2 errno 0 323 end 2 errno 0
+    323 end 2 errno 0 323 end 2 errno 0
+"iij" base 19: 360 end 2 errno 0 360 end 2 errno 0
+    360 end 2 errno 0 360 end 2 errno 0
+"IIJ" base 19: 360 end 2 errno 0 360 end 2 errno 0
+    360 end 2 errno 0 360 end 2 errno 0
+"jjk" base 20: 399 end 2 errno 0 399 end 2 errno 0
+    399 end 2 errno 0 399 end 2 errno 0
+"JJK" base 20: 399 end 2 errno 0 399 end 2 errno 0
+    399 end 2 errno 0 399 end 2 errno 0
+"kkl" base 21: 440 end 2 errno 0 440 end 2 errno 0
+    440 end 2 errno 0 440 end 2 errno 0
+"KKL" base 21: 440 end 2 errno 0 440 end 2 errno 0
+    440 end 2 errno 0 440 end 2 errno 0
+"llm" base 22: 483 end 2 errno 0 483 end 2 errno 0
+    483 end 2 errno 0 483 end 2 errno 0
+"LLM" base 22: 483 end 2 errno 0 483 end 2 errno 0
+    483 end 2 errno 0 483 end 2 errno 0
+"mmn" base 23: 528 end 2 errno 0 528 end 2 errno 0
+    528 end 2 errno 0 528 end 2 errno 0
+"MMN" base 23: 528 end 2 errno 0 528 end 2 errno 0
+    528 end 2 errno 0 528 end 2 errno 0
+"nno" base 24: 575 end 2 errno 0 575 end 2 errno 0
+    575 end 2 errno 0 575 end 2 errno 0
+"NNO" base 24: 575 end 2 errno 0 575 end 2 errno 0
+    575 end 2 errno 0 575 end 2 errno 0
+"oop" base 25: 624 end 2 errno 0 624 end 2 errno 0
+    624 end 2 errno 0 624 end 2 errno 0
+"OOP" base 25: 624 end 2 errno 0 624 end 2 errno 0
+    624 end 2 errno 0 624 end 2 errno 0
+"ppq" base 26: 675 end 2 errno 0 675 end 2 errno 0
+    675 end 2 errno 0 675 end 2 errno 0
+"PPQ" base 26: 675 end 2 errno 0 675 end 2 errno 0
+    675 end 2 errno 0 675 end 2 errno 0
+"qqr" base 27: 728 end 2 errno 0 728 end 2 errno 0
+    728 end 2 errno 0 728 end 2 errno 0
+"QQR" base 27: 728 end 2 errno 0 728 end 2 errno 0
+    728 end 2 errno 0 728 end 2 errno 0
+"rrs" base 28: 783 end 2 errno 0 783 end 2 errno 0
+    783 end 2 errno 0 783 end 2 errno 0
+"RRS" base 28: 783 end 2 errno 0 783 end 2 errno 0
+    783 end 2 errno 0 783 end 2 errno 0
+"sst" base 29: 840 end 2 errno 0 840 end 2 errno 0
+    840 end 2 errno 0 840 end 2 errno 0
+"SST" base 29: 840 end 2 errno 0 840 end 2 errno 0
+    840 end 2 errno 0 840 end 2 errno 0
+"ttu" base 30: 899 end 2 errno 0 899 end 2 errno 0
+    899 end 2 errno 0 899 end 2 errno 0
+"TTU" base 30: 899 end 2 errno 0 899 end 2 errno 0
+    899 end 2 errno 0 899 end 2 errno 0
+"uuv" base 31: 960 end 2 errno 0 960 end 2 errno 0
+    960 end 2 errno 0 960 end 2 errno 0
+"UUV" base 31: 960 end 2 errno 0 960 end 2 errno 0
+    960 end 2 errno 0 960 end 2 errno 0
+"vvw" base 32: 1023 end 2 errno 0 1023 end 2 errno 0
+    1023 end 2 errno 0 1023 end 2 errno 0
+"VVW" base 32: 1023 end 2 errno 0 1023 end 2 errno 0
+    1023 end 2 errno 0 1023 end 2 errno 0
+"wwx" base 33: 1088 end 2 errno 0 1088 end 2 errno 0
+    1088 end 2 errno 0 1088 end 2 errno 0
+"WWX" base 33: 1088 end 2 errno 0 1088 end 2 errno 0
+    1088 end 2 errno 0 1088 end 2 errno 0
+"xxy" base 34: 1155 end 2 errno 0 1155 end 2 errno 0
+    1155 end 2 errno 0 1155 end 2 errno 0
+"XXY" base 34: 1155 end 2 errno 0 1155 end 2 errno 0
+    1155 end 2 errno 0 1155 end 2 errno 0
+"yyz" base 35: 1224 end 2 errno 0 1224 end 2 errno 0
+    1224 end 2 errno 0 1224 end 2 errno 0
+"YYZ" base 35: 1224 end 2 errno 0 1224 end 2 errno 0
+    1224 end 2 errno 0 1224 end 2 errno 0
+"zz0" base 36: 46620 end 3 errno 0 46620 end 3 errno 0
+    46620 end 3 errno 0 46620 end 3 errno 0
+"ZZ0" base 36: 46620 end 3 errno 0 46620 end 3 errno 0
+    46620 end 3 errno 0 46620 end 3 errno 0
+9223372036854775807: 9223372036854775807 9223372036854775807
+-9223372036854775808: -9223372036854775808 -9223372036854775808
+"" atoi 0 other 0 _atoi64 0 other 0
+"x" atoi 0 other 0 _atoi64 0 other 0
+"0" atoi 0 other 0 _atoi64 0 other 0
+"42" atoi 42 other 0 _atoi64 42 other 0
+"+42" atoi 42 other 0 _atoi64 42 other 0
+"-42" atoi -42 other 0 _atoi64 -42 other 0
+" \x9\xa42abc" atoi 42 other 0 _atoi64 42 other 0
+"- 42" atoi 0 other 0 _atoi64 0 other 0
+"0x10" atoi 0 other 0 _atoi64 0 other 0
+"010" atoi 10 other 0 _atoi64 10 other 0
+"2147483647" atoi 2147483647 other 0 _atoi64 2147483647 other 0
+"-2147483648" atoi -2147483648 other 0 _atoi64 -2147483648 other 0
+"" 0000000000000000 end 0 errno 0 other 0
+    _atodbl 0 as strtod 1, _atoflt_l 0 00000000, _atoldbl 0 \00\00\00\00\00\00\00\00\00\00 others 0
+"+" 0000000000000000 end 0 errno 0 other 0
+    _atodbl 0 as strtod 1, _atoflt_l 0 00000000, _atoldbl 0 \00\00\00\00\00\00\00\00\00\00 others 0
+"." 0000000000000000 end 0 errno 0 other 0
+    _atodbl 0 as strtod 1, _atoflt_l 0 00000000, _atoldbl 0 \00\00\00\00\00\00\00\00\00\00 others 0
+"e5" 0000000000000000 end 0 errno 0 other 0
+    _atodbl 0 as strtod 1, _atoflt_l 0 00000000, _atoldbl 0 \00\00\00\00\00\00\00\00\00\00 others 0
+"-." 0000000000000000 end 0 errno 0 other 0
+    _atodbl 0 as strtod 0, _atoflt_l 0 80000000, _atoldbl 0 \00\00\00\00\00\00\00\00\00\80 others 0
+".e5" 0000000000000000 end 0 errno 0 other 0
+    _atodbl 0 as strtod 1, _atoflt_l 0 00000000, _atoldbl 0 \00\00\00\00\00\00\00\00\00\00 others 0
+"0" 0000000000000000 end 1 errno 0 other 0
+    _atodbl 0 as strtod 1, _atoflt_l 0 00000000, _atoldbl 0 \00\00\00\00\00\00\00\00\00\00 others 0
+"-0" 8000000000000000 end 2 errno 0 other 0
+    _atodbl 0 as strtod 1, _atoflt_l 0 80000000, _atoldbl 0 \00\00\00\00\00\00\00\00\00\80 others 0
+"1" 3ff0000000000000 end 1 errno 0 other 0
+    _atodbl 0 as strtod 1, _atoflt_l 0 3f800000, _atoldbl 0 \00\00\00\00\00\00\00\80\ff? others 0
+"+1" 3ff0000000000000 end 2 errno 0 other 0
+    _atodbl 0 as strtod 1, _atoflt_l 0 3f800000, _atoldbl 0 \00\00\00\00\00\00\00\80\ff? others 0
+"-1" bff0000000000000 end 2 errno 0 other 0
+    _atodbl 0 as strtod 1, _atoflt_l 0 bf800000, _atoldbl 0 \00\00\00\00\00\00\00\80\ff\bf others 0
+"1." 3ff0000000000000 end 2 errno 0 other 0
+    _atodbl 0 as strtod 1, _atoflt_l 0 3f800000, _atoldbl 0 \00\00\00\00\00\00\00\80\ff? others 0
+".5" 3fe0000000000000 end 2 errno 0 other 0
+    _atodbl 0 as strtod 1, _atoflt_l 0 3f000000, _atoldbl 0 \00\00\00\00\00\00\00\80\fe? others 0
+"-.5" bfe0000000000000 end 3 errno 0 other 0
+    _atodbl 0 as strtod 1, _atoflt_l 0 bf000000, _atoldbl 0 \00\00\00\00\00\00\00\80\fe\bf others 0
+"1.5" 3ff8000000000000 end 3 errno 0 other 0
+    _atodbl 0 as strtod 1, _atoflt_l 0 3fc00000, _atoldbl 0 \00\00\00\00\00\00\00\c0\ff? others 0
+"  \x91.5" 3ff8000000000000 end 6 errno 0 other 0
+    _atodbl 0 as strtod 1, _atoflt_l 0 3fc00000, _atoldbl 0 \00\00\00\00\00\00\00\c0\ff? others 0
+"1.5 " 3ff8000000000000 end 3 errno 0 other 0
+    _atodbl 0 as strtod 1, _atoflt_l 0 3fc00000, _atoldbl 0 \00\00\00\00\00\00\00\c0\ff? others 0
+"- 1" 0000000000000000 end 0 errno 0 other 0
+    _atodbl 0 as strtod 0, _atoflt_l 0 80000000, _atoldbl 0 \00\00\00\00\00\00\00\00\00\80 others 0
+"--1" 0000000000000000 end 0 errno 0 other 0
+    _atodbl 0 as strtod 0, _atoflt_l 0 80000000, _atoldbl 0 \00\00\00\00\00\00\00\00\00\80 others 0
+"1e2" 4059000000000000 end 3 errno 0 other 0
+    _atodbl 0 as strtod 1, _atoflt_l 0 42c80000, _atoldbl 0 \00\00\00\00\00\00\00\c8\05@ others 0
+"1E2" 4059000000000000 end 3 errno 0 other 0
+    _atodbl 0 as strtod 1, _atoflt_l 0 42c80000, _atoldbl 0 \00\00\00\00\00\00\00\c8\05@ others 0
+"1e+2" 4059000000000000 end 4 errno 0 other 0
+    _atodbl 0 as strtod 1, _atoflt_l 0 42c80000, _atoldbl 0 \00\00\00\00\00\00\00\c8\05@ others 0
+"1e-2" 3f847ae147ae147b end 4 errno 0 other 0
+    _atodbl 0 as strtod 1, _atoflt_l 0 3c23d70a, _atoldbl 0 \0a\d7\a3p=\0a\d7\a3\f8? others 0
+"1.e2" 4059000000000000 end 4 errno 0 other 0
+    _atodbl 0 as strtod 1, _atoflt_l 0 42c80000, _atoldbl 0 \00\00\00\00\00\00\00\c8\05@ others 0
+".5e1" 4014000000000000 end 4 errno 0 other 0
+    _atodbl 0 as strtod 1, _atoflt_l 0 40a00000, _atoldbl 0 \00\00\00\00\00\00\00\a0\01@ others 0
+"1e" 3ff0000000000000 end 1 errno 0 other 0
+    _atodbl 0 as strtod 1, _atoflt_l 0 3f800000, _atoldbl 0 \00\00\00\00\00\00\00\80\ff? others 0
+"1e+" 3ff0000000000000 end 1 errno 0 other 0
+    _atodbl 0 as strtod 1, _atoflt_l 0 3f800000, _atoldbl 0 \00\00\00\00\00\00\00\80\ff? others 0
+"1e-" 3ff0000000000000 end 1 errno 0 other 0
+    _atodbl 0 as strtod 1, _atoflt_l 0 3f800000, _atoldbl 0 \00\00\00\00\00\00\00\80\ff? others 0
+"1ex" 3ff0000000000000 end 1 errno 0 other 0
+    _atodbl 0 as strtod 1, _atoflt_l 0 3f800000, _atoldbl 0 \00\00\00\00\00\00\00\80\ff? others 0
+"1.5.5" 3ff8000000000000 end 3 errno 0 other 0
+    _atodbl 0 as strtod 1, _atoflt_l 0 3fc00000, _atoldbl 0 \00\00\00\00\00\00\00\c0\ff? others 0
+"1,5" 3ff0000000000000 end 1 errno 0 other 0
+    _atodbl 0 as strtod 1, _atoflt_l 0 3f800000, _atoldbl 0 \00\00\00\00\00\00\00\80\ff? others 0
+"1f" 3ff0000000000000 end 1 errno 0 other 0
+    _atodbl 0 as strtod 1, _atoflt_l 0 3f800000, _atoldbl 0 \00\00\00\00\00\00\00\80\ff? others 0
+"1e2.5" 4059000000000000 end 3 errno 0 other 0
+    _atodbl 0 as strtod 1, _atoflt_l 0 42c80000, _atoldbl 0 \00\00\00\00\00\00\00\c8\05@ others 0
+"0001.500" 3ff8000000000000 end 8 errno 0 other 0
+    _atodbl 0 as strtod 1, _atoflt_l 0 3fc00000, _atoldbl 0 \00\00\00\00\00\00\00\c0\ff? others 0
+"0e999" 0000000000000000 end 5 errno 0 other 0
+    _atodbl 0 as strtod 1, _atoflt_l 0 00000000, _atoldbl 0 \00\00\00\00\00\00\00\00\00\00 others 0
+"9007199254740992" 4340000000000000 end 16 errno 0 other 0
+    _atodbl 0 as strtod 1, _atoflt_l 0 5a000000, _atoldbl 0 \00\00\00\00\00\00\00\804@ others 0
+"9007199254740993" 4340000000000000 end 16 errno 0 other 0
+    _atodbl 0 as strtod 1, _atoflt_l 0 5a000000, _atoldbl 0 \00\04\00\00\00\00\00\804@ others 0
+"9007199254740993.0000000000000000000000000001" 4340000000000000 end 45 errno 0 other 0
+    _atodbl 0 as strtod 1, _atoflt_l 0 5a000000, _atoldbl 0 \00\04\00\00\00\00\00\804@ others 0
+"9007199254740995" 4340000000000001 end 16 errno 0 other 0
+    _atodbl 0 as strtod 1, _atoflt_l 0 5a000000, _atoldbl 0 \00\0c\00\00\00\00\00\804@ others 0
+"0.1" 3fb999999999999a end 3 errno 0 other 0
+    _atodbl 0 as strtod 1, _atoflt_l 0 3dcccccd, _atoldbl 0 \cd\cc\cc\cc\cc\cc\cc\cc\fb? others 0
+"3.14159265358979323846264338327950288419716939937510" 400921fb54442d18 end 52 errno 0 other 0
+    _atodbl 0 as strtod 1, _atoflt_l 0 40490fdb, _atoldbl 0 5\c2h!\a2\da\0f\c9\00@ others 0
+"123456789012345678901234567890123456789012345678901234567890" 4c33aaf504e4bc1e end 60 errno 0 other 0
+    _atodbl 0 as strtod 1, _atoflt_l 3 7f800000, _atoldbl 0 \11\f3\e0%'\a8W\9d\c3@ others 0
+"0.000000000000000000000000000000000123456789" 38e483456350917a end 44 errno 0 other 0
+    _atodbl 0 as strtod 1, _atoflt_l 0 07241a2b, _atoldbl 0 \04\ce\8b\84\1a+\1a\a4\8e? others 0
+"1.7976931348623157e308" 7fefffffffffffff end 22 errno 0 other 0
+    _atodbl 0 as strtod 1, _atoflt_l 3 7f800000, _atoldbl 0 \ac\f7\ff\ff\ff\ff\ff\ff\feC others 0
+"1.7976931348623159e308" 7ff0000000000000 end 22 errno 34 other 4
+    _atodbl 3 as strtod 1, _atoflt_l 3 7f800000, _atoldbl 0 \b1\ff\ff\ff\ff\ff\ff\ff\feC others 0
+"-1e309" fff0000000000000 end 6 errno 34 other 4
+    _atodbl 3 as strtod 1, _atoflt_l 3 ff800000, _atoldbl 0 s?\d65;\83\01\b2\01\c4 others 0
+"1e99999" 7ff0000000000000 end 7 errno 34 other 4
+    _atodbl 3 as strtod 1, _atoflt_l 3 7f800000, _atoldbl 3 \00\00\00\00\00\00\00\80\ff\7f others 0
+"2.2250738585072014e-308" 0010000000000000 end 23 errno 0 other 0
+    _atodbl 0 as strtod 1, _atoflt_l 4 00000000, _atoldbl 0 F\00\00\00\00\00\00\80\01< others 0
+"3.4028234e38" 47efffffd586b834 end 12 errno 0 other 0
+    _atodbl 0 as strtod 1, _atoflt_l 0 7f7fffff, _atoldbl 0 \9c\a1\c15\ac\fe\ff\ff~@ others 0
+"3.4028236e38" 47effffff514a7bc end 12 errno 0 other 0
+    _atodbl 0 as strtod 1, _atoflt_l 3 7f800000, _atoldbl 0 \e2\e1=\a5\a8\ff\ff\ff~@ others 0
+"1.17549435e-38" 380fffffff9fdba8 end 14 errno 0 other 0
+    _atodbl 0 as strtod 1, _atoflt_l 0 00800000, _atoldbl 0 nB\dd\fe\fc\ff\ff\ff\80? others 0
+"1e-46" 366244ce242c5561 end 5 errno 0 other 0
+    _atodbl 0 as strtod 1, _atoflt_l 4 00000000, _atoldbl 0 \0e\07\abb!q&\92f? others 0
+0 in 2: 0 0 0 0 0
+0 in 3: 0 0 0 0 0
+0 in 8: 0 0 0 0 0
+0 in 10: 0 0 0 0 0
+0 in 16: 0 0 0 0 0
+0 in 35: 0 0 0 0 0
+0 in 36: 0 0 0 0 0
+1 in 2: 1 1 1 1 1
+1 in 3: 1 1 1 1 1
+1 in 8: 1 1 1 1 1
+1 in 10: 1 1 1 1 1
+1 in 16: 1 1 1 1 1
+1 in 35: 1 1 1 1 1
+1 in 36: 1 1 1 1 1
+-1 in 2: 11111111111111111111111111111111 11111111111111111111111111111111 11111111111111111111111111111111 1111111111111111111111111111111111111111111111111111111111111111 1111111111111111111111111111111111111111111111111111111111111111
+-1 in 3: 102002022201221111210 102002022201221111210 102002022201221111210 11112220022122120101211020120210210211220 11112220022122120101211020120210210211220
+-1 in 8: 37777777777 37777777777 37777777777 1777777777777777777777 1777777777777777777777
+-1 in 10: -1 -1 4294967295 -1 18446744073709551615
+-1 in 16: ffffffff ffffffff ffffffff ffffffffffffffff ffffffffffffffff
+-1 in 35: 2br45qa 2br45qa 2br45qa 5g24a25twkwff 5g24a25twkwff
+-1 in 36: 1z141z3 1z141z3 1z141z3 3w5e11264sgsf 3w5e11264sgsf
+35 in 2: 100011 100011 100011 100011 100011
+35 in 3: 1022 1022 1022 1022 1022
+35 in 8: 43 43 43 43 43
+35 in 10: 35 35 35 35 35
+35 in 16: 23 23 23 23 23
+35 in 35: 10 10 10 10 10
+35 in 36: z z z z z
+36 in 2: 100100 100100 100100 100100 100100
+36 in 3: 1100 1100 1100 1100 1100
+36 in 8: 44 44 44 44 44
+36 in 10: 36 36 36 36 36
+36 in 16: 24 24 24 24 24
+36 in 35: 11 11 11 11 11
+36 in 36: 10 10 10 10 10
+-36 in 2: 11111111111111111111111111011100 11111111111111111111111111011100 11111111111111111111111111011100 1111111111111111111111111111111111111111111111111111111111011100 1111111111111111111111111111111111111111111111111111111111011100
+-36 in 3: 102002022201221110111 102002022201221110111 102002022201221110111 11112220022122120101211020120210210210121 11112220022122120101211020120210210210121
+-36 in 8: 37777777734 37777777734 37777777734 1777777777777777777734 1777777777777777777734
+-36 in 10: -36 -36 4294967260 -36 18446744073709551580
+-36 in 16: ffffffdc ffffffdc ffffffdc ffffffffffffffdc ffffffffffffffdc
+-36 in 35: 2br45pa 2br45pa 2br45pa 5g24a25twkwef 5g24a25twkwef
+-36 in 36: 1z141y4 1z141y4 1z141y4 3w5e11264sgrg 3w5e11264sgrg
+1234567890 in 2: 1001001100101100000001011010010 1001001100101100000001011010010 1001001100101100000001011010010 1001001100101100000001011010010 1001001100101100000001011010010
+1234567890 in 3: 10012001001112202200 10012001001112202200 10012001001112202200 10012001001112202200 10012001001112202200
+1234567890 in 8: 11145401322 11145401322 11145401322 11145401322 11145401322
+1234567890 in 10: 1234567890 1234567890 1234567890 1234567890 1234567890
+1234567890 in 16: 499602d2 499602d2 499602d2 499602d2 499602d2
+1234567890 in 35: nhokia nhokia nhokia nhokia nhokia
+1234567890 in 36: kf12oi kf12oi kf12oi kf12oi kf12oi
+2147483647 in 2: 1111111111111111111111111111111 1111111111111111111111111111111 1111111111111111111111111111111 1111111111111111111111111111111 1111111111111111111111111111111
+2147483647 in 3: 12112122212110202101 12112122212110202101 12112122212110202101 12112122212110202101 12112122212110202101
+2147483647 in 8: 17777777777 17777777777 17777777777 17777777777 17777777777
+2147483647 in 10: 2147483647 2147483647 2147483647 2147483647 2147483647
+2147483647 in 16: 7fffffff 7fffffff 7fffffff 7fffffff 7fffffff
+2147483647 in 35: 15v22um 15v22um 15v22um 15v22um 15v22um
+2147483647 in 36: zik0zj zik0zj zik0zj zik0zj zik0zj
+-2147483648 in 2: 10000000000000000000000000000000 10000000000000000000000000000000 10000000000000000000000000000000 1111111111111111111111111111111110000000000000000000000000000000 1111111111111111111111111111111110000000000000000000000000000000
+-2147483648 in 3: 12112122212110202102 12112122212110202102 12112122212110202102 11112220022122120101121200220221100002112 11112220022122120101121200220221100002112
+-2147483648 in 8: 20000000000 20000000000 20000000000 1777777777760000000000 1777777777760000000000
+-2147483648 in 10: -2147483648 -2147483648 2147483648 -2147483648 18446744071562067968
+-2147483648 in 16: 80000000 80000000 80000000 ffffffff80000000 ffffffff80000000
+-2147483648 in 35: 15v22un 15v22un 15v22un 5g24a24o1itjs 5g24a24o1itjs
+-2147483648 in 36: zik0zk zik0zk zik0zk 3w5e1116m8fsw 3w5e1116m8fsw
+4294967295 in 2: 11111111111111111111111111111111 11111111111111111111111111111111 11111111111111111111111111111111 11111111111111111111111111111111 11111111111111111111111111111111
+4294967295 in 3: 102002022201221111210 102002022201221111210 102002022201221111210 102002022201221111210 102002022201221111210
+4294967295 in 8: 37777777777 37777777777 37777777777 37777777777 37777777777
+4294967295 in 10: -1 -1 4294967295 4294967295 4294967295
+4294967295 in 16: ffffffff ffffffff ffffffff ffffffff ffffffff
+4294967295 in 35: 2br45qa 2br45qa 2br45qa 2br45qa 2br45qa
+4294967295 in 36: 1z141z3 1z141z3 1z141z3 1z141z3 1z141z3
+9223372036854775807 in 2: 11111111111111111111111111111111 11111111111111111111111111111111 11111111111111111111111111111111 111111111111111111111111111111111111111111111111111111111111111 111111111111111111111111111111111111111111111111111111111111111
+9223372036854775807 in 3: 102002022201221111210 102002022201221111210 102002022201221111210 2021110011022210012102010021220101220221 2021110011022210012102010021220101220221
+9223372036854775807 in 8: 37777777777 37777777777 37777777777 777777777777777777777 777777777777777777777
+9223372036854775807 in 10: -1 -1 4294967295 9223372036854775807 9223372036854775807
+9223372036854775807 in 16: ffffffff ffffffff ffffffff 7fffffffffffffff 7fffffffffffffff
+9223372036854775807 in 35: 2br45qa 2br45qa 2br45qa 2pijmikexrxp7 2pijmikexrxp7
+9223372036854775807 in 36: 1z141z3 1z141z3 1z141z3 1y2p0ij32e8e7 1y2p0ij32e8e7
+-9223372036854775808 in 2: 0 0 0 1000000000000000000000000000000000000000000000000000000000000000 1000000000000000000000000000000000000000000000000000000000000000
+-9223372036854775808 in 3: 0 0 0 2021110011022210012102010021220101220222 2021110011022210012102010021220101220222
+-9223372036854775808 in 8: 0 0 0 1000000000000000000000 1000000000000000000000
+-9223372036854775808 in 10: 0 0 0 -9223372036854775808 9223372036854775808
+-9223372036854775808 in 16: 0 0 0 8000000000000000 8000000000000000
+-9223372036854775808 in 35: 0 0 0 2pijmikexrxp8 2pijmikexrxp8
+-9223372036854775808 in 36: 0 0 0 1y2p0ij32e8e8 1y2p0ij32e8e8
+_isnan 0 0 0 0 1 1 1

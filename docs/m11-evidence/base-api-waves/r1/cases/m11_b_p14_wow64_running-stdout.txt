@@ -1,0 +1,102 @@
+reserved: FAIL (00000000, not 80070057)
+reserved-null: FAIL
+no-out: ok
+create: ok
+get-options: ok
+defaults: ok
+defaults-2: ok
+set-options: ok
+get-again: ok
+options: ok
+options-kept: ok
+options-too-long: ok
+param: ok
+param-reference: ok
+get-param: ok
+param-object: ok
+no-param: ok
+no-param-null: ok
+enum-param: ok
+enum-param-null: ok
+revoke-param: ok
+revoke-again: FAIL (80004005, not 00000001)
+bound: ok
+bound-twice: ok
+bound-null: ok
+bound-references: ok
+revoke-bound: ok
+release-bound: ok
+not-bound: ok
+all-released: ok
+context-table: ok
+table: ok
+one-table: ok
+table-reserved: FAIL (00000000, not 8000ffff)
+released-with-context: ok
+not-running: ok
+get-not-running: FAIL (800401e3, not 00000001)
+get-null: ok
+register: ok
+cookie: ok
+register-twice: ok
+two-cookies: ok
+bad-flags: ok
+no-object: ok
+running: ok
+get: ok
+the-object: ok
+note-time: ok
+get-time: ok
+time: ok
+moniker-time: ok
+table-time: ok
+moniker-running: ok
+bind-running: ok
+parse-running: ok
+parse-all: ok
+parse-name: ok
+parse-partly: FAIL
+  part: FAIL
+enum: ok
+enum-both: ok
+revoke: ok
+still-running: ok
+revoke-second: ok
+revoke-again: ok
+stopped: ok
+released: ok
+missing-file: ok
+by-extension: ok
+extension-class: ok
+no-class: ok
+by-pattern: FAIL (800401e6, not 00000000)
+pattern-class: FAIL
+other-pattern: ok
+make-storage: ok
+by-storage: ok
+storage-class: ok
+register-class: ok
+bind-file: ok
+loaded: FAIL
+get-object: ok
+get-nothing: FAIL (800401ea, not 800401e4)
+get-null: ok
+bind-storage: FAIL (800300ff, not 00000000)
+no-stream: ok
+file-time: ok
+no-file-time: ok
+bind-no-file: ok
+parse-class: ok
+bind-class: ok
+the-factory: ok
+class-running: ok
+class-time: ok
+parse-empty: FAIL (80070057, not 800401e4)
+parse-no-progid: FAIL (800401f3, not 800401e4)
+instance-from-file: ok
+instance-results: ok
+instance-mode: ok
+instance-no-file: ok
+instance-no-interface: ok
+instance-from-storage: FAIL (80070057, not 00000000)
+storage-loaded: FAIL

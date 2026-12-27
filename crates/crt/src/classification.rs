@@ -1,10 +1,14 @@
-//! Retained CTYPE1/code pages (D177) and Windows-observed BMP CTYPE2/3 (D206).
+//! CTYPE1 (D1402), code pages (D177) and Windows-observed BMP CTYPE2/3 (D206).
 #[path = "casing_data.rs"]
 mod casing;
+#[path = "ctype1_data.rs"]
+pub(crate) mod ctype1_data;
 #[path = "ctype_data.rs"]
 mod ctype_data;
 #[path = "classification_data.rs"]
 mod data;
+
+use crate::ntcrt;
 
 fn observed_mask(runs: &[(u16, u16, u16)], unit: u16) -> u16 {
     let i = runs.partition_point(|&(_, last, _)| last < unit);
@@ -77,16 +81,32 @@ pub fn wctype(name: &[u8]) -> u16 {
     }
 }
 
-/// None means outside the declared table, not an unclassified character.
+/// `wctrans("toupper")` and `wctrans("tolower")`: what `towctrans` takes.
+pub const TO_UPPER: u16 = 1;
+pub const TO_LOWER: u16 = 2;
+
+/// `wctrans(name)` (D1271): 0 for a name C does not define.
+pub fn wctrans(name: &[u8]) -> u16 {
+    match name {
+        b"toupper" => TO_UPPER,
+        b"tolower" => TO_LOWER,
+        _ => 0,
+    }
+}
+
+/// CTYPE1 mask of one UTF-16 unit; never `None` (D1402). The table is computed
+/// from Unicode; native run 51923981536 has the same mask for each unit up to
+/// U+00FF and the same number of units per mask, but for three units, not known
+/// which, that are letters there and only assigned here.
 pub fn ctype1(unit: u16) -> Option<u16> {
-    let i = data::CTYPE1.partition_point(|&(_, last, _)| last < unit);
-    data::CTYPE1.get(i).and_then(|&(first, _, mask)| (unit >= first).then_some(mask))
+    Some(observed_mask(ctype1_data::CTYPE1, unit))
 }
 
 /// The simple uppercase (`upper`) or lowercase mapping of `unit`, for
-/// LCMapString's case conversion (D178). None outside the declared table.
+/// LCMapString's case conversion (D178). None outside the ranges D177 declares.
 pub fn map_case(unit: u16, upper: bool) -> Option<u16> {
-    ctype1(unit)?;
+    let declared = data::CTYPE1.partition_point(|&(_, last, _)| last < unit);
+    data::CTYPE1.get(declared).filter(|&&(first, _, _)| unit >= first)?;
     let i = casing::CASE.partition_point(|&(c, _, _)| c < unit);
     Some(match casing::CASE.get(i) {
         Some(&(c, u, l)) if c == unit => {
@@ -100,9 +120,43 @@ pub fn map_case(unit: u16, upper: bool) -> Option<u16> {
     })
 }
 
+/// The `_ctype` bits of `c` (0 to 0x7F) in the C runtimes' "C" locale. A tab
+/// is no [`ntcrt::BLANK`]: that would make it printable.
+pub fn class(c: u32) -> u32 {
+    match c {
+        0x09 => u32::from(ntcrt::SPACE | ntcrt::CONTROL),
+        0..=0x7f => u32::from(ntcrt::wide_class(c)),
+        _ => 0,
+    }
+}
+
+/// The class bits of the UTF-16 unit `c` in ucrtbase: CTYPE1's (D1402; native
+/// run 51923981536 has 12 characters above ASCII, the rest is inferred). A
+/// symbol or a number above U+00FF has none.
+pub fn wide_class(c: u32) -> u32 {
+    match u16::try_from(c) {
+        Ok(0..=0x7f) => class(c),
+        Ok(unit) => u32::from(ctype1(unit).unwrap_or(0) & 0x1ff),
+        Err(_) => 0,
+    }
+}
+
+/// [`wide_class`] in msvcrt: CTYPE1 too, but for five characters, in every
+/// locale (run 51923981536). A tab is blank, so `iswprint` has it.
+pub fn msvcrt_wide_class(c: u32) -> u32 {
+    match c {
+        0x09 => u32::from(ntcrt::SPACE | ntcrt::CONTROL | ntcrt::BLANK),
+        0x85 => u32::from(ntcrt::CONTROL),
+        0xaa | 0xad | 0xb5 | 0xba => u32::from(ntcrt::PUNCT),
+        _ => wide_class(c),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    extern crate std;
+    use std::vec::Vec;
 
     #[test]
     fn wctype_names() {
@@ -116,6 +170,60 @@ mod tests {
         assert_eq!(wctype(b"Alpha"), 0);
         assert_eq!(wctype(b""), 0);
         assert_eq!(wctype(b"alphanum"), 0);
+    }
+
+    /// ASCII from `u8`'s own classes, but msvcrt's tab. Above it, those of
+    /// native run 51923981536 (`class.*` of m11_b_p16_ucrt_learn, `[classes]` of
+    /// the C runtime probe), U+0152, U+0416, U+2019, U+3000 and U+4E2D by Unicode.
+    #[test]
+    fn classes_of_the_c_runtimes() {
+        type Is = fn(&u8) -> bool;
+        const IS: [(u32, Is); 7] = [
+            (0x1, u8::is_ascii_uppercase),
+            (0x2, u8::is_ascii_lowercase),
+            (0x4, u8::is_ascii_digit),
+            (0x10, u8::is_ascii_punctuation),
+            (0x20, u8::is_ascii_control),
+            (0x80, u8::is_ascii_hexdigit),
+            (0x100, u8::is_ascii_alphabetic),
+        ];
+        for b in 0..0x80u8 {
+            let c = u32::from(b);
+            let msvcrt = class(c) | if b == 9 { 0x40 } else { 0 };
+            assert_eq!([wide_class(c), msvcrt_wide_class(c)], [class(c), msvcrt], "{b:#x}");
+            for (bit, is) in IS {
+                assert_eq!(class(c) & bit != 0, is(&b), "{b:#x} {bit:#x}");
+            }
+            assert_eq!(class(c) & 0x8 != 0, matches!(b, 9..=13 | 32), "{b:#x}");
+            assert_eq!(class(c) & 0x40 != 0, b == b' ', "{b:#x}");
+        }
+        assert_eq!(class(0x80), 0);
+        for (c, ucrt, msvcrt) in [
+            ('\u{85}', 0x28, 0x20),
+            ('\u{a0}', 0x48, 0x48),
+            ('\u{a3}', 0x10, 0x10),
+            ('\u{aa}', 0x112, 0x10),
+            ('\u{ad}', 0x30, 0x10),
+            ('\u{b2}', 0x14, 0x14),
+            ('\u{ba}', 0x112, 0x10),
+            ('\u{bd}', 0x10, 0x10),
+            ('\u{d7}', 0x10, 0x10),
+            ('\u{df}', 0x102, 0x102),
+            ('\u{152}', 0x101, 0x101),
+            ('\u{2dc}', 0, 0),
+            ('\u{301}', 0, 0),
+            ('\u{416}', 0x101, 0x101),
+            ('\u{2019}', 0x10, 0x10),
+            ('\u{20ac}', 0, 0),
+            ('\u{20bf}', 0, 0),
+            ('\u{2122}', 0, 0),
+            ('\u{2192}', 0, 0),
+            ('\u{3000}', 0x48, 0x48),
+            ('\u{4e2d}', 0x100, 0x100),
+        ] {
+            assert_eq!([wide_class(c.into()), msvcrt_wide_class(c.into())], [ucrt, msvcrt], "{c:?}");
+        }
+        assert_eq!([0xd800, 0xdfff].map(|c| [wide_class(c), msvcrt_wide_class(c)]), [[0; 2]; 2]);
     }
 
     #[test]
@@ -214,37 +322,40 @@ mod tests {
             assert_eq!(next, 65536);
         }
     }
+
+    /// Run 51923981536 of the text probe: "GetStringTypeW, CT_CTYPE1" has the
+    /// units from U+0080 to U+00FF, "CTYPE1 combinations" how many units have
+    /// each mask and which is the first.
     #[test]
-    fn unicode_and_boundaries() {
-        for (u, mask) in [
-            (0, 0x220),
-            (9, 0x268),
-            (32, 0x248),
-            (65, 0x381),
-            (103, 0x302),
-            (48, 0x284),
-            (0xe9, 0x302),
-            (0xc9, 0x301),
-            (0xa0, 0x248),
-            (0x3a9, 0x301),
-            (0x416, 0x301),
-            (0x4e2d, 0x300),
-            (0x301, 0x200),
-            (0x20ac, 0x200),
-            (0xd800, 0x200),
-            (0xdbff, 0x200),
-            (0xdc00, 0x200),
-            (0xdfff, 0x200),
-        ] {
+    fn ctype1_as_windows() {
+        let run = include_str!("../../../docs/m11-evidence/base-api-waves/r1/probes/m11_waves_text_probe-stdout.txt");
+        let line = |name: &str| run.lines().find_map(|l| l.strip_prefix(name)).unwrap();
+        let hex = |s: &str| u16::from_str_radix(s, 16).unwrap();
+        let all: Vec<u16> = (0..=u16::MAX).map(|u| ctype1(u).unwrap()).collect();
+        let latin: Vec<u16> = line("GetStringTypeW, CT_CTYPE1: ").split_whitespace().map(hex).collect();
+        assert_eq!(all[0x80..0x100], latin);
+        let mut units = 0;
+        for item in line("CTYPE1 combinations: ").split_terminator(';') {
+            let (mask, rest) = item.trim().split_once(": ").unwrap();
+            let (count, first) = rest.split_once(" from ").unwrap();
+            let (mask, count) = (hex(mask), count.parse::<usize>().unwrap());
+            // Three letters more, among the units that are only assigned here.
+            let ours = match mask {
+                0x300 => count - 3,
+                0x200 => count + 3,
+                _ => count,
+            };
+            assert_eq!(all.iter().filter(|&&m| m == mask).count(), ours, "{mask:#x}");
+            assert_eq!(all.iter().position(|&m| m == mask), Some(usize::from(hex(first))), "{mask:#x}");
+            units += count;
+        }
+        assert_eq!(units, 65536);
+        // Run 42221195630's own CTYPE1 samples.
+        for (u, mask) in [(9, 0x268), (0x20, 0x248), (0x30, 0x284), (0x41, 0x381), (0x301, 0x200), (0x3a9, 0x301)] {
             assert_eq!(ctype1(u), Some(mask), "U+{u:04X}");
         }
-        for u in [0x500, 0x20b0, 0x3000, 0xffff] {
-            assert_eq!(ctype1(u), None);
-        }
-        for (a, b) in data::CTYPE1.iter().zip(&data::CTYPE1[1..]) {
-            assert!(a.1 < b.0);
-        }
     }
+
     #[test]
     fn simple_case_mappings() {
         for (u, up, low) in [
@@ -268,6 +379,12 @@ mod tests {
         for (a, b) in casing::CASE.iter().zip(&casing::CASE[1..]) {
             assert!(a.0 < b.0);
         }
+    }
+
+    #[test]
+    fn mapping_names() {
+        assert_eq!([wctrans(b"toupper"), wctrans(b"tolower")], [TO_UPPER, TO_LOWER]);
+        assert_eq!([wctrans(b""), wctrans(b"TOUPPER"), wctrans(b"toupper ")], [0; 3]);
     }
 
     #[test]

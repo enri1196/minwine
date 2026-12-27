@@ -1,0 +1,7 @@
+# M11: m11_b_p14_drag built for x86.
+# Self-checking: it must exit 0 (D49).
+exe = m11_b_p14_wow64_drag.exe
+since = M11
+oracle = no
+profiles = nested-wayland
+timeout-seconds = 60

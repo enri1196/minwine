@@ -1,0 +1,116 @@
+a window station: ok
+twins: ok
+NtFindAtom(name, bytes, &a): ok
+NtAddAtom(name, bytes, &a): ok
+a string atom: ok
+NtAddAtomEx(upper, bytes, &b, 0): ok
+NtFindAtom(upper, bytes, &c): ok
+one atom, case aside: ok
+kernel32's table: ok
+NtQueryInformationAtom(a, 0, &info, sizeof info, &need): ok
+its name: ok
+observe basic size: 0x8
+observe flags: 0x0
+NtQueryInformationAtom(a, 0, &info, 4, NULL): ok
+NtQueryInformationAtom(a, 0, &info, 6 + 2 * fit + 2, &need): ok
+the length: FAIL
+the part: ok
+observe the size asked for: 0xffffffe0
+NtQueryInformationAtom(a, 0, &info, 6 + 2 * fit + 2, &need): ok
+the length: ok
+the part: ok
+observe the size asked for: 0xffffffea
+NtQueryInformationAtom(a, 0, &info, 6 + 2 * fit + 2, &need): ok
+the length: ok
+the part: ok
+observe the size asked for: 0xfffffff2
+NtQueryInformationAtom(a, 0, (void *)at, 64, NULL): ok
+NtQueryInformationAtom(0, 1, (void *)at, 64, &need): ok
+NtQueryInformationAtom(0, 1, list, sizeof list, (void *)at): ok
+status 0x80000002, not 0xc0000005: NtQueryInformationAtom(a, 0, (void *)at, 64, NULL): FAIL
+status 0x80000002, not 0xc0000005: NtQueryInformationAtom(0, 1, (void *)at, 64, &need): FAIL
+NtQueryInformationAtom(0, 1, list, sizeof list, (void *)at): ok
+status 0x80000002, not 0xc0000005: NtQueryInformationAtom(a, 0, (void *)at, 64, NULL): FAIL
+status 0x80000002, not 0xc0000005: NtQueryInformationAtom(0, 1, (void *)at, 64, &need): FAIL
+NtQueryInformationAtom(0, 1, list, sizeof list, (void *)at): ok
+status 0x80000002, not 0xc0000005: NtQueryInformationAtom(a, 0, (void *)at, 64, NULL): FAIL
+status 0x80000002, not 0xc0000005: NtQueryInformationAtom(0, 1, (void *)at, 64, &need): FAIL
+NtQueryInformationAtom(0, 1, list, sizeof list, (void *)at): ok
+NtQueryInformationAtom(a, 0, (void *)at, 64, NULL): ok
+NtQueryInformationAtom(0, 1, (void *)at, 64, &need): ok
+NtQueryInformationAtom(0, 1, list, sizeof list, (void *)at): ok
+status 0x80000002, not 0xc0000005: NtQueryInformationAtom(a, 0, (void *)at, 64, NULL): FAIL
+status 0x80000002, not 0xc0000005: NtQueryInformationAtom(0, 1, (void *)at, 64, &need): FAIL
+NtQueryInformationAtom(0, 1, list, sizeof list, (void *)at): ok
+status 0x80000002, not 0xc0000005: NtQueryInformationAtom(a, 0, (void *)at, 64, NULL): FAIL
+status 0x80000002, not 0xc0000005: NtQueryInformationAtom(0, 1, (void *)at, 64, &need): FAIL
+NtQueryInformationAtom(0, 1, list, sizeof list, (void *)at): ok
+status 0x80000002, not 0xc0000005: NtQueryInformationAtom(a, 0, (void *)at, 64, NULL): FAIL
+status 0x80000002, not 0xc0000005: NtQueryInformationAtom(0, 1, (void *)at, 64, &need): FAIL
+NtQueryInformationAtom(0, 1, list, sizeof list, (void *)at): ok
+NtQueryInformationAtom(a, 7, &info, sizeof info, NULL): ok
+NtQueryInformationAtom(0, 1, list, sizeof list, &need): ok
+in the list: ok
+NtQueryInformationAtom(0, 1, list, 4, NULL): ok
+NtDeleteAtom(a): ok
+NtFindAtom(name, bytes, &c): ok
+NtDeleteAtom(a): ok
+NtFindAtom(name, bytes, &c): ok
+NtDeleteAtom(a): ok
+NtQueryInformationAtom(a, 0, &info, sizeof info, NULL): ok
+NtAddAtom(L"#4711", 10, &a): ok
+status 0xc0000033, not 0x00000000: NtAddAtom((const WCHAR *)(ULONG_PTR)4712, 0, &b): FAIL
+integer atoms: FAIL
+NtQueryInformationAtom(a, 0, &info, sizeof info, NULL): ok
+an integer atom's name: ok
+NtAddAtom(gone, 10, &a): ok
+observe empty name: 0xc0000033
+observe odd length: 0x0
+observe flag 1: 0xc000000d
+twins: ok
+start child: ok
+NtSuspendProcess(pi.hProcess): ok
+two suspensions: ok
+still suspended: ok
+NtResumeProcess(pi.hProcess): ok
+the child ran: ok
+NtSuspendProcess(event): ok
+NtSuspendProcess(STALE_HANDLE): ok
+NtResumeProcess(STALE_HANDLE): ok
+NtSuspendProcess(weak): ok
+start child: ok
+of_process(&s, all, NULL, pi.hProcess, 0): ok
+process(s, pi.hProcess, 0, NULL, 0, 0): ok
+observe suspended by the object: 0x1
+held by the object: ok
+observe another action: 0xc0000003
+observe another process: 0xc000000d
+CloseHandle(s) ? OK : -1: ok
+the child ran when the object went: ok
+the thread runs: ok
+of_thread(&s, all, NULL, t, 0): ok
+thread(s, t, 1, NULL, 0, 0): ok
+thread(s, t, 0, NULL, 0, 0): ok
+the thread stands: ok
+thread(s, t, 1, NULL, 0, 0): ok
+the thread goes on: ok
+thread(s, t, 0, NULL, 0, 0): ok
+thread(s, t, 0, NULL, 0, 0): ok
+the thread stands again: ok
+a second handle: ok
+the object lives: ok
+the last close resumes: ok
+of_thread(&s, 0x100000, NULL, t, 0): ok
+thread(s, t, 0, NULL, 0, 0): ok
+of_thread(&s, all, NULL, t, 0): ok
+process(s, GetCurrentProcess(), 0, NULL, 0, 0): ok
+thread(event, t, 0, NULL, 0, 0): ok
+thread(STALE_HANDLE, t, 0, NULL, 0, 0): ok
+thread(s, STALE_HANDLE, 0, NULL, 0, 0): ok
+thread(s, t, 9, NULL, 0, 0): ok
+nothing happened: ok
+of_thread(NULL, all, NULL, t, 0): ok
+of_thread(&none, all, NULL, event, 0): ok
+observe reserved: 0xc000000d
+the thread ends: ok
+failures: 15

@@ -1,0 +1,7 @@
+# M11, D1324: m11_b_p17_streams in a 32-bit process, over the i686
+# shlwapi.dll (tests/guest-progs/m11_b_p17_wow64_streams.c).
+exe = m11_b_p17_wow64_streams.exe
+since = M11
+timeout-seconds = 60
+profiles = no-display
+golden-of = m11_b_p17_streams

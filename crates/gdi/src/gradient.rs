@@ -7,6 +7,7 @@
 
 use crate::blit::Gathered;
 use crate::rect::Rect;
+use std::ops::{Add, Div, Mul, Sub};
 
 /// A vertex on the device: its position and 16-bit channels (TRIVERTEX's
 /// red, green and blue; alpha is not drawn).
@@ -49,11 +50,13 @@ pub fn rect(a: Vertex, b: Vertex, vertical: bool, limit: Rect) -> Option<Gathere
     let mut g = blank(area)?;
     let a_first = if vertical { a.y <= b.y } else { a.x <= b.x };
     let (first, last) = if a_first { (a, b) } else { (b, a) };
-    let n = i64::from(if vertical { full.height() } else { full.width() });
+    // Any i32 may be a corner, so their distances take more.
+    let step = |from: i32, to: i32| i64::from(to) - i64::from(from);
+    let n = if vertical { step(full.top, full.bottom) } else { step(full.left, full.right) };
     let w = area.width() as usize;
     for y in area.top..area.bottom {
         for x in area.left..area.right {
-            let i = i64::from(if vertical { y - full.top } else { x - full.left });
+            let i = if vertical { step(full.top, y) } else { step(full.left, x) };
             let c = [0, 1, 2].map(|k| lerp(first.rgb[k], last.rgb[k], i, n));
             let at = (y - area.top) as usize * w + (x - area.left) as usize;
             g.vals[at] = pack(c);
@@ -67,56 +70,83 @@ pub fn rect(a: Vertex, b: Vertex, vertical: bool, limit: Rect) -> Option<Gathere
 
 /// Twice the signed area of `a`, `b`, `p` (positions doubled, so pixel
 /// centres are integers).
-fn edge(a: (i64, i64), b: (i64, i64), p: (i64, i64)) -> i64 {
+fn edge<T: Wide>(a: (T, T), b: (T, T), p: (T, T)) -> T {
     (b.0 - a.0) * (p.1 - a.1) - (b.1 - a.1) * (p.0 - a.0)
 }
 
 /// Does a pixel centre exactly on edge `a`-`b` belong to the triangle? One
 /// of two triangles sharing the edge takes it (they run it in opposite
 /// directions).
-fn owns(a: (i64, i64), b: (i64, i64)) -> bool {
-    let (dx, dy) = (b.0 - a.0, b.1 - a.1);
-    dy > 0 || (dy == 0 && dx < 0)
+fn owns<T: Wide>(a: (T, T), b: (T, T)) -> bool {
+    b.1 > a.1 || (b.1 == a.1 && b.0 < a.0)
 }
+
+/// The integers a triangle is computed in: its colours take the coordinates'
+/// product and 19 bits more.
+trait Wide:
+    Copy
+    + Ord
+    + From<i32>
+    + From<u16>
+    + TryInto<u32>
+    + Add<Output = Self>
+    + Sub<Output = Self>
+    + Mul<Output = Self>
+    + Div<Output = Self>
+{
+}
+impl Wide for i64 {}
+impl Wide for i128 {}
+
+/// Vertices within this of 0 are computed in 64 bits.
+const NEAR: u32 = 1 << 20;
 
 /// A GRADIENT_TRIANGLE inside `limit`: the pixel centres inside it, each
 /// coloured by its barycentric weights of the three vertices.
 pub fn triangle(v: [Vertex; 3], limit: Rect) -> Option<Gathered> {
-    let d = |p: &Vertex| (2 * i64::from(p.x), 2 * i64::from(p.y));
+    let far = [limit.left, limit.top, limit.right, limit.bottom];
+    let mut all = v.iter().flat_map(|p| [p.x, p.y]).chain(far);
+    if all.all(|c| c.unsigned_abs() <= NEAR) { triangle_in::<i64>(v, limit) } else { triangle_in::<i128>(v, limit) }
+}
+
+fn triangle_in<T: Wide>(v: [Vertex; 3], limit: Rect) -> Option<Gathered> {
+    let (zero, one, two) = (T::from(0i32), T::from(1i32), T::from(2i32));
+    let d = |p: &Vertex| (two * p.x.into(), two * p.y.into());
     let (mut p0, mut p1, p2) = (d(&v[0]), d(&v[1]), d(&v[2]));
     let (mut c0, mut c1, c2) = (v[0].rgb, v[1].rgb, v[2].rgb);
     let mut area2 = edge(p0, p1, p2);
-    if area2 == 0 {
+    if area2 == zero {
         return None;
     }
-    if area2 < 0 {
+    if area2 < zero {
         (p0, p1) = (p1, p0);
         (c0, c1) = (c1, c0);
-        area2 = -area2;
+        area2 = zero - area2;
     }
     let xs = [v[0].x, v[1].x, v[2].x];
     let ys = [v[0].y, v[1].y, v[2].y];
     let bbox = Rect::new(
         *xs.iter().min().expect("three"),
         *ys.iter().min().expect("three"),
-        *xs.iter().max().expect("three") + 1,
-        *ys.iter().max().expect("three") + 1,
+        xs.iter().max().expect("three").saturating_add(1),
+        ys.iter().max().expect("three").saturating_add(1),
     );
     let area = bbox.intersect(&limit);
     let mut g = blank(area)?;
     let w = area.width() as usize;
     for y in area.top..area.bottom {
         for x in area.left..area.right {
-            let p = (2 * i64::from(x) + 1, 2 * i64::from(y) + 1);
+            let p = (two * x.into() + one, two * y.into() + one);
             // Each weight belongs to the vertex opposite its edge.
             let (w0, w1, w2) = (edge(p1, p2, p), edge(p2, p0, p), edge(p0, p1, p));
-            let inside = |e: i64, a, b| e > 0 || (e == 0 && owns(a, b));
+            let inside = |e: T, a, b| e > zero || (e == zero && owns(a, b));
             if !(inside(w0, p1, p2) && inside(w1, p2, p0) && inside(w2, p0, p1)) {
                 continue;
             }
             let c = [0, 1, 2].map(|k| {
-                let s = i64::from(c0[k]) * w0 + i64::from(c1[k]) * w1 + i64::from(c2[k]) * w2;
-                ((s + area2 / 2) / area2) as u32
+                let s = w0 * c0[k].into() + w1 * c1[k].into() + w2 * c2[k].into();
+                // A mean of three 16-bit values.
+                ((s + area2 / two) / area2).try_into().unwrap_or(0)
             });
             let at = (y - area.top) as usize * w + (x - area.left) as usize;
             g.vals[at] = pack(c);
@@ -161,6 +191,26 @@ mod tests {
         assert_eq!(at(&g, 1, 1), Some(0x0000bf));
         assert_eq!(at(&g, 2, 3), Some(0x00003f));
         assert!(rect(v(0, 0, 0, 0, 0), v(0, 5, 0, 0, 0), true, FAR).is_none(), "no width: nothing");
+    }
+
+    /// D1315: corners may be any i32.
+    #[test]
+    fn the_farthest_corners_draw_what_near_ones_do() {
+        const M: i32 = i32::MAX;
+        for vertical in [false, true] {
+            let r =
+                |n: i32| rect(v(-n, -n, 0, 0, 0), v(n, n, 0xff00, 0, 0), vertical, Rect::new(-2, -2, 2, 2)).unwrap();
+            assert_eq!(r(M).vals, r(1 << 20).vals);
+            let all =
+                rect(v(i32::MIN, i32::MIN, 0, 0, 0), v(M, M, 0xff00, 0, 0), vertical, Rect::new(M - 1, M - 1, M, M));
+            assert_eq!(all.unwrap().vals, [0xff0000], "all but the end");
+        }
+        let t = |n: i32| {
+            let corners = [v(-n, -n, 0xff00, 0, 0), v(n, -n, 0, 0xff00, 0), v(-n, n, 0, 0, 0xff00)];
+            triangle(corners, Rect::new(-9, -9, 1, 1)).unwrap()
+        };
+        assert_eq!((t(M).vals, t(M).present), (t(1 << 20).vals, t(1 << 20).present));
+        assert!(triangle([v(i32::MIN, i32::MIN, 9, 9, 9), v(M, i32::MIN, 9, 9, 9), v(M, M, 9, 9, 9)], FAR).is_some());
     }
 
     #[test]

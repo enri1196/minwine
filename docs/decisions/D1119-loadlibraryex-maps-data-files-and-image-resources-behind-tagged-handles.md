@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-24
 - **Milestone:** M11
-- **Amended by:** D1158
+- **Amended by:** D1158, D1416
 - **Superseded by:** —
 
 **Decision.** `LoadLibraryEx` with `LOAD_LIBRARY_AS_DATAFILE`,

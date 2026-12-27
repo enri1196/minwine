@@ -1,0 +1,95 @@
+register.w: ok
+register.w.class: ok
+register.a: ok
+register.a.class: ok
+register.a.null: ok
+instance: ok
+instance.handle: ok
+instance.unique: ok
+instance.null: ok
+  result 6 (0x6), not 87
+event.null: FAIL
+observe event-bad-handle: 0x6
+  result 6 (0x6), not 87
+event.size: FAIL
+  result 6 (0x6), not 186
+event.flags: FAIL
+  result 6 (0x6), not 87
+event-instance.null: FAIL
+observe event-instance-bad-handle: 0x6
+event-instance.size: ok
+  result 6 (0x6), not 1004
+event-instance.flags: FAIL
+message: ok
+logger.null: ok
+logger: FAIL
+enable-flags: ok
+enable-level: ok
+unregister: ok
+unregister.twice: ok
+event-register: ok
+event-write-ex: ok
+event-write-string: ok
+activity.create: ok
+activity.set: ok
+activity.get: ok
+activity.bad-code: ok
+event-unregister: ok
+control.none: ok
+control.null: ok
+control.size: ok
+control.offset: ok
+control.kernel-name: ok
+observe control-bad-code: 0x57
+observe control-bad-id: 0x6
+StopTrace: ok
+QueryTrace: ok
+UpdateTrace: ok
+FlushTrace: ok
+start.null: ok
+start.size: ok
+start.no-room: ok
+start.no-file: ok
+start.kernel-name: ok
+observe start: 0x0
+observe start-ansi: 0x0
+query-all: ok
+query-all.a: ok
+  result 234 (0xea), not 87
+query-all.null: FAIL
+enable.zero: ok
+observe enable-bad-id: 0x57
+  result 234 (0xea), not 87
+guids.null: FAIL
+observe guids: 0xea
+observe guids-ex: 0x7a
+guids-ex.null: ok
+observe access-query: 0xea
+observe access-query-null: 0x57
+observe access-remove-null: 0x57
+observe access-control-null: 0x57
+observe access-remove: 0x2
+open.null: ok
+  error 3 (0x3), not 161
+open.nothing: FAIL
+observe open-no-file: 0x3
+observe open-no-trace-file: 0x570
+open.w: ok
+open.a: ok
+process.none: ok
+  result 4201 (0x1069), not 87
+process.two: FAIL
+process.null: ok
+  result 6 (0x6), not 24
+process.count: FAIL
+process.times: ok
+process.handle: ok
+close: ok
+close.twice: ok
+close.bad: ok
+callback.null: ok
+callback.none: ok
+callback: ok
+callback.gone: ok
+nothing called: ok
+FAILED

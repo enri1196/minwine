@@ -1,0 +1,35 @@
+FAIL a buffer
+FAIL the next number
+FAIL the next place
+FAIL -1
+FAIL end
+FAIL the target updated
+FAIL a stale handle ends no new buffer
+FAIL the new one
+FAIL blend: a buffer
+FAIL blend: a buffer
+FAIL opaque
+FAIL blend: a buffer
+FAIL half
+FAIL blend: a buffer
+FAIL compatible
+FAIL DIB
+FAIL top-down DIB
+FAIL top-down 1-bit DIB
+FAIL far away
+FAIL far away
+FAIL no outputs
+FAIL a buffer
+FAIL end
+FAIL the excluded rectangle stays
+FAIL an odd address
+FAIL four threads draw what is theirs
+FAIL one of two threads ends a buffer
+FAIL 64 are live
+FAIL one ended
+FAIL its place is free
+FAIL all ended
+FAIL repeated calls
+FAIL with NULL
+FAIL no window
+m11 uxtheme edges: 20 ok, 34 failures

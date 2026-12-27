@@ -252,6 +252,7 @@ fn spawn_child_in(nt: &mut Nt, dir: &Path, role: &str, test: &str, new_group: bo
         }),
         runtime_data: None,
         host: Default::default(),
+        debugger: None,
     };
     let console_fds: Vec<OwnedFd> = match nt.b.console() {
         Some(c) => vec![c.record_fd().try_clone_to_owned().unwrap(), c.tty().unwrap().try_clone_to_owned().unwrap()],
@@ -938,6 +939,7 @@ fn spawn_with(
         }),
         runtime_data: None,
         host: Default::default(),
+        debugger: None,
     };
     let (ours, theirs) = sys::fd::socketpair().unwrap();
     sys::fd::set_cloexec(theirs.as_fd(), false).unwrap();

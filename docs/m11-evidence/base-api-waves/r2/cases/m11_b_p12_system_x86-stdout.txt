@@ -1,0 +1,8 @@
+sent: FAILED
+applications got it: ok
+to all components: FAILED
+no list of recipients: ok
+posted: ok
+arrives later: ok
+BSF_SENDNOTIFYMESSAGE: ok
+BSF_IGNORECURRENTTASK leaves this process out: ok

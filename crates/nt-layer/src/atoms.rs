@@ -142,6 +142,18 @@ impl Atoms {
         let i = a.checked_sub(atom::FIRST_STRING)? as usize;
         self.slots.get(i)?.as_ref().map(|e| e.name.as_slice())
     }
+
+    /// The references of string atom `a`, and whether it is pinned.
+    pub fn count(&self, a: u16) -> Option<(u32, bool)> {
+        let i = a.checked_sub(atom::FIRST_STRING)? as usize;
+        self.slots.get(i)?.as_ref().map(|e| (e.refs, e.pinned))
+    }
+
+    /// The string atoms, in order.
+    pub fn list(&self) -> Vec<u16> {
+        let used = self.slots.iter().enumerate().filter(|(_, s)| s.is_some());
+        used.map(|(i, _)| atom::FIRST_STRING + i as u16).collect()
+    }
 }
 
 #[cfg(test)]
@@ -210,6 +222,10 @@ mod tests {
         assert_eq!(t.delete(a), Ok(()));
         assert_eq!(t.delete(a), Ok(()));
         assert_eq!(t.find(Arg::Text(&w("NAME"))), Ok(a));
+        assert_eq!(t.count(a), Some((2, true)));
+        let b = t.add(Arg::Text(&w("other"))).unwrap();
+        assert_eq!((t.count(b), t.list()), (Some((1, false)), vec![a, b]));
+        assert_eq!((t.count(0x1234), t.count(0xFFFF)), (None, None));
     }
 
     #[test]

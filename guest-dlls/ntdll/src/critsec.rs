@@ -21,7 +21,7 @@ use nt_types::abi::{Peb, RtlCriticalSection};
 
 use crate::ptr::{self, GuestPtr, read_ptr, read_u32, write_ptr, write_u32};
 use crate::sync;
-use nt_types::Ptr;
+use nt_types::{Ptr, SPtr};
 
 /// `DebugInfo` of a section without debug information.
 const NO_DEBUG_INFO: u64 = u64::MAX;
@@ -304,4 +304,26 @@ pub extern "system" fn RtlSetCriticalSectionSpinCount(c: Ptr, spin: u32) -> u32 
     let old = read_ptr(spin_count(c));
     write_ptr(spin_count(c), spin as u64 & SPIN_COUNT_MASK);
     old as u32
+}
+
+/// `HANDLE RtlQueryCriticalSectionOwner(HANDLE EventHandle, BOOLEAN
+/// AcquireLock)`: the owner of the section whose event is `EventHandle`. NULL:
+/// waiters sleep on an address here, so no event is a section's, and no list
+/// of sections is kept to look in. Two arguments on Windows (run r1, D1400).
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlQueryCriticalSectionOwner(_event: SPtr, _lock: u8) -> u64 {
+    0
+}
+
+/// `FLG_CRITSEC_EVENT_CREATION`.
+const FLG_CRITSEC_EVENT_CREATION: u32 = 0x1000_0000;
+
+/// `PPEB RtlEnableEarlyCriticalSectionEventCreation(VOID)`: sets the flag in
+/// `PEB.NtGlobalFlag` (phnt). It says when a section's event is made, and a
+/// section has none here.
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlEnableEarlyCriticalSectionEventCreation() -> u64 {
+    let flags = field!(ptr::peb(), Peb.nt_global_flag);
+    flags.write(flags.read() | FLG_CRITSEC_EVENT_CREATION);
+    ptr::peb().addr()
 }

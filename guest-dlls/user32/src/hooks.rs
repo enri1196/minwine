@@ -258,7 +258,12 @@ fn call_text(id: i32, code: i32, wp: u64, lp: u64, ansi: bool) -> u64 {
 /// CallMsgFilter: the second is not called when the first answers
 /// nonzero): true when a hook processed it.
 pub(crate) fn msg_filter(msg: u64, code: i32) -> bool {
-    call(WH_SYSMSGFILTER, code, 0, msg) != 0 || call(WH_MSGFILTER, code, 0, msg) != 0
+    msg_filter_text(msg, code, false)
+}
+
+/// [`msg_filter`] for a MSG whose text is ANSI (`ansi`) or Unicode.
+pub(crate) fn msg_filter_text(msg: u64, code: i32, ansi: bool) -> bool {
+    call_text(WH_SYSMSGFILTER, code, 0, msg, ansi) != 0 || call_text(WH_MSGFILTER, code, 0, msg, ansi) != 0
 }
 
 /// A CBT notification: true when a hook vetoes the operation.
@@ -442,6 +447,7 @@ fn install(id: i32, proc: u64, module: u64, thread: u32, ansi: bool) -> u64 {
     if let Some(c) = slot(id) {
         c.fetch_add(1, Ordering::AcqRel);
     }
+    crate::winevents::hook_set(id, proc, thread, h);
     if named {
         ptr::set_last_error(0);
     }
@@ -460,6 +466,7 @@ pub extern "system" fn UnhookWindowsHookEx(hhook: SPtr) -> u32 {
         return 0;
     }
     forget(((ok >> 32) as u32) as i32);
+    crate::winevents::hook_gone(hhook);
     1
 }
 
@@ -476,11 +483,4 @@ pub extern "system" fn CallNextHookEx(_hhk: SPtr, code: i32, wp: Ptr, lp: SPtr) 
         return 0;
     }
     run(&r, code, wp, lp, r.text & hk::TEXT_FROM_ANSI != 0)
-}
-
-/// NotifyWinEvent: minwine has no SetWinEventHook, so no event has a
-/// listener, and Windows then does nothing (the function returns nothing).
-#[unsafe(no_mangle)]
-pub extern "system" fn NotifyWinEvent(_event: u32, _hwnd: SPtr, _object: i32, _child: i32) {
-    let _hwnd = nt_types::wide_s(_hwnd);
 }

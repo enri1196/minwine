@@ -404,7 +404,7 @@ crate::abi_struct! {
     /// (`VOLUME_CREATION_TIME` 0, `VOLUME_SERIAL_NUMBER` 8,
     /// `VOLUME_LABEL_LENGTH` 12, `SUPPORTS_OBJECTS` 16, `VOLUME_LABEL` 18);
     /// asserted against it before it went. Written by nt-layer `files.rs`
-    /// `query_volume` (no label).
+    /// `query_volume`, with the label after it (D1304).
     #[repr(C, packed(2))]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct FileFsVolumeInformation {
@@ -522,6 +522,21 @@ crate::abi_struct! {
         pub write_quota_available: u32 = 28 | 0x1C,
         pub named_pipe_state: u32 = 32 | 0x20,
         pub named_pipe_end: u32 = 36 | 0x24,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 24, x86 = 0x18, no_padding, plain)]
+    /// `FILE_MAILSLOT_QUERY_INFORMATION` (phnt; D1301). Written by nt-layer
+    /// `base/mailslot.rs` `query`.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct FileMailslotQueryInformation {
+        pub maximum_message_size: u32 = 0 | 0x0,
+        pub mailslot_quota: u32 = 4 | 0x4,
+        pub next_message_size: u32 = 8 | 0x8,
+        pub messages_available: u32 = 12 | 0xC,
+        pub read_timeout: i64 = 16 | 0x10,
     }
 }
 

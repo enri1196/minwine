@@ -1,0 +1,51 @@
+logon.nobody: ok
+logon.nobody.a: ok
+logon-ex.nobody: ok
+logon-ex.nobody.a: ok
+logon-exex.nobody: ok
+logon.no-token: ok
+logon.null-user: ok
+observe logon-null-user: 0x57
+logon.type: ok
+observe logon-type: 0x57
+logon.provider: ok
+observe logon-provider: 0x57
+logon-process.nobody: ok
+logon-process.flags: ok
+token: ok
+as-user: ok
+as-user.a: ok
+as-user.no-token: ok
+observe with-token: 0x5
+as-user.no-such-token: ok
+with-token.no-such-token: ok
+observe with-token-no-such-token: 0x6
+audit: ok
+audit.a: ok
+  result 1722 (0x6ba), not 160
+shutdown.arguments: FAIL
+shutdown.elsewhere: ok
+observe shutdown-elsewhere: 0x6ba
+abort: ok
+observe abort: 0x5
+abort.a: ok
+status: ok
+status.a: ok
+status.no-file: ok
+decrypt: ok
+decrypt.no-file: ok
+encrypt.read-only: ok
+observe decrypt-read-only: 0x0
+observe status-read-only: 0x8
+observe decrypt-reserved: 0x0
+profile: ok
+profile.dock: ok
+observe profile-dock: 0x1
+profile.guid: ok
+profile.name-length: ok
+observe profile-name: Undocked Profile
+profile.same: ok
+profile.a: ok
+profile.null: ok
+observe profile-null: 0x57
+FAILED

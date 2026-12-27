@@ -1,0 +1,266 @@
+bind-ctx: ok
+file-name: ok
+item-name: ok
+anti-name: ok
+class-name: ok
+composite-name: ok
+pointer: ok
+pointer-name: ok
+pointer-released: ok
+no-path: ok
+no-path-null: ok
+is-file: ok
+  kind: ok
+  class-id: ok
+  class: ok
+  clean: ok
+  enum: ok
+  no-parts: ok
+  reduce: ok
+  self: ok
+is-item: ok
+  kind: ok
+  class-id: ok
+  class: ok
+  clean: ok
+  enum: ok
+  no-parts: ok
+  reduce: ok
+  self: ok
+is-anti: ok
+  kind: ok
+  class-id: ok
+  class: ok
+  clean: ok
+  enum: ok
+  no-parts: ok
+  reduce: ok
+  self: ok
+is-pointer: ok
+  kind: ok
+  class-id: ok
+  class: ok
+  clean: ok
+  reduce: ok
+  self: ok
+is-class: ok
+  kind: ok
+  class-id: ok
+  class: ok
+  clean: ok
+  enum: ok
+  no-parts: ok
+  reduce: ok
+  self: ok
+is-composite: ok
+  kind: ok
+  class-id: ok
+  class: ok
+  clean: ok
+  reduce: ok
+  self: ok
+file+file: ok
+file+up: ok
+two-absolute: ok
+two-absolute-null: ok
+generic-absolute: ok
+first-only: ok
+first-itself: ok
+neither: ok
+nothing: ok
+file+anti: ok
+item+anti: ok
+anti+item: ok
+anti+anti: ok
+composite+anti: ok
+composite+inverse: ok
+file+anti+file: ok
+simple-file: ok
+simple-item: ok
+simple-anti: ok
+simple-composite: ok
+simple-removed: ok
+enum: ok
+enum-next: ok
+enum-count: ok
+part-0: ok
+part-1: ok
+part-2: ok
+enum-back: ok
+back-next: ok
+last-first: ok
+inverse: ok
+inverse-name: ok
+no-inverse: ok
+no-inverse-null: ok
+equal-file: ok
+unequal-file: ok
+equal-item: ok
+file-and-item: ok
+equal-composite: ok
+equal-class: ok
+equal-anti: ok
+one-anti-and-two: ok
+prefix-files: ok
+  prefix: FAIL (00000000 c:\a\)
+prefix-same: ok
+  prefix: ok
+prefix-me: ok
+  prefix: ok
+prefix-him: ok
+  prefix: ok
+prefix-none: ok
+  prefix: ok
+prefix-share: ok
+  prefix: ok
+prefix-composite: ok
+  prefix: ok
+prefix-of-composite: ok
+  prefix: ok
+prefix-items: ok
+  prefix: ok
+prefix-anti: ok
+  prefix: ok
+relative-files: ok
+  relative: ok
+relative-drives: ok
+  relative: ok
+relative-items: ok
+  relative: ok
+relative-anti: ok
+  relative: ok
+relative-composite: ok
+  relative: ok
+relative-to-other-file: ok
+relative-composed: ok
+reserved: ok
+function-relative: FAIL (000401e5, not 00000000)
+function-relative-name: FAIL (00000000 c:\b)
+function-prefix: FAIL (800401ee, not 00000000)
+function-prefix-name: FAIL
+number-file: ok (hash 000186e3, 34 bytes)
+  hash-number: ok
+  bytes: ok
+number-path: ok (hash 0074ea82, 42 bytes)
+  hash-number: ok
+  bytes: ok
+number-item: ok (hash 000005f5, 28 bytes)
+  hash-number: ok
+  bytes: ok
+number-anti: ok (hash 80000001, 20 bytes)
+  hash-number: ok
+  bytes: ok
+number-class: ok (hash 7b1f0c55, 32 bytes)
+  hash-number: ok
+  bytes: ok
+number-composite: ok (hash 00018316, 78 bytes)
+  hash-number: ok
+  bytes: ok
+stream-file
+  save: ok
+  size: ok
+  size-enough: ok
+  load: ok
+  equal: ok
+  hash: ok
+  cut: ok
+stream-up
+  save: ok
+  size: ok
+  size-enough: ok
+  load: ok
+  equal: ok
+  hash: ok
+  cut: FAIL
+stream-item
+  save: ok
+  size: ok
+  size-enough: ok
+  load: ok
+  equal: ok
+  hash: ok
+  cut: ok
+stream-anti
+  save: ok
+  size: ok
+  size-enough: ok
+  load: ok
+  equal: ok
+  hash: ok
+  cut: ok
+stream-class
+  save: ok
+  size: ok
+  size-enough: ok
+  load: ok
+  equal: ok
+  hash: ok
+  cut: ok
+stream-composite
+  save: ok
+  size: ok
+  size-enough: ok
+  load: ok
+  equal: ok
+  hash: ok
+  cut: ok
+pointer-not-saved: ok
+save-nothing: FAIL (80070057, not 80040007)
+null-class: FAIL (80040154, not 00000000)
+null-class-null: ok
+create-instance: ok
+empty-file: ok
+class-object: ok
+no-aggregation: ok
+rot-data: ok
+comparison: ok
+no-room: ok
+same-data: ok
+item-data: ok
+item-data-other: ok
+observe item-data-same: 00000001
+anti-most: FAIL (80070057, not 00000000)
+anti-too-many: ok
+reduce-twice: ok
+reduce-left-first: ok
+reduce-left-again: ok
+reduce-released: ok
+pointer-to-thing: ok
+bind-pointer: ok
+bound-thing: ok
+bind-option: ok
+bind-option-null: ok
+lone-item: ok
+lone-storage: ok
+item-with-left: ok
+item-object: ok
+item-name: ok
+item-running: ok
+bind-composite: ok
+missing-item: ok
+missing-null: ok
+parse: ok
+parse-eaten: ok
+parse-name: ok
+bind-anti: ok
+objref: ok
+bind-objref: ok
+objref-object: ok
+objref-running: ok
+objref-name: ok
+objref-prefix: ok
+objref-get: ok
+objref-got: ok
+is-objref: ok
+  kind: ok
+  class-id: ok
+  class: ok
+  clean: ok
+  enum: ok
+  no-parts: ok
+  reduce: ok
+  self: ok
+objref-gone: FAIL (00000000, not 8000ffff)
+objref-stopped: FAIL (00000000, not 00000001)
+things-released: FAIL
+failures: 12

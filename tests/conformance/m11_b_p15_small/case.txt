@@ -1,0 +1,7 @@
+# M11 (tests/guest-progs/m11_b_p15_small.c):
+# The hash of a name, the second names of months, OleTranslateColor,
+# OleIconToCursor and active objects (P15, D1320).
+exe = m11_b_p15_small.exe
+since = M11
+profiles = no-display
+timeout-seconds = 60

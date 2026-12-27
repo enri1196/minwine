@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-03
 - **Milestone:** M9
-- **Amended by:** D696, D716
+- **Amended by:** D696, D716, D1319
 - **Superseded by:** —
 
 **Decision.** Step 7 of `docs/plans/guest-rust-idioms.md` (D682 item 6)

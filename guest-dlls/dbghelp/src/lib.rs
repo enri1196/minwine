@@ -8,11 +8,21 @@
 //! (D774); minidumps and the rest are not provided (D444 tier 3: only when
 //! a target needs it).
 
+//!
+//! What the program gives is of a type that says what it is (D1358): an
+//! [`Address`](address::Address) of 64 bits in both widths, a session's
+//! [`Handle`](guest_common::handle::Handle), a pointer to a structure.
+
 #![no_std]
 
+pub mod address;
+pub mod answer;
 #[allow(non_snake_case)]
 mod imports;
 pub mod minidump;
+mod modules;
+mod ptr;
+mod sessions;
 pub mod sym;
 #[cfg_attr(target_arch = "x86", path = "walk32.rs")]
 mod walk;

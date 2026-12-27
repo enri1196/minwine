@@ -83,6 +83,49 @@ fn a_font_added_after_a_realization_is_realized() {
     assert_eq!(e.realize(&lf("Minwine Test", -16, 400)).unwrap().family, "Minwine Test");
 }
 
+/// GetCharABCWidths' A and B: the glyph's edges to the nearest pixel, as
+/// native run 51923981536 has them (D1404).
+#[test]
+fn black_boxes_are_the_glyphs() {
+    let mut e = engine();
+    let f = e.realize(&lf("Minwine Test", -16, 400)).unwrap();
+    assert_eq!(e.black_boxes(&f, &[1, 2, 3, 4, 99]).unwrap(), [(0, 1), (2, 7), (1, 8), (1, 9), (1, 6)]);
+    let small = e.realize(&lf("Minwine Test", -6, 400)).unwrap();
+    assert_eq!(e.black_boxes(&small, &[0, 1, 2, 3]).unwrap(), [(0, 3), (0, 1), (1, 2), (0, 3)]);
+    let cell = e.realize(&lf("Minwine Test", -17, 400)).unwrap();
+    assert_eq!(e.black_boxes(&cell, &[0, 2, 3]).unwrap(), [(1, 6), (2, 8), (1, 9)]);
+}
+
+/// The outline of text is where the text is drawn, y down from the top of
+/// the cell (the ascent is 14 pixels).
+#[test]
+fn outlines_of_text() {
+    let mut e = engine();
+    let mut f = e.realize(&lf("Minwine Test", -16, 400)).unwrap();
+    f.spacing.extra = 1;
+    let text: Vec<u16> = "A B".encode_utf16().collect();
+    let (l, o) = e.outline(&f, &text);
+    assert_eq!(l.width, 28);
+    let [a, arch] = &o.glyphs[..] else { panic!("two glyphs with one contour each") };
+    assert!(o.lines.is_empty());
+    let line = |x: f64, y: f64| Curve::Line((x, y));
+    let back = vec![line(2.0, 4.0), line(9.0, 4.0), line(9.0, 14.0), line(2.0, 14.0)];
+    assert_eq!(*a, Figure { start: (2.0, 14.0), curves: back });
+    // B's two quadratic curves are the same cubic ones.
+    assert_eq!(arch.start, (18.0, 14.0));
+    let Curve::Bezier(p, q, end) = arch.curves[0] else { panic!("a curve") };
+    let near = |a: P, b: P| (a.0 - b.0).abs() < 1e-6 && (a.1 - b.1).abs() < 1e-6;
+    assert!(near(p, (18.0, 14.0 - 20.0 / 3.0)) && near(end, (22.0, 4.0)));
+    assert!(near(q, (22.0 - 8.0 / 3.0, 4.0)));
+    let moved = arch.placed(2.0, 10.0, -4.0);
+    assert_eq!(moved.start, (46.0, 10.0));
+    // An underline is a rectangle.
+    let under = LogFont { underline: true, ..lf("Minwine Test", -16, 400) };
+    let f = e.realize(&under).unwrap();
+    let (_, o) = e.outline(&f, &text);
+    assert_eq!((o.lines.len(), o.lines[0].start), (1, (0.0, 16.0)));
+}
+
 #[test]
 fn glyph_indices() {
     let mut e = engine();

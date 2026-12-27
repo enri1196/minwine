@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-25
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1301
 - **Superseded by:** —
 
 Creating a named event, mutex or semaphore looks the name up in the prefix's

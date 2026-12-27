@@ -1,0 +1,14 @@
+# M11, D1273 (tests/guest-progs/m11_b_p02_sd_checks.c):
+# What Wine lacks or answers differently of ntdll's security descriptors,
+# boundary descriptors and the descriptors of private objects, by phnt's and
+# Learn's contracts.
+# Self-checking, no goldens: it must exit 0 (D49).
+# Corrected by native run 51923981536 (docs/m11-evidence/base-api-waves/r1, D1401).
+# What follows the boundary descriptors is not confirmed: the program ended
+# there on Windows.
+# Corrected by native run 52106714478 (docs/m11-evidence/base-api-waves/r2, D1417).
+exe = m11_b_p02_sd_checks.exe
+since = M11
+oracle = no
+profiles = no-display
+timeout-seconds = 60

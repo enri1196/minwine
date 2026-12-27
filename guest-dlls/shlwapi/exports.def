@@ -68,3 +68,296 @@ PathStripToRootW = kernelbase.PathStripToRootW
 PathUnquoteSpacesA = kernelbase.PathUnquoteSpacesA
 PathUnquoteSpacesW = kernelbase.PathUnquoteSpacesW
 UrlEscapeW = kernelbase.UrlEscapeW
+; P17 (D1324)
+IsCharSpaceA = kernelbase.IsCharSpaceA
+IsCharSpaceW = kernelbase.IsCharSpaceW @29
+StrCatBuffA = kernelbase.StrCatBuffA
+StrCatBuffW = kernelbase.StrCatBuffW
+StrCatChainW = kernelbase.StrCatChainW
+StrChrA = kernelbase.StrChrA
+StrChrIA = kernelbase.StrChrIA
+StrChrIW = kernelbase.StrChrIW
+StrChrNIW = kernelbase.StrChrNIW
+StrChrNW = kernelbase.StrChrNW
+StrChrW = kernelbase.StrChrW
+StrCmpCA = kernelbase.StrCmpCA @155
+StrCmpCW = kernelbase.StrCmpCW @156
+StrCmpICA = kernelbase.StrCmpICA @157
+StrCmpICW = kernelbase.StrCmpICW @158
+StrCmpIW = kernelbase.StrCmpIW
+StrCmpLogicalW = kernelbase.StrCmpLogicalW
+StrCmpNA = kernelbase.StrCmpNA
+StrCmpNCA = kernelbase.StrCmpNCA @151
+StrCmpNCW = kernelbase.StrCmpNCW @152
+StrCmpNIA = kernelbase.StrCmpNIA
+StrCmpNICA = kernelbase.StrCmpNICA @153
+StrCmpNICW = kernelbase.StrCmpNICW @154
+StrCmpNIW = kernelbase.StrCmpNIW
+StrCmpNW = kernelbase.StrCmpNW
+StrCmpW = kernelbase.StrCmpW
+StrCpyNW = kernelbase.StrCpyNW
+StrCSpnA = kernelbase.StrCSpnA
+StrCSpnIA = kernelbase.StrCSpnIA
+StrCSpnIW = kernelbase.StrCSpnIW
+StrCSpnW = kernelbase.StrCSpnW
+StrDupA = kernelbase.StrDupA
+StrDupW = kernelbase.StrDupW
+StrIsIntlEqualA = kernelbase.StrIsIntlEqualA
+StrIsIntlEqualW = kernelbase.StrIsIntlEqualW
+StrPBrkA = kernelbase.StrPBrkA
+StrPBrkW = kernelbase.StrPBrkW
+StrRChrA = kernelbase.StrRChrA
+StrRChrIA = kernelbase.StrRChrIA
+StrRChrIW = kernelbase.StrRChrIW
+StrRChrW = kernelbase.StrRChrW
+StrRStrIA = kernelbase.StrRStrIA
+StrRStrIW = kernelbase.StrRStrIW
+StrSpnA = kernelbase.StrSpnA
+StrSpnW = kernelbase.StrSpnW
+StrStrA = kernelbase.StrStrA
+StrStrIA = kernelbase.StrStrIA
+StrStrIW = kernelbase.StrStrIW
+StrStrNIW = kernelbase.StrStrNIW
+StrStrNW = kernelbase.StrStrNW
+StrStrW = kernelbase.StrStrW
+StrToInt64ExA = kernelbase.StrToInt64ExA
+StrToInt64ExW = kernelbase.StrToInt64ExW
+StrToIntA = kernelbase.StrToIntA
+StrToIntExA = kernelbase.StrToIntExA
+StrToIntExW = kernelbase.StrToIntExW
+StrToIntW = kernelbase.StrToIntW
+StrTrimA = kernelbase.StrTrimA
+StrTrimW = kernelbase.StrTrimW
+ChrCmpIA
+ChrCmpIW
+IntlStrEqWorkerA
+IntlStrEqWorkerW
+SHStripMneumonicA
+SHStripMneumonicW
+StrCatW
+StrCpyW
+StrFormatByteSize64A
+StrFormatByteSizeA
+StrFormatByteSizeEx
+StrFormatByteSizeW
+StrFormatKBSizeA
+StrFormatKBSizeW
+StrFromTimeIntervalA
+StrFromTimeIntervalW
+StrNCatA
+StrNCatW
+StrRetToBSTR
+StrRetToBufA
+StrRetToBufW
+StrRetToStrA
+StrRetToStrW
+wnsprintfA
+wnsprintfW
+wvnsprintfA
+wvnsprintfW
+PathCommonPrefixA = kernelbase.PathCommonPrefixA
+PathCommonPrefixW = kernelbase.PathCommonPrefixW
+PathFindNextComponentA = kernelbase.PathFindNextComponentA
+PathFindNextComponentW = kernelbase.PathFindNextComponentW
+PathGetArgsA = kernelbase.PathGetArgsA
+PathGetArgsW = kernelbase.PathGetArgsW
+PathGetCharTypeA = kernelbase.PathGetCharTypeA
+PathGetCharTypeW = kernelbase.PathGetCharTypeW
+PathIsFileSpecA = kernelbase.PathIsFileSpecA
+PathIsFileSpecW = kernelbase.PathIsFileSpecW
+PathIsLFNFileSpecA = kernelbase.PathIsLFNFileSpecA
+PathIsLFNFileSpecW = kernelbase.PathIsLFNFileSpecW
+PathIsPrefixA = kernelbase.PathIsPrefixA
+PathIsPrefixW = kernelbase.PathIsPrefixW
+PathIsSameRootA = kernelbase.PathIsSameRootA
+PathIsSameRootW = kernelbase.PathIsSameRootW
+PathIsUNCServerA = kernelbase.PathIsUNCServerA
+PathIsUNCServerShareA = kernelbase.PathIsUNCServerShareA
+PathIsUNCServerShareW = kernelbase.PathIsUNCServerShareW
+PathIsUNCServerW = kernelbase.PathIsUNCServerW
+PathMatchSpecExA = kernelbase.PathMatchSpecExA
+PathMatchSpecExW = kernelbase.PathMatchSpecExW
+PathParseIconLocationA = kernelbase.PathParseIconLocationA
+PathParseIconLocationW = kernelbase.PathParseIconLocationW
+PathRelativePathToA = kernelbase.PathRelativePathToA
+PathRelativePathToW = kernelbase.PathRelativePathToW
+PathSearchAndQualifyA = kernelbase.PathSearchAndQualifyA
+PathSearchAndQualifyW = kernelbase.PathSearchAndQualifyW
+PathUnExpandEnvStringsA = kernelbase.PathUnExpandEnvStringsA
+PathUnExpandEnvStringsW = kernelbase.PathUnExpandEnvStringsW
+PathBuildRootA
+PathBuildRootW
+PathCompactPathA
+PathCompactPathExA
+PathCompactPathW
+PathFindOnPathA
+PathFindOnPathW
+PathFindSuffixArrayA
+PathFindSuffixArrayW
+PathIsContentTypeA
+PathIsContentTypeW
+PathIsDirectoryEmptyA
+PathIsDirectoryEmptyW
+PathIsSystemFolderA
+PathIsSystemFolderW
+PathMakePrettyA
+PathMakePrettyW
+PathMakeSystemFolderA
+PathMakeSystemFolderW
+PathRemoveArgsA
+PathRemoveArgsW
+PathSetDlgItemPathA
+PathSetDlgItemPathW
+PathUndecorateA
+PathUndecorateW
+PathUnmakeSystemFolderA
+PathUnmakeSystemFolderW
+PathCompactPathExW
+HashData = kernelbase.HashData
+ParseURLA = kernelbase.ParseURLA
+ParseURLW = kernelbase.ParseURLW
+PathCreateFromUrlA = kernelbase.PathCreateFromUrlA
+PathCreateFromUrlAlloc = kernelbase.PathCreateFromUrlAlloc
+PathCreateFromUrlW = kernelbase.PathCreateFromUrlW
+PathIsURLA = kernelbase.PathIsURLA
+PathIsURLW = kernelbase.PathIsURLW
+UrlApplySchemeA = kernelbase.UrlApplySchemeA
+UrlApplySchemeW = kernelbase.UrlApplySchemeW
+UrlCanonicalizeA = kernelbase.UrlCanonicalizeA
+UrlCanonicalizeW = kernelbase.UrlCanonicalizeW
+UrlCombineA = kernelbase.UrlCombineA
+UrlCombineW = kernelbase.UrlCombineW
+UrlCompareA = kernelbase.UrlCompareA
+UrlCompareW = kernelbase.UrlCompareW
+UrlCreateFromPathA = kernelbase.UrlCreateFromPathA
+UrlCreateFromPathW = kernelbase.UrlCreateFromPathW
+UrlEscapeA = kernelbase.UrlEscapeA
+UrlFixupW = kernelbase.UrlFixupW
+UrlGetLocationA = kernelbase.UrlGetLocationA
+UrlGetLocationW = kernelbase.UrlGetLocationW
+UrlGetPartA = kernelbase.UrlGetPartA
+UrlGetPartW = kernelbase.UrlGetPartW
+UrlHashA = kernelbase.UrlHashA
+UrlHashW = kernelbase.UrlHashW
+UrlIsA = kernelbase.UrlIsA
+UrlIsNoHistoryA = kernelbase.UrlIsNoHistoryA
+UrlIsNoHistoryW = kernelbase.UrlIsNoHistoryW
+UrlIsOpaqueA = kernelbase.UrlIsOpaqueA
+UrlIsOpaqueW = kernelbase.UrlIsOpaqueW
+UrlIsW = kernelbase.UrlIsW
+UrlUnescapeA = kernelbase.UrlUnescapeA
+UrlUnescapeW = kernelbase.UrlUnescapeW
+SHRegCloseUSKey = kernelbase.SHRegCloseUSKey
+SHRegDeleteUSValueA = kernelbase.SHRegDeleteUSValueA
+SHRegDeleteUSValueW = kernelbase.SHRegDeleteUSValueW
+SHRegEnumUSKeyA = kernelbase.SHRegEnumUSKeyA
+SHRegEnumUSKeyW = kernelbase.SHRegEnumUSKeyW
+SHRegGetBoolUSValueA = kernelbase.SHRegGetBoolUSValueA
+SHRegGetBoolUSValueW = kernelbase.SHRegGetBoolUSValueW
+SHRegGetUSValueA = kernelbase.SHRegGetUSValueA
+SHRegGetUSValueW = kernelbase.SHRegGetUSValueW
+SHRegOpenUSKeyA = kernelbase.SHRegOpenUSKeyA
+SHRegOpenUSKeyW = kernelbase.SHRegOpenUSKeyW
+SHRegQueryUSValueA = kernelbase.SHRegQueryUSValueA
+SHRegQueryUSValueW = kernelbase.SHRegQueryUSValueW
+SHRegSetUSValueA = kernelbase.SHRegSetUSValueA
+SHRegSetUSValueW = kernelbase.SHRegSetUSValueW
+SHCopyKeyA = shcore.SHCopyKeyA
+SHCopyKeyW = shcore.SHCopyKeyW
+SHDeleteEmptyKeyA = shcore.SHDeleteEmptyKeyA
+SHDeleteEmptyKeyW = shcore.SHDeleteEmptyKeyW
+SHDeleteKeyA = shcore.SHDeleteKeyA
+SHDeleteKeyW = shcore.SHDeleteKeyW
+SHDeleteValueA = shcore.SHDeleteValueA
+SHDeleteValueW = shcore.SHDeleteValueW
+SHEnumKeyExA = shcore.SHEnumKeyExA
+SHEnumKeyExW = shcore.SHEnumKeyExW
+SHEnumValueA = shcore.SHEnumValueA
+SHEnumValueW = shcore.SHEnumValueW
+SHGetValueA = shcore.SHGetValueA
+SHGetValueW = shcore.SHGetValueW
+SHQueryInfoKeyA = shcore.SHQueryInfoKeyA
+SHQueryInfoKeyW = shcore.SHQueryInfoKeyW
+SHQueryValueExA = shcore.SHQueryValueExA
+SHQueryValueExW = shcore.SHQueryValueExW
+SHRegDuplicateHKey = shcore.SHRegDuplicateHKey
+SHRegGetIntW = shcore.SHRegGetIntW @280
+SHRegGetPathA = shcore.SHRegGetPathA
+SHRegGetPathW = shcore.SHRegGetPathW
+SHRegGetValueA = shcore.SHRegGetValueA
+SHRegGetValueFromHKCUHKLM = shcore.SHRegGetValueFromHKCUHKLM
+SHRegGetValueW = shcore.SHRegGetValueW
+SHRegSetPathA = shcore.SHRegSetPathA
+SHRegSetPathW = shcore.SHRegSetPathW
+SHSetValueA = shcore.SHSetValueA
+SHSetValueW = shcore.SHSetValueW
+SHRegCreateUSKeyA
+SHRegCreateUSKeyW
+SHRegDeleteEmptyUSKeyA
+SHRegDeleteEmptyUSKeyW
+SHRegEnumUSValueA
+SHRegEnumUSValueW
+SHRegQueryInfoUSKeyA
+SHRegQueryInfoUSKeyW
+SHRegWriteUSValueA
+SHRegWriteUSValueW
+SHRegGetBoolValueFromHKCUHKLM
+IStream_Copy = shcore.IStream_Copy
+IStream_Read = shcore.IStream_Read
+IStream_ReadStr = shcore.IStream_ReadStr
+IStream_Reset = shcore.IStream_Reset
+IStream_Size = shcore.IStream_Size
+IStream_Write = shcore.IStream_Write
+IStream_WriteStr = shcore.IStream_WriteStr
+SHAnsiToAnsi = shcore.SHAnsiToAnsi
+SHAnsiToUnicode = shcore.SHAnsiToUnicode
+SHCreateMemStream = shcore.SHCreateMemStream @12
+SHCreateStreamOnFileA = shcore.SHCreateStreamOnFileA
+SHCreateStreamOnFileEx = shcore.SHCreateStreamOnFileEx
+SHCreateStreamOnFileW = shcore.SHCreateStreamOnFileW
+SHCreateThread = shcore.SHCreateThread
+SHCreateThreadRef = shcore.SHCreateThreadRef
+SHCreateThreadWithHandle = shcore.SHCreateThreadWithHandle @615
+SHGetThreadRef = shcore.SHGetThreadRef
+SHOpenRegStream2A = shcore.SHOpenRegStream2A
+SHOpenRegStream2W = shcore.SHOpenRegStream2W
+SHOpenRegStreamA = shcore.SHOpenRegStreamA
+SHOpenRegStreamW = shcore.SHOpenRegStreamW
+SHReleaseThreadRef = shcore.SHReleaseThreadRef
+SHSetThreadRef = shcore.SHSetThreadRef
+SHStrDupA = shcore.SHStrDupA
+SHStrDupW = shcore.SHStrDupW
+SHUnicodeToAnsi = shcore.SHUnicodeToAnsi
+SHUnicodeToUnicode = shcore.SHUnicodeToUnicode
+IStream_ReadPidl
+IStream_WritePidl
+SHAllocShared
+SHFreeShared
+SHLockShared
+SHUnlockShared
+AssocCreate
+AssocGetPerceivedType
+AssocIsDangerous
+AssocQueryKeyA
+AssocQueryKeyW
+AssocQueryStringA
+AssocQueryStringByKeyA
+AssocQueryStringByKeyW
+ConnectToConnectionPoint
+DllGetVersion
+GetMenuPosFromID
+GUIDFromStringA @269 NONAME
+GUIDFromStringW @270
+SHAutoComplete
+ShellMessageBoxA
+ShellMessageBoxW
+SHFormatDateTimeA
+SHFormatDateTimeW
+SHIsChildOrSelf
+SHIsLowMemoryMachine
+SHMessageBoxCheckA
+SHMessageBoxCheckW
+WhichPlatform
+QISearch = kernelbase.QISearch @219
+SHSendMessageBroadcastA @432
+SHSendMessageBroadcastW @433

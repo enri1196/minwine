@@ -59,7 +59,7 @@ pub extern "system" fn GetSidSubAuthorityCount(sid: Ptr) -> u64 {
 }
 
 /// The SID at `p` as bytes, when its header is valid (D794).
-fn sid_bytes(p: u64, out: &mut [u8; rtl::sid::length(rtl::sid::MAX_SUB_AUTHORITIES)]) -> Option<usize> {
+pub(crate) fn sid_bytes(p: u64, out: &mut [u8; rtl::sid::length(rtl::sid::MAX_SUB_AUTHORITIES)]) -> Option<usize> {
     let mut header = [0u8; 8];
     ptr::read_bytes_into(GuestPtr::new(p), &mut header);
     if !rtl::sid::valid_header(&header) {
@@ -401,6 +401,9 @@ pub extern "system" fn AccessCheck(
 /// with `READ_CONTROL` (and `ACCESS_SYSTEM_SECURITY` for the SACL), then
 /// `NtQuerySecurityObject` (D844), self-relative. A buffer too short is
 /// `ERROR_INSUFFICIENT_BUFFER` with the size in `*lpnLengthNeeded` (Learn).
+/// A symbolic link's own descriptor is read (Learn, "Symbolic Link Effects
+/// on File Systems Functions"; D1282): the one it inherits, as it can hold
+/// none.
 #[unsafe(no_mangle)]
 pub extern "system" fn GetFileSecurityW(name: Ptr, info: u32, sd: Ptr, length: u32, needed: Ptr) -> u32 {
     let name = nt_types::wide(name);
@@ -416,7 +419,8 @@ pub extern "system" fn GetFileSecurityW(name: Ptr, info: u32, sd: Ptr, length: u
     if info & SACL != 0 {
         access |= ACCESS_SYSTEM_SECURITY;
     }
-    let h = match crate::base::open_dos(name, access, nt_types::file::options::FILE_OPEN_FOR_BACKUP_INTENT) {
+    use nt_types::file::options::{FILE_OPEN_FOR_BACKUP_INTENT, FILE_OPEN_REPARSE_POINT};
+    let h = match crate::base::open_dos(name, access, FILE_OPEN_FOR_BACKUP_INTENT | FILE_OPEN_REPARSE_POINT) {
         Ok(h) => h,
         Err(s) => return bool_of(s),
     };
@@ -431,12 +435,6 @@ pub extern "system" fn GetFileSecurityW(name: Ptr, info: u32, sd: Ptr, length: u
 
 /// `ERROR_INVALID_SID`.
 const INVALID_SID: u32 = 1337;
-/// `ERROR_NO_IMPERSONATION_TOKEN`.
-const NO_IMPERSONATION_TOKEN: u32 = 1309;
-/// `TokenIntegrityLevel`, queried only to learn whether a handle is a token.
-const TOKEN_INTEGRITY_LEVEL: u32 = 25;
-/// `TokenElevation`.
-const TOKEN_ELEVATION: u32 = 20;
 
 /// `BOOL AllocateLocallyUniqueId(PLUID Luid)` (D764):
 /// `NtAllocateLocallyUniqueId`, its status as the last error.
@@ -496,97 +494,29 @@ pub extern "system" fn FreeSid(sid: Ptr) -> u64 {
     0
 }
 
-/// `TokenUser`.
-const TOKEN_USER: u32 = 1;
-/// `TOKEN_QUERY`.
-const TOKEN_QUERY: u32 = 0x8;
-
-/// A `TOKEN_USER` with room for its SID after it.
-#[repr(C)]
-struct TokenUserBuf {
-    /// `SID_AND_ATTRIBUTES`: the SID's address and the attributes.
-    user: [nt_types::Ptr; 2],
-    sid: [u8; rtl::sid::length(rtl::sid::MAX_SUB_AUTHORITIES)],
-}
-
-/// The process token's user SID (D794): the prefix's user, as
-/// `NtQueryInformationToken(TokenUser)` gives it.
-fn token_user(out: &mut [u8; rtl::sid::length(rtl::sid::MAX_SUB_AUTHORITIES)]) -> Option<usize> {
-    let mut token = 0u64;
-    let current = u64::MAX; // NtCurrentProcess()
-    if !NtStatus(imports::NtOpenProcessToken(current, TOKEN_QUERY, ptr::addr_of(&mut token))).is_success() {
-        return None;
-    }
-    let mut buf = TokenUserBuf { user: [0; 2], sid: [0; rtl::sid::length(rtl::sid::MAX_SUB_AUTHORITIES)] };
-    let mut need = 0u32;
-    let size = size_of::<TokenUserBuf>() as u32;
-    let st = imports::NtQueryInformationToken(token, TOKEN_USER, ptr::addr_of(&mut buf), size, ptr::addr_of(&mut need));
-    imports::NtClose(token);
-    if !NtStatus(st).is_success() {
-        return None;
-    }
-    let mut header = [0u8; 8];
-    header.copy_from_slice(buf.sid.first_chunk::<8>()?);
-    if !rtl::sid::valid_header(&header) {
-        return None;
-    }
-    *out = buf.sid;
-    Some(rtl::sid::length(header[1]))
-}
-
-/// The process's token is an elevated one (`TokenElevation`, D1138).
-fn elevated() -> bool {
-    let mut token = 0u64;
-    if !NtStatus(imports::NtOpenProcessToken(u64::MAX, TOKEN_QUERY, ptr::addr_of(&mut token))).is_success() {
-        return false;
-    }
-    let (mut yes, mut need) = (0u32, 0u32);
-    let size = size_of::<u32>() as u32;
-    let st =
-        imports::NtQueryInformationToken(token, TOKEN_ELEVATION, ptr::addr_of(&mut yes), size, ptr::addr_of(&mut need));
-    imports::NtClose(token);
-    NtStatus(st).is_success() && yes != 0
-}
-
 /// `BOOL CheckTokenMembership(HANDLE TokenHandle, PSID SidToCheck, PBOOL
-/// IsMember)` (D738 item 12, D794). NULL is the calling thread's token, a
-/// copy of the process's primary token (minwine has no impersonation): the
-/// SID is a member when it is the token's user (D794: Windows' membership
-/// check counts the user SID, Learn's `CheckTokenMembership` "enabled in
-/// the token") or one of the groups the token has enabled
-/// (`rtl::sid::ENABLED_GROUPS`, inferred; Administrators too when the
-/// process is elevated, D1138). A token handle must be an
-/// impersonation token (Learn); every minwine token is a primary one, so it
-/// is `ERROR_NO_IMPERSONATION_TOKEN` (inferred), and a handle that is not
-/// a token is the query's error. A SID that is not valid is
-/// `ERROR_INVALID_SID` (inferred). A bad pointer faults (inferred).
+/// IsMember)` (D738 item 12, D794, D1300): `CheckTokenMembershipEx` without
+/// flags.
 #[unsafe(no_mangle)]
 pub extern "system" fn CheckTokenMembership(token: SPtr, sid: Ptr, member: Ptr) -> u32 {
-    let token = nt_types::wide_s(token);
-    let sid = nt_types::wide(sid);
-    let member = nt_types::wide(member);
-    use rtl::sid as s;
-    if token != 0 {
-        let mut need = 0u32;
-        let st = imports::NtQueryInformationToken(token, TOKEN_INTEGRITY_LEVEL, 0, 0, ptr::addr_of(&mut need));
-        let st = NtStatus(st);
-        if st == NtStatus::BUFFER_TOO_SMALL || st == NtStatus::ACCESS_DENIED || st.is_success() {
-            return fail(NO_IMPERSONATION_TOKEN);
-        }
-        return bool_of(st.to_raw());
+    CheckTokenMembershipEx(token, sid, 0, member)
+}
+
+/// `BOOL CheckTokenMembershipEx(HANDLE TokenHandle, PSID SidToCheck, DWORD
+/// Flags, PBOOL IsMember)` (D1300): `RtlCheckTokenMembershipEx`. NULL is the
+/// token in effect. The SID is a member when it is the token's user (D794) or
+/// a group enabled in it. A token handle must be an impersonation token's
+/// (Learn): `ERROR_NO_IMPERSONATION_TOKEN` for a primary one's (inferred). A
+/// SID that is not valid is `ERROR_INVALID_SID` (inferred).
+#[unsafe(no_mangle)]
+pub extern "system" fn CheckTokenMembershipEx(token: SPtr, sid: Ptr, flags: u32, member: Ptr) -> u32 {
+    let mut yes = 0u8;
+    let (token, sid) = (nt_types::wide_s(token), nt_types::wide(sid));
+    let s = imports::RtlCheckTokenMembershipEx(token, sid, flags, ptr::addr_of(&mut yes));
+    if NtStatus(s).is_success() {
+        ptr::write_u32(nt_types::wide(member), yes.into());
     }
-    let mut header = [0u8; 8];
-    ptr::read_bytes_into(GuestPtr::new(sid), &mut header);
-    if !s::valid_header(&header) {
-        return fail(INVALID_SID);
-    }
-    let len = s::length(header[1]);
-    let mut bytes = [0u8; s::length(s::MAX_SUB_AUTHORITIES)];
-    ptr::read_bytes_into(GuestPtr::new(sid), &mut bytes[..len]);
-    let mut user = [0u8; s::length(s::MAX_SUB_AUTHORITIES)];
-    let is_user = token_user(&mut user).is_some_and(|n| user.get(..n) == bytes.get(..len));
-    ptr::write_u32(member, u32::from(is_user || s::is_enabled_group(&bytes[..len], elevated())));
-    1
+    bool_of(s)
 }
 
 // ---------------------------------------------------------------------------
@@ -597,7 +527,7 @@ pub extern "system" fn CheckTokenMembership(token: SPtr, sid: Ptr, member: Ptr) 
 // has them as code). The decisions are `rtl::acl`'s; a bad pointer faults
 // (inferred).
 
-use nt_types::abi::{AccessAllowedAce, Plain, SecurityDescriptor, SecurityDescriptorRelative};
+use nt_types::abi::{AccessAllowedAce, Plain, SecurityDescriptor};
 use rtl::acl::{self, Part};
 
 /// `BOOL InitializeSecurityDescriptor(PSECURITY_DESCRIPTOR
@@ -655,48 +585,6 @@ pub extern "system" fn SetSecurityDescriptorGroup(sd: Ptr, group: Ptr, defaulted
     let sd = nt_types::wide(sd);
     let group = nt_types::wide(group);
     set_sd_part(sd, Part::Group, group, defaulted)
-}
-
-/// `BOOL IsValidSecurityDescriptor(PSECURITY_DESCRIPTOR
-/// pSecurityDescriptor)` (Learn, D1198), of an absolute or a self-relative
-/// descriptor (`rtl::acl::valid_descriptor`). NULL is FALSE (inferred);
-/// Learn gives no extended error information.
-#[unsafe(no_mangle)]
-pub extern "system" fn IsValidSecurityDescriptor(sd: Ptr) -> u32 {
-    let sd = nt_types::wide(sd);
-    if sd == 0 {
-        return 0;
-    }
-    let head = GuestPtr::<SecurityDescriptorRelative>::new(sd).read();
-    let (owner, group, sacl, dacl) = if head.control & acl::SE_SELF_RELATIVE != 0 {
-        let at = |o: u32| if o == 0 { 0 } else { sd + u64::from(o) };
-        (at(head.owner), at(head.group), at(head.sacl), at(head.dacl))
-    } else {
-        let abs = GuestPtr::<SecurityDescriptor>::new(sd).read();
-        let at = nt_types::wide;
-        (at(abs.owner), at(abs.group), at(abs.sacl), at(abs.dacl))
-    };
-    let sid = |p: u64| {
-        (p != 0).then(|| {
-            let mut header = [0u8; 8];
-            ptr::read_bytes_into(GuestPtr::new(p), &mut header);
-            header
-        })
-    };
-    let read_sacl = |i: usize| GuestPtr::<u8>::new(sacl).add(i).read();
-    let read_dacl = |i: usize| GuestPtr::<u8>::new(dacl).add(i).read();
-    let present = |bit: u16, p: u64| head.control & bit != 0 && p != 0;
-    let parts = acl::Parts {
-        owner: sid(owner),
-        group: sid(group),
-        sacl: if present(rtl::secdesc::SE_SACL_PRESENT, sacl) {
-            Some(rtl::secdesc::Acl { at: &read_sacl })
-        } else {
-            None
-        },
-        dacl: if present(acl::SE_DACL_PRESENT, dacl) { Some(rtl::secdesc::Acl { at: &read_dacl }) } else { None },
-    };
-    u32::from(acl::valid_descriptor(head.revision, &parts))
 }
 
 /// Write the 8-byte `ACL` or `ACCESS_ALLOWED_ACE` head `v` at `at`.
@@ -762,4 +650,22 @@ pub extern "system" fn MapGenericMask(mask: Ptr, mapping: Ptr) {
     };
     let p = GuestPtr::<u32>::new(mask);
     p.write(rtl::secdesc::map_generic(p.read(), &mapping));
+}
+
+/// `BOOL AddResourceAttributeAce(PACL pAcl, DWORD dwAceRevision, DWORD
+/// AceFlags, DWORD AccessMask, PSID pSid,
+/// PCLAIM_SECURITY_ATTRIBUTES_INFORMATION pAttributeInfo, PDWORD
+/// pReturnLength)`: `RtlAddResourceAttributeAce` with a last error (D1301).
+#[unsafe(no_mangle)]
+pub extern "system" fn AddResourceAttributeAce(
+    acl: Ptr,
+    revision: u32,
+    flags: u32,
+    mask: u32,
+    sid: Ptr,
+    info: Ptr,
+    length: Ptr,
+) -> u32 {
+    let [acl, sid, info, length] = [acl, sid, info, length].map(nt_types::wide);
+    bool_of(imports::RtlAddResourceAttributeAce(acl, revision, flags, mask, sid, info, length))
 }

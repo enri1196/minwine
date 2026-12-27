@@ -1,0 +1,8 @@
+# M11, D1324 (tests/guest-progs/m11_b_p17_streams_learn.c): shlwapi's streams, threads and shared memory
+# where Learn and Wine differ, and minwine's inferred answers. Self-checking:
+# it must exit 0 (D49). The "observe" lines are for a native run to compare.
+exe = m11_b_p17_streams_learn.exe
+since = M11
+oracle = no
+profiles = no-display
+timeout-seconds = 60

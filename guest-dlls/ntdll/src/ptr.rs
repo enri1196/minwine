@@ -14,6 +14,60 @@ pub use x86::*;
 
 pub(crate) use boxes::*;
 
+/// The `Pod` impls of secabi.rs's structures (D1273).
+mod security {
+    use super::Pod;
+    use crate::secabi::*;
+
+    // Each type is `#[repr(C)]` with only integer and integer-array fields
+    // (or a structure of this list), every padding byte of its C layout
+    // spelled as a `_pad` field; `abi_struct!` asserts the sizes and offsets.
+
+    // SAFETY: as above, no padding, and every bit pattern of each field is
+    // a value.
+    unsafe impl Pod for SidHead {}
+    // SAFETY: as above.
+    unsafe impl Pod for SidEntry {}
+    // SAFETY: as above.
+    unsafe impl Pod for SidHash {}
+    // SAFETY: as above.
+    unsafe impl Pod for GenericMapping {}
+    // SAFETY: as above.
+    unsafe impl Pod for AclSizeInformation {}
+    // SAFETY: as above.
+    unsafe impl Pod for Claims {}
+    // SAFETY: as above.
+    unsafe impl Pod for Claim {}
+    // SAFETY: as above.
+    unsafe impl Pod for OctetString {}
+    // SAFETY: as above.
+    unsafe impl Pod for AceEntry {}
+    // SAFETY: as above.
+    unsafe impl Pod for BoundaryHead {}
+    // SAFETY: as above.
+    unsafe impl Pod for Privilege {}
+    // SAFETY: as above.
+    unsafe impl Pod for TokenPrivileges {}
+    // SAFETY: as above.
+    unsafe impl Pod for PrivilegeSet {}
+    // SAFETY: as above.
+    unsafe impl Pod for TokenStatistics {}
+}
+
+/// The `Pod` impls of userproc.rs's structures (D1277).
+mod processes {
+    use super::Pod;
+    use crate::userproc::*;
+
+    // SAFETY: `#[repr(C)]`, integer fields only and no padding, which
+    // `abi_struct!` asserts; every bit pattern of each field is a value.
+    unsafe impl Pod for InitialTeb {}
+    // SAFETY: as above, `SectionImageInformation` being such a structure too.
+    unsafe impl Pod for UserProcessInformation {}
+    // SAFETY: as above.
+    unsafe impl Pod for ExtendedParameters {}
+}
+
 /// The boxes ntdll hands out and takes back, and the `Pod` blocks it reads.
 mod boxes {
     use super::*;
@@ -91,7 +145,9 @@ mod boxes {
     /// of (the step 7 audit's §D unit 10): only `tqueue::free`, for a queue, a
     /// queue's timer or a queue's one-thread environment.
     pub(crate) fn tqueue_block_from_raw<T: TqueueBlock>(addr: u64) -> Box<T, ProcessHeap> {
-        // SAFETY: every `TqueueBlock` is made only by `tqueue::hand_out`, which
+        // SAFETY: every `TqueueBlock` is made only by `tqueue::hand_out`, or in
+        // `twait.rs`, whose registrations and work items are freed once, by
+        // `finish` and by `work_item`; `hand_out`
         // boxes it in a `Box<T, ProcessHeap>` and hands out its address with
         // `Box::into_raw_with_allocator`. `tqueue.rs` frees each block once: a
         // timer whose `TpAllocTimer` failed, a deleted timer in `finish`, and a
@@ -117,6 +173,8 @@ mod x64 {
         fn minwine_execute_handler_for_unwind(record: u64, frame: u64, context: u64, dc: u64, handler: u64) -> u32;
         fn minwine_copy_mapped_done();
         fn minwine_tls_callback_done();
+        fn minwine_call_tls_callback(callback: unsafe extern "system" fn(), dll: u64, reason: u32, reserved: u64);
+        fn DbgBreakPoint();
         fn minwine_consolidate(target: *const Context, record: u64, callback: u64) -> u64;
         fn minwine_call_user_apc(routine: u64, argument1: u64, argument2: u64, argument3: u64);
         fn minwine_instrumentation_return(status: u32, callback: u64) -> u32;
@@ -181,6 +239,34 @@ mod x64 {
         minwine_tls_callback_done as unsafe extern "system" fn() as usize as u64
     }
 
+    /// `DbgBreakPoint()`, whose exception ends here if nothing deals with it
+    /// (D1326): in the frame of a TLS callback, whose handler does that.
+    pub fn guarded_break() {
+        // SAFETY: `minwine_call_tls_callback` calls the function, which takes
+        // no arguments, with the Win64 convention, and returns; an exception
+        // it raises and nothing handles is unwound to the frame.
+        unsafe { minwine_call_tls_callback(DbgBreakPoint, 0, 0, 0) }
+    }
+
+    /// Is `address` [`guarded_break`]'s breakpoint?
+    pub fn is_guarded_break(address: u64) -> bool {
+        address == DbgBreakPoint as *const () as usize as u64
+    }
+
+    /// The caller's context (D1326). Always inlined, so that it is that of the
+    /// function that calls this.
+    #[inline(always)]
+    pub fn here() -> Context {
+        let mut c = Context::default();
+        capture_context(&mut c);
+        c
+    }
+
+    /// Where `c` is.
+    pub fn pc_of(c: &Context) -> u64 {
+        c.rip
+    }
+
     /// Capture the caller's registers into `c`, as of the return from the
     /// capture: RIP is a return address in the caller. Always inlined, so the
     /// caller is the function that calls this.
@@ -231,14 +317,18 @@ mod x64 {
 /// D1131).
 #[cfg(target_arch = "x86")]
 mod x86 {
+    use nt_types::abi::Context32;
+
     unsafe extern "C" {
         fn minwine_call_handler32(record: u32, frame: u32, context: u32, dc: u32, handler: u32, guard: u32) -> u32;
         fn minwine_load_context32(context: u32) -> !;
         fn minwine_call_user_apc32(routine: u32, argument1: u32, argument2: u32, argument3: u32);
         fn minwine_instrumentation_return(status: u32, callback: u32) -> u32;
+        fn minwine_guarded_break32();
     }
     unsafe extern "system" {
         fn RtlRaiseException(record: u32);
+        fn RtlCaptureContext(context: *mut Context32);
         fn RtlUnwind(target: u32, target_ip: u32, record: u32, value: u32);
         fn DbgUiRemoteBreakin(context: u32) -> !;
     }
@@ -283,6 +373,30 @@ mod x86 {
         unsafe { minwine_call_user_apc32(routine as u32, argument1 as u32, argument2 as u32, argument3 as u32) }
     }
 
+    /// `DbgBreakPoint()`, whose exception ends here if nothing deals with it
+    /// (D1326).
+    pub fn guarded_break() {
+        // SAFETY: the assembly keeps the registers cdecl keeps, puts its
+        // registration on the stack and takes it off, and returns.
+        unsafe { minwine_guarded_break32() }
+    }
+
+    /// The caller's context (D1326). Always inlined, so that it is that of the
+    /// function that calls this.
+    #[inline(always)]
+    pub fn here() -> Context32 {
+        let mut c = Context32::default();
+        // SAFETY: the export writes one CONTEXT to its argument, which `c`
+        // is, and changes no register stdcall keeps.
+        unsafe { RtlCaptureContext(&mut c) };
+        c
+    }
+
+    /// Where `c` is.
+    pub fn pc_of(c: &Context32) -> u32 {
+        c.eip
+    }
+
     /// Load the integer and control registers of the x86 `CONTEXT` at
     /// `context` and continue there (`iretd`).
     pub fn load_context32(context: u64) -> ! {
@@ -312,59 +426,220 @@ mod x86 {
     }
 }
 
-// `int _snwprintf_s(wchar_t *buffer, size_t sizeOfBuffer, size_t count,
-// const wchar_t *format, ...)` (D984): stable Rust cannot define a
-// C-variadic function, so the export is this thunk, as msvcrt's (D103).
-// The four fixed arguments stay in RCX, RDX, R8 and R9; the variadic ones
-// start at the caller's fifth slot, 40 bytes above the return address
-// (Win64 passes every variadic argument in an 8-byte slot), whose address
-// is the `va_list` given to `message::snwprintf_s_va` as its fifth
-// argument. The stack stays 16-byte aligned at the call. rustc exports
-// only Rust items, so the `.drectve` section exports the thunk (D12).
+/// A variadic export of `$fixed` arguments and `...` (D984, D1271): stable
+/// Rust cannot define a C-variadic function, so the export is this thunk,
+/// as msvcrt's (D103). `$target` takes the fixed arguments and then the
+/// address of the first variable one, a `va_list`.
+///
+/// x64: the four registers go to the caller's home slots, which makes the
+/// arguments one run of 8-byte slots (Win64 passes every variadic argument
+/// in one); `$slot` is the first variable one, past 56 bytes of ours, the
+/// return address and the fixed ones. The stack stays 16-byte aligned at
+/// the call. x86 (cdecl, D1150): the arguments are on the stack already;
+/// the fixed ones, the last at `$last` with one word pushed, again, then
+/// the address. rustc exports only Rust items, so the `.drectve` section
+/// exports the thunk (D12).
+macro_rules! variadic {
+    ($name:literal, 1, $target:path) => {
+        variadic!(@ $name, $target, "72", "    mov rdx, rax\n", "8",
+            "    push dword ptr [esp + 8]\n");
+    };
+    ($name:literal, 2, $target:path) => {
+        variadic!(@ $name, $target, "80", "    mov r8, rax\n", "12",
+            "    push dword ptr [esp + 12]\n    push dword ptr [esp + 12]\n");
+    };
+    ($name:literal, 3, $target:path) => {
+        variadic!(@ $name, $target, "88", "    mov r9, rax\n", "16",
+            "    push dword ptr [esp + 16]\n    push dword ptr [esp + 16]\n    push dword ptr [esp + 16]\n");
+    };
+    ($name:literal, 4, $target:path) => {
+        variadic!(@ $name, $target, "96", "    mov [rsp + 32], rax\n", "20",
+            "    push dword ptr [esp + 20]\n    push dword ptr [esp + 20]\n    push dword ptr [esp + 20]\n    push dword ptr [esp + 20]\n");
+    };
+    (@ $name:literal, $target:path, $slot:literal, $pass:literal, $last:literal, $again:literal) => {
+        #[cfg(all(windows, target_arch = "x86_64"))]
+        core::arch::global_asm!(
+            concat!(
+                "    .text\n",
+                "    .globl ", $name, "\n",
+                "    .def ", $name, "; .scl 2; .type 32; .endef\n",
+                "    .p2align 4\n",
+                $name, ":\n",
+                "    .seh_proc ", $name, "\n",
+                "    mov [rsp + 8], rcx\n",
+                "    mov [rsp + 16], rdx\n",
+                "    mov [rsp + 24], r8\n",
+                "    mov [rsp + 32], r9\n",
+                "    sub rsp, 56\n",
+                "    .seh_stackalloc 56\n",
+                "    .seh_endprologue\n",
+                "    lea rax, [rsp + ", $slot, "]\n",
+                $pass,
+                "    call {target}\n",
+                "    add rsp, 56\n",
+                "    ret\n",
+                "    .seh_endproc\n",
+                "    .section .drectve,\"yni\"\n",
+                "    .ascii \" -export:", $name, "\"\n",
+                "    .text\n",
+            ),
+            target = sym $target,
+        );
+        #[cfg(all(windows, target_arch = "x86"))]
+        core::arch::global_asm!(
+            concat!(
+                "    .text\n",
+                "    .globl _", $name, "\n",
+                "    .def _", $name, "; .scl 2; .type 32; .endef\n",
+                "    .p2align 4\n",
+                "_", $name, ":\n",
+                "    lea eax, [esp + ", $last, "]\n",
+                "    push eax\n",
+                $again,
+                "    call {target}\n",
+                "    add esp, ", $last, "\n",
+                "    ret\n",
+                "    .section .drectve,\"yni\"\n",
+                "    .ascii \" -export:", $name, "\"\n",
+                "    .text\n",
+            ),
+            target = sym $target,
+        );
+    };
+}
+
+variadic!("sprintf", 2, crate::crtfmt::vsprintf);
+variadic!("swprintf", 2, crate::crtfmt::_vswprintf);
+variadic!("_swprintf", 2, crate::crtfmt::_vswprintf);
+variadic!("sscanf", 2, crate::crtfmt::sscanf_va);
+variadic!("sscanf_s", 2, crate::crtfmt::sscanf_s_va);
+variadic!("swscanf_s", 2, crate::crtfmt::swscanf_s_va);
+variadic!("_snprintf", 3, crate::crtfmt::_vsnprintf);
+variadic!("_snwprintf", 3, crate::crtfmt::_vsnwprintf);
+variadic!("sprintf_s", 3, crate::crtfmt::vsprintf_s);
+variadic!("swprintf_s", 3, crate::crtfmt::vswprintf_s);
+variadic!("_snscanf_s", 3, crate::crtfmt::snscanf_s_va);
+variadic!("_snwscanf_s", 3, crate::crtfmt::snwscanf_s_va);
+variadic!("_snprintf_s", 4, crate::crtfmt::_vsnprintf_s);
+variadic!("_snwprintf_s", 4, crate::crtfmt::_vsnwprintf_s);
+variadic!("DbgPrint", 1, crate::dbgprint::dbg_print);
+variadic!("DbgPrintReturnControlC", 1, crate::dbgprint::dbg_print);
+variadic!("DbgPrintEx", 3, crate::dbgprint::dbg_print_ex);
+
+// `int memcmp(const void *, const void *, size_t)`: guest-common's symbol,
+// which returns the difference of the bytes, and of that the sign alone, as
+// Windows' two ntdlls do (run r1, D1400). A thunk because Rust's own calls are
+// to the symbol `memcmp`.
 #[cfg(all(windows, target_arch = "x86_64"))]
 core::arch::global_asm!(
     "    .text",
-    "    .globl _snwprintf_s",
-    "    .def _snwprintf_s; .scl 2; .type 32; .endef",
+    "    .globl nt_memcmp",
+    "    .def nt_memcmp; .scl 2; .type 32; .endef",
     "    .p2align 4",
-    "_snwprintf_s:",
-    "    .seh_proc _snwprintf_s",
-    "    sub rsp, 56",
-    "    .seh_stackalloc 56",
+    "nt_memcmp:",
+    "    .seh_proc nt_memcmp",
+    "    sub rsp, 40",
+    "    .seh_stackalloc 40",
     "    .seh_endprologue",
-    // 56 bytes of ours, the return address, the four home slots.
-    "    lea rax, [rsp + 96]",
-    "    mov [rsp + 32], rax",
-    "    call {target}",
-    "    add rsp, 56",
+    "    call memcmp",
+    "    mov ecx, eax",
+    "    neg ecx",
+    "    sar eax, 31",
+    "    shr ecx, 31",
+    "    or eax, ecx",
+    "    add rsp, 40",
     "    ret",
     "    .seh_endproc",
     "    .section .drectve,\"yni\"",
-    "    .ascii \" -export:_snwprintf_s\"",
+    "    .ascii \" -export:memcmp=nt_memcmp\"",
     "    .text",
-    target = sym crate::message::snwprintf_s_va,
 );
-
-// The same on x86 (cdecl), where the arguments are on the stack already:
-// the four fixed ones again, then the address of the fifth slot (D1150).
 #[cfg(all(windows, target_arch = "x86"))]
 core::arch::global_asm!(
     "    .text",
-    "    .globl __snwprintf_s",
-    "    .def __snwprintf_s; .scl 2; .type 32; .endef",
+    "    .globl _nt_memcmp",
+    "    .def _nt_memcmp; .scl 2; .type 32; .endef",
     "    .p2align 4",
-    "__snwprintf_s:",
-    "    lea eax, [esp + 20]",
-    "    push eax",
-    "    push dword ptr [esp + 20]",
-    "    push dword ptr [esp + 20]",
-    "    push dword ptr [esp + 20]",
-    "    push dword ptr [esp + 20]",
-    "    call {target}",
-    "    add esp, 20",
+    "_nt_memcmp:",
+    "    push dword ptr [esp + 12]",
+    "    push dword ptr [esp + 12]",
+    "    push dword ptr [esp + 12]",
+    "    call _memcmp",
+    "    add esp, 12",
+    "    mov ecx, eax",
+    "    neg ecx",
+    "    sar eax, 31",
+    "    shr ecx, 31",
+    "    or eax, ecx",
     "    ret",
     "    .section .drectve,\"yni\"",
-    "    .ascii \" -export:_snwprintf_s\"",
+    "    .ascii \" -export:memcmp=nt_memcmp\"",
     "    .text",
-    target = sym crate::message::snwprintf_s_va,
 );
+
+// `NTSTATUS RtlInitializeSidEx(PSID, PSID_IDENTIFIER_AUTHORITY, UCHAR, ...)`
+// (D1273), a thunk as `_snwprintf_s`'s: the first variadic argument is in R9
+// on x64, stored to its home slot (32 above the return address's own place)
+// so that they are all in memory, and the address of that slot is the fourth
+// argument.
+#[cfg(all(windows, target_arch = "x86_64"))]
+core::arch::global_asm!(
+    "    .text",
+    "    .globl RtlInitializeSidEx",
+    "    .def RtlInitializeSidEx; .scl 2; .type 32; .endef",
+    "    .p2align 4",
+    "RtlInitializeSidEx:",
+    "    .seh_proc RtlInitializeSidEx",
+    "    sub rsp, 40",
+    "    .seh_stackalloc 40",
+    "    .seh_endprologue",
+    // 40 bytes of ours, the return address, the three home slots before it.
+    "    mov [rsp + 72], r9",
+    "    lea r9, [rsp + 72]",
+    "    call {target}",
+    "    add rsp, 40",
+    "    ret",
+    "    .seh_endproc",
+    "    .section .drectve,\"yni\"",
+    "    .ascii \" -export:RtlInitializeSidEx\"",
+    "    .text",
+    target = sym crate::sid::initialize_sid_va,
+);
+
+// The same on x86 (cdecl): the three fixed arguments again, then the address
+// of the fourth slot. The SDK's import library calls it `@0`, which pops as
+// little as cdecl does (D1127).
+#[cfg(all(windows, target_arch = "x86"))]
+core::arch::global_asm!(
+    "    .text",
+    "    .globl _RtlInitializeSidEx@0",
+    "    .def _RtlInitializeSidEx@0; .scl 2; .type 32; .endef",
+    "    .p2align 4",
+    "_RtlInitializeSidEx@0:",
+    "    lea eax, [esp + 16]",
+    "    push eax",
+    "    push dword ptr [esp + 16]",
+    "    push dword ptr [esp + 16]",
+    "    push dword ptr [esp + 16]",
+    "    call {target}",
+    "    add esp, 16",
+    "    ret",
+    "    .section .drectve,\"yni\"",
+    "    .ascii \" -export:RtlInitializeSidEx=RtlInitializeSidEx@0\"",
+    "    .text",
+    target = sym crate::sid::initialize_sid_va,
+);
+
+/// `STATUS_BREAKPOINT` in the calling thread.
+pub(crate) fn breakpoint() {
+    // SAFETY: `int3` raises an exception and touches neither registers nor
+    // memory.
+    unsafe { core::arch::asm!("int3", options(nostack)) }
+}
+
+/// `__fastfail(code)`: the process ends with `STATUS_STACK_BUFFER_OVERRUN`.
+pub(crate) fn fast_fail(code: u32) -> ! {
+    // SAFETY: `int 0x29` raises the fast-fail exception, which the runtime
+    // turns into process termination; it never returns.
+    unsafe { core::arch::asm!("int 0x29", in("ecx") code, options(noreturn, nostack)) }
+}

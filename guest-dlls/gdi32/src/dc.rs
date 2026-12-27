@@ -11,23 +11,55 @@ use nt_types::abi::{BitmapCoreHeader, BitmapInfoHeader, LogBrush, LogPen, Rect};
 use nt_types::window::{self as op, gdi_dc as d};
 use nt_types::{Ptr, SPtr};
 
-const CLR_INVALID: u32 = 0xFFFF_FFFF;
-const GDI_ERROR: u32 = 0xFFFF_FFFF;
+pub(crate) const CLR_INVALID: u32 = 0xFFFF_FFFF;
+pub(crate) const GDI_ERROR: u32 = 0xFFFF_FFFF;
 
-fn dc(selector: u64, args: &[u64]) -> u64 {
+pub(crate) fn dc(selector: u64, args: &[u64]) -> u64 {
     let mut a = [0u64; 12];
     a[0] = selector;
     a[1..=args.len()].copy_from_slice(args);
     call(op::GDI_DC, &a[..=args.len()])
 }
 
+/// `f`, whose error under WoW64 a program does not see: on native run
+/// 51923981536 (D1404) a 32-bit program finds its last error as it was where a
+/// 64-bit one finds the error of the function's kernel part. `keep` is an
+/// error that both see, ERROR_INVALID_HANDLE of a call without a DC.
+pub(crate) fn quiet<T>(keep: u32, f: impl FnOnce() -> T) -> T {
+    if cfg!(target_pointer_width = "64") {
+        return f();
+    }
+    let saved = ptr::last_error();
+    let v = f();
+    if ptr::last_error() != keep {
+        ptr::set_last_error(saved);
+    }
+    v
+}
+
+/// [`quiet`]'s `keep` for the functions of a DC, and for the others.
+pub(crate) const NO_DC: u32 = 6;
+pub(crate) const NOTHING: u32 = 0;
+
+/// `f`, which does not say that its handle is none: run 52106714478 refutes
+/// ERROR_INVALID_HANDLE for these functions, in both widths. That they leave
+/// the last error as it was, as others of theirs do, is inferred (D1418).
+pub(crate) fn unheard<T>(f: impl FnOnce() -> T) -> T {
+    let saved = ptr::last_error();
+    let v = f();
+    if ptr::last_error() == NO_DC {
+        ptr::set_last_error(saved);
+    }
+    v
+}
+
 /// A selector whose value carries [`d::OK`]: `None` on failure.
-fn dc_ok(selector: u64, args: &[u64]) -> Option<u32> {
+pub(crate) fn dc_ok(selector: u64, args: &[u64]) -> Option<u32> {
     let v = dc(selector, args);
     (v & d::OK != 0).then_some(v as u32)
 }
 
-fn state(hdc: u64, which: u64, set: Option<u32>) -> Option<u32> {
+pub(crate) fn state(hdc: u64, which: u64, set: Option<u32>) -> Option<u32> {
     dc_ok(d::STATE, &[hdc, which, u64::from(set.is_some()), u64::from(set.unwrap_or(0))])
 }
 
@@ -35,7 +67,7 @@ fn point(hdc: u64, which: u64, x: i32, y: i32, out: u64) -> u32 {
     dc(d::POINT, &[hdc, which, s(x), s(y), out]) as u32
 }
 
-fn rect(at: u64) -> [i32; 4] {
+pub(crate) fn rect(at: u64) -> [i32; 4] {
     let r = GuestPtr::<Rect>::new(at).read();
     [r.left, r.top, r.right, r.bottom]
 }
@@ -242,20 +274,18 @@ pub extern "system" fn CombineRgn(dst: SPtr, a: SPtr, b: SPtr, mode: i32) -> i32
     let dst = nt_types::wide_s(dst);
     let a = nt_types::wide_s(a);
     let b = nt_types::wide_s(b);
-    dc(d::COMBINE, &[dst, a, b, s(mode)]) as i32
+    quiet(NOTHING, || dc(d::COMBINE, &[dst, a, b, s(mode)])) as i32
 }
 
 /// `BOOL PtInRegion(HRGN hrgn, int x, int y)` (D905): whether the region
 /// holds the pixel at `x`, `y`, asked as the region's intersection with
 /// that pixel's one-pixel rectangle (a region's right and bottom edges are
 /// outside it, as CombineRgn has them). A handle that is no region is
-/// FALSE. The last error is left as it was, whatever the answer
-/// (inferred).
+/// FALSE with CombineRgn's ERROR_INVALID_HANDLE (native run 51923981536).
 #[unsafe(no_mangle)]
 pub extern "system" fn PtInRegion(hrgn: SPtr, x: i32, y: i32) -> u32 {
     let hrgn = nt_types::wide_s(hrgn);
     let (Some(r), Some(b)) = (x.checked_add(1), y.checked_add(1)) else { return 0 };
-    let saved = ptr::last_error();
     let pixel = crate::CreateRectRgn(x, y, r, b);
     let inside = pixel != 0
         && matches!(
@@ -265,7 +295,6 @@ pub extern "system" fn PtInRegion(hrgn: SPtr, x: i32, y: i32) -> u32 {
     if pixel != 0 {
         crate::DeleteObject(nt_types::narrow(pixel));
     }
-    ptr::set_last_error(saved);
     u32::from(inside)
 }
 
@@ -297,7 +326,7 @@ pub extern "system" fn SelectClipRgn(hdc: SPtr, hrgn: SPtr) -> i32 {
 pub extern "system" fn ExtSelectClipRgn(hdc: SPtr, hrgn: SPtr, mode: i32) -> i32 {
     let hdc = nt_types::wide_s(hdc);
     let hrgn = nt_types::wide_s(hrgn);
-    dc(d::SELECT_CLIP, &[hdc, hrgn, s(mode)]) as i32
+    quiet(NO_DC, || dc(d::SELECT_CLIP, &[hdc, hrgn, s(mode)])) as i32
 }
 
 #[unsafe(no_mangle)]
@@ -384,14 +413,19 @@ pub extern "system" fn CreatePatternBrush(bitmap: SPtr) -> u64 {
 }
 
 /// `HBRUSH CreateBrushIndirect(const LOGBRUSH *plbrush)`: a solid, hatched,
-/// pattern or null brush; the DIB pattern styles are not there (NULL, as for
-/// a style that does not exist).
+/// pattern, DIB pattern or null brush (D1310); another style is NULL. The low
+/// word of a DIB pattern's colour is its DIB_*_COLORS (Learn).
+/// BS_DIBPATTERN8X8 is BS_DIBPATTERN (Learn), and native run 51923981536 makes
+/// one of a pointer to a DIB that is no HGLOBAL too.
 #[unsafe(no_mangle)]
 pub extern "system" fn CreateBrushIndirect(brush: Ptr) -> u64 {
     const BS_SOLID: u32 = 0;
     const BS_NULL: u32 = 1;
     const BS_HATCHED: u32 = 2;
     const BS_PATTERN: u32 = 3;
+    const BS_DIBPATTERN: u32 = 5;
+    const BS_DIBPATTERNPT: u32 = 6;
+    const BS_DIBPATTERN8X8: u32 = 8;
     const NULL_BRUSH: i32 = 5;
     let lb = GuestPtr::<LogBrush>::new(nt_types::wide(brush)).read();
     match lb.style {
@@ -399,6 +433,18 @@ pub extern "system" fn CreateBrushIndirect(brush: Ptr) -> u64 {
         BS_NULL => crate::GetStockObject(NULL_BRUSH),
         BS_HATCHED => CreateHatchBrush(lb.hatch as i32, lb.color),
         BS_PATTERN => CreatePatternBrush(lb.hatch as SPtr),
+        BS_DIBPATTERN => crate::ext::CreateDIBPatternBrush(lb.hatch as SPtr, lb.color & 0xFFFF),
+        BS_DIBPATTERN8X8 => {
+            let saved = ptr::last_error();
+            match crate::ext::CreateDIBPatternBrush(lb.hatch as SPtr, lb.color & 0xFFFF) {
+                0 => {
+                    ptr::set_last_error(saved);
+                    crate::ext::CreateDIBPatternBrushPt(lb.hatch, lb.color & 0xFFFF)
+                }
+                brush => brush,
+            }
+        }
+        BS_DIBPATTERNPT => crate::ext::CreateDIBPatternBrushPt(lb.hatch, lb.color & 0xFFFF),
         _ => 0,
     }
 }
@@ -532,7 +578,8 @@ pub extern "system" fn FloodFill(hdc: SPtr, x: i32, y: i32, color: u32) -> u32 {
     ExtFloodFill(hdc, x, y, color, 0)
 }
 
-/// `int GetRgnBox(HRGN, LPRECT)`: the region's bounds; its type, or 0.
+/// `int GetRgnBox(HRGN, LPRECT)`: the region's bounds; its type, or 0, which
+/// sets no error.
 #[unsafe(no_mangle)]
 pub extern "system" fn GetRgnBox(hrgn: SPtr, out: Ptr) -> i32 {
     dc(d::RGN_BOX, &[nt_types::wide_s(hrgn), nt_types::wide(out)]) as i32
@@ -817,22 +864,6 @@ pub extern "system" fn CreateDCA(driver: Ptr, device: Ptr, _output: Ptr, _mode: 
     };
     let at = |b: &Option<HeapBlock>| b.as_ref().map_or(0, HeapBlock::addr);
     dc(d::DISPLAY_DC, &[at(&driver), at(&device)])
-}
-
-/// `int ExtEscape(HDC, int escape, int, LPCSTR, int, LPSTR)`: 0, Learn's
-/// answer for an escape the driver does not implement, which is every one
-/// here, QUERYESCSUPPORT's question about any included; SP_ERROR without a
-/// DC (D1200).
-#[unsafe(no_mangle)]
-pub extern "system" fn ExtEscape(hdc: SPtr, _escape: i32, _cin: i32, _in: Ptr, _cout: i32, _out: Ptr) -> i32 {
-    const SP_ERROR: i32 = -1;
-    if state(nt_types::wide_s(hdc), 0, None).is_some() { 0 } else { SP_ERROR }
-}
-
-/// `int Escape(HDC, int escape, int, LPCSTR, LPVOID)`: as ExtEscape.
-#[unsafe(no_mangle)]
-pub extern "system" fn Escape(hdc: SPtr, escape: i32, cin: i32, input: Ptr, output: Ptr) -> i32 {
-    ExtEscape(hdc, escape, cin, input, 0, output)
 }
 
 #[unsafe(no_mangle)]

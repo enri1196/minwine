@@ -1,0 +1,10 @@
+# D1175, D1176, D1349: m11_msvcp_sentry in a 32-bit process: the x86 names, the
+# __thiscall members and the x86 layouts of the i686 msvcp140.dll
+# (tests/guest-progs/m11_wow64_msvcp_sentry.c). Each call's stack is checked
+# too: a function that pops the wrong number of bytes fails the case.
+# Self-checking as the original; no native run yet.
+exe = m11_wow64_msvcp_sentry.exe
+since = M11
+oracle = no
+timeout-seconds = 60
+profiles = no-display

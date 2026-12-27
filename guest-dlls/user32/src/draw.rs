@@ -9,7 +9,7 @@ use crate::rect::Rc;
 use crate::{call_e, ptr};
 use guest_common::field;
 use nt_types::abi::{DrawTextParams, TextMetricW};
-use nt_types::window::{self as op, SYS_COLORS, gdi_text as t};
+use nt_types::window::{self as op, gdi_text as t};
 use nt_types::{Ptr, SPtr};
 
 const COLOR_WINDOW: u64 = 5;
@@ -28,8 +28,8 @@ const DSTINVERT: u64 = 0x0055_0009;
 /// 0 with ERROR_INVALID_PARAMETER (help-syscolor-bad).
 #[unsafe(no_mangle)]
 pub extern "system" fn GetSysColor(index: i32) -> u32 {
-    match usize::try_from(index).ok().filter(|&i| i <= 30) {
-        Some(i) => SYS_COLORS[i],
+    match crate::settings::color(index) {
+        Some(color) => color,
         None => {
             ptr::set_last_error(87);
             0
@@ -42,6 +42,11 @@ pub extern "system" fn GetSysColor(index: i32) -> u32 {
 #[unsafe(no_mangle)]
 pub extern "system" fn GetSysColorBrush(index: i32) -> u64 {
     call_e(op::GDI_STOCK, &[i64::from(index) as u64, 1]).0
+}
+
+/// [`fill`] for the title bars.
+pub(crate) fn fill_color(hdc: u64, r: Rc, color: u64) {
+    fill(hdc, r, color);
 }
 
 /// Fill `r` with system colour `color` (a `COLOR_* + 1` brush).
@@ -162,7 +167,8 @@ pub extern "system" fn DrawEdge(hdc: SPtr, rc: Ptr, kind: u32, flags: u32) -> u3
 }
 
 /// DrawFocusRect: a dotted outline, every other pixel inverted (drawn
-/// twice it goes away, as Windows' XOR does).
+/// twice it goes away, as Windows' XOR does). Only what the DC's clipping lets
+/// through is visited, whatever the rectangle's size.
 #[unsafe(no_mangle)]
 pub extern "system" fn DrawFocusRect(hdc: SPtr, rc: Ptr) -> u32 {
     let hdc = nt_types::wide_s(hdc);
@@ -174,24 +180,41 @@ pub extern "system" fn DrawFocusRect(hdc: SPtr, rc: Ptr) -> u32 {
     if r.empty() {
         return 1;
     }
-    let dot = |x: i32, y: i32| {
-        let _ = call_e(op::GDI_PATBLT, &[hdc, x as i64 as u64, y as i64 as u64, 1, 1, DSTINVERT]);
-    };
-    let mut x = r.l;
-    while x < r.r {
-        dot(x, r.t);
-        if r.b - 1 > r.t {
-            dot(x, r.b - 1);
-        }
-        x += 2;
+    let mut shown = nt_types::abi::Rect::default();
+    let (_, e) = call_e(op::GDI_DC, &[op::gdi_dc::CLIP_BOX, hdc, ptr::addr_of(&mut shown)]);
+    if e != 0 {
+        ptr::set_last_error(e);
+        return 0;
     }
-    let mut y = r.t + 2;
-    while y < r.b - 1 {
-        dot(r.l, y);
-        if r.r - 1 > r.l {
-            dot(r.r - 1, y);
+    let dot = |x: i64, y: i64| {
+        let _ = call_e(op::GDI_PATBLT, &[hdc, x as u64, y as u64, 1, 1, DSTINVERT]);
+    };
+    let [l, t, right, bottom] = [r.l, r.t, r.r, r.b].map(i64::from);
+    // The dots of `from..to` within `a` and `b`, in either order (a mapping may
+    // turn the box) and a unit past them, as logical units are rounded.
+    let dots = |from: i64, to: i64, a: i32, b: i32| {
+        let (a, b) = (i64::from(a.min(b)) - 1, i64::from(a.max(b)) + 1);
+        let first = if a > from { a + ((a - from) & 1) } else { from };
+        (first..to.min(b)).step_by(2)
+    };
+    let (across, down) = (dots(l, right, shown.left, shown.right), dots(t + 2, bottom - 1, shown.top, shown.bottom));
+    // A metafile's DC has no edge near, and each dot is a record: more of them
+    // than this it does not get (D1313).
+    const MOST: usize = 1 << 15;
+    if crate::meta::is_meta(hdc) && [&across, &down].iter().any(|d| d.size_hint().0 > MOST) {
+        return 0;
+    }
+    for x in across {
+        dot(x, t);
+        if bottom - 1 > t {
+            dot(x, bottom - 1);
         }
-        y += 2;
+    }
+    for y in down {
+        dot(l, y);
+        if right - 1 > l {
+            dot(right - 1, y);
+        }
     }
     1
 }
@@ -214,6 +237,21 @@ pub extern "system" fn FrameRect(hdc: SPtr, rc: Ptr, brush: SPtr) -> i32 {
     fill_brush(hdc, Rc { l: r.l, t: r.t, r: r.l + 1, b: r.b }, brush);
     fill_brush(hdc, Rc { l: r.r - 1, t: r.t, r: r.r, b: r.b }, brush);
     1
+}
+
+/// `BOOL InvertRect(HDC hDC, const RECT *lprc)`: every pixel inside the
+/// other way round; twice is as before (Learn).
+#[unsafe(no_mangle)]
+pub extern "system" fn InvertRect(hdc: SPtr, rc: Ptr) -> u32 {
+    let (hdc, rc) = (nt_types::wide_s(hdc), nt_types::wide(rc));
+    if rc == 0 {
+        ptr::set_last_error(87);
+        return 0;
+    }
+    let r = Rc::read(rc);
+    let s = |v: i32| i64::from(v) as u64;
+    let (w, h) = (r.r.wrapping_sub(r.l), r.b.wrapping_sub(r.t));
+    crate::call(op::GDI_PATBLT, &[hdc, s(r.l), s(r.t), s(w), s(h), DSTINVERT]) as u32
 }
 
 /// The classic 7 by 7 check mark, as the x of each lit pixel per row.
@@ -399,14 +437,14 @@ const ETO_CLIPPED: u64 = 4;
 const TAB: u16 = 9;
 const ELLIPSIS: [u16; 3] = [0x2E, 0x2E, 0x2E];
 
-struct Metrics {
-    height: i32,
+pub(crate) struct Metrics {
+    pub height: i32,
     ascent: i32,
-    ave: i32,
+    pub ave: i32,
     external: i32,
 }
 
-fn metrics(hdc: u64) -> Option<Metrics> {
+pub(crate) fn metrics(hdc: u64) -> Option<Metrics> {
     let mut tm = TextMetricW::default();
     let p = GuestPtr::of(&mut tm);
     let (ok, _) = call_e(op::GDI_TEXT, &[t::METRICS, hdc, p.addr(), 0]);
@@ -418,13 +456,24 @@ fn metrics(hdc: u64) -> Option<Metrics> {
 }
 
 /// The width of `n` units at `s` in `hdc`'s font, and each unit's extent
-/// into `dx` (when not 0).
-fn extent(hdc: u64, s: u64, n: usize, dx: u64) -> i32 {
+/// into `dx` (when not 0). DrawText's text is kerned, TextOut's is not (native
+/// run 51923981536, D1404).
+pub(crate) fn extent(hdc: u64, s: u64, n: usize, dx: u64) -> i32 {
+    measure(hdc, s, n, dx, true)
+}
+
+/// The width of `n` units at `s` as TextOut draws them, without kerning.
+pub(crate) fn plain_extent(hdc: u64, s: u64, n: usize) -> i32 {
+    measure(hdc, s, n, 0, false)
+}
+
+fn measure(hdc: u64, s: u64, n: usize, dx: u64, kerned: bool) -> i32 {
     if n == 0 {
         return 0;
     }
     let mut size = [0i32; 2];
-    let (ok, _) = call_e(op::GDI_TEXT, &[t::EXTENT, hdc, s, n as u64, u64::MAX, 0, dx, ptr::addr_of(&mut size)]);
+    let args = [t::EXTENT, hdc, s, n as u64, u64::MAX, 0, dx, ptr::addr_of(&mut size), u64::from(kerned)];
+    let (ok, _) = call_e(op::GDI_TEXT, &args);
     if ok == 0 { 0 } else { size[0] }
 }
 
@@ -507,7 +556,7 @@ fn draw_line(c: &Ctx, line0: usize, a: usize, b: usize, x: i32, y: i32, ellipsis
     let _ = line0;
     let base = if a == 0 { 0 } else { pos_at(c.pos, a - 1) };
     let mut rect = c.rect.abi();
-    let options = if c.clip { ETO_CLIPPED } else { 0 };
+    let options = t::KERNED | if c.clip { ETO_CLIPPED } else { 0 };
     let prect = if c.clip { ptr::addr_of(&mut rect) } else { 0 };
     let mut i = a;
     while i < b {
@@ -796,8 +845,8 @@ pub extern "system" fn DrawTextExW(hdc: SPtr, text: Ptr, count: i32, rc: Ptr, fo
 pub(crate) fn default_ctlcolor(message: u32, hdc: u64) -> u64 {
     let window = matches!(message, 0x133 | 0x134);
     let back = if window { COLOR_WINDOW } else { COLOR_3DFACE };
-    let _ = call_e(op::GDI_TEXT, &[t::STATE, hdc, 0, 1, u64::from(SYS_COLORS[COLOR_WINDOWTEXT as usize])]);
-    let _ = call_e(op::GDI_TEXT, &[t::STATE, hdc, 1, 1, u64::from(SYS_COLORS[back as usize])]);
+    let _ = call_e(op::GDI_TEXT, &[t::STATE, hdc, 0, 1, u64::from(GetSysColor(COLOR_WINDOWTEXT as i32))]);
+    let _ = call_e(op::GDI_TEXT, &[t::STATE, hdc, 1, 1, u64::from(GetSysColor(back as i32))]);
     let brush = if message == 0x137 { 0 } else { back };
     GetSysColorBrush(brush as i32)
 }

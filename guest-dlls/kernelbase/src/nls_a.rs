@@ -20,7 +20,7 @@ const LOCALE_USE_CP_ACP: u32 = 0x4000_0000;
 
 /// Is the ANSI text UTF-8 (the process's code page, chosen by
 /// `LOCALE_USE_CP_ACP`) rather than code page 1252?
-fn utf8(flags: u32) -> bool {
+pub(crate) fn utf8(flags: u32) -> bool {
     flags & LOCALE_USE_CP_ACP != 0 && crate::ansi::utf8()
 }
 

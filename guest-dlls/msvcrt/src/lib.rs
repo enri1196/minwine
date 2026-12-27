@@ -20,7 +20,11 @@
 //! - [`string`]: the stateless string and memory functions; `memset` and
 //!   `strlen` are guest-common's assembly, exported by `exports.def`
 //!   aliases;
-//! - [`exception`]: the C++ class of that name;
+//! - [`exception`]: the C++ class of that name; [`cxxeh`]: C++ exceptions and
+//!   casts, `set_terminate` and its kin (D1329);
+//! - [`text`]: the rest of the strings, the character classes, the multibyte
+//!   and number-text functions, over the crate `crt-text` ucrtbase shares
+//!   (D1322);
 //! - `vc6`: what only 32-bit programs import (D1150).
 //!
 //! Every OS call goes through kernelbase or ntdll ([`imports`]); stateless
@@ -29,7 +33,29 @@
 #![no_std]
 #![allow(non_snake_case)]
 
+#[macro_use]
+mod macros;
+pub mod console;
+/// A static NUL-terminated UTF-16 string of ASCII `text`.
+#[macro_export]
+macro_rules! wide {
+    ($text:literal) => {{
+        const N: usize = $text.len() + 1;
+        static W: [u16; N] = {
+            let mut w = [0; N];
+            let mut i = 0;
+            while i + 1 < N {
+                w[i] = $text[i] as u16;
+                i += 1;
+            }
+            w
+        };
+        &W
+    }};
+}
+
 pub mod convert;
+pub mod cxxeh;
 pub mod errno;
 pub mod exception;
 #[cfg(not(target_arch = "x86"))]
@@ -42,11 +68,18 @@ pub mod locale;
 pub mod lock;
 pub mod lowio;
 pub mod math;
+pub mod names;
+pub mod popen;
 pub mod printf;
+pub mod process;
 mod ptr;
+pub mod scanf;
 pub mod startup;
 pub mod stdio;
+pub mod streams;
 pub mod string;
+pub mod text;
+pub mod time;
 pub mod utility;
 #[cfg(target_arch = "x86")]
 mod vc6;
@@ -55,6 +88,11 @@ use nt_types::Ptr;
 
 #[cfg(windows)]
 core::arch::global_asm!(include_str!(concat!(env!("OUT_DIR"), "/forwarders.s")));
+
+// crt-text's scratch names its allocator.
+guest_common::explicit_allocators_only!();
+
+vcruntime_eh::assembly!(cxxeh::Vcrt);
 
 guest_common::dll_entry!(dll_main);
 
@@ -93,6 +131,9 @@ extern "system" fn dll_main(_instance: Ptr, reason: u32, reserved: Ptr) -> u32 {
             }
             stdio::init();
             utility::init();
+            crt_text::conio::init();
+            text::multibyte::init();
+            time::init();
             if !startup::init() {
                 stdio::rollback();
                 lowio::rollback();
@@ -114,5 +155,3 @@ extern "system" fn dll_main(_instance: Ptr, reason: u32, reserved: Ptr) -> u32 {
     }
     1
 }
-
-pub mod time;

@@ -406,7 +406,8 @@ fn classify(base: u64, dir: u64, order: &mut [u32], gate: &mut [u32]) {
         nt[..2].copy_from_slice(b"Nt");
         nt[2..2 + rest.len()].copy_from_slice(rest);
         let nt = &nt[..2 + rest.len()];
-        let to = if let Some(&(_, addr)) = own.iter().find(|(n, _)| *n == nt) {
+        let here = own.iter().find(|(n, _)| *n == nt).map(|&(_, addr)| addr);
+        let to = if let Some(addr) = here.or_else(|| crate::ntbase::private(nt)) {
             Some((addr.wrapping_sub(base) as u32, 0))
         } else {
             SYSCALLS.iter().find(|r| r.name.as_bytes() == nt).map(|r| (export, r.nr as u32 + 1))

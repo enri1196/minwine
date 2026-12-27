@@ -101,6 +101,11 @@ impl NtStatus {
     pub const FILE_IS_A_DIRECTORY: Self = Self(0xC000_00BA);
     pub const NOT_SUPPORTED: Self = Self(0xC000_00BB);
     pub const NOT_SAME_DEVICE: Self = Self(0xC000_00D4);
+    pub const INVALID_COMPUTER_NAME: Self = Self(0xC000_0122);
+    /// A character without a form in the code page (D1277).
+    pub const UNMAPPABLE_CHARACTER: Self = Self(0xC000_0162);
+    pub const IMAGE_CHECKSUM_MISMATCH: Self = Self(0xC000_0221);
+    pub const FILE_SYSTEM_LIMITATION: Self = Self(0xC000_0427);
     pub const INTERNAL_ERROR: Self = Self(0xC000_00E5);
     pub const INVALID_LOCK_RANGE: Self = Self(0xC000_01A1);
     /// The audio bridge (M9 Task 31, D475): no such active endpoint.
@@ -153,6 +158,9 @@ impl NtStatus {
     pub const PIPE_CONNECTED: Self = Self(0xC000_00B2);
     /// I/O on a listening instance (`ERROR_PIPE_LISTENING`).
     pub const PIPE_LISTENING: Self = Self(0xC000_00B3);
+    /// `ImpersonateNamedPipeClient` before anything was read from the pipe
+    /// (`ERROR_CANNOT_IMPERSONATE`, D1281).
+    pub const CANNOT_IMPERSONATE: Self = Self(0xC000_010D);
     /// `WaitNamedPipe` timed out (`ERROR_SEM_TIMEOUT`).
     pub const IO_TIMEOUT: Self = Self(0xC000_00B5);
     // M6: waits, synchronization objects and threads.
@@ -180,8 +188,10 @@ impl NtStatus {
     /// M9 Task 14 (D278): the exit code of a child ended by `SIGINT`.
     pub const CONTROL_C_EXIT: Self = Self(0xC000_013A);
     pub const RESOURCE_NOT_OWNED: Self = Self(0xC000_0264);
+    pub const FILE_CLOSED: Self = Self(0xC000_0128);
     pub const TOO_MANY_THREADS: Self = Self(0xC000_0129);
     pub const NOT_FOUND: Self = Self(0xC000_0225);
+    pub const DUPLICATE_OBJECTID: Self = Self(0xC000_022A);
     pub const HANDLE_NOT_CLOSABLE: Self = Self(0xC000_0235);
     /// M9 Task 17 (D302): `FSCTL_GET_REPARSE_POINT` on a file that is not
     /// one (`ERROR_NOT_A_REPARSE_POINT`, 4390).
@@ -191,6 +201,11 @@ impl NtStatus {
     /// M11 (D833): a reparse buffer whose lengths or names are wrong; an
     /// empty symlink target (`ERROR_INVALID_REPARSE_DATA`, 4392).
     pub const IO_REPARSE_DATA_INVALID: Self = Self(0xC000_0278);
+    /// M11 (D1304): the reparse point is of another tag
+    /// (`ERROR_REPARSE_TAG_MISMATCH`, 4394).
+    pub const IO_REPARSE_TAG_MISMATCH: Self = Self(0xC000_0277);
+    /// M11 (D1304): a volume label too long for the file system.
+    pub const INVALID_VOLUME_LABEL: Self = Self(0xC000_0086);
     /// M11 (D1120): a name opened with `OBJ_DONT_REPARSE` leads through a
     /// reparse point (`ERROR_REPARSE_POINT_ENCOUNTERED`, 4395).
     pub const REPARSE_POINT_ENCOUNTERED: Self = Self(0xC000_050B);
@@ -199,6 +214,22 @@ impl NtStatus {
     pub const IN_PAGE_ERROR: Self = Self(0xC000_0006);
     pub const BREAKPOINT: Self = Self(0x8000_0003);
     pub const SINGLE_STEP: Self = Self(0x8000_0004);
+    // D1326: debugging. The first two pairs are what a debugger continues
+    // an event with.
+    pub const DBG_EXCEPTION_HANDLED: Self = Self(0x0001_0001);
+    pub const DBG_CONTINUE: Self = Self(0x0001_0002);
+    pub const DBG_REPLY_LATER: Self = Self(0x4001_0001);
+    pub const DBG_TERMINATE_THREAD: Self = Self(0x4001_0003);
+    pub const DBG_TERMINATE_PROCESS: Self = Self(0x4001_0004);
+    pub const DBG_EXCEPTION_NOT_HANDLED: Self = Self(0x8001_0001);
+    /// 32-bit code's breakpoint and single step, as a 64-bit debugger sees
+    /// them.
+    pub const WX86_SINGLE_STEP: Self = Self(0x4000_001E);
+    pub const WX86_BREAKPOINT: Self = Self(0x4000_001F);
+    pub const PORT_ALREADY_SET: Self = Self(0xC000_0048);
+    pub const DEBUGGER_INACTIVE: Self = Self(0xC000_0354);
+    /// `ProcessDebugObjectHandle` of a process nobody debugs.
+    pub const PORT_NOT_SET: Self = Self(0xC000_0353);
     pub const LONGJUMP: Self = Self(0x8000_0026);
     pub const UNWIND_CONSOLIDATE: Self = Self(0x8000_0029);
     pub const NONCONTINUABLE_EXCEPTION: Self = Self(0xC000_0025);
@@ -239,6 +270,7 @@ impl NtStatus {
     pub const MAPPED_ALIGNMENT: Self = Self(0xC000_0220);
     pub const USER_MAPPED_FILE: Self = Self(0xC000_0243);
     pub const INVALID_PARAMETER_6: Self = Self(0xC000_00F4);
+    pub const INVALID_PARAMETER_7: Self = Self(0xC000_00F5);
     pub const INVALID_PARAMETER_8: Self = Self(0xC000_00F6);
     pub const INVALID_PARAMETER_9: Self = Self(0xC000_00F7);
     // The registry (M9 Task 19, D305 to D308).
@@ -261,6 +293,27 @@ impl NtStatus {
     pub const CANT_OPEN_ANONYMOUS: Self = Self(0xC000_00A6);
     pub const BAD_TOKEN_TYPE: Self = Self(0xC000_00A8);
     pub const GENERIC_NOT_MAPPED: Self = Self(0xC000_00E6);
+    // Security descriptors and privileges in ntdll (D1273).
+    pub const INVALID_PRIMARY_GROUP: Self = Self(0xC000_005B);
+    pub const NO_SUCH_PRIVILEGE: Self = Self(0xC000_0060);
+    pub const BAD_DESCRIPTOR_FORMAT: Self = Self(0xC000_00E7);
+    pub const INVALID_USER_BUFFER: Self = Self(0xC000_00E8);
+    // Tokens and object names (D1300).
+    pub const CANT_DISABLE_MANDATORY: Self = Self(0xC000_005D);
+    pub const NO_SUCH_LOGON_SESSION: Self = Self(0xC000_005F);
+    pub const INVALID_LABEL: Self = Self(0xC000_0446);
+    pub const NOT_SAME_OBJECT: Self = Self(0xC000_01AC);
+    pub const CANT_ENABLE_DENY_ONLY: Self = Self(0xC000_02B3);
+    // UUIDs, sections that grow, extended attributes (D1301).
+    pub const RETRY: Self = Self(0xC000_022D);
+    pub const SECTION_NOT_EXTENDED: Self = Self(0xC000_0087);
+    pub const INVALID_EA_NAME: Self = Self(0x8000_0013);
+    pub const EA_LIST_INCONSISTENT: Self = Self(0x8000_0014);
+    pub const NO_MORE_EAS: Self = Self(0x8000_0012);
+    pub const EAS_NOT_SUPPORTED: Self = Self(0xC000_004F);
+    pub const EA_TOO_LARGE: Self = Self(0xC000_0050);
+    pub const NONEXISTENT_EA_ENTRY: Self = Self(0xC000_0051);
+    pub const NO_EAS_ON_FILE: Self = Self(0xC000_0052);
 
     /// `NT_SUCCESS(status)`: success and informational codes.
     pub const fn is_success(self) -> bool {
@@ -338,6 +391,10 @@ impl NtStatus {
             0xC000_00A6 => "STATUS_CANT_OPEN_ANONYMOUS",
             0xC000_00A8 => "STATUS_BAD_TOKEN_TYPE",
             0xC000_00E6 => "STATUS_GENERIC_NOT_MAPPED",
+            0xC000_0122 => "STATUS_INVALID_COMPUTER_NAME",
+            0xC000_0162 => "STATUS_UNMAPPABLE_CHARACTER",
+            0xC000_0221 => "STATUS_IMAGE_CHECKSUM_MISMATCH",
+            0xC000_0427 => "STATUS_FILE_SYSTEM_LIMITATION",
             0xC000_0061 => "STATUS_PRIVILEGE_NOT_HELD",
             0xC000_007A => "STATUS_PROCEDURE_NOT_FOUND",
             0xC000_007B => "STATUS_INVALID_IMAGE_FORMAT",
@@ -406,16 +463,28 @@ impl NtStatus {
             0xC000_0191 => "STATUS_MUTANT_LIMIT_EXCEEDED",
             0xC000_0120 => "STATUS_CANCELLED",
             0xC000_010A => "STATUS_PROCESS_IS_TERMINATING",
+            0xC000_010D => "STATUS_CANNOT_IMPERSONATE",
             0xC000_013A => "STATUS_CONTROL_C_EXIT",
             0xC000_0264 => "STATUS_RESOURCE_NOT_OWNED",
+            0xC000_0128 => "STATUS_FILE_CLOSED",
             0xC000_0129 => "STATUS_TOO_MANY_THREADS",
             0xC000_0225 => "STATUS_NOT_FOUND",
+            0xC000_022A => "STATUS_DUPLICATE_OBJECTID",
             0xC000_0235 => "STATUS_HANDLE_NOT_CLOSABLE",
             0xC000_0275 => "STATUS_NOT_A_REPARSE_POINT",
             0x8000_0001 => "STATUS_GUARD_PAGE_VIOLATION",
             0xC000_0006 => "STATUS_IN_PAGE_ERROR",
             0x8000_0003 => "STATUS_BREAKPOINT",
             0x8000_0004 => "STATUS_SINGLE_STEP",
+            0x0001_0001 => "DBG_EXCEPTION_HANDLED",
+            0x0001_0002 => "DBG_CONTINUE",
+            0x4001_0001 => "DBG_REPLY_LATER",
+            0x8001_0001 => "DBG_EXCEPTION_NOT_HANDLED",
+            0x4000_001E => "STATUS_WX86_SINGLE_STEP",
+            0x4000_001F => "STATUS_WX86_BREAKPOINT",
+            0xC000_0048 => "STATUS_PORT_ALREADY_SET",
+            0xC000_0353 => "STATUS_PORT_NOT_SET",
+            0xC000_0354 => "STATUS_DEBUGGER_INACTIVE",
             0x8000_0026 => "STATUS_LONGJUMP",
             0x8000_0029 => "STATUS_UNWIND_CONSOLIDATE",
             0xC000_0025 => "STATUS_NONCONTINUABLE_EXCEPTION",
@@ -462,6 +531,23 @@ impl NtStatus {
             0xC000_0077 => "STATUS_INVALID_ACL",
             0xC000_0078 => "STATUS_INVALID_SID",
             0xC000_0079 => "STATUS_INVALID_SECURITY_DESCR",
+            0xC000_005B => "STATUS_INVALID_PRIMARY_GROUP",
+            0xC000_0060 => "STATUS_NO_SUCH_PRIVILEGE",
+            0xC000_00E7 => "STATUS_BAD_DESCRIPTOR_FORMAT",
+            0xC000_00E8 => "STATUS_INVALID_USER_BUFFER",
+            0xC000_005D => "STATUS_CANT_DISABLE_MANDATORY",
+            0xC000_005F => "STATUS_NO_SUCH_LOGON_SESSION",
+            0xC000_0446 => "STATUS_INVALID_LABEL",
+            0xC000_02B3 => "STATUS_CANT_ENABLE_DENY_ONLY",
+            0xC000_022D => "STATUS_RETRY",
+            0xC000_0087 => "STATUS_SECTION_NOT_EXTENDED",
+            0x8000_0013 => "STATUS_INVALID_EA_NAME",
+            0x8000_0014 => "STATUS_EA_LIST_INCONSISTENT",
+            0x8000_0012 => "STATUS_NO_MORE_EAS",
+            0xC000_004F => "STATUS_EAS_NOT_SUPPORTED",
+            0xC000_0050 => "STATUS_EA_TOO_LARGE",
+            0xC000_0051 => "STATUS_NONEXISTENT_EA_ENTRY",
+            0xC000_0052 => "STATUS_NO_EAS_ON_FILE",
             _ => return None,
         })
     }

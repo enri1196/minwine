@@ -1,0 +1,7 @@
+# M11, D1304 (tests/guest-progs/m11_b_p07_dosdev.c): DefineDosDevice and QueryDosDevice, and the drive functions on a letter a program defines.
+# Self-checking, no goldens: it must exit 0 (D49).
+exe = m11_b_p07_dosdev.exe
+since = M11
+oracle = no
+profiles = no-display
+timeout-seconds = 60

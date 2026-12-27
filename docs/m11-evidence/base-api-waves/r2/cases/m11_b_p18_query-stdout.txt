@@ -1,0 +1,78 @@
+modules-size: ok
+modules-need: ok
+modules-short: ok
+modules-none: FAILED
+modules: ok
+modules-count: ok
+load-order: 0x1, not 0x6
+load-order: FAILED
+ntdll: 0x0, not 0x1
+ntdll: FAILED
+program-first: FAILED
+aux-size: ok
+aux-need: 0x11220, not 0x660
+aux-need: FAILED
+aux-short: ok
+aux-short-need: ok
+aux: ok
+aux-same: FAILED
+aux-bases: ok
+aux-bases-same: FAILED
+aux-each: ok
+buffer: ok
+buffer-free: ok
+commit: ok
+commit-too-much: ok
+commit-far-too-much: ok
+decommit-first: ok
+decommit-last: FAILED
+zero-again: FAILED
+destroy: ok
+destroyed: ok
+blocks: ok
+query-modules: ok
+query-flags: ok
+query-only-modules: FAILED
+load-order: 0x1, not 0x6
+load-order: FAILED
+ntdll: 0x0, not 0x1
+ntdll: FAILED
+program-first: FAILED
+query-ex: ok
+ex-count: 0x0, not 0x6
+ex-count: FAILED
+ex-headers: ok
+query-all: ok
+heaps: ok
+heap-flags: 0x1003, not 0x3
+heap-flags: FAILED
+heap-allocated: 0x1330, not 0xbc9
+heap-allocated: FAILED
+heap-committed: ok
+heap-blocks: ok
+heap-busy: 0xbe0, not 0xbc9
+heap-busy: FAILED
+heap-segment: ok
+locks: 0x3, not 0x0
+locks: FAILED
+no-traces: ok
+summary: ok
+summary-no-list: FAILED
+heaps-alone: ok
+locks-alone: ok
+traces-alone: ok
+query-flag: 0x0, not 0xc000000d
+query-flag: FAILED
+query-verifier: 0x0, not 0xc00000bb
+query-verifier: FAILED
+query-nobody: 0xc000000b, not 0xc000000d
+query-nobody: FAILED
+set: 0x0, not 0xc00000bb
+set: FAILED
+destroy-query: ok
+no-room: ok
+child: ok
+query-other: 0x0, not 0xc00000bb
+query-other: FAILED
+child-exit: ok
+failures: 24

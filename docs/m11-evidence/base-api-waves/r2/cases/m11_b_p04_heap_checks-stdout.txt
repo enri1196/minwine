@@ -1,0 +1,18 @@
+FAIL line 133: GetLastError() == 0
+    got 5, want 0
+line 138 raised c0000005: RtlCompactHeap(NULL, 0) == 0
+line 141 raised c0000005: HeapCompact(NULL, 0) == 0 && GetLastError() == ERROR_INVALID_HANDLE
+line 152 raised c0000005: RtlZeroHeap(NULL, 0) == ST_INVALID_HANDLE
+FAIL line 162: info.Protect == PAGE_READONLY
+    got 4, want 2
+FAIL line 183: RtlSetUserValueHeap(heap, 0, a, heap) == FALSE
+    got 1, want 0
+FAIL line 184: RtlSetUserFlagsHeap(heap, 0, a, 0, 0x200) == FALSE
+    got 1, want 0
+FAIL line 185: RtlGetUserInfoHeap(heap, 0, a, &value, &flags) && !value && !flags
+line 186 raised c0000005: !RtlGetUserInfoHeap(heap, 0, NULL, &value, &flags)
+contents() raised c0000005
+no RtlUsageHeap
+FAIL line 227: met[1] == KEPT
+    got 0, want 8
+59 checks, 7 failed

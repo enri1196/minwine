@@ -329,3 +329,25 @@ impl RtlHeapWalkEntry {
     /// `RTL_HEAP_UNCOMMITTED_RANGE`.
     pub const UNCOMMITTED_RANGE: u16 = 0x100;
 }
+
+crate::abi_struct! {
+    #[layout(size = 128, x86 = 64, no_padding, plain)]
+    /// `RTL_HEAP_USAGE` (phnt `ntrtl.h`), what `RtlUsageHeap` fills in.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct RtlHeapUsage {
+        /// The size of the structure.
+        pub length: u32 = 0 | 0,
+        pub _pad0: [u8; crate::pick(4, 0)] = 4 | 4,
+        /// `SIZE_T`s.
+        pub bytes_allocated: crate::Ptr = 8 | 4,
+        pub bytes_committed: crate::Ptr = 16 | 8,
+        pub bytes_reserved: crate::Ptr = 24 | 0xC,
+        pub bytes_reserved_maximum: crate::Ptr = 32 | 0x10,
+        /// The lists of `RTL_HEAP_USAGE_ENTRY`.
+        pub entries: crate::Ptr = 40 | 0x14,
+        pub added_entries: crate::Ptr = 48 | 0x18,
+        pub removed_entries: crate::Ptr = 56 | 0x1C,
+        pub reserved: [crate::Ptr; 8] = 64 | 0x20,
+    }
+}

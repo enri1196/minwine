@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-07
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D1309
 - **Superseded by:** —
 
 **Decision.** advapi32 exports the legacy CryptoAPI's hashing for three

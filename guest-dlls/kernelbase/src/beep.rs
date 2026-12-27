@@ -8,7 +8,7 @@
 //! above it.
 
 use guest_common::field;
-use guest_common::ptr::{GuestPtr, addr_of, call2, call3, call6};
+use guest_common::ptr::{GuestPtr, addr_of, call1, call3, call6};
 use nt_types::NtStatus;
 use nt_types::abi::{WaveFormatEx, WaveHdr};
 use rtl::tone::{RATE, Tone};
@@ -126,12 +126,12 @@ fn play(frequency: u32, duration: u32) -> Option<()> {
         };
         let played = run();
         if played.is_none() {
-            call2(reset, wave, 0);
+            call1(reset, wave);
         }
         for i in 0..BUFFERS {
             call3(unprepare, wave, header(i).addr(), HEADER);
         }
-        call2(close, wave, 0);
+        call1(close, wave);
         played
     });
     base::close(event);

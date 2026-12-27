@@ -3,7 +3,10 @@
 //! the host's.
 
 use guest_common::field;
-use nt_types::abi::{KSystemTime, KuserSharedData, MinwineQpc, TimeFields};
+use nt_types::abi::{
+    DynamicTimeZoneInformation, KSystemTime, KuserSharedData, MinwineQpc, TimeFields, TimeZoneInformation,
+};
+use nt_types::{NtStatus, wide};
 use rtl::time;
 
 use crate::ptr::{self, GuestPtr, addr_of, read_u64, write_u32, write_u64};
@@ -189,4 +192,120 @@ pub extern "system" fn RtlGetInterruptTimePrecise(counter: Ptr) -> u64 {
     }
     // Both count 100 ns units from process start.
     c
+}
+
+/// `BOOLEAN RtlQueryUnbiasedInterruptTime(PLARGE_INTEGER InterruptTime)`:
+/// minwine's interrupt time never has a bias. NULL is FALSE.
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlQueryUnbiasedInterruptTime(t: Ptr) -> u8 {
+    if t != 0 {
+        write_u64(wide(t), ksystem_time(field!(ptr::kuser_shared_data(), KuserSharedData.interrupt_time)));
+    }
+    (t != 0).into()
+}
+
+/// `ULONGLONG RtlGetSystemTimeAndBias(PLARGE_INTEGER TimeZoneBias,
+/// PLARGE_INTEGER TimeZoneBiasEffectiveStart, PLARGE_INTEGER
+/// TimeZoneBiasEffectiveEnd)`: what `KUSER_SHARED_DATA` has.
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlGetSystemTimeAndBias(bias: Ptr, start: Ptr, end: Ptr) -> u64 {
+    let kusd = ptr::kuser_shared_data();
+    write_u64(wide(bias), ksystem_time(field!(kusd, KuserSharedData.time_zone_bias)));
+    if start != 0 {
+        write_u64(wide(start), field!(kusd, KuserSharedData.time_zone_bias_effective_start).read());
+    }
+    if end != 0 {
+        write_u64(wide(end), field!(kusd, KuserSharedData.time_zone_bias_effective_end).read());
+    }
+    ksystem_time(field!(kusd, KuserSharedData.system_time))
+}
+
+/// `NTSTATUS RtlGetMultiTimePrecise(PRTL_MULTI_TIME_PRECISE TimesOut, ULONG
+/// RequestedMask, PULONG ProvidedMask)`: the performance counter (1) and the
+/// precise system time (4; that this is phnt's `SharedUserTime` is inferred).
+/// No hypervisor's time (2) is known, and other bits are ignored.
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlGetMultiTimePrecise(times: Ptr, wanted: u32, provided: Ptr) -> u32 {
+    const COUNTER: u32 = 1;
+    const SHARED: u32 = 4;
+    let times = GuestPtr::<u64>::new(wide(times));
+    if wanted & COUNTER != 0 {
+        times.write(performance_counter());
+    }
+    if wanted & SHARED != 0 {
+        times.add(2).write(RtlGetSystemTimePrecise());
+    }
+    write_u32(wide(provided), wanted & (COUNTER | SHARED));
+    0
+}
+
+/// `VOID RtlTimeToElapsedTimeFields(PLARGE_INTEGER Time, PTIME_FIELDS TimeFields)`
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlTimeToElapsedTimeFields(t: Ptr, fields: Ptr) {
+    let fields = GuestPtr::<TimeFields>::new(wide(fields));
+    fields.write(time::elapsed(read_u64(wide(t)) as i64, &fields.read()));
+}
+
+/// `BOOLEAN RtlCutoverTimeToSystemTime(PTIME_FIELDS CutoverTime, PLARGE_INTEGER
+/// SystemTime, PLARGE_INTEGER CurrentSystemTime, BOOLEAN ThisYear)`
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlCutoverTimeToSystemTime(cutover: Ptr, out: Ptr, now: Ptr, this_year: u8) -> u8 {
+    let cutover = GuestPtr::<TimeFields>::new(wide(cutover)).read();
+    let Some(t) = time::cutover(&cutover, read_u64(wide(now)) as i64, this_year != 0) else { return 0 };
+    write_u64(wide(out), t as u64);
+    1
+}
+
+// ------------------------------------------------------------ the time zone
+
+/// `text`, zero after it.
+fn named<const N: usize>(text: &str) -> [u16; N] {
+    let mut name = [0; N];
+    for (d, c) in name.iter_mut().zip(text.encode_utf16()) {
+        *d = c;
+    }
+    name
+}
+
+/// `TIME_ZONE_INFORMATION` for UTC: bias 0, no daylight time, and Windows'
+/// name for both.
+fn utc() -> TimeZoneInformation {
+    let name = named("Coordinated Universal Time");
+    TimeZoneInformation { standard_name: name, daylight_name: name, ..Default::default() }
+}
+
+/// `NTSTATUS RtlQueryTimeZoneInformation(PRTL_TIME_ZONE_INFORMATION
+/// TimeZoneInformation)`: all 172 bytes.
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlQueryTimeZoneInformation(tz: Ptr) -> u32 {
+    GuestPtr::<TimeZoneInformation>::new(wide(tz)).write(utc());
+    0
+}
+
+/// `NTSTATUS RtlQueryDynamicTimeZoneInformation(PRTL_DYNAMIC_TIME_ZONE_INFORMATION
+/// DynamicTimeZoneInformation)`: UTC with the key `UTC`; the flag and the hole
+/// after it zero.
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlQueryDynamicTimeZoneInformation(tz: Ptr) -> u32 {
+    GuestPtr::<DynamicTimeZoneInformation>::new(wide(tz)).write(DynamicTimeZoneInformation {
+        time_zone: utc(),
+        time_zone_key_name: named("UTC"),
+        dynamic_daylight_time_disabled: 0,
+        _pad0: [0; 3],
+    });
+    0
+}
+
+/// `NTSTATUS RtlSetTimeZoneInformation(PRTL_TIME_ZONE_INFORMATION
+/// TimeZoneInformation)`: the caller has no `SeTimeZonePrivilege`.
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlSetTimeZoneInformation(_tz: Ptr) -> u32 {
+    NtStatus::PRIVILEGE_NOT_HELD.to_raw()
+}
+
+/// `NTSTATUS RtlSetDynamicTimeZoneInformation(PDYNAMIC_TIME_ZONE_INFORMATION
+/// DynamicTimeZoneInformation)`, likewise.
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlSetDynamicTimeZoneInformation(_tz: Ptr) -> u32 {
+    NtStatus::PRIVILEGE_NOT_HELD.to_raw()
 }

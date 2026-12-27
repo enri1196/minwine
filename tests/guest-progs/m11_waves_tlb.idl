@@ -1,0 +1,209 @@
+// Observation only (M11, D1321): small type libraries for Windows' own midl,
+// one for each value of LIB, beside those that m11_waves_tlb_probe makes with
+// ICreateTypeLib2. The workflow m11-three-games-windows compiles them for win32
+// and x64 and prints each with "m11_waves_tlb_probe dump". Our own words and
+// GUIDs only. A library that midl refuses is an answer too.
+//
+//   1 nothing      2 enum         3 record        4 pack         5 types
+//   6 integers     7 real         8 texts         9 entries     10 parameters
+//  11 dual        12 dispatch    13 aliases      14 class       15 custom
+//  16 help        17 standard    18 garden       19 imports     20 all
+//  21 large       22 member-help
+#if LIB == 5 || LIB == 8 || LIB == 10 || LIB == 11 || LIB == 12 || LIB == 14 || LIB == 17 || LIB == 20
+import "oaidl.idl";
+import "ocidl.idl";
+#endif
+
+#define LIBRARY 7E570001-3C1A-4B2E-915D-103254769801
+#define OTHER   7E570002-3C1A-4B2E-915D-103254769802
+#define A       7E570011-3C1A-4B2E-915D-103254769811
+#define B       7E570012-3C1A-4B2E-915D-103254769812
+#define C       7E570013-3C1A-4B2E-915D-103254769813
+#define KEY     7E570021-3C1A-4B2E-915D-103254769821
+#define KEY2    7E570022-3C1A-4B2E-915D-103254769822
+
+#if LIB == 1
+[uuid(LIBRARY)] library Orchard { };
+
+#elif LIB == 2
+[uuid(LIBRARY), version(1.0)] library Orchard {
+    typedef [uuid(A)] enum Colour { Red = 1, Green = -5, Blue = 0x12345678 } Colour;
+};
+
+#elif LIB == 3
+[uuid(LIBRARY), version(1.0)] library Orchard {
+    typedef [uuid(A)] struct Pear { unsigned char Small; double Real; short Short; long *Where; } Pear;
+};
+
+#elif LIB == 4
+#pragma pack(4)
+[uuid(LIBRARY), version(1.0)] library Orchard {
+    typedef [uuid(A)] struct Pear { unsigned char Small; double Real; short Short; long *Where; } Pear;
+};
+
+#elif LIB == 5
+[uuid(LIBRARY), version(1.0)] library Orchard {
+    importlib("stdole2.tlb");
+    typedef [uuid(A)] struct Pear {
+        short OfI2; long OfI4; float OfR4; double OfR8; CURRENCY OfCy; DATE OfDate; BSTR OfText; IDispatch *OfDispatch;
+        SCODE OfError; VARIANT_BOOL OfBool; VARIANT OfVariant; IUnknown *OfUnknown; DECIMAL OfDecimal; char OfI1;
+        unsigned char OfUi1; unsigned short OfUi2; unsigned long OfUi4; hyper OfI8; unsigned hyper OfUi8; int OfInt;
+        unsigned int OfUint; LPSTR OfLpstr; LPWSTR OfLpwstr; void *OfVoidPtr; INT_PTR OfIntPtr; UINT_PTR OfUintPtr;
+    } Pear;
+};
+
+#elif LIB == 6
+[uuid(LIBRARY), version(1.0)] library Orchard {
+    [uuid(A), dllname("orchard.dll")] module Pears {
+        const short OfI2 = 0x1234;
+        const long OfI4 = 0x12345678;
+        const long Small = 5;
+        const long Minus = -1;
+        const unsigned char OfUi1 = 0xFE;
+        const unsigned short OfUi2 = 0xFFFE;
+        const unsigned long OfUi4 = 0xFFFFFFFE;
+        const boolean OfBoolean = 1;
+    };
+};
+
+#elif LIB == 7
+[uuid(LIBRARY), version(1.0)] library Orchard {
+    [uuid(A), dllname("orchard.dll")] module Pears {
+        const double Half = 1.5;
+        const float Quarter = 0.25;
+    };
+};
+
+#elif LIB == 8
+[uuid(LIBRARY), version(1.0)] library Orchard {
+    [uuid(A), dllname("orchard.dll")] module Pears {
+        const LPSTR T0 = "";
+        const LPSTR T1 = "a";
+        const LPSTR T2 = "ab";
+        const LPSTR T3 = "abc";
+        const LPSTR T4 = "abcd";
+        const LPSTR T5 = "abcde";
+        const LPSTR T6 = "abcdef";
+        const LPSTR T7 = "abcdefg";
+        const LPWSTR Wide = L"abcdefgh";
+    };
+};
+
+#elif LIB == 9
+[uuid(LIBRARY), version(1.0)] library Orchard {
+    [uuid(A), dllname("orchard.dll")] module Pears {
+        [entry("CountThem")] long __stdcall Count(void);
+        [entry(17)] long __stdcall Weigh(void);
+        [entry("Weed")] long __cdecl Weed([in] long Rows);
+    };
+};
+
+#elif LIB == 10
+[uuid(LIBRARY), version(1.0)] library Orchard {
+    importlib("stdole2.tlb");
+    [object, uuid(A), oleautomation] interface IPear : IUnknown {
+        HRESULT Ripen([in] long Days, [out] long *Nights);
+        HRESULT Weigh([in, out] long *Weight, [out, retval] double *Real);
+        HRESULT Slice([in] long Pieces, [in, optional] VARIANT Knife);
+        HRESULT Store([in, defaultvalue(7)] long Days, [in, defaultvalue("cold")] BSTR Where);
+        HRESULT Tell([in, lcid] long Language, [out, retval] BSTR *Text);
+        HRESULT Many([in] SAFEARRAY(VARIANT) *Pears);
+    };
+};
+
+#elif LIB == 11
+[uuid(LIBRARY), version(1.0)] library Orchard {
+    importlib("stdole2.tlb");
+    [object, uuid(A), dual, oleautomation] interface IPear : IDispatch {
+        [id(1), propget] HRESULT Days([out, retval] long *Value);
+        [id(1), propput] HRESULT Days([in] long Value);
+        [id(2), helpstring("Makes it ripe")] HRESULT Ripen([in] BSTR How);
+    };
+};
+
+#elif LIB == 12
+[uuid(LIBRARY), version(1.0)] library Orchard {
+    importlib("stdole2.tlb");
+    [uuid(A)] dispinterface DPear {
+        properties:
+            [id(1)] long Days;
+            [id(2), readonly] BSTR Name;
+        methods:
+            [id(3)] void Ripen([in] long Days);
+    };
+};
+
+#elif LIB == 13
+[uuid(LIBRARY), version(1.0)] library Orchard {
+    typedef [public, uuid(A)] long Length;
+    typedef [public] short Grid[2][3];
+    typedef [uuid(B)] struct Pear { Length Core; Length *Peel; Grid Seeds; long **Twice; } Pear;
+};
+
+#elif LIB == 14
+[uuid(LIBRARY), version(1.0)] library Orchard {
+    importlib("stdole2.tlb");
+    [object, uuid(A), oleautomation] interface IPear : IUnknown { HRESULT Ripen(); };
+    [object, uuid(B), oleautomation] interface IPlum : IUnknown { HRESULT Fall(); };
+    [uuid(C)] coclass Tree {
+        [default] interface IPear;
+        [default, source] interface IPlum;
+        interface IDispatch;
+    };
+};
+
+#elif LIB == 15
+[uuid(LIBRARY), version(1.0), custom(KEY, "by hand")] library Orchard {
+    typedef [uuid(A), custom(KEY, 7), custom(KEY2, "by hand")] enum Colour { Red = 1 } Colour;
+};
+
+#elif LIB == 16
+[uuid(LIBRARY), version(1.2), helpstring("Trees and what they bear"), helpfile("orchard.hlp"), helpcontext(0x55), helpstringcontext(0x56),
+ helpstringdll("orchard.dll")]
+library Orchard {
+    typedef [uuid(A), helpstring("A fruit"), helpcontext(0x65), helpstringcontext(0x66)] enum Colour { Green = 1 } Colour;
+};
+
+#elif LIB == 17
+[uuid(LIBRARY), version(1.0)] library Orchard {
+    importlib("stdole2.tlb");
+    typedef [uuid(A)] struct Pear {
+        OLE_COLOR Colour; IFontDisp *Letters; IPictureDisp *Portrait; GUID Number; IFont *Font; IPicture *Picture; IEnumVARIANT *Each;
+    } Pear;
+};
+
+#elif LIB == 18
+[uuid(OTHER), version(2.7), lcid(0x409)] library Garden {
+    typedef [uuid(A)] enum Shade { Dark = 1 } Shade;
+    typedef [uuid(B)] struct Spot { long Row; } Spot;
+    typedef struct Bare { long Column; } Bare;
+};
+
+#elif LIB == 19
+[uuid(LIBRARY), version(1.0)] library Orchard {
+    importlib("garden.tlb");
+    typedef [uuid(C)] struct Pear { enum Shade First; struct Spot Second; struct Bare Third; } Pear;
+};
+
+#elif LIB == 20
+[uuid(LIBRARY), version(1.0), helpstring("Trees and what they bear"), custom(KEY, "by hand")] library Orchard {
+    importlib("stdole2.tlb");
+    typedef [uuid(A)] struct Pear { short Peel[4]; long *Core; OLE_COLOR Colour; } Pear;
+    [object, uuid(B), dual, oleautomation, custom(KEY2, 7)] interface IPear : IDispatch {
+        [id(42)] HRESULT Ripen([in] long Days, [in, defaultvalue(7)] long Nights);
+    };
+    [uuid(C)] coclass Tree { [default] interface IPear; };
+};
+
+#elif LIB == 21
+[uuid(LIBRARY), version(1.0)] library Orchard {
+    [uuid(A), dllname("orchard.dll")] module Pears {
+        const hyper OfI8 = 0x123456789ABCDEF0;
+    };
+};
+
+#elif LIB == 22
+[uuid(LIBRARY), version(1.0)] library Orchard {
+    typedef [uuid(A)] enum Colour { [helpstring("of leaves"), helpcontext(0x75), helpstringcontext(0x76)] Green = 1 } Colour;
+};
+#endif

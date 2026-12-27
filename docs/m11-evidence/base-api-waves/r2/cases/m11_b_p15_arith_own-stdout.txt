@@ -1,0 +1,155 @@
+VT_I1
+ is not added: ok
+ is not subtracted: ok
+ is not multiplied: ok
+ is divided: FAILED, 0x80020008 and not 0
+ is divided to an integer: ok
+ has a remainder: ok
+ has a power: ok
+ has bits: ok
+ has no opposite: ok
+ is its own magnitude: FAILED, 0x80020008 and not 0
+ is not compared: ok
+VT_UI2
+ is not added: ok
+ is not subtracted: ok
+ is not multiplied: ok
+ is divided: FAILED, 0x80020008 and not 0
+ is divided to an integer: ok
+ has a remainder: ok
+ has a power: ok
+ has bits: ok
+ has no opposite: ok
+ is its own magnitude: FAILED, 0x80020008 and not 0
+ is not compared: ok
+VT_UI4
+ is not added: ok
+ is not subtracted: ok
+ is not multiplied: ok
+ is divided: FAILED, 0x80020008 and not 0
+ is divided to an integer: ok
+ has a remainder: ok
+ has a power: ok
+ has bits: ok
+ has no opposite: ok
+ is its own magnitude: FAILED, 0x80020008 and not 0
+ is not compared: ok
+VT_UI8
+ is not added: ok
+ is not subtracted: ok
+ is not multiplied: ok
+ is divided: FAILED, 0x80020008 and not 0
+  type 3, 3
+ is divided to an integer: FAILED
+  type 3, 3
+ has a remainder: FAILED
+ has a power: ok
+  type 3, 3
+ has bits: FAILED
+ has no opposite: ok
+ is its own magnitude: FAILED, 0x80020008 and not 0
+ is not compared: ok
+VT_INT
+ is not added: ok
+ is not subtracted: ok
+ is not multiplied: ok
+ is divided: FAILED, 0x80020008 and not 0
+ is divided to an integer: ok
+ has a remainder: ok
+ has a power: ok
+ has bits: ok
+ has no opposite: ok
+ is its own magnitude: FAILED, 0x80020008 and not 0
+ is not compared: FAILED, 0x1 and not 0x80020008
+VT_UINT
+ is not added: ok
+ is not subtracted: ok
+ is not multiplied: ok
+ is divided: FAILED, 0x80020008 and not 0
+ is divided to an integer: ok
+ has a remainder: ok
+ has a power: ok
+ has bits: ok
+ has no opposite: ok
+ is its own magnitude: FAILED, 0x80020008 and not 0
+ is not compared: ok
+the magnitude of the lowest VT_I1: FAILED, 0x80020008 and not 0
+  type 3, 4294967295
+a VT_UI4 of 32 bits is taken whole: FAILED
+an error value: ok
+an error value and NULL: ok
+TRUE and a DECIMAL: ok
+a DECIMAL less TRUE: ok
+a DECIMAL times TRUE: ok
+a DECIMAL less itself: ok
+bytes grow to VT_I2: ok
+VT_I2 grows to VT_I4: ok
+VT_I4 grows to a double: ok
+VT_I8 does not grow: FAILED, 0 and not 0x8002000a
+nor does CY: ok
+nor does DECIMAL: ok
+nor does a double: ok
+a float grows to a double: ok
+a date out of range is a double: ok
+two dates have a difference: ok
+EMPTY and a string: ok
+a string and a number: ok
+a string that is no number: ok
+a number by EMPTY: ok
+0 by 0: ok
+EMPTY by EMPTY: ok
+an integer by EMPTY: ok
+EMPTY modulo a number: ok
+EMPTY modulo 0: ok
+the operands of \ are rounded to even: ok
+0 to a negative power: ok
+the root of a negative number: ok
+a power too large: ok
+a string and a byte: ok
+a string or a Boolean: ok
+two strings: ok
+a string or NULL: ok
+NULL implies a string: ok
+a string that is no number has no bits: ok
+a Boolean and a string that says it: FAILED
+a date and the text of a later one: ok
+a date and a string that is none: FAILED, 0 and not 0x80020005
+a number is less than any string: ok
+nothing compares with NULL: ok
+strings are compared as the flags say: ok
+a double is rounded to even: ok
+so is CY: ok
+and DECIMAL: ok
+a string is a double: ok
+to no digits less than none: ok
+NULL beside a text is nothing: ok
+two NULLs are NULL: ok
+numbers are texts to VarCat: ok
+the largest DECIMAL and itself: ok
+the largest DECIMAL times 2: ok
+by 3: ok
+a third has 28 digits: FAILED
+two thirds of the last digit are rounded up: ok
+a half of it to even: ok
+-2.5 is truncated: ok
+and lowered: ok
+and rounded to even: ok
+nothing is divided by 0: ok
+the largest is more than any: ok
+a double no DECIMAL holds: FAILED, 0 and not 0x8002000a
+the limits of CY are reached: ok
+and their sum is exact: ok
+nothing is above: ok
+nor below: ok
+the lowest has no opposite: ok
+nor a magnitude: ok
+the largest times 1: ok
+a half is rounded to even: ok
+a product of many digits is exact: ok
+one too large: ok
+a double CY holds exactly: ok
+VarR8Pow of 0: ok
+a float and the double it came from: ok
+two that differ: ok
+VarR8Round: ok
+FAILED

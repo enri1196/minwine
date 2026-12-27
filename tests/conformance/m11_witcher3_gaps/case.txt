@@ -4,7 +4,8 @@
 # ANSI NLS forms, GetAdaptersAddresses, cryptsp.dll's forwarders and
 # msvcp140's std::clog (tests/guest-progs/m11_witcher3_gaps.c).
 # Self-checking: FAIL lines where minwine differs from the expectation;
-# "observe" lines are D880's inferred answers. No native run yet.
+# "observe" lines are D880's inferred answers. The unknown service database
+# is native run 52106714478's (D1417); the program itself has not run natively.
 exe = m11_witcher3_gaps.exe
 since = M11
 oracle = no

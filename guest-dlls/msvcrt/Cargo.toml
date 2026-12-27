@@ -16,6 +16,10 @@ bench = false
 nt-types.workspace = true
 guest-common.workspace = true
 crt.workspace = true
+# D1322: the text functions both C runtimes share.
+crt-text.workspace = true
+# D165, D913, D1329: the C++ exception glue of the C runtimes.
+vcruntime-eh.workspace = true
 
 [build-dependencies]
 guest-build.workspace = true

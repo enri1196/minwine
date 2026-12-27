@@ -131,7 +131,7 @@ static COOKIE: AtomicU64 = AtomicU64::new(0);
 
 /// The process cookie (`ProcessCookie`), fetched once; bit 32 marks it
 /// fetched.
-fn cookie() -> u32 {
+pub(crate) fn cookie() -> u32 {
     let c = COOKIE.load(Ordering::Relaxed);
     if c != 0 {
         return c as u32;

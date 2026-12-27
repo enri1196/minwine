@@ -1,0 +1,14 @@
+# D1352, self-checking (tests/guest-progs/m11_wininet_threads.c): wininet
+# requests used by several threads at once, against the program's own loopback
+# HTTP/1.1 server (127.0.0.1; nothing leaves the machine). A download that is
+# cut off looks ended. A send before the end of a response is taken, and so is
+# a timeout during one (native run 52106714478, D1417). Headers and timeouts set by
+# several threads are all kept, two threads that read lose no bytes, and a
+# close closes only what was made from its handle. A user agent is read to
+# its NUL. Learn's rules, and minwine's one call at a time on a
+# request. No golden: Wine was not run as the oracle. What
+# follows the user agent is not confirmed: the program ended there on Windows.
+exe = m11_wininet_threads.exe
+since = M11
+oracle = no
+timeout-seconds = 60

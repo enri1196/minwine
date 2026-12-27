@@ -1,0 +1,10 @@
+check high.from-string pass
+observe above-2-GB binding 1
+check high.set-object pass
+check high.inq-object pass
+check high.set-auth pass
+check high.to-string pass
+observe text 01234567-89ab-cdef-0102-030405060708@ncalrpc:[minwine-rpc-nobody]
+check high.listening pass
+check high.free pass
+failures 0

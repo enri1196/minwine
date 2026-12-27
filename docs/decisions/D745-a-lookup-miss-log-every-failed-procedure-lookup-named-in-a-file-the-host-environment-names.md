@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-07
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D1416
 - **Superseded by:** —
 
 **Decision.** Every failed procedure lookup in a loaded module is named,

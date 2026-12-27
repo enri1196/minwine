@@ -13,6 +13,7 @@ use nt_types::abi::{
     FileStandardInformation, FileStreamInformation, ObjectBasicInformation, Plain, UnicodeString,
 };
 use nt_types::file::{attribute, device as dev, duplicate as dupo, info_class as ic};
+use nt_types::sync::process as pr;
 
 use super::*;
 
@@ -1016,6 +1017,30 @@ fn every_nt_layer_call_checks_its_argument_count() {
             assert_eq!(t.call(c), NtStatus::INVALID_PARAMETER, "{} with argc {argc}", desc.name);
         }
     }
+}
+
+/// Another handle of the process has the cookie only with the right to write
+/// its memory, which phnt names; Windows refuses the limited query right alone
+/// (native run 52106714478, D1416).
+#[test]
+fn the_process_cookie_takes_the_right_to_write() {
+    const PROCESS_VM_WRITE: u32 = 0x20;
+    let mut t = t("cookie-right");
+    t.b.set_cookie(7);
+    let own = t.b.process_id();
+    let limited = pr::QUERY_LIMITED_INFORMATION;
+    for (access, status) in [
+        (limited, NtStatus::ACCESS_DENIED),
+        (limited | pr::QUERY_INFORMATION, NtStatus::ACCESS_DENIED),
+        (PROCESS_VM_WRITE, NtStatus::SUCCESS),
+        (pr::ALL_ACCESS, NtStatus::SUCCESS),
+    ] {
+        let (st, h) = t.open_process(own, access);
+        assert_eq!(st, NtStatus::SUCCESS);
+        let q = RawCall::new(Sysno::NtQueryInformationProcess, &[h.0, 36, BUF, 4, 0]);
+        assert_eq!(t.call(q), status, "{access:#x}");
+    }
+    assert_eq!(t.buf::<u32>(), 7);
 }
 
 #[test]

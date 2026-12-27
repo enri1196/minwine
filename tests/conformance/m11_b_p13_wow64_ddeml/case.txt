@@ -1,0 +1,6 @@
+# M11 (P13): DDEML between threads and between processes (D1316), from a 32-bit program
+exe = m11_b_p13_wow64_ddeml.exe
+since = M11
+oracle = no
+profiles = no-display
+timeout-seconds = 60

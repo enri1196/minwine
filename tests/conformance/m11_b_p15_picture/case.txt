@@ -1,0 +1,7 @@
+# M11 (tests/guest-progs/m11_b_p15_picture.c):
+# the standard picture of oleaut32: bitmaps, BMP, GIF and icon files,
+# drawing, streams, IDispatch and files on disk.
+exe = m11_b_p15_picture.exe
+since = M11
+profiles = no-display
+timeout-seconds = 60

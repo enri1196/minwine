@@ -283,11 +283,16 @@ impl ThreadTable {
         result
     }
 
+    /// Every thread but `me`.
+    pub(crate) fn others(&self, me: u32) -> Vec<Arc<ThreadInfo>> {
+        lock(&self.threads).iter().filter(|t| t.tid != me).cloned().collect()
+    }
+
     /// Ask every thread but `me` to park, signal them, and wait at most
     /// [`PARK_WAIT`] until each is parked or waits for a broker reply that
     /// will not come (D72, D75).
     pub fn park_others(&self, me: u32) {
-        let others: Vec<Arc<ThreadInfo>> = lock(&self.threads).iter().filter(|t| t.tid != me).cloned().collect();
+        let others = self.others(me);
         for t in &others {
             t.park.request();
             let host = t.host_tid.load(Ordering::Acquire);

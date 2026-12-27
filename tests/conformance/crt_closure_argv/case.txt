@@ -1,4 +1,4 @@
-# D104/D210/D49: UCRT expansion; msvcrt only D178 documented partial contract.
+# D104/D210/D49: UCRT expansion; msvcrt's doWildCard too (D1329).
 exe = crt_closure_argv.exe
 args = wc\*.txt wc\?.dat wc\missing*.none
 since = M8

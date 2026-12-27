@@ -1,0 +1,44 @@
+full_names() raised c0000005
+FAIL line 173: RtlNtPathNameToDosPathName(0, &b, &type, &part) == 0
+    got c000000d, want 0
+FAIL line 174: same(&b.String, cases[i].dos) && type == cases[i].type && !lstrcmpW(part, cases[i].part)
+FAIL line 173: RtlNtPathNameToDosPathName(0, &b, &type, &part) == 0
+    got c000000d, want 0
+FAIL line 174: same(&b.String, cases[i].dos) && type == cases[i].type && !lstrcmpW(part, cases[i].part)
+FAIL line 173: RtlNtPathNameToDosPathName(0, &b, &type, &part) == 0
+    got c000000d, want 0
+FAIL line 174: same(&b.String, cases[i].dos) && type == cases[i].type && !lstrcmpW(part, cases[i].part)
+FAIL line 173: RtlNtPathNameToDosPathName(0, &b, &type, &part) == 0
+    got c000000d, want 0
+FAIL line 174: same(&b.String, cases[i].dos) && type == cases[i].type && !lstrcmpW(part, cases[i].part)
+FAIL line 173: RtlNtPathNameToDosPathName(0, &b, &type, &part) == 0
+    got c000000d, want 0
+FAIL line 174: same(&b.String, cases[i].dos) && type == cases[i].type && !lstrcmpW(part, cases[i].part)
+FAIL line 173: RtlNtPathNameToDosPathName(0, &b, &type, &part) == 0
+    got c000000d, want 0
+FAIL line 174: same(&b.String, cases[i].dos) && type == cases[i].type && !lstrcmpW(part, cases[i].part)
+FAIL line 173: RtlNtPathNameToDosPathName(0, &b, &type, &part) == 0
+    got c000000d, want 0
+FAIL line 174: same(&b.String, cases[i].dos) && type == cases[i].type && !lstrcmpW(part, cases[i].part)
+FAIL line 173: RtlNtPathNameToDosPathName(0, &b, &type, &part) == 0
+    got c000000d, want 0
+FAIL line 174: same(&b.String, cases[i].dos) && type == cases[i].type && !lstrcmpW(part, cases[i].part)
+FAIL line 173: RtlNtPathNameToDosPathName(0, &b, &type, &part) == 0
+    got c000000d, want 0
+FAIL line 174: same(&b.String, cases[i].dos) && type == cases[i].type && !lstrcmpW(part, cases[i].part)
+FAIL line 173: RtlNtPathNameToDosPathName(0, &b, &type, &part) == 0
+    got c000000d, want 0
+FAIL line 174: same(&b.String, cases[i].dos) && type == cases[i].type && !lstrcmpW(part, cases[i].part)
+FAIL line 173: RtlNtPathNameToDosPathName(0, &b, &type, &part) == 0
+    got c000000d, want 0
+FAIL line 174: same(&b.String, cases[i].dos) && type == cases[i].type && !lstrcmpW(part, cases[i].part)
+FAIL line 210: RtlReplaceSystemDirectoryInPath(&s, IMAGE_FILE_MACHINE_I386, MACHINE_TARGET_HOST, TRUE) == s.Length
+    got 0, want 32
+FAIL line 212: RtlReplaceSystemDirectoryInPath(&s, IMAGE_FILE_MACHINE_I386, MACHINE_TARGET_HOST, TRUE) == s.Length
+    got 0, want 32
+parameters() raised c0000005
+FAIL line 296: OR_RAISES(RtlCreateEnvironmentEx(NULL, &block, 2) == ST_INVALID_PARAMETER)
+FAIL line 297: OR_RAISES(RtlCreateEnvironmentEx(NULL, &block, 8) == ST_INVALID_PARAMETER)
+FAIL line 300: RtlSetEnvironmentStrings(strings, sizeof strings - 2) == ST_INVALID_PARAMETER
+    got 0, want c000000d
+158 checks, 29 failed

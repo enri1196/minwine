@@ -1,0 +1,8 @@
+// The icons of m11_b_p12_icons.c: minwine's own images (tools/icons, D441)
+// under a number and under a name. 3 is RT_ICON, 14 RT_GROUP_ICON.
+1 3 "png_icons/icon1.bin"
+2 3 "png_icons/icon2.bin"
+3 3 "png_icons/icon3.bin"
+4 3 "png_icons/icon4.bin"
+101 14 "png_icons/group101.bin"
+P12NAMED 14 "png_icons/group102.bin"

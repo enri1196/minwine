@@ -406,7 +406,9 @@ static void layered_checks(void) {
     // Layered child windows (Windows 8 and later): nothing shown before
     // SetLayeredWindowAttributes or at alpha 0; colour-keyed and alpha-0
     // parts and WS_EX_TRANSPARENT let the mouse through (Learn, "Layered
-    // Windows").
+    // Windows"). One without attributes takes the mouse all the same: so a
+    // top-level one did in native run r2 (52106714478, D1419); for a child
+    // that is inferred.
     HWND p = top(0, WS_VISIBLE | WS_CLIPCHILDREN, 120, 80);
     HWND lc = child(L"shape", WS_EX_LAYERED, 0, p, 0, 0, 40, 40);
     check("layered child: made", lc != NULL);
@@ -416,7 +418,7 @@ static void layered_checks(void) {
     d = GetDC(p);
     check("layered child before slwa: the parent draws there", vis(d, 5, 5));
     ReleaseDC(p, d);
-    check("layered child before slwa: the mouse passes", WindowFromPoint(screen(p, 5, 5)) == p);
+    check("layered child before slwa: the mouse finds it", WindowFromPoint(screen(p, 5, 5)) == lc);
     SetLayeredWindowAttributes(lc, 0, 255, LWA_ALPHA);
     d = GetDC(lc);
     check("layered child at alpha 255: its DC draws", vis(d, 5, 5));

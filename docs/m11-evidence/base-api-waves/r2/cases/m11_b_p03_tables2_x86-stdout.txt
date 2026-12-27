@@ -1,0 +1,9 @@
+integer atom: ok
+integer atom, text: ok
+integer atom, out of range: ok
+integer atom, name: ok
+string atom as a pointer: ok
+256 characters: ok
+a name: ok
+room for no character: ok
+room for no character: ok

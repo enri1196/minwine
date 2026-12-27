@@ -274,9 +274,11 @@ static void wintrust(void) {
     expect("expired", verify(L"expired.exe"), CERT_E_EXPIRED);
     expect("stamped", verify(L"stamped.exe"), 0);
     expect("untrusted", verify(L"untrusted.exe"), CERT_E_UNTRUSTEDROOT);
-    expect("missing", verify_ex(L"missing.exe", &action, WTD_REVOKE_NONE, &last), TRUST_E_NOSIGNATURE);
-    expect("missing-last", last, ERROR_FILE_NOT_FOUND);
-    expect("not-pe", verify_ex(L"root.cer", &action, WTD_REVOKE_NONE, &last), TRUST_E_NOSIGNATURE);
+    // As native run 52106714478 answered for a file that does not open and
+    // for one that is empty (D1417).
+    expect("missing", verify_ex(L"missing.exe", &action, WTD_REVOKE_NONE, &last), 0x80092003); // CRYPT_E_FILE_ERROR
+    expect("missing-last", last, 0x80092003);
+    expect("not-pe", verify_ex(L"root.cer", &action, WTD_REVOKE_NONE, &last), TRUST_E_SUBJECT_FORM_UNKNOWN);
     expect("not-pe-last", last, TRUST_E_SUBJECT_FORM_UNKNOWN);
     GUID other = {0x12345678, 0, 0, {0}};
     expect("provider", verify_ex(L"valid.exe", &other, WTD_REVOKE_NONE, &last), TRUST_E_PROVIDER_UNKNOWN);

@@ -71,6 +71,9 @@ pub enum Refusal {
     BadArgument,
     /// An empty target rectangle.
     Empty,
+    /// A target rectangle wider or higher than a bitmap's size can say
+    /// (D1357).
+    TooLarge,
 }
 
 /// What the caller read of BeginBufferedAnimation's arguments.
@@ -112,5 +115,9 @@ pub fn animation_buffer(a: &AnimationArgs) -> Result<AnimationBuffer, Refusal> {
     if target.is_empty() {
         return Err(Refusal::Empty);
     }
-    Ok(AnimationBuffer { format, width: target.width(), height: target.height(), target, animated: duration != 0 })
+    // Not `width()` and `height()`, which are negative for one this large.
+    let (Some(width), Some(height)) = (target.r.checked_sub(target.l), target.b.checked_sub(target.t)) else {
+        return Err(Refusal::TooLarge);
+    };
+    Ok(AnimationBuffer { format, width, height, target, animated: duration != 0 })
 }

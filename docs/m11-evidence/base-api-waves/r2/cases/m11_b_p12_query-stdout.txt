@@ -1,0 +1,88 @@
+a class made from Button is a Button: ok
+the system's own classes: ok
+list and combo box: ok
+a program's class: ok
+cut to the buffer: ok
+RealGetWindowClassA: ok
+without A or W: A: ok
+RealGetWindowClass: a bad window: ok
+ChildWindowFromPoint: the group box: ok
+RealChildWindowFromPoint: the one behind: ok
+a static control is found: ok
+no child: the parent: ok
+outside: NULL: ok
+SetWindowWord: ok
+beside its neighbours: ok
+past the extra bytes: ok
+GWW_ID: FAILED
+no such index: ok
+SetClassWord: ok
+GCW_ATOM: ok
+GetClassWord: a bad window: ok
+InternalGetWindowText: ok
+cut to the buffer: ok
+a bad window: 0 and no text: ok
+GetWindowModuleFileNameW: ok
+GetWindowModuleFileNameA: ok
+without A or W: A: ok
+a posted message has no source: ok
+a key of SendInput: keyboard, injected: ok
+GetUnpredictedMessagePos: FAILED
+GetTitleBarInfo: ok
+its height: ok
+inside the window: ok
+the bar can have the focus: ok
+minimize and close work: ok
+maximize is grayed: ok
+no help button: ok
+a window without one: FAILED
+a wrong size: ok
+a bad window: ok
+GetTopLevelWindow: ok
+of a bad window: ok
+IsTopLevelWindow: ok
+IsServerSideWindow: ok
+IsWindowArranged: ok
+IsWindowInDestroy: ok
+AnyPopup: none: FAILED
+a hidden owned window is none: FAILED
+an owned window that shows: ok
+no region: ok
+SetWindowRgnEx: FAILED
+GetWindowRgnEx: FAILED
+GetGUIThreadInfo: ok
+the active window: ok
+the caret, hidden: ok
+its place: ok
+the caret, shown: ok
+a wrong size: ok
+a new thread is no GUI thread: ok
+nor after asking: ok
+GetGUIThreadInfo: no such thread: ok
+it is converted: ok
+then it has an empty state: ok
+a queue of its own: ok
+attached: ok
+detached: ok
+IsHungAppWindow: starting: ok
+two seconds without messages: ok
+over five seconds: ok
+this thread's window does not hang: ok
+waiting for messages again: ok
+GetSendMessageReceiver: ok
+it sends nothing itself: ok
+done: ok
+CreateWindowIndirect: FAILED
+minimized: FAILED
+OpenIcon: FAILED
+its size is back: FAILED
+OpenIcon: a bad window: ok
+SwitchToThisWindow: ok
+it opens a minimized window (inferred): FAILED
+EndTask: a window that stays: FAILED
+by force: FAILED
+EndTask: a window that closes: FAILED
+EndTask: a bad window: FAILED
+GetAltTabInfoW: no ALT+TAB window: FAILED
+GetAltTabInfoA: a bad window: ok
+GetAltTabInfo: a bad window: ok

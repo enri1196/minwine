@@ -204,8 +204,367 @@ QueryServiceConfig2W
 ChangeServiceConfigW
 ChangeServiceConfig2W
 DeleteService
+; P08 (D1281)
+; api-ms-win-security-base: forwarded to kernelbase, as Windows does.
+AccessCheckAndAuditAlarmW = kernelbase.AccessCheckAndAuditAlarmW
+AccessCheckByTypeAndAuditAlarmW = kernelbase.AccessCheckByTypeAndAuditAlarmW
+AccessCheckByTypeResultListAndAuditAlarmByHandleW = kernelbase.AccessCheckByTypeResultListAndAuditAlarmByHandleW
+AccessCheckByTypeResultListAndAuditAlarmW = kernelbase.AccessCheckByTypeResultListAndAuditAlarmW
+AddAccessAllowedAceEx = kernelbase.AddAccessAllowedAceEx
+AddAccessAllowedObjectAce = kernelbase.AddAccessAllowedObjectAce
+AddAccessDeniedAce = kernelbase.AddAccessDeniedAce
+AddAccessDeniedAceEx = kernelbase.AddAccessDeniedAceEx
+AddAccessDeniedObjectAce = kernelbase.AddAccessDeniedObjectAce
+AddAce = kernelbase.AddAce
+AddAuditAccessAce = kernelbase.AddAuditAccessAce
+AddAuditAccessAceEx = kernelbase.AddAuditAccessAceEx
+AddAuditAccessObjectAce = kernelbase.AddAuditAccessObjectAce
+AddMandatoryAce = kernelbase.AddMandatoryAce
+AreAllAccessesGranted = kernelbase.AreAllAccessesGranted
+AreAnyAccessesGranted = kernelbase.AreAnyAccessesGranted
+ConvertToAutoInheritPrivateObjectSecurity = kernelbase.ConvertToAutoInheritPrivateObjectSecurity
+CreatePrivateObjectSecurity = kernelbase.CreatePrivateObjectSecurity
+CreatePrivateObjectSecurityEx = kernelbase.CreatePrivateObjectSecurityEx
+CreatePrivateObjectSecurityWithMultipleInheritance = kernelbase.CreatePrivateObjectSecurityWithMultipleInheritance
+DeleteAce = kernelbase.DeleteAce
+DestroyPrivateObjectSecurity = kernelbase.DestroyPrivateObjectSecurity
+EqualDomainSid = kernelbase.EqualDomainSid
+EqualPrefixSid = kernelbase.EqualPrefixSid
+FindFirstFreeAce = kernelbase.FindFirstFreeAce
+GetAce = kernelbase.GetAce
+GetAclInformation = kernelbase.GetAclInformation
+GetKernelObjectSecurity = kernelbase.GetKernelObjectSecurity
+GetPrivateObjectSecurity = kernelbase.GetPrivateObjectSecurity
+GetSecurityDescriptorControl = kernelbase.GetSecurityDescriptorControl
+GetSecurityDescriptorDacl = kernelbase.GetSecurityDescriptorDacl
+GetSecurityDescriptorGroup = kernelbase.GetSecurityDescriptorGroup
+GetSecurityDescriptorLength = kernelbase.GetSecurityDescriptorLength
+GetSecurityDescriptorOwner = kernelbase.GetSecurityDescriptorOwner
+GetSecurityDescriptorRMControl = kernelbase.GetSecurityDescriptorRMControl
+GetSecurityDescriptorSacl = kernelbase.GetSecurityDescriptorSacl
+GetSidIdentifierAuthority = kernelbase.GetSidIdentifierAuthority
+GetSidLengthRequired = kernelbase.GetSidLengthRequired
+GetWindowsAccountDomainSid = kernelbase.GetWindowsAccountDomainSid
+ImpersonateLoggedOnUser = kernelbase.ImpersonateLoggedOnUser
+InitializeSid = kernelbase.InitializeSid
+IsTokenRestricted = kernelbase.IsTokenRestricted
+IsValidAcl = kernelbase.IsValidAcl
+IsWellKnownSid = kernelbase.IsWellKnownSid
+MakeAbsoluteSD = kernelbase.MakeAbsoluteSD
+MakeSelfRelativeSD = kernelbase.MakeSelfRelativeSD
+ObjectCloseAuditAlarmW = kernelbase.ObjectCloseAuditAlarmW
+ObjectDeleteAuditAlarmW = kernelbase.ObjectDeleteAuditAlarmW
+ObjectOpenAuditAlarmW = kernelbase.ObjectOpenAuditAlarmW
+ObjectPrivilegeAuditAlarmW = kernelbase.ObjectPrivilegeAuditAlarmW
+QuerySecurityAccessMask = kernelbase.QuerySecurityAccessMask
+SetAclInformation = kernelbase.SetAclInformation
+SetFileSecurityW = kernelbase.SetFileSecurityW
+SetKernelObjectSecurity = kernelbase.SetKernelObjectSecurity
+SetPrivateObjectSecurity = kernelbase.SetPrivateObjectSecurity
+SetPrivateObjectSecurityEx = kernelbase.SetPrivateObjectSecurityEx
+SetSecurityAccessMask = kernelbase.SetSecurityAccessMask
+SetSecurityDescriptorControl = kernelbase.SetSecurityDescriptorControl
+SetSecurityDescriptorRMControl = kernelbase.SetSecurityDescriptorRMControl
+SetSecurityDescriptorSacl = kernelbase.SetSecurityDescriptorSacl
+SetThreadToken = kernelbase.SetThreadToken
+EnumDynamicTimeZoneInformation = kernelbase.EnumDynamicTimeZoneInformation
+GetDynamicTimeZoneInformationEffectiveYears = kernelbase.GetDynamicTimeZoneInformationEffectiveYears
+ImpersonateNamedPipeClient = kernelbase.ImpersonateNamedPipeClient
+IsTokenUntrusted = kernelbase.IsTokenUntrusted
+IsValidRelativeSecurityDescriptor = kernelbase.IsValidRelativeSecurityDescriptor
+MakeAbsoluteSD2 = kernelbase.MakeAbsoluteSD2
+RegUnLoadKeyA = kernelbase.RegUnLoadKeyA
+RegUnLoadKeyW = kernelbase.RegUnLoadKeyW
+; advapi32's own (D1281).
+AccessCheckAndAuditAlarmA
+AccessCheckByTypeAndAuditAlarmA
+AccessCheckByTypeResultListAndAuditAlarmA
+AccessCheckByTypeResultListAndAuditAlarmByHandleA
+BuildImpersonateExplicitAccessWithNameA
+BuildImpersonateExplicitAccessWithNameW
+BuildImpersonateTrusteeA
+BuildImpersonateTrusteeW
+BuildTrusteeWithObjectsAndNameA
+BuildTrusteeWithObjectsAndNameW
+BuildTrusteeWithObjectsAndSidA
+BuildTrusteeWithObjectsAndSidW
+BuildTrusteeWithSidA
+ConvertSecurityDescriptorToStringSecurityDescriptorA
+ConvertSidToStringSidA
+ConvertStringSidToSidA
+GetFileSecurityA
+GetTrusteeFormA
+GetTrusteeFormW
+GetTrusteeNameA
+GetTrusteeNameW
+GetTrusteeTypeA
+GetTrusteeTypeW
+IsTextUnicode
+LookupAccountNameA
+LookupAccountSidA
+LookupPrivilegeDisplayNameA
+LookupPrivilegeDisplayNameW
+LookupPrivilegeNameA
+LookupPrivilegeNameW
+ObjectCloseAuditAlarmA
+ObjectDeleteAuditAlarmA
+ObjectOpenAuditAlarmA
+ObjectPrivilegeAuditAlarmA
+RegEnableReflectionKey
+RegRenameKey
+SetFileSecurityA
+FreeInheritedFromArray
+GetAuditedPermissionsFromAclA
+GetAuditedPermissionsFromAclW
+GetEffectiveRightsFromAclA
+GetEffectiveRightsFromAclW
+GetExplicitEntriesFromAclA
+GetExplicitEntriesFromAclW
+GetInheritanceSourceA
+GetInheritanceSourceW
+LookupSecurityDescriptorPartsA
+LookupSecurityDescriptorPartsW
+TreeResetNamedSecurityInfoA
+TreeResetNamedSecurityInfoW
+TreeSetNamedSecurityInfoA
+TreeSetNamedSecurityInfoW
+AddConditionalAce
+GetStringConditionFromBinary
 ; D1230: refused, as user32's ExitWindowsEx (D1136).
 InitiateSystemShutdownA
 InitiateSystemShutdownExA
 InitiateSystemShutdownExW
 InitiateSystemShutdownW
+; P09, D1309: the hash helpers are ntdll's; the rest of the CryptoAPI.
+MD4Init = ntdll.MD4Init
+MD4Update = ntdll.MD4Update
+MD4Final = ntdll.MD4Final
+MD5Init = ntdll.MD5Init
+MD5Update = ntdll.MD5Update
+MD5Final = ntdll.MD5Final
+A_SHAInit = ntdll.A_SHAInit
+A_SHAUpdate = ntdll.A_SHAUpdate
+A_SHAFinal = ntdll.A_SHAFinal
+CryptContextAddRef
+CryptDeriveKey
+CryptDuplicateHash
+CryptDuplicateKey
+CryptEncrypt
+CryptEnumProviderTypesA
+CryptEnumProviderTypesW
+CryptEnumProvidersA
+CryptGenKey
+CryptGetDefaultProviderA
+CryptGetDefaultProviderW
+CryptGetKeyParam
+CryptHashSessionKey
+CryptImportKey
+CryptSetKeyParam
+CryptSetProvParam
+CryptSetProviderA
+CryptSetProviderExA
+CryptSetProviderExW
+CryptSetProviderW
+CryptSignHashA
+CryptVerifySignatureA
+CryptVerifySignatureW
+ChangeServiceConfigA
+ChangeServiceConfig2A
+ControlServiceExA
+ControlServiceExW
+CreateServiceA
+CreateServiceW
+EnumDependentServicesA
+EnumDependentServicesW
+EnumServicesStatusA
+EnumServicesStatusW
+EnumServicesStatusExA
+EnumServicesStatusExW
+GetServiceDisplayNameA
+GetServiceDisplayNameW
+GetServiceKeyNameA
+GetServiceKeyNameW
+LockServiceDatabase
+UnlockServiceDatabase
+NotifyServiceStatusChange
+NotifyServiceStatusChangeA
+NotifyServiceStatusChangeW
+QueryServiceConfigA
+QueryServiceConfig2A
+QueryServiceDynamicInformation
+QueryServiceLockStatusA
+QueryServiceLockStatusW
+QueryServiceObjectSecurity
+QueryServiceStatusEx
+RegisterServiceCtrlHandlerA
+RegisterServiceCtrlHandlerW
+RegisterServiceCtrlHandlerExA
+RegisterServiceCtrlHandlerExW
+SetServiceBits
+SetServiceObjectSecurity
+SetServiceStatus
+StartServiceCtrlDispatcherA
+WaitServiceState
+LsaOpenPolicy
+LsaOpenPolicySce
+LsaClose
+LsaFreeMemory
+LsaNtStatusToWinError
+LsaLookupNames
+LsaLookupNames2
+LsaLookupSids
+LsaLookupSids2
+LsaGetUserName
+LsaGetRemoteUserName
+LsaManageSidNameMapping
+LsaLookupPrivilegeValue
+LsaLookupPrivilegeName
+LsaLookupPrivilegeDisplayName
+LsaEnumeratePrivileges
+LsaAddAccountRights
+LsaRemoveAccountRights
+LsaEnumerateAccountRights
+LsaEnumerateAccountsWithUserRight
+LsaEnumerateAccounts
+LsaCreateAccount
+LsaOpenAccount
+LsaEnumeratePrivilegesOfAccount
+LsaAddPrivilegesToAccount
+LsaRemovePrivilegesFromAccount
+LsaGetSystemAccessAccount
+LsaSetSystemAccessAccount
+LsaDelete
+LsaQuerySecurityObject
+LsaSetSecurityObject
+LsaStorePrivateData
+LsaRetrievePrivateData
+LsaQueryInformationPolicy
+LsaSetInformationPolicy
+LsaQueryDomainInformationPolicy
+LsaSetDomainInformationPolicy
+LsaClearAuditLog
+CredWriteW
+CredWriteA
+CredReadW
+CredReadA
+CredDeleteW
+CredDeleteA
+CredEnumerateW
+CredEnumerateA
+CredFree
+CredRenameW
+CredRenameA
+CredFindBestCredentialW
+CredFindBestCredentialA
+CredGetSessionTypes
+CredWriteDomainCredentialsW
+CredWriteDomainCredentialsA
+CredReadDomainCredentialsW
+CredReadDomainCredentialsA
+CredGetTargetInfoW
+CredGetTargetInfoA
+CredMarshalCredentialW
+CredMarshalCredentialA
+CredUnmarshalCredentialW
+CredUnmarshalCredentialA
+CredIsMarshaledCredentialW
+CredIsMarshaledCredentialA
+CredProtectW
+CredProtectA
+CredUnprotectW
+CredUnprotectA
+CredIsProtectedW
+CredIsProtectedA
+RegisterEventSourceA
+OpenEventLogW
+OpenEventLogA
+OpenBackupEventLogW
+OpenBackupEventLogA
+CloseEventLog
+ReportEventA
+NotifyChangeEventLog
+ReadEventLogW
+ReadEventLogA
+GetNumberOfEventLogRecords
+GetOldestEventLogRecord
+GetEventLogInformation
+BackupEventLogW
+BackupEventLogA
+ClearEventLogW
+ClearEventLogA
+; Event tracing: a provider's functions are ntdll's (D1277, D1308).
+EventActivityIdControl = ntdll.EtwEventActivityIdControl
+EventWriteEx = ntdll.EtwEventWriteEx
+EventWriteString = ntdll.EtwEventWriteString
+GetTraceEnableFlags = ntdll.EtwGetTraceEnableFlags
+GetTraceEnableLevel = ntdll.EtwGetTraceEnableLevel
+GetTraceLoggerHandle = ntdll.EtwGetTraceLoggerHandle
+RegisterTraceGuidsW = ntdll.EtwRegisterTraceGuidsW
+UnregisterTraceGuids = ntdll.EtwUnregisterTraceGuids
+TraceMessageVa = ntdll.EtwTraceMessageVa
+CloseTrace
+ControlTraceA
+ControlTraceW
+CreateTraceInstanceId
+EnableTrace
+EnableTraceEx
+EnableTraceEx2
+EnumerateTraceGuids
+EnumerateTraceGuidsEx
+EventAccessControl
+EventAccessQuery
+EventAccessRemove
+FlushTraceA
+FlushTraceW
+OpenTraceA
+OpenTraceW
+ProcessTrace
+QueryAllTracesA
+QueryAllTracesW
+QueryTraceA
+QueryTraceW
+RegisterTraceGuidsA
+RemoveTraceCallback
+SetTraceCallback
+StartTraceA
+StartTraceW
+StopTraceA
+StopTraceW
+TraceEvent
+TraceEventInstance
+UpdateTraceA
+UpdateTraceW
+; Logons, shutdowns, encrypted files (D1308).
+AbortSystemShutdownA
+AbortSystemShutdownW
+CreateProcessAsUserA
+CreateProcessAsUserW
+CreateProcessWithLogonW
+CreateProcessWithTokenW
+DecryptFileA
+DecryptFileW
+EncryptFileA
+EncryptFileW
+FileEncryptionStatusA
+FileEncryptionStatusW
+GetCurrentHwProfileA
+GetCurrentHwProfileW
+InitiateShutdownA
+InitiateShutdownW
+LogonUserA
+LogonUserExA
+LogonUserExExW
+LogonUserExW
+LogonUserW
+PrivilegedServiceAuditAlarmA
+PrivilegedServiceAuditAlarmW
+; D1301: tokens.
+AccessCheckByType = kernelbase.AccessCheckByType
+AccessCheckByTypeResultList = kernelbase.AccessCheckByTypeResultList
+AdjustTokenGroups = kernelbase.AdjustTokenGroups
+CreateRestrictedToken = kernelbase.CreateRestrictedToken
+DuplicateToken = kernelbase.DuplicateToken
+DuplicateTokenEx = kernelbase.DuplicateTokenEx
+ImpersonateAnonymousToken = kernelbase.ImpersonateAnonymousToken
+PrivilegeCheck = kernelbase.PrivilegeCheck
+SetTokenInformation = kernelbase.SetTokenInformation

@@ -1,0 +1,188 @@
+guid {0A1B2C3D-4e5f-6071-8293-A4b5C6d7E8f9}: 00000000 0a1b2c3d-4e5f-6071 82f9, back 00000000 76 78 {0a1b2c3d-4e5f-6071-8293-a4b5c6d7e8f9}
+guid {0A1B2C3D-4e5f-6071-8293-A4b5C6d7E8f9: c000000d
+guid 0A1B2C3D-4e5f-6071-8293-A4b5C6d7E8f9}: c000000d
+guid {0A1B2C3D-4e5f-6071-8293A-4b5C6d7E8f9}: c000000d
+guid {0A1B2C3D4e5f-6071-8293-A4b5C6d7E8f90}: c000000d
+guid {0A1B2C3G-4e5f-6071-8293-A4b5C6d7E8f9}: c000000d
+guid {A1B2C3D-4e5f-6071-8293-A4b5C6d7E8f9}: c000000d
+guid  {0A1B2C3D-4e5f-6071-8293-A4b5C6d7E8f9}: c000000d
+guid : c000000d
+oem 'Stra\00dfe\00e9' room -1: 00000000 7 8 'Stra\dfe\e9'
+upper 'Stra\00dfe\00e9' room -1: 00000000 7 8 'STRA\e1E\90'
+counted 'Stra\00dfe\00e9' room -1: 00000000 7 7 'STRA\e1E\90'
+oem 'Stra\00dfe\00e9' room 0: 80000005
+upper 'Stra\00dfe\00e9' room 0: 80000005
+counted 'Stra\00dfe\00e9' room 0: 80000005
+oem 'Stra\00dfe\00e9' room 4: 80000005
+upper 'Stra\00dfe\00e9' room 4: 80000005
+counted 'Stra\00dfe\00e9' room 4: 80000005
+oem 'Stra\00dfe\00e9' room 8: 00000000 7 8 'Stra\dfe\e9\00####'
+upper 'Stra\00dfe\00e9' room 8: 00000000 7 8 'STRA\e1E\90\00####'
+counted 'Stra\00dfe\00e9' room 8: 00000000 7 8 'STRA\e1E\90#####'
+oem 'Stra\00dfe\00e9' room 12: 00000000 7 12 'Stra\dfe\e9\00####'
+upper 'Stra\00dfe\00e9' room 12: 00000000 7 12 'STRA\e1E\90\00####'
+counted 'Stra\00dfe\00e9' room 12: 00000000 7 12 'STRA\e1E\90#####'
+oem 'cig\00fc\00f1' room -1: 00000000 5 6 'cig\fc\f1'
+upper 'cig\00fc\00f1' room -1: 00000000 5 6 'CIG\9a\a5'
+counted 'cig\00fc\00f1' room -1: 00000000 5 5 'CIG\9a\a5'
+oem 'cig\00fc\00f1' room 0: 80000005
+upper 'cig\00fc\00f1' room 0: 80000005
+counted 'cig\00fc\00f1' room 0: 80000005
+oem 'cig\00fc\00f1' room 4: 80000005
+upper 'cig\00fc\00f1' room 4: 80000005
+counted 'cig\00fc\00f1' room 4: 80000005
+oem 'cig\00fc\00f1' room 8: 00000000 5 8 'cig\fc\f1\00######'
+upper 'cig\00fc\00f1' room 8: 00000000 5 8 'CIG\9a\a5\00######'
+counted 'cig\00fc\00f1' room 8: 00000000 5 8 'CIG\9a\a5#######'
+oem 'cig\00fc\00f1' room 12: 00000000 5 12 'cig\fc\f1\00######'
+upper 'cig\00fc\00f1' room 12: 00000000 5 12 'CIG\9a\a5\00######'
+counted 'cig\00fc\00f1' room 12: 00000000 5 12 'CIG\9a\a5#######'
+oem '' room -1: 00000000 0 1 ''
+upper '' room -1: 00000000 0 1 ''
+counted '' room -1: 00000000 0 0 null
+oem '' room 0: 80000005
+upper '' room 0: 80000005
+counted '' room 0: 00000000 0 0 null
+oem '' room 4: 00000000 0 4 '\00###########'
+upper '' room 4: 00000000 0 4 '\00###########'
+counted '' room 4: 00000000 0 0 null
+oem '' room 8: 00000000 0 8 '\00###########'
+upper '' room 8: 00000000 0 8 '\00###########'
+counted '' room 8: 00000000 0 0 null
+oem '' room 12: 00000000 0 12 '\00###########'
+upper '' room 12: 00000000 0 12 '\00###########'
+counted '' room 12: 00000000 0 0 null
+oem 'abcdefghijk' room -1: 00000000 11 12 'abcdefghijk'
+upper 'abcdefghijk' room -1: 00000000 11 12 'ABCDEFGHIJK'
+counted 'abcdefghijk' room -1: 00000000 11 11 'ABCDEFGHIJK'
+oem 'abcdefghijk' room 0: 80000005
+upper 'abcdefghijk' room 0: 80000005
+counted 'abcdefghijk' room 0: 80000005
+oem 'abcdefghijk' room 4: 80000005
+upper 'abcdefghijk' room 4: 80000005
+counted 'abcdefghijk' room 4: 80000005
+oem 'abcdefghijk' room 8: 80000005
+upper 'abcdefghijk' room 8: 80000005
+counted 'abcdefghijk' room 8: 80000005
+oem 'abcdefghijk' room 12: 00000000 11 12 'abcdefghijk\00'
+upper 'abcdefghijk' room 12: 00000000 11 12 'ABCDEFGHIJK\00'
+counted 'abcdefghijk' room 12: 00000000 11 12 'ABCDEFGHIJK#'
+oem sizes 8 8
+no such character 'a\4e2d' room -1: 00000000 2 3 'a?'
+no such character, upper 'a\4e2d' room -1: c0000162
+a question mark, counted 'a?' room -1: 00000000 2 2 'A?'
+from oem 'caf\82 \e1' room -1: 00000000 12 14 'caf\00e9 \00df\0000' sizes 14 14
+from oem '' room -1: 00000000 0 2 '\0000' sizes 2 2
+from oem 'caf\82 \e1' room 0: 80000005 sizes 14 14
+from oem 'caf\82 \e1' room 2: 80000005 sizes 14 14
+from oem 'caf\82 \e1' room 4: 80000005 sizes 14 14
+from oem 'caf\82 \e1' room 6: 80000005 sizes 14 14
+from oem 'caf\82 \e1' room 8: 80000005 sizes 14 14
+from oem 'caf\82 \e1' room 10: 80000005 sizes 14 14
+from oem 'caf\82 \e1' room 12: 80000005 sizes 14 14
+from oem 'caf\82 \e1' room 14: 00000000 12 14 'caf\00e9 \00df\0000' sizes 14 14
+from oem 'caf\82 \e1' room 16: 00000000 12 16 'caf\00e9 \00df\0000' sizes 14 14
+oem n '\00e9t\00e9 x' room 5: 00000000 5 '\e9t\e9 x#####', upper 00000000 5 '\90T\90 X#####'
+oem n '\00e9t\00e9 x' room 6: 00000000 5 '\e9t\e9 x#####', upper 00000000 5 '\90T\90 X#####'
+code page 9001 size 1 defaults 3f 3f 3f 3f dbcs 0 tables 1 1
+custom to unicode room 6: 00000000 6 'k\04ff\0480\5555', from 00000000 3 'k\80?#', upper 00000000 3 'K?\81#'
+custom to unicode room 8: 00000000 6 'k\04ff\0480\5555', from 00000000 3 'k\80?#', upper 00000000 3 'K?\81#'
+computers 1 domains 1
+computers 0 domains 0
+computers 1 domains 1
+computers 0 domains 0
+computers 1 domains 1
+computers 0 domains 0
+8.3 'abcdefgh.xyz': 1 spaces 0 12 'ABCDEFGH.XYZ'
+8.3 'abcdefghi.x': 0
+8.3 'abcdefgh.wxyz': 0
+8.3 'a': 1 spaces 0 1 'A'
+8.3 'a.': 0
+8.3 '.a': 0
+8.3 'a.b.c': 0
+8.3 '.': 1 spaces 0 1 '.'
+8.3 '..': 1 spaces 0 2 '..'
+8.3 '...': 0
+8.3 '': 1 spaces 0 0 ''
+8.3 'a b.c': 1 spaces 1 5 'A B.C'
+8.3 'a b': 1 spaces 1 3 'A B'
+8.3 ' a': 1 spaces 1 2 ' A'
+8.3 'a.b ': 0
+8.3 'a .b': 0
+8.3 'a"b': 0
+8.3 'a+b': 0
+8.3 'a,b': 0
+8.3 'a;b': 0
+8.3 'a=b': 0
+8.3 'a[b': 0
+8.3 'a]b': 0
+8.3 'a*b': 0
+8.3 'a?b': 0
+8.3 'a<b': 0
+8.3 'a|b': 0
+8.3 'a/b': 0
+8.3 'a\b': 0
+8.3 'a:b': 0
+8.3 'a~1.b': 1 spaces 0 5 'A~1.B'
+8.3 'A{}$%'`-@!#()&_^.~': 0
+8.3 '\00e9t\00e9.txt': 1 spaces 0 7 '\90T\90.TXT'
+8.3 'Lower.Txt': 1 spaces 0 9 'LOWER.TXT'
+8.3 '\4e2d.a': 0
+locale 'en-US' 0: 00000000 409 valid 1
+locale 'EN-us' 0: 00000000 409 valid 1
+locale 'de-DE' 0: 00000000 407 valid 1
+locale 'zh-CN' 0: 00000000 804 valid 1
+locale '' 0: 00000000 7f valid 1
+locale 'en_US' 0: 00000000 409 valid 1
+locale 'en' 0: c00000ef 4d valid 0
+locale 'zh-Hans' 0: c00000ef 4d valid 0
+locale 'qq-QQ' 0: c00000ef 4d valid 0
+locale 'qq' 0: c00000ef 4d valid 0
+locale 'e' 0: c00000ef 4d valid 0
+locale 'en-US-east' 0: c00000ef 4d valid 0
+locale 409 0: 00000000 10 180 'en-US'
+locale 407 0: 00000000 10 180 'de-DE'
+locale c0c 0: 00000000 10 180 'fr-CA'
+locale 804 0: 00000000 10 180 'zh-CN'
+locale 7f 0: 00000000 0 180 ''
+locale 400 0: 00000000 10 180 'en-US'
+locale 800 0: 00000000 10 180 'en-US'
+locale 9 0: c00000ef
+locale 7 0: c00000ef
+locale 4 0: c00000ef
+locale 7c04 0: c00000ef
+locale 0 0: c00000ef
+locale 1000 0: c00000ef
+locale 123 0: c00000ef
+locale 'en-US' 2: 00000000 409 valid 1
+locale 'EN-us' 2: 00000000 409 valid 1
+locale 'de-DE' 2: 00000000 407 valid 1
+locale 'zh-CN' 2: 00000000 804 valid 1
+locale '' 2: 00000000 7f valid 1
+locale 'en_US' 2: 00000000 409 valid 1
+locale 'en' 2: 00000000 9 valid 1
+locale 'zh-Hans' 2: 00000000 4 valid 1
+locale 'qq-QQ' 2: c00000ef 4d valid 0
+locale 'qq' 2: c00000ef 4d valid 0
+locale 'e' 2: c00000ef 4d valid 0
+locale 'en-US-east' 2: c00000ef 4d valid 0
+locale 409 2: 00000000 10 180 'en-US'
+locale 407 2: 00000000 10 180 'de-DE'
+locale c0c 2: 00000000 10 180 'fr-CA'
+locale 804 2: 00000000 10 180 'zh-CN'
+locale 7f 2: 00000000 0 180 ''
+locale 400 2: 00000000 10 180 'en-US'
+locale 800 2: 00000000 10 180 'en-US'
+locale 9 2: 00000000 4 180 'en'
+locale 7 2: 00000000 4 180 'de'
+locale 4 2: 00000000 14 180 'zh-Hans'
+locale 7c04 2: 00000000 14 180 'zh-Hant'
+locale 0 2: c00000ef
+locale 1000 2: c00000ef
+locale 123 2: c00000ef
+locale room 8: c0000023 6 8
+locale room 10: c0000023 6 10
+locale room 12: 00000000 10 12
+locale room 14: 00000000 10 14
+locale allocated: 00000000 10 12 en-US
+locale null: c00000f0 c00000ef

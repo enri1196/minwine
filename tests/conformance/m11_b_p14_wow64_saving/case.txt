@@ -1,0 +1,8 @@
+# M11, D1318: m11_b_p14_saving built for x86.
+# Self-checking: it must exit 0 (D49). The program's header names what is
+# checked as minwine's own answer.
+exe = m11_b_p14_wow64_saving.exe
+since = M11
+oracle = no
+profiles = no-display
+timeout-seconds = 60

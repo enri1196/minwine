@@ -1,0 +1,75 @@
+BackupRead(h, NULL, 0, NULL, TRUE, FALSE, &ctx): ok
+the context is gone: FAIL
+the data: ok
+no security unless asked for: ok
+n: ok
+BackupRead(h, NULL, 0, NULL, TRUE, FALSE, &ctx): ok
+the context is gone: FAIL
+pull(L"f", 21, FALSE): ok
+written back: ok
+slurp(L"g", back, sizeof back): ok
+the same bytes: ok
+BackupRead(h, NULL, 0, NULL, TRUE, FALSE, &ctx): ok
+the context is gone: FAIL
+the security: ok
+a security descriptor: ok
+the data behind it: ok
+passed over: ok
+restored: ok
+BackupRead(h, NULL, 0, NULL, TRUE, FALSE, &ctx): ok
+the context is gone: FAIL
+a directory has security and no data: ok
+BackupRead(h, NULL, 0, NULL, TRUE, FALSE, &ctx): ok
+the context is gone: FAIL
+observe the bytes of an empty file: 0
+error 57005, not 87: BackupSeek(h, 1, 0, &low, &high, &ctx) -> ERROR_INVALID_PARAMETER: FAIL
+BackupRead(h, all, HEAD, &got, FALSE, FALSE, &ctx): ok
+only the header: ok
+BackupSeek(h, 50000, 0, &low, &high, &ctx): ok
+it went there: ok
+BackupRead(h, back, 100, &got, FALSE, FALSE, &ctx): ok
+and reads from there: ok
+past the end: ok
+observe its error: 25
+as far as it goes: ok
+BackupRead(h, back, 100, &got, FALSE, FALSE, &ctx): ok
+got: ok
+BackupRead(h, NULL, 0, NULL, TRUE, FALSE, &ctx): ok
+a link: ok
+one file, two names: ok
+sparse blocks: FAIL
+the block's bytes: FAIL
+observe the size of the sparse file: 0
+observe it is sparse: 1
+sparse blocks: ok
+the block's bytes: ok
+observe the size of the sparse file: 196608
+observe it is sparse: 1
+BackupWrite(h, b, m + 2, &put, FALSE, FALSE, &ctx): ok
+error 57005: BackupSeek(h, 4, 0, &low, &high, &ctx): FAIL
+BackupWrite(h, (BYTE *)"\0\0tail", 6, &put, FALSE, FALSE, &ctx): ok
+nothing is written (inferred): ok
+an unknown stream fails: FAIL
+observe its error: 0
+BackupWrite(h, b, n, &put, FALSE, FALSE, &ctx): ok
+put: ok
+BackupWrite(h, (BYTE *)"ab", 2, &put, FALSE, FALSE, &ctx): ok
+BackupSeek(h, 6, 0, &low, &high, &ctx): ok
+BackupWrite(h, (BYTE *)"yz", 2, &put, FALSE, FALSE, &ctx): ok
+BackupWrite(h, NULL, 0, NULL, TRUE, FALSE, &ctx): ok
+the bytes around the seek: ok
+observe extended attributes are kept: 1
+BackupRead(h, NULL, 0, NULL, TRUE, FALSE, &ctx): ok
+the context is gone: FAIL
+an extended attribute: ok
+written back with the data: ok
+the attribute is there: ok
+DeviceIoControl(h, FSCTL_SET_REPARSE_POINT, b, head[0] + 8, NULL, 0, &put, NULL): ok
+BackupRead(h, all, 4096, &n, FALSE, FALSE, &ctx): ok
+a reparse point: ok
+BackupWrite(h, all, n, &put, FALSE, FALSE, &ctx): ok
+0 (0x0), not 272: put: FAIL
+written back it leads there: FAIL
+BackupRead((HANDLE)0x7ff0, all, 100, &got, FALSE, FALSE, &ctx) -> ERROR_INVALID_HANDLE: ok
+no context for no file: ok
+crashed

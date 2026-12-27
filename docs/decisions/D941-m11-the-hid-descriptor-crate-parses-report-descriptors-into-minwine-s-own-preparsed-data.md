@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-16
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1361
 - **Superseded by:** —
 
 A new workspace crate, `crates/hid-descriptor`, parses a HID report

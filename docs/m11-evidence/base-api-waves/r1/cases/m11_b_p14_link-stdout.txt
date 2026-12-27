@@ -1,0 +1,69 @@
+make a link: ok
+a link's class: ok
+options: ok
+automatic at first: ok
+bad options: ok
+source: ok
+source is ours: FAIL
+not bound: ok
+no bound source: ok
+not running: ok
+nothing to unbind: ok
+update without source: FAIL (800401ea, not 8004000a)
+verb without source: FAIL (800401ea, not 8004000a)
+status: FAIL (80040154, not 00000000)
+status says link: ok
+size is the source's: ok
+sink: ok
+data sink: ok
+bind if running: ok
+bound: FAIL
+bound source: ok
+bound source is ours: ok
+source's class: ok
+source's class is ours: ok
+caches are filled: ok
+a change arrives: ok
+verb: ok
+verb goes to the source: ok
+size: ok
+size is the source's now: ok
+type: ok
+type is the source's: ok
+status is both's: ok
+lock: ok
+unlock: ok
+moniker by the site: ok
+moniker is the document's: ok
+saved source: ok
+saving is passed on: ok
+manual: ok
+a manual link waits: ok
+update: ok
+updated: ok
+up to date: FAIL (00000001, not 00000000)
+automatic: ok
+follows again: ok
+rename source: ok
+rename arrives: FAIL
+close source: ok
+closed: ok
+source let go: ok
+name: ok
+name is set: FAIL
+another class: FAIL (00000000, not 80040008)
+run another class: FAIL (00000000, not 80040008)
+another class is wanted: ok
+the class is noted: FAIL
+close link: ok
+link closed: ok
+update for a while: FAIL (80040008, not 00000000)
+only for a while (inferred): FAIL
+until the context ends: ok
+save: ok
+link gone: ok
+load: ok
+loaded: FAIL
+loaded options: ok
+the way from the document leads: ok
+bind by the way: FAIL (80040008, not 00000000)

@@ -284,3 +284,130 @@ crate::abi_struct! {
         pub buf: crate::Ptr = 8 | 0x4,
     }
 }
+
+// P17 (D1325).
+
+crate::abi_struct! {
+    #[layout(size = 72, x86 = 0x2C, plain)]
+    /// `ADDRINFOEXA` and `ADDRINFOEXW` (`ws2tcpip.h`): [`AddrInfo`] with a
+    /// blob and the name-space provider before `ai_next`.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct AddrInfoEx {
+        pub flags: i32 = 0 | 0x0,
+        pub family: i32 = 4 | 0x4,
+        pub socktype: i32 = 8 | 0x8,
+        pub protocol: i32 = 12 | 0xC,
+        pub addrlen: crate::Ptr = 16 | 0x10,
+        pub canonname: crate::Ptr = 24 | 0x14,
+        pub addr: crate::Ptr = 32 | 0x18,
+        pub blob: crate::Ptr = 40 | 0x1C,
+        pub bloblen: crate::Ptr = 48 | 0x20,
+        pub provider: crate::Ptr = 56 | 0x24,
+        pub next: crate::Ptr = 64 | 0x28,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 16, x86 = 0x8, plain)]
+    /// `SOCKET_ADDRESS`.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SocketAddress {
+        pub sockaddr: crate::Ptr = 0 | 0x0,
+        pub length: i32 = 8 | 0x4,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 24, x86 = 0xC, plain)]
+    /// `SOCKET_ADDRESS_LIST` with its first entry.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SocketAddressList {
+        pub count: i32 = 0 | 0x0,
+        pub first: SocketAddress = 8 | 0x4,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 40, x86 = 0x18, plain)]
+    /// `CSADDR_INFO`.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct CsAddrInfo {
+        pub local: SocketAddress = 0 | 0x0,
+        pub remote: SocketAddress = 16 | 0x8,
+        pub socket_type: i32 = 32 | 0x10,
+        pub protocol: i32 = 36 | 0x14,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 56, x86 = 0x1C, plain)]
+    /// `WSAMSG`: `Control` is a `WSABUF`.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct WsaMsg {
+        pub name: crate::Ptr = 0 | 0x0,
+        pub namelen: i32 = 8 | 0x4,
+        pub buffers: crate::Ptr = 16 | 0x8,
+        pub buffer_count: u32 = 24 | 0xC,
+        pub control: WsaBuf = 32 | 0x10,
+        pub flags: u32 = 48 | 0x18,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 120, x86 = 0x3C, plain)]
+    /// `WSAQUERYSETA` and `WSAQUERYSETW`.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct WsaQuerySet {
+        pub size: u32 = 0 | 0x0,
+        pub instance_name: crate::Ptr = 8 | 0x4,
+        pub class_id: crate::Ptr = 16 | 0x8,
+        pub version: crate::Ptr = 24 | 0xC,
+        pub comment: crate::Ptr = 32 | 0x10,
+        pub name_space: u32 = 40 | 0x14,
+        pub provider: crate::Ptr = 48 | 0x18,
+        pub context: crate::Ptr = 56 | 0x1C,
+        pub protocol_count: u32 = 64 | 0x20,
+        /// `lpafpProtocols`: `AFPROTOCOLS`, two `INT`s each.
+        pub protocols: crate::Ptr = 72 | 0x24,
+        pub query_string: crate::Ptr = 80 | 0x28,
+        pub address_count: u32 = 88 | 0x2C,
+        /// `lpcsaBuffer`: [`CsAddrInfo`]s.
+        pub addresses: crate::Ptr = 96 | 0x30,
+        pub output_flags: u32 = 104 | 0x34,
+        pub blob: crate::Ptr = 112 | 0x38,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 40, x86 = 0x20, plain)]
+    /// `WSANAMESPACE_INFOA` and `WSANAMESPACE_INFOW`. The `EX` forms add a
+    /// `BLOB` ([`WsaNamespaceInfoEx`]).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct WsaNamespaceInfo {
+        pub provider: super::Guid = 0 | 0x0,
+        pub name_space: u32 = 16 | 0x10,
+        pub active: i32 = 20 | 0x14,
+        pub version: u32 = 24 | 0x18,
+        pub identifier: crate::Ptr = 32 | 0x1C,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 56, x86 = 0x28, plain)]
+    /// `WSANAMESPACE_INFOEXA` and `WSANAMESPACE_INFOEXW`.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct WsaNamespaceInfoEx {
+        pub info: WsaNamespaceInfo = 0 | 0x0,
+        /// `ProviderSpecific`, a `BLOB`.
+        pub blob_size: u32 = 40 | 0x20,
+        pub blob: crate::Ptr = 48 | 0x24,
+    }
+}

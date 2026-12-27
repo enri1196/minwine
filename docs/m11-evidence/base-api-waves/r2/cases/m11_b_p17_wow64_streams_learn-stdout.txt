@@ -1,0 +1,24 @@
+mem-end: FAIL
+clone: ok
+clone-place: FAIL
+  got "ef" want "XY"
+clone-write: FAIL
+copy-to-clone: FAIL
+inferred seek-before: FAIL
+seek-after: ok
+inferred gap: FAIL
+inferred locks: FAIL
+no-hglobal: ok
+released: ok
+clone-lives: ok
+copy: ok
+inferred copy-short: ok
+observe NULL with a count: 0
+ordinal 12: ok
+large: ok
+fault-0: ok
+fault-0-after: FAIL
+fault-1: FAIL
+fault-1-after: FAIL
+fault-2: FAIL
+fault-2-after: FAIL

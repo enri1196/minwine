@@ -1,0 +1,36 @@
+no menu: FAIL
+a descriptor: ok
+no frame window: FAIL (8004000f, not 80070057)
+installed: ok
+WM_INITMENU reaches both: FAIL
+the container's File: ok
+its command: ok
+the object's Edit: FAIL
+a menu inside it: FAIL
+an entry of it chosen: FAIL
+the object's command: FAIL
+an accelerator is the frame's: ok
+so is a control's: ok
+the bar's Window: FAIL
+the bar's Insert: FAIL
+the menu closed: both: FAIL
+the window menu: FAIL
+taken away: ok
+the frame has them all again: FAIL
+and its window procedure: ok
+the descriptor freed: ok
+a virtual key: ok
+without a place for the command: ok
+a smaller count: ok
+a character: ok
+beyond the count: ok
+a character that is only a key: ok
+a character with Alt (D409): FAIL
+a key let go: ok
+Ctrl is not held: ok
+no table: ok
+OleTranslateAccelerator: ok
+the frame got the command: ok
+the frame's answer: ok
+another key: ok
+observe another key's answer: 00000001

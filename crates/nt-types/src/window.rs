@@ -10,6 +10,9 @@ pub const CREATE: u32 = 3;
 /// sends WM_DESTROY and WM_NCDESTROY, then [`DESTROY_DONE`]).
 pub const DESTROY: u32 = 4;
 pub const SHOW: u32 = 5;
+/// `[hwnd, message, wparam, lparam, copied]`: `copied` is 1 for the LB_DIR or
+/// CB_DIR of DDL_POSTMSGS, whose path is a copy of user32's own; without it
+/// they are refused like every message with a pointer (D1315).
 pub const POST: u32 = 6;
 pub const QUIT: u32 = 7;
 /// `[MSG*, hwnd, min, max, flags, record*]`: one PeekMessage step.
@@ -46,7 +49,15 @@ pub const INPUT_STATE: u32 = 25;
 pub const SET_TIMER: u32 = 26;
 pub const KILL_TIMER: u32 = 27;
 pub const POST_THREAD: u32 = 28;
-/// `[which]`: 0 GetMessageTime, 1 GetMessagePos, 2 GetMessageExtraInfo.
+/// `[which]`: 0 GetMessageTime, 1 GetMessagePos, 2 GetMessageExtraInfo;
+/// `[3, value]`: SetMessageExtraInfo, the previous value (D1314).
+/// `[4, convert]`: IsGUIThread: does the caller have a message queue? With
+/// `convert` it gets one. `[5, thread]`: 1 when a thread of this process with
+/// a queue has not looked for messages for five seconds. `[6]`: the last
+/// message's source, INPUT_MESSAGE_DEVICE_TYPE and, from bit 32,
+/// INPUT_MESSAGE_ORIGIN_ID. `[7, thread]`: the window whose answer the
+/// thread's SendMessage waits for, or 0. `[8, hwnd, setting]`: the thread of
+/// window `hwnd`, one of this process, gets [`private::POWER`].
 pub const MESSAGE_INFO: u32 = 29;
 pub const IS_UNICODE: u32 = 30;
 /// `[value, record*]`: the procedure behind a procedure handle.
@@ -92,6 +103,10 @@ pub const ERASE_NOW: u32 = 42;
 /// `[hwnd]`: does UpdateWindow have a WM_PAINT to send?
 pub const PAINT_PENDING: u32 = 43;
 /// `[index]`: GetStockObject.
+/// With `[index, 2, color]` COLOR_* `index` is `color` from now on
+/// (SetSysColors); `[what, 3]` counts the process's objects for
+/// GetGuiResources: 0 GDI ones, 1 USER ones, 2 and 4 the most of each so far
+/// (D1314).
 pub const GDI_STOCK: u32 = 44;
 /// `[hdc]`: CreateCompatibleDC.
 pub const GDI_CREATE_DC: u32 = 45;
@@ -437,6 +452,22 @@ pub mod shape {
     /// `[hwnd, message, action, CHANGEFILTERSTRUCT* or 0]`:
     /// ChangeWindowMessageFilterEx.
     pub const MSG_FILTER: u64 = 6;
+    /// `[hwnd, bitmap, key, alpha, flags, left | top << 32, right | bottom <<
+    /// 32]`: UpdateLayeredWindow's host part (D1314): the window shows this
+    /// 32-bit bitmap from its top left on, with a constant alpha; with
+    /// [`UPDATE_PART`] only the rectangle is new. A `bitmap` of 0 keeps the
+    /// one it has.
+    pub const UPDATE: u64 = 7;
+    /// `flags`: pixels of the colour `key` (a COLORREF) are transparent.
+    pub const UPDATE_KEY: u64 = 1;
+    /// The bitmap's alpha channel counts, its colours premultiplied.
+    pub const UPDATE_ALPHA: u64 = 2;
+    /// Only the rectangle is taken from the bitmap.
+    pub const UPDATE_PART: u64 = 4;
+    /// Change nothing: may this window be updated?
+    pub const UPDATE_CHECK: u64 = 8;
+    /// `alpha` is new (else it stays as it is).
+    pub const UPDATE_CONSTANT: u64 = 16;
 }
 
 crate::abi_struct! {
@@ -582,7 +613,8 @@ pub mod gdi_dc {
     pub const SELECT_PALETTE: u64 = 25;
     /// `[hdc]`: RealizePalette.
     pub const REALIZE: u64 = 26;
-    /// `[driver*, device*]`: CreateDCW of the display.
+    /// `[driver*, device*, info]`: CreateDCW (0) or CreateICW (1) of the
+    /// display.
     pub const DISPLAY_DC: u64 = 27;
     /// `[hdc, ramp*, set]`: GetDeviceGammaRamp (0) or SetDeviceGammaRamp
     /// (1).
@@ -753,7 +785,8 @@ crate::abi_struct! {
     #[layout(size = 104, no_padding, plain)]
     /// [`GDI_STRETCH_DIBITS`]'s arguments (D706), the signed ones
     /// sign-extended. Written by gdi32 `lib.rs` `StretchDIBits`; read once
-    /// by runtime `paint.rs`. Before: a `[u64; 13]` on each side.
+    /// by runtime `paint.rs`, and by gdi32 `record.rs` and `convert.rs` when
+    /// it is recorded. Before: a `[u64; 13]` on each side.
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct StretchDibits {
@@ -770,6 +803,22 @@ crate::abi_struct! {
         pub info: u64 = 80,
         pub usage: u64 = 88,
         pub rop: u64 = 96,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 16, no_padding, plain)]
+    /// What [`gdi_ext::BRUSH_PATTERN`] writes before the pixels (P11, D1312):
+    /// `mono` 1 for pixels of 0 and 1 (the DC's text and background
+    /// colours), `indices` 1 for palette indices; RGB values otherwise.
+    /// Written by runtime `gdi_ext.rs`; read by gdi32 `picture.rs`.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct PatternHead {
+        pub width: u32 = 0,
+        pub height: u32 = 4,
+        pub mono: u32 = 8,
+        pub indices: u32 = 12,
     }
 }
 
@@ -1487,6 +1536,18 @@ pub mod mouse {
     pub const SEND_INPUT: u64 = 17;
     /// Is input held for a low-level hook (D442)? 1 or 0.
     pub const HELD: u64 = 18;
+    /// `[set, on]`: SwapMouseButton for this process: with `set`, whether the
+    /// left and right buttons change places in its messages; the setting
+    /// before (D1314).
+    pub const SWAP: u64 = 19;
+    /// `[x, y, time, MovePoint out*, count, high]`: GetMouseMovePointsEx
+    /// (D1317): the newest kept point at (`x`, `y`) and, unless 0, `time`, then
+    /// the older ones, at most `count`; their number. `high` 1 has them in
+    /// 0 to 65535 over the virtual screen. ERROR_POINT_NOT_FOUND (1171)
+    /// without such a point.
+    pub const HISTORY: u64 = 20;
+    /// `[block]`: BlockInput (D1317) by the calling thread.
+    pub const BLOCK: u64 = 21;
     pub const SEND_HELD: u64 = 1 << 16;
     pub const SEND_MAX: usize = 16;
     /// The hover timer's id on the tracked window (consumed by retrieval
@@ -1507,6 +1568,22 @@ crate::abi_struct! {
         pub hwnd: u64 = 8,
         /// The hover time; 0 for none.
         pub hover: u64 = 16,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 24, no_padding, plain)]
+    /// One point of [`mouse::HISTORY`]'s answer (D1317), in one layout for both
+    /// widths: MOUSEMOVEPOINT's on x64. Written by runtime `mouse.rs`, read by
+    /// user32 `pointer.rs`.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct MovePoint {
+        pub x: i32 = 0,
+        pub y: i32 = 4,
+        pub time: u32 = 8,
+        pub reserved: u32 = 12,
+        pub extra: u64 = 16,
     }
 }
 
@@ -1803,6 +1880,16 @@ pub mod focus {
     /// `[hwnd]`: LockWindowUpdate (0 unlocks; D401): one window locked at a
     /// time; locking again or unlocking nothing is ERROR_INVALID_PARAMETER.
     pub const LOCK_UPDATE: u64 = 18;
+    /// `[thread, out*]`: GetGUIThreadInfo for a thread of this process as a
+    /// [`super::ThreadInput`], 0 for the foreground's; ERROR_INVALID_PARAMETER
+    /// for one without a queue (D1314).
+    pub const THREAD_INPUT: u64 = 19;
+    /// `[thread]`: does the thread share its input state with the caller, or
+    /// for 0 the caller with any thread (AttachThreadInput; D1314)?
+    pub const ATTACHED: u64 = 20;
+    /// `[hwnd or 0]`: the caller moves or sizes `hwnd`, or no window any more
+    /// (D1314).
+    pub const MOVE_SIZE: u64 = 21;
 
     pub const STEP_SEND: u64 = 1;
     pub const STEP_ZTOP: u64 = 2;
@@ -1838,7 +1925,36 @@ pub mod relation {
     /// `[hdc]`: WindowFromDC (hwnd unused, D401): a window DC's window, the
     /// screen DC's desktop window, else 0.
     pub const FROM_DC: u64 = 10;
+    /// Is the window being destroyed (1; D1314)?
+    pub const DESTROYING: u64 = 11;
+    /// `[which, mask, value]`: a number kept for a window of this process, a
+    /// [`note`]: its bits in `mask` become `value`'s. The number before
+    /// (D1314).
+    pub const NOTE: u64 = 12;
 }
+
+/// The numbers of [`relation::NOTE`] (D1314).
+pub mod note {
+    /// The system control the window is, 1 and up in user32's order; 0 none.
+    pub const CONTROL: u64 = 0;
+    /// SetDialogDpiChangeBehavior's DDC_* flags.
+    pub const DIALOG_DPI: u64 = 1;
+    /// SetDialogControlDpiChangeBehavior's DCDC_* flags.
+    pub const CONTROL_DPI: u64 = 2;
+    /// The DPI_HOSTING_BEHAVIOR of the thread that made the window.
+    pub const DPI_HOSTING: u64 = 3;
+    /// SetWindowFeedbackSetting's answers: bit 2n that FEEDBACK_TYPE n + 1 is
+    /// configured, bit 2n + 1 its value.
+    pub const FEEDBACK: u64 = 4;
+    /// FlashWindow left the caption in the other state (1), and the window was
+    /// active then (2).
+    pub const FLASHED: u64 = 5;
+    /// RegisterTouchWindow's TWF_* flags, and bit 31 (D1317).
+    pub const TOUCH: u64 = 6;
+    pub const COUNT: usize = 7;
+}
+
+pub mod gdi_ext;
 
 /// [`GDI_TEXT`] selectors (D385). Strings are UTF-16 with a count of units.
 pub mod gdi_text {
@@ -1850,11 +1966,16 @@ pub mod gdi_text {
     pub const STATE: u64 = 1;
     /// `[hdc, out*, ansi]`: GetTextMetricsW (60 bytes) or A (56).
     pub const METRICS: u64 = 2;
-    /// `[hdc, string*, count, max_extent, fit*, dx*, size*]`:
-    /// GetTextExtentExPointW (`max_extent` -1: no fit asked).
+    /// `[hdc, string*, count, max_extent, fit*, dx*, size*, kerned]`:
+    /// GetTextExtentExPointW (`max_extent` -1: no fit asked), `kerned` 1 for
+    /// text that is kerned (D1404).
     pub const EXTENT: u64 = 3;
-    /// `[hdc, x, y, options, rect*, string*, count, dx*]`: ExtTextOutW.
+    /// `[hdc, x, y, options, rect*, string*, count, dx*]`: ExtTextOutW, with
+    /// [`KERNED`] among the options for text that is kerned.
     pub const OUT: u64 = 4;
+    /// Beside the ETO_* options, which have 32 bits: DrawText's text, kerned,
+    /// which ExtTextOut's is not (native run 51923981536, D1404).
+    pub const KERNED: u64 = 1 << 32;
     /// `[face*, out*, capacity, ex, charset]`: EnumFontFamiliesW's fonts
     /// (`ex` 0; `face` NULL or empty: one per family), or with `ex` 1
     /// EnumFontFamiliesExW's for the lfCharSet `charset` (DEFAULT_CHARSET:
@@ -1938,7 +2059,9 @@ pub mod menu {
     pub const SYSTEM: u64 = 21;
     /// `[hwnd, object, item, MENUBARINFO*]`: GetMenuBarInfo.
     pub const BAR_INFO: u64 = 22;
-    /// `[template*, size]`: LoadMenuIndirectW of an RT_MENU template.
+    /// `[template*, size]`: LoadMenu of an RT_MENU template; `[template*, 0,
+    /// 1]`: LoadMenuIndirect of one in memory, whose size nobody gives
+    /// (D1314).
     pub const LOAD: u64 = 23;
     /// `[hwnd, hdc]`: paint window `hwnd`'s menu bar through its window DC
     /// (DefWindowProc's WM_NCPAINT); 0 when it has none.
@@ -2033,7 +2156,8 @@ pub mod clipboard {
     /// Did the opener change the clipboard (CloseClipboard publishes)?
     pub const CHANGED: u64 = 21;
     /// `[format, record*]`: a format's data as it is: slot 0 is 1 (slot 1
-    /// a handle), 2 delayed, 0 otherwise.
+    /// a handle), 2 delayed, 3 (slot 1 a handle) made from another format, 0
+    /// otherwise.
     pub const PEEK: u64 = 22;
     /// Start a new offer for other clients.
     pub const SNAPSHOT_RESET: u64 = 23;
@@ -2056,6 +2180,10 @@ pub mod clipboard {
     /// `[format]`: a render for another client begins: the owner may store
     /// without having opened.
     pub const RENDER_BEGIN: u64 = 30;
+    /// `[formats*, capacity]`: GetUpdatedClipboardFormats: the formats, as
+    /// many as fit, whether the clipboard is open or not; how many there are
+    /// (D1314).
+    pub const FORMATS: u64 = 31;
 }
 
 crate::abi_struct! {
@@ -2078,7 +2206,7 @@ crate::abi_struct! {
 crate::abi_struct! {
     #[layout(size = 16, no_padding, plain)]
     /// [`clipboard::PEEK`]'s answer (D706): `kind` 0 none, 1 a handle, 2
-    /// delayed. Written whole by runtime `clipboard.rs`; read by user32
+    /// delayed, 3 a handle made from another format (D1414). Written whole by runtime `clipboard.rs`; read by user32
     /// `clipboard.rs` (CloseClipboard's snapshot, `native_render`). Before:
     /// a `[u64; 2]` on each side.
     #[repr(C)]
@@ -2146,6 +2274,15 @@ pub mod cursor {
     pub const BITMAP: u64 = 19;
     /// GetCursorInfo's display state (D798): ShowCursor's count.
     pub const SHOW_COUNT: u64 = 20;
+    /// Where an icon or cursor was loaded from (D1314): `[handle, 0, module,
+    /// name]` sets it (`name` an integer resource's id or a UTF-16 string);
+    /// `[handle, 1, units*]` answers the module (0: the system's, or none) and
+    /// writes the name, 260 units with its end; `[handle, 2]` answers the id,
+    /// with bit 32 for a system image.
+    pub const ORIGIN: u64 = 21;
+    /// `[id, handle]`: SetSystemCursor: the system cursor `id` looks like
+    /// `handle` from now on, which is destroyed (D1314).
+    pub const REPLACE: u64 = 22;
 }
 
 crate::abi_struct! {
@@ -2223,6 +2360,13 @@ pub mod atom {
     /// `[atom, buffer*]`: the atom's name (`#n` for an integer atom) and a
     /// NUL into a buffer of [`NAME_UNITS`] units; the value is its length.
     pub const NAME: u64 = 3;
+    /// `[atom]`: a string atom's references, with [`PINNED`] for one that is
+    /// never removed (D1301).
+    pub const COUNT: u64 = 4;
+    pub const PINNED: u64 = 1 << 32;
+    /// `[buffer*, room]`: the string atoms in order, as many `u16`s as the
+    /// buffer has room for; the value is how many there are (D1301).
+    pub const LIST: u64 = 5;
     /// The units of [`NAME`]'s buffer: the longest name and its NUL.
     pub const NAME_UNITS: usize = 256;
 }
@@ -2294,6 +2438,14 @@ pub mod dpi {
     pub const LOGICAL_TO_PHYSICAL: u64 = 16;
     /// `[hwnd, POINT*]`: PhysicalToLogicalPointForPerMonitorDPI (D798).
     pub const PHYSICAL_TO_LOGICAL: u64 = 17;
+    /// `[set, value]`: the caller's DPI_HOSTING_BEHAVIOR; with `set`, it
+    /// becomes `value`, and the one before is the answer (D1314).
+    pub const HOSTING: u64 = 18;
+    /// The process's own DPI_AWARENESS_CONTEXT, whatever its threads set
+    /// (D1314).
+    pub const PROCESS_CONTEXT: u64 = 19;
+    /// The system DPI at that context: 96 for an unaware process.
+    pub const PROCESS_DPI: u64 = 20;
 }
 
 /// SetWindowPos steps ([`POS_BEGIN`] to [`POS_DEFAULT`]).
@@ -2461,6 +2613,18 @@ crate::abi_struct! {
     }
 }
 
+/// What a [`private::DDE`] record is for.
+pub mod dde {
+    /// A message the receiver's thread finds in its queue.
+    pub const POSTED: u64 = 0;
+    /// WM_DDE_INITIATE, or the WM_DDE_ACK that answers it: sent.
+    pub const SENT: u64 = 1;
+    /// To a DDEML instance: a service name was registered.
+    pub const REGISTERED: u64 = 2;
+    /// To a DDEML instance: a service name was unregistered.
+    pub const UNREGISTERED: u64 = 3;
+}
+
 /// Private sent work the host queues on a window's thread (notify sends of
 /// these message numbers; user32 handles them instead of the procedure).
 pub mod private {
@@ -2504,6 +2668,20 @@ pub mod private {
     /// thread ([`super::hook::FORWARD`]): wParam the block in the sender's
     /// memory.
     pub const HOOK_FORWARD: u32 = 0x7FFF_000C;
+    /// D1314: a power setting registered for this window (`wparam`: its place
+    /// in user32's list): user32 sends its value in a WM_POWERBROADCAST.
+    pub const POWER: u32 = 0x7FFF_000D;
+    /// P13 (D1316): a WM_DDE_* message for a window of another process. As
+    /// WM_COPYDATA's, wParam is the sending window and lParam a
+    /// COPYDATASTRUCT, whose data crosses: `dwData` one of [`super::dde`],
+    /// the data a record of `crates/dde`.
+    pub const DDE: u32 = 0x7FFF_000E;
+    /// P13 (D1316): a WinEvent for the thread that hooked it, sent to its
+    /// message-only window. From a window of the process wParam is the hook
+    /// and lParam a heap block with a [`crate::winevent::Event`], the
+    /// receiver's to free; from another process wParam is 0 and lParam a
+    /// COPYDATASTRUCT whose data is one.
+    pub const WIN_EVENT: u32 = 0x7FFF_000F;
     /// The first private message number.
     pub const FIRST: u32 = 0x7FFF_0000;
 }
@@ -2649,6 +2827,27 @@ crate::abi_struct! {
         pub pushed: u64 = 48,
         /// [`hook::TEXT_ANSI`] and [`hook::TEXT_FROM_ANSI`].
         pub text: u64 = 56,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 72, no_padding, plain)]
+    /// [`focus::THREAD_INPUT`]'s answer (D1314). Written whole by runtime
+    /// `focus.rs`; read by user32 `query.rs` GetGUIThreadInfo.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ThreadInput {
+        /// GUI_CARETBLINKING, GUI_INMOVESIZE, GUI_INMENUMODE and
+        /// GUI_POPUPMENUMODE.
+        pub flags: u64 = 0,
+        pub active: u64 = 8,
+        pub focus: u64 = 16,
+        pub capture: u64 = 24,
+        pub menu_owner: u64 = 32,
+        pub move_size: u64 = 40,
+        pub caret: u64 = 48,
+        /// In `caret`'s client.
+        pub caret_rect: crate::abi::Rect = 56,
     }
 }
 

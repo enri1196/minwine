@@ -23,6 +23,8 @@ serde = { version = "=1.0.229", default-features = false, features = ["derive", 
 toml = { version = "=1.2.3", default-features = false, features = ["parse", "serde"] }
 # D1116: the Unicode data of `unicode-tables`. Never in a guest DLL (D976).
 unicode-normalization.workspace = true
+# D1279: the scripts of the same command.
+unicode-script.workspace = true
 
 [lints]
 workspace = true

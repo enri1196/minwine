@@ -1,0 +1,5 @@
+FAIL a tool whose text the parent gives is added
+FAIL the parent is asked for it
+FAIL what the parent says is the text
+FAIL a tool can get a text of its own
+FAIL and the parent's again

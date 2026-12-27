@@ -28,8 +28,8 @@ pub const URL_ESCAPE_SEGMENT_ONLY: u32 = 0x0000_2000;
 pub const URL_ESCAPE_AS_UTF8: u32 = 0x0004_0000;
 pub const URL_ESCAPE_ASCII_URI_COMPONENT: u32 = 0x0008_0000;
 
-const HASH: u16 = b'#' as u16;
-const PERCENT: u16 = b'%' as u16;
+pub(crate) const HASH: u16 = b'#' as u16;
+pub(crate) const PERCENT: u16 = b'%' as u16;
 const COLON: u16 = b':' as u16;
 
 /// The scheme of a URL, as far as escaping cares.
@@ -161,7 +161,7 @@ fn needs_escape(c: u16, r: &Rules) -> bool {
 
 const HEX: &[u8; 16] = b"0123456789ABCDEF";
 
-fn percent(b: u8, out: &mut impl FnMut(u16)) -> usize {
+pub(crate) fn percent(b: u8, out: &mut impl FnMut(u16)) -> usize {
     out(PERCENT);
     out(HEX[usize::from(b >> 4)] as u16);
     out(HEX[usize::from(b & 15)] as u16);
@@ -170,7 +170,7 @@ fn percent(b: u8, out: &mut impl FnMut(u16)) -> usize {
 
 /// `c` (with `next` when it completes a surrogate pair) as UTF-8 escapes;
 /// the units of `t` it used.
-fn utf8(c: u16, next: u16, out: &mut impl FnMut(u16), n: &mut usize) -> usize {
+pub(crate) fn utf8(c: u16, next: u16, out: &mut impl FnMut(u16), n: &mut usize) -> usize {
     let (ch, used) = if (0xD800..0xDC00).contains(&c) && (0xDC00..0xE000).contains(&next) {
         (0x10000 + ((u32::from(c) - 0xD800) << 10) + (u32::from(next) - 0xDC00), 2)
     } else {

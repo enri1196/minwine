@@ -14,6 +14,7 @@ pub mod abi;
 pub mod charset;
 pub mod console;
 pub mod create_process;
+pub mod debug;
 pub mod extension;
 pub mod fastsync;
 pub mod file;
@@ -26,11 +27,14 @@ pub mod procinfo;
 pub mod redist;
 pub mod registry;
 pub mod section;
+pub mod serial;
 pub mod socket;
 pub mod status;
 pub mod sync;
 pub mod syscall;
+pub mod token;
 pub mod tpm;
+pub mod volume;
 pub mod vulkan;
 pub mod width;
 
@@ -74,3 +78,4 @@ impl Handle {
 pub mod platform;
 
 pub mod window;
+pub mod winevent;

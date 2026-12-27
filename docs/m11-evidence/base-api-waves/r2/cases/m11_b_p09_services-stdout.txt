@@ -1,0 +1,168 @@
+manager: ok
+  error 123 (0x7b), not 1065
+manager.no-database: FAIL
+manager.ansi: ok
+manager.no-create: ok
+manager.no-enumerate: ok
+manager.no-lock: ok
+manager.is-no-service: ok
+manager.close: ok
+manager.closed: ok
+manager.null: ok
+create.bad-handle: ok
+create.slash: ok
+create.backslash: ok
+  error 1783 (0x6f7), not 123
+create.long: FAIL
+create.type: ok
+create.boot: ok
+create.error: ok
+create.interactive: ok
+create.account: ok
+create.itself: ok
+create: ok
+create.again: ok
+create.same-display: FAIL
+  error 1073 (0x431), not 1078
+create.display-is-a-name: FAIL
+create.ansi: FAIL
+create.ansi-delete: ok
+key: ok
+key.path: ok
+key.account: ok
+key.start: ok
+query.size: ok
+query.short: FAIL
+query: ok
+query.texts: ok
+query.ansi: FAIL
+close: ok
+open.ansi: ok
+open.no-change: ok
+open.no-delete: ok
+open.no-start: ok
+  error 1783 (0x6f7), not 5
+open.no-status: FAIL
+open.none: ok
+open.bad-name: ok
+display.size: ok
+display.short: ok
+display: ok
+display.ansi: FAIL
+key-name: ok
+key-name.ansi: ok
+key-name.none: ok
+change: ok
+change.kept: FAIL
+start.disabled: ok
+change.ansi: ok
+observe path-expanded: 0x0
+change.bad-start: ok
+two: FAIL
+three: ok
+circle: FAIL
+three.dependencies: FAIL
+dependents.size: FAIL
+dependents: FAIL
+dependents.ansi: FAIL
+dependents.active: ok
+dependents.state: ok
+start.dependency: ok
+lost.delete: ok
+config2.none: FAIL
+config2.null: ok
+config2.description: ok
+config2.size: ok
+config2.read: ok
+config2.unchanged: FAIL
+config2.deleted: FAIL
+failure: ok
+failure.read: FAIL
+failure.delete: FAIL
+failure.no-start-right: ok
+preshutdown: ok
+delayed: ok
+sid.bad: ok
+privileges: FAIL
+observe launch-protected-error: 0x0
+config2.level: ok
+enum.size: ok
+enum.group: FAIL
+enum.none: ok
+enum.level: ok
+enum.type: ok
+enum.type-taken: ok
+enum.type-refused: ok
+enum.type-taken: ok
+enum.type-refused: ok
+enum.type-taken: ok
+enum.type-refused: ok
+enum.type-taken: ok
+enum.type-refused: ok
+enum.type-taken: ok
+enum.type-refused: ok
+enum.all-types: FAIL
+enum.type-unknown: ok
+enum.ansi: FAIL
+enum.active: ok
+enum.resume: FAIL
+status: ok
+status.exit: ok
+status.ex: ok
+status.ex-short: ok
+status.ex-level: ok
+control.stop: ok
+control.user: ok
+control.undefined: ok
+control-ex: ok
+control-ex.reason: ok
+control-ex.level: ok
+dispatcher: ok
+  error 1056 (0x420), not 1063
+dispatcher.ansi: FAIL
+  error 1056 (0x420), not 13
+dispatcher.empty: FAIL
+observe handler-error: 0x420
+handlers: ok
+set-status: ok
+  error 6 (0x6), not 13
+set-status.data: FAIL
+  error 13 (0xd), not 6
+set-bits: FAIL
+  result 1 (0x1), not 0
+wait.stopped: FAIL
+  result 0 (0x0), not 6
+wait.bad-handle: FAIL
+observe wait-timeout: 0x0
+observe wait-cancelled: 0x0
+notify.no-buffer: ok
+dynamic: FAIL
+lock: FAIL
+lock.status: FAIL
+lock.status-ansi: FAIL
+unlock: FAIL
+unlock.again: ok
+sd.size: ok
+sd: ok
+sd.nothing: ok
+sd.set: FAIL
+sd.kept: FAIL
+sd.no-write: ok
+sd.manager: ok
+  result 6 (0x6), not 87
+notify.kind: FAIL
+notify: ok
+notify.not-before-a-wait: ok
+notify.stopped: FAIL
+notify.once: FAIL
+delete: FAIL
+notify.deleted: FAIL
+  error 5 (0x5), not 1072
+delete.again: FAIL
+  error 1073 (0x431), not 1072
+delete.marked: FAIL
+delete.gone: FAIL
+delete.rest: ok
+delete.rest: ok
+close.manager: ok
+FAILED

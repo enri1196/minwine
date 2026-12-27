@@ -36,6 +36,22 @@ impl Root {
         }
     }
 
+    /// The drive's letter.
+    pub fn letter(self) -> u8 {
+        match self {
+            Root::C => b'C',
+            Root::Z => b'Z',
+        }
+    }
+
+    /// The volume the DOS device name `device`, `Volume{GUID}`, is (D882,
+    /// D1304).
+    pub fn of_volume_name(device: &str) -> Option<Root> {
+        let path: Vec<u16> = r"\\?\".encode_utf16().chain(device.encode_utf16()).chain([b'\\'.into()]).collect();
+        let letter = rtl::volume::drive_of_guid_path(path.iter().copied())?;
+        [Root::C, Root::Z].into_iter().find(|r| r.letter() == letter)
+    }
+
     /// The DOS path `dos` in the device form `NtQueryVirtualMemory` and
     /// `NtQueryInformationProcess` name files by (D1118); `None` for a path
     /// that is not on `C:` or `Z:`.
@@ -102,6 +118,11 @@ impl fmt::Display for NtPath {
 }
 
 impl NtPath {
+    /// The drive of a file's or directory's path.
+    pub fn root(&self) -> Option<Root> {
+        if let NtPath::File { root, .. } = self { Some(*root) } else { None }
+    }
+
     /// This path with `rel` (a validated relative name) appended.
     fn join(&self, rel: &[String], trailing_separator: bool) -> Result<NtPath, NtStatus> {
         match self {
@@ -164,8 +185,22 @@ pub fn fold(c: char) -> char {
     }
 }
 
+/// `\??\GLOBALROOT\rest`: the `\rest`.
+pub(crate) fn after_global_root(name: &str) -> Option<&str> {
+    [r"\??\GLOBALROOT", r"\DosDevices\GLOBALROOT", r"\GLOBAL??\GLOBALROOT"].iter().find_map(|p| {
+        let rest = name.get(p.len()..).filter(|r| r.starts_with('\\'))?;
+        name[..p.len()].eq_ignore_ascii_case(p).then_some(rest)
+    })
+}
+
 /// Normalize an absolute guest name (`\??\C:\work\a.txt`).
 pub fn normalize_absolute(name: &str) -> Result<NtPath, NtStatus> {
+    // A name from the root of the object namespace
+    // (`\\?\GLOBALROOT\Device\...`; D1304).
+    let mut name = name;
+    while let Some(rest) = after_global_root(name) {
+        name = rest;
+    }
     if !name.starts_with('\\') {
         return Err(NtStatus::OBJECT_PATH_SYNTAX_BAD);
     }
@@ -214,12 +249,22 @@ pub fn normalize_absolute(name: &str) -> Result<NtPath, NtStatus> {
         Some((d, r)) => (d, Some(r)),
         None => (dos, None),
     };
+    // A volume by its GUID (D1304).
+    if let Some(root) = Root::of_volume_name(device) {
+        let (components, trailing_separator) = components(rest.unwrap_or(""))?;
+        return Ok(NtPath::File { root, components, trailing_separator });
+    }
     // A HID collection's interface name (D942).
     if rest.is_none() && crate::hid::is_interface_name(device) {
         return Ok(NtPath::HidDevice(device.to_ascii_lowercase()));
     }
     let upper = device.to_ascii_uppercase();
-    let numbered = |p: &str| upper.len() == 4 && upper.starts_with(p) && (b'1'..=b'9').contains(&upper.as_bytes()[3]);
+    // COM10 and later are names of the object directory like COM1: the last
+    // component of the name is what is missing (D1305).
+    let numbered = |p: &str| {
+        let n = upper.strip_prefix(p).unwrap_or("");
+        n.starts_with(|c| matches!(c, '1'..='9')) && n.bytes().all(|c| c.is_ascii_digit())
+    };
     match upper.as_str() {
         "NUL" if rest.is_none() => return Ok(NtPath::NullDevice),
         // The console's names (D651 item 2); without a console, the open
@@ -306,6 +351,14 @@ impl Dir<'_> {
             Dir::Owned(f) => f,
         }
     }
+}
+
+/// What [`Vfs::open_or_device`] does with a character device (D1305, D1412).
+pub(crate) struct Devices<'a> {
+    /// May the one with this `st_rdev` be opened? Asked before it is.
+    pub may_open: &'a mut dyn FnMut(u64) -> bool,
+    /// The one that was to be opened, for the caller to look at.
+    pub found: Option<File>,
 }
 
 /// An opened descriptor's metadata; a failure is `STATUS_ACCESS_DENIED`,
@@ -731,7 +784,7 @@ impl Vfs {
         Ok(cache[&key].names.iter().filter(|n| std::str::from_utf8(n).is_ok_and(|n| eq_fold(n, want))).min().cloned())
     }
 
-    fn base(&self, root: Root, components: &[String]) -> (&File, usize) {
+    pub(crate) fn base(&self, root: Root, components: &[String]) -> (&File, usize) {
         if let Some((dir, _)) = self.overlay(root, components) {
             return (dir, 2);
         }
@@ -796,8 +849,32 @@ impl Vfs {
         self.walk(root, components).map(Dir::Owned)
     }
 
+    /// Open `name` in `dir` only to learn what it is, without waiting. What is
+    /// neither a file nor a directory is refused before it is opened, unless it
+    /// is a device that may be (D1412, D1415).
+    fn probe_at(&self, dir: &Dir<'_>, name: &[u8], devices: &mut Devices<'_>) -> io::Result<OwnedFd> {
+        let dir = dir.file();
+        let m = sys::fs::stat_in(dir.as_fd(), name)?;
+        if !(m.is_file() || m.is_dir() || m.is_char_device() && (devices.may_open)(m.rdev())) {
+            return Err(io::Error::from_raw_os_error(sys::fs::EACCES));
+        }
+        sys::fs::open_at(dir.as_fd(), name, O_RDONLY | O_NONBLOCK, 0)
+    }
+
     /// Open or create `path` (a [`NtPath::File`]).
     pub fn open(&self, path: &NtPath, mode: &OpenMode) -> Result<Opened, NtStatus> {
+        self.open_or_device(path, mode, &mut Devices { may_open: &mut |_| false, found: None })
+    }
+
+    /// [`Vfs::open`], which refuses what is neither a file nor a directory:
+    /// `devices` then has the character device that was to be opened, if it is
+    /// one that may be, for the caller to look at (D1305).
+    pub(crate) fn open_or_device(
+        &self,
+        path: &NtPath,
+        mode: &OpenMode,
+        devices: &mut Devices<'_>,
+    ) -> Result<Opened, NtStatus> {
         let NtPath::File { root, components, trailing_separator } = path else {
             return Err(NtStatus::OBJECT_TYPE_MISMATCH);
         };
@@ -842,7 +919,7 @@ impl Vfs {
         // `FILE_CREATE` never opens an existing name, so it only looks.
         let mut probe = None;
         let tried = (mode.disposition != FILE_CREATE)
-            .then(|| sys::fs::open_at(parent_dir.file().as_fd(), last.as_bytes(), O_RDONLY | O_NONBLOCK, 0).ok())
+            .then(|| self.probe_at(&parent_dir, last.as_bytes(), devices).ok())
             .flatten();
         let mut existing = match tried {
             Some(fd) => {
@@ -915,35 +992,34 @@ impl Vfs {
         }
         // Open read-only first to learn what it is, without blocking on a
         // FIFO and without truncating a directory.
-        let probe =
-            match probe.map_or_else(|| sys::fs::open_at(parent.as_fd(), &host_name, O_RDONLY | O_NONBLOCK, 0), Ok) {
-                Ok(fd) => fd,
-                // Follow a dangling host symlink for OPEN_IF/OVERWRITE_IF,
-                // just as ordinary openat(O_CREAT) does. FILE_CREATE already
-                // returned a collision for the existing symlink above.
-                Err(e) if e.raw_os_error() == Some(sys::fs::ENOENT) && creates && !directory => {
-                    let flags = O_CREAT | O_NONBLOCK | if mode.read { O_RDWR } else { O_WRONLY };
-                    let fd = sys::fs::open_at(parent.as_fd(), &host_name, flags, 0o666)
-                        .map_err(|e| host_status(&e, NtStatus::OBJECT_NAME_NOT_FOUND))?;
-                    let file = File::from(fd);
-                    let meta = metadata(&file)?;
-                    if !meta.is_file() {
-                        return Err(NtStatus::ACCESS_DENIED);
-                    }
-                    let host = keep(parent, &host_name);
-                    return Ok(Opened { file, meta, is_dir: false, information: FILE_CREATED, host, overlay: false });
+        let probe = match probe.map_or_else(|| self.probe_at(&parent_dir, &host_name, devices), Ok) {
+            Ok(fd) => fd,
+            // Follow a dangling host symlink for OPEN_IF/OVERWRITE_IF,
+            // just as ordinary openat(O_CREAT) does. FILE_CREATE already
+            // returned a collision for the existing symlink above.
+            Err(e) if e.raw_os_error() == Some(sys::fs::ENOENT) && creates && !directory => {
+                let flags = O_CREAT | O_NONBLOCK | if mode.read { O_RDWR } else { O_WRONLY };
+                let fd = sys::fs::open_at(parent.as_fd(), &host_name, flags, 0o666)
+                    .map_err(|e| host_status(&e, NtStatus::OBJECT_NAME_NOT_FOUND))?;
+                let file = File::from(fd);
+                let meta = metadata(&file)?;
+                if !meta.is_file() {
+                    return Err(NtStatus::ACCESS_DENIED);
                 }
-                // A directory link whose target is a file (D833; run
-                // 48995863837 `symlink-file-with-directory-flag
-                // open-through=no error=267`).
-                Err(e)
-                    if e.raw_os_error() == Some(sys::fs::ENOTDIR)
-                        && Self::link_at(parent, &host_name).is_some_and(|l| l.directory) =>
-                {
-                    return Err(NtStatus::NOT_A_DIRECTORY);
-                }
-                Err(e) => return Err(host_status(&e, NtStatus::OBJECT_NAME_NOT_FOUND)),
-            };
+                let host = keep(parent, &host_name);
+                return Ok(Opened { file, meta, is_dir: false, information: FILE_CREATED, host, overlay: false });
+            }
+            // A directory link whose target is a file (D833; run
+            // 48995863837 `symlink-file-with-directory-flag
+            // open-through=no error=267`).
+            Err(e)
+                if e.raw_os_error() == Some(sys::fs::ENOTDIR)
+                    && Self::link_at(parent, &host_name).is_some_and(|l| l.directory) =>
+            {
+                return Err(NtStatus::NOT_A_DIRECTORY);
+            }
+            Err(e) => return Err(host_status(&e, NtStatus::OBJECT_NAME_NOT_FOUND)),
+        };
         let probe = File::from(probe);
         let probe_meta = metadata(&probe)?;
         let kind = probe_meta.file_type();
@@ -962,6 +1038,10 @@ impl Vfs {
             return Ok(Opened { file, meta, is_dir: true, information: FILE_OPENED, host, overlay: false });
         }
         if !kind.is_file() {
+            use std::os::unix::fs::FileTypeExt;
+            if kind.is_char_device() && !directory && !truncates {
+                devices.found = Some(probe);
+            }
             return Err(NtStatus::ACCESS_DENIED);
         }
         if directory {
@@ -1073,7 +1153,7 @@ impl Vfs {
                 if *trailing_separator && !link.directory {
                     return Err(NtStatus::OBJECT_NAME_INVALID);
                 }
-                return Ok((own.as_link(link.directory), false));
+                return Ok((own.as_link(link.directory, link.kind.tag()), false));
             }
             sys::fs::stat_in(parent.as_fd(), &name).map_err(|e| host_status(&e, NtStatus::OBJECT_NAME_NOT_FOUND))?
         } else {
@@ -1103,7 +1183,7 @@ impl Vfs {
             let Ok(own) = sys::fs::lstat_in(dir.as_fd(), &raw) else { continue };
             let meta = match own.is_symlink().then(|| Self::link_at(dir, &raw)) {
                 None => own,
-                Some(Some(link)) => own.as_link(link.directory),
+                Some(Some(link)) => own.as_link(link.directory, link.kind.tag()),
                 Some(None) => {
                     let Ok(m) = sys::fs::stat_in(dir.as_fd(), &raw) else { continue };
                     m
@@ -1203,6 +1283,27 @@ impl Vfs {
         Err(NtStatus::ACCESS_DENIED)
     }
 
+    /// Is the last part of `path`, looked up in the open directory `dir`,
+    /// the file `id` (device, inode) itself, not a symlink to it (D1284)? In
+    /// System32 the prefix's own folder counts as `dir` too (D859). What the
+    /// directory's path names by now does not matter.
+    pub fn names_the_file(&self, dir: &File, path: &NtPath, id: (u64, u64)) -> Result<bool, NtStatus> {
+        let NtPath::File { root, components, .. } = path else { return Err(NtStatus::OBJECT_TYPE_MISMATCH) };
+        let Some(last) = components.last() else { return Ok(false) };
+        let own = self.prefix_folder(*root, components);
+        for parent in std::iter::once(dir).chain(own.as_ref()) {
+            let Some(name) = self.find(parent, last)? else { continue };
+            match sys::fs::lstat_in(parent.as_fd(), &name) {
+                Ok(m) if (m.dev(), m.ino()) == id => return Ok(true),
+                Ok(_) => {}
+                // Gone since it was found.
+                Err(e) if e.raw_os_error() == Some(sys::fs::ENOENT) => {}
+                Err(e) => return Err(host_status(&e, NtStatus::NOT_A_DIRECTORY)),
+            }
+        }
+        Ok(false)
+    }
+
     /// Is the directory open as `dir` empty?
     pub fn is_empty_dir(dir: &File) -> Result<bool, NtStatus> {
         Ok(sys::fs::list_dir(dir.as_fd()).map_err(|e| host_status(&e, NtStatus::OBJECT_PATH_NOT_FOUND))?.is_empty())
@@ -1288,7 +1389,7 @@ impl Vfs {
     }
 
     /// The host path of a descriptor.
-    fn fd_path(f: &File) -> Option<Vec<u8>> {
+    pub(crate) fn fd_path(f: &File) -> Option<Vec<u8>> {
         use std::os::fd::AsRawFd;
         use std::os::unix::ffi::OsStringExt;
         let p = std::fs::read_link(format!("/proc/self/fd/{}", f.as_raw_fd())).ok()?;
@@ -1805,7 +1906,8 @@ mod tests {
         }
         drop(back);
         // A symlink reparse point in the prefix's folder is found there too.
-        let link = crate::reparse::Link { absolute: true, directory: false, body: b"tmp".to_vec() };
+        let link =
+            crate::reparse::Link { kind: crate::reparse::Kind::Absolute, directory: false, body: b"tmp".to_vec() };
         std::os::unix::fs::symlink(OsStr::from_bytes(&crate::reparse::encode(&link)), own("link.dll")).unwrap();
         assert!(vfs.open_link(&sys("link.dll"), &mode(FILE_OPEN, false, false)).unwrap().is_some());
         assert!(vfs.meets_reparse(&sys("link.dll"), false).unwrap() && !vfs.meets_reparse(&sys("b"), false).unwrap());
@@ -1940,7 +2042,11 @@ mod tests {
         assert_eq!(abs(r"\Device\ConDrv"), Err(NtStatus::OBJECT_PATH_NOT_FOUND));
         assert_eq!(abs(r"\??\PRN"), Err(NtStatus::OBJECT_NAME_NOT_FOUND));
         assert_eq!(abs(r"\??\com1"), Err(NtStatus::OBJECT_NAME_NOT_FOUND));
-        assert_eq!(abs(r"\??\COM10"), Err(NtStatus::OBJECT_PATH_NOT_FOUND));
+        assert_eq!(abs(r"\??\COM10"), Err(NtStatus::OBJECT_NAME_NOT_FOUND));
+        assert_eq!(abs(r"\??\LPT256"), Err(NtStatus::OBJECT_NAME_NOT_FOUND));
+        for n in [r"\??\COM", r"\??\COM0", r"\??\COM1x", r"\??\COM10\x"] {
+            assert_eq!(abs(n), Err(NtStatus::OBJECT_PATH_NOT_FOUND), "{n}");
+        }
     }
 
     #[test]

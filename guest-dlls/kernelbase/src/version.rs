@@ -1,4 +1,4 @@
-//! The version as a program sees it, and the system and computer.
+//! The version as a program sees it, and the system.
 //!
 //! `GetVersion`, `GetVersionEx` and `VerifyVersionInfo` report 6.2.9200,
 //! as Windows (and the oracle) does for a program without a compatibility
@@ -10,13 +10,13 @@
 use core::mem::{offset_of, size_of};
 
 use guest_common::field;
-use guest_common::ptr::{self, GuestPtr, GuestSlice, addr_of, write_u32};
+use guest_common::ptr::{self, GuestPtr, GuestSlice, addr_of};
 use nt_types::abi::{
     OsVersionInfoExA, OsVersionInfoExW, SystemBasicInformation, SystemInfo, SystemProcessorInformation,
 };
 use rtl::version::Version;
 
-use crate::base::{FALSE, TRUE, err, fail, set_error};
+use crate::base::{TRUE, err, fail, set_error};
 use crate::imports;
 use nt_types::Ptr;
 
@@ -260,101 +260,11 @@ pub extern "system" fn IsProcessorFeaturePresent(feature: u32) -> u32 {
     imports::RtlIsProcessorFeaturePresent(feature) as u32
 }
 
-/// `PRODUCT_PROFESSIONAL`, the client's (`win32-product-info result=1
-/// error=0 type=0x30`, D604; Server 2025 answers 8).
-const PRODUCT_PROFESSIONAL: u32 = 0x30;
-
 /// `BOOL GetProductInfo(DWORD dwOSMajorVersion, DWORD dwOSMinorVersion,
 /// DWORD dwSpMajorVersion, DWORD dwSpMinorVersion, PDWORD pdwReturnedProductType)`
 #[unsafe(no_mangle)]
-pub extern "system" fn GetProductInfo(_major: u32, _minor: u32, _sp_major: u32, _sp_minor: u32, out: Ptr) -> u32 {
-    let out = nt_types::wide(out);
-    if out == 0 {
-        return FALSE;
-    }
-    write_u32(out, PRODUCT_PROFESSIONAL);
-    TRUE
-}
-
-/// The computer's name: the environment's `COMPUTERNAME` (D37), never the
-/// host's.
-const COMPUTER_NAME: &str = "MINWINE";
-
-fn name_w(name: &str, out: u64, size: u64) -> u32 {
-    let n = name.len() as u32;
-    let have = ptr::read_u32(size);
-    if have <= n || out == 0 {
-        write_u32(size, n + 1);
-        return fail(err::BUFFER_OVERFLOW);
-    }
-    for (i, c) in name.encode_utf16().enumerate() {
-        GuestPtr::<u16>::new(out).add(i).write(c);
-    }
-    GuestPtr::<u16>::new(out).add(n as usize).write(0);
-    write_u32(size, n);
-    TRUE
-}
-
-fn name_a(name: &str, out: u64, size: u64) -> u32 {
-    let n = name.len() as u32;
-    let have = ptr::read_u32(size);
-    if have <= n || out == 0 {
-        write_u32(size, n + 1);
-        return fail(err::BUFFER_OVERFLOW);
-    }
-    for (i, c) in name.bytes().enumerate() {
-        GuestPtr::<u8>::new(out).add(i).write(c);
-    }
-    GuestPtr::<u8>::new(out).add(n as usize).write(0);
-    write_u32(size, n);
-    TRUE
-}
-
-/// The name for a `COMPUTER_NAME_FORMAT`: the DNS domain parts are empty.
-fn name_for(format: u32) -> Option<&'static str> {
-    match format {
-        0 | 1 | 3 | 4 | 5 | 7 => Some(COMPUTER_NAME), // NetBIOS, DNS host, fully qualified, physical forms
-        2 | 6 => Some(""),                            // DNS domain, physical DNS domain
-        _ => None,
-    }
-}
-
-/// `BOOL GetComputerNameW(LPWSTR lpBuffer, LPDWORD nSize)`
-#[unsafe(no_mangle)]
-pub extern "system" fn GetComputerNameW(out: Ptr, size: Ptr) -> u32 {
-    let out = nt_types::wide(out);
-    let size = nt_types::wide(size);
-    name_w(COMPUTER_NAME, out, size)
-}
-
-/// `BOOL GetComputerNameA(LPSTR lpBuffer, LPDWORD nSize)`
-#[unsafe(no_mangle)]
-pub extern "system" fn GetComputerNameA(out: Ptr, size: Ptr) -> u32 {
-    let out = nt_types::wide(out);
-    let size = nt_types::wide(size);
-    name_a(COMPUTER_NAME, out, size)
-}
-
-/// `BOOL GetComputerNameExW(COMPUTER_NAME_FORMAT NameType, LPWSTR lpBuffer, LPDWORD nSize)`
-#[unsafe(no_mangle)]
-pub extern "system" fn GetComputerNameExW(format: u32, out: Ptr, size: Ptr) -> u32 {
-    let out = nt_types::wide(out);
-    let size = nt_types::wide(size);
-    match name_for(format) {
-        Some(n) => name_w(n, out, size),
-        None => fail(err::INVALID_PARAMETER),
-    }
-}
-
-/// `BOOL GetComputerNameExA(COMPUTER_NAME_FORMAT NameType, LPSTR lpBuffer, LPDWORD nSize)`
-#[unsafe(no_mangle)]
-pub extern "system" fn GetComputerNameExA(format: u32, out: Ptr, size: Ptr) -> u32 {
-    let out = nt_types::wide(out);
-    let size = nt_types::wide(size);
-    match name_for(format) {
-        Some(n) => name_a(n, out, size),
-        None => fail(err::INVALID_PARAMETER),
-    }
+pub extern "system" fn GetProductInfo(major: u32, minor: u32, sp_major: u32, sp_minor: u32, out: Ptr) -> u32 {
+    imports::RtlGetProductInfo(major, minor, sp_major, sp_minor, nt_types::wide(out)).into()
 }
 
 /// `DWORD GetActiveProcessorCount(WORD GroupNumber)`. Minwine has one

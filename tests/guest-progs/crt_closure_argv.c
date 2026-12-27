@@ -1,6 +1,7 @@
 // level: crt
 // D104/D210/D49: UCRT wildcard expansion, sorted per D104's documented
-// project default. msvcrt's documented D178 no-expansion subset is separate.
+// project default. msvcrt's __getmainargs expands with doWildCard (D1329,
+// which replaces D178's no-expansion subset).
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -45,11 +46,9 @@ int main(int argc,char **argv) {
     expect("legacy getmainargs",getargs!=NULL);
     if(getargs) {
         int n=0,start=0;char **a=NULL,**env=NULL;
-        expect("D178 msvcrt subset call",getargs(&n,&a,&env,1,&start)==0);
-        // The opt-in documented-contract check intentionally exposes the
-        // D178 missing implementation; it is not a passing conformance case.
+        expect("msvcrt call",getargs(&n,&a,&env,1,&start)==0);
         if(contract)expect("D104 msvcrt doWildCard expands",n==6&&a&&!strcmp(a[2],"wc\\A.txt"));
-        else expect("D178 msvcrt still partial/no expansion",n==4&&a&&!strcmp(a[1],"wc\\*.txt"));
+        else expect("D1329 msvcrt doWildCard expands",n==5&&a&&!strcmp(a[1],"wc\\A.txt")&&!strcmp(a[4],"wc\\missing*.none"));
     }
     for(unsigned i=0;i<4;i++)DeleteFileA(names[i]);RemoveDirectoryA("wc");
     printf("argv closure failures=%d\n",failures);return failures!=0;
