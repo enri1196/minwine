@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-14
 - **Milestone:** M11
-- **Amended by:** D1440
+- **Amended by:** D1440, D1442
 - **Superseded by:** —
 
 **Decision.** `imagehlp.dll` is a minwine-owned guest DLL that exports
