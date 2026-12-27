@@ -97,7 +97,8 @@ Builds
                                               builds, the DLLs that reach cng, then the rest (D976)
   guest-clippy [--target TRIPLE]              clippy -D warnings over guest-dlls/ in the same two runs (D976;
                                               default target x86_64-unknown-linux-gnu)
-  guest-progs                                build tests/guest-progs/*.c, *.cpp, *.def
+  guest-progs [name...]                      build tests/guest-progs/*.c, *.cpp, *.def, or only the programs
+                                              named (and the DLL of the tests that one links, named too)
   oracle [--wine <path>] [case...]            record golden outputs under Wine
   conformance [--corpus] [--repeat N] [--keep-prefix] [case...]
                                               run the cases under minwine
@@ -377,7 +378,7 @@ fn main() -> ExitCode {
             let target = take_value(&mut args, "--target").unwrap_or_else(|| "x86_64-unknown-linux-gnu".into());
             no_more(&args).and_then(|()| guest::clippy(&root, &target))
         }
-        "guest-progs" => no_more(&args).and_then(|()| guest::build_progs(&root).map(|_| ())),
+        "guest-progs" => guest::build_progs(&root, &args).map(|_| ()),
         "oracle" => {
             let wine = take_value(&mut args, "--wine");
             oracle::run(&root, wine, &args)

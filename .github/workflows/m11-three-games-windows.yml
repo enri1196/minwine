@@ -1,4 +1,5 @@
 name: m11-three-games-windows
+run-name: "m11-three-games-windows ${{ inputs.probes }}"
 
 # M11 native-Windows observation for the three games (The Last of Us Part I,
 # Hogwarts Legacy, God of War Ragnarok): the Win32, CRT, dialog, signature
@@ -299,6 +300,10 @@ name: m11-three-games-windows
 # Input `seconds` (optional): how long one probe may run. The whole job has 60
 # minutes, so a run whose probes take seconds is better off with less than 900.
 #
+# Input `probes`: any programs of tests/guest-progs by their names. Then only
+# those are built, and nothing else runs (the typing work,
+# docs/plans/typed-guest-dlls.md). A DLL that a program loads is named too.
+#
 # The probes print relations and Windows' own constants only: no address,
 # pid, path, SID, user or machine name of the runner, and no count or size
 # of its hardware. The job makes no verdict.
@@ -307,7 +312,7 @@ on:
   workflow_dispatch:
     inputs:
       probes:
-        description: "Probes to run (space-separated names from PROBES), or: waves; empty runs them all"
+        description: "Programs of tests/guest-progs to run (names, with spaces between), or: waves; empty runs PROBES"
         required: false
         default: ""
       seconds:
@@ -387,10 +392,26 @@ jobs:
 
       - name: Build the guest DLLs and test programs
         run: |
-          cargo xtask guest-dlls --release
-          cargo xtask guest-progs
+          if [ -n "$RUN_PROBES" ] && [ "$RUN_PROBES" != waves ]; then
+            # Only what this run asks for. No program links a DLL of minwine's.
+            cargo xtask guest-progs hello $RUN_PROBES
+          else
+            cargo xtask guest-dlls --release
+            cargo xtask guest-progs
+          fi
+
+      # A DLL of tests/guest-progs that is named goes beside the programs.
+      - name: Copy the programs that were named
+        if: ${{ inputs.probes != '' && inputs.probes != 'waves' }}
+        run: |
+          mkdir -p build-output
+          for p in $RUN_PROBES; do cp target/guest-progs/"$p".[ed][xl][el] build-output/; done
+          cp target/guest-progs/hello.exe build-output/m11_unsigned.exe
+          cp tests/fixtures/msi/install.msi build-output/m11_msi_install.msi
+          cp tests/conformance/m11_msi_custom_action/ca.msi build-output/ca.msi
 
       - name: Copy the probes and the unsigned input
+        if: ${{ inputs.probes == '' || inputs.probes == 'waves' }}
         run: |
           mkdir -p build-output
           for p in $PROBES; do cp "target/guest-progs/$p.exe" build-output/; done
@@ -401,6 +422,7 @@ jobs:
           cp target/guest-progs/m11_mapdll_lib.dll build-output/
 
       - name: Copy the broad API packages' cases and their inputs
+        if: ${{ inputs.probes == '' || inputs.probes == 'waves' }}
         env:
           # Cases for the job waves-machine, in the order in which it runs them:
           # those that change a setting of the user or of the machine, or that
@@ -480,6 +502,7 @@ jobs:
           cp "$RUNNER_TEMP/sign/cert.pem" build-output/m11_signer_cert.pem
 
       - name: Cross-check with osslsigncode and sign a second copy (optional)
+        if: ${{ inputs.probes == '' || inputs.probes == 'waves' || contains(inputs.probes, 'signature') }}
         continue-on-error: true
         run: |
           sudo apt-get update -q
@@ -540,6 +563,7 @@ jobs:
           if (Test-Path binary/osslsigncode-verify.txt) { Copy-Item binary/osslsigncode-verify.txt evidence/ }
           $list = if ($env:RUN_PROBES) { $env:RUN_PROBES } else { $env:PROBES }
           foreach ($p in $list -split ' ') {
+            if (Test-Path "binary/$p.dll") { continue }
             $exe = (Resolve-Path "binary/$p.exe").Path
             $start = Get-Date
             # The custom action case opens ca.msi from its current directory.
