@@ -9,6 +9,10 @@
 // COM's rules, as Learn has them: a reference is given back once, on a thread
 // of the object's apartment; normal marshal data is unmarshalled once; an
 // object has one proxy in an apartment; a call is answered.
+//
+// With `ours`, also the parts that Windows' own COM does not pass (native run
+// D2, 52150303458): it hangs or crashes where the program does what they do,
+// or keeps an object that minwine releases.
 #include "m11_b_p14.h"
 
 static void expect(const char *what, int ok) {
@@ -204,7 +208,8 @@ static DWORD WINAPI gets_it(void *data UNUSED) {
     DROP(u);
     return 0;
 }
-/// The AddRef of a class object may register another one.
+/// The AddRef of a class object may register another one. Windows waits for
+/// ever here.
 static void addref_registers(void) {
     expect("get-answers", ends(start(gets_it, NULL)));
     expect("inner-registered", inner_answer == S_OK);
@@ -300,7 +305,9 @@ static DWORD WINAPI second_mta(void *unused UNUSED) {
 static HANDLE second;
 static void begin_second(void) {
     second = start(second_mta, NULL);
-    WaitForSingleObject(second_in, 8000);
+    // Windows lets it in only when the first apartment has ended (native run
+    // D2), so it is not waited for long.
+    WaitForSingleObject(second_in, 2000);
 }
 static DWORD WINAPI first_mta(void *unused UNUSED) {
     CoInitializeEx(NULL, COINIT_MULTITHREADED);
@@ -349,7 +356,26 @@ static void other_apartment(void) {
     expect("not-its-proxy", FAILED(other_answer));
 }
 
-DEFINE_GUID(CLSID_Link, 0x00021401, 0, 0, 0xC0, 0, 0, 0, 0, 0, 0, 0x46);
+#ifdef _WIN64
+/// m9_com_server.dll's plain class, whose DllCanUnloadNow goes by its objects.
+DEFINE_GUID(CLSID_Server, 0x6d770001, 0, 0x4d77, 0x80, 0, 0, 0, 0, 0, 0, 1);
+#define SERVER_KEY L"Software\\Classes\\CLSID\\{6d770001-0000-4d77-8000-000000000001}"
+
+static void server_with(const WCHAR *model) {
+    WCHAR path[MAX_PATH];
+    HKEY k;
+    GetModuleFileNameW(NULL, path, MAX_PATH);
+    wcscpy(wcsrchr(path, '\\') + 1, L"m9_com_server.dll");
+    RegCreateKeyExW(HKEY_LOCAL_MACHINE, SERVER_KEY L"\\InprocServer32", 0, NULL, 0, KEY_WRITE, NULL, &k, NULL);
+    RegSetValueExW(k, NULL, 0, REG_SZ, (BYTE *)path, (DWORD)(2 * wcslen(path) + 2));
+    RegSetValueExW(k, L"ThreadingModel", 0, REG_SZ, (BYTE *)model, (DWORD)(2 * wcslen(model) + 2));
+    RegCloseKey(k);
+}
+static void server_gone(void) {
+    RegDeleteKeyW(HKEY_LOCAL_MACHINE, SERVER_KEY L"\\InprocServer32");
+    RegDeleteKeyW(HKEY_LOCAL_MACHINE, SERVER_KEY);
+}
+
 /// `ServerInformation`, which the SDK here does not have.
 typedef struct {
     DWORD pid, tid;
@@ -359,6 +385,7 @@ typedef HRESULT(WINAPI *Decode)(DWORD, UINT64, Server *);
 
 enum { MAKERS = 12 };
 static LONG host[MAKERS];
+static HRESULT how[MAKERS];
 static HANDLE start_line;
 static DWORD WINAPI creates(void *data) {
     IUnknown *u = NULL;
@@ -368,9 +395,10 @@ static DWORD WINAPI creates(void *data) {
     // One that is not there first, so that all are equally fast afterwards.
     CoCreateInstance(&CLSID_Mine, NULL, CLSCTX_INPROC_SERVER, &IID_IUnknown, (void **)&u);
     WaitForSingleObject(start_line, INFINITE);
-    HRESULT hr = CoCreateInstance(&CLSID_Link, NULL, CLSCTX_INPROC_SERVER, &IID_IUnknown, (void **)&u);
+    HRESULT hr = CoCreateInstance(&CLSID_Server, NULL, CLSCTX_INPROC_SERVER, &IID_IUnknown, (void **)&u);
     if (hr == S_OK) hr = decode(GetCurrentProcessId(), (ULONG_PTR)u, &info);
     host[(ULONG_PTR)data] = hr == S_OK ? (LONG)info.tid : 0;
+    how[(ULONG_PTR)data] = hr;
     return 0;
 }
 /// Objects that want a single-threaded apartment, made in the multithreaded
@@ -378,15 +406,19 @@ static DWORD WINAPI creates(void *data) {
 static void one_host(void) {
     HANDLE t[MAKERS];
     int same = 0, there = 0;
+    server_with(L"Apartment");
     start_line = CreateEventW(NULL, TRUE, FALSE, NULL);
     for (int i = 0; i < MAKERS; i++) t[i] = start(creates, (void *)(ULONG_PTR)i);
     Sleep(300);
     SetEvent(start_line);
     for (int i = 0; i < MAKERS; i++) ends(t[i]);
     for (int i = 0; i < MAKERS; i++) there += host[i] != 0, same += host[i] == host[0];
+    result("made", how[0], S_OK);
     expect("all-made", there == MAKERS);
     expect("same-host", same == MAKERS);
+    server_gone();
 }
+#endif
 
 // ------------------------------------------------------------ marshal data
 
@@ -413,7 +445,8 @@ static void one_taken(int r UNUSED) {
     wrong += one.count != 1;
     one.count = 1;
 }
-/// Learn, CoUnmarshalInterface: normal data is unmarshalled once.
+/// Learn, CoUnmarshalInterface: normal data is unmarshalled once. Windows
+/// gives it to both at one moment, or crashes.
 static void taken_once(void) {
     CoInitializeEx(NULL, COINIT_MULTITHREADED);
     data[0] = memory();
@@ -618,7 +651,7 @@ static DWORD WINAPI leaves_an_error(void *unused UNUSED) {
     return 0;
 }
 /// A thread ends with an error object, whose Release sets another one: the
-/// thread keeps neither.
+/// thread keeps neither. Windows keeps the first one.
 static void error_at_the_end(void) {
     expect("thread-ends", ends(start(leaves_an_error, NULL)));
     expect("first", one.count == 1);
@@ -640,6 +673,7 @@ static void gets_source(int r UNUSED) {
         SysFreeString(b);
     }
 }
+/// Two threads and one error object. Windows' own crashes.
 static void error_strings(void) {
     CoInitializeEx(NULL, COINIT_MULTITHREADED);
     for (int i = 0; i < LONG_TEXT; i++) as[i] = 'a', bs[i] = 'b';
@@ -701,8 +735,6 @@ static void replies(void) {
 // ------------------------------------------------------------ server DLLs
 
 #ifdef _WIN64
-/// m9_com_server.dll's plain class, whose DllCanUnloadNow goes by its objects.
-DEFINE_GUID(CLSID_Server, 0x6d770001, 0, 0x4d77, 0x80, 0, 0, 0, 0, 0, 0, 1);
 static LONG not_made;
 static volatile LONG at_work;
 static void makes(int r UNUSED) {
@@ -724,18 +756,11 @@ static void uses(int r UNUSED) {
 }
 /// A server is not unloaded under the activation that is using it.
 static void unload(void) {
-    static const WCHAR key[] = L"Software\\Classes\\CLSID\\{6d770001-0000-4d77-8000-000000000001}\\InprocServer32";
-    WCHAR path[MAX_PATH];
-    HKEY k;
-    GetModuleFileNameW(NULL, path, MAX_PATH);
-    wcscpy(wcsrchr(path, '\\') + 1, L"m9_com_server.dll");
-    RegCreateKeyExW(HKEY_LOCAL_MACHINE, key, 0, NULL, 0, KEY_WRITE, NULL, &k, NULL);
-    RegSetValueExW(k, NULL, 0, REG_SZ, (BYTE *)path, (DWORD)(2 * wcslen(path) + 2));
-    RegSetValueExW(k, L"ThreadingModel", 0, REG_SZ, (BYTE *)L"Both", 10);
-    RegCloseKey(k);
+    server_with(L"Both");
     CoInitializeEx(NULL, COINIT_MULTITHREADED);
     together(3000, makes, frees, unload_all, uses);
     expect("every-one-made", !not_made);
+    server_gone();
 }
 #endif
 
@@ -744,29 +769,30 @@ static void unload(void) {
 static const struct {
     const char *name;
     void (*run)(void);
+    int ours;
 } parts[] = {
-    {"crash-in-register", crash_in_register},
-    {"addref-registers", addref_registers},
-    {"many-classes", many_classes},
-    {"many-apartments", many_apartments},
-    {"dying-apartment", dying_apartment},
-    {"next-mta", next_mta},
-    {"other-apartment", other_apartment},
-    {"one-host", one_host},
-    {"taken-once", taken_once},
-    {"two-data", two_data},
-    {"disconnect-meanwhile", disconnect_meanwhile},
-    {"disconnect-all", disconnect_all},
-    {"many-data", many_data},
-    {"many-proxies", many_proxies},
-    {"one-proxy", one_proxy},
-    {"release-elsewhere", release_elsewhere},
-    {"free-threaded", free_threaded},
-    {"error-at-the-end", error_at_the_end},
-    {"error-strings", error_strings},
-    {"replies", replies},
+    {"crash-in-register", crash_in_register, 0},
+    {"addref-registers", addref_registers, 1},
+    {"many-classes", many_classes, 0},
+    {"many-apartments", many_apartments, 0},
+    {"dying-apartment", dying_apartment, 0},
+    {"next-mta", next_mta, 0},
+    {"other-apartment", other_apartment, 0},
+    {"taken-once", taken_once, 1},
+    {"two-data", two_data, 0},
+    {"disconnect-meanwhile", disconnect_meanwhile, 0},
+    {"disconnect-all", disconnect_all, 0},
+    {"many-data", many_data, 0},
+    {"many-proxies", many_proxies, 0},
+    {"one-proxy", one_proxy, 0},
+    {"release-elsewhere", release_elsewhere, 0},
+    {"free-threaded", free_threaded, 0},
+    {"error-at-the-end", error_at_the_end, 1},
+    {"error-strings", error_strings, 1},
+    {"replies", replies, 0},
 #ifdef _WIN64
-    {"unload", unload},
+    {"one-host", one_host, 0},
+    {"unload", unload, 0},
 #endif
 };
 
@@ -793,10 +819,11 @@ static void apart(const char *name) {
 }
 
 int main(int argc, char **argv) {
+    const int ours = argc > 1 && !strcmp(argv[1], "ours");
     for (size_t i = 0; i < sizeof parts / sizeof *parts; i++) {
-        if (argc < 2)
+        if (ours || (argc < 2 && !parts[i].ours))
             apart(parts[i].name);
-        else if (!strcmp(argv[1], parts[i].name)) {
+        else if (argc > 1 && !strcmp(argv[1], parts[i].name)) {
             part(parts[i].name, parts[i].run);
             fflush(stdout);
             // Threads that wait for ever may be left.

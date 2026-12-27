@@ -114,6 +114,21 @@ static void free_direct(void) {
     seen("it is the object", u == U(&one));
     DROP(u);
     held("references");
+    for (int i = 0; i < 2; i++) {
+        ULARGE_INTEGER at = {.QuadPart = 99};
+        IStream *body = memory();
+        IMarshal_MarshalInterface(m, body, &IID_IClassFactory, &one, MSHCTX_INPROC, NULL, MSHLFLAGS_NORMAL);
+        held("references of the body");
+        rewind_stream(body);
+        if (i)
+            seen("its ReleaseMarshalData", IMarshal_ReleaseMarshalData(m, body));
+        else
+            seen("its UnmarshalInterface", IMarshal_UnmarshalInterface(m, body, &IID_IClassFactory, (void **)&u));
+        IStream_Seek(body, (LARGE_INTEGER){0}, STREAM_SEEK_CUR, &at);
+        seen("place after it", at.LowPart);
+        DROP(u);
+        held("references then");
+    }
 }
 
 // ------------------------------------------------------------ the references of standard data
@@ -293,6 +308,53 @@ static void proxy_answers(void) {
     home_end(&h);
 }
 
+// ------------------------------------------------------------ class objects and error objects
+
+static DWORD revoke_cookie;
+static void registers_one(void) {
+    one.home = GetCurrentThreadId();
+    seen("register", CoRegisterClassObject(&CLSID_Mine, U(&one), CLSCTX_INPROC_SERVER, REGCLS_MULTIPLEUSE, &revoke_cookie));
+}
+/// A class object is revoked by a thread of another apartment: when, and on
+/// which thread, it is released.
+static void revoke_elsewhere(DWORD home, DWORD other) {
+    Home h;
+    DWORD i;
+    CoInitializeEx(NULL, other);
+    home_begin(&h, home, registers_one);
+    // Its thread serves nothing meanwhile.
+    seen("suspended", SuspendThread(h.thread));
+    seen("references of the registration", (unsigned long)(one.count - 1));
+    seen("revoke", CoRevokeClassObject(revoke_cookie));
+    seen("references at once", (unsigned long)(one.count - 1));
+    seen("released on another thread", (unsigned long)one.strangers);
+    ResumeThread(h.thread);
+    CoWaitForMultipleHandles(0, 300, 1, &h.thread, &i);
+    seen("references when its apartment serves", (unsigned long)(one.count - 1));
+    home_end(&h);
+    seen("references after the apartment", (unsigned long)(one.count - 1));
+    seen("released on another thread", (unsigned long)one.strangers);
+}
+static void revoke_sta(void) { revoke_elsewhere(COINIT_APARTMENTTHREADED, COINIT_MULTITHREADED); }
+static void revoke_mta(void) { revoke_elsewhere(COINIT_MULTITHREADED, COINIT_APARTMENTTHREADED); }
+
+static DWORD WINAPI leaves_one(void *model) {
+    CoInitializeEx(NULL, (DWORD)(ULONG_PTR)model);
+    SetErrorInfo(0, (IErrorInfo *)&one);
+    seen("references of the error", (unsigned long)(one.count - 1));
+    CoUninitialize();
+    seen("references after CoUninitialize", (unsigned long)(one.count - 1));
+    return 0;
+}
+/// A thread that was in an apartment ends with an error object.
+static void error_ends(void) {
+    ends(start(leaves_one, (void *)COINIT_APARTMENTTHREADED));
+    seen("references after an STA's thread", (unsigned long)(one.count - 1));
+    one.count = 1;
+    ends(start(leaves_one, (void *)COINIT_MULTITHREADED));
+    seen("references after an MTA's thread", (unsigned long)(one.count - 1));
+}
+
 // ------------------------------------------------------------ variants
 
 static PROPVARIANT variant;
@@ -333,6 +395,9 @@ static const struct {
     {"other-disconnects", other_disconnects},
     {"proxy-answers", proxy_answers},
     {"variant-clears", clears},
+    {"revoke-sta", revoke_sta},
+    {"revoke-mta", revoke_mta},
+    {"error-ends", error_ends},
 };
 
 int main(int argc, char **argv) {
