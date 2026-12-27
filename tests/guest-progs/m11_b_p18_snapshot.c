@@ -329,7 +329,6 @@ static void whole(void) {
                              c.TotalCycleCount >= c.VaSpaceCycleCount && c.VaSpaceCycleCount);
     check("costs-none", !c.HandlesCycleCount && !c.VaCloneCycleCount);
     PssFreeSnapshot(SELF, s);
-    TerminateThread(thread_, 0);
 }
 
 typedef struct {
@@ -392,6 +391,9 @@ int main(int argc, char **argv) {
     arguments();
     whole();
     bulk();
+    // Only now: its stack goes with it, and bulk() compares two looks at the
+    // memory.
+    TerminateThread(thread_, 0);
     debuggee();
     printf("%d failures\n", failures);
     return failures != 0;

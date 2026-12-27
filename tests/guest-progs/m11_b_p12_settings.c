@@ -239,6 +239,23 @@ static void refused(void) {
     FAILS("no rectangles", DrawAnimatedRects(window, IDANI_CAPTION, NULL, &b), ERROR_INVALID_PARAMETER);
 }
 
+static HANDLE dragged;
+
+/// Moves the pointer out of the drag rectangle until the main thread has seen
+/// it: a move of the display's own pointer can take the place of one still in
+/// the queue. After ten seconds it ends the drag itself, and says so.
+static DWORD WINAPI drags(void *at) {
+    const POINT *p = at;
+    for (int i = 0; i < 100; i++) {
+        POINT now = *p;
+        GetCursorPos(&now);
+        mouse_event(MOUSEEVENTF_MOVE, p->x + 40 + i % 2 - now.x, 0, 0, 0);
+        if (WaitForSingleObject(dragged, 100) == WAIT_OBJECT_0) return 0;
+    }
+    PostMessageW(window, WM_LBUTTONUP, 0, 0);
+    return 1;
+}
+
 static void mouse(void) {
     RECT r;
     POINT p, now;
@@ -257,8 +274,15 @@ static void mouse(void) {
     mouse_event(MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0);
     pump(100);
     check("the left button is down", downs[0] == 1 && !downs[1]);
-    mouse_event(MOUSEEVENTF_MOVE, 40, 0, 0, 0);
+    dragged = CreateEventW(NULL, TRUE, FALSE, NULL);
+    HANDLE t = CreateThread(NULL, 0, drags, &p, 0, NULL);
     check("a drag", DragDetect(window, p));
+    SetEvent(dragged);
+    WaitForSingleObject(t, INFINITE);
+    DWORD late = 1;
+    check("the moves arrived", GetExitCodeThread(t, &late) && !late);
+    CloseHandle(t);
+    CloseHandle(dragged);
     mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, 0);
     pump(100);
     GetCursorPos(&p);
