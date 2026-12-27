@@ -19,7 +19,8 @@
 //! - `BCryptGenRandom` opens `\Device\CNG` once per process at its first
 //!   call and fills the caller's buffer with `IOCTL_KSEC_RNG` requests of at
 //!   most 64 MiB through `NtDeviceIoControlFile` (D571, D575, D576 item 5).
-//!   Nothing is buffered or generated here.
+//!   Nothing is generated here, nor buffered but for memory that the device
+//!   cannot write (D1422).
 //! - `BCryptGetFipsAlgorithmMode` reads the prefix registry's policy at
 //!   every call (D572, D574 item 9).
 //! - Task 38's asymmetric keys and secrets ([`asym`], D616 to D621, D624):
@@ -576,12 +577,49 @@ fn device() -> Result<Handle, u32> {
     }
 }
 
+/// Fill `out`, of at most [`random::MAX_REQUEST`] bytes, by one request to
+/// the device `dev`.
+fn random_request(dev: Handle, out: GuestSlice<u8>) -> u32 {
+    let mut iosb = IoStatusBlock::default();
+    im::NtDeviceIoControlFile(
+        dev,
+        Handle::NULL,
+        0,
+        0,
+        GuestPtr::of(&mut iosb),
+        random::IOCTL_KSEC_RNG,
+        GuestPtr::null(),
+        0,
+        out.ptr(),
+        ptr::cb(out),
+    )
+}
+
+/// Fill `out`, which the device could not write, by writes of this thread's
+/// own. One that faults raises the exception of that write, and the call goes
+/// on once a handler has made the memory writable, as `ProcessPrng`'s does
+/// (D1420, D1422).
+fn random_through(dev: Handle, out: GuestSlice<u8>) -> u32 {
+    let mut bytes = [0u8; 1024];
+    let mut st = SUCCESS;
+    for part in out.chunks(bytes.len()) {
+        st = random_request(dev, ptr::slice_of_mut(&mut bytes[..part.len()]));
+        if st != SUCCESS {
+            break;
+        }
+        part.copy_from(&bytes[..part.len()]);
+    }
+    cng::hash::wipe(&mut bytes);
+    st
+}
+
 /// `NTSTATUS BCryptGenRandom(BCRYPT_ALG_HANDLE hAlgorithm, PUCHAR pbBuffer,
 /// ULONG cbBuffer, ULONG dwFlags)` (D571, D574 item 8, D576 item 5, D577): a
 /// NULL handle with `BCRYPT_USE_SYSTEM_PREFERRED_RNG` (without it,
 /// `STATUS_INVALID_HANDLE` before any other flag check), or an RNG algorithm
 /// handle; the bytes come from `\Device\CNG`. An unwritable buffer raises
-/// `STATUS_ACCESS_VIOLATION` as an exception, as Windows faults.
+/// `STATUS_ACCESS_VIOLATION` as an exception, as Windows faults: that of
+/// this thread's write ([`random_through`], D1422).
 #[unsafe(no_mangle)]
 pub extern "system" fn BCryptGenRandom(h: HBcryptAlg, output: GuestPtr<u8>, len: u32, flags: u32) -> u32 {
     if let Err(e) = random::check_flags(h.is_null(), flags) {
@@ -610,22 +648,11 @@ pub extern "system" fn BCryptGenRandom(h: HBcryptAlg, output: GuestPtr<u8>, len:
         Err(e) => return e,
     };
     for (off, n) in random::requests(len) {
-        let mut iosb = IoStatusBlock::default();
-        let st = im::NtDeviceIoControlFile(
-            dev,
-            Handle::NULL,
-            0,
-            0,
-            GuestPtr::of(&mut iosb),
-            random::IOCTL_KSEC_RNG,
-            GuestPtr::null(),
-            0,
-            output.add(off as usize),
-            n,
-        );
-        if st == ACCESS_VIOLATION {
-            im::RtlRaiseStatus(st);
-        }
+        let part = buffer(output.add(off as usize), n);
+        let st = match random_request(dev, part) {
+            ACCESS_VIOLATION => random_through(dev, part),
+            st => st,
+        };
         if st != SUCCESS {
             return st;
         }
