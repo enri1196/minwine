@@ -156,33 +156,31 @@ pub extern "system" fn GetExplicitEntriesFromAclA(
     explicit_entries(acl, count, entries).into()
 }
 
-/// Run `f` over the ACL and the test for the trustee's SIDs. A NULL
-/// argument is `ERROR_INVALID_PARAMETER` (inferred).
-fn rights<T>(
+/// Run `f` over the ACL and the test for the trustee's SIDs, `None` for no
+/// trustee.
+fn rights<T: Default>(
     acl: GuestPtr<Acl>,
     who: GuestPtr<Trustee>,
     ansi: bool,
     f: impl FnOnce(&[u8], &dyn Fn(&[u8]) -> bool) -> Result<T, u32>,
 ) -> Result<T, Win32> {
-    if acl.is_null() {
-        return Err(Win32::INVALID_PARAMETER);
-    }
-    let sid = trustee(who, ansi)?.ok_or(Win32::INVALID_PARAMETER)?;
+    let Some(sid) = trustee(who, ansi)? else { return Ok(T::default()) };
     let user = current_user().ok_or(error::NONE_MAPPED)?;
     let holds = |s: &[u8]| aclinfo::is_member(sid_bytes(&sid), s, sid_bytes(&user));
     f(AclCopy::sized(acl)?.bytes(), &holds).map_err(Win32)
 }
 
 fn effective(acl: GuestPtr<Acl>, who: GuestPtr<Trustee>, access: GuestPtr<u32>, ansi: bool) -> Result<(), Win32> {
-    if access.is_null() {
-        return Err(Win32::INVALID_PARAMETER);
-    }
-    access.write(rights(acl, who, ansi, aclinfo::effective)?);
+    /// What no ACL grants whoever asks.
+    const EVERYTHING: u32 = 0x03FF_FFFF;
+    access.write(if acl.is_null() { EVERYTHING } else { rights(acl, who, ansi, aclinfo::effective)? });
     Ok(())
 }
 
 /// The group members are the local account's (`rtl::aclinfo::is_member`);
-/// generic rights come back as they are in the ACL.
+/// generic rights come back as they are in the ACL. NULL arguments answer as
+/// in native run 52146788941 (D1421): no ACL grants every right, no trustee is
+/// no error, and nowhere to write is an access violation.
 #[unsafe(no_mangle)]
 pub extern "system" fn GetEffectiveRightsFromAclW(
     acl: GuestPtr<Acl>,
@@ -208,7 +206,7 @@ fn audited(
     failure: GuestPtr<u32>,
     ansi: bool,
 ) -> Result<(), Win32> {
-    if success.is_null() || failure.is_null() {
+    if acl.is_null() {
         return Err(Win32::INVALID_PARAMETER);
     }
     let (s, f) = rights(acl, who, ansi, aclinfo::audited)?;
@@ -260,8 +258,9 @@ struct PartsOut {
 }
 
 impl PartsOut {
-    /// Nothing is stored unless every part asked for was found. A part the
-    /// descriptor lacks is NULL (inferred). The owner and the group are named, the
+    /// Nothing is stored unless every part asked for was found: an owner or a
+    /// group that the descriptor lacks is `ERROR_INVALID_SID` (native run
+    /// 52146788941, D1421). An ACL it lacks is NULL (inferred). The owner and the group are named, the
     /// entries' trustees are SIDs, against Learn (run 52106714478, D1417).
     fn give(self, sd: GuestPtr<SecurityDescriptor>, ansi: bool) -> Result<(), Win32> {
         if sd.is_null()
@@ -277,7 +276,10 @@ impl PartsOut {
         }
         let head = SecurityDescriptorRelative::read_from(sd).unwrap_or_default();
         let part = |wanted: bool, at: u32| sd.get(at as usize..).filter(|_| wanted && at != 0);
-        let named = |wanted, at| part(wanted, at).map(|b| named_trustee(b, ansi)).transpose();
+        let named = |wanted, at| match part(wanted, at) {
+            None if wanted => Err(error::INVALID_SID),
+            sid => sid.map(|b| named_trustee(b, ansi)).transpose(),
+        };
         let entries = |wanted, at| part(wanted, at).map_or(Ok(Described::NONE), Described::of);
         let (owner, group) = (named(!self.owner.is_null(), head.owner)?, named(!self.group.is_null(), head.group)?);
         let access = entries(!self.access.is_null(), head.dacl)?;

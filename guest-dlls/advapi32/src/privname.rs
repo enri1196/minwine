@@ -19,19 +19,12 @@ fn on_this_computer(system: Text) -> Result<(), Win32> {
 }
 
 /// The LUID of the privilege `name`, `HighPart` 0. A name not in the SDK's list
-/// is `ERROR_NO_SUCH_PRIVILEGE` (Learn: the function fails for a name it does
-/// not find; the code is inferred). A NULL name or LUID is
-/// `ERROR_INVALID_PARAMETER` (inferred).
+/// is `ERROR_NO_SUCH_PRIVILEGE`, and so is NULL; a NULL LUID is an access
+/// violation (native run 52146788941, D1421).
 fn value(system: Text, name: Text, luid: GuestPtr<Luid>) -> Result<(), Win32> {
-    if name.is_null() {
-        return Err(Win32::INVALID_PARAMETER);
-    }
     on_this_computer(system)?;
-    let name = name.copy(LONGEST, error::NO_SUCH_PRIVILEGE)?.ok_or(Win32::INVALID_PARAMETER)?;
+    let name = name.copy(LONGEST, error::NO_SUCH_PRIVILEGE)?.ok_or(error::NO_SUCH_PRIVILEGE)?;
     let low_part = rtl::privilege::lookup(name.iter().copied()).ok_or(error::NO_SUCH_PRIVILEGE)?;
-    if luid.is_null() {
-        return Err(Win32::INVALID_PARAMETER);
-    }
     luid.write(Luid { low_part, high_part: 0 });
     Ok(())
 }
@@ -73,11 +66,12 @@ impl<T: Pod + From<u8>> Buffer<T> {
     }
 }
 
-/// A LUID that is no privilege's is `ERROR_NO_SUCH_PRIVILEGE`; a NULL LUID
-/// or size is `ERROR_INVALID_PARAMETER` (inferred).
+/// A LUID that is no privilege's is `ERROR_NO_SUCH_PRIVILEGE`, a NULL one
+/// `RPC_X_NULL_REF_POINTER`; a NULL size is an access violation (native run
+/// 52146788941, D1421).
 fn name<T: Pod + From<u8>>(system: Text, luid: GuestPtr<Luid>, buffer: Buffer<T>) -> Result<(), Win32> {
-    if luid.is_null() || buffer.size.is_null() {
-        return Err(Win32::INVALID_PARAMETER);
+    if luid.is_null() {
+        return Err(error::RPC_X_NULL_REF_POINTER);
     }
     on_this_computer(system)?;
     let Luid { low_part, high_part } = luid.read();

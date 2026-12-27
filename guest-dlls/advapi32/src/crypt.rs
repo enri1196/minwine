@@ -497,7 +497,8 @@ fn prov_param(prov: HCryptProv, param: u32, data: GuestPtr<u8>, len: GuestPtr<u3
 }
 
 /// The parameters about the context's key container. A verification
-/// context has no container: `NTE_BAD_KEYSET` for its name (inferred).
+/// context has no container: `NTE_BAD_TYPE` for its name (native run
+/// 52146788941, D1421).
 fn container_param(
     prov: HCryptProv,
     param: u32,
@@ -531,7 +532,7 @@ fn container_param(
             }
             if ansi(&name)? { position.advance() } else { Ok(()) }
         }
-        _ => ansi(&name.ok_or(error::NTE_BAD_KEYSET)?).map(drop),
+        _ => ansi(&name.ok_or(error::NTE_BAD_TYPE)?).map(drop),
     }
 }
 

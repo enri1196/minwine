@@ -83,12 +83,9 @@ fn with<R>(ctx: HCryptProv, f: impl FnOnce(&mut Set) -> R) -> Result<R, Win32> {
 }
 
 /// The container a `CryptAcquireContext` call names (its units, no NUL):
-/// NULL or an empty name is the user's name (Learn). `NTE_BAD_KEYSET_PARAM`
-/// for a name longer than Learn allows, or with a `\`, which a registry key
-/// cannot have (inferred).
+/// NULL or an empty name is the user's name (Learn).
 pub fn name(container: Option<Units>) -> Result<Units, Win32> {
     match container.filter(|c| !c.is_empty()) {
-        Some(c) if c.contains(&u16::from(b'\\')) => Err(error::NTE_BAD_KEYSET_PARAM),
         Some(c) => Ok(c),
         None => {
             let mut buf = [0u16; user::UNLEN + 1];
@@ -116,11 +113,23 @@ fn place(machine: bool) -> (HKey, &'static str) {
     if machine { (HKey::LOCAL_MACHINE, MACHINE_KEYS) } else { (HKey::CURRENT_USER, USER_KEYS) }
 }
 
+/// A backslash of a container's name, which Windows allows (native run
+/// 52146788941, D1421) and a registry key cannot have: a private use character
+/// stands for it in the key's name.
+const SLASHES: (u16, u16) = (b'\\' as u16, 0xF05C);
+
+/// The name of the container's key.
+fn stored(name: &[u16]) -> Result<Name, Win32> {
+    let mut n = Name::new(name)?;
+    n.units.iter_mut().filter(|u| **u == SLASHES.0).for_each(|u| *u = SLASHES.1);
+    Ok(n)
+}
+
 /// A 32-bit program's containers are the 64-bit programs' (Windows' are
 /// files, inferred): [`Key`] has the 64-bit view.
 fn open(name: &[u16], machine: bool, write: bool) -> Result<Key, Win32> {
     let (root, base) = place(machine);
-    Key::open(root, &[Part::Text(base), Part::Text("\\"), Part::Units(name)], write).map_err(no_keyset)
+    Key::open(root, &[Part::Text(base), Part::Text("\\"), Part::Units(&stored(name)?)], write).map_err(no_keyset)
 }
 
 /// Does the container exist?
@@ -131,14 +140,15 @@ pub fn exists(name: &[u16], machine: bool) -> Result<(), Win32> {
 /// `CRYPT_NEWKEYSET`: `NTE_EXISTS` for one that is there.
 pub fn create(name: &[u16], machine: bool) -> Result<(), Win32> {
     let (root, base) = place(machine);
-    let (_, made) = Key::create(root, &[Part::Text(base), Part::Text("\\"), Part::Units(name)]).map_err(no_memory)?;
+    let (_, made) =
+        Key::create(root, &[Part::Text(base), Part::Text("\\"), Part::Units(&stored(name)?)]).map_err(no_memory)?;
     if made { Ok(()) } else { Err(error::NTE_EXISTS) }
 }
 
 /// `CRYPT_DELETEKEYSET`.
 pub fn delete(name: &[u16], machine: bool) -> Result<(), Win32> {
     let (root, base) = place(machine);
-    store::delete_key(root, &[Part::Text(base), Part::Text("\\"), Part::Units(name)]).map_err(no_keyset)
+    store::delete_key(root, &[Part::Text(base), Part::Text("\\"), Part::Units(&stored(name)?)]).map_err(no_keyset)
 }
 
 /// Give new context `ctx` its container (`None`: a verification context).
@@ -265,7 +275,9 @@ pub fn enumerate(ctx: HCryptProv, machine: bool, first: bool) -> Result<(Units, 
     })?;
     let (root, base) = place(machine || own);
     let key = Key::open(root, &[Part::Text(base)], false).map_err(|_| Win32::NO_MORE_ITEMS)?;
-    Ok((key.child(at).map_err(no_memory)?, Position { ctx, at }))
+    let mut name = key.child(at).map_err(no_memory)?;
+    name.iter_mut().filter(|u| **u == SLASHES.1).for_each(|u| *u = SLASHES.0);
+    Ok((name, Position { ctx, at }))
 }
 
 // ---------------------------------------------------------------------------

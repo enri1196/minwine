@@ -134,7 +134,8 @@ impl Request {
             units.enumerate().for_each(|(i, u)| GuestPtr::<u16>::new(names.addr()).add(i).write(u));
         }
         field!(notice, Notice.event).write(event);
-        field!(notice, Notice.ty).write(ty);
+        // A service that is gone has no type (native run 52146788941, D1421).
+        field!(notice, Notice.ty).write(if event == event::DELETED { 0 } else { ty });
         if k::QueueUserAPC(FnPtr::of(deliver as NotifyApc), self.thread.handle(), notice) != 0
             && let Some(mail) = self.mail.take()
         {

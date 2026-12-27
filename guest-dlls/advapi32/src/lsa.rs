@@ -172,16 +172,19 @@ pub extern "system" fn LsaOpenPolicy(
     }))
 }
 
-/// `NTSTATUS LsaOpenPolicySce(...)` (`ntlsa.h`): `LsaOpenPolicy`'s
-/// parameters and, here, its answer (inferred).
+/// `NTSTATUS LsaOpenPolicySce(...)` (`ntlsa.h`): `LsaOpenPolicy` for the
+/// security configuration engine. An administrator's program is told
+/// `STATUS_PRIVILEGE_NOT_HELD` (native run 52146788941, D1421).
 #[unsafe(no_mangle)]
 pub extern "system" fn LsaOpenPolicySce(
-    system: GuestPtr<UnicodeString>,
-    attributes: GuestPtr<ObjectAttributes>,
-    access: u32,
-    out: GuestPtr<LsaHandle>,
+    _system: GuestPtr<UnicodeString>,
+    _attributes: GuestPtr<ObjectAttributes>,
+    _access: u32,
+    _out: GuestPtr<LsaHandle>,
 ) -> NtStatus {
-    LsaOpenPolicy(system, attributes, access, out)
+    /// `STATUS_PRIVILEGE_NOT_HELD`.
+    const PRIVILEGE_NOT_HELD: NtStatus = NtStatus(0xC000_0061);
+    PRIVILEGE_NOT_HELD
 }
 
 /// `NTSTATUS LsaClose(LSA_HANDLE ObjectHandle)` (Learn).

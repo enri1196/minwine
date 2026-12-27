@@ -19,6 +19,7 @@ pub const INVALID_ACL: Win32 = Win32(1336);
 pub const INVALID_SID: Win32 = Win32(1337);
 pub const INVALID_SECURITY_DESCR: Win32 = Win32(1338);
 pub const RPC_S_SERVER_UNAVAILABLE: Win32 = Win32(1722);
+pub const RPC_X_NULL_REF_POINTER: Win32 = Win32(1780);
 pub const INVALID_TRANSACTION: Win32 = Win32(6700);
 
 macro_rules! crypto {

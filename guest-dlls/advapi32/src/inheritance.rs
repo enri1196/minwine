@@ -61,21 +61,28 @@ impl Question {
         if dacl.is_null() { Ok(None) } else { AclCopy::sized(dacl).map(Some) }
     }
 
+    /// How many entries the ACL has.
+    fn aces(&self) -> usize {
+        rtl::acl::entries(self.acl.bytes()).filter(Result::is_ok).count()
+    }
+
     /// The source of each entry of the ACL. An entry of the object's owner or
     /// group may come from a CREATOR one; the object must be readable for that
-    /// (inferred). An ancestor that cannot be read ends the search there
+    /// (inferred), and it must be there (native run 52146788941, D1421). An ancestor that cannot be read ends the search there
     /// (inferred): the entries not yet found stay [`Source::UNKNOWN`].
     fn answer(&self) -> Result<Vec<Source, ProcessHeap>, Win32> {
         /// `INHERITED_ACE`.
         const INHERITED: u8 = 0x10;
         let aces = || rtl::acl::entries(self.acl.bytes()).filter_map(Result::ok).map(|(_, ace)| ace);
         let mut found: Vec<Source, ProcessHeap> = Vec::new_in(ProcessHeap::new());
-        found.try_reserve_exact(aces().count()).map_err(|_| Win32::NOT_ENOUGH_MEMORY)?;
+        found.try_reserve_exact(self.aces()).map_err(|_| Win32::NOT_ENOUGH_MEMORY)?;
         found.extend(
             aces().map(|ace| Source { gap: if ace[1] & INHERITED != 0 { Source::UNKNOWN } else { 0 }, name: None }),
         );
-        let object = open_named(&self.name, self.ty, READ_CONTROL).and_then(|o| o.query(OWNER | GROUP));
-        let object = readable(object)?;
+        let object = match open_named(&self.name, self.ty, READ_CONTROL) {
+            Err(Win32::ACCESS_DENIED) => None,
+            object => readable(object?.query(OWNER | GROUP))?,
+        };
         let owner = object.as_ref().and_then(|d| d.owner());
         let group = object.as_ref().and_then(|d| d.group());
         let heir = Heir {
@@ -102,8 +109,8 @@ impl Question {
 }
 
 /// Only the DACL can be asked for: a SACL needs `SeSecurityPrivilege`, as in
-/// `GetNamedSecurityInfo`. The program's array is written once all of it is
-/// known, and not for an error.
+/// `GetNamedSecurityInfo`. The program's array has every entry as unknown until
+/// all of them are found, and after an error (native run 52146788941, D1421).
 fn source(
     name: GuestPtr<u16>,
     ty: ObjectType,
@@ -132,8 +139,11 @@ fn source(
         let GenericMapping { read, write, execute, all } = mapping.read();
         Mapping { read, write, execute, all }
     };
-    let found = Question { name: object::name(name.into())?, ty, kind, container, acl, mapping }.answer()?;
-    for (i, s) in found.into_iter().enumerate() {
+    let question = Question { name: object::name(name.into())?, ty, kind, container, acl, mapping };
+    for i in 0..question.aces() {
+        out.add(i).write(InheritedFrom { generation_gap: Source::UNKNOWN, ..Default::default() });
+    }
+    for (i, s) in question.answer()?.into_iter().enumerate() {
         let ancestor_name = s.name.map_or(GuestPtr::null(), |b| GuestPtr::<u16>::new(b.into_raw())).arg();
         out.add(i).write(InheritedFrom { generation_gap: s.gap, ancestor_name, ..Default::default() });
     }

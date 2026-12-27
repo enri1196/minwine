@@ -124,10 +124,16 @@ pub extern "system" fn StartServiceA(service: ScHandle, _argc: u32, _argv: Guest
 /// comes after it: Learn's for a service that is stopped.
 fn control(h: ScHandle, code: u32) -> Result<ServiceStatusProcess, Win32> {
     /// `SERVICE_CONTROL_LOWRESOURCES`: a program may send it, unlike the other
-    /// notifications (native run 52144912557, D1421). The right it needs is
-    /// inferred.
+    /// notifications, with the right to start the service (native runs
+    /// 52144912557 and 52146788941, D1421).
     const LOW_RESOURCES: u32 = 0x60;
-    let access = if code == LOW_RESOURCES { scm::PAUSE_CONTINUE } else { scm::control_access(code).map_err(Win32)? };
+    /// `SERVICE_CONTROL_TRIGGEREVENT`: refused with every right (the same runs).
+    const TRIGGER_EVENT: u32 = 0x20;
+    let access = match code {
+        LOW_RESOURCES => scm::START,
+        TRIGGER_EVENT => return Err(Win32::ACCESS_DENIED),
+        code => scm::control_access(code).map_err(Win32)?,
+    };
     status(h, access)
 }
 

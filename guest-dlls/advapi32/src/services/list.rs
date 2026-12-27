@@ -3,7 +3,7 @@
 use rtl::scm;
 
 use super::database::{self, Database, Entry};
-use super::{INVALID_LEVEL, MAX_TEXT, SERVICE_DOES_NOT_EXIST, argument, control, service_name};
+use super::{INVALID_ADDRESS, INVALID_LEVEL, MAX_TEXT, SERVICE_DOES_NOT_EXIST, argument, control, service_name};
 use crate::error::{Win32, done};
 use crate::handle::ScHandle;
 use crate::ptr::{GuestPtr, PTR_BYTES};
@@ -62,9 +62,14 @@ fn key_name(manager: ScHandle, display: Text, out: Room) -> Result<(), Win32> {
         return Err(Win32::INVALID_PARAMETER);
     }
     let find = |display: Option<Units>| {
-        let display = display.filter(|d| !d.is_empty()).ok_or(Win32::INVALID_NAME)?;
+        // As Windows: no name at all is an address that is none, and an empty one
+        // is nobody's (native run 52146788941, D1421).
+        let display = display.ok_or(INVALID_ADDRESS)?;
         let mut all = Database::lock()?.all()?.into_iter();
-        all.find(|e| scm::same(&e.config.display, &display)).map(|e| e.name).ok_or(SERVICE_DOES_NOT_EXIST)
+        all.find(|e| scm::same(&e.config.display, &display))
+            .filter(|_| !display.is_empty())
+            .map(|e| e.name)
+            .ok_or(SERVICE_DOES_NOT_EXIST)
     };
     out.answer(display.copy(scm::MAX_NAME, Win32::INVALID_NAME).and_then(find))
 }

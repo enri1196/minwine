@@ -222,13 +222,12 @@ impl Descriptor {
 
 /// The predefined keys an object name starts with (Learn's
 /// `SE_OBJECT_TYPE`: `CLASSES_ROOT`, `CURRENT_USER`, `MACHINE`, `USERS`;
-/// `CURRENT_CONFIG` too, inferred), ASCII case ignored.
-const ROOTS: [(&str, HKey); 5] = [
+/// `CURRENT_CONFIG` is none: native run 52146788941, D1421), ASCII case ignored.
+const ROOTS: [(&str, HKey); 4] = [
     ("CLASSES_ROOT", HKey::CLASSES_ROOT),
     ("CURRENT_USER", HKey::CURRENT_USER),
     ("MACHINE", HKey::LOCAL_MACHINE),
     ("USERS", HKey::USERS),
-    ("CURRENT_CONFIG", HKey::CURRENT_CONFIG),
 ];
 
 /// A key name's predefined key and the path after it (`None` for the root

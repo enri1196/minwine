@@ -29,8 +29,12 @@ impl Texts {
     /// The password is not looked at: it is not stored, and nothing logs on
     /// with it.
     fn new(path: Text, group: Text, dependencies: Text, account: Text, display: Text) -> Result<Texts, Win32> {
-        // Any text may be a dependency's name (native run 52144912557, D1421).
-        let dependencies = dependencies.list(Win32::INVALID_PARAMETER)?;
+        // Any text may be a dependency's name, but a slash ends one as a NUL
+        // does (native runs 52144912557 and 52146788941, D1421; that the text
+        // after it is one more is inferred).
+        const SLASH: u16 = b'/' as u16;
+        let mut dependencies = dependencies.list(Win32::INVALID_PARAMETER)?;
+        dependencies.iter_mut().flat_map(|d| d.iter_mut()).filter(|u| **u == SLASH).for_each(|u| *u = 0);
         Ok(Texts {
             path: argument(path, MAX_TEXT)?,
             group: argument(group, MAX_TEXT)?,
