@@ -13,7 +13,7 @@ use ole_core::Bytes;
 use ole_core::moniker::{self as wire, Pattern};
 use ole_core::path::{is_absolute, same_text};
 
-use crate::base::{HEAP, Vector, Wide, cleared, give, push, text, wanted, wanted_as, zeroed};
+use crate::base::{HEAP, Vector, Wide, cleared, give, push, text, touch_text, wanted, wanted_as, zeroed};
 use crate::imports::{self as k, ProcessHeap};
 use crate::ptr::{GuestPtr, GuestSlice};
 use crate::reg::{Key, ascii};
@@ -336,6 +336,7 @@ pub extern "system" fn CoGetObject(
         if name.is_null() || iid.is_null() {
             return Err(hr::E_INVALIDARG);
         }
+        touch_text(name);
         let context = bind::new_context()?;
         if !options.is_null() {
             check(context.ptr().set_bind_options(options))?;
@@ -434,6 +435,7 @@ pub extern "system" fn CoGetInstanceFromFile(
     results: GuestPtr<MultiQi>,
 ) -> u32 {
     let run = || {
+        touch_text(name);
         let wishes = Wishes::of(count, results)?;
         if name.is_null() {
             return Err(hr::E_INVALIDARG);

@@ -143,8 +143,8 @@ implement! {
             if name.is_null() {
                 return Err(hr::E_INVALIDARG);
             }
-            let name = text(name)?;
             touch_object(object);
+            let name = text(name)?;
             let s = s.shared();
             let object = Kept::new(Com::of(object).ok_or(hr::E_INVALIDARG)?)?;
             let _old = {

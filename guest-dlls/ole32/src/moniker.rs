@@ -24,7 +24,7 @@ use ole_core::path::{self, Common, hash_text, same_text, upper_text};
 
 use crate::base::{
     self, HEAP, Vector, Wide, append, cleared, copied, file_time, give, handed, place, push, taken, task_text, text,
-    touch_object, wanted, wanted_as,
+    touch_object, touch_text, wanted, wanted_as,
 };
 use crate::bind::{self, OneMoniker, is_equal};
 use crate::handle::HGlobal;
@@ -1220,10 +1220,11 @@ pub extern "system" fn CreateItemMoniker(
     out: GuestPtr<GuestPtr<IMoniker>>,
 ) -> u32 {
     made(out, || {
-        let delimiter = if delimiter.is_null() { empty() } else { text(delimiter)? };
         if name.is_null() {
             return Err(hr::E_INVALIDARG);
         }
+        touch_text(name);
+        let delimiter = if delimiter.is_null() { empty() } else { text(delimiter)? };
         new(Kind::Item { delimiter, name: text(name)? })
     })
 }

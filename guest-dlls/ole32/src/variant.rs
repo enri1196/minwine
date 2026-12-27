@@ -10,7 +10,9 @@ use guest_common::handle::Handle;
 use nt_types::abi::{ClipData, Guid, PropVariant, SafeArray, SafeArrayBound, VersionedStream};
 use ole_core::propset::{Codec, Text, UNSUPPORTED, Value, vt, width};
 
-use crate::base::{self, HEAP, Vector, Wide, copied, handed, place, push, task_bytes, task_text, to_bytes, to_units};
+use crate::base::{
+    self, HEAP, Vector, Wide, copied, handed, place, push, task_bytes, task_text, to_bytes, to_units, touch,
+};
 use crate::imports::{self as k, CoTaskBlock, HeapBlock, ProcessHeap, RwLock};
 use crate::ptr::{FnPtr, GuestPtr, GuestSlice, read_bytes_into, start_of, write_bytes};
 
@@ -69,14 +71,19 @@ fn bytes_at(p: GuestPtr<u8>, n: u64) -> Result<Vector<u8>, u32> {
     if p.is_null() && n != 0 {
         return Err(hr::STG_E_INVALIDPARAMETER);
     }
-    let mut v = base::zeroed(usize::try_from(n).map_err(|_| hr::E_OUTOFMEMORY)?)?;
+    let n = usize::try_from(n).map_err(|_| hr::E_OUTOFMEMORY)?;
+    touch(GuestSlice::new(p, n));
+    let mut v = base::zeroed(n)?;
     read_bytes_into(p, &mut v);
     Ok(v)
 }
 
-/// The program's ANSI text at `p`, without its NUL; each byte is read once.
+/// The program's ANSI text at `p`, without its NUL.
 fn ansi_at(p: GuestPtr<u8>) -> Result<Vector<u8>, u32> {
     let mut v = Vector::new_in(HEAP);
+    // A bad one faults here.
+    let len = (0..).take_while(|&i| p.add(i).read() != 0).count();
+    v.try_reserve_exact(len).map_err(|_| hr::E_OUTOFMEMORY)?;
     let mut at = p;
     loop {
         match at.read() {
@@ -93,6 +100,7 @@ fn bstr_at(p: GuestPtr<u16>) -> Result<Vector<u16>, u32> {
     if !p.is_null() {
         let header = GuestPtr::<Header>::new(p.addr() - bstr::HEADER);
         let len = field!(header, Header.byte_len).read();
+        touch(GuestSlice::new(p.cast(), len as usize / 2 * 2));
         GuestSlice::new(p, len as usize / 2).iter().try_for_each(|c| push(&mut v, c))?;
     }
     Ok(v)

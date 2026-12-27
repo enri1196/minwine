@@ -52,10 +52,25 @@ pub fn zeroed(n: usize) -> Result<Vector<u8>, u32> {
 
 // ------------------------------------------------------------ texts
 
-/// The program's text at `p`, without its NUL; unaligned texts too. Each unit
-/// is read once, so the program can change it meanwhile without harm.
+/// Read the program's text at `p` up to its NUL, so that a bad one faults here,
+/// before anything is made that nobody would free then: for the second text of
+/// a call before the first is copied. How long it is, at most `max` units.
+pub fn touch_units(p: GuestPtr<u16>, max: usize) -> usize {
+    // Read also when nobody asks how long it is.
+    black_box((0..max).take_while(|&i| p.add(i).read() != 0).count())
+}
+
+/// [`touch_units`] of a whole text, of which NULL is none.
+pub fn touch_text(p: GuestPtr<u16>) -> usize {
+    if p.is_null() { 0 } else { touch_units(p, usize::MAX) }
+}
+
+/// The program's text at `p`, without its NUL; unaligned texts too. The
+/// program can change it meanwhile without harm: what is copied ends where its
+/// NUL is by then.
 pub fn text(p: GuestPtr<u16>) -> Result<Vector<u16>, u32> {
     let mut v = Vec::new_in(HEAP);
+    v.try_reserve_exact(touch_text(p)).map_err(|_| hr::E_OUTOFMEMORY)?;
     let mut at = p;
     loop {
         match at.read() {

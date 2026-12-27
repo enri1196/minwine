@@ -29,7 +29,7 @@ use ole_core::propset::{
 
 use core::cell::RefCell;
 
-use crate::base::{self, HEAP, Kept, Vector, Wide, give, handed, place, push, taken, task_text, text};
+use crate::base::{self, HEAP, Kept, Vector, Wide, give, handed, place, push, taken, task_text, text, touch_text};
 use crate::imports::{self as k, ProcessHeap, RwLock};
 use crate::ptr::{GuestPtr, GuestSlice, Monitor};
 use crate::source::stat_name;
@@ -320,15 +320,22 @@ enum Spec {
     Name(Vector<u16>),
 }
 
-/// The program's `n` PROPSPECs at `p`, each read once.
+/// The program's `n` PROPSPECs at `p`.
 fn specs(n: u32, p: GuestPtr<PropSpec>) -> Result<Vector<Spec>, u32> {
     // Run r1, for `ReadMultiple`; that the other methods and the other lists
     // answer the same is inferred.
     if p.is_null() && n != 0 {
         return Err(hr::E_INVALIDARG);
     }
+    let given = GuestSlice::new(p, n as usize);
+    // Up to one that is refused.
+    for s in given.iter().take_while(|s| s.kind == PRSPEC_PROPID || s.kind == PRSPEC_LPWSTR && s.value != 0) {
+        if s.kind == PRSPEC_LPWSTR {
+            touch_text(GuestPtr::new(nt_types::wide(s.value)));
+        }
+    }
     let mut v = Vector::new_in(HEAP);
-    for s in GuestSlice::new(p, n as usize).iter() {
+    for s in given.iter() {
         push(
             &mut v,
             match s.kind {
@@ -590,8 +597,10 @@ implement! {
             let mut old = Vector::new_in(HEAP);
             let write = || {
                 for w in &mut written {
+                    // Without a number it is passed over.
                     let id = all.ids[w.spec];
-                    if let (Some(what), Value::Element(_, _, name), Some(making)) = (w.element, &mut w.value, &making) {
+                    if id != PID_ILLEGAL
+                        && let (Some(what), Value::Element(_, _, name), Some(making)) = (w.element, &mut w.value, &making) {
                         *name = keep(making, id, what)?;
                     }
                 }
@@ -662,25 +671,20 @@ implement! {
             }
             let (ids, out) = (GuestSlice::new(ids, n as usize), GuestSlice::new(out, n as usize));
             out.fill(GuestPtr::null());
-            let mut some = false;
-            for (i, id) in ids.iter().enumerate() {
-                let name = {
-                    let state = s.state.read();
-                    state.section().name_of(id).map(task_text).transpose()
-                };
-                match name {
-                    Ok(None) => continue,
-                    Ok(Some(name)) => out.set(i, handed(name)),
-                    Err(e) => {
-                        for j in 0..i {
-                            drop(taken(out.get(j)));
-                            out.set(j, GuestPtr::null());
-                        }
-                        return Err(e);
+            let mut wanted = Vector::new_in(HEAP);
+            ids.iter().try_for_each(|id| push(&mut wanted, id))?;
+            // All of one moment, and given when there is nothing left to fail.
+            let mut names = Vector::new_in(HEAP);
+            {
+                let state = s.state.read();
+                for (i, id) in wanted.iter().enumerate() {
+                    if let Some(name) = state.section().name_of(*id) {
+                        push(&mut names, (i, task_text(name)?))?;
                     }
                 }
-                some = true;
             }
+            let some = !names.is_empty();
+            names.into_iter().for_each(|(i, name)| out.set(i, handed(name)));
             if some || n == 0 { OK } else { FALSE }
         }
 
@@ -690,6 +694,7 @@ implement! {
             }
             let mut list = Vector::new_in(HEAP);
             let (ids, from) = (GuestSlice::new(ids, n as usize), GuestSlice::new(from, n as usize));
+            from.iter().for_each(|p| _ = touch_text(p));
             for (id, p) in ids.iter().zip(from.iter()) {
                 if p.is_null() || !is_usable(id) {
                     return Err(hr::STG_E_INVALIDPARAMETER);

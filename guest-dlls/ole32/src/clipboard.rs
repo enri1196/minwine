@@ -365,10 +365,17 @@ pub extern "system" fn OleFlushClipboard() -> u32 {
         let (w, object) = own_source().ok_or(hr::E_FAIL)?;
         let open = Open::by(w)?;
         render_all(w);
-        // The window has nothing behind it any more.
-        set(data_object_format(), window_block(Hwnd::NULL)?)?;
-        drop(object);
-        forget(w);
+        // The object's code ran, and may have set another one.
+        let old = {
+            let mut source = SOURCE.write();
+            let same = source.as_ref().is_some_and(|s| core::ptr::eq(&*s.object, &*object));
+            if same { source.take() } else { None }
+        };
+        if old.is_some() {
+            // The window has nothing behind it any more.
+            set(data_object_format(), window_block(Hwnd::NULL)?)?;
+        }
+        drop((old, object));
         open.close()?;
         OK
     };

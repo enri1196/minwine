@@ -10,7 +10,7 @@ use guest_common::com::Guid;
 use nt_types::abi::{IconInfo, LogFontW, Size};
 use ole_core::picture;
 
-use crate::base::{HEAP, Vector, Wide, copied, push, text, to_bytes};
+use crate::base::{HEAP, Vector, Wide, copied, push, text, to_bytes, touch_text};
 use crate::handle::{HBitmap, HBrush, HDc, HFont, HGdiObj, HIcon, HMetafile, HModule, HPicture, Owned};
 use crate::imports as k;
 use crate::medium::{GMEM_MOVEABLE, Screen, bitmap_info, picture_of};
@@ -228,6 +228,7 @@ pub extern "system" fn OleMetafilePictFromIconAndLabel(
         if icon.is_null() {
             return Err(hr::E_INVALIDARG);
         }
+        touch_text(file);
         let (label, file) = (optional(label)?, optional(file)?);
         icon_picture(icon, label.as_deref().unwrap_or(&[]), file.as_deref().map(|f| (f, index)))
     };

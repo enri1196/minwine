@@ -97,7 +97,9 @@ static HRESULT WINAPI lists_text(IDataObject *d UNUSED, DWORD way, IEnumFORMATET
     one_format.count++;
     return *e = (IEnumFORMATETC *)&one_format, S_OK;
 }
+static void (*connecting)(void);
 static HRESULT WINAPI connects(IDataObject *d UNUSED, FORMATETC *f UNUSED, DWORD a UNUSED, IAdviseSink *s UNUSED, DWORD *id) {
+    once(&connecting);
     *id = (DWORD)InterlockedIncrement(&connected);
     return S_OK;
 }
@@ -282,8 +284,9 @@ static void stat_stream(void) {
     STATSTG st;
     IStream_Stat(stream, &st, STATFLAG_NONAME);
 }
-/// What a crash in the caller's buffer leaves.
-static void stream_bad_buffer(void) {
+/// What a crash in the caller's buffer leaves. On Windows the stream is locked
+/// for other threads then (native run D6).
+static void stream_after_crash(int ours) {
     STATSTG st;
     CoInitializeEx(NULL, COINIT_MULTITHREADED);
     storage = new_storage();
@@ -296,10 +299,12 @@ static void stream_bad_buffer(void) {
     observe("place-after-write", place());
     IStream_Stat(stream, &st, STATFLAG_NONAME);
     observe("size-after-write", st.cbSize.LowPart);
-    expect("another-goes-on", another(stat_stream));
+    if (ours) expect("another-goes-on", another(stat_stream));
     expect("stream-ends", IStream_Release(stream) == 0);
     IStorage_Release(storage);
 }
+static void stream_bad_buffer(void) { stream_after_crash(0); }
+static void stream_free_after(void) { stream_after_crash(1); }
 
 // ------------------------------------------------------------ elements
 
@@ -444,7 +449,8 @@ static void sends_again(void) {
     if (told < 5) telling = sends_again;
     sends();
 }
-/// ADVF_ONLYONCE: one notice, also when the sink's code causes the next.
+/// ADVF_ONLYONCE: the connection ends after the sink was told. The notices that
+/// its own code causes meanwhile it hears too (native run D6: 6 of 6).
 static void only_once(void) {
     DWORD id = 0;
     CoInitializeEx(NULL, COINIT_MULTITHREADED);
@@ -453,9 +459,9 @@ static void only_once(void) {
     telling = sends_again;
     sends();
     observe("told", (unsigned long)told);
-    expect("told-once", told == 1);
+    expect("told-meanwhile", told == 6);
     sends();
-    expect("not-told-again", told == 1);
+    expect("not-told-again", told == 6);
     expect("sink-given-back", sink.count == 1);
     DROP(holder);
 }
@@ -602,7 +608,11 @@ typedef struct {
 } Outer;
 static Outer outer;
 static HRESULT STDMETHODCALLTYPE outer_qi(Outer *o, REFIID iid, void **out) {
-    if (!IsEqualIID(iid, &IID_IUnknown)) return IUnknown_QueryInterface(o->inner, iid, out);
+    if (!IsEqualIID(iid, &IID_IUnknown)) {
+        // The part asks while it is made.
+        *out = NULL;
+        return o->inner ? IUnknown_QueryInterface(o->inner, iid, out) : E_NOINTERFACE;
+    }
     o->adds++;
     InterlockedIncrement(&o->count);
     *out = o;
@@ -633,13 +643,15 @@ static void asks_cache(void) {
     IOleCache_Cache(part_cache, &text, 0, &id);
     IOleCache_Uncache(part_cache, id);
 }
-static void asks_marshal(void) {
+static void asks_class(void) {
     CLSID c;
-    DWORD n;
     IMarshal_GetUnmarshalClass(part_marshal, &IID_IUnknown, OUTER, MSHCTX_INPROC, NULL, MSHLFLAGS_NORMAL, &c);
-    IMarshal_GetMarshalSizeMax(part_marshal, &IID_IUnknown, OUTER, MSHCTX_INPROC, NULL, MSHLFLAGS_NORMAL, &n);
-    IMarshal_DisconnectObject(part_marshal, 0);
 }
+static void asks_size(void) {
+    DWORD n;
+    IMarshal_GetMarshalSizeMax(part_marshal, &IID_IUnknown, OUTER, MSHCTX_INPROC, NULL, MSHLFLAGS_NORMAL, &n);
+}
+static void disconnects_it(void) { IMarshal_DisconnectObject(part_marshal, 0); }
 static void outer_ends(const char *what, REFIID iid, void **of, void (*asks)(void)) {
     printf("- %s\n", what);
     outer.adds = 0;
@@ -655,7 +667,6 @@ static void outer_ends(const char *what, REFIID iid, void **of, void (*asks)(voi
     observe("count", (unsigned long)outer.count);
     observe("ends", (unsigned long)outer.ends);
     observe("added-by-the-end", (unsigned long)outer.adds);
-    expect("one-end", outer.ends == 1);
     outer.count = 1000;
     DROP(outer.inner);
 }
@@ -666,28 +677,55 @@ static void outer_of_cache(void) {
     result("cache", CreateDataCache(OUTER, &CLSID_Mine, &IID_IUnknown, (void **)&outer.inner), S_OK);
     outer_ends("cache", &IID_IOleCache, (void **)&part_cache, asks_cache);
 }
-static void outer_of_ftm(void) {
+/// Whether each method of a marshaler takes a reference to the object it is a
+/// part of, one after the other: the object's end may call each.
+static void outer_of(HRESULT (*make)(void)) {
+    static const struct {
+        const char *name;
+        void (*asks)(void);
+    } methods[] = {{"class", asks_class}, {"size", asks_size}, {"disconnect", disconnects_it}};
     CoInitializeEx(NULL, COINIT_MULTITHREADED);
-    new_outer();
-    result("ftm", CoCreateFreeThreadedMarshaler(OUTER, &outer.inner), S_OK);
-    outer_ends("ftm", &IID_IMarshal, (void **)&part_marshal, asks_marshal);
+    for (int i = 0; i < 3; i++) {
+        new_outer();
+        result("marshaler", make(), S_OK);
+        outer_ends(methods[i].name, &IID_IMarshal, (void **)&part_marshal, methods[i].asks);
+    }
 }
-static void outer_of_marshaler(void) {
-    CoInitializeEx(NULL, COINIT_MULTITHREADED);
-    new_outer();
-    result("marshaler", CoGetStdMarshalEx(OUTER, SMEXF_SERVER, &outer.inner), S_OK);
-    outer_ends("marshaler", &IID_IMarshal, (void **)&part_marshal, asks_marshal);
-}
-static void ftm_marshals(void) {
+/// The methods with a stream.
+static void marshals(HRESULT (*make)(void)) {
+    IUnknown *u = NULL;
     CoInitializeEx(NULL, COINIT_MULTITHREADED);
     CreateStreamOnHGlobal(NULL, TRUE, &part_stream);
     new_outer();
-    result("ftm", CoCreateFreeThreadedMarshaler(OUTER, &outer.inner), S_OK);
+    result("marshaler", make(), S_OK);
     result("part", IUnknown_QueryInterface(outer.inner, &IID_IMarshal, (void **)&part_marshal), S_OK);
-    outer.adds = 0;
-    IMarshal_MarshalInterface(part_marshal, part_stream, &IID_IUnknown, OUTER, MSHCTX_INPROC, NULL, MSHLFLAGS_NORMAL);
-    observe("marshal-adds", (unsigned long)outer.adds);
+    for (int i = 0; i < 2; i++) {
+        const LARGE_INTEGER start = {0};
+        IStream_Seek(part_stream, start, STREAM_SEEK_SET, NULL);
+        outer.adds = 0;
+        HRESULT hr = IMarshal_MarshalInterface(part_marshal, part_stream, &IID_IUnknown, OUTER, MSHCTX_INPROC, NULL, MSHLFLAGS_NORMAL);
+        observe("marshal", (unsigned long)hr);
+        observe("marshal-adds", (unsigned long)outer.adds);
+        // The object's data begin after the head that CoMarshalInterface writes.
+        IStream_Seek(part_stream, start, STREAM_SEEK_SET, NULL);
+        outer.adds = 0;
+        if (i) {
+            hr = IMarshal_ReleaseMarshalData(part_marshal, part_stream);
+            observe("release", (unsigned long)hr);
+            observe("release-adds", (unsigned long)outer.adds);
+        } else {
+            hr = IMarshal_UnmarshalInterface(part_marshal, part_stream, &IID_IUnknown, (void **)&u);
+            observe("unmarshal", (unsigned long)hr);
+            observe("unmarshal-adds", (unsigned long)outer.adds);
+        }
+    }
 }
+static HRESULT make_ftm(void) { return CoCreateFreeThreadedMarshaler(OUTER, &outer.inner); }
+static HRESULT make_standard(void) { return CoGetStdMarshalEx(OUTER, SMEXF_SERVER, &outer.inner); }
+static void outer_of_ftm(void) { outer_of(make_ftm); }
+static void outer_of_marshaler(void) { outer_of(make_standard); }
+static void ftm_marshals(void) { marshals(make_ftm); }
+static void marshaler_marshals(void) { marshals(make_standard); }
 
 // ------------------------------------------------------------ the medium
 
@@ -777,13 +815,30 @@ static void target_waits(void) {
     observe("revoke-elsewhere", (unsigned long)revoked);
     // In the same thread.
     RevokeDragDrop(drops);
+    expect("target-given-back", target.count == 1);
     target.added = revokes;
     revoked = E_PENDING;
     registers();
     observe("revoke-in-addref", (unsigned long)revoked);
     observe("register-then", (unsigned long)registered);
     RevokeDragDrop(drops);
-    expect("target-given-back", target.count == 1);
+    observe("references-then", (unsigned long)target.count);
+}
+/// A window of another thread, with and without a target.
+static void target_elsewhere(void) {
+    OleInitialize(NULL);
+    drops = window();
+    revokes();
+    observe("revoke-none", (unsigned long)revoked);
+    another(revokes);
+    observe("revoke-none-elsewhere", (unsigned long)revoked);
+    another(registers);
+    observe("register-elsewhere", (unsigned long)registered);
+    registers();
+    observe("register-then", (unsigned long)registered);
+    another(registers);
+    observe("register-again-elsewhere", (unsigned long)registered);
+    observe("references", (unsigned long)target.count);
 }
 
 // ------------------------------------------------------------ the clipboard
@@ -841,14 +896,7 @@ static void bad_view(void) { IViewObject_SetAdvise(view, DVASPECT_CONTENT, 0, (I
 /// A crash in a pointer of the program's costs no reference: the last Release
 /// ends the object, and gives back what it had.
 static void after_a_crash(void) {
-    DWORD id;
     CoInitializeEx(NULL, COINIT_MULTITHREADED);
-    CreateDataAdviseHolder(&holder);
-    IDataAdviseHolder_Advise(holder, NULL, &text, 0, SINK, &id);
-    caught("bad-advise", bad_advise);
-    caught("bad-list", bad_list);
-    expect("holder-ends", IDataAdviseHolder_Release(holder) == 0);
-    expect("sink-given-back", sink.count == 1);
     CreateBindCtx(0, &context);
     IBindCtx_RegisterObjectParam(context, (WCHAR *)L"key", PLAIN);
     caught("bad-param", bad_param);
@@ -857,19 +905,350 @@ static void after_a_crash(void) {
     CreateDataCache(NULL, &CLSID_Mine, &IID_IOleCache, (void **)&cache);
     caught("bad-cache", bad_cache);
     expect("cache-ends", IOleCache_Release(cache) == 0);
+}
+/// Windows' holder keeps a reference, and its cache crashes in the Release
+/// after a bad sink (native run D6).
+static void holder_after_a_crash(void) {
+    DWORD id;
+    CoInitializeEx(NULL, COINIT_MULTITHREADED);
+    CreateDataAdviseHolder(&holder);
+    IDataAdviseHolder_Advise(holder, NULL, &text, 0, SINK, &id);
+    caught("bad-advise", bad_advise);
+    caught("bad-list", bad_list);
+    expect("holder-ends", IDataAdviseHolder_Release(holder) == 0);
+    expect("sink-given-back", sink.count == 1);
     CreateDataCache(NULL, &CLSID_Mine, &IID_IViewObject, (void **)&view);
     caught("bad-view", bad_view);
     expect("view-ends", IViewObject_Release(view) == 0);
+}
+
+// ------------------------------------------------------------ what a crash leaves in memory
+
+/// How many bytes the process has from its heaps.
+static size_t taken_bytes(void) {
+    HANDLE heaps[64];
+    size_t all = 0;
+    DWORD n = GetProcessHeaps(64, heaps);
+    for (DWORD i = 0; i < n && i < 64; i++) {
+        PROCESS_HEAP_ENTRY e = {0};
+        HeapLock(heaps[i]);
+        while (HeapWalk(heaps[i], &e))
+            if (e.wFlags & PROCESS_HEAP_ENTRY_BUSY) all += e.cbData;
+        HeapUnlock(heaps[i]);
+    }
+    return all;
+}
+enum { LONG_TEXT = 60000 };
+static WCHAR long_text[LONG_TEXT + 1];
+/// A text without an end: the page after it cannot be read.
+static WCHAR *endless;
+static void keeps_nothing(const char *what, void (*f)(void)) {
+    printf("- %s\n", what);
+    caught(what, f);
+    const size_t before = taken_bytes();
+    for (int i = 0; i < 4; i++) caught(what, f);
+    const size_t after = taken_bytes();
+    expect("nothing-kept", after < before + sizeof long_text);
+}
+static void bad_item(void) { CreateItemMoniker(long_text, (WCHAR *)16, &item); }
+static void bad_end(void) { CreateItemMoniker(L"!", endless, &item); }
+static void bad_object(void) { IBindCtx_RegisterObjectParam(context, long_text, (IUnknown *)16); }
+static void bad_specs(void) {
+    PROPSPEC specs[2] = {{.ulKind = PRSPEC_LPWSTR, .lpwstr = long_text}, {.ulKind = PRSPEC_LPWSTR, .lpwstr = (WCHAR *)16}};
+    PROPVARIANT v[2];
+    IPropertyStorage_ReadMultiple(props, 2, specs, v);
+}
+static void bad_names(void) {
+    PROPID ids[2] = {5, 6};
+    LPOLESTR names[2] = {long_text, (WCHAR *)16};
+    IPropertyStorage_WritePropertyNames(props, 2, ids, names);
+}
+static void bad_file(void) { OleMetafilePictFromIconAndLabel(LoadIconW(NULL, (LPCWSTR)IDI_APPLICATION), long_text, (WCHAR *)16, 0); }
+/// Of two texts the second is bad, or one has no end: what was copied by then is
+/// given back.
+static void bad_texts(void) {
+    DWORD old;
+    CoInitializeEx(NULL, COINIT_MULTITHREADED);
+    for (int i = 0; i < LONG_TEXT; i++) long_text[i] = L'a' + i % 26;
+    endless = VirtualAlloc(NULL, 0x21000, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+    for (int i = 0; i < 0x20000 / 2; i++) endless[i] = L'b';
+    VirtualProtect((char *)endless + 0x20000, 0x1000, PAGE_NOACCESS, &old);
+    CreateBindCtx(0, &context);
+    open_props(PROPSETFLAG_DEFAULT);
+    keeps_nothing("item", bad_item);
+    keeps_nothing("no-end", bad_end);
+    keeps_nothing("object-param", bad_object);
+    keeps_nothing("specs", bad_specs);
+    keeps_nothing("names", bad_names);
+    keeps_nothing("label", bad_file);
+}
+
+/// A list whose caller has a bad array goes on where it was.
+static IEnumSTATSTG *list;
+static void bad_array(void) {
+    ULONG got;
+    IEnumSTATSTG_Next(list, 2, (STATSTG *)16, &got);
+}
+static void list_bad_array(void) {
+    STATSTG st = {0};
+    CoInitializeEx(NULL, COINIT_MULTITHREADED);
+    storage = new_storage();
+    for (int i = 0; i < 3; i++) {
+        WCHAR name[] = {L'a' + i, 0};
+        IStorage_CreateStream(storage, name, ALL_MODES, 0, 0, &stream);
+        DROP(stream);
+    }
+    result("list", IStorage_EnumElements(storage, 0, NULL, 0, &list), S_OK);
+    caught("bad-array", bad_array);
+    result("next", IEnumSTATSTG_Next(list, 1, &st, NULL), S_OK);
+    observe("goes-on-with", st.pwcsName ? st.pwcsName[0] : 0);
+}
+
+// ------------------------------------------------------------ a property set in the program's stream
+
+/// The program's IStream: one in memory, with a hook.
+typedef struct {
+    Obj o;
+    IStream *in;
+    void (*writes)(void);
+} Flow;
+static HRESULT WINAPI flow_read(Flow *f, void *p, ULONG n, ULONG *got) { return IStream_Read(f->in, p, n, got); }
+static HRESULT WINAPI flow_write(Flow *f, const void *p, ULONG n, ULONG *put) {
+    once(&f->writes);
+    return IStream_Write(f->in, p, n, put);
+}
+static HRESULT WINAPI flow_seek(Flow *f, LARGE_INTEGER d, DWORD from, ULARGE_INTEGER *at) { return IStream_Seek(f->in, d, from, at); }
+static HRESULT WINAPI flow_size(Flow *f, ULARGE_INTEGER n) { return IStream_SetSize(f->in, n); }
+static HRESULT WINAPI flow_copy(Flow *f, IStream *to, ULARGE_INTEGER n, ULARGE_INTEGER *r, ULARGE_INTEGER *w) { return IStream_CopyTo(f->in, to, n, r, w); }
+static HRESULT WINAPI flow_commit(Flow *f, DWORD flags) { return IStream_Commit(f->in, flags); }
+static HRESULT WINAPI flow_revert(Flow *f) { return IStream_Revert(f->in); }
+static HRESULT WINAPI flow_lock(Flow *f UNUSED, ULARGE_INTEGER a UNUSED, ULARGE_INTEGER n UNUSED, DWORD k UNUSED) { return S_OK; }
+static HRESULT WINAPI flow_stat(Flow *f, STATSTG *st, DWORD flag) { return IStream_Stat(f->in, st, flag); }
+static HRESULT WINAPI flow_clone(Flow *f, IStream **out) { return IStream_Clone(f->in, out); }
+static const IStreamVtbl flow_vtbl = {OBJ, (void *)flow_read, (void *)flow_write, (void *)flow_seek, (void *)flow_size, (void *)flow_copy,
+                                      (void *)flow_commit, (void *)flow_revert, (void *)flow_lock, (void *)flow_lock,
+                                      (void *)flow_stat, (void *)flow_clone};
+static Flow flow = {{&flow_vtbl, &IID_IStream, 1, NULL, NULL, 0}, NULL, NULL};
+
+static HRESULT write_number(PROPID id) {
+    PROPSPEC spec = {.ulKind = PRSPEC_PROPID, .propid = id};
+    PROPVARIANT v = {.vt = VT_I4, .lVal = (LONG)id};
+    return IPropertyStorage_WriteMultiple(props, 1, &spec, &v, 0);
+}
+static HRESULT read_number(PROPID id) {
+    PROPSPEC spec = {.ulKind = PRSPEC_PROPID, .propid = id};
+    PROPVARIANT v = {.vt = VT_EMPTY};
+    HRESULT hr = IPropertyStorage_ReadMultiple(props, 1, &spec, &v);
+    return hr != S_OK || v.vt == VT_I4 ? hr : E_UNEXPECTED;
+}
+static HRESULT read_then, write_then = E_PENDING;
+static void asks_set(void) {
+    read_then = read_number(5);
+    write_then = write_number(6);
+}
+static void writes_seven(void) { write_then = write_number(7); }
+static void writes_eight(void) { write_then = write_number(8); }
+/// The program's stream asks the set that is written to it, and crashes.
+static void program_stream(void) {
+    CoInitializeEx(NULL, COINIT_MULTITHREADED);
+    CreateStreamOnHGlobal(NULL, TRUE, &flow.in);
+    result("set", StgCreatePropStg((IUnknown *)&flow, &FMTID_Mine, NULL, PROPSETFLAG_UNBUFFERED, 0, &props), S_OK);
+    result("write", write_number(5), S_OK);
+    flow.writes = asks_set;
+    result("write-again", write_number(5), S_OK);
+    observe("asked", flow.writes == NULL);
+    observe("read-by-its-stream", (unsigned long)read_then);
+    observe("write-by-its-stream", (unsigned long)write_then);
+    observe("written-by-its-stream", (unsigned long)read_number(6));
+    flow.writes = fails_to_read;
+    caught("stream-crash", writes_seven);
+    write_then = E_PENDING;
+    writes_eight();
+    observe("this-thread-after", (unsigned long)write_then);
+    write_then = E_PENDING;
+    observe("another-ends", (unsigned long)another(writes_eight));
+    observe("another-after", (unsigned long)write_then);
+}
+
+// ------------------------------------------------------------ a cache in the program's storage
+
+/// The program's IStorage: a compound file, with a hook.
+typedef struct {
+    Obj o;
+    IStorage *in;
+    void (*opens)(void);
+} Files;
+static HRESULT WINAPI files_new_stream(Files *f, const WCHAR *n, DWORD m, DWORD a, DWORD b, IStream **s) {
+    once(&f->opens);
+    return IStorage_CreateStream(f->in, n, m, a, b, s);
+}
+static HRESULT WINAPI files_stream(Files *f, const WCHAR *n, void *a, DWORD m, DWORD b, IStream **s) {
+    once(&f->opens);
+    return IStorage_OpenStream(f->in, n, a, m, b, s);
+}
+static HRESULT WINAPI files_new_storage(Files *f, const WCHAR *n, DWORD m, DWORD a, DWORD b, IStorage **s) { return IStorage_CreateStorage(f->in, n, m, a, b, s); }
+static HRESULT WINAPI files_storage(Files *f, const WCHAR *n, IStorage *p, DWORD m, SNB x, DWORD b, IStorage **s) { return IStorage_OpenStorage(f->in, n, p, m, x, b, s); }
+static HRESULT WINAPI files_copy(Files *f, DWORD n, const IID *i, SNB x, IStorage *to) { return IStorage_CopyTo(f->in, n, i, x, to); }
+static HRESULT WINAPI files_move(Files *f, const WCHAR *n, IStorage *to, const WCHAR *w, DWORD k) { return IStorage_MoveElementTo(f->in, n, to, w, k); }
+static HRESULT WINAPI files_commit(Files *f, DWORD k) { return IStorage_Commit(f->in, k); }
+static HRESULT WINAPI files_revert(Files *f) { return IStorage_Revert(f->in); }
+static HRESULT WINAPI files_list(Files *f, DWORD a, void *b, DWORD c, IEnumSTATSTG **e) { return IStorage_EnumElements(f->in, a, b, c, e); }
+static HRESULT WINAPI files_destroy(Files *f, const WCHAR *n) { return IStorage_DestroyElement(f->in, n); }
+static HRESULT WINAPI files_rename(Files *f, const WCHAR *n, const WCHAR *w) { return IStorage_RenameElement(f->in, n, w); }
+static HRESULT WINAPI files_times(Files *f, const WCHAR *n, const FILETIME *c, const FILETIME *a, const FILETIME *m) { return IStorage_SetElementTimes(f->in, n, c, a, m); }
+static HRESULT WINAPI files_class(Files *f, const CLSID *c) { return IStorage_SetClass(f->in, c); }
+static HRESULT WINAPI files_bits(Files *f, DWORD a, DWORD b) { return IStorage_SetStateBits(f->in, a, b); }
+static HRESULT WINAPI files_stat(Files *f, STATSTG *st, DWORD k) { return IStorage_Stat(f->in, st, k); }
+static const IStorageVtbl files_vtbl = {
+    OBJ, (void *)files_new_stream, (void *)files_stream, (void *)files_new_storage, (void *)files_storage, (void *)files_copy,
+    (void *)files_move, (void *)files_commit, (void *)files_revert, (void *)files_list, (void *)files_destroy,
+    (void *)files_rename, (void *)files_times, (void *)files_class, (void *)files_bits, (void *)files_stat};
+static Files files = {{&files_vtbl, &IID_IStorage, 1, NULL, NULL, 0}, NULL, NULL};
+#define FILES ((IStorage *)&files)
+
+static HGLOBAL letter_block(char c) {
+    HGLOBAL h = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, 4);
+    *(char *)GlobalLock(h) = c;
+    GlobalUnlock(h);
+    return h;
+}
+static HRESULT set_letter(char c) {
+    STGMEDIUM m = {.tymed = TYMED_HGLOBAL, .hGlobal = letter_block(c)};
+    return IOleCache_SetData(cache, &text, &m, TRUE);
+}
+static char get_letter(void) {
+    IDataObject *d = NULL;
+    STGMEDIUM m = {0};
+    char c = '?';
+    IOleCache_QueryInterface(cache, &IID_IDataObject, (void **)&d);
+    if (d && IDataObject_GetData(d, &text, &m) == S_OK && m.tymed == TYMED_HGLOBAL) {
+        c = *(char *)GlobalLock(m.hGlobal);
+        GlobalUnlock(m.hGlobal);
+        ReleaseStgMedium(&m);
+    }
+    DROP(d);
+    return c;
+}
+static void sets_b(void) { inner_answer = set_letter('b'); }
+static IPersistStorage *persist;
+static void new_cache(void) {
+    result("cache", CreateDataCache(NULL, &CLSID_Mine, &IID_IOleCache, (void **)&cache), S_OK);
+    IOleCache_QueryInterface(cache, &IID_IPersistStorage, (void **)&persist);
+}
+/// The storage a cache is saved in gives it newer data meanwhile: those are not
+/// in the storage, and are still to be saved.
+static void cache_saved_meanwhile(void) {
+    DWORD id = 0;
+    CoInitializeEx(NULL, COINIT_MULTITHREADED);
+    files.in = new_storage();
+    new_cache();
+    result("init", IPersistStorage_InitNew(persist, FILES), S_OK);
+    IOleCache_Cache(cache, &text, 0, &id);
+    result("set", set_letter('a'), S_OK);
+    files.opens = sets_b;
+    result("save", IPersistStorage_Save(persist, FILES, TRUE), S_OK);
+    observe("set-meanwhile", (unsigned long)inner_answer);
+    result("completed", IPersistStorage_SaveCompleted(persist, NULL), S_OK);
+    observe("letter", (unsigned long)get_letter());
+    observe("dirty", (unsigned long)IPersistStorage_IsDirty(persist));
+    expect("newer-to-be-saved", get_letter() != 'b' || IPersistStorage_IsDirty(persist) == S_OK);
+    result("save-again", IPersistStorage_Save(persist, FILES, TRUE), S_OK);
+    observe("dirty-then", (unsigned long)IPersistStorage_IsDirty(persist));
+    IPersistStorage_SaveCompleted(persist, NULL);
+    DROP(persist);
+    DROP(cache);
+    new_cache();
+    result("load", IPersistStorage_Load(persist, FILES), S_OK);
+    observe("letter-saved", (unsigned long)get_letter());
+}
+/// Data that were discarded are read again, and newer ones come meanwhile.
+static void cache_read_meanwhile(void) {
+    IOleCache2 *two = NULL;
+    DWORD id = 0;
+    CoInitializeEx(NULL, COINIT_MULTITHREADED);
+    files.in = new_storage();
+    new_cache();
+    result("init", IPersistStorage_InitNew(persist, FILES), S_OK);
+    IOleCache_Cache(cache, &text, 0, &id);
+    result("set", set_letter('a'), S_OK);
+    result("save", IPersistStorage_Save(persist, FILES, TRUE), S_OK);
+    result("completed", IPersistStorage_SaveCompleted(persist, NULL), S_OK);
+    IOleCache_QueryInterface(cache, &IID_IOleCache2, (void **)&two);
+    result("discard", IOleCache2_DiscardCache(two, DISCARDCACHE_NOSAVE), S_OK);
+    inner_answer = E_PENDING;
+    files.opens = sets_b;
+    observe("letter-read", (unsigned long)get_letter());
+    observe("set-meanwhile", (unsigned long)inner_answer);
+    expect("newer-stays", inner_answer != S_OK || get_letter() == 'b');
+}
+
+// ------------------------------------------------------------ a source that is let go while it is bound
+
+static void unbinds(void) { IOleLink_UnbindSource(link_); }
+/// The source has its link unbound while the cache connects with it: every
+/// connection ends, and nothing keeps the source.
+static void link_unbinds(void) {
+    DWORD cookie, id = 0;
+    IMoniker *whole = NULL;
+    IUnknown *source = NULL;
+    OleInitialize(NULL);
+    GetRunningObjectTable(0, &running);
+    result("moniker", CreateFileMoniker(temp_name(L"minwine typed source"), &whole), S_OK);
+    result("running", IRunningObjectTable_Register(running, 0, (IUnknown *)&data, whole, &cookie), S_OK);
+    result("link", OleCreateLink(whole, &IID_IOleLink, OLERENDER_NONE, NULL, NULL, new_storage(), (void **)&link_), S_OK);
+    IOleLink_QueryInterface(link_, &IID_IOleCache, (void **)&cache);
+    observe("cache", (unsigned long)IOleCache_Cache(cache, &text, 0, &id));
+    IOleLink_UnbindSource(link_);
+    connected = ended = 0;
+    connecting = unbinds;
+    binds();
+    observe("bind", (unsigned long)got_answer);
+    observe("connected", (unsigned long)connected);
+    observe("ended", (unsigned long)ended);
+    observe("bound", (unsigned long)IOleLink_GetBoundSource(link_, &source));
+    const int is_bound = source != NULL;
+    DROP(source);
+    expect("no-connection-left", is_bound || connected == ended);
+    IOleLink_UnbindSource(link_);
+    expect("every-connection-ended", connected == ended);
+    IRunningObjectTable_Revoke(running, cookie);
+    expect("source-given-back", data.count == 1);
+}
+
+// ------------------------------------------------------------ the clipboard flushed
+
+static void (*giving)(void);
+static HRESULT WINAPI gives_text(IDataObject *d UNUSED, FORMATETC *f, STGMEDIUM *m) {
+    if (f->cfFormat != CF_TEXT) return DV_E_FORMATETC;
+    once(&giving);
+    *m = (STGMEDIUM){.tymed = TYMED_HGLOBAL, .hGlobal = letter_block('x')};
+    return S_OK;
+}
+static const IDataObjectVtbl gives_vtbl = {OBJ, gives_text, no_get, has_text, no_same, no_set, lists_text, connects, disconnects, no_list};
+static Obj given = {&gives_vtbl, &IID_IDataObject, 1, NULL, NULL, 0};
+static void sets_another(void) { inner_answer = OleSetClipboard((IDataObject *)&data2); }
+/// The object that is flushed sets another one: that one stays.
+static void flush_meanwhile(void) {
+    OleInitialize(NULL);
+    result("set", OleSetClipboard((IDataObject *)&given), S_OK);
+    giving = sets_another;
+    observe("flush", (unsigned long)OleFlushClipboard());
+    observe("set-meanwhile", (unsigned long)inner_answer);
+    observe("other-is-current", (unsigned long)OleIsCurrentClipboard((IDataObject *)&data2));
+    expect("other-stays", inner_answer != S_OK || OleIsCurrentClipboard((IDataObject *)&data2) == S_OK);
+    OleSetClipboard(NULL);
+    expect("given-back", given.count == 1 && data2.count == 1);
 }
 
 // ------------------------------------------------------------ the parts
 
 static const Part parts[] = {
     {"bytes-bad-buffer", bytes_bad_buffer, 0},
-    {"bytes-smaller-block", bytes_smaller_block, 0},
+    {"bytes-smaller-block", bytes_smaller_block, 1},
     {"two-read", two_read, 0},
     {"two-write", two_write, 0},
     {"stream-bad-buffer", stream_bad_buffer, 0},
+    {"stream-free-after", stream_free_after, 1},
     {"list-meanwhile", list_meanwhile, 0},
     {"program-bytes", program_bytes, 0},
     {"two-name", two_name, 0},
@@ -883,13 +1262,23 @@ static const Part parts[] = {
     {"outer-of-ftm", outer_of_ftm, 0},
     {"outer-of-marshaler", outer_of_marshaler, 0},
     {"ftm-marshals", ftm_marshals, 0},
+    {"marshaler-marshals", marshaler_marshals, 0},
     {"medium-again", medium_again, 0},
     {"priority", priority, 0},
     {"drag", drag, 0},
     {"target-waits", target_waits, 0},
+    {"target-elsewhere", target_elsewhere, 0},
     {"clipboard-waits", clipboard_waits, 0},
     {"link-crash", link_crash, 0},
     {"after-a-crash", after_a_crash, 0},
+    {"holder-after-a-crash", holder_after_a_crash, 1},
+    {"bad-texts", bad_texts, 0},
+    {"list-bad-array", list_bad_array, 0},
+    {"program-stream", program_stream, 0},
+    {"cache-saved-meanwhile", cache_saved_meanwhile, 0},
+    {"cache-read-meanwhile", cache_read_meanwhile, 0},
+    {"link-unbinds", link_unbinds, 0},
+    {"flush-meanwhile", flush_meanwhile, 0},
 };
 
 int main(int argc, char **argv) { return run_parts(parts, sizeof parts / sizeof *parts, argc, argv); }

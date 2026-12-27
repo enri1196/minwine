@@ -25,7 +25,7 @@ use ole_core::doc::{self, Doc, ROOT, Stat};
 use ole_core::names::Name;
 
 use crate::base::{
-    self, HEAP, Vector, Wide, file_time, give, handed, parts, place, probe, push, task_text, text, touch,
+    self, HEAP, Vector, Wide, file_time, give, handed, parts, place, probe, push, task_text, text, touch, touch_units,
 };
 use crate::imports::ProcessHeap;
 use crate::propset;
@@ -400,14 +400,24 @@ fn new_storage(el: Shared<Element>) -> Result<Shared<Storage>, u32> {
     create(Storage { el }).map_err(|_| hr::STG_E_INSUFFICIENTMEMORY)
 }
 
+/// One unit more than a name has is enough to refuse it.
+const LONG_NAME: usize = ole_core::names::MAX_NAME + 1;
+
+/// A bad name faults here (`base::touch_units`).
+fn touch_name(p: GuestPtr<u16>) {
+    if !p.is_null() {
+        touch_units(p, LONG_NAME);
+    }
+}
+
 /// The element's name at `p`: NULL is `STG_E_INVALIDNAME`.
 fn name_at(p: GuestPtr<u16>) -> Result<Vector<u16>, u32> {
     if p.is_null() {
         return Err(hr::STG_E_INVALIDNAME);
     }
-    // One unit more than a name has is enough to refuse it.
+    touch_name(p);
     let mut v = Vector::new_in(HEAP);
-    for c in GuestSlice::new(p, ole_core::names::MAX_NAME + 1).iter().take_while(|&c| c != 0) {
+    for c in GuestSlice::new(p, LONG_NAME).iter().take_while(|&c| c != 0) {
         push(&mut v, c)?;
     }
     Ok(v)
@@ -425,16 +435,19 @@ fn cleared<I>(out: GuestPtr<GuestPtr<I>>) -> Result<(), u32> {
 /// An `SNB`: pointers to names, with a NULL at the end.
 type NameList = GuestPtr<GuestPtr<u16>>;
 
+/// The names in the list, up to its NULL.
+fn listed(names: NameList) -> impl Iterator<Item = GuestPtr<u16>> {
+    let there = if names.is_null() { 0 } else { usize::MAX };
+    (0..there).map(move |i| names.add(i).read()).take_while(|p| !p.is_null())
+}
+
 fn excluded(names: NameList) -> Result<Vector<Name>, u32> {
+    listed(names).for_each(touch_name);
     let mut v = Vector::new_in(HEAP);
-    if !names.is_null() {
-        let mut at = names;
-        while let Some(name) = Some(at.read()).filter(|p| !p.is_null()) {
-            // What is no name excludes nothing.
-            if let Some(n) = Name::raw(&name_at(name)?) {
-                push(&mut v, n)?;
-            }
-            at = at.add(1);
+    for name in listed(names) {
+        // What is no name excludes nothing.
+        if let Some(n) = Name::raw(&name_at(name)?) {
+            push(&mut v, n)?;
         }
     }
     Ok(v)
@@ -553,6 +566,7 @@ implement! {
                 return Err(hr::STG_E_INVALIDFLAG);
             }
             s.full()?;
+            touch_name(new_name);
             let (from, new) = (name_at(name)?, name_at(new_name)?);
             let (old, new) = (Name::new(&from)?, Name::new(&new)?);
             let s = s.shared();
@@ -610,6 +624,7 @@ implement! {
         }
         fn rename_element(s: Uncounted, name: GuestPtr<u16>, new_name: GuestPtr<u16>) {
             s.full()?;
+            touch_name(new_name);
             let (old, new) = (name_at(name)?, name_at(new_name)?);
             s.shared().el.with(|d, i| d.rename(i, &old, &new, base::now()))?;
             OK
@@ -976,6 +991,7 @@ pub extern "system" fn StgOpenStorage(
             return Err(hr::STG_E_INVALIDPARAMETER);
         }
         doc::check_root(mode, false)?;
+        listed(exclude).for_each(touch_name);
         let path = if !priority.is_null() {
             // The new storage takes the place of the old one, which is
             // released once its file's name is known (Learn's own example),
