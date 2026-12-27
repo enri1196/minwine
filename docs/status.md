@@ -2799,3 +2799,7 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   windows, never the host's input.
 - ole32, user32 (lists, layered windows, broadcasts, DDE, hooks, WinEvents, desktops, pointers) and
   uxtheme answer as native run r2 shows (D1419), which also names what stays unconfirmed.
+- C++ exceptions (vcruntime140, vcruntime140_1, ucrtbase, msvcrt; D1460): an object that is thrown again and
+  handled inside its own catch block lives until the outer handler ends, and is destroyed once;
+  `__uncaught_exceptions` is right after a structured exception leaves a destructor; vcruntime140 can be
+  unloaded while threads that used it live.
