@@ -64,8 +64,12 @@ fn clean_up(st: State, cleanup: Cleanup) {
 
 /// Clean up and end the process. No other thread gets the tables again.
 fn end_in(st: State, code: i32, cleanup: Cleanup) -> ! {
-    let _tables = startup::hold_tables();
-    clean_up(st, cleanup);
+    {
+        let _tables = startup::hold_tables();
+        clean_up(st, cleanup);
+    }
+    // Not with the lock: this takes the loader's, and a thread that unloads a DLL has
+    // that one when it runs the DLL's table.
     ExitProcess(code as u32)
 }
 

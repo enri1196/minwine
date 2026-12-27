@@ -308,11 +308,10 @@ impl Page {
         c <= 0xffff && self.lead((c >> 8) as u8) && self.trail(c as u8)
     }
 
-    /// A character of the page: a single byte that is no lead byte, or a
-    /// legal double-byte character (`_mbsnbset`'s "valid multibyte
-    /// character").
+    /// What `_mbsnbset` fills with (its "valid multibyte character"): any byte, a lead
+    /// byte too (native run C15), or a legal double-byte character.
     pub fn valid(self, c: u32) -> bool {
-        if c <= 0xff { !self.lead(c as u8) } else { self.legal(c) }
+        c <= 0xff || self.legal(c)
     }
 }
 
@@ -761,7 +760,7 @@ mod tests {
         }
         assert!(p.legal(0x8140) && p.legal(0xfcfc) && p.legal(0xe07e));
         assert!(!p.legal(0x817f) && !p.legal(0x8130) && !p.legal(0xa040) && !p.legal(0x41) && !p.legal(0x18140));
-        assert!(p.valid(0x41) && !p.valid(0x81) && p.valid(0x82a0) && !p.valid(0x827f));
+        assert!(p.valid(0x41) && p.valid(0x81) && p.valid(0x82a0) && !p.valid(0x827f));
         let none = Page(0);
         assert_eq!((0..=255u8).map(|b| none.bits(b)).max(), Some(0));
         assert!(none.valid(0x81) && !none.valid(0x8140));

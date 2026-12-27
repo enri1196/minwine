@@ -508,9 +508,9 @@ twin! {
 
 twin! {
     /// `errno_t _strerror_s(char *buffer, size_t sizeInBytes, const char
-    /// *strErrMsg)` (D894): `_strerror`'s text in the caller's buffer, with
-    /// `strerror_s`'s checks; the state's `errno`.
-    _strerror_s, _o__strerror_s => strerror_prefixed_s_in(buffer: GuestPtr<u8>, size: usize, prefix: GuestPtr<u8>) -> i32
+    /// *strErrMsg)` (D894): `_strerror`'s text without its newline in the
+    /// caller's buffer, with `strerror_s`'s checks; the state's `errno`.
+    _strerror_s, _o__strerror_s => error_prefixed_s_in(buffer: GuestPtr<u8>, size: usize, prefix: GuestPtr<u8>) -> i32
 }
 
 twin! {
@@ -530,7 +530,7 @@ twin! {
 /// *strErrMsg)` (D1271): `_strerror_s` in UTF-16 units.
 #[unsafe(no_mangle)]
 pub extern "C" fn __wcserror_s(buffer: GuestPtr<u16>, size: usize, prefix: GuestPtr<u16>) -> i32 {
-    wcserror_prefixed_s_in(State::App, buffer, size, prefix)
+    error_prefixed_s_in(State::App, buffer, size, prefix)
 }
 
 twin! {

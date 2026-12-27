@@ -134,6 +134,17 @@ fn windows_names() {
     }
     assert_eq!(rows, 21);
     assert!(State(0).windows_name(1, &kept).is_none());
+    // Native run C15: an underscore, and a second name of the same locale.
+    let known = |state: State| match state.windows_name(2, &kept) {
+        Some(WindowsName::Known(text)) => String::from_utf16_lossy(text),
+        Some(WindowsName::Kept(text)) => text.iter().map(|c| c.load(Ordering::Relaxed) as u8 as char).collect(),
+        None => String::new(),
+    };
+    let set = |state: State, name: &[u8]| state.set_ucrt(0, name, &kept).unwrap();
+    assert_eq!(known(set(State(0), b"EN_us.UTF-8")), "EN-us\0");
+    assert_eq!(known(set(State(0), b"en_us")), "en_us\0");
+    assert_eq!(known(set(set(State(0), b".UTF-8"), b"american.utf8")), "en-US\0");
+    assert_eq!(known(set(State(0), b"american.utf8")), "en\0");
     // The two names of the user's locale are one for `setlocale`.
     let both = State(0).set_ucrt(0, b"", &kept).unwrap().set_ucrt(5, b"english", &kept).unwrap();
     assert!(both.has_one_name());

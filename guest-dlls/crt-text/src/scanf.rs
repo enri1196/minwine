@@ -3,6 +3,7 @@
 
 use core::cell::Cell;
 
+use crt::locale::Locale;
 use crt::scanf::{self, Config, EOF, Scan};
 use guest_common::ptr::{self, GuestPtr, GuestSlice, VaList};
 
@@ -35,8 +36,12 @@ pub fn store(addr: u64, value: u64, size: usize) {
     }
 }
 
-/// [`mb_to_wide`] in CRT state `st`'s locale (D890).
-pub fn mb_to_wide_in(st: impl Crt, bytes: &[u8]) -> Option<(u16, usize)> {
+/// [`mb_to_wide`] in CRT state `st`'s locale (D890). In "C" ucrtbase's scanner widens a
+/// byte as a signed `char`, unlike `mbtowc` (native run C15).
+pub fn mb_to_wide_in<S: Crt>(st: S, bytes: &[u8]) -> Option<(u16, usize)> {
+    if !S::LEGACY_TEXT && locale::state_in(st).get(2) == Locale::C {
+        return bytes.first().map(|&b| (b as i8 as u16, 1));
+    }
     // A character outside the BMP is not one `wchar_t`.
     match locale::mb_to_wide_in(st, bytes)? {
         (u, 1, used) => Some((u[0], used)),

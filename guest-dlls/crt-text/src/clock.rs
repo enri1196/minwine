@@ -553,8 +553,7 @@ pub fn localtime_s_in<T: Time>(st: impl Runtime, dst: GuestPtr<Tm>, src: GuestPt
 /// `mktime` and `_mkgmtime`: the time, with the caller's `tm` normalized;
 /// -1 with `EINVAL` when it is not one of `times`, in `st` (D154). Of the `tm` only the
 /// month is then brought into its range (native run C13), and not even that for a year
-/// far from `times` (native run C14; that it may be the one before or after them is
-/// inferred).
+/// far from `times` (native runs C14 and C15).
 fn make(
     st: impl Runtime,
     tm: GuestPtr<Tm>,
@@ -571,7 +570,7 @@ fn make(
             t
         }
         None => {
-            let last = if *times.end() > i32::MAX.into() { 1101 } else { 139 };
+            let last = if *times.end() > i32::MAX.into() { 1102 } else { 139 };
             if !(0..12).contains(&given.mon) && (69..=last).contains(&given.year) {
                 field!(tm, Tm.mon).write(given.mon.rem_euclid(12));
             }

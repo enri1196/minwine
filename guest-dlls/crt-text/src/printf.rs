@@ -63,8 +63,9 @@ impl<S: Crt> Env for GuestEnv<S> {
     fn wide_to_mb(&self, c: u32) -> Option<([u8; 4], usize)> {
         locale::wide_to_mb_in(self.st, c)
     }
-    fn left_out(&mut self) {
+    fn left_out(&self) -> bool {
         errno::set_in(self.st, EILSEQ);
+        true
     }
 }
 

@@ -136,10 +136,14 @@ impl State {
     pub fn set(self, category: i32, locale: Locale) -> Self {
         self.with(category, locale.code())
     }
-    /// `code` in `category`; 0, `LC_ALL`, is all five.
+    /// `code` in `category`; 0, `LC_ALL`, is all five. One that `setlocale` calls the
+    /// same as the category's leaves that one, Windows' name included (native run C15).
     fn with(self, category: i32, code: Code) -> Self {
         if category == 0 {
             return (1..=5).fold(self, |state, category| state.with(category, code));
+        }
+        if code.long() == self.code(category).long() {
+            return self;
         }
         let shift = Code::BITS * (category - 1);
         Self(self.0 & !(Code::MASK << shift) | code.0 << shift)

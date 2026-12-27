@@ -67,9 +67,12 @@ pub trait Env {
     fn mb_to_wide(&self, bytes: &[u8]) -> Option<([u16; 2], usize, usize)>;
     /// Code point `c` in the locale's code page, or `None`.
     fn wide_to_mb(&self, c: u32) -> Option<([u8; 4], usize)>;
-    /// A character was left out because the code page has none for it:
-    /// msvcrt.dll's `%lc` sets `EILSEQ` and goes on ([`Config::msvcrt`]).
-    fn left_out(&mut self) {}
+    /// The code page has none for the character of a `%lc`: whether it is only left
+    /// out, as in the C runtimes, which set `EILSEQ` and go on (native runs r1 and
+    /// C15), or [`Error::Encoding`].
+    fn left_out(&self) -> bool {
+        false
+    }
     /// Make slot `slot` (from 0) of the `va_list` the next [`Env::arg`]
     /// (the positional `_p` functions, D182).
     fn seek(&mut self, _slot: usize) {}
@@ -93,8 +96,7 @@ pub struct Config {
     /// among them, so `hh` is `h` and `%F` converts nothing; at most
     /// [`float::OLD_DIGITS`] significant digits; six digits for `%a`, which
     /// `%.0a` cuts instead of rounding; and `0X` for `%#p`. A wide string is
-    /// written up to a character the code page lacks, and such a `%lc` gives
-    /// nothing (native run r1, 51923981536).
+    /// written up to a character the code page lacks (native run r1, 51923981536).
     pub msvcrt: bool,
     /// A character that has no meaning as a conversion is copied, and a
     /// format that ends inside a specification ends the output, instead of
@@ -641,9 +643,10 @@ fn run<C: Unit, E: Env, O: Out<C>>(
                 let one = CharEnv { inner: env, value: v };
                 let src = Src { addr: 0, wide, counted: Some(1) };
                 let len = match walk::<C, _>(&one, src, usize::MAX, |_| {}) {
-                    Err(Error::Encoding) if cfg.msvcrt => {
-                        env.left_out();
-                        padded(w, flags, width, &[], 0, |_| Ok(()))?;
+                    Err(Error::Encoding) if env.left_out() => {
+                        if cfg.msvcrt {
+                            padded(w, flags, width, &[], 0, |_| Ok(()))?;
+                        }
                         continue;
                     }
                     len => len?,
@@ -966,14 +969,14 @@ mod tests {
         mem: Vec<u8>,
         args: Vec<u64>,
         next: usize,
-        left_out: usize,
+        left_out: core::cell::Cell<usize>,
     }
 
     const BASE: u64 = 0x1000;
 
     impl Mem {
         fn new() -> Mem {
-            Mem { mem: Vec::new(), args: Vec::new(), next: 0, left_out: 0 }
+            Mem { mem: Vec::new(), args: Vec::new(), next: 0, left_out: Default::default() }
         }
         fn str8(&mut self, s: &str) -> u64 {
             let a = BASE + self.mem.len() as u64;
@@ -1014,8 +1017,9 @@ mod tests {
         fn wide_to_mb(&self, c: u32) -> Option<([u8; 4], usize)> {
             if c < 0x100 { Some(([c as u8, 0, 0, 0], 1)) } else { None }
         }
-        fn left_out(&mut self) {
-            self.left_out += 1;
+        fn left_out(&self) -> bool {
+            self.left_out.set(self.left_out.get() + 1);
+            true
         }
         fn seek(&mut self, slot: usize) {
             self.next = slot;
@@ -1238,9 +1242,10 @@ mod tests {
         m.args.push(0x436);
         let mut out: Vec<u8> = Vec::new();
         assert_eq!(format(f, &mut m, &mut out, &cfg), Ok(1));
-        assert_eq!((&out[..], m.left_out), (&b"!"[..], 1));
-        // UCRT's end the call (D106).
-        assert_eq!(run8("%lc!", &[A::I(0x436)], CFG), Err(Error::Encoding));
+        assert_eq!((&out[..], m.left_out.get()), (&b"!"[..], 1));
+        // Native run C15: UCRT's too; its `%ls` ends the call (D106).
+        assert_eq!(run8("%lc!", &[A::I(0x436)], CFG), Ok("!".into()));
+        assert_eq!(run8("%ls!", &[A::W("\u{436}")], CFG), Err(Error::Encoding));
     }
 
     #[test]

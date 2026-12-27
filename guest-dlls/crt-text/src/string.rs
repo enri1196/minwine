@@ -14,7 +14,7 @@ use crt::locale::Locale;
 use guest_common::ptr::{self, GuestPtr, GuestSlice};
 
 use crate::block::Block;
-use crate::errno::{self, EINVAL, ERANGE};
+use crate::errno::{self, EINVAL};
 use crate::locale::{LocalePtr, letter_of, wide_to_mb_at};
 use crate::ptr::{cstr, strlen};
 use crate::unit::{Unit, copy_units, length_within, put_text};
@@ -626,30 +626,24 @@ pub fn strerror_prefixed_in(st: impl Crt, prefix: GuestPtr<u8>) -> GuestPtr<u8> 
     buf
 }
 
-/// Copy `text` into the caller's `size`-unit buffer, cut to fit: `strerror_s`'s
-/// rules (a NULL buffer or a size of 0 an invalid parameter, `EINVAL`; a cut
-/// text `ERANGE` without the handler, as `strerror_s` here).
-pub fn error_text_s<U: Unit>(st: impl Crt, buffer: GuestPtr<U>, size: usize, text: &ErrorText) -> i32 {
+/// What fits of `text` in the caller's `size`-unit buffer, by `strerror_s`'s rules: 0
+/// also when that is not all of it (native run C15).
+fn error_text_s<U: Unit>(st: impl Crt, buffer: GuestPtr<U>, size: usize, text: &ErrorText) -> i32 {
     if buffer.is_null() || size == 0 {
         return invalid::fail_in(st, EINVAL);
     }
     let text = text.as_slice();
-    let k = text.len().min(size - 1);
-    put_text(buffer, &text[..k]);
-    if k < text.len() { ERANGE } else { 0 }
+    put_text(buffer, &text[..text.len().min(size - 1)]);
+    0
 }
 
-/// `_strerror_s`. msvcrt's text has no newline, and it leaves the prefix out
-/// when the buffer has no room for all of it (r1: 8 bytes for "open: No such
-/// file or directory" get "No such"; that the limit is the whole text is
-/// inferred; D1402).
-pub fn strerror_prefixed_s_in<S: Crt>(st: S, buffer: GuestPtr<u8>, size: usize, prefix: GuestPtr<u8>) -> i32 {
-    let e = errno::get_in(st);
-    let mut text = error_text(prefix, e, !S::LEGACY_TEXT);
-    if S::LEGACY_TEXT && text.len >= size {
-        text = error_text(GuestPtr::<u8>::null(), e, false);
-    }
-    error_text_s(st, buffer, size, &text)
+/// `_strerror_s` and `__wcserror_s`: the text of the thread's `errno`, without a newline.
+/// The prefix is left out unless there is room for it, its colon and space, and five
+/// units more (native runs C14 and C15).
+pub fn error_prefixed_s_in<U: Unit>(st: impl Crt, buffer: GuestPtr<U>, size: usize, prefix: GuestPtr<U>) -> i32 {
+    let fits = !prefix.is_null() && (0..size.saturating_sub(7)).any(|i| prefix.add(i).read() == U::NUL);
+    let prefix = if fits { prefix } else { GuestPtr::null() };
+    error_text_s(st, buffer, size, &error_text(prefix, errno::get_in(st), false))
 }
 
 pub fn wcserror_in(st: impl Crt, errnum: i32) -> GuestPtr<u16> {
@@ -663,12 +657,6 @@ pub fn wcserror_prefixed_in(st: impl Crt, prefix: GuestPtr<u16>) -> GuestPtr<u16
     let buf = st.wcserror_buf().cast();
     put_text(buf, text.as_slice());
     buf
-}
-
-/// `__wcserror_s`. msvcrt's text has no newline (native run 52106714478, D1418),
-/// as `_strerror_s`'s has none.
-pub fn wcserror_prefixed_s_in<S: Crt>(st: S, buffer: GuestPtr<u16>, size: usize, prefix: GuestPtr<u16>) -> i32 {
-    error_text_s(st, buffer, size, &error_text(prefix, errno::get_in(st), !S::LEGACY_TEXT))
 }
 
 pub fn wcserror_s_in(st: impl Crt, buffer: GuestPtr<u16>, size: usize, errnum: i32) -> i32 {

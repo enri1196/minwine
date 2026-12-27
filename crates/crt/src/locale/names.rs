@@ -128,8 +128,8 @@ impl Spelling {
 struct Slot {
     spelling: AtomicU16,
     text: [AtomicU8; LONGEST],
-    /// Windows' name: the text before the dot, in UTF-16; `en-US` for `en_us.utf8`,
-    /// which Windows has to look for (native run C14).
+    /// Windows' name: the text before the dot, in UTF-16; `en-us` for `en_us.utf8`, but
+    /// `en_us` for that alone (native runs C14 and C15).
     windows: [AtomicU16; WINDOWS],
 }
 
@@ -173,10 +173,12 @@ impl Spellings {
                     to.store(c, Ordering::Release);
                 }
                 let (name, page) = split(&text);
-                let found = page.is_some() && name.contains(&b'_');
                 for (i, to) in slot.windows.iter().enumerate() {
-                    let c = name.get(i).map_or(0, |&c| c.into());
-                    to.store(if found { EN_US[i] } else { c }, Ordering::Release);
+                    let c = match name.get(i) {
+                        Some(b'_') if page.is_some() => b'-',
+                        c => c.copied().unwrap_or(0),
+                    };
+                    to.store(c.into(), Ordering::Release);
                 }
             }
             mine

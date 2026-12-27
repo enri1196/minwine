@@ -37,6 +37,9 @@ __declspec(dllimport) int __stdcall CreateProcessA(const char *, char *, void *,
                                                    STARTUPINFOA *, PROCESS_INFORMATION *);
 __declspec(dllimport) HANDLE __stdcall CreateThread(void *, size_t, void *, void *, DWORD, DWORD *);
 
+__declspec(dllimport) HANDLE __stdcall CreateEventA(void *, int, int, const char *);
+__declspec(dllimport) int __stdcall SetEvent(HANDLE);
+
 static int wrong;
 
 static void check(const char *what, int ok) {
@@ -295,9 +298,32 @@ static DWORD __stdcall ends_now(void *unused) {
     return 0;
 }
 
+static HANDLE loader_;
+
+/// Has the loader's lock, as a thread in a DllMain, while the process ends.
+static DWORD __stdcall in_a_dll(void *unused) {
+    (void)unused;
+    __UINTPTR_TYPE__ cookie = 0;
+    module = LoadLibraryA("ntdll.dll");
+    F(long, LdrLockLoaderLock, (DWORD, DWORD *, size_t *));
+    F(long, LdrUnlockLoaderLock, (DWORD, size_t));
+    LdrLockLoaderLock(0, 0, &cookie);
+    SetEvent(loader_);
+    Sleep(300);
+    register_(third);
+    LdrUnlockLoaderLock(0, cookie);
+    return 0;
+}
+
 static void ends(int which) {
     register_ = find("_crt_atexit"), exit_ = find("exit"), exit_now = find("_exit");
     pipe_ = CreateFileA(file, 0x40000000, 7, 0, 2, 0, 0);
+    if (which == 2) {
+        loader_ = CreateEventA(0, 0, 0, 0);
+        CreateThread(0, 0, in_a_dll, 0, 0, 0);
+        WaitForSingleObject(loader_, 5000);
+        exit_(5);
+    }
     register_(first), register_(which ? slow : again), register_(third);
     if (which)
         CreateThread(0, 0, ends_now, 0, 0, 0);
@@ -413,7 +439,7 @@ static void closed_behind(void) {
     int tm[9] = {59, 59, 23, 31, 11, 69, 0, 0, 0};
     seed();
     check("_mkgmtime64 of 1969's last second", _mkgmtime64(tm) == -1 && left(77, 77, 0) && tm[6] == 4 && tm[7] == 364);
-    int far[9] = {0, 0, 0, 1, 14, 1101, 0, 0, 0}, farther[9] = {0, 0, 0, 1, 14, 2000, 0, 0, 0};
+    int far[9] = {0, 0, 0, 1, 14, 1102, 0, 0, 0}, farther[9] = {0, 0, 0, 1, 14, 2000, 0, 0, 0};
     seed();
     check("_mkgmtime64 out of range has the month", _mkgmtime64(far) == -1 && left(22, 77, 0) && far[4] == 2);
     check("but not of a year far out of range", _mkgmtime64(farther) == -1 && farther[4] == 14);
@@ -477,9 +503,14 @@ static void conventions(void) {
     check("_mbstrnlen up to nothing", _mbstrnlen(text_, 0) == (size_t)-1);
     check("the name of .UTF-8", ___lc_locale_name_func()[2][2] == '-');
     setlocale(0, "american.utf8");
+    check("american.utf8 after it is the same locale", ___lc_locale_name_func()[2][2] == '-');
+    setlocale(0, "C"), setlocale(0, "american.utf8");
     check("the name of american.utf8", ___lc_locale_name_func()[2][2] == 0);
     setlocale(0, "en_US.utf8");
     check("the name of en_US.utf8", ___lc_locale_name_func()[2][2] == '-');
+    setlocale(0, "EN_us.UTF-8");
+    const WCHAR *name_ = ___lc_locale_name_func()[2];
+    check("the name of EN_us.UTF-8", name_[0] == 'E' && name_[2] == '-' && name_[3] == 'u');
     setlocale(0, "C");
     make("abc", 3);
     void *f = fopen(file, "r");
@@ -488,6 +519,36 @@ static void conventions(void) {
     check("a secure scan without any room", secure_file_scan(f, "%s", b, 0u) == 0 && b[0] == '#' && left(12, 77, 0));
     check("leaves the stream as it was", fgetc(f) == 'a');
     fclose(f);
+}
+
+// ------------------------------------------------------------ what C15 answered
+
+static int print(char *out, const char *format, ...) {
+    F(int, __stdio_common_vsprintf, (unsigned long long, char *, size_t, const char *, void *, __builtin_va_list));
+    __builtin_va_list va;
+    __builtin_va_start(va, format);
+    int n = __stdio_common_vsprintf(1, out, 16, format, 0, va);
+    __builtin_va_end(va);
+    return n;
+}
+
+static void other_characters(void) {
+    F(int, wctob, (WCHAR));
+    F(int, _setmbcp, (int));
+    F(unsigned char *, _mbsset, (unsigned char *, unsigned));
+    char out[16] = "########";
+    seed();
+    check("%lc of a character that C has not", print(out, "<%lc>", 0x20AC) == 2 && left(42, 77, 0) && is(out, "<>", 3));
+    WCHAR c = 0;
+    seed();
+    check("a scan for %lc in C", scan("\x80", (size_t)-1, "%lc", &c, 1u) == 1 && left(77, 77, 0) && c == 0xFF80);
+    check("wctob gives a signed char", wctob(0xE4) == -28 && left(77, 77, 0));
+    check("wctob of a character that C has not", wctob(0x20AC) == -1 && left(42, 77, 0));
+    _setmbcp(932);
+    seed();
+    unsigned char text_[] = "ab";
+    check("_mbsset with a lead byte", _mbsset(text_, 0x81) && text_[0] == 0x81 && text_[1] == 0x81 && left(77, 77, 0));
+    _setmbcp(0);
 }
 
 /// Without standard handles: what is wrong, as the exit code.
@@ -537,7 +598,7 @@ void entry(void) {
     if (n > 2 && line[n - 2] == '-') {
         if (line[n - 1] == 'n')
             no_handles();
-        ends(line[n - 1] == 's');
+        ends(line[n - 1] == 's' ? 1 : line[n - 1] == 'l' ? 2 : 0);
     }
     bad_arguments();
     streams();
@@ -547,6 +608,7 @@ void entry(void) {
     characters();
     closed_behind();
     conventions();
+    other_characters();
     make("abc", 3);
     DWORD code = child('n');
     say("without standard handles it ends with "), number(code), say("\n");
@@ -556,6 +618,7 @@ void entry(void) {
     code = child('s');
     // Which of the two ends the process then is a race.
     check("_exit of another thread waits for exit", (code == 5 || code == 9) && holds("c(!)a", 5));
+    check("exit beside a thread in a DllMain", child('l') == 5);
     DeleteFileA(file);
     say("wrong: "), number(wrong), say("\n");
     flush();

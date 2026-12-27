@@ -647,13 +647,18 @@ pub fn btowc_in(st: impl Crt, c: i32) -> u16 {
     }
 }
 
+/// `wctob`: the byte as a signed `char`, or -1, with `EILSEQ` for a character the
+/// locale has not (native run C15; that one of several bytes sets it too is inferred).
 pub fn wctob_in(st: impl Crt, c: u16) -> i32 {
     if c == 0xffff {
         return -1;
     }
     match wide_to_mb_in(st, u32::from(c)) {
-        Some((b, 1)) => i32::from(b[0]),
-        _ => -1,
+        Some((b, 1)) => i32::from(b[0] as i8),
+        _ => {
+            errno::set_in(st, EILSEQ);
+            -1
+        }
     }
 }
 
