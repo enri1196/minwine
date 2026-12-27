@@ -148,8 +148,12 @@ static void test_time(void) {
     arm();
     LEARN_CHECK(_ctime32_s(NULL, 26, &t) == EINVAL && handled == 1, "_ctime32_s NULL buffer: EINVAL, handler");
     arm();
-    __time32_t neg = -1;
-    LEARN_CHECK(_gmtime32(&neg) == NULL && errno == EINVAL && handled == 1, "_gmtime32 of -1: NULL, EINVAL, handler");
+    // Against Learn half a day before 1970 is a time, and no handler is called
+    // (native runs C11 and C12, D1463).
+    __time32_t neg = -43201;
+    LEARN_CHECK(_gmtime32(&neg) == NULL && errno == EINVAL && handled == 0, "_gmtime32 of -43201: NULL, EINVAL");
+    neg = -1;
+    LEARN_CHECK(_gmtime32(&neg) != NULL, "_gmtime32 of -1");
     arm();
     LEARN_CHECK(_gmtime32_s(NULL, &t) == EINVAL && handled == 1, "_gmtime32_s NULL: EINVAL, handler");
 
@@ -192,7 +196,7 @@ static void test_time(void) {
     check(_wstrtime_s(wd, 9) == 0 && wcslen(wd) == 8, "_wstrtime_s");
     arm();
     d[0] = 'x';
-    LEARN_CHECK(_strdate_s(d, 8) == EINVAL && d[0] == 0 && handled == 1, "_strdate_s into 8: EINVAL, empty, handler");
+    LEARN_CHECK(_strdate_s(d, 8) == ERANGE && d[0] == 0 && handled == 1, "_strdate_s into 8: ERANGE, empty, handler"); // C12
     arm();
     LEARN_CHECK(_strtime_s(NULL, 9) == EINVAL && handled == 1, "_strtime_s NULL: EINVAL, handler");
 
@@ -207,7 +211,7 @@ static void test_time(void) {
         unsigned r = _setsystime(&st, 0);
         check(r == 0 || r == ERROR_PRIVILEGE_NOT_HELD, "_setsystime: 0 or ERROR_PRIVILEGE_NOT_HELD");
         arm();
-        check(_setsystime(NULL, 0) == EINVAL && handled == 1, "_setsystime NULL: EINVAL, handler");
+        check(_setsystime(NULL, 0) == ERROR_INVALID_PARAMETER && handled == 0, "_setsystime NULL: 87"); // C11
     }
 }
 

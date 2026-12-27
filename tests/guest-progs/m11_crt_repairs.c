@@ -1,0 +1,394 @@
+// level: kernel32-only
+// cflags: -fno-builtin
+//
+// What the typed rework repaired in the C runtime's files, streams, locale, times and
+// exit (D1463), each line as native runs C8, C11 and C12 (docs/m11-evidence/typed/)
+// have it. The program checks itself: one line for each thing, and the number of
+// those that are wrong as the exit code. An exit case and the process without
+// standard handles are children of it.
+#define entry probe_entry
+#include "m11_crt_state_probe.c"
+#undef entry
+
+typedef struct {
+    DWORD cb;
+    void *a, *desktop, *title;
+    DWORD x, y, w, h, cx, cy, fill, flags;
+    unsigned short show, cb2;
+    void *r2;
+    HANDLE in, out, err;
+} STARTUPINFOA;
+typedef struct {
+    HANDLE process, thread;
+    DWORD pid, tid;
+} PROCESS_INFORMATION;
+
+__declspec(dllimport) HANDLE __stdcall CreateFileA(const char *, DWORD, DWORD, void *, DWORD, DWORD, HANDLE);
+__declspec(dllimport) int __stdcall ReadFile(HANDLE, void *, DWORD, DWORD *, void *);
+__declspec(dllimport) int __stdcall DeleteFileA(const char *);
+__declspec(dllimport) char *__stdcall GetCommandLineA(void);
+__declspec(dllimport) DWORD __stdcall GetModuleFileNameA(HANDLE, char *, DWORD);
+__declspec(dllimport) DWORD __stdcall WaitForSingleObject(HANDLE, DWORD);
+__declspec(dllimport) int __stdcall GetExitCodeProcess(HANDLE, DWORD *);
+__declspec(dllimport) int __stdcall TerminateProcess(HANDLE, unsigned);
+__declspec(dllimport) int __stdcall SetStdHandle(DWORD, HANDLE);
+__declspec(dllimport) void __stdcall Sleep(DWORD);
+__declspec(dllimport) int __stdcall CreateProcessA(const char *, char *, void *, void *, int, DWORD, void *, const char *,
+                                                   STARTUPINFOA *, PROCESS_INFORMATION *);
+__declspec(dllimport) HANDLE __stdcall CreateThread(void *, size_t, void *, void *, DWORD, DWORD *);
+
+static int wrong;
+
+static void check(const char *what, int ok) {
+    say(what), say(ok ? ": ok\n" : ": WRONG\n");
+    wrong += !ok;
+    flush();
+}
+
+static int same(const char *a, const char *b) {
+    if (!a || !b)
+        return a == b;
+    while (*a && *a == *b)
+        a++, b++;
+    return *a == *b;
+}
+
+/// The handler: how often it ran, and what `errno` was there.
+static int calls, seen;
+
+static void __cdecl counting(const WCHAR *a, const WCHAR *b, const WCHAR *c, unsigned d, intptr_t e) {
+    (void)a, (void)b, (void)c, (void)d, (void)e;
+    F(int *, _errno, (void));
+    calls++;
+    seen = *_errno();
+}
+
+/// Before a call: `errno`, `_doserrno` and the count are something to see change.
+static void seed(void) {
+    F(int *, _errno, (void));
+    F(DWORD *, __doserrno, (void));
+    *_errno() = 77, *__doserrno() = 77, calls = 0, seen = -1;
+}
+
+/// After it: these are what it left.
+static int left(int errno_, DWORD dos, int handler) {
+    F(int *, _errno, (void));
+    F(DWORD *, __doserrno, (void));
+    return *_errno() == errno_ && *__doserrno() == dos && calls == handler;
+}
+
+static const char file[] = "m11_crt_repairs.tmp";
+
+static void make(const char *data, int n) {
+    DWORD done;
+    HANDLE h = CreateFileA(file, 0x40000000, 7, 0, 2, 0, 0);
+    WriteFile(h, data, (DWORD)n, &done, 0);
+    CloseHandle(h);
+}
+
+static int holds(const char *data, int n) {
+    char b[64];
+    DWORD got = 0;
+    HANDLE h = CreateFileA(file, 0x80000000, 7, 0, 3, 0, 0);
+    ReadFile(h, b, sizeof b, &got, 0);
+    CloseHandle(h);
+    int ok = got == (DWORD)n;
+    for (int i = 0; ok && i < n; i++)
+        ok = b[i] == data[i];
+    return ok;
+}
+
+static void *stream(int i) {
+    F(void *, __acrt_iob_func, (unsigned));
+    return __acrt_iob_func((unsigned)i);
+}
+
+// --------------------------------------------------------------------- arguments
+
+static void bad_arguments(void) {
+    F(void *, fopen, (const char *, const char *));
+    F(int, _read, (int, void *, unsigned));
+    F(int, _unlink, (const char *));
+    F(int, _mkdir, (const char *));
+    F(int, rename, (const char *, const char *));
+    F(int, _isatty, (int));
+    F(long, _lseek, (int, long, int));
+    F(int, _stat64, (const char *, void *));
+    char b[256];
+    seed();
+    void *f = fopen(0, "r");
+    check("fopen(NULL) sets errno before the handler", !f && calls == 1 && seen == 22 && left(22, 77, 1));
+    seed();
+    check("_read(99) sets errno before the handler", _read(99, b, 1) == -1 && seen == 9 && left(9, 0, 1));
+    seed();
+    check("_unlink(NULL) finds no path", _unlink(0) == -1 && left(2, 3, 0));
+    seed();
+    check("rename(NULL) finds no path", rename(0, "x") != 0 && left(2, 3, 0));
+    seed();
+    int made = _mkdir(0);
+    check("_mkdir(NULL) finds no path", made == -1 && left(2, 3, 0));
+    seed();
+    check("_isatty(99)", _isatty(99) == 0 && left(9, 77, 1));
+    int fd;
+    {
+        F(int, _open, (const char *, int, int));
+        make("abc", 3);
+        fd = _open(file, 0x8000, 0);
+    }
+    seed();
+    check("_lseek from nowhere", _lseek(fd, 0, 5) == -1 && left(22, 87, 0));
+    {
+        F(int, _close, (int));
+        _close(fd);
+    }
+    for (int i = 0; i < 256; i++)
+        b[i] = (char)0xCC;
+    _stat64("m11_crt_repairs.none", b);
+    check("_stat64 of a missing file clears the structure", b[0] == 0 && b[16] == 0 && b[40] == 0);
+    seed();
+    f = fopen(file, "rbb");
+    check("fopen(\"rbb\")", !f && left(22, 77, 1));
+}
+
+// ------------------------------------------------------------------------ streams
+
+static void streams(void) {
+    F(void *, fopen, (const char *, const char *));
+    F(int, fopen_s, (void **, const char *, const char *));
+    F(int, fclose, (void *));
+    F(int, _open, (const char *, int, int));
+    F(int, _write, (int, const void *, unsigned));
+    F(int, _close, (int));
+    F(int, _dup, (int));
+    F(int, _dup2, (int, int));
+    F(int, _isatty, (int));
+    F(int, _fileno, (void *));
+    F(int, fgetc, (void *));
+    F(int, fputc, (int, void *));
+    F(int, feof, (void *));
+    F(intptr_t, _get_osfhandle, (int));
+    F(void, _set_app_type, (int));
+    void *f = fopen("NUL", "r+");
+    check("fopen(\"NUL\") is a device", f && _isatty(_fileno(f)) == 64);
+    fclose(f);
+    make("ab", 2);
+    f = fopen(file, "r");
+    fgetc(f), fgetc(f);
+    int end = fgetc(f);
+    int fd = _open(file, 0x8009, 0);
+    _write(fd, "cd", 2);
+    _close(fd);
+    check("a file that grew is read on", end == -1 && feof(f) && fgetc(f) == 'c');
+    fclose(f);
+    make("ab\x1a", 3);
+    f = fopen(file, "a+");
+    fputc('c', f);
+    fclose(f);
+    check("fopen(\"a+\") takes the Ctrl+Z from the end", holds("abc", 3));
+    fopen_s(&f, file, "w");
+    HANDLE h = CreateFileA(file, 0x40000000, 7, 0, 3, 0, 0);
+    check("fopen_s lets nobody else write", h == (HANDLE)-1);
+    fclose(f);
+    // The standard output of a console program is its descriptor 1.
+    HANDLE was = GetStdHandle((DWORD)-11);
+    _set_app_type(1);
+    int kept = _dup(1);
+    fd = _open(file, 0x8002, 0);
+    _dup2(fd, 1);
+    int its = GetStdHandle((DWORD)-11) == (HANDLE)_get_osfhandle(1) && GetStdHandle((DWORD)-11) != was;
+    _close(1);
+    int none = GetStdHandle((DWORD)-11) == 0;
+    _dup2(kept, 1);
+    SetStdHandle((DWORD)-11, was);
+    _close(kept), _close(fd);
+    _set_app_type(0);
+    check("_dup2 changes a console program's standard output", its);
+    check("_close leaves it none", none);
+}
+
+// ------------------------------------------------------------------------- locales
+
+static DWORD __stdcall asks_locale(void *unused) {
+    (void)unused;
+    F(const char *, setlocale, (int, const char *));
+    setlocale(0, 0);
+    return 0;
+}
+
+static int answered;
+
+static void __cdecl asking(const WCHAR *a, const WCHAR *b, const WCHAR *c, unsigned d, intptr_t e) {
+    (void)a, (void)b, (void)c, (void)d, (void)e;
+    HANDLE t = CreateThread(0, 0, asks_locale, 0, 0, 0);
+    answered = WaitForSingleObject(t, 3000) == 0;
+    CloseHandle(t);
+}
+
+static void more_locales(void) {
+    F(const char *, setlocale, (int, const char *));
+    F(unsigned, ___lc_codepage_func, (void));
+    F(int, _configthreadlocale, (int));
+    F(WCHAR, towupper, (WCHAR));
+    F(WCHAR *, _wcsupr, (WCHAR *));
+    F(void *, _set_thread_local_invalid_parameter_handler, (void *));
+    F(double, _dpoly, (double, const double *, int));
+    static const char *const kept[] = {"en-US.UTF-8", "en-us.utf8", "en_US", "en"};
+    int ok = 1;
+    for (int i = 0; i < 4; i++) {
+        const char *set = setlocale(0, kept[i]);
+        ok &= same(set, kept[i]) && same(setlocale(0, 0), kept[i]) && same(setlocale(5, 0), kept[i]);
+        ok &= ___lc_codepage_func() == (i < 2 ? 65001u : 1252u);
+    }
+    check("setlocale keeps en-US.UTF-8 and its like as written", ok);
+    ok = same(setlocale(0, "english.utf-8"), "English_United States.utf8");
+    ok &= same(setlocale(0, "American"), "English_United States.1252");
+    ok &= same(setlocale(0, ".OCP"), "English_United States.437") && ___lc_codepage_func() == 437;
+    check("setlocale gives the long names", ok);
+    check("setlocale(\"nowhere\") leaves the locale", !setlocale(0, "nowhere") && ___lc_codepage_func() == 437);
+    setlocale(0, "C");
+    static const char mixed[] = "LC_COLLATE=C;LC_CTYPE=en-US.UTF-8;LC_MONETARY=C;LC_NUMERIC=C;LC_TIME=C";
+    ok = same(setlocale(0, "LC_NOTHING=x;LC_CTYPE=en-US.UTF-8;"), mixed) && same(setlocale(0, mixed), mixed);
+    check("setlocale takes a list", ok && ___lc_codepage_func() == 65001);
+    setlocale(0, "English_United States.1252");
+    WCHAR text_[] = {0xFF, 0x131, 0x17F, 0xB5, 0xE9, 0};
+    _wcsupr(text_);
+    ok = text_[0] == 0x178 && text_[1] == 0x131 && text_[2] == 0x17F && text_[3] == 0xB5 && text_[4] == 0xC9;
+    check("_wcsupr by Windows' table", ok);
+    check("towupper(U+00FF)", towupper(0xFF) == 0x9F && towupper(0x131) == 0x131);
+    // The handler may use the locale from another thread.
+    void *old = _set_thread_local_invalid_parameter_handler(asking);
+    setlocale(6, "C");
+    _set_thread_local_invalid_parameter_handler(old);
+    check("setlocale's handler runs without its lock", answered);
+    // A thread's own locale, and a polynomial of a high degree beside it.
+    setlocale(0, "C");
+    _configthreadlocale(1);
+    setlocale(0, "English_United States.1252");
+    static double ones[4096];
+    for (int i = 0; i < 4096; i++)
+        ones[i] = 1;
+    _dpoly(0.5, ones, 4095);
+    check("_dpoly leaves the thread's locale", ___lc_codepage_func() == 1252);
+    _configthreadlocale(2);
+    check("the program's locale is its own", ___lc_codepage_func() == 0);
+}
+
+// --------------------------------------------------------------------------- times
+
+static void times(void) {
+    F(void *, _gmtime64, (const long long *));
+    F(void *, _localtime64, (const long long *));
+    F(int, _gcvt_s, (char *, size_t, double, int));
+    F(double, remquo, (double, double, int *));
+    long long t = -43200, before = -43201, last = 32536850399, after = 32536850400;
+    check("_gmtime64 half a day before 1970", _gmtime64(&t) && !_gmtime64(&before));
+    check("_gmtime64 of its last time", _gmtime64(&last) && !_gmtime64(&after));
+    seed();
+    check("_localtime64(-1) calls no handler", !_localtime64(&before) && left(22, 77, 0));
+    char b[16];
+    check("_gcvt_s in just enough", _gcvt_s(b, 8, 123.456, 6) == 0 && same(b, "123.456"));
+    seed();
+    check("remquo without a quotient", remquo(5, 3, 0) == -1 && left(77, 77, 0));
+}
+
+// ----------------------------------------------------------------------- the end
+
+static int(__cdecl *register_)(void(__cdecl *)(void));
+static void(__cdecl *exit_)(int);
+static void(__cdecl *exit_now)(int);
+static HANDLE pipe_;
+
+/// One letter for each function that ran, in the child's own file.
+static void letter(char c) {
+    DWORD done;
+    WriteFile(pipe_, &c, 1, &done, 0);
+}
+
+static void __cdecl first(void) { letter('a'); }
+static void __cdecl again(void) { letter('b'), exit_(7); }
+static void __cdecl third(void) { letter('c'); }
+static void __cdecl slow(void) { letter('('), Sleep(500), letter(')'); }
+
+static DWORD __stdcall ends_now(void *unused) {
+    (void)unused;
+    Sleep(150);
+    letter('!');
+    exit_now(9);
+    return 0;
+}
+
+static void ends(int which) {
+    register_ = find("_crt_atexit"), exit_ = find("exit"), exit_now = find("_exit");
+    pipe_ = CreateFileA(file, 0x40000000, 7, 0, 2, 0, 0);
+    register_(first), register_(which ? slow : again), register_(third);
+    if (which)
+        CreateThread(0, 0, ends_now, 0, 0, 0);
+    exit_(5);
+}
+
+/// Without standard handles: what is wrong, as the exit code.
+static void no_handles(void) {
+    F(int, _open, (const char *, int, int));
+    F(int, _fileno, (void *));
+    F(int, _isatty, (int));
+    F(int, fputs, (const char *, void *));
+    int bad = _open(file, 0x8000, 0) != 3;
+    bad |= (_fileno(stream(1)) != -2) << 1;
+    bad |= (_isatty(1) != 64) << 2;
+    bad |= (fputs("x", stream(1)) < 0) << 3;
+    ExitProcess(40 + (unsigned)bad);
+}
+
+static DWORD child(char how) {
+    char self[512], line[600];
+    int n = 0;
+    GetModuleFileNameA(0, self, sizeof self);
+    line[n++] = '"';
+    for (int i = 0; self[i]; i++)
+        line[n++] = self[i];
+    line[n++] = '"', line[n++] = ' ', line[n++] = '-', line[n++] = how, line[n] = 0;
+    STARTUPINFOA si = {0};
+    PROCESS_INFORMATION pi = {0};
+    si.cb = sizeof si;
+    // DETACHED_PROCESS for the one without handles.
+    if (!CreateProcessA(self, line, 0, 0, 0, how == 'n' ? 8 : 0, 0, 0, &si, &pi))
+        return 1000;
+    DWORD code = 1001;
+    if (WaitForSingleObject(pi.process, 20000))
+        TerminateProcess(pi.process, 1002), WaitForSingleObject(pi.process, 5000);
+    GetExitCodeProcess(pi.process, &code);
+    CloseHandle(pi.process), CloseHandle(pi.thread);
+    return code;
+}
+
+void entry(void) {
+    const char *line = GetCommandLineA();
+    int n = 0;
+    while (line[n])
+        n++;
+    dll = "ucrtbase.dll";
+    module = LoadLibraryA(dll);
+    F(void *, _set_invalid_parameter_handler, (void *));
+    _set_invalid_parameter_handler(counting);
+    if (n > 2 && line[n - 2] == '-') {
+        if (line[n - 1] == 'n')
+            no_handles();
+        ends(line[n - 1] == 's');
+    }
+    bad_arguments();
+    streams();
+    more_locales();
+    times();
+    make("abc", 3);
+    DWORD code = child('n');
+    say("without standard handles it ends with "), number(code), say("\n");
+    check("a process without standard handles", code == 40);
+    code = child('a');
+    check("exit in an exit function runs the rest", code == 7 && holds("cba", 3));
+    code = child('s');
+    check("_exit of another thread waits for exit", code == 5 && holds("c(!)a", 5));
+    DeleteFileA(file);
+    say("wrong: "), number(wrong), say("\n");
+    flush();
+    ExitProcess((unsigned)wrong);
+}

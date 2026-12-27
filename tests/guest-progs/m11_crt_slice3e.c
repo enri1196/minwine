@@ -320,7 +320,7 @@ static void bad_arguments(void) {
     arm();
     LEARN_CHECK(_mbsset(NULL, 'x') == NULL && errno == EINVAL && handled == 1, "_mbsset NULL: NULL, EINVAL, handler");
     arm();
-    LEARN_CHECK(_mbslwr(NULL) == NULL && errno == EINVAL && handled == 1, "_mbslwr NULL: NULL, EINVAL, handler");
+    LEARN_CHECK(_mbslwr(NULL) == NULL && handled == 0, "_mbslwr NULL: NULL, no handler (C11)");
     arm();
     LEARN_CHECK(_mbsspnp(NULL, sjis) == NULL && errno == EINVAL && handled == 1, "_mbsspnp NULL: NULL, EINVAL, handler");
     arm();

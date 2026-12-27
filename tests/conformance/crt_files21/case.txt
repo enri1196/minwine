@@ -1,5 +1,6 @@
 # M8b Task 21 phase 3 (D182): the corpus-required ucrtbase directory,
 # search, descriptor and stream-opening exports
-# (tests/guest-progs/crt_files21.c).
+# (tests/guest-progs/crt_files21.c). "_locking bad mode" is as native run C11 has it
+# (docs/m11-evidence/typed/C11, D1463): Wine refuses it, Windows locks.
 exe = crt_files21.exe
 since = M8

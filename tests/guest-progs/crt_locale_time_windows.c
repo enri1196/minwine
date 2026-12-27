@@ -37,7 +37,7 @@ int main(void) {
         expect("D203 UCRT observed result",result && !strcmp(result,results[i]));
         expect("D203 UCRT observed codepage",___lc_codepage_func()==cps[i]);
     }
-    const char *reject[]={"POSIX",".utf-8","c"};
+    const char *reject[]={"POSIX",".UTF-16","c"}; // .utf-8 is one (native run C11)
     errno=123;
     for (unsigned i=0;i<sizeof reject/sizeof reject[0];i++) expect("D107 name restriction",setlocale(LC_ALL,reject[i])==NULL && errno==123 && handler_calls==3);
     setlocale(LC_ALL,".UTF8");

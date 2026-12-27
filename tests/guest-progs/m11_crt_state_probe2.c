@@ -655,4 +655,6 @@ void second_round(void) {
     ExitProcess(0);
 }
 
+#ifndef THIRD_ROUND
 void entry(void) { second_round(); }
+#endif

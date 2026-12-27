@@ -298,8 +298,8 @@ static void test_convert(void) {
                 "_fcvt_s NULL dec: EINVAL, handler");
     strcpy(cb, "keep");
     arm();
-    LEARN_CHECK(_gcvt_s(cb, 5, 1.0, 5) == EINVAL && handled == 1 && strcmp(cb, "keep") == 0,
-                "_gcvt_s digits not below the size: EINVAL, buffer kept");
+    LEARN_CHECK(_gcvt_s(cb, 5, 1.0, 5) == ERANGE && handled == 1 && cb[0] == 0,
+                "_gcvt_s digits not below the size: ERANGE, empty (C12)");
     arm();
     LEARN_CHECK(_gcvt(1.0, 3, NULL) == NULL && handled == 1 && errno == EINVAL, "_gcvt NULL: EINVAL, handler");
     arm();
