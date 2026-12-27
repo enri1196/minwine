@@ -2706,3 +2706,34 @@ _minwine_call_this32:
         }
     }
 }
+
+// ------------------------------------------------------------ small DLLs (D1440)
+
+// SAFETY: a `#[repr(transparent)]` `Handle`.
+unsafe impl Pod for crate::handle::FileHandle {}
+
+// SAFETY: a `#[repr(transparent)]` `SPtr`.
+unsafe impl Pod for crate::handle::Socket {}
+
+impl<T: Pod> GuestPtr<T> {
+    /// Fault here if the `T` cannot be written, and leave it as it is: for an
+    /// out parameter, before the function makes what a fault in the
+    /// [`write`](Self::write) at its end would leave behind. (Writing back what
+    /// [`read`](Self::read) gave is no such test: the compiler drops it.)
+    pub fn probe_write(self) {
+        let first = self.addr();
+        for byte in [first, first.wrapping_add(size_of::<T>().saturating_sub(1) as u64)] {
+            // SAFETY: guest-pointer contract above; a locked OR with 0 changes
+            // no bit, and loses no other thread's write.
+            unsafe { core::arch::asm!("lock or byte ptr [{p}], 0", p = in(reg) byte as usize, options(nostack)) }
+        }
+    }
+}
+
+/// The calling thread's id (`GetCurrentThreadId`), for a DLL that imports
+/// nothing else.
+pub fn thread_id() -> u32 {
+    use nt_types::abi::ClientId;
+    let id = crate::field!(crate::field!(this_teb(), Teb.client_id), ClientId.unique_thread).read();
+    nt_types::wide(id) as u32
+}
