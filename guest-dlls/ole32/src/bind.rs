@@ -7,8 +7,9 @@
 //! is asked for (D320), so a proxy would refuse what the pointer can do. The
 //! object must bear calls from the threads that look it up.
 
-use com::guid::{IID_IBINDCTX, IID_IENUMMONIKER, IID_IRUNNINGOBJECTTABLE};
+use com::guid::{IID_IBINDCTX, IID_IRUNNINGOBJECTTABLE};
 use com::hr;
+use guest_common::com::{IEnumMoniker, IMoniker};
 use guest_common::object::{self, Class, Com, FALSE, Item, OK, received};
 use guest_common::{interface, invoke};
 use nt_types::Ptr;
@@ -352,19 +353,17 @@ pub fn write_time(p: u64, t: u64) {
 }
 
 /// What `IEnumMoniker` gives.
-#[derive(Clone, Debug)]
+#[derive(Debug)]
 pub struct OneMoniker(pub Com);
 
 impl Item for OneMoniker {
-    const IID: [u8; 16] = IID_IENUMMONIKER;
-    const SIZE: usize = size_of::<Ptr>();
+    type Enumerates = IEnumMoniker;
     type Heap = ProcessHeap;
-    fn give(&self, at: u64) -> Result<(), u32> {
-        self.0.clone().give(at);
-        Ok(())
+    fn give(&self) -> Result<GuestPtr<IMoniker>, u32> {
+        Ok(GuestPtr::new(self.0.clone().into_raw()))
     }
-    fn undo(at: u64) {
-        drop(Com::from_raw(ptr::read_ptr(at)));
+    fn undo(m: GuestPtr<IMoniker>) {
+        drop(Com::from_raw(m.addr()));
     }
 }
 

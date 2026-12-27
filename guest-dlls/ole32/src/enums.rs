@@ -1,14 +1,14 @@
 //! What ole32's `IEnumFORMATETC`, `IEnumOLEVERB` and `IEnumSTATDATA` give.
 
-use com::guid::{IID_IENUMFORMATETC, IID_IENUMOLEVERB};
 use com::hr;
+use guest_common::com::{IEnumFORMATETC, IEnumOLEVERB};
 use guest_common::object::Item;
 use nt_types::Ptr;
 use nt_types::abi::{FormatEtc, OleVerb};
 
 use crate::base::{Vector, copied, task_text};
 use crate::imports::{CoTaskBlock, ProcessHeap};
-use crate::ptr::{self, GuestPtr};
+use crate::ptr;
 
 /// A `FORMATETC` with its target device, which is a block that begins with
 /// its size.
@@ -72,28 +72,19 @@ impl Format {
     }
 }
 
-impl Clone for Format {
-    fn clone(&self) -> Format {
-        // Only `Item` asks for this trait; ole32 uses `try_clone`.
-        self.try_clone().unwrap_or(Format { etc: self.etc, device: None })
-    }
-}
-
 impl Item for Format {
-    const IID: [u8; 16] = IID_IENUMFORMATETC;
-    const SIZE: usize = size_of::<FormatEtc>();
+    type Enumerates = IEnumFORMATETC;
     type Heap = ProcessHeap;
-    fn give(&self, at: u64) -> Result<(), u32> {
-        GuestPtr::<FormatEtc>::new(at).write(self.for_program()?);
-        Ok(())
+    fn give(&self) -> Result<FormatEtc, u32> {
+        self.for_program()
     }
-    fn undo(at: u64) {
-        drop(CoTaskBlock::from_raw(nt_types::wide(GuestPtr::<FormatEtc>::new(at).read().ptd)));
+    fn undo(etc: FormatEtc) {
+        drop(CoTaskBlock::from_raw(nt_types::wide(etc.ptd)));
     }
 }
 
 /// An `OLEVERB`.
-#[derive(Clone, Debug)]
+#[derive(Debug)]
 pub struct Verb {
     pub verb: i32,
     pub name: Vector<u16>,
@@ -102,17 +93,13 @@ pub struct Verb {
 }
 
 impl Item for Verb {
-    const IID: [u8; 16] = IID_IENUMOLEVERB;
-    const SIZE: usize = size_of::<OleVerb>();
+    type Enumerates = IEnumOLEVERB;
     type Heap = ProcessHeap;
-    fn give(&self, at: u64) -> Result<(), u32> {
+    fn give(&self) -> Result<OleVerb, u32> {
         let name: Ptr = nt_types::narrow(task_text(&self.name)?);
-        let v =
-            OleVerb { verb: self.verb, name, menu_flags: self.menu_flags, attribs: self.attribs, ..Default::default() };
-        GuestPtr::<OleVerb>::new(at).write(v);
-        Ok(())
+        Ok(OleVerb { verb: self.verb, name, menu_flags: self.menu_flags, attribs: self.attribs, ..Default::default() })
     }
-    fn undo(at: u64) {
-        drop(CoTaskBlock::from_raw(nt_types::wide(GuestPtr::<OleVerb>::new(at).read().name)));
+    fn undo(v: OleVerb) {
+        drop(CoTaskBlock::from_raw(nt_types::wide(v.name)));
     }
 }

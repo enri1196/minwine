@@ -6,12 +6,9 @@
 //! it is transacted, when it is released; with `PROPSETFLAG_UNBUFFERED` after
 //! every change.
 
-use com::guid::{
-    IID_IENUMSTATPROPSETSTG, IID_IENUMSTATPROPSTG, IID_IPROPERTYSETSTORAGE, IID_IPROPERTYSTORAGE, IID_ISTORAGE,
-    IID_ISTREAM,
-};
+use com::guid::{IID_IPROPERTYSETSTORAGE, IID_IPROPERTYSTORAGE, IID_ISTORAGE, IID_ISTREAM};
 use com::hr;
-use guest_common::field;
+use guest_common::com::{IEnumSTATPROPSETSTG, IEnumSTATPROPSTG};
 use guest_common::object::{self, Answer, Class, Com, FALSE, Item, OK, create as object, read_guid, received};
 use guest_common::ptr::Arg64;
 use guest_common::{interface, invoke};
@@ -702,7 +699,7 @@ interface! {
 
 // ------------------------------------------------------------ enumerators
 
-#[derive(Clone, Debug)]
+#[derive(Debug)]
 struct Row {
     id: u32,
     vt: u16,
@@ -710,22 +707,15 @@ struct Row {
 }
 
 impl Item for Row {
-    const IID: [u8; 16] = IID_IENUMSTATPROPSTG;
-    const SIZE: usize = size_of::<StatPropStg>();
+    type Enumerates = IEnumSTATPROPSTG;
     const BAD: u32 = hr::STG_E_INVALIDPARAMETER;
     type Heap = ProcessHeap;
-    fn give(&self, at: u64) -> Result<(), u32> {
+    fn give(&self) -> Result<StatPropStg, u32> {
         let name = nt_types::narrow(self.name.as_deref().map_or(Ok(0), task_text)?);
-        GuestPtr::<StatPropStg>::new(at).write(StatPropStg {
-            name,
-            propid: self.id,
-            vt: self.vt,
-            ..Default::default()
-        });
-        Ok(())
+        Ok(StatPropStg { name, propid: self.id, vt: self.vt, ..Default::default() })
     }
-    fn undo(at: u64) {
-        drop(CoTaskBlock::from_raw(nt_types::wide(field!(GuestPtr::<StatPropStg>::new(at), StatPropStg.name).read())));
+    fn undo(row: StatPropStg) {
+        drop(CoTaskBlock::from_raw(nt_types::wide(row.name)));
     }
 }
 
@@ -734,15 +724,13 @@ impl Item for Row {
 struct Listed(StatPropSetStg);
 
 impl Item for Listed {
-    const IID: [u8; 16] = IID_IENUMSTATPROPSETSTG;
-    const SIZE: usize = size_of::<StatPropSetStg>();
+    type Enumerates = IEnumSTATPROPSETSTG;
     const BAD: u32 = hr::STG_E_INVALIDPARAMETER;
     type Heap = ProcessHeap;
-    fn give(&self, at: u64) -> Result<(), u32> {
-        GuestPtr::<StatPropSetStg>::new(at).write(self.0);
-        Ok(())
+    fn give(&self) -> Result<StatPropSetStg, u32> {
+        Ok(self.0)
     }
-    fn undo(_at: u64) {}
+    fn undo(_set: StatPropSetStg) {}
 }
 
 // ------------------------------------------------------------ opening

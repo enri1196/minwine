@@ -13,6 +13,7 @@ use com::guid::{
     IID_IOLEOBJECT, IID_IPERSIST, IID_IPERSISTSTORAGE, IID_IRUNNABLEOBJECT, IID_IUNKNOWN,
 };
 use com::hr;
+use guest_common::com::{Com as TypedCom, Guid, IUnknown};
 use guest_common::object::{
     self, Answer, Class, Com, FALSE, OK, Shared, code, create, read_guid, received, write_guid,
 };
@@ -97,7 +98,7 @@ impl Class for Embedded {
     fn outer(&self) -> u64 {
         self.outer.load(Ordering::Acquire)
     }
-    fn part(&self, iid: &[u8; 16]) -> Option<Com> {
+    fn part(&self, iid: &Guid) -> Result<TypedCom<IUnknown>, u32> {
         cache::part(&self.cache, iid)
     }
     fn end(&self) {

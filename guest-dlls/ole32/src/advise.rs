@@ -1,7 +1,8 @@
 //! Who wants to hear of an object: the advise holders (P14, D1319).
 
-use com::guid::{IID_IDATAADVISEHOLDER, IID_IENUMSTATDATA, IID_IOLEADVISEHOLDER};
+use com::guid::{IID_IDATAADVISEHOLDER, IID_IOLEADVISEHOLDER};
 use com::hr;
+use guest_common::com::IEnumSTATDATA;
 use guest_common::interface;
 use guest_common::invoke;
 use guest_common::object::{Answer, Class, Com, Item, OK, code, create};
@@ -15,7 +16,7 @@ use crate::clipboard::asked;
 use crate::enums::Format;
 use crate::imports::{CoTaskBlock, ProcessHeap};
 use crate::medium::Medium;
-use crate::ptr::{self, GuestPtr, Monitor, addr_of};
+use crate::ptr::{self, Monitor, addr_of};
 
 pub const ADVF_NODATA: u32 = 1;
 pub const ADVF_PRIMEFIRST: u32 = 2;
@@ -186,26 +187,15 @@ pub struct Stat {
     pub connection: u32,
 }
 
-impl Clone for Stat {
-    fn clone(&self) -> Stat {
-        // Only `Item` asks for this trait.
-        Stat { format: self.format.clone(), advf: self.advf, sink: self.sink.clone(), connection: self.connection }
-    }
-}
-
 impl Item for Stat {
-    const IID: [u8; 16] = IID_IENUMSTATDATA;
-    const SIZE: usize = size_of::<StatData>();
+    type Enumerates = IEnumSTATDATA;
     type Heap = ProcessHeap;
-    fn give(&self, at: u64) -> Result<(), u32> {
+    fn give(&self) -> Result<StatData, u32> {
         let format = self.format.as_ref().map(Format::for_program).transpose()?.unwrap_or_default();
         let sink = self.sink.clone().map_or(0, |s| narrow(s.into_raw()));
-        let s = StatData { format, advf: self.advf, sink, connection: self.connection, ..Default::default() };
-        GuestPtr::<StatData>::new(at).write(s);
-        Ok(())
+        Ok(StatData { format, advf: self.advf, sink, connection: self.connection, ..Default::default() })
     }
-    fn undo(at: u64) {
-        let s = GuestPtr::<StatData>::new(at).read();
+    fn undo(s: StatData) {
         drop(CoTaskBlock::from_raw(wide(s.format.ptd)));
         drop(Com::from_raw(wide(s.sink)));
     }

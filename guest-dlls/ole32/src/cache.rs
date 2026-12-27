@@ -12,6 +12,7 @@ use com::guid::{
     IID_IOLECACHECONTROL, IID_IPERSIST, IID_IPERSISTSTORAGE, IID_IVIEWOBJECT, IID_IVIEWOBJECT2,
 };
 use com::hr;
+use guest_common::com::{Com as TypedCom, Guid, IUnknown};
 use guest_common::object::{self, Answer, Class, Com, FALSE, OK, Shared, Weak, code, create, read_guid, write_guid};
 use guest_common::{interface, invoke};
 use nt_types::abi::{
@@ -1178,8 +1179,9 @@ interface! {
 }
 
 /// The interface `iid` of a cache that is part of another object.
-pub fn part(cache: &Shared<Cache>, iid: &[u8; 16]) -> Option<Com> {
-    cache.find(iid).filter(|i| *i <= OWN).map(|i| cache.interface(i))
+pub fn part(cache: &Shared<Cache>, iid: &Guid) -> Result<TypedCom<IUnknown>, u32> {
+    let own = cache.find(iid).filter(|i| *i <= OWN).ok_or(hr::E_NOINTERFACE)?;
+    TypedCom::of(GuestPtr::new(cache.head(own))).ok_or(hr::E_NOINTERFACE)
 }
 
 /// `HRESULT CreateDataCache(LPUNKNOWN pUnkOuter, REFCLSID rclsid, REFIID

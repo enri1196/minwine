@@ -2,10 +2,9 @@
 //! make and open them (D1318). What may be opened how, transactions and
 //! the file format are `ole_core`'s; this is the interfaces.
 
-use com::guid::{
-    IID_IENUMSTATSTG, IID_IPROPERTYSETSTORAGE, IID_IROOTSTORAGE, IID_ISEQUENTIALSTREAM, IID_ISTORAGE, IID_ISTREAM,
-};
+use com::guid::{IID_IPROPERTYSETSTORAGE, IID_IROOTSTORAGE, IID_ISEQUENTIALSTREAM, IID_ISTORAGE, IID_ISTREAM};
 use com::hr;
+use guest_common::com::IEnumSTATSTG;
 use guest_common::object::{self, Class, Com, FALSE, Item, OK, Shared, create, read_guid, received};
 use guest_common::{interface, invoke};
 use nt_types::Ptr;
@@ -301,16 +300,14 @@ pub fn write_all(to: u64, data: &[u8]) -> Result<u64, u32> {
 struct Entry(Stat);
 
 impl Item for Entry {
-    const IID: [u8; 16] = IID_IENUMSTATSTG;
-    const SIZE: usize = size_of::<StatStg>();
+    type Enumerates = IEnumSTATSTG;
     const BAD: u32 = hr::STG_E_INVALIDPARAMETER;
     type Heap = ProcessHeap;
-    fn give(&self, at: u64) -> Result<(), u32> {
-        GuestPtr::<StatStg>::new(at).write(stat_stg(&self.0, Some(self.0.meta.name.units()))?);
-        Ok(())
+    fn give(&self) -> Result<StatStg, u32> {
+        stat_stg(&self.0, Some(self.0.meta.name.units()))
     }
-    fn undo(at: u64) {
-        drop(CoTaskBlock::from_raw(nt_types::wide(GuestPtr::<StatStg>::new(at).read().name)));
+    fn undo(st: StatStg) {
+        drop(CoTaskBlock::from_raw(nt_types::wide(st.name)));
     }
 }
 

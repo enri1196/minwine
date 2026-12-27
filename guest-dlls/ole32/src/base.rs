@@ -139,7 +139,7 @@ impl<T> AsRef<[T]> for Items<T> {
 
 /// `IEnumXXX` over `v`.
 pub fn enumerate<T: Item>(v: Vector<T>) -> Result<Com, u32> {
-    object::Enum::start(object::create(Items(v))?)
+    object::Enum::start(object::create(Items(v))?).map(Com::from)
 }
 
 /// The [`Answer`] of giving `r` to the program at `out`.
