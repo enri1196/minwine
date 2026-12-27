@@ -2805,3 +2805,11 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   `m11_wow64_first_dlls`.
 - `BCryptGenRandom` fills memory that a program commits when it is first touched, as `ProcessPrng` does (D1422).
   Cases `m11_first_dlls` and `m11_wow64_first_dlls`.
+- C++ exceptions (vcruntime140, vcruntime140_1, ucrtbase, msvcrt; D1460): an object that is thrown again and
+  handled inside its own catch block lives until the outer handler ends, and is destroyed once;
+  `__uncaught_exceptions` is right after a structured exception leaves a destructor; vcruntime140 can be
+  unloaded while threads that used it live.
+- The small system DLLs (D1440), in both widths: imagehlp reads the certificates of a file that other
+  threads are reading through the same handle; an avrt association belongs to its thread, ends with it,
+  and a bad `TaskIndex` no longer hangs the next call; `IcmpSendEcho` refuses a handle that is none.
+  Case `m11_small_edges`.

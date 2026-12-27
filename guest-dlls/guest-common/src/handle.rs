@@ -1,6 +1,7 @@
 //! [`Handle`]: a kernel object's handle as a type of its own (D1336), and
-//! [`HModule`], a loaded module's (D1339), and [`HKey`], a registry key's
-//! (D1421). [`handle_types!`](crate::handle_types) declares a DLL's own handles
+//! [`HModule`], a loaded module's (D1339); [`FileHandle`], a file's, and [`Socket`]
+//! (D1440); [`HKey`], a registry key's (D1421).
+//! [`handle_types!`](crate::handle_types) declares a DLL's own handles
 //! (D1340).
 
 use nt_types::{Ptr, SPtr, narrow, wide, wide_s};
@@ -69,6 +70,86 @@ impl HModule {
 
 #[cfg(target_arch = "x86")]
 impl crate::ptr::Arg32 for HModule {}
+
+/// The handle of a file, or of a pipe, a console or a device, which `ReadFile`
+/// and the other file functions take alike. (`HFILE` is another thing, the
+/// number of `_lopen`.) It is a kernel object's handle, so it becomes a
+/// [`Handle`] freely, to be closed or duplicated; the other way is
+/// [`FileHandle::of`], in words.
+///
+/// `CreateFileW` fails with [`FileHandle::INVALID`], not with NULL. What a program
+/// passes may be either.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(transparent)]
+pub struct FileHandle(Handle);
+
+impl FileHandle {
+    pub const NULL: FileHandle = FileHandle(Handle::NULL);
+    /// `INVALID_HANDLE_VALUE`.
+    pub const INVALID: FileHandle = FileHandle(Handle::from_wide(u64::MAX));
+
+    /// `h` as a file's handle, whatever it names: the call it is given to finds
+    /// out.
+    pub const fn of(h: Handle) -> FileHandle {
+        FileHandle(h)
+    }
+
+    /// A file in the `u64` form that some imports return.
+    pub const fn from_wide(h: u64) -> FileHandle {
+        FileHandle(Handle::from_wide(h))
+    }
+
+    /// The `u64` form.
+    pub const fn wide(self) -> u64 {
+        self.0.wide()
+    }
+
+    pub const fn is_null(self) -> bool {
+        self.0.is_null()
+    }
+
+    pub const fn is_invalid(self) -> bool {
+        self.wide() == FileHandle::INVALID.wide()
+    }
+}
+
+impl From<FileHandle> for Handle {
+    fn from(file: FileHandle) -> Handle {
+        file.0
+    }
+}
+
+#[cfg(target_arch = "x86")]
+impl crate::ptr::Arg32 for FileHandle {}
+
+/// A `SOCKET` of Windows Sockets. Its number is a kernel handle's, but the
+/// functions of ws2_32 take it, and there 0 is a socket like another: the value
+/// that names none is [`Socket::INVALID`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(transparent)]
+pub struct Socket(SPtr);
+
+impl Socket {
+    /// `INVALID_SOCKET`.
+    pub const INVALID: Socket = Socket::from_wide(u64::MAX);
+
+    /// A socket in the `u64` form of the imports and the host crates.
+    pub const fn from_wide(s: u64) -> Socket {
+        Socket(narrow(s))
+    }
+
+    /// The `u64` form.
+    pub const fn wide(self) -> u64 {
+        wide_s(self.0)
+    }
+
+    pub const fn is_invalid(self) -> bool {
+        self.wide() == Socket::INVALID.wide()
+    }
+}
+
+#[cfg(target_arch = "x86")]
+impl crate::ptr::Arg32 for Socket {}
 
 /// An `HKEY`: an open registry key, or one of the predefined ones, which are
 /// numbers and never close. It widens with its sign, as they are defined

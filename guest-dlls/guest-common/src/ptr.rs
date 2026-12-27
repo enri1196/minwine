@@ -2129,6 +2129,8 @@ pub trait Signature: Copy {
     type Output;
     /// Call the code at `addr` with `args`; see [`GuestFn::call`].
     fn call_at(addr: u64, args: Self::Args) -> Self::Output;
+    /// Where the function is; see [`FnPtr::of`].
+    fn address(self) -> u64;
 }
 
 /// An argument type a callback may take (D1127). On x64 every type; on
@@ -2199,6 +2201,9 @@ macro_rules! signature {
                 let f = unsafe { core::mem::transmute::<usize, Self>(addr as usize) };
                 f($($v),*)
             }
+            fn address(self) -> u64 {
+                self as usize as u64
+            }
         }
     };
 }
@@ -2256,6 +2261,79 @@ impl<F: Signature> GuestFn<F> {
     /// guest, as it would on Windows.
     pub fn call(self, args: F::Args) -> F::Output {
         F::call_at(self.addr, args)
+    }
+}
+
+/// A pointer to a function of signature `F`, or NULL, as a program passes one,
+/// keeps one in a structure and gets one back (D1460): pointer-sized, so that an
+/// export, an import and a `#[repr(C)]` struct take it as it is. It cannot be
+/// called: [`get`](Self::get) gives the [`GuestFn`] to call, unless it is NULL.
+#[repr(transparent)]
+pub struct FnPtr<F> {
+    addr: Ptr,
+    // `fn() -> F`: `Send` and `Sync`, as the integer it is.
+    _sig: PhantomData<fn() -> F>,
+}
+
+const _: () = assert!(size_of::<FnPtr<fn()>>() == size_of::<fn()>());
+
+impl<F> Clone for FnPtr<F> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<F> Copy for FnPtr<F> {}
+
+impl<F> PartialEq for FnPtr<F> {
+    fn eq(&self, other: &Self) -> bool {
+        self.addr == other.addr
+    }
+}
+
+impl<F> Eq for FnPtr<F> {}
+
+impl<F> fmt::Debug for FnPtr<F> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "FnPtr({:#x})", self.addr)
+    }
+}
+
+// SAFETY: a `#[repr(transparent)]` `Ptr`: any address is a value.
+unsafe impl<F> Pod for FnPtr<F> {}
+
+#[cfg(target_arch = "x86")]
+impl<F> Arg32 for FnPtr<F> {}
+
+impl<F> FnPtr<F> {
+    /// The function at `addr`, which the API contract says has signature `F`.
+    pub const fn new(addr: u64) -> Self {
+        FnPtr { addr: narrow(addr), _sig: PhantomData }
+    }
+
+    /// NULL.
+    pub const fn null() -> Self {
+        FnPtr::new(0)
+    }
+
+    pub const fn addr(self) -> u64 {
+        nt_types::wide(self.addr)
+    }
+
+    pub const fn is_null(self) -> bool {
+        self.addr == 0
+    }
+}
+
+impl<F: Signature> FnPtr<F> {
+    /// The pointer to `f`, a function of the DLL's own that other code calls.
+    pub fn of(f: F) -> Self {
+        FnPtr::new(f.address())
+    }
+
+    /// The function to call; `None` for NULL.
+    pub const fn get(self) -> Option<GuestFn<F>> {
+        if self.is_null() { None } else { Some(GuestFn::new(self.addr())) }
     }
 }
 
@@ -2725,4 +2803,35 @@ _minwine_call_this32:
             crate::rt::fail_fast(nt_types::NtStatus::NOT_IMPLEMENTED)
         }
     }
+}
+
+// ------------------------------------------------------------ small DLLs (D1440)
+
+// SAFETY: a `#[repr(transparent)]` `Handle`.
+unsafe impl Pod for crate::handle::FileHandle {}
+
+// SAFETY: a `#[repr(transparent)]` `SPtr`.
+unsafe impl Pod for crate::handle::Socket {}
+
+impl<T: Pod> GuestPtr<T> {
+    /// Fault here if the `T` cannot be written, and leave it as it is: for an
+    /// out parameter, before the function makes what a fault in the
+    /// [`write`](Self::write) at its end would leave behind. (Writing back what
+    /// [`read`](Self::read) gave is no such test: the compiler drops it.)
+    pub fn probe_write(self) {
+        let first = self.addr();
+        for byte in [first, first.wrapping_add(size_of::<T>().saturating_sub(1) as u64)] {
+            // SAFETY: guest-pointer contract above; a locked OR with 0 changes
+            // no bit, and loses no other thread's write.
+            unsafe { core::arch::asm!("lock or byte ptr [{p}], 0", p = in(reg) byte as usize, options(nostack)) }
+        }
+    }
+}
+
+/// The calling thread's id (`GetCurrentThreadId`), for a DLL that imports
+/// nothing else.
+pub fn thread_id() -> u32 {
+    use nt_types::abi::ClientId;
+    let id = crate::field!(crate::field!(this_teb(), Teb.client_id), ClientId.unique_thread).read();
+    nt_types::wide(id) as u32
 }

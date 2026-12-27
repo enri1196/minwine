@@ -1,0 +1,6 @@
+; vcruntime140's count of uncaught exceptions, which vcruntime140_cxx.def
+; does not list: `cargo xtask guest-progs` makes libvcruntime140_count.a of it
+; (D82) for m11_cxxeh_edges.cpp (D1460).
+LIBRARY vcruntime140.dll
+EXPORTS
+__uncaught_exceptions

@@ -770,7 +770,7 @@ pub fn level_of(src: &str) -> Result<Level> {
 /// in `x86/` below the output directory; a `.def` name is a cdecl function
 /// or data there, as the CRT's are (D1150), and a C++ name is the x86 one of
 /// the same function (D1175).
-pub fn build_progs(root: &Path) -> Result<Vec<PathBuf>> {
+pub fn build_progs(root: &Path, only: &[String]) -> Result<Vec<PathBuf>> {
     let cc = std::env::var("MINGW_CC").unwrap_or_else(|_| "x86_64-w64-mingw32-clang".into());
     let cxx = std::env::var("MINGW_CXX").unwrap_or_else(|_| "x86_64-w64-mingw32-clang++".into());
     // The dlltool beside `$MINGW_CC`, not the first on PATH: GNU binutils'
@@ -809,6 +809,11 @@ pub fn build_progs(root: &Path) -> Result<Vec<PathBuf>> {
         .filter(|p| p.extension().is_some_and(|e| e == "c" || e == "cpp"))
         .collect();
     srcs.sort();
+    let is = |p: &PathBuf, name: &String| p.file_stem().is_some_and(|s| s.to_str() == Some(name));
+    if let Some(unknown) = only.iter().find(|n| !srcs.iter().any(|p| is(p, n))) {
+        return Err(format!("no program {unknown} in tests/guest-progs"));
+    }
+    srcs.retain(|p| only.is_empty() || only.iter().any(|n| is(p, n)));
     let mut progs = Vec::new();
     for src in srcs {
         let text = util::read(&src)?;

@@ -12,6 +12,8 @@
 #[allow(dead_code)]
 mod imports;
 
+use guest_common::{handle, nt_types, ptr};
+
 #[cfg(windows)]
 core::arch::global_asm!(include_str!(concat!(env!("OUT_DIR"), "/forwarders.s")));
 

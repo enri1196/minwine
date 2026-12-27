@@ -13,52 +13,65 @@
 #[allow(non_snake_case)]
 mod imports;
 
-use vcruntime_eh::eh::{self, Guest};
-use vcruntime_eh::{FAST_FAIL_FATAL_APP_EXIT, Runtime, fast_fail};
+use core::ffi::c_void;
+
+use crt::abi::ThreadExceptionBlock;
+use crt::cxxeh::fh4::FuncInfo4;
+use guest_common::handle::HModule;
+use guest_common::ptr::GuestPtr;
+use nt_types::abi::{Context, DispatcherContext, ExceptionRecord};
+use vcruntime_eh::eh::{self, Dispatch, Format, Guest};
+use vcruntime_eh::{Code, Disposition, FAST_FAIL_FATAL_APP_EXIT, Runtime, StackFrame, UnwindHistoryTable, fast_fail};
 
 /// The runtime for the shared glue: the thread block and `terminate` are
 /// vcruntime140's, through its exports.
 struct Vcr1;
 
 impl Runtime for Vcr1 {
-    fn block() -> u64 {
-        imports::__current_exception()
+    /// The current exception's place is the block's first word.
+    fn block() -> GuestPtr<ThreadExceptionBlock> {
+        const _: () = assert!(core::mem::offset_of!(ThreadExceptionBlock, current) == 0);
+        imports::__current_exception().cast()
     }
     fn terminate() -> ! {
         imports::__std_terminate();
         fast_fail(FAST_FAIL_FATAL_APP_EXIT)
     }
-    fn rtl_unwind_ex(frame: u64, target_ip: u64, record: u64, retval: u64, context: u64, history: u64) {
-        imports::RtlUnwindEx(frame, target_ip, record, retval, context, history)
+    fn rtl_unwind_ex(
+        frame: GuestPtr<StackFrame>,
+        target_ip: GuestPtr<Code>,
+        record: GuestPtr<ExceptionRecord>,
+        return_value: u64,
+        context: GuestPtr<Context>,
+        history: GuestPtr<UnwindHistoryTable>,
+    ) {
+        imports::RtlUnwindEx(frame, target_ip, record, return_value, context, history)
     }
-    fn rtl_pc_to_file_header(pc: u64, base: u64) -> u64 {
-        imports::RtlPcToFileHeader(pc, base)
+    fn rtl_pc_to_file_header(address: GuestPtr<c_void>, base: GuestPtr<HModule>) -> HModule {
+        imports::RtlPcToFileHeader(address, base)
     }
 }
 
 // The guarded caller and the catch callback, over this DLL's runtime.
 vcruntime_eh::assembly!(Vcr1);
 
-use crt::cxxeh::Image;
-use crt::cxxeh::fh4::FuncInfo4;
-use guest_common::field;
-use guest_common::ptr::{GuestPtr, read_u32};
-use nt_types::abi::DispatcherContext;
-
 /// `EXCEPTION_DISPOSITION __CxxFrameHandler4(EXCEPTION_RECORD *, void *EstablisherFrame,
 /// CONTEXT *, DISPATCHER_CONTEXT *)`: the FH4 frame handler (D165). The
 /// handler data is the RVA of a FuncInfo4; its IP map and continuations
 /// count from the start of the frame's function entry.
 #[unsafe(no_mangle)]
-pub extern "system" fn __CxxFrameHandler4(record: u64, frame: u64, context: u64, dc: u64) -> u32 {
-    let mem = Guest::<Vcr1>::new(record, context);
-    let d = GuestPtr::<DispatcherContext>::new(dc);
-    let image =
-        Image::from_headers(&mem, field!(d, DispatcherContext.image_base).read()).unwrap_or_else(vcruntime_eh::bad);
-    let rva = read_u32(field!(d, DispatcherContext.handler_data).read());
-    let start = image.base + read_u32(field!(d, DispatcherContext.function_entry).read()) as u64;
-    let fi = FuncInfo4::read(&mem, image, rva, start).unwrap_or_else(vcruntime_eh::bad);
-    eh::handle::<Vcr1, _>(&fi, image, record, frame, context, dc, 4)
+pub extern "system" fn __CxxFrameHandler4(
+    record: GuestPtr<ExceptionRecord>,
+    frame: GuestPtr<StackFrame>,
+    context: GuestPtr<Context>,
+    dispatcher: GuestPtr<DispatcherContext>,
+) -> Disposition {
+    let d = Dispatch::new(record, frame, context, dispatcher);
+    let mem = Guest::<Vcr1>::new(d.exception, d.context);
+    let image = d.image(&mem);
+    let start = d.function_start(&image);
+    let fi = FuncInfo4::read(&mem, image, d.tables(), start).unwrap_or_else(vcruntime_eh::bad);
+    eh::handle::<Vcr1, _>(&fi, image, &d, Format::Fh4)
 }
 
 // No process state: the entry point only returns TRUE.

@@ -269,9 +269,20 @@ of it would take most of the time.
 **Windows runs.** The user approved them for this work on 2026-12-27, wherever a doubt about Windows
 arises. So a doubt is settled by a run, not left as inferred:
 - the agent writes a probe that only observes, as CLAUDE.md says ("Observing Windows and native runs"), runs
-  it under minwine first, and gives it to the lead;
-- the lead puts the probes of several agents into one run, starts it, and files its output unedited. An
-  agent that cannot go on without the answer says so, and its probe does not wait for others;
+  it under minwine first, commits and pushes it;
+- **the agent starts the run itself** (the user, 2026-12-27: runs are preferred to any comparison with
+  Wine), on its own branch, and reads the answer before it reports:
+
+  ```sh
+  gh workflow run m11-three-games-windows.yml --ref typed/<branch> -f probes="<program> <program>" -f seconds=120
+  ```
+
+  The input `probes` takes any program of `tests/guest-progs` by its name, and only those are built. The
+  self-checking tests of the repaired defects run there too: one that fails on Windows is wrong;
+- the output is filed unedited in `docs/m11-evidence/typed/<letter><n>/`, with a `README.md` that names the
+  run, the commit and the question. A failed run keeps its number;
+- questions that belong together go into one run. This is for the typing work alone, and for no workflow
+  but this one;
 - the repair follows what Windows shows, before the DLL is merged where that is possible;
 - what no run can show, or has not shown yet, is marked as inferred in the code, the case and the decision.
 
@@ -331,8 +342,8 @@ Replace what is in angle brackets.
 >
 > **Limits.** No unrelated refactors. If a repair changes shared code or another DLL, tell me and wait for
 > the answer to that part. No Wine code and no data derived from Wine. A function works or fails with the
-> documented error: no fake success. When you doubt what Windows does, write a probe and give it to me: I
-> start the runs on Windows. Mark what stays inferred. No new dependency and no installation without a yes. No `cargo xtask ci`: I run it. Push only your own branch,
+> documented error: no fake success. When you doubt what Windows does, write a probe and run it on
+> Windows, as section 6 says. Mark what stays inferred. No new dependency and no installation without a yes. No `cargo xtask ci`: I run it. Push only your own branch,
 > never with force.
 >
 > **Report** after each DLL as section 7 says, and go on with the next when I have merged it.

@@ -5,83 +5,26 @@
 //! rules and the errors are `pe_core::certificates`', tested on the host;
 //! this DLL reads the caller's file handle and copies the results out.
 //!
-//! The handle is read through kernelbase's `SetFilePointerEx` and
-//! `ReadFile`, and its file pointer is put back where it was before each
-//! call returns (inferred: no run observes Windows' pointer afterwards).
+//! The file is read through a mapping, and its file pointer stays where it is
+//! (`image`, D1440; inferred: no run observes Windows' pointer).
 //! Every other imagehlp function is absent (D54).
 
 #![no_std]
 #![allow(non_snake_case)]
 
+mod image;
 mod imports;
 
-use guest_common::ptr::{self, GuestPtr, addr_of, set_last_error};
-use nt_types::{Ptr, SPtr};
-use pe_core::certificates::{self as certs, DataError};
+use guest_common::handle::{self, FileHandle};
+use guest_common::ptr::{self, GuestPtr, set_last_error, write_bytes};
+use pe_core::certificates::{self as certs, DataError, WinCertificate};
 
-use imports as k;
+use image::Image;
 
 #[cfg(windows)]
 core::arch::global_asm!(include_str!(concat!(env!("OUT_DIR"), "/forwarders.s")));
 
 guest_common::dll_entry!();
-
-const FILE_BEGIN: u32 = 0;
-const FILE_CURRENT: u32 = 1;
-/// The most one `ReadFile` asks for.
-const READ_CHUNK: u64 = 1 << 26;
-
-/// The caller's file, its pointer put back when dropped.
-struct Handle {
-    h: u64,
-    saved: i64,
-}
-
-impl Handle {
-    /// `h`, its file pointer remembered; `None` when it has none (a closed
-    /// or bad handle), which the functions answer as a file that cannot be
-    /// read.
-    fn new(h: u64) -> Option<Handle> {
-        let mut saved = 0i64;
-        (k::SetFilePointerEx(h, 0, addr_of(&mut saved), FILE_CURRENT) != 0).then_some(Handle { h, saved })
-    }
-
-    /// Fill the `len` bytes at guest address `dst` from offset `at`; false
-    /// on any failure or short read.
-    fn read_to(&self, at: u64, dst: u64, len: u64) -> bool {
-        let Ok(start) = i64::try_from(at) else { return false };
-        if k::SetFilePointerEx(self.h, start, 0, FILE_BEGIN) == 0 {
-            return false;
-        }
-        let mut done = 0u64;
-        while done < len {
-            let want = (len - done).min(READ_CHUNK) as u32;
-            let mut got = 0u32;
-            if k::ReadFile(self.h, dst + done, want, addr_of(&mut got), 0) == 0 || got == 0 {
-                return false;
-            }
-            done += u64::from(got);
-        }
-        true
-    }
-}
-
-impl Drop for Handle {
-    fn drop(&mut self) {
-        k::SetFilePointerEx(self.h, self.saved, 0, FILE_BEGIN);
-    }
-}
-
-impl certs::File for Handle {
-    fn size(&self) -> Option<u64> {
-        let mut size = 0u64;
-        (k::GetFileSizeEx(self.h, addr_of(&mut size)) != 0).then_some(size)
-    }
-
-    fn read_at(&self, at: u64, buf: &mut [u8]) -> bool {
-        self.read_to(at, buf.as_mut_ptr() as u64, buf.len() as u64)
-    }
-}
 
 /// FALSE with `error` as the last error.
 fn fail(error: u32) -> u32 {
@@ -98,23 +41,30 @@ fn fail(error: u32) -> u32 {
 /// a NULL count or an unreadable handle `ERROR_INVALID_PARAMETER` (D884).
 #[unsafe(no_mangle)]
 pub extern "system" fn ImageEnumerateCertificates(
-    file: SPtr,
+    file: FileHandle,
     type_filter: u16,
-    count: Ptr,
-    indices: Ptr,
+    count: GuestPtr<u32>,
+    indices: GuestPtr<u32>,
     index_count: u32,
 ) -> u32 {
-    let file = nt_types::wide_s(file);
-    let count = nt_types::wide(count);
-    let indices = nt_types::wide(indices);
-    let Some(f) = Handle::new(file) else { return fail(certs::ERROR_INVALID_PARAMETER) };
-    let room = if indices == 0 { 0 } else { index_count };
-    let r = certs::enumerate(&f, type_filter, count != 0, room, |slot, i| {
-        GuestPtr::<u32>::new(indices).add(slot as usize).write(i)
+    let Some(image) = Image::open(file) else { return fail(certs::ERROR_INVALID_PARAMETER) };
+    let room = if indices.is_null() { 0 } else { index_count };
+    let mut unwritten = None;
+    let r = certs::enumerate(&image, type_filter, !count.is_null(), room, |slot, i| {
+        let at = indices.add(slot as usize);
+        if unwritten.is_none() && !image::put(i, at) {
+            unwritten = Some((at, i));
+        }
     });
+    // Nothing is held any more when the program's memory faults.
+    drop(image);
+    if let Some((at, i)) = unwritten {
+        at.write(i);
+        return fail(certs::ERROR_INVALID_PARAMETER);
+    }
     match r {
         Ok(n) => {
-            GuestPtr::<u32>::new(count).write(n);
+            count.write(n);
             1
         }
         Err(e) => fail(e),
@@ -126,13 +76,13 @@ pub extern "system" fn ImageEnumerateCertificates(
 /// first `sizeof(WIN_CERTIFICATE)` bytes. Every failure is
 /// `ERROR_INVALID_PARAMETER` (D884).
 #[unsafe(no_mangle)]
-pub extern "system" fn ImageGetCertificateHeader(file: SPtr, index: u32, out: Ptr) -> u32 {
-    let file = nt_types::wide_s(file);
-    let out = nt_types::wide(out);
-    let Some(f) = Handle::new(file) else { return fail(certs::ERROR_INVALID_PARAMETER) };
-    match certs::header(&f, index, out != 0) {
+pub extern "system" fn ImageGetCertificateHeader(file: FileHandle, index: u32, out: GuestPtr<WinCertificate>) -> u32 {
+    let Some(image) = Image::open(file) else { return fail(certs::ERROR_INVALID_PARAMETER) };
+    let r = certs::header(&image, index, !out.is_null());
+    drop(image);
+    match r {
         Ok((bytes, n)) => {
-            ptr::write_bytes(GuestPtr::new(out), &bytes[..n]);
+            write_bytes(out.cast(), &bytes[..n]);
             1
         }
         Err(e) => fail(e),
@@ -146,24 +96,25 @@ pub extern "system" fn ImageGetCertificateHeader(file: SPtr, index: u32, out: Pt
 /// needed and the buffer untouched; other failures `ERROR_INVALID_PARAMETER`
 /// (D884).
 #[unsafe(no_mangle)]
-pub extern "system" fn ImageGetCertificateData(file: SPtr, index: u32, out: Ptr, length: Ptr) -> u32 {
-    let file = nt_types::wide_s(file);
-    let out = nt_types::wide(out);
-    let length = nt_types::wide(length);
-    let Some(f) = Handle::new(file) else { return fail(certs::ERROR_INVALID_PARAMETER) };
-    let len = GuestPtr::<u32>::new(length);
-    let have = (length != 0).then(|| len.read());
-    match certs::data(&f, index, have, out != 0) {
+pub extern "system" fn ImageGetCertificateData(
+    file: FileHandle,
+    index: u32,
+    out: GuestPtr<WinCertificate>,
+    length: GuestPtr<u32>,
+) -> u32 {
+    let Some(image) = Image::open(file) else { return fail(certs::ERROR_INVALID_PARAMETER) };
+    let room = (!length.is_null()).then(|| length.read());
+    let r = certs::data(&image, index, room, !out.is_null())
+        .and_then(|e| image.copy_to(e.offset, out.cast(), e.length.into()).then_some(e).ok_or(DataError::Invalid));
+    drop(image);
+    match r {
         Ok(e) => {
-            if !f.read_to(e.offset, out, u64::from(e.length)) {
-                return fail(certs::ERROR_INVALID_PARAMETER);
-            }
-            len.write(e.length);
+            length.write(e.length);
             1
         }
         Err(e) => {
-            if let DataError::Insufficient(need) = e {
-                len.write(need);
+            if let DataError::Insufficient(needed) = e {
+                length.write(needed);
             }
             fail(e.code())
         }

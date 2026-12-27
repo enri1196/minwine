@@ -12,7 +12,7 @@ use core::fmt;
 use core::marker::PhantomData;
 
 use crate::handle::Handle;
-use crate::ptr::{self, GuestPtr, Pod};
+use crate::ptr::{self, FnPtr, GuestPtr, Pod};
 use crate::sync::AtomicPointer;
 
 /// A type that one instruction loads or stores. Its address must be a
@@ -57,6 +57,15 @@ impl<T> Word for GuestPtr<T> {
         GuestPtr::new(ptr::load_ptr(addr))
     }
     fn store_at(addr: u64, v: GuestPtr<T>) {
+        ptr::store_ptr(addr, v.addr());
+    }
+}
+
+impl<F> Word for FnPtr<F> {
+    fn load_at(addr: u64) -> FnPtr<F> {
+        FnPtr::new(ptr::load_ptr(addr))
+    }
+    fn store_at(addr: u64, v: FnPtr<F>) {
         ptr::store_ptr(addr, v.addr());
     }
 }
@@ -122,6 +131,14 @@ impl<T> Atomic<GuestPtr<T>> {
     /// (D1343), as to a table that the first of several threads makes.
     pub fn compare_exchange(&self, old: GuestPtr<T>, new: GuestPtr<T>) -> Result<(), GuestPtr<T>> {
         ptr::cas_ptr_seen(self.word.addr(), old.addr(), new.addr()).map_err(GuestPtr::new)
+    }
+}
+
+impl<F> Atomic<FnPtr<F>> {
+    /// `new` into the word, and the function that was there: what the C
+    /// runtime's `_set_*_handler` functions do (D1460).
+    pub fn swap(&self, new: FnPtr<F>) -> FnPtr<F> {
+        FnPtr::new(ptr::swap_ptr(self.word.addr(), new.addr()))
     }
 }
 

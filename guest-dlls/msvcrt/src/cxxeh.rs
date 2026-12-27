@@ -8,10 +8,13 @@
 //! The functions a program sets with C++ names (`set_terminate` and its kin)
 //! are exported under those names only, as Windows' msvcrt has them.
 
-use crt::abi::ThreadExceptionBlock;
+use core::ffi::c_void;
+
+use crt::abi::{ThreadExceptionBlock, ThrowInfo, TypeDescriptor};
 use guest_common::field;
-use guest_common::ptr::{GuestPtr, cdecl};
+use guest_common::ptr::{FnPtr, GuestPtr, cdecl};
 use nt_types::Ptr;
+use nt_types::abi::ExceptionRecord;
 
 use vcruntime_eh::Runtime;
 
@@ -26,27 +29,44 @@ fn block() -> GuestPtr<ThreadExceptionBlock> {
 }
 
 impl Runtime for Vcrt {
-    fn block() -> u64 {
-        block().addr()
+    fn block() -> GuestPtr<ThreadExceptionBlock> {
+        block()
     }
     fn terminate() -> ! {
         terminate()
     }
     const EMPTY_THROW_PASSES: bool = true;
-    fn se_translator() -> u64 {
-        field!(errno::ptd(), Ptd.se_translator).read()
+    fn se_translator() -> FnPtr<vcruntime_eh::SeTranslator> {
+        FnPtr::new(field!(errno::ptd(), Ptd.se_translator).read())
     }
     #[cfg(target_arch = "x86")]
-    fn rtl_unwind(frame: u32, record: u32) {
-        imports::RtlUnwind(frame.into(), 0, record.into(), 0)
+    fn rtl_unwind(frame: GuestPtr<vcruntime_eh::eh32::Registration>, record: GuestPtr<ExceptionRecord>) {
+        imports::RtlUnwind(frame.addr(), 0, record.addr(), 0)
     }
     #[cfg(not(target_arch = "x86"))]
-    fn rtl_unwind_ex(frame: u64, target_ip: u64, record: u64, retval: u64, context: u64, history: u64) {
-        imports::RtlUnwindEx(frame, target_ip, record, retval, context, history)
+    fn rtl_unwind_ex(
+        frame: GuestPtr<vcruntime_eh::StackFrame>,
+        target_ip: GuestPtr<vcruntime_eh::Code>,
+        record: GuestPtr<ExceptionRecord>,
+        return_value: u64,
+        context: GuestPtr<vcruntime_eh::Context>,
+        history: GuestPtr<vcruntime_eh::UnwindHistoryTable>,
+    ) {
+        imports::RtlUnwindEx(
+            frame.addr(),
+            target_ip.addr(),
+            record.addr(),
+            return_value,
+            context.addr(),
+            history.addr(),
+        )
     }
     #[cfg(not(target_arch = "x86"))]
-    fn rtl_pc_to_file_header(pc: u64, base: u64) -> u64 {
-        imports::RtlPcToFileHeader(pc, base)
+    fn rtl_pc_to_file_header(
+        address: GuestPtr<c_void>,
+        base: GuestPtr<guest_common::handle::HModule>,
+    ) -> guest_common::handle::HModule {
+        guest_common::handle::HModule::from_wide(imports::RtlPcToFileHeader(address.addr(), base.addr()))
     }
 }
 
@@ -55,40 +75,53 @@ impl Runtime for Vcrt {
 /// (`vcruntime_eh::assembly!`, D1150).
 #[cfg(not(target_arch = "x86"))]
 #[unsafe(no_mangle)]
-pub extern "system" fn __CxxFrameHandler3(record: u64, frame: u64, context: u64, dc: u64) -> u32 {
-    vcruntime_eh::eh::frame_handler3::<Vcrt>(record, frame, context, dc)
+pub extern "system" fn __CxxFrameHandler3(
+    record: GuestPtr<ExceptionRecord>,
+    frame: GuestPtr<vcruntime_eh::StackFrame>,
+    context: GuestPtr<vcruntime_eh::Context>,
+    dispatcher: GuestPtr<nt_types::abi::DispatcherContext>,
+) -> vcruntime_eh::Disposition {
+    use vcruntime_eh::eh::{Dispatch, frame_handler3};
+    frame_handler3::<Vcrt>(&Dispatch::new(record, frame, context, dispatcher))
 }
 
 /// [`__CxxFrameHandler3`]'s older name.
 #[cfg(not(target_arch = "x86"))]
 #[unsafe(no_mangle)]
-pub extern "system" fn __CxxFrameHandler2(record: u64, frame: u64, context: u64, dc: u64) -> u32 {
-    __CxxFrameHandler3(record, frame, context, dc)
+pub extern "system" fn __CxxFrameHandler2(
+    record: GuestPtr<ExceptionRecord>,
+    frame: GuestPtr<vcruntime_eh::StackFrame>,
+    context: GuestPtr<vcruntime_eh::Context>,
+    dispatcher: GuestPtr<nt_types::abi::DispatcherContext>,
+) -> vcruntime_eh::Disposition {
+    __CxxFrameHandler3(record, frame, context, dispatcher)
 }
 
 /// [`__CxxFrameHandler3`]'s oldest name, what the DLLs of Visual C++ 6 to
 /// 2003 and Windows' own import.
 #[cfg(not(target_arch = "x86"))]
 #[unsafe(no_mangle)]
-pub extern "system" fn __CxxFrameHandler(record: u64, frame: u64, context: u64, dc: u64) -> u32 {
-    __CxxFrameHandler3(record, frame, context, dc)
+pub extern "system" fn __CxxFrameHandler(
+    record: GuestPtr<ExceptionRecord>,
+    frame: GuestPtr<vcruntime_eh::StackFrame>,
+    context: GuestPtr<vcruntime_eh::Context>,
+    dispatcher: GuestPtr<nt_types::abi::DispatcherContext>,
+) -> vcruntime_eh::Disposition {
+    __CxxFrameHandler3(record, frame, context, dispatcher)
 }
 
 /// `void _CxxThrowException(void *object, _ThrowInfo *info)`: raise the
 /// C++ exception (D165); `(NULL, NULL)` is `throw;`.
 #[unsafe(no_mangle)]
-pub extern "system" fn _CxxThrowException(object: Ptr, info: Ptr) -> ! {
-    #[cfg(target_arch = "x86")]
-    vcruntime_eh::eh32::throw(object, info, imports::RtlRaiseException);
-    #[cfg(not(target_arch = "x86"))]
-    vcruntime_eh::eh::throw::<Vcrt>(object, info, imports::RtlRaiseException)
+pub extern "system" fn _CxxThrowException(object: GuestPtr<c_void>, info: GuestPtr<ThrowInfo>) -> ! {
+    vcruntime_eh::throw::<Vcrt>(object, info, |record| imports::RtlRaiseException(record.addr()))
 }
 
 /// `void __stdcall __CxxLongjmpUnwind(_JUMP_BUFFER *)` (D1150): what
 /// `longjmp` calls for a function with C++ exception handling.
 #[cfg(target_arch = "x86")]
 #[unsafe(no_mangle)]
-pub extern "system" fn __CxxLongjmpUnwind(buffer: Ptr) {
+pub extern "system" fn __CxxLongjmpUnwind(buffer: GuestPtr<vcruntime_eh::eh32::JumpBuffer>) {
     vcruntime_eh::eh32::longjmp_unwind::<Vcrt>(buffer);
 }
 
@@ -102,21 +135,26 @@ pub extern "C" fn __uncaught_exception() -> u8 {
 /// `PVOID __RTDynamicCast(PVOID inptr, LONG VfDelta, PVOID SrcType, PVOID
 /// TargetType, BOOL isReference)`: see [`vcruntime_eh::rtti`].
 #[unsafe(no_mangle)]
-pub extern "C" fn __RTDynamicCast(inptr: Ptr, vf_delta: i32, src: Ptr, target: Ptr, is_reference: i32) -> u64 {
-    let [inptr, src, target] = [inptr, src, target].map(nt_types::wide);
-    vcruntime_eh::rtti::dynamic_cast(inptr, vf_delta, src, target, is_reference != 0)
+pub extern "C" fn __RTDynamicCast(
+    object: GuestPtr<c_void>,
+    vf_delta: i32,
+    source: GuestPtr<TypeDescriptor>,
+    target: GuestPtr<TypeDescriptor>,
+    is_reference: i32,
+) -> GuestPtr<c_void> {
+    vcruntime_eh::rtti::dynamic_cast(object, vf_delta, source, target, is_reference != 0)
 }
 
 /// `PVOID __RTtypeid(PVOID inptr)`: see [`vcruntime_eh::rtti`].
 #[unsafe(no_mangle)]
-pub extern "C" fn __RTtypeid(inptr: Ptr) -> u64 {
-    vcruntime_eh::rtti::type_id(nt_types::wide(inptr))
+pub extern "C" fn __RTtypeid(object: GuestPtr<c_void>) -> GuestPtr<TypeDescriptor> {
+    vcruntime_eh::rtti::type_id(object)
 }
 
 /// `PVOID __RTCastToVoid(PVOID inptr)`: `dynamic_cast<void *>`.
 #[unsafe(no_mangle)]
-pub extern "C" fn __RTCastToVoid(inptr: Ptr) -> u64 {
-    vcruntime_eh::rtti::cast_to_void(nt_types::wide(inptr))
+pub extern "C" fn __RTCastToVoid(object: GuestPtr<c_void>) -> GuestPtr<c_void> {
+    vcruntime_eh::rtti::cast_to_void(object)
 }
 
 // ------------------------------------------------------------- the thread's handlers
