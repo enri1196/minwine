@@ -4,6 +4,7 @@
 use com::hr;
 use guest_common::com::{IOleInPlaceActiveObject, IOleInPlaceFrame};
 use guest_common::message::{LParam, LResult, WParam};
+use guest_common::object::{Answer, OK, code};
 use nt_types::abi::{Accel, Msg, OleInPlaceFrameInfo, OleMenuGroupWidths};
 use nt_types::wide;
 
@@ -108,12 +109,16 @@ struct Frame {
     /// The object's window, or NULL when it gets none any more.
     object: Hwnd,
     old: FnPtr<WndProc>,
+    /// The window has our procedure, or one that another put before it.
+    hooked: bool,
     bar: Bar,
     /// The popup menu that is open, or was last, is the object's.
     at_object: bool,
 }
 
-/// The frames. No window is called, and no menu asked, while they are locked.
+/// The frames, those too that have their own procedure back: a message may be
+/// on its way to ours still. No window is called, and no menu asked, while
+/// they are locked.
 static FRAMES: RwLock<Option<Vector<Frame>>> = RwLock::new(None);
 
 /// What `f` does with the frame `window`, if it is one.
@@ -160,43 +165,50 @@ pub extern "system" fn OleSetMenuDescriptor(
     if !crate::is_window(object) {
         return hr::OLE_E_INVALIDHWND;
     }
-    let frame = Frame { window, object, old: k::GetWindowLongPtrW(window, GWLP_WNDPROC), bar, at_object: false };
-    match hook(frame) {
-        Ok(true) => {
-            k::SetWindowLongPtrW(window, GWLP_WNDPROC, ours());
-            hr::S_OK
-        }
-        Ok(false) => hr::S_OK,
-        Err(e) => e,
-    }
+    code(hook(window, object, bar))
 }
 
-/// Note the frame, in one step with the look for one of the same window, of
-/// which there is one only. Whether it is new.
-fn hook(new: Frame) -> Result<bool, u32> {
+/// Give the window our procedure, unless it has it, and note the frame, in one
+/// step: another thread may do the same, or [`unhook`].
+fn hook(window: Hwnd, object: Hwnd, bar: Bar) -> Answer {
     let mut frames = FRAMES.write();
     let frames = frames.get_or_insert_with(|| Vector::new_in(HEAP));
-    if let Some(frame) = frames.iter_mut().find(|f| f.window == new.window) {
-        *frame = Frame { old: frame.old, ..new };
-        return Ok(false);
+    // A window that has its own procedure back ends unheard.
+    frames.retain(|f| crate::is_window(f.window));
+    let old = k::GetWindowLongPtrW(window, GWLP_WNDPROC);
+    let mut new = Frame { window, object, old, hooked: true, bar, at_object: false };
+    match frames.iter_mut().find(|f| f.window == window) {
+        Some(frame) => {
+            let hooked = frame.hooked;
+            // The program may have put ours back itself.
+            if hooked || old == ours() {
+                new.old = frame.old;
+            }
+            *frame = new;
+            if hooked {
+                return OK;
+            }
+        }
+        None if old == ours() => return Err(hr::E_UNEXPECTED),
+        None => {
+            make_room(frames)?;
+            frames.push(new);
+        }
     }
-    if new.old == ours() {
-        // Another thread takes our procedure off this window just now.
-        return Err(hr::E_UNEXPECTED);
-    }
-    make_room(frames)?;
-    frames.push(new);
-    Ok(true)
+    k::SetWindowLongPtrW(window, GWLP_WNDPROC, ours());
+    OK
 }
 
 /// Give the window its procedure back, unless someone else has replaced
 /// ours since; then ours only passes messages on.
 fn unhook(window: Hwnd) {
-    if k::GetWindowLongPtrW(window, GWLP_WNDPROC) != ours() {
-        with_frame(window, |f| f.object = Hwnd::NULL);
-    } else if let Some(frame) = take_frame(window) {
-        k::SetWindowLongPtrW(window, GWLP_WNDPROC, frame.old);
-    }
+    with_frame(window, |f| {
+        f.object = Hwnd::NULL;
+        if f.hooked && k::GetWindowLongPtrW(window, GWLP_WNDPROC) == ours() {
+            k::SetWindowLongPtrW(window, GWLP_WNDPROC, f.old);
+            f.hooked = false;
+        }
+    });
 }
 
 enum To {
