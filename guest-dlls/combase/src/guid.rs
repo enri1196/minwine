@@ -1,255 +1,194 @@
 //! GUID text and ProgIDs (D318, run r2's guid family, run r4's actctx).
 
-use com::guid::{self as g, Clsid};
+use com::guid::{self as g, Clsid, TEXT_UNITS};
 use com::hr;
-use manifest::blob::{self, Blob};
+use guest_common::com::Guid;
+use guest_common::object::{Answer, OK, code};
+use manifest::blob;
 
-use crate::activate::{self, HKCR};
-use crate::base::{self, Wide, read_guid, write_guid};
+use crate::activate::{in_context, keyed_data};
+use crate::base::{path_with, units};
+use crate::handle::Key;
 use crate::imports as k;
 use crate::memory::CoTaskBlock;
-use crate::ptr::{self, GuestPtr, addr_of, write_ptr};
-use nt_types::Ptr;
+use crate::ptr::{self, GuestPtr, GuestSlice, wide_str};
+
+const NULL: Guid = [0; 16];
+
+// ------------------------------------------------------------ text
+
+/// Unit `i` of the string at `text`, 0 past its end, for any `i`.
+fn at(text: GuestPtr<u16>) -> impl Fn(usize) -> u16 {
+    let text = wide_str(text);
+    move |i| if i < text.len() { text.get(i) } else { 0 }
+}
+
+/// The GUID that the text at `text` is, with its braces.
+pub fn parsed(text: GuestPtr<u16>) -> Option<Guid> {
+    let mut id = NULL;
+    g::parse_braced(at(text), &mut id).then_some(id)
+}
+
+/// Give the program a string in CoTaskMem.
+fn give(out: GuestPtr<GuestPtr<u16>>, text: impl Iterator<Item = u16> + Clone) -> Answer {
+    let text = CoTaskBlock::from_units(text);
+    let is_there = text.is_some();
+    out.write(GuestPtr::new(text.map_or(0, CoTaskBlock::into_raw)));
+    if is_there { OK } else { Err(hr::E_OUTOFMEMORY) }
+}
 
 /// `int StringFromGUID2(REFGUID rguid, LPOLESTR lpsz, int cchMax)`: 39, or 0
 /// when the buffer is smaller (nothing written).
 #[unsafe(no_mangle)]
-pub extern "system" fn StringFromGUID2(guid: Ptr, out: Ptr, cch: i32) -> i32 {
-    let guid = nt_types::wide(guid);
-    let out = nt_types::wide(out);
-    if cch < g::TEXT_UNITS as i32 || out == 0 {
+pub extern "system" fn StringFromGUID2(id: GuestPtr<Guid>, out: GuestPtr<u16>, size: i32) -> i32 {
+    if size < TEXT_UNITS as i32 || out.is_null() {
         return 0;
     }
-    let t = g::format(&read_guid(guid));
-    let out = GuestPtr::<u16>::new(out);
-    for (i, &u) in t.iter().enumerate() {
-        out.add(i).write(u);
-    }
-    g::TEXT_UNITS as i32
+    GuestSlice::new(out, TEXT_UNITS).copy_from(&g::format(&id.read()));
+    TEXT_UNITS as i32
 }
 
 /// `HRESULT StringFromCLSID(REFCLSID rclsid, LPOLESTR *lplpsz)`
 #[unsafe(no_mangle)]
-pub extern "system" fn StringFromCLSID(guid: Ptr, out: Ptr) -> u32 {
-    let guid = nt_types::wide(guid);
-    let out = nt_types::wide(out);
-    if guid == 0 || out == 0 {
+pub extern "system" fn StringFromCLSID(id: GuestPtr<Guid>, out: GuestPtr<GuestPtr<u16>>) -> u32 {
+    if id.is_null() || out.is_null() {
         return hr::E_INVALIDARG;
     }
-    let t = g::format(&read_guid(guid));
-    let s = CoTaskBlock::from_units(t[..38].iter().copied());
-    let ok = s.is_some();
-    write_ptr(out, s.map_or(0, CoTaskBlock::into_raw));
-    if ok { hr::S_OK } else { hr::E_OUTOFMEMORY }
+    code(give(out, path_with("", &id.read(), "")))
 }
 
 /// `HRESULT StringFromIID(REFIID rclsid, LPOLESTR *lplpsz)`
 #[unsafe(no_mangle)]
-pub extern "system" fn StringFromIID(guid: Ptr, out: Ptr) -> u32 {
-    let guid = nt_types::wide(guid);
-    let out = nt_types::wide(out);
-    StringFromCLSID(nt_types::narrow(guid), nt_types::narrow(out))
-}
-
-fn at(s: u64) -> impl Fn(usize) -> u16 {
-    let n = ptr::wcslen(s);
-    move |i| if i < n { GuestPtr::<u16>::new(s).add(i).read() } else { 0 }
-}
-
-/// The CLSID of ProgID `name` in the registry (following `CurVer` once).
-fn progid_registry(name: u64, depth: u32) -> Option<[u8; 16]> {
-    let sub = Wide::of(base::units(name).chain("\\CLSID".encode_utf16()))?;
-    let mut h = 0u64;
-    if k::RegOpenKeyExW(HKCR, sub.addr(), 0, 0x2_0019, addr_of(&mut h)) == 0 {
-        let text = activate::reg_string(h, 0);
-        k::RegCloseKey(h);
-        let mut out = [0u8; 16];
-        return (text.is_some_and(|t| g::parse_braced(at(t.addr()), &mut out))).then_some(out);
-    }
-    if depth > 0 {
-        return None;
-    }
-    let cur = Wide::of(base::units(name).chain("\\CurVer".encode_utf16()))?;
-    if k::RegOpenKeyExW(HKCR, cur.addr(), 0, 0x2_0019, addr_of(&mut h)) != 0 {
-        return None;
-    }
-    let next = activate::reg_string(h, 0);
-    k::RegCloseKey(h);
-    progid_registry(next?.addr(), depth + 1)
-}
-
-/// The CLSID of ProgID `name` in the active context's ProgID section.
-fn progid_context(name: u64) -> Option<[u8; 16]> {
-    let mut data = activate::keyed_data();
-    if k::FindActCtxSectionStringW(0, 0, blob::SECTION_COM_PROGID_REDIRECTION, name, addr_of(&mut data)) == 0 {
-        return None;
-    }
-    let p = data.data;
-    (p != 0).then(|| read_guid(nt_types::wide(p)))
-}
-
-fn progid_lookup(name: u64, context: bool) -> Result<[u8; 16], u32> {
-    if ptr::read_u16(name) == 0 {
-        return Err(hr::CO_E_CLASSSTRING);
-    }
-    let r = if context { progid_context(name) } else { None };
-    r.or_else(|| progid_registry(name, 0)).ok_or(hr::CO_E_CLASSSTRING)
-}
-
-fn clsid_from_progid(name: u64, out: u64) -> u32 {
-    if name == 0 || out == 0 {
-        return hr::E_INVALIDARG;
-    }
-    match progid_lookup(name, true) {
-        Ok(c) => {
-            write_guid(out, &c);
-            hr::S_OK
-        }
-        Err(e) => {
-            write_guid(out, &[0; 16]);
-            e
-        }
-    }
-}
-
-/// `HRESULT CLSIDFromProgID(LPCOLESTR lpszProgID, LPCLSID lpclsid)`
-#[unsafe(no_mangle)]
-pub extern "system" fn CLSIDFromProgID(name: Ptr, out: Ptr) -> u32 {
-    let name = nt_types::wide(name);
-    let out = nt_types::wide(out);
-    clsid_from_progid(name, out)
-}
-
-/// `HRESULT CLSIDFromProgIDEx(LPCOLESTR lpszProgID, LPCLSID lpclsid)`
-#[unsafe(no_mangle)]
-pub extern "system" fn CLSIDFromProgIDEx(name: Ptr, out: Ptr) -> u32 {
-    let name = nt_types::wide(name);
-    let out = nt_types::wide(out);
-    clsid_from_progid(name, out)
+pub extern "system" fn StringFromIID(id: GuestPtr<Guid>, out: GuestPtr<GuestPtr<u16>>) -> u32 {
+    StringFromCLSID(id, out)
 }
 
 /// `HRESULT CLSIDFromString(LPCOLESTR lpsz, LPCLSID pclsid)`: braced text
 /// parsed with Windows' partial writes, other text as a registry ProgID
 /// (run r4: not the context's), NULL as `GUID_NULL`.
 #[unsafe(no_mangle)]
-pub extern "system" fn CLSIDFromString(s: Ptr, out: Ptr) -> u32 {
-    let s = nt_types::wide(s);
-    let out = nt_types::wide(out);
-    if out == 0 {
+pub extern "system" fn CLSIDFromString(text: GuestPtr<u16>, out: GuestPtr<Guid>) -> u32 {
+    if out.is_null() {
         return hr::E_INVALIDARG;
     }
-    if s == 0 {
-        write_guid(out, &[0; 16]);
+    if text.is_null() {
+        out.write(NULL);
         return hr::S_OK;
     }
-    let mut cur = read_guid(out);
-    match g::clsid_from_string(at(s), &mut cur) {
-        Clsid::Parsed => {
-            write_guid(out, &cur);
-            hr::S_OK
-        }
-        Clsid::Bad => {
-            write_guid(out, &cur);
-            hr::CO_E_CLASSSTRING
-        }
-        Clsid::Empty => hr::CO_E_CLASSSTRING,
-        Clsid::ProgId => match progid_lookup(s, false) {
-            Ok(c) => {
-                write_guid(out, &c);
-                hr::S_OK
-            }
-            Err(e) => {
-                write_guid(out, &[0; 16]);
-                e
-            }
-        },
-    }
+    let mut id = out.read();
+    let answer = match g::clsid_from_string(at(text), &mut id) {
+        Clsid::Parsed => OK,
+        Clsid::Bad => Err(hr::CO_E_CLASSSTRING),
+        Clsid::Empty => return hr::CO_E_CLASSSTRING,
+        Clsid::ProgId => return give_class(out, in_registry(text)),
+    };
+    out.write(id);
+    code(answer)
 }
 
 /// `HRESULT IIDFromString(LPCOLESTR lpsz, LPIID lpiid)`
 #[unsafe(no_mangle)]
-pub extern "system" fn IIDFromString(s: Ptr, out: Ptr) -> u32 {
-    let s = nt_types::wide(s);
-    let out = nt_types::wide(out);
-    if out == 0 {
+pub extern "system" fn IIDFromString(text: GuestPtr<u16>, out: GuestPtr<Guid>) -> u32 {
+    if out.is_null() {
         return hr::E_INVALIDARG;
     }
-    if s == 0 {
-        write_guid(out, &[0; 16]);
+    if text.is_null() {
+        out.write(NULL);
         return hr::S_OK;
     }
-    let mut cur = read_guid(out);
-    let r = g::iid_from_string(at(s), ptr::wcslen(s), &mut cur);
-    write_guid(out, &cur);
+    let mut id = out.read();
+    let r = g::iid_from_string(at(text), wide_str(text).len(), &mut id);
+    out.write(id);
     r
 }
 
-/// The `progid` attribute of the context's `comClass` for `clsid`.
-fn progid_of_context(clsid: &[u8; 16]) -> Option<u64> {
-    let mut data = activate::keyed_data();
-    let mut c = *clsid;
-    if k::FindActCtxSectionGuid(0, 0, blob::SECTION_COM_SERVER_REDIRECTION, addr_of(&mut c), addr_of(&mut data)) == 0 {
-        return None;
+// ------------------------------------------------------------ ProgIDs
+
+/// The class that ProgID `name` has in the registry (following `CurVer` once).
+fn in_registry(name: GuestPtr<u16>) -> Option<Guid> {
+    let key = |sub: &'static str| Key::class(units(name).chain(sub.encode_utf16()));
+    if let Some(class) = key("\\CLSID") {
+        return parsed(class.string(GuestPtr::null())?.ptr());
     }
-    let addr = data.section_global_data;
-    let len = data.section_global_data_length as usize;
-    let b = Blob::new(ptr::bytes(nt_types::wide(addr), len)).ok()?;
-    let f = b.find_com(clsid)?;
-    let (_, progid, _) = b.com_entry(&f);
-    (progid.len > 0).then(|| CoTaskBlock::from_units(b.units(progid)).map_or(0, CoTaskBlock::into_raw))
+    let current = key("\\CurVer")?.string(GuestPtr::null())?;
+    let class = Key::class(current.units().chain("\\CLSID".encode_utf16()))?;
+    parsed(class.string(GuestPtr::null())?.ptr())
 }
 
-/// `HRESULT ProgIDFromCLSID(REFCLSID clsid, LPOLESTR *lplpszProgID)`
+/// The class that ProgID `name` has in the active context.
+fn in_active_context(name: GuestPtr<u16>) -> Option<Guid> {
+    let mut data = keyed_data();
+    let section = blob::SECTION_COM_PROGID_REDIRECTION;
+    let found = k::FindActCtxSectionStringW(0, GuestPtr::null(), section, name, GuestPtr::of(&mut data));
+    let class = GuestPtr::<Guid>::new(nt_types::wide(data.data));
+    (found != 0 && !class.is_null()).then(|| class.read())
+}
+
+/// Give the program a ProgID's class, or the null one.
+fn give_class(out: GuestPtr<Guid>, class: Option<Guid>) -> u32 {
+    out.write(class.unwrap_or(NULL));
+    if class.is_some() { hr::S_OK } else { hr::CO_E_CLASSSTRING }
+}
+
+/// `HRESULT CLSIDFromProgID(LPCOLESTR lpszProgID, LPCLSID lpclsid)`
 #[unsafe(no_mangle)]
-pub extern "system" fn ProgIDFromCLSID(clsid: Ptr, out: Ptr) -> u32 {
-    let clsid = nt_types::wide(clsid);
-    let out = nt_types::wide(out);
-    if clsid == 0 || out == 0 {
+pub extern "system" fn CLSIDFromProgID(name: GuestPtr<u16>, out: GuestPtr<Guid>) -> u32 {
+    if name.is_null() || out.is_null() {
         return hr::E_INVALIDARG;
     }
-    let c = read_guid(clsid);
-    if let Some(s) = progid_of_context(&c) {
-        write_ptr(out, s);
-        return hr::S_OK;
+    let find = || in_active_context(name).or_else(|| in_registry(name));
+    give_class(out, if name.read() == 0 { None } else { find() })
+}
+
+/// `HRESULT CLSIDFromProgIDEx(LPCOLESTR lpszProgID, LPCLSID lpclsid)`
+#[unsafe(no_mangle)]
+pub extern "system" fn CLSIDFromProgIDEx(name: GuestPtr<u16>, out: GuestPtr<Guid>) -> u32 {
+    CLSIDFromProgID(name, out)
+}
+
+/// `HRESULT ProgIDFromCLSID(REFCLSID clsid, LPOLESTR *lplpszProgID)`: the
+/// active context's, else the registry's.
+#[unsafe(no_mangle)]
+pub extern "system" fn ProgIDFromCLSID(class: GuestPtr<Guid>, out: GuestPtr<GuestPtr<u16>>) -> u32 {
+    if class.is_null() || out.is_null() {
+        return hr::E_INVALIDARG;
     }
-    let text = g::format(&c);
-    let path = Wide::of("CLSID\\".encode_utf16().chain(text[..38].iter().copied()).chain("\\ProgID".encode_utf16()));
-    let mut h = 0u64;
-    let found = path.and_then(|p| {
-        (k::RegOpenKeyExW(HKCR, p.addr(), 0, 0x2_0019, addr_of(&mut h)) == 0).then(|| {
-            let v = activate::reg_string(h, 0);
-            k::RegCloseKey(h);
-            v
-        })
+    let class = class.read();
+    let given = in_context(&class, |blob, found| {
+        let (_model, name, _dll) = blob.com_entry(found);
+        (name.len > 0).then(|| give(out, blob.units(name)))
     });
-    match found.flatten() {
-        Some(v) => {
-            write_ptr(out, CoTaskBlock::from_units(base::units(v.addr())).map_or(0, CoTaskBlock::into_raw));
-            hr::S_OK
-        }
+    if let Some(answer) = given {
+        return code(answer);
+    }
+    let name = Key::class(path_with("CLSID\\", &class, "\\ProgID")).and_then(|key| key.string(GuestPtr::null()));
+    match name {
+        Some(name) => code(give(out, name.units())),
         None => {
-            write_ptr(out, 0);
+            out.write(GuestPtr::null());
             hr::REGDB_E_CLASSNOTREG
         }
     }
 }
 
-/// `HRESULT CoCreateGuid(GUID *pguid)`: a version-4 GUID from the
-/// processor's DRBG.
+// ------------------------------------------------------------ new ones
+
+/// A version-4 GUID from the processor's random numbers; `None` if it has none.
+pub fn random() -> Option<Guid> {
+    let id = u128::from(ptr::rdrand64()?) | u128::from(ptr::rdrand64()?) << 64;
+    let mut id = nt_types::abi::Guid::from_bytes(id.to_le_bytes());
+    id.data3 = id.data3 & 0x0FFF | 0x4000; // the version
+    id.data4[0] = id.data4[0] & 0x3F | 0x80; // the variant
+    Some(id.to_bytes())
+}
+
+/// `HRESULT CoCreateGuid(GUID *pguid)`
 #[unsafe(no_mangle)]
-pub extern "system" fn CoCreateGuid(out: Ptr) -> u32 {
-    let out = nt_types::wide(out);
-    if out == 0 {
+pub extern "system" fn CoCreateGuid(out: GuestPtr<Guid>) -> u32 {
+    if out.is_null() {
         return hr::E_INVALIDARG;
     }
-    let (Some(a), Some(b)) = (crate::ptr::rdrand64(), crate::ptr::rdrand64()) else {
-        return hr::E_UNEXPECTED;
-    };
-    let mut bytes = [0u8; 16];
-    bytes[..8].copy_from_slice(&a.to_le_bytes()); // byte-offset: random words into a new GUID's bytes
-    bytes[8..].copy_from_slice(&b.to_le_bytes()); // byte-offset: random words into a new GUID's bytes
-    bytes[7] = bytes[7] & 0x0F | 0x40; // Data3's version nibble
-    bytes[8] = bytes[8] & 0x3F | 0x80; // the variant
-    write_guid(out, &bytes);
+    let Some(new) = random() else { return hr::E_UNEXPECTED };
+    out.write(new);
     hr::S_OK
 }

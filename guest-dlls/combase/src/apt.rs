@@ -1,288 +1,492 @@
-//! Apartments and initialization (D318, runs r1 to r5).
+//! Apartments and initialization (D318, D1481, runs r1 to r5).
 //!
-//! The table: index 0 is the MTA, 1 the neutral apartment, the others
-//! STAs. Each apartment has a kind, an owning thread (an STA), a user count
-//! (the MTA: its threads and usage cookies), a call queue with its event
-//! (an STA, D320), a generation that makes its OXIDs unique, and a context
-//! object for `CoGetContextToken`.
+//! A thread enters an apartment with `CoInitializeEx` and leaves it with its
+//! last `CoUninitialize` or its end. A single-threaded apartment is its thread's
+//! alone and has a queue of [`Work`] from others (D320); the multithreaded one
+//! is there as long as somebody keeps it ([`MtaUser`]); the neutral one always.
 
+use core::mem;
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
 use com::hr;
-use guest_common::atomic::Atomic;
-use guest_common::com::IUnknown;
+use guest_common::class;
+use guest_common::com::{Com, IUnknown};
+use guest_common::field;
+use guest_common::object::{Shared, create};
+use guest_common::sync::SpinLock;
 
-use crate::base::{self, lock, ts};
-use crate::f;
-use crate::imports::{self as k, HeapBlock};
-use crate::ptr::{GuestPtr, read_u64, write_ptr, write_u32, write_u64};
-use nt_types::Ptr;
+use crate::base::{self, List, ThreadState, ts};
+use crate::call::{self, Call};
+use crate::context::{Context, Place};
+use crate::handle::{Event, Handle};
+use crate::imports::{self as k, HeapBlock, ProcessHeap, RwLock};
+use crate::ptr::GuestPtr;
+use crate::{activate, context, stub};
 
-pub const MAX: usize = 64;
-pub const MTA: usize = 0;
-pub const NA: usize = 1;
+// ------------------------------------------------------------ which apartment
 
-pub const FREE: u32 = 0;
-pub const KIND_STA: u32 = 1;
-pub const KIND_MTA: u32 = 2;
-pub const KIND_NA: u32 = 3;
+/// An apartment. Each one, the multithreaded ones that follow each other
+/// included, has a number of its own that never comes back, so what belonged
+/// to one that has ended is nobody else's.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[repr(transparent)]
+pub struct Apt(u64);
 
-pub static KIND: [AtomicU32; MAX] = [const { AtomicU32::new(0) }; MAX];
-pub static TID: [AtomicU32; MAX] = [const { AtomicU32::new(0) }; MAX];
-pub static USERS: [AtomicU32; MAX] = [const { AtomicU32::new(0) }; MAX];
-pub static GEN: [AtomicU32; MAX] = [const { AtomicU32::new(0) }; MAX];
-/// The STA's call-queue event (auto-reset).
-pub static EVENT: [AtomicU64; MAX] = [const { AtomicU64::new(0) }; MAX];
-/// The STA's call queue: first and last record.
-pub static QHEAD: [AtomicU64; MAX] = [const { AtomicU64::new(0) }; MAX];
-pub static QTAIL: [AtomicU64; MAX] = [const { AtomicU64::new(0) }; MAX];
-/// The apartment's context object (`CoGetContextToken`).
-pub static CONTEXT: [Atomic<GuestPtr<IUnknown>>; MAX] = [const { Atomic::zero() }; MAX];
-/// The main STA's index + 1.
-pub static MAIN: AtomicU32 = AtomicU32::new(0);
-/// The MTA's members that are minwine's own DLL worker threads (D561),
-/// counted under the lock with `USERS[MTA]`.
-static INTERNAL_MTA: AtomicU32 = AtomicU32::new(0);
+impl Apt {
+    pub const NONE: Apt = Apt(0);
+    pub const NEUTRAL: Apt = Apt(3);
+    /// The lower bits: which kind it is.
+    const KIND: u64 = 3;
+    const STA: u64 = 1;
+    const MTA: u64 = 2;
 
-static PROCESS_ID: AtomicU32 = AtomicU32::new(0);
-static SERVER_REFS: AtomicU32 = AtomicU32::new(0);
+    fn new(kind: u64) -> Apt {
+        static LAST: AtomicU64 = AtomicU64::new(0);
+        Apt((LAST.fetch_add(1, Ordering::Relaxed) + 1) << 2 | kind)
+    }
 
-/// The OXID of apartment `i`: its index and generation, salted per
-/// process.
-pub fn oxid(i: usize) -> u64 {
-    u64::from(PROCESS_ID.load(Ordering::Relaxed)) << 32 | u64::from(GEN[i].load(Ordering::Relaxed)) << 8 | i as u64
+    pub fn is_sta(self) -> bool {
+        self.0 & Apt::KIND == Apt::STA
+    }
+
+    pub fn is_mta(self) -> bool {
+        self.0 & Apt::KIND == Apt::MTA
+    }
+
+    /// Its OXID in marshal data, which nothing reads back.
+    pub fn oxid(self) -> u64 {
+        u64::from(CoGetCurrentProcess()) << 32 | self.0 & 0xFFFF_FFFF
+    }
+
+    fn some(self) -> Option<Apt> {
+        (self != Apt::NONE).then_some(self)
+    }
+}
+
+// ------------------------------------------------------------ the apartments
+
+/// What another thread gives a single-threaded apartment to do.
+#[derive(Debug)]
+pub enum Work {
+    Call(Shared<Call>),
+    /// A reference to an object of the apartment's, to let go of there.
+    Release(Com<IUnknown>),
+}
+
+#[derive(Debug)]
+struct Sta {
+    id: Apt,
+    tid: u32,
+    /// Signalled when there is work.
+    wake: Event,
+    queue: List<Work>,
+    context: Shared<Context>,
+    /// Its thread has left: calls are refused, references still taken.
+    ending: bool,
+}
+
+/// The multithreaded apartment; its number is `NONE` while nobody keeps it.
+#[derive(Debug)]
+struct Mta {
+    id: Apt,
+    users: u32,
+    /// How many of the users are minwine's own threads (D561).
+    internal: u32,
+}
+
+#[derive(Debug)]
+struct Apartments {
+    stas: List<Sta>,
+    /// The first single-threaded apartment of the program's, while it is
+    /// there: never one of combase's hosts (run r5: a class without a threading
+    /// model ran in the caller's STA while the host STA lived).
+    main: Apt,
+    mta: Mta,
+}
+
+static ALL: RwLock<Apartments> =
+    RwLock::new(Apartments { stas: List::new(), main: Apt::NONE, mta: Mta { id: Apt::NONE, users: 0, internal: 0 } });
+
+/// The contexts of the multithreaded and of the neutral apartment, which are
+/// there for the life of the process.
+static CONTEXTS: RwLock<Option<[Shared<Context>; 2]>> = RwLock::new(None);
+
+impl Apartments {
+    fn sta(&self, a: Apt) -> Option<&Sta> {
+        self.stas.iter().find(|s| s.id == a)
+    }
+
+    fn sta_mut(&mut self, a: Apt) -> Option<&mut Sta> {
+        self.stas.iter_mut().find(|s| s.id == a)
+    }
 }
 
 pub fn init() -> bool {
     PROCESS_ID.store(k::GetCurrentProcessId().rotate_left(13) ^ 0x4D57_0001, Ordering::Relaxed);
-    KIND[NA].store(KIND_NA, Ordering::Release);
-    let na = crate::context::new(NA, 0);
-    CONTEXT[NA].store(na);
-    !na.is_null()
+    let (Ok(mta), Ok(neutral)) = (context::new(Place::Mta), context::new(Place::Neutral)) else { return false };
+    let mut contexts = CONTEXTS.write();
+    *contexts = Some([mta, neutral]);
+    true
 }
 
-// ------------------------------------------------------------ which apartment
-
 /// The thread's own apartment (from `CoInitializeEx`).
-pub fn own() -> Option<usize> {
-    let a = base::ts_get(ts::apt);
-    (a != 0).then(|| a as usize - 1)
+pub fn own() -> Option<Apt> {
+    base::ts_get(ts::apt).some()
+}
+
+/// The thread's own apartment, if it is a single-threaded one.
+pub fn own_sta() -> Option<Apt> {
+    own().filter(|a| a.is_sta())
+}
+
+/// The multithreaded apartment, if there is one.
+pub fn mta() -> Option<Apt> {
+    let all = ALL.read();
+    all.mta.id.some()
 }
 
 /// The thread's apartment, the implicit MTA counting.
-pub fn current() -> Option<usize> {
-    own().or_else(|| (USERS[MTA].load(Ordering::Acquire) > 0).then_some(MTA))
+pub fn current() -> Option<Apt> {
+    own().or_else(mta)
 }
 
-pub fn is_sta(i: usize) -> bool {
-    KIND[i].load(Ordering::Acquire) == KIND_STA
+pub fn is_alive(a: Apt) -> bool {
+    let all = ALL.read();
+    a == Apt::NEUTRAL || all.mta.id == a || all.sta(a).is_some_and(|s| !s.ending)
 }
 
-pub fn is_main(i: usize) -> bool {
-    MAIN.load(Ordering::Acquire) as usize == i + 1
+pub fn is_main(a: Apt) -> bool {
+    let all = ALL.read();
+    all.main == a
+}
+
+/// The program's main STA.
+pub fn main() -> Option<Apt> {
+    let all = ALL.read();
+    all.main.some()
+}
+
+/// The thread of an STA; 0 for an apartment that has no thread of its own.
+pub fn tid_of(a: Apt) -> u32 {
+    let all = ALL.read();
+    all.sta(a).map_or(0, |s| s.tid)
+}
+
+/// The context object of an apartment that is there.
+pub fn context_of(a: Apt) -> Option<Shared<Context>> {
+    if a.is_sta() {
+        let all = ALL.read();
+        return all.sta(a).map(|s| s.context.clone());
+    }
+    let contexts = CONTEXTS.read();
+    let [mta, neutral] = contexts.as_ref()?;
+    Some(if a == Apt::NEUTRAL { neutral.clone() } else { mta.clone() })
+}
+
+// ------------------------------------------------------------ an STA's work
+
+/// Give apartment `a` something to do. If it cannot, that comes back with the
+/// reason: whoever gave it lets go of it, with no lock held.
+pub fn give(a: Apt, work: Work) -> Result<(), (u32, Work)> {
+    let mut all = ALL.write();
+    let taken = all.sta_mut(a).filter(|s| !s.ending || matches!(work, Work::Release(_)));
+    let Some(sta) = taken else { return Err((hr::RPC_E_SERVER_DIED_DNE, work)) };
+    sta.queue.push(work).map_err(|work| (hr::E_OUTOFMEMORY, work))?;
+    sta.wake.set();
+    Ok(())
+}
+
+/// The first of the work that apartment `a` was given that is `wanted`.
+fn take(a: Apt, wanted: fn(&Work) -> bool) -> Option<Work> {
+    let mut all = ALL.write();
+    all.sta_mut(a)?.queue.take(wanted)
+}
+
+/// The next of the work that apartment `a`, this thread's, was given.
+pub fn next_work(a: Apt) -> Option<Work> {
+    take(a, |_| true)
+}
+
+/// The event that says that apartment `a`, this thread's, has work. It is good
+/// until the thread leaves the apartment.
+pub fn wake_of(a: Apt) -> Option<Handle> {
+    let all = ALL.read();
+    all.sta(a).map(|s| s.wake.handle())
+}
+
+/// Let go of `object`, which belongs to apartment `home`: on that one's thread
+/// if it is an STA that is there and has another one.
+pub fn release_at(home: Apt, object: Com<IUnknown>) {
+    let elsewhere = home.is_sta() && {
+        let all = ALL.read();
+        all.sta(home).is_some_and(|s| s.tid != k::GetCurrentThreadId())
+    };
+    if elsewhere {
+        // If it is gone by now, or has no memory: here.
+        drop(give(home, Work::Release(object)));
+    }
 }
 
 // ------------------------------------------------------------ joining and leaving
 
-fn join_mta_locked() {
-    if USERS[MTA].fetch_add(1, Ordering::AcqRel) == 0 {
-        GEN[MTA].fetch_add(1, Ordering::Relaxed);
-        KIND[MTA].store(KIND_MTA, Ordering::Release);
-        if CONTEXT[MTA].load().is_null() {
-            // It outlives this MTA and serves the next one.
-            CONTEXT[MTA].store(crate::context::new(MTA, 0));
+/// The thread, whose state is `state`, is in `a` now.
+fn enter(state: GuestPtr<ThreadState>, a: Apt) {
+    ts::apt(state).write(a);
+    ts::init(state).write(1);
+}
+
+/// A new STA of this thread; `None` without memory.
+fn new_sta(host: bool) -> Option<Apt> {
+    let id = Apt::new(Apt::STA);
+    let sta = Sta {
+        id,
+        tid: k::GetCurrentThreadId(),
+        wake: Event::new()?,
+        queue: List::new(),
+        context: context::new(Place::Sta(id)).ok()?,
+        ending: false,
+    };
+    let refused = {
+        let mut all = ALL.write();
+        let refused = all.stas.push(sta).err();
+        if refused.is_none() && !host && all.main == Apt::NONE {
+            all.main = id;
+        }
+        refused
+    };
+    refused.is_none().then_some(id)
+}
+
+/// The thread has left STA `a`: its calls fail, its stubs and class objects
+/// go, the DLLs that nobody needs any more are freed.
+fn end_sta(a: Apt) {
+    {
+        let mut all = ALL.write();
+        if all.main == a {
+            all.main = Apt::NONE;
+        }
+        if let Some(sta) = all.sta_mut(a) {
+            sta.ending = true;
+        }
+    }
+    // No call is let in any more; the callers of those that wait are told.
+    while let Some(Work::Call(call)) = take(a, |w| matches!(w, Work::Call(_))) {
+        call.fail(hr::RPC_E_SERVER_DIED_DNE);
+    }
+    stub::apartment_ended(a);
+    activate::apartment_ended(a);
+    // What other threads gave this one to release meanwhile, until there is
+    // nothing and nobody can give more.
+    let ended = loop {
+        let work = {
+            let mut all = ALL.write();
+            let Some(i) = all.stas.iter().position(|s| s.id == a) else { break None };
+            match all.stas[i].queue.take(|_| true) {
+                None => break Some(all.stas.remove(i)),
+                Some(work) => work,
+            }
+        };
+        drop(work);
+    };
+    drop(ended);
+    activate::free_unused();
+}
+
+/// One of those that keep the multithreaded apartment: a thread in it, a usage
+/// cookie, an object that only calls hold. With the last one it ends.
+#[derive(Debug)]
+#[must_use = "the apartment is let go of when it drops"]
+pub struct MtaUser {
+    apt: Apt,
+    internal: bool,
+}
+
+impl MtaUser {
+    /// Keep the apartment `mta`, unless it has ended; or, for `None`, the one
+    /// there is, which begins if there is none.
+    pub fn join(mta: Option<Apt>, internal: bool) -> Option<MtaUser> {
+        let mut all = ALL.write();
+        let there = &mut all.mta;
+        if mta.is_some_and(|a| a != there.id) {
+            return None;
+        }
+        if there.id == Apt::NONE {
+            there.id = Apt::new(Apt::MTA);
+        }
+        there.users += 1;
+        there.internal += u32::from(internal);
+        Some(MtaUser { apt: there.id, internal })
+    }
+
+    /// The apartment, which something else stands for from here on.
+    fn stay(self) -> Apt {
+        let apt = self.apt;
+        mem::forget(self);
+        apt
+    }
+}
+
+impl Drop for MtaUser {
+    fn drop(&mut self) {
+        let last = {
+            let mut all = ALL.write();
+            let there = &mut all.mta;
+            there.internal -= u32::from(self.internal);
+            there.users -= 1;
+            if there.users == 0 {
+                there.id = Apt::NONE;
+            }
+            there.users == 0
+        };
+        // An STA's end unloads what it no longer needs; the MTA's does not
+        // (run r5: the server stayed loaded after the MTA's last thread left).
+        if last {
+            stub::apartment_ended(self.apt);
+            activate::apartment_ended(self.apt);
         }
     }
 }
 
-/// Leave the MTA; true if it ended.
-fn leave_mta_locked() -> bool {
-    if USERS[MTA].fetch_sub(1, Ordering::AcqRel) == 1 {
-        KIND[MTA].store(FREE, Ordering::Release);
-        return true;
+/// This thread is one that combase started for a call to the multithreaded
+/// apartment, which whoever started it has joined for it. Without memory for
+/// the thread's state that comes back, to be held to the thread's end.
+pub fn begin_worker() -> Option<MtaUser> {
+    let user = MtaUser { apt: mta().unwrap_or_default(), internal: true };
+    let state = base::state();
+    if state.is_null() {
+        return Some(user);
     }
-    false
+    ts::internal(state).write(1);
+    ts::worker(state).write(1);
+    enter(state, user.stay());
+    None
 }
 
-fn new_sta() -> Option<usize> {
-    let _g = lock();
-    let i = (2..MAX).find(|&i| KIND[i].load(Ordering::Acquire) == FREE)?;
-    let e = k::CreateEventW(0, 0, 0, 0);
-    if e == 0 {
-        return None;
+/// Start `main` for a call to the multithreaded apartment `mta`, or for `None`
+/// to any: [`begin_worker`] is the first thing it does.
+pub fn start_worker(mta: Option<Apt>, main: call::Start, call: Com<IUnknown>) -> Result<(), u32> {
+    let user = MtaUser::join(mta, true).ok_or(hr::RPC_E_SERVER_DIED_DNE)?;
+    if !call::start(main, call) {
+        return Err(hr::E_OUTOFMEMORY);
     }
-    EVENT[i].store(e, Ordering::Release);
-    QHEAD[i].store(0, Ordering::Release);
-    QTAIL[i].store(0, Ordering::Release);
-    TID[i].store(k::GetCurrentThreadId(), Ordering::Release);
-    GEN[i].fetch_add(1, Ordering::Relaxed);
-    CONTEXT[i].store(crate::context::new(i, GEN[i].load(Ordering::Relaxed)));
-    KIND[i].store(KIND_STA, Ordering::Release);
-    // combase's host STA is never the main STA (run r5: a class without a
-    // threading model ran in the caller's STA while the host STA lived).
-    let me = k::GetCurrentThreadId();
-    if MAIN.load(Ordering::Acquire) == 0 && !HOST_TIDS.iter().any(|t| t.load(Ordering::Acquire) == me) {
-        MAIN.store(i as u32 + 1, Ordering::Release);
-    }
-    Some(i)
-}
-
-/// Apartment `i` ends: its queued calls fail, its stubs and class objects
-/// go, the DLLs it loaded are freed.
-fn ended(i: usize) {
-    crate::call::apartment_ended(i);
-    crate::marshal::apartment_ended(i);
-    crate::activate::apartment_ended(i);
-}
-
-fn end_sta(i: usize) {
-    ended(i);
-    let _g = lock();
-    let e = EVENT[i].swap(0, Ordering::AcqRel);
-    if e != 0 {
-        k::CloseHandle(e);
-    }
-    if is_main(i) {
-        MAIN.store(0, Ordering::Release);
-    }
-    TID[i].store(0, Ordering::Release);
-    KIND[i].store(FREE, Ordering::Release);
+    user.stay();
+    Ok(())
 }
 
 /// `HRESULT CoInitializeEx(LPVOID pvReserved, DWORD dwCoInit)`
 #[unsafe(no_mangle)]
-pub extern "system" fn CoInitializeEx(reserved: Ptr, flags: u32) -> u32 {
-    let reserved = nt_types::wide(reserved);
-    const STA: u32 = 2;
-    if reserved != 0 || flags & !(STA | 4 | 8) != 0 {
+pub extern "system" fn CoInitializeEx(reserved: GuestPtr<u8>, flags: u32) -> u32 {
+    const COINIT_APARTMENTTHREADED: u32 = 2;
+    const COINIT_DISABLE_OLE1DDE: u32 = 4;
+    const COINIT_SPEED_OVER_MEMORY: u32 = 8;
+    let known = COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE | COINIT_SPEED_OVER_MEMORY;
+    if !reserved.is_null() || flags & !known != 0 {
         return hr::E_INVALIDARG;
     }
-    let st = base::state();
-    if st == 0 {
+    let state = base::state();
+    if state.is_null() {
         return hr::E_OUTOFMEMORY;
     }
-    let want_sta = flags & STA != 0;
+    let sta = flags & COINIT_APARTMENTTHREADED != 0;
     if let Some(a) = own() {
-        if is_sta(a) != want_sta {
+        if a.is_sta() != sta {
             return hr::RPC_E_CHANGED_MODE;
         }
-        base::ts_set(ts::init, base::ts_get(ts::init) + 1);
+        let init = ts::init(state);
+        init.write(init.read() + 1);
         return hr::S_FALSE;
     }
-    let a = if want_sta {
-        match new_sta() {
-            Some(i) => i,
-            None => return hr::E_OUTOFMEMORY,
+    let entered =
+        if sta { new_sta(false) } else { MtaUser::join(None, ts::internal(state).read() != 0).map(MtaUser::stay) };
+    match entered {
+        Some(a) => {
+            enter(state, a);
+            hr::S_OK
         }
-    } else {
-        let _g = lock();
-        join_mta_locked();
-        if base::ts_get(ts::internal) != 0 {
-            INTERNAL_MTA.fetch_add(1, Ordering::AcqRel);
-        }
-        MTA
-    };
-    let st = GuestPtr::new(st);
-    ts::apt(st).write(a as u64 + 1);
-    ts::init(st).write(1);
-    hr::S_OK
+        None => hr::E_OUTOFMEMORY,
+    }
 }
 
 /// Leave the thread's apartment whatever its count.
 fn leave() {
     let Some(a) = own() else { return };
-    base::ts_set(ts::apt, 0);
+    base::ts_set(ts::apt, Apt::NONE);
     base::ts_set(ts::init, 0);
-    crate::context::uninitialized();
-    if a == MTA {
-        let last = {
-            let _g = lock();
-            if base::ts_get(ts::internal) != 0 {
-                INTERNAL_MTA.fetch_sub(1, Ordering::AcqRel);
-            }
-            leave_mta_locked()
-        };
-        if last {
-            ended(MTA);
-        }
-    } else {
+    context::uninitialized();
+    if a.is_sta() {
         end_sta(a);
+    } else {
+        drop(MtaUser { apt: a, internal: base::ts_get(ts::internal) != 0 });
     }
 }
 
 /// `void CoUninitialize(void)`
 #[unsafe(no_mangle)]
 pub extern "system" fn CoUninitialize() {
-    let n = base::ts_get(ts::init);
-    if n == 0 {
-        return;
+    match base::ts_get(ts::init) {
+        0 => {}
+        1 => leave(),
+        n => base::ts_set(ts::init, n - 1),
     }
-    if n > 1 {
-        base::ts_set(ts::init, n - 1);
-        return;
-    }
-    leave();
 }
 
 /// The thread ends (`DLL_THREAD_DETACH`): its apartment and state go.
 pub fn thread_detach() {
     // What a thread that never entered an apartment can have too.
-    crate::context::thread_ended();
-    if base::state_if_any() == 0 {
-        return;
+    context::thread_ended();
+    // The program's objects are released here, and each may enter an apartment
+    // or set an error object again. One that never ends doing so leaves it.
+    for _ in 0..100 {
+        if base::state_if_any().is_null() {
+            break;
+        }
+        leave();
+        let error = Com::from_raw(base::ts_get(ts::errinfo));
+        base::drop_state();
+        drop(error);
+        context::thread_ended();
     }
-    leave();
-    let e = base::ts_get(ts::errinfo);
-    base::drop_state();
-    if e != 0 {
-        base::release(e);
-    }
-    // What the program's objects released above may have enabled again.
-    crate::context::thread_ended();
 }
 
 // ------------------------------------------------------------ MTA usage
 
-const COOKIE_LIVE: u64 = 0x4D57_434F_4F4B_4945;
-const COOKIE_DEAD: u64 = 0x4D57_434F_4F4B_4544;
+/// What a `CO_MTA_USAGE_COOKIE` points at. Its block is never freed, so that a
+/// cookie that was given back is recognized.
+#[repr(C)]
+pub struct MtaUsage {
+    mark: u32,
+    /// 1 until the cookie is given back.
+    live: u32,
+}
+
+const USAGE_MARK: u32 = 0x4D57_434F;
 
 /// `HRESULT CoIncrementMTAUsage(CO_MTA_USAGE_COOKIE *pCookie)`: a NULL
 /// pointer faults, as on Windows (run r5).
 #[unsafe(no_mangle)]
-pub extern "system" fn CoIncrementMTAUsage(out: Ptr) -> u32 {
-    let out = nt_types::wide(out);
-    let Some(c) = HeapBlock::new_zeroed(16) else {
-        return hr::E_OUTOFMEMORY;
-    };
-    write_u64(c.addr(), COOKIE_LIVE);
-    // Never freed: a released cookie stays recognizable (below).
-    write_ptr(out, c.into_raw());
-    let _g = lock();
-    join_mta_locked();
+pub extern "system" fn CoIncrementMTAUsage(out: GuestPtr<GuestPtr<MtaUsage>>) -> u32 {
+    out.probe_write();
+    let Some(block) = HeapBlock::new_zeroed(size_of::<MtaUsage>() as u64) else { return hr::E_OUTOFMEMORY };
+    let cookie = GuestPtr::<MtaUsage>::new(block.into_raw());
+    field!(cookie, MtaUsage.mark).write(USAGE_MARK);
+    field!(cookie, MtaUsage.live).write(1);
+    out.write(cookie);
+    // The cookie stands for it.
+    MtaUser::join(None, false).map(MtaUser::stay);
     hr::S_OK
 }
 
 /// `HRESULT CoDecrementMTAUsage(CO_MTA_USAGE_COOKIE Cookie)`: a NULL or
-/// bogus cookie faults when read; a released one fails fast (run r5). A
-/// cookie's block is never reused, so a released one stays recognizable.
+/// bogus cookie faults when read; a released one fails fast (run r5).
 #[unsafe(no_mangle)]
-pub extern "system" fn CoDecrementMTAUsage(cookie: Ptr) -> u32 {
-    let cookie = nt_types::wide(cookie);
-    match read_u64(cookie) {
-        COOKIE_LIVE => {}
-        _ => {
-            k::RaiseFailFastException(0, 0, 0);
-            return hr::E_UNEXPECTED;
-        }
+pub extern "system" fn CoDecrementMTAUsage(cookie: GuestPtr<MtaUsage>) -> u32 {
+    let ours = field!(cookie, MtaUsage.mark).read() == USAGE_MARK;
+    if !ours || !field!(cookie, MtaUsage.live).compare_exchange(1, 0) {
+        k::RaiseFailFastException(0, 0, 0);
+        return hr::E_UNEXPECTED;
     }
-    write_u64(cookie, COOKIE_DEAD);
-    let last = {
-        let _g = lock();
-        leave_mta_locked()
-    };
-    if last {
-        ended(MTA);
-    }
+    // Its number is known: the cookie kept the apartment.
+    drop(MtaUser { apt: mta().unwrap_or_default(), internal: false });
     hr::S_OK
 }
 
@@ -295,13 +499,12 @@ pub extern "system" fn CoDecrementMTAUsage(cookie: Ptr) -> u32 {
 /// a program sees through Windows' functions changes.
 #[unsafe(no_mangle)]
 pub extern "system" fn minwine_com_internal_thread() {
-    if base::ts_get(ts::internal) != 0 {
+    if base::ts_replace(ts::internal, 1) != 0 {
         return;
     }
-    let _g = lock();
-    base::ts_set(ts::internal, 1);
-    if own() == Some(MTA) {
-        INTERNAL_MTA.fetch_add(1, Ordering::AcqRel);
+    if own().is_some_and(Apt::is_mta) {
+        let mut all = ALL.write();
+        all.mta.internal += 1;
     }
 }
 
@@ -312,41 +515,50 @@ pub extern "system" fn minwine_com_internal_thread() {
 /// `com-master-implicit-mta`).
 #[unsafe(no_mangle)]
 pub extern "system" fn minwine_com_program_mta() -> u32 {
-    let _g = lock();
-    u32::from(USERS[MTA].load(Ordering::Acquire) > INTERNAL_MTA.load(Ordering::Acquire))
+    let all = ALL.read();
+    u32::from(all.mta.users > all.mta.internal)
 }
 
 // ------------------------------------------------------------ queries
 
+/// `APTTYPE` (`objidlbase.h`).
+pub mod apt_type {
+    pub const CURRENT: i32 = -1;
+    pub const STA: i32 = 0;
+    pub const MTA: i32 = 1;
+    pub const NA: i32 = 2;
+    pub const MAINSTA: i32 = 3;
+}
+
 /// `HRESULT CoGetApartmentType(APTTYPE *pAptType, APTTYPEQUALIFIER *pAptQualifier)`
 #[unsafe(no_mangle)]
-pub extern "system" fn CoGetApartmentType(ty: Ptr, qualifier: Ptr) -> u32 {
-    let ty = nt_types::wide(ty);
-    let qualifier = nt_types::wide(qualifier);
-    if ty == 0 || qualifier == 0 {
+pub extern "system" fn CoGetApartmentType(kind: GuestPtr<i32>, qualifier: GuestPtr<u32>) -> u32 {
+    const APTTYPEQUALIFIER_NONE: u32 = 0;
+    const APTTYPEQUALIFIER_IMPLICIT_MTA: u32 = 1;
+    if kind.is_null() || qualifier.is_null() {
         return hr::E_INVALIDARG;
     }
-    let (t, q, r) = match own() {
-        Some(MTA) => (1u32, 0u32, hr::S_OK),
-        Some(i) => (if is_main(i) { 3 } else { 0 }, 0, hr::S_OK),
-        None if USERS[MTA].load(Ordering::Acquire) > 0 => (1, 1, hr::S_OK),
-        None => (u32::MAX, 0, hr::CO_E_NOTINITIALIZED),
+    let (k, q, r) = match own() {
+        Some(a) if a.is_mta() => (apt_type::MTA, APTTYPEQUALIFIER_NONE, hr::S_OK),
+        Some(a) => (if is_main(a) { apt_type::MAINSTA } else { apt_type::STA }, APTTYPEQUALIFIER_NONE, hr::S_OK),
+        None if mta().is_some() => (apt_type::MTA, APTTYPEQUALIFIER_IMPLICIT_MTA, hr::S_OK),
+        None => (apt_type::CURRENT, APTTYPEQUALIFIER_NONE, hr::CO_E_NOTINITIALIZED),
     };
-    write_u32(ty, t);
-    write_u32(qualifier, q);
+    kind.write(k);
+    qualifier.write(q);
     r
 }
 
-/// `HRESULT CoGetContextToken(ULONG_PTR *pToken)`
+/// `HRESULT CoGetContextToken(ULONG_PTR *pToken)`: the address of the
+/// apartment's context object, which has no reference more for it.
 #[unsafe(no_mangle)]
-pub extern "system" fn CoGetContextToken(out: Ptr) -> u32 {
-    let out = nt_types::wide(out);
-    if out == 0 {
+pub extern "system" fn CoGetContextToken(out: GuestPtr<GuestPtr<IUnknown>>) -> u32 {
+    if out.is_null() {
         return hr::E_POINTER;
     }
-    match current() {
-        Some(a) => {
-            write_ptr(out, CONTEXT[a].load().addr());
+    match current().and_then(context_of) {
+        Some(context) => {
+            out.write(context.as_ptr());
             hr::S_OK
         }
         None => hr::CO_E_NOTINITIALIZED,
@@ -356,14 +568,16 @@ pub extern "system" fn CoGetContextToken(out: Ptr) -> u32 {
 /// `HRESULT CoGetCallerTID(LPDWORD lpdwTID)`: the calling thread of the
 /// incoming call this thread runs; 0 outside one or for an MTA caller.
 #[unsafe(no_mangle)]
-pub extern "system" fn CoGetCallerTID(out: Ptr) -> u32 {
-    let out = nt_types::wide(out);
-    if out == 0 {
+pub extern "system" fn CoGetCallerTID(out: GuestPtr<u32>) -> u32 {
+    if out.is_null() {
         return hr::E_INVALIDARG;
     }
-    write_u32(out, base::ts_get(ts::caller));
+    out.write(base::ts_get(ts::caller));
     hr::S_OK
 }
+
+static PROCESS_ID: AtomicU32 = AtomicU32::new(0);
+static SERVER_REFS: AtomicU32 = AtomicU32::new(0);
 
 /// `DWORD CoGetCurrentProcess(void)`: a per-process number, not the pid.
 #[unsafe(no_mangle)]
@@ -383,82 +597,96 @@ pub extern "system" fn CoReleaseServerProcess() -> u32 {
     SERVER_REFS.fetch_sub(1, Ordering::AcqRel).wrapping_sub(1)
 }
 
-/// The STA host threads combase starts (D319): one host STA, and a host
-/// main STA when the process has none.
-static HOST_STA: AtomicU32 = AtomicU32::new(0);
-/// The host threads: neither ever becomes the application's main STA
-/// (D322, run r5).
-static HOST_TIDS: [AtomicU32; 2] = [const { AtomicU32::new(0) }; 2];
-static HOST_MAIN: AtomicU32 = AtomicU32::new(0);
+// ------------------------------------------------------------ the host threads (D319)
 
-/// A stub combase's MTA worker made keeps the MTA alive while it lives
-/// (D322); called under the lock.
-pub fn mta_user_locked(join: bool) -> bool {
-    if join {
-        join_mta_locked();
-        false
-    } else {
-        leave_mta_locked()
-    }
+/// A thread of combase's with an STA, for the objects that need one that their
+/// maker does not have. It lives as long as the process.
+#[derive(Debug)]
+struct Host {
+    /// Its apartment is made, or cannot be.
+    started: Event,
+    apt: SpinLock<Started>,
 }
 
-/// The MTA ended for want of users (after `mta_user_locked(false)`).
-pub fn mta_ended() {
-    ended(MTA);
+class! { Host in ProcessHeap { IUnknown } }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Started {
+    NotYet,
+    Failed,
+    In(Apt),
 }
 
-extern "system" fn host_main(param: Ptr) -> u32 {
-    let param = nt_types::wide(param);
-    HOST_TIDS[param as usize].store(k::GetCurrentThreadId(), Ordering::Release);
-    CoInitializeEx(0, 2);
-    let me = own().map_or(0, |i| i as u32 + 1);
-    if param == 0 {
-        HOST_STA.store(me, Ordering::Release);
-    } else {
-        HOST_MAIN.store(me, Ordering::Release);
-    }
-    // Serve calls for the life of the process.
-    loop {
-        crate::call::serve(u32::MAX);
-    }
-}
+/// One for the classes that want an STA, and one that is the main STA of a
+/// process without one. The lock is held while the thread is created, so that
+/// there is one of each.
+static HOSTS: [RwLock<Option<Shared<Host>>>; 2] = [const { RwLock::new(None) }; 2];
 
-/// The host STA's index, started on first use.
-pub fn host_sta() -> Option<usize> {
-    if let Some(i) = live(HOST_STA.load(Ordering::Acquire)) {
-        return Some(i);
-    }
-    start_host(0, &HOST_STA)
-}
-
-/// The main STA's index: the application's, else combase's host main STA,
-/// started on first use.
-pub fn main_sta() -> Option<usize> {
-    if let Some(i) = live(MAIN.load(Ordering::Acquire)) {
-        return Some(i);
-    }
-    if let Some(i) = live(HOST_MAIN.load(Ordering::Acquire)) {
-        return Some(i);
-    }
-    start_host(1, &HOST_MAIN)
-}
-
-fn live(v: u32) -> Option<usize> {
-    (v != 0 && is_sta(v as usize - 1)).then(|| v as usize - 1)
-}
-
-fn start_host(kind: u64, slot: &AtomicU32) -> Option<usize> {
-    let h = k::CreateThread(0, 0, f!(host_main), kind, 0, 0);
-    if h == 0 {
-        return None;
-    }
-    k::CloseHandle(h);
-    // Wait for it to make its apartment.
-    for _ in 0..2000 {
-        if let Some(i) = live(slot.load(Ordering::Acquire)) {
-            return Some(i);
+impl Host {
+    /// Its apartment, if it is there within two seconds.
+    fn apt(&self) -> Option<Apt> {
+        if self.apt.with(|a| *a == Started::NotYet) {
+            self.started.wait(2000);
         }
-        k::Sleep(1);
+        match self.apt.with(|a| *a) {
+            Started::In(a) => Some(a),
+            Started::NotYet | Started::Failed => None,
+        }
     }
-    None
+
+    /// Whether it is, or still can be, of use.
+    fn is_good(&self) -> bool {
+        match self.apt.with(|a| *a) {
+            Started::NotYet => true,
+            Started::Failed => false,
+            Started::In(a) => is_alive(a),
+        }
+    }
+
+    fn start() -> Option<Shared<Host>> {
+        let host = create(Host { started: Event::lasting()?, apt: SpinLock::new(Started::NotYet) }).ok()?;
+        call::start(host_main, host.clone().into_com()).then_some(host)
+    }
+}
+
+extern "system" fn host_main(host: GuestPtr<IUnknown>) -> u32 {
+    let Some(host) = call::started_with::<Host>(host) else { return 0 };
+    let state = base::state();
+    let apt = if state.is_null() { None } else { new_sta(true) };
+    if let Some(a) = apt {
+        enter(state, a);
+    }
+    host.apt.with(|h| *h = apt.map_or(Started::Failed, Started::In));
+    host.started.set();
+    // Serve calls for the life of the process.
+    while apt.is_some() {
+        call::serve(u32::MAX);
+    }
+    0
+}
+
+fn host(slot: &RwLock<Option<Shared<Host>>>) -> Option<Apt> {
+    let host = {
+        let mut slot = slot.write();
+        match &*slot {
+            Some(host) if host.is_good() => host.clone(),
+            _ => {
+                let host = Host::start()?;
+                *slot = Some(host.clone());
+                host
+            }
+        }
+    };
+    host.apt()
+}
+
+/// The host STA, started on first use.
+pub fn host_sta() -> Option<Apt> {
+    host(&HOSTS[0])
+}
+
+/// The main STA: the program's, else combase's host main STA, started on first
+/// use.
+pub fn main_sta() -> Option<Apt> {
+    main().or_else(|| host(&HOSTS[1]))
 }

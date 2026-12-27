@@ -13,39 +13,42 @@ use guest_common::com::{
 };
 use guest_common::object::{Answer, OK, Shared, check, code, create};
 use guest_common::sync::SpinLock;
-use guest_common::{class, field, implement};
+use guest_common::{class, implement};
 use nt_types::abi::{self, CallInterfaceInfo};
-use nt_types::narrow;
 
-use crate::apt::{self, CONTEXT, GEN, KIND, MTA, NA, TID};
+use crate::apt::{self, Apt, apt_type};
 use crate::base::{self, ts};
-use crate::call::{self, CallRecord};
+use crate::call::{self, Ask, Call, To};
+use crate::guid;
 use crate::imports::{self as k, ProcessHeap};
 use crate::marshal;
-use crate::ptr::{GuestFn, GuestPtr, addr_of};
+use crate::ptr::{GuestFn, GuestPtr};
+use crate::stub;
 
 // ------------------------------------------------------------ the apartment's context
 
 /// An apartment's context object, the default context of its COM objects:
 /// minwine makes no others.
 #[derive(Debug)]
-struct Context {
-    apt: usize,
-    /// The apartment's generation, 0 for one that comes back as itself.
-    generation: u32,
+pub struct Context {
+    place: Place,
 }
 
-/// A context object, kept for the rest of the process; NULL without memory.
-pub fn new(apt: usize, generation: u32) -> GuestPtr<IUnknown> {
-    create(Context { apt, generation }).map_or(GuestPtr::null(), |c| c.into_com().into_raw())
+/// Which apartment a context is of. There is one of the multithreaded apartments
+/// that follow each other.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Place {
+    Sta(Apt),
+    Mta,
+    Neutral,
+}
+
+pub fn new(place: Place) -> Result<Shared<Context>, u32> {
+    create(Context { place })
 }
 
 class! { Context in ProcessHeap { IUnknown, IComThreadingInfo, IContextCallback } }
 
-const APTTYPE_STA: u32 = 0;
-const APTTYPE_MTA: u32 = 1;
-const APTTYPE_NA: u32 = 2;
-const APTTYPE_MAINSTA: u32 = 3;
 const THDTYPE_BLOCKMESSAGES: u32 = 0;
 const THDTYPE_PROCESSMESSAGES: u32 = 1;
 
@@ -56,20 +59,20 @@ implement! {
             if out.is_null() {
                 return Err(hr::E_INVALIDARG);
             }
-            out.write(match s.apt {
-                MTA => APTTYPE_MTA,
-                NA => APTTYPE_NA,
-                i if apt::is_main(i) => APTTYPE_MAINSTA,
-                _ => APTTYPE_STA,
-            });
+            let kind = match s.place {
+                Place::Mta => apt_type::MTA,
+                Place::Neutral => apt_type::NA,
+                Place::Sta(a) if apt::is_main(a) => apt_type::MAINSTA,
+                Place::Sta(_) => apt_type::STA,
+            };
+            out.write(kind as u32);
             OK
         }
         fn get_current_thread_type(s: Uncounted, out: GuestPtr<u32>) {
             if out.is_null() {
                 return Err(hr::E_INVALIDARG);
             }
-            let sta = apt::own().is_some_and(apt::is_sta);
-            out.write(if sta { THDTYPE_PROCESSMESSAGES } else { THDTYPE_BLOCKMESSAGES });
+            out.write(if apt::own_sta().is_some() { THDTYPE_PROCESSMESSAGES } else { THDTYPE_BLOCKMESSAGES });
             OK
         }
         fn get_current_logical_thread_id(s: Uncounted, out: GuestPtr<Guid>) {
@@ -79,8 +82,7 @@ implement! {
             if id.is_null() {
                 return Err(hr::E_INVALIDARG);
             }
-            let id = u128::from_le_bytes(id.read());
-            base::ts_set(ts::logical, [id as u64, (id >> 64) as u64]);
+            base::ts_set(ts::logical, id.read());
             OK
         }
     }
@@ -97,28 +99,24 @@ implement! {
                 return Err(hr::E_INVALIDARG);
             }
             let here = apt::current().ok_or(hr::CO_E_NOTINITIALIZED)?;
-            let gone = s.generation != 0 && GEN[s.apt].load(Ordering::Acquire) != s.generation;
-            if gone || KIND[s.apt].load(Ordering::Acquire) == apt::FREE {
-                return Err(hr::RPC_E_DISCONNECTED);
-            }
-            if here == s.apt || s.apt == NA {
+            let home = match s.place {
+                Place::Neutral => return check(f.call((data,))),
+                Place::Sta(a) => Some(a).filter(|a| apt::is_alive(*a)),
+                Place::Mta => apt::mta(),
+            };
+            let home = home.ok_or(hr::RPC_E_DISCONNECTED)?;
+            if here == home {
                 return check(f.call((data,)));
             }
-            let r = call::new_record(marshal::M_CALLBACK).ok_or(hr::E_OUTOFMEMORY)?;
-            call::set_arg(r.addr(), 0, f.addr());
-            call::set_arg(r.addr(), 1, data.addr());
-            check(call::call(s.apt, &r))
+            call::make(To::Apartment(home), Ask::Callback { f, data }).map(|reply| reply.hr)
         }
     }
 }
 
 /// The context object of apartment `a` as `iid`.
-fn give_context(a: usize, iid: GuestPtr<Guid>, out: GuestPtr<GuestPtr<IUnknown>>) -> Answer {
-    let context = CONTEXT[a].load();
-    if context.is_null() {
-        return Err(hr::E_OUTOFMEMORY);
-    }
-    context.query_as(&iid.read())?.give(out);
+fn give_context(a: Apt, iid: &Guid, out: GuestPtr<GuestPtr<IUnknown>>) -> Answer {
+    let context = apt::context_of(a).ok_or(hr::CO_E_NOTINITIALIZED)?;
+    context.as_ptr::<IUnknown>().query_as(iid)?.give(out);
     OK
 }
 
@@ -131,7 +129,7 @@ pub extern "system" fn CoGetObjectContext(iid: GuestPtr<Guid>, out: GuestPtr<Gue
         return hr::E_INVALIDARG;
     }
     out.write(GuestPtr::null());
-    code(apt::current().ok_or(hr::CO_E_NOTINITIALIZED).and_then(|a| give_context(a, iid, out)))
+    code(apt::current().ok_or(hr::CO_E_NOTINITIALIZED).and_then(|a| give_context(a, &iid.read(), out)))
 }
 
 /// `HRESULT CoGetDefaultContext(APTTYPE aptType, REFIID riid, void **ppv)`
@@ -143,13 +141,13 @@ pub extern "system" fn CoGetDefaultContext(kind: i32, iid: GuestPtr<Guid>, out: 
     out.write(GuestPtr::null());
     let Some(here) = apt::current() else { return hr::CO_E_NOTINITIALIZED };
     let a = match kind {
-        -1 => Some(here),
-        1 => Some(MTA).filter(|a| KIND[*a].load(Ordering::Acquire) != apt::FREE),
-        2 => Some(NA),
-        3 => (apt::MAIN.load(Ordering::Acquire) as usize).checked_sub(1),
+        apt_type::CURRENT => Some(here),
+        apt_type::MTA => apt::mta(),
+        apt_type::NA => Some(Apt::NEUTRAL),
+        apt_type::MAINSTA => apt::main(),
         _ => return hr::E_INVALIDARG,
     };
-    code(a.ok_or(hr::CO_E_NOTINITIALIZED).and_then(|a| give_context(a, iid, out)))
+    code(a.ok_or(hr::CO_E_NOTINITIALIZED).and_then(|a| give_context(a, &iid.read(), out)))
 }
 
 /// `HRESULT CoDisconnectContext(DWORD dwTimeout)`: a default context cannot
@@ -162,13 +160,14 @@ pub extern "system" fn CoDisconnectContext(_timeout: u32) -> u32 {
 // ------------------------------------------------------------ the logical thread
 
 /// The thread's logical thread, made when first asked for.
-pub fn logical_id() -> [u64; 2] {
-    let mut id = base::ts_get(ts::logical);
-    if id == [0; 2] {
-        crate::guid::CoCreateGuid(narrow(addr_of(&mut id)));
-        base::ts_set(ts::logical, id);
+pub fn logical_id() -> Guid {
+    let known = base::ts_get(ts::logical);
+    if known != Guid::default() {
+        return known;
     }
-    id
+    let new = guid::random().unwrap_or_default();
+    base::ts_set(ts::logical, new);
+    new
 }
 
 /// `HRESULT CoGetCurrentLogicalThreadId(GUID *pguid)`: the caller's while
@@ -178,48 +177,44 @@ pub extern "system" fn CoGetCurrentLogicalThreadId(out: GuestPtr<Guid>) -> u32 {
     if out.is_null() {
         return hr::E_INVALIDARG;
     }
-    let [a, b] = logical_id();
-    out.write((u128::from(a) | u128::from(b) << 64).to_le_bytes());
+    out.write(logical_id());
     hr::S_OK
 }
 
 // ------------------------------------------------------------ the call being served
 
-/// What a thread's state was before it began to serve a call.
+/// What a thread's state was before it began to serve a call, which it is again
+/// when this drops.
+#[must_use = "the call is over when it drops"]
 pub struct Outside {
     caller: u32,
     context: GuestPtr<IUnknown>,
     call_object: GuestPtr<IUnknown>,
-    logical: [u64; 2],
+    logical: Guid,
 }
 
-/// The thread begins to serve call `r`.
-pub fn enter(r: GuestPtr<CallRecord>) -> Outside {
-    let outside = Outside {
-        caller: base::ts_get(ts::caller),
-        context: base::ts_get(ts::context),
-        call_object: base::ts_get(ts::call_object),
-        logical: base::ts_get(ts::logical),
-    };
-    base::ts_set(ts::caller, field!(r, CallRecord.caller).read());
-    let logical = field!(r, CallRecord.logical).read();
-    if logical != [0; 2] {
-        base::ts_set(ts::logical, logical);
-    }
-    base::ts_set(ts::context, GuestPtr::null());
-    base::ts_set(ts::call_object, GuestPtr::null());
+/// The thread begins to serve a call of thread `caller` for the logical thread
+/// `logical`.
+pub fn enter(caller: u32, logical: Guid) -> Outside {
     base::ts_set(ts::serving, base::ts_get(ts::serving) + 1);
-    outside
+    Outside {
+        caller: base::ts_replace(ts::caller, caller),
+        context: base::ts_replace(ts::context, GuestPtr::null()),
+        call_object: base::ts_replace(ts::call_object, GuestPtr::null()),
+        logical: base::ts_replace(ts::logical, logical),
+    }
 }
 
-pub fn leave(outside: Outside) {
-    let own = Com::from_raw(base::ts_get(ts::call_object));
-    base::ts_set(ts::caller, outside.caller);
-    base::ts_set(ts::context, outside.context);
-    base::ts_set(ts::call_object, outside.call_object);
-    base::ts_set(ts::logical, outside.logical);
-    base::ts_set(ts::serving, base::ts_get(ts::serving) - 1);
-    drop(own);
+impl Drop for Outside {
+    fn drop(&mut self) {
+        let own = Com::from_raw(base::ts_replace(ts::call_object, self.call_object));
+        base::ts_set(ts::caller, self.caller);
+        base::ts_set(ts::context, self.context);
+        base::ts_set(ts::logical, self.logical);
+        base::ts_set(ts::serving, base::ts_get(ts::serving) - 1);
+        // The program may have a reference to it, but its end is ours.
+        drop(own);
+    }
 }
 
 /// COM's own call context: who calls. The caller is a thread of the same
@@ -534,7 +529,7 @@ pub fn uninitialized() {
     if let Some(c) = cancel_of(k::GetCurrentThreadId()) {
         c.on.store(0, Ordering::Release);
     }
-    base::ts_set(ts::logical, [0; 2]);
+    base::ts_set(ts::logical, Guid::default());
     let filter = Com::from_raw(base::ts_get(ts::filter));
     base::ts_set(ts::filter, GuestPtr::null());
     drop(filter);
@@ -571,7 +566,7 @@ pub extern "system" fn CoRegisterMessageFilter(
     new: GuestPtr<IMessageFilter>,
     old: GuestPtr<GuestPtr<IMessageFilter>>,
 ) -> u32 {
-    if !apt::own().is_some_and(apt::is_sta) {
+    if apt::own_sta().is_none() {
         return hr::CO_E_NOT_SUPPORTED;
     }
     // The old one is no longer registered when the new one's `AddRef` runs,
@@ -593,30 +588,35 @@ const CALLTYPE_TOPLEVEL_CALLPENDING: u32 = 4;
 const SERVERCALL_REJECTED: u32 = 1;
 const SERVERCALL_RETRYLATER: u32 = 2;
 
-/// The result of call `r` when this thread's message filter does not let
-/// it in.
-pub fn rejected(r: GuestPtr<CallRecord>) -> Option<u32> {
+/// A message filter's answer to a call that it does not let in.
+#[derive(Clone, Copy, Debug)]
+pub struct Refusal {
+    /// A `SERVERCALL`, for the caller's own filter.
+    why: u32,
+    /// The call's result if it is given up.
+    pub hr: u32,
+}
+
+/// Whether this thread's message filter lets `call` in.
+pub fn refusal(call: &Call) -> Option<Refusal> {
     let filter = Com::of(base::ts_get(ts::filter))?;
-    let (iid, method) = marshal::slot_of(field!(r, CallRecord.method).read())?;
+    let Ask::Method { stub, method } = &call.ask else { return None };
+    let (iid, method) = method.slot()?;
     let kind = if base::ts_get(ts::waiting) == 0 {
         CALLTYPE_TOPLEVEL
-    } else if field!(r, CallRecord.logical).read() == base::ts_get(ts::logical) {
+    } else if call.logical == base::ts_get(ts::logical) {
         CALLTYPE_NESTED
     } else {
         CALLTYPE_TOPLEVEL_CALLPENDING
     };
     let iid = abi::Guid::from_bytes(iid);
-    let object = narrow(marshal::object_of(r.addr()));
-    let mut info = CallInterfaceInfo { object, iid, method, ..Default::default() };
-    let caller = task(field!(r, CallRecord.caller).read());
-    let answer = filter.ptr().handle_in_coming_call(kind, caller, 0, GuestPtr::of(&mut info));
-    let result = match answer {
-        SERVERCALL_REJECTED => hr::RPC_E_CALL_REJECTED,
-        SERVERCALL_RETRYLATER => hr::RPC_E_SERVERCALL_RETRYLATER,
-        _ => return None,
-    };
-    field!(r, CallRecord.rejected).write(answer);
-    Some(result)
+    let mut info = CallInterfaceInfo { object: stub.identity().arg(), iid, method, ..Default::default() };
+    let why = filter.ptr().handle_in_coming_call(kind, task(call.caller), 0, GuestPtr::of(&mut info));
+    match why {
+        SERVERCALL_REJECTED => Some(Refusal { why, hr: hr::RPC_E_CALL_REJECTED }),
+        SERVERCALL_RETRYLATER => Some(Refusal { why, hr: hr::RPC_E_SERVERCALL_RETRYLATER }),
+        _ => None,
+    }
 }
 
 /// Thread `tid`, as a message filter knows it.
@@ -624,13 +624,16 @@ fn task(tid: u32) -> HTask {
     HTask::from_wide(tid.into())
 }
 
-/// How many milliseconds to wait before a call that apartment `a` did not
-/// let in is made again; `None` to give it up.
-pub fn retry(a: usize, why: u32, started: u64) -> Option<u32> {
+/// How many milliseconds to wait before a call that began at tick `started`, and
+/// that `to` did not let in, is made again; `None` to give it up.
+pub fn retry(to: To, refusal: &Refusal, started: u64) -> Option<u32> {
     let filter = Com::of(base::ts_get(ts::filter))?;
-    let callee = task(TID[a].load(Ordering::Acquire));
+    let callee = match to {
+        To::Apartment(a) => task(apt::tid_of(a)),
+        To::Mta => task(0),
+    };
     let passed = k::GetTickCount64().saturating_sub(started) as u32;
-    match filter.ptr().retry_rejected_call(callee, passed, why) {
+    match filter.ptr().retry_rejected_call(callee, passed, refusal.why) {
         u32::MAX => None,
         0..100 => Some(0),
         later => Some(later),
@@ -678,54 +681,26 @@ implement! {
             s, iid: GuestPtr<Guid>, object: GuestPtr<IUnknown>, context: u32, dest: GuestPtr<u8>, flags: u32,
             out: GuestPtr<u32>,
         ) {
-            check(CoGetMarshalSizeMax(out, iid, s.object(object)?, context, dest, flags))
+            check(marshal::CoGetMarshalSizeMax(out, iid, s.object(object)?, context, dest, flags))
         }
         fn marshal_interface(
             s, stream: GuestPtr<IStream>, iid: GuestPtr<Guid>, object: GuestPtr<IUnknown>, context: u32,
             dest: GuestPtr<u8>, flags: u32,
         ) {
             let object = s.object(object)?;
-            check(marshal::CoMarshalInterface(stream.arg(), iid.arg(), object.arg(), context, dest.arg(), flags))
+            check(marshal::CoMarshalInterface(stream, iid, object, context, dest, flags))
         }
         fn unmarshal_interface(
             s, stream: GuestPtr<IStream>, iid: GuestPtr<Guid>, out: GuestPtr<GuestPtr<IUnknown>>,
         ) {
-            check(marshal::CoUnmarshalInterface(stream.arg(), iid.arg(), out.arg()))
+            check(marshal::CoUnmarshalInterface(stream, iid, out))
         }
         fn release_marshal_data(s, stream: GuestPtr<IStream>) {
-            check(marshal::CoReleaseMarshalData(stream.arg()))
+            check(marshal::CoReleaseMarshalData(stream))
         }
         fn disconnect_object(s, reserved: u32) {
-            check(marshal::CoDisconnectObject(s.object(GuestPtr::null())?.arg(), reserved))
+            check(stub::CoDisconnectObject(s.object(GuestPtr::null())?, reserved))
         }
-    }
-}
-
-/// `HRESULT CoGetMarshalSizeMax(ULONG *pulSize, REFIID riid, LPUNKNOWN pUnk,
-/// DWORD dwDestContext, LPVOID pvDestContext, DWORD mshlflags)`: an
-/// interface `CoMarshalInterface` cannot marshal fails as it does there.
-#[unsafe(no_mangle)]
-pub extern "system" fn CoGetMarshalSizeMax(
-    out: GuestPtr<u32>,
-    iid: GuestPtr<Guid>,
-    object: GuestPtr<IUnknown>,
-    context: u32,
-    _dest: GuestPtr<u8>,
-    flags: u32,
-) -> u32 {
-    let null = out.is_null() || iid.is_null() || object.is_null();
-    if null || !objref::context_known(context) || !objref::flags_known(flags) {
-        return hr::E_INVALIDARG;
-    }
-    if apt::current().is_none() {
-        return hr::CO_E_NOTINITIALIZED;
-    }
-    match marshal::can_marshal(object.addr(), &iid.read()) {
-        Ok(()) => {
-            out.write(objref::SIZE as u32);
-            hr::S_OK
-        }
-        Err(e) => e,
     }
 }
 

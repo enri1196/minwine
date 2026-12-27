@@ -7,18 +7,24 @@ pub use guest_common::ptr::*;
 #[cfg(windows)]
 use crate::call::guard_handler;
 
-// SAFETY: a `#[repr(transparent)]` `Ptr`: no padding, and any bits are a value.
+// SAFETY: `#[repr(transparent)]` integers: no padding, and any bits are a value.
 unsafe impl Pod for crate::handle::HGlobal {}
+// SAFETY: as above.
+unsafe impl Pod for crate::handle::HKey {}
+// SAFETY: as above.
+unsafe impl Pod for crate::handle::ClassCookie {}
+// SAFETY: as above.
+unsafe impl Pod for crate::apt::Apt {}
 
 #[cfg(all(windows, not(target_arch = "x86")))]
 core::arch::global_asm!(
     r#"
     .text
 
-    // u64 minwine_com_call(u64 *args): args[0](args[1], ..., args[6]).
-    // An exception leaving the call is caught by the frame's handler,
-    // which unwinds to minwine_com_call_caught: args[7] becomes 1 and the
-    // exception code is returned.
+    // u64 minwine_com_call(void (*f)(void *), void *arg, u32 *caught): f(arg).
+    // An exception leaving the call is caught by the frame's handler, which
+    // unwinds to minwine_com_call_caught: *caught becomes 1 and the exception
+    // code is returned.
     .globl minwine_com_call
     .def minwine_com_call; .scl 2; .type 32; .endef
     .p2align 4
@@ -27,27 +33,21 @@ minwine_com_call:
     .seh_handler {guard}, @except
     push rbx
     .seh_pushreg rbx
-    sub rsp, 0x30
-    .seh_stackalloc 0x30
+    sub rsp, 0x20
+    .seh_stackalloc 0x20
     .seh_endprologue
-    mov rbx, rcx
-    mov rax, [rbx + 40]
-    mov [rsp + 0x20], rax
-    mov rax, [rbx + 48]
-    mov [rsp + 0x28], rax
-    mov rcx, [rbx + 8]
-    mov rdx, [rbx + 16]
-    mov r8, [rbx + 24]
-    mov r9, [rbx + 32]
-    call qword ptr [rbx]
+    mov rbx, r8
+    mov rax, rcx
+    mov rcx, rdx
+    call rax
     nop
-    add rsp, 0x30
+    add rsp, 0x20
     pop rbx
     ret
     .globl minwine_com_call_caught
 minwine_com_call_caught:
-    mov qword ptr [rbx + 56], 1
-    add rsp, 0x30
+    mov dword ptr [rbx], 1
+    add rsp, 0x20
     pop rbx
     ret
     .seh_endproc
@@ -57,32 +57,54 @@ minwine_com_call_caught:
 
 #[cfg(all(windows, not(target_arch = "x86")))]
 unsafe extern "system" {
-    fn minwine_com_call(args: *mut [u64; 8]) -> u64;
+    fn minwine_com_call(f: u64, arg: u64, caught: *mut u32) -> u64;
     fn minwine_com_call_caught();
 }
 
-/// Call guest code `f(a[0], ..., a[5])`, each a pointer-sized argument
-/// (marshal.rs's `guarded_wide` splits a 64-bit one on x86); `Err(code)` if an exception left
-/// it (the frames it ran in were unwound).
-pub fn guarded_call(f: u64, a: [u64; 6]) -> Result<u64, u32> {
+/// What `f` gives, or the code of an exception that left it: `f` calls the
+/// program, whose frames are then unwound, and Rust's in between with them.
+/// Nothing in those frames is dropped, so `f` owns nothing: it calls a method
+/// with arguments that it was given.
+pub fn guarded<R>(f: impl FnOnce() -> R) -> Result<R, u32> {
+    struct Work<F, R> {
+        f: Option<F>,
+        result: Option<R>,
+    }
+    extern "system" fn run<F: FnOnce() -> R, R>(work: *mut Work<F, R>) {
+        // SAFETY: the `Work` of the call of `guarded` that waits for this one;
+        // it is reached by this pointer alone until the call is over.
+        let work = unsafe { &mut *work };
+        work.result = work.f.take().map(|f| f());
+    }
+    fn address<F: FnOnce() -> R, R>(_: &Work<F, R>) -> u64 {
+        run::<F, R> as extern "system" fn(*mut Work<F, R>) as usize as u64
+    }
+    let mut work = Work { f: Some(f), result: None };
+    let code = call_guarded(address(&work), addr_of(&mut work));
+    match (code, work.result) {
+        (None, Some(r)) => Ok(r),
+        (code, _) => Err(code.unwrap_or_default()),
+    }
+}
+
+/// `f(arg)`; the code of an exception that left it.
+fn call_guarded(f: u64, arg: u64) -> Option<u32> {
     #[cfg(all(windows, target_arch = "x86"))]
     {
-        guarded_call32(guard_handler, f, a.map(nt_types::narrow))
+        guarded_call32(guard_handler, f, [nt_types::narrow(arg)]).err()
     }
     #[cfg(all(windows, not(target_arch = "x86")))]
     {
-        let mut args = [f, a[0], a[1], a[2], a[3], a[4], a[5], 0];
-        // SAFETY: the stub calls `f` with the Win64 convention and six
-        // arguments (two on the stack), restores RBX and RSP, and returns
-        // normally or through its landing point; `f` is a method of an
-        // interface the guest gave COM, called under the guest-pointer
-        // contract.
-        let r = unsafe { minwine_com_call(&mut args) };
-        if args[7] != 0 { Err(r as u32) } else { Ok(r) }
+        let mut caught = 0;
+        // SAFETY: the stub calls `f`, a `run` above, with its one argument,
+        // restores RBX and RSP, and returns normally or through its landing
+        // point.
+        let code = unsafe { minwine_com_call(f, arg, &mut caught) };
+        (caught != 0).then_some(code as u32)
     }
     #[cfg(not(windows))]
     {
-        let _ = (f, a);
+        let _ = (f, arg);
         guest_common::rt::fail_fast(nt_types::NtStatus::NOT_IMPLEMENTED)
     }
 }
