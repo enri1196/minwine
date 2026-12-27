@@ -82,9 +82,19 @@ impl<T: Class> Shared<T> {
     where
         T: Implements<I>,
     {
+        let own = Shared::<T>::uncounted(this);
+        GuestPtr::<u32>::new(refs_of::<T>(own.addr)).fetch_add(1);
+        mem::ManuallyDrop::into_inner(own)
+    }
+
+    /// The object whose method was called with `this`, by the caller's
+    /// reference: see [`implement!`](crate::implement) for when that is enough.
+    pub fn uncounted<I: Interface>(this: GuestPtr<I>) -> mem::ManuallyDrop<Shared<T>>
+    where
+        T: Implements<I>,
+    {
         let addr = this.addr() - HEAD * T::PLACE as u64;
-        GuestPtr::<u32>::new(refs_of::<T>(addr)).fetch_add(1);
-        Shared { addr, _class: core::marker::PhantomData }
+        mem::ManuallyDrop::new(Shared { addr, _class: core::marker::PhantomData })
     }
 }
 
@@ -119,22 +129,29 @@ impl<I: Interface> From<Com<I>> for super::Com {
 /// arguments. The body is an [`Answer`](super::Answer), or a value of the type
 /// that is written after the arguments.
 ///
+/// `fn read_bytes(s: Uncounted, …)` takes no reference (D1481): it is faster,
+/// and a crash on a bad pointer that the program catches does not keep the
+/// object for ever. Then only the caller's reference keeps the object, so the
+/// rule is that the body reaches no code of the program's: no call of an
+/// interface or a callback, no `Release` of a program's object, no [`Com`] that
+/// drops. Reading and writing the program's memory is no such code.
+///
 /// What does not compile: a method that the interface does not have, one that
 /// is missing or out of its place, an argument or a result of another type,
 /// and a group that the next one does not derive from.
 #[macro_export]
 macro_rules! implement {
     ($(#[$m:meta])* $iface:ident for $class:ident {
-        $( $(#[$fm:meta])* fn $f:ident($s:ident $(, $a:ident: $t:ty)* $(,)?) $(-> $ret:ty)? $body:block )*
+        $( $(#[$fm:meta])* fn $f:ident($s:ident $(: $hold:ident)? $(, $a:ident: $t:ty)* $(,)?) $(-> $ret:ty)? $body:block )*
     }) => {
         $crate::implement! {
             $(#[$m])* $iface for $class {
-                $iface { $( $(#[$fm])* fn $f($s $(, $a: $t)*) $(-> $ret)? $body )* }
+                $iface { $( $(#[$fm])* fn $f($s $(: $hold)? $(, $a: $t)*) $(-> $ret)? $body )* }
             }
         }
     };
     ($(#[$m:meta])* $iface:ident for $class:ident { $( $part:ident {
-        $( $(#[$fm:meta])* fn $f:ident($s:ident $(, $a:ident: $t:ty)* $(,)?) $(-> $ret:ty)? $body:block )*
+        $( $(#[$fm:meta])* fn $f:ident($s:ident $(: $hold:ident)? $(, $a:ident: $t:ty)* $(,)?) $(-> $ret:ty)? $body:block )*
     } )+ }) => {
         $(#[$m])*
         impl $crate::object::Table<$iface> for $class {
@@ -145,7 +162,7 @@ macro_rules! implement {
                     extern "system" fn $f(
                         this: $crate::ptr::GuestPtr<$part> $(, $a: <$t as $crate::com::Arg>::Passed)*
                     ) -> $crate::implement!(@returns $($ret)?) {
-                        let own = $crate::object::Shared::<$class>::called::<$iface>(this.cast());
+                        let own = $crate::implement!(@own [$($hold)?] $class $iface this);
                         #[allow(unused_variables)]
                         let $s: &$crate::object::Object<$class> = &own;
                         $( let $a = <$t as $crate::com::Arg>::take($a); )*
@@ -178,6 +195,12 @@ macro_rules! implement {
             );
         };
         $crate::implement!(@derives $iface: $($part)+);
+    };
+    (@own [] $class:ident $iface:ident $this:ident) => {
+        $crate::object::Shared::<$class>::called::<$iface>($this.cast())
+    };
+    (@own [Uncounted] $class:ident $iface:ident $this:ident) => {
+        $crate::object::Shared::<$class>::uncounted::<$iface>($this.cast())
     };
     // Each group's interface is the one that the next derives from; the last
     // is the interface itself.
