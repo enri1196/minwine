@@ -1544,6 +1544,17 @@ impl<T> GuestPtr<T> {
         GuestPtr::new(self.addr().wrapping_add((n * size_of::<T>()) as u64))
     }
 
+    /// The `n`th `T` before this one (`p - n` in C, D1463).
+    pub const fn sub(self, n: usize) -> GuestPtr<T> {
+        GuestPtr::new(self.addr().wrapping_sub((n * size_of::<T>()) as u64))
+    }
+
+    /// How many `T`s there are from `start` to this one (`p - start` in C,
+    /// D1463); 0 when this is not after `start`.
+    pub const fn count_from(self, start: GuestPtr<T>) -> usize {
+        self.addr().saturating_sub(start.addr()) as usize / size_of::<T>()
+    }
+
     /// The same address, as a pointer to a `U`.
     pub const fn cast<U>(self) -> GuestPtr<U> {
         GuestPtr::new(self.addr())
@@ -2139,6 +2150,8 @@ impl Arg32 for i16 {}
 impl Arg32 for u8 {}
 #[cfg(target_arch = "x86")]
 impl Arg32 for i8 {}
+#[cfg(target_arch = "x86")]
+impl Arg32 for usize {}
 #[cfg(target_arch = "x86")]
 impl Arg32 for f32 {}
 #[cfg(target_arch = "x86")]
