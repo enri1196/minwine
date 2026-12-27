@@ -1608,6 +1608,20 @@ static void cut_logon(void) {
     LogonUserW(whole, cut + 600, L"", LOGON32_LOGON_NETWORK, 0, &t);
 }
 
+/// An access control list that is whole, then one that is not.
+static void cut_descriptor(void) {
+    SECURITY_DESCRIPTOR sd;
+    char *text = NULL;
+    ACL *second = (ACL *)(page - 8);
+    InitializeAcl((ACL *)whole, 2000, ACL_REVISION);
+    *second = *(ACL *)whole;
+    InitializeSecurityDescriptor(&sd, SECURITY_DESCRIPTOR_REVISION);
+    SetSecurityDescriptorSacl(&sd, TRUE, (ACL *)whole, FALSE);
+    SetSecurityDescriptorDacl(&sd, TRUE, second, FALSE);
+    ConvertSecurityDescriptorToStringSecurityDescriptorA(&sd, SDDL_REVISION_1, DACL_SECURITY_INFORMATION | SACL_SECURITY_INFORMATION, &text, NULL);
+    LocalFree(text);
+}
+
 static void leak_tests(void) {
     for (int i = 0; i < 1000; i++) whole[i] = 'x';
     cut = (WCHAR *)page - 1000;
@@ -1619,6 +1633,7 @@ static void leak_tests(void) {
     leaks(cut_service, "fault.service-name");
     leaks(cut_credential, "fault.credential");
     leaks(cut_logon, "fault.logon");
+    leaks(cut_descriptor, "fault.descriptor");
 }
 
 /// With an argument, only that part; with `own`, those that Windows fails.
@@ -1646,7 +1661,7 @@ int main(int argc, char **argv) {
                  {"eventlog-held", eventlog_held_heap, FALSE},
                  {"service-names", service_names, FALSE},
                  {"store-names", store_names, FALSE},
-                 {"key-iv", iv_of_which, TRUE},
+                 {"key-iv", iv_of_which, FALSE},
                  {"key-again", key_again, FALSE},
                  {"service-again", service_again, FALSE},
                  {"eventlog-again", eventlog_again, FALSE},

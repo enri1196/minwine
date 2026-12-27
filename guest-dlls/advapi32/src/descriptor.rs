@@ -55,9 +55,18 @@ pub struct AclCopy {
 }
 
 impl AclCopy {
+    /// Touches the ACL's bytes: what ends in a fault ends the call before anything
+    /// is copied ([`Text::touch`](store::Text::touch)).
+    fn touch(p: GuestPtr<Acl>) {
+        store::touch(GuestSlice::new(p.cast(), p.read_once().size.into()));
+    }
+
     /// Not checked at all: one whose size is less than a header's has the
     /// header.
     pub fn read(p: GuestPtr<Acl>) -> Result<AclCopy, Win32> {
+        // The header is read after the fault that the touch may make: the program
+        // can have another ACL there then.
+        AclCopy::touch(p);
         let head = p.read_once();
         let size = usize::from(head.size);
         let mut all = store::bytes(GuestSlice::new(p.cast(), size.max(size_of::<Acl>())))?;
@@ -132,6 +141,10 @@ impl SdCopy {
     pub fn read(sd: GuestPtr<SecurityDescriptor>) -> Result<SdCopy, Win32> {
         let revision = field!(sd, SecurityDescriptor.revision).read();
         let parts = Parts::of(sd);
+        [parts.owner, parts.group].into_iter().filter(|p| !p.is_null()).for_each(|p| {
+            body(p, p.cast().read_once());
+        });
+        [parts.sacl, parts.dacl].into_iter().filter(|p| !p.is_null()).for_each(AclCopy::touch);
         let mut v = store::new_bytes();
         let (owner, group) = (append_sid(&mut v, parts.owner)?, append_sid(&mut v, parts.group)?);
         let (sacl, dacl) = (append_acl(&mut v, parts.sacl)?, append_acl(&mut v, parts.dacl)?);
