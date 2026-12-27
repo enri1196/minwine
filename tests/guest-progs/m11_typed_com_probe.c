@@ -1,13 +1,17 @@
 // level: crt
-// link: ole32 uuid
+// link: ole32 oleaut32 uuid
 //
 // M11, D1480: an observation-only probe for a native run. It says what this
 // system does where Learn says nothing and D1480 has only inferred it: a stream
 // whose caller's buffer is bad, whose HGLOBAL the program made smaller, that is
 // copied onto itself; a message filter registered from another one's AddRef;
-// the references of the free-threaded marshaler's data. m11_typed_com.c, run
-// beside it, says what several threads do to one stream.
-#include "m11_b_p14.h"
+// the references of the free-threaded marshaler's data; and for D1481 an
+// enumerator whose Next fails, and the references a method takes on the object
+// that aggregates its own. m11_typed_com.c, run beside it, says what several
+// threads do to one stream.
+#define main checks_of_objects
+#include "m11_typed_object.c"
+#undef main
 
 static LARGE_INTEGER by(LONGLONG v) { return (LARGE_INTEGER){.QuadPart = v}; }
 
@@ -184,6 +188,84 @@ static void marshaled(void) {
     IStream_Release(s);
 }
 
+// ------------------------------------------------------------ enumerators and aggregated objects
+
+/// A Next of two whose second item there is no memory for: with `then` run in
+/// the AddRef of the first one's sink.
+static void next_without_memory(void (*then)(void)) {
+    IDataAdviseHolder *holder = NULL;
+    DVTARGETDEVICE *small = calloc(1, 32), *large = calloc(1, 1 << 20);
+    STATDATA got[2];
+    ULONG n = 9;
+    DWORD id = 0;
+    small->tdSize = 32;
+    large->tdSize = 1 << 20;
+    CreateDataAdviseHolder(&holder);
+    for (int i = 0; i < 3; i++) {
+        FORMATETC f = {CF_TEXT, i == 1 ? large : i == 0 ? small : NULL, DVASPECT_CONTENT, -1, TYMED_HGLOBAL};
+        observe("next: Advise", IDataAdviseHolder_Advise(holder, NULL, &f, 0, &sink.s, &id));
+    }
+    observe("next: EnumAdvise", IDataAdviseHolder_EnumAdvise(holder, &list));
+    memset(got, 0xCC, sizeof got);
+    const LONG before = sink.count;
+    sink.then = then;
+    HRESULT hr = IEnumSTATDATA_Next(list, 2, got, &n);
+    give_back();
+    observe("next: without memory", hr);
+    observe("next: count", n);
+    observe("next: references more", (unsigned long)(sink.count - before));
+    observe("next: first sink is 0", !got[0].pAdvSink);
+    observe("next: first sink is as it was", (ULONG_PTR)got[0].pAdvSink == (ULONG_PTR)0xCCCCCCCCCCCCCCCCull);
+    observe("next: first device is 0", !got[0].formatetc.ptd);
+    observe("next: second sink is as it was", (ULONG_PTR)got[1].pAdvSink == (ULONG_PTR)0xCCCCCCCCCCCCCCCCull);
+    // Where it is now: the first item has a device of 32 bytes, the second one
+    // of 1 MiB, the third none.
+    if (FAILED(hr)) {
+        memset(got, 0, sizeof got);
+        observe("next: again", IEnumSTATDATA_Next(list, 1, got, &n));
+        observe("next: again, device", got[0].formatetc.ptd ? got[0].formatetc.ptd->tdSize : 0);
+    }
+}
+static void next_alone(void) { next_without_memory(exhaust); }
+static void next_and_skip(void) { next_without_memory(exhaust_and_skip); }
+
+static void a_part_of_another(void) {
+    static OLECHAR name[] = L"Set", arg[] = L"v";
+    static PARAMDATA param = {arg, VT_I4};
+    static METHODDATA method = {name, &param, 7, 3, CC_STDCALL, 1, DISPATCH_METHOD, VT_EMPTY};
+    static INTERFACEDATA data = {&method, 1};
+    static Outer handled = {&outer_vtbl, 1, 1, 0, NULL};
+    ITypeInfo *info = NULL;
+    IDispatch *d = NULL;
+    IOleObject *o = NULL;
+    VARIANTARG v = {.vt = VT_DISPATCH, .pdispVal = &five};
+    DISPPARAMS p = {&v, NULL, 1, 0};
+    CreateDispTypeInfo(&data, LOCALE_USER_DEFAULT, &info);
+    observe("part: CreateStdDispatch", CreateStdDispatch((IUnknown *)&outer, &outer, info, &outer.dispatch));
+    outer_qi(&outer, &IID_IDispatch, (void **)&d);
+    int before = outer.adds;
+    observe("part: Invoke", IDispatch_Invoke(d, 7, &zero_guid, LOCALE_USER_DEFAULT, DISPATCH_METHOD, &p, NULL, NULL, NULL));
+    observe("part: AddRefs of the outer object by Invoke", (unsigned long)(outer.adds - before));
+    outer_release(&outer);
+    lets_go = 1;
+    observe("part: Invoke that lets go", IDispatch_Invoke(d, 7, &zero_guid, LOCALE_USER_DEFAULT, DISPATCH_METHOD, &p, NULL, NULL, NULL));
+    observe("part: the outer object was there for the method", set_alive);
+
+    observe("part: OleCreateDefaultHandler",
+            OleCreateDefaultHandler(&zero_guid, (IUnknown *)&handled, &IID_IUnknown, (void **)&handled.dispatch));
+    IUnknown_QueryInterface(handled.dispatch, &IID_IOleObject, (void **)&o);
+    CLSID c;
+    before = handled.adds;
+    observe("part: GetUserClassID", IOleObject_GetUserClassID(o, &c));
+    observe("part: AddRefs by GetUserClassID", (unsigned long)(handled.adds - before));
+    before = handled.adds;
+    observe("part: SetClientSite", IOleObject_SetClientSite(o, NULL));
+    observe("part: AddRefs by SetClientSite", (unsigned long)(handled.adds - before));
+    before = handled.adds;
+    observe("part: Close", IOleObject_Close(o, OLECLOSE_NOSAVE));
+    observe("part: AddRefs by Close", (unsigned long)(handled.adds - before));
+}
+
 int main(void) {
     CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
     bad_buffers();
@@ -199,6 +281,9 @@ int main(void) {
         marshal_flags = kinds[i].flags;
         part(kinds[i].name, marshaled);
     }
+    part("next without memory", next_alone);
+    part("next without memory, and a skip", next_and_skip);
+    part("a part of another object", a_part_of_another);
     puts("done");
     return 0;
 }
