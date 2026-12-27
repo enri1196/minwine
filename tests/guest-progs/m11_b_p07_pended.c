@@ -11,14 +11,15 @@
 
 #define PIPE L"\\\\.\\pipe\\m11_b_p07_pended"
 
-enum what { READ, WRITE, CONNECT, CRT };
+enum what { READ, WRITE, CONNECT, WATCH, CRT };
 static struct call {
     enum what what;
     HANDLE file, thread, returned, look;
     int fd, ok, dirty;
     DWORD n, error, id;
 } call;
-static char got[1], big[60000];
+static _Alignas(4) char got[4096]; // a watch needs it aligned
+static char big[60000];
 
 // Take the stack that the call had, and see whether anything else writes it.
 static __declspec(noinline) int stack_is_written(void) {
@@ -37,6 +38,9 @@ static __declspec(noinline) void do_call(void) {
     case READ: call.ok = ReadFile(call.file, got, 1, &call.n, NULL); break;
     case WRITE: call.ok = WriteFile(call.file, big, sizeof big, &call.n, NULL); break;
     case CONNECT: call.ok = ConnectNamedPipe(call.file, NULL); break;
+    case WATCH:
+        call.ok = ReadDirectoryChangesW(call.file, got, sizeof got, FALSE, FILE_NOTIFY_CHANGE_DIR_NAME, &call.n, NULL, NULL);
+        break;
     case CRT: call.n = _read(call.fd, got, 1), call.ok = call.n == 1; break;
     }
     call.error = GetLastError();
@@ -203,6 +207,20 @@ int main(void) {
     check("it fails", !call.ok);
     observe("its error", call.error);
     CloseHandle(c);
+
+    HANDLE d = CreateFileW(L".", FILE_LIST_DIRECTORY, 7, NULL, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OVERLAPPED, NULL);
+    static _Alignas(4) char changes[4096];
+    ResetEvent(first.hEvent);
+    DOES(ReadDirectoryChangesW(d, changes, sizeof changes, FALSE, FILE_NOTIFY_CHANGE_DIR_NAME, NULL, &first, NULL));
+    begin(WATCH, d);
+    DOES(CancelIoEx(d, &first));
+    FAILS(GetOverlappedResult(d, &first, &n, TRUE), ERROR_OPERATION_ABORTED);
+    waits("a watch outlasts another request of its file");
+    DOES(CreateDirectoryW(L"two", NULL));
+    end("watch");
+    FILE_NOTIFY_INFORMATION *change = (void *)got;
+    check("the change", call.ok && call.n && change->FileNameLength == 6 && !memcmp(change->FileName, L"two", 6));
+    CloseHandle(d);
 
     // Nothing sets the file's event.
     s = server();
