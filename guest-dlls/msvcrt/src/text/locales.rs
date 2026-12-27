@@ -12,12 +12,16 @@ use nt_types::Ptr;
 
 use super::Vc;
 
-/// The class bits of -128 to 255 on code pages 0 ("C") and 1252, which a
+/// The class bits of -128 to 255 on code pages 0 ("C"), 1252 and 437, which a
 /// `_locale_t`'s `_pctype` points into; those below 0 are 0.
-static PCTYPE: [[AtomicU16; 384]; 2] = [const { [const { AtomicU16::new(0) }; 384] }; 2];
+static PCTYPE: [[AtomicU16; 384]; 3] = [const { [const { AtomicU16::new(0) }; 384] }; 3];
 
 fn pctype(locale: Locale) -> u64 {
-    let table = &PCTYPE[usize::from(locale.codepage() == 1252)];
+    let table = match locale {
+        Locale::C | Locale::Utf8 => &PCTYPE[0],
+        Locale::Ansi => &PCTYPE[1],
+        Locale::Oem => &PCTYPE[2],
+    };
     for c in 0..256 {
         let bits = crt_text::string::narrow_at(Vc, locale, c, 0x1ff);
         table[128 + c as usize].store(bits as u16, Ordering::Relaxed);

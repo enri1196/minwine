@@ -15,7 +15,7 @@ use guest_common::ptr::{self, GuestPtr, GuestSlice};
 
 use crate::block::Block;
 use crate::errno::{self, EINVAL, ERANGE};
-use crate::locale::LocalePtr;
+use crate::locale::{LocalePtr, letter_of, wide_to_mb_at};
 use crate::ptr::{cstr, strlen};
 use crate::unit::{Unit, copy_units, length_within, put_text};
 use crate::{Crt, invalid};
@@ -41,24 +41,23 @@ pub const ALPHA: u32 = 0x100 | UPPER | LOWER;
 pub use crt::classification::{class, wide_class};
 
 /// The class bits of byte `c` in state `st`'s `LC_CTYPE` locale: bytes
-/// above 0x7F have classes only in a code page 1252 locale (r1
-/// `locale-os-isalpha-e4` 0 in the OS state's "C").
+/// above 0x7F have classes only in the locales whose code page has one byte
+/// for a character (r1 `locale-os-isalpha-e4` 0 in the OS state's "C"; of code
+/// page 437 inferred from 1252).
 pub fn narrow(st: impl Crt, c: i32, mask: u32) -> i32 {
     narrow_at(st, crate::locale::state_in(st).get(2), c, mask)
 }
 
 /// [`narrow`] in the `LC_CTYPE` locale `ctype` (D895: a `_locale_t`'s).
-/// A tab is also blank in a code page 1252 locale (D1402, D1418).
+/// A tab is also blank there (D1402, D1418).
 pub fn narrow_at<S: Crt>(_st: S, ctype: Locale, c: i32, mask: u32) -> i32 {
-    if (0..0x80).contains(&c) {
-        let blank = if c == 0x09 && ctype.codepage() == 1252 { BLANK } else { 0 };
-        return ((class(c as u32) | blank) & mask) as i32;
-    }
-    if (0x80..=0xff).contains(&c) && ctype.codepage() == 1252 {
-        let u = rtl::cp1252::to_unicode(c as u8);
-        return (wide_class(u32::from(u)) & mask) as i32;
-    }
-    0
+    let Ok(b) = u8::try_from(c) else { return 0 };
+    let bits = match letter_of(ctype, b) {
+        Some(0x09) => class(0x09) | BLANK,
+        Some(u) => wide_class(u.into()),
+        None => class(b.into()),
+    };
+    (bits & mask) as i32
 }
 
 pub fn isblank_in(st: impl Crt, c: i32) -> i32 {
@@ -112,15 +111,12 @@ pub fn toupper_at(ctype: Locale, c: i32) -> i32 {
     if (0x61..=0x7a).contains(&c) { c - 0x20 } else { case_byte(ctype, c, true) }
 }
 
-/// A byte above 0x7F maps only in a code page 1252 locale (r1
+/// A byte above 0x7F maps only where it is a letter ([`letter_of`]; r1
 /// `locale-os-toupper-e4` 228 in the OS state's "C").
 pub fn case_byte(ctype: Locale, c: i32, upper: bool) -> i32 {
-    if !(128..=255).contains(&c) || ctype.codepage() != 1252 {
-        return c;
-    }
-    let u = rtl::cp1252::to_unicode(c as u8);
-    let mapped = wide_case_at(ctype, u, upper);
-    rtl::cp1252::from_unicode(mapped).map(i32::from).unwrap_or(c)
+    let letter = u8::try_from(c).ok().filter(|&b| b >= 0x80).and_then(|b| letter_of(ctype, b));
+    let mapped = letter.and_then(|u| wide_to_mb_at(ctype, wide_case_at(ctype, u, upper).into()));
+    mapped.map_or(c, |(b, _)| b[0].into())
 }
 
 pub fn iswctype_in<S: Crt>(_st: S, c: u16, mask: u16) -> i32 {
@@ -136,57 +132,38 @@ pub fn towupper_in(st: impl Crt, c: u16) -> u16 {
 }
 
 pub fn towlower_l_in(st: impl Crt, c: u16, locale: LocalePtr) -> u16 {
-    wide_case_in(st, crate::locale::ctype_of(st, locale), c, false)
+    wide_case_in(crate::locale::ctype_of(st, locale), c, false)
 }
 
 pub fn towupper_l_in(st: impl Crt, c: u16, locale: LocalePtr) -> u16 {
-    wide_case_in(st, crate::locale::ctype_of(st, locale), c, true)
+    wide_case_in(crate::locale::ctype_of(st, locale), c, true)
 }
 
 /// The wide case mapping in state `st`'s `LC_CTYPE` locale (D889).
 pub fn wide_case(st: impl Crt, c: u16, upper: bool) -> u16 {
-    wide_case_in(st, crate::locale::state_in(st).get(2), c, upper)
+    wide_case_in(crate::locale::state_in(st).get(2), c, upper)
 }
 
-/// [`wide_case_at`], or in msvcrt what `towupper` and `towlower` do there: a
-/// letter below U+0100 maps as the byte it is in the locale's code page, so
-/// that U+00FF becomes U+009F; U+0131 and U+017F have no upper case (D1402).
-fn wide_case_in<S: Crt>(_st: S, ctype: Locale, c: u16, upper: bool) -> u16 {
-    if S::LEGACY_TEXT && upper && matches!(c, 0x131 | 0x17f) {
-        return c;
-    }
-    if !S::LEGACY_TEXT || ctype.codepage() != 1252 || !(0x80..0x100).contains(&c) {
-        return wide_case_at(ctype, c, upper);
-    }
-    let from = if upper { LOWER } else { UPPER };
-    if S::wide_class(c.into()) & from == 0 { c } else { case_byte(ctype, c.into(), upper) as u16 }
+/// [`wide_case_at`] as `towupper` and `towlower` have it: with code page 1252,
+/// U+00FF is the byte 0xFF, whose upper case is the byte 0x9F, and they give
+/// that number (both runtimes, native run C11; D1402). `_wcsupr` does not.
+fn wide_case_in(ctype: Locale, c: u16, upper: bool) -> u16 {
+    if upper && c == 0xff && ctype == Locale::Ansi { 0x9f } else { wide_case_at(ctype, c, upper) }
 }
 
 /// The wide case mapping in the `LC_CTYPE` locale `ctype` (D889, D895): in
-/// "C" only A to Z and a to z map (r1 `locale-c-towlower-c4` and
-/// `locale-c-o-towlower-c4` 196; `towupper` and the units above U+00FF
-/// inferred from them); in the other locales the Unicode simple mapping
-/// (partial: Windows uses its own NLS tables).
+/// "C" only A to Z and a to z map; in the others Windows' own table, every
+/// unit as native run C11 has it (D1463): U+00B5, U+0131 and U+017F have no
+/// upper case, and a letter that is no other's upper case no lower one.
 pub fn wide_case_at(ctype: Locale, c: u16, upper: bool) -> u16 {
-    if ctype == Locale::C {
-        return match c {
-            0x41..=0x5a if !upper => c + 0x20,
-            0x61..=0x7a if upper => c - 0x20,
-            _ => c,
-        };
+    match u8::try_from(c) {
+        Ok(b) if b < 0x80 => return u16::from(if upper { b.to_ascii_uppercase() } else { b.to_ascii_lowercase() }),
+        _ if ctype == Locale::C => return c,
+        _ if upper => return rtl::case::upcase(c),
+        _ => {}
     }
-    let Some(ch) = char::from_u32(u32::from(c)).filter(|_| c != 0xffff) else { return c };
-    let pair = if upper {
-        let mut m = ch.to_uppercase();
-        (m.next(), m.next())
-    } else {
-        let mut m = ch.to_lowercase();
-        (m.next(), m.next())
-    };
-    match pair {
-        (Some(x), None) if (x as u32) < 0x10000 => x as u32 as u16,
-        _ => c,
-    }
+    let lower = rtl::case::downcase(c);
+    if rtl::case::upcase(lower) == c { lower } else { c }
 }
 
 pub fn sign(o: core::cmp::Ordering) -> i32 {
@@ -216,7 +193,7 @@ pub fn fold_in<S: Crt>(st: S, a: &[u8], b: &[u8], counted: bool, locale: LocaleP
 /// difference (of ucrtbase inferred from its narrow functions).
 fn wide_fold_in(st: impl Crt, a: GuestPtr<u16>, b: GuestPtr<u16>, n: usize, locale: LocalePtr) -> i32 {
     let ctype = crate::locale::ctype_of(st, locale);
-    let at = |s: GuestPtr<u16>, i: usize| i32::from(wide_case_in(st, ctype, s.add(i).read(), false));
+    let at = |s: GuestPtr<u16>, i: usize| i32::from(wide_case_in(ctype, s.add(i).read(), false));
     for i in 0..n {
         let (x, y) = (at(a, i), at(b, i));
         if x != y || x == 0 {
@@ -282,7 +259,7 @@ fn collate<S: Crt>(st: S, a: &[u8], b: &[u8], ignore_case: bool, counted: bool, 
                 let (Some(a), Some(b)) = (Utf16::of(st, a), Utf16::of(st, b)) else { return NLSCMPERROR };
                 return sign(crt::collation::compare(|i| a.at(i), a.len, |i| b.at(i), b.len, flags));
             }
-            let at = |s: &[u8], i: usize| rtl::cp1252::to_unicode(s[i]);
+            let at = |s: &[u8], i: usize| letter_of(page, s[i]).unwrap_or(0);
             sign(crt::collation::compare(|i| at(a, i), a.len(), |i| at(b, i), b.len(), flags))
         }
         None if ignore_case => fold_in(st, a, b, counted, locale),

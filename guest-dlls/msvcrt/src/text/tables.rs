@@ -31,6 +31,8 @@ pub static _ctype: Table = [const { AtomicU16::new(0) }; 257];
 pub static _wctype: Table = [const { AtomicU16::new(0) }; 257];
 /// [`_ctype`] of the English locale's code page, 1252.
 static ANSI: Table = [const { AtomicU16::new(0) }; 257];
+/// And of its other one, 437.
+static OEM: Table = [const { AtomicU16::new(0) }; 257];
 
 /// `const unsigned short *_pctype`: the table of the `LC_CTYPE` locale.
 #[allow(non_upper_case_globals)]
@@ -76,6 +78,7 @@ pub fn init() {
         let store = |table: &Table, bits: u32| table[c + 1].store(bits as u16, Ordering::Relaxed);
         store(&_ctype, narrow_at(Vc, Locale::C, c as i32, NONE) as u32);
         store(&ANSI, narrow_at(Vc, Locale::Ansi, c as i32, NONE) as u32);
+        store(&OEM, narrow_at(Vc, Locale::Oem, c as i32, NONE) as u32);
         store(&_wctype, crt::classification::msvcrt_wide_class(c as u32));
     }
     _pwctype.store(entries(&_wctype), Ordering::Release);
@@ -88,7 +91,12 @@ pub fn init() {
 /// The variables of the locale `state`, which `setlocale` set.
 pub fn follow(state: State) {
     let ctype = state.get(2);
-    _pctype.store(entries(if ctype == Locale::C { &_ctype } else { &ANSI }), Ordering::Release);
+    let table = match ctype {
+        Locale::C => &_ctype,
+        Locale::Oem => &OEM,
+        Locale::Ansi | Locale::Utf8 => &ANSI,
+    };
+    _pctype.store(entries(table), Ordering::Release);
     __lc_codepage.store(ctype.codepage(), Ordering::Release);
     __lc_collate_cp.store(state.get(1).codepage(), Ordering::Release);
     for (category, slot) in (1..).zip(&__lc_handle[1..]) {

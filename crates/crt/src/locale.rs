@@ -1,5 +1,9 @@
 //! D107/D193 locale names, categories and formatting values (D177).
-use core::sync::atomic::{AtomicU32, Ordering};
+use core::sync::atomic::{AtomicU8, AtomicU32, Ordering};
+
+mod names;
+
+pub use names::Spellings;
 
 /// Each DLL owns a generation; zero in a thread's block means never built.
 #[derive(Debug)]
@@ -20,53 +24,25 @@ impl LconvGeneration {
     }
 }
 
+/// The locales there are data for: "C", and English (United States) in each of
+/// its code pages.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u32)]
 pub enum Locale {
     C = 0,
+    /// Code page 1252.
     Ansi = 1,
     Utf8 = 2,
+    /// Code page 437 (`.OCP`, native run C11).
+    Oem = 3,
 }
 impl Locale {
-    pub fn lookup(name: &[u8]) -> Option<Self> {
-        match name {
-            b"C" => Some(Self::C),
-            b"" | b".1252" | b"English_United States.1252" => Some(Self::Ansi),
-            _ => None,
-        }
-    }
-    /// The names msvcrt's `setlocale` takes besides [`Self::lookup`]'s (D1402,
-    /// run 51923981536), all of them this locale: natively also other
-    /// languages and code pages, which there is no data for. That the case of
-    /// the letters does not count is inferred from "english".
-    pub fn lookup_old(name: &[u8]) -> Option<Self> {
-        if let Some(locale) = Self::lookup(name) {
-            return Some(locale);
-        }
-        let dot = name.iter().position(|&c| c == b'.').unwrap_or(name.len());
-        let (language, page) = name.split_at(dot);
-        let is = |s: &[u8], w: &[u8]| s.eq_ignore_ascii_case(w);
-        let english = is(language, b"English_United States") || is(language, b"English") || is(language, b"USA");
-        let ansi = page == b".1252" || is(page, b".ACP");
-        (if language.is_empty() { ansi } else { english && (page.is_empty() || ansi) }).then_some(Self::Ansi)
-    }
-    /// D203: Windows runs 42117821746 and 42215027991, UCRT names.
-    pub fn lookup_ucrt(name: &[u8]) -> Option<Self> {
-        match name {
-            b"en-US" => Some(Self::Ansi),
-            b".UTF-8" | b".UTF8" | b".utf8" | b"English_United States.utf8" | b".65001" => Some(Self::Utf8),
-            _ => Self::lookup(name),
-        }
-    }
-    /// Setter result only; stored category/query names retain their prior form.
-    pub fn ucrt_set_name(self, input: &[u8]) -> &'static [u8] {
-        if input == b"en-US" { b"en-US\0" } else { self.name() }
-    }
     pub const fn name(self) -> &'static [u8] {
         match self {
             Self::C => b"C\0",
             Self::Ansi => b"English_United States.1252\0",
             Self::Utf8 => b"English_United States.utf8\0",
+            Self::Oem => b"English_United States.437\0",
         }
     }
     pub const fn codepage(self) -> u32 {
@@ -74,67 +50,149 @@ impl Locale {
             Self::C => 0,
             Self::Ansi => 1252,
             Self::Utf8 => 65001,
+            Self::Oem => 437,
         }
     }
     pub const fn mb_max(self) -> i32 {
         if matches!(self, Self::Utf8) { 4 } else { 1 }
     }
+    /// It by its long name.
+    const fn code(self) -> Code {
+        Code(self as u32)
+    }
 }
+
+/// The locale of one category and the name it was given, in the six bits
+/// [`State`] has for them: a [`Locale`], or 4 on, twice the number of a name in
+/// [`Spellings`] and whether it is UTF-8.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Code(u32);
+impl Code {
+    const BITS: i32 = 6;
+    const MASK: u32 = (1 << Self::BITS) - 1;
+    const KEPT: u32 = 4;
+
+    /// Name number `i`, which is `locale`'s.
+    const fn spelled(i: usize, locale: Locale) -> Self {
+        Self(Self::KEPT + 2 * i as u32 + matches!(locale, Locale::Utf8) as u32)
+    }
+    const fn locale(self) -> Locale {
+        match self.0 {
+            0 => Locale::C,
+            1 => Locale::Ansi,
+            2 => Locale::Utf8,
+            3 => Locale::Oem,
+            n if n % 2 == 1 => Locale::Utf8,
+            _ => Locale::Ansi,
+        }
+    }
+    /// The number of its name in [`Spellings`], if it has one there.
+    fn kept(self) -> Option<usize> {
+        self.0.checked_sub(Self::KEPT).map(|n| n as usize / 2)
+    }
+}
+
+/// The name of a category's locale, with its NUL.
+#[derive(Debug)]
+pub enum Name<'a> {
+    Long(&'static [u8]),
+    /// As the program wrote it.
+    Kept(&'a [AtomicU8]),
+}
+
 /// The categories in the LC_ALL syntax, `LC_COLLATE` (1) first.
 const CATEGORIES: [&[u8]; 5] = [b"LC_COLLATE=", b"LC_CTYPE=", b"LC_MONETARY=", b"LC_NUMERIC=", b"LC_TIME="];
 /// Five categories in a single atomic word in the DLL (LC_ALL is not stored).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct State(pub u32);
 impl State {
+    fn code(self, category: i32) -> Code {
+        Code(self.0 >> (Code::BITS * (category - 1)) & Code::MASK)
+    }
     pub fn get(self, category: i32) -> Locale {
-        match (self.0 >> (2 * (category - 1))) & 3 {
-            1 => Locale::Ansi,
-            2 => Locale::Utf8,
-            _ => Locale::C,
-        }
+        self.code(category).locale()
     }
     pub fn set(self, category: i32, locale: Locale) -> Self {
+        self.with(category, locale.code())
+    }
+    /// `code` in `category`; 0, `LC_ALL`, is all five.
+    fn with(self, category: i32, code: Code) -> Self {
         if category == 0 {
-            return Self((locale as u32) * 0x155);
+            return (1..=5).fold(self, |state, category| state.with(category, code));
         }
-        let shift = 2 * (category - 1);
-        Self((self.0 & !(3 << shift)) | ((locale as u32) << shift))
+        let shift = Code::BITS * (category - 1);
+        Self(self.0 & !(Code::MASK << shift) | code.0 << shift)
     }
     /// msvcrt's `setlocale(category, name)` (D1402): `None` if it refuses the
-    /// name. For `LC_ALL` also what [`Self::describe`] writes, or a part of
-    /// it, which leaves the other categories as they are (inferred).
+    /// name.
     pub fn set_old(self, category: i32, name: &[u8]) -> Option<Self> {
+        self.named(category, name, names::msvcrt)
+    }
+    /// ucrtbase's, which keeps some of the names in `kept` (D203, D1463).
+    pub fn set_ucrt(self, category: i32, name: &[u8], kept: &Spellings) -> Option<Self> {
+        self.named(category, name, |name| names::ucrt(name, kept))
+    }
+    /// `name` in `category`, by the DLL's own reading of one name. For `LC_ALL`
+    /// also what [`Self::describe`] writes, or parts of it in any order: the other
+    /// categories stay, and so does one whose name is refused, unless none is left
+    /// (native run C11).
+    fn named(self, category: i32, name: &[u8], read: impl Fn(&[u8]) -> Option<Code>) -> Option<Self> {
         if category != 0 || !name.contains(&b'=') {
-            return Some(self.set(category, Locale::lookup_old(name)?));
+            return Some(self.with(category, read(name)?));
         }
-        name.split(|&c| c == b';').try_fold(self, |state, part| {
-            let at = part.iter().position(|&c| c == b'=')?;
-            let category = CATEGORIES.iter().position(|&c| c == &part[..=at])?;
-            Some(state.set(category as i32 + 1, Locale::lookup_old(&part[at + 1..])?))
+        name.split(|&c| c == b';').fold(None, |state, part| {
+            let at = part.iter().position(|&c| c == b'=');
+            let parts = at.map(|at| part.split_at(at + 1));
+            let set = parts.and_then(|(category, name)| {
+                let category = CATEGORIES.iter().position(|&c| c == category)?;
+                Some(state.unwrap_or(self).with(category as i32 + 1, read(name)?))
+            });
+            set.or(state)
         })
     }
-    /// The Windows LC_ALL query syntax; caller supplies its own storage.
-    pub fn describe(self, out: &mut [u8; 256]) -> usize {
-        let mut at = 0;
-        let mut append = |bytes: &[u8]| {
-            out[at..at + bytes.len()].copy_from_slice(bytes);
-            at += bytes.len();
-        };
-        if (2..=5).all(|c| self.get(c) == self.get(1)) {
-            append(self.get(1).name());
-        } else {
-            for (i, prefix) in CATEGORIES.iter().enumerate() {
-                if i != 0 {
-                    append(b";");
-                }
-                append(prefix);
-                let name = self.get(i as i32 + 1).name();
-                append(&name[..name.len() - 1]);
-            }
-            append(b"\0");
-        }
-        at
+    /// Whether every category has the same name, which is then `LC_ALL`'s too.
+    pub fn has_one_name(self) -> bool {
+        (2..=5).all(|category| self.code(category) == self.code(1))
     }
+    /// The name of `category`'s locale, kept in `kept` if it is there.
+    pub fn name(self, category: i32, kept: &Spellings) -> Name<'_> {
+        let code = self.code(category);
+        code.kept().map_or(Name::Long(code.locale().name()), |i| Name::Kept(kept.text(i)))
+    }
+    /// The Windows LC_ALL query syntax; caller supplies its own storage. With the
+    /// long names, as msvcrt has no others.
+    pub fn describe(self, out: &mut [u8; 256]) -> usize {
+        self.write(out, |out, category| append(out, self.get(category).name().iter().copied()))
+    }
+    /// [`Self::describe`] with the names kept in `kept`.
+    pub fn describe_kept(self, kept: &Spellings, out: &mut [u8; 256]) -> usize {
+        self.write(out, |out, category| match self.name(category, kept) {
+            Name::Long(name) => append(out, name.iter().copied()),
+            Name::Kept(name) => append(out, name.iter().map(|c| c.load(Ordering::Acquire))),
+        })
+    }
+    /// The one name that all categories have, or each category and its own, by
+    /// `name`, which appends one and gives its length.
+    fn write(self, out: &mut [u8; 256], name: impl Fn(&mut [u8], i32) -> usize) -> usize {
+        let mut at = 0;
+        if self.has_one_name() {
+            at = name(out, 1);
+        } else {
+            for (category, prefix) in (1..).zip(CATEGORIES) {
+                if category != 1 {
+                    at += append(&mut out[at..], [b';']);
+                }
+                at += append(&mut out[at..], prefix.iter().copied());
+                at += name(&mut out[at..], category);
+            }
+        }
+        out[at] = 0;
+        at + 1
+    }
+}
+/// The bytes of `text` before its NUL at the start of `out`: their number.
+fn append(out: &mut [u8], text: impl IntoIterator<Item = u8>) -> usize {
+    out.iter_mut().zip(text.into_iter().take_while(|&c| c != 0)).map(|(to, c)| *to = c).count()
 }
 /// The public `lconv` layout, defined with the CRT's other structures.
 pub use crate::abi::Lconv;
@@ -155,137 +213,12 @@ pub fn conventions(state: State, unsigned_char: bool) -> ([usize; 10], [u8; 8]) 
 /// `_create_locale(category, name)`'s categories (D892): `name` set in
 /// `category` (`LC_ALL` sets all five), the others "C"; `None` for a
 /// category outside `LC_ALL` to `LC_TIME` or a name `setlocale` refuses
-/// ([`Locale::lookup_ucrt`]).
-pub fn create(category: i32, name: &[u8]) -> Option<State> {
+/// ([`State::set_ucrt`]).
+pub fn create(category: i32, name: &[u8], kept: &Spellings) -> Option<State> {
     if !(0..=5).contains(&category) {
         return None;
     }
-    Some(State(0).set(category, Locale::lookup_ucrt(name)?))
+    State(0).set_ucrt(category, name, kept)
 }
 #[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn create_sets_one_category_or_all() {
-        assert_eq!(create(0, b"C"), Some(State(0)));
-        let all = create(0, b".UTF8").unwrap();
-        assert!((1..=5).all(|c| all.get(c) == Locale::Utf8));
-        let numeric = create(4, b".1252").unwrap();
-        assert_eq!(numeric.get(4), Locale::Ansi);
-        assert!([1, 2, 3, 5].iter().all(|&c| numeric.get(c) == Locale::C));
-        assert_eq!(create(2, b"en-US").map(|s| s.get(2)), Some(Locale::Ansi));
-        for category in [-1, 6, 100] {
-            assert_eq!(create(category, b"C"), None);
-        }
-        for name in [b"de-DE".as_slice(), b"French", b"c"] {
-            assert_eq!(create(0, name), None);
-        }
-    }
-    #[test]
-    fn lconv_generations_preserve_and_invalidate_thread_objects() {
-        let global = LconvGeneration::initial();
-        let other_dll = LconvGeneration::initial();
-        let built = global.refresh_generation(0).unwrap();
-        assert_eq!(global.refresh_generation(built), None);
-        global.bump();
-        assert!(global.refresh_generation(built).is_some());
-        assert_eq!(other_dll.refresh_generation(built), None);
-        let rebuilt = global.current();
-        assert_eq!(global.refresh_generation(rebuilt), None);
-        // Zero stays reserved even on wraparound.
-        let wrapping = LconvGeneration(AtomicU32::new(u32::MAX));
-        wrapping.bump();
-        assert_eq!(wrapping.refresh_generation(0), Some(1));
-    }
-    #[test]
-    fn ucrt_accepted_names_only() {
-        for (name, expected) in [
-            (b"C".as_slice(), Locale::C),
-            (b"", Locale::Ansi),
-            (b".1252", Locale::Ansi),
-            (b"English_United States.1252", Locale::Ansi),
-            (b".UTF-8", Locale::Utf8),
-            (b".UTF8", Locale::Utf8),
-            (b".utf8", Locale::Utf8),
-            (b"en-US", Locale::Ansi),
-            (b"English_United States.utf8", Locale::Utf8),
-            (b".65001", Locale::Utf8),
-        ] {
-            assert_eq!(Locale::lookup_ucrt(name), Some(expected));
-            assert_eq!(expected.ucrt_set_name(name), if name == b"en-US" { b"en-US\0" } else { expected.name() });
-            assert_eq!(
-                expected.codepage(),
-                match expected {
-                    Locale::C => 0,
-                    Locale::Ansi => 1252,
-                    Locale::Utf8 => 65001,
-                }
-            );
-        }
-        for name in [b"POSIX".as_slice(), b".utf-8", b"French", b"c"] {
-            assert_eq!(Locale::lookup_ucrt(name), None);
-        }
-    }
-    #[test]
-    fn accepted_names_only() {
-        for (name, expected) in [
-            (b"C".as_slice(), Locale::C),
-            (b"", Locale::Ansi),
-            (b".1252", Locale::Ansi),
-            (b"English_United States.1252", Locale::Ansi),
-        ] {
-            assert_eq!(Locale::lookup(name), Some(expected));
-        }
-        for name in [
-            b".UTF-8".as_slice(),
-            b".UTF8",
-            b".utf8",
-            b"English_United States.utf8",
-            b"en-US",
-            b"POSIX",
-            b".utf-8",
-            b".65001",
-            b"French",
-            b"c",
-        ] {
-            assert_eq!(Locale::lookup(name), None);
-        }
-    }
-    /// Run 51923981536's rows of msvcrt's `setlocale` (D1402).
-    #[test]
-    fn msvcrt_names() {
-        let us = State(0).set(0, Locale::Ansi);
-        for name in
-            [&b""[..], b"English_United States.1252", b"English_United States", b"english", b"USA", b".1252", b".ACP"]
-        {
-            assert_eq!(State(0).set_old(0, name), Some(us), "{name:?}");
-        }
-        for name in [&b"en-US"[..], b"en_US", b"en-US.1252", b".65001", b".UTF-8", b"nowhere"] {
-            assert_eq!(State(0).set_old(0, name), None, "{name:?}");
-        }
-        assert_eq!(State(0).set_old(0, b"LC_CTYPE=C"), Some(State(0)));
-        let mixed = b"LC_COLLATE=C;LC_CTYPE=English_United States.1252;LC_MONETARY=C;LC_NUMERIC=C;LC_TIME=C";
-        assert_eq!(State(0).set_old(0, mixed), Some(State(0).set(2, Locale::Ansi)));
-        assert_eq!(us.set_old(0, mixed), Some(State(0).set(2, Locale::Ansi)));
-        for name in [&b"LC_CTYPE="[..], b"LC_CTYPE=nowhere", b"LC_ALL=C", b"=C", b"LC_CTYPE=C;"] {
-            let want = (name == b"LC_CTYPE=").then_some(State(0).set(2, Locale::Ansi));
-            assert_eq!(State(0).set_old(0, name), want, "{name:?}");
-        }
-        assert_eq!(State(0).set_old(2, b"LC_CTYPE=C"), None);
-    }
-    #[test]
-    fn independent_categories() {
-        let state = State(0).set(4, Locale::Ansi);
-        assert_eq!(state.get(2), Locale::C);
-        assert_eq!(conventions(state, false).0, [1, 2, 3, 0, 0, 0, 0, 0, 0, 0]);
-        assert_eq!(conventions(state, false).1, [127; 8]);
-        assert_eq!(conventions(State(0), true).1, [255; 8]);
-        assert_eq!(conventions(State(0).set(0, Locale::Utf8), false).1, [2, 2, 1, 0, 1, 0, 3, 0]);
-        let mut buf = [0; 256];
-        let n = state.describe(&mut buf);
-        assert_eq!(
-            &buf[..n],
-            b"LC_COLLATE=C;LC_CTYPE=C;LC_MONETARY=C;LC_NUMERIC=English_United States.1252;LC_TIME=C\0"
-        );
-    }
-}
+mod tests;

@@ -52,6 +52,16 @@ pub fn mbcp_in(st: impl Crt) -> u32 {
     st.mbcp()
 }
 
+/// The character of byte `b` in a locale whose code page has one byte for each;
+/// `None` in "C" and UTF-8.
+pub fn letter_of(ctype: Locale, b: u8) -> Option<u16> {
+    match ctype {
+        Locale::Ansi => Some(rtl::cp1252::to_unicode(b)),
+        Locale::Oem => Some(rtl::cp437::to_unicode(b)),
+        Locale::C | Locale::Utf8 => None,
+    }
+}
+
 /// [`mb_to_wide`] in state `st`'s `LC_CTYPE` locale.
 pub fn mb_to_wide_in(st: impl Crt, bytes: &[u8]) -> Option<([u16; 2], usize, usize)> {
     mb_to_wide_at(state_in(st).get(2), bytes)
@@ -63,6 +73,7 @@ pub fn mb_to_wide_at(ctype: Locale, bytes: &[u8]) -> Option<([u16; 2], usize, us
     match ctype {
         Locale::C => Some(([u16::from(first), 0], 1, 1)),
         Locale::Ansi => Some(([rtl::cp1252::to_unicode(first), 0], 1, 1)),
+        Locale::Oem => Some(([rtl::cp437::to_unicode(first), 0], 1, 1)),
         Locale::Utf8 => {
             let n = match first {
                 0..=0x7f => 1,
@@ -89,6 +100,7 @@ pub fn wide_to_mb_at(ctype: Locale, c: u32) -> Option<([u8; 4], usize)> {
     match ctype {
         Locale::C => (c < 256).then_some(([c as u8, 0, 0, 0], 1)),
         Locale::Ansi => Some(([rtl::cp1252::from_unicode(u16::try_from(c).ok()?)?, 0, 0, 0], 1)),
+        Locale::Oem => Some(([rtl::cp437::from_unicode(u16::try_from(c).ok()?)?, 0, 0, 0], 1)),
         Locale::Utf8 => {
             let mut b = [0; 4];
             let n = char::from_u32(c)?.encode_utf8(&mut b).len();
@@ -203,7 +215,7 @@ pub fn wcstombs_l_in(st: impl Crt, out: GuestPtr<u8>, src: GuestPtr<u16>, max: u
     if out.is_null() && ctype == Locale::C {
         // The units are only counted, one with no byte too (run 52106714478
         // for msvcrt, for ucrtbase inferred).
-        return ptr::wcslen(src.addr());
+        return u16::length(src);
     }
     let (mut units, mut written) = (0, 0);
     while out.is_null() || written < max {

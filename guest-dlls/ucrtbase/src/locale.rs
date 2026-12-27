@@ -3,7 +3,7 @@ use crate::errno::{self, Ptd};
 use crate::imports::{RtlInitializeCriticalSection, RtlLeaveCriticalSection};
 use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use crt::abi::{Lconv, LocaleObject, MbState};
-use crt::locale::{LconvGeneration, Locale, State};
+use crt::locale::{LconvGeneration, Locale, Name, Spellings, State};
 use crt::secure::{EILSEQ, EINVAL, Pending, Step, utf8_step};
 // The cores this DLL shares with msvcrt.dll (D1322).
 use crt_text::block::Block;
@@ -111,48 +111,65 @@ twin! {
     setlocale, _o_setlocale => setlocale_in(category: i32, name: GuestPtr<u8>) -> GuestPtr<u8>
 }
 
-/// The handler runs without the lock: it is the program's.
+/// The names that programs gave and that `setlocale` gives back as they were
+/// written, `en-US` for one (native run C11, D1463): both CRT states'.
+static SPELLINGS: Spellings = Spellings::new();
+
+/// The handler runs and the name is read without the lock: both are the
+/// program's. A name longer than 255 bytes is no locale's (inferred).
 fn setlocale_in(st: errno::State, category: i32, name: GuestPtr<u8>) -> GuestPtr<u8> {
     if !(0..=5).contains(&category) {
         return invalid::fail_in(st, GuestPtr::null());
     }
+    if name.is_null() {
+        let _held = lock::hold(&LOCALE_LOCK);
+        return query(st, category);
+    }
+    let mut text = [0; 255];
+    let given = crate::ptr::cstr(name);
+    let Some(text) = text.get_mut(..given.len()) else { return GuestPtr::null() };
+    text.copy_from_slice(given);
     let _held = lock::hold(&LOCALE_LOCK);
-    if name.is_null() { query(st, category) } else { set(st, category, crate::ptr::cstr(name)) }
+    set(st, category, text)
 }
 
 /// `category` of `st`'s locale to `name`'s, and what `setlocale` answers.
+/// [`LOCALE_LOCK`] is held, so nothing else changes the global locale.
 fn set(st: errno::State, category: i32, name: &[u8]) -> GuestPtr<u8> {
-    let Some(locale) = Locale::lookup_ucrt(name) else { return GuestPtr::null() };
-    let generation = generation_of(st);
-    let (mode, slot) = thread_slots(st);
+    let old = state_in(st);
+    let Some(new) = old.set_ucrt(category, name, &SPELLINGS) else { return GuestPtr::null() };
+    let (mode, own) = thread_slots(st);
+    let numbers = matches!(category, 0 | 3 | 4);
     if mode.read() == 1 {
-        slot.write(State(slot.read()).set(category, locale).0);
-    } else if let Ok(previous) =
-        global_of(st).try_update(Ordering::AcqRel, Ordering::Acquire, |s| Some(State(s).set(category, locale).0))
-        && matches!(category, 0 | 3 | 4)
-        && previous != State(previous).set(category, locale).0
-    {
-        generation.bump();
+        own.write(new.0);
+    } else {
+        global_of(st).store(new.0, Ordering::Release);
+        if numbers && new != old {
+            generation_of(st).bump();
+        }
     }
-    if matches!(category, 0 | 3 | 4) {
-        refresh_lconv_in(st, generation.current());
-    }
-    if category == 0 {
-        // D203 setter result; the unobserved LC_ALL query representation is unchanged.
-        return ptr::start_of(state_in(st).get(1).ucrt_set_name(name));
+    if numbers {
+        refresh_lconv_in(st, generation_of(st).current());
     }
     query(st, category)
 }
 
-/// The name of `category` of `st`'s locale.
+/// The name of `category` of `st`'s locale. One name for all categories stays
+/// where it is; the others are written into a buffer of the thread's.
 fn query(st: errno::State, category: i32) -> GuestPtr<u8> {
     let s = state_in(st);
-    if category != 0 {
-        return ptr::start_of(s.get(category).name());
+    if category != 0 || s.has_one_name() {
+        return match s.name(category.max(1), &SPELLINGS) {
+            Name::Long(name) => ptr::start_of(name),
+            Name::Kept(name) => ptr::start_of(name).cast(),
+        };
     }
     let p = errno::ptd();
-    let text = if st == errno::State::Os { field!(p, Ptd.os_locale_query) } else { field!(p, Ptd.locale_query) };
-    crt_text::locale::describe(text, s)
+    let buf = if st == errno::State::Os { field!(p, Ptd.os_locale_query) } else { field!(p, Ptd.locale_query) };
+    let mut text = [0; 256];
+    let n = s.describe_kept(&SPELLINGS, &mut text);
+    ptr::write_bytes(buf.cast(), &text[..n]);
+    buf.cast()
 }
 
 fn generation_of(st: errno::State) -> &'static LconvGeneration {
@@ -435,7 +452,9 @@ fn create_locale_in(st: errno::State, category: i32, name: GuestPtr<u8>) -> Loca
     if name.is_null() {
         return LocalePtr::null();
     }
-    let Some(state) = crt::locale::create(category, crate::ptr::cstr(name)) else { return LocalePtr::null() };
+    let Some(state) = crt::locale::create(category, crate::ptr::cstr(name), &SPELLINGS) else {
+        return LocalePtr::null();
+    };
     locale_object(st, state)
 }
 
@@ -455,7 +474,7 @@ fn locale_object(st: errno::State, state: State) -> LocalePtr {
     object.ptr().write(LocaleObject {
         locinfo: field!(object.ptr(), LocaleObject.pctype).arg(),
         mbcinfo: 0,
-        pctype: crate::string::pctype_of(ctype.codepage()).arg(),
+        pctype: crate::string::pctype_of(ctype).arg(),
         mb_cur_max: ctype.mb_max(),
         lc_codepage: ctype.codepage(),
         state: state.0,

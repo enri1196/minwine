@@ -14,6 +14,7 @@ use guest_common::atomic::Atomic;
 use guest_common::ptr::{self, GuestPtr};
 // The cores this DLL shares with msvcrt.dll (D1322).
 use crt::errtext::{MESSAGES, message};
+use crt::locale::Locale;
 use crt_text::locale::LocalePtr;
 use crt_text::names::narrow_text;
 use crt_text::stdio;
@@ -22,26 +23,19 @@ pub(crate) use crt_text::string::*;
 use crate::errno::{self, State};
 use crate::ptr::{cstr, strlen};
 
-/// `__pctype_func`'s tables, indexed from -128 to 255 as UCRT's: the
-/// "C" locale's and code page 1252's, both from [`narrow`]'s classes.
-/// Entry -1 (EOF) and the negative ones a signed `char` reaches are 0, as
-/// for bytes above 0x7F in the "C" locale.
-const PCTYPE_LEN: usize = 384;
-#[allow(clippy::declare_interior_mutable_const)]
-const PCTYPE_ZERO: AtomicU16 = AtomicU16::new(0);
-static PCTYPE_C: [AtomicU16; PCTYPE_LEN] = [PCTYPE_ZERO; PCTYPE_LEN];
-static PCTYPE_1252: [AtomicU16; PCTYPE_LEN] = [PCTYPE_ZERO; PCTYPE_LEN];
+/// The tables of `__pctype_func`, indexed from -128 to 255 as UCRT's, both from
+/// [`narrow_at`]'s classes: of "C", which is a UTF-8 locale's too, and of code
+/// pages 1252 and 437. Entry -1 (EOF) and the negative ones a signed `char`
+/// reaches are 0, as for bytes above 0x7F in the "C" locale.
+static PCTYPE: [[AtomicU16; 384]; 3] = [const { [const { AtomicU16::new(0) }; 384] }; 3];
 
 /// Called from `DLL_PROCESS_ATTACH`: fills the `__pctype_func` tables and
 /// `__pwctype_func`'s (D894).
 pub fn init() {
     for c in 0..256usize {
-        let ascii = if c < 0x80 { class(c as u32) } else { 0 };
-        PCTYPE_C[128 + c].store(ascii as u16, Ordering::Relaxed);
-        let cp1252 = if c < 0x80 { ascii } else { wide_class(u32::from(rtl::cp1252::to_unicode(c as u8))) };
-        // A tab is blank there (D1418).
-        let cp1252 = cp1252 | if c == 0x09 { BLANK } else { 0 };
-        PCTYPE_1252[128 + c].store(cp1252 as u16, Ordering::Relaxed);
+        for (table, ctype) in PCTYPE.iter().zip([Locale::C, Locale::Ansi, Locale::Oem]) {
+            table[128 + c].store(narrow_at(State::App, ctype, c as i32, u32::MAX) as u16, Ordering::Relaxed);
+        }
         PWCTYPE[c].store(wide_class(c as u32) as u16, Ordering::Relaxed);
     }
 }
@@ -53,14 +47,18 @@ twin! {
 }
 
 fn pctype_in(st: State) -> GuestPtr<u16> {
-    pctype_of(crate::locale::codepage_in(st))
+    pctype_of(crate::locale::state_in(st).get(2))
 }
 
-/// The `__pctype_func` table of an `LC_CTYPE` code page (a `_locale_t`'s
+/// The `__pctype_func` table of an `LC_CTYPE` locale (a `_locale_t`'s
 /// too, D892): entry 0 at the address, -128 to -1 before it.
-pub(crate) fn pctype_of(codepage: u32) -> GuestPtr<u16> {
-    let table = if codepage == 1252 { &PCTYPE_1252 } else { &PCTYPE_C };
-    GuestPtr::new(table[128].as_ptr() as u64)
+pub(crate) fn pctype_of(ctype: Locale) -> GuestPtr<u16> {
+    let table = match ctype {
+        Locale::C | Locale::Utf8 => &PCTYPE[0],
+        Locale::Ansi => &PCTYPE[1],
+        Locale::Oem => &PCTYPE[2],
+    };
+    ptr::start_of(&table[128..]).cast()
 }
 
 /// Each narrow class function and its OS-mode twin, which reads the OS
@@ -881,7 +879,7 @@ pub extern "C" fn iswblank(c: u16) -> i32 {
 
 /// `__pwctype_func`'s table: `_pwctype`, the classes of the wide
 /// characters 0 to 255 (D894), filled at attach from `iswctype`'s classes.
-static PWCTYPE: [AtomicU16; 256] = [PCTYPE_ZERO; 256];
+static PWCTYPE: [AtomicU16; 256] = [const { AtomicU16::new(0) }; 256];
 
 /// `const unsigned short *__pwctype_func(void)` (D894): `_pwctype`, the
 /// class bits of the wide characters 0 to 255; the same in every locale, as
