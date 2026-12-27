@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-1326 entries: 1313 active, 13 superseded.
+1328 entries: 1315 active, 13 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -1334,6 +1334,8 @@ is in `claude.md`, section "Decisions".
 | D1403 | ole32 corrected by the native run | active | M11 | D1419 | — | [D1403-ole32-corrected-by-the-native-run.md](D1403-ole32-corrected-by-the-native-run.md) |
 | D1404 | What a native run changed in calendars, formats, scripts and gdi32 | active | M11 | D1418 | — | [D1404-what-a-native-run-changed-in-calendars-formats-scripts-and-gdi32.md](D1404-what-a-native-run-changed-in-calendars-formats-scripts-and-gdi32.md) |
 | D1405 | CryptGenKey reaches bcrypt.dll through a private handle value (amends D1309) | active | M11 | — | — | [D1405-cryptgenkey-reaches-bcrypt-through-a-private-handle-value.md](D1405-cryptgenkey-reaches-bcrypt-through-a-private-handle-value.md) |
+| D1406 | A test set of DLLs overwrites freed memory | active | M11 | — | — | [D1406-a-test-set-of-dlls-overwrites-freed-memory.md](D1406-a-test-set-of-dlls-overwrites-freed-memory.md) |
+| D1407 | A typed DLL gains no raw address without a reason | active | M11 | — | — | [D1407-a-typed-dll-gains-no-raw-address-without-a-reason.md](D1407-a-typed-dll-gains-no-raw-address-without-a-reason.md) |
 | D1410 | M11: What the review of DDE and WinEvents changed | active | M11 | — | — | [D1410-m11-what-the-review-of-dde-and-winevents-changed.md](D1410-m11-what-the-review-of-dde-and-winevents-changed.md) |
 | D1411 | Attaching, letting go and the end of a debuggee | active | M11 | D1417 | — | [D1411-attaching-letting-go-and-the-end-of-a-debuggee.md](D1411-attaching-letting-go-and-the-end-of-a-debuggee.md) |
 | D1412 | Programs open only the serial ports the user gives the prefix (amends D1305) | active | M11 | D1415 | — | [D1412-programs-open-only-the-serial-ports-the-user-gives-the-prefix.md](D1412-programs-open-only-the-serial-ports-the-user-gives-the-prefix.md) |

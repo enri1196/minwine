@@ -16,7 +16,7 @@ use nt_types::memory::{MEM_COMMIT, MEM_RELEASE, MEM_RESERVE, PAGE_EXECUTE_READWR
 use nt_types::{Handle, NtStatus};
 use rtl::heap::{self, Heap, Memory, RecursiveLock};
 
-use crate::ptr::{self, GuestPtr, addr_of};
+use crate::ptr::{self, GuestPtr, GuestSlice, addr_of};
 use crate::{stubs, sync};
 use nt_types::{Ptr, SPtr};
 
@@ -81,7 +81,35 @@ impl Memory for Guest {
     fn highest(&self) -> u64 {
         usize::MAX as u64
     }
+    fn freed(&mut self, addr: u64, len: u64) {
+        if cfg!(fill_freed) {
+            GuestSlice::new(GuestPtr::<u64>::new(addr), len as usize / size_of::<u64>()).fill(FREED);
+        }
+    }
+    fn reused(&mut self, addr: u64, len: u64) {
+        if cfg!(fill_freed) {
+            let words = GuestSlice::new(GuestPtr::<u64>::new(addr), len as usize / size_of::<u64>());
+            if words.iter().any(|w| w != FREED) {
+                written_after_free();
+            }
+        }
+    }
 }
+
+/// What the test build writes over a freed block (`cargo xtask guest-dlls
+/// --fill-freed`, D1406): the pattern of Windows' own heap checks.
+const FREED: u64 = 0xFEEE_FEEE_FEEE_FEEE;
+
+/// Somebody wrote to a block after it was freed: the process ends here, with
+/// the stack of the allocation that found it. `FAST_FAIL_HEAP_METADATA_CORRUPTION`
+/// (winnt.h) is what Windows' heap ends a process with.
+#[cold]
+fn written_after_free() -> ! {
+    guest_common::log::log(&[b"heap: a freed block was written to before its reuse (D1406)"]);
+    ptr::fast_fail(FAST_FAIL_HEAP_METADATA_CORRUPTION)
+}
+
+const FAST_FAIL_HEAP_METADATA_CORRUPTION: u32 = 50;
 
 pub(crate) fn process_heap() -> u64 {
     nt_types::wide(field!(ptr::peb(), Peb.process_heap).read())
@@ -429,6 +457,7 @@ fn cache_free(h: u64, p: u64) -> bool {
         held_at.write(held);
         return false;
     }
+    Heap::freed(&mut Guest, block, class);
     // `p` is the block's first user word: its link in the cache.
     ptr::write_u64(Heap::link_word(block), head_at.read());
     head_at.write(block);

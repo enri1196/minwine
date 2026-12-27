@@ -35,6 +35,8 @@ row of stage 2.
   the reason;
 - its state is reached only through a lock's guard, or the decision says why it needs no lock;
 - the steps of section 5 are done, with every shown defect repaired;
+- its raw addresses are counted in `xtask/raw-addresses.txt` (D1407), so that none is added later without a
+  reason;
 - the checks of section 6 pass.
 
 ## 2. The work
@@ -256,7 +258,13 @@ Neither tool can look into a guest DLL.
 **For each commit:** it builds in both widths; clippy for both, `cargo fmt`, `check-lints`,
 `check-guest-unsafe`, `check-guest-binaries`, and the DLL's conformance cases.
 
-**For each merge,** by the lead: the whole conformance suite and all host tests.
+**For each merge,** by the lead: the whole conformance suite and all host tests, and the suite once more with
+the DLLs of `cargo xtask guest-dlls --release --fill-freed`, whose heap overwrites what is freed and checks it
+when it is used again (D1406). Such a set is for tests alone and is never shipped. The lead also records the
+DLL's raw addresses: `cargo xtask check-lints --record-raw-addresses <dll>` (D1407).
+
+**Raw addresses.** `check-lints` fails when a finished DLL gains one. A line that needs one ends with
+`// raw-address: <why it has to be a number>`.
 
 **For each host crate,** besides its tests: `check-nt-layer-deps`, `check-platform-deps`, the fuzz targets
 that read the crate (`nt_decode`, `pe_parse`), and the speed of `runtime`, `nt-abi`, `nt-layer` and `rtl`:
