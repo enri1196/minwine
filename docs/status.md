@@ -2799,3 +2799,7 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   windows, never the host's input.
 - ole32, user32 (lists, layered windows, broadcasts, DDE, hooks, WinEvents, desktops, pointers) and
   uxtheme answer as native run r2 shows (D1419), which also names what stays unconfirmed.
+- The first small typed DLLs (D1420): a program that commits memory when it is first touched can give it to
+  `ProcessPrng`; `DsGetSpnA` and `DsMakeSpnA` read each name once, so one that changes meanwhile stays inside
+  the result; a TBS context can be closed while another thread uses it. Cases `m11_first_dlls` and
+  `m11_wow64_first_dlls`.

@@ -1,0 +1,11 @@
+# M11, D1420: bcryptprimitives.dll, ntdsapi.dll and tbs.dll when the
+# program's memory or handles change while a call runs
+# (tests/guest-progs/m11_first_dlls.c). Self-checking, no golden: Wine is not
+# the oracle here and no native run observed this yet (its observing program
+# is m11_first_dlls_probe.c). The tbs part runs on a host whose TPM this user
+# can open and prints "tbs: no TPM" on another.
+exe = m11_first_dlls.exe
+since = M11
+oracle = no
+timeout-seconds = 120
+profiles = no-display

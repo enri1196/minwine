@@ -3,20 +3,27 @@
 //! else.
 
 guest_common::imports! { "minwine_ntdll", raw_ntdll;
-    fn NtOpenFile(handle: Ptr, access: u32, oa: Ptr, iosb: Ptr, share: u32, options: u32) -> u32;
-    fn NtClose(handle: SPtr) -> u32;
+    fn NtOpenFile(
+        handle: (guest_common::ptr::GuestPtr<guest_common::handle::Handle>),
+        access: u32,
+        oa: (guest_common::ptr::GuestPtr<nt_types::abi::ObjectAttributes>),
+        iosb: (guest_common::ptr::GuestPtr<nt_types::abi::IoStatusBlock>),
+        share: u32,
+        options: u32,
+    ) -> nt_types::NtStatus;
+    fn NtClose(handle: (guest_common::handle::Handle)) -> nt_types::NtStatus;
     fn NtDeviceIoControlFile(
-        file: SPtr,
-        event: SPtr,
+        file: (guest_common::handle::Handle),
+        event: (guest_common::handle::Handle),
         apc_routine: Ptr,
         apc_context: Ptr,
-        iosb: Ptr,
+        iosb: (guest_common::ptr::GuestPtr<nt_types::abi::IoStatusBlock>),
         code: u32,
-        input: Ptr,
+        input: (guest_common::ptr::GuestPtr<u8>),
         input_length: u32,
-        output: Ptr,
+        output: (guest_common::ptr::GuestPtr<u8>),
         output_length: u32,
-    ) -> u32;
+    ) -> nt_types::NtStatus;
     fn RtlAllocateHeap(heap: Ptr, flags: u32, size: Ptr) -> u64;
     fn RtlFreeHeap(heap: Ptr, flags: u32, ptr: Ptr) -> u8;
 }

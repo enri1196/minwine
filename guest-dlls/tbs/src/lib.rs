@@ -1,6 +1,6 @@
-//! Our tbs.dll (M11, D955): TPM Base Services over the host's TPM 2.0.
+//! Our tbs.dll (M11, D955, D1420): TPM Base Services over the host's TPM 2.0.
 //!
-//! A context is a handle to `\Device\TPM`, which the NT layer opens on the
+//! A context is an open `\Device\TPM`, which the NT layer opens on the
 //! host's resource manager (`/dev/tpmrm0`), so each context has its own
 //! session space and closing it flushes the context's objects, as Learn
 //! says of `Tbsip_Context_Close`. Commands go to the TPM as they are.
@@ -17,213 +17,150 @@
 #![no_std]
 #![allow(non_snake_case)]
 
+extern crate alloc;
+
+mod context;
+mod device;
 mod imports;
 
-use guest_common::ptr;
-use guest_common::sync::SpinLock;
-use imports as im;
+use guest_common::field;
+use guest_common::ptr::{self, GuestPtr, GuestSlice};
 use nt_types::NtStatus;
-use nt_types::abi::{BuffPtr, IoStatusBlock, ObjectAttributes, UnicodeString};
-use nt_types::tpm::{MAX_BUFFER, info, ioctl};
-use nt_types::{Ptr, SPtr};
+use nt_types::tpm::MAX_BUFFER;
 use tbs_core::{LogAnswer, result};
+
+use crate::context::{Call, HContext, Refused};
+use crate::device::Device;
+use crate::imports::HeapBlock;
 
 #[cfg(windows)]
 core::arch::global_asm!(include_str!(concat!(env!("OUT_DIR"), "/forwarders.s")));
 
 guest_common::dll_entry!();
 
-const OBJ_CASE_INSENSITIVE: u32 = 0x40;
-/// `FILE_READ_DATA | FILE_WRITE_DATA | SYNCHRONIZE`.
-const READ_WRITE_SYNC: u32 = 0x0010_0003;
-const FILE_SHARE_READ_WRITE: u32 = 0x3;
-const FILE_SYNCHRONOUS_IO_NONALERT: u32 = 0x20;
+guest_common::explicit_allocators_only!();
 
-/// `\Device\TPM` as UTF-16.
-static TPM_DEVICE: [u16; 11] = {
-    let b = nt_types::tpm::DEVICE.as_bytes();
-    let mut out = [0u16; 11];
-    let mut i = 0;
-    while i < 11 {
-        out[i] = b[i] as u16;
-        i += 1;
+/// A `TBS_RESULT`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(transparent)]
+pub struct TbsResult(u32);
+
+impl TbsResult {
+    const SUCCESS: TbsResult = TbsResult(result::SUCCESS);
+    const INTERNAL_ERROR: TbsResult = TbsResult(result::INTERNAL_ERROR);
+    const BAD_PARAMETER: TbsResult = TbsResult(result::BAD_PARAMETER);
+    const INVALID_OUTPUT_POINTER: TbsResult = TbsResult(result::INVALID_OUTPUT_POINTER);
+    const INVALID_CONTEXT: TbsResult = TbsResult(result::INVALID_CONTEXT);
+    const TOO_MANY_TBS_CONTEXTS: TbsResult = TbsResult(result::TOO_MANY_TBS_CONTEXTS);
+    const TPM_NOT_FOUND: TbsResult = TbsResult(result::TPM_NOT_FOUND);
+
+    /// A device that does not open.
+    fn open_failed(status: NtStatus) -> TbsResult {
+        TbsResult(tbs_core::open_failed(status))
     }
-    out
-};
 
-/// The most open contexts (inferred: Learn names
-/// `TBS_E_TOO_MANY_TBS_CONTEXTS` without a number).
-const CONTEXTS: usize = 64;
-/// `TBS_HCONTEXT` values are this tag and the slot plus one (opaque to
-/// the caller; never 0).
-const TAG: u64 = 0x7B50_0000;
-
-/// The contexts' device handles; 0 for a free slot.
-static TABLE: SpinLock<[u64; CONTEXTS]> = SpinLock::new([0; CONTEXTS]);
-
-/// The device handle of context `h`.
-fn device_of(h: u64) -> Option<u64> {
-    let slot = h.checked_sub(TAG + 1).filter(|&s| s < CONTEXTS as u64)? as usize;
-    Some(TABLE.lock()[slot]).filter(|&d| d != 0)
-}
-
-/// Open `\Device\TPM`: the host's TPM, or the status why there is none.
-fn open() -> Result<u64, NtStatus> {
-    let mut name = UnicodeString::counted(BuffPtr::of(&TPM_DEVICE), TPM_DEVICE.len());
-    let mut oa = ObjectAttributes::new(ptr::addr_of(&mut name), OBJ_CASE_INSENSITIVE);
-    let mut iosb = IoStatusBlock::default();
-    let mut h = 0u64;
-    let st = im::NtOpenFile(
-        ptr::addr_of(&mut h),
-        READ_WRITE_SYNC,
-        ptr::addr_of(&mut oa),
-        ptr::addr_of(&mut iosb),
-        FILE_SHARE_READ_WRITE,
-        FILE_SYNCHRONOUS_IO_NONALERT,
-    );
-    if st != NtStatus::SUCCESS.to_raw() { Err(NtStatus(st)) } else { Ok(h) }
-}
-
-/// One device request into `output`; the bytes it wrote, or the status.
-fn control(dev: u64, code: u32, input: u64, input_len: u32, output: u64, output_len: u32) -> Result<u32, NtStatus> {
-    let mut iosb = IoStatusBlock::default();
-    let st =
-        im::NtDeviceIoControlFile(dev, 0, 0, 0, ptr::addr_of(&mut iosb), code, input, input_len, output, output_len);
-    if st != NtStatus::SUCCESS.to_raw() {
-        return Err(NtStatus(st));
+    /// A request that the open device refuses.
+    fn command_failed(status: NtStatus) -> TbsResult {
+        TbsResult(tbs_core::command_failed(status))
     }
-    Ok(nt_types::wide(iosb.information) as u32)
 }
 
-/// The device's information record: (TPM version, interface type,
-/// revision, log length).
-fn device_info(dev: u64) -> Result<[u32; 4], NtStatus> {
-    let mut b = [0u8; info::SIZE];
-    control(dev, ioctl::INFO, 0, 0, ptr::addr_of(&mut b) as u64, info::SIZE as u32)?;
-    let w = |at: usize| u32::from_le_bytes([b[at], b[at + 1], b[at + 2], b[at + 3]]);
-    Ok([w(info::VERSION), w(info::INTERFACE), w(info::REVISION), w(info::LOG_LENGTH)])
+fn answer(r: Result<(), TbsResult>) -> TbsResult {
+    r.map_or_else(|e| e, |()| TbsResult::SUCCESS)
 }
+
+/// `TBS_CONTEXT_PARAMS2`; `TBS_CONTEXT_PARAMS`, version 1's, ends before
+/// the bits.
+#[repr(C)]
+pub struct ContextParams {
+    version: u32,
+    bits: u32,
+}
+
+/// `TPM_DEVICE_INFO`: the bytes that `tbs_core::device_info` gives.
+type DeviceInfo = [u8; tbs_core::DEVICE_INFO_SIZE as usize];
 
 /// `TBS_RESULT Tbsi_Context_Create(PCTBS_CONTEXT_PARAMS pContextParams,
 /// PTBS_HCONTEXT phContext)`: a context on a TPM of a version the
 /// parameters ask for, else `TBS_E_TPM_NOT_FOUND` (Learn).
 #[unsafe(no_mangle)]
-pub extern "system" fn Tbsi_Context_Create(params: Ptr, out: Ptr) -> u32 {
-    let params = nt_types::wide(params);
-    let out = nt_types::wide(out);
-    if params == 0 {
-        return result::BAD_PARAMETER;
-    }
-    if out == 0 {
-        return result::INVALID_OUTPUT_POINTER;
-    }
-    let version = ptr::read_u32(params);
-    // `TBS_CONTEXT_PARAMS2`: the version, then the bits.
-    let bits = if version == tbs_core::TPM_VERSION_20 { ptr::GuestPtr::<u32>::new(params).add(1).read() } else { 0 };
-    let wanted = match tbs_core::wanted(version, bits) {
-        Ok(w) => w,
-        Err(e) => return e,
-    };
-    let dev = match open() {
-        Ok(d) => d,
-        Err(s) => return tbs_core::open_failed(s),
-    };
-    let matches = device_info(dev).is_ok_and(|i| wanted.accepts(i[0]));
-    if !matches {
-        im::NtClose(dev);
-        return result::TPM_NOT_FOUND;
-    }
-    let slot = {
-        let mut t = TABLE.lock();
-        let free = t.iter().position(|&d| d == 0);
-        if let Some(s) = free {
-            t[s] = dev;
+pub extern "system" fn Tbsi_Context_Create(params: GuestPtr<ContextParams>, out: GuestPtr<HContext>) -> TbsResult {
+    let create = || {
+        if params.is_null() {
+            return Err(TbsResult::BAD_PARAMETER);
         }
-        free
+        if out.is_null() {
+            return Err(TbsResult::INVALID_OUTPUT_POINTER);
+        }
+        let version = field!(params, ContextParams.version).read();
+        let has_bits = version == tbs_core::TPM_VERSION_20;
+        let bits = if has_bits { field!(params, ContextParams.bits).read() } else { 0 };
+        let wanted = tbs_core::wanted(version, bits).map_err(TbsResult)?;
+        let device = Device::open().map_err(TbsResult::open_failed)?;
+        if !device.info().is_ok_and(|i| wanted.accepts(i.version)) {
+            return Err(TbsResult::TPM_NOT_FOUND);
+        }
+        let context = context::open(device).map_err(|e| match e {
+            Refused::NoMemory => TbsResult::INTERNAL_ERROR,
+            Refused::TooMany => TbsResult::TOO_MANY_TBS_CONTEXTS,
+        })?;
+        out.cast().write(context.raw());
+        Ok(())
     };
-    let Some(slot) = slot else {
-        im::NtClose(dev);
-        return result::TOO_MANY_TBS_CONTEXTS;
-    };
-    ptr::write_ptr(out, TAG + 1 + slot as u64);
-    result::SUCCESS
+    answer(create())
 }
 
 /// `TBS_RESULT Tbsip_Context_Close(TBS_HCONTEXT hContext)`: the context's
-/// device handle closed, which flushes its objects; `TBS_E_INVALID_CONTEXT`
-/// for anything else (Learn).
+/// device closed, which flushes its objects, once no call uses it;
+/// `TBS_E_INVALID_CONTEXT` for anything else (Learn).
 #[unsafe(no_mangle)]
-pub extern "system" fn Tbsip_Context_Close(h: SPtr) -> u32 {
-    let h = nt_types::wide_s(h);
-    let dev = {
-        let Some(slot) = h.checked_sub(TAG + 1).filter(|&s| s < CONTEXTS as u64) else {
-            return result::INVALID_CONTEXT;
-        };
-        let mut t = TABLE.lock();
-        core::mem::take(&mut t[slot as usize])
-    };
-    if dev == 0 {
-        return result::INVALID_CONTEXT;
-    }
-    im::NtClose(dev);
-    result::SUCCESS
+pub extern "system" fn Tbsip_Context_Close(context: HContext) -> TbsResult {
+    if context::close(context) { TbsResult::SUCCESS } else { TbsResult::INVALID_CONTEXT }
 }
 
 /// `TBS_RESULT Tbsi_GetDeviceInfo(UINT32 Size, PVOID Info)`: the
 /// `TPM_DEVICE_INFO` record of the TPM, or `TBS_E_TPM_NOT_FOUND` (Learn).
 #[unsafe(no_mangle)]
-pub extern "system" fn Tbsi_GetDeviceInfo(size: u32, out: Ptr) -> u32 {
-    let out = nt_types::wide(out);
-    if let Err(e) = tbs_core::device_info_check(size, out != 0) {
-        return e;
-    }
-    let dev = match open() {
-        Ok(d) => d,
-        Err(s) => return tbs_core::open_failed(s),
+pub extern "system" fn Tbsi_GetDeviceInfo(size: u32, out: GuestPtr<DeviceInfo>) -> TbsResult {
+    let get = || {
+        tbs_core::device_info_check(size, !out.is_null()).map_err(TbsResult)?;
+        let device = Device::open().map_err(TbsResult::open_failed)?;
+        let info = device.info().map_err(TbsResult::command_failed)?;
+        drop(device);
+        ptr::write_bytes(out.cast(), &tbs_core::device_info(info.version, info.interface, info.revision));
+        Ok(())
     };
-    let i = device_info(dev);
-    im::NtClose(dev);
-    match i {
-        Ok([version, interface, revision, _]) => {
-            ptr::write_bytes(ptr::GuestPtr::new(out), &tbs_core::device_info(version, interface, revision));
-            result::SUCCESS
-        }
-        Err(s) => tbs_core::command_failed(s),
-    }
+    answer(get())
 }
 
 /// `TBS_RESULT Tbsi_Get_TCG_Log(TBS_HCONTEXT hContext, PBYTE pOutputBuf,
 /// PUINT32 pOutputBufLen)`: the firmware's event log, or its size for a
 /// zero-length request; `*pOutputBufLen` is left alone on failure (Learn).
 #[unsafe(no_mangle)]
-pub extern "system" fn Tbsi_Get_TCG_Log(h: SPtr, buf: Ptr, len_ptr: Ptr) -> u32 {
-    let h = nt_types::wide_s(h);
-    let buf = nt_types::wide(buf);
-    let len_ptr = nt_types::wide(len_ptr);
-    let Some(dev) = device_of(h) else { return result::INVALID_CONTEXT };
-    if len_ptr == 0 {
-        return result::BAD_PARAMETER;
-    }
-    let given = ptr::read_u32(len_ptr);
-    let log = match device_info(dev) {
-        Ok(i) => i[3],
-        Err(s) => return tbs_core::command_failed(s),
-    };
-    match tbs_core::log_answer(buf != 0, given, Some(log)) {
-        LogAnswer::Size(n) => {
-            ptr::write_u32(len_ptr, n);
-            result::SUCCESS
+pub extern "system" fn Tbsi_Get_TCG_Log(context: HContext, out: GuestPtr<u8>, length: GuestPtr<u32>) -> TbsResult {
+    let get = || {
+        if !context::is_open(context) {
+            return Err(TbsResult::INVALID_CONTEXT);
         }
-        LogAnswer::Copy(n) => match control(dev, ioctl::LOG, 0, 0, buf, n) {
-            Ok(got) => {
-                ptr::write_u32(len_ptr, got);
-                result::SUCCESS
-            }
-            Err(NtStatus::NOT_FOUND) => result::INTERNAL_ERROR,
-            Err(s) => tbs_core::command_failed(s),
-        },
-        LogAnswer::Fail(e) => e,
-    }
+        if length.is_null() {
+            return Err(TbsResult::BAD_PARAMETER);
+        }
+        let given = length.read();
+        let call = Call::begin(context).ok_or(TbsResult::INVALID_CONTEXT)?;
+        let info = call.info().map_err(TbsResult::command_failed)?;
+        let got = match tbs_core::log_answer(!out.is_null(), given, Some(info.log_length)) {
+            LogAnswer::Size(n) => n,
+            LogAnswer::Copy(n) => call.log(GuestSlice::new(out, n as usize)).map_err(|status| match status {
+                NtStatus::NOT_FOUND => TbsResult::INTERNAL_ERROR,
+                status => TbsResult::command_failed(status),
+            })?,
+            LogAnswer::Fail(e) => return Err(TbsResult(e)),
+        };
+        drop(call);
+        length.write(got);
+        Ok(())
+    };
+    answer(get())
 }
 
 /// `TBS_RESULT Tbsip_Submit_Command(TBS_HCONTEXT hContext, TBS_COMMAND_LOCALITY
@@ -231,46 +168,48 @@ pub extern "system" fn Tbsi_Get_TCG_Log(h: SPtr, buf: Ptr, len_ptr: Ptr) -> u32 
 /// cbCommand, PBYTE pabResult, PUINT32 pcbResult)`: the command sent to the
 /// TPM and its response copied back; a buffer too small for it is
 /// `TBS_E_INSUFFICIENT_BUFFER` with `*pcbResult` the size needed (Learn).
+/// `*pcbResult` is read before the command is sent.
 #[unsafe(no_mangle)]
 pub extern "system" fn Tbsip_Submit_Command(
-    h: SPtr,
+    context: HContext,
     locality: u32,
     priority: u32,
-    command: Ptr,
-    command_len: u32,
-    out: Ptr,
-    out_len_ptr: Ptr,
-) -> u32 {
-    let h = nt_types::wide_s(h);
-    let command = nt_types::wide(command);
-    let out = nt_types::wide(out);
-    let out_len_ptr = nt_types::wide(out_len_ptr);
-    let Some(dev) = device_of(h) else { return result::INVALID_CONTEXT };
-    if let Err(e) = tbs_core::submit_check(
-        locality,
-        priority,
-        command != 0,
-        command_len,
-        MAX_BUFFER as u32,
-        out != 0,
-        out_len_ptr != 0,
-    ) {
-        return e;
-    }
-    let Some(staging) = im::HeapBlock::new(MAX_BUFFER as u64) else { return result::INTERNAL_ERROR };
-    let n = match control(dev, ioctl::SUBMIT, command, command_len, staging.addr(), MAX_BUFFER as u32) {
-        Ok(n) => n,
-        Err(s) => return tbs_core::command_failed(s),
+    command: GuestPtr<u8>,
+    command_length: u32,
+    out: GuestPtr<u8>,
+    out_length: GuestPtr<u32>,
+) -> TbsResult {
+    let submit = || {
+        if !context::is_open(context) {
+            return Err(TbsResult::INVALID_CONTEXT);
+        }
+        tbs_core::submit_check(
+            locality,
+            priority,
+            !command.is_null(),
+            command_length,
+            MAX_BUFFER as u32,
+            !out.is_null(),
+            !out_length.is_null(),
+        )
+        .map_err(TbsResult)?;
+        let given = out_length.read();
+        let staging = HeapBlock::new(MAX_BUFFER as u64).ok_or(TbsResult::INTERNAL_ERROR)?;
+        let response = GuestSlice::new(GuestPtr::new(staging.addr()), MAX_BUFFER);
+        let call = Call::begin(context).ok_or(TbsResult::INVALID_CONTEXT)?;
+        let sent = call.submit(GuestSlice::new(command, command_length as usize), response);
+        drop(call);
+        match tbs_core::submit_answer(sent.map_err(TbsResult::command_failed)?, given) {
+            Ok(n) => {
+                ptr::copy(out.addr(), staging.addr(), u64::from(n));
+                out_length.write(n);
+                Ok(())
+            }
+            Err((e, need)) => {
+                out_length.write(need);
+                Err(TbsResult(e))
+            }
+        }
     };
-    match tbs_core::submit_answer(n, ptr::read_u32(out_len_ptr)) {
-        Ok(n) => {
-            ptr::copy(out, staging.addr(), u64::from(n));
-            ptr::write_u32(out_len_ptr, n);
-            result::SUCCESS
-        }
-        Err((e, need)) => {
-            ptr::write_u32(out_len_ptr, need);
-            e
-        }
-    }
+    answer(submit())
 }

@@ -3,12 +3,17 @@
 
 guest_common::imports! { "minwine_ntdll", raw_ntdll;
     fn RtlAllocateHeap(heap: Ptr, flags: u32, size: Ptr) -> u64;
+    fn RtlReAllocateHeap(heap: Ptr, flags: u32, ptr: Ptr, size: Ptr) -> u64;
     fn RtlFreeHeap(heap: Ptr, flags: u32, ptr: Ptr) -> u8;
 }
 
 guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
-    fn GetComputerNameA(buffer: Ptr, size: Ptr) -> u32;
-    fn GetComputerNameExA(format: u32, buffer: Ptr, size: Ptr) -> u32;
+    fn GetComputerNameA(buffer: (guest_common::ptr::GuestPtr<u8>), size: (guest_common::ptr::GuestPtr<u32>)) -> u32;
+    fn GetComputerNameExA(
+        format: u32,
+        buffer: (guest_common::ptr::GuestPtr<u8>),
+        size: (guest_common::ptr::GuestPtr<u32>),
+    ) -> u32;
 }
 
-guest_common::process_heap!(RtlAllocateHeap, RtlFreeHeap);
+guest_common::process_heap!(RtlAllocateHeap, RtlReAllocateHeap, RtlFreeHeap);
