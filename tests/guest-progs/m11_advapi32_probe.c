@@ -15,6 +15,9 @@
 //   crypt.*   salts, containers and sizes
 //   sec.*     ACLs, trustees, privileges, object names
 //   other.*   hardware profile, tracing, texts
+//   logon.*   LogonUser and CreateProcessWithLogon, only as an account that is not
+//             there, or without one
+//   encrypt.* files that EncryptFile refuses
 //
 // Each question runs in a process of its own: one that ends it leaves the others.
 // The services, events, accounts and credentials it makes are its own, and all
@@ -901,6 +904,336 @@ static void other_tracing(void) {
     printf("other.trace.enable.none: %lu\n", EnableTrace(TRUE, 0, 0, &g, 0x7777));
 }
 
+// ------------------------------------------------- what run A2 left open
+
+static void more_dependencies(void) {
+    SC_HANDLE h = make(L"m11_probe_needs", L"x.exe", NULL, NULL, L"a/b\0c\0/d\0");
+    static union {
+        QUERY_SERVICE_CONFIGW c;
+        BYTE room[4096];
+    } u;
+    DWORD need;
+    printf("svc.dependencies:");
+    if (h && QueryServiceConfigW(h, &u.c, sizeof u, &need))
+        for (const wchar_t *p = u.c.lpDependencies; *p; p += wcslen(p) + 1) printf(" [%ls]", p);
+    printf(" error %lu\n", error_of(h != NULL));
+    drop(h);
+}
+
+static void more_service_owner(void) {
+    static const char *const owners[] = {"O:BAG:BA", "O:SYG:SY", "O:LSG:LS", "O:S-1-5-21-1-2-3-4G:S-1-5-21-1-2-3-4"};
+    SC_HANDLE h = make(L"m11_probe_owner", L"x.exe", NULL, NULL, NULL);
+    for (int i = 0; i < 4; i++) {
+        PSECURITY_DESCRIPTOR sd = NULL;
+        ConvertStringSecurityDescriptorToSecurityDescriptorA(owners[i], 1, &sd, NULL);
+        DWORD owner = error_of(SetServiceObjectSecurity(h, OWNER_SECURITY_INFORMATION, sd));
+        printf("svc.owner.%.4s: error %lu, group error %lu\n", owners[i], owner,
+               error_of(SetServiceObjectSecurity(h, GROUP_SECURITY_INFORMATION, sd)));
+        LocalFree(sd);
+    }
+    drop(h);
+}
+
+static VOID WINAPI no_service(DWORD n, wchar_t **args) {
+    (void)n, (void)args;
+}
+
+static void more_dispatcher(void) {
+    SERVICE_TABLE_ENTRYW table[2] = {{(wchar_t *)L"x", no_service}, {0}};
+    for (int i = 0; i < 2; i++) printf("svc.dispatcher.%d: error %lu\n", i, error_of(StartServiceCtrlDispatcherW(table)));
+}
+
+static void more_domain_policy(void) {
+    static const int classes[] = {PolicyDomainEfsInformation, PolicyDomainKerberosTicketInformation, 1, 9};
+    for (int i = 0; i < 4; i++) {
+        void *info = NULL;
+        printf("lsa.domain-policy.%d: %#lx\n", classes[i], LsaQueryDomainInformationPolicy(policy, classes[i], &info));
+    }
+}
+
+static void more_credentials(void) {
+    CREDENTIALW c = {.Type = CRED_TYPE_GENERIC, .TargetName = (wchar_t *)L"LegacyGeneric:target=m11_probe_other",
+                     .Persist = CRED_PERSIST_SESSION, .UserName = (wchar_t *)L"someone"};
+    CREDENTIALW *got = NULL;
+    CredWriteW(&c, 0);
+    CredReadW(L"m11_probe_other", CRED_TYPE_GENERIC, 0, &got);
+    printf("cred.written-with-namespace: read plainly as %ls\n", got ? got->TargetName : L"(none)");
+    CredFree(got);
+    CREDENTIALW **all;
+    DWORD n;
+    if (CredEnumerateW(L"m11_probe*", 0, &n, &all)) {
+        for (DWORD i = 0; i < n; i++) printf("cred.enumerated: %ls\n", all[i]->TargetName);
+        CredFree(all);
+    } else printf("cred.enumerated: error %lu\n", GetLastError());
+    CredDeleteW(L"m11_probe_other", CRED_TYPE_GENERIC, 0);
+}
+
+static void more_containers(void) {
+    HCRYPTPROV p;
+    BYTE room[600];
+    DWORD size = sizeof room;
+    CryptAcquireContextA(&p, NULL, NULL, PROV_RSA_FULL, CRYPT_VERIFYCONTEXT);
+    memset(room, 0x55, sizeof room);
+    DWORD e = error_of(CryptGetProvParam(p, PP_UNIQUE_CONTAINER, room, &size, 0));
+    printf("crypt.unique-of-verify-context: error %#lx, a string of the size told %s, empty %s\n", e, yes(size == strlen((char *)room) + 1),
+           yes(!room[0]));
+    size = 0;
+    e = error_of(CryptGetProvParam(p, PP_CONTAINER, NULL, &size, 0));
+    printf("crypt.container-size-of-verify-context: error %#lx size %lu\n", e, size);
+    CryptReleaseContext(p, 0);
+    static const char *const names[] = {"m11\\probe", "m11_probe:*?<>|\"/"};
+    for (int i = 0; i < 2; i++) {
+        e = error_of(CryptAcquireContextA(&p, names[i], NULL, PROV_RSA_FULL, CRYPT_NEWKEYSET));
+        printf("crypt.container.special-%d: error %#lx\n", i, e);
+        if (e) continue;
+        size = sizeof room;
+        e = error_of(CryptGetProvParam(p, PP_CONTAINER, room, &size, 0));
+        printf("crypt.container.special-%d.name: error %#lx the same %s\n", i, e, yes(!strcmp((char *)room, names[i])));
+        int found = 0;
+        for (DWORD first = CRYPT_FIRST;; first = 0) {
+            size = sizeof room;
+            if (!CryptGetProvParam(p, PP_ENUMCONTAINERS, room, &size, first)) break;
+            found |= !strcmp((char *)room, names[i]);
+        }
+        printf("crypt.container.special-%d.enumerated: %s\n", i, yes(found));
+        CryptReleaseContext(p, 0);
+        CryptAcquireContextA(&p, names[i], NULL, PROV_RSA_FULL, CRYPT_DELETEKEYSET);
+    }
+}
+
+/// BuildSecurityDescriptor over an old descriptor of either form, and ACLs at
+/// addresses that are not a multiple of 4.
+static void more_descriptors(void) {
+    static DWORD room[256];
+    ACL *acl = (ACL *)room;
+    InitializeAcl(acl, 256, ACL_REVISION), AddAccessAllowedAce(acl, ACL_REVISION, 1, nobody());
+    acl->AclSize = 8 + 8 + GetLengthSid(nobody());
+    SECURITY_DESCRIPTOR absolute;
+    InitializeSecurityDescriptor(&absolute, 1), SetSecurityDescriptorDacl(&absolute, TRUE, acl, FALSE);
+    PSECURITY_DESCRIPTOR relative = NULL, made;
+    ConvertStringSecurityDescriptorToSecurityDescriptorA("O:BAG:BAD:(A;;0x1;;;WD)", 1, &relative, NULL);
+    EXPLICIT_ACCESSW e = {2, GRANT_ACCESS, 0, {0}};
+    BuildTrusteeWithSidW(&e.Trustee, nobody());
+    for (int i = 0; i < 4; i++) {
+        ULONG size = 77;
+        made = NULL;
+        DWORD r = BuildSecurityDescriptorW(NULL, NULL, i / 2, i / 2 ? &e : NULL, 0, NULL, i % 2 ? relative : &absolute, &size, &made);
+        printf("sec.build.%s.%d-entries: %lu\n", i % 2 ? "relative" : "absolute", i / 2, r);
+        if (!r) sddl("sec.build.made", made, OGD), LocalFree(made);
+    }
+    LocalFree(relative);
+    static DWORD moved[256];
+    for (int at = 0; at < 5; at++) {
+        ACL *there = (ACL *)((BYTE *)moved + at), *out = NULL;
+        memcpy(there, acl, acl->AclSize);
+        BOOL valid = IsValidAcl(there);
+        DWORD error = error_of(valid);
+        printf("sec.acl-at-%d: valid %s error %lu, set entries %lu\n", at, yes(valid), error, SetEntriesInAclW(1, &e, there, &out));
+        LocalFree(out);
+    }
+}
+
+static void more_parts_of(const char *name, const char *text) {
+    PSECURITY_DESCRIPTOR sd = NULL;
+    ConvertStringSecurityDescriptorToSecurityDescriptorA(text, 1, &sd, NULL);
+    for (int i = 0; i < 4; i++) {
+        TRUSTEEW *who = (void *)&sd;
+        ULONG n = 77;
+        EXPLICIT_ACCESSW *list = (void *)&sd;
+        DWORD r = LookupSecurityDescriptorPartsW(i == 0 ? &who : NULL, i == 1 ? &who : NULL, i == 2 ? &n : NULL, i == 2 ? &list : NULL,
+                                                 i == 3 ? &n : NULL, i == 3 ? &list : NULL, sd);
+        printf("sec.parts.%s.%s: %lu", name, (const char *const[]){"owner", "group", "access", "audit"}[i], r);
+        if (i < 2) printf(" touched %s NULL %s\n", yes((void *)who != (void *)&sd), yes(!who));
+        else printf(" count %lu touched %s NULL %s\n", n, yes((void *)list != (void *)&sd), yes(!list));
+    }
+    LocalFree(sd);
+}
+
+static void more_parts(void) {
+    more_parts_of("empty", "D:");
+    more_parts_of("no-lists", "O:BAG:BA");
+}
+
+static void more_rights_null_both(void) {
+    ACCESS_MASK m = 77;
+    DWORD r = GetEffectiveRightsFromAclW(NULL, NULL, &m);
+    printf("sec.rights.null-both: %lu mask %#lx\n", r, m);
+}
+
+static void more_rights_masks(void) {
+    ACL empty;
+    TRUSTEEW t;
+    ACCESS_MASK m = 77, a = 77, b = 77;
+    InitializeAcl(&empty, sizeof empty, ACL_REVISION);
+    DWORD r = GetEffectiveRightsFromAclW(&empty, NULL, &m);
+    printf("sec.rights.null-trustee: %lu mask %#lx\n", r, m);
+    BuildTrusteeWithSidW(&t, nobody());
+    r = GetAuditedPermissionsFromAclW(NULL, &t, &a, &b);
+    printf("sec.audited.null-acl: %lu masks %#lx %#lx\n", r, a, b);
+    r = GetAuditedPermissionsFromAclW(&empty, NULL, &a, &b);
+    printf("sec.audited.null-trustee: %lu masks %#lx %#lx\n", r, a, b);
+}
+
+static void more_display_name(void) {
+    wchar_t name[128];
+    DWORD n = 128, language;
+    printf("sec.privilege.display-of-null: error %lu\n", error_of(LookupPrivilegeDisplayNameW(NULL, NULL, name, &n, &language)));
+}
+
+static void more_display_size(void) {
+    DWORD language;
+    printf("sec.privilege.display-without-size: error %lu\n",
+           error_of(LookupPrivilegeDisplayNameW(NULL, L"SeDebugPrivilege", NULL, NULL, &language)));
+}
+
+/// A trustee with a client: SIDs and names, known and not.
+static void more_clients(void) {
+    TRUSTEEW clients[4];
+    BuildTrusteeWithSidW(&clients[0], nobody());
+    BuildTrusteeWithNameW(&clients[1], (wchar_t *)L"Everyone");
+    BuildTrusteeWithNameW(&clients[2], (wchar_t *)L"m11 nobody");
+    BuildTrusteeWithNameW(&clients[3], NULL);
+    static const char *const names[] = {"sid", "name", "unknown", "null-name", "absent"};
+    for (int op = 0; op < 3; op++)
+        for (int i = 0; i < 5; i++) {
+            EXPLICIT_ACCESSW e = {1, GRANT_ACCESS, NO_INHERITANCE};
+            ACL *acl = NULL;
+            ACE_HEADER *ace = NULL;
+            BuildTrusteeWithSidW(&e.Trustee, nobody());
+            e.Trustee.pMultipleTrustee = i < 4 ? &clients[i] : NULL;
+            e.Trustee.MultipleTrusteeOperation = op;
+            printf("sec.client.%d.%s: %lu", op, names[i], SetEntriesInAclW(1, &e, NULL, &acl));
+            if (acl && GetAce(acl, 0, (void **)&ace)) printf(" entries %d type %d size %d", acl->AceCount, ace->AceType, ace->AceSize);
+            printf("\n");
+            LocalFree(acl);
+        }
+}
+
+static void more_condition_text(void) {
+    BOOL(WINAPI *text_of)(BYTE *, DWORD, DWORD, WCHAR **) = (void *)GetProcAddress(dll, "GetStringConditionFromBinary");
+    static BYTE exists[] = {'a', 'r', 't', 'x', 0xF9, 2, 0, 0, 0, 'a', 0, 0x87};
+    if (!text_of) return;
+    for (int i = 0; i < 5; i++) {
+        WCHAR *text = NULL;
+        static const DWORD sizes[] = {12, 12, 11, 4, 0};
+        DWORD e = error_of(text_of(exists, sizes[i], i == 1, &text));
+        printf("sec.condition-text.%lu%s: error %lu text %ls\n", sizes[i], i == 1 ? ".reserved" : "", e, text ? text : L"(none)");
+        LocalFree(text);
+    }
+}
+
+/// Where an inherited entry of a file in the temporary directory is from: the
+/// directory `GenerationGap` levels above it.
+static void more_inheritance(void) {
+    char dir[MAX_PATH], file[MAX_PATH];
+    GetTempPathA(MAX_PATH, dir), strcat(dir, "m11_probe_dir"), CreateDirectoryA(dir, NULL);
+    snprintf(file, sizeof file, "%s\\f", dir);
+    CloseHandle(CreateFileA(file, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, 0, NULL));
+    static GENERIC_MAPPING map = {FILE_GENERIC_READ, FILE_GENERIC_WRITE, FILE_GENERIC_EXECUTE, FILE_ALL_ACCESS};
+    PSECURITY_DESCRIPTOR sd = NULL;
+    ACL *acl = NULL;
+    wchar_t name[MAX_PATH], above[MAX_PATH], none[MAX_PATH];
+    MultiByteToWideChar(CP_ACP, 0, file, -1, name, MAX_PATH);
+    GetNamedSecurityInfoW(name, SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, NULL, NULL, &acl, NULL, &sd);
+    INHERITED_FROMW *from = calloc(64, sizeof *from);
+    DWORD r = GetInheritanceSourceW(name, SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, FALSE, NULL, 0, acl, NULL, &map, from);
+    for (int i = 0; !r && acl && i < acl->AceCount && from[i].AncestorName; i++) {
+        wcscpy(above, name);
+        for (int gap = from[i].GenerationGap; gap > 0; gap--) *wcsrchr(above, '\\') = 0;
+        wcscat(above, L"\\");
+        printf("sec.source.%d.name: the directory so many levels above %s\n", i, yes(!_wcsicmp(above, from[i].AncestorName)));
+    }
+    memset(from, 0x55, 64 * sizeof *from);
+    swprintf(none, MAX_PATH, L"%ls_none", name);
+    r = GetInheritanceSourceW(none, SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, FALSE, NULL, 0, acl, NULL, &map, from);
+    for (int i = 0; acl && i <= acl->AceCount && i < 6; i++)
+        printf("sec.source.no-object.%d: gap %ld name NULL %s\n", i, from[i].GenerationGap, yes(!from[i].AncestorName));
+    LocalFree(sd), free(from), DeleteFileA(file), RemoveDirectoryA(dir);
+}
+
+static void more_logon(void) {
+    static const DWORD ways[][2] = {{2, 0}, {2, 3}, {2, 4}, {1, 0}, {6, 0}, {10, 0}, {3, 0}};
+    HANDLE t = NULL;
+    for (int i = 0; i < 7; i++)
+        printf("logon.type-%lu.provider-%lu: error %lu\n", ways[i][0], ways[i][1],
+               error_of(LogonUserW(L"m11_probe_nobody", L".", L"x", ways[i][0], ways[i][1], &t)));
+    printf("logon.null-user: error %lu\n", error_of(LogonUserW(NULL, L".", L"x", 2, 0, &t)));
+    printf("logon.null-user.bad-type: error %lu\n", error_of(LogonUserW(NULL, L".", L"x", 6, 0, &t)));
+    STARTUPINFOW si = {sizeof si};
+    PROCESS_INFORMATION pi;
+    wchar_t line[] = L"m11_no_such_program.exe";
+    for (DWORD flags = 0; flags < 5; flags++)
+        printf("logon.process.flags-%lu: error %lu\n", flags,
+               error_of(CreateProcessWithLogonW(L"m11_probe_nobody", L".", L"x", flags, NULL, line, 0, NULL, NULL, &si, &pi)));
+    printf("logon.process.nothing: error %lu\n",
+           error_of(CreateProcessWithLogonW(L"m11_probe_nobody", L".", L"x", 0, NULL, NULL, 0, NULL, NULL, &si, &pi)));
+    printf("logon.process.no-user: error %lu\n",
+           error_of(CreateProcessWithLogonW(NULL, L".", L"x", 0, NULL, line, 0, NULL, NULL, &si, &pi)));
+    printf("logon.as-user.null-token: error %lu\n",
+           error_of(CreateProcessAsUserW(NULL, NULL, line, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi)));
+    printf("logon.as-user.bad-token: error %lu\n",
+           error_of(CreateProcessAsUserW((HANDLE)0x7777, NULL, line, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi)));
+    printf("logon.with-token.null-token: error %lu\n",
+           error_of(CreateProcessWithTokenW(NULL, 0, NULL, line, 0, NULL, NULL, &si, &pi)));
+}
+
+static void more_logon_null_token(void) {
+    printf("logon.null-token: error %lu\n", error_of(LogonUserW(L"m11_probe_nobody", L".", L"x", 2, 0, NULL)));
+}
+
+static void more_logon_no_startup(void) {
+    PROCESS_INFORMATION pi;
+    wchar_t line[] = L"m11_no_such_program.exe";
+    printf("logon.process.no-startup: error %lu\n",
+           error_of(CreateProcessWithLogonW(L"m11_probe_nobody", L".", L"x", 0, NULL, line, 0, NULL, NULL, NULL, &pi)));
+}
+
+static void more_logon_no_info(void) {
+    STARTUPINFOW si = {sizeof si};
+    wchar_t line[] = L"m11_no_such_program.exe";
+    printf("logon.process.no-info: error %lu\n",
+           error_of(CreateProcessWithLogonW(L"m11_probe_nobody", L".", L"x", 0, NULL, line, 0, NULL, NULL, &si, NULL)));
+}
+
+static void more_encryption(void) {
+    wchar_t file[MAX_PATH];
+    DWORD status = 77;
+    GetTempPathW(MAX_PATH, file), wcscat(file, L"m11_probe_encrypt");
+    CloseHandle(CreateFileW(file, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_READONLY, NULL));
+    printf("encrypt.read-only: error %lu\n", error_of(EncryptFileW(file)));
+    printf("encrypt.status.read-only: error %lu", error_of(FileEncryptionStatusW(file, &status)));
+    printf(" status %lu\n", status);
+    SetFileAttributesW(file, FILE_ATTRIBUTE_NORMAL), DeleteFileW(file);
+    printf("encrypt.none: error %lu\n", error_of(EncryptFileW(file)));
+    printf("encrypt.null: error %lu\n", error_of(EncryptFileW(NULL)));
+    printf("decrypt.none: error %lu\n", error_of(DecryptFileW(file, 0)));
+    printf("decrypt.reserved: error %lu\n", error_of(DecryptFileW(file, 1)));
+    printf("encrypt.status.none: error %lu\n", error_of(FileEncryptionStatusW(file, &status)));
+}
+
+static void more_encryption_null(void) {
+    printf("encrypt.status.null: error %lu\n", error_of(FileEncryptionStatusW(L"C:\\Windows", NULL)));
+}
+
+static void more_profile_null(void) {
+    printf("other.profile.null: error %lu\n", error_of(GetCurrentHwProfileW(NULL)));
+}
+
+static void more_audit(void) {
+    PRIVILEGE_SET set = {0};
+    printf("other.audit-service: error %lu\n", error_of(PrivilegedServiceAuditAlarmW(L"m11", L"m11", NULL, &set, TRUE)));
+}
+
+static void more_instances(void) {
+    EVENT_INSTANCE_INFO info;
+    memset(&info, 0x55, sizeof info);
+    ULONG r = CreateTraceInstanceId((HANDLE)8, &info), first = info.InstanceId;
+    printf("other.trace.instance: %lu, the handle is kept %s\n", r, yes(info.RegHandle == (HANDLE)8));
+    r = CreateTraceInstanceId((HANDLE)16, &info);
+    printf("other.trace.instance-again: %lu, one more %s\n", r, yes(info.InstanceId == first + 1));
+    printf("other.trace.instance-null: %lu\n", CreateTraceInstanceId(NULL, &info));
+}
+
 int main(int argc, char **argv) {
     only = argc > 1 ? argv[1] : NULL;
     setvbuf(stdout, NULL, _IONBF, 0);
@@ -920,6 +1253,13 @@ int main(int argc, char **argv) {
     ASK(sec_privilege_null_id), ASK(sec_privilege_null_size), ASK(sec_privilege_null_luid), ASK(sec_trustees), ASK(sec_trustee_null);
     ASK(sec_tree_ansi);
     ASK(other_rename), ASK(other_profile), ASK(other_text), ASK(other_tracing);
+    if (manager) ASK(more_dependencies), ASK(more_service_owner);
+    ASK(more_dispatcher);
+    if (policy) ASK(more_domain_policy);
+    ASK(more_credentials), ASK(more_containers), ASK(more_descriptors), ASK(more_parts), ASK(more_rights_null_both);
+    ASK(more_rights_masks), ASK(more_display_name), ASK(more_display_size), ASK(more_clients), ASK(more_condition_text);
+    ASK(more_inheritance), ASK(more_logon), ASK(more_logon_null_token), ASK(more_logon_no_startup), ASK(more_logon_no_info);
+    ASK(more_encryption), ASK(more_encryption_null), ASK(more_profile_null), ASK(more_audit), ASK(more_instances);
     // Last: each may take its time.
     ASK(svc_other_computer), ASK(log_other_computer), ASK(lsa_other_computer), ASK(sec_privilege_other_computer);
     if (!only) printf("done\n");

@@ -1,0 +1,9 @@
+# M11, D1421: the checks of m11_advapi32_races that Windows itself does not pass
+# (native run 52146788941): the text of a value, a trustee's SID and a credential
+# stay whole while another thread writes them. Self-checking, no golden.
+exe = m11_advapi32_races.exe
+args = own
+since = M11
+oracle = no
+timeout-seconds = 120
+profiles = no-display

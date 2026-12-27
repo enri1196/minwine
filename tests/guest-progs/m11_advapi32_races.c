@@ -12,6 +12,11 @@
 // Where neither can, another thread repeats its call for a while (`beside`).
 // What a call must answer is what it would answer if the change had come
 // before it or after it.
+//
+// With the argument `own`: the checks that Windows itself does not pass (native
+// run 52146788941): it stores a cut text, reads a trustee's SID twice, and has
+// moments in which a credential that is written again is not there. minwine's
+// answers are whole there too.
 #define _WIN32_WINNT 0x0A00
 #include <windows.h>
 #include <wincrypt.h>
@@ -50,6 +55,18 @@ static LONG CALLBACK handler(EXCEPTION_POINTERS *e) {
     faults++;
     act();
     return EXCEPTION_CONTINUE_EXECUTION;
+}
+
+/// A fault that ends the process, without an address of this run.
+static LONG WINAPI last_words(EXCEPTION_POINTERS *e) {
+    HMODULE m = NULL;
+    char name[MAX_PATH] = "?";
+    GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                       e->ExceptionRecord->ExceptionAddress, &m);
+    if (m) GetModuleFileNameA(m, name, sizeof name);
+    printf("  exception %#lx in %s\n", e->ExceptionRecord->ExceptionCode, strrchr(name, '\\') ? strrchr(name, '\\') + 1 : name);
+    fflush(stdout);
+    return EXCEPTION_EXECUTE_HANDLER;
 }
 
 static void arm(void (*what)(void)) {
@@ -275,12 +292,13 @@ static void key_tests(void) {
 static void container_tests(void) {
     CryptAcquireContextA(&writer, CONTAINER, NULL, PROV_RSA_FULL, CRYPT_DELETEKEYSET);
     BOOL ok = CryptAcquireContextA(&writer, CONTAINER, NULL, PROV_RSA_FULL, CRYPT_NEWKEYSET);
-    ok = ok && CryptAcquireContextA(&reader, CONTAINER, NULL, PROV_RSA_FULL, 0);
     stored = NULL;
     RegOpenKeyExA(HKEY_CURRENT_USER, "Software\\Microsoft\\Cryptography\\UserKeys\\" CONTAINER, 0,
                   KEY_ALL_ACCESS | KEY_WOW64_64KEY, &stored);
     new_pair(512, 0);
     new_pair(1024, 1);
+    ok = ok && CryptAcquireContextA(&reader, CONTAINER, NULL, PROV_RSA_FULL, 0);
+    SAY(ok && !no_pair(), "error %#lx", GetLastError());
     check(ok && (!stored || pair_size[0] < pair_size[1]) && !no_pair(), "container.pair");
     // The pair is replaced by a longer one while it is read.
     check(ok && beside(replace_pair, no_pair, 5000) == 0, "container.replaced-pair");
@@ -346,9 +364,9 @@ static void sd_text(void (*call)(void), const char *what) {
     LocalFree(made_sd);
 }
 
-/// The program's ACL: its last byte is the page's first one, which each pass
+/// The program's ACL: its last number is the page's first one, which each pass
 /// over it reads last. The longer ACL that comes in its place then has the
-/// same bytes there.
+/// same number there.
 static ACL *old_acl;
 
 static void longer_acl(void) {
@@ -356,7 +374,7 @@ static void longer_acl(void) {
 }
 
 static void short_acl(void) {
-    old_acl = (ACL *)(page + 1 - (sizeof(ACL) + 8 + 12));
+    old_acl = (ACL *)(page + 4 - (sizeof(ACL) + 8 + 12));
     put_acl(old_acl, 1, 1);
 }
 
@@ -377,14 +395,14 @@ static void set_entries(void) {
 }
 
 static void build_sd(void) {
-    SECURITY_DESCRIPTOR old;
     PSECURITY_DESCRIPTOR made = NULL;
     ULONG size = 0;
     short_acl();
-    InitializeSecurityDescriptor(&old, SECURITY_DESCRIPTOR_REVISION);
-    SetSecurityDescriptorDacl(&old, TRUE, old_acl, FALSE);
+    // The old descriptor is a self-relative one (Learn), its ACL at its end.
+    SECURITY_DESCRIPTOR_RELATIVE *old = (SECURITY_DESCRIPTOR_RELATIVE *)old_acl - 1;
+    *old = (SECURITY_DESCRIPTOR_RELATIVE){SECURITY_DESCRIPTOR_REVISION, 0, SE_SELF_RELATIVE | SE_DACL_PRESENT, 0, 0, 0, sizeof *old};
     arm(longer_acl);
-    DWORD r = BuildSecurityDescriptorA(NULL, NULL, 0, NULL, 0, NULL, &old, &size, &made);
+    DWORD r = BuildSecurityDescriptorA(NULL, NULL, 0, NULL, 0, NULL, old, &size, &made);
     act = NULL;
     BOOL ok = r == ERROR_SUCCESS && IsValidSecurityDescriptor(made) && size <= LocalSize(made) &&
               GetSecurityDescriptorLength(made) <= size;
@@ -402,10 +420,14 @@ static void switch_acl(void) {
     *(volatile DWORD UNALIGNED *)&((ACL *)eight)->AclSize = header[i++ % 2];
 }
 
+static volatile DWORD said;
+
 static int damaged(void) {
     DWORD r = SetNamedSecurityInfoA(file_name, SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, NULL, NULL, (ACL *)eight, NULL);
     // A header read half before the store and half after it is no valid ACL's.
-    return (r && r != ERROR_INVALID_ACL) || !HeapValidate(GetProcessHeap(), 0, NULL);
+    int bad = (r && r != ERROR_INVALID_ACL) || !HeapValidate(GetProcessHeap(), 0, NULL);
+    if (bad) said = r;
+    return bad;
 }
 
 static void set_named(void) {
@@ -413,7 +435,9 @@ static void set_named(void) {
     strcat(file_name, "m11_advapi32_races.tmp");
     CloseHandle(CreateFileA(file_name, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, 0, NULL));
     put_acl(eight, 8, 15);
-    check(!damaged() && beside(switch_acl, damaged, 3000) == 0, "acl.set-named");
+    BOOL alone = !damaged(), ok = alone && beside(switch_acl, damaged, 3000) == 0;
+    SAY(ok, "alone %d result %lu", alone, said);
+    check(ok, "acl.set-named");
     DeleteFileA(file_name);
 }
 
@@ -578,7 +602,6 @@ static void security_tests(void) {
     build_sd();
     set_entries();
     explicit_entries();
-    trustee_sid();
 }
 
 static void condition_tests(void) {
@@ -678,6 +701,21 @@ static int not_listed(void) {
 
 /// One thread sets the owner and reads it back, the other the group.
 static volatile LONG lost;
+static char user_sddl[2][256];
+
+/// Descriptors of the user and of the administrators: what a program may set.
+static void user_descriptors(void) {
+    HANDLE t;
+    DWORD_PTR room[32];
+    DWORD need;
+    char *sid;
+    OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &t);
+    GetTokenInformation(t, TokenUser, room, sizeof room, &need);
+    ConvertSidToStringSidA(((TOKEN_USER *)room)->User.Sid, &sid);
+    snprintf(user_sddl[0], sizeof user_sddl[0], "O:%sG:%s", sid, sid);
+    strcpy(user_sddl[1], "O:BAG:BA");
+    LocalFree(sid), CloseHandle(t);
+}
 
 static void set_part(int i) {
     static const SECURITY_INFORMATION part[] = {OWNER_SECURITY_INFORMATION, GROUP_SECURITY_INFORMATION};
@@ -687,8 +725,9 @@ static void set_part(int i) {
         DWORD need;
         BOOL is;
         PSID want, has = NULL;
-        ConvertStringSecurityDescriptorToSecurityDescriptorA(round % 2 ? "O:BAG:BA" : "O:SYG:SY", 1, &sd, NULL);
-        SetServiceObjectSecurity(fixed, part[i], sd);
+        ConvertStringSecurityDescriptorToSecurityDescriptorA(user_sddl[round % 2], 1, &sd, NULL);
+        BOOL set = SetServiceObjectSecurity(fixed, part[i], sd);
+        SAY(set, "part %d round %d error %lu", i, round, GetLastError());
         QueryServiceObjectSecurity(fixed, part[i], got, sizeof got, &need);
         i ? GetSecurityDescriptorGroup(sd, &want, &is) : GetSecurityDescriptorOwner(sd, &want, &is);
         i ? GetSecurityDescriptorGroup(got, &has, &is) : GetSecurityDescriptorOwner(got, &has, &is);
@@ -818,6 +857,8 @@ static void one_try(void) {
     arm(dispatch);
     DWORD second = StartServiceCtrlDispatcherA(table) ? 0 : GetLastError();
     act = NULL;
+    SAY(first_try == ERROR_FAILED_SERVICE_CONTROLLER_CONNECT && second == ERROR_SERVICE_ALREADY_RUNNING, "faults %d errors %lu and %lu", faults,
+        first_try, second);
     check(faults == 1 && first_try == ERROR_FAILED_SERVICE_CONTROLLER_CONNECT && second == ERROR_SERVICE_ALREADY_RUNNING,
           "service.one-try");
 }
@@ -828,6 +869,7 @@ static void service_tests(void) {
     created_once();
     different_tags();
     check(!not_listed() && beside(come_and_go, not_listed, 3000) == 0, "service.enumeration");
+    user_descriptors();
     together(set_part, 2);
     check(!lost, "service.security");
     notify_closed();
@@ -1019,14 +1061,18 @@ static void keep_or_change(int i) {
 
 static void credential_tests(void) {
     BOOL ok = TRUE;
-    move_credential();
-    check(!no_credential() && beside(move_credential, no_credential, 3000) == 0, "credential.read");
     for (int round = 0; ok && round < 60; round++) {
         together(put_one, 2);
         ok = !no_credential();
     }
     check(ok, "credential.two-writers");
-    ok = TRUE;
+    CredDeleteA("m11_race", CRED_TYPE_GENERIC, 0);
+}
+
+static void credential_own_tests(void) {
+    BOOL ok = TRUE;
+    move_credential();
+    check(!no_credential() && beside(move_credential, no_credential, 3000) == 0, "credential.read");
     for (int round = 0; ok && round < 60; round++) {
         put_credential(CRED_PERSIST_LOCAL_MACHINE, "old", 0);
         changed = lost = 0;
@@ -1065,8 +1111,11 @@ static void run_part(const char *name) {
     GetModuleFileNameA(NULL, exe, sizeof exe);
     snprintf(line, sizeof line, "\"%s\" %s", exe, name);
     if (CreateProcessA(exe, line, NULL, NULL, TRUE, 0, NULL, NULL, &si, &p)) {
-        if (WaitForSingleObject(p.hProcess, 90000)) TerminateProcess(p.hProcess, 258);
+        ULONGLONG start = GetTickCount64();
+        if (WaitForSingleObject(p.hProcess, 150000)) TerminateProcess(p.hProcess, 258);
         WaitForSingleObject(p.hProcess, 5000);
+        DWORD took = (GetTickCount64() - start) / 1000;
+        SAY(took < 30, "part %s took %lu s", name, took);
         GetExitCodeProcess(p.hProcess, &code);
         CloseHandle(p.hProcess), CloseHandle(p.hThread);
     }
@@ -1074,27 +1123,34 @@ static void run_part(const char *name) {
     failures += code != 0;
 }
 
-/// With an argument, only that part.
+/// With an argument, only that part; with `own`, those that Windows fails.
 int main(int argc, char **argv) {
     static const struct {
         const char *name;
         void (*run)(void);
-    } parts[] = {{"registry", registry_tests}, {"container", container_tests}, {"key", key_tests},
-                 {"security", security_tests},
-                 {"named", set_named},
-                 {"condition", condition_tests},
-                 {"service", service_tests},
-                 {"service-heap", service_heap_tests},
-                 {"eventlog", eventlog_tests},
-                 {"lsa", lsa_tests},
-                 {"credential", credential_tests},
-                 {"profile", profile_tests}};
+        BOOL own;
+    } parts[] = {{"registry", registry_tests, TRUE},
+                 {"trustee", trustee_sid, TRUE},
+                 {"credential-own", credential_own_tests, TRUE},
+                 {"container", container_tests, FALSE},
+                 {"key", key_tests, FALSE},
+                 {"security", security_tests, FALSE},
+                 {"named", set_named, FALSE},
+                 {"condition", condition_tests, FALSE},
+                 {"service", service_tests, FALSE},
+                 {"service-heap", service_heap_tests, FALSE},
+                 {"eventlog", eventlog_tests, FALSE},
+                 {"lsa", lsa_tests, FALSE},
+                 {"credential", credential_tests, FALSE},
+                 {"profile", profile_tests, FALSE}};
+    BOOL own = argc > 1 && !strcmp(argv[1], "own"), all = argc < 2 || own;
     AddVectoredExceptionHandler(1, handler);
+    SetUnhandledExceptionFilter(last_words);
     pages = VirtualAlloc(NULL, 8192, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
     page = pages + 4096;
     for (size_t i = 0; i < sizeof parts / sizeof *parts; i++)
-        if (argc < 2) run_part(parts[i].name);
-        else if (!strcmp(argv[1], parts[i].name)) parts[i].run();
-    if (argc < 2) printf("done failures=%d\n", failures);
+        if (all && parts[i].own == own) run_part(parts[i].name);
+        else if (!all && !strcmp(argv[1], parts[i].name)) parts[i].run();
+    if (all) printf("done failures=%d\n", failures);
     return failures ? 1 : 0;
 }

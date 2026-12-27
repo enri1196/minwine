@@ -1,8 +1,8 @@
 # M11, D1421: advapi32.dll when the program's memory changes while a call
 # runs, when two threads call at once, and when the program holds its heap
-# (tests/guest-progs/m11_advapi32_races.c). Self-checking, no golden: Wine is
-# not the oracle here and no native run observed this yet (its observing
-# program is m11_advapi32_probe.c).
+# (tests/guest-progs/m11_advapi32_races.c). Self-checking, no golden: native runs
+# 52146788941 and the ones after it asked Windows the same
+# (docs/m11-evidence/typed/). What Windows fails is in m11_advapi32_own.
 exe = m11_advapi32_races.exe
 since = M11
 oracle = no
