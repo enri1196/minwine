@@ -1,0 +1,107 @@
+both environ: neither runtime is there yet yes
+ucrtbase.dll environ: _environ is there at once yes
+ucrtbase.dll environ: _wenviron is not yes
+ucrtbase.dll environ: a variable set before the runtime came yes
+ucrtbase.dll environ: not one set after it yes
+ucrtbase.dll environ: _wgetenv makes the wide one yes
+ucrtbase.dll environ: _wenviron is there then yes
+ucrtbase.dll handler: _strlwr_s returns EINVAL yes
+ucrtbase.dll handler: _strlwr_s has set errno before yes
+ucrtbase.dll handler: mbstowcs returns -1 yes
+ucrtbase.dll handler: mbstowcs sets errno after yes
+ucrtbase.dll handler: strtol returns 0 yes
+ucrtbase.dll handler: strtol sets errno after yes
+ucrtbase.dll handler: _chdrive returns -1 yes
+ucrtbase.dll handler: _chdrive has set errno before yes
+ucrtbase.dll handler: _getdiskfree returns the system's error yes
+ucrtbase.dll handler: _getdiskfree has set errno before yes
+ucrtbase.dll handler: _itoa_s returns ERANGE yes
+ucrtbase.dll handler: _itoa_s has set errno before yes
+ucrtbase.dll handler: raise returns -1 yes
+ucrtbase.dll handler: raise has set errno before yes
+ucrtbase.dll handler: _cputs returns -1 yes
+ucrtbase.dll handler: _cputs has set errno before yes
+ucrtbase.dll handler: _findclose returns -1 yes
+ucrtbase.dll handler: _findclose has none yes
+ucrtbase.dll signal: SIG_GET gives the handler and leaves it yes
+ucrtbase.dll signal: SIG_SGE and SIG_ACK are refused yes
+ucrtbase.dll signal: another number is a function yes
+ucrtbase.dll signal: and no error yes
+ucrtbase.dll signal: the process's signals have one handler yes
+ucrtbase.dll signal: SIGILL, SIGFPE and SIGSEGV have one a thread yes
+ucrtbase.dll signal: an unknown signal is SIG_ERR yes
+ucrtbase.dll signal: without the handler yes
+ucrtbase.dll thread: _beginthreadex as to the DLL yes
+ucrtbase.dll thread: which goes with the thread yes
+ucrtbase.dll thread: _beginthread as to the DLL yes
+ucrtbase.dll thread: which goes with this one too yes
+ucrtbase.dll string: _strset_s returns EINVAL yes
+ucrtbase.dll string: _strset_s wrote what it passed yes
+ucrtbase.dll string: _strset_s and not the last one it may yes
+ucrtbase.dll string: _strset_s and no more yes
+ucrtbase.dll string: _strlwr_s returns EINVAL yes
+ucrtbase.dll string: _strlwr_s only empties it yes
+ucrtbase.dll character: wctomb_s without a buffer and with a size yes
+ucrtbase.dll character: _wctomb_s_l likewise yes
+ucrtbase.dll character: wctomb_s of one the code page lacks yes
+ucrtbase.dll character: wctomb_s clears the buffer then yes
+ucrtbase.dll character: wcrtomb_s without a buffer and with a size yes
+ucrtbase.dll character: wcrtomb_s without either measures yes
+ucrtbase.dll putenv: a text without = yes
+ucrtbase.dll putenv: a text without a name yes
+ucrtbase.dll putenv: a name with = ends there yes
+ucrtbase.dll putenv: and is set yes
+ucrtbase.dll putenv: an empty name yes
+ucrtbase.dll cwait: a handle that is no child is ECHILD yes
+msvcrt.dll environ: _environ is there at once yes
+msvcrt.dll environ: _wenviron is not yes
+msvcrt.dll environ: a variable set before the runtime came yes
+msvcrt.dll environ: not one set after it yes
+msvcrt.dll environ: _wgetenv makes the wide one yes
+msvcrt.dll environ: _wenviron is there then yes
+msvcrt.dll handler: _strlwr_s returns EINVAL yes
+msvcrt.dll handler: _strlwr_s has set errno before yes
+msvcrt.dll handler: mbstowcs returns -1 yes
+msvcrt.dll handler: mbstowcs sets errno after yes
+msvcrt.dll handler: strtol returns 0 yes
+msvcrt.dll handler: strtol sets errno after yes
+msvcrt.dll handler: _chdrive returns -1 yes
+msvcrt.dll handler: _chdrive has set errno before yes
+msvcrt.dll handler: _getdiskfree returns the system's error yes
+msvcrt.dll handler: _getdiskfree has set errno before yes
+msvcrt.dll handler: _itoa_s returns ERANGE yes
+msvcrt.dll handler: _itoa_s has set errno before yes
+msvcrt.dll handler: raise returns -1 yes
+msvcrt.dll handler: raise has set errno before yes
+msvcrt.dll handler: _cputs returns -1 yes
+msvcrt.dll handler: _cputs has set errno before yes
+msvcrt.dll handler: _findclose returns -1 yes
+msvcrt.dll handler: _findclose has none yes
+msvcrt.dll signal: SIG_GET gives the handler and leaves it yes
+msvcrt.dll signal: SIG_SGE and SIG_ACK are refused yes
+msvcrt.dll signal: another number is a function yes
+msvcrt.dll signal: and no error yes
+msvcrt.dll signal: the process's signals have one handler yes
+msvcrt.dll signal: SIGILL, SIGFPE and SIGSEGV have one a thread yes
+msvcrt.dll signal: an unknown signal is SIG_ERR yes
+msvcrt.dll signal: without the handler yes
+msvcrt.dll thread: _beginthreadex as to the DLL yes
+msvcrt.dll thread: _beginthread as to the DLL yes
+msvcrt.dll string: _strset_s returns EINVAL yes
+msvcrt.dll string: _strset_s wrote what it passed yes
+msvcrt.dll string: _strset_s and not the last one it may yes
+msvcrt.dll string: _strset_s and no more yes
+msvcrt.dll string: _strlwr_s returns EINVAL yes
+msvcrt.dll string: _strlwr_s only empties it yes
+msvcrt.dll character: wctomb_s without a buffer and with a size yes
+msvcrt.dll character: _wctomb_s_l likewise yes
+msvcrt.dll character: wctomb_s of one the code page lacks yes
+msvcrt.dll character: wctomb_s clears the buffer then yes
+msvcrt.dll character: wcrtomb_s without a buffer and with a size yes
+msvcrt.dll character: wcrtomb_s without either measures yes
+msvcrt.dll putenv: a text without = yes
+msvcrt.dll putenv: a text without a name yes
+msvcrt.dll putenv: a name with = ends there yes
+msvcrt.dll putenv: and is set yes
+msvcrt.dll putenv: an empty name yes
+msvcrt.dll cwait: a handle that is no child is ECHILD yes
