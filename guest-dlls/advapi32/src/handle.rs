@@ -30,6 +30,8 @@ guest_common::handle_types! {
     /// The `HANDLE` of an event log, a backup of one or an event source, a number
     /// of its table and no kernel object's.
     EventLogHandle;
+    /// `LSA_HANDLE`: the policy or an account, a number of its table.
+    LsaHandle;
 }
 
 /// A kernel object's handle that this DLL opened, closed when dropped.

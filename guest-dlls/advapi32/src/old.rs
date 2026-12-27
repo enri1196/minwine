@@ -117,12 +117,6 @@ pub mod store {
     pub fn done(r: Result<(), u32>) -> u32 {
         crate::error::done(r.map_err(Win32))
     }
-    pub fn copy_units(s: &[u16]) -> Result<Units, u32> {
-        new::copy_units(s).map_err(|e| e.0)
-    }
-    pub fn units(p: u64, n: usize) -> Result<Units, u32> {
-        chars(p, false, n)
-    }
     pub fn chars(p: u64, ansi: bool, n: usize) -> Result<Units, u32> {
         Text::of(GuestPtr::<u8>::new(p), ansi).chars(n).map_err(|e| e.0)
     }
@@ -154,9 +148,6 @@ pub mod store {
         pub fn create_volatile(root: HKey, path: &[Part]) -> Result<Key, u32> {
             new::Key::create_volatile(root, path).map(Key).map_err(|e| e.0)
         }
-        pub fn dword(&self, name: &str) -> Option<u32> {
-            self.0.dword(name).ok().flatten()
-        }
         pub fn string(&self, name: &str) -> Option<Units> {
             self.0.string(name).ok().flatten()
         }
@@ -165,9 +156,6 @@ pub mod store {
         }
         pub fn set(&self, name: &str, ty: u32, data: &[u8]) -> Result<(), u32> {
             self.0.set(name, ty, data).map_err(|e| e.0)
-        }
-        pub fn set_dword(&self, name: &str, v: u32) -> Result<(), u32> {
-            self.0.set_dword(name, v).map_err(|e| e.0)
         }
         pub fn set_text(&self, name: &str, ty: u32, s: &[u16]) -> Result<(), u32> {
             self.0.set_text(name, ty, s).map_err(|e| e.0)
@@ -196,35 +184,8 @@ pub fn local(machine: u64) -> bool {
 }
 
 pub mod security {
-    pub use crate::trustee::current_user;
 
     pub fn read_sid(p: u64) -> Option<crate::descriptor::SidBytes> {
         crate::descriptor::sid(crate::ptr::GuestPtr::new(p))
-    }
-}
-
-pub mod objsec {
-    use crate::objsec as new;
-    pub use crate::objsec::PARTS;
-    use crate::ptr::GuestPtr;
-    use crate::store::{Bytes, Part};
-
-    pub struct Secured<'a> {
-        pub key: &'a [Part<'a>],
-        pub default: &'a str,
-        pub mapping: &'a rtl::secdesc::Mapping,
-    }
-
-    impl Secured<'_> {
-        fn typed(&self) -> new::Secured<'_> {
-            new::Secured { key: self.key, default: self.default, mapping: self.mapping }
-        }
-        pub fn query(&self, info: u32) -> Result<Bytes, u32> {
-            self.typed().query(info).map_err(|e| e.0)
-        }
-        pub fn change(&self, info: u32, sd: u64) -> Result<(), u32> {
-            let sd = crate::descriptor::SdCopy::read(GuestPtr::new(sd)).map_err(|e| e.0)?;
-            self.typed().change(info, &sd).map_err(|e| e.0)
-        }
     }
 }

@@ -28,6 +28,8 @@ structures! {
     GenericMapping { read: u32, write: u32, execute: u32, all: u32 }
     /// `PRIVILEGE_SET`'s fixed part; its privileges follow.
     PrivilegeSet { count: u32, control: u32 }
+    /// `LUID_AND_ATTRIBUTES`.
+    LuidAndAttributes { low: u32, high: u32, attributes: u32 }
     /// `SERVICE_STATUS`.
     ServiceStatus {
         ty: u32, state: u32, accepted: u32, exit_code: u32, specific_exit_code: u32, check_point: u32, wait_hint: u32,
@@ -86,4 +88,4 @@ macro_rules! handles {
     )* };
 }
 
-handles!(HCryptProv, HCryptHash, HCryptKey);
+handles!(HCryptProv, HCryptHash, HCryptKey, LsaHandle);
