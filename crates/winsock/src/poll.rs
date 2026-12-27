@@ -16,20 +16,21 @@ pub const POLLERR: i16 = 1;
 pub const POLLHUP: i16 = 2;
 pub const POLLNVAL: i16 = 4;
 
-/// A `WSAPollFd.events` as the neutral interest; a bit outside the
-/// requestable set is `WSAEINVAL`.
+/// A `WSAPollFd.events` as the neutral interest; any other bit is `WSAEINVAL`,
+/// `POLLPRI` and `POLLWRBAND` too, which Learn says Microsoft's provider does not
+/// support (native run B15).
 pub fn interest(events: i16) -> Result<u32, u32> {
-    if events & !(POLLRDNORM | POLLRDBAND | POLLPRI | POLLWRNORM | POLLWRBAND) != 0 {
+    if events & !(POLLIN | POLLOUT) != 0 {
         return Err(WSAEINVAL);
     }
     let mut i = 0;
     if events & POLLRDNORM != 0 {
         i |= ready::READ;
     }
-    if events & (POLLRDBAND | POLLPRI) != 0 {
+    if events & POLLRDBAND != 0 {
         i |= ready::OOB;
     }
-    if events & (POLLWRNORM | POLLWRBAND) != 0 {
+    if events & POLLWRNORM != 0 {
         i |= ready::WRITE;
     }
     Ok(i)
@@ -46,10 +47,10 @@ pub fn revents(events: i16, r: u32) -> i16 {
         out |= POLLRDNORM;
     }
     if r & ready::OOB != 0 {
-        out |= events & (POLLPRI | POLLRDBAND);
+        out |= events & POLLRDBAND;
     }
     if r & (ready::WRITE | ready::CONNECT_FAILED) != 0 {
-        out |= events & (POLLWRNORM | POLLWRBAND);
+        out |= events & POLLWRNORM;
     }
     if r & (ready::ERR | ready::CONNECT_FAILED) != 0 {
         out |= POLLERR;
@@ -88,8 +89,9 @@ mod tests {
     fn both_ways() {
         assert_eq!(interest(POLLIN | POLLOUT), Ok(ready::READ | ready::OOB | ready::WRITE));
         assert_eq!(interest(POLLRDNORM), Ok(ready::READ));
-        assert_eq!(interest(POLLERR), Err(WSAEINVAL));
-        assert_eq!(interest(0x1000), Err(WSAEINVAL));
+        for no in [POLLERR, POLLPRI, POLLWRBAND, 0x1000] {
+            assert_eq!(interest(no), Err(WSAEINVAL));
+        }
         assert_eq!(revents(POLLRDNORM, ready::READ | ready::WRITE), POLLRDNORM);
         assert_eq!(revents(POLLIN, ready::READ | ready::OOB), POLLRDNORM | POLLRDBAND);
         assert_eq!(revents(POLLOUT, ready::WRITE), POLLWRNORM);

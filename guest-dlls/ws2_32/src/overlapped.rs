@@ -25,6 +25,7 @@ use crate::pending::{self, Waiting};
 use crate::ptr::{self, GuestPtr};
 use crate::sock;
 use crate::started;
+use crate::state;
 use crate::transfer::{Buffers, Call, Step, Transfer, touch_room};
 
 /// The arguments that every call here has.
@@ -85,6 +86,11 @@ impl Arguments {
             match transfer.attempt() {
                 Step::More => {}
                 Step::Wait => {
+                    // Nothing can come to a socket without an address.
+                    if transfer.takes_datagrams() && state::receiving(self.s, false, WSAEWOULDBLOCK) != WSAEWOULDBLOCK {
+                        turn.end();
+                        return Err(WSAEINVAL);
+                    }
                     return match Waiting::of(transfer, completion) {
                         Ok(call) => {
                             turn.wait(call);
@@ -140,7 +146,9 @@ fn waiting(mut transfer: Transfer, told: impl Fn(usize)) -> R<()> {
     }
 }
 
-/// `WSARecv`'s and `WSARecvFrom`'s work; `room` finds where the sender goes.
+/// `WSARecv`'s and `WSARecvFrom`'s work; `room` finds where the sender goes. The
+/// flags are 0 also when the call fails, unless there is no socket (native run
+/// B15).
 fn receive(call: Arguments, flags: GuestPtr<u32>, room: impl FnOnce(&Call) -> R<Option<Room>>) -> i32 {
     done(started().and_then(|()| {
         // lpFlags is never NULL (inferred).
@@ -149,10 +157,20 @@ fn receive(call: Arguments, flags: GuestPtr<u32>, room: impl FnOnce(&Call) -> R<
         }
         call.look()?;
         flags.probe_write();
-        let of = call.call(|datagram| proto::recv_flags(flags.read() as i32, || Ok(datagram)))?;
-        let buffers = Buffers::read(call.buffers, call.count, touch_room)?;
-        let room = room(&of)?;
-        call.run(Transfer::receive(of, buffers, room)?, flags)
+        let s = call.s;
+        let received = call
+            .call(|datagram| proto::recv_flags(flags.read() as i32, || Ok(datagram && state::is_datagram_for_all(s)?)))
+            .and_then(|of| {
+                let buffers = Buffers::read(call.buffers, call.count, touch_room)?;
+                let room = room(&of)?;
+                call.run(Transfer::receive(of, buffers, room)?, flags)
+            });
+        received.map_err(|e| {
+            if e != WSA_IO_PENDING && e != WSAENOTSOCK {
+                flags.write(0);
+            }
+            state::receiving(s, false, e)
+        })
     }))
 }
 
@@ -161,9 +179,12 @@ fn receive(call: Arguments, flags: GuestPtr<u32>, room: impl FnOnce(&Call) -> R<
 fn send(call: Arguments, flags: impl FnOnce(bool) -> R<u32>, to: (GuestPtr<SockAddr>, i32)) -> R<()> {
     call.look()?;
     let of = call.call(flags)?;
-    let buffers = Buffers::read(call.buffers, call.count, sock::touch)?;
-    let to: Option<Addr> = if to.0.is_null() || !of.datagram { None } else { Some(address::read(to.0, to.1)?) };
-    call.run(Transfer::send(of, buffers, to)?, GuestPtr::null())
+    let addressed = !to.0.is_null() && of.datagram;
+    let sent = Buffers::read(call.buffers, call.count, sock::touch).and_then(|buffers| {
+        let to: Option<Addr> = if addressed { Some(address::read(to.0, to.1)?) } else { None };
+        call.run(Transfer::send(of, buffers, to)?, GuestPtr::null())
+    });
+    sent.map_err(|e| state::sending(call.s, addressed, if addressed { state::addressing(call.s, to.1, e) } else { e }))
 }
 
 /// `int WSARecv(SOCKET s, LPWSABUF lpBuffers, DWORD dwBufferCount, LPDWORD

@@ -52,6 +52,7 @@ mod pending;
 mod ptr;
 mod request;
 mod sock;
+mod state;
 mod text;
 mod thread;
 mod transfer;

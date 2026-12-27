@@ -134,7 +134,7 @@ static void step(void (*f)(int), int i) {
 }
 int main(int c, char **v) {
     setvbuf(stdout, NULL, _IOFBF, 1 << 16);
-    WSADATA d; rs = (c > 1 ? strtoull(v[1], 0, 0) : 7) * 977 + 5; int k = (c > 2 ? atoi(v[2]) : 4) * 1000; WSAStartup(0x202, &d);
+    WSADATA d; rs = (c > 1 ? strtoull(v[1], 0, 0) : 8) * 977 + 5; int k = (c > 2 ? atoi(v[2]) : 4) * 1000; WSAStartup(0x202, &d);
     for (int i = 0; i < (int)sizeof big; i++) big[i] = r();
     catalog();
     unsigned long long base = rs;

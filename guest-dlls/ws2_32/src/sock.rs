@@ -9,7 +9,7 @@ use alloc::vec::Vec;
 use guest_common::field;
 use nt_types::Ptr;
 use nt_types::abi::{InterfaceInfo, Overlapped, Plain, WsaBuf, WsaProtocolInfoW};
-use nt_types::socket::{self as ns, Addr, MAX_TRANSFER, family, kind, op};
+use nt_types::socket::{self as ns, Addr, MAX_TRANSFER, family, kind, op, ready};
 use winsock::catalog;
 use winsock::overlapped::Ended;
 use winsock::proto::{self, *};
@@ -24,7 +24,8 @@ use crate::pending;
 use crate::ptr::{self, GuestPtr, GuestSlice};
 use crate::request::{ask, ask_host, end_private, make_private, receive, tell, tell_private};
 use crate::started;
-use crate::transfer::Lane;
+use crate::state;
+use crate::transfer::{Lane, readiness};
 
 /// A `WSAPROTOCOL_INFOA`, as `winsock::catalog` lays it out.
 #[derive(Clone, Copy)]
@@ -266,7 +267,10 @@ pub fn close_all() {
 }
 
 pub extern "system" fn bind(s: Socket, name: GuestPtr<SockAddr>, len: i32) -> i32 {
-    done(started().and_then(|()| tell(s, op::BIND, &address::read(name, len)?.encode()).map(|_| ())))
+    done(started().and_then(|()| {
+        let bound = address::read(name, len).and_then(|a| tell(s, op::BIND, &a.encode()));
+        bound.map(|_| ()).map_err(|e| state::binding(s, len, e))
+    }))
 }
 
 /// `op::CONNECT` of `s` to `a`.
@@ -274,10 +278,16 @@ pub fn connect_to(s: Socket, a: &Addr) -> R<()> {
     tell(s, op::CONNECT, &a.encode()).map(|_| ())
 }
 
+/// [`connect_to`] the program's address.
+fn connect_by(s: Socket, name: GuestPtr<SockAddr>, len: i32) -> R<()> {
+    let connected = address::read(name, len).and_then(|a| connect_to(s, &a));
+    connected.map_err(|e| state::addressing(s, len, e))
+}
+
 /// `connect`: a blocking socket waits (D749 item 3); a non-blocking one
 /// fails with `WSAEWOULDBLOCK` while the connect is in progress (item 4).
 pub extern "system" fn connect(s: Socket, name: GuestPtr<SockAddr>, len: i32) -> i32 {
-    done(started().and_then(|()| connect_to(s, &address::read(name, len)?)))
+    done(started().and_then(|()| connect_by(s, name, len)))
 }
 
 /// `WSAConnect(s, name, namelen, lpCallerData, lpCalleeData, lpSQOS,
@@ -294,7 +304,7 @@ pub extern "system" fn WSAConnect(
     _gqos: GuestPtr<Qos>,
 ) -> i32 {
     done(started().and_then(|()| {
-        connect_to(s, &address::read(name, len)?)?;
+        connect_by(s, name, len)?;
         if !callee.is_null() {
             field!(callee, WsaBuf.len).write(0);
         }
@@ -312,7 +322,8 @@ pub fn peer_room(s: Socket, addr: GuestPtr<SockAddr>, addrlen: GuestPtr<i32>) ->
     if addrlen.is_null() {
         return Ok(None);
     }
-    AddressOut::new(addr, addrlen).map(|out| out.room(|| Ok(info(s)?.family))).transpose()
+    let room = AddressOut::new(addr, addrlen).map(|out| out.room(|| Ok(info(s)?.family)));
+    room.transpose().map_err(|e| state::accepting(s, e))
 }
 
 /// A connection that came in, and its peer.
@@ -338,7 +349,7 @@ pub fn take_connection(s: Socket) -> R<Connection> {
 pub extern "system" fn accept(s: Socket, addr: GuestPtr<SockAddr>, addrlen: GuestPtr<i32>) -> Socket {
     socket_result(started().and_then(|()| {
         let room = peer_room(s, addr, addrlen)?;
-        let Connection { socket, peer } = take_connection(s)?;
+        let Connection { socket, peer } = take_connection(s).map_err(|e| state::accepting(s, e))?;
         crate::asynch::accepted(s, socket.socket());
         if let (Some(room), Some(peer)) = (room, peer) {
             room.write(&peer);
@@ -395,22 +406,32 @@ fn shut(s: Socket, how: u32) -> R<()> {
     if how == ns::SHUT_SEND { Ok(()) } else { shut_now(s, ns::SHUT_RECV) }
 }
 
-/// The shutdown itself. A listening socket has no connection to end, and listens
-/// on; the host would stop it.
+/// Whether `s` is a listening socket.
+pub fn listens(s: Socket) -> R<bool> {
+    Ok(u32::read_from(&host_option(s, ns::opt::ACCEPTCONN)?).is_some_and(|on| on != 0))
+}
+
+/// The shutdown itself. A stream without a connection has none to end, and stays
+/// as it is: the host would stop one that listens, and one that connects later
+/// would read nothing.
 pub fn shut_now(s: Socket, how: u32) -> R<()> {
-    if u32::read_from(&host_option(s, ns::opt::ACCEPTCONN)?).is_some_and(|on| on != 0) {
-        return Err(WSAENOTCONN);
+    let datagram = is_datagram(s)?;
+    if !datagram {
+        end(s, End::Peer)?;
     }
     match tell(s, op::SHUTDOWN, &how.to_le_bytes()) {
         // The host has shut it down all the same, and Windows says no more than
         // that of a datagram socket (native run B10).
-        Err(WSAENOTCONN) if is_datagram(s)? => Ok(()),
+        Err(WSAENOTCONN) if datagram => Ok(()),
         r => r.map(|_| ()),
     }
 }
 
 pub extern "system" fn shutdown(s: Socket, how: i32) -> i32 {
-    done(started().and_then(|()| shut(s, proto::shutdown_how(how)?)))
+    done(started().and_then(|()| {
+        let how = proto::shutdown_how(how).map_err(|e| state::shutting(s, e.into()))?;
+        shut(s, how)
+    }))
 }
 
 /// `int WSASendDisconnect(SOCKET s, LPWSABUF lpOutboundDisconnectData)`
@@ -505,7 +526,10 @@ fn transmit(s: Socket, bytes: GuestSlice<u8>, flags: i32, to: Option<Addr>) -> R
 }
 
 pub extern "system" fn send(s: Socket, buf: GuestPtr<u8>, len: i32, flags: i32) -> i32 {
-    int(started().and_then(|()| transmit(s, bytes_of(buf, len)?, flags, None)))
+    int(started().and_then(|()| {
+        let sent = bytes_of(buf, len).and_then(|bytes| transmit(s, bytes, flags, None));
+        sent.map_err(|e| state::sending(s, false, e))
+    }))
 }
 
 pub extern "system" fn sendto(
@@ -517,8 +541,12 @@ pub extern "system" fn sendto(
     tolen: i32,
 ) -> i32 {
     int(started().and_then(|()| {
-        let to = if to.is_null() { None } else { Some(address::read(to, tolen)?) };
-        transmit(s, bytes_of(buf, len)?, flags, to)
+        let destination = if to.is_null() { Ok(None) } else { address::read(to, tolen).map(Some) };
+        let sent = destination.and_then(|to| transmit(s, bytes_of(buf, len)?, flags, to));
+        sent.map_err(|e| {
+            let addressed = !to.is_null() && is_datagram(s) == Ok(true);
+            state::sending(s, addressed, if addressed { state::addressing(s, tolen, e) } else { e })
+        })
     }))
 }
 
@@ -562,7 +590,11 @@ fn take(s: Socket, into: GuestSlice<u8>, flags: u32, from: Option<Room>) -> R<i3
 }
 
 pub extern "system" fn recv(s: Socket, buf: GuestPtr<u8>, len: i32, flags: i32) -> i32 {
-    int(started().and_then(|()| take(s, bytes_of(buf, len)?, proto::recv_flags(flags, || is_datagram(s))?, None)))
+    int(started().and_then(|()| {
+        let taken = bytes_of(buf, len)
+            .and_then(|into| take(s, into, proto::recv_flags(flags, || state::is_datagram_for_all(s))?, None));
+        taken.map_err(|e| state::receiving(s, false, e))
+    }))
 }
 
 pub extern "system" fn recvfrom(
@@ -574,12 +606,14 @@ pub extern "system" fn recvfrom(
     fromlen: GuestPtr<i32>,
 ) -> i32 {
     int(started().and_then(|()| {
-        let into = bytes_of(buf, len)?;
-        if !from.is_null() && fromlen.is_null() {
-            return Err(WSAEFAULT);
-        }
-        let flags = proto::recv_flags(flags, || is_datagram(s))?;
-        take(s, into, flags, sender_room(s, from, fromlen)?)
+        let taken = bytes_of(buf, len).and_then(|into| {
+            if !from.is_null() && fromlen.is_null() {
+                return Err(WSAEFAULT);
+            }
+            let flags = proto::recv_flags(flags, || state::is_datagram_for_all(s))?;
+            take(s, into, flags, sender_room(s, from, fromlen)?)
+        });
+        taken.map_err(|e| state::receiving(s, true, e))
     }))
 }
 
@@ -685,6 +719,13 @@ pub fn time_limit(s: Socket, lane: Lane) -> R<Option<u32>> {
     Ok(u32::read_from(&host_option(s, option)?).filter(|ms| *ms != 0))
 }
 
+/// `SIOCATMARK`: TRUE also when no out-of-band data waits (Learn; native run B15
+/// of sockets without a connection), where the host says no.
+fn at_mark(s: Socket) -> R<u32> {
+    let at = ioctl(s, ns::ioctl::ATMARK, 0)? != 0;
+    Ok(u32::from(at || readiness(s, ready::OOB)? & ready::OOB == 0))
+}
+
 /// Make `s` a non-blocking socket, or a blocking one.
 pub fn set_nonblocking(s: Socket, on: bool) -> R<()> {
     ioctl(s, ns::ioctl::NONBLOCK, u32::from(on)).map(|_| ())
@@ -701,7 +742,7 @@ pub extern "system" fn ioctlsocket(s: Socket, cmd: i32, arg: GuestPtr<u32>) -> i
         match cmd as u32 {
             FIONBIO => set_nonblocking(s, arg.read() != 0)?,
             FIONREAD => arg.write(ioctl(s, ns::ioctl::NREAD, 0)?),
-            SIOCATMARK => arg.write(ioctl(s, ns::ioctl::ATMARK, 0)?),
+            SIOCATMARK => arg.write(at_mark(s)?),
             other => {
                 info(s)?;
                 return Err(if other == SIO_GET_INTERFACE_LIST { WSAEFAULT } else { WSAEOPNOTSUPP });
@@ -783,8 +824,8 @@ pub extern "system" fn WSAIoctl(
                 if output.is_null() || output_len < WORD {
                     return Err(WSAEFAULT);
                 }
-                let command = if code == FIONREAD { ns::ioctl::NREAD } else { ns::ioctl::ATMARK };
-                output.cast::<u32>().write(ioctl(s, command, 0)?);
+                let answer = if code == FIONREAD { ioctl(s, ns::ioctl::NREAD, 0)? } else { at_mark(s)? };
+                output.cast::<u32>().write(answer);
                 WORD
             }
             SIO_GET_INTERFACE_LIST => interface_list(output.cast(), output_len)?,

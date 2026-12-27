@@ -280,6 +280,11 @@ impl Transfer {
         }
     }
 
+    /// Whether it is a receive of datagrams.
+    pub fn takes_datagrams(&self) -> bool {
+        self.call.datagram && self.lane != Lane::Send
+    }
+
     /// Whether some of a send is on its way: the stream needs the rest.
     pub fn is_partly_sent(&self) -> bool {
         self.lane == Lane::Send && self.done != 0
@@ -389,7 +394,7 @@ impl Transfer {
 }
 
 /// The readiness of `s` for `interest`, now.
-fn readiness(s: Socket, interest: u32) -> R<u32> {
+pub fn readiness(s: Socket, interest: u32) -> R<u32> {
     let mut input = [0u8; ns::PollHeader::SIZE + ns::PollEntry::SIZE];
     let (header, entry) = input.split_at_mut(ns::PollHeader::SIZE);
     header.copy_from_slice(&ns::PollHeader { timeout_us: 0, count: 1 }.encode());

@@ -40,17 +40,24 @@
 //                     and types of 0, groups, time limits below 0, controls,
 //                     connection data, the sides of a datagram socket
 //   check S-listener  a listening socket has nothing to shut down, and listens on
+//   check S-state     the state of a socket is judged before the arguments of a call
+//   check S-mark      SIOCATMARK, before, with and after out-of-band data
+//   check S-poll      WSAPoll takes its entries one after the other
+//   check S-text      WSAStringToAddress, WSAAddressToString and inet_pton with odd
+//                     text and too little room
 //   check S-refused   a refused connection as WSAPoll sees it
 //   check N-begin     WSALookupServiceBegin with a bad pointer leaves no query
 //   check N-handle    GetAddrInfoExW with a bad lpHandle leaves no lookup
 //   check N-number    GetAddrInfoExW of an address has the answer at once
 //   check N-event     at the end of a lookup the event is set that hEvent names then
 //   check N-entries   what getaddrinfo lists for each type, protocol and service
+//   check N-numbers   what is a number: its canonical name, its flags, name spaces
+//                     that there are not, limits of time
 //   check N-room      what getnameinfo and inet_ntop do without room
 //   check A-failed    a WSAEventSelect that fails ends WSAAsyncSelect all the same;
 //                     a WSAAsyncSelect that fails does not
 //
-// Native runs B4 to B10 (docs/m11-evidence/typed/) say what Windows does.
+// Native runs B4 to B16 (docs/m11-evidence/typed/) say what Windows does.
 //
 // Self-checking (D49). Each check runs in a process of its own; with an argument,
 // only the one named.
@@ -841,6 +848,9 @@ static void s_flags(void) {
     closesocket(s);
 }
 
+// The check that GIVES is in.
+static const char *part = "S-arguments";
+
 // `call` succeeds (0), or fails with the Winsock error `error`.
 #define GIVES(what, error, call)                                                       \
     do {                                                                               \
@@ -848,7 +858,7 @@ static void s_flags(void) {
         int error_ = (call) ? 0 : WSAGetLastError();                                   \
         if (error_ != (error)) {                                                       \
             printf("  %s: error %d\n", what, error_);                                  \
-            check(0, "S-arguments");                                                   \
+            check(0, part);                                                            \
         }                                                                              \
     } while (0)
 
@@ -863,7 +873,8 @@ static void s_arguments(void) {
     static const struct {
         int family, type, protocol, error, is;
     } SOCKETS[] = {{AF_INET, 0, 0, 0, SOCK_STREAM}, {AF_INET, 0, IPPROTO_UDP, 0, SOCK_DGRAM}, {0, SOCK_STREAM, IPPROTO_TCP, 0, SOCK_STREAM},
-                   {0, SOCK_STREAM, 0, WSAEINVAL}, {0, 99, 0, WSAEINVAL}, {AF_INET, SOCK_STREAM, IPPROTO_UDP, WSAEPROTONOSUPPORT},
+                   {0, SOCK_STREAM, 0, WSAEINVAL}, {0, 99, 0, WSAEINVAL}, {8, 0, 226, WSAEAFNOSUPPORT}, {8, 4, 0, WSAESOCKTNOSUPPORT},
+                   {AF_INET, 0, 256, WSAEPROTONOSUPPORT}, {AF_INET, SOCK_STREAM, IPPROTO_UDP, WSAEPROTONOSUPPORT},
                    {AF_INET, SOCK_DGRAM, IPPROTO_TCP, WSAEPROTONOSUPPORT}, {99, 99, 99, WSAESOCKTNOSUPPORT}, {99, 0, 0, WSAEAFNOSUPPORT}};
     for (int i = 0; i < (int)(sizeof SOCKETS / sizeof *SOCKETS); i++) {
         SOCKET s = INVALID_SOCKET;
@@ -925,6 +936,215 @@ static void s_arguments(void) {
     closesocket(u);
 }
 
+// `bytes` in the first of four buffers, received from `s`.
+static int receives(SOCKET s, int count, DWORD *flags, WSAOVERLAPPED *ov) {
+    static char room[4][8];
+    WSABUF b[4] = {{8, room[0]}, {8, room[1]}, {8, room[2]}, {8, room[3]}};
+    DWORD n;
+    return !WSARecv(s, b, count, &n, flags, ov, NULL);
+}
+
+static void s_state(void) {
+    part = "S-state";
+    struct sockaddr_in a, from;
+    struct sockaddr_in6 six = {.sin6_family = AF_INET6, .sin6_addr = IN6ADDR_LOOPBACK_INIT, .sin6_port = htons(9)};
+    char b[16] = "abc";
+    int few = 4;
+    DWORD flags = 0;
+    WSAOVERLAPPED ov = {0};
+
+    // Datagrams, of a socket without an address.
+    SOCKET u = socket(AF_INET, SOCK_DGRAM, 0);
+    nonblocking(u);
+    GIVES("recv, not bound", WSAEINVAL, recv(u, b, sizeof b, 0) >= 0);
+    GIVES("recv of all", WSAEINVAL, recv(u, b, sizeof b, MSG_WAITALL) >= 0);
+    GIVES("recv with no flag of its", WSAEOPNOTSUPP, recv(u, b, sizeof b, 0x40) >= 0);
+    GIVES("recvfrom, not bound", WSAEINVAL, recvfrom(u, b, sizeof b, 0, (struct sockaddr *)&from, &few) >= 0);
+    GIVES("WSARecv, not bound", WSAEINVAL, receives(u, 1, &flags, NULL));
+    GIVES("the same, overlapped", WSAEINVAL, receives(u, 1, &flags, &ov));
+    flags = MSG_PEEK;
+    GIVES("WSARecv of no buffers", WSAEINVAL, receives(u, 0, &flags, NULL));
+    check(flags == 0, "S-state the flags of a receive that fails");
+    GIVES("accept of a datagram socket", WSAEOPNOTSUPP, accept(u, NULL, NULL) != INVALID_SOCKET);
+    GIVES("accept of it without room", WSAEOPNOTSUPP, accept(u, (struct sockaddr *)&from, &few) != INVALID_SOCKET);
+    GIVES("shutdown nowhere of it", WSAEINVAL, !shutdown(u, 3));
+    closesocket(u);
+    u = datagram(&a);
+    nonblocking(u);
+    GIVES("recv, bound", WSAEWOULDBLOCK, recv(u, b, sizeof b, 0) >= 0);
+    GIVES("a second bind of 4 bytes", WSAEINVAL, !bind(u, (struct sockaddr *)&a, 4));
+    closesocket(u);
+
+    // Streams without a connection.
+    SOCKET s = socket(AF_INET, SOCK_STREAM, 0);
+    WSABUF none = {0, b};
+    DWORD sent;
+    GIVES("recv, not connected", WSAENOTCONN, recv(s, b, sizeof b, 0) >= 0);
+    GIVES("recvfrom, not bound either", WSAEINVAL, recvfrom(s, b, sizeof b, 0, NULL, NULL) >= 0);
+    flags = 0;
+    GIVES("WSARecv of no buffers, not connected", WSAENOTCONN, receives(s, 0, &flags, NULL));
+    GIVES("send, not connected", WSAENOTCONN, send(s, b, 3, 0) >= 0);
+    GIVES("WSASend, not connected", WSAENOTCONN, !WSASend(s, &none, 1, &sent, 0, NULL, NULL));
+    GIVES("WSASend of no buffers", WSAENOTCONN, !WSASend(s, &none, 0, &sent, 0, NULL, NULL));
+    GIVES("sendto of another family", WSAENOTCONN, sendto(s, b, 3, 0, (struct sockaddr *)&six, sizeof six) >= 0);
+    GIVES("shutdown nowhere", WSAENOTCONN, !shutdown(s, 3));
+    a = loopback(0);
+    bind(s, (struct sockaddr *)&a, sizeof a);
+    GIVES("recvfrom, bound", WSAENOTCONN, recvfrom(s, b, sizeof b, 0, NULL, NULL) >= 0);
+    GIVES("accept without room, not listening", WSAEINVAL, accept(s, (struct sockaddr *)&from, &few) != INVALID_SOCKET);
+    closesocket(s);
+
+    // A shutdown before the connection changes nothing.
+    s = socket(AF_INET, SOCK_STREAM, 0);
+    GIVES("shutdown before", WSAENOTCONN, !shutdown(s, SD_BOTH));
+    SOCKET l = listener(&a), c;
+    GIVES("connect after it", 0, !connect(s, (struct sockaddr *)&a, sizeof a));
+    c = accept(l, NULL, NULL);
+    limit(s, 2000), limit(c, 2000);
+    send(c, "xy", 2, 0);
+    check(recv(s, b, sizeof b, 0) == 2 && send(s, "z", 1, 0) == 1 && recv(c, b, sizeof b, 0) == 1, "S-state data after an early shutdown");
+
+    // The program's own end of the sending side.
+    GIVES("the end of the sending side", 0, !shutdown(s, SD_SEND));
+    GIVES("send after it", WSAESHUTDOWN, send(s, b, 3, 0) >= 0);
+    GIVES("WSASend after it", WSAESHUTDOWN, !WSASend(s, &none, 1, &sent, 0, NULL, NULL));
+    closesocket(s);
+    closesocket(c);
+    closesocket(l);
+
+    // An address too short for the socket is that before it is of another family.
+    s = socket(AF_INET6, SOCK_STREAM, 0);
+    u = socket(AF_INET6, SOCK_DGRAM, 0);
+    GIVES("connect of IPv6 to IPv4", WSAEFAULT, !connect(s, (struct sockaddr *)&a, sizeof a));
+    GIVES("sendto of IPv6 to IPv4", WSAEFAULT, sendto(u, b, 3, 0, (struct sockaddr *)&a, sizeof a) >= 0);
+    GIVES("bind of IPv6 to IPv4", WSAEFAULT, !bind(u, (struct sockaddr *)&a, sizeof a));
+    closesocket(s);
+    closesocket(u);
+}
+
+static void s_mark(void) {
+    part = "S-mark";
+    SOCKET c, s = socket(AF_INET, SOCK_STREAM, 0);
+    u_long mark = 7;
+    char b[8];
+    GIVES("no connection", 0, !ioctlsocket(s, SIOCATMARK, &mark));
+    check(mark == 1, "S-mark not connected");
+    closesocket(s);
+    pair(&c, &s);
+    limit(s, 2000);
+    mark = 7, ioctlsocket(s, SIOCATMARK, &mark);
+    check(mark == 1, "S-mark nothing came");
+    send(c, "ab", 2, 0);
+    Sleep(50);
+    mark = 7, ioctlsocket(s, SIOCATMARK, &mark);
+    check(mark == 1, "S-mark data came");
+    send(c, "u", 1, MSG_OOB);
+    Sleep(50);
+    mark = 7, ioctlsocket(s, SIOCATMARK, &mark);
+    check(mark == 0, "S-mark data before the mark");
+    check(recv(s, b, sizeof b, MSG_OOB) == 1 && *b == 'u', "S-mark the urgent byte");
+    mark = 7, ioctlsocket(s, SIOCATMARK, &mark);
+    check(mark == 1, "S-mark the urgent byte is read");
+    closesocket(s);
+    closesocket(c);
+
+    // In line, the mark is between the data and the urgent byte.
+    pair(&c, &s);
+    limit(s, 2000);
+    BOOL on = TRUE;
+    setsockopt(s, SOL_SOCKET, SO_OOBINLINE, (char *)&on, sizeof on);
+    send(c, "ab", 2, 0);
+    send(c, "u", 1, MSG_OOB);
+    Sleep(50);
+    mark = 7, ioctlsocket(s, SIOCATMARK, &mark);
+    check(mark == 0, "S-mark in line, before");
+    check(recv(s, b, sizeof b, 0) == 2, "S-mark in line, up to the mark");
+    mark = 7, ioctlsocket(s, SIOCATMARK, &mark);
+    check(mark == 1, "S-mark in line, at it");
+    check(recv(s, b, sizeof b, 0) == 1 && *b == 'u', "S-mark in line, the urgent byte");
+    closesocket(s);
+    closesocket(c);
+}
+
+static void s_poll(void) {
+    part = "S-poll";
+    struct sockaddr_in a;
+    SOCKET u = datagram(&a), gone = socket(AF_INET, SOCK_DGRAM, 0);
+    closesocket(gone);
+    static const short REFUSED[] = {POLLERR, POLLHUP, POLLNVAL, 8, POLLWRBAND, 0x40, 0x80, POLLPRI, 0x800};
+    for (int i = 0; i < (int)(sizeof REFUSED / sizeof *REFUSED); i++) {
+        WSAPOLLFD p[4] = {{gone, REFUSED[i], 5}, {u, POLLWRNORM, 5}, {u, REFUSED[i], 5}, {u, POLLWRNORM, 5}};
+        GIVES("an event that there is not", WSAEINVAL, WSAPoll(p, 4, 0) >= 0);
+        check(p[0].revents == POLLNVAL && p[1].revents == 0 && p[2].revents == 0 && p[3].revents == 5, "S-poll the entries up to it");
+        check(WSAPoll(p, 2, 0) == 1 && p[0].revents == POLLNVAL && p[1].revents == POLLWRNORM, "S-poll of what is no socket");
+    }
+    closesocket(u);
+}
+
+// ---------------------------------------------------------------- text
+
+static int all(const void *at, int byte, int n) {
+    for (int i = 0; i < n; i++)
+        if (((const unsigned char *)at)[i] != byte)
+            return 0;
+    return 1;
+}
+
+static void s_text(void) {
+    part = "S-text";
+    static const struct {
+        const char *text;
+        int family;
+        const char *is;
+    } GOOD[] = {{"1.2.3", AF_INET, "1.2.0.3"}, {"0x7f.1", AF_INET, "127.0.0.1"}, {"010.1.1.1", AF_INET, "8.1.1.1"},
+                {"4294967295", AF_INET, "255.255.255.255"}, {"1:82", AF_INET, "0.0.0.1:82"}, {"1.2.3.4:0x50", AF_INET, "1.2.3.4:80"},
+                {"[::1]:80", AF_INET6, "[::1]:80"}, {"fe80::1%3", AF_INET6, "fe80::1%3"}, {"1:2:3:4:5:6:1.2.3.4", AF_INET6, "1:2:3:4:5:6:102:304"}};
+    union {
+        struct sockaddr_storage any;
+        unsigned char bytes[64];
+    } to;
+    for (int i = 0; i < (int)(sizeof GOOD / sizeof *GOOD); i++) {
+        char text[80] = "";
+        DWORD room = sizeof text;
+        int n = sizeof to;
+        GIVES(GOOD[i].text, 0, !WSAStringToAddressA((char *)GOOD[i].text, GOOD[i].family, NULL, (void *)&to, &n));
+        WSAAddressToStringA((void *)&to, n, NULL, text, &room);
+        if (strcmp(text, GOOD[i].is)) {
+            printf("  %s is %s\n", GOOD[i].text, text);
+            check(0, part);
+        }
+    }
+
+    // The room comes first, then zeroes, then the text.
+    int n = 15;
+    memset(&to, 7, sizeof to);
+    GIVES("no address in no room", WSAEFAULT, !WSAStringToAddressA((char *)"nothing", AF_INET, NULL, (void *)&to, &n));
+    check(n == 16 && all(&to, 7, sizeof to), "S-text the length that it needs");
+    n = 27;
+    GIVES("the same of IPv6", WSAEFAULT, !WSAStringToAddressA((char *)"nothing", AF_INET6, NULL, (void *)&to, &n));
+    check(n == 28 && all(&to, 7, sizeof to), "S-text the length that IPv6 needs");
+    n = 64;
+    GIVES("no address", WSAEINVAL, !WSAStringToAddressA((char *)"nothing", AF_INET, NULL, (void *)&to, &n));
+    check(n == 64 && all(&to, 0, 16) && all(to.bytes + 16, 7, 48), "S-text zeroes for no address");
+    GIVES("a family that there is not", WSAEINVAL, !WSAStringToAddressA((char *)"1.2.3.4", 77, NULL, (void *)&to, &n));
+
+    struct sockaddr_in a = loopback(0), other = {.sin_family = 77};
+    char text[80];
+    DWORD room = sizeof text;
+    GIVES("an address of no bytes", WSAEINVAL, !WSAAddressToStringA((void *)&a, 0, NULL, text, &room));
+    GIVES("one of too few", WSAEFAULT, !WSAAddressToStringA((void *)&a, 8, NULL, text, &room));
+    GIVES("one of another family", WSAEINVAL, !WSAAddressToStringA((void *)&other, 8, NULL, text, &room));
+
+    // Only the wide form says why. What was read before the text went wrong stays.
+    unsigned char ip[16];
+    WSASetLastError(777);
+    check(!inet_pton(AF_INET, "1.2.3", ip) && WSAGetLastError() == 777, "S-text inet_pton's last error");
+    check(!InetPtonW(AF_INET, L"1.2.3", ip) && WSAGetLastError() == WSAEINVAL, "S-text InetPton's last error");
+    memset(ip, 7, sizeof ip);
+    check(!inet_pton(AF_INET, "1.2.3.4x", ip) && !memcmp(ip, "\1\2\3\4\7", 5), "S-text an address with more behind it");
+    check(inet_addr(" ") == 0 && inet_addr("") == INADDR_NONE, "S-text inet_addr of a space");
+}
+
 static void s_refused(void) {
     struct sockaddr_in a;
     closesocket(listener(&a));
@@ -981,6 +1201,79 @@ static void n_entries(void) {
             check(0, "N-entries");
         }
     }
+}
+
+static void n_numbers(void) {
+    part = "N-numbers";
+    static const struct {
+        const char *node, *service;
+        int flags, family, error;
+        const char *name;
+        int is, port;
+    } ASKED[] = {
+        {"127.0.0.1", "http", AI_CANONNAME, 0, 0, "127.0.0.1:80", AI_NUMERICHOST, 80},
+        {"127.0.0.1", NULL, AI_CANONNAME, 0, 0, "127.0.0.1", AI_NUMERICHOST, 0},
+        {"0x7f.1", "80", AI_CANONNAME | AI_NUMERICHOST, 0, 0, "127.0.0.1:80", AI_NUMERICHOST, 80},
+        {"::1", "80", AI_CANONNAME | AI_NUMERICHOST, 0, 0, "[::1]:80", AI_NUMERICHOST, 80},
+        {"::1", NULL, AI_CANONNAME, 0, 0, "::1", AI_NUMERICHOST, 0},
+        {"127.0.0.1", "80", AI_V4MAPPED, AF_INET6, 0, NULL, 0, 80},
+        {"127.0.0.1", NULL, 0, AF_INET6, WSAHOST_NOT_FOUND},
+        {"", NULL, AI_NUMERICHOST, 0, WSAHOST_NOT_FOUND},
+        {"0x7f.1", NULL, 0, 0, WSAHOST_NOT_FOUND},
+        {NULL, "80", AI_CANONNAME, 0, WSAEINVAL},
+        {NULL, "nosuchservice", AI_CANONNAME, 77, WSAEINVAL},
+        {NULL, NULL, 0, 77, WSAHOST_NOT_FOUND},
+    };
+    for (int i = 0; i < (int)(sizeof ASKED / sizeof *ASKED); i++) {
+        ADDRINFOA hints = {.ai_flags = ASKED[i].flags, .ai_family = ASKED[i].family}, *r = NULL;
+        int e = getaddrinfo(ASKED[i].node, ASKED[i].service, &hints, &r);
+        const char *name = r && r->ai_canonname ? r->ai_canonname : "";
+        if (e != ASKED[i].error || strcmp(name, ASKED[i].name ? ASKED[i].name : "")
+            || (r && (r->ai_flags != ASKED[i].is || r->ai_next || ntohs(((struct sockaddr_in *)r->ai_addr)->sin_port) != ASKED[i].port))) {
+            printf("  %s %s, flags 0x%X, family %d: %d %s\n", ASKED[i].node ? ASKED[i].node : "NULL", ASKED[i].service ? ASKED[i].service : "NULL",
+                   ASKED[i].flags, ASKED[i].family, e, name);
+            check(0, part);
+        }
+        if (r)
+            freeaddrinfo(r);
+    }
+    // No name is given to a number in one of the older forms, by any call.
+    check(!gethostbyname("0x7f.1"), "N-numbers gethostbyname of an older form");
+
+    // A name space that there is not knows no name, and a number needs none.
+    enum { NOWHERE = 99 };
+    ADDRINFOEXW h = {.ai_family = AF_INET}, *r = NULL;
+    GIVES("a number in no name space", 0, !WSAGetLastError() && !GetAddrInfoExW(L"127.0.0.1", NULL, NOWHERE, NULL, &h, &r, NULL, NULL, NULL, NULL));
+    FreeAddrInfoExW(r);
+    h.ai_family = AF_UNSPEC;
+    GIVES("the same of no family", WSASERVICE_NOT_FOUND, !GetAddrInfoExW(L"127.0.0.1", NULL, NOWHERE, NULL, &h, &r, NULL, NULL, NULL, NULL));
+    GIVES("a name there", WSASERVICE_NOT_FOUND, !GetAddrInfoExW(L"localhost", NULL, NOWHERE, NULL, &h, &r, NULL, NULL, NULL, NULL));
+
+    // A limit is for a lookup that the caller does not wait for.
+    static struct timeval LIMITS[] = {{5, 0}, {0, 0}, {-1, 0}, {0, -1}, {1, -1}};
+    for (int i = 0; i < 5; i++) {
+        OVERLAPPED ov = {.hEvent = CreateEventW(NULL, TRUE, FALSE, NULL)};
+        r = NULL;
+        GIVES("a limit alone", WSAEINVAL, !GetAddrInfoExW(L"localhost", NULL, NS_DNS, NULL, NULL, &r, &LIMITS[i], NULL, NULL, NULL));
+        GIVES("a limit", i ? WSAEINVAL : WSA_IO_PENDING, !GetAddrInfoExW(L"localhost", NULL, NS_DNS, NULL, NULL, &r, &LIMITS[i], &ov, NULL, NULL));
+        if (!i) {
+            WaitForSingleObject(ov.hEvent, 10000);
+            check(!ov.Internal && r, "N-numbers a lookup with a limit");
+            FreeAddrInfoExW(r);
+        }
+        CloseHandle(ov.hEvent);
+    }
+
+    // The connect calls take any.
+    struct sockaddr_in a;
+    SOCKET l = listener(&a);
+    SOCKET_ADDRESS_LIST list = {1, {{(struct sockaddr *)&a, sizeof a}}};
+    for (int i = 1; i < 5; i++) {
+        SOCKET s = socket(AF_INET, SOCK_STREAM, 0);
+        GIVES("WSAConnectByList", 0, WSAConnectByList(s, &list, NULL, NULL, NULL, NULL, &LIMITS[i], NULL));
+        closesocket(s);
+    }
+    closesocket(l);
 }
 
 static void n_room(void) {
@@ -1157,6 +1450,7 @@ static const struct {
     {"O-plain", o_plain}, {"O-ends", o_ends}, {"O-gone", o_gone}, {"O-datagram", o_datagram}, {"S-duplicate", s_duplicate},
     {"S-accept", s_accept}, {"S-fromlen", s_fromlen}, {"S-condition", s_condition}, {"S-cleanup", s_cleanup},
     {"S-options", s_options}, {"S-flags", s_flags}, {"S-arguments", s_arguments}, {"S-refused", s_refused},
+    {"S-state", s_state}, {"S-mark", s_mark}, {"S-poll", s_poll}, {"S-text", s_text}, {"N-numbers", n_numbers},
     {"S-listener", s_listener}, {"N-entries", n_entries}, {"N-room", n_room}, {"N-begin", n_begin}, {"N-handle", n_handle},
     {"N-number", n_number}, {"N-event", n_event}, {"A-failed", a_failed},
 };

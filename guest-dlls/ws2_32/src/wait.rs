@@ -17,6 +17,7 @@ use crate::imports::{self as im, ProcessHeap};
 use crate::kernel::{self, EventKind};
 use crate::ptr::{GuestPtr, GuestSlice};
 use crate::request::{ask, ask_host, polled, tell};
+use crate::sock;
 use crate::started;
 use crate::text::bytes;
 
@@ -167,19 +168,31 @@ fn poll_array(fds: GuestPtr<WsaPollFd>, n: u32, timeout_ms: i32) -> R<i32> {
     if n > (ns::MAX_TRANSFER as usize - ns::PollHeader::SIZE) / ns::PollEntry::SIZE {
         return Err(WSAEINVAL);
     }
-    // Every entry's events are checked before anything waits, and a bad array
-    // faults before this call has memory of its own.
-    for at in (0..n).map(|i| fds.add(i)) {
-        poll::interest(field!(at, WsaPollFd.events).read())?;
-        field!(at, WsaPollFd.revents).write(0);
+    // Every entry is looked at in its turn before anything waits (native run
+    // B15): what is no socket is told so, whatever its events, and the events of
+    // a socket that there are not end the call. A bad array faults before this
+    // call has memory of its own.
+    let entry = |i: usize| {
+        let at = fds.add(i);
+        let socket: Socket = field!(at, WsaPollFd.fd).cast().read();
+        Entry { at, socket, events: field!(at, WsaPollFd.events).read() }
+    };
+    let all_good = (0..n).map(entry).all(|e| poll::interest(e.events).is_ok());
+    for e in (0..n).map(entry) {
+        let revents = field!(e.at, WsaPollFd.revents);
+        revents.write(0);
+        if !all_good && sock::info(e.socket).is_err() {
+            revents.write(poll::POLLNVAL);
+        } else {
+            poll::interest(e.events)?;
+        }
     }
     let mut entries: Vec<Entry, ProcessHeap> = Vec::new_in(ProcessHeap::new());
     entries.try_reserve_exact(n).map_err(|_| WSAENOBUFS)?;
-    entries.extend((0..n).map(|i| fds.add(i)).map(|at| Entry {
-        at,
-        socket: field!(at, WsaPollFd.fd).cast().read(),
-        events: field!(at, WsaPollFd.events).read(),
-    }));
+    entries.extend((0..n).map(entry).filter(|e| poll::interest(e.events).is_ok()));
+    if entries.is_empty() {
+        return Err(WSAENOTSOCK);
+    }
     let mut input = bytes();
     input.try_reserve_exact(ns::PollHeader::SIZE + n * ns::PollEntry::SIZE).map_err(|_| WSAENOBUFS)?;
     let mut out = bytes();

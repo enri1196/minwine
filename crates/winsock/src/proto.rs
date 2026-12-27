@@ -108,21 +108,27 @@ pub fn family_to(f: u32) -> i32 {
 /// `socket(af, type, protocol)`'s three values as a neutral
 /// `(family, kind, protocol)`. A 0 is what the other two leave: the type's
 /// protocol, the protocol's type (a stream for no protocol either), and with a
-/// protocol IPv6 (that it is no IPv4 is what native runs B9 and B10 showed, and
-/// so are the errors and their order). minwine has no raw sockets.
+/// protocol IPv6 (that it is no IPv4 is what native runs B9 and B10 showed). The
+/// type is judged first, then the family, then the protocol (native run B15).
+/// minwine has no raw sockets, which Windows also opens for no type and a
+/// protocol other than TCP and UDP.
 pub fn socket_triple(af: i32, ty: i32, protocol: i32) -> Result<(u32, u32, u32), u32> {
     if af == AF_UNSPEC && protocol == 0 {
         return Err(WSAEINVAL);
     }
-    let k = match (ty, protocol) {
-        (SOCK_STREAM, _) | (0, 0 | IPPROTO_TCP) => kind::STREAM,
-        (SOCK_DGRAM, _) | (0, IPPROTO_UDP) => kind::DGRAM,
-        _ => return Err(WSAESOCKTNOSUPPORT),
-    };
+    if !matches!(ty, 0 | SOCK_STREAM | SOCK_DGRAM | SOCK_RAW) {
+        return Err(WSAESOCKTNOSUPPORT);
+    }
     let f = match af {
         AF_INET => family::V4,
         AF_INET6 | AF_UNSPEC => family::V6,
         _ => return Err(WSAEAFNOSUPPORT),
+    };
+    let k = match (ty, protocol) {
+        (SOCK_STREAM, _) | (0, 0 | IPPROTO_TCP) => kind::STREAM,
+        (SOCK_DGRAM, _) | (0, IPPROTO_UDP) => kind::DGRAM,
+        (_, 0..=0xFF) => return Err(WSAESOCKTNOSUPPORT),
+        _ => return Err(WSAEPROTONOSUPPORT),
     };
     let own = if k == kind::STREAM { (IPPROTO_TCP, proto::TCP) } else { (IPPROTO_UDP, proto::UDP) };
     if protocol == 0 || protocol == own.0 { Ok((f, k, own.1)) } else { Err(WSAEPROTONOSUPPORT) }
@@ -617,7 +623,7 @@ mod tests {
 
     #[test]
     fn triples() {
-        // Native runs B9 and B10, apart from the raw socket.
+        // Native runs B9, B10 and B15, apart from the raw sockets.
         const TCP: (u32, u32) = (kind::STREAM, proto::TCP);
         const UDP: (u32, u32) = (kind::DGRAM, proto::UDP);
         for (triple, is) in [
@@ -638,6 +644,11 @@ mod tests {
             ([0, 99, 0], Err(WSAEINVAL)),
             ([0, SOCK_STREAM, 0], Err(WSAEINVAL)),
             ([99, 0, 0], Err(WSAEAFNOSUPPORT)),
+            ([8, 0, 226], Err(WSAEAFNOSUPPORT)),
+            ([99, SOCK_RAW, 300], Err(WSAEAFNOSUPPORT)),
+            ([99, 4, 0], Err(WSAESOCKTNOSUPPORT)),
+            ([AF_INET, 0, 99], Err(WSAESOCKTNOSUPPORT)),
+            ([AF_INET, 0, 256], Err(WSAEPROTONOSUPPORT)),
             // Linux's AF_INET6 is not Windows'.
             ([10, SOCK_STREAM, 0], Err(WSAEAFNOSUPPORT)),
         ] {
