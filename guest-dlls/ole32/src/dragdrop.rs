@@ -9,19 +9,20 @@
 //! DragLeave, and the source GiveFeedback with its answer. Nothing leaves
 //! the process: SDL offers no drag source (D373).
 
-use core::mem::size_of;
-use core::sync::atomic::{AtomicBool, AtomicU16, Ordering};
+use core::sync::atomic::{AtomicBool, Ordering};
 
 use com::hr;
-use guest_common::ptr::{self, Arg64, GuestPtr, addr_of, vtbl};
-use guest_common::{field, invoke};
-use nt_types::abi::{FormatEtc, IDataObjectVtbl, IDropSourceVtbl, IDropTargetVtbl, Msg, WndClassExW};
-use nt_types::{RawCall, Sysno};
+use guest_common::com::{Com, IDataObject, IDropSource, IDropTarget};
+use guest_common::log::Once;
+use guest_common::message::{LParam, LResult, WParam};
+use guest_common::object::check;
+use nt_types::abi::{FormatEtc, Msg, Point, WndClassExW};
+use nt_types::{narrow, wide};
 
+use crate::handle::{HMenu, HModule, Hwnd, WndProc};
 use crate::imports as k;
-use crate::{add_ref, ole_count, prop_name, release};
-use nt_types::Ptr;
-use nt_types::SPtr;
+use crate::ptr::{FnPtr, GuestPtr, start_of};
+use crate::{medium, ole_count, registered};
 
 const WM_KEYFIRST: u32 = 0x100;
 const WM_KEYLAST: u32 = 0x109;
@@ -31,90 +32,87 @@ const WM_SYSKEYDOWN: u32 = 0x104;
 const WM_SYSKEYUP: u32 = 0x105;
 const WM_MOUSEFIRST: u32 = 0x200;
 const WM_MOUSELAST: u32 = 0x20E;
-const VK_SHIFT: u64 = 0x10;
-const VK_CONTROL: u64 = 0x11;
-const VK_MENU: u64 = 0x12;
-const VK_ESCAPE: u64 = 0x1B;
+const VK_SHIFT: u32 = 0x10;
+const VK_CONTROL: u32 = 0x11;
+const VK_MENU: u32 = 0x12;
+const VK_ESCAPE: u32 = 0x1B;
 const MK_BUTTONS: u32 = 0x1 | 0x2 | 0x10 | 0x20 | 0x40;
 const MK_SHIFT: u32 = 0x4;
 const MK_CONTROL: u32 = 0x8;
 const MK_ALT: u32 = 0x20;
 const DROPEFFECT_NONE: u32 = 0;
-const DATADIR_GET: u64 = 1;
+const DATADIR_GET: u32 = 1;
 const GA_PARENT: u32 = 1;
 const WS_POPUP: u32 = 0x8000_0000;
 
-pub(crate) fn log(line: &[u8]) {
-    let _ = ptr::gate_call(&RawCall::new(Sysno::MinwineLog, &[line.as_ptr() as u64, line.len() as u64]));
+/// The name of the drag tracker's window class, with its NUL.
+static CLASS_NAME: [u16; 22] = crate::ascii16(b"minwine OLE drag loop\0");
+
+extern "system" fn tracker_proc(w: Hwnd, m: u32, wp: WParam, lp: LParam) -> LResult {
+    k::DefWindowProcW(w, m, wp, lp)
 }
 
-/// The drag tracker's window class (registered once).
-static CLASS: AtomicU16 = AtomicU16::new(0);
-static CLASS_NAME: [u16; 21] = {
-    let s = b"minwine OLE drag loop";
-    let mut o = [0u16; 21];
-    let mut i = 0;
-    while i < 21 {
-        o[i] = s[i] as u16;
-        i += 1;
-    }
-    o
-};
+/// A hidden window of the thread, which has the capture during the drag
+/// (D373); without one the drag goes on all the same.
+struct Tracker(Hwnd);
 
-extern "system" fn tracker_proc(h: SPtr, m: u32, wp: Ptr, lp: SPtr) -> u64 {
-    let h = nt_types::wide_s(h);
-    let wp = nt_types::wide(wp);
-    let lp = nt_types::wide_s(lp);
-    k::DefWindowProcW(h, m, wp, lp)
-}
-
-/// A hidden window of the thread holding the capture during the drag
-/// (D373).
-fn tracker() -> u64 {
-    let mut name = [0u16; 22];
-    name[..21].copy_from_slice(&CLASS_NAME);
-    if CLASS.load(Ordering::Acquire) == 0 {
-        let p = tracker_proc as extern "system" fn(nt_types::SPtr, u32, nt_types::Ptr, nt_types::SPtr) -> u64;
-        let mut wc = WndClassExW {
-            cb_size: size_of::<WndClassExW>() as u32,
-            wnd_proc: nt_types::narrow(p as usize as u64),
-            class_name: nt_types::narrow(name.as_ptr() as u64),
-            ..WndClassExW::default()
-        };
-        let atom = k::RegisterClassExW(addr_of(&mut wc));
-        if atom != 0 {
-            CLASS.store(atom, Ordering::Release);
-        }
-    }
-    k::CreateWindowExW(0, name.as_ptr() as u64, 0, WS_POPUP, 0, 0, 0, 0, 0, 0, 0, 0)
-}
-
-static OTHER_THREAD_NOTED: AtomicBool = AtomicBool::new(false);
-
-/// The drop target at screen point `pt` (packed x, y): the window there or
-/// its nearest ancestor with a registered target, and the target. A target
-/// of another thread is not called: its apartment would need IDropTarget
-/// and IDataObject marshaling, which D320's subset lacks (D399).
-fn target_at(pt: u64) -> (u64, u64) {
-    let desktop = k::GetDesktopWindow();
-    let mut h = k::WindowFromPoint(pt);
-    let e = k::GetLastError();
-    while h != 0 && h != desktop {
-        let t = k::GetPropW(h, prop_name());
-        if t != 0 {
-            k::SetLastError(e);
-            if k::GetWindowThreadProcessId(h, 0) != k::GetCurrentThreadId() {
-                if !OTHER_THREAD_NOTED.swap(true, Ordering::Relaxed) {
-                    log(b"ole32: DoDragDrop: a drop target of another thread is not called yet (D399)");
-                }
-                return (0, 0);
+impl Tracker {
+    fn new() -> Tracker {
+        /// The class is registered, once.
+        static CLASS: AtomicBool = AtomicBool::new(false);
+        let name = start_of(&CLASS_NAME);
+        if !CLASS.load(Ordering::Acquire) {
+            let mut class = WndClassExW {
+                cb_size: size_of::<WndClassExW>() as u32,
+                wnd_proc: narrow(FnPtr::of(tracker_proc as WndProc).addr()),
+                class_name: name.arg(),
+                ..WndClassExW::default()
+            };
+            if k::RegisterClassExW(GuestPtr::of(&mut class)) != 0 {
+                CLASS.store(true, Ordering::Release);
             }
-            return (h, t);
         }
-        h = k::GetAncestor(h, GA_PARENT);
+        let none = GuestPtr::null();
+        let (no_menu, no_module) = (HMenu::NULL, HModule::NULL);
+        let w =
+            k::CreateWindowExW(0, name, none, WS_POPUP, 0, 0, 0, 0, Hwnd::NULL, no_menu, no_module, GuestPtr::null());
+        if !w.is_null() {
+            k::SetCapture(w);
+        }
+        Tracker(w)
     }
-    k::SetLastError(e);
-    (0, 0)
+}
+
+impl Drop for Tracker {
+    fn drop(&mut self) {
+        if !self.0.is_null() {
+            k::ReleaseCapture();
+            k::DestroyWindow(self.0);
+        }
+    }
+}
+
+/// The drop target at the screen point `at`: the window there or its nearest
+/// ancestor with a registered target, and the target. A target of another
+/// thread is not called: its apartment would need IDropTarget and IDataObject
+/// marshaling, which D320's subset lacks (D399). One of this thread stays
+/// registered while it is looked at here: only this thread can revoke it.
+fn target_at(at: Point) -> Option<(Hwnd, GuestPtr<IDropTarget>)> {
+    static OTHER_THREAD: Once = Once::new();
+    let desktop = k::GetDesktopWindow();
+    let mut w = k::WindowFromPoint(at);
+    while !w.is_null() && w != desktop {
+        let target = registered(w);
+        if !target.is_null() {
+            if k::GetWindowThreadProcessId(w, GuestPtr::null()) != k::GetCurrentThreadId() {
+                OTHER_THREAD.log(1, &[b"ole32: DoDragDrop: a drop target of another thread is not called yet (D399)"]);
+                return None;
+            }
+            return Some((w, target));
+        }
+        w = k::GetAncestor(w, GA_PARENT);
+    }
+    None
 }
 
 /// CF_HDROP, the format of DoDragDrop's one QueryGetData at the start:
@@ -132,32 +130,23 @@ const CF_HDROP: u16 = 15;
 /// enumerator works: r4's and r5's data object answers DV_E_FORMATETC and
 /// E_NOTIMPL. Windows' 36 QueryInterface calls on the data object before
 /// them (r5 `dd-calls`) are not made.
-fn ask_formats(data: u64) {
-    let mut e = 0u64;
-    let r = ptr::call3(
-        nt_types::wide(field!(vtbl::<IDataObjectVtbl>(data), IDataObjectVtbl.enum_format_etc).read()),
-        data,
-        DATADIR_GET,
-        addr_of(&mut e),
-    ) as u32;
-    if r & 0x8000_0000 == 0 && e != 0 {
-        release(e);
+fn ask_formats(data: GuestPtr<IDataObject>) {
+    let mut list = GuestPtr::null();
+    if check(data.enum_format_etc(DATADIR_GET, GuestPtr::of(&mut list))).is_ok() {
+        drop(Com::from_raw(list));
     }
-    // The holes zero.
-    let mut fe = FormatEtc { cf_format: CF_HDROP, aspect: 1, lindex: -1, tymed: 1, ..FormatEtc::default() };
-    ptr::call2(
-        nt_types::wide(field!(vtbl::<IDataObjectVtbl>(data), IDataObjectVtbl.query_get_data).read()),
-        data,
-        addr_of(&mut fe),
-    );
+    let mut files =
+        FormatEtc { cf_format: CF_HDROP, aspect: 1, lindex: -1, tymed: medium::HGLOBAL, ..FormatEtc::default() };
+    // Nothing depends on the answer.
+    let _ = data.query_get_data(GuestPtr::of(&mut files));
 }
 
 /// The keys an input leaves (MK_* as QueryContinueDrag takes them).
-fn keys_after(keys: u32, m: u32, wp: u64) -> u32 {
+fn keys_after(keys: u32, m: u32, wp: WParam) -> u32 {
     if (WM_MOUSEFIRST..=WM_MOUSELAST).contains(&m) {
-        return (keys & MK_ALT) | (wp as u32 & (MK_BUTTONS | MK_SHIFT | MK_CONTROL) & !MK_ALT);
+        return (keys & MK_ALT) | (wp.uint() & (MK_BUTTONS | MK_SHIFT | MK_CONTROL) & !MK_ALT);
     }
-    let bit = match wp {
+    let bit = match wp.uint() {
         VK_SHIFT => MK_SHIFT,
         VK_CONTROL => MK_CONTROL,
         VK_MENU => MK_ALT,
@@ -173,7 +162,7 @@ fn keys_after(keys: u32, m: u32, wp: u64) -> u32 {
 /// The keys held when the drag starts, from the thread's key state (run r5
 /// `t-dd-*`: the first QueryContinueDrag has MK_LBUTTON, D449).
 fn keys_now() -> u32 {
-    let down = |vk: i32| k::GetKeyState(vk) as u16 & 0x8000 != 0;
+    let down = |vk: i32| k::GetKeyState(vk) < 0;
     let mut keys = 0;
     for (vk, bit) in [(1, 0x1), (2, 0x2), (4, 0x10), (0x10, MK_SHIFT), (0x11, MK_CONTROL), (0x12, MK_ALT)] {
         if down(vk) {
@@ -187,20 +176,22 @@ fn keys_now() -> u32 {
     keys
 }
 
-/// The target being dragged over, with a reference.
+/// The target being dragged over, and the effect it last agreed to.
 struct Over {
-    hwnd: u64,
-    target: u64,
+    window: Hwnd,
+    target: Com<IDropTarget>,
     effect: u32,
 }
 
-fn leave(over: &mut Option<Over>) {
-    if let Some(o) = over.take() {
-        ptr::call1(
-            nt_types::wide(field!(vtbl::<IDropTargetVtbl>(o.target), IDropTargetVtbl.drag_leave).read()),
-            o.target,
-        );
-        release(o.target);
+/// How a drag ended.
+struct End {
+    answer: u32,
+    effect: u32,
+}
+
+impl End {
+    fn without_effect(answer: u32) -> End {
+        End { answer, effect: DROPEFFECT_NONE }
     }
 }
 
@@ -215,81 +206,140 @@ const INFINITE: u32 = u32::MAX;
 const WM_QUIT: u32 = 0x12;
 const WM_MOUSEMOVE: u32 = 0x200;
 
-/// One turn of the drag (run r5 `t-dd-*`, D449): the source asked with
-/// Escape and the keys; on S_OK the target at `pt` is entered (DragEnter)
-/// or told again (DragOver, every turn), and the source gets GiveFeedback
-/// after each target call, or once when the pointer comes off every target
-/// (`dd-counts-drop-on-source gf=1`). `Some` ends the drag with the result
-/// and the effect.
-#[allow(clippy::too_many_arguments)]
-fn turn(
-    data: u64,
-    source: u64,
-    ok: u32,
-    escape: bool,
+/// A drag. The data object is held for as long as it lasts, the source is not,
+/// as on Windows (native run 52162518846).
+struct Drag {
+    data: Com<IDataObject>,
+    source: GuestPtr<IDropSource>,
+    /// The effects that the source allows.
+    allowed: u32,
+    /// The buttons and keys held, and where the pointer is on the screen.
     keys: u32,
-    pt: u64,
-    over: &mut Option<Over>,
-    told_none: &mut bool,
-) -> Option<(u32, u32)> {
-    let r = ptr::call3(
-        nt_types::wide(field!(vtbl::<IDropSourceVtbl>(source), IDropSourceVtbl.query_continue_drag).read()),
-        source,
-        u64::from(escape),
-        u64::from(keys),
-    ) as u32;
-    if r == hr::S_OK {
-        let (hwnd, target) = target_at(pt);
-        let mut eff = ok;
-        if over.as_ref().is_some_and(|o| o.hwnd == hwnd && o.target == target) {
-            let t = over.as_ref().expect("over").target;
-            // The point is a POINTL by value: 8 bytes, two words on x86.
-            let _told = invoke!(t, IDropTargetVtbl.drag_over(keys, Arg64(pt), addr_of(&mut eff)));
+    at: Point,
+    over: Option<Over>,
+    /// The source has heard that the pointer is over no target.
+    told_none: bool,
+}
+
+impl Drag {
+    fn leave(&mut self) {
+        if let Some(over) = self.over.take() {
+            // The target is left whatever it answers.
+            let _ = over.target.ptr().drag_leave();
+        }
+    }
+
+    /// Tell the target under the pointer: DragEnter for a new one, DragOver
+    /// each turn after that.
+    fn tell_target(&mut self) {
+        let found = target_at(self.at);
+        let mut effect = self.allowed;
+        if let (Some(over), Some((window, target))) = (&self.over, found)
+            && over.window == window
+            && over.target.ptr() == target
+        {
+            let _ = target.drag_over(self.keys, self.at, GuestPtr::of(&mut effect));
         } else {
-            let had = over.is_some();
-            leave(over);
-            if had {
-                *told_none = false;
+            if self.over.is_some() {
+                self.told_none = false;
+                self.leave();
             }
-            if target != 0 {
-                add_ref(target);
-                if invoke!(target, IDropTargetVtbl.drag_enter(data, keys, Arg64(pt), addr_of(&mut eff))).is_err() {
-                    eff = DROPEFFECT_NONE;
+            let Some((window, target)) = found.and_then(|(w, t)| Some((w, Com::of(t)?))) else { return };
+            let answer = target.ptr().drag_enter(self.data.ptr(), self.keys, self.at, GuestPtr::of(&mut effect));
+            if check(answer).is_err() {
+                effect = DROPEFFECT_NONE;
+            }
+            self.over = Some(Over { window, target, effect: DROPEFFECT_NONE });
+        }
+        if let Some(over) = &mut self.over {
+            over.effect = effect & self.allowed;
+        }
+    }
+
+    /// One turn of the drag (run r5 `t-dd-*`, D449): the source asked with
+    /// Escape and the keys; on S_OK the target under the pointer is entered
+    /// (DragEnter) or told again (DragOver, every turn), and the source gets
+    /// GiveFeedback after each target call, or once when the pointer comes off
+    /// every target (`dd-counts-drop-on-source gf=1`). `Some` ends the drag.
+    fn turn(&mut self, escape: bool) -> Option<End> {
+        match self.source.query_continue_drag(escape.into(), self.keys) {
+            hr::S_OK => {
+                self.tell_target();
+                if self.over.is_some() || !self.told_none {
+                    self.told_none = self.over.is_none();
+                    let effect = self.over.as_ref().map_or(DROPEFFECT_NONE, |o| o.effect);
+                    let _ = self.source.give_feedback(effect);
                 }
-                *over = Some(Over { hwnd, target, effect: DROPEFFECT_NONE });
+                None
+            }
+            hr::DRAGDROP_S_DROP => Some(self.dropped()),
+            answer => {
+                self.leave();
+                Some(End::without_effect(answer))
             }
         }
-        let eff = if over.is_some() { eff & ok } else { DROPEFFECT_NONE };
-        if let Some(o) = over.as_mut() {
-            o.effect = eff;
-        }
-        if over.is_some() || !*told_none {
-            *told_none = over.is_none();
-            ptr::call2(
-                nt_types::wide(field!(vtbl::<IDropSourceVtbl>(source), IDropSourceVtbl.give_feedback).read()),
-                source,
-                u64::from(eff),
-            );
-        }
-        return None;
     }
-    if r == hr::DRAGDROP_S_DROP {
-        // Drop gets the allowed effects (r5 `dt.drop:0x0,60,59,0x3`) and
-        // answers the effect; with no target that took an effect the drag
-        // still ends DRAGDROP_S_DROP, with DROPEFFECT_NONE (r5
-        // `dd-drop-on-source hr=0x40100 effect=0x0`).
-        if over.as_ref().is_some_and(|o| o.effect != DROPEFFECT_NONE) {
-            let o = over.take().expect("over");
-            let mut eff = ok;
-            let _told = invoke!(o.target, IDropTargetVtbl.drop(data, keys, Arg64(pt), addr_of(&mut eff)));
-            release(o.target);
-            return Some((hr::DRAGDROP_S_DROP, eff & ok));
-        }
-        leave(over);
-        return Some((hr::DRAGDROP_S_DROP, DROPEFFECT_NONE));
+
+    /// Drop gets the allowed effects (r5 `dt.drop:0x0,60,59,0x3`) and
+    /// answers the effect; with no target that took an effect the drag
+    /// still ends DRAGDROP_S_DROP, with DROPEFFECT_NONE (r5
+    /// `dd-drop-on-source hr=0x40100 effect=0x0`).
+    fn dropped(&mut self) -> End {
+        let Some(over) = self.over.take_if(|o| o.effect != DROPEFFECT_NONE) else {
+            self.leave();
+            return End::without_effect(hr::DRAGDROP_S_DROP);
+        };
+        let mut effect = self.allowed;
+        let _ = over.target.ptr().drop(self.data.ptr(), self.keys, self.at, GuestPtr::of(&mut effect));
+        End { answer: hr::DRAGDROP_S_DROP, effect: effect & self.allowed }
     }
-    leave(over);
-    Some((r, DROPEFFECT_NONE))
+
+    /// The loop, until the source or a `WM_QUIT` ends it.
+    fn run(&mut self) -> End {
+        let mut started = false;
+        let mut due = 0u32;
+        loop {
+            let mut now_turn = false;
+            let mut escape = false;
+            let mut msg = Msg::default();
+            while k::PeekMessageW(GuestPtr::of(&mut msg), Hwnd::NULL, 0, 0, PM_REMOVE) != 0 {
+                let (m, wp) = (msg.message, WParam::number(wide(msg.w_param)));
+                if m == WM_QUIT {
+                    // WM_QUIT ends the drag; the quit goes on to the caller's
+                    // loop.
+                    self.leave();
+                    k::PostQuitMessage(wp.int());
+                    return End::without_effect(hr::DRAGDROP_S_CANCEL);
+                }
+                let mouse = (WM_MOUSEFIRST..=WM_MOUSELAST).contains(&m);
+                if mouse || (WM_KEYFIRST..=WM_KEYLAST).contains(&m) {
+                    self.keys = keys_after(self.keys, m, wp);
+                    if mouse {
+                        self.at = msg.pt;
+                    }
+                    escape |= (m == WM_KEYDOWN || m == WM_SYSKEYDOWN) && wp.uint() == VK_ESCAPE;
+                    now_turn |= !started || m != WM_MOUSEMOVE;
+                    started = true;
+                    continue;
+                }
+                k::TranslateMessage(GuestPtr::of(&mut msg));
+                k::DispatchMessageW(GuestPtr::of(&mut msg));
+            }
+            let now = k::GetTickCount();
+            if started && (now_turn || now.wrapping_sub(due).cast_signed() >= 0) {
+                due = now.wrapping_add(TICK_MS);
+                if let Some(end) = self.turn(escape) {
+                    return end;
+                }
+            }
+            let wait = if started {
+                due.wrapping_sub(k::GetTickCount()).cast_signed().clamp(0, TICK_MS as i32).unsigned_abs()
+            } else {
+                INFINITE
+            };
+            k::MsgWaitForMultipleObjects(0, GuestPtr::null(), 0, wait, QS_ALLINPUT);
+        }
+    }
 }
 
 /// `HRESULT DoDragDrop(LPDATAOBJECT, LPDROPSOURCE, DWORD dwOKEffects,
@@ -297,7 +347,7 @@ fn turn(
 /// - a NULL data object or source is E_INVALIDARG, and a thread without
 ///   OleInitialize CO_E_NOTINITIALIZED; the effect is left as it was;
 /// - nothing is asked until the first mouse or key message (Task 26 run r1:
-///   none for 60 s without input); from then on one turn (see [`turn`])
+///   none for 60 s without input); from then on one turn (see [`Drag::turn`])
 ///   every 50 ms, and at once for each button or key message; moves only
 ///   carry the point and the keys;
 /// - the keys start from the thread's key state and follow the messages;
@@ -305,79 +355,28 @@ fn turn(
 ///   the drag DRAGDROP_S_DROP either way; the effect returned is the drop's,
 ///   else DROPEFFECT_NONE.
 #[unsafe(no_mangle)]
-pub extern "system" fn DoDragDrop(data: Ptr, source: Ptr, ok: u32, effect: Ptr) -> u32 {
-    let data = nt_types::wide(data);
-    let source = nt_types::wide(source);
-    let effect = nt_types::wide(effect);
-    if data == 0 || source == 0 {
+pub extern "system" fn DoDragDrop(
+    data: GuestPtr<IDataObject>,
+    source: GuestPtr<IDropSource>,
+    allowed: u32,
+    effect: GuestPtr<u32>,
+) -> u32 {
+    if source.is_null() || data.is_null() {
         return hr::E_INVALIDARG;
     }
     if ole_count() == 0 {
         return hr::CO_E_NOTINITIALIZED;
     }
-    ask_formats(data);
-    let w = tracker();
-    if w != 0 {
-        k::SetCapture(w);
+    let Some(data) = Com::of(data) else { return hr::E_INVALIDARG };
+    ask_formats(data.ptr());
+    let tracker = Tracker::new();
+    let mut at = Point::default();
+    k::GetCursorPos(GuestPtr::of(&mut at));
+    let mut drag = Drag { data, source, allowed, keys: keys_now(), at, over: None, told_none: false };
+    let end = drag.run();
+    drop(tracker);
+    if !effect.is_null() {
+        effect.write(end.effect);
     }
-    let mut over: Option<Over> = None;
-    let mut told_none = false;
-    let mut keys = keys_now();
-    let mut at = [0i32; 2];
-    k::GetCursorPos(addr_of(&mut at));
-    let mut pt = u64::from(at[0] as u32) | (u64::from(at[1] as u32) << 32);
-    let mut started = false;
-    let mut due = 0u32;
-    let mut msg = Msg::default();
-    let msg = GuestPtr::of(&mut msg);
-    let (result, final_effect) = 'drag: loop {
-        let mut now_turn = false;
-        let mut escape = false;
-        while k::PeekMessageW(msg.addr(), 0, 0, 0, PM_REMOVE) != 0 {
-            let m = field!(msg, Msg.message).read();
-            let wp = field!(msg, Msg.w_param).read();
-            if m == WM_QUIT {
-                // WM_QUIT ends the drag; the quit goes on to the caller's
-                // loop.
-                leave(&mut over);
-                k::PostQuitMessage(wp as i32);
-                break 'drag (hr::DRAGDROP_S_CANCEL, DROPEFFECT_NONE);
-            }
-            let mouse = (WM_MOUSEFIRST..=WM_MOUSELAST).contains(&m);
-            if mouse || (WM_KEYFIRST..=WM_KEYLAST).contains(&m) {
-                keys = keys_after(keys, m, nt_types::wide(wp));
-                if mouse {
-                    let p = field!(msg, Msg.pt).read();
-                    pt = u64::from(p.x as u32) | (u64::from(p.y as u32) << 32);
-                }
-                escape |= (m == WM_KEYDOWN || m == WM_SYSKEYDOWN) && wp == nt_types::narrow(VK_ESCAPE);
-                now_turn |= !started || m != WM_MOUSEMOVE;
-                started = true;
-                continue;
-            }
-            k::TranslateMessage(msg.addr());
-            k::DispatchMessageW(msg.addr());
-        }
-        let now = k::GetTickCount();
-        if started && (now_turn || now.wrapping_sub(due) as i32 >= 0) {
-            due = now.wrapping_add(TICK_MS);
-            if let Some(end) = turn(data, source, ok, escape, keys, pt, &mut over, &mut told_none) {
-                break end;
-            }
-        }
-        let wait = if started {
-            (due.wrapping_sub(k::GetTickCount()) as i32).clamp(0, TICK_MS as i32) as u32
-        } else {
-            INFINITE
-        };
-        k::MsgWaitForMultipleObjects(0, 0, 0, wait, QS_ALLINPUT);
-    };
-    if w != 0 {
-        k::ReleaseCapture();
-        k::DestroyWindow(w);
-    }
-    if effect != 0 {
-        ptr::write_u32(effect, final_effect);
-    }
-    result
+    end.answer
 }

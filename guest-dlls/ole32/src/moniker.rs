@@ -240,7 +240,7 @@ fn yes(b: bool) -> Answer {
 
 // ------------------------------------------------------------ in a stream
 
-fn memory_stream(b: &[u8]) -> Result<Com<IStream>, u32> {
+pub fn memory_stream(b: &[u8]) -> Result<Com<IStream>, u32> {
     let s = received(|out| k::CreateStreamOnHGlobal(HGlobal::NULL, 1, out))?;
     write_all(s.ptr().base(), b)?;
     go_to(s.ptr(), 0)?;

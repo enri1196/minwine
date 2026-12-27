@@ -1,16 +1,17 @@
-//! The menus and accelerators of in-place editing (D1319): whose a command
-//! of the shared menu bar is, the container's or the object's.
+//! The menus and accelerators of in-place editing (D1319, D1484): whose a
+//! command of the shared menu bar is, the container's or the object's.
 
 use com::hr;
-use guest_common::invoke;
-use guest_common::object::code;
-use nt_types::abi::{Accel, IOleInPlaceFrameVtbl, Msg, OleInPlaceFrameInfo};
-use nt_types::{Ptr, SPtr, wide, wide_s};
+use guest_common::com::{IOleInPlaceActiveObject, IOleInPlaceFrame};
+use guest_common::message::{LParam, LResult, WParam};
+use nt_types::abi::{Accel, Msg, OleInPlaceFrameInfo, OleMenuGroupWidths};
+use nt_types::wide;
 
-use crate::imports::{self as k, GlobalBlock};
-use crate::medium::{GMEM_MOVEABLE, new_global, with_global};
-use crate::old::base::{self, HEAP, Vector, push};
-use crate::ptr::{self, GuestPtr, Monitor};
+use crate::base::{HEAP, Vector, make_room};
+use crate::handle::{HAccel, HMenu, HOleMenu, Hwnd, Owned, WndProc};
+use crate::imports::{self as k, RwLock};
+use crate::medium::{GMEM_MOVEABLE, Locked, global_of};
+use crate::ptr::{FnPtr, GuestPtr, start_of_mut};
 
 const GWLP_WNDPROC: i32 = -4;
 const WM_NCDESTROY: u32 = 0x82;
@@ -22,44 +23,47 @@ const WM_INITMENUPOPUP: u32 = 0x117;
 const WM_MENUSELECT: u32 = 0x11F;
 const WM_MENUCHAR: u32 = 0x120;
 const WM_ENTERIDLE: u32 = 0x121;
-const MSGF_MENU: u64 = 2;
-const MF_POPUP: u64 = 0x10;
-const MF_SYSMENU: u64 = 0x2000;
+const MSGF_MENU: u32 = 2;
+const MF_POPUP: u16 = 0x10;
+const MF_SYSMENU: u16 = 0x2000;
 
 // ------------------------------------------------------------ the descriptor
 
 /// A shared menu: File, Edit, Container, Object, Window and Help, each some
 /// of the bar's entries in a row; every second group is the object's.
 #[derive(Clone, Copy)]
-struct Shared {
-    menu: u64,
-    widths: [i32; 6],
+struct Bar {
+    menu: HMenu,
+    widths: [u32; 6],
 }
 
 /// The words of a descriptor: this, the menu in two, and the widths.
 const MARK: u32 = 0x4D4C_4F4D;
-const WORDS: usize = 9;
 
-impl Shared {
-    fn read(h: u64) -> Option<Shared> {
-        with_global(h, |p, n| {
-            if n < WORDS as u64 * 4 {
-                return None;
-            }
-            let w = base::array::<u32>(p, WORDS);
-            let menu = u64::from(w.get(1)) | u64::from(w.get(2)) << 32;
-            let widths = core::array::from_fn(|i| w.get(3 + i) as i32);
-            (w.get(0) == MARK).then_some(Shared { menu, widths })
-        })
-        .ok()
-        .flatten()
+impl Bar {
+    fn read(h: HOleMenu) -> Option<Bar> {
+        let block = Locked::of(h.into()).ok()?;
+        let [mark, low, high, widths @ ..] = block.read::<[u32; 9]>()?;
+        let menu = HMenu::from_wide(u64::from(low) | u64::from(high) << 32);
+        (mark == MARK).then_some(Bar { menu, widths })
+    }
+
+    /// The words of the descriptor that [`read`](Self::read) reads.
+    fn words(&self) -> [u32; 9] {
+        let (menu, [a, b, c, d, e, f]) = (self.menu.wide(), self.widths);
+        [MARK, menu as u32, (menu >> 32) as u32, a, b, c, d, e, f]
+    }
+
+    /// How many entries each group has: a negative number is none.
+    fn groups(&self) -> impl Iterator<Item = u64> {
+        self.widths.into_iter().map(|w| u64::from(w.cast_signed().max(0).unsigned_abs()))
     }
 
     /// Whether entry `i` of the menu bar is the object's.
     fn is_objects(&self, i: u32) -> bool {
-        let mut end = 0u64;
-        for (group, w) in self.widths.iter().enumerate() {
-            end += u64::from(w.max(&0).unsigned_abs());
+        let mut end = 0;
+        for (group, n) in self.groups().enumerate() {
+            end += n;
             if u64::from(i) < end {
                 return group % 2 == 1;
             }
@@ -68,9 +72,9 @@ impl Shared {
     }
 
     /// Whose popup menu `popup` is, when it is one of the bar's.
-    fn owner_of(&self, popup: u64) -> Option<bool> {
-        let n = self.widths.iter().map(|w| u64::from(w.max(&0).unsigned_abs())).sum::<u64>().min(1024) as u32;
-        (0..n).find(|i| k::GetSubMenu(self.menu, *i as i32) == popup).map(|i| self.is_objects(i))
+    fn owner_of(&self, popup: HMenu) -> Option<bool> {
+        let n = self.groups().sum::<u64>().min(1024) as u32;
+        (0..n).find(|i| k::GetSubMenu(self.menu, i.cast_signed()) == popup).map(|i| self.is_objects(i))
     }
 }
 
@@ -78,26 +82,19 @@ impl Shared {
 /// LPOLEMENUGROUPWIDTHS lpMenuWidths)`: a global block, without a menu too
 /// (D1403); NULL for no widths.
 #[unsafe(no_mangle)]
-pub extern "system" fn OleCreateMenuDescriptor(menu: SPtr, widths: Ptr) -> u64 {
-    let (menu, widths) = (wide_s(menu), wide(widths));
-    if widths == 0 {
-        return 0;
+pub extern "system" fn OleCreateMenuDescriptor(menu: HMenu, widths: GuestPtr<OleMenuGroupWidths>) -> HOleMenu {
+    if widths.is_null() {
+        return HOleMenu::NULL;
     }
-    let from = base::array::<u32>(widths, 6);
-    let mut words = [MARK, menu as u32, (menu >> 32) as u32, 0, 0, 0, 0, 0, 0];
-    for (w, from) in words[3..].iter_mut().zip(from.iter()) {
-        *w = from;
-    }
-    let n = size_of_val(&words) as u64;
-    new_global(GMEM_MOVEABLE, n, |p| ptr::copy(p, words.as_ptr() as u64, n)).unwrap_or(0)
+    let bar = Bar { menu, widths: widths.cast().read() };
+    global_of(GMEM_MOVEABLE, bar.words()).map_or(HOleMenu::NULL, |h| h.into_handle().into())
 }
 
 /// `HRESULT OleDestroyMenuDescriptor(HOLEMENU holemenu)`
 #[unsafe(no_mangle)]
-pub extern "system" fn OleDestroyMenuDescriptor(h: SPtr) -> u32 {
-    let h = wide_s(h);
-    if Shared::read(h).is_some() {
-        drop(GlobalBlock::from_raw(h));
+pub extern "system" fn OleDestroyMenuDescriptor(h: HOleMenu) -> u32 {
+    if Bar::read(h).is_some() {
+        drop(Owned::new(crate::handle::HGlobal::from(h)));
     }
     hr::S_OK
 }
@@ -105,20 +102,36 @@ pub extern "system" fn OleDestroyMenuDescriptor(h: SPtr) -> u32 {
 // ------------------------------------------------------------ dispatching
 
 /// A frame window whose menu messages are shared out.
+#[derive(Clone, Copy)]
 struct Frame {
-    window: u64,
-    object: u64,
-    old: u64,
-    shared: Shared,
+    window: Hwnd,
+    /// The object's window, or NULL when it gets none any more.
+    object: Hwnd,
+    old: FnPtr<WndProc>,
+    bar: Bar,
     /// The popup menu that is open, or was last, is the object's.
     at_object: bool,
 }
 
-static FRAMES: Monitor<Option<Vector<Frame>>> = Monitor::new(None);
+/// The frames. No window is called, and no menu asked, while they are locked.
+static FRAMES: RwLock<Option<Vector<Frame>>> = RwLock::new(None);
 
-/// Run `f` on the frames; `None` from inside another such call.
-fn frames<R>(f: impl FnOnce(&mut Vector<Frame>) -> R) -> Option<R> {
-    FRAMES.with(|v| f(v.get_or_insert_with(|| Vector::new_in(HEAP))))
+/// What `f` does with the frame `window`, if it is one.
+fn with_frame<R>(window: Hwnd, f: impl FnOnce(&mut Frame) -> R) -> Option<R> {
+    let mut frames = FRAMES.write();
+    frames.as_mut()?.iter_mut().find(|f| f.window == window).map(f)
+}
+
+/// The frame `window`, which is none from now on.
+fn take_frame(window: Hwnd) -> Option<Frame> {
+    let mut frames = FRAMES.write();
+    let frames = frames.as_mut()?;
+    let i = frames.iter().position(|f| f.window == window)?;
+    Some(frames.swap_remove(i))
+}
+
+fn ours() -> FnPtr<WndProc> {
+    FnPtr::of(frame_proc as WndProc)
 }
 
 /// `HRESULT OleSetMenuDescriptor(HOLEMENU holemenu, HWND hwndFrame, HWND
@@ -129,49 +142,61 @@ fn frames<R>(f: impl FnOnce(&mut Vector<Frame>) -> R) -> Option<R> {
 /// frame that is no window is `OLE_E_INVALIDHWND` (D1403); that an object's
 /// is too is inferred.
 #[unsafe(no_mangle)]
-pub extern "system" fn OleSetMenuDescriptor(h: SPtr, frame: SPtr, object: SPtr, _f: Ptr, _o: Ptr) -> u32 {
-    let (h, window, object) = (wide_s(h), wide_s(frame), wide_s(object));
+pub extern "system" fn OleSetMenuDescriptor(
+    h: HOleMenu,
+    window: Hwnd,
+    object: Hwnd,
+    _frame: GuestPtr<IOleInPlaceFrame>,
+    _active: GuestPtr<IOleInPlaceActiveObject>,
+) -> u32 {
     if !crate::is_window(window) {
         return hr::OLE_E_INVALIDHWND;
     }
-    if h == 0 {
+    if h.is_null() {
         unhook(window);
         return hr::S_OK;
     }
-    let Some(shared) = Shared::read(h) else { return hr::E_INVALIDARG };
+    let Some(bar) = Bar::read(h) else { return hr::E_INVALIDARG };
     if !crate::is_window(object) {
         return hr::OLE_E_INVALIDHWND;
     }
-    let is_there = frames(|v| match v.iter_mut().find(|f| f.window == window) {
-        Some(f) => {
-            (f.object, f.shared, f.at_object) = (object, shared, false);
-            true
+    let frame = Frame { window, object, old: k::GetWindowLongPtrW(window, GWLP_WNDPROC), bar, at_object: false };
+    match hook(frame) {
+        Ok(true) => {
+            k::SetWindowLongPtrW(window, GWLP_WNDPROC, ours());
+            hr::S_OK
         }
-        None => false,
-    });
-    if is_there != Some(false) {
-        return hr::S_OK;
+        Ok(false) => hr::S_OK,
+        Err(e) => e,
     }
-    let old = k::GetWindowLongPtrW(window, GWLP_WNDPROC);
-    let made = frames(|v| push(v, Frame { window, object, old, shared, at_object: false }));
-    if let Some(Err(e)) = made {
-        return e;
+}
+
+/// Note the frame, in one step with the look for one of the same window, of
+/// which there is one only. Whether it is new.
+fn hook(new: Frame) -> Result<bool, u32> {
+    let mut frames = FRAMES.write();
+    let frames = frames.get_or_insert_with(|| Vector::new_in(HEAP));
+    if let Some(frame) = frames.iter_mut().find(|f| f.window == new.window) {
+        *frame = Frame { old: frame.old, ..new };
+        return Ok(false);
     }
-    k::SetWindowLongPtrW(window, GWLP_WNDPROC, frame_proc as *const () as u64);
-    hr::S_OK
+    if new.old == ours() {
+        // Another thread takes our procedure off this window just now.
+        return Err(hr::E_UNEXPECTED);
+    }
+    make_room(frames)?;
+    frames.push(new);
+    Ok(true)
 }
 
 /// Give the window its procedure back, unless someone else has replaced
 /// ours since; then ours only passes messages on.
-fn unhook(window: u64) -> Option<u64> {
-    let ours = frame_proc as *const () as u64;
-    if k::GetWindowLongPtrW(window, GWLP_WNDPROC) != ours {
-        frames(|v| v.iter_mut().filter(|f| f.window == window).for_each(|f| f.object = 0));
-        return None;
+fn unhook(window: Hwnd) {
+    if k::GetWindowLongPtrW(window, GWLP_WNDPROC) != ours() {
+        with_frame(window, |f| f.object = Hwnd::NULL);
+    } else if let Some(frame) = take_frame(window) {
+        k::SetWindowLongPtrW(window, GWLP_WNDPROC, frame.old);
     }
-    let old = frames(|v| v.iter().position(|f| f.window == window).map(|i| v.swap_remove(i).old)).flatten()?;
-    k::SetWindowLongPtrW(window, GWLP_WNDPROC, old);
-    Some(old)
 }
 
 enum To {
@@ -182,60 +207,60 @@ enum To {
 
 impl Frame {
     /// Whose message this is.
-    fn route(&mut self, m: u32, wp: u64, lp: u64) -> To {
+    fn route(&mut self, m: u32, wp: WParam, lp: LParam) -> To {
         match m {
-            _ if self.object == 0 => return To::Frame,
+            _ if self.object.is_null() => return To::Frame,
             WM_INITMENU => {
                 self.at_object = false;
                 return To::Both;
             }
             WM_INITMENUPOPUP => {
-                if lp >> 16 & 0xFFFF != 0 {
+                if lp.high() != 0 {
                     // The window menu.
                     self.at_object = false;
-                } else if let Some(o) = self.shared.owner_of(wp) {
+                } else if let Some(o) = self.bar.owner_of(HMenu::from_wide(wp.wide())) {
                     self.at_object = o;
                 }
             }
             WM_MENUSELECT => {
-                let flags = wp >> 16 & 0xFFFF;
-                if flags == 0xFFFF && lp == 0 {
+                let flags = wp.high();
+                if flags == 0xFFFF && lp.is_zero() {
                     // The menu closed.
                     return To::Both;
                 }
                 if flags & MF_SYSMENU != 0 {
                     self.at_object = false;
-                } else if lp == self.shared.menu && flags & MF_POPUP != 0 {
-                    self.at_object = self.shared.is_objects(wp as u32 & 0xFFFF);
+                } else if HMenu::from_wide(lp.wide()) == self.bar.menu && flags & MF_POPUP != 0 {
+                    self.at_object = self.bar.is_objects(wp.low().into());
                 }
             }
             WM_MENUCHAR => {}
             // A menu's, not a control's or an accelerator's.
-            WM_DRAWITEM | WM_MEASUREITEM if wp == 0 => {}
-            WM_COMMAND if lp == 0 && wp >> 16 & 0xFFFF == 0 => {}
-            WM_ENTERIDLE if wp == MSGF_MENU => {}
+            WM_DRAWITEM | WM_MEASUREITEM if wp.is_zero() => {}
+            WM_COMMAND if lp.is_zero() && wp.high() == 0 => {}
+            WM_ENTERIDLE if wp == WParam::number(MSGF_MENU.into()) => {}
             _ => return To::Frame,
         }
         if self.at_object { To::Object } else { To::Frame }
     }
 }
 
-extern "system" fn frame_proc(h: SPtr, m: u32, wp: Ptr, lp: SPtr) -> u64 {
-    let (h, wp, lp) = (wide_s(h), wide(wp), wide_s(lp));
-    let found =
-        frames(|v| v.iter_mut().find(|f| f.window == h).map(|f| (f.old, f.object, f.route(m, wp, lp)))).flatten();
-    let Some((old, object, to)) = found else { return k::DefWindowProcW(h, m, wp, lp) };
-    if m == WM_NCDESTROY {
-        frames(|v| v.retain(|f| f.window != h));
+extern "system" fn frame_proc(window: Hwnd, m: u32, wp: WParam, lp: LParam) -> LResult {
+    let found = if m == WM_NCDESTROY { take_frame(window) } else { with_frame(window, |f| *f) };
+    let Some(mut frame) = found else { return k::DefWindowProcW(window, m, wp, lp) };
+    let was = frame.at_object;
+    let to = frame.route(m, wp, lp);
+    if frame.at_object != was {
+        with_frame(window, |f| f.at_object = frame.at_object);
     }
     match to {
-        To::Object => return k::SendMessageW(object, m, wp, lp),
+        To::Object => return k::SendMessageW(frame.object, m, wp, lp),
         To::Both => {
-            k::SendMessageW(object, m, wp, lp);
+            k::SendMessageW(frame.object, m, wp, lp);
         }
         To::Frame => {}
     }
-    k::CallWindowProcW(old, h, m, wp, lp)
+    k::CallWindowProcW(frame.old, window, m, wp, lp)
 }
 
 // ------------------------------------------------------------ accelerators
@@ -254,20 +279,20 @@ const MAX_ENTRIES: u32 = 0x7FFF;
 /// virtual key and the modifiers held, a character by itself, as user32's
 /// TranslateAccelerator takes them (D409), but WM_SYSCHAR too, which that
 /// does not (D1403).
-fn command(table: u64, n: u32, msg: &Msg) -> Option<u16> {
+fn command(table: HAccel, n: u32, msg: &Msg) -> Option<u16> {
     let virt = match msg.message {
         WM_KEYDOWN | WM_SYSKEYDOWN => true,
         WM_CHAR | WM_SYSCHAR => false,
         _ => return None,
     };
-    if table == 0 || n == 0 {
+    if table.is_null() || n == 0 {
         return None;
     }
     let n = n.min(MAX_ENTRIES);
     let mut v = Vector::<Accel>::new_in(HEAP);
     v.try_reserve_exact(n as usize).ok()?;
     v.resize(n as usize, Accel::default());
-    let got = k::CopyAcceleratorTableW(table, v.as_mut_ptr() as u64, n as i32);
+    let got = k::CopyAcceleratorTableW(table, start_of_mut(&mut v), n.cast_signed());
     v.truncate(got.max(0) as usize);
     let held = [(0x10, FSHIFT), (0x11, FCONTROL), (0x12, FALT)];
     let held = held.into_iter().filter(|(vk, _)| k::GetKeyState(*vk) < 0).fold(0, |m, (_, bit)| m | bit);
@@ -281,21 +306,15 @@ fn command(table: u64, n: u32, msg: &Msg) -> Option<u16> {
 /// `BOOL IsAccelerator(HACCEL hAccel, int cAccelEntries, LPMSG lpMsg, WORD
 /// *lpwCmd)`
 #[unsafe(no_mangle)]
-pub extern "system" fn IsAccelerator(table: SPtr, n: i32, msg: Ptr, cmd: Ptr) -> u32 {
-    let (table, msg, cmd) = (wide_s(table), wide(msg), wide(cmd));
-    if msg == 0 {
+pub extern "system" fn IsAccelerator(table: HAccel, n: i32, msg: GuestPtr<Msg>, cmd: GuestPtr<u16>) -> u32 {
+    if msg.is_null() {
         return 0;
     }
-    let msg = GuestPtr::<Msg>::new(msg).read();
-    match command(table, n.max(0).unsigned_abs(), &msg) {
-        Some(c) => {
-            if cmd != 0 {
-                ptr::write_u16(cmd, c);
-            }
-            1
-        }
-        None => 0,
+    let Some(found) = command(table, n.max(0).unsigned_abs(), &msg.read()) else { return 0 };
+    if !cmd.is_null() {
+        cmd.write(found);
     }
+    1
 }
 
 /// `HRESULT OleTranslateAccelerator(LPOLEINPLACEFRAME lpFrame,
@@ -303,15 +322,17 @@ pub extern "system" fn IsAccelerator(table: SPtr, n: i32, msg: Ptr, cmd: Ptr) ->
 /// for one of its accelerators; `S_FALSE`, go on with the message, for
 /// another key (D1403).
 #[unsafe(no_mangle)]
-pub extern "system" fn OleTranslateAccelerator(frame: Ptr, info: Ptr, msg: Ptr) -> u32 {
-    let (frame, info, msg) = (wide(frame), wide(info), wide(msg));
-    if frame == 0 || info == 0 || msg == 0 {
+pub extern "system" fn OleTranslateAccelerator(
+    frame: GuestPtr<IOleInPlaceFrame>,
+    info: GuestPtr<OleInPlaceFrameInfo>,
+    msg: GuestPtr<Msg>,
+) -> u32 {
+    if frame.is_null() || info.is_null() || msg.is_null() {
         return hr::E_INVALIDARG;
     }
-    let info = GuestPtr::<OleInPlaceFrameInfo>::new(info).read();
-    let m = GuestPtr::<Msg>::new(msg).read();
-    match command(wide(info.accelerators), info.entries, &m) {
-        Some(cmd) => code(invoke!(frame, IOleInPlaceFrameVtbl.translate_accelerator(msg, cmd))),
+    let info = info.read();
+    match command(HAccel::new(info.accelerators), info.entries, &msg.read()) {
+        Some(cmd) => frame.translate_accelerator(msg, cmd),
         None => hr::S_FALSE,
     }
 }

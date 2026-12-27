@@ -15,13 +15,12 @@ use ole_core::path::{is_absolute, same_text};
 
 use crate::base::{HEAP, Vector, Wide, cleared, give, push, text, wanted, wanted_as, zeroed};
 use crate::imports::{self as k, ProcessHeap};
-use crate::old::embed;
 use crate::ptr::{GuestPtr, GuestSlice};
 use crate::reg::{Key, ascii};
 use crate::source::{Disk, GENERIC_READ, How, OPEN_EXISTING, Others};
 use crate::stamps::{class_in_stream, class_of_storage};
 use crate::storage::{is_storage, open_storage, write_all};
-use crate::{bind, moniker};
+use crate::{bind, embed, moniker};
 
 pub const NULL_CLASS: Guid = [0; 16];
 
@@ -550,7 +549,7 @@ implement! {
             let (iid, clsid) = (iid.read(), s.0);
             // A moniker is never part of another object; who aggregates one
             // of the others needs its own IUnknown.
-            if !outer.is_null() && (iid != IUnknown::IID || !embed::is_kind(&clsid)) {
+            if !outer.is_null() && (iid != IUnknown::IID || embed::kind_of(&clsid).is_none()) {
                 return Err(hr::CLASS_E_NOAGGREGATION);
             }
             let object = match embed::instance(&clsid, outer) {

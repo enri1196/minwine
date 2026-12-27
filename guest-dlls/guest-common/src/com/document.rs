@@ -207,6 +207,11 @@ interface! {
         7 => set_contained_object(contained: u32);
     }
 
+    /// `IForegroundTransfer` (`objidl.h`).
+    IForegroundTransfer(IForegroundTransferVtbl): IUnknown = iid::IID_IFOREGROUNDTRANSFER {
+        3 => allow_foreground_transfer(reserved: GuestPtr<u8>);
+    }
+
     /// `IDropSource` (`oleidl.h`).
     IDropSource(IDropSourceVtbl): IUnknown = iid::IID_IDROPSOURCE {
         3 => query_continue_drag(escape: u32, keys: u32);

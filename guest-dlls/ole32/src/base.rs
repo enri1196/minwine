@@ -258,6 +258,11 @@ impl<I: Interface + 'static> Kept<I> {
         object::create(Kept(p))
     }
 
+    /// One more reference to what the program passed; NULL is `E_INVALIDARG`.
+    pub fn of(p: GuestPtr<I>) -> Result<Shared<Kept<I>>, u32> {
+        Kept::new(Com::of(p).ok_or(hr::E_INVALIDARG)?)
+    }
+
     pub fn ptr(&self) -> GuestPtr<I> {
         self.0.ptr()
     }

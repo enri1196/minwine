@@ -1,33 +1,32 @@
 //! What data objects hand over: `STGMEDIUM`s, and the clipboard handles
-//! they are made from and turned into (D1319, D1414).
-
-use core::sync::atomic::{AtomicBool, Ordering};
+//! they are made from and turned into (D1319, D1414, D1484).
 
 use com::hr;
-use guest_common::invoke;
-use guest_common::object::{Com, check, received};
-use nt_types::abi::{
-    Bitmap, BitmapInfoHeader, FormatEtc, IDataObjectVtbl, IStorageVtbl, IStreamVtbl, MetafilePict, StgMedium,
-};
-use nt_types::{Ptr, SPtr, narrow, wide};
+use guest_common::class;
+use guest_common::com::{Com, IDataObject, IStorage, IStream, IUnknown, received};
+use guest_common::object::check;
+use nt_types::abi::{Bitmap, BitmapInfoHeader, FormatEtc, LogPalette, MetafilePict, PaletteEntry, Rect, StgMedium};
+use nt_types::{Ptr, wide};
 use ole_core::{dib::Dib, doc};
 
-use crate::handle::HGlobal;
-use crate::imports::{self as k, GlobalBlock};
+use crate::base::{Vector, zeroed};
+use crate::handle::{
+    Freed, HBitmap, HData, HDc, HEnhMetafile, HGdiObj, HGlobal, HMetafile, HPalette, HPicture, Hwnd, Owned,
+};
+use crate::imports::{self as k, ProcessHeap};
 use crate::lockbytes::{CreateILockBytesOnHGlobal, GetHGlobalFromILockBytes};
-use crate::metafile;
-use crate::old::base::{Vector, copied};
-use crate::old::{new_stream, stamps};
-use crate::ptr::{self, GuestPtr, addr_of};
-use crate::storage::{StgCreateDocfileOnILockBytes, StgOpenStorageOnILockBytes};
-use guest_common::handle::{HModule, Handle};
+use crate::ptr::{self, GuestPtr, GuestSlice, Pod, start_of, start_of_mut};
+use crate::storage::{StgCreateDocfileOnILockBytes, StgOpenStorageOnILockBytes, write_all};
+use crate::{field, gdi, metafile, stamps};
 
+/// `TYMED_*`: what a medium is.
 pub const HGLOBAL: u32 = 1;
+const FILE: u32 = 2;
 pub const ISTREAM: u32 = 4;
 pub const ISTORAGE: u32 = 8;
-pub const GDI: u32 = 16;
-pub const MFPICT: u32 = 32;
-pub const ENHMF: u32 = 64;
+const GDI: u32 = 16;
+const MFPICT: u32 = 32;
+const ENHMF: u32 = 64;
 
 pub const CF_BITMAP: u32 = 2;
 pub const CF_METAFILEPICT: u32 = 3;
@@ -49,168 +48,209 @@ pub fn natural(cf: u32) -> u32 {
     }
 }
 
-/// gdi32's function `name` (with its NUL). gdi32 is loaded when it is first
-/// needed: a program of storages alone has no use for it.
-pub fn gdi(name: &[u8]) -> Option<u64> {
-    const LOAD_LIBRARY_SEARCH_SYSTEM32: u32 = 0x800;
-    let mut dll = [0u16; 10];
-    for (d, c) in dll.iter_mut().zip("gdi32.dll".encode_utf16()) {
-        *d = c;
+// ------------------------------------------------------------ global memory
+
+/// A global block, locked for as long as this lasts, and its bytes: they are
+/// the program's, or it knows where they are.
+#[derive(Debug)]
+pub struct Locked {
+    h: HGlobal,
+    bytes: GuestSlice<u8>,
+}
+
+impl Locked {
+    pub fn of(h: HGlobal) -> Result<Locked, u32> {
+        let at = if h.is_null() { GuestPtr::null() } else { k::GlobalLock(h) };
+        if at.is_null() {
+            return Err(hr::DV_E_STGMEDIUM);
+        }
+        Ok(Locked { h, bytes: GuestSlice::new(at, k::GlobalSize(h) as usize) })
     }
-    let at = addr_of(&mut dll);
-    let m = match k::GetModuleHandleW(at) {
-        0 => k::LoadLibraryExW(GuestPtr::new(at), Handle::NULL, LOAD_LIBRARY_SEARCH_SYSTEM32),
-        m => HModule::from_wide(m),
-    };
-    let f = if m.is_null() { 0 } else { k::GetProcAddress(m, ptr::start_of(name)) };
-    if f == 0 {
-        static NOTED: AtomicBool = AtomicBool::new(false);
-        if !NOTED.swap(true, Ordering::Relaxed) {
-            crate::dragdrop::log(b"ole32: gdi32 has no function for a GDI object");
+
+    pub fn bytes(&self) -> GuestSlice<u8> {
+        self.bytes
+    }
+
+    /// The `T` that the block begins with; `None` when it is too small.
+    pub fn read<T: Pod>(&self) -> Option<T> {
+        (self.bytes.len() >= size_of::<T>()).then(|| self.bytes.ptr().cast().read())
+    }
+
+    fn copy(&self) -> Result<Vector<u8>, u32> {
+        let mut v = zeroed(self.bytes.len())?;
+        ptr::read_bytes_into(self.bytes.ptr(), &mut v);
+        Ok(v)
+    }
+}
+
+impl Drop for Locked {
+    fn drop(&mut self) {
+        k::GlobalUnlock(self.h);
+    }
+}
+
+/// A new global block with `data`.
+pub fn global_from(data: &[u8]) -> Result<Owned<HGlobal>, u32> {
+    let h = Owned::global(GMEM_MOVEABLE, data.len())?;
+    if !data.is_empty() {
+        ptr::write_bytes(Locked::of(h.get())?.bytes().ptr(), data);
+    }
+    Ok(h)
+}
+
+/// A new global block with `v`.
+pub fn global_of<T: Pod>(flags: u32, v: T) -> Result<Owned<HGlobal>, u32> {
+    let h = Owned::global(flags, size_of::<T>())?;
+    Locked::of(h.get())?.bytes().ptr().cast().write(v);
+    Ok(h)
+}
+
+/// A copy of the global block `h`.
+fn global_like(h: HGlobal, flags: u32) -> Result<Owned<HGlobal>, u32> {
+    let from = Locked::of(h)?;
+    let n = from.bytes().len();
+    let copy = Owned::global(flags, n)?;
+    if n != 0 {
+        let to = Locked::of(copy.get())?;
+        ptr::copy(to.bytes().ptr().addr(), from.bytes().ptr().addr(), n as u64);
+    }
+    Ok(copy)
+}
+
+/// A new global block with a `METAFILEPICT` like `pict`, which has `metafile`
+/// from now on.
+pub fn picture_of(flags: u32, pict: MetafilePict, metafile: Option<Owned<HMetafile>>) -> Result<Owned<HPicture>, u32> {
+    let named = metafile.as_ref().map_or(HMetafile::NULL, Owned::get);
+    let block = global_of(flags, MetafilePict { metafile: named.raw(), ..pict })?;
+    metafile.map(Owned::into_handle);
+    Owned::made(block.into_handle().into())
+}
+
+// ------------------------------------------------------------ handles
+
+/// What a clipboard format's handle names, which is this value's.
+#[derive(Debug)]
+pub enum Content {
+    Global(Owned<HGlobal>),
+    /// A bitmap or a palette.
+    Object(Owned<HGdiObj>),
+    Picture(Owned<HPicture>),
+    Enhanced(Owned<HEnhMetafile>),
+}
+
+impl Content {
+    /// Take what `h` names, a handle of format `cf`; `None` for NULL.
+    pub fn from_handle(h: HData, cf: u32) -> Option<Content> {
+        Some(match natural(cf) {
+            GDI => Content::Object(Owned::new(h.into())?),
+            MFPICT => Content::Picture(Owned::new(h.into())?),
+            ENHMF => Content::Enhanced(Owned::new(h.into())?),
+            _ => Content::Global(Owned::new(h.into())?),
+        })
+    }
+
+    fn tymed(&self) -> u32 {
+        match self {
+            Content::Global(_) => HGLOBAL,
+            Content::Object(_) => GDI,
+            Content::Picture(_) => MFPICT,
+            Content::Enhanced(_) => ENHMF,
         }
     }
-    (f != 0).then_some(f)
-}
 
-/// What a gdi32 function made.
-pub fn made(h: u64) -> Result<u64, u32> {
-    if h == 0 { Err(hr::E_OUTOFMEMORY) } else { Ok(h) }
-}
-
-pub fn need(name: &[u8]) -> Result<u64, u32> {
-    gdi(name).ok_or(hr::E_OUTOFMEMORY)
-}
-
-pub fn free_gdi(name: &[u8], h: u64) {
-    if let Some(f) = gdi(name) {
-        ptr::call1(f, h);
-    }
-}
-
-/// Free a GDI medium's handle.
-pub fn delete_gdi(kind: u32, h: u64) {
-    match kind {
-        GDI => free_gdi(b"DeleteObject\0", h),
-        ENHMF => free_gdi(b"DeleteEnhMetaFile\0", h),
-        MFPICT => {
-            if let Ok(mf) = with_global(h, metafile_of)
-                && mf != 0
-            {
-                free_gdi(b"DeleteMetaFile\0", mf);
-            }
-            drop(GlobalBlock::from_raw(h));
+    /// The handle, which somebody else frees from now on.
+    pub fn into_handle(self) -> HData {
+        fn handed<H: Freed + Into<HData>>(h: Owned<H>) -> HData {
+            h.into_handle().into()
         }
-        _ => {}
+        match self {
+            Content::Global(h) => handed(h),
+            Content::Object(h) => handed(h),
+            Content::Picture(h) => handed(h),
+            Content::Enhanced(h) => handed(h),
+        }
     }
 }
 
-/// The metafile a locked `METAFILEPICT` names.
-fn metafile_of(p: u64, n: u64) -> u64 {
-    if n < size_of::<MetafilePict>() as u64 { 0 } else { wide(GuestPtr::<MetafilePict>::new(p).read().metafile) }
-}
-
-/// Run `f` with the address and size of the bytes of the global block `h`.
-pub fn with_global<R>(h: u64, f: impl FnOnce(u64, u64) -> R) -> Result<R, u32> {
-    let h = HGlobal::from_wide(h);
-    let p = if h.is_null() { 0 } else { k::GlobalLock(h).addr() };
-    if p == 0 {
+/// A copy of the clipboard handle `h` of format `cf`; global memory is
+/// allocated with `flags`.
+pub fn duplicate(h: HData, cf: u32, flags: u32) -> Result<Content, u32> {
+    if h.is_null() {
         return Err(hr::DV_E_STGMEDIUM);
     }
-    let r = f(p, k::GlobalSize(h));
-    k::GlobalUnlock(h);
-    Ok(r)
-}
-
-/// A new global block filled by `f`, which gets its address.
-pub fn new_global(flags: u32, n: u64, f: impl FnOnce(u64)) -> Result<u64, u32> {
-    let b = GlobalBlock::with_flags(flags, n).ok_or(hr::E_OUTOFMEMORY)?;
-    if n != 0 {
-        with_global(b.addr(), |p, _| f(p))?;
-    }
-    Ok(b.into_raw())
-}
-
-pub fn global_from(data: &[u8]) -> Result<u64, u32> {
-    let n = data.len() as u64;
-    new_global(GMEM_MOVEABLE, n, |p| ptr::copy(p, data.as_ptr() as u64, n))
-}
-
-/// A copy of the clipboard handle `h` of format `cf`.
-pub fn duplicate(h: u64, cf: u32, flags: u32) -> Result<u64, u32> {
-    match cf {
-        _ if h == 0 => Err(hr::DV_E_STGMEDIUM),
-        CF_BITMAP => duplicate_bitmap(h),
-        CF_PALETTE => duplicate_palette(h),
-        CF_ENHMETAFILE => made(ptr::call2(need(b"CopyEnhMetaFileW\0")?, h, 0)),
+    Ok(match cf {
+        CF_BITMAP => Content::Object(bitmap_like(HGdiObj::from(h).into())?),
+        CF_PALETTE => Content::Object(palette_like(HGdiObj::from(h).into())?),
+        CF_ENHMETAFILE => Content::Enhanced(Owned::made(gdi::CopyEnhMetaFileW(h.into(), GuestPtr::null())?)?),
         CF_METAFILEPICT => {
-            let from = with_global(h, |p, n| {
-                (n >= size_of::<MetafilePict>() as u64).then(|| GuestPtr::<MetafilePict>::new(p).read())
-            })?;
-            let from = from.ok_or(hr::DV_E_STGMEDIUM)?;
+            let from = Locked::of(HPicture::from(h).into())?.read::<MetafilePict>().ok_or(hr::DV_E_STGMEDIUM)?;
             // A dead metafile is no error (native run r2); that the copy has
             // none then is inferred.
-            let copy = ptr::call2(need(b"CopyMetaFileW\0")?, wide(from.metafile), 0);
-            let to = MetafilePict { metafile: narrow(copy), ..from };
-            new_global(flags, size_of::<MetafilePict>() as u64, |p| GuestPtr::<MetafilePict>::new(p).write(to))
-                .inspect_err(|_| free_gdi(b"DeleteMetaFile\0", copy))
+            let copy = Owned::new(gdi::CopyMetaFileW(HMetafile::new(from.metafile), GuestPtr::null())?);
+            Content::Picture(picture_of(flags, from, copy)?)
         }
-        _ => with_global(h, |from, n| new_global(flags, n, |to| ptr::copy(to, from, n)))?,
-    }
+        _ => Content::Global(global_like(h.into(), flags)?),
+    })
+}
+
+/// What gdi32 says of the bitmap.
+pub fn bitmap_info(h: HBitmap) -> Result<Bitmap, u32> {
+    let n = size_of::<Bitmap>() as u32;
+    let mut b = Bitmap::default();
+    if gdi::GetObjectW(h.into(), n, GuestPtr::of(&mut b).cast())? != n { Err(hr::DV_E_STGMEDIUM) } else { Ok(b) }
 }
 
 /// A new bitmap with the size and the bits of `h`, for no device.
-fn duplicate_bitmap(h: u64) -> Result<u64, u32> {
-    let n = size_of::<Bitmap>() as u32;
-    let mut b = Bitmap::default();
-    if ptr::call3(need(b"GetObjectW\0")?, h, u64::from(n), addr_of(&mut b)) as u32 != n {
-        return Err(hr::DV_E_STGMEDIUM);
-    }
+fn bitmap_like(h: HBitmap) -> Result<Owned<HGdiObj>, u32> {
+    let b = bitmap_info(h)?;
     let size = u64::from(b.width_bytes.unsigned_abs()) * u64::from(b.height.unsigned_abs()) * u64::from(b.planes);
-    let size = u32::try_from(size).map_err(|_| hr::E_OUTOFMEMORY)?;
-    let mut bits = crate::old::base::zeroed(size as usize)?;
-    let at = bits.as_mut_ptr() as u64;
-    if ptr::call3(need(b"GetBitmapBits\0")?, h, u64::from(size), at) as u32 != size {
+    let size = i32::try_from(size).map_err(|_| hr::E_OUTOFMEMORY)?;
+    let mut bits = zeroed(size as usize)?;
+    if gdi::GetBitmapBits(h, size, start_of_mut(&mut bits))? != size {
         return Err(hr::DV_E_STGMEDIUM);
     }
-    let sizes = [b.width, b.height].map(|n| u64::from(n.unsigned_abs()));
-    let [planes, depth] = [b.planes, b.bits_pixel].map(u64::from);
-    made(ptr::call5(need(b"CreateBitmap\0")?, sizes[0], sizes[1], planes, depth, at))
+    let [width, height] = [b.width, b.height].map(i32::wrapping_abs);
+    let copy = gdi::CreateBitmap(width, height, b.planes.into(), b.bits_pixel.into(), start_of(&bits))?;
+    Owned::made(copy.into())
 }
 
 /// A new palette with the entries of `h`.
-fn duplicate_palette(h: u64) -> Result<u64, u32> {
-    // A LOGPALETTE: its version, the count, and four bytes for each entry.
+fn palette_like(h: HPalette) -> Result<Owned<HGdiObj>, u32> {
     const VERSION: u16 = 0x300;
     let mut count = 0u16;
-    if ptr::call3(need(b"GetObjectW\0")?, h, 2, addr_of(&mut count)) as u32 != 2 || count == 0 {
+    if gdi::GetObjectW(h.into(), 2, GuestPtr::of(&mut count).cast())? != 2 || count == 0 {
         return Err(hr::DV_E_STGMEDIUM);
     }
-    let mut log = crate::old::base::copied(&[VERSION, count])?;
-    log.try_reserve_exact(usize::from(count) * 2).map_err(|_| hr::E_OUTOFMEMORY)?;
-    log.resize(2 + usize::from(count) * 2, 0);
-    let entries = log[2..].as_mut_ptr() as u64;
-    if ptr::call4(need(b"GetPaletteEntries\0")?, h, 0, u64::from(count), entries) as u32 != u32::from(count) {
+    let n = usize::from(count);
+    // A LOGPALETTE has room for one entry.
+    let mut room = zeroed(size_of::<LogPalette>() + (n - 1) * size_of::<PaletteEntry>())?;
+    let log = start_of_mut(&mut room).cast::<LogPalette>();
+    field!(log, LogPalette.version).write(VERSION);
+    field!(log, LogPalette.num_entries).write(count);
+    let entries = field!(log, LogPalette.pal_entry).cast();
+    if gdi::GetPaletteEntries(h, 0, count.into(), entries)? != u32::from(count) {
         return Err(hr::DV_E_STGMEDIUM);
     }
-    made(ptr::call1(need(b"CreatePalette\0")?, log.as_ptr() as u64))
+    Owned::made(gdi::CreatePalette(log)?.into())
 }
 
 /// The storage as a compound file, in a new global block.
-fn storage_image(storage: u64) -> Result<u64, u32> {
-    let bytes = received(|p| check(CreateILockBytesOnHGlobal(HGlobal::NULL, 0, GuestPtr::new(p))))?;
-    let mut h = HGlobal::NULL;
+fn storage_image(storage: GuestPtr<IStorage>) -> Result<Owned<HGlobal>, u32> {
+    let bytes = received(|out| CreateILockBytesOnHGlobal(HGlobal::NULL, 0, out))?;
     let made = (|| {
         let mode = PRIVATE | doc::STGM_CREATE;
-        let to =
-            received(|p| check(StgCreateDocfileOnILockBytes(GuestPtr::new(bytes.addr()), mode, 0, GuestPtr::new(p))))?;
-        invoke!(storage, IStorageVtbl.copy_to(0u32, 0u64, 0u64, &to))?;
-        invoke!(to.addr(), IStorageVtbl.commit(0u32))
+        let to: Com<IStorage> = received(|out| StgCreateDocfileOnILockBytes(bytes.ptr(), mode, 0, out))?;
+        check(storage.copy_to(0, GuestPtr::null(), GuestPtr::null(), to.ptr()))?;
+        check(to.ptr().commit(0))
     })();
-    check(GetHGlobalFromILockBytes(GuestPtr::new(bytes.addr()), GuestPtr::of(&mut h)))?;
-    let h = GlobalBlock::from_raw(h.wide()).ok_or(hr::E_OUTOFMEMORY)?;
+    let mut h = HGlobal::NULL;
+    check(GetHGlobalFromILockBytes(bytes.ptr(), GuestPtr::of(&mut h)))?;
+    let h = Owned::made(h)?;
     made?;
-    Ok(h.into_raw())
+    Ok(h)
 }
+
+// ------------------------------------------------------------ bytes
 
 /// What a medium holds, out of any handle: a bitmap as a `CF_DIB`, a
 /// metafile as its records.
@@ -222,6 +262,8 @@ pub struct Flat {
     pub size: [u32; 2],
 }
 
+class! { Flat in ProcessHeap { IUnknown } }
+
 impl Flat {
     /// The bytes of format `cf`, which are no metafile's; those of a damaged
     /// bitmap are none.
@@ -232,112 +274,157 @@ impl Flat {
         };
         Ok(Flat { data, size })
     }
+}
 
-    pub fn try_clone(&self) -> Result<Flat, u32> {
-        Ok(Flat { data: copied(&self.data)?, size: self.size })
+/// What is on a medium, whose it stays.
+#[derive(Clone, Copy, Debug)]
+pub enum On {
+    /// `TYMED_NULL`, a handle of NULL, or a kind that there is not.
+    Nothing,
+    Global(HGlobal),
+    File(GuestPtr<u16>),
+    Stream(GuestPtr<IStream>),
+    Storage(GuestPtr<IStorage>),
+    Object(HGdiObj),
+    Picture(HPicture),
+    Enhanced(HEnhMetafile),
+}
+
+impl On {
+    pub fn medium(m: &StgMedium) -> On {
+        let h = m.handle;
+        match m.tymed {
+            _ if h == 0 => On::Nothing,
+            HGLOBAL => On::Global(HGlobal::new(h)),
+            FILE => On::File(GuestPtr::new(wide(h))),
+            ISTREAM => On::Stream(GuestPtr::new(wide(h))),
+            ISTORAGE => On::Storage(GuestPtr::new(wide(h))),
+            GDI => On::Object(HGdiObj::new(h)),
+            MFPICT => On::Picture(HPicture::new(h)),
+            ENHMF => On::Enhanced(HEnhMetafile::new(h)),
+            _ => On::Nothing,
+        }
     }
 }
 
 /// The bytes of format `cf` on a medium that stays the program's.
 pub fn bytes_on(m: &StgMedium, cf: u32) -> Result<Flat, u32> {
-    let h = wide(m.handle);
-    let of_global = |h: u64| with_global(h, |p, n| copied(ptr::bytes(p, n as usize)))?;
-    let data = match m.tymed {
-        _ if h == 0 => return Err(hr::DV_E_STGMEDIUM),
-        MFPICT if cf == CF_METAFILEPICT => return metafile::of_picture(h),
-        ENHMF if cf == CF_ENHMETAFILE => return metafile::of_enhanced(h),
-        _ if matches!(cf, CF_METAFILEPICT | CF_ENHMETAFILE) => return Err(hr::DV_E_TYMED),
-        HGLOBAL => of_global(h)?,
-        ISTREAM => {
-            invoke!(h, IStreamVtbl.seek(ptr::Arg64(0), 0u32, 0u64))?;
-            stamps::read_rest(h)?
-        }
-        ISTORAGE => of_global(GlobalBlock::from_raw(storage_image(h)?).ok_or(hr::E_OUTOFMEMORY)?.addr())?,
-        GDI if cf == CF_BITMAP => dib_of(h)?,
+    if m.handle == 0 {
+        return Err(hr::DV_E_STGMEDIUM);
+    }
+    let data = match (On::medium(m), cf) {
+        (On::Picture(h), CF_METAFILEPICT) => return metafile::of_picture(h),
+        (On::Enhanced(h), CF_ENHMETAFILE) => return metafile::of_enhanced(h),
+        (_, CF_METAFILEPICT | CF_ENHMETAFILE) => return Err(hr::DV_E_TYMED),
+        (On::Global(h), _) => Locked::of(h)?.copy()?,
+        (On::Stream(stream), _) => whole(stream)?,
+        (On::Storage(storage), _) => Locked::of(storage_image(storage)?.get())?.copy()?,
+        (On::Object(h), CF_BITMAP) => dib_of(h.into())?,
         _ => return Err(hr::DV_E_TYMED),
     };
     Flat::of(cf, data)
 }
 
+fn whole(stream: GuestPtr<IStream>) -> Result<Vector<u8>, u32> {
+    stamps::go_to(stream, 0)?;
+    stamps::read_rest(stream)
+}
+
+// ------------------------------------------------------------ bitmaps
+
 /// A screen's device context.
-pub struct Screen(pub u64);
+#[derive(Debug)]
+pub struct Screen(HDc);
 
 impl Screen {
     pub fn get() -> Result<Screen, u32> {
-        made(k::GetDC(0)).map(Screen)
+        let dc = k::GetDC(Hwnd::NULL);
+        if dc.is_null() { Err(hr::E_OUTOFMEMORY) } else { Ok(Screen(dc)) }
+    }
+
+    pub fn dc(&self) -> HDc {
+        self.0
     }
 }
 
 impl Drop for Screen {
     fn drop(&mut self) {
-        k::ReleaseDC(0, self.0);
+        k::ReleaseDC(Hwnd::NULL, self.0);
     }
 }
 
 const DIB_RGB_COLORS: u32 = 0;
 
 /// The bitmap as a `CF_DIB`: of 32 bits a pixel when it has those, else 24.
-fn dib_of(h: u64) -> Result<Vector<u8>, u32> {
-    type GetDiBits = extern "system" fn(Ptr, Ptr, u32, u32, Ptr, Ptr, u32) -> u32;
-    let n = size_of::<Bitmap>() as u32;
-    let mut b = Bitmap::default();
-    if ptr::call3(need(b"GetObjectW\0")?, h, u64::from(n), addr_of(&mut b)) as u32 != n {
-        return Err(hr::DV_E_STGMEDIUM);
-    }
+fn dib_of(h: HBitmap) -> Result<Vector<u8>, u32> {
+    let b = bitmap_info(h)?;
     let rows = b.height.unsigned_abs();
-    let bit_count = if b.bits_pixel == 32 { 32 } else { 24 };
-    let size = u64::from(b.width.unsigned_abs() * bit_count).div_ceil(32) * 4 * u64::from(rows);
-    let mut head = BitmapInfoHeader {
+    let bit_count: u16 = if b.bits_pixel == 32 { 32 } else { 24 };
+    // Of as many whole 32-bit words a row as it needs.
+    let row = (u64::from(b.width.unsigned_abs()) * u64::from(bit_count)).div_ceil(32) * 4;
+    let size = row.checked_mul(rows.into()).and_then(|n| u32::try_from(n).ok()).ok_or(hr::E_OUTOFMEMORY)?;
+    let head = BitmapInfoHeader {
         size: size_of::<BitmapInfoHeader>() as u32,
         width: b.width,
         height: b.height,
         planes: 1,
-        bit_count: bit_count as u16,
-        size_image: u32::try_from(size).map_err(|_| hr::E_OUTOFMEMORY)?,
+        bit_count,
+        size_image: size,
         ..Default::default()
     };
-    let at = head.size as usize;
-    let mut dib = crate::old::base::zeroed(at + size as usize)?;
+    let all = (size as usize).checked_add(size_of::<BitmapInfoHeader>()).ok_or(hr::E_OUTOFMEMORY)?;
+    let mut dib = zeroed(all)?;
+    let info = start_of_mut(&mut dib).cast::<BitmapInfoHeader>();
+    info.write(head);
     let screen = Screen::get()?;
-    let bits = dib[at..].as_mut_ptr() as u64;
-    let get = ptr::GuestFn::<GetDiBits>::new(need(b"GetDIBits\0")?);
-    let info = addr_of(&mut head);
-    if get.call((narrow(screen.0), narrow(h), 0, rows, narrow(bits), narrow(info), DIB_RGB_COLORS)) != rows {
+    if gdi::GetDIBits(screen.dc(), h, 0, rows, info.add(1).cast(), info, DIB_RGB_COLORS)? != rows {
         return Err(hr::DV_E_STGMEDIUM);
     }
-    ptr::copy(dib.as_mut_ptr() as u64, info, at as u64);
     Ok(dib)
 }
 
 /// A bitmap for the screen with the picture of `dib`.
-fn bitmap_of(dib: &[u8]) -> Result<u64, u32> {
-    const CBM_INIT: u64 = 4;
-    let bits = Dib::parse(dib)?.bits;
+fn bitmap_of(dib: &[u8]) -> Result<Owned<HGdiObj>, u32> {
+    const CBM_INIT: u32 = 4;
+    let bits = start_of(&dib[Dib::parse(dib)?.bits..]);
     let screen = Screen::get()?;
-    let (info, at) = (dib.as_ptr() as u64, dib[bits..].as_ptr() as u64);
-    made(ptr::call6(need(b"CreateDIBitmap\0")?, screen.0, info, CBM_INIT, at, info, u64::from(DIB_RGB_COLORS)))
+    let info = start_of(dib).cast();
+    Owned::made(gdi::CreateDIBitmap(screen.dc(), info, CBM_INIT, bits, info, DIB_RGB_COLORS)?.into())
 }
 
-/// Draw `dib` in the rectangle `to`: its left, top, right and bottom.
-pub fn draw_dib(dc: u64, to: [i32; 4], dib: &[u8]) -> Result<(), u32> {
-    type Stretch = extern "system" fn(Ptr, i32, i32, i32, i32, i32, i32, i32, i32, Ptr, Ptr, u32, u32) -> u32;
-    const COLORONCOLOR: u64 = 3;
+/// Draw `dib` in the rectangle `to`.
+pub fn draw_dib(dc: HDc, to: Rect, dib: &[u8]) -> Result<(), u32> {
+    const COLORONCOLOR: i32 = 3;
     const SRCCOPY: u32 = 0x00CC_0020;
+    const GDI_ERROR: i32 = -1;
     let d = Dib::parse(dib)?;
-    let draw = ptr::GuestFn::<Stretch>::new(gdi(b"StretchDIBits\0").ok_or(hr::VIEW_E_DRAW)?);
-    if let Some(f) = gdi(b"SetStretchBltMode\0") {
-        ptr::call2(f, dc, COLORONCOLOR);
-    }
-    let [x, y, right, bottom] = to;
-    let (width, height) = (d.width.cast_signed(), d.height.cast_signed());
-    let (info, bits) = (narrow(dib.as_ptr() as u64), narrow(dib[d.bits..].as_ptr() as u64));
-    let size = [right.wrapping_sub(x), bottom.wrapping_sub(y)];
-    let args = (narrow(dc), x, y, size[0], size[1], 0, 0, width, height, bits, info, DIB_RGB_COLORS, SRCCOPY);
-    match draw.call(args) {
-        0 | u32::MAX => Err(hr::VIEW_E_DRAW),
-        _ => Ok(()),
+    // How it is made smaller; it is drawn without, too.
+    let _ = gdi::SetStretchBltMode(dc, COLORONCOLOR);
+    let (info, bits) = (start_of(dib).cast(), start_of(&dib[d.bits..]));
+    let (width, height) = (to.right.wrapping_sub(to.left), to.bottom.wrapping_sub(to.top));
+    let (from_width, from_height) = (d.width.cast_signed(), d.height.cast_signed());
+    let drawn = gdi::StretchDIBits(
+        dc,
+        to.left,
+        to.top,
+        width,
+        height,
+        0,
+        0,
+        from_width,
+        from_height,
+        bits,
+        info,
+        DIB_RGB_COLORS,
+        SRCCOPY,
+    );
+    match drawn {
+        Err(_) | Ok(0 | GDI_ERROR) => Err(hr::VIEW_E_DRAW),
+        Ok(_) => Ok(()),
     }
 }
+
+// ------------------------------------------------------------ media
 
 /// An owned `STGMEDIUM`: `ReleaseStgMedium` on drop.
 #[derive(Debug)]
@@ -345,29 +432,37 @@ pub struct Medium(StgMedium);
 
 impl Drop for Medium {
     fn drop(&mut self) {
-        crate::ReleaseStgMedium(narrow(addr_of(&mut self.0)));
+        crate::ReleaseStgMedium(GuestPtr::of(&mut self.0));
     }
 }
 
 impl Medium {
-    fn of(tymed: u32, handle: u64) -> Medium {
-        Medium(StgMedium { tymed, handle: narrow(handle), ..Default::default() })
+    fn with(tymed: u32, handle: Ptr) -> Medium {
+        Medium(StgMedium { tymed, handle, ..Default::default() })
+    }
+
+    fn of(content: Content) -> Medium {
+        Medium::with(content.tymed(), content.into_handle().raw())
     }
 
     /// `IDataObject::GetData`.
-    pub fn get(object: &Com, etc: &FormatEtc) -> Result<Medium, u32> {
-        let (mut etc, mut m) = (*etc, StgMedium::default());
-        invoke!(object.addr(), IDataObjectVtbl.get_data(addr_of(&mut etc), addr_of(&mut m)))?;
+    pub fn get(object: GuestPtr<IDataObject>, etc: &FormatEtc) -> Result<Medium, u32> {
+        let (mut asked, mut m) = (*etc, StgMedium::default());
+        check(object.get_data(GuestPtr::of(&mut asked), GuestPtr::of(&mut m)))?;
         let m = Medium(m);
-        if m.handle() == 0 || m.kind() & etc.tymed == 0 {
+        if m.0.handle == 0 || m.0.tymed & etc.tymed == 0 {
             return Err(hr::DV_E_STGMEDIUM);
         }
         Ok(m)
     }
 
-    /// The address of the `STGMEDIUM`, for a call that only reads it.
-    pub fn at(&self) -> u64 {
-        core::ptr::from_ref(&self.0) as u64
+    /// Where the `STGMEDIUM` is, for a call that only reads it.
+    pub fn at(&self) -> GuestPtr<StgMedium> {
+        start_of(core::slice::from_ref(&self.0))
+    }
+
+    pub fn on_it(&self) -> On {
+        On::medium(&self.0)
     }
 
     /// What [`bytes_on`] says of it.
@@ -378,28 +473,27 @@ impl Medium {
     /// The way back from [`bytes_on`]: a medium of `tymed` with `flat`.
     pub fn of_bytes(flat: &Flat, cf: u32, tymed: u32) -> Result<Medium, u32> {
         let (own, data) = (natural(cf), &flat.data[..]);
-        if own != HGLOBAL {
-            if tymed & own == 0 {
-                return Err(hr::DV_E_TYMED);
-            }
-            let h = match cf {
-                CF_BITMAP => bitmap_of(data)?,
-                CF_METAFILEPICT => metafile::picture(data, flat.size)?,
-                CF_ENHMETAFILE => metafile::enhanced(data)?,
-                _ => return Err(hr::DV_E_TYMED),
-            };
-            return Ok(Medium::of(own, h));
+        if own != HGLOBAL && tymed & own == 0 {
+            return Err(hr::DV_E_TYMED);
         }
-        let h = GlobalBlock::from_raw(global_from(data)?).ok_or(hr::E_OUTOFMEMORY)?;
-        if tymed & HGLOBAL != 0 { Ok(Medium::of(HGLOBAL, h.into_raw())) } else { Medium::copy_of(h.addr(), cf, tymed) }
+        Ok(Medium::of(match cf {
+            CF_BITMAP => Content::Object(bitmap_of(data)?),
+            CF_METAFILEPICT => Content::Picture(metafile::picture(data, flat.size)?),
+            CF_ENHMETAFILE => Content::Enhanced(metafile::enhanced(data)?),
+            _ if own != HGLOBAL => return Err(hr::DV_E_TYMED),
+            _ => {
+                let h = global_from(data)?;
+                if tymed & HGLOBAL == 0 {
+                    return Medium::copy_of(h.get().into(), cf, tymed);
+                }
+                Content::Global(h)
+            }
+        }))
     }
 
-    pub fn kind(&self) -> u32 {
-        self.0.tymed
-    }
-
-    pub fn handle(&self) -> u64 {
-        wide(self.0.handle)
+    /// Give it to the program, in its `STGMEDIUM`.
+    pub fn give(self, out: GuestPtr<StgMedium>) {
+        out.write(self.take());
     }
 
     fn take(self) -> StgMedium {
@@ -408,95 +502,92 @@ impl Medium {
         m
     }
 
-    /// Give it to the program, in its `STGMEDIUM`.
-    pub fn give(self, out: u64) {
-        GuestPtr::<StgMedium>::new(out).write(self.take());
-    }
-
-    /// The clipboard handle of format `cf` with this data, which then is
-    /// the caller's to free.
-    pub fn into_handle(self, cf: u32) -> Result<u64, u32> {
-        match self.kind() {
-            ISTREAM => {
-                let stream = self.handle();
-                invoke!(stream, IStreamVtbl.seek(ptr::Arg64(0), 0u32, 0u64))?;
-                global_from(&stamps::read_rest(stream)?)
+    /// The data as what the clipboard handle of format `cf` names.
+    pub fn into_content(self, cf: u32) -> Result<Content, u32> {
+        let ours = self.0.unk_for_release == 0;
+        let h = HData::new(self.0.handle);
+        match self.on_it() {
+            On::Stream(stream) => Ok(Content::Global(global_from(&whole(stream)?)?)),
+            On::Storage(storage) => Ok(Content::Global(storage_image(storage)?)),
+            On::Nothing | On::File(_) => Err(hr::DV_E_TYMED),
+            _ if !ours => duplicate(h, cf, GMEM_MOVEABLE),
+            on => {
+                self.take();
+                let content = match on {
+                    On::Object(h) => Owned::new(h).map(Content::Object),
+                    On::Picture(h) => Owned::new(h).map(Content::Picture),
+                    On::Enhanced(h) => Owned::new(h).map(Content::Enhanced),
+                    _ => Owned::new(h.into()).map(Content::Global),
+                };
+                content.ok_or(hr::DV_E_TYMED)
             }
-            ISTORAGE => storage_image(self.handle()),
-            HGLOBAL | GDI | MFPICT | ENHMF => {
-                if self.0.unk_for_release == 0 {
-                    return Ok(wide(self.take().handle));
-                }
-                duplicate(self.handle(), cf, GMEM_MOVEABLE)
-            }
-            _ => Err(hr::DV_E_TYMED),
         }
     }
 
     /// A copy of the clipboard handle `h` of format `cf` on the first medium
     /// of `tymed` it can have.
-    pub fn copy_of(h: u64, cf: u32, tymed: u32) -> Result<Medium, u32> {
+    pub fn copy_of(h: HData, cf: u32, tymed: u32) -> Result<Medium, u32> {
         let own = natural(cf);
         if tymed & own != 0 {
-            return Ok(Medium::of(own, duplicate(h, cf, GMEM_MOVEABLE)?));
+            return Ok(Medium::of(duplicate(h, cf, GMEM_MOVEABLE)?));
         }
         if own != HGLOBAL || tymed & (ISTREAM | ISTORAGE) == 0 {
             return Err(hr::DV_E_TYMED);
         }
-        let copy = GlobalBlock::from_raw(duplicate(h, cf, GMEM_MOVEABLE)?).ok_or(hr::E_OUTOFMEMORY)?;
-        if tymed & ISTREAM != 0 {
-            let s = new_stream(copy.addr())?;
-            copy.into_raw();
-            return Ok(Medium::of(ISTREAM, s.into_raw()));
+        if h.is_null() {
+            return Err(hr::DV_E_STGMEDIUM);
         }
-        let bytes =
-            received(|p| check(CreateILockBytesOnHGlobal(HGlobal::from_wide(copy.addr()), 1, GuestPtr::new(p))))?;
-        copy.into_raw();
-        let s = received(|p| {
-            let (bytes, none) = (GuestPtr::new(bytes.addr()), GuestPtr::null());
-            check(StgOpenStorageOnILockBytes(bytes, none, PRIVATE, GuestPtr::null(), 0, GuestPtr::new(p)))
+        let copy = global_like(h.into(), GMEM_MOVEABLE)?;
+        if tymed & ISTREAM != 0 {
+            let stream: Com<IStream> = received(|out| k::CreateStreamOnHGlobal(copy.get(), 1, out))?;
+            copy.into_handle();
+            return Ok(Medium::with(ISTREAM, nt_types::narrow(stream.into_raw().addr())));
+        }
+        let bytes = received(|out| CreateILockBytesOnHGlobal(copy.get(), 1, out))?;
+        copy.into_handle();
+        let storage: Com<IStorage> = received(|out| {
+            StgOpenStorageOnILockBytes(bytes.ptr(), GuestPtr::null(), PRIVATE, GuestPtr::null(), 0, out)
         })?;
-        Ok(Medium::of(ISTORAGE, s.into_raw()))
+        Ok(Medium::with(ISTORAGE, nt_types::narrow(storage.into_raw().addr())))
     }
 
     /// The same data of format `cf` on one of the media `tymed`: a storage's
     /// as its compound file, a flat medium's as they are.
     pub fn on(self, cf: u32, tymed: u32) -> Result<Medium, u32> {
-        if self.kind() & tymed != 0 {
+        if self.0.tymed & tymed != 0 {
             return Ok(self);
         }
-        if natural(cf) != HGLOBAL || self.kind() & (HGLOBAL | ISTREAM | ISTORAGE) == 0 {
+        if natural(cf) != HGLOBAL || self.0.tymed & (HGLOBAL | ISTREAM | ISTORAGE) == 0 {
             return Err(hr::DV_E_TYMED);
         }
-        let h = GlobalBlock::from_raw(self.into_handle(cf)?).ok_or(hr::E_OUTOFMEMORY)?;
-        Medium::copy_of(h.addr(), cf, tymed)
+        match self.into_content(cf)? {
+            Content::Global(h) => Medium::copy_of(h.get().into(), cf, tymed),
+            _ => Err(hr::DV_E_TYMED),
+        }
     }
 
-    /// Put the data where the program's medium at `out` already is
+    /// Put the data where the program's medium `to` already is
     /// (`IDataObject::GetDataHere`): a global block, a stream or a storage.
-    pub fn fill(&self, out: u64) -> Result<(), u32> {
-        let to = GuestPtr::<StgMedium>::new(out).read();
-        let place = wide(to.handle);
-        if place == 0 {
+    pub fn fill(&self, to: &StgMedium) -> Result<(), u32> {
+        if to.handle == 0 {
             return Err(hr::E_INVALIDARG);
         }
-        match (self.kind(), to.tymed) {
-            (HGLOBAL, HGLOBAL) => with_global(self.handle(), |from, n| {
-                with_global(place, |p, room| {
-                    if n > room {
-                        return Err(hr::STG_E_MEDIUMFULL);
-                    }
-                    ptr::copy(p, from, n);
-                    Ok(())
-                })?
-            })?,
-            (HGLOBAL, ISTREAM) => {
-                with_global(self.handle(), |p, n| crate::old::storage::write_all(place, ptr::bytes(p, n as usize)))??;
+        match (self.on_it(), On::medium(to)) {
+            (On::Global(from), On::Global(to)) => {
+                let (from, to) = (Locked::of(from)?, Locked::of(to)?);
+                let (from, to) = (from.bytes(), to.bytes());
+                if from.len() > to.len() {
+                    return Err(hr::STG_E_MEDIUMFULL);
+                }
+                ptr::copy(to.ptr().addr(), from.ptr().addr(), from.len() as u64);
                 Ok(())
             }
-            (ISTORAGE, ISTORAGE) => {
-                invoke!(self.handle(), IStorageVtbl.copy_to(0u32, 0u64, 0u64, place))?;
-                Ok(())
+            (On::Global(from), On::Stream(to)) => {
+                let data = Locked::of(from)?.copy()?;
+                write_all(to.base(), &data).map(|_| ())
+            }
+            (On::Storage(from), On::Storage(to)) => {
+                check(from.copy_to(0, GuestPtr::null(), GuestPtr::null(), to)).map(|_| ())
             }
             _ => Err(hr::DV_E_TYMED),
         }
@@ -506,7 +597,7 @@ impl Medium {
 /// `HANDLE OleDuplicateData(HANDLE hSrc, CLIPFORMAT cfFormat, UINT uiFlags)`:
 /// a copy of a clipboard handle, for flags of 0 in movable memory.
 #[unsafe(no_mangle)]
-pub extern "system" fn OleDuplicateData(h: SPtr, cf: u16, flags: u32) -> u64 {
+pub extern "system" fn OleDuplicateData(h: HData, cf: u16, flags: u32) -> HData {
     let flags = if flags == 0 { GMEM_MOVEABLE } else { flags };
-    duplicate(nt_types::wide_s(h), u32::from(cf), flags).unwrap_or(0)
+    duplicate(h, cf.into(), flags).map_or(HData::NULL, Content::into_handle)
 }

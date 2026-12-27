@@ -64,6 +64,7 @@ pub const IID_IENUMSTATPROPSETSTG: Guid = ole(0x13B);
 pub const IID_ICLIENTSECURITY: Guid = ole(0x13D);
 pub const IID_ISERVERSECURITY: Guid = ole(0x13E);
 pub const IID_ICLASSACTIVATOR: Guid = ole(0x140);
+pub const IID_IFOREGROUNDTRANSFER: Guid = ole(0x145);
 pub const IID_ICOMTHREADINGINFO: Guid = ole(0x1CE);
 pub const IID_ICONTEXTCALLBACK: Guid = ole(0x1DA);
 /// `{0c733a30-2a1c-11ce-ade5-00aa0044773d}`
