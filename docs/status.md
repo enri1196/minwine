@@ -2349,6 +2349,11 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   an ellipse or a turned rectangle that goes to the end of the coordinates is
   drawn right and at once, where it could stop the program for more than a
   minute. Cases `m11_gdiplus_edges` and `m11_wow64_gdiplus_edges`.
+- `uxtheme.dll` (M11, D1357): a 32-bit program no longer loses its buffered
+  animations after it began 8,388,607 of them, a wholly transparent blend function
+  leaves the target as it is, and a target rectangle too high for a bitmap gets no
+  buffer. Cases `m11_uxtheme_edges`, `m11_wow64_uxtheme_edges` and
+  `m11_wow64_ux_selfcheck`.
 - 32-bit programs, the C runtimes (M11, D1150): `ucrtbase.dll`,
   `vcruntime140.dll` and `msvcrt.dll`, the last with the names Visual C++ 6
   programs import. The x86 compilers' `__try` and C++ exceptions, the x87

@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-1257 entries: 1244 active, 13 superseded.
+1258 entries: 1245 active, 13 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -1282,5 +1282,6 @@ is in `claude.md`, section "Decisions".
 | D1354 | M11: imm32 is typed, and gives one whole composition string | active | M11 | — | — | [D1354-m11-imm32-is-typed-and-gives-one-whole-composition-string.md](D1354-m11-imm32-is-typed-and-gives-one-whole-composition-string.md) |
 | D1355 | M11: riched20 is typed, and writes no line past its buffer | active | M11 | — | — | [D1355-m11-riched20-is-typed-and-writes-no-line-past-its-buffer.md](D1355-m11-riched20-is-typed-and-writes-no-line-past-its-buffer.md) |
 | D1356 | M11: gdiplus is typed, loses no setting and cuts far shapes off | active | M11 | — | — | [D1356-m11-gdiplus-is-typed-loses-no-setting-and-cuts-far-shapes-off.md](D1356-m11-gdiplus-is-typed-loses-no-setting-and-cuts-far-shapes-off.md) |
+| D1357 | M11: uxtheme is typed, and its buffer handles fit 32 bits | active | M11 | — | — | [D1357-m11-uxtheme-is-typed-and-its-buffer-handles-fit-32-bits.md](D1357-m11-uxtheme-is-typed-and-its-buffer-handles-fit-32-bits.md) |
 
 <!-- index:end -->

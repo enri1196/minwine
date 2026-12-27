@@ -1,0 +1,10 @@
+# M11, D1357, self-checking (tests/guest-progs/m11_uxtheme_edges.c): uxtheme's
+# buffered animation at its edges: stale and forged handles, a transparent
+# blend function, rectangles too large for a bitmap, structures at high
+# addresses, several threads, 64 live buffers, what failed calls leave behind,
+# and the system's values with a theme that is none. No goldens: it must exit
+# 0 (D49); no native run yet.
+exe = m11_uxtheme_edges.exe
+since = M11
+oracle = no
+timeout-seconds = 60

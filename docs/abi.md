@@ -3821,8 +3821,8 @@ beside `NtAlertThread`'s (D246): alertable waits take it after the APCs,
 ## M9 uxtheme and dwmapi (D437)
 
 - `uxtheme.dll` is a guest DLL at `0x3FF8_1300_0000`. It imports from
-  user32 (IsWindow, GetParent, GetWindowLongW, GetClientRect,
-  MapWindowPoints, SendMessageW) and gdi32 (CreateCompatibleDC,
+  user32 (IsWindow, GetParent, GetWindowLongW, MapWindowPoints,
+  SendMessageW) and gdi32 (CreateCompatibleDC,
   CreateCompatibleBitmap, CreateDIBSection, SelectObject, BitBlt,
   DeleteDC, DeleteObject) and adds no bridge operation. It exports the 16
   functions of `exports.def` by name only (lld's ordinals 1 to 16).
@@ -3835,7 +3835,8 @@ beside `NtAlertThread`'s (D246): alertable waits take it after the APCs,
   DC with the buffer's bitmap selected, the target rectangle's size, its
   viewport origin putting the rectangle's top-left at the buffer's (D438).
   The slot keeps BP_PAINTPARAMS' excluded rectangle and blend function for
-  the final copy. A handle is `(serial << 8) | (slot + 1)`.
+  the final copy. A handle is `(serial << 8) | (slot + 1)` in 32 bits, the
+  serial of 24 bits, in both widths (D1357).
 - **DrawThemeParentBackground** (D438) hands the parent the child's own
   DC: SaveDC, IntersectClipRect to the rectangle, OffsetWindowOrgEx by the
   child's place in the parent, the two messages, RestoreDC. Since D438
