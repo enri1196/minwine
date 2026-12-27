@@ -1,0 +1,368 @@
+-- clear-order
+clear of an object: 00000000 one-[type 0]
+  inner 00000000, references 0
+  after: type 0000, value there
+clear of a record: 00000000 clear(1)[type 0] info-[type 0]
+  after: type 0000, value there
+put of an object: 00000000 one+[type 0]
+clear of an array: 00000000 one-[type 0][0 locks]
+  inner 00000000
+  after: type 0000, value there
+  a string after: type 0000, value there
+clear-order: ok
+-- clear-no-record
+clear of no record: 00000000 info-[type 0, NULL]
+clear-no-record: ok
+-- clear-no-info
+clear of a record without a description: 00000000 nothing
+clear-no-info: ok
+-- clear-crash
+(a crash is meant here): CRASHED (c0000005 in m11_typed_values_probe.exe)
+  after the crash: type 0000, value there
+clear-crash: ok
+-- copy-order
+copy of an object over another: 00000000 two-[type 0] one+[type d]
+  after: type 000d, value there
+copy of a reference over another: 00000000 two-[type 0] one+[type 0]
+change over another: 00000000 two-[type 0]
+  after: type 0009, value there
+change in place: 00000000 one-[type 0]
+  after: type 000d, value there
+copy of a record over an object: 00000000 two-[type 0] size[type 0] copy(2 over 0)[type 0] info+[type 0]
+  the same record: 0, records 1
+clear of the copy: 00000000 clear(2)[type 0] info-[type 0]
+clear of the first: 00000000 clear(2)[type 0] info-[type 0]
+  records 1
+copy-order: ok
+-- copy-no-record
+copy of no record: 00000000 info+
+  after: type 0024, value NULL
+copy-no-record: ok
+-- over-unknown
+copy: 80020008 nothing
+  after: type 7fff, value there
+change: 80020008 one+ one-
+  after: type 7fff, value there
+over-unknown: ok
+-- over-15
+copy: 80020008 nothing
+  after: type 000f, value there
+change: 80020008 one+ one-
+  after: type 000f, value there
+over-15: ok
+-- over-id
+over-id: FAIL
+-- over-byref
+copy: 80020008 nothing
+  after: type 4000, value there
+change: 80020008 one+ one-
+  after: type 4000, value there
+over-byref: ok
+-- over-vector
+copy: 80020008 nothing
+  after: type 1003, value there
+change: 80020008 one+ one-
+  after: type 1003, value there
+over-vector: ok
+-- over-locked
+copy over a locked array: 8002000d nothing
+  after: type 2003, value there
+copy of a locked array: 00000000 two-
+  locks: source 1, copy 0
+over-locked: ok
+-- copy-nowhere
+(a crash is meant here): CRASHED (c0000005 in OLEAUT32.dll)
+copy to no memory: 00000000 nothing
+copy-nowhere: ok
+-- null-text
+VariantCopy: 00000000, type 0008, an empty one
+VariantCopyInd: 00000000, type 0008, an empty one
+VariantCopyInd of a reference: 00000000, type 0008, an empty one
+VariantChangeType of a reference: 00000000, type 0008, an empty one
+VariantCopyInd of a VARIANT: 00000000, type 0008, an empty one
+VariantChangeType: 00000000, type 0008, an empty one
+put: 00000000
+put of NULL: 00000000, NULL
+get of NULL: 00000000, an empty one
+copy of an array: 00000000, NULL
+copy of its data: 00000000, NULL
+copy of an array of VARIANTs: 00000000, type 0008, an empty one
+get of a VARIANT: 00000000, type 0008, an empty one
+put of a VARIANT: 00000000, an empty one
+null-text: ok
+-- compare-texts
+compare 0: 2 2 0
+compare 1: 2 2 0
+compare 2: 0 0 0
+compare 3: 0 0 2
+compare 4: 2 2 0
+an odd byte: 2, NUL inside: 2
+compare-texts: ok
+-- lock-race
+rounds in which two threads lost a lock: some
+lock-race: ok
+-- element-order
+put of an object: 00000000 one+[1 locks]
+put over it: 00000000 one-[1 locks] two+[1 locks]
+get: 00000000 two+[1 locks]
+copy: 00000000 two+[1 locks]
+destroy of the copy: 00000000 two-[0 locks]
+destroy: 00000000 two-[0 locks]
+element-order: ok
+-- element-again
+redim that lets an object go: 00000000 two-[0 locks]
+  copied meanwhile: 00000000
+destroy: 00000000 one-[0 locks]
+  redimensioned meanwhile: 00000000
+element-again: ok
+-- element-variants
+put of a VARIANT over another: 00000000 one-[type 0][1 locks] two+[type d][1 locks]
+get of a VARIANT: 00000000 two+[1 locks]
+redim to nothing: 00000000 two-[0 locks]
+element-variants: ok
+-- record-order
+nothing yet: 00000000 nothing
+create: 00000000 size info+
+put: 00000000 info+[1 locks] copy(5 over 0)[1 locks] info-[1 locks]
+get: 00000000 info+[1 locks] copy(5 over 6)[1 locks] info-[1 locks]
+copy: 00000000 info+[0 locks] copy(5 over 0)[1 locks] copy(0 over 0)[1 locks]
+description: 00000000 info+[0 locks]
+the same description again: 00000000 info-[0 locks] info+[0 locks]
+no description: 00000000 info-[0 locks]
+a description again: 00000000 info+[0 locks]
+destroy: 00000000 clear(5)[0 locks] clear(0)[0 locks] info-[0 locks]
+destroy of the copy: 00000000 clear(5) clear(0) info-
+record-order: ok
+-- element-crash
+(a crash is meant here): CRASHED (c0000005 in m11_typed_values_probe.exe)
+a crash in a put: 1 locks, the element is one
+(a crash is meant here): CRASHED (c0000005 in m11_typed_values_probe.exe)
+a crash in a destroy: 0 locks, the element is one
+element-crash: ok
+-- without-data
+address without data: 80070057, not written
+get without data: 80070057, 77
+access without data: 00000000, NULL, 1 locks
+copies-none: CRASHED (c0000005 in ucrtbase.dll)
+without-data: FAIL
+-- null-out
+access to nowhere: 80070057, 0 locks
+lock of 65535: 8000ffff, ffff locks
+lock of the most: 8000ffff, ffffffff locks
+null-out: ok
+-- own-clear
+library: 00000000
+record: 00000000, 40 bytes of 40
+  meanwhile: object one, type d, text a text
+  meanwhile: object NULL, type 0, text a text
+RecordClear: 00000000 one- one- two-
+  inner 00000000, one -1, two 0
+  after: object NULL, type 0, text NULL
+own-clear: ok
+-- own-copy
+library: 00000000
+record: 00000000, 40 bytes of 40
+RecordCopy: 00000000 two- two- one+
+  after: object one, type 8, text NULL
+  the string in the VARIANT: an empty one
+own-copy: ok
+-- own-fields
+library: 00000000
+record: 00000000, 40 bytes of 40
+PutField of an object: 00000000 one+ one+ one- two- one+ one-
+  after: object one, type d, text a text
+PutField of a VARIANT: 00000000 one+ two- one+ one-
+  after: object one, type d, text a text
+PutField of no text: 00000000 nothing
+  after: object one, type d, text an empty one
+GetField of no text: 00000000, type 8, NULL
+own-fields: ok
+-- library-twice
+library: 00000000
+one after the other: one library
+at one moment: sometimes two libraries, 0 failed
+library-twice: ok
+-- colour
+colour: 00000000
+  type 1, himetric 503x344 at 96 dpi, attributes 0, kept 1; a section of 19x13, 24 bits, header 13
+  as a file: 00000000, 834 bytes
+   070033 010221 200027 270223 340025 3800ff 4b03fb 5a02ff 6600f7 7300ff 8b0329 8b0424 9a0022 a40229 b90020 ba00ff ce00ff da01fe e801ff
+   031323 041622 210e3b 2a1234 381227 4214fb 5212ff 5a0ff2 6713ff 7716fc 840f2a 8c1034 9b1027 aa1528 bb0e22 ca19ff d211fe dd13fd ea12fd
+   01282f 042d1f 1a2527 212622 312728 4323ff 5624ff 5d23f4 6326ff 762afc 7f262a 8e2a28 9f2532 ab292b b21e1c c923ff d126ff df28ff ec26ff
+   063427 0d3827 1a382e 223e28 2e4729 3e34ff 4f3ff7 563eff 5f3dff 7338f2 813f27 943725 a23427 ab3b39 b0432c be3aff cc39ff d83aff e63aff
+   0052ff 094eff 194efc 2c48ff 3a3ffd 45511f 504531 5b4722 724820 754c36 8247ff 8b4fff 9551ff a849eb c140fc c64b29 d54b26 e14b26 ee4c26
+   015ef7 105aff 1860ff 2d60ff 365efe 406225 4a6216 556236 6e5f26 705b2c 8660ff 905bff 9861f3 a75bf9 bd67ff bb612c cf5d27 db6027 e75e27
+   0073ff 1270ff 1178f1 2473f6 2f72ff 417028 4d7326 587638 6c7326 6f702c 7f77ff 9376f6 9b75fe a86ffe b578ff ba6c2a d0722a dc752a e97329
+   0085f3 1584ff 1288ff 2783ff 3488ff 4b8426 54812c 598224 6d852f 73891d 7a83ff 9382ff 9e85ff af81fd b685ff ca8623 d38428 de8527 ec8528
+   049935 09971f 1c9826 2c9a21 389427 329bff 5498fd 599cff 669dfa 7296ff 879a27 8a9922 999621 a79a2a bf9823 c196ff d497fe e097ff ed97ff
+   00ab21 09a925 1ba931 2ba833 3aa82b 3cadfb 59a5ff 5aa8f0 66a8fe 76abfb 83a52a 8da835 9ea929 acae29 b9a522 c6aefc cdacfb d9acff e6acff
+   01c034 0ac617 19c12e 24c01f 34c029 41bcff 5bbcff 5fbef8 6abfff 7cc2fd 80be2b 90c32a 9ebf34 abc52e b1ba1f c7c1ff d3bffe dfbfff edbeff
+   01cb21 09cc28 16d11e 1fd425 2bdc2a 39cbfe 4ed4fa 55d6fe 62d5ff 72cff0 7dd423 8fcb1e 9bc921 a5d134 acdd29 b9d4ff d0d1fd ded2ff e9d1ff
+   02e8ff 0deafd 1fe6ff 31e3ff 3cd8fe 4ae92d 53e12d 62e027 71e021 75e538 86e2ff 90ebff 9cecff ade3ef c6d8fe cce12a d2e323 dfe426 ebe328
+colour: ok
+-- halved
+halved: 00000000
+  type 1, himetric 503x344 at 96 dpi, attributes 0, kept 1; a section of 19x13, 24 bits, header 13
+  as a file: 00000000, 834 bytes
+   090023 0b0020 120121 1b023c 260075 490ec0 4d00e1 6001fb 6d00f5 820ac4 7c0047 87010c 95010d a40130 a9006a cc09bb d004e1 d804f7 de07fb
+   090c2b 11112b 191524 200f3b 2a0974 521fc4 5514ec 6211ff 6c0dfd 7d14c9 7c0f50 901821 a11820 ac113b b10573 d41bc1 d614e7 de14fe e516ff
+   002336 0e2b33 1b2d1f 1f232e 2a1c6b 4d2dbc 5127eb 5622ff 6b2dff 722bd3 732559 852a29 98252a a31d40 b11873 d32dbd d526e7 db26ff e229ff
+   002a5a 003158 0e374b 1e3756 32367f 4d42ab 5943c9 6042d6 6541d5 6c3fb6 723c7a 813b60 913564 a1306e b33285 ca3ba5 d93fc3 e041d1 e744d5
+   0f5ad7 1157d1 1a55cb 2854bd 354fa4 39427d 46425b 51444e 5b4955 684f76 7a57b1 8755d0 9852d9 aa52cd bc53a7 c0497f c54462 d1485a d84b5e
+   055efa 065af8 125cfd 2866ed 3c69bc 3b5570 535c3d 626025 5e5a1d 695e58 816bcf 8865ff 9562ff ab66f4 c06db5 b95766 cb5c3e da622d e06430
+   0a6ffd 0d6efd 1770ff 2a77ed 3e7ab8 396169 576941 626828 6f6f2f 726c60 8779d1 8a72fe 946ffd a674e3 c280b0 b96864 cf6d3c dd722a e4752e
+   1086cc 188ad1 238bd4 2f8cc5 418eaa 397576 547e6a 5c7758 687b5d 6a756f 8d8ebc 9c91d6 a78ed2 b18cbf c695a8 bb7a74 cc7b60 db7f5a e1815b
+   008d53 0a9156 189255 228e5d 2d8a75 54a7ab 559fba 62a2c8 6da1c9 7fa4b4 798e6d 8b9056 9c9056 a58d61 aa8678 d3a3af da9dbf e59dcd eca0cf
+   03a828 0eab28 1eac24 26a637 2ea16a 4eb8b6 4bb1e1 57b3fc 62acf5 77b1c7 7da658 94ab29 a5ab27 afa840 ae9f76 cfb5c2 d5ace6 dfabfd e5aeff
+   04bd31 0cbf2f 19c02b 22bb3d 2ab66d 43c7b2 46c0e7 53c0ff 6ac5ff 7bc4d5 7eb861 8db928 9ab81a a5b936 acb878 c8c9c1 d2c0e8 dcbfff e4c1ff
+   00c157 01c45b 13c964 22cd71 30d086 47dbab 53dbcd 63dde0 6ed6d9 7bd3bd 85cd84 90cb61 9aca50 a6cd60 afd089 c2d7ae d7dac9 e3dad5 ebdcd9
+   19e9d3 1ee8dc 24e4e9 2de2db 35dfae 3ad883 49d767 54d557 67d95d 79da7b 8fdfbc 9fe3d8 aae5cf b0e7bf b7e9aa bbe18a c7d76a d6da61 dddd65
+halved: ok
+-- progressive
+progressive: 00000000
+  type 1, himetric 503x344 at 96 dpi, attributes 0, kept 1; a section of 19x13, 24 bits, header 13
+  as a file: 00000000, 834 bytes
+   090023 0b0020 120121 1b023c 260075 490ec0 4d00e1 6001fb 6d00f5 820ac4 7c0047 87010c 95010d a40130 a9006a cc09bb d004e1 d804f7 de07fb
+   090c2b 11112b 191524 200f3b 2a0974 521fc4 5514ec 6211ff 6c0dfd 7d14c9 7c0f50 901821 a11820 ac113b b10573 d41bc1 d614e7 de14fe e516ff
+   002336 0e2b33 1b2d1f 1f232e 2a1c6b 4d2dbc 5127eb 5622ff 6b2dff 722bd3 732559 852a29 98252a a31d40 b11873 d32dbd d526e7 db26ff e229ff
+   002a5a 003158 0e374b 1e3756 32367f 4d42ab 5943c9 6042d6 6541d5 6c3fb6 723c7a 813b60 913564 a1306e b33285 ca3ba5 d93fc3 e041d1 e744d5
+   0f5ad7 1157d1 1a55cb 2854bd 354fa4 39427d 46425b 51444e 5b4955 684f76 7a57b1 8755d0 9852d9 aa52cd bc53a7 c0497f c54462 d1485a d84b5e
+   055efa 065af8 125cfd 2866ed 3c69bc 3b5570 535c3d 626025 5e5a1d 695e58 816bcf 8865ff 9562ff ab66f4 c06db5 b95766 cb5c3e da622d e06430
+   0a6ffd 0d6efd 1770ff 2a77ed 3e7ab8 396169 576941 626828 6f6f2f 726c60 8779d1 8a72fe 946ffd a674e3 c280b0 b96864 cf6d3c dd722a e4752e
+   1086cc 188ad1 238bd4 2f8cc5 418eaa 397576 547e6a 5c7758 687b5d 6a756f 8d8ebc 9c91d6 a78ed2 b18cbf c695a8 bb7a74 cc7b60 db7f5a e1815b
+   008d53 0a9156 189255 228e5d 2d8a75 54a7ab 559fba 62a2c8 6da1c9 7fa4b4 798e6d 8b9056 9c9056 a58d61 aa8678 d3a3af da9dbf e59dcd eca0cf
+   03a828 0eab28 1eac24 26a637 2ea16a 4eb8b6 4bb1e1 57b3fc 62acf5 77b1c7 7da658 94ab29 a5ab27 afa840 ae9f76 cfb5c2 d5ace6 dfabfd e5aeff
+   04bd31 0cbf2f 19c02b 22bb3d 2ab66d 43c7b2 46c0e7 53c0ff 6ac5ff 7bc4d5 7eb861 8db928 9ab81a a5b936 acb878 c8c9c1 d2c0e8 dcbfff e4c1ff
+   00c157 01c45b 13c964 22cd71 30d086 47dbab 53dbcd 63dde0 6ed6d9 7bd3bd 85cd84 90cb61 9aca50 a6cd60 afd089 c2d7ae d7dac9 e3dad5 ebdcd9
+   19e9d3 1ee8dc 24e4e9 2de2db 35dfae 3ad883 49d767 54d557 67d95d 79da7b 8fdfbc 9fe3d8 aae5cf b0e7bf b7e9aa bbe18a c7d76a d6da61 dddd65
+progressive: ok
+-- grey
+grey: 00000000
+  type 1, himetric 503x344 at 96 dpi, attributes 0, kept 1; a section of 19x13, 24 bits, header 13
+  as a file: 00000000, 834 bytes
+   080808 050505 0c0c0c 111111 121212 2e2e2e 353535 3a3a3a 3b3b3b 3f3f3f 303030 303030 323232 373737 3b3b3b 555555 5b5b5b 5f5f5f 636363
+   101010 121212 191919 1d1d1d 202020 3c3c3c 404040 3f3f3f 474747 4d4d4d 353535 393939 3c3c3c 444444 444444 686868 666666 6a6a6a 6d6d6d
+   1d1d1d 1f1f1f 222222 242424 2a2a2a 464646 4e4e4e 4c4c4c 515151 595959 414141 484848 4b4b4b 505050 4a4a4a 6e6e6e 727272 777777 7a7a7a
+   252525 292929 2e2e2e 333333 3c3c3c 4f4f4f 595959 5c5c5c 5e5e5e 5f5f5f 505050 515151 535353 5c5c5c 616161 787878 7c7c7c 808080 848484
+   4c4c4c 4e4e4e 525252 555555 535353 484848 464646 494949 505050 565656 6e6e6e 767676 797979 787878 7c7c7c 6c6c6c 707070 747474 787878
+   545454 585858 5d5d5d 646464 646464 515151 525252 595959 5d5d5d 5c5c5c 7e7e7e 7e7e7e 828282 848484 939393 767676 797979 7e7e7e 818181
+   616161 656565 676767 6a6a6a 6e6e6e 5a5a5a 5f5f5f 666666 686868 686868 898989 8d8d8d 909090 909090 9a9a9a 7c7c7c 868686 8b8b8b 8e8e8e
+   696969 727272 737373 777777 7d7d7d 686868 6a6a6a 6b6b6b 747474 767676 8f8f8f 969696 9b9b9b 9d9d9d a2a2a2 8f8f8f 919191 959595 999999
+   616161 5f5f5f 666666 6b6b6b 6c6c6c 888888 8f8f8f 949494 979797 999999 878787 878787 8a8a8a 919191 969696 b0b0b0 b5b5b5 b9b9b9 bdbdbd
+   686868 6a6a6a 717171 757575 797979 949494 999999 999999 9e9e9e a4a4a4 8d8d8d 939393 979797 9e9e9e 9c9c9c bebebe bfbfbf c3c3c3 c7c7c7
+   777777 7a7a7a 7e7e7e 7f7f7f 858585 a0a0a0 a8a8a8 a8a8a8 adadad b4b4b4 9b9b9b a2a2a2 a5a5a5 acacac a6a6a6 cacaca cccccc d0d0d0 d4d4d4
+   7b7b7b 7f7f7f 858585 8a8a8a 939393 a5a5a5 b0b0b0 b4b4b4 b8b8b8 b7b7b7 a6a6a6 a5a5a5 a8a8a8 b2b2b2 bababa d1d1d1 d6d6d6 dbdbdb dedede
+   a7a7a7 aaaaaa aeaeae b1b1b1 aeaeae a4a4a4 a2a2a2 a5a5a5 a9a9a9 b0b0b0 cbcbcb d3d3d3 d7d7d7 d4d4d4 d7d7d7 c6c6c6 c8c8c8 cdcdcd d0d0d0
+grey: ok
+-- cmyk
+cmyk: 80004005
+cmyk: ok
+-- ycck
+ycck: 80004005
+ycck: ok
+-- png
+png: 800a01e1
+png: ok
+-- cut
+cut: 00000000
+  type 1, himetric 503x344 at 96 dpi, attributes 0, kept 1; a section of 19x13, 24 bits, header 13
+  as a file: 00000000, 834 bytes
+   070033 010221 200027 270223 340025 3800ff 4b03fb 5a02ff 6600f7 7300ff 8b0329 8b0424 9a0022 a40229 b90020 ba00ff ce00ff da01fe e801ff
+   031323 041622 210e3b 2a1234 381227 4214fb 5212ff 5a0ff2 6713ff 7716fc 840f2a 8c1034 9b1027 aa1528 bb0e22 ca19ff d211fe dd13fd ea12fd
+   01282f 042d1f 1a2527 212622 312728 4323ff 5624ff 5d23f4 6326ff 762afc 7f262a 8e2a28 9f2532 ab292b b21e1c c923ff d126ff df28ff ec26ff
+   063427 0d3827 1a382e 223e28 2e4729 3e34ff 4f3ff7 563eff 5f3dff 7338f2 813f27 943725 a23427 ab3b39 b0432c be3aff cc39ff d83aff e63aff
+   0052ff 094eff 194efc 2c48ff 3a3ffd 45511f 504531 5b4722 724820 754c36 8247ff 8b4fff 9551ff a849eb c140fc c64b29 d54b26 e14b26 ee4c26
+   015ef7 105aff 1860ff 2d60ff 365efe 406225 4a6216 556236 6e5f26 705b2c 8660ff 905bff 9861f3 a75bf9 bd67ff bb612c cf5d27 db6027 e75e27
+   0073ff 1270ff 1178f1 2473f6 2f72ff 417028 4d7326 587638 6c7326 6f702c 7f77ff 9376f6 9b75fe a86ffe b578ff ba6c2a d0722a dc752a e97329
+   0085f3 1584ff 1288ff 2783ff 3488ff 4b8426 54812c 598224 6d852f 73891d 7a83ff 9382ff 9e85ff af81fd b685ff ca8623 d38428 de8527 ec8528
+   3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b
+   3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b
+   3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b
+   3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b
+   3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b
+cut: ok
+-- spoilt
+spoilt: 00000000
+  type 1, himetric 503x344 at 96 dpi, attributes 0, kept 1; a section of 19x13, 24 bits, header 13
+  as a file: 00000000, 834 bytes
+   070033 010221 200027 270223 340025 3800ff 4b03fb 5a02ff 6600f7 7300ff 8b0329 8b0424 9a0022 a40229 b90020 ba00ff ce00ff da01fe e801ff
+   031323 041622 210e3b 2a1234 381227 4214fb 5212ff 5a0ff2 6713ff 7716fc 840f2a 8c1034 9b1027 aa1528 bb0e22 ca19ff d211fe dd13fd ea12fd
+   01282f 042d1f 1a2527 212622 312728 4323ff 5624ff 5d23f4 6326ff 762afc 7f262a 8e2a28 9f2532 ab292b b21e1c c923ff d126ff df28ff ec26ff
+   063427 0d3827 1a382e 223e28 2e4729 3e34ff 4f3ff7 563eff 5f3dff 7338f2 813f27 943725 a23427 ab3b39 b0432c be3aff cc39ff d83aff e63aff
+   0052ff 094eff 194efc 2c48ff 3a3ffd 45511f 504531 5b4722 724820 754c36 8247ff 8b4fff 9551ff a849eb c140fc c64b29 d54b26 e14b26 ee4c26
+   015ef7 105aff 1860ff 2d60ff 365efe 406225 4a6216 556236 6e5f26 705b2c 8660ff 905bff 9861f3 a75bf9 bd67ff bb612c cf5d27 db6027 e75e27
+   0073ff 1270ff 1178f1 2473f6 2f72ff 417028 4d7326 587638 6c7326 6f702c 7f77ff 9376f6 9b75fe a86ffe b578ff ba6c2a d0722a dc752a e97329
+   0085f3 1584ff 1288ff 2783ff 3488ff 4b8426 54812c 598224 6d852f 73891d 7a83ff 9382ff 9e85ff af81fd b685ff ca8623 d38428 de8527 ec8528
+   ff181c ff3f3f ff655d ff4f00 ff7d00 ff4a2c ff7d15 ff4a00 c773d5 d26ce9 e96f02 eb6f00 fc6c00 ff6f05 ff6d00 ff6ce3 ff6dd8 ff6ddc ff6ddf
+   00d300 4cffa5 007600 37ff45 00fe00 00bf3e 22ff82 00ff53 c87dd8 d681d6 e47b05 ee7e10 ff7f04 ff8404 ff7a00 ff83d7 ff81d6 ff82da ff81dc
+   00ff3d 00ff2a 00f16c 00ff00 17ff00 00ff2a 00fd2f 00ff3c cc94dd dd98d7 e39306 f19904 ff940e ff9a09 ff9000 ff97dc ff94d8 ff94db ff94dd
+   ff855f 990000 ffbbc6 d70d00 ff6b00 ffa1cf e2001f ff7399 c3abdd d3a5ca dfa900 efa100 fc9f00 ffa70f ffb303 ffa9da ffa7d8 ffa8dd ffa6de
+   ff3ed1 ff38e0 ff3dad ff4f5a ff2195 ffa9ff f21451 ff86d9 d2b600 d6bb12 e7b8e2 f2c0e5 fec1e0 ffb8c9 ffaed9 ffb705 ffb900 ffba01 ffb902
+spoilt: ok
+-- headless
+headless: 8000ffff
+headless: ok
+-- noend
+noend: 00000000
+  type 1, himetric 503x344 at 96 dpi, attributes 0, kept 1; a section of 19x13, 24 bits, header 13
+  as a file: 00000000, 834 bytes
+   070033 010221 200027 270223 340025 3800ff 4b03fb 5a02ff 6600f7 7300ff 8b0329 8b0424 9a0022 a40229 b90020 ba00ff ce00ff da01fe e801ff
+   031323 041622 210e3b 2a1234 381227 4214fb 5212ff 5a0ff2 6713ff 7716fc 840f2a 8c1034 9b1027 aa1528 bb0e22 ca19ff d211fe dd13fd ea12fd
+   01282f 042d1f 1a2527 212622 312728 4323ff 5624ff 5d23f4 6326ff 762afc 7f262a 8e2a28 9f2532 ab292b b21e1c c923ff d126ff df28ff ec26ff
+   063427 0d3827 1a382e 223e28 2e4729 3e34ff 4f3ff7 563eff 5f3dff 7338f2 813f27 943725 a23427 ab3b39 b0432c be3aff cc39ff d83aff e63aff
+   0052ff 094eff 194efc 2c48ff 3a3ffd 45511f 504531 5b4722 724820 754c36 8247ff 8b4fff 9551ff a849eb c140fc c64b29 d54b26 e14b26 ee4c26
+   015ef7 105aff 1860ff 2d60ff 365efe 406225 4a6216 556236 6e5f26 705b2c 8660ff 905bff 9861f3 a75bf9 bd67ff bb612c cf5d27 db6027 e75e27
+   0073ff 1270ff 1178f1 2473f6 2f72ff 417028 4d7326 587638 6c7326 6f702c 7f77ff 9376f6 9b75fe a86ffe b578ff ba6c2a d0722a dc752a e97329
+   0085f3 1584ff 1288ff 2783ff 3488ff 4b8426 54812c 598224 6d852f 73891d 7a83ff 9382ff 9e85ff af81fd b685ff ca8623 d38428 de8527 ec8528
+   3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b
+   3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b
+   3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b
+   3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b
+   3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b 3a433b
+noend: ok
+-- prop-record
+a record copy: another
+  answers: 00000000 size copy(3 over 0) info+
+  after the clear: type 0000, value NULL
+  answers: 00000000 clear(3) info-
+  records 1, references 1
+prop-record: ok
+-- prop-blob
+a BSTR_BLOB copy: 00000000, a copy
+  clear: 00000000, type 0000, the block is freed
+prop-blob: ok
+-- prop-blobs
+BSTR_BLOBs copy: 00000000, a copy
+  clear: 00000000, type 0000, the vector is freed, the bytes are freed
+prop-blobs: ok
+-- prop-variant
+a VARIANT copy: not written
+  answers: 80030057 nothing
+  after the clear: type 0000, value NULL
+  answers: 00000000 nothing
+  the block stands
+a pointer to an object as VT_VARIANT: 00000000
+prop-variant: ok
+-- prop-ids-array
+an id copy: not written
+  answers: 80020008 nothing
+prop-ids-array: FAIL
+-- prop-ids-byref
+an id copy: not written
+  answers: 80020008 nothing
+  after the clear: type 0000, value NULL
+  answers: 00000000 nothing
+  the id is freed
+prop-ids-byref: ok
+-- prop-ids-both
+an id copy: not written
+  answers: 80020008 nothing
+prop-ids-both: FAIL
+-- prop-ids-ffff
+an id copy: not written
+  answers: 80020008 nothing
+  after the clear: type 0000, value NULL
+  answers: 00000000 nothing
+  the id stands
+prop-ids-ffff: ok
+failures: 4
