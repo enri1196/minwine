@@ -13,6 +13,7 @@
 //   signal    SIG_GET and the values that are no function; whose handler it is
 //   thread    ucrtbase's threads hold the DLL that their function is in
 //   string    _strset_s and _strlwr_s of a string without an end
+//   collate   strcoll and its family in a UTF-8 locale
 //   character wctomb_s and wcrtomb_s without a buffer, a size or a character
 //   putenv    texts that set nothing
 //   cwait     handles that are no child
@@ -259,6 +260,25 @@ static void strings(void) {
     check("string: _strlwr_s only empties it", c[0] == 0 && c[1] == 'B' && c[2] == 'C' && c[3] == 'D');
 }
 
+// --------------------------------------------------------------- collate
+
+static void collations(void) {
+    char *(__cdecl * setlocale_)(int, const char *) = get("setlocale");
+    int(__cdecl * coll)(const char *, const char *) = get("strcoll");
+    int(__cdecl * icoll)(const char *, const char *) = get("_stricoll");
+    int(__cdecl * ncoll)(const char *, const char *, size_t) = get("_strncoll");
+    // msvcrt has no such locale.
+    if (legacy)
+        return;
+    check("collate: a UTF-8 locale", setlocale_(0, ".UTF8") != 0);
+    check("collate: strcoll of plain letters", coll("a", "B") < 0 && coll("a", "a") == 0 && coll("b", "a") > 0);
+    // U+00E9 and U+00E8, U+00C9.
+    check("collate: strcoll of accents", coll("\xC3\xA9", "f") < 0 && coll("\xC3\xA9", "e") > 0);
+    check("collate: _stricoll", icoll("\xC3\xA9", "\xC3\x89") == 0 && icoll("A", "b") < 0);
+    check("collate: _strncoll", ncoll("ab", "aC", 1) == 0 && ncoll("ab", "aC", 2) < 0);
+    setlocale_(0, "C");
+}
+
 // --------------------------------------------------------------- character
 
 static void characters(void) {
@@ -343,6 +363,7 @@ static void with(const char *name, HANDLE runtime) {
     thread_holds("thread: _beginthreadex as to the DLL", "thread: which goes with the thread", 1);
     thread_holds("thread: _beginthread as to the DLL", "thread: which goes with this one too", 0);
     strings();
+    collations();
     characters();
     putenvs();
     cwaits();
