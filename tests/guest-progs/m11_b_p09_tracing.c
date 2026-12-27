@@ -116,13 +116,14 @@ static void providers(void) {
     wnode.BufferSize = sizeof wnode;
     wnode.HistoricalContext = 0x1234;
     check("logger", GetTraceLoggerHandle(&wnode) == 0x1234);
-    SetLastError(0);
-    check("enable-flags", GetTraceEnableFlags(0) == 0 && GetLastError() != 0);
-    SetLastError(0);
-    check("enable-level", GetTraceEnableLevel(0) == 0 && GetLastError() != 0);
+    // The flags and the level are read out of the handle, whatever session it
+    // names (native run 51923981536, m11_b_p04_etw_checks, D1330).
+    check("enable-flags", GetTraceEnableFlags(0) == 0 && GetTraceEnableFlags(0x500040000ull) == 5);
+    check("enable-level", GetTraceEnableLevel(0) == 0 && GetTraceEnableLevel(0x500040000ull) == 4);
 
     check("unregister", returned(UnregisterTraceGuids(a), 0) && returned(UnregisterTraceGuids(w), 0));
-    check("unregister.twice", returned(UnregisterTraceGuids(w), 87) && returned(UnregisterTraceGuids(0), 87));
+    check("unregister.twice", returned(UnregisterTraceGuids(w), ERROR_INVALID_HANDLE) &&
+                                  returned(UnregisterTraceGuids(0), ERROR_INVALID_HANDLE));
 }
 
 static void events(void) {
