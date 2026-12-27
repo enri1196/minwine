@@ -1,12 +1,13 @@
 //! The program's image file, read through a mapping (D1440).
 //!
-//! A read would move the file pointer, which belongs to the program: its other
-//! threads may be reading with it, and so may a second call here.
+//! Windows leaves the handle's file pointer where it was (native run B1), but moves
+//! it meanwhile: two threads on one handle get wrong answers there. A mapping never
+//! moves it, and answers the same otherwise, with a handle for overlapped I/O too.
 
 use core::cell::{OnceCell, RefCell};
 
 use guest_common::handle::{FileHandle, Handle};
-use guest_common::ptr::{GuestPtr, last_error, read_bytes_into, set_last_error};
+use guest_common::ptr::{GuestPtr, read_bytes_into};
 use pe_core::certificates as certs;
 
 use crate::imports as k;
@@ -23,19 +24,11 @@ const VIEW: u64 = 1 << 20;
 struct Section(Handle);
 
 impl Section {
-    /// `file`'s contents. `None` if it cannot be read: a handle for overlapped
-    /// I/O is one that `ReadFile` refuses without an `OVERLAPPED`, and Windows
-    /// reads with it (D884).
+    /// `file`'s contents. `None` if it cannot be read.
     fn of(file: FileHandle) -> Option<Section> {
-        let mut got = 0u32;
-        if k::ReadFile(file, GuestPtr::null(), 0, GuestPtr::of(&mut got), 0) == 0 {
-            return None;
-        }
-        // A mapping sets the last error, to 0 when it succeeds; the function
-        // that this reads for does not (inferred).
-        let before = last_error();
+        // It sets the last error to 0 when it succeeds, as Windows' functions do
+        // here (observed).
         let h = k::CreateFileMappingW(file, 0, PAGE_READONLY, 0, 0, GuestPtr::null());
-        set_last_error(before);
         (!h.is_null()).then(|| Section(h))
     }
 }
@@ -85,10 +78,11 @@ pub struct Image {
 }
 
 impl Image {
-    /// `None` when `file` is no file (a closed or a bad handle).
+    /// `None` when `file` is no file (a closed or a bad handle), or an empty one
+    /// (observed).
     pub fn open(file: FileHandle) -> Option<Image> {
         let mut size = 0u64;
-        (k::GetFileSizeEx(file, GuestPtr::of(&mut size)) != 0).then(|| Image {
+        (k::GetFileSizeEx(file, GuestPtr::of(&mut size)) != 0 && size != 0).then(|| Image {
             file,
             size,
             section: OnceCell::new(),
@@ -151,7 +145,7 @@ impl certs::File for Image {
 
 /// Copy `len` bytes to the program's memory; false if it cannot be written. A
 /// plain write would fault, and leave this call with the file still mapped.
-fn copy(from: GuestPtr<u8>, to: GuestPtr<u8>, len: usize) -> bool {
+pub fn copy(from: GuestPtr<u8>, to: GuestPtr<u8>, len: usize) -> bool {
     k::ReadProcessMemory(CURRENT_PROCESS, from, to, len as u64, GuestPtr::null()) != 0
 }
 

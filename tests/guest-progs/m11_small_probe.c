@@ -645,7 +645,7 @@ static void userenv(void) {
 
 static void wtsapi32(void) {
     dll = "wtsapi32";
-    HWND w = CreateWindowExW(0, L"STATIC", L"", 0, 0, 0, 0, 0, NULL, NULL, NULL, NULL);
+    HWND w = CreateWindowExW(0, L"STATIC", L"", 0, 0, 0, 0, 0, HWND_MESSAGE, NULL, NULL, NULL);
     CALL("unregister what never registered", WTSUnRegisterSessionNotification(w));
     CALL("register, flags 2", WTSRegisterSessionNotification(w, 2));
     CALL("register, flags -1", WTSRegisterSessionNotification(w, 0xffffffff));
@@ -656,7 +656,7 @@ static void wtsapi32(void) {
     CALL("unregister again", WTSUnRegisterSessionNotification(w));
     CALL("unregister a third time", WTSUnRegisterSessionNotification(w));
     CALL("unregister a fourth time", WTSUnRegisterSessionNotification(w));
-    HWND w2 = CreateWindowExW(0, L"STATIC", L"", 0, 0, 0, 0, 0, NULL, NULL, NULL, NULL);
+    HWND w2 = CreateWindowExW(0, L"STATIC", L"", 0, 0, 0, 0, 0, HWND_MESSAGE, NULL, NULL, NULL);
     CALL("another window: unregister", WTSUnRegisterSessionNotification(w2));
     CALL("another window: register", WTSRegisterSessionNotification(w2, 0));
     CALL("another window: unregister then", WTSUnRegisterSessionNotification(w2));
@@ -678,8 +678,8 @@ static void mpr(void) {
     dll = "mpr";
     static const WCHAR *const names[] = {L"C:", L"c:", L"Q:", L"C", L"C:\\", L"C:x", L"CC:", L"1:", L"LPT1", L"LPT1:", L"lpt9",
                                          L"COM1", L"NUL", L"PRN", L"", L":", L"x", L"\\\\server\\share",
-                                         L"LPT0", L"LPT10", L"LPT1x", L"LPT1:x", L"LPT", L"COM9:", L"COM10"};
-    for (int i = 0; i < 25; i++) {
+                                         L"LPT0", L"LPT10", L"LPT1x", L"LPT1:x", L"LPT", L"COM9:", L"COM10", L"LPTx", L"LPT:", L"COMx", L"COM0"};
+    for (int i = 0; i < 29; i++) {
         WCHAR remote[64] = {7};
         DWORD n = 64;
         DWORD r = WNetGetConnectionW(names[i], remote, &n);
@@ -714,8 +714,8 @@ static void mpr(void) {
     CALL("universal name, no size", WNetGetUniversalNameW(L"C:\\x", 1, b, NULL));
     CALL("universal name, no buffer", WNetGetUniversalNameW(L"C:\\x", 1, NULL, &n));
 
-    static const DWORD scopes[] = {RESOURCE_CONNECTED, RESOURCE_REMEMBERED, 77, 0, RESOURCE_RECENT, 6};
-    for (int i = 0; i < 6; i++) {
+    static const DWORD scopes[] = {RESOURCE_CONNECTED, RESOURCE_REMEMBERED, 77, 0, RESOURCE_RECENT, 6, 7};
+    for (int i = 0; i < 7; i++) {
         HANDLE h = nowhere;
         char what[64];
         sprintf(what, "enumeration of scope %lu", scopes[i]);

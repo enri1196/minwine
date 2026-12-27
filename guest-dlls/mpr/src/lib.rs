@@ -4,7 +4,7 @@
 //! that: no drive is connected, and there is no network to be listed.
 //!
 //! The error is the return value, and the last error too. Which argument is
-//! judged first is Windows' (native run L1, D1442).
+//! judged first is Windows' (native runs L1 and B1, D1442).
 
 #![no_std]
 #![allow(non_snake_case)]
@@ -60,7 +60,7 @@ enum Local {
     Drive,
     /// A path that starts with `X:`.
     OnDrive,
-    /// `LPT1` to `LPT9` and `COM1` to `COM9`, with or without a colon.
+    /// `LPT` or `COM`, a digit, and anything (observed: `LPT10`, `LPT1:x`).
     Port,
     Other,
 }
@@ -70,9 +70,8 @@ impl Local {
         if name.is_null() {
             return Err(WnetError::InvalidAddress);
         }
-        // Up to its NUL, and no unit behind it: 0 for one that is not ASCII, but
-        // 1 stands for that.
-        let mut units = [0u8; 6];
+        // Up to its NUL, and no unit behind it. 1 stands for what is not ASCII.
+        let mut units = [0u8; 4];
         for (i, unit) in units.iter_mut().enumerate() {
             *unit = match name.add(i).read() {
                 0 => break,
@@ -82,8 +81,7 @@ impl Local {
         Ok(match units {
             [b'A'..=b'Z', b':', 0, ..] => Local::Drive,
             [b'A'..=b'Z', b':', ..] => Local::OnDrive,
-            [b'L', b'P', b'T', b'1'..=b'9', 0, _] | [b'L', b'P', b'T', b'1'..=b'9', b':', 0] => Local::Port,
-            [b'C', b'O', b'M', b'1'..=b'9', 0, _] | [b'C', b'O', b'M', b'1'..=b'9', b':', 0] => Local::Port,
+            [b'L', b'P', b'T', b'0'..=b'9'] | [b'C', b'O', b'M', b'0'..=b'9'] => Local::Port,
             _ => Local::Other,
         })
     }
@@ -137,8 +135,9 @@ pub struct Scope(u32);
 impl Scope {
     const CONNECTED: Scope = Scope(1);
     const REMEMBERED: Scope = Scope(3);
-    /// `RESOURCE_CONTEXT`.
-    const LAST: Scope = Scope(5);
+    const RECENT: Scope = Scope(4);
+    /// `RESOURCE_SHAREABLE`.
+    const LAST: Scope = Scope(6);
 }
 
 /// The open enumerations. None lists anything. The most of them is a limit of
@@ -147,10 +146,10 @@ static ENUMERATIONS: HandleTable<HeapBlock, 256, HEnum> = HandleTable::new();
 
 /// `DWORD WNetOpenEnumW(DWORD dwScope, DWORD dwType, DWORD dwUsage,
 /// LPNETRESOURCEW lpNetResource, LPHANDLE lphEnum)`: an enumeration of the
-/// connections that there are, or that are remembered. To look at the network
-/// itself is `ERROR_NO_NETWORK`, "the network is unavailable" (Learn), and a NULL
-/// handle; a scope that is none `ERROR_INVALID_PARAMETER`. Nothing reads the
-/// resource.
+/// connections that there are, that are remembered or that are recent. To look at
+/// the network itself is `ERROR_NO_NETWORK`, "the network is unavailable" (Learn),
+/// and a NULL handle; a scope that is none `ERROR_INVALID_PARAMETER`, and no place
+/// for the handle `ERROR_INVALID_ADDRESS`. Nothing reads the resource.
 #[unsafe(no_mangle)]
 pub extern "system" fn WNetOpenEnumW(
     scope: Scope,
@@ -162,27 +161,36 @@ pub extern "system" fn WNetOpenEnumW(
     if scope.0 > Scope::LAST.0 || scope.0 == 0 {
         return answer(Err(WnetError::InvalidParameter));
     }
+    if handle.is_null() {
+        return answer(Err(WnetError::InvalidAddress));
+    }
     // It faults here, before there is a handle that nobody would close.
     handle.probe_write();
-    if !matches!(scope, Scope::CONNECTED | Scope::REMEMBERED) {
+    if !matches!(scope, Scope::CONNECTED | Scope::REMEMBERED | Scope::RECENT) {
         handle.write(HEnum::NULL);
-        return answer(Err(WnetError::NoNetwork));
+        // The error for shareable resources is Windows' own (observed).
+        let error = if scope == Scope::LAST { WnetError::NotEnoughMemory } else { WnetError::NoNetwork };
+        return answer(Err(error));
     }
     let made = HeapBlock::new_zeroed(8).and_then(|block| ENUMERATIONS.insert(block).ok());
     answer(made.map(|h| handle.write(h)).ok_or(WnetError::NotEnoughMemory))
 }
 
 /// `DWORD WNetEnumResourceW(HANDLE hEnum, LPDWORD lpcCount, LPVOID lpBuffer,
-/// LPDWORD lpBufferSize)`: there are no entries, `ERROR_NO_MORE_ITEMS`. A handle
-/// that is none is `ERROR_INVALID_HANDLE`, where Windows faults on NULL.
+/// LPDWORD lpBufferSize)`: there are no entries, `ERROR_NO_MORE_ITEMS`. No count
+/// is `ERROR_INVALID_ADDRESS`, and a handle that is none `ERROR_INVALID_HANDLE`.
 #[unsafe(no_mangle)]
 pub extern "system" fn WNetEnumResourceW(
     h: HEnum,
-    _count: GuestPtr<u32>,
+    count: GuestPtr<u32>,
     _buffer: GuestPtr<u8>,
     _size: GuestPtr<u32>,
 ) -> WnetError {
-    answer(Err(if ENUMERATIONS.contains(h) { WnetError::NoMoreItems } else { WnetError::InvalidHandle }))
+    answer(Err(match count.is_null() {
+        true => WnetError::InvalidAddress,
+        false if ENUMERATIONS.contains(h) => WnetError::NoMoreItems,
+        false => WnetError::InvalidHandle,
+    }))
 }
 
 /// `DWORD WNetCloseEnum(HANDLE hEnum)`: a handle that is none, or not any more, is

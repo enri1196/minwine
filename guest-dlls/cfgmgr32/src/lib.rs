@@ -111,15 +111,19 @@ const CR_TO_WIN32: [(ConfigRet, u32); 19] = [
 const ERROR_SERVICE_NOT_ACTIVE: u32 = 1062;
 
 const BACKSLASH: u16 = b'\\' as u16;
+const SPACE: u16 = b' ' as u16;
+const COMMA: u16 = b',' as u16;
 
 /// Whether the NUL-terminated `text` is `enumerator\device\instance`, as a
-/// device instance ID is (Learn). That its parts are not empty is inferred.
+/// device instance ID is (Learn), without a space or a comma (observed, native
+/// run B1). That its parts are not empty is inferred.
 fn is_device_id(text: GuestPtr<u16>) -> bool {
     let (mut parts, mut len) = (0, 0);
     for i in 0.. {
         match text.add(i).read() {
             BACKSLASH | 0 if len == 0 => return false,
             0 => break,
+            SPACE | COMMA => return false,
             BACKSLASH => (parts, len) = (parts + 1, 0),
             _ => len += 1,
         }
@@ -218,11 +222,7 @@ pub extern "system" fn CM_Locate_DevNodeW(out: GuestPtr<DevInst>, id: GuestPtr<u
 /// `CONFIGRET CM_Get_Device_ID_List_SizeW(PULONG pulLen, PCWSTR pszFilter,
 /// ULONG ulFlags)`: 1, the empty list's NUL; 0 when there is no list.
 #[unsafe(no_mangle)]
-pub extern "system" fn CM_Get_Device_ID_List_SizeW(
-    len: GuestPtr<u32>,
-    filter: GuestPtr<u16>,
-    of: ListOf,
-) -> ConfigRet {
+pub extern "system" fn CM_Get_Device_ID_List_SizeW(len: GuestPtr<u32>, filter: GuestPtr<u16>, of: ListOf) -> ConfigRet {
     if len.is_null() {
         return ConfigRet::INVALID_POINTER;
     }

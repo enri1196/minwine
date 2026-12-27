@@ -7,10 +7,6 @@
 
 guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
     fn GetFileSizeEx(file: (crate::handle::FileHandle), size: (crate::ptr::GuestPtr<u64>)) -> u32;
-    fn ReadFile(
-        file: (crate::handle::FileHandle), buffer: (crate::ptr::GuestPtr<u8>), len: u32,
-        read: (crate::ptr::GuestPtr<u32>), overlapped: Ptr,
-    ) -> u32;
     fn CreateFileMappingW(
         file: (crate::handle::FileHandle), sa: Ptr, protect: u32, size_high: u32, size_low: u32,
         name: (crate::ptr::GuestPtr<u16>),

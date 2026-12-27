@@ -4,7 +4,7 @@
 //
 // M11, D1440 and D1442: the small system DLLs at their edges, in both widths (the
 // 32-bit program, m11_wow64_small_edges.c, includes this file). What it expects is
-// what Windows answered in native run L1 of docs/m11-evidence/typed, or Learn.
+// what Windows answered in native runs L1 and B1 of docs/m11-evidence/typed, or Learn.
 //
 //   check S-fault     AvSetMmThreadCharacteristics with a TaskIndex that cannot
 //                     be written faults, and the calls after it still answer
@@ -12,13 +12,12 @@
 //   check S-owner     another thread ends an association, also after its thread
 //                     has ended; a thread has one at most
 //   check S-ended     300 threads end without ending theirs: there is room still
-//   check S-index     a TaskIndex is good while an association has it, and
+//   check S-index     a TaskIndex is good for its task while a thread has it, and
 //                     ERROR_INVALID_TASK_INDEX otherwise
-//   check S-shared    four threads read a file's certificates through one handle
-//                     while the program reads the file through it
-//   check S-pointer   the handle's file pointer stays where it was, also when an
-//                     Indices that cannot be written faults, and faults leave
-//                     no handle open
+//   check S-pointer   the handle's file pointer is where it was, also after a call
+//                     whose outputs cannot be written: ERROR_INVALID_PARAMETER in
+//                     64 bits, and a fault in 32
+//   check S-overlapped  a handle for overlapped I/O is read too
 //   check S-handle    what imagehlp cannot read is refused
 //   check S-icmp      IcmpSendEcho and IcmpCloseHandle with a handle that is none
 //                     are refused (Learn) and leave an event alone, where Windows
@@ -137,19 +136,22 @@ static DWORD WINAPI ends_it(void *h) {
 }
 
 static HANDLE left;
+static DWORD left_index;
 
 static DWORD WINAPI leaves_it(void *p) {
     (void)p;
-    DWORD index = 0;
-    left = AvSetMmThreadCharacteristicsW(L"Audio", &index);
+    left_index = 0;
+    left = AvSetMmThreadCharacteristicsW(L"Games", &left_index);
     return left ? 1 : 2;
 }
+
+static const char *task = "games";
 
 // Joins the association whose index is `*p`: its error.
 static DWORD WINAPI joins(void *p) {
     DWORD index = *(DWORD *)p;
     SetLastError(0);
-    HANDLE h = AvSetMmThreadCharacteristicsA("games", &index);
+    HANDLE h = AvSetMmThreadCharacteristicsA(task, &index);
     if (!h)
         return GetLastError();
     AvRevertMmThreadCharacteristics(h);
@@ -171,10 +173,14 @@ static void tasks(void) {
     DWORD other = 0;
     check(!AvSetMmThreadCharacteristicsW(L"Games", &other) && GetLastError() == ERROR_THREAD_ALREADY_IN_TASK, "S-owner one at most");
     check(in_thread(joins, &index) == 0, "S-index one in use");
+    task = "Audio";
+    check(in_thread(joins, &index) == ERROR_INVALID_TASK_INDEX, "S-index of another task");
+    task = "games";
     check(in_thread(ends_it, h) == 1, "S-owner another thread");
     check(!AvRevertMmThreadCharacteristics(h) && GetLastError() == ERROR_INVALID_HANDLE, "S-owner once");
     check(in_thread(joins, &index) == ERROR_INVALID_TASK_INDEX, "S-index one no longer in use");
     in_thread(leaves_it, NULL);
+    check(in_thread(joins, &left_index) == ERROR_INVALID_TASK_INDEX, "S-index of a thread that has ended");
     check(AvRevertMmThreadCharacteristics(left), "S-owner after its thread");
 
     DWORD bad = 0x7ffffff0;
@@ -221,92 +227,60 @@ static void bad_index_alone(void) {
 // ---------------------------------------------------------------- imagehlp
 
 static HANDLE file;
-static volatile LONG wrong_certificates, lost_place, stop;
-
-static DWORD WINAPI certificates(void *p) {
-    DWORD which = (DWORD)(ULONG_PTR)p, len = which ? CERT_B : CERT_A;
-    const BYTE *want = image + (which ? second_at : table_at);
-    static __thread BYTE got[CERT_B];
-    for (int i = 0; i < 2000; i++) {
-        DWORD n = sizeof got, count = 0, index[2] = {9, 9};
-        memset(got, 0, sizeof got);
-        if (!ImageGetCertificateData(file, which, (WIN_CERTIFICATE *)got, &n) || n != len || memcmp(got, want, len) ||
-            !ImageEnumerateCertificates(file, CERT_SECTION_TYPE_ANY, &count, index, 2) || count != 2 || index[1] != 1)
-            InterlockedIncrement(&wrong_certificates);
-    }
-    return 0;
-}
-
-// The program's own thread, which reads the file from start to end.
-static DWORD WINAPI reads_on(void *p) {
-    (void)p;
-    BYTE part[64];
-    while (!stop) {
-        DWORD n = 0, at = 0;
-        SetFilePointer(file, 0, NULL, FILE_BEGIN);
-        while (ReadFile(file, part, sizeof part, &n, NULL) && n) {
-            if (at + n > image_size || memcmp(part, image + at, n)) {
-                InterlockedIncrement(&lost_place);
-                break;
-            }
-            at += n;
-        }
-        if (at != image_size)
-            InterlockedIncrement(&lost_place);
-    }
-    return 0;
-}
-
 static LONGLONG place(HANDLE h) {
     LARGE_INTEGER zero = {.QuadPart = 0}, now = {.QuadPart = -1};
     SetFilePointerEx(h, zero, &now, FILE_CURRENT);
     return now.QuadPart;
 }
 
+// Whether a call with memory that cannot be used ended as Windows ends it.
+static int refused(int which) {
+    static BYTE got[CERT_B];
+    DWORD count = 0, n = sizeof got;
+    volatile DWORD code = 0;
+    volatile BOOL r = TRUE;
+    SetLastError(0);
+    switch (which) {
+    case 0: FAULT_CODE(code, r = ImageEnumerateCertificates(file, CERT_SECTION_TYPE_ANY, &count, nowhere, 2)); break;
+    case 1: FAULT_CODE(code, r = ImageEnumerateCertificates(file, CERT_SECTION_TYPE_ANY, nowhere, NULL, 0)); break;
+    case 2: FAULT_CODE(code, r = ImageGetCertificateHeader(file, 0, nowhere)); break;
+    case 3: FAULT_CODE(code, r = ImageGetCertificateData(file, 0, nowhere, &n)); break;
+    case 4: FAULT_CODE(code, r = ImageGetCertificateData(file, 0, NULL, &n)); break;
+    default: FAULT_CODE(code, r = ImageGetCertificateData(file, 0, (WIN_CERTIFICATE *)got, nowhere)); break;
+    }
+#ifdef _WIN64
+    return !code && !r && GetLastError() == ERROR_INVALID_PARAMETER;
+#else
+    (void)r;
+    return code == EXCEPTION_ACCESS_VIOLATION;
+#endif
+}
+
 static void certificate_files(void) {
     static const WCHAR name[] = L"m11_small_edges.bin";
+    static BYTE got[CERT_B];
     make_image();
     DWORD n = 0;
-    file = CreateFileW(name, GENERIC_READ | GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_FLAG_DELETE_ON_CLOSE, NULL);
+    file = CreateFileW(name, GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, CREATE_ALWAYS,
+                       FILE_FLAG_DELETE_ON_CLOSE, NULL);
     WriteFile(file, image, image_size, &n, NULL);
-    check(n == image_size, "S-shared the file");
+    check(n == image_size, "S-pointer the file");
 
     SetFilePointer(file, 77, NULL, FILE_BEGIN);
-    DWORD count = 0, index[2] = {9, 9}, code = 0;
+    DWORD count = 0, index[2] = {9, 9};
     check(ImageEnumerateCertificates(file, CERT_SECTION_TYPE_ANY, &count, index, 2) && count == 2 && index[0] == 0 &&
               index[1] == 1 && place(file) == 77,
           "S-pointer after a call");
-    FAULT_CODE(code, ImageEnumerateCertificates(file, CERT_SECTION_TYPE_ANY, &count, nowhere, 2));
-    check(code == EXCEPTION_ACCESS_VIOLATION && place(file) == 77, "S-pointer after a fault");
-    DWORD before = 0, after = 0, faults = 0;
-    GetProcessHandleCount(GetCurrentProcess(), &before);
-    for (int i = 0; i < 100; i++) {
-        FAULT_CODE(code, ImageEnumerateCertificates(file, CERT_SECTION_TYPE_ANY, &count, nowhere, 2));
-        faults += code == EXCEPTION_ACCESS_VIOLATION;
-        FAULT_CODE(code, ImageGetCertificateHeader(file, 0, nowhere));
-        faults += code == EXCEPTION_ACCESS_VIOLATION;
-    }
-    GetProcessHandleCount(GetCurrentProcess(), &after);
-    check(faults == 200 && after == before, "S-pointer 200 faults leave no handle open");
-
-    HANDLE t[5];
-    for (int i = 0; i < 4; i++)
-        t[i] = CreateThread(NULL, 0, certificates, (void *)(ULONG_PTR)(i & 1), 0, NULL);
-    WaitForMultipleObjects(4, t, TRUE, INFINITE);
-    if (wrong_certificates)
-        printf("  %ld of 8000 reads are wrong\n", wrong_certificates);
-    check(!wrong_certificates, "S-shared four threads");
-    t[4] = CreateThread(NULL, 0, reads_on, NULL, 0, NULL);
-    HANDLE one = CreateThread(NULL, 0, certificates, NULL, 0, NULL);
-    WaitForSingleObject(one, INFINITE);
-    stop = 1;
-    WaitForSingleObject(t[4], INFINITE);
-    if (lost_place)
-        printf("  the program lost its place %ld times\n", lost_place);
-    check(!lost_place, "S-shared the program reads too");
-    for (int i = 0; i < 5; i++)
-        CloseHandle(t[i]);
-    CloseHandle(one);
+    static const char *const BAD[] = {"S-pointer bad Indices",     "S-pointer bad CertificateCount", "S-pointer bad CertificateHeader",
+                                      "S-pointer bad Certificate", "S-pointer NULL Certificate",     "S-pointer bad RequiredLength"};
+    for (int i = 0; i < 6; i++)
+        check(refused(i) && place(file) == 77, BAD[i]);
+    HANDLE second = CreateFileW(name, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, OPEN_EXISTING,
+                                FILE_FLAG_OVERLAPPED, NULL);
+    n = sizeof got;
+    check(ImageGetCertificateData(second, 1, (WIN_CERTIFICATE *)got, &n) && n == CERT_B && !memcmp(got, image + second_at, CERT_B),
+          "S-overlapped a certificate");
+    CloseHandle(second);
     CloseHandle(file);
 
     file = CreateFileW(name, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_FLAG_DELETE_ON_CLOSE, NULL);
@@ -320,7 +294,7 @@ static void certificate_files(void) {
     file = CreateFileW(name, GENERIC_READ | GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_FLAG_DELETE_ON_CLOSE, NULL);
     SetLastError(0);
     check(!ImageEnumerateCertificates(file, CERT_SECTION_TYPE_ANY, &count, NULL, 0) &&
-              GetLastError() == ERROR_BAD_EXE_FORMAT,
+              GetLastError() == ERROR_INVALID_PARAMETER,
           "S-handle an empty file");
     CloseHandle(file);
     HANDLE event = CreateEventW(NULL, TRUE, FALSE, NULL);
@@ -388,9 +362,15 @@ static DWORD bad_icmp(void) {
 static void session(void) {
     HWND w = CreateWindowExW(0, L"STATIC", L"", 0, 0, 0, 0, 0, HWND_MESSAGE, NULL, NULL, NULL);
     SetLastError(0);
+#ifdef _WIN64
     check(!WTSUnRegisterSessionNotification(w) && GetLastError() == ERROR_FILE_NOT_FOUND, "S-session none yet");
+#endif
     check(WTSRegisterSessionNotification(w, NOTIFY_FOR_THIS_SESSION), "S-session one");
     check(WTSUnRegisterSessionNotification(w), "S-session its end");
+#ifdef _WIN64
+    // In 32 bits Windows raises an RPC error, 0x71a, in every end but the first.
+    check(!WTSUnRegisterSessionNotification(w) && GetLastError() == ERROR_FILE_NOT_FOUND, "S-session once");
+#endif
     check(!WTSRegisterSessionNotification(GetDesktopWindow(), 0) && GetLastError() == ERROR_WINDOW_OF_OTHER_THREAD,
           "S-session the desktop's window");
     DestroyWindow(w);
@@ -403,6 +383,7 @@ static void devices(void) {
     WCHAR list[4] = {7, 7};
     check(CM_Locate_DevNodeW(&node, (WCHAR *)L"NOSUCH\\THING\\0", 0) == CR_NO_SUCH_DEVNODE, "S-device no such device");
     check(CM_Locate_DevNodeW(&node, (WCHAR *)L"NOSUCH\\THING", 0) == CR_INVALID_DEVICE_ID, "S-device no ID");
+    check(CM_Locate_DevNodeW(&node, (WCHAR *)L"NOSUCH\\TH ING\\0", 0) == CR_INVALID_DEVICE_ID, "S-device a space");
     check(CM_Get_Device_ID_List_SizeW(&len, NULL, CM_GETIDLIST_FILTER_ENUMERATOR) == CR_INVALID_POINTER && len == 0,
           "S-device a filter that is missing");
     check(CM_Get_Device_ID_List_SizeW(&len, L"NoSuchEnumerator", CM_GETIDLIST_FILTER_ENUMERATOR) == CR_SUCCESS && len == 1,
@@ -427,9 +408,11 @@ static void net(void) {
     WCHAR remote[8];
     DWORD n = 8;
     check(WNetGetConnectionW(L"LPT1", remote, &n) == ERROR_FILE_NOT_FOUND, "S-net a port");
+    check(WNetGetConnectionW(L"LPT10", remote, &n) == ERROR_FILE_NOT_FOUND, "S-net and what starts like one");
 #ifdef _WIN64
     // A fault in 32 bits.
     check(WNetGetConnectionW(NULL, remote, &n) == ERROR_INVALID_ADDRESS && GetLastError() == ERROR_INVALID_ADDRESS, "S-net NULL");
+    check(WNetOpenEnumW(RESOURCE_CONNECTED, RESOURCETYPE_ANY, 0, NULL, NULL) == ERROR_INVALID_ADDRESS, "S-net no place for a handle");
 #endif
     BYTE b[64];
     n = sizeof b;
@@ -439,6 +422,7 @@ static void net(void) {
     check(WNetOpenEnumW(RESOURCE_CONNECTED, RESOURCETYPE_ANY, 0, NULL, &h) == NO_ERROR && h, "S-net an enumeration");
     check(WNetEnumResourceW(h, &count, b, &n) == ERROR_NO_MORE_ITEMS, "S-net of nothing");
     check(WNetCloseEnum(h) == NO_ERROR, "S-net its end");
+    check(WNetOpenEnumW(RESOURCE_RECENT, RESOURCETYPE_ANY, 0, NULL, &h) == NO_ERROR && h && WNetCloseEnum(h) == NO_ERROR, "S-net recent ones");
     check(WNetOpenEnumW(77, RESOURCETYPE_ANY, 0, NULL, &h) == ERROR_INVALID_PARAMETER, "S-net no such scope");
 }
 
@@ -452,6 +436,11 @@ static void profile(void) {
     SetLastError(0);
     check(!GetUserProfileDirectoryW((HANDLE)-5, path, &n) && GetLastError() == ERROR_INVALID_HANDLE, "S-profile the thread's token");
     check(GetUserProfileDirectoryW((HANDLE)-4, path, &n), "S-profile the process' token");
+    WCHAR part[MAX_PATH] = {7, 7};
+    DWORD whole = wcslen(path) + 1;
+    n = whole - 1;
+    check(!GetUserProfileDirectoryW((HANDLE)-4, part, &n) && n == whole && wcslen(part) == whole - 2 && !wmemcmp(part, path, whole - 2),
+          "S-profile a part of it");
     CloseHandle(token);
 }
 
@@ -463,6 +452,7 @@ static void power(void) {
           "S-power with one");
     check(CallNtPowerInformation(ProcessorInformation, &zero, 0, out, sizeof out) == 0, "S-power with one of no length");
     check(CallNtPowerInformation(ProcessorInformation, NULL, 0, out, 0) == (LONG)0xC000000D, "S-power no room");
+    check(CallNtPowerInformation(97, NULL, 0, out, sizeof out) == (LONG)0xC000000D, "S-power no such level");
 }
 
 int main(int argc, char **argv) {

@@ -8,9 +8,10 @@
 //! native run 48516471360; minwine's registry seeds the same keys, D778);
 //! another name is `ERROR_INVALID_TASK_NAME` (Learn).
 //!
-//! What an association is to its thread was observed (native run L1, D1442). A
+//! What an association is to its thread was observed (native runs L1 and B1, D1442). A
 //! thread has one at most. It is not the thread's own: any thread sets its
-//! priority and ends it, once, also after the thread has ended.
+//! priority and ends it, once, also after the thread has ended. But its index is
+//! good for others only while its thread lives.
 
 #![no_std]
 #![allow(non_snake_case)]
@@ -86,14 +87,14 @@ const TASKS: [&[u8]; 8] = [
     b"Window Manager",
 ];
 
-/// Whether the NUL-terminated `name` names a task.
-fn is_task<T: Pod + Into<u32>>(name: GuestPtr<T>) -> bool {
+/// Which of [`TASKS`] the NUL-terminated `name` names.
+fn task_of<T: Pod + Into<u32>>(name: GuestPtr<T>) -> Option<usize> {
     let at = |i: usize| -> u32 { name.add(i).read().into() };
     let is = |task: &[u8]| {
         task.iter().enumerate().all(|(i, b)| u8::try_from(at(i)).is_ok_and(|c| c.eq_ignore_ascii_case(b)))
             && at(task.len()) == 0
     };
-    TASKS.iter().any(|task| is(task))
+    TASKS.iter().position(|task| is(task))
 }
 
 /// A `TaskIndex`: what threads that work on one thing share.
@@ -110,6 +111,8 @@ impl TaskIndex {
 /// A thread's association with a task.
 struct Association {
     handle: HAvrt,
+    /// Which of [`TASKS`].
+    task: usize,
     /// `None` once the thread has ended: a new one may have its number.
     thread: Option<u32>,
     index: TaskIndex,
@@ -130,15 +133,15 @@ impl Service {
         self.live.iter().position(|a| a.handle == h)
     }
 
-    /// Whether an association has `index`; that it may be with another task is
-    /// inferred.
-    fn has(&self, index: TaskIndex) -> bool {
-        self.live.iter().any(|a| a.index == index)
+    /// Whether a thread that lives has `index` for `task` (observed).
+    fn has(&self, task: usize, index: TaskIndex) -> bool {
+        self.live.iter().any(|a| a.index == index && a.task == task && a.thread.is_some())
     }
 
-    /// Associate `thread`, with a new index unless it is one that is in use.
-    fn associate(&mut self, thread: u32, index: TaskIndex) -> Result<(HAvrt, TaskIndex), Error> {
-        if !index.is_new() && !self.has(index) {
+    /// Associate `thread` with `task`, with a new index unless it is one that is in
+    /// use.
+    fn associate(&mut self, thread: u32, task: usize, index: TaskIndex) -> Result<(HAvrt, TaskIndex), Error> {
+        if !index.is_new() && !self.has(task, index) {
             return Err(Error::InvalidTaskIndex);
         }
         if self.live.iter().any(|a| a.thread == Some(thread)) {
@@ -148,7 +151,7 @@ impl Service {
         self.last += 1;
         let handle = HAvrt::number(self.last);
         let index = if index.is_new() { TaskIndex(self.last) } else { index };
-        self.live.push(Association { handle, thread: Some(thread), index });
+        self.live.push(Association { handle, task, thread: Some(thread), index });
         Ok((handle, index))
     }
 }
@@ -180,9 +183,7 @@ fn answer(r: Result<(), Error>) -> u32 {
 /// Associate the calling thread with the task `name`. A bad pointer faults, a
 /// NULL too (observed).
 fn set<T: Pod + Into<u32>>(name: GuestPtr<T>, index: GuestPtr<u32>) -> Result<HAvrt, Error> {
-    if !is_task(name) {
-        return Err(Error::InvalidTaskName);
-    }
+    let task = task_of(name).ok_or(Error::InvalidTaskName)?;
     // The program's memory is touched only without the lock, and a word that
     // cannot be written faults here, before there is an association. (Windows
     // faults after it: the thread has one then, whose handle nobody knows.)
@@ -192,7 +193,7 @@ fn set<T: Pod + Into<u32>>(name: GuestPtr<T>, index: GuestPtr<u32>) -> Result<HA
     let mut service = SERVICE.write();
     let made = service
         .get_or_insert_with(|| Service { live: Vec::new_in(ProcessHeap::new()), last: 0 })
-        .associate(thread, given);
+        .associate(thread, task, given);
     drop(service);
     let (h, new) = made?;
     index.write(new.0);
@@ -209,7 +210,7 @@ fn handle(r: Result<HAvrt, Error>) -> HAvrt {
 
 /// `HANDLE AvSetMmThreadCharacteristicsA(LPCSTR TaskName, LPDWORD
 /// TaskIndex)`: an association handle; NULL on failure. `*TaskIndex` is 0 on
-/// the first call, or an index that another association has: another value is
+/// the first call, or an index that another thread has for this task: another value is
 /// `ERROR_INVALID_TASK_INDEX` (Learn). It gets the task's index. A thread that
 /// has an association already is `ERROR_THREAD_ALREADY_IN_TASK` (observed).
 pub extern "system" fn AvSetMmThreadCharacteristicsA(name: GuestPtr<u8>, index: GuestPtr<u32>) -> HAvrt {

@@ -10,7 +10,8 @@
 //! rates of the processors D777's topology describes; a buffer short of
 //! them all is `STATUS_BUFFER_TOO_SMALL`, observed). Every other level is
 //! `STATUS_NOT_SUPPORTED`: a limit of minwine's, not Windows behaviour
-//! (Windows answers the documented levels with `STATUS_SUCCESS`).
+//! (Windows answers the documented levels with `STATUS_SUCCESS`). A level past
+//! the last is `STATUS_INVALID_PARAMETER` (native run B1).
 //!
 //! A level that only asks takes no input: "the lpInBuffer parameter must be
 //! NULL; otherwise the function returns ERROR_INVALID_PARAMETER" (Learn). It is
@@ -34,6 +35,10 @@ guest_common::dll_entry!();
 pub struct PowerInformationLevel(u32);
 
 impl PowerInformationLevel {
+    /// The last level that Windows knows (observed: 97 is the first that it
+    /// refuses).
+    const LAST: u32 = 96;
+
     /// The levels that only ask, whose answers to bad arguments were observed:
     /// `SystemPowerCapabilities`, `SystemBatteryState`, `ProcessorInformation`,
     /// `SystemPowerInformation`, `LastWakeTime`, `LastSleepTime` and
@@ -56,7 +61,8 @@ pub extern "system" fn CallNtPowerInformation(
     output_len: u32,
 ) -> NtStatus {
     let takes_input = !input.is_null() && input_len != 0;
-    if level.only_asks() && (takes_input || output.is_null() || output_len == 0) {
+    let asks_wrongly = level.only_asks() && (takes_input || output.is_null() || output_len == 0);
+    if asks_wrongly || level.0 > PowerInformationLevel::LAST {
         return NtStatus::INVALID_PARAMETER;
     }
     let args = [u64::from(level.0), output.addr(), u64::from(output_len)];

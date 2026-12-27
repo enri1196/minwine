@@ -190,6 +190,13 @@ pub extern "system" fn GetUserProfileDirectoryW(token: Handle, buffer: GuestPtr<
             1
         }
         Err(need) => {
+            // As much as there is room for, with its NUL (observed, D1442).
+            if let Some(room) = size.read().checked_sub(1).filter(|_| !buffer.is_null()) {
+                let part = path.as_slice().iter().take(room as usize);
+                for (i, &c) in part.chain(&[0]).enumerate() {
+                    buffer.add(i).write(c);
+                }
+            }
             size.write(need);
             fail(ERROR_INSUFFICIENT_BUFFER)
         }
