@@ -4055,8 +4055,8 @@ syscall:
 ## M11 imagehlp.dll (D884)
 
 A guest DLL at the base in the table above, with no new operation or
-syscall. It imports `GetFileSizeEx`, `SetFilePointerEx` and `ReadFile`
-from kernelbase and exports three functions over the PE attribute
+syscall. It reads the file through a mapping, with kernelbase's functions
+(D1440), and exports three functions over the PE attribute
 certificate table (data directory entry 4, a file offset and a size; the
 table logic is `pe_core::certificates`):
 
@@ -4073,8 +4073,8 @@ table logic is `pe_core::certificates`):
   `*RequiredLength` set to it. A NULL buffer or one shorter than the entry:
   `ERROR_INSUFFICIENT_BUFFER` with `*RequiredLength` the length needed.
   Other failures `ERROR_INVALID_PARAMETER`.
-- The handle's file pointer is put back before each call returns. The
-  rest of imagehlp is absent (D54).
+- The handle's file pointer is not touched (D1440). The rest of imagehlp is
+  absent (D54).
 
 ## M11 msi.dll (D924)
 

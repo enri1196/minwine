@@ -2799,3 +2799,7 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   windows, never the host's input.
 - ole32, user32 (lists, layered windows, broadcasts, DDE, hooks, WinEvents, desktops, pointers) and
   uxtheme answer as native run r2 shows (D1419), which also names what stays unconfirmed.
+- The small system DLLs (D1440), in both widths: imagehlp reads the certificates of a file that other
+  threads are reading through the same handle; an avrt association belongs to its thread, ends with it,
+  and a bad `TaskIndex` no longer hangs the next call; `IcmpSendEcho` refuses a handle that is none.
+  Case `m11_small_edges`.
