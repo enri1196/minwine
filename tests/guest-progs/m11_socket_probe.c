@@ -14,6 +14,7 @@
 #include <windows.h>
 #include <ws2tcpip.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "fault_code.h"
@@ -854,6 +855,342 @@ static void cleanup(void) {
     TRY("cleanup: closesocket of it", == 0, closesocket(c));
 }
 
+// ---------------------------------------------------------------- closed under calls
+
+static int wsa_send(SOCKET s, WSAOVERLAPPED *ov, HANDLE event, LPWSAOVERLAPPED_COMPLETION_ROUTINE f) {
+    WSABUF b = {BIG, big};
+    DWORD n;
+    memset(ov, 0, sizeof *ov);
+    ov->hEvent = event;
+    if (!WSASend(s, &b, 1, &n, 0, ov, f))
+        return 0;
+    return WSAGetLastError() == WSA_IO_PENDING ? 1 : 2;
+}
+
+// What the other end gets, once all is read.
+static void other_end(const char *what, SOCKET s) {
+    static char in[65536];
+    int n, all = 0;
+    limit(s, 1000);
+    while ((n = recv(s, in, sizeof in, 0)) > 0)
+        all += n;
+    SAY("%s: %s, recv %d, error %d", what, part_of(all), n, n < 0 ? WSAGetLastError() : 0);
+}
+
+static void closing(void) {
+    static WSAOVERLAPPED first, second, in;
+    static char buf[8];
+    SOCKET c, s;
+    HANDLE e = new_event();
+
+    // A pending send's routine, with and without the peer's data.
+    pair(&c, &s);
+    wsa_send(c, &first, NULL, NULL);
+    routines = 0;
+    int r = wsa_send(c, &second, NULL, routine);
+    closesocket(c);
+    SleepEx(1000, TRUE);
+    SAY("closing: a send (%d) at closesocket: %d routines, error %lu, %lu bytes, Internal 0x%08lX", r, routines, routine_error,
+        routine_bytes, (DWORD)second.Internal);
+    other_end("closing: closesocket with a send pending", s);
+
+    pair(&c, &s);
+    wsa_send(c, &first, NULL, NULL);
+    r = wsa_send(c, &second, e, NULL);
+    CloseHandle((HANDLE)c);
+    ended("closing: CloseHandle, a send", c, &second, e);
+    other_end("closing: CloseHandle with a send pending", s);
+
+    pair(&c, &s);
+    send(c, "abc", 3, 0);
+    CloseHandle((HANDLE)c);
+    other_end("closing: CloseHandle with nothing pending", s);
+
+    pair(&c, &s);
+    post(c, buf, sizeof buf, &in, NULL);
+    closesocket(c);
+    other_end("closing: closesocket with a receive pending", s);
+
+    pair(&c, &s);
+    send(s, "unread", 6, 0);
+    Sleep(50);
+    closesocket(c);
+    other_end("closing: closesocket with data unread", s);
+
+    // A send that the peer's reset ends.
+    pair(&c, &s);
+    ResetEvent(e);
+    wsa_send(c, &first, NULL, NULL);
+    wsa_send(c, &second, e, NULL);
+    struct linger hard = {1, 0};
+    setsockopt(s, SOL_SOCKET, SO_LINGER, (const char *)&hard, sizeof hard);
+    closesocket(s);
+    ended("closing: a send at the peer's reset", c, &second, e);
+    TRY("closing: a send after that", > 0, send(c, "x", 1, 0));
+    TRY("closing: a recv after that", >= 0, recv(c, buf, 1, 0));
+    closesocket(c);
+
+    // An overlapped call on a socket that is connected no more, or never was.
+    pair(&c, &s);
+    shutdown(c, SD_SEND);
+    r = wsa_send(c, &second, e, NULL);
+    SAY("closing: WSASend after shutdown: %d, error %d, Internal 0x%08lX", r, r ? WSAGetLastError() : 0, (DWORD)second.Internal);
+    SOCKET n = socket(AF_INET, SOCK_STREAM, 0);
+    r = post(n, buf, 4, &in, e);
+    SAY("closing: WSARecv without a connection: %d, error %d, Internal 0x%08lX", r, r ? WSAGetLastError() : 0, (DWORD)in.Internal);
+}
+
+// The last WSACleanup, as the other end of a connection sees it: a socket of
+// another process.
+static void cleanup_peer(int how) {
+    struct sockaddr_in a;
+    int len = sizeof a;
+    char self[MAX_PATH], line[MAX_PATH + 64];
+    SOCKET l = listener(&a);
+    getsockname(l, (struct sockaddr *)&a, &len);
+    GetModuleFileNameA(NULL, self, MAX_PATH);
+    sprintf(line, "\"%s\" cleans %d %d", self, ntohs(a.sin_port), how);
+    STARTUPINFOA si = {.cb = sizeof si};
+    PROCESS_INFORMATION pi;
+    if (!CreateProcessA(self, line, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi))
+        return;
+    SOCKET s = accept(l, NULL, NULL);
+    static const char *const HOW[] = {"cleanup: the peer of an idle socket", "cleanup: the peer of one with a receive pending",
+                                      "cleanup: the peer of one with a send pending", "cleanup: the peer of one that sent",
+                                      "cleanup: the peer of a process that ends"};
+    other_end(HOW[how], s);
+    WaitForSingleObject(pi.hProcess, 5000);
+    closesocket(s);
+    closesocket(l);
+}
+
+static void cleanup_peers(void) {
+    for (int how = 0; how < 5; how++)
+        cleanup_peer(how);
+}
+
+static int cleans(int port, int how) {
+    static WSAOVERLAPPED first, second;
+    static char buf[8];
+    WSADATA d;
+    HANDLE e = new_event();
+    WSAStartup(MAKEWORD(2, 2), &d);
+    struct sockaddr_in a = loopback();
+    a.sin_port = htons((u_short)port);
+    SOCKET c = client(&a);
+    if (how == 1)
+        post(c, buf, sizeof buf, &second, e);
+    if (how == 2) {
+        wsa_send(c, &first, NULL, NULL);
+        wsa_send(c, &second, e, NULL);
+    }
+    if (how >= 3)
+        send(c, "abc", 3, 0);
+    if (how == 4)
+        return 0;
+    WSACleanup();
+    if (how == 1 || how == 2)
+        SAY("cleanup: its pending call: event %s, Internal 0x%08lX", is_set(e, 500), (DWORD)second.Internal);
+    // Its process lives on for a while.
+    Sleep(1500);
+    return 0;
+}
+
+// ---------------------------------------------------------------- datagrams
+
+static void datagrams(void) {
+    struct sockaddr_in a, gone;
+    static WSAOVERLAPPED ov;
+    static char buf[8];
+    HANDLE e = new_event();
+    SOCKET u = datagram(&a), v = datagram(&gone);
+
+    // Longer than its buffer.
+    post(u, buf, 4, &ov, e);
+    sendto(u, "12345678", 8, 0, (struct sockaddr *)&a, sizeof a);
+    ended("datagram: one cut short, waited for", u, &ov, e);
+    sendto(u, "12345678", 8, 0, (struct sockaddr *)&a, sizeof a);
+    Sleep(50);
+    ResetEvent(e);
+    int r = post(u, buf, 4, &ov, e);
+    SAY("datagram: one cut short, there already: %d, error %d, event %s, Internal 0x%08lX, InternalHigh %lu", r,
+        r ? WSAGetLastError() : 0, is_set(e, 0), (DWORD)ov.Internal, (DWORD)ov.InternalHigh);
+    routines = 0;
+    post_with(u, buf, 4, &ov, NULL, routine);
+    sendto(u, "12345678", 8, 0, (struct sockaddr *)&a, sizeof a);
+    SleepEx(1000, TRUE);
+    SAY("datagram: one cut short, with a routine: %d routines, error %lu, %lu bytes", routines, routine_error, routine_bytes);
+
+    // To a port that nobody has.
+    closesocket(v);
+    limit(u, 500);
+    sendto(u, "x", 1, 0, (struct sockaddr *)&gone, sizeof gone);
+    Sleep(50);
+    TRY("datagram: a recv after a send to nobody", > 0, recv(u, buf, 4, 0));
+    connect(u, (struct sockaddr *)&gone, sizeof gone);
+    ResetEvent(e);
+    post(u, buf, 4, &ov, e);
+    send(u, "x", 1, 0);
+    ended("datagram: a receive that waits, connected to nobody", u, &ov, e);
+    send(u, "x", 1, 0);
+    Sleep(50);
+    TRY("datagram: a recv, connected to nobody", > 0, recv(u, buf, 4, 0));
+    TRY("datagram: a recv of 0 bytes", == 0, recv(u, buf, 0, 0));
+}
+
+// ---------------------------------------------------------------- more options
+
+static void more_options(void) {
+    SOCKET t = socket(AF_INET, SOCK_STREAM, 0), u = socket(AF_INET, SOCK_DGRAM, 0);
+    static const struct {
+        const char *what;
+        int stream, level, name;
+    } ASKED[] = {{"SO_REUSEADDR", 1, SOL_SOCKET, SO_REUSEADDR}, {"SO_TYPE", 1, SOL_SOCKET, SO_TYPE},
+                 {"SO_SNDBUF", 1, SOL_SOCKET, SO_SNDBUF},       {"SO_RCVBUF", 0, SOL_SOCKET, SO_RCVBUF},
+                 {"SO_ERROR", 1, SOL_SOCKET, SO_ERROR},         {"SO_RCVTIMEO", 1, SOL_SOCKET, SO_RCVTIMEO},
+                 {"SO_LINGER", 1, SOL_SOCKET, SO_LINGER},       {"SO_KEEPALIVE", 1, SOL_SOCKET, SO_KEEPALIVE},
+                 {"SO_CONNECT_TIME", 1, SOL_SOCKET, 0x700C},    {"SO_MAX_MSG_SIZE", 0, SOL_SOCKET, 0x2003},
+                 {"SO_RCVLOWAT", 1, SOL_SOCKET, 0x1004},        {"SO_SNDLOWAT", 1, SOL_SOCKET, 0x1003},
+                 {"SO_USELOOPBACK", 1, SOL_SOCKET, 0x40},       {"SO_REUSE_UNICASTPORT", 1, SOL_SOCKET, 0x3007},
+                 {"TCP_NODELAY", 1, IPPROTO_TCP, TCP_NODELAY},  {"IP_TTL", 1, IPPROTO_IP, IP_TTL}};
+    static const int ROOMS[] = {1, 2, 3, 4, 8, 16, 64, 300};
+    static BYTE v[512];
+    for (size_t i = 0; i < sizeof ASKED / sizeof *ASKED; i++) {
+        for (int k = 0; k < 8; k++) {
+            int len = ROOMS[k], last = 512;
+            memset(v, 0xEE, sizeof v);
+            WSASetLastError(0);
+            int r = getsockopt(ASKED[i].stream ? t : u, ASKED[i].level, ASKED[i].name, (char *)v, &len);
+            int e = WSAGetLastError();
+            while (last && v[last - 1] == 0xEE)
+                last--;
+            SAY("more: %s, room %d: %d, error %d, length %d, %d bytes written", ASKED[i].what, ROOMS[k], r, e, len, last);
+        }
+    }
+    // What a value of no bytes sets.
+    static const struct {
+        const char *what;
+        int name;
+    } FLAGS[] = {{"SO_REUSEADDR", SO_REUSEADDR}, {"SO_OOBINLINE", SO_OOBINLINE}, {"SO_DONTLINGER", SO_DONTLINGER}, {"SO_DEBUG", SO_DEBUG}};
+    for (int i = 0; i < 4; i++) {
+        int is[3] = {-1, -1, -1}, len = 4, one = 1, zero = 0;
+        SOCKET s = socket(AF_INET, SOCK_STREAM, 0);
+        setsockopt(s, SOL_SOCKET, FLAGS[i].name, (char *)&one, 0);
+        getsockopt(s, SOL_SOCKET, FLAGS[i].name, (char *)&is[0], &len);
+        setsockopt(s, SOL_SOCKET, FLAGS[i].name, (char *)&one, 4);
+        len = 4;
+        getsockopt(s, SOL_SOCKET, FLAGS[i].name, (char *)&is[1], &len);
+        setsockopt(s, SOL_SOCKET, FLAGS[i].name, (char *)&zero, 0);
+        len = 4;
+        getsockopt(s, SOL_SOCKET, FLAGS[i].name, (char *)&is[2], &len);
+        SAY("more: %s of a new socket and 0 bytes of 1: %d; 4 bytes of 1: %d; 0 bytes of 0: %d", FLAGS[i].what, is[0], is[1], is[2]);
+        closesocket(s);
+    }
+    // 1 byte of 4, and a byte whose int is not 0.
+    int high = 0x100, got = -1, len = 4;
+    setsockopt(t, SOL_SOCKET, SO_OOBINLINE, (char *)&high, 1);
+    getsockopt(t, SOL_SOCKET, SO_OOBINLINE, (char *)&got, &len);
+    SAY("more: SO_OOBINLINE set to 0x100 in 1 byte: %d", got);
+    BYTE wide[8] = {0, 0, 0, 0, 1};
+    len = 4;
+    setsockopt(t, SOL_SOCKET, SO_OOBINLINE, (char *)wide, 8);
+    getsockopt(t, SOL_SOCKET, SO_OOBINLINE, (char *)&got, &len);
+    SAY("more: SO_OOBINLINE set to 0 in 8 bytes: %d", got);
+    // IPv6's of an IPv4 socket.
+    static const int SIX[] = {IPV6_V6ONLY, IPV6_UNICAST_HOPS, IPV6_MULTICAST_HOPS, IPV6_MULTICAST_LOOP};
+    for (int i = 0; i < 4; i++) {
+        int value = i == 0 || i == 3 ? 0 : 7;
+        got = 0;
+        len = 4;
+        WSASetLastError(0);
+        int r = setsockopt(u, IPPROTO_IPV6, SIX[i], (char *)&value, 4);
+        int e = WSAGetLastError();
+        getsockopt(u, IPPROTO_IPV6, SIX[i], (char *)&got, &len);
+        SAY("more: IPV6 option %d of an IPv4 socket set to %d: %d, error %d, then %d in %d bytes", SIX[i], value, r, e, got, len);
+    }
+    // One after the other.
+    int one = 1;
+    SOCKET s = socket(AF_INET, SOCK_STREAM, 0);
+    TRY("more: SO_EXCLUSIVEADDRUSE", == 0, setsockopt(s, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, (char *)&one, 4));
+    TRY("more: SO_REUSEADDR after it", == 0, setsockopt(s, SOL_SOCKET, SO_REUSEADDR, (char *)&one, 4));
+    struct sockaddr_in a = loopback();
+    bind(s, (struct sockaddr *)&a, sizeof a);
+    TRY("more: SO_EXCLUSIVEADDRUSE after bind", == 0, setsockopt(s, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, (char *)&one, 4));
+    TRY("more: SO_REUSEADDR after bind", == 0, setsockopt(u, SOL_SOCKET, SO_REUSEADDR, (char *)&one, 4));
+}
+
+// ---------------------------------------------------------------- messages
+
+static int comes(UINT message, DWORD ms) {
+    DWORD start = GetTickCount();
+    MSG m;
+    int n = 0;
+    while (GetTickCount() - start < ms) {
+        while (PeekMessageW(&m, NULL, 0, 0, PM_REMOVE))
+            n += m.message == message;
+        MsgWaitForMultipleObjects(0, NULL, FALSE, 20, QS_ALLINPUT);
+    }
+    return n;
+}
+
+static void messages(void) {
+    static const char *const WHAT[] = {"nothing between", "a WSAEventSelect with an invalid event", "a WSAEventSelect without events",
+                                       "a WSAEventSelect with a mask that is none", "a WSAAsyncSelect of no window"};
+    HWND w = CreateWindowExW(0, L"STATIC", L"", 0, 0, 0, 0, 0, HWND_MESSAGE, NULL, NULL, NULL);
+    SAY("messages: a window: %d", w != NULL);
+    for (int i = 0; i < 5; i++) {
+        SOCKET c, s;
+        char buf[4];
+        pair(&c, &s);
+        int r = WSAAsyncSelect(s, w, WM_USER + 1, FD_READ), q = 0;
+        WSASetLastError(0);
+        if (i == 1)
+            q = WSAEventSelect(s, (HANDLE)(ULONG_PTR)0x7FF0, FD_READ);
+        if (i == 2)
+            q = WSAEventSelect(s, NULL, 0);
+        if (i == 3)
+            q = WSAEventSelect(s, new_event(), 0x40000000);
+        if (i == 4)
+            q = WSAAsyncSelect(s, (HWND)(ULONG_PTR)0x7FF0, WM_USER + 1, FD_READ);
+        int e = WSAGetLastError();
+        send(c, "x", 1, 0);
+        int n = comes(WM_USER + 1, 500);
+        recv(s, buf, 1, 0);
+        send(c, "y", 1, 0);
+        SAY("messages: WSAAsyncSelect %d, then %s (%d, error %d): %d messages, after a recv %d", r, WHAT[i], q, e, n,
+            comes(WM_USER + 1, 500));
+        closesocket(c);
+        closesocket(s);
+    }
+}
+
+// ---------------------------------------------------------------- lookups
+
+// The mingw headers leave it out.
+WINSOCK_API_LINKAGE INT WSAAPI GetAddrInfoExOverlappedResult(LPOVERLAPPED overlapped);
+
+static void lookups(void) {
+    static const WCHAR *const NAMES[] = {L"127.0.0.1", L"localhost"};
+    for (int i = 0; i < 2; i++) {
+        for (int change = 0; change < 2; change++) {
+            static OVERLAPPED ov;
+            static ADDRINFOEXW *r;
+            HANDLE own = new_event(), other = new_event();
+            memset(&ov, 0, sizeof ov);
+            r = NULL;
+            ov.hEvent = own;
+            ADDRINFOEXW hints = {0};
+            hints.ai_family = AF_INET;
+            int e = GetAddrInfoExW(NAMES[i], NULL, NS_DNS, NULL, &hints, &r, NULL, &ov, NULL, NULL);
+            if (change)
+                ov.hEvent = other;
+            const char *mine = is_set(own, e == WSA_IO_PENDING ? 3000 : 0);
+            SAY("lookups: %s%s: %d, own event %s, the other %s, result %d, answer %d", i ? "localhost" : "a number",
+                change ? ", hEvent changed" : "", e, mine, is_set(other, 0), GetAddrInfoExOverlappedResult(&ov), r != NULL);
+        }
+    }
+}
+
 int main(int argc, char **argv) {
     static const struct {
         const char *name;
@@ -872,7 +1209,15 @@ int main(int argc, char **argv) {
                  {"duplicate-nowhere", duplicate_nowhere},
                  {"options", options},
                  {"flags", flags},
-                 {"cleanup", cleanup}};
+                 {"cleanup", cleanup},
+                 {"closing", closing},
+                 {"cleanup-peers", cleanup_peers},
+                 {"datagrams", datagrams},
+                 {"more-options", more_options},
+                 {"messages", messages},
+                 {"lookups", lookups}};
+    if (argc > 3)
+        return cleans(atoi(argv[2]), atoi(argv[3]));
     nowhere = VirtualAlloc(NULL, 4096, MEM_RESERVE, PAGE_NOACCESS);
     for (size_t i = 0; i < sizeof PARTS / sizeof *PARTS; i++) {
         if (argc > 1) {
