@@ -328,9 +328,9 @@ static void p_locked(void) {
     // What another reader of the file meets while it is written.
     static char all[8192];
     HANDLE t = run(rewrites, ini);
-    int n = 0, refused_open = 0, refused_read = 0, half = 0;
+    int refused_open = 0, refused_read = 0, half = 0;
     DWORD open_error = 0, read_error = 0;
-    for (DWORD end = GetTickCount() + 1500; GetTickCount() < end; n++) {
+    for (DWORD end = GetTickCount() + 1500; GetTickCount() < end;) {
         DWORD got = 0;
         HANDLE h = CreateFileW(ini, GENERIC_READ, 7, NULL, OPEN_EXISTING, 0, NULL);
         if (h == INVALID_HANDLE_VALUE) {
