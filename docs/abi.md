@@ -2525,8 +2525,8 @@ guests.
   `ObjectLength`; the handle is the buffer's first 16-aligned address, and
   the shortest buffer accepted is the padding to it plus `ObjectLength -
   22`, as on build 26100. The object is a 48-byte header (`u32` tag `cHSH`,
-  kind, table index, flags (HMAC 0x1, reusable 0x2, provider-allocated 0x4,
-  finished 0x8), busy word, bytes used; `u64` algorithm handle for
+  kind (its low byte; the bits above number the objects, D1424), table index,
+  flags (HMAC 0x1, reusable 0x2, provider-allocated 0x4, finished 0x8), busy word, bytes used; `u64` algorithm handle for
   `ProviderHandle`, `u64` heap block; two reserved `u32`) followed at
   offset 48 by `crates/cng`'s state for the algorithm (RustCrypto's types,
   minwine's own layout). CSHAKE and KMAC objects also own a process-heap

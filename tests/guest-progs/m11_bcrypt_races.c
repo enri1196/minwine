@@ -15,7 +15,11 @@
 // The call must answer as if the change had come before it or after it, and it
 // writes nothing past the buffer it was given.
 //
-// With the argument `own`: the checks that Windows itself does not pass.
+// With the argument `own`: the checks that Windows itself does not pass (native
+// run 52177719874). It goes on with the object that has the handle by then: it
+// writes a longer secret past the program's buffer, hashes into an object of
+// another kind, and derives a key from a secret that was used up. minwine refuses
+// that object.
 #define _WIN32_WINNT 0x0A00
 #include <windows.h>
 #include <bcrypt.h>
@@ -643,18 +647,18 @@ int main(int argc, char **argv) {
     } parts[] = {{"copy-key", copy_of_longer_key, FALSE},
                  {"copy-kind", copy_of_other_kind, FALSE},
                  {"copy-hash", copy_of_longer_hash, FALSE},
-                 {"export", export_of_longer, FALSE},
+                 {"export", export_of_longer, TRUE},
                  {"derive", derive_from_which, FALSE},
-                 {"data", data_tests, FALSE},
-                 {"data-kind", data_other_tests, FALSE},
-                 {"data-gone", data_of_none, FALSE},
-                 {"finish", finish_which, FALSE},
-                 {"chain", iv_of_which, FALSE},
-                 {"mode", mode_of_which, FALSE},
+                 {"data", data_tests, TRUE},
+                 {"data-kind", data_other_tests, TRUE},
+                 {"data-gone", data_of_none, TRUE},
+                 {"finish", finish_which, TRUE},
+                 {"chain", iv_of_which, TRUE},
+                 {"mode", mode_of_which, TRUE},
                  {"verify", verify_with_which, FALSE},
                  {"export-pair", export_which, FALSE},
-                 {"finalize", finalize_changed, FALSE},
-                 {"spent", spent, FALSE},
+                 {"finalize", finalize_changed, TRUE},
+                 {"spent", spent, TRUE},
                  {"customize", customize_both, FALSE},
                  {"hash-heap", hash_heap, FALSE},
                  {"key-heap", key_heap, FALSE},

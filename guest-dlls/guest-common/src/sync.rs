@@ -186,15 +186,6 @@ pub struct BusyWord {
 }
 
 impl BusyWord {
-    /// Take `word`, yielding while another thread holds it.
-    pub fn lock(word: GuestPtr<u32>) -> BusyWord {
-        no_stop_enter();
-        while !word.compare_exchange(0, 1) {
-            yield_now();
-        }
-        BusyWord { word }
-    }
-
     /// Take `word`, yielding while another thread holds it; `None` once
     /// `there` says that its object is gone, whose memory may hold anything
     /// by then. `there` is asked again when the word is held.
