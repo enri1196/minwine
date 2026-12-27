@@ -1,5 +1,6 @@
 // level: crt
 // link: ws2_32
+// cflags: -fms-extensions
 //
 // M11, D1325: the parts of Winsock's name calls that Wine lacks or answers
 // differently, by Learn's pages, and minwine's inferred answers, marked
@@ -12,6 +13,7 @@
 #include <initguid.h>
 #include <svcguid.h>
 #include "m11_b_p17_lookup.h"
+#include "fault_code.h"
 
 static const GUID stranger = {0x51A7C0DE, 0x1325, 0x4017, {0x88, 1, 2, 3, 4, 5, 6, 7}};
 static GUID dns;
@@ -292,6 +294,13 @@ static void small_text(void) {
     check("pton-wide", !InetPtonW(AF_INET, L"192.0.2.\x0661", &a));
 }
 
+/// One part; an exception ends it alone.
+static void part(const char *name, void (*run)(void)) {
+    DWORD code = 0;
+    FAULT_CODE(code, run());
+    if (code) printf("  exception %#lx\n", code), check(name, 0);
+}
+
 int main(void) {
     setvbuf(stdout, NULL, _IONBF, 0);
     WSADATA d;
@@ -301,12 +310,12 @@ int main(void) {
     check("before", GetAddrInfoExW(L"127.0.0.1", NULL, NS_DNS, NULL, NULL, &r, NULL, NULL, NULL, NULL) == WSANOTINITIALISED);
     check("before-query", lost(WSALookupServiceBeginW(&q, 0, &h) == SOCKET_ERROR, WSANOTINITIALISED));
     check("startup", !WSAStartup(MAKEWORD(2, 2), &d));
-    small_text();
-    providers();
-    arguments();
-    asynchronous();
-    registration();
-    queries();
+    part("small_text", small_text);
+    part("providers", providers);
+    part("arguments", arguments);
+    part("asynchronous", asynchronous);
+    part("registration", registration);
+    part("queries", queries);
     check("cleanup", !WSACleanup());
     printf("failures: %d\n", fails);
     return fails != 0;

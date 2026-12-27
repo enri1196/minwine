@@ -1,5 +1,6 @@
 // level: crt
 // link: ws2_32
+// cflags: -fms-extensions
 //
 // M11, D1325: the parts of Winsock's socket calls that Wine lacks or answers
 // differently, by Learn's pages, and minwine's inferred answers, marked
@@ -8,6 +9,7 @@
 // Native run 52106714478 confirmed nothing here: the program hung on Windows
 // before its buffered output was written (D1418).
 #include "m11_b_p17_winsock.h"
+#include "fault_code.h"
 
 static int asked;
 
@@ -35,10 +37,10 @@ static void deferred(void) {
     // Learn: "The return value of the condition function is not a valid one".
     c = connected(l);
     check("invalid", lost(WSAAccept(l, NULL, NULL, answer, 77) == INVALID_SOCKET, WSAEINVAL));
-    // The connection stays (inferred).
-    s = WSAAccept(l, NULL, NULL, answer, CF_ACCEPT);
-    check("invalid-kept", s != INVALID_SOCKET);
-    closesocket(s);
+    // The connection does not stay (native run B8, 52152413497, D1441).
+    u_long on = 1;
+    ioctlsocket(l, FIONBIO, &on);
+    check("invalid-gone", lost(WSAAccept(l, NULL, NULL, answer, CF_ACCEPT) == INVALID_SOCKET, WSAEWOULDBLOCK));
     closesocket(c);
     // Closing the listening socket refuses what was deferred on it.
     c = connected(l);
@@ -269,8 +271,9 @@ static void refusals(void) {
     check("join-leaf-stream", WSAJoinLeaf(l, (struct sockaddr *)&to, sizeof to, NULL, NULL, NULL, NULL, JL_BOTH) == INVALID_SOCKET);
     char data[4], name[] = "GOLD", none[1] = {0};
     WSABUF b = {4, data};
-    check("disconnect-data", lost(WSARecvDisconnect(l, &b) == SOCKET_ERROR, WSAENOPROTOOPT));
-    check("disconnect-unconnected", lost(WSARecvDisconnect(s, NULL) == SOCKET_ERROR, WSAENOTCONN));
+    // As in native run B10 (52155015800, D1441).
+    check("disconnect-data", lost(WSARecvDisconnect(l, &b) == SOCKET_ERROR, WSAENOTCONN));
+    check("disconnect-datagram", !WSARecvDisconnect(s, NULL));
     QOS q;
     WSABUF gold = {5, name}, list = {1, none};
     // No template is installed: the list is empty, a name unknown (inferred).
@@ -311,6 +314,13 @@ static void catalog(void) {
     closesocket(s);
 }
 
+/// One part; an exception ends it alone.
+static void part(const char *name, void (*run)(void)) {
+    DWORD code = 0;
+    FAULT_CODE(code, run());
+    if (code) printf("  exception %#lx\n", code), check(name, 0);
+}
+
 int main(void) {
     setvbuf(stdout, NULL, _IONBF, 0);
     WSADATA d;
@@ -318,15 +328,15 @@ int main(void) {
     check("before", lost(WSAAccept(1, NULL, NULL, NULL, 0) == INVALID_SOCKET, WSANOTINITIALISED));
     check("before-list", lost(WSAEnumProtocolsW(NULL, NULL, &n) == SOCKET_ERROR, WSANOTINITIALISED));
     check("startup", !WSAStartup(MAKEWORD(2, 2), &d));
-    deferred();
-    closed_while_asked();
-    extensions();
-    accept_errors();
-    by_list();
-    by_name();
-    messages();
-    refusals();
-    catalog();
+    part("deferred", deferred);
+    part("closed_while_asked", closed_while_asked);
+    part("extensions", extensions);
+    part("accept_errors", accept_errors);
+    part("by_list", by_list);
+    part("by_name", by_name);
+    part("messages", messages);
+    part("refusals", refusals);
+    part("catalog", catalog);
     check("cleanup", !WSACleanup());
     printf("failures: %d\n", fails);
     return fails != 0;
