@@ -1,0 +1,93 @@
+before: ok
+before-query: ok
+startup: ok
+host-short: ok
+host-null: ok
+pton-null: ok
+pton-wide: ok
+observe provider-0: 37 1 0 E-mail Naming Shim Provider
+observe provider-1: 12 1 0 Tcpip
+observe provider-2: 15 1 0 @%SystemRoot%\system32\nlasvc.dll,-1000
+observe provider-3: 16 1 0 Bluetooth Namespace
+observe provider-4: 32 1 0 NTDS
+providers-ex: ok
+providers-ex-size: ok
+providers-ex-a: ok
+providers-a: ok
+providers-size: ok
+providers-w: ok
+  exception 0xc0000005
+providers: FAIL
+no-names: ok
+name-space: FAIL
+provider: FAIL
+provider-dns: ok
+canonical: ok
+hints: ok
+family: ok
+  exception 0xc0000005
+arguments: FAIL
+routine: ok
+routine-ran: ok
+routine-result: ok
+cancel-late: ok
+cancel-none: ok
+failing: FAIL
+failing-error: FAIL
+routine-and-event: ok
+routine-alone: ok
+cancel-event: ok
+cancel: ok
+overlapped-null: ok
+set-addr: FAIL
+set-addr-a: FAIL
+set-addr-null: FAIL
+  failed 1 with 50, want 10045
+set-service: FAIL
+  failed 1 with 50, want 10108
+set-service-a: FAIL
+  failed 1 with 50, want 10022
+set-service-size: FAIL
+  failed 1 with 10014, want 10022
+set-service-null: FAIL
+class-info: ok
+class-info-a: ok
+  exception 0xe06d7363
+registration: FAIL
+begin: ok
+next-short: ok
+next: ok
+  got "runnervm8z2it" want "localhost"
+next-name: FAIL
+next-class: ok
+next-address: ok
+next-local: ok
+no-more: ok
+ioctl: ok
+end: ok
+end-twice: ok
+next-ended: ok
+port: ok
+port-next: ok
+port-local: FAIL
+flush: ok
+flushed: ok
+own: ok
+own-name: ok
+reverse: ok
+reverse-name: ok
+ansi: ok
+  got "runnervm8z2it" want "localhost"
+ansi-next: FAIL
+  failed 1 with 87, want 10022
+no-class: FAIL
+  failed 0 with 0, want 10108
+strange-class: FAIL
+strange-space: ok
+containers: ok
+  failed 1 with 10014, want 10022
+query-size: FAIL
+  exception 0xc0000005
+queries: FAIL
+cleanup: ok
+failures: 21

@@ -1,0 +1,34 @@
+observe wsadata-0.0-version 514
+observe wsadata-description "WinSock 2.0"
+observe wsadata-status "Running"
+observe inet_ntop-small-error 10022
+observe socket-raw 0 err=0
+observe socket-unix 0 err=0
+observe socket-stream-udp 1 err=10043
+observe udp-fionread 10
+observe ioctlsocket-unknown -1 err=10045
+observe refused-SO_ERROR-again 10061
+observe refused-wsapoll-revents 19
+observe select-150ms-took 156
+observe read-reposted-for-data 0
+observe woken-error 10053
+observe getaddrinfo-numeric-any-type-count 1
+observe numeric-canonname "127.0.0.1"
+observe getaddrinfo-flag-0x10000 0
+observe GetAddrInfoW-numeric-canonname 0
+observe getnameinfo-flag-0x100 0
+observe hostent-name "runnervm8z2it"
+observe gethostname "runnervm8z2it"
+observe gethostbyaddr-127.0.0.1 "runnervm8z2it"
+observe gethostbyaddr-unix 0
+observe ipv6-option-on-v4-socket 0
+observe tcp-option-on-udp-socket 10022
+observe wsaioctl-extension-pointer -1 err=10014
+observe wsaioctl-overlapped 0 err=0
+observe interface-count 3
+observe interface-loopback 1
+observe duplicate-other-process -1 err=10022
+observe duplicate-same-value 0
+observe duplicate-reuse 0
+observe wsasocket-group 0 err=0
+m9_winsock ok
