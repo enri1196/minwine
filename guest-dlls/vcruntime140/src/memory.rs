@@ -1,7 +1,6 @@
 //! `memchr`, the one memory export that is not guest-common's assembly.
 
-use guest_common::ptr::read_u8;
-use nt_types::Ptr;
+use guest_common::ptr::GuestPtr;
 
 /// `void *memchr(const void *buf, int c, size_t count)`: the first of the
 /// `count` bytes at `buf` equal to `c` converted to `unsigned char`, or
@@ -10,17 +9,16 @@ use nt_types::Ptr;
 /// fine when the byte is found first. A bad pointer faults in the guest,
 /// as on Windows (D14).
 #[unsafe(no_mangle)]
-pub extern "C" fn memchr(buf: Ptr, c: i32, count: Ptr) -> u64 {
-    let buf = nt_types::wide(buf);
-    let count = nt_types::wide(count);
-    let c = c as u8;
-    let mut i = 0;
-    while i < count {
-        let at = buf.wrapping_add(i);
-        if read_u8(at) == c {
+pub extern "C" fn memchr(buf: GuestPtr<u8>, c: i32, count: usize) -> GuestPtr<u8> {
+    // A plain loop: over an iterator's `find` the compiler's code is a quarter
+    // slower (D1460).
+    let (mut at, mut left) = (buf, count);
+    while left != 0 {
+        if at.read() == c as u8 {
             return at;
         }
-        i += 1;
+        at = at.add(1);
+        left -= 1;
     }
-    0
+    GuestPtr::null()
 }

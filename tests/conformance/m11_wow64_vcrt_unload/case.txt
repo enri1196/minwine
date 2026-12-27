@@ -1,0 +1,8 @@
+# D1460: m11_vcrt_unload in a 32-bit process
+# (tests/guest-progs/m11_wow64_vcrt_unload.c).
+# Checked by the program itself; no goldens: it must exit 0.
+exe = m11_wow64_vcrt_unload.exe
+since = M11
+timeout-seconds = 60
+profiles = no-display
+oracle = no

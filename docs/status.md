@@ -2803,3 +2803,7 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   `ProcessPrng`; `DsGetSpnA` and `DsMakeSpnA` read each name once, so one that changes meanwhile stays inside
   the result; a TBS context can be closed while another thread uses it. Cases `m11_first_dlls` and
   `m11_wow64_first_dlls`.
+- C++ exceptions (vcruntime140, vcruntime140_1, ucrtbase, msvcrt; D1460): an object that is thrown again and
+  handled inside its own catch block lives until the outer handler ends, and is destroyed once;
+  `__uncaught_exceptions` is right after a structured exception leaves a destructor; vcruntime140 can be
+  unloaded while threads that used it live.

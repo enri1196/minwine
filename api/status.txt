@@ -11412,3 +11412,8 @@ user32.dll UpdateLayeredWindow                  tested   tests=conformance:m11_b
 user32.dll UpdateLayeredWindowIndirect          tested   tests=conformance:m11_b_p12_layered,conformance:m11_b_p12_layered_x86   # D1314, D1419
 user32.dll VkKeyScanExA                         tested   tests=conformance:m11_b_p12_text,conformance:m11_b_p12_text_x86   # D1314
 user32.dll WindowFromPhysicalPoint              tested   tests=conformance:m11_b_p12_dpihost,conformance:m11_b_p12_dpihost_x86   # D1314
+
+# Typed DLLs, agent C (D1460): vcruntime140's and vcruntime140_1's lines above stand. New cases over
+# _CxxThrowException, __CxxFrameHandler3, __current_exception and __uncaught_exceptions:
+# conformance:m11_cxxeh_edges, conformance:m11_wow64_cxxeh_edges; over the DLL's unload:
+# conformance:m11_vcrt_unload, conformance:m11_wow64_vcrt_unload.
