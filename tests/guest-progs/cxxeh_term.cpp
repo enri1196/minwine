@@ -19,7 +19,7 @@
 // - noexcept, dtor, copy: terminate() is called (Learn
 //   "terminate", "noexcept (C++)", [except.terminate]): an exception
 //   leaving a noexcept function, a destructor during unwinding, and the catch
-//   object's copy constructor.
+//   object's copy constructor (there abort() itself, native run C4, D1462).
 //   terminate() calls abort(), which raises SIGABRT (Learn "abort"); the
 //   SIGABRT handler checks the point reached. Nothing after the throw may
 //   run.

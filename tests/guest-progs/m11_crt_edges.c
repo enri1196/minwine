@@ -303,6 +303,8 @@ static void putenvs(void) {
         ready();
         check("putenv: a name with = ends there", putenv_s("EDG=E", "1") == 0 && quiet(77));
         check("putenv: and is set", getenv_("EDG") != 0);
+        ready();
+        check("putenv: an empty name", putenv_s("", "1") == EINVAL && quiet(EINVAL));
     }
 }
 
@@ -329,18 +331,13 @@ static void cwaits(void) {
     check("cwait: a handle that is no child is ECHILD", ends && waited == 3);
 }
 
-static void with(const char *name) {
-    dll = name, legacy = name[0] == 'm';
-    SetEnvironmentVariableA("EDGEEARLY", "1");
-    module = LoadLibraryA(name);
-    SetEnvironmentVariableA("EDGELATE", "1");
+static void with(const char *name, HANDLE runtime) {
+    dll = name, legacy = name[0] == 'm', module = runtime;
     errno_ = get("_errno");
     void(__cdecl * set_handler)(void *) = get("_set_invalid_parameter_handler");
     if (set_handler && !legacy)
         set_handler(handler);
     environment_at_load();
-    SetEnvironmentVariableA("EDGEEARLY", 0);
-    SetEnvironmentVariableA("EDGELATE", 0);
     handler_order();
     signals();
     thread_holds("thread: _beginthreadex as to the DLL", "thread: which goes with the thread", 1);
@@ -352,7 +349,13 @@ static void with(const char *name) {
 }
 
 void entry(void) {
-    with("ucrtbase.dll");
-    with("msvcrt.dll");
+    // Both at once: what follows may load msvcrt.dll (native run C5).
+    dll = "both";
+    check("environ: neither runtime is there yet", !GetModuleHandleA("ucrtbase.dll") && !GetModuleHandleA("msvcrt.dll"));
+    SetEnvironmentVariableA("EDGEEARLY", "1");
+    HANDLE ucrt = LoadLibraryA("ucrtbase.dll"), old = LoadLibraryA("msvcrt.dll");
+    SetEnvironmentVariableA("EDGELATE", "1");
+    with("ucrtbase.dll", ucrt);
+    with("msvcrt.dll", old);
     ExitProcess(failures);
 }
