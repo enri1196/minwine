@@ -16,20 +16,21 @@ pub const POLLERR: i16 = 1;
 pub const POLLHUP: i16 = 2;
 pub const POLLNVAL: i16 = 4;
 
-/// A `WSAPollFd.events` as the neutral interest; a bit outside the
-/// requestable set is `WSAEINVAL`.
+/// A `WSAPollFd.events` as the neutral interest; any other bit is `WSAEINVAL`,
+/// `POLLPRI` and `POLLWRBAND` too, which Learn says Microsoft's provider does not
+/// support (native run B15).
 pub fn interest(events: i16) -> Result<u32, u32> {
-    if events & !(POLLRDNORM | POLLRDBAND | POLLPRI | POLLWRNORM | POLLWRBAND) != 0 {
+    if events & !(POLLIN | POLLOUT) != 0 {
         return Err(WSAEINVAL);
     }
     let mut i = 0;
     if events & POLLRDNORM != 0 {
         i |= ready::READ;
     }
-    if events & (POLLRDBAND | POLLPRI) != 0 {
+    if events & POLLRDBAND != 0 {
         i |= ready::OOB;
     }
-    if events & (POLLWRNORM | POLLWRBAND) != 0 {
+    if events & POLLWRNORM != 0 {
         i |= ready::WRITE;
     }
     Ok(i)
@@ -37,17 +38,19 @@ pub fn interest(events: i16) -> Result<u32, u32> {
 
 /// The `revents` for an entry that asked for `events` and is `r`. Only
 /// requested readiness is reported, except `POLLERR`, `POLLHUP` and
-/// `POLLNVAL`; a failed connect is `POLLERR | POLLHUP` (inferred).
+/// `POLLNVAL`; a failed connect is `POLLERR | POLLHUP` and as good as writable
+/// (native run B9: a program that does not ask for that hears nothing of it
+/// there).
 pub fn revents(events: i16, r: u32) -> i16 {
     let mut out = 0;
     if r & ready::READ != 0 && events & POLLRDNORM != 0 {
         out |= POLLRDNORM;
     }
     if r & ready::OOB != 0 {
-        out |= events & (POLLPRI | POLLRDBAND);
+        out |= events & POLLRDBAND;
     }
-    if r & ready::WRITE != 0 {
-        out |= events & (POLLWRNORM | POLLWRBAND);
+    if r & (ready::WRITE | ready::CONNECT_FAILED) != 0 {
+        out |= events & POLLWRNORM;
     }
     if r & (ready::ERR | ready::CONNECT_FAILED) != 0 {
         out |= POLLERR;
@@ -86,12 +89,13 @@ mod tests {
     fn both_ways() {
         assert_eq!(interest(POLLIN | POLLOUT), Ok(ready::READ | ready::OOB | ready::WRITE));
         assert_eq!(interest(POLLRDNORM), Ok(ready::READ));
-        assert_eq!(interest(POLLERR), Err(WSAEINVAL));
-        assert_eq!(interest(0x1000), Err(WSAEINVAL));
+        for no in [POLLERR, POLLPRI, POLLWRBAND, 0x1000] {
+            assert_eq!(interest(no), Err(WSAEINVAL));
+        }
         assert_eq!(revents(POLLRDNORM, ready::READ | ready::WRITE), POLLRDNORM);
         assert_eq!(revents(POLLIN, ready::READ | ready::OOB), POLLRDNORM | POLLRDBAND);
         assert_eq!(revents(POLLOUT, ready::WRITE), POLLWRNORM);
-        assert_eq!(revents(POLLOUT, ready::CONNECT_FAILED), POLLERR | POLLHUP);
+        assert_eq!(revents(POLLOUT, ready::CONNECT_FAILED), POLLERR | POLLHUP | POLLWRNORM);
         assert_eq!(revents(0, ready::HUP), POLLHUP);
         assert_eq!(revents(POLLIN, ready::NVAL), POLLNVAL);
         assert_eq!(select_sets(ready::CONNECT_FAILED | ready::WRITE), (false, false, true));

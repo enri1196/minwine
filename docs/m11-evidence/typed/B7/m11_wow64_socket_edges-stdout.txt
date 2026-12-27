@@ -1,0 +1,6 @@
+FAIL O-gone WSAPoll (error 10038)
+  an unknown SOL_SOCKET option, room 4: error 10042, length 0, 0xEEEEEEEE
+FAIL S-options (error 10042)
+  flag 0x8000 of a datagram: send error 0, recv error 0
+FAIL S-flags (error 10060)
+m11_socket_edges failed, 21 of 24 parts

@@ -1,0 +1,480 @@
+observe cfgmgr32 locate NULL: 0, node 0 0 kept 0 the root 1
+observe cfgmgr32 locate : 0, node 0 0 kept 0 the root 1
+observe cfgmgr32 locate HTREE\ROOT\0: 0, node 0 0 kept 0 the root 1
+observe cfgmgr32 locate htree\root\0: 0, node 0 0 kept 0 the root 1
+observe cfgmgr32 locate HTREE\ROOT\1: 13, node 0 1 kept 0 the root 0
+observe cfgmgr32 locate HTREE\ROOT: 30, node 0 1 kept 0 the root 0
+observe cfgmgr32 locate NOSUCH\THING\0: 13, node 0 1 kept 0 the root 0
+observe cfgmgr32 locate no backslash: 30, node 0 1 kept 0 the root 0
+observe cfgmgr32 locate \: 30, node 0 1 kept 0 the root 0
+observe cfgmgr32 locate \\: 30, node 0 1 kept 0 the root 0
+observe cfgmgr32 locate NOSUCH\\0: 30, node 0 1 kept 0 the root 0
+observe cfgmgr32 locate NOSUCH\THING\: 30, node 0 1 kept 0 the root 0
+observe cfgmgr32 locate \THING\0: 30, node 0 1 kept 0 the root 0
+observe cfgmgr32 locate NOSUCH\THING\0\1: 30, node 0 1 kept 0 the root 0
+observe cfgmgr32 locate NOSUCH\TH ING\0: 30, node 0 1 kept 0 the root 0
+observe cfgmgr32 locate NOSUCH\TH,ING\0: 30, node 0 1 kept 0 the root 0
+observe cfgmgr32 locate the root with flags 0x1: 0 error 12345
+observe cfgmgr32 locate the root with flags 0x2: 0 error 12345
+observe cfgmgr32 locate the root with flags 0x4: 0 error 12345
+observe cfgmgr32 locate the root with flags 0x8: 4 error 12345
+observe cfgmgr32 locate the root with flags 0x10: 4 error 12345
+observe cfgmgr32 locate without an output: 3 error 12345
+observe cfgmgr32 locate without an output, bad flags: 3 error 12345
+observe cfgmgr32 list size, flags 0, no filter: 0, length 0 0 kept 0
+observe cfgmgr32 list size, flags 0, a filter of nothing: 0, length 0 0 one 0 kept 0
+observe cfgmgr32 list, flags 0, a filter of nothing: 26, first 0 second 7
+observe cfgmgr32 list size, flags 0x1, no filter: 3, length 0 1 kept 0
+observe cfgmgr32 list size, flags 0x1, a filter of nothing: 0, length 0 0 one 1 kept 0
+observe cfgmgr32 list, flags 0x1, a filter of nothing: 0, first 0 second 7
+observe cfgmgr32 list size, flags 0x2, no filter: 3, length 0 1 kept 0
+observe cfgmgr32 list size, flags 0x4, no filter: 37, length 0 1 kept 0
+observe cfgmgr32 list size, flags 0x4, a filter of nothing: 37, length 0 1 one 0 kept 0
+observe cfgmgr32 list, flags 0x4, a filter of nothing: 37, first 0 second 7
+observe cfgmgr32 list size, flags 0x8, no filter: 37, length 0 1 kept 0
+observe cfgmgr32 list size, flags 0x8, a filter of nothing: 37, length 0 1 one 0 kept 0
+observe cfgmgr32 list, flags 0x8, a filter of nothing: 37, first 0 second 7
+observe cfgmgr32 list size, flags 0x10, no filter: 37, length 0 1 kept 0
+observe cfgmgr32 list size, flags 0x10, a filter of nothing: 37, length 0 1 one 0 kept 0
+observe cfgmgr32 list, flags 0x10, a filter of nothing: 37, first 0 second 7
+observe cfgmgr32 list size, flags 0x20, no filter: 37, length 0 1 kept 0
+observe cfgmgr32 list size, flags 0x20, a filter of nothing: 37, length 0 1 one 0 kept 0
+observe cfgmgr32 list, flags 0x20, a filter of nothing: 37, first 0 second 7
+observe cfgmgr32 list size, flags 0x40, no filter: 0, length 0 0 kept 0
+observe cfgmgr32 list size, flags 0x40, a filter of nothing: 0, length 0 0 one 0 kept 0
+observe cfgmgr32 list, flags 0x40, a filter of nothing: 26, first 0 second 7
+observe cfgmgr32 list size, flags 0x80, no filter: 37, length 0 1 kept 0
+observe cfgmgr32 list size, flags 0x80, a filter of nothing: 37, length 0 1 one 0 kept 0
+observe cfgmgr32 list, flags 0x80, a filter of nothing: 37, first 0 second 7
+observe cfgmgr32 list size, flags 0x100, no filter: 0, length 0 0 kept 0
+observe cfgmgr32 list size, flags 0x100, a filter of nothing: 0, length 0 0 one 0 kept 0
+observe cfgmgr32 list, flags 0x100, a filter of nothing: 26, first 0 second 7
+observe cfgmgr32 list size, flags 0x200, no filter: 3, length 0 1 kept 0
+observe cfgmgr32 list size, flags 0x200, a filter of nothing: 31, length 0 1 one 0 kept 0
+observe cfgmgr32 list, flags 0x200, a filter of nothing: 31, first 0 second 7
+observe cfgmgr32 list size, flags 0x400, no filter: 4, length 0 0 kept 1
+observe cfgmgr32 list size, flags 0x400, a filter of nothing: 4, length 0 0 one 0 kept 1
+observe cfgmgr32 list, flags 0x400, a filter of nothing: 4, first 7 second 7
+observe cfgmgr32 list size, flags 0x3, no filter: 3, length 0 1 kept 0
+observe cfgmgr32 list size, flags 0x101, no filter: 3, length 0 1 kept 0
+observe cfgmgr32 list size, flags 0x101, a filter of nothing: 0, length 0 0 one 1 kept 0
+observe cfgmgr32 list, flags 0x101, a filter of nothing: 0, first 0 second 7
+observe cfgmgr32 list size, flags 0x300, no filter: 3, length 0 1 kept 0
+observe cfgmgr32 list size, flags 0x300, a filter of nothing: 31, length 0 1 one 0 kept 0
+observe cfgmgr32 list, flags 0x300, a filter of nothing: 31, first 0 second 7
+observe cfgmgr32 list size, flags 0x10000000, no filter: 0, length 0 0 kept 0
+observe cfgmgr32 list size, flags 0x10000000, a filter of nothing: 0, length 0 0 one 0 kept 0
+observe cfgmgr32 list, flags 0x10000000, a filter of nothing: 26, first 0 second 7
+observe cfgmgr32 list size, flags 0x10000002, no filter: 3, length 0 1 kept 0
+observe cfgmgr32 list size, flags 0x80000000, no filter: 4, length 0 0 kept 1
+observe cfgmgr32 list size, flags 0x80000000, a filter of nothing: 4, length 0 0 one 0 kept 1
+observe cfgmgr32 list, flags 0x80000000, a filter of nothing: 4, first 7 second 7
+observe cfgmgr32 list size, class "{11111111-2222-3333-4444-555555555555}": 0, length 1
+observe cfgmgr32 list size, class "11111111-2222-3333-4444-555555555555": 31, length 0
+observe cfgmgr32 list size, class "": 31, length 0
+observe cfgmgr32 list size, class "{11111111-2222-3333-4444-555555555555": 31, length 0
+observe cfgmgr32 list, no room: 3 error 12345
+observe cfgmgr32 list, room for one: 26 error 12345
+observe cfgmgr32 list, no buffer: 3 error 12345
+observe cfgmgr32 list, no buffer, no room: 3 error 12345
+observe cfgmgr32 list, bad flags, no buffer: 3 error 12345
+observe cfgmgr32 list size, no output: 3 error 12345
+observe cfgmgr32 the root's id: 0, type 0x12, size 26
+observe cfgmgr32 the root's id, no room: 26, type 0x12, size 26
+observe cfgmgr32 the root's id, no buffer but a size: 3, type 0x77, size 64
+observe cfgmgr32 the root's id, a buffer of no size: 26, type 0x12, size 26
+observe cfgmgr32 no such property: 37, type 0x77, size 0
+observe cfgmgr32 no such property, no room: 37, type 0x77, size 0
+observe cfgmgr32 no such property, no buffer but a size: 3, type 0x77, size 64
+observe cfgmgr32 no key: 19, type 0x77, size 256
+observe cfgmgr32 no key, no room: 19, type 0x77, size 0
+observe cfgmgr32 no key, no buffer but a size: 3, type 0x77, size 64
+observe cfgmgr32 no key, no such node: 5, type 0x77, size 256
+observe cfgmgr32 no key, flags: 4, type 0x77, size 256
+observe cfgmgr32 no type: 3, type 0x77, size 256
+observe cfgmgr32 no size: 3, type 0x77, size 119
+observe cfgmgr32 flags: 4, type 0x77, size 256
+observe cfgmgr32 no such node: 5, type 0x77, size 256
+observe cfgmgr32 no such node, no buffer but a size: 5, type 0x77, size 64
+observe cfgmgr32 no such node, flags: 4, type 0x77, size 256
+part cfgmgr32: exit code 0
+observe imagehlp enumerate: 1 error 0, count 2, indices 0 1 9
+observe imagehlp the file pointer after enumerate, from 77: 77
+observe imagehlp header: 1 error 0
+observe imagehlp the file pointer after header: 77
+observe imagehlp data: 1 error 0
+observe imagehlp data's length and bytes: 4096 1
+observe imagehlp the file pointer after data: 77
+observe imagehlp data with too little room: 0 error 122
+observe imagehlp the file pointer after too little room: 77
+observe imagehlp header past the table: 0 error 87
+observe imagehlp the file pointer after a failure: 77
+observe imagehlp Indices that cannot be written: 0 error 87
+observe imagehlp the file pointer after that: 77
+observe imagehlp CertificateCount that cannot be written: 0 error 87
+observe imagehlp the file pointer after that: 77
+observe imagehlp CertificateHeader that cannot be written: 0 error 87
+observe imagehlp the file pointer after that: 77
+observe imagehlp Certificate that cannot be written: 0 error 87
+observe imagehlp the file pointer after that: 77
+observe imagehlp NULL Certificate with room: 0 error 87
+observe imagehlp its length: 4096
+observe imagehlp RequiredLength that cannot be read: 0 error 87
+observe imagehlp four threads on one handle, some answers wrong: 1
+observe imagehlp an overlapped file: 1 error 0, count 2, indices 0 1 9
+observe imagehlp data of an overlapped file: 1 error 0
+observe imagehlp a file open for writing alone: 0 error 87, count 5, indices 9 9 9
+observe imagehlp a file open for its attributes alone: 0 error 87, count 5, indices 9 9 9
+observe imagehlp an empty file: 0 error 87, count 5, indices 9 9 9
+observe imagehlp an event: 0 error 87, count 5, indices 9 9 9
+observe imagehlp a closed handle: 0 error 87, count 5, indices 9 9 9
+observe imagehlp NULL: 0 error 87, count 5, indices 9 9 9
+part imagehlp: exit code 0
+observe iphlpapi echo: 1 error 0
+observe iphlpapi echo, a reply, its data and 8: 1 error 0
+observe iphlpapi echo, a reply, its data and 7: 1 error 0
+observe iphlpapi echo, a reply and its data: 1 error 0
+observe iphlpapi echo, a reply: 0 error 11050
+observe iphlpapi echo, less than a reply: 0 error 87
+observe iphlpapi echo, no room: 0 error 87
+observe iphlpapi echo, NULL reply: 0 error 87
+observe iphlpapi echo by NULL: 0 error 87
+observe iphlpapi echo by INVALID_HANDLE_VALUE: 0 error 87
+observe iphlpapi echo by NULL, no room: 0 error 87
+observe iphlpapi echo by an event: exception 0xc0000005
+observe iphlpapi close: 1 error 12345
+observe iphlpapi echo by a closed handle: exception 0xc0000005
+observe iphlpapi close again: exception 0xc0000005
+observe iphlpapi close NULL: 0 error 87
+observe iphlpapi close INVALID_HANDLE_VALUE: 0 error 87
+observe iphlpapi close an event: exception 0xc0000005
+observe iphlpapi the event after: 1 error 12345
+observe iphlpapi GetIfTable2 NULL: exception 0xc0000005
+observe iphlpapi GetIfTable2 that cannot be written: exception 0xc0000005
+observe iphlpapi GetIfTable2Ex level 2: 0 error 0
+observe iphlpapi GetIfTable2Ex level 3: 87 error 12345
+observe iphlpapi its table: untouched 1 NULL 0
+observe iphlpapi GetIfTable2Ex level 3 and NULL: 87 error 12345
+observe iphlpapi FreeMibTable NULL: 1 error 12345
+observe iphlpapi GetIfEntry2 NULL: 87 error 12345
+observe iphlpapi GetIfEntry2 of nothing: 87 error 0
+observe iphlpapi GetIfEntry2 of no such index: 2 error 0
+observe iphlpapi GetIfEntry2 of no such LUID: 2 error 0
+observe iphlpapi compartment: 1 error 0
+observe iphlpapi compartment 1: 0 error 0
+observe iphlpapi compartment 0: 0 error 0
+observe iphlpapi compartment 77: 1168 error 0
+observe iphlpapi GetAdaptersInfo NULL size: 87 error 12345
+observe iphlpapi GetAdaptersAddresses family 99: 87 error 12345
+observe iphlpapi GetAdaptersAddresses Reserved: 111 error 0
+observe iphlpapi GetAdaptersAddresses NULL size: 87 error 12345
+part iphlpapi: exit code 0
+observe mpr connection of "C:": 2250, length kept 1, buffer untouched 1
+observe mpr connection of "c:": 2250, length kept 1, buffer untouched 1
+observe mpr connection of "Q:": 2250, length kept 1, buffer untouched 1
+observe mpr connection of "C": 1200, length kept 1, buffer untouched 1
+observe mpr connection of "C:\": 1200, length kept 1, buffer untouched 1
+observe mpr connection of "C:x": 1200, length kept 1, buffer untouched 1
+observe mpr connection of "CC:": 1200, length kept 1, buffer untouched 1
+observe mpr connection of "1:": 1200, length kept 1, buffer untouched 1
+observe mpr connection of "LPT1": 2, length kept 1, buffer untouched 1
+observe mpr connection of "LPT1:": 2, length kept 1, buffer untouched 1
+observe mpr connection of "lpt9": 2, length kept 1, buffer untouched 1
+observe mpr connection of "COM1": 2, length kept 1, buffer untouched 1
+observe mpr connection of "NUL": 1200, length kept 1, buffer untouched 1
+observe mpr connection of "PRN": 1200, length kept 1, buffer untouched 1
+observe mpr connection of "": 1200, length kept 1, buffer untouched 1
+observe mpr connection of ":": 1200, length kept 1, buffer untouched 1
+observe mpr connection of "x": 1200, length kept 1, buffer untouched 1
+observe mpr connection of "\\server\share": 1200, length kept 1, buffer untouched 1
+observe mpr connection of "LPT0": 2, length kept 1, buffer untouched 1
+observe mpr connection of "LPT10": 2, length kept 1, buffer untouched 1
+observe mpr connection of "LPT1x": 2, length kept 1, buffer untouched 1
+observe mpr connection of "LPT1:x": 2, length kept 1, buffer untouched 1
+observe mpr connection of "LPT": 1200, length kept 1, buffer untouched 1
+observe mpr connection of "COM9:": 2, length kept 1, buffer untouched 1
+observe mpr connection of "COM10": 2, length kept 1, buffer untouched 1
+observe mpr connection of NULL: 487 error 487
+observe mpr connection, no length: 2250 error 2250
+observe mpr connection, no buffer: 2250 error 2250
+observe mpr connection, no room: 2250 error 2250
+observe mpr connection of what cannot be read: 487 error 487
+observe mpr connection, a length that cannot be read: 2250 error 2250
+observe mpr universal name of "C:\x": 2250, level 2 2250
+observe mpr universal name of "c:/x": 2250, level 2 2250
+observe mpr universal name of "C:x": 2250, level 2 2250
+observe mpr universal name of "C:": 2250, level 2 2250
+observe mpr universal name of "Q:\x": 2250, level 2 2250
+observe mpr universal name of "x": 1200, level 2 1200
+observe mpr universal name of "\x": 1200, level 2 1200
+observe mpr universal name of "": 1200, level 2 1200
+observe mpr universal name of "\\server\share\x": 1200, level 2 1200
+observe mpr universal name of "1:\x": 1200, level 2 1200
+observe mpr universal name of "LPT1": 1200, level 2 1200
+observe mpr universal name of "C:\x\*": 2250, level 2 2250
+observe mpr universal name, level 0: 124 error 124
+observe mpr universal name, level 3: 124 error 124
+observe mpr universal name, level 3 of no path: 1200 error 1200
+observe mpr universal name of NULL: 487 error 487
+observe mpr universal name of NULL, level 3: 487 error 487
+observe mpr universal name, no size: 2250 error 2250
+observe mpr universal name, no buffer: 2250 error 2250
+observe mpr enumeration of scope 1: 0 error 997
+observe mpr its handle: kept 0 NULL 0
+observe mpr its next entries: 259 error 259
+observe mpr its end: 0 error 12345
+observe mpr enumeration of scope 3: 0 error 12345
+observe mpr its handle: kept 0 NULL 0
+observe mpr its next entries: 259 error 259
+observe mpr its end: 0 error 12345
+observe mpr enumeration of scope 77: 87 error 87
+observe mpr its handle: kept 1 NULL 0
+observe mpr enumeration of scope 0: 87 error 87
+observe mpr its handle: kept 1 NULL 0
+observe mpr enumeration of scope 4: 0 error 12345
+observe mpr its handle: kept 0 NULL 0
+observe mpr its next entries: 259 error 259
+observe mpr its end: 0 error 12345
+observe mpr enumeration of scope 6: 8 error 8
+observe mpr its handle: kept 0 NULL 1
+observe mpr enumeration without an output: 487 error 487
+observe mpr entries of NULL: 6 error 6
+observe mpr entries of NULL, no count: 487 error 487
+observe mpr end of NULL: 6 error 6
+observe sensapi IsNetworkAlive NULL: 0 error 87
+observe sensapi IsNetworkAlive that cannot be written: exception 0xc0000005
+observe sensapi IsDestinationReachableW: 0 error 120
+observe sensapi IsDestinationReachableA NULL: 0 error 120
+part mpr: exit code 0
+observe powrprof level 4: 0 error 0
+observe powrprof level 4 with an InputBuffer: -1073741811 error 0
+observe powrprof level 4 with an InputBuffer of no length: 0 error 0
+observe powrprof level 4 with a length and no InputBuffer: 0 error 0
+observe powrprof level 4 with no room: -1073741811 error 0
+observe powrprof level 4 without an OutputBuffer: -1073741811 error 0
+observe powrprof level 4 with neither: -1073741811 error 0
+observe powrprof level 4 with an InputBuffer and no room: -1073741811 error 0
+observe powrprof level 4 into what cannot be written: -1073741819 error 0
+observe powrprof level 5: 0 error 0
+observe powrprof level 5 with an InputBuffer: -1073741811 error 0
+observe powrprof level 5 with an InputBuffer of no length: 0 error 0
+observe powrprof level 5 with a length and no InputBuffer: 0 error 0
+observe powrprof level 5 with no room: -1073741811 error 0
+observe powrprof level 5 without an OutputBuffer: -1073741811 error 0
+observe powrprof level 5 with neither: -1073741811 error 0
+observe powrprof level 5 with an InputBuffer and no room: -1073741811 error 0
+observe powrprof level 5 into what cannot be written: -1073741819 error 0
+observe powrprof level 11: 0 error 12345
+observe powrprof level 11 with an InputBuffer: -1073741811 error 12345
+observe powrprof level 11 with an InputBuffer of no length: 0 error 12345
+observe powrprof level 11 with a length and no InputBuffer: 0 error 12345
+observe powrprof level 11 with no room: -1073741811 error 12345
+observe powrprof level 11 without an OutputBuffer: -1073741811 error 12345
+observe powrprof level 11 with neither: -1073741811 error 12345
+observe powrprof level 11 with an InputBuffer and no room: -1073741811 error 12345
+observe powrprof level 11 into what cannot be written: -1073741819 error 12345
+observe powrprof level 12: 0 error 0
+observe powrprof level 12 with an InputBuffer: -1073741811 error 0
+observe powrprof level 12 with an InputBuffer of no length: 0 error 0
+observe powrprof level 12 with a length and no InputBuffer: 0 error 0
+observe powrprof level 12 with no room: -1073741811 error 0
+observe powrprof level 12 without an OutputBuffer: -1073741811 error 0
+observe powrprof level 12 with neither: -1073741811 error 0
+observe powrprof level 12 with an InputBuffer and no room: -1073741811 error 0
+observe powrprof level 12 into what cannot be written: -1073741819 error 0
+observe powrprof level 14: 0 error 0
+observe powrprof level 14 with an InputBuffer: -1073741811 error 0
+observe powrprof level 14 with an InputBuffer of no length: 0 error 0
+observe powrprof level 14 with a length and no InputBuffer: 0 error 0
+observe powrprof level 14 with no room: -1073741811 error 0
+observe powrprof level 14 without an OutputBuffer: -1073741811 error 0
+observe powrprof level 14 with neither: -1073741811 error 0
+observe powrprof level 14 with an InputBuffer and no room: -1073741811 error 0
+observe powrprof level 14 into what cannot be written: -1073741819 error 0
+observe powrprof level 15: 0 error 0
+observe powrprof level 15 with an InputBuffer: -1073741811 error 0
+observe powrprof level 15 with an InputBuffer of no length: 0 error 0
+observe powrprof level 15 with a length and no InputBuffer: 0 error 0
+observe powrprof level 15 with no room: -1073741811 error 0
+observe powrprof level 15 without an OutputBuffer: -1073741811 error 0
+observe powrprof level 15 with neither: -1073741811 error 0
+observe powrprof level 15 with an InputBuffer and no room: -1073741811 error 0
+observe powrprof level 15 into what cannot be written: -1073741819 error 0
+observe powrprof level 16: 0 error 0
+observe powrprof level 16 with an InputBuffer: -1073741811 error 0
+observe powrprof level 16 with an InputBuffer of no length: 0 error 0
+observe powrprof level 16 with a length and no InputBuffer: 0 error 0
+observe powrprof level 16 with no room: -1073741811 error 0
+observe powrprof level 16 without an OutputBuffer: -1073741811 error 0
+observe powrprof level 16 with neither: -1073741811 error 0
+observe powrprof level 16 with an InputBuffer and no room: -1073741811 error 0
+observe powrprof level 16 into what cannot be written: -1073741819 error 0
+observe powrprof exact room: 0 error 12345
+observe powrprof one byte short: -1073741789 error 12345
+observe powrprof level 97, which no header names: -1073741811 error 12345
+observe powrprof level 98, which no header names: -1073741811 error 12345
+observe powrprof level 99, which no header names: -1073741811 error 12345
+observe powrprof level 100, which no header names: -1073741811 error 12345
+observe powrprof level 101, which no header names: -1073741811 error 12345
+observe powrprof level 102, which no header names: -1073741811 error 12345
+observe powrprof level 103, which no header names: -1073741811 error 12345
+observe powrprof level 104, which no header names: -1073741811 error 12345
+observe powrprof level 105, which no header names: -1073741811 error 12345
+observe powrprof level 106, which no header names: -1073741811 error 12345
+observe powrprof level 107, which no header names: -1073741811 error 12345
+observe powrprof level 108, which no header names: -1073741811 error 12345
+observe powrprof level 109, which no header names: -1073741811 error 12345
+observe powrprof level 110, which no header names: -1073741811 error 12345
+observe powrprof level 111, which no header names: -1073741811 error 12345
+observe powrprof level 112, which no header names: -1073741811 error 12345
+observe powrprof level 113, which no header names: -1073741811 error 12345
+observe powrprof level 114, which no header names: -1073741811 error 12345
+observe powrprof level 115, which no header names: -1073741811 error 12345
+observe powrprof level 116, which no header names: -1073741811 error 12345
+observe powrprof level 117, which no header names: -1073741811 error 12345
+observe powrprof level 118, which no header names: -1073741811 error 12345
+observe powrprof level 119, which no header names: -1073741811 error 12345
+observe powrprof level 120, which no header names: -1073741811 error 12345
+observe powrprof level 121, which no header names: -1073741811 error 12345
+observe powrprof level 122, which no header names: -1073741811 error 12345
+observe powrprof level 123, which no header names: -1073741811 error 12345
+observe powrprof level 124, which no header names: -1073741811 error 12345
+observe powrprof level 125, which no header names: -1073741811 error 12345
+observe powrprof level 126, which no header names: -1073741811 error 12345
+observe powrprof level 127, which no header names: -1073741811 error 12345
+observe powrprof level 128, which no header names: -1073741811 error 12345
+observe powrprof level 9999: -1073741811 error 12345
+part powrprof: exit code 0
+observe userenv a token: 1 error 0, size kept 0, the length and one 1, buffer untouched 0
+observe userenv too little room: 0 error 122, size kept 0, the length and one 0, buffer untouched 0
+observe userenv too little room: the size less the length and one is 0
+observe userenv room for some of it: 1 less: 0, the size less the length and one is 0, -1 units written, then 0
+observe userenv room for some of it: 2 less: 0, the size less the length and one is 0, -2 units written, then 0
+observe userenv room for some of it: 3 less: 0, the size less the length and one is 0, -3 units written, then 0
+observe userenv no room: 0 error 122, size kept 0, the length and one 0, buffer untouched 1
+observe userenv no room: the size less the length and one is 0
+observe userenv no buffer: 0 error 122, size kept 0, the length and one 0, buffer untouched 1
+observe userenv no buffer: the size less the length and one is 0
+observe userenv NULL: 0 error 6, size kept 1, the length and one 0, buffer untouched 1
+observe userenv an event: 0 error 6, size kept 1, the length and one 0, buffer untouched 1
+observe userenv a token without TOKEN_QUERY: 0 error 6, size kept 1, the length and one 0, buffer untouched 1
+observe userenv -1: 0 error 6, size kept 1, the length and one 0, buffer untouched 1
+observe userenv -4: 1 error 0, size kept 0, the length and one 1, buffer untouched 0
+observe userenv -5: 0 error 6, size kept 1, the length and one 0, buffer untouched 1
+observe userenv -6: 1 error 0, size kept 0, the length and one 1, buffer untouched 0
+observe userenv -7: 0 error 6, size kept 1, the length and one 0, buffer untouched 1
+observe userenv NULL, too little room: 0 error 6, size kept 1, the length and one 0, buffer untouched 1
+observe userenv no size: 0 error 87
+observe userenv NULL and no size: 0 error 6
+observe userenv a buffer that cannot be written: exception 0xc0000005
+observe userenv a size that cannot be read: exception 0xc0000005
+part userenv: exit code 0
+observe wsock32 option 0: -1 error 10042 value -1 length 0; ws2_32's -1 error 10042 value -1 length 0
+observe wsock32 option 1: 0 error 0 value -1 length 0; ws2_32's 0 error 0 value -1 length 0
+observe wsock32 option 2: 0 error 0 value 0 length 4; ws2_32's -1 error 10022 value -1 length 0
+observe wsock32 option 3: 0 error 0 value 1 length 4; ws2_32's 0 error 0 value 0 length 4
+observe wsock32 option 4: 0 error 0 value 1 length 4; ws2_32's 0 error 0 value 128 length 4
+observe wsock32 option 5: -1 error 10042 value -1 length 0; ws2_32's -1 error 10042 value -1 length 0
+observe wsock32 option 6: -1 error 10042 value -1 length 0; ws2_32's -1 error 10042 value -1 length 0
+observe wsock32 option 7: 0 error 0 value 128 length 4; ws2_32's -1 error 10042 value -1 length 0
+observe wsock32 option 8: 0 error 0 value 0 length 4; ws2_32's -1 error 10042 value -1 length 0
+observe wsock32 option 9: 0 error 0 value 0 length 4; ws2_32's 0 error 0 value 0 length 4
+observe wsock32 option 10: 0 error 0 value 1 length 4; ws2_32's 0 error 0 value 1 length 4
+observe wsock32 option 11: 0 error 0 value 1 length 4; ws2_32's 0 error 0 value 1 length 4
+observe wsock32 option 12: -1 error 10042 value -1 length 0; ws2_32's -1 error 10042 value -1 length 0
+observe wsock32 option 13: -1 error 10042 value -1 length 0; ws2_32's -1 error 10042 value -1 length 0
+observe wsock32 option 14: 0 error 0 value 0 length 4; ws2_32's 0 error 0 value 0 length 4
+observe wsock32 option 15: -1 error 10042 value -1 length 0; ws2_32's -1 error 10042 value -1 length 0
+observe wsock32 set 7 to 9: 0 error 0
+observe wsock32 ws2_32's 4 then: 9
+observe wsock32 set 3 to 11: 0 error 0
+observe wsock32 ws2_32's 10 then: 11
+observe wsock32 ws2_32 sets 4 to 13: 0 error 0
+observe wsock32 wsock32's 7 then: 13
+observe wsock32 recv of too long a datagram: -1 error 10040
+observe wsock32 recv with MSG_PARTIAL: -1 error 10040
+observe wsock32 recvfrom of too long a datagram: -1 error 10040
+observe wsock32 recvfrom with MSG_PARTIAL: 8 error 0
+observe wsock32 recv on no socket: -1 error 10038
+observe wsock32 recvfrom with MSG_PARTIAL of too long a datagram: -1 error 10040
+observe wsock32 recv with MSG_PARTIAL of a whole datagram: 8 error 0
+observe wsock32 ws2_32's recv with MSG_PARTIAL: 8 error 0
+observe wsock32 ws2_32's recv with MSG_PARTIAL of too long a datagram: -1 error 10040
+observe wsock32 ws2_32's recvfrom with MSG_PARTIAL: 8 error 0
+observe wsock32 ws2_32's recvfrom with MSG_PARTIAL of too long a datagram: -1 error 10040
+observe wsock32 ws2_32's recv with a flag that is none: -1 error 10045
+part wsock32: exit code 0
+observe wtsapi32 unregister what never registered: 0 error 2
+observe wtsapi32 register, flags 2: 0 error 87
+observe wtsapi32 register, flags -1: 0 error 87
+observe wtsapi32 register: 1 error 0
+observe wtsapi32 register again: 1 error 12345
+observe wtsapi32 register for all: 1 error 0
+observe wtsapi32 unregister: 1 error 12345
+observe wtsapi32 unregister again: 1 error 12345
+observe wtsapi32 unregister a third time: 1 error 12345
+observe wtsapi32 unregister a fourth time: 0 error 2
+observe wtsapi32 another window: unregister: 0 error 2
+observe wtsapi32 another window: register: 1 error 0
+observe wtsapi32 another window: unregister then: 1 error 12345
+observe wtsapi32 another window: unregister again: 0 error 2
+observe wtsapi32 register NULL: 0 error 87
+observe wtsapi32 unregister NULL: 0 error 87
+observe wtsapi32 register NULL, flags 2: 0 error 87
+observe wtsapi32 register the desktop's window: 0 error 1408
+observe wtsapi32 unregister it: 0 error 1408
+observe wtsapi32 register a destroyed window: 0 error 87
+observe wtsapi32 unregister a destroyed window: 0 error 87
+part wtsapi32: exit code 0
+observe avrt TaskIndex 0x7ffffff0 given by nobody: 0 error 1551, kept 1
+observe avrt TaskIndex 0xffffffff given by nobody: 1 error 12345, kept 0
+observe avrt TaskIndex 0x1 given by nobody: 0 error 1551, kept 1
+observe avrt TaskIndex 0x270f given by nobody: 0 error 1551, kept 1
+observe avrt Games: 1 error 12345, index not 0 1
+observe avrt priority -4: 0 error 87
+observe avrt priority -3: 0 error 87
+observe avrt priority -2: 1 error 12345
+observe avrt priority -1: 1 error 12345
+observe avrt priority 0: 1 error 12345
+observe avrt priority 1: 1 error 12345
+observe avrt priority 2: 1 error 12345
+observe avrt priority 3: 0 error 87
+observe avrt priority 4: 0 error 87
+observe avrt a second one in the same thread: 0 error 1552, the same handle 0, the same index 0
+observe avrt a second one with the index: 0 error 1552
+observe avrt join by another thread: 1 error 12345, the same index 1
+observe avrt index 0 in another thread while one is open: 1, the same index 0
+observe avrt priority by another thread: 1 error 12345
+observe avrt end by another thread: 1 error 12345
+observe avrt end: 0 error 6
+observe avrt end again: 0 error 6
+observe avrt priority after the end: 0 error 6
+observe avrt the index after the end: 0 error 1551, kept 1
+observe avrt the index with another task: 0 error 1551, kept 1
+observe avrt another case: 1, index as before 0
+observe avrt no such task and a bad index: 0 error 1550
+observe avrt no such task: 0 error 1550
+observe avrt empty name: 0 error 1550
+observe avrt NULL name: exception 0xc0000005
+observe avrt end NULL: 0 error 6
+observe avrt end INVALID_HANDLE_VALUE: 1 error 12345
+observe avrt end after its thread: 1 error 12345
+observe avrt 300 threads that leave theirs: 300
+observe avrt NULL TaskIndex: exception 0xc0000005
+observe avrt the call after: 1 error 12345
+observe avrt TaskIndex that cannot be read: exception 0xc0000005
+observe avrt the call after: 1 error 12345
+observe avrt TaskIndex that cannot be written: exception 0xc0000005
+observe avrt the call after: 0 error 1552
+observe avrt a second one with a bad index: 0 error 1551
+observe avrt a second one of no such task: 0 error 1550
+observe avrt an index in use with another task: 0 error 1551, kept 1
+observe avrt end INVALID_HANDLE_VALUE with one: 1 error 12345
+observe avrt a second one after that: 0 error 1552
+observe avrt end the one: 1 error 12345
+observe avrt its index while another thread has it: 1 error 12345, kept 1
+observe avrt its index once nobody has it: 0 error 1551, kept 1
+observe avrt the index of one whose thread has ended: 0 error 1551, kept 1
+observe avrt the end of that one: 1 error 12345
+observe avrt its index then: 0 error 1551, kept 1
+part avrt: exit code 0

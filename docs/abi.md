@@ -4038,10 +4038,11 @@ extended pen, has type byte 0x50 in its handle (Windows' number).
 Two guest DLLs, at the bases in the table above, with no new operation or
 syscall:
 
-- **wtsapi32.dll** imports only user32 (`IsWindow`). It exports
+- **wtsapi32.dll** imports user32, kernelbase and ntdll (D1442). It exports
   `WTSRegisterSessionNotification` and `WTSUnRegisterSessionNotification`:
   TRUE for a window (and flags 0 or 1 for the first), else FALSE with
-  ERROR_INVALID_PARAMETER. No registration is kept and no
+  ERROR_INVALID_PARAMETER. Registrations are counted for each window: an end
+  without one is FALSE with ERROR_FILE_NOT_FOUND. No
   `WM_WTSSESSION_CHANGE` is ever sent: the session never changes.
 - **uiautomationcore.dll** imports only user32 (`IsWindow`). It
   exports `UiaClientsAreListening` (FALSE), `UiaRaiseAutomationEvent` and
@@ -4074,6 +4075,8 @@ table logic is `pe_core::certificates`):
   `*RequiredLength` set to it. A NULL buffer or one shorter than the entry:
   `ERROR_INSUFFICIENT_BUFFER` with `*RequiredLength` the length needed.
   Other failures `ERROR_INVALID_PARAMETER`.
+- An empty file, and memory that cannot be used, are `ERROR_INVALID_PARAMETER`;
+  in 32 bits such memory faults (D1442).
 - The handle's file pointer is not touched (D1440). The rest of imagehlp is
   absent (D54).
 

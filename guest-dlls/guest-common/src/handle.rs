@@ -126,8 +126,9 @@ impl crate::ptr::Arg32 for FileHandle {}
 
 /// A `SOCKET` of Windows Sockets. Its number is a kernel handle's, but the
 /// functions of ws2_32 take it, and there 0 is a socket like another: the value
-/// that names none is [`Socket::INVALID`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// that names none is [`Socket::INVALID`]. Their order means nothing; it serves a
+/// sorted list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 #[repr(transparent)]
 pub struct Socket(SPtr);
 

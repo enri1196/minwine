@@ -2809,10 +2809,11 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   handled inside its own catch block lives until the outer handler ends, and is destroyed once;
   `__uncaught_exceptions` is right after a structured exception leaves a destructor; vcruntime140 can be
   unloaded while threads that used it live.
-- The small system DLLs (D1440), in both widths: imagehlp reads the certificates of a file that other
-  threads are reading through the same handle; an avrt association belongs to its thread, ends with it,
-  and a bad `TaskIndex` no longer hangs the next call; `IcmpSendEcho` refuses a handle that is none.
-  Case `m11_small_edges`.
+- The small system DLLs (D1440, D1442), in both widths, answer as native runs L1 and B1 to B3 show:
+  imagehlp reads the certificates of a file that other threads are reading through the same handle; an
+  avrt association ends once, from any thread, and a bad `TaskIndex` no longer hangs the next call;
+  `IcmpCloseHandle` leaves a program's other handles alone; cfgmgr32, mpr, userenv, powrprof and wtsapi32
+  refuse bad arguments with Windows' codes. Cases `m11_small_edges` and `m11_wow64_small_edges`.
 - C++ exceptions leave the program's code as native runs show (D1462): which destructors run for a structured
   exception, what a copy constructor or destructor that throws does, and a `throw;` of nothing, which reaches the
   unhandled-exception filter.
@@ -2824,3 +2825,9 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   answers the calls it still gets; the free-threaded marshaler's data holds the references Windows' does; a
   class object can be revoked only by its own apartment, and a thread's error object goes with its apartment.
   Cases `m11_typed_combase`, `m11_typed_object` and their 32-bit twins.
+- Windows Sockets (ws2_32, wsock32; D1441), in both widths, answer as native runs B4 to B17 show: overlapped
+  calls of a socket are served in the order they were made and end with their socket, their thread or the last
+  `WSACleanup`; a new socket never loses data to a closed one's calls; ws2_32 can be unloaded with calls
+  pending; `WSAPoll` goes on when one socket of many is closed; socket options, flags, texts of addresses,
+  names of services and the errors of bad arguments. Cases `m11_socket_edges`, `m11_socket_unload` and their
+  32-bit twins.

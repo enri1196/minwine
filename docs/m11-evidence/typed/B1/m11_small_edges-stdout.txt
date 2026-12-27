@@ -1,0 +1,6 @@
+FAIL S-pointer after a fault (error 87)
+FAIL S-pointer 200 faults leave no handle open (error 87)
+  4000 of 8000 reads are wrong
+FAIL S-shared four threads (error 87)
+FAIL S-handle an empty file (error 87)
+small DLLs: 51 ok, 4 failed

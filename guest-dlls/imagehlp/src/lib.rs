@@ -6,7 +6,8 @@
 //! this DLL reads the caller's file handle and copies the results out.
 //!
 //! The file is read through a mapping, and its file pointer stays where it is
-//! (`image`, D1440; inferred: no run observes Windows' pointer).
+//! (`image`, D1440). Memory that cannot be used is judged as Windows does in each
+//! width ([`unusable`], native run B1, D1442).
 //! Every other imagehlp function is absent (D54).
 
 #![no_std]
@@ -16,7 +17,7 @@ mod image;
 mod imports;
 
 use guest_common::handle::{self, FileHandle};
-use guest_common::ptr::{self, GuestPtr, set_last_error, write_bytes};
+use guest_common::ptr::{self, GuestPtr, set_last_error, start_of_mut};
 use pe_core::certificates::{self as certs, DataError, WinCertificate};
 
 use image::Image;
@@ -32,13 +33,23 @@ fn fail(error: u32) -> u32 {
     0
 }
 
+/// The program's `at` cannot be read or written: `ERROR_INVALID_PARAMETER` in 64
+/// bits, and a fault in 32 (observed). Nothing may be held here.
+fn unusable<T>(at: GuestPtr<T>) -> u32 {
+    if cfg!(target_pointer_width = "32") {
+        at.cast::<u8>().probe_write();
+    }
+    fail(certs::ERROR_INVALID_PARAMETER)
+}
+
 /// `BOOL ImageEnumerateCertificates(HANDLE FileHandle, WORD TypeFilter,
 /// PDWORD CertificateCount, PDWORD Indices, DWORD IndexCount)`: the number
 /// of entries of type `TypeFilter` (all for `CERT_SECTION_TYPE_ANY`), and
 /// in `Indices`, when present, the first `IndexCount` of their indices in
 /// table order (Learn). A file without a table has none; a table that
 /// does not end the file, or a malformed one, is `ERROR_BAD_EXE_FORMAT`;
-/// a NULL count or an unreadable handle `ERROR_INVALID_PARAMETER` (D884).
+/// a NULL count, an empty file or an unreadable handle
+/// `ERROR_INVALID_PARAMETER` (D884).
 #[unsafe(no_mangle)]
 pub extern "system" fn ImageEnumerateCertificates(
     file: FileHandle,
@@ -53,20 +64,16 @@ pub extern "system" fn ImageEnumerateCertificates(
     let r = certs::enumerate(&image, type_filter, !count.is_null(), room, |slot, i| {
         let at = indices.add(slot as usize);
         if unwritten.is_none() && !image::put(i, at) {
-            unwritten = Some((at, i));
+            unwritten = Some(at);
         }
     });
-    // Nothing is held any more when the program's memory faults.
     drop(image);
-    if let Some((at, i)) = unwritten {
-        at.write(i);
-        return fail(certs::ERROR_INVALID_PARAMETER);
+    if let Some(at) = unwritten {
+        return unusable(at);
     }
     match r {
-        Ok(n) => {
-            count.write(n);
-            1
-        }
+        Ok(n) if image::put(n, count) => 1,
+        Ok(_) => unusable(count),
         Err(e) => fail(e),
     }
 }
@@ -81,10 +88,10 @@ pub extern "system" fn ImageGetCertificateHeader(file: FileHandle, index: u32, o
     let r = certs::header(&image, index, !out.is_null());
     drop(image);
     match r {
-        Ok((bytes, n)) => {
-            write_bytes(out.cast(), &bytes[..n]);
-            1
-        }
+        Ok((mut bytes, n)) => match image::copy(start_of_mut(&mut bytes), out.cast(), n) {
+            true => 1,
+            false => unusable(out),
+        },
         Err(e) => fail(e),
     }
 }
@@ -92,7 +99,7 @@ pub extern "system" fn ImageGetCertificateHeader(file: FileHandle, index: u32, o
 /// `BOOL ImageGetCertificateData(HANDLE FileHandle, DWORD CertificateIndex,
 /// LPWIN_CERTIFICATE Certificate, PDWORD RequiredLength)`: the whole entry,
 /// `dwLength` bytes, and its length in `*RequiredLength`. A buffer shorter
-/// than the entry, or none, is `ERROR_INSUFFICIENT_BUFFER` with the length
+/// than the entry is `ERROR_INSUFFICIENT_BUFFER` with the length
 /// needed and the buffer untouched; other failures `ERROR_INVALID_PARAMETER`
 /// (D884).
 #[unsafe(no_mangle)]
@@ -103,18 +110,25 @@ pub extern "system" fn ImageGetCertificateData(
     length: GuestPtr<u32>,
 ) -> u32 {
     let Some(image) = Image::open(file) else { return fail(certs::ERROR_INVALID_PARAMETER) };
-    let room = (!length.is_null()).then(|| length.read());
-    let r = certs::data(&image, index, room, !out.is_null())
-        .and_then(|e| image.copy_to(e.offset, out.cast(), e.length.into()).then_some(e).ok_or(DataError::Invalid));
+    let (mut have, mut unread) = (0u32, false);
+    if !length.is_null() {
+        unread = !image::copy(length.cast(), GuestPtr::of(&mut have).cast(), size_of::<u32>());
+    }
+    let found = certs::data(&image, index, (!length.is_null()).then_some(have), !out.is_null());
+    let copied = found.as_ref().is_ok_and(|e| image.copy_to(e.offset, out.cast(), e.length.into()));
     drop(image);
-    match r {
-        Ok(e) => {
-            length.write(e.length);
-            1
-        }
+    match found {
+        _ if unread => unusable(length),
+        Ok(_) if !copied => unusable(out),
+        // No buffer, though the program says that it has room (observed).
+        Err(DataError::Insufficient(needed)) if out.is_null() && have >= needed => unusable(out),
+        Ok(e) if !image::put(e.length, length) => unusable(length),
+        Ok(_) => 1,
         Err(e) => {
-            if let DataError::Insufficient(needed) = e {
-                length.write(needed);
+            if let DataError::Insufficient(needed) = e
+                && !image::put(needed, length)
+            {
+                return unusable(length);
             }
             fail(e.code())
         }

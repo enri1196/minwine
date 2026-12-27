@@ -23,7 +23,7 @@ pub fn reachable(fam: u32, a: Addr) -> Option<Addr> {
 }
 
 /// A `timeval` time limit in milliseconds, rounded up. A negative part is
-/// `WSAEINVAL` (inferred), and a limit past 2^32 - 2 is that.
+/// `WSAEINVAL` (native run B14), and a limit past 2^32 - 2 is that.
 pub fn millis(t: TimeVal) -> Result<u32, u32> {
     let sec = u64::try_from(t.sec).map_err(|_| WSAEINVAL)?;
     let usec = u64::try_from(t.usec).map_err(|_| WSAEINVAL)?;

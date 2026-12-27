@@ -10,12 +10,13 @@
 //! rates of the processors D777's topology describes; a buffer short of
 //! them all is `STATUS_BUFFER_TOO_SMALL`, observed). Every other level is
 //! `STATUS_NOT_SUPPORTED`: a limit of minwine's, not Windows behaviour
-//! (Windows answers the documented levels with `STATUS_SUCCESS`).
+//! (Windows answers the documented levels with `STATUS_SUCCESS`). A level past
+//! the last is `STATUS_INVALID_PARAMETER` (native run B1).
 //!
-//! `ProcessorInformation` takes no input: "the lpInBuffer parameter must be
-//! NULL; otherwise the function returns ERROR_INVALID_PARAMETER" (Learn). The
-//! function returns an `NTSTATUS`, so `STATUS_INVALID_PARAMETER` (inferred,
-//! D1440).
+//! A level that only asks takes no input: "the lpInBuffer parameter must be
+//! NULL; otherwise the function returns ERROR_INVALID_PARAMETER" (Learn). It is
+//! `STATUS_INVALID_PARAMETER`, unless the input has no length, and so is an
+//! output that is NULL or has no room (native run L1, D1442).
 
 #![no_std]
 #![allow(non_snake_case)]
@@ -34,7 +35,17 @@ guest_common::dll_entry!();
 pub struct PowerInformationLevel(u32);
 
 impl PowerInformationLevel {
-    const PROCESSOR_INFORMATION: PowerInformationLevel = PowerInformationLevel(11);
+    /// The last level that Windows knows (observed: 97 is the first that it
+    /// refuses).
+    const LAST: u32 = 96;
+
+    /// The levels that only ask, whose answers to bad arguments were observed:
+    /// `SystemPowerCapabilities`, `SystemBatteryState`, `ProcessorInformation`,
+    /// `SystemPowerInformation`, `LastWakeTime`, `LastSleepTime` and
+    /// `SystemExecutionState`.
+    fn only_asks(self) -> bool {
+        matches!(self.0, 4 | 5 | 11 | 12 | 14 | 15 | 16)
+    }
 }
 
 /// `NTSTATUS CallNtPowerInformation(POWER_INFORMATION_LEVEL
@@ -45,11 +56,13 @@ impl PowerInformationLevel {
 pub extern "system" fn CallNtPowerInformation(
     level: PowerInformationLevel,
     input: GuestPtr<u8>,
-    _input_len: u32,
+    input_len: u32,
     output: GuestPtr<u8>,
     output_len: u32,
 ) -> NtStatus {
-    if level == PowerInformationLevel::PROCESSOR_INFORMATION && !input.is_null() {
+    let takes_input = !input.is_null() && input_len != 0;
+    let asks_wrongly = level.only_asks() && (takes_input || output.is_null() || output_len == 0);
+    if asks_wrongly || level.0 > PowerInformationLevel::LAST {
         return NtStatus::INVALID_PARAMETER;
     }
     let args = [u64::from(level.0), output.addr(), u64::from(output_len)];

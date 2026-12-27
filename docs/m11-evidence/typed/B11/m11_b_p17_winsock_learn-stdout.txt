@@ -1,0 +1,29 @@
+before: ok
+before-list: ok
+startup: ok
+defer: ok
+defer-again: ok
+defer-accepted: ok
+defer-works: ok
+invalid: ok
+invalid-gone: ok
+defer-closed: ok
+closed-0-next: ok
+closed-0: ok
+observe error of a closed listener, answer 0: 10022
+closed-1-next: ok
+closed-1: ok
+observe error of a closed listener, answer 1: 10022
+closed-2-next: ok
+closed-2: ok
+observe error of a closed listener, answer 2: 10022
+closed-3-next: ok
+closed-3: FAIL
+AcceptEx: ok
+ConnectEx: ok
+DisconnectEx: ok
+GetAcceptExSockaddrs: ok
+WSARecvMsg: ok
+accept-small: ok
+  failed 0 with 0, want 10014
+accept-no-length: FAIL
